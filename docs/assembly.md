@@ -428,3 +428,35 @@ expected_bounds_m 另核。仅公共区域传热，未覆盖部分在此绝热�
 热浴、辐射或其他界面。各侧按三角形顺序报告覆盖率，按所列全局节点给末态
 流出功率。合成例两片各 100 mm²，仅 80 mm² 导热，输入 1 W 后面积平均温差
 （a 减 b）为 12.5 K。热扩散影响热端温度，当前离散估计 343.0995 K。
+
+### Independent heaters / 多路热源
+
+```sh
+os-physics examples/heaters.json --fields source_W,intervals/1/source_J,temperature_K
+python -m os_physics.export examples/heaters.json heaters.vtk
+```
+
+The original absorption and triangles define primary. Supply additional_sources
+as a dictionary keyed by distinct names excluding primary and slash. Each
+entry carries its own absorption, triangles (empty for voxel), and optional
+power_scale per shared time interval. In parts.thermal use illuminated face
+names instead of triangles and omit illuminated for voxel. All powers add,
+including on shared faces. Check for duplicate energy. Uncovered samples
+fail even if switched off. These are prescribed inputs without optical feedback.
+
+With extra heaters, projection and power_scale still describe primary.
+additional_projections retains each extra transfer and transient scale.
+source_J in each interval lists absorbed joules by source.
+source_W gives final applied watts by name. applied_power_W and the VTK
+nodal_power_W field give the final summed nodal distribution. In the
+synthetic example each heater delivers 10 mJ, first 1 W for 10 ms then
+0.5 W for 20 ms on another face. Final node 2 is 343.35087 K under
+backward Euler on these two steps. Refine time for physical interpretation.
+
+主路仍使用 absorption、triangles 和 power_scale。additional_sources 按名称给
+其余各路（保留 primary，名称不能含斜杠），每路独立指定吸收分布、接收三角形
+和可选的逐时段倍率。共用时间节点。parts 的 thermal 中用 illuminated 面名；
+体源在 assembly 传空三角形列表，在 parts 省略面名。同面重叠功率相加，注意避免
+重复计入。即使关闭仍检查覆盖。无光学反馈。各步 source_J 给逐路吸收能量，
+末态 source_W 给逐路功率，applied_power_W 和 VTK 的 nodal_power_W 为末态合计
+节点功率。合成例两路依次加热 10 和 20 ms，各输入 10 mJ，需另查时间步误差。

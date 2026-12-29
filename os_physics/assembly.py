@@ -162,11 +162,36 @@ def _interfaces(x, cells, frame, interfaces, patch=None):
     return [build(**spec) for spec in interfaces]
 
 
+def _scale(values, count):
+    scale = np.ones(count) if values is None else np.asarray(values, float)
+    if scale.shape != (count,) or not np.isfinite(scale).all() or np.any(scale < 0):
+        raise ValueError("power_scale needs one nonnegative multiplier per interval")
+    return scale
+
+
+def _project(x, cells, frame, tolerance_m, absorption, triangles):
+    if "calculation" in absorption:
+        from . import voxel
+        if triangles or set(absorption) != {"calculation"}:
+            raise ValueError("volume absorption takes calculation alone and empty triangles")
+        projection = voxel.solve(absorption["calculation"], frame, x, cells)
+    else:
+        operation = "footprints" if "cell_edges_m" in absorption else "power"
+        projection = transfer.solve(operation=operation, **absorption, mesh_frame=frame,
+                                    nodes_m=x, triangles=triangles, tolerance_m=tolerance_m)
+    if projection["uncovered_indices"]:
+        raise ValueError(f"uncovered power samples {projection['uncovered_indices']}, check transfer")
+    for face in triangles:
+        if np.count_nonzero(np.isin(cells, face).sum(axis=1)==3) != 1:
+            raise ValueError("absorption requires exterior triangles")
+    return projection
+
+
 def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
           reference_K, observe, tolerance_m=1e-9, times_s=None, initial_K=None,
           capacity_J_m3K=None, power_scale=None, pose_indices=None, thermal_interfaces=(),
           thermal_baths=(), radiation=(), conductivity_law=None, thermometers=None,
-          capacity_law=None):
+          capacity_law=None, additional_sources=None):
     """Isotropic per-material conduction with prescribed nodal temperatures."""
     x = np.asarray(structure["nodes_m"], float)
     n = len(x)
@@ -176,20 +201,32 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
         raise ValueError("need positive reference_K and conductivity per material")
     if "delta_K" in structure:
         raise ValueError("assembly derives delta_K from absorbed power")
-    if "calculation" in absorption:
-        from . import voxel
-        if triangles or set(absorption) != {"calculation"}:
-            raise ValueError("volume absorption takes calculation alone and empty triangles")
-        projection = voxel.solve(absorption["calculation"], structure["frame"], x, cells)
-    else:
-        operation = "footprints" if "cell_edges_m" in absorption else "power"
-        projection = transfer.solve(operation=operation, **absorption, mesh_frame=structure["frame"],
-                                    nodes_m=x, triangles=triangles, tolerance_m=tolerance_m)
-    if projection["uncovered_indices"]:
-        raise ValueError(f"uncovered power samples {projection['uncovered_indices']}, check transfer")
-    for face in triangles:
-        if np.count_nonzero(np.isin(cells, face).sum(axis=1)==3) != 1:
-            raise ValueError("absorption requires exterior triangles")
+    projection = _project(x, cells, structure["frame"], tolerance_m, absorption, triangles)
+    extras = {}
+    if additional_sources is not None:
+        if not isinstance(additional_sources, dict):
+            raise ValueError("additional_sources requires named heat sources")
+        for name, spec in additional_sources.items():
+            if not isinstance(name, str) or not name.strip() or "/" in name or name == "primary":
+                raise ValueError("choose a source name without slash, primary is reserved")
+            data = dict(spec)
+            factors = data.pop("power_scale", None)
+            if factors is not None and times_s is None:
+                raise ValueError("provide times_s for additional source power_scale")
+            extra = _project(x, cells, structure["frame"], tolerance_m, **data)
+            if times_s is not None:
+                extra["power_scale"] = _scale(factors, len(times_s)-1).tolist()
+            extras[name] = extra
+
+    def sources(i, primary):
+        load = primary*np.asarray(projection["nodal_power_W"])
+        rates = {"primary": primary*projection["total_W"]}
+        for name, extra in extras.items():
+            factor = extra["power_scale"][i] if times_s is not None else 1.
+            load += factor*np.asarray(extra["nodal_power_W"])
+            rates[name] = factor*extra["total_W"]
+        return load, rates
+
     blocks = []
     H, operators, cap = _conduction(x, cells, structure["material_ids"], k, times_s,
                                     capacity_J_m3K, blocks=blocks)
@@ -225,7 +262,6 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
         H = H + B.T @ diags(conductance) @ B
     T, free = _boundary(n, fixed_K)
     A = H[free][:,free]
-    q = np.asarray(projection["nodal_power_W"])
     obs = np.asarray(observe)
     if obs.ndim != 1 or obs.dtype.kind not in "iu" or len(np.unique(obs)) != len(obs) or (
             len(obs)<3 or obs.min()<0 or obs.max()>=n):
@@ -249,6 +285,7 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
     if times_s is None:
         if any(v is not None for v in (capacity_J_m3K, power_scale, initial_K, pose_indices, capacity_law)):
             raise ValueError("provide times_s for transient assembly inputs")
+        q, rates = sources(0, 1.)
         iterations = 0
         if (radiators or law) and free.any():
             T[free] = reference_K
@@ -266,15 +303,13 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
         if law:
             law.check(T)
             sink -= law.correction(T, False) @ T
-        balance = sink[~free].sum()+sum(bath_flow(0))+sum(flows_rad)-projection["total_W"]
+        balance = sink[~free].sum()+sum(bath_flow(0))+sum(flows_rad)-sum(rates.values())
     else:
         times = np.asarray(times_s, float)
         if (times.ndim != 1 or len(times)<2 or not np.isfinite(times).all()
                 or times[0] != 0 or np.any(np.diff(times) <= 0)):
             raise ValueError("times_s must start at zero and strictly increase")
-        scale = np.ones(len(times)-1) if power_scale is None else np.asarray(power_scale, float)
-        if scale.shape != (len(times)-1,) or not np.isfinite(scale).all() or np.any(scale < 0):
-            raise ValueError("power_scale needs one nonnegative multiplier per interval")
+        scale = _scale(power_scale, len(times)-1)
         initial = np.asarray(initial_K, float)
         if (initial.shape != (n,) or not np.isfinite(initial).all() or np.any(initial<=0)
                 or np.any(initial[~free] != T[~free])):
@@ -298,7 +333,8 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
         for i, (dt, factor) in enumerate(zip(np.diff(times), scale)):
             # Solve increments to avoid subtracting large absolute storage terms.
             previous = T.copy()
-            applied = factor*q + bath_load(i)
+            q, rates = sources(i, factor)
+            applied = q + bath_load(i)
             iterations = 0
             if (radiators or law or storage) and free.any():
                 iterations = _radiation.advance(radiators, H, T, free, applied, i, cap/dt, law=law,
@@ -315,7 +351,7 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
                 cap = storage.at((T+previous)/2)
             change = cap*(T-previous)
             sink = applied - H @ T - change/dt
-            supplied = factor*projection["total_W"]
+            supplied = sum(rates.values())
             flows = bath_flow(i)
             flows_rad = []
             if radiators:
@@ -329,6 +365,8 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             audit.append(dict(input_J=float(dt*supplied), stored_J=float(change.sum()),
                               sink_J=float(dt*extraction), imbalance_J=float(-balance*dt),
                               residual_W=float(max(abs(sink[free]), default=0))))
+            if extras:
+                audit[-1]["source_J"] = {k: float(dt*v) for k,v in rates.items()}
             if radiators:
                 audit[-1].update(radiation_J=[float(dt*f) for f in flows_rad],
                                  newton_iterations=iterations)
@@ -352,6 +390,8 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             dict(index=i, time_s=float(times[i]),
                  pose=pose if i == len(times)-1 else mechanical(np.asarray(temperatures[i]))[1])
             for i in indices]
+    if extras:
+        history.update(additional_projections=extras, source_W=rates, applied_power_W=q.tolist())
     if sensors:
         for sensor in sensors.values():
             ids, weights = sensor["indices"], sensor["weights"]

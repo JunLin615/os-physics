@@ -43,7 +43,7 @@ def _thermal(structure, materials, anchors, tolerance_m, *, conductivity_W_mK,
              fixed_K, reference_K, observe, absorption, illuminated=None,
              thermal_baths=None, radiation=None, thermometers=None, conductivity_law=None,
              times_s=None, initial_K=None, capacity_J_m3K=None, power_scale=None, pose_indices=None,
-             capacity_law=None, thermal_interfaces=()):
+             capacity_law=None, thermal_interfaces=(), additional_sources=None):
     def anchor(name):
         if name not in anchors:
             raise ValueError(f"unknown thermal anchor {name}")
@@ -68,7 +68,16 @@ def _thermal(structure, materials, anchors, tolerance_m, *, conductivity_W_mK,
     def interface(a, b, **spec):
         return dict(a=surface(a), b=surface(b), **spec)
 
+    def additional(absorption, illuminated=None, power_scale=None):
+        if ("calculation" in absorption) != (illuminated is None):
+            raise ValueError("specify illuminated face only for surface absorption")
+        return dict(absorption=absorption, triangles=[] if illuminated is None else surface(illuminated),
+                    power_scale=power_scale)
+
     extras = {}
+    if additional_sources is not None:
+        extras["additional_sources"] = {name: additional(**spec)
+                                        for name, spec in additional_sources.items()}
     if thermal_interfaces:
         extras["thermal_interfaces"] = [interface(**spec) for spec in thermal_interfaces]
     if thermometers is not None:

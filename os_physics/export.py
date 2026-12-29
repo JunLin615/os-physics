@@ -82,7 +82,10 @@ def write_vtk(path, case, result=None, *, display_scale=0.0):
     info = dict(kind=kind, order=order, frame=mesh["frame"], display_scale=float(display_scale),
                 metadata=case.get("metadata", {}))
     if kind == "assembly":
-        info.update(source=case["absorption"]["source"], reference_K=case["reference_K"])
+        info.update(source=result["projection"]["source"], reference_K=case["reference_K"])
+        if "additional_projections" in result:
+            info["additional_sources"] = {k:v["source"] for k,v in result["additional_projections"].items()}
+            info["source_W"] = result["source_W"]
         if "times_s" in result:
             info.update(time_s=result["times_s"][-1], power_scale=result["power_scale"][-1])
     encoded = json.dumps(info, ensure_ascii=False, allow_nan=False).encode("utf-8")
@@ -112,6 +115,8 @@ def write_vtk(path, case, result=None, *, display_scale=0.0):
     if kind == "assembly":
         scalar("temperature_K", thermal_field(result["temperature_K"], "temperature_K"), n)
         power = np.asarray(result["projection"]["nodal_power_W"]) * info.get("power_scale", 1.)
+        if "applied_power_W" in result:
+            power = result["applied_power_W"]
         scalar("nodal_power_W", thermal_field(power, "nodal_power_W", integrated=True), n)
     elif mesh.get("delta_K") is not None:
         scalar("delta_K", thermal_field(mesh["delta_K"], "delta_K"), n)
