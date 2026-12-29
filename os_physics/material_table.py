@@ -91,7 +91,7 @@ def _mounted(material, reference_K):
     return out
 
 
-def solve(source, csv_text, reference_K, density_kg_m3=None, nu=None):
+def solve(source, csv_text, reference_K, density_kg_m3=None, nu=None, restraint=None):
     """Fit one affine interval with equally weighted rows, reporting signed residuals."""
     cols = _columns(source, csv_text)
     if "cp_J_kgK" in cols:
@@ -120,6 +120,9 @@ def solve(source, csv_text, reference_K, density_kg_m3=None, nu=None):
                   steady={}, storage={}, residual={}, max_relative={})
     if modulus is not None:
         result["mechanics"] = _mechanics(t, reference_K, modulus, length, nu)
+    if restraint is not None:
+        from .restraint import evaluate
+        result["restraint"] = evaluate(restraint, t, reference_K, modulus, length)
     for name, values in cols.items():
         if not np.isfinite(values).all() or min(values) <= 0:
             raise ValueError(f"need finite positive {name}")
