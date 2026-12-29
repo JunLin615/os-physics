@@ -66,3 +66,35 @@ class ModalDesign(unittest.TestCase):
             study = dict(self.data, ringdown=dict(windows_s=windows, damping_ratio=.01))
             with self.assertRaisesRegex(ValueError, "windows_s"):
                 run(study, "modal_design")
+
+    def test_holdout_and_unknown(self):
+        # z is unmeasured. xz has noise correlated with training x.
+        self.data["readings_m"] = {"x": [2.], "y": [3.], "xz": [1.]}
+        cov = np.eye(4)
+        cov[0, 3] = cov[3, 0] = .5
+        self.data["noise_m2"]["covariance"] = cov.tolist()
+        result = run(self.data, "modal_design")["layouts"]
+        self.assertIsNone(result["one"]["fit"])
+        fit = result["axes"]["fit"]
+        channels = fit["channels"]
+        self.assertNotIn("error_m", channels["z"])
+        self.assertAlmostEqual(channels["xz"]["predicted_m"][0], np.sqrt(2))
+        self.assertAlmostEqual(channels["xz"]["error_std_m"][0]**2, 1.5-1/np.sqrt(2))
+        self.assertEqual(fit["degrees_of_freedom"], 0)
+        self.assertAlmostEqual(np.trace(fit["covariance_m2_kg"]), 40.)
+
+    def test_reconstruction_independent_primitive(self):
+        from benchmarks.sensor_reconstruction import study
+        data = study()
+        y = data["readings_m"]
+        y["x"] = (np.asarray(y["x"])-1.e-9).tolist()
+        y["y"] = (np.asarray(y["y"])+2.e-9).tolist()
+        row = run(data, "modal_design")["layouts"]["pair"]["fit"]
+        self.assertLess(row["whitened_residual_squared"], 1.e-16)
+        self.assertEqual(row["degrees_of_freedom"], 12)
+        np.testing.assert_allclose(row["channels"]["sum"]["error_m"], 0., atol=1.e-18)
+        np.testing.assert_allclose(row["channels"]["difference"]["predicted_m"],
+                                   (np.asarray(y["x"])-y["y"])/np.sqrt(2), atol=1.e-18)
+        y.pop("x")
+        with self.assertRaisesRegex(ValueError, "every sensor"):
+            run(data, "modal_design")

@@ -238,3 +238,38 @@ v/ω。窗口内按给定平均读数协方差计噪声，窗口之间独立。�
 合成例 16 窗、阻尼比 0.01、间隔 16 ms。在每窗噪声不变时曝光由
 1 ms 加长至 1/69 s，端面阵列仍为秩六，但接近整周期相消，噪声均方根
 从 1.041e−10 升至 1.033e−8 m √kg，泄漏增益从 0.916 升至 90.5。
+
+### Reconstruct displacement / 位移重建
+
+```sh
+python benchmarks/sensor_reconstruction.py --emit | os-physics --analysis modal_design - --fields layouts/pair/fit
+```
+
+For modal_design, readings_m maps channel names to displacement lists,
+one value per window or one for a snapshot. Supply all training channels
+in every requested layout. Extra readings are held for comparison.
+Full-rank fits give initial_m_sqrt_kg in target order, with coordinate
+order given by coordinates. covariance_m2_kg uses the flattened order,
+mode first. Modal signs and bases within a repeated cluster are arbitrary.
+Compare predicted_m on physical channels instead. prediction_std_m
+propagates training noise alone. If readings exist, error_m is prediction
+minus reading and error_std_m includes same-window noise correlation with
+that channel. Each fit gives whitened_residual_squared and residual
+degrees_of_freedom. A rank-deficient fit is null. No omitted modal
+energy, systematic offset or model uncertainty is included in noise.
+
+The synthetic two-axis free decay is generated independently by a matrix
+exponential. Inject +1 and −2 nm offsets in training x and y. With an
+assumed independent 1 nm standard deviation the whitened residual squared
+is 34.64 for 12 degrees of freedom. The (x+y)/√2 held channel has up to
+0.399 nm absolute error. The (x−y)/√2 channel is predicted without
+supplying readings. Offsets are deterministic here.
+
+readings_m 按通道给位移列表，每窗一个值，静态快照给一个。所有布局的
+训练通道均须提供，额外读数留作比对。满秩时初始幅值按目标模态、再按
+坐标排列，协方差按相同顺序展平。重根基底与振型符号不唯一，应优先
+比较物理通道。prediction_std_m 只计训练噪声。有读数时另给预测减读数
+及其标准差，含同窗相关项。缺秩时 fit 为空。未计漏模、系统偏移或模型
+不确定性。合成双轴自由衰减由矩阵指数独立生成，训练 x、y 加 +1、−2 nm
+固定偏移。假定独立标准差 1 nm，12 个剩余自由度的白化残差平方和 34.64，
+留出的和通道最大误差 0.399 nm，差通道未提供读数仍可重建。

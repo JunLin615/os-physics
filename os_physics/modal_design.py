@@ -27,8 +27,39 @@ def _history(hz, windows_s, damping_ratio):
     return np.stack((integral.real+damping_ratio*velocity, velocity), axis=-1)
 
 
+def _reconstruct(channels, readings, ids, lower, noise, time, projection, train, u, basis):
+    """Estimate initial coordinates and every channel, using only layout readings."""
+    names = list(channels)
+    data = np.stack([readings[names[i]] for i in ids], axis=0)
+    white = np.linalg.solve(lower, data).T.ravel()
+    amplitudes = basis @ (u.T @ white)
+    residual = train @ amplitudes - white
+    fit = dict(initial_m_sqrt_kg=amplitudes.reshape(len(projection), -1).tolist(),
+               covariance_m2_kg=(basis @ basis.T).tolist(),
+               degrees_of_freedom=len(white)-len(amplitudes),
+               whitened_residual_squared=float(residual @ residual), channels={})
+    local_noise = np.linalg.solve(lower, noise[ids])
+    local_u = u.reshape(len(time), len(ids), -1)
+    for i, name in enumerate(names):
+        sensor = (time*projection[None, :, i, None]).reshape(len(time), -1)
+        prediction = sensor @ amplitudes
+        gain = sensor @ basis
+        variance = np.sum(gain**2, axis=1)
+        row = dict(training=i in ids, predicted_m=prediction.tolist(),
+                   prediction_std_m=np.sqrt(variance).tolist())
+        if name in readings:
+            row["error_m"] = (prediction-readings[name]).tolist()
+            # Only same-window errors correlate with this observation. Do
+            # not form the dense all-times prediction covariance.
+            shared = np.einsum("ti,tji,j->t", gain, local_u, local_noise @ noise[i])
+            error2 = variance + noise[i] @ noise[i] - 2*shared
+            row["error_std_m"] = np.sqrt(np.maximum(error2, 0.)).tolist()
+        fit["channels"][name] = row
+    return fit
+
+
 def solve(*, model, channels, layouts, target, cluster_Hz, rank_rtol, tolerance_m,
-          noise_m2, source, frame, ringdown=None):
+          noise_m2, source, frame, ringdown=None, readings_m=None):
     """Quantify training noise and unresolved-mode leakage without fitting observed shapes."""
     if model["kind"] != "solid_modes" or _label(frame) != model["frame"]:
         raise ValueError("use solid_modes and transform sensors to its frame")
@@ -53,6 +84,10 @@ def solve(*, model, channels, layouts, target, cluster_Hz, rank_rtol, tolerance_
     time = np.ones((1, len(hz), 1))
     if ringdown is not None:
         time = _history(hz, **ringdown)
+    if readings_m is not None:
+        if not isinstance(readings_m, dict) or not readings_m.keys() <= channels.keys():
+            raise ValueError("readings_m requires known channel names")
+        readings_m = {name: _vector(values, len(time), name) for name, values in readings_m.items()}
     width = time.shape[-1]
     columns = width*len(target)
     rows = {}
@@ -62,7 +97,9 @@ def solve(*, model, channels, layouts, target, cluster_Hz, rank_rtol, tolerance_
                 or not set(sensors).issubset(channels)):
             raise ValueError("each layout needs distinct known sensors")
         ids = [list(channels).index(s) for s in sensors]
-        lower, _ = _channel_noise(noise_m2, channels, ids)
+        if readings_m is not None and not set(sensors) <= readings_m.keys():
+            raise ValueError(f"provide readings_m for every sensor of layout {name}")
+        lower, noise = _channel_noise(noise_m2, channels, ids)
         observed = np.linalg.solve(lower, projected[:, ids].T)
         design = observed[None, :, :, None] * time[:, None]
         design = design.reshape(len(time)*len(ids), len(hz), width)
@@ -81,6 +118,10 @@ def solve(*, model, channels, layouts, target, cluster_Hz, rank_rtol, tolerance_
             row["per_mode_leakage_gain"] = [
                 float(np.linalg.norm(leakage[:, i:i+width], ord=2))
                 for i in range(0, leakage.shape[1], width)]
+        if readings_m is not None:
+            row["fit"] = (_reconstruct(channels, readings_m, ids, lower, noise, time[:, target],
+                                       projected[target], train, u, vt.T/gains)
+                          if rank == columns else None)
         rows[name] = row
     return dict(source=source, model_source=model["metadata"]["source"], frame=frame,
                 frequency_Hz=hz.tolist(), target=target, other=other.tolist(), offsets_m=offsets,
