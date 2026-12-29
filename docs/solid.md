@@ -790,3 +790,33 @@ initial travel.
 法向力 F 带符号，单边限位虚功 −2U+gF，实际从零位做功 −U。合成受热杆
 实体储能 0.109897 mJ，限位储能 0.213688 mJ，弹簧虚功 −0.889640 mJ。
 只核对静力，不含热储能、耗散和动力项，平衡残差不能证明网格精度。
+
+### Resolve a moving pressure front / 平衡内切分接触区
+
+For one unilateral stop on a P1 solid set `clip_P1: true` and omit
+subdivision. Each Newton step clips the reference triangles at zero signed
+travel. Integrating the consistent surface mass over the compressed polygons
+gives the tangent (pressure vanishes on the moving edge). Resultants report
+zero fixed samples and the integrated area. Interval switching uses the
+symmetric difference of endpoint polygons, missing any intervening reversals.
+
+With transient local `slope_W_m2K_Pa` feedback the iteration now relaxes
+**signed** nodal pressures before clipping. Background applies across the whole
+patch. Read `nodes`, `signed_pressure_Pa` and `nodal_heat_J` in matching order.
+Negative values indicate clearance. Heat uses the last trial operator while
+pressure reports the solved state within `tolerance_Pa`. This option does
+not extend fixed-sample patch studies or higher-order solids.
+
+Run `python -m benchmarks.cut_shoe`. The prescribed strip gives 992.25 N
+and 63 mm² analytically. With free interior rows and reciprocal heat, starting
+at 0 or 50 MPa gives 2.31911 J at four steps. Eight steps gives 2.37219 J.
+Four transverse divisions at four steps gives 2.21415 J. Agreement across
+starts establishes neither uniqueness nor spatial or temporal convergence.
+
+单个一次实体单向限位可用 `clip_P1: true`，不做细分。牛顿迭代在参考三角面上
+沿零间隙切分，压强在边界消失，切线取受压区一致质量矩阵乘刚度。固定采样数为零，
+切换面积只取两端区域的对称差，不能发现区间内往返。瞬态局部反馈先松弛节点
+有符号压强再切分，背景换热遍布整面。负值表示脱开，按 nodes 顺序读取节点热量。
+热量取末次试算算子，压强取容差内平衡解。仅限上述模式。
+合成条带解析值为 992.25 N、63 mm²。自由内行四步两初值取热均为 2.31911 J，
+时间加密为 2.37219 J，横向加密为 2.21415 J。不能推断唯一性或时空收敛。
