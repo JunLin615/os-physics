@@ -612,3 +612,45 @@ The synthetic free-node control omits heat and uses the default rule.
 耗散 78.265→97.337 µJ，串联弹簧折线解析为 93.565→100.420 µJ。位移
 最大偏差 698→139 nm，力平衡换算误差低于 2e−17 m，仍不能保证滑移精度。
 本对照未启用热场。
+
+#### Fixed octagon and heat · 固定八边形与热账
+
+```sh
+OPENBLAS_NUM_THREADS=1 python benchmarks/elastic_heat.py
+python benchmarks/elastic_heat.py --emit 2 --share .25 | os-physics - --fields history/16/temperature_K
+python -m unittest discover -s tests -p 'test_elastic*.py'
+```
+
+Keep the eight chords above fixed. Seat over the first second, then
+traverse each edge in 1/8 s with equal subdivisions. The fixed rim
+reaches 4 N at 3 µm and dissipates 12 µJ during seating alone.
+The center just reaches yield. The analytic spring solutions including
+seating give 93.565 µJ at the center and 237.660 µJ at the rim.
+Deposit half locally and send half to the platen. Keep the rim and
+apex at 300 K. With 10 W/(m K) and 1.2 MJ/(m³ K), the free center
+has conductance k × 3V/L² = 0.2 W/K and lumped capacity 0.2 J/K.
+Its rise at 2 s is 148.287 µK by numerical convolution of exact
+center work with exponential decay (time constant 1 s).
+Compare backward Euler using exact interval work to that reference
+for time bias, then replace work by endpoint predictions for slip bias.
+
+| steps/edge 每边步数 | Newton LU | center 中心 µJ | max anchor error 中心锚点误差 nm | slip bias 滑移 µK | time bias 时间 µK |
+|---:|---:|---:|---:|---:|---:|
+|1|33|78.265|1397|−24.866|−6.052|
+|4|112|88.316|511|−8.662|−1.400|
+|16|385|92.130|140|−2.374|−0.342|
+
+At 16 subdivisions the solid receives 164.048 µJ, stores 29.114 µJ
+and rejects 134.934 µJ. The platen takes another 164.048 µJ.
+Even a step imbalance below 0.01 pJ leaves 2.72 µK bias.
+LU counts mechanical Newton factorizations only. This synthetic
+control has no thermal expansion, changing partners or mesh study.
+
+固定前述八条弦，首秒就位，随后每边用时 1/8 秒，边内等分。外圈刚性约束，
+首秒耗散 12 µJ，中心刚达滑移上限。含首秒解析总耗散分别为外圈 237.660、
+中心 93.565 µJ。各半分热，外圈及顶点固定 300 K。中心热导与集总热容见上，
+对解析中心耗散做指数核数值卷积，2 秒末温升 148.287 µK。精确分步耗散
+代入后向欧拉减卷积值为时间偏差，再改用步末法耗散所得增量为滑移偏差。
+每边 16 步时，实体与支承各获 164.048 µJ，实体储热 29.114 µJ、排热
+134.934 µJ。单步热账差小于 0.01 pJ，温升仍偏低 2.72 µK。LU 仅计力学
+牛顿分解次数。本合成对照未含热膨胀、变配对及网格研究。
