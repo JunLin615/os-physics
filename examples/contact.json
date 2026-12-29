@@ -1,0 +1,16 @@
+{
+  "kind": "contact",
+  "metadata": {"source": "synthetic cantilever and compliant stop", "frame": "bench (+x right, +y up)"},
+  "nodes_m": [[0, 0], [1, 0]],
+  "elements": [{"nodes": [0, 1], "area_m2": 0.001, "E_Pa": 1e9, "I_m4": 3.3333333333333335e-7, "rho_kg_m3": 1000}],
+  "fixed": [0, 1, 2],
+  "contacts": [{"node": 1, "normal": [0, 1], "preload_N": 10, "kn_N_m": 9000, "kt_N_m": 1e6, "mu": 0.5}],
+  "load_steps": [
+    [[0, 0, 0], [0, 0, 0]],
+    [[0, 0, 0], [0.8, 0, 0]],
+    [[0, 0, 0], [2, 0, 0]],
+    [[0, 0, 0], [1.2, 0, 0]],
+    [[0, 0, 0], [-1, 0, 0]],
+    [[0, 0, 0], [-1, 2, 0]]
+  ]
+}
