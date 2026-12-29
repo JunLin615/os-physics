@@ -102,7 +102,7 @@ def _thermal(structure, materials, anchors, tolerance_m, *, conductivity_W_mK,
 
 
 def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
-          gravity_m_s2=(0,0,0), order=1, thermal=None, mirrors=None):
+          gravity_m_s2=(0,0,0), order=1, thermal=None, mirrors=None, mirror_axes=""):
     """Resolve named faces and point anchors after each rebuild."""
     if not parts or not source or tolerance_m < 0:
         raise ValueError("specify parts, source and a nonnegative tolerance_m")
@@ -111,7 +111,7 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
     for name, spec in parts.items():
         if not name or set(spec) != {"shape","size_m","origin_m","material"}:
             raise ValueError("named parts need shape, size_m, origin_m and material")
-        grid = mesh.solve(spec["shape"], spec["size_m"], frame, spec["origin_m"])
+        grid = mesh.solve(spec["shape"], spec["size_m"], frame, spec["origin_m"], mirror_axes)
         material = spec["material"]
         if material not in materials:
             raise ValueError(f"unknown material on {name}")
@@ -158,10 +158,11 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
     if shift.max() > tolerance_m:
         raise ValueError("chained bonds exceed tolerance")
     fixed, resolved, tractions = set(), {}, []
+    foundations = []
     force = np.zeros_like(coordinates)
     for name,entry in anchors.items():
         part = entry["part"]
-        if set(entry)-{"part","face","point_m","traction_Pa","load_N","fixed_axes","expected_bounds_m"}:
+        if set(entry)-{"part","face","point_m","traction_Pa","load_N","fixed_axes","expected_bounds_m","foundation"}:
             raise ValueError(f"unknown anchor setting on {name}")
         if ("point_m" in entry) == ("face" in entry):
             raise ValueError(f"provide a point or face for {name}")
@@ -171,11 +172,16 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
             if (part,face) in used or "load_N" in entry:
                 raise ValueError(f"use an exterior face and traction_Pa for {name}")
             faces = index[np.array(grids[part]["faces"][face])+offsets[part]]
+            if "foundation" in entry:
+                spring = entry["foundation"]
+                if not isinstance(spring, dict) or "faces" in spring:
+                    raise ValueError(f"provide foundation stiffness only for {name}")
+                foundations.append(dict(faces=faces.tolist(), **spring))
             if "traction_Pa" in entry:
                 tractions.extend([[tri,entry["traction_Pa"]] for tri in faces.tolist()])
         else:
             target = np.asarray(entry["point_m"])
-            if "traction_Pa" in entry or target.shape != (3,):
+            if "foundation" in entry or "traction_Pa" in entry or target.shape != (3,):
                 raise ValueError(f"use xyz point and load_N for {name}")
             candidates = index[offsets[part]:offsets[part]+len(grids[part]["nodes_m"])]
             ids = candidates[np.linalg.norm(coordinates[candidates]-target,axis=1)<=tolerance_m]
@@ -196,12 +202,16 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
                 raise ValueError("fixed_axes uses 0,1,2")
             fixed.update(3*int(i)+axis for i in ids)
         resolved[name] = dict(part=part, nodes=ids.tolist(), points_m=coordinates[ids].tolist())
-        if (thermal is not None or mirrors) and "face" in entry:
+        if "foundation" in entry:
+            resolved[name]["foundation_index"] = len(foundations)-1
+        if (thermal is not None or mirrors or "foundation" in entry) and "face" in entry:
             resolved[name]["triangles"] = faces.tolist()
     structure = dict(nodes_m=coordinates.tolist(), tetrahedra=index[cells].tolist(),
                      material_ids=labels, materials=list(materials.values()), fixed=sorted(fixed),
                      loads_N=force.tolist(), gravity_m_s2=gravity_m_s2, tractions=tractions,
                      frame=frame, order=order)
+    if foundations:
+        structure["foundations"] = foundations
     temperatures = None
     if thermal is None:
         kind, model = "solid", structure
