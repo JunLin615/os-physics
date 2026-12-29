@@ -120,3 +120,34 @@ errors. Independent trigger jitter and refitting are outside it.
 触发偏移 ±1 秒时，加四个加热段仍可漏 1.562915 J。允许停热段后，
 495 种安排中补第 3、5、7、10 段可降至 0.785087 J，因为移时可覆盖
 相邻加热。限共同移时、矩形窗和有界误差，未计独立抖动或重新拟合。
+
+### If every reading can shift / 每次读数分别移时
+
+```sh
+python -m benchmarks.tank_timing --budget 4 --all-intervals --delay-s 1 --independent-readings
+python -m benchmarks.tank_timing --budget 12 --all-intervals --delay-s 1 --independent-readings
+```
+
+Allow a separate rectangular-window shift for every meter and check.
+Keep one residual zero per meter. The possible averaged change at each
+check fills the interval spanned by the two extreme shifts and zero shift.
+Intersect the resulting zero ranges per meter. `zero_ranges_W` follows
+the order of `missed`. The adversarial shifts may reorder readings or
+make their windows overlap. No probabilities are assigned.
+
+At ±1 s, even checking every interval leaves 34 changes compatible with
+a miss, up to 2.980822 J. Of the 495 schedules with four additions, 45
+match that same set, including 4, 5, 10, 11. The previous shared-trigger
+choice 3, 5, 7, 10 now misses 40 (up to 3.677745 J). For record 32 the
+only changes are at 5, 6, 10, 11. Move checks 5 and 10 back one second,
+6 and 11 forward one second, leaving all others unchanged. Both meters
+then see zero change everywhere even with perfect zero and no noise.
+
+每块表每次可分别移时，仍共用各表自己的固定零偏。单次窗口均值范围
+由两个极限偏移与零偏移共同确定。逐表求各次允许零偏的交集，结果按
+漏检序号列出。允许时序互换和窗口重叠，无概率假设。偏移 ±1 秒时，
+即使每段都查也可漏掉 34 种，最大 2.980822 J。补四段的 495 种安排中，
+含 4、5、10、11 在内的 45 种达到同样的漏检集合。原共同触发方案
+3、5、7、10 可漏 40 种，最大 3.677745 J。记录 32 只改变 5、6、10、11
+四段。把 5、10 两次提前一秒，6、11 两次推迟一秒，其余不变，即使
+零偏与噪声均为零，两表也全程看不到变化。
