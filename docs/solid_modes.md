@@ -1144,3 +1144,35 @@ bound, relocation uncertainty or measured performance follows.
 `predicted_nrad` 已加回基线。第二次平动细化改变 +0.643 nrad 属确定性
 数值差异。两网格均取 24 阶，共用静态增广与传播方法，还需单独检查
 截断误差才能区分空间误差。未给出连续体误差界，未计移位误差，未实测。
+
+### Reference truncation at fixed fit / 固定拟合的留出截断误差
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.registration_holdout > holdout.json
+python -m benchmarks.registration_refinement holdout.json --modes 48
+```
+
+Use a record from the same checkout. Double only the reference mode
+count. Keep the two static directions in each solve. Preserve predictions,
+covariance and acceptance region from the saved calibration. Report
+`modal_shift_nrad` as new minus saved reference on each mesh,
+`grid_shift_nrad` as Q2(5) minus Q2(4) at the new count and
+`interaction_nrad` as new minus saved grid shift. The last quantity
+also equals the difference between the two modal shifts.
+
+使用同一代码版本的记录，只将留出模态阶数加倍，每次仍补两个静态方向。
+预测、协方差及接受区域保持原标定值。模态变化取同网格新参考减已保存参考，
+网格变化取新阶数下 Q2(5) 减 Q2(4)，交互项取新旧网格变化之差，亦即两网格
+模态变化之差。
+
+For 24 to 48 modes the largest absolute modal change is 0.0000126 nrad,
+and the largest absolute interaction is 0.000000118 nrad (rounded up).
+Grid shifts remain −0.22801, +0.14235, +0.64252 and +0.07824 nrad.
+Thus this mode increment cannot account for the large mesh discrepancy.
+This comparison places no bound on omitted modes or finer meshes.
+
+24 到 48 阶，模态变化绝对值最大约 0.0000126 nrad，交互项绝对值最大约
+0.000000118 nrad。网格变化仍为 −0.22801、+0.14235、+0.64252 和
++0.07824 nrad。此次增阶无法解释较大网格差异，仍不能约束剩余模态
+或更细网格误差。
