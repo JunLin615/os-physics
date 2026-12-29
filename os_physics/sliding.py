@@ -239,6 +239,28 @@ def _coupled(command, track, extension, k, drive, closure, kn, beta, mu, interce
             -beta*dc*mean_force, kn*closure[1]-beta*end)
 
 
+def _bath_steps(network, count, indices):
+    """Select or repeat interval baths without changing constant rows."""
+    result = network.copy()
+    for name in ("convection", "radiation"):
+        if name not in network:
+            continue
+        rows = []
+        for *prefix, value in network[name]:
+            if not np.isscalar(value):
+                if len(value) != count:
+                    raise ValueError("bath history needs one temperature per sliding interval")
+                if np.isscalar(indices):
+                    value = value[indices]
+                    if not np.isscalar(value):
+                        raise ValueError("bath history needs scalar temperatures")
+                else:
+                    value = np.asarray(value, float)[indices].tolist()
+            rows.append([*prefix, value])
+        result[name] = rows
+    return result
+
+
 def _moving_balance(network, times, loads, history):
     """Hold residence-averaged edges for one interval, then rebuild the operator."""
     from .thermal import solve as balance
@@ -250,7 +272,8 @@ def _moving_balance(network, times, loads, history):
     peak = factors = 0
     for dt, load, row in zip(np.diff(times), loads, history):
         links = [*network.get("links", []), *row["contact_links"]]
-        step = dict(network, initial_K=temperatures[-1], links=links)
+        step = _bath_steps(network, len(loads), len(intervals))
+        step.update(initial_K=temperatures[-1], links=links)
         result = balance(**step, times_s=[0., float(dt)], extra_power_W=[load])
         temperatures.append(result["temperature_K"])
         iterations.extend(result["iterations"])

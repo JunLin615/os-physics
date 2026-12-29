@@ -2,6 +2,7 @@
 import numpy as np
 
 from . import solve
+from .sliding import _bath_steps
 
 
 def _refine(case, subdivisions):
@@ -12,9 +13,11 @@ def _refine(case, subdivisions):
         values = np.asarray(case[name], float)
         result[name] = np.column_stack([np.interp(times, t, column) for column in values.T]).tolist()
     network = case.get("network")
-    if network and "extra_power_W" in network:
-        schedule = np.repeat(network["extra_power_W"], subdivisions, axis=0)
-        result["network"] = dict(network, extra_power_W=schedule.tolist())
+    if network:
+        index = np.repeat(np.arange(len(t)-1), subdivisions)
+        result["network"] = _bath_steps(network, len(t)-1, index)
+        if "extra_power_W" in network:
+            result["network"]["extra_power_W"] = np.asarray(network["extra_power_W"])[index].tolist()
     return result
 
 

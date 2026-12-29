@@ -277,3 +277,33 @@ for large grids as every interval retains the full path list.
 正值从首节点传到次节点。指数积分用区间平均通量，后向欧拉按步末通量。
 其余数组按节点排列。输入热量减去向其他节点净输出、环境散热、恒温移热和
 储热即为残差。每步保留全部路径，大网格需考虑存储开销。
+
+## Air and radiation histories / 对流和辐射环境历程
+
+```sh
+os-physics examples/bath_history.json --fields history_K,intervals/0/environment_J,intervals/1/environment_J
+```
+
+For a transient nodal network, the last field of each convection or
+radiation row can be a positive temperature in K or an array of one
+positive value per interval. Each value is held constant to the next
+time stamp. The first applies immediately after initialization.
+Continue using constant hA, emissivity and area. Fixed nodes retain
+their given temperatures. Exponential schemes support varying air
+temperature with constant conductances. Radiation requires backward
+Euler. In sliding use the same format in network. The time refinement
+analysis repeats each bath over its subintervals.
+
+In the synthetic case two air streams with conductance 1 W/K each
+give effective bath temperatures 310 then 290 K. With 2 J/K capacity
+the time constant is one second. Starting at 300 K, T(1) equals
+310 − 10 exp(−1) = 306.32121 K and T(3) equals
+290 + (T(1) − 290) exp(−2) = 292.20883 K.
+Heat to the environment is −12.64241 then +28.22474 J.
+
+瞬态节点热网的 convection、radiation 每行末项可给正的开尔文常数或
+按时间区间排列的正温度数组。每段恒定，首项从初始时刻生效。对流热导、
+发射率、面积及恒温节点保持不变。空气温度变化可用指数法，辐射采用
+后向欧拉。滑移热网格式相同，加密分析对细分区间重复原值。此合成例
+两股气流等效环境由 310 切至 290 K，时间常数 1 s，先吸热 12.64241 J，
+再放热 28.22474 J。未实测。

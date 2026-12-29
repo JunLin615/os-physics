@@ -219,20 +219,31 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
     ambient = np.zeros(n)
     anchors = set(np.flatnonzero(fixed))
     ambient_K = list(temp[fixed])
+    histories = []
+
+    def bath(i, value, scale, exponent):
+        temperature = np.asarray(value, float)
+        if not np.isfinite(temperature).all() or np.any(temperature <= 0):
+            raise ValueError("positive finite bath temperature required")
+        if temperature.ndim == 0:
+            ambient[i] += scale*float(temperature)**exponent
+            ambient_K.append(float(temperature))
+        elif times_s is None or temperature.shape != (len(times_s)-1,):
+            raise ValueError("bath history needs one temperature per interval")
+        else:
+            histories.append((i, scale*temperature**exponent))
+        anchors.add(i)
+
     for i, ha, air in convection:
-        if not np.isfinite([ha, air]).all() or min(ha, air) <= 0:
-            raise ValueError("convection requires positive hA and air temperature")
+        if not np.isfinite(ha) or ha <= 0:
+            raise ValueError("convection requires positive hA")
         h[node(i)] += ha
-        ambient[i] += ha * air
-        anchors.add(i)
-        ambient_K.append(air)
+        bath(i, air, ha, 1)
     for i, eps, area, sky in radiation:
-        if not np.isfinite([eps, area, sky]).all() or not 0 < eps <= 1 or min(area, sky) <= 0:
-            raise ValueError("radiation requires 0 < emissivity <= 1 and positive area and K")
+        if not np.isfinite([eps, area]).all() or not 0 < eps <= 1 or area <= 0:
+            raise ValueError("radiation requires 0 < emissivity <= 1 and positive area")
         rad[node(i)] += eps * area * SIGMA
-        ambient[i] += eps * area * SIGMA * float(sky)**4
-        anchors.add(i)
-        ambient_K.append(sky)
+        bath(i, sky, eps * area * SIGMA, 4)
 
     edges = []
     neighbors = [set() for _ in range(n)]
@@ -353,7 +364,12 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
     counts = []
     peak = 0.
     baseline = power
+    constant_ambient = ambient.copy()
     for index, dt in enumerate(steps):
+        if histories:
+            ambient[:] = constant_ambient
+            for i, incoming in histories:
+                ambient[i] += incoming[index]
         if extra_power_W is not None:
             power = baseline + extra[index]
         previous = temp.copy()
