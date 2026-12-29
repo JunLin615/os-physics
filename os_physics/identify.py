@@ -23,6 +23,10 @@ _DAMPING = {"mass_damping_per_s": "1/s", "stiffness_damping_s": "s"}
 def _bind(model, key):
     if model["kind"] in ("assembly", "transmission"):
         prefix = "structure" if model["kind"] == "assembly" else "case"
+        if (re.fullmatch(rf"{prefix}/strain_gauges/[^/]+/calibration/(zero_strain|drift_per_K)", key)
+                and _number(read(model, key))):
+            parent, field = key.rsplit("/", 1)
+            return read(model, parent), field, "1" if field == "zero_strain" else "1/K"
         if re.fullmatch(rf"{prefix}/strain_gauges/[^/]+/offset_rad", key) and _number(read(model, key)):
             return read(model, key.rsplit("/", 1)[0]), "offset_rad", "rad"
     if model["kind"] == "transmission":
@@ -164,7 +168,7 @@ def _unit(kind, path):
     if kind in ("assembly", "transmission"):
         prefix = "structure/" if kind == "assembly" else ""
         gauge = re.fullmatch(rf"(?:snapshots/\d+/)?{prefix}strain_gauges/[^/]+/"
-                             r"(strain|elastic_strain|free_strain|stress_Pa)", path)
+                             r"(strain|indicated_strain|elastic_strain|free_strain|stress_Pa)", path)
         if gauge:
             return "Pa" if gauge[1] == "stress_Pa" else "1"
     if kind == "transmission":
@@ -298,7 +302,7 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
             obj, key, unit = _bind(model, path)
             # Index, fractional stiffness and expansion slopes share units,
             # but the same fit parameter cannot stand for both.
-            by_unit = unit in _MATERIAL_UNITS and key not in ("slope_per_K", "dn_per_K", "pressure_Pa")
+            by_unit = unit in _MATERIAL_UNITS and key not in ("slope_per_K", "dn_per_K", "pressure_Pa", "drift_per_K")
             role = (unit if by_unit else key, unit)
             if name not in initial or roles.setdefault(name, role) != role:
                 raise ValueError(f"unknown parameter or inconsistent physical role for {name}")
@@ -373,7 +377,9 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
             or any(not _number(v) or v <= 0 for v in scales.values())):
         raise ValueError("slope_scales requires a positive physical scale for each fitted slope only")
     step = np.array([scales.get(k, 1.) for k in names])
-    linear = np.array([roles[k][1] == "rad" or k in slopes for k in names])
+    zero = np.array([roles[k][0] == "zero_strain" for k in names])
+    step[zero] = 1e-6
+    linear = zero | np.array([roles[k][1] == "rad" or k in slopes for k in names])
     poisson = np.array([roles[k][0] == "nu" for k in names])
     log = ~(linear | poisson)
     if np.any((start[poisson] <= -1) | (start[poisson] >= .5)):
@@ -470,6 +476,7 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
     coordinate = "mixed" if not log.all() else "log"
     if not log.all():
         diagnostics["fit_coordinates"] = [
+            "microstrain" if roles[k][0] == "zero_strain" else
             "nu_logit" if roles[k][0] == "nu" else
             "scaled_slope" if k in slopes else "rad" if flag else "log"
             for k, flag in zip(names, linear)]
