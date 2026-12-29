@@ -612,6 +612,7 @@ spatial approximation and wall temperature prediction untested.
 ## Directional conduction · 方向导热
 
 [Nonlinear skew block and slope error · 非线性斜棱柱与斜率误差](skew_conduction.md)
+[Section powers · 截面双向功率](skew_conduction.md#directed-section-powers--截面双向功率)
 
 ```sh
 os-physics examples/directional.json --fields fields/temperature_K/44,fields/flux_W_m2/0,fields/flux_W_m2/95,fields/balance_W
