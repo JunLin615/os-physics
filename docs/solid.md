@@ -467,3 +467,45 @@ in both quadratic solves. Linear elements with softening give only
 截面和节点分区均复现。冻结刚度后分别偏 −96.833 N、−0.728 N m，两个
 二次解的牵引差均方根却都小于 10⁻⁶ Pa。考虑软化的一阶解力误差仅
 −0.220 N，牵引差均方根仍达 1.094 MPa。仅合成。
+
+### Independent stiffness derivatives · 非比例刚度温变
+
+```sh
+python benchmarks/matrix_softening.py
+python benchmarks/matrix_softening.py --emit 2 | os-physics - --fields structure/force_sections/mid
+```
+
+For independent temperature coefficients replace `slope_per_K` by
+`slope_Pa_K`, a symmetric 6×6 derivative of the stiffness matrix in
+Pa/K. Use xx, yy, zz, xy, yz, zx with engineering shear strains.
+Default coordinates are structure xyz. To express the derivative in
+its own frame add orthonormal row axes and optionally rotvec_rad to
+stiffness_law. In assembly identification bind
+`structure/materials/i/stiffness_law/rotvec_rad/j` for an angle correction.
+Reference stiffness and reference expansion retain their own orientations.
+D(d) = D₀ + d S uses the rotated derivative S. S may be indefinite.
+Both endpoint matrices must be positive definite, which also covers every
+intermediate temperature. Use only the measured or modelled linear range.
+
+Prescribe all displacements zero and a linear 20 K rise across x in a
+10 mm cube with E₀ = 70 GPa, ν = 0, α = 10⁻⁵/K. Rotate diagonal S
+(−1,0.5,0,0,0,0) GPa/K about z. For ±30° the y section has identical
+normal force −716.667 N and z moment −4.791667 N m, but x force
+±86.603 N. At zero angle x force vanishes. Analytical shear stress is
+−α d² (S₁₁−S₂₂) sin θ cos θ, using local diagonal entries here.
+Traction jumps are negligible. Full volumetric restraint sustains a
+reaction distribution inside the body, so a nodal cut need not agree
+with the geometric section moment (difference +0.07036 N m for +30°
+quadratic elements). Synthetic static test, no experimental evidence.
+
+刚度各分量的温变速率不同时，以 Pa/K 为单位的 6×6 对称矩阵 slope_Pa_K
+替代相对斜率 slope_per_K，排列及工程剪切约定同上。默认结构系，也可在
+stiffness_law 内给独立正交主轴和旋转修正，参考刚度和膨胀各保留其方向。
+导数矩阵本身可以不定，温区两端总刚度必须正定，线性插值保证中间正定。
+
+10 mm 立方体全体约束，沿 x 线性温升 20 K，局部对角刚度导数
+(−1,0.5,0,0,0,0) GPa/K 分别绕 z 转 ±30°。中间 y 截面法向力均
+−716.667 N、绕 z 力矩均 −4.791667 N m，但 x 力分别为 ±86.603 N，
+零偏转时为零。牵引差接近零。体内分布约束反力使节点分区力矩与几何
+截面积分可有差异，+30° 二阶结果几何减节点为 +0.07036 N m。合成静力，
+未实测。

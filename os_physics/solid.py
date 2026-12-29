@@ -7,11 +7,9 @@ from . import _sparse, _stiffness_law
 
 
 def _element(x, E_Pa=None, nu=None, alpha_per_K=0, rho_kg_m3=0, elasticity=None):
-    if elasticity is not None and (E_Pa is not None or nu is not None):
-        raise ValueError("choose elasticity or isotropic E_Pa and nu")
-    if rho_kg_m3 < 0 or (elasticity is None and (
-            E_Pa is None or nu is None or E_Pa <= 0 or not -1 < nu < .5)):
+    if rho_kg_m3 < 0:
         raise ValueError("check E_Pa, nu, rho_kg_m3")
+    D = _constitutive(E_Pa, nu, elasticity)
     edges = x[1:] - x[0]
     if np.linalg.matrix_rank(edges) != 3:
         raise ValueError("degenerate tetrahedron")
@@ -19,13 +17,21 @@ def _element(x, E_Pa=None, nu=None, alpha_per_K=0, rho_kg_m3=0, elasticity=None)
     grad = np.linalg.inv(edges).T
     grad = np.vstack((-grad.sum(axis=0), grad))
     B = _strain_matrix(grad)
+    return volume, B, D, alpha_per_K, rho_kg_m3
+
+
+def _constitutive(E_Pa, nu, elasticity):
+    if elasticity is not None and (E_Pa is not None or nu is not None):
+        raise ValueError("choose elasticity or isotropic E_Pa and nu")
+    if elasticity is None and (E_Pa is None or nu is None or E_Pa <= 0 or not -1 < nu < .5):
+        raise ValueError("check E_Pa, nu, rho_kg_m3")
     if elasticity is not None:
         from ._elastic import stiffness
-        return volume, B, stiffness(elasticity), alpha_per_K, rho_kg_m3
+        return stiffness(elasticity)
     mu = E_Pa / (2*(1+nu))
     D = np.diag([2*mu]*3 + [mu]*3)
     D[:3, :3] += 2*mu*nu / (1-2*nu)
-    return volume, B, D, alpha_per_K, rho_kg_m3
+    return D
 
 
 def _strain_matrix(grad):
@@ -141,8 +147,8 @@ def _assemble(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
             b, lower, upper = stiffness
             if not np.all((d >= lower) & (d <= upper)):
                 raise ValueError("delta_K outside stiffness_law range")
-            if b == 0 or np.all(d == d[0]):
-                D = D*(1+b*d[0])
+            if not b.any() or np.all(d == d[0]):
+                D = D+b*d[0]
                 stiffness = None
         strain = d.mean()*expansion
         if law is not None:
@@ -178,7 +184,7 @@ def _assemble(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
         if stiffness is not None:
             block, expansion_force = _stiffness_law.integrate(
                 B, grad if order == 2 else None, D, d, expansion, law, stiffness, V)
-            D = D*(1+stiffness[0]*d.mean())
+            D = D+stiffness[0]*d.mean()
             f[local] += expansion_force
             if section_data is not None:
                 section_data["thermal"][local] += expansion_force

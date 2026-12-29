@@ -35,8 +35,7 @@ def _trace_stress(mechanical, d, expansion, D, stiffness, mean):
     stress = (mechanical-free) @ D.T
     if stiffness is not None:
         # D in the cell record is evaluated at the centroid.
-        b = stiffness[0]
-        stress *= (1+b*d)/(1+b*mean)
+        stress += (d-mean)*((mechanical-free) @ stiffness[0].T)
     return stress
 
 
