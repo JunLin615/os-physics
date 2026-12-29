@@ -9,9 +9,20 @@ from .shoe_folds import dense_coupon
 from .shoe_tree import FAILURES
 
 
-def rates(divisions=1):
+def heat_capacity(P, volume, scheme):
+    """P1 sensible heat capacity in J/K from element centroid weights."""
+    diagonal = np.diag(1e6*(P.T @ volume))
+    if scheme == "lumped":
+        return diagonal
+    if scheme != "consistent":
+        raise ValueError("expected lumped or consistent heat capacity")
+    # Integral of Ni Nj equals V(1+delta_ij)/20 on each tetrahedron.
+    return diagonal/5 + 8e5*(P.T @ (volume[:, None]*P))
+
+
+def rates(divisions=1, *, scheme="lumped"):
     mechanics, P, volume, H = dense_coupon(nodal=True, divisions=divisions)
-    capacity = np.diag(1e6*(P.T @ volume))
+    capacity = heat_capacity(P, volume, scheme)
 
     def evaluate(rise, bath):
         _, B, area, ds = mechanics(rise, nodal_tangent=True)
@@ -25,8 +36,8 @@ def rates(divisions=1):
     return evaluate
 
 
-def integrate(initial_K, rtol=1e-7, *, divisions=1):
-    evaluate = rates(divisions)
+def integrate(initial_K, rtol=1e-7, *, divisions=1, scheme="lumped"):
+    evaluate = rates(divisions, scheme=scheme)
     start = np.asarray(initial_K, float)-300
     if start.shape != ((divisions+1)**3,) or not np.all(np.isfinite(start) & (start > -300)):
         raise ValueError("one positive temperature required per node")
