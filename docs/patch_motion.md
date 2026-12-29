@@ -626,3 +626,24 @@ response entirely. These are ideal point samples without noise.
 毫秒，解析均值差为 −3.867594 微应变，同步差为零。32、64、128、256
 步结果如上，误差未逐次单调减小。只保留两个横向模态会完全漏掉轴向
 响应。未计噪声或采样孔径。
+
+### Can interpolation change the decision? / 插值误差会改变判断吗？
+
+Run `python -m benchmarks.base_gauge_bounds --steps 128 200 --limit 4e-6`.
+For this axial step only, the absolute second derivative of strain is
+bounded by 2.5 s⁻². Linear interpolation therefore costs at most
+2.5 h²/8 for maximum spacing h in seconds. Both faces see the same
+error. Multiply by the integral of the absolute difference of the two
+mean filter kernels. Equal time constants make the sign fixed between
+successive triggers. At 200 steps the indicated difference is −3.86870
+microstrain. The summed individual bounds of 0.15217 leave the 4
+microstrain limit unresolved. The joint bound of 0.12136 puts it
+within the limit. This covers interpolation only, assuming exact modal
+knots, identical strain and known clocks. It excludes roundoff.
+
+仅对上述轴向阶跃，应变二阶导数绝对值不超过 2.5 s⁻²。最大步长为
+h 秒时，线性插值误差不超过 2.5 h²/8。两面共用同一误差，再乘两个
+均值滤波核之差的绝对值积分。时间常数相等时，相邻触发之间核差不
+变号。200 步示值差为 −3.86870 微应变，单表界相加为 0.15217，无法
+判定 4 微应变门槛。联合界为 0.12136，可判定未超限。仅计插值，
+假设模态节点值精确、应变相同、时钟已知，未计舍入误差。
