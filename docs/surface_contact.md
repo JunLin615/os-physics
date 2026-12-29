@@ -48,7 +48,7 @@ the last unrelaxed maximum temperature difference in mismatch_K is within
 tolerance_K. Mechanical temperatures differ from reported thermal temperatures
 by at most this tolerance.
 
-Small displacements, constant reference normals, matching meshes and
+Small displacements, constant reference normals and
 quasi-static steps only. No finite sliding, impact, frictional heat or
 transient heat storage. Refine near transitions and test interface laws,
 relaxation and tolerances. Unresolved iterations raise errors. Stiff penalties
@@ -104,7 +104,7 @@ balance_W 为恒温节点及支承散热减输入，内部交换抵消。每轮�
 合成例中实体与界面等刚度串联，压入 2 µm 后为 10 N、100 kPa，热阻各为
 10 K/W，温差 20 K 对应 1 W 和界面 310 K。滑移后上表显示每轴划分 4→6 时
 总热流变化低于 0.1%，峰值压强仍变化约 7.7%。网格为 4 时滑移步数 1→16，
-y 向力由 1.80262 变为 1.80188 N。峰值尚未证实收敛。仅限匹配网格、固定法向、
+y 向力由 1.80262 变为 1.80188 N。峰值尚未证实收敛。仅限固定法向、
 小位移准静态过程，未含大滑移、冲击、摩擦生热及瞬态储热。开闭附近需加密载荷步，
 检查刚度、热导、松弛及容差敏感性，过高罚刚度可能造成病态。无实测标定。
 
@@ -160,3 +160,42 @@ See test_heat_sequence in tests/test_surface_contact.py.
 仅当步生效。input_W 记录当步合计输入。可连续模拟预紧、受热、冷却，保留摩擦
 历史。各步均为稳态，无时间或热容含义。算例重复压紧三次，中间一步在右侧四个
 节点各加 0.25 W，支承散热依次为 1、1.5、1 W。
+
+## Nonmatching deformable faces · 非匹配变形体接触
+
+```sh
+python benchmarks/nonmatching.py | os-physics - --fields history/0/resultants,history/0/balance_W
+python -m unittest discover -s tests -p test_nonmatching.py
+```
+
+For a paired patch with nonmatching=true, faces and other contain outward
+triangles on independent grids. Both sides require complete coverage on
+one common reference plane within 1e−10 m. Use separate patches for distinct
+planes. Keep gap_m for a uniform clearance offset. See [overlap](overlap.md)
+and the [thermal interface](assembly.md) for geometry checks. Default paired
+patches retain the vertex pairing described above.
+
+In this mode samples are the three interior quadrature points of each
+clipped subtriangle, ordered as in overlap. sample_m and weight_m2 give
+the positions and per-point weights. overlap is keyed by decimal patch
+index. Interpolate both displacement and temperature differences there.
+Apply the transpose of the same interpolation for contact forces and heat.
+Friction history stays at these reference points. For clipped normal force
+diagnostics reconstruct the signed affine pressure at the three corners
+before integrating its positive part. Opening and sliding fronts still
+need refinement. No evolving surface search or finite slip tracking.
+
+The synthetic 2×2 versus 3×3 grid test places two equal 10 mm slabs and
+an interface spring in series. Their equal normal compliance divides
+300 kPa nominal preload to 100 kPa, giving 10 N over 1 cm². Conductance
+density becomes 1000 W/(m² K) and 30 K drives 1 W. A separate 50 N
+tangential load test exercises opening and sliding and checks equilibrium
+and residual friction on unloading. It does not establish local accuracy.
+
+双体接触区设 nonmatching=true 时，两侧三角形均须外向，独立编号、共面且
+完整覆盖。每个裁剪子三角形采用三个内部积分点，sample_m 给出位置。用同一
+插值求两侧位移差与温差，再用转置分配反力和热量，摩擦历史固定在参考点。
+压强截断诊断先反推子三角形顶点的带符号压强。不同平面分区输入。示例两块
+等柔度板与界面串联，名义预压 300 kPa 对应实际 100 kPa、合力 10 N、传热
+1 W。另测 50 N 切向加载后的局部张开、滑移和卸载残余力。仍需加密检查状态
+分界，不支持变形后重新搜索或有限滑移。

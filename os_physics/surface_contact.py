@@ -15,7 +15,7 @@ def _array(values, shape, name):
     return data
 
 
-def _interfaces(x, cells, patches, coupled):
+def _interfaces(x, cells, patches, coupled, frame):
     # Record the opposite vertex to orient the inward normal independently of winding.
     opposite = {}
     for cell in cells:
@@ -36,19 +36,46 @@ def _interfaces(x, cells, patches, coupled):
         return area, np.sign(vector @ (x[tip]-a))*vector/(2*area)
 
     points = []
+    rows, columns, coefficients = [], [], []
+    overlap_reports = {}
+
+    def add(index, position, weight, normal, params, bath, nodes, values):
+        rows.extend([len(points)]*len(nodes))
+        columns.extend(nodes)
+        coefficients.extend(values)
+        points.append((index, position, weight, normal, params, bath))
+
 
     def patch(index, faces, kn_Pa_m, kt_Pa_m, mu, other=None, gap_m=0., preload_Pa=0.,
-              bath_K=None, background_W_m2K=0., slope_W_KN=0.):
+              bath_K=None, background_W_m2K=0., slope_W_KN=0., nonmatching=False):
         params = _array([kn_Pa_m, kt_Pa_m, mu, gap_m, preload_Pa, background_W_m2K,
                          slope_W_KN], (7,), "patch properties")
         if not faces or min(params[:2]) <= 0 or min(params[2:]) < 0:
             raise ValueError("need faces, positive stiffness and nonnegative patch properties")
-        if other is not None and len(other) != len(faces):
+        if type(nonmatching) is not bool or (nonmatching and other is None):
+            raise ValueError("nonmatching requires two opposing patches")
+        if other is not None and not nonmatching and len(other) != len(faces):
             raise ValueError("provide one other triangle per face")
         if bath_K is not None and (other is not None or bath_K <= 0 or not coupled):
             raise ValueError("positive bath_K only for rigid thermal supports")
         if any(params[-2:]) and (not coupled or (other is None and bath_K is None)):
             raise ValueError("conductance needs thermal model and other or bath_K")
+        if nonmatching:
+            normal = exterior(faces[0])[1]
+            for face in faces[1:] + other:
+                exterior(face)
+            # Unit h returns the geometric weights. Use the same jump for
+            # displacement and temperature, and its transpose for loads.
+            jump, weights, summary = assembly._interfaces(
+                x, cells, frame, [dict(a=faces, b=other, h_W_m2K=1.)])[0]
+            first = np.unique(faces)
+            positions = jump[:, first] @ x[first]
+            overlap_reports[str(index)] = summary
+            for j, weight in enumerate(weights):
+                region = slice(jump.indptr[j], jump.indptr[j+1])
+                add(index, positions[j], weight, normal, params, 0.,
+                    jump.indices[region], jump.data[region])
+            return
         mapping = {}
         for j, face in enumerate(faces):
             area, normal = exterior(face)
@@ -63,17 +90,14 @@ def _interfaces(x, cells, patches, coupled):
                 if partner is not None and (mapping.setdefault(node, partner) != partner
                                             or mapping.setdefault(partner, node) != node):
                     raise ValueError("inconsistent vertex pairing")
-                points.append((index, node, partner, area/3, normal, params, bath_K or 0.))
+                nodes = [node] if partner is None else [node, partner]
+                add(index, x[node], area/3, normal, params, bath_K or 0., nodes, [1., -1.][:len(nodes)])
 
     for i, data in enumerate(patches):
         patch(i, **data)
-    index, node, partner, area, normals, params, baths = map(np.array, zip(*points))
-    rows = np.arange(len(points))
-    links = np.array([i is not None for i in partner])
-    G = coo_matrix((np.r_[np.ones(len(rows)), -np.ones(links.sum())],
-                    (np.r_[rows, rows[links]], np.r_[node, partner[links].astype(int)])),
-                   shape=(len(rows), len(x))).tocsr()
-    return index, area, normals, params.T, baths, G, x[node]
+    index, positions, area, normals, params, baths = map(np.array, zip(*points))
+    G = coo_matrix((coefficients, (rows, columns)), shape=(len(points), len(x))).tocsr()
+    return index, area, normals, params.T, baths, G, positions, overlap_reports
 
 
 def _clipped_integrals(vertices, pressure):
@@ -97,15 +121,20 @@ def _clipped_integrals(vertices, pressure):
     return area, integral, first
 
 
-def _resultants(patches, positions, normals, area, nodal, signed):
+def _resultants(patches, index, positions, normals, area, nodal, signed):
     summaries = []
     start = 0
-    for patch in patches:
-        stop = start + 3*len(patch["faces"])
+    for i, patch in enumerate(patches):
+        stop = start + np.count_nonzero(index == i)
         region = slice(start, stop)
         closed, force, moment = 0., np.zeros(3), np.zeros(3)
         for j in range(start, stop, 3):
-            a, f, first = _clipped_integrals(positions[j:j+3], signed[j:j+3])
+            vertices, pressure = positions[j:j+3], signed[j:j+3]
+            if patch.get("nonmatching"):
+                # Inverse of the degree-two three-point barycentric rule.
+                vertices = 2*vertices - vertices.mean(axis=0)
+                pressure = 2*pressure - pressure.mean()
+            a, f, first = _clipped_integrals(vertices, pressure)
             closed += a
             force += f*normals[j]
             moment += np.cross(first, normals[j])
@@ -201,8 +230,8 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
     x, K, base, free, records, _ = solid._assemble(**structure)
     if len(free):
         _sparse.factor(K[free][:, free], "constrain each body even with all patches open")
-    index, area, normals, params, baths, G, positions = _interfaces(
-        x, structure["tetrahedra"], patches, thermal is not None)
+    index, area, normals, params, baths, G, positions, reports = _interfaces(
+        x, structure["tetrahedra"], patches, thermal is not None, structure["frame"])
     B = kron(G, eye(3), format="csr")
     ids = np.arange(B.shape[0]).reshape(-1, 3)
     anchors = np.zeros_like(normals)
@@ -281,9 +310,9 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
         final = records if thermal is None else [
             (ids, B, D, e, V) for (ids, B, D, _, V), e in zip(records, strain)]
         fields = solid._fields(structure["frame"], x, K, free, final, u, reaction)
-        totals = _resultants(patches, positions, normals, area, nodal, -params[0]*opening)
+        totals = _resultants(patches, index, positions, normals, area, nodal, -params[0]*opening)
         history.append(dict(structure=fields, resultants=totals, pressure_Pa=pressure.tolist(), shear_Pa=shear.tolist(),
                             force_N=nodal.tolist(), state=state.tolist(), anchor_m=anchors.tolist(),
                             effective_gap_m=opening.tolist(), iterations=iterations, **heat))
     return dict(frame=structure["frame"], patch_index=index.tolist(), weight_m2=area.tolist(),
-                normal=normals.tolist(), history=history)
+                normal=normals.tolist(), history=history, sample_m=positions.tolist(), overlap=reports)
