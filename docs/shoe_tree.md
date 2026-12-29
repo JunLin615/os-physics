@@ -217,3 +217,35 @@ tetrahedra, tied faces and implicit step are still assumed.
 再在转折两侧夹根。两对接触温度如上，送入主程序试算后相差均小于
 1e−8 K。仍有 300 K 脱开解。行列式条件不能证明重数或根的完整性，
 端点残差在 1e−9 J 内或未变号时仍报未解。限同一六四面体等温端面隐式步。
+
+### Untied contact temperatures / 非等温接触面
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_face`. Keep the six
+tetrahedra, 300 K start and 320 K bath. Remove both face ties. Assemble
+eight independent heat balances with lumped storage, centroid reversible
+work and conduction. The dense reference uses exact cubic barycentric
+moments on the compressed portion to integrate pressure times two basis
+functions. Apply this matrix to the **nodal** bath differences. Summing
+by plane at tied trial temperatures recovers the preceding two balances.
+
+At 2.5 s three seeds yield detached, partial (79.4031 mm²) and full
+(100 mm²) contact. Partial contact spans 307.702–319.657 K at the shoe.
+Full contact reaches 320.822 K despite a global imbalance below 1e−9 J.
+The consistent face matrix mixes neighboring temperatures. A positive
+nodal inward load does not imply inward flux at that vertex. Retain this
+overshoot as a discretization warning. Substitution as first trials in
+the production solver agrees within 1e−8 K. At 1.5 s both warm trials
+remain unresolved. No proof of root completeness, physical accessibility
+or space/time convergence follows from these synthetic implicit steps.
+
+运行上方命令。保留六个四面体、300 K 初温和 320 K 热浴，解除两端
+等温约束，分别平衡八节点的集中储热、重心可逆热和导热。独立稠密
+计算用受压区三次重心矩对压力乘两个基函数积分，再作用于逐节点温差。
+等温试值下按面求和可还原上节两式。
+
+2.5 秒步三组初猜得到脱开、部分接触（79.4031 平方毫米）和全面接触
+（100 平方毫米）。部分接触面温为 307.702 至 319.657 K。全面接触
+总账误差小于 1e−9 J，仍有节点达到 320.822 K。面矩阵耦合相邻温度，
+节点积分载荷为正不能说明该顶点局部吸热。保留超温作为离散误差警示。
+代入主程序作首步试值，温差小于 1e−8 K。1.5 秒两组升温初猜均未解。
+合成隐式步不能证明已找全根、物理上能到达或时空已收敛。
