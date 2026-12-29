@@ -19,7 +19,7 @@ def _differentiate(projection, fit, residual, dx, dy):
 
 def evaluate(request, t, reference, modulus, length):
     if (modulus is None or not isinstance(request, dict)
-            or set(request) - {"force_gain", "tare", "linearity"} != {"mount_K", "final_K", "area_m2", "sources"}):
+            or set(request) - {"force_gain", "tare", "linearity", "standard_N"} != {"mount_K", "final_K", "area_m2", "sources"}):
         raise ValueError("restraint requires mechanical table, mount_K, final_K, area_m2 and sources")
     area = request["area_m2"]
     if not isinstance(area, list) or not area:
@@ -55,10 +55,12 @@ def evaluate(request, t, reference, modulus, length):
     effects = {}
     for name, row in sources.items():
         if (not isinstance(name, str) or not name.strip() or not isinstance(row, dict)
-                or not row or set(row) - {"E_Pa", "length_ratio", "table_K", "mount_K", "final_K", "sensor_K"}):
+                or not row or set(row) - {"E_Pa", "length_ratio", "table_K", "mount_K", "final_K", "sensor_K", "standard_N"}):
             raise ValueError("each source needs a name and supported nonempty loadings")
         if "sensor_K" in row and "tare" not in request:
             raise ValueError("sensor_K loading needs tare")
+        if "standard_N" in row and "standard_N" not in request:
+            raise ValueError("standard_N error needs a standard load")
         dm = _column(row, "mount_K", count)
         df = _column(row, "final_K", count)
         # Keep the nominal polynomial basis fixed. Changing its center
@@ -80,6 +82,8 @@ def evaluate(request, t, reference, modulus, length):
     result = dict(free_strain=strain.tolist(), reaction_N=force.tolist(),
                   shared_N={name: values.tolist() for name, values in effects.items()},
                   covariance_N2=covariance.tolist(), std_N=np.sqrt(covariance.diagonal()).tolist())
+    if "standard_N" in request and "linearity" not in request:
+        raise ValueError("standard_N requires a calibrated range in linearity")
     if ("tare" in request or "linearity" in request) and "force_gain" not in request:
         raise ValueError("tare or linearity needs force_gain")
     if "force_gain" in request:
@@ -116,6 +120,21 @@ def evaluate(request, t, reference, modulus, length):
                 [_column(row, "sensor_K", count) for row in sources.values()])
             observed = observed+offset
             result["unloaded_shared_N"] = {name: col.tolist() for name, col in zip(effects, offset.T)}
+        if "standard_N" in request:
+            # The standard replaces the coupon at the same cell temperature.
+            standard = _column(request, "standard_N", count)
+            if np.any(abs(standard) > limit):
+                raise ValueError("standard_N outside calibrated range_N")
+            delta = np.column_stack([_column(row, "standard_N", count) for row in sources.values()])
+            reading = standard*(gain+q*standard)
+            effects_ref = (gain+2*q*standard[:,None])*delta
+            if "tare" in request:
+                reading += unloaded
+                effects_ref += offset
+            if not np.isfinite(reading).all() or not np.isfinite(effects_ref).all():
+                raise ValueError("nonfinite standard indication or loading")
+            result.update(standard_indicated_N=reading.tolist(),
+                          standard_shared_N={name: col.tolist() for name, col in zip(effects, effects_ref.T)})
         indicated_cov = observed @ observed.T
         if not np.isfinite(indicated).all() or not np.isfinite(indicated_cov).all():
             raise ValueError("nonfinite indicated force or covariance, check gain")
