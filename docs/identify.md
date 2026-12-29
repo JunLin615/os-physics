@@ -1674,3 +1674,21 @@ does not establish uniqueness or validate the physical assumptions.
 295 K 热浴、4 W 加热 7 秒，停热时和再过 8 秒分别高估 0.304、0.536 K。
 纳入引线后两处误差小于 0.1 µK，热容局部相对标准差从无漏热的 1.46%
 增至 5.37%。仅验证同方程不同积分方法，未证明唯一或实测有效。
+
+### Nonlinear refits / 非线性重拟合
+
+Run `python -m benchmarks.probe_refits` for every fit. Give each of four
+training readings an independent equiprobable ±20 mK error, keeping both
+holdout values exact. Refit C, G and lead conductance for all 16 combinations.
+At shutoff and after cooling the prediction standard deviations are 45.10
+and 67.86 mK (local parameter propagation 45.09 and 67.82 mK). In a
+separate two-point study shift all assumed bath temperatures together
+by ±0.5 K, including the holdout bath, with exact observations.
+The final errors are +58.64 and −78.01 mK. These illustrative discrete
+distributions give no Gaussian coverage guarantee. An unresolved fit
+suppresses the aggregate.
+
+四个训练读数各独立等概率偏移 ±20 mK，留出值固定。16 种组合分别重拟合三参数，
+停热和冷却后预测标准差为 45.10、67.86 mK，仅计参数传播的线性近似为
+45.09、67.82 mK。另案示值准确，所有工况的假定热浴温度共同偏移 ±0.5 K，
+末时刻误差分别为 +58.64、−78.01 mK。离散假设不保证高斯覆盖率，有未解项时不汇总。
