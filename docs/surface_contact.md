@@ -525,3 +525,28 @@ polygonal input and discrete anchor update change with step count.
 取 8、32、128 步分别得到 58.698、70.703、74.188 µJ。末步锚点误差
 分别为 1.005、0.283、0.073 µm，单看储能无法发现。加密同时改变输入
 折线与离散锚点更新。
+
+#### Separate geometry and history · 折线与历史误差
+
+The same script integrates each straight chord independently of the
+endpoint solver. Move elastically to the exit of the spring disk of
+radius R = 3 µm. Over subsequent travel x in units of R, unit shear u
+obeys du/dx = d − (u·d)u, with d the fixed chord direction. If initial
+u·d = a, then u·d = (a cosh x + sinh x)/(cosh x + a sinh x).
+The transverse component divides by the same denominator. Integrating
+the parallel component gives slip R log(cosh x + a sinh x).
+The reversal and oblique tests compare this solution with a scalar
+control and 4096 local projections.
+
+For 8 chords the exact polygon minus continuous work is −5.225 µJ
+and the solver minus exact polygon is −11.475 µJ. For 128 chords these
+are −0.0208 and −1.189 µJ. Most of the latter total error comes from
+history integration. The norm of anchor drift on the exact polygon
+is 1.25 nm, versus 72.93 nm from the solver. These drift norms do
+not add as scalars.
+
+同一脚本对每条直线先弹性加载至半径 3 µm 的弹簧圆盘出口，再按上述
+单位剪力方向方程解析积分滑移量。用反向标量解及斜向 4096 次投影对照。
+八段时折线解析减连续圆周为 −5.225 µJ，求解器减折线解析为 −11.475 µJ。
+128 段时分别为 −0.0208 和 −1.189 µJ，历史积分误差占主导。此时折线
+解析锚点漂移为 1.25 nm，求解器为 72.93 nm，向量误差模长不可直接相加。
