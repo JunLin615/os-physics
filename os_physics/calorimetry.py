@@ -22,7 +22,8 @@ def _channel(name, spec, variable_cp):
 
 
 def solve(*, inlet, outlet, rate, times_s, model=None, stream_index=0, uncertainty=None,
-          probe_calibration=None, clock_study=None, fluid=None):
+          probe_calibration=None, clock_study=None, fluid=None,
+          aggregate_model=False, fluid_study=None):
     """Integrate capacity rate times signed outlet minus inlet temperature."""
     from . import solve as run
 
@@ -50,15 +51,78 @@ def solve(*, inlet, outlet, rate, times_s, model=None, stream_index=0, uncertain
     report = _integrate(edges,channels,fits,uncertainty,table)
     if clock_study is not None:
         report["clock_study"] = _clocks(edges,channels,fits,uncertainty,table,**clock_study)
+    if type(aggregate_model) is not bool or (aggregate_model and model is None):
+        raise ValueError("aggregate_model requires a thermal model and a boolean")
     if model is not None:
-        if (model.get("kind")!="thermal" or not np.array_equal(model.get("times_s"),edges)
+        t = np.asarray(model.get("times_s"), float)
+        if (model.get("kind")!="thermal" or t.ndim!=1 or len(t)<2
+                or (not aggregate_model and not np.array_equal(t,edges))
                 or type(stream_index) is not int or not 0 <= stream_index < len(model.get("coolant_streams",[]))):
             raise ValueError("select a coolant stream from a thermal model on identical time boundaries")
+        cuts = np.searchsorted(t,edges)
+        if (t[0]!=edges[0] or t[-1]!=edges[-1] or np.any(cuts>=len(t))
+                or not np.array_equal(t[cuts],edges)):
+            raise ValueError("model grid must span the same window and include each boundary")
         rows = run(model)["intervals"]
-        predicted = np.array([sum(row["coolant_J"][stream_index]) for row in rows])
+        predicted = np.add.reduceat([sum(row["coolant_J"][stream_index]) for row in rows],cuts[:-1])
+        if aggregate_model:
+            report["model_steps"] = np.diff(cuts).tolist()
         report.update(stream_index=stream_index, predicted_J=predicted.tolist(),
                       predicted_minus_log_J=(predicted-report["coolant_J"]).tolist())
+    if fluid_study is not None:
+        if table is None or clock_study is not None:
+            raise ValueError("fluid_study requires nominal fluid and fixed clocks")
+        report["fluid_study"] = _tables(edges,channels,fluid,model,stream_index,
+                                         aggregate_model,**fluid_study)
     return report
+
+
+def _tables(edges, channels, fluid, model, stream_index, aggregate_model, *, source, samples):
+    """Propagate joint cp rows through logs and the selected thermal stream."""
+    from ._calorimeter_covariance import _summary
+    if not isinstance(source,str) or not source.strip() or not isinstance(samples,list) or not samples:
+        raise ValueError("provide a fluid study source and samples")
+    if model is not None:
+        streams = model["coolant_streams"]
+        if streams[stream_index].get("fluid") != fluid:
+            raise ValueError("selected stream needs the identical nominal fluid and source")
+    weights = []
+    for sample in samples:
+        if (not isinstance(sample,dict) or set(sample)!={"probability","fluid"}
+                or type(sample["probability"]) not in (float,int) or not 0<sample["probability"]<=1):
+            raise ValueError("supply fluid and positive probability per sample")
+        weights.append(sample["probability"])
+    p = np.array(weights,float)
+    if abs(p.sum()-1)>1e-12:
+        raise ValueError("fluid probabilities must sum to one")
+    p /= p.sum()
+    rows = []
+    names = ["coolant_J"]
+    if model is not None:
+        names.extend(["predicted_J","predicted_minus_log_J"])
+    for i,sample in enumerate(samples):
+        try:
+            case = None
+            if model is not None:
+                paths = list(streams)
+                paths[stream_index] = dict(paths[stream_index],fluid=sample["fluid"])
+                case = dict(model,coolant_streams=paths)
+            if not isinstance(sample["fluid"],dict):
+                raise ValueError("supply a fluid table")
+            result = solve(**channels,times_s=edges,fluid=sample["fluid"],model=case,
+                           stream_index=stream_index,aggregate_model=aggregate_model)
+        except (ValueError,TypeError) as exc:
+            raise ValueError(f"fluid sample {i}: {exc}") from exc
+        rows.append(dict(probability=sample["probability"],fluid=result["fluid"],
+                         **{k:result[k] for k in names}))
+    summary = dict(source=source,samples=rows)
+    for name in names:
+        outcomes = np.array([row[name] for row in rows])
+        mean = p@outcomes
+        centered = outcomes-mean
+        summary[name[:-2]] = dict(mean_J=mean.tolist(),total_mean_J=float(mean.sum()),
+                                   **_summary((centered.T*p)@centered))
+    return summary
 
 
 def _integrate(edges, channels, fits, uncertainty, table, clocks=None):

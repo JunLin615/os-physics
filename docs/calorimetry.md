@@ -240,3 +240,44 @@ quadrature, and constant properties with response correction.
 修正后的温度都须在表内。可用固定探头时间常数与时钟情形，暂不支持变比热
 时的探头拟合和解析协方差。可在热网对照中显式给定相同比热表和质量流率。合成例两秒合计
 10.065191 J，常比热时为 9.333333 J。未计压变与相变，无实测。
+
+## Shared fluid table and time grids / 同表核账与时间网格
+
+```sh
+python benchmarks/fluid_audit.py
+python benchmarks/fluid_audit.py --emit 8 8 | os-physics --analysis calorimetry - --fields predicted_minus_log_J,fluid_study/predicted_minus_log
+```
+
+Set aggregate_model to true to sum the thermal ledger over a finer
+model grid. The window must match and every reporting boundary must
+occur exactly on that grid. model_steps counts intervals per report.
+Vary log samples and model steps independently. A backward Euler ledger
+uses end temperatures. The log integrates interpolated temperatures.
+
+Optional fluid_study takes source and samples, each with positive
+probability and a complete fluid table. Probabilities sum to one.
+Hold the clocks fixed. When comparing a model, require identical nominal
+fluid inputs including source, then replace the selected stream's table
+and the log table together for each sample. Other streams stay nominal.
+Inspect interval covariance and total standard deviation separately
+for coolant, predicted and predicted_minus_log. Subtract within each
+sample to retain common errors. Results depend on the supplied scenarios
+and exclude measurement noise and table interpolation bias unless modeled.
+
+The synthetic 1 g tank has a 1 g/s flow and 10.5 W heater. Specific
+enthalpy rises by 10500 (1−exp(−t)) J/kg with t in seconds. The exact
+two-second export is 10.5 (1+exp(−2)) J. At eight samples and steps per
+second, log and model errors are −0.01248 and +0.17394 J respectively.
+A shared ±2% specific heat scale gives 0.23817 J residual standard
+deviation. Here the enthalpy response is invariant to the scale.
+For prescribed outlet temperature the two errors can instead cancel.
+
+设置 aggregate_model 后可将热网细步账本求和，窗口一致且每个报告边界
+须精确落在模型网格上。后向欧拉用步末温度，量热日志按插值温度积分。
+分别改变采样和时间步。fluid_study 提供来源和若干完整比热表，正概率
+合计为一。时钟固定，名义表及来源须一致。每个样本同时替换日志和指定
+流路的表，其余流路不变。先逐样本相减，再统计差值协方差。只计所给
+情形。合成单腔 1 g、1 g/s、10.5 W，两秒流体净带走 10.5 (1+exp(−2)) J。
+每秒采样和计算各八次时，两项误差分别为 −0.01248、+0.17394 J。
+共同 ±2% 比热比例误差使差值标准差达 0.23817 J。固定出口温度时可以
+完全抵消。无实测。
