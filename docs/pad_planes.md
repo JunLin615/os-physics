@@ -1,0 +1,76 @@
+# Two sensor footprints · 双感光面读数
+
+```sh
+python benchmarks/pad_exposure.py
+python benchmarks/pad_exposure.py --study --n 3 --count 16
+python benchmarks/pad_exposure.py --emit inner --n 3 --count 16 --extra-x-m .015 .018333333333333333 | os-physics - --fields history/16/input_J
+python -m unittest discover -s tests -p test_planes.py
+```
+
+Call `os_physics.planes.solve` with frame, source, preloaded points_m,
+their incremental displacement_m, positive calibrated baseline_m and
+two dictionaries near and far. Each specifies disjoint global indices
+for its rigid fit and a probe index in that set. All points contribute
+equally to the datum. The sensor patches are mechanical proxies for
+detectors facing a fixed +x beam. Use z displacement in the bench frame
+and constant nominal separation L. The inferred beam shift at a probe
+is minus its displacement. Ignore optical propagation, path-length changes,
+active pixel rotation and gain. The proxy is intended for small changes.
+
+At both probes first evaluate common rigid displacement C from the datum,
+then the separate patch fit P, then actual displacement D. With
+A(u) = atan2(u_near,z − u_far,z, L), the three signed terms are A(C),
+A(P) − A(C), A(D) − A(P). They sum to reading_rad = A(D). A common
+translation cancels and a common y rotation θ of perfectly aligned probes
+gives atan(sin θ) once. Each patch includes its absolute transform,
+transform relative to the datum and residuals in reference axes.
+Reconstruct with the absolute transform applied to point plus residual.
+Reference +z defines the reported sag, distinct from bench-z displacement.
+
+Use the [same pulse and shutter](mounted.md#exposure--曝光) and 15 top
+points on a 10 mm grid. In nominal mm, near covers x = 0,10 and far
+x = 30,40, both y = 0,10,20. Probe (10,10) and (30,10) at z = 5,
+L = 20 mm. Average signed angles from 31 to 41 s. The table shows µrad,
+total mechanical degrees of freedom and Newton factorizations for 16 steps
+per leg. From n=3 double only thickness layers or bisect x intervals
+where any pad row changes contact state during the shutter (front),
+or intervals with either endpoint sliding (slip). Extend cuts through
+the body and restart the cycle with area-weighted linear heating. Identical
+or empty marks are skipped. These changes include bulk compliance.
+
+| pad | mesh | common | local | residual | reading | DOF | LU |
+|---|---|---:|---:|---:|---:|---:|---:|
+| inner | 3 | 1.969 | −.751 | −.258 | .960 | 1092 | 146 |
+| inner | thickness | 1.685 | −.771 | −.294 | .620 | 1911 | 149 |
+| inner | front = slip | 2.208 | −.724 | −.261 | 1.224 | 1260 | 143 |
+| outer | 3 | −2.068 | −.949 | −.416 | −3.433 | 1092 | 224 |
+| outer | thickness | −2.159 | −.999 | −.425 | −3.582 | 1911 | 216 |
+| outer | front | −2.073 | −.950 | −.412 | −3.434 | 1176 | 219 |
+| outer | slip | −2.003 | −1.027 | −.403 | −3.434 | 1344 | 214 |
+
+At n=4 inner and outer read +.929 and −3.532 µrad. The absolute reading
+still favors inner even as the global tilt ranking reverses. For n=2 outer,
+16 to 32 steps shifts the reading from −3.00164 to −3.02504 µrad.
+Sampling the fine solution at the original cadence gives −3.02459 µrad,
+separating time stepping from shutter quadrature. Similar readings can
+hide compensating local and common changes. No error bound or hardware
+selection follows from these synthetic tests. LU counts exclude fill.
+
+用 `os_physics.planes.solve` 输入坐标系、来源、预紧后坐标、增量位移、
+标称间隔和两组感光面。各组 indices 为互不重叠的全局编号，probe 为其中
+一个全局编号。15 点等权拟合整体位姿，近面取 x 为 0、10 mm，远面为
+30、40 mm，两面 y 均为 0、10、20 mm，z 为 5 mm。以两个支承区模拟
+沿 +x 固定光束上的探测器，探针 x 为 10、30 mm，y 为 10 mm，间距固定
+20 mm。假设光斑读数为实验台 z 位移的相反数，限小变化，忽略实际传播、
+像素转动和增益。用整体、分面刚体和实际位移依次算角并按上式作差，
+平移抵消，共同转动只计一次。各面输出绝对、相对基准位姿和参考系残差，
+将残差加回原点位后只应用一次绝对变换。面形沿参考 +z 计算。
+
+沿用原热循环，31 至 41 秒平均有符号角。表列每程 16 步下整体、局部、
+残余和总读数（微弧度）、自由度和牛顿分解次数，未计填充。由 n=3 分别
+加倍厚度层数、二分曝光中任一行状态改变的 x 区间、二分至少一端滑动的
+区间。贯穿实体，按面积重算热源，全程重跑。内侧两组标记重合。n=4 时
+内外读数为 +.929、−3.532 微弧度，整体排序翻转，双面读数仍以内侧
+绝对值较小。n=2 外侧从 16 到 32 步变化 −.02340 微弧度，细解隔点
+重算可知其中约 −.00046 来自曝光求积。局部与整体变化可互相抵消，
+厚度与前沿加密影响也不同。仅为合成比较，无误差上界或实测选型证据。
