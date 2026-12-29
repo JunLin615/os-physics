@@ -1,0 +1,61 @@
+# Shared clock rate and omitted strain / 共钟速率与模态截断
+
+Run in an installed checkout. Both commands use the [synthetic vibrating
+tetrahedron](patch_motion.md#strain-on-a-vibrating-support--振动支承应变).
+安装后在仓库根目录运行，使用同一个合成振动四面体。
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.base_drift --emit 3 | os-physics --analysis base_gauges - --fields pairs/diagonal/sampled/shared_rate_range
+python -m benchmarks.base_drift
+```
+
+In a `solid_gauges` or `base_gauges` pair supply
+`"shared_rate":{"anchor_s":0.03,"rate_ppm":[-2000,2000],"panels":64}`.
+Both trigger trains sample at t + (t − anchor_s) × rate_ppm × 10⁻⁶ on the
+history time axis. Positive rate stretches trigger spacing. The finite
+rate interval must include zero, preserve time order and keep every trigger
+inside its fixed shutter. Filter dynamics and shutter averages remain fixed.
+Offset ranges, if requested, are separate experiments. This model assumes one
+constant rate error with exact synchronization at the anchor.
+
+The enclosure bounds sensor minus reference sampled mean strain. Witnesses
+are evaluated rates. Include raw trace corners in the rate grid. For a
+filtered trace y driven by linear input x, y″ = (x′ − y′)/τ decays
+exponentially between knots and y′ remains continuous. Take the largest
+absolute right-hand curvature over knots, multiply by mean squared trigger
+time sensitivity to ppm and sum over channels. Multiplying by squared maximum
+rate spacing divided by eight bounds the linear interpolation error.
+Increasing `panels` (default 64) tightens this allowance. It excludes
+roundoff, structural discretization, history interpolation and modal error.
+
+At ±2000 ppm the three-mode interval is approximately 62.220–62.541
+microstrain. For this constant acceleration example only, independently
+filter the analytic omitted axial mode. Its diagonal strain has second
+derivative bounded by 1.25/s², with zero initial strain and slope, so the
+same bound survives each passive filter. The omitted contribution is
+7.6485–7.7834 microstrain. Adding its interval to the two-mode result and
+allowing 2 × 1.25 h²/8 for interpolation of the retained shear strain at
+history spacing h encloses the full continuous-time sampled difference in
+62.026–62.729 microstrain. Separate interval addition permits different worst
+rates. This comparison concerns one discrete mesh.
+
+在 `solid_gauges` 或 `base_gauges` 的测区对中加入上述 `shared_rate`。
+两列触发共用恒定速率误差，在 anchor_s 精确对时，正 ppm 拉长间距。
+实际采样时刻为 t + (t − anchor_s) × rate_ppm × 10⁻⁶。有限区间须含零、
+保持时间顺序且不越出各自固定曝光窗。滤波和曝光均值保持不变，
+偏移范围另算，不与速率联合变化。
+
+输出包围传感表减基准表的采样均值差，witnesses 给出实际计算点。
+未滤波通道显式插入跨折点的速率；滤波后斜率连续，各段二阶导数
+从左端右极限开始指数衰减。各表最大绝对曲率乘采样时刻对 ppm
+的灵敏度平方均值，两表相加再乘最大速率间隔平方的八分之一，
+即速率插值误差界。可增加 panels（默认 64）收紧。此界不含舍入、
+结构网格、时程插值或模态截断误差。
+
+±2000 ppm 下三模态约 62.220–62.541 微应变。仅针对该恒加速度算例，
+独立解析复算漏掉的轴向模态，贡献约 7.6485–7.7834 微应变。
+其对角应变与导数初值均为零，被动滤波保留二阶导数上界 1.25/s²。
+给两模态区间加上轴向贡献及保留剪切应变的时间插值余量
+2 × 1.25 h²/8（h 为时程步长），得到同一网格连续时间全模态采样差值
+约 62.026–62.729 微应变。分项相加允许各项最坏速率不同，可能偏宽。
