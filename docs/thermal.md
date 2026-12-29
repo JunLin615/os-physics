@@ -186,3 +186,24 @@ error. All inputs are generated locally.
 无需稠密模态分解，分解计数为零。大步长刚性系统的矩阵乘法次数可能很高，
 完整历史和拓扑仍占用内存。上例以恒温边界和脉冲对照稠密解，另用 4096
 单元绝热立方体余弦温度场的离散解析衰减率检验推进误差。均为合成验证。
+
+## Mutual radiation / 面间辐射
+
+Run `os-physics examples/thermal_cavity.json`. Each closed enclosure lists
+isothermal face nodes, areas, constant opaque diffuse gray emissivities
+and a sourced matrix F of outgoing fractions (row i to column j). Include
+self-view for concave walls. Check visibility independently. Rows must sum to
+one and AᵢFᵢⱼ = AⱼFⱼᵢ within 1e−12 (absolute closure, relative reciprocity).
+Use a fixed black face to represent an opening. Avoid counting the same
+area again under radiation. For small cavities a dense solve eliminates
+radiosity J = εσT⁴ + (1−ε) FJ once. Each pairs_m2 triple gives two zero-based
+local face indices and effective exchange area including reflections.
+Corresponding final pair_W is positive from first to second. Only external
+boundaries contribute to environment_W. Use steady or backward Euler.
+
+合成同心球内外面积比 1:4，内球只见外球，外球自见 0.75。按内面积折算的
+无量纲辐射热阻为 1/0.6 + 0.25(1/0.4 − 1)。外球恒定 300 K，内球输入 1 W
+后稳态 328.89093 K。封闭小腔体按面给出节点、面积、发射率、角系数矩阵和来源，
+检查行和与面积互易，遮挡和几何真实性需另核。漫灰不透明等温面，开口可用恒温黑面，
+勿重复计入外界辐射。pairs_m2 按局部面序号列出含多次反射的有效面积，pair_W
+为末态前面流向后面的瓦数。内交换不计入环境损失，仅支持稳态与后向欧拉。
