@@ -161,3 +161,29 @@ physical selection follows.
 应检查试算场、压力与热残差和能量平衡。给定任一独立根后，主程序从
 300 K 连续推进两步，六个末态偏差均小于 1e−8 K。首步仅验证根的一致性。
 将各根扰动 ±0.001 K，四次均在 100 次内未解，尚不能自动找根或判定物理路径。
+
+### Searching without supplied roots / 未知根值的搜索
+
+```sh
+python -m benchmarks.shoe_search
+python -m benchmarks.shoe_search --dt-s 1.520535832640562
+```
+
+For the same fixed-left coupon only, evaluate the right-plane heat residual
+using production mechanics and face integration. On the default 312–317 K
+interval both endpoint values are positive (2.57 and 5.12 J). A bounded
+minimum search finds −92.79 µJ inside. Split there and bracket both roots,
+then feed each candidate into a continuous solve with another 0.1 s step.
+The temperatures agree with the separate dense calculation to 1e−8 K.
+At the shorter step above the estimated minimum lies inside the 1e−9 J
+tolerance and multiplicity remains unresolved. Choose `--tolerance-J`
+according to numerical uncertainty. This search assumes a single valley
+within the chosen bounds. It cannot exclude other roots or identify a
+physical jump. The detached 300 K solution remains available.
+
+仍限左面恒温的同一试件。用主程序的力学和面传热算子求右面热残差。
+默认 312–317 K 两端均为正（2.57 和 5.12 J），区间内寻得极小值
+−92.79 微焦。由此分段夹根，再分别连续推进至下一步（0.1 秒），
+与另行组装的稠密结果相差小于 1e−8 K。上方短步算例极小值在
+1e−9 J 容差内，重数未解。可按数值不确定性修改容差。搜索假定
+所选区间只有一个谷底，不能排除其他根或判定物理跳变。仍有 300 K 脱开解。
