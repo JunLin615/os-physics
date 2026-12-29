@@ -1149,3 +1149,31 @@ spatial error and independent material validation remain open.
 32 步时，温差峰值 0.0807 K 出现在 0.53125 秒，接触区域对称差峰值
 0.00821 平方毫米出现在 0.78125 秒。边上节点用压强线性插值得开离时刻，
 仍晚 9.98 毫秒。未排除步间漏检和空间误差，未实测。
+
+### Release under global refinement / 全程加密与开离
+
+For a clipped P1 assembly set `watch_node` to a global stop node in
+`stop_starts` with `restart` and `halvings`. A pressure-sign disagreement
+across starts now triggers retry even within the requested force and
+temperature spreads. Initial pressure uses the mechanical snapshot at
+the original temperature. Positive means closed. Compare ordered
+transitions by direction. Only matching nonempty sequences on completed
+runs produce shifts (fine minus coarse) from linear pressure interpolation.
+Inspect the spans and partitions. Matching directions cannot exclude
+missed pairs, tangencies or pressure errors near zero.
+
+```py
+from benchmarks.shoe_restart import coupon
+from os_physics.stop_starts import compare
+for gap in [5.15, 5.12, 5.11]:
+    case, node = coupon(gap_m=gap*1e-6)
+    r = compare(case, [0., 1e6], dict(depth=2, spread_K=1e-6, spread_N=1e-4),
+                halvings=1, watch_node=node)
+    print(gap, r["changes"][0]["events"])
+```
+
+对切分 P1 装配指定限位面全局节点 watch_node。初始压强来自原温度力学快照。
+正值为接触。不同初猜接触状态不一致也触发局部重试。全程一变两步时，5.15 µm
+间隙的开离线性插值提前 0.125555 秒，5.12 µm 从未检出变为检出，5.11 µm
+两档均未检出。仅完整且方向序列一致的非空事件报告细减粗时差。方向相同仍可能
+漏掉成对切换或相切，近零压强和相同步点须另查。

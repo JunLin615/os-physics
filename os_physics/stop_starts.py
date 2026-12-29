@@ -7,7 +7,7 @@ import numpy as np
 from . import solve
 
 
-def compare(model, initial_Pa, restart=None, halvings=None):
+def compare(model, initial_Pa, restart=None, halvings=None, watch_node=None):
     """Change only the initial iteration guess, never the initial temperature."""
     case = deepcopy(model)
     if not isinstance(case, dict) or case.get("kind") not in ("parts", "assembly"):
@@ -20,18 +20,29 @@ def compare(model, initial_Pa, restart=None, halvings=None):
             or any(type(p) not in (float, int) or not 0 <= p < np.inf for p in initial_Pa)
             or len(set(initial_Pa)) != len(initial_Pa)):
         raise ValueError("supply at least two distinct nonnegative initial pressures")
+    if watch_node is not None:
+        if halvings is None or not assembly or type(watch_node) is not int:
+            raise ValueError("watch_node requires an assembly, integer node and halvings")
+        stops = case.get("structure", {}).get("stops", [])
+        if type(spec.get("stop")) is not int or not 0 <= spec["stop"] < len(stops):
+            raise ValueError("watch_node requires a valid feedback stop")
+        stop = stops[spec["stop"]]
+        if not stop.get("clip_P1") or watch_node not in np.asarray(stop["faces"]):
+            raise ValueError("watch_node must belong to the clipped P1 stop")
     if restart is not None:
         if not assembly or not isinstance(restart, dict):
             raise ValueError("restart requires an assembly and restart settings")
+        if set(restart) != {"depth", "spread_K", "spread_N"}:
+            raise ValueError("restart requires depth, spread_K and spread_N")
         if halvings is not None:
-            return _refine(case, initial_Pa, restart, halvings)
+            return _refine(case, initial_Pa, restart, halvings, watch_node)
         return _restart(case, initial_Pa, **restart)
     if halvings is not None:
         raise ValueError("halvings requires restart settings")
     return _compare(case, initial_Pa, assembly)[0]
 
 
-def _compare(case, initial_Pa, assembly=True):
+def _compare(case, initial_Pa, assembly=True, watch=None):
     spec = (case if assembly else case["thermal"])["stop_feedback"]
     trials, histories, pairs = [], {}, []
     for i, pressure in enumerate(initial_Pa):
@@ -45,6 +56,15 @@ def _compare(case, initial_Pa, assembly=True):
             continue
         fields = result if assembly else result["fields"]
         rows = [r["stop_feedback"] for r in fields["intervals"]]
+        if watch is not None:
+            row = rows[0]
+            trial["pressure_Pa"] = row["signed_pressure_Pa"][row["nodes"].index(watch)]
+            if "snapshot_indices" in case:
+                stop = case["structure"]["stops"][spec["stop"]]
+                n = np.asarray(stop["normal"], float)
+                u = fields["snapshots"][0]["structure"]["displacement_m"][watch]
+                trial["start_Pa"] = float(stop["stiffness_N_m3"] *
+                                          (u @ (n/np.linalg.norm(n))-stop["gap_m"]))
         histories[i] = np.asarray(fields["history_K"])
         trial.update(mean_temperature_K=[r["mean_temperature_K"] for r in rows],
                      compression_N=[r["compression_N"] for r in rows],
@@ -60,7 +80,7 @@ def _compare(case, initial_Pa, assembly=True):
     return dict(trials=trials, pairs=pairs, solved=len(histories)), histories
 
 
-def _restart(case, seeds, *, depth, spread_K, spread_N, _record=False):
+def _restart(case, seeds, *, depth, spread_K, spread_N, _record=False, _watch=None):
     """Resolve a piecewise-constant bath history from several guesses per step."""
     if (type(depth) is not int or depth < 0 or
             any(type(v) not in (float, int) or not 0 <= v < np.inf for v in (spread_K, spread_N))):
@@ -86,11 +106,13 @@ def _restart(case, seeds, *, depth, spread_K, spread_N, _record=False):
         raise ValueError("positive bath_K constant or per interval required")
     pending = [(a, b, depth, bath) for a, b, bath in reversed(list(zip(times, times[1:], baths)))]
     heat = 0.
+    if _watch is not None:
+        case["snapshot_indices"] = [0]
     while pending:
         a, b, budget, bath = pending.pop()
         case["stop_feedback"]["bath_K"] = float(bath)
         case.update(initial_K=state, times_s=[0., float(b-a)])
-        row, histories = _compare(case, seeds)
+        row, histories = _compare(case, seeds, watch=_watch)
         row.update(span_s=[float(a), float(b)])
         attempts.append(row)
         if row["solved"] < len(seeds):
@@ -98,7 +120,10 @@ def _restart(case, seeds, *, depth, spread_K, spread_N, _record=False):
         elif any(p["peak_difference_K"] > spread_K or p["peak_difference_N"] > spread_N
                  for p in row["pairs"]):
             row["reason"] = "spread"
+        elif _watch is not None and len({t["pressure_Pa"] > 0 for t in row["trials"]}) > 1:
+            row["reason"] = "contact_disagreement"
         else:
+            case.pop("snapshot_indices", None)
             row["selected_trial"] = 0
             accepted.append(len(attempts)-1)
             state = histories[0][-1].tolist()
@@ -114,13 +139,42 @@ def _restart(case, seeds, *, depth, spread_K, spread_N, _record=False):
                 heat_J=heat)
 
 
-def _refine(case, seeds, settings, halvings):
+def _events(run):
+    events = []
+    for i in run["accepted"]:
+        row = run["attempts"][i]
+        a, b = row["span_s"]
+        trial = row["trials"][0]
+        if a == 0:
+            last = trial["start_Pa"]
+        p = trial["pressure_Pa"]
+        if (last > 0) != (p > 0):
+            events.append(dict(entering=p > 0, span_s=[a, b],
+                               linear_s=a+(b-a)*last/(last-p)))
+        last = p
+    return events
+
+
+def _event_change(a, b):
+    if not (a["complete"] and b["complete"]):
+        return dict(status="incomplete")
+    x, y = a["events"], b["events"]
+    if [r["entering"] for r in x] != [r["entering"] for r in y]:
+        return dict(status="different_sequence")
+    if not x:
+        return dict(status="none_detected")
+    return dict(status="paired", shifts_s=[v["linear_s"]-u["linear_s"] for u, v in zip(x, y)])
+
+
+def _refine(case, seeds, settings, halvings, watch):
     """Compare accepted endpoints without interpolating across a switch."""
     if type(halvings) is not int or halvings < 1:
         raise ValueError("positive integer halvings required")
     levels, changes = [], []
     for level in range(halvings+1):
-        run = _restart(deepcopy(case), seeds, _record=True, **settings)
+        run = _restart(deepcopy(case), seeds, _record=True, _watch=watch, **settings)
+        if watch is not None:
+            run.update(watch_node=watch, events=_events(run))
         levels.append(run)
         accepted = (run["attempts"][i] for i in run["accepted"])
         current = {row["span_s"][1]: row for row in accepted}
@@ -128,6 +182,8 @@ def _refine(case, seeds, settings, halvings):
             delta = dict(complete=run["complete"] and levels[-2]["complete"],
                          same_partition=current.keys() == previous.keys(),
                          common_samples=len(current.keys() & previous.keys()))
+            if watch is not None:
+                delta["events"] = _event_change(levels[-2], run)
             changes.append(delta)
             for t in sorted(current.keys() & previous.keys()):
                 a, b = previous[t], current[t]
