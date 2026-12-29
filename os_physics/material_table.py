@@ -31,8 +31,7 @@ def _mechanics(t, reference, modulus, length, nu):
                 residual_E_Pa=(young-modulus).tolist(), residual_length_ratio=(fitted-length).tolist())
 
 
-def solve(source, csv_text, reference_K, density_kg_m3=None, nu=None):
-    """Fit one affine interval with equally weighted rows, reporting signed residuals."""
+def _columns(source, csv_text):
     if not isinstance(source, str) or not source.strip() or not isinstance(csv_text, str):
         raise ValueError("provide source and inline csv_text")
     try:
@@ -46,6 +45,12 @@ def solve(source, csv_text, reference_K, density_kg_m3=None, nu=None):
     cols = dict(zip(header, data.T))
     if "T_C" in cols and "T_K" not in cols:
         cols["T_K"] = cols.pop("T_C")+273.15
+    return cols
+
+
+def solve(source, csv_text, reference_K, density_kg_m3=None, nu=None):
+    """Fit one affine interval with equally weighted rows, reporting signed residuals."""
+    cols = _columns(source, csv_text)
     if "cp_J_kgK" in cols:
         if (type(density_kg_m3) not in (int, float) or not 0 < density_kg_m3 < np.inf
                 or "capacity_J_m3K" in cols):

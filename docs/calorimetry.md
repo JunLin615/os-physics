@@ -207,3 +207,35 @@ and shares drift with the flowmeter. Within 0.1–1.9 s, the nominal
 独立标定试验使用参考时钟。总协方差为条件均值的时钟协方差加条件协方差
 加权平均。合成例出口与流量计共用漂移，出口另有 ±50 ms 偏移，积分窗口
 0.1–1.9 s，合计标准差 0.504791 J。未实测。
+
+## Variable specific heat / 变比热量热
+
+```sh
+python benchmarks/fluid_log.py | os-physics --analysis calorimetry - --fields fluid,coolant_J,total_J
+```
+
+For a single-phase fluid at fixed pressure, provide fluid.source and
+fluid.csv_text with T_K or T_C in ascending order and positive cp_J_kgK.
+Use rate.kg_s_per_unit in place of W_K_per_unit. This accepts **mass**
+flow, not volume flow. Integrate the piecewise linear specific heat
+to get a continuous piecewise quadratic specific enthalpy. Split the
+time intervals at every table crossing of either probe and integrate
+mass flow times outlet minus inlet enthalpy by two-point Gauss
+quadrature. This is exact for the specified interpolation within
+roundoff. Both original and corrected temperatures must remain inside
+the table. No extrapolation, pressure corrections or phase changes.
+
+Fixed response_s and clock_study remain available. Probe fitting and
+analytical field covariance currently require the constant-cp model.
+A comparison thermal stream still uses its own prescribed capacity rate.
+In this synthetic example the tabulated result is 10.065191 J over
+2 s compared to 9.333333 J for a constant 4000 J/(kg K).
+tests/test_fluid_log.py checks both signs against independent nested
+quadrature, and constant properties with response correction.
+
+给定定压单相流体的来源和两列 CSV（递增 T_K 或 T_C、正 cp_J_kgK），流率
+通道改用 kg_s_per_unit 换算质量流量。按分段线性比热积分得焓，在进出口
+穿越表格温度节点时分段，再对质量流量乘焓差作二点高斯积分。原始和响应
+修正后的温度都须在表内。可用固定探头时间常数与时钟情形，暂不支持变比热
+时的探头拟合和解析协方差。热网对照仍用其指定热容流率。合成例两秒合计
+10.065191 J，常比热时为 9.333333 J。未计压变与相变，无实测。
