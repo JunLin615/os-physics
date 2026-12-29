@@ -1,0 +1,21 @@
+{
+  "kind": "thermal",
+  "power_W": [0],
+  "times_s": [0,1,2,3],
+  "initial_K": [300],
+  "capacity_J_K": [0],
+  "path_energy": true,
+  "coolant_streams": [{
+    "source": "synthetic adiabatic manifold and tank",
+    "nodes": [0],
+    "feeds": [
+      {"source": "cold supply", "mass_rate_kg_s": [0.001,0,0.002], "inlet_K": 300},
+      {"source": "warm supply", "mass_rate_kg_s": [0.001,0,0], "inlet_K": 320}
+    ],
+    "inventory_kg": [0.002],
+    "fluid": {
+      "source": "synthetic table",
+      "csv_text": "T_K,cp_J_kgK\n290,900\n305,1050\n330,1300\n"
+    }
+  }]
+}
