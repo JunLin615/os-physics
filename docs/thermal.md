@@ -403,3 +403,5 @@ Net removal is 1.26424 J.
 一秒内流体从首腔吸热 3.26424 J，向次腔放热 2 J。
 
 [Parallel and counterflow plate cooler · 顺流与逆流平板换热器](exchanger.md)
+
+[Calibrated coolant records · 流体量热记录](calorimetry.md)
