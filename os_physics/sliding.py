@@ -28,6 +28,7 @@ def _stroke(x, left, right, spring, stiffness, limit):
     # Integrate work of the actuators independently of the energy increment.
     work = np.zeros(3)
     share = np.zeros(2)
+    residence = np.zeros(2)
     for start, stop in ((0., split), (split, 1.)):
         if stop == start:
             continue
@@ -36,13 +37,14 @@ def _stroke(x, left, right, spring, stiffness, limit):
         f = (gap[0]+time*(gap[1]-gap[0]))/(length[0]*(1+ratio*time))
         force = stiffness*np.clip(spring+travel(time), -radius, radius)
         shapes = np.array([1-f, f])
+        residence += shapes @ weights
         work[0] += (x[1]-x[0])*(weights @ force)
         work[1:] -= (np.array([left[1], right[1]])-np.array([left[0], right[0]])) * (
             shapes @ (weights*force))
         if start == split:
             share = shapes @ (weights/(1+ratio*time))
             share /= share.sum()
-    return end, abs(plastic), work, share
+    return end, abs(plastic), work, share, residence
 
 
 def _driven(command, track, extension, k, cap, drive):
@@ -62,6 +64,7 @@ def _driven(command, track, extension, k, cap, drive):
     path = []
     work_b = np.zeros_like(rates)
     heat = np.zeros_like(rates)
+    residence = np.zeros_like(rates)
     work_a = slip = 0.
     while t < 1:
         if j < 0 or j >= len(rates)-1:
@@ -106,6 +109,7 @@ def _driven(command, track, extension, k, cap, drive):
         u = (_X+1)*duration/2
         w = _W*duration/2
         shape = np.array([1-fraction(u), fraction(u)])
+        residence[pair] += shape @ w
         weighted = w*traction(u)
         work_a += speed*weighted.sum()
         work_b[pair] -= rates[pair]*(shape @ weighted)
@@ -128,11 +132,36 @@ def _driven(command, track, extension, k, cap, drive):
             break
     reaction = np.zeros_like(rates)
     reaction[pair] = force*np.array([1-f_end, f_end])
-    return force/k, slip, work_a, work_b, heat, path, reaction
+    return force/k, slip, work_a, work_b, heat, path, reaction, residence
+
+
+def _moving_balance(network, times, loads, history):
+    """Hold residence-averaged edges for one interval, then rebuild the operator."""
+    from .thermal import solve as balance
+
+    if "initial_K" not in network:
+        raise ValueError("moving contact needs initial_K")
+    temperatures = [network["initial_K"]]
+    iterations, intervals = [], []
+    peak = factors = 0
+    for dt, load, row in zip(np.diff(times), loads, history):
+        links = [*network.get("links", []), *row["contact_links"]]
+        step = dict(network, initial_K=temperatures[-1], links=links)
+        result = balance(**step, times_s=[0., float(dt)], extra_power_W=[load])
+        temperatures.append(result["temperature_K"])
+        iterations.extend(result["iterations"])
+        intervals.extend(result["intervals"])
+        peak = max(peak, result["residual_W"])
+        factors += result["factorizations"]
+        begin = len(network.get("links", []))
+        row["contact_W"] = result["link_W"][begin:len(links)]
+    result.update(history_K=temperatures, iterations=iterations, intervals=intervals,
+                  times_s=(times-times[0]).tolist(), factorizations=factors, residual_W=peak)
+    return result
 
 
 def solve(frame, source, times_s, a_m, b_m, stiffness_N_m, normal_N, friction, heat_to_a, network=None,
-          drive_N_m=None):
+          drive_N_m=None, contact_W_K=None):
     """Map axial positions or compliant drive commands to nodal reactions and interval heat."""
     if not all(isinstance(v, str) and v.strip() for v in (frame, source)):
         raise ValueError("provide frame with axis and source")
@@ -157,6 +186,11 @@ def solve(frame, source, times_s, a_m, b_m, stiffness_N_m, normal_N, friction, h
         drive = np.asarray(drive_N_m, float)
         if drive.shape != k.shape or not np.isfinite(drive).all() or min(drive) <= 0:
             raise ValueError("positive drive_N_m required per A point")
+    if contact_W_K is not None:
+        conductance = np.asarray(contact_W_K, float)
+        if (network is None or conductance.shape != k.shape
+                or not np.isfinite(conductance).all() or min(conductance) < 0):
+            raise ValueError("contact_W_K needs network and nonnegative conductance per A point")
     limit = friction*normal
     springs = np.zeros_like(k)
     history = []
@@ -171,10 +205,14 @@ def solve(frame, source, times_s, a_m, b_m, stiffness_N_m, normal_N, friction, h
         work_a = np.zeros_like(k)
         slip = np.zeros_like(k)
         paths = []
+        links = {}
         for i, pos in enumerate(x.T):
             if drive_N_m is not None:
-                springs[i], slip[i], work_a[i], wb, energy, path, forces = _driven(
+                springs[i], slip[i], work_a[i], wb, energy, path, forces, residence = _driven(
                     pos, y, springs[i], k[i], limit[i], drive[i])
+                if contact_W_K is not None:
+                    for j in np.flatnonzero(residence > 0):
+                        links[i, int(j)] = residence[j]
                 reaction += forces
                 work_b += wb
                 heat += (1-heat_to_a)*energy
@@ -191,8 +229,11 @@ def solve(frame, source, times_s, a_m, b_m, stiffness_N_m, normal_N, friction, h
                 pair = slice(j, j+2)
                 interp = np.array([[1-lo, lo], [1-hi, hi]])
                 left, right = (interp @ y[:, pair]).T
-                springs[i], ds, work, share = _stroke(
+                springs[i], ds, work, share, residence = _stroke(
                     interp @ pos, left, right, springs[i], k[i], limit[i])
+                if contact_W_K is not None:
+                    for node, weight in enumerate(residence, j):
+                        links[i, node] = links.get((i, node), 0.)+(hi-lo)*weight
                 slip[i] += ds
                 work_a[i] += work[0]
                 work_b[pair] += work[1:]
@@ -215,6 +256,10 @@ def solve(frame, source, times_s, a_m, b_m, stiffness_N_m, normal_N, friction, h
                             dissipated_J=float(dissipated), heat_a_W=(heat_to_a*limit*slip/dt).tolist(),
                             heat_b_W=(heat/dt).tolist(),
                             imbalance_J=float(work_a.sum()+work_b.sum()-stored+old-dissipated)))
+        if contact_W_K is not None:
+            history[-1]["contact_links"] = [
+                [i, len(k)+j, float(conductance[i]*weight)]
+                for (i, j), weight in sorted(links.items()) if conductance[i]*weight > 0]
         if drive_N_m is not None:
             history[-1].update(actual_a_m=actual.tolist(), drive_stored_J=float(drive_energy))
     result = dict(frame=frame, source=source, history=history)
@@ -223,6 +268,9 @@ def solve(frame, source, times_s, a_m, b_m, stiffness_N_m, normal_N, friction, h
         if not isinstance(network, dict) or {"times_s", "extra_power_W", "grid"} & network.keys():
             raise ValueError("use a nodal network, sliding supplies time and interval loads")
         loads = [row["heat_a_W"] + row["heat_b_W"] for row in history]
-        result["thermal"] = balance(**network, times_s=(t-t[0]).tolist(), extra_power_W=loads)
+        if contact_W_K is None:
+            result["thermal"] = balance(**network, times_s=(t-t[0]).tolist(), extra_power_W=loads)
+        else:
+            result["thermal"] = _moving_balance(network, t, loads, history)
         result["thermal"]["origin_s"] = float(t[0])
     return result
