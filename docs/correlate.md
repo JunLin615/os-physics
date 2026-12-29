@@ -596,3 +596,49 @@ constant and the ADC noise white. No stochastic timing jitter is modeled.
 时，right 加 −500 ppm 和 4 nm 采样噪声使最坏值从 0.303 升至
 0.369 nm √kg。10 nm 时最优方案避开 right。只计恒定速率误差和白噪声，
 不含随机时钟抖动。
+
+### Shared and local jitter / 共用与独立采样抖动
+
+```sh
+python benchmarks/exposure_jitter.py
+python benchmarks/exposure_jitter.py --emit 4 0 350 | os-physics --analysis modal_design - --fields redundancy
+```
+
+For sampled parameter cases with omitted_ratio, specify nonnegative
+shared_jitter_s and/or channel_jitter_s (a map by channel). At every
+recorded tick, add a common random sign times the shared amplitude and
+a separate random sign times each local amplitude to actual sample times.
+Signs are equiprobable, independent across ticks and independent of ADC
+noise. Keep timestamps and exposure endpoints fixed. Every realization
+must preserve nonnegative, increasing sample times. This discrete model
+does not cover Gaussian jitter, correlated drift or random exposure edges.
+
+Evaluate all four sign pairs for each channel after analog filtering.
+Expand in the mean, shared sign, local sign and their product. Combine
+shared effects across channels before squaring, keeping shared samples
+across windows. For random initial error map D acting on the budget
+coordinates, joint_gain² is the largest eigenvalue of E[DᵀD]. It enters
+both loss filtering and budgeted RMS. mean_joint_gain and jitter_gain
+separately use E[D] and D − E[D]. Their maximizing directions can differ.
+Channel peaks and initial_bias_gain describe the mean response only.
+
+Synthetic 1 ms sample spacing, 400 Hz pole, −500 ppm and 4 nm sample
+noise on right, joint limit 0.30, five of eight channels. With 350 µs
+shared jitter, 1 ms exposure admits one layout. Independent jitter of
+the same amplitude admits none. At 4 ms both admit one with worst RMS
+0.362 and 0.369 nm √kg respectively. At 8 ms even the jitter-free case fails.
+
+采样工况给 omitted_ratio，并可给非负共用幅度 shared_jitter_s、按通道给
+channel_jitter_s。每个采样时刻在实际时间上叠加等概率正负偏移，一项
+各路共用，一项各路独立。各时刻相互独立，与电子噪声独立。记录时间戳
+和曝光边界固定，所有组合均须使实际采样时刻非负且严格递增。限双点分布，
+不覆盖高斯或有色抖动及随机曝光边界。
+
+对每路四种符号组合逐一求滤波后响应，展开为均值、共用项、独立项及乘积项。
+跨通道先合并共用项再平方，保留窗口间共用样点。预算坐标上的随机初态误差
+矩阵为 D，joint_gain 的平方为 E[DᵀD] 最大特征值，参与失效筛选和均方根
+计算。均值和波动分项可能对应不同最坏方向。通道峰值与 initial_bias_gain
+只计均值。合成例 1 ms 采样间隔、400 Hz 低通、right 为 −500 ppm 和 4 nm
+采样噪声，联合上限 0.30。八选五、曝光 1 ms、350 µs 共用抖动时有一种
+可行，同幅独立抖动时无解。曝光 4 ms 时各有一种，最坏均方根分别
+0.362、0.369 nm √kg。8 ms 时即使无抖动也不可行。
