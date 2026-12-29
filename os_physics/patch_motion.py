@@ -170,7 +170,7 @@ def array_history(*, frame, reference, sensors, tolerance_m=1e-10, frequencies_H
     return result
 
 
-def _project(base, rows, *, weights, window_s):
+def _project(base, rows, *, weights, window_s, registration=None):
     """Integrate simultaneous signed readings with a common moving reference."""
     w = np.asarray(window_s, float)
     if (w.shape != (2,) or not np.isfinite(w).all() or w[0] >= w[1]
@@ -198,11 +198,12 @@ def _project(base, rows, *, weights, window_s):
 
     u = history(base, "translation_m")
     omega = history(base, "rotation_rad")
-    columns = []
+    columns, means = [], []
     for row, direction in zip(sensors, directions):
         arm = np.subtract(row["centroid_m"], base["centroid_m"])
         delta = history(row, "translation_m")-u-np.cross(omega, arm)
         columns.append(delta @ direction)
+        means.append(_statistics(t, w, delta)[0])
     y = np.column_stack(columns)
     h = np.diff(t)/(w[1]-w[0])
     mid = (y[1:]+y[:-1])/2
@@ -212,6 +213,40 @@ def _project(base, rows, *, weights, window_s):
     from math import fsum
     total = np.array([fsum(line) for line in y])
     mean, std = _statistics(t, w, total[:, None])
+    if registration is not None:
+        out["registration"] = _registration(directions, np.array(means),
+                                            np.array(_statistics(t, w, omega)[0]),
+                                            **registration)
     return dict(out, status="ok", times_s=t.tolist(), contributions_m=y.tolist(),
                 displacement_m=total.tolist(), covariance_m2=cov.tolist(),
                 mean_m=mean[0], temporal_std_m=std[0])
+
+
+def _registration(weights, means, omega, *, cone_rad=0., datum_m=0., sensor_m=0.):
+    """Bound projected mean with fixed but uncertain axes and lever arms."""
+    if (not np.isfinite([cone_rad, datum_m, sensor_m]).all()
+            or not 0 <= cone_rad <= np.pi or min(datum_m, sensor_m) < 0):
+        raise ValueError("finite cone in [0,pi] and nonnegative offset radii required")
+
+    def upper(vector, direction):
+        # Maximize vector dot rotated direction over a spherical cap.
+        scale = np.linalg.norm(direction)*np.linalg.norm(vector)
+        parallel = vector @ direction
+        transverse = np.linalg.norm(np.cross(vector, direction))
+        if np.arctan2(transverse, parallel) <= cone_rad:
+            return scale
+        return parallel*np.cos(cone_rad)+transverse*np.sin(cone_rad)
+
+    lo = -sum(upper(-v, a) for v, a in zip(means, weights))
+    hi = sum(upper(v, a) for v, a in zip(means, weights))
+    # A common datum shift acts on the sum of the weights. Only the
+    # rotation of the axes away from nominal breaks this cancellation.
+    sensitivity = np.cross(weights, omega)
+    common = datum_m*np.linalg.norm(sensitivity.sum(axis=0))
+    separate = sensor_m*np.linalg.norm(sensitivity, axis=1).sum()
+    mixed = ((datum_m+sensor_m)*np.linalg.norm(omega)*2*np.sin(cone_rad/2)
+             *np.linalg.norm(weights, axis=1).sum())
+    radius = common+separate+mixed
+    return dict(axis_range_m=[float(lo), float(hi)], datum_bound_m=float(common),
+                sensor_bound_m=float(separate), interaction_bound_m=float(mixed),
+                mean_range_m=[float(lo-radius), float(hi+radius)])

@@ -55,3 +55,30 @@ class Array(unittest.TestCase):
         spec["window_s"] = [0,1]
         r = array_history(**self.case, projections=dict(diff=spec))["projections"]["diff"]
         self.assertEqual(r["sensor_status"], ["outside_record"]*2)
+
+    def test_common_and_independent_offsets(self):
+        self.case["sensors"]["copy"] = deepcopy(self.side)
+        reg = dict(datum_m=.01, sensor_m=.002)
+        spec = dict(window_s=[.5,1], weights=dict(side=[0,0,1], copy=[0,0,-1]),
+                    registration=reg)
+        def result():
+            return array_history(**self.case, projections=dict(p=spec))["projections"]["p"]["registration"]
+        r = result()
+        self.assertEqual(r["datum_bound_m"], 0.)
+        self.assertAlmostEqual(r["sensor_bound_m"]*1e12, 9.)
+        reg.update(cone_rad=-.1)
+        with self.assertRaises(ValueError):
+            result()
+
+    def test_cone(self):
+        for row in self.side["displacement_m"]:
+            for v in row:
+                v[0] += 2e-9
+        spec = dict(window_s=[.5,1], weights=dict(side=[0,0,1]),
+                    registration=dict(cone_rad=np.pi/6))
+        def bounds():
+            return np.array(array_history(**self.case, projections=dict(p=spec))[
+                "projections"]["p"]["registration"]["mean_range_m"])*1e9
+        np.testing.assert_allclose(bounds(), [-1,1], atol=1e-12)
+        spec["weights"]["side"] = [1,0,0]
+        np.testing.assert_allclose(bounds(), [np.sqrt(3),2], atol=1e-12)
