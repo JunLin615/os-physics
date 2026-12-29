@@ -1249,3 +1249,25 @@ Timings vary, especially on small meshes.
 恢复应变导数时保留温度直接贡献及接触面响应，热系统仍为稠密。
 6×4×2 格反复求解的力学自由度由 189 减至 9，末态压强最大差低于 0.0001 Pa。
 两路共享单元组装、接触积分及时间推进，仅核对消元。小网格未必提速。
+
+### Joint release threshold / 联合加密的开离门槛
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_corners` to
+cross all three refinements with the condensed mechanics and a
+5–5.7 µm search. The three single-axis shifts plus the base give
+5.393615 µm. Joint 4×4×2 gives 5.409957 µm, with xy, xz, yz and
+xyz terms of +45.67, −18.06, −23.94 and +12.67 nm.
+At 5.4 µm the single-axis sum would suggest an open node.
+Check the signed value directly with full mechanics
+
+```py
+from benchmarks.shoe_restart import coupon, reference
+model, node = coupon(4, 4, 2, gap_m=5.4e-6)
+r = reference(model["structure"], gap_m=5.4e-6, watch=node)
+print(r["signed_pressure_Pa"][r["nodes"].index(node)])
+```
+
+三方向两档交叉，采用凝聚力学，初始间隙搜索 5 至 5.7 微米。单轴增量相加
+给出 5.393615 微米，联合网格为 5.409957 微米。在 5.4 微米处，单轴相加会
+推断开离，联合网格用未凝聚力学复求得 +38.025 kPa，节点仍接触。
+该对照共享时间积分和空间离散，不能确定连续体符号。

@@ -5,13 +5,13 @@ from itertools import product
 from .fixture_threshold import Fixture, crossing
 
 
-def contrasts(values):
+def contrasts(values, axes="pzbg"):
     """Anchored mixed differences. Missing vertices invalidate dependent terms."""
     result = {}
-    for key in product(range(2), repeat=4):
+    for key in product(range(2), repeat=len(axes)):
         terms = [((-1)**(sum(key)-sum(idx)), values.get(idx))
                  for idx in product(*(range(k+1) for k in key))]
-        name = "".join(a for a, k in zip("pzbg", key) if k) or "base"
+        name = "".join(a for a, k in zip(axes, key) if k) or "base"
         result[name] = (sum(sign*v for sign, v in terms)
                         if all(v is not None for _, v in terms) else None)
     return result

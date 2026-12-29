@@ -20,3 +20,9 @@ class Gap(unittest.TestCase):
         self.assertIn("unresolved", r)
         with self.assertRaises(ValueError):
             crossing(steps=0)
+
+    def test_condensed_root(self):
+        r = crossing(condensed=True)
+        self.assertAlmostEqual(r["crossing_um"], 5.08893952, places=6)
+        with self.assertRaises(ValueError):
+            crossing(steps=1, condensed=True)
