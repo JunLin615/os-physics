@@ -386,3 +386,24 @@ A nonzero guard leaves a plateau at the threshold ambiguous.
 Hermite 插值，缺省线性。合成左右测区各超过 320 K 半秒，重叠四分之一秒，
 合计 0.75 秒。删去变化率则全程低于门槛。区间只针对所选插值与系数
 余量，未计观测或动力学误差。恰好等于门槛的平台在非零余量下保留未解。
+
+### Reading and slope tolerances / 读数与斜率公差
+
+```sh
+python -c 'import json; print(json.dumps(dict(json.load(open("studies/temperature_duration.json")),error_K=0.1,rate_error_K_s=1)))' | os-physics --analysis temperature_duration - --fields union
+```
+
+Optional absolute errors apply at each knot and channel. For Hermite data
+at fractional time u of a step h, the temperature basis weights are
+nonnegative and sum to one. The absolute slope weights sum to h u(1−u).
+Bracket the union using the nominal curves shifted both ways by
+error_K + rate_error_K_s h u(1−u). Linear records allow only temperature
+error. outer_duration_s is conservative because neighboring steps share
+one slope and may require opposite deviations. It does not ensure all
+perturbed records are physical. Nominal duration_s remains available.
+
+各时刻各路输入可指定统一的温度与变化率绝对误差。步长 h 秒、归一时间 u
+时，三次插值温度权重和为一，斜率权重绝对值之和为 h u(1−u)，据此
+上下平移求超温时长外界。相邻两段可能要求同一斜率向相反方向变化，
+外界未必可达。保留标称区间，不保证所有扰动满足物理条件。线性历程
+只允许温度公差。
