@@ -247,3 +247,26 @@ multiple_indices，后者可能来自共边。surface 原 normals 仍单独用�
 force 输入同一坐标系内已积分的牛顿力，输出线性节点载荷。用前核对遗漏
 合力及遗漏力模长之和，避免抵消。力矩以坐标原点为基准，已覆盖力矩误差和
 已覆盖功率质心位移含投影偏差，不含遗漏点。无自动补偿、遮挡或光斑积分。
+
+## Finite heat cells · 有限面积热源
+
+Use operation footprints with the same power inputs plus cell_edges_m,
+two full edge vectors in metres shared by all source cells. points_m
+locates the centers. Their cross product must oppose receiver triangle
+normals. Each nonoverlapping parallelogram carries its integrated watts
+uniformly, with independent density on either side of a shared edge.
+The [overlap](overlap.md) integral distributes heat to receiver nodes.
+All geometry lies on one plane within tolerance_m. Check cell_coverage
+(area fraction per cell), uncovered_m2, unilluminated_m2, unmapped_W and
+plane_error_m. A cell is flagged in uncovered_indices when either source
+triangle misses more than coverage_tolerance of its area (default 1e−10).
+Partial coverage has no reported centroid shift. Assembly automatically
+selects this operation for absorption with cell_edges_m and rejects
+flagged cells. Unilluminated receiver area is allowed. The input describes
+a piecewise constant flux, with no reconstruction of subcell variations.
+
+在 power 的输入上增加 cell_edges_m 并选 footprints。两条完整边向量以米
+表示，叉积与接收面法向相反。各点为同形平行四边形中心，逐格按均匀热流
+积分，允许相邻格密度跳变。共面且源格不可重叠。检查逐格覆盖、漏覆面积、
+未照面积、遗漏瓦数和共面误差。任一半格三角形遗漏面积比例超过容差即标记
+该格。assembly 根据边向量自动选择此法，拒绝漏覆格，允许接收面部分未照。

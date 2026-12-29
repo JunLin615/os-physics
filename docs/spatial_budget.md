@@ -63,3 +63,28 @@ and size-dependent material behavior. No experimental calibration.
 1.5140 K。两档只反映敏感性，尚无收敛上界。应继续核对有限光斑积分、夹持
 边界和加密序列。材料及几何为合成设定，未含膜刚度、深度分布、光热反馈
 或尺寸效应，无实测。
+
+## Finite footprint and element order · 有限面积与单元阶次
+
+Run `python benchmarks/footprints.py` in the same environment. Keep every
+subcell wattage but distribute it uniformly over its 400/s nm square
+by [area integration](transfer.md). At s=1, n=2 the peak drops from
+370.5529 to 368.8433 K. At s=8 the two reconstructions differ by 0.0216 K
+on n=2. Sweep s=1,4,8 and n=1,2,4. The following rows use s=8 and
+identical linear thermal fields for each pair of mechanical orders.
+
+| n | Peak K | Linear tilt µrad | Quadratic tilt µrad |
+|---:|---:|---:|---:|
+| 1 | 368.9881 | +28.2770 | −1.7610 |
+| 2 | 369.0173 | +22.0910 | −5.9478 |
+| 4 | 369.0215 | +7.9147 | −7.6471 |
+
+**Tilt sign remains unresolved.** Small changes in peak temperature coexist
+with strong sensitivity to the displacement basis. The 15 sample points,
+clamp and orientation are unchanged. Check alternative subdivisions and
+through-thickness resolution before accepting either sign.
+
+同一环境运行上方脚本，按每格 400/s nm 正方形均匀分配瓦数。s=1、n=2
+时峰温由 370.5529 降至 368.8433 K。s=8 时，使用同一线性温度场、夹持和
+15 个观测点，仅改变位移插值阶次即得到相反倾角符号。峰温变化小仍无法确定
+倾角方向。应另查四面体剖分方向、厚度分辨率与独立参考解。

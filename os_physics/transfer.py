@@ -104,6 +104,53 @@ def _power(points_m, power_W, total_W, nodes_m, triangles, tolerance_m=1e-9,
                 **report)
 
 
+def _footprints(frame, points_m, power_W, total_W, nodes_m, triangles, cell_edges_m,
+                tolerance_m=1e-9, coverage_tolerance=1e-10):
+    """Integrate constant cell fluxes across receiver triangles without smoothing jumps."""
+    from . import overlap
+
+    centers = _xyz(points_m, "points_m")
+    nodes = _xyz(nodes_m, "nodes_m")
+    edges = _xyz(cell_edges_m, "cell_edges_m")
+    if len(edges) != 2:
+        raise ValueError("provide two full cell edge vectors in metres")
+    area = np.linalg.norm(np.cross(*edges))
+    if not 0 < area < np.inf:
+        raise ValueError("cell edges must span a finite area")
+    w = np.asarray(power_W, float)
+    if (w.shape != (len(centers),) or not np.isfinite(w).all() or np.any(w < 0)
+            or not np.isfinite(total_W) or total_W < 0
+            or not np.isclose(w.sum(), total_W, rtol=1e-10, atol=0)):
+        raise ValueError("check nonnegative cell powers and total_W")
+    faces = np.asarray(triangles)
+    if (faces.ndim != 2 or faces.shape[1] != 3 or not len(faces)
+            or faces.dtype.kind not in "iu" or faces.min() < 0 or faces.max() >= len(nodes)):
+        raise ValueError("provide valid receiver triangles")
+    offsets = .5*np.array([[-1,-1],[1,-1],[1,1],[-1,1]]) @ edges
+    corners = (centers[:,None,:] + offsets).reshape(-1,3)
+    split = np.array([[0,1,2],[0,2,3]]) + 4*np.arange(len(w))[:,None,None]
+    unique, local = np.unique(faces, return_inverse=True)
+    report = overlap.solve(frame, dict(nodes_m=corners, triangles=split.reshape(-1,3)),
+                           dict(nodes_m=nodes[unique], triangles=local.reshape(-1,3)),
+                           flux_W_m2=np.repeat(w/area, 4), require_full=False,
+                           tolerance_m=tolerance_m, coverage_tolerance=coverage_tolerance)
+    a, b = report["a"], report["b"]
+    missing = sorted({i//2 for i in a["uncovered_faces"]})
+    loads = np.zeros(len(nodes))
+    loads[unique] = b["power_W"]
+    mapped = float(loads.sum())
+    shift = None
+    if not missing and mapped > 0:
+        shift = (np.average(nodes - centers[0], axis=0, weights=loads)
+                 - np.average(centers - centers[0], axis=0, weights=w)).tolist()
+    return dict(nodal_power_W=loads.tolist(), mapped_W=mapped, total_W=float(total_W),
+                unmapped_W=a["uncovered_W"], balance_error_W=mapped+a["uncovered_W"]-total_W,
+                uncovered_indices=missing, covered_centroid_shift_m=shift,
+                cell_coverage=np.mean(np.reshape(a["covered_fraction"], (-1,2)), axis=1).tolist(),
+                area_m2=report["area_m2"], uncovered_m2=a["uncovered_m2"],
+                unilluminated_m2=b["uncovered_m2"], plane_error_m=report["plane_error_m"])
+
+
 def _force(points_m, forces_N, nodes_m, triangles, tolerance_m=1e-9,
            target_normals=None, max_angle_deg=None):
     """Distribute integrated vector loads to linear triangle vertices."""
@@ -312,12 +359,13 @@ def solve(*, operation, frame, source, **kwargs):
         raise ValueError("specify nonempty source and frame identifiers")
     if operation == "transform":
         return dict(operation=operation, **transform(frame=frame, source=source, **kwargs))
-    if operation in ("power", "force", "surface"):
+    if operation in ("power", "footprints", "force", "surface"):
         if kwargs.pop("mesh_frame", None) != frame:
             raise ValueError("transform points into mesh_frame and supply matching frame names")
-        result = {"power": _power, "force": _force, "surface": _surface}[operation](**kwargs)
+        result = {"power": _power, "footprints": lambda **data: _footprints(frame, **data),
+                  "force": _force, "surface": _surface}[operation](**kwargs)
     elif operation == "pose":
         result = _pose(**kwargs)
     else:
-        raise ValueError("operation must be power, force, surface, pose or transform")
+        raise ValueError("operation must be power, footprints, force, surface, pose or transform")
     return dict(source=source, frame=frame, operation=operation, **result)
