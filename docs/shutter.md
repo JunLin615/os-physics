@@ -340,3 +340,48 @@ Synthetic only, insufficient evidence to rank support layouts.
 中心线观测应不受左右反射影响，但 1200 Hz 两侧偏置四面体差
 5.509 µrad，且与 Q2 反号。空间差包含弹簧离散差。12 例四面体
 功率不平衡绝对值均低于 1.2e−13 W。合成数据，不能据此给支承排序。
+
+## Random displacement cross spectra / 随机位移互谱
+
+`os-physics examples/shutter_random.json --fields exposures,linear_covariance_rad2`
+
+Use cross_spectrum alone for zero-mean stationary motion. List inputs
+in matrix order with unique name, transfer (Hz and near/far dimensionless
+complex gains as above) and optional delay_s. Supply strictly increasing
+nonnegative frequencies_Hz with at least two points. At each frequency
+real_m2_Hz and imag_m2_Hz specify the entire one-sided displacement
+density matrix in m²/Hz, Sᵢⱼ = E[Xᵢ conj(Xⱼ)] per Hz with exp(+iωt).
+Require Hermitian positive semidefinite matrices, real at zero frequency.
+Zero power implies a zero row and column. After power normalization,
+negative eigenvalues down to −1e−12 are rounded to zero. Give delay
+only once, either in the input phases or explicitly in the transfer.
+
+Interpolate complex gains on this grid and apply exp(−iω delay).
+The unfiltered near/far probe density is H S Hᴴ. For each probe window
+multiply its row of H by sinc(f duration) exp(iω midpoint), using
+normalized sinc. The difference of these rows divided by baseline is
+the **linearized** angle gain. The real part of the filtered cross
+density integrated by the trapezoid rule gives linear_covariance_rad2
+in window order. Diagonal square roots give linear_rms_rad. Only the
+supplied frequency band contributes. No extra factor of two, no spectral
+lines, no prediction of nonlinear angle statistics or peak excursions.
+Refine the grid for resonances, rapid phase changes and shutter zeros.
+Storage for the window covariance grows quadratically with window count.
+
+Choose independent unit-density sources U, V. The synthetic example
+takes 10 nm/√Hz times U and (−0.8i U + 0.6 V) across 80–125 Hz.
+For 2 ms exposures the tabulated three-point estimate is 0.883272 µrad
+RMS when simultaneous, 0.419007 µrad when far opens 2.5 ms later.
+These coarse quadrature examples test phase conventions, without
+measurement or a band convergence claim.
+
+零均值平稳随机运动单独使用 cross_spectrum。inputs 按矩阵顺序给唯一名称、
+传递表和可选时延。至少两个递增非负频率点。每频给出完整单边位移互谱矩阵
+的实部和虚部，单位 m²/Hz，右侧分量取共轭，零频为实。要求厄米半正定，
+零自谱对应行列必须为零。按各通道自谱归一化后最小至 −1e−12 的负特征值
+按零处理。时延不要重复计入。上式给出两测点滤波前互谱，逐窗考虑曝光时长
+及中点相位，近减远除以基线得到小角度线性响应。按输入频带梯形积分，无额外
+倍乘，得到跨窗实协方差及均方根。输出另含各窗角功率谱与传递插值区间。
+未估计非线性角分布或峰值。共振、相位快变和滤波零点附近应加密。上例仅合成
+三点积分，2 ms 同步与远端晚开 2.5 ms 分别得 0.883272 和 0.419007 µrad，
+未经实测或频带收敛验证。

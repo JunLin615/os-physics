@@ -75,7 +75,74 @@ def synthesize(*, lines_Hz, inputs):
     return dict(near_tones=near, far_tones=far, coverage=coverage)
 
 
-def solve(*, frame, source, baseline_m, windows_s, near=None, far=None, spectrum=None):
+def _factor(s):
+    """Factor a one-sided cross density after normalizing individual powers."""
+    if not np.allclose(s, s.conj().transpose(0, 2, 1), rtol=1e-12, atol=0):
+        raise ValueError("cross density must be Hermitian at each frequency")
+    power = s.diagonal(axis1=1, axis2=2).real
+    if np.any(power < 0):
+        raise ValueError("negative auto density")
+    scale = np.sqrt(power)[:, :, None]
+    denominator = scale*scale.transpose(0, 2, 1)
+    if np.any((denominator == 0) & (s != 0)):
+        raise ValueError("zero auto density requires zero cross density")
+    normalized = np.divide(s, denominator, out=np.zeros_like(s), where=denominator > 0)
+    if not np.isfinite(normalized).all() or np.any(abs(normalized) > 1+1e-12):
+        raise ValueError("cross density exceeds coherence bound")
+    values, modes = np.linalg.eigh((normalized+normalized.conj().transpose(0, 2, 1))/2)
+    if values.min() < -1e-12:
+        raise ValueError("cross density must be positive semidefinite")
+    return scale*modes*np.sqrt(np.maximum(values, 0))[:, None, :]
+
+
+def _random(windows, baseline, *, frequencies_Hz, inputs, real_m2_Hz, imag_m2_Hz):
+    hz = np.asarray(frequencies_Hz, float)
+    if (hz.ndim != 1 or len(hz) < 2 or not np.isfinite(hz).all()
+            or hz[0] < 0 or np.any(np.diff(hz) <= 0)):
+        raise ValueError("use at least two increasing finite nonnegative frequencies_Hz")
+    if not isinstance(inputs, list) or not inputs:
+        raise ValueError("inputs must list channels in matrix order")
+    if not np.isfinite(windows).all() or np.any(windows[:, 1::2] <= windows[:, ::2]):
+        raise ValueError("finite windows_s require start < stop")
+    coverage, gains = {}, []
+    for channel in inputs:
+        if not isinstance(channel, dict) or set(channel)-{"delay_s"} != {"name", "transfer"}:
+            raise ValueError("each input requires name, transfer and optional delay_s")
+        name = channel["name"]
+        if not isinstance(name, str) or not name.strip() or name in coverage:
+            raise ValueError("provide unique nonempty channel names")
+        h, brackets = _sample(channel["transfer"], 5, hz, f"{name} transfer")
+        delay = float(_array(channel.get("delay_s", 0.), (), "delay_s"))
+        gains.append(h*np.exp(-2j*np.pi*hz[:, None]*delay))
+        coverage[name] = dict(transfer_brackets_Hz=brackets, delay_s=delay)
+    shape = (len(hz), len(inputs), len(inputs))
+    s = (_array(real_m2_Hz, shape, "real_m2_Hz")
+         + 1j*_array(imag_m2_Hz, shape, "imag_m2_Hz"))
+    if hz[0] == 0 and s[0].imag.any():
+        raise ValueError("zero frequency density must be real")
+    response = np.stack(gains, axis=2) @ _factor(s)
+    probes = response @ response.conj().transpose(0, 2, 1)
+    # Positive-frequency convention exp(+i wt). Keep the phase of each window.
+    start, stop = windows[:, ::2], windows[:, 1::2]
+    f = hz[:, None, None]
+    filt = np.sinc(f*(stop-start))*np.exp(1j*np.pi*f*(start+stop))
+    filtered = (filt[:, :, 0, None]*response[:, None, 0, :]
+                - filt[:, :, 1, None]*response[:, None, 1, :])/baseline
+    widths = np.diff(hz)/2
+    weights = np.r_[widths, 0]+np.r_[0, widths]
+    covariance = np.einsum("f,fik,fjk->ij", weights, filtered, filtered.conj()).real
+    density = (abs(filtered)**2).sum(axis=2)
+    rows = [dict(window_s=window.tolist(), linear_rms_rad=float(np.sqrt(covariance[i, i])),
+                 linear_psd_rad2_Hz=density[:, i].tolist()) for i, window in enumerate(windows)]
+    return dict(exposures=rows, linear_covariance_rad2=covariance.tolist(),
+                cross_spectrum=dict(frequencies_Hz=hz.tolist(), coverage=coverage,
+                                    probe_real_m2_Hz=probes.real.tolist(),
+                                    probe_imag_m2_Hz=probes.imag.tolist(),
+                                    weights_Hz=weights.tolist()))
+
+
+def solve(*, frame, source, baseline_m, windows_s, near=None, far=None, spectrum=None,
+          cross_spectrum=None):
     """Each row contains near open/close and far open/close times in seconds."""
     if not all(isinstance(s, str) and s.strip() for s in (frame, source)):
         raise ValueError("name the common frame and data source")
@@ -85,6 +152,11 @@ def solve(*, frame, source, baseline_m, windows_s, near=None, far=None, spectrum
     windows = np.asarray(windows_s, float)
     if windows.ndim != 2 or windows.shape[1] != 4 or not len(windows):
         raise ValueError("windows_s needs rows of four shutter times")
+    if cross_spectrum is not None:
+        if any(x is not None for x in (near, far, spectrum)):
+            raise ValueError("choose cross_spectrum alone for random inputs")
+        return dict(frame=frame, source=source, baseline_m=baseline,
+                    **_random(windows, baseline, **cross_spectrum))
     extra = {}
     if spectrum is not None:
         if near is not None or far is not None:

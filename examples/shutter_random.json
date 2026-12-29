@@ -1,0 +1,14 @@
+{
+  "kind":"shutter", "frame":"bench", "source":"synthetic two-support displacement density",
+  "baseline_m":0.1,
+  "windows_s":[[0,0.002,0,0.002],[0,0.002,0.0025,0.0045]],
+  "cross_spectrum":{
+    "frequencies_Hz":[80,100,125],
+    "inputs":[
+      {"name":"left","transfer":[[80,1,0,0,0],[125,1,0,0,0]]},
+      {"name":"right","transfer":[[80,0,0,1,0],[125,0,0,1,0]]}
+    ],
+    "real_m2_Hz":[[[1e-16,0],[0,1e-16]],[[1e-16,0],[0,1e-16]],[[1e-16,0],[0,1e-16]]],
+    "imag_m2_Hz":[[[0,8e-17],[-8e-17,0]],[[0,8e-17],[-8e-17,0]],[[0,8e-17],[-8e-17,0]]]
+  }
+}
