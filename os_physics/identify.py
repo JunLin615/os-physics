@@ -80,22 +80,25 @@ def _bind(model, key):
     raise ValueError(f"invalid binding {key}, check link, bath, foundation or Rayleigh terms")
 
 
+_CHORD = re.compile(r"structure/chord_y_rad/(\d+)/(\d+)")
 _SLOPE = re.compile(r"structure/delta_y_rad/(\d+)/(\d+)/(\d+)")
 
 
 def _observe(model, result, path):
-    match = _SLOPE.fullmatch(path)
+    match = _SLOPE.fullmatch(path) or _CHORD.fullmatch(path)
     if not match:
         return read(result, path)
     nodes = model["structure"]["nodes_m"]
     ids = [int(i) for i in match.groups()]
     if max(ids) >= len(nodes):
-        raise ValueError("delta_y_rad requires three existing vertex indices")
+        raise ValueError(f"{path} requires existing vertex indices")
     points = np.asarray([nodes[i] for i in ids], dtype=float)
     dx = np.diff(points[:, 0])
     if np.any(dx <= 0) or np.any(points[:, 1:] != points[0, 1:]):
-        raise ValueError("delta_y_rad needs increasing x at equal y and z in the reference frame")
+        raise ValueError(f"{path} needs increasing x at equal y and z in the reference frame")
     heights = [result["structure"]["displacement_m"][i][2] for i in ids]
+    if len(ids) == 2:
+        return float((heights[0]-heights[1])/dx[0])
     left, right = -np.diff(heights)/dx
     return float(right-left)
 
@@ -120,7 +123,14 @@ def _unit(kind, path):
         if kind == "assembly" and re.fullmatch(
                 r"(snapshots/\d+/)?heat_sections/[^/]+/net_W", path):
             return "W"
-        if kind == "assembly" and _SLOPE.fullmatch(path):
+        if kind == "assembly" and re.fullmatch(
+                r"structure/((mid_)?reaction_N/\d+|foundation_resultants/\d+/force_N|"
+                r"force_sections/[^/]+/(nodal_)?force_N)/[012]", path):
+            return "N"
+        if kind == "assembly" and re.fullmatch(
+                r"structure/(foundation_resultants/\d+/|force_sections/[^/]+/(nodal_)?)moment_Nm/[012]", path):
+            return "N m"
+        if kind == "assembly" and (_SLOPE.fullmatch(path) or _CHORD.fullmatch(path)):
             return "rad"
         if kind == "assembly" and re.fullmatch(
                 r"structure/(displacement_m/\d+|foundation_resultants/\d+/mean_displacement_m)/[012]", path):
