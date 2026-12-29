@@ -387,3 +387,29 @@ python -m benchmarks.base_piecewise --delay-s .006 --cuts-s .02 .03 .05 --limit 
 | Are the two warm solutions distinguishable? / 两个暖解还能分辨吗？ | [Near the turn · 折返附近](docs/shoe_turn.md) · `python -m benchmarks.shoe_split_turn --divisions 2` |
 | How slowly must a meter trigger to hide a pulse? / 触发间隔多长才会漏检？ | [Meter periods · 双表周期](docs/tank_law.md) · `python -m benchmarks.tank_cadence` |
 | Does a reflected phase remain defined? / 反射相位仍可确定吗？ | [Field uncertainty · 复场误差](docs/photonics.md#phase-uncertainty--相位不确定度) |
+
+## Can two intervals share the same slope? / 两段能共用一个斜率吗？
+
+A synthetic thermometer reads 319 K at 0, 1 and 2 s. Each slope lies
+between −8 and +8 K/s. Separate cubic interpolants could exceed 320 K
+for 1.41422 s in total, but they would need opposite slopes at 1 s.
+With a single slope there, the maximum falls below 0.759 s. Inspect
+the [actual knot values and duration bounds](docs/reproduce.md#one-rate-at-each-knot--相邻插值段共享斜率).
+
+合成温度计在 0、1、2 秒读数均为 319 K，斜率范围 ±8 K/s。两段各自
+最大化超温时长会要求中点取相反斜率。保持同一斜率时，超过 320 K
+的总时长上界从 1.41422 秒降至 0.759 秒以内。只适用于给定插值与误差
+假设。安装当前检出后运行，也可查看双路测温的重叠时长。
+
+```sh
+os-physics --analysis thermal_slopes studies/thermal_slopes.json --fields independent,maximum
+os-physics --analysis temperature_duration studies/temperature_duration.json --fields channels,union
+```
+
+| Synthetic check / 合成对照 | Guide and command / 指南与命令 |
+|---|---|
+| Reverse a mechanical diagonal at fixed temperature / 固定温场反向剖分 | [Local stress · 局部应力](docs/fixture_transfer.md) · `python -m benchmarks.fixture_diagonals` |
+| Switch baths after equal step durations / 同步长延续后换浴 | [Hot intervals · 超温区间](docs/shoe_turn.md) · `python -m benchmarks.shoe_absolute --divisions 1 --cycles 3 --hold-s .025` |
+| Couple integration width and period / 联动窗宽与周期 | [Meter resets · 仪表校零](docs/tank_law.md) · `python -m benchmarks.tank_width` |
+| Reverse a damped support's acceleration / 有阻尼支承加速度反向 | [Sampled errors · 采样误差](docs/base_drift.md) · `python -m benchmarks.base_joint --steps 32 --slope-m-s3 -20 --mass-per-s 4 --stiffness-s .001` |
+| Separate common and local field errors / 区别共同与局部场误差 | [Gaussian integral with a recorded exchange · 归档与高斯积分](docs/photonics.md#shared-gain-and-local-deviations--共同增益与局部扰动) |
