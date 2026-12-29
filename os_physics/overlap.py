@@ -1,0 +1,171 @@
+"""Conservative integration on two oppositely oriented coplanar triangle meshes."""
+import numpy as np
+from scipy.spatial import cKDTree
+
+
+def _array(values, shape, name):
+    data = np.asarray(values, float)
+    if data.shape != shape or not np.isfinite(data).all():
+        raise ValueError(f"expected finite {name} with shape {shape}")
+    return data
+
+
+def _mesh(nodes_m, triangles):
+    x = _array(nodes_m, (len(nodes_m), 3), "nodes_m")
+    ids = np.asarray(triangles)
+    if (ids.shape != (len(ids), 3) or not len(ids) or ids.dtype.kind not in "iu"
+            or ids.min() < 0 or ids.max() >= len(x) or len(np.unique(ids)) != len(x)):
+        raise ValueError("use triangles with valid indices covering all patch nodes")
+    return x, ids
+
+
+def _cross(a, b):
+    return a[..., 0]*b[..., 1]-a[..., 1]*b[..., 0]
+
+
+def _clip(subject, target):
+    """Clip by inward half-planes in local xy, accepting either target winding."""
+    sign = np.sign(_cross(target[1]-target[0], target[2]-target[0]))
+    polygon = subject
+    for j in range(3):
+        origin = target[j-1]
+        distance = sign*_cross(target[j]-origin, polygon-origin)
+        result = []
+        for i, d in enumerate(distance):
+            prev = distance[i-1]
+            if (prev < 0) != (d < 0):
+                t = prev/(prev-d)
+                result.append((1.-t)*polygon[i-1]+t*polygon[i])
+            if d >= 0:
+                result.append(polygon[i])
+        if len(result) < 3:
+            return
+        polygon = np.asarray(result)
+    for i in range(2, len(polygon)):
+        tri = polygon[[0, i-1, i]]
+        area = .5*abs(_cross(tri[1]-tri[0], tri[2]-tri[0]))
+        if area > 0:
+            yield area, tri
+
+
+def _pairs(left, right):
+    centers = right.mean(axis=1)
+    radius = np.linalg.norm(right-centers[:, None, :], axis=2).max()
+    tree = cKDTree(centers)
+    for i, face in enumerate(left):
+        center = face.mean(axis=0)
+        reach = radius+np.linalg.norm(face-center, axis=1).max()
+        for j in sorted(tree.query_ball_point(center, reach)):
+            if left is right and j <= i:
+                continue
+            other = right[j]
+            if np.any(face.max(axis=0) <= other.min(axis=0)) or np.any(other.max(axis=0) <= face.min(axis=0)):
+                continue
+            yield i, j
+
+
+def _surface(points, ids, sign):
+    triangles = points[ids]
+    edges = triangles[:, 1:]-triangles[:, :1]
+    areas = sign*.5*_cross(edges[:, 0], edges[:, 1])
+    if np.any(areas <= 0) or np.any(np.linalg.cond(edges) > 1e8):
+        raise ValueError("use well-shaped triangles with consistent winding and opposing patches")
+    for i, j in _pairs(triangles, triangles):
+        common = sum(a for a, _ in _clip(triangles[i], triangles[j]))
+        if common > 1e-11*min(areas[i], areas[j]):
+            raise ValueError(f"overlap within one patch at triangles {i}, {j}")
+    return triangles, np.linalg.inv(edges), areas
+
+
+def _shape(tri, inverse, points):
+    local = (points-tri[0]) @ inverse
+    return np.column_stack((1-local.sum(axis=1), local))
+
+
+def _coverage(areas, covered, tolerance):
+    missing = areas-covered
+    if np.any(missing < -1e-10*areas):
+        raise ValueError("excess overlap, check mesh scale and duplicates")
+    return dict(area_m2=float(areas.sum()), uncovered_m2=float(np.maximum(missing, 0.).sum()),
+                uncovered_faces=np.flatnonzero(missing > tolerance*areas).tolist(),
+                covered_fraction=(covered/areas).tolist())
+
+
+def solve(frame, a, b, traction_Pa=None, flux_W_m2=None, contact=None,
+          tolerance_m=1.e-10, coverage_tolerance=1.e-10, require_full=True, samples=False):
+    """Integrate prescribed A-to-B exchange on the common footprint."""
+    if not isinstance(frame, str) or not frame.strip():
+        raise ValueError("specify one common xyz frame")
+    if (not 0 <= coverage_tolerance < 1 or not 0 <= tolerance_m < np.inf
+            or type(require_full) is not bool or type(samples) is not bool):
+        raise ValueError("check tolerances, require_full and samples")
+    xa, ia = _mesh(**a)
+    xb, ib = _mesh(**b)
+    o, p, q = xa[ia[0]]
+    normal = np.cross(p-o, q-o)
+    if np.linalg.norm(normal) == 0:
+        raise ValueError("degenerate reference triangle")
+    normal /= np.linalg.norm(normal)
+    u = (p-o)/np.linalg.norm(p-o)
+    plane = np.column_stack((u, np.cross(normal, u)))
+    offset = np.max(np.abs((np.vstack((xa, xb))-o) @ normal))
+    if offset > tolerance_m:
+        raise ValueError("noncoplanar patch vertices exceed tolerance_m")
+    ta, inva, area_a = _surface((xa-o) @ plane, ia, 1)
+    tb, invb, area_b = _surface((xb-o) @ plane, ib, -1)
+    force = np.zeros_like(xa) if traction_Pa is None else _array(traction_Pa, xa.shape, "traction_Pa")
+    flux = np.zeros(len(xa)) if flux_W_m2 is None else _array(flux_W_m2, (len(xa),), "flux_W_m2")
+    if contact is not None:
+        if flux_W_m2 is not None or set(contact) != {"a_K", "b_K", "h_W_m2K"}:
+            raise ValueError("provide either flux_W_m2 or contact with a_K, b_K, h_W_m2K")
+        left = _array(contact["a_K"], (len(xa),), "a_K")
+        right = _array(contact["b_K"], (len(xb),), "b_K")
+        h = contact["h_W_m2K"]
+        if min(left.min(), right.min()) <= 0 or not 0 <= h < np.inf:
+            raise ValueError("need positive temperatures and nonnegative h_W_m2K")
+    ca, cb = np.zeros_like(area_a), np.zeros_like(area_b)
+    remaining = np.zeros(len(xa))
+    np.add.at(remaining, ia, area_a[:, None]/3)
+    fa, fb = np.zeros_like(xa), np.zeros_like(xb)
+    qa, qb = np.zeros(len(xa)), np.zeros(len(xb))
+    quadrature = []
+    rule = np.eye(3)/2 + 1/6
+    for i, j in _pairs(ta, tb):
+        for area, tri in _clip(ta[i], tb[j]):
+            points = rule @ tri
+            na = _shape(ta[i], inva[i], points)
+            nb = _shape(tb[j], invb[j], points)
+            ca[i] += area
+            cb[j] += area
+            remaining[ia[i]] -= (area/3)*na.sum(axis=0)
+            df = (area/3)*(na @ force[ia[i]])
+            density = (na @ flux[ia[i]] if contact is None else
+                       h*(na @ left[ia[i]]-nb @ right[ib[j]]))
+            dq = (area/3)*density
+            fa[ia[i]] -= na.T @ df
+            fb[ib[j]] += nb.T @ df
+            qa[ia[i]] -= na.T @ dq
+            qb[ib[j]] += nb.T @ dq
+            if samples:
+                quadrature.append(dict(a_face=i, b_face=j, weight_m2=float(area/3),
+                                       a_shape=na.tolist(), b_shape=nb.tolist()))
+    report_a = _coverage(area_a, ca, coverage_tolerance)
+    report_b = _coverage(area_b, cb, coverage_tolerance)
+    if require_full and (report_a["uncovered_faces"] or report_b["uncovered_faces"]):
+        raise ValueError("incomplete coverage, inspect both patches with require_full=false")
+    moment_a = np.cross(xa, fa).sum(axis=0)
+    moment_b = np.cross(xb, fb).sum(axis=0)
+    # Integrate the uncovered linear source exactly. Interpolating nodal
+    # magnitudes also bounds missed loads when opposite signs would cancel.
+    remaining = np.maximum(remaining, 0.)
+    report_a.update(uncovered_force_N=(remaining @ force).tolist(),
+                    uncovered_force_bound_N=float(remaining @ np.linalg.norm(force, axis=1)))
+    if contact is None:
+        report_a.update(uncovered_W=float(remaining @ flux),
+                        uncovered_bound_W=float(remaining @ np.abs(flux)))
+    report_a.update(loads_N=fa.tolist(), power_W=qa.tolist(), moment_Nm=moment_a.tolist())
+    report_b.update(loads_N=fb.tolist(), power_W=qb.tolist(), moment_Nm=moment_b.tolist())
+    return dict(frame=frame, a=report_a, b=report_b, area_m2=float(ca.sum()),
+                normal_a=normal.tolist(), plane_error_m=float(offset),
+                balance_W=float(qa.sum()+qb.sum()), balance_N=(fa.sum(axis=0)+fb.sum(axis=0)).tolist(),
+                balance_Nm=(moment_a+moment_b).tolist(), samples=quadrature)
