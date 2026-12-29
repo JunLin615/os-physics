@@ -78,7 +78,7 @@ covariance, adding its sensor variance to obtain prediction variance.
 deviation. Holdout errors can share parameter uncertainty. At deficient rank
 the estimates are one possible solution, covariance is null and prediction
 uncertainties are omitted. This approximation assumes known Gaussian
-measurement errors independent across runs and excludes model bias, unknown forcing,
+measurement errors independent across runs unless shared terms are supplied and excludes model bias, unknown forcing,
 discretization error and nonlinear uncertainty.
 
 请将原始输入与输出共同保存。source 记录来源及误差依据。initial 按名称给正初值。
@@ -91,7 +91,7 @@ discretization error and nonlinear uncertainty.
 绝对阈值与相对阈值乘最大奇异值二者中的较大者。满秩仅代表局部可辨识。
 逆信息矩阵映回物理单位，按输出参数顺序排列。留出预测按梯度传播参数协方差，
 再加观测方差，用总标准差归一化预测减观测的差值。多项预测可共享参数误差。
-秩亏时只给一种可能解，协方差为空，省略预测不确定度。假定跨工况独立的高斯测量误差，
+秩亏时只给一种可能解，协方差为空，省略预测不确定度。默认跨工况独立的高斯测量误差，
 不计模型偏差、激励误差、离散误差和非线性不确定度。
 
 ## Correlated thermometers / 相关测温误差
@@ -106,7 +106,7 @@ Set optional `correlation` per experiment, in observation order. It must
 be symmetric positive definite with unit diagonal. Omit for independent
 observations. With D = diag(sigma) and correlation C, sensor covariance
 is D C D. Cholesky whitening accounts for common noise within each run.
-Across-run drift and train/holdout sensor correlations are unsupported.
+See below for additive shared sensor errors across runs.
 Row errors remain marginal. For full rank and a nonempty holdout,
 `holdout_chi_square` scores all held-out errors together against the sum
 of block-diagonal sensor covariance and propagated parameter covariance.
@@ -127,7 +127,7 @@ illustrate sampling variation. They cannot establish experimental coverage.
 
 可按观测顺序为每个工况给出对称正定且对角为一的 correlation 矩阵，省略时
 默认独立。按 D C D 协方差作 Cholesky 白化。工况间漂移及训练与留出集共用
-传感器造成的跨工况误差相关性未建模。逐行误差仍按边际尺度给出。满秩且有
+传感器造成的跨工况误差可用下文的共享项建模。逐行误差仍按边际尺度给出。满秩且有
 留出时，holdout_chi_square 是留出误差的联合马氏距离平方，同时计入传感器
 误差和共用拟合参数引起的预测相关性。线性高斯假设下近似服从自由度等于
 留出读数个数的卡方分布，解释前需核对残差和噪声模型。
@@ -136,3 +136,48 @@ illustrate sampling variation. They cannot establish experimental coverage.
 均值方差为 0.9σ²，误当独立则为 0.5σ²，本例参数方差会低估约 44%。
 第三条命令配对比较 32 组独立合成试验，数值见上。小样本散布不能验证
 真实测量中的区间覆盖率。
+
+## Shared offsets and a hidden heat path / 共用偏差与隐蔽热路
+
+```sh
+python benchmarks/holdout.py > bypass.json
+python benchmarks/holdout.py --control > control.json
+python -m os_physics.identify bypass.json
+python -m os_physics.identify control.json
+```
+
+Optionally add `"shared": {"thermometer": 0.1}` to any observation. Each
+name represents one independent standard normal variable across all runs,
+with signed coefficients in each reading's units. Omitted coefficients are
+zero. Supply local noise only in sigma and correlation. For a few shared
+sources the training SVD whitens the low-rank update to local covariance.
+With U the loading matrix and R the local block covariance, the full sensor
+covariance is C = R + UUᵀ in training then holdout order. For the linearized
+map F from training readings to physical predictions on holdout, score
+prediction errors using [F, −I] C [F, −I]ᵀ, including both cross terms.
+The solver factors this without assembling C. No offset correction is
+applied to predictions. `normalized_error` uses local sigma only.
+`prediction_std` includes the cross terms. No unknown drift is estimated.
+
+The scalar reference uses T = [P + (2−g)L + R_bath + 300g]/3 in SI with
+g = 0.5 W/K bypassing the left support to a 300 K bath. At L = 300 K
+all three training runs and a new power setting exactly match a two-link
+model with fitted (2, 1) W/K. Raising L by 3 K exposes +0.5 K errors
+with both right bath settings. With 0.025 K local and 0.1 K shared standard
+deviations the joint score for three holdouts is 258.59, versus zero for
+g = 0. These are noiseless synthetic contrasts with assigned noise scales.
+Before treating fitted conductance as a design parameter, vary the bath
+independently of power and check for parasitic paths. This discrepancy
+alone cannot identify the cause.
+
+观测行可选上例 shared。每个名称对应跨工况共用的独立标准正态变量，
+系数有符号且与该行同单位，缺省为零。sigma 和 correlation 只含局部噪声。
+适合少量共享项。训练白化计入共享方差。留出误差按上式同时计入训练与留出
+相关的两个交叉项，prediction_std 也计入，normalized_error 仅用局部标准差。
+输出仍为物理预测，不校正偏移，不估计未知漂移。
+
+合成标量解将左支承的 0.5 W/K 热导分流至 300 K 热浴。左浴为 300 K 时，
+三次训练与单独变功率的留出试验都与双热路模型完全相符。左浴升温 3 K 后，
+两种右浴温度下预测均高出 0.5 K。假定局部与共用标准差分别为 0.025 和
+0.1 K，三项留出联合得分 258.59，无分流对照为零。未加随机噪声，无实测。
+用于支承选型之前应独立改变热浴温度并排查旁路，单凭残差无法归因。

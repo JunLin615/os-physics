@@ -109,3 +109,34 @@ class SupportTests(TestCase):
             case["experiments"][0]["correlation"] = matrix
             with self.subTest(matrix=matrix), self.assertRaisesRegex(ValueError, "correlation"):
                 solve(**case)
+
+    def test_shared_offset_and_hidden_thermal_path(self):
+        from benchmarks.holdout import generate
+        r = solve(**generate())
+        clean = solve(**generate(False))
+        self.assertEqual(r["estimates"], clean["estimates"])
+        self.assertLess(clean["holdout_chi_square"], 1e-14)
+        self.assertLess(r["chi_square"], 1e-14)
+        np.testing.assert_allclose(r["estimates"], [2, 1])
+        # Independent generalized least squares and full residual covariance.
+        J = np.array([[-1, -1], [-5/3, 1/3], [-1/3, -1/3]])
+        H = np.array([[-2/3, -2/3], [-1/3, -4/3], [-2/3, -2/3]])
+        C = .025**2*np.eye(6) + .1**2
+        info = J.T @ np.linalg.inv(C[:3, :3])
+        cov = np.linalg.inv(info @ J)
+        np.testing.assert_allclose(r["covariance"], cov, rtol=1e-6)
+        A = np.column_stack((H @ cov @ info, -np.eye(3)))
+        R = A @ C @ A.T
+        e = np.array([0., .5, .5])
+        np.testing.assert_allclose([x["error"] for x in r["holdout"]], e, atol=1e-10)
+        np.testing.assert_allclose([x["prediction_std"] for x in r["holdout"]],
+                                   np.sqrt(np.diag(R)), rtol=1e-6)
+        np.testing.assert_allclose(r["holdout_chi_square"], e @ np.linalg.solve(R, e),
+                                   rtol=1e-6)
+
+    def test_invalid_shared_errors(self):
+        for value in (None, {"": 1}, {"sensor": True}, {"sensor": float("inf")}):
+            case = fixture("heat")
+            case["experiments"][0]["observations"][0]["shared"] = value
+            with self.assertRaisesRegex(ValueError, "shared"):
+                solve(**case)
