@@ -157,3 +157,33 @@ spatial discretization.
 温升 11.79077 K 分隔两个吸引域，仅针对该集中参数模型。初温升 12 K，
 10 s 时连续参照 610.272 N。单步有三解含零载，8 步、16 步分别得
 639.416、627.628 N。未校验空间误差。
+
+### Axial diffusion check / 轴向扩散复核
+
+```sh
+python benchmarks/hot_space.py
+python benchmarks/hot_space.py --emit 2 8 | os-physics - --fields intervals/7/stop_feedback/compression_N
+```
+
+Keep each transverse station isothermal and use the same initial linear
+temperature, 12 K rise at the end and 10 K at the fixed base. For n
+axial cells an independent rod has conductance 0.05n W/K per segment,
+capacity 2/n J/K per interior station and half at the ends. Compute
+compression from the trapezoidal mean rise. The reference integrates
+these balances by adaptive BDF. A separate discrete reference eliminates
+the rod with a tridiagonal solve, leaving one quadratic for the unknown
+end heat input per step. Reject multiple admissible roots.
+
+At 10 s with two cells and eight steps, the quadratic and 3D calculations
+both give 524.36339 N. The continuous-time sequence for 1, 2, 8, 32 and
+64 cells gives 610.272, 478.791, 432.029, 429.316 and 429.181 N.
+At 64 cells, 16 and 64 steps still give 456.942 and 436.472 N.
+The axial reference excludes lateral gradients and uses the same
+assumed law. The last change is not a rigorous error bound.
+
+每个横截面保持等温。轴向 n 格的独立杆模型分段热导 0.05n W/K，内部
+节点容量 2/n J/K，端点折半。用梯形平均温升算压力。自适应 BDF 作连续
+时间参照，离散参照消去三对角热网后逐步解二次方程，多解时拒算。两格八步
+与三维程序均为 524.36339 N。10 s 时从一格到 64 格的连续时间结果由
+610.272 降至 429.181 N，64 格 16 步仍为 456.942 N。未计横向梯度，
+末两档差值不能当作严格误差界。
