@@ -42,3 +42,18 @@ class FullPulse(unittest.TestCase):
             direct(*params, 35)
         with self.assertRaises(ValueError):
             direct(*params[:-1], [-1.], 64)
+
+    def test_changed_frequency_at_fixed_acceleration(self):
+        from benchmarks.registration_band import integrate, rescale
+        mat = np.zeros((10, 10))
+        mat[:2, 2:4] = mat[2:4, 4:6] = mat[4:6, 6:8] = mat[8:, :2] = np.eye(2)
+        mat[2:4, :4] = [[-3., 1., -.2, .1], [1., -2., .1, -.3]]
+        gates = np.array([[[.91, 1.15], [1.32, 1.38]], [[1.4, 1.5], [1.65, 1.8]]])
+        rate = 3*RATE
+        actual = integrate(eye(2), -csr_matrix(mat[2:4, :2])*RATE**2,
+                           -csr_matrix(mat[2:4, 2:4])*RATE, np.eye(2)*RATE**2,
+                           np.eye(2), gates, 128, rate)
+        expected = np.concatenate([readings(rescale(mat, rate), pair, [0.]) for pair in gates])
+        np.testing.assert_allclose(actual, expected, rtol=1.e-7)
+        with self.assertRaises(ValueError):
+            rescale(mat, 0)

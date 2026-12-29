@@ -1291,3 +1291,51 @@ changes above, for these pulse shapes and windows.
 16×4×4 起始网格（7857 个自由度）64 与 128 步最大绝对差为 0.0005672
 和 0.0000323 nrad。对这些脉冲和曝光窗，128 步的联合差远小于上述
 单轴变化。
+
+### Shorter pulse and exposure / 缩短脉冲与曝光
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.registration_band
+python -m benchmarks.registration_band --n 3 --rates 65536
+```
+
+Repeat the synthetic full-coordinate check at 1024, 8192 and 65536 Hz.
+Keep each drive at its own fixed peak acceleration (1 and 0.5 m/s²
+multiplying the translation and twist patterns). The pulse, delay and
+gate timing all scale inversely with frequency. Thus final support offsets
+scale as 1/f². In cycles, near and far centers are (0.75, 0.84) during
+motion and (1.50, 1.59) afterward. Use both pairs at width 1/4 and
+repeat at 1/32, reporting translation then twist for each pair. Here
+subtract the finest full result from each projection and each time grid.
+The same two static directions supplement every mode count.
+
+合成全自由度对照采用 1024、8192 和 65536 Hz。平动与扭转形状分别乘峰值
+加速度 1 和 0.5 m/s²。脉冲长度、时延与曝光时序皆反比于频率，支点最终
+偏移正比于 1/f²。以周期为单位，近远端窗口中心先取 (0.75, 0.84)，再取
+(1.50, 1.59)，窗宽从 1/4 改为 1/32 后重复。每对窗口依次列平动、扭转。
+此处各投影结果及时间网格读数均减去全自由度最细时间步结果。各阶数都
+另含两个静态方向。
+
+For the early narrow twist gate on 8×2×2 cells at 65536 Hz, the 128-step
+full reading is 0.00009752 nrad. Going from 64 to 128 steps changes it by
+only 3.2×10⁻¹² nrad. The 24-mode discrepancy +0.00000642 nrad amounts to
++6.59% of this small signal, dropping to −1.26% at 48 modes. At 1024 Hz
+the peak 64-to-128 step change across all gates reaches 0.00138 nrad,
+larger than any 24-mode discrepancy there. Two time grids alone cannot
+resolve the projection error at every frequency.
+
+8×2×2 网格在 65536 Hz 的早窄窗扭转读数为 0.00009752 nrad（128 步），
+64 至 128 步变化绝对值仅 3.2×10⁻¹² nrad。24 阶差 +0.00000642 nrad
+占这一微小信号的 +6.59%，48 阶为 −1.26%。1024 Hz 时两档步数的最大
+变化达 0.00138 nrad，大于该频率全部 24 阶差。仅凭两档时间步，仍无法
+分辨所有频率的投影误差。
+
+On 12×3×3 cells the same 65536 Hz twist reading changes to 0.00009513
+nrad, with discrepancies +7.95% and −0.99% at 24 and 48 modes. Report
+absolute changes too, especially near cancellation. Neither grid
+establishes continuum accuracy or validates the assumed damping law.
+
+12×3×3 网格同一 65536 Hz 扭转示值变为 0.00009513 nrad，24、48 阶差
+分别占 +7.95%、−0.99%。接近相消时尤其要同时检查绝对变化。两套网格
+均未证实连续体精度，也未验证假设的阻尼定律。
