@@ -14,7 +14,7 @@ from . import solve as forward
 from .study import read
 
 
-_SLOPE_UNITS = {"1/K", "1/K²", "J/(m³ K²)", "W/(m K²)"}
+_SLOPE_UNITS = {"Pa/K", "1/K", "1/K²", "J/(m³ K²)", "W/(m K²)"}
 _MATERIAL_UNITS = _SLOPE_UNITS | {"Pa", "K", "W/K", "W/(m K)", "J/(m³ K)"}
 _DAMPING = {"mass_damping_per_s": "1/s", "stiffness_damping_s": "s"}
 
@@ -102,6 +102,18 @@ def _bind(model, key):
             values = read(model, parent)
             if isinstance(values, list) and len(values) == 3 and _number(values[int(index)]):
                 return values, int(index), "1/K²"
+        if re.fullmatch(r"structure/materials/(0|[1-9][0-9]*)/stiffness_law/slope_Pa_K/[0-5]/[0-5]", key):
+            parent, row, col = key.rsplit("/", 2)
+            matrix = read(model, parent)
+            i, j = int(row), int(col)
+            if i > j:
+                raise ValueError("bind the upper triangle of slope_Pa_K only")
+            if (not isinstance(matrix, list) or len(matrix) != 6
+                    or any(not isinstance(r, list) or len(r) != 6 for r in matrix)
+                    or not _number(matrix[i][j]) or not _number(matrix[j][i])
+                    or matrix[i][j] != matrix[j][i]):
+                raise ValueError("slope_Pa_K binding needs a symmetric numeric pair")
+            return matrix[i], j, "Pa/K"
         if re.fullmatch(r"structure/foundations/(0|[1-9][0-9]*)/(normal|tangent|stiffness)_N_m3", key):
             parent, field = key.rsplit("/", 1)
             return read(model, parent), field, "N/m³"
@@ -256,6 +268,10 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
             if name not in initial or roles.setdefault(name, role) != role:
                 raise ValueError(f"unknown parameter or inconsistent physical role for {name}")
             targets.append((obj, key, names.index(name)))
+            if unit == "Pa/K":
+                parent, row, col = path.rsplit("/", 2)
+                if row != col:
+                    targets.append((read(model, parent)[int(col)], int(row), names.index(name)))
         return targets
 
     for original in experiments:

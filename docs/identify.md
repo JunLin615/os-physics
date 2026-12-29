@@ -998,3 +998,39 @@ are 1.134 and 1.168 N. No measured data, clamp compliance or gradient.
 两个法向位移，却漏掉 346.41 nm 剪切位移。完全约束下剪应力为 −G(d) Sxy d²。
 温差 +10 和 −10 K 时，+y 截面 x 力分别为 −92.658 和 −104.486 N。假定
 独立 1 N 力误差，合成标准差 1.134 和 1.168 N。未实测，未计夹具柔度及梯度。
+
+## Resolve elastic temperature coupling · 温变刚度交叉项辨识
+
+```sh
+python benchmarks/matrix_fit.py
+python benchmarks/matrix_fit.py --emit stretch | os-physics --analysis identify - --fields rank,estimates,std
+```
+
+Bind `structure/materials/i/stiffness_law/slope_Pa_K/j/k` in the upper
+triangle (0 ≤ j ≤ k ≤ 5) of the [stiffness derivative](solid.md#independent-stiffness-derivatives--非比例刚度温变).
+Give a positive increment in Pa/K in slope_scales. Both symmetric
+entries are set together in the derivative's own frame before rotation.
+Use the same strain ordering for data preparation and analysis. Every
+trial must still have positive definite endpoint stiffnesses.
+
+Consider a 10 mm cube under uniform prescribed strains. E₀ = 70 GPa,
+ν = 0, α = 10⁻⁵/K. Only the local xx, yy derivative block is unknown
+alongside yaw. At +10 K under full restraint, measure xx, yy and xy
+section forces with 1 N independent uncertainty. Equal thermal strains
+probe only the two row sums. The fit has rank three of four. Starting
+at the exact row sums with zero coupling gives a −9.743 N shear error
+at −15 K under −100 µstrain in y. Add +200 µstrain along x at +10 K
+to resolve the block (−1, +0.5 diagonal, +0.15 coupling) GPa/K and
++30° rotation. Local coupling and yaw standard deviations are 10.26 MPa/K
+and 4.304 mrad. Synthetic prescribed strain, local result, no fixture
+or uncertainty in reference properties.
+
+按上列路径给温变刚度导数矩阵的上三角元素，slope_scales 用正的 Pa/K
+增量。旋转前按该导数的坐标系成对更新对称项，仍逐次检查温区端点正定。
+10 mm 合成立方体参考模量 70 GPa，泊松比 0，膨胀 10⁻⁵/K。辨识局部
+xx、yy 子矩阵及偏角。升温 10 K 全约束时，测两法向力和剪力，假定独立
+1 N 标准差。等热应变只能测得两个行和，四参数秩三。按真实行和、零交叉
+项起算，留出降温 15 K 且 y 向 −100 微应变时剪力偏 −9.743 N。再测升温
+10 K 且 x 向 +200 微应变时的三力，恢复对角项 −1、+0.5，交叉项 +0.15
+GPa/K，偏角 +30°。交叉项和偏角的局部标准差分别为 10.26 MPa/K、
+4.304 mrad。指定应变精确，未计夹具及参考材料参数不确定度，未实测。
