@@ -187,3 +187,33 @@ physical jump. The detached 300 K solution remains available.
 与另行组装的稠密结果相差小于 1e−8 K。上方短步算例极小值在
 1e−9 J 容差内，重数未解。可按数值不确定性修改容差。搜索假定
 所选区间只有一个谷底，不能排除其他根或判定物理跳变。仍有 300 K 脱开解。
+
+### Both faces free to warm / 两端均可升温
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_free`. Remove the
+left thermostat and retain one temperature per end face. Each plane has
+1 J/K lumped capacity. The 0.05 W/K axial heat flow now enters the left
+balance and leaves the right, cancelling in the total. Project centroid
+reversible work to the two planes with complementary tetrahedral weights.
+Differentiate the clipped elastic equilibrium with respect to **each**
+plane temperature. Seek a zero of both residuals and the determinant
+of their 2 × 2 tangent. The resulting local fold estimate is 1.239282777 s
+at 300.807216 and 313.751356 K.
+
+At an extra 10 µs, solve the left balance for each trial right temperature,
+then bracket either side of the estimated turn. The two contacting pairs
+are (300.806283, 313.735812) and (300.808162, 313.766909) K. Passing each
+as a first trial to the production assembly gives the same temperatures
+within 1e−8 K. The 300 K detached solution persists. The determinant test
+does not certify multiplicity or completeness. Endpoints within 1e−9 J
+and brackets without sign changes remain unresolved. The same six
+tetrahedra, tied faces and implicit step are still assumed.
+
+取消左端恒温，各端面各用一个温度自由度，集中热容均为 1 J/K。
+轴向热导 0.05 W/K，对两面热账贡献相反。按单元两侧节点份额分配
+可逆热，分别对两端温度求接触平衡导数。联立两项残差和二阶切线矩阵
+行列式为零，局部折点估计为 1.239282777 秒，温度 300.807216、
+313.751356 K。步长增加 10 微秒后，对每个右面试温先解左面热平衡，
+再在转折两侧夹根。两对接触温度如上，送入主程序试算后相差均小于
+1e−8 K。仍有 300 K 脱开解。行列式条件不能证明重数或根的完整性，
+端点残差在 1e−9 J 内或未变号时仍报未解。限同一六四面体等温端面隐式步。
