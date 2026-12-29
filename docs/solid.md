@@ -333,3 +333,32 @@ the whole mesh gives 0.366 MPa, falling to 0.116 MPa at n=4.
 合成斜棱柱单元 20 与 46 间为 1.016 MPa，整体 0.366 MPa，n=4 时整体
 0.116 MPa。内约束或奇异载荷可导致真实跳跃，不覆盖错位接触及外边界，
 也不提供应力误差界。
+
+### Force and moment on a cut / 截面合力与力矩
+
+```sh
+python benchmarks/crystal_rail.py --emit 2 | os-physics - --fields structure/force_sections,heat_sections
+```
+
+Set force_sections on solid, assembly.structure or parts. Each named
+plane uses the [heat section convention](skew_conduction.md#directed-section-powers--截面双向功率)
+in the undeformed model frame. Its normal n defines the traction σn.
+Integrate this vector for force_N and (x−origin_m) × σn for moment_Nm.
+The chosen minus or plus trace only resolves a coincident face. It does
+not reverse n. The integration includes quadratic thermal stress and
+uses the reference geometry, with no contact or discrete spring forces.
+Compare both traces against independent equilibrium where possible.
+
+In the synthetic sloped midsection, the exact heat transfer is zero,
+the y force is −2450 N and the moment about (0, 0.005, 0) m is
+(16.3333, 0, −14) N m. The n=2 minus/plus heat flux integrals are
+−0.968/+7.749 mW, and the y forces −2466.16/−2465.07 N. The trace
+difference alone underestimates the force error.
+
+在 solid、assembly.structure 或 parts 设 force_sections，沿用热截面参数。
+在未变形坐标系按法向 n 积分 σn 和 (x−origin_m) × σn。
+重合面用 side 选取哪侧的应力，不改变法向。包含二次热应力，
+不计接触或离散弹簧。合成斜中截面解析传热 0 W、y 力 −2450 N，
+关于 (0, 0.005, 0) m 的力矩 (16.3333, 0, −14) N m。
+n=2 两侧为 −0.968/+7.749 mW、−2466.16/−2465.07 N，
+仅用两侧差异会低估力误差。
