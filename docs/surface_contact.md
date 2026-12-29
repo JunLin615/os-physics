@@ -1017,3 +1017,38 @@ and refine through steep stretch or closely spaced events.
 累计不可逆行程 2 mm。解析耗散为三角形面积 1 mJ，全由储能释放。
 B 侧 0.7 mJ 按 1/12、19/21、1/84 分配。开离移动 2 mm 后反向重接触，
 A 末反力 +0.5 N。Synthetic check only, without measurements.
+
+#### Clamp travel / 夹具法向行程
+
+```sh
+os-physics examples/sliding_clamp.json --fields history/0/normal_work_J,history/1/contact_fraction,history/1/total_imbalance_J,thermal/temperature_K
+```
+
+Replace normal_N by signed closure_m (time by A point, linear within a
+step, positive into the pad) and positive normal_stiffness_N_m per point.
+N = kn max(closure, 0). Each point independently cuts off the open part
+of its stroke at zero closure before computing slip, work and residence.
+contact_fraction is the closed duration divided by the step duration.
+Heat inputs and conductances still average over the **whole** step.
+Insert opening events explicitly to resolve thermal transients.
+
+normal_work_J integrates N d(closure) per point. normal_stored_J sums
+N²/(2 kn). Include initial_normal_stored_J for a preloaded start.
+stored_J and imbalance_J still describe shear and drive. total_stored_J
+includes normal storage. total_imbalance_J compares all actuator work
+with total storage change and dissipation. The normal spring is reversible,
+independent of shear and temperature. The prescribed travel controls the
+friction bound. This does not predict clamp travel under external loads.
+
+用逐时刻逐点的 closure_m 和各点法向刚度 normal_stiffness_N_m 替代
+normal_N。正值压紧，负值为间隙，步内线性。各点单独截取正压时段，
+contact_fraction 为其占比。热导和热源仍按整步平均，热瞬态需加密。
+法向功为各点接触力对压入量的积分，初始预压储能单列。原储能与残差
+仅含切向及驱动，total_stored_J 与 total_imbalance_J 计入可逆法向弹簧。
+此时切向和温度不反作用于法向力。
+
+In the synthetic example contact lasts one second in each step.
+合成例两步各接触一秒，占比 1/2、1/3。法向功依次 +1、−1 mJ。
+剪力从零升至 0.5 N，2 mm 接触行程中两弹簧共伸长 1 mm，滑移
+1 mm，耗散 0.25 mJ。锚点停止后卸载再耗散 0.25 mJ，绝热网络共储热
+0.5 mJ。No measurements were used.

@@ -201,8 +201,8 @@ def _moving_balance(network, times, loads, history):
     return result
 
 
-def solve(frame, source, times_s, a_m, b_m, stiffness_N_m, normal_N, friction, heat_to_a, network=None,
-          drive_N_m=None, contact_W_K=None):
+def solve(frame, source, times_s, a_m, b_m, stiffness_N_m, normal_N=None, friction=None, heat_to_a=None, network=None,
+          drive_N_m=None, contact_W_K=None, closure_m=None, normal_stiffness_N_m=None):
     """Map axial positions or compliant drive commands to nodal reactions and interval heat."""
     if not all(isinstance(v, str) and v.strip() for v in (frame, source)):
         raise ValueError("provide frame with axis and source")
@@ -219,12 +219,22 @@ def solve(frame, source, times_s, a_m, b_m, stiffness_N_m, normal_N, friction, h
     k, normal = np.asarray(stiffness_N_m, float), np.asarray(normal_N, float)
     if k.shape != a[0].shape or not np.isfinite(k).all() or min(k) <= 0:
         raise ValueError("positive stiffness per A point required")
+    if closure_m is not None or normal_stiffness_N_m is not None:
+        if normal_N is not None:
+            raise ValueError("choose normal_N or closure_m with normal_stiffness_N_m")
+        closure = np.asarray(closure_m, float)
+        kn = np.asarray(normal_stiffness_N_m, float)
+        if closure.shape != a.shape or not np.isfinite(closure).all():
+            raise ValueError("finite closure_m per time and A point required")
+        if kn.shape != k.shape or not np.isfinite(kn).all() or min(kn) <= 0:
+            raise ValueError("positive normal_stiffness_N_m per A point required")
+        normal = kn*np.maximum(closure, 0.)
     varying = normal.ndim == 2
     if normal.shape == k.shape:
         normal = np.broadcast_to(normal, a.shape)
     if normal.shape != a.shape or not np.isfinite(normal).all() or np.any(normal < 0):
         raise ValueError("nonnegative normal_N per A point or per time and point required")
-    if (not np.isfinite([friction, heat_to_a]).all() or friction < 0
+    if (friction is None or heat_to_a is None or not np.isfinite([friction, heat_to_a]).all() or friction < 0
             or not 0 <= heat_to_a <= 1):
         raise ValueError("nonnegative friction and heat_to_a in [0,1] required")
     if drive_N_m is not None:
@@ -253,19 +263,31 @@ def solve(frame, source, times_s, a_m, b_m, stiffness_N_m, normal_N, friction, h
         limit = caps[step]
         paths = []
         links = {}
+        fraction = np.zeros_like(k)
         for i, pos in enumerate(x.T):
             if not normal[step:step+2, i].any():
                 springs[i] = 0.
                 paths.append([])
                 continue
             if drive_N_m is not None or varying:
+                track = y
+                fraction[i] = 1.
+                if closure_m is not None:
+                    # Trim the open part before interpolating the cap or tracking slip.
+                    c = closure[step:step+2, i]
+                    if min(c) < 0:
+                        fraction[i] = max(c)/(max(c)-min(c))
+                        cut = c[0]/(c[0]-c[1])
+                        knots = np.array([0., cut] if c[0] > 0 else [cut, 1.])
+                        interp = np.column_stack((1-knots, knots))
+                        pos, track = interp @ pos, interp @ y
                 springs[i], slip[i], work_a[i], wb, energy, path, forces, residence = _driven(
-                    pos, y, springs[i], k[i], caps[step:step+2, i],
+                    pos, track, springs[i], k[i], caps[step:step+2, i],
                     np.inf if drive_N_m is None else drive[i])
                 loss[i] = energy.sum()
                 if contact_W_K is not None:
                     for j in np.flatnonzero(residence > 0):
-                        links[i, int(j)] = residence[j]
+                        links[i, int(j)] = fraction[i]*residence[j]
                 reaction += forces
                 work_b += wb
                 heat += (1-heat_to_a)*energy
@@ -312,6 +334,14 @@ def solve(frame, source, times_s, a_m, b_m, stiffness_N_m, normal_N, friction, h
                             imbalance_J=float(work_a.sum()+work_b.sum()-stored+old-dissipated)))
         if varying:
             history[-1].update(normal_N=normal[step+1].tolist(), loss_J=loss.tolist())
+        if closure_m is not None:
+            n0, n1 = normal[step:step+2]
+            work = .5*(n0+n1)*fraction*(closure[step+1]-closure[step])
+            energy0, energy1 = .5*n0 @ (n0/kn), .5*n1 @ (n1/kn)
+            row = history[-1]
+            row.update(contact_fraction=fraction.tolist(), normal_work_J=work.tolist(),
+                       normal_stored_J=float(energy1), total_stored_J=float(stored+energy1),
+                       total_imbalance_J=float(row["imbalance_J"]+work.sum()+energy0-energy1))
         if contact_W_K is not None:
             history[-1]["contact_links"] = [
                 [i, len(k)+j, float(conductance[i]*weight)]
@@ -319,6 +349,8 @@ def solve(frame, source, times_s, a_m, b_m, stiffness_N_m, normal_N, friction, h
         if drive_N_m is not None:
             history[-1].update(actual_a_m=actual.tolist(), drive_stored_J=float(drive_energy))
     result = dict(frame=frame, source=source, history=history)
+    if closure_m is not None:
+        result["initial_normal_stored_J"] = float(.5*normal[0] @ (normal[0]/kn))
     if network is not None:
         from .thermal import solve as balance
         if not isinstance(network, dict) or {"times_s", "extra_power_W", "grid"} & network.keys():
