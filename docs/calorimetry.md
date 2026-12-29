@@ -1673,3 +1673,25 @@ covariance and a local linearization.
 零漂项的局部响应，从预测减观测的协方差扣除两个交叉项。复核值不参与拟合。
 要求温度误差独立，各情景基准输入固定。联合分数使用无条件局部近似。
 运行 `PYTHONPATH=.:tests python -m unittest test_tank_checks` 核对三点校准插值。
+
+## Blind third bath / 整浴留出
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.tank_blind` to exclude
+all eight third-bath indications and both temperature histories from
+training. The standards are external calibrations. The additional zeros
+are separate readings at the same 50 s instrument age. All power readings
+have pairwise correlation 0.3. With separate third-bath profiles and
+extra zeros the example exhausts the evaluation budget at rank 13/19.
+With shared linear profiles but no extra zeros the rank is 11/13.
+Adding those zeros gives rank 13/13. The fit transfers a rising efficiency
+to a bath where it falls. Training chi square is below 1e−12 but the held
+power score is about 817. Exported heat exceeds the independent synthetic
+ODE by 0.600 J, within one local standard deviation (0.680 J). That
+agreement alone misses the time-dependent error.
+
+第三浴八项示值（含停热）和两条温度记录全部留出。基准独立施加，
+新增零输入读数取同一仪表时龄 50 秒，功率示值两两相关 0.3。
+末浴单独设参数且补零点时耗尽迭代预算，秩 13/19。共用线性规律但不补
+零点时秩 11/13，补后 13/13。模型把效率上升规律迁移到实际下降的
+合成浴，训练卡方小于 1e−12，留出功率分数约 817。净输运比独立
+ODE 高 0.600 J，虽在局部标准差 0.680 J 内，仍遗漏时变误差。
