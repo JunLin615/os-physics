@@ -503,3 +503,27 @@ halve both means. Replay checks saved scalars against the same method.
 每开尔文 20 微应变。以米计高度 z，曝光均值为 0.01 z。顶面高 10 mm，
 侧面中心高 5 mm。复制输入并将末时刻温差减半，两处均值应同步减半。
 项目回放只按同一方法检查保存的标量。
+
+### Strain response in the channel / 补偿通道的应变响应
+
+```sh
+python -m benchmarks.gauge_channel | python -c 'import json,sys; print(json.dumps(dict(json.load(sys.stdin),readout=dict(tau_s=.25))))' | os-physics --analysis patch_strain - --fields channel/mean_m,channel/filtered
+```
+
+Supplying both `channel` and `readout` adds a filtered channel summary.
+The original history and covariance remain unfiltered. Only strain passes
+through the single pole. Rigid motion is instantaneous. Integrate from the
+first corrected time, including the pre-shutter period. The mean uses
+the analytic ramp response. For variance, integrate centered linear and
+exponential terms analytically on segments longer than one time constant.
+On shorter segments use 12-point Gauss integration of the stable response
+to avoid cancellation. In the synthetic clock example the unfiltered
+mean vanishes. With a 0.25 s time constant the channel averages +109.494 nm
+with temporal standard deviation 61.659 nm and ends at +262.025 nm.
+
+同时给出 channel 和 readout 后，新增滤波通道摘要。原历程与协方差
+仍为滤波前结果。仅应变经过单极点，刚体运动瞬时响应。从首个校正时刻
+开始计算，包含曝光前状态。均值用斜坡解析响应，方差在长于一个时间
+常数时逐段解析积分，较短段用 12 点高斯积分避免相消。合成时钟算例
+原均值为零；时间常数 0.25 秒时，均值 +109.494 纳米，时间标准差
+61.659 纳米，末值 +262.025 纳米。
