@@ -11,7 +11,7 @@ def field(values, count, label="conductivity_W_mK"):
     entries = []
     for i, value in enumerate(values):
         if isinstance(value,dict) and label == "conductivity_W_mK":
-            if set(value) != {"axes","principal_W_mK"}:
+            if set(value) - {"rotvec_rad"} != {"axes","principal_W_mK"}:
                 raise ValueError("principal conductivity needs axes and principal_W_mK")
             axes = np.asarray(value["axes"],float)
             principal = np.asarray(value["principal_W_mK"],float)
@@ -20,6 +20,12 @@ def field(values, count, label="conductivity_W_mK"):
                     or np.linalg.det(axes) < 0 or principal.shape != (3,)
                     or not np.isfinite(principal).all() or np.any(principal <= 0)):
                 raise ValueError("need right-handed orthonormal axes and three positive principal_W_mK")
+            if "rotvec_rad" in value:
+                from scipy.spatial.transform import Rotation
+                vector = np.asarray(value["rotvec_rad"], float)
+                if vector.shape != (3,) or not np.isfinite(vector).all():
+                    raise ValueError("rotvec_rad needs three finite components in the structure frame")
+                axes = Rotation.from_rotvec(vector).apply(axes)
             rotated = axes.T @ (principal[:,None]*axes)
             value = .5*rotated + .5*rotated.T
         a = np.asarray(value, float)
