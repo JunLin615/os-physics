@@ -462,3 +462,47 @@ history 按时间输出观察点三向位移和支承反力，另有连续周期
 全场可列出所有节点并省去曝光。两个对齐观察点可跨周期精确积分各分量，
 先叠加再取角。上例 25 和 100 ms 分别为 0.086533 和 0.500000 µrad，
 平均输入 3.83149 µW，仅合成对照。
+
+### Independent startup accelerations / 多支点独立起动
+
+`os-physics examples/support_startup.json --fields history/exposures,history/imbalance_J`
+
+For support_drive use transient in place of harmonic or periodic inputs.
+Provide strictly increasing times_s from zero and support_m_s2 with one
+acceleration per time and fixed DOF, applied to the outer end of each
+spring or directly to the rigid support. Time shifts belong in these
+samples. Omit delays and audit_modes. Supply absolute initial_m and
+initial_m_s (node × xyz, default zero). Optional anchor_m and anchor_m_s
+vectors in fixed order default to the corresponding initial fields and
+must match them at rigid supports. A different initial spring extension
+introduces stored energy. Use all nodes in observe for full fields.
+
+Average-acceleration Newmark integrates both support and solid kinematics
+in the named inertial frame. Acceleration bias can cause long-term drift.
+The consistent mass couples prescribed acceleration to free DOFs. history
+contains sampled displacement, velocity, acceleration, support motion,
+reactions on the solid, cumulative input work (mean reaction times anchor
+increment), solid damping loss, kinetic, solid and spring energies.
+imbalance_J includes initial energy. Small balance errors do not establish
+time resolution. Two aligned nodes support shutter integration on linear
+segments within recorded times. Refine steps and resolve high modes.
+
+Synthetic 5 ms startup gives 0.199399 µrad. Run
+`python -m unittest discover -s tests -p test_support_history.py`.
+For the undamped tetrahedron with uniform rigid root acceleration 1 m/s²,
+relative free-tip z obeys 20 z″ + 240000 z = −50 in SI units. Nonzero
+initial displacement and velocity give about fourfold error reduction
+per step halving over 12 ms. No experimental calibration.
+
+在 support_drive 中用 transient 替代频域或周期输入。从零起严格递增的 times_s
+对应每行 support_m_s2，按 fixed 顺序给刚性支点或弹簧外端加速度，直接在采样中
+体现时延，省去 delays 与 audit_modes。初始绝对位移和速度 initial_m、initial_m_s
+按节点三列，默认零。anchor_m、anchor_m_s 按 fixed 顺序，默认取相应初值，
+刚性分量必须一致。初始弹簧伸长可引入预载。observe 列出所有节点可取全场。
+
+在惯性系对支点和实体同步做平均加速度 Newmark 积分，保留一致质量的已知加速度项。
+加速度偏置会累积漂移。history 含三向运动、支点运动与反力、平均反力乘外端增量
+累计的功、耗散、动能与两项弹性能，能量差计入初值。两对齐测点可在记录范围内
+按线性插值积分曝光。能量平衡不能替代步长检查。上例 5 ms 得 0.199399 µrad。
+无阻尼恒加速度解析例见上式，非零初位移和初速度，步长减半位移误差约降至四分之一。
+仅合成验证。
