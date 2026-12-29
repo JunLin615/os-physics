@@ -152,3 +152,37 @@ Default backward_euler remains sparse. See [warm-up timing](monitor.md).
 小型线性瞬态网络可选 integrator 为 exponential，允许分段恒功率、固定温度
 和对流。热容缩放后采用稠密对称特征值分解，含零衰减模态。时段能量按积分
 均值计算，末端功率为瞬时值，残差检验时段平均热平衡。默认仍用稀疏后向欧拉。
+
+## Sparse exponential action · 稀疏矩阵指数作用
+
+For a linear transient use `integrator="sparse_exponential"` with the same
+inputs and balance convention as exponential. For example, after installation
+
+```sh
+sed '2i\  "integrator": "sparse_exponential",' examples/thermal-sparse.json | python -m os_physics - --fields residual_W,factorizations
+python -m unittest discover -s tests -p test_sparse_exponential.py
+```
+
+On a normalized step the free-node temperature increment obeys
+u′ = A u + b with A = −Δt C⁻¹G and b = −Δt C⁻¹ times initial residual.
+Append two scalar states with derivatives y′ = z and z′ = 0 and drive
+u with b y. Unit initial y gives the endpoint change. Unit initial z
+gives the mean change by integrating the same response over the step.
+SciPy expm_multiply applies this augmented exponential to both vectors
+without dense modes, LU or an inverse of G. Stiff systems with large
+steps may require many sparse products. History and topology still cost
+memory. Compare balances and step subdivision for numerical sensitivity.
+
+The synthetic insulated unit cube uses 16³ cells, unit SI conductivity
+and volumetric capacity. Starting at 300 K plus a 1 K product of cos(πx),
+cos(πy), cos(πz), the continuum rate is 3π² per second by separation
+([Neumann series background](https://web.math.ucsb.edu/~grigoryan/124A/lecs/lec18.pdf)).
+Substitution into the centered face differences gives the discrete rate
+12 n² sin²(π/(2n)). The test uses this latter rate to isolate propagation
+error. All inputs are generated locally.
+
+线性瞬态可用 sparse_exponential，输入和能量约定同 exponential。将常数与
+线性斜坡并入稀疏系统，一次求出步末与步内平均温升，允许绝热零模态。
+无需稠密模态分解，分解计数为零。大步长刚性系统的矩阵乘法次数可能很高，
+完整历史和拓扑仍占用内存。上例以恒温边界和脉冲对照稠密解，另用 4096
+单元绝热立方体余弦温度场的离散解析衰减率检验推进误差。均为合成验证。

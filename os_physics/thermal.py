@@ -1,7 +1,7 @@
 """Sparse lumped thermal networks. SI units, heat positive into nodes."""
 import numpy as np
-from scipy.sparse import coo_matrix
-from scipy.sparse.linalg import splu
+from scipy.sparse import bmat, coo_matrix, csr_matrix, diags
+from scipy.sparse.linalg import expm_multiply, splu
 
 SIGMA = 5.670374419e-8  # Stefan-Boltzmann constant, W/(m² K⁴)
 
@@ -113,12 +113,30 @@ class _Bar:
         return self.ratio * total, self.ratio * k[-1], -self.ratio * k[0]
 
 
+def _increments(generator, slope_dt, dt):
+    """Return endpoint and interval-mean changes without inverting the generator."""
+    # On unit time append a constant and a ramp. Their responses are phi_1
+    # and phi_2 applied to the initial slope times dt, also for zero modes.
+    magnitude = np.max(np.abs(slope_dt))
+    if not magnitude:
+        return np.zeros_like(slope_dt), np.zeros_like(slope_dt)
+    column = csr_matrix((slope_dt / magnitude)[:, None])
+    one = csr_matrix([[1.]])
+    augmented = bmat([[generator * dt, column, None],
+                      [None, None, one],
+                      [None, None, csr_matrix((1, 1))]], format="csr")
+    rhs = np.zeros((len(slope_dt) + 2, 2))
+    rhs[-2:] = np.eye(2)
+    changes = expm_multiply(augmented, rhs)[:-2] * magnitude
+    return changes[:, 0], changes[:, 1]
+
+
 def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convection=(), radiation=(),
           times_s=None, initial_K=None, capacity_J_K=None, extra_power_W=None, integrator="backward_euler"):
-    """Steady balance, backward Euler or modal exponential propagation."""
-    if integrator not in ("backward_euler", "exponential"):
+    """Steady balance, backward Euler or linear exponential propagation."""
+    if integrator not in ("backward_euler", "exponential", "sparse_exponential"):
         raise ValueError("unknown thermal integrator")
-    exponential = integrator == "exponential"
+    exponential = integrator != "backward_euler"
     if exponential and times_s is None:
         raise ValueError("exponential propagation requires times_s")
     geometry = {}
@@ -290,20 +308,28 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
                 if index == 0:
                     entries = np.concatenate((h, a, -a, b, -b))
                     G = coo_matrix((entries, (rows,cols)), shape=(n,n)).tocsr()[free][:,free]
-                    scale = 1 / np.sqrt(cap[free])
-                    rates, modes = np.linalg.eigh(scale[:,None]*G.toarray()*scale)
-                    rates = np.maximum(rates, 0)
-                    basis = scale[:,None] * modes
-                    factorizations += 1
-                # Integrate each mode and its interval average from initial slope.
-                x = dt * rates
-                phi = np.divide(-np.expm1(-x), x, out=np.ones_like(x), where=x!=0)
-                small = x < 1e-4
-                psi = np.divide(1-phi, x, out=np.empty_like(x), where=~small)
-                psi[small] = .5 - x[small]/6 + x[small]**2/24
-                slope_dt = -dt * (basis.T @ residual[free])
-                temp[free] += basis @ (phi*slope_dt)
-                average[free] += basis @ (psi*slope_dt)
+                if integrator == "sparse_exponential":
+                    if index == 0:
+                        generator = -diags(1 / cap[free]) @ G
+                    end, mean = _increments(generator, -dt * residual[free] / cap[free], dt)
+                    temp[free] += end
+                    average[free] += mean
+                else:
+                    if index == 0:
+                        scale = 1 / np.sqrt(cap[free])
+                        rates, modes = np.linalg.eigh(scale[:,None]*G.toarray()*scale)
+                        rates = np.maximum(rates, 0)
+                        basis = scale[:,None] * modes
+                        factorizations += 1
+                    # Integrate each mode and its interval average from initial slope.
+                    x = dt * rates
+                    phi = np.divide(-np.expm1(-x), x, out=np.ones_like(x), where=x!=0)
+                    small = x < 1e-4
+                    psi = np.divide(1-phi, x, out=np.empty_like(x), where=~small)
+                    psi[small] = .5 - x[small]/6 + x[small]**2/24
+                    slope_dt = -dt * (basis.T @ residual[free])
+                    temp[free] += basis @ (phi*slope_dt)
+                    average[free] += basis @ (psi*slope_dt)
                 if not np.isfinite(temp).all() or np.any(temp <= 0):
                     raise ValueError("invalid temperature during propagation")
             # Interval flux averages give the energy ledger, final rates remain instantaneous.
