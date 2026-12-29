@@ -27,6 +27,7 @@ def fixtures(generate):
         probe_events=(study("probe_events"), "scenarios/0/prediction/covered_pairs/0", "1"),
         area_history=(study("area_history"), "sensors/1/mean_m", "m"),
         temperature_duration=(study("temperature_duration"), "union/duration_s/0", "s"),
+        thermal_slopes=(study("thermal_slopes"), "maximum/duration_s/1", "s"),
         patch_motion=(study("patch_motion"), "relative/mean_m/2", "m"),
         patch_array=(study("patch_array"), "sensors/side/relative/mean_m/0", "m"),
         patch_placement=(generate("patch_drift"), "drift/projections/opening/mean_m", "m"),
