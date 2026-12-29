@@ -299,7 +299,7 @@ def _chord_slip(previous, law, anchors, params):
 
 def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterations=50,
           tolerance_K=1e-7, max_coupling=80, relaxation=0.5, friction_heat_to_faces=None,
-          report_fill=False, slip_rule="endpoint", pair_limit_m=None):
+          report_fill=False, slip_rule="endpoint", pair_limit_m=None, rail=None):
     """Ordered quasi-static platen translations and loads, steady or transient heat feedback."""
     if not patches or not steps or structure.get("order", 1) != 1:
         raise ValueError("provide patches and steps on a first-order solid")
@@ -319,6 +319,12 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
     ids = np.arange(B.shape[0]).reshape(-1, 3)
     if slip_rule == "chord" and B[:, free].nnz:
         raise ValueError("chord slip_rule requires fixed contact nodes")
+    if rail is not None:
+        from ._rail import Rail
+        if (len(patches) != 1 or patches[0].get("other") is not None or B[:, free].nnz
+                or np.any(params[4] <= params[0]*params[3])):
+            raise ValueError("rail requires one preloaded rigid patch with fixed contact nodes")
+        rail = Rail(positions, normals, rail["direction"], rail["origin_m"], rail["nodes_m"])
     anchors = np.zeros_like(normals)
     u = np.zeros_like(base)
     history = []
@@ -462,6 +468,13 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
                             resultants=totals, pressure_Pa=pressure.tolist(), shear_Pa=shear.tolist(),
                             force_N=nodal.tolist(), state=state.tolist(), anchor_m=anchors.tolist(),
                             effective_gap_m=opening.tolist(), iterations=iterations, **heat))
+        if rail is not None:
+            # Anchors belong to fixed material samples, independent of which
+            # moving segment now receives the reaction and irreversible work.
+            transfer = rail.advance(shifts[0], rotation[0], nodal, slip, work)
+            if friction_heat_to_faces is not None:
+                transfer["external_W"] = (external[0]*np.array(transfer["slip_work_J"])/dt).tolist()
+            history[-1]["rail"] = transfer
         if pair_limit_m is not None:
             # Track the material points, including motion while open. An anchor
             # reset or reversal cannot undo a past excursion from these pairs.
