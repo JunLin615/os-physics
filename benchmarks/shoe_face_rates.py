@@ -9,9 +9,13 @@ from .shoe_folds import dense_coupon
 from .shoe_tree import FAILURES
 
 
-def rates(divisions=1, *, scheme="lumped", tolerance_N=1e-10):
+def rates(divisions=1, *, scheme="lumped", consistent_fraction=None, tolerance_N=1e-10):
     mechanics, P, volume, H = dense_coupon(nodal=True, divisions=divisions, tolerance_N=tolerance_N)
     capacity = heat_capacity(P, volume, scheme)
+    if consistent_fraction is not None:
+        if scheme != "lumped" or not 0 <= consistent_fraction <= 1:
+            raise ValueError("use fraction in [0,1] with the default scheme")
+        capacity += consistent_fraction*(heat_capacity(P, volume, "consistent")-capacity)
 
     def evaluate(rise, bath):
         _, B, area, ds = mechanics(rise, nodal_tangent=True)
@@ -26,8 +30,9 @@ def rates(divisions=1, *, scheme="lumped", tolerance_N=1e-10):
 
 
 def integrate(initial_K, rtol=1e-7, *, divisions=1, scheme="lumped", observe=None,
-              tolerance_N=1e-10, max_step_s=np.inf):
-    evaluate = rates(divisions, scheme=scheme, tolerance_N=tolerance_N)
+              tolerance_N=1e-10, max_step_s=np.inf, consistent_fraction=None):
+    evaluate = rates(divisions, scheme=scheme, tolerance_N=tolerance_N,
+                     consistent_fraction=consistent_fraction)
     start = np.asarray(initial_K, float)-300
     if start.shape != ((divisions+1)**3,) or not np.all(np.isfinite(start) & (start > -300)):
         raise ValueError("one positive temperature required per node")
