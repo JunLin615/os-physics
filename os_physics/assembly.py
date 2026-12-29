@@ -255,11 +255,14 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
           reference_K, observe, tolerance_m=1e-9, times_s=None, initial_K=None,
           capacity_J_m3K=None, power_scale=None, pose_indices=None, thermal_interfaces=(),
           thermal_baths=(), radiation=(), conductivity_law=None, thermometers=None,
-          capacity_law=None, additional_sources=None, cavities=(), snapshot_indices=None):
+          capacity_law=None, additional_sources=None, cavities=(), snapshot_indices=None,
+          flux_jump_count=0):
     """Scalar or tensor conduction with prescribed nodal temperatures."""
     x = np.asarray(structure["nodes_m"], float)
     n = len(x)
     cells = np.asarray(structure["tetrahedra"])
+    if type(flux_jump_count) is not int or flux_jump_count < 0:
+        raise ValueError("flux_jump_count requires a nonnegative integer")
     k = _conductivity.field(conductivity_W_mK, len(structure["materials"]))
     _conductivity.positive(k)
     if reference_K <= 0:
@@ -495,8 +498,10 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
         return base.tolist()
 
     flux = heat_flux(T)
+    if flux_jump_count:
+        history["flux_jumps"] = _conductivity.jumps(x, cells, T, flux, law, flux_jump_count)
     fields, pose = mechanical(T)
-    if history:
+    if times_s is not None:
         poses = {}
         saved = {}
         requested = set(snapshots)
@@ -507,6 +512,9 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             if i in requested:
                 at_time = flux if i == len(times)-1 else heat_flux(np.asarray(temperatures[i]))
                 saved[i] = dict(poses[i], structure=state, flux_W_m2=at_time)
+                if flux_jump_count:
+                    saved[i]["flux_jumps"] = (history["flux_jumps"] if i == len(times)-1 else
+                        _conductivity.jumps(x, cells, np.asarray(temperatures[i]), at_time, law, flux_jump_count))
         history["pose_history"] = [poses[i] for i in indices]
         if snapshot_indices is not None:
             history["snapshots"] = [saved[i] for i in snapshots]

@@ -155,9 +155,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--emit", type=int)
     parser.add_argument("--restrained", action="store_true")
+    parser.add_argument("--jumps", type=int, default=0, help="report largest interior flux jumps in emitted case")
     args = parser.parse_args()
     if args.emit is not None:
-        print(json.dumps(model(args.emit, restrained=args.restrained)))
+        case = model(args.emit, restrained=args.restrained)
+        if args.jumps:
+            case["flux_jump_count"] = args.jumps
+        print(json.dumps(case))
     else:
         for n in ((2,4,6) if args.restrained else (1,2,4,6)):
             for order in (1,2):

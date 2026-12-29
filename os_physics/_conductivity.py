@@ -103,3 +103,52 @@ class Law:
             flux = np.einsum("ijk,ik->ij", self.blocks, values)
             blocks += flux[:, :, None]/4
         return _sparse.matrix(self.cells, blocks, len(temp))
+
+
+def jumps(x, cells, temp, flux, law, limit):
+    """Rank interior triangles by exact RMS normal mismatch of P1 flux traces."""
+    from itertools import combinations
+    neighbors = {}
+    for i, cell in enumerate(cells):
+        for face in combinations(cell, 3):
+            indices = neighbors.setdefault(tuple(sorted(face)), [])
+            indices.append(i)
+            if len(indices) > 2:
+                raise ValueError("flux jumps require at most two tetrahedra per face")
+    pairs = [(key, ids) for key, ids in neighbors.items() if len(ids) == 2]
+    if not pairs:
+        return dict(count=0, area_m2=0., rms_W_m2=None, largest=[])
+    faces, adj = map(np.asarray, zip(*pairs))
+    left, right = adj.T
+    a,b,c = x[faces].transpose(1,0,2)
+    normal = np.cross(b-a,c-a)
+    twice = np.linalg.norm(normal,axis=1)
+    normal /= twice[:,None]
+    centers = x[cells].mean(axis=1)
+    side = np.einsum("ijk,ik->ij", centers[adj]-a[:,None,:], normal)
+    if np.any(side[:,0]*side[:,1] >= 0):
+        raise ValueError("flux jumps require cells on opposite sides of shared faces")
+    normal *= np.sign(side[:,1,None])
+    # Cell mean flux is the value at the cell centroid. Shift each trace
+    # to the three common vertices before taking the normal difference.
+    flux = np.asarray(flux)
+    jump = np.einsum("ij,ij->i", flux[left]-flux[right], normal)
+    values = np.repeat(jump[:,None],3,axis=1)
+    if law:
+        derivative = np.einsum("ijk,ik->ij",law.operators,temp[cells])
+        mean = temp[cells].mean(axis=1)
+        for ids, sign in ((left,1),(right,-1)):
+            slope = np.einsum("ij,ij->i",derivative[ids],normal)
+            values += sign*slope[:,None]*(temp[faces]-mean[ids,None])
+    # Integral of barycentric products divided by face area is (1+δij)/12.
+    square = ((values**2).sum(axis=1)+values.sum(axis=1)**2)/12
+    largest = []
+    for i in np.argsort(-square,kind="stable")[:limit]:
+        largest.append(dict(nodes=faces[i].tolist(), cells=adj[i].tolist(),
+                            centroid_m=x[faces[i]].mean(axis=0).tolist(),
+                            normal=normal[i].tolist(), area_m2=float(twice[i]/2),
+                            vertex_jump_W_m2=values[i].tolist(),
+                            jump_W=float(values[i].mean()*twice[i]/2),
+                            rms_W_m2=float(np.sqrt(square[i]))))
+    return dict(count=len(faces), area_m2=float(twice.sum()/2),
+                rms_W_m2=float(np.sqrt(np.average(square,weights=twice))), largest=largest)
