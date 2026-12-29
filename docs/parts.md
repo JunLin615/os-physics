@@ -263,3 +263,40 @@ bound the shared thermal error. Synthetic only.
 
 单独加密任一方向都使两项差值反号。只提高 q 时梯度差缩小而残余差变大。
 差值包含热应变载荷求积误差，无法约束共用温度场的误差。仅合成。
+
+### Independent three-dimensional heat solution / 独立三维热解
+
+Run `OPENBLAS_NUM_THREADS=1 python benchmarks/pulse_hex.py` with scikit-fem
+13.0.0. Add `--fields` for full temperature histories indexed by time, x,
+y, z on the bench axes in metres. The input is the same two-brick offset
+case above. Only input data are shared with the tetrahedral computation.
+Use trilinear hexahedra for heat, a consistent enthalpy increment, local
+temperature-dependent conductivity, convection and fourth-power radiation.
+Newton solves backward Euler steps of 2.5 s. Integrate the rectangular
+flux against the surface basis by exact interval moments. Keep the Q2
+mechanical mesh at two cells per part edge and load quadrature order 8.
+Check the cooling endpoint against tetrahedral nodes and the full aperture.
+
+运行上面的脚本，加 `--fields` 输出 bench 系以米计的坐标及按时间、x、y、z
+排列的完整温度历史。与上述偏置双支承两格四面体例只共享输入。独立三线性
+六面体热解用一致焓增量、局部温变导热、对流及四次方辐射，后向欧拉每步
+2.5 秒，牛顿求解。矩形热流按区间矩精确积分。固定位移二次六面体每边两格，
+热载荷求积阶次 8。表中只加密热网格，比较末态四面体节点及全口径。
+
+| heat cells per part edge | max node difference / K | Q2 y / ppm | Q2 RMS / nm |
+|---:|---:|---:|---:|
+| 2 | 0.6920 | −7.49846 | 56.6367 |
+| 4 | 0.8155 | −10.73873 | 55.4529 |
+| 8 | 0.8420 | −11.56486 | 56.6116 |
+
+The coarse tetrahedral y slope minus Q2 changes from −0.01506 ppm
+with shared temperature to −0.99904 ppm with independent two-cell heat
+and +3.06736 ppm at eight cells. Free-node residual sums stay below
+0.3 pJ per step. Heat discretization and transfer dominate this comparison.
+Fine thermal cells cross mechanical quadrature regions. Neither time nor
+load integration error is bounded. Synthetic coupon only.
+
+粗四面体减二次六面体的 y 梯度差从共享温度的 −0.01506 ppm 变为独立
+两格热解的 −0.99904 ppm，八格为 +3.06736 ppm。单步自由节点残差和
+绝对值小于 0.3 pJ。此比较以热离散和传递影响为主，热网格细分后跨越
+机械求积区域，不能据此约束时间误差和载荷积分误差。仅合成试件。
