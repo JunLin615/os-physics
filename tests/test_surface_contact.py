@@ -107,3 +107,28 @@ class SurfaceContact(TestCase):
         self.patch["faces"] *= 2
         with self.assertRaisesRegex(ValueError, "exterior"):
             solve(self.case)
+
+    def test_tilted_strip(self):
+        from benchmarks.tilted import run
+        _, force, moment = run(1)
+        self.assertGreater(force, .5)
+        self.assertGreater(moment, 1.)
+        _, force, moment = run(32)
+        self.assertLess(abs(force), .001)
+        self.assertLess(abs(moment), .001)
+
+    def test_resultants(self):
+        a, _, c = solve(self.case)["history"]
+        total = a["resultants"][0]
+        self.assertAlmostEqual(total["closed_m2"], 1.e-4)
+        np.testing.assert_allclose(total["force_N"], [-10,0,0], atol=1.e-9)
+        np.testing.assert_allclose(total["moment_Nm"], [0,-.05,.05], atol=1.e-10)
+        np.testing.assert_allclose(total["normal_moment_error_Nm"], 0., atol=1.e-10)
+        self.assertEqual(c["resultants"][0]["closed_m2"], 0.)
+
+    def test_zero_edge_and_corner(self):
+        x = np.array([[0.,0.,0.], [1.,0.,0.], [0.,1.,0.]])
+        for values, expected in [([1.,0.,0.], (.5,1/6)), ([0.,0.,0.], (0.,0.)),
+                                 ([1.,1.,-1.], (3/8,5/24)), ([1.,-1.,0.], (.25,1/12))]:
+            area, force, _ = surface_contact._clipped_integrals(x, values)
+            np.testing.assert_allclose([area,force], expected)

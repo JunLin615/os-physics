@@ -73,7 +73,52 @@ def _interfaces(x, cells, patches, coupled):
     G = coo_matrix((np.r_[np.ones(len(rows)), -np.ones(links.sum())],
                     (np.r_[rows, rows[links]], np.r_[node, partner[links].astype(int)])),
                    shape=(len(rows), len(x))).tocsr()
-    return index, area, normals, params.T, baths, G
+    return index, area, normals, params.T, baths, G, x[node]
+
+
+def _clipped_integrals(vertices, pressure):
+    """Integrate positive part of signed affine pressure and its first moment."""
+    polygon = []
+    for i, value in enumerate(pressure):
+        previous = pressure[i-1]
+        if (value > 0) != (previous > 0):
+            t = previous/(previous-value)
+            polygon.append(((1-t)*vertices[i-1]+t*vertices[i], 0.))
+        if value > 0:
+            polygon.append((vertices[i], value))
+    area, integral, first = 0., 0., np.zeros(3)
+    for i in range(2, len(polygon)):
+        x, p = map(np.asarray, zip(polygon[0], polygon[i-1], polygon[i]))
+        a = np.linalg.norm(np.cross(x[1]-x[0], x[2]-x[0]))/2
+        area += a
+        integral += a*p.sum()/3
+        # Integral of barycentric products is A/6 (diagonal), A/12 otherwise.
+        first += a*(x.sum(axis=0)*p.sum()+p @ x)/12
+    return area, integral, first
+
+
+def _resultants(patches, positions, normals, area, nodal, signed):
+    summaries = []
+    start = 0
+    for patch in patches:
+        stop = start + 3*len(patch["faces"])
+        region = slice(start, stop)
+        closed, force, moment = 0., np.zeros(3), np.zeros(3)
+        for j in range(start, stop, 3):
+            a, f, first = _clipped_integrals(positions[j:j+3], signed[j:j+3])
+            closed += a
+            force += f*normals[j]
+            moment += np.cross(first, normals[j])
+        normal_load = (area[region]*np.maximum(0., signed[region]))[:, None]*normals[region]
+        summaries.append(dict(
+            area_m2=float(area[region].sum()), closed_m2=float(closed),
+            force_N=nodal[region].sum(axis=0).tolist(),
+            moment_Nm=np.cross(positions[region], nodal[region]).sum(axis=0).tolist(),
+            clipped_normal_N=force.tolist(), clipped_normal_moment_Nm=moment.tolist(),
+            normal_error_N=(normal_load.sum(axis=0)-force).tolist(),
+            normal_moment_error_Nm=(np.cross(positions[region], normal_load).sum(axis=0)-moment).tolist()))
+        start = stop
+    return summaries
 
 
 def _law(relative, anchors, normals, params):
@@ -155,7 +200,7 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
     x, K, base, free, records, _ = solid._assemble(**structure)
     if len(free):
         _sparse.factor(K[free][:, free], "constrain each body even with all patches open")
-    index, area, normals, params, baths, G = _interfaces(
+    index, area, normals, params, baths, G, positions = _interfaces(
         x, structure["tetrahedra"], patches, thermal is not None)
     B = kron(G, eye(3), format="csr")
     ids = np.arange(B.shape[0]).reshape(-1, 3)
@@ -169,13 +214,15 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
         temperature = np.full(len(x), reference, float)
 
     for step_id, step in enumerate(steps):
-        if set(step)-{"loads_N", "support_m"}:
-            raise ValueError("step allows only loads_N and support_m")
+        if set(step)-{"loads_N", "support_m", "rotation_rad"}:
+            raise ValueError("step allows only loads_N, support_m and rotation_rad")
         shifts = _array(step.get("support_m", np.zeros((len(patches), 3))),
                         (len(patches), 3), "support_m")
-        if any("other" in patch and patch["other"] is not None and np.any(shift)
-               for patch, shift in zip(patches, shifts)):
+        rotation = _array(step.get("rotation_rad", np.zeros_like(shifts)), shifts.shape, "rotation_rad")
+        if any(p.get("other") is not None and (np.any(shifts[i]) or np.any(rotation[i]))
+               for i, p in enumerate(patches)):
             raise ValueError("prescribe motion only on rigid supports")
+        motion = shifts[index] + np.cross(rotation[index], positions)
         loads = _array(step.get("loads_N", np.zeros_like(x)), x.shape, "loads_N")
         trace = []
         heat = {}
@@ -187,7 +234,7 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
                 force += thermal_force
 
             def evaluate(v):
-                relative = (B @ v).reshape(-1, 3)-shifts[index]
+                relative = (B @ v).reshape(-1, 3)-motion
                 law = _law(relative, anchors, normals, params)
                 nodal = area[:, None]*(law[0][:, None]*normals + law[1])
                 residual = K @ v - force - B.T @ nodal.ravel()
@@ -230,7 +277,8 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
         final = records if thermal is None else [
             (ids, B, D, e, V) for (ids, B, D, _, V), e in zip(records, strain)]
         fields = solid._fields(structure["frame"], x, K, free, final, u, reaction)
-        history.append(dict(structure=fields, pressure_Pa=pressure.tolist(), shear_Pa=shear.tolist(),
+        totals = _resultants(patches, positions, normals, area, nodal, -params[0]*opening)
+        history.append(dict(structure=fields, resultants=totals, pressure_Pa=pressure.tolist(), shear_Pa=shear.tolist(),
                             force_N=nodal.tolist(), state=state.tolist(), anchor_m=anchors.tolist(),
                             effective_gap_m=opening.tolist(), iterations=iterations, **heat))
     return dict(frame=structure["frame"], patch_index=index.tolist(), weight_m2=area.tolist(),
