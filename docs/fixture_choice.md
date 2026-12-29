@@ -391,3 +391,44 @@ of the thermal field and contact integration remains necessary.
 三个输入均取下限时，模量与浴温主效应近乎相消。Q2 为 20.006 nrad，
 P2 为 17.413 nrad。八个组合中四个对假设的 20 nrad 门槛判断不一致。
 小交互项仅作数值对照，仍需加密温度场和接触积分。
+
+### Local stiffness under a thermal gradient / 非均匀热场下的局部刚度
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.fixture_gradient
+python -m benchmarks.fixture_patch --modulus-slope-per-K -.002 --gap-nm 17.21 --bath-K 299.02 --depth 3 --layers 2 --emit | os-physics --analysis stop_patch - --fields compression_N
+```
+
+Use synthetic E(T) = 70 GPa × [1 + b(T − 300 K)] at fixed ν = 0.25,
+with constant expansion and independent pad stiffness. The P2 tetrahedra
+use the linear temperature field. Independently, the Q2 bricks freeze the
+local modulus at 4 × 4 × 4 Gauss points, rebuild stiffness and thermal
+loads, and solve the coupled shoe again until the largest nodal temperature
+change is ≤ 1e−10 K. This tests one fixed point from a constant modulus
+start. Failures retain their settings. The 299–301 K law is checked at
+nodes and Q2 volume integration points. Reported extrema are nodal.
+
+合成模量按上式逐点变化，泊松比、膨胀系数和支座刚度不变。P2 四面体使用
+线性温场。独立的 Q2 六面体在每单元 4 × 4 × 4 高斯点固定本轮模量，重组
+刚度和热载荷，再解接触传热，直到节点温度最大改变量不超过 1e−10 K。
+仅检查常模量初值所得分支，失败保留输入。299 至 301 K 适用范围检查节点
+与 Q2 体积分点，输出温度极值限节点。
+
+With two layers, gap 17.21 nm, bath 299.02 K and top 300.1 K, signed tilt
+in nrad is as follows. 两层、间隙 17.21 nm、浴温 299.02 K、顶面 300.1 K
+时的有符号倾角如下，单位 nrad。
+
+| Contact integration / 接触积分 | b = 0 | b = −0.002/K |
+|---|---:|---:|
+| Q2 cut order / 曲线阶数 6 | 20.14095 | 20.14678 |
+| Q2 cut order / 曲线阶数 12 | 20.14053 | 20.14636 |
+| P2 depth / 细分 1 | 17.24741 | 17.25330 |
+| P2 depth / 细分 2 | 17.51771 | 17.52360 |
+| P2 depth / 细分 3 | 17.58002 | 17.58591 |
+
+Both methods predict a shift near +0.0059 nrad. The final P2 subdivision
+changes tilt by +0.0623 nrad, and the methods still disagree at 20 nrad.
+Neither change bounds the error. 两法的温变模量增量都接近 +0.0059 nrad。
+P2 最后一级细分仍改变 +0.0623 nrad。绝对值仍分列假设门槛 20 nrad 两侧，
+这些变化量都不能作为误差上界。仅为合成数值对照。
