@@ -457,7 +457,40 @@ class ModalDesign(unittest.TestCase):
         for label, matrices in (("joint_gain", errors), ("jitter_gain", errors-average)):
             gain = np.linalg.norm(np.vstack(matrices), 2)/np.sqrt(len(errors))
             self.assertAlmostEqual(row[label], gain)
+        # Shift exposure boundaries within each sampling interval. Integrate
+        # the line through its endpoints at the shifted midpoint.
+        settings["exposure_windows_s"] = [[a+.003, b-.001] for a, b in windows]
+        for rho in (-1., -.6, .5, 1.):
+            settings["jitter_correlation"] = rho
+            trial = run(data, "modal_design")["layouts"]["all"]["parameter_bias"]["trial"]
+            gram = np.zeros((6, 6))
+            for indices in product(range(4), repeat=len(t)):
+                signs = np.array(list(product((-1., 1.), repeat=2)))[list(indices)]
+                probability = .25*np.prod((1.+rho*signs[1:]*signs[:-1])/2)
+                samples = np.array([records[i][j] for i, j in enumerate(indices)])
+                exposures = (5*samples[:-1]+7*samples[1:])/12
+                error = estimator @ exposures.reshape(-1, 6)-np.eye(4, 6)
+                error[:, 4:] *= .4
+                gram += probability*(error.T @ error)
+            self.assertAlmostEqual(trial["joint_gain"], np.sqrt(np.linalg.eigvalsh(gram)[-1]))
+        for field, value in (("jitter_correlation", 1.1), ("exposure_windows_s", windows[:2].tolist())):
+            old = settings[field]
+            settings[field] = value
+            with self.assertRaisesRegex(ValueError, field):
+                run(data, "modal_design")
+            settings[field] = old
         for bad in (-.1, .005, .01):
             settings["shared_jitter_s"] = bad
             with self.assertRaisesRegex(ValueError, "jitter"):
                 run(data, "modal_design")
+
+    def test_skipped_ticks_preserve_clock_correlation(self):
+        from os_physics.modal_design import _sampling_grid, _clock_gram
+        _, _, used = _sampling_grid([[0., 1.], [4., 5.]], np.arange(6.))
+        np.testing.assert_array_equal(used, [0, 1, 4, 5])
+        effect = np.arange(24.).reshape(4, 2, 3)
+        for rho in (-.8, .75):
+            corr = rho**abs(used[:, None]-used)
+            expected = np.einsum("sik,st,til->kl", effect, corr, effect)
+            actual = _clock_gram(effect.copy(), rho**np.diff(used))
+            np.testing.assert_allclose(actual, expected)

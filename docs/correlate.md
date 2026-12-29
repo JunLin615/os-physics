@@ -642,3 +642,47 @@ channel_jitter_s。每个采样时刻在实际时间上叠加等概率正负偏�
 采样噪声，联合上限 0.30。八选五、曝光 1 ms、350 µs 共用抖动时有一种
 可行，同幅独立抖动时无解。曝光 4 ms 时各有一种，最坏均方根分别
 0.362、0.369 nm √kg。8 ms 时即使无抖动也不可行。
+
+### Clock correlation and exposure timing / 时钟相关性与曝光边界
+
+```sh
+python benchmarks/clock_memory.py
+python benchmarks/clock_memory.py --emit .5 50 | os-physics --analysis modal_design - --fields redundancy
+```
+
+Set a sampled case's jitter_correlation = ρ in [−1,1] for stationary
+symmetric sign chains. At each recorded tick, each sign independently
+stays the same with probability (1+ρ)/2. Shared and local chains are
+mutually independent. At lag d their correlations are ρᵈ, and a product
+of shared and local signs has correlation ρ²ᵈ. Count all recorded ticks,
+including those skipped between windows. This describes correlation per
+sample even on uneven grids. The default ρ=0 recovers independent ticks.
+
+In the same parameter case, optional exposure_windows_s replaces the
+actual integration boundaries in recorded seconds. Preserve the count
+and order of nominal windows. The estimator keeps nominal times. Peak
+channel bias compares with continuous motion averaged over the specified
+actual windows. For sampled cases use those boundaries on the interpolant
+with the same timestamp convention as before. These boundaries are fixed
+within each scenario. Explore simultaneous sample clock and exposure
+errors by varying both inputs. Unknown fitted baselines still use nominal
+midpoints. No extra physical drift of the displacement baseline is injected.
+
+In the previous synthetic 4 ms study with independent 350 µs per-channel
+jitter, changing ρ from 0 to 0.5 eliminates the sole feasible layout.
+Delaying both exposure edges 50 µs restores it at ρ=0.5 (0.369 nm √kg
+worst RMS). At ρ=0.9 neither timing passes. The nominal estimator is
+unchanged throughout. A shift can partly cancel other errors.
+
+采样工况给 jitter_correlation = ρ（−1 至 1）。共用与各路独立符号均为
+对称平稳马尔可夫链，每拍以 (1+ρ)/2 概率保持上次符号，链间独立。
+间隔 d 拍的相关系数为 ρᵈ，共用项和独立项乘积的相关系数为 ρ²ᵈ。
+按记录拍数计，保留窗口间跳过的采样点，默认 ρ=0。
+
+同一工况可用 exposure_windows_s 指定实际积分边界，单位为记录时钟秒，
+窗口数量与顺序不变。拟合仍用标称时刻，峰值偏差对照实际窗口内的连续
+运动均值。对采样信号则按实际窗口积分插值曲线。边界在各工况内固定，
+可与采样误差同时改变。拟合基线仍用标称中点，未额外注入位移零点漂移。
+上述合成例曝光 4 ms、各路独立 350 µs 抖动时，ρ 从 0 变成 0.5 后
+唯一可行方案消失。两边界同推迟 50 µs，ρ=0.5 时又有一种可行，最坏
+均方根 0.369 nm √kg。ρ=0.9 时两种时序均不可行。时移可能抵消其他误差。
