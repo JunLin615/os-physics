@@ -249,3 +249,48 @@ class Sliding(unittest.TestCase):
                        dict(normal_stiffness_N_m=[1, -1]), dict(closure_m=[[1]])):
             with self.assertRaises(ValueError):
                 solve(dict(case, **update))
+
+
+class CoupledSliding(unittest.TestCase):
+    def setUp(self):
+        self.case = json.loads((Path(__file__).parents[1]/"examples/sliding_coupled.json").read_text())
+
+    def test_normal_feedback_and_heat(self):
+        r = solve(self.case)
+        clamp, shift, lift = r["history"]
+        # At fixed closure of 1 mm, limits are F=±(1-F)/2 N.
+        np.testing.assert_allclose([row["normal_N"][0] for row in r["history"]], [2, 2/3, 0])
+        self.assertAlmostEqual(clamp["shear_transfer_J"][0], .0005)
+        self.assertAlmostEqual(shift["reaction_a_N"][0], -1/3)
+        self.assertAlmostEqual(shift["slip_m"][0], .005/3)
+        self.assertAlmostEqual(shift["dissipated_J"], .005/9)
+        self.assertAlmostEqual(lift["normal_work_J"][0], -.001/3)
+        self.assertAlmostEqual(lift["dissipated_J"], .002/9)
+        self.assertAlmostEqual(.01*sum(np.array(r["thermal"]["temperature_K"])-300), .007/9)
+        for row in r["history"]:
+            self.assertAlmostEqual(row["total_imbalance_J"], 0., places=14)
+
+    def test_compliant_limit_and_mirror(self):
+        case = dict(self.case, drive_N_m=[1200], closure_m=[[-.0005], [.001], [.0005], [-.001]])
+        for key in ("a_m", "b_m"):
+            case[key] = (np.array(case[key])+np.arange(4)[:, None]*.0002).tolist()
+        uncoupled = solve(dict(case, shear_per_closure=None))["history"]
+        zero = solve(dict(case, shear_per_closure=[0]))["history"]
+        for row, other in zip(uncoupled, zero):
+            for key in ("work_a_J", "work_b_J", "normal_work_J", "heat_b_W", "contact_links"):
+                np.testing.assert_allclose(row[key], other[key], atol=1e-14)
+        forward = solve(case)["history"]
+        reverse = solve(dict(case, shear_per_closure=[-1], a_m=(-np.array(case["a_m"])).tolist(),
+                             b_m=(-np.array(case["b_m"])[:, ::-1]).tolist()))["history"]
+        for row, other in zip(forward, reverse):
+            self.assertAlmostEqual(row["total_imbalance_J"], 0., places=14)
+            self.assertAlmostEqual(row["normal_N"][0], other["normal_N"][0])
+            np.testing.assert_allclose(row["heat_b_W"], other["heat_b_W"][::-1], atol=1e-14)
+
+    def test_domain(self):
+        for beta in ([2], [-3], [1, 1]):
+            with self.assertRaisesRegex(ValueError, "shear_per_closure"):
+                solve(dict(self.case, shear_per_closure=beta))
+        self.case["b_m"][1][1] += .00001
+        with self.assertRaisesRegex(ValueError, "rigid translation"):
+            solve(self.case)
