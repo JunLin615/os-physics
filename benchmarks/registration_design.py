@@ -61,31 +61,39 @@ def design(noise_nrad=.2, marker_mm=.05, step_mm=.1, modes=24, level=.95):
         raise ValueError("use a coverage level between zero and one")
     if not (0 < noise_nrad < np.inf and 0 < marker_mm < np.inf and 0 < step_mm <= 1.):
         raise ValueError("use positive finite uncertainties and a 0 to 1 mm positive difference step")
-    nominal = np.array([26., 26., 0., 0.])
-    shifts = np.array([.3, -.4, .2, .45])
-    perturb = step_mm*np.eye(4)
-    specs = np.vstack((nominal, nominal+perturb, nominal-perturb, nominal+shifts))
-    _, windows, p, q = responses(specs, modes=modes)
-    # Emit the near-minus-far displacement on a fixed nominal 75 mm
-    # scale, avoiding use of an unknown x offset in the observation.
-    def readings(matrix):
-        result = []
-        for shift_ms in (0., -.4, .35, .55):
-            for amplitudes in ((1., 0.), (0., 1.)):
-                near, far = means(matrix, windows+shift_ms*.001*RATE, amplitudes)
-                result.append((near-far)/.075*1.e9)
-        return np.array(result)
-
-    predicted = np.array([readings(mat) for mat in p[:-1]])
+    specs, _, predicted, reference = samples(step_mm, modes)
+    nominal = specs[0]
+    shifts = specs[-1]-nominal
     base = predicted[0]
     slopes = (predicted[1:5]-predicted[5:9]).T/(2*step_mm)
-    jac = np.column_stack((slopes, readings(q[0])-base))
-    delta = readings(q[-1])-base
+    jac = np.column_stack((slopes, reference[0]-base))
+    delta = reference[-1]-base
     return dict(parameters=PARAMETERS, nominal_mm=nominal.tolist(), injected=[*shifts.tolist(), 1.],
                 pulse_order=["translation", "twist"], window_shift_ms=[0., -.4, .35, .55],
                 noise_nrad=noise_nrad, marker_mm=marker_mm, step_mm=step_mm, modes=modes,
                 jacobian_nrad=jac.tolist(), synthetic_change_nrad=delta.tolist(),
                 level=level, cases=compare(jac, delta, nominal, shifts, noise_nrad, marker_mm, level))
+
+
+def samples(step_mm, modes):
+    nominal = np.array([26., 26., 0., 0.])
+    shifts = np.array([.3, -.4, .2, .45])
+    perturb = step_mm*np.eye(4)
+    specs = np.vstack((nominal, nominal+perturb, nominal-perturb, nominal+shifts))
+    _, windows, p, q = responses(specs, modes=modes)
+    return specs, windows, np.array([readings(mat, windows) for mat in p]), np.array(
+        [readings(mat, windows) for mat in (q[0], q[-1])])
+
+
+# Emit the near-minus-far displacement on a fixed nominal 75 mm
+# scale, avoiding use of an unknown x offset in the observation.
+def readings(matrix, windows):
+    result = []
+    for shift_ms in (0., -.4, .35, .55):
+        for amplitudes in ((1., 0.), (0., 1.)):
+            near, far = means(matrix, windows+shift_ms*.001*RATE, amplitudes)
+            result.append((near-far)/.075*1.e9)
+    return np.array(result)
 
 
 def compare(jac, delta, nominal, shifts, noise_nrad, marker_mm, level=.95):
