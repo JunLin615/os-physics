@@ -228,7 +228,7 @@ def _bands(hz, filtered, bands_Hz, near, far):
 
 
 def _sampled(hz, weights, response, filt, baseline, *, sample_rate_Hz, lag_samples,
-             lowpass_Hz=None):
+             lowpass_Hz=None, average_counts=None):
     """Repeat each exposure train and audit power above the output Nyquist rate."""
     rate = float(_array(sample_rate_Hz, (), "sample_rate_Hz"))
     if rate <= 0 or not isinstance(lag_samples, list) or not lag_samples or any(
@@ -250,7 +250,27 @@ def _sampled(hz, weights, response, filt, baseline, *, sample_rate_Hz, lag_sampl
         phase = np.exp(2j*np.pi*j*(folded/rate))
         cov.append(np.einsum("f,fik,fjk->ij", weights*phase, angle, angle.conj()).real.tolist())
     high = hz > rate/2
-    return dict(sample_rate_Hz=rate, lowpass_Hz=lowpass_Hz, lag_samples=lag_samples,
+    extra = {}
+    if average_counts is not None:
+        if (not isinstance(average_counts, list) or not average_counts or
+                any(type(m) is not int or m <= 0 for m in average_counts)):
+            raise ValueError("average_counts needs positive integer block lengths")
+        rows = []
+        q = folded/rate
+        for m in average_counts:
+            # The rectangular mean has unit gain at every multiple of the sample rate.
+            # Reduce the sine argument before evaluation to preserve exact zeros.
+            cycles = m*q
+            sine = np.sin(np.pi*(cycles-np.rint(cycles)))
+            gain = np.divide(sine, m*np.sin(np.pi*q), out=np.ones_like(q), where=q != 0.)
+            mean = bins*gain[:, None]**2
+            allan = mean*(2*sine[:, None]**2)
+            rows.append(dict(samples=m, duration_s=m/rate,
+                             mean_rms_rad=np.sqrt(mean.sum(axis=0)).tolist(),
+                             above_nyquist_mean_rms_rad=np.sqrt(mean[high].sum(axis=0)).tolist(),
+                             allan_deviation_rad=np.sqrt(allan.sum(axis=0)).tolist()))
+        extra["averages"] = rows
+    return dict(**extra, sample_rate_Hz=rate, lowpass_Hz=lowpass_Hz, lag_samples=lag_samples,
                 signed_folded_Hz=folded.tolist(), lag_covariance_rad2=cov,
                 linear_rms_rad=np.sqrt(bins.sum(axis=0)).tolist(),
                 above_nyquist_rms_rad=np.sqrt(bins[high].sum(axis=0)).tolist(),
