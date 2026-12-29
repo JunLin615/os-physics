@@ -318,8 +318,15 @@ def _whiten(values, rows, blocks):
 
 
 def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_null=False,
-          slope_scales=None, profiles=None, forecasts=None, designs=None, additional_starts=None):
+          slope_scales=None, profiles=None, forecasts=None, designs=None, additional_starts=None,
+          curve_variants=None):
     """Within-run correlations and shared sensor offsets. Entire experiments are held out together."""
+    if curve_variants is not None:
+        from .curve_variants import compare
+        return compare(curve_variants, source, initial, experiments, forecasts,
+                       rank_rtol=rank_rtol, rank_atol=rank_atol, diagnose_null=diagnose_null,
+                       slope_scales=slope_scales, profiles=profiles, designs=designs,
+                       additional_starts=additional_starts)
     if type(diagnose_null) is not bool:
         raise ValueError("diagnose_null must be boolean")
     if not isinstance(source, str) or not source.strip():
