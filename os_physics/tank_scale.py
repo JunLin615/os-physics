@@ -4,9 +4,23 @@ import sys
 
 import numpy as np
 from scipy.optimize import least_squares
+from scipy.linalg import solve_triangular
 
 from ._fluid import Fluid
 from ._tank_wall import _history
+
+
+def _meter_root(correlation, count):
+    """Total readings first, followed by direct wall readings."""
+    c = np.asarray(correlation,float)
+    if (not count or c.shape!=(count,count) or not np.isfinite(c).all()
+            or not np.allclose(c,c.T,atol=1e-12,rtol=0)
+            or not np.allclose(np.diag(c),1.,atol=1e-12,rtol=0)):
+        raise ValueError("power_correlation must be symmetric with unit diagonal for all readings")
+    try:
+        return np.linalg.cholesky(.5*c+.5*c.T)
+    except np.linalg.LinAlgError as exc:
+        raise ValueError("power_correlation must be positive definite") from exc
 
 
 def _wall_residual(x,eta_end,electrical,weights,split,value,sigma):
@@ -97,8 +111,14 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
         fit_zero = efficiency_fit.get("fit_zero",False)
         if type(fit_zero) is not bool or (fit_zero and not len(meters)):
             raise ValueError("fit_zero must be boolean and needs power readings when enabled")
+        count = len(meters)+(0 if wall_meters is None else len(wall_meters))
+        root = (_meter_root(efficiency_fit["power_correlation"],count)
+                if "power_correlation" in efficiency_fit else None)
         if fit_zero:
-            direction = 1./meters[:,3]
+            direction = np.zeros(count)
+            direction[:len(meters)] = 1./meters[:,3]
+            if root is not None:
+                direction = solve_triangular(root,direction,lower=True)
             norm = np.linalg.norm(direction)
             if not 0 < norm < np.inf:
                 raise ValueError("power zero precision out of range")
@@ -205,21 +225,23 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
             if efficiency_fit is not None:
                 parts = electrical[ri,ti,None]*weights[ri,ti]*np.exp(x[7:eta_end])
                 r = (parts.sum(axis=1)-meters[:,2])/meters[:,3]
-                j = parts/meters[:,3,None]
+                j = np.pad(parts/meters[:,3,None],((0,0),(7,len(names)-eta_end)))
+                if wall_meters is not None:
+                    wall_r,wall_j = _wall_residual(x,eta_end,electrical[wi,wj],weights[wi,wj],
+                                                   split[wi,wj],wall_meters[:,2],wall_meters[:,3])
+                    r = np.concatenate((r,wall_r))
+                    j = np.vstack((j,wall_j))
+                if root is not None:
+                    r = solve_triangular(root,r,lower=True)
+                    j = solve_triangular(root,j,lower=True)
                 if fit_zero:
-                    # Profile out one additive meter zero in whitened coordinates.
+                    # Whiten the total-meter offset column together with the residual.
                     cache["zero_W"] = float(-(direction@r)/norm)
                     cache["zero_gradient"] = -(direction@j)/norm
                     r = r-direction*(direction@r)
                     j = j-np.outer(direction,direction@j)
                 residual.append(r)
-                jac.append(np.pad(j,((0,0),(7,len(names)-eta_end))))
-                if wall_meters is not None:
-                    # Independently calibrated direct deposition, before wall exchange.
-                    r,j = _wall_residual(x,eta_end,electrical[wi,wj],weights[wi,wj],
-                                         split[wi,wj],wall_meters[:,2],wall_meters[:,3])
-                    residual.append(r)
-                    jac.append(j)
+                jac.append(j)
             cache.update(x=x.copy(),r=np.concatenate(residual),j=np.vstack(jac))
         return cache
 
@@ -232,6 +254,9 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
                   chi_square=float(sol.fun@sol.fun),observations=int(sol.fun.size))
     if efficiency_fit is not None:
         start = len(training)*2*len(dt)
+        if root is not None:
+            report.update(power_residual_basis="Cholesky innovations, total then wall",
+                          joint_power_chi_square=float(sol.fun[start:]@sol.fun[start:]))
         residual = sol.fun[start:start+len(meters)]
         if wall_meters is not None:
             wall_r = sol.fun[start+len(meters):]
@@ -246,7 +271,7 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
                     active_bounds=[n for n,a in zip(names,sol.active_mask) if a])
     factor = vh.T/s
     if efficiency_fit is not None and fit_zero:
-        propagated = cache["zero_gradient"] @ factor[7:eta_end]
+        propagated = cache["zero_gradient"] @ factor
         report["zero_std_W"] = float(np.hypot(1./norm,np.linalg.norm(propagated)))
     audit = dict(samples=t)
     liquid,pred,_,_ = forward(-1,sol.x,audit)
