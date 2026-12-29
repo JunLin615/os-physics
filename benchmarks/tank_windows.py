@@ -80,18 +80,29 @@ def witness(values, delay_s, bias_W, radius, gap_s=2., *, resets=(), jump_W=None
 
 
 def study(delay_s=1., bias_W=.1, noise_W=.02, tolerance_W=.06, gap_s=2., runs=1,
-          *, total_resets=(), wall_resets=(), jump_W=None):
+          *, total_resets=(), wall_resets=(), jump_W=None, indices=None,
+          total_delay_s=None, wall_delay_s=None):
     radius = _validate(delay_s, bias_W, noise_W, tolerance_W)
-    _, _, records = scenarios(runs)
+    settings = {}
+    clocks = dict(total=delay_s, wall=delay_s)
+    for meter, limit in (("total", total_delay_s), ("wall", wall_delay_s)):
+        if limit is not None:
+            _validate(limit, bias_W, noise_W, tolerance_W)
+            clocks[meter] = limit
+            settings["meter_delay_s"] = clocks
+    if indices is not None:
+        indices = list(indices)
+        settings["indices"] = indices
+    _, _, records = scenarios(runs, indices=indices)
     resets = dict(total=list(total_resets), wall=list(wall_resets))
     for meter, cuts in resets.items():
         _epochs(cuts, len(records[0][meter+"_delta_W"]))
     missed, unresolved = [], []
-    for i, record in enumerate(records):
+    for i, record in zip(range(len(records)) if indices is None else indices, records):
         try:
             pair = {}
             for key in ("total", "wall"):
-                data = witness(record[key+"_delta_W"], delay_s, bias_W, radius, gap_s,
+                data = witness(record[key+"_delta_W"], clocks[key], bias_W, radius, gap_s,
                                resets=resets[key], jump_W=jump_W)
                 if data is None:
                     break
@@ -104,7 +115,8 @@ def study(delay_s=1., bias_W=.1, noise_W=.02, tolerance_W=.06, gap_s=2., runs=1,
                                    required_s=needed, **pair))
         except RuntimeError as exc:
             unresolved.append(dict(index=i, reason=str(exc)))
-    settings = dict(resets=resets, jump_W=jump_W) if any(resets.values()) else {}
+    if any(resets.values()):
+        settings.update(resets=resets, jump_W=jump_W)
     return dict(**settings, runs=runs, cases=len(records), delay_s=delay_s, gap_s=gap_s,
                 bias_W=bias_W, noise_W=noise_W, tolerance_W=tolerance_W,
                 missed=missed, unresolved=unresolved,
@@ -117,7 +129,9 @@ if __name__ == "__main__":
     for key, value in (("gap-s", 2.), ("delay-s", 1.), ("bias-W", .1), ("noise-W", .02), ("tolerance-W", .06)):
         parser.add_argument("--"+key, type=float, default=value)
     parser.add_argument("--runs", type=int, choices=(1,2), default=1)
+    parser.add_argument("--indices", nargs="+", type=int, help="evaluate only these scenario IDs")
     for meter in ("total", "wall"):
+        parser.add_argument("--"+meter+"-delay-s", type=float, help="override this clock bound")
         parser.add_argument("--"+meter+"-resets", nargs="+", type=int, default=[],
                             help="zero-based readings starting a new zero offset")
     parser.add_argument("--jump-w", dest="jump_W", type=float,
