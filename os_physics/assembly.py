@@ -126,7 +126,8 @@ def _interfaces(x, cells, frame, interfaces, patch=None):
     if patch is None:
         patch = _patch_reader(x, cells)
 
-    def build(a, b, h_W_m2K, tolerance_m=1e-10, overlap_m2=None):
+    def build(a, b, h_W_m2K, tolerance_m=1e-10, overlap_m2=None,
+              gradient_W_m3K=None, origin_m=None):
         if not 0 < h_W_m2K < np.inf:
             raise ValueError("give a positive finite interface conductance per area")
         left, ia = patch(a)
@@ -139,13 +140,40 @@ def _interfaces(x, cells, frame, interfaces, patch=None):
                 or not 0 < overlap_m2 < np.inf
                 or abs(report["area_m2"]-overlap_m2) > 1e-9*overlap_m2):
             raise ValueError(f"check overlap_m2, resolved {report['area_m2']} m²")
-        columns, values, conductance = [], [], []
+        graded = gradient_W_m3K is not None
+        if graded != (origin_m is not None):
+            raise ValueError("provide gradient_W_m3K and origin_m together")
+        if graded:
+            grad, origin = np.asarray(gradient_W_m3K,float), np.asarray(origin_m,float)
+            if (grad.shape != (3,) or origin.shape != (3,) or
+                    not np.isfinite([grad, origin]).all()):
+                raise ValueError("need finite xyz gradient_W_m3K and origin_m")
+            # h*N_i*N_j is cubic. Reconstruct each clipped subtriangle's
+            # affine shapes at its corners and use positive Duffy quadrature.
+            inverse = np.linalg.inv(overlap.TRIANGLE_RULE)
+            u, wu = np.polynomial.legendre.leggauss(3)
+            v, wv = np.polynomial.legendre.leggauss(2)
+            r = np.repeat((u+1)/2,2)
+            t = np.tile((v+1)/2,3)*(1-r)
+            shape = np.column_stack((1-r-t,r,t))
+            weights = np.outer(wu,wv).ravel()*(1-r)/2
+        columns, values, conductance, area_weights = [], [], [], []
         for sample in report["samples"]:
             nodes = np.r_[ia[sample["a_face"]], ib[sample["b_face"]]]
             jump = np.column_stack((sample["a_shape"], -np.array(sample["b_shape"])))
-            columns.extend([nodes]*3)
+            if graded:
+                corners = inverse @ jump
+                h = h_W_m2K + corners[:,:3] @ ((x[nodes[:3]]-origin) @ grad)
+                if not np.isfinite(h).all() or min(h) <= 0:
+                    raise ValueError("nonpositive or invalid interface conductance on overlap")
+                jump = shape @ corners
+                area = weights*(3*sample["weight_m2"])
+                area_weights.extend(area)
+                conductance.extend(area*(shape @ h))
+            else:
+                conductance.extend([h_W_m2K*sample["weight_m2"]]*3)
+            columns.extend([nodes]*len(jump))
             values.extend(jump)
-            conductance.extend([h_W_m2K*sample["weight_m2"]]*3)
         if not conductance:
             raise ValueError("empty thermal interface")
         rows = np.repeat(np.arange(len(values)), 6)
@@ -157,6 +185,11 @@ def _interfaces(x, cells, frame, interfaces, patch=None):
         for key, faces in (("a", ia), ("b", ib)):
             summary[key] = dict(nodes=np.unique(faces).tolist(),
                                 covered_fraction=report[key]["covered_fraction"])
+        if graded:
+            first = summary["a"]["nodes"]
+            summary.update(area_weights_m2=area_weights, integrated_W_K=float(sum(conductance)),
+                           sample_m=(B[:, first] @ x[first]).tolist(),
+                           sample_h_W_m2K=(np.asarray(conductance)/area_weights).tolist())
         return B, np.asarray(conductance), summary
 
     return [build(**spec) for spec in interfaces]
@@ -422,8 +455,11 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             for key in ("a", "b"):
                 side = summary[key]
                 side["outward_W"] = outward[side["nodes"]].tolist()
+            if "area_weights_m2" in summary:
+                summary.update(jump_K=jump.tolist(), sample_W=(g*jump).tolist())
+            mean = np.average(jump, weights=summary.get("area_weights_m2", g))
             history["thermal_interfaces"].append(dict(
-                summary, heat_W=float(g @ jump), mean_jump_K=float(np.average(jump, weights=g)),
+                summary, heat_W=float(g @ jump), mean_jump_K=float(mean),
                 max_jump_K=float(np.max(abs(jump)))))
     return dict(projection=projection, temperature_K=T.tolist(), flux_W_m2=np.array(flux).tolist(),
                 sink_W=np.where(free,0,sink).tolist(), residual_W=float(max(abs(sink[free]),default=0)),
