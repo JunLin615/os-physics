@@ -66,3 +66,33 @@ class PassiveContact(unittest.TestCase):
         np.testing.assert_allclose(last["reversible_heat_J"], [6e-4, 0, 0, 0, 0])
         self.assertAlmostEqual(last["external_normal_work_J"][0], -.5e-6)
         self.assertLess(fb["replay"]["energy"]["peak_abs_imbalance_J"], 1e-14)
+
+    def test_extra_power(self):
+        network = self.case["network"]
+        schedule = [[.002,0,0,0,0],[-.001,0,0,0,0],[0,0,0,0,.003]]
+        network["extra_power_W"] = schedule
+        for moving in (True, False):
+            if not moving:
+                del self.case["contact_W_K"]
+            result = solve(self.case)
+            self.assertEqual(result["thermal_feedback"]["status"], "converged")
+            for run in (result, result["thermal_feedback"]["replay"]):
+                total = run["energy"]["total"]
+                self.assertAlmostEqual(total["external_heat_J"], .0355)
+                self.assertLess(abs(total["conversion_error_J"]), 1e-13)
+                self.assertLess(abs(total["imbalance_J"]), 1e-12)
+            self.assertEqual(network["extra_power_W"], schedule)
+        network["extra_power_W"] = schedule[:1]
+        with self.assertRaisesRegex(ValueError, "extra_power_W"):
+            solve(self.case)
+
+    def test_zero_touch_and_event_order(self):
+        self.case.pop("passive_tolerance_K")
+        self.case.pop("feedback_iterations")
+        self.case.pop("thermal_closure_m_K")
+        self.case.update(times_s=[1,2,3,4], closure_m=[[3e-6,-1e-6],[-1e-6,3e-6],
+                                                       [0,0],[1e-6,1e-6]])
+        events = solve(self.case)["contact_events"]
+        self.assertEqual([(e["point"],e["transition"]) for e in events],
+                         [(1,"engage"), (0,"release"), (1,"release"), (0,"engage"), (1,"engage")])
+        np.testing.assert_allclose([e["time_s"] for e in events], [1.25,1.75,3,3,3])

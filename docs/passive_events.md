@@ -48,3 +48,39 @@ for repeated contact. No measurements.
 恒温移热偏差变号，32 步/s 的两次事件仍均延迟超过 2 ms。此处包含后向欧拉
 与区间平均误差，仅在已知各点单次转换时由接触时长反推事件时刻。不可作为
 重复接触误差界，未实测。
+
+## Repeated engagement / 重复接触
+
+```sh
+python benchmarks/pad_switching.py
+python benchmarks/pad_switching.py --emit 2 | os-physics - --fields thermal_feedback/status,thermal_feedback/replay/contact_events
+```
+
+In sliding, network.extra_power_W adds external power per interval
+and node (A then B), independent of the friction heat partition.
+With closure_m, contact_events lists transitions in mechanical time
+order. The A point and interval are zero based. Compression must be
+strictly positive. A touch at zero between two positive samples gives
+release and engagement at the same time. Within each interval a point
+can change state at most once under linear interpolation. For coupled
+runs read the replay after checking convergence.
+
+In this second synthetic experiment, drive forward for two seconds with
+both heaters on, return for two seconds with heaters off, then repeat.
+Convection conductances are 10 and 7 mW/K, and the external heaters
+supply 64 mJ in total. At one step/s only six transitions appear.
+At 2–16 steps/s there are eight. The first A1 contact spans
+1.8701–2.0730 s at 2 steps/s and 1.6067–2.0563 s at 16 steps/s.
+Dissipation increases from 0.78590 to 0.86417 mJ at 1 and 16 steps/s.
+A converged thermal iteration can miss an entire contact period.
+The 4 steps/s case exceeded the original 30 iterations, so this
+experiment permits 80. No continuous reference for this repeated cycle.
+
+network.extra_power_W 按区间逐节点输入额外外热功率（先 A 后 B），不受摩擦热
+分配影响。压入量模式的 contact_events 按机械时钟排序，A 点与区间均从零计。
+仅正压入为接触，两个正样点之间恰到零时会同时报告开离与再接触。线性插值
+每点每区间最多一次切换。反馈工况先查收敛状态，再读 replay。
+本合成例前进加热两秒，返回断电两秒，重复一轮。对流热导 10 和 7 mW/K，
+外热合计 64 mJ。每秒一步虽收敛却漏掉 A1 首段接触，仅见六次切换。每秒
+2 至 16 步均见八次，时刻与耗散仍变化。每秒四步时原先 30 次迭代不足，
+本例上限增至 80 次。此循环无连续解或实测对照。
