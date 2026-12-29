@@ -9,6 +9,7 @@ import re
 import numpy as np
 from scipy.linalg import solve_triangular
 from scipy.optimize import least_squares
+from scipy.special import expit
 
 from . import solve as forward
 from .study import read
@@ -27,9 +28,9 @@ def _bind(model, key):
             return model["pressure_optic"], "dn_per_Pa", "1/Pa"
         if key == "dn_per_K":
             return model, key, "1/K"
-        if re.fullmatch(r"case/materials/[^/]+/(alpha_per_K|E_Pa)", key) and _number(read(model, key)):
+        if re.fullmatch(r"case/materials/[^/]+/(alpha_per_K|E_Pa|nu)", key) and _number(read(model, key)):
             parent, field = key.rsplit("/", 1)
-            return read(model, parent), field, "Pa" if field == "E_Pa" else "1/K"
+            return read(model, parent), field, {"E_Pa": "Pa", "nu": "1", "alpha_per_K": "1/K"}[field]
     if model["kind"] == "support_drive":
         if key == "exposure/far_offset_s":
             return model["exposure"], "far_offset_s", "s"
@@ -93,10 +94,10 @@ def _bind(model, key):
         if re.fullmatch(r"thermal_baths/(0|[1-9][0-9]*)/h_W_m2K", key):
             target = read(model, key.rsplit("/", 1)[0])
             return target, "h_W_m2K", "W/(m² K)"
-        if re.fullmatch(r"structure/materials/(0|[1-9][0-9]*)/(E_Pa|alpha_per_K)", key):
+        if re.fullmatch(r"structure/materials/(0|[1-9][0-9]*)/(E_Pa|alpha_per_K|nu)", key):
             parent, field = key.rsplit("/", 1)
             if _number(read(model, key)):
-                return read(model, parent), field, "Pa" if field == "E_Pa" else "1/K"
+                return read(model, parent), field, {"E_Pa": "Pa", "nu": "1", "alpha_per_K": "1/K"}[field]
         if re.fullmatch(r"structure/materials/(0|[1-9][0-9]*)/principal_expansion/alpha_per_K/[012]", key):
             parent, index = key.rsplit("/", 1)
             values = read(model, parent)
@@ -369,22 +370,34 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
         raise ValueError("slope_scales requires a positive physical scale for each fitted slope only")
     step = np.array([scales.get(k, 1.) for k in names])
     linear = np.array([roles[k][1] == "rad" or k in slopes for k in names])
-    if np.any(start[~linear] <= 0):
+    poisson = np.array([roles[k][0] == "nu" for k in names])
+    log = ~(linear | poisson)
+    if np.any((start[poisson] <= -1) | (start[poisson] >= .5)):
+        raise ValueError("initial isotropic nu requires -1 < nu < 0.5")
+
+    def ratio(nu):
+        return np.log1p(nu)-np.log(.5-nu)
+
+    origin = ratio(start[poisson])
+    if np.any(start[log] <= 0):
         raise ValueError("log-coordinate initial estimates must be positive")
 
     if profiles is not None:
         if (not isinstance(profiles, dict) or not profiles or not profiles.keys() <= initial.keys()):
             raise ValueError("profiles needs named fitted parameters")
         for name, candidates in profiles.items():
+            index = names.index(name)
             if (not isinstance(candidates, list) or not candidates
-                    or not all(_number(v) and (linear[names.index(name)] or v > 0)
+                    or not all(_number(v) and (linear[index] or (-1 < v < .5 if poisson[index] else v > 0))
                                for v in candidates)):
                 raise ValueError(f"profiles requires finite candidates in the domain of {name}")
 
     def decode(z):
         physical = start + step*z
-        physical[~linear] = start[~linear]*np.exp(z[~linear])
-        if not np.isfinite(physical).all() or np.any(physical[~linear] <= 0):
+        physical[log] = start[log]*np.exp(z[log])
+        physical[poisson] = 1.5*expit(origin+z[poisson])-1
+        if (not np.isfinite(physical).all() or np.any(physical[log] <= 0)
+                or np.any((physical[poisson] <= -1) | (physical[poisson] >= .5))):
             raise ValueError("parameter overflow or underflow, check initial estimates")
         return physical
 
@@ -430,6 +443,8 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
     if not fit.success:
         raise ValueError(f"fit failed: {fit.message}")
     params = decode(fit.x)
+    derivative = np.where(linear, step, params)
+    derivative[poisson] = (1+params[poisson])*(.5-params[poisson])/1.5
     u, s, vt = np.linalg.svd(fit.jac, full_matrices=False)
     rank = int(np.count_nonzero(s > max(rank_atol, rank_rtol*s[0])))
     full = rank == len(names)
@@ -437,7 +452,7 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
     if full:
         condition = float(s[0]/s[-1])
         factor = vt.T / s
-        physical_factor = np.where(linear, step, params)[:, None]*factor
+        physical_factor = derivative[:, None]*factor
         covariance = physical_factor @ physical_factor.T
         std = np.sqrt(np.diag(covariance)).tolist()
         covariance = covariance.tolist()
@@ -448,9 +463,10 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
             row.update(predicted=float(p), error=error, normalized_error=error/row["sigma"])
     holdout_chi_square = None
     diagnostics = {}
-    coordinate = "mixed" if linear.any() else "log"
-    if linear.any():
+    coordinate = "mixed" if not log.all() else "log"
+    if not log.all():
         diagnostics["fit_coordinates"] = [
+            "nu_logit" if roles[k][0] == "nu" else
             "scaled_slope" if k in slopes else "rad" if flag else "log"
             for k, flag in zip(names, linear)]
         if slopes:
@@ -486,7 +502,7 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
                 from ._measurement_design import compare
                 diagnostics["designs"] = compare(
                     designs, (train, blocks[False]), gradients(train, False, False),
-                    jac, np.where(linear, step, params), rank_rtol, rank_atol)
+                    jac, derivative, rank_rtol, rank_atol)
             if full:
                 effects = jac @ factor
                 diagnostics["forecast_covariance"] = (effects @ effects.T).tolist()
@@ -533,6 +549,7 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
             for value in candidates:
                 point = fit.x.copy()
                 point[j] = ((value-start[j])/step[j] if linear[j]
+                            else ratio(value)-ratio(start[j]) if poisson[j]
                             else np.log(value)-np.log(start[j]))
 
                 def embed(other):
