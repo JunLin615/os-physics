@@ -166,3 +166,38 @@ parts 锚点用 displacement_m 指定三分量，null 表示该项不指定。�
 重建后共享自由度取值冲突时报错。二阶单元两端同分量受约束时中点自动取均值，
 包括两孤立销之间的边。锚点 reaction_N 仅合计指定分量，含对应边中点，
 重叠锚点的反力不能重复相加。
+
+### Spatially varying tractions / 非均匀面力
+
+`solid.tractions` also accepts a triangle paired with three xyz traction
+vectors (Pa) in the same vertex order. The solver interpolates them
+linearly and integrates the load exactly against linear or quadratic
+displacement. Quadratic vertex loads can have either sign. A named
+`parts` exterior face may specify `traction_Pa` as an object with
+`origin_m`, `value_Pa`, and a 3 × 3 `gradient_Pa_m` (Pa/m). Each row
+differentiates one traction component along x, y, z. Rebuilding evaluates
+the law at snapped locations in the undeformed model frame,
+t(x) = value + gradient · (x − origin). Loads keep their original directions.
+
+`solid.tractions` 允许三角形按顶点顺序配三个 xyz 牵引向量（Pa），线性
+插值后与一次或二次位移形函数精确积分。二次元顶点载荷可正可负。
+`parts` 外表面锚点的 `traction_Pa` 可按上式指定原点、该点牵引和三行
+三列的梯度（Pa/m），每行对应一个分量沿 x、y、z 的导数。重建后按
+合并节点的未变形模型坐标求值，载荷方向不随形变旋转。
+
+```sh
+os-physics examples/bending.json --fields anchors/mirror/mirror/path_gradient
+```
+
+Two 10 mm cubes bonded along x have E = 1 and 2 GPa and zero Poisson
+ratio. Opposite end tractions produce σxx = g(y − 5 mm), g = 10⁷ Pa/m.
+Each end has zero force and moment magnitude g(0.01 m)⁴/12.
+The strain integrates to a tip rotation magnitude g Σ(L/E), giving
+a reflected y path slope of −300 ppm and zero residual. Remove
+`--fields` for the compiled loads, displacements and stresses. This
+synthetic small-strain check assumes a perfect bond.
+
+两个沿 x 粘接的 10 mm 立方体弹性模量分别为 1 和 2 GPa，泊松比为零。
+两端反向牵引给出上述纯弯曲应力，每端合力为零。沿长度积分得到末端
+转角大小 g Σ(L/E)，反射光程 y 梯度 −300 ppm，残余为零。去掉
+`--fields` 可取展开载荷、位移与应力。仅合成、小应变、完美粘接。
