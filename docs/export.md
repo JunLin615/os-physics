@@ -24,7 +24,7 @@ Omit the result argument to compute it. When supplying a result, preserve
 its original case, node and cell ordering. The exporter checks frame and
 geometry consistency. It cannot detect every mismatched load or material.
 
-The file is an ASCII legacy VTK unstructured grid with type 10 tetrahedra.
+The file is an ASCII legacy VTK unstructured grid with type 10 or 24 tetrahedra.
 Coordinates in POINTS equal reference plus display_scale times displacement.
 Zero (default) shows the input mesh and one shows physical deformation.
 Other scales are for inspection only. Excessive scaling can invert cells.
@@ -62,3 +62,31 @@ nodal_power_W。单元记录从零开始的材料编号和全局对称应力张�
 全局 metadata_utf8 存放 UTF-8 JSON 字节，包含坐标系、倍率、模型类型和工况元数据。
 装配体还保留吸收来源和参考温度。请保留工况原件，部分读取器会丢弃全局字段，
 本次 meshio 5.3.5 复读观察到该限制。导出过程在内存中缓存整个文件。
+
+## Quadratic solids / 二次实体
+
+Set `order` to 2 in a solid case or the assembly's `structure`. For example,
+
+```python
+case["structure"]["order"] = 2
+write_vtk("quadratic.vtk", case, display_scale=100)
+```
+
+Each [VTK quadratic tetrahedron](https://vtk.org/doc/nightly/html/classvtkQuadraticTetra.html)
+(type 24) references four vertices then six shared edge midpoints in local
+order 01, 12, 20, 03, 13, 23. Midpoint displacements and reactions use the
+mechanical solution. `reaction_N` includes free-equilibrium residuals at
+unconstrained components. Cell stresses remain centroid samples, so the
+file does not resolve their variation within an element.
+
+Conduction still uses linear temperature interpolation. Midpoint temperatures
+are endpoint averages. Integrated nodal powers stay at the thermal vertices
+and are zero at the added midpoints. A transient file contains the final
+snapshot with power from the final interval. Global metadata includes order
+and, for transient results, time_s and power_scale.
+
+实体工况或装配体的 structure 设置 order 为 2 时导出 VTK 24 型十节点四面体。
+每条边只生成一个中点，位移和反力使用二次力学求解值。reaction_N 在自由分量上
+表示平衡残差。应力仍为单元中心值，不含单元内变化。温度场沿边线性插值，
+中点取两端平均。积分功率保留在原热学顶点，新增中点功率置零。瞬态导出末时刻状态，
+功率取末区间的实际载荷。全局元数据记录单元阶次，瞬态另存末时刻和功率倍率。

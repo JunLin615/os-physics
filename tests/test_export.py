@@ -89,3 +89,48 @@ class ExportTests(unittest.TestCase):
         np.testing.assert_allclose(mesh.point_data["temperature_K"].ravel(), out["temperature_K"])
         np.testing.assert_allclose(mesh.point_data["displacement_m"], out["structure"]["displacement_m"])
         np.testing.assert_allclose(mesh.cell_data_dict["flux_W_m2"]["tetra"], out["flux_W_m2"])
+
+    def test_quadratic_shared_face(self):
+        case = example("solid")
+        case.update(order=2, tetrahedra=[[0, 1, 2, 3], [0, 2, 1, 4]],
+                    material_ids=[0, 0], delta_K=[0, 10, 20, 30, 40])
+        case["nodes_m"].append([0, 0, -.01])
+        out = solve(case)
+        write_vtk(self.path, case, out)
+        lines = self.path.read_text().splitlines()
+        np.testing.assert_array_equal(read_array(lines, "CELLS 2 22", 2),
+                                      [[10, 0, 1, 2, 3, 5, 9, 6, 7, 10, 12],
+                                       [10, 0, 2, 1, 4, 6, 9, 5, 8, 13, 11]])
+        np.testing.assert_array_equal(read_array(lines, "CELL_TYPES 2", 2), [[24], [24]])
+        u = read_array(lines, "VECTORS displacement_m double", 14)
+        np.testing.assert_allclose(u[5:], out["mid_displacement_m"])
+        self.assertGreater(np.linalg.norm(u[5] - (u[0]+u[1])/2), 1e-9)
+        np.testing.assert_allclose(read_array(lines, "VECTORS reaction_N double", 14)[5:],
+                                   out["mid_reaction_N"])
+        self.assertEqual(read_array(lines, "SCALARS delta_K double 1", 14)[5, 0], 5)
+
+    def test_quadratic_transient_power(self):
+        case = example("assembly")
+        case["structure"]["order"] = 2
+        case.update(times_s=[0, .001], power_scale=[.5], capacity_J_m3K=[1e6],
+                    initial_K=[300]*4)
+        write_vtk(self.path, case)
+        lines = self.path.read_text().splitlines()
+        powers = read_array(lines, "SCALARS nodal_power_W double 1", 10)
+        self.assertAlmostEqual(powers.sum(), .5)
+        self.assertTrue((powers[4:] == 0).all())
+
+    @unittest.skipIf(meshio is None, "optional independent meshio reader")
+    def test_meshio_quadratic(self):
+        case = example("assembly")
+        case["structure"]["order"] = 2
+        out = solve(case)
+        write_vtk(self.path, case, out, display_scale=20)
+        mesh = meshio.read(self.path)
+        ids = mesh.cells_dict["tetra10"][0]
+        v = mesh.point_data["reference_m"][ids]
+        for mid, (i, j) in enumerate([(0, 1), (1, 2), (2, 0), (0, 3), (1, 3), (2, 3)], 4):
+            np.testing.assert_allclose(v[mid], (v[i] + v[j])/2)
+        temp = mesh.point_data["temperature_K"].ravel()[ids]
+        np.testing.assert_allclose(temp[4:], [382.5, 382.5, 360, 330, 352.5, 330])
+        np.testing.assert_allclose(mesh.points[ids], v + 20*mesh.point_data["displacement_m"][ids])
