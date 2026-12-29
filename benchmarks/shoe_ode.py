@@ -34,7 +34,7 @@ def moments(d):
     return (A, B) if count == 1 else (mass-A, cubic(d)-B)
 
 
-def reference(mesh, rtol=1e-10):
+def reference(mesh, rtol=1e-10, *, gap_m=3.7e-6, watch=None):
     # Only coordinates and connectivity are reused. Displacements are
     # component-major. Material is isotropic with zero Poisson ratio.
     x = np.array(mesh["nodes_m"])
@@ -74,7 +74,7 @@ def reference(mesh, rtol=1e-10):
         u[:n] = .001*x[:, 1]
         for _ in range(15):
             C, B = np.zeros_like(H), np.zeros_like(H)
-            d = u[:n]-3.7e-6
+            d = u[:n]-gap_m
             for ids, area in faces:
                 a, b = moments(d[ids])
                 C[np.ix_(ids, ids)] += area*spring*a
@@ -95,14 +95,18 @@ def reference(mesh, rtol=1e-10):
         effective = cap+P.T @ ((alpha*volume*(300+P @ theta))[:, None]*stress)
         flow = B @ theta
         rate = np.linalg.solve(effective, -H @ theta-flow)
-        return np.r_[rate, flow.sum()], (C @ d).sum()
+        return np.r_[rate, flow.sum()], (C @ d).sum(), d
+
+    def event(t, y):
+        return evaluate(y[:-1])[2][watch]
 
     ode = solve_ivp(lambda t, y: evaluate(y[:-1])[0], (0., 1.), np.r_[np.full(n, 10.), 0.],
-                    method="DOP853", rtol=rtol, atol=rtol*.01)
+                    method="DOP853", events=event if watch is not None else None, rtol=rtol, atol=rtol*.01)
     if not ode.success:
         raise RuntimeError(ode.message)
     theta = ode.y[:-1, -1]
-    return dict(heat_J=float(ode.y[-1, -1]), compression_N=float(evaluate(theta)[1]),
+    extra = {} if watch is None else dict(switch_s=ode.t_events[0].tolist())
+    return dict(**extra, heat_J=float(ode.y[-1, -1]), compression_N=float(evaluate(theta)[1]),
                 temperature_K=(theta+300).tolist(), evaluations=ode.nfev)
 
 

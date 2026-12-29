@@ -1026,3 +1026,29 @@ exists. Converged warm trajectories here are time discretization artifacts.
 无配对不能推断唯一。零背景合成杆连续解保持脱开 300 K。按上式一秒隐式步
 另有 306.0531、316.5307 K 两根。即使用中间根压强初猜，可逆功率初猜为零，
 迭代仍漏过该根。四分之一秒步长两额外根消失。此处升温解来自时间离散。
+
+### Local release time / 局部开离时间
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_restart`. The synthetic
+cooling coupon has a 5.15 µm gap. Watch signed pressure at (20,5,0) mm.
+Each segment starts with the accepted temperature field, recomputes static
+stress and resets the pressure guess. This assumes autonomous loads and
+memoryless mechanics. Failed solves and sign changes trigger bisection.
+Rejected spans remain visible. A failed leaf ends the trial without a total.
+The independent P1 assembly uses DOP853 event finding on the same mesh.
+Neither method excludes missed even crossings or alternative branches.
+
+On 2×2×1 cells the reference release is 0.597470 s. With eight base steps
+and three local halvings the discrete bracket [0.625,0.640625] s misses it.
+Earlier integration error persists. Doubling z alone moves the reference
+to 0.669774 s. Doubling x or y alone yields no detected crossing by 1 s.
+The reference heat changes from 1.73172 to 1.40164 J on joint doubling.
+These differences give no continuum error bound.
+
+合成冷却试件间隙 5.15 µm，在 (20,5,0) mm 观察有符号压强。
+每段继承已接受温度，重求静力应力并重置压强猜测，仅适用恒定载荷和无记忆力学。
+失败或变号即二分，保存被拒步骤，耗尽深度仍失败就中止该支且不给总量。
+同网格独立组装和 DOP853 求得 2×2×1 格开离 0.597470 s。八步局部二分三次
+所得 [0.625,0.640625] s 受前段误差影响，漏掉参照。仅加倍 z 变为 0.669774 s，
+仅加倍 x 或 y 在 1 s 内未检出切换。三向一起加倍取热从 1.73172 降至 1.40164 J。
+均未排除步内偶数次切换或其他解支，不能作为连续体误差界。
