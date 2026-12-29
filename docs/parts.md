@@ -623,3 +623,34 @@ transitions. Unsampled excursions cannot be reconstructed.
 时空均方等于平均面形残余均方与面形变化均方之和。合成反转的 1 至 2 s
 平均面形残余接近零，面形变化仍为 14.95 nm RMS。未模拟相干探测，开离
 或反转附近需要加密快照，无法恢复采样间遗漏的变化。
+
+### When does a stop reach a specified load? / 限位何时达到指定载荷？
+
+```sh
+python benchmarks/stop_crossing.py | os-physics - --fields fields/stop_crossings
+```
+
+In `thermal`, set
+`"stop_crossings":{"readout":{"stop":"right","compression_N":100,"tolerance_s":0.001}}`.
+The compiled assembly uses a zero-based stop index. Every thermal
+time sample gets a static solve, reusing selected snapshots. For each
+adjacent pair on opposite sides of the threshold (equality counts as
+loaded), bisect time and solve again on linearly interpolated nodal
+temperatures. Output gives the ordered time and load endpoints, the
+zero-based thermal interval and a force interpolation comparison.
+Tolerance controls only the interval width. Refine the thermal grid
+and stop quadrature independently. A bracket may contain multiple
+crossings and an excursion between same-side samples can be missed.
+This estimates quasi-static threshold passage, without impact.
+
+The synthetic 1 K/s ramp reaches 100 N at
+(1e−6 + 100(1/5e8 + 0.36/3.5e8))/0.24e−6 = 5.42857 s,
+then unloads through it at 14.57143 s. Interpolating endpoint forces
+would put the first crossing at 2.16327 s because of initial clearance.
+
+在热学输入中按上例提供限位锚点、正压力阈值及正的时间容差。逐热时刻复用
+快照或另解静力，达到阈值归为受载。相邻时刻状态有别时，对节点温度线性
+插值并二分重算力学，返回时间与力的括区间。合成 1 K/s 升降温分别在
+5.42857、14.57143 s 经过 100 N。因初始间隙，直接插值反力误报首次在
+2.16327 s。容差只控制括区间宽度，多次穿越可能漏报，须独立加密热时程、
+网格和接触积分。限准静态，无撞击。

@@ -43,7 +43,7 @@ def _thermal(structure, materials, anchors, tolerance_m, *, conductivity_W_mK,
              fixed_K, reference_K, observe, absorption, illuminated=None,
              thermal_baths=None, radiation=None, thermometers=None, conductivity_law=None,
              times_s=None, initial_K=None, capacity_J_m3K=None, power_scale=None, pose_indices=None,
-             capacity_law=None, thermal_interfaces=(), additional_sources=None, snapshot_indices=None,
+             capacity_law=None, thermal_interfaces=(), additional_sources=None, snapshot_indices=None, stop_crossings=None,
              flux_jump_count=0, heat_sections=None, thermal_straps=None, isothermal_groups=()):
     def anchor(name):
         if name not in anchors:
@@ -116,6 +116,15 @@ def _thermal(structure, materials, anchors, tolerance_m, *, conductivity_W_mK,
                                         for name, spec in additional_sources.items()}
     if thermal_interfaces:
         extras["thermal_interfaces"] = [interface(**spec) for spec in thermal_interfaces]
+    if stop_crossings is not None:
+        if not isinstance(stop_crossings,dict):
+            raise ValueError("stop_crossings requires named requests")
+        requests = {}
+        for name,spec in stop_crossings.items():
+            if not isinstance(spec,dict) or "stop_index" not in anchor(spec.get("stop")):
+                raise ValueError("stop_crossings requires a stop anchor")
+            requests[name] = dict(spec,stop=anchor(spec["stop"])["stop_index"])
+        extras["stop_crossings"] = requests
     if snapshot_indices is not None:
         extras["snapshot_indices"] = snapshot_indices
     if thermometers is not None:
