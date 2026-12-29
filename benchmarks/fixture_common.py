@@ -4,20 +4,23 @@ import json
 
 import numpy as np
 
-from .fixture_cuts import quadrature
+from .fixture_cuts import quadrature, _interior_delta
 from .fixture_flux import _brick, _tetra, D
 from .fixture_hex import _responses
 from .fixture_local import compare
 from .fixture_transfer import _source, _mechanical, basis, BATH, GAP
 
 
-def study(source="Q2", plane=1, layers=1, points_m=((.01923,.00271,.00041),)):
+def study(source="Q2", plane=1, layers=1, points_m=((.01923,.00271,.00041),),
+          mechanical_layers=None):
     methods = {"P1": _tetra, "Q2": _brick}
-    if source not in methods or any(type(n) is not int or n < 1 for n in (plane, layers)):
+    if mechanical_layers is None:
+        mechanical_layers = layers
+    if source not in methods or any(type(n) is not int or n < 1 for n in (plane, layers, mechanical_layers)):
         raise ValueError("expected P1 or Q2 and positive receiver counts")
     original = (10, 2, 1)
     nodes = methods[source](original, 3)[0]
-    result = dict(source=source, plane=plane, layers=layers, receivers={})
+    result = dict(source=source, plane=plane, layers=layers, mechanical_layers=mechanical_layers, receivers={})
     trace = {}
     delta, _, _ = _source(source, original, nodes, dict(plane=1, layers=1, gap_nm=GAP),
                           2, result, trace=trace)
@@ -26,7 +29,8 @@ def study(source="Q2", plane=1, layers=1, points_m=((.01923,.00271,.00041),)):
     power = np.r_[2500.*area, .4*force]*(basis(locations, original, source) @ delta+(300.-BATH))
     result.update(cut_W=float(power.sum()), cut_moment_Wm=(power @ locations).tolist())
     counts = (10*plane, 2*plane, layers)
-    settings = dict(plane=plane, layers=layers, gap_nm=GAP)
+    solid = (10*plane, 2*plane, mechanical_layers)
+    settings = dict(plane=plane, layers=mechanical_layers, gap_nm=GAP)
     for name, mesh in methods.items():
         row = result["receivers"][name] = {}
         try:
@@ -37,9 +41,15 @@ def study(source="Q2", plane=1, layers=1, points_m=((.01923,.00271,.00041),)):
             row.update(power_error_W=float(loads.sum()-power.sum()),
                        moment_error_Wm=(loads @ xyz-power @ locations).tolist(),
                        balance_W=float((K[top] @ temp).sum()-power.sum()))
+            field = temp
+            row["interior_error_K"] = 0.
+            if counts != solid:
+                sites = mesh(solid, 3)[0]
+                field = basis(sites, counts, name) @ temp
+                row["interior_error_K"] = _interior_delta(counts, solid, name, temp, field)
             motion = {}
-            row["tilt_nrad"] = _mechanical(name, temp, settings, 2, trace=motion)
-            row["local"] = compare(points_m, name, counts, temp, counts, temp, motion)
+            row["tilt_nrad"] = _mechanical(name, field, settings, 2, trace=motion)
+            row["local"] = compare(points_m, name, counts, temp, solid, field, motion)
         except (ArithmeticError, RuntimeError, ValueError, np.linalg.LinAlgError) as exc:
             row["unresolved"] = str(exc)
     return result
@@ -50,6 +60,7 @@ if __name__ == "__main__":
     parser.add_argument("--source", choices=["P1", "Q2"], default="Q2")
     parser.add_argument("--plane", type=int, default=1)
     parser.add_argument("--layers", type=int, default=1)
+    parser.add_argument("--mechanical-layers", type=int)
     parser.add_argument("--point-m", type=float, nargs=3, action="append", dest="points_m",
                         default=argparse.SUPPRESS)
     print(json.dumps(study(**vars(parser.parse_args())), allow_nan=False))
