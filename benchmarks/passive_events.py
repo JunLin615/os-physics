@@ -17,14 +17,28 @@ def case(n):
     return data
 
 
-def reference(max_step=.05):
+def reference(max_step=.05, *, coolant=None, method="DOP853"):
     # y = temperature rises on A0, A1, B0, B1, then accumulated friction
     # heat, environmental loss and thermostat extraction. B2 is fixed.
     def rhs(t, y, pad, slip):
         temp = y[:2]+300
         loss = y[:2]*[.001, .002]+.8e-4*5.670374419e-8*(temp**4-300**4)
+        external = loss.sum()
+        if coolant is not None:
+            # The extra states hold fluid rises beside pads 0 and 1, then
+            # total outlet enthalpy above the inlet, integrated over time.
+            fluid = y[7:9]
+            pickup = .006*(y[:2]-fluid)
+            loss += pickup
+            first, last = coolant
+            incoming = np.zeros(2)
+            incoming[last] = fluid[first]
+            fluid_rate = (pickup+.005*(incoming-fluid))/.002
+            external += .005*fluid[last]
         rate = ([.01, .006]-loss)/[.01, .012]
-        dy = np.r_[rate, 0., 0., 0., loss.sum(), 0.]
+        dy = np.r_[rate, 0., 0., 0., external, 0.]
+        if coolant is not None:
+            dy = np.r_[dy, fluid_rate, .005*fluid[last]]
         if pad is None:
             return dy
         i = pad
@@ -53,24 +67,25 @@ def reference(max_step=.05):
     def advance(t, start, pad, slip, event, stop):
         event.terminal = True
         run = solve_ivp(lambda u, y: rhs(u, y, pad, slip), (t, stop), start,
-                        method="DOP853", rtol=2e-12, atol=1e-15, max_step=max_step, events=event)
+                        method=method, rtol=2e-12, atol=1e-15, max_step=max_step, events=event)
         if run.status != 1:
             raise ArithmeticError("missing reference event")
         return run.t[-1], run.y[:, -1]
 
-    onset, y = advance(0., np.zeros(7), 0, False, lambda t,y: 1000*t-.4*(1-2*y[0]), .01)
+    onset, y = advance(0., np.zeros(7 if coolant is None else 10), 0, False, lambda t,y: 1000*t-.4*(1-2*y[0]), .01)
     leave, y = advance(onset, y, 0, True, lambda t,y: y[0]-.5, 1.)
     enter, y = advance(leave, y, None, False, lambda t,y: y[1]-.5, 2.)
     if enter <= 1:
         raise ArithmeticError("pad 1 has not yet crossed B1")
     _, y = advance(enter, y, 1, True, lambda t,y: t-2, 2.)
     # Independent check of the slip assumption and the integrated thermal equation.
-    # F' <= .4 * .006 / .0116 N/s for pad 1, far below the 1000 N/s trial.
+    # The shear cap rises far more slowly than the 1000 N/s trial.
     # Integrate T G dN exactly using the end temperatures of each active interval.
     q = 300.25*2e-6+(300+(.5+y[1])/2)*1e-6*(y[1]-.5)
-    if abs(.032+q+y[4]-y[5]-y[6]-y[:4]@[.01,.012,.01,.01]) > 1e-12:
+    stored = y[:4]@[.01,.012,.01,.01]+.002*y[7:9].sum()
+    if abs(.032+q+y[4]-y[5]-y[6]-stored) > 1e-12:
         raise ArithmeticError("continuous heat balance")
-    return np.array([leave, enter, y[4], y[3]-y[2], y[5], y[6]])
+    return np.r_[leave, enter, y[4], y[3]-y[2], y[5], y[6], y[9:]]
 
 
 def sampled(n):
