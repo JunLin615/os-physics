@@ -682,3 +682,60 @@ RMSE to 0.5 K without changing inventory or selection.
 最终均方根误差低于 1e−8 K。流量和存液量同比变化时温度不变，单用
 温度秩为 4，加入出口质量记录后为 5。末个读数增加 1 K 后最终误差达
 0.5 K，筛选与存液量不变。局部秩不保证全局唯一，无实测。
+
+### Is wall temperature worth measuring? / 壁温观测有何用？
+
+```sh
+python -m benchmarks.tank_wall both | os-physics --analysis calorimetry - --fields mass_balance/tank/attempts/0
+PYTHONPATH=.:tests python -m unittest test_tank_wall
+```
+
+Add wall to mass_balance.tank to fit inventory M, wall capacity C,
+liquid-wall conductance G and outlet probe response τ together.
+Use positive capacity_bounds_J_K, conductance_bounds_W_K and
+response_bounds_s pairs. Start all three temperatures at initial_K.
+Leave outlet.response_s unset. The outlet records now represent probe
+temperature. Top-level calorimetry still uses those readings directly.
+Use the tank result for inferred liquid temperature. The tank dynamics
+are externally insulated with constant inlet temperatures.
+
+    M dH(T)/dt = Σ ṁ_i [H_i − H(T)] − G (T − W)
+    C dW/dt = G (T − W)
+    τ dP/dt = T − P
+
+Optionally supply wall_K at all interval ends with wall_sigma_K.
+probe_intervals and wall_intervals select only training observations
+by zero-based interval index. They default to all training intervals.
+Full logs are still required. The fit uses independent reported noise
+and forward sensitivities of these equations in log(M,C,G,τ) order.
+Start at geometric midpoints of the bounds. Inspect rank and singular
+values of noise-scaled training sensitivities at the fitted solution.
+Failure to converge, bound hits and rank loss suppress parameter
+estimates. Local covariance and test parameter standard deviations
+condition on the flow fit and omit future observation noise, model
+error and uncertainty of the initial temperature.
+
+Compare sparse (three outlet readings), dense (eight outlet readings)
+and both (three outlet plus five wall readings). The sparse case
+cannot resolve four parameters. With 0.02 K assumed noise, dense
+and both recover 8 g, 6 J/K, 2 W/K and 0.4 s from a separate synthetic
+temperature-domain RK45 trace. Final probe RMSE is below 1e−7 K.
+The smallest singular value rises from 1.19 to 2.08 when including
+wall data. Peak test parameter standard deviation falls from 0.270
+to 0.169 K for the **liquid** but rises from 0.0585 to 0.0680 K for
+the **probe**. This comparison holds the number of training readings
+fixed. It does not compare equipment costs.
+
+在 mass_balance.tank 中加入 wall，给壁热容、液壁热导及出口探头时间常数
+的正上下界，连同存液量一并拟合。三者初温相同，外界绝热。出口记录为探头
+温度，不再另设 response_s。主量热结果仍使用原始探头读数，推断液温请看
+混合箱结果。可给逐段末壁温 wall_K 及独立标准差 wall_sigma_K。按零基
+probe_intervals 和 wall_intervals 选取训练读数，仍提供完整日志。对存液量、
+壁热容、热导、响应时间的对数积分灵敏度方程。协方差和验证段参数标准差
+仅计热学参数估计误差，给定流量标定，不含未来读数误差、初温或模型偏差。
+
+合成输入由独立温度方程 RK45 生成。sparse 三个出口读数不足以辨识四参数。
+dense 八个出口读数和 both 三个出口加五个壁温均恢复 8 g、6 J/K、2 W/K
+与 0.4 s。假设测温标准差 0.02 K，加入壁温后最小奇异值由 1.19 升至
+2.08。验证段液温预测的最大参数标准差由 0.270 降至 0.169 K，探头预测却
+由 0.0585 升至 0.0680 K。训练读数总数相同，未比较设备成本，未实测。
