@@ -1,0 +1,75 @@
+"""Compare unwrapped optical path changes at surveyed coordinates with correlated errors."""
+import csv
+import io
+
+import numpy as np
+
+from . import solve as model
+
+
+def solve(window, frame, wavelength_m, csv_text, source, kind, shared_m=None, remove="none"):
+    """Fit an optional datum to measured-minus-predicted changes by generalized least squares."""
+    if (window.get("kind") != "transmission" or window.get("frame") != frame
+            or window["wavelength_m"] != wavelength_m or window.get("gaussian") is not None
+            or window.get("xy_m") is not None or window.get("weights") is not None):
+        raise ValueError("supply an unsampled transmission window with matching frame and wavelength")
+    if (not isinstance(source, str) or not source.strip() or kind not in ("synthetic","measured")
+            or remove not in ("none","piston","plane")):
+        raise ValueError("provide source, synthetic or measured kind and remove none, piston or plane")
+    try:
+        header,*rows = csv.reader(io.StringIO(csv_text.strip()), strict=True)
+    except (ValueError,csv.Error) as exc:
+        raise ValueError("invalid survey CSV") from exc
+    if (header != ["id","x_m","y_m","change_m","sigma_m"] or not rows
+            or any(len(r) != 5 for r in rows)):
+        raise ValueError("use id,x_m,y_m,change_m,sigma_m followed by complete observations")
+    ids = [r[0].strip() for r in rows]
+    data = np.asarray([r[1:] for r in rows],float)
+    if (not all(ids) or len(set(ids)) != len(ids) or not np.isfinite(data).all()
+            or min(data[:,3]) <= 0):
+        raise ValueError("use unique IDs, finite readings and positive independent sigma_m")
+    xy, values, sigma = data[:,:2], data[:,2], data[:,3]
+    center = xy.mean(axis=0)
+    columns = {"none":0,"piston":1,"plane":3}[remove]
+    if len(ids) <= columns:
+        raise ValueError("need residual degrees of freedom after datum removal")
+    covariance = np.diag(sigma**2)
+    for label, term in (shared_m or {}).items():
+        if not label.strip() or set(term) != set(ids):
+            raise ValueError("each shared calibration mode needs one response per id")
+        vector = np.asarray([term[i] for i in ids],float)
+        if vector.shape != sigma.shape or not np.isfinite(vector).all():
+            raise ValueError("use finite signed shared shifts in m")
+        covariance += np.outer(vector,vector)
+    try:
+        lower = np.linalg.cholesky(covariance)
+    except np.linalg.LinAlgError as exc:
+        raise ValueError("unresolved survey covariance, check uncertainty scales") from exc
+    prediction = model(dict(window, xy_m=xy.tolist()))
+    predicted = np.array([s["path_change_m"] for s in prediction["samples"]])
+    difference = values-predicted
+    design = np.column_stack((np.ones(len(ids)),xy-center))[:,:columns]
+    whitened = np.linalg.solve(lower,difference)
+    correction = np.zeros_like(values)
+    datum = {}
+    variance = np.diag(covariance).copy()
+    if columns:
+        operator = np.linalg.solve(lower, design)
+        u,s,v = np.linalg.svd(operator,full_matrices=False)
+        if s[-1] <= s[0]*1e-12:
+            raise ValueError("unresolved datum, check survey spread and collinearity")
+        gain = v.T/s
+        fitted = gain @ (u.T @ whitened)
+        correction = design @ fitted
+        projected = design @ gain
+        variance -= (projected**2).sum(axis=1)
+        datum = dict(center_m=center.tolist(), piston_m=float(fitted[0]),
+                     path_gradient=fitted[1:].tolist(), covariance=(gain @ gain.T).tolist())
+    residual = difference-correction
+    scaled = np.linalg.solve(lower,residual)
+    return dict(source=source, kind=kind, frame=frame, wavelength_m=wavelength_m,
+                ids=ids, xy_m=xy.tolist(), predicted_m=predicted.tolist(), raw_m=difference.tolist(),
+                raw_chi_square=float(whitened @ whitened), datum=datum, remove=remove,
+                residual_m=residual.tolist(), residual_sigma_m=np.sqrt(np.maximum(variance,0)).tolist(),
+                chi_square=float(scaled @ scaled), dof=len(ids)-columns,
+                rms_m=float(np.sqrt(np.mean(residual**2))))
