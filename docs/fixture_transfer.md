@@ -200,3 +200,45 @@ These changes do not settle the thickness uncertainty.
 Q2 → P1 接收端力学倾角从 12.7236 变为 13.0522 纳弧度；反方向源端
 重积分功率差绝对值从 26.672 降至 0.519 微瓦，倾角变化不到 0.001
 纳弧度。厚度不确定性仍未解决。
+
+### Interior gradients and stress / 内部温度梯度与应力
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+for p in 1 2; do
+  python -m benchmarks.fixture_cuts --mechanical-plane "$p" \
+    --point-m .01923 .00271 .00041 --point-m .01273 .00271 .00041
+done
+```
+
+Repeat `--point-m` for undeformed bench xyz in metres. For the reintegrated
+flux solve, `cut_local` reports temperature relative to 300 K and its xyz
+gradient in K/m on both receiver grids. On the mechanical grid it also
+reports the signed xyz stress matrix in Pa, tension positive. Differentiate
+P1 temperature and P2 displacement in each tetrahedron or both Q2 fields
+in each brick. Subtract isotropic free strain 20 µstrain/K times ΔT before
+applying the local modulus. Cell boundaries (including tetrahedral faces
+within 1e−10 in reference coordinates) and exterior points are unresolved
+on the affected grid. No smoothing across derivative jumps is applied.
+
+| Receiver · 接收端 | Plane · 力学面内倍率 | First point σzz · 第一点 (Pa) | Second point ∂T/∂z after transfer · 第二点传递后 (K/m) | Second point σzz · 第二点 (Pa) |
+|---|---:|---:|---:|---:|
+| P1/P2 | 1 | −984 | 24.911 | 2631 |
+| P1/P2 | 2 | −1329 | 24.821 | 3993 |
+| Q2 | 1 | −765 | 24.580 | 3909 |
+| Q2 | 2 | −394 | 24.580 | 4729 |
+
+At the first point each receiver preserves the local gradient under
+refinement, yet both stresses change. The two receivers use different
+source traces. Neither the point values nor the 20 nrad criterion are
+settled. Tests use compatible affine heating with added shear, fully
+restrained expansion and a solved uniform free expansion as controls.
+
+可重复输入未变形 bench 坐标（米）。重积分热流的 cut_local 分别给出热网格
+与力学网格的相对 300 K 温升及三向梯度。力学网格还给出拉正压负的 xyz
+应力矩阵。四面体内分别对 P1 温度和 P2 位移求导，砖内均用 Q2。扣除每开
+20 微应变的各向同性自由膨胀后代入局部模量。域外和单元分界（含参考坐标
+容差 1e−10 内的四面体面）在相应网格标为未解，不跨面平均。第一点两种
+网格各自加密前后局部梯度不变，应力仍变化。两方向的源端热流不同，局部
+读数与 20 纳弧度判断仍未收敛。解析对照含线性温场自由膨胀叠加剪切、
+全约束膨胀，另求解均温自由膨胀。均为合成数值。
