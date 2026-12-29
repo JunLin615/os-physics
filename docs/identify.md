@@ -375,3 +375,56 @@ transverse axis and the indicated steps **per interval**.
 再过 50 ms。按上式取 16 项级数，两次阶跃叠加。表列 loaded 的末态预测
 减参考，面内两方向各两格，步数为每段步数。即使稳态参数无偏，瞬态
 仍受离散误差影响，下表面位移误差随层数并非单调。该对照不验证倾角。
+
+## Differential slope and shear bias / 差角与剪切刚度偏差
+
+```sh
+python benchmarks/bath_slope_fit.py --layers 4 --order 2 > slope.json
+OPENBLAS_NUM_THREADS=1 python -m os_physics.identify slope.json
+```
+
+For assembly fitting only, the derived observation path
+`structure/delta_y_rad/i/j/k` takes three zero-based reference vertices
+of increasing x and exactly equal y,z in the structural frame. Each
+segment's small rotation about +y is −Δu_z/Δx at the final state.
+Report right minus left in rad, allowing unequal lengths. Translation
+and constant slope cancel. Check the three coordinates after remeshing.
+Set sigma in rad and account for common sensor noise across spans.
+
+Use the [two spans](spatial_budget.md#interior-versus-full-span--中部与全跨)
+as separate runs under the same known thermal load. Recreate the
+synthetic observations with optional scikit-fem 13.0.0 using
+`python benchmarks/bath_hex.py --n 8 --layers 6 --shear 2e14`
+and read both hex delta_y_rad values. No noise added. Assume independent
+50 nrad errors. Fit only the lower tangential stiffness to the full
+span, then check the inner one. Add `--inner` to swap. Tetrahedra use
+four cells per in-plane axis. Stiffnesses and local standard deviations
+below are in 10¹⁴ N/m³, with true value 2.
+
+| order 阶 | layers 层 | fit span 训练 | estimate | std | holdout error nrad | prediction_z |
+|---:|---:|---|---:|---:|---:|---:|
+|1|4|full|0.230|0.00284|−3711|−57.01|
+|2|4|full|2.385|0.0648|−33.54|−0.48|
+|2|4|inner|2.429|0.0675|+34.02|+0.48|
+
+All three fits have nearly zero training residual with zero degrees
+of freedom. The quadratic fit to full span misses the synthetic input
+by 19% despite the small holdout error. Both spans can share model
+bias. With two layers and quadratic displacement, training χ² reached
+1398 and the local standard deviation exceeded the estimate by over
+four orders of magnitude. Check training error and sensitivity before
+interpreting a small prediction_z. None of these uncertainties include
+mesh bias or uncertainty of the numerical reference.
+
+仅装配辨识可用上述派生观测路径。按结构坐标系给出从零编号、x 递增、
+y 和 z 分别完全相同的三个参考顶点。末态两段绕 +y 转角按 −Δu_z/Δx
+取右减左，消去平移和常斜率，允许不等距。重划网格后核对坐标。标准差
+用 rad，若两跨度共用传感器须计入相关性。
+
+同一已知热载下分两次试验，仅辨识下表面切向刚度。上表采用独立六面体
+的全跨与中部半跨差角，默认全跨训练，加 --inner 切换。未加噪声，假定
+独立标准差 50 nrad。四面体面内各四格，刚度与局部标准差单位为
+10¹⁴ N/m³，真值 2。三组训练残差近零且自由度为零。二阶全跨拟合
+高估约 19%，留出误差却很小，两跨度可共用模型偏差。二阶改两层时
+训练 χ² 达 1398，局部标准差超过估值万倍。应先核对训练残差与灵敏度，
+再解读留出分数。未计离散偏差和数值参照误差，无实测。
