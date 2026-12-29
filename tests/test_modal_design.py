@@ -151,3 +151,33 @@ class ModalDesign(unittest.TestCase):
         for trend, rank in ((None, 4), ("constant", 2), ("linear", 0)):
             out = run(dict(self.data, fit_baseline=trend), "modal_design")
             self.assertEqual(out["layouts"]["axes"]["rank"], rank)
+
+    def test_parameter_bias_by_state_space(self):
+        from benchmarks.window_noise import case
+        from scipy.linalg import expm
+        data = case(.6)
+        data["fit_baseline"] = "linear"
+        data["parameter_cases"] = dict(nominal=dict(frequency_scale=1., damping_ratio=.02),
+                                       trial=dict(frequency_scale=1.03, damping_ratio=.07))
+        result = run(data, "modal_design")["layouts"]["pair"]["parameter_bias"]
+        self.assertEqual(result["nominal"]["initial_bias_gain"], 0.)
+        windows = data["ringdown"]["windows_s"]
+
+        def response(scale, zeta):
+            w = np.sqrt(4000)*scale
+            matrix = np.array([[0, 1], [-w*w, -2*zeta*w]])
+            return np.array([np.linalg.solve(matrix, expm(matrix*b)-expm(matrix*a))[0]/(b-a)
+                             for a, b in windows])*[1., np.sqrt(4000)]
+
+        nominal = response(1., .02)
+        trial = response(1.03, .07)
+        train = np.column_stack((nominal, np.ones(len(windows)), np.mean(windows, axis=1)))
+        weight = np.linalg.inv(data["window_correlation"])
+        fitted = np.linalg.solve(train.T @ weight @ train, train.T @ weight @ trial)[:2]
+        expected = np.linalg.norm(fitted-np.eye(2), ord=2)
+        peak = np.linalg.norm(nominal @ fitted-trial, axis=1).max()/np.sqrt(20)
+        self.assertAlmostEqual(result["trial"]["initial_bias_gain"], expected)
+        self.assertAlmostEqual(result["trial"]["peak_error_per_sqrt_kg"]["sum"], peak)
+        data["parameter_cases"]["trial"]["frequency_scale"] = 0
+        with self.assertRaisesRegex(ValueError, "frequency_scale"):
+            run(data, "modal_design")
