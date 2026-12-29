@@ -6,7 +6,7 @@ import numpy as np
 from . import solve as model
 
 
-def _ray(vertices, inverse, cells, point, z0, thickness):
+def _ray(vertices, inverse, cells, point, z0, thickness, stress):
     """Clip a normalized vertical line to P1 tetrahedra, counting shared traces once."""
     start = np.r_[point,z0]
     local = np.einsum("kij,kj->ki",inverse,start-vertices[:,0])
@@ -22,16 +22,52 @@ def _ray(vertices, inverse, cells, point, z0, thickness):
     end = 0.
     segments = []
     for i in active[np.argsort(low[active])]:
+        if stress and low[i] < end-tol:
+            raise ValueError("ambiguous stress trace, move ray off internal facet")
         if high[i] <= end+tol:
             continue
         if low[i] > end+tol:
             raise ValueError(f"uncovered ray at {point.tolist()}, check frame or mesh scale")
         right = float(high[i])
-        segments.append((cells[i], a[i]+end*b[i], a[i]+right*b[i], right-end))
+        segments.append((cells[i], a[i]+end*b[i], a[i]+right*b[i], right-end, i))
         end = right
     if abs(end-1) > tol:
         raise ValueError(f"uncovered ray at {point.tolist()}, check frame or mesh scale")
     return segments
+
+
+def _pressure(spec, material, limits, index, dn, ref, inverse):
+    from .solid import _quadratic_B
+    if (set(spec) != {"dn_per_Pa", "range_Pa", "source"} or not isinstance(spec["source"], str)
+            or not spec["source"].strip() or set(material)-{"E_Pa","nu","rho_kg_m3","alpha_per_K"}):
+        raise ValueError("pressure_optic requires source, dn_per_Pa, range_Pa and constant isotropic elasticity")
+    coefficient = spec["dn_per_Pa"]
+    bounds = np.asarray(spec["range_Pa"], float)
+    if (bounds.shape != (2,) or not np.isfinite(bounds).all() or bounds[0]>=bounds[1]
+            or type(coefficient) not in (float,int) or not np.isfinite(coefficient)
+            or min(index+dn*(limits-ref))+min(coefficient*bounds) <= 0):
+        raise ValueError("check pressure range_Pa and positive index throughout")
+    modulus = material["E_Pa"]/(3*(1-2*material["nu"]))
+    alpha = material.get("alpha_per_K",0.)
+    gradients = np.concatenate((-inverse.sum(axis=1,keepdims=True),inverse),axis=1)
+
+    def average(ray, temp, displacement, mids):
+        mean = 0.
+        for ids,a,b,length,i in ray:
+            local = displacement[ids]
+            if mids:
+                local = np.vstack((local, [mids[tuple(sorted(edge))] for edge in combinations(ids,2)]))
+            for q in (a,b):
+                if mids:
+                    trace = _quadratic_B(gradients[i],q)[:3].sum(axis=0) @ local.ravel()
+                else:
+                    trace = np.sum(gradients[i]*local)
+                pressure = modulus*(3*alpha*(q @ (temp[ids]-ref))-trace)
+                if not bounds[0] <= pressure <= bounds[1]:
+                    raise ValueError("ray leaves pressure_optic range_Pa")
+                mean += .5*length*pressure
+        return float(mean)
+    return average
 
 
 def _readout(xy, weights, ambient_index, wavelength):
@@ -52,14 +88,22 @@ def _readout(xy, weights, ambient_index, wavelength):
     # Common geometry lets the two path terms share an identical plane fit.
     inverse = np.linalg.pinv(matrix)
     def fit(rows):
-        path = np.array([[r["thermo_optic_m"],r["thickness_path_m"],r["path_change_m"]] for r in rows])
+        keys = ["thermo_optic","thickness","total"]
+        names = ["thermo_optic_m","thickness_path_m","path_change_m"]
+        if "pressure_path_m" in rows[0]:
+            keys.append("pressure")
+            names.append("pressure_path_m")
+        path = np.array([[r[k] for k in names] for r in rows])
         piston = weights @ path
         slope = inverse @ (root[:,None]*(path-piston))
         residual = path-piston-offset @ slope
         second = residual.T @ (weights[:,None]*residual)
         result = dict(center_m=center.tolist(), condition=float(singular[0]/singular[1]),
                       cross_m2=float(second[0,1]))
-        for j,key in enumerate(("thermo_optic","thickness","total")):
+        if "pressure" in keys:
+            result.update(thermo_pressure_cross_m2=float(second[0,3]),
+                          thickness_pressure_cross_m2=float(second[1,3]))
+        for j,key in enumerate(keys):
             rms = float(np.sqrt(second[j,j]))
             result[key] = dict(piston_m=float(piston[j]), path_gradient=slope[:,j].tolist(),
                                angle_rad=(slope[:,j]/ambient_index).tolist(),
@@ -69,7 +113,7 @@ def _readout(xy, weights, ambient_index, wavelength):
 
 
 def solve(case, frame, xy_m, index, dn_per_K, range_K, wavelength_m, source, ambient_index=1.,
-          weights=None):
+          weights=None, pressure_optic=None):
     """Evaluate +z rays between fixed exterior reference planes at each saved state."""
     if (case.get("kind") != "parts" or len(case["parts"]) != 1 or not case.get("thermal")
             or frame != case["frame"] or not isinstance(source,str) or not source.strip()):
@@ -94,14 +138,19 @@ def solve(case, frame, xy_m, index, dn_per_K, range_K, wavelength_m, source, amb
     cells = np.asarray(mesh["tetrahedra"])
     vertices = np.asarray(mesh["nodes_m"])[cells]
     inverse = np.linalg.inv((vertices[:,1:]-vertices[:,:1]).transpose(0,2,1))
-    rays = [_ray(vertices,inverse,cells,point,origin[2],size[2]) for point in xy]
+    pressure = None
+    if pressure_optic is not None:
+        pressure = _pressure(pressure_optic,case["materials"][part["material"]],limits,
+                             index,dn_per_K,ref,inverse)
+    rays = [_ray(vertices,inverse,cells,point,origin[2],size[2],pressure is not None) for point in xy]
 
     def evaluate(temp, motion):
         t = np.asarray(temp)
         if t.min() < limits[0] or t.max() > limits[1]:
             raise ValueError("window temperatures outside optical range_K")
-        dz = np.array(motion["displacement_m"])[:,2]
-        mids = {tuple(edge):v[2] for edge,v in
+        displacement = np.array(motion["displacement_m"])
+        dz = displacement[:,2]
+        mids = {tuple(edge):v for edge,v in
                 zip(motion.get("mid_edges",[]),motion.get("mid_displacement_m",[]))}
 
         def height(ids, w):
@@ -109,24 +158,32 @@ def solve(case, frame, xy_m, index, dn_per_K, range_K, wavelength_m, source, amb
             if mids:
                 for i,j in combinations(range(4),2):
                     a,b = sorted((ids[i],ids[j]))
-                    value += 4*w[i]*w[j]*(mids[a,b]-.5*(dz[a]+dz[b]))
+                    value += 4*w[i]*w[j]*(mids[a,b][2]-.5*(dz[a]+dz[b]))
             return float(value)
 
         samples = []
         for ray in rays:
-            mean = sum(length*(.5*(a+b) @ (t[ids]-ref)) for ids,a,b,length in ray)
+            mean = sum(length*(.5*(a+b) @ (t[ids]-ref)) for ids,a,b,length,_ in ray)
             entrance = height(ray[0][0],ray[0][1])
             exit_z = height(ray[-1][0],ray[-1][2])
             bulk = float(size[2]*dn_per_K*mean)
             shape = (index-ambient_index)*(exit_z-entrance)
+            extra = {}
+            stress_path = 0.
+            if pressure is not None:
+                p = pressure(ray,t,displacement,mids)
+                stress_path = float(size[2]*pressure_optic["dn_per_Pa"]*p)
+                extra.update(mean_pressure_Pa=p, pressure_path_m=stress_path)
             samples.append(dict(mean_delta_K=float(mean), entrance_m=entrance, exit_m=exit_z,
                                 thermo_optic_m=bulk, thickness_path_m=shape,
-                                path_change_m=bulk+shape, waves=(bulk+shape)/wavelength_m))
+                                path_change_m=bulk+shape+stress_path, waves=(bulk+shape+stress_path)/wavelength_m, **extra))
         return samples
 
     result = dict(frame=frame, source=source, xy_m=xy.tolist(), thickness_m=float(size[2]),
                   reference_K=ref, wavelength_m=wavelength_m, segments=[len(r) for r in rays],
                   samples=evaluate(fields["temperature_K"],fields["structure"]))
+    if pressure is not None:
+        result["pressure_optic"] = pressure_optic
     if "snapshots" in fields:
         result["snapshots"] = [
             dict(index=s["index"],time_s=s["time_s"],
