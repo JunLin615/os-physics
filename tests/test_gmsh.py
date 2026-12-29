@@ -40,3 +40,15 @@ class Import(unittest.TestCase):
                             ("12 4 2", "12 11 2"), ("$EndNodes", "$End")]:
             with self.assertRaises(ValueError):
                 read(TEXT.replace(source, bad), "bench", .001)
+
+    def test_placement(self):
+        import json
+        spec = json.loads((FILE.parents[1]/"studies/coupon_registration.json").read_text())
+        mesh = read(TEXT, "bench", .001, **spec)
+        np.testing.assert_allclose(mesh["nodes_m"][1], [.1, .21, .3])
+        np.testing.assert_allclose(mesh["patches"]["clamp"]["outward_area_m2"], [0,0,-.00005])
+        with self.assertRaisesRegex(ValueError, "loaded face"):
+            read(TEXT, "bench", .01, **spec)
+        spec["placement"]["axes"][0][1] = -1
+        with self.assertRaisesRegex(ValueError, "right-handed"):
+            read(TEXT, "bench", .001, **spec)
