@@ -240,3 +240,18 @@ ensemble 可选 comparison，内含第二个 model 和 criteria，按读数路�
 相关系数 −1、0、+1 下，自由方案超过 50 µrad 的概率分别为 0、0.25、0.5，固定
 方案均为 0.5。独立时固定方案平均绝对误差改善 2 µrad，超差概率却翻倍。共同
 折射率项抵消，差值标准差恒为 20 µrad。未计应力光学、支承实现及概率假设误差。
+
+### Check example discovery · 检查算例覆盖
+
+```sh
+python -m unittest discover -s tests -p test_replay_coverage.py
+```
+
+This quick check compares the model and analysis registries with the
+example kinds and the fixtures in benchmarks/replay_all.py. It reads
+study files and checks the existence of input generators. Run the two
+installed checks above to actually execute the generated cases and
+compare numerical outputs.
+
+轻量检查比对模型、分析方法与示例及复算输入列表，读取研究文件并检查输入生成脚本
+是否存在。实际执行和数值比对仍需运行上方两个安装版复算脚本。

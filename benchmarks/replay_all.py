@@ -12,6 +12,29 @@ else:
     from replay_studies import ROOT, CASES
 
 
+def fixtures(generate):
+    """Enumerate all analysis inputs without requiring a CLI in discovery tests."""
+    def study(name):
+        return json.loads((ROOT/"studies"/(name+".json")).read_text(encoding="utf8"))
+
+    models = {method:(study(name), key, unit) for name,method,key,unit in CASES}
+    sweep = study("base_sweep")
+    sweep.pop("counts")
+    models.update(
+        sparse_sweep=(dict(sweep, observe=[1]), "direct/relative_real_m/0/0/2", "m"),
+        sparse_history=(dict(study("base_pulse"), observe=[1]), "strain_J/1", "J"),
+        electrothermal=(generate("heater_feedback"), "iterations/0/power_W", "W"),
+        calorimetry=(study("calorimetry"), "coolant_J/0", "J"),
+        exchanger=(study("exchanger"), "exchanged_W", "W"),
+        import_contact=(generate("import_pads"), "result/history/0/resultants/0/force_N/0", "N"),
+        sliding_refinement=(generate("pad_switching", "--emit", "1", "--study"),
+                            "delta_dissipation_J", "J"),
+        modal_design=(generate("array_layouts", "--emit"), "layouts/tip/leakage_gain", "1"),
+        window_survey=(generate("window_survey"), "chi_square", "1"),
+        ensemble=(generate("support_ensemble", "--emit"), "mean/0", "N/m"))
+    return models
+
+
 def check():
     env = dict(os.environ, OPENBLAS_NUM_THREADS="1")
     env.pop("PYTHONPATH", None)
@@ -19,9 +42,6 @@ def check():
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     if subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT):
         revision += "-dirty"
-
-    def study(name):
-        return json.loads((ROOT/"studies"/(name+".json")).read_text(encoding="utf8"))
 
     with TemporaryDirectory() as tmp:
         def invoke(*args, data=None):
@@ -32,20 +52,7 @@ def check():
         def generate(name, *args):
             return invoke(sys.executable, ROOT/"benchmarks"/(name+".py"), *args)
 
-        models = {method:(study(name), key, unit) for name,method,key,unit in CASES}
-        sweep = study("base_sweep")
-        sweep.pop("counts")
-        models.update(
-            sparse_sweep=(dict(sweep, observe=[1]), "direct/relative_real_m/0/0/2", "m"),
-            sparse_history=(dict(study("base_pulse"), observe=[1]), "strain_J/1", "J"),
-            electrothermal=(generate("heater_feedback"), "iterations/0/power_W", "W"),
-            exchanger=(study("exchanger"), "exchanged_W", "W"),
-            import_contact=(generate("import_pads"), "result/history/0/resultants/0/force_N/0", "N"),
-            sliding_refinement=(generate("pad_switching", "--emit", "1", "--study"),
-                                "delta_dissipation_J", "J"),
-            modal_design=(generate("array_layouts", "--emit"), "layouts/tip/leakage_gain", "1"),
-            window_survey=(generate("window_survey"), "chi_square", "1"),
-            ensemble=(generate("support_ensemble", "--emit"), "mean/0", "N/m"))
+        models = fixtures(generate)
         advertised = invoke(cli, "--list-analyses")
         if set(advertised) != set(models):
             raise RuntimeError(f"check analysis coverage or installation: {set(advertised)^set(models)}")
