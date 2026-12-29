@@ -50,3 +50,37 @@ class AssemblyPulse(TestCase):
                        dict(pose_indices=[3]), dict(times_s=None)):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 solve(dict(self.case, **change))
+
+    def test_affine_capacity(self):
+        # At the only heated free node, C(T)/C0=1+0.02*(T-300).
+        # With dt=C0/G the first step satisfies 2*dT+.01*dT^2=45.
+        law = dict(reference_K=[300], slope_J_m3K2=[80000], range_K=[[280, 350]])
+        result = solve(dict(self.case, capacity_law=law))
+        rise = np.sqrt(14500)-100
+        self.assertAlmostEqual(result["history_K"][1][1], 300+rise)
+        self.assertAlmostEqual(result["intervals"][0]["stored_J"], (rise+.01*rise**2)/6000)
+        end = result["temperature_K"][1]-300
+        self.assertAlmostEqual(sum(r["stored_J"] for r in result["intervals"]),
+                               (end+.01*end**2)/6000)
+        self.assertAlmostEqual(result["capacity_J_K"][1], (1+.02*end)/6000)
+        for limits in ([[280, 310]], [[250, 350]], [[301, 350]]):
+            with self.assertRaisesRegex(ValueError, "capacity|Newton"):
+                solve(dict(self.case, capacity_law=dict(law, range_K=limits)))
+
+    def test_combined_storage(self):
+        from benchmarks.enthalpy import combined
+        model = combined()
+        result = solve(model)
+        case = result["case"]
+        fields = result["fields"]
+        self.assertEqual(solve(case)["history_K"], fields["history_K"])
+        cells = np.array(case["structure"]["tetrahedra"])
+        ids = np.array(case["structure"]["material_ids"])
+        # Integrate the nodal enthalpy primitive separately on equal-volume cells.
+        def energy(t):
+            d = np.asarray(t)[cells]-300
+            return np.where(ids[:, None] == 0, d+.005*d*d, 2.2*d-.01*d*d).sum()/(48*4)
+
+        initial, final = map(energy, (fields["history_K"][0], fields["temperature_K"]))
+        self.assertAlmostEqual(final-initial, sum(r["stored_J"] for r in fields["intervals"]))
+        self.assertLess(max(abs(r["imbalance_J"]) for r in fields["intervals"]), 1e-10)

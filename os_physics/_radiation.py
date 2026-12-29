@@ -48,18 +48,21 @@ def evaluate(patches, T, index, tangent=False):
     return load, flows, jac
 
 
-def advance(patches, H, T, free, applied, index, storage=None, law=None):
+def advance(patches, H, T, free, applied, index, storage=None, law=None, capacity=None, dt=None):
     """Update free nodes in place. Storage in W/K multiplies the increment."""
     if law:
         law.check(T)
     start = T.copy()
-    linear = H if storage is None else H + diags(storage)
+    linear = H if storage is None or capacity else H + diags(storage)
 
     def residual(temp, radiation):
         rhs = applied - H @ temp - radiation
         if law:
             rhs -= law.correction(temp, False) @ temp
-        if storage is not None:
+        if capacity:
+            # The midpoint capacity integrates an affine law exactly.
+            rhs -= capacity.at((temp+start)/2)*(temp-start)/dt
+        elif storage is not None:
             rhs -= storage*(temp-start)
         return rhs[free]
 
@@ -67,6 +70,8 @@ def advance(patches, H, T, free, applied, index, storage=None, law=None):
         load, _, jac = evaluate(patches, T, index, tangent=True)
         rhs = residual(T, load)
         base = linear if jac is None else linear+jac
+        if capacity:
+            base = base + diags(capacity.at(T)/dt)
         if law:
             from scipy.sparse.linalg import splu
             if iteration == 0:
@@ -85,9 +90,12 @@ def advance(patches, H, T, free, applied, index, storage=None, law=None):
             trial[free] += delta * (0.5**j)
             if np.min(trial) <= 0:
                 continue
-            if law:
+            if law or capacity:
                 try:
-                    law.check(trial)
+                    if law:
+                        law.check(trial)
+                    if capacity:
+                        capacity.check(trial)
                 except ValueError:
                     if j == 29:
                         raise

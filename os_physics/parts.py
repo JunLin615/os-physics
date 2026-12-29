@@ -42,7 +42,8 @@ def _initial(spec, structure, tolerance_m):
 def _thermal(structure, materials, anchors, tolerance_m, *, conductivity_W_mK,
              fixed_K, reference_K, observe, absorption, illuminated=None,
              thermal_baths=None, radiation=None, thermometers=None, conductivity_law=None,
-             times_s=None, initial_K=None, capacity_J_m3K=None, power_scale=None, pose_indices=None):
+             times_s=None, initial_K=None, capacity_J_m3K=None, power_scale=None, pose_indices=None,
+             capacity_law=None):
     def anchor(name):
         if name not in anchors:
             raise ValueError(f"unknown thermal anchor {name}")
@@ -70,6 +71,9 @@ def _thermal(structure, materials, anchors, tolerance_m, *, conductivity_W_mK,
     if conductivity_law is not None:
         extras["conductivity_law"] = {key: material_values(values, key)
                                       for key, values in conductivity_law.items()}
+    if capacity_law is not None:
+        extras["capacity_law"] = {key: material_values(values, key)
+                                  for key, values in capacity_law.items()}
     if times_s is not None:
         extras.update(times_s=times_s, initial_K=_initial(initial_K, structure, tolerance_m),
                       capacity_J_m3K=material_values(capacity_J_m3K, "capacity_J_m3K"),

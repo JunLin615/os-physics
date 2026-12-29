@@ -1,6 +1,6 @@
 """Steady and transient absorbed power to thermoelastic displacement on tetrahedral meshes."""
 import numpy as np
-from . import solid, transfer, _sparse, _radiation, _conductivity
+from . import solid, transfer, _sparse, _radiation, _conductivity, _capacity
 from scipy.sparse import diags
 
 
@@ -157,7 +157,8 @@ def _interfaces(x, cells, frame, interfaces, patch=None):
 def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
           reference_K, observe, tolerance_m=1e-9, times_s=None, initial_K=None,
           capacity_J_m3K=None, power_scale=None, pose_indices=None, thermal_interfaces=(),
-          thermal_baths=(), radiation=(), conductivity_law=None, thermometers=None):
+          thermal_baths=(), radiation=(), conductivity_law=None, thermometers=None,
+          capacity_law=None):
     """Isotropic per-material conduction with prescribed nodal temperatures."""
     x = np.asarray(structure["nodes_m"], float)
     n = len(x)
@@ -238,7 +239,7 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
 
     history = {}
     if times_s is None:
-        if any(v is not None for v in (capacity_J_m3K, power_scale, initial_K, pose_indices)):
+        if any(v is not None for v in (capacity_J_m3K, power_scale, initial_K, pose_indices, capacity_law)):
             raise ValueError("provide times_s for transient assembly inputs")
         iterations = 0
         if (radiators or law) and free.any():
@@ -279,6 +280,10 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
         T[:] = initial
         if law:
             law.check(T)
+        storage = None
+        if capacity_law is not None:
+            storage = _capacity.Law(x, cells, structure["material_ids"], capacity_J_m3K, **capacity_law)
+            storage.check(T)
         temperatures = [T.tolist()]
         audit = []
         last_dt = None
@@ -287,8 +292,9 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             previous = T.copy()
             applied = factor*q + bath_load(i)
             iterations = 0
-            if (radiators or law) and free.any():
-                iterations = _radiation.advance(radiators, H, T, free, applied, i, cap/dt, law=law)
+            if (radiators or law or storage) and free.any():
+                iterations = _radiation.advance(radiators, H, T, free, applied, i, cap/dt, law=law,
+                                                capacity=storage, dt=dt)
             elif free.any():
                 if last_dt != dt:
                     direct = _sparse.factor(A + diags(cap[free]/dt), "check capacity and step scaling")
@@ -296,6 +302,9 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
                 T[free] += direct((applied - H @ previous)[free])
             if not np.isfinite(T).all() or np.any(T <= 0):
                 raise ValueError("nonphysical temperature, inspect grid and time steps")
+            if storage:
+                storage.check(T)
+                cap = storage.at((T+previous)/2)
             change = cap*(T-previous)
             sink = applied - H @ T - change/dt
             supplied = factor*projection["total_W"]
@@ -315,13 +324,15 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             if radiators:
                 audit[-1].update(radiation_J=[float(dt*f) for f in flows_rad],
                                  newton_iterations=iterations)
-            if law:
+            if law or storage:
                 audit[-1]["newton_iterations"] = iterations
             if baths:
                 audit[-1]["bath_J"] = [float(dt*f) for f in flows]
             if interfaces:
                 audit[-1]["interface_J"] = [float(dt*g @ (B @ T)) for B, g, _ in interfaces]
             temperatures.append(T.tolist())
+        if storage:
+            cap = storage.at(T)
         history = dict(times_s=times.tolist(), history_K=temperatures, intervals=audit,
                        capacity_J_K=cap.tolist(), power_scale=scale.tolist())
     if not np.isfinite(T).all() or np.any(T <= 0):
@@ -340,7 +351,7 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             if times_s is not None:
                 sensor["history_K"] = (np.asarray(temperatures)[:, ids] @ weights).tolist()
         history["thermometers"] = sensors
-    if radiators or law:
+    if radiators or law or capacity_law is not None:
         history["newton_iterations"] = iterations
     if law:
         factor = 1 + law.change(T)
