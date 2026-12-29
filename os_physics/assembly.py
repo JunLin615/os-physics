@@ -296,7 +296,21 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
 
     for B, conductance, _ in interfaces:
         H = H + B.T @ diags(conductance) @ B
-    T, free = _boundary(n, fixed_K)
+    schedules = {}
+    start_K = {}
+    for key, value in fixed_K.items():
+        if isinstance(value, list):
+            values = np.asarray(value, float)
+            if (times_s is None or values.shape != (len(times_s),) or len(values) < 2
+                    or not np.isfinite(values).all() or np.any(values <= 0)):
+                raise ValueError("fixed_K history requires positive kelvin at every times_s sample")
+            start_K[key] = values[0]
+            schedules[key] = values
+        else:
+            start_K[key] = value
+    T, free = _boundary(n, start_K)
+    controlled = np.array([int(key) for key in schedules], dtype=int)
+    prescribed = np.array(list(schedules.values()))
     A = H[free][:,free]
     obs = np.asarray(observe)
     if obs.ndim != 1 or obs.dtype.kind not in "iu" or len(np.unique(obs)) != len(obs) or (
@@ -369,6 +383,10 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
         for i, (dt, factor) in enumerate(zip(np.diff(times), scale)):
             # Solve increments to avoid subtracting large absolute storage terms.
             previous = T.copy()
+            # Dirichlet values enter the end-step conduction and radiation.
+            # Retain their original temperatures for the storage ledger.
+            if schedules:
+                T[controlled] = prescribed[:,i+1]
             q, rates = sources(i, factor)
             applied = q + bath_load(i)
             iterations = 0
@@ -379,7 +397,7 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
                 if last_dt != dt:
                     direct = _sparse.factor(A + diags(cap[free]/dt), "check capacity and step scaling")
                     last_dt = dt
-                T[free] += direct((applied - H @ previous)[free])
+                T[free] += direct((applied - H @ T)[free])
             if not np.isfinite(T).all() or np.any(T <= 0):
                 raise ValueError("nonphysical temperature, inspect grid and time steps")
             if storage:
@@ -401,6 +419,8 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             audit.append(dict(input_J=float(dt*supplied), stored_J=float(change.sum()),
                               sink_J=float(dt*extraction), imbalance_J=float(-balance*dt),
                               residual_W=float(max(abs(sink[free]), default=0))))
+            if schedules:
+                audit[-1]["thermostat_J"] = (dt*sink[~free]).tolist()
             if extras:
                 audit[-1]["source_J"] = {k: float(dt*v) for k,v in rates.items()}
             if radiators:
@@ -428,6 +448,8 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             dict(index=i, time_s=float(times[i]),
                  pose=pose if i == len(times)-1 else mechanical(np.asarray(temperatures[i]))[1])
             for i in indices]
+    if schedules:
+        history["thermostat_nodes"] = np.flatnonzero(~free).tolist()
     if extras:
         history.update(additional_projections=extras, source_W=rates, applied_power_W=q.tolist())
     if sensors:

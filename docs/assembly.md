@@ -524,3 +524,31 @@ assembly 的 cavities 逐项指定 source、指向空腔的实体外表面三角
 加热体受 1 W，100 mm 黑腔恒温 300 K，体节点 316.64–316.76 K。因凸体只见
 等温黑壁，总热量无法检验壁上分布。每面 512 条射线的最大角系数修正仍达
 0.03182，局部热量需另做采样和空间加密。
+
+### Thermostat histories / 控温历程
+
+```sh
+python - <<'PY' | os-physics - --fields history_K,intervals/0/thermostat_J,intervals/1/thermostat_J
+import json
+c = json.load(open("examples/assembly.json"))
+c.update(times_s=[0,.01,.02], initial_K=[300]*4, capacity_J_m3K=[2.4e6],
+         fixed_K={"3":[300,320,290]}, power_scale=[0,0])
+print(json.dumps(c))
+PY
+```
+
+In assembly or parts.thermal each fixed_K value may be a temperature
+at every times_s sample including the initial value. Constant values
+can coexist. The initial value must match initial_K. Backward Euler
+uses the end value for fluxes and includes storage on constrained nodes.
+When any schedule is present, thermostat_J gives heat removed per step
+at **all** fixed nodes in thermostat_nodes order. It is already in sink_J.
+In the synthetic zero-source example node 3 supplies 3.91489 mJ then
+removes 4.60254 mJ. These are ideal imposed temperatures with no controller
+or contact dynamics.
+
+assembly 或 parts.thermal 中 fixed_K 可按节点或锚点给出与 times_s 等长的
+控温序列，首项与初温一致。可混用常数。后向欧拉以步末温度算热流，受控
+节点也计储热。使用序列时，thermostat_J 按 thermostat_nodes 顺序列出全部
+恒温和变温节点的逐步移出热量，已计入 sink_J。合成零热源例中第 3 号节点
+先输入 3.91489 mJ，再移出 4.60254 mJ。未模拟控制器和接触动态。
