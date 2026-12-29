@@ -69,3 +69,9 @@ Run `python benchmarks/gradient.py` after installation to reproduce the
 [Compare vibration modes · 模态相关性](docs/correlate.md)
 
 [Compare observed and predicted surface shape · 面形比对](docs/quality.md)
+
+[Compare pad placement through a heat cycle · 支承位置与热循环](docs/mounted.md) ·
+[3D frictional interfaces · 三维摩擦界面](docs/surface_contact.md) ·
+[Separate space and time error · 时空误差分离](docs/nonuniform.md) ·
+[Identify conductance and damping · 热导与阻尼辨识](docs/identify.md) ·
+[Base motion histories · 基座运动时程](docs/solid_modes.md)
