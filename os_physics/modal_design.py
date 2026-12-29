@@ -191,70 +191,94 @@ def _changes(cases, ringdown, hz, time, temporal, baseline, channels):
     changes = {}
     for label, params in cases.items():
         _label(label)
-        optional = {"sample_times_s", "lowpass_Hz", "sample_skew_s", "sample_drift_ppm",
-                    "sample_std_m", "shared_jitter_s", "channel_jitter_s", "jitter_correlation",
-                    "exposure_windows_s"}
-        if not isinstance(params, dict) or set(params)-optional != {"frequency_scale", "damping_ratio"}:
-            raise ValueError("parameter_cases need frequency_scale and damping_ratio")
-        offsets = _sample_parameters(params, channels, "sample_skew_s")
-        drift = _sample_parameters(params, channels, "sample_drift_ppm")
-        sigma = _sample_parameters(params, channels, "sample_std_m")
-        if min(sigma) < 0:
-            raise ValueError("sample_std_m must be nonnegative")
-        local = _sample_parameters(params, channels, "channel_jitter_s")
-        shared = params.get("shared_jitter_s", 0.)
-        if min(local) < 0 or ("shared_jitter_s" in params and (
-                "sample_times_s" not in params or type(shared) not in (float, int)
-                or not 0 <= shared < np.inf)):
-            raise ValueError("use nonnegative shared_jitter_s and channel_jitter_s with sample_times_s")
-        rho = params.get("jitter_correlation", 0.)
-        if "jitter_correlation" in params and (
-                type(rho) not in (float, int) or not -1 <= rho <= 1 or
-                not {"shared_jitter_s", "channel_jitter_s"}.intersection(params)):
-            raise ValueError("jitter_correlation needs jitter amplitudes and a value in [-1,1]")
-        windows = params.get("exposure_windows_s", ringdown["windows_s"])
-        cutoff = params.get("lowpass_Hz")
-        if "lowpass_Hz" in params and ("sample_times_s" not in params or
-                                       type(cutoff) not in (float, int) or not 0 < cutoff < np.inf):
-            raise ValueError("use positive finite lowpass_Hz with sample_times_s")
-        scale = params["frequency_scale"]
-        if type(scale) not in (float, int) or not 0 < scale < np.inf:
-            raise ValueError("use positive finite frequency_scale")
-        changed = _history(hz*scale, windows, params["damping_ratio"])
-        if len(changed) != len(time):
-            raise ValueError("exposure_windows_s must retain the nominal window count")
-        if "sample_times_s" in params:
-            grid = _sampling_grid(windows, params["sample_times_s"])
-        # Preserve physical initial velocities, using nominal v/omega coordinates.
-        changed[:, :, 1] /= scale
-        delta = changed-time
-        by_offset, residuals = {}, {}
-        clocks = list(zip(offsets, drift, local))
-        for skew, ppm, independent in set(clocks):
-            weighted = delta
-            if "sample_times_s" in params:
-                if shared or independent:
-                    t = np.asarray(params["sample_times_s"], float)
-                    span = shared+independent
-                    if (t[0]*(1+ppm*1.e-6)+skew < span or
-                            np.min(np.diff(t))*(1+ppm*1.e-6) <= 2*span):
-                        raise ValueError("jitter needs time after release and separated samples")
-                measured, terms = _sample_moments(hz, scale, params["damping_ratio"], grid,
-                                                  cutoff, skew, ppm, shared, independent)
-                residuals[skew, ppm, independent] = terms
-                weighted = measured-time
-            if temporal is not None:
-                raw = solve_triangular(temporal, weighted.reshape(len(time), -1), lower=True)
-                weighted = raw.reshape(delta.shape)
-            if baseline is not None:
-                weighted = _remove_baseline(weighted, baseline[0])
-            by_offset[skew, ppm, independent] = weighted
-        adc = None
-        if "sample_std_m" in params or shared or any(local):
-            transitions = np.power(float(rho), np.diff(grid[2])) if rho else None
-            adc = sigma, grid[1], [residuals[key] for key in clocks], transitions
-        changes[label] = delta, [by_offset[key] for key in clocks], adc
+        if not isinstance(params, dict):
+            raise ValueError("parameter_cases need named objects")
+        trials = [params]
+        if "trigger_s" in params:
+            base = params.copy()
+            trigger = base.pop("trigger_s")
+            if ("sample_times_s" not in base or not isinstance(trigger, dict)
+                    or set(trigger) != {"sample", "open", "close"}
+                    or any(type(v) not in (int, float) or not np.isfinite(v) for v in trigger.values())):
+                raise ValueError("trigger_s needs finite sample, open and close with sample_times_s")
+            windows = np.asarray(base.get("exposure_windows_s", ringdown["windows_s"]), float)
+            if windows.shape != (len(time), 2):
+                raise ValueError("trigger_s needs one exposure per nominal window")
+            skew = _sample_parameters(base, channels, "sample_skew_s")
+            trials = []
+            for sign in (-1., 1.):
+                edges = windows+sign*np.array([trigger["open"], trigger["close"]])
+                offsets = {k: v+sign*trigger["sample"] for k, v in zip(channels, skew)}
+                trials.append(dict(base, exposure_windows_s=edges, sample_skew_s=offsets))
+        changes[label] = [_conditional_change(p, ringdown, hz, time, temporal, baseline, channels)
+                          for p in trials]
     return changes
+
+
+def _conditional_change(params, ringdown, hz, time, temporal, baseline, channels):
+    optional = {"sample_times_s", "lowpass_Hz", "sample_skew_s", "sample_drift_ppm",
+                "sample_std_m", "shared_jitter_s", "channel_jitter_s", "jitter_correlation",
+                "exposure_windows_s"}
+    if not isinstance(params, dict) or set(params)-optional != {"frequency_scale", "damping_ratio"}:
+        raise ValueError("parameter_cases need frequency_scale and damping_ratio")
+    offsets = _sample_parameters(params, channels, "sample_skew_s")
+    drift = _sample_parameters(params, channels, "sample_drift_ppm")
+    sigma = _sample_parameters(params, channels, "sample_std_m")
+    if min(sigma) < 0:
+        raise ValueError("sample_std_m must be nonnegative")
+    local = _sample_parameters(params, channels, "channel_jitter_s")
+    shared = params.get("shared_jitter_s", 0.)
+    if min(local) < 0 or ("shared_jitter_s" in params and (
+            "sample_times_s" not in params or type(shared) not in (float, int)
+            or not 0 <= shared < np.inf)):
+        raise ValueError("use nonnegative shared_jitter_s and channel_jitter_s with sample_times_s")
+    rho = params.get("jitter_correlation", 0.)
+    if "jitter_correlation" in params and (
+            type(rho) not in (float, int) or not -1 <= rho <= 1 or
+            not {"shared_jitter_s", "channel_jitter_s"}.intersection(params)):
+        raise ValueError("jitter_correlation needs jitter amplitudes and a value in [-1,1]")
+    windows = params.get("exposure_windows_s", ringdown["windows_s"])
+    cutoff = params.get("lowpass_Hz")
+    if "lowpass_Hz" in params and ("sample_times_s" not in params or
+                                   type(cutoff) not in (float, int) or not 0 < cutoff < np.inf):
+        raise ValueError("use positive finite lowpass_Hz with sample_times_s")
+    scale = params["frequency_scale"]
+    if type(scale) not in (float, int) or not 0 < scale < np.inf:
+        raise ValueError("use positive finite frequency_scale")
+    changed = _history(hz*scale, windows, params["damping_ratio"])
+    if len(changed) != len(time):
+        raise ValueError("exposure_windows_s must retain the nominal window count")
+    if "sample_times_s" in params:
+        grid = _sampling_grid(windows, params["sample_times_s"])
+    # Preserve physical initial velocities, using nominal v/omega coordinates.
+    changed[:, :, 1] /= scale
+    delta = changed-time
+    by_offset, residuals = {}, {}
+    clocks = list(zip(offsets, drift, local))
+    for skew, ppm, independent in set(clocks):
+        weighted = delta
+        if "sample_times_s" in params:
+            if shared or independent:
+                t = np.asarray(params["sample_times_s"], float)
+                span = shared+independent
+                if (t[0]*(1+ppm*1.e-6)+skew < span or
+                        np.min(np.diff(t))*(1+ppm*1.e-6) <= 2*span):
+                    raise ValueError("jitter needs time after release and separated samples")
+            measured, terms = _sample_moments(hz, scale, params["damping_ratio"], grid,
+                                              cutoff, skew, ppm, shared, independent)
+            residuals[skew, ppm, independent] = terms
+            weighted = measured-time
+        if temporal is not None:
+            raw = solve_triangular(temporal, weighted.reshape(len(time), -1), lower=True)
+            weighted = raw.reshape(delta.shape)
+        if baseline is not None:
+            weighted = _remove_baseline(weighted, baseline[0])
+        by_offset[skew, ppm, independent] = weighted
+    adc = None
+    if "sample_std_m" in params or shared or any(local):
+        transitions = np.power(float(rho), np.diff(grid[2])) if rho else None
+        adc = sigma, grid[1], [residuals[key] for key in clocks], transitions
+    return delta, [by_offset[key] for key in clocks], adc
 
 
 def _clock_gram(effect, transitions):
@@ -298,12 +322,19 @@ def _bias(changes, channels, time, projection, ids, lower, estimator, target, ot
           ratio, temporal, baseline):
     sensitivity = None
     result = {}
-    for label, (delta, weighted, adc) in changes.items():
-        delta = delta[:, target]
-        # Assemble each physical channel before whitening mixes distinct clocks.
-        raw = np.stack([weighted[i]*projection[:, i, None] for i in ids])
-        white = solve_triangular(lower, raw.reshape(len(ids), -1), lower=True)
-        change = white.reshape(raw.shape).swapaxes(0, 1)
+    for label, trials in changes.items():
+        effects = []
+        measurements = []
+        delta = 0.
+        for physical, weighted, adc in trials:
+            delta += physical[:, target]/len(trials)
+            # Assemble each physical channel before whitening mixes distinct clocks.
+            raw = np.stack([weighted[i]*projection[:, i, None] for i in ids])
+            white = solve_triangular(lower, raw.reshape(len(ids), -1), lower=True)
+            effects.append(white.reshape(raw.shape).swapaxes(0, 1))
+            if adc is not None:
+                measurements.append(adc)
+        change = effects[0] if len(effects) == 1 else .5*(effects[0]+effects[1])
         diff = change[:, :, target]
         bias = estimator @ diff.reshape(estimator.shape[1], -1)
         peak = {}
@@ -315,7 +346,8 @@ def _bias(changes, channels, time, projection, ids, lower, estimator, target, ot
             peak[name] = float(np.linalg.norm(error, axis=1).max())
         result[label] = dict(initial_bias_gain=float(np.linalg.norm(bias, ord=2)),
                              peak_error_per_sqrt_kg=peak)
-        if adc is not None:
+        gram = None
+        if measurements:
             if sensitivity is None:
                 # Adjoint of baseline removal, temporal and channel whitening.
                 jac = estimator.T.reshape(len(time), len(ids), -1)
@@ -324,20 +356,32 @@ def _bias(changes, channels, time, projection, ids, lower, estimator, target, ot
                 if temporal is not None:
                     jac = solve_triangular(temporal.T, jac.reshape(len(time), -1)).reshape(jac.shape)
                 sensitivity = np.linalg.solve(lower.T, jac)
-            sigma, weights, residuals, transitions = adc
             variance = 0.
-            for j, i in enumerate(ids):
-                if sigma[i]:
-                    variance += np.sum((sigma[i]*(weights.T @ sensitivity[:, j]))**2)
+            for sigma, weights, residuals, transitions in measurements:
+                for j, i in enumerate(ids):
+                    if sigma[i]:
+                        variance += np.sum((sigma[i]*(weights.T @ sensitivity[:, j]))**2)/len(trials)
+                if any(r is not None for r in residuals):
+                    part = _jitter_gram(ids, sensitivity, weights, residuals, projection, target, other,
+                                        ratio, transitions)/len(trials)
+                    gram = part if gram is None else gram+part
             result[label]["adc_rms_m_sqrt_kg"] = float(np.sqrt(variance))
         if ratio is not None:
             # The same physical change affects omitted modes too.
             shifted = leakage + estimator @ change[:, :, other].reshape(estimator.shape[1], -1)
             joint = np.column_stack((bias, ratio*shifted))
             gain = float(np.linalg.norm(joint, ord=2))
-            if adc is not None and any(r is not None for r in residuals):
-                gram = _jitter_gram(ids, sensitivity, weights, residuals, projection, target, other,
-                                    ratio, transitions)
+            if len(effects) == 2:
+                # Between-trigger covariance is the squared half-difference
+                # of conditional maps for the same initial state.
+                diff = .5*(effects[1]-effects[0])
+                diff[:, :, other] *= ratio
+                ordered = diff[:, :, np.r_[target, other]]
+                trigger = estimator @ ordered.reshape(estimator.shape[1], -1)
+                result[label]["trigger_gain"] = float(np.linalg.norm(trigger, ord=2))
+                part = trigger.T @ trigger
+                gram = part if gram is None else gram+part
+            if gram is not None:
                 result[label]["mean_joint_gain"] = gain
                 result[label]["jitter_gain"] = float(np.sqrt(np.linalg.eigvalsh(gram)[-1]))
                 gain = float(np.sqrt(np.linalg.eigvalsh(joint.T @ joint + gram)[-1]))
@@ -468,7 +512,7 @@ def solve(*, model, channels, layouts, target, cluster_Hz, rank_rtol, tolerance_
     elif redundancy is not None and redundancy.get("max_joint_gain") is not None:
         raise ValueError("max_joint_gain requires omitted_ratio")
     changes = _changes(parameter_cases, ringdown, hz, time, temporal, baseline, channels)
-    if omitted_ratio is None and any("shared_jitter_s" in p or "channel_jitter_s" in p
+    if omitted_ratio is None and any({"shared_jitter_s", "channel_jitter_s", "trigger_s"}.intersection(p)
                                      for p in (parameter_cases or {}).values()):
         raise ValueError("jitter needs omitted_ratio for joint RMS gain")
     budget = state_budget_m_sqrt_kg

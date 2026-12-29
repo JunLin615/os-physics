@@ -494,3 +494,45 @@ class ModalDesign(unittest.TestCase):
             expected = np.einsum("sik,st,til->kl", effect, corr, effect)
             actual = _clock_gram(effect.copy(), rho**np.diff(used))
             np.testing.assert_allclose(actual, expected)
+
+    def test_trigger_joint_averages_by_direct_paths(self):
+        from scipy.linalg import expm
+        from itertools import product
+        t = np.array([.005, .017, .029, .041])
+        windows = np.column_stack((t[:-1]+.002, t[1:]-.003))
+        trigger = dict(sample=.0009, open=.001, close=-.0002)
+        settings = dict(frequency_scale=1., damping_ratio=.02, sample_times_s=t.tolist(),
+                        shared_jitter_s=.001, jitter_correlation=.4, trigger_s=trigger,
+                        sample_std_m={"x": 1., "y": 2.})
+        data = dict(self.data, layouts=dict(pair=["x", "y"]), omitted_ratio=.4,
+                    parameter_cases=dict(trial=settings),
+                    ringdown=dict(windows_s=windows.tolist(), damping_ratio=.02))
+        row = run(data, "modal_design")["layouts"]["pair"]["parameter_bias"]["trial"]
+        # The two shear coordinates see the same time map. Enumerate all
+        # trigger and clock signs on one coordinate, including shifted edges.
+        matrix = np.sqrt(4000)*np.array([[0., 1.], [-1., -.04]])
+        nominal = np.array([np.linalg.solve(matrix, expm(matrix*b)-expm(matrix*a))[0]/(b-a)
+                            for a, b in windows])
+        estimator = np.linalg.pinv(nominal)
+        gram = np.zeros((2, 2))
+        contrast = np.zeros((2, 2))
+        adc = 0.
+        for sign in (-1., 1.):
+            midpoint = windows.mean(axis=1)+sign*.0004
+            fraction = (midpoint-t[:-1])/np.diff(t)
+            weights = (1-fraction[:, None])*np.eye(4)[:-1]+fraction[:, None]*np.eye(4)[1:]
+            adc += .5*20*(1.+4.)*np.linalg.norm(estimator @ weights)**2
+            for signs in product((-1., 1.), repeat=len(t)):
+                p = .25*np.prod((1+.4*np.array(signs[:-1])*signs[1:])/2)
+                instants = t+.0009*sign+.001*np.array(signs)
+                values = np.array([expm(matrix*s)[0] for s in instants])
+                error = estimator @ weights @ values-np.eye(2)
+                contrast += p*sign*error
+                gram += p*(error.T @ error)
+        self.assertAlmostEqual(row["joint_gain"], np.sqrt(np.linalg.eigvalsh(gram)[-1]))
+        self.assertAlmostEqual(row["trigger_gain"], np.linalg.norm(contrast, 2))
+        self.assertAlmostEqual(row["adc_rms_m_sqrt_kg"], np.sqrt(adc))
+        for bad in ({}, dict(trigger, open=.02), dict(trigger, sample=True)):
+            settings["trigger_s"] = bad
+            with self.assertRaises(ValueError):
+                run(data, "modal_design")
