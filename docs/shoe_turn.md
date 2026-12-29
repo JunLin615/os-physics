@@ -187,3 +187,22 @@ keep completed holds. No mesh convergence or measurement is implied.
 | 8 | upper | −5.20748 | 1.431 / 0.401 |
 | 27 | lower | −0.93456 | 1.102 / 0.306 |
 | 27 | upper | −2.51056 | 1.522 / 0.436 |
+
+### Time above 320 K / 超温时长
+
+In the repeated bath command above inspect switch.reference entries under
+each root. hot_duration.duration_s brackets time with any node above 320 K
+on the degree-seven DOP853 interpolant. On each accepted step, recover
+Bernstein coefficients at eight cosine-spaced samples. A channel with all
+coefficients above the threshold proves a hot interval. If all channels
+stay below or equal, discard it. Otherwise bisect to depth 20 or retain
+ambiguity inside the coefficient guard. The 1e-10 K guard is illustrative.
+The bracket assumes exact arithmetic with coefficients inside that guard.
+It excludes ODE and spatial errors. Sampled crossings can miss two events.
+
+换浴命令中每个初根的 switch.reference 按段给出任一节点超过 320 K 的
+时长区间。每个 DOP853 步用八个余弦分布点重建七次 Bernstein 系数，
+按凸包判定，跨阈值的区间二分至 20 层，保留未解时长。假定精确运算且
+系数误差在示例 1e−10 K 余量内，未保证舍入、时间或空间离散误差。
+可独立调用 os_physics.polynomial_exposure.exposure，输入分段多项式
+向量函数与分段时间，重叠超温只计一次。

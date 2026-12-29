@@ -5,6 +5,8 @@ import json
 import numpy as np
 from scipy.optimize import brentq, root
 
+from os_physics.polynomial_exposure import exposure
+
 from .shoe_face import equations, study
 from .shoe_face_rates import integrate
 from .shoe_tree import FAILURES
@@ -81,6 +83,7 @@ def compare(initial_K, fraction, subdivisions=(1, 4, 16), samples=128, rtol=1e-7
                 t = brentq(lambda t: np.max(sol(t)[:-1])-20., times[i], times[i+1])
                 hold["crossings"].append(dict(local_s=t, entering=bool(hot[i+1])))
             hold.update(excursion(values[:, 0], hold["bath_K"], values[:, 1:]))
+            hold["hot_duration"] = exposure(sol.ts, lambda t: sol(t)[:-1]+300, 7, 320., guard=1e-10)
     except FAILURES as exc:
         report["crossings_unresolved"] = str(exc)
     for n in subdivisions:
