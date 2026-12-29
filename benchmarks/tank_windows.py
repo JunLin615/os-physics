@@ -45,7 +45,8 @@ def paired_clock(histories, delays_s, bias_W, radius, gap_s, *, resets, jump_W, 
                   gap_s, resets, jump_W, skew_s, period_ppm, reset_s)
 
 
-def _joint(histories, delays, bias_W, radius, gap_s, resets, jump_W, skew_s, period_ppm, reset_s):
+def _joint(histories, delays, bias_W, radius, gap_s, resets, jump_W, skew_s, period_ppm, reset_s,
+           *, minimize_period=False):
     if period_ppm is not None and not 0 <= period_ppm < np.inf:
         raise ValueError("need a finite nonnegative period excess")
     if not 0 <= reset_s < np.inf:
@@ -108,6 +109,15 @@ def _joint(histories, delays, bias_W, radius, gap_s, resets, jump_W, skew_s, per
     for i in range(len(delays)):
         endpoint[2*i,i*n], endpoint[2*i+1,(i+1)*n-1] = -1., 1.
     endpoint[:,-1] = -1.
+    objective_limit = max(delays)
+    rhs = np.zeros(len(endpoint))
+    if minimize_period:
+        # Replace the maximum offset epigraph by a maximum excess period.
+        # Individual offset bounds remain in each split's variable bounds.
+        endpoint = np.pad(increments, ((0, 0), (0, count+1)))
+        endpoint[:, -1] = -1.
+        rhs = pauses.ravel()
+        objective_limit = min(gap_s, 2*max(delays))
     best, minimum = None, np.inf
     for splits in product(range(n+1), repeat=len(delays)):
         # Each clock can change sign once, at a different reading.
@@ -122,7 +132,7 @@ def _joint(histories, delays, bias_W, radius, gap_s, resets, jump_W, skew_s, per
         bounds.extend([(-bias_W, bias_W)]*count)
         lhs = np.pad(np.vstack((matrix, -matrix, order)), ((0,0),(0,1)))
         result = linprog(np.r_[np.zeros(width+count),1.], np.vstack((lhs, endpoint)),
-                         np.r_[limits,np.zeros(len(endpoint))], bounds=bounds+[(0.,max(delays))],
+                         np.r_[limits, rhs], bounds=bounds+[(0., objective_limit)],
                          options={"primal_feasibility_tolerance": 1e-10})
         if result.status == 2:
             continue
@@ -131,7 +141,9 @@ def _joint(histories, delays, bias_W, radius, gap_s, resets, jump_W, skew_s, per
         times = result.x[:width].reshape(len(delays), n)
         zeros, bound = result.x[width:-1], result.x[-1]
         excess = np.diff(times, axis=1)-pauses
-        if (np.any(excess < -1e-9) or np.max(abs(times)) > bound+1e-9
+        shift_bound = np.max(abs(times)) if minimize_period else bound
+        if (np.any(excess < -1e-9) or np.max(abs(times)) > shift_bound+1e-9
+                or (minimize_period and np.any(excess > bound+1e-9))
                 or (period_ppm is not None and np.any(excess > period_ppm*1e-6+1e-9))
                 or np.any(times[:,-1]-times[:,0] > gap_s+1e-9)
                 or np.any(np.max(abs(times), axis=1) > np.array(delays)+1e-9)
@@ -153,8 +165,10 @@ def _joint(histories, delays, bias_W, radius, gap_s, resets, jump_W, skew_s, per
             offsets = (dict(zero_W=float(z[0])) if size == 1
                        else dict(resets=list(resets[key]), zeros_W=z.tolist()))
             rows[key] = dict(shifts_s=shifts.tolist(), **offsets,
-                             averages_W=mean.tolist(), required_s=float(bound))
-            if period_ppm is not None or reset_s:
+                             averages_W=mean.tolist(), required_s=float(shift_bound))
+            if minimize_period:
+                rows[key]["minimum_period_ppm"] = float(bound*1e6)
+            if period_ppm is not None or reset_s or minimize_period:
                 row = j if skew_s is not None else 0
                 rows[key]["reset_pauses_s"] = pauses[row].tolist()
                 rows[key]["period_excess_s"] = excess[row].tolist()
