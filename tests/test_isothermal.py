@@ -45,3 +45,22 @@ class Equal(unittest.TestCase):
         a,b = result["metadata"]["probe"]
         self.assertEqual(result["temperature_K"][a], result["temperature_K"][b])
         self.assertAlmostEqual(result["temperature_K"][a]-273.15, 17.28131428)
+
+    def test_link_cut(self):
+        plane = dict(origin_m=[.0005,0,0], normal=[1,0,0], side="plus")
+        self.case["heat_sections"] = dict(forward=plane, back=dict(plane, normal=[-1,0,0]),
+                                          outside=dict(plane, origin_m=[0,0,.0005], normal=[0,0,1]))
+        result = solve(self.case)
+        for key, sign in (("forward", -1), ("back", 1)):
+            report = result["heat_sections"][key]
+            self.assertAlmostEqual(report["nodal_cut_W"], sign*.375)
+            self.assertAlmostEqual(report["isothermal_cut_W"][0], sign*.375)
+            self.assertAlmostEqual(report["bulk_plus_isothermal_W"], sign*.75)
+        self.assertEqual(result["heat_sections"]["outside"]["isothermal_cut_W"], [0])
+        self.case.update(times_s=[0,.001,.003], initial_K=[300]*4, capacity_J_m3K=[1e6],
+                         snapshot_indices=[0,1,2], power_scale=[1,0])
+        initial, hot, cold = [step["heat_sections"]["forward"] for step in solve(self.case)["snapshots"]]
+        self.assertIsNone(initial["bulk_plus_isothermal_W"])
+        self.assertIsNone(initial["isothermal_cut_W"])
+        self.assertAlmostEqual(hot["isothermal_cut_W"][0], -.375)
+        self.assertAlmostEqual(cold["isothermal_cut_W"][0], 0.)
