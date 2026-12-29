@@ -108,3 +108,61 @@ interface exchange. No interface heat capacity or measured properties.
 计作外部散热。机械约束仍须各自给定，无机械绑定、压强反馈或界面储热。
 算例两侧采用 2×2 和 3×3 网格，三段热阻各为 10 K/W，1 W 时依次为
 330、320、310、300 K。数据为合成，另核对瞬态热源侧储能和界面传热。
+
+## Independent baths / 独立热浴
+
+Optional `thermal_baths` entries take outward exterior triangle `faces`,
+constant positive `h_W_m2K` and positive `bath_K` (scalar or one value per
+transient interval). No triangle may repeat across interfaces and baths.
+Use `fixed_K: {}` for bath-only anchoring. For each triangle of area A,
+integrate outward flux h(T−bath_K) with matrix hA(I+11ᵀ)/12. This is
+independent of mechanical springs and pressure. Final `thermal_baths`
+rows give area_m2, bath_K and signed extraction heat_W. Nodal sink_W
+reports fixed-temperature reactions only. Interval bath_J in input order
+is already included in total sink_J. An analytical unit cube with k=1,
+baths 300 and 310 K and h=2 and 1 on opposite x faces gives T=302+4x K
+and 4 W into the cold bath (test_baths.py).
+
+可选 thermal_baths 逐片指定外向表面三角形 faces、正面热导 h_W_m2K 和正温度
+bath_K（常数或每时段一个值）。与热界面间不得重复用面。仅由热浴定温时
+传空 fixed_K。按上式对线性温度积分，与支承刚度、压力独立。输出各片面积、
+末时段浴温和带符号散热功率，正值流出实体。sink_W 只含恒温节点反力，
+时段总散热 sink_J 已含按输入顺序的 bath_J。单位立方体两侧串联热阻
+0.5+1+1 K/W，温差 10 K 时向冷浴散热 4 W。
+
+After the [spatial study](spatial_budget.md) setup with read-only Photonics
+927c434ccde92c9e6d19a51ff88529258ddf7140, run
+
+按[空间误差研究](spatial_budget.md)配置上述只读 Photonics 提交后运行
+
+```sh
+python benchmarks/bath_tilt.py
+python benchmarks/bath_tilt.py --emit 0 | os-physics - --fields thermal_baths,balance_W
+```
+
+Same synthetic s=8 footprint and n=4 mirrored mesh, quadratic mechanics,
+bench frame and 15 entrance gauges as support_loads.py. Replace the fixed
+root thermostat with a 300 K bath at h=1e9 W/(m² K). Add a separate bath on
+the 0.2 µm backing. Both areas are 8e−14 m². Root stiffness is 1.3e17 N/m³.
+Backing normal and tangent columns are multiples of that value.
+
+沿用同一合成光斑、网格、二阶力学及 bench 系入口面 15 个测点。端面改为
+300 K 有限热导热浴，背带另设热浴。法向与切向刚度列为端面刚度的倍数。
+
+| normal 法 | tangent 切 | backing h W/(m² K) | bath K | peak K | tilt y µrad |
+|--:|--:|--:|--:|--:|--:|
+|1|1|1e9|300|368.356|−14.711|
+|10|1|1e9|300|368.356|−6.285|
+|1|10|1e9|300|368.356|−21.857|
+|1|1|1e8|300|382.349|−2.577|
+|1|1|1e9|305|371.329|−12.288|
+|1|10|1e8|300|382.349|−19.682|
+
+Full coverage, 1.402383858 mW mapped, absolute balance below 7e−16 W.
+At equal stiffness the weaker backing heat path raises peak temperature
+yet reduces tilt magnitude. Stiffness effects depend on heat transfer.
+These are discrete sensitivities without measured properties or a sign bound.
+
+全部覆盖，映射功率 1.402383858 mW，平衡差绝对值小于 7e−16 W。等刚度下
+背带热漏减小时峰温更高，倾角绝对值反而更小。刚度效应取决于热路。
+仅为离散灵敏度，无实测参数和符号误差界。

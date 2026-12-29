@@ -46,11 +46,8 @@ def _boundary(n, fixed_K):
     return T, free
 
 
-def _interfaces(x, cells, frame, interfaces):
-    """Build sparse temperature jump operators at common-face quadrature points."""
+def _patch_reader(x, cells):
     from itertools import combinations
-    from scipy.sparse import coo_matrix
-    from . import overlap
 
     tips = {}
     for cell in cells:
@@ -72,6 +69,34 @@ def _interfaces(x, cells, frame, interfaces):
                 raise ValueError("wind interface faces outward")
         nodes, ids = np.unique(faces, return_inverse=True)
         return dict(nodes_m=x[nodes], triangles=ids.reshape(-1,3)), faces
+
+    return patch
+
+
+def _bath(x, patch, count, faces, h_W_m2K, bath_K):
+    """Consistent triangle mass matrix for h(T - bath_K)."""
+    _, ids = patch(faces)
+    h = float(h_W_m2K)
+    temp = np.asarray(bath_K, float)
+    if temp.ndim == 0:
+        temp = np.full(count, float(temp))
+    if not 0 < h < np.inf or temp.shape != (count,) or not (
+            np.isfinite(temp).all() and np.all(temp > 0)):
+        raise ValueError("give positive h_W_m2K and positive bath_K constant or per interval")
+    a, b, c = x[ids].transpose(1, 0, 2)
+    areas = np.linalg.norm(np.cross(b-a, c-a), axis=1)/2
+    blocks = (h*areas[:, None, None]/12)*(1 + np.eye(3))
+    operator = _sparse.matrix(ids, blocks, len(x))
+    weights = np.asarray(operator.sum(axis=1)).ravel()
+    return operator, weights, temp, float(areas.sum())
+
+
+def _interfaces(x, cells, frame, interfaces, patch=None):
+    """Build sparse temperature jump operators at common-face quadrature points."""
+    from scipy.sparse import coo_matrix
+    from . import overlap
+    if patch is None:
+        patch = _patch_reader(x, cells)
 
     def build(a, b, h_W_m2K, tolerance_m=1e-10):
         if not 0 < h_W_m2K < np.inf:
@@ -103,7 +128,8 @@ def _interfaces(x, cells, frame, interfaces):
 
 def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
           reference_K, observe, tolerance_m=1e-9, times_s=None, initial_K=None,
-          capacity_J_m3K=None, power_scale=None, pose_indices=None, thermal_interfaces=()):
+          capacity_J_m3K=None, power_scale=None, pose_indices=None, thermal_interfaces=(),
+          thermal_baths=()):
     """Isotropic per-material conduction with prescribed nodal temperatures."""
     x = np.asarray(structure["nodes_m"], float)
     n = len(x)
@@ -122,7 +148,20 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
         if np.count_nonzero(np.isin(cells, face).sum(axis=1)==3) != 1:
             raise ValueError("absorption requires exterior triangles")
     H, operators, cap = _conduction(x, cells, structure["material_ids"], k, times_s, capacity_J_m3K)
-    interfaces = _interfaces(x, cells, structure["frame"], thermal_interfaces) if thermal_interfaces else []
+    patch = _patch_reader(x, cells) if thermal_interfaces or thermal_baths else None
+    interfaces = _interfaces(x, cells, structure["frame"], thermal_interfaces, patch) if thermal_interfaces else []
+    baths = []
+    for spec in thermal_baths:
+        B, weights, temp, area = _bath(x, patch, 1 if times_s is None else len(times_s)-1, **spec)
+        H = H + B
+        baths.append((weights, temp, area))
+
+    def bath_load(i):
+        return sum(w*t[i] for w, t, _ in baths)
+
+    def bath_flow(i):
+        return [float(w @ (T-t[i])) for w, t, _ in baths]
+
     for B, conductance, _ in interfaces:
         H = H + B.T @ diags(conductance) @ B
     T, free = _boundary(n, fixed_K)
@@ -145,9 +184,9 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             raise ValueError("provide times_s for transient assembly inputs")
         if free.any():
             direct = _sparse.factor(A, "provide a thermal reference for each connected body")
-            T[free] = direct((q - H @ T)[free])
-        sink = q - H @ T
-        balance = sink[~free].sum()-projection["total_W"]
+            T[free] = direct((q + bath_load(0) - H @ T)[free])
+        sink = q + bath_load(0) - H @ T
+        balance = sink[~free].sum()+sum(bath_flow(0))-projection["total_W"]
     else:
         times = np.asarray(times_s, float)
         if (times.ndim != 1 or len(times)<2 or not np.isfinite(times).all()
@@ -170,10 +209,10 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
         temperatures = [T.tolist()]
         audit = []
         last_dt = None
-        for dt, factor in zip(np.diff(times), scale):
+        for i, (dt, factor) in enumerate(zip(np.diff(times), scale)):
             # Solve increments to avoid subtracting large absolute storage terms.
             previous = T.copy()
-            applied = factor*q
+            applied = factor*q + bath_load(i)
             if free.any():
                 if last_dt != dt:
                     direct = _sparse.factor(A + diags(cap[free]/dt), "check capacity and step scaling")
@@ -184,10 +223,14 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             change = cap*(T-previous)
             sink = applied - H @ T - change/dt
             supplied = factor*projection["total_W"]
-            balance = sink[~free].sum() + change.sum()/dt - supplied
+            flows = bath_flow(i)
+            extraction = sink[~free].sum() + sum(flows)
+            balance = extraction + change.sum()/dt - supplied
             audit.append(dict(input_J=float(dt*supplied), stored_J=float(change.sum()),
-                              sink_J=float(dt*sink[~free].sum()), imbalance_J=float(-balance*dt),
+                              sink_J=float(dt*extraction), imbalance_J=float(-balance*dt),
                               residual_W=float(max(abs(sink[free]), default=0))))
+            if baths:
+                audit[-1]["bath_J"] = [float(dt*f) for f in flows]
             if interfaces:
                 audit[-1]["interface_J"] = [float(dt*g @ (B @ T)) for B, g, _ in interfaces]
             temperatures.append(T.tolist())
@@ -202,6 +245,10 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             dict(index=i, time_s=float(times[i]),
                  pose=pose if i == len(times)-1 else mechanical(np.asarray(temperatures[i]))[1])
             for i in indices]
+    if baths:
+        history["thermal_baths"] = [
+            dict(area_m2=area, heat_W=flow, bath_K=float(t[-1]))
+            for (_, t, area), flow in zip(baths, bath_flow(-1))]
     if interfaces:
         history["thermal_interfaces"] = [
             dict(summary, heat_W=float(g @ (B @ T)), max_jump_K=float(np.max(abs(B @ T))))
