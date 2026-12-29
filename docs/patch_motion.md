@@ -354,3 +354,28 @@ would give 1 and 0. Reproduce with
 按灵敏度加权的面均值。二次模式略去零权面。三次积分覆盖应变平方乘线性增益。
 单位方片上 x 按米取数，位移 x² 微米，增益 x，末时刻均值 4/3 微应变，
 空间标准差 √2/3 微应变。仅插值顶点则为 1 和 0。
+
+### Solid to gauge / 从实体到应变测区
+
+```sh
+python -m benchmarks.solid_gauge | os-physics --analysis patch_strain - --fields mean_strain,spatial_std
+```
+
+Call os_physics.patch_motion.solid_surface with the fixed undeformed solid
+nodes, selected outward triangles, frame and solid result snapshots. It
+renumbers vertices and matches P2 edges by endpoint pair for each state.
+The caller must preserve vertex identities across states. This example
+uses two static states and assumes a linear temperature ramp over 1 s.
+On a 10 mm cube with compatible symmetry constraints, the final rise
+is 1000 z K (z in metres). Free y strain is 0.02 z. Linear gain rising
+from zero at 3 mm to one at 9 mm puts the weighted mean height at 7 mm
+and its standard deviation at √2 mm. Thus final spatial spread is 28.284
+microstrain and window mean 70 microstrain. Two bricks per axis with
+P1 give only 61.286 microstrain. The thermal ramp is prescribed.
+
+传入未变形实体节点、选定的外向三角面、坐标系和各时刻结构结果，solid_surface
+自动重编号，每帧按端点配对二次边。调用者须保证各帧顶点身份不变。10 mm 方块
+采用相容对称约束，两静态解间假设 1 秒线性升温，末温升为 1000 z K（z 以米计），
+自由 y 应变为 0.02 z。增益从 3 mm 的零线性升至 9 mm 的一，加权高度均值 7 mm，
+标准差 √2 mm。末时刻空间标准差 28.284 微应变，整窗均值 70 微应变。
+每轴两格的线性四面体仅给 61.286 微应变。温场为指定输入。
