@@ -70,3 +70,36 @@ class Sampling(unittest.TestCase):
             self.spec["sampling"]["average_counts"] = counts
             with self.assertRaises(ValueError):
                 solve(self.case)
+
+    def test_jitter_by_gaussian_quadrature(self):
+        sigma = [4.e-4, 1.e-4, 2.e-4]
+        self.spec["sampling"].update(jitter_std_s=sigma, average_counts=[2])
+        out = solve(self.case)["sampling"]
+        x, w = np.polynomial.hermite.hermgauss(10)
+        t = np.stack(np.meshgrid(*[s*x*np.sqrt(2) for s in sigma])).reshape(3, -1)
+        prob = np.prod(np.meshgrid(w, w, w), axis=0).ravel()/np.pi**1.5
+        instant = np.zeros((2, 2))
+        delayed = np.zeros_like(instant)
+        for f, df in zip((80, 100, 125), (10, 22.5, 12.5)):
+            omega = 2j*np.pi*f
+            avg = np.expm1(.002*omega)/(.002*omega)
+            a = np.exp(omega*(t[0]+t[1]))
+            b = np.exp(omega*(t[0]+t[2]+np.array([[0.], [.0025]])))
+            for source in (a+.8j*b, -.6*b):
+                z = avg*source*1e-7
+                instant += df*((z*prob) @ z.conj().T).real
+                mu = z @ prob
+                delayed += df*(np.outer(mu, mu.conj())*np.exp(omega/200)).real
+        np.testing.assert_allclose(out["lag_covariance_rad2"], [delayed.T, instant, delayed])
+        np.testing.assert_allclose(np.square(out["averages"][0]["mean_rms_rad"]),
+                                   np.diag(instant+delayed)/2)
+
+    def test_shared_trigger(self):
+        self.spec["sampling"]["jitter_std_s"] = [1.e-3, 0., 0.]
+        out = solve(self.case)
+        np.testing.assert_allclose(out["sampling"]["lag_covariance_rad2"][1],
+                                   out["linear_covariance_rad2"])
+        for bad in ([-1., 0., 0.], [1., 0.], [0., 0., np.inf]):
+            self.spec["sampling"]["jitter_std_s"] = bad
+            with self.assertRaises(ValueError):
+                solve(self.case)
