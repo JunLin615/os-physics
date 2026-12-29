@@ -625,3 +625,60 @@ attempts 按原顺序保留每次尝试及失效状态。training 按训练阈�
 预测 +18.7302 和 −13.4304 J。长时偏漏掉两段各 1.5 g，留出误差 1.06066 g，
 超过假设的 30 mg。短时偏通过，两倍局部标准差下合计范围 +9.313 到
 +28.148 J。无实测。
+
+### Final validation and mixed inventory / 最终验证与混合存液量
+
+```sh
+python -m benchmarks.tank_validation | os-physics --analysis calorimetry - --fields mass_balance/fit/validated/indices,mass_balance/fit/attempts/0/test_rmse_kg,mass_balance/tank
+PYTHONPATH=.:tests python -m unittest test_tank_validation
+```
+
+Add test_intervals under mass_balance.fit.search to reserve final
+intervals separate from holdout. Both sets use zero-based indices.
+Fit on the remainder. Screen starts with holdout, then read test_rmse_kg
+on untouched discharge intervals. Selection never uses test errors.
+Shared samples can still correlate these sets. Inspect the reported
+covariance blocks, including holdout_test_covariance_kg2.
+
+Optional mass_balance.tank checks an adiabatic, perfectly mixed liquid
+inventory M with fixed inlet temperatures and prescribed linear rate
+segments. Give source, initial_K, inventory_bounds_kg and independent
+outlet noise sigma_K. Use consecutive final test intervals and direct
+outlet temperature readings at every interval end. Assume calibrated
+temperature channels without lag at the outlet or scenario shifts.
+For each screened flow fit, hold the corrected rates fixed and estimate
+log inventory from training temperatures. The specific enthalpy obeys
+
+    M dH/dt = Σ ṁ_i(t) [H_i − H(t)].
+
+Use an integrating factor on each linear segment and quadrature of
+the weighted input. In stiff segments, input terms attenuated by
+more than exp(−50) are discarded. Invert the table for temperatures.
+errors_K are predicted minus observed. Report the local sensitivity
+rank for all gains, offsets in seconds and log inventory, using the
+training temperature rows alone and stacked with the whitened mass
+rows. The default relative rank threshold is 1e−8. This diagnoses
+local identifiability only. The inventory estimate conditions on
+the chosen flow calibration.
+
+In the synthetic 16 s run, use 8 s for fitting, 4 s to reject the
+periodic alias and 4 s for a separate final pulse sequence. An
+independent DOP853 integration of the temperature equation gives an
+8 g inventory, with final temperature RMSE below 1e−8 K. Temperature
+alone gives rank 4 of 5 because scaling all flows and inventory
+together preserves the response. Adding the discharge measurements
+gives rank 5. Changing the last observation by 1 K raises the final
+RMSE to 0.5 K without changing inventory or selection.
+
+在 search 下用 test_intervals 留出最终验证段，和用于筛选的 holdout
+不重叠。两者都不参加拟合，最终段也不筛选。共用样本仍可能引入相关，
+可检查交叉协方差。可选 mass_balance.tank 针对绝热完全混合、入口温度
+恒定的单相液体。给来源、初温、存液量上下界和独立出口测温标准差。最终
+段须连续至末尾，各段末直接测温，不含出口时延或额外温漂情形。按筛选后
+流量和时偏，逐线性段积分比焓方程，用训练温度拟合存液量对数。检查所有
+增益、时偏和存液量对数的局部灵敏度秩。估计条件为流量标定已知。
+
+合成例依次用 8、4、4 秒拟合、筛选和验证，独立温度方程复算恢复 8 g，
+最终均方根误差低于 1e−8 K。流量和存液量同比变化时温度不变，单用
+温度秩为 4，加入出口质量记录后为 5。末个读数增加 1 K 后最终误差达
+0.5 K，筛选与存液量不变。局部秩不保证全局唯一，无实测。

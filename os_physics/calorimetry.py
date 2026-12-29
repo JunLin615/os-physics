@@ -233,6 +233,8 @@ def _tables(edges, channels, fluid, model, stream_index, aggregate_model, nomina
                                     {name:part["coverage"] for name,part in result["feeds"].items()})
         if refit:
             rows[-1]["in_minus_out_kg"] = balance["in_minus_out_kg"]
+            if "tank" in balance:
+                rows[-1]["tank"] = balance["tank"]
             if gain_fit:
                 rows[-1]["fit_status"] = gain_fit["status"]
                 if gain_fit["status"]=="multiple_starts":

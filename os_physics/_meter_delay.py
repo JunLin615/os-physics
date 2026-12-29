@@ -85,7 +85,7 @@ def propagate(edges, feeds, outlet, table, shifts, clocks, fit):
                energy_jacobian=gradient.tolist(),parameter_uncertainty=_summary(covariance))
 
 
-def search(run, *, offset_starts_s, max_chi_square, max_holdout_rmse_kg, deadband_J, sigma_multiplier):
+def search(run, *, test, reserve, offset_starts_s, max_chi_square, max_holdout_rmse_kg, deadband_J, sigma_multiplier):
     """Keep every attempt and envelope the heat across surviving starts."""
     if (not isinstance(offset_starts_s,list) or len(offset_starts_s)<2
             or any(type(x) not in (int,float) or not 0<=x<np.inf
@@ -99,6 +99,17 @@ def search(run, *, offset_starts_s, max_chi_square, max_holdout_rmse_kg, deadban
             attempt = run(start)
         except (ValueError,TypeError) as exc:
             raise ValueError(f"start {i}: {exc}") from exc
+        if test:
+            attempt.update(holdout=list(reserve),test_intervals=test)
+            if attempt["status"]=="fitted":
+                errors = np.asarray(attempt["in_minus_out_kg"])
+                attempt["holdout_rmse_kg"] = float(np.sqrt(np.mean(errors[list(reserve)]**2)))
+                attempt["test_rmse_kg"] = float(np.sqrt(np.mean(errors[test]**2)))
+                combined = np.asarray(attempt["holdout_covariance_kg2"])
+                n = len(reserve)
+                attempt["holdout_covariance_kg2"] = combined[:n,:n].tolist()
+                attempt["test_covariance_kg2"] = combined[n:,n:].tolist()
+                attempt["holdout_test_covariance_kg2"] = combined[:n,n:].tolist()
         attempts.append(dict(start_s=start,**attempt))
     training = [i for i,a in enumerate(attempts)
                 if a["status"]=="fitted" and a["chi_square"]<=max_chi_square]
