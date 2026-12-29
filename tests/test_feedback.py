@@ -37,3 +37,21 @@ class Feedback(TestCase):
         self.law["range_K"] = [295,310]
         with self.assertRaisesRegex(ValueError,"range"):
             iterate(self.case,self.beam,linear_optics,**self.law)
+
+    def test_perpendicular_patches(self):
+        self.case["triangles"] = [[0,2,1], [0,1,3]]
+        self.beam["rays"] *= 2
+        settings = dict(self.law, target_normals=[[0,0,-1],[0,-1,0]],
+                        incident_directions=[[0,0,1],[.8,.6,0]], max_angle_deg=.01)
+        out = iterate(self.case, self.beam, linear_optics, **settings)
+        self.assertEqual(out["assembly"]["projection"]["triangle_indices"], [0,1])
+        self.assertEqual(out["surface"]["triangle_indices"], [0,1])
+        self.assertAlmostEqual(out["surface"]["local_angle_deg"][1], 53.130102354)
+        settings["incident_directions"][0][2] = -1
+        with self.assertRaisesRegex(ValueError, "front-facing"):
+            iterate(self.case, self.beam, linear_optics, **settings)
+
+    def test_wrong_incident(self):
+        self.beam["rays"][0]["power_W"] = .5
+        with self.assertRaisesRegex(ValueError, "incident"):
+            iterate(self.case, self.beam, linear_optics, **self.law)
