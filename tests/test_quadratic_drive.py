@@ -44,12 +44,34 @@ class QuadraticDrive(unittest.TestCase):
         row = solve(self.case)["samples"][0]
         np.testing.assert_allclose(row["displacement_real_m"], [[0, 0, 1]]*10, atol=1.e-12)
 
-    def test_reject_missing_midpoints_and_stress(self):
+    def test_reject_missing_midpoints(self):
         self.case["face_springs"] = [dict(nodes=[0, 1, 2], axis=2, stiffness_N_m3=[2e6]*3)]
-        self.case["cross_spectrum"]["element_fields"] = True
-        with self.assertRaisesRegex(ValueError, "element_fields"):
-            solve(self.case)
-        self.case["cross_spectrum"]["element_fields"] = False
         self.case["structure"]["fixed"].pop()
         with self.assertRaisesRegex(ValueError, "face spring"):
             solve(self.case)
+
+    def test_linear_stress_moments(self):
+        from itertools import combinations
+        from os_physics._support_random import _Stress
+        # Prescribe u_x=x², nu=0. Then sigma_xx=2 E x and <x²>=1/10.
+        mesh = dict(self.case["structure"], nodes_m=self.xyz,
+                    materials=[dict(E_Pa=1000., nu=0., rho_kg_m3=1.)])
+        data = _Stress(mesh, list(combinations(range(4), 2)))
+        u = np.zeros((30, 1))
+        u[::3, 0] = self.xyz[:, 0]**2
+        data.add(u, 1., 2., .1)
+        fields = data.result()
+        np.testing.assert_allclose(fields["vertex_von_mises_rms_Pa"], [[0, 2000, 0, 0]])
+        np.testing.assert_allclose(fields["centroid_von_mises_rms_Pa"], [500])
+        np.testing.assert_allclose(fields["von_mises_rms_Pa"], [2000/np.sqrt(10)])
+        np.testing.assert_allclose(fields["mean_strain_energy_J"], [200/6])
+        np.testing.assert_allclose(fields["damping_W"], [160/6])
+
+    def test_quadratic_energy_balance(self):
+        self.case["cross_spectrum"]["element_fields"] = True
+        self.case["face_springs"] = [dict(nodes=[0, 1, 2], axis=2, stiffness_N_m3=[2e6, 3e6, 1e6])]
+        result = solve(self.case)
+        fields = result["element_fields"]
+        np.testing.assert_allclose(sum(fields["damping_W"]), result["damping_W"], rtol=1e-10)
+        self.assertLess(fields["centroid_von_mises_rms_Pa"][0], fields["von_mises_rms_Pa"][0])
+        self.assertLess(fields["von_mises_rms_Pa"][0], max(fields["vertex_von_mises_rms_Pa"][0]))

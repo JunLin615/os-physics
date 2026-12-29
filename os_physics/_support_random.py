@@ -4,12 +4,12 @@ import numpy as np
 from . import _sparse, shutter
 from .base_response import _harmonic_solution
 from .frame import _array, _indices
-from .solid import _element
+from .solid import _element, _quadratic_B, _PAIRS
 
 
 class _Stress:
     """Recover elastic stress and energetic moments before summing sources."""
-    def __init__(self, structure):
+    def __init__(self, structure, edges=None):
         xyz = np.asarray(structure["nodes_m"], float)
         cells = np.asarray(structure["tetrahedra"])
         self.dofs = (3*cells[:, :, None]+np.arange(3)).reshape(-1, 12)
@@ -18,25 +18,56 @@ class _Stress:
         self.volume = np.array([row[0] for row in data])
         self.B = np.array([row[1] for row in data])
         self.D = np.array([row[2] for row in data])
+        self.quadratic = edges is not None
+        if self.quadratic:
+            mids = {tuple(pair): len(xyz)-len(edges)+i for i, pair in enumerate(edges)}
+            local = [[*cell, *(mids[tuple(sorted((cell[i], cell[j])))] for i, j in _PAIRS)]
+                     for cell in cells]
+            self.dofs = (3*np.asarray(local)[:, :, None]+np.arange(3)).reshape(-1, 30)
+            grad = self.B[:, :3].reshape(-1, 3, 4, 3).diagonal(axis1=1, axis2=3)
+            self.B = np.array([[_quadratic_B(g, q) for q in np.eye(4)] for g in grad])
+            self.vertex = np.zeros((len(cells), 4))
+            self.centroid = np.zeros(len(cells))
         self.variance = np.zeros((len(cells), 6))
         self.mises2 = np.zeros(len(cells))
         self.energy = np.zeros(len(cells))
         self.loss = np.zeros(len(cells))
 
+    @staticmethod
+    def equivalent2(stress):
+        normal = stress[..., :3, :]
+        difference = normal - np.roll(normal, 1, axis=-2)
+        return (.5*(abs(difference)**2).sum(axis=(-2, -1))
+                + 3*(abs(stress[..., 3:, :])**2).sum(axis=(-2, -1)))
+
     def add(self, x, weight, w, b):
-        strain = self.B @ x[self.dofs]
-        stress = self.D @ strain
+        local = x[self.dofs]
+        if self.quadratic:
+            strain = self.B @ local[:, None]
+            stress = self.D[:, None] @ strain
+            self.vertex += weight*self.equivalent2(stress)
+            self.centroid += weight*self.equivalent2(stress.mean(axis=1))
+            # For any affine a,b, <a*b> = (sum(a)*sum(b)+sum(a*b))/20.
+            strain = np.concatenate((strain, strain.sum(axis=1, keepdims=True)), axis=1)
+            stress = np.concatenate((stress, stress.sum(axis=1, keepdims=True)), axis=1)
+            strain = strain.transpose(0, 2, 1, 3).reshape(len(local), 6, -1)
+            stress = stress.transpose(0, 2, 1, 3).reshape(len(local), 6, -1)
+            weight /= 20
+        else:
+            strain = self.B @ local
+            stress = self.D @ strain
         self.variance += weight*(abs(stress)**2).sum(axis=2)
-        normal = stress[:, :3]
-        difference = normal - np.roll(normal, 1, axis=1)
-        self.mises2 += weight*(.5*(abs(difference)**2).sum(axis=(1, 2))
-                               + 3*(abs(stress[:, 3:])**2).sum(axis=(1, 2)))
+        self.mises2 += weight*self.equivalent2(stress)
         work = weight*self.volume*(strain.conj()*stress).real.sum(axis=(1, 2))
         self.energy += .5*work
         self.loss += b*w*w*work
 
     def result(self):
-        return dict(stress_rms_Pa=np.sqrt(self.variance).tolist(),
+        extra = {}
+        if self.quadratic:
+            extra.update(vertex_von_mises_rms_Pa=np.sqrt(self.vertex).tolist(),
+                         centroid_von_mises_rms_Pa=np.sqrt(self.centroid).tolist())
+        return dict(**extra, stress_rms_Pa=np.sqrt(self.variance).tolist(),
                     von_mises_rms_Pa=np.sqrt(self.mises2).tolist(),
                     mean_strain_energy_J=self.energy.tolist(), damping_W=self.loss.tolist())
 
@@ -71,7 +102,7 @@ def _rigid(transfer, xyz, ids, nodes, centroids, factor, weights):
 
 def integrate_random(K, M, b, bed, free, fixed, ids, *, inputs, frequencies_Hz,
                      real_m2_Hz, imag_m2_Hz, probes, exposure, structure, subdivisions=1,
-                     element_fields=False, bands_Hz=None, audit_modes=None):
+                     element_fields=False, bands_Hz=None, audit_modes=None, edges=None):
     if bands_Hz is not None and exposure is None:
         raise ValueError("bands_Hz requires exposure")
     hz, factor, weights = shutter._density(frequencies_Hz, inputs, real_m2_Hz, imag_m2_Hz, subdivisions)
@@ -86,7 +117,7 @@ def integrate_random(K, M, b, bed, free, fixed, ids, *, inputs, frequencies_Hz,
 
     if type(element_fields) is not bool:
         raise ValueError("element_fields must be boolean")
-    fields = _Stress(structure) if element_fields else None
+    fields = _Stress(structure, edges) if element_fields else None
     grid = np.ix_(free, free)
     k, m = (K + bed)[grid], M[grid]
     static = _sparse.factor(k, "check fixed DOFs, rigid motion and mesh conditioning")
