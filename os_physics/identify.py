@@ -148,6 +148,10 @@ def _bind(model, key):
                     or matrix[i][j] != matrix[j][i]):
                 raise ValueError("slope_Pa_K binding needs a symmetric numeric pair")
             return matrix[i], j, "Pa/K"
+        if re.fullmatch(r"structure/stops/(0|[1-9][0-9]*)/(gap_m|stiffness_N_m3)", key):
+            parent, field = key.rsplit("/",1)
+            if _number(read(model,key)):
+                return read(model,parent),field,"m" if field == "gap_m" else "N/m³"
         if re.fullmatch(r"structure/foundations/(0|[1-9][0-9]*)/(normal|tangent|stiffness)_N_m3", key):
             parent, field = key.rsplit("/", 1)
             return read(model, parent), field, "N/m³"
@@ -219,6 +223,12 @@ def _unit(kind, path):
         if re.fullmatch(r"samples/\d+/reaction_(real|imag)_N/\d+", path):
             return "N"
     elif kind in ("thermal", "assembly"):
+        if kind == "assembly":
+            support = re.fullmatch(r"(?:snapshots/\d+/)?structure/(?:stop|roller)_resultants/\d+/"
+                                   r"(normal_force_N|force_N/[012]|moment_Nm/[012]|energy_J)",path)
+            if support:
+                field = support[1].split("/")[0]
+                return {"normal_force_N":"N","force_N":"N","moment_Nm":"N m","energy_J":"J"}[field]
         if kind == "assembly" and re.fullmatch(
                 r"intervals/\d+/(stored_J|sink_J|thermostat_J/\d+|bath_J/\d+)", path):
             return "J"
