@@ -1,0 +1,66 @@
+"""First-order errors of uniform, axially fixed coupons sharing one material fit."""
+import numpy as np
+
+
+def _column(row, name, size):
+    values = row.get(name, [0.]*size)
+    if (not isinstance(values, list) or len(values) != size
+            or any(type(v) not in (float, int) or not np.isfinite(v) for v in values)):
+        raise ValueError(f"{name} needs {size} finite numbers")
+    return np.array(values, float)
+
+
+def evaluate(request, t, reference, modulus, length):
+    if (modulus is None or not isinstance(request, dict)
+            or set(request) != {"mount_K", "final_K", "area_m2", "sources"}):
+        raise ValueError("restraint requires mechanical table, mount_K, final_K, area_m2 and sources")
+    area = request["area_m2"]
+    if not isinstance(area, list) or not area:
+        raise ValueError("area_m2 must list the coupon areas")
+    count = len(area)
+    a = _column(request, "area_m2", count)
+    m = _column(request, "mount_K", count)
+    f = _column(request, "final_K", count)
+    if np.any(a <= 0) or np.any(np.minimum(m, f) < t[0]) or np.any(np.maximum(m, f) > t[-1]):
+        raise ValueError("need positive areas and mounting and final temperatures in table range")
+    sources = request["sources"]
+    if not isinstance(sources, dict) or not sources:
+        raise ValueError("provide named independent error sources")
+
+    span = t[-1]-t[0]
+
+    def basis(temp):
+        z = (temp-reference)/span
+        return np.column_stack((np.ones_like(z), z, z*z))
+
+    # Linear maps from table rows to fitted coefficients, including overdetermined fits.
+    design = basis(t)
+    pe = np.linalg.pinv(design[:, :2], rcond=len(t)*np.finfo(float).eps)
+    pl = np.linalg.pinv(design, rcond=len(t)*np.finfo(float).eps)
+    bm, bf = basis(m), basis(f)
+    young = np.linalg.lstsq(design[:, :2], modulus, rcond=None)[0]
+    size = np.linalg.lstsq(design, length, rcond=None)[0]
+    e = bf[:, :2] @ young
+    lm, lf = bm @ size, bf @ size
+    strain = (lf-lm)/lm
+    effects = {}
+    for name, row in sources.items():
+        if (not isinstance(name, str) or not name.strip() or not isinstance(row, dict)
+                or not row or set(row) - {"E_Pa", "length_ratio", "mount_K", "final_K"}):
+            raise ValueError("each source needs a name and supported nonempty loadings")
+        dm = _column(row, "mount_K", count)
+        df = _column(row, "final_K", count)
+        de = bf[:, :2] @ (pe @ _column(row, "E_Pa", len(t))) + young[1]*df/span
+        dl = pl @ _column(row, "length_ratio", len(t))
+        dlm = bm @ dl + (size[1]+2*size[2]*bm[:, 1])*dm/span
+        dlf = bf @ dl + (size[1]+2*size[2]*bf[:, 1])*df/span
+        ds = (dlf-(1+strain)*dlm)/lm
+        effects[name] = -a*(de*strain+e*ds)
+    loadings = np.column_stack(list(effects.values()))
+    covariance = loadings @ loadings.T
+    force = -a*e*strain
+    if not np.isfinite(covariance).all() or not np.isfinite(force).all():
+        raise ValueError("nonfinite reaction or covariance, check scales")
+    return dict(free_strain=strain.tolist(), reaction_N=force.tolist(),
+                shared_N={name: values.tolist() for name, values in effects.items()},
+                covariance_N2=covariance.tolist(), std_N=np.sqrt(covariance.diagonal()).tolist())

@@ -133,3 +133,39 @@ public correlations without specimen measurements.
 得 −2211.647 N，相对原曲线偏高 1.081 N。107 K 安装再降至 83 K 得
 +2022.019 N，偏低 1.128 N。测试另在各安装温度重新拟合并对照全部位移
 和反力。沿用上方公开曲线及合成边界，未实测。
+
+## Correlated restraint loads · 限长反力的相关误差
+
+```sh
+python benchmarks/curve_budget.py | os-physics - --fields restraint
+```
+
+Optional `restraint` uses equal-length arrays of mounting and uniform final
+temperatures in K and positive cross sections in m², in coupon order.
+The +x end reaction is −area × E(final) × [L(final)/L(mount) − 1]
+with no axial motion and free lateral strain. Each named independent,
+zero-mean, unit-variance source supplies signed changes in E_Pa and/or
+length_ratio (CSV order), mount_K and/or final_K (coupon order). Omitted
+columns mean zero. Use columns of a covariance factor for correlated inputs.
+The derivative includes both fit maps, final modulus and mounting length.
+`shared_N` gives signed force changes per source, whose outer products sum
+to covariance_N2. Check that plausible perturbations stay within the fit.
+The local approximation assumes exact table temperatures and area. Fit
+residuals remain separate, since they do not specify a noise distribution.
+
+For the two cases above the synthetic sources give 12.896 and 23.654 N
+standard deviations and −36.014 N² cross covariance. The calibration
+source shifts both material columns and mounting temperatures together.
+Use the separate held-out discrepancies above to check approximation bias.
+No uncertainty estimates here are supplied by NIST.
+
+可选 restraint 按试件顺序给出等长数组 mount_K、final_K 和正截面积
+area_m2。限两端轴向固定、侧向自由、均温杆，按上式计算正 x 端反力。
+sources 各名称为独立零均值、单位方差误差源。每源给出带符号增量，
+E_Pa 和 length_ratio 按表行排列，mount_K 和 final_K 按试件排列，
+缺列按零处理。相关输入可用协方差因子的各列。逐源求导包含拟合、
+终态模量和安装长度，shared_N 各列外积相加得到 covariance_N2。
+仅作一阶传播，假定表格温度与面积精确，需检查扰动后温度仍在表内。
+上述两例在假设误差下标准差为 12.896、23.654 N，互协方差 −36.014 N²。
+校准源同时影响两列材料数据和安装温度。误差源均为合成假设，
+拟合残差无已知概率分布，另用上节留出温度核查偏差。
