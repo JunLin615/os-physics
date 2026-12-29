@@ -677,10 +677,23 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
                 try:
                     evaluations = 1
                     if free.any():
-                        profile = least_squares(lambda other: residuals(embed(other)),
-                                                point[free], jac="3-point")
-                        if not profile.success:
-                            raise ValueError(profile.message)
+                        def refit(seed):
+                            result = least_squares(lambda other: residuals(embed(other)),
+                                                   seed, jac="3-point")
+                            if not result.success or not np.isfinite(result.cost):
+                                raise ValueError(result.message)
+                            return result
+
+                        try:
+                            profile = refit(point[free])
+                        except (ValueError, ArithmeticError, RuntimeError) as first:
+                            # A rank-deficient fit can drift far along a flat
+                            # direction. Fixing one coordinate breaks that
+                            # cancellation and may invalidate the warm start.
+                            if full or not point[free].any():
+                                raise
+                            trial.update(retry_from_initial=True, warm_start_error=str(first))
+                            profile = refit(np.zeros_like(point[free]))
                         point[free] = profile.x
                         evaluations = profile.nfev
                     errors = residuals(point)

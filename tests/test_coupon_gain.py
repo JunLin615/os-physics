@@ -1,4 +1,7 @@
 import unittest
+from unittest.mock import patch
+
+from scipy.optimize import least_squares
 
 import numpy as np
 
@@ -37,6 +40,26 @@ class Gain(unittest.TestCase):
         for row in result["profiles"]["gain"]:
             self.assertAlmostEqual(row["delta_chi_square"], 0., places=6)
             self.assertAlmostEqual(row["estimates"][1]*row["value"], p, places=11)
+
+    def test_profile_retries_only_free_coordinates(self):
+        data = case("none")
+        data["profiles"] = {"gain": [1.02]}
+        seeds = []
+
+        def optimizer(fun, seed, **kwargs):
+            if len(seed) == 2:
+                seeds.append(seed.copy())
+                if len(seeds) == 1:
+                    raise ValueError("trial left table")
+            return least_squares(fun, seed, **kwargs)
+
+        with patch("os_physics.identify.least_squares", optimizer):
+            row = identify(**data)["profiles"]["gain"][0]
+        self.assertEqual(row["warm_start_error"], "trial left table")
+        self.assertTrue(row["retry_from_initial"])
+        np.testing.assert_array_equal(seeds[1], [0., 0.])
+        self.assertAlmostEqual(row["estimates"][2], 1.02)
+        self.assertAlmostEqual(row["delta_chi_square"], 0., places=6)
 
     def test_gain_or_area(self):
         p, var = product()
