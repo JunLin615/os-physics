@@ -545,6 +545,9 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             from ._stop_feedback import Feedback, LocalFeedback
             method = LocalFeedback if "slope_W_m2K_Pa" in stop_feedback else Feedback
             feedback = method(structure,reference_K,x,patch,len(times)-1,**stop_feedback)
+        reversible = feedback is not None and getattr(feedback, "heat_tol", None) is not None
+        if reversible:
+            feedback.initialize_heat(T, capacity_J_m3K)
         temperatures = [T.tolist()]
         audit = []
         last_dt = None
@@ -575,6 +578,8 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
                 cap = storage.at((T+previous)/2)
             change = cap*(T-previous)
             sink = applied - H @ T - change/dt
+            if reversible:
+                sink -= feedback.power
             supplied = sum(rates.values())
             if feedback:
                 sink -= loss
@@ -590,6 +595,8 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             if feedback:
                 extraction += loss.sum()
             balance = extraction + change.sum()/dt - supplied
+            if reversible:
+                balance += feedback.power.sum()
             audit.append(dict(input_J=float(dt*supplied), stored_J=float(change.sum()),
                               sink_J=float(dt*extraction), imbalance_J=float(-balance*dt),
                               residual_W=residual(sink)))
