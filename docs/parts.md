@@ -125,3 +125,37 @@ it is −6.20 mK. Refine time and space separately. Transverse counts stay fixed
 横向网格不变，每件轴向四格加密至八格时初始能量误差约减至四分之一，
 但 32 步末测温误差从 +8.94 增至 +17.47 mK，八格改用 128 步后为
 −6.20 mK。需分别检查空间与时间误差。
+
+### Reflecting faces / 反射面
+
+```sh
+python benchmarks/mirror.py
+python benchmarks/mirror.py --emit | os-physics - --fields anchors/heater/mirror
+```
+
+Add `"mirrors":{"heater":5e-7}` at parts level. Each key names a complete
+exterior face anchor, each value a wavelength in metres. Assume uniform
+illumination at normal incidence from outside, small slopes and unit
+ambient index. At the final state use path = −2 displacement · outward
+normal in assembly axes. Area integration over reference triangles
+includes quadratic edge motion when present. Fit one affine path plane.
+piston_m is its value at center_m. path_gradient is its dimensionless
+tangent gradient in xyz. centered_rms_m removes only piston,
+residual_rms_m and residual_rms_waves remove piston and gradient together.
+Do not add a separate pose contribution. No ray tracing, clipping or
+coating phase. This diagnostic is separate from the replayable solid or
+assembly case.
+
+For the synthetic heated mirror, four bricks per edge per part give
+57.07 and 61.61 nm residual RMS with linear and quadratic mechanics.
+Symmetric continuum loading predicts zero tilt, yet fitted y gradients
+are −10.39 and −2.63 ppm. Check mesh bias before using the tilt.
+
+在 parts 顶层按外表面锚点名指定波长（米）。假设外部正入射、折射率一、
+整面均匀照明、小斜率。末态光程为沿外法向位移的负二倍，按参考三角形
+面积积分，二次位移保留边中点。一次拟合平面给出面积中心光程和装配坐标
+下的无量纲切向梯度。centered_rms_m 仅去活塞，residual_rms_m 与
+residual_rms_waves 同时扣除活塞和倾斜，勿再叠加刚体运动。未计光线传播、
+截光或膜相位。编译的底层算例不含该后处理。合成例每件每边四格时一、
+二次结构给出 57.07、61.61 nm 残余均方根。对称连续解倾斜为零，但拟合
+的 y 梯度仍有 −10.39 和 −2.63 ppm，使用前须检查网格偏差。
