@@ -1134,3 +1134,65 @@ ODE checks the third holdout given its fitted parameters.
 相对流率、比热斜率、初温与浴温。四行等权时净输运方差由条件方差均值
 0.05681 J²及情形间方差 0.31117 J² 组成。
 给定第三行拟合参数，以独立温度方程核对留出预测。
+
+#### Weighing and known heat / 称重与已知热输入
+
+```sh
+python -m benchmarks.tank_scale | python -m os_physics.tank_scale
+python -m benchmarks.tank_scale --unheated | python -m os_physics.tank_scale
+python -m benchmarks.tank_scale --unweighed | python -m os_physics.tank_scale
+python -m benchmarks.tank_scale --unheated --unweighed | python -m os_physics.tank_scale
+```
+
+Call `os_physics.tank_scale.solve(**data)` for the shared time grid, inlet
+temperatures, nominal cp table and rates, training baths and holdout above.
+Use fixed initial and bath temperatures without scenario corrections. At knot i
+all inlet rates have the same unknown multiplier f d^sᵢ where s is the supplied
+`drift_shape` and d is `drift_gain`. Linearly interpolate the corrected rates.
+The true cp is k times the table. Divide both energy equations by fk. Fit
+liquid mass over f, wall capacity and both conductances over fk, probe lag,
+and d. Use positive bounds on these combinations as in the generator.
+A known training heater adds one parameter fk via the forcing P/(fk).
+Supply exact nonnegative power deposited directly in liquid per interval
+as `heater_W` in each run (default zero). To stay inside the cp table, the
+smallest allowed flows at both endpoints must carry this power at the
+upper table temperature. A heated holdout requires heated training.
+
+| Exact input / 精确输入 | Absolute quantities identified given local full rank / 局部满秩下的绝对量 |
+|---|---|
+| Neither / 无 | Only normalized heat and relative gain / 归一化热量、相对倍率 |
+| Liquid `inventory_kg` / 液体质量 | f and corrected flows / 流率倍率及修正流率 |
+| Heater / 入液功率 | fk and heat / 热量倍率及热量 |
+| Both / 两者 | Also k / 另得比热倍率 |
+
+The generated 8 g case fits 64 noiseless synthetic wall and probe observations
+at two baths. At local rank seven it recovers f = 1.02, d = 1.04 and k = 1.03.
+For the third bath, 56 J input gives 39.410 J liquid net export, 9.161 J
+bath loss, 5.379 J liquid and 2.050 J wall storage. The generator integrates
+a separate temperature equation and accumulates both outgoing energies.
+`holdout.heat_over_fk` replaces `holdout.heat` without heating. In either
+block the covariance uses full-window net export and bath loss, in that order,
+in the same normalization. Conditional linearized standard deviations are
+0.311 and 0.281 J with both anchors and independent 0.02 K sensor errors.
+`gain_std` includes drift and scale correlation. Single-start log fits from
+geometric bound centers cannot prove uniqueness. Constant s is confounded
+with f and results in an unresolved fit. Arbitrary drift, heater efficiency,
+mass uncertainty and cp shape errors are outside this study.
+
+`os_physics.tank_scale.solve(**data)` 共用上述时间、入口、标称比热和流率、
+训练及留出浴数据，固定初温与浴温，不加情形修正。各入口在第 i 个节点同乘
+f d^sᵢ，再线性插值。s 由 `drift_shape` 给出，d 为 `drift_gain`。比热为
+表值的 k 倍。两条能量方程除以 fk，拟合液量除以 f、壁热容与两热导分别
+除以 fk、探头时间常数及 d。正数界限见生成器。各次试验按区间给定精确
+入液电热功率 `heater_W`，非负，缺省为零。训练时加热，方程出现 P/(fk)，
+可增拟 fk。为防越出物性表，两端最小许可流率在表温上限均须能带走此功率。
+只在留出加热无法推断 fk，程序拒绝该输入。
+
+合成 8 g 例以两浴 64 个无噪声壁温、探头示值拟合，局部秩七，恢复
+f = 1.02、d = 1.04、k = 1.03。第三浴输入 56 J，液体净输运 39.410 J，
+漏热 9.161 J，液体和壁储热分别为 5.379、2.050 J。独立温度方程生成观测
+并积分两项流出热量。未加热时只报 `holdout.heat_over_fk`。热量协方差
+对应同一尺度全窗净输运和漏热。双锚点、独立测温标准差 0.02 K 时，线性化
+条件标准差分别为 0.311、0.281 J。倍率标准差含漂移和尺度相关性。单一几何
+中心初值不能证明唯一；常量 s 与 f 混淆，保留未解。未覆盖任意漂移、
+加热效率、称重误差和比热形状误差。

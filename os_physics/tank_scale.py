@@ -1,0 +1,137 @@
+"""Separate common meter drift, mass and energy scales in repeated bath runs."""
+import json
+import sys
+
+import numpy as np
+from scipy.optimize import least_squares
+
+from ._fluid import Fluid
+from ._tank_wall import _history
+
+
+def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,holdout,
+          drift_shape,bounds,inventory_kg=None,rtol=1e-8):
+    """Fit observable combinations with optional exact liquid inventory and heater."""
+    table = Fluid(**fluid)
+    t = np.asarray(times_s,float)
+    if not isinstance(source,str) or not source.strip() or not 0<rtol<1:
+        raise ValueError("provide source and fractional rank tolerance")
+    if t.ndim!=1 or len(t)<2 or not np.isfinite(t).all() or np.any(np.diff(t)<=0):
+        raise ValueError("provide finite increasing times_s")
+    if inventory_kg is not None and (type(inventory_kg) not in (int,float) or not 0<inventory_kg<np.inf):
+        raise ValueError("require positive finite inventory_kg")
+    inlet = np.asarray(inlet_K,float)
+    rates = np.asarray(rates_kg_s,float)
+    shape = np.asarray(drift_shape,float)
+    if (inlet.ndim!=1 or not inlet.size or rates.shape!=(len(inlet),len(t))
+            or not np.isfinite(rates).all() or np.any(rates<0)
+            or shape.shape!=t.shape or not np.isfinite(shape).all()):
+        raise ValueError("provide nonnegative inlet rates and a finite common drift_shape per knot")
+    if not isinstance(training,list) or not training or np.ndim(initial_K)!=0:
+        raise ValueError("provide training runs and a scalar initial_K")
+    runs = training+[holdout]
+    baths = np.asarray([r["bath_K"] for r in runs],float)
+    temps = np.r_[initial_K,inlet,baths]
+    if baths.shape!=(len(runs),) or not np.all((temps>=table.t[0])&(temps<=table.t[-1])):
+        raise ValueError("initial, inlet and bath temperatures must lie in table")
+    dt = np.diff(t)
+    power = np.asarray([r.get("heater_W",np.zeros_like(dt)) for r in runs],float)
+    if power.shape!=(len(runs),len(dt)) or not np.isfinite(power).all() or np.any(power<0):
+        raise ValueError("supply nonnegative finite heater_W per interval")
+    heated = bool(power[:-1].any())
+    if not heated and power[-1].any():
+        raise ValueError("heated holdout requires heater excitation during training")
+    y = np.asarray([[r["wall_K"],r["probe_K"]] for r in runs],float)
+    sigma = np.asarray(sigma_K,float)
+    if (y.shape!=(len(runs),2,len(dt)) or sigma.shape!=(2,)
+            or not np.isfinite(y).all() or not np.isfinite(sigma).all()
+            or np.any(y<=0) or np.any(sigma<=0)):
+        raise ValueError("provide positive wall and probe observations and sigma_K")
+    y = y.transpose(0,2,1)
+    names = ["inventory_over_f_kg","capacity_over_fk_J_K","exchange_over_fk_W_K",
+             "response_s","loss_over_fk_W_K","drift_gain"]
+    if heated:
+        names.append("heat_scale_fk")
+    if set(bounds)!=set(names):
+        raise ValueError(f"bounds must cover {names}")
+    limits = np.asarray([bounds[k] for k in names],float)
+    if (limits.shape!=(len(names),2) or np.any(limits<=0) or not np.isfinite(limits).all()
+            or np.any(limits[:,1]<=limits[:,0])):
+        raise ValueError("provide positive increasing bounds")
+    lo,hi = np.log(limits.T)
+    with np.errstate(over="ignore"):
+        gains = np.exp(np.outer([lo[5],hi[5]],shape))
+        extreme = rates*np.max(gains,axis=0)
+    if np.any(gains<=0) or not np.isfinite(gains).all() or not np.isfinite(extreme).all():
+        raise ValueError("drift_shape and drift bounds exceed flow range")
+    h = table.enthalpy(inlet)
+    if heated:
+        # At the top table temperature the wall can only cool the liquid.
+        # Require even the smallest allowed through-flow to absorb the heater.
+        margin = (table.enthalpy(table.t[-1])-h)@rates
+        margin *= np.min(gains,axis=0)*limits[6,0]
+        if np.any(power>np.minimum(margin[:-1],margin[1:])):
+            raise ValueError("heater may leave fluid table across search bounds")
+
+    args = (t,[(t,r) for r in rates],h,table,float(initial_K),np.r_[np.ones(len(h)),np.zeros(len(h))])
+
+    def forward(i,x,audit=None):
+        bath = dict(temperature_K=baths[i],conductance_W_K=np.exp(x[4]))
+        return _history(*args,x,audit=audit,bath=bath,drift=shape,heater=power[i] if heated else None)
+
+    cache = {}
+    def evaluate(x):
+        if not np.array_equal(x,cache.get("x")):
+            residual,jac = [],[]
+            for i in range(len(training)):
+                _,pred,j,_ = forward(i,x)
+                residual.append(((pred-y[i])/sigma).ravel())
+                jac.append((j/sigma[None,:,None]).reshape(-1,len(names)))
+            cache.update(x=x.copy(),r=np.concatenate(residual),j=np.vstack(jac))
+        return cache
+
+    sol = least_squares(lambda x:evaluate(x)["r"],(lo+hi)/2,jac=lambda x:evaluate(x)["j"],
+                        bounds=(lo,hi),max_nfev=50)
+    _,s,vh = np.linalg.svd(sol.jac,full_matrices=False)
+    rank = int(np.sum(s>rtol*max(1.,s[0])))
+    candidate = dict(zip(names,np.exp(sol.x).tolist()))
+    report = dict(source=source,parameter_order=names,rank=rank,singular_values=s.tolist(),
+                  chi_square=float(sol.fun@sol.fun),observations=int(sol.fun.size))
+    if not sol.success or rank<len(names) or sol.active_mask.any():
+        return dict(report,status="unresolved",candidate=candidate,termination=sol.message,
+                    active_bounds=[n for n,a in zip(names,sol.active_mask) if a])
+    factor = vh.T/s
+    audit = dict(samples=t)
+    liquid,pred,_,_ = forward(-1,sol.x,audit)
+    rmse = np.sqrt(np.mean((pred-y[-1])**2,axis=0))
+    hold = dict(fluid_K=liquid.tolist(),wall_K=pred[:,0].tolist(),probe_K=pred[:,1].tolist(),
+                wall_rmse_K=float(rmse[0]),probe_rmse_K=float(rmse[1]))
+    drift = np.exp(shape*sol.x[5])
+    report.update(status="fitted",parameters=candidate,log_covariance=(factor@factor.T).tolist(),
+                  relative_gain=drift.tolist(),holdout=hold,flow_resolved=inventory_kg is not None,
+                  heat_resolved=heated)
+    if inventory_kg is not None:
+        f = inventory_kg/candidate["inventory_over_f_kg"]
+        gain = f*drift
+        report.update(flow_scale_f=f,rates_kg_s=(rates*gain).tolist(),
+                      gain_std=(gain*np.linalg.norm(shape[:,None]*factor[5]-factor[0],axis=1)).tolist())
+        if heated:
+            report["cp_scale_k"] = candidate["heat_scale_fk"]/f
+    scale = candidate.get("heat_scale_fk",1.)
+    keys = ("exported_J","bath_loss_J","liquid_storage_J","wall_storage_J","imbalance_J")
+    heat = {k:(scale*audit[k]).tolist() for k in keys}
+    grad = np.array([audit[k].sum(axis=0) for k in ("gradient","bath_gradient")])
+    if heated:
+        grad[:,6] += [audit[k].sum() for k in keys[:2]]
+        heat["heater_J"] = (power[-1]*dt).tolist()
+    projection = scale*grad@factor
+    heat["export_loss_covariance_J2"] = (projection@projection.T).tolist()
+    hold["heat" if heated else "heat_over_fk"] = heat
+    return report
+
+
+if __name__=="__main__":
+    try:
+        print(json.dumps(solve(**json.load(sys.stdin)),allow_nan=False))
+    except (ValueError,KeyError,TypeError) as exc:
+        sys.exit(f"invalid scale study: {exc}")
