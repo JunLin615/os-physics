@@ -396,3 +396,44 @@ def strain(*, frame, surface, patch, axis, times_s, displacement_m, window_s,
     return dict(report, strain=reading.tolist(), spatial_std=spatial.tolist(),
                 mean_strain=mean[0], temporal_std=std[0],
                 triangles=faces.tolist(), fractions=mass.tolist(), local_strain=local.tolist())
+
+
+def solid_surface(*, frame, nodes_m, triangles, snapshots):
+    """Extract one fixed solid face group for strain(), retaining edge identities."""
+    xyz = np.asarray(nodes_m, float)
+    ids = np.asarray(triangles)
+    if (xyz.ndim != 2 or xyz.shape[1] != 3 or not np.isfinite(xyz).all()
+            or ids.ndim != 2 or ids.shape[1] != 3 or not len(ids)
+            or ids.dtype.kind not in "iu" or ids.min() < 0 or ids.max() >= len(xyz)
+            or len(snapshots) < 2):
+        raise ValueError("need solid vertices, selected faces and two or more states")
+    keep = np.unique(ids)
+    local = np.searchsorted(keep, ids)
+    result = dict(frame=frame, surface=dict(nodes_m=xyz[keep].tolist(),
+                  triangles=local.tolist()), displacement_m=[])
+    quadratic = "mid_edges" in snapshots[0]
+    if quadratic:
+        edges = sorted({tuple(sorted((a, b))) for face in local for a, b in zip(face, np.roll(face, 1))})
+        result.update(mid_edges=np.asarray(edges).tolist(), mid_displacement_m=[])
+    for row in snapshots:
+        u = np.asarray(row["displacement_m"], float)
+        if (row["frame"] != frame or u.shape != xyz.shape or not np.isfinite(u).all()
+                or ("mid_edges" in row) != quadratic or ("mid_displacement_m" in row) != quadratic):
+            raise ValueError("need common solid frame, order and vertex layout")
+        result["displacement_m"].append(u[keep].tolist())
+        if quadratic:
+            pairs = np.asarray(row["mid_edges"])
+            v = np.asarray(row["mid_displacement_m"], float)
+            if (pairs.ndim != 2 or pairs.shape[1] != 2 or pairs.dtype.kind not in "iu"
+                    or not len(pairs) or pairs.min() < 0 or pairs.max() >= len(xyz)
+                    or v.shape != (len(pairs), 3) or not np.isfinite(v).all()):
+                raise ValueError("invalid solid midpoint history")
+            lookup = {tuple(sorted(pair)): i for i, pair in enumerate(pairs)}
+            if len(lookup) != len(pairs):
+                raise ValueError("duplicate solid edge")
+            try:
+                rows = [lookup[keep[a], keep[b]] for a, b in edges]
+            except KeyError as exc:
+                raise ValueError("missing surface edge in solid") from exc
+            result["mid_displacement_m"].append(v[rows].tolist())
+    return result
