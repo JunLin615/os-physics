@@ -4,20 +4,9 @@ import json
 import numpy as np
 from scipy.integrate import solve_ivp
 
-from .shoe_face import study
+from .shoe_face import study, heat_capacity
 from .shoe_folds import dense_coupon
 from .shoe_tree import FAILURES
-
-
-def heat_capacity(P, volume, scheme):
-    """P1 sensible heat capacity in J/K from element centroid weights."""
-    diagonal = np.diag(1e6*(P.T @ volume))
-    if scheme == "lumped":
-        return diagonal
-    if scheme != "consistent":
-        raise ValueError("expected lumped or consistent heat capacity")
-    # Integral of Ni Nj equals V(1+delta_ij)/20 on each tetrahedron.
-    return diagonal/5 + 8e5*(P.T @ (volume[:, None]*P))
 
 
 def rates(divisions=1, *, scheme="lumped", tolerance_N=1e-10):

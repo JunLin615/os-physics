@@ -9,10 +9,25 @@ from .shoe_folds import coupon, dense_coupon
 from .shoe_tree import FAILURES
 
 
-def equations(previous=None, bath_K=320., *, divisions=1):
+def heat_capacity(P, volume, scheme):
+    """P1 sensible heat capacity in J/K from element centroid weights."""
+    diagonal = np.diag(1e6*(P.T @ volume))
+    if scheme == "lumped":
+        return diagonal
+    if scheme != "consistent":
+        raise ValueError("expected lumped or consistent heat capacity")
+    # Integral of Ni Nj equals V(1+delta_ij)/20 on each tetrahedron.
+    return diagonal/5 + 8e5*(P.T @ (volume[:, None]*P))
+
+
+def equations(previous=None, bath_K=320., *, divisions=1, consistent_fraction=0.):
     mechanics, P, volume, H = dense_coupon(nodal=True, divisions=divisions)
     capacity = 1e6*(P.T @ volume)
 
+    if not 0 <= consistent_fraction <= 1:
+        raise ValueError("consistent capacity fraction must be in [0,1]")
+    if consistent_fraction:
+        correction = heat_capacity(P, volume, "consistent")-np.diag(capacity)
     start = np.zeros(len(capacity)) if previous is None else np.asarray(previous, float)
     initial_stress = mechanics(start)[0]
 
@@ -20,6 +35,8 @@ def equations(previous=None, bath_K=320., *, divisions=1):
         stress, B, area = mechanics(rise)
         mid = 300+.5*(P @ (rise+start))
         stored = capacity*(rise-start) + P.T @ (volume*2e-5*mid*(stress-initial_stress))
+        if consistent_fraction:
+            stored += consistent_fraction*(correction @ (rise-start))
         inward = B @ (bath_K-300-rise)
         return stored+dt*(H @ rise-inward), inward, area
 

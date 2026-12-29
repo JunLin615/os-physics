@@ -429,3 +429,37 @@ step-size effect for one trajectory. It provides no general error bound.
 力残差二范数门槛从 1e−10 收到 1e−11 N，所列热账差在显示精度内不变。
 2.5 毫秒限步改为 64 等分，热账差为 +2.8195e−10 J。仅说明该条历程的
 步长效应，不构成一般误差界。
+
+### Changing capacity in the first step / 改变首步热容
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_blend --steps 16
+```
+
+At a fixed 2.5 s first step mix the two sensible capacities as
+(1−f) C_lumped + f C_consistent. Every solve starts physically from
+300 K. Only the nonlinear initial guess comes from the preceding solve.
+The detached state continues to f=1. The initially partial state exceeds
+the bath by 0.118 K at f=0.125 and 0.575 K at f=0.25. Both warm sequences
+stall at f=0.375 near 0.04 J maximum nodal residual.
+
+To pass a turn in f, prescribe temperature at zero-based node 3 instead.
+Solve eight balances for the seven other temperatures and f. Sampling
+17 temperatures between the two warm lumped roots gives f near zero
+at both ends and a sampled maximum 0.326157 at 314.192 K. The maximum
+nodal residual stays below 2e−12 J on this run. Fractions within 1e−10
+of an endpoint can stray outside [0,1] by roundoff. This sampled path
+suggests a fold. It neither locates the exact turning point nor excludes
+other warm roots. These are implicit solutions, not a physical heating
+trajectory.
+
+首步固定 2.5 秒，以 f 线性混合集中与一致显热矩阵。物理初态始终为
+300 K，仅将上个解用作非线性初猜。脱开解延续到 f=1。原部分接触支在
+f=0.125、0.25 时分别超浴 0.118、0.575 K。两个暖初猜均在 f=0.375
+停滞，最大节点残差约 0.04 J。
+
+改指定从零编号的节点 3 温度，用八个平衡方程求另七个温度与 f。
+两个集中热容暖根之间取 17 点，两端 f 接近零，采样最大值为 314.192 K
+处的 0.326157，最大节点残差小于 2e−12 J。端点保留 1e−10 的浮点
+容差。采样提示折返，未定位精确折点或排除其他暖根。隐式解列不能
+证明实际加热可达。
