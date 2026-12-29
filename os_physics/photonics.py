@@ -71,3 +71,48 @@ def with_beam(case, calculation, *, tolerance_W=1e-10, tolerance_m=1e-9):
     metadata = dict(case.get("metadata", {}), beam_input=calculation["input"], optical_audit=audit,
                     optical_balance_W=result["balance_error_W"], optical_centroid_m=result["centroid_m"])
     return dict(case, absorption=heat, metadata=metadata)
+
+
+def with_pulse(case, calculation, *, width_m, counts, layer_nodes, source, tolerance_J_m):
+    """Assign each integrated optical layer once to an explicit thermal node."""
+    data = calculation["input"]
+    result = calculation["result"]
+    if (case["kind"] != "thermal" or case.get("grid") is not None
+            or case.get("extra_power_W") is not None or "pulse" in case.get("metadata", {})):
+        raise ValueError("use a nodal thermal case without existing pulse or extra_power_W")
+    if data["task"] not in ("pulse","polarpulse") or not isinstance(source,str) or not source.strip():
+        raise ValueError("provide pulse or polarpulse and a source")
+    if (not np.isfinite([width_m,tolerance_J_m]).all() or width_m <= 0 or tolerance_J_m < 0
+            or "flux_unresolved" in result.get("warnings",[])):
+        raise ValueError("check width, energy tolerance and optical flux resolution")
+    dt = np.diff(np.asarray(case["times_s"],float))
+    if (dt.ndim != 1 or not dt.size or not np.isfinite(dt).all() or min(dt) <= 0
+            or len(counts) != len(dt) or any(type(i) is not int or i < 0 for i in counts)):
+        raise ValueError("provide one nonnegative integer count per positive thermal interval")
+    layers = data["stack"]["layers"]
+    n = len(case["power_W"])
+    loss = np.asarray(result["layer_J_m"],float)
+    if (not layers or loss.shape != (len(layers),) or len(layer_nodes) != len(layers)
+            or any(type(i) is not int or not 0 <= i < n for i in layer_nodes)):
+        raise ValueError("assign one thermal node per optical layer in incident order")
+    inc, refl, trans = [result[k]["energy_J_m"] for k in ("incident","reflected","transmitted")]
+    absorbed = result["absorbed_J_m"]
+    errors = [inc-refl-trans-absorbed, loss.sum()-absorbed, result["balance_error_J_m"]]
+    if (not np.isfinite([inc,refl,trans,absorbed,*loss,*errors]).all()
+            or inc <= 0 or min(refl,trans) < 0 or min(loss) < -tolerance_J_m
+            or max(abs(e) for e in errors) > tolerance_J_m):
+        raise ValueError("check incident, outgoing and layer pulse energy balance")
+    # Correct only negative roundoff, retaining the raw ledger for review.
+    per_pulse = np.maximum(loss,0)*width_m
+    if abs(per_pulse.sum()/width_m-absorbed) > tolerance_J_m:
+        raise ValueError("cumulative pulse roundoff exceeds energy tolerance")
+    energy = np.outer(np.asarray(counts,float),per_pulse)
+    watts = np.zeros((len(dt),n))
+    np.add.at(watts.T,layer_nodes,(energy/dt[:,None]).T)
+    if not np.isfinite(watts).all():
+        raise ValueError("nonfinite interval power")
+    audit = dict(source=source, optical_input=data, width_m=width_m, counts=counts,
+                 layer_nodes=layer_nodes, layer_J_m=loss.tolist(), interval_layer_J=energy.tolist(),
+                 tolerance_J_m=tolerance_J_m, balance_error_J_m=errors[0],
+                 warnings=result.get("warnings",[]))
+    return dict(case,extra_power_W=watts.tolist(),metadata=dict(case.get("metadata",{}),pulse=audit))

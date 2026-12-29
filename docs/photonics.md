@@ -208,3 +208,40 @@ conduction at these lengths has no experimental validation here.
 两种剖分体覆盖率距 1 小于 2e−15，表面漏映射小于 8e−29 W，总节点功率误差
 小于 1e−27 W。平均温升约 263.558 µK，最大节点误差由 9.95 降至 3.64 µK。
 仅核查映射与数值解，此尺度的体材料导热假设未经实测。
+
+### Pulse train / 脉冲列
+
+Use a clean [Photonics checkout](https://github.com/JunLin615/os-photonics/tree/8ffd619966f343b75bb95bbc871811e800daa81c)
+at 8ffd619966f343b75bb95bbc871811e800daa81c with Node 18+ and installed Physics.
+
+```sh
+python benchmarks/pulse_energy.py ../photonics
+python benchmarks/pulse_energy.py ../photonics --emit | os-physics - --fields history_K,intervals,metadata/pulse/interval_layer_J
+```
+
+Call `os_physics.photonics.with_pulse(case, calculation, width_m=..., counts=...,
+layer_nodes=..., source=..., tolerance_J_m=...)` with a pulse or polarpulse CLI
+calculation. List one node per layer from entrance to exit. Repeated nodes
+collect several layers. Each interval gets constant extra power equal to
+layer_J_m × invariant width × pulse count / elapsed seconds. Keep baseline
+power_W independent. The adapter rejects existing extra power, unresolved
+flux and energy imbalance. Small negative roundoff within caller tolerance
+is set to zero. Review raw energies, spectral inputs and warnings in
+metadata/pulse. Supply complete absorption into the modeled thermal mass.
+This lumped interface makes no spatial projection or ultrafast prediction.
+
+Synthetic 600 nm normal incidence, x polarized, +z through 140 and 90 nm
+films, width 3 mm along y. Both layers feed one 0.002 J/K node coupled to
+300 K by 0.004 W/K. Counts 200000, 250000, 0 over 0.2, 0.5, 1 s give
+4.825944, 2.412972, 0 mW. Compare each endpoint against
+T_eq + (T_start − T_eq) exp(−G Δt/C), T_eq = 300 K + P/G.
+The scalar control uses the same polarization at normal incidence.
+Never infer instantaneous absorption by subtracting delayed port envelopes.
+
+以上命令复算正入射合成双层膜，沿 +z 从入射侧按层指定热节点，可重复。
+每层每脉冲 J/m 只乘一次 y 向宽度和该段脉冲数，再除以区间秒数，
+作为独立于基线的恒定附加功率。两层完全热化于同一节点，未作空间投影。
+0.2、0.5、1 s 各段末为 300.397754、300.527648、300.071409 K。
+无损控制全程 300 K。指定容差内负舍入项归零，原值和警告保留于
+metadata/pulse。检查标量极限、每段能量和一阶解析解，不能从延迟端口
+包络差推断层内瞬时热源或超快热响应。
