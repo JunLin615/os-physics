@@ -273,3 +273,43 @@ readings_m 按通道给位移列表，每窗一个值，静态快照给一个。
 不确定性。合成双轴自由衰减由矩阵指数独立生成，训练 x、y 加 +1、−2 nm
 固定偏移。假定独立标准差 1 nm，12 个剩余自由度的白化残差平方和 34.64，
 留出的和通道最大误差 0.399 nm，差通道未提供读数仍可重建。
+
+### Calibrated CSV traces / 传感器 CSV 标定与曝光
+
+```sh
+python benchmarks/sensor_csv.py
+python benchmarks/sensor_csv.py --emit | os-physics --analysis modal_design - --fields sensor_logs/y,layouts/pair/fit/channels/sum
+```
+
+Use sensor_logs in place of readings_m with ringdown. Each channel needs
+its own source label, inline csv_text, time_column, value_column, raw_unit
+and four calibration values. Use a comma-separated header and increasing
+finite timestamps. Set t = tick × seconds_per_tick + clock_offset_s in
+seconds since release and displacement = (raw − zero_raw) × m_per_unit
+in metres along the declared sensor direction. A negative gain reverses
+polarity. For local files build csv_text with Path.read_text. Include
+only shareable traces when saving or sharing projects.
+
+Each log must cover every window. Supply max_gap_s to refuse interpolation
+across larger sample intervals touching a window interior. Output includes
+coverage_s, window_max_gap_s and the exact averages of the piecewise linear
+recording. The same conversion is available via
+`os_physics.sensor_log.reduce_logs(windows_s, logs)`. The modal fit uses
+continuous window averages. Input noise_m2 applies after averaging. Clock,
+gain and interpolation errors and cross-window correlations from shared
+samples are excluded from it.
+
+The example uses a 0.3 ms timestamp offset and reversed polarity on y.
+With 2, 1 and 0.5 ms sample spacing the maximum error of the unmeasured
+(x+y)/√2 trace is 4.188, 1.047 and 0.262 nm against independent continuous
+matrix-exponential averages. Synthetic, noiseless calibration example.
+
+ringdown 可用 sensor_logs 替代 readings_m。每通道给来源、内嵌 CSV、
+时间列名、读数列名、原始单位和四个校准参数。逗号分隔，时间严格递增，
+按上式转换到释放起点的秒数及沿声明方向的米数，负增益可校正反极性。
+每个日志须覆盖所有曝光。可给 max_gap_s，拒绝窗内跨过更大采样间隔
+的插值。输出覆盖、各窗最大采样间隔与分段线性记录的精确平均。模型
+仍按连续运动求平均，noise_m2 是平均后的噪声，不含时钟、增益、插值
+误差及共享采样造成的跨窗相关。合成 y 通道加 0.3 ms 时间偏移并反极性。
+采样间隔为 2、1、0.5 ms 时，未测和通道相对独立矩阵指数连续平均的
+最大误差分别为 4.188、1.047、0.262 nm。无实测。
