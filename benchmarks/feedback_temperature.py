@@ -1,0 +1,56 @@
+"""One shared real calibration variable at fixed spatial quadrature."""
+import numpy as np
+
+from .feedback_bound import film_bound
+
+
+def sweep(mass, bary, shift, dt, layer, wavelength_nm, temperature_K, gain_imag,
+          panels=16, radius=4.):
+    """Bound the mean field along a one-parameter temperature and gain change."""
+    t, g = np.asarray(temperature_K, float), np.asarray(gain_imag, float)
+    if (t.shape != (3,) or g.shape != (3,) or not np.isfinite([t, g]).all()
+            or type(panels) is not int or panels < 1 or not 0 < radius < np.inf):
+        raise ValueError("need two finite vertex triples, positive panels and radius")
+    d, gain = bary @ t, bary @ g
+    phase = mass*np.exp(1j*shift)
+    n0, h0 = layer["n"], layer["thickness_nm"]
+    dn, alpha = layer["dn_dK"], layer["expansion_per_K"]
+
+    def field(u):
+        delta = dt+u*d
+        n, h = n0+delta*dn, h0*(1+alpha*delta)
+        if np.any(n <= 0) or np.any(h <= 0):
+            raise ValueError("temperature change leaves the positive film model")
+        r = (1-n)/(1+n)
+        loop = np.exp((4j*np.pi/wavelength_nm)*n*h)
+        return phase @ ((1+1j*u*gain)*r*(1-loop)/(1-r*r*loop))
+
+    nominal = field(0.)
+    samples = np.linspace(-1., 1., panels+1)
+    values = np.array([field(u) for u in samples])
+    result = dict(parameters=samples.tolist(), mean_r=np.column_stack(
+        (values.real, values.imag)).tolist(), nominal_r=[nominal.real, nominal.imag],
+        temperature_K=t.tolist(), gain_imag=g.tolist(), radius=radius)
+    # A common disk bound for circles centered anywhere along [-1,1].
+    center = float((dt.min()+dt.max())/2)
+    spread = np.max(abs(dt-center))+(1+radius)*np.max(abs(d))
+    try:
+        film = film_bound(layer, wavelength_nm, center, spread)
+    except ValueError as exc:
+        return dict(result, unresolved=str(exc))
+    majorant = film*(abs(mass) @ (1+(1+radius)*abs(gain)))
+    # Cauchy on the second derivative and linear interpolation remainder.
+    error = float(majorant)/radius/radius/panels/panels
+    if not 0 < error < np.inf:
+        return dict(result, unresolved="chord error outside numerical range")
+    result["chord_error"] = error
+    if abs(nominal) == 0:
+        return dict(result, unresolved="zero nominal mean")
+    rotated = values*(nominal.conjugate()/abs(nominal))
+    if np.min(rotated.real) <= error:
+        return dict(result, unresolved="cannot confine the phase to a common half-plane")
+    angles = np.angle(rotated)
+    delta = np.arcsin(error/abs(values))
+    result.update(sample_shift_rad=[float(min(angles)), float(max(angles))],
+                  shift_range_rad=[float(min(angles-delta)), float(max(angles+delta))])
+    return result

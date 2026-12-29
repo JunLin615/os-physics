@@ -551,3 +551,38 @@ the analytic truncation test, order 96 remains unresolved and order
 50 位特征矩阵复算固定浮点温度、位移、膜层输入与归一权重，平均复场差小于
 1.2e−16，仅为样本，不涵盖上游舍入及求积。合成例解析截断检查在 96 阶
 仍未决，128 阶得 1.067315 ± 0.079470 弧度。
+
+### One temperature and gain calibration / 温度和增益共用校准量
+
+```sh
+python -m benchmarks.feedback_coherent ../g30.json --orders 24 36 --waist-m .00013 --center-bary .15 .65 .2 --deformed --calibration studies/gauge_calibration.json
+```
+
+Read calibration_only separately. At **fixed quadrature points, weights
+and motion**, a real u in [−1,1] adds uT to the optical temperature and
+multiplies reflection by 1+iug. T and g interpolate the two vertex triples.
+This excludes other allowances, thermal re-equilibration, spatial truncation
+and floating-point error. The phase shift is relative to u=0.
+
+At order 36 the supplied signed gains keep the shift within ±8.512 µrad.
+Changing all gain_imag signs in a copy reaches +348.747 µrad at one sampled
+endpoint. Setting all three gains to zero reaches +178.112 µrad. These are
+synthetic calibration assumptions.
+
+On a complex circle of radius R about any real parameter in the interval,
+|u| ≤ 1+R. Bound the film with the previous disk test enlarged by
+(1+R) max |T| and the gain by 1+(1+R)|g|. The resulting mean bound M
+gives |F″| ≤ 2M/R² by Cauchy. With N equal panels the chord interpolation
+error is at most M/(RN)². Each chord plus its error disk lies in the
+convex hull of its two endpoint disks. After rotating by minus the nominal
+phase, require all disks in the right half-plane. Their tangent angles
+bound the shift. Failed checks keep the samples and withhold the range.
+
+单独读取 calibration_only。固定求积点、权重和位移，实数 u 在 [−1,1] 内，
+给光学温度加 uT，同时给反射场乘 1+iug。T 和 g 均从三顶点插值。相对 u=0
+的相位偏移不含其他误差、热场重平衡、空间积分截断及舍入。合成例 36 阶下
+偏移在 ±8.512 微弧度内，反转三个增益符号后样本达到 +348.747 微弧度，
+全置零时达到 +178.112 微弧度。在参数区间各点周围半径 R 的复圆上取模上界
+M，柯西估计给二阶导上界 2M/R²。N 段等宽弦插值误差至多 M/(RN)²。
+各弦及误差盘位于端点盘凸包内，按标称相位旋转到右半平面后用切角包围。
+检查失败保留样本及未决原因。

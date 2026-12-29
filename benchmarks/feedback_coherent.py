@@ -126,7 +126,8 @@ def average(mass, shift, amplitude, floor=1e-12, relative_error=0., common_error
 
 def study(archive, weights, orders, optical=None, *, waist_m=None, deformed=False, floor=1e-12,
           relative_error=0., common_error=0., fan=False, vertex_error=0., integration_error=0.,
-          ray_radius=None, center_bary=None, gain_modes=None, precision_check=False):
+          ray_radius=None, center_bary=None, gain_modes=None, precision_check=False,
+          calibration=None):
     if not 0 <= integration_error < np.inf:
         raise ValueError("expected nonnegative finite integration allowance")
     if waist_m is not None and not 0 < waist_m < np.inf:
@@ -191,6 +192,10 @@ def study(archive, weights, orders, optical=None, *, waist_m=None, deformed=Fals
                    **average(mass, shift, amplitude, floor, relative_error, common_error,
                              bary=bary, vertex_error=vertex_error, integration_error=budget,
                              gain_modes=gain_modes))
+        if calibration is not None:
+            from .feedback_temperature import sweep
+            row["calibration_only"] = sweep(mass, bary, shift, dt, layer, wavelength,
+                                            **calibration)
         if precision_check:
             from .feedback_precision import check as precision_audit
             row.update(precision_audit(mass, surface["temperature_K"], surface["displacement_m"],
@@ -239,6 +244,7 @@ if __name__ == "__main__":
     parser.add_argument("--center-bary", type=float, nargs=3)
     parser.add_argument("--gain-mode", type=float, nargs=3, action="append")
     parser.add_argument("--precision-check", action="store_true")
+    parser.add_argument("--calibration", type=Path, help="shared temperature and gain JSON")
     args = parser.parse_args()
     optical = None
     if args.live:
@@ -248,7 +254,8 @@ if __name__ == "__main__":
                  relative_error=args.relative_error, common_error=args.common_error, fan=args.fan,
                  vertex_error=args.vertex_error, integration_error=args.integration_error,
                  ray_radius=args.ray_radius, center_bary=args.center_bary,
-                 gain_modes=args.gain_mode, precision_check=args.precision_check)
+                 gain_modes=args.gain_mode, precision_check=args.precision_check,
+                 calibration=json.loads(args.calibration.read_text()) if args.calibration else None)
     if args.live:
         from .feedback_exchange import revision
         import os_photonics
