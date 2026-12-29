@@ -25,7 +25,7 @@ def _number(value):
     return value
 
 
-def solve(*, source, model, parameters, readings, samples):
+def solve(*, source, model, parameters, readings, samples, contact_events=None):
     """Evaluate complete, weighted joint samples. Preserve all cross moments."""
     if not isinstance(source, str) or not source.strip():
         raise ValueError("describe the source of probabilities and input values")
@@ -42,7 +42,10 @@ def solve(*, source, model, parameters, readings, samples):
     if min(weights) <= 0 or not math.isclose(math.fsum(weights), 1., rel_tol=1e-12):
         raise ValueError("positive probabilities must sum to one")
     probabilities = np.asarray(weights)/math.fsum(weights)
-    rows, motion = [], []
+    if contact_events is not None:
+        from . import _event_stats
+        _event_stats.validate(model, contact_events, parameters)
+    rows, motion, events = [], [], []
     for i, sample in enumerate(samples):
         case = deepcopy(model)
         try:
@@ -61,6 +64,8 @@ def solve(*, source, model, parameters, readings, samples):
             result = run_model(case)
             row.extend(_number(read(result, path)) for path in readings)
             rows.append(row)
+            if contact_events is not None:
+                events.append(_event_stats.extract(result, contact_events))
             # The random shutter law is conditionally zero-mean at each draw.
             if case["kind"] in ("support_drive", "shutter") and "linear_covariance_rad2" in result:
                 motion.append(result["linear_covariance_rad2"])
@@ -76,6 +81,8 @@ def solve(*, source, model, parameters, readings, samples):
     output = dict(source=source, columns=columns, samples=rows, probabilities=probabilities.tolist(),
                   mean=(reference+shift).tolist(), std=np.sqrt(covariance.diagonal()).tolist(),
                   covariance=covariance.tolist())
+    if events:
+        output["contact_events"] = _event_stats.summarize(contact_events, events, probabilities)
     if motion:
         mixed = np.einsum("i,ijk->jk", probabilities, motion)
         output.update(mixture_covariance_rad2=mixed.tolist(),
