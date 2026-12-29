@@ -39,7 +39,7 @@ a coordinate change beyond tolerance_m even if the face name still matches.
 Without that guard a face follows its named part. Point anchors remain
 fixed in the shared frame. Inspect triangles and area_m2 on thermal faces.
 
-Adding thermal selects steady [assembly](assembly.md) with perfect thermal
+Adding thermal selects [assembly](assembly.md) with perfect thermal
 and mechanical bonds. Map conductivity_W_mK by material name and fixed_K
 by anchor name. Conflicting temperatures on a shared node fail. Supply
 reference_K, an observe face name, and absorption in assembly conventions.
@@ -63,3 +63,35 @@ illuminated 接收面，体源省略该项。重建不会移动热源。返回�
 稳态装配 case，fields 含热弹结果。面温按面积积分，位移仍按顶点等权。
 合成例 1 W 依次通过热阻 20 和 10 K/W，热端 330 K、结合面 310 K。
 仅限匹配网格、整面完美结合。
+
+## Rebuilding a pulse · 重建脉冲
+
+```sh
+python benchmarks/named_pulse.py
+python benchmarks/named_pulse.py --emit | os-physics - --fields fields/thermometers/offset/history_K,fields/pose_history
+```
+
+Within thermal, set times_s, uniform initial_K matching all fixed nodes,
+capacity_J_m3K by material name and optional power_scale and pose_indices
+as in [assembly](assembly.md). Each conductivity_law field is a map by
+material name. For each thermometers entry replace faces with anchor, the
+name of the receiving exterior face. Keep the sensor geometry in the
+shared frame. The compiled case contains the resolved indices and can be
+replayed. Anchor means describe the final state.
+
+The synthetic 1 W pulse lasts 10 s followed by 10 s cooling. An independent
+1D finite-volume control on the same two materials uses harmonic face
+conductivities, adaptive BDF steps and half-cell boundary reconstruction.
+At 40, 80 and 160 cells per part the switch temperatures are 311.44571,
+311.44440 and 311.44407 K. These are numerical comparisons. With 3 bricks
+per edge per part and 16 steps per phase the off-centre thermometer gives
+311.25358 K then 304.71902 K versus 304.67750 K after cooling in the finest
+control. Even sub-picojoule interval imbalance can accompany a 0.19 K
+switch error. The 1D control assumes laterally uniform excitation.
+
+thermal 中按材料名给体积热容及 conductivity_law 的各字段。脉冲采用
+统一初温，须与恒温节点一致。thermometers 中以接收面锚点名 anchor
+替代编号 faces，保留独立传感器坐标。编译出的 case 可重放，锚点均值为
+末态值。合成 1 W 加热十秒再冷却十秒。独立一维有限体积采用调和面热导率、
+自适应 BDF 和半格边界重建，要求横向均匀激励。每段十六步、每边三等分
+的关断温度仍比细格参照低约 0.19 K，即使逐步能量差小于一皮焦。
