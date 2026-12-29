@@ -129,6 +129,8 @@ def _assemble(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
             f[mids] += (area/15)*(2*total - values[::-1])
     if section_data is not None:
         section_data["thermal"] = np.zeros_like(f)
+        if section_data.get("audit"):
+            section_data["external"] = f.copy()
     blocks = []
     records = []
     for ids, mid in zip(cells, material_ids):
@@ -181,6 +183,8 @@ def _assemble(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
                 samples = [(B, expansion*d.mean() + second*projected.mean())]
         dofs = (3*local[:, None]+np.arange(3)).ravel()
         f[local] += V*rho*weights[:,None]*g
+        if section_data is not None and section_data.get("audit"):
+            section_data["external"][local] += V*rho*weights[:,None]*g
         if stiffness is not None:
             block, expansion_force = _stiffness_law.integrate(
                 B, grad if order == 2 else None, D, d, expansion, law, stiffness, V)
@@ -291,7 +295,7 @@ def _expansion(params):
 
 def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
           loads_N=None, gravity_m_s2=(0,0,0), delta_K=None, tractions=(), order=1, foundations=(), prescribed_m=(),
-          traction_jump_count=0, force_sections=None, strain_gauges=None, rollers=(), stops=(), midpoint_axes=None):
+          traction_jump_count=0, force_sections=None, strain_gauges=None, rollers=(), stops=(), midpoint_axes=None, energy_audit=False):
     """Centroid stress in xx, yy, zz, xy, yz, zx order. DOFs xyz per node."""
     if type(traction_jump_count) is not int or traction_jump_count < 0:
         raise ValueError("traction_jump_count requires a nonnegative integer")
@@ -308,7 +312,9 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
         laws.append(_expansion(params))
         stiffness_laws.append(_stiffness_law.law(params))
         elastic.append(params)
-    section_data = {} if force_sections is not None else None
+    if type(energy_audit) is not bool:
+        raise ValueError("energy_audit requires a boolean")
+    section_data = dict(audit=energy_audit) if force_sections is not None or energy_audit else None
     x, K, f, free, records, edges = _assemble(
         nodes_m, tetrahedra, elastic, material_ids, list(imposed), frame,
         loads_N, gravity_m_s2, delta_K, tractions, order, laws, section_data, stiffness_laws)
@@ -402,6 +408,12 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
         restoring = -(springs @ u)
         fields.update(foundation_force_N=restoring.reshape(-1,3).sum(axis=0).tolist(),
                       foundation_energy_J=float(-.5 * u @ restoring))
+    if energy_audit:
+        from ._elastic_energy import report
+        fields["elastic_energy"] = report(
+            x,np.asarray(tetrahedra),records,u,material_ids,laws,delta_K,stiffness_laws,
+            section_data["external"],reaction,fields.get("foundation_energy_J",0.),
+            stops,fields.get("stop_resultants",[]))
     return fields
 
 
