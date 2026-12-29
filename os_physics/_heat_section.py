@@ -31,6 +31,8 @@ class Section:
         self.side = side
         distance = (x-origin) @ self.normal
         distance[np.abs(distance) <= tolerance_m] = 0.
+        # Move the cut infinitesimally toward the selected trace.
+        self.minus = distance <= 0 if side == "plus" else distance < 0
         signed = distance[cells]
         if np.any(np.all(signed == 0, axis=1)):
             raise ValueError("heat section tolerance_m spans an entire cell")
@@ -65,7 +67,7 @@ class Section:
         a,b,c = (self.weights @ x[self.nodes]).transpose(1,0,2)
         self.areas = abs(np.cross(b-a,c-a) @ self.normal)/2
 
-    def report(self, temp, flux, derivative):
+    def report(self, temp, flux, derivative, conductive_load):
         normal_flux = np.asarray(flux)[self.ids] @ self.normal
         values = np.repeat(normal_flux[:,None],3,axis=1)
         if derivative is not None:
@@ -73,7 +75,10 @@ class Section:
             deviation = temperatures-temperatures.mean(axis=1,keepdims=True)
             values += ((derivative[self.ids] @ self.normal)[:,None]
                        * np.einsum("ijk,ik->ij",self.weights,deviation))
+        nodal = float(conductive_load[self.minus].sum())
+        net = float(self.areas @ values.mean(axis=1))
         return dict(side=self.side, normal=self.normal.tolist(), cells=len(np.unique(self.ids)),
-                    area_m2=float(self.areas.sum()), net_W=float(self.areas @ values.mean(axis=1)),
+                    nodal_cut_W=nodal, section_minus_nodal_W=net-nodal,
+                    area_m2=float(self.areas.sum()), net_W=net,
                     forward_W=float(self.areas @ _positive(values)),
                     reverse_W=float(self.areas @ _positive(-values)))

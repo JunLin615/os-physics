@@ -208,3 +208,27 @@ minus 的材料热流。tolerance_m 默认零，仅用于将舍入误差内的�
 forward_W 和 reverse_W 均为非负值，净值为前者减后者。例中 x=4 mm 截面
 200 mm²，两向各 0.1 W；z=10 mm 向下 0.4 W。快照同样可查。温度梯度
 导出的热流可能跨单元跳跃，请比较两侧并加密核查。未含接触热路和辐射。
+
+### Compare the nodal balance / 对照节点平衡
+
+```sh
+python -c 'import json; m=json.load(open("examples/assembly-pulse.json")); m.update(snapshot_indices=[1],heat_sections={"cut":{"origin_m":[0.0005,0,0],"normal":[1,0,0],"side":"plus"}}); print(json.dumps(m))' | os-physics - --fields snapshots/0/heat_sections/cut
+```
+
+nodal_cut_W sums bulk conduction matrix rows times temperature over
+nodes on the negative side. Include on-plane nodes for side plus,
+exclude for minus. This is the conductive export in the discrete nodal
+balance. Compare to net_W via section_minus_nodal_W. The two sample
+different regions. Nodes represent weighted volumes that may straddle
+the plane, and the cut does not apportion distributed loads by geometric
+volume. In the one-tetrahedron pulse, +x node 1 receives 0.75 W and
+stores 0.375 W during the first step. Hence nodal_cut_W at x=0.5 mm
+is −0.375 W, while the area integral is −0.28125 W. A difference can
+arise even for an exact linear temperature under nodal forcing.
+
+nodal_cut_W 为负侧节点在离散能量平衡中经实体导热输出的功率，即实体
+导热矩阵乘温度后对负侧节点求和。side 为 plus 时计入面上节点，minus
+时排除。section_minus_nodal_W 是几何通量积分减此值。节点权重可能跨面，
+分布载荷也未按截面几何分割。单四面体脉冲首步，正侧节点 1 接收 0.75 W、
+储热率 0.375 W，节点导热为 −0.375 W，几何积分为 −0.28125 W。
+即使线性温度表达精确，节点加载下两者也可能有差异。

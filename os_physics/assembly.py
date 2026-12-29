@@ -314,6 +314,7 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
                                     capacity_J_m3K, law=law)
     sections = {}
     if heat_sections is not None:
+        conduction = H  # retain only bulk conduction, before baths and interfaces
         if not isinstance(heat_sections,dict):
             raise ValueError("heat_sections requires named planes")
         for name, spec in heat_sections.items():
@@ -507,7 +508,10 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
 
     def report_sections(temp, flux):
         derivative = np.einsum("ijk,ik->ij",law.operators,temp[cells]) if law else None
-        return {name: section.report(temp, flux, derivative) for name,section in sections.items()}
+        operator = conduction + law.correction(temp, False) if law else conduction
+        conductive_load = operator @ (temp-temp.mean())
+        return {name: section.report(temp, flux, derivative, conductive_load)
+                for name,section in sections.items()}
 
     flux = heat_flux(T)
     if sections:
