@@ -818,3 +818,40 @@ x 两端分别控温和加热，侧轨约束 y，底面固定 x,z。按上式解
 0.3302 N m。每向两格二阶位移复现解析及节点合力矩。一阶虽截面力
 −700.32 N，转角却仅 −57.32 µrad，四格仍为 −82.51 µrad。参数协方差
 未包含该网格偏差。仅合成。
+
+## Modulus and signed expansion · 弹性模量与带符号热膨胀
+
+```sh
+python benchmarks/expansion_fit.py
+python benchmarks/expansion_fit.py --emit both | os-physics --analysis identify - --fields estimates,std,covariance,holdout/0
+```
+
+In assembly, bind entries under `structure/materials/i`. Use `E_Pa` for
+positive isotropic Young's modulus. For thermal strain slope, choose
+either scalar `alpha_per_K` or a principal entry
+`principal_expansion/alpha_per_K/j` with fixed axes. Provide a positive
+increment in 1/K per expansion parameter under `slope_scales`.
+The coefficient itself can be negative or zero. If using a temperature
+law this varies the reference coefficient and keeps its slope fixed.
+
+A 10 mm synthetic cube has free lateral strain and restrained z length.
+A 10 K rise produces 140 N tension on the +z section, determining only
+−E αz A ΔT. The free cooling displacement remains ambiguous. Add an
+isothermal 1 MPa pressure run with free top and measured shortening
+142.857 nm. This gives E = 70 GPa and αz = −2 μ/K. Assigned independent
+1.4 N and 1 nm errors give local standard deviations 0.49 GPa and
+0.02441 μ/K. Cooling freely by 20 K increases length by 400 nm with
+4.984 nm predicted reading standard deviation. Assumes exact dimensions,
+pressure, temperature and ideal restraints. No measured data.
+
+在 assembly 的 structure/materials/i 下可绑定正的各向同性 E_Pa，
+以及标量 alpha_per_K 或固定主轴的 principal_expansion/alpha_per_K/j。
+热应变对温度的斜率可为负或零，按参数名在 slope_scales 给正的 1/K
+增量。若有温变定律，仅改变参考系数，保持温变斜率不变。
+
+合成 10 mm 立方体横向自由、z 长度受限，升温 10 K 后 +z 截面受拉
+140 N，只确定 −E αz A ΔT，无法区分弹性模量和热膨胀系数。补充等温、
+顶面可动的 1 MPa 压缩试验，缩短 142.857 nm，得到 70 GPa 和
+−2×10⁻⁶/K。假定独立误差 1.4 N 和 1 nm，局部标准差为 0.49 GPa
+和 2.441×10⁻⁸/K。自由冷却 20 K 留出工况伸长 400 nm，预测读数
+标准差 4.984 nm。尺寸、压力、温度和约束均视为精确，未实测。

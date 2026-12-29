@@ -74,6 +74,15 @@ def _bind(model, key):
         if re.fullmatch(r"thermal_baths/(0|[1-9][0-9]*)/h_W_m2K", key):
             target = read(model, key.rsplit("/", 1)[0])
             return target, "h_W_m2K", "W/(m² K)"
+        if re.fullmatch(r"structure/materials/(0|[1-9][0-9]*)/(E_Pa|alpha_per_K)", key):
+            parent, field = key.rsplit("/", 1)
+            if _number(read(model, key)):
+                return read(model, parent), field, "Pa" if field == "E_Pa" else "1/K"
+        if re.fullmatch(r"structure/materials/(0|[1-9][0-9]*)/principal_expansion/alpha_per_K/[012]", key):
+            parent, index = key.rsplit("/", 1)
+            values = read(model, parent)
+            if isinstance(values, list) and len(values) == 3 and _number(values[int(index)]):
+                return values, int(index), "1/K"
         if re.fullmatch(r"structure/foundations/(0|[1-9][0-9]*)/(normal|tangent|stiffness)_N_m3", key):
             parent, field = key.rsplit("/", 1)
             return read(model, parent), field, "N/m³"
@@ -221,7 +230,7 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
         targets = []
         for path, name in bindings.items():
             obj, key, unit = _bind(model, path)
-            role = (unit if unit in ("K", "W/K", "W/(m K)", "J/(m³ K)", "J/(m³ K²)", "W/(m K²)") else key, unit)
+            role = (unit if unit in ("Pa", "1/K", "K", "W/K", "W/(m K)", "J/(m³ K)", "J/(m³ K²)", "W/(m K²)") else key, unit)
             if name not in initial or roles.setdefault(name, role) != role:
                 raise ValueError(f"unknown parameter or inconsistent physical role for {name}")
             targets.append((obj, key, names.index(name)))
@@ -285,7 +294,7 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
             rows.append(dict(row, experiment=label, unit=_readout(model["kind"], row)))
         runs.append(("forecast", model, targets, rows))
 
-    slopes = {k for k in names if roles[k][1] in ("J/(m³ K²)", "W/(m K²)")}
+    slopes = {k for k in names if roles[k][1] in ("1/K", "J/(m³ K²)", "W/(m K²)")}
     scales = {} if slope_scales is None else slope_scales
     if (not isinstance(scales, dict) or scales.keys() != slopes
             or any(not _number(v) or v <= 0 for v in scales.values())):
