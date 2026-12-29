@@ -228,7 +228,7 @@ def _bands(hz, filtered, bands_Hz, near, far):
 
 
 def _sampled(hz, weights, response, filt, baseline, *, sample_rate_Hz, lag_samples,
-             lowpass_Hz=None, average_counts=None):
+             lowpass_Hz=None, average_counts=None, jitter_std_s=None):
     """Repeat each exposure train and audit power above the output Nyquist rate."""
     rate = float(_array(sample_rate_Hz, (), "sample_rate_Hz"))
     if rate <= 0 or not isinstance(lag_samples, list) or not lag_samples or any(
@@ -239,18 +239,45 @@ def _sampled(hz, weights, response, filt, baseline, *, sample_rate_Hz, lag_sampl
         if np.any(cutoff <= 0):
             raise ValueError("use positive near and far lowpass_Hz")
         response = response/(1+1j*hz[:, None, None]/cutoff[None, :, None])
-    angle = (filt[:, :, 0, None]*response[:, None, 0, :]
-             - filt[:, :, 1, None]*response[:, None, 1, :])/baseline
-    bins = weights[:, None]*np.sum(abs(angle)**2, axis=2)
+    near = filt[:, :, 0, None]*response[:, None, 0, :]/baseline
+    far = filt[:, :, 1, None]*response[:, None, 1, :]/baseline
+    angle = near-far
+    residual = []
+    extra = {}
+    if jitter_std_s is not None:
+        sigma = _array(jitter_std_s, (3,), "jitter_std_s")
+        if np.any(sigma < 0):
+            raise ValueError("nonnegative common, near and far trigger deviations required")
+        # Independent Gaussian offsets on each repeat. Separate the conditional
+        # mean and the within-trigger variance to avoid common-mode cancellation.
+        variance = (2*np.pi*hz[None, :, None, None]*sigma[:, None, None, None])**2
+        common, left, right = np.exp(-.5*variance)
+        dc, dl, dr = np.sqrt(-np.expm1(-variance))
+        paired = left*near-right*far
+        angle = common*paired
+        residual = [dc*paired, dl*near, dr*far]
+        extra["jitter_std_s"] = sigma.tolist()
+
+    def powers(values):
+        return weights[:, None]*np.sum(abs(values)**2, axis=2)
+
+    coherent = powers(angle)
+    white = sum(map(powers, residual), np.zeros_like(coherent))
+    bins = coherent+white
+    if residual:
+        extra["uncorrelated_rms_rad"] = np.sqrt(white.sum(axis=0)).tolist()
     # Keep the sign for lagged cross-window covariance, even on the folded side.
     folded = np.remainder(hz, rate)
     folded = np.where(folded > .5*rate, folded-rate, folded)
     cov = []
     for j in lag_samples:
         phase = np.exp(2j*np.pi*j*(folded/rate))
-        cov.append(np.einsum("f,fik,fjk->ij", weights*phase, angle, angle.conj()).real.tolist())
+        matrix = np.einsum("f,fik,fjk->ij", weights*phase, angle, angle.conj()).real
+        if j == 0:
+            for part in residual:
+                matrix += np.einsum("f,fik,fjk->ij", weights, part, part.conj()).real
+        cov.append(matrix.tolist())
     high = hz > rate/2
-    extra = {}
     if average_counts is not None:
         if (not isinstance(average_counts, list) or not average_counts or
                 any(type(m) is not int or m <= 0 for m in average_counts)):
@@ -263,8 +290,9 @@ def _sampled(hz, weights, response, filt, baseline, *, sample_rate_Hz, lag_sampl
             cycles = m*q
             sine = np.sin(np.pi*(cycles-np.rint(cycles)))
             gain = np.divide(sine, m*np.sin(np.pi*q), out=np.ones_like(q), where=q != 0.)
-            mean = bins*gain[:, None]**2
-            allan = mean*(2*sine[:, None]**2)
+            mean = coherent*gain[:, None]**2
+            allan = mean*(2*sine[:, None]**2)+white/m
+            mean += white/m
             rows.append(dict(samples=m, duration_s=m/rate,
                              mean_rms_rad=np.sqrt(mean.sum(axis=0)).tolist(),
                              above_nyquist_mean_rms_rad=np.sqrt(mean[high].sum(axis=0)).tolist(),

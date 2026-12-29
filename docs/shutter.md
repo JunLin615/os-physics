@@ -872,3 +872,27 @@ sampling.average_counts 可列出正整数平均次数 m。各曝光分别返回
 频率网格需解析分块滤波器和谱峰。合成随机相位 512 Hz 线以同频采样，
 八点平均后相邻块几乎完全一致，均值仍有 0.688 µrad 均方根误差。
 去掉 --emit 可对比改用 500 Hz 时钟的结果。
+
+### Trigger jitter / 触发抖动
+
+`python benchmarks/trigger_jitter.py --emit | os-physics - --fields sampling/averages/3`
+
+sampling.jitter_std_s gives standard deviations in seconds for a shared
+trigger and two additional near/far offsets. All three offsets are independent
+zero-mean Gaussian draws, independent of motion and fresh each repeat.
+All windows on a probe in that repeat shift together without changing length.
+At original angular frequency ω each offset has mean phase factor
+g = exp(−ω²σ²/2). For complex filtered near/far amplitudes A,B scaled by
+baseline, P = g_near A − g_far B and g_common P propagates across repeats.
+Add (1−g_common²)|P|² + (1−g_near²)|A|² + (1−g_far²)|B|² at zero lag.
+Its integrated RMS is uncorrelated_rms_rad and its variance divides by m
+in both block metrics. Above Nyquist still classifies **input** frequencies.
+Use for small trigger offsets without dropped samples or clock drift.
+
+sampling.jitter_std_s 依次给公共、近端附加、远端附加触发标准差（秒）。
+三者为独立零均值高斯量，与运动独立，每次重抽，同一路各窗口整体平移。
+在折叠前按原频率传播相位。uncorrelated_rms_rad 是跨次不相关的读数分量，
+两种分块统计中该项方差均除以 m。超奈奎斯特仍按输入频率分组。
+合成共模运动在公共 20 µs 抖动下完全抵消，若两路各有独立 5 µs 抖动，
+单次和八点平均均方根为 15.66 和 5.54 nrad。只适合小触发误差，未含
+时钟漂移、曝光长度变化或丢帧。
