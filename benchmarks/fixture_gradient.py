@@ -8,13 +8,13 @@ from .fixture_patch import summarize
 
 
 def brick(modulus_slope_per_K, plane=1, layers=2, curve_order=12, max_updates=8,
-          **settings):
+          thermal_orders=(2, 2, 2), **settings):
     """Iterate the nodal temperature used only in the elastic tensor."""
     if not -1 < modulus_slope_per_K < 1:
         raise ValueError("modulus must stay positive over 299 to 301 K")
     frozen = None
     for update in range(max_updates+1):
-        fixture = Fixture(plane, layers, 12, _frozen=frozen)
+        fixture = Fixture(plane, layers, 12, _frozen=frozen, thermal_orders=thermal_orders)
         result = fixture.solve(curve_order=curve_order, _temperature=True, **settings)
         delta = result.pop("delta_K")
         if not np.all(abs(delta) <= 1.):

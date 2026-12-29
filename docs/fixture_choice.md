@@ -505,3 +505,48 @@ These two starts do not resolve the discretization disagreement.
 Q2 小于 3e−13 nrad，P2 小于 1.36e−7 nrad。面内倍率、层数均为 2
 且采用较高积分设置时，20 nrad 门槛下 Q2、P2 的余量分别为
 −0.33809、+1.54671 nrad。两初值一致到此精度仍无法消除离散方法分歧。
+
+## Hold the displacement order fixed / 固定位移阶次
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.fixture_projection --plane 1 --layers 2
+python -m benchmarks.fixture_projection --plane 2 --layers 1
+python -m benchmarks.fixture_projection --plane 2 --layers 2 --tetra --limit-nrad 20
+```
+
+Use the preceding gradient case with an open start and Q2 displacement
+at cut order 12. The three digits below are temperature degrees along
+x, y and z. With L lifting coarse values to quadratic nodes by midpoint
+averaging, the heat solve uses LᵀHL and Lᵀf, including the pressure-dependent
+boundary load. The top reaction uses the same lifted test functions.
+Thus a face-center heat load for 111 goes equally to its four corners.
+The projected load preserves total power and first moments. Changing
+in-plane order changes both the trace and interior interpolation.
+Changing z alone keeps the same trace space.
+
+沿用上节合成工况，脱开初值、Q2 位移、曲线阶数 12。下表三位数依次为
+x、y、z 温度阶次。L 以端点均值补齐中点，热方程采用 LᵀHL 和 Lᵀf，
+包括随压力变化的边界载荷，顶面反力也用相同的检验函数。111 下各角点
+均分面中心热载荷，投影保持总功率及一阶矩。面内升阶同时改变边界与内部
+温度插值，单独沿厚度升阶保持接触面插值空间不变。
+
+| Mesh (p,z) / 网格 | 111 (nrad) | 112 | 221 | 222 |
+|---|---:|---:|---:|---:|
+| 1,2 | 20.20611 | 19.72631 | 20.62905 | 20.14636 |
+| 2,1 | 17.61517 | 18.47331 | 17.99012 | 18.82168 |
+| 2,2 | 20.42304 | 19.97202 | 20.79807 | 20.33809 |
+
+At (2,2), `thermal_effects_nrad` gives +0.37503 in plane and −0.45101
+through thickness from 111, with a mixed term −0.00896. These partially
+cancel. The optional P2 displacement, P1 temperature tetrahedral solve
+at depth 3 gives 18.45329 nrad. Even 111 differs by +1.96975 nrad.
+A trilinear brick differs from affine tetrahedra, and the mechanical and
+contact discretizations also differ. The 20 nrad decision remains open.
+A failed corner keeps its diagnostic and dependent differences are null.
+
+在 (2,2) 从 111 出发，面内、厚度温度升阶分别改变 +0.37503、
+−0.45101 nrad，交叉项 −0.00896 nrad，存在部分抵消。可选的 P2 位移、
+P1 温度四面体在细分深度 3 得 18.45329 nrad，与 111 仍差 1.96975 nrad。
+三线性六面体与分片仿射四面体的温场空间不同，力学与接触离散也不同。
+仍无法判定 20 nrad 门槛，失败试算保留诊断，相关差分置空。
