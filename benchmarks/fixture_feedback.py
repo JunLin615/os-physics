@@ -19,7 +19,8 @@ def _cool(K, top, H, conductance):
 
 
 def study(method="Q2", plane=1, layers=1, mechanical_plane=1, mechanical_layers=1,
-          max_steps=16, tolerance_K=1e-9):
+          max_steps=16, tolerance_K=1e-9,
+          path_m=(.018,.00271,.00041,.020,.00271,.00041)):
     sizes = plane, layers, mechanical_plane, mechanical_layers, max_steps
     if any(type(n) is not int or n < 1 for n in sizes) or not 0 < tolerance_K < np.inf:
         raise ValueError("expected positive counts and finite positive tolerance")
@@ -52,7 +53,7 @@ def study(method="Q2", plane=1, layers=1, mechanical_plane=1, mechanical_layers=
                                       total_W=power.sum(), extra_W=power[len(base):].sum(),
                                       balance_W=(K[top] @ temp).sum()-power.sum()))
         if mismatch <= tolerance_K:
-            result["path"] = stress_path([.018,.00271,.00041,.020,.00271,.00041],
+            result["path"] = stress_path(path_m,
                                          method, solid, field, motion)
             return result
         temp = updated
@@ -66,4 +67,5 @@ if __name__ == "__main__":
     for key in ("plane", "layers", "mechanical-plane", "mechanical-layers", "max-steps"):
         parser.add_argument("--"+key, type=int, default=argparse.SUPPRESS)
     parser.add_argument("--tolerance-K", type=float, default=1e-9)
+    parser.add_argument("--path-m", type=float, nargs=6, default=argparse.SUPPRESS)
     print(json.dumps(study(**vars(parser.parse_args())), allow_nan=False))
