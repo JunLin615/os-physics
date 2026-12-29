@@ -179,3 +179,39 @@ def solve(*, training_K, library_K, covariance_K2, holdout, reset_indices=None,
         if key in result:
             output[key+"_pairs"] = np.sum([b[key] for b in branches], axis=(0, 2)).tolist()
     return output
+
+
+def events(*, times_s, model_times_s, library_K, scenarios, training_K,
+           covariance_K2, holdout, measured_difference_K=None, coverage=.95):
+    """Evaluate paired physical delays and reset logs on the acquisition clock."""
+    t, grid, library = (np.asarray(a, float) for a in (times_s, model_times_s, library_K))
+    for axis in (t, grid):
+        if (axis.ndim != 1 or len(axis) < 2 or not np.isfinite(axis).all()
+                or np.any(np.diff(axis) <= 0)):
+            raise ValueError("need increasing finite acquisition and model times")
+    if (library.ndim != 2 or not len(library) or library.shape[1] != len(grid)
+            or not np.isfinite(library).all() or not isinstance(scenarios, list) or not scenarios):
+        raise ValueError("need finite trajectories on model grid and nonempty scenarios")
+    rows = []
+    for scenario in scenarios:
+        if not isinstance(scenario, dict) or set(scenario) != {"delay_s", "resets_s"}:
+            raise ValueError("pair each delay_s with resets_s")
+        delay = float(scenario["delay_s"])
+        resets = np.asarray(scenario["resets_s"], float)
+        if (not np.isfinite(delay) or resets.ndim != 1 or not np.isfinite(resets).all()
+                or np.any(np.diff(resets) <= 0)):
+            raise ValueError("finite delay and increasing reset times required")
+        starts = np.unique(np.searchsorted(t, resets))
+        schedule = starts[(starts > 0) & (starts < len(t))].tolist()
+        query = t-delay
+        row = dict(delay_s=delay, resets_s=resets.tolist(), reset_schedule=schedule)
+        rows.append(row)
+        if query[0] < grid[0] or query[-1] > grid[-1]:
+            row.update(status="outside_model", prediction=None)
+            continue
+        sampled = [np.interp(query, grid, v) for v in library]
+        result = solve(training_K=training_K, library_K=sampled, covariance_K2=covariance_K2,
+                       holdout=holdout, reset_schedules=[schedule],
+                       measured_difference_K=measured_difference_K, coverage=coverage)
+        row.update(status="ok", sampled_K=np.asarray(sampled).tolist(), prediction=result)
+    return dict(times_s=t.tolist(), scenarios=rows)

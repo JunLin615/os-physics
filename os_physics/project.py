@@ -39,6 +39,7 @@ def _methods():
                "stop_starts": stop_starts.compare,
                "probe_intervals": probe_coverage.intervals, "tank_scale": tank_scale.solve,
                "probe_resets": probe_resets.solve,
+               "probe_events": probe_resets.events,
                "area_history": area_response.history,
                "patch_motion": patch_motion.solve,
                "patch_array": patch_motion.array_history,

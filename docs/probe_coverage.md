@@ -428,3 +428,21 @@ library and schedules before examining held data.
 每组按严格递增的零基下标指定新零位开始处，不含首样本，空组表示全程共用零位。
 候选轨迹和整套校零时序须预先给定，差值协方差跨期保留。每期扣除一个自由度。
 逐点重置使检验自由度与门槛均为零，所有轨迹兼容，留出绝对值无界，不能据此支持某条轨迹。
+
+## Event timing across epochs / 跨期事件错位
+
+Run `os-physics --analysis probe_events studies/probe_events.json --fields scenarios`.
+Prespecify paired delays and reset logs. Evaluate each model trajectory
+by linear interpolation at acquisition time minus delay (seconds).
+A reset takes effect at the first acquisition at or after its timestamp.
+Empty epochs add no parameters. The original log remains available.
+An out-of-range scenario has no prediction. Each supported scenario uses
+the same acquisition covariance, including correlations across resets.
+No unknown lag search or scenario probabilities are implied.
+
+合成示例中按采集时刻减去物理延迟，在模型时间轴作线性插值，超界保留未解。
+校零从时标当下或之后首个样本生效，空时期不引入参数。每个预设方案
+整组配对延迟和校零日志，协方差按采集顺序保留。第 3 秒校零且无延迟时
+联合分数近零，提前至第 2 秒或物理延迟半秒时分别为 77.42、217.20，
+三者训练分数均为零。第 2 和 3 秒各校零一次也通过，但样本 2 所在时期
+没有训练读数，只有样本 4 的留出绝对值有界。没有推断连续延迟或概率。
