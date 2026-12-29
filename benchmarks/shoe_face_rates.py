@@ -36,7 +36,7 @@ def rates(divisions=1, *, scheme="lumped"):
     return evaluate
 
 
-def integrate(initial_K, rtol=1e-7, *, divisions=1, scheme="lumped"):
+def integrate(initial_K, rtol=1e-7, *, divisions=1, scheme="lumped", observe=None):
     evaluate = rates(divisions, scheme=scheme)
     start = np.asarray(initial_K, float)-300
     if start.shape != ((divisions+1)**3,) or not np.all(np.isfinite(start) & (start > -300)):
@@ -49,9 +49,12 @@ def integrate(initial_K, rtol=1e-7, *, divisions=1, scheme="lumped"):
         def rhs(t, state):
             rate, power, _ = evaluate(state[:-1], bath)
             return np.r_[rate, power]
-        result = solve_ivp(rhs, (0., .25), y, method="DOP853", rtol=rtol, atol=rtol*.01)
+        result = solve_ivp(rhs, (0., .25), y, method="DOP853", rtol=rtol, atol=rtol*.01,
+                           dense_output=observe is not None)
         if not result.success:
             raise RuntimeError(result.message)
+        if observe is not None:
+            observe(result.sol)
         y = result.y[:, -1]
         area = evaluate(y[:-1], bath)[2]
         rows.append(dict(bath_K=bath, end_K=(300+y[:-1]).tolist(), evaluations=result.nfev,
