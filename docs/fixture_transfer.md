@@ -344,9 +344,13 @@ undeformed segment for each mesh.
 Split at mechanical cell boundaries and, for P2 displacement, tetrahedral
 faces. On each open interval the Q2 temperature restricted to a straight
 line has degree at most six. Stress with the affine modulus has degree
-at most twelve, so seven Gauss points suffice. The output gives the
+at most twelve. Thirteen Gauss points integrate its square through degree
+24. P1 temperature with P2 motion needs three points for degree four.
+The output gives the
 signed tensor mean on each interval and the length-weighted mean over
-the path. An interval along a face leaves the overall mean unresolved.
+the path. Componentwise spatial standard deviations include both within-cell
+variation and jumps of cell means. The path RMS is also componentwise.
+An interval along a face leaves all whole-path statistics unresolved.
 Tests integrate fully constrained heating analytically on a diagonal
 and across a tetrahedral interface. With the original Q2 temperature,
 doubling mechanical plane resolution changes the tilt by only 0.063 nrad
@@ -354,9 +358,11 @@ yet shifts mean σzz by 512 Pa. For P1/P2 the point and mean even change
 in opposite directions. Neither local stress nor tilt is certified.
 
 按力学网格单元面切分，P2 位移还需沿四面体分界切分。每段内 Q2 温场
-沿直线最高六次，代入线性模量后应力最高十二次，采用七点高斯积分。
+沿直线最高六次，代入线性模量后应力最高十二次，平方最高二十四次，
+采用十三点高斯积分。P1 温场配 P2 位移的应力平方最高四次，用三点。
+沿线各应力分量的空间标准差包括段内变化及段间均值差，均方根也逐分量计算。
 分别输出各段有符号应力张量均值与按长度加权的全线均值。一段沿界面
-延伸则全线均值未解。测试以全约束热胀的对角路径及跨四面体路径解析
+延伸则全线统计量未解。测试以全约束热胀的对角路径及跨四面体路径解析
 积分为对照。保持原 Q2 温场，力学面内倍率翻倍时倾角仅变化 0.063 nrad，
 平均 σzz 却变化 512 Pa。P1/P2 的点值与均值甚至反向变化。局部应力和
 倾角都尚未获得误差保证。
