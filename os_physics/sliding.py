@@ -336,8 +336,20 @@ def _feedback(base, prescribed, coefficients, tolerance, limit, replay):
 def solve(frame, source, times_s, a_m, b_m, stiffness_N_m, normal_N=None, friction=None, heat_to_a=None, network=None,
           drive_N_m=None, contact_W_K=None, closure_m=None, normal_stiffness_N_m=None,
           shear_per_closure=None, thermal_closure_m_K=None, feedback_tolerance_m=None,
-          feedback_iterations=1):
+          feedback_iterations=1, passive_tolerance_K=None):
     """Map axial positions or compliant drive commands to nodal reactions and interval heat."""
+    return _solve(**locals())
+
+
+def _solve(frame, source, times_s, a_m, b_m, stiffness_N_m, normal_N=None, friction=None,
+           heat_to_a=None, network=None, drive_N_m=None, contact_W_K=None, closure_m=None,
+           normal_stiffness_N_m=None, shear_per_closure=None, thermal_closure_m_K=None,
+           feedback_tolerance_m=None, feedback_iterations=1, passive_tolerance_K=None,
+           reversible_heat=None):
+    if passive_tolerance_K is not None and (thermal_closure_m_K is None
+            or shear_per_closure is not None or feedback_tolerance_m is not None):
+        raise ValueError("passive_tolerance_K requires thermal_closure_m_K without "
+                         "shear_per_closure or feedback_tolerance_m")
     if not all(isinstance(v, str) and v.strip() for v in (frame, source)):
         raise ValueError("provide frame with axis and source")
     if thermal_closure_m_K is not None:
@@ -513,6 +525,8 @@ def solve(frame, source, times_s, a_m, b_m, stiffness_N_m, normal_N=None, fricti
         if not isinstance(network, dict) or {"times_s", "extra_power_W", "grid"} & network.keys():
             raise ValueError("use a nodal network, sliding supplies time and interval loads")
         loads = [row["heat_a_W"] + row["heat_b_W"] for row in history]
+        if reversible_heat is not None:
+            loads = (loads + reversible_heat/np.diff(t)[:, None]).tolist()
         if contact_W_K is None:
             result["thermal"] = balance(**network, times_s=(t-t[0]).tolist(), extra_power_W=loads)
         else:
@@ -520,13 +534,19 @@ def solve(frame, source, times_s, a_m, b_m, stiffness_N_m, normal_N=None, fricti
         result["thermal"]["origin_s"] = float(t[0])
         result["energy"] = _energy(result, t, network)
         if thermal_closure_m_K is not None:
-            def replay(adjusted):
-                return solve(frame, source, times_s, a_m, b_m, stiffness_N_m, friction=friction,
+            def replay(adjusted, reversible_heat=None):
+                return _solve(frame, source, times_s, a_m, b_m, stiffness_N_m, friction=friction,
                              heat_to_a=heat_to_a, network=network, drive_N_m=drive_N_m,
                              contact_W_K=contact_W_K, closure_m=adjusted,
                              normal_stiffness_N_m=normal_stiffness_N_m,
-                             shear_per_closure=shear_per_closure)
+                             shear_per_closure=shear_per_closure, reversible_heat=reversible_heat)
 
+            if passive_tolerance_K is not None:
+                from ._passive import iterate
+                result["thermal_feedback"] = iterate(result, closure, thermal_closure_m_K, kn,
+                                                       network, passive_tolerance_K,
+                                                       feedback_iterations, replay)
+                return result
             result["thermal_feedback"] = _feedback(result, closure, thermal_closure_m_K,
                                                     feedback_tolerance_m, feedback_iterations, replay)
     return result
