@@ -269,3 +269,53 @@ advances displacement, velocity, readout and input together.
 Nominal difference is 13.586231 microstrain, with 32-step joint error
 between −0.168 and +0.651 microstrain. Synthetic tetrahedron only.
 No spatial error, rounding or near-critical cancellation allowance.
+
+### Crossing critical damping / 跨过临界阻尼
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.base_critical
+python -m benchmarks.base_critical --divisions 2 --steps 8 --ratios 1
+python -m benchmarks.base_critical --divisions 2 --steps 8 --mass-per-s 216.83874299135
+```
+
+Clamp x− of a synthetic 200 × 100 × 100 mm support. Follow the mean
+relative z displacement of x+ divided by length (small chord slope,
+positive toward +z). Start at rest. Three linear acceleration ramps
+end at 4, 11 and 16 ms, followed by zero acceleration to 30 ms.
+The first command targets first-mode damping ratios 1 and 1 ± 10⁻¹⁰
+using mass damping alone. No division by damped frequency is needed.
+The modal matrix exponential and a separate DOP853 integration of the
+free coordinates share the same assembled matrices. Restart the latter
+at each corner with continuous state, including the 5 ms first-order
+readout. A unit tetrahedron test checks delayed ramp superposition
+when both mechanical poles and the readout pole coincide.
+
+At six fixed triggers compare filtered linear interpolation of all-mode
+knots with the continuous numerical reference, then substitute Newmark
+knots to isolate the additional integration error. With 12 tetrahedra
+at critical damping, peak absolute total errors over these samples are
+1.860, 0.542 and 0.135 µrad for 4, 8 and 16 steps per segment.
+These are sampled discrepancies, without clock or continuum error bounds.
+
+Refining to 96 tetrahedra lowers the first frequency from 17.255 to
+13.640 Hz. The largest absolute reference sample changes from 62.136
+to 60.488 µrad at fixed mass damping (ratio 1.2651 on the finer mesh)
+or to 70.216 µrad when retuned to critical. Keep the physical damping
+coefficient fixed when isolating mesh sensitivity.
+
+合成支架长宽高 200 × 100 × 100 mm，固定 x− 面。取 x+ 面平均相对 z
+位移除以长度，得到朝 +z 为正的小弦倾角。由静止起算，基座三段线性变
+加速度在 4、11、16 ms 结束，随后零加速度至 30 ms。首条命令仅用质量
+比例阻尼，使一阶阻尼比分别为 1 及 1 ± 10⁻¹⁰。模态矩阵指数无需除以
+阻尼频率。另用 DOP853 直接积分自由坐标，沿用同一组装矩阵，转折处
+分段续算，保持运动状态及 5 ms 一阶读数连续。单位四面体测试另用延迟
+斜坡解析叠加，核对两个力学极点和滤波极点重合的情况。
+
+在六个固定触发点，把全模态节点解线性插值再滤波，与连续时间数值参照
+比较。换成 Newmark 节点解，另计积分增量。12 个四面体、临界阻尼、
+每段 4、8、16 步时，采样总误差最大绝对值分别为 1.860、0.542、0.135
+微弧度。未界定计时及空间误差。加密到 96 个四面体，首频从 17.255 降至
+13.640 Hz。固定质量比例阻尼系数时，一阶阻尼比变为 1.2651，参照采样
+最大绝对值从 62.136 变为 60.488 微弧度。若重调至临界，则变为 70.216
+微弧度。单独考察网格敏感性应固定物理阻尼系数。
