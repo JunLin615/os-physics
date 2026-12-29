@@ -27,6 +27,10 @@ def filtered_modes(structure, times, drive, samples, mass_per_s, weights, tau_s,
     projection = weights[free] @ modes
     rigid = np.tile(np.eye(3), (len(mass)//3, 1))
     force = -drive @ (mass[free] @ rigid).T @ modes
+    return _propagate(square, projection, force, times, samples, mass_per_s, tau_s, return_eighth)
+
+
+def _propagate(square, projection, force, times, samples, mass_per_s, tau_s, return_eighth):
     # States q, q', filtered q, generalized force and force rate.
     operator = np.zeros((len(square), 5, 5))
     operator[:, 0, 1] = operator[:, 1, 3] = operator[:, 3, 4] = 1.
