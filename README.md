@@ -114,3 +114,12 @@ os-physics examples/shutter_random.json --fields linear_covariance_rad2
 [Import thermal CSV tables and check a NIST curve · 导入热物性表与复算公开曲线](docs/material_table.md)
 
 [DC heater to thermal deformation · 电阻加热与热变形](docs/assembly.md#dc-resistive-heating--直流电阻加热)
+
+## Build a case from engineering inputs / 从工程输入建模
+
+| Input / 输入 | Guide / 指南 |
+|---|---|
+| Imported solids / 外部实体 | [Tagged Gmsh, frame registration and contact pairs · 网格分组、定位和接触](docs/mesh.md#import-tagged-gmsh-solids--导入带标签的-gmsh-实体) |
+| Geometry / 几何 | [Annular spacers · 环形隔圈](docs/mesh.md#annular-spacers--环形隔圈) · [Local fixture windows · 局部夹持](docs/parts.md#rectangular-face-anchors--局部矩形锚点) |
+| Thermal paths / 热路径 | [Thermal straps · 导热带](docs/assembly.md#thermal-straps--导热带) · [Cooling passages · 冷却流道](docs/exchanger.md) |
+| Verification / 验证 | [Public convection problem · 对流公开参照](docs/convection_reference.md) · [Installed API, CLI and replay · 安装版复算](docs/reproduce.md) |
