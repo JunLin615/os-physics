@@ -1,0 +1,21 @@
+{
+  "kind": "sliding",
+  "frame": "bench +x",
+  "source": "synthetic compliant stage with a clamp release and return",
+  "times_s": [0, 1, 2, 3, 4],
+  "a_m": [[0.001], [0.003], [0.003], [0.005], [0.004]],
+  "b_m": [[0, 0.0025, 0.006], [0, 0.0025, 0.006], [0, 0.0025, 0.006],
+          [0, 0.0025, 0.006], [0, 0.0025, 0.006]],
+  "stiffness_N_m": [1000],
+  "drive_N_m": [1000],
+  "normal_N": [[4], [4], [0], [0], [4]],
+  "friction": 0.25,
+  "heat_to_a": 0.3,
+  "contact_W_K": [0.01],
+  "network": {
+    "power_W": [0, 0, 0, 0],
+    "initial_K": [300, 300, 300, 300],
+    "capacity_J_K": [0.01, 0.01, 0.01, 0.01],
+    "integrator": "exponential"
+  }
+}
