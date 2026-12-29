@@ -232,3 +232,55 @@ nodal_cut_W 为负侧节点在离散能量平衡中经实体导热输出的功�
 分布载荷也未按截面几何分割。单四面体脉冲首步，正侧节点 1 接收 0.75 W、
 储热率 0.375 W，节点导热为 −0.375 W，几何积分为 −0.28125 W。
 即使线性温度表达精确，节点加载下两者也可能有差异。
+
+## Opposite thermal slopes · 反向变化的热容与导热率
+
+```sh
+python benchmarks/enthalpy_wave.py
+python benchmarks/enthalpy_wave.py --emit 2 8 | os-physics - --fields heat_sections/plus/net_W,intervals/7
+```
+
+A synthetic travelling profile in the same sheared prism gives a continuous
+reference without assuming proportional laws. Write u = T − 300 K and use SI
+numbers below. Scale the reference conductivity tensor by 1 + 0.02u, while
+the volumetric capacity is C(1 − 0.005u), C = 2×10⁶ J/(m³ K). Set
+h(u) = u − 0.0025u², V = 4/(CL) and s = (z + Vt)/L with L = 0.01 m.
+Invert by quadrature and bisection-assisted root finding
+
+    s = ∫₀ᵘ (1 + 0.02w)/(20 + h(w)) dw .
+
+Use this profile initially and at both z faces throughout 10 s. The other
+faces are insulated by the tensor orientation. Vertical power is
+−L²VC(20 + h(u)), whose negative spatial derivative per area equals
+the time derivative of Ch(u). Integrate Ch over the volume for stored
+energy and 10⁻⁵(u + 0.01u²) over z for unconstrained vertical lift
+with the base fixed. In the continuum this displacement produces zero
+stress. The profile travels toward −z. No mechanical heat feedback.
+
+The exact final centre is 316.619778 K and midplane power −1.437169 W.
+Stored energy increases by 9.572410 J and the top rises 2.040735 µm.
+Errors are computed minus reference, except maximum absolute vertex lift
+error on top. Signed traces use the same +z orientation.
+
+| Cells per axis / 每向格数 | Steps / 步数 | Centre / 中心 mK | Minus, plus / 负正侧 mW | Stored / 储热 mJ | Lift / 升高 nm |
+|---|---|---|---|---|---|
+|2|8|−11.063|+114.63, −92.26|−87.27|22.58|
+|4|8|+0.230|+54.71, −47.57|−18.68|6.42|
+|4|32|−3.095|+54.78, −47.83|−22.59|6.17|
+|6|32|−0.779|+35.70, −32.41|−9.34|2.90|
+
+The unusually close 4-cell centre value at 8 steps deteriorates with
+smaller time steps. All step imbalances stay below 10⁻¹² J. Neither
+small imbalance nor a single sensor validates section flux. These
+are discretization comparisons without measured validation or error bounds.
+
+同一斜棱柱取温升 u，导热张量随温升乘 1 + 0.02u，体热容却乘
+1 − 0.005u。按上式独立积分求逆得到沿 −z 行进的温度场，据此施加
+初温和两端控温，侧壁由张量方向保证绝热。竖向功率沿 z 的负导数
+除以面积等于焓密度 Ch 的时间导数。体积分得储热增量，沿 z 积分
+自由热应变得固定底面下的无应力升高，无机械反馈。10 s 后中心
+316.619778 K，中面功率 −1.437169 W，增储 9.572410 J，顶面升高
+2.040735 µm。表内顶面为最大顶点绝对误差，其余为计算减参照，
+两侧同取 +z。四格八步的中心温度误差很小，缩短步长后反而变大。
+各步能量不平衡均小于 10⁻¹² J，不能据此或单点读数判定截面通量
+精度。仅合成离散误差对照，无实测和误差上界。
