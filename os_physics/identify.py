@@ -22,6 +22,8 @@ _DAMPING = {"mass_damping_per_s": "1/s", "stiffness_damping_s": "s"}
 
 def _bind(model, key):
     if model["kind"] == "material_table":
+        if key == "restraint/thermometer_bias_K" and _number(read(model, key)):
+            return model["restraint"], "thermometer_bias_K", "K"
         if key == "restraint/linearity/quadratic_per_N" and _number(read(model, key)):
             return model["restraint"]["linearity"], "quadratic_per_N", "1/N"
         if key in ("restraint/tare/zero_N", "restraint/tare/drift_N_K") and _number(read(model, key)):
@@ -190,9 +192,9 @@ def _unit(kind, path):
         if path == "input/restraint/force_gain":
             return "1"
         match = re.fullmatch(
-            r"(input/restraint/(?:mount_K|final_K|area_m2)|restraint/(?:reaction_N|indicated_N|standard_indicated_N|unloaded_N|free_strain))/[0-9]+", path)
+            r"(input/restraint/(?:mount_K|final_K|area_m2)|restraint/(?:corrected_K|reaction_N|indicated_N|standard_indicated_N|unloaded_N|free_strain))/[0-9]+", path)
         if match:
-            return {"mount_K": "K", "final_K": "K", "area_m2": "m²", "reaction_N": "N", "indicated_N": "N",
+            return {"corrected_K": "K", "mount_K": "K", "final_K": "K", "area_m2": "m²", "reaction_N": "N", "indicated_N": "N",
                     "standard_indicated_N": "N", "unloaded_N": "N", "free_strain": "1"}[match[1].split("/")[-1]]
     if kind in ("assembly", "transmission"):
         reference = "reference_K" if kind == "assembly" else "case/thermal/reference_K"
@@ -347,7 +349,7 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
             obj, key, unit = _bind(model, path)
             # Index, fractional stiffness and expansion slopes share units,
             # but the same fit parameter cannot stand for both.
-            by_unit = unit in _MATERIAL_UNITS and key not in ("slope_per_K", "dn_per_K", "pressure_Pa", "drift_per_K")
+            by_unit = unit in _MATERIAL_UNITS and key not in ("slope_per_K", "dn_per_K", "pressure_Pa", "drift_per_K", "thermometer_bias_K")
             role = (unit if by_unit else key, unit)
             if name not in initial or roles.setdefault(name, role) != role:
                 raise ValueError(f"unknown parameter or inconsistent physical role for {name}")
@@ -425,7 +427,8 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
     zero = np.array([roles[k][0] == "zero_strain" for k in names])
     step[zero] = 1e-6
     tare = np.array([roles[k][0] == "zero_N" for k in names])
-    linear = zero | tare | np.array([roles[k][1] == "rad" or k in slopes for k in names])
+    bias = np.array([roles[k][0] == "thermometer_bias_K" for k in names])
+    linear = zero | tare | bias | np.array([roles[k][1] == "rad" or k in slopes for k in names])
     poisson = np.array([roles[k][0] == "nu" for k in names])
     log = ~(linear | poisson)
     if np.any((start[poisson] <= -1) | (start[poisson] >= .5)):
@@ -560,6 +563,7 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
     if not log.all():
         diagnostics["fit_coordinates"] = [
             "microstrain" if roles[k][0] == "zero_strain" else
+            "K" if roles[k][0] == "thermometer_bias_K" else
             "N" if roles[k][0] == "zero_N" else
             "nu_logit" if roles[k][0] == "nu" else
             "scaled_slope" if k in slopes else "rad" if flag else "log"
