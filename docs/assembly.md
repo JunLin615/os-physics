@@ -21,11 +21,51 @@ One watt exits at node 3. Node 0 rises 60 K and node 1 another 45 K. The
 1.125 µm x growth follows from mean rise of 56.25 K. This tests bookkeeping
 and interpolation. Point loads and point sinks in a continuum give singular
 fields. Use distributed patches and mesh refinement for physical predictions.
-Depth-dependent absorption is lost on projection. No feedback or time dynamics.
+Depth-dependent absorption is lost on projection. The mechanical response is quasi-static without feedback.
 
 算例与 Photonics 约定同一右手 bench 坐标、米制点位置及积分瓦数。投影漏点时
 终止。四面体按材料索引指定恒定导热率，给定节点恒温，未加载边界绝热。
 热流向量单位 W/m²，散热为正，平衡差为散热减声明的总功率。节点温度减参考
 温度后单向传入静力学，观察节点等权拟合位姿。直角四面体三支热导均为
 1/60 W/K，1 W 经节点 3 散出。仅用于合成接口校验，点热源和点散热存在奇异性，
-请用分布面载并检查网格收敛。表面投影丢失深度信息，未考虑反馈与瞬态。
+请用分布面载并检查网格收敛。表面投影丢失深度信息，机械响应按准静态处理，未考虑反馈。
+
+## Heater pulse · 脉冲加热
+
+```sh
+os-physics examples/assembly-pulse.json --fields history_K,intervals,pose_history
+```
+
+For transient conduction supply strictly increasing times_s starting at 0,
+positive initial_K per node matching fixed_K, and volumetric capacity_J_m3K
+per material. Each linear tetrahedron contributes one quarter of its total
+heat capacity to each vertex. An insulated body can use an empty fixed_K.
+Optional power_scale multiplies the same projected spatial pattern by a
+nonnegative factor per interval, default 1. Include all switching times.
+projection remains the unscaled reference. Implicit Euler takes one step per
+interval. history_K includes time zero. Top-level fields describe the final
+state and balance_W is extraction plus storage rate minus declared scaled
+power. Each intervals row records input_J minus sink_J and stored_J as
+imbalance_J, with endpoint extraction and the maximum free-node residual_W.
+For selected time indices in pose_indices, pose_history reports quasi-static
+fits relative to the same original geometry. Inertia and thermal feedback
+are omitted. The mechanical time scale should be short compared with heating.
+
+The synthetic example fixes node 0 at 300 K. Its three branches each have
+a time constant of 10 ms. For a 1 W pulse of that duration, node 1 receives
+0.75 W and the thermostat directly absorbs 0.25 W. One implicit step predicts
+a 22.5 K rise, versus the continuous 45(1−exp(−1)) ≈ 28.45 K. The coarse
+example deliberately exposes time error despite near-zero energy imbalance.
+At 80 equal steps the discrepancy is below 0.11 K. Refine the mesh separately.
+
+瞬态四节点单元将体积热容 capacity_J_m3K 乘单元体积后均分到各顶点。times_s
+从零递增，逐节点初温 initial_K 须与恒温约束一致，绝热体可用空 fixed_K。
+power_scale 逐时段缩放同一空间功率分布，默认 1。请显式加入开关时刻。每段
+后向欧拉一步，history_K 含初值。projection 保留未缩放分布，末态 balance_W
+为散热加储热率减输入功率。intervals 中 imbalance_J 为输入减散热与储能变化。
+pose_indices 选择时刻编号，pose_history 相对初始几何进行准静态拟合，忽略惯性
+与热反馈，适用于机械响应明显快于温变的场景。
+
+合成例节点 0 恒温，节点 1 的时间常数为 10 ms。加热一个时间常数时，单步温升
+22.5 K，连续解约 28.45 K。即使能量守恒，时间误差仍明显。改为 80 步后误差小于
+0.11 K，还应单独检查网格加密误差。

@@ -1,0 +1,117 @@
+{
+  "kind": "assembly",
+  "structure": {
+    "frame": "bench",
+    "nodes_m": [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        0.001,
+        0,
+        0
+      ],
+      [
+        0,
+        0.001,
+        0
+      ],
+      [
+        0,
+        0,
+        0.001
+      ]
+    ],
+    "tetrahedra": [
+      [
+        0,
+        1,
+        2,
+        3
+      ]
+    ],
+    "material_ids": [
+      0
+    ],
+    "materials": [
+      {
+        "E_Pa": 70000000000.0,
+        "nu": 0.25,
+        "alpha_per_K": 2e-05
+      }
+    ],
+    "fixed": [
+      0,
+      1,
+      2,
+      4,
+      5,
+      8
+    ]
+  },
+  "absorption": {
+    "frame": "bench",
+    "source": "synthetic",
+    "points_m": [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        0.001,
+        0,
+        0
+      ]
+    ],
+    "power_W": [
+      0.25,
+      0.75
+    ],
+    "total_W": 1
+  },
+  "triangles": [
+    [
+      0,
+      1,
+      2
+    ]
+  ],
+  "conductivity_W_mK": [
+    100
+  ],
+  "fixed_K": {
+    "0": 300
+  },
+  "reference_K": 300,
+  "observe": [
+    0,
+    1,
+    2
+  ],
+  "times_s": [
+    0,
+    0.01,
+    0.02
+  ],
+  "initial_K": [
+    300,
+    300,
+    300,
+    300
+  ],
+  "capacity_J_m3K": [
+    4000000.0
+  ],
+  "power_scale": [
+    1,
+    0
+  ],
+  "pose_indices": [
+    0,
+    1,
+    2
+  ]
+}
