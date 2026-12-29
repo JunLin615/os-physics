@@ -34,3 +34,23 @@ class Exposure(unittest.TestCase):
             p[1] += .0051
         with self.assertRaisesRegex(ValueError, "coverage"):
             solve(case)
+
+    def test_restart(self):
+        from os_physics.stop_starts import compare
+
+        model = solve(request())["case"]
+        controls = dict(initial_Pa=[0., 1e6], restart=dict(depth=1, spread_K=1e-6, spread_N=1e-4),
+                        halvings=1, limits=dict(mean_duration_s=.001))
+        report = compare(model, **controls)
+        self.assertFalse(report["within_changes"])
+        coarse, fine = report["levels"]
+        self.assertAlmostEqual(coarse["stop_windows"]["center"]["mean_duration_s"], .22287743)
+        delta = report["changes"][0]
+        self.assertEqual(delta["unmet"], ["mean_duration_s"])
+        self.assertEqual(delta["mean_duration_s"]["window"], "center")
+        self.assertAlmostEqual(delta["mean_duration_s"]["shifts_s"]["center"],
+                               fine["stop_windows"]["center"]["mean_duration_s"]-.22287743)
+        model["stop_feedback"]["max_iterations"] = 1
+        failed = compare(model, **controls)
+        self.assertEqual(failed["changes"][0]["unmet"], ["incomplete"])
+        self.assertNotIn("stop_windows", failed["levels"][0])

@@ -49,15 +49,15 @@ def history(times_s, signed_pressure_Pa, window_s, size):
     return times, pressure, window
 
 
-def observe(requests, fields, feedback, initial):
+def observe(requests, fields, stop, initial):
     """Finite sensors on the undeformed, clipped feedback surface."""
     from .overlap import solve
 
     if not isinstance(requests, dict) or not requests or "stop_surface" not in fields:
         raise ValueError("stop_windows needs named windows on a transient clipped P1 stop")
     patch = fields["stop_surface"]
-    stop = feedback.stop
-    travel = np.asarray(initial["displacement_m"])[patch["nodes"]] @ feedback.direction
+    normal = np.asarray(stop["normal"], float)
+    travel = np.asarray(initial["displacement_m"])[patch["nodes"]] @ (normal/np.linalg.norm(normal))
     first = stop["stiffness_N_m3"]*(travel-stop["gap_m"])
     values = [first.tolist()] + [r["stop_feedback"]["signed_pressure_Pa"]
                                  for r in fields["intervals"]]

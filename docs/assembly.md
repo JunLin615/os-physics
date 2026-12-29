@@ -1399,7 +1399,7 @@ coplanarity and `window_s` endpoints. The entire sensor must lie on the
 stop. Recover the initial pressure from equilibrium, then use converged
 mechanical pressures at step ends with the [area integral](overlap.md).
 No snapshot request is needed. This passive observation does not alter
-heat flow. The restart analysis does not support these windows.
+heat flow.
 
 In the synthetic reversal example, 0 and 1 MPa initial guesses give the
 same rounded mean duration, 0.22288, 0.19380 and 0.18484 s at 1, 4 and
@@ -1409,6 +1409,21 @@ is 0.18158 s. Other branches and unresolved spatial error remain possible.
 瞬态局部 P1 切分反馈可在 assembly 或 parts.thermal 下设具名 stop_windows。
 每项给出装配坐标系、未变形节点、与限位面反向的三角形、共面容差及起止秒数。
 测区须完全落在限位面上。初压强来自初态平衡，后续用收敛步末力学压强作
-[面积积分](overlap.md)。不必保存快照，不改热反馈，重启分析暂不支持。
+[面积积分](overlap.md)。不必保存快照，不改热反馈。
 合成反转例中 0 和 1 兆帕初猜每浴 1、4、16 步均得 0.22288、0.19380、0.18484 秒，
 同格独立积分采样 16 段为 0.18158 秒，未排除多支及空间误差。
+
+```sh
+python -m benchmarks.shoe_exposure --restart | os-physics --analysis stop_starts - --fields changes/0/mean_duration_s,changes/0/unmet
+```
+
+With assembly restart, accumulate only accepted endpoints of the selected
+trial. Report windows only for complete histories. With halvings, optional
+`limits.mean_duration_s` checks the largest absolute change across windows.
+Signed shifts are fine minus coarse in seconds. This test compares adjacent
+time partitions. Pressure seeds still use the temperature, compression
+and optional point-sign checks. They need not agree everywhere on a patch.
+
+装配重启仅汇总已接受的选中试算端点，完整历程才输出测区读数。全程加密时可用
+limits.mean_duration_s 检查各窗平均时长的最大绝对变化，另报逐窗细减粗秒差。
+这只比较相邻档。不同初猜仍按温度、压紧力及可选的单点符号筛查，未保证整片一致。

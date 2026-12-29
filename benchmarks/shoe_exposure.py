@@ -21,8 +21,15 @@ def request(steps=1, seed=0.):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--emit", action="store_true")
-    if parser.parse_args().emit:
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--emit", action="store_true")
+    mode.add_argument("--restart", action="store_true")
+    args = parser.parse_args()
+    if args.restart:
+        print(json.dumps(dict(model=solve(request())["case"], initial_Pa=[0.,1e6],
+                              restart=dict(depth=2, spread_K=1e-6, spread_N=1e-4),
+                              halvings=1, limits=dict(mean_duration_s=.001))))
+    elif args.emit:
         print(json.dumps(request()))
     else:
         for n in (1,4,16):
