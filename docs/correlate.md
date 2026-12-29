@@ -61,3 +61,26 @@ MAC 不受振型整体符号或尺度影响，预测投影为零时返回空值�
 `cluster_Hz` 内的密集模态标为歧义，无候选则未匹配。重根振型取决于求解基底，
 应保留完整重根空间。逐对筛选无法核实子空间匹配。请检查测点位置、节线、
 截断与网格敏感性。
+
+## Repeated modes / 重根子空间
+
+Run `python -m os_physics.correlate studies/shear.json`. Optional named
+`subspaces` select equal counts of predicted indices and observed names.
+Include all returned neighbours within `cluster_Hz` and request extra modes to
+check truncation. Frequency screening stays separate. Fit real translational
+channels with equal weight, excluding `holdout`. SVD keeps singular values
+above `rank_rtol` times each matrix maximum. Use raw solver projections and
+divide each observation by its maximum absolute training amplitude (zero
+training columns remain invisible). Rank loss suppresses angles and prediction.
+`resolved` means full rank with extra channels. `saturated` means a full
+basis spans all training channels and zero angles carry no discrimination.
+Ascending principal angles in radians compare spans under basis rotations.
+Apply training least squares coefficients unchanged to held channels.
+Errors are prediction minus observation in normalized amplitude units.
+
+合成四面体 10.06584 Hz 二重剪切模态，观测基旋转并在 a 注入 z 分量 0.02。
+三通道主角为 0 和 atan(0.02/√2) 弧度。仅用 x、y 拟合时通道饱和，角度必为零，
+留出 z 的预测减观测仍为 −0.02。观测按各自训练通道最大绝对幅值归一化，
+预测沿用求解器尺度，等权实数投影。两侧各按最大奇异值乘 rank_rtol 截断，
+秩不足时角度与留出误差为空。指定等量预测序号与观测名，保留 cluster_Hz
+内全部邻根，额外求解邻阶排查截断。频率另行检查，满秩不代表实验验证。
