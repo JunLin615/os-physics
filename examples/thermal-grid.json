@@ -1,0 +1,14 @@
+{
+  "kind": "thermal",
+  "metadata": {"source": "synthetic, SI"},
+  "grid": {
+    "frame": "bench",
+    "shape": [4, 2, 1],
+    "spacing_m": [0.01, 0.01, 0.005],
+    "k_W_mK": 5,
+    "faces": {
+      "x-": {"temperature_K": 300},
+      "x+": {"flux_W_m2": 1000}
+    }
+  }
+}
