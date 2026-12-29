@@ -486,3 +486,55 @@ Bernstein 系数减前一项小于负两倍余量，随后沿六边搜索。假�
 末组一例共偏 −0.601709 毫秒，三段约 (−1601.709, 2000, −1199.145)
 ppm。八个极值见证的全模态复算差均小于 7×10⁻¹⁸ rad。条件界仅适用于
 数值插值历程，空间与时间积分误差仍待界定。
+
+### Time error across each trigger window / 整个触发窗口内的时间误差
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+for n in 1 2 3 4; do python -m benchmarks.base_time_bound --divisions $n; done
+```
+
+Split both trigger windows at every DOP853 step and drive corner.
+Interpolate the difference between the degree-seven dense output and
+the all-mode solution at the eight roots of Chebyshev T₈. The sum of
+absolute coefficients bounds that polynomial. Add
+`h^8 max|y⁽⁸⁾| / (2^15 8!)` for a panel of width h seconds, since
+the dense output has zero eighth derivative and T₈ has leading coefficient
+128 on [−1,1]. This term can matter even if all eight samples agree.
+
+Compute derivatives on the right of each corner by applying the
+augmented modal operator eight times. For each mode the eighth displacement
+derivative d obeys a homogeneous oscillator within the ramp. Nonnegative
+mass damping makes d²+(d′/ω)² nonincreasing. The eighth filter derivative
+is bounded by the larger of its own initial magnitude and the square root
+of that initial energy measure. Sum with absolute readout weights.
+Use the worst panel in each window and add the two bounds. This expands
+both extrema even if the maximizing clock changes.
+
+`--time-guard-rad` assumes that all floating effects in each panel bound,
+including modal decomposition, exponentials, derivative estimates and
+node placement, cost at most 1e−14 rad by default. It is separate from
+the earlier clock coefficient guard. Neither allowance is proved.
+The result applies to these finite-element equations and idealized clocks.
+
+按 DOP853 步界和载荷转折切分两个触发窗口。在八阶切比雪夫多项式
+的八个零点，对七次稠密插值与全模态解之差作插值。用系数绝对值之和
+界定多项式，再对宽 h 秒的区间加上 `h^8 max|y⁽⁸⁾| / (2^15 8!)`。
+即使八点完全一致也需保留该余项。
+
+每个载荷转折右侧连续作用八次增广模态算子。斜坡内位移八阶导 d 满足
+齐次振子方程，非负质量阻尼下 d²+(d′/ω)² 不增。滤波八阶导幅值受其
+初始绝对值及上述初值平方根中较大者约束。按示值权重绝对值求和，各窗
+取最坏区间后两窗相加，同时放宽两个极值，允许极值时钟改变。时间计算
+另假设每段模态分解、指数、导数估计与节点定位等全部浮点影响不超过
+1e−14 rad。该余量与时钟系数余量均未证明，条件界限于离散结构和指定时钟。
+
+Across the four meshes the added time allowance stays below 2.001×10⁻¹⁴ rad.
+For 768 elements the two windows contain 18 and 19 panels. The largest
+modal discrepancy at a node is 6.36×10⁻¹⁸ rad and the largest remainder
+is 5.78×10⁻²¹ rad, so the assumed guard dominates. The 324 and 768 element
+peaks still fall on opposite sides of 48.5 µrad.
+
+四网格附加时间余量均小于 2.001×10⁻¹⁴ rad。768 单元两窗分别切为 18、
+19 段，节点模态对照最大差约 6.36×10⁻¹⁸ rad，最大余项约 5.78×10⁻²¹ rad，
+浮点余量假设占主导。324 和 768 单元峰值仍分居 48.5 微弧度两侧。
