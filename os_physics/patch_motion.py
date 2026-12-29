@@ -250,3 +250,43 @@ def _registration(weights, means, omega, *, cone_rad=0., datum_m=0., sensor_m=0.
     return dict(axis_range_m=[float(lo), float(hi)], datum_bound_m=float(common),
                 sensor_bound_m=float(separate), interaction_bound_m=float(mixed),
                 mean_range_m=[float(lo-radius), float(hi+radius)])
+
+
+def placement_study(*, array, scenarios):
+    """Reclip and refit each paired placement and acquisition-clock hypothesis.
+
+    Shifts apply to patch nodes only. Positive clock offsets move a sample
+    later on the common clock. Only common projection windows are evaluated, at their original times.
+    """
+    if not isinstance(scenarios, dict) or not scenarios or not array.get("projections"):
+        raise ValueError("named scenarios and projections required")
+
+    def change(record, *, offset_m=(0.,0.,0.), clock_s=0.):
+        delta = np.asarray(offset_m, float)
+        if delta.shape != (3,) or not np.isfinite(delta).all() or not np.isfinite(float(clock_s)):
+            raise ValueError("finite placement xyz and clock offset required")
+        patch = record["patch"]
+        t = np.asarray(record["times_s"], float)+float(clock_s)
+        return dict(record, times_s=t.tolist(),
+                    patch=dict(patch, nodes_m=(np.asarray(patch["nodes_m"])+delta).tolist()))
+
+    def evaluate(reference=None, sensors=None):
+        reference = {} if reference is None else reference
+        sensors = {} if sensors is None else sensors
+        if not isinstance(sensors, dict) or not sensors.keys() <= array["sensors"].keys():
+            raise ValueError("unknown sensor placement")
+        base = change(array["reference"], **reference)
+        records = {k: change(v, **sensors.get(k, {})) for k, v in array["sensors"].items()}
+        # A projection may still be supported even if a sensor's original
+        # individual shutter falls outside its corrected time record.
+        for record in [base, *records.values()]:
+            t = record["times_s"]
+            record["window_s"] = [t[0], t[-1]]
+        result = array_history(**dict(array, reference=base, sensors=records, frequencies_Hz=None))
+
+        def coverage(row):
+            return {k:row[k] for k in ("status", "uncovered_faces", "covered_fraction")}
+        return dict(projections=result["projections"], reference=coverage(result["reference"]),
+                    sensors={k:coverage(v) for k,v in result["sensors"].items()})
+
+    return {name:evaluate(**spec) for name,spec in scenarios.items()}

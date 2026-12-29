@@ -261,3 +261,29 @@ and time-varying misalignment are excluded.
 仅轴向误差时用球冠极值，标称轴下共同基准误差取决于权向量之和，
 联合范围另加方向变化与位置误差的交叉上界。拟合时程保持不变，
 不含测区在物理场上滑移、重新划网或随时间变化的偏差。
+
+### Paired footprint and clock offsets / 测区与时钟联合错位
+
+```python
+from benchmarks.bridge_projection import case
+from os_physics.patch_motion import placement_study
+data = case()
+rows = placement_study(array=data, scenarios={
+    "nominal": {},
+    "later": {"sensors": {"low": {"clock_s": 0.01}}},
+    "moved": {"sensors": {"high": {"offset_m": [0, 0.01, 0]}}}})
+```
+
+Each named hypothesis can shift the reference and any named sensors.
+Translate the footprint and its sensitivity in the undeformed plane,
+leaving the mesh and sampled values fixed. Add clock_s to the record
+timestamps. Reclip each patch and refit the motion before evaluating the
+original common projection intervals. No individual shutter outputs,
+extrapolation, timing probabilities or continuous search. The example
+uses full-face patches and full records, so the two changes expose
+different missing coverage. Supply in-plane shifts on valid geometry.
+
+每个方案可同时移动基准和若干测区。沿原平面平移测区及灵敏度，
+网格与位移记录值不变，时间戳加上 clock_s。重新裁剪并拟合，
+仅在原共同投影窗内计算。示例覆盖整面及整段记录，延迟和移动
+分别暴露时间、空间漏覆。只对给定方案比较，不外推或推断概率。
