@@ -124,3 +124,41 @@ taps 列表，每项给 node、point_m 与非负 weight，权重和须为一。�
 公开几何配合成端面平动和扭转场，对照本地第 6–8 阶。中心两路三点
 阵列秩为二，加右缘后秩为三但饱和。预测左缘 z 约为两倍中心 z 减
 右缘 z，独立噪声放大 2.236 倍。四通道最大主角 1.18e−5 rad，非实测。
+
+### Shared measurement errors / 共享测量误差
+
+```sh
+python benchmarks/modal_noise.py --emit | os-physics --analysis correlate - --fields subspaces/shared/holdout_error_std,subspaces/independent/holdout_error_std
+```
+
+In a subspace group, optional channel_noise specifies channels (all names
+in matrix order) and covariance (in squared raw shape units, common to
+all observations). Use positive variances and a positive semidefinite
+matrix with a positive definite training block. The training block
+whitens both subspaces before computing rank, angles and the least
+squares prediction. Pairwise MAC and frequency screening stay unchanged.
+For prediction matrix H and joint noise factor L, propagate
+H L_train − L_held. This includes measurement errors on the held side
+and cross-channel covariance, without using held measurements to fit.
+
+holdout_error_covariance and holdout_error_std use **raw** amplitude
+units squared and raw amplitude units, respectively. holdout_error
+still uses the normalized shapes. To compare errors on the raw scale,
+multiply each normalized error by its observation's maximum absolute
+training amplitude. Uncertainty in normalization and model mismatch
+are excluded. The synthetic array uses 0.01 independent standard
+deviation on each channel and a 0.03 common offset on the z channels.
+The left prediction error has standard deviation 0.02449, compared with
+0.07746 if the same marginal variances are treated as independent.
+
+子空间组可给 channel_noise，以 channels 列全部通道名和矩阵顺序，
+covariance 为各观测共用的原始振型幅值协方差。要求正方差、整体半正定、
+训练块正定。仅用训练块白化子空间后求秩、主角和最小二乘预测。
+逐对 MAC 与频率筛查不变。以联合噪声因子 L 传播 H L训练 − L留出，
+包含留出端误差及交叉协方差，不用留出读数拟合。
+
+holdout_error_covariance 和 holdout_error_std 按原始幅值尺度报告。
+holdout_error 仍归一化，乘该观测训练通道的最大绝对幅值可还原。
+不含归一化本身的不确定度及模型偏差。合成阵列各通道独立标准差 0.01，
+各 z 通道另有共同偏移标准差 0.03。左端预测误差标准差 0.02449，
+保持各通道方差却忽略相关性时为 0.07746。
