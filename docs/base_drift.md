@@ -111,3 +111,47 @@ This comparison excludes mesh, material, sensor model and roundoff errors.
 得到 60.9443–63.8169 微应变，同一时钟下先相加再包围得 62.2098–62.5472
 微应变，可判定未超出示例的 62.6 微应变。未计空间离散、物性、传感模型
 和舍入误差。
+
+## Continuous clock with rate changes / 连续时钟分段变速
+
+```sh
+python -m benchmarks.base_piecewise --delay-s .006 --limit 12e-6 --cuts-s
+python -m benchmarks.base_piecewise --delay-s .006 --limit 12e-6 --cuts-s .02 .03 .05
+```
+
+Delay the synthetic yz triggers by 6 ms before clock distortion. The first
+command uses a single rate. The second allows independent ±2000 ppm rates
+in four intervals, shared by both gauges and all modes. Add a common
+±1 ms offset at 30 ms and integrate rate error from that anchor to each
+nominal trigger, backwards for earlier samples. Cuts are nominal seconds
+inside the fixed shutter. Omitting the option gives one cut at 30 ms.
+
+For each offset grid point, linearize the filtered readings at zero rate
+error using the filter ODE. Sum signed derivatives across modes and gauges
+before taking the absolute value per segment. The rate remainder per mode
+and gauge is at most 1.25 times half the mean squared maximum time shift
+from drift. Add the offset interpolation allowance above at fixed rates.
+More panels reduce only the latter. The enclosure excludes roundoff and
+model errors. The min and max entries evaluate the nonlinear response at
+candidate clocks and need not be exact extrema.
+
+The single-rate upper bound is 11.979 microstrain rounded up. With cuts,
++1 ms and rates (−2000, +2000, −2000, +2000) ppm give 12.0086 microstrain.
+The joint enclosure spans 10.893–12.013 microstrain, rounded outward.
+Thus both sides of 12 occur and the decision is unresolved. Adding the
+two mode enclosures separately allows up to 13.069 microstrain.
+
+上述合成算例先让 yz 表延迟 6 ms。第一条命令为恒速，第二条在标称
+20、30、50 ms 处分段，各段独立允许 ±2000 ppm，两表和全部模态共钟。
+30 ms 处有 ±1 ms 共同偏移，从此处对速率误差积分，较早触发反向积分。
+省略整个选项则默认只在 30 ms 分段，曝光窗固定。
+
+各偏移网格点按滤波方程在零速差处线性化，每段先把各表各模态导数带符号
+相加再取绝对值。每表每模态速率余项不超过 1.25 乘漂移最大时移平方均值
+的一半，再加上节固定速率下的偏移插值余量。增加面板数只减小后者。
+不计舍入及模型误差。min、max 是候选时钟下的非线性复算值，未证极值。
+
+恒速上界向上取整为 11.979 微应变。分段时偏移 +1 ms 且速差依次为
+−2000、+2000、−2000、+2000 ppm，得到 12.0086 微应变。联合包围区间
+向外取整为 10.893–12.013 微应变，12 两侧均有见证，判定未决。
+各模态分别求界再相加的上界可达 13.069 微应变。
