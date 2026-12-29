@@ -11,6 +11,11 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 TANK = "mass_balance/tank/attempts/0/ledger/total/"
 CASES = {
+    "shoe_window": (["--emit"], None, {"area_history/mean_duration_s": "s",
+                     "area_history/active_m2_s": "m² s", "b/uncovered_m2": "m²"}),
+    "tank_split": (["--emit"], "tank_scale", {"wall_share/2/0": "1",
+                   "wall_share_std/2/0": "1", "profiled_zero_W": "W",
+                   "holdout/heat/total_exported_J": "J"}),
     "shoe_history": ([], "stop_starts",
                      {"changes/0/events/shifts_s/0": "s", "changes/0/temperature_K/absolute": "K",
                       "levels/1/heat_J": "J"}),
