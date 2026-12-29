@@ -79,8 +79,12 @@ def case(local=True, gap_nm=17.23, slope=25000., bath_K=299., depth=1, layers=1,
     return request
 
 
-def summarize(local=True, **kwargs):
+def summarize(local=True, *, initial_Pa=None, **kwargs):
     request = case(local,**kwargs)
+    if initial_Pa is not None:
+        if not local:
+            raise ValueError("pressure start requires a local law")
+        request["initial_Pa"] = initial_Pa
     data = run(request,"stop_patch" if local else "stop_bath")
     anchors = data["result"]["anchors"]
     shoe = anchors["shoe"]
