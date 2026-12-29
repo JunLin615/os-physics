@@ -1,0 +1,23 @@
+{
+  "frame": "bench",
+  "point_ids": ["SW", "SE", "NE", "NW"],
+  "points_m": [[-0.01,-0.01,0], [0.01,-0.01,0], [0.01,0.01,0], [-0.01,0.01,0]],
+  "normals": [[0,0,1], [0,0,1], [0,0,1], [0,0,1]],
+  "prediction": {
+    "frame": "bench",
+    "source": "synthetic 1 um saddle",
+    "point_ids": ["SW", "SE", "NE", "NW"],
+    "displacement_m": [[0,0,1e-6], [0,0,-1e-6], [0,0,1e-6], [0,0,-1e-6]],
+    "sigma_m": 6e-8,
+    "uncertainty_source": "assumed independent synthetic model uncertainty per axis"
+  },
+  "observation": {
+    "kind": "synthetic",
+    "frame": "bench",
+    "source": "analytic 1.2 um saddle with 3 um rigid lift, reversed labels",
+    "point_ids": ["NW", "NE", "SE", "SW"],
+    "displacement_m": [[0,0,1.8e-6], [0,0,4.2e-6], [0,0,1.8e-6], [0,0,4.2e-6]],
+    "sigma_m": 8e-8,
+    "uncertainty_source": "assumed independent synthetic observation noise per axis"
+  }
+}
