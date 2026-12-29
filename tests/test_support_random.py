@@ -123,3 +123,57 @@ class RandomSupport(unittest.TestCase):
         self.assertEqual(len(fields["stress_rms_Pa"]), len(case["structure"]["tetrahedra"]))
         np.testing.assert_allclose(sum(fields["damping_W"]), result["input_W"], rtol=1e-8)
         np.testing.assert_allclose(sum(fields["damping_W"]), result["damping_W"], rtol=1e-8)
+
+    def test_overlapping_probes(self):
+        point = solve(self.case)
+        self.case["exposure"]["footprints"] = [[.75, .25], [.25, .75]]
+        data = solve(self.case)
+        self.assertEqual(data["baseline_m"], .5)
+        # Synchronous differential displacement and baseline both halve.
+        np.testing.assert_allclose(data["exposures"][0]["linear_rms_rad"],
+                                   point["exposures"][0]["linear_rms_rad"])
+        density = np.asarray(point["cross_spectrum"]["probe_real_m2_Hz"])
+        diff = density[:, 0, 0]+density[:, 1, 1]-2*density[:, 0, 1]
+        expected = np.sqrt(.75*.25*np.dot(point["weights_Hz"], diff))
+        np.testing.assert_allclose(data["footprints"]["spatial_rms_m"], [expected]*2)
+        for bad in ([[1, 0], [-1, 2]], [[1, 0], [0, .9]], [[1, 0], [1, 0]]):
+            self.case["exposure"]["footprints"] = bad
+            with self.assertRaises(ValueError):
+                solve(self.case)
+
+    def test_line_probes(self):
+        from benchmarks.random_footprints import line
+        case = line(1)
+        result = solve(case)
+        np.testing.assert_allclose(result["footprints"]["centroids_m"],
+                                   [[.03, .015, .02], [.12, .015, .02]])
+        case["exposure"]["footprints"][0][:6] = [1., 0, 0, 0, 0, 0]
+        with self.assertRaisesRegex(ValueError, "aligned"):
+            solve(case)
+
+    def test_datum_and_interference(self):
+        from benchmarks.random_footprints import line
+        case = line(1)
+        case["exposure"]["windows_s"].append([0, .0005, .0002, .0007])
+        data = solve(case)
+        parts = data["motion"]
+        mixed = np.array(parts["rigid_residual_rad2"])
+        self.assertGreater(abs(mixed[0, 1]-mixed[1, 0]), 1e-18)
+        np.testing.assert_allclose(mixed+mixed.T+parts["rigid_rad2"]+parts["residual_rad2"],
+                                   data["linear_covariance_rad2"], rtol=1e-12)
+        case["exposure"]["datum_nodes"] = case["observe"][:3]
+        with self.assertRaisesRegex(ValueError, "non-collinear"):
+            solve(case)
+
+    def test_rigid_rotation(self):
+        self.case.pop("springs")
+        self.case["observe"] = [2, 0, 3, 1]
+        self.case["exposure"].update(datum_nodes=[0, 1, 2, 3],
+                                     footprints=[[0, 1, 0, 0], [0, 0, 0, 1]])
+        self.spec.update(inputs=[dict(name="rotation", pattern=[0, 0, 0, 0, 0, 1, 0, 0, 0])],
+                         frequencies_Hz=[0, 2], real_m2_Hz=[[[1e-12]], [[0]]],
+                         imag_m2_Hz=[[[0]], [[0]]])
+        result = solve(self.case)
+        self.assertLess(result["datum"]["fit_rms_m"], 1e-20)
+        np.testing.assert_allclose(result["motion"]["rigid_rad2"], np.full((2, 2), 1e-12))
+        self.assertLess(np.max(result["motion"]["residual_rad2"]), 1e-40)

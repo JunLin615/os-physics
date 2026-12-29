@@ -150,7 +150,7 @@ def _random(windows, baseline, *, frequencies_Hz, inputs, real_m2_Hz, imag_m2_Hz
     return _covariance(windows, baseline, hz, weights, response, coverage, subdivisions)
 
 
-def _covariance(windows, baseline, hz, weights, response, coverage, subdivisions):
+def _covariance(windows, baseline, hz, weights, response, coverage, subdivisions, rigid=None):
     if (windows.ndim != 2 or windows.shape[1] != 4 or not len(windows)
             or not np.isfinite(windows).all() or np.any(windows[:, 1::2] <= windows[:, ::2])):
         raise ValueError("finite windows_s require four columns with start < stop")
@@ -159,8 +159,12 @@ def _covariance(windows, baseline, hz, weights, response, coverage, subdivisions
     start, stop = windows[:, ::2], windows[:, 1::2]
     f = hz[:, None, None]
     filt = np.sinc(f*(stop-start))*np.exp(1j*np.pi*f*(start+stop))
-    filtered = (filt[:, :, 0, None]*response[:, None, 0, :]
-                - filt[:, :, 1, None]*response[:, None, 1, :])/baseline
+
+    def apply_filter(values):
+        return (filt[:, :, 0, None]*values[:, None, 0, :]
+                - filt[:, :, 1, None]*values[:, None, 1, :])/baseline
+
+    filtered = apply_filter(response)
     covariance = np.einsum("f,fik,fjk->ij", weights, filtered, filtered.conj()).real
     density = (abs(filtered)**2).sum(axis=2)
     rows = [dict(window_s=window.tolist(), linear_rms_rad=float(np.sqrt(covariance[i, i])),
@@ -170,6 +174,14 @@ def _covariance(windows, baseline, hz, weights, response, coverage, subdivisions
                                     probe_real_m2_Hz=probes.real.tolist(),
                                     probe_imag_m2_Hz=probes.imag.tolist(),
                                     weights_Hz=weights.tolist()))
+    if rigid is not None:
+        rigid_part = apply_filter(rigid)
+        residual = apply_filter(response-rigid)
+        def moment(a, b):
+            return np.einsum("f,fik,fjk->ij", weights, a, b.conj()).real.tolist()
+        result["motion"] = dict(rigid_rad2=moment(rigid_part, rigid_part),
+                                residual_rad2=moment(residual, residual),
+                                rigid_residual_rad2=moment(rigid_part, residual))
     if subdivisions > 1:
         levels = []
         stride = subdivisions

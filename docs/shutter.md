@@ -510,3 +510,55 @@ No mesh-independent peak, fatigue or failure prediction.
 34.96、34.67、36.42 kPa，n=2 时为 41.88、48.41、42.50 kPa。耗散加总
 与全局差小于 3e−17 W，空间加密仍使排序变化。合成例，未测量，不能
 推断收敛峰值、疲劳或失效。
+
+## Sensor weights and reference motion / 测点权重与基准运动
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python benchmarks/random_footprints.py --n 2
+python benchmarks/random_footprints.py --emit | os-physics - --fields motion,datum,footprints
+```
+
+For support_drive with cross_spectrum, optional exposure.footprints has
+two rows of nonnegative weights in observe order. Each sums to one.
+Use zeros for unused nodes. Overlap is allowed. Weighted centroids must
+align along +x. Average complex z motions before filtering. spatial_rms_m
+is the pre-shutter RMS scatter about each weighted mean, using the same
+weights. It includes rigid tilt. Supply weights consistent with sensor
+coverage and mesh quadrature yourself.
+
+To separate reference motion, include at least three distinct noncollinear
+global node indices from observe in exposure.datum_nodes. Use footprints
+to select the sensor pair. Fit a translation and infinitesimal rotation
+to xyz motion at these equally weighted reference nodes about their
+centroid. datum reports the RMS vector misfit over nodes and frequency,
+and smallest/largest singular value ratio for rotation (must exceed
+1e−12). At the two sensor centroids subtract fitted z from actual z.
+Apply the same shutter filters to each contribution. With matrices
+A = motion.rigid_rad2, B = residual_rad2 and C = rigid_residual_rad2
+(rigid window i, residual window j), full covariance is A+B+C+Cᵀ.
+Residual includes all departures from that particular rigid reference.
+
+In the +0.9 graded example integrate two top lines across y using trapezoid
+weights. Fit all root nodes. At n=1,2, switching from midpoint to line
+changes RMS by +0.582,+0.495 nrad while the line result shifts from
+0.51732 to 0.63872 µrad across meshes. At n=2 the variance in µrad²
+is 0.19555 + 0.15344 + 2 × 0.02949. The datum fit RMS is 3.50 nm.
+Synthetic, spatially unresolved, with no optical calibration.
+
+support_drive 随机互谱可给 exposure.footprints，近、远两行各按 observe
+顺序给非负权重，行和为一。可重叠，不用的节点给零。两质心沿 +x 对齐。
+先平均复 z 位移再滤波。spatial_rms_m 是曝光前相对各自加权平均的均方根
+离散量，含刚体倾斜。用户按感光覆盖与网格积分选权重。
+
+exposure.datum_nodes 给 observe 中至少三个互异不共线的全局节点编号，
+用 footprints 选测点。以基准质心为中心，用等权 xyz 位移拟合平移与微小
+转角。datum 报告跨节点与频率的矢量拟合均方根和转动矩阵最小与最大
+奇异值之比（须大于 1e−12）。两测点减去对应质心拟合 z，再分别施加
+同样曝光滤波。上式 C 的行是刚体窗，列是残差窗，总协方差须计入双向
+交叉项。残差含相对所选基准的一切偏离。
+
+沿用 +0.9 梯度例，顶面两条横线沿 y 梯形积分，以根部全部节点为基准。
+n=1、2 时中点改线平均分别改变 +0.582、+0.495 nrad，跨网格线平均
+从 0.51732 变到 0.63872 µrad。n=2 方差分解如上，基准拟合均方根
+3.50 nm。合成例，空间未收敛，未做光学校准。

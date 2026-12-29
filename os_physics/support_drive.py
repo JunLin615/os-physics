@@ -150,7 +150,7 @@ def solve(structure, drive_Hz=None, prescribed_real_m=None, prescribed_imag_m=No
         if not len(group) or len(np.unique(group)) != len(group):
             raise ValueError(f"{name} requires nonempty unique indices")
     if exposure is not None:
-        if len(ids) != 2:
+        if len(ids) != 2 and cross_spectrum is None:
             raise ValueError("exposure requires two observe nodes")
         probes = np.asarray(structure["nodes_m"], float)[ids]
     b = float(_array(stiffness_s, (), "stiffness_s"))
