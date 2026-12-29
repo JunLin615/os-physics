@@ -31,10 +31,9 @@ def report(x,cells,records,u,material_ids,laws,delta_K,stiffness_laws,external,
         eigen[i] = volume*(weights @ (stress*free).sum(axis=1))
     solid = float(elastic.sum())
     springs = sum(r["energy_J"] for r in resultants)
-    # The force acts after the gap has closed. F.u includes gap*F while
-    # the integral of F.du from the unloaded state does not.
+    # F.u includes the gap or bilateral rest offset times normal force.
     spring_work = -2*(foundation_J+springs)+sum(
-        spec.get("gap_m",0.)*r["normal_force_N"] for spec,r in zip(stops,resultants))
+        spec.get("gap_m",spec.get("rest_m",0.))*r["normal_force_N"] for spec,r in zip(stops,resultants))
     internal = 2*solid+float(eigen.sum())
     applied = float(external.ravel() @ u)
     constraints = float(reaction @ u)

@@ -699,12 +699,15 @@ triangles, each used once across stops). The normalized global direction
 n points toward the stop. Positive clearance g is measured along n.
 A fixed stop applies traction −k max(n·u−g,0)n per original surface area.
 Zero gap still allows release. Omit gap for a bilateral elastic guide
-with traction −k(n·u)n. Tangential slip is free. Restrain rigid modes
+with traction −k(n·u−r)n. Optional signed `rest_m` sets the fixed
+stress-free displacement r along n, default zero. It excludes `gap_m`. Tangential slip is free. Restrain rigid modes
 even when all unilateral stops open.
 
 `stop_resultants` follow input order. Force acts on the solid, moment
 uses undeformed coordinates about the frame origin. Work from the
-undeformed state is minus stored spring energy, including after release.
+undeformed state is initial minus current spring energy. With `rest_m`
+the result includes `initial_energy_J` = k A r²/2 at zero displacement.
+Otherwise initial energy is zero.
 For a step subtract the two work readings. No dissipation, moving stop,
 finite rotations or dynamics. As with foundations, constraint reactions
 exclude the spring load. A damped active-set solve uses six positive
@@ -721,8 +724,10 @@ After 1 µm clearance, the load magnitude is
 `faces`。全局单位方向 n 指向支座，沿 n 的间隙为 g。每单位原面积受力
 −k max(n·u−g,0)n。零间隙可开离，省略间隙则双向受力。无摩擦，
 所有单边支座脱开后仍需消除刚体自由度。各组支座对实体的力矩以原构形
-坐标原点为基准，约束反力不含弹簧力。固定支座从零位到当前所做功为
-储能负值，区间功取两次读数之差。限小变形静力，无耗散。阻尼活动集迭代
+坐标原点为基准，约束反力不含弹簧力。双向支座可用 rest_m 给出沿 n
+的固定有符号无应力位移 r，默认零，与 gap_m 互斥。面力为 −k(n·u−r)n。
+设置后 initial_energy_J 给出零位储能 k A r²/2。支座从零位到当前所做功为
+初始储能减当前储能，区间功取两次读数之差。限小变形静力，无耗散。阻尼活动集迭代
 最多 64 步，检查残差。一二阶单元均用每面六点四次精度积分，接触面积和
 峰值压缩为采样值，部分接触须细化。合成杆自由法向位移 2.4 µm，
 扣除 1 µm 间隙后法向力大小 462.264 N，过端面中心，储能 0.213688 mJ。
