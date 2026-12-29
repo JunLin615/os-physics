@@ -113,7 +113,8 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
         raise ValueError("need positive reference_K and conductivity per material")
     if "delta_K" in structure:
         raise ValueError("assembly derives delta_K from absorbed power")
-    projection = transfer.solve(operation="power", **absorption, mesh_frame=structure["frame"],
+    operation = "footprints" if "cell_edges_m" in absorption else "power"
+    projection = transfer.solve(operation=operation, **absorption, mesh_frame=structure["frame"],
                                 nodes_m=x, triangles=triangles, tolerance_m=tolerance_m)
     if projection["uncovered_indices"]:
         raise ValueError(f"uncovered power samples {projection['uncovered_indices']}, check transfer")
