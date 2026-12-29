@@ -58,3 +58,40 @@ with no thermal strain. No hardware or individual specimen was measured.
 最大行偏差。合成绝热侧壁导热杆长 80 mm、截面积 100 mm²，两端恒温 80、120 K。
 原曲线积分 4.868660 W，线性积分和八段实体冷端取热均为 4.864533 W。只核对
 总热流，结构参数为示意，忽略热应变，未实测。
+
+## Elasticity and dilatometry · 弹性与膨胀仪数据
+
+```sh
+python benchmarks/aluminum_motion.py --emit table | os-physics - --fields mechanics/material
+python benchmarks/aluminum_motion.py --emit case | os-physics - --fields metadata/end,reaction_N
+python benchmarks/aluminum_motion.py
+```
+
+For a static [solid](solid.md), include E_Pa and length_ratio in the same
+CSV or omit the thermal columns altogether. Supply constant nu and at least
+three rows. Use positive length divided by a common datum length, including
+the leading 1 when converting from engineering strain. Equally weighted
+affine E and quadratic length fits produce mechanics.material. With
+d = T − reference_K, fitted length A + B d + C d² gives tangent expansion
+B/A and slope 2C/A. The model strain is referenced to the fitted length A.
+Use the same reference for mechanical delta_K or assembly reference_K.
+Inspect signed fit residuals for both columns. Temperature limits still
+apply. Isotropic reversible behavior only.
+
+The NIST link above also reports 1% and 4% fit errors for Young's modulus
+and expansion respectively. The benchmark uses its published polynomials
+over 80–120 K with assumed ν = 0.33. A synthetic bar with 100 mm² section
+has both ends constrained axially and free lateral strain. At 83 and 117 K
+(held out of 5 K sampling), direct −area × E(T) × [L(T)/L(100 K) − 1]
+gives +1379.143 and −1618.846 N. The fitted tetrahedral reactions differ
+by +0.111 and −0.150 N. These differences measure additional approximation
+against the correlations. They do not bound specimen error.
+
+静态实体可在同一张表增加 E_Pa、length_ratio 两列，或省略热物性列。另给常数
+泊松比 nu，至少三行。长度比是各温度长度除以同一基准长度，工程应变须加一。
+等权拟合线性模量与二次长度，按上式归一到拟合的参考长度。将 mechanics.material
+用于实体，温差和装配的参考温度须与表一致。检查两列拟合残差及温区，仅限可逆
+各向同性模型。上方 NIST 铝材模量与膨胀相关式相对原数据拟合误差为 1%、4%。
+假设泊松比 0.33，在 80–120 K 每 5 K 取样。合成杆截面积 100 mm²，轴向固定、
+侧向自由，83、117 K 留出反力相对直接代入原曲线偏差 +0.111、−0.150 N。
+该差值仅反映额外近似，不能当成试件误差上界。
