@@ -297,7 +297,7 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
           capacity_J_m3K=None, power_scale=None, pose_indices=None, thermal_interfaces=(),
           thermal_baths=(), radiation=(), conductivity_law=None, thermometers=None,
           capacity_law=None, additional_sources=None, cavities=(), snapshot_indices=None,
-          flux_jump_count=0, heat_sections=None, isothermal_groups=(), thermal_straps=None):
+          flux_jump_count=0, heat_sections=None, isothermal_groups=(), thermal_straps=None, stop_crossings=None):
     """Scalar or tensor conduction with prescribed nodal temperatures."""
     x = np.asarray(structure["nodes_m"], float)
     n = len(x)
@@ -640,6 +640,11 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
         history["pose_history"] = [poses[i] for i in indices]
         if snapshot_indices is not None:
             history["snapshots"] = [saved[i] for i in snapshots]
+    if stop_crossings is not None:
+        from ._crossings import locate
+        history["stop_crossings"] = locate(
+            stop_crossings,structure,history.get("times_s"),history.get("history_K"),
+            history.get("snapshots",[]),lambda temp: solid.solve(**structure,delta_K=temp-reference_K))
     if thermal_straps is not None:
         history["strap_W"] = strap_rates(T)
     if P is not None:
