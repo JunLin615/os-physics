@@ -61,3 +61,33 @@ class Coolant(unittest.TestCase):
         run = compare(case)
         for mode in ("coarse","fine"):
             self.assertAlmostEqual(run[mode]["energy"]["environment_J"], -.005)
+
+    def test_auxiliary_balance(self):
+        case = json.loads((Path(__file__).parents[1]/"examples/sliding_passive.json").read_text())
+        network = case["network"]
+        network["power_W"].append(0)
+        network["capacity_J_K"].append(.002)
+        network["initial_K"].append(300)
+        network.update(path_energy=True, links=[[0,5,.006]],
+                       coolant_streams=[dict(nodes=[5], source="synthetic",
+                                             inlet_K=300, capacity_rate_W_K=.005)])
+        for row in case["thermal_closure_m_K"]:
+            row.append(0)
+        fb = solve(case)["thermal_feedback"]
+        self.assertEqual(fb["status"], "converged")
+        result = fb["replay"]
+        for step, heat in zip(result["history"],result["thermal"]["intervals"]):
+            groups = step["side_energy"]
+            aux = groups["auxiliary"]
+            self.assertEqual(aux["input_J"], 0)
+            self.assertAlmostEqual(aux["stored_J"]+heat["coolant_J"][0][0],heat["paths"]["link_J"][0])
+            self.assertAlmostEqual(sum(g["exported_J"] for g in groups.values()), 0)
+            self.assertAlmostEqual(groups["b"]["exported_J"], -sum(step["contact_J"]))
+        del case["contact_W_K"]
+        self.assertEqual(solve(case)["thermal_feedback"]["status"], "converged")
+
+    def test_missing_pad_nodes(self):
+        case = json.loads((Path(__file__).parents[1]/"examples/sliding_passive.json").read_text())
+        case["network"]["power_W"].pop()
+        with self.assertRaisesRegex(ValueError,"all B nodes"):
+            solve(case)

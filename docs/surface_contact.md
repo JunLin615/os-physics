@@ -871,7 +871,7 @@ python benchmarks/sliding_heat.py --emit | os-physics - --fields thermal/tempera
 ```
 
 Optional `network` takes [nodal thermal inputs](thermal.md) in A then B
-material order. Sliding supplies elapsed times and interval-averaged extra
+material order with [optional auxiliary nodes](passive_events.md#independent-coolant-volumes--独立冷却容腔) last. Sliding supplies elapsed times and interval-averaged extra
 power. Use power_W for steady external loads and extra_power_W for
 additional signed watts per interval and node. The thermal clock starts at
 origin_s on the mechanical clock. Links stay attached to their nodes.
@@ -880,7 +880,7 @@ No automatic cross-interface conductance, thermal feedback or change of
 conductance with stretch. Compare time subdivisions even for the exponential
 integrator because the sliding source moves within each interval.
 
-可选 network 按 A 后 B 材料点顺序设置热网络，power_W 给出额外恒载，
+可选 network 按 A 后 B 材料点顺序设置热网络，末尾可追加辅助节点，power_W 给出额外恒载，
 extra_power_W 可按区间、节点叠加带符号的瓦数。
 时程与区间平均摩擦热自动生成，热时钟从机械时刻 origin_s 起算。
 导热连接固定，不自动跨界导热或随伸长变化，无温度反馈。合成绝热例每点

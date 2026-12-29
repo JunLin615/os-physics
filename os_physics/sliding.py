@@ -290,8 +290,12 @@ def _moving_balance(network, times, loads, history):
             row["contact_J"] = paths["link_J"][begin:len(links)]
             split = len(row["heat_a_W"])
             keys = ("input_J", "exported_J", "environment_J", "sink_J", "stored_J", "imbalance_J")
+            end = split+len(row["heat_b_W"])
+            groups = {"a": slice(split), "b": slice(split, end)}
+            if len(load) > end:
+                groups["auxiliary"] = slice(end, None)
             row["side_energy"] = {name: {key: sum(paths[key][part]) for key in keys}
-                                  for name, part in (("a", slice(split)), ("b", slice(split, None)))}
+                                  for name, part in groups.items()}
     result.update(history_K=temperatures, iterations=iterations, intervals=intervals,
                   times_s=(times-times[0]).tolist(), factorizations=factors, residual_W=peak)
     return result
@@ -581,7 +585,10 @@ def _solve(frame, source, times_s, a_m, b_m, stiffness_N_m, normal_N=None, frict
         from .thermal import solve as balance
         if not isinstance(network, dict) or {"times_s", "grid"} & network.keys():
             raise ValueError("use a nodal network, sliding supplies time")
-        loads = [row["heat_a_W"] + row["heat_b_W"] for row in history]
+        auxiliary = len(network.get("power_W", []))-len(k)-b.shape[1]
+        if auxiliary < 0:
+            raise ValueError("network.power_W needs all A nodes then all B nodes before auxiliary nodes")
+        loads = [row["heat_a_W"] + row["heat_b_W"] + [0.]*auxiliary for row in history]
         thermal_inputs = network.copy()
         scheduled = np.asarray(thermal_inputs.pop("extra_power_W", np.zeros_like(loads)), float)
         if scheduled.shape != np.shape(loads) or not np.isfinite(scheduled).all():
