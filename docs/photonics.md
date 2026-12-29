@@ -245,3 +245,33 @@ Never infer instantaneous absorption by subtracting delayed port envelopes.
 无损控制全程 300 K。指定容差内负舍入项归零，原值和警告保留于
 metadata/pulse。检查标量极限、每段能量和一阶解析解，不能从延迟端口
 包络差推断层内瞬时热源或超快热响应。
+
+## Is one centroid enough? / 只取中心点够吗？
+
+With Physics installed and a read-only Photonics checkout alongside it
+(tested with 95e52e8e412d2f349545aeb46c5c9f2adce7622f, Node 24.22.3), run
+
+```sh
+OPENBLAS_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=../os-photonics python -m benchmarks.feedback_gauge
+```
+
+Use the steady feedback example above. The final P2 displacement is held
+constant for the gauge. The three equally weighted edge midpoints integrate
+every quadratic on a triangle exactly. Transfer those points plus the
+centroid to the 600 nm normal-incidence probe. Compare its unwrapped
+geometric shifts to 4π times the signed z displacement divided by wavelength.
+The midpoint average is −3.351251 rad, agreeing with the independent
+area fit at −160.0105 nm within 1e−10 rad. The centroid alone gives
+−3.649855 rad. The accompanying x strain is 654.0 microstrain.
+This is a spatial average of geometric phase on a uniformly weighted
+synthetic triangle. Coherent field averaging, material phase and hardware
+validation are outside this comparison.
+
+安装 Physics，把只读 Photonics 检出放在同级目录，运行上方命令。
+使用前述稳态反馈的二次位移场，测区保持末态。三角形三边中点等权
+积分对二次多项式精确。把这三点和中心点传给 600 纳米正入射探针，
+逐点以 4π 乘有符号 z 位移除以波长核对未折叠几何相移。三点均值
+−3.351251 弧度，与测区面积拟合的 −160.0105 纳米换算后差小于
+1e−10 弧度；单独取中心却得 −3.649855 弧度。x 向应变为 654.0 微应变。
+仅限合成均匀权重三角形上的几何相位空间均值，未作相干光场平均、
+材料相位或实物校验。
