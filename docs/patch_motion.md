@@ -592,3 +592,37 @@ and ideal triggers. It cannot recover missed vibration.
 78.376942 微应变，总体标准差 21.065286 微应变。timing_effect 为独立差
 减同步差。不同采样表不逐项配对。假定各载荷状态静力平衡、校正折点间
 应变分段线性、触发瞬时，无法恢复漏采的振动。
+
+### Strain on a vibrating support / 振动支承应变
+
+```sh
+python -m benchmarks.base_gauges --steps 32 | os-physics --analysis base_gauges - --fields pairs/axial/sampled
+```
+
+Use the [base history](solid_modes.md) structure and acceleration inputs
+with the gauges and pairs above. The P1 solid starts at rest. Pose uses
+motion relative to the translating base. The full history is in
+`response`. The base solver advances modes under linear acceleration
+segments. The gauge interpolates strain linearly between output times,
+then applies the filter, shutter and independent triggers. Refine
+`times_s` even when the acceleration is constant.
+
+In the synthetic tetrahedron both vertical faces have axial strain
+−2.5(1−cos ωt)/ω² for ω² = 12000 s⁻² under 1 m/s² base acceleration.
+With τ = 5 ms, r = ωτ, replace cos ωt by
+(cos ωt + r sin ωt + r² exp(−t/τ))/(1+r²) for the exact indication.
+Moving the three triggers from 10, 30, 50 ms to 20, 40, 60 ms produces
+−3.867594 microstrain, while simultaneous differences vanish.
+With 32, 64, 128 and 256 uniform steps the differences are −3.909595,
+−3.869384, −3.870316 and −3.868429 microstrain. Errors need not decrease
+at every refinement. Keeping only two transverse modes misses the axial
+response entirely. These are ideal point samples without noise.
+
+输入基座加速度历程与上文测区、配对参数，线性四面体从静止启动，
+位姿相对平移基座，完整响应见 response。模态按分段线性加速度推进；
+测区对输出节点之间的应变作线性插值，再滤波、曝光与独立采样。
+即使加速度恒定也要加密时间。合成四面体两竖面轴向应变相等，解析式
+见上。5 毫秒时间常数下，三次触发从 10、30、50 毫秒延至 20、40、60
+毫秒，解析均值差为 −3.867594 微应变，同步差为零。32、64、128、256
+步结果如上，误差未逐次单调减小。只保留两个横向模态会完全漏掉轴向
+响应。未计噪声或采样孔径。
