@@ -1,0 +1,14 @@
+{
+  "kind":"solid_modes",
+  "metadata":{"source":"synthetic unit tetrahedron with fixed base"},
+  "frame":"bench",
+  "nodes_m":[[0,0,0],[1,0,0],[0,1,0],[0,0,1]],
+  "tetrahedra":[[0,1,2,3]],
+  "material_ids":[0],
+  "materials":[{"E_Pa":1200000,"nu":0.25,"rho_kg_m3":1200}],
+  "fixed":[0,1,2,3,4,5,6,7,8],
+  "modes":3,
+  "drive_Hz":[0,10],
+  "base_m_s2":[0,0,1],
+  "damping_ratio":0.02
+}
