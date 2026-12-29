@@ -102,7 +102,7 @@ def _thermal(structure, materials, anchors, tolerance_m, *, conductivity_W_mK,
 
 
 def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
-          gravity_m_s2=(0,0,0), order=1, thermal=None):
+          gravity_m_s2=(0,0,0), order=1, thermal=None, mirrors=None):
     """Resolve named faces and point anchors after each rebuild."""
     if not parts or not source or tolerance_m < 0:
         raise ValueError("specify parts, source and a nonnegative tolerance_m")
@@ -196,7 +196,7 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
                 raise ValueError("fixed_axes uses 0,1,2")
             fixed.update(3*int(i)+axis for i in ids)
         resolved[name] = dict(part=part, nodes=ids.tolist(), points_m=coordinates[ids].tolist())
-        if thermal is not None and "face" in entry:
+        if (thermal is not None or mirrors) and "face" in entry:
             resolved[name]["triangles"] = faces.tolist()
     structure = dict(nodes_m=coordinates.tolist(), tetrahedra=index[cells].tolist(),
                      material_ids=labels, materials=list(materials.values()), fixed=sorted(fixed),
@@ -226,5 +226,14 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
                                                                  weights=area))
             else:
                 anchor["mean_temperature_K"] = float(temperatures[ids[0]])
+    if mirrors is not None:
+        from .mirror import evaluate
+        if not isinstance(mirrors, dict):
+            raise ValueError("mirrors maps face anchor names to wavelengths in metres")
+        for name, wavelength in mirrors.items():
+            if name not in resolved or "triangles" not in resolved[name]:
+                raise ValueError(f"mirror {name} requires an exterior face anchor")
+            resolved[name]["mirror"] = evaluate(coordinates, resolved[name]["triangles"],
+                                                motion, anchors[name]["face"], wavelength)
     return dict(source=source, anchors=resolved, max_snap_m=float(shift.max()), cell_parts=owners,
                 case=dict(kind=kind, metadata=dict(source=source), **model), fields=fields)

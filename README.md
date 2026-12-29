@@ -86,3 +86,5 @@ Run `python benchmarks/gradient.py` after installation to reproduce the
 [Independent shutters · 独立曝光](docs/shutter.md)
 
 [Volumetric absorption · 保留深度的体热源](docs/photonics.md#volume-absorption--体吸收)
+
+[Reflected wavefront from an assembly · 装配反射波前](docs/parts.md#reflecting-faces--反射面)
