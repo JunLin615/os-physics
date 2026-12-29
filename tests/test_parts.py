@@ -107,3 +107,28 @@ class ThermalParts(TestCase):
             model["thermal"].update(changes)
             with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, expected):
                 solve(model)
+
+    def test_initial_field(self):
+        from benchmarks.named_pulse import coupon
+        for n in (1, 3):
+            model = coupon(n, 2)
+            model["thermal"]["initial_K"] = dict(
+                frame="bench", axes_m=dict(z=[0, .01], x=[0, .006, .02]),
+                values_K=[[300, 300], [303, 306], [310, 320]])
+            result = solve(model)
+            x, _, z = np.array(result["case"]["structure"]["nodes_m"]).T
+            initial = 300+500*x*(1+100*z)
+            np.testing.assert_allclose(result["fields"]["history_K"][0], initial, atol=1e-12, rtol=0)
+            self.assertEqual(solve(result["case"])["history_K"], result["fields"]["history_K"])
+
+    def test_invalid_initial_field(self):
+        from benchmarks.named_pulse import coupon
+        for change, message in [(dict(frame="lab"), "frame"), (dict(values_K=[300]), "values_K"),
+                                (dict(axes_m=dict(x=[0, .019])), "coverage"),
+                                (dict(axes_m=dict(x=[0, 0])), "increasing"),
+                                (dict(values_K=[301, 310]), "fixed_K")]:
+            model = coupon(1, 2)
+            spec = dict(frame="bench", axes_m=dict(x=[0, .02]), values_K=[300, 310])
+            model["thermal"]["initial_K"] = dict(spec, **change)
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, message):
+                solve(model)

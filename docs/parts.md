@@ -71,7 +71,7 @@ python benchmarks/named_pulse.py
 python benchmarks/named_pulse.py --emit | os-physics - --fields fields/thermometers/offset/history_K,fields/pose_history
 ```
 
-Within thermal, set times_s, uniform initial_K matching all fixed nodes,
+Within thermal, set times_s, initial_K matching all fixed nodes,
 capacity_J_m3K by material name and optional power_scale and pose_indices
 as in [assembly](assembly.md). Each conductivity_law field is a map by
 material name. For each thermometers entry replace faces with anchor, the
@@ -89,9 +89,39 @@ per edge per part and 16 steps per phase the off-centre thermometer gives
 control. Even sub-picojoule interval imbalance can accompany a 0.19 K
 switch error. The 1D control assumes laterally uniform excitation.
 
-thermal 中按材料名给体积热容及 conductivity_law 的各字段。脉冲采用
+thermal 中按材料名给体积热容及 conductivity_law 的各字段。脉冲可采用
 统一初温，须与恒温节点一致。thermometers 中以接收面锚点名 anchor
 替代编号 faces，保留独立传感器坐标。编译出的 case 可重放，锚点均值为
 末态值。合成 1 W 加热十秒再冷却十秒。独立一维有限体积采用调和面热导率、
 自适应 BDF 和半格边界重建，要求横向均匀激励。每段十六步、每边三等分
 的关断温度仍比细格参照低约 0.19 K，即使逐步能量差小于一皮焦。
+
+### Spatial initial temperature / 空间初温
+
+```sh
+python benchmarks/warm_start.py
+python benchmarks/warm_start.py --emit | os-physics - --fields fields/thermometers/offset/history_K
+```
+
+In thermal.initial_K use a scalar or e.g.
+`{"frame":"bench","axes_m":{"x":[0,0.01,0.02]},"values_K":[300,307,310]}`.
+Supply increasing coordinates in the assembly frame. Nest positive data
+in x,y,z order, omitting invariant axes. Multilinear interpolation samples
+the snapped nodes once, clipping only within tolerance_m at grid edges.
+Cover all nodes and match prescribed temperatures. The compiled initial_K
+can be replayed. Sampling does not conserve the continuous initial energy.
+
+For homogeneous cooling with a fixed left end and insulated remaining
+faces the exact rise is 10 sin(πx/0.04) exp(−10⁻⁵(π/0.04)²t) K in SI,
+initial excess 40/π J. At 10 s, 32 steps and 4 then 8 axial bricks per part,
+initial energy errors shrink from −0.04093 to −0.01023 J but the offset
+sensor error grows from +8.94 to +17.47 mK. At 8 bricks and 128 steps
+it is −6.20 mK. Refine time and space separately. Transverse counts stay fixed.
+
+初温可给标量或上例同坐标系的递增网格。正温度数组按 x、y、z 顺序嵌套，
+省略的轴上取常数。对合并后的节点做多线性插值，网格边缘仅容许 tolerance_m
+内的截断，须覆盖全部节点并满足恒温条件。可重放编译后的节点初温。
+插值不保证连续初始能量守恒。上式为左端恒温、其余绝热的均质合成冷却解。
+横向网格不变，每件轴向四格加密至八格时初始能量误差约减至四分之一，
+但 32 步末测温误差从 +8.94 增至 +17.47 mK，八格改用 128 步后为
+−6.20 mK。需分别检查空间与时间误差。

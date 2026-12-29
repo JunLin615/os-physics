@@ -4,6 +4,41 @@ from scipy.spatial import cKDTree
 from . import assembly, mesh, solid
 
 
+def _initial(spec, structure, tolerance_m):
+    """Sample a shared rectilinear field after snapping bonded nodes."""
+    from scipy.interpolate import RegularGridInterpolator
+
+    points = np.asarray(structure["nodes_m"])
+    if not isinstance(spec, dict):
+        if type(spec) not in (int, float) or not np.isfinite(spec) or spec <= 0:
+            raise ValueError("provide a positive uniform initial_K or a rectilinear field")
+        return [spec]*len(points)
+    if (set(spec) != {"frame", "axes_m", "values_K"}
+            or spec["frame"] != structure["frame"]):
+        raise ValueError("initial_K requires matching frame, axes_m and values_K")
+    axes = spec["axes_m"]
+    if not isinstance(axes, dict) or not axes or set(axes)-set("xyz"):
+        raise ValueError("initial_K axes_m requires a subset of x, y, z")
+    grids, query = [], []
+    for i, name in enumerate("xyz"):
+        if name not in axes:
+            continue
+        grid = np.asarray(axes[name], float)
+        if (grid.ndim != 1 or len(grid) < 2 or not np.isfinite(grid).all()
+                or np.any(np.diff(grid) <= 0)):
+            raise ValueError(f"initial_K requires increasing finite {name} coordinates")
+        q = points[:, i]
+        if q.min() < grid[0]-tolerance_m or q.max() > grid[-1]+tolerance_m:
+            raise ValueError(f"initial_K missing coverage on {name}, need [{q.min()}, {q.max()}] m")
+        grids.append(grid)
+        query.append(q.clip(grid[0], grid[-1]))
+    values = np.asarray(spec["values_K"], float)
+    if (values.shape != tuple(map(len, grids)) or not np.isfinite(values).all()
+            or np.any(values <= 0)):
+        raise ValueError("initial_K requires positive finite values_K in active xyz order")
+    return RegularGridInterpolator(grids, values)(np.column_stack(query)).tolist()
+
+
 def _thermal(structure, materials, anchors, tolerance_m, *, conductivity_W_mK,
              fixed_K, reference_K, observe, absorption, illuminated=None,
              thermal_baths=None, radiation=None, thermometers=None, conductivity_law=None,
@@ -36,9 +71,7 @@ def _thermal(structure, materials, anchors, tolerance_m, *, conductivity_W_mK,
         extras["conductivity_law"] = {key: material_values(values, key)
                                       for key, values in conductivity_law.items()}
     if times_s is not None:
-        if isinstance(initial_K, bool) or not isinstance(initial_K, (int, float)) or initial_K <= 0:
-            raise ValueError("provide one positive uniform initial_K for named parts")
-        extras.update(times_s=times_s, initial_K=[initial_K]*len(structure["nodes_m"]),
+        extras.update(times_s=times_s, initial_K=_initial(initial_K, structure, tolerance_m),
                       capacity_J_m3K=material_values(capacity_J_m3K, "capacity_J_m3K"),
                       power_scale=power_scale, pose_indices=pose_indices)
     elif any(value is not None for value in (initial_K, capacity_J_m3K, power_scale, pose_indices)):
@@ -48,6 +81,11 @@ def _thermal(structure, materials, anchors, tolerance_m, *, conductivity_W_mK,
         for node in anchor(name)["nodes"]:
             if fixed.setdefault(str(node), value) != value:
                 raise ValueError(f"conflicting fixed_K at anchor {name}, node {node}")
+    # Suppress only interpolation roundoff at prescribed nodes.
+    if times_s is not None:
+        for node, value in fixed.items():
+            if abs(extras["initial_K"][int(node)]-value) <= 8*np.spacing(float(value)):
+                extras["initial_K"][int(node)] = value
     if ("calculation" in absorption) != (illuminated is None):
         raise ValueError("specify illuminated face only for surface absorption")
     surface(observe)
