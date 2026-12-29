@@ -267,3 +267,36 @@ DOP853 在宽容差下分别走 3、10 步，严容差下 4、10 步。收紧步
 使末温最多改变约 2.71e−9、1.17e−11 K。Radau 在严容差下两种上限均走
 45 步，两种上限下收紧容差的超温时长变化区间均为 −0.227 至 +1.504 ns，
 包含零。
+
+### Actual switch timing / 换浴时刻偏差
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_schedule --offset-s .001
+```
+
+Keep the final observation at 75 ms. Shift each of the nominal 25 and
+50 ms switches independently by −1, 0 or +1 ms. Each hold restarts the
+integrator at its actual boundary, passing the final temperature and
+cumulative heat forward. The maximum step stays at 3.125 ms. For each
+initial branch the first row is nominal. Compare completed schedules
+at their common final time. The final hot duration sums all three holds.
+If the nominal run fails the other runs retain their absolute results.
+
+On the upper branch, switching early then late lengthens the warm hold
+to 27 ms and adds 0.126532 J relative to nominal. The maximum absolute
+final nodal difference is 0.362476 K. The opposite shifts remove
+0.124349 J. On the lower branch the largest sampled absolute temperature
+change is 0.079079 K (rounded up). All detached cases remain at 300 K.
+The upper branch's hot duration still lies within 0.9540584–0.9540607 ms
+on these interpolants. Its hot excursion ends before either switch.
+These are nine schedules per branch, without an enclosure between samples.
+
+固定末次观测为 75 毫秒，25 和 50 毫秒两次换浴各自提前 1 毫秒、
+准时或延后 1 毫秒。在实际换浴时刻重启积分，延续温度和累计热量，
+步长上限固定 3.125 毫秒。各支第一行为标称，统一在末时刻比较，
+超温总时长累加三段。标称失败仍保留其他排程的绝对结果。
+上支先早后迟使暖浴延长至 27 毫秒，累计流入比标称多 0.126532 J，
+节点末温最大绝对差 0.362476 K。相反偏移少 0.124349 J。下支所采排程
+末温最大绝对差约 0.079079 K，脱开支均保持 300 K。上支超温在首次换浴前
+结束，所采插值超温总时长仍在 0.9540584–0.9540607 毫秒内。
+每支仅取九种排程，未包围其间连续取值。

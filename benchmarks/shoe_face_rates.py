@@ -41,13 +41,18 @@ def integrate(initial_K, rtol=1e-7, *, divisions=1, scheme="lumped", observe=Non
         raise ValueError("relative tolerance outside study range")
     y = np.r_[start, 0.]
     rows = []
-    if not 0 < hold_s < np.inf or not baths_K or any(not 0 < b < np.inf for b in baths_K):
+    durations = np.asarray(hold_s, float)
+    if durations.ndim == 0:
+        durations = np.full(len(baths_K), durations)
+    if (not len(baths_K) or any(not 0 < b < np.inf for b in baths_K)
+            or durations.shape != (len(baths_K),)
+            or not np.all(np.isfinite(durations) & (durations > 0))):
         raise ValueError("positive finite baths and hold duration required")
-    for bath in baths_K:
+    for bath, duration in zip(baths_K, durations):
         def rhs(t, state):
             rate, power, _ = evaluate(state[:-1], bath)
             return np.r_[rate, power]
-        result = solve_ivp(rhs, (0., hold_s), y, method=method, rtol=rtol, atol=rtol*.01,
+        result = solve_ivp(rhs, (0., float(duration)), y, method=method, rtol=rtol, atol=rtol*.01,
                            dense_output=observe is not None, max_step=max_step_s)
         if not result.success:
             raise RuntimeError(result.message)
