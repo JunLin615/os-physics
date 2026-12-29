@@ -59,6 +59,9 @@ def _measure(structure, times, snapshots, gauges, clock_pairs_s, pairs):
             if {"mid_edges", "mid_displacement_m"} & options.keys():
                 raise ValueError("midpoints come from the common solid")
             samples = options.pop("sample_times_s", None)
+            offsets = options.pop("sample_offset_s", None)
+            if offsets is not None and samples is None:
+                raise ValueError("sample_offset_s requires sample_times_s")
             readings[name] = strain(**data, times_s=times.tolist(), clock_pairs_s=clock_pairs_s, **options)
             if samples is not None:
                 start, end = options["window_s"]
@@ -67,8 +70,18 @@ def _measure(structure, times, snapshots, gauges, clock_pairs_s, pairs):
                         or not np.isfinite(grid).all() or np.any(np.diff(grid.astype(float)) <= 0)
                         or not start <= grid[0] <= grid[-1] <= end):
                     raise ValueError("need increasing finite sample_times_s within the shutter")
+                grid = grid.astype(float)
+                if offsets is not None:
+                    bounds = np.asarray(offsets)
+                    if (bounds.shape != (2,) or bounds.dtype.kind not in "iuf"
+                            or not np.isfinite(bounds).all() or not bounds[0] <= 0 <= bounds[1]
+                            or grid[0]+bounds[0] < start or grid[-1]+bounds[1] > end):
+                        raise ValueError("sample_offset_s must bracket zero and stay inside the shutter")
                 if "strain" in readings[name]:
-                    readings[name]["samples"] = _samples(readings[name], grid.astype(float))
+                    readings[name]["samples"] = _samples(readings[name], grid)
+                    if offsets is not None:
+                        readings[name]["samples"]["offset_range"] = _offset_range(
+                            readings[name], grid, bounds.astype(float))
         except (ValueError, KeyError, TypeError) as exc:
             raise ValueError(f"gauge {name}: {exc}") from exc
     result = dict(frame=structure["frame"], local_times_s=times.tolist(),
@@ -96,6 +109,51 @@ def _samples(record, grid):
                               for i, at, value in zip(indices, grid, raw)])
     return dict(times_s=grid.tolist(), strain=raw.tolist(), indicated_strain=indicated.tolist(),
                 mean_strain=float(raw.mean()), mean_indicated_strain=float(indicated.mean()))
+
+
+def _offset_range(record, grid, bounds):
+    """Extrema of a sampled mean under one common trigger shift per gauge."""
+    lo, hi = bounds
+    times = np.asarray(record["times_s"])
+    # Between cuts every trigger remains on a single linear input segment.
+    cuts = np.unique(np.concatenate(([lo, hi], *[
+        times[(times > t+lo) & (times < t+hi)]-t for t in grid])))
+    cuts = np.clip(cuts, lo, hi)
+    tau = record.get("readout", {}).get("tau_s")
+
+    def evaluate(offsets):
+        # A wide search on a long record may have many more breaks than
+        # triggers. Avoid materializing all shifted trigger trains together.
+        size = max(1, 65536//len(grid))
+        blocks = [evaluate_block(offsets[i:i+size]) for i in range(0, len(offsets), size)]
+        return tuple(np.concatenate(parts) for parts in zip(*blocks))
+
+    def evaluate_block(offsets):
+        at = np.clip(grid + offsets[:, None], times[0], times[-1])
+        samples = _samples(record, at.ravel())
+        def means(key):
+            return np.asarray(samples[key]).reshape(at.shape).mean(axis=1)
+        return means("indicated_strain"), means("strain")
+
+    values, inputs = evaluate(cuts)
+    if tau:
+        # The shifted mean obeys the same one-pole equation as each sample.
+        # Its derivative is constant plus a single decaying exponential.
+        gap = inputs-values
+        crossing = np.flatnonzero(((gap[:-1] < 0) & (gap[1:] > 0)) |
+                                  ((gap[:-1] > 0) & (gap[1:] < 0)))
+        if crossing.size:
+            slope = np.diff(inputs)[crossing]/np.diff(cuts)[crossing]
+            # Roundoff near a flat input can mimic a derivative sign change.
+            valid = ((gap[crossing] < 0) & (slope > 0)) | ((gap[crossing] > 0) & (slope < 0))
+            crossing, slope = crossing[valid], slope[valid]
+            turns = cuts[crossing]+tau*np.log1p(-gap[crossing]/slope/tau)
+            turns = np.clip(turns, cuts[crossing], cuts[crossing+1])
+            if turns.size:
+                values = np.r_[values, evaluate(turns)[0]]
+            cuts = np.r_[cuts, turns]
+    return {key: dict(offset_s=float(cuts[i]), indicated_strain=float(values[i]))
+            for key, i in (("min", values.argmin()), ("max", values.argmax()))}
 
 
 def _compare(readings, *, reference, sensor):
@@ -133,6 +191,14 @@ def _compare(readings, *, reference, sensor):
             simultaneous_times_s=second["times_s"], simultaneous_difference=delta.tolist(),
             simultaneous_indicated_strain=float(delta.mean()), simultaneous_std=float(delta.std()),
             timing_effect=float(measured-delta.mean()))
+        if "offset_range" in first or "offset_range" in second:
+            def extreme(samples, key):
+                if "offset_range" in samples:
+                    return samples["offset_range"][key]["indicated_strain"]
+                return samples["mean_indicated_strain"]
+            row["sampled"]["independent_offset_range"] = {
+                key: extreme(second, key)-extreme(first, other)
+                for key, other in (("min", "max"), ("max", "min"))}
     if any(r.get("pose", {}).get("status") != "ok" for r in (a,b)):
         return dict(row, pose=None)
     ref, probe = a["pose"], b["pose"]

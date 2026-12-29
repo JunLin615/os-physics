@@ -57,6 +57,13 @@ if __name__ == "__main__":
     parser.add_argument("--delay-s", type=float, default=.001)
     parser.add_argument("--tau-s", type=float, default=.012)
     parser.add_argument("--emit", type=int, choices=[2,3])
+    parser.add_argument("--offset-s", type=float, help="independent symmetric trigger tolerances for --emit")
     args = parser.parse_args()
     inputs = args.steps, args.delay_s, args.tau_s
-    print(json.dumps(experiment(*inputs, args.emit) if args.emit else audit(*inputs), allow_nan=False))
+    result = experiment(*inputs, args.emit) if args.emit else audit(*inputs)
+    if args.offset_s is not None:
+        if not args.emit or not 0 <= args.offset_s <= min(.01, .01+args.delay_s, .05-args.delay_s):
+            parser.error("use --emit with a nonnegative tolerance inside both shutters")
+        for gauge in result["gauges"].values():
+            gauge["sample_offset_s"] = [-args.offset_s, args.offset_s]
+    print(json.dumps(result, allow_nan=False))

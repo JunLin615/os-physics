@@ -682,3 +682,35 @@ not inferred. The analytic comparison checks this discrete solid only.
 错时与同步解析差分别少算 7.71576 和 8.40516 微应变。相邻触发之间
 两指数核至多相交一次，按交点分段积分核差绝对值，128 步全模态
 插值界为 0.09262 微应变。时差为指定输入，解析对照仅限该离散体。
+
+### Trigger tolerances / 触发公差
+
+```sh
+python -m benchmarks.base_band --emit 3 --offset-s .001 | os-physics --analysis base_gauges - --fields pairs/diagonal/sampled/independent_offset_range
+```
+
+For either `solid_gauges` or `base_gauges`, add `sample_offset_s: [-0.001, 0.001]`
+to a gauge with `sample_times_s`. The interval must contain zero and keep
+every sample in its shutter. One offset shifts all that gauge's triggers
+in the common time frame after clock conversion. The shutter and filter
+history stay fixed. Each gauge reports the extrema and attaining offsets in
+`samples/offset_range`. The pair assumes independent offsets between gauges.
+A gauge without bounds stays fixed. Do not use this range as an attainable
+interval for a shared clock.
+
+The sampled mean changes slope at shifted knots. Between them its input
+is linear, so the filtered mean can turn once where input equals output.
+Checking these points gives 41.67448 to 83.06565 microstrain for the
+interpolated 128-step example. This excludes modal and interpolation
+errors. The CLI pair's `timing_effect` moves the reference onto the sensor
+grid for comparison. The benchmark's `timing` moves the sensor while
+fixing the reference, so the two decompositions differ for unequal lags.
+
+两种实体读数均可给有采样时刻的测区设置上述偏移区间。区间须含零，
+移时后仍在曝光窗内。时钟换算后，同一表所有触发共用一个偏移，
+曝光窗和滤波历程固定。单表输出极值与对应偏移，未指定公差的表固定。
+两表按独立偏移合成差值范围，共用时钟时端点未必可达。移位后的节点
+之间，均值输入为线性，滤波均值至多有一个输入等于输出的转折点。
+128 步插值历程得到 41.67448 至 83.06565 微应变，未计模态与插值误差。
+命令行 timing_effect 以第二表网格同步第一表，算例 timing 则固定第一表
+移动第二表，异带宽时两种分解会有差异。
