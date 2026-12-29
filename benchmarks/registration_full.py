@@ -41,7 +41,8 @@ def integrate(mass, stiff, damp, load, taps, gates, steps, rate):
     phase = np.clip(tau[:, :, None]-[0., .125], 0., 1.)
     base = (phase-np.sin(2*np.pi*phase)/(2*np.pi))*[1., .5]/(2*np.pi*rate**2)
     q, v = np.zeros((2, *load.shape))
-    u, speed = np.zeros((2, len(t), 2, 2))
+    # Optional leading array of footprint pairs shares the same trajectory.
+    u, speed = np.zeros((2, len(t), len(taps) if taps.ndim == 3 else 1, 2, 2))
     for i, displacements in enumerate(base, 1):
         stages = []
         for row, excitation in zip(A, displacements):
@@ -57,9 +58,11 @@ def integrate(mass, stiff, damp, load, taps, gates, steps, rate):
         u[i], speed[i] = taps @ q, taps @ v
     primitive = CubicHermiteSpline(t, u, speed/rate).antiderivative()
     area = np.diff(primitive(gates), axis=2)[:, :, 0]
-    means = area[:, [0, 1], [0, 1]]/np.diff(gates, axis=2)
-    near, far = means[:, 0], means[:, 1]
-    return (near-far).ravel()*1.e9/.075
+    # Pair each clock with its own detector for every sampling scheme.
+    near = area[:, 0, ..., 0, :]/np.diff(gates[:, 0])[:, None, :]
+    far = area[:, 1, ..., 1, :]/np.diff(gates[:, 1])[:, None, :]
+    result = (near-far)*1.e9/.075
+    return result.transpose(1, 0, 2).reshape(len(taps), -1) if taps.ndim == 3 else result.ravel()
 
 
 def operators(model, xyz):
