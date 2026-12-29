@@ -260,7 +260,7 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
     force = np.zeros_like(coordinates)
     for name,entry in anchors.items():
         part = entry["part"]
-        if set(entry)-{"part","face","point_m","traction_Pa","load_N","fixed_axes","displacement_m","expected_bounds_m","foundation","window_m"}:
+        if set(entry)-{"part","face","point_m","traction_Pa","pressure_Pa","load_N","fixed_axes","displacement_m","expected_bounds_m","foundation","window_m"}:
             raise ValueError(f"unknown anchor setting on {name}")
         if ("point_m" in entry) == ("face" in entry):
             raise ValueError(f"provide a point or face for {name}")
@@ -281,11 +281,16 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
                 if not isinstance(spring, dict) or "faces" in spring:
                     raise ValueError(f"provide foundation stiffness only for {name}")
                 foundations.append(dict(faces=faces.tolist(), **spring))
+            if "pressure_Pa" in entry:
+                pressure = entry["pressure_Pa"]
+                if "traction_Pa" in entry or type(pressure) not in (float, int) or not np.isfinite(pressure):
+                    raise ValueError(f"provide a finite scalar pressure_Pa alone for {name}")
+                tractions.extend([[face.tolist(), dict(pressure_Pa=pressure)] for face in faces])
             if "traction_Pa" in entry:
                 tractions.extend(_tractions(faces, coordinates, entry["traction_Pa"]))
         else:
             target = np.asarray(entry["point_m"])
-            if "foundation" in entry or "traction_Pa" in entry or target.shape != (3,):
+            if "foundation" in entry or "traction_Pa" in entry or "pressure_Pa" in entry or target.shape != (3,):
                 raise ValueError(f"use xyz point and load_N for {name}")
             candidates = index[offsets[part]:offsets[part]+len(grids[part]["nodes_m"])]
             ids = candidates[np.linalg.norm(coordinates[candidates]-target,axis=1)<=tolerance_m]

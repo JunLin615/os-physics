@@ -21,6 +21,8 @@ _DAMPING = {"mass_damping_per_s": "1/s", "stiffness_damping_s": "s"}
 
 def _bind(model, key):
     if model["kind"] == "transmission":
+        if re.fullmatch(r"case/anchors/[^/]+/pressure_Pa", key) and _number(read(model, key)):
+            return read(model, key.rsplit("/", 1)[0]), "pressure_Pa", "Pa"
         if key == "pressure_optic/dn_per_Pa" and _number(read(model, key)):
             return model["pressure_optic"], "dn_per_Pa", "1/Pa"
         if key == "dn_per_K":
@@ -133,6 +135,8 @@ _SLOPE = re.compile(r"structure/delta_y_rad/(\d+)/(\d+)/(\d+)")
 
 
 def _observe(model, result, path):
+    if path.startswith("input/"):
+        return read(model, path[6:])
     match = _SLOPE.fullmatch(path) or _CHORD.fullmatch(path)
     if not match:
         return read(result, path)
@@ -153,6 +157,8 @@ def _observe(model, result, path):
 
 def _unit(kind, path):
     if kind == "transmission":
+        if re.fullmatch(r"input/case/anchors/[^/]+/pressure_Pa", path):
+            return "Pa"
         field = re.sub(r"^snapshots/\d+/", "", path)
         if re.fullmatch(r"samples/\d+/mean_pressure_Pa", field):
             return "Pa"
@@ -281,7 +287,7 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
             obj, key, unit = _bind(model, path)
             # Index, fractional stiffness and expansion slopes share units,
             # but the same fit parameter cannot stand for both.
-            by_unit = unit in _MATERIAL_UNITS and key not in ("slope_per_K", "dn_per_K")
+            by_unit = unit in _MATERIAL_UNITS and key not in ("slope_per_K", "dn_per_K", "pressure_Pa")
             role = (unit if by_unit else key, unit)
             if name not in initial or roles.setdefault(name, role) != role:
                 raise ValueError(f"unknown parameter or inconsistent physical role for {name}")
