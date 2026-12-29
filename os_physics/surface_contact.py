@@ -234,15 +234,45 @@ def _expansion(structure, records, size):
     return update
 
 
+def _linear_work(previous, law, anchors, area, params):
+    """Integrate a collinear shear ramp with affine pressure between endpoints."""
+    p0, s0, gap0 = previous
+    p1, _, _, _, updated, gap1 = law
+    if np.any(((gap0 > 0) & (gap1 < 0)) | ((gap0 < 0) & (gap1 > 0))):
+        raise ValueError("linear slip_rule needs an explicit zero-gap step at contact changes")
+    delta = anchors-updated
+    distance = np.linalg.norm(delta, axis=1)
+    # Include the final unloading stroke down to zero pressure.
+    slip = np.where((p0 > 0) | (p1 > 0), distance, 0.)
+    active = slip > 0
+    direction = delta[active]/slip[active, None]
+    projection = np.sum(direction*s0[active], axis=1)
+    start = params[2, active]*p0[active]
+    end = params[2, active]*p1[active]
+    transverse = np.linalg.norm(s0[active]-direction*projection[:, None], axis=1)
+    if np.any(transverse > 1e-10*np.maximum(start, end)):
+        raise ValueError("linear slip_rule requires collinear sliding, use endpoint with refined steps")
+    # Trial shear minus signed yield cap starts at -margin, ends at
+    # stiffness times slip. Only the final fraction contributes heat.
+    margin = np.maximum(0., start-projection)
+    excess = params[1, active]*slip[active]
+    fraction = excess/(margin+excess)
+    work = np.zeros_like(slip)
+    work[active] = area[active]*slip[active]*(end + .5*fraction*(start-end))
+    return slip, work
+
+
 def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterations=50,
           tolerance_K=1e-7, max_coupling=80, relaxation=0.5, friction_heat_to_faces=None,
-          report_fill=False):
+          report_fill=False, slip_rule="endpoint"):
     """Ordered quasi-static platen translations and loads, steady or transient heat feedback."""
     if not patches or not steps or structure.get("order", 1) != 1:
         raise ValueError("provide patches and steps on a first-order solid")
     if (any(type(v) is not int or v < 1 for v in [max_iterations, max_coupling])
             or not 0 < relaxation <= 1 or min(tolerance_K, tolerance_N) <= 0):
         raise ValueError("positive tolerances and iteration budgets, relaxation in (0,1] required")
+    if slip_rule not in ("endpoint", "linear"):
+        raise ValueError("slip_rule must be endpoint or linear")
     if type(report_fill) is not bool:
         raise ValueError("report_fill requires a boolean")
     x, K, base, free, records, _ = solid._assemble(**structure)
@@ -339,8 +369,11 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
             iterations.append(iteration)
             # Measure slip from the last committed state, never from an
             # intermediate coupling iterate. An open anchor reset does no work.
-            slip = np.where(law[3] == "slip", np.linalg.norm(law[4]-anchors, axis=1), 0.)
-            work = area*params[2]*law[0]*slip
+            if step_id and slip_rule == "linear":
+                slip, work = _linear_work((pressure, shear, opening), law, anchors, area, params)
+            else:
+                slip = np.where(law[3] == "slip", np.linalg.norm(law[4]-anchors, axis=1), 0.)
+                work = area*params[2]*law[0]*slip
             if thermal is None:
                 break
             source = extra
