@@ -84,3 +84,14 @@ class AssemblyPulse(TestCase):
         initial, final = map(energy, (fields["history_K"][0], fields["temperature_K"]))
         self.assertAlmostEqual(final-initial, sum(r["stored_J"] for r in fields["intervals"]))
         self.assertLess(max(abs(r["imbalance_J"]) for r in fields["intervals"]), 1e-10)
+
+    def test_storage_control(self):
+        from benchmarks.storage_reference import reference
+        from benchmarks.enthalpy import combined
+        control = reference(80)
+        np.testing.assert_allclose(reference(40), control, atol=.001, rtol=0)
+        model = combined()
+        model["thermal"].update(times_s=np.linspace(0, 20, 33).tolist(),
+                                power_scale=[1]*16+[0]*16, pose_indices=[])
+        t = solve(model)["fields"]["thermometers"]["offset"]["history_K"]
+        np.testing.assert_allclose(np.asarray(t)[[16, -1]], control, atol=.28, rtol=0)

@@ -376,3 +376,24 @@ thermal 内改用材料名映射。capacity_J_m3K 在各自参考温度给出，
 空间积分仍有集中近似，不含潜热。合成预热件关断和冷却后分别为
 312.89729 和 306.32596 K。单独取消热容温变或辐射，关断读数分别增加
 约 92 或 85 mK。粗网格敏感性不能直接相加，也不能视为实测精度。
+
+Run `python benchmarks/storage_reference.py` for an independent 1D control
+of this same laterally uniform coupon. Cell-centred finite volumes use
+harmonic interior conductance, an integrated half-cell conductivity at
+each end, nonlinear wall balance and adaptive BDF restarted at switch.
+The surface temperatures just before switch and after cooling are
+313.46156 and 306.05943 K with 160 cells per material. Differences from
+80 cells are under 0.24 mK. This is a refinement indicator only.
+
+The 2×2×2 four-step-per-leg case above misses switch by −564 mK, exceeding
+either material or radiation sensitivity. For 4×2×2 bricks per part,
+16 then 64 steps per leg give +5.95 then +67.65 mK. With 4×4×4 and 64
+steps the difference flips to −41.72 mK. A small error at one resolution
+can mask time and transverse discretization effects at the offset sensor.
+
+同例用独立一维有限体积复算，要求横向均匀。内部调和热导、两端半格
+导热率积分、非线性壁面平衡，切换时重启自适应 BDF。每种材料 160 格
+所得关断前和冷却后温度为 313.46156、306.05943 K。与 80 格相差不到
+0.24 mK，仅作加密指标。原粗网格关断偏差 −564 mK，大于上述两项敏感性。
+每件 4×2×2 格，每段由 16 加至 64 步，偏差由 +5.95 增至 +67.65 mK。
+横向再加密至 4×4×4 格则变为 −41.72 mK。单档误差小可能源自相消。
