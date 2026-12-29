@@ -6,7 +6,7 @@ from scipy.sparse import csr_matrix
 from ._calorimeter_covariance import _summary, _weights
 
 
-def check(edges, feeds, report, clocks, outlet_probe, table, shifts, *, outlet_rate, fit=None):
+def check(edges, feeds, report, clocks, outlet_probe, table, shifts, *, outlet_rate, fit=None, tank=None):
     from .calorimetry import _channel, _coverage
 
     clocks = clocks or {}
@@ -25,6 +25,8 @@ def check(edges, feeds, report, clocks, outlet_probe, table, shifts, *, outlet_r
     result = dict(source=outlet_rate["source"],largest_gap_s=float(gap),
                   outlet_kg=reference.tolist(),feed_order=list(feeds),
                   **_drift(knots,cuts,rates.sum(axis=1)-outlet))
+    if tank is not None and (not fit or not fit.get("search",{}).get("test_intervals")):
+        raise ValueError("tank requires delay search with separate test_intervals")
     if fit is not None:
         options = dict(fit)
         search_spec = options.pop("search",None)
@@ -43,7 +45,18 @@ def check(edges, feeds, report, clocks, outlet_probe, table, shifts, *, outlet_r
             from ._meter_delay import search
             if options.get("offset_bounds_s") is None or not options.get("holdout"):
                 raise ValueError("search requires offset_bounds_s and holdout intervals")
-            result["fit"] = search(run,**search_spec)
+            search_spec = dict(search_spec)
+            test = search_spec.pop("test_intervals",[])
+            reserve = options["holdout"]
+            if test:
+                if not isinstance(test,list):
+                    raise ValueError("test_intervals requires a list")
+                options["holdout"] = [*reserve,*test]
+            result["fit"] = search(run,test=test,reserve=reserve,**search_spec)
+            if tank is not None:
+                from ._tank_validation import validate
+                result["tank"] = validate(edges,feeds,streams,outlet_probe,table,shifts,clocks,
+                                          result["fit"],reserve,test,**tank)
     return result
 
 
@@ -118,6 +131,7 @@ def _fit(reference,masses,rates,outlet,knots,cuts,report,t,edges,feeds,streams,i
             result["holdout_rmse_kg"] = float(np.sqrt(np.mean(errors**2)))
             jac = np.asarray(result["mass_jacobian"])
             param = np.asarray(result["parameter_covariance"])
+            result["whitened_mass_jacobian"] = whiten(jac).tolist()
             held = jac[list(holdout)]
             if sample_sigma_kg_s:
                 shared = cov[np.ix_(train,list(holdout))]
