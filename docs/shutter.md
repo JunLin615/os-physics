@@ -470,3 +470,43 @@ shutter 插值传递表，各自逐频施加时延。主结果取最细网格。
 表列 8–16 Hz 同步和远端晚 12 ms 的均方根、两窗协方差减参照。粗网格
 排序颠倒。同一平坦输入谱延伸到 4–16、8–32 和 4–32 Hz，同步参照变成
 1.89680、2.26252 和 2.58146 µrad。未核查空间误差，未经实测。
+
+## Random elastic stress / 随机弹性应力
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python benchmarks/random_stress.py --n 2
+python benchmarks/random_stress.py --emit | os-physics - --fields element_fields/stress_rms_Pa/0
+```
+
+Set element_fields to true inside support_drive cross_spectrum. In input
+tetrahedron order read elastic stress RMS (xx yy zz xy yz zx), RMS of the
+instantaneous von Mises stress, mean stored strain energy and damping loss.
+Form the invariant from complex stress differences **before** integrating
+squared magnitudes. Opposite normal stresses can have equal RMS and
+nonzero differences. The mean energy is half the integrated stress-strain
+cross density times volume. Weight that density by stiffness_s × ω²
+for damping, and compare summed loss to global damping_W. These quantities
+exclude energy in support springs and any static preload.
+
+Use the graded 90 MN/m bed above. Drive z in translation and a second
+pattern varying linearly from −1 to +1 across y. Both are 10 nm/√Hz
+on 400–600 Hz, nine points. The second input has the same quadrature
+correlation as support_random and 100 µs delay. At n=1 the maximum
+cell von Mises RMS for grades −0.9, 0, +0.9 is 34.96, 34.67, 36.42 kPa.
+At n=2 it is 41.88, 48.41, 42.50 kPa. The ranking changes even though
+summed loss differs from global by less than 3e−17 W. Synthetic only.
+No mesh-independent peak, fatigue or failure prediction.
+
+在 support_drive 的 cross_spectrum 内令 element_fields 为 true，按输入
+四面体顺序取弹性应力分量均方根（xx yy zz xy yz zx）、瞬时等效应力的
+均方根、平均应变能和阻尼耗散。先作复应力差，再对模平方积分，相反
+正应力的均方根相同仍有非零差。应力应变互谱实部积分乘体积的一半得
+平均储能，加权 stiffness_s × ω² 乘体积得耗散。均不含支承弹簧储能或静预载。
+
+上述 90 MN/m 支承沿 z 平动并叠加沿 y 从 −1 到 +1 的分布，400–600 Hz
+九点，两路均为 10 nm/√Hz，相关相位沿用 support_random，第二路延迟
+100 µs。梯度 −0.9、0、+0.9 的最大单元等效应力均方根在 n=1 时分别为
+34.96、34.67、36.42 kPa，n=2 时为 41.88、48.41、42.50 kPa。耗散加总
+与全局差小于 3e−17 W，空间加密仍使排序变化。合成例，未测量，不能
+推断收敛峰值、疲劳或失效。

@@ -168,7 +168,7 @@ def solve(structure, drive_Hz=None, prescribed_real_m=None, prescribed_imag_m=No
         from ._support_random import integrate_random
         random = integrate_random(K, M, b, bed, free, fixed, ids, **cross_spectrum,
                                   probes=probes if exposure is not None else None,
-                                  exposure=exposure)
+                                  exposure=exposure, structure=structure)
         return dict(frame=structure["frame"], mass_kg=mass, fixed=fixed.tolist(),
                     observe=ids.tolist(), stiffness_s=b, **random)
     if transient is not None:
