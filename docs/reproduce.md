@@ -366,3 +366,23 @@ comparing predictions when changing its basis.
 时窗工程从已采样的有符号压强和两组三角形开始回放，需重新生成输入才能重算合成
 热过程。量热工程保存合成观测，拟合壁面分流和共同表计零点。更改基函数后先检查
 秩再比较预测。
+
+### Time above a temperature limit / 超温时长
+
+```sh
+os-physics --analysis temperature_duration studies/temperature_duration.json --fields union,channels
+```
+
+Give synchronized increasing times in seconds and one positive Kelvin
+series per name. With rates_K_s for all names use cubic Hermite interpolation,
+otherwise linear. The synthetic left channel follows 321−16(t−0.375)² K,
+the right follows its time reversal. Each spends 0.5 s above 320 K and
+the union lasts 0.75 s. Removing the supplied rates makes both linear
+interpolants stay below 320 K. The brackets cover only the assumed
+polynomials under the [coefficient guard](shoe_turn.md#time-above-320-k--超温时长).
+A nonzero guard leaves a plateau at the threshold ambiguous.
+
+同时采样的各路正绝对温度共用递增秒表。有全部温度变化率时用三次
+Hermite 插值，缺省线性。合成左右测区各超过 320 K 半秒，重叠四分之一秒，
+合计 0.75 秒。删去变化率则全程低于门槛。区间只针对所选插值与系数
+余量，未计观测或动力学误差。恰好等于门槛的平台在非零余量下保留未解。

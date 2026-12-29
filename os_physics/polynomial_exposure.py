@@ -59,3 +59,51 @@ def exposure(knots_s, evaluate, degree, threshold, *, depth=20, guard=0.):
     lower, margin = fsum(hot), fsum(undecided)
     return dict(duration_s=[lower, lower+margin], unresolved_s=margin,
                 degree=degree, depth=depth, threshold=threshold, guard=guard)
+
+
+def temperature_duration(times_s, temperature_K, threshold_K, *, rates_K_s=None,
+                         guard_K=1e-10, depth=20):
+    """Union of hot intervals in synchronized, named temperature records."""
+    from scipy.interpolate import CubicHermiteSpline
+
+    t = np.asarray(times_s, float)
+    if (t.ndim != 1 or len(t) < 2 or not np.isfinite(t).all() or np.any(np.diff(t) <= 0)
+            or not isinstance(temperature_K, dict) or not temperature_K
+            or any(not isinstance(k, str) or not k.strip() for k in temperature_K)
+            or not 0 < threshold_K < np.inf):
+        raise ValueError("need increasing times, named temperatures and positive Kelvin threshold")
+
+    def matrix(data):
+        if not isinstance(data, dict) or data.keys() != temperature_K.keys():
+            raise ValueError("expected matching channel names")
+        x = np.array([data[k] for k in temperature_K], float)
+        if x.shape != (len(data), len(t)) or not np.isfinite(x).all():
+            raise ValueError("one finite observation per channel and time required")
+        return x
+
+    values = matrix(temperature_K)
+    if values.min() <= 0:
+        raise ValueError("positive absolute temperatures required")
+    if rates_K_s is None:
+        def trace(at):
+            return np.array([np.interp(at, t, y) for y in values])
+        degree = 1
+    else:
+        rates = matrix(rates_K_s)
+        trace = CubicHermiteSpline(t, values, rates, axis=1)
+        # Check every interior extremum as well as the supplied observations.
+        for y, rate in zip(values, rates):
+            spline = CubicHermiteSpline(t, y, rate)
+            roots = spline.derivative().roots(extrapolate=False)
+            if np.any(spline(roots[np.isfinite(roots)]) <= 0):
+                raise ValueError("Hermite interpolation reaches nonpositive Kelvin")
+        degree = 3
+
+    def bounds(fn):
+        row = exposure(t, fn, degree, threshold_K, depth=depth, guard=guard_K)
+        return {k: row[k] for k in ("duration_s", "unresolved_s")}
+
+    channels = {key: bounds(lambda at: trace(at)[i:i+1]) for i, key in enumerate(temperature_K)}
+    return dict(threshold_K=threshold_K, guard_K=guard_K, depth=depth,
+                interpolation="linear" if degree == 1 else "cubic Hermite",
+                channels=channels, union=bounds(trace))
