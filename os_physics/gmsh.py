@@ -28,12 +28,19 @@ def _patches(x, faces):
         vectors = np.cross(b-a, c-a)/2
         area = np.linalg.norm(vectors, axis=1)
         center = np.average((a+b+c)/3, weights=area, axis=0)
-        result[name] = dict(area_m2=float(area.sum()), centroid_m=center.tolist(),
+        # The three edge midpoints integrate every quadratic exactly.
+        vertices = x[group]-center
+        mid = (vertices+np.roll(vertices, 1, axis=1))/2
+        covariance = np.einsum("n,nki,nkj->ij", area/area.sum(), mid, mid)/3
+        if not np.isfinite(covariance).all():
+            raise ValueError(f"unrepresentable area covariance for {name}")
+        result[name] = dict(covariance_m2=covariance.tolist(), area_m2=float(area.sum()), centroid_m=center.tolist(),
                             outward_area_m2=vectors.sum(axis=0).tolist())
     return result
 
 
-def _check(actual, centroid_m, area_m2, tolerance_m, tolerance_m2, outward_area_m2=None):
+def _check(actual, centroid_m, area_m2, tolerance_m, tolerance_m2, outward_area_m2=None,
+           covariance_m2=None, covariance_tolerance_m2=None):
     if not (0 <= tolerance_m < np.inf and 0 <= tolerance_m2 < np.inf and 0 < area_m2 < np.inf):
         raise ValueError("need positive expected area and finite nonnegative tolerances")
     if abs(actual["area_m2"]-area_m2) > tolerance_m2:
@@ -45,6 +52,15 @@ def _check(actual, centroid_m, area_m2, tolerance_m, tolerance_m2, outward_area_
         expected = np.asarray(vector, float)
         if (expected.shape != (3,) or not np.isfinite(expected).all()
                 or np.linalg.norm(expected-actual[key]) > tol):
+            return False
+    if (covariance_m2 is None) != (covariance_tolerance_m2 is None):
+        raise ValueError("supply both area covariance and its absolute tolerance")
+    if covariance_m2 is not None:
+        target = np.asarray(covariance_m2, float)
+        if (target.shape != (3, 3) or not np.isfinite(target).all()
+                or not 0 <= covariance_tolerance_m2 < np.inf):
+            raise ValueError("need finite 3x3 area covariance and nonnegative tolerance")
+        if np.linalg.norm(target-actual["covariance_m2"]) > covariance_tolerance_m2:
             return False
     return True
 
