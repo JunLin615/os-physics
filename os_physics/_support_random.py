@@ -71,7 +71,7 @@ def _rigid(transfer, xyz, ids, nodes, centroids, factor, weights):
 
 def integrate_random(K, M, b, bed, free, fixed, ids, *, inputs, frequencies_Hz,
                      real_m2_Hz, imag_m2_Hz, probes, exposure, structure, subdivisions=1,
-                     element_fields=False, bands_Hz=None):
+                     element_fields=False, bands_Hz=None, audit_modes=None):
     if bands_Hz is not None and exposure is None:
         raise ValueError("bands_Hz requires exposure")
     hz, factor, weights = shutter._density(frequencies_Hz, inputs, real_m2_Hz, imag_m2_Hz, subdivisions)
@@ -89,17 +89,37 @@ def integrate_random(K, M, b, bed, free, fixed, ids, *, inputs, frequencies_Hz,
     fields = _Stress(structure) if element_fields else None
     grid = np.ix_(free, free)
     k, m = (K + bed)[grid], M[grid]
-    _sparse.factor(k, "check fixed DOFs, rigid motion and mesh conditioning")
+    static = _sparse.factor(k, "check fixed DOFs, rigid motion and mesh conditioning")
     hard = bed.diagonal()[fixed] == 0
+    if audit_modes is not None:
+        from .support_drive import _modes
+        w2, phi = _modes(k, m, audit_modes)
+        # Resolve each static support pattern once, then apply its phase at each frequency.
+        lift = np.zeros((K.shape[0], len(inputs)))
+        lift[fixed[hard]] = np.transpose(patterns)[hard]
+        force = (bed[:, fixed] @ np.transpose(patterns) - K @ lift)[free]
+        lift[free] = np.column_stack([static(col) for col in force.T])
+        inertia = phi.T @ (M @ lift)[free]
+        loss_load = b * (phi.T @ (K @ lift)[free])
+        damping = b * (phi.T @ (K[grid] @ phi))
+        observed = (3*np.asarray(ids)[:, None]+np.arange(3)).ravel()
+        modes = np.zeros((K.shape[0], audit_modes))
+        modes[free] = phi
+        modes = modes[observed]
+        lift = lift[observed]
+    del static
     variance = np.zeros(K.shape[0])
     force_variance = np.zeros(len(fixed))
     power = np.zeros((len(hz), len(fixed)))
     loss = np.zeros(len(hz))
     residual = np.zeros(len(hz))
     transfer = np.empty((len(hz), len(ids), 3, len(inputs)), complex)
+    if audit_modes is not None:
+        modal = np.empty_like(transfer)
     for i, f in enumerate(hz):
         w = 2*np.pi*f
-        base = np.transpose(patterns)*np.exp(-1j*w*np.asarray(delays))
+        phase = np.exp(-1j*w*np.asarray(delays))
+        base = np.transpose(patterns)*phase
         dynamic = (1+1j*w*b)*K - w*w*M
         operator = dynamic + bed
         u = np.zeros((K.shape[0], len(inputs)), complex)
@@ -108,6 +128,13 @@ def integrate_random(K, M, b, bed, free, fixed, ids, *, inputs, frequencies_Hz,
         rhs = (load - operator @ u)[free]
         u[free] = _harmonic_solution(operator[grid], k, m, w, f, rhs)
         transfer[i] = u.reshape(-1, 3, len(inputs))[ids]
+        if audit_modes is not None:
+            reduced = np.diag(w2-w*w)+1j*w*damping
+            try:
+                q = np.linalg.solve(reduced, w*w*inertia-1j*w*loss_load)
+            except np.linalg.LinAlgError as exc:
+                raise ValueError(f"singular modal response at {f} Hz, check resonance") from exc
+            modal[i] = ((lift + modes @ q)*phase).reshape(len(ids), 3, len(inputs))
         residual[i] = np.max(abs((operator @ u - load)[free]))
         # Columns now represent independent unit-density sources (RMS, not peak).
         x = u @ factor[i]
@@ -126,6 +153,11 @@ def integrate_random(K, M, b, bed, free, fixed, ids, *, inputs, frequencies_Hz,
         reaction_rms_N=np.sqrt(force_variance).tolist(), support_power_W=(weights @ power).tolist(),
         input_W=float(weights @ power.sum(axis=1)), damping_W=float(weights @ loss),
         imbalance_W_Hz=(power.sum(axis=1)-loss).tolist(), max_residual_N_m=residual.tolist())
+    if audit_modes is not None:
+        error = (modal-transfer) @ factor[:, None]
+        observed_variance = np.einsum("f,fnck->nc", weights, abs(error)**2)
+        result["audit"] = dict(natural_Hz=(np.sqrt(w2)/(2*np.pi)).tolist(),
+                               observed_error_rms_m=np.sqrt(observed_variance).tolist())
     if fields is not None:
         result["element_fields"] = fields.result()
     if exposure is not None:
@@ -167,5 +199,16 @@ def integrate_random(K, M, b, bed, free, fixed, ids, *, inputs, frequencies_Hz,
                 probes, factor, weights)
         result.update(shutter._covariance(windows+[0, 0, offset, offset], dx, hz, weights,
                                           response, coverage, subdivisions, rigid, bands_Hz))
+        if audit_modes is not None:
+            dz_error = error[:, :, 2]
+            if "footprints" in exposure:
+                dz_error = a @ dz_error
+            discrepancy = shutter._covariance(windows+[0, 0, offset, offset], dx, hz, weights,
+                                              dz_error, coverage, 1, bands_Hz=bands_Hz)
+            audit = result["audit"]
+            audit["error_covariance_rad2"] = discrepancy["linear_covariance_rad2"]
+            audit["error_rms_rad"] = [row["linear_rms_rad"] for row in discrepancy["exposures"]]
+            if bands_Hz is not None:
+                audit["error_bands"] = discrepancy["bands"]
         result["baseline_m"] = float(dx)
     return result

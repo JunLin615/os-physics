@@ -635,3 +635,40 @@ shutter 和含曝光的 support_drive 可给 cross_spectrum.bands_Hz，
 加密结果见上。513 点一阶和二阶角谱峰值分别在 1528.52 和 1094.92 Hz。
 保留 800–1200 Hz 分别留下 0.415% 与 97.195% 的方差。全带读数相近
 仍可能有明显的共振频移，空间误差尚未确定，未实测。
+
+### Random modal audit / 随机模态截断核查
+
+```sh
+python benchmarks/modal_footprints.py
+python benchmarks/modal_footprints.py --emit | os-physics - --fields audit/natural_Hz,audit/error_rms_rad
+```
+
+Set top-level audit_modes in support_drive with cross_spectrum. The direct
+solution stays in place. For each input lift its static response, project
+the remaining inertia and solid damping loads on the retained modes and
+keep the full projected damping matrix. Apply the same input delays and
+subtract the direct complex transfer before computing any error power.
+audit.observed_error_rms_m follows observe order and xyz. With exposures,
+error_rms_rad and error_covariance_rad2 measure the filtered difference
+for the same input realization, so phase errors contribute even at equal
+amplitudes. error_bands uses the requested bands_Hz.
+
+For the synthetic n=1 patch, 257 points from 800 to 1800 Hz, changing
+nodal springs to integrated triangle springs moves the P1 fundamental
+from 1527.82 to 1527.58 Hz and the direct RMS from 46.398 to 46.279 µrad.
+Keeping one then four modes on the integrated bed gives RMS discrepancies
+of 0.265 then 0.0285 µrad. This small truncation error on one mesh leaves
+the large shift relative to the Q2 hex frequency (1095.03 Hz) unresolved.
+
+support_drive 随机互谱可在顶层指定 audit_modes。保留直接解，各输入
+先求静态响应，再按保留模态投影惯性和实体阻尼载荷，保留投影阻尼
+矩阵的非对角项。施加相同时延后先减去直接解复传递，再算误差功率。
+audit.observed_error_rms_m 按 observe 顺序列 xyz。曝光误差均方根
+error_rms_rad 和跨窗协方差 error_covariance_rad2 对应同一随机输入
+实现下的响应差，幅值相等时仍能反映相位偏差。error_bands 按请求分带。
+
+合成 n=1 面片在 800–1800 Hz 取 257 点。节点支承换成三角面积分后，
+一阶四面体基频从 1527.82 变到 1527.58 Hz，直接解从 46.398 变到
+46.279 µrad。面积分下保留一阶、四阶模态的误差均方根分别为 0.265、
+0.0285 µrad。该网格上的模态截断误差小，仍未解决相对二阶六面体
+1095.03 Hz 的基频偏差。未实测。
