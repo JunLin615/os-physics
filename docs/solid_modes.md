@@ -657,3 +657,41 @@ history.footprints 按时间列近远平均 z。按所选节点逐时刻拟合�
 123.65 nrad，能量不平衡均低于 5e−19 J。末档刚体 2.707 nm，残余
 6.566 nm。时间步同时影响输入和结构响应，能量核查不能给出时间误差
 上界或实测精度。
+
+### Public cantilever and mode identity / 公开悬臂与振型辨识
+
+```sh
+python benchmarks/public_modes.py --n 2
+python benchmarks/public_modes.py --emit | os-physics - --fields frequency_Hz,mass_kg
+```
+
+Inputs and six published P1 frequencies by index come from the Nx=400
+table in J. Bleyer's [FEniCS modal example](https://comet-fenics.readthedocs.io/en/latest/demo/modal_analysis_dynamics/cantilever_modal.html).
+Use an SI interpretation of the numerical example, 20 × 0.5 × 1 m,
+100 kPa, ν=0, 0.001 kg/m³, x=0 clamped. Our independent P2 grids have
+20n × n × 2n brick subdivisions split into tetrahedra. Compare bending
+within each observed direction with Euler–Bernoulli roots. Estimate the
+lowest torsional frequency from a quarter wave at speed √(GJ/(ρIp)),
+using polar area moment Ip and the [rectangular torsion series, §4.3](https://proceedings.challengingglass.com/index.php/cgc/article/download/599/429/2028#page=10).
+These one-dimensional models omit 3D clamp effects.
+
+At n=2, P2 fundamental 2.01848 Hz compares with 2.04991 Hz published
+and 2.01925 Hz beam theory. The sixth P2 mode has over 99.99% of squared
+end-sample norm in twist at 66.227 Hz, versus 65.481 Hz in torsion
+theory. The sixth published value 66.948 Hz has no shape correspondence
+established here. Local modes seven and eight exchange dominant directions
+from z,y to y,z as n goes from 1 to 2. A single simultaneous end sample
+of the last three modal amplitudes has nullity two using mean y alone,
+one with y and z, zero adding twist. The projections are orthonormal with
+equal independent noise on each end node component, and mass-normalized
+modal coordinates. At n=2 the three gains are 133.00, 131.63, 108.46
+kg⁻¹ᐟ². This rank check excludes other modes, time evolution and calibration.
+
+按上引公开算例的数值取 SI 单位，左端固支，独立二阶四面体网格
+20n × n × 2n。n=2 基频 2.01848 Hz，公开一阶结果 2.04991 Hz，梁解
+2.01925 Hz。本地第六阶 66.227 Hz 的端面采样平方范数逾 99.99% 为
+扭转，矩形扭转四分之一波估计 65.481 Hz。公开第六项仅按序号比较，
+未确认形状对应关系。加密后第七、八阶主方向由 z、y 换为 y、z。
+对末三阶的单时刻幅值，仅测端面 y 平移时零空间维数为二，加 z 后为一，
+再加扭转后为零。采用质量归一化振型、端面各节点分量独立等噪声和
+正交归一投影，未含其他模态、时序或标定。公开数值参考，非实测。
