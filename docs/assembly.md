@@ -69,3 +69,42 @@ pose_indices 选择时刻编号，pose_history 相对初始几何进行准静态
 合成例节点 0 恒温，节点 1 的时间常数为 10 ms。加热一个时间常数时，单步温升
 22.5 K，连续解约 28.45 K。即使能量守恒，时间误差仍明显。改为 80 步后误差小于
 0.11 K，还应单独检查网格加密误差。
+
+## Nonmatching thermal interfaces · 非匹配网格热界面
+
+```sh
+python benchmarks/interface.py | os-physics - --fields thermal_interfaces,balance_W,temperature_K/0
+python -m unittest discover -s tests -p test_interface.py
+```
+
+Place all bodies in one structure with independent node numbers. For
+each thermal_interfaces entry give a and b (lists of exterior triangles
+in global node numbers, both wound outward) and positive h_W_m2K.
+Patches must coincide, be planar and have complete [overlap](overlap.md).
+The optional per-interface tolerance_m bounds distance to the reference
+plane, default 1e−10 m. An exterior face may belong to only one interface.
+Mechanics still needs independent constraints on every body. This interface
+models a constant thermal path with no mechanical tie or pressure feedback.
+
+Each overlap quadrature sample gives a row B of side A shape functions
+and negative side B functions. Add Bᵀ h w B to conduction for area weight
+w. A common temperature gives zero exchange. At the final state heat_W
+is positive A to B and max_jump_K is the largest absolute difference
+at quadrature samples. intervals.interface_J records internal transfers
+in input order using the backward Euler endpoint. These cancel from the
+external energy ledger. Inspect plane and coverage errors separately.
+
+The synthetic example joins a 2 × 2 grid to a 3 × 3 grid. Each slab
+has thickness 0.01 m, area 0.0001 m² and conductivity 10 W/(m K).
+With h = 1000 W/(m² K), all three resistances are 10 K/W. From a
+1 W source to the 300 K sink, expect 330, 320, 310 and 300 K in order.
+The transient test separately balances input, source-body storage and
+interface exchange. No interface heat capacity or measured properties.
+
+在一个结构中为不同实体独立编号。thermal_interfaces 逐项给两侧外向三角形
+列表 a、b 和单位面积热导 h_W_m2K。要求共面、完全覆盖，面不可重复。用
+重叠区积分组装两侧温差的热导矩阵。热流由 a 到 b 为正，max_jump_K 为积分点
+最大绝对温差。瞬态每步 interface_J 按输入次序列内部交换能量，不能重复
+计作外部散热。机械约束仍须各自给定，无机械绑定、压强反馈或界面储热。
+算例两侧采用 2×2 和 3×3 网格，三段热阻各为 10 K/W，1 W 时依次为
+330、320、310、300 K。数据为合成，另核对瞬态热源侧储能和界面传热。
