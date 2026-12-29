@@ -106,7 +106,12 @@ def stress_path(path_m, method, counts, field, trace):
         axes.extend(i-j for i, j in combinations(np.eye(3), 2))
     cuts = [0., 1.]
     for direction in axes:
-        u, v = (np.array([a, b])/SIZE*counts) @ direction
+        # A decimal endpoint on a grid plane can miss its integer by
+        # a few ulps (18 mm / 20 mm * 30). Snap only for cut enumeration.
+        scaled = np.array([a, b])/SIZE*counts
+        coords = scaled @ direction
+        tol = 8*np.finfo(float).eps*np.maximum(1., scaled @ abs(direction))
+        u, v = np.where(abs(coords-np.rint(coords)) <= tol, np.rint(coords), coords)
         for face in range(int(np.floor(min(u, v)))+1, int(np.ceil(max(u, v)))):
             cuts.append((face-u)/(v-u))
     cuts = np.unique(cuts)

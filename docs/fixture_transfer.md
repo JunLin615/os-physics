@@ -584,3 +584,46 @@ The affine-temperature comparison shares the contact solver.
 十次多项式。路径采用标称局部材料常数，每段七点高斯积分覆盖十二次
 应力平方。独立对照包括单纯形矩核验热虚功与斜线多项式矩核验 σzz。
 线性温场的新旧装配对照共用接触求解器。
+
+For path cut enumeration only, a scaled endpoint within eight machine
+epsilons of an integer plane (relative to the sum of absolute coordinate
+terms, with unit floor) is treated as on the plane. For example, 18 mm
+over 20 mm times 30 can land one float below 27. This used to produce
+a spurious unresolved first segment at p=3. Probe positions and the
+strict interior test are unchanged. Paths lying on a face remain unresolved.
+
+仅在枚举路径切点时，把与整数面相差不超过八倍机器精度的端点按在面上处理，
+尺度取各坐标项绝对值之和与 1 的较大值。18 mm 除以 20 mm 再乘 30
+可能落在 27 的前一个浮点数，曾导致 p=3 首段虚假未解。采样点和严格
+内部判据不变，沿界面的路径仍未解。
+
+### A prescribed trilinear field / 指定三线性温场
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.fixture_diagonals
+```
+
+Prescribe ΔT = 0.1z − 0.05xy(1−z) K in unit-box coordinates. All four
+runs use the same vertices, stops, gap and path without a heat solve.
+Q1 reproduces the polynomial exactly, with volume mean 0.04375 K.
+For P1 let a, b, c be the reciprocal cell counts along x, y, z.
+The volume mean of interpolated xy(1−z) equals
+1/8 + [ab ± (ac + bc)]/24, using minus for the original and plus for
+the reversed diagonal. To derive it, round each fractional coordinate up
+when greater than one shared uniform threshold U. The probabilities
+of the four rounded corners are the P1 barycentric weights. Averaged
+over a uniform location at fixed U, x and y have means 1/2 + a(1/2−U)
+and 1/2 + b(1/2−U). The mean of 1−z is 1/2 ± c(1/2−U).
+Multiply these conditional means and integrate over U. Compare with
+mean_delta_K from direct element averages. This verifies the temperature
+moment only. The mechanics share the same contact solver.
+
+取单位盒坐标，指定 ΔT = 0.1z − 0.05xy(1−z) K。四次计算共用顶点、
+支承、间隙和路径，不求解热反馈。Q1 精确再现该多项式，体均值
+0.04375 K。设三方向网格数的倒数依次为 a、b、c。P1 对 xy(1−z)
+插值后的体均值为 1/8 + [ab ± (ac + bc)]/24，原向取负，反向取正。
+令三个小数坐标共用均匀随机阈值 U，超过即向上取整，选到四个顶点的
+概率就是 P1 重心权重。固定 U 时均匀位置对应的 x、y、1−z 条件均值
+分别为 1/2 + a(1/2−U)、1/2 + b(1/2−U)、1/2 ± c(1/2−U)。
+三者相乘再对 U 积分即得。用逐单元均值 mean_delta_K 对照，
+仅验证温度矩，力学仍共用接触求解器。
