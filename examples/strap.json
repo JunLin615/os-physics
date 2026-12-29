@@ -1,0 +1,21 @@
+{
+  "kind":"parts","source":"synthetic thermal strap between two instrument feet","frame":"bench","tolerance_m":1e-10,
+  "parts":{
+    "left":{"origin_m":[0,0,0],"size_m":[0.01,0.01,0.01],"shape":[1,2,2],"material":"A"},
+    "right":{"origin_m":[0.03,0,0],"size_m":[0.01,0.01,0.01],"shape":[1,3,3],"material":"A"}
+  },
+  "materials":{"A":{"E_Pa":7e10,"nu":0.25,"alpha_per_K":1e-5}},
+  "bonds":[],
+  "anchors":{
+    "hot":{"part":"left","face":"x-","fixed_axes":[0,1,2]},
+    "a":{"part":"left","face":"x+"},
+    "b":{"part":"right","face":"x-"},
+    "cold":{"part":"right","face":"x+","fixed_axes":[0,1,2]}
+  },
+  "thermal":{
+    "conductivity_W_mK":{"A":10},"reference_K":300,"fixed_K":{"hot":320,"cold":290},
+    "observe":"a","absorption":null,
+    "isothermal_groups":["a","b"],
+    "thermal_straps":{"foil":{"a":"a","b":"b","conductance_W_K":0.1}}
+  }
+}

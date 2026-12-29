@@ -44,7 +44,7 @@ def _thermal(structure, materials, anchors, tolerance_m, *, conductivity_W_mK,
              thermal_baths=None, radiation=None, thermometers=None, conductivity_law=None,
              times_s=None, initial_K=None, capacity_J_m3K=None, power_scale=None, pose_indices=None,
              capacity_law=None, thermal_interfaces=(), additional_sources=None, snapshot_indices=None,
-             flux_jump_count=0, heat_sections=None):
+             flux_jump_count=0, heat_sections=None, thermal_straps=None, isothermal_groups=()):
     def anchor(name):
         if name not in anchors:
             raise ValueError(f"unknown thermal anchor {name}")
@@ -94,6 +94,19 @@ def _thermal(structure, materials, anchors, tolerance_m, *, conductivity_W_mK,
                     power_scale=power_scale)
 
     extras = {}
+    if isothermal_groups:
+        extras["isothermal_groups"] = [anchor(name)["nodes"] for name in isothermal_groups]
+    if thermal_straps is not None:
+        def port(name):
+            nodes = anchor(name)["nodes"]
+            if len(nodes) > 1 and name not in isothermal_groups:
+                raise ValueError(f"strap port {name} needs point anchor or isothermal group")
+            return nodes[0]
+
+        def strap(a,b,conductance_W_K):
+            return dict(a=port(a), b=port(b), conductance_W_K=conductance_W_K)
+
+        extras["thermal_straps"] = {name: strap(**spec) for name,spec in thermal_straps.items()}
     if heat_sections is not None:
         extras["heat_sections"] = heat_sections
     if flux_jump_count != 0 or type(flux_jump_count) is not int:
