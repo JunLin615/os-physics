@@ -59,3 +59,5 @@ Run `python benchmarks/gradient.py` after installation to reproduce the
 [VTK export · 场导出](docs/export.md)
 
 [Force-dependent thermal joints · 接触力与传热反馈](docs/joint.md)
+
+[Named bonded assemblies · 命名装配](docs/parts.md)
