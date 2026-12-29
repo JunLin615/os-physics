@@ -115,7 +115,10 @@ def average(mass, shift, amplitude, floor=1e-12, relative_error=0., common_error
 
 
 def study(archive, weights, orders, optical=None, *, waist_m=None, deformed=False, floor=1e-12,
-          relative_error=0., common_error=0., fan=False, vertex_error=0., integration_error=0.):
+          relative_error=0., common_error=0., fan=False, vertex_error=0., integration_error=0.,
+          ray_radius=None):
+    if not 0 <= integration_error < np.inf:
+        raise ValueError("expected nonnegative finite integration allowance")
     if waist_m is not None and not 0 < waist_m < np.inf:
         raise ValueError("expected finite positive Gaussian field radius")
     result = replay(archive, include_fields=True)
@@ -155,9 +158,25 @@ def study(archive, weights, orders, optical=None, *, waist_m=None, deformed=Fals
         amplitude = np.array([reflection(layer["n"]+t*layer["dn_dK"],
                                          layer["thickness_nm"]*(1+t*layer["expansion_per_K"]),
                                          wavelength) for t in dt])
-        row = dict(order=order, relative_weight=float(norm),
+        budget = integration_error
+        estimate = {}
+        if ray_radius is not None:
+            from .feedback_bound import allowance
+            try:
+                bound = allowance(order, ray_radius, norm, waist_m, vertices, face, motion,
+                                  deformed, np.asarray(fields["temperature_K"])[face]
+                                  -query["reference_K"], layer, wavelength)
+                estimate["gauss_bound"] = bound
+                budget += bound
+            except ValueError as exc:
+                estimate["bound_unresolved"] = str(exc)
+        row = dict(**estimate, order=order, relative_weight=float(norm),
                    **average(mass, shift, amplitude, floor, relative_error, common_error,
-                             bary=bary, vertex_error=vertex_error, integration_error=integration_error))
+                             bary=bary, vertex_error=vertex_error, integration_error=budget))
+        if "bound_unresolved" in row:
+            row.pop("bench_phase_rad", None)
+            row.pop("phase_half_width_rad", None)
+            row["unresolved"] = row["bound_unresolved"]
         if rows:
             row["change_r"] = float(np.linalg.norm(np.subtract(row["mean_r"], rows[-1]["mean_r"])))
             row["max_integral_change"] = max(
@@ -176,7 +195,7 @@ def study(archive, weights, orders, optical=None, *, waist_m=None, deformed=Fals
     return dict(provenance=result["provenance"], archive_probe_error=check["max_complex_error"],
                 weights=weights, waist_m=waist_m, deformed=deformed, floor=floor,
                 relative_error=relative_error, common_error=common_error, vertex_error=vertex_error,
-                integration_error=integration_error, fan=fan, rows=rows)
+                integration_error=integration_error, fan=fan, ray_radius=ray_radius, rows=rows)
 
 
 if __name__ == "__main__":
@@ -192,6 +211,7 @@ if __name__ == "__main__":
     parser.add_argument("--common-error", type=float, default=0.)
     parser.add_argument("--vertex-error", type=float, default=0.)
     parser.add_argument("--integration-error", type=float, default=0.)
+    parser.add_argument("--ray-radius", type=float)
     parser.add_argument("--fan", action="store_true")
     args = parser.parse_args()
     optical = None
@@ -200,7 +220,8 @@ if __name__ == "__main__":
     data = study(json.loads(args.file.read_text()), args.weights, args.orders, optical,
                  waist_m=args.waist_m, deformed=args.deformed, floor=args.floor,
                  relative_error=args.relative_error, common_error=args.common_error, fan=args.fan,
-                 vertex_error=args.vertex_error, integration_error=args.integration_error)
+                 vertex_error=args.vertex_error, integration_error=args.integration_error,
+                 ray_radius=args.ray_radius)
     if args.live:
         from .feedback_exchange import revision
         import os_photonics
