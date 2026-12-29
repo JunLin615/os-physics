@@ -780,3 +780,41 @@ by subtracting twice that covariance from the sum of variances.
 均预报 303 K，对双热导的梯度却分别为 (−1,0) 和 (−1,1) K²/W。
 各自标准差 26.35、60.09 mK，两者协方差 0.00097222 K²。方差和扣除
 两倍协方差再开方，得到温差标准差 48.59 mK。仅合成。
+
+## Thermal load and pointing covariance · 热载与指向协方差
+
+```sh
+python benchmarks/rail_forecast.py
+python benchmarks/rail_forecast.py --emit 2 2 | os-physics --analysis identify - --fields forecasts,forecast_covariance/0
+```
+
+Assembly observations and forecasts accept `structure/chord_y_rad/i/j`,
+the signed small-angle rotation −Δuz/Δx between vertices of increasing
+x and equal y,z. Also select components 0–2 under structure from
+`reaction_N/i`, `mid_reaction_N/i`, `foundation_resultants/i/force_N`
+or `moment_Nm`, and `force_sections/name/force_N` or `moment_Nm`,
+including their nodal_ variants for sections. Check moment origins,
+frames and choice of trace before combining readings.
+
+Transfer the 2 K calibration above to a 10 mm cube supplied 4000 W/m²
+at x = L and held at 300 K at x = 0. Let g = 4000/k. With zero Poisson
+ratio, E = 70 GPa, expansion coefficients (0,2,1)×10⁻⁵/K, y constrained
+on both side rails and x,z fixed at z = 0, the exact displacement is
+10⁻⁵g(−z²/2, 0, xz). Only σyy = −2×10⁻⁵ E g x is nonzero.
+Top chord, y force and z moment through y = L/2 about (0,L/2,0)
+are −100 µrad, −700 N and −4.66667 N m. All scale as 1/k and have
+fully correlated local errors (7.075 µrad, 49.53 N, 0.3302 N m).
+Quadratic displacements reproduce these and the nodal resultants with
+two cells per axis. Linear elements give −57.32 µrad despite a section
+force of −700.32 N. Even four cells give −82.51 µrad. The local
+parameter covariance excludes that mesh bias. Synthetic only.
+
+assembly 可辨识和预报上列结构读数，包括等 y,z 且 x 递增两点间绕 y 的
+小转角 −Δuz/Δx，以及反力、支承合力、截面合力和力矩的各分量。组合
+前核对原点、坐标系和截面侧别。将上述 2 K 标定应用于 10 mm 立方体，
+x 两端分别控温和加热，侧轨约束 y，底面固定 x,z。按上式解析位移和
+应力，顶面弦转角 −100 µrad，中截面 y 力 −700 N、z 力矩 −4.66667 N m。
+三者均反比于导热率，局部误差完全相关，标准差 7.075 µrad、49.53 N、
+0.3302 N m。每向两格二阶位移复现解析及节点合力矩。一阶虽截面力
+−700.32 N，转角却仅 −57.32 µrad，四格仍为 −82.51 µrad。参数协方差
+未包含该网格偏差。仅合成。
