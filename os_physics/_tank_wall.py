@@ -4,7 +4,7 @@ from scipy.integrate import solve_ivp
 from scipy.optimize import least_squares
 
 
-def _history(edges, streams, h_in, table, initial_K, fixed, params, audit=None, bath=None, *, drift=None, heater=None, wall_heater=None, log_power_jac=None):
+def _history(edges, streams, h_in, table, initial_K, fixed, params, audit=None, bath=None, *, drift=None, heater=None, wall_heater=None, log_power_jac=None, wall_share_jac=None):
     ambient = bath["temperature_K"] if bath else 0.
     leak = bath["conductance_W_K"] if bath else 0.
     # Optional fifth log parameter is the bath conductance.
@@ -37,10 +37,14 @@ def _history(edges, streams, h_in, table, initial_K, fixed, params, audit=None, 
     power = heater*np.exp(-params[6]) if heater is not None else np.zeros(len(grid)-1)
     wall_power = wall_heater*np.exp(-params[6]) if wall_heater is not None else np.zeros_like(power)
     if log_power_jac is not None:
-        # Last columns differentiate log deposited power with respect
-        # to log efficiency knots. Wall share stays fixed.
+        # Log efficiency changes both sources in proportion. A change
+        # in wall share only redistributes the same deposited power.
         forcing = np.stack([power/m,wall_power/c,np.zeros_like(power)],axis=1)
         heater_jac = forcing[:,:,None]*log_power_jac[:,None,:]
+        if wall_share_jac is not None:
+            moved = (power+wall_power)[:,None]*wall_share_jac
+            heater_jac[:,0] -= moved/m
+            heater_jac[:,1] += moved/c
     source,flow = rates@h_in,rates.sum(axis=1)
     h_grid = table.enthalpy(table.t)
     cp = np.asarray(table.summary["cp_J_kgK"])

@@ -1296,7 +1296,7 @@ Use `efficiency_fit` in place of both prescribed `heater_efficiency` and
 `weights` gives nonnegative coefficients summing to one. Their dot product
 with fitted fractions `eta_0`, `eta_1`, … gives the interval efficiency.
 Set positive increasing bounds up to one on each fraction. Sharing columns
-shares parameters across runs. Wall share stays fixed. The table check
+shares parameters across runs. By default wall share stays fixed. The table check
 assumes unit efficiency throughout.
 
 Each row of `readings` gives zero-based run and interval, independently
@@ -1310,7 +1310,7 @@ with thermal parameters. It excludes uncertainty in the chosen basis.
 
 用 `efficiency_fit` 替代指定效率和锚点情形。`weights` 按试验（先训练后留出）、
 区间、参数排列。每段以非负且和为一的权重对 `eta_0`、`eta_1` 等取加权平均。
-各参数给正递增界限，上限不超过一。共用列即可跨试验共享参数。分流已知，
+各参数给正递增界限，上限不超过一。共用列即可跨试验共享参数。分流默认已知，
 按效率一检查物性表范围。`readings` 每行给从零起的试验号、区间号、
 独立观测的总沉积功率和正标准差（W），无读数给空数组。所有功率读数参与
 拟合，留出的是第三浴温度。假定误差独立，`power_residual_sigma` 是预测减
@@ -1366,3 +1366,51 @@ reserved, while some holdout power readings enter the fit.
 不含增益或零点漂移。合成 +0.16 W 共偏若忽略，残差近零仍高估留出净输运
 0.723 J。拟合共偏时秩为 10/11，补一次已知零沉积的停热读数后恢复到 11/11，
 净输运线性化标准差 0.273 J。留出温度，仍取部分留出段功率读数。
+
+### Fit wall deposition / 估计壁面分流
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.tank_split
+python -m benchmarks.tank_split --emit | python -m os_physics --analysis tank_scale - --fields rank,wall_share/2,wall_share_std/2,profiled_zero_W
+```
+
+Supply `efficiency_fit.wall_weights` in place of every prescribed
+`wall_share`. Use the same run and interval dimensions as `weights`,
+with independent nonnegative basis rows summing to one and bounds
+0 < lower < upper ≤ 1 on `share_0`, `share_1`, … . Each row times the
+share coefficients gives the fraction of **deposited** watts reaching
+the wall. The remainder heats liquid. The table guard takes separate
+upper bounds for the two inputs at unit efficiency. Fitted `wall_share`
+and its local `wall_share_std` are dimensionless per run and interval.
+Uncertainty in the share enters transport and loss covariance through
+the coupled temperatures. Total deposited power has zero direct
+sensitivity to this split.
+
+用 `efficiency_fit.wall_weights` 替代各浴指定的 `wall_share`。试验和区间
+维度同 `weights`，分流可用不同基函数。各行非负且和为一，对分流系数
+`share_0`、`share_1` 等加权得到壁面分得的沉积功率比例，余量进入液体。
+各系数给正递增界限，上限不超过一。物性表检查在效率为一时分别取两路
+输入上界。按试验和区间输出无量纲比例及局部线性化标准差。分流通过
+耦合温度影响输运和漏热协方差，对总沉积功率没有直接影响。
+
+The synthetic zero-offset study above with a heater-off reading gives
+the following results when wall deposition is also unknown. The independent
+temperature equations prescribe a common linear decrease from 0.1575 to
+0.0825. Holdout temperatures are excluded. Local standard deviations
+condition on the selected basis. A full rank alone cannot validate that basis.
+
+沿用上节含停热读数的合成共偏算例。独立温度方程设各浴壁面比例均从
+0.1575 线性降至 0.0825。留出浴温度不参与拟合。标准差以所选基函数
+为条件，局部满秩无法证明基函数适用。
+
+| Share basis / 分流模型 | Rank / 秩 | Holdout export error / 留出输运误差 J | σ / J |
+|---|---:|---:|---:|
+| Shared constant / 共用常数 | 12/12 | +0.217 | 0.378 |
+| Shared linear / 共用线性 | 13/13 | <1e−8 absolute / 绝对值 | 0.382 |
+| Separate holdout line / 留出浴独立直线 | 13/15 | unresolved / 未解 | — |
+
+Training wall and probe temperatures constrain the shared split. Total
+power readings alone leave both holdout-only coefficients unobserved.
+训练浴壁温和探头温度能约束共用分流。单凭总功率观测无法确定留出浴
+独有的两个系数。
