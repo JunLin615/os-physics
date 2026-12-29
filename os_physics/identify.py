@@ -25,8 +25,9 @@ def _bind(model, key):
             return model["pressure_optic"], "dn_per_Pa", "1/Pa"
         if key == "dn_per_K":
             return model, key, "1/K"
-        if re.fullmatch(r"case/materials/[^/]+/alpha_per_K", key) and _number(read(model, key)):
-            return read(model, key.rsplit("/", 1)[0]), "alpha_per_K", "1/K"
+        if re.fullmatch(r"case/materials/[^/]+/(alpha_per_K|E_Pa)", key) and _number(read(model, key)):
+            parent, field = key.rsplit("/", 1)
+            return read(model, parent), field, "Pa" if field == "E_Pa" else "1/K"
     if model["kind"] == "support_drive":
         if key == "exposure/far_offset_s":
             return model["exposure"], "far_offset_s", "s"
