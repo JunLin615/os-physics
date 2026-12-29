@@ -381,3 +381,31 @@ This constructed ambiguity concerns this finite family and sampling plan.
 留出读数 7，噪声独立、沿用校零后零点。此时两模型温差相差 0.501371 K。
 仅第一模型通过 3888 次，均未通过 208 次。增加留出也改变联合门槛。
 此反例仅针对给定候选和采样方案。
+
+### Replay a reset study / 校零分支复算
+
+```sh
+os-physics --analysis probe_resets studies/probe_resets.json --fields retained_pairs,covered_pairs,covered_by_candidate
+```
+
+This synthetic example supplies three training pairs in primary,
+auxiliary order (K), two candidate auxiliary-minus-primary histories
+(K), and the covariance of differences (K²) over five samples. Training
+pairs and optional measured differences are batched by run and ordered
+by false and true entries of the holdout mask respectively. Reset indices
+are zero-based first samples with a new offset (0 means no change).
+Four candidate/reset pairs survive training. Only the first history
+with a reset at index 3 covers the two held differences jointly.
+Counts are per run. Omit measured differences to make predictions alone.
+Read lower and upper projections only for retained pairs, in original
+sample order given by each branch's bounded_indices. An epoch without
+a training reading has unbounded absolute offset. No posterior weights
+are assigned. The command replays a statistical calculation.
+
+合成示例给三组主、辅探头训练温度对（K），两条辅减主候选温差（K）和
+全部五个时刻的差值协方差（K²）。训练对和可选留出差值按试验分组，
+组内依次对应留出掩码的假、真位置。校零编号从零起算，指新零位首样本，
+0 表示不变。每次试验分别计数，训练保留四种候选与校零组合，仅首条轨迹
+在编号 3 校零时同时覆盖两项留出读数。可省去留出值仅做预测。只对保留
+组合读取上下端点，顺序见分支的 bounded_indices 原样本编号。没有训练
+读数的时期绝对偏移无界。未分配后验权重。该命令用于统计计算回放。
