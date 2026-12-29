@@ -253,3 +253,37 @@ allows different holes and boundaries.
 ```sh
 PYTHONPATH=.:tests python -m unittest test_patch_covariance test_gmsh test_import_contact
 ```
+
+### Compare the actual footprint / 复核实际面域
+
+```sh
+python -m os_physics.gmsh examples/coupon.msh --frame bench --length-m .001 > ../registered.json
+python -m os_physics.gmsh examples/coupon.msh --frame bench --length-m .001 --compare ../registered.json --patch clamp
+```
+
+Save the first output to a fresh file. Substitute the rebuilt MSH on the
+second line. Register both into the same frame before comparison. The two
+planar surface groups must have the same outward orientation. Triangle
+clipping reports common and one-sided areas in m². The face lists index
+each group from zero. `within` requires every triangle on both sides to
+meet the missing-area fraction tolerance (default 1e−10). CLI success
+alone says only that the comparison ran. Noncoplanar geometry beyond the
+distance tolerance is unsupported.
+
+In Python use `gmsh.compare_patch(reference, rebuilt, "clamp", flux_W_m2=flux)`
+on two read results. Supply a signed linear heat flux in reference node
+order, including unused nodes. Pair rebuilt_node_tags with rebuilt_power_W
+to apply integrated loads on the common area only. uncovered_W can cancel.
+uncovered_bound_W integrates interpolated nodal magnitudes on the missed
+reference area. No redistribution to newly exposed areas occurs. Moving
+the synthetic clamp 5 mm along x retains ¼ of its area and 50 µW out of
+200 µW at uniform 4 W/m².
+
+首行保存到新文件，次行换成重建的网格。两组面需在同一坐标系中共面且外向
+一致。逐三角形裁剪给出公共与各自独有面积，面号按组内从零计。
+两侧每个三角形的漏覆盖比例均在容差内才有 within 为真，命令成功只代表
+完成比较。平面距离超差时不支持。Python 可按原网格节点顺序给出有符号
+线性热流密度，含未使用节点。按 rebuilt_node_tags 配对读取 rebuilt_power_W，
+仅对公共区域积分。漏失净功率可相消，另给节点绝对值插值的漏失上界，
+不向新增区域摊派。合成夹持面沿 x 移动 5 毫米后仅覆盖四分之一，均布
+4 W/m² 的 200 微瓦仅保留 50 微瓦。
