@@ -1,0 +1,13 @@
+{
+  "kind": "frame",
+  "metadata": {"source":"synthetic preloaded test bar", "frame":"bench"},
+  "nodes_m": [[0,0],[1,0]],
+  "elements": [
+    {"nodes":[0,1], "E_Pa":2e11, "area_m2":0.0001, "I_m4":8.333333333333333e-10,
+     "rho_kg_m3":7800, "pretension_N":100}
+  ],
+  "anchors": {
+    "clamp":{"point_m":[0,0], "tolerance_m":1e-6, "fixed_axes":[0,1,2]},
+    "tip":{"point_m":[1,0], "tolerance_m":1e-6, "spring":[2e7,0,0], "load_N_Nm":[20,0,0]}
+  }
+}
