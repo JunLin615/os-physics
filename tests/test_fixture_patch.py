@@ -38,3 +38,50 @@ class FixturePatch(unittest.TestCase):
         self.assertAlmostEqual(w@(h*(np.array(values)-299.)),patch["heat_W"])
         self.assertAlmostEqual(w[p>0].sum(),shoe["stop_resultant"]["active_area_m2"],places=13)
         self.assertLess(abs(fields["balance_W"]),1e-9)
+
+    def test_refinement_keeps_registration(self):
+        base = case()
+        refined = case(plane=2, layers=2)
+        self.assertEqual(refined["model"]["parts"]["plate"]["shape"], [20,4,2])
+        self.assertEqual(base["model"]["anchors"], refined["model"]["anchors"])
+        self.assertAlmostEqual(refined["slope_W_m2K_Pa"], .4)
+
+    def test_paired_bath_scan(self):
+        from unittest.mock import patch
+        from benchmarks.fixture_patch import scan
+        # Linear manufactured tilt with two displaced zeros. Paired differences
+        # stay positive even though both marginal ranges straddle zero.
+        def response(local, bath_K, **settings):
+            self.assertEqual(settings, dict(plane=2))
+            return dict(tilt_rad=1e-6*(bath_K-299.+.01*local))
+
+        with patch("benchmarks.fixture_patch.summarize", side_effect=response):
+            summary = scan(.02, plane=2)["sampled"]
+            self.assertEqual(summary["local_minus_uniform"]["sign"], "positive")
+            for law in ("uniform", "local"):
+                self.assertEqual(summary[law]["sign"], "unresolved")
+            self.assertEqual(summary["uniform"]["zero_samples_K"], [299.])
+            self.assertAlmostEqual(summary["local"]["sign_changes"][0]["linear_zero_K"], 298.99)
+            for error in (0, -1, 299, float("inf"), 1e-20):
+                with self.assertRaises(ValueError):
+                    scan(error)
+
+    def test_refined_zero_feedback(self):
+        # At h=2500 and bath=299 K the analytic gradient is 25 K/m,
+        # including every free node under and outside the shoe.
+        request = case(plane=2, slope=0.)
+        out = run(request, "stop_patch")
+        fields = out["result"]["fields"]
+        z = np.asarray(out["result"]["case"]["structure"]["nodes_m"])[:,2]
+        np.testing.assert_allclose(fields["temperature_K"], 300.+25.*z, rtol=0., atol=1e-9)
+        self.assertAlmostEqual(out["heat_W"], .04)
+        self.assertAlmostEqual(sum(row["heat_W"] for row in fields["thermal_baths"]), .4)
+
+        # One extra integration subdivision recovers the refined physical
+        # pressure samples on the coarser footprint, up to permutation.
+        coarse = run(case(plane=1, depth=2, slope=0.), "stop_patch")
+        def rule(data):
+            return sorted((*np.round(x, 14), round(w, 18))
+                          for x,w in zip(data["points_m"], data["area_weights_m2"]))
+        self.assertEqual(len(rule(out)), 384)
+        self.assertEqual(rule(out), rule(coarse))
