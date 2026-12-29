@@ -221,19 +221,66 @@ def solid_case(mesh, materials, supports, pressure_Pa, source, order=1):
     return case
 
 
+def compare_patch(reference, rebuilt, patch, *, flux_W_m2=None, tolerance_m=1e-10,
+                  coverage_tolerance=1e-10):
+    """Compare coplanar outward footprints and transfer a reference P1 flux."""
+    from .overlap import solve
+    if reference["frame"] != rebuilt["frame"]:
+        raise ValueError("register both meshes in the same frame")
+
+    def compact(mesh):
+        if patch not in mesh["faces"]:
+            raise ValueError(f"missing patch {patch}")
+        faces = np.asarray(mesh["faces"][patch])
+        indices = np.unique(faces)
+        return indices, dict(nodes_m=np.asarray(mesh["nodes_m"])[indices],
+                             triangles=np.searchsorted(indices, faces))
+
+    old, a = compact(reference)
+    new, b = compact(rebuilt)
+    # Overlap treats the two faces as opposing, while here both outward
+    # normals must agree. Reverse only the temporary compact copy.
+    b["triangles"] = b["triangles"][:, ::-1]
+    if flux_W_m2 is not None:
+        flux = np.asarray(flux_W_m2, float)
+        if flux.shape != (len(reference["nodes_m"]),) or not np.isfinite(flux).all():
+            raise ValueError("supply one finite flux per reference mesh node")
+        flux_W_m2 = flux[old]
+    overlap = solve(reference["frame"], a, b, flux_W_m2=flux_W_m2,
+                    tolerance_m=tolerance_m, coverage_tolerance=coverage_tolerance,
+                    require_full=False)
+    before, after = overlap["a"], overlap["b"]
+    result = dict(frame=reference["frame"], patch=patch, common_m2=overlap["area_m2"],
+                  plane_error_m=overlap["plane_error_m"], coverage_tolerance=coverage_tolerance,
+                  reference_only_m2=before["uncovered_m2"], rebuilt_only_m2=after["uncovered_m2"],
+                  reference_faces=before["uncovered_faces"], rebuilt_faces=after["uncovered_faces"],
+                  within=not (before["uncovered_faces"] or after["uncovered_faces"]))
+    if flux_W_m2 is not None:
+        result.update(rebuilt_node_tags=np.asarray(rebuilt["node_tags"])[new].tolist(),
+                      rebuilt_power_W=after["power_W"], uncovered_W=before["uncovered_W"],
+                      uncovered_bound_W=before["uncovered_bound_W"], balance_W=overlap["balance_W"])
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mesh", type=Path)
     parser.add_argument("--frame", required=True)
     parser.add_argument("--length-m", type=float, required=True)
     parser.add_argument("--registration", type=Path, help="JSON with placement and/or expected")
+    parser.add_argument("--compare", type=Path, help="previous registered mesh JSON")
+    parser.add_argument("--patch", help="coplanar surface group to compare")
     args = parser.parse_args()
+    if (args.compare is None) != (args.patch is None):
+        parser.error("use --compare and --patch together")
     try:
         from .project import loads
         extra = loads(args.registration.read_text(encoding="utf8")) if args.registration else {}
-        print(json.dumps(read(args.mesh.read_text(encoding="utf8"), args.frame, args.length_m, **extra),
-                         allow_nan=False))
-    except (OSError, ValueError, IndexError, TypeError, AttributeError) as exc:
+        result = read(args.mesh.read_text(encoding="utf8"), args.frame, args.length_m, **extra)
+        if args.compare is not None:
+            result = compare_patch(loads(args.compare.read_text(encoding="utf8")), result, args.patch)
+        print(json.dumps(result, allow_nan=False))
+    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
         parser.error(str(exc))
 
 
