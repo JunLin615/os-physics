@@ -123,3 +123,39 @@ range_Pa。dn_per_K 应为无应力温度导数，避免重复计入夹持应力
 合成例自由膨胀时压力为零，泊松比为零且轴向锁定时为 EαΔT/3。假设压力系数
 依次为 −10⁻¹¹、0、+10⁻¹¹ Pa⁻¹，锁定方案超过 50 µrad 的概率为 75%、50%、0，
 自由方案均为 25%。缺少适用材料及夹持数据时无法据此选型。
+
+## Finite Gaussian footprint · 有限口径高斯采样
+
+```sh
+python benchmarks/clipped_window.py
+python benchmarks/clipped_window.py --emit 8 | os-physics - --fields aperture/through_fraction,aperture/centroid_m,readout/total/angle_rad
+```
+
+Use xy_m=null, omit weights and provide gaussian with center_m and
+sigma_m (xy pairs for the intensity distribution in the same frame)
+and order ≥ 2 per axis. A 1/e² intensity radius is twice sigma.
+This is a passive probe. Heating still comes from the supplied thermal
+case. through_fraction integrates the incident distribution over the
+rectangular reference aperture. It excludes reflection and absorption.
+clipped_fraction is its complement to floating precision. Extremely small
+tails can round away. The analytical truncated centroid is centroid_m.
+A tensor Gauss rule in conditional cumulative probability coordinates gives
+order² rays, with normalized conditional_weights and centroid_error_m
+(sampled minus analytical). An unresolved aperture raises an error.
+Vary order to check other moments and the readout. The method omits
+diffraction and vignette changes due to motion.
+
+For the synthetic 10 mm square window centered on (5,5) mm and a probe
+centered on (9,5) mm with σ=(2,1) mm, 69.1459% enters the aperture.
+The incident mean x shifts to 7.98172 mm after clipping. From order 2 to
+16 the centroid error falls from 78.98 to 1.25 µm. Piston changes from
+128.971 to 127.728 nm while a linear path gradient gives 16 µrad throughout.
+
+取 xy_m=null，省略 weights。gaussian 给出同坐标系光强中心与标准差 xy 二元组、
+每轴求积阶数 order ≥ 2。光强 1/e² 半径为两倍标准差。探测光不参与热源计算。
+through_fraction 只计几何口径内功率比例，不含反射吸收；极小尾部可能被舍入。
+对截断累积分布求积，给出归一化条件权重、解析形心及采样减解析形心偏差。
+窗口 10 mm 见方，探测中心 (9,5) mm、标准差 (2,1) mm 时进入 69.1459%，
+通过形心 x 为 7.98172 mm。2 至 16 阶，形心偏差从 78.98 降至 1.25 µm，
+活塞从 128.971 变为 127.728 nm，线性光程斜率对应角度始终为 16 µrad。
+其余读数需独立检验求积误差。未计衍射和运动造成的遮挡变化。
