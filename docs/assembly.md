@@ -215,3 +215,8 @@ spatial error previously hidden by cancellation.
 无需局部应力均匀。表中取面内 2×2、标准剖分，计算值减解析值，表温由
 热浴总功率反推。脚本也计算三轴镜像剖分。粗网格下时空偏差可能抵消，
 只加密时间后误差反增。无实测，不给局部应力或实际倾角误差界。
+
+Each thermal bath also reports `mean_temperature_K` on the solid side at
+the final time, using the integrated linear triangle weights. See
+[fit bias](identify.md#discretization-bias-in-bath-fits--热浴辨识的离散偏差).
+各热浴另报末时刻实体侧面积平均温度，按线性三角形积分，可用于上面的辨识偏差对照。

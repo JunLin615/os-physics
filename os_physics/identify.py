@@ -38,6 +38,8 @@ def _unit(kind, path):
         if kind == "assembly" and re.fullmatch(
                 r"structure/(displacement_m/\d+|foundation_resultants/\d+/mean_displacement_m)/[012]", path):
             return "m"
+        if kind == "assembly" and re.fullmatch(r"thermal_baths/\d+/mean_temperature_K", path):
+            return "K"
         if re.fullmatch(r"temperature_K/\d+|history_K/\d+/\d+", path):
             return "K"
     else:

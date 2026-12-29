@@ -9,14 +9,14 @@ from scipy.optimize import brentq
 from os_physics import solve
 
 
-def reference(terms=12):
-    # Fo=1, Bi=2. Even eigenfunctions cos(mu z/L) about the midplane.
+def reference(terms=12, fourier=1.):
+    # Bi=2. Even eigenfunctions cos(mu z/L) about the midplane.
     surface = average = 0.
     for j in range(terms):
         mu = brentq(lambda m: m*np.tan(m)-2, j*np.pi, (j+.5)*np.pi-1e-10)
-        amplitude = 4*np.sin(mu)/(2*mu+np.sin(2*mu))*np.exp(-mu**2)
-        surface += amplitude*np.cos(mu)
-        average += amplitude*np.sin(mu)/mu
+        amplitude = 4*math.sin(mu)/(2*mu+math.sin(2*mu))*math.exp(-mu**2*fourier)
+        surface += amplitude*math.cos(mu)
+        average += amplitude*math.sin(mu)/mu
     mean_rise = 5*(1-average)
     pressure = 2e-5*.001*mean_rise/(.001/70e9+1/2e12+1/5e12)
     return dict(surface_K=305-5*surface, mean_rise_K=mean_rise,
