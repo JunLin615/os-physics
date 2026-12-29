@@ -284,3 +284,39 @@ both fluid temperatures over 0, 20, 100 and 500 ms.
 表中为层心和两腔采样温度最大绝对误差及两个时刻的有符号转角偏差。初始
 温度按层心给出，即使初始点温度吻合，分段重构的转角也有误差。该例用于
 隔离厚度离散误差，不构成前述多格工况误差界或实测证据。
+
+### Structural inertia / 结构惯性
+
+```sh
+python benchmarks/strip_inertia.py
+python benchmarks/strip_inertia.py --emit 8 | os-physics --analysis exchanger - --fields startup/inertia/tip_m_rad/8,startup/inertia/frequencies_Hz/0
+```
+
+With wall_strip, set startup.inertia to an object giving source and
+nonnegative Rayleigh mass_per_s and stiffness_s (including springs
+in the stiffness matrix). Start in the first thermal equilibrium
+displacement with zero velocity. Interpolate the full static thermal
+load linearly between samples, retaining every free beam mode.
+For each modal displacement q and instantaneous static equilibrium s,
+let e = q − s. Advance [ωe, v, s′] by a matrix exponential with
+e′ = v − s′ and v′ = −ω² e − (a + b ω²) v. Reset the target slope
+on each interval. Modal velocity v is continuous through slope changes.
+
+startup.inertia reports tip motion, velocity and dynamic minus static
+displacement. The existing strip_history reactions and stress extrema
+remain quasi-static. Check sampling for both thermal load interpolation
+and peaks. This retains the Euler–Bernoulli, small-motion and one-way
+assumptions. The model excludes fluid added mass and pressure forcing.
+
+For eight axial cells, four thickness layers and the synthetic 310 K
+start, the first frequency is 35.716 Hz. At 80 ms, 64 intervals give
+−18.456 µrad dynamically versus −18.145 µrad quasi-statically.
+The largest sampled absolute difference rises from 0.409 to 0.478 µrad
+as intervals increase from 8 to 64. No spatial convergence claim.
+
+启用壁条后，startup.inertia 提供阻尼来源、质量与刚度比例系数。初始结构
+处于初温下的静力平衡，速度为零。逐段线性插值完整等效热载，保留全部自由
+模态，矩阵指数推进相对瞬时平衡的偏移和实际速度。输出端点动态位移、速度
+与动静差。strip_history 中的应力和反力仍为准静态。上例 80 ms 时动态与
+准静态转角分别 −18.456、−18.145 µrad。时间加密需兼顾载荷插值与峰值采样，
+空间误差待查。合成单向模型，不含流体附加质量或压力激励。
