@@ -36,8 +36,6 @@ def volume_rule():
 
 def integrate(B, gradient, D, d, expansion, alpha_law, slope, volume):
     from .solid import _quadratic_B
-    if np.any(d < slope[1]) or np.any(d > slope[2]) or not np.isfinite(d).all():
-        raise ValueError("delta_K outside stiffness_law range")
     block = np.zeros((B.shape[1], B.shape[1]))
     force = np.zeros(B.shape[1])
     for q, weight in volume_rule():

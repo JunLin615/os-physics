@@ -14,6 +14,8 @@ from . import solve as forward
 from .study import read
 
 
+_SLOPE_UNITS = {"1/K", "1/K²", "J/(m³ K²)", "W/(m K²)"}
+_MATERIAL_UNITS = _SLOPE_UNITS | {"Pa", "K", "W/K", "W/(m K)", "J/(m³ K)"}
 _DAMPING = {"mass_damping_per_s": "1/s", "stiffness_damping_s": "s"}
 
 
@@ -85,6 +87,16 @@ def _bind(model, key):
             values = read(model, parent)
             if isinstance(values, list) and len(values) == 3 and _number(values[int(index)]):
                 return values, int(index), "1/K"
+        if re.fullmatch(r"structure/materials/(0|[1-9][0-9]*)/"
+                        r"(stiffness_law/slope_per_K|alpha_law/slope_per_K2)", key):
+            parent, field = key.rsplit("/", 1)
+            if _number(read(model, key)):
+                return read(model, parent), field, "1/K" if field == "slope_per_K" else "1/K²"
+        if re.fullmatch(r"structure/materials/(0|[1-9][0-9]*)/alpha_law/slope_per_K2/[012]", key):
+            parent, index = key.rsplit("/", 1)
+            values = read(model, parent)
+            if isinstance(values, list) and len(values) == 3 and _number(values[int(index)]):
+                return values, int(index), "1/K²"
         if re.fullmatch(r"structure/foundations/(0|[1-9][0-9]*)/(normal|tangent|stiffness)_N_m3", key):
             parent, field = key.rsplit("/", 1)
             return read(model, parent), field, "N/m³"
@@ -232,7 +244,10 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
         targets = []
         for path, name in bindings.items():
             obj, key, unit = _bind(model, path)
-            role = (unit if unit in ("Pa", "1/K", "K", "W/K", "W/(m K)", "J/(m³ K)", "J/(m³ K²)", "W/(m K²)") else key, unit)
+            # Fractional stiffness slope and expansion share dimensions,
+            # but the same fit parameter cannot stand for both.
+            by_unit = unit in _MATERIAL_UNITS and key != "slope_per_K"
+            role = (unit if by_unit else key, unit)
             if name not in initial or roles.setdefault(name, role) != role:
                 raise ValueError(f"unknown parameter or inconsistent physical role for {name}")
             targets.append((obj, key, names.index(name)))
@@ -296,7 +311,7 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
             rows.append(dict(row, experiment=label, unit=_readout(model["kind"], row)))
         runs.append(("forecast", model, targets, rows))
 
-    slopes = {k for k in names if roles[k][1] in ("1/K", "J/(m³ K²)", "W/(m K²)")}
+    slopes = {k for k in names if roles[k][1] in _SLOPE_UNITS}
     scales = {} if slope_scales is None else slope_scales
     if (not isinstance(scales, dict) or scales.keys() != slopes
             or any(not _number(v) or v <= 0 for v in scales.values())):

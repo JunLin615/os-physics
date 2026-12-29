@@ -893,3 +893,39 @@ aliases. Synthetic exact loads, no measured validation.
 与 4 nm，局部标准差 2.887、2.660 mrad。留出降温 20 K 时预报 +547.23 nm。
 若强制同角，从零初值拟合则预报 −126.38 nm，训练 χ² 超过 14000。
 两个角均有周期多解。合成精确载荷，未实测。
+
+## Two temperature laws, one force curve · 同一力曲线的两种温变解释
+
+```sh
+python benchmarks/softening_fit.py
+python benchmarks/softening_fit.py --emit free | os-physics --analysis identify - --fields estimates,std,profiles/b
+```
+
+Bind assembly material entries `stiffness_law/slope_per_K` (b) and
+`alpha_law/slope_per_K2` (c, append /j for a principal entry). Set
+positive increments in slope_scales. The fractional stiffness slope
+and reference expansion both have unit 1/K but require distinct names.
+For uniform temperature changes d and fixed axial length,
+
+    F = −E₀ A α₀ d (1 + b d) (1 + c d / (2 α₀)).
+
+Exchanging b and c/(2α₀) leaves **every** force unchanged. The synthetic
+10 mm cube has E₀ = 70 GPa and α₀ = 10⁻⁵/K. For −20, +10 and +20 K
+force tests with 1 N assigned error, starts near (−0.006, 8×10⁻⁸)
+and (+0.004, −1.2×10⁻⁷) recover two distinct locally full-rank fits.
+Both have negligible training error. The second misses the −25 K free
+displacement by −625 nm. Add one free expansion reading at +10 K with
+2 nm assigned error. The second start now reaches the first solution,
+and fixing b at +0.004/K increases χ² by 2462 even after refitting c.
+These are model diagnostics with ideal restraint and exact temperature,
+without physical measurements.
+
+装配材料可绑定刚度相对斜率 b 和热膨胀系数斜率 c，后者按主轴时路径
+追加 /j。用 slope_scales 指定正的物理增量。刚度相对斜率与参考膨胀
+系数虽同为 1/K，须使用不同参数名。端部限长、均匀温差 d 时，交换
+b 和 c/(2α₀) 不改变上式中任何温差对应的轴力。10 mm 立方体参考模量
+70 GPa，参考膨胀 10⁻⁵/K，按 −20、+10、+20 K 的约束力、1 N 标准差
+拟合。两组起点分别收敛到上述两个局部满秩解，训练残差均近零，但第二组
+在 −25 K 自由位移上偏 −625 nm。增加 +10 K 的自由伸长测量，假定标准差
+2 nm，原第二组起点也收敛到第一解。固定 b 为 +0.004/K 后即使重拟合 c，
+χ² 仍增加 2462。合成理想约束及精确温度，无实测。
