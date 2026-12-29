@@ -1522,3 +1522,34 @@ N/K 尺度。相同传感器温度下独立取得零载示值和加载示值。�
 偏差，但共同误差抵消减少，预测误差标准差略升。测试用独立线性广义最小
 二乘复核训练及留出协方差。均为合成输入，假定传感器温度精确、漂移在
 标定范围以外仍为线性。
+
+### Gap and compliance / 间隙与柔度
+
+```sh
+python benchmarks/stop_fit.py | os-physics --analysis identify - --fields estimates,std,holdout
+python benchmarks/stop_fit.py --start-um 3 | os-physics --analysis identify - --fields rank,chi_square
+```
+
+Bind explicit `structure/stops/i/gap_m` and `stiffness_N_m3` in
+assembly experiments. Both fit in positive log coordinates. Keep a
+known zero clearance fixed. Observe normal_force_N, force_N components
+or moment_Nm components in `structure/stop_resultants/i` or
+`structure/roller_resultants/i`, and energy_J for elastic stops.
+Prefix with `snapshots/j/` for selected states (j indexes the returned
+list). Force, moment and energy from the same sensor can be redundant.
+
+Independent 1 N synthetic readings at 6 K and 10 K rise recover 1 µm
+clearance and 5e12 N/m³, with local standard deviations 4.63 nm and
+3.38e10 N/m³. The held-out z moment at 8 K is −3.94906 N m, and the
+3 K stop opens. Starting at 3 µm leaves all runs open. The local
+Jacobian vanishes and chi-square exceeds 100000 even though the
+optimizer terminates. Check multiple starts, load range and residuals.
+Near opening the contact law has a kink and local covariance can fail.
+
+装配体以正值对数坐标辨识显式间隙和刚度，零间隙须固定。观测可取导轨或
+限位法向力、力及力矩分量，弹性限位还可取储能。快照编号为输出列表下标。
+同传感器推得的力、矩和能量可能冗余。合成 6、10 K 两个温升的读数各取
+独立 1 N 标准差，反演间隙 1 µm 和刚度 5e12 N/m³，局部标准差分别
+4.63 nm、3.38e10 N/m³。留出 8 K 时 z 力矩 −3.94906 N m，3 K 时
+开离。初值 3 µm 时全程开离，局部秩为零，卡方超过十万。应核查不同初值、
+载荷覆盖和残差，切换点附近线性协方差可能失效。
