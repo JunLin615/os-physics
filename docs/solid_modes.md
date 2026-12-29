@@ -294,3 +294,59 @@ at the far probe differs by 19.03 µm on the same coarse resolution.
 相对直接解的最大复分量差模，observed_error_m 按测点与 xyz 排列。保留数
 达到自由度数减一时转稠密特征求解，避免截断密集模态。接近频率并不保证
 参与明显。例中截断差仅 2.26 nm，粗网格与独立六面体的远点差却达 19.03 µm。
+
+### Flexible anchors and phase / 柔性支点与相位
+
+```sh
+python benchmarks/drive_fit.py --segments 8 > fit.json
+python -m os_physics.identify fit.json
+python benchmarks/drive_fit.py --segments 8 --single > weak.json
+python -m os_physics.identify weak.json
+```
+
+In support_drive, optional springs groups select global dofs from fixed.
+The prescribed motion now drives the outer anchor of each selected DOF.
+Assign stiffness_N_m per DOF, or include positive weights summing to one
+to partition a group total. Springs are independent and lossless. Solve
+(Du)ⱼ = Kⱼ(Uⱼ − uⱼ) on released components. Keep at least one original
+free DOF. audit_modes assumes rigid supports and rejects springs. Optional
+delays groups multiply anchor phasors by exp(−iω delay_s). No duplicate
+dofs within either list. Reactions act on the solid and power uses the
+delayed anchor motion. The solid's own stiffness alone enters damping.
+
+[Identify](identify.md) accepts springs/0/stiffness_N_m, stiffness_s and
+delays/0/delay_s (positive estimates only, indices as needed). Observe
+samples/0/displacement_real_m/0/0 or samples/0/reaction_imag_N/0, either
+quadrature, respecting observe or fixed order respectively. Phase can wrap.
+Check different starts and frequencies. A drive lag changes mechanical
+excitation and differs from a [shutter offset](shutter.md).
+
+Use the rod above with K=20000 N/m at left, right lag 3 ms and b=200 µs.
+Generate independent observations from u=a cos(kx)+c sin(kx) satisfying
+−E* A k c=K(LEFT−a), u(1)=RIGHT exp(−iω delay_s). Compare real and
+imaginary parts at x=0, 0.5 m at 4 and 9 Hz, holding out 11 and 13 Hz.
+Synthetic noiseless data with assumed independent 1 nm scales. Only axial
+spacing changes. The 7 Hz midpoint alone gives rank 2 of 3 at n=8. The
+two-probe fit has full local rank, yet the inferred damping and joint
+holdout score depend strongly on the mesh. No measured accuracy claim.
+
+| segments | K (N/m) | b (µs) | lag (ms) | holdout χ² |
+|---:|---:|---:|---:|---:|
+| 4 | 19836 | 12.37 | 3.657 | 66047 |
+| 8 | 20046 | 136.23 | 3.173 | 8563 |
+| 16 | 20055 | 175.11 | 3.047 | 1483 |
+| 32 | 20035 | 189.35 | 3.014 | 301 |
+
+support_drive 可选 springs 分组从 fixed 选全局 dofs，给定位移改为弹簧外端
+激励。每个分量独立使用 stiffness_N_m，若给正权重 weights 且和为一则按权重
+分配组总刚度。弹簧无损，阻尼仅作用于实体，保留至少一个原自由分量。柔性
+支点不支持 audit_modes。delays 分组按上式给激励加时延，各列表内部自由度
+不得重复。反力作用于实体，功率使用延迟后的外端运动。辨识路径见上，仅拟合
+正参数，复位移和反力实虚部按 observe 和 fixed 排列。相位可能绕回，应变更
+初值和频率核对，支点时延与曝光错时须分开处理。
+
+沿用上文合成杆，左端刚度 20000 N/m，右端延迟 3 ms，刚度阻尼 200 µs。
+用上式连续体解生成无噪声观测，假定各分量独立、尺度 1 nm。8 段仅用
+7 Hz 中点复位移时秩为 2，无法分辨三个参数。改用左端和中点 4、9 Hz
+实虚部，留出 11、13 Hz，局部满秩。仅沿轴加密，表中阻尼和联合留出
+得分仍强烈依赖网格。未经实测。
