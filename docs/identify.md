@@ -966,3 +966,35 @@ S 的方向一般不等于任意温度下导热率的方向。
 独立辨识得到斜率偏转 +30°（局部标准差 19.76 mrad），膨胀偏转 −10°，
 留出横向功率 +51.96 mW，合成标准差 3.61 mW。假定独立 2 mW 及
 4 nm 标准差，顶点温度精确。合成未实测，不保证全局唯一。
+
+## Shear on thermal reversal · 温差反向时的剪切
+
+```sh
+python benchmarks/shear_reversal.py
+python benchmarks/shear_reversal.py --emit rotate | os-physics --analysis identify - --fields estimates,std,holdout
+```
+
+With explicit `alpha_law/axes`, fit `structure/materials/i/alpha_law/rotvec_rad/j`
+separately from reference expansion. The integrated strain for temperature
+change d is d A₀ + d² S/2 with each tensor rotated into the structure frame.
+Its shear can keep the same sign after temperature reversal.
+
+In the synthetic 10 mm cube, A₀ is diagonal with entries (10,2,4)×10⁻⁶/K.
+Rotating S with entries (6,−2,0)×10⁻⁷/K² by +30° gives Sxy = 2√3×10⁻⁷/K².
+Three free displacements at +10 K resolve the in-plane slopes and yaw.
+Assigned independent 2 nm errors give local yaw uncertainty 3.307 mrad.
+A coaxial model fits both normal displacements but misses 346.41 nm of
+shear displacement. Under ideal full restraint, shear stress is −G(d) Sxy d².
+With E₀ = 70 GPa, ν = 0.23 and fractional stiffness slope −0.006/K,
+the +y section x force at +10 and −10 K is −92.658 and −104.486 N
+respectively. With independent 1 N force errors the combined uncertainties
+are 1.134 and 1.168 N. No measured data, clamp compliance or gradient.
+
+给定独立 alpha_law/axes 后可按上述路径分别辨识膨胀斜率和参考膨胀方向。
+两张量各自旋转到结构坐标，积分应变 d A₀ + d² S/2 的剪切项可能在温差
+反向时保持同号。合成 10 mm 立方体的参考膨胀为对角阵，斜率主值
+(6,−2,0)×10⁻⁷/K² 偏转 +30°。升温 10 K 的三个自由位移可辨识面内斜率
+和偏角。假定独立 2 nm 误差，局部偏角标准差 3.307 mrad。同轴模型能拟合
+两个法向位移，却漏掉 346.41 nm 剪切位移。完全约束下剪应力为 −G(d) Sxy d²。
+温差 +10 和 −10 K 时，+y 截面 x 力分别为 −92.658 和 −104.486 N。假定
+独立 1 N 力误差，合成标准差 1.134 和 1.168 N。未实测，未计夹具柔度及梯度。
