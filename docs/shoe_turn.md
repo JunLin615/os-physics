@@ -206,3 +206,32 @@ It excludes ODE and spatial errors. Sampled crossings can miss two events.
 系数误差在示例 1e−10 K 余量内，未保证舍入、时间或空间离散误差。
 可独立调用 os_physics.polynomial_exposure.exposure，输入分段多项式
 向量函数与分段时间，重叠超温只计一次。
+
+### Compare time integrators / 换浴时间积分对照
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_tolerance
+```
+
+From the same detached and two warm discrete starts after a synthetic 5 s
+implicit step, alternate 290, 320 and 290 K for 25 ms each. Compare DOP853
+and Radau at relative tolerances 1e−6 and 1e−9 with maximum steps of one
+hold and one eighth of a hold respectively. This changes both settings
+together. Signed differences use the fine Radau run as comparator.
+Failed holds stop that run and preserve previous holds. On the upper branch
+with eight nodes, the first hot duration above 320 K is 0.9540584–0.9540607 ms
+for fine DOP853 and 0.9540601–0.9540606 ms for fine Radau (rounded outward).
+Intervals cover only degree seven and three dense outputs respectively,
+assuming a 1e−10 K coefficient allowance. Steps within 32 floating point
+spacings are fully undecided (3.47e−18 s tails occurred with DOP853).
+Both methods share the same spatial and contact model. Neither verifies
+reachability, spatial convergence or time error bounds for the ODE.
+
+合成 5 秒隐式步后固定脱开及两个暖支初态，依次换至 290、320、290 K，
+各保持 25 毫秒。DOP853 与 Radau 分别采用相对容差 1e−6、1e−9，
+同时将最大步长从整段减为八分之一，差值以细 Radau 为基准。
+失败保留已完成各段。八节点上支首段超过 320 K 的时长，细 DOP853 为
+0.9540584–0.9540607 毫秒，细 Radau 为 0.9540601–0.9540606 毫秒。
+仅包围各自七次和三次稠密插值，假设系数余量 1e−10 K。32 个浮点间距
+以内的短步整段未决，曾见 DOP853 末步仅 3.47e−18 秒。共用空间和接触
+离散，不证明初态可达、空间收敛或微分方程的时间误差界。

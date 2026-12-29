@@ -31,7 +31,7 @@ def rates(divisions=1, *, scheme="lumped", consistent_fraction=None, tolerance_N
 
 def integrate(initial_K, rtol=1e-7, *, divisions=1, scheme="lumped", observe=None,
               tolerance_N=1e-10, max_step_s=np.inf, consistent_fraction=None,
-              baths_K=(290., 320., 290.), hold_s=.25, completed=None):
+              baths_K=(290., 320., 290.), hold_s=.25, completed=None, method="DOP853"):
     evaluate = rates(divisions, scheme=scheme, tolerance_N=tolerance_N,
                      consistent_fraction=consistent_fraction)
     start = np.asarray(initial_K, float)-300
@@ -47,7 +47,7 @@ def integrate(initial_K, rtol=1e-7, *, divisions=1, scheme="lumped", observe=Non
         def rhs(t, state):
             rate, power, _ = evaluate(state[:-1], bath)
             return np.r_[rate, power]
-        result = solve_ivp(rhs, (0., hold_s), y, method="DOP853", rtol=rtol, atol=rtol*.01,
+        result = solve_ivp(rhs, (0., hold_s), y, method=method, rtol=rtol, atol=rtol*.01,
                            dense_output=observe is not None, max_step=max_step_s)
         if not result.success:
             raise RuntimeError(result.message)
