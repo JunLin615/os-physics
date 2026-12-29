@@ -182,3 +182,51 @@ shared across discretizations.
 变为 −3.808 µrad。独立解支持理想夹持下负倾角，与相同分块数的镜像二阶
 四面体差约 0.50 µrad。此差值不能充当误差上界，低阶预测仍有符号风险。
 两种离散共用光学与连续体假设，均无实测。
+
+## Backing stiffness and width · 背面支承刚度与宽度
+
+Run `python benchmarks/elastic_strip.py` with the independent environment
+above. Keep the thermostat and rigid root at x=0, the 16 × 4 × 4 Q1
+temperature field and the 15 pose samples. Add a bonded, bilateral strip at
+z=0.2 µm across all y from x=0 to w. Its traction in Pa is −k u in all
+three directions for displacement u in metres. The code divides stresses
+by E=130 GPa and converts µm to m. The synthetic k values correspond
+to E/k lengths of 1, 0.1 and 0.01 µm. Null k fixes the entire strip.
+Only the mechanical elements at x<0.4 µm are subdivided along x.
+Nested Q1 interpolation preserves temperature within each child. Each
+256-cell optical map covers the full pupil with zero missed cells,
+1.402383858 mW input and thermal imbalance below 2e−17 W.
+
+The consistent Q2 surface operator integrates a constant translation
+and the squared norm of (x²,x²,x²) to check area and fourth moment.
+At fixed thermal load f, increasing k reduces fᵀu (`load_work_J`).
+That quantity excludes thermal self-energy. Tilt need not be monotone.
+`solve_s` times the condensed sparse solve only. Assembly, thermal
+solution and probes are excluded. Mesh sizes below refer to mechanics.
+
+| w µm | k = 1.3e17 N/m³ | 1.3e18 | 1.3e19 | rigid / 固支 |
+|---:|---:|---:|---:|---:|
+| 0.1 | −7.383 | −4.740 | −3.699 | −3.958 |
+| 0.2 | −5.446 | −6.380 | −10.328 | −12.408 |
+| 0.3 | −6.869 | −17.895 | −25.054 | −28.024 |
+
+Signed tilt in µrad at 25 nm root spacing, versus −8.249 without backing.
+Among the three widths, minimum absolute tilt switches from 0.2 to 0.1 µm
+between the first two stiffnesses on **all three grids**. For rigid
+w=0.3 µm the 100, 50 and 25 nm results are −27.818, −27.872 and −28.024.
+The final change grows. No error bound follows. For finite k, free DOFs
+grow from 7,776 through 9,720 to 13,608, with 1.21, 1.53 and 2.15 million
+stored entries. A single run took 0.48–2.22 s per finite-k solve on this host.
+Measure effective support compliance and contact extent before choosing
+width. This study excludes thermal leakage through the strip, detachment,
+slip and relaxation. The rigid root remains a shared assumption.
+
+保持 x=0 固支和恒温，背面全宽条带覆盖 x=0 至 w，牵引为 −k u，三向等刚度，
+允许受拉。仅细分 x<0.4 µm 的力学网格，嵌套插值保持原温度场。256 格全部覆盖，
+热平衡误差小于 2e−17 W。用平移与二次位移验证面积与四阶矩。表为根部间距
+25 nm 下的有符号倾角（µrad），无条带为 −8.249。刚度从第一列增至第二列时，
+三种网格下绝对倾角最小的宽度均由 0.2 变为 0.1 µm。0.3 µm 固支带随间距由
+100、50 降至 25 nm 得 −27.818、−27.872、−28.024，末次变化反而增大。
+有限刚度时自由度由 7776 增至 13608，存储项由 121 万增至 215 万。
+计时只含凝聚后稀疏求解。选型前需独立测量柔度与夹持范围。未含条带漏热、
+脱开、滑移和松弛，未验证根部固支，不能据此限定实物误差。
