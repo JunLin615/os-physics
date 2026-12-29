@@ -1,0 +1,73 @@
+"""One-sided support displacement densities, direct multi-RHS response."""
+import numpy as np
+
+from . import _sparse, shutter
+from .base_response import _harmonic_solution
+from .frame import _array
+
+
+def integrate_random(K, M, b, bed, free, fixed, ids, *, inputs, frequencies_Hz,
+                     real_m2_Hz, imag_m2_Hz, probes, exposure):
+    hz, factor, weights = shutter._density(frequencies_Hz, inputs, real_m2_Hz, imag_m2_Hz)
+    coverage, patterns, delays = {}, [], []
+    for row in inputs:
+        if not isinstance(row, dict) or set(row)-{"delay_s"} != {"name", "pattern"}:
+            raise ValueError("each input needs name, pattern and optional delay_s")
+        name = row["name"]
+        if not isinstance(name, str) or not name.strip() or name in coverage:
+            raise ValueError("provide unique nonempty channel names")
+        patterns.append(_array(row["pattern"], fixed.shape, "pattern"))
+        delays.append(float(_array(row.get("delay_s", 0.), (), "delay_s")))
+        coverage[name] = dict(delay_s=delays[-1])
+
+    grid = np.ix_(free, free)
+    k, m = (K + bed)[grid], M[grid]
+    _sparse.factor(k, "check fixed DOFs, rigid motion and mesh conditioning")
+    hard = bed.diagonal()[fixed] == 0
+    variance = np.zeros(K.shape[0])
+    force_variance = np.zeros(len(fixed))
+    power = np.zeros((len(hz), len(fixed)))
+    loss = np.zeros(len(hz))
+    residual = np.zeros(len(hz))
+    transfer = np.empty((len(hz), len(ids), 3, len(inputs)), complex)
+    for i, f in enumerate(hz):
+        w = 2*np.pi*f
+        base = np.transpose(patterns)*np.exp(-1j*w*np.asarray(delays))
+        dynamic = (1+1j*w*b)*K - w*w*M
+        operator = dynamic + bed
+        u = np.zeros((K.shape[0], len(inputs)), complex)
+        u[fixed[hard]] = base[hard]
+        load = bed[:, fixed] @ base
+        rhs = (load - operator @ u)[free]
+        u[free] = _harmonic_solution(operator[grid], k, m, w, f, rhs)
+        transfer[i] = u.reshape(-1, 3, len(inputs))[ids]
+        residual[i] = np.max(abs((operator @ u - load)[free]))
+        # Columns now represent independent unit-density sources (RMS, not peak).
+        x = u @ factor[i]
+        reaction = (dynamic @ x)[fixed]
+        variance += weights[i]*np.sum(abs(x)**2, axis=1)
+        force_variance += weights[i]*np.sum(abs(reaction)**2, axis=1)
+        power[i] = np.sum((reaction.conj() * (1j*w*(base @ factor[i]))).real, axis=1)
+        loss[i] = b*w*w*np.vdot(x, K @ x).real
+
+    result = dict(
+        frequencies_Hz=hz.tolist(), weights_Hz=weights.tolist(), channels=list(coverage),
+        transfer_real=transfer.real.tolist(), transfer_imag=transfer.imag.tolist(),
+        displacement_rms_m=np.sqrt(variance).reshape(-1, 3).tolist(),
+        reaction_rms_N=np.sqrt(force_variance).tolist(), support_power_W=(weights @ power).tolist(),
+        input_W=float(weights @ power.sum(axis=1)), damping_W=float(weights @ loss),
+        imbalance_W_Hz=(power.sum(axis=1)-loss).tolist(), max_residual_N_m=residual.tolist())
+    if exposure is not None:
+        dx, dy, dz = probes[1] - probes[0]
+        if dx <= 0 or dy != 0 or dz != 0:
+            raise ValueError("exposure requires near then far nodes aligned along +x")
+        if not isinstance(exposure, dict) or set(exposure)-{"far_offset_s"} != {"windows_s"}:
+            raise ValueError("use windows_s and optional far_offset_s")
+        offset = float(_array(exposure.get("far_offset_s", 0.), (), "far_offset_s"))
+        windows = np.asarray(exposure["windows_s"], float)
+        if windows.ndim != 2 or windows.shape[1] != 4:
+            raise ValueError("windows_s needs rows of four shutter times")
+        result.update(shutter._covariance(windows+[0, 0, offset, offset], dx, hz, weights,
+                                          transfer[:, :, 2] @ factor, coverage))
+        result["baseline_m"] = float(dx)
+    return result

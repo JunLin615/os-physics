@@ -57,6 +57,8 @@ def _harmonic_solution(operator, k, m, wi, frequency, force):
         raise ValueError(f"singular response at {frequency} Hz, check damping") from exc
     if np.min(abs(lu.U.diagonal())) <= len(scale)*np.finfo(float).eps:
         raise ValueError(f"ill-conditioned response at {frequency} Hz, check resonance")
+    if force.ndim == 2:
+        scale = scale[:, None]
     u = scale * lu.solve(scale*force)
     if not np.isfinite(u).all():
         raise ValueError(f"nonfinite response at {frequency} Hz")

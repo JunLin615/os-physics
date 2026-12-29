@@ -95,15 +95,25 @@ def _factor(s):
     return scale*modes*np.sqrt(np.maximum(values, 0))[:, None, :]
 
 
-def _random(windows, baseline, *, frequencies_Hz, inputs, real_m2_Hz, imag_m2_Hz):
+def _density(frequencies_Hz, inputs, real_m2_Hz, imag_m2_Hz):
     hz = np.asarray(frequencies_Hz, float)
     if (hz.ndim != 1 or len(hz) < 2 or not np.isfinite(hz).all()
             or hz[0] < 0 or np.any(np.diff(hz) <= 0)):
         raise ValueError("use at least two increasing finite nonnegative frequencies_Hz")
     if not isinstance(inputs, list) or not inputs:
         raise ValueError("inputs must list channels in matrix order")
-    if not np.isfinite(windows).all() or np.any(windows[:, 1::2] <= windows[:, ::2]):
-        raise ValueError("finite windows_s require start < stop")
+    shape = (len(hz), len(inputs), len(inputs))
+    s = (_array(real_m2_Hz, shape, "real_m2_Hz")
+         + 1j*_array(imag_m2_Hz, shape, "imag_m2_Hz"))
+    if hz[0] == 0 and s[0].imag.any():
+        raise ValueError("zero frequency density must be real")
+    widths = np.diff(hz)/2
+    weights = np.r_[widths, 0]+np.r_[0, widths]
+    return hz, _factor(s), weights
+
+
+def _random(windows, baseline, *, frequencies_Hz, inputs, real_m2_Hz, imag_m2_Hz):
+    hz, factor, weights = _density(frequencies_Hz, inputs, real_m2_Hz, imag_m2_Hz)
     coverage, gains = {}, []
     for channel in inputs:
         if not isinstance(channel, dict) or set(channel)-{"delay_s"} != {"name", "transfer"}:
@@ -115,12 +125,14 @@ def _random(windows, baseline, *, frequencies_Hz, inputs, real_m2_Hz, imag_m2_Hz
         delay = float(_array(channel.get("delay_s", 0.), (), "delay_s"))
         gains.append(h*np.exp(-2j*np.pi*hz[:, None]*delay))
         coverage[name] = dict(transfer_brackets_Hz=brackets, delay_s=delay)
-    shape = (len(hz), len(inputs), len(inputs))
-    s = (_array(real_m2_Hz, shape, "real_m2_Hz")
-         + 1j*_array(imag_m2_Hz, shape, "imag_m2_Hz"))
-    if hz[0] == 0 and s[0].imag.any():
-        raise ValueError("zero frequency density must be real")
-    response = np.stack(gains, axis=2) @ _factor(s)
+    response = np.stack(gains, axis=2) @ factor
+    return _covariance(windows, baseline, hz, weights, response, coverage)
+
+
+def _covariance(windows, baseline, hz, weights, response, coverage):
+    if (windows.ndim != 2 or windows.shape[1] != 4 or not len(windows)
+            or not np.isfinite(windows).all() or np.any(windows[:, 1::2] <= windows[:, ::2])):
+        raise ValueError("finite windows_s require four columns with start < stop")
     probes = response @ response.conj().transpose(0, 2, 1)
     # Positive-frequency convention exp(+i wt). Keep the phase of each window.
     start, stop = windows[:, ::2], windows[:, 1::2]
@@ -128,8 +140,6 @@ def _random(windows, baseline, *, frequencies_Hz, inputs, real_m2_Hz, imag_m2_Hz
     filt = np.sinc(f*(stop-start))*np.exp(1j*np.pi*f*(start+stop))
     filtered = (filt[:, :, 0, None]*response[:, None, 0, :]
                 - filt[:, :, 1, None]*response[:, None, 1, :])/baseline
-    widths = np.diff(hz)/2
-    weights = np.r_[widths, 0]+np.r_[0, widths]
     covariance = np.einsum("f,fik,fjk->ij", weights, filtered, filtered.conj()).real
     density = (abs(filtered)**2).sum(axis=2)
     rows = [dict(window_s=window.tolist(), linear_rms_rad=float(np.sqrt(covariance[i, i])),

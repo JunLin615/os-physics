@@ -132,7 +132,7 @@ def _history(samples, times, scale):
 
 def solve(structure, drive_Hz=None, prescribed_real_m=None, prescribed_imag_m=None,
           observe=None, stiffness_s=0, audit_modes=None, springs=(), delays=(),
-          exposure=None, face_springs=(), periodic=None, transient=None):
+          exposure=None, face_springs=(), periodic=None, transient=None, cross_spectrum=None):
     """Sparse direct response with internal stiffness-proportional damping."""
     if periodic is not None:
         if any(item is not None for item in (drive_Hz, prescribed_real_m, prescribed_imag_m)):
@@ -161,6 +161,16 @@ def solve(structure, drive_Hz=None, prescribed_real_m=None, prescribed_imag_m=No
     elastic = bed.diagonal()[fixed] > 0
     if elastic.any():
         free = np.union1d(free, fixed[elastic])
+    if cross_spectrum is not None:
+        if (any(x is not None for x in (drive_Hz, prescribed_real_m, prescribed_imag_m,
+                                        transient, periodic, audit_modes)) or delays):
+            raise ValueError("choose cross_spectrum alone, with per-input delays")
+        from ._support_random import integrate_random
+        random = integrate_random(K, M, b, bed, free, fixed, ids, **cross_spectrum,
+                                  probes=probes if exposure is not None else None,
+                                  exposure=exposure)
+        return dict(frame=structure["frame"], mass_kg=mass, fixed=fixed.tolist(),
+                    observe=ids.tolist(), stiffness_s=b, **random)
     if transient is not None:
         if (any(x is not None for x in (drive_Hz, prescribed_real_m, prescribed_imag_m,
                                         audit_modes, periodic)) or delays):
