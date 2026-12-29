@@ -6,7 +6,8 @@ from . import assembly, mesh, solid
 
 def _thermal(structure, materials, anchors, tolerance_m, *, conductivity_W_mK,
              fixed_K, reference_K, observe, absorption, illuminated=None,
-             thermal_baths=None, radiation=None):
+             thermal_baths=None, radiation=None, thermometers=None, conductivity_law=None,
+             times_s=None, initial_K=None, capacity_J_m3K=None, power_scale=None, pose_indices=None):
     def anchor(name):
         if name not in anchors:
             raise ValueError(f"unknown thermal anchor {name}")
@@ -20,8 +21,28 @@ def _thermal(structure, materials, anchors, tolerance_m, *, conductivity_W_mK,
     def boundaries(specs):
         return [dict(faces=surface(name), **spec) for name, spec in (specs or {}).items()]
 
-    if set(conductivity_W_mK) != set(materials):
-        raise ValueError("conductivity_W_mK must cover exactly the named materials")
+    def material_values(values, label):
+        if not isinstance(values, dict) or set(values) != set(materials):
+            raise ValueError(f"{label} must cover exactly the named materials")
+        return [values[name] for name in materials]
+
+    def sensor(anchor, **spec):
+        return dict(faces=surface(anchor), **spec)
+
+    extras = {}
+    if thermometers is not None:
+        extras["thermometers"] = {name: sensor(**spec) for name, spec in thermometers.items()}
+    if conductivity_law is not None:
+        extras["conductivity_law"] = {key: material_values(values, key)
+                                      for key, values in conductivity_law.items()}
+    if times_s is not None:
+        if isinstance(initial_K, bool) or not isinstance(initial_K, (int, float)) or initial_K <= 0:
+            raise ValueError("provide one positive uniform initial_K for named parts")
+        extras.update(times_s=times_s, initial_K=[initial_K]*len(structure["nodes_m"]),
+                      capacity_J_m3K=material_values(capacity_J_m3K, "capacity_J_m3K"),
+                      power_scale=power_scale, pose_indices=pose_indices)
+    elif any(value is not None for value in (initial_K, capacity_J_m3K, power_scale, pose_indices)):
+        raise ValueError("provide times_s for named pulse inputs")
     fixed = {}
     for name, value in fixed_K.items():
         for node in anchor(name)["nodes"]:
@@ -31,11 +52,11 @@ def _thermal(structure, materials, anchors, tolerance_m, *, conductivity_W_mK,
         raise ValueError("specify illuminated face only for surface absorption")
     surface(observe)
     return dict(structure=structure, fixed_K=fixed, reference_K=reference_K,
-                conductivity_W_mK=[conductivity_W_mK[name] for name in materials],
+                conductivity_W_mK=material_values(conductivity_W_mK, "conductivity_W_mK"),
                 observe=anchor(observe)["nodes"], absorption=absorption,
                 triangles=[] if illuminated is None else surface(illuminated),
                 thermal_baths=boundaries(thermal_baths), radiation=boundaries(radiation),
-                tolerance_m=tolerance_m)
+                tolerance_m=tolerance_m, **extras)
 
 
 def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,

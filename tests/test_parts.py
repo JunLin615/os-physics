@@ -79,3 +79,31 @@ class ThermalParts(TestCase):
         self.case["parts"]["base"].update(origin_m=[-.001, 0, 0], size_m=[.011, .01, .01])
         with self.assertRaisesRegex(ValueError, "support differs from expected_bounds_m"):
             solve(self.case)
+
+    def test_named_pulse(self):
+        from benchmarks.named_pulse import coupon, reference
+        fine = reference(80)
+        np.testing.assert_allclose(reference(40), fine, rtol=0, atol=.002)
+        errors = []
+        for n in (1, 2):
+            model = coupon(n, 8)
+            result = solve(model)
+            fields = result["fields"]
+            self.assertEqual(result["case"]["capacity_J_m3K"], [1e6, 2e6])
+            self.assertAlmostEqual(sum(fields["capacity_J_K"]), 3.)
+            self.assertAlmostEqual(sum(row["input_J"] for row in fields["intervals"]), 10.)
+            sensor = fields["thermometers"]["offset"]
+            self.assertEqual(sensor, solve(result["case"])["thermometers"]["offset"])
+            self.assertAlmostEqual(sensor["area_m2"], .006*.007/2)
+            errors.append(abs(np.array(sensor["history_K"])[[8, 16]]-fine))
+        self.assertTrue(np.all(errors[1] < .4*errors[0]))
+
+    def test_named_pulse_inputs(self):
+        from benchmarks.named_pulse import coupon
+        for changes, expected in [(dict(initial_K=[300]), "uniform"),
+                                  (dict(times_s=None), "times_s"),
+                                  (dict(capacity_J_m3K={"A":1}), "named materials")]:
+            model = coupon(1, 2)
+            model["thermal"].update(changes)
+            with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, expected):
+                solve(model)
