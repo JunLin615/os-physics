@@ -157,3 +157,59 @@ X、Y 是坐标除以边长，竖向位移为 4 µm × [X(1−X) + Y(1−Y)]。�
 必须恰好出现一次。输出 displacement_order 为 2，省略两项中点数据时为 1。
 二次插值反映位移场曲率。原网格边须为直线，温度、投影和默认法向仍按原平面
 三角形计算。
+
+## Coordinate conversion / 坐标变换
+
+Run `os-physics examples/transfer_frames.json` to convert synthetic sensor data
+to bench axes. Use `operation: transform` with distinct named right-handed
+Cartesian frames. `frame` names the input axes and `target_frame` the output.
+Record the data origin in `source` and the drawing, fit or calibration defining
+the coordinate map in `transform_source`. For column vectors, the columns of
+`rotation` R give the input axes expressed in target components. The input
+origin in target coordinates is `translation_m` t. The result's `frame` is
+the target. It includes the forward `transform` and reusable `inverse`.
+
+| Input arrays | Output in target frame |
+| --- | --- |
+| `points_m` in metres | R p + t |
+| `vectors` with `vector_unit`, e.g. m for displacement, N for force, 1 for normals | R v |
+| `stress_Pa` in Pa as symmetric 3×3 matrices or solid rows [xx, yy, zz, xy, yz, zx] | R σ Rᵀ, same storage |
+
+These arrays are independent. Supply at least one. Each vector batch has a
+single unit label and undergoes no unit conversion. A moment about a changing
+origin requires an additional force-dependent correction outside this operation.
+Transfer scalar power and temperature unchanged, in original sample order.
+Carry the transform record in the next case's metadata. The example maps
+the sensor point [1, 0, 0] mm to [10, 21, 30] mm and its [2, 0, 0] µm
+displacement to [0, 2, 0] µm.
+
+```python
+import json
+from pathlib import Path
+from os_physics import solve
+from os_physics.transfer import transform
+
+case = json.loads(Path("examples/transfer_frames.json").read_text())
+bench = solve(case)
+sensor = transform(**bench["inverse"], source=bench["source"],
+                   points_m=bench["points_m"], stress_Pa=bench["stress_Pa"])
+```
+
+The Frobenius norm of RᵀR − I and the absolute deviation of det(R) from +1
+must each be at most 1e-10. These numerical checks cannot establish physical
+alignment or uncertainty. Preserve full precision for rotations and test
+round-trip error at the relevant length scale. Large translations can lose
+small point separations through floating-point rounding.
+
+运行 `os-physics examples/transfer_frames.json`。输入右手直角坐标系 frame，
+目标坐标系 target_frame，数据来源 source 和变换依据 transform_source。
+旋转矩阵各列是输入坐标轴在目标系中的分量，translation_m 为输入原点在目标系
+中的坐标（米）。结果的 frame 为目标系，同时保留正变换 transform 和逆变换 inverse。
+
+点坐标需旋转和平移，位移、力和法向只旋转。每批向量必须标注同一单位，
+不做单位换算。绕不同原点的力矩另需考虑力臂。对称应力张量单位 Pa，支持
+3×3 矩阵和实体求解的六分量顺序，输出保持原格式。标量功率和温度按原顺序保留，
+后续工况的 metadata 可保存变换记录。例中 [1, 0, 0] mm 的点映射到
+[10, 21, 30] mm，位移 [2, 0, 0] µm 变为 [0, 2, 0] µm。
+正交误差的 Frobenius 范数和行列式与 +1 的绝对偏差均不得超过 1e-10。
+数值检查不能验证实际装调精度，大平移可能损失微小间距，请按工程尺度核对往返误差。

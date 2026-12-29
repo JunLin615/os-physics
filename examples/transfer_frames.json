@@ -1,0 +1,14 @@
+{
+  "kind": "transfer",
+  "operation": "transform",
+  "frame": "sensor",
+  "target_frame": "bench",
+  "source": "synthetic sensor points, displacement and stress",
+  "transform_source": "synthetic fixture drawing: sensor x along bench y, sensor z along bench z",
+  "rotation": [[0,-1,0], [1,0,0], [0,0,1]],
+  "translation_m": [0.01, 0.02, 0.03],
+  "points_m": [[0.001, 0, 0], [0, 0, 0]],
+  "vectors": [[0.000002, 0, 0], [0, 0, 0]],
+  "vector_unit": "m",
+  "stress_Pa": [[1000000, 2000000, 3000000, 4000000, 5000000, 6000000]]
+}
