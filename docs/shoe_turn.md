@@ -60,3 +60,44 @@ the nodes. The difference from lumped capacity persists on 64 nodes
 5.001313 秒。节点代入残差低于 6×10⁻¹⁴ J。粗网格折返处最高温超浴
 0.569 K，较细两档该状态未见节点超浴。64 节点与集中热容仍差约
 0.445 秒。这里只比较离散隐式步。
+
+### After switching baths / 换浴后
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.shoe_switch
+python -m benchmarks.shoe_switch --samples 256 --rtol 1e-9 --subdivisions 1
+```
+
+Keep each of the three lumped 2.5 s initial roots fixed. Only the
+following 290, 320, 290 K holds (0.25 s each) use the selected consistent
+fraction. The warm root starts at a maximum of 320.8223 K. Its hottest
+node temperature drops through **320 K** during the first cold hold.
+The crossing time changes even though the starting field is identical.
+
+固定集中热容 2.5 秒所得三个初始根，后续 290、320、290 K 各保持
+0.25 秒才用指定的一致热容占比。暖根初始最高温为 320.8223 K。
+即使起点相同，首次冷浴中节点最高温降至 **320 K** 的时刻仍不同。
+
+| f | Exit 脱离超温 ms | First hold endpoint error 首段末温度最大绝对误差 K (1 / 4 / 16 steps) |
+|---|---|---|
+| 0 | 3.528503 | 4.293 / 1.358 / 0.363 |
+| 0.5 | 2.595957 | 5.356 / 1.728 / 0.469 |
+| 1 | 1.413738 | 6.427 / 2.036 / 0.555 |
+
+DOP853 dense output brackets changes of max nodal temperature relative
+to 320 K on 128 equal intervals per hold. Brent refinement reports
+hold-local seconds. Doubling samples and tightening relative tolerance
+from 1e−7 to 1e−9 preserves the displayed times. Same-sign endpoints
+can hide crossings. Sampled above_K and below_K measure departures
+outside the range of the hold's initial nodes and current bath combined.
+Implicit rows use substep endpoints. The reference uses the stress
+tangent and shares the discrete mechanics. Neither calculation validates
+spatial accuracy or the physical attainability of an initial root.
+
+DOP853 稠密输出每段等分 128 份，节点最高温相对 320 K 变号时
+用 Brent 法细化，时间从本段起点计秒。采样加倍、相对容差从 1e−7
+收紧至 1e−9 后表列时刻不变。同号端点仍可能漏检。above_K 和
+below_K 记录采样时超出本段初始节点与当前浴温整体范围的幅度，
+隐式法只采各子步末。参考解用应力切线，双方共用离散力学，
+未证空间精度或起始根可达。
