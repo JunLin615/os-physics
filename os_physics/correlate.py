@@ -47,8 +47,62 @@ def _project(model, channels, modes, tolerance):
     return np.einsum("mnd,cnd->mc", modes[:, :, :dim], projection), offsets
 
 
+def _compare(group, predicted, measured, channels, freq, cluster):
+    indices, names = group["predicted"], group["observed"]
+    held = group.get("holdout", [])
+    if (not isinstance(indices, list) or not isinstance(names, list)
+            or not indices or len(indices) != len(names)
+            or any(type(i) is not int or not 0 <= i < len(freq) for i in indices)
+            or any(n not in measured for n in names)
+            or len(set(names)) != len(names) or len(set(indices)) != len(indices)):
+        raise ValueError("select equal nonempty sets of distinct predicted and observed modes")
+    if any(abs(freq[j] - freq[i]) <= cluster for i in indices
+           for j in range(len(freq)) if j not in indices):
+        raise ValueError("include the whole predicted cluster or revise cluster_Hz")
+    if (not isinstance(held, list) or len(set(held)) != len(held)
+            or not set(held) < channels.keys()):
+        raise ValueError("holdout must leave training channels and use distinct channel names")
+    cutoff = float(group["rank_rtol"])
+    if not 0 < cutoff < 1:
+        raise ValueError("rank_rtol must lie between zero and one")
+    fit = [i for i, name in enumerate(channels) if name not in held]
+    check = [list(channels).index(name) for name in held]
+    a = predicted[indices].T
+    b = np.stack([measured[n] for n in names], axis=1)
+    # Normalize observations only on fitting channels. Preserve the solver's
+    # modal scaling so orthogonal rotations leave prediction singular values fixed.
+    scales = np.max(abs(b[fit]), axis=0)
+    b = b / np.where(scales > 0, scales, 1)
+
+    def basis(x):
+        u, s, vt = np.linalg.svd(x[fit], full_matrices=False)
+        rank = int(np.sum(s > cutoff * s[0]))
+        return u[:, :rank], s, vt
+
+    p, s, vt = basis(a)
+    q, t, _ = basis(b)
+    result = dict(predicted=indices, observed=names, holdout=held, rank_rtol=cutoff,
+                  predicted_rank=p.shape[1], observed_rank=q.shape[1],
+                  predicted_singular_values=s.tolist(), observed_singular_values=t.tolist(),
+                  principal_rad=None, holdout_error=None, status="rank_deficient")
+    if min(p.shape[1], q.shape[1]) < len(names):
+        return result
+    # Singular values of the orthogonal residual are sines of the angles.
+    # atan2 retains resolution at both parallel and orthogonal limits.
+    cos = np.linalg.svd(p.T @ q, compute_uv=False)
+    sin = np.linalg.svd(q - p @ (p.T @ q), compute_uv=False)[::-1]
+    result.update(principal_rad=np.arctan2(sin, cos).tolist(),
+                  status="saturated" if len(fit) == len(names) else "resolved")
+    if held:
+        weights = vt.T @ ((p.T @ b[fit]) / s[:, None])
+        error = a[check] @ weights - b[check]
+        result["holdout_error"] = {
+            name: dict(zip(held, row.tolist())) for name, row in zip(names, error.T)}
+    return result
+
+
 def correlate(model, channels, observations, source, frame, min_mac,
-              tolerance_m, model_error_Hz, cluster_Hz):
+              tolerance_m, model_error_Hz, cluster_Hz, subspaces=None):
     """Report candidates without forcing assignments across ambiguous modes."""
     if model["kind"] not in ("frame", "solid_modes"):
         raise ValueError("use frame or solid_modes")
@@ -66,6 +120,8 @@ def correlate(model, channels, observations, source, frame, min_mac,
     if not freq.size:
         raise ValueError("request at least one predicted mode")
     projected, offsets = _project(model, channels, np.asarray(r["mode_shapes"]), tolerance_m)
+    raw = projected.copy()
+    measured = {}
     norms = np.linalg.norm(projected, axis=1)
     visible = norms > 0
     projected[visible] /= norms[visible, None]
@@ -78,6 +134,7 @@ def correlate(model, channels, observations, source, frame, min_mac,
         scale = np.max(abs(y))
         if not scale:
             raise ValueError(f"{name} has a zero observed shape")
+        measured[name] = y.copy()
         y /= scale
         f, width = _vector([obs["frequency_Hz"], obs["uncertainty_Hz"]], 2, name)
         if f <= 0 or width < 0:
@@ -100,10 +157,18 @@ def correlate(model, channels, observations, source, frame, min_mac,
             if not shared and not clustered:
                 status = "unique_candidate"
         row["status"] = status
-    return dict(frame=frame, source=source, model_source=predicted_source,
+    report = dict(frame=frame, source=source, model_source=predicted_source,
                 channels=channels, offset_m=offsets, predicted_Hz=freq.tolist(),
                 min_mac=min_mac, tolerance_m=tolerance_m, model_error_Hz=model_error_Hz,
                 cluster_Hz=cluster_Hz, observations=rows)
+
+    if subspaces is not None:
+        if not isinstance(subspaces, dict) or not subspaces:
+            raise ValueError("provide named subspaces")
+        report["subspaces"] = {
+            _label(key): _compare(group, raw, measured, channels, freq, cluster_Hz)
+            for key, group in subspaces.items()}
+    return report
 
 
 def main():

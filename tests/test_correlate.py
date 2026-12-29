@@ -57,3 +57,27 @@ class CorrelationTests(unittest.TestCase):
         self.case["channels"]["end"]["node"] = 1
         with self.assertRaisesRegex(ValueError, "position"):
             correlate(**self.case)
+
+    def test_shear_plane_and_blind_axis(self):
+        case = json.loads((self.root / "studies/shear.json").read_text())
+        groups = correlate(**case)["subspaces"]
+        expected = [0, np.arctan(.02 / np.sqrt(2))]
+        np.testing.assert_allclose(groups["all"]["principal_rad"], expected, atol=1e-14)
+        self.assertEqual(groups["blind"]["status"], "saturated")
+        self.assertAlmostEqual(groups["blind"]["holdout_error"]["a"]["z"], -.02)
+        # Same plane, nonorthogonal recombination and sign change.
+        case["observations"]["a"]["shape"] = dict(x=-4, y=0, z=-.04)
+        groups = correlate(**case)["subspaces"]
+        np.testing.assert_allclose(groups["all"]["principal_rad"], expected, atol=1e-14)
+        self.assertAlmostEqual(groups["blind"]["holdout_error"]["a"]["z"], .01)
+
+    def test_unobservable_or_truncated(self):
+        case = json.loads((self.root / "studies/shear.json").read_text())
+        case["subspaces"]["blind"]["holdout"] = ["x"]
+        g = correlate(**case)["subspaces"]["blind"]
+        self.assertEqual(g["predicted_rank"], 1)
+        self.assertIsNone(g["principal_rad"])
+        self.assertIsNone(g["holdout_error"])
+        case["subspaces"]["all"].update(predicted=[0], observed=["a"])
+        with self.assertRaisesRegex(ValueError, "whole predicted cluster"):
+            correlate(**case)
