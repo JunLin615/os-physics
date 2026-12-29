@@ -2,6 +2,7 @@
 import argparse
 import json
 from math import lcm
+from itertools import permutations
 
 import numpy as np
 
@@ -54,23 +55,39 @@ def quadrature(grid, source, target_plane, order):
     return base, weights, np.vstack(points), np.concatenate(forces)
 
 
+def _interior_delta(source_counts, receiver_counts, method, before, after):
+    """Compare both reconstructed fields at all source and receiver tetrahedral centroids."""
+    error = 0.
+    offsets = np.asarray(list(permutations((.25, .5, .75))))
+    for counts in (source_counts, receiver_counts):
+        cells = np.indices(counts).reshape(3, -1).T
+        points = ((cells[:, None]+offsets)/counts*[L,W,D]).reshape(-1, 3)
+        delta = basis(points, source_counts, method) @ before
+        delta -= basis(points, receiver_counts, method) @ after
+        error = max(error, float(np.max(abs(delta))))
+    return error
+
+
 def study(plane=1, layers=1, target_plane=1, target_layers=1, depth=2, order=12,
-          mechanical_layers=None):
+          mechanical_layers=None, mechanical_plane=None):
+    if mechanical_plane is None:
+        mechanical_plane = target_plane
     if mechanical_layers is None:
         mechanical_layers = target_layers
     if (any(type(k) is not int or k < 1 for k in
-            (plane, layers, target_plane, target_layers, mechanical_layers, order)) or order < 5
+            (plane, layers, target_plane, target_layers, mechanical_plane, mechanical_layers, order)) or order < 5
             or type(depth) is not int or not 0 <= depth <= 5):
         raise ValueError("positive counts, order >= 5 and depth 0..5 required")
     counts = (10*plane, 2*plane, layers)
     receiver = (10*target_plane, 2*target_plane, target_layers)
     settings = dict(plane=plane, layers=layers, gap_nm=GAP)
-    target_settings = dict(plane=target_plane, layers=mechanical_layers, gap_nm=GAP)
+    target_settings = dict(plane=mechanical_plane, layers=mechanical_layers, gap_nm=GAP)
     methods = {"P1": _tetra, "Q2": _brick}
     failures = (ArithmeticError, RuntimeError, ValueError, np.linalg.LinAlgError)
     for source, target in (("Q2", "P1"), ("P1", "Q2")):
         row = dict(source=source, target=target, **settings, target_plane=target_plane,
-                   target_layers=target_layers, mechanical_layers=mechanical_layers, depth=depth, order=order)
+                   target_layers=target_layers, mechanical_layers=mechanical_layers,
+                   mechanical_plane=mechanical_plane, depth=depth, order=order)
         try:
             trace = {}
             nodes = methods[source](counts, 3)[0]
@@ -95,12 +112,14 @@ def study(plane=1, layers=1, target_plane=1, target_layers=1, depth=2, order=12,
                        balance_W=(K[top] @ temp).sum()-power.sum(),
                        max_change_K=abs(temp-replay).max())
             row["cut_roundtrip_K"] = 0.
-            if mechanical_layers != target_layers:
-                solid_grid = (10*target_plane, 2*target_plane, mechanical_layers)
+            row["cut_interior_K"] = 0.
+            solid_grid = (10*mechanical_plane, 2*mechanical_plane, mechanical_layers)
+            if solid_grid != receiver:
                 sites = methods[target](solid_grid, 3)[0]
                 transfer = basis(sites, receiver, target)
                 recovered = basis(xyz, solid_grid, target) @ (transfer @ temp)
                 row["cut_roundtrip_K"] = float(np.max(abs(recovered-temp)))
+                row["cut_interior_K"] = _interior_delta(receiver, solid_grid, target, temp, transfer @ temp)
                 temp = transfer @ temp
                 replay = transfer @ replay
                 frozen = transfer @ frozen
@@ -117,7 +136,8 @@ def study(plane=1, layers=1, target_plane=1, target_layers=1, depth=2, order=12,
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for key, default in (("plane", 1), ("layers", 1), ("target-plane", 1),
-                         ("target-layers", 1), ("mechanical-layers", None), ("depth", 2), ("order", 12)):
+                         ("target-layers", 1), ("mechanical-layers", None),
+                         ("mechanical-plane", None), ("depth", 2), ("order", 12)):
         parser.add_argument("--"+key, type=int, default=default)
     for trial in study(**vars(parser.parse_args())):
         print(json.dumps(trial, allow_nan=False), flush=True)
