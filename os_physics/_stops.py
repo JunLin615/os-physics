@@ -90,6 +90,11 @@ def _samples(groups, x, cells, edges, size):
 
 def equilibrium(groups, x, cells, edges, K, f, u, tangent, hint):
     """Damped active-set Newton on the projected convex spring potential."""
+    if any(isinstance(g, dict) and "clip_P1" in g for g in groups):
+        from ._cut_stop import equilibrium as cut
+        if len(groups) != 1:
+            raise ValueError("clip_P1 requires a single stop")
+        return cut(groups[0], x, cells, edges, K, f, u, tangent, hint)
     B, area, points, patches = _samples(groups,x,cells,edges,len(u))
     stiffness = area.copy()
     gaps = np.zeros_like(area)

@@ -113,6 +113,12 @@ class LocalFeedback:
         self.L = coo_matrix((values.ravel(),(np.repeat(np.arange(len(ids)),3),ids.ravel())),
                             shape=(len(ids),len(x))).tocsr()
         self.pressure = np.full(len(ids),initial_Pa,dtype=float)
+        self.clip = self.stop.get("clip_P1")
+        if self.clip:
+            self.ids = np.unique(faces)
+            self.pressure = np.full(len(x), initial_Pa, dtype=float)
+            n = np.asarray(self.stop["normal"])
+            self.direction = n/np.linalg.norm(n)
         self.relaxation = relaxation
         self.normal = None
         self.heat_tol = reversible_tolerance_W
@@ -165,18 +171,31 @@ class LocalFeedback:
         power = np.zeros_like(T)
         heat_trace = []
         for _ in range(self.limit):
-            conductance = self.weights*(self.base+self.slope*self.pressure)
+            if self.clip:
+                from .contact_heat import operator
+                B = operator(self.x, self.stop["faces"], self.pressure, self.slope, self.base)
+                reduced = B[free][:, free]
+                cooling = (B @ (T-bath))[free]
+            else:
+                conductance = self.weights*(self.base+self.slope*self.pressure)
+                reduced = L.T @ diags(conductance) @ L
+                cooling = L.T @ (conductance*change)
             temp = T.copy()
             if free.any():
-                direct = factor(lhs+L.T @ diags(conductance) @ L,"check local stop time step")
-                temp[free] += direct(rhs-power[free]-L.T @ (conductance*change))
+                direct = factor(lhs+reduced,"check local stop time step")
+                temp[free] += direct(rhs-power[free]-cooling)
             state = solid.solve(**self.structure,delta_K=temp-self.reference)
-            if self.normal is None:
-                self.normal,_,_,_ = _samples([self.stop],self.x,self.structure["tetrahedra"],
-                                             state.get("mid_edges"),state["dofs"])
-            u = np.asarray(state["displacement_m"]+state.get("mid_displacement_m",[])).ravel()
-            actual = self.stop["stiffness_N_m3"]*np.maximum(0.,self.normal@u-self.stop["gap_m"])
-            error = float(np.max(abs(actual-self.pressure)))
+            if self.clip:
+                travel = np.asarray(state["displacement_m"]) @ self.direction
+                actual = self.stop["stiffness_N_m3"]*(travel-self.stop["gap_m"])
+                error = float(np.max(abs(actual[self.ids]-self.pressure[self.ids])))
+            else:
+                if self.normal is None:
+                    self.normal,_,_,_ = _samples([self.stop],self.x,self.structure["tetrahedra"],
+                                                 state.get("mid_edges"),state["dofs"])
+                u = np.asarray(state["displacement_m"]+state.get("mid_displacement_m",[])).ravel()
+                actual = self.stop["stiffness_N_m3"]*np.maximum(0.,self.normal@u-self.stop["gap_m"])
+                error = float(np.max(abs(actual-self.pressure)))
             trace.append(error)
             extra = {}
             if self.heat_tol is not None:
@@ -189,6 +208,18 @@ class LocalFeedback:
                     self.power = power
                     extra = dict(reversible_J=float(dt*power.sum()), heat_trace_W=heat_trace)
                 T[:] = temp
+                if self.clip:
+                    self.pressure = actual
+                    flux = B @ (T-bath)
+                    stop = state["stop_resultants"][self.index]
+                    return flux, dict(source=self.source, stop=self.index, bath_K=float(bath),
+                        compression_N=-stop["normal_force_N"], max_mismatch_Pa=error,
+                        active_area_m2=stop["active_area_m2"], nodes=self.ids.tolist(),
+                        signed_pressure_Pa=actual[self.ids].tolist(),
+                        nodal_heat_J=(dt*flux[self.ids]).tolist(),
+                        mean_temperature_K=float(np.average(self.L@T, weights=self.weights)),
+                        heat_J=float(dt*flux.sum()), conductance_W_K=float(B.sum()),
+                        trace_Pa=trace, **extra)
                 delta = self.L @ (T-bath)
                 flux = conductance*delta
                 self.pressure = actual

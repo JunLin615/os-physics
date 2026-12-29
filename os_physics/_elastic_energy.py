@@ -54,7 +54,9 @@ def intervals(structure, snapshots):
     if stops:
         first = rows[0]["structure"]
         x = np.asarray(structure["nodes_m"])
-        B,area,_,patches = _samples(stops,x,structure["tetrahedra"],first.get("mid_edges"),
+        clipped = stops[0].get("clip_P1")
+        if not clipped:
+            B,area,_,patches = _samples(stops,x,structure["tetrahedra"],first.get("mid_edges"),
                                    first["dofs"])
 
     def displacement(state):
@@ -69,7 +71,10 @@ def intervals(structure, snapshots):
         foundation = initial["foundation_J"]-final["foundation_J"]
         exact = initial["stop_J"]-final["stop_J"]
         per_stop = []
-        if stops:
+        if stops and clipped:
+            from ._cut_stop import interval
+            per_stop.append(interval(x, stops[0], a, b))
+        elif stops:
             u,v = B @ displacement(a),B @ displacement(b)
             for i,(s,_,k,gap,one_way) in enumerate(patches):
                 d0,d1 = u[s]-gap,v[s]-gap
