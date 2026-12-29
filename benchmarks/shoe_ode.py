@@ -34,9 +34,15 @@ def moments(d):
     return (A, B) if count == 1 else (mass-A, cubic(d)-B)
 
 
-def reference(mesh, rtol=1e-10, *, gap_m=3.7e-6, watch=None, sample_s=None, condensed=False):
+def reference(mesh, rtol=1e-10, *, gap_m=3.7e-6, watch=None, sample_s=None, condensed=False,
+              baths=((1., 300.),)):
     # Only coordinates and connectivity are reused. Displacements are
     # component-major. Material is isotropic with zero Poisson ratio.
+    schedule = np.asarray(baths, float)
+    if (schedule.ndim != 2 or schedule.shape[1] != 2 or not len(schedule)
+            or not np.isfinite(schedule).all() or np.any(schedule[:, 1] <= 0)
+            or schedule[-1, 0] != 1 or np.any(np.diff(np.r_[0., schedule[:, 0]]) <= 0)):
+        raise ValueError("use increasing end times through 1 s with positive bath temperatures")
     x = np.array(mesh["nodes_m"])
     cells = np.array(mesh["tetrahedra"])
     n, m = len(x), len(cells)
@@ -87,7 +93,7 @@ def reference(mesh, rtol=1e-10, *, gap_m=3.7e-6, watch=None, sample_s=None, cond
         base = G[:, inside] @ direct[:, 1:]
         influence = G[:, surface]+G[:, inside] @ response
 
-    def evaluate(theta):
+    def evaluate(theta, bath_K=300.):
         u = np.zeros(3*n)
         u[:n] = .001*x[:, 1]
         for _ in range(15):
@@ -121,22 +127,33 @@ def reference(mesh, rtol=1e-10, *, gap_m=3.7e-6, watch=None, sample_s=None, cond
             derivative = G[:, free] @ np.linalg.solve(reduced, load[free])
         stress = E*(derivative-alpha*P)
         effective = cap+P.T @ ((alpha*volume*(300+P @ theta))[:, None]*stress)
-        flow = B @ theta
+        flow = B @ (theta-(bath_K-300.))
         rate = np.linalg.solve(effective, -H @ theta-flow)
         return np.r_[rate, flow.sum()], (C @ d).sum(), d
 
     def event(t, y):
         return evaluate(y[:-1])[2][watch]
 
-    ode = solve_ivp(lambda t, y: evaluate(y[:-1])[0], (0., 1.), np.r_[np.full(n, 10.), 0.],
-                    method="DOP853", dense_output=sample_s is not None, events=event if watch is not None else None, rtol=rtol, atol=rtol*.01)
-    if not ode.success:
-        raise RuntimeError(ode.message)
-    theta = ode.y[:-1, -1]
+    state = np.r_[np.full(n, 10.), 0.]
+    start, count = 0., 0
+    spans, switches = [], []
+    for end, bath in schedule:
+        ode = solve_ivp(lambda t, y: evaluate(y[:-1], bath)[0], (start, end), state,
+                        method="DOP853", dense_output=sample_s is not None,
+                        events=event if watch is not None else None, rtol=rtol, atol=rtol*.01)
+        if not ode.success:
+            raise RuntimeError(ode.message)
+        if watch is not None:
+            switches.extend(ode.t_events[0].tolist())
+        count += ode.nfev
+        spans.append(ode.sol)
+        state = ode.y[:, -1]
+        start = end
+    theta = state[:-1]
     extra = {}
     if watch is not None:
         ids = np.flatnonzero(x[:, 0] == .02)
-        extra = dict(switch_s=ode.t_events[0].tolist(), nodes=ids.tolist(),
+        extra = dict(switch_s=sorted(set(switches)), nodes=ids.tolist(),
                      signed_pressure_Pa=(spring*evaluate(theta)[2][ids]).tolist())
     if sample_s is not None:
         times = np.asarray(sample_s, float)
@@ -144,14 +161,15 @@ def reference(mesh, rtol=1e-10, *, gap_m=3.7e-6, watch=None, sample_s=None, cond
             raise ValueError("sample within the one second coupon history")
         ids = np.flatnonzero(x[:, 0] == .02)
         samples = []
-        for t, y in zip(times, ode.sol(times).T):
+        for t in times:
+            y = spans[np.searchsorted(schedule[:, 0], t)](t)
             _, force, d = evaluate(y[:-1])
             samples.append(dict(time_s=float(t), temperature_K=(300+y[:-1]).tolist(),
                                 compression_N=float(force), heat_J=float(y[-1]),
                                 nodes=ids.tolist(), signed_pressure_Pa=(spring*d[ids]).tolist()))
         extra["samples"] = samples
-    return dict(**extra, heat_J=float(ode.y[-1, -1]), compression_N=float(evaluate(theta)[1]),
-                temperature_K=(theta+300).tolist(), evaluations=ode.nfev)
+    return dict(**extra, heat_J=float(state[-1]), compression_N=float(evaluate(theta)[1]),
+                temperature_K=(theta+300).tolist(), evaluations=count)
 
 
 def compare(width=2, counts=(2, 4, 8, 16)):
