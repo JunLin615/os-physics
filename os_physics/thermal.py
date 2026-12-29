@@ -131,8 +131,16 @@ def _increments(generator, slope_dt, dt):
     return changes[:, 0], changes[:, 1]
 
 
-def _enclosure(*, nodes, area_m2, emissivity, view_factors, source):
+def _enclosure(*, nodes, emissivity, source, area_m2=None, view_factors=None, geometry=None):
     """Eliminate diffuse radiosities once to obtain reciprocal exchange areas."""
+    audit = {}
+    if geometry is not None:
+        from .view_factors import solve as trace
+        if area_m2 is not None or view_factors is not None:
+            raise ValueError("choose geometry or supplied areas and view factors")
+        audit["geometry"] = trace(**geometry)
+        area_m2 = audit["geometry"]["area_m2"]
+        view_factors = audit["geometry"]["view_factors"]
     n = len(nodes)
     area = _vector(area_m2, n, "area_m2")
     eps = _vector(emissivity, n, "emissivity")
@@ -160,7 +168,7 @@ def _enclosure(*, nodes, area_m2, emissivity, view_factors, source):
     exchange = eps[:, None] * (af @ response)
     pairs = [(i, j, float((exchange[i, j]+exchange[j, i])/2))
              for i in range(n) for j in range(i+1, n) if exchange[i, j] > 0]
-    return pairs, dict(nodes=nodes, source=source, pairs_m2=pairs)
+    return pairs, dict(nodes=nodes, source=source, pairs_m2=pairs, **audit)
 
 
 def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convection=(), radiation=(), enclosures=(),

@@ -207,3 +207,37 @@ boundaries contribute to environment_W. Use steady or backward Euler.
 检查行和与面积互易，遮挡和几何真实性需另核。漫灰不透明等温面，开口可用恒温黑面，
 勿重复计入外界辐射。pairs_m2 按局部面序号列出含多次反射的有效面积，pair_W
 为末态前面流向后面的瓦数。内交换不计入环境损失，仅支持稳态与后向欧拉。
+
+### Geometry and visibility / 几何与遮挡
+
+```sh
+os-physics examples/view_factors.json --fields view_factors/0,max_half_change,max_correction
+```
+
+Use this case without kind or metadata as **geometry** in a thermal enclosure
+in place of both area_m2 and view_factors. Keep nodes, emissivity and source.
+The result includes the same audit under enclosures/0/geometry. Supply one
+Cartesian frame, metre vertices, zero-based triangles wound toward the void
+and a consecutive patch ID per triangle indexing nodes. Each patch shares
+one temperature and radiosity. Split patches to study spatial error.
+
+For each triangle, 2^power scrambled Sobol samples (default 1024, seed 0)
+choose uniform origins and cosine-weighted directions. Only the closest
+intersection counts, including hits on other triangles of the same patch.
+We average by area, symmetrize intercepted areas and scale on both sides
+until row areas agree. max_half_change compares raw fractions to the first
+half of the rays. max_correction compares raw to balanced fractions, both
+maximum absolute entry changes. Neither bounds error. Vary seed and power,
+especially for small apertures. A missed pair in both directions stays zero.
+Use small watertight meshes without intersections. Edge checks and escaped
+or back-facing rays cannot certify topology. Cost grows quadratically in
+triangle count at fixed power. Opaque diffuse walls only.
+
+在热网络 enclosures 中可用示例去掉 kind、metadata 后的 geometry 替换面积与角系数，
+保留 nodes、emissivity、source。米制同一坐标系，三角形右手法向指向空腔，
+patch 从零连续编号，对应 nodes 顺序，分片内等温且辐射度均匀。
+每三角形 2^power 条余弦分布射线只取首个交点。按面积加权后对称化并双侧缩放，
+保留原始矩阵、半样本差和互易修正量。示例底面对顶面约 0.19946，
+最大修正约 0.00139。合成内外立方体边长比 1/2 时，外壁到内壁应为 1/4。
+仅限小型封闭无交叉漫灰腔体，需改变分片、采样量和种子复核。两向都漏采的路径
+无法恢复，差值不代表误差上界，边和射线检查不能保证几何有效。
