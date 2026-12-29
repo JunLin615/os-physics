@@ -1101,3 +1101,46 @@ propagation and one synthetic grid cannot bound spatial error.
 采用 P2 导数时，双列虽降低训练残差，覆盖率却下降。两项同时调整在此例有
 帮助，仍未达到 95%。这对读数已用于比较模型，还需另留位置和时序验证选择。
 各网格共用降阶传播，单个合成留出网格无法给出空间误差界。
+
+### Moved array and unseen times / 移位阵列与新时序
+
+```sh
+python -m pip install scikit-fem
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.registration_holdout
+```
+
+Freeze the previous two contrasts, Q2(3) slopes and six Q2(4) calibration
+values at 0, −0.4 and +0.35 ms. Assume a known rigid relocation of the
+far array by (−6, +1) mm in x,y. Keep the same unknown length, width, x
+and y errors (+0.3, −0.4, +0.2, +0.45 mm) and the same four fiducials.
+Evaluate the local design columns at the moved nominal position. Use the
+original 75 mm readout scale even after moving. Score four new readings
+at −0.22 then +0.47 ms, translation before twist at each shift. Neither
+test pair updates the fit. The Q2(5) mesh is unused in calibration.
+
+固定前述双列校正、Q2(3) 导数和 0、−0.4、+0.35 ms 的六个 Q2(4)
+训练读数。远端阵列沿 x,y 已知刚性移动 (−6, +1) mm，保留原四个标记
+与相同的长宽和位置误差 (+0.3, −0.4, +0.2, +0.45 mm)。在新标称位置
+重算设计列，示值仍按原 75 mm 归一化。在 −0.22、+0.47 ms 各先平动
+后扭转，两对留出均不参与拟合。Q2(5) 网格全程未参与标定。
+
+| Test / 留出 | Fitted minus synthetic in order / 拟合减合成值 nrad | Expected joint coverage / 理论联合覆盖率 |
+|---|---|---:|
+| Q2(4) | +0.00671, −0.00234, −0.00143, +0.00662 | 91.30% |
+| Q2(5) | +0.23472, −0.14469, −0.64395, −0.07162 | <0.001% |
+
+The joint 95% region now covers four variables. The Gaussian model
+uses independent reading and marker standard deviations of 0.01 nrad
+and 0.0025 mm, with shared fitted uncertainty. Intervals in
+`prediction` refer to changes from local P2, `predicted_nrad` includes
+that baseline. The +0.643 nrad shift on refining the second translation
+is a deterministic numerical discrepancy. Both meshes share 24 modes
+in count, static enrichment and propagation. Check truncation separately
+before attributing the entire change to spatial resolution. No continuum
+bound, relocation uncertainty or measured performance follows.
+
+95% 联合区域现含四个量。独立高斯示值与标记标准差为 0.01 nrad 和
+0.0025 mm，拟合不确定度共享。`prediction` 区间相对当地 P2 基线，
+`predicted_nrad` 已加回基线。第二次平动细化改变 +0.643 nrad 属确定性
+数值差异。两网格均取 24 阶，共用静态增广与传播方法，还需单独检查
+截断误差才能区分空间误差。未给出连续体误差界，未计移位误差，未实测。
