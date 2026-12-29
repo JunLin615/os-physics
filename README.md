@@ -413,3 +413,35 @@ os-physics --analysis temperature_duration studies/temperature_duration.json --f
 | Couple integration width and period / 联动窗宽与周期 | [Meter resets · 仪表校零](docs/tank_law.md) · `python -m benchmarks.tank_width` |
 | Reverse a damped support's acceleration / 有阻尼支承加速度反向 | [Sampled errors · 采样误差](docs/base_drift.md) · `python -m benchmarks.base_joint --steps 32 --slope-m-s3 -20 --mass-per-s 4 --stiffness-s .001` |
 | Separate common and local field errors / 区别共同与局部场误差 | [Gaussian integral with a recorded exchange · 归档与高斯积分](docs/photonics.md#shared-gain-and-local-deviations--共同增益与局部扰动) |
+
+## What moves a reading across a limit? / 哪一步改变了判定？
+
+With fixed mass damping and 324 tetrahedra, sampling a synthetic
+support at −1, 0 and +1 ms suggests that the filtered 6.5 ms reading
+minus the 14.5 ms reading stays below 48.5 µrad. A shared shift near
+−0.55026 ms gives 48.63115 µrad. The maximum is for the
+[continuous interpolant](docs/base_drift.md#continuous-common-trigger-shift--连续共用触发偏移).
+It still changes with the mesh.
+
+固定质量比例阻尼，在 324 个四面体上取 6.5 毫秒与 14.5 毫秒的滤波读数之差。
+共同偏移 −1、0、+1 毫秒的结果都低于示例门槛 48.5 微弧度，
+约 −0.55026 毫秒时达 48.63115 微弧度。仅对合成插值历程成立，
+网格改变仍会影响峰值。
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.base_continuous --divisions 3
+python -m benchmarks.fixture_sampling --plane 1 --layers 1 --thermal-layers 2 --recouple
+os-physics --analysis thermal_slopes studies/thermal_zones.json --fields maximum
+```
+
+| Question / 问题 | Evidence / 复核依据 |
+|---|---|
+| Does cooling change the tilt again? / 恢复散热后倾角又变多少？ | [Freeze, resample and restart · 冻结、重采样和重启](docs/fixture_transfer.md#restart-pressure-cooling--恢复压力散热) |
+| Did a remeshed pad lose heat input? / 网格重建遗漏多少加热功率？ | [Footprint overlap · 面域覆盖](docs/mesh.md#compare-the-actual-footprint--复核实际面域) |
+| Can two thermometers share a drift? / 共用斜率误差影响多大？ | [Zone groups · 测区分组](docs/reproduce.md#separate-thermometer-groups--独立温度计分组) |
+| Can a change hide between clock settings? / 连续周期下是否漏检？ | [Period intervals · 周期分格](docs/tank_law.md#subdivide-period-ranges--连续周期分格) |
+| Do switched-bath solvers agree? / 换浴积分结果一致吗？ | [Time integration · 时间积分](docs/shoe_turn.md#compare-time-integrators--换浴时间积分对照) |
+| How much can quadrature change the phase? / 积分误差怎样影响相位？ | [Fixed-field bound · 固定场截断界](docs/photonics.md#gauss-truncation-at-fixed-fields--固定场上的高斯积分截断) |
+
+[Archive the installed analyses · 归档安装版分析](docs/reproduce.md#archive-all-installed-analyses--归档全部安装版分析)

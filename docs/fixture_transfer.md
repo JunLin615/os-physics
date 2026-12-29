@@ -770,3 +770,37 @@ changes_from_previous 按顺序减前一行。热网格 10 × 2 × 2 时，
 斜向正应力均值依次变化 +34.61、+27.19、−0.41 Pa。反向选项仍使用原向
 温场源，重启时取反向力学。仅跟随一条迭代路径，不能排除其他不动点或
 估计连续体误差。末步未收敛时保留此前各行。
+
+### Four layers with live cooling / 四层反馈复算
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+for flag in '' --reverse-z; do
+  python -m benchmarks.fixture_feedback --method P1 --trilinear --plane 2 --layers 4 --mechanical-plane 2 --mechanical-layers 4 --path-m .018 .00271 .00041 .020 .00295 .00059 $flag
+done
+python -m benchmarks.fixture_sampling --plane 1 --plane-factor 3 --layer-factor 1
+```
+
+At a83e690, both meshes have 20 × 4 × 4 cells before tetrahedralization.
+Use the default initial field in each orientation. The oblique path is
+fixed in bench coordinates. Both balances close within 2.8e−12 W.
+
+在 a83e690 上，热与力学均取 20 × 4 × 4 格再剖分，两种方向均从默认初场
+开始，斜线固定在台架坐标系。热账差均小于 2.8e−12 W。
+
+| Mechanical diagonal / 力学方向 | Tilt / 倾角 (nrad) | Mean normal / 平均正应力 (Pa) | Normal SD / 正应力标准差 (Pa) | Shear RMS / 切应力均方根 (Pa) |
+|---|---:|---:|---:|---:|
+| Default / 原向 | 19.461875 | 463.16 | 733.44 | 448.39 |
+| Reversed / 反向 | 19.497380 | 751.99 | 339.53 | 587.85 |
+
+In a separate frozen case at d1cd532 with a 10 × 2 × 4 thermal mesh,
+changing the mechanical grid from 10 × 2 × 2 to 30 × 6 × 2 changes
+tilt from 19.051076 to 18.789181 nrad. Resampling the source gives
+19.022374 nrad. Opposing changes make the net tilt look stable.
+The corresponding normal means are 832.43, 784.29 and 623.26 Pa.
+The 20 nrad decision remains unresolved across thermal sampling choices.
+
+另在 d1cd532 冻结 10 × 2 × 4 热网格，力学从 10 × 2 × 2 加密到
+30 × 6 × 2，倾角从 19.051076 变为 18.789181 nrad，重采样后为
+19.022374 nrad。两步变化部分抵消，斜向正应力均值依次为 832.43、
+784.29、623.26 Pa。改变温场采样仍会影响 20 nrad 判断，继续保留未决。
