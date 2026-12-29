@@ -397,3 +397,39 @@ continuum solution, experimental calibration or error bound.
 表列强支承下 xyz 镜像剖分。4 × 4 × 4 改用普通剖分，一阶差角 −6.073、
 平均 −1.827 µrad。镜像恢复理论零平均，差角仍可能变号，力平衡残差小于
 4e−15 N 也不能判定精度。合成对照，受支承时尚无独立连续体解或误差上界。
+
+### Interior versus full span / 中部与全跨
+
+```sh
+python -m pip install scikit-fem==13.0.0
+OPENBLAS_NUM_THREADS=1 python benchmarks/bath_hex.py --n 8 --layers 6 --shear 2e15
+python -m unittest discover -s tests -p test_hex_reference.py
+```
+
+Independent Q2 hexahedra solve the supported problem on a unit cube
+with lengths and displacements divided by 1 mm and stresses by E.
+They use thermal resistances in the ratio 1:4:2 to compute temperature
+directly at quadrature points. Both meshes read the same three physical
+points for each span. The inner span uses x=(0.25,0.5,0.75) mm. Use n
+divisible by four for aligned vertices. Entries are differential angles
+in µrad. All common angles were below 1e−16 rad in magnitude.
+
+| lower shear N/m³ | n | layers | full tet | full hex | inner tet | inner hex |
+|---:|---:|---:|---:|---:|---:|---:|
+|0|4|4|−34.978|−34.966|−17.137|−17.110|
+|0|8|6|−35.059|−35.068|−17.090|−17.094|
+|2e15|4|4|−26.408|−25.981|−8.711|−8.312|
+|2e15|8|4|−25.916|−25.729|−8.412|−8.232|
+|2e15|8|6|−25.713|−25.744|−8.093|−8.108|
+
+For constant curvature the inner angle would equal half the full angle.
+At high shear on the last grid both methods give about 31.5% instead.
+Specify the actual span before converting a measured slope difference
+to a curvature. Agreement at these points gives no general error bound.
+
+独立二次六面体用 1 mm 归一化长度与位移，用杨氏模量归一化应力，
+在积分点按热阻比 1:4:2 计算温度。每个跨度均与二阶四面体取相同的
+三个物理点，中部三点 x=(0.25,0.5,0.75) mm。面内格数取四的倍数。
+表中为差角 µrad，平均角绝对值均小于 1e−16 rad。常曲率时半跨差角
+应为全跨的一半，强切向支承下末行两种结果均约 31.5%。由差角推断
+曲率前须核对实际跨度，点位吻合不代表一般误差上界。

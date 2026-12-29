@@ -29,3 +29,13 @@ class HexReference(unittest.TestCase):
         for invalid in ((.1, 1.), (.2, -1.), (.2, float("nan"))):
             with self.assertRaises(ValueError):
                 next(sweep(heat, 4, 2, 2, [invalid], root_splits=2))
+
+    def test_confined_bow(self):
+        from benchmarks.bath_hex import compare
+        full, inner = compare(4, 4, 2e15)
+        for family in ("tet", "hex"):
+            self.assertLess(abs(full[family]["common_y_rad"]), 1e-13)
+            self.assertAlmostEqual(full[family]["delta_y_rad"], -26e-6, delta=.5e-6)
+            self.assertAlmostEqual(inner[family]["delta_y_rad"], -8.5e-6, delta=.3e-6)
+        with self.assertRaises(ValueError):
+            compare(6, 4, 2e15)
