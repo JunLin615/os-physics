@@ -160,6 +160,7 @@ if __name__ == "__main__":
     if args.emit is not None:
         case = model(args.emit, restrained=args.restrained)
         if args.jumps:
+            case["structure"]["traction_jump_count"] = args.jumps
             case["flux_jump_count"] = args.jumps
         print(json.dumps(case))
     else:

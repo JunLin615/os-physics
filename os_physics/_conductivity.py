@@ -107,28 +107,12 @@ class Law:
 
 def jumps(x, cells, temp, flux, law, limit):
     """Rank interior triangles by exact RMS normal mismatch of P1 flux traces."""
-    from itertools import combinations
-    neighbors = {}
-    for i, cell in enumerate(cells):
-        for face in combinations(cell, 3):
-            indices = neighbors.setdefault(tuple(sorted(face)), [])
-            indices.append(i)
-            if len(indices) > 2:
-                raise ValueError("flux jumps require at most two tetrahedra per face")
-    pairs = [(key, ids) for key, ids in neighbors.items() if len(ids) == 2]
-    if not pairs:
+    from ._faces import interior
+    geometry = interior(x,cells)
+    if geometry is None:
         return dict(count=0, area_m2=0., rms_W_m2=None, largest=[])
-    faces, adj = map(np.asarray, zip(*pairs))
+    faces, adj, normal, twice = geometry
     left, right = adj.T
-    a,b,c = x[faces].transpose(1,0,2)
-    normal = np.cross(b-a,c-a)
-    twice = np.linalg.norm(normal,axis=1)
-    normal /= twice[:,None]
-    centers = x[cells].mean(axis=1)
-    side = np.einsum("ijk,ik->ij", centers[adj]-a[:,None,:], normal)
-    if np.any(side[:,0]*side[:,1] >= 0):
-        raise ValueError("flux jumps require cells on opposite sides of shared faces")
-    normal *= np.sign(side[:,1,None])
     # Cell mean flux is the value at the cell centroid. Shift each trace
     # to the three common vertices before taking the normal difference.
     flux = np.asarray(flux)
