@@ -50,6 +50,15 @@ class SupportDrive(unittest.TestCase):
         full = solve(dict(self.case, audit_modes=3))["samples"]
         self.assertLess(max(s["audit"]["max_error_m"] for s in full), 1e-16)
 
+    def test_sparse_audit_replay(self):
+        from benchmarks.shutter import drive
+        from os_physics.project import record, replay
+        case = dict(drive(1, 1200), audit_modes=4)
+        data = record(case, source="synthetic", revision="test", readings={
+            "samples/0/audit/natural_Hz/0": dict(unit="Hz", absolute=0),
+            "samples/0/audit/max_error_m": dict(unit="m", absolute=0)})
+        self.assertTrue(replay(data)["within"])
+
     def test_input(self):
         for key, value in (("observe", [1, 1]), ("stiffness_s", -1),
                            ("prescribed_imag_m", []), ("drive_Hz", [-1])):

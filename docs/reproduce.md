@@ -99,3 +99,20 @@ replay the selected-node response. The six-command benchmark above covers
 the original dense dynamics and fitting studies.
 含 observe 的研究用 sparse_sweep 或 sparse_history 重放指定节点响应。
 上方六项复算脚本覆盖原稠密动力学和拟合研究。
+
+### Repeat a support audit / 复算支点模态诊断
+
+```sh
+python -m unittest discover -s tests -p test_support_drive.py
+```
+
+The sparse support_drive audit uses a fixed pseudorandom start to avoid
+run-to-run changes in the low digits of natural frequencies. The replay
+test compares the first frequency and maximum truncation difference at
+zero tolerance within one process. Use physical tolerances between builds
+and check mesh sensitivity independently. Install scikit-fem as well as
+meshio for the optional independent finite element and VTK tests.
+
+support_drive 稀疏模态诊断采用固定伪随机初向量，减少频率末位随运行变化。
+同一进程内以零容差复核第一频率和最大截断差。跨环境应用实际容差，另查
+网格误差。独立有限元与 VTK 回读测试分别需要 scikit-fem 和 meshio。
