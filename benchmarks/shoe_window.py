@@ -7,11 +7,11 @@ from os_physics import solve
 from .shoe_restart import coupon, reference
 
 
-def request(shape=(2, 2, 1), steps=4, window=(.25, .75)):
-    model, node = coupon(*shape, gap_m=5.04e-6)
+def request(shape=(2, 2, 1), steps=4, window=(.25, .75), gap_um=5.04):
+    model, node = coupon(*shape, gap_m=gap_um*1e-6)
     mesh = model["structure"]
     times = np.linspace(0, 1, 2*steps+1)
-    ref = reference(mesh, gap_m=5.04e-6, condensed=True, watch=node,
+    ref = reference(mesh, gap_m=gap_um*1e-6, condensed=True, watch=node,
                     baths=[(.5, 290.), (1., 320.)], sample_s=times)
     ids = ref["nodes"]
     triangles = np.searchsorted(ids, mesh["stops"][0]["faces"])
