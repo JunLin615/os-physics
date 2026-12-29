@@ -102,6 +102,10 @@ def _thermal(structure, materials, anchors, tolerance_m, *, conductivity_W_mK,
     # Suppress only interpolation roundoff at prescribed nodes.
     if times_s is not None:
         for node, value in fixed.items():
+            if isinstance(value, list):
+                if not value:
+                    raise ValueError("empty fixed_K history")
+                value = value[0]
             if abs(extras["initial_K"][int(node)]-value) <= 8*np.spacing(float(value)):
                 extras["initial_K"][int(node)] = value
     if ("calculation" in absorption) != (illuminated is None):
