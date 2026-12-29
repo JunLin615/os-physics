@@ -1271,3 +1271,22 @@ print(r["signed_pressure_Pa"][r["nodes"].index(node)])
 给出 5.393615 微米，联合网格为 5.409957 微米。在 5.4 微米处，单轴相加会
 推断开离，联合网格用未凝聚力学复求得 +38.025 kPa，节点仍接触。
 该对照共享时间积分和空间离散，不能确定连续体符号。
+
+### Missed release and return / 漏检开离与复接
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_reversal`.
+Use a 5.04 µm gap on 2×2×1. Switch the bath from 290 to 320 K
+after 0.5 s. Restart the independent DOP853 integration at this boundary
+with continuous temperature and cumulative signed heat. The watched
+node opens at 0.472176 s and closes at 0.516149 s. One, two and four
+implicit steps **per bath** all miss both events even though each
+samples the half-second boundary. The signed pressures there are
++130.86, +55.19 and +9.04 kPa. Eight steps per bath first detect
+the pair in this sweep. Linear interpolation estimates only 16.88 ms
+open, increasing to 37.13 ms at 32 steps per bath versus 43.97 ms
+in the reference. Missing events have no duration error estimate.
+
+5.04 微米间隙，半秒时热浴由 290 切至 320 K。独立积分在切点重启，温度和
+有符号累计热量连续。每段隐式 1、2、4 步虽都取到切点，却都漏检两次事件。
+每段 8 步首次检出，线性插值开离时长仅 16.88 毫秒，32 步为 37.13 毫秒，
+同网格独立参照为 43.97 毫秒。漏检不报告时长误差，仍可能有步内漏检。
