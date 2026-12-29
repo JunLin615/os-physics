@@ -59,6 +59,8 @@ def allowance(order, radius, weight, waist_m, vertices, face, motion, deformed,
     center = np.mean(delta_K)
     film = film_bound(layer, wavelength_nm, center, radius*max(abs(delta_K-center)))
     height, area = geometry(vertices, face, motion, radius, deformed)
+    # Any real beam-center shift leaves the imaginary part unchanged.
+    # |exp(-z.z)| <= exp(Im(z).Im(z)) for complex vector z.
     gaussian = 0. if waist_m is None else radius**2*np.max(
         np.sum(((vertices-vertices.mean(axis=0))/waist_m)**2, axis=1))
     phase = 4*pi*height/(wavelength_nm*1e-9)

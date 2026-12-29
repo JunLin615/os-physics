@@ -59,7 +59,7 @@ def area_ratio(bary, vertices, face, motion):
 
 
 def average(mass, shift, amplitude, floor=1e-12, relative_error=0., common_error=0.,
-            *, bary=None, vertex_error=0., integration_error=0.):
+            *, bary=None, vertex_error=0., integration_error=0., gain_modes=None):
     if not (0 <= vertex_error < np.inf and 0 <= integration_error < np.inf):
         raise ValueError("vertex and integration allowances must be finite and nonnegative")
     if not 0 <= common_error < np.inf:
@@ -92,15 +92,25 @@ def average(mass, shift, amplitude, floor=1e-12, relative_error=0., common_error
         moments = (mass*wave) @ b
         row["vertex_moments"] = [[float(z.real), float(z.imag)] for z in moments]
         vertex_norm = float(abs(moments).sum())
-    elif vertex_error:
+    elif vertex_error or gain_modes is not None:
         raise ValueError("vertex gain requires barycentric coordinates")
     row["vertex_radius"] = vertex_error*vertex_norm
+    mode_budget = 0.
+    if gain_modes is not None:
+        modes = np.asarray(gain_modes, float)
+        if (modes.ndim != 2 or modes.shape[1] != 3 or not len(modes)
+                or not np.isfinite(modes).all()):
+            raise ValueError("each gain mode needs three finite real vertex coefficients")
+        # Each signed pattern has one independent complex unit-disk coefficient.
+        projections = modes @ moments
+        row["gain_mode_radii"] = abs(projections).tolist()
+        mode_budget = float(abs(modes).sum())
     # Assume absolute integration error <= epsilon separately on the
     # normalized mean, mean modulus and each of the three complex moments.
-    row["integration_radius"] = integration_error*(1+common_error+relative_error+3*vertex_error)
+    row["integration_radius"] = integration_error*(1+common_error+relative_error+3*vertex_error+mode_budget)
     row["mean_modulus"] = float(absolute)
     radius = (row["local_radius"] + row["common_radius"] + row["vertex_radius"]
-              + row["integration_radius"])
+              + row["integration_radius"] + sum(row.get("gain_mode_radii", [])))
     if not np.isfinite(radius):
         raise ValueError("field uncertainty outside numerical range")
     row["field_radius"] = radius
@@ -116,7 +126,7 @@ def average(mass, shift, amplitude, floor=1e-12, relative_error=0., common_error
 
 def study(archive, weights, orders, optical=None, *, waist_m=None, deformed=False, floor=1e-12,
           relative_error=0., common_error=0., fan=False, vertex_error=0., integration_error=0.,
-          ray_radius=None):
+          ray_radius=None, center_bary=None, gain_modes=None, precision_check=False):
     if not 0 <= integration_error < np.inf:
         raise ValueError("expected nonnegative finite integration allowance")
     if waist_m is not None and not 0 < waist_m < np.inf:
@@ -132,6 +142,13 @@ def study(archive, weights, orders, optical=None, *, waist_m=None, deformed=Fals
     body = case["structure"]
     face, = case["triangles"]
     vertices = np.asarray(body["nodes_m"])[face]
+    center = vertices.mean(axis=0)
+    if center_bary is not None:
+        b = np.asarray(center_bary, float)
+        if (waist_m is None or b.shape != (3,) or not np.isfinite(b).all()
+                or abs(b.sum()-1) > 1e-12):
+            raise ValueError("need a waist and three finite center coordinates summing to one")
+        center = b @ vertices
     motion = {k: fields["structure"][k] for k in ("displacement_m", "mid_edges", "mid_displacement_m")}
     rows = []
     for order in orders:
@@ -139,7 +156,7 @@ def study(archive, weights, orders, optical=None, *, waist_m=None, deformed=Fals
         xyz = bary @ vertices
         points = xyz.tolist()
         if waist_m is not None:
-            radius = np.linalg.norm(xyz-vertices.mean(axis=0), axis=1)
+            radius = np.linalg.norm(xyz-center, axis=1)
             mass *= np.exp(-(radius/waist_m)**2)
         if deformed:
             mass *= area_ratio(bary, vertices, face, motion)
@@ -172,7 +189,12 @@ def study(archive, weights, orders, optical=None, *, waist_m=None, deformed=Fals
                 estimate["bound_unresolved"] = str(exc)
         row = dict(**estimate, order=order, relative_weight=float(norm),
                    **average(mass, shift, amplitude, floor, relative_error, common_error,
-                             bary=bary, vertex_error=vertex_error, integration_error=budget))
+                             bary=bary, vertex_error=vertex_error, integration_error=budget,
+                             gain_modes=gain_modes))
+        if precision_check:
+            from .feedback_precision import check as precision_audit
+            row.update(precision_audit(mass, surface["temperature_K"], surface["displacement_m"],
+                             layer, query["reference_K"], wavelength, row["mean_r"]))
         if "bound_unresolved" in row:
             row.pop("bench_phase_rad", None)
             row.pop("phase_half_width_rad", None)
@@ -195,7 +217,8 @@ def study(archive, weights, orders, optical=None, *, waist_m=None, deformed=Fals
     return dict(provenance=result["provenance"], archive_probe_error=check["max_complex_error"],
                 weights=weights, waist_m=waist_m, deformed=deformed, floor=floor,
                 relative_error=relative_error, common_error=common_error, vertex_error=vertex_error,
-                integration_error=integration_error, fan=fan, ray_radius=ray_radius, rows=rows)
+                integration_error=integration_error, fan=fan, ray_radius=ray_radius, rows=rows,
+                center_bary=center_bary, gain_modes=gain_modes, precision_check=precision_check)
 
 
 if __name__ == "__main__":
@@ -213,6 +236,9 @@ if __name__ == "__main__":
     parser.add_argument("--integration-error", type=float, default=0.)
     parser.add_argument("--ray-radius", type=float)
     parser.add_argument("--fan", action="store_true")
+    parser.add_argument("--center-bary", type=float, nargs=3)
+    parser.add_argument("--gain-mode", type=float, nargs=3, action="append")
+    parser.add_argument("--precision-check", action="store_true")
     args = parser.parse_args()
     optical = None
     if args.live:
@@ -221,7 +247,8 @@ if __name__ == "__main__":
                  waist_m=args.waist_m, deformed=args.deformed, floor=args.floor,
                  relative_error=args.relative_error, common_error=args.common_error, fan=args.fan,
                  vertex_error=args.vertex_error, integration_error=args.integration_error,
-                 ray_radius=args.ray_radius)
+                 ray_radius=args.ray_radius, center_bary=args.center_bary,
+                 gain_modes=args.gain_mode, precision_check=args.precision_check)
     if args.live:
         from .feedback_exchange import revision
         import os_photonics

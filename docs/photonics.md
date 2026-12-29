@@ -514,3 +514,40 @@ t 的 k 阶系数关于 b 至多 k 次。两种正权三角形规则在映射雅
 D 得归一误差至多 4T/D，另加用户给定余量。延拓检查失败时保留未决。
 沿用上节归档，96 阶仍未决，128 和 160 阶的截断上界分别约为 5.48e−9
 与 2.52e−25。只限固定场和精确算术，未计浮点误差与模型误差。
+
+### Off-center readout and signed gain / 离轴读出与有符号增益
+
+Use the recorded g30 exchange above or record a fresh one at the same
+path. Omit --live for offline checks.
+
+```sh
+for flag in '' --fan; do
+  PYTHONPATH=../os-photonics python -m benchmarks.feedback_coherent ../g30.json --orders 12 24 36 --waist-m .00013 --center-bary .15 .65 .2 --deformed --gain-mode .14 -.14 0 --precision-check --live $flag
+done
+python -m benchmarks.feedback_coherent ../g30.json --orders 96 128 --waist-m .00013 --center-bary .15 .65 .2 --deformed --gain-mode .14 -.14 0 --ray-radius 1.8
+```
+
+The Gaussian center uses reference-face barycentric coordinates, possibly
+outside the triangle. Only the readout shifts. Incidence remains normal
+and heating stays fixed. Real translations preserve the previous Gaussian
+majorant since the modulus of exp(−z·z) is at most exp(Im z·Im z).
+Each repeated gain mode gives three real vertex gains multiplied by one
+shared complex coefficient of modulus ≤ 1. Different modes vary independently.
+For mode a and complex vertex moments M, add |a·M| to the disk radius and
+ε times the sum of |aᵢ| for integration error. This permits anticorrelation.
+
+At order 36 both rules give 1.067315 rad. The optional 50-digit check
+uses a characteristic matrix expression and sums again at fixed binary
+temperatures, displacements, layer inputs and normalized weights.
+Observed differences below 1.2e−16 in these means exclude upstream
+roundoff and quadrature. They provide no rigorous error bound. With
+the analytic truncation test, order 96 remains unresolved and order
+128 gives 1.067315 ± 0.079470 rad for this synthetic case.
+
+高斯读出中心按原三角面重心坐标指定，允许落在面外。保持正入射和热源不变。
+实平移不改变复延拓的虚部，沿用原高斯上界。每个 gain-mode 的三个有符号
+顶点系数共用一个模不超过一的复因子，各模式独立。先和复矩点乘再取模，
+积分误差另加系数绝对值之和乘 ε。两种积分在 36 阶均得 1.067315 弧度。
+50 位特征矩阵复算固定浮点温度、位移、膜层输入与归一权重，平均复场差小于
+1.2e−16，仅为样本，不涵盖上游舍入及求积。合成例解析截断检查在 96 阶
+仍未决，128 阶得 1.067315 ± 0.079470 弧度。
