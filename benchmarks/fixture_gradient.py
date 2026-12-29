@@ -8,7 +8,7 @@ from .fixture_patch import summarize
 
 
 def brick(modulus_slope_per_K, plane=1, layers=2, curve_order=12, max_updates=8,
-          thermal_orders=(2, 2, 2), **settings):
+          thermal_orders=(2, 2, 2), _temperature=False, **settings):
     """Iterate the nodal temperature used only in the elastic tensor."""
     if not -1 < modulus_slope_per_K < 1:
         raise ValueError("modulus must stay positive over 299 to 301 K")
@@ -22,6 +22,8 @@ def brick(modulus_slope_per_K, plane=1, layers=2, curve_order=12, max_updates=8,
         if frozen is not None:
             error = float(np.max(abs(delta-frozen[1])))
             if error <= 1e-10:
+                if _temperature:
+                    result['delta_K'] = delta
                 return dict(**result, modulus_slope_per_K=modulus_slope_per_K,
                             curve_order=curve_order, updates=update, mismatch_K=error,
                             temperature_range_K=[300.+delta.min(), 300.+delta.max()])
