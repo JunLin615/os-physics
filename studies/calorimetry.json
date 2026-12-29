@@ -1,5 +1,8 @@
 {
   "times_s":[0,1,2],
+  "uncertainty":{"source":"synthetic one-sigma assumptions","inlet_sample_K":0.02,
+                 "outlet_sample_K":0.04,"inlet_bias_K":0.1,"outlet_bias_K":0.1,
+                 "bias_correlation":0.8,"rate_relative_gain":0.03,"rate_sample_W_K":0.01},
   "inlet":{"source":"synthetic inlet, Celsius","csv_text":"ms,temp\n0,20\n500,20\n2000,20\n",
            "time_column":"ms","value_column":"temp","raw_unit":"degC",
            "seconds_per_tick":0.001,"clock_offset_s":0,"zero_raw":-273.15,"K_per_unit":1},
