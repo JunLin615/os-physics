@@ -52,3 +52,20 @@ At two samples the mean recovers but the standard deviation is only
 极值未必同相，多频并存还需交叉项。合成 1 kHz、2 nm 余弦整两周期标准差为
 √2 nm，同步每周期一点得到零，两点均值虽已正确但标准差仅 1.155 nm，
 32 点为 1.410 nm。不能从采样结果反推未知频率。
+
+## Nodal sensitivity / 节点灵敏度
+
+Either footprint can include nonnegative relative `gains` in its own
+node order. At least one must be positive. Geometric coverage is still
+required everywhere. The fit, centroid and RMS now use piecewise linear
+sensitivity. A positive seven-point cubic rule integrates the weighted
+squared error on each intersection. The reported effective area is
+the integral of gain divided by its peak, in m².
+
+    jq '.sensor.gains=[0,0,1]' studies/patch_motion.json | os-physics --analysis patch_motion - --fields sensor/centroid_m,relative/mean_m
+
+任一测区可按自身节点顺序指定非负相对灵敏度 gains，至少一项为正。
+仍检查完整几何覆盖。以分片线性灵敏度加权质心、刚体拟合和残差均方根，
+每个交叠三角形采用七点三次精确积分。有效面积为灵敏度积分除以峰值。
+上例局部 x 方向线性增益使形心距折线从 1/3 m 增至 1/2 m，
+全窗相对 z 位移均值从 1 nm 增至 1.5 nm。

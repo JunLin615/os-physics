@@ -40,3 +40,29 @@ class Motion(unittest.TestCase):
     def test_time(self):
         with self.assertRaises(ValueError):
             run(dict(self.case, times_s=[0, 0]), "patch_motion")
+
+    def test_linear_gain(self):
+        # Density proportional to local x gives a Dirichlet(2,1,1)
+        # distribution, Var(x)=1/20 and Var(y)=3/80.
+        self.case["sensor"]["gains"] = [0,0,1e300]
+        r = run(self.case, "patch_motion")
+        self.assertAlmostEqual(r["sensor"]["effective_area_m2"], 1/6)
+        np.testing.assert_allclose(r["sensor"]["centroid_m"], [1.5,.25,0])
+        self.assertAlmostEqual(r["relative"]["mean_m"][2]*1e9, 1.5)
+        self.case["displacement_m"][1] = np.array(self.case["surface"]["nodes_m"])*1e-6
+        r = run(self.case, "patch_motion")
+        self.assertAlmostEqual(r["sensor"]["residual_rms_m"][1]*1e6, np.sqrt(7/80))
+
+    def test_gain_rigid(self):
+        xyz = np.array(self.case["surface"]["nodes_m"])
+        self.case["displacement_m"][1] = np.cross([1e-6, 2e-6, -3e-6], xyz)
+        self.case["reference"]["gains"] = [1,2,3]
+        self.case["sensor"]["gains"] = [1,0,0]
+        r = run(self.case, "patch_motion")
+        np.testing.assert_allclose(r["relative"]["translation_m"], 0, atol=1e-19)
+
+    def test_gain_validation(self):
+        for bad in ([0,0,0], [1], [0,-1,1], [0,0,np.inf]):
+            self.case["sensor"]["gains"] = bad
+            with self.assertRaises(ValueError):
+                run(self.case, "patch_motion")
