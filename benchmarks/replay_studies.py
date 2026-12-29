@@ -6,6 +6,12 @@ import subprocess
 import sys
 import tempfile
 
+if __package__:
+    from ._installed import revision_for
+else:
+    from _installed import revision_for
+
+
 ROOT = Path(__file__).resolve().parents[1]
 CASES = (
     ("calibration", "calibrate", "conductance_W_K/0", "W/K"),
@@ -18,12 +24,10 @@ CASES = (
 
 
 def run():
-    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-    if subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT):
-        revision += "-dirty"
     environment = dict(os.environ, OPENBLAS_NUM_THREADS="1")
     environment.pop("PYTHONPATH", None)
     with tempfile.TemporaryDirectory() as tmp:
+        revision = revision_for(ROOT, tmp, environment)
         def invoke(name, *args):
             return subprocess.check_output([sys.executable, "-m", "os_physics."+name, *args],
                                            cwd=tmp, env=environment, text=True)
