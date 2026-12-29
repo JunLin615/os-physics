@@ -158,3 +158,49 @@ are 4096 and 4093. Wide outer bounds do not demonstrate calibration.
 放宽整个半径。独立 DOP853 按上述正弦接触和线性引线生成合成数据。n=8
 允许停热后 d=0.30 时第二支保留 1135/4096，误设停热后不变仅保留 7 次，
 第一支留出覆盖分别为 4096、4093。保留仅表示尚不能排除，宽界不能证明标定有效。
+
+### One relative zero across stages / 跨时段通道零点差
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.probe_shared`.
+Call `os_physics.probe_coverage.shared_bias` with readings (runs, times,
+primary/auxiliary), one cell's difference bounds (times, lower/upper) and
+independent channel noise σ, all in K. This is a joint consistency check
+using all samples, including time zero. For each auxiliary minus primary
+reading D and physical interval [L,U], the allowed relative zero without
+noise is [D−U,D−L]. Minimize the sum of squared distances to these intervals
+over one common zero, dividing by 2σ². The derivative is piecewise linear
+with knots at the endpoints. The returned zero can be nonunique. Pairwise
+common offsets cancel. At the true trajectory, fitting one constant to
+independent Gaussian differences leaves T−1 chi-square degrees of freedom.
+Optimizing over intervals only lowers this statistic. Taking the union of
+retained cells therefore controls false rejection at 5% by default if
+the assumptions hold and a cell contains the truth. Retention cannot
+establish feasibility or identify the cause of a discrepancy.
+
+Keep the preceding DOP853 truth, fixing auxiliary values at truth. Divide
+primary capacity ±1% and a single coast amplitude d in [0,0.6] into n²
+cells. Apply the preceding sine and ramp law with d=0.01 during heating
+and the same coast cell for both later stages. Bound the coefficients on
+eight equal slices per stage. At 0, 10, 14, 20 s add common offsets
+(0.08, 0.25, −0.10, 0.12) K, a constant +0.14 K auxiliary bias and
+independent 20 mK Gaussian noise. The second entry in each output pair
+adds −0.19 and +0.19 K to the final two auxiliary readings, violating
+the constant bias assumption. At n=4 the first branch retains [4095,4093]
+of 4096 with per-time envelopes across cells, [4095,575] requiring one
+cell throughout. The second branch retains zero. Within-cell variation
+is still relaxed. The result depends on the prescribed drift shape.
+
+运行上述命令。输入各次各时刻主辅示值、单格逐时辅助减主探头物理差值上下限和
+通道独立噪声标准差，单位 K。使用全部观测联合检验。逐时共偏相消后，一项
+通道零点差贯穿全程。最小化该常数到各区间 [D−U,D−L] 的距离平方和，除以
+2σ²。导数分段线性，最优零点可能不唯一。真轨迹下拟合一个常数后卡方自由度
+为时刻数减一。区间放宽只会降低分数，满足假设且格中含真值时默认误拒率
+至多 5%。保留不保证可行，拒绝也不能单独归因。
+
+沿用上节独立 DOP853 真值，固定辅助参数。主热容 ±1% 与两段冷却共用的
+幅度 [0,0.6] 分成 n² 格，加热幅度 0.01。按正弦和斜坡规律每段八等分取界。
+0、10、14、20 秒共偏依次为 0.08、0.25、−0.10、0.12 K，辅助另加
+0.14 K，每通道独立高斯噪声标准差 20 mK。每对计数第二项在后两次辅助
+读数再加 −0.19 和 +0.19 K。n=4 时第一支逐时跨格包络保留 [4095,4093]
+次，全程同格保留 [4095,575] 次，第二支均为零。结果依赖假设的漂移形状，
+格内仍忽略部分相关性。
