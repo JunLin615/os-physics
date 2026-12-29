@@ -1363,3 +1363,24 @@ remeshing. See [finite area and time windows](overlap.md).
 插值，分层面读数可能不同。可在 watch_point.triangle_index 指定限位面列表中
 从零计的合格序号重算，报告仍保留最近面序号。重划网格后重新核查。另见
 [有限面积时窗](overlap.md)。
+
+### Pressure residual at apparent release / 表观开离时刻的压强残差
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_zeros`.
+Use the same 2×2×1 P1 mesh, 5.04 µm gap and two half-second baths.
+First compare roots of linearly interpolated independent DOP853 samples
+to its dense event times. Then replace the samples by implicit endpoints,
+keeping the same interpolation. Evaluate the independent signed pressure
+at both estimated zeros. Pair only one opening and one return straddling
+the bath switch. A missed pair stays visible. A single seed is used per
+implicit run. Branch uniqueness and unsampled events remain unchecked.
+
+At (20,4.9,3.7) mm with one step per bath, return errors +37.704 and
+−42.356 ms partly cancel to −4.652 ms. Release is 88.447 ms late with
+−129.05 kPa residual. With eight steps that residual is −15.10 kPa.
+
+同格独立积分先按隐式时间点采样，线性过零与连续事件之差为插值项，再换成隐式
+端点后过零时刻的增量为推进项。用独立积分复查两种零点的有符号压强。仅配对
+热浴切换前开离、切换后复接各一次的情形。上述点每浴一步复接误差 +37.704 与
+−42.356 毫秒抵消至 −4.652 毫秒，开离偏晚 88.447 毫秒，残差 −129.05 千帕，
+每浴八步后为 −15.10 千帕。保留漏检，每次用一个初猜，未排除多支及步内事件。
