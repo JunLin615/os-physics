@@ -215,3 +215,29 @@ that combination unresolved.
 显式同步时间窗独立于各自曝光窗。逐质心扣除基准刚体运动后求有符号
 投影之和。按输出测区顺序读取分量及时间协方差。合成刚体例结果在
 舍入误差内为零。仅对分段线性记录积分，时空漏覆保留未解。
+
+### Sampling budget / 采样误差预算
+
+```python
+from os_physics.exposure_sampling import interpolation_budget
+print(interpolation_budget(times_s=[k/8 for k in range(9)], window_s=[0,1],
+                           frequencies_Hz=[1], amplitude_bounds_m=[1e-9]))
+```
+
+For each projected scalar, supply peak amplitude bounds in m at given Hz
+and a bound in m/s² on all remaining acceleration over the bracketing
+samples (default zero). The linear interpolation error for a tone is
+bounded by its acceleration limit times the product of distances to the
+two knots divided by two. Use twice its amplitude instead on segments
+where this improves the peak bound. Three-point Gauss integration gives
+the mean and RMS of the summed envelopes, bounding errors in the mean
+and temporal standard deviation by the triangle inequality. This is an
+analytic estimate with floating-point evaluation, excluding measurement
+and spatial errors. No bandwidth inference from aliased records.
+
+对投影标量给定各频率峰值上界，并约束包围采样段上所有剩余运动的
+加速度（默认零）。线性插值误差用两端距离之积乘加速度上界的一半，
+逐段峰值还可用两倍幅度限制。对总包络和平方作三点高斯积分，
+均值与均方根分别限制均值误差和时间标准差误差。例中 1 Hz、1 nm
+每周期八段，峰值误差上界约 0.0771 nm。未计测量及空间误差，
+不能从混叠记录推断带宽。

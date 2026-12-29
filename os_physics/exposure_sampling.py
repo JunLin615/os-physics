@@ -174,3 +174,45 @@ def paired(*, reference, sensor, epoch_s=0.):
                          for _, _, _, axis, columns in (left, right) for col in columns])
     c, s, cycles = [np.concatenate((left[i], right[i])) for i in range(3)]
     return _moments(c, s, cycles, y, np.diff(grid), channels, epoch_s)
+
+
+def interpolation_budget(*, times_s, window_s, frequencies_Hz, amplitude_bounds_m,
+                         residual_acceleration_m_s2=0.):
+    """Bound exposure errors for arbitrary tone phases and a C² remainder.
+
+    Each amplitude bounds one real tone. The last argument bounds the
+    absolute second derivative of all other motion over bracketing records.
+    """
+    t, f, knots, _, fraction = _grid(times_s, window_s, frequencies_Hz)
+    a = np.asarray(amplitude_bounds_m, float)
+    residual = float(residual_acceleration_m_s2)
+    if (a.shape != f.shape or not np.isfinite(a).all() or (a < 0).any()
+            or not 0 <= residual < np.inf):
+        raise ValueError("finite nonnegative tone and residual acceleration bounds required")
+    # Linear interpolation error <= M (x-left)(right-x)/2. Integrate
+    # this quadratic and its square exactly over each clipped interval.
+    index = np.searchsorted(t, knots[:-1], side="right")-1
+    left, right = t[index], t[index+1]
+    a0, a1 = knots[:-1]-left, right-knots[1:]
+    h = np.diff(knots)
+    u = np.array([.5-np.sqrt(.15), .5, .5+np.sqrt(.15)])[:, None]
+    kernel = (a0+u*h)*(a1+(1-u)*h)/2
+    # Cap each tone by twice its amplitude on the entire segment.
+    envelope = residual*kernel
+    midpoint = np.clip((right-left)/2, a0, a0+h)
+    peak = midpoint*((right-left)-midpoint)/2
+    peak_error = residual*peak
+    for freq, amp in zip(f, a):
+        acceleration = amp*(2*np.pi*freq)**2
+        use_cap = acceleration*peak > 2*amp
+        envelope += np.where(use_cap, 2*amp, acceleration*kernel)
+        peak_error += np.minimum(2*amp, acceleration*peak)
+    if not np.isfinite(envelope).all() or not np.isfinite(peak_error).all():
+        raise ArithmeticError("unresolved interpolation envelope")
+    weights = np.array([5,8,5])/18
+    mean = weights @ envelope @ fraction
+    scale = np.max(envelope)
+    rms = scale*np.sqrt(weights @ (envelope/scale)**2 @ fraction) if scale else 0.
+    return dict(mean_error_bound_m=float(mean), std_error_bound_m=float(rms),
+                peak_error_bound_m=float(peak_error.max()),
+                segment_bounds_m=peak_error.tolist(), knots_s=knots.tolist())
