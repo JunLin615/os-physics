@@ -319,3 +319,59 @@ can yield different apparent parameter values across meshes.
 5 mK 和 100 pm，另有两次温度共用的 20 mK 偏差标准差，未加噪声。
 单次拟合自由度为零，训练残差近零，所得热导仍随网格改变。四层时去除
 共享项，联合得分升至 91.64，拟合值不变。观测协方差未含离散偏差。
+
+## Separate the two foundations / 分开双面支承
+
+```sh
+python benchmarks/bath_asymmetric.py --coverage loaded --layers 4 --steps 64 > confined.json
+python -m os_physics.identify confined.json
+```
+
+Synthetic 1 mm slab as above, ν=0.25, all x,y displacements suppressed.
+Train with baths (307,301) K, bottom then top. Measure both solid face
+temperatures (5 mK) and mean bench z motion (100 pm), assigning independent
+standard deviations without adding noise. The steady temperature is linear.
+In transverse confinement the axial modulus is 84 GPa. With top traction
+p along +z and thickness L, tensile stress is
+(p/k₁ − Lα(1+ν)ΔTmean/(1−ν))/(L/84 GPa + 1/k₀ + 1/k₁).
+Mean z motions are stress/k₀ and (p − stress)/k₁. Constant and linear z
+virtual motions give these same force and moment-of-volume identities
+for the discrete face averages, even when local motion is inaccurate.
+
+At two layers, coverage **bottom** reads only lower motion at p=0 and
+has rank 3/4. **both** adds upper motion. **loaded** instead repeats
+the bottom reading at p=100 kPa. Both full-rank designs recover
+h=(24000,12000) W/(m² K) and k=(2,5) × 10¹² N/m³ with zero residual
+degrees of freedom. Relative local k standard deviations fall from
+(7.51,7.59)% with both gauges to (1.14,0.94)% with known loading.
+Traction uncertainty and lateral compliance are excluded.
+
+Hold out a separate pulse from 300 K, baths (298,308) K for 50 ms,
+then both 300 K for 50 ms, p=0. Subtract two delayed step responses.
+For x=z/L, Bi=hL/λ and conductivity λ, expand the initial departure
+from the steady line in cos(μx−atan(Bi₀/μ)), with
+μ=jπ+atan(Bi₀/μ)+atan(Bi₁/μ), j≥0. Use 16 modes decaying as
+exp(−μ²t/0.4 s). Final errors below use loaded training, two cells per
+transverse axis and the indicated steps **per interval**.
+
+| layers 层 | steps 步 | bottom mK | top mK | bottom pm | top pm | χ² |
+|---:|---:|---:|---:|---:|---:|---:|
+|2|8|−67.02|210.56|189.5|−75.8|1952.64|
+|2|64|−32.24|152.92|87.8|−35.1|971.59|
+|4|64|−10.87|24.33|89.5|−35.8|29.11|
+|8|64|−6.44|9.67|40.9|−16.3|5.53|
+|8|256|−3.10|5.82|23.9|−9.6|1.79|
+
+一毫米合成板，泊松比 0.25，所有节点横向位移为零。下、上热浴 307、301 K，
+稳态温度线性，实体系两面均温和平均 z 位移分别假定独立标准差 5 mK、
+100 pm，未加噪声，无实测。上式由轴向应力平衡与厚度积分得到，离散模型
+用常数与线性虚位移也能恢复面平均关系，不保证局部位移准确。两层时仅测
+下表面位移 bottom 得秩三。补测上表面 both 或改为上表面沿 +z 施加已知
+100 kPa 后复测下表面 loaded，均恢复上述四个真值，残差自由度为零。
+两刚度局部相对标准差分别约为 (7.51,7.59)% 和 (1.14,0.94)%，未计加载
+误差和横向柔度。
+
+独立无载脉冲从 300 K 出发，两浴先为 298、308 K，50 ms 后恢复 300 K
+再过 50 ms。按上式取 16 项级数，两次阶跃叠加。表列 loaded 的末态预测
+减参考，面内两方向各两格，步数为每段步数。即使稳态参数无偏，瞬态
+仍受离散误差影响，下表面位移误差随层数并非单调。该对照不验证倾角。
