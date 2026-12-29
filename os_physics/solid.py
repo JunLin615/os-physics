@@ -257,7 +257,7 @@ def _expansion(params):
     else:
         base = params.pop("alpha_per_K", 0.)
 
-    def components(values):
+    def components(values, axes):
         a = np.asarray(values)
         if (a.shape != (() if axes is None else (3,)) or a.dtype.kind not in "iuf"
                 or not np.isfinite(a).all()):
@@ -269,15 +269,18 @@ def _expansion(params):
 
     law = params.pop("alpha_law", None)
     if law is not None:
-        if not isinstance(law, dict) or set(law) != {"slope_per_K2", "range_delta_K"}:
+        if not isinstance(law, dict) or set(law) - {"axes", "rotvec_rad"} != {"slope_per_K2", "range_delta_K"}:
             raise ValueError("alpha_law needs slope_per_K2 and range_delta_K")
         limits = law["range_delta_K"]
         if (not isinstance(limits, (list, tuple)) or len(limits) != 2
                 or any(type(v) not in (float, int) or not np.isfinite(v) for v in limits)
                 or not limits[0] <= 0 <= limits[1] or limits[0] == limits[1]):
             raise ValueError("alpha_law needs finite increasing range including zero")
-        law = (components(law["slope_per_K2"]), *limits)
-    return components(base), law
+        if "rotvec_rad" in law and "axes" not in law:
+            raise ValueError("alpha_law needs explicit axes with rotvec_rad")
+        slope_axes = material_axes(law, "alpha_law") if "axes" in law else axes
+        law = (components(law["slope_per_K2"], slope_axes), *limits)
+    return components(base, axes), law
 
 
 def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,

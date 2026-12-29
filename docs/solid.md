@@ -250,16 +250,19 @@ scalar `alpha_per_K` with `principal_expansion`. Its `axes` are three
 right-handed orthonormal **rows** in the model frame (orthogonality
 tolerance 10⁻¹⁰). Its `alpha_per_K` gives three principal tangent values.
 Optional `alpha_law.slope_per_K2` then takes three slopes along the same
-axes with a shared temperature range. For row matrix R and integrated
-principal strains e, free strain is Rᵀ diag(e) R. Shear entries double
+axes by default. To orient slopes independently, supply alpha_law.axes
+and optionally alpha_law.rotvec_rad, including for a scalar reference
+expansion. For each term with row matrix R and integrated principal
+strains e, add Rᵀ diag(e) R to the free strain. Shear entries double
 only in the engineering strain vector. Elasticity defaults to isotropic.
 Use separate materials for regions with different orientations.
 
 静力实体（含 `parts`、`assembly`）可用 `principal_expansion` 替代材料的
 标量 `alpha_per_K`。其中 `axes` 每行是模型系中的一根主轴，要求右手
 正交归一（正交容差 10⁻¹⁰）。内部 `alpha_per_K` 为三个主方向的切线系数，
-外层可选 `alpha_law.slope_per_K2` 为同一主轴序的三个斜率，共用温差区间。
-按上式旋转积分后的自由应变，仅工程剪应变向量的剪切项乘二。弹性默认为
+外层可选 `alpha_law.slope_per_K2` 默认沿用这组主轴。可另给 alpha_law.axes
+及可选 rotvec_rad 单独旋转三个斜率，参考膨胀也可为标量。各项自由应变
+分别积分旋转后求和，仅工程剪应变向量的剪切项乘二。弹性默认为
 各向同性，不同方向的区域用不同材料定义。
 
 In the free mirror example a 10 K rise gives e = (210, 40, −10) microstrain.
