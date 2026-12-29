@@ -29,7 +29,7 @@ model if using the total path. Keep the original case for the full fields.
 
 This model assumes a uniform isotropic optical material, small displacements
 and slopes, fixed rays and prescribed temperature sensitivity. It omits
-stress-optic response, bending of rays, diffraction, absorption feedback,
+anisotropic stress optics, bending of rays, diffraction, absorption feedback,
 multiple reflections and products of index and geometry changes. It does
 not infer optical data from the elastic material. Use interior rays with
 clearance for physical beams. Boundary samples are mathematical traces.
@@ -49,7 +49,7 @@ and plate index during heating and cooling. No specimen measurements.
 含二阶边节点，整体轴向平移抵消。下游若已采用总光程，不应再次叠加界面位移。
 合成 4 mm 平板升温 10 K 时，两项各 400 nm，共 1.6 波。线性温度梯度下用上式
 曲面解核查非节点位移。限均匀各向同性光学性质、小位移、小斜率、固定光线。
-未计应力光学、光线弯曲、衍射、吸收反馈、多次反射或高阶交叉项。边界点仅作
+未计各向异性应力光学、光线弯曲、衍射、吸收反馈、多次反射或高阶交叉项。边界点仅作
 数学迹值，实际光束需留口径余量。无实测。
 
 ## Weighted aperture · 加权口径
@@ -85,3 +85,41 @@ weights 为各光线非负相对功率，含所需面积求积权。至少三个
 不确定度。合成九点例沿 x 温度梯度 2000 K/m，厚 4 mm，自由膨胀与折射率
 分项分别 +80、−64 µrad。2×2×2 网格二阶位移给 +16 µrad，一阶却给
 (−11.66,−7.61) µrad 及 6.03 nm 残差均方根。需核查位移阶次和网格。
+
+## Hydrostatic sensitivity · 静水压力敏感性
+
+```sh
+python benchmarks/pressure_window.py
+python benchmarks/pressure_window.py --emit 1e-11 | os-physics --analysis ensemble - --fields comparison/effects/0
+```
+
+Optional pressure_optic requires source, dn_per_Pa and range_Pa. Use an
+independent hydrostatic index derivative at fixed temperature and supply
+the stress-free temperature derivative in dn_per_K. This adds a scalar
+contribution to the path. It omits deviatoric effects, birefringence and
+polarization. Do not use a temperature coefficient already including the
+fixture's mechanical stress change. Only constant isotropic elastic and
+expansion coefficients are accepted. Pressure is positive in compression,
+p = −tr(σ)/3 = K(3αΔT − div u), with K the bulk modulus. Evaluate it at
+both ends of every intersected segment using the appropriate element's
+displacement derivatives and check the interval there. The linear pressure
+integral is exact for this discrete field. Rays along shared interior facets
+have ambiguous stress traces and must be moved off the facet. The readout
+adds the pressure fit and its two residual cross terms. Include twice each
+cross term when reconstructing total variance.
+
+In the paired synthetic example, free dilation has p = 0. Axial restraint
+with ν = 0 gives p = EαΔT/3. The locked design exceeds 50 µrad with
+probabilities 0.75, 0.50 and 0 at assumed derivatives −10⁻¹¹, 0 and
++10⁻¹¹ Pa⁻¹ respectively. The free design remains at 0.25. This sensitivity
+precludes a design recommendation without applicable material and fixture
+data. These derivatives are deliberate hypothetical inputs.
+
+可选 pressure_optic 须给来源、定温静水压力折射率导数 dn_per_Pa 和适用区间
+range_Pa。dn_per_K 应为无应力温度导数，避免重复计入夹持应力。仅限常系数
+各向同性弹性与膨胀，按上式以压缩为正。对每段两端在各自单元内求位移导数及
+压力并检查温区和压力范围。沿内部共面段应力迹有歧义时拒算，需移动光线。压力
+读数另含与热光、厚度分量的两项残差协方差。未计偏应力、双折射或偏振。
+合成例自由膨胀时压力为零，泊松比为零且轴向锁定时为 EαΔT/3。假设压力系数
+依次为 −10⁻¹¹、0、+10⁻¹¹ Pa⁻¹，锁定方案超过 50 µrad 的概率为 75%、50%、0，
+自由方案均为 25%。缺少适用材料及夹持数据时无法据此选型。
