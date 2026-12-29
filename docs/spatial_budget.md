@@ -133,3 +133,52 @@ linear sign changes with refinement. Keep the signed result unresolved.
 4e−16 rad。实际单侧受热时，n=2 的一、二阶倾角分别为 +2.751 和
 −6.310 µrad，n=4 则为 −3.171 和 −7.743 µrad。控制误差显著下降，
 单侧照明的一阶解随加密仍变号，倾角方向继续标为未确定。
+
+## Independent hexahedra · 独立六面体对照
+
+For a separate study environment install `python -m pip install scikit-fem==13.0.0`
+in addition to Physics. Use the same Photonics checkout and settings above.
+Run `python benchmarks/hex_reference.py` and
+`python -m unittest discover -s tests -p test_hex_reference.py`.
+This optional check uses scikit-fem for both the trilinear thermal
+and triquadratic elasticity problems, with separate assembly, integration
+and pose calculation. It reuses only the s=8 optical field from the
+previous benchmark. Coordinates here use µm and k=150e−6 W/(µm K).
+Common elastic modulus cancels for purely thermal loading. Every optical
+cell lies inside one element face. Its center integrates bilinear basis
+weights exactly under the assumed constant subcell flux.
+
+A separate analytical check tests thermal equilibrium with the coordinate
+x, which vanishes at the fixed-temperature end. Integrating the x gradient
+gives the exact mean temperature rise at the opposite end as
+Σ(Pᵢ xᵢ)/(k A), with A the cross section. The script checks this identity
+as well as total watts. A uniform source reduces it to PL/(2 k A).
+
+| Hex grid | Peak K | Signed tilt µrad |
+|---|---:|---:|
+| 4 × 2 × 2 | 368.9495 | −7.115 |
+| 8 × 4 × 2 | 368.9798 | −8.043 |
+| 8 × 4 × 4 | 369.0156 | −7.965 |
+| 16 × 4 × 4 | 369.0081 | −8.249 |
+| 16 × 8 × 4 | 369.0081 | −8.246 |
+
+At fixed 8 × 4 in-plane resolution, doubling thickness subdivisions
+changes tilt by +0.078 µrad. Next doubling x changes it by −0.284 µrad,
+then doubling y by +0.004 µrad. On 16 × 4 × 4 only, adding a rigid
+mechanical strip over the first 0.1 µm of the back surface without
+changing thermal constraints gives −3.808 µrad. This fixture sensitivity
+exceeds these individual refinement changes. The independent solution
+supports a negative sign for the stated ideal clamp and agrees with the
+mirrored quadratic tetrahedra to about 0.50 µrad at 16 × 8 × 4.
+This spread is no error bound. Keep low-order sign predictions flagged.
+All fields are synthetic and the optical and continuum assumptions remain
+shared across discretizations.
+
+可选安装 scikit-fem 13.0.0，用独立三线性导热、三二次弹性和位姿计算复核。
+各光格与单元边界对齐，均匀格内热流按中心积分。另以 x 作试函数，核对远端
+平均温升等于功率一阶矩除以导热率与截面积之积。固定平面网格加密厚度后，
+倾角变化 +0.078 µrad，随后 x、y 依次加密，变化 −0.284、+0.004 µrad。
+16 × 4 × 4 网格背面另固支 0.1 µm 宽条带，热边界不变，倾角由 −8.249
+变为 −3.808 µrad。独立解支持理想夹持下负倾角，与相同分块数的镜像二阶
+四面体差约 0.50 µrad。此差值不能充当误差上界，低阶预测仍有符号风险。
+两种离散共用光学与连续体假设，均无实测。
