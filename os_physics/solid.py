@@ -1,6 +1,8 @@
 """Sparse, linear and quadratic tetrahedral thermoelasticity."""
 from itertools import combinations
 import numpy as np
+
+from ._axes import material_axes
 from . import _sparse
 
 
@@ -231,13 +233,9 @@ def _expansion(params):
     if "principal_expansion" in params:
         spec = params.pop("principal_expansion")
         if ("alpha_per_K" in params or not isinstance(spec, dict)
-                or set(spec) != {"axes", "alpha_per_K"}):
+                or set(spec) - {"rotvec_rad"} != {"axes", "alpha_per_K"}):
             raise ValueError("use principal_expansion with axes and alpha_per_K instead of scalar alpha")
-        axes = np.asarray(spec["axes"], float)
-        if (axes.shape != (3,3) or not np.isfinite(axes).all()
-                or not np.allclose(axes @ axes.T, np.eye(3), rtol=0, atol=1e-10)
-                or np.linalg.det(axes) < 0):
-            raise ValueError("principal_expansion axes must be right-handed orthonormal rows")
+        axes = material_axes(spec, "principal_expansion")
         base = spec["alpha_per_K"]
     else:
         base = params.pop("alpha_per_K", 0.)

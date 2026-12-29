@@ -3,16 +3,14 @@ from functools import lru_cache
 
 import numpy as np
 
+from ._axes import material_axes
+
 
 def stiffness(spec):
-    if not isinstance(spec,dict) or set(spec) not in (
+    if not isinstance(spec,dict) or set(spec) - {"rotvec_rad"} not in (
             {"axes","stiffness_Pa"},{"axes","E_Pa","nu","G_Pa"}):
         raise ValueError("give elasticity axes and either stiffness_Pa or E_Pa, nu, G_Pa")
-    axes = np.asarray(spec["axes"],float)
-    if (axes.shape != (3,3) or not np.isfinite(axes).all()
-            or not np.allclose(axes @ axes.T,np.eye(3),atol=1e-10,rtol=0)
-            or np.linalg.det(axes) < 0):
-        raise ValueError("elasticity axes must be right-handed orthonormal rows")
+    axes = material_axes(spec, "elasticity")
     general = "stiffness_Pa" in spec
     values = np.asarray(spec["stiffness_Pa"] if general else
                         [spec[k] for k in ("E_Pa","nu","G_Pa")],float)
