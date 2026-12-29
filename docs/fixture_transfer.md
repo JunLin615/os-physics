@@ -306,3 +306,57 @@ This study keeps the in-plane mesh and source fixed.
 倾角 19.079 nrad。P1 新四面体可能跨过旧对角面，加密也可能丢失信息。
 interior_error_K 仅取两套网格的形心样本最大差，未包围全域误差。
 此处面内网格和源均固定。
+
+### Stress along an interior line / 内部路径应力
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+for heat in 1 2; do
+  for mech in 1 2; do
+    python -m benchmarks.fixture_common --plane "$heat" --mechanical-plane "$mech" \
+      --path-m .018 .00271 .00041 .020 .00271 .00041
+  done
+done
+PYTHONPATH=.:tests python -m unittest test_fixture_path test_fixture_cross test_fixture_local test_fixture_common
+```
+
+Keep one layer and the frozen Q2 source above. The thermal and mechanical
+plane multipliers independently set 10p × 2p cells. If omitted, the
+mechanical multiplier follows the thermal one. The line runs parallel
+to x from 18 to 20 mm through the default probe. Compare the same
+undeformed segment for each mesh.
+
+固定一层及上文冻结的 Q2 源。热学、力学面内倍率分别控制 10p × 2p 个网格，
+省略力学倍率时跟随热倍率。路径沿 x 从 18 到 20 mm，经过默认测点。
+各网格均在同一未变形线段上比较。
+
+| Heat / mech · 热 / 力 | Receiver · 接收 | Tilt · 倾角 (nrad) | Point σzz · 点 (Pa) | Mean σzz · 线均值 (Pa) |
+|---|---|---:|---:|---:|
+| 1 / 1 | P1/P2 | 12.996 | −984 | −1010 |
+| 1 / 1 | Q2 | 18.551 | −806 | −707 |
+| 1 / 2 | P1/P2 | 12.852 | −1329 | −550 |
+| 1 / 2 | Q2 | 18.614 | −449 | −195 |
+| 2 / 1 | P1/P2 | 13.298 | −1146 | −1042 |
+| 2 / 1 | Q2 | 18.405 | −1091 | −851 |
+| 2 / 2 | P1/P2 | 13.474 | −926 | −425 |
+| 2 / 2 | Q2 | 18.833 | −522 | −495 |
+
+Split at mechanical cell boundaries and, for P2 displacement, tetrahedral
+faces. On each open interval the Q2 temperature restricted to a straight
+line has degree at most six. Stress with the affine modulus has degree
+at most twelve, so seven Gauss points suffice. The output gives the
+signed tensor mean on each interval and the length-weighted mean over
+the path. An interval along a face leaves the overall mean unresolved.
+Tests integrate fully constrained heating analytically on a diagonal
+and across a tetrahedral interface. With the original Q2 temperature,
+doubling mechanical plane resolution changes the tilt by only 0.063 nrad
+yet shifts mean σzz by 512 Pa. For P1/P2 the point and mean even change
+in opposite directions. Neither local stress nor tilt is certified.
+
+按力学网格单元面切分，P2 位移还需沿四面体分界切分。每段内 Q2 温场
+沿直线最高六次，代入线性模量后应力最高十二次，采用七点高斯积分。
+分别输出各段有符号应力张量均值与按长度加权的全线均值。一段沿界面
+延伸则全线均值未解。测试以全约束热胀的对角路径及跨四面体路径解析
+积分为对照。保持原 Q2 温场，力学面内倍率翻倍时倾角仅变化 0.063 nrad，
+平均 σzz 却变化 512 Pa。P1/P2 的点值与均值甚至反向变化。局部应力和
+倾角都尚未获得误差保证。

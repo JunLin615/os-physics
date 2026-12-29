@@ -40,6 +40,11 @@ def _weights(point, counts, method):
     return ids, values, gradients*(counts/SIZE)
 
 
+def _edges(trace):
+    return {tuple(sorted(pair)): v for pair, v in
+            zip(trace["mid_edges"], trace["mid_displacement_m"])}
+
+
 def _sample(point, counts, method, delta, trace=None):
     ids, w, grad = _weights(point, counts, method)
     theta = w @ delta[ids]
@@ -51,8 +56,7 @@ def _sample(point, counts, method, delta, trace=None):
     u = np.asarray(trace["displacement_m"])[ids]
     if method == "P1":
         # Linear temperature and quadratic displacement share tetrahedral vertices.
-        mid = {tuple(sorted(pair)): v for pair, v in
-               zip(trace["mid_edges"], trace["mid_displacement_m"])}
+        mid = trace["edge_map"] if "edge_map" in trace else _edges(trace)
         du = u.T @ ((4*w[:, None]-1)*grad)
         for i, j in combinations(range(4), 2):
             v = mid[tuple(sorted((ids[i], ids[j])))]
@@ -82,3 +86,47 @@ def compare(points_m, method, receiver, temp, solid_grid, field, trace):
                 row[label+"_unresolved"] = str(exc)
         probes.append(row)
     return probes
+
+
+def stress_path(path_m, method, counts, field, trace):
+    """Integrate the unsmoothed stress over a straight undeformed segment."""
+    a, b = np.asarray(path_m, float).reshape(2, 3)
+    if (not np.all(np.isfinite([a, b])) or np.any(np.minimum(a, b) < 0.)
+            or np.any(np.maximum(a, b) > SIZE) or np.array_equal(a, b)):
+        raise ValueError("expected distinct endpoints inside the closed fixture")
+    # Cell faces have integer scaled coordinate. Tetrahedra also meet
+    # where a difference of two scaled coordinates is an integer.
+    axes = list(np.eye(3))
+    if method == "P1":
+        axes.extend(i-j for i, j in combinations(np.eye(3), 2))
+    cuts = [0., 1.]
+    for direction in axes:
+        u, v = (np.array([a, b])/SIZE*counts) @ direction
+        for face in range(int(np.floor(min(u, v)))+1, int(np.ceil(max(u, v)))):
+            cuts.append((face-u)/(v-u))
+    cuts = np.unique(cuts)
+    # Q2 temperature along an oblique segment has degree <= 6.
+    # Stress includes its product with the affine modulus (degree <= 12).
+    x, w = np.polynomial.legendre.leggauss(7)
+    result = dict(endpoints_m=[a.tolist(), b.tolist()], segments=[])
+    total = np.zeros((3, 3))
+    motion = dict(trace, displacement_m=np.asarray(trace["displacement_m"]))
+    if method == "P1":
+        motion["edge_map"] = _edges(trace)
+    for start, end in zip(cuts, cuts[1:]):
+        row = dict(start_fraction=start, end_fraction=end)
+        result["segments"].append(row)
+        t = start+(end-start)*(x+1)/2
+        try:
+            stress = [_sample(a+s*(b-a), counts, method, field, motion)["stress_Pa"] for s in t]
+        except ValueError as exc:
+            row["unresolved"] = str(exc)
+            continue
+        mean = np.einsum("i,ijk->jk", w/2, stress)
+        row["mean_stress_Pa"] = mean.tolist()
+        total += (end-start)*mean
+    if any("unresolved" in row for row in result["segments"]):
+        result["unresolved"] = "incomplete segment coverage"
+    else:
+        result["mean_stress_Pa"] = total.tolist()
+    return result
