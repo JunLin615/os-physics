@@ -143,6 +143,53 @@ def read(text, frame, length_m, placement=None, expected=None):
                 unlabelled_faces=sum(i is not None for i in tips.values()))
 
 
+def solid_case(mesh, materials, supports, pressure_Pa, source, order=1):
+    """Build a replayable static case from a registered read() result."""
+    from itertools import combinations
+    if not isinstance(source,str) or not source.strip() or set(materials) != set(mesh["cell_regions"]):
+        raise ValueError("give source and material per physical volume name")
+    placement = mesh["placement"]
+    rollers, names, tractions = [], [], []
+    edges = {tuple(sorted(pair)) for cell in mesh["tetrahedra"]
+             for pair in combinations(cell,2)} if order == 2 else set()
+    for support in supports:
+        if not isinstance(support,dict) or set(support)-{"patch","normal","frame","travel_m"}:
+            raise ValueError("invalid support")
+        patch = support.get("patch")
+        if patch not in mesh["faces"]:
+            raise ValueError(f"unknown support patch {patch}")
+        normal = np.array(support.get("normal"),float)
+        frame = support.get("frame")
+        if normal.shape != (3,):
+            raise ValueError("give xyz normal")
+        if placement and placement["local_frame"] == mesh["frame"]:
+            raise ValueError("distinguish local and target frame names")
+        if placement and frame == placement["local_frame"]:
+            normal = normal @ placement["axes"]
+        elif frame != mesh["frame"]:
+            raise ValueError("unknown support frame")
+        vertices = mesh["node_sets"][patch]
+        if edges:
+            selected = set(vertices)
+            surface = {tuple(sorted(pair)) for face in mesh["faces"][patch]
+                       for pair in combinations(face,2)}
+            if any(a in selected and b in selected for a,b in edges-surface):
+                raise ValueError(f"quadratic support {patch} would constrain off-patch edges")
+        rollers.append(dict(vertices=vertices,normal=normal.tolist(),travel_m=support.get("travel_m",0)))
+        names.append(patch)
+    for patch,value in pressure_Pa.items():
+        if patch not in mesh["faces"]:
+            raise ValueError(f"unknown pressure patch {patch}")
+        tractions.extend([face,dict(pressure_Pa=value)] for face in mesh["faces"][patch])
+    ids = {name:i for i,name in enumerate(materials)}
+    return dict(kind="solid",frame=mesh["frame"],nodes_m=mesh["nodes_m"],order=order,
+                tetrahedra=mesh["tetrahedra"],materials=list(materials.values()),
+                material_ids=[ids[name] for name in mesh["cell_regions"]],
+                fixed=[],rollers=rollers,tractions=tractions,
+                metadata=dict(source=source,roller_patches=names,material_names=list(ids),
+                              **{k:mesh[k] for k in ("node_tags","cell_tags","length_m","placement","patches")}))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mesh", type=Path)

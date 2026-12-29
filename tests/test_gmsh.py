@@ -52,3 +52,26 @@ class Import(unittest.TestCase):
         spec["placement"]["axes"][0][1] = -1
         with self.assertRaisesRegex(ValueError, "right-handed"):
             read(TEXT, "bench", .001, **spec)
+
+    def test_placed_guides(self):
+        from benchmarks.registered_support import case as registered
+        for order in (1,2):
+            data = registered(order)
+            result = solve(data)
+            support = result["roller_resultants"]
+            np.testing.assert_allclose([row["force_N"] for row in support],
+                                       [[0,5,0],[-5,0,0],[0,0,5]],atol=1e-11)
+            moment = np.sum([row["moment_Nm"] for row in support],axis=0)
+            point = data["metadata"]["patches"]["loaded face"]["centroid_m"]
+            np.testing.assert_allclose(moment,np.cross(point,[-5,5,5]),atol=1e-11)
+
+    def test_reject_interior_edge(self):
+        from os_physics.gmsh import solid_case
+        mesh = read(TEXT, "bench", .001)
+        mesh["faces"]["clamp"].extend(mesh["faces"].pop("loaded face"))
+        mesh["node_sets"]["clamp"] = [0,1,2,3]
+        support = dict(patch="clamp",normal=[1,0,0],frame="bench")
+        with self.assertRaisesRegex(ValueError,"off-patch"):
+            solid_case(mesh,{"glass":{}},[support],{},"synthetic",2)
+        with self.assertRaisesRegex(ValueError,"frame"):
+            solid_case(mesh,{"glass":{}},[dict(support,frame="wrong")],{},"synthetic")
