@@ -1,0 +1,237 @@
+"""Small-motion contact of linear tetrahedral surfaces with vertex quadrature."""
+from itertools import combinations
+
+import numpy as np
+from scipy.sparse import coo_matrix, diags, eye, kron
+from scipy.sparse.linalg import splu
+
+from . import _sparse, assembly, solid
+
+
+def _array(values, shape, name):
+    data = np.asarray(values, float)
+    if data.shape != shape or not np.isfinite(data).all():
+        raise ValueError(f"expected finite {name} with shape {shape}")
+    return data
+
+
+def _interfaces(x, cells, patches, coupled):
+    # Record the opposite vertex to orient the inward normal independently of winding.
+    opposite = {}
+    for cell in cells:
+        for face in combinations(cell, 3):
+            key = tuple(sorted(face))
+            opposite[key] = None if key in opposite else next(i for i in cell if i not in face)
+
+    def exterior(face):
+        if len(face) != 3 or any(type(i) is not int for i in face):
+            raise ValueError("provide three vertex indices")
+        key = tuple(sorted(face))
+        tip = opposite.pop(key, None)
+        if tip is None:
+            raise ValueError("each contact triangle must be exterior and used once")
+        a, b, c = x[list(face)]
+        vector = np.cross(b-a, c-a)
+        area = np.linalg.norm(vector)/2
+        return area, np.sign(vector @ (x[tip]-a))*vector/(2*area)
+
+    points = []
+
+    def patch(index, faces, kn_Pa_m, kt_Pa_m, mu, other=None, gap_m=0., preload_Pa=0.,
+              bath_K=None, background_W_m2K=0., slope_W_KN=0.):
+        params = _array([kn_Pa_m, kt_Pa_m, mu, gap_m, preload_Pa, background_W_m2K,
+                         slope_W_KN], (7,), "patch properties")
+        if not faces or min(params[:2]) <= 0 or min(params[2:]) < 0:
+            raise ValueError("need faces, positive stiffness and nonnegative patch properties")
+        if other is not None and len(other) != len(faces):
+            raise ValueError("provide one other triangle per face")
+        if bath_K is not None and (other is not None or bath_K <= 0 or not coupled):
+            raise ValueError("positive bath_K only for rigid thermal supports")
+        if any(params[-2:]) and (not coupled or (other is None and bath_K is None)):
+            raise ValueError("conductance needs thermal model and other or bath_K")
+        mapping = {}
+        for j, face in enumerate(faces):
+            area, normal = exterior(face)
+            partners = [None]*3
+            if other is not None:
+                partners = other[j]
+                _, inward = exterior(partners)
+                if (set(face).intersection(partners) or not np.array_equal(x[list(face)], x[list(partners)])
+                        or np.linalg.norm(inward+normal) > 1e-10):
+                    raise ValueError("pair distinct coincident vertices in order on opposing faces")
+            for node, partner in zip(face, partners):
+                if partner is not None and (mapping.setdefault(node, partner) != partner
+                                            or mapping.setdefault(partner, node) != node):
+                    raise ValueError("inconsistent vertex pairing")
+                points.append((index, node, partner, area/3, normal, params, bath_K or 0.))
+
+    for i, data in enumerate(patches):
+        patch(i, **data)
+    index, node, partner, area, normals, params, baths = map(np.array, zip(*points))
+    rows = np.arange(len(points))
+    links = np.array([i is not None for i in partner])
+    G = coo_matrix((np.r_[np.ones(len(rows)), -np.ones(links.sum())],
+                    (np.r_[rows, rows[links]], np.r_[node, partner[links].astype(int)])),
+                   shape=(len(rows), len(x))).tocsr()
+    return index, area, normals, params.T, baths, G
+
+
+def _law(relative, anchors, normals, params):
+    kn, kt, mu, gap, preload = params[:5]
+    normal_motion = np.sum(normals*relative, axis=1)
+    tangent = relative - normal_motion[:, None]*normals
+    opening = gap + normal_motion - preload/kn
+    p = np.maximum(0., -kn*opening)
+    trial = kt[:, None]*(anchors-tangent)
+    size = np.linalg.norm(trial, axis=1)
+    limit = mu*p
+    sliding = size > limit
+    direction = trial/np.where(size > 0, size, 1.)[:, None]
+    shear = np.minimum(size, limit)[:, None]*direction
+    # Minus derivative of traction. Sliding changes both the radius of the
+    # Coulomb disk and the direction of the returned shear.
+    nn = normals[:, :, None]*normals[:, None, :]
+    plane = np.eye(3)-nn
+    jac = kn[:, None, None]*nn + kt[:, None, None]*plane
+    s = sliding
+    d = direction[s, :, None]
+    jac[s] = (kn[s, None, None]*(nn[s] + mu[s, None, None]*d*normals[s, None, :])
+              + (kt[s]*limit[s]/size[s])[:, None, None]*(plane[s]-d*direction[s, None, :]))
+    jac[p == 0] = 0.
+    state = np.where(p == 0, "open", np.where(sliding, "slip", "stick"))
+    updated = np.where((sliding | (p == 0))[:, None], tangent+shear/kt[:, None], anchors)
+    return p, shear, jac, state, updated, opening
+
+
+def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_K):
+    k = _array(conductivity_W_mK, (len(structure["materials"]),), "conductivity_W_mK")
+    if np.any(k <= 0) or reference_K <= 0 or "delta_K" in structure:
+        raise ValueError("need positive k, reference_K and no prescribed delta_K")
+    H, _, _ = assembly._conduction(x, np.asarray(structure["tetrahedra"]), structure["material_ids"], k)
+    T, free = assembly._boundary(len(x), fixed_K)
+    q = _array(nodal_power_W, T.shape, "nodal_power_W")
+
+    def balance(G, baths, conductance):
+        A = H + G.T @ diags(conductance) @ G
+        temp = T.copy()
+        if free.any():
+            direct = _sparse.factor(A[free][:, free], "check thermal paths to baths or fixed_K")
+            temp[free] = direct((q + G.T @ (conductance*baths) - A @ temp)[free])
+        if not np.isfinite(temp).all() or np.any(temp <= 0):
+            raise ValueError("check mesh, heat sources and temperature range")
+        flow = conductance*(G @ temp - baths)
+        sink = q - H @ temp - G.T @ flow
+        net = flow[baths > 0].sum() + sink[~free].sum() - q.sum()
+        return temp, dict(temperature_K=temp.tolist(), heat_out_W=flow.tolist(),
+                          sink_W=np.where(free, 0., sink).tolist(), balance_W=float(net),
+                          residual_W=float(np.max(np.abs(sink[free]), initial=0.)))
+    return balance
+
+
+def _expansion(structure, records, size):
+    """Linear tetrahedra give a constant force operator on cell-mean temperatures."""
+    cells = np.asarray(structure["tetrahedra"])
+    alpha = [structure["materials"][i].get("alpha_per_K", 0.) for i in structure["material_ids"]]
+    strains = np.outer(alpha, [1., 1., 1., 0., 0., 0.])
+    rows = np.concatenate([r[0] for r in records])
+    values = np.concatenate([V * B.T @ D @ e for (_, B, D, _, V), e in zip(records, strains)])
+    operator = coo_matrix((values, (rows, np.repeat(np.arange(len(records)), 12))),
+                          shape=(size, len(records))).tocsr()
+
+    def update(delta):
+        mean = delta[cells].mean(axis=1)
+        return operator @ mean, mean[:, None]*strains
+    return update
+
+
+def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterations=50,
+          tolerance_K=1e-7, max_coupling=80, relaxation=0.5):
+    """Ordered quasi-static platen translations and loads, optional steady heat feedback."""
+    if not patches or not steps or structure.get("order", 1) != 1:
+        raise ValueError("provide patches and steps on a first-order solid")
+    if (any(type(v) is not int or v < 1 for v in [max_iterations, max_coupling])
+            or not 0 < relaxation <= 1 or min(tolerance_K, tolerance_N) <= 0):
+        raise ValueError("positive tolerances and iteration budgets, relaxation in (0,1] required")
+    x, K, base, free, records, _ = solid._assemble(**structure)
+    if len(free):
+        _sparse.factor(K[free][:, free], "constrain each body even with all patches open")
+    index, area, normals, params, baths, G = _interfaces(
+        x, structure["tetrahedra"], patches, thermal is not None)
+    B = kron(G, eye(3), format="csr")
+    ids = np.arange(B.shape[0]).reshape(-1, 3)
+    anchors = np.zeros_like(normals)
+    u = np.zeros_like(base)
+    history = []
+    if thermal is not None:
+        balance = _thermal(structure, x, **thermal)
+        expansion = _expansion(structure, records, base.size)
+        reference = thermal["reference_K"]
+        temperature = np.full(len(x), reference, float)
+
+    for step_id, step in enumerate(steps):
+        if set(step)-{"loads_N", "support_m"}:
+            raise ValueError("step allows only loads_N and support_m")
+        shifts = _array(step.get("support_m", np.zeros((len(patches), 3))),
+                        (len(patches), 3), "support_m")
+        if any("other" in patch and patch["other"] is not None and np.any(shift)
+               for patch, shift in zip(patches, shifts)):
+            raise ValueError("prescribe motion only on rigid supports")
+        loads = _array(step.get("loads_N", np.zeros_like(x)), x.shape, "loads_N")
+        trace = []
+        heat = {}
+        iterations = []
+        for _ in range(max_coupling):
+            force = base + loads.ravel()
+            if thermal is not None:
+                thermal_force, strain = expansion(temperature-reference)
+                force += thermal_force
+
+            def evaluate(v):
+                relative = (B @ v).reshape(-1, 3)-shifts[index]
+                law = _law(relative, anchors, normals, params)
+                nodal = area[:, None]*(law[0][:, None]*normals + law[1])
+                residual = K @ v - force - B.T @ nodal.ravel()
+                return float(np.max(abs(residual[free]), initial=0.)), residual, law, nodal
+
+            failure = f"contact equilibrium unresolved at step {step_id}, refine steps and check stiffness"
+            for iteration in range(max_iterations+1):
+                error, reaction, law, nodal = evaluate(u)
+                if error <= tolerance_N:
+                    break
+                if iteration == max_iterations:
+                    raise RuntimeError(failure)
+                J = K + B.T @ _sparse.matrix(ids, area[:, None, None]*law[2], B.shape[0]) @ B
+                try:
+                    increment = splu(J[free][:, free].tocsc()).solve(-reaction[free])
+                except RuntimeError as exc:
+                    raise RuntimeError(failure) from exc
+                for backtrack in range(24):
+                    trial = u.copy()
+                    trial[free] += 0.5**backtrack*increment
+                    if evaluate(trial)[0] < error:
+                        u = trial
+                        break
+                else:
+                    raise RuntimeError(failure)
+            iterations.append(iteration)
+            if thermal is None:
+                break
+            conductance = area*(params[5]+params[6]*law[0])
+            target, heat = balance(G, baths, conductance)
+            mismatch = float(np.max(abs(target-temperature)))
+            trace.append(mismatch)
+            if mismatch <= tolerance_K:
+                heat.update(conductance_W_K=conductance.tolist(), mismatch_K=trace)
+                break
+            temperature += relaxation*(target-temperature)
+        else:
+            raise RuntimeError(f"thermal contact unresolved at step {step_id}, check relaxation or paths")
+        pressure, shear, _, state, anchors, opening = law
+        final = records if thermal is None else [
+            (ids, B, D, e, V) for (ids, B, D, _, V), e in zip(records, strain)]
+        fields = solid._fields(structure["frame"], x, K, free, final, u, reaction)
+        history.append(dict(structure=fields, pressure_Pa=pressure.tolist(), shear_Pa=shear.tolist(),
+                            force_N=nodal.tolist(), state=state.tolist(), anchor_m=anchors.tolist(),
+                            effective_gap_m=opening.tolist(), iterations=iterations, **heat))
+    return dict(frame=structure["frame"], patch_index=index.tolist(), weight_m2=area.tolist(),
+                normal=normals.tolist(), history=history)

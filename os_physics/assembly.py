@@ -4,6 +4,48 @@ from . import solid, transfer, _sparse
 from scipy.sparse import diags
 
 
+def _conduction(x, cells, material_ids, k, times_s=None, capacity_J_m3K=None):
+    n = len(x)
+    # Validate connectivity before indexing the thermal operator.
+    if (cells.shape != (len(cells),4) or cells.dtype.kind not in "iu" or cells.min()<0
+            or cells.max()>=n or len(material_ids) != len(cells)):
+        raise ValueError("check tetrahedral connectivity and material_ids")
+    blocks = []
+    cap = np.zeros(n)
+    if times_s is not None:
+        cv = np.asarray(capacity_J_m3K, float)
+        if cv.shape != k.shape or not np.isfinite(cv).all() or np.any(cv <= 0):
+            raise ValueError("capacity_J_m3K requires positive volumetric capacity per material")
+    operators = []
+    for ids, mid in zip(cells, material_ids):
+        if type(mid) is not int or not 0 <= mid < len(k):
+            raise ValueError("invalid material index")
+        edges = x[ids[1:]] - x[ids[0]]
+        if np.linalg.matrix_rank(edges) != 3:
+            raise ValueError("degenerate tetrahedron")
+        grad = np.linalg.inv(edges).T
+        grad = np.vstack((-grad.sum(axis=0), grad))
+        volume = abs(np.linalg.det(edges))/6
+        blocks.append(k[mid]*volume * (grad @ grad.T))
+        if times_s is not None:
+            cap[ids] += cv[mid]*volume/4
+        operators.append(-k[mid]*grad.T)
+    H = _sparse.matrix(cells, blocks, n)
+    return H, operators, cap
+
+
+def _boundary(n, fixed_K):
+    T = np.zeros(n)
+    for i, value in fixed_K.items():
+        if isinstance(i,str) and i.isdecimal():
+            i = int(i)
+        if type(i) is not int or not 0 <= i < n or value <= 0 or T[i]:
+            raise ValueError("fixed_K requires unique nodes and positive kelvin")
+        T[i] = value
+    free = T == 0
+    return T, free
+
+
 def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
           reference_K, observe, tolerance_m=1e-9, times_s=None, initial_K=None,
           capacity_J_m3K=None, power_scale=None, pose_indices=None):
@@ -23,39 +65,8 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
     for face in triangles:
         if np.count_nonzero(np.isin(cells, face).sum(axis=1)==3) != 1:
             raise ValueError("absorption requires exterior triangles")
-    # Validate connectivity before indexing the thermal operator.
-    if (cells.shape != (len(cells),4) or cells.dtype.kind not in "iu" or cells.min()<0
-            or cells.max()>=n or len(structure["material_ids"]) != len(cells)):
-        raise ValueError("check tetrahedral connectivity and material_ids")
-    blocks = []
-    cap = np.zeros(n)
-    if times_s is not None:
-        cv = np.asarray(capacity_J_m3K, float)
-        if cv.shape != k.shape or not np.isfinite(cv).all() or np.any(cv <= 0):
-            raise ValueError("capacity_J_m3K requires positive volumetric capacity per material")
-    operators = []
-    for ids, mid in zip(cells, structure["material_ids"]):
-        if type(mid) is not int or not 0 <= mid < len(k):
-            raise ValueError("invalid material index")
-        edges = x[ids[1:]] - x[ids[0]]
-        if np.linalg.matrix_rank(edges) != 3:
-            raise ValueError("degenerate tetrahedron")
-        grad = np.linalg.inv(edges).T
-        grad = np.vstack((-grad.sum(axis=0), grad))
-        volume = abs(np.linalg.det(edges))/6
-        blocks.append(k[mid]*volume * (grad @ grad.T))
-        if times_s is not None:
-            cap[ids] += cv[mid]*volume/4
-        operators.append(-k[mid]*grad.T)
-    H = _sparse.matrix(cells, blocks, n)
-    T = np.zeros(n)
-    for i, value in fixed_K.items():
-        if isinstance(i,str) and i.isdecimal():
-            i = int(i)
-        if type(i) is not int or not 0 <= i < n or value <= 0 or T[i]:
-            raise ValueError("fixed_K requires unique nodes and positive kelvin")
-        T[i] = value
-    free = T == 0
+    H, operators, cap = _conduction(x, cells, structure["material_ids"], k, times_s, capacity_J_m3K)
+    T, free = _boundary(n, fixed_K)
     A = H[free][:,free]
     q = np.asarray(projection["nodal_power_W"])
     obs = np.asarray(observe)
