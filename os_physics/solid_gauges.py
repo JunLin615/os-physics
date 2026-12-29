@@ -111,22 +111,17 @@ def _samples(record, grid):
                 mean_strain=float(raw.mean()), mean_indicated_strain=float(indicated.mean()))
 
 
-def _offset_range(record, grid, bounds):
-    """Extrema of a sampled mean under one common trigger shift per gauge."""
+def _breaks(record, grid, bounds):
     lo, hi = bounds
     times = np.asarray(record["times_s"])
     # Between cuts every trigger remains on a single linear input segment.
     cuts = np.unique(np.concatenate(([lo, hi], *[
         times[(times > t+lo) & (times < t+hi)]-t for t in grid])))
-    cuts = np.clip(cuts, lo, hi)
-    tau = record.get("readout", {}).get("tau_s")
+    return np.unique(np.clip(cuts, lo, hi))
 
-    def evaluate(offsets):
-        # A wide search on a long record may have many more breaks than
-        # triggers. Avoid materializing all shifted trigger trains together.
-        size = max(1, 65536//len(grid))
-        blocks = [evaluate_block(offsets[i:i+size]) for i in range(0, len(offsets), size)]
-        return tuple(np.concatenate(parts) for parts in zip(*blocks))
+
+def _shifted(record, grid, offsets):
+    times = np.asarray(record["times_s"])
 
     def evaluate_block(offsets):
         at = np.clip(grid + offsets[:, None], times[0], times[-1])
@@ -135,7 +130,18 @@ def _offset_range(record, grid, bounds):
             return np.asarray(samples[key]).reshape(at.shape).mean(axis=1)
         return means("indicated_strain"), means("strain")
 
-    values, inputs = evaluate(cuts)
+    # A wide search on a long record may have many more breaks than
+    # triggers. Avoid materializing all shifted trigger trains together.
+    size = max(1, 65536//len(grid))
+    blocks = [evaluate_block(offsets[i:i+size]) for i in range(0, len(offsets), size)]
+    return tuple(np.concatenate(parts) for parts in zip(*blocks))
+
+
+def _offset_range(record, grid, bounds):
+    """Extrema of a sampled mean under one common trigger shift per gauge."""
+    cuts = _breaks(record, grid, bounds)
+    tau = record.get("readout", {}).get("tau_s")
+    values, inputs = _shifted(record, grid, cuts)
     if tau:
         # The shifted mean obeys the same one-pole equation as each sample.
         # Its derivative is constant plus a single decaying exponential.
@@ -150,13 +156,64 @@ def _offset_range(record, grid, bounds):
             turns = cuts[crossing]+tau*np.log1p(-gap[crossing]/slope/tau)
             turns = np.clip(turns, cuts[crossing], cuts[crossing+1])
             if turns.size:
-                values = np.r_[values, evaluate(turns)[0]]
+                values = np.r_[values, _shifted(record, grid, turns)[0]]
             cuts = np.r_[cuts, turns]
     return {key: dict(offset_s=float(cuts[i]), indicated_strain=float(values[i]))
             for key, i in (("min", values.argmin()), ("max", values.argmax()))}
 
 
-def _compare(readings, *, reference, sensor):
+def _shared_range(a, b, bounds):
+    """Extrema when both trigger trains move by the same number of seconds."""
+    from math import exp, log
+    from scipy.optimize import brentq
+
+    grids = [np.asarray(r["samples"]["times_s"]) for r in (a,b)]
+    bounds = np.asarray(bounds)
+    if (bounds.shape != (2,) or bounds.dtype.kind not in "iuf" or not np.isfinite(bounds).all()
+            or not bounds[0] <= 0 <= bounds[1] or any(
+                t[0]+bounds[0] < r["window_s"][0] or t[-1]+bounds[1] > r["window_s"][1]
+                for r,t in zip((a,b), grids))):
+        raise ValueError("shared_offset_s must bracket zero and stay inside both shutters")
+    cuts = np.union1d(*[_breaks(r,t,bounds) for r,t in zip((a,b), grids)])
+    signals = [_shifted(r,t,cuts) for r,t in zip((a,b), grids)]
+    values = signals[1][0]-signals[0][0]
+    turns = []
+    for i, width in enumerate(np.diff(cuts)):
+        # The derivative is constant plus up to two exponentials. Its own
+        # derivative has at most one isolated zero on each smooth piece.
+        constant, terms = 0., {}
+        for sign, record, (output, raw) in zip((-1,1), (a,b), signals):
+            slope = (raw[i+1]-raw[i])/width
+            constant += sign*slope
+            tau = record.get("readout", {}).get("tau_s")
+            if tau:
+                amplitude = (raw[i]-output[i])/tau-slope
+                terms[tau] = terms.get(tau, 0.)+sign*amplitude
+
+        def derivative(x):
+            return constant+sum(c*exp(-x/tau) for tau,c in terms.items())
+
+        split = [0., width]
+        if len(terms) == 2:
+            (ta, ca), (tb, cb) = sorted(terms.items())
+            if ca and cb and (ca > 0) != (cb > 0):
+                ratio = log(abs(ca))-log(ta)-log(abs(cb))+log(tb)
+                zero = ratio*ta*(tb/(tb-ta))
+                if 0 < zero < width:
+                    split.insert(1, zero)
+                    turns.append(cuts[i]+zero)
+        for left, right in zip(split, split[1:]):
+            if (derivative(left) > 0) != (derivative(right) > 0):
+                turns.append(cuts[i]+brentq(derivative, left, right, xtol=max(1e-14*width, 5e-324)))
+    if turns:
+        extra = np.asarray(turns)
+        values = np.r_[values, _shifted(b, grids[1], extra)[0]-_shifted(a, grids[0], extra)[0]]
+        cuts = np.r_[cuts, extra]
+    return {key: dict(offset_s=float(cuts[i]), indicated_strain=float(values[i]))
+            for key, i in (("min", values.argmin()), ("max", values.argmax()))}
+
+
+def _compare(readings, *, reference, sensor, shared_offset_s=None):
     if reference not in readings or sensor not in readings or reference == sensor:
         raise ValueError("choose two distinct named gauges")
     a, b = readings[reference], readings[sensor]
@@ -199,6 +256,10 @@ def _compare(readings, *, reference, sensor):
             row["sampled"]["independent_offset_range"] = {
                 key: extreme(second, key)-extreme(first, other)
                 for key, other in (("min", "max"), ("max", "min"))}
+    if shared_offset_s is not None:
+        if "sampled" not in row:
+            raise ValueError("shared_offset_s requires both trigger trains")
+        row["sampled"]["shared_offset_range"] = _shared_range(a, b, shared_offset_s)
     if any(r.get("pose", {}).get("status") != "ok" for r in (a,b)):
         return dict(row, pose=None)
     ref, probe = a["pose"], b["pose"]

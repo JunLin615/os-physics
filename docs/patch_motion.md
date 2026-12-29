@@ -714,3 +714,26 @@ fixing the reference, so the two decompositions differ for unequal lags.
 128 步插值历程得到 41.67448 至 83.06565 微应变，未计模态与插值误差。
 命令行 timing_effect 以第二表网格同步第一表，算例 timing 则固定第一表
 移动第二表，异带宽时两种分解会有差异。
+
+### One shared trigger clock / 共用触发时钟
+
+```sh
+python -m benchmarks.base_band --emit 3 --offset-s .001 | os-physics --analysis base_gauges - --fields pairs/diagonal/sampled/shared_offset_range
+```
+
+Put `shared_offset_s` on the pair to slide both trigger trains together.
+The interval must include zero and respect both shutters. This is a
+separate scenario from the individual tolerances above. With ±1 ms the
+range narrows to 62.36288–62.38121 microstrain. The maximum occurs at
++0.61769 ms. Between shifted history knots the derivative of the
+difference is a constant plus up to two decaying exponentials. Split
+at its possible turning point before finding its roots. This retains
+two extrema even if the derivative has equal signs at both endpoints.
+The results apply to the interpolated signal, subject to floating point
+precision. The clock rate is fixed.
+
+配对参数 shared_offset_s 让两组触发整体同移。区间须含零且不越过任一
+曝光窗。与单表公差分别计算，不叠加。共用 ±1 毫秒时，示值差收窄到
+62.36288 至 62.38121 微应变，最大值在 +0.61769 毫秒。相邻移位节点
+之间，差值导数为常数加至多两项衰减指数。在导数可能转向处拆段求根，
+以免端点同号漏掉两个极值。仅针对插值信号，受浮点精度限制，未计钟速变化。
