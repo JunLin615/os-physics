@@ -301,3 +301,29 @@ and constant materials. Two levels do not establish spatial convergence.
 −0.002813 nrad。20 nrad 交点仅把两向网格变化相加会漏掉 +10.78 微开尔文。
 本例等量平移两温度可自由均匀热胀，底面法向位移和倾角增量为零，交点随浴温
 等量移动。这依赖支承和常物性，两档网格不足以证明收敛。
+
+### Common temperature shift / 共同温移
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.fixture_expansion`.
+In the independent Q2 fixture let θ = T − 300 K and integrate the local
+expansion coefficient to obtain free strain 2×10⁻⁵ θ + β θ²/2 in each
+direction (θ in K). `alpha_slope_per_K2` sets β. With stiffness fixed,
+solve adjoints for normal motion, tilt and pad reaction. Four Gauss
+points per volume axis integrate the squared Q2 temperature times the
+adjoint divergence. Update these contributions inside each contact solve.
+The uncut tangent includes the quadratic derivative.
+
+A synthetic β = 2×10⁻⁸ K⁻² makes the signed 20 nrad crossing move by
+1 K minus 1.0784 mK for a 1 K bath rise on the plane 2, four-layer grid
+at 17.21 nm. With β = 0 the crossing moves by 1 K. Without contact,
+shifting the temperature field by d adds only uniform free strain and
+βdθ, providing a separate linear tilt check. Conductivity and elastic
+moduli stay constant. No material calibration or global uniqueness test.
+
+独立 Q2 夹具按局部温度积分线性膨胀系数，自由应变为 2×10⁻⁵ θ + β θ²/2，
+θ 为相对 300 K 的温差。保持刚度不变，用法向位移、倾角与支承反力的伴随解，
+体内各轴四点高斯积分温差平方乘伴随散度，接触迭代内更新。未切分切线包含二次项。
+面内倍数 2、厚向四层、间隙 17.21 nm，假设 β 为 2×10⁻⁸ K⁻²，浴温升 1 K 时
+有符号 20 nrad 交点比等量移动少 1.0784 mK，常膨胀系数时等量移动。无接触时
+共同温移 d 仅增加均匀自由应变和 βdθ，可单独核查倾角。导热率及弹性模量恒定，
+未标定材料或验证全局唯一性。
