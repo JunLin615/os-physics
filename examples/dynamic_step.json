@@ -1,0 +1,12 @@
+{
+  "kind": "dynamic",
+  "metadata": {"source": "synthetic axial oscillator under a force step"},
+  "nodes_m": [[0,0],[1,0]],
+  "elements": [
+    {"nodes":[0,1], "E_Pa":1000000, "area_m2":0.001, "I_m4":1e-7, "rho_kg_m3":3000}
+  ],
+  "fixed": [0,1,2,4,5],
+  "loads": [[0,0,0],[0.1,0,0]],
+  "mass_damping_per_s": 1,
+  "time_s": [0,0.005,0.01,0.015,0.02,0.025]
+}

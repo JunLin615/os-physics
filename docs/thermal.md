@@ -30,7 +30,48 @@ The sink extracts 6 W. All example data are synthetic.
 temperature_K and flows describe the final state. link_W is positive i to j,
 environment_W positive to surroundings and sink_W positive into thermostats.
 history_K includes the initial state followed by each transient state.
-iterations counts dense Newton updates per solve. residual_W is the worst
+iterations counts sparse Newton updates per solve. residual_W is the worst
 absolute free-node imbalance across converged steps, including storage.
 Use small networks. Very stiff, poorly scaled or strongly nonlinear cases
 may fail. Refine the spatial network separately to assess lumping error.
+
+## Cartesian finite volumes
+
+Run `os-physics examples/thermal-grid.json --fields temperature_K,residual_W`.
+The synthetic slab gives two rows of 301, 303, 305 and 307 K. The input heat
+flux of 1000 W/m² over 0.0001 m² supplies 0.1 W. Check the sum of environment_W
+for the opposite face heat rejection.
+
+Within grid specify shape [nx, ny, nz], spacing_m [dx, dy, dz] and k_W_mK.
+Each conductivity, optional generation_W_m3 and transient capacity_J_m3K can
+be scalar or flat per-cell data in index order x + nx × (y + ny × z).
+Cell centers are returned under grid.centers_m in the named right-handed
+Cartesian frame, with origin_m at the minimum corner (default zero).
+Internal links use series half-cell resistances, assuming perfect interfaces.
+Specify one boundary per whole face in faces (x-, x+, y-, y+, z-, z+).
+Use temperature_K, inward flux_W_m2, or h_W_m2K with ambient_K. Unspecified
+faces are insulated. Temperature and film boundaries include the half-cell
+resistance and contribute to environment_W. Additional top-level nodal data
+act directly on centers. power_W output sums generation, imposed face fluxes
+and extra nodal power. link_nodes gives endpoint pairs for link_W.
+Use mesh refinement to check center temperatures. The uniformly heated slab
+test against a quadratic profile shows fourfold error reduction on halving
+cell size. This result concerns that test only.
+
+## 热网络与三维规则网格
+
+运行 `os-physics examples/thermal.json examples/thermal-grid.json --fields temperature_K`。
+这些合成算例分别检验串联热阻与一维热流。节点从 0 编号，power_W 表示输入功率，
+links 每行给两端编号与热导 W/K，可追加热导斜率 W/K² 和参考温度 K，
+按端点平均温度线性修正。fixed_K 指定恒温节点。convection 给节点、对流系数乘
+面积 W/K 和环境温度 K。radiation 给节点、发射率、面积 m² 和大黑腔环境温度 K。
+瞬态另给初值 initial_K、热容 capacity_J_K 和从零递增的 times_s。每段时间采用一步
+后向欧拉，history_K 保存各时刻结果。建议将时间步减半检查误差。
+
+grid 内 shape 和 spacing_m 分别指定三向格数和步长。origin_m 为最小角点，
+frame 为右手坐标系名称。单元中心 centers_m 以 x 最快、z 最慢排列。热导率 k_W_mK、
+体热源 generation_W_m3 和体积热容 capacity_J_m3K 可以为常数或按此顺序给出。
+内部界面按两个半单元热阻串联，假定理想接触。faces 内可给 x- 等整面设置
+恒温、向内热流密度或对流换热，默认绝热。外部散热见 environment_W，
+恒温节点散热见 sink_W，均向外为正。另给的节点功率会与体热源和表面热流相加。
+峰值平衡残差 residual_W 仅反映迭代收敛，应另做网格加密检查。

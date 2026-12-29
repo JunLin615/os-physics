@@ -1,5 +1,7 @@
 """Small lumped thermal networks. SI units, heat positive into nodes."""
 import numpy as np
+from scipy.sparse import coo_matrix
+from scipy.sparse.linalg import spsolve
 
 SIGMA = 5.670374419e-8  # Stefan-Boltzmann constant, W/(m² K⁴)
 
@@ -11,9 +13,82 @@ def _vector(values, n, name):
     return a
 
 
-def solve(*, power_W, links=(), fixed_K=None, convection=(), radiation=(),
+def _grid(*, shape, spacing_m, k_W_mK, generation_W_m3=0., faces=None,
+          origin_m=(0., 0., 0.), frame="local", capacity_J_m3K=None):
+    """Build a Cartesian finite-volume network, indexing x fastest."""
+    if len(shape) != 3 or any(type(i) is not int or i < 1 for i in shape):
+        raise ValueError("shape requires three positive integers")
+    if not isinstance(frame, str) or not frame.strip():
+        raise ValueError("frame requires a coordinate system name")
+    d = _vector(spacing_m, 3, "spacing_m")
+    origin = _vector(origin_m, 3, "origin_m")
+    if min(d) <= 0:
+        raise ValueError("spacing_m must be positive")
+    volume = np.prod(d)
+    nx, ny, nz = shape
+    n = nx * ny * nz
+
+    def field(values, name):
+        return _vector([values] * n if np.isscalar(values) else values, n, name)
+
+    k = field(k_W_mK, "k_W_mK")
+    if min(k) <= 0:
+        raise ValueError("conductivity must be positive")
+    cap = None
+    if capacity_J_m3K is not None:
+        cap = volume * field(capacity_J_m3K, "capacity_J_m3K")
+    power = volume * field(generation_W_m3, "generation_W_m3")
+    links, baths = [], []
+    cells = np.arange(n).reshape(shape, order="F")
+    ijk = np.array(np.unravel_index(np.arange(n), shape, order="F")).T
+    centers = origin + (ijk + 0.5) * d
+    faces = dict(faces or {})
+    for axis, letter in enumerate("xyz"):
+        area = volume / d[axis]
+        half_r = d[axis] / (2 * area * k)
+        planes = np.moveaxis(cells, axis, 0)
+        for i, j in zip(planes[:-1].flat, planes[1:].flat):
+            links.append([int(i), int(j), 1 / (half_r[i] + half_r[j])])
+        for side, plane in [("-", planes[0]), ("+", planes[-1])]:
+            bc = faces.pop(letter + side, {})
+            for i in plane.flat:
+                if not bc:
+                    continue
+                if set(bc) == {"flux_W_m2"}:
+                    power[i] += area * bc["flux_W_m2"]
+                elif set(bc) == {"temperature_K"}:
+                    baths.append([int(i), 1 / half_r[i], bc["temperature_K"]])
+                elif set(bc) == {"h_W_m2K", "ambient_K"}:
+                    h = bc["h_W_m2K"]
+                    if not np.isfinite(h) or h <= 0:
+                        raise ValueError("h_W_m2K must be positive")
+                    baths.append([int(i), 1 / (half_r[i] + 1 / (area * h)), bc["ambient_K"]])
+                else:
+                    raise ValueError("choose face flux_W_m2, temperature_K or h_W_m2K with ambient_K")
+    if faces:
+        raise ValueError(f"unknown faces {list(faces)}, choose x-, x+, y-, y+, z- or z+")
+    geometry = dict(centers_m=centers.tolist(), frame=frame, shape=list(shape),
+                    spacing_m=d.tolist(), origin_m=origin.tolist())
+    return power, links, baths, cap, geometry
+
+
+def solve(*, power_W=None, grid=None, links=(), fixed_K=None, convection=(), radiation=(),
           times_s=None, initial_K=None, capacity_J_K=None):
     """Solve a steady network or take backward Euler steps at the given times."""
+    geometry = {}
+    if grid is not None:
+        p, edges, baths, cap, geometry = _grid(**grid)
+        if power_W is not None:
+            p += _vector(power_W, len(p), "power_W")
+        power_W = p
+        links = [*edges, *links]
+        convection = [*baths, *convection]
+        if cap is not None:
+            if capacity_J_K is not None:
+                raise ValueError("choose grid or nodal heat capacities")
+            capacity_J_K = cap
+    if power_W is None:
+        raise ValueError("provide grid or power_W")
     n = len(power_W)
     power = _vector(power_W, n, "power_W")
 
@@ -95,7 +170,9 @@ def solve(*, power_W, links=(), fixed_K=None, convection=(), radiation=(),
     def evaluate(t, previous, storage):
         loss = h * t + rad * t**4 - ambient
         residual = loss + storage * (t - previous) - power
-        jac = np.diag(h + 4 * rad * t**3 + storage)
+        rows = list(range(n))
+        cols = rows.copy()
+        entries = (h + 4 * rad * t**3 + storage).tolist()
         flows = []
         for i, j, g, slope, ref in edges:
             conductance = g + slope * ((t[i] + t[j]) / 2 - ref)
@@ -107,10 +184,11 @@ def solve(*, power_W, links=(), fixed_K=None, convection=(), radiation=(),
             residual[i] += q
             residual[j] -= q
             derivative = slope * delta / 2
-            jac[i, i] += conductance + derivative
-            jac[j, i] -= conductance + derivative
-            jac[i, j] += derivative - conductance
-            jac[j, j] -= derivative - conductance
+            rows.extend((i, j, i, j))
+            cols.extend((i, i, j, j))
+            a, b = conductance + derivative, derivative - conductance
+            entries.extend((a, -a, b, -b))
+        jac = coo_matrix((entries, (rows, cols)), shape=(n, n)).tocsr()
         return residual, jac, loss, flows
 
     counts = []
@@ -121,10 +199,13 @@ def solve(*, power_W, links=(), fixed_K=None, convection=(), radiation=(),
         for iteration in range(60):
             residual, jac, loss, flows = evaluate(temp, previous, storage)
             error = float(np.max(np.abs(residual[free]), initial=0.))
-            if error <= 1e-10 + 1e-10 * np.max(np.abs(power[free]), initial=0.):
+            # A very small heat input may still cause a large temperature
+            # change through a highly insulating path. Always apply it once.
+            tolerance = 1e-10 * (1 + np.abs(power[free]))
+            if error == 0 or (iteration and np.all(np.abs(residual[free]) <= tolerance)):
                 break
             try:
-                change = np.linalg.solve(jac[free][:, free], -residual[free])
+                change = spsolve(jac[free][:, free], -residual[free])
             except np.linalg.LinAlgError as exc:
                 raise ValueError("singular thermal system, check links and sinks") from exc
             temp[free] += change
@@ -142,4 +223,7 @@ def solve(*, power_W, links=(), fixed_K=None, convection=(), radiation=(),
                   environment_W=loss.tolist(), residual_W=peak, iterations=counts)
     if transient:
         result.update(times_s=times.tolist(), history_K=history)
+    if geometry:
+        result.update(grid=geometry, power_W=power.tolist(),
+                      link_nodes=[[i, j] for i, j, *_ in edges])
     return result
