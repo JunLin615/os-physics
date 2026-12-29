@@ -717,6 +717,10 @@ training covariance. Holdout rows remain excluded. Each solved trial
 reports estimates in parameter order and the change in training χ² from
 the unrestricted fit. A negative change deserves investigation for a
 missed minimum. An unresolved trial gives its reason and carries no score.
+If the unrestricted fit is rank deficient and its profile start fails,
+retry once from the initial free parameters, keeping the trial value fixed.
+`warm_start_error` preserves the first failure and `retry_from_initial`
+marks the retry. Evaluations count the successful fit only.
 Check multiple starting points. A grid of local optima alone supplies
 neither a confidence threshold nor bounds between samples.
 
@@ -735,6 +739,9 @@ coexist with a poorly constrained high-conductivity tail. No hardware data.
 可选 profiles 按参数名给物理单位候选列表。逐次固定一个参数，从原最优值
 起重新拟合其余参数，沿用训练协方差，排除留出数据。成功时给全参数和训练
 χ² 增量，负增量提示原解可能错过更低目标。未解项保留原因，不给分数。
+若原拟合秩亏且以其结果为起点的剖面拟合失败，保持候选值不变，
+用自由参数原始初值重试一次。warm_start_error 保留首次失败原因，
+retry_from_initial 标明重试，次数仅计成功拟合。
 请改变初值检查，离散局部最优表无法自行给出置信阈值或采样点间界限。
 
 合成 1 cm 立方体两端测温独立误差 0.1 K，穿过截面的功率误差 0.2 mW，
