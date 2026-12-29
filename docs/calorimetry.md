@@ -172,3 +172,38 @@ ramp with 32 sign combinations checks the joint covariance independently.
 并传播现场误差，计及流量、探头样本和标定时间常数的乘积。使用各标定局部
 协方差，要求标定与现场记录独立。示例合计标准差 0.481225 J，另以 32 组
 符号组合独立检验，未实测。
+
+## Clock offsets and drift / 时钟偏移与漂移
+
+```sh
+python benchmarks/calorimeter_clock.py | os-physics --analysis calorimetry - --fields total_J,clock_study/total_mean_J,clock_study/total_std_J,clock_study/clock_covariance_J2
+```
+
+Supply clock_study with source and samples of known joint probability.
+Each sample has a positive probability and clocks mapping any subset of
+inlet, outlet and rate to corrections of the already calibrated times t.
+
+    t_new = t + offset_s + (t − pivot_s) × drift_ppm × 1e−6
+
+Omitted corrections default to zero. All probabilities sum to one.
+The boundaries stay fixed. For every sample check coverage and gaps
+again, rebuild the union of knots, and evaluate probe corrections and
+field uncertainties. A failed sample raises an indexed error. Keep
+padding at both ends of the raw logs. Calibration runs use a separate
+reference clock. Assume field noise and fit parameters independent of
+the clock settings. Top-level results use the nominal clocks.
+
+clock_covariance_J2 describes the variation between conditional energy
+means. within_covariance_J2 averages conditional covariance over clock
+samples. Their sum includes timing, field and calibration contributions.
+In the synthetic example, the outlet has offsets of −50, 0 and +50 ms
+and shares drift with the flowmeter. Within 0.1–1.9 s, the nominal
+11.772 J becomes 11.772018 J on average with total standard deviation
+0.504791 J. No timing record was measured.
+
+按联合概率给出各通道在已校准时间上的附加偏移、漂移和基准时刻，未给出
+的修正为零。积分边界固定，每个样本重新检查覆盖和间隔，重建插值节点并
+重算探头修正及不确定度。原始记录两端应留余量，异常样本直接报序号。
+独立标定试验使用参考时钟。总协方差为条件均值的时钟协方差加条件协方差
+加权平均。合成例出口与流量计共用漂移，出口另有 ±50 ms 偏移，积分窗口
+0.1–1.9 s，合计标准差 0.504791 J。未实测。
