@@ -41,6 +41,7 @@ def _methods():
                "probe_resets": probe_resets.solve,
                "area_history": area_response.history,
                "patch_motion": patch_motion.solve,
+               "patch_array": patch_motion.array_history,
                "coherent_exposure": exposure_sampling.coherent,
                "electrothermal": electrothermal.solve,
                "exchanger": exchanger.solve,

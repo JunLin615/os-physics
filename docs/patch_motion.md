@@ -115,3 +115,22 @@ without occurrence probabilities.
 −297.03 nrad，末时残差分别为 0.122 和 0.041 nm。利用横向截条质心随 x
 线性变化，另作一维积分对照。右移 1 mm 则漏覆 0.125 mm²，两种读数均不输出。
 仅指定位置扰动，未赋予概率。
+
+## Separate planes and clocks / 异面异步曝光
+
+Run `os-physics --analysis patch_array studies/patch_array.json --fields sensors/side/relative,sensors/side/simultaneous`.
+Supply one reference and named sensors. Each patch faces its own coplanar
+surface, all in the same undeformed xyz frame and common time origin.
+Each record has its own knots and boxcar. Transport the reference small
+rotation to each weighted centroid before subtracting exposure means.
+`relative` uses the actual shutters. `simultaneous` substitutes the sensor
+window on the reference history, or is null outside its time span.
+Incomplete patches retain coverage and suppress affected comparisons.
+Optional frequency audits are per record and its own shutter.
+
+合成共同刚体运动为每秒沿 x 平移 1 nm、绕 y 转动 3 nrad。
+侧面重心 (1,1/3,1/3) m 的速度为 (2,0,−3) nm/s。
+两窗中心相差半秒，异步相对量为 (1,0,−1.5) nm，转角差为
+(0,1.5,0) nrad，同窗对照为零。所有平面使用统一未变形坐标系和时钟原点，
+各自给出采样时刻、曝光窗和反向共面测区。漏覆不作相对比较，基准记录
+不含测区曝光窗时不外推同窗值。逐窗频率检查不能恢复未知信号。

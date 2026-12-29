@@ -111,3 +111,53 @@ def solve(*, frame, surface, reference, sensor, times_s, displacement_m,
         from .exposure_sampling import audit
         result["sampling"] = audit(t, window, frequencies_Hz)
     return result
+
+
+def array_history(*, frame, reference, sensors, tolerance_m=1e-10, frequencies_Hz=None):
+    """Fit independently sampled planes and subtract a transported reference."""
+    from .exposure_sampling import audit
+
+    def read(surface, patch, times_s, window_s, displacement_m):
+        t, w, field = [np.asarray(v, float) for v in (times_s, window_s, displacement_m)]
+        if (t.ndim != 1 or len(t) < 2 or np.any(np.diff(t) <= 0)
+                or not np.isfinite(t).all() or w.shape != (2,)
+                or not t[0] <= w[0] < w[1] <= t[-1]
+                or field.shape != (len(t), len(surface["nodes_m"]), 3)
+                or not np.isfinite(field).all()):
+            raise ValueError("need finite histories and covered exposure on each plane")
+        row, fit = _fit(frame, surface, patch, field, tolerance_m)
+        row.update(times_s=t.tolist(), window_s=w.tolist())
+        if frequencies_Hz is not None:
+            row["sampling"] = audit(t, w, frequencies_Hz)
+        motion = None
+        if fit is not None:
+            motion = np.column_stack(fit[1:])
+            mean, _ = _statistics(t, w, motion)
+            row.update(mean_m=mean[:3], mean_rad=mean[3:])
+        return row, t, w, motion
+
+    if not isinstance(sensors, dict) or not sensors:
+        raise ValueError("need named sensors")
+    base, t, w, motion = read(**reference)
+    rows = {}
+    for name, sensor in sensors.items():
+        row, _, shutter, _ = read(**sensor)
+        rows[name] = row
+        row.update(relative=None, simultaneous=None)
+        if motion is None or row["status"] != "ok":
+            continue
+        arm = np.subtract(row["centroid_m"], base["centroid_m"])
+        transported = motion.copy()
+        transported[:, :3] += np.cross(motion[:, 3:], arm)
+
+        def compare(window):
+            mean, _ = _statistics(t, window, transported)
+            return dict(mean_m=np.subtract(row["mean_m"], mean[:3]).tolist(),
+                        mean_rad=np.subtract(row["mean_rad"], mean[3:]).tolist())
+
+        row["relative"] = compare(w)
+        if t[0] <= shutter[0] and shutter[1] <= t[-1]:
+            row["simultaneous"] = compare(shutter)
+        else:
+            row["simultaneous_status"] = "outside_reference_record"
+    return dict(frame=frame, reference=base, sensors=rows)
