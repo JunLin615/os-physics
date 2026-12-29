@@ -252,3 +252,62 @@ robustness and physical sensitivity remain unverified.
 0.2352, 0.3499)。使用真实中心恢复输入权重属于同实现回放。留出样本
 与训练共享动力学及离散，误差量级随网格明显变化。连续体收敛、抗噪性
 与实物灵敏度仍未验证。
+
+## Do the fitted weights transfer? / 拟合权重能迁移吗？
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.registration_area_transfer --levels 2 3 --steps 128
+python -m benchmarks.registration_area_transfer --levels 2 3 --steps 64
+```
+
+Keep the same positions, shifts, gates and corner gains as above. Generate
+one synthetic observation set using the finer grid with mass damping.
+Fit each grid and damping law to that **same** early, first-layout data.
+The nominal fit ignores the shift and the corrected fit uses it. Neither
+estimates the shift. Freeze the fitted gains before changing layouts,
+gates or returning to the reference dynamics.
+
+沿用上节位置、偏移、时窗和四角权重，以较细网格质量阻尼生成一组合成
+观测。各网格和阻尼模型都用这同一组第一位置早窗数据拟合。标称组
+忽略偏移，修正组直接采用已知偏移，两组均未反求偏移。更换测区、
+时窗或换回参照动力学时冻结拟合权重。
+
+In `signed_nrad`, start with the reference reading and change the grid
+and damping (`model`), then position (`placement`), then corner gains
+(`calibration`). These ordered increments sum to `total` for each
+sample. `transfer` keeps the fitted position assumption and gains but
+restores reference dynamics. `weights_only` restores the true position
+too. `max_abs_nrad` takes maxima separately, which need not add.
+
+从参照读数出发，依次替换网格与阻尼、位置、四角权重，三个有符号增量
+逐样本相加为总误差。迁移项恢复参照动力学，保留拟合采用的位置假设和
+权重。仅权重项再恢复真实位置。各项绝对最大值分开统计，不保证可加。
+
+Maximum absolute errors in nrad with corrected positions at 128 steps.
+The last two columns use both held-out layout and later gates.
+位置已修正，每周期 128 步，单位 nrad，末两列均换位置与时窗。
+
+| Grid / 网格 | Damping / 阻尼 | Train / 训练 | Total / 总误差 | Transfer / 迁移 |
+|---|---|---:|---:|---:|
+| 8×2×2 | Mass / 质量 | 0.000552 | 0.02698 | 0.02068 |
+| 8×2×2 | Solid / 实体刚度 | 0.01676 | 0.03841 | 0.14437 |
+| 12×3×3 | Mass / 质量 | 1.08e−19 | 3.57e−12 | 3.57e−12 |
+| 12×3×3 | Solid / 实体刚度 | 0.01619 | 0.03379 | 0.14437 |
+
+On the fine grid, solid damping puts all weight on the upper right
+corner. At 75 µs on the second layout, the translation error combines
++0.07049 nrad from dynamics and −0.08944 from calibration. The partial
+cancellation vanishes after transfer (−0.14437 nrad). The near-zero
+fine mass result is a replay control. Both laws use the same spatial
+formulation and time integrator. Neither represents measured damping.
+
+细网格实体刚度阻尼拟合将全部权重放到右上角。第二位置 75 µs 平动误差
+由动力学 +0.07049 nrad 与标定 −0.08944 nrad 部分抵消。迁移后抵消消失，
+误差为 −0.14437 nrad。细网格质量阻尼近零误差属于回放对照。各组共享
+空间离散方法和时间积分器，阻尼未经实测。
+
+Repeating the fine solid fit at 64 steps changes the joint transfer
+maximum by 2.73×10⁻⁷ nrad and selects the same corner. This compares
+two step counts only. 细网格实体刚度阻尼改用 64 步重拟合，仍选同一角，
+联合留出迁移误差最大值变化 2.73×10⁻⁷ nrad，仅比较两档步数。

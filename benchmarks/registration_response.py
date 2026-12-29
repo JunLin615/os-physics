@@ -68,17 +68,22 @@ def compare(values, gains):
     return dict(truth_nrad=truth.tolist(), fits=rows)
 
 
-def audit(n=2, steps=128, shift_mm=(.3, -.4), corners=(.1, .3, .4, .2)):
-    if type(n) is not int or n < 1:
-        raise ValueError("use a positive integer mesh level")
-    gains = normalized_corners(corners)
+def geometry(shift_mm):
     dx, dy = shift_mm
     nominal = np.array([[92., 118., 2., 28.], [86., 112., 3., 29.]])
     boxes = np.stack([nominal, nominal+[dx, dx, dy, dy]], axis=1)
     windows = np.vstack((gates([14., 34.], [12.], 2.), gates([53., 75.], [8.], 2.)))
+    return boxes, windows
+
+
+def audit(n=2, steps=128, shift_mm=(.3, -.4), corners=(.1, .3, .4, .2)):
+    if type(n) is not int or n < 1:
+        raise ValueError("use a positive integer mesh level")
+    gains = normalized_corners(corners)
+    boxes, windows = geometry(shift_mm)
     rate = 8192.
     m, k, solid, load, pairs = operators(n, boxes.reshape(-1, 4))
-    ref = (m, k, solid) if n == 2 else operators(2, nominal[:1])[:3]
+    ref = (m, k, solid) if n == 2 else operators(2, boxes[0, :1])[:3]
     model, _ = setup(32, 128)
     alpha, _ = match(ref[0], ref[1], ref[2]*model["stiffness_s"])
     readings = integrate(m, k, alpha*m, load, pairs, windows*rate, steps, rate)
