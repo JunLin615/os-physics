@@ -8,7 +8,9 @@ A beam monitor reports a change in pointing after warm-up. How much of that read
 
 OS Physics aims to predict how heat, loads, mounting conditions and vibration change the performance of an instrument. The goal is a local, headless engine that can solve a mechanical or thermal problem on its own and pass temperatures, motion and surface deformation to other engineering tools.
 
-This repository currently contains the design brief. The plans describe intended capabilities. There is no implementation or installable package yet.
+Install locally with Python 3.10+ and `python -m pip install .`. Build metadata uses the setuptools default placeholder pending owner release. Run `os-physics --list` for installed signatures, or `python -m os_physics examples/film.json`. Supply multiple paths for JSON lines, `-` for stdin and `--fields sag_m,curvature_per_m` for selected outputs. Errors go to stderr with exit 2. In Python call `os_physics.solve(json.load(file))`. Optional metadata travels with each result. Run `python -m unittest discover -s tests` from checkout.
+
+The synthetic film example solves a free thin laminate with perfect bonding, isotropic equibiaxial plane stress and small slopes. List layers bottom to top along +z. Positive intrinsic_Pa means tensile stress at zero strain, supplied independently from process data. Optional alpha_per_K times delta_K adds free strain. In-plane strain varies linearly through thickness to balance force and moment. Positive sag is edge height above center at radius_m. Edge effects, large deflections and process prediction are outside this model.
 
 ## Development
 
@@ -20,6 +22,6 @@ OS Physics 是面向智能体和工程软件的热学与结构力学仿真引擎
 
 例如，光束保持不动，监测器预热后却显示指向发生了变化。支架变形能解释多少偏移？更换安装方式又能改善多少？[中文开发计划](PLAN.zh-CN.md)说明如何把物理场计算与仪器读数联系起来。
 
-当前仓库仅含规划，尚无可安装的软件包。
+本地安装用 `python -m pip install .`，运行 `os-physics --list` 查询当前能力。示例均为合成数据。
 
 每位实施智能体可直接从 [AGENTS.md](AGENTS.md) 读取自主检验、自审、合并 PR 和管理 issue 的授权。两个项目的启动、分工和交接说明见[云端任务书](CLOUD.md)。正式发版需另行授权。
