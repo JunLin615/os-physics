@@ -230,3 +230,37 @@ slip and relaxation. The rigid root remains a shared assumption.
 有限刚度时自由度由 7776 增至 13608，存储项由 121 万增至 215 万。
 计时只含凝聚后稀疏求解。选型前需独立测量柔度与夹持范围。未含条带漏热、
 脱开、滑移和松弛，未验证根部固支，不能据此限定实物误差。
+
+## Tetrahedral foundations · 四面体弹性支承
+
+With the same read-only Photonics checkout and s=8 footprints, run
+
+```sh
+python benchmarks/foundation.py
+python benchmarks/foundation.py --emit 0.2 1.3e17 | os-physics - --fields structure/foundation_force_N,structure/foundation_energy_J,projection/mapped_W,pose/rotation,balance_W
+```
+
+Use [distributed springs](solid.md#elastic-foundations--分布弹性支承) on the
+z-mirrored 16 × 8 × 4 quadratic tetrahedral model. All 256 cells are
+covered, with 1.402383858 mW mapped, 5.96e−16 W thermal imbalance
+and 369.0167 K peak. Same bench coordinates and rigid root as above.
+The independent hexahedra use the 25 nm local x spacing above and
+coarser y spacing, with their own Q1 temperature solution.
+
+| k N/m³ | width µm | tet µrad | hex µrad | tet − hex µrad |
+|---:|---:|---:|---:|---:|
+| 1.3e17 | 0.1 | −6.907 | −7.383 | +0.477 |
+| 1.3e17 | 0.2 | −5.018 | −5.446 | +0.428 |
+| 1.3e18 | 0.1 | −4.236 | −4.740 | +0.504 |
+| 1.3e18 | 0.2 | −6.156 | −6.380 | +0.224 |
+
+Both methods favor the wider strip at the lower stiffness and the narrower
+one at the higher stiffness for absolute tilt. The gap depends on the
+fixture, so a constant bias correction would distort the comparison.
+The two stiffnesses do not locate a crossover or bound a design range.
+
+同一光源、坐标、根部固支和观测点，z 镜像二阶四面体用分布弹簧，
+256 格全覆盖，映射 1.402383858 mW，热平衡误差 5.96e−16 W。
+独立六面体根部 x 向更细、y 向更粗，另解温度场。两者均在弱支承下宽带的
+绝对倾角更小，强支承下窄带更小。差值随工装改变，不宜扣除固定偏差。
+两档刚度不足以确定交叉点或设计区间。

@@ -1,0 +1,45 @@
+import unittest
+import numpy as np
+from os_physics import solve
+from os_physics.solid import _foundation
+
+
+def block(order):
+    mesh = solve(dict(kind="mesh", frame="bench", shape=[1, 1, 1], size_m=[.01]*3))
+    return dict(kind="solid", frame="bench", nodes_m=mesh["nodes_m"],
+                tetrahedra=mesh["tetrahedra"], material_ids=[0]*6,
+                materials=[dict(E_Pa=1e9, nu=0.)], fixed=[], order=order,
+                foundations=[dict(faces=mesh["faces"]["z-"], stiffness_N_m3=1e11)],
+                tractions=[[face,[0,0,-1e5]] for face in mesh["faces"]["z+"]])
+
+
+class Foundation(unittest.TestCase):
+    def test_bar_and_support_in_series(self):
+        for order in (1, 2):
+            case = block(order)
+            result = solve(case)
+            expected = np.zeros((8,3))
+            expected[:,2] = -1e-6 - 1e-4*np.array(case["nodes_m"])[:,2]
+            np.testing.assert_allclose(result["displacement_m"], expected, atol=1e-17)
+            np.testing.assert_allclose(result["foundation_force_N"], [0,0,10], atol=1e-10)
+            self.assertAlmostEqual(result["foundation_energy_J"], 5e-6, places=14)
+
+    def test_quartic_moment(self):
+        from itertools import combinations
+        x = np.vstack((np.zeros(3), np.eye(3)))
+        edges = list(combinations(range(4),2))
+        patch = dict(faces=[[2,0,1]], stiffness_N_m3=1.)
+        K = _foundation(x, [[0,1,2,3]], edges, [patch], 30)
+        xyz = np.vstack((x, x[np.array(edges)].mean(axis=1)))
+        u = np.zeros_like(xyz)
+        u[:,2] = xyz[:,0]**2
+        self.assertAlmostEqual(u.ravel() @ (K @ u.ravel()), 1/30)
+
+    def test_invalid(self):
+        for faces,k in (([],1.), ([[1,2,20]],1.), ([[1,2,3]],0.)):
+            with self.assertRaises(ValueError):
+                solve(dict(block(1), foundations=[dict(faces=faces, stiffness_N_m3=k)]))
+        case = block(2)
+        case["foundations"] *= 2
+        with self.assertRaises(ValueError):
+            solve(case)
