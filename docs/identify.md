@@ -1806,3 +1806,26 @@ wrong branch. These are noiseless comparisons without coverage estimates.
 −0.646 和 −1.633 K 共偏，须另核合理性。20 秒留出的辅助减主探头示值差
 高估 0.163 K。改为恒定共偏时另一支训练加权平方和为 4.13。未抽样，
 未估覆盖率。
+
+### Bilateral mounting offset / 双向支座偏移
+
+```sh
+python -m benchmarks.pad_inference | os-physics --analysis identify - --fields estimates,rank,holdout
+python -m benchmarks.pad_inference --single | os-physics --analysis identify - --fields rank,holdout
+```
+
+Bind explicit `structure/stops/i/rest_m` in an assembly without a gap on
+that pad. Fit this signed offset in linear micrometre coordinates, supplying
+and reporting metres. Stiffness remains positive and logarithmic. The
+synthetic axial bar above uses the signed force (r − 0.24 µm/K × ΔT)
+divided by the combined normal compliance. One load leaves rank 1/2.
+Loads at +6 and +10 K recover −0.4 µm and 5×10¹² N/m³. The −6 K holdout
+predicts +343.396 N. With independent 1 N errors the extrapolation weights
+4 and −3 give 5 N parameter uncertainty, rising to √26 N for a new
+reading. This assumes known expansion and no force zero error.
+
+装配中没有间隙的双向支座可绑定显式 rest_m。输入和输出用米，内部以微米线性
+坐标拟合有符号偏移，刚度仍用正数对数坐标。合成杆仅一个载荷时秩 1/2，
+升温 6 和 10 K 两次观测恢复 −0.4 微米与 5×10¹² N/m³。降温 6 K 留出预测
++343.396 N，假设各次独立标准差 1 N，外推权重 4 和 −3 使参数贡献为 5 N，
+新示值合计 √26 N。假设热膨胀已知且测力零偏为零。

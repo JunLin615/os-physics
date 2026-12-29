@@ -168,10 +168,10 @@ def _bind(model, key):
                     or matrix[i][j] != matrix[j][i]):
                 raise ValueError("slope_Pa_K binding needs a symmetric numeric pair")
             return matrix[i], j, "Pa/K"
-        if re.fullmatch(r"structure/stops/(0|[1-9][0-9]*)/(gap_m|stiffness_N_m3)", key):
+        if re.fullmatch(r"structure/stops/(0|[1-9][0-9]*)/(gap_m|rest_m|stiffness_N_m3)", key):
             parent, field = key.rsplit("/",1)
             if _number(read(model,key)):
-                return read(model,parent),field,"m" if field == "gap_m" else "N/m³"
+                return read(model,parent),field,"m" if field in ("gap_m","rest_m") else "N/m³"
         if re.fullmatch(r"structure/foundations/(0|[1-9][0-9]*)/(normal|tangent|stiffness)_N_m3", key):
             parent, field = key.rsplit("/", 1)
             return read(model, parent), field, "N/m³"
@@ -445,7 +445,9 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
     step[zero] = 1e-6
     tare = np.array([roles[k][0] == "zero_N" for k in names])
     bias = np.array([roles[k][0] == "thermometer_bias_K" for k in names])
-    linear = zero | tare | bias | np.array([roles[k][1] == "rad" or k in slopes for k in names])
+    rest = np.array([roles[k][0] == "rest_m" for k in names])
+    step[rest] = 1e-6
+    linear = zero | tare | bias | rest | np.array([roles[k][1] == "rad" or k in slopes for k in names])
     poisson = np.array([roles[k][0] == "nu" for k in names])
     log = ~(linear | poisson)
     if np.any((start[poisson] <= -1) | (start[poisson] >= .5)):
@@ -579,6 +581,7 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
     coordinate = "mixed" if not log.all() else "log"
     if not log.all():
         diagnostics["fit_coordinates"] = [
+            "µm" if roles[k][0] == "rest_m" else
             "microstrain" if roles[k][0] == "zero_strain" else
             "K" if roles[k][0] == "thermometer_bias_K" else
             "N" if roles[k][0] == "zero_N" else
