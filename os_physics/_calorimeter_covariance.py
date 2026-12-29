@@ -13,7 +13,7 @@ def _weights(t, knots, sigma):
     return result
 
 
-def propagate(knots, index, channels, rate, rise, lags, *, source, inlet_sample_K=0,
+def _moments(knots, index, channels, rate, rise, lags, derivative_only, *, source, inlet_sample_K=0,
               outlet_sample_K=0, rate_sample_W_K=0, inlet_bias_K=0, outlet_bias_K=0,
               bias_correlation=0, rate_bias_W_K=0, rate_relative_gain=0):
     if not isinstance(source,str) or not source.strip():
@@ -30,6 +30,8 @@ def propagate(knots, index, channels, rate, rise, lags, *, source, inlet_sample_
     a = _weights(channels["inlet"][0],knots,-inlet_sample_K)
     b = _weights(channels["outlet"][0],knots,outlet_sample_K)
     temp = hstack([a,b,csr_matrix(offset*ones)],format="csr")
+    if derivative_only:
+        temp = csr_matrix(temp.shape)
     # Segmentwise constant corrections at both endpoints. Constant offsets
     # pass through the derivative with zero contribution.
     derivative = hstack([lags[0]*(a[1:]-a[:-1]),lags[1]*(b[1:]-b[:-1]),
@@ -62,6 +64,33 @@ def propagate(knots, index, channels, rate, rise, lags, *, source, inlet_sample_
     cols = [keys.setdefault(pair,len(keys)) for pair in ids]
     pairs = csr_matrix((values,(owners,cols)),shape=(len(index)-1,len(keys)))
     product = (pairs@pairs.T).toarray()
-    covariance = linear+product
-    return dict(source=source,covariance_J2=covariance.tolist(),product_covariance_J2=product.tolist(),
-                std_J=np.sqrt(covariance.diagonal()).tolist(),total_std_J=float(np.sqrt(max(0,covariance.sum()))))
+    return linear+product, product
+
+
+def _summary(covariance):
+    return dict(covariance_J2=covariance.tolist(),std_J=np.sqrt(covariance.diagonal()).tolist(),
+                total_std_J=float(np.sqrt(max(0,covariance.sum()))))
+
+
+def propagate(knots, index, channels, rate, rise, lags, **assumptions):
+    covariance, product = _moments(knots,index,channels,rate,rise,lags,False,**assumptions)
+    return dict(source=assumptions["source"],product_covariance_J2=product.tolist(),
+                **_summary(covariance))
+
+
+def joint(knots, index, channels, rate, fits, field_cov, calibration_cov, assumptions):
+    """Add variance of the random calibration sensitivities over field errors."""
+    interaction = np.zeros_like(calibration_cov)
+    for name, fit in fits.items():
+        # Independent standardized calibration coordinates. In each direction
+        # the integrand is G * sign * (-db + dtau * dT/dt).
+        for db, dtau in np.linalg.cholesky(fit["covariance"]).T:
+            if name == "inlet":
+                shift, lags = db, (dtau, 0.)
+            else:
+                shift, lags = -db, (0., dtau)
+            part, _ = _moments(knots,index,channels,rate,np.full_like(knots,shift),
+                               lags,True,**assumptions)
+            interaction += part
+    total = field_cov+calibration_cov+interaction
+    return dict(interaction_covariance_J2=interaction.tolist(),**_summary(total))

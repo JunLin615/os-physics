@@ -96,6 +96,10 @@ def solve(*, inlet, outlet, rate, times_s, model=None, stream_index=0, uncertain
             cov += sensitivity@calibration["covariance"]@sensitivity.T
         report["calibration"] = dict(fits=fits,covariance_J2=cov.tolist(),
                                      total_std_J=float(np.sqrt(max(0,cov.sum()))))
+        if uncertainty is not None:
+            from ._calorimeter_covariance import joint
+            field_cov = np.asarray(report["uncertainty"]["covariance_J2"])
+            report["joint_uncertainty"] = joint(knots,index,values,g,fits,field_cov,cov,uncertainty)
     if model is not None:
         if (model.get("kind")!="thermal" or not np.array_equal(model.get("times_s"),edges)
                 or type(stream_index) is not int or not 0 <= stream_index < len(model.get("coolant_streams",[]))):

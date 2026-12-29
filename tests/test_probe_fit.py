@@ -37,3 +37,34 @@ class Probe(unittest.TestCase):
         self.case["outlet"]["response_s"] = 1.
         with self.assertRaisesRegex(ValueError,"choose"):
             solve(**self.case)
+
+    def test_joint_signs(self):
+        from itertools import product
+        # Evaluate energy directly at 32 sign combinations of outlet bias,
+        # lag, a common gain and two probe endpoint perturbations below.
+        self.case["uncertainty"] = dict(source="synthetic",rate_relative_gain=.03,outlet_sample_K=.1)
+        self.case["outlet"]["csv_text"] = "tick,K\n1,293.15\n3,297.15"
+        result = solve(**self.case)
+        fit = result["calibration"]["fits"]["outlet"]
+        root = np.linalg.cholesky(fit["covariance"])
+        draws = []
+        for u,v,g,a,b in product((-1,1),repeat=5):
+            bias,tau = np.array([fit["bias_K"],fit["response_s"]])+root@[u,v]
+            # Perturbed outlet rise is offset + slope*t.
+            slope = 2+.05*(b-a)
+            offset = .1*a-bias+tau*slope
+            t = np.array([0.,1.,2.])
+            primitive = (1+.03*g)*(offset*t+(offset+slope)*t**2/2+slope*t**3/3)
+            draws.append(np.diff(primitive))
+        joint = result["joint_uncertainty"]
+        np.testing.assert_allclose(joint["covariance_J2"],np.cov(draws,rowvar=False,bias=True),
+                                   atol=1e-13,rtol=1e-11)
+        self.assertGreater(joint["interaction_covariance_J2"][0][0],0)
+
+    def test_independent_fits(self):
+        self.case["probe_calibration"]["inlet"] = self.step
+        self.case["uncertainty"] = dict(source="synthetic",rate_relative_gain=.1)
+        result = solve(**self.case)
+        joint = result["joint_uncertainty"]
+        expected = np.array(result["calibration"]["covariance_J2"])*.01
+        np.testing.assert_allclose(joint["interaction_covariance_J2"],expected)

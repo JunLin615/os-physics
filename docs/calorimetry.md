@@ -130,8 +130,7 @@ Fit covariance order is bias (K), response (s). calibration.covariance_J2
 propagates the local covariance including its off-diagonal, conditional
 on nominal field readings and independent calibration runs. This is
 separate from uncertainty, which holds fit parameters fixed. Do not
-double-count bias. No joint product uncertainty with field errors is
-reported.
+double-count bias. See the combined uncertainty below.
 
 The synthetic 10 K step recovers 0.2 K and 0.5 s. The final point
 deliberately shifted by +0.4 K is held out. The resulting energy is
@@ -141,7 +140,35 @@ deliberately shifted by +0.4 K is held out. The resulting energy is
 常数。假定已知温浴在零时刻跳变，初始已平衡。输入转换后的开尔文读数、
 独立标准差、响应时间正上下界、来源，可按零基序号留出样本。拟合常值温偏
 和时间常数对数，碰界或秩不足时拒绝。校准后先减温偏再补偿响应。协方差
-顺序为温偏 K 和时间常数 s，保留交叉项。标定与现场日志的不确定度分开
-报告，未计算二者乘积，勿重复计入温偏。合成 10 K 温浴恢复 0.2 K、0.5 s，
+顺序为温偏 K 和时间常数 s，保留交叉项。标定与现场日志的不确定度均单独
+报告，合并值见下文，勿重复计入温偏。合成 10 K 温浴恢复 0.2 K、0.5 s，
 人为增加 0.4 K 的末点只作留出检验。总量 12.53333 J，单独标定不确定度
 0.10286 J。无实测，不包含参考温浴或时钟误差。
+
+### Joint uncertainty / 合并不确定度
+
+```sh
+python benchmarks/probe_fit.py | os-physics --analysis calorimetry - --fields joint_uncertainty
+```
+
+With both field uncertainty and independent bath calibrations, read
+joint_uncertainty for the combined covariance. In addition to the two
+conditional contributions, it includes interaction_covariance_J2.
+For each independent column (db, dτ) of the fit covariance factor, the
+outlet energy sensitivity integrates G × (−db + dτ dT/dt). Reverse
+the sign for the inlet. Propagate field noise through each sensitivity
+and sum their covariance matrices. This includes products involving
+rate noise, probe sample noise and fitted response time. It assumes
+zero-mean independent calibration and field error groups and uses the
+local covariance of each bath fit. Reusing the same data to fit and
+evaluate breaks independence.
+
+The example gives a total standard deviation of 0.481225 J. The sum
+of all interaction covariance entries is 1.09569e−5 J². An analytic
+ramp with 32 sign combinations checks the joint covariance independently.
+
+同时给现场误差与独立温浴标定时，joint_uncertainty 在两项条件协方差之上
+另含交互项。按标定协方差分解的每个方向，计算流量乘以温偏、响应修正灵敏度
+并传播现场误差，计及流量、探头样本和标定时间常数的乘积。使用各标定局部
+协方差，要求标定与现场记录独立。示例合计标准差 0.481225 J，另以 32 组
+符号组合独立检验，未实测。
