@@ -275,3 +275,20 @@ at 20 nrad. The limit remains unresolved.
 | Which field changes tilt? / 哪种场改变倾角？ | [Bidirectional transfer · 双向传递](docs/fixture_transfer.md) · `python -m benchmarks.fixture_transfer --plane 2 --layers 2` |
 | Can eight meter checks miss a change? / 八个表读数仍会漏检吗？ | [Withheld bath · 整浴留出](docs/tank_law.md) · `python -m benchmarks.tank_law` |
 | Where does a missed implicit root lead? / 漏掉的隐式根如何延续？ | [Substeps · 子步](docs/shoe_tree.md) · `python -m benchmarks.shoe_tree` and `python -m benchmarks.shoe_continuation` |
+
+## From loads to two gauges / 从载荷到两个测区
+
+Run after installing this checkout. The synthetic 10 mm cube expands freely
+under a prescribed gradient. The top and side average 100 and 50 microstrain.
+[Change the load and replay · 修改载荷并回放](docs/patch_motion.md#solid-readings--实体读数).
+
+安装当前检出后运行。合成 10 毫米方块在指定温度梯度下自由膨胀，
+顶面和侧面曝光均值分别为 100 和 50 微应变。
+
+```sh
+python benchmarks/solid_readings.py | os-physics --analysis solid_gauges - --fields gauges/top/mean_strain,gauges/side/pose/mean_m
+```
+
+[Trigger uncertainty · 量热触发偏差](docs/tank_law.md#checking-when-the-heater-is-off--停热时补测) ·
+[Fixture transfer · 夹具独立剖分](docs/fixture_transfer.md) ·
+[Nonuniform contact · 非均温接触](docs/shoe_tree.md)
