@@ -281,3 +281,38 @@ For prescribed outlet temperature the two errors can instead cancel.
 每秒采样和计算各八次时，两项误差分别为 −0.01248、+0.17394 J。
 共同 ±2% 比热比例误差使差值标准差达 0.23817 J。固定出口温度时可以
 完全抵消。无实测。
+
+## Separate feed meters / 分支量热
+
+```sh
+python -m benchmarks.feed_logs | os-physics --analysis calorimetry - --fields coolant_J,predicted_J
+python -m benchmarks.feed_logs --biased | os-physics --analysis calorimetry - --fields predicted_minus_log_J,sum_absolute_feed_residuals_J,feeds
+```
+
+With one outlet probe and a common fluid table, replace inlet and rate
+by feeds, an object with at least two named entries. Each contains
+its own inlet and rate channels. Match names to unique source strings
+on the selected [thermal mixer](thermal.md) when comparing a model.
+Use fixed clock and probe parameters. Each asynchronous integration
+uses its own time knots and the shared outlet. The outlet flow is
+assumed equal to the instantaneous sum of inlet flows. There is no
+mass accumulation, leakage or independent outlet meter. The signed
+enthalpy gains add. Read mass_kg and predicted_minus_log_kg per branch.
+fluid_study applies one common table to all feeds before summing.
+
+The synthetic 310 K outlet receives 300 and 320 K feeds at 1+t and
+3−t g/s with t in seconds. Each gram gains 10.5 J or loses 11.5 J.
+The two one-second totals are −13 and +9 J. With --biased the logs
+overstate the rates by 1/10.5 and 1/11.5 g/s. The net residual still
+vanishes while sum_absolute_feed_residuals_J is 2 J each second.
+Such disagreement flags compensation and alone cannot identify a
+faulty meter. No measurements were used.
+
+一个出口探头与共用比热表时，用 feeds 替代入口和流量，按名称提供至少
+两组独立的 inlet、rate 记录。模型对照按合流各支路唯一的 source 匹配。
+固定时钟与探头参数。逐路异步积分，共用出口温度，假定出口流量始终等于
+各支路之和，无质量积累、泄漏或独立出口流量计。逐路检查质量和能量差。
+fluid_study 同步替换所有入口的表。合成例出口 310 K，300 和 320 K 两路
+分别为 1+t、3−t g/s，每克吸热 10.5 J 或放热 11.5 J，两秒逐段合计 −13、
++9 J。--biased 将流量分别提高 1/10.5、1/11.5 g/s，总差仍为零，但每秒
+各路能量差绝对值之和达 2 J。仅凭抵消现象无法定位仪表故障，无实测。
