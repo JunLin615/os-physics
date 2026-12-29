@@ -177,30 +177,45 @@ def _law(relative, anchors, normals, params):
     return p, shear, jac, state, updated, opening
 
 
-def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_K):
+def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_K,
+             times_s=None, initial_K=None, capacity_J_m3K=None):
     k = _array(conductivity_W_mK, (len(structure["materials"]),), "conductivity_W_mK")
     if np.any(k <= 0) or reference_K <= 0 or "delta_K" in structure:
         raise ValueError("need positive k, reference_K and no prescribed delta_K")
-    H, _, _ = assembly._conduction(x, np.asarray(structure["tetrahedra"]), structure["material_ids"], k)
+    if times_s is None and (initial_K is not None or capacity_J_m3K is not None):
+        raise ValueError("provide times_s with heat capacity and initial temperature")
+    H, _, cap = assembly._conduction(x, np.asarray(structure["tetrahedra"]), structure["material_ids"],
+                                     k, times_s, capacity_J_m3K)
     T, free = assembly._boundary(len(x), fixed_K)
     baseline = _array(nodal_power_W, T.shape, "nodal_power_W")
 
-    def balance(G, baths, conductance, extra):
+    initial = np.full(len(x), reference_K, float)
+    if times_s is not None:
+        initial = _array(initial_K, T.shape, "initial_K").copy()
+        if np.any(initial <= 0) or np.any(initial[~free] != T[~free]) or np.any(cap <= 0):
+            raise ValueError("check positive capacities, initial_K and fixed_K agreement")
+
+    def balance(G, baths, conductance, extra, previous, dt):
         q = baseline + extra
         A = H + G.T @ diags(conductance) @ G
-        temp = T.copy()
+        storage = cap if dt is None else cap/dt
+        temp = T.copy() if dt is None else previous.copy()
         if free.any():
-            direct = _sparse.factor(A[free][:, free], "check thermal paths to baths or fixed_K")
-            temp[free] = direct((q + G.T @ (conductance*baths) - A @ temp)[free])
+            direct = _sparse.factor(A[free][:, free] + diags(storage[free]), "check thermal paths to baths or fixed_K")
+            temp[free] += direct((q + G.T @ (conductance*baths) - A @ temp)[free])
         if not np.isfinite(temp).all() or np.any(temp <= 0):
             raise ValueError("check mesh, heat sources and temperature range")
         flow = conductance*(G @ temp - baths)
-        sink = q - H @ temp - G.T @ flow
-        net = flow[baths > 0].sum() + sink[~free].sum() - q.sum()
+        rate = storage*(temp-previous)
+        sink = q - H @ temp - G.T @ flow - rate
+        rejection = flow[baths > 0].sum() + sink[~free].sum()
+        net = rejection + rate.sum() - q.sum()
+        energy = {} if dt is None else dict(input_J=float(dt*q.sum()), rejected_J=float(dt*rejection),
+                                            stored_J=float(dt*rate.sum()), imbalance_J=float(-dt*net))
         return temp, dict(input_W=float(q.sum()), temperature_K=temp.tolist(), heat_out_W=flow.tolist(),
                           sink_W=np.where(free, 0., sink).tolist(), balance_W=float(net),
-                          residual_W=float(np.max(np.abs(sink[free]), initial=0.)))
-    return balance
+                          residual_W=float(np.max(np.abs(sink[free]), initial=0.)), **energy)
+    return balance, initial, cap
 
 
 def _expansion(structure, records, size):
@@ -221,7 +236,7 @@ def _expansion(structure, records, size):
 
 def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterations=50,
           tolerance_K=1e-7, max_coupling=80, relaxation=0.5):
-    """Ordered quasi-static platen translations and loads, optional steady heat feedback."""
+    """Ordered quasi-static platen translations and loads, steady or transient heat feedback."""
     if not patches or not steps or structure.get("order", 1) != 1:
         raise ValueError("provide patches and steps on a first-order solid")
     if (any(type(v) is not int or v < 1 for v in [max_iterations, max_coupling])
@@ -237,11 +252,17 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
     anchors = np.zeros_like(normals)
     u = np.zeros_like(base)
     history = []
+    timing = {}
     if thermal is not None:
-        balance = _thermal(structure, x, **thermal)
+        balance, temperature, cap = _thermal(structure, x, **thermal)
+        if thermal.get("times_s") is not None:
+            times = _array(thermal["times_s"], (len(steps)+1,), "times_s")
+            if times[0] != 0 or np.any(np.diff(times) <= 0):
+                raise ValueError("times_s must increase from zero with one interval per step")
+            timing = dict(times_s=times.tolist(), initial_K=temperature.tolist(), capacity_J_K=cap.tolist())
         expansion = _expansion(structure, records, base.size)
         reference = thermal["reference_K"]
-        temperature = np.full(len(x), reference, float)
+
 
     for step_id, step in enumerate(steps):
         if set(step)-{"loads_N", "support_m", "rotation_rad", "extra_power_W"}:
@@ -257,6 +278,9 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
             raise ValueError("prescribe motion only on rigid supports")
         motion = shifts[index] + np.cross(rotation[index], positions)
         loads = _array(step.get("loads_N", np.zeros_like(x)), x.shape, "loads_N")
+        if thermal is not None:
+            previous = temperature.copy()
+            dt = times[step_id+1]-times[step_id] if timing else None
         trace = []
         heat = {}
         iterations = []
@@ -297,10 +321,13 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
             if thermal is None:
                 break
             conductance = area*(params[5]+params[6]*law[0])
-            target, heat = balance(G, baths, conductance, extra)
+            target, heat = balance(G, baths, conductance, extra, previous, dt)
             mismatch = float(np.max(abs(target-temperature)))
             trace.append(mismatch)
             if mismatch <= tolerance_K:
+                if timing:
+                    temperature = target
+                    heat["time_s"] = float(times[step_id+1])
                 heat.update(conductance_W_K=conductance.tolist(), mismatch_K=trace)
                 break
             temperature += relaxation*(target-temperature)
@@ -315,4 +342,4 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
                             force_N=nodal.tolist(), state=state.tolist(), anchor_m=anchors.tolist(),
                             effective_gap_m=opening.tolist(), iterations=iterations, **heat))
     return dict(frame=structure["frame"], patch_index=index.tolist(), weight_m2=area.tolist(),
-                normal=normals.tolist(), history=history, sample_m=positions.tolist(), overlap=reports)
+                normal=normals.tolist(), history=history, sample_m=positions.tolist(), overlap=reports, **timing)
