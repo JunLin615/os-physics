@@ -108,9 +108,53 @@ def _reconstruct(channels, readings, ids, lower, noise, time, projection, train,
     return fit
 
 
+def _changes(cases, ringdown, hz, time, temporal, baseline):
+    if cases is None:
+        return {}
+    if not isinstance(cases, dict) or not cases or ringdown is None:
+        raise ValueError("use named parameter_cases with ringdown")
+    changes = {}
+    for label, params in cases.items():
+        _label(label)
+        if not isinstance(params, dict) or set(params) != {"frequency_scale", "damping_ratio"}:
+            raise ValueError("parameter_cases need frequency_scale and damping_ratio")
+        scale = params["frequency_scale"]
+        if type(scale) not in (float, int) or not 0 < scale < np.inf:
+            raise ValueError("use positive finite frequency_scale")
+        changed = _history(hz*scale, ringdown["windows_s"], params["damping_ratio"])
+        # Preserve physical initial velocities, using nominal v/omega coordinates.
+        changed[:, :, 1] /= scale
+        delta = changed-time
+        weighted = delta
+        if temporal is not None:
+            raw = solve_triangular(temporal, delta.reshape(len(time), -1), lower=True)
+            weighted = raw.reshape(delta.shape)
+        if baseline is not None:
+            weighted = _remove_baseline(weighted, baseline[0])
+        changes[label] = delta, weighted
+    return changes
+
+
+def _bias(changes, channels, time, projection, observed, estimator):
+    result = {}
+    for label, (delta, weighted) in changes.items():
+        diff = observed[None, :, :, None]*weighted[:, None]
+        bias = estimator @ diff.reshape(estimator.shape[1], -1)
+        peak = {}
+        for i, name in enumerate(channels):
+            factors = projection[None, :, i, None]
+            nominal = (time*factors).reshape(len(time), -1)
+            actual_change = (delta*factors).reshape(len(time), -1)
+            error = nominal @ bias - actual_change
+            peak[name] = float(np.linalg.norm(error, axis=1).max())
+        result[label] = dict(initial_bias_gain=float(np.linalg.norm(bias, ord=2)),
+                             peak_error_per_sqrt_kg=peak)
+    return result
+
+
 def solve(*, model, channels, layouts, target, cluster_Hz, rank_rtol, tolerance_m,
           noise_m2, source, frame, ringdown=None, readings_m=None, sensor_logs=None,
-          window_correlation=None, fit_baseline=None):
+          window_correlation=None, fit_baseline=None, parameter_cases=None):
     """Quantify training noise and unresolved-mode leakage without fitting observed shapes."""
     if model["kind"] != "solid_modes" or _label(frame) != model["frame"]:
         raise ValueError("use solid_modes and transform sensors to its frame")
@@ -167,6 +211,9 @@ def solve(*, model, channels, layouts, target, cluster_Hz, rank_rtol, tolerance_
         baseline = np.linalg.qr(offsets_design)
         white_time = _remove_baseline(white_time, baseline[0])
         extra["fit_baseline"] = fit_baseline
+    changes = _changes(parameter_cases, ringdown, hz[target], time[:, target], temporal, baseline)
+    if changes:
+        extra["parameter_cases"] = parameter_cases
     if sensor_logs is not None:
         from .sensor_log import reduce_logs
         if readings_m is not None or ringdown is None:
@@ -213,6 +260,10 @@ def solve(*, model, channels, layouts, target, cluster_Hz, rank_rtol, tolerance_
             row["per_mode_leakage_gain"] = [
                 float(np.linalg.norm(leakage[:, i:i+width], ord=2))
                 for i in range(0, leakage.shape[1], width)]
+        if changes:
+            row["parameter_bias"] = (_bias(changes, channels, time[:, target], projected[target],
+                                            observed[:, target], (vt.T/gains) @ u.T)
+                                     if rank == columns else None)
         if readings_m is not None:
             row["fit"] = (_reconstruct(channels, readings_m, ids, lower, noise, time[:, target],
                                        projected[target], train, u, vt.T/gains, extra.get("sensor_logs", {}),

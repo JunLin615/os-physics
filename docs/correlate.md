@@ -397,3 +397,26 @@ error_m 仍与原读数比较，保留负的基线项。标准差仅计随机误
 零位随机源。留出通道不拟合基线。合成例恢复 x 通道 1 nm 零位及
 400 nm/s 漂移，和通道留出峰值误差从 3.15 nm 降至舍入量级，初态噪声
 均方根从 4.79 增至 6.13 nm √kg。只覆盖指定趋势模型。
+
+### Parameter mismatch / 频率和阻尼偏差
+
+`python benchmarks/ringdown_bias.py --emit | os-physics --analysis modal_design - --fields layouts/tip/parameter_bias/stiffer/initial_bias_gain`
+
+Optional named parameter_cases each specify a positive common frequency_scale
+and a replacement damping_ratio for true target motion. Keep shapes, mass,
+physical initial position and velocity fixed. The estimator remains nominal.
+For its weighted inverse G and change ΔA in the whitened training matrix
+(after baseline projection), initial_bias_gain is the spectral norm of GΔA.
+For each physical channel with nominal response H, peak_error_per_sqrt_kg
+is the largest row norm of HGΔA − ΔH. Multiply by the norm of the initial
+state [q,v/ω_nominal] in m √kg for the worst absolute error in metres.
+Each channel can have a different worst state. Rank-deficient layouts return
+null. These are discrete scenarios on target modes alone, excluding stochastic
+noise and omitted modes. They do not estimate parameter probabilities.
+
+自由衰减可给多组 parameter_cases，指定全部目标频率的正倍率和实际阻尼比。
+固定振型、质量和初始位移及速度，用标称估计器处理偏差后的信号。初态
+误差增益为最坏范数比。各通道峰值系数乘标称初态范数（m √kg）给出该
+通道最坏位移误差（m），最坏方向可不同。二阶悬臂面片合成例频率高
+1% 时，两中心通道初态误差增益 30.20，四端部通道 0.376。秩不足返回
+空值。仅指定情形内的目标模态，不合并随机噪声和漏模，未赋予概率。
