@@ -78,3 +78,43 @@ def observe(requests, fields, stop, initial):
         result[name] = dict(data["area_history"], frame=patch["frame"],
                             plane_error_m=data["plane_error_m"], uncovered_m2=data["b"]["uncovered_m2"])
     return result
+
+
+def _cuts(p, q):
+    """Pressure zero at a vertex or both zero contours meeting on an edge."""
+    roots = [x/(x-y) for x, y in zip(p.ravel(), q.ravel()) if (x > 0) != (y > 0)]
+    for j in range(3):
+        # Along each edge simultaneous zeros require equal endpoint ratios.
+        a, b = p[:, j-1], p[:, j]
+        da, db = q[:, j-1]-a, q[:, j]-b
+        def det(x, y):
+            return x[0]*y[1]-x[1]*y[0]
+        coeff = [det(a,b), det(da,b)+det(a,db), det(da,db)]
+        roots.extend(float(r.real) for r in np.polynomial.polynomial.polyroots(coeff)
+                     if r.imag == 0 and 0 < r.real < 1)
+    return roots
+
+
+def common_duration(times, values, other_times, other, window):
+    """Common positive area on one unit triangle with independent time grids."""
+    from .overlap import _active
+
+    knots = np.unique(np.r_[times, other_times, window])
+    knots = knots[(knots >= window[0]) & (knots <= window[1])]
+    fields = np.stack([np.column_stack([np.interp(knots, t, col) for col in arr.T])
+                       for t, arr in ((times, values), (other_times, other))], axis=1)
+    total = error = 0.
+    for dt, p, q in zip(np.diff(knots), fields, fields[1:]):
+        if np.any(np.maximum(p,q).max(axis=1) <= 0):
+            continue
+        if np.minimum(p,q).min() >= 0:
+            total += dt
+            continue
+        cuts = _cuts(p, q)
+        result = quad(lambda s: _active(*((1-s)*p+s*q))[2], 0., 1.,
+                      points=cuts, epsabs=1e-11, epsrel=1e-9, full_output=True)
+        if len(result) > 3:
+            raise RuntimeError("common area integration unresolved: " + result[3])
+        total += dt*result[0]
+        error += dt*result[1]
+    return total, error

@@ -107,7 +107,7 @@ def _active(values, other):
 
 def solve(frame, a, b, traction_Pa=None, flux_W_m2=None, contact=None,
           tolerance_m=1.e-10, coverage_tolerance=1.e-10, require_full=True, samples=False,
-          signed_pressure_Pa=None, area_history=None):
+          signed_pressure_Pa=None, area_history=None, b_history=None):
     """Integrate prescribed A-to-B exchange on the common footprint."""
     if not isinstance(frame, str) or not frame.strip():
         raise ValueError("specify one common xyz frame")
@@ -151,6 +151,13 @@ def solve(frame, a, b, traction_Pa=None, flux_W_m2=None, contact=None,
             raise ValueError("area_history requires times_s, signed_pressure_Pa and window_s")
         times, pressure, window = history(**area_history, size=len(xa))
         area_time = estimate = 0.
+    if b_history is not None:
+        from ._area_time import common_duration
+        if area_history is None or not isinstance(b_history, dict) or set(b_history) != {
+                "times_s", "signed_pressure_Pa"}:
+            raise ValueError("b_history needs area_history and B times_s and signed_pressure_Pa")
+        bt, bp, _ = history(**b_history, window_s=window, size=len(xb))
+        b_time = shared = b_error = shared_error = 0.
     ca, cb = np.zeros_like(area_a), np.zeros_like(area_b)
     remaining = np.zeros(len(xa))
     np.add.at(remaining, ia, area_a[:, None]/3)
@@ -169,6 +176,14 @@ def solve(frame, a, b, traction_Pa=None, flux_W_m2=None, contact=None,
                 seconds, error = duration(times, values, window)
                 area_time += area*seconds
                 estimate += area*error
+                if b_history is not None:
+                    other = bp[:, ib[j]] @ _shape(tb[j], invb[j], tri).T
+                    seconds, error = duration(bt, other, window)
+                    b_time += area*seconds
+                    b_error += area*error
+                    seconds, error = common_duration(times, values, bt, other, window)
+                    shared += area*seconds
+                    shared_error += area*error
             points = rule @ tri
             na = _shape(ta[i], inva[i], points)
             nb = _shape(tb[j], invb[j], points)
@@ -209,6 +224,12 @@ def solve(frame, a, b, traction_Pa=None, flux_W_m2=None, contact=None,
             active_m2_s=float(area_time), quadrature_estimate_m2_s=float(estimate),
             mean_active_m2=float(area_time/(window[1]-window[0])),
             mean_duration_s=float(area_time/covered) if covered else None)
+        if b_history is not None:
+            a_only, b_only = max(0., area_time-shared), max(0., b_time-shared)
+            extra["area_history"].update(b_m2_s=float(b_time), both_m2_s=float(shared),
+                a_only_m2_s=float(a_only), b_only_m2_s=float(b_only),
+                disagreement_m2_s=float(a_only+b_only),
+                disagreement_quadrature_estimate_m2_s=float(estimate+b_error+2*shared_error))
     if signed_pressure_Pa is not None:
         a_area, b_area, both = map(float, active)
         only_a, only_b = max(0., a_area-both), max(0., b_area-both)
