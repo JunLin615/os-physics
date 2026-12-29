@@ -112,3 +112,50 @@ selection. The synthetic model has no measured calibration.
 20 × 4，在 299.02 K 下增至四层，标称间隙及 17.25 nm 分别为
 **20.043、20.812 nrad**，均超过假设门槛。合成模型未经实测标定，
 继续暂缓选型。
+
+## Reflected fixture / 反射夹具
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python benchmarks/fixture_patch.py --plane 2 --layers 2 --bath-K 299.02 --reflect x
+python benchmarks/fixture_patch.py --plane 2 --layers 4 --bath-K 299.02 --reflect y
+python benchmarks/fixture_patch.py --reflect x --bath-K 299.02 --emit |
+    os-physics --analysis stop_patch - --fields compression_N,heat_W
+```
+
+Use `case(reflect="x")` or `case(reflect="y")` in
+`benchmarks.fixture_patch` to mirror all in-plane constraints, pads,
+thermal windows and probes about the plate center plane normal to the
+chosen axis. The isotropic equations with z-normal stops and fixed
+zero components are invariant. The probes keep their original names
+even when their x ordering reverses. Always read (left − right) / 8 mm
+using vertical displacement. This is a check of combined discretization
+effects on the same solution branch. Both tetrahedron directions and
+contact integration points relative to the plate can change. The
+reflected solutions use the same code and are not independent validation.
+
+反射轴指定中心面的法向。对称变换同时移动平面内约束、支座、热浴
+窗口与探针。各向同性材料、竖向限位和零位移约束保持方程不变。
+即使 x 顺序反转，探针仍保留原名，读数仍为原左减原右的竖向位移
+差除以 8 mm。对同一解分支，这能检查综合离散影响。相对实体的
+四面体方向和接触积分点都可能变化。同一程序反射复算不能替代独立验证。
+
+Local law at 17.23 nm and 299.02 K, depth one. All tilts in nrad.
+局部换热，17.23 nm、299.02 K、一级积分。表内均为 nrad。
+
+| Grid / 网格 | Original / 原 | Reflect x / 反射 x | Reflect y / 反射 y |
+|---|---|---|---|
+| 20 × 4 × 2 | 19.151 | 20.014 | 19.100 |
+| 20 × 4 × 4 | 20.043 | 20.667 | 20.001 |
+
+Repeat the first command with `--depth 2`, with and without
+`--reflect x`. The two-layer results become 19.934 and 19.206 nrad.
+The x-reflected case moves back below 20 nrad. The four-layer results
+at depth one exceed that limit in all three orientations, but the
+smallest excess is only 0.0011 nrad. Recheck integration and spatial
+resolution before drawing a physical conclusion.
+
+首条命令增加 `--depth 2`，分别保留和去掉 `--reflect x`，
+双层结果为 19.934 和 19.206 nrad，反射 x 后的结果重新低于
+20 nrad。四层一级积分三个方向都越限，但最小超出量只有
+0.0011 nrad。应继续收紧积分与空间离散，暂不能判定实物是否越限。
