@@ -379,3 +379,22 @@ a same-mesh test with fixed nodal supports, without experimental data.
 和求解代价。两类支承均可加 exposure，逐窗输出模态减直接解的有符号角差。
 合成 n=1 悬臂九根 z 向弹簧各 10 MN/m，1200 Hz 保留 1、2、4、8 阶第一窗
 角差依次 −436、−440、−3.48、+0.425 nrad，未必单调。仅同网格对照，无实测。
+
+### Distributed moving supports / 分布式运动支承
+
+For support_drive, optional face_springs rows give three exterior triangle
+`nodes`, Cartesian `axis` (0, 1 or 2) and three nonnegative `stiffness_N_m3`
+values in node order, at least one positive. Use each face once per axis.
+Include all corresponding DOFs in fixed with prescribed support motion,
+without nodal springs there. Both the drive phasor and solid displacement
+use linear interpolation. Integrate their difference against each test
+function and the linearly varying stiffness exactly. The resulting coupled
+elastic matrix acts on static lift, harmonic forcing, modal stiffness and
+reactions. Springs are lossless. Use `python benchmarks/face_drive.py`.
+
+在 support_drive 中逐个外三角形指定节点序列、笛卡尔方向和对应三个非负面刚度
+（至少一个正值）。每面每方向一次，对应自由度均列入 fixed 并提供驱动，不叠加
+节点弹簧。线性插值复幅值与面刚度，精确积分三次项，弹簧无耗散。合成 n=2、
+1200 Hz、62.5 µs，偏置系数 −0.9 和 +0.9 的节点弹簧读数 −206.613、
+−201.104 µrad，同剖分面积分 −206.991、−201.352 µrad。镜像差仍达
+5.639 µrad，不能仅用支承离散解释与独立六面体的差异。未实测。
