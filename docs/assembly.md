@@ -1290,3 +1290,30 @@ in the reference. Missing events have no duration error estimate.
 有符号累计热量连续。每段隐式 1、2、4 步虽都取到切点，却都漏检两次事件。
 每段 8 步首次检出，线性插值开离时长仅 16.88 毫秒，32 步为 37.13 毫秒，
 同网格独立参照为 43.97 毫秒。漏检不报告时长误差，仍可能有步内漏检。
+
+### Check a missing event pair / 检查可能漏掉的成对事件
+
+```py
+from benchmarks.shoe_history import request
+from os_physics.stop_starts import compare
+data = request(gap_um=5.04, halvings=5)
+data["model"]["times_s"] = [0., .5, 1.]
+data["model"]["stop_feedback"]["bath_K"] = [290., 320.]
+r = compare(**data, limits=dict(sign_factor=1.))
+for d in r["changes"]:
+    print(d["events"], d["unmet"], d.get("minimum_margin"))
+```
+
+Optional nonnegative `limits.sign_factor` multiplies the absolute
+pressure change between runs at each shared accepted endpoint.
+Subtract this allowance from the magnitude of the finer signed pressure.
+Require a strictly positive minimum. From one to two steps per bath
+both runs miss the pair, yet at 0.5 s the finer +55.19 kPa falls
+short of the 75.67 kPa change. This heuristic flags fragile signs.
+Use event_s as well when a time shift matters. A positive margin can
+still miss events or repeat a wrong solution.
+
+可选非负 sign_factor 乘共同步末两档压强差的绝对值，从细档压强绝对值中减去。
+所有共同步末余量均须严格为正。每段一步到两步都未检出开离，但半秒时
+细档压强 +55.19 kPa 小于变化量 75.67 kPa，因而继续缩步。该指标只提示符号
+敏感性，不能排除漏检和同支误差。若关心切换时刻，另设 event_s。
