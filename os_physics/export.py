@@ -176,9 +176,10 @@ def write_vtk(path, case, result=None, *, display_scale=0.0, snapshot_index=None
 
 
 def write_stop_vtk(path, result, interval):
-    """Export one transient local stop quadrature cloud from a solved result."""
+    """Export one transient local stop cloud or P1 reference surface."""
     fields = result["fields"] if result.get("kind") == "parts" else result
-    samples = fields.get("stop_samples")
+    surface = fields.get("stop_surface")
+    samples = surface or fields.get("stop_samples")
     if not samples or type(interval) is not int or not 0 <= interval < len(fields["intervals"]):
         raise ValueError("choose a valid zero-based interval with local stop feedback")
     row = fields["intervals"][interval]["stop_feedback"]
@@ -187,41 +188,74 @@ def write_stop_vtk(path, result, interval):
     start, end = fields["times_s"][interval:interval+2]
     n = len(samples["points_m"])
     points = _array(samples["points_m"], (n, 3), "points_m")
-    area = _array(samples["area_weights_m2"], (n,), "area_weights_m2")
-    names = ("pressure_Pa", "temperature_K", "sample_delta_K",
-             "sample_conductance_W_K", "sample_heat_J")
-    pressure, temperature, delta, conductance, heat = [
-        _array(row[name], (n,), name) for name in names]
-    if (not n or np.any(area <= 0) or np.any(pressure < 0) or np.any(conductance < 0)
-            or np.any(temperature <= 0) or not 0 <= start < end):
-        raise ValueError("invalid quadrature fields or times")
-    expected = (end-start)*conductance*delta
-    if (not np.allclose(temperature, row["bath_K"]+delta, rtol=1e-13, atol=1e-12)
-            or not np.allclose(heat, expected, rtol=1e-10, atol=1e-12)
-            or not np.allclose([area @ pressure, conductance.sum(), heat.sum()],
-                               [row["compression_N"], row["conductance_W_K"], row["heat_J"]],
-                               rtol=1e-10, atol=1e-12)):
-        raise ValueError("inconsistent stop heat, load or conductance")
+    if surface:
+        from .contact_heat import operator
+        ids = np.asarray(surface["nodes"])
+        faces = np.asarray(surface["faces"])
+        history = np.asarray(fields["history_K"][interval+1])
+        if (ids.shape != (n,) or ids.dtype.kind not in "iu" or len(np.unique(ids)) != n
+                or np.any(ids < 0) or np.any(ids >= len(history)) or row["nodes"] != ids.tolist()
+                or not 0 <= start < end):
+            raise ValueError("inconsistent surface nodes or interval")
+        p, trial, heat = [_array(row[key], (n,), key) for key in
+                          ("signed_pressure_Pa", "trial_signed_pressure_Pa", "nodal_heat_J")]
+        T = _array(history[ids], (n,), "temperature_K")
+        P = operator(points, faces, p, 1.)
+        B = operator(points, faces, trial, surface["slope_W_m2K_Pa"], surface["background_W_m2K"])
+        compression = np.asarray(P.sum(axis=1)).ravel()
+        if (not np.allclose((end-start)*(B @ (T-row["bath_K"])), heat, rtol=1e-10, atol=1e-12)
+                or not np.allclose([compression.sum(), B.sum(), heat.sum(), np.max(abs(p-trial))],
+                                   [row["compression_N"], row["conductance_W_K"], row["heat_J"],
+                                    row["max_mismatch_Pa"]], rtol=1e-10, atol=1e-12)):
+            raise ValueError("inconsistent clipped heat, load or conductance")
+        scalars = dict(node=ids, signed_pressure_Pa=p, trial_signed_pressure_Pa=trial,
+                       temperature_K=T, nodal_heat_J=heat, nodal_compression_N=compression)
+    else:
+        area = _array(samples["area_weights_m2"], (n,), "area_weights_m2")
+        names = ("pressure_Pa", "temperature_K", "sample_delta_K",
+                 "sample_conductance_W_K", "sample_heat_J")
+        pressure, temperature, delta, conductance, heat = [
+            _array(row[name], (n,), name) for name in names]
+        if (not n or np.any(area <= 0) or np.any(pressure < 0) or np.any(conductance < 0)
+                or np.any(temperature <= 0) or not 0 <= start < end):
+            raise ValueError("invalid quadrature fields or times")
+        expected = (end-start)*conductance*delta
+        if (not np.allclose(temperature, row["bath_K"]+delta, rtol=1e-13, atol=1e-12)
+                or not np.allclose(heat, expected, rtol=1e-10, atol=1e-12)
+                or not np.allclose([area @ pressure, conductance.sum(), heat.sum()],
+                                   [row["compression_N"], row["conductance_W_K"], row["heat_J"]],
+                                   rtol=1e-10, atol=1e-12)):
+            raise ValueError("inconsistent stop heat, load or conductance")
+        scalars = dict(area_weights_m2=area)
+        scalars.update(zip(names, (pressure, temperature, delta, conductance, heat)))
     info = {key: row[key] for key in ("source", "stop", "bath_K", "max_mismatch_Pa",
                                        "compression_N", "conductance_W_K", "heat_J")}
     info.update(frame=samples["frame"], interval=interval, start_s=start, end_s=end,
                 coordinates="reference_m", positive_heat="to bath")
     if result.get("kind") == "parts":
         info["model_source"] = result["source"]
+    if surface:
+        info.update(clip_P1=True, background_W_m2K=surface["background_W_m2K"],
+                    slope_W_m2K_Pa=surface["slope_W_m2K_Pa"])
     encoded = json.dumps(info, ensure_ascii=False, allow_nan=False).encode("utf-8")
     with Path(path).open("x", encoding="ascii") as stream:
-        stream.write("# vtk DataFile Version 3.0\nOS Physics SI stop quadrature\n"
+        stream.write("# vtk DataFile Version 3.0\nOS Physics SI stop data\n"
                      "ASCII\nDATASET UNSTRUCTURED_GRID\n")
         stream.write(f"FIELD FieldData 1\nmetadata_utf8 1 {len(encoded)} unsigned_char\n")
         np.savetxt(stream, np.frombuffer(encoded, dtype=np.uint8), fmt="%d")
         stream.write(f"POINTS {n} double\n")
         np.savetxt(stream, points, fmt="%.17g")
-        stream.write(f"CELLS {n} {2*n}\n")
-        np.savetxt(stream, np.arange(n), fmt="1 %d")
-        stream.write(f"CELL_TYPES {n}\n" + "1\n"*n)
+        if surface:
+            count = len(faces)
+            stream.write(f"CELLS {count} {4*count}\n")
+            np.savetxt(stream, faces, fmt="3 %d %d %d")
+            stream.write(f"CELL_TYPES {count}\n" + "5\n"*count)
+        else:
+            stream.write(f"CELLS {n} {2*n}\n")
+            np.savetxt(stream, np.arange(n), fmt="1 %d")
+            stream.write(f"CELL_TYPES {n}\n" + "1\n"*n)
         stream.write(f"POINT_DATA {n}\n")
-        for name, values in zip(("area_weights_m2", *names),
-                                (area, pressure, temperature, delta, conductance, heat)):
+        for name, values in scalars.items():
             stream.write(f"SCALARS {name} double 1\nLOOKUP_TABLE default\n")
             np.savetxt(stream, values, fmt="%.17g")
 
