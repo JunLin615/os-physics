@@ -41,6 +41,10 @@ def model(n, order=2):
         alpha_law=dict(slope_per_K2=(.02*alpha).tolist(),range_delta_K=[-10,60]))]
     c["structure"]["traction_jump_count"] = 1
     c["flux_jump_count"] = 1
+    c["structure"]["force_sections"] = {
+        side:dict(origin_m=[0,skew.L/2,0], normal=[0,1,-skew.SHEAR],side=side,tolerance_m=1e-14)
+        for side in ("minus","plus")}
+    c["heat_sections"] = c["structure"]["force_sections"]
     return c
 
 

@@ -19,14 +19,16 @@ def _positive(values):
     return result
 
 
-class Section:
+class PlaneCut:
+    label = "force section"
+
     def __init__(self, x, cells, *, origin_m, normal, side, tolerance_m=0.):
         origin, vector = np.asarray(origin_m,float), np.asarray(normal,float)
         magnitude = np.linalg.norm(vector)
         if (origin.shape != (3,) or vector.shape != (3,) or not 0 < magnitude < np.inf
                 or not np.isfinite(origin).all() or not 0 <= tolerance_m < np.inf
                 or side not in ("minus","plus")):
-            raise ValueError("heat section needs xyz origin_m, nonzero normal, minus/plus side and nonnegative tolerance_m")
+            raise ValueError(f"{self.label} needs xyz origin_m, nonzero normal, minus/plus side and nonnegative tolerance_m")
         self.normal = vector/magnitude
         self.side = side
         distance = (x-origin) @ self.normal
@@ -35,7 +37,7 @@ class Section:
         self.minus = distance <= 0 if side == "plus" else distance < 0
         signed = distance[cells]
         if np.any(np.all(signed == 0, axis=1)):
-            raise ValueError("heat section tolerance_m spans an entire cell")
+            raise ValueError(f"{self.label} tolerance_m spans an entire cell")
         candidates = np.flatnonzero((signed.min(axis=1)<=0) & (signed.max(axis=1)>=0))
         triangles, ids = [], []
         vertices = np.eye(4)
@@ -60,12 +62,16 @@ class Section:
             triangles.append(points[:3])
             ids.append(i)
         if not ids:
-            raise ValueError("no heat section area, check plane position and side")
+            raise ValueError(f"no {self.label} area, check plane position and side")
         self.ids = np.array(ids)
         self.weights = np.array(triangles)
         self.nodes = cells[self.ids]
         a,b,c = (self.weights @ x[self.nodes]).transpose(1,0,2)
         self.areas = abs(np.cross(b-a,c-a) @ self.normal)/2
+
+
+class Section(PlaneCut):
+    label = "heat section"
 
     def report(self, temp, flux, derivative, conductive_load):
         normal_flux = np.asarray(flux)[self.ids] @ self.normal
