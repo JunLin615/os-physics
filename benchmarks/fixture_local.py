@@ -97,8 +97,8 @@ def compare(points_m, method, receiver, temp, solid_grid, field, trace):
     return probes
 
 
-def stress_path(path_m, method, counts, field, trace):
-    """Integrate the unsmoothed stress over a straight undeformed segment."""
+def path_cuts(path_m, method, counts):
+    """Return fractions separating smooth pieces on this grid."""
     a, b = np.asarray(path_m, float).reshape(2, 3)
     if (not np.all(np.isfinite([a, b])) or np.any(np.minimum(a, b) < 0.)
             or np.any(np.maximum(a, b) > SIZE) or np.array_equal(a, b)):
@@ -118,7 +118,13 @@ def stress_path(path_m, method, counts, field, trace):
         u, v = np.where(abs(coords-np.rint(coords)) <= tol, np.rint(coords), coords)
         for face in range(int(np.floor(min(u, v)))+1, int(np.ceil(max(u, v)))):
             cuts.append((face-u)/(v-u))
-    cuts = np.unique(cuts)
+    return np.unique(cuts)
+
+
+def stress_path(path_m, method, counts, field, trace):
+    """Integrate the unsmoothed stress over a straight undeformed segment."""
+    cuts = path_cuts(path_m, method, counts)
+    a, b = np.asarray(path_m, float).reshape(2, 3)
     # Q2 temperature along an oblique segment has degree <= 6.
     # Stress includes its product with the affine modulus (degree <= 12).
     # The squared Q2 stress has degree <= 24. For P1/P2 the
