@@ -562,3 +562,33 @@ fails. Without both pose fits, the strain comparison can still succeed.
 表中前四项相加为示值差，单位微应变。位姿不滤波，把基准转角传到
 测量中心后扣除。原窗沿 y 差 +0.5 微米，改为同窗后消失。覆盖不足时
 检查 missing。未同时拟合两处位姿时仍可比较应变。
+
+### Independent gauge triggers / 独立触发采样
+
+```sh
+python -m benchmarks.solid_sampling | os-physics --analysis solid_gauges - --fields pairs/height/sampled
+```
+
+Set increasing `sample_times_s` per gauge in corrected seconds inside its
+closed shutter interval. Each trigger samples instantaneous strain and
+the continuous instrument response, including pre-shutter history. The
+shutter gates sampling without resetting the filter. Samples carry equal
+weight even at irregular spacing. With both schedules present, subtract
+their indicated means (119.994488 µstrain here). The difference from the
+continuous shutter result is `sampling_effect` (+0.776027 µstrain).
+For a simultaneous comparison evaluate both responses at sensor triggers,
+even outside the reference shutter. Their difference averages 78.376942
+µstrain with population standard deviation 21.065286 µstrain.
+`timing_effect` is the independent minus simultaneous result. Unequal
+sample lists have no pointwise pairing. The model assumes piecewise
+linear strain between corrected knots, static equilibrium at load states
+and ideal triggers. It cannot recover missed vibration.
+
+各表在校正后的曝光闭区间内分别指定严格递增的 sample_times_s（秒）。
+逐点读取原始应变与连续响应，保留窗前状态，开窗不重置滤波器。
+即使间隔不等也逐样本等权。两表均给出采样表时，独立示值均值之差
+为 119.994488 微应变，比连续曝光差高 0.776027 微应变。同步对照在
+测量表触发时刻重算基准响应（允许超出基准曝光窗），逐点差的均值
+78.376942 微应变，总体标准差 21.065286 微应变。timing_effect 为独立差
+减同步差。不同采样表不逐项配对。假定各载荷状态静力平衡、校正折点间
+应变分段线性、触发瞬时，无法恢复漏采的振动。

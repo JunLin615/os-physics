@@ -5,6 +5,7 @@ from itertools import combinations
 import numpy as np
 
 from . import solid
+from .thermometer import _segment
 from .patch_motion import solid_surface, strain, _statistics, _gauge_readout
 
 
@@ -40,7 +41,17 @@ def solve(*, structure, times_s, states, gauges, clock_pairs_s=None, pairs=None)
                 raise ValueError("select distinct exterior tetrahedron faces")
             if {"mid_edges", "mid_displacement_m"} & options.keys():
                 raise ValueError("midpoints come from the common solid")
+            samples = options.pop("sample_times_s", None)
             readings[name] = strain(**data, times_s=times_s, clock_pairs_s=clock_pairs_s, **options)
+            if samples is not None:
+                start, end = options["window_s"]
+                grid = np.asarray(samples)
+                if (grid.ndim != 1 or not grid.size or grid.dtype.kind not in "iuf"
+                        or not np.isfinite(grid).all() or np.any(np.diff(grid.astype(float)) <= 0)
+                        or not start <= grid[0] <= grid[-1] <= end):
+                    raise ValueError("need increasing finite sample_times_s within the shutter")
+                if "strain" in readings[name]:
+                    readings[name]["samples"] = _samples(readings[name], grid.astype(float))
         except (ValueError, KeyError, TypeError) as exc:
             raise ValueError(f"gauge {name}: {exc}") from exc
     result = dict(frame=structure["frame"], local_times_s=times.tolist(),
@@ -50,6 +61,24 @@ def solve(*, structure, times_s, states, gauges, clock_pairs_s=None, pairs=None)
             raise ValueError("provide named gauge pairs")
         result["pairs"] = {name: _compare(readings, **spec) for name, spec in pairs.items()}
     return result
+
+
+def _samples(record, grid):
+    """Sample the continuous output without letting a trigger change filter state."""
+    t, signal = np.asarray(record["times_s"]), np.asarray(record["strain"])
+    raw = np.interp(grid, t, signal)
+    indicated = raw
+    if "readout" in record:
+        response = record["readout"]
+        tau = response["tau_s"]
+        states = [response["initial_strain"]]
+        for i, dt in enumerate(np.diff(t)):
+            states.append(_segment(states[-1], signal[i], signal[i+1], dt, tau)[0])
+        indices = np.searchsorted(t, grid, side="right")-1
+        indicated = np.array([_segment(states[i], signal[i], value, at-t[i], tau)[0]
+                              for i, at, value in zip(indices, grid, raw)])
+    return dict(times_s=grid.tolist(), strain=raw.tolist(), indicated_strain=indicated.tolist(),
+                mean_strain=float(raw.mean()), mean_indicated_strain=float(indicated.mean()))
 
 
 def _compare(readings, *, reference, sensor):
@@ -77,6 +106,16 @@ def _compare(readings, *, reference, sensor):
                raw_strain=raw, indicated_strain=output, simultaneous_indicated_strain=synced_output,
                shutter_effect=raw-sync[0], response_effect=synced_output-sync[0],
                interaction=(output-raw)-(synced_output-sync[0]))
+    if "samples" in a and "samples" in b:
+        first, second = a["samples"], b["samples"]
+        matched = _samples(a, np.asarray(second["times_s"]))
+        delta = np.subtract(second["indicated_strain"], matched["indicated_strain"])
+        measured = second["mean_indicated_strain"]-first["mean_indicated_strain"]
+        row["sampled"] = dict(
+            indicated_strain=measured, sampling_effect=measured-output,
+            simultaneous_times_s=second["times_s"], simultaneous_difference=delta.tolist(),
+            simultaneous_indicated_strain=float(delta.mean()), simultaneous_std=float(delta.std()),
+            timing_effect=float(measured-delta.mean()))
     if any(r.get("pose", {}).get("status") != "ok" for r in (a,b)):
         return dict(row, pose=None)
     ref, probe = a["pose"], b["pose"]
