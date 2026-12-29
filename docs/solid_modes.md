@@ -429,3 +429,36 @@ Synthetic n=2, 1200 Hz, 62.5 µs / 合成同节点对照，角度单位 µrad
 原值减替换值给出频移贡献，替换值减 Q2 仍含振型、参与系数、阻尼和高阶差异。
 P1 反号主要来自首频跨过驱动频率。测点误差为复数模长，不能直接相加。
 仅数值比较，未经实测。
+
+### Periodic support histories / 周期支点时程
+
+`os-physics examples/periodic_drive.json --fields history/exposures,history/mean_input_W`
+
+For support_drive replace drive_Hz and both prescribed arrays with
+`periodic`. Supply N ≥ 2 rows of support_m (m, columns in fixed order,
+spring anchors where applicable), sampled from zero every positive dt_s.
+Omit the repeated endpoint. The period is N dt_s. The model assumes
+steady response to the periodic trigonometric interpolant, including DC
+and a pure cosine at Nyquist for even N **before** applying delays.
+Unresolved higher frequencies alias. Refine the sampling, especially near
+resonance. No startup or decay from arbitrary initial conditions.
+
+Each samples row solves one real Fourier line including all inputs with
+relative phases. Cost scales with floor(N/2)+1 sparse harmonic solves.
+history gives times_s, displacement_m (time × observe × xyz), reaction_N
+(time × fixed) and continuous period mean input and loss. To read full
+motion, list all nodes in observe and omit exposure. With two aligned
+probes, history/exposures integrates the tones over each exact window
+before taking the angle, including between samples and across periods.
+For the synthetic example, 25 ms and 100 ms give 0.086533 and 0.500000
+µrad, mean input 3.83149 µW. These are synthetic, uncalibrated readings.
+
+在 support_drive 里用 periodic 替代频率和两组规定位移。support_m 每行按
+fixed 顺序输入支点位移（有弹簧时为外端，米），从零起每隔正 dt_s 一行，
+共 N ≥ 2 行，周期 N dt_s，不重复末点。采用周期稳态三角插值，包括直流，
+偶数点最高频在加时延前按纯余弦。高频会混叠，尤其近共振需加密复核。
+没有任意初值的起动瞬态。每个频率同时求全部支点，需 floor(N/2)+1 次谐响应。
+history 按时间输出观察点三向位移和支承反力，另有连续周期平均功率。
+全场可列出所有节点并省去曝光。两个对齐观察点可跨周期精确积分各分量，
+先叠加再取角。上例 25 和 100 ms 分别为 0.086533 和 0.500000 µrad，
+平均输入 3.83149 µW，仅合成对照。
