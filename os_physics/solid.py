@@ -328,8 +328,8 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
                     u[3*m+axis] = (u[3*a+axis]+u[3*b+axis])/2
     hint = "check rigid modes, disconnected nodes and element conditioning"
     if rollers:
-        from ._rollers import project
-        tangent = project(rollers,len(x),edges,free,u)
+        from ._rollers import project, resultants as guide_forces
+        tangent,recovery = project(rollers,len(x),edges,free,u)
         if tangent.shape[1]:
             direct = _sparse.factor(tangent.T @ K @ tangent,hint)
             u += tangent @ direct(tangent.T @ (f-K@u))
@@ -339,6 +339,11 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
     reaction = K @ u - f
     fields = _fields(frame, x, K, free, records, u, reaction, edges)
     if rollers:
+        coords = x if edges is None else np.vstack((x,x[np.asarray(edges)].mean(axis=1)))
+        fields["roller_resultants"],cartesian = guide_forces(rollers,recovery,coords,reaction)
+        fields["cartesian_reaction_N"] = cartesian[:len(x)].tolist()
+        if edges is not None:
+            fields["mid_cartesian_reaction_N"] = cartesian[len(x):].tolist()
         fields["residual_N"] = float(np.max(abs(tangent.T @ reaction),initial=0))
     if force_sections is not None:
         from ._faces import sections

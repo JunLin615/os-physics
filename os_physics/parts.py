@@ -255,12 +255,13 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
     if shift.max() > tolerance_m:
         raise ValueError("chained bonds exceed tolerance")
     fixed, resolved, tractions = set(), {}, []
+    rollers = []
     prescribed = []
     foundations = []
     force = np.zeros_like(coordinates)
     for name,entry in anchors.items():
         part = entry["part"]
-        if set(entry)-{"part","face","point_m","traction_Pa","pressure_Pa","load_N","fixed_axes","displacement_m","expected_bounds_m","foundation","window_m"}:
+        if set(entry)-{"part","face","point_m","traction_Pa","pressure_Pa","load_N","fixed_axes","displacement_m","expected_bounds_m","foundation","window_m","roller"}:
             raise ValueError(f"unknown anchor setting on {name}")
         if ("point_m" in entry) == ("face" in entry):
             raise ValueError(f"provide a point or face for {name}")
@@ -317,6 +318,12 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
             prescribed.extend([3*int(i)+axis, v] for i in ids
                               for axis,v in enumerate(values) if v is not None)
         resolved[name] = dict(part=part, nodes=ids.tolist(), points_m=coordinates[ids].tolist(), **window)
+        if "roller" in entry:
+            guide = entry["roller"]
+            if not isinstance(guide,dict) or "vertices" in guide:
+                raise ValueError(f"provide roller normal and optional travel_m on {name}")
+            resolved[name]["roller_index"] = len(rollers)
+            rollers.append(dict(vertices=ids.tolist(),**guide))
         if "foundation" in entry:
             resolved[name]["foundation_index"] = len(foundations)-1
         if (window or thermal is not None or mirrors or strain_gauges or "foundation" in entry) and "face" in entry:
@@ -342,6 +349,8 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
         structure["force_sections"] = force_sections
     if traction_jump_count != 0 or type(traction_jump_count) is not int:
         structure["traction_jump_count"] = traction_jump_count
+    if rollers:
+        structure["rollers"] = rollers
     if prescribed:
         structure["prescribed_m"] = prescribed
     if foundations:
@@ -358,10 +367,12 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
         motion = fields["structure"]
         temperatures = np.asarray(fields["temperature_K"])
     for name, anchor in resolved.items():
+        if "roller_index" in anchor:
+            anchor["roller_resultant"] = motion["roller_resultants"][anchor["roller_index"]]
         if "displacement_m" in anchors[name]:
             vertices = set(anchor["nodes"])
-            total = np.array(motion["reaction_N"])[anchor["nodes"]].sum(axis=0)
-            for edge, force in zip(motion.get("mid_edges", ()), motion.get("mid_reaction_N", ())):
+            total = np.array(motion["cartesian_reaction_N" if rollers else "reaction_N"])[anchor["nodes"]].sum(axis=0)
+            for edge, force in zip(motion.get("mid_edges", ()), motion.get("mid_cartesian_reaction_N" if rollers else "mid_reaction_N", ())):
                 if vertices.issuperset(edge):
                     total += force
             anchor["reaction_N"] = [float(total[j]) if v is not None else None

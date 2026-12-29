@@ -8,7 +8,7 @@ from scipy.sparse import coo_matrix
 def project(groups, count, edges, free, offset):
     """Set an affine lift in offset and return a sparse orthonormal tangent basis."""
     rows = defaultdict(list)
-    for group in groups:
+    for index,group in enumerate(groups):
         if not isinstance(group,dict) or set(group) - {"vertices","normal","travel_m"}:
             raise ValueError("invalid roller")
         vertices = group.get("vertices")
@@ -26,7 +26,7 @@ def project(groups, count, edges, free, offset):
             if a in selected and b in selected:
                 selected.add(i)
         for node in selected:
-            rows[node].append((normal,travel))
+            rows[node].append((normal,travel,index))
 
     available = np.zeros(offset.size,bool)
     available[free] = True
@@ -35,8 +35,9 @@ def project(groups, count, edges, free, offset):
     cc = list(range(len(rr)))
     data = [1.]*len(rr)
     width = len(rr)
+    recovery = []
     for node,constraints in sorted(rows.items()):
-        normal,travel = map(np.array,zip(*constraints))
+        normal,travel,indices = map(np.array,zip(*constraints))
         xyz = np.arange(3*node,3*node+3)
         active = available[xyz]
         matrix = normal[:,active]
@@ -48,6 +49,8 @@ def project(groups, count, edges, free, offset):
         local = xyz[active]
         rank = len(s)
         offset[local] = right[:rank].T @ ((left.T @ (travel-normal@offset[xyz]))/s)
+        # Reaction on remaining Cartesian components is matrix.T @ multipliers.
+        recovery.append((node,indices,normal,local,(left/s) @ right[:rank]))
         for tangent in right[rank:]:
             rr.extend(local)
             cc.extend([width]*len(local))
@@ -55,4 +58,20 @@ def project(groups, count, edges, free, offset):
             width += 1
     basis = coo_matrix((data,(rr,cc)),shape=(offset.size,width)).tocsr()
     basis.eliminate_zeros()
-    return basis
+    return basis,recovery
+
+
+def resultants(groups, recovery, coords, reaction):
+    force = np.zeros((len(groups),3))
+    moment = np.zeros_like(force)
+    axial = np.zeros(len(groups))
+    cartesian = reaction.copy().reshape(-1,3)
+    for node,indices,normal,local,inverse in recovery:
+        strength = inverse @ reaction[local]
+        vector = strength[:,None]*normal
+        cartesian[node] -= vector.sum(axis=0)
+        force[indices] += vector
+        moment[indices] += np.cross(coords[node],vector)
+        axial[indices] += strength
+    return [dict(normal_force_N=float(a),force_N=f.tolist(),moment_Nm=m.tolist())
+            for a,f,m in zip(axial,force,moment)],cartesian
