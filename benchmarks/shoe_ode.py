@@ -35,7 +35,7 @@ def moments(d):
 
 
 def reference(mesh, rtol=1e-10, *, gap_m=3.7e-6, watch=None, sample_s=None, condensed=False,
-              baths=((1., 300.),)):
+              baths=((1., 300.),), point_m=None):
     # Only coordinates and connectivity are reused. Displacements are
     # component-major. Material is isotropic with zero Poisson ratio.
     schedule = np.asarray(baths, float)
@@ -131,8 +131,25 @@ def reference(mesh, rtol=1e-10, *, gap_m=3.7e-6, watch=None, sample_s=None, cond
         rate = np.linalg.solve(effective, -H @ theta-flow)
         return np.r_[rate, flow.sum()], (C @ d).sum(), d
 
+    if point_m is not None:
+        point = np.asarray(point_m, float)
+        if (watch is not None or point.shape != (3,) or not np.isfinite(point).all()
+                or point[0] != .02):
+            raise ValueError("choose one node or one point on the shoe")
+        for vertices, _ in faces:
+            weights = np.linalg.solve(np.column_stack((np.ones(3), x[vertices, 1:])).T,
+                                      np.r_[1., point[1:]])
+            if weights.min() >= -1e-12:
+                weights = weights.clip(min=0.)
+                weights /= weights.sum()
+                break
+        else:
+            raise ValueError("point outside the shoe")
+        watch = vertices
+
     def event(t, y):
-        return evaluate(y[:-1])[2][watch]
+        values = evaluate(y[:-1])[2][watch]
+        return values if point_m is None else weights @ values
 
     state = np.r_[np.full(n, 10.), 0.]
     start, count = 0., 0
@@ -155,6 +172,8 @@ def reference(mesh, rtol=1e-10, *, gap_m=3.7e-6, watch=None, sample_s=None, cond
         ids = np.flatnonzero(x[:, 0] == .02)
         extra = dict(switch_s=sorted(set(switches)), nodes=ids.tolist(),
                      signed_pressure_Pa=(spring*evaluate(theta)[2][ids]).tolist())
+    if point_m is not None:
+        extra.update(point_m=point.tolist(), vertices=vertices.tolist(), weights=weights.tolist())
     if sample_s is not None:
         times = np.asarray(sample_s, float)
         if times.ndim != 1 or not len(times) or not np.all((times >= 0) & (times <= 1)):

@@ -1317,3 +1317,18 @@ still miss events or repeat a wrong solution.
 所有共同步末余量均须严格为正。每段一步到两步都未检出开离，但半秒时
 细档压强 +55.19 kPa 小于变化量 75.67 kPa，因而继续缩步。该指标只提示符号
 敏感性，不能排除漏检和同支误差。若关心切换时刻，另设 event_s。
+
+### Fixed interior point / 固定面内点
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_point`.
+In the independent reversal calculation set `point_m` instead of
+`watch` in `benchmarks.shoe_ode.reference`. Solve for barycentric
+weights in the undeformed yz plane and detect zeros of the signed
+interpolant before clipping. At (20, 4.9, 3.7) mm, 2×2×1 gives
+0.256699 and 0.692696 s, 4×4×2 detects neither and gives +663.52 kPa
+at reversal. These are point samples, with no finite sensor area.
+
+在热浴反转算例用 point_m 指定未变形面内位置，按 yz 平面重心坐标插值
+有符号压强后判零。在 (20, 4.9, 3.7) 毫米处，2×2×1 格检出 0.256699 秒
+开离、0.692696 秒复接，4×4×2 格均未检出且反转时为 +663.52 kPa。
+这里只看材料点，未计有限传感面积。
