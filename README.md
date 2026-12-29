@@ -12,7 +12,7 @@ This repository currently contains the design brief. The plans describe intended
 
 ## Development
 
-The owner authorizes Dot and its assigned teams to choose their checks, review their work and merge their own focused PRs into `main` when Git permits. No coordinator sign-off or green advisory CI is required. Report known failures and respect enforced protections. External contributions receive maintainer review. Developers control technical formats and their versions. Formal release numbers, release tags and publication require separate authorization.
+Read [AGENTS.md](AGENTS.md) for the standing developer authorization. Dot and its assigned agents may choose their checks, review their work and merge their own focused PRs into `main` when Git permits. External contributions receive maintainer review. Formal releases require separate authorization.
 
 ## 中文简介
 
@@ -22,4 +22,4 @@ OS Physics 是面向智能体和工程软件的热学与结构力学仿真引擎
 
 当前仓库仅含规划，尚无可安装的软件包。
 
-[云端任务书](CLOUD.md)包含两个项目的启动、分工和交接说明。Dot 和获授权的实施团队可以自主检验、自审并合并各自的 PR，无需等待协调者批准。正式发版需另行授权。
+每位实施智能体可直接从 [AGENTS.md](AGENTS.md) 读取自主检验、自审、合并 PR 和管理 issue 的授权。两个项目的启动、分工和交接说明见[云端任务书](CLOUD.md)。正式发版需另行授权。
