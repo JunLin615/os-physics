@@ -432,3 +432,29 @@ The model requires a positive lower temperature envelope.
 时长，再用真实网格点求共享斜率见证。八格时最大超温时长介于
 0.70710 和 0.75837 秒，逐段独立上界为 1.41422 秒。仅针对给定三次
 插值、独立输入公差与系数余量。要求温度下包络为正。内段成本随格数平方增长。
+
+### Common slope errors across zones / 多测区共用斜率误差
+
+```sh
+os-physics --analysis thermal_slopes studies/thermal_zones.json --fields rate_model,independent,maximum
+```
+
+Supply matching named temperature and slope arrays on the same time grid.
+Each knot has one additive slope error in K/s shared across all zones and
+both adjoining segments. Temperature errors may vary independently.
+The graph optimizes time with **any** zone above threshold, counting overlaps
+once. Within each segment all channels respond to the same error with the
+same Hermite basis signs, so the cell corners still bound the union.
+In this synthetic example different zones dominate successive seconds.
+Allowing opposite errors at 1 s would give two hot intervals of length
+√0.5 s each. With shared errors the maximum lies between 0.7071056 and
+0.7071076 s. The witness starts with 319 + 8t(1−t) K on the left.
+The bounds assume the specified interpolation and coefficient guard.
+Separate sensor rate errors would require a different model.
+
+同一时间网格上按名称提供温度和斜率。每个时刻的斜率加性误差由各测区及相邻
+两段共用，温度误差可独立变化。每段内各通道对应的 Hermite 基函数同号，
+格子端点仍可包围任一区域超温的并集时长，重叠只计一次。合成例中两区先后
+占优，若允许 1 秒时误差相反，两段均可超温 √0.5 秒。共用误差时最大时长
+在 0.7071056 至 0.7071076 秒之间，见证解左区首段为 319 + 8t(1−t) K。
+限指定插值与系数余量，各区独立斜率偏差不在此模型中。

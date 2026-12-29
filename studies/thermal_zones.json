@@ -1,0 +1,8 @@
+{
+  "times_s": [0, 1, 2],
+  "temperature_K": {"left": [319, 319, 310], "right": [310, 319, 319]},
+  "rates_K_s": {"right": [0, 0, 0], "left": [0, 0, 0]},
+  "threshold_K": 320,
+  "rate_error_K_s": 8,
+  "panels": 16
+}
