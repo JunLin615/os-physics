@@ -5,7 +5,7 @@ import json
 from importlib import import_module
 from importlib.util import find_spec
 
-_MODELS = ("film", "thermal", "frame", "transfer", "dynamic", "monitor", "contact", "solid")
+_MODELS = ("film", "thermal", "frame", "transfer", "dynamic", "monitor", "contact", "solid", "assembly")
 
 
 def capabilities():
