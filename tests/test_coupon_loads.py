@@ -12,7 +12,7 @@ class Loads(unittest.TestCase):
     def setUp(self):
         root = Path(__file__).parents[1]/"examples"
         self.mesh = read((root/"coupon.msh").read_text(), "bench", .001)
-        self.loads = json.loads((root/"coupon_loads.json").read_text())
+        self.loads = json.loads((root.parent/"studies/coupon_loads.json").read_text())
         self.new = copy.deepcopy(self.mesh)
 
     def test_ramp(self):
