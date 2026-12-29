@@ -383,3 +383,44 @@ friction_nodal_W 已计入 input_W，传导热流另列。温差容限应小于�
 合成恒压往返算例累计耗散 33 µJ，首次到达 10 µm 另有储能 4.5 µJ。正向滑移
 步内生热 84 µW，第一侧分热比例零至一时节点 1 温升零至 6.8293 µK。
 解析值针对离散热方程，比例为假定，无实测。
+
+### Pulse sensitivity · 热脉冲分热敏感性
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python benchmarks/pad_friction.py
+python benchmarks/pad_friction.py --pad inner
+python benchmarks/pad_friction.py --n 1
+python benchmarks/pad_friction.py --count 16
+python benchmarks/pad_friction.py --tolerance 1e-11
+python benchmarks/pad_friction.py --emit .5 --n 1 --count 4 | os-physics - --fields history/4/resultants
+```
+
+Use the [pad exposure](mounted.md#exposure--曝光) 0.5 W pulse. For each
+mesh compare every node and interval endpoint with the same solve sending
+all friction heat to the rigid partner. Report the signed difference with
+largest magnitude. Include the one-second preload in cycle work and time.
+Power is the maximum interval-average generation over the cycle.
+The table uses full deposition in the plate except the half-share column.
+
+| pad / 位置 | n | intervals per leg / 每段步数 | cycle / nJ | power / nW | ΔT / nK | half / nK |
+|---|---:|---:|---:|---:|---:|---:|
+| inner |2|8|14.37|0.913|6.11|3.06|
+| outer |1|8|354.75|9.925|63.34|31.67|
+| outer |2|8|205.96|5.212|43.82|21.91|
+| outer |2|16|208.67|5.285|44.57|22.29|
+
+At n=2 the outer peak occurs at (35,20,0) mm at 41 s. Tightening
+tolerance_K from 1e−10 to 1e−11 preserves the displayed 8-step peak.
+The default 1e−7 K exceeds these signals. Worst single-step heat imbalance
+is below 2.2 pJ. Spatial sensitivity dominates the tested temporal change.
+The slide heat is tiny relative to the 20 J pulse here. No bound for
+other contact laws, cycling rates or positioning errors follows.
+
+沿用合成支承曝光算例，逐节点、逐时刻减去同网格摩擦热全部流向支承时的
+温度，列出绝对差最大处的有符号差。除最后一列各半分热，表中摩擦热全部
+进入板体。全程含一秒预紧，功率取步平均生热率峰值。外侧 n=2 时峰值在
+(35,20,0) mm、41 秒。每段八步时耦合容差由 0.1 收紧到 0.01 nK 不改变
+表中峰值，默认 100 nK 大于信号。单步热不平衡低于 2.2 pJ。该例空间
+变化大于时间步变化，耗散远小于 20 J 脉冲输入，无法据此约束其他接触律、
+循环频率或指向误差。
