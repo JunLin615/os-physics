@@ -315,3 +315,44 @@ class ModalDesign(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "lowpass_Hz"):
                 run(data, "modal_design")
             params["sample_times_s"] = [0., .01, .02]
+
+    def test_skew_filter_joint_refits(self):
+        from benchmarks.sensor_reconstruction import study
+        from scipy.linalg import expm
+        data = study()
+        data.pop("readings_m")
+        data["layouts"]["pair"] = ["sum", "x", "y"]
+        cov = np.eye(4)
+        cov[0, 2] = cov[2, 0] = .6
+        data["noise_m2"]["covariance"] = cov.tolist()
+        times = np.arange(0, 77, 2)*.001
+        offsets = {"x": .003, "sum": .001}
+        data["parameter_cases"] = dict(timed=dict(
+            frequency_scale=1., damping_ratio=.02, sample_times_s=times.tolist(),
+            lowpass_Hz=20., sample_skew_s=offsets))
+        bias = run(data, "modal_design")["layouts"]["pair"]["parameter_bias"]["timed"]
+        w, a = np.sqrt(4000), 2*np.pi*20.
+        matrix = np.array([[0, w, 0], [-w, -.04*w, 0], [a, 0, -a]])
+        init = np.array([[1, 0], [0, 1], [1, 0]])
+        windows = data["ringdown"]["windows_s"]
+        motion = matrix[:2, :2]
+        means = np.array([np.linalg.solve(motion, expm(motion*t)-expm(motion*s))[0]/(t-s)
+                          for s, t in windows])
+        errors = []
+        for state in np.eye(4):
+            x, y = state.reshape(2, 2)
+            logs = {}
+            for key, q in (("sum", (x+y)/np.sqrt(2)), ("x", x), ("y", y)):
+                values = [expm(matrix*(t+offsets.get(key, 0.)))[2] @ init @ q for t in times]
+                logs[key] = dict(source="synthetic", raw_unit="m", time_column="t",
+                                 value_column="x", seconds_per_tick=1., m_per_unit=1.,
+                                 zero_raw=0., clock_offset_s=0.,
+                                 csv_text="t,x\n"+"\n".join(f"{t},{v}" for t, v in zip(times, values)))
+            fit = run(dict(data, sensor_logs=logs), "modal_design")["layouts"]["pair"]["fit"]
+            errors.append(fit["channels"]["difference"]["predicted_m"]-means @ (x-y)/np.sqrt(2))
+        expected = np.linalg.norm(np.array(errors).T, axis=1).max()/np.sqrt(20)
+        self.assertAlmostEqual(bias["peak_error_per_sqrt_kg"]["difference"], expected)
+        for spec in ({"x": -.001}, {"z": 0.}, {"x": np.nan}, {}):
+            data["parameter_cases"]["timed"]["sample_skew_s"] = spec
+            with self.assertRaisesRegex(ValueError, "sample_skew_s"):
+                run(data, "modal_design")
