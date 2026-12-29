@@ -1052,3 +1052,23 @@ These differences give no continuum error bound.
 所得 [0.625,0.640625] s 受前段误差影响，漏掉参照。仅加倍 z 变为 0.669774 s，
 仅加倍 x 或 y 在 1 s 内未检出切换。三向一起加倍取热从 1.73172 降至 1.40164 J。
 均未排除步内偶数次切换或其他解支，不能作为连续体误差界。
+
+### Where did the edge open? / 边缘在哪里开离？
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_location` for all
+eight combinations of 2 or 4 x and y cells and 1 or 2 z cells. At 1 s
+interpolate signed pressure on the x=20 mm, z=0 edge before clipping.
+The output retains disconnected positive spans, neutral segments and
+isolated zeros. The reference is independent P1 time evolution on the
+same connectivity. The implicit run uses four equal steps.
+
+With 2×2×1 cells the zero is 48.181 µm past y=5 mm in the reference and
+38.410 µm past it in the implicit run. Doubling only y moves the reference
+to −121.465 µm relative to this mark. Doubling all axes gives −191.754 µm.
+The shift across meshes exceeds the observed time differences. This is
+a boundary trace, with no error bound for the interior front.
+
+八档网格在 1 s 沿 x=20 mm、z=0 的边插值有符号压强，保留分离的接触段、
+中性段和孤立零点。以 y=5 mm 为原点，2×2×1 格独立参照和四步隐式分别
+为 +48.181、+38.410 µm。仅加倍 y 后参照变为 −121.465 µm，三向同时加倍为
+−191.754 µm。这里网格间变化大于观测到的时间差，边缘读数不能约束内部前沿误差。
