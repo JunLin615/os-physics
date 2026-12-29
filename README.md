@@ -81,3 +81,6 @@ Run `python benchmarks/gradient.py` after installation to reproduce the
 · [Contact release and pointing · 接触开离与指向](docs/contact_pointing.md)
 
 [Independent phased supports · 各支点独立运动](docs/solid_modes.md#independent-support-motion--各支点独立运动)
+
+[Two detector footprints · 双感光面](docs/pad_planes.md) ·
+[Independent shutters · 独立曝光](docs/shutter.md)
