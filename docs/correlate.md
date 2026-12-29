@@ -162,3 +162,47 @@ holdout_error 仍归一化，乘该观测训练通道的最大绝对幅值可还
 不含归一化本身的不确定度及模型偏差。合成阵列各通道独立标准差 0.01，
 各 z 通道另有共同偏移标准差 0.03。左端预测误差标准差 0.02449，
 保持各通道方差却忽略相关性时为 0.07746。
+
+### Plan an array before measuring / 测量前比较阵列布局
+
+```sh
+python benchmarks/array_layouts.py --emit | os-physics --analysis modal_design - --fields layouts
+```
+
+Use `os_physics.modal_design.solve(**study)` with a solid_modes model,
+a common frame, source, channels and tolerance_m as above. layouts names
+subsets of channels. noise_m2 gives channels and covariance as above in
+physical displacement units squared. target lists zero-based modes.
+Include every returned neighbor within cluster_Hz and compute extra
+modes to check the upper gap. upper_neighbor_returned flags that coverage.
+Target rank uses singular values above rank_rtol times the largest after
+whitening each layout. Deficient layouts report null gains.
+
+Assume a simultaneous displacement snapshot. In whitened coordinates,
+let A and B collect the target and other returned mode columns. Least
+squares noise RMS is the Frobenius norm of A⁺ and worst directional
+standard deviation its spectral norm, both in m √kg for the mass-normalized
+basis. leakage_gain is the spectral norm of A⁺B and per_mode_leakage_gain
+lists its column norms in other order. A gain above one permits a unit
+norm of omitted modal amplitudes to produce a larger false target
+amplitude. No bound covers uncomputed modes. The scores exclude temporal
+filtering, response priors and uncertain mode shapes.
+
+On the public cantilever geometry, select modes 6–8 of nine. Assume 1 nm
+independent noise and 2 nm shared z noise. Four end sensors give noise
+RMS 1.338e−10 m √kg and leakage gain 2.004. Adding four middle sensors
+gives 7.850e−11 and 1.845. Even this layout passes substantial unwanted
+motion into the fit. These are design assumptions without measured data.
+
+modal_design 使用 solid_modes、公共坐标系、来源和上述传感器格式。
+layouts 指定各组通道，noise_m2 给通道顺序及位移协方差 m²。target
+用零基序号，须含 cluster_Hz 内已返回邻根。增加额外模态核对上界。
+按各布局白化后以 rank_rtol 相对最大奇异值判秩，缺秩时增益为空。
+
+假设同时采样。白化后目标和其余已算模态的观测矩阵为 A、B。A⁺ 的
+弗罗贝尼乌斯范数和谱范数分别给幅值噪声均方根和最差方向标准差，
+单位 m √kg。A⁺B 谱范数表示其他模态泄漏的最大增益，列范数按 other
+排列。未计算模态、时间滤波和振型不确定性不在内。公开几何选九阶中
+第 6–8 阶，独立噪声 1 nm，z 共享噪声 2 nm。四个端部通道的噪声均方根
+为 1.338e−10 m √kg，泄漏增益 2.004，增加四个中部通道后为 7.850e−11
+与 1.845。仍有明显泄漏，未实测。

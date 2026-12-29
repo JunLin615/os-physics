@@ -43,6 +43,7 @@ def check():
             import_contact=(generate("import_pads"), "result/history/0/resultants/0/force_N/0", "N"),
             sliding_refinement=(generate("pad_switching", "--emit", "1", "--study"),
                                 "delta_dissipation_J", "J"),
+            modal_design=(generate("array_layouts", "--emit"), "layouts/tip/leakage_gain", "1"),
             ensemble=(generate("support_ensemble", "--emit"), "mean/0", "N/m"))
         advertised = invoke(cli, "--list-analyses")
         if set(advertised) != set(models):
