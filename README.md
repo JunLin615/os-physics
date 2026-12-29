@@ -125,3 +125,30 @@ os-physics examples/shutter_random.json --fields linear_covariance_rad2
 | Verification / 验证 | [Public convection problem · 对流公开参照](docs/convection_reference.md) · [Installed API, CLI and replay · 安装版复算](docs/reproduce.md) |
 
 [Transmitted path through a heated plate · 受热平板透射光程](docs/transmission.md)
+
+## Which guide keeps the stop load below 2.5 kN? / 哪种导轨能让限位载荷低于 2.5 kN？
+
+```sh
+python benchmarks/guide_design.py
+python benchmarks/guide_design.py --emit 65 | os-physics - --fields anchors/right/reaction_N
+```
+
+In the [heated bar](docs/solid.md#guide-loads-on-a-heated-part--热态支承载荷),
+both 30° and 60° nominal guide normals meet this illustrative criterion.
+The transverse stop carries 808 and 2425 N respectively. At +5° the
+second reaches 3002 N. Assigning probabilities ¼, ½, ¼ to −5°, 0°, +5°
+gives exceedance probabilities 0 and ¼. With ν=0 and 1400 N axial
+compression the independent check is 1400 tan θ N, with θ measured
+from x toward y. These synthetic assumptions exclude clearance,
+compliance and friction. The threshold is a study input.
+
+热胀杆两种标称方案的横向限位载荷分别为 808 和 2425 N。法向从 x 朝 y 计，
+60° 方案偏大 5° 后达到 3002 N。若 −5°、0°、+5° 概率为 ¼、½、¼，
+则 30° 和 60° 两方案超过假设门槛的概率分别为 0、¼。泊松比取零，
+轴向压力 1400 N，可用 1400 tan θ N 复算。未模拟间隙、柔度和摩擦。
+
+For measurement comparisons / 可用观测对照
+[Strain rosettes · 应变花](docs/solid.md#reconstruct-principal-strains--重建主应变) ·
+[Coolant logs · 量热记录](docs/calorimetry.md) ·
+[Acceleration records · 加速度记录](docs/shutter.md#synchronous-accelerometers--同步加速度计) ·
+[Mode identification · 模态辨识](docs/correlate.md)
