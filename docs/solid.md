@@ -381,3 +381,35 @@ y forces are −2465.832 N. The two stress integrals differ from this by
 节点，minus 时不计。平衡时等于互补节点上的外载与反力，核对力矩时须计入
 底面支承。分布力按等效节点划分，可能与几何切割不同。例中节点法 y 力均为
 −2465.832 N，截面积分分别比它多 −0.330 和 +0.761 N。随网格加密检查差值。
+
+## Pressure on faceted walls · 曲面分片压力
+
+```sh
+python benchmarks/bore.py
+python benchmarks/bore.py --emit 2 16 2 | os-physics - --fields displacement_m/0
+```
+
+For each tractions entry use `[[i,j,k], {"pressure_Pa":100000}]` or give
+three pressure values in the same order as the face nodes for linear
+variation. Positive pushes inward toward the tetrahedron's opposite vertex
+regardless of face winding. Negative pulls outward. Reference normals stay
+fixed. Repeated entries add. A plain xyz vector still means global traction.
+
+The synthetic [annular insert](mesh.md#annular-spacers--环形隔圈)
+has inner radius a = 10 mm, outer radius b = 20 mm and E = 70 GPa,
+ν = 0.3. Set all axial displacements to zero, constrain tangential motion
+at three datum vertices to remove rigid modes, and apply 100 kPa at the
+bore. For a circular wall Lamé plane strain gives bore displacement
+(1+ν)pa[(1−2ν)a²+b²]/[E(b²−a²)] = 27.2381 nm. Mean radial vertex readings
+at 2×16 and 4×32 radial and angular intervals are 24.0573 and 26.3163 nm
+for linear displacement, 26.5812 and 27.0698 nm for quadratic. Both use
+straight facets. The discrepancy includes wall geometry and discretization.
+Vertex means omit midpoints. This check does not resolve local stress.
+
+tractions 每项可给三角形和 pressure_Pa 对象，标量均布或按面顶点顺序给三个值
+线性变化。正值向实体内部，按对顶点判断，与绕序无关。负值向外。法向固定在
+参考构形，重复施加会叠加。普通三元数组仍为全局牵引向量。
+合成环件约束轴向位移及三个基准顶点的切向运动，内壁受压 100 kPa。上述平面应变
+解析值 27.2381 nm。径向、周向由 2×16 加至 4×32 时，二阶孔壁顶点径向均值
+从 26.5812 增至 27.0698 nm。均值未含边中点，仍有几何及剖分误差，不能据此确定
+局部应力。

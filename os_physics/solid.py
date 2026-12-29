@@ -77,15 +77,34 @@ def _assemble(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
                                if 3*a+j in locked and 3*b+j in locked]
         # Symmetric degree-two rule, equal volume weights.
         rule = .25 + (np.eye(4)-.25)/np.sqrt(5)
+    if len(tractions):
+        tips = {}
+        for cell in cells:
+            for j in range(4):
+                key = tuple(sorted((*cell[:j], *cell[j+1:])))
+                tips[key] = None if key in tips else cell[j]
     for face, traction in tractions:
         ids = np.asarray(face)
-        if (ids.shape != (3,) or ids.dtype.kind not in "iu" or len(set(face)) != 3
-                or np.count_nonzero(np.isin(cells, ids).sum(axis=1)==3) != 1
-                or np.shape(traction) not in ((3,), (3,3))):
-            raise ValueError("traction needs an exterior triangle and xyz Pa")
+        if ids.shape != (3,) or ids.dtype.kind not in "iu" or len(set(face)) != 3:
+            raise ValueError("traction needs an exterior triangle and xyz Pa or pressure_Pa")
+        tip = tips.get(tuple(sorted(face)))
+        if tip is None:
+            raise ValueError("traction needs an exterior triangle and xyz Pa or pressure_Pa")
         a,b,c = x[ids]
-        area = np.linalg.norm(np.cross(b-a, c-a))/2
-        values = np.asarray(traction, float)
+        cross = np.cross(b-a, c-a)
+        area = np.linalg.norm(cross)/2
+        if isinstance(traction, dict):
+            if set(traction) != {"pressure_Pa"} or not area:
+                raise ValueError("need pressure_Pa on a nondegenerate exterior face")
+            pressure = np.asarray(traction["pressure_Pa"], float)
+            if pressure.shape not in ((), (3,)):
+                raise ValueError("give scalar or three vertex pressure_Pa values")
+            inward = np.sign(cross @ (x[tip]-a))*cross/(2*area)
+            values = pressure[..., None]*inward
+        else:
+            values = np.asarray(traction, float)
+            if values.shape not in ((3,), (3,3)):
+                raise ValueError("traction needs an exterior triangle and xyz Pa")
         if not np.isfinite(values).all():
             raise ValueError("traction must be finite in Pa")
         if order == 2:
