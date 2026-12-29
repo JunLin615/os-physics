@@ -38,3 +38,5 @@ contact. No measurement data are used.
 1 纳米后复核最大值 −4.61 帕，未夹出一对根，保留未解。样条可能产生假峰
 或漏掉成对事件。仅为数值敏感性对照，不能证明精确相切、事件总数、网格精度
 或真实接触。未实测。
+
+[Compare the same probe across meshes / 跨网格比较同一测点](shoe_windows.md)
