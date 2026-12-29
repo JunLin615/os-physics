@@ -221,9 +221,10 @@ def solid_case(mesh, materials, supports, pressure_Pa, source, order=1):
     return case
 
 
-def compare_patch(reference, rebuilt, patch, *, flux_W_m2=None, tolerance_m=1e-10,
+def compare_patch(reference, rebuilt, patch, *, flux_W_m2=None, traction_Pa=None,
+                  tolerance_m=1e-10,
                   coverage_tolerance=1e-10):
-    """Compare coplanar outward footprints and transfer a reference P1 flux."""
+    """Compare coplanar outward footprints and transfer reference P1 loads."""
     from .overlap import solve
     if reference["frame"] != rebuilt["frame"]:
         raise ValueError("register both meshes in the same frame")
@@ -246,7 +247,12 @@ def compare_patch(reference, rebuilt, patch, *, flux_W_m2=None, tolerance_m=1e-1
         if flux.shape != (len(reference["nodes_m"]),) or not np.isfinite(flux).all():
             raise ValueError("supply one finite flux per reference mesh node")
         flux_W_m2 = flux[old]
-    overlap = solve(reference["frame"], a, b, flux_W_m2=flux_W_m2,
+    if traction_Pa is not None:
+        traction = np.asarray(traction_Pa, float)
+        if traction.shape != (len(reference["nodes_m"]), 3) or not np.isfinite(traction).all():
+            raise ValueError("supply one finite traction vector per reference mesh node")
+        traction_Pa = traction[old]
+    overlap = solve(reference["frame"], a, b, flux_W_m2=flux_W_m2, traction_Pa=traction_Pa,
                     tolerance_m=tolerance_m, coverage_tolerance=coverage_tolerance,
                     require_full=False)
     before, after = overlap["a"], overlap["b"]
@@ -255,8 +261,27 @@ def compare_patch(reference, rebuilt, patch, *, flux_W_m2=None, tolerance_m=1e-1
                   reference_only_m2=before["uncovered_m2"], rebuilt_only_m2=after["uncovered_m2"],
                   reference_faces=before["uncovered_faces"], rebuilt_faces=after["uncovered_faces"],
                   within=not (before["uncovered_faces"] or after["uncovered_faces"]))
+    if flux_W_m2 is None and traction_Pa is None:
+        return result
+    result["rebuilt_node_tags"] = np.asarray(rebuilt["node_tags"])[new].tolist()
+    # Independent full-patch integral in the same projected plane as overlap.
+    ids = a["triangles"]
+    x = a["nodes_m"][ids]
+    area = np.cross(x[:, 1]-x[:, 0], x[:, 2]-x[:, 0]) @ overlap["normal_a"]/2
+    if traction_Pa is not None:
+        t = traction_Pa[ids]
+        # Integral of N_i N_j = area * (1 + delta_ij) / 12.
+        nodal = area[:, None, None]*(t+t.sum(axis=1, keepdims=True))/12
+        moment = np.cross(x, nodal).sum(axis=(0, 1))
+        result.update(reference_force_N=nodal.sum(axis=(0, 1)).tolist(),
+                      reference_moment_Nm=moment.tolist(),
+                      rebuilt_loads_N=after["loads_N"], rebuilt_moment_Nm=after["moment_Nm"],
+                      uncovered_force_N=before["uncovered_force_N"],
+                      uncovered_force_bound_N=before["uncovered_force_bound_N"],
+                      uncovered_moment_Nm=(moment+before["moment_Nm"]).tolist(),
+                      balance_N=overlap["balance_N"], balance_Nm=overlap["balance_Nm"])
     if flux_W_m2 is not None:
-        result.update(rebuilt_node_tags=np.asarray(rebuilt["node_tags"])[new].tolist(),
+        result.update(reference_power_W=float(area @ flux_W_m2[ids].mean(axis=1)),
                       rebuilt_power_W=after["power_W"], uncovered_W=before["uncovered_W"],
                       uncovered_bound_W=before["uncovered_bound_W"], balance_W=overlap["balance_W"])
     return result
@@ -270,7 +295,10 @@ def main():
     parser.add_argument("--registration", type=Path, help="JSON with placement and/or expected")
     parser.add_argument("--compare", type=Path, help="previous registered mesh JSON")
     parser.add_argument("--patch", help="coplanar surface group to compare")
+    parser.add_argument("--loads", type=Path, help="reference nodal flux_W_m2 and/or traction_Pa JSON")
     args = parser.parse_args()
+    if args.loads and args.compare is None:
+        parser.error("--loads requires --compare and --patch")
     if (args.compare is None) != (args.patch is None):
         parser.error("use --compare and --patch together")
     try:
@@ -278,7 +306,13 @@ def main():
         extra = loads(args.registration.read_text(encoding="utf8")) if args.registration else {}
         result = read(args.mesh.read_text(encoding="utf8"), args.frame, args.length_m, **extra)
         if args.compare is not None:
-            result = compare_patch(loads(args.compare.read_text(encoding="utf8")), result, args.patch)
+            fields = loads(args.loads.read_text(encoding="utf8")) if args.loads else {}
+            if args.loads and (not isinstance(fields, dict) or not fields
+                               or fields.keys() - {"flux_W_m2", "traction_Pa"}
+                               or any(v is None for v in fields.values())):
+                raise ValueError("provide reference flux_W_m2 and/or traction_Pa")
+            result = compare_patch(loads(args.compare.read_text(encoding="utf8")), result,
+                                   args.patch, **fields)
         print(json.dumps(result, allow_nan=False))
     except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
         parser.error(str(exc))
