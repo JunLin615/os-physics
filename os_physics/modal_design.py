@@ -1,5 +1,6 @@
 """Compare displacement arrays for a mass-normalized mode cluster."""
 import numpy as np
+from scipy.linalg import solve_triangular
 
 from . import solve as run_model
 from .correlate import _channel_noise, _label, _project, _vector
@@ -27,11 +28,14 @@ def _history(hz, windows_s, damping_ratio):
     return np.stack((integral.real+damping_ratio*velocity, velocity), axis=-1)
 
 
-def _reconstruct(channels, readings, ids, lower, noise, time, projection, train, u, basis, logs):
+def _reconstruct(channels, readings, ids, lower, noise, time, projection, train, u, basis, logs, temporal):
     """Estimate initial coordinates and every channel, using only layout readings."""
     names = list(channels)
     data = np.stack([readings[names[i]] for i in ids], axis=0)
-    white = np.linalg.solve(lower, data).T.ravel()
+    transformed = np.linalg.solve(lower, data).T
+    if temporal is not None:
+        transformed = solve_triangular(temporal, transformed, lower=True)
+    white = transformed.ravel()
     amplitudes = basis @ (u.T @ white)
     residual = train @ amplitudes - white
     fit = dict(initial_m_sqrt_kg=amplitudes.reshape(len(projection), -1).tolist(),
@@ -44,12 +48,18 @@ def _reconstruct(channels, readings, ids, lower, noise, time, projection, train,
     if log_cov:
         # Propagate additional acquisition uncertainty at fixed estimator weights.
         sensitivity = np.linalg.solve(lower.T, local_u) @ basis.T
+        if temporal is not None:
+            raw = solve_triangular(temporal.T, sensitivity.reshape(len(time), -1))
+            sensitivity = raw.reshape(sensitivity.shape)
         additional = np.zeros((len(amplitudes), len(amplitudes)))
         for j, idx in enumerate(ids):
             if names[idx] in log_cov:
                 jac = sensitivity[:, j]
                 additional += jac.T @ log_cov[names[idx]] @ jac
         fit["log_covariance_m2_kg"] = additional.tolist()
+    if temporal is not None:
+        # Cross covariance of raw observations with the whitened design rows.
+        local_u = (temporal @ local_u.reshape(len(time), -1)).reshape(local_u.shape)
     for i, name in enumerate(names):
         sensor = (time*projection[None, :, i, None]).reshape(len(time), -1)
         prediction = sensor @ amplitudes
@@ -62,8 +72,6 @@ def _reconstruct(channels, readings, ids, lower, noise, time, projection, train,
             row["combined_prediction_std_m"] = np.sqrt(np.maximum(variance+log_variance, 0.)).tolist()
         if name in readings:
             row["error_m"] = (prediction-readings[name]).tolist()
-            # Only same-window errors correlate with this observation. Do
-            # not form the dense all-times prediction covariance.
             shared = np.einsum("ti,tji,j->t", gain, local_u, local_noise @ noise[i])
             error2 = variance + noise[i] @ noise[i] - 2*shared
             row["error_std_m"] = np.sqrt(np.maximum(error2, 0.)).tolist()
@@ -80,7 +88,7 @@ def _reconstruct(channels, readings, ids, lower, noise, time, projection, train,
 
 
 def solve(*, model, channels, layouts, target, cluster_Hz, rank_rtol, tolerance_m,
-          noise_m2, source, frame, ringdown=None, readings_m=None, sensor_logs=None):
+          noise_m2, source, frame, ringdown=None, readings_m=None, sensor_logs=None, window_correlation=None):
     """Quantify training noise and unresolved-mode leakage without fitting observed shapes."""
     if model["kind"] != "solid_modes" or _label(frame) != model["frame"]:
         raise ValueError("use solid_modes and transform sensors to its frame")
@@ -106,6 +114,21 @@ def solve(*, model, channels, layouts, target, cluster_Hz, rank_rtol, tolerance_
     if ringdown is not None:
         time = _history(hz, **ringdown)
     extra = {}
+    temporal = None
+    white_time = time
+    if window_correlation is not None:
+        corr = np.asarray(window_correlation, float)
+        if (ringdown is None or corr.shape != (len(time), len(time))
+                or not np.isfinite(corr).all() or not np.allclose(corr, corr.T, atol=1e-12, rtol=0)
+                or not np.allclose(corr.diagonal(), 1., atol=1e-12, rtol=0)):
+            raise ValueError("provide a finite symmetric unit-diagonal ringdown window_correlation")
+        try:
+            temporal = np.linalg.cholesky((corr+corr.T)/2)
+        except np.linalg.LinAlgError as exc:
+            raise ValueError("window_correlation must be positive definite") from exc
+        raw = solve_triangular(temporal, time.reshape(len(time), -1), lower=True)
+        white_time = raw.reshape(time.shape)
+        extra["window_correlation"] = corr.tolist()
     if sensor_logs is not None:
         from .sensor_log import reduce_logs
         if readings_m is not None or ringdown is None:
@@ -130,7 +153,7 @@ def solve(*, model, channels, layouts, target, cluster_Hz, rank_rtol, tolerance_
             raise ValueError(f"provide readings_m for every sensor of layout {name}")
         lower, noise = _channel_noise(noise_m2, channels, ids)
         observed = np.linalg.solve(lower, projected[:, ids].T)
-        design = observed[None, :, :, None] * time[:, None]
+        design = observed[None, :, :, None] * white_time[:, None]
         design = design.reshape(len(time)*len(ids), len(hz), width)
         train = design[:, target].reshape(len(design), columns)
         u, gains, vt = np.linalg.svd(train, full_matrices=False)
@@ -149,7 +172,7 @@ def solve(*, model, channels, layouts, target, cluster_Hz, rank_rtol, tolerance_
                 for i in range(0, leakage.shape[1], width)]
         if readings_m is not None:
             row["fit"] = (_reconstruct(channels, readings_m, ids, lower, noise, time[:, target],
-                                       projected[target], train, u, vt.T/gains, extra.get("sensor_logs", {}))
+                                       projected[target], train, u, vt.T/gains, extra.get("sensor_logs", {}), temporal)
                           if rank == columns else None)
         rows[name] = row
     return dict(source=source, model_source=model["metadata"]["source"], frame=frame,

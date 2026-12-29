@@ -48,6 +48,8 @@ class Logs(unittest.TestCase):
     def test_clock_propagation_against_refits(self):
         from benchmarks.sensor_csv import logs
         case = logs(1.)
+        idx = np.arange(len(case["ringdown"]["windows_s"]))
+        case["window_correlation"] = (.7**abs(idx[:, None]-idx)).tolist()
         sensor = case["sensor_logs"]["y"]
         sensor["uncertainty"] = dict(clock_std_s=10.e-6)
         original = sensor["clock_offset_s"]
