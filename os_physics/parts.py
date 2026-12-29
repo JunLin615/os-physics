@@ -43,7 +43,7 @@ def _thermal(structure, materials, anchors, tolerance_m, *, conductivity_W_mK,
              fixed_K, reference_K, observe, absorption, illuminated=None,
              thermal_baths=None, radiation=None, thermometers=None, conductivity_law=None,
              times_s=None, initial_K=None, capacity_J_m3K=None, power_scale=None, pose_indices=None,
-             capacity_law=None, thermal_interfaces=(), additional_sources=None):
+             capacity_law=None, thermal_interfaces=(), additional_sources=None, snapshot_indices=None):
     def anchor(name):
         if name not in anchors:
             raise ValueError(f"unknown thermal anchor {name}")
@@ -86,6 +86,8 @@ def _thermal(structure, materials, anchors, tolerance_m, *, conductivity_W_mK,
                                         for name, spec in additional_sources.items()}
     if thermal_interfaces:
         extras["thermal_interfaces"] = [interface(**spec) for spec in thermal_interfaces]
+    if snapshot_indices is not None:
+        extras["snapshot_indices"] = snapshot_indices
     if thermometers is not None:
         extras["thermometers"] = {name: sensor(**spec) for name, spec in thermometers.items()}
     if conductivity_law is not None:
@@ -300,7 +302,13 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
         for name, wavelength in mirrors.items():
             if name not in resolved or "triangles" not in resolved[name]:
                 raise ValueError(f"mirror {name} requires an exterior face anchor")
-            resolved[name]["mirror"] = evaluate(coordinates, resolved[name]["triangles"],
-                                                motion, anchors[name]["face"], wavelength)
+            def read_mirror(state):
+                return evaluate(coordinates, resolved[name]["triangles"], state,
+                                anchors[name]["face"], wavelength)
+            resolved[name]["mirror"] = read_mirror(motion)
+            if "snapshots" in fields:
+                resolved[name]["mirror_history"] = [
+                    dict(index=row["index"], time_s=row["time_s"], **read_mirror(row["structure"]))
+                    for row in fields["snapshots"]]
     return dict(source=source, anchors=resolved, max_snap_m=float(shift.max()), cell_parts=owners,
                 case=dict(kind=kind, metadata=dict(source=source), **model), fields=fields)

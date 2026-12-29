@@ -333,3 +333,29 @@ RMS changes cannot be separated by superposition. Synthetic, no error bound.
 利用线性叠加，减去纯热梯度可消除热载荷。机械增量的四面体减六面体差值
 为 y +0.00879 ppm、z +0.06921 ppm，而合载 y 差为 +1.864 ppm。
 残余均方根不满足线性叠加。仅合成，未界定误差。
+
+### Full fields during thermal reversal / 热反转过程全场
+
+```sh
+os-physics examples/mirror_cycle.json --fields anchors/end/mirror_history/1/path_gradient,anchors/end/mirror_history/2/path_gradient,fields/snapshots/1/structure/stress_Pa/0
+```
+
+Set snapshot_indices in thermal (or directly in a transient assembly) to
+unique zero-based time indices. The snapshots list follows request order.
+Each row has index, time_s, pose, cell flux_W_m2 and full quasi-static
+structure including mid-edge fields at order two. Read nodal temperatures
+from history_K using the row's index. Each named mirror gives corresponding
+mirror_history rows using the same reference plane at every instant.
+Request only pose_indices for smaller records. Shared indices reuse a solve.
+
+The synthetic 300 → 310 → 295 → 300 K boundary sequence yields reflected
+y gradients −272.234, +90.479 and +7.292 ppm at 50, 100 and 150 seconds.
+These are coarse step readings. The residual reading at 150 s includes
+thermal lag. No equilibrium hysteresis or inertia is implied.
+
+在 thermal 或瞬态 assembly 直接指定 snapshot_indices，从零起且不得重复。
+按请求顺序返回每个时刻的位姿、单元热流及准静态结构全场，二阶含边中点。
+用行内 index 到 history_K 取节点温度。各命名镜面按同一参考面给出
+mirror_history。仅取位姿可用 pose_indices。合成边界经历升温、降温再回到
+300 K，三个 50 秒步末反射光程 y 梯度依次为 −272.234、+90.479、+7.292 ppm。
+回温末态仍有热滞后，粗步结果不能证明平衡态滞回，未计惯性。
