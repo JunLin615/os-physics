@@ -48,13 +48,17 @@ def evaluate(patches, T, index, tangent=False):
     return load, flows, jac
 
 
-def advance(patches, H, T, free, applied, index, storage=None):
+def advance(patches, H, T, free, applied, index, storage=None, law=None):
     """Update free nodes in place. Storage in W/K multiplies the increment."""
+    if law:
+        law.check(T)
     start = T.copy()
     linear = H if storage is None else H + diags(storage)
 
     def residual(temp, radiation):
         rhs = applied - H @ temp - radiation
+        if law:
+            rhs -= law.correction(temp, False) @ temp
         if storage is not None:
             rhs -= storage*(temp-start)
         return rhs[free]
@@ -62,8 +66,17 @@ def advance(patches, H, T, free, applied, index, storage=None):
     for iteration in range(40):
         load, _, jac = evaluate(patches, T, index, tangent=True)
         rhs = residual(T, load)
-        direct = _sparse.factor((linear+jac)[free][:, free], "check radiating area and thermal references")
-        delta = direct(rhs)
+        base = linear if jac is None else linear+jac
+        if law:
+            from scipy.sparse.linalg import splu
+            if iteration == 0:
+                _sparse.factor(base[free][:, free], "provide a thermal reference per body")
+            # Temperature-dependent k adds a nonsymmetric rank-one term per element.
+            matrix = (base + law.correction(T, True))[free][:, free]
+            delta = splu(matrix.tocsc()).solve(rhs)
+        else:
+            direct = _sparse.factor(base[free][:, free], "check radiating area and thermal references")
+            delta = direct(rhs)
         if np.max(abs(delta)/T[free]) <= 2e-13:
             T[free] += delta
             return iteration+1
@@ -72,10 +85,17 @@ def advance(patches, H, T, free, applied, index, storage=None):
             trial[free] += delta * (0.5**j)
             if np.min(trial) <= 0:
                 continue
+            if law:
+                try:
+                    law.check(trial)
+                except ValueError:
+                    if j == 29:
+                        raise
+                    continue
             candidate = evaluate(patches, trial, index)[0]
             if np.linalg.norm(residual(trial, candidate)) < np.linalg.norm(rhs):
                 T[:] = trial
                 break
         else:
             break
-    raise ValueError(f"radiation Newton solve unresolved at interval {index}, check heat scale and time step")
+    raise ValueError(f"thermal Newton solve unresolved at interval {index}, check heat scale and time step")
