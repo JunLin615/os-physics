@@ -4,10 +4,47 @@ import numpy as np
 from . import _sparse, shutter
 from .base_response import _harmonic_solution
 from .frame import _array
+from .solid import _element
+
+
+class _Stress:
+    """Recover elastic stress and energetic moments before summing sources."""
+    def __init__(self, structure):
+        xyz = np.asarray(structure["nodes_m"], float)
+        cells = np.asarray(structure["tetrahedra"])
+        self.dofs = (3*cells[:, :, None]+np.arange(3)).reshape(-1, 12)
+        data = [_element(xyz[cell], **structure["materials"][idx])
+                for cell, idx in zip(cells, structure["material_ids"])]
+        self.volume = np.array([row[0] for row in data])
+        self.B = np.array([row[1] for row in data])
+        self.D = np.array([row[2] for row in data])
+        self.variance = np.zeros((len(cells), 6))
+        self.mises2 = np.zeros(len(cells))
+        self.energy = np.zeros(len(cells))
+        self.loss = np.zeros(len(cells))
+
+    def add(self, x, weight, w, b):
+        strain = self.B @ x[self.dofs]
+        stress = self.D @ strain
+        self.variance += weight*(abs(stress)**2).sum(axis=2)
+        normal = stress[:, :3]
+        difference = normal - np.roll(normal, 1, axis=1)
+        self.mises2 += weight*(.5*(abs(difference)**2).sum(axis=(1, 2))
+                               + 3*(abs(stress[:, 3:])**2).sum(axis=(1, 2)))
+        work = weight*self.volume*(strain.conj()*stress).real.sum(axis=(1, 2))
+        self.energy += .5*work
+        self.loss += b*w*w*work
+
+    def result(self):
+        return dict(stress_rms_Pa=np.sqrt(self.variance).tolist(),
+                    von_mises_rms_Pa=np.sqrt(self.mises2).tolist(),
+                    mean_strain_energy_J=self.energy.tolist(), damping_W=self.loss.tolist())
+
 
 
 def integrate_random(K, M, b, bed, free, fixed, ids, *, inputs, frequencies_Hz,
-                     real_m2_Hz, imag_m2_Hz, probes, exposure, subdivisions=1):
+                     real_m2_Hz, imag_m2_Hz, probes, exposure, structure, subdivisions=1,
+                     element_fields=False):
     hz, factor, weights = shutter._density(frequencies_Hz, inputs, real_m2_Hz, imag_m2_Hz, subdivisions)
     coverage, patterns, delays = {}, [], []
     for row in inputs:
@@ -18,6 +55,9 @@ def integrate_random(K, M, b, bed, free, fixed, ids, *, inputs, frequencies_Hz,
         delays.append(float(_array(row.get("delay_s", 0.), (), "delay_s")))
         coverage[name] = dict(delay_s=delays[-1])
 
+    if type(element_fields) is not bool:
+        raise ValueError("element_fields must be boolean")
+    fields = _Stress(structure) if element_fields else None
     grid = np.ix_(free, free)
     k, m = (K + bed)[grid], M[grid]
     _sparse.factor(k, "check fixed DOFs, rigid motion and mesh conditioning")
@@ -42,6 +82,8 @@ def integrate_random(K, M, b, bed, free, fixed, ids, *, inputs, frequencies_Hz,
         residual[i] = np.max(abs((operator @ u - load)[free]))
         # Columns now represent independent unit-density sources (RMS, not peak).
         x = u @ factor[i]
+        if fields is not None:
+            fields.add(x, weights[i], w, b)
         reaction = (dynamic @ x)[fixed]
         variance += weights[i]*np.sum(abs(x)**2, axis=1)
         force_variance += weights[i]*np.sum(abs(reaction)**2, axis=1)
@@ -55,6 +97,8 @@ def integrate_random(K, M, b, bed, free, fixed, ids, *, inputs, frequencies_Hz,
         reaction_rms_N=np.sqrt(force_variance).tolist(), support_power_W=(weights @ power).tolist(),
         input_W=float(weights @ power.sum(axis=1)), damping_W=float(weights @ loss),
         imbalance_W_Hz=(power.sum(axis=1)-loss).tolist(), max_residual_N_m=residual.tolist())
+    if fields is not None:
+        result["element_fields"] = fields.result()
     if exposure is not None:
         dx, dy, dz = probes[1] - probes[0]
         if dx <= 0 or dy != 0 or dz != 0:

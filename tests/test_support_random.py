@@ -89,3 +89,37 @@ class RandomSupport(unittest.TestCase):
             self.spec["subdivisions"] = n
             with self.assertRaisesRegex(ValueError, "subdivisions"):
                 solve(self.case)
+
+    def test_correlated_stress_and_energy(self):
+        self.spec["element_fields"] = True
+        data = solve(self.case)
+        fields = data["element_fields"]
+        np.testing.assert_allclose(sum(fields["damping_W"]), data["damping_W"])
+        # Independent prescribed affines on the unit tetrahedron at DC.
+        # z0=0, z1=2, z2=-3 sets free apex x,y translation so shear vanishes.
+        self.case.pop("springs")
+        self.spec.update(inputs=[dict(name="tilt", pattern=[0, 0, 0, 1, 0, 2, 0, -1, -3])],
+                         frequencies_Hz=[0, 2], real_m2_Hz=[[[1e-12]], [[0]]],
+                         imag_m2_Hz=[[[0]], [[0]]])
+        fields = solve(self.case)["element_fields"]
+        # Deviatoric extension eps_x=-eps_y=1 microstrain. Normal stresses
+        # are opposite in sign, their RMS values are equal.
+        np.testing.assert_allclose(fields["stress_rms_Pa"], [[.96, .96, 0, 0, 0, 0]], atol=1e-14)
+        np.testing.assert_allclose(fields["von_mises_rms_Pa"], [.96*np.sqrt(3)])
+        np.testing.assert_allclose(fields["mean_strain_energy_J"], [.96e-6/6])
+        self.assertEqual(fields["damping_W"], [0.])
+
+    def test_fields_opt_in(self):
+        self.assertNotIn("element_fields", solve(self.case))
+        self.spec["element_fields"] = 1
+        with self.assertRaisesRegex(ValueError, "element_fields"):
+            solve(self.case)
+
+    def test_graded_bed_field_energy(self):
+        from benchmarks.random_stress import model
+        case = model(1, .9)
+        result = solve(case)
+        fields = result["element_fields"]
+        self.assertEqual(len(fields["stress_rms_Pa"]), len(case["structure"]["tetrahedra"]))
+        np.testing.assert_allclose(sum(fields["damping_W"]), result["input_W"], rtol=1e-8)
+        np.testing.assert_allclose(sum(fields["damping_W"]), result["damping_W"], rtol=1e-8)
