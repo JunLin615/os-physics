@@ -59,7 +59,7 @@ def _reconstruct(channels, readings, ids, lower, noise, time, projection, train,
 
 
 def solve(*, model, channels, layouts, target, cluster_Hz, rank_rtol, tolerance_m,
-          noise_m2, source, frame, ringdown=None, readings_m=None):
+          noise_m2, source, frame, ringdown=None, readings_m=None, sensor_logs=None):
     """Quantify training noise and unresolved-mode leakage without fitting observed shapes."""
     if model["kind"] != "solid_modes" or _label(frame) != model["frame"]:
         raise ValueError("use solid_modes and transform sensors to its frame")
@@ -84,6 +84,14 @@ def solve(*, model, channels, layouts, target, cluster_Hz, rank_rtol, tolerance_
     time = np.ones((1, len(hz), 1))
     if ringdown is not None:
         time = _history(hz, **ringdown)
+    extra = {}
+    if sensor_logs is not None:
+        from .sensor_log import reduce_logs
+        if readings_m is not None or ringdown is None:
+            raise ValueError("use sensor_logs with ringdown and without readings_m")
+        logs = reduce_logs(ringdown["windows_s"], sensor_logs)
+        readings_m = {key: row["readings_m"] for key, row in logs.items()}
+        extra["sensor_logs"] = logs
     if readings_m is not None:
         if not isinstance(readings_m, dict) or not readings_m.keys() <= channels.keys():
             raise ValueError("readings_m requires known channel names")
@@ -126,4 +134,4 @@ def solve(*, model, channels, layouts, target, cluster_Hz, rank_rtol, tolerance_
     return dict(source=source, model_source=model["metadata"]["source"], frame=frame,
                 frequency_Hz=hz.tolist(), target=target, other=other.tolist(), offsets_m=offsets,
                 coordinates=["position", "velocity_over_omega"][:width], ringdown=ringdown,
-                upper_neighbor_returned=max(target) < len(hz)-1, layouts=rows)
+                upper_neighbor_returned=max(target) < len(hz)-1, layouts=rows, **extra)
