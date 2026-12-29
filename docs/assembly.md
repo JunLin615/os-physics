@@ -708,3 +708,33 @@ power_scale 仅缩放热功率，电压整体缩放时取平方，电场输出�
 同一导体上同时工作的电极应合并求电势，避免漏掉交叉项。限恒定各向同性电导率，
 无热电效应或温度、变形反馈。合成条带 1 Ω、1 V 发热 1 W，两端恒温 300 K，
 一维解析中点升温 2.5 K。
+
+## Resistivity feedback · 电阻率反馈
+
+```sh
+python benchmarks/heater_feedback.py | os-physics --analysis electrothermal - --fields iterations
+```
+
+Call `os_physics.project.run(request, "electrothermal")` for a steady parts or
+assembly case. Select one joule source by heater name. Base electrical
+conductivity applies at reference_K. Supply coefficient_per_K by material
+(name map for parts or array for assembly). Each pass multiplies reference
+resistivity by 1 + coefficient × (mean cell temperature − reference_K).
+The shared range_K must cover all nodal temperatures including trial states.
+The iteration starts at reference_K and relaxes cell temperatures. Check
+iterations for maximum unrelaxed mismatch_K, peak_K and heater power_W.
+An exhausted budget raises an error. Replaying resolved_case fixes those
+cell_resistivity_factor values. Run the analysis again after a design change.
+Other heat sources stay prescribed. Convergence neither guarantees uniqueness
+nor demonstrates physical stability. Refine the mesh for strong gradients.
+
+With 0.004/K the synthetic strip dissipates 0.993515 W and peaks at 302.48752 K.
+A separate uniform 310 K control gives exactly 1/1.04 W within roundoff.
+
+稳态 parts 或 assembly 指定单个焦耳热源 heater。电导率取 reference_K 时的值，
+coefficient_per_K 按零件材料名或实体材料顺序给出。以单元平均温度按上式修正
+电阻率，从参考温度开始松弛迭代，所有节点及试算温度均须在 range_K 内。
+iterations 记录未松弛的最大温差、峰温和该热源功率。超出步数报错。resolved_case
+固定各单元电阻率倍率，设计改变后须重新分析。其他热源保持给定。迭代收敛不能
+证明唯一性或物理稳定性。合成条带取 0.004/K 时为 0.993515 W、302.48752 K，
+另以均匀 310 K 校验功率 1/1.04 W。
