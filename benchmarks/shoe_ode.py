@@ -34,7 +34,7 @@ def moments(d):
     return (A, B) if count == 1 else (mass-A, cubic(d)-B)
 
 
-def reference(mesh, rtol=1e-10, *, gap_m=3.7e-6, watch=None):
+def reference(mesh, rtol=1e-10, *, gap_m=3.7e-6, watch=None, sample_s=None):
     # Only coordinates and connectivity are reused. Displacements are
     # component-major. Material is isotropic with zero Poisson ratio.
     x = np.array(mesh["nodes_m"])
@@ -101,7 +101,7 @@ def reference(mesh, rtol=1e-10, *, gap_m=3.7e-6, watch=None):
         return evaluate(y[:-1])[2][watch]
 
     ode = solve_ivp(lambda t, y: evaluate(y[:-1])[0], (0., 1.), np.r_[np.full(n, 10.), 0.],
-                    method="DOP853", events=event if watch is not None else None, rtol=rtol, atol=rtol*.01)
+                    method="DOP853", dense_output=sample_s is not None, events=event if watch is not None else None, rtol=rtol, atol=rtol*.01)
     if not ode.success:
         raise RuntimeError(ode.message)
     theta = ode.y[:-1, -1]
@@ -110,6 +110,18 @@ def reference(mesh, rtol=1e-10, *, gap_m=3.7e-6, watch=None):
         ids = np.flatnonzero(x[:, 0] == .02)
         extra = dict(switch_s=ode.t_events[0].tolist(), nodes=ids.tolist(),
                      signed_pressure_Pa=(spring*evaluate(theta)[2][ids]).tolist())
+    if sample_s is not None:
+        times = np.asarray(sample_s, float)
+        if times.ndim != 1 or not len(times) or not np.all((times >= 0) & (times <= 1)):
+            raise ValueError("sample within the one second coupon history")
+        ids = np.flatnonzero(x[:, 0] == .02)
+        samples = []
+        for t, y in zip(times, ode.sol(times).T):
+            _, force, d = evaluate(y[:-1])
+            samples.append(dict(time_s=float(t), temperature_K=(300+y[:-1]).tolist(),
+                                compression_N=float(force), heat_J=float(y[-1]),
+                                nodes=ids.tolist(), signed_pressure_Pa=(spring*d[ids]).tolist()))
+        extra["samples"] = samples
     return dict(**extra, heat_J=float(ode.y[-1, -1]), compression_N=float(evaluate(theta)[1]),
                 temperature_K=(theta+300).tolist(), evaluations=ode.nfev)
 

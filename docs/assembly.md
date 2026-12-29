@@ -1131,3 +1131,21 @@ without a continuous error bound or a uniqueness guarantee.
 未完成时仅比较共有前缀。半秒步有三个解析根，两初猜沿冷支缩步仍可零差。
 增加第三初猜触发局部重试后，实际步点又可能和下一档完全相同。
 检查 complete 和 same_partition，采样差不能证明全时段误差上界或唯一性。
+
+### Interior contact disagreement / 内部接触区域偏差
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_interior`.
+The synthetic 2×2×1 cooling coupon uses a 5.15 µm gap. At every implicit
+endpoint compare against dense DOP853 output with independently assembled
+equations on the same tetrahedra. Clip each reference triangle by both
+affine signed pressures to measure missed and extra contact separately.
+Equal areas can still hide a moving front. The event uses linear pressure
+interpolation at (20,5,0) mm. At 2, 8 and 32 steps the delay is 160,
+38.6 and 9.98 ms. Peaks are sampled. Interior events between samples,
+spatial error and independent material validation remain open.
+
+合成冷却试块在每个隐式步末与同网格独立组装的 DOP853 稠密输出比较。
+在未变形三角面上分别切分两组线性压强场，求交集后报告漏接和多接面积。
+32 步时，温差峰值 0.0807 K 出现在 0.53125 秒，接触区域对称差峰值
+0.00821 平方毫米出现在 0.78125 秒。边上节点用压强线性插值得开离时刻，
+仍晚 9.98 毫秒。未排除步间漏检和空间误差，未实测。
