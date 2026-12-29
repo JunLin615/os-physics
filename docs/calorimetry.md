@@ -1603,3 +1603,54 @@ The holdout excludes temperatures only. Rank and covariance are local.
 25、55.5 秒均有零输入，25 秒改变斜率。30 秒依次增加总表 8 W、壁面表
 1 W 基准，秩从 17 增至 18、19（共 19）。仅最后恢复两表增益 1.04、
 0.94，净输运与独立温度积分差小于 1 nJ。仅留出温度，秩及协方差为局部结果。
+
+### Independent power checks / 独立功率留出
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.tank_checks
+python -m benchmarks.tank_checks --emit | python -m os_physics.tank_checks
+```
+
+Call `os_physics.tank_checks.solve(study=..., standards_W=..., checks=...)`
+with a tank_scale study. Each scenario replaces the actual input W of all
+calibration references (total then wall, including zeros). Indications and
+times stay fixed. Scenarios can represent shared errors. Each is refitted
+separately, with no probabilities assigned. Unresolved fits omit predictions.
+
+Each withheld row is [meter, interval, external W, time s, indication W,
+positive sigma W]. Use "total" or "wall". For an independent exact external
+input set interval to null. For a new measurement in the last bath use a
+zero-based interval and null external power (wall needs fitted shares).
+Include these readings only in checks. Other last-bath power readings can
+still train the model. Use the same clock, gains and baseline law, including
+any extrapolation. Check noise must be independent across checks and from
+training. The local prediction covariance adds this noise to the propagated
+fit covariance, retaining gain, drift and deposition correlations. With
+profiled baselines, tank_scale returns a joint square root F in `joint_order`
+as `joint_factor` (covariance F Fᵀ). The joint score is the squared
+Mahalanobis distance of predicted minus observed indications. It supplies
+no acceptance threshold or guarantee of nonlinear coverage.
+
+In this synthetic case raising both nonzero calibration inputs 2% leaves
+both new bath indications unchanged, yet net export rises 0.6460 J versus
+independent ODE integration. At 35 s the separate 4 and 0.5 W standards
+show −81.57 and −9.22 mW errors. Raising only the wall input 2% changes
+export by −0.02246 J. Removing wall excitation leaves rank 18/19.
+
+输入 `study` 为 tank_scale 案例。每行 `standards_W` 依次替换总表、壁面表
+全部标定输入（含零点，单位 W），示值与时刻保持不变。可表达共同误差，
+逐情景重拟合，不指定概率，未解时保留诊断并省略预测。
+
+`checks` 每行给表名（total 或 wall）、末浴区间编号、外部功率 W、时刻 s、
+示值 W、正标准差 W。独立准确外部功率对应空编号，末浴新增示值给从零起
+编号和空外部功率，壁面需拟合分配比例。留出示值仅放此处，其余末浴功率
+仍可参训。沿用同一时钟、增益、基线及其外推，留出噪声相互独立且独立于
+训练数据。预测协方差含示值噪声和局部拟合误差，保留增益、漂移和功率的
+相关性。消去基线时 tank_scale 按 joint_order 提供协方差平方根 joint_factor。
+联合得分为预测减示值的马氏距离平方，未给判定门槛或非线性覆盖保证。
+
+合成例中双表非零标定输入同增 2%，两项末浴留出示值不变，净输运比独立
+常微分方程积分高 0.6460 J。35 秒独立 4 和 0.5 W 基准分别偏 −81.57 和
+−9.22 mW。仅壁面标定输入增加 2%，净输运偏低 0.02246 J。壁面标定激励
+降至零后秩为 18/19，未解。
