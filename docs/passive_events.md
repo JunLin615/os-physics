@@ -161,3 +161,39 @@ The links still use interval mean conductances.
 从 A 到 B。side_energy 只计热收支，输入含可逆热及摩擦热，净输出包含两侧间
 其他并联路径。末步两条移动路径分别传递 0.866051、0.475443 mJ，A 另向
 环境散热 4.192302 mJ。仍使用区间平均热导，合成例无实测。
+
+## Independent coolant volumes / 独立冷却容腔
+
+```sh
+python benchmarks/cooled_pads.py
+python benchmarks/cooled_pads.py --emit reverse | os-physics - --fields thermal_feedback/status,thermal_feedback/replay/history/0/side_energy/auxiliary
+```
+
+Append auxiliary nodes after A and B in the sliding network, including
+all capacities, powers and temperatures. Extend each closure gain row
+with one column per extra node, zero if mechanically inactive. Auxiliary
+nodes receive no direct friction deposition. Connect them through
+explicit links or [coolant streams](thermal.md#series-coolant-streams--串联冷却流道).
+With moving links and path energy enabled, side_energy.auxiliary
+separates their thermal balance from the track.
+
+The synthetic comparison holds pad conductances at 6 mW/K to their
+respective 2 mJ/K mixed volumes and reverses the 5 mW/K coolant route.
+At 16 steps/s, reversing delays A1 engagement by 153.33 ms, increases
+net coolant extraction by 1.13532 mJ and reduces friction by 16.09 µJ.
+The A0 release shift (−4.90 ms) is smaller than either route's change
+under refinement from 8 to 16 steps/s. Keep its sign unresolved.
+
+|Steps/s 每秒步数|Route 流向|A0 release 开离 s|A1 engagement 接触 s|Coolant 流体移热 mJ|Friction 耗散 µJ|
+|---:|---|---:|---:|---:|---:|
+|8|A0→A1|0.56730|1.24961|3.3150|130.39|
+|8|A1→A0|0.56100|1.42097|4.4623|114.37|
+|16|A0→A1|0.55577|1.24329|3.2360|128.74|
+|16|A1→A0|0.55087|1.39663|4.3713|112.65|
+
+在滑移热网的 A、B 节点后追加辅助节点，补齐热容、功率、初温和各行热膨胀
+增益。辅助节点不直接接收摩擦热，需明确连接。移动热导开启路径能量时，
+辅助节点热账单列。合成例每个垫通过 6 mW/K 热导连接独立的 2 mJ/K 混合腔，
+改变流体热容流率 5 mW/K 的流向。每秒 16 步时反向使 A1 接触延迟 153.33 ms，
+流体净移热增加 1.13532 mJ，耗散减少 16.09 µJ。A0 开离变化小于各自加密差，
+方向仍待确认。无实测，未计泵功。
