@@ -359,3 +359,34 @@ thermal lag. No equilibrium hysteresis or inertia is implied.
 mirror_history。仅取位姿可用 pose_indices。合成边界经历升温、降温再回到
 300 K，三个 50 秒步末反射光程 y 梯度依次为 −272.234、+90.479、+7.292 ppm。
 回温末态仍有热滞后，粗步结果不能证明平衡态滞回，未计惯性。
+
+### Ramp or step / 斜坡与阶跃
+
+```sh
+python benchmarks/cycle_ramp.py
+python benchmarks/cycle_ramp.py --emit ramp --n 64 | os-physics - --fields anchors/end/mean_temperature_K,anchors/end/mirror/path_gradient
+```
+
+The same four thermostat readings allow different boundary histories.
+A step applies the next target immediately after each knot. A ramp
+interpolates linearly to it. For this constant-property thermal problem,
+subtract the driving temperature and expand in sin((m+½)πx/L), insulated
+at x=L. Each step excites the decaying homogeneous solution while the
+ramp supplies a constant modal forcing. Increasing 2048 modes to 8192
+changes the ramp end by under 2e−11 K. A second calculation diagonalizes
+the actual lumped thermal mesh, retaining identical quasi-static mechanics.
+
+| 150 s | 1D end K | mesh minus 1D K | 64 steps per leg minus mesh K | mesh continuous-time y ppm | 64 steps y ppm |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| step | 299.747435 | −0.024536 | −0.014601 | 3.69681 | 3.89081 |
+| ramp | 298.356629 | +0.068933 | +0.025753 | 21.24533 | 20.91595 |
+
+Four readings alone cannot distinguish these two inputs. With a single
+step per leg both predict 7.29150 ppm. Neither mechanical spatial error
+nor the actual control profile can be determined from this comparison.
+
+每段起点后立即跳到下一目标，或在两点间线性过渡，均可产生相同四个采样值。
+减去控温值，用一端恒温另一端绝热的正弦级数得到独立一维末温。另对同一集总
+热容网格作广义特征分解，连续时间解减一维解为空间差，后向欧拉减同网格
+连续时间解为时间差。每段一步均得 7.29150 ppm，连续时间两种输入却相差
+约 17.55 ppm。此比较不能确定真实控温轨迹，也未消除力学空间误差。

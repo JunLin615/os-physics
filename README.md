@@ -90,3 +90,23 @@ Run `python benchmarks/gradient.py` after installation to reproduce the
 [Reflected wavefront from an assembly · 装配反射波前](docs/parts.md#reflecting-faces--反射面)
 
 Run `os-physics --list-analyses` for [base histories, fitting and validation · 基座时程、拟合与验证](docs/reproduce.md#discover-and-run-analyses--查询和运行分析).
+
+## Reproduce instrument histories / 复算仪器历程
+
+After installation, request individual readings with these commands.
+Omit `--fields` for the complete result. The inputs are synthetic.
+安装后可直接取数，省去 `--fields` 获取完整输出。以下均为合成输入。
+
+```sh
+os-physics examples/mirror_cycle.json --fields anchors/end/mirror_history/1/path_gradient
+os-physics examples/partial.json --fields fields/thermal_interfaces/0/mean_jump_K
+os-physics examples/support_startup.json --fields history/exposures
+os-physics examples/shutter_random.json --fields linear_covariance_rad2
+```
+
+[Mirror snapshots and boundary histories · 镜面全场与控温历程](docs/parts.md#full-fields-during-thermal-reversal--热反转过程全场) ·
+[Nonmatching heat paths and heaters · 错位热界面与热源](docs/assembly.md#offset-thermal-patches--错位热界面) ·
+[Closed cavities · 闭腔辐射](docs/assembly.md#closed-solid-cavities--实体闭腔辐射) ·
+[Sliding and unloading · 滑动与卸载](docs/surface_contact.md) ·
+[Startup · 启动响应](docs/solid_modes.md) ·
+[Cross spectra · 互谱](docs/shutter.md#random-displacement-cross-spectra--随机位移互谱)
