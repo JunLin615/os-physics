@@ -166,6 +166,10 @@ class Cavity:
     def report(self, T):
         load, outward, _ = self.evaluate(T,False)
         nodes = np.unique(self.ids)
+        mean = (T[self.ids] @ _SHAPE.T)**4 @ _WEIGHTS
+        emitted = self.emission*mean
+        absorbed = self.incoming @ mean
         return dict(source=self.source, geometry=self.audit, outward_W=outward.tolist(),
+                    emitted_W=emitted.tolist(), absorbed_W=absorbed.tolist(),
                     nodes=nodes.tolist(), nodal_outward_W=load[nodes].tolist(),
                     balance_W=float(load.sum()))

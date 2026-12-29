@@ -49,6 +49,15 @@ class Cavity(unittest.TestCase):
         fd = (c.evaluate(t+.001*d,False)[0]-c.evaluate(t-.001*d,False)[0])/.002
         np.testing.assert_allclose(fd,derivative,atol=1e-10)
 
+    def test_gray_walls(self):
+        from benchmarks.gray_walls import model, reference
+        c = model()
+        wall = solve(c)["cavities"][0]
+        emitted, absorbed, local = reference(c,wall["geometry"])
+        for key, expected in (("emitted_W",emitted),("absorbed_W",absorbed),
+                              ("outward_W",emitted-absorbed),("nodal_outward_W",local)):
+            np.testing.assert_allclose(wall[key], expected, atol=1e-11, rtol=0)
+
     def test_double_count(self):
         face = self.model["cavities"][0]["faces"][0]
         self.model["radiation"] = [dict(faces=[face],surroundings_K=300,emissivity=.5)]
