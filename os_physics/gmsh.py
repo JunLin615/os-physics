@@ -10,7 +10,46 @@ import sys
 import numpy as np
 
 
-def read(text, frame, length_m):
+def _place(x, local_frame, axes, origin_m):
+    axes = np.asarray(axes, float)
+    origin = np.asarray(origin_m, float)
+    if (not isinstance(local_frame, str) or not local_frame.strip() or axes.shape != (3,3)
+            or origin.shape != (3,) or not np.isfinite(origin).all() or not np.isfinite(axes).all()
+            or not np.allclose(axes @ axes.T, np.eye(3), rtol=0, atol=1e-10)
+            or np.linalg.det(axes) <= 0):
+        raise ValueError("need local_frame, right-handed orthonormal row axes and xyz origin_m")
+    return x @ axes + origin
+
+
+def _patches(x, faces):
+    result = {}
+    for name, group in faces.items():
+        a,b,c = x[group].transpose(1,0,2)
+        vectors = np.cross(b-a, c-a)/2
+        area = np.linalg.norm(vectors, axis=1)
+        center = np.average((a+b+c)/3, weights=area, axis=0)
+        result[name] = dict(area_m2=float(area.sum()), centroid_m=center.tolist(),
+                            outward_area_m2=vectors.sum(axis=0).tolist())
+    return result
+
+
+def _check(actual, centroid_m, area_m2, tolerance_m, tolerance_m2, outward_area_m2=None):
+    if not (0 <= tolerance_m < np.inf and 0 <= tolerance_m2 < np.inf and 0 < area_m2 < np.inf):
+        raise ValueError("need positive expected area and finite nonnegative tolerances")
+    if abs(actual["area_m2"]-area_m2) > tolerance_m2:
+        return False
+    for key, vector, tol in (("centroid_m", centroid_m, tolerance_m),
+                             ("outward_area_m2", outward_area_m2, tolerance_m2)):
+        if key == "outward_area_m2" and vector is None:
+            continue
+        expected = np.asarray(vector, float)
+        if (expected.shape != (3,) or not np.isfinite(expected).all()
+                or np.linalg.norm(expected-actual[key]) > tol):
+            return False
+    return True
+
+
+def read(text, frame, length_m, placement=None, expected=None):
     """Return SI geometry, original numbering, regions and outward boundary groups."""
     if not isinstance(frame, str) or not frame.strip() or not 0 < length_m < np.inf:
         raise ValueError("give a named frame and positive metres per coordinate unit")
@@ -42,6 +81,8 @@ def read(text, frame, length_m):
         index[node] = len(points)
         points.append([a, b, c])
     x = np.asarray(points, float)*length_m
+    if placement is not None:
+        x = _place(x, **placement)
     if not np.isfinite(x).all():
         raise ValueError("nonfinite mesh coordinates")
     elements, cells, cell_tags, regions, faces = set(), [], [], [], {}
@@ -89,7 +130,13 @@ def read(text, frame, length_m):
             a,b,c = x[face]
             if np.cross(b-a, c-a) @ (x[tip]-a) > 0:
                 face.reverse()
+    patches = _patches(x, faces)
+    if expected is not None:
+        for name, spec in expected.items():
+            if name not in patches or not _check(patches[name], **spec):
+                raise ValueError(f"check group {name}, resolved {patches.get(name)}")
     return dict(frame=frame, length_m=length_m, nodes_m=x.tolist(), tetrahedra=cells,
+                placement=placement, patches=patches,
                 node_tags=list(index), cell_tags=cell_tags, cell_regions=regions,
                 region_counts=dict(Counter(regions)), faces=faces,
                 node_sets={key: np.unique(group).tolist() for key, group in faces.items()},
@@ -101,11 +148,14 @@ def main():
     parser.add_argument("mesh", type=Path)
     parser.add_argument("--frame", required=True)
     parser.add_argument("--length-m", type=float, required=True)
+    parser.add_argument("--registration", type=Path, help="JSON with placement and/or expected")
     args = parser.parse_args()
     try:
-        print(json.dumps(read(args.mesh.read_text(encoding="utf8"), args.frame, args.length_m),
+        from .project import loads
+        extra = loads(args.registration.read_text(encoding="utf8")) if args.registration else {}
+        print(json.dumps(read(args.mesh.read_text(encoding="utf8"), args.frame, args.length_m, **extra),
                          allow_nan=False))
-    except (OSError, ValueError, IndexError) as exc:
+    except (OSError, ValueError, IndexError, TypeError, AttributeError) as exc:
         parser.error(str(exc))
 
 

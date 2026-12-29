@@ -119,3 +119,27 @@ in tests/test_gmsh.py.
 和 cell_tags。按 cell_regions 名称重建材料映射。施加载荷前核对分区计数、节点集
 及未标记外面数，命名面已调为外向。合成 10 mm 四面体斜面施压 100 kPa，支反力
 和 (5,5,5) N。可选 meshio 独立复读同一试件。
+
+### Check placement after remeshing · 重建后复核定位
+
+```sh
+python -m os_physics.gmsh examples/coupon.msh --frame bench --length-m .001 --registration studies/coupon_registration.json
+```
+
+Supply placement and expected as optional read keywords or in the registration
+JSON. Each axes row gives one local unit axis in the target frame, in xyz
+order. Map a row position by (length_m × local) @ axes + origin_m. Only
+right-handed rigid placements are accepted. Inputs for downstream loads,
+constraints and material axes must already be in the target frame. Each
+named patch reports area, area-weighted centroid and the integral of the
+outward unit normal. Multiply the latter by negative uniform pressure for
+net force. For selected names require area and centroid, optionally the
+oriented area vector. Tolerances are absolute in m and m² and use Euclidean
+distance for vectors. Equal moments can hide different shapes. Compare
+triangles when footprint details matter.
+
+可将 placement 和 expected 作为 read 关键字或定位 JSON 输入。axes 各行依次
+给出局部 xyz 单位轴在目标系的分量，按上式先换单位再旋转平移。只接受右手刚性
+定位。载荷、约束和材料轴仍须自行按目标系给出。各面组输出面积、面积形心及外法向
+面积积分。后者乘负均布压力即合力。所选名称须核对面积和形心，可另核对有向面积。
+容差用 m 和 m²，向量按欧氏距离判断。相同积分量仍可能对应不同轮廓，必要时逐面核对。
