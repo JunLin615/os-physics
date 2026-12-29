@@ -734,3 +734,63 @@ times_s 形成实际时间网格。按分段线性插值叠加。history.acquisi
 不自动去漂移，不含结构时间误差及传感器偏差。合成三角脉冲错开
 125 µs，16、32、64 档合并后分别为 22、38、70 个采样点，二阶曝光
 读数为 −369.47、−308.99、−288.55 nrad。仍须时间加密，未实测。
+
+### Separating pulse errors / 分离脉冲误差
+
+```sh
+OPENBLAS_NUM_THREADS=1 python benchmarks/pulse_audit.py --samples 32 --steps 128 --modes 24
+python benchmarks/pulse_audit.py --samples 32 --steps 128 --emit | os-physics - --fields history/exposures/0/reading_rad
+python benchmarks/pulse_audit.py --grade -.9 --far-offset-us 0
+```
+
+Use the [graded startup](#pulse-exposures-on-moving-patches--运动面片的脉冲曝光)
+and retain its P2 mass, stiffness and lossless foundation. Input intervals
+span the full 1/512 s history. Linearly interpolate the prescribed
+accelerations onto an integer multiple of those intervals. The full solver
+uses this new grid. Grade and far shutter offset default to +0.9 and 90 µs.
+
+In the time reference project the same matrices onto the requested modes
+of the supported solid plus both static anchor responses. Retain the full
+projected mass and damping, including off-diagonal terms. Evolve displacement,
+velocity, anchor position and velocity, and both patch integrals together.
+Use matrix exponentials with two added oscillator pairs for the continuous
+one-cycle sine bursts, or linear ramps and their slopes for recorded inputs.
+Apply the shutter endpoints directly to the patch integrals. Compare this
+to linear interpolation of exact patch samples, then to first-order
+trapezoidal state integration equivalent to average-acceleration Newmark.
+Take near minus far and atan2 at each stage.
+
+Add the four signed differences to sine_reference_rad to obtain reading_rad.
+Values below are in nrad for 24 modes. The final full minus reduced Newmark
+difference is below 0.000005 nrad in these runs.
+
+| Input intervals | Steps | Input | Exposure | Integration | Full reading |
+|---:|---:|---:|---:|---:|---:|
+|32|32|−1.639|−2.072|−67.888|56.839|
+|32|64|−1.639|−0.495|−17.861|108.443|
+|32|128|−1.639|−0.126|−4.502|122.171|
+|32|256|−1.639|−0.032|−1.127|125.641|
+|64|128|−0.412|−0.127|−4.546|123.353|
+|128|128|−0.103|−0.128|−4.557|123.650|
+
+Continuous sine references with 12, 24, 48 modes give 128.438007,
+128.437959 and 128.437962 nrad. This checks modal sensitivity on one
+mesh. It gives no spatial bound. Reversing the grade and synchronizing
+the shutters gives −323.379 nrad at 32/128, with opposite input and
+integration errors. Check individual terms before accepting apparent
+agreement. The independent single spring–mass check in test_pulse_audit
+uses a closed-form sine solution and its primitive. All inputs are synthetic.
+
+沿用上文梯度弹性根 P2 算例，输入段数覆盖 1/512 秒全过程。固定输入折线，
+以整数倍加密结构时间步。默认刚度梯度 +0.9，远端延迟 90 µs。时间参照
+采用同一空间矩阵，保留支承系统模态和两种支座静响应，完整投影质量及
+阻尼矩阵。对连续正弦和分段线性输入分别用增广矩阵指数同时推进位移、
+速度、支座运动和两面片位移积分。按曝光端点差取均值，依次替换为精确
+时刻样点的线性插值、梯形状态积分以及完整模型结果。每次均先近减远再
+取角度。上述四个有符号差额加连续正弦参考即得到最终读数。
+
+表列输入段数、积分步数、输入误差、曝光积分误差、结构积分误差和完整读数，
+单位 nrad。24 阶时表中各行完整与降阶离散解之差小于 0.000005 nrad。
+用 12、24、48 阶的连续参照见上。只核查同网格的降阶敏感性，无空间误差界。
+反转梯度并同步曝光时，32/128 得 −323.379 nrad，输入与结构积分误差异号，
+不能凭总差小说明收敛。另用单弹簧质量块的正弦解析解及原函数核验。未实测。
