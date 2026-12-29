@@ -1072,3 +1072,32 @@ a boundary trace, with no error bound for the interior front.
 中性段和孤立零点。以 y=5 mm 为原点，2×2×1 格独立参照和四步隐式分别
 为 +48.181、+38.410 µm。仅加倍 y 后参照变为 −121.465 µm，三向同时加倍为
 −191.754 µm。这里网格间变化大于观测到的时间差，边缘读数不能约束内部前沿误差。
+
+### Retry an ambiguous step / 多初值分段重启
+
+```sh
+python -m benchmarks.shoe_branches --restart | os-physics --analysis stop_starts - --fields complete,accepted,heat_J,attempts/0/reason
+```
+
+Optional `restart` applies to a transient assembly driven only by the local
+shoe, with constant mechanical conditions. At each interval all supplied
+pressure guesses start from the same accepted temperature field. Any
+failure, maximum nodal temperature spread above `spread_K` or compression
+spread above `spread_N` triggers halving, up to `depth` per original step.
+Within both tolerances use the first trial. Only accepted leaves count
+toward heat. Attempts retain failed and conflicting trajectories. If a
+leaf remains unresolved, inspect `stopped_s` and the accepted prefix.
+Snapshot and pose requests are omitted from these diagnostic substeps.
+
+The example uses 0 and 15 MPa, 1 µK and 0.1 mN, depth two. Accepted attempt
+indices [2,3,5,6] yield zero heat. The one-second trial also admits a
+hot solution. The analytical middle root is missed. Agreement tests
+neither certify uniqueness nor control time error on a common branch.
+
+可选 restart 仅适用于局部限位单独驱动、机械条件恒定的瞬态装配。
+每段从同一温度场按所有给定压强初猜复求。任一失败、节点温差超过 spread_K
+或压紧力差超过 spread_N 即二分，每个原始步最多 depth 层。均在容差内时
+取首支，仅累加接受叶步热量。保存失败和分歧，耗尽预算返回停止时刻和已接受前缀。
+诊断子步忽略快照和位姿输出请求。示例 0 和 15 MPa，1 µK、0.1 mN，二层，
+接受序号 [2,3,5,6]，取热为零。原一步可得高温解，解析中根仍漏检。
+多起点一致不能证唯一，也不控制同支时间误差。
