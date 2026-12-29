@@ -1,6 +1,8 @@
 """Affine scalar or tensor conductivity over a declared interval per material."""
 import numpy as np
 
+from ._axes import material_axes
+
 from . import _sparse
 
 
@@ -13,19 +15,10 @@ def field(values, count, label="conductivity_W_mK"):
         if isinstance(value,dict) and label == "conductivity_W_mK":
             if set(value) - {"rotvec_rad"} != {"axes","principal_W_mK"}:
                 raise ValueError("principal conductivity needs axes and principal_W_mK")
-            axes = np.asarray(value["axes"],float)
-            principal = np.asarray(value["principal_W_mK"],float)
-            if (axes.shape != (3,3) or not np.isfinite(axes).all()
-                    or not np.allclose(axes @ axes.T, np.eye(3), atol=1e-10, rtol=0)
-                    or np.linalg.det(axes) < 0 or principal.shape != (3,)
-                    or not np.isfinite(principal).all() or np.any(principal <= 0)):
-                raise ValueError("need right-handed orthonormal axes and three positive principal_W_mK")
-            if "rotvec_rad" in value:
-                from scipy.spatial.transform import Rotation
-                vector = np.asarray(value["rotvec_rad"], float)
-                if vector.shape != (3,) or not np.isfinite(vector).all():
-                    raise ValueError("rotvec_rad needs three finite components in the structure frame")
-                axes = Rotation.from_rotvec(vector).apply(axes)
+            axes = material_axes(value, "conductivity")
+            principal = np.asarray(value["principal_W_mK"], float)
+            if principal.shape != (3,) or not np.isfinite(principal).all() or np.any(principal <= 0):
+                raise ValueError("need three positive principal_W_mK")
             rotated = axes.T @ (principal[:,None]*axes)
             value = .5*rotated + .5*rotated.T
         a = np.asarray(value, float)

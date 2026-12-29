@@ -855,3 +855,41 @@ pressure, temperature and ideal restraints. No measured data.
 −2×10⁻⁶/K。假定独立误差 1.4 N 和 1 nm，局部标准差为 0.49 GPa
 和 2.441×10⁻⁸/K。自由冷却 20 K 留出工况伸长 400 nm，预测读数
 标准差 4.984 nm。尺寸、压力、温度和约束均视为精确，未实测。
+
+## Alignment across properties · 材料方向错位
+
+```sh
+python benchmarks/axis_alignment.py
+python benchmarks/axis_alignment.py --emit separate | os-physics --analysis identify - --fields estimates,std,chi_square
+```
+
+The same optional active structure-frame `rotvec_rad` convention used
+for conductivity applies to `principal_expansion` and `elasticity`
+of a solid material. This rotates the expansion coefficients and their
+principal slopes together, or the full elasticity frame. For assembly
+bind `structure/materials/i/principal_expansion/rotvec_rad/j` or
+`structure/materials/i/elasticity/rotvec_rad/j`. Share a component with
+the conduction rotation only for the same physical correction. Check
+the nominal frames. Support and load coordinates are unchanged.
+
+Use a 10 mm cube with known in-plane principal conductivity (10,2)
+W/(m K) and expansion (10,2)×10⁻⁶/K. A 1000 K/m x gradient gives
+y power −0.4 sin(2θk) W. For uniform +10 K, the pins suppress y motion
+at the x end, so the y end moves 800 sin(2θα) nm in x. At +15° and
+−10°, assigned independent uncertainties 2 mW and 4 nm yield local
+standard deviations 2.887 and 2.660 mrad. The −20 K holdout gives
++547.23 nm. A common rotation from zero initial guess instead gives
+−126.38 nm and training χ² above 14000. Both angles have periodic
+aliases. Synthetic exact loads, no measured validation.
+
+实体材料 principal_expansion 与 elasticity 支持与导热相同的结构坐标
+主动旋转向量 rotvec_rad。主膨胀系数和其主轴斜率一起转动，弹性则旋转整个
+材料坐标系。装配辨识按上列路径绑定分量。只有物理偏转相同时才共享参数，
+须先核对各自标称坐标。载荷与支承坐标保持不变。
+
+10 mm 立方体面内导热主值 (10,2) W/(m K)，膨胀主值 (10,2)×10⁻⁶/K。
+沿 x 施加 1000 K/m，测 y 功率。再均匀升温 10 K，固定 x 端的 y 位移，
+测 y 端的 x 位移。导热和膨胀偏转各为 +15°、−10°，假定独立误差 2 mW
+与 4 nm，局部标准差 2.887、2.660 mrad。留出降温 20 K 时预报 +547.23 nm。
+若强制同角，从零初值拟合则预报 −126.38 nm，训练 χ² 超过 14000。
+两个角均有周期多解。合成精确载荷，未实测。
