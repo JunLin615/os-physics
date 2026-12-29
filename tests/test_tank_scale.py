@@ -2,6 +2,7 @@ import unittest
 
 import numpy as np
 
+from benchmarks.tank_drift import experiment
 from benchmarks.tank_scale import case, observations
 from os_physics._fluid import Fluid
 from os_physics._tank_wall import _history
@@ -52,7 +53,8 @@ class TankScale(unittest.TestCase):
             _,y,j,_ = _history(t,streams,table.enthalpy([300.,320.]),table,310.,
                                np.array([1.,1.,0.,0.]),point,audit=ledger,
                                bath=dict(temperature_K=296.,conductance_W_K=.04),
-                               drift=np.linspace(-1,1,len(t)),heater=np.array([8.,8.,0.,2.]))
+                               drift=np.linspace(-1,1,len(t)),heater=np.array([8.,8.,0.,2.]),
+                               wall_heater=np.array([0.,1.,.2,.3]))
             return y,j,ledger
 
         _,jac,audit = evaluate(x)
@@ -119,3 +121,43 @@ class TankScale(unittest.TestCase):
                 solve(**case(),anchor_scenarios=anchors)
         with self.assertRaisesRegex(ValueError,"both"):
             solve(**case(heated=False),anchor_scenarios=[[1.,1.,1.]])
+
+    def test_split_heating_against_temperature_integration(self):
+        data,rows = experiment()
+        fit = solve(**data)
+        self.assertAlmostEqual(fit["cp_scale_k"],1.03)
+        self.assertAlmostEqual(fit["parameters"]["drift_gain"],1.04)
+        hold = fit["holdout"]
+        ledger = hold["input_J"]
+        heat = hold["heat"]
+        np.testing.assert_allclose(np.add(ledger["wall"],ledger["liquid"]),heat["heater_J"])
+        np.testing.assert_allclose(np.add(heat["heater_J"],ledger["bypass"]),ledger["electrical"])
+        for i,key in enumerate(("fluid_K","wall_K","probe_K")):
+            np.testing.assert_allclose(hold[key],rows[1:,i],rtol=0,atol=1e-8)
+        for i,key in enumerate(("exported_J","bath_loss_J"),3):
+            np.testing.assert_allclose(heat[key],np.diff(rows[:,i]),rtol=0,atol=1e-8)
+        np.testing.assert_allclose(heat["imbalance_J"],0,atol=1e-9)
+        # A full-rank fit need not predict a changed efficiency schedule.
+        for run in data["training"]+[data["holdout"]]:
+            run["heater_efficiency"] = [.9]*16
+        naive = solve(**data)
+        self.assertEqual(naive["rank"],7)
+        predicted = naive["holdout"]["heat"]
+        error = sum(predicted["exported_J"])-rows[-1,3]
+        self.assertLess(error,-5*np.sqrt(predicted["export_loss_covariance_J2"][0][0]))
+
+    def test_split_input_limits(self):
+        data = case()
+        for key in ("heater_efficiency","wall_share"):
+            for fraction in (-.01,1.01,np.nan):
+                data["holdout"][key] = [fraction]*16
+                with self.assertRaisesRegex(ValueError,key):
+                    solve(**data)
+            del data["holdout"][key]
+        data["holdout"].update(wall_share=[1.]*16,heater_W=[1000.]+[0.]*15)
+        with self.assertRaisesRegex(ValueError,"heater may leave"):
+            solve(**data)
+        for run in data["training"]:
+            run["heater_efficiency"] = [0.]*16
+        with self.assertRaisesRegex(ValueError,"heated holdout"):
+            solve(**data)

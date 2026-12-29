@@ -6,16 +6,17 @@ import numpy as np
 from scipy.integrate import solve_ivp
 
 
-def observations(rates,ambient,power):
+def observations(rates,ambient,power,wall_power=None):
     rows = [[310.,310.,310.,0.,0.]]
     for i,q in enumerate(power):
+        wall_q = 0. if wall_power is None else wall_power[i]
         def rhs(u,y):
             x = y[0]-300
             a,b = (1-u)*rates[:,i]+u*rates[:,i+1]
             export = 1.03*((a+b)*(1000*x+5*x*x)-22000*b)
             exchange = 2*(y[0]-y[1])
             loss = .04*(y[1]-ambient)
-            return [(q-export-exchange)/(.008*1.03*(1000+10*x)),(exchange-loss)/6,
+            return [(q-export-exchange)/(.008*1.03*(1000+10*x)),(exchange-loss+wall_q)/6,
                     (y[0]-y[2])/.4,export,loss]
         sol = solve_ivp(rhs,[0,1],rows[-1],rtol=1e-12,atol=1e-12)
         if not sol.success:

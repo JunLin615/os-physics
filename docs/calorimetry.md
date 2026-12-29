@@ -1229,3 +1229,57 @@ diverted into the wall needs a different model.
 净输运为 38.622 ± 0.845 J（一倍标准差）。考虑相关性，入液电热减去净输运
 和漏热的标准差为 0.168 J。逐情形重拟合仅为同求解器核对。未覆盖功率时序
 误差或加热器直接向壁分流。
+
+#### Time-varying heater efficiency and drift mismatch / 时变加热效率与漂移失配
+
+```sh
+python -m benchmarks.tank_drift
+python -m benchmarks.tank_drift --emit | os-physics --analysis tank_scale - --fields holdout/input_J,holdout/heat
+```
+
+In each training or holdout run, optionally supply two arrays of fractions
+in [0,1], one value per interval. With electrical input P = `heater_W`,
+`heater_efficiency` η (default 1) deposits ηP in the tank and `wall_share`
+w (default 0) directs wηP to the wall. The liquid receives (1−w)ηP.
+Bypass (1−η)P never returns. The defaults retain the deposited-liquid
+convention. `holdout.input_J` records electrical, liquid, wall and bypass
+energy per interval when either option is supplied. `heat.heater_J` counts
+liquid plus wall. Any common power factor in `anchor_scenarios` scales
+both deposits together. Excitation requires positive deposited power.
+A conservative check bounds wall temperature above the table ceiling
+using peak wall input, minimum conductances and the hottest permitted
+liquid, then checks the worst return flux even during heater-off intervals.
+This can reject otherwise feasible inputs.
+
+训练浴与留出浴均可逐段给两组 [0,1] 分数。电功率 P 为 `heater_W`，
+`heater_efficiency` η 缺省 1，`wall_share` w 缺省 0。液体得 (1−w)ηP，
+壁得 wηP，旁路 (1−η)P 不回流。缺省沿用直接入液约定。给任一数组时，
+`holdout.input_J` 逐段列电能、入液、入壁及旁路能量，`heat.heater_J`
+只计入液和入壁之和。共用功率倍率同时缩放这两项。只有正沉积功率才算激励。
+按最大入壁功率、最小热导和液温表上限估计壁温上界，即使断电后也检查
+回热能否被流体带走。该保守判据可能拒绝可行输入。
+
+For the noiseless synthetic case, an independent temperature ODE generates
+the data. Heater efficiency rises in training and falls in the holdout.
+Of 56 J electrical, 44.42669 J enters liquid and 6.28831 J enters the wall.
+Net export is 33.75809 J. Each row changes one assumption and refits the
+same 64 training temperatures. The imposed 0.02 K errors only set weights
+and conditional linearized uncertainty.
+合成无噪声数据由独立温度方程生成。训练时效率上升，留出时下降。
+电能 56 J，入液 44.42669 J，入壁 6.28831 J，净输运 33.75809 J。
+逐项改变假设后重拟合同一组 64 个训练温度。假设的 0.02 K 测温误差
+只用于权重和线性化条件标准差。
+
+| Assumption / 假设 | χ² | Rank / 秩 | Export error / 净输运误差 J | Conditional σ / 条件标准差 J |
+|---|---:|---:|---:|---:|
+| Specified / 给定真值形状 | <1e−12 | 7 | <1e−8 absolute / 绝对值 | 0.175 |
+| Linear drift shape / 线性漂移形状 | 1.65 | 7 | +0.012 | 0.176 |
+| η = 0.9 | 57.17 | 7 | −0.946 | 0.183 |
+| w = 0 | 1700.07 | 7 | +1.275 | 0.268 |
+| Constant drift shape / 常量漂移形状 | 22.78 | 6 | unresolved / 未解 | — |
+
+Full rank can coexist with bias above five conditional standard deviations.
+The efficiency and wall share schedules are prescribed. Estimating both
+freely would need additional evidence for absolute power.
+局部满秩仍可能出现超过五倍条件标准差的偏差。此处效率与分流均为给定
+时序。若同时自由估计，绝对功率尺度仍需独立约束。
