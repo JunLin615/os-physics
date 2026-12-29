@@ -237,3 +237,34 @@ mass. Its magnitude is 78.10 µm. Net input is 187.72 µW.
 自由分量且支承须稳定。合成例先绕负 y 刚转，再沿 z 同相激励，最后将节点 1
 提前 90°，接近剪切共振，顶点 x 振幅 78.10 µm，净输入 187.72 µW。共振附近另查
 频率间隔与网格，未模拟接触切换，未经实测。
+
+### Two driven ends / 双端激励解析对照
+
+```sh
+python benchmarks/driven_rod.py
+python benchmarks/driven_rod.py --emit 32 | os-physics - --fields samples/1/input_W
+```
+
+Synthetic 1 m rod along x, area 0.01 m², ν=0, transverse DOFs held,
+E=1 MPa, ρ=1000 kg/m³, b=0.2 ms. End displacements A=1 µm and
+B=0.5i µm. For E*=E(1+iωb) and k=ω√(ρ/E*), solving E*u″+ρω²u=0 gives
+
+    u(x) = [A sin(k(1−x)) + B sin(kx)] / sin(k)
+    F = 0.01 E* [−u′(0), u′(1)]
+    P = Re(Fᴴ iω [A,B]ᵀ)/2.
+
+At the undamped fixed-end fundamental (15.811388 Hz), P=62.5157 µW.
+Even with an imbalance below 4e−20 W the four-segment model misses 86.7%
+of that power. At 16, 32 and 64 segments the absolute relative errors
+are 2.76%, 0.238% and 0.0303%. The largest nodal complex displacement
+errors are still 5.59, 1.42 and 0.354 µm. Compare end resultants and
+motion separately. Only axial spacing changes. This is a discrete
+frequency comparison, with no inferred error bound or measurement.
+
+合成 1 m 杆沿 x，截面 0.01 m²，横向锁定，泊松比零，弹性模量 1 MPa，
+密度 1000 kg/m³，刚度阻尼 0.2 ms，端位移分别为 1 和 0.5i µm。
+上式由纵波方程及端面外法向求得。在无阻尼固支基频处，连续体输入
+62.5157 µW。四段网格功率差额小于 4e−20 W，仍低估 86.7%。轴向加密至
+16、32、64 段，功率相对误差分别为 2.76%、0.238%、0.0303%，节点复位移
+最大绝对误差仍有 5.59、1.42、0.354 µm。须分别检查端面合力与位移。
+这里只比较离散频点，未给出误差上界，未经实测。
