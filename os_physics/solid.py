@@ -74,12 +74,25 @@ def _assemble(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
         ids = np.asarray(face)
         if (ids.shape != (3,) or ids.dtype.kind not in "iu" or len(set(face)) != 3
                 or np.count_nonzero(np.isin(cells, ids).sum(axis=1)==3) != 1
-                or np.shape(traction) != (3,)):
+                or np.shape(traction) not in ((3,), (3,3))):
             raise ValueError("traction needs an exterior triangle and xyz Pa")
         a,b,c = x[ids]
+        area = np.linalg.norm(np.cross(b-a, c-a))/2
+        values = np.asarray(traction, float)
+        if not np.isfinite(values).all():
+            raise ValueError("traction must be finite in Pa")
         if order == 2:
-            ids = [edge_ids[tuple(sorted(pair))] for pair in combinations(face,2)]
-        f[ids] += np.asarray(traction) * np.linalg.norm(np.cross(b-a, c-a)) / 6
+            mids = [edge_ids[tuple(sorted(pair))] for pair in combinations(face,2)]
+        if values.ndim == 1:
+            f[mids if order == 2 else ids] += values * (area/3)
+        elif order == 1:
+            f[ids] += (area/12)*(values + values.sum(axis=0))
+        else:
+            # Exact averages of quadratic shape functions times linear
+            # barycentric coordinates. Edge order is 01, 02, 12.
+            total = values.sum(axis=0)
+            f[ids] += (area/60)*(3*values - total)
+            f[mids] += (area/15)*(2*total - values[::-1])
     blocks = []
     records = []
     for ids, mid in zip(cells, material_ids):

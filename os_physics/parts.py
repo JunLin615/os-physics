@@ -106,6 +106,22 @@ def _thermal(structure, materials, anchors, tolerance_m, *, conductivity_W_mK,
                 tolerance_m=tolerance_m, **extras)
 
 
+def _tractions(faces, coordinates, spec):
+    if not isinstance(spec, dict):
+        if np.shape(spec) != (3,):
+            raise ValueError("provide xyz traction_Pa or an affine law")
+        return [[tri, spec] for tri in faces.tolist()]
+    if set(spec) != {"origin_m", "value_Pa", "gradient_Pa_m"}:
+        raise ValueError("traction_Pa needs origin_m, value_Pa and gradient_Pa_m")
+    origin, value, gradient = (np.asarray(spec[k], float)
+                               for k in ("origin_m", "value_Pa", "gradient_Pa_m"))
+    if (origin.shape != (3,) or value.shape != (3,) or gradient.shape != (3,3)
+            or not all(np.isfinite(a).all() for a in (origin, value, gradient))):
+        raise ValueError("traction_Pa needs finite xyz vectors and a 3x3 gradient_Pa_m")
+    values = value + (coordinates[faces]-origin) @ gradient.T
+    return [[tri, load] for tri, load in zip(faces.tolist(), values.tolist())]
+
+
 def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
           gravity_m_s2=(0,0,0), order=1, thermal=None, mirrors=None, mirror_axes=""):
     """Resolve named faces and point anchors after each rebuild."""
@@ -184,7 +200,7 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
                     raise ValueError(f"provide foundation stiffness only for {name}")
                 foundations.append(dict(faces=faces.tolist(), **spring))
             if "traction_Pa" in entry:
-                tractions.extend([[tri,entry["traction_Pa"]] for tri in faces.tolist()])
+                tractions.extend(_tractions(faces, coordinates, entry["traction_Pa"]))
         else:
             target = np.asarray(entry["point_m"])
             if "foundation" in entry or "traction_Pa" in entry or target.shape != (3,):

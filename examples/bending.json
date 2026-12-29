@@ -1,0 +1,20 @@
+{
+  "kind":"parts", "frame":"bench", "source":"synthetic bonded mirror under end couples",
+  "tolerance_m":1e-10, "order":2,
+  "parts":{
+    "base":{"origin_m":[0,0,0],"size_m":[0.01,0.01,0.01],"shape":[1,1,1],"material":"A"},
+    "tip":{"origin_m":[0.01,0,0],"size_m":[0.01,0.01,0.01],"shape":[1,1,1],"material":"B"}
+  },
+  "materials":{"A":{"E_Pa":1e9,"nu":0},"B":{"E_Pa":2e9,"nu":0}},
+  "bonds":[["base","x+","tip","x-"]],
+  "anchors":{
+    "root":{"part":"base","face":"x-","traction_Pa":{
+      "origin_m":[0,0.005,0],"value_Pa":[0,0,0],"gradient_Pa_m":[[0,-1e7,0],[0,0,0],[0,0,0]]}},
+    "mirror":{"part":"tip","face":"x+","traction_Pa":{
+      "origin_m":[0.02,0.005,0],"value_Pa":[0,0,0],"gradient_Pa_m":[[0,1e7,0],[0,0,0],[0,0,0]]}},
+    "origin":{"part":"base","point_m":[0,0,0],"fixed_axes":[0,1,2]},
+    "side":{"part":"base","point_m":[0,0.01,0],"fixed_axes":[0,2]},
+    "top":{"part":"base","point_m":[0,0,0.01],"fixed_axes":[0]}
+  },
+  "mirrors":{"mirror":5e-7}
+}
