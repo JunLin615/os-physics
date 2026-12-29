@@ -19,7 +19,7 @@ def _differentiate(projection, fit, residual, dx, dy):
 
 def evaluate(request, t, reference, modulus, length):
     if (modulus is None or not isinstance(request, dict)
-            or set(request) - {"force_gain"} != {"mount_K", "final_K", "area_m2", "sources"}):
+            or set(request) - {"force_gain", "tare"} != {"mount_K", "final_K", "area_m2", "sources"}):
         raise ValueError("restraint requires mechanical table, mount_K, final_K, area_m2 and sources")
     area = request["area_m2"]
     if not isinstance(area, list) or not area:
@@ -78,11 +78,25 @@ def evaluate(request, t, reference, modulus, length):
     result = dict(free_strain=strain.tolist(), reaction_N=force.tolist(),
                   shared_N={name: values.tolist() for name, values in effects.items()},
                   covariance_N2=covariance.tolist(), std_N=np.sqrt(covariance.diagonal()).tolist())
+    if "tare" in request and "force_gain" not in request:
+        raise ValueError("tare needs force_gain")
     if "force_gain" in request:
         gain = request["force_gain"]
         if type(gain) not in (float, int) or not 0 < gain < np.inf:
             raise ValueError("force_gain must be finite and positive")
         indicated = gain*force
+        if "tare" in request:
+            tare = request["tare"]
+            if (not isinstance(tare, dict) or set(tare) != {"zero_N", "drift_N_K", "sensor_K", "datum_K"}
+                    or any(type(tare[key]) not in (float, int) or not np.isfinite(tare[key])
+                           for key in ("zero_N", "drift_N_K", "datum_K"))):
+                raise ValueError("tare needs zero_N, drift_N_K, sensor_K and datum_K")
+            sensor = _column(tare, "sensor_K", count)
+            if min(sensor) <= 0 or tare["datum_K"] <= 0:
+                raise ValueError("need positive sensor_K and datum_K")
+            unloaded = tare["zero_N"] + tare["drift_N_K"]*(sensor-tare["datum_K"])
+            indicated = indicated+unloaded
+            result["unloaded_N"] = unloaded.tolist()
         observed = gain*loadings
         indicated_cov = observed @ observed.T
         if not np.isfinite(indicated).all() or not np.isfinite(indicated_cov).all():

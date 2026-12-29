@@ -211,3 +211,15 @@ with an independent calibration to include its uncertainty.
 带符号扰动乘同一因子，协方差乘其平方，分别得到 indicated_shared_N
 和 indicated_covariance_N2。以上均按给定增益计算，另用独立标定读数
 辨识增益可计入其不确定度。
+
+With force_gain, optional `tare` holds signed zero_N and drift_N_K,
+a positive datum_K and one positive sensor_K per coupon. The unloaded_N
+indication is zero_N + drift_N_K × (sensor_K − datum_K). Add this after
+gain to obtain indicated_N. Sensor temperature can differ from coupon
+temperature. Conditional covariance assumes exact sensor temperature
+and tare parameters. See [calibration comparisons](identify.md#tare-extrapolation--零点外推).
+
+给定 force_gain 时可另给 tare，其中 zero_N、drift_N_K 可正可负，
+datum_K 为正，各试件各给一个正 sensor_K。按上式计算零载示值
+unloaded_N，加到乘增益后的读数。传感器温度可与试件温度不同。
+条件协方差假定传感器温度和调零参数精确。

@@ -1,0 +1,11 @@
+{
+  "source": "Synthetic coupon and independent unloaded readings with assumed drift",
+  "analysis": "identify",
+  "readings": {
+    "estimates/0": {"absolute": 1e-5, "unit": "K"},
+    "estimates/1": {"absolute": 1e-4, "unit": "N"},
+    "estimates/2": {"absolute": 1e-4, "unit": "N/K"},
+    "holdout/0/error": {"absolute": 0.001, "unit": "N"},
+    "holdout/0/prediction_std": {"absolute": 0.001, "unit": "N"}
+  }
+}
