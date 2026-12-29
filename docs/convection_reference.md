@@ -39,3 +39,36 @@ calculations, with no physical measurement.
 20 与 40 项之差小于 5×10⁻¹⁰ K，未证明截断上界。表中取厚度两端顶点平均。
 解析解沿厚度均匀，两端温差反映离散误差。热平衡虽好，所列网格仍未达到公开值的
 小数精度。均为数值参照，无实测。
+
+## Equal-temperature constraints · 等温约束
+
+```sh
+python benchmarks/isothermal.py
+python benchmarks/isothermal.py --emit 2 | os-physics - --fields temperature_K/20,temperature_K/97,isothermal/0
+```
+
+For linear [assembly](assembly.md) heat problems, isothermal_groups is a list
+of disjoint lists of free thermal nodes. Each group shares one unknown
+temperature. Exclude prescribed nodes. Initialize each transient group at a
+common temperature. Thermal conductivity and heat capacity must be constant
+in temperature, without radiative exchange. This models an ideal conductor
+or imposed symmetry, with no extra storage. It does not tie displacements.
+A sparse Boolean matrix P expands reduced unknowns. Solve with PᵀAP and
+Pᵀb, including storage in transient increments. Thus residual_W checks
+summed equations per group and ordinary free rows elsewhere. isothermal
+reports final and per-interval power from each node into its ideal conductor
+and the sum balance_W. A section crossing this ideal link measures only
+bulk flow. Account separately for the constraint power.
+
+Through-depth pairing at 24×40×1 removes the end spread but leaves a
+−0.06021 K in-plane error. The largest individual link carries 1.198 W.
+Equal readings do not validate the mesh. A separate two-node storage
+test checks the reduced thermal time constant and signed transfer.
+
+线性 assembly 以 isothermal_groups 给出互不重叠的自由热节点组，每组共享一个
+未知温度。勿包含恒温节点，瞬态组内初温须相同。限导热率、热容不随温度变化且
+无辐射。可模拟无附加热容的理想导体或已知对称条件，不约束位移。用布尔矩阵
+展开约化自由度，按上式合并含储热的节点方程。residual_W 核查组方程及未分组自由行。
+isothermal 给出末态和各步从每节点流入理想导体的瓦数与总和。实体截面热流不含
+理想连接，跨截面时需另计。24×40×1 厚度配对消除两端温差后，面内误差仍为
+−0.06021 K，单条约束最大传热 1.198 W。读数相等不足以证明网格精度。

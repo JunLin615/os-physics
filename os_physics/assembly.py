@@ -40,6 +40,24 @@ def _conduction(x, cells, material_ids, k, times_s=None, capacity_J_m3K=None, *,
     return H, operators, cap
 
 
+def _isothermal(groups, free):
+    """One unknown per free group. P.T sums its physical energy equations."""
+    from scipy.sparse import csr_matrix
+    n = len(free)
+    labels = np.arange(n)
+    used = set()
+    for group in groups:
+        if (not isinstance(group, list) or len(group) < 2
+                or any(type(i) is not int or not 0 <= i < n or not free[i] for i in group)
+                or len(set(group)) != len(group) or used.intersection(group)):
+            raise ValueError("use disjoint isothermal_groups of at least two distinct free nodes")
+        used.update(group)
+        labels[group] = group[0]
+    _, columns = np.unique(labels[free], return_inverse=True)
+    rows = np.arange(len(columns))
+    return csr_matrix((np.ones(len(rows)), (rows, columns)))
+
+
 def _boundary(n, fixed_K):
     T = np.zeros(n)
     for i, value in fixed_K.items():
@@ -256,7 +274,7 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
           capacity_J_m3K=None, power_scale=None, pose_indices=None, thermal_interfaces=(),
           thermal_baths=(), radiation=(), conductivity_law=None, thermometers=None,
           capacity_law=None, additional_sources=None, cavities=(), snapshot_indices=None,
-          flux_jump_count=0, heat_sections=None):
+          flux_jump_count=0, heat_sections=None, isothermal_groups=()):
     """Scalar or tensor conduction with prescribed nodal temperatures."""
     x = np.asarray(structure["nodes_m"], float)
     n = len(x)
@@ -371,6 +389,25 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
     controlled = np.array([int(key) for key in schedules], dtype=int)
     prescribed = np.array(list(schedules.values()))
     A = H[free][:,free]
+    P = None
+    if isothermal_groups:
+        if radiators or closed or law or capacity_law is not None:
+            raise ValueError("isothermal_groups require linear thermal properties without radiation")
+        P = _isothermal(isothermal_groups, free)
+
+    def reduced_factor(matrix, hint):
+        if P is None:
+            return _sparse.factor(matrix, hint)
+        reduced = _sparse.factor(P.T @ matrix @ P, hint)
+        return lambda rhs: P @ reduced(P.T @ rhs)
+
+    def residual(load):
+        active = load[free] if P is None else P.T @ load[free]
+        return float(np.max(abs(active), initial=0.))
+
+    def exchange(load):
+        return [dict(nodes=group, into_group_W=load[group].tolist(),
+                     balance_W=float(load[group].sum())) for group in isothermal_groups]
     obs = np.asarray(observe)
     if obs.ndim != 1 or obs.dtype.kind not in "iu" or len(np.unique(obs)) != len(obs) or (
             len(obs)<3 or obs.min()<0 or obs.max()>=n):
@@ -402,7 +439,7 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
                 law.initialize(T, free)
             iterations = _radiation.advance(radiators, H, T, free, q+bath_load(0), 0, law=law, cavities=closed)
         elif free.any():
-            direct = _sparse.factor(A, "provide a thermal reference for each connected body")
+            direct = reduced_factor(A, "provide a thermal reference for each connected body")
             T[free] = direct((q + bath_load(0) - H @ T)[free])
         sink = q + bath_load(0) - H @ T
         flows_rad = []
@@ -423,6 +460,8 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
         if (initial.shape != (n,) or not np.isfinite(initial).all() or np.any(initial<=0)
                 or np.any(initial[~free] != T[~free])):
             raise ValueError("initial_K must be positive per node and match fixed_K")
+        if P is not None and any(np.ptp(initial[g]) != 0 for g in isothermal_groups):
+            raise ValueError("initial_K must be uniform within each isothermal group")
         if np.any(cap <= 0):
             raise ValueError("every transient node needs positive assembled thermal capacity")
         def selected(request, label):
@@ -459,7 +498,7 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
                                                 capacity=storage, dt=dt, cavities=closed)
             elif free.any():
                 if last_dt != dt:
-                    direct = _sparse.factor(A + diags(cap[free]/dt), "check capacity and step scaling")
+                    direct = reduced_factor(A + diags(cap[free]/dt), "check capacity and step scaling")
                     last_dt = dt
                 T[free] += direct((applied - H @ T)[free])
             if not np.isfinite(T).all() or np.any(T <= 0):
@@ -482,7 +521,9 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             balance = extraction + change.sum()/dt - supplied
             audit.append(dict(input_J=float(dt*supplied), stored_J=float(change.sum()),
                               sink_J=float(dt*extraction), imbalance_J=float(-balance*dt),
-                              residual_W=float(max(abs(sink[free]), default=0))))
+                              residual_W=residual(sink)))
+            if P is not None:
+                audit[-1]["isothermal"] = exchange(sink)
             if schedules:
                 audit[-1]["thermostat_J"] = (dt*sink[~free]).tolist()
             if extras:
@@ -544,6 +585,8 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
         history["pose_history"] = [poses[i] for i in indices]
         if snapshot_indices is not None:
             history["snapshots"] = [saved[i] for i in snapshots]
+    if P is not None:
+        history["isothermal"] = exchange(sink)
     if schedules:
         history["thermostat_nodes"] = np.flatnonzero(~free).tolist()
     if extras:
@@ -587,5 +630,5 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
                 summary, heat_W=float(g @ jump), mean_jump_K=float(mean),
                 max_jump_K=float(np.max(abs(jump)))))
     return dict(projection=projection, temperature_K=T.tolist(), flux_W_m2=flux,
-                sink_W=np.where(free,0,sink).tolist(), residual_W=float(max(abs(sink[free]),default=0)),
+                sink_W=np.where(free,0,sink).tolist(), residual_W=residual(sink),
                 balance_W=float(balance), structure=fields, pose=pose, **history)
