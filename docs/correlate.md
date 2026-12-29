@@ -528,3 +528,27 @@ passes the joint limit. No electronics noise model or stopband guarantee.
 未滤波连续均值计算。合成模态群在 1 ms 采样间隔、力学参数不变时，
 100 Hz 截止使端面初态偏差增益从 0.0158 升至 0.5703，五通道方案无一
 通过联合门槛。未模拟电子噪声，不能据此保证阻带抑制。
+
+### Channel timing offsets / 通道采样偏差
+
+`python benchmarks/ringdown_sampling.py --emit 1 --lowpass 400 --right-ms .5 | os-physics --analysis modal_design - --fields redundancy/best/channels,redundancy/within_joint_limit`
+
+A sampled parameter case may give sample_skew_s by channel. Actual
+sample time equals sample_times_s plus that channel's offset, zero by
+default. Actual times must remain nonnegative. Evaluate filtered motion
+at actual times, then interpolate on the original timestamps as if the
+error were unknown. This models a residual bias after calibration.
+It does not correct CSV clocks. Channel covariance acts on the resulting
+measurements. The joint limit includes shifted omitted modes.
+
+With 1 ms spacing and a 400 Hz pole, delaying right by 0.5 ms reduces
+the feasible five-channel count from three to one. The surviving layout
+omits right. These are fixed offsets over the record, excluding drift
+and random timing jitter.
+
+采样工况可按通道给 sample_skew_s，实际采样时间为时间戳加偏差，未列通道
+偏差为零。实际时刻须非负。按实际时间取滤波后位移，再按原时间戳插值，
+模拟校准后仍未识别的偏差。此项不校正 CSV 时钟。先按通道生成响应再
+处理通道协方差，遗漏模态也受偏差影响。1 ms 间隔、400 Hz 截止时，
+right 晚采 0.5 ms 使五通道可行数从三降至一，剩余方案避开了 right。
+只计整段固定偏移，未计漂移和随机抖动。

@@ -111,12 +111,14 @@ def _reconstruct(channels, readings, ids, lower, noise, time, projection, train,
     return fit
 
 
-def _sampled_history(hz, windows, damping, samples, cutoff=None):
+def _sampled_history(hz, windows, damping, samples, cutoff=None, skew=0.):
     """Mean of the interpolated point samples on each exact exposure."""
     t = np.asarray(samples, float)
     if (t.ndim != 1 or len(t) < 2 or not np.isfinite(t).all() or np.any(np.diff(t) <= 0)
             or t[0] < 0 or t[0] > windows[0][0] or t[-1] < windows[-1][1]):
         raise ValueError("use increasing nonnegative sample_times_s covering all windows")
+    if t[0]+skew < 0 or not np.isfinite(t[-1]+skew):
+        raise ValueError("sample_skew_s must keep actual times finite and nonnegative")
     beta = np.sqrt(1-damping**2)
     pole = 2*np.pi*hz*(-damping+1j*beta)
     averages = []
@@ -124,11 +126,12 @@ def _sampled_history(hz, windows, damping, samples, cutoff=None):
         first = np.searchsorted(t, a, side="right")-1
         last = np.searchsorted(t, b)
         knots = t[first:last+1]
-        values = np.exp(knots[:, None]*pole)
+        actual = knots[:, None]+skew
+        values = np.exp(actual*pole)
         if cutoff is not None:
             # First-order analog response initialized at the release position.
             rate = 2*np.pi*cutoff
-            values = (rate*values + pole*np.exp(-rate*knots[:, None]))/(rate+pole)
+            values = (rate*values + pole*np.exp(-rate*actual))/(rate+pole)
         left = np.maximum(knots[:-1], a)
         right = np.minimum(knots[1:], b)
         fraction = ((left-knots[:-1])+(right-knots[:-1]))/(2*np.diff(knots))
@@ -139,7 +142,7 @@ def _sampled_history(hz, windows, damping, samples, cutoff=None):
     return np.stack((integral.real+damping*velocity, velocity), axis=-1)
 
 
-def _changes(cases, ringdown, hz, time, temporal, baseline):
+def _changes(cases, ringdown, hz, time, temporal, baseline, channels):
     if cases is None:
         return {}
     if not isinstance(cases, dict) or not cases or ringdown is None:
@@ -147,9 +150,15 @@ def _changes(cases, ringdown, hz, time, temporal, baseline):
     changes = {}
     for label, params in cases.items():
         _label(label)
-        optional = {"sample_times_s", "lowpass_Hz"}
+        optional = {"sample_times_s", "lowpass_Hz", "sample_skew_s"}
         if not isinstance(params, dict) or set(params)-optional != {"frequency_scale", "damping_ratio"}:
             raise ValueError("parameter_cases need frequency_scale and damping_ratio")
+        offsets = params.get("sample_skew_s", {})
+        if "sample_skew_s" in params and (
+                "sample_times_s" not in params or not isinstance(offsets, dict) or not offsets
+                or not offsets.keys() <= channels.keys()
+                or any(type(v) not in (int, float) or not np.isfinite(v) for v in offsets.values())):
+            raise ValueError("sample_skew_s needs finite offsets by known channel and sample_times_s")
         cutoff = params.get("lowpass_Hz")
         if "lowpass_Hz" in params and ("sample_times_s" not in params or
                                        type(cutoff) not in (float, int) or not 0 < cutoff < np.inf):
@@ -161,32 +170,37 @@ def _changes(cases, ringdown, hz, time, temporal, baseline):
         # Preserve physical initial velocities, using nominal v/omega coordinates.
         changed[:, :, 1] /= scale
         delta = changed-time
-        weighted = delta
-        if "sample_times_s" in params:
-            measured = _sampled_history(hz*scale, ringdown["windows_s"], params["damping_ratio"],
-                                        params["sample_times_s"], cutoff)
-            measured[:, :, 1] /= scale
-            # Compare predicted motion with true continuous averages even
-            # when the estimator receives interpolated sample averages.
-            weighted = measured-time
-        if temporal is not None:
-            raw = solve_triangular(temporal, weighted.reshape(len(time), -1), lower=True)
-            weighted = raw.reshape(delta.shape)
-        if baseline is not None:
-            weighted = _remove_baseline(weighted, baseline[0])
-        changes[label] = delta, weighted
+        by_offset = {}
+        for skew in {offsets.get(name, 0.) for name in channels}:
+            weighted = delta
+            if "sample_times_s" in params:
+                measured = _sampled_history(hz*scale, ringdown["windows_s"], params["damping_ratio"],
+                                            params["sample_times_s"], cutoff, skew)
+                measured[:, :, 1] /= scale
+                weighted = measured-time
+            if temporal is not None:
+                raw = solve_triangular(temporal, weighted.reshape(len(time), -1), lower=True)
+                weighted = raw.reshape(delta.shape)
+            if baseline is not None:
+                weighted = _remove_baseline(weighted, baseline[0])
+            by_offset[skew] = weighted
+        changes[label] = delta, [by_offset[offsets.get(name, 0.)] for name in channels]
     return changes
 
 
-def _bias(changes, channels, time, projection, observed, estimator, target, other, leakage, ratio):
+def _bias(changes, channels, time, projection, ids, lower, estimator, target, other, leakage, ratio):
     result = {}
     for label, (delta, weighted) in changes.items():
         delta = delta[:, target]
-        diff = observed[None, :, target, None]*weighted[:, None, target]
+        # Assemble each physical channel before whitening mixes distinct clocks.
+        raw = np.stack([weighted[i]*projection[:, i, None] for i in ids])
+        white = solve_triangular(lower, raw.reshape(len(ids), -1), lower=True)
+        change = white.reshape(raw.shape).swapaxes(0, 1)
+        diff = change[:, :, target]
         bias = estimator @ diff.reshape(estimator.shape[1], -1)
         peak = {}
         for i, name in enumerate(channels):
-            factors = projection[None, :, i, None]
+            factors = projection[None, target, i, None]
             nominal = (time*factors).reshape(len(time), -1)
             actual_change = (delta*factors).reshape(len(time), -1)
             error = nominal @ bias - actual_change
@@ -195,8 +209,7 @@ def _bias(changes, channels, time, projection, observed, estimator, target, othe
                              peak_error_per_sqrt_kg=peak)
         if ratio is not None:
             # The same physical change affects omitted modes too.
-            change = observed[None, :, other, None]*weighted[:, None, other]
-            shifted = leakage + estimator @ change.reshape(estimator.shape[1], -1)
+            shifted = leakage + estimator @ change[:, :, other].reshape(estimator.shape[1], -1)
             joint = np.column_stack((bias, ratio*shifted))
             result[label]["joint_gain"] = float(np.linalg.norm(joint, ord=2))
     return result
@@ -318,7 +331,7 @@ def solve(*, model, channels, layouts, target, cluster_Hz, rank_rtol, tolerance_
         extra["omitted_ratio"] = omitted_ratio
     elif redundancy is not None and redundancy.get("max_joint_gain") is not None:
         raise ValueError("max_joint_gain requires omitted_ratio")
-    changes = _changes(parameter_cases, ringdown, hz, time, temporal, baseline)
+    changes = _changes(parameter_cases, ringdown, hz, time, temporal, baseline, channels)
     if changes:
         extra["parameter_cases"] = parameter_cases
     if sensor_logs is not None:
@@ -367,8 +380,8 @@ def solve(*, model, channels, layouts, target, cluster_Hz, rank_rtol, tolerance_
                 float(np.linalg.norm(leakage[:, i:i+width], ord=2))
                 for i in range(0, leakage.shape[1], width)]
         if changes:
-            row["parameter_bias"] = (_bias(changes, channels, time[:, target], projected[target],
-                                            observed, (vt.T/gains) @ u.T, target, other,
+            row["parameter_bias"] = (_bias(changes, channels, time[:, target], projected,
+                                            ids, lower, (vt.T/gains) @ u.T, target, other,
                                             leakage, omitted_ratio)
                                      if rank == columns else None)
         if omitted_ratio is not None:
