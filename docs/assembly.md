@@ -626,7 +626,10 @@ both endpoint matrices must be positive definite. The axes can vary with
 temperature. The cell term integrates ∇Nᵢᵀ K ∇Nⱼ, with its exact temperature
 derivative for Newton steps. Any tensor input makes cell_conductivity_W_mK
 a list of final cell mean matrices. Snapshots use their own temperatures
-for flux. Scalar parameter fitting and surface_contact still require scalars.
+for flux. Alternatively give conductivity_W_mK entries as objects with
+right-handed orthonormal axes rows and three positive principal_W_mK values.
+Any slope matrix remains in structure xyz. See [identification](identify.md#principal-conductivity--主导热率).
+surface_contact still requires scalar conductivity.
 
 The synthetic block has T = 300 + 1000z K for z in metres. Fourier flux
 is (−2000 + 200000z, 1000 − 100000z, −4000) W/m². Its divergence vanishes.
@@ -638,7 +641,8 @@ assembly 或 parts 中，导热率及其温度斜率可分别按材料给标量�
 或结构 xyz 系的对称三阶方阵。主轴为 R 的各行时输入 Rᵀ diag(k) R，
 不沿用膨胀主轴。线性温变导热矩阵在温区两端均须正定。采用任一矩阵输入后，
 cell_conductivity_W_mK 按单元给末态平均矩阵，快照热流按当时温度计算。
-标量辨识与 surface_contact 仍限标量。合成块中 z 用米，温度 300 + 1000z K，
+也可用 axes 右手正交单位行向量及三个正 principal_W_mK 给参考导热率，
+斜率矩阵仍按结构 xyz 输入。surface_contact 仍限标量。合成块中 z 用米，温度 300 + 1000z K，
 四侧净热量各为零，但局部热流在 10 mm 处反向。用上式逐单元在形心核对，
 底面散热 0.4 W，顶面 320 K。此仿射温度场可由一次元精确表示。
 

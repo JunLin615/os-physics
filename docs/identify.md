@@ -482,3 +482,38 @@ Local uncertainties omit registration and mesh error. No measured validation.
 由 1:4:2 变为 1.04:4:1.96，保持下浴系数即可保持加热响应。导热率偏高 4%，
 反向温差下原双斑仍无偏差，独立斑却差 6.21 个预测标准差。标称剪切刚度估计
 已比合成真值高约 19%。局部不确定度未含定位与网格误差，未实测。
+
+## Principal conductivity · 主导热率
+
+```sh
+python benchmarks/tensor_fit.py
+python benchmarks/tensor_fit.py --emit both | os-physics --analysis identify - --fields rank,estimates,std
+```
+
+For assembly, bind conductivity_W_mK/i/principal_W_mK/j with fixed
+right-handed orthonormal axes as rows. Positive principal entries keep the
+reference tensor positive definite. A temperature slope must still pass
+the interval checks at every trial. The scalar binding rejects matrices.
+Use heat_sections/name/net_W or snapshots/i/heat_sections/name/net_W for
+signed section power observations, with uncertainty in watts.
+
+In a synthetic 10 mm cube, principal values (10,2,4) W/(m K) rotated
+45° around z give Kxx=Kyy=6 and Kxy=4. Prescribe exact affine vertex
+temperatures. With separate 1000 K/m gradients along x and z, axial
+powers −0.6 and −0.4 W constrain only the sum of the in-plane entries
+and the third entry. Rank is two, so the individual estimates depend on
+the fit and their uncertainties are withheld. A simultaneous x+y gradient
+needs the unresolved difference to predict x power. Measuring transverse
+power −0.4 W during the x run resolves all three. Assumed independent
+2 mW standard deviations give local uncertainties (0.02828,0.02828,0.02000)
+W/(m K) and the held-out diagonal drive gives −1 W. No measurements
+or uncertainty in the imposed gradients or axes are included.
+
+assembly 的参考导热率可绑定 conductivity_W_mK/i/principal_W_mK/j，固定
+主轴，三项为正；有温变斜率时试算仍须全温区正定。标量绑定拒绝覆盖矩阵。
+用 heat_sections/name/net_W 或 snapshots/i/heat_sections/name/net_W
+读取有符号截面功率，不确定度用 W。合成 10 mm 立方体中主值 (10,2,4)
+绕 z 转 45°，指定仿射节点温度。分别沿 x 和 z 加 1000 K/m 梯度，只读
+轴向功率时秩为二，面内仅和可辨，不给各项标准差。x 工况再读 y 向
+−0.4 W 后满秩，同时施加 x 与 y 梯度的留出工况预报 x 向 −1 W。
+假定独立 2 mW 标准差，未实测，未计入主轴和施加梯度偏差。
