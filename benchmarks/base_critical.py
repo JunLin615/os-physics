@@ -47,7 +47,7 @@ def direct(structure, times, drive, samples, mass_per_s, weights, tau_s):
     return np.array(raw), np.array(filtered)
 
 
-def audit(divisions=1, steps=8, ratio=None, mass_per_s=None):
+def audit(divisions=1, steps=8, ratio=None, mass_per_s=None, offsets_s=(0.,)):
     """Target critical damping by default, or hold mass damping fixed."""
     if mass_per_s is not None:
         if ratio is not None or not 0 <= mass_per_s < np.inf:
@@ -56,6 +56,13 @@ def audit(divisions=1, steps=8, ratio=None, mass_per_s=None):
         ratio = 1.
     if type(steps) is not int or steps < 1 or (ratio is not None and not 0 <= ratio < np.inf):
         raise ValueError("positive integer steps and finite nonnegative damping ratio required")
+    nominal = np.array([.0023, .0065, .011, .0145, .021, .027])
+    offsets = np.asarray(offsets_s, float)
+    if offsets.ndim != 1 or not offsets.size or not np.isfinite(offsets).all():
+        raise ValueError("need finite common offsets")
+    triggers = (nominal + offsets[:, None]).ravel()
+    if triggers.min() < 0. or triggers.max() > .03:
+        raise ValueError("offset leaves the 30 ms history")
     grid = mesh.solve([2*divisions, divisions, divisions], [.2, .1, .1], "bench")
     structure = dict(nodes_m=grid["nodes_m"], tetrahedra=grid["tetrahedra"], frame="bench",
                      materials=[dict(E_Pa=1.2e6, nu=.25, rho_kg_m3=1200)],
@@ -79,7 +86,6 @@ def audit(divisions=1, steps=8, ratio=None, mass_per_s=None):
     base = np.column_stack([np.interp(knots, corners, component) for component in drive.T])
     case = dict(structure=structure, source="synthetic instrument support",
                 times_s=knots, base_m_s2=base, mass_per_s=damping, stiffness_s=0.)
-    triggers = np.array([.0023, .0065, .011, .0145, .021, .027])
     samples, indices = np.unique(np.r_[knots, triggers], return_inverse=True)
     raw, filtered = direct(structure, corners, drive, samples, damping, weights, tau)
     reference = filtered[indices[len(knots):]]
@@ -98,6 +104,7 @@ def audit(divisions=1, steps=8, ratio=None, mass_per_s=None):
     return dict(divisions=divisions, tetrahedra=len(grid["tetrahedra"]), steps_per_ramp=steps,
                 frequency_Hz=omega/(2*np.pi), ratio=ratio, mass_per_s=damping,
                 corners_s=corners.tolist(), base_m_s2=drive.tolist(), tau_s=tau,
+                offsets_s=offsets.tolist(), nominal_s=nominal.tolist(),
                 triggers_s=triggers.tolist(), reference_rad=reference.tolist(),
                 modal_max_knot_error_rad=float(np.max(abs(modal-raw[indices[:len(knots)]]))),
                 interpolation_rad=(exact_linear-reference).tolist(),

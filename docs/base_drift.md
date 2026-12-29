@@ -319,3 +319,41 @@ coefficient fixed when isolating mesh sensitivity.
 13.640 Hz。固定质量比例阻尼系数时，一阶阻尼比变为 1.2651，参照采样
 最大绝对值从 62.136 变为 60.488 微弧度。若重调至临界，则变为 70.216
 微弧度。单独考察网格敏感性应固定物理阻尼系数。
+
+### Does timing bias transfer between meshes? / 计时偏差能跨网格复用吗？
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.base_offset
+```
+
+Use the same synthetic support and drive. Fix mass damping at 216.83874299135
+s⁻¹. Shift all six triggers together by −1, 0 or +1 ms, without shifting
+the applied loads or restarting the readout. Rows follow the offsets, columns
+the nominal triggers. Compare each sampled Newmark reading to the nominal
+DOP853 result on the finest requested mesh. Add these signed contributions
+at each sample before taking absolute values.
+
+- `mesh_rad` compares continuous numerical references at nominal times.
+- `clock_rad` shifts the continuous reference on the current mesh.
+- `interpolation_rad` and `integration_rad` use the shifted times as above.
+- `interaction_rad` subtracts the finest mesh's timing change from the
+  current mesh's change. It is already included in `clock_rad`.
+
+| Tetrahedra / 单元 | First Hz / 首频 | Mesh / 网格 | Timing / 计时 | Interaction / 交互 | Total / 总计 |
+|---|---:|---:|---:|---:|---:|
+| 12 | 17.255 | 26.817 | 8.129 | 3.839 | 29.729 |
+| 96 | 13.640 | 8.839 | 7.262 | 1.323 | 12.749 |
+| 324 | 12.432 | 0 | 6.852 | 0 | 6.904 |
+
+Last four columns show maximum absolute differences in µrad with eight
+steps per segment. The finest mesh defines the comparison zero. Neither
+spatial convergence nor extrema between offset samples are established.
+
+沿用上述合成支架与激励，固定质量比例阻尼系数 216.83874299135 s⁻¹。
+六次触发共同移动 −1、0 或 +1 ms，保持载荷时序与滤波历程。矩阵行对应
+偏移，列对应标称触发。各网格 Newmark 示值相对最细网格标称 DOP853
+参照的总差，逐点带符号相加后取绝对值。网格项比较标称时刻的连续数值
+参照，计时项在当前网格上改变采样时刻，插值和积分项在移时后计算。
+交互项是本网格计时项减最细网格计时项，已含在计时项中，勿重复相加。
+每段八步，表末四列为最大绝对差，单位微弧度。最细网格仅作比较基准，
+未证明空间收敛，也未包围采样偏移之间的极值。
