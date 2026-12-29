@@ -17,7 +17,7 @@ def coupon():
     return data
 
 
-def balance(initial_rise_K=0.):
+def dense_coupon():
     """Build independent dense mechanics and free-plane heat balance from geometry."""
     mesh = coupon()["structure"]
     x = np.array(mesh["nodes_m"])
@@ -45,17 +45,18 @@ def balance(initial_rise_K=0.):
         face = ids[right[ids] == 1.]
         if len(face) == 3:
             faces.append(face)
-    load = E*alpha*(G.T @ (volume*fraction))
+    projection = np.column_stack((1-fraction, fraction))
+    load = E*alpha*(G.T @ (volume[:, None]*projection))
 
     def mechanics(t):
-        # t is the rise on the right. Its left counterpart stays zero.
+        # t contains the two independent face temperature rises.
         u = np.zeros(24)
         for _ in range(20):
             d = u[:8]-2e-6
             C = np.zeros_like(K)
             for face in faces:
                 C[np.ix_(face, face)] += 5e-5*spring*moments(d[face])[0]
-            residual = K@u-load*t
+            residual = K@u-load@t
             residual[:8] += C[:8, :8]@d
             tangent = (K+C)[np.ix_(free, free)]
             if np.linalg.norm(residual[free]) < 1e-10:
@@ -65,18 +66,26 @@ def balance(initial_rise_K=0.):
             raise RuntimeError("contact equilibrium unresolved")
         # The pressure vanishes on the moving cut, so the tangent uses
         # exactly the same positive-region mass matrix as the force.
-        du = np.zeros_like(u)
+        du = np.zeros_like(load)
         du[free] = np.linalg.solve(tangent, load[free])
         force = float((C[:8, :8]@d).sum())
-        df = (C@du).sum()
-        stress = E*(G@u-alpha*t*fraction)
-        ds = E*(G@du-alpha*fraction)
+        df = (C@du).sum(axis=0)
+        stress = E*(G@u-alpha*(projection@t))
+        ds = E*(G@du-alpha*projection)
         return stress, ds, force, df, float(C.sum()/spring)
 
-    old = mechanics(initial_rise_K)[0]
+    return mechanics, projection, volume
+
+
+def balance(initial_rise_K=0.):
+    mechanics, projection, volume = dense_coupon()
+    fraction = projection[:, 1]
+    alpha = 2e-5
+    old = mechanics([0., initial_rise_K])[0]
 
     def evaluate(t):
-        stress, ds, force, df, area = mechanics(t)
+        stress, ds, force, df, area = mechanics([0., t])
+        ds, df = ds[:, 1], df[1]
         stress = stress-old
         mid = 300+.5*(initial_rise_K+t)*fraction
         weight = volume*alpha*fraction
