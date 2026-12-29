@@ -14,7 +14,7 @@ def _vector(values, n, name):
 
 
 def _grid(*, shape, spacing_m, k_W_mK, generation_W_m3=0., faces=None,
-          origin_m=(0., 0., 0.), frame="local", capacity_J_m3K=None):
+          origin_m=(0., 0., 0.), frame="local", capacity_J_m3K=None, contacts=()):
     """Build a Cartesian finite-volume network, indexing x fastest."""
     if len(shape) != 3 or any(type(i) is not int or i < 1 for i in shape):
         raise ValueError("shape requires three positive integers")
@@ -43,12 +43,22 @@ def _grid(*, shape, spacing_m, k_W_mK, generation_W_m3=0., faces=None,
     ijk = np.array(np.unravel_index(np.arange(n), shape, order="F")).T
     centers = origin + (ijk + 0.5) * d
     faces = dict(faces or {})
+    interfaces = {}
+    for i, j, r in contacts:
+        if (type(i) is not int or type(j) is not int or not 0 <= i < n or not 0 <= j < n
+                or not np.isfinite(r) or r < 0):
+            raise ValueError("contacts require valid cell indices and nonnegative m² K/W")
+        key = tuple(sorted((i, j)))
+        if key in interfaces:
+            raise ValueError(f"duplicate contact {key}")
+        interfaces[key] = r
     for axis, letter in enumerate("xyz"):
         area = volume / d[axis]
         half_r = d[axis] / (2 * area * k)
         planes = np.moveaxis(cells, axis, 0)
         for i, j in zip(planes[:-1].flat, planes[1:].flat):
-            links.append([int(i), int(j), 1 / (half_r[i] + half_r[j])])
+            contact = interfaces.pop((int(i), int(j)), 0.) / area
+            links.append([int(i), int(j), 1 / (half_r[i] + half_r[j] + contact)])
         for side, plane in [("-", planes[0]), ("+", planes[-1])]:
             bc = faces.pop(letter + side, {})
             for i in plane.flat:
@@ -65,6 +75,8 @@ def _grid(*, shape, spacing_m, k_W_mK, generation_W_m3=0., faces=None,
                     baths.append([int(i), 1 / (half_r[i] + 1 / (area * h)), bc["ambient_K"]])
                 else:
                     raise ValueError("choose face flux_W_m2, temperature_K or h_W_m2K with ambient_K")
+    if interfaces:
+        raise ValueError(f"contacts require face-adjacent cells, check {list(interfaces)}")
     if faces:
         raise ValueError(f"unknown faces {list(faces)}, choose x-, x+, y-, y+, z- or z+")
     geometry = dict(centers_m=centers.tolist(), frame=frame, shape=list(shape),
@@ -73,7 +85,7 @@ def _grid(*, shape, spacing_m, k_W_mK, generation_W_m3=0., faces=None,
 
 
 def solve(*, power_W=None, grid=None, links=(), fixed_K=None, convection=(), radiation=(),
-          times_s=None, initial_K=None, capacity_J_K=None):
+          times_s=None, initial_K=None, capacity_J_K=None, extra_power_W=None):
     """Solve a steady network or take backward Euler steps at the given times."""
     geometry = {}
     if grid is not None:
@@ -153,8 +165,13 @@ def solve(*, power_W=None, grid=None, links=(), fixed_K=None, convection=(), rad
         temp[:] = initial
         history = [temp.tolist()]
         steps = np.diff(times)
+        energy = []
+        if extra_power_W is not None:
+            extra = np.asarray(extra_power_W, dtype=float)
+            if extra.shape != (len(steps), n) or not np.isfinite(extra).all():
+                raise ValueError("extra_power_W requires one finite nodal vector per interval")
     else:
-        if capacity_J_K is not None or initial_K is not None:
+        if capacity_J_K is not None or initial_K is not None or extra_power_W is not None:
             raise ValueError("supply times_s for a transient solve")
         stack = list(anchors)
         while stack:
@@ -193,7 +210,10 @@ def solve(*, power_W=None, grid=None, links=(), fixed_K=None, convection=(), rad
 
     counts = []
     peak = 0.
-    for dt in steps:
+    baseline = power
+    for index, dt in enumerate(steps):
+        if extra_power_W is not None:
+            power = baseline + extra[index]
         previous = temp.copy()
         storage = cap / dt
         for iteration in range(60):
@@ -217,12 +237,19 @@ def solve(*, power_W=None, grid=None, links=(), fixed_K=None, convection=(), rad
         counts.append(iteration)
         if transient:
             history.append(temp.tolist())
+            supplied = float(dt * np.sum(power))
+            environment = float(dt * np.sum(loss))
+            thermostat = float(-dt * np.sum(residual[fixed]))
+            stored = float(cap @ (temp - previous))
+            energy.append(dict(input_J=supplied, environment_J=environment,
+                               sink_J=thermostat, stored_J=stored,
+                               imbalance_J=supplied - environment - thermostat - stored))
 
     result = dict(temperature_K=temp.tolist(), link_W=flows,
                   sink_W=np.where(fixed, -residual, 0.).tolist(),
                   environment_W=loss.tolist(), residual_W=peak, iterations=counts)
     if transient:
-        result.update(times_s=times.tolist(), history_K=history)
+        result.update(times_s=times.tolist(), history_K=history, intervals=energy)
     if geometry:
         result.update(grid=geometry, power_W=power.tolist(),
                       link_nodes=[[i, j] for i, j, *_ in edges])

@@ -1,0 +1,15 @@
+{
+  "kind": "thermal",
+  "metadata": {"source": "synthetic rectangular heater pulse"},
+  "grid": {
+    "shape": [2, 1, 1],
+    "spacing_m": [0.01, 0.01, 0.01],
+    "k_W_mK": 10,
+    "capacity_J_m3K": 1000000,
+    "contacts": [[0, 1, 0.001]],
+    "faces": {"x+": {"temperature_K": 300}}
+  },
+  "initial_K": [300, 300],
+  "times_s": [0, 1, 3, 7],
+  "extra_power_W": [[2, 0], [2, 0], [0, 0]]
+}

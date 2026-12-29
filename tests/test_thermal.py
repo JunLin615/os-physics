@@ -80,3 +80,34 @@ class Cartesian(unittest.TestCase):
     def test_small_power_large_resistance(self):
         r = solve(power_W=[1e-12, 0], links=[[0, 1, 1e-13]], fixed_K={1: 300})
         self.assertAlmostEqual(r["temperature_K"][0], 310)
+
+
+class PulseAndContact(unittest.TestCase):
+    def test_contact(self):
+        # Per square metre, 2 K/W of bulk plus 3 K/W contact.
+        grid = dict(shape=[2, 1, 1], spacing_m=[1, 2, 3], k_W_mK=1,
+                    faces={"x-": {"temperature_K": 310}, "x+": {"temperature_K": 300}})
+        self.assertAlmostEqual(solve(grid=grid)["link_W"][0], 30)
+        grid.update(contacts=[[1, 0, 3]])
+        r = solve(grid=grid)
+        self.assertAlmostEqual(r["link_W"][0], 12)
+        self.assertEqual(r["temperature_K"], [309, 301])
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            solve(grid=dict(grid, contacts=[[1, 0, 3], [0, 1, 3]]))
+        with self.assertRaisesRegex(ValueError, "adjacent"):
+            solve(grid=dict(grid, shape=[3, 1, 1], contacts=[[0, 2, 3]]))
+
+    def test_pulse_energy(self):
+        args = dict(power_W=[1, 1], initial_K=[300, 300], capacity_J_K=[2, 0],
+                    times_s=[0, 1, 3], fixed_K={1: 300},
+                    links=[[0, 1, 1]], convection=[[0, 1, 300]])
+        r = solve(**args, extra_power_W=[[3, 0], [-1, 0]])
+        self.assertAlmostEqual(r["history_K"][1][0], 301)
+        self.assertAlmostEqual(r["temperature_K"][0], 300 + 1/3)
+        first, second = r["intervals"]
+        self.assertEqual(first, dict(input_J=5, environment_J=1, sink_J=2,
+                                     stored_J=2, imbalance_J=0))
+        self.assertAlmostEqual(second["imbalance_J"], 0)
+        self.assertAlmostEqual(second["stored_J"], -4/3)
+        with self.assertRaisesRegex(ValueError, "interval"):
+            solve(**args, extra_power_W=[[1, 0]])
