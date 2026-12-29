@@ -173,7 +173,7 @@ def _enclosure(*, nodes, emissivity, source, area_m2=None, view_factors=None, ge
 
 def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convection=(), radiation=(), enclosures=(),
           times_s=None, initial_K=None, capacity_J_K=None, extra_power_W=None, integrator="backward_euler",
-          path_energy=False):
+          path_energy=False, coolant_streams=()):
     """Steady balance, backward Euler or linear exponential propagation."""
     if type(path_energy) is not bool or (path_energy and times_s is None):
         raise ValueError("path_energy must be boolean and needs a transient network when enabled")
@@ -258,6 +258,33 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
         rad[node(i)] += eps * area * SIGMA
         bath(i, sky, eps * area * SIGMA, 4)
 
+    streams = []
+    upstream, downstream, transport = [], [], []
+    for stream in coolant_streams:
+        if integrator == "exponential":
+            raise ValueError("directed coolant transport requires sparse_exponential or backward_euler")
+        ids = [node(i) for i in stream["nodes"]]
+        rate = float(stream["capacity_rate_W_K"])
+        inlet = np.asarray(stream["inlet_K"], float)
+        if (not ids or len(ids) != len(set(ids)) or not np.isfinite(rate) or rate <= 0
+                or not np.isfinite(inlet).all() or np.any(inlet <= 0)
+                or (inlet.ndim and (times_s is None or inlet.shape != (len(times_s)-1,)))):
+            raise ValueError("coolant needs distinct nodes, positive capacity rate and inlet K")
+        if not isinstance(stream.get("source"), str) or not stream["source"].strip():
+            raise ValueError("coolant requires source")
+        streams.append((ids, rate, inlet))
+        anchors.update(ids)
+        h[ids] += rate
+        if inlet.ndim:
+            histories.append((ids[0], rate*inlet))
+        else:
+            ambient[ids[0]] += rate*float(inlet)
+            ambient_K.append(float(inlet))
+        upstream.extend(ids[:-1])
+        downstream.extend(ids[1:])
+        transport.extend([rate]*(len(ids)-1))
+    transport = np.asarray(transport, float)
+
     edges = []
     neighbors = [set() for _ in range(n)]
     for i, j, g, *extra in links:
@@ -337,8 +364,8 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
     right = np.array([e[1] for e in edges] + [b.j for b in conductors] + [e[1] for e in exchanges], dtype=int)
     g0, slopes, refs = np.asarray([e[2:] for e in edges], float).reshape(-1, 3).T
     nonlinear = bool(exchanges or conductors) or np.any(slopes) or np.any(rad)
-    rows = np.concatenate((np.arange(n), left, right, left, right))
-    cols = np.concatenate((np.arange(n), left, left, right, right))
+    rows = np.concatenate((np.arange(n), left, right, left, right, np.asarray(downstream, int)))
+    cols = np.concatenate((np.arange(n), left, left, right, right, np.asarray(upstream, int)))
     flows = np.empty(len(left))
     a = np.empty_like(flows)
     b = np.empty_like(flows)
@@ -347,6 +374,8 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
 
     def evaluate(t, previous, storage):
         loss = h * t + rad * t**4 - ambient
+        if downstream:
+            np.add.at(loss, downstream, -transport*t[upstream])
         residual = loss + storage * (t - previous) - power
         ti, tj = t[left[regular]], t[right[regular]]
         g = g0 + slopes * ((ti + tj) / 2 - refs)
@@ -365,8 +394,15 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
         np.add.at(residual, right, -flows)
         return residual, loss
 
+    def coolant(t, index, duration):
+        # Heat picked up from each mixed volume. Sum telescopes to the
+        # outlet minus inlet enthalpy rate, multiplied by duration.
+        return [(duration*rate*np.diff(np.r_[inlet[index] if inlet.ndim else float(inlet),
+                                              t[ids]])).tolist()
+                for ids, rate, inlet in streams]
+
     def factorize(t, storage):
-        entries = np.concatenate((h + 4 * rad * t**3 + storage, a, -a, b, -b))
+        entries = np.concatenate((h + 4 * rad * t**3 + storage, a, -a, b, -b, -transport))
         jac = coo_matrix((entries, (rows, cols)), shape=(n, n)).tocsc()
         return splu(jac[:, free][free, :])
 
@@ -404,7 +440,7 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
             average = previous.copy()
             if free.any():
                 if rebuild:
-                    entries = np.concatenate((h, a, -a, b, -b))
+                    entries = np.concatenate((h, a, -a, b, -b, -transport))
                     G = coo_matrix((entries, (rows,cols)), shape=(n,n)).tocsr()[free][:,free]
                 if integrator == "sparse_exponential":
                     if rebuild:
@@ -482,6 +518,8 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
             energy.append(dict(input_J=supplied, environment_J=environment,
                                sink_J=thermostat, stored_J=stored,
                                imbalance_J=supplied - environment - thermostat - stored))
+            if streams:
+                energy[-1]["coolant_J"] = coolant(average if exponential else temp, index, dt)
             if path_energy:
                 exported = np.bincount(left, weights=transferred, minlength=n)
                 exported = exported - np.bincount(right, weights=transferred, minlength=n)
@@ -514,6 +552,8 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
                   environment_W=loss.tolist(), residual_W=peak, iterations=counts)
     if transient:
         result.update(integrator=integrator, times_s=times.tolist(), history_K=history, intervals=energy)
+    if streams:
+        result["coolant_W"] = coolant(temp, index, 1.)
     if cavities:
         start = internal
         for cavity in cavities:

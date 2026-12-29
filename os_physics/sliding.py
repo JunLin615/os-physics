@@ -254,6 +254,9 @@ def _bath_steps(network, count, indices):
         return np.asarray(value, float)[indices].tolist()
 
     result = network.copy()
+    if "coolant_streams" in network:
+        result["coolant_streams"] = [dict(row, inlet_K=select(row["inlet_K"]))
+                                     for row in network["coolant_streams"]]
     if "convection" in network:
         result["convection"] = [[i, select(ha), select(air)] for i,ha,air in network["convection"]]
     if "radiation" in network:
