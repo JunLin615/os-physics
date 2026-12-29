@@ -568,7 +568,7 @@ order, so endpoints and midpoints may move independently.
 A face_springs row uses three original nodes with three corresponding
 stiffness densities, interpolated linearly. Include all six support DOFs
 on that axis in fixed. The spring matrix integrates products of degree
-five on the face. Random element_fields is currently limited to P1.
+five on the face. See below for random element_fields.
 
 For the synthetic +0.9 graded bed and the fixed nine-tap patches,
 400–600 Hz at 25 Hz spacing, the first frequencies for P2 tetrahedra
@@ -584,9 +584,42 @@ datum_nodes 使用扩展编号。structure.fixed 显式列出全部驱动自由�
 包括边中点，未列出的仍自由。输入模式和运动列按 fixed 顺序排列，
 中点和端点可独立运动。face_springs 仍用三个顶点及线性插值的三个
 刚度密度，指定轴的六个自由度均须列入 fixed。面积分精确至五次。
-随机 element_fields 目前限一阶。
+随机 element_fields 见下。
 
 合成 +0.9 梯度支承与固定九点阵，400–600 Hz 间隔 25 Hz。相同节点位置的
 二阶四面体与二阶六面体基频为 1091.61、1089.67 Hz，读数均方根为
 0.83182、0.83347 µrad。四模态相对直接解误差均方根为 0.193 nrad。
 六面体对照需 scikit-fem。该远离共振的结果不能约束峰值误差，未实测。
+
+### Stress inside a quadratic cell / 二阶单元内应力
+
+```sh
+python benchmarks/graded_stress.py
+python benchmarks/graded_stress.py --emit | os-physics - --fields element_fields/vertex_von_mises_rms_Pa/145
+```
+
+With order=2 and cross_spectrum.element_fields=true, stress_rms_Pa and
+von_mises_rms_Pa take the square root **after** averaging the squared
+elastic stress over the tetrahedron. For affine fields a,b the volume
+average of their product is (Σa Σb + Σab)/20 over the four corners.
+Use this identity also for mean strain energy and damping.
+centroid_von_mises_rms_Pa samples the centroid alone.
+vertex_von_mises_rms_Pa follows the four original corners in each cell,
+without smoothing between neighbors. The equivalent RMS is a convex norm
+of a linear stress projection, so the cell maximum occurs at a corner.
+
+At +0.9 grade the synthetic 400–600 Hz example gives 50.59 kPa at
+vertex 63 in cell 145, 25.58 kPa at its centroid and 30.34 kPa volume
+RMS. Cell and global loss differ by less than 2e−18 W across all three
+grades. The maximum lies at the constrained boundary. A local concentration
+may depend on mesh and clamp detail. No physical peak or fatigue limit
+can be inferred from this RMS calculation.
+
+order=2 且 cross_spectrum.element_fields=true 时，分量和等效应力都先做
+平方的体积平均，再开方。线性场积的体积平均按上式由四角点求出，
+应变能与阻尼耗散同理。另给形心和按单元局部顶点顺序排列的等效应力
+均方根，相邻单元不平滑。等效均方根为应力线性投影的凸范数，故单元
+最大值在角点取得。合成 +0.9 梯度下，单元 145 的顶点 63 为 50.59 kPa，
+形心为 25.58 kPa，体积均方根为 30.34 kPa。三种梯度下单元与整体
+耗散差均小于 2e−18 W。最大值在约束边界，对网格和夹持细节可能敏感，
+不能据此推断时间峰值或疲劳极限。

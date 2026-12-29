@@ -182,8 +182,6 @@ def solve(structure, drive_Hz=None, prescribed_real_m=None, prescribed_imag_m=No
         raise ValueError("order must be 1 or 2")
     extra = {}
     if order == 2:
-        if cross_spectrum is not None and cross_spectrum.get("element_fields"):
-            raise ValueError("element_fields requires order=1")
         # Unlike static clamps, independent actuators need explicit midpoint DOFs.
         _, K, M, mass, edges = _inertia_system(**dict(structure, fixed=[]), order=2)
         xyz = np.asarray(structure["nodes_m"], float)
@@ -218,7 +216,7 @@ def solve(structure, drive_Hz=None, prescribed_real_m=None, prescribed_imag_m=No
         from ._support_random import integrate_random
         random = integrate_random(K, M, b, bed, free, fixed, ids, **cross_spectrum,
                                   probes=probes if exposure is not None else None,
-                                  exposure=exposure, structure=structure, audit_modes=audit_modes)
+                                  exposure=exposure, structure=structure, audit_modes=audit_modes, edges=edges)
         return dict(frame=structure["frame"], mass_kg=mass, fixed=fixed.tolist(), **extra,
                     observe=ids.tolist(), stiffness_s=b, **random)
     if transient is not None:
