@@ -1,14 +1,14 @@
-"""Refit power-standard scenarios and predict independent meter checks."""
+"""Refit power-standard scenarios and predict held meter checks."""
 from copy import deepcopy
 import json
 import sys
 
 import numpy as np
 
-from .tank_scale import solve as calibrate
+from .tank_scale import solve as calibrate, _meter_root
 
 
-def _predict(data, result, checks):
+def _predict(data, result, checks, root):
     fit = data["efficiency_fit"]
     params = result["parameters"]
     if "joint_factor" in result:
@@ -50,13 +50,24 @@ def _predict(data, result, checks):
         predicted.append(float(value))
     error = np.asarray(predicted)-[row[4] for row in checks]
     delta = tangent@factor
-    cov = delta@delta.T+np.diag(np.square([row[5] for row in checks]))
+    sigma = np.array([row[5] for row in checks])
+    cov = delta@delta.T
+    if root is None:
+        cov += np.diag(sigma**2)
+    else:
+        # The shared part of each held error acts on the same whitened
+        # innovations as the fitted log parameters and baseline coefficients.
+        held = sigma[:, None]*root[-len(checks):]
+        shared = held[:, :-len(checks)]
+        cross = tangent @ np.asarray(result["power_response"]) @ shared.T
+        cov += held@held.T-cross-cross.T
+        cov = (cov+cov.T)/2
     z = np.linalg.solve(np.linalg.cholesky(cov), error)
     return dict(predicted_W=predicted, error_W=error.tolist(), covariance_W2=cov.tolist(),
                 joint_score=float(z@z))
 
 
-def solve(*, study, standards_W, checks):
+def solve(*, study, standards_W, checks, joint_correlation=None):
     """Each scenario replaces all reference inputs, total followed by wall."""
     fit = study["efficiency_fit"]
     count = sum(len(fit.get(key, [])) for key in ("references_W", "wall_references_W"))
@@ -76,6 +87,13 @@ def solve(*, study, standards_W, checks):
         elif (type(interval) is not int or not 0 <= interval < len(study["holdout"]["heater_W"])
               or power is not None or (meter == "wall" and "wall_weights" not in fit)):
             raise ValueError("use a valid holdout interval, null power and fitted shares for wall")
+    root = None
+    if joint_correlation is not None:
+        n = count+len(fit["readings"])+len(fit.get("wall_readings", []))
+        root = _meter_root(joint_correlation, n+len(checks))
+        if not np.allclose(np.asarray(joint_correlation)[:n,:n],
+                           fit.get("power_correlation", np.eye(n)), rtol=0, atol=1e-12):
+            raise ValueError("training block must match power_correlation")
     scenarios = []
     for powers in refs:
         data = deepcopy(study)
@@ -83,10 +101,10 @@ def solve(*, study, standards_W, checks):
         for key in ("references_W", "wall_references_W"):
             if key in fit:
                 data["efficiency_fit"][key] = [[next(inputs), y, s] for _, y, s in fit[key]]
-        result = calibrate(**data)
+        result = calibrate(**dict(data, return_power_response=root is not None))
         row = dict(standards_W=powers.tolist(), fit=result)
         if result["status"] == "fitted":
-            row["prediction"] = _predict(data, result, checks)
+            row["prediction"] = _predict(data, result, checks, root)
         scenarios.append(row)
     return dict(source=study["source"], checks=checks, scenarios=scenarios)
 

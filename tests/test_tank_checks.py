@@ -40,3 +40,19 @@ class PowerChecks(unittest.TestCase):
         for interval, power in ((0, 3.), (None, None), (-1, None), (None, -1.)):
             with self.assertRaises(ValueError):
                 solve(**dict(data, checks=[["wall", interval, power, 5., 2., .1]]))
+
+    def test_shared_readout_noise(self):
+        data, _ = experiment()
+        data["standards_W"] = data["standards_W"][:1]
+        n = len(data["study"]["efficiency_fit"]["power_correlation"])
+        root = .7*np.eye(n+4)+.3
+        result = solve(**data, joint_correlation=root)
+        pred = result["scenarios"][0]["prediction"]
+        w = (35-25-.5*(30-25))/(55.5-25)
+        coeff = np.array([.5-w, w, .5])
+        # All three wall training sigmas are .02 W. Their coefficients
+        # sum to one. A common readout term cancels only up to .02-.01.
+        expected = .7*(.02**2*(coeff@coeff)+.01**2)+.3*(.02-.01)**2
+        self.assertAlmostEqual(pred["covariance_W2"][1][1], expected, 12)
+        with self.assertRaisesRegex(ValueError, "training block"):
+            solve(**data, joint_correlation=np.eye(n+4))
