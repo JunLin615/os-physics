@@ -129,6 +129,40 @@ def replay(data):
                 recorded_environment=data["environment"], environment=_environment())
 
 
+def replay_analyses(directory):
+    """Recompute every installed analysis from an exported project directory."""
+    root = Path(directory)
+    expected = set(analyses())
+    present = {p.stem for p in root.glob("*.json") if p.is_file()}
+    report = dict(missing=sorted(expected-present), unexpected=sorted(present-expected),
+                  environment=_environment(), results={})
+    revisions = set()
+    for name in sorted(expected & present):
+        row = report["results"][name] = {}
+        try:
+            data = loads((root/(name+".json")).read_text(encoding="utf8"))
+            if (not isinstance(data, dict) or data.get("format") != "os-physics/project-2"
+                    or data.get("analysis") != name):
+                raise ValueError("expected a named project matching the file stem")
+            revision = data["revision"]
+            if not isinstance(revision, str) or not revision.strip():
+                raise ValueError("missing source revision")
+            revisions.add(revision)
+            row.update(recorded_revision=revision, recorded_environment=data["environment"])
+            fields = run(data["case"], name)
+            row["fields_equal"] = fields == data["fields"]
+            row["readings"] = _compare(data, fields)
+            row["within"] = all(r["within"] for r in row["readings"].values())
+        except (KeyError, ValueError, IndexError, RuntimeError, OSError, ArithmeticError,
+                TypeError, AttributeError) as exc:
+            row["unresolved"] = str(exc)
+    report["revisions"] = sorted(revisions)
+    report["complete"] = (present == expected and len(revisions) == 1
+                          and all(r.get("fields_equal") and r.get("within")
+                                  for r in report["results"].values()))
+    return report
+
+
 def main():
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
@@ -136,8 +170,18 @@ def main():
     parser.add_argument("--record",type=Path,help="new project file")
     parser.add_argument("--settings",type=Path,help="source, revision and reading criteria JSON")
     parser.add_argument("--revision",help="record the actual source revision")
+    parser.add_argument("--check-analyses", action="store_true",
+                        help="check a directory exported by benchmarks/replay_all.py")
     args = parser.parse_args()
     try:
+        if args.check_analyses:
+            if args.record or args.settings or args.revision is not None:
+                parser.error("--check-analyses takes only the input directory")
+            result = replay_analyses(args.input)
+            print(json.dumps(result, allow_nan=False))
+            if not result["complete"]:
+                raise SystemExit(1)
+            return
         data = loads(args.input.read_text(encoding="utf8"))
         if args.record and args.settings:
             settings = loads(args.settings.read_text(encoding="utf8"))

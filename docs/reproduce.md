@@ -503,3 +503,31 @@ JSON 回放后写出一个完整项目。失败可留下部分文件，请核对
 三个安装版脚本先在检出目录外定位安装包，比对 Python 源文件，
 并在版本中标记未提交改动。此检查不核验二进制依赖、独立的命令行
 启动器或运行中发生的变动，请固定环境和工作树。同实现回放仅核对复现。
+
+### Check a full analysis archive / 检查完整分析归档
+
+```sh
+python -m os_physics.project ../analysis-records --check-analyses
+```
+
+Run against a directory created by `benchmarks/replay_all.py --save`.
+In Python call `os_physics.project.replay_analyses(directory)`.
+The result lists missing and unexpected JSON files by stem, the recorded
+revisions and each method's result. An unreadable or mismatched record
+is marked unresolved. Other matching cases still run. For each case
+`within` tests the selected readings with their declared absolute
+tolerances, while `fields_equal` compares the entire decoded field tree
+without a numerical tolerance. Thus readings can pass even if another
+field has changed. The command returns 1 unless all installed analyses
+are present exactly once under their own names, no extra JSON stems are
+present, one revision is recorded and both comparisons pass throughout.
+The report shows environments for interpretation. This strict check
+neither authenticates a revision nor establishes independent accuracy.
+Older individual records remain replayable without this directory check.
+
+使用上节生成的目录。报告按文件名列出缺失与多余项、记录版本及各项结果。
+文件无法读取或方法名不符时标记未决，继续检查其他项目。within 按指定绝对
+容差核对所选读数，fields_equal 则比较整个解码后的字段树，不加数值容差。
+即使读数相符，其他字段仍可能变化。只有目录中 JSON 名称恰好覆盖当前全部
+分析、均与记录方法名一致、记录版本唯一且两项比较全部通过时才返回 0。
+环境信息供核查差异，不能据此认证版本或证明物理准确度。仍可单独回放旧记录。
