@@ -58,7 +58,10 @@ def area_ratio(bary, vertices, face, motion):
     return np.linalg.norm(displaced, axis=1)/np.linalg.norm(normal)
 
 
-def average(mass, shift, amplitude, floor=1e-12, relative_error=0., common_error=0.):
+def average(mass, shift, amplitude, floor=1e-12, relative_error=0., common_error=0.,
+            *, bary=None, vertex_error=0., integration_error=0.):
+    if not (0 <= vertex_error < np.inf and 0 <= integration_error < np.inf):
+        raise ValueError("vertex and integration allowances must be finite and nonnegative")
     if not 0 <= common_error < np.inf:
         raise ValueError("common field error must be finite and nonnegative")
     if not 0 <= relative_error < np.inf:
@@ -78,7 +81,26 @@ def average(mass, shift, amplitude, floor=1e-12, relative_error=0., common_error
     # One complex gain error multiplies the entire nominal mean.
     row["common_radius"] = float(common_error*abs(mean))
     row["local_radius"] = float(relative_error*absolute)
-    radius = row["local_radius"] + row["common_radius"]
+    # A complex linear gain interpolates three independent vertex errors.
+    # Integrate each basis function times the field before taking moduli.
+    vertex_norm = 0.
+    if bary is not None:
+        b = np.asarray(bary, float)
+        if (b.shape != (len(mass), 3) or not np.isfinite(b).all() or b.min() < 0
+                or np.any(abs(b.sum(axis=1)-1) > 1e-12)):
+            raise ValueError("expected one barycentric triple per field sample")
+        moments = (mass*wave) @ b
+        row["vertex_moments"] = [[float(z.real), float(z.imag)] for z in moments]
+        vertex_norm = float(abs(moments).sum())
+    elif vertex_error:
+        raise ValueError("vertex gain requires barycentric coordinates")
+    row["vertex_radius"] = vertex_error*vertex_norm
+    # Assume absolute integration error <= epsilon separately on the
+    # normalized mean, mean modulus and each of the three complex moments.
+    row["integration_radius"] = integration_error*(1+common_error+relative_error+3*vertex_error)
+    row["mean_modulus"] = float(absolute)
+    radius = (row["local_radius"] + row["common_radius"] + row["vertex_radius"]
+              + row["integration_radius"])
     if not np.isfinite(radius):
         raise ValueError("field uncertainty outside numerical range")
     row["field_radius"] = radius
@@ -93,7 +115,7 @@ def average(mass, shift, amplitude, floor=1e-12, relative_error=0., common_error
 
 
 def study(archive, weights, orders, optical=None, *, waist_m=None, deformed=False, floor=1e-12,
-          relative_error=0., common_error=0., fan=False):
+          relative_error=0., common_error=0., fan=False, vertex_error=0., integration_error=0.):
     if waist_m is not None and not 0 < waist_m < np.inf:
         raise ValueError("expected finite positive Gaussian field radius")
     result = replay(archive, include_fields=True)
@@ -134,9 +156,14 @@ def study(archive, weights, orders, optical=None, *, waist_m=None, deformed=Fals
                                          layer["thickness_nm"]*(1+t*layer["expansion_per_K"]),
                                          wavelength) for t in dt])
         row = dict(order=order, relative_weight=float(norm),
-                   **average(mass, shift, amplitude, floor, relative_error, common_error))
+                   **average(mass, shift, amplitude, floor, relative_error, common_error,
+                             bary=bary, vertex_error=vertex_error, integration_error=integration_error))
         if rows:
             row["change_r"] = float(np.linalg.norm(np.subtract(row["mean_r"], rows[-1]["mean_r"])))
+            row["max_integral_change"] = max(
+                row["change_r"], abs(row["mean_modulus"]-rows[-1]["mean_modulus"]),
+                float(np.linalg.norm(np.subtract(row["vertex_moments"],
+                                                 rows[-1]["vertex_moments"]), axis=1).max()))
             row["change_weight"] = abs(float(norm)-rows[-1]["relative_weight"])
             row["change_radius"] = abs(row["field_radius"]-rows[-1]["field_radius"])
         if optical is not None:
@@ -148,7 +175,8 @@ def study(archive, weights, orders, optical=None, *, waist_m=None, deformed=Fals
         rows.append(row)
     return dict(provenance=result["provenance"], archive_probe_error=check["max_complex_error"],
                 weights=weights, waist_m=waist_m, deformed=deformed, floor=floor,
-                relative_error=relative_error, common_error=common_error, fan=fan, rows=rows)
+                relative_error=relative_error, common_error=common_error, vertex_error=vertex_error,
+                integration_error=integration_error, fan=fan, rows=rows)
 
 
 if __name__ == "__main__":
@@ -162,6 +190,8 @@ if __name__ == "__main__":
     parser.add_argument("--floor", type=float, default=1e-12)
     parser.add_argument("--relative-error", type=float, default=0.)
     parser.add_argument("--common-error", type=float, default=0.)
+    parser.add_argument("--vertex-error", type=float, default=0.)
+    parser.add_argument("--integration-error", type=float, default=0.)
     parser.add_argument("--fan", action="store_true")
     args = parser.parse_args()
     optical = None
@@ -169,7 +199,8 @@ if __name__ == "__main__":
         from os_photonics import solve as optical
     data = study(json.loads(args.file.read_text()), args.weights, args.orders, optical,
                  waist_m=args.waist_m, deformed=args.deformed, floor=args.floor,
-                 relative_error=args.relative_error, common_error=args.common_error, fan=args.fan)
+                 relative_error=args.relative_error, common_error=args.common_error, fan=args.fan,
+                 vertex_error=args.vertex_error, integration_error=args.integration_error)
     if args.live:
         from .feedback_exchange import revision
         import os_photonics
