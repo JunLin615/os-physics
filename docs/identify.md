@@ -1875,3 +1875,42 @@ and constant offsets during heating and cooling.
 2 nm 位移参考、1 N 测力参考和两者合用时，降温实际力拟合均值的局部标准差
 分别为 2.95、5.08、2.91 N。联合协方差顺序见 covariance_order。假设参考独立，
 升降温期间零点恒定。
+
+### Loaded pad with thermal drift / 温漂与独立加载
+
+Run `python -m benchmarks.pad_drift`. The synthetic 20 mm bar has area
+100 mm², zero Poisson ratio, constrained transverse motion at the pad,
+and axial expansion only. With true rise T = gain × indicated rise,
+axial compliance C = L/(AE(T)), traction resultant P, direction cosine n,
+pad stiffness k and signed offset r, solve
+u = LαT + C(P + nF), F = k(r − nu). The two instruments add a force
+zero plus linear drift with T and a constant displacement datum.
+The benchmark checks the uniform solution against 3-D tetrahedra,
+then differentiates the analytical readings by complex steps.
+Changing gain and inversely scaling α, modulus slope and drift leaves
+all mechanical readings unchanged. An independent thermometer breaks
+this symmetry. Reorienting the pad assumes unchanged offset and zeros.
+
+Each row reports scaled singular values and null directions in the
+listed increments, plus norms of the check gradients projected onto
+that null space. Output order is physical and indicated force (N),
+physical and indicated displacement (nm). Local standard deviations
+use independent 1 N and 1 nm errors, optional 2 nm datum and 0.05 K
+reference at indicated +10 K. The check uses −6 K indicated, −150 N,
+n = 0.8. With both references, warming at n = 0.6 gives 3489 N local
+force uncertainty. Adding 100 N at 0 and 12 K reduces it to 8.61 N.
+Two extra runs at n = 0.4 give 2.30 N. Very large linearized spreads
+signal ill conditioning and cannot be interpreted as physical intervals.
+No global fit, contact loss or experimental validation is assumed.
+
+运行上述命令。合成杆长 20 mm、截面 100 mm²、泊松比零，仅轴向膨胀，
+垫端横向受限。真实温升为示值乘增益，模量与测力零漂随真实温升线性变化。
+按上式解双向支座反力和位移，与三维四面体独立对照。增益变大时将膨胀系数、
+模量斜率、测力温漂同比缩小，力和位移不变。必须另给温度信息才能区分。
+改变方向时假设安装偏移及零点不变。输出按所列参数增量缩放的奇异值和
+零空间方向、留出读数梯度在零空间的投影范数。顺序为真实力、示值力（N）、
+真实位移和示值位移（nm）。假定各次误差独立，标准差 1 N、1 nm，
+可加 2 nm 位移基准和示值 +10 K 处 0.05 K 的温度参考。两基准齐备时，
+在 −6 K、−150 N、方向余弦 0.8 留出，单方向升温、补两次 100 N 加载、
+再补两个方向余弦 0.4 的工况，真实力局部标准差依次为 3489、8.61、2.30 N。
+极大线性化误差提示病态，不能作为物理区间。未证明全局唯一，未含开离或实测。
