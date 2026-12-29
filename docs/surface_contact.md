@@ -886,3 +886,40 @@ integrator because the sliding source moves within each interval.
 128 步温升增加 0.463 mK，总耗散从 16.16165 增至 16.18754 mJ。
 单步热源平均误差超过此行程效应。指数法只精确传播分段恒定载荷，
 仍须细分移动热源时间，不据此给出实物控制公差。
+
+#### Compliant commands / 柔性驱动
+
+```sh
+python benchmarks/sliding_drive.py
+python benchmarks/sliding_drive.py --emit | os-physics - --fields history/31/actual_a_m,thermal/temperature_K
+```
+
+With optional positive `drive_N_m` per A sample, `a_m` gives the commanded
+spring anchor D. The massless point x starts relaxed and solves K(D−x)=F,
+where F is the contact spring force on B. Each point moves independently.
+The track still follows prescribed motion. Supply ordered commands and
+ensure actual points stay ordered (checked at sample times only). The
+track must cover actual points, even if an anchor overhangs. No inertia,
+normal load variation, in-plane coupling between A points or heat feedback.
+
+On each moving segment let v be command speed minus track material speed
+at x. During elastic loading or unloading F′=kpv, p=K/(K+k). At outward
+sliding F′=0 and p=1. With segment length L, v′=−p(L′/L)v. Integrate this
+power law up to a crossing or force cap, then restart with continuous F.
+The segment fraction evolves at pv/L. Nodal work and heat use the same
+eight-point integration as above. `work_a_J` is work at D, `stored_J`
+includes `drive_stored_J`, and `actual_a_m` reports solved x. Reactions
+are still contact forces. Use the thermal history for both bodies.
+
+指定每点正驱动刚度后，a_m 为弹簧锚点指令 D，实际位置 x 由 K(D−x)=F
+平衡求得，F 为作用于 B 的剪切力。初始无载。按当前段长的幂律积分相对速度，
+在换段及屈服处切分，反向先卸载。驱动功取锚点功，总储能含驱动弹簧。
+B 给定位移，仅要求覆盖实际接触点。A 各点独立、无惯性、恒法向力，
+实际点次序只核对采样时刻，须另确保步内不交叉。无热反馈。
+
+合成例驱动与接触刚度相等，折返点实际位置 8.5、10.5 mm。每程 128 步，
+往返耗散 13.96409 mJ，B 末点折返温升 82.217 mK。独立参照每小步冻结配对，
+以串联刚度做增量限幅和显式导热，每程 256 至 16384 步时总耗散差由
++0.5135 降到 +0.0080 µJ，折返和终态全部节点最大温差由 548 降到 8.24 µK。
+These synthetic differences include time discretization in both calculations.
+No specimen measurements or continuous-time peak bounds.
