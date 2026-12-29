@@ -11,7 +11,7 @@ class Exchanger(unittest.TestCase):
         self.case = json.loads((Path(__file__).parents[1]/"studies/exchanger.json").read_text())
 
     def test_equal_rates(self):
-        self.case.update(cold_capacity_W_K=1, axial_conduction=False)
+        self.case.update(cold_capacity_W_K=1, axial_conduction=False, axial_reference_tolerance=None)
         for n in (1,4,20):
             result = run(dict(self.case,cells=n),"exchanger")
             x = result["ntu"]
@@ -23,7 +23,7 @@ class Exchanger(unittest.TestCase):
         self.assertAlmostEqual(near["continuous_no_axial_W"],30*x/(1+x))
 
     def test_parallel(self):
-        result = run(dict(self.case,arrangement="parallel",axial_conduction=False),"exchanger")
+        result = run(dict(self.case,arrangement="parallel",axial_conduction=False,axial_reference_tolerance=None),"exchanger")
         # Parallel outlet difference contracts by 1/(1+UA_cell*(1/C1+1/C2)).
         n = self.case["cells"]
         expected = 30/(1+result["ntu"]*1.5/n)**n
@@ -43,3 +43,25 @@ class Exchanger(unittest.TestCase):
                       dict(width_m=-1), dict(hot_h_W_m2K=0), dict(axial_conduction=1)):
             with self.assertRaises(ValueError):
                 run(dict(self.case,**patch),"exchanger")
+
+    def test_axial_control(self):
+        # Equal films and capacity rates in parallel flow give a spatially
+        # constant wall temperature, even with finite axial conductivity.
+        result = run(dict(self.case,arrangement="parallel",cold_capacity_W_K=1),"exchanger")
+        ref = result["axial_reference"]
+        self.assertEqual(ref["status"],"converged")
+        self.assertAlmostEqual(ref["axial_change_W"],0,places=7)
+        for value in ref["wall_midplane_K"]:
+            self.assertAlmostEqual(value,305)
+
+    def test_grid_independence(self):
+        a,b = [run(dict(self.case,cells=n),"exchanger")["axial_reference"] for n in (4,64)]
+        self.assertEqual(a["exchanged_W"],b["exchanged_W"])
+        self.assertLess(abs(a["imbalance_W"]),1e-10)
+        self.assertLess(abs(b["discrete_error_W"]),abs(a["discrete_error_W"]))
+        self.assertLess(b["max_abs_wall_error_K"],a["max_abs_wall_error_K"])
+
+    def test_unresolved(self):
+        ref = run(dict(self.case,reference_max_nodes=9),"exchanger")["axial_reference"]
+        self.assertEqual(ref["status"],"unresolved")
+        self.assertNotIn("discrete_error_W",ref)
