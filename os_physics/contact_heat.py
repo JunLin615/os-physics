@@ -48,3 +48,36 @@ def operator(nodes_m, faces, signed_Pa, slope_W_m2K_Pa, background_W_m2K=0.):
                 block += weight*w*max(0., N @ values)*np.outer(N, N)
     return coo_matrix((blocks.ravel(), (np.repeat(ids, 3), np.tile(ids, (1, 3)).ravel())),
                       shape=(len(x), len(x))).tocsr()
+
+
+def front(nodes_m, stop, displacement_m, temperature_K, bath_K, slope_W_m2K_Pa,
+          background_W_m2K=0.):
+    """Reintegrate one unilateral P1 stop on reference faces, clipping at zero gap."""
+    x = np.asarray(nodes_m, float)
+    u = np.asarray(displacement_m, float)
+    temp = np.asarray(temperature_K, float)
+    n = np.asarray(stop["normal"], float)
+    k, gap = stop["stiffness_N_m3"], stop["gap_m"]
+    if (u.shape != x.shape or x.ndim != 2 or x.shape[1] != 3 or temp.shape != (len(x),)
+            or n.shape != (3,) or not 0 < np.linalg.norm(n) < np.inf
+            or not np.isfinite(u).all() or not np.isfinite(temp).all()
+            or any(type(v) not in (int, float) or not np.isfinite(v) for v in (k, gap, bath_K))
+            or k <= 0 or gap < 0):
+        raise ValueError("check P1 displacements, temperatures, normal, stiffness and gap")
+    n = n/np.linalg.norm(n)
+    travel = u @ n-gap
+    faces = np.asarray(stop["faces"])
+    B = operator(x, faces, k*travel, slope_W_m2K_Pa, background_W_m2K)
+    # The pressure-weighted mass matrix vanishes outside contact, so
+    # signed travel can be used directly in the stored energy integral.
+    P = operator(x, faces, k*travel, 1.)
+    load = -np.asarray(P.sum(axis=1))*n
+    area = 0.
+    for face in faces:
+        a, b, c = x[face]
+        full = np.linalg.norm(np.cross(b-a, c-a))/2
+        area += full*sum(abs(np.linalg.det(t)) for t in _positive(travel[face]))
+    return dict(active_area_m2=float(area), compression_N=float(P.sum()),
+                force_N=load.sum(axis=0).tolist(), moment_Nm=np.cross(x, load).sum(axis=0).tolist(),
+                energy_J=float(.5*(P @ travel).sum()), conductance_W_K=float(B.sum()),
+                heat_W=float((B @ (temp-bath_K)).sum()))

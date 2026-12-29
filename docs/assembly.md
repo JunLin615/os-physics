@@ -843,3 +843,41 @@ The eight interval bath energies sum to 2.08470745 J for this synthetic block.
 （默认零）。先插值再取正部，网格变化需重新映射。压强全程给定，
 未随变形更新。全开且无背景时省略该热浴。报告整片面积和热导加权
 温度，合成试块八个时段合计取热 2.08470745 J。
+
+### Moving pressure front / 移动压强前沿
+
+For a linear displacement field, call
+`os_physics.contact_heat.front(nodes_m, stop, displacement_m, temperature_K, bath_K, slope_W_m2K_Pa, background_W_m2K=0.)`.
+Use one compiled unilateral stop on exterior triangles and P1 snapshots only.
+The force acts on the solid, the moment is about the frame origin and
+heat is positive to the bath. Clip signed travel on reference faces before
+integrating pressure, half pressure times travel and local heat exchange.
+The background acts even on detached regions. Do not pass P2 vertex values
+without edge nodes as a representation of the quadratic field.
+
+Run `python -m benchmarks.front_audit`. Free the interior y rows between
+two prescribed edges in free_shoe. With two cells along x and y, four
+implicit steps in one second and two face subdivisions, contact shrinks
+from 63.258 to 62.314 mm². Reintegrating the same fields checks quadrature.
+It does not recompute equilibrium. The heat ledger excludes reversible
+thermoelastic heating. Spring work on the solid equals minus the change
+in stored spring energy. Neither branch uniqueness nor stability follows.
+
+上述函数只用于一阶位移快照与已编译的单边限位外表面。按参考面切分，
+返回作用在实体上的力、相对坐标原点的力矩、弹簧储能与流向热浴的功率。
+背景换热覆盖脱开区。二阶场不能只取顶点代入。合成算例放开两条规定边
+之间的内部节点，每步更新压强。以下为四步结果，取热和功均为原积分减去
+同场切分积分，功按弹簧储能减少量核对。热账未计可逆热弹热源。
+
+| Depth / 细分 | Peak force error / 最大力差 N | Heat / 取热差 mJ | Work / 功差 µJ |
+|---|---:|---:|---:|
+| 0 | 7.650 | 22.526 | 0.7132 |
+| 1 | 2.596 | −7.811 | −0.2322 |
+| 2 | 0.160 | −0.251 | −0.0071 |
+
+At depth two, doubling steps changes heat by +53.09 mJ. Doubling only
+y cells changes it by −104.64 mJ. Heat balance below 1e−10 J and matched
+feedback forces do not bound either error.
+二级细分下，仅时间步数翻倍取热增加 53.09 mJ，仅横向格数翻倍减少
+104.64 mJ。热账闭合和反馈力吻合不能界定上述误差。同场复算只检查积分，
+未重新求平衡，分支唯一性与稳定性未知。
