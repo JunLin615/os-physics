@@ -8,6 +8,10 @@ def _channel(name, spec):
     data = dict(spec)
     unit = "W_K" if name=="rate" else "K"
     scale = data.pop(unit+"_per_unit")
+    if name != "rate":
+        lag = data.pop("response_s",0)
+        if type(lag) not in (float,int) or not np.isfinite(lag) or lag < 0:
+            raise ValueError("response_s requires a nonnegative first-order time constant")
     data.setdefault("max_gap_s",None)
     _,t,z = _samples(**data,scale=scale)
     if np.any(z < 0) or (name!="rate" and np.any(z==0)):
@@ -45,11 +49,26 @@ def solve(*, inlet, outlet, rate, times_s, model=None, stream_index=0, uncertain
     energy = np.diff(knots)*((2*g[:-1]+g[1:])*rise[:-1]+(g[:-1]+2*g[1:])*rise[1:])/6
     index = np.searchsorted(knots,edges)
     measured = np.add.reduceat(energy,index[:-1])
+    lags = (inlet.get("response_s",0),outlet.get("response_s",0))
+    probe = {}
+    if any(lags):
+        # For T = sensor + tau*d(sensor)/dt integrate the derivative term
+        # against rate exactly, allowing a distinct slope on each segment.
+        for y, tau in zip((a,b),lags):
+            if np.any(np.minimum(y[:-1],y[1:])+tau*np.diff(y)/np.diff(knots) <= 0):
+                raise ValueError("response_s implies nonpositive fluid temperature")
+        increment = lags[1]*np.diff(b)-lags[0]*np.diff(a)
+        correction = np.add.reduceat(.5*(g[:-1]+g[1:])*increment,index[:-1])
+        probe = dict(uncorrected_J=measured.tolist(), correction_J=correction.tolist(),
+                     inlet_response_s=lags[0],outlet_response_s=lags[1])
+        measured = measured+correction
     report = dict(coverage=coverage,times_s=edges.tolist(),coolant_J=measured.tolist(),
                   mean_W=(measured/np.diff(edges)).tolist(),total_J=float(measured.sum()))
+    if probe:
+        report["probe"] = probe
     if uncertainty is not None:
         from ._calorimeter_covariance import propagate
-        report["uncertainty"] = propagate(knots,index,values,g,rise,**uncertainty)
+        report["uncertainty"] = propagate(knots,index,values,g,rise,lags,**uncertainty)
     if model is not None:
         if (model.get("kind")!="thermal" or not np.array_equal(model.get("times_s"),edges)
                 or type(stream_index) is not int or not 0 <= stream_index < len(model.get("coolant_streams",[]))):
