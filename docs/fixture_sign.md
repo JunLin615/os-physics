@@ -213,3 +213,54 @@ bound time or mesh error, establish uniqueness or justify a real contact law.
 三角形积分，并以末态力算出的固定系数独立复算。最后两行仅整体改变下方
 热浴温标，压力 0.02411、0.01975 N，均接触但倾角翻转。仅为合成单网格
 及短时步对照，不能给出时空误差界、证明解唯一或代表实测换热规律。
+
+## Matched local and uniform cooling · 等效斜率与局部换热
+
+```sh
+python benchmarks/fixture_patch.py --uniform
+python benchmarks/fixture_patch.py
+python benchmarks/fixture_patch.py --layers 2
+python benchmarks/fixture_patch.py --uniform --emit | os-physics --analysis stop_bath - --fields compression_N,heat_W
+python benchmarks/fixture_patch.py --emit | os-physics --analysis stop_patch - --fields compression_N,heat_W,conductance_W_K
+```
+
+Use the same support windows, 14 mm edge and baths as above, now at
+steady state. Select 17.23 nm clearance near a tilt zero. For a given
+pressure field p, F = ∫p dA and the full area A = 16×10⁻⁶ m². Multiplying
+the uniform force slope by A gives the pressure slope 0.4 W/(m² K Pa).
+The two laws 2500 + 25000 F and 2500 + 0.4 p have equal integrated
+conductance **at the same force**. Using only the active area would
+change this comparison. The converged forces can differ.
+
+Each entry below gives uniform then local. Depth subdivides only the
+stop quadrature. Layers change the volume mesh through thickness.
+Power is extracted by the shoe. Coverage is the sampled fraction of
+the shoe in compression.
+
+| Layers / 厚度层数 | Depth / 积分细分 | Tilt / 倾角 (nrad) | Shoe power / 限位功率 (mW) | Coverage / 受压比例 (%) |
+|---|---|---|---|---|
+| 1 | 1 | −1.108 / +1.313 | 48.368 / 48.262 | 47.25 / 47.25 |
+| 1 | 2 | −0.891 / +1.558 | 48.366 / 48.259 | 48.09 / 48.09 |
+| 1 | 3 | −0.846 / +1.598 | 48.365 / 48.258 | 48.35 / 48.44 |
+| 2 | 1 | +2.946 / +6.046 | 48.233 / 48.089 | 47.25 / 47.25 |
+
+At default resolution the total extraction is 407.937 / 407.862 mW.
+For the local solution alone, redistributing its conductance uniformly
+while holding temperatures fixed would give 48.285 mW on the shoe.
+At depth three the computed active-area bounds still span 41.02–55.08%.
+Opposite tilt signs on the one-layer grid disappear on two layers.
+The sign difference is **unresolved** with respect to mesh error.
+Check additional meshes, gap, bath and equilibrium branch before use.
+The tests integrate heat using triangle temperatures reconstructed
+from physical sample coordinates. No hardware data or stability claim.
+
+沿用上节窗口、14 mm 边界和热浴，改为稳态。选取倾角接近零的
+17.23 nm 间隙。总力斜率乘整片面积 16 mm² 得压强斜率 0.4 W/(m² K Pa)。
+相同力下两种换热定律的积分热导相同。若只乘受压面积则比较条件不同。
+耦合求解后两者压力可以不同。表内依次为均匀与局部结果。--depth 仅细分
+限位面积分，--layers 改变厚度网格。默认总取热 407.937、407.862 mW。
+在局部解的温度场不变条件下将热导均摊，限位取热为 48.285 mW。
+积分细分三级后，计算受压面积比例仍仅界定在 41.02–55.08%。
+厚度由一层加至两层后，两种定律的异号现象消失，当前网格仍不能
+确定符号差异。测试按采样位置和三角形温度独立积分。仍需核查网格、
+间隙、热浴与平衡分支，未实测或判定稳定性。
