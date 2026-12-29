@@ -19,10 +19,10 @@ def _indices(values, size, name):
 
 
 def _member(xy, gravity, E_Pa, area_m2, I_m4, rho_kg_m3, alpha_per_K=0,
-            delta_K=0, gradient_K_m=0):
-    E, A, I, rho, alpha, delta, gradient = _array(
-        [E_Pa, area_m2, I_m4, rho_kg_m3, alpha_per_K, delta_K, gradient_K_m],
-        (7,), "member properties")
+            delta_K=0, gradient_K_m=0, pretension_N=0):
+    E, A, I, rho, alpha, delta, gradient, tension = _array(
+        [E_Pa, area_m2, I_m4, rho_kg_m3, alpha_per_K, delta_K, gradient_K_m,
+         pretension_N], (8,), "member properties")
     if min(E, A, I, rho) <= 0:
         raise ValueError("E_Pa, area_m2, I_m4 and rho_kg_m3 must be positive")
     dx = xy[1] - xy[0]
@@ -49,22 +49,64 @@ def _member(xy, gravity, E_Pa, area_m2, I_m4, rho_kg_m3, alpha_per_K=0,
         [54, 13*L, 156, -22*L],
         [-13*L, -3*L**2, -22*L, 4*L**2]])
     # Positive local y temperature gradient lengthens the upper fibres.
-    N, B = E*A*alpha*delta, -E*I*alpha*gradient
+    N, B = E*A*alpha*delta - tension, -E*I*alpha*gradient
     f = m @ np.tile(rotation @ np.r_[gravity, 0.], 2)
     f += [-N, 0, -B, N, 0, B]
     return transform, k, m, f, A
 
 
-def assemble(nodes_m, elements, fixed, loads=None, gravity_m_s2=(0, 0)):
+def _apply_anchors(xy, anchors, force, constraints):
+    """Resolve geometry before assembling and retain the offsets for audit."""
+    resolved = {}
+    springs = np.zeros_like(force)
+    if anchors is None:
+        return resolved, springs
+    if not isinstance(anchors, dict):
+        raise ValueError("anchors must map names to specifications")
+    for name, spec in anchors.items():
+        if not isinstance(name, str) or not name.strip() or not isinstance(spec, dict):
+            raise ValueError("each anchor requires a name and object")
+        allowed = {"point_m", "tolerance_m", "fixed_axes", "load_N_Nm", "spring"}
+        if spec.keys() - allowed:
+            raise ValueError(f"anchor {name}: unknown keys {spec.keys() - allowed}")
+        point = _array(spec.get("point_m"), (2,), f"{name} point_m")
+        tol = _array(spec.get("tolerance_m"), (), f"{name} tolerance_m")
+        distance = np.linalg.norm(xy - point, axis=1)
+        hits = np.flatnonzero(distance <= tol)
+        if tol < 0 or hits.size != 1:
+            raise ValueError(f"anchor {name} matches {hits.size} nodes, "
+                             "check geometry and nonnegative tolerance_m")
+        node = int(hits[0])
+        resolved[name] = dict(node=node, point_m=xy[node].tolist(),
+                              distance_m=float(distance[node]))
+        axes = _indices(spec.get("fixed_axes", []), 3, f"{name} fixed_axes")
+        constraints[3*node + axes] = True
+        row = slice(3*node, 3*node+3)
+        force[row] += _array(spec.get("load_N_Nm", [0]*3), (3,), f"{name} load_N_Nm")
+        spring = _array(spec.get("spring", [0]*3), (3,), f"{name} spring")
+        if np.any(spring < 0):
+            raise ValueError(f"anchor {name} needs nonnegative spring stiffness")
+        springs[row] += spring
+    return resolved, springs
+
+
+def assemble(nodes_m, elements, fixed=(), loads=None, gravity_m_s2=(0, 0), anchors=None):
     """Return full K, M, force, free DOF indices and member recovery records."""
+    return _assemble(nodes_m, elements, fixed, loads, gravity_m_s2, anchors)[:5]
+
+
+def _assemble(nodes_m, elements, fixed, loads, gravity_m_s2, anchors):
     n = len(nodes_m)
     xy = _array(nodes_m, (n, 2), "nodes_m")
     gravity = _array(gravity_m_s2, (2,), "gravity_m_s2")
     size = 3*n
-    free = np.setdiff1d(np.arange(size), _indices(fixed, size, "fixed"))
-    K = np.zeros((size, size))
-    M = np.zeros_like(K)
+    constraints = np.zeros(size, dtype=bool)
+    constraints[_indices(fixed, size, "fixed")] = True
     F = np.zeros(size) if loads is None else _array(loads, (n, 3), "loads").flatten()
+    resolved, springs = _apply_anchors(xy, anchors, F, constraints)
+    free = np.flatnonzero(~constraints)
+    K = np.diag(springs)
+    M = np.zeros_like(K)
     records = []
     for element in elements:
         spec = dict(element)
@@ -85,12 +127,14 @@ def assemble(nodes_m, elements, fixed, loads=None, gravity_m_s2=(0, 0)):
         scale = np.sqrt(reduced.diagonal())
         if np.linalg.matrix_rank(reduced / scale[:, None] / scale) < free.size:
             raise ValueError("check fixed DOFs, connectivity or ill-conditioned frame")
-    return K, M, F, free, records
+    return K, M, F, free, records, resolved, springs
 
 
-def solve(nodes_m, elements, fixed, loads=None, gravity_m_s2=(0, 0), modes=0):
+def solve(nodes_m, elements, fixed=(), loads=None, gravity_m_s2=(0, 0), modes=0,
+          anchors=None):
     """Solve static equilibrium and optionally undamped unstressed modes."""
-    K, M, F, free, records = assemble(nodes_m, elements, fixed, loads, gravity_m_s2)
+    K, M, F, free, records, resolved, springs = _assemble(
+        nodes_m, elements, fixed, loads, gravity_m_s2, anchors)
     if type(modes) is not int or not 0 <= modes <= free.size:
         raise ValueError(f"modes must be an integer from 0 to {free.size}")
     grid = np.ix_(free, free)
@@ -112,6 +156,7 @@ def solve(nodes_m, elements, fixed, loads=None, gravity_m_s2=(0, 0), modes=0):
         stress.append(float((forces[3] - forces[0]) / (2*area)))
     return dict(displacement_m_rad=u.reshape(-1, 3).tolist(),
                 reaction_N_Nm=reaction.reshape(-1, 3).tolist(),
+                anchors=resolved, spring_N_Nm=(-springs*u).reshape(-1, 3).tolist(),
                 axial_stress_Pa=stress, local_end_N_Nm=ends,
                 frequency_Hz=frequency,
                 mode_shapes=shapes.reshape(modes, len(nodes_m), 3).tolist())
