@@ -49,16 +49,15 @@ def patches(model, cases):
     return np.array(groups)
 
 
-def means(mat, windows):
+def means(mat, windows, amplitudes=(1., 1.)):
     t = np.unique(windows)
-    state = continuous(mat, t)
+    state = continuous(mat, t, amplitudes=amplitudes)
     return np.array([(state[np.searchsorted(t, b), j-2]-state[np.searchsorted(t, a), j-2])
                      /(b-a)/RATE**2 for j, (a, b) in enumerate(windows)])
 
 
-def compare(cases, grade=.9, modes=24):
+def responses(specs, grade=.9, modes=24):
     model, patterns = setup(32, 128, grade)
-    specs = [(30., 30., 0., 0.), *cases]
     coords = patches(model, specs)
     points, index = np.unique(coords.reshape(-1, 3), axis=0, return_inverse=True)
     index = index.reshape(len(specs), 18)
@@ -71,6 +70,12 @@ def compare(cases, grade=.9, modes=24):
     k, mass, bed, load, probe = hex_system(2, points, grade)
     taps = weights @ probe[2*len(points):].toarray()[index]
     q = project(mass, k+bed, k*model["stiffness_s"], load, taps, modes)
+    return centers, windows, p, q
+
+
+def compare(cases, grade=.9, modes=24):
+    specs = [(30., 30., 0., 0.), *cases]
+    centers, windows, p, q = responses(specs, grade, modes)
     rows = []
     for spec, pair, tet, hexa in zip(specs, centers, p, q):
         dx = pair[1, 0]-pair[0, 0]

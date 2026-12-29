@@ -911,3 +911,52 @@ x 偏 −1 mm 时 P2 重采样项 −0.077 nrad，基线项 +1.735 nrad。宽 29
 36 阶、宽 24 mm、y 偏 +3 mm 时，错位 P2 减标称 Q2 仅 −0.156 nrad。
 同一错位几何上的 P2 减 Q2 仍为 +8.461 nrad，标称几何上为 +7.972 nrad。
 合成偏移可抵消网格差异，未证实收敛或实测准确度。
+
+### Independent marks and pulse selection / 独立标记与脉冲选择
+
+```sh
+OPENBLAS_NUM_THREADS=1 python benchmarks/registration_design.py
+OPENBLAS_NUM_THREADS=1 python benchmarks/registration_design.py --step-mm .05
+```
+
+Start with a 26 × 26 mm far array centered at (105, 15) mm. Its room
+for inward and outward motion allows central differences. Use near minus
+far z divided by the fixed nominal 75 mm, expressed in nrad, so unknown
+registration is absent from the denominator. Fit four P2 derivatives
+(length, width, x and y in mm) and one dimensionless coefficient on the
+nominal Q2 minus P2 signal. This contrast diagnoses one known discrepancy
+pattern. It cannot establish which mesh is correct.
+
+Synthetic records come from directly sampling Q2 with changes (+0.3,
+−0.4, +0.2, +0.45) mm. Assume independent 0.2 nrad reading and 0.05 mm
+mark standard deviations, with no random draws. Compare one simultaneous
+pulse, separate translation and delayed twist, and separate pulses with
+both windows shifted by 0, −0.4 and +0.35 ms. Hold out +0.55 ms for
+both pulses. Use --noise-nrad and --marker-mm to change the assumed
+precision. The whitened singular value cutoff is 10⁻¹⁰ of the largest.
+Null solutions are rank deficient. Reject geometry outside the face.
+Reported standard deviations propagate noise at fixed model and design.
+Holdout errors are fit minus synthetic change. Holdout standard deviations
+cover fitted parameters alone.
+
+With all four marks, the contrast standard deviation falls from 0.0303
+to 0.0292 to 0.0165 across these schedules. The last estimate is 1.0032.
+The held-out differences are +0.0026 and +0.0336 nrad for that fit.
+Without marks, the six observations give rank five yet impossible dimensions
+and sub-0.001 nrad holdout errors. Center plus width marks still leave a
+42.7 mm standard deviation on length. For this model, measure both spans
+independently and vary timing before relying on a good residual. These
+are local sensitivities and assumed precisions, without hardware evidence.
+
+标称远面片 26 × 26 mm，中心 (105,15) mm，允许双向差分。取近减远位移
+除以固定 75 mm，单位 nrad。拟合 P2 长、宽、x、y 四个偏差以及标称
+Q2 减 P2 信号的系数。该系数只跟踪这一种离散差异，无法判定哪个网格
+正确。合成读数直接取 Q2 偏移 (+0.3, −0.4, +0.2, +0.45) mm 的结果。
+读数及独立标记的假定标准差为 0.2 nrad、0.05 mm，无随机抽样。
+
+比较单次合并脉冲、平动和延迟扭转分开施加、分开施加且双窗同时错开
+0、−0.4、+0.35 ms。另留出 +0.55 ms 验证。四种标记齐全时，离散差系数
+标准差依次为 0.0303、0.0292、0.0165，最后估计值 1.0032，留出误差为
++0.0026、+0.0336 nrad。无标记时六个观测虽满秩且留出误差不到
+0.001 nrad，尺寸却越界。仅标中心及宽度时，长度标准差仍为 42.7 mm。
+宜独立标记长宽并改变时序。以上仅是局部线性模型的合成设计检验。
