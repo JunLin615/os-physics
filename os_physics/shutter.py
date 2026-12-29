@@ -135,7 +135,7 @@ def _weights(hz):
 
 
 def _random(windows, baseline, *, frequencies_Hz, inputs, real_m2_Hz, imag_m2_Hz,
-            subdivisions=1, bands_Hz=None, segment_record=None):
+            subdivisions=1, bands_Hz=None, segment_record=None, sampling=None):
     hz, factor, weights = _density(frequencies_Hz, inputs, real_m2_Hz, imag_m2_Hz, subdivisions)
     coverage, gains, reference = {}, [], []
     for channel in inputs:
@@ -156,7 +156,7 @@ def _random(windows, baseline, *, frequencies_Hz, inputs, real_m2_Hz, imag_m2_Hz
 
     def evaluate(transfer):
         values = _covariance(windows, baseline, hz, weights, transfer @ factor,
-                             coverage, subdivisions, bands_Hz=bands_Hz)
+                             coverage, subdivisions, bands_Hz=bands_Hz, sampling=sampling)
         if segment_record is not None:
             from .sensor_spectrum import influence
             values["segment_influence"] = influence(segment_record, coverage, transfer, windows, baseline)
@@ -227,7 +227,37 @@ def _bands(hz, filtered, bands_Hz, near, far):
     return rows
 
 
-def _covariance(windows, baseline, hz, weights, response, coverage, subdivisions, rigid=None, bands_Hz=None):
+def _sampled(hz, weights, response, filt, baseline, *, sample_rate_Hz, lag_samples,
+             lowpass_Hz=None):
+    """Repeat each exposure train and audit power above the output Nyquist rate."""
+    rate = float(_array(sample_rate_Hz, (), "sample_rate_Hz"))
+    if rate <= 0 or not isinstance(lag_samples, list) or not lag_samples or any(
+            type(j) is not int for j in lag_samples):
+        raise ValueError("use positive sample_rate_Hz and a list of integer lag_samples")
+    if lowpass_Hz is not None:
+        cutoff = _array(lowpass_Hz, (2,), "lowpass_Hz")
+        if np.any(cutoff <= 0):
+            raise ValueError("use positive near and far lowpass_Hz")
+        response = response/(1+1j*hz[:, None, None]/cutoff[None, :, None])
+    angle = (filt[:, :, 0, None]*response[:, None, 0, :]
+             - filt[:, :, 1, None]*response[:, None, 1, :])/baseline
+    bins = weights[:, None]*np.sum(abs(angle)**2, axis=2)
+    # Keep the sign for lagged cross-window covariance, even on the folded side.
+    folded = np.remainder(hz, rate)
+    folded = np.where(folded > .5*rate, folded-rate, folded)
+    cov = []
+    for j in lag_samples:
+        phase = np.exp(2j*np.pi*j*(folded/rate))
+        cov.append(np.einsum("f,fik,fjk->ij", weights*phase, angle, angle.conj()).real.tolist())
+    high = hz > rate/2
+    return dict(sample_rate_Hz=rate, lowpass_Hz=lowpass_Hz, lag_samples=lag_samples,
+                signed_folded_Hz=folded.tolist(), lag_covariance_rad2=cov,
+                linear_rms_rad=np.sqrt(bins.sum(axis=0)).tolist(),
+                above_nyquist_rms_rad=np.sqrt(bins[high].sum(axis=0)).tolist(),
+                in_band_rms_rad=np.sqrt(bins[~high].sum(axis=0)).tolist())
+
+
+def _covariance(windows, baseline, hz, weights, response, coverage, subdivisions, rigid=None, bands_Hz=None, sampling=None):
     if (windows.ndim != 2 or windows.shape[1] != 4 or not len(windows)
             or not np.isfinite(windows).all() or np.any(windows[:, 1::2] <= windows[:, ::2])):
         raise ValueError("finite windows_s require four columns with start < stop")
@@ -251,6 +281,8 @@ def _covariance(windows, baseline, hz, weights, response, coverage, subdivisions
                                     probe_real_m2_Hz=probes.real.tolist(),
                                     probe_imag_m2_Hz=probes.imag.tolist(),
                                     weights_Hz=weights.tolist()))
+    if sampling is not None:
+        result["sampling"] = _sampled(hz, weights, response, filt, baseline, **sampling)
     if bands_Hz is not None:
         near = filt[:, :, 0, None]*response[:, None, 0, :]
         far = filt[:, :, 1, None]*response[:, None, 1, :]

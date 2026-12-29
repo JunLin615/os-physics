@@ -818,3 +818,35 @@ overlap, omitting the same segment still leaves 7.003 µrad.
 仍保留共有数据，不能当作置信区间。合成例将第二秒幅度放大四倍，
 四个不重叠段汇总 9.203 µrad，去掉该段后为 4.222 µrad。重叠 32 点时
 去掉同一段仍为 7.003 µrad。
+
+### Output bandwidth and aliasing / 输出带宽和混叠
+
+```sh
+python benchmarks/alias_resonance.py --emit | os-physics - --fields sampling
+```
+
+In shutter or support_drive with exposures, cross_spectrum.sampling takes
+a positive sample_rate_Hz and integer lag_samples. Repeat each exposure
+at that rate. Optional lowpass_Hz gives near and far first-order analogue
+cutoffs, with complex gains 1/(1+i f/fc) at the **original** frequencies.
+Only the sampling output applies these extra gains. lag_covariance_rad2
+at lag L gives E[angle_i(t+L/rate) angle_j(t)]. signed_folded_Hz follows
+the frequency grid in (−rate/2, rate/2]. Compare in_band_rms_rad and
+above_nyquist_rms_rad, whose squares sum to the filtered total variance
+for centered input. This split uses entire quadrature weights by frequency,
+counting Nyquist itself in band. Refine around the boundary. Input aliasing
+or missing frequencies cannot be inferred from a sampled record alone.
+
+The synthetic 1074–1106 Hz P2 pair at 2000 samples/s folds entirely
+to −926 through −894 Hz. With 90 µs far delay the RMS is 41.684 µrad
+before filtering, 17.365 µrad at matched 500 Hz cutoffs, 26.369 µrad
+with 500/800 Hz cutoffs. This describes only the supplied input band.
+
+cross_spectrum.sampling 给曝光重复率和整数采样滞后。lowpass_Hz 可给
+近远端一阶模拟低通截止频率，折叠前按原始频率计入增益和相位，仅影响
+sampling 结果。滞后 L 的协方差将行对应时刻推后 L 个采样周期。
+signed_folded_Hz 保留折叠频率正负号。按整个求积点权重划分带内与超
+奈奎斯特部分，边界点归入带内，边界处须加密。合成二阶面片在 2 kHz
+输出下把 1074–1106 Hz 折叠至 −926 至 −894 Hz。远端晚 90 µs 时未滤波、
+双路 500 Hz、500/800 Hz 的均方根分别为 41.684、17.365、26.369 µrad。
+结果只覆盖已给输入频带，不能恢复输入采样前已发生的混叠。
