@@ -463,7 +463,11 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
                 isinstance(name, str) and name.strip() and "/" not in name for name in thermometers):
             raise ValueError("give thermometers as a mapping of names to sensor patches")
         for name, spec in thermometers.items():
-            sensors[name] = _thermometer(x, cells, structure["frame"], **spec)
+            patch_spec = dict(spec)
+            if "readout" in patch_spec:
+                if times_s is None or not isinstance(patch_spec.pop("readout"), dict):
+                    raise ValueError("thermometer readout requires transient data and a mapping")
+            sensors[name] = _thermometer(x, cells, structure["frame"], **patch_spec)
 
     if any("curve_reference_K" in mat for mat in structure["materials"]):
         from .material_table import _mounted
@@ -691,11 +695,15 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
     if extras:
         history.update(additional_projections=extras, source_W=rates, applied_power_W=q.tolist())
     if sensors:
-        for sensor in sensors.values():
+        for name, sensor in sensors.items():
             ids, weights = sensor["indices"], sensor["weights"]
             sensor["temperature_K"] = float(T[ids] @ weights)
             if times_s is not None:
                 sensor["history_K"] = (np.asarray(temperatures)[:, ids] @ weights).tolist()
+                if "readout" in thermometers[name]:
+                    from .thermometer import readout
+                    sensor["readout"] = readout(times, sensor["history_K"],
+                                                **thermometers[name]["readout"])
         history["thermometers"] = sensors
     if radiators or closed or law or capacity_law is not None:
         history["newton_iterations"] = iterations
