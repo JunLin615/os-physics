@@ -975,3 +975,23 @@ comparison shares the equilibrium solution.
 减外力功加净流出热量，含端点接触功误差及求解余差。熵变不含热浴。
 规定倾斜等温解析对照中四步末温误差 39.78 mK，余差小于 2 pJ。移动接触算例
 四步余差 0.412 nJ，端点功误差 0.399 nJ，二者共用平衡解。
+
+### Moving-front time reference / 移动接触时间参照
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_ode`. For the
+specific synthetic coupon above, reuse only vertices and tetrahedra.
+The reference assembles dense zero-Poisson-ratio P1 elasticity and conduction,
+integrates barycentric moments on one corner or its complement, differentiates
+static equilibrium for dσ/dT and adds the reversible term to the heat
+capacity matrix. DOP853 advances temperatures and a bath heat integral.
+Both methods use the same lumped storage and centroid coupling assumptions.
+
+| y cells | Reference J | Reference N | 4-step minus reference J | 16-step minus reference J |
+|---|---:|---:|---:|---:|
+| 2 | 2.429521 | 964.692 | −0.110407 | −0.029215 |
+| 4 | 2.312773 | 976.170 | −0.098623 | −0.025761 |
+
+横向两格与四格只共用各自网格，独立重组零泊松比弹性与导热，按角三角形
+或其补集的重心矩积分，隐式求导平衡方程，把应力热并入热容矩阵，再以 DOP853
+推进温度和热浴积分。两法均采用集中热容和形心耦合。两格十六步末态节点最大
+偏差仍为 0.144 K。表中仅分离此合成材料与几何的时间差，未证空间收敛。
