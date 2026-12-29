@@ -35,12 +35,12 @@ def _constitutive(E_Pa, nu, elasticity):
 
 
 def _strain_matrix(grad):
-    B = np.zeros((6, 3*len(grad)))
+    B = np.zeros((*grad.shape[:-2], 6, 3*grad.shape[-2]))
     for i in range(3):
-        B[i, i::3] = grad[:, i]
+        B[..., i, i::3] = grad[..., i]
         j = (i+1) % 3
-        B[i+3, i::3] = grad[:, j]
-        B[i+3, j::3] = grad[:, i]
+        B[..., i+3, i::3] = grad[..., j]
+        B[..., i+3, j::3] = grad[..., i]
     return B
 
 
@@ -48,9 +48,10 @@ _PAIRS = tuple(combinations(range(4), 2))
 
 
 def _quadratic_B(grad, bary):
-    corners = (4*bary[:, None]-1)*grad
-    edges = [4*(bary[i]*grad[j]+bary[j]*grad[i]) for i,j in _PAIRS]
-    return _strain_matrix(np.vstack((corners, edges)))
+    """Strain operator at one barycentric point or a batch (..., 4)."""
+    corners = (4*bary[..., None]-1)*grad
+    edges = [4*(bary[..., i, None]*grad[j]+bary[..., j, None]*grad[i]) for i,j in _PAIRS]
+    return _strain_matrix(np.concatenate((corners, np.stack(edges, axis=-2)), axis=-2))
 
 
 def _assemble(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
@@ -171,7 +172,7 @@ def _assemble(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
             grad = B[:3].reshape(3,4,3).diagonal(axis1=0,axis2=2)
             B = _quadratic_B(grad, np.full(4,.25))
             if stiffness is None:
-                samples = [(_quadratic_B(grad,q), (q @ d)*expansion) for q in rule]
+                samples = [(op, (q @ d)*expansion) for q, op in zip(rule, _quadratic_B(grad, rule))]
                 if law is not None:
                     samples = [(op, e + second*(q @ projected)) for q, (op, e) in zip(rule, samples)]
             weights = np.array([-.05]*4+[.2]*6)
