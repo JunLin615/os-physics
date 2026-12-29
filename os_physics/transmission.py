@@ -113,12 +113,20 @@ def _readout(xy, weights, ambient_index, wavelength):
 
 
 def solve(case, frame, xy_m, index, dn_per_K, range_K, wavelength_m, source, ambient_index=1.,
-          weights=None, pressure_optic=None):
+          weights=None, pressure_optic=None, gaussian=None):
     """Evaluate +z rays between fixed exterior reference planes at each saved state."""
     if (case.get("kind") != "parts" or len(case["parts"]) != 1 or not case.get("thermal")
             or frame != case["frame"] or not isinstance(source,str) or not source.strip()):
         raise ValueError("use a single thermal part in the specified frame and give index source")
-    xy = np.asarray(xy_m,float)
+    part = next(iter(case["parts"].values()))
+    origin, size = np.array(part["origin_m"]), np.array(part["size_m"])
+    if gaussian is not None:
+        from . import _aperture
+        if xy_m is not None or weights is not None:
+            raise ValueError("use xy_m=null and omit weights with gaussian")
+        xy, weights, aperture = _aperture.gaussian(origin[:2],size[:2],**gaussian)
+    else:
+        xy = np.asarray(xy_m,float)
     limits = np.asarray(range_K,float)
     ref = case["thermal"]["reference_K"]
     if (xy.ndim != 2 or xy.shape[1] != 2 or not len(xy) or not np.isfinite(xy).all()
@@ -128,8 +136,6 @@ def solve(case, frame, xy_m, index, dn_per_K, range_K, wavelength_m, source, amb
             or min(index,wavelength_m,ambient_index) <= 0
             or min(index+dn_per_K*(limits-ref)) <= 0):
         raise ValueError("check xy_m, wavelength_m and positive refractive indices over range_K")
-    part = next(iter(case["parts"].values()))
-    origin, size = np.array(part["origin_m"]), np.array(part["size_m"])
     if np.any(xy < origin[:2]) or np.any(xy > (origin+size)[:2]):
         raise ValueError("xy_m outside window")
     fit = None if weights is None else _readout(xy, weights, ambient_index, wavelength_m)
@@ -182,6 +188,8 @@ def solve(case, frame, xy_m, index, dn_per_K, range_K, wavelength_m, source, amb
     result = dict(frame=frame, source=source, xy_m=xy.tolist(), thickness_m=float(size[2]),
                   reference_K=ref, wavelength_m=wavelength_m, segments=[len(r) for r in rays],
                   samples=evaluate(fields["temperature_K"],fields["structure"]))
+    if gaussian is not None:
+        result["aperture"] = aperture
     if pressure is not None:
         result["pressure_optic"] = pressure_optic
     if "snapshots" in fields:
