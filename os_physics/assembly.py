@@ -630,7 +630,13 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             cap = storage.at(T)
         history = dict(times_s=times.tolist(), history_K=temperatures, intervals=audit,
                        capacity_J_K=cap.tolist(), power_scale=scale.tolist())
-        if feedback and isinstance(feedback,LocalFeedback):
+        if feedback and isinstance(feedback, LocalFeedback) and feedback.clip:
+            history["stop_surface"] = dict(points_m=x[feedback.ids].tolist(),
+                nodes=feedback.ids.tolist(), faces=np.searchsorted(
+                    feedback.ids, feedback.stop["faces"]).tolist(),
+                background_W_m2K=feedback.base, slope_W_m2K_Pa=feedback.slope,
+                stop=feedback.index, frame=structure["frame"])
+        elif feedback and isinstance(feedback,LocalFeedback):
             history["stop_samples"] = dict(points_m=(feedback.L@x).tolist(),
                                            area_weights_m2=feedback.weights.tolist(),
                                            stop=feedback.index,frame=structure["frame"])

@@ -159,3 +159,25 @@ the pressure quadrature still matters.
 成功读回仍需另查积分误差。旧结果缺少逐点热导和温差时请用原输入重算。
 Recompute older saved results from the original input if point conductances
 and temperature differences are absent.
+
+### Moving P1 contact / 移动一次接触面
+
+```sh
+python -c 'import json; from benchmarks.cut_shoe import case; print(json.dumps(case()))' > ../cut15.json
+python -m os_physics.export ../cut15.json ../cut15.vtk --stop-interval 3
+```
+
+Use fresh paths. With `clip_P1`, `stop_surface` replaces the fixed point
+cloud. Triangles index the compact point array and `node` identifies the
+original vertex. Interpolate `signed_pressure_Pa` on each reference triangle
+**before** taking the positive part. Its zero contour locates the front.
+The last thermal trial uses `trial_signed_pressure_Pa`. Sum
+`nodal_compression_N` and `nodal_heat_J` directly. These integrated shape
+loads can be nonzero even at a vertex outside the pressure front. Recompute
+early clipped results without `stop_surface` from their input. The export
+checks both pressure integrals and thermal loads before opening the file.
+
+请用新路径。切分模式按参考三角面导出，面索引指向紧凑点表，node 为原节点号。
+先插值有符号压强再取正部，零等值线为接触前沿。热量按末次试探压强核算。
+节点压紧力和热量已按形函数积分，直接求和，前沿外节点也可分到非零值。
+早期切分结果若无 stop_surface 须从输入复算。写入前检查压强积分和热载荷。

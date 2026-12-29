@@ -65,3 +65,21 @@ class StopExport(TestCase):
         self.assertAlmostEqual(a["sample_heat_J"].sum(), row["heat_J"])
         np.testing.assert_allclose(a["sample_heat_J"],
                                    .5*a["sample_conductance_W_K"]*(a["temperature_K"]-315))
+
+    @skipUnless(meshio, "optional meshio")
+    def test_signed_surface(self):
+        from benchmarks.cut_shoe import case as cut
+        result = solve(cut(2, 1))
+        fields = result["fields"]
+        self.assertNotIn("stop_samples", fields)
+        row = fields["intervals"][0]["stop_feedback"]
+        write_stop_vtk(self.path, result, 0)
+        mesh = meshio.read(self.path)
+        np.testing.assert_array_equal(mesh.cells_dict["triangle"], fields["stop_surface"]["faces"])
+        scalars = {k: v.ravel() for k, v in mesh.point_data.items()}
+        self.assertLess(scalars["signed_pressure_Pa"].min(), 0.)
+        self.assertAlmostEqual(scalars["nodal_compression_N"].sum(), row["compression_N"])
+        self.assertAlmostEqual(scalars["nodal_heat_J"].sum(), row["heat_J"])
+        row["nodal_heat_J"][0] += .1
+        with self.assertRaisesRegex(ValueError, "inconsistent"):
+            write_stop_vtk(self.path.with_name("invalid.vtk"), fields, 0)

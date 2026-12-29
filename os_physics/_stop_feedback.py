@@ -237,12 +237,14 @@ class LocalFeedback:
                         self.previous_energy = current
                 T[:] = temp
                 if self.clip:
+                    trial = self.pressure[self.ids].tolist()
                     self.pressure = actual
                     flux = B @ (T-bath)
                     stop = state["stop_resultants"][self.index]
                     return flux, dict(source=self.source, stop=self.index, bath_K=float(bath),
                         compression_N=-stop["normal_force_N"], max_mismatch_Pa=error,
                         active_area_m2=stop["active_area_m2"], nodes=self.ids.tolist(),
+                        trial_signed_pressure_Pa=trial,
                         signed_pressure_Pa=actual[self.ids].tolist(),
                         nodal_heat_J=(dt*flux[self.ids]).tolist(),
                         mean_temperature_K=float(np.average(self.L@T, weights=self.weights)),
