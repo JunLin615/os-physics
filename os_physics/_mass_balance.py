@@ -6,12 +6,14 @@ from scipy.sparse import csr_matrix
 from ._calorimeter_covariance import _summary, _weights
 
 
-def check(edges, feeds, report, *, outlet_rate, fit=None):
+def check(edges, feeds, report, clocks, *, outlet_rate, fit=None):
     from .calorimetry import _channel, _coverage
 
-    t,y = _channel("rate",outlet_rate,True)
+    clocks = clocks or {}
+    t,y = _channel("rate",outlet_rate,True,clocks.get("outlet_rate"))
     gap = _coverage(edges,"outlet_rate",outlet_rate,t)
-    streams = [_channel("rate",feed["rate"],True) for feed in feeds.values()]
+    streams = [_channel("rate",feed["rate"],True,clocks.get("feeds",{}).get(name,{}).get("rate"))
+               for name,feed in feeds.items()]
     knots = np.unique(np.concatenate([edges]+[s[(s>edges[0])&(s<edges[-1])]
                                               for s,_ in streams+[(t,y)]]))
     cuts = np.searchsorted(knots,edges)[:-1]

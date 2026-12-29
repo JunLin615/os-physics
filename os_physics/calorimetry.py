@@ -4,7 +4,7 @@ import numpy as np
 from .sensor_log import _samples
 
 
-def _channel(name, spec, variable_cp):
+def _channel(name, spec, variable_cp, clock=None):
     data = dict(spec)
     unit = ("kg_s" if variable_cp else "W_K") if name=="rate" else "K"
     if unit+"_per_unit" not in data:
@@ -18,7 +18,7 @@ def _channel(name, spec, variable_cp):
     _,t,z = _samples(**data,scale=scale)
     if np.any(z < 0) or (name!="rate" and np.any(z==0)):
         raise ValueError(f"check calibrated {name} units and zero")
-    return t,z
+    return (_adjust(t,**clock) if clock is not None else t),z
 
 
 def solve(*, inlet=None, outlet, rate=None, times_s, model=None, stream_index=0, uncertainty=None,
@@ -37,7 +37,7 @@ def solve(*, inlet=None, outlet, rate=None, times_s, model=None, stream_index=0,
         if inlet is not None or rate is not None or fluid is None:
             raise ValueError("feeds replace inlet and rate and require fluid")
         if any(x is not None for x in (clock_study,uncertainty,probe_calibration)):
-            raise ValueError("feeds require fixed clocks and fixed probe parameters")
+            raise ValueError("feeds require fixed probe parameters, use fluid_study for clocks")
         channels = dict(feeds=feeds,outlet=outlet)
     fits = {}
     if probe_calibration is not None:
@@ -63,16 +63,16 @@ def solve(*, inlet=None, outlet, rate=None, times_s, model=None, stream_index=0,
         from ._mass_balance import check
         if feeds is None:
             raise ValueError("mass_balance requires named feeds")
-        report["mass_balance"] = check(edges,feeds,report,**mass_balance)
+        report["mass_balance"] = check(edges,feeds,report,None,**mass_balance)
     if clock_study is not None:
         report["clock_study"] = _clocks(edges,channels,fits,uncertainty,table,**clock_study)
     _compare(report,model,stream_index,aggregate_model,feeds,edges)
     if fluid_study is not None:
         if table is None or clock_study is not None:
-            raise ValueError("fluid_study requires nominal fluid and fixed clocks")
+            raise ValueError("fluid_study requires nominal fluid, place clocks inside its samples")
         gain_fit = report.get("mass_balance",{}).get("fit",{})
         report["fluid_study"] = _tables(edges,channels,fluid,model,stream_index,
-                                         aggregate_model,gain_fit,**fluid_study)
+                                         aggregate_model,gain_fit,mass_balance,**fluid_study)
     return report
 
 
@@ -114,7 +114,7 @@ def _compare(report,model,stream_index,aggregate_model,feeds,edges):
                       predicted_minus_log_J=(predicted-report["coolant_J"]).tolist())
 
 
-def _feeds(edges, feeds, outlet, table, shifts=None):
+def _feeds(edges, feeds, outlet, table, shifts=None, clocks=None):
     if not isinstance(feeds,dict) or len(feeds)<2:
         raise ValueError("supply at least two named feeds")
     parts = {}
@@ -125,7 +125,10 @@ def _feeds(edges, feeds, outlet, table, shifts=None):
         try:
             # Maintain the integration order inlet, outlet, rate on each grid.
             channels = dict(inlet=feed["inlet"],outlet=outlet,rate=feed["rate"])
-            parts[name] = _integrate(edges,channels,{},None,table,shifts=shifts,feed=name)
+            settings = None
+            if clocks is not None:
+                settings = dict(clocks.get("feeds",{}).get(name,{}),outlet=clocks.get("outlet",{}))
+            parts[name] = _integrate(edges,channels,{},None,table,settings,shifts,feed=name)
         except (TypeError,ValueError) as exc:
             raise ValueError(f"feed {name}: {exc}") from exc
     energy = np.sum([r["coolant_J"] for r in parts.values()],axis=0)
@@ -134,7 +137,22 @@ def _feeds(edges, feeds, outlet, table, shifts=None):
                 total_J=float(energy.sum()))
 
 
-def _tables(edges, channels, fluid, model, stream_index, aggregate_model, gain_fit, *, source, samples,
+def _validate_clocks(clocks,feeds,mass_balance):
+    allowed = {"outlet","inlet","rate"} if feeds is None else {"outlet","feeds"}
+    if mass_balance is not None:
+        allowed.add("outlet_rate")
+    if (not isinstance(clocks,dict) or not clocks.keys()<=allowed
+            or not all(isinstance(c,dict) for c in clocks.values())):
+        raise ValueError("check clock channels")
+    for name,settings in clocks.get("feeds",{}).items():
+        if (name not in feeds or not isinstance(settings,dict)
+                or not settings.keys()<={"inlet","rate"}
+                or not all(isinstance(c,dict) for c in settings.values())):
+            raise ValueError("check feed clock names and channels")
+
+
+def _tables(edges, channels, fluid, model, stream_index, aggregate_model, nominal_fit, mass_balance,
+            *, source, samples,
             deadband_J=None):
     """Propagate joint cp rows through logs and the selected thermal stream."""
     from ._calorimeter_covariance import _summary
@@ -151,7 +169,7 @@ def _tables(edges, channels, fluid, model, stream_index, aggregate_model, gain_f
             raise ValueError("selected stream needs the identical nominal fluid and source")
     weights = []
     for sample in samples:
-        if (not isinstance(sample,dict) or set(sample)-{"probe_shifts"}!={"probability","fluid"}
+        if (not isinstance(sample,dict) or set(sample)-{"probe_shifts","clocks"}!={"probability","fluid"}
                 or type(sample["probability"]) not in (float,int) or not 0<sample["probability"]<=1):
             raise ValueError("supply fluid and positive probability per sample")
         weights.append(sample["probability"])
@@ -178,16 +196,22 @@ def _tables(edges, channels, fluid, model, stream_index, aggregate_model, gain_f
             table = Fluid(**sample["fluid"])
             feeds = channels.get("feeds")
             shifts = parse(sample.get("probe_shifts",{}), feeds)
+            clocks = sample.get("clocks",{})
+            _validate_clocks(clocks,feeds,mass_balance)
             if feeds is None:
-                result = _integrate(edges,channels,{},None,table,shifts=shifts)
+                result = _integrate(edges,channels,{},None,table,clocks,shifts)
             else:
-                result = _feeds(edges,feeds,channels["outlet"],table,shifts)
+                result = _feeds(edges,feeds,channels["outlet"],table,shifts,clocks)
+            gain_fit = nominal_fit
+            if clocks and mass_balance is not None:
+                from ._mass_balance import check
+                balance = check(edges,feeds,result,clocks,**mass_balance)
+                gain_fit = balance.get("fit",{})
             _compare(result,case,stream_index,aggregate_model,feeds,edges)
         except (ValueError,TypeError) as exc:
             raise ValueError(f"fluid sample {i}: {exc}") from exc
         if gain_fit.get("status")=="fitted":
-            # Mass fitting is independent of cp. Each table has its own
-            # sensitivity to the same random gain vector.
+            # Use gain moments conditional on this scenario's time grid.
             energy = np.column_stack([r["coolant_J"] for r in result["feeds"].values()])
             adjusted.append(energy@gain_fit["gains"])
             cov = energy@gain_fit["gain_covariance"]@energy.T
@@ -197,7 +221,21 @@ def _tables(edges, channels, fluid, model, stream_index, aggregate_model, gain_f
                          **{k:result[k] for k in names}))
         if "probe_shifts" in sample:
             rows[-1]["probe_shifts"] = sample["probe_shifts"]
+        if "clocks" in sample:
+            rows[-1]["clocks"] = clocks
+            rows[-1]["coverage"] = (result["coverage"] if feeds is None else
+                                    {name:part["coverage"] for name,part in result["feeds"].items()})
+            if clocks and mass_balance is not None:
+                rows[-1]["in_minus_out_kg"] = balance["in_minus_out_kg"]
+                if gain_fit:
+                    rows[-1]["fit_status"] = gain_fit["status"]
+                    if "gains" in gain_fit:
+                        rows[-1]["gains"] = gain_fit["gains"]
+                        rows[-1]["adjusted_coolant_J"] = adjusted[-1].tolist()
     summary = dict(source=source,samples=rows)
+    if nominal_fit and len(adjusted)!=len(rows):
+        summary["adjustment_status"] = "incomplete_fits"
+        adjusted = []
     if deadband_J is not None:
         summary["direction"] = direction([r["coolant_J"] for r in rows],p,deadband_J)
         if adjusted:
@@ -238,9 +276,7 @@ def _integrate(edges, channels, fits, uncertainty, table, clocks=None, shifts=No
     values = {}
     coverage = {}
     for name,spec in channels.items():
-        t,z = _channel(name,spec,table is not None)
-        if clocks is not None:
-            t = _adjust(t,**clocks.get(name,{}))
+        t,z = _channel(name,spec,table is not None,None if clocks is None else clocks.get(name))
         if name in fits:
             z = z-fits[name]["bias_K"]
             if np.any(z<=0):
@@ -328,6 +364,7 @@ def _clocks(edges, channels, fits, uncertainty, table, *, source, samples):
     for sample in samples:
         if (not isinstance(sample,dict) or set(sample) != {"probability","clocks"}
                 or not isinstance(sample["clocks"],dict) or not sample["clocks"].keys() <= channels.keys()
+                or not all(isinstance(clock,dict) for clock in sample["clocks"].values())
                 or type(sample["probability"]) not in (float,int) or not 0<sample["probability"]<=1):
             raise ValueError("provide positive probability and valid clocks per sample")
         weights.append(sample["probability"])
