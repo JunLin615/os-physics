@@ -39,7 +39,7 @@ def _quadratic_B(grad, bary):
     return _strain_matrix(np.vstack((corners, edges)))
 
 
-def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
+def _assemble(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
           loads_N=None, gravity_m_s2=(0,0,0), delta_K=None, tractions=(), order=1):
     """Centroid stress in xx, yy, zz, xy, yz, zx order. DOFs xyz per node."""
     x = np.asarray(nodes_m, float)
@@ -113,19 +113,33 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
     K = _sparse.matrix([r[0] for r in records], blocks, f.size)
     del blocks
     free = np.setdiff1d(np.arange(f.size), fixed)
+    return x, K, f.ravel(), free, records, edges if order == 2 else None
+
+
+def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
+          loads_N=None, gravity_m_s2=(0,0,0), delta_K=None, tractions=(), order=1):
+    """Centroid stress in xx, yy, zz, xy, yz, zx order. DOFs xyz per node."""
+    x, K, f, free, records, edges = _assemble(
+        nodes_m, tetrahedra, materials, material_ids, fixed, frame,
+        loads_N, gravity_m_s2, delta_K, tractions, order)
     u = np.zeros(f.size)
     if len(free):
         direct = _sparse.factor(K[free][:,free], "check rigid modes, disconnected nodes and element conditioning")
-        u[free] = direct(f.ravel()[free])
-    reaction = K @ u - f.ravel()
+        u[free] = direct(f[free])
+    reaction = K @ u - f
+    return _fields(frame, x, K, free, records, u, reaction, edges)
+
+
+def _fields(frame, x, K, free, records, u, reaction, edges=None):
+    n = len(x)
     stresses = [D @ (B @ u[dofs]-strain) for dofs,B,D,strain,V in records]
     displacement = u.reshape(-1,3)
     reactions = reaction.reshape(-1,3)
     extra = {}
-    if order == 2:
+    if edges is not None:
         extra = dict(mid_edges=np.array(edges).tolist(),
                      mid_displacement_m=displacement[n:].tolist(), mid_reaction_N=reactions[n:].tolist())
-    return dict(frame=frame, dofs=f.size, stiffness_nnz=K.nnz, displacement_m=displacement[:n].tolist(), **extra,
+    return dict(frame=frame, dofs=u.size, stiffness_nnz=K.nnz, displacement_m=displacement[:n].tolist(), **extra,
                 deformed_m=(x+displacement[:n]).tolist(), stress_Pa=np.array(stresses).tolist(),
                 volume_m3=[r[-1] for r in records], reaction_N=reactions[:n].tolist(),
                 residual_N=float(np.max(abs(reaction[free]), initial=0)))
