@@ -320,3 +320,40 @@ as intervals increase from 8 to 64. No spatial convergence claim.
 与动静差。strip_history 中的应力和反力仍为准静态。上例 80 ms 时动态与
 准静态转角分别 −18.456、−18.145 µrad。时间加密需兼顾载荷插值与峰值采样，
 空间误差待查。合成单向模型，不含流体附加质量或压力激励。
+
+### Dynamic reactions and mechanical work / 动态反力与机械功
+
+```sh
+python benchmarks/strip_inertia.py --emit 8 | os-physics --analysis exchanger - --fields startup/inertia/supports/0/reaction_N_Nm/8,startup/inertia/energy
+```
+
+startup.inertia.supports groups anchors by node. Each time row gives
+fixed reaction (free entries are residuals) and spring action separately
+in +x, +y, +z rotation order. The dynamic correction to static reaction
+is M(ü+a u̇) + K(u−u_static+b u̇), including constrained rows of the
+consistent mass. Ground spring action includes its stiffness damping.
+At 80 ms with eight intervals the root carries 7.16920 N, −1.52845 mN
+and −0.455686 mN m.
+
+energy is a mechanical **equivalent load** balance. elastic_J is
+uᵀKu/2 including springs, kinetic_J is velocity energy, both per sample.
+For each interval work_J integrates the effective thermal and mechanical
+nodal loads against motion. damping_J integrates Rayleigh dissipation.
+For unit modal mass, k = ω², c = a + b k, p = k s with linear target s.
+The integrals follow from
+
+    ∫q dt = ∫s dt − (Δv + c Δq)/k
+    ∫p dq = Δ(p q) − k s′ ∫q dt
+    ∫c v² dt = s′ (Δv + c Δq) − Δ[(v²+k(q−s)²)/2].
+
+Roundoff can dominate small changes beside a large preload. The balance
+is algebraically related to the modal solution. A critical-damping ramp
+test separately integrates analytical velocity and power. Do not add
+this ledger to thermal energy. It excludes the temperature-dependent
+stress-free energy offset. Damping is not returned to the thermal model.
+
+按锚点所在节点输出固定反力和地基弹簧作用，含一致质量的固定行与刚度阻尼。
+自由分量为残差。energy 仅核对等效机械载荷。弹性势能含地基弹簧，和动能
+按时刻给出。功、阻尼耗散与残差按区间给出。上式从模态方程积分得到，
+另以临界阻尼斜坡解析速度独立核查。大预载下微小能量差可能受舍入影响。
+未包括温变无应力能量偏置，耗散未回传热网，不能与热账直接相加。

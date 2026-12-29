@@ -49,13 +49,14 @@ def startup(model, length, width, depth, k, spec, films, *, times_s, initial_K,
         raise ValueError("strip inertia requires wall_strip")
     if spec is not None:
         readings = []
-        equilibrium = []
+        equilibrium, reactions = [], []
         for time, temperatures in zip(times_s,thermal["history_K"]):
             powers = [g*(temperatures[i]-temperatures[j]) for i,j,g in model["links"][:2*n]]
             data = strip(temperatures[2*n:], powers, length, width, depth, k, **spec)
             frame = data["solution"]
             if inertia is not None:
                 equilibrium.append(frame["displacement_m_rad"])
+                reactions.append(frame["reaction_N_Nm"])
             stress = np.asarray([section["normal_Pa"] for section in data["corrected_sections"]])
             readings.append(dict(time_s=time, tip_m_rad=frame["displacement_m_rad"][-1],
                                  tip_spring_N_Nm=frame["spring_N_Nm"][-1],
@@ -66,5 +67,5 @@ def startup(model, length, width, depth, k, spec, films, *, times_s, initial_K,
                                                key=lambda i: abs(readings[i]["tip_m_rad"][2])))
         if inertia is not None:
             from ._strip_inertia import motion
-            out["inertia"] = motion(times_s, data["model"], equilibrium, **inertia)
+            out["inertia"] = motion(times_s, data["model"], equilibrium, reactions, **inertia)
     return out
