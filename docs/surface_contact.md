@@ -934,6 +934,8 @@ python benchmarks/sliding_exchange.py
 python benchmarks/sliding_exchange.py --emit | os-physics - --fields history/31/contact_links,history/31/contact_W
 ```
 
+[Load-dependent conductance · 法向力相关热导](passive_events.md#load-dependent-heat-transfer--法向力相关的移动热导)
+
 With a nodal network, optional `contact_W_K` sets a nonnegative conductance
 per A point. Integrate linear B shape functions in time over the actual
 trajectory including elastic sticking. Divide each point conductance between

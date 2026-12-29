@@ -47,7 +47,7 @@ def _stroke(x, left, right, spring, stiffness, limit):
     return end, abs(plastic), work, share, residence
 
 
-def _driven(command, track, extension, k, caps, drive):
+def _driven(command, track, extension, k, caps, drive, conductance):
     """Equilibrate one spring-driven point with a linearly varying Coulomb cap."""
     from scipy.optimize import brentq
 
@@ -145,7 +145,9 @@ def _driven(command, track, extension, k, caps, drive):
         u = (_X+1)*duration/2
         w = _W*duration/2
         shape = np.array([1-fraction(u), fraction(u)])
-        residence[pair] += shape @ w
+        # Integrate G(t) against moving shape functions on each event span.
+        g = conductance[0]+(conductance[1]-conductance[0])*(t+u)
+        residence[pair] += shape @ (w*g)
         weighted = w*traction(u)
         work_a += speed*weighted.sum()
         work_b[pair] -= rates[pair]*(shape @ weighted)
@@ -176,7 +178,7 @@ def _driven(command, track, extension, k, caps, drive):
     return force/k, slip, work_a, work_b, heat, path, reaction, residence
 
 
-def _coupled(command, track, extension, k, drive, closure, kn, beta, mu):
+def _coupled(command, track, extension, k, drive, closure, kn, beta, mu, intercept, slope):
     """Reciprocal pad elasticity on a rigid translating track, one closed interval."""
     motion = track[1]-track[0]
     if not np.allclose(motion, motion[0], rtol=0, atol=32*np.finfo(float).eps*np.max(abs(track))):
@@ -225,7 +227,9 @@ def _coupled(command, track, extension, k, drive, closure, kn, beta, mu):
             # Exact integral of two linear factors from their endpoint values.
             weighted = shape @ (force+force.sum())*((b-a)/6)
             weighted_force[pair] += (hi-lo)*weighted
-            residence[pair] += (hi-lo)*(b-a)*shape.mean(axis=1)
+            compression = closure[0]+dc*(lo+(hi-lo)*u)
+            g = intercept+slope*(kn*compression-beta*force)
+            residence[pair] += (hi-lo)*(b-a)/6*(shape @ (g+g.sum()))
             if lo == split:
                 heat[pair] += slip*abs(weighted)
     reaction = np.zeros_like(grid)
@@ -347,7 +351,7 @@ def _events(t, closure):
 def solve(frame, source, times_s, a_m, b_m, stiffness_N_m, normal_N=None, friction=None, heat_to_a=None, network=None,
           drive_N_m=None, contact_W_K=None, closure_m=None, normal_stiffness_N_m=None,
           shear_per_closure=None, thermal_closure_m_K=None, feedback_tolerance_m=None,
-          feedback_iterations=1, passive_tolerance_K=None):
+          feedback_iterations=1, passive_tolerance_K=None, contact_W_KN=None):
     """Map axial positions or compliant drive commands to nodal reactions and interval heat."""
     return _solve(**locals())
 
@@ -356,7 +360,7 @@ def _solve(frame, source, times_s, a_m, b_m, stiffness_N_m, normal_N=None, frict
            heat_to_a=None, network=None, drive_N_m=None, contact_W_K=None, closure_m=None,
            normal_stiffness_N_m=None, shear_per_closure=None, thermal_closure_m_K=None,
            feedback_tolerance_m=None, feedback_iterations=1, passive_tolerance_K=None,
-           reversible_heat=None):
+           reversible_heat=None, contact_W_KN=None):
     if passive_tolerance_K is not None and (thermal_closure_m_K is None
             or shear_per_closure is not None or feedback_tolerance_m is not None):
         raise ValueError("passive_tolerance_K requires thermal_closure_m_K without "
@@ -408,6 +412,12 @@ def _solve(frame, source, times_s, a_m, b_m, stiffness_N_m, normal_N=None, frict
         drive = np.asarray(drive_N_m, float)
         if drive.shape != k.shape or not np.isfinite(drive).all() or min(drive) <= 0:
             raise ValueError("positive drive_N_m required per A point")
+    conductance = slope = np.zeros_like(k)
+    if contact_W_KN is not None:
+        slope = np.asarray(contact_W_KN, float)
+        if (contact_W_K is None or slope.shape != k.shape
+                or not np.isfinite(slope).all() or min(slope) < 0):
+            raise ValueError("contact_W_KN needs contact_W_K and nonnegative slope per A point")
     if contact_W_K is not None:
         conductance = np.asarray(contact_W_K, float)
         if (network is None or conductance.shape != k.shape
@@ -454,11 +464,12 @@ def _solve(frame, source, times_s, a_m, b_m, stiffness_N_m, normal_N=None, frict
                     (springs[i], slip[i], work_a[i], wb, energy, path, forces, residence,
                      normal_correction[i], endpoint_load[i]) = _coupled(
                         pos, track, springs[i], k[i], np.inf if drive_N_m is None else drive[i],
-                        np.maximum(c, 0.), kn[i], beta[i], friction)
+                        np.maximum(c, 0.), kn[i], beta[i], friction, conductance[i], slope[i])
                 else:
                     springs[i], slip[i], work_a[i], wb, energy, path, forces, residence = _driven(
                         pos, track, springs[i], k[i], caps[step:step+2, i],
-                        np.inf if drive_N_m is None else drive[i])
+                        np.inf if drive_N_m is None else drive[i],
+                        conductance[i]+slope[i]*normal[step:step+2, i])
                 loss[i] = energy.sum()
                 if contact_W_K is not None:
                     for j in np.flatnonzero(residence > 0):
@@ -482,8 +493,9 @@ def _solve(frame, source, times_s, a_m, b_m, stiffness_N_m, normal_N=None, frict
                 springs[i], ds, work, share, residence = _stroke(
                     interp @ pos, left, right, springs[i], k[i], limit[i])
                 if contact_W_K is not None:
+                    g = conductance[i]+slope[i]*normal[step, i]
                     for node, weight in enumerate(residence, j):
-                        links[i, node] = links.get((i, node), 0.)+(hi-lo)*weight
+                        links[i, node] = links.get((i, node), 0.)+(hi-lo)*weight*g
                 slip[i] += ds
                 work_a[i] += work[0]
                 work_b[pair] += work[1:]
@@ -524,8 +536,8 @@ def _solve(frame, source, times_s, a_m, b_m, stiffness_N_m, normal_N=None, frict
                        total_imbalance_J=float(total_error))
         if contact_W_K is not None:
             history[-1]["contact_links"] = [
-                [i, len(k)+j, float(conductance[i]*weight)]
-                for (i, j), weight in sorted(links.items()) if conductance[i]*weight > 0]
+                [i, len(k)+j, float(weight)]
+                for (i, j), weight in sorted(links.items()) if weight > 0]
         if drive_N_m is not None:
             history[-1].update(actual_a_m=actual.tolist(), drive_stored_J=float(drive_energy))
     result = dict(frame=frame, source=source, history=history)
@@ -554,7 +566,7 @@ def _solve(frame, source, times_s, a_m, b_m, stiffness_N_m, normal_N=None, frict
             def replay(adjusted, reversible_heat=None):
                 return _solve(frame, source, times_s, a_m, b_m, stiffness_N_m, friction=friction,
                              heat_to_a=heat_to_a, network=network, drive_N_m=drive_N_m,
-                             contact_W_K=contact_W_K, closure_m=adjusted,
+                             contact_W_K=contact_W_K, contact_W_KN=contact_W_KN, closure_m=adjusted,
                              normal_stiffness_N_m=normal_stiffness_N_m,
                              shear_per_closure=shear_per_closure, reversible_heat=reversible_heat)
 
