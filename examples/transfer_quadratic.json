@@ -1,0 +1,14 @@
+{
+  "kind": "transfer",
+  "operation": "surface",
+  "frame": "bench",
+  "mesh_frame": "bench",
+  "source": "synthetic 10 mm square with quadratic bow",
+  "nodes_m": [[0,0,0], [0.01,0,0], [0.01,0.01,0], [0,0.01,0]],
+  "triangles": [[0,1,2], [0,2,3]],
+  "temperature_K": [300,302,306,304],
+  "displacement_m": [[0,0,0], [0,0,0], [0,0,0], [0,0,0]],
+  "mid_edges": [[1,0], [1,2], [2,3], [3,0], [2,0]],
+  "mid_displacement_m": [[0,0,1e-6], [0,0,1e-6], [0,0,1e-6], [0,0,1e-6], [0,0,2e-6]],
+  "points_m": [[0.005,0.0025,0], [0.0075,0.005,0], [0.005,0.0075,0], [0.0025,0.005,0], [0.005,0.005,0]]
+}

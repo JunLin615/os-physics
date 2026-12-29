@@ -117,3 +117,45 @@ class TransferTests(unittest.TestCase):
         out = solve(**data)
         np.testing.assert_allclose(power[out["covered_indices"]] @ out["displacement_m"],
                                    np.dot(loads["nodal_power_W"], data["displacement_m"]))
+
+    def test_quadratic_surface(self):
+        data = example("quadratic")
+        out = solve(**data)
+        self.assertEqual(out["displacement_order"], 2)
+        pose = out["pose"]
+        np.testing.assert_allclose(pose["sag_m"], [-5e-8]*4 + [2e-7])
+        self.assertAlmostEqual(pose["sag_rms_m"], 1e-7, delta=1e-15)
+        self.assertAlmostEqual(pose["sag_pv_m"], 2.5e-7, delta=1e-15)
+        np.testing.assert_allclose(out["temperature_K"], [302, 303.5, 304, 302.5, 303])
+        # Both neighbouring triangles recover the same quadratic on the diagonal.
+        for face in data["triangles"]:
+            diag = solve(**dict(data, triangles=[face], points_m=[[.0025, .0025, 0]]))
+            np.testing.assert_allclose(diag["displacement_m"], [[0, 0, 1.5e-6]])
+
+    def test_quadratic_validation(self):
+        data = example("quadratic")
+        outside = solve(**dict(data, points_m=[[1, 1, 0]]))
+        self.assertEqual(outside["displacement_m"], [])
+        for change in (dict(mid_edges=None), dict(mid_displacement_m=None),
+                       dict(displacement_m=None), dict(mid_edges=[[0, 1]]*5),
+                       dict(mid_edges=data["mid_edges"][:-1] + [[1, 3]]),
+                       dict(mid_edges=data["mid_edges"][:-1] + [[1, 4]])):
+            with self.assertRaises(ValueError):
+                solve(**(data | change))
+
+    def test_solid_gradient_surface(self):
+        from os_physics import solve as run
+        path = Path(__file__).resolve().parents[1] / "examples/solid.json"
+        case = json.loads(path.read_text())
+        # Free expansion with temperature rise g*z. Symmetry at x=0 and y=0
+        # plus a z datum at the origin permits exact quadratic curvature.
+        case.update(order=2, fixed=[0, 1, 2, 4, 6, 9, 10], delta_K=[0, 0, 0, 10])
+        fields = run(case)
+        points = [[.003, 0, .002], [.001, 0, .004], [.005, 0, .001]]
+        out = run(dict(kind="transfer", operation="surface", frame="bench", source="computed",
+                       mesh_frame=fields["frame"], nodes_m=case["nodes_m"], triangles=[[0, 1, 3]],
+                       points_m=points, **{k: fields[k] for k in
+                                           ("displacement_m", "mid_edges", "mid_displacement_m")}))
+        x, y, z = np.array(points).T
+        expected = 2e-5*1000*np.column_stack((x*z, y*z, (z*z-x*x-y*y)/2))
+        np.testing.assert_allclose(out["displacement_m"], expected, atol=1e-16, rtol=0)

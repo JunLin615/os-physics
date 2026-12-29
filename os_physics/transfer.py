@@ -125,8 +125,35 @@ def _pose(points_m, displacement_m, datum=None, normals=None):
     return out
 
 
+def _edge_correction(triangles, ids, weights, d, mid_edges, mid_displacement_m):
+    edges = np.asarray(mid_edges)
+    mids = _xyz(mid_displacement_m, "mid_displacement_m")
+    if (edges.shape != (len(mids), 2) or edges.dtype.kind not in "iu"
+            or edges.min() < 0 or edges.max() >= len(d) or np.any(edges[:, 0] == edges[:, 1])):
+        raise ValueError("mid_edges needs a valid pair of distinct node indices per midpoint")
+    lookup = {tuple(sorted(pair)): i for i, pair in enumerate(edges)}
+    if len(lookup) != len(edges):
+        raise ValueError("duplicate pair in mid_edges")
+    # Lagrange interpolation written as a correction to the linear trace.
+    # Validate all selected faces, including any with no query points.
+    deviations = mids - d[edges].mean(axis=1)
+    correction = np.zeros((len(ids), 3))
+    for i, j in ((0, 1), (1, 2), (2, 0)):
+        for face in triangles:
+            pair = tuple(sorted((face[i], face[j])))
+            if pair not in lookup:
+                raise ValueError(f"mid_edges missing triangle edge {pair}")
+        index = [lookup[tuple(sorted((v[i], v[j])))] for v in ids]
+        correction += (4 * weights[:, i] * weights[:, j])[:, None] * deviations[index]
+    return correction
+
+
 def _surface(points_m, nodes_m, triangles, displacement_m=None, temperature_K=None,
-             normals=None, datum=None, tolerance_m=1e-9):
+             normals=None, datum=None, tolerance_m=1e-9,
+             mid_edges=None, mid_displacement_m=None):
+    quadratic = mid_edges is not None or mid_displacement_m is not None
+    if quadratic and (mid_edges is None or mid_displacement_m is None or displacement_m is None):
+        raise ValueError("quadratic sampling needs displacement_m, mid_edges and mid_displacement_m")
     if displacement_m is None and (temperature_K is None or datum is not None):
         raise ValueError("provide displacement_m for pose or temperature_K for sampling")
     ids, weights, out = _project(points_m, nodes_m, triangles, tolerance_m)
@@ -149,6 +176,9 @@ def _surface(points_m, nodes_m, triangles, displacement_m=None, temperature_K=No
         if len(d) != len(nodes_m):
             raise ValueError("provide one displacement_m vector per mesh node")
         sample = np.einsum("ij,ijk->ik", weights, d[ids])
+        if quadratic:
+            sample += _edge_correction(triangles, ids, weights, d, mid_edges, mid_displacement_m)
+        out["displacement_order"] = 2 if quadratic else 1
         out["displacement_m"] = sample.tolist()
         out["deformed_m"] = (points + sample).tolist()
         if len(points) < 3:
