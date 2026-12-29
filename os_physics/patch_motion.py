@@ -349,7 +349,7 @@ def placement_study(*, array, scenarios):
 
 def strain(*, frame, surface, patch, axis, times_s, displacement_m, window_s,
            tolerance_m=1e-10, clock_pairs_s=None, mid_edges=None, mid_displacement_m=None, readout=None,
-           pose=False):
+           pose=False, frequencies_Hz=None):
     """Directional infinitesimal strain on a fully covered planar P1 or P2 gauge."""
     t, w, field, d = [np.asarray(x, float) for x in
                       (times_s, window_s, displacement_m, axis)]
@@ -386,6 +386,8 @@ def strain(*, frame, surface, patch, axis, times_s, displacement_m, window_s,
     report.update(frame=frame, times_s=t.tolist(), window_s=w.tolist(), axis=d.tolist())
     if support is None:
         return report
+    if frequencies_Hz is not None:
+        report["sampling"] = _clock_audit(times_s, clock_pairs_s, w, frequencies_Hz)
     xyz, nodes, shape, weight = support
     # Group clipped pieces by their original triangle.
     faces, group = np.unique(nodes, axis=0, return_inverse=True)
@@ -511,3 +513,31 @@ def _gauge_readout(t, reading, window, *, tau_s, initial_strain=None):
     return dict(tau_s=tau_s, initial_strain=float(reading[0]) if initial_strain is None else initial_strain,
                 mean_strain=math.fsum(contributions), min_strain=float(low), min_s=float(tl),
                 max_strain=float(high), max_s=float(th), end_strain=float(value))
+
+
+def _clock_audit(times_s, pairs, window, frequencies):
+    """Separate sample spacing from the choice of interpolation clock."""
+    from .exposure_sampling import audit
+    local = np.asarray(times_s, float)
+    if pairs is None:
+        return audit(local, window, frequencies)
+    x, y = np.asarray(pairs, float).T
+    acquired = np.interp(local, x, y)
+    rows = audit(acquired, window, frequencies)
+    # Evaluate the actual acquisition phases only at the original samples.
+    # A change in clock rate adds an interpolation knot, never a measurement.
+    knots = np.union1d(local, x[(x > local[0]) & (x < local[-1])])
+    common = np.interp(knots, x, y)
+    start, end = window
+    grid = np.r_[start, common[(common > start) & (common < end)], end]
+    widths = np.diff(grid)/(end-start)
+    for row in rows:
+        phase = 2*np.pi*row["frequency_Hz"]*((acquired-start)-(end-start)/2)
+        z = np.interp(knots, local, np.exp(1j*phase))
+        values = np.interp(grid, common, z)
+        gain = widths @ ((values[1:]+values[:-1])/2)
+        baseline = complex(*row["sampled_mean_gain"])
+        row.update(local_mean_gain=[float(gain.real), float(gain.imag)],
+                   worst_clock_difference=float(abs(gain-baseline)),
+                   local_worst_mean_error=float(abs(gain-row["continuous_mean_gain"])))
+    return rows
