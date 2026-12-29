@@ -457,3 +457,60 @@ cover errors in the thermal or displacement solutions.
 合成例从 16 阶到 24 阶最大变化分别为 2.59e−6 和 8.57e−7，
 不能证明 ε。给定上述假设，24 阶相位均约 −0.420798 ± 0.168249 rad，
 不含热学与位移求解误差。
+
+### Gauss truncation at fixed fields / 固定场上的高斯积分截断
+
+Use the archive from the previous section. The radius is dimensionless.
+For this example the conservative test does not resolve phase through
+order 96. At orders 128 and 160 the absolute truncation bounds per
+normalized integral are 5.48e−9 and 2.52e−25 (rounded up), respectively.
+These are exact-arithmetic bounds. They omit roundoff in the fields,
+nodes, evaluation, accumulation and bound itself. Differences near
+machine precision can exceed the latter estimate. With no extra
+allowance the order 128 phase half-width is about 0.168241 rad.
+
+```sh
+python -m benchmarks.feedback_coherent ../g30.json --orders 24 48 64 96 128 160 --waist-m .00013 --deformed --vertex-error .14 --relative-error .01 --ray-radius 1.8
+```
+
+* For each barycentric point b continue from the centroid c along
+  c + t(b−c) for complex |t| ≤ R, R > 1. A Taylor coefficient at degree
+  k in t is a polynomial of degree at most k in b. Both positive
+  triangle rules integrate through degree 2n−2 before the linear taper
+  (the Jacobian costs one degree in one variable). Reserve one more
+  degree for a vertex factor. The normalized tapered rules integrate
+  the remaining Taylor polynomial through degree 2n−4.
+* For the film use linear temperature and the normal-incidence formula
+  in air. Bound the index and thickness deviations on the disk. If the
+  loop phase varies by at most d, the loop factor varies by at most
+  exp(d)−1. Exclude an index match, a reflection zero and a vanishing
+  denominator. The continued modulus uses the analytic square root of
+  r(t) times its conjugate-coefficient counterpart, bounded by the same
+  film majorant. The geometric phase cancels from that modulus.
+* Bound the P2 height change using the maximum linear and bilinear
+  coefficients on the three vertex rays. Each displaced tangent is
+  affine. If their cross product differs from the undeformed normal
+  by at most a relative η with 2η + η² < 1, the squared analytic area
+  ratio stays in a disk about 1 excluding zero. The square root has
+  modulus at most 1 + η. Multiply by exponential bounds for the Gaussian
+  and the phase change to get a common majorant M including the weight.
+* Cauchy's coefficient estimate gives a uniform tail
+  T = M R^(−(2n−3))/(1−1/R). The exact average and the quadrature are
+  positive unit-mass operators, so each numerator and denominator error
+  is at most 2T. Real-axis reflectivity amplitude and barycentric factors
+  have modulus at most one. Subtract the normalized averages using the
+  computed denominator D to obtain 4T/D. Add any separate user allowance.
+  Failure of the analytic continuation check leaves phase unresolved.
+
+沿重心 c 到重心坐标 b 的射线 c + t(b−c)，在复圆盘 |t| ≤ R 上估计。
+t 的 k 阶系数关于 b 至多 k 次。两种正权三角形规则在映射雅可比后可精确
+积分至 2n−2 次，再为线性照明和顶点因子各留一次。温度线性，膜层往返
+相位变化上限 d 给出复指数变化上限 exp(d)−1。排除折射率匹配、反射零点
+与极点后，反射模长可由复振幅与共轭系数函数乘积的解析平方根延拓。
+二次高度由三个顶点方向的一次和双线性项控制。变形有向面积相对变化 η
+满足 2η + η² < 1 时，面积比可解析延拓且模至多 1 + η。再乘高斯与相位
+指数上界，得公共上界 M。柯西估计给出尾项 T = M R^(−(2n−3))/(1−1/R)，
+分子分母各自积分误差至多 2T。实域振幅模与重心分量不超过一，用数值分母
+D 得归一误差至多 4T/D，另加用户给定余量。延拓检查失败时保留未决。
+沿用上节归档，96 阶仍未决，128 和 160 阶的截断上界分别约为 5.48e−9
+与 2.52e−25。只限固定场和精确算术，未计浮点误差与模型误差。
