@@ -43,11 +43,32 @@ def _responses(matrix, fixed, rhs):
     return out
 
 
+def _thermal_basis(shape, orders):
+    """Lift linear or quadratic temperature factors onto the brick nodes."""
+    if (not isinstance(orders, (tuple, list)) or len(orders) != 3
+            or any(type(q) is not int or q not in (1, 2) for q in orders)):
+        raise ValueError("supply three thermal orders, 1 or 2")
+    factors = []
+    for n, order in zip(shape, orders):
+        if order == 2:
+            factors.append(sp.eye(n))
+            continue
+        rows = np.arange(n)
+        odd = rows[1::2]
+        # An edge midpoint receives half the value at each endpoint.
+        factors.append(sp.csr_matrix((np.r_[1.-.5*(rows%2), .5*np.ones(len(odd))],
+                                      (np.r_[rows, odd], np.r_[rows//2, odd//2+1])),
+                                     shape=(n, n//2+1)))
+    coarse = tuple(a.shape[1] for a in factors)
+    top = np.arange(coarse[2]-1, np.prod(coarse), coarse[2])
+    return _tensor(*factors), top
+
+
 class Fixture:
     """Condense the linear bulk to shoe nodes for repeated boundary solves."""
 
     def __init__(self, plane=1, layers=1, order=8, *, alpha_slope_per_K2=0., modulus_GPa=70.,
-                 _frozen=None):
+                 _frozen=None, thermal_orders=(2, 2, 2)):
         if any(type(k) is not int or k < 1 for k in (plane, layers, order)) or order < 3:
             raise ValueError("positive mesh counts and Gauss order >= 3 required")
         if not np.isfinite(alpha_slope_per_K2):
@@ -83,11 +104,16 @@ class Fixture:
         loads = sp.eye(n, format="csr")[:, shoe].toarray()
         heat = 100.*laplace + 2500.*base
         rhs = np.column_stack((np.zeros(n), -2500.*(base @ np.ones(n)), -loads))
-        temp = _responses(heat, grid[:, :, -1].ravel(), rhs)
+        # Restrict both conduction and the boundary load in the weak form.
+        # Retain shoe reactions in Q2 coordinates for the contact iteration.
+        lift, top = _thermal_basis(shape, thermal_orders)
+        if lift.shape[1] != n:
+            self.settings["thermal_orders"] = list(thermal_orders)
+        temp = lift @ _responses(lift.T @ heat @ lift, top, lift.T @ rhs)
         temp[:, 0] = 1.  # uniform top-minus-reference temperature
         self.temperature_basis = temp
         self.temp = temp[shoe]
-        self.inflow = (100.*laplace[grid[:, :, -1].ravel()] @ temp).sum(axis=0)
+        self.inflow = (100.*lift.T.tocsr()[top] @ laplace @ temp).sum(axis=0)
         self.outflow = 2500.*np.asarray(base.sum(axis=0)).ravel() @ temp
 
         # At nu=1/4, lambda=mu=0.4 E. Keep the pads unchanged.
