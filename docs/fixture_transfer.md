@@ -584,3 +584,15 @@ The affine-temperature comparison shares the contact solver.
 十次多项式。路径采用标称局部材料常数，每段七点高斯积分覆盖十二次
 应力平方。独立对照包括单纯形矩核验热虚功与斜线多项式矩核验 σzz。
 线性温场的新旧装配对照共用接触求解器。
+
+For path cut enumeration only, a scaled endpoint within eight machine
+epsilons of an integer plane (relative to the sum of absolute coordinate
+terms, with unit floor) is treated as on the plane. For example, 18 mm
+over 20 mm times 30 can land one float below 27. This used to produce
+a spurious unresolved first segment at p=3. Probe positions and the
+strict interior test are unchanged. Paths lying on a face remain unresolved.
+
+仅在枚举路径切点时，把与整数面相差不超过八倍机器精度的端点按在面上处理，
+尺度取各坐标项绝对值之和与 1 的较大值。18 mm 除以 20 mm 再乘 30
+可能落在 27 的前一个浮点数，曾导致 p=3 首段虚假未解。采样点和严格
+内部判据不变，沿界面的路径仍未解。
