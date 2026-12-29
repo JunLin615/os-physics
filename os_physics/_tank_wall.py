@@ -7,12 +7,11 @@ from scipy.optimize import least_squares
 def _history(edges, streams, h_in, table, initial_K, fixed, params, audit=None, bath=None):
     ambient = bath["temperature_K"] if bath else 0.
     leak = bath["conductance_W_K"] if bath else 0.
-    # The multi-bath fit adds a fifth tangent to the state-only solve.
-    # Ledger offsets below retain the original four-parameter layout.
+    # Optional fifth log parameter is the bath conductance.
     fit_leak = len(params)==5
     if fit_leak:
-        if not bath or audit is not None:
-            raise ValueError("leak tangent requires a bath and no ledger")
+        if not bath:
+            raise ValueError("leak tangent requires a bath")
         leak = np.exp(params[4])
     m,c,g,tau = np.exp(params[:4])
     width = len(params)
@@ -51,10 +50,11 @@ def _history(edges, streams, h_in, table, initial_K, fixed, params, audit=None, 
             idx = np.clip(np.searchsorted(t,grid[:-1],side="right")-1,0,len(t)-2)
             return gain*(np.diff(y)/np.diff(t))[idx]
         slopes = np.column_stack([slope_on_grid(t,y,gain) for t,(_,y),gain in zip(times,streams,fixed)])
-    meter_end = 18+(6*n if joint else 0)
+    meter_start = end+3
+    meter_end = meter_start+(6*n if joint else 0)
     if bath and audit is not None:
         # Cumulative bath loss and its thermal / meter derivatives.
-        state = np.r_[state,np.zeros(5+(2*n if joint else 0))]
+        state = np.r_[state,np.zeros(width+1+(2*n if joint else 0))]
     rows = []
     for i,dt in enumerate(np.diff(grid)):
         def rhs(t,z):
@@ -77,14 +77,17 @@ def _history(edges, streams, h_in, table, initial_K, fixed, params, audit=None, 
                 probe_h = table.enthalpy(np.clip(p,table.t[0],table.t[-1]))
                 derivative = np.concatenate((derivative,[rate*h-incoming,rate*probe_h-incoming,exchange]))
                 if joint:
-                    forcing = a@z[18:meter_end].reshape(3,2*n)
+                    forcing = a@z[meter_start:meter_end].reshape(3,2*n)
                     delta = (h_in-h)/m
                     forcing[0,:n] += delta*((1-u)*rates[i]+u*rates[i+1])/fixed[:n]
                     forcing[0,n:] -= delta*slopes[i]
                     derivative = np.concatenate((derivative,forcing.ravel()))
                 if bath:
-                    derivative = np.concatenate((derivative,[loss],leak*z[7:11],
-                                                 leak*z[18+2*n:18+4*n] if joint else []))
+                    loss_jac = leak*z[3+width:3+2*width]
+                    if fit_leak:
+                        loss_jac[4] += loss
+                    meter_jac = leak*z[meter_start+2*n:meter_start+4*n] if joint else []
+                    derivative = np.concatenate((derivative,[loss],loss_jac,meter_jac))
             return derivative
 
         step = solve_ivp(rhs,(0,dt),state,method="DOP853",rtol=1e-9,atol=1e-10)
@@ -109,7 +112,7 @@ def _history(edges, streams, h_in, table, initial_K, fixed, params, audit=None, 
         energy = table.energy(grid,reference,probe,flow,(0.,0.))
         sampled = np.add.reduceat(energy-.5*(source[1:]+source[:-1])*np.diff(grid),
                                   np.searchsorted(grid,edges)[:-1])
-        exported,continuous,transfer = np.diff(np.vstack([np.zeros(3),rows[:,15:18]]),axis=0).T
+        exported,continuous,transfer = np.diff(np.vstack([np.zeros(3),rows[:,end:meter_start]]),axis=0).T
         liquid = m*np.diff(np.r_[table.enthalpy(liquid0),rows[:,0]])
         wall = c*np.diff(np.r_[wall0,rows[:,1]])
         cumulative = m*sensitivities[:,0]+c*sensitivities[:,1]
@@ -118,17 +121,20 @@ def _history(edges, streams, h_in, table, initial_K, fixed, params, audit=None, 
         loss = 0.
         if bath:
             loss = np.diff(np.r_[0.,rows[:,meter_end]])
-            cumulative += rows[:,meter_end+1:meter_end+5]
+            loss_jac = rows[:,meter_end+1:meter_end+1+width]
+            cumulative += loss_jac
+            if fit_leak:
+                audit["bath_gradient"] = np.diff(np.vstack([np.zeros(width),loss_jac]),axis=0)
             audit["bath_loss_J"] = loss
         audit.update(exported_J=exported,continuous_probe_J=continuous,sampled_probe_J=sampled,
                      wall_transfer_J=transfer,liquid_storage_J=liquid,wall_storage_J=wall,
                      imbalance_J=exported+liquid+wall+loss,
-                     gradient=-np.diff(np.vstack([np.zeros(4),cumulative]),axis=0))
+                     gradient=-np.diff(np.vstack([np.zeros(width),cumulative]),axis=0))
         if joint:
-            direct = rows[:,18:meter_end].reshape(-1,3,2*n)
+            direct = rows[:,meter_start:meter_end].reshape(-1,3,2*n)
             cumulative = m*direct[:,0]+c*direct[:,1]
             if bath:
-                cumulative += rows[:,meter_end+5:]
+                cumulative += rows[:,meter_end+1+width:]
             audit.update(direct_temperatures=direct[:,1:],
                          direct_heat=-np.diff(np.vstack([np.zeros(2*n),cumulative]),axis=0))
     fluid_jac = sensitivities[:,0]/table.enthalpy.derivative()(np.clip(fluid,table.t[0],table.t[-1]))[:,None]
