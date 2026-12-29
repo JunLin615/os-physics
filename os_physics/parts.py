@@ -43,7 +43,7 @@ def _thermal(structure, materials, anchors, tolerance_m, *, conductivity_W_mK,
              fixed_K, reference_K, observe, absorption, illuminated=None,
              thermal_baths=None, radiation=None, thermometers=None, conductivity_law=None,
              times_s=None, initial_K=None, capacity_J_m3K=None, power_scale=None, pose_indices=None,
-             capacity_law=None):
+             capacity_law=None, thermal_interfaces=()):
     def anchor(name):
         if name not in anchors:
             raise ValueError(f"unknown thermal anchor {name}")
@@ -65,7 +65,12 @@ def _thermal(structure, materials, anchors, tolerance_m, *, conductivity_W_mK,
     def sensor(anchor, **spec):
         return dict(faces=surface(anchor), **spec)
 
+    def interface(a, b, **spec):
+        return dict(a=surface(a), b=surface(b), **spec)
+
     extras = {}
+    if thermal_interfaces:
+        extras["thermal_interfaces"] = [interface(**spec) for spec in thermal_interfaces]
     if thermometers is not None:
         extras["thermometers"] = {name: sensor(**spec) for name, spec in thermometers.items()}
     if conductivity_law is not None:
