@@ -134,3 +134,40 @@ class ExportTests(unittest.TestCase):
         temp = mesh.point_data["temperature_K"].ravel()[ids]
         np.testing.assert_allclose(temp[4:], [382.5, 382.5, 360, 330, 352.5, 330])
         np.testing.assert_allclose(mesh.points[ids], v + 20*mesh.point_data["displacement_m"][ids])
+
+    @unittest.skipIf(meshio is None, "optional independent meshio reader")
+    def test_loaded_snapshot(self):
+        from benchmarks.stop_cycle import cycle
+        case = cycle(0,0)
+        result = solve(case)
+        write_vtk(self.path,case,result,snapshot_index=2,display_scale=100)
+        mesh = meshio.read(self.path)
+        load = mesh.point_data["stop_nodal_N"]
+        support = result["anchors"]["right"]["stop_history"][2]
+        np.testing.assert_allclose(load.sum(axis=0),support["force_N"])
+        moment = np.cross(mesh.point_data["reference_m"],load).sum(axis=0)
+        np.testing.assert_allclose(moment,support["moment_Nm"])
+        np.testing.assert_allclose(mesh.point_data["temperature_K"],310.)
+        self.assertAlmostEqual(mesh.cell_data_dict["elastic_energy_J"]["tetra10"].sum(),
+                               .5*support["force_N"][0]**2/3.5e8,places=13)
+
+    def test_early_power(self):
+        case = example("thermal_parts")
+        t = case["thermal"]
+        del t["illuminated"]
+        t.update(absorption=None,additional_sources=dict(cooler=dict(power_scale=[1,0],
+                 surface_flux=dict(anchor="heater",source="synthetic",inward_W_m2=-10000))),
+                 times_s=[0,.1,.2],initial_K=300,capacity_J_m3K=dict(A=1e6,B=2e6))
+        write_vtk(self.path,case,snapshot_index=1)
+        lines = self.path.read_text().splitlines()
+        count = int(next(s for s in lines if s.startswith("POINTS")).split()[1])
+        self.assertAlmostEqual(read_array(lines,"SCALARS nodal_power_W double 1",count).sum(),-1.)
+        info = json.loads(bytes(int(v) for v in lines[6:6+int(lines[5].split()[2])]))
+        self.assertEqual(info["metadata"]["part_names"],["base","tip"])
+        self.assertAlmostEqual(info["source_W"]["cooler"],-1.)
+        self.assertEqual(info["time_s"],.1)
+        initial = self.path.with_name("zero.vtk")
+        write_vtk(initial,case,snapshot_index=0)
+        self.assertNotIn("nodal_power_W",initial.read_text())
+        with self.assertRaisesRegex(ValueError,"snapshot"):
+            write_vtk(self.path.with_name("missing.vtk"),case,solve(case),snapshot_index=1)

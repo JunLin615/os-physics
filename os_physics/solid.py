@@ -355,7 +355,7 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
         tangent,recovery = project(rollers,len(x),edges,free,u)
         if stops:
             from ._stops import equilibrium
-            reaction, supports, iterations = equilibrium(stops,x,tetrahedra,edges,K,f,u,tangent,hint)
+            reaction, supports, iterations, stop_load = equilibrium(stops,x,tetrahedra,edges,K,f,u,tangent,hint)
         elif tangent.shape[1]:
             direct = _sparse.factor(tangent.T @ K @ tangent,hint)
             u += tangent @ direct(tangent.T @ (f-K@u))
@@ -409,6 +409,12 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
         fields.update(foundation_force_N=restoring.reshape(-1,3).sum(axis=0).tolist(),
                       foundation_energy_J=float(-.5 * u @ restoring))
     if energy_audit:
+        for name,values in (("stop",stop_load if stops else None),
+                            ("foundation",restoring if foundations else None)):
+            if values is not None:
+                fields[name+"_nodal_N"] = values.reshape(-1,3)[:len(x)].tolist()
+                if edges is not None:
+                    fields["mid_"+name+"_nodal_N"] = values.reshape(-1,3)[len(x):].tolist()
         from ._elastic_energy import report
         fields["elastic_energy"] = report(
             x,np.asarray(tetrahedra),records,u,material_ids,laws,delta_K,stiffness_laws,

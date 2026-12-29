@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from . import solve
+from .project import loads
 
 
 def _array(values, shape, name):
@@ -29,15 +30,39 @@ def _quadratic_cells(cells, n, edges):
     return np.column_stack((cells, [[ids[pair] for pair in row] for row in local]))
 
 
-def write_vtk(path, case, result=None, *, display_scale=0.0):
+def write_vtk(path, case, result=None, *, display_scale=0.0, snapshot_index=None):
     """Write a new VTK file, solving case if no corresponding result is supplied."""
     kind = case.get("kind")
-    if kind not in ("solid", "assembly"):
-        raise ValueError("export requires a solid or assembly case")
+    if kind not in ("solid", "assembly", "parts"):
+        raise ValueError("export requires a solid, assembly or parts case")
     if not np.isfinite(display_scale) or display_scale < 0:
         raise ValueError("display_scale must be finite and nonnegative")
+    if snapshot_index is not None and (type(snapshot_index) is not int or snapshot_index<0):
+        raise ValueError("snapshot_index requires a nonnegative time index")
     if result is None:
+        if snapshot_index is not None:
+            if kind=="parts" and case.get("thermal"):
+                case = dict(case,thermal=dict(case["thermal"],snapshot_indices=[snapshot_index]))
+            elif kind=="assembly":
+                case = dict(case,snapshot_indices=[snapshot_index])
         result = solve(case)
+    labels = None
+    if kind=="parts":
+        if result.get("kind")!="parts" or case["frame"]!=result["case"].get("frame",
+                result["case"].get("structure",{}).get("frame")):
+            raise ValueError("result kind and frame must match parts case")
+        labels = result["cell_parts"]
+        metadata = dict(case.get("metadata",{}))
+        metadata.update(source=case["source"],part_names=list(case["parts"]))
+        case = dict(result["case"],metadata=metadata)
+        kind,result = case["kind"],result["fields"]
+    if snapshot_index is not None:
+        matches = [r for r in result.get("snapshots",[]) if r["index"]==snapshot_index]
+        if kind!="assembly" or len(matches)!=1:
+            raise ValueError("request a saved thermal snapshot_index")
+        state = matches[0]
+        result = dict(result,structure=state["structure"],flux_W_m2=state["flux_W_m2"],
+                      temperature_K=result["history_K"][snapshot_index])
     mesh = case["structure"] if kind == "assembly" else case
     solid = result["structure"] if kind == "assembly" else result
     if result.get("kind", kind) != kind or solid["frame"] != mesh["frame"]:
@@ -83,11 +108,19 @@ def write_vtk(path, case, result=None, *, display_scale=0.0):
                 metadata=case.get("metadata", {}))
     if kind == "assembly":
         info.update(source=result["projection"]["source"], reference_K=case["reference_K"])
+        if snapshot_index is not None:
+            info.update(time_s=state["time_s"],snapshot_index=snapshot_index)
         if "additional_projections" in result:
             info["additional_sources"] = {k:v["source"] for k,v in result["additional_projections"].items()}
-            info["source_W"] = result["source_W"]
-        if "times_s" in result:
-            info.update(time_s=result["times_s"][-1], power_scale=result["power_scale"][-1])
+            if snapshot_index is None:
+                info["source_W"] = result["source_W"]
+            elif snapshot_index:
+                dt = state["time_s"]-result["times_s"][snapshot_index-1]
+                info["source_W"] = {k:v/dt for k,v in result["intervals"][snapshot_index-1]["source_J"].items()}
+        if "times_s" in result and snapshot_index!=0:
+            index = -1 if snapshot_index is None else snapshot_index-1
+            info.update(time_s=result["times_s"][index+1 if index>=0 else -1],
+                        power_scale=result["power_scale"][index])
     encoded = json.dumps(info, ensure_ascii=False, allow_nan=False).encode("utf-8")
     stream = StringIO()
 
@@ -112,17 +145,30 @@ def write_vtk(path, case, result=None, *, display_scale=0.0):
     emit("VECTORS displacement_m double", u)
     emit("VECTORS deformed_m double", deformed)
     emit("VECTORS reaction_N double", reaction)
+    for name in ("cartesian_reaction_N","stop_nodal_N","foundation_nodal_N"):
+        if name in solid:
+            vectors = solid[name]+solid.get("mid_"+name,[])
+            emit(f"VECTORS {name} double", _array(vectors,(n,3),name))
     if kind == "assembly":
         scalar("temperature_K", thermal_field(result["temperature_K"], "temperature_K"), n)
         power = np.asarray(result["projection"]["nodal_power_W"]) * info.get("power_scale", 1.)
-        if "applied_power_W" in result:
+        if snapshot_index is None and "applied_power_W" in result:
             power = result["applied_power_W"]
-        scalar("nodal_power_W", thermal_field(power, "nodal_power_W", integrated=True), n)
+        elif snapshot_index:
+            for extra in result.get("additional_projections",{}).values():
+                power += np.asarray(extra["nodal_power_W"])*extra["power_scale"][snapshot_index-1]
+        if snapshot_index!=0:
+            scalar("nodal_power_W", thermal_field(power, "nodal_power_W", integrated=True), n)
     elif mesh.get("delta_K") is not None:
         scalar("delta_K", thermal_field(mesh["delta_K"], "delta_K"), n)
     stream.write(f"CELL_DATA {m}\n")
     emit("TENSORS stress_Pa double", tensor)
     scalar("material_id", mesh["material_ids"], m)
+    if labels is not None:
+        names = {name:i for i,name in enumerate(info["metadata"]["part_names"])}
+        scalar("part_id",[names[label] for label in labels],m)
+    if "elastic_energy" in solid:
+        scalar("elastic_energy_J",solid["elastic_energy"]["cell_J"],m)
     if kind == "assembly":
         emit("VECTORS flux_W_m2 double", _array(result["flux_W_m2"], (m, 3), "flux_W_m2"))
     with Path(path).open("x", encoding="ascii") as destination:
@@ -134,12 +180,13 @@ def main():
     parser.add_argument("case", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--display-scale", type=float, default=0.0)
+    parser.add_argument("--snapshot-index",type=int)
     args = parser.parse_args()
     try:
-        case = json.loads(args.case.read_text(encoding="utf-8"))
+        case = loads(args.case.read_text(encoding="utf-8"))
         if not isinstance(case, dict):
             raise ValueError("expected JSON object")
-        write_vtk(args.output, case, display_scale=args.display_scale)
+        write_vtk(args.output, case, display_scale=args.display_scale,snapshot_index=args.snapshot_index)
     except (OSError, TypeError, ValueError, KeyError, RuntimeError, ArithmeticError, IndexError) as exc:
         parser.error(str(exc))
 
