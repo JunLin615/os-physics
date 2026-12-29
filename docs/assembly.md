@@ -821,3 +821,25 @@ the direction of the surface trend from it.
 理想、0.25 s 和 2 s 探头分别为 310.898、310.742、309.437 K。
 三格三十二步时仍只有慢探头漏报。快探头相邻两窗的变化随加密翻转，
 不足以据此判断表面温度趋势。
+
+### Prescribed pressure bath / 给定压强热浴
+
+```sh
+python -m benchmarks.shoe_assembly | os-physics - --fields thermal_baths,intervals/0/bath_J
+```
+
+An assembly bath accepts `h_W_m2K` as an object containing `signed_Pa`
+(one signed trial pressure per global mesh vertex, positive in compression),
+`slope_W_m2K_Pa` and optional `background_W_m2K` (default zero).
+The [clipped operator](joint.md#clipped-pressure-operator--接触线切分)
+interpolates before taking the positive part. Keep vertex ordering fixed.
+The pressure field is prescribed for the entire run and does not respond
+to deformation. Omit a fully open bath with zero background. The reported
+area covers the entire patch and the temperature is conductance weighted.
+The eight interval bath energies sum to 2.08470745 J for this synthetic block.
+
+装配热浴的 h_W_m2K 可给出全局顶点顺序的有符号试压强 signed_Pa
+（受压为正）、斜率 slope_W_m2K_Pa 和可选背景 background_W_m2K
+（默认零）。先插值再取正部，网格变化需重新映射。压强全程给定，
+未随变形更新。全开且无背景时省略该热浴。报告整片面积和热导加权
+温度，合成试块八个时段合计取热 2.08470745 J。
