@@ -57,6 +57,15 @@ def system(model, patterns, modes):
     block = np.ix_(free, free)
     load = bed[np.ix_(free, fixed)] @ patterns.T
     mass, stiff, damp = m[block], (k+bed)[block], model["stiffness_s"]*k[block]
+    weights = np.array(model["exposure"]["footprints"])
+    ids = np.array(model["observe"])
+    taps = np.zeros((2, k.shape[0]))
+    taps[:, 3*ids+2] = weights
+    near, far = weights @ xyz[ids, 0]
+    return project(mass, stiff, damp, load, taps[:, free], modes), far-near
+
+
+def project(mass, stiff, damp, load, taps, modes):
     _, phi = _modes(stiff, mass, modes)
     # Include the two static responses so low frequency anchor motion is
     # represented even when few vibration modes are retained.
@@ -70,13 +79,8 @@ def system(model, patterns, modes):
     mat[n:2*n, n:2*n] = -inv @ (damp @ basis)/RATE
     mat[n:2*n, -6:-4] = inv @ load/RATE**2
     mat[-6:-4, -4:-2] = np.eye(2)
-    weights = np.array(model["exposure"]["footprints"])
-    ids = np.array(model["observe"])
-    expanded = np.zeros((k.shape[0], n))
-    expanded[free] = basis
-    mat[-2:, :n] = weights @ expanded[3*ids+2]
-    near, far = weights @ xyz[ids, 0]
-    return mat, far-near
+    mat[-2:, :n] = taps @ basis
+    return mat
 
 
 def continuous(mat, times, samples=None):
@@ -122,11 +126,8 @@ def trapezoid(mat, t, acc):
     return state
 
 
-def audit(samples, steps, modes, grade=.9, far_offset_s=90.e-6):
-    model, patterns = setup(samples, steps, grade, far_offset_s)
+def time_errors(mat, dx, exposure, samples, steps, full):
     t, acc = drive(samples, steps)
-    mat, dx = system(model, patterns, modes)
-    exposure = model["exposure"]
     windows = np.reshape(exposure["windows_s"], (2, 2))*RATE
     windows[1] += exposure["far_offset_s"]*RATE
     times = np.union1d(t, windows)
@@ -135,7 +136,7 @@ def audit(samples, steps, modes, grade=.9, far_offset_s=90.e-6):
         return float(np.arctan2(values[0]-values[1], dx*RATE**2))
 
     def integrated(states):
-        return angle([(states[np.searchsorted(times, b), j-2]-states[np.searchsorted(times, a), j-2])/(b-a)
+        return np.array([(states[np.searchsorted(times, b), j-2]-states[np.searchsorted(times, a), j-2])/(b-a)
                       for j, (a, b) in enumerate(windows)])
 
     def sampled(states):
@@ -147,17 +148,25 @@ def audit(samples, steps, modes, grade=.9, far_offset_s=90.e-6):
             means.append(.5*np.diff(knots) @ (y[:-1]+y[1:])/(b-a))
         return angle(means)
 
-    reference = integrated(continuous(mat, times))
+    means = integrated(continuous(mat, times))
+    reference = angle(means)
     ramps = continuous(mat, times, samples)
-    exact = integrated(ramps)
+    exact = angle(integrated(ramps))
     exposed = sampled(ramps[np.searchsorted(times, t)])
     reduced = sampled(trapezoid(mat, t, acc))
-    full = solve(model)["history"]["exposures"][0]["reading_rad"]
-    return dict(input_intervals=samples, integration_steps=steps, modes=modes,
-                grade=grade, far_offset_s=far_offset_s,
+    return dict(sine_means_m=(means/RATE**2).tolist(),
                 sine_reference_rad=reference, reading_rad=full, input_error_rad=exact-reference,
                 exposure_error_rad=exposed-exact, integration_error_rad=reduced-exposed,
                 reduction_difference_rad=full-reduced)
+
+
+def audit(samples, steps, modes, grade=.9, far_offset_s=90.e-6):
+    model, patterns = setup(samples, steps, grade, far_offset_s)
+    mat, dx = system(model, patterns, modes)
+    full = solve(model)["history"]["exposures"][0]["reading_rad"]
+    return dict(input_intervals=samples, integration_steps=steps, modes=modes,
+                grade=grade, far_offset_s=far_offset_s,
+                **time_errors(mat, dx, model["exposure"], samples, steps, full))
 
 
 if __name__ == "__main__":

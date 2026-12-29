@@ -794,3 +794,40 @@ uses a closed-form sine solution and its primitive. All inputs are synthetic.
 用 12、24、48 阶的连续参照见上。只核查同网格的降阶敏感性，无空间误差界。
 反转梯度并同步曝光时，32/128 得 −323.379 nrad，输入与结构积分误差异号，
 不能凭总差小说明收敛。另用单弹簧质量块的正弦解析解及原函数核验。未实测。
+
+### Same pulse on Q2 hexahedra / 同一脉冲的二阶六面体对照
+
+```sh
+python -m pip install scikit-fem
+OPENBLAS_NUM_THREADS=1 python benchmarks/pulse_spatial.py --n 1
+OPENBLAS_NUM_THREADS=1 python benchmarks/pulse_spatial.py --n 2
+```
+
+Keep P2 fixed and assemble Q2 independently on 4n × n × n bricks.
+Integrate the 90 MN/m graded foundation with the same two acceleration
+patterns. Its translation, cross and twist stiffnesses divided by the
+total are 1, grade/3 and 1/3. The same physical 3 × 3 taps on each top
+patch have centroids 30 and 105 mm along x. Q2 uses shape interpolation
+at these points, a full implicit midpoint solve and clipped segment
+averages. Both meshes use the same reduced exponential time reference.
+Defaults are 32 input intervals, 128 time steps, 24 modes and 90 µs delay.
+
+| Mesh | Near nm | Far nm | Sine nrad | Input nrad | Exposure nrad | Integration nrad | Full nrad |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| P2 | 182.171 | 172.538 | 128.438 | −1.639 | −0.126 | −4.502 | 122.171 |
+| Q2 n=1 | 182.227 | 171.814 | 138.846 | −1.771 | −0.138 | −4.517 | 132.420 |
+| Q2 n=2 | 182.185 | 173.150 | 120.466 | −1.537 | −0.119 | −4.492 | 114.318 |
+
+Near and far columns are continuous sine averages. The full minus reduced
+discrete correction is below 0.000005 nrad. The continuous P2 minus Q2
+difference changes sign from −10.408 to +7.972 nrad, mostly from the
+far patch. The two Q2 readings differ more than the time errors.
+Spatial convergence remains unresolved.
+
+固定 P2，独立组装 4n × n × n 个 Q2 六面体，根部 90 MN/m 梯度支座的
+平动、交叉、扭转刚度归一值分别为 1、梯度除三、1/3。保持两组 3 × 3
+面片的物理坐标和权重，Q2 按形函数插值，完整模型用隐式中点法和截断线段
+均值，两网格共用降阶矩阵指数时间参照。表中依次为近、远面片连续正弦
+曝光均值、正弦参考角、输入、曝光和结构积分误差、完整离散读数。
+P2 减 Q2 连续读数差从 −10.408 变至 +7.972 nrad，主要来自远面片。
+两档 Q2 差额超过时间误差。空间尚未收敛，未做实测。

@@ -37,7 +37,8 @@ def fixed_case(n, patch=False, band=(400., 600.), subdivisions=4):
     return case
 
 
-def hex_transfer(n, points, hz, grade=.9, stiffness=9.e7, delay=.0001):
+def hex_system(n, points, grade=.9, stiffness=9.e7):
+    """Assemble Q2 elastic, mass, bed, load and point operators."""
     if __package__:
         from .shutter_reference import sk, inertia, vertical, linear_elasticity, lame_parameters
     else:
@@ -63,6 +64,11 @@ def hex_transfer(n, points, hz, grade=.9, stiffness=9.e7, delay=.0001):
     np.testing.assert_allclose(patterns.T @ load/stiffness,
                                [[1., grade/3], [grade/3, 1/3]], atol=1e-13)
     probe = basis.probes(points.T.copy()).tocsr()[:, free]
+    return k, m, bed, load, probe
+
+
+def hex_transfer(n, points, hz, grade=.9, stiffness=9.e7, delay=.0001):
+    k, m, bed, load, probe = hex_system(n, points, grade, stiffness)
     first = eigsh(k+bed, M=m, k=1, sigma=0., return_eigenvectors=False)[0]
     samples = []
     for w in 2*np.pi*np.asarray(hz):
