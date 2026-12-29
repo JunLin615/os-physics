@@ -497,3 +497,31 @@ direction, bulk compliance or the temperature trajectory.
 滑移占比为 e/(m+e)，在这段内取摩擦上限平均值计算耗散。即使步末刚好
 开离，也包含卸压至零的滑移。以全步平均功率反馈，单步卸压得到 4.5 µJ，
 两步闭合得到 3 µJ。步内转向、实体响应和温度轨迹仍需单独细分。
+
+### Rotating friction · 转向摩擦
+
+```sh
+python benchmarks/friction_orbit.py
+python benchmarks/friction_orbit.py --emit 8 | os-physics - --fields history/8/resultants
+```
+
+Hold the same synthetic patch at 100 kPa. In bench (y,z) coordinates
+let e = (cos θ, sin θ), b = (sin θ, 1−cos θ). Seat at θ = 0, then
+drive the platen along 3e + 4b µm for one turn in one second.
+The continuous anchor is −4b µm. Its derivative −4e µm/rad opposes
+the shear force 3e N obtained from the anchor plus platen shift.
+Thus the trajectory stays on the Coulomb circle and returns to the initial
+anchor. Stored energy stays at 4.5 µJ. Integrating 3 N times 4 µm/rad
+gives 24π µJ lost, half deposited in the solid.
+
+With the endpoint rule, 8, 32 and 128 intervals give 58.698, 70.703 and
+74.188 µJ. The final anchor errors are 1.005, 0.283 and 0.073 µm.
+The final stored energy alone misses this directional error. Both the
+polygonal input and discrete anchor update change with step count.
+
+合成条恒压 100 kPa，在实验台 (y,z) 面沿上式圆周运动一秒。连续锚点
+−4b µm 对角度的导数与摩擦力 3e N 反向，全程保持滑移，一周后锚点
+回到起点。储能恒为 4.5 µJ，累计耗散 24π µJ，半数进入实体。默认步末法
+取 8、32、128 步分别得到 58.698、70.703、74.188 µJ。末步锚点误差
+分别为 1.005、0.283、0.073 µm，单看储能无法发现。加密同时改变输入
+折线与离散锚点更新。
