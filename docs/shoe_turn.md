@@ -509,3 +509,53 @@ These schedules do not bound all timings.
 两暖支 DOP853 采样温差均小于 6e−13 K。8 节点上支两种时序超温
 均约 1.624224 毫秒，Radau 也如此。标称细网格暖支保留约 4.34e−19 秒
 未决，所列时序不覆盖全部时差。
+
+### A single heater from cold / 从冷态单面加热
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+for n in 1 2 3; do python -m benchmarks.shoe_heater --divisions "$n"; done
+python -m benchmarks.shoe_heater --divisions 3 --method Radau
+python -m benchmarks.shoe_heater --divisions 4 --holds-s .00125
+```
+
+Start uniformly at 300 K. On the coupon side of the stop, a synthetic
+heater covers the entire x = 20 mm face, including the open region.
+Use 25 kW/m² for 5 s with a 320 K bath. Each triangle assigns one third
+of its watts to each vertex. Ignore added mass, stiffness and thermal
+resistance. The heater supplies 12.5 J independently of the contact
+area. `cumulative_inward_J` measures only bath input and restarts from
+zero after preparation. With the heater switched off, apply 290 K,
+then 320 or 325 K, then 290 K, for equal holds. Compare the nodal
+maximum to 320 K. A reentry witness requires hot, cold, hot at the
+first three endpoints with a 1e−7 K guard. A hot entry alone cannot
+exclude a later dip. Keep dense exposure intervals for every hold.
+
+合成试件从均匀 300 K 开始，x = 20 毫米整面有加热器，包括间隙区。
+热浴 320 K 下以 25 kW/m² 加热 5 秒，每个面三角形将功率均分至三顶点。
+忽略附加质量、刚度和热阻。体外供热 12.5 J 与接触面积无关。
+cumulative_inward_J 仅计热浴输入，预热结束重新从零累计。关闭加热器，
+等时长依次换浴 290 K、320 或 325 K、290 K。节点最高温相对 320 K
+前三个端点依次高、低、高且差值超过 1e−7 K 才判再次超温。入暖浴仍热
+不能排除后续下探，每段均保留稠密插值超温区间。
+
+| Nodes 节点 | After heating 加热后 | After 1.25 ms cold 冷浴后 | Then 320 K 暖浴后 | Instead 325 K 改用较暖浴后 |
+|---:|---:|---:|---:|---:|
+| 8 | 3.111369 | 2.769068 | 2.762120 | 2.817233 |
+| 27 | 0.515053 | 0.198319 | 0.189648 | 0.235706 |
+| 64 | 0.286643 | −0.003284 | −0.012316 | 0.020586 |
+| 125 | 0.229640 | −0.057793 | −0.070273 | −0.032638 |
+
+Values are peak excess in K. For 64 nodes both DOP853 and Radau
+give about 1078.224 µs hot during the 1250 µs, 325 K hold. At 960 µs
+the warm entry is still hot. With 125 nodes the longer warm interpolant
+has zero upper hot duration for either bath under the coefficient guard.
+The return remains mesh dependent. This is a reachable heated trajectory
+in each discrete model. It does not establish reachability of a specific
+implicit root or convergence in space.
+
+表列最高温减 320 K，单位 K。64 节点、1250 微秒、325 K 暖浴期间，
+DOP853 与 Radau 均得超温约 1078.224 微秒。缩至 960 微秒时入暖浴仍热。
+125 节点长窗两种暖浴的插值超温时长上限在系数余量假设下均为零。
+再次超温仍依赖网格。各离散模型可由单面加热达到所列状态，未证明
+某个隐式根可达或空间收敛。
