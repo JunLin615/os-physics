@@ -1692,3 +1692,22 @@ suppresses the aggregate.
 停热和冷却后预测标准差为 45.10、67.86 mK，仅计参数传播的线性近似为
 45.09、67.82 mK。另案示值准确，所有工况的假定热浴温度共同偏移 ±0.5 K，
 末时刻误差分别为 +58.64、−78.01 mK。离散假设不保证高斯覆盖率，有未解项时不汇总。
+
+### One extra reading / 补测一次
+
+Run `python -m benchmarks.probe_designs` or save the full input and
+result via `python benchmarks/replay_instruments.py --case probe_designs --save ../probe-record`.
+For the final cold-bath prediction above, one independent 20 mK
+measurement after 4 s cooling on the light coupon at a known 310 K
+lead bath reduces local prediction uncertainty from 67.82 to 26.16 mK.
+Keeping the bath at 300 K and waiting 20 s instead gives 27.69 mK
+(light) or 33.63 mK (heavy). Repeating the original light run gives
+67.21 mK. The coupon and probe start at 300 K in every run. These
+are local design forecasts without future sensor noise or bath bias.
+No holdout observation enters the fit.
+
+对冷浴留出末值预测，若补测一次且独立标准差 20 mK，轻试块引线热浴设为
+310 K，停热后 4 秒读数，局部预测标准差从 67.82 降至 26.16 mK。
+保持 300 K 热浴、停热后 20 秒补测，轻重试块分别为 27.69 和 33.63 mK。
+原样重复轻试块仅降至 67.21 mK。探头与试块初温均为 300 K。未计未来
+示值噪声和热浴偏差，留出值未参与拟合。
