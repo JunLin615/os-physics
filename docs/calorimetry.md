@@ -792,3 +792,60 @@ parameter standard deviation is 0.3828 J for this test window.
 液体和壁体分别储热 1.986 和 3.871 J。独立温度方程交叉核对。采样从 1 Hz
 提高到 8 Hz，采样偏差由 −0.3785 降至 −0.00652 J，探头滞后仍为 −0.3653 J。
 验证段局部热学参数标准差 0.3828 J。无实测。
+
+### Shared errors after thermal refitting / 热学重辨识后的共同误差
+
+```sh
+python -m benchmarks.tank_joint | os-physics --analysis calorimetry - --fields mass_balance/tank/attempts/0/ledger/test/joint,mass_balance/tank/attempts/0/ledger/total/joint
+python -m benchmarks.tank_joint --refit
+```
+
+Set mass_balance.tank.wall.joint_uncertainty to true to obtain
+joint summaries for the final test and the whole window. Read
+the 3×3 matrices in order of raw log energy, meter-adjusted energy
+and modeled liquid export. The main log retains its original meter
+settings. The fitted meter and modeled liquid share gain and timing
+errors. Training probe errors also enter the measured log. Sum the
+flow, probe and wall covariance contributions once. A contrast such
+as adjusted minus export subtracts twice the cross covariance from
+the sum of variances. direction applies the same multiplier and
+deadband to each marginal standard deviation.
+
+The discharge fit acts through both the liquid response and the
+thermal parameters. With training residual Jacobians A in log thermal
+parameters and B in meter parameters, the local refit derivative is
+−pinv(A) B. Integrate the forward sensitivities including the negative
+slope of each time-shifted meter. Use the same meter coordinates for
+diagnostics and fit propagation. For each logged probe reading,
+integrate cp times flow times its interpolation weight, splitting at
+table crossings. Include the same reading when it enters the thermal
+fit. Assume independent calibrated outlet temperature samples with
+sigma_K, independent wall readings with wall_sigma_K and independent
+discharge errors as specified in the mass fit. Timing and gain errors
+are correlated through that fit. This is local Gauss–Newton propagation
+at fixed delay selection. Exclude uncertain inlets, initial states,
+table and model discrepancy. Compare scenarios individually.
+
+In the synthetic test window the liquid export standard deviation
+rises from 0.3828 J to 0.7804 J. Direct and refit flow contributions
+of 0.0538 and 0.6263 J combine to 0.6801 J. The meter-adjusted log
+and export have covariance +1.2043 J². Their difference has standard
+deviation 1.1733 J versus 1.9456 J if treated as independent. At
+two standard deviations the held-out model direction stays negative,
+but the full-window direction is unresolved. The --refit command
+perturbs each training mass by ±0.01 standard deviation and reruns
+all 16 fits. Compare with flow_covariance_J2. Entries agree within
+2e−6 J² on this example.
+
+启用 mass_balance.tank.wall.joint_uncertainty 后，在最终验证段和全窗
+分别给出原始量热、流量标定后量热及模型净输运的 3×3 协方差。流量拟合
+既直接影响输运，又改变热学再拟合。按同一组增益和时偏传播两条路径，
+对共用出口测温样本也保留日志积分和训练的交叉项。各测温样本假定独立，
+采用给定的探头和壁温标准差。限固定时延解附近的一阶近似，不含入口、
+初态、物性和模型偏差。
+
+合成验证段净输运标准差由 0.3828 增至 0.7804 J。流量直接作用与重拟合
+分别贡献 0.0538、0.6263 J，合计 0.6801 J。标定量热与模型净输运协方差
+为 +1.2043 J²。二者差值标准差为 1.1733 J，若当作独立则为 1.9456 J。
+取两倍标准差，验证段仍为负，全窗未定。--refit 对八个训练质量分别施加
+正负 0.01 倍标准差并完整重拟合，流量协方差逐项差小于 2e−6 J²。无实测。

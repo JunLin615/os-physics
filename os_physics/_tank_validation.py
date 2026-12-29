@@ -73,7 +73,7 @@ def validate(edges,feeds,streams,outlet,table,shifts,clocks,fit,reserve,test,rec
             rows.append(dict(index=index,**fit_wall(edges,streams,h_in,table,initial_K,fixed,bounds,
                                                      sigma_K,observations,train,test,rank_rtol,**wall)))
             if rows[-1]["status"]=="fitted":
-                rows[-1]["ledger"] = ledger(edges,streams,h_in,table,initial_K,fixed,recorded,t,
+                rows[-1]["ledger"] = ledger(edges,streams,h_in,table,initial_K,fixed,recorded,t,z,
                                              rows[-1],item,fit,test)
             continue
         def error(x):

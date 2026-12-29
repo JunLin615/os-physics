@@ -1,0 +1,74 @@
+"""Local shared sensor and fitted-meter errors in the stirred tank ledger."""
+import numpy as np
+from scipy.sparse import csr_matrix
+from ._calorimeter_covariance import _weights
+
+
+def _outlet(edges,t,z,streams,table,fixed,sigma):
+    """Integrate rate times cp times each probe interpolation basis."""
+    n = len(streams)
+    times = [s+offset for (s,_),offset in zip(streams,fixed[n:])]
+    cuts = [edges,*times,t]
+    for a,b,lo,hi in zip(t,t[1:],z,z[1:]):
+        if lo!=hi:
+            inside = table.t[(table.t>min(lo,hi)) & (table.t<max(lo,hi))]
+            cuts.append(a+(b-a)*(inside-lo)/(hi-lo))
+    grid = np.unique(np.concatenate(cuts))
+    grid = grid[(grid>=edges[0])&(grid<=edges[-1])]
+    # Each polynomial segment has degree at most three.
+    dt = np.diff(grid)
+    points = (grid[:-1,None]+dt[:,None]*np.array([.5-.5/np.sqrt(3),.5+.5/np.sqrt(3)])).ravel()
+    rate = sum(g*np.interp(points,s,y) for g,s,(_,y) in zip(fixed,times,streams))
+    cp = table.enthalpy.derivative()(np.interp(points,t,z))
+    gather = csr_matrix((np.repeat(dt/2,2)*rate*cp,np.arange(len(points)),
+                         2*np.searchsorted(grid,edges)),shape=(len(edges)-1,len(points)))
+    return gather@_weights(t,points,sigma)
+
+
+def propagate(edges,t,z,streams,fixed,table,item,gradient,influence,temperatures,direct_heat):
+    """Return a window summary using the same error coordinates for all outputs."""
+    inverse,valid,noise = influence
+    nominal = np.repeat([1.,0.],len(streams))
+    raw = _outlet(edges,t,z,streams,table,nominal,noise[1])
+    adjusted = _outlet(edges,t,z,streams,table,fixed,noise[1])
+    calibrated = np.asarray(item["energy_jacobian"])
+    mass = np.linalg.pinv(item["whitened_mass_jacobian"],rcond=0.)
+    # Refitting log thermal parameters absorbs some of the feed-rate error.
+    refit = -inverse@(temperatures/noise[None,:,None])[valid]
+    obs,channel = np.nonzero(valid)
+    samples = np.searchsorted(t,edges[1:])[obs[channel==1]]
+
+    def summarize(indices,totals,scale,band):
+        names = ["raw_log_J","meter_adjusted_J","exported_J"]
+        means = np.array([totals[k] for k in names])
+        jac = gradient[indices].sum(axis=0)
+        meter = calibrated[indices].sum(axis=0)
+        direct = direct_heat[indices].sum(axis=0)
+        indirect = jac@refit
+        observation = jac@inverse
+        # Shared temperature measurements enter log integration and fitting.
+        probe = np.zeros((3,len(t)))
+        probe[0] = np.asarray(raw[indices].sum(axis=0)).ravel()
+        probe[1] = np.asarray(adjusted[indices].sum(axis=0)).ravel()
+        probe[2,samples] = observation[channel==1]
+        wall = np.zeros((3,np.sum(channel==0)))
+        wall[2] = observation[channel==0]
+        flow = np.vstack([np.zeros_like(meter),meter,direct+indirect])@mass
+        covariance = probe@probe.T+wall@wall.T+flow@flow.T
+        std = np.sqrt(covariance.diagonal())
+        width = scale*std
+        direction = np.where(means-width>band,"positive",
+                             np.where(means+width< -band,"negative","unresolved"))
+        contrast = np.array([[1,0,-1],[0,1,-1]])
+        residual = contrast@covariance@contrast.T
+        return dict(order=names,covariance_J2=covariance.tolist(),std_J=std.tolist(),
+                    direction=direction.tolist(),flow_covariance_J2=(flow@flow.T).tolist(),
+                    probe_covariance_J2=(probe@probe.T).tolist(),
+                    wall_covariance_J2=(wall@wall.T).tolist(),
+                    raw_minus_export_std_J=float(np.sqrt(max(0,residual[0,0]))),
+                    adjusted_minus_export_std_J=float(np.sqrt(max(0,residual[1,1]))),
+                    direct_flow_std_J=float(np.linalg.norm(direct@mass)),
+                    refit_flow_std_J=float(np.linalg.norm(indirect@mass)),
+                    combined_flow_std_J=float(np.linalg.norm(flow[2])),
+                    export_flow_gradient=(direct+indirect).tolist())
+    return summarize
