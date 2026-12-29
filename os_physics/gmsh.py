@@ -222,7 +222,7 @@ def solid_case(mesh, materials, supports, pressure_Pa, source, order=1):
 
 
 def compare_patch(reference, rebuilt, patch, *, flux_W_m2=None, traction_Pa=None,
-                  tolerance_m=1e-10,
+                  quadratic=False, tolerance_m=1e-10,
                   coverage_tolerance=1e-10):
     """Compare coplanar outward footprints and transfer reference P1 loads."""
     from .overlap import solve
@@ -254,7 +254,7 @@ def compare_patch(reference, rebuilt, patch, *, flux_W_m2=None, traction_Pa=None
         traction_Pa = traction[old]
     overlap = solve(reference["frame"], a, b, flux_W_m2=flux_W_m2, traction_Pa=traction_Pa,
                     tolerance_m=tolerance_m, coverage_tolerance=coverage_tolerance,
-                    require_full=False)
+                    require_full=False, quadratic_b=quadratic)
     before, after = overlap["a"], overlap["b"]
     result = dict(frame=reference["frame"], patch=patch, common_m2=overlap["area_m2"],
                   plane_error_m=overlap["plane_error_m"], coverage_tolerance=coverage_tolerance,
@@ -280,6 +280,10 @@ def compare_patch(reference, rebuilt, patch, *, flux_W_m2=None, traction_Pa=None
                       uncovered_force_bound_N=before["uncovered_force_bound_N"],
                       uncovered_moment_Nm=(moment+before["moment_Nm"]).tolist(),
                       balance_N=overlap["balance_N"], balance_Nm=overlap["balance_Nm"])
+    if quadratic:
+        result.update(rebuilt_quadratic_loads_N=after["quadratic_loads_N"],
+                      rebuilt_midpoint_loads_N=[[new[pair].tolist(), load]
+                                                for pair, load in after["midpoint_loads_N"]])
     if flux_W_m2 is not None:
         result.update(reference_power_W=float(area @ flux_W_m2[ids].mean(axis=1)),
                       rebuilt_power_W=after["power_W"], uncovered_W=before["uncovered_W"],

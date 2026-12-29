@@ -56,7 +56,7 @@ def _quadratic_B(grad, bary):
 
 def _assemble(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
           loads_N=None, gravity_m_s2=(0,0,0), delta_K=None, tractions=(), order=1, alpha_laws=None,
-          section_data=None, stiffness_laws=None):
+          section_data=None, stiffness_laws=None, midpoint_loads_N=()):
     """Centroid stress in xx, yy, zz, xy, yz, zx order. DOFs xyz per node."""
     x = np.asarray(nodes_m, float)
     cells = np.asarray(tetrahedra)
@@ -86,6 +86,13 @@ def _assemble(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
                                if 3*a+j in locked and 3*b+j in locked]
         # Symmetric degree-two rule, equal volume weights.
         rule = .25 + (np.eye(4)-.25)/np.sqrt(5)
+    for pair, load in midpoint_loads_N:
+        value = np.asarray(load, float)
+        if (len(pair) != 2 or any(type(i) is not int for i in pair)
+                or tuple(sorted(pair)) not in edge_ids
+                or value.shape != (3,) or not np.isfinite(value).all()):
+            raise ValueError("midpoint_loads_N requires a quadratic edge and finite xyz force")
+        f[edge_ids[tuple(sorted(pair))]] += value
     if len(tractions):
         tips = {}
         for cell in cells:
@@ -296,7 +303,8 @@ def _expansion(params):
 
 def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
           loads_N=None, gravity_m_s2=(0,0,0), delta_K=None, tractions=(), order=1, foundations=(), prescribed_m=(),
-          traction_jump_count=0, force_sections=None, strain_gauges=None, rollers=(), stops=(), midpoint_axes=None, energy_audit=False):
+          traction_jump_count=0, force_sections=None, strain_gauges=None, rollers=(), stops=(), midpoint_axes=None, energy_audit=False,
+          midpoint_loads_N=()):
     """Centroid stress in xx, yy, zz, xy, yz, zx order. DOFs xyz per node."""
     if type(traction_jump_count) is not int or traction_jump_count < 0:
         raise ValueError("traction_jump_count requires a nonnegative integer")
@@ -318,7 +326,8 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
     section_data = dict(audit=energy_audit) if force_sections is not None or energy_audit else None
     x, K, f, free, records, edges = _assemble(
         nodes_m, tetrahedra, elastic, material_ids, list(imposed), frame,
-        loads_N, gravity_m_s2, delta_K, tractions, order, laws, section_data, stiffness_laws)
+        loads_N, gravity_m_s2, delta_K, tractions, order, laws, section_data, stiffness_laws,
+        midpoint_loads_N)
     if midpoint_axes is not None:
         if edges is None or not isinstance(midpoint_axes,list):
             raise ValueError("midpoint_axes requires a list on quadratic solids")

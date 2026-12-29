@@ -1492,3 +1492,33 @@ Quadratic traction work would require separate edge loads.
 外向面与按整网格节点排列的有符号瓦数，面外为零。已经按一次形函数积分，
 勿重复乘面积，时程倍率放在外层。按重建标签映射节点力供一次实体使用，
 二次位移另需边节点力。
+
+### Quadratic work on clipped faces / 裁剪面的二次虚功
+
+```sh
+python -m benchmarks.remesh_pad --order 2 --shift-m .005 | python -m os_physics - --fields structure/residual_N,structure/mid_reaction_N
+```
+
+Use gmsh.compare_patch with traction_Pa and quadratic=True.
+Scatter rebuilt_quadratic_loads_N by rebuilt_node_tags into loads_N.
+Use rebuilt_midpoint_loads_N directly as midpoint_loads_N in the same
+rebuilt solid. Each entry pairs two **zero-based model indices** with an
+xyz force in N. Repeated loads add. Do not also apply rebuilt_loads_N.
+Heat still uses P1. The lower level overlap option quadratic_b=True
+returns quadratic_loads_N and midpoint_loads_N local to surface B.
+
+At the corners and edge midpoints of each clipped triangle evaluate the
+six parent quadratic functions. Their restrictions are quadratic, so
+multiplying by the exact local loads of a linear traction integrates
+every cubic work term. On the shifted half pad the work against virtual
+x displacement y²/(1 m) is 0.00046875 J. This checks information beyond
+net force and moment. It assumes a planar geometry and straight edges.
+
+指定 quadratic=True 后把二次角点载荷按重建标签放入 loads_N，另将
+rebuilt_midpoint_loads_N 直接传给同一二次实体的 midpoint_loads_N。
+每项为两个从零计的模型节点下标与三向牛顿力，重复项相加。勿再加一次
+线性载荷。热场仍用一次形函数。底层 overlap 指定 quadratic_b=True 后，
+角点和边载荷下标均相对 B 面。裁剪子三角形的角点及边中点评价母面六个
+二次形函数，乘局部线性面力的精确节点力，积分三次虚功。半面算例沿 x
+给虚位移 y²/(1 米)，虚功 0.00046875 焦耳，另检验合力与力矩以外的信息。
+限直边平面。
