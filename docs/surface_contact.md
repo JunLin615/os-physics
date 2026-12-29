@@ -862,3 +862,27 @@ on each side, with all dissipation converted and fraction heat_to_a on A.
 两侧平均功率可分别接热网络。合成例第二点去程经过 0、1、2 段，两点相对
 行程分别为 20、22 mm 乘 ln(4/3)，回程先弹性卸载并反向加载共 1 mm。
 去回程耗散分别为 8.455826、7.705826 mJ，均未实测。
+
+#### Thermal replay / 分热复算
+
+```sh
+python benchmarks/sliding_heat.py
+python benchmarks/sliding_heat.py --emit | os-physics - --fields thermal/temperature_K
+```
+
+Optional `network` takes [nodal thermal inputs](thermal.md) in A then B
+material order. Sliding supplies elapsed times and interval-averaged extra
+power. Add other steady loads via power_W. The thermal clock starts at
+origin_s on the mechanical clock. Links stay attached to their nodes.
+No automatic cross-interface conductance, thermal feedback or change of
+conductance with stretch. Compare time subdivisions even for the exponential
+integrator because the sliding source moves within each interval.
+
+可选 network 按 A 后 B 材料点顺序设置热网络，power_W 给出额外恒载，
+时程与区间平均摩擦热自动生成，热时钟从机械时刻 origin_s 起算。
+导热连接固定，不自动跨界导热或随伸长变化，无温度反馈。合成绝热例每点
+0.01 J/K，每程 1、8、32、128 步的 B 末点折返温升分别为 103.715、
+106.687、106.848、106.860 mK。折返点 A 的两点共同多走 10 µm，
+128 步温升增加 0.463 mK，总耗散从 16.16165 增至 16.18754 mJ。
+单步热源平均误差超过此行程效应。指数法只精确传播分段恒定载荷，
+仍须细分移动热源时间，不据此给出实物控制公差。

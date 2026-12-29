@@ -45,3 +45,18 @@ class Sliding(unittest.TestCase):
         self.case["a_m"][1][1] = .014
         with self.assertRaisesRegex(ValueError, "cover"):
             solve(self.case)
+
+    def test_two_body_storage(self):
+        self.case["times_s"] = [5, 6, 8]
+        self.case["network"] = dict(power_W=[0]*6, initial_K=[300]*6,
+                                    capacity_J_K=[.01]*6, links=[[0, 1, .02], [3, 4, .01]])
+        r = solve(self.case)
+        self.assertEqual(r["thermal"]["origin_s"], 5)
+        self.assertEqual(r["thermal"]["times_s"], [0, 1, 3])
+        total = sum(row["dissipated_J"] for row in r["history"])
+        rise = np.array(r["thermal"]["temperature_K"])-300
+        self.assertAlmostEqual(.01*sum(rise[:2]), .3*total)
+        self.assertAlmostEqual(.01*sum(rise[2:]), .7*total)
+        self.case["network"]["times_s"] = [0, 1, 3]
+        with self.assertRaisesRegex(ValueError, "sliding supplies"):
+            solve(self.case)

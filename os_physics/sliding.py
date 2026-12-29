@@ -45,7 +45,7 @@ def _stroke(x, left, right, spring, stiffness, limit):
     return end, abs(plastic), work, share
 
 
-def solve(frame, source, times_s, a_m, b_m, stiffness_N_m, normal_N, friction, heat_to_a):
+def solve(frame, source, times_s, a_m, b_m, stiffness_N_m, normal_N, friction, heat_to_a, network=None):
     """Map prescribed axial material positions to nodal reactions and interval heat."""
     if not all(isinstance(v, str) and v.strip() for v in (frame, source)):
         raise ValueError("provide frame with axis and source")
@@ -108,4 +108,12 @@ def solve(frame, source, times_s, a_m, b_m, stiffness_N_m, normal_N, friction, h
                             dissipated_J=float(dissipated), heat_a_W=(heat_to_a*limit*slip/dt).tolist(),
                             heat_b_W=(heat/dt).tolist(),
                             imbalance_J=float(work_a.sum()+work_b.sum()-stored+old-dissipated)))
-    return dict(frame=frame, source=source, history=history)
+    result = dict(frame=frame, source=source, history=history)
+    if network is not None:
+        from .thermal import solve as balance
+        if not isinstance(network, dict) or {"times_s", "extra_power_W", "grid"} & network.keys():
+            raise ValueError("use a nodal network, sliding supplies time and interval loads")
+        loads = [row["heat_a_W"] + row["heat_b_W"] for row in history]
+        result["thermal"] = balance(**network, times_s=(t-t[0]).tolist(), extra_power_W=loads)
+        result["thermal"]["origin_s"] = float(t[0])
+    return result
