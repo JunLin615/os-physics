@@ -322,7 +322,7 @@ response and temperature on each clipped triangle. Divide by the response
 integral. Inspect area_m2, response_integral_m2, plane_error_m and effective
 centroid_m. Normalized weights apply at indices for temperature_K and
 history_K including time zero. These sensors are passive, with no thermal
-mass, contact resistance, motion or temporal filtering.
+mass, contact resistance or motion. Optional readout filtering is below.
 
 [Identification](identify.md) accepts thermometers/name/temperature_K
 or thermometers/name/history_K/i in kelvin and conductivity_W_mK/i
@@ -340,7 +340,7 @@ thermometers 按名称给出独立平面传感器网格、公共坐标系、非�
 response 和外表面三角形 faces，传感器绕向与外表面相反。全域须覆盖，
 重建时更新 faces 并保持测温位置不变。交集内积分线性响应乘温度，再按
 响应积分归一化，报告面积、有效质心、权重、末温及含初值的温度历史。
-未考虑探头热容、热阻、运动和时间滤波。上例三层网格的单角拟合残差接近零，
+未考虑探头热容、热阻和运动，时间滤波可选。上例三层网格的单角拟合残差接近零，
 仍将导热率高估 1.51%，对角留出低估 54.18 mK。仅位置留出，合成不确定度
 为独立的 5 mK，未实测。
 
@@ -781,3 +781,43 @@ thermal_straps 每个命名连接给两个不同节点 a、b 及正热导 conduc
 代表节点可改变分项，应看合计。仅表示节点划分，不能在空隙中直接切出实体截面。
 合成例两块实体与导热带各 10 K/W，在 320、290 K 下端口为 310、300 K，传热
 1 W。理想短接则为 1.5 W，两端均 305 K。
+
+## Thermometer readout / 温度计示值
+
+```sh
+python benchmarks/probe_window.py
+python benchmarks/probe_window.py --emit | os-physics - --fields fields/thermometers/slow/readout/windows/0/mean_K
+```
+
+Add a readout to any transient thermometer, or call
+`os_physics.thermometer.readout(times_s, history_K, **spec)` on an
+area-weighted temperature history. Use this spec for a passive indicator.
+
+```json
+{"source":"synthetic slow probe","tau_s":2,"windows_s":[[9.5,10],[10,10.5]]}
+```
+
+Surface history_K stays intact. readout.history_K solves τ dY/dt = T−Y
+exactly for linear interpolation between supplied surface samples, starting
+at T(0) unless initial_K is given. At zero tau_s use T directly and omit
+initial_K. Windows can overlap within the trace. Each mean_K integrates
+the continuous indicator, including partial steps. No probe heat loading
+or correction of unresolved temperature changes is implied.
+
+For a synthetic 310 K alarm on the 9.5–10 s mean, the bonded coupon
+at two cells per edge and 16 steps per phase gives 310.898 K ideal,
+310.742 K for 0.25 s and 309.437 K for 2 s. At three cells and 32
+steps the readings remain on the same sides. The fast probe's change
+between adjacent windows switches sign with refinement. Do not infer
+the direction of the surface trend from it.
+
+瞬态有限面积温度计可加上述 readout，也可单独输入面积加权温度历史。
+原始 history_K 保留，readout.history_K 对分段线性温度精确推进一阶示值，
+时间常数以秒计，初值默认跟随表面或以 initial_K 指定。零时间常数直接取
+表面值，省略初值。时间窗可重叠，须位于记录内。mean_K 对连续示值积分，
+包含不足整步的区段。探头不反作用于热场，不能恢复采样遗漏的变化。
+
+合成粘接试块以 9.5–10 s 均值 310 K 为示例告警线。每边两格、每段十六步，
+理想、0.25 s 和 2 s 探头分别为 310.898、310.742、309.437 K。
+三格三十二步时仍只有慢探头漏报。快探头相邻两窗的变化随加密翻转，
+不足以据此判断表面温度趋势。
