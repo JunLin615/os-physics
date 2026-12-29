@@ -43,7 +43,7 @@ def setup(samples, steps, grade=.9, far_offset_s=90.e-6):
     return model, patterns
 
 
-def system(model, patterns, modes):
+def system(model, patterns, modes, tap_groups=None):
     """Dimensionless time tau=1024t and coordinates 1024²u, including support motion."""
     structure = model["structure"]
     _, k, m, _, edges = _inertia_system(**dict(structure, fixed=[]), order=2)
@@ -59,6 +59,10 @@ def system(model, patterns, modes):
     mass, stiff, damp = m[block], (k+bed)[block], model["stiffness_s"]*k[block]
     weights = np.array(model["exposure"]["footprints"])
     ids = np.array(model["observe"])
+    if tap_groups is not None:
+        taps = np.zeros((*tap_groups.shape[:2], k.shape[0]))
+        taps[:, :, 2::3] = tap_groups
+        return project(mass, stiff, damp, load, taps[:, :, free], modes)
     taps = np.zeros((2, k.shape[0]))
     taps[:, 3*ids+2] = weights
     near, far = weights @ xyz[ids, 0]
@@ -79,6 +83,10 @@ def project(mass, stiff, damp, load, taps, modes):
     mat[n:2*n, n:2*n] = -inv @ (damp @ basis)/RATE
     mat[n:2*n, -6:-4] = inv @ load/RATE**2
     mat[-6:-4, -4:-2] = np.eye(2)
+    if taps.ndim == 3:
+        group = np.repeat(mat[None, :, :], len(taps), axis=0)
+        group[:, -2:, :n] = taps @ basis
+        return group
     mat[-2:, :n] = taps @ basis
     return mat
 

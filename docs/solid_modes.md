@@ -866,3 +866,48 @@ nonuniform axial grid.
 平动 −0.65673 nm、扭转 +0.04484 nm。根部加密时两项部分相消，末端加密
 影响较小。各段初始长度不同，仍无法判定真实误差或收敛性。均匀支座时
 按镜像对称，纯扭转在两居中面片的均值均为零，用非均匀轴向网格核对。
+
+### Far patch registration / 远面片定位误差
+
+```sh
+OPENBLAS_NUM_THREADS=1 python benchmarks/patch_registration.py
+OPENBLAS_NUM_THREADS=1 python benchmarks/patch_registration.py --far-mm 30 24 0 3 --modes 36
+```
+
+Keep the same P2 and 32-brick Q2 models, support and exposure times.
+Use --far-mm repeatedly for x length, y width, x offset and y offset in mm
+relative to the nominal (105,15) mm center. The near patch stays fixed.
+Keep all nine taps on the top face. Interpolate quadratic fields at the
+new points on each mesh. The fixed tensor weights describe a discrete
+array. No continuous-area integration or simulated sensor calibration.
+
+For each mesh sampling_change_rad holds the x baseline at 75 mm while
+resampling the far motion. Then baseline_change_rad updates that denominator
+to the actual projected x separation. With y offset this apparent angle
+also includes transverse motion. It cannot isolate rotation about y.
+mesh_rad compares P2 minus Q2 at matching geometry. In contrast,
+p2_minus_nominal_q2_rad deliberately compares mismatched patches to show
+possible cancellation.
+
+At 24 modes, reducing only length or width by 1 mm changes either reading
+by less than 0.0001 nrad. Shifting x by −1 mm changes P2 by −0.077 nrad
+from resampling and +1.735 nrad from the baseline. With width 29 mm,
+a +0.5 mm y shift changes P2 by −1.355 and Q2 by −1.436 nrad relative to
+nominal. At 36 modes the 24 mm wide patch shifted +3 mm in y gives
+P2 minus nominal Q2 of −0.156 nrad. Comparing both at the shifted
+geometry gives +8.461 nrad, versus +7.972 nrad at nominal geometry.
+A small difference at unmatched coordinates cannot establish convergence.
+All perturbations are synthetic.
+
+固定 P2、32 单元 Q2、支座与曝光时序。可重复给 --far-mm，依次为 x 长度、
+y 宽度、相对标称中心 (105,15) mm 的 x 和 y 偏移，单位 mm。近面片不变。
+远端 3 × 3 点全部须在顶面内，按两种二次形函数分别插值，采用固定离散
+权重。先按 75 mm 基线重采样，再按实际 x 间距修正分母。横向错位的
+表观角包含横向位置变化的影响，不能单独辨识绕 y 旋转。
+
+24 阶时仅缩短长度或宽度 1 mm，两种读数变化均小于 0.0001 nrad。
+x 偏 −1 mm 时 P2 重采样项 −0.077 nrad，基线项 +1.735 nrad。宽 29 mm
+且 y 偏 +0.5 mm 时，P2、Q2 相对标称变化 −1.355、−1.436 nrad。
+36 阶、宽 24 mm、y 偏 +3 mm 时，错位 P2 减标称 Q2 仅 −0.156 nrad。
+同一错位几何上的 P2 减 Q2 仍为 +8.461 nrad，标称几何上为 +7.972 nrad。
+合成偏移可抵消网格差异，未证实收敛或实测准确度。
