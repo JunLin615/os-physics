@@ -67,3 +67,25 @@ class RandomSupport(unittest.TestCase):
         self.spec["inputs"][0]["name"] = "right"
         with self.assertRaisesRegex(ValueError, "unique"):
             solve(self.case)
+
+    def test_nested_grids(self):
+        self.spec["frequencies_Hz"][1] = 9
+        self.spec["real_m2_Hz"][1][0][0] *= 2
+        result = solve(self.case)
+        self.spec["subdivisions"] = 4
+        refined = solve(self.case)
+        levels = refined["quadrature"]
+        self.assertEqual([level["samples"] for level in levels], [5, 9, 17])
+        np.testing.assert_allclose(levels[0]["linear_covariance_rad2"], result["linear_covariance_rad2"])
+        np.testing.assert_allclose(levels[2]["linear_covariance_rad2"], refined["linear_covariance_rad2"])
+        self.spec.pop("subdivisions")
+        for key in ("frequencies_Hz", "real_m2_Hz", "imag_m2_Hz"):
+            data = np.array(self.spec[key])
+            self.spec[key] = [item.tolist() for a, b in zip(data, data[1:])
+                              for item in (a, (a+b)/2)] + [data[-1].tolist()]
+        mid = solve(self.case)
+        np.testing.assert_allclose(levels[1]["linear_covariance_rad2"], mid["linear_covariance_rad2"])
+        for n in (True, 0, 3, -2, 1.5):
+            self.spec["subdivisions"] = n
+            with self.assertRaisesRegex(ValueError, "subdivisions"):
+                solve(self.case)

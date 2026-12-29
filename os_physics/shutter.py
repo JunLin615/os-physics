@@ -95,41 +95,62 @@ def _factor(s):
     return scale*modes*np.sqrt(np.maximum(values, 0))[:, None, :]
 
 
-def _density(frequencies_Hz, inputs, real_m2_Hz, imag_m2_Hz):
+def _density(frequencies_Hz, inputs, real_m2_Hz, imag_m2_Hz, subdivisions):
     hz = np.asarray(frequencies_Hz, float)
     if (hz.ndim != 1 or len(hz) < 2 or not np.isfinite(hz).all()
             or hz[0] < 0 or np.any(np.diff(hz) <= 0)):
         raise ValueError("use at least two increasing finite nonnegative frequencies_Hz")
     if not isinstance(inputs, list) or not inputs:
         raise ValueError("inputs must list channels in matrix order")
+    names = set()
+    for channel in inputs:
+        name = channel.get("name") if isinstance(channel, dict) else None
+        if not isinstance(name, str) or not name.strip() or name in names:
+            raise ValueError("provide unique nonempty channel names")
+        names.add(name)
     shape = (len(hz), len(inputs), len(inputs))
     s = (_array(real_m2_Hz, shape, "real_m2_Hz")
          + 1j*_array(imag_m2_Hz, shape, "imag_m2_Hz"))
     if hz[0] == 0 and s[0].imag.any():
         raise ValueError("zero frequency density must be real")
+    if type(subdivisions) is not int or subdivisions < 1 or subdivisions & (subdivisions-1):
+        raise ValueError("subdivisions must be an integer power of two starting at one")
+    if subdivisions > 1:
+        # Convex combinations preserve positive semidefiniteness. Interpolating
+        # eigenvectors instead would depend on arbitrary phase and mode order.
+        t = np.arange(subdivisions)/subdivisions
+        grid = hz[:-1, None] + np.diff(hz)[:, None]*t
+        hz = np.r_[grid.ravel(), hz[-1]]
+        if (np.diff(hz) <= 0).any():
+            raise ValueError("cannot resolve requested subdivisions in floating point")
+        a = t[:, None, None]
+        fine = s[:-1, None]*(1-a) + s[1:, None]*a
+        s = np.concatenate((fine.reshape(-1, *shape[1:]), s[-1:]))
+    return hz, _factor(s), _weights(hz)
+
+
+def _weights(hz):
     widths = np.diff(hz)/2
-    weights = np.r_[widths, 0]+np.r_[0, widths]
-    return hz, _factor(s), weights
+    return np.r_[widths, 0]+np.r_[0, widths]
 
 
-def _random(windows, baseline, *, frequencies_Hz, inputs, real_m2_Hz, imag_m2_Hz):
-    hz, factor, weights = _density(frequencies_Hz, inputs, real_m2_Hz, imag_m2_Hz)
+def _random(windows, baseline, *, frequencies_Hz, inputs, real_m2_Hz, imag_m2_Hz,
+            subdivisions=1):
+    hz, factor, weights = _density(frequencies_Hz, inputs, real_m2_Hz, imag_m2_Hz, subdivisions)
     coverage, gains = {}, []
     for channel in inputs:
         if not isinstance(channel, dict) or set(channel)-{"delay_s"} != {"name", "transfer"}:
             raise ValueError("each input requires name, transfer and optional delay_s")
         name = channel["name"]
-        if not isinstance(name, str) or not name.strip() or name in coverage:
-            raise ValueError("provide unique nonempty channel names")
         h, brackets = _sample(channel["transfer"], 5, hz, f"{name} transfer")
         delay = float(_array(channel.get("delay_s", 0.), (), "delay_s"))
         gains.append(h*np.exp(-2j*np.pi*hz[:, None]*delay))
         coverage[name] = dict(transfer_brackets_Hz=brackets, delay_s=delay)
     response = np.stack(gains, axis=2) @ factor
-    return _covariance(windows, baseline, hz, weights, response, coverage)
+    return _covariance(windows, baseline, hz, weights, response, coverage, subdivisions)
 
 
-def _covariance(windows, baseline, hz, weights, response, coverage):
+def _covariance(windows, baseline, hz, weights, response, coverage, subdivisions):
     if (windows.ndim != 2 or windows.shape[1] != 4 or not len(windows)
             or not np.isfinite(windows).all() or np.any(windows[:, 1::2] <= windows[:, ::2])):
         raise ValueError("finite windows_s require four columns with start < stop")
@@ -144,11 +165,29 @@ def _covariance(windows, baseline, hz, weights, response, coverage):
     density = (abs(filtered)**2).sum(axis=2)
     rows = [dict(window_s=window.tolist(), linear_rms_rad=float(np.sqrt(covariance[i, i])),
                  linear_psd_rad2_Hz=density[:, i].tolist()) for i, window in enumerate(windows)]
-    return dict(exposures=rows, linear_covariance_rad2=covariance.tolist(),
+    result = dict(exposures=rows, linear_covariance_rad2=covariance.tolist(),
                 cross_spectrum=dict(frequencies_Hz=hz.tolist(), coverage=coverage,
                                     probe_real_m2_Hz=probes.real.tolist(),
                                     probe_imag_m2_Hz=probes.imag.tolist(),
                                     weights_Hz=weights.tolist()))
+    if subdivisions > 1:
+        levels = []
+        stride = subdivisions
+        while stride:
+            grid = hz[::stride]
+            values = filtered[::stride]
+            cov = np.einsum("f,fik,fjk->ij", _weights(grid), values, values.conj()).real
+            rms = np.sqrt(np.diag(cov))
+            row = dict(subdivisions=subdivisions//stride, samples=len(grid),
+                       max_step_Hz=float(np.diff(grid).max()), linear_rms_rad=rms.tolist(),
+                       linear_covariance_rad2=cov.tolist())
+            if levels:
+                row["delta_rms_rad"] = (rms-levels[-1]["linear_rms_rad"]).tolist()
+                row["delta_covariance_rad2"] = (cov-levels[-1]["linear_covariance_rad2"]).tolist()
+            levels.append(row)
+            stride //= 2
+        result["quadrature"] = levels
+    return result
 
 
 def solve(*, frame, source, baseline_m, windows_s, near=None, far=None, spectrum=None,

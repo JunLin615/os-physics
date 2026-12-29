@@ -422,3 +422,51 @@ max_residual_N_m 是各频未加谱权重的最大平衡残差，单位 N/m。
 并检查逐频功率差。可选 exposure 用 +x 对齐的两测点及远端时差，否则
 可任选测点。合成弹簧例五点积分输入 10.0471 µW，同步均方根 6.22437 µrad，
 低频端点占主导，需复查频率与频带敏感性，未经实测。
+
+## Frequency refinement and band edges / 频率加密与频带边界
+
+```sh
+OPENBLAS_NUM_THREADS=1 python benchmarks/random_band.py
+python benchmarks/random_band.py --emit | os-physics - --fields quadrature/8
+```
+
+In either cross_spectrum set subdivisions to a power of two (default 1)
+per original interval. Interpolate the input density matrix linearly.
+support_drive solves at **each** frequency, whereas shutter interpolates
+tabulated gains. Both reapply delays at each frequency. The main result
+uses the finest grid. With exposures and subdivisions > 1, quadrature
+reports RMS and covariance at each doubling, including signed differences
+from the preceding grid. Interpolation cannot recover missing input peaks.
+Successive differences can change sign and give no error bound.
+
+The preceding synthetic 8–16 Hz example has a mode at 8.00554 Hz.
+For an independent frequency reference, write out the six-coordinate
+mass and stiffness matrices for z0,z1,z2,x3,y3,z3. Solve dense systems
+for the two independent random sources, integrate each shutter by the
+exponential primitive and use adaptive Gauss–Kronrod quadrature split
+at undamped modes. Spatial approximation stays fixed.
+
+| samples | synchronous RMS µrad | far +12 ms RMS µrad | cross covariance error µrad² |
+|---:|---:|---:|---:|
+| 5 | 6.22437 | 6.04813 | +34.90389 |
+| 129 | 1.47663 | 2.36850 | +0.12303 |
+| 257 | 1.41327 | 2.31932 | −0.05575 |
+| 1025 | 1.43157 | 2.33174 | −0.00343 |
+| adaptive | 1.43279 | 2.33247 | reference |
+
+The coarse grid reverses the ordering. Extending the same flat input
+densities to 4–16, 8–32 and 4–32 Hz gives synchronous adaptive RMS
+1.89680, 2.26252 and 2.58146 µrad respectively. Band choice still matters.
+No measurements or continuum validation.
+
+两种 cross_spectrum 均可给 subdivisions（默认 1，取 2 的整数次幂），
+对每个原始区间等分，线性插值输入互谱矩阵。support_drive 逐频求解，
+shutter 插值传递表，各自逐频施加时延。主结果取最细网格。加密且有曝光
+时 quadrature 给出每次倍增的均方根、协方差与相对上一级的有符号差。
+无法恢复输入漏峰，差值会变号，不能当作误差界。
+
+合成例第一阶在 8.00554 Hz。独立写出上述六坐标质量和刚度矩阵，稠密
+求解双独立源，用复指数原函数算曝光，在无阻尼模态处分段做自适应积分。
+表列 8–16 Hz 同步和远端晚 12 ms 的均方根、两窗协方差减参照。粗网格
+排序颠倒。同一平坦输入谱延伸到 4–16、8–32 和 4–32 Hz，同步参照变成
+1.89680、2.26252 和 2.58146 µrad。未核查空间误差，未经实测。
