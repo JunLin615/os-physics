@@ -33,7 +33,16 @@ def _bind(model, key):
         link = read(model, key[:-2])
         if isinstance(link, list) and len(link) == 3:
             return link, 2, "W/K"
+    if model["kind"] in ("thermal", "assembly") and model.get("times_s") is None:
+        if re.fullmatch(r"fixed_K/(0|[1-9][0-9]*)", key) and _number(read(model, key)):
+            return model["fixed_K"], key.split("/")[1], "K"
     if model["kind"] == "assembly":
+        if (model.get("times_s") is not None
+                and re.fullmatch(r"fixed_K/(0|[1-9][0-9]*)/[1-9][0-9]*", key)):
+            parent, sample = key.rsplit("/", 1)
+            values = read(model, parent)
+            if isinstance(values, list) and _number(read(model, key)):
+                return values, int(sample), "K"
         for prefix, unit in (
             ("capacity_J_m3K", "J/(m³ K)"),
             ("capacity_law/slope_J_m3K2", "J/(m³ K²)"),
@@ -209,7 +218,7 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
         targets = []
         for path, name in run["bindings"].items():
             obj, key, unit = _bind(model, path)
-            role = (unit if unit in ("W/K", "W/(m K)", "J/(m³ K)", "J/(m³ K²)", "W/(m K²)") else key, unit)
+            role = (unit if unit in ("K", "W/K", "W/(m K)", "J/(m³ K)", "J/(m³ K²)", "W/(m K²)") else key, unit)
             if name not in initial or roles.setdefault(name, role) != role:
                 raise ValueError(f"unknown parameter or inconsistent physical role for {name}")
             targets.append((obj, key, names.index(name)))
