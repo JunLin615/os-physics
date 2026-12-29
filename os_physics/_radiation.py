@@ -173,3 +173,64 @@ class Cavity:
                     emitted_W=emitted.tolist(), absorbed_W=absorbed.tolist(),
                     nodes=nodes.tolist(), nodal_outward_W=load[nodes].tolist(),
                     balance_W=float(load.sum()))
+
+
+def _subdivide(ids, n, size):
+    """Conforming barycentric surface grid. Shared edge keys use global node IDs."""
+    from scipy.sparse import csr_matrix
+
+    vertices = {}
+    faces = []
+    for tri in ids:
+        def vertex(i,j):
+            key = tuple(sorted((node,w) for node,w in zip(tri,(n-i-j,i,j)) if w))
+            return vertices.setdefault(key,len(vertices))
+
+        for i in range(n):
+            for j in range(n-i):
+                a,b,c = vertex(i,j),vertex(i+1,j),vertex(i,j+1)
+                faces.append([a,b,c])
+                if i+j+1 < n:
+                    faces.append([b,vertex(i+1,j+1),c])
+    rows,cols,data = zip(*((index,node,w/n) for key,index in vertices.items() for node,w in key))
+    return np.asarray(faces), csr_matrix((data,(rows,cols)),shape=(len(vertices),size))
+
+
+class RefinedCavity:
+    """Use the transpose of P1 interpolation for conservative load restriction."""
+
+    def __init__(self, x, patch, frame, faces, emissivity, subdivisions, **spec):
+        _, self.ids = patch(faces)
+        self.n = subdivisions
+        refined, self.P = _subdivide(self.ids,self.n,len(x))
+        self.subfaces_m = (self.P @ x)[refined]
+        eps = np.broadcast_to(np.asarray(emissivity,float),(len(faces),))
+        self.inner = Cavity(self.P @ x,lambda f: (None,f),frame,refined,
+                            np.repeat(eps,self.n**2),**spec)
+
+    def _sum(self, values):
+        return np.reshape(values,(len(self.ids),self.n**2)).sum(axis=1)
+
+    def evaluate(self, T, tangent):
+        load, watts, jac = self.inner.evaluate(self.P @ T,tangent)
+        return self.P.T @ load, self._sum(watts), self.P.T @ jac @ self.P if tangent else None
+
+    def report(self, T):
+        fine = self.inner.report(self.P @ T)
+        load = np.zeros(self.P.shape[0])
+        load[fine["nodes"]] = fine["nodal_outward_W"]
+        nodes = np.unique(self.ids)
+        power = (self.P.T @ load)[nodes]
+        totals = {key:self._sum(fine[key]).tolist() for key in ("emitted_W","absorbed_W","outward_W")}
+        return dict(source=fine["source"],geometry=fine["geometry"],nodes=nodes.tolist(),
+                    nodal_outward_W=power.tolist(), balance_W=float(power.sum()),
+                    subdivisions=self.n, subfaces_m=self.subfaces_m.tolist(),
+                    subface_outward_W=fine["outward_W"],**totals)
+
+
+def cavity(x, patch, frame, subdivisions=1, **spec):
+    if type(subdivisions) is not int or subdivisions < 1:
+        raise ValueError("use positive integer cavity subdivisions")
+    if subdivisions == 1:
+        return Cavity(x,patch,frame,**spec)
+    return RefinedCavity(x,patch,frame,subdivisions=subdivisions,**spec)

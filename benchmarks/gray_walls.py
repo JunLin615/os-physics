@@ -68,3 +68,9 @@ if __name__ == "__main__":
         print(json.dumps(dict(rays=2**rays if rays else 0, balance_W=r["balance_W"],
               max_face_error_W=max(abs(r["outward_W"]-(emission-absorption))),
               max_node_error_W=max(abs(r["nodal_outward_W"]-local)))))
+    for n in (1,2,3):
+        refined = model()
+        refined["cavities"][0]["subdivisions"] = n
+        r = solve(refined)["cavities"][0]
+        print(json.dumps(dict(subdivisions=n,face0_W=r["outward_W"][0],
+                              first_node_W=r["nodal_outward_W"][0],balance_W=r["balance_W"])))
