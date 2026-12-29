@@ -1195,3 +1195,34 @@ Synthetic example / 合成例：初始压入 5 µm，温升 1 K 松开 10 µm。
 三角形峰值 2f/(f+0.002) N，外部加热与摩擦共升温 1+0.1f²/(f+0.002) K。
 按线性插值开离条件，f 乘以上式等于 0.5，独立求根得 f≈0.47731236，
 耗散 0.475321 mJ。该值仍有时间离散误差，未实测。
+
+#### Continuous release check / 连续开离时刻核查
+
+```sh
+python benchmarks/sliding_feedback.py
+python benchmarks/sliding_feedback.py --emit 8 | os-physics - --fields thermal_feedback/status,thermal_feedback/replay/energy/total
+```
+
+For the synthetic actuator above, let θ denote the temperature rise in K.
+Up to yield θ = t, with t in s. The trial 1000 t N meets the limit
+F = 2 − 4 θ N at t = 2/1004 s. During slip the irreversible speed is
+0.001 + 4e−6 dθ/dt in m/s because the shear spring unloads. Integrate
+
+    dt/dθ = (0.01 − 4e−6 F)/(0.01 + 0.001 F)
+
+to θ = 0.5 K. Integrating F times the actuator velocity independently
+gives the heat since no shear energy remains. The reference opens at
+0.4559598873 s with 440.401127 µJ dissipated. Normal work remains external.
+
+| Steps/s 每秒步数 | Opening error (µs) 开离偏差 | Dissipation error (µJ) 耗散偏差 |
+| --- | --- | --- |
+| 1 | +21352.47 | +34.919574 |
+| 8 | +384.08 | +0.849596 |
+| 32 | +24.01 | +0.040734 |
+| 64 | +0.635 | +0.006866 |
+| 128 | +0.948 | +0.000812 |
+
+以上只针对该合成温控执行器。先按黏着升温求初滑，再由剪切弹簧卸载
+修正滑移速率，按热平衡积分至温升 0.5 K。以剪力对切向位移积分另核耗散。
+表中采样解减去连续参照，压入残差均小于 1e−14 m。开离误差未单调下降，
+不可仅凭耗散或反馈残差选择步长。No experimental validation.
