@@ -203,3 +203,37 @@ work_J 为等效基座载荷做功，dissipated_J 用步内平均速度计算阻
 imbalance_J 为扣除耗散、相对动能和应变能的差额。逐点检查力残差，另需减半
 步长核对峰值。三角脉冲算例的相对位移峰值随加密从 22.93 变为 24.84 nm。
 未加入高频数值耗散，稀疏消元仍可能有较大填充。
+
+## Independent support motion / 各支点独立运动
+
+```sh
+os-physics examples/support_drive.json --fields samples/2/input_W,samples/2/support_power_W,samples/2/imbalance_W
+python -m unittest discover -s tests -p test_support_drive.py
+```
+
+Use kind support_drive with the six solid_modes structure fields above.
+Each drive_Hz row has one peak complex displacement (prescribed_real_m,
+prescribed_imag_m) per fixed DOF in input order (3 × node + xyz offset).
+Zero means held still. Repeat frequencies for different phases. At zero
+frequency use real inputs for statics. With exp(+iωt), D=(1+iωb)K−ω²M,
+solve (Du)free=0 including the prescribed mass coupling. Reactions (Du)fixed
+act on the solid. Output absolute xyz displacement in observe node order.
+Each support component delivers mean power Re[conj(F)iωu]/2, possibly
+negative. imbalance_W subtracts bω²uᴴKu/2 from their sum. Only internal
+stiffness damping b (stiffness_s) is included. Use a stable linear mesh with
+at least one free DOF. Check spatial and frequency resolution near resonances.
+No contact switching or measured data.
+
+The synthetic example first rotates rigidly about −y, then moves all three
+supports along z at 10 Hz, then advances node 1 by 90°. The last case
+excites shear near 10.066 Hz. With s=1+iωb the apex x amplitude follows
+80000s(1−i)10⁻⁶/(80000s−20ω²) m from shear stiffness and consistent apex
+mass. Its magnitude is 78.10 µm. Net input is 187.72 µW.
+
+使用 support_drive 与上述实体结构字段。每行对应一个频率，以 fixed 自由度顺序
+给定位移峰值实部与虚部（米），零表示静止，同频可比较不同相位。静力用零频
+实数输入。按 observe 节点顺序输出绝对位移。反力为支点对实体的力，平均功率
+可负，净输入减内部刚度阻尼耗散得到 imbalance_W。保留质量耦合，至少保留一个
+自由分量且支承须稳定。合成例先绕负 y 刚转，再沿 z 同相激励，最后将节点 1
+提前 90°，接近剪切共振，顶点 x 振幅 78.10 µm，净输入 187.72 µW。共振附近另查
+频率间隔与网格，未模拟接触切换，未经实测。

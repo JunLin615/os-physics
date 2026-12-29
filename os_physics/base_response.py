@@ -47,6 +47,22 @@ def _drive(drive_Hz, base_m_s2):
     return frequencies, base
 
 
+def _harmonic_solution(operator, k, m, wi, frequency, force):
+    # Scale by the uncancelled diagonal, including at a resonance.
+    scale = 1/np.sqrt(k.diagonal() + wi*wi*m.diagonal())
+    d = diags(scale)
+    try:
+        lu = splu((d @ operator @ d).tocsc())
+    except RuntimeError as exc:
+        raise ValueError(f"singular response at {frequency} Hz, check damping") from exc
+    if np.min(abs(lu.U.diagonal())) <= len(scale)*np.finfo(float).eps:
+        raise ValueError(f"ill-conditioned response at {frequency} Hz, check resonance")
+    u = scale * lu.solve(scale*force)
+    if not np.isfinite(u).all():
+        raise ValueError(f"nonfinite response at {frequency} Hz")
+    return u
+
+
 def sparse_sweep(structure, source, drive_Hz, base_m_s2, mass_per_s, stiffness_s, observe):
     """Direct complex sparse sweep with only selected nodes retained."""
     a, b = _settings(source, mass_per_s, stiffness_s)
@@ -65,22 +81,10 @@ def sparse_sweep(structure, source, drive_Hz, base_m_s2, mass_per_s, stiffness_s
     errors = []
     for i, wi in enumerate(w):
         operator = (1 + 1j*wi*b)*k + (-wi*wi + 1j*wi*a)*m
-        # Scale by the uncancelled diagonal, including at a resonance.
-        scale = 1/np.sqrt(k.diagonal() + wi*wi*m.diagonal())
-        d = diags(scale)
-        try:
-            lu = splu((d @ operator @ d).tocsc())
-        except RuntimeError as exc:
-            raise ValueError(f"singular response at {frequencies[i]} Hz, check damping") from exc
-        if np.min(abs(lu.U.diagonal())) <= len(free)*np.finfo(float).eps:
-            raise ValueError(f"ill-conditioned response at {frequencies[i]} Hz, check resonance")
-        u = scale * lu.solve(scale*force)
-        if not np.isfinite(u).all():
-            raise ValueError(f"nonfinite response at {frequencies[i]} Hz")
+        u = _harmonic_solution(operator, k, m, wi, frequencies[i], force)
         displacement[free] = u
         selected[i] = displacement.reshape(n, 3)[ids]
         errors.append(float(np.max(abs(operator @ u - force))))
-        del lu
     return dict(frame=structure["frame"], source=source, mass_kg=total,
                 drive_Hz=frequencies.tolist(), base_m_s2=base.tolist(),
                 mass_per_s=float(a), stiffness_s=float(b), observe=ids.tolist(),
