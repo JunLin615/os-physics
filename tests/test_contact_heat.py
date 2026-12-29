@@ -28,3 +28,17 @@ class ContactHeat(unittest.TestCase):
         self.assertAlmostEqual(result["conductance_W_K"], .3969)
         self.assertLess(abs(result["integration_error_J"]), 1e-10)
         self.assertLess(result["max_error_K"], 1e-9)
+
+    def test_assembly_ledger(self):
+        from benchmarks.free_shoe import reference
+        from benchmarks.shoe_assembly import request
+        from os_physics import solve
+        model = request()
+        result = solve(model)
+        _, heat, temperature = reference(model["structure"], 8)
+        self.assertAlmostEqual(sum(row["bath_J"][0] for row in result["intervals"]), heat)
+        np.testing.assert_allclose(result["temperature_K"], temperature, rtol=0., atol=1e-9)
+        law = model["thermal_baths"][0]["h_W_m2K"]
+        law["signed_Pa"] = [-1.]*len(temperature)
+        with self.assertRaisesRegex(ValueError, "positive total"):
+            solve(model)

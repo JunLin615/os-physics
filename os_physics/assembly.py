@@ -132,6 +132,15 @@ def _bath(x, patch, count, faces, h_W_m2K, bath_K):
         raise ValueError("give positive h_W_m2K and positive bath_K constant or per interval")
     a, b, c = x[ids].transpose(1, 0, 2)
     areas = np.linalg.norm(np.cross(b-a, c-a), axis=1)/2
+    if isinstance(h_W_m2K, dict) and "signed_Pa" in h_W_m2K:
+        from .contact_heat import operator as clipped
+        if set(h_W_m2K)-{"background_W_m2K"} != {"signed_Pa", "slope_W_m2K_Pa"}:
+            raise ValueError("give signed_Pa, slope_W_m2K_Pa and optional background_W_m2K")
+        operator = clipped(x, ids, **h_W_m2K)
+        weights = np.asarray(operator.sum(axis=1)).ravel()
+        if not 0 < weights.sum() < np.inf:
+            raise ValueError("clipped bath needs positive total conductance")
+        return operator, weights, temp, float(areas.sum())
     if isinstance(h_W_m2K,dict):
         from ._stops import _integration
         depth = h_W_m2K.get("subdivisions",0)
