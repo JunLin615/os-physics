@@ -159,3 +159,69 @@ residual_rms_waves 同时扣除活塞和倾斜，勿再叠加刚体运动。未�
 截光或膜相位。编译的底层算例不含该后处理。合成例每件每边四格时一、
 二次结构给出 57.07、61.61 nm 残余均方根。对称连续解倾斜为零，但拟合
 的 y 梯度仍有 −10.39 和 −2.63 ppm，使用前须检查网格偏差。
+
+### Spring supports and mirror bias / 弹性支承与镜面偏差
+
+```sh
+python benchmarks/offset_mirror.py
+python benchmarks/offset_mirror.py --emit | os-physics - --fields anchors/heater/mirror
+python -m unittest discover -s tests -p test_offset_mirror.py
+```
+
+Use `"foundation":{"stiffness_N_m3":1e11}` on an exterior face anchor,
+or supply normal_N_m3 and tangent_N_m3 together inside foundation.
+Each triangle can receive one distributed linear spring to stationary
+ground. Use the returned anchor's foundation_index to read the zero-based
+entry in the solid's foundation_resultants. At parts level, mirror_axes
+(e.g. "yz") reflects the tetrahedral subdivision about each part's local
+midplanes. Use even counts along each selected axis in every part to
+keep bonded faces conforming. Optical mirrors are specified separately.
+
+合成例在 base 的 y−、y+ 外表面设置对地分布线性弹簧。每个三角形只能用一次，
+可用统一刚度或同时给法向、切向刚度（N/m³）。用锚点的 foundation_index
+从零索引结构结果 foundation_resultants。装配顶层 mirror_axes 指定每个零件
+以自身中面对称剖分的方向，各件对应方向须偶数格。光学镜面另由 mirrors 指定。
+
+In bench coordinates a 1 W rectangular heater (6 × 10 mm in yz) applies
+a 10 s pulse at x = 20 mm, followed by 10 s cooling. Retain the warm
+start, temperature-dependent heat capacity and conductivity, convection
+and radiation of the enthalpy example. Keep the full 10 × 10 mm mirror.
+Below are final y path gradient in ppm and residual RMS in nm for four
+bricks per part edge and quadratic displacement. Skew s multiplies base
+spring stiffness 10¹¹ N/m³ at y± by 1±s.
+
+| mirror_axes | y offset / mm | s | steps per phase | gradient / ppm | RMS / nm |
+|---|---:|---:|---:|---:|---:|
+| none | 0 | 0 | 4 | −2.071 | 63.03 |
+| yz | 0 | 0 | 4 | 0 | 69.68 |
+| yz | 1 | 0 | 4 | −10.426 | 69.40 |
+| yz | 1 | 0.1 | 4 | −10.805 | 69.40 |
+| yz | 1 | 0.1 | 8 | −8.701 | 64.78 |
+
+The step change exceeds the support effect. At eight steps, two bricks
+give −7.070 ppm. The last row's weighted triangular thermometer at
+switch-off gives 312.371, 312.479 and 312.586 K for y shifts −100, 0
+and +100 µm. This passive sensor cannot alter the mirror. Each case
+maps 1 W within roundoff with interval imbalance below 1 pJ.
+
+沿用温变热容、温变导热、暖启动、对流和辐射。在 bench 坐标 x=20 mm
+施加 6 × 10 mm 的矩形 1 W 热源，十秒后关断，再冷却十秒。全口径
+10 × 10 mm 不变。表中每件每边四格，二次位移，y± 支承刚度乘以
+1±s。末态光程 y 梯度的时间步变化大于支承差异，末行改为两格得
+−7.070 ppm。末行三角测温斑沿 y 移动 −100、0、+100 µm，关断时读数
+依次为 312.371、312.479、312.586 K，测温不反作用于镜面。各例完整
+映射 1 W，单步能量差小于 1 pJ。
+
+Independent control / 独立对照。For a free homogeneous coupon with
+T−300 = g x, g = 1000 K/m, α = 10⁻⁵/K, remove rigid modes at the origin,
+on x and on y as in free(). The displacement
+u = αg ((x²−y²−z²)/2, xy, xz) has symmetric gradient αgx I and zero
+stress. Thus path at x=L is αg(y²+z²−L²). Over [0,W]² each tangential
+slope is αgW and residual RMS is αgW²/√90. Quadratic elements recover
+100 ppm and 105.409 nm. This checks sign, displacement and aperture
+integration only. The nonlinear supported case has no certified error
+bound or experimental validation.
+
+均质自由件用原点及 x、y 轴上约束去刚体运动，上式应变正好抵消热应变。
+二次元恢复两个方向各 100 ppm 和残余 105.409 nm。该对照只检验符号、
+位移和口径积分，不能为非线性支承算例给出误差界。均未实测。
