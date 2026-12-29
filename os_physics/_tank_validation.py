@@ -36,7 +36,7 @@ def _history(edges, streams, h_in, table, initial_K, params):
     return np.array(out)
 
 
-def validate(edges,feeds,streams,outlet,table,shifts,clocks,fit,reserve,test,*,
+def validate(edges,feeds,streams,outlet,table,shifts,clocks,fit,reserve,test,recorded,*,
              source,inventory_bounds_kg,initial_K,sigma_K,rank_rtol=1e-8,wall=None):
     from .calorimetry import _channel
 
@@ -69,9 +69,12 @@ def validate(edges,feeds,streams,outlet,table,shifts,clocks,fit,reserve,test,*,
         item = fit["attempts"][index]
         fixed = np.r_[item["gains"],item["offsets_s"]]
         if wall is not None:
-            from ._tank_wall import fit_wall
+            from ._tank_wall import fit_wall, ledger
             rows.append(dict(index=index,**fit_wall(edges,streams,h_in,table,initial_K,fixed,bounds,
                                                      sigma_K,observations,train,test,rank_rtol,**wall)))
+            if rows[-1]["status"]=="fitted":
+                rows[-1]["ledger"] = ledger(edges,streams,h_in,table,initial_K,fixed,recorded,t,
+                                             rows[-1],item,fit,test)
             continue
         def error(x):
             return (_history(edges,streams,h_in,table,initial_K,np.r_[fixed,x])-observations)/sigma_K

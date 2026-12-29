@@ -739,3 +739,56 @@ dense 八个出口读数和 both 三个出口加五个壁温均恢复 8 g、6 J/
 与 0.4 s。假设测温标准差 0.02 K，加入壁温后最小奇异值由 1.19 升至
 2.08。验证段液温预测的最大参数标准差由 0.270 降至 0.169 K，探头预测却
 由 0.0585 升至 0.0680 K。训练读数总数相同，未比较设备成本，未实测。
+
+### Reconcile transport and storage / 输运与储热核账
+
+```sh
+python -m benchmarks.tank_wall both | os-physics --analysis calorimetry - --fields mass_balance/tank/attempts/0/ledger/test
+python -m benchmarks.tank_wall both --samples-per-s 8 | os-physics --analysis calorimetry - --fields mass_balance/tank/attempts/0/ledger/test
+PYTHONPATH=.:tests python -m unittest test_tank_ledger
+```
+
+Each successful wall fit has a ledger with interval values, test totals
+and full-window totals. Original CSV records stay intact. raw_log_J
+retains the input log integral, and meter_adjusted_J uses the same
+outlet temperatures with fitted feed gains and times. exported_J
+integrates the fitted **liquid** enthalpy. Positive means net export.
+Add liquid_storage_J and wall_storage_J to check the insulated system
+imbalance. wall_transfer_J integrates G (T − W) and should equal wall
+storage. Count that transfer only once.
+
+The following differences sum to raw_log_J minus exported_J.
+
+- meter_difference_J compares the input integral with meter adjustment.
+- probe_residual_J compares meter-adjusted observations with the model
+  probe sampled on the outlet log grid including the window boundaries.
+- sampling_J compares that interpolated probe with continuous response.
+- lag_J compares continuous probe and liquid enthalpy transport.
+
+raw_direction uses the search deadband alone. model_direction widens
+the modeled energy by the selected multiplier times local thermal
+parameter standard deviation. For totals, sum storage sensitivities
+before applying the covariance. This preserves shared fit errors.
+It excludes flow calibration uncertainty, model discrepancy and
+initial-condition uncertainty. Forward model agreement must be
+checked on independent data.
+
+On the four held-out seconds of the synthetic example the original
+integral is +15.873 J. Adjusting the meters gives −6.601 J, and the
+liquid model gives −5.857 J. Liquid and wall gain 1.986 and 3.871 J.
+An independent temperature integration checks both storage terms.
+Sampling at 8 Hz instead of 1 Hz changes sampling_J from −0.3785
+to −0.00652 J. The −0.3653 J response effect remains. Thermal
+parameter standard deviation is 0.3828 J for this test window.
+
+成功拟合的壁体模型另给 ledger，逐段、最终验证段及全窗分别统计。原 CSV
+与主量热读数不改。净带走为正。液温模型出口净输运加液体与壁体储热应为
+零。壁体吸热通量积分用于复核壁体储热，勿重复计入。原始量热减模型净输运
+分解为流量标定差、探头观测与模型采样差、采样插值差和探头动态差。原方向
+仅按门槛判断，模型方向另计局部热学参数标准差倍数，合计先加灵敏度再传播
+协方差。未计流量拟合、初态和模型误差。
+
+合成末四秒原始 +15.873 J，流量计修正后 −6.601 J，拟合液温给出 −5.857 J。
+液体和壁体分别储热 1.986 和 3.871 J。独立温度方程交叉核对。采样从 1 Hz
+提高到 8 Hz，采样偏差由 −0.3785 降至 −0.00652 J，探头滞后仍为 −0.3653 J。
+验证段局部热学参数标准差 0.3828 J。无实测。

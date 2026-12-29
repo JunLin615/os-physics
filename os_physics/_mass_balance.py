@@ -56,7 +56,7 @@ def check(edges, feeds, report, clocks, outlet_probe, table, shifts, *, outlet_r
             if tank is not None:
                 from ._tank_validation import validate
                 result["tank"] = validate(edges,feeds,streams,outlet_probe,table,shifts,clocks,
-                                          result["fit"],reserve,test,**tank)
+                                          result["fit"],reserve,test,report["coolant_J"],**tank)
     return result
 
 
