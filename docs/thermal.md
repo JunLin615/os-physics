@@ -405,3 +405,41 @@ Net removal is 1.26424 J.
 [Parallel and counterflow plate cooler · 顺流与逆流平板换热器](exchanger.md)
 
 [Calibrated coolant records · 流体量热记录](calorimetry.md)
+
+### Single-phase coolant enthalpy · 单相流体焓差与储热
+
+```sh
+os-physics examples/fluid_network.json --fields history_K,intervals
+```
+
+Use the same bounded `fluid` table as [calorimetry](calorimetry.md)
+and supply `mass_rate_kg_s` in place of `capacity_rate_W_K`. Each
+table-driven node belongs to exactly one stream. Independent streams
+may use constant heat capacity rates. Steady flow requires a positive
+scalar mass rate. For backward Euler, give a nonnegative scalar or
+one rate per interval, a positive `inventory_kg` per mixed volume and
+zero `capacity_J_K` there. Use separate nodes for walls. Inlet K may
+vary per interval. Exponential propagation is unavailable for this law.
+
+Integrating linear specific heat exactly gives H in J/kg. The stream
+removes ṁ[H(T)−H(upstream)] W and the volume stores m[H(T)−H(old)] J.
+The Jacobian uses cp at each endpoint. Passive contact bounds use the
+table minimum cp. Temperature must stay inside the table. Flow is
+prescribed at fixed pressure, with perfect local mixing, no phase change
+and no hydraulic work. The interval transport uses end temperatures,
+so time discretization still matters.
+
+使用与[量热](calorimetry.md)相同的有界比热表，以质量流率替代热容流率。
+每个变比热节点只属于一条流路，可与独立的定比热流路共存。稳态要求正流率。
+后向欧拉允许逐段给定非负流率和入口温度，每个混合腔指定正的存液质量，
+对应常热容填零，壁体另设节点。变比热不支持指数积分。按分段线性比热积分
+求焓，流动带走质量流率乘以上下游焓差，储热为存液质量乘以本步焓变。
+被动接触热容下界采用表中最小比热。限表内、定压、给定流量、单相完全混合，
+忽略泵功。区间输运采用步末温度，仍需检查步长误差。
+
+The synthetic example heats the first 1 g volume at 10.5 W during a
+one-second stop. H(310 K)−H(300 K) = 10500 J/kg. At restart with the
+heater on, the second 1 g volume gains 5.25 J and 5.25 J leaves the
+loop over one backward Euler step of 1 s.
+合成例停流一秒，首腔升至 310 K。持续加热，重启后按一秒步长复算，
+次腔储热与出口净带走热量各为 5.25 J。

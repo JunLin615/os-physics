@@ -3,6 +3,8 @@ from math import fsum
 
 import numpy as np
 
+from ._fluid import Fluid
+
 
 def _exchange(temperature, gain, force):
     """Boundary term in the integration by parts of T_j G_ij dN_i."""
@@ -21,7 +23,13 @@ def iterate(base, prescribed, gain, kn, network, tolerance, limit, replay):
     free = np.ones(trial.shape[1], bool)
     for node in network.get("fixed_K") or {}:
         free[int(node)] = False
-    capacity = np.array(network["capacity_J_K"])[free]
+    capacity = np.array(network["capacity_J_K"], float)
+    for stream in network.get("coolant_streams", ()):
+        if "fluid" in stream:
+            # Piecewise linear cp attains its minimum at a table knot.
+            minimum = min(Fluid(**stream["fluid"]).summary["cp_J_kgK"])
+            capacity[stream["nodes"]] = minimum*np.asarray(stream["inventory_kg"])
+    capacity = capacity[free]
     errors = []
     status = "iteration_limit"
     for _ in range(limit):
