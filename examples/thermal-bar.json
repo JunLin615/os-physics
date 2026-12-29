@@ -1,0 +1,13 @@
+{
+  "kind": "thermal",
+  "power_W": [0, 50],
+  "fixed_K": {"0": 300},
+  "bars": [{
+    "nodes": [0, 1],
+    "area_m2": 0.01,
+    "length_m": 0.1,
+    "temperature_K": [300, 310, 320, 330],
+    "k_W_mK": [10, 30, 30, 40],
+    "source": "synthetic piecewise-linear law"
+  }]
+}

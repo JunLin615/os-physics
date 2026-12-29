@@ -111,3 +111,25 @@ class PulseAndContact(unittest.TestCase):
         self.assertAlmostEqual(second["stored_J"], -4/3)
         with self.assertRaisesRegex(ValueError, "interval"):
             solve(**args, extra_power_W=[[1, 0]])
+
+
+class Conductivity(unittest.TestCase):
+    bar = dict(nodes=[0, 1], area_m2=.01, length_m=.1,
+               temperature_K=[300, 310, 320, 330],
+               k_W_mK=[10, 30, 30, 40], source="synthetic")
+
+    def test_integral(self):
+        # 0.1 * (10*20 + 10*30) W, midpoint evaluation would give 60 W.
+        r = solve(power_W=[0, 50], fixed_K={0: 300}, bars=[self.bar])
+        self.assertAlmostEqual(r["temperature_K"][1], 320)
+        self.assertAlmostEqual(r["link_W"][0], -50)
+        self.assertEqual(r["bar_sources"], ["synthetic"])
+
+    def test_range(self):
+        with self.assertRaisesRegex(ValueError, "range"):
+            solve(power_W=[0, 500], fixed_K={0: 300}, bars=[self.bar])
+        with self.assertRaisesRegex(ValueError, "range"):
+            solve(power_W=[0, 10], fixed_K={0: 299}, bars=[self.bar])
+        with self.assertRaisesRegex(ValueError, "increasing"):
+            solve(power_W=[0, 10], fixed_K={0: 300},
+                  bars=[dict(self.bar, temperature_K=[300, 305, 304, 310])])
