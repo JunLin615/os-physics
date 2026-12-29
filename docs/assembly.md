@@ -166,3 +166,52 @@ These are discrete sensitivities without measured properties or a sign bound.
 全部覆盖，映射功率 1.402383858 mW，平衡差绝对值小于 7e−16 W。等刚度下
 背带热漏减小时峰温更高，倾角绝对值反而更小。刚度效应取决于热路。
 仅为离散灵敏度，无实测参数和符号误差界。
+
+## Two supported faces / 双面支承
+
+```sh
+python benchmarks/bath_slab.py
+python benchmarks/bath_slab.py --emit 8 64 | os-physics - --fields structure/foundation_resultants,balance_W
+```
+
+Independent synthetic continuum check. A 1 mm cube, insulated on its sides,
+starts at 300 K. Both z faces see a step to 305 K with h=24000 W/(m² K).
+At t=0.1 s, half thickness L=0.5 mm, k=6 W/(m K), C=2.4 MJ/(m³ K),
+Bi=hL/k=2 and Fo=kt/(CL²)=1. With z measured from the midplane, expand
+(305−T)/5 in cos(μz/L). The boundary gives μ tan μ=Bi. Projecting the unit
+initial value gives weights 4 sin μ/(2μ+sin 2μ), decaying as exp(−μ²Fo).
+Use cos μ for either face and sin μ/μ for the volume mean. The first three
+roots reproduce the twelve-root reference to relative 1e−12 here.
+
+The faces rest on normal springs k₋=2e12 and k₊=5e12 N/m³ with no shear.
+At zero Poisson ratio, axial strain is σzz/E + αΔT independently of
+in-plane stresses. With no body force and free sides, the section-average
+axial stress is constant. Integrating gives mean compressive pressure
+p=2Lα〈ΔT〉/(2L/E+1/k₋+1/k₊) and mean z motions −p/k₋, +p/k₊.
+For E=70 GPa and α=20 ppm/K, face temperature is 304.123997 K, volume
+rise 3.489206 K and motions −48.848889 and +19.539555 nm. These are
+area averages, without a uniform local-stress assumption.
+
+Standard split, 2×2 in plane. Errors are computed minus reference.
+The script also mirrors all three axes. Thermal surface means follow
+from integrated bath powers. Refining time alone can expose a larger
+spatial error previously hidden by cancellation.
+
+| layers 层 | steps 步 | surface 表温 mK | volume 体均 mK | bottom 下表面 pm |
+|---:|---:|---:|---:|---:|
+|2|8|+10.57|+57.09|−799.2|
+|2|64|+79.62|+156.08|−2185.1|
+|4|64|+11.31|+22.50|−315.0|
+|8|64|−4.18|−6.47|+90.6|
+|8|256|+2.64|+5.28|−73.9|
+|16|256|−1.07|−1.67|+23.4|
+
+独立合成连续体对照。1 mm 立方体侧面绝热，初始 300 K，两端热浴阶跃至
+305 K。按上述材料常数和半厚度，0.1 s 时 Bi=2、Fo=1。以中面为原点对
+无量纲温差作余弦展开，由两侧换热条件求根，对初值投影后按指数衰减；
+取端点及体平均即得表温和平均温升。此时前三根与十二根参考相对差小于
+1e−12。泊松比为零，轴向应变与面内应力解耦，两端仅法向支承，无体力，
+各截面平均轴向应力相同，沿厚度积分得上式平均压力和两面平均位移。
+无需局部应力均匀。表中取面内 2×2、标准剖分，计算值减解析值，表温由
+热浴总功率反推。脚本也计算三轴镜像剖分。粗网格下时空偏差可能抵消，
+只加密时间后误差反增。无实测，不给局部应力或实际倾角误差界。
