@@ -109,7 +109,12 @@ def _source(method, counts, xyz, settings, depth, row, *, trace=None):
     return delta, np.vstack((base, shoe)), np.r_[background, extra]
 
 
-def _mechanical(target, field, settings, depth, *, trace=None):
+def reverse_layers(counts):
+    nx, ny, nz = counts
+    return np.arange((nx+1)*(ny+1)*(nz+1)).reshape(nz+1, -1)[::-1].ravel()
+
+
+def _mechanical(target, field, settings, depth, *, trace=None, reverse_z=False):
     if target == "Q2":
         fixture = Fixture(settings["plane"], settings["layers"], 12,
                           _frozen=(SLOPE, field), _prescribed=True)
@@ -117,6 +122,11 @@ def _mechanical(target, field, settings, depth, *, trace=None):
         return result["tilt_rad"]*1e9
     model = case(**settings)
     body = model["structure"]
+    if reverse_z:
+        # Reverse layer IDs and restore orientation. The z- face diagonal
+        # is unchanged, so stop triangles and physical anchors stay put.
+        ids = reverse_layers((10*settings["plane"], 2*settings["plane"], settings["layers"]))
+        body["tetrahedra"] = ids[body["tetrahedra"]][:, [1, 0, 2, 3]].tolist()
     body["stops"][-1]["subdivisions"] = depth
     material = body["materials"][0]
     if material.pop("curve_reference_K") != 300.:
