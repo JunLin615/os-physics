@@ -480,3 +480,26 @@ Omit the mapping for a single common error.
 合计可达 √2 秒。笛卡尔图最多存储段数乘 (panels + 1) 的 2 倍组数次方条边。
 显式分组时默认上限一百万条，可减少 panels 或调整 max_edges。不分组时
 所有测区共用误差。
+
+### Archive all installed analyses / 归档全部安装版分析
+
+```sh
+python -u benchmarks/replay_all.py --save ../analysis-records
+python -m os_physics.project ../analysis-records/thermal_slopes.json
+```
+
+Choose a new directory. Each successful analysis writes one complete
+project after the CLI fields match the API and the selected reading
+survives JSON replay. A failed run can leave a partial directory.
+Check the exit status. The three installed replay scripts first compare
+the Python package files imported outside the checkout with checkout
+sources and flag a dirty checkout in the revision. This check does not
+identify binary dependencies, verify a separate console wrapper or
+detect changes during a run. Keep the environment and tree fixed.
+Replaying the same implementation checks reproducibility only.
+
+请选择新目录。每项分析在命令行与 Python 完整场一致且指定读数通过
+JSON 回放后写出一个完整项目。失败可留下部分文件，请核对退出状态。
+三个安装版脚本先在检出目录外定位安装包，比对 Python 源文件，
+并在版本中标记未提交改动。此检查不核验二进制依赖、独立的命令行
+启动器或运行中发生的变动，请固定环境和工作树。同实现回放仅核对复现。

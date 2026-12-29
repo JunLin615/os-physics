@@ -1,4 +1,5 @@
 """Compare installed named CLI analyses with recorded API fields and replayed readings."""
+import argparse
 import json
 import os
 from pathlib import Path
@@ -7,8 +8,10 @@ import sys
 from tempfile import TemporaryDirectory
 
 if __package__:
+    from ._installed import revision_for
     from .replay_studies import ROOT, CASES
 else:
+    from _installed import revision_for
     from replay_studies import ROOT, CASES
 
 
@@ -54,15 +57,12 @@ def fixtures(generate):
     return models
 
 
-def check():
+def check(destination=None):
     env = dict(os.environ, OPENBLAS_NUM_THREADS="1")
     env.pop("PYTHONPATH", None)
     cli = Path(sys.executable).parent/("os-physics.exe" if os.name == "nt" else "os-physics")
-    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-    if subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT):
-        revision += "-dirty"
-
     with TemporaryDirectory() as tmp:
+        revision = revision_for(ROOT, tmp, env)
         def invoke(*args, data=None):
             raw = subprocess.check_output(args, input=json.dumps(data) if data is not None else None,
                                           cwd=tmp, env=env, text=True)
@@ -75,22 +75,30 @@ def check():
         advertised = invoke(cli, "--list-analyses")
         if set(advertised) != set(models):
             raise RuntimeError(f"check analysis coverage or installation: {set(advertised)^set(models)}")
+        if destination is not None:
+            destination = Path(destination).resolve()
+            destination.mkdir()
         script = """import json,sys
 from os_physics.project import record,replay
 case,method,revision,key,unit = json.load(sys.stdin)
 data=record(case, source='synthetic installed check', revision=revision, analysis=method,
             readings={key:dict(unit=unit,absolute=0)})
 report=replay(json.loads(json.dumps(data)))
-print(json.dumps([data['fields'],report],allow_nan=False))
+print(json.dumps([data,report],allow_nan=False))
 """
         for method, (case, key, unit) in models.items():
             fields = invoke(cli, "--analysis", method, "-", data=case)
-            saved, replay = invoke(sys.executable, "-c", script,
+            record, replay = invoke(sys.executable, "-c", script,
                                    data=[case,method,revision,key,unit])
-            if fields != saved or not replay["within"]:
+            if fields != record["fields"] or not replay["within"]:
                 raise RuntimeError(f"installed CLI/API or replay mismatch for {method}")
+            if destination is not None:
+                with (destination/(method+".json")).open("x", encoding="utf8") as f:
+                    json.dump(record, f, allow_nan=False)
             print(json.dumps(dict(method=method, revision=revision, readings=replay["readings"])))
 
 
 if __name__ == "__main__":
-    check()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--save", type=Path, help="new directory for successful project records")
+    check(parser.parse_args().save)

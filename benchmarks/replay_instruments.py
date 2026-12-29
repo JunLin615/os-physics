@@ -8,6 +8,12 @@ import sys
 from tempfile import TemporaryDirectory
 
 
+if __package__:
+    from ._installed import revision_for
+else:
+    from _installed import revision_for
+
+
 ROOT = Path(__file__).resolve().parents[1]
 TANK = "mass_balance/tank/attempts/0/ledger/total/"
 CASES = {
@@ -51,18 +57,11 @@ def check(destination, selected):
     env.pop("PYTHONPATH",None)
     python = sys.executable
     cli = Path(python).parent/("os-physics.exe" if os.name=="nt" else "os-physics")
-    revision = subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip()
-    if subprocess.check_output(["git","status","--porcelain"],cwd=ROOT):
-        revision += "-dirty"
     with TemporaryDirectory() as tmp:
+        revision = revision_for(ROOT, tmp, env)
         def invoke(*command, cwd=tmp, data=None):
             return subprocess.check_output(command,cwd=cwd,env=env,input=data,text=True)
 
-        package = Path(invoke(python,"-c","import os_physics; print(os_physics.__file__)").strip()).parent
-        def sources(folder):
-            return {p.name:p.read_bytes() for p in folder.glob("*.py")}
-        if sources(package) != sources(ROOT/"os_physics"):
-            raise RuntimeError("installed sources differ from checkout; reinstall with python -m pip install .")
         folder = Path(tmp)
         if destination is not None:
             folder = destination.resolve()
