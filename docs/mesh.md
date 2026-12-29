@@ -366,3 +366,30 @@ The observation node set can change under refinement even with full coverage.
 所选面真实边上。面积相同不保证观测节点相同。示例总热流为零，
 温度仍为 298.558 至 301.154 K。保存分析可复核两次注册、面载荷、
 约束覆盖、生成的装配输入及完整场。
+
+### Pulses on rebuilt panels / 重建面上的热脉冲
+
+```sh
+python benchmarks/import_loads.py --steps 1 | os-physics --analysis import_loads - --fields result/history_K,continuous/lumped,continuous/consistent
+```
+
+The optional pulse object supplies times_s starting at zero, capacity_J_m3K
+per rebuilt region and nonnegative power_scale per heated panel per interval.
+Initial and thermostat temperatures equal reference_K. Traction stays fixed.
+The assembly returns backward Euler temperatures and quasi-static mechanical
+snapshots at all knots. Set compare_capacity to true on small systems for
+two additional thermal histories. Dense generalized eigensolves use either
+the lumped capacity or cv·V·(I+11ᵀ)/20 on each linear tetrahedron **before**
+eliminating thermostat rows and columns. For each mode q′+λq=p, integrate
+constant p analytically, including the interval mean and the λ→0 limit.
+These thermal references do not replace the assembly's mechanical snapshots.
+A consistent capacity need not preserve positivity of a temperature rise.
+
+可选 pulse 给出从零开始的时间序列、各体组热容以及每个加热面的逐段
+非负功率倍率。初温和恒温面均为 reference_K，面力不变。装配解保留
+后向欧拉各时刻温场和准静态力学快照。小模型可开启 compare_capacity，
+另用稠密广义特征分解，分别按集中和一致热容解析推进各模态并求区间
+均温。先装配热容再消去定温自由度。一致热容不保证温升非负。合成例
+加热和停热各 0.1 秒。每段取 1、4、16 步，节点索引 1 的关断温升
+分别为 .092612、.095200、.095879 K。集中热容连续时间参考 .096109 K，
+一致热容 .284875 K。不能用缩步差替代热容离散或空间误差。

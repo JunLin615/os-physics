@@ -1,4 +1,5 @@
 """Generate a synthetic pad with reversed load and clamp diagonals."""
+import argparse
 import json
 from pathlib import Path
 
@@ -20,5 +21,17 @@ def request():
                 observe="joint", quadratic=True)
 
 
+def pulse(steps):
+    if type(steps) is not int or steps < 1:
+        raise ValueError("give positive steps per segment")
+    series = dict(times_s=[.1*i/steps for i in range(2*steps+1)],
+                  capacity_J_m3K=dict(pad=1e6), compare_capacity=True,
+                  power_scale=dict(joint=[1]*steps+[0]*steps))
+    return dict(request(), pulse=series)
+
+
 if __name__ == "__main__":
-    print(json.dumps(request(), allow_nan=False))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--steps", type=int)
+    args = parser.parse_args()
+    print(json.dumps(request() if args.steps is None else pulse(args.steps), allow_nan=False))
