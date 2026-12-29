@@ -578,3 +578,37 @@ changing contact partners or pressure variation.
 逐段积分，更新反力、锚点与耗散。slip_m 为累计路径在本步的增量，可超过
 锚点净移动量。分热仍需显式开启，取步平均功率。128 步时耗散偏差由
 −1.210 降至 −0.0208 µJ，仍有折线误差。不支持变压或配对改变。
+
+#### Elastic orbit · 弹性转向对照
+
+```sh
+python benchmarks/elastic_orbit.py
+python benchmarks/elastic_orbit.py --emit 8 | os-physics - --fields history/8/structure/displacement_m/0
+```
+
+Give only the central contact node free x,y motion. Four linear
+tetrahedra fill a pyramid with base vertices at ±L along x and y and
+apex at z=L, L=10 mm. The central shape gradients are (±1,±1,−1)/L.
+At ν=0 the cross terms cancel and the diagonal stiffnesses are each
+(E+2G) times volume 2L³/3 divided by L². For E=50 MPa this gives
+2/3 MN/m, equal to kt times the central weight 2L²/3. The friction
+limit at that node is 2 N. The two springs in series reach it at
+6 µm total deflection. The bulk takes half the elastic displacement.
+
+Double the circular stroke above in the xy plane. The central work
+alone is 2 N × 8 µm × 2π in the continuous solution. At 8 and 64
+intervals the ordinary endpoint solver gives 78.265 and 97.337 µJ.
+Exact polygon work from the condensed spring is 93.565 and 100.420 µJ.
+The maximum central displacement discrepancy against the polygon drops
+from 698 to 139 nm while force divided by bulk stiffness matches solved
+displacement within 2e−17 m. Force equilibrium can hide slip error.
+The synthetic free-node control omits heat and uses the default rule.
+
+合成四面体棱锥仅底面中心节点可沿 x、y 移动。底面顶点在两轴正负 L 处，
+高度 L=10 mm。中心形函数梯度为 (±1,±1,−1)/L。泊松比为零时交叉项
+抵消，实体切向刚度为 (E+2G) 乘总体积再除以 L²，与中心接触弹簧同为
+2/3 MN/m。中心摩擦上限 2 N，串联总弹性行程 6 µm，两者各半。将圆周
+运动转到 xy 面并加倍，中心耗散解析值 32π µJ。默认法 8→64 步时中心
+耗散 78.265→97.337 µJ，串联弹簧折线解析为 93.565→100.420 µJ。位移
+最大偏差 698→139 nm，力平衡换算误差低于 2e−17 m，仍不能保证滑移精度。
+本对照未启用热场。
