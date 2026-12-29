@@ -83,3 +83,45 @@ class RegistrationDesign(unittest.TestCase):
         self.assertLess(fine['expected_joint_coverage'], out['expected_joint_coverage'])
         with self.assertRaises(ValueError):
             budget(jac, shifts, p, calibration, reference, 0., .2)
+
+    def test_second_mesh_contrast_with_untouched_holdout(self):
+        from benchmarks.registration_transfer import compare
+        # Orthogonal training directions, then two mixtures at the new time.
+        columns = np.vstack((np.eye(6), [0., 0., 0., 1., 1., 1.], [1., 0., 0., 0., 0., 1.]))
+        step = .1
+        p = np.vstack((np.zeros(8), step*columns[:, :4].T, -step*columns[:, :4].T))
+        q2 = columns[:, 4]
+        q3 = p+q2+columns[:, 5]
+        injected = np.array([.3, -.4, .2, .45, 1., 1.25])
+        truth = columns @ injected
+
+        def solve(target):
+            return {r["model"]: r["solution"] for r in
+                    compare(p, q2, q3, target, injected[:4], step) if r["noise_nrad"] == .2}
+
+        rows = solve(truth)
+        np.testing.assert_allclose(rows["coarse"]["holdout_error_nrad"], [-1.25, -1.25])
+        for name in ("both", "both_q3_slopes"):
+            np.testing.assert_allclose(rows[name]["estimate"], injected)
+            np.testing.assert_allclose(rows[name]["holdout_error_nrad"], 0., atol=1.e-14)
+            self.assertAlmostEqual(rows[name]["prediction"]["expected_joint_coverage"], .95)
+        truth[6:] += [.2, -.3]
+        shifted = solve(truth)["both"]
+        np.testing.assert_allclose(shifted["estimate"], injected)
+        np.testing.assert_allclose(shifted["holdout_error_nrad"], [-.2, .3])
+        deficient = compare(p, q2, p+q2, truth, injected[:4], step)
+        for row in deficient:
+            if row["model"].startswith("both"):
+                self.assertEqual(row["rank"], 5)
+                self.assertIsNone(row["solution"])
+
+        # Q2(3) has a different translational sensitivity at the unseen time.
+        # Keeping the contrast columns fixed should isolate this one derivative.
+        q3[1, 6] += step
+        q3[5, 6] -= step
+        modified = solve(columns @ injected)
+        np.testing.assert_allclose(modified["both"]["holdout_error_nrad"], 0., atol=1.e-14)
+        for name in ("both", "fine"):
+            difference = (np.array(modified[name+"_q3_slopes"]["holdout_error_nrad"])
+                          - modified[name]["holdout_error_nrad"])
+            np.testing.assert_allclose(difference, [injected[0], 0.], atol=1.e-14)
