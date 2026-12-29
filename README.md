@@ -362,3 +362,28 @@ python -m benchmarks.base_drift --emit 3 --offset-s .001 | os-physics --analysis
 | Where does the warm branch turn? / 暖支在哪里折返？ | [Capacity and step duration · 热容与步长](docs/shoe_turn.md) · `python -m benchmarks.shoe_turn --divisions 1 2 3` |
 | How far apart can the two meter windows start? / 双表窗口起点相差多少会漏检？ | [Feasible skew · 可漏检时差](docs/tank_law.md#minimum-feasible-skew--最小可漏检时差) · `python -m benchmarks.tank_skew_limit --indices 0` |
 | Does weighting change reflected phase? / 面权重会改变反射相位吗？ | [Save a gauge exchange · 保存跨仓记录](docs/photonics.md#save-the-exchange--保存跨仓输入输出) · [Coherent average · 相干平均](docs/photonics.md#coherent-face-average--面上相干平均) |
+
+## Check the same reading under different assumptions / 同一读数的假设核对
+
+Install the checkout and set `OPENBLAS_NUM_THREADS=1`. In this synthetic
+example, a common clock with four independent rate intervals allows
+readings on both sides of 12 microstrain. Inspect the two actual clock
+schedules in `witnesses`. The reported interval covers the sampled
+interpolants. Compare the [analytic modal calculation](docs/base_drift.md)
+for a separate check on the same mesh.
+
+安装当前检出，设 `OPENBLAS_NUM_THREADS=1`。合成例中，共钟四段速率可分别
+变化，12 微应变两侧都有可行读数。查看 witnesses 中的两套具体时钟。
+区间覆盖插值历程，另见同网格的[解析模态对照](docs/base_drift.md)。
+
+```sh
+python -m benchmarks.base_piecewise --emit --delay-s .006 --cuts-s .02 .03 .05 | os-physics --analysis base_gauges - --fields pairs/diagonal/sampled/shared_segment_range
+python -m benchmarks.base_piecewise --delay-s .006 --cuts-s .02 .03 .05 --limit 12e-6
+```
+
+| Question / 问题 | Reproduce / 复算 |
+|---|---|
+| Do the diagonal and integration rule matter equally? / 剖分方向与积分深度影响一样大吗？ | [Tilt and stress variance · 倾角与应力方差](docs/fixture_transfer.md#reverse-only-the-mechanical-diagonal--仅反向力学剖分) |
+| Are the two warm solutions distinguishable? / 两个暖解还能分辨吗？ | [Near the turn · 折返附近](docs/shoe_turn.md) · `python -m benchmarks.shoe_split_turn --divisions 2` |
+| How slowly must a meter trigger to hide a pulse? / 触发间隔多长才会漏检？ | [Meter periods · 双表周期](docs/tank_law.md) · `python -m benchmarks.tank_cadence` |
+| Does a reflected phase remain defined? / 反射相位仍可确定吗？ | [Field uncertainty · 复场误差](docs/photonics.md#phase-uncertainty--相位不确定度) |
