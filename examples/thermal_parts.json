@@ -1,0 +1,20 @@
+{
+  "kind":"parts","source":"synthetic bonded thermal coupon","frame":"bench","tolerance_m":1e-10,
+  "parts":{
+    "base":{"origin_m":[0,0,0],"size_m":[0.01,0.01,0.01],"shape":[1,1,1],"material":"A"},
+    "tip":{"origin_m":[0.01,0,0],"size_m":[0.01,0.01,0.01],"shape":[1,1,1],"material":"B"}
+  },
+  "materials":{"A":{"E_Pa":1e9,"nu":0,"alpha_per_K":1e-5},"B":{"E_Pa":2e9,"nu":0,"alpha_per_K":2e-5}},
+  "bonds":[["base","x+","tip","x-"]],
+  "anchors":{
+    "support":{"part":"base","face":"x-","fixed_axes":[0,1,2],"expected_bounds_m":[[0,0,0],[0,0.01,0.01]]},
+    "heater":{"part":"tip","face":"x+"},
+    "junction":{"part":"tip","point_m":[0.01,0,0]}
+  },
+  "thermal":{
+    "conductivity_W_mK":{"B":5,"A":10},"reference_K":300,"fixed_K":{"support":300},
+    "illuminated":"heater","observe":"heater",
+    "absorption":{"frame":"bench","source":"synthetic","points_m":[[0.02,0.005,0.005]],
+                  "cell_edges_m":[[0,0,0.01],[0,0.01,0]],"power_W":[1],"total_W":1}
+  }
+}

@@ -32,3 +32,50 @@ class Parts(TestCase):
         self.case["parts"]["tip"]["origin_m"][0] = .009
         with self.assertRaisesRegex(ValueError,"overlap"):
             solve(self.case)
+
+
+class ThermalParts(TestCase):
+    def setUp(self):
+        self.case = json.loads((Path(__file__).parents[1]/"examples/thermal_parts.json").read_text())
+
+    def test_remesh(self):
+        for n in (1, 2, 3):
+            for spec in self.case["parts"].values():
+                spec["shape"] = [n, n, n]
+            result = solve(self.case)
+            anchors = result["anchors"]
+            self.assertAlmostEqual(anchors["heater"]["area_m2"], 1e-4)
+            self.assertEqual(len(anchors["heater"]["triangles"]), 2*n*n)
+            self.assertAlmostEqual(anchors["junction"]["mean_temperature_K"], 310)
+            self.assertAlmostEqual(anchors["heater"]["mean_temperature_K"], 330)
+            self.assertAlmostEqual(result["fields"]["balance_W"], 0)
+            self.assertEqual(solve(result["case"])["temperature_K"], result["fields"]["temperature_K"])
+
+    def test_exchange(self):
+        thermal = self.case["thermal"]
+        thermal["thermal_baths"] = {"heater":dict(h_W_m2K=50, bath_K=300)}
+        thermal["radiation"] = {"heater":dict(emissivity=.8, surroundings_K=300)}
+        out = solve(self.case)
+        t = out["anchors"]["heater"]["mean_temperature_K"]
+        self.assertAlmostEqual((t-300)/30 + 1e-4*(50*(t-300)+.8*5.670374419e-8*(t**4-300**4)), 1)
+
+    def test_conflicts(self):
+        self.case["anchors"]["edge"] = dict(part="base", face="y-")
+        self.case["thermal"]["fixed_K"]["edge"] = 310
+        with self.assertRaisesRegex(ValueError, "conflicting"):
+            solve(self.case)
+
+    def test_mistarget(self):
+        for changes, message in [(dict(observe="junction"), "exterior face"),
+                                 (dict(illuminated="missing"), "unknown thermal"),
+                                 (dict(conductivity_W_mK={"A":1}), "named materials")]:
+            with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, message):
+                solve(dict(self.case, thermal=dict(self.case["thermal"], **changes)))
+        self.case["parts"]["tip"]["size_m"][0] = .011
+        with self.assertRaises(ValueError):
+            solve(self.case)
+
+    def test_moved_support(self):
+        self.case["parts"]["base"].update(origin_m=[-.001, 0, 0], size_m=[.011, .01, .01])
+        with self.assertRaisesRegex(ValueError, "support differs from expected_bounds_m"):
+            solve(self.case)
