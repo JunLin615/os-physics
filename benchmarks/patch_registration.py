@@ -71,13 +71,13 @@ def responses(specs, grade=.9, modes=24):
     return centers, windows, p, q
 
 
-def hex_responses(model, specs, grade, modes, n):
+def hex_responses(model, specs, grade, modes, n, *, yz=None):
     """Evaluate the same physical taps on an independently sized Q2 grid."""
     coords = patches(model, specs)
     points, index = np.unique(coords.reshape(-1, 3), axis=0, return_inverse=True)
     index = index.reshape(len(specs), 18)
     weights = np.asarray(model["exposure"]["footprints"])[:, :18]
-    k, mass, bed, load, probe = hex_system(n, points, grade)
+    k, mass, bed, load, probe = hex_system(n, points, grade, yz=yz)
     taps = weights @ probe[2*len(points):].toarray()[index]
     return project(mass, k+bed, k*model["stiffness_s"], load, taps, modes)
 

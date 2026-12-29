@@ -37,14 +37,15 @@ def fixed_case(n, patch=False, band=(400., 600.), subdivisions=4):
     return case
 
 
-def hex_system(n, points, grade=.9, stiffness=9.e7, *, x_m=None):
+def hex_system(n, points, grade=.9, stiffness=9.e7, *, x_m=None, yz=None):
     """Assemble Q2 elastic, mass, bed, load and point operators."""
     if __package__:
         from .shutter_reference import sk, inertia, vertical, linear_elasticity, lame_parameters
     else:
         from shutter_reference import sk, inertia, vertical, linear_elasticity, lame_parameters
+    ny, nz = (n, n) if yz is None else yz
     axes = [np.linspace(0, length, count+1)
-            for length, count in zip((.12, .03, .02), (4*n, n, n))]
+            for length, count in zip((.12, .03, .02), (4*n, ny, nz))]
     if x_m is not None:
         x = np.asarray(x_m, float)
         if (x.ndim != 1 or len(x) < 2 or not np.isfinite(x).all() or
