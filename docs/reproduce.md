@@ -64,3 +64,32 @@ and `replay`. Keep private inputs and results outside public repositories.
 程序不会自动核实。路径使用斜线和零起始索引。复算仅比较指定标量，容差单位
 应与该标量一致。示例判据检验可重复性，不代表模型误差。退出码 0 表示通过，
 1 表示读数超差，2 表示输入错误。不会覆盖已有文件，私有工况请保存在仓库外。
+
+### Replay fitted parameters and dynamic studies · 标定与动态研究复核
+
+```sh
+python -m os_physics.project studies/support_noise.json --settings studies/record_identify.json --revision "$(git rev-parse HEAD)" --record support-record.json
+python -m os_physics.project support-record.json
+python benchmarks/replay_studies.py
+```
+
+An optional settings key analysis selects identify, calibrate, correlate,
+quality, base_sweep or base_history on the original study JSON. Use the
+same name with Python record. These records use os-physics/project-2
+and require the named analysis on replay. Older tools need updating to
+open them. Ordinary model records still read and write project-1.
+Retain both fit and holdout inputs in the record. Include rank alongside
+estimates to detect loss of identifiability, and choose non-null scalar
+readings with study-specific tolerances. Replaying a fit includes refitting.
+A changed data set belongs in a separate record.
+
+The last command uses a temporary directory and the installed package
+to check all six analyses against their dedicated module commands, then
+replays one scalar per study with exact equality in the same environment.
+Use a clean checkout and matching installation for revision attribution.
+
+设置文件可用 analysis 指定上述六类研究之一，输入沿用各自原始 JSON。
+此类记录用 project-2，旧工具需更新，普通模型继续使用 project-1。标定复核
+会重新拟合，记录同时保留训练及留出数据。建议将秩和估计值一起核对，选择
+非空标量并设置符合研究目的的容差。更换数据应另存新记录。最后一条命令在
+临时目录用已安装模块核对六种研究完整输出，再逐项复算各自一个标量。

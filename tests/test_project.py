@@ -27,3 +27,19 @@ class Project(TestCase):
         settings = loads((root/"studies/record.json").read_text())
         data = record(case,revision="test",**settings)
         self.assertTrue(replay(data)["within"])
+
+    def test_study_replay(self):
+        from pathlib import Path
+        root = Path(__file__).parents[1]/"studies"
+        case = loads((root/"support_noise.json").read_text())
+        settings = loads((root/"record_identify.json").read_text())
+        data = record(case, revision="test", **settings)
+        self.assertEqual(data["format"], "os-physics/project-2")
+        self.assertTrue(replay(data)["within"])
+        data["fields"]["rank"] = 1
+        self.assertFalse(replay(data)["within"])
+        for name in (None, "missing"):
+            with self.assertRaises(ValueError):
+                replay(dict(data, analysis=name))
+        with self.assertRaises(ValueError):
+            replay(dict(data, format="os-physics/project-1"))

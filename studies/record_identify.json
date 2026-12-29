@@ -1,0 +1,10 @@
+{
+  "source": "Synthetic correlated thermometer study for replay",
+  "analysis": "identify",
+  "readings": {
+    "estimates/0": {"absolute": 1e-6, "unit": "W/K"},
+    "estimates/1": {"absolute": 1e-6, "unit": "W/K"},
+    "rank": {"absolute": 0, "unit": "1"},
+    "holdout_chi_square": {"absolute": 1e-5, "unit": "1"}
+  }
+}

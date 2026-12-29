@@ -28,15 +28,30 @@ def _environment():
     return dict(python=platform.python_version(), numpy=version("numpy"), scipy=version("scipy"))
 
 
-def record(case, *, source, revision, readings):
+def _run(case, analysis):
+    if analysis is None:
+        return solve(case)
+    from . import base_response, calibrate, correlate, identify, quality
+    methods = {"identify": identify.solve, "calibrate": calibrate.solve,
+               "correlate": correlate.correlate, "quality": quality.compare,
+               "base_sweep": base_response.sweep, "base_history": base_response.history}
+    if analysis not in methods:
+        raise ValueError(f"unknown analysis, choose from {list(methods)}")
+    fields = methods[analysis](**case)
+    return loads(json.dumps(fields, allow_nan=False))
+
+
+def record(case, *, source, revision, readings, analysis=None):
     """Store caller-supplied provenance alongside inputs, fields and scalar tolerances."""
     if not all(isinstance(s,str) and s.strip() for s in (source,revision)) or not readings:
         raise ValueError("provide source, revision and reading tolerances")
     # Normalize JSON keys before solving, including fixed temperature node numbers.
     case = loads(json.dumps(case, allow_nan=False))
-    fields = solve(case)
+    fields = _run(case, analysis)
     data = dict(format="os-physics/project-1", case=case, fields=fields,
                 source=source, revision=revision, environment=_environment(), readings=readings)
+    if analysis is not None:
+        data.update(format="os-physics/project-2", analysis=analysis)
     _compare(data, fields)
     return data
 
@@ -59,10 +74,14 @@ def _compare(data, fields):
 
 def replay(data):
     """Rerun a saved case. Compare only selected outputs."""
-    if data["format"] != "os-physics/project-1":
+    analysis = data.get("analysis")
+    if data["format"] == "os-physics/project-2":
+        if not analysis:
+            raise ValueError("project-2 requires a named analysis")
+    elif data["format"] != "os-physics/project-1" or analysis is not None:
         raise ValueError("unsupported project format")
-    rows = _compare(data, solve(data["case"]))
-    return dict(readings=rows, within=all(row["within"] for row in rows.values()),
+    rows = _compare(data, _run(data["case"], analysis))
+    return dict(analysis=analysis, readings=rows, within=all(row["within"] for row in rows.values()),
                 source=data["source"], recorded_revision=data["revision"],
                 recorded_environment=data["environment"], environment=_environment())
 
@@ -91,7 +110,7 @@ def main():
             print(json.dumps(result, allow_nan=False))
             if not result["within"]:
                 raise SystemExit(1)
-    except (KeyError, TypeError, ValueError, IndexError, RuntimeError, OSError, AttributeError) as exc:
+    except (KeyError, TypeError, ValueError, IndexError, RuntimeError, OSError, ArithmeticError, AttributeError) as exc:
         parser.error(str(exc))
 
 
