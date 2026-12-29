@@ -1028,3 +1028,47 @@ These outcomes depend on the chosen excitation and bounds.
 −5.269 ± 1.292 J（联合标准差）。相同记录按绝热拟合得到 −4.613 ± 2.962 J。
 两倍标准差下从负变为未定。0.04 W/K 时漏掉热浴使壁热容触及上限，训练卡方
 172.94。结论依赖激励和给定边界，未实测。
+
+### Shared wall and bath fit / 多热浴联合辨识
+
+```sh
+python -m benchmarks.tank_baths | python -m os_physics.tank_baths
+```
+
+Call `os_physics.tank_baths.solve(**data)` with the generated schema.
+Repeat the same inlet temperatures and calibrated mass rates (one row per
+inlet, linear between knots), starting liquid, wall and probe at initial_K.
+Supply wall and probe readings at interval ends with independent known
+standard deviations sigma_K in that order. The five positive shared
+parameters are liquid inventory, wall heat capacity, liquid-wall conductance,
+probe time constant and wall-bath conductance. Bounds exclude insulation.
+Fit log parameters from the geometric midpoint. Training excludes the
+entire holdout. Each bath_shifts_K row adds corrections in training order
+followed by the holdout, with a full refit. Conditional log covariance
+uses the whitened tangent matrix in parameter_order. Rank counts singular
+values above rtol times the larger of unity and the leading value. A bound,
+deficient rank or optimizer failure leaves an unresolved candidate. No
+scenario probabilities, meter, initial state or fluid uncertainty are inferred.
+
+The independent temperature ODE supplies noiseless synthetic data with
+temperature-dependent specific heat. At 300 and 320 K the enthalpy solver
+recovers 6 J/K and 0.04 W/K. With assumed 0.02 K errors their local log
+standard deviations are 0.046 and 0.035. At 296 K the 16 s liquid export
+is −9.945 J and bath loss +8.844 J. Moving the training baths apart by
+0.2 K each yields chi-square 0.000234 for 64 readings, yet loss conductance
+falls to 0.03921 W/K and held-out export shifts by +0.111 J. This bias
+depends on the assumed temperature errors. The fit is local.
+
+每次试验给定相同的入口温度、逐入口分段线性质量流率和三节点共同初温。
+逐段末记录壁温与探头温度，sigma_K 按此顺序给出独立标准差。使用正数
+边界的几何中点起步，联合拟合液体质量、壁热容、液壁热导、探头时间常数和
+壁浴热导的对数，绝热情形不在范围内。bath_shifts_K 每行依次修正训练和
+整组留出浴温，逐行重拟合。留出数据不参与训练。条件对数协方差按
+parameter_order 排列。秩阈值为 rtol 乘以首奇异值和 1 中的大者。触界、
+缺秩或优化失败时只给候选解。不估计情形概率、流量、初态和物性误差。
+
+独立温度方程生成变比热无噪声合成记录。300 和 320 K 下焓法恢复
+6 J/K 和 0.04 W/K，假设 0.02 K 读数误差时局部对数标准差为 0.046、
+0.035。296 K 留出 16 秒净输运 −9.945 J、漏热 +8.844 J。训练浴温分别
+向外偏 0.2 K，64 项读数的训练卡方仅 0.000234，但热导降至 0.03921 W/K，
+留出净输运偏 +0.111 J。偏差取决于温标假设，未实测。
