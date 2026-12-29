@@ -37,7 +37,7 @@ def _history(edges, streams, h_in, table, initial_K, params):
 
 
 def validate(edges,feeds,streams,outlet,table,shifts,clocks,fit,reserve,test,recorded,*,
-             source,inventory_bounds_kg,initial_K,sigma_K,rank_rtol=1e-8,wall=None):
+             source,inventory_bounds_kg,initial_K,sigma_K,rank_rtol=1e-8,wall=None,initial_study=None):
     from .calorimetry import _channel
 
     bounds = np.asarray(inventory_bounds_kg,float)
@@ -64,17 +64,25 @@ def validate(edges,feeds,streams,outlet,table,shifts,clocks,fit,reserve,test,rec
     train = np.ones(len(observations),bool)
     train[[*reserve,*test]] = False
     h_in = table.enthalpy(inlet)
+    if initial_study is not None and not (wall and wall.get("joint_uncertainty")):
+        raise ValueError("initial_study requires wall.joint_uncertainty")
     rows = []
     for index in fit["validated"]["indices"]:
         item = fit["attempts"][index]
         fixed = np.r_[item["gains"],item["offsets_s"]]
         if wall is not None:
             from ._tank_wall import fit_wall, ledger
-            rows.append(dict(index=index,**fit_wall(edges,streams,h_in,table,initial_K,fixed,bounds,
-                                                     sigma_K,observations,train,test,rank_rtol,**wall)))
-            if rows[-1]["status"]=="fitted":
-                rows[-1]["ledger"] = ledger(edges,streams,h_in,table,initial_K,fixed,recorded,t,z,
-                                             rows[-1],item,fit,test)
+            def run(initial):
+                row = fit_wall(edges,streams,h_in,table,initial,fixed,bounds,
+                               sigma_K,observations,train,test,rank_rtol,**wall)
+                if row["status"]=="fitted":
+                    row["ledger"] = ledger(edges,streams,h_in,table,initial,fixed,recorded,t,z,
+                                           row,item,fit,test)
+                return row
+            rows.append(dict(index=index,**run(initial_K)))
+            if initial_study is not None:
+                from ._tank_uncertainty import initial_cases
+                rows[-1]["initial_study"] = initial_cases(run,table,initial_K,fit,**initial_study)
             continue
         def error(x):
             return (_history(edges,streams,h_in,table,initial_K,np.r_[fixed,x])-observations)/sigma_K

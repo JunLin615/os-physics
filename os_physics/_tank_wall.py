@@ -6,13 +6,16 @@ from scipy.optimize import least_squares
 
 def _history(edges, streams, h_in, table, initial_K, fixed, params, audit=None):
     m,c,g,tau = np.exp(params)
+    if np.isscalar(initial_K):
+        initial_K = (initial_K,)*3
+    liquid0,wall0,probe0 = initial_K
     n = len(streams)
     times = [t+d for (t,_),d in zip(streams,fixed[n:])]
     grid = np.unique(np.concatenate([edges]+[t[(t>edges[0])&(t<edges[-1])] for t in times]))
     if audit is not None:
         samples = audit["samples"]
         grid = np.union1d(grid,samples)
-        probe_trace = [initial_K]
+        probe_trace = [probe0]
     rates = np.column_stack([gain*np.interp(grid,t,y) for t,(_,y),gain in zip(times,streams,fixed)])
     source,flow = rates@h_in,rates.sum(axis=1)
     h_grid = table.enthalpy(table.t)
@@ -25,7 +28,7 @@ def _history(edges, streams, h_in, table, initial_K, fixed, params, audit=None):
         heat = np.sqrt(max(0,cp[j]**2+2*slope[j]*dh))
         return table.t[j]+2*dh/(cp[j]+heat),heat
 
-    state = np.r_[table.enthalpy(initial_K),initial_K,initial_K,np.zeros(12)]
+    state = np.r_[table.enthalpy(liquid0),wall0,probe0,np.zeros(12)]
     joint = audit is not None and audit.get("joint",False)
     if audit is not None:
         state = np.r_[state,0.,0.,0.]
@@ -86,11 +89,11 @@ def _history(edges, streams, h_in, table, initial_K, fixed, params, audit=None):
         sampled = np.add.reduceat(energy-.5*(source[1:]+source[:-1])*np.diff(grid),
                                   np.searchsorted(grid,edges)[:-1])
         exported,continuous,transfer = np.diff(np.vstack([np.zeros(3),rows[:,15:18]]),axis=0).T
-        liquid = m*np.diff(np.r_[table.enthalpy(initial_K),rows[:,0]])
-        wall = c*np.diff(np.r_[initial_K,rows[:,1]])
+        liquid = m*np.diff(np.r_[table.enthalpy(liquid0),rows[:,0]])
+        wall = c*np.diff(np.r_[wall0,rows[:,1]])
         cumulative = m*sensitivities[:,0]+c*sensitivities[:,1]
-        cumulative[:,0] += m*(rows[:,0]-table.enthalpy(initial_K))
-        cumulative[:,1] += c*(rows[:,1]-initial_K)
+        cumulative[:,0] += m*(rows[:,0]-table.enthalpy(liquid0))
+        cumulative[:,1] += c*(rows[:,1]-wall0)
         audit.update(exported_J=exported,continuous_probe_J=continuous,sampled_probe_J=sampled,
                      wall_transfer_J=transfer,liquid_storage_J=liquid,wall_storage_J=wall,
                      imbalance_J=exported+liquid+wall,

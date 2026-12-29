@@ -72,3 +72,60 @@ def propagate(edges,t,z,streams,fixed,table,item,gradient,influence,temperatures
                     combined_flow_std_J=float(np.linalg.norm(flow[2])),
                     export_flow_gradient=(direct+indirect).tolist())
     return summarize
+
+
+def initial_cases(run,table,nominal,fit,*,source,samples):
+    """Re-estimate all four wall parameters at each assumed initial state."""
+    if not isinstance(source,str) or not source.strip() or not isinstance(samples,list) or not samples:
+        raise ValueError("provide initial_study source and samples")
+    states = []
+    weights = []
+    fields = ("liquid_K","wall_K","probe_K")
+    for i,sample in enumerate(samples):
+        if not isinstance(sample,dict) or not sample.keys()<=set(fields)|{"probability"}:
+            raise ValueError(f"initial sample {i}: check initial temperature names")
+        p = sample.get("probability")
+        if type(p) not in (int,float) or not 0<p<=1:
+            raise ValueError(f"initial sample {i}: require positive probability")
+        state = tuple(sample.get(key,nominal) for key in fields)
+        if any(type(t) not in (int,float) or not table.t[0]<=t<=table.t[-1] for t in state):
+            raise ValueError(f"initial sample {i}: temperatures must lie inside fluid table")
+        states.append(state)
+        weights.append(p)
+    p = np.array(weights,float)
+    if abs(p.sum()-1)>1e-12:
+        raise ValueError("initial probabilities must sum to one")
+    p /= p.sum()
+    rows = []
+    for i,state in enumerate(states):
+        try:
+            result = run(state)
+        except (ValueError,RuntimeError) as exc:
+            raise ValueError(f"initial sample {i}: {exc}") from exc
+        row = dict(probability=float(p[i]),**dict(zip(fields,state)))
+        for name in ("status","chi_square","inventory_kg","capacity_J_K","conductance_W_K",
+                     "response_s","wall_test_rmse_K","probe_test_rmse_K"):
+            if name in result:
+                row[name] = result[name]
+        if result["status"]=="fitted":
+            row.update(test=result["ledger"]["test"],total=result["ledger"]["total"])
+        rows.append(row)
+    summary = dict(source=source,samples=rows)
+    if any(row["status"]!="fitted" for row in rows):
+        return dict(summary,status="incomplete_fits")
+    for key in ("test","total"):
+        names = rows[0][key]["joint"]["order"]
+        values = np.array([[row[key][name] for name in names] for row in rows])
+        mean = p@values
+        centered = values-mean
+        between = (centered.T*p)@centered
+        within = sum(w*np.array(row[key]["joint"]["covariance_J2"]) for w,row in zip(p,rows))
+        cov = within+between
+        std = np.sqrt(cov.diagonal())
+        width = fit["sigma_multiplier"]*std
+        band = fit["deadband_J"]
+        direction = np.where(mean-width>band,"positive",np.where(mean+width< -band,"negative","unresolved"))
+        summary[key] = dict(order=names,mean_J=mean.tolist(),initial_covariance_J2=between.tolist(),
+                            within_covariance_J2=within.tolist(),covariance_J2=cov.tolist(),
+                            std_J=std.tolist(),direction=direction.tolist())
+    return dict(summary,status="evaluated")

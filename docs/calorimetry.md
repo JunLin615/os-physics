@@ -849,3 +849,56 @@ all 16 fits. Compare with flow_covariance_J2. Entries agree within
 为 +1.2043 J²。二者差值标准差为 1.1733 J，若当作独立则为 1.9456 J。
 取两倍标准差，验证段仍为负，全窗未定。--refit 对八个训练质量分别施加
 正负 0.01 倍标准差并完整重拟合，流量协方差逐项差小于 2e−6 J²。无实测。
+
+### Which initial temperatures matter? / 哪些初温值得测量？
+
+```sh
+python -m benchmarks.tank_initial liquid | os-physics --analysis calorimetry - --fields mass_balance/tank/attempts/0/initial_study/test,mass_balance/tank/attempts/0/initial_study/total
+python -m benchmarks.tank_initial --verify
+python -m benchmarks.tank_initial --screen
+```
+
+With wall.joint_uncertainty enabled, supply initial_study under tank
+with source and samples. Each sample has positive probability, and
+optional liquid_K, wall_K and probe_K at the start. Omitted values
+default to initial_K. Keep all three in the table range. Probabilities
+sum to one. Each selected meter fit is held fixed across startup states.
+Refit the four thermal parameters on training observations, accounting
+for distinct initial wall storage and probe response. Combine mean
+conditional covariance with covariance of conditional means. No
+probability is inferred from residuals. Check chi_square and final
+probe errors before interpreting any scenario. A failed fit suppresses
+the combined result and retains the per-sample statuses.
+
+The synthetic screening compares full-window export. Independent
+0.02 K observation noise gives 0.419 J local standard deviation.
+Scaling the entire cp table by ±2% changes export by ±0.085 J in
+magnitude. Opposite 2% changes of its endpoints leave one fit unresolved
+and shift the other by −1.588 J, so this shape error is not bounded.
+Changing the common initial temperature by ±0.1 K changes export by
+as much as 2.153 J and gives large residuals. Separately applying
+±0.1 K to liquid, wall or probe gives respective spans of 1.882,
+1.381 and 0.0018 J. This comparison depends on assumed error sizes.
+
+With equiprobable liquid starts at 309.9 and 310.1 K the modeled
+held-out mean is −5.770 J with 0.960 J joint standard deviation.
+The full-window result is −4.405 ± 2.842 J (one standard deviation).
+At twice these deviations the test direction stays negative and the
+full-window sign is unresolved. The verification command integrates
+temperature and exported heat independently using each refitted
+parameter set and the prescribed synthetic rates.
+
+启用 wall.joint_uncertainty 后，在 tank 下给 initial_study 的来源和样本，
+各样本给正概率及可选的初始液温、壁温和探头温度。缺省取 initial_K，
+均在表内，概率合计为一。对每种初态用训练记录重新辨识四个热学参数，
+合并条件协方差均值与条件均值间协方差。不按残差改概率，先检查卡方和验证
+测温偏差。出现未解时保留各情形状态，停止汇总。
+
+合成全窗净热量对照中，独立 0.02 K 测温误差给出局部标准差 0.419 J。
+比热表整体 ±2% 变化影响约 0.085 J。两端反向变化 2% 时一例未解，另
+一例偏 −1.588 J，尚无法限定表形误差。共同初温 ±0.1 K 影响最大达
+2.153 J 且拟合残差较大。相同幅度分别改变液体、壁体、探头初温，两情形
+差值为 1.882、1.381 和 0.0018 J。排序依赖假设。仅液体 309.9、310.1 K
+等概率时，验证段 −5.770 J，联合标准差 0.960 J。全窗 −4.405 J，标准差
+2.842 J。两倍标准差下验证为负、全窗未定。--verify 另以温度方程和规定
+流量独立积分各情形热量。无实测。
