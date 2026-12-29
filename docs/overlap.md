@@ -132,3 +132,28 @@ monotonicity, uniqueness or continuum accuracy.
 残差过大均报未解。每浴采样 4→16 段，三网格交点分别为 5.005985→5.006077、
 5.059937→5.060482、5.271313→5.271639 微米。独立积分自选步长，这里只改变
 采样插值。在 4.9 至 5.6 微米间各得一个交点，未证单调、唯一或连续体精度。
+
+### Contact at different times / 接触时空错位
+
+Along with `area_history`, pass `b_history` with B's own `times_s` and
+`signed_pressure_Pa` rows. Both traces must cover the requested window.
+The result adds B, common, A-only, B-only and disagreement integrals
+in m² s over the common footprint. Merge temporal knots, split at vertex
+zeros and candidate edge intersections of the two moving zero lines, then
+integrate their common positive fraction. The disagreement estimate adds
+both individual quadrature estimates and twice the intersection estimate.
+Near-coincident boundaries can lose precision through subtraction.
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_mismatch`. Over the
+whole synthetic 100 mm² shoe at 0.25–0.75 s, 2×2×1 at 4 versus 16
+sampling intervals per bath changes integrated contact by +0.000288 mm² s.
+The symmetric difference is 0.001802 mm² s. Comparing the former with
+4×4×2 at 8 intervals gives 0.98238 mm² s, changing both mesh and sampling.
+
+可另给 b_history 的 times_s 和 signed_pressure_Pa，两侧各自时序须覆盖同一窗口。
+合并时间节点，按顶点过零及两条移动零线可能在边上相遇的时刻切分，再积分共同
+正压区。面积时间积单位为平方米秒，另报双方独有部分及对称差。对称差积分误差
+估计为两侧估计加两倍交集估计，近重合边界相减可能损失精度。上述合成整面
+100 平方毫米，0.25–0.75 秒，粗格每浴采样 4 与 16 段净差 +0.000288 平方毫米秒，
+对称差 0.001802 平方毫米秒。前者与 4×4×2 每浴 8 段相比为 0.98238 平方毫米秒，
+同时改变了网格和采样。
