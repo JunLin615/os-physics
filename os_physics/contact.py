@@ -1,0 +1,98 @@
+"""Quasi-static compliant point contacts for small planar frames."""
+
+import numpy as np
+
+from .frame import assemble, _array, _indices
+
+
+def _pair(size, node, normal, kn_N_m, kt_N_m, mu, other=None, gap_m=0, preload_N=0):
+    ids = _indices([node] if other is None else [node, other], size // 3, "contact nodes")
+    if len(ids) == 2 and ids[0] == ids[1]:
+        raise ValueError("contact nodes must be distinct")
+    nx, ny = _array(normal, (2,), "normal")
+    if not np.isclose(np.hypot(nx, ny), 1., rtol=1e-12, atol=0):
+        raise ValueError("normal must be a unit vector")
+    kn, kt, mu, gap, preload = _array(
+        [kn_N_m, kt_N_m, mu, gap_m, preload_N], (5,), "contact properties")
+    if min(kn, kt) <= 0 or min(mu, preload, gap) < 0:
+        raise ValueError("positive stiffness and nonnegative friction, preload and gap required")
+    basis = np.zeros((2, size))
+    for i, j in enumerate(ids):
+        basis[:, 3*j:3*j+2] = (-1)**i * np.array([[nx, ny], [ny, -nx]])
+    return basis, kn, kt, mu, gap - preload/kn
+
+
+def _evaluate(u, pairs, anchors, stiffness, force):
+    residual = stiffness @ u - force
+    tangent = stiffness.copy()
+    states = []
+    for (basis, kn, kt, mu, gap), anchor in zip(pairs, anchors):
+        n, t = basis
+        dn, dt = basis @ u
+        opening = gap + dn
+        normal = max(0., -kn * opening)
+        trial = kt * (anchor - dt)
+        shear = np.clip(trial, -mu * normal, mu * normal)
+        if not normal:
+            state = "open"
+            new_anchor = dt
+        else:
+            tangent += kn * np.outer(n, n)
+            if abs(trial) <= mu * normal:
+                state = "stick"
+                new_anchor = anchor
+                tangent += kt * np.outer(t, t)
+            else:
+                state = "slip"
+                new_anchor = dt + shear / kt
+                # Sliding traction also changes when the normal load changes.
+                tangent += mu * np.sign(trial) * kn * np.outer(t, n)
+        residual -= normal * n + shear * t
+        states.append(dict(state=state, normal_N=float(normal), tangent_N=float(shear),
+                           effective_gap_m=float(opening), anchor_m=float(new_anchor)))
+    return residual, tangent, states
+
+
+def solve(nodes_m, elements, fixed, contacts, load_steps, gravity_m_s2=(0, 0),
+          max_iterations=50, tolerance=1e-8):
+    """Solve ordered absolute load states by piecewise-linear Newton iterations."""
+    if not contacts or not load_steps:
+        raise ValueError("provide at least one contact and one load step")
+    if (type(max_iterations) is not int or max_iterations < 1
+            or not np.isfinite(tolerance) or tolerance <= 0):
+        raise ValueError("positive integer max_iterations and positive tolerance required")
+    K, _, base, free, _ = assemble(nodes_m, elements, fixed, gravity_m_s2=gravity_m_s2)
+    pairs = [_pair(base.size, **pair) for pair in contacts]
+    u = np.zeros_like(base)
+    anchors = np.zeros(len(pairs))
+    history = []
+    for step, loads in enumerate(load_steps):
+        force = base + _array(loads, (len(nodes_m), 3), "load step").ravel()
+        failure = (f"contact equilibrium unresolved at step {step}, "
+                   "refine load steps and check stiffness ratios or friction")
+        for iteration in range(max_iterations + 1):
+            res, jac, states = _evaluate(u, pairs, anchors, K, force)
+            error = np.max(np.abs(res[free]), initial=0.)
+            if error <= tolerance:
+                break
+            if iteration == max_iterations:
+                raise RuntimeError(failure)
+            try:
+                du = np.linalg.solve(jac[np.ix_(free, free)], -res[free])
+            except np.linalg.LinAlgError as exc:
+                raise RuntimeError(failure) from exc
+            for backtrack in range(20):
+                trial = u.copy()
+                trial[free] += du * 0.5**backtrack
+                candidate, _, _ = _evaluate(trial, pairs, anchors, K, force)
+                if np.max(np.abs(candidate[free])) < error:
+                    u = trial
+                    break
+            else:
+                raise RuntimeError(failure)
+        # Commit history only at equilibrium. Trial iterates are not loading events.
+        anchors = [s["anchor_m"] for s in states]
+        history.append(dict(displacement_m_rad=u.reshape(-1, 3).tolist(),
+                            reaction_N_Nm=res.reshape(-1, 3).tolist(),
+                            contacts=states, iterations=iteration, residual=float(error)))
+    return dict(history=history)
