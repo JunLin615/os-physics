@@ -1052,3 +1052,42 @@ In the synthetic example contact lasts one second in each step.
 剪力从零升至 0.5 N，2 mm 接触行程中两弹簧共伸长 1 mm，滑移
 1 mm，耗散 0.25 mJ。锚点停止后卸载再耗散 0.25 mJ，绝热网络共储热
 0.5 mJ。No measurements were used.
+
+#### Reciprocal pad compliance / 法切互易耦合
+
+```sh
+os-physics examples/sliding_coupled.json --fields history/0/normal_N,history/1/normal_N,history/2/normal_work_J,thermal/temperature_K
+```
+
+Optionally supply dimensionless shear_per_closure β per A point with
+closure_m. Positive β means that compression shifts the pad's zero-shear
+position toward +x. Restrict B to rigid translation during contact.
+Let c be positive compression, e the pad shear travel after subtracting
+irreversible slip, k the shear stiffness and kn the relaxed normal stiffness.
+Use the elastic potential
+
+    U = kn c²/2 + k (e − β c)²/2
+    F = k (e − β c),   N = kn c − β F
+    −μ kn c/(1 − μ β) ≤ F ≤ μ kn c/(1 + μ β).
+
+Both denominators must be positive. extension_m is F/k. Initially F = 0
+even for preload. With drive stiffness K the sticking increment of F is
+the relative command increment minus β Δc, divided by (1/k + 1/K).
+On each closed linear stroke, intersect the trial line with the moving
+bounds. After first yield follow the active bound. Integrate the products
+of linear shape and force functions exactly between node crossings.
+shear_transfer_J = −∫β F dc contributes to both the shear balance
+(imbalance_J) and normal_work_J. Count it once in total work. The normal
+storage component remains kn c²/2. Temperature does not change the law.
+
+逐点指定无量纲 shear_per_closure，正值表示压紧使零剪力位置沿 +x 移动。
+接触时 B 仅可刚性平移，要求 μ|β| < 1。以上势能对剪切和压入量的导数
+分别给出 F 与 N，A 的切向反力为 −F。初始剪力为零。法向功包含转入切向
+的功 shear_transfer_J，汇总时勿重复相加。闭合段按线性试算剪力与移动
+界限的交点确定滑移起点，换段后对形函数和力的乘积逐段精确积分。
+
+Synthetic check / 合成核对：β = 1，μ = 1/2，压紧 1 mm 后横移 3 mm。
+压入量不变而法向力从 2 N 降至 2/3 N。两侧极限剪力 −1 N 与 +1/3 N。
+横移与松夹耗散分别 5/9 和 2/9 mJ，松夹返还法向功 1/3 mJ。
+This is a local constitutive example without temperature feedback or
+measurement validation.
