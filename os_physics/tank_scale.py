@@ -193,6 +193,7 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
     heat = {k:(scale*audit[k]).tolist() for k in keys}
     grad = np.array([audit[k].sum(axis=0) for k in ("gradient","bath_gradient")])
     if heated:
+        heat["total_exported_J"] = sum(heat["exported_J"])
         grad[:,6] += [audit[k].sum() for k in keys[:2]]
         heat["heater_J"] = (power[-1]*dt).tolist()
     if efficiency_fit is not None or any("heater_efficiency" in r or "wall_share" in r for r in runs):
