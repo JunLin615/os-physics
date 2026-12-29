@@ -48,3 +48,42 @@ export standard deviation 0.133 J describe the assumed law only.
 (1−b²)。训练记录不变。从零编号，0、6、12、15 段均漏检，末段停热。
 加测第 5 段时总表和壁面表预测偏差为 +0.832 和 −0.19467 W，留出值始终
 不参训。秩 21/21 和净输运局部标准差 0.133 J 仅适用于假定规律。
+
+## Where to check next / 在哪里补测
+
+```sh
+python -m benchmarks.tank_design --budget 2 --tolerance-W 0.06
+python -m benchmarks.tank_design --budget 4 --total-only
+PYTHONPATH=.:tests python -m unittest test_tank_design
+```
+
+Use the 310 K synthetic bath above with **one contiguous change**. There
+are 28 distinct windows on powered intervals 0, 4, 5, 6, 10, 11, 12.
+Extending a window through intervening unpowered periods has no effect.
+Raise wall fraction by 0.05, with or without a 0.10 efficiency drop.
+For each of these 56 cases the independent temperature ODE gives
+`export_delta_J` (changed minus nominal over 16 s) and the balance residual
+for the change in stored, exported and lost energy less supplied heat.
+Meter deltas include gain. Identical baseline drift cancels.
+
+Keep checks 0, 6, 12, 15. Each additional check uses both meters in one
+powered interval. `--total-only` uses the total meter throughout. A change
+is missed if every absolute indication difference is at most the supplied
+tolerance in W. `missed` indexes `records` from zero. All designs are sorted
+by largest missed absolute export change (zero if none), then miss count,
+then interval indices. At 0.06 W the original pairs miss 12 cases (up to
+1.55094 J). Adding 4 and 10 or 4 and 11 leaves four (0.773119 J). Four
+extra pairs detect all 56, while total alone misses 28 (0.437917 J).
+This finite comparison assumes exact nominal predictions, no noise and
+no refitting. It gives no probability or bound for other changes.
+
+在上述 310 K 合成浴中假设一次连续变化。七个加热段形成 28 个不同窗口，
+停热期间延伸不影响输入。壁面份额上升 0.05，效率不变或下降 0.10。
+用独立温度积分求 56 种情形相对标称的 16 秒净输运变化和能量平衡残差。
+示值差含增益，共同零漂抵消。保留第 0、6、12、15 段，每补一段读取双表，
+`--total-only` 则全程只看总表。所有示值差绝对值均不超过给定瓦数即漏检。
+`missed` 是从零开始的记录索引。按最大漏检绝对输运变化、漏检数、段号升序
+列出全部方案。门槛 0.06 W 时原双表漏 12 种，最大 1.55094 J。补第 4、10
+或 4、11 段都剩四种，最大 0.773119 J。补四段双表均检出，仅总表仍漏
+28 种，最大 0.437917 J。标称值已知，无噪声，未重拟合，不能推断漏检概率
+或其他变化的误差上界。
