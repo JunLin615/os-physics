@@ -85,3 +85,24 @@ class FixturePatch(unittest.TestCase):
                           for x,w in zip(data["points_m"], data["area_weights_m2"]))
         self.assertEqual(len(rule(out)), 384)
         self.assertEqual(rule(out), rule(coarse))
+
+    def test_reflected_fixture(self):
+        original = case()["model"]["anchors"]
+        for axis, length in enumerate((.020, .008)):
+            req = case(reflect="xy"[axis], slope=0.)
+            anchors = req["model"]["anchors"]
+            for name, a in original.items():
+                b = anchors[name]
+                self.assertEqual(a.get("stop"), b.get("stop"))
+                self.assertEqual(a.get("fixed_axes"), b.get("fixed_axes"))
+                for key in ("point_m", "window_m"):
+                    if key in a:
+                        mapped = np.array(b[key], dtype=float)
+                        mapped[..., axis] = length-mapped[..., axis]
+                        np.testing.assert_allclose(np.sort(np.atleast_2d(mapped), axis=0),
+                                                   np.sort(np.atleast_2d(a[key]), axis=0), rtol=0., atol=1e-15)
+            out = run(req, "stop_patch")
+            self.assertAlmostEqual(out["heat_W"], .04)
+            self.assertAlmostEqual(out["result"]["fields"]["thermal_baths"][0]["heat_W"], .36)
+        with self.assertRaises(ValueError):
+            case(reflect="z")

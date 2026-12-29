@@ -13,7 +13,7 @@ else:
     from finite_fixture import case as fixture
 
 
-def case(local=True, gap_nm=17.23, slope=25000., bath_K=299., depth=1, layers=1, plane=1):
+def case(local=True, gap_nm=17.23, slope=25000., bath_K=299., depth=1, layers=1, plane=1, reflect=None):
     plate = fixture(gap_nm=gap_nm,layers=layers,plane=plane)
     info = plate["metadata"]
     body = plate["structure"]
@@ -37,6 +37,21 @@ def case(local=True, gap_nm=17.23, slope=25000., bath_K=299., depth=1, layers=1,
                  thermal=dict(conductivity_W_mK=dict(metal=100.),reference_K=300.,observe="top",
                               absorption=None,fixed_K=dict(top=300.1),
                               thermal_baths=dict(sink=dict(h_W_m2K=2500.,bath_K=bath_K))))
+    if reflect is not None:
+        # Mirror the isotropic physical problem on the same tetrahedral grid.
+        # Anchor names keep their original physical meaning in the readout.
+        if reflect not in ("x", "y"):
+            raise ValueError("reflect must be x or y")
+        axis = ("x", "y").index(reflect)
+        length = model["parts"]["plate"]["size_m"][axis]
+        for anchor in anchors.values():
+            if "point_m" in anchor:
+                xyz = anchor["point_m"]
+                xyz[axis] = length-xyz[axis]
+            if "window_m" in anchor:
+                lo, hi = anchor["window_m"]
+                lo[axis], hi[axis] = length-hi[axis], length-lo[axis]
+        model["source"] += f", reflected {reflect} coordinates with original probe names"
     area = info["patches"][-1]["area_m2"]
     request = dict(model=model,anchor="shoe",source="Synthetic matched slopes over full stop area",
                    bath_K=bath_K,background_W_m2K=2500.)
@@ -99,6 +114,7 @@ def scan(error_K, bath_K=299., **settings):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--reflect", choices=("x", "y"))
     parser.add_argument("--uniform", action="store_true")
     parser.add_argument("--gap-nm", type=float, default=17.23)
     parser.add_argument("--bath-K", type=float, default=299.)
