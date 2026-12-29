@@ -259,7 +259,9 @@ def _linear_work(previous, law, anchors, area, params):
     fraction = excess/(margin+excess)
     work = np.zeros_like(slip)
     work[active] = area[active]*slip[active]*(end + .5*fraction*(start-end))
-    return slip, work
+    duration = np.zeros_like(slip)
+    duration[active] = fraction
+    return slip, work, duration
 
 
 def _chord_slip(previous, law, anchors, params):
@@ -374,6 +376,7 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
         if thermal is not None:
             previous = temperature.copy()
             dt = times[step_id+1]-times[step_id] if timing else None
+        ramp = None
         trace = []
         heat = {}
         iterations = []
@@ -428,7 +431,8 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
                 nodal = area[:, None]*(law[0][:, None]*normals + law[1])
                 reaction = K @ u - force - B.T @ nodal.ravel()
             elif step_id and slip_rule == "linear":
-                slip, work = _linear_work((pressure, shear, opening), law, anchors, area, params)
+                slip, work, duration = _linear_work((pressure, shear, opening), law, anchors, area, params)
+                ramp = duration, pressure, law[0]
             else:
                 slip = np.where(law[3] == "slip", np.linalg.norm(law[4]-anchors, axis=1), 0.)
                 work = area*params[2]*law[0]*slip
@@ -471,7 +475,7 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
         if rail is not None:
             # Anchors belong to fixed material samples, independent of which
             # moving segment now receives the reaction and irreversible work.
-            transfer = rail.advance(shifts[0], rotation[0], nodal, slip, work)
+            transfer = rail.advance(shifts[0], rotation[0], nodal, slip, work, ramp)
             if friction_heat_to_faces is not None:
                 transfer["external_W"] = (external[0]*np.array(transfer["slip_work_J"])/dt).tolist()
             history[-1]["rail"] = transfer

@@ -706,7 +706,7 @@ reference xyz `origin_m` and strictly increasing scalar `nodes_m` in
 the structure frame. One preloaded patch with fixed contact nodes and
 parallel normals is required. Set absolute `support_m` along the axis
 from zero, with straight strokes between steps. Rotations and uncovered
-samples are rejected. Assume constant pressure, full transverse coverage
+samples are rejected. Assume constant pressure by default, full transverse coverage
 and identical properties along the strip. Only the rigid strip may have
 large travel. There is no deformable partner remeshing or rail temperature
 solve.
@@ -727,7 +727,7 @@ the patch for spatial resolution.
 
 顶层可选 `rail` 表示均质刚性长条，坐标为结构系中相对原点的轴向投影减导轨
 平移量。输入单位切向、三维原点、严格递增的一维节点坐标，逐步给出从零开始的
-绝对平移。仅单区恒压预紧、平行法向、接触节点固定、横向全覆盖。只允许导轨
+绝对平移。仅单区预紧，默认恒压、平行法向、接触节点固定、横向全覆盖。只允许导轨
 大行程，拒绝转动和越界。节点取右段，末端取左段，输出从零起的段号和跨段数。
 锚点跟随固定采样点，换段保留全局历史。反力按末位置分配到导轨节点，沿实际
 滑移区间逐段积分线性形函数，排除弹性加载与反向卸载。导轨耗散为分热前同一笔
@@ -741,3 +741,27 @@ from 4.5 to 0.5 µJ. Total dissipation is 3 × (0.011997 + 0.011994) =
 0.071973 J. Independent quadrature checks each nodal work on the first
 stroke. 短回退全部换段，无摩擦热，弹性储能由 4.5 降至 0.5 µJ。全程耗散
 0.071973 J，首程逐节点与独立数值求积核对。
+
+**Pressure ramps / 变压卸载**
+
+With `slip_rule="linear"` the second and later steps can also prescribe
+normal translation. Start at the reference preload with zero normal
+translation. Include a zero effective gap step when opening or closing.
+After yield, pressure varies linearly in time and slip rate is constant.
+Split the path at rail knots and integrate pressure times each hat function
+with two Gauss points. A falling pressure cap can cause slip even at fixed
+axial travel. Deposit that work at the stationary coordinate.
+
+In examples/rail.json set the linear rule and replace the three support
+vectors by [0,3e-6,0], [0.5e-6,0.009003,0], [1e-6,0.009003,0].
+During 9 mm travel the tangential force drops from 3 to 1.5 N.
+Tangential drive work is 20.25 mJ and shear storage falls by 3.375 µJ.
+The heat centroid travels 4/9 of that stroke relative to its starting
+coordinate. Final unloading at fixed axial position dissipates another
+1.125 µJ, of which 75% goes to the rail. Normal spring work is separate.
+
+线性规则允许从第二步起加入法向平移，首步保持初始预压，开闭需显式零有效
+间隙步。按屈服后的时间比例确定热源路径，在各段对压强与形函数之积做两点
+高斯积分。按上列三步替换示例位移，9 mm 行程切向输入功 20.25 mJ，切向
+储能下降 3.375 µJ，热源质心相对起点移动行程的 4/9。原位卸压释放剩余
+1.125 µJ，其中 75% 给导轨。法向弹簧功另计。
