@@ -995,3 +995,34 @@ Both methods use the same lumped storage and centroid coupling assumptions.
 或其补集的重心矩积分，隐式求导平衡方程，把应力热并入热容矩阵，再以 DOP853
 推进温度和热浴积分。两法均采用集中热容和形心耦合。两格十六步末态节点最大
 偏差仍为 0.144 K。表中仅分离此合成材料与几何的时间差，未证空间收敛。
+
+### Can a warm shoe close its own gap? / 暖浴能自行闭合间隙吗？
+
+```sh
+python benchmarks/shoe_branches.py --emit | os-physics --analysis stop_starts - --fields pairs
+python -m benchmarks.shoe_branches
+```
+
+Pass a local feedback parts or assembly `model` and distinct nonnegative
+`initial_Pa` guesses. Each trial resets the *iteration*, leaving physical
+initial conditions unchanged. Check `solved`, each trial and failed reasons
+before reading pairwise maximum nodal differences across the whole history.
+A missing pair is inconclusive. The run compares starts at the first step
+and continues each trajectory, without exhaustive branch enumeration.
+
+For the synthetic uniform bar with zero background and a 320 K bath,
+the continuous solution stays detached at 300 K. But the first implicit
+step admits additional roots. For rise x in K, the closed force is
+F = (0.4e−6 x − 2e−6)/(1/5e8 + 1/3.5e8) N. Solve
+2x = F [0.01 Δt (20−x) + 0.4e−6 (300+x/2)] with x > 5.
+The second term accounts for compressive stress heat. At Δt = 1 s,
+the extra roots are 306.0531 and 316.5307 K. The fixed-point trials
+miss the middle root even when seeded at its pressure because the
+reversible power guess starts at zero. At 0.25 s neither extra root
+exists. Converged warm trajectories here are time discretization artifacts.
+
+输入局部反馈装配或零件模型和不同非负压强初猜。仅重置首次迭代，物理初态不变，
+后续沿各自轨迹推进。先核对成功数和失败原因，再看全时程各节点最大温差；
+无配对不能推断唯一。零背景合成杆连续解保持脱开 300 K。按上式一秒隐式步
+另有 306.0531、316.5307 K 两根。即使用中间根压强初猜，可逆功率初猜为零，
+迭代仍漏过该根。四分之一秒步长两额外根消失。此处升温解来自时间离散。

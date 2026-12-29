@@ -31,10 +31,11 @@ def _environment():
 
 def _methods():
     from .study import compare
-    from . import stop_bath, stop_patch
+    from . import stop_bath, stop_patch, stop_starts
     from . import (base_response, calibrate, calorimetry, correlate, electrothermal, ensemble,
                    exchanger, identify, import_contact, modal_design, quality, sliding_study, window_survey)
     return {"stop_patch": stop_patch.solve, "stop_bath": stop_bath.solve, "variants": compare, "sparse_history": base_response.sparse_history, "sparse_sweep": base_response.sparse_sweep,
+               "stop_starts": stop_starts.compare,
                "electrothermal": electrothermal.solve,
                "exchanger": exchanger.solve,
                "calorimetry": calorimetry.solve,
