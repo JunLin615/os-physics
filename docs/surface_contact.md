@@ -169,7 +169,7 @@ python -m unittest discover -s tests -p test_nonmatching.py
 ```
 
 For a paired patch with nonmatching=true, faces and other contain outward
-triangles on independent grids. Both sides require complete coverage on
+triangles on independent grids. By default both sides require complete coverage on
 one common reference plane within 1e−10 m. Use separate patches for distinct
 planes. Keep gap_m for a uniform clearance offset. See [overlap](overlap.md)
 and the [thermal interface](assembly.md) for geometry checks. Default paired
@@ -192,7 +192,7 @@ density becomes 1000 W/(m² K) and 30 K drives 1 W. A separate 50 N
 tangential load test exercises opening and sliding and checks equilibrium
 and residual friction on unloading. It does not establish local accuracy.
 
-双体接触区设 nonmatching=true 时，两侧三角形均须外向，独立编号、共面且
+双体接触区设 nonmatching=true 时，两侧三角形均须外向，独立编号、共面且默认
 完整覆盖。每个裁剪子三角形采用三个内部积分点，sample_m 给出位置。用同一
 插值求两侧位移差与温差，再用转置分配反力和热量，摩擦历史固定在参考点。
 压强截断诊断先反推子三角形顶点的带符号压强。不同平面分区输入。示例两块
@@ -1226,3 +1226,28 @@ gives the heat since no shear energy remains. The reference opens at
 修正滑移速率，按热平衡积分至温升 0.5 K。以剪力对切向位移积分另核耗散。
 表中采样解减去连续参照，压入残差均小于 1e−14 m。开离误差未单调下降，
 不可仅凭耗散或反馈残差选择步长。No experimental validation.
+
+## Offset paired contact · 错位双体接触
+
+```sh
+python benchmarks/offset_contact.py | os-physics - --fields overlap,history/0/resultants/0/transfer
+```
+
+For nonmatching patches only, give the expected positive common area
+`overlap_m2` to accept partial coverage (relative tolerance 1e−9). Check
+both uncovered areas and per-face fractions. Only the intersection carries
+contact and interface heat, even for background conductance. For each such
+patch, `transfer.a` and `transfer.b` give contact loads in the respective
+`overlap` node order, sums and moments about the frame origin using undeformed
+nodes. The two balance vectors add the independently scattered loads or
+moments. Plane mismatch within tolerance can leave a small couple.
+The synthetic fixed slabs share 60 mm² centered at (10,7,5) mm. At 300 kPa
+and 30 K difference the first slab receives −18 N along x, moment
+(0,−0.09,0.126) N m and loses 5.4 W. Fixed pairing still requires small slip.
+
+仅非匹配面可用预期交叠面积 overlap_m2 明示允许局部覆盖，相对容差 1e−9。
+核对两侧未覆盖面积及逐面覆盖率，交集外无接触或背景传热。transfer 两侧
+节点力按 overlap 对应节点顺序排列，力矩相对参考构形坐标原点。分别从节点力
+求和核对平衡，平面偏差可能留下微小力偶。合成全固定例交集 60 mm²，形心
+(10,7,5) mm，300 kPa、温差 30 K 下首侧 x 向 −18 N，力矩 (0,−0.09,0.126)
+N m，向外传热 5.4 W。固定配对仍限小滑移。

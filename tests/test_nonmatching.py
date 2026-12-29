@@ -44,3 +44,42 @@ class Nonmatching(unittest.TestCase):
         reactions = np.array(loaded["structure"]["reaction_N"])
         np.testing.assert_allclose(reactions.sum(axis=0), [0,-50,0], atol=1e-7)
         self.assertGreater(unloaded["resultants"][0]["force_N"][1], 0.)
+
+    def test_offset(self):
+        from benchmarks.offset_contact import offset
+        case = offset()
+        out = solve(case)
+        report = out["overlap"]["0"]
+        step = out["history"][0]
+        transfer = step["resultants"][0]["transfer"]
+        for side, sign in [("a", -1), ("b", 1)]:
+            self.assertAlmostEqual(report[f"uncovered_{side}_m2"], 4e-5)
+            np.testing.assert_allclose(transfer[side]["force_N"], [18*sign, 0, 0], atol=1e-13)
+            np.testing.assert_allclose(transfer[side]["moment_Nm"], [0, .09*sign, -.126*sign], atol=1e-13)
+            reaction = np.array(step["structure"]["reaction_N"])[report[side]["nodes"]]
+            np.testing.assert_allclose(transfer[side]["loads_N"], -reaction, atol=1e-13)
+        self.assertAlmostEqual(sum(step["heat_out_W"]), 5.4)
+        case["patches"][0]["overlap_m2"] = .0001
+        with self.assertRaisesRegex(ValueError, "overlap_m2"):
+            solve(case)
+
+    def test_offset_slip_balance(self):
+        from benchmarks.offset_contact import offset
+        case = offset()
+        model = case["structure"]
+        model["fixed"] = [3*i+j for i, p in enumerate(model["nodes_m"])
+                          if p[0] != .01 for j in range(3)]
+        loads = np.zeros_like(model["nodes_m"])
+        loads[1, 1] = 40
+        case["steps"].append(dict(loads_N=loads.tolist()))
+        step = solve(case)["history"][-1]
+        transfer = step["resultants"][0]["transfer"]
+        self.assertIn("slip", step["state"])
+        np.testing.assert_allclose(transfer["balance_N"], 0, atol=1e-12)
+        np.testing.assert_allclose(transfer["balance_Nm"], 0, atol=1e-14)
+        x = np.array(model["nodes_m"])
+        for side, region in [("a", slice(8)), ("b", slice(8, None))]:
+            external = (np.array(step["structure"]["reaction_N"])+loads)[region]
+            np.testing.assert_allclose(transfer[side]["force_N"], -external.sum(axis=0), atol=1e-8)
+            np.testing.assert_allclose(transfer[side]["moment_Nm"],
+                                       -np.cross(x[region], external).sum(axis=0), atol=1e-10)
