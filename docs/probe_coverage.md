@@ -446,3 +446,28 @@ No unknown lag search or scenario probabilities are implied.
 联合分数近零，提前至第 2 秒或物理延迟半秒时分别为 77.42、217.20，
 三者训练分数均为零。第 2 和 3 秒各校零一次也通过，但样本 2 所在时期
 没有训练读数，只有样本 4 的留出绝对值有界。没有推断连续延迟或概率。
+
+## Wrong noise scale after reset / 校零后噪声失配
+
+```python
+import numpy as np
+from os_physics.probe_resets import noise_coverage
+print(noise_coverage(np.eye(4)*1e-4, np.diag([1,1,4,4])*1e-4, [2]))
+```
+
+For one correct, fixed trajectory and schedule, compare the assumed and
+actual Gaussian difference covariance (K²). Adjacent within-epoch
+contrasts remove arbitrary epoch offsets. The generalized eigenvalues
+weight independent squared standard normals in the full joint score.
+Here the second epoch's standard deviation doubles. Weights 1 and 4
+give 0.72024342 unconditional joint acceptance at nominal 0.95.
+This is neither conditional on passing training nor a union over models.
+The positive chi-square series brackets missing mass until tolerance or
+max_terms. Bounds cover truncation only. Check status for unresolved
+tails and schedules without contrasts.
+
+给定正确轨迹和整套校零时序，前两项输入分别是设定和实际的高斯温差协方差
+（K²）。期内相邻差分消去零位，广义特征值给出联合分数中各独立标准正态
+平方项的权重。第二期标准差加倍，权重为 1 和 4，标称 95% 的整组无条件
+通过率降至 72.024342%。不以训练通过为条件，也不合并候选。正项级数用
+剩余质量包围截断误差，未计浮点误差。达到项数上限可能未解，逐点校零无检验信息。

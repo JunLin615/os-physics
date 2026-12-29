@@ -215,3 +215,61 @@ def events(*, times_s, model_times_s, library_K, scenarios, training_K,
                        measured_difference_K=measured_difference_K, coverage=coverage)
         row.update(status="ok", sampled_K=np.asarray(sampled).tolist(), prediction=result)
     return dict(times_s=t.tolist(), scenarios=rows)
+
+
+def noise_coverage(covariance_K2, actual_K2, reset_schedule, *, coverage=.95,
+                   tolerance=1e-10, max_terms=2048):
+    """Joint acceptance probability for a correct trajectory and reset log.
+
+    A Gaussian covariance mismatch makes the joint contrast score a sum
+    of independent weighted chi squares. Expand its distribution into
+    positive chi-square terms and retain the unallocated probability.
+    """
+    from scipy.linalg import eigvalsh
+
+    assumed, actual = [np.asarray(x, float) for x in (covariance_K2, actual_K2)]
+    if (assumed.ndim != 2 or not len(assumed) or assumed.shape != actual.shape
+            or assumed.shape[0] != assumed.shape[1]):
+        raise ValueError("matching square covariance matrices required")
+    for matrix in (assumed, actual):
+        if not np.isfinite(matrix).all() or not np.allclose(matrix, matrix.T, atol=0, rtol=1e-12):
+            raise ValueError("finite symmetric covariance required")
+        try:
+            np.linalg.cholesky(matrix)
+        except np.linalg.LinAlgError as error:
+            raise ValueError("positive definite covariance required") from error
+    n = len(actual)
+    if (not 0 < coverage < 1 or not 0 < tolerance < 1 or type(max_terms) != int
+            or max_terms < 1 or not isinstance(reset_schedule, list)
+            or any(type(k) != int or not 0 < k < n for k in reset_schedule)
+            or sorted(set(reset_schedule)) != reset_schedule):
+        raise ValueError("check coverage, tolerance, term count and interior reset indices")
+
+    # Adjacent differences span the same contrast space as epoch anchors.
+    contrast = np.delete(np.diff(np.eye(n), axis=0),
+                         [k-1 for k in reset_schedule], axis=0)
+    d = len(contrast)
+    if not d:
+        return dict(status="no_contrasts", weights=[], lower=1., upper=1., terms=0)
+    weights = eigvalsh(contrast @ actual @ contrast.T, contrast @ assumed @ contrast.T)
+    if not np.isfinite(weights).all() or weights[0] <= 0:
+        raise ArithmeticError("unresolved contrast spectrum")
+    beta = weights[0]
+    ratio = 1-beta/weights
+    mass = np.exp(.5*np.log(beta/weights).sum())
+    cutoff = chi2.ppf(coverage, d)/beta
+    # Series coefficients of prod_i sqrt((1-r_i)/(1-r_i*z)).
+    # Logarithmic differentiation gives a geometric recurrence per mode.
+    state = np.zeros(d)
+    total = lower = 0.
+    for k in range(max_terms):
+        total += mass
+        lower += mass*chi2.cdf(cutoff, d+2*k)
+        if 1-total <= tolerance or mass == 0:
+            break
+        state = ratio*(state+mass)
+        mass = .5*state.sum()/(k+1)
+    upper = lower+max(0., 1-total)
+    return dict(status="ok" if 1-total <= tolerance else "unresolved",
+                weights=weights.tolist(), lower=float(min(1., lower)),
+                upper=float(min(1., upper)), terms=k+1)
