@@ -87,10 +87,23 @@ def _fibres(times, model, delta, y, static_stress):
                           (-6*chord+2*left+4*right)/h),axis=2)
     strain = axial[:,:,None,None]-curvature[:,:,:,None]*np.asarray(y)
     stress = np.asarray(static_stress)+modulus[None,:,None,None]*strain
+    line = model.get("metadata",{}).get("transverse_load_N_m",0.)
+    if line:
+        # A uniform dead load adds a quadratic term to the linear endpoint
+        # interpolation. Its stationary point can move with the dynamic field.
+        moment = np.array([element["I_m4"] for element in model["elements"]])
+        b = (line*h**2/(2*moment))[:,:,None]*np.asarray(y)
+        change = stress[:,:,1]-stress[:,:,0]
+        fraction = .5+np.divide(change,2*b,out=np.zeros_like(change),where=b!=0)
+        fraction = np.clip(fraction,0,1)
+        vertex = stress[:,:,0]+fraction*(change+b*(1-fraction))
+        stress = np.concatenate((stress,vertex[:,:,None,:]),axis=2)
+
     def peak(index):
         t,cell,end,fibre = map(int,np.unravel_index(index,stress.shape))
-        return dict(sample=t,time_s=float(times[t]),cell=cell,end=end,
-                    x_m=float(x[cell+end]),y_m=float(y[fibre]),normal_Pa=float(stress.flat[index]))
+        distance = x[cell+end] if end < 2 else x[cell]+h[0,cell]*fraction[t,cell,fibre]
+        return dict(sample=t,time_s=float(times[t]),cell=cell,end=end if end < 2 else None,
+                    x_m=float(distance),y_m=float(y[fibre]),normal_Pa=float(stress.flat[index]))
     return dict(minimum=peak(np.argmin(stress)), maximum=peak(np.argmax(stress)),
                 min_normal_Pa=stress.min(axis=(1,2,3)).tolist(),
                 max_normal_Pa=stress.max(axis=(1,2,3)).tolist())

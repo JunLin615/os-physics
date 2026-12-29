@@ -5,7 +5,7 @@ from . import solve
 
 
 def strip(temperature, links, length, width, depth, k, *, E_Pa, rho_kg_m3,
-          alpha_per_K, reference_K, anchors, source):
+          alpha_per_K, reference_K, anchors, source, pressure_difference_Pa=0.):
     if not isinstance(source,str) or not source.strip():
         raise ValueError("describe strip properties and support assumptions")
     if not np.isfinite(reference_K) or reference_K <= 0:
@@ -33,6 +33,16 @@ def strip(temperature, links, length, width, depth, k, *, E_Pa, rho_kg_m3,
                      gradient_K_m=float(gradient[i])) for i in range(n)]
     model = dict(kind="frame", nodes_m=nodes, elements=elements, anchors=anchors,
                  metadata=dict(source=source, frame="+x hot flow, +y toward hot face"))
+    if not np.isscalar(pressure_difference_Pa) or not np.isfinite(pressure_difference_Pa):
+        raise ValueError("finite hot minus cold pressure_difference_Pa required")
+    if pressure_difference_Pa:
+        if not np.isfinite(rho_kg_m3) or rho_kg_m3 <= 0:
+            raise ValueError("positive strip density required")
+        # Equivalent force per unit mass produces the same uniform transverse
+        # line load and permits the frame to recover exact quadratic moments.
+        model["gravity_m_s2"] = [0., -pressure_difference_Pa/(rho_kg_m3*depth)]
+        model["metadata"].update(pressure_difference_Pa=pressure_difference_Pa,
+                                 transverse_load_N_m=-pressure_difference_Pa*width)
     result = solve(model)
     # Restore the self-equilibrated stress at every slope break.
     corrected = []
@@ -72,6 +82,8 @@ def tip_reference(ref, strip_data, length, width, depth, k, spec):
     free = np.array([extension, vertical, angle])
     axial = spec["E_Pa"]*width*depth
     bending = axial*depth**2/12
+    line = -width*spec.get("pressure_difference_Pa",0.)
+    free += [0., line*length**4/(8*bending), line*length**3/(6*bending)]
     compliance = np.array([[length/axial, 0., 0.],
                            [0., length**3/(3*bending), length**2/(2*bending)],
                            [0., length**2/(2*bending), length/bending]])

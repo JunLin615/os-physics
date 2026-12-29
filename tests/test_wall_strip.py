@@ -68,3 +68,31 @@ class Strip(unittest.TestCase):
         self.strip["anchors"]["end"]["point_m"] = [.15,0]
         tip = run(self.case,"exchanger")["axial_reference"]["tip"]
         self.assertEqual(tip["status"],"unsupported_interior_anchor")
+
+    def test_uniform_pressure(self):
+        self.strip.update(pressure_difference_Pa=100, alpha_per_K=0)
+        del self.strip["anchors"]["end"]
+        result = run(self.case,"exchanger")
+        q = -.012*100
+        ei = 190e9*.012*.003**3/12
+        expected = [0,q*.3**4/(8*ei),q*.3**3/(6*ei)]
+        np.testing.assert_allclose(result["strip"]["solution"]["displacement_m_rad"][-1],
+                                   expected,atol=1e-11)
+        np.testing.assert_allclose(result["axial_reference"]["tip"]["displacement_m_rad"],
+                                   expected,atol=1e-11)
+        self.assertAlmostEqual(result["strip"]["solution"]["reaction_N_Nm"][0][2],-q*.3**2/2)
+
+    def test_pressure_midspan(self):
+        self.strip.update(pressure_difference_Pa=100, alpha_per_K=0)
+        self.strip["anchors"]["root"]["fixed_axes"] = [0,1]
+        end = self.strip["anchors"]["end"]
+        del end["spring"]
+        end["fixed_axes"] = [1]
+        self.case.update(cells=1, startup=dict(times_s=[0,1],initial_K=295,
+                         hot_J_K=1,cold_J_K=8,wall_J_K=42,source="synthetic",
+                         inertia=dict(mass_per_s=0,stiffness_s=0,source="undamped")))
+        result = run(self.case,"exchanger")
+        peak = result["startup"]["inertia"]["fibres"]["maximum"]
+        self.assertAlmostEqual(peak["x_m"],.15)
+        self.assertIsNone(peak["end"])
+        self.assertAlmostEqual(peak["normal_Pa"],100*.012*.3**2/8*6/(.012*.003**2))
