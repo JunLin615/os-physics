@@ -117,3 +117,19 @@ does not bound total error. Avoid interpreting their mean as a reference.
 翻转。另将镜像节点温度取平均并观测中面，连续体按对称性应为零。离散解却
 大小相同、符号相反。n=4 时一阶误差为 11.305 µrad，二阶降至 0.245 µrad。
 该对照只隔离力学剖分偏差，不能给热源、导热与边界条件的总误差背书。
+
+## Symmetric connectivity · 镜像剖分复核
+
+Run `python benchmarks/mirrored.py` to apply [mirror_axes](mesh.md) "z"
+with the same s=8 footprints. The midplane symmetry control now gives
+absolute tilt below 4e−16 rad on both grids and orders in this run.
+For the actual one-sided illumination, n=2 gives 369.0002 K and +2.751
+or −6.310 µrad for linear or quadratic mechanics. At n=4 these become
+369.0167 K and −3.171 or −7.743 µrad. Removing the artificial asymmetry
+in the control still leaves substantial discretization error. Even the
+linear sign changes with refinement. Keep the signed result unresolved.
+
+使用 z 向镜像剖分，温度对称控制下两网格两阶次的中面倾角绝对值均小于
+4e−16 rad。实际单侧受热时，n=2 的一、二阶倾角分别为 +2.751 和
+−6.310 µrad，n=4 则为 −3.171 和 −7.743 µrad。控制误差显著下降，
+单侧照明的一阶解随加密仍变号，倾角方向继续标为未确定。

@@ -2,7 +2,7 @@
 import numpy as np
 
 
-def solve(shape, size_m, frame, origin_m=(0, 0, 0)):
+def solve(shape, size_m, frame, origin_m=(0, 0, 0), mirror_axes=""):
     """Mesh a cuboid. Return right-handed tetrahedra and outward face triangles."""
     if len(shape) != 3 or any(type(n) is not int or n <= 0 for n in shape):
         raise ValueError("shape requires three positive integer brick counts")
@@ -14,6 +14,9 @@ def solve(shape, size_m, frame, origin_m=(0, 0, 0)):
             or not np.isfinite(size).all() or np.any(size <= 0)):
         raise ValueError("provide finite xyz origin_m and positive xyz size_m")
 
+    if (not isinstance(mirror_axes, str) or len(set(mirror_axes)) != len(mirror_axes)
+            or any(a not in "xyz" or shape["xyz".index(a)] % 2 for a in mirror_axes)):
+        raise ValueError("mirror_axes requires distinct xyz letters and even counts on those axes")
     nx, ny, nz = shape
     dims = (nx+1, ny+1, nz+1)
     ids = np.arange((nx+1)*(ny+1)*(nz+1)).reshape(dims, order="F")
@@ -23,12 +26,30 @@ def solve(shape, size_m, frame, origin_m=(0, 0, 0)):
     nodes = np.column_stack([grid.ravel(order="F") for grid in
                              np.meshgrid(*axes, indexing="ij")])
 
-    # All bricks share the same low-to-high body diagonal. For each cyclic
+    # By default all bricks share the same low-to-high body diagonal. For each cyclic
     # pair of directions make two positive tetrahedra from the two paths
     # through the corresponding square to that diagonal.
     base = ids[:-1, :-1, :-1].ravel(order="F")
     strides = (1, nx+1, (nx+1)*(ny+1))
     diagonal = sum(strides)
+    def connect(corners, template, directions):
+        if not mirror_axes:
+            return corners[:, None, None] + template
+        # Flip local bits on upper-half bricks. Adjacent bricks sharing
+        # a face always agree on the two tangential flips.
+        ids = corners[:, None, None] + template
+        odd = np.zeros(len(corners), dtype=bool)
+        for axis in directions:
+            if "xyz"[axis] not in mirror_axes:
+                continue
+            stride = strides[axis]
+            upper = (corners//stride) % dims[axis] >= shape[axis]//2
+            bit = (template//stride) % dims[axis]
+            ids[upper] += stride*(1 - 2*bit)
+            odd ^= upper
+        ids[odd, :, :2] = ids[odd, :, 1::-1]
+        return ids
+
     offsets = []
     faces, node_sets = {}, {}
     for axis, label in enumerate("xyz"):
@@ -42,8 +63,10 @@ def solve(shape, size_m, frame, origin_m=(0, 0, 0)):
             triangles = np.array([[0, u, u+v], [0, u+v, v]])
             if side == "-":
                 triangles = triangles[:, ::-1]
-            faces[key] = (corners[:, None, None] + triangles).reshape(-1, 3).tolist()
-    cells = (base[:, None, None] + np.array(offsets)).reshape(-1, 4)
+            directions = ((axis+1) % 3, (axis+2) % 3)
+            faces[key] = connect(corners, triangles, directions).reshape(-1, 3).tolist()
+    cells = connect(base, np.array(offsets), range(3)).reshape(-1, 4)
     return dict(nodes_m=nodes.tolist(), tetrahedra=cells.tolist(), frame=frame,
                 faces=faces, node_sets=node_sets, shape=list(shape),
-                size_m=size.tolist(), origin_m=origin.tolist())
+                size_m=size.tolist(), origin_m=origin.tolist(),
+                **({"mirror_axes": mirror_axes} if mirror_axes else {}))
