@@ -62,12 +62,16 @@ def _sample(point, counts, method, delta, trace=None):
     if method == "P1":
         # Linear temperature and quadratic displacement share tetrahedral vertices.
         mid = trace["edge_map"] if "edge_map" in trace else _edges(trace)
+        displacement = (w*(2*w-1)) @ u
         du = u.T @ ((4*w[:, None]-1)*grad)
         for i, j in combinations(range(4), 2):
             v = mid[tuple(sorted((ids[i], ids[j])))]
+            displacement += 4*w[i]*w[j]*np.asarray(v)
             du += np.outer(v, 4*(w[i]*grad[j]+w[j]*grad[i]))
     else:
+        displacement = w @ u
         du = u.T @ grad
+    result["displacement_m"] = displacement.tolist()
     elastic = (du+du.T)/2 - 2e-5*theta*np.eye(3)
     # Fixture nu = 1/4, lambda = mu = 0.4 E(T).
     mu = 28e9*(1+SLOPE*theta)

@@ -804,3 +804,49 @@ The 20 nrad decision remains unresolved across thermal sampling choices.
 30 × 6 × 2，倾角从 19.051076 变为 18.789181 nrad，重采样后为
 19.022374 nrad。两步变化部分抵消，斜向正应力均值依次为 832.43、
 784.29、623.26 Pa。改变温场采样仍会影响 20 nrad 判断，继续保留未决。
+
+## Crossed spatial fields / 交叉细分下的空间场
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.fixture_cross
+python -m benchmarks.fixture_cross --held
+```
+
+Freeze one synthetic 20×4×4 P1 thermal solution after pressure feedback
+(300.1 K top, 299.02 K bath, 17.21 nm gap). Sample it at each mechanical
+grid's vertices and use Q1 within bricks. With `--held`, prolong only the
+coarse Q1 field. The four P2 solves use the same gap and stop depth 2.
+Cooling stays frozen. Along the bench line from (18, 2.71, 0.41) to
+(20, 2.95, 0.59) mm, compare temperature rise relative to 300 K,
+displacement and unsmoothed stress at the same 56 points. Inspect
+`points_m`, `source_delta_K`, `normalized_weights` and each row's `samples`.
+
+| Mechanical grid / 力学网格 | Resampled tilt / 重采样 nrad | Held tilt / 保持 nrad |
+|---|---:|---:|
+| 10×2×2 | 20.050250 | 20.050250 |
+| 20×4×2 | 20.272067 | 19.815278 |
+| 10×2×4 | 19.111957 | 20.262806 |
+| 20×4×4 | 19.461875 | 20.014610 |
+
+Subtract fields before taking the length-normalized RMS, using Euclidean
+and Frobenius norms. Split at all four sets of tetrahedral cuts. Seven
+Gauss points per piece integrate squared differences through degree 12
+for this material law, up to floating point error. Interaction means both
+minus plane minus thickness plus base. Resampling gives +0.128101 nrad
+interaction and RMS changes of 0.15224 mK, 11.3005 pm and 1276.93 Pa.
+Holding gives −0.013224 nrad and still 1210.44 Pa. The two fine-grid
+readings straddle 20 nrad. This leaves the decision unresolved. One line
+and two levels cannot establish whole-body convergence or error bounds.
+
+合成夹具顶面 300.1 K，浴温 299.02 K，间隙 17.21 nm。冻结压力反馈后的
+20×4×4 P1 热解。默认向每个力学网格顶点重采样并在砖内作 Q1 插值，
+`--held` 只延拓粗网格 Q1 温场。四次 P2 求解保持止挡积分深度 2，
+不再更新散热。实验台坐标从 (18, 2.71, 0.41) 到 (20, 2.95, 0.59) mm，
+在相同的 56 点输出相对 300 K 温升、位移及未平滑应力。按四组四面体
+切点分段，先求场差再沿线取均方根，向量用欧氏范数，张量用 Frobenius
+范数。此材料律下平方差至多十二次，每段七点高斯积分仍有浮点误差。
+双细减去两项单细再加粗解，重采样给出交互倾角 +0.128101 nrad，
+场差均方根 0.15224 mK、11.3005 pm 和 1276.93 Pa。保持温场时交互倾角
+−0.013224 nrad，应力交互项仍为 1210.44 Pa。两种双细读数分居 20 nrad
+两侧，判定未决。单线两档不能证明全域收敛或给出误差界。
