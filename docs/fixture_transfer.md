@@ -937,3 +937,44 @@ These runs establish neither uniqueness nor a mesh error bound.
 2.522 mK。逐点保留实验台系位移和应力。反向后原权重未必能分辨
 应力跳变，积分应力按各自路径切分。粗网格反向跨越 20 nrad，
 判定未决，未证明唯一性或网格误差界。
+
+## Cross thermal and mechanical grids / 热网格与力学网格交叉
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.fixture_paired
+python -m benchmarks.fixture_paired --reverse-z
+```
+
+Keep the 10 µW heater and both starts. Cross 20×4×4 → 40×8×8 thermal
+refinement with 10×2×2 → 10×2×4 mechanics. To study in-plane mechanical
+refinement at fixed thickness, add `--refine-plane`. Each solve restores
+pressure feedback. Inspect `rows` for individual histories and both
+`uniform.interaction` and `gradient.interaction` for the mixed difference
+(both − thermal − mechanical + base). The following uses uniform starts.
+
+固定 10 µW 热源，各用两种初值重启。热网格 20×4×4 → 40×8×8
+与力学网格 10×2×2 → 10×2×4 交叉。也可加 `--refine-plane`
+固定厚度改为面内力学加密。每次重算压力反馈。查看 `rows` 历程及
+`uniform.interaction` 和 `gradient.interaction` 的混合差分
+（双细减去两项单细再加粗解）。下表为均温初值结果。
+
+| Tilt / 倾角 (nrad) | Base / 粗 | Thermal / 热细 | Mechanical / 力细 | Both / 双细 | Interaction / 交互 |
+|---|---:|---:|---:|---:|---:|
+| Standard / 正向 | 20.075158 | 21.279122 | 19.132941 | 20.004954 | −0.331951 |
+| Reflected / 反向 | 19.966050 | 21.171702 | 19.101106 | 19.970597 | −0.336162 |
+
+In the reflected case adding the two separate changes predicts 20.306759
+nrad, over the threshold. The actual joint refinement is below it. The
+two orientations still disagree at 20 nrad. The discrete RMS interaction
+over the same 56 stations is 5.135 / 6.920 µK in P1 temperature,
+169.201 / 168.044 µK in Q1 temperature, 4.907 / 4.235 pm in displacement
+and 406.24 / 391.07 Pa in stress. Form differences before taking norms.
+Only mean normal stress uses orientation-specific path integration.
+An incomplete run invalidates just the contrasts that depend on it.
+
+反向时将两项独立变化相加预测 20.306759 nrad，双细实算却低于
+20 nrad。两方向仍跨门槛，未决。在同一 56 点先作差再取范数，
+正反向离散均方根交互项分别为 P1 温度 5.135 / 6.920 µK，Q1 温度
+169.201 / 168.044 µK，位移 4.907 / 4.235 pm，应力 406.24 / 391.07 Pa。
+仅平均正应力使用各方向独立路径积分。某次未完成只影响依赖它的比较。
