@@ -125,6 +125,8 @@ def stress_path(path_m, method, counts, field, trace):
     result = dict(endpoints_m=[a.tolist(), b.tolist()], segments=[])
     total = np.zeros((3, 3))
     moments = []
+    direction = (b-a)/np.linalg.norm(b-a)
+    traction_moments = []
     motion = dict(trace, displacement_m=np.asarray(trace["displacement_m"]))
     if method == "P1":
         motion["edge_map"] = _edges(trace)
@@ -140,6 +142,17 @@ def stress_path(path_m, method, counts, field, trace):
         mean = np.einsum("i,ijk->jk", w/2, stress)
         centered = np.asarray(stress)-mean
         variance = np.einsum("i,ijk->jk", w/2, centered**2)
+        # Project the full tensor before squaring so correlated components
+        # and the signs of off-diagonal entries survive an oblique cut.
+        traction = np.asarray(stress) @ direction
+        normal = traction @ direction
+        shear = traction-normal[:, None]*direction
+        axial = float(w @ normal/2)
+        spread = float(w @ (normal-axial)**2/2)
+        tangential = float(w @ np.sum(shear**2, axis=1)/2)
+        row.update(mean_normal_Pa=axial, std_normal_Pa=float(np.sqrt(spread)),
+                   rms_shear_Pa=float(np.sqrt(tangential)))
+        traction_moments.append((end-start, axial, spread, tangential))
         moments.append((end-start, mean, variance))
         row["mean_stress_Pa"] = mean.tolist()
         row["std_stress_Pa"] = np.sqrt(variance).tolist()
@@ -148,6 +161,11 @@ def stress_path(path_m, method, counts, field, trace):
         result["unresolved"] = "incomplete segment coverage"
     else:
         result["mean_stress_Pa"] = total.tolist()
+        axial = sum(f*p for f, p, _, _ in traction_moments)
+        spread = sum(f*(v+(p-axial)**2) for f, p, v, _ in traction_moments)
+        tangential = sum(f*q for f, _, _, q in traction_moments)
+        result.update(mean_normal_Pa=float(axial), std_normal_Pa=float(np.sqrt(spread)),
+                      rms_shear_Pa=float(np.sqrt(tangential)))
         # Add within-cell variation and jumps about the overall mean
         # without subtracting two large raw moments.
         within = sum(length*local for length, _, local in moments)

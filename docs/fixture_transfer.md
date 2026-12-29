@@ -656,3 +656,44 @@ decision remains open. These are synthetic numerical comparisons.
 面内倍率 3 时倾角差小于 0.009 nrad，平均应力却仍差约 165 Pa。
 四个倾角的离散范围未包括厚度、热网格与单元类型误差。20 nrad 判断
 仍未决。仅为合成数值对照。
+
+### Traction along an oblique cut / 斜路径截面应力
+
+```sh
+python -m benchmarks.fixture_feedback --method P1 --trilinear --reverse-z --path-m .018 .00271 .00041 .020 .00295 .00059
+```
+
+At each integration point take the unit path tangent n as the normal of
+a local section. Project σn onto n before computing the signed mean and
+standard deviation of normal stress. The shear output is the RMS length
+of the remaining traction vector. These three scalars are unchanged by
+reversing the path or reflecting both the field and path together.
+An incomplete path has no aggregate estimate. This is line sampling,
+without integration over the section area.
+
+取单位路径切向为局部截面法向，积分点先将应力张量乘以法向，再投影。
+mean_normal_Pa 和 std_normal_Pa 是有符号正应力的均值与标准差，
+rms_shear_Pa 是剩余切应力矢量模的均方根。逐点投影保留分量相关性，
+路径反向不改变这些量。缺段不报总体数值。沿线取样，未做截面积分。
+
+### Crossing the example threshold / 加厚向网格后跨越示例门槛
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+for direction in '' '--reverse-z'; do
+    python -m benchmarks.fixture_feedback --method P1 --trilinear --plane 2 --layers 4 --mechanical-plane 2 --mechanical-layers 3 $direction
+done
+```
+
+At 4f09375, holding plane multiplier 2 and changing the mechanical
+thickness from two to three layers takes the original and reversed tilts
+to 19.866014 and 19.900989 nrad. On the default path the corresponding
+σzz means are −938.17 and −1013.76 Pa, with standard deviations 1345.83
+and 1171.83 Pa. Both heat balance errors are below 4e−12 W. The
+mechanical interpolation points and coupled temperatures can change
+with thickness refinement. This is a sensitivity check.
+
+固定面内倍率 2，力学厚向从两层改为三层时，原向和反向的倾角都从
+20 nrad 以上降到以下。热账误差均小于 4e−12 W。默认路径 σzz 的
+均值分别为 −938.17 和 −1013.76 Pa，标准差为 1345.83 和 1171.83 Pa。
+厚向加密也改变温场取样位置，反馈会改变温度，尚不能据此判定收敛。
