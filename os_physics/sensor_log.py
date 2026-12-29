@@ -6,7 +6,7 @@ import numpy as np
 
 
 def _trace(windows, *, source, csv_text, time_column, value_column, raw_unit, seconds_per_tick,
-           clock_offset_s, zero_raw, m_per_unit, max_gap_s=None):
+           clock_offset_s, zero_raw, m_per_unit, max_gap_s=None, uncertainty=None):
     if (not all(isinstance(s, str) and s.strip() for s in
                 (source, csv_text, time_column, value_column, raw_unit))
             or time_column == value_column):
@@ -31,6 +31,14 @@ def _trace(windows, *, source, csv_text, time_column, value_column, raw_unit, se
     if not np.isfinite([t, z]).all() or np.any(np.diff(t) <= 0.):
         raise ValueError("use finite samples and increasing calibrated timestamps")
     means, gaps = [], []
+    if uncertainty is not None:
+        from scipy.sparse import csr_matrix
+        keys = ("sample_std_raw", "zero_std_raw", "relative_gain_std", "clock_std_s")
+        if (not isinstance(uncertainty, dict) or not uncertainty or not uncertainty.keys() <= set(keys)
+                or any(type(x) not in (int, float) or not 0 <= x < np.inf for x in uncertainty.values())):
+            raise ValueError(f"provide nonnegative standard deviations from {keys}")
+        sigma, zero, gain, clock = [uncertainty.get(key, 0.) for key in keys]
+        indices, values, pointers, derivative = [], [], [0], []
     for a, b in windows:
         if a < t[0] or b > t[-1]:
             raise ValueError("extend sample coverage to all windows")
@@ -43,9 +51,27 @@ def _trace(windows, *, source, csv_text, time_column, value_column, raw_unit, se
         y = np.interp(knots, t[first:last+1], z[first:last+1])
         means.append(float(np.diff(knots) @ (.5*y[:-1]+.5*y[1:])/(b-a)))
         gaps.append(gap)
+        if uncertainty is not None:
+            # Each partial segment contributes to two original sample values.
+            left = t[first:last]
+            du = np.diff(t[first:last+1])
+            mid = .5*((knots[:-1]-left)+(knots[1:]-left))/du
+            width = np.diff(knots)/(b-a)
+            weights = np.r_[width*(1-mid), 0]+np.r_[0, width*mid]
+            indices.extend(range(first, last+1))
+            values.extend(weights)
+            pointers.append(len(indices))
+            derivative.append((y[0]-y[-1])/(b-a))
+    extra = {}
+    if uncertainty is not None:
+        W = csr_matrix((values, indices, pointers), shape=(len(windows), len(t)))
+        systematic = np.column_stack((np.full(len(means), -m_per_unit*zero),
+                                      np.asarray(means)*gain, np.asarray(derivative)*clock))
+        cov = (m_per_unit*sigma)**2*(W @ W.T).toarray() + systematic @ systematic.T
+        extra.update(clock_sensitivity_m_s=derivative, covariance_m2=cov.tolist())
     return dict(source=source, raw_unit=raw_unit, samples=len(t), coverage_s=[float(t[0]), float(t[-1])],
                 seconds_per_tick=seconds_per_tick, clock_offset_s=clock_offset_s, zero_raw=zero_raw,
-                m_per_unit=m_per_unit, window_max_gap_s=gaps, readings_m=means)
+                m_per_unit=m_per_unit, window_max_gap_s=gaps, readings_m=means, **extra)
 
 
 def reduce_logs(windows_s, logs):

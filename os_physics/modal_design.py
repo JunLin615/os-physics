@@ -27,7 +27,7 @@ def _history(hz, windows_s, damping_ratio):
     return np.stack((integral.real+damping_ratio*velocity, velocity), axis=-1)
 
 
-def _reconstruct(channels, readings, ids, lower, noise, time, projection, train, u, basis):
+def _reconstruct(channels, readings, ids, lower, noise, time, projection, train, u, basis, logs):
     """Estimate initial coordinates and every channel, using only layout readings."""
     names = list(channels)
     data = np.stack([readings[names[i]] for i in ids], axis=0)
@@ -40,6 +40,16 @@ def _reconstruct(channels, readings, ids, lower, noise, time, projection, train,
                whitened_residual_squared=float(residual @ residual), channels={})
     local_noise = np.linalg.solve(lower, noise[ids])
     local_u = u.reshape(len(time), len(ids), -1)
+    log_cov = {k: np.array(row["covariance_m2"]) for k, row in logs.items() if "covariance_m2" in row}
+    if log_cov:
+        # Propagate additional acquisition uncertainty at fixed estimator weights.
+        sensitivity = np.linalg.solve(lower.T, local_u) @ basis.T
+        additional = np.zeros((len(amplitudes), len(amplitudes)))
+        for j, idx in enumerate(ids):
+            if names[idx] in log_cov:
+                jac = sensitivity[:, j]
+                additional += jac.T @ log_cov[names[idx]] @ jac
+        fit["log_covariance_m2_kg"] = additional.tolist()
     for i, name in enumerate(names):
         sensor = (time*projection[None, :, i, None]).reshape(len(time), -1)
         prediction = sensor @ amplitudes
@@ -47,6 +57,9 @@ def _reconstruct(channels, readings, ids, lower, noise, time, projection, train,
         variance = np.sum(gain**2, axis=1)
         row = dict(training=i in ids, predicted_m=prediction.tolist(),
                    prediction_std_m=np.sqrt(variance).tolist())
+        if log_cov:
+            log_variance = np.einsum("ti,ti->t", sensor @ additional, sensor)
+            row["combined_prediction_std_m"] = np.sqrt(np.maximum(variance+log_variance, 0.)).tolist()
         if name in readings:
             row["error_m"] = (prediction-readings[name]).tolist()
             # Only same-window errors correlate with this observation. Do
@@ -54,6 +67,14 @@ def _reconstruct(channels, readings, ids, lower, noise, time, projection, train,
             shared = np.einsum("ti,tji,j->t", gain, local_u, local_noise @ noise[i])
             error2 = variance + noise[i] @ noise[i] - 2*shared
             row["error_std_m"] = np.sqrt(np.maximum(error2, 0.)).tolist()
+            if log_cov:
+                total = error2 + log_variance
+                if name in log_cov:
+                    total += np.diag(log_cov[name])
+                    if i in ids:
+                        cross = log_cov[name] @ sensitivity[:, ids.index(i)]
+                        total -= 2*np.einsum("ti,ti->t", sensor, cross)
+                row["combined_error_std_m"] = np.sqrt(np.maximum(total, 0.)).tolist()
         fit["channels"][name] = row
     return fit
 
@@ -128,7 +149,7 @@ def solve(*, model, channels, layouts, target, cluster_Hz, rank_rtol, tolerance_
                 for i in range(0, leakage.shape[1], width)]
         if readings_m is not None:
             row["fit"] = (_reconstruct(channels, readings_m, ids, lower, noise, time[:, target],
-                                       projected[target], train, u, vt.T/gains)
+                                       projected[target], train, u, vt.T/gains, extra.get("sensor_logs", {}))
                           if rank == columns else None)
         rows[name] = row
     return dict(source=source, model_source=model["metadata"]["source"], frame=frame,
