@@ -159,3 +159,54 @@ resolution before drawing a physical conclusion.
 双层结果为 19.934 和 19.206 nrad，反射 x 后的结果重新低于
 20 nrad。四层一级积分三个方向都越限，但最小超出量只有
 0.0011 nrad。应继续收紧积分与空间离散，暂不能判定实物是否越限。
+
+## Independent brick fixture / 独立六面体夹具
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.fixture_hex --plane 2 --layers 4 --order 16 --corners
+python -m benchmarks.fixture_hex --plane 2 --layers 4 --order 16
+python -m unittest discover -s tests -p test_fixture_hex.py
+```
+
+The synthetic local law above is solved independently with tensor quadratic
+bricks for both temperature and displacement. The script uses NumPy and
+SciPy alone. Three Gauss points per axis integrate the bulk and bilateral
+pads. On each shoe face use `order` points per axis for both pressure
+and heat. In SI units p = 10¹² max(−uz − gap, 0) and h = 2500 + 0.4p.
+`Fixture(plane, layers, order).solve(gap_nm, bath_K, top_K, slope)`
+reuses unit bulk responses. Given trial vertical shoe motion, solve for
+extra cooling above the uniform background, then apply thermal loads and
+upward contact forces. Start the root solve from the no-contact field.
+A displacement mismatch above 1e−7 nm raises an error. Other branches
+and contact strips missed by quadrature remain possible.
+
+独立实现仅依赖 NumPy 和 SciPy。温度、位移均用张量二次六面体，
+体内与双向支座每轴三点高斯积分，限位面压力与热流共用每轴
+`order` 点。按上式 SI 单位局部定律，从无接触解出发，给定
+限位面试探位移，先求背景之外的附加散热，再由单位响应叠加
+热载荷与向上接触力。节点位移不一致超过 1e−7 nm 报错。
+尚不能排除其他解或积分点漏采窄带。
+
+Tilt in nrad for 17.23 nm and 299.02 K, omitting `--corners`.
+标称间隙、暖浴算例，省略 `--corners`。
+
+| plane | layers | order | tilt / 倾角 |
+|---|---|---|---|
+|1|2|8|20.763|
+|2|2|8|21.045|
+|2|2|16|21.090|
+|2|4|16|21.170|
+
+At the last resolution (20 × 4 × 4), gaps 17.21 and 17.25 nm give
+−3.332 and −1.786 nrad at 298.98 K, 20.402 and 21.938 nrad at
+299.02 K. Vertical force and heat imbalance stay below 1e−11 N and
+1e−11 W. The warm nominal result exceeds all three depth-one tetrahedral
+results above. These differences include thermal interpolation, contact
+integration and elastic approximation. Keep the 20 nrad decision open.
+
+最后一行网格在 17.21、17.25 nm 两间隙下，冷浴 298.98 K 得
+−3.332、−1.786 nrad，暖浴 299.02 K 得 20.402、21.938 nrad。
+竖向力与热流不平衡分别小于 1e−11 N、1e−11 W。暖浴标称间隙
+结果高于上表四层一级积分三个四面体结果。差值包含温度插值、
+接触积分与弹性近似影响。合成角点未给出误差界，20 nrad 选型仍待定。

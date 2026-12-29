@@ -1,0 +1,153 @@
+"""Independent synthetic Q2 brick comparison for the steady finite fixture."""
+import argparse
+from functools import reduce
+from itertools import product
+import json
+
+import numpy as np
+from scipy import sparse as sp
+from scipy.optimize import root
+from scipy.sparse.linalg import splu
+
+
+def _line(count, length, order=3):
+    """Return Q2 values, physical derivatives and weights in consecutive elements."""
+    s, w = np.polynomial.legendre.leggauss(order)
+    h = length/count
+    shape = np.array([s*(s-1)/2, 1-s*s, s*(s+1)/2]).T
+    grad = np.array([s-.5, -2*s, s+.5]).T*2/h
+
+    def assemble(local):
+        col = 2*np.arange(count)[:, None] + np.arange(3)
+        return sp.csr_matrix((np.tile(local.ravel(), count),
+                              np.repeat(col, order, axis=0).ravel(),
+                              np.arange(count*order+1)*3),
+                             shape=(count*order, 2*count+1))
+    return assemble(shape), assemble(grad), np.tile(w*h/2, count)
+
+
+def _tensor(*matrices):
+    return reduce(lambda a, b: sp.kron(a, b, format="csr"), matrices)
+
+
+def _mass(line, first=0, last=None):
+    v, _, w = line
+    sel = slice(3*first, None if last is None else 3*last)
+    return v[sel].T @ sp.diags(w[sel]) @ v[sel]
+
+
+def _responses(matrix, fixed, rhs):
+    free = np.setdiff1d(np.arange(matrix.shape[0]), fixed)
+    out = np.zeros_like(rhs)
+    out[free] = splu(matrix[free][:, free].tocsc()).solve(rhs[free])
+    return out
+
+
+class Fixture:
+    """Condense the linear bulk to shoe nodes for repeated boundary solves."""
+
+    def __init__(self, plane=1, layers=1, order=8):
+        if any(type(k) is not int or k < 1 for k in (plane, layers, order)) or order < 3:
+            raise ValueError("positive mesh counts and Gauss order >= 3 required")
+        p = plane
+        x, y, z = lines = [_line(n, h) for n, h in
+                           zip((10*p, 2*p, layers), (.020, .008, .004))]
+        shape = tuple(a.shape[1] for a, _, _ in lines)
+        n = int(np.prod(shape))
+        grid = np.arange(n).reshape(shape)
+        shoe = grid[18*p:, :, 0].ravel()
+        probes = grid[[4*p, 12*p], 2*p, -1]
+        self.settings = dict(plane=p, layers=layers, order=order)
+
+        # Gij = integral of test derivative i times trial derivative j.
+        # Index 3 denotes an undifferentiated shape function.
+        def form(i, j):
+            return _tensor(*(line[int(i == a)].T @ sp.diags(line[2]) @ line[int(j == a)]
+                             for a, line in enumerate(lines)))
+
+        axes = range(3)
+        G = {(i, j): form(i, j) for i, j in product(axes, repeat=2)}
+        laplace = sum(G[i, i] for i in axes)
+        bottom = sp.diags([1.] + [0.]*(shape[2]-1))
+        base = _tensor(_mass(x), _mass(y), bottom)
+        pads = (_tensor(_mass(x, 0, p), _mass(y), bottom)
+                + _tensor(_mass(x, 6*p, 7*p), _mass(y, 0, p), bottom))
+
+        # Unit top-minus-bath difference and unit extraction at each shoe node.
+        # Temperature offsets are relative to the top. Top increments vanish.
+        loads = sp.eye(n, format="csr")[:, shoe].toarray()
+        heat = 100.*laplace + 2500.*base
+        rhs = np.column_stack((np.zeros(n), -2500.*(base @ np.ones(n)), -loads))
+        temp = _responses(heat, grid[:, :, -1].ravel(), rhs)
+        temp[:, 0] = 1.  # uniform top-minus-reference temperature
+        self.temp = temp[shoe]
+        self.inflow = (100.*laplace[grid[:, :, -1].ravel()] @ temp).sum(axis=0)
+        self.outflow = 2500.*np.asarray(base.sum(axis=0)).ravel() @ temp
+
+        # E=70 GPa and nu=1/4 imply lambda=mu=28 GPa.
+        mu = 28e9
+        blocks = [[mu*(G[i, j]+G[j, i]) for j in axes] for i in axes]
+        for i in axes:
+            blocks[i][i] += mu*laplace
+        blocks[2][2] += 1e12*pads
+        force = 5*mu*2e-5*sp.vstack([form(i, 3) for i in axes]) @ temp
+        normal = np.vstack((np.zeros((2*n, len(shoe))), loads))
+        fixed = [0, n, n+grid[14*p, 0, 0]]
+        uz = _responses(sp.bmat(blocks, format="csr"), fixed,
+                        np.column_stack((force, normal)))[2*n:]
+        self.vertical = uz[shoe]
+        self.tilt = (uz[probes[0]]-uz[probes[1]])/.008
+        self.pad_force = -1e12*np.asarray(pads.sum(axis=0)).ravel() @ uz
+        a, _, wx = _line(p, .002, order)
+        b, _, wy = _line(2*p, .008, order)
+        self.B = _tensor(a, b)
+        self.w = np.kron(wx, wy)
+
+    def solve(self, gap_nm=17.23, bath_K=299.02, top_K=300.1, slope=.4):
+        if not (0 <= gap_nm < np.inf and 0 < bath_K < np.inf and 0 < top_K < np.inf
+                and 0 <= slope < np.inf):
+            raise ValueError("finite gap and slope >= 0 and positive finite temperatures required")
+        drive = np.array([top_K-300., top_K-bath_K])
+        B = self.B
+        size = B.shape[1]
+
+        def evaluate(z_nm):
+            # Positive upward displacement opens the stop. For fixed pressure
+            # solve the extra Robin heat load q = M(p)(T0 - Tb + Rq).
+            pressure = 1e3*np.maximum(-gap_nm-B @ z_nm, 0.)
+            load = B.T @ (self.w*pressure)
+            M = (B.T @ sp.diags(self.w*slope*pressure) @ B).toarray()
+            q = np.linalg.solve(np.eye(size)-M @ self.temp[:, 2:],
+                                M @ (self.temp[:, :2] @ drive+(300.-bath_K)))
+            return np.r_[drive, q, load]
+
+        def residual(z_nm):
+            return z_nm-1e9*(self.vertical @ evaluate(z_nm))
+
+        result = root(residual, 1e9*self.vertical[:, :2] @ drive, tol=1e-10)
+        error = np.max(np.abs(residual(result.x)))
+        if not np.isfinite(error) or error > 1e-7:
+            raise ArithmeticError(f"unresolved shoe displacement mismatch {error:g} nm")
+        v = evaluate(result.x)
+        thermal = v[:-size]
+        temperature = self.temp @ thermal+300.
+        compression = sum(v[-size:])
+        total = self.outflow @ thermal+.4*(300.-bath_K)+sum(thermal[2:])
+        return dict(**self.settings, gap_nm=gap_nm, bath_K=bath_K, top_K=top_K,
+                    slope_W_m2K_Pa=slope, mismatch_nm=error, tilt_rad=self.tilt @ v,
+                    compression_N=compression, net_N=self.pad_force @ v+compression,
+                    shoe_W=2500.*(self.w @ (B @ temperature-bath_K))+sum(thermal[2:]),
+                    total_W=total, balance_W=self.inflow @ thermal-total)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--plane", type=int, default=1)
+    parser.add_argument("--layers", type=int, default=1)
+    parser.add_argument("--order", type=int, default=8)
+    parser.add_argument("--corners", action="store_true")
+    args = vars(parser.parse_args())
+    corners = args.pop("corners")
+    model = Fixture(**args)
+    cases = product((17.21, 17.25), (298.98, 299.02)) if corners else [(17.23, 299.02)]
+    print(json.dumps([model.solve(g, t) for g, t in cases], allow_nan=False))
