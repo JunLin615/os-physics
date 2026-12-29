@@ -210,3 +210,29 @@ first_possible_s 为空时，检查 unresolved 来区分无漏检与求解失败
 记录 0 总表示值变化幅度为 0.832 W。允许 2 秒内部总空档后，全部
 56 种变化的最低门槛仍约 0.496319 秒。等号也可能漏检，上方命令取
 更严格的 0.49 秒界限。
+
+### Repeated changes / 两次变化
+
+Run `python -m benchmarks.tank_windows --runs 2`. Choose four of the
+eight boundaries of seven powered intervals. Each selected stretch
+raises the wall fraction by 0.05 and independently lowers efficiency by
+0 or 0.10. At least one unchanged powered interval separates them.
+Integrate both changes in a single thermal history, retaining the same
+zero per meter and the same total gap budget throughout.
+
+With the default bounds, 104 of 280 synthetic histories can be missed.
+The smallest timing bound allowing a miss is 0.509385 s. Record 93 shifts
+export by −1.796839 J, the largest magnitude found. Its first stretch
+covers powered indices 0 and 4 with reduced efficiency, the second 11
+and 12 with unchanged efficiency. Each total-meter pulse is 0.832 W
+in magnitude, so shifting early and then late by 1−0.16/0.832 s leaves
+0.16 W before the fixed zero correction. This library excludes adjacent
+law switches and does not estimate probabilities.
+
+上方命令从七个加热段的八个边界中取四个，构成两次变化，中间至少
+保留一个正常加热段。每次壁面份额增加 0.05，效率各自下降 0 或 0.10。
+整段连续积分，各表沿用各自同一零偏和总空档约束。默认条件下 280 种
+合成历程中 104 种可漏检，最低移时门槛约 0.509385 秒。记录 93 导出热量
+变化 −1.796839 J，绝对值最大。第 0、4 段降低效率，第 11、12 段效率
+不变。总表两次 0.832 W 的变化可分别提前和推迟 1−0.16/0.832 秒，
+扣零偏前各剩 0.16 W。未覆盖紧邻的规律切换，未估计发生概率。

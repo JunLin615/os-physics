@@ -1,6 +1,6 @@
 """Place paired meter checks to limit undetected synthetic export changes."""
 import argparse
-from itertools import combinations
+from itertools import combinations, product
 import json
 from math import isfinite
 
@@ -10,8 +10,17 @@ from .tank_law import experiment
 from .tank_scale import observations
 
 
-def scenarios():
-    """One contiguous excursion, with equivalent unheated endpoints collapsed."""
+def patterns(active, runs):
+    """Separated excursions in heater-on order, each with its own efficiency drop."""
+    if type(runs) is not int or runs not in (1, 2):
+        raise ValueError("select one or two excursions")
+    for edges in combinations(range(len(active)+1), 2*runs):
+        groups = [active[a:b] for a, b in zip(edges[::2], edges[1::2])]
+        for drops in product((.10, 0.), repeat=runs):
+            yield groups, drops
+
+
+def scenarios(runs=1):
     request, baseline = experiment()
     data = request["study"]
     run = data["holdout"]
@@ -22,25 +31,30 @@ def scenarios():
     eta = .88-.04*x*x
     share = .12-.02*x+.03*x*x
     records = []
-    for a, b in combinations(range(len(active)+1), 2):
-        indices = active[a:b]
+    for groups, drops in patterns(active, runs):
+        indices = sum(groups, [])
         mask = np.zeros_like(heater)
         mask[indices] = 1.
-        for drop in (.10, 0.):
-            total = heater*(eta-drop*mask)
-            wall = total*(share+.05*mask)
-            changed = observations(rates, run["bath_K"], total-wall, wall)
-            # Compare whole-run energy changes. Initial states and inlets cancel.
-            fluid, wall_K, _, export, loss = changed[-1]-baseline[-1]
-            stored = .008*1.03*fluid*(1000+5*(changed[-1, 0]+baseline[-1, 0]-600))
-            stored += 6*wall_K
-            supplied = -drop*np.dot(heater*mask, np.diff(data["times_s"]))
-            records.append(dict(
-                balance_error_J=float(stored+export+loss-supplied),
-                intervals=indices, efficiency_drop=drop, wall_fraction_rise=.05,
-                total_delta_W=(1.04*(total-heater*eta)).tolist(),
-                wall_delta_W=(.94*(wall-heater*eta*share)).tolist(),
-                export_delta_J=float(export)))
+        decrement = np.zeros_like(heater)
+        for group, drop in zip(groups, drops):
+            decrement[group] = drop
+        total = heater*(eta-decrement)
+        wall = total*(share+.05*mask)
+        changed = observations(rates, run["bath_K"], total-wall, wall)
+        # Compare whole-run energy changes. Initial states and inlets cancel.
+        fluid, wall_K, _, export, loss = changed[-1]-baseline[-1]
+        stored = .008*1.03*fluid*(1000+5*(changed[-1, 0]+baseline[-1, 0]-600))
+        stored += 6*wall_K
+        supplied = -np.dot(heater*decrement, np.diff(data["times_s"]))
+        records.append(dict(
+            balance_error_J=float(stored+export+loss-supplied),
+            intervals=indices, wall_fraction_rise=.05,
+            **(dict(efficiency_drop=drops[0]) if runs == 1 else
+               dict(excursions=[dict(intervals=g, efficiency_drop=d)
+                                for g, d in zip(groups, drops)])),
+            total_delta_W=(1.04*(total-heater*eta)).tolist(),
+            wall_delta_W=(.94*(wall-heater*eta*share)).tolist(),
+            export_delta_J=float(export)))
     return sorted({row[1] for row in request["checks"]}), active, records
 
 
