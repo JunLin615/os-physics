@@ -72,3 +72,58 @@ of mesh changes. Values in nrad use the nominal 75 mm baseline.
 和 Hermite 曝光积分，减去附加两个静态方向的降阶指数传播结果。65536 Hz
 早窄窗 8×2×2 质量阻尼平动差在两档步数均约 +0.00011113 nrad。空间算子与
 测点共享，无连续体误差界，阻尼未经实测。
+
+## Can two mode counts agree on the wrong sign? / 两档阶数同号可靠吗？
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.registration_higher
+# Optional extra check on just the fine grid / 可选的全细网格追加复算
+python - <<'PY'
+from benchmarks.registration_higher import (setup, match, operators, gates,
+                                             integrate, readings, rescale, project)
+model, _ = setup(32, 128)
+alpha, _ = match(*operators(model, [2]*3)[:3])
+m, k, _, load, taps = operators(model, [3]*3)
+ops = m, k, alpha*m, load, taps
+w = gates([14], [20], 2)*8192
+print(integrate(*ops, w, 512, 8192))
+print(readings(rescale(project(*ops, 192), 8192), w[0], [0.]))
+PY
+```
+
+The first command repeats the mass-damped 8192 Hz early wide gate on
+**all eight grids**. Each pair is translation then twist in nrad.
+`full` uses the largest step count per cycle. `step_minus_finest` and
+`projected_minus_finest` subtract this reference on each grid **before**
+taking the mixed differences above. Use `--damping solid_stiffness` for
+the other law. Set `--modes` and `--steps` to lists of counts.
+
+首条命令在八种网格上复算质量阻尼 8192 Hz 早宽窗。每对数为平动与扭转
+示值，单位 nrad。各网格以每周期步数最多的全坐标结果作参照，分别计算
+其他步数或模态投影减参照的差，再取空间混合差分。可用上述选项换阻尼、
+阶数与步数。
+
+| 12×3×3 method / 方法 | Twist / 扭转 (nrad) |
+|---|---:|
+| 24 modes / 阶 | +7.661×10⁻⁷ |
+| 48 | −7.670×10⁻⁸ |
+| 96 | −7.765×10⁻⁸ |
+| 192 | +1.480×10⁻⁷ |
+| Full 128 steps / 全坐标每周期 128 步 | +6.79981×10⁻⁸ |
+| Full 256 | +6.80275×10⁻⁸ |
+| Full 512 | +6.80280×10⁻⁸ |
+
+The 48 and 96 mode projections nearly agree but both reverse the
+full-coordinate sign. Even 192 modes more than double the magnitude.
+At 256 steps the base twist is +1.3752×10⁻⁷ nrad. Adding just the x, y, z
+changes predicts a negative fine reading. The xz interaction alone adds
++6.075×10⁻⁸ nrad. All eight full results are positive at both 128 and
+256 steps. These are numerical comparisons for shared Q2 matrices and
+footprint taps. Independent time and exposure integration cannot certify
+the continuum sign or the physical damping model.
+
+48 与 96 阶接近却都与全坐标异号。192 阶虽同号，幅值超过两倍。256 步时
+起始网格扭转为 +1.3752×10⁻⁷ nrad，只加 x、y、z 三个单轴改变量会预测为负，
+仅 xz 交互就补回 +6.075×10⁻⁸ nrad。128 与 256 步的八个全坐标读数均为正。
+时间与曝光独立积分，Q2 矩阵及足迹采样共享。连续体符号和真实阻尼仍未验证。

@@ -1339,3 +1339,8 @@ establishes continuum accuracy or validates the assumed damping law.
 12×3×3 网格同一 65536 Hz 扭转示值变为 0.00009513 nrad，24、48 阶差
 分别占 +7.95%、−0.99%。接近相消时尤其要同时检查绝对变化。两套网格
 均未证实连续体精度，也未验证假设的阻尼定律。
+
+See [fixed clocks and mixed spatial errors](registration_absolute.md)
+for a twist exposure where 48 and 96 modes both give the opposite sign
+to full coordinates. [固定时钟与空间交互](registration_absolute.md)给出
+48 和 96 阶扭转曝光示值均与全坐标异号的算例。
