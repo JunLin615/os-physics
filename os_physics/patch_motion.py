@@ -55,7 +55,7 @@ def _statistics(t, window, values):
 
 
 def solve(*, frame, surface, reference, sensor, times_s, displacement_m,
-          window_s, tolerance_m=1e-10):
+          window_s, tolerance_m=1e-10, frequencies_Hz=None):
     """Compare two fully covered footprints in one undeformed common frame."""
     t, window, field = [np.asarray(x, float) for x in (times_s, window_s, displacement_m)]
     if (t.ndim != 1 or len(t) < 2 or not np.isfinite(t).all() or np.any(np.diff(t) <= 0)
@@ -75,4 +75,7 @@ def solve(*, frame, surface, reference, sensor, times_s, displacement_m,
         am, ast = _statistics(t, window, angle)
         result["relative"] = dict(translation_m=delta.tolist(), rotation_rad=angle.tolist(),
                                   mean_m=dm, temporal_std_m=ds, mean_rad=am, temporal_std_rad=ast)
+    if frequencies_Hz is not None:
+        from .exposure_sampling import audit
+        result["sampling"] = audit(t, window, frequencies_Hz)
     return result

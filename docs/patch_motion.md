@@ -26,3 +26,29 @@ above the sampled bandwidth are assumed.
 无法分辨时相对量置空。逐时扣除基准质心平移与基准转角叉乘两质心间距，再分量
 积分时间线性插值。合成折面末时刻附加斜率 6 nm/m，测区质心距折线 1/3 m，
 相对 z 位移 2 nm，绕 y 转角 −6 nrad，全窗均值各减半。未模拟大转角、曲面或带外波形。
+
+## Sampling / 高频采样
+
+Add `"frequencies_Hz": [1000]` to patch_motion or area_history for
+per-window single-tone diagnostics. For unit amplitude, compare the
+interpolant with a continuous sinusoid of unknown phase. The complex
+mean gain uses [real, imaginary] relative to the window center.
+The modulus of its difference from sinc(f × duration) gives the worst
+absolute mean error. The two eigenvalues of the difference of sampled
+and continuous cosine/sine covariance matrices give the signed range
+of variance errors. Multiply by amplitude and amplitude squared,
+respectively. These are separate extrema. Multiple simultaneous tones
+also have cross terms. This diagnostic cannot infer unknown frequencies.
+
+Run `python -m benchmarks.patch_sampling`. At 1 kHz the synthetic
+2 nm cosine over two periods has zero mean and √2 nm standard
+deviation. One synchronous sample per period produces 2 nm and zero.
+At two samples the mean recovers but the standard deviation is only
+1.155 nm. At 32 samples it reaches 1.410 nm.
+
+两类分析均可加 frequencies_Hz 指定待查频率。逐窗以窗中心为相位原点，
+计算单位振幅单频在未知相位下的最大均值绝对误差，以及插值减连续波的
+方差误差范围。后者取正余弦协方差差矩阵的两个特征值。分别乘振幅和振幅平方，
+极值未必同相，多频并存还需交叉项。合成 1 kHz、2 nm 余弦整两周期标准差为
+√2 nm，同步每周期一点得到零，两点均值虽已正确但标准差仅 1.155 nm，
+32 点为 1.410 nm。不能从采样结果反推未知频率。
