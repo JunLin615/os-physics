@@ -831,3 +831,38 @@ Spatial convergence remains unresolved.
 曝光均值、正弦参考角、输入、曝光和结构积分误差、完整离散读数。
 P2 减 Q2 连续读数差从 −10.408 变至 +7.972 nrad，主要来自远面片。
 两档 Q2 差额超过时间误差。空间尚未收敛，未做实测。
+
+### Which split changes the far reading? / 哪处加密改变远端读数？
+
+`OPENBLAS_NUM_THREADS=1 python benchmarks/patch_resolution.py`
+
+Use the previous continuous sine reference and identical taps. Hold two
+Q2 bricks across each transverse axis. The common axial boundaries in
+mm are 0, 15, 30, 60, 75, 90, 105, 120. Add one axial plane per trial
+to go from 28 to 32 bricks. Recompute the 24-mode projection with both
+static responses. Resolve the translation and delayed twist separately,
+then verify their sum against simultaneous excitation. The columns are
+changes from the 28-brick far mean, in nm.
+
+| Added x (mm) | Translation | Twist | Total |
+|---:|---:|---:|---:|
+|7.5|+0.156299|−0.138167|+0.018131|
+|45|+0.198679|+0.023823|+0.222503|
+|112.5|+0.000537|+0.000089|+0.000626|
+
+The 45 mm split recovers the uniform Q2 n=2 mesh. There P2 minus Q2
+at the far patch is −0.65673 nm from translation and +0.04484 nm from
+twist. A small net change at the root hides cancellation. The tip split
+has little influence here. The starting intervals have different lengths,
+and these local differences cannot identify the true error or certify
+convergence. For a uniform bed, reflection symmetry makes the pure twist
+mean vanish on each centered patch. The test checks that limit on a
+nonuniform axial grid.
+
+沿用连续正弦、相同面片。横截面固定 2 × 2，轴向共同边界见上，每次只加
+一个截面，28 个单元变 32 个。重新求 24 阶和两种静响应，分开求平动和
+延迟扭转，再与同步施加载荷的结果核对。表列相对共同网格的远端均值变化，
+单位 nm。45 mm 处加密恢复均匀 Q2 第二档，此时远端 P2 减 Q2 分解为
+平动 −0.65673 nm、扭转 +0.04484 nm。根部加密时两项部分相消，末端加密
+影响较小。各段初始长度不同，仍无法判定真实误差或收敛性。均匀支座时
+按镜像对称，纯扭转在两居中面片的均值均为零，用非均匀轴向网格核对。

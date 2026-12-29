@@ -37,7 +37,7 @@ def fixed_case(n, patch=False, band=(400., 600.), subdivisions=4):
     return case
 
 
-def hex_system(n, points, grade=.9, stiffness=9.e7):
+def hex_system(n, points, grade=.9, stiffness=9.e7, *, x_m=None):
     """Assemble Q2 elastic, mass, bed, load and point operators."""
     if __package__:
         from .shutter_reference import sk, inertia, vertical, linear_elasticity, lame_parameters
@@ -45,6 +45,12 @@ def hex_system(n, points, grade=.9, stiffness=9.e7):
         from shutter_reference import sk, inertia, vertical, linear_elasticity, lame_parameters
     axes = [np.linspace(0, length, count+1)
             for length, count in zip((.12, .03, .02), (4*n, n, n))]
+    if x_m is not None:
+        x = np.asarray(x_m, float)
+        if (x.ndim != 1 or len(x) < 2 or not np.isfinite(x).all() or
+                x[0] != 0 or x[-1] != .12 or np.any(np.diff(x) <= 0)):
+            raise ValueError("x_m must span 0 to 0.12 m in increasing order")
+        axes[0] = x
     mesh = sk.MeshHex.init_tensor(*axes)
     basis = sk.Basis(mesh, sk.ElementVector(sk.ElementHex2()), intorder=4)
     root = mesh.facets_satisfying(lambda x: np.isclose(x[0], 0))
