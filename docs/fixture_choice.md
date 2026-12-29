@@ -281,3 +281,23 @@ It cannot rule out multiple or tangential crossings.
 得 300.10036138、300.10069645、300.10068005 K，中档不切分为 300.10074844 K。
 两种切分初值相符。端点未包围、求解失败或末次倾角差超过 0.00001 nrad 均报未解。
 不能排除多交点或相切，不能据此选型。
+
+### Crossed refinements / 联合加密
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.fixture_joint` for all
+16 combinations of plane factor p (1,2), layers z (2,4), bath b
+(299.015,299.025 K) and gap g (17.19,17.23 nm). Each contrast differences
+the named high and low levels with remaining axes low. Missing vertices
+give null for dependent terms. At 300.1 K the bath-gap mixed tilt change
+is −0.002813 nrad. For the signed 20 nrad crossing, summing the two
+mesh changes alone misses +10.78 µK. Shifting both temperatures together
+allows free uniform expansion with zero normal motion on the bottom
+and unchanged tilt. Thus the crossing follows the bath one for one,
+within the root tolerance here. This property depends on these supports
+and constant materials. Two levels do not establish spatial convergence.
+
+合成夹具面内倍数、厚向层数、浴温和间隙各取两档。交互项为所列方向逐次高减低，
+其他方向取低档，所需角点缺失则返回空值。顶温 300.1 K 时浴温与间隙交互
+−0.002813 nrad。20 nrad 交点仅把两向网格变化相加会漏掉 +10.78 微开尔文。
+本例等量平移两温度可自由均匀热胀，底面法向位移和倾角增量为零，交点随浴温
+等量移动。这依赖支承和常物性，两档网格不足以证明收敛。
