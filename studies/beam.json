@@ -1,0 +1,10 @@
+{
+  "task":"beam",
+  "summary":true,
+  "source":"synthetic film and ray weights",
+  "stack":{"substrate_n":1.5,"layers":[{"n":[2,0.3],"thickness_nm":80}]},
+  "rays":[
+    {"wavelength_nm":532,"angle_deg":45,"polarization":"s","point_m":[0,0,0],"power_W":0.25,"band":"green"},
+    {"wavelength_nm":532,"angle_deg":45,"polarization":"p","point_m":[0.001,0,0],"power_W":0.75,"band":"green"}
+  ]
+}

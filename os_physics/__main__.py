@@ -10,7 +10,10 @@ def main():
     parser.add_argument("cases", nargs="*", help="JSON paths or - for stdin")
     parser.add_argument("--list", action="store_true", help="show model inputs")
     parser.add_argument("--fields", help="comma-separated output keys")
+    parser.add_argument("--beam", help="Photonics beam result path or - for stdin, replaces assembly absorption")
     args = parser.parse_args()
+    if args.beam and (len(args.cases) != 1 or args.beam == args.cases[0] == "-"):
+        parser.error("--beam needs one separate assembly input")
     if args.list:
         print(json.dumps(capabilities()))
         return
@@ -18,11 +21,16 @@ def main():
     for path in args.cases or ["-"]:
         try:
             raw = sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf8")
-            result = solve(json.loads(raw))
+            case = json.loads(raw)
+            if args.beam:
+                from .photonics import with_beam
+                beam = sys.stdin.read() if args.beam == "-" else Path(args.beam).read_text(encoding="utf8")
+                case = with_beam(case, json.loads(beam))
+            result = solve(case)
             if args.fields:
                 result = {k: result[k] for k in args.fields.split(",")}
             print(json.dumps(result, allow_nan=False))
-        except (ValueError, TypeError, KeyError, IndexError, ArithmeticError, RuntimeError, OSError) as exc:
+        except (ValueError, TypeError, KeyError, IndexError, ArithmeticError, RuntimeError, OSError, AttributeError) as exc:
             print(json.dumps(dict(case=path, error=str(exc))), file=sys.stderr)
             failed = True
     return 2 if failed else 0

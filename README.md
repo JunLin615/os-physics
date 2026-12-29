@@ -53,3 +53,7 @@ for [parameter sensitivity · 参数敏感性](docs/monitor.md#sensitivity--参�
 [Generate labelled tetrahedra · 生成带边界标识的四面体](docs/mesh.md).
 Run `python benchmarks/gradient.py` after installation to reproduce the
 [mesh error study · 网格误差](docs/refinement.md).
+
+[Photonics beam input · 光束输入](docs/photonics.md) ·
+[Solid modes · 实体模态](docs/solid_modes.md) ·
+[VTK export · 场导出](docs/export.md)
