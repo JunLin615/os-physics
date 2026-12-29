@@ -665,3 +665,46 @@ subfaces_m 和 subface_outward_W 按原面顺序连续分组，其余功率和�
 仍按原索引。稠密存储随 n⁴ 增长，适用小规模核查。射线数应独立加密。
 gray_walls.py 轮廓积分 n = 1、2、3 的首节点外流分别为
 −43.901、−29.465、−25.627 mW，空间漂移超过原网格射线采样差异。
+
+## DC resistive heating · 直流电阻加热
+
+```sh
+os-physics examples/heater.json --fields fields/additional_projections/trace/terminal_W,anchors/middle/mean_temperature_K
+```
+
+In additional_sources use a named joule object with source, conductivity_S_m
+per material and fixed_V by node (by material and anchor name respectively
+in [parts](parts.md)). Use finite electrode voltages on conducting nodes.
+Each electrically connected conductor needs a prescribed potential.
+Shared vertices establish electrical continuity, including point connections.
+Other boundaries insulate. Zero conductivity excludes a material, with null
+potential at nodes touching no conductor. Thermal contact alone carries no
+current. Avoid unintended shared vertices across separate circuits.
+
+The reference DC solution uses P1 voltages. Each cell receives volume times
+J·J/σ in watts, split equally among its vertices, J = −σ grad V. Inspect
+additional_projections for cell power, current density in the structure frame,
+electrode_A positive into the body, balance_A (sum over electrodes),
+residual_A (largest free-node current imbalance), terminal_W relative to the
+first prescribed voltage and balance_W (terminal minus volume power).
+Interval power_scale multiplies heating only. For uniform voltage scaling
+use its square. Electrical outputs always describe the unscaled drive.
+Independent heat sources add in power. For electrodes acting together on one
+conductor solve their potentials together to retain cross terms. Assumes
+constant isotropic electrical properties, no thermoelectric effects or
+feedback from temperature or deformation.
+
+For the synthetic 20 mm strip, section 10 mm², σ = 2000 S/m, the resistance
+is 1 Ω. A 1 V drive dissipates 1 W. With both ends held at 300 K and
+k = 100 W/(m K), the 1D center rise σΔV²/(8k) is 2.5 K.
+
+在 additional_sources 中给命名 joule 对象，含来源 source、各材料电导率
+conductivity_S_m 和节点电势 fixed_V。parts 按材料名和锚点名输入。每个导电
+连通区至少指定一处电势，共节点即导通，避免意外点连接。其余边界绝缘，热接触
+不导电。电导率零表示绝缘，仅邻接绝缘体的节点电势为 null。线性四面体按
+J = −σ grad V 求电流密度，体积分 J·J/σ 后均分到四节点。电极流入为正，
+检查电极电流和、自由节点最大残差、相对首个指定电势的端口功率及其与体积分的差。
+power_scale 仅缩放热功率，电压整体缩放时取平方，电场输出仍对应原驱动。
+同一导体上同时工作的电极应合并求电势，避免漏掉交叉项。限恒定各向同性电导率，
+无热电效应或温度、变形反馈。合成条带 1 Ω、1 V 发热 1 W，两端恒温 300 K，
+一维解析中点升温 2.5 K。

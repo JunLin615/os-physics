@@ -69,7 +69,19 @@ def _thermal(structure, materials, anchors, tolerance_m, *, conductivity_W_mK,
     def interface(a, b, **spec):
         return dict(a=surface(a), b=surface(b), **spec)
 
-    def additional(absorption=None, illuminated=None, power_scale=None, surface_flux=None):
+    def additional(absorption=None, illuminated=None, power_scale=None, surface_flux=None, joule=None):
+        if joule is not None:
+            if any(v is not None for v in (surface_flux, absorption, illuminated)):
+                raise ValueError("joule cannot include other sources")
+            spec = dict(joule)
+            spec["conductivity_S_m"] = material_values(spec["conductivity_S_m"], "conductivity_S_m")
+            fixed = {}
+            for name, value in spec["fixed_V"].items():
+                for node in anchor(name)["nodes"]:
+                    if fixed.setdefault(str(node), value) != value:
+                        raise ValueError(f"conflicting fixed_V at anchor {name}, node {node}")
+            spec["fixed_V"] = fixed
+            return dict(joule=spec, power_scale=power_scale)
         if surface_flux is not None:
             if absorption is not None or illuminated is not None:
                 raise ValueError("choose surface_flux or absorption with illuminated")
