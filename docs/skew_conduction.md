@@ -110,3 +110,36 @@ jump_W 为带符号积分，rms_W_m2 按三角形精确积分，整体汇总按�
 外边界残差或体热源。内部控温或内置热源也可造成真实跳跃。
 n=2 时全局平衡差不足 2e−14 W，单元 8 与 9 的界面均方根却为
 5705.58 W/m²，全部 72 个内面为 2324.26 W/m²。可辅助局部加密，仍需独立误差核查。
+
+## Nonlinear cooling / 非线性冷却
+
+```sh
+python benchmarks/skew_cooling.py
+python benchmarks/skew_cooling.py --emit 2 8 | os-physics - --fields temperature_K/26,intervals/7,flux_jumps/rms_W_m2
+```
+
+On the same skew geometry, set capacity to C(1+0.02d) with
+C = 2×10⁶ J/(m³ K), so the enthalpy rise is CU. Set X=0 and Z=0
+faces to 300 K, insulate the others and remove all heaters. The
+shear transformation reduces the equation in U to diagonal diffusion.
+Initialize U = 60 sin(πX/2) sin(πZ/2) K. This mode decays by exp(−r),
+where r = (2+4)(π/(2L))² t/C. Initial excess energy integrates to
+240CL³/π². At 12 s the corner X=Y=Z=1 is 320.48556 K and the
+thermostats have extracted 28.62757 J.
+
+Use (1+r/m)⁻ᵐ for the time-only implicit Euler solution in m steps.
+Subtract the continuum result for time error. Subtract this time-only
+solution from the computed fields for spatial error, including initial
+energy quadrature and lumping. At m=32, n=6, time and spatial terms
+are +0.213 and +0.968 K at the corner and −0.244 and −0.442 J for
+extraction despite step imbalance below 10⁻¹² J. The analytic reduction
+requires the two proportional laws and this boundary condition.
+
+斜棱柱体积热容取 C(1+0.02d)，焓升 CU。X=0 和 Z=0 两面固定 300 K，
+其余绝热，无加热。初始势函数取上式双正弦模态。在原单位立方坐标中
+扩散矩阵对角化，12 s 后角点温度 320.48556 K，累计抽热 28.62757 J。
+将解析衰减因子换成 m 步隐式欧拉因子，与连续解相减得时间误差。
+数值解减该半离散参照得空间项，含初始能量求积和热容集总。
+m=32、n=6 时，角温两项为 +0.213 和 +0.968 K，抽热误差 −0.244 和
+−0.442 J，逐步能量不平衡仍小于 10⁻¹² J。解析变换依赖两种材料定律
+的相同比例因子和上述特定边界。
