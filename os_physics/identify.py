@@ -72,7 +72,7 @@ def _whiten(values, rows, blocks):
 
 
 def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0):
-    """Known within-experiment error correlations. Entire experiments are held out together."""
+    """Within-run correlations and shared sensor offsets. Entire experiments are held out together."""
     if not isinstance(source, str) or not source.strip():
         raise ValueError("describe synthetic or measured source and uncertainty basis")
     if not (_number(rank_rtol) and 0 < rank_rtol < 1 and _number(rank_atol) and rank_atol >= 0):
@@ -104,8 +104,12 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0):
             raise ValueError("include bindings and observations in every experiment")
         rows = []
         for row in run["observations"]:
-            if not isinstance(row, dict) or set(row) != {"path", "value", "sigma"}:
+            if not isinstance(row, dict) or set(row) - {"shared"} != {"path", "value", "sigma"}:
                 raise ValueError("each observation needs path, value and sigma")
+            shared = row.get("shared", {})
+            if not isinstance(shared, dict) or not all(
+                    isinstance(k, str) and k.strip() and _number(v) for k, v in shared.items()):
+                raise ValueError("shared needs named finite sensor loadings")
             unit = _unit(model["kind"], row["path"])
             if not (_number(row["value"]) and _number(row["sigma"]) and row["sigma"] > 0):
                 raise ValueError("observations need finite values and positive finite sigma")
@@ -139,12 +143,33 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0):
 
     train, check = observations(False), observations(True)
     values = np.array([r["value"] for r in train])
-    fit = least_squares(lambda z: _whiten(predict(z, False)-values, train, blocks[False]),
+    sources = sorted({k for row in train + check for k in row.get("shared", {})})
+
+    def loadings(rows):
+        return np.array([[row.get("shared", {}).get(k, 0.) for k in sources]
+                         for row in rows], dtype=float)
+
+    if sources:
+        # After local whitening the train covariance is I + B B'.
+        B = _whiten(loadings(train), train, blocks[False])
+        left, scales, _ = np.linalg.svd(B, full_matrices=False)
+        shrink = 1 / np.hypot(1., scales) - 1
+
+    def whiten_train(x):
+        if not sources:
+            return x
+        projected = left.T @ x
+        return x + left @ (shrink * projected if x.ndim == 1 else shrink[:, None] * projected)
+
+    def residuals(z):
+        return whiten_train(_whiten(predict(z, False)-values, train, blocks[False]))
+
+    fit = least_squares(residuals,
                         np.zeros(len(names)), jac="3-point")
     if not fit.success:
         raise ValueError(f"fit failed: {fit.message}")
     params = start*np.exp(fit.x)
-    _, s, vt = np.linalg.svd(fit.jac, full_matrices=False)
+    u, s, vt = np.linalg.svd(fit.jac, full_matrices=False)
     rank = int(np.count_nonzero(s > max(rank_atol, rank_rtol*s[0])))
     full = rank == len(names)
     covariance = std = condition = None
@@ -166,17 +191,30 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0):
         jac = np.column_stack([(predict(fit.x+d, True)-predict(fit.x-d, True))/(2*h)
                                for d, h in zip(np.diag(steps), steps)])
         sensitivity = jac @ factor
+        propagated = sensitivity
+        if sources:
+            # The fitted standardized modes have unit covariance and
+            # cross-covariance D with the shared errors. Factor the
+            # covariance of prediction minus measurement in that basis.
+            D = u.T @ whiten_train(B)
+            eig, vectors = np.linalg.eigh(np.eye(len(sources)) - D.T @ D)
+            if eig.min() < -1e-9:
+                raise ValueError("unstable shared covariance, check noise scales")
+            W = loadings(check)
+            propagated = np.column_stack((sensitivity - W @ D.T,
+                                           (W @ vectors) * np.sqrt(np.maximum(eig, 0))))
         # e' (R + SS')^-1 e = min_b ||L^-1(e - Sb)||² + ||b||², R = LL'.
         # Include shared parameter error across runs without forming dense
         # covariance in the number of held-out observations.
         y = _whiten(np.array([r["error"] for r in check]), check, blocks[True])
-        A = _whiten(sensitivity, check, blocks[True])
-        b = np.linalg.lstsq(np.vstack((A, np.eye(len(names)))),
-                            np.r_[y, np.zeros(len(names))], rcond=None)[0]
+        A = _whiten(propagated, check, blocks[True])
+        b = np.linalg.lstsq(np.vstack((A, np.eye(A.shape[1]))),
+                            np.r_[y, np.zeros(A.shape[1])], rcond=None)[0]
         residual = y - A @ b
         holdout_chi_square = float(residual @ residual + b @ b)
-        for row, sd in zip(check, np.linalg.norm(sensitivity, axis=1)):
-            total = float(np.hypot(sd, row["sigma"]))
+        for row, sd, combined in zip(check, np.linalg.norm(sensitivity, axis=1),
+                                      np.linalg.norm(propagated, axis=1)):
+            total = float(np.hypot(combined, row["sigma"]))
             row.update(parameter_std=float(sd), prediction_std=total,
                        prediction_z=row["error"]/total)
     return dict(source=source, parameters=names, units=[roles[k][1] for k in names],
