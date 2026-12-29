@@ -181,3 +181,32 @@ Record 32 no longer escapes. With no internal gaps only two remain
 计算失败单列，最大已找到变化未计未解项。沿用上文表误差、±1 秒移时
 和 2 秒总空档时，56 种中可漏 26 种，最大 1.562915 J，记录 32 已排除。
 不留内部空档时仅余两种，最大 0.785087 J。限上述合成变化集合。
+
+### Required timing accuracy / 对时要求
+
+For each meter minimize the largest absolute shift. Since shifts are
+nondecreasing, the earliest and latest shifts suffice. Independent meter
+clocks make the larger of their minima the threshold `required_s` for
+that change. `first_possible_s` is the smallest such threshold. A null
+value means no miss within the search bounds or an unresolved optimization.
+Check `unresolved` to distinguish the two.
+
+At zero dead time, records 1 and 0 can first escape at 0.496319 and
+0.807692 s respectively. Both change only interval 0. With a single
+indication change A in W, untouched windows constrain the usable zero
+to 0.08 W. Another 0.08 W is allowed on the changed reading, giving a
+minimum late shift of 1−0.16/|A| seconds for |A| > 0.16. Record 0 needs
+that shift for the total meter (|A| = 0.832). Across all 56 scenarios
+even with 2 s total dead time, the smallest threshold stays at 0.496319 s.
+At equality a miss is possible. Run
+`python -m benchmarks.tank_windows --delay-s .49` for a stricter bound.
+
+各表最小化最大绝对移时。因移时非递减，只需约束首尾。两表时钟独立，
+取两者最小值中较大者作为该变化可漏检的门槛 required_s。全体最小门槛
+first_possible_s 为空时，检查 unresolved 来区分无漏检与求解失败。
+无空档时，记录 1、0 分别从约 0.496319、0.807692 秒起可能漏检，
+两者仅改变首段。未变化窗口限制零偏最多抵消 0.08 W，变化窗口又允许
+0.08 W。故单次变化幅值 |A| 超过 0.16 W 时，至少推迟 1−0.16/|A| 秒。
+记录 0 总表示值变化幅度为 0.832 W。允许 2 秒内部总空档后，全部
+56 种变化的最低门槛仍约 0.496319 秒。等号也可能漏检，上方命令取
+更严格的 0.49 秒界限。
