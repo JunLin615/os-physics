@@ -1,4 +1,5 @@
-"""Small dense, constant-strain tetrahedral thermoelasticity."""
+"""Small dense, linear and quadratic tetrahedral thermoelasticity."""
+from itertools import combinations
 import numpy as np
 
 
@@ -11,20 +12,34 @@ def _element(x, E_Pa, nu, alpha_per_K=0, rho_kg_m3=0):
     volume = abs(np.linalg.det(edges)) / 6
     grad = np.linalg.inv(edges).T
     grad = np.vstack((-grad.sum(axis=0), grad))
-    B = np.zeros((6, 12))
-    for i in range(3):
-        B[i, i::3] = grad[:, i]
-        j = (i+1) % 3
-        B[i+3, i::3] = grad[:, j]
-        B[i+3, j::3] = grad[:, i]
+    B = _strain_matrix(grad)
     mu = E_Pa / (2*(1+nu))
     D = np.diag([2*mu]*3 + [mu]*3)
     D[:3, :3] += 2*mu*nu / (1-2*nu)
     return volume, B, D, alpha_per_K, rho_kg_m3
 
 
+def _strain_matrix(grad):
+    B = np.zeros((6, 3*len(grad)))
+    for i in range(3):
+        B[i, i::3] = grad[:, i]
+        j = (i+1) % 3
+        B[i+3, i::3] = grad[:, j]
+        B[i+3, j::3] = grad[:, i]
+    return B
+
+
+_PAIRS = tuple(combinations(range(4), 2))
+
+
+def _quadratic_B(grad, bary):
+    corners = (4*bary[:, None]-1)*grad
+    edges = [4*(bary[i]*grad[j]+bary[j]*grad[i]) for i,j in _PAIRS]
+    return _strain_matrix(np.vstack((corners, edges)))
+
+
 def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
-          loads_N=None, gravity_m_s2=(0,0,0), delta_K=None, tractions=()):
+          loads_N=None, gravity_m_s2=(0,0,0), delta_K=None, tractions=(), order=1):
     """Centroid stress in xx, yy, zz, xy, yz, zx order. DOFs xyz per node."""
     x = np.asarray(nodes_m, float)
     cells = np.asarray(tetrahedra)
@@ -42,6 +57,18 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
         raise ValueError("provide one delta_K and one xyz load per node, xyz gravity")
     if any(type(i) is not int or not 0 <= i < 3*n for i in fixed):
         raise ValueError("fixed requires zero-based xyz DOFs")
+    if type(order) is not int or order not in (1, 2):
+        raise ValueError("order must be 1 or 2")
+    edge_ids = {}
+    if order == 2:
+        edges = sorted({tuple(sorted(pair)) for cell in cells for pair in combinations(cell,2)})
+        edge_ids = {pair: n+i for i,pair in enumerate(edges)}
+        f = np.vstack((f, np.zeros((len(edges),3))))
+        locked = set(fixed)
+        fixed = list(fixed) + [3*m+j for (a,b),m in edge_ids.items() for j in range(3)
+                               if 3*a+j in locked and 3*b+j in locked]
+        # Symmetric degree-two rule, equal volume weights.
+        rule = .25 + (np.eye(4)-.25)/np.sqrt(5)
     for face, traction in tractions:
         ids = np.asarray(face)
         if (ids.shape != (3,) or ids.dtype.kind not in "iu" or len(set(face)) != 3
@@ -49,8 +76,10 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
                 or np.shape(traction) != (3,)):
             raise ValueError("traction needs an exterior triangle and xyz Pa")
         a,b,c = x[ids]
+        if order == 2:
+            ids = [edge_ids[tuple(sorted(pair))] for pair in combinations(face,2)]
         f[ids] += np.asarray(traction) * np.linalg.norm(np.cross(b-a, c-a)) / 6
-    K = np.zeros((3*n, 3*n))
+    K = np.zeros((f.size, f.size))
     records = []
     for ids, mid in zip(cells, material_ids):
         if type(mid) is not int or not 0 <= mid < len(materials):
@@ -58,13 +87,28 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
         V,B,D,alpha,rho = _element(x[ids], **materials[mid])
         if g.any() and not rho:
             raise ValueError("gravity requires positive rho_kg_m3")
-        dofs = (3*ids[:, None]+np.arange(3)).ravel()
-        strain = alpha * delta[ids].mean() * np.array([1,1,1,0,0,0])
-        K[np.ix_(dofs,dofs)] += V * B.T @ D @ B
-        f[ids] += V * ((B.T @ D @ strain).reshape(4,3) + rho*g/4)
+        expansion = alpha * np.array([1,1,1,0,0,0])
+        strain = delta[ids].mean()*expansion
+        if order == 2:
+            mids = [edge_ids[tuple(sorted(pair))] for pair in combinations(ids,2)]
+            local = np.r_[ids,mids]
+            grad = B[:3].reshape(3,4,3).diagonal(axis1=0,axis2=2)
+            B = _quadratic_B(grad, np.full(4,.25))
+            samples = [(_quadratic_B(grad,q), (q @ delta[ids])*expansion) for q in rule]
+            weights = np.array([-.05]*4+[.2]*6)
+        else:
+            local = ids
+            samples = [(B,strain)]
+            weights = np.full(4,.25)
+        dofs = (3*local[:, None]+np.arange(3)).ravel()
+        f[local] += V*rho*weights[:,None]*g
+        for op, thermal in samples:
+            term = V/len(samples) * op.T @ D
+            K[np.ix_(dofs,dofs)] += term @ op
+            f[local] += (term @ thermal).reshape(-1,3)
         records.append((dofs,B,D,strain,V))
-    free = np.setdiff1d(np.arange(3*n), fixed)
-    u = np.zeros(3*n)
+    free = np.setdiff1d(np.arange(f.size), fixed)
+    u = np.zeros(f.size)
     if len(free):
         A = K[np.ix_(free,free)]
         if np.linalg.matrix_rank(A) < len(free):
@@ -72,7 +116,13 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
         u[free] = np.linalg.solve(A, f.ravel()[free])
     reaction = K @ u - f.ravel()
     stresses = [D @ (B @ u[dofs]-strain) for dofs,B,D,strain,V in records]
-    return dict(frame=frame, displacement_m=u.reshape(n,3).tolist(),
-                deformed_m=(x+u.reshape(n,3)).tolist(), stress_Pa=np.array(stresses).tolist(),
-                volume_m3=[r[-1] for r in records], reaction_N=reaction.reshape(n,3).tolist(),
+    displacement = u.reshape(-1,3)
+    reactions = reaction.reshape(-1,3)
+    extra = {}
+    if order == 2:
+        extra = dict(mid_edges=np.array(edges).tolist(),
+                     mid_displacement_m=displacement[n:].tolist(), mid_reaction_N=reactions[n:].tolist())
+    return dict(frame=frame, displacement_m=displacement[:n].tolist(), **extra,
+                deformed_m=(x+displacement[:n]).tolist(), stress_Pa=np.array(stresses).tolist(),
+                volume_m3=[r[-1] for r in records], reaction_N=reactions[:n].tolist(),
                 residual_N=float(np.max(abs(reaction[free]), initial=0)))
