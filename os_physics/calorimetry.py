@@ -105,8 +105,9 @@ def solve(*, inlet=None, outlet, rate=None, times_s, model=None, stream_index=0,
     if fluid_study is not None:
         if table is None or clock_study is not None:
             raise ValueError("fluid_study requires nominal fluid and fixed clocks")
+        gain_fit = report.get("mass_balance",{}).get("fit",{})
         report["fluid_study"] = _tables(edges,channels,fluid,model,stream_index,
-                                         aggregate_model,**fluid_study)
+                                         aggregate_model,gain_fit,**fluid_study)
     return report
 
 
@@ -130,7 +131,7 @@ def _feeds(edges, feeds, outlet, table):
                 total_J=float(energy.sum()))
 
 
-def _tables(edges, channels, fluid, model, stream_index, aggregate_model, *, source, samples):
+def _tables(edges, channels, fluid, model, stream_index, aggregate_model, gain_fit, *, source, samples):
     """Propagate joint cp rows through logs and the selected thermal stream."""
     from ._calorimeter_covariance import _summary
     if not isinstance(source,str) or not source.strip() or not isinstance(samples,list) or not samples:
@@ -153,6 +154,8 @@ def _tables(edges, channels, fluid, model, stream_index, aggregate_model, *, sou
     names = ["coolant_J"]
     if model is not None:
         names.extend(["predicted_J","predicted_minus_log_J"])
+    adjusted = []
+    within = np.zeros((len(edges)-1,len(edges)-1))
     for i,sample in enumerate(samples):
         try:
             case = None
@@ -166,6 +169,12 @@ def _tables(edges, channels, fluid, model, stream_index, aggregate_model, *, sou
                            stream_index=stream_index,aggregate_model=aggregate_model)
         except (ValueError,TypeError) as exc:
             raise ValueError(f"fluid sample {i}: {exc}") from exc
+        if gain_fit.get("status")=="fitted":
+            # Mass fitting is independent of cp. Each table has its own
+            # sensitivity to the same random gain vector.
+            energy = np.column_stack([r["coolant_J"] for r in result["feeds"].values()])
+            adjusted.append(energy@gain_fit["gains"])
+            within += p[i]*(energy@gain_fit["gain_covariance"]@energy.T)
         rows.append(dict(probability=sample["probability"],fluid=result["fluid"],
                          **{k:result[k] for k in names}))
     summary = dict(source=source,samples=rows)
@@ -175,6 +184,18 @@ def _tables(edges, channels, fluid, model, stream_index, aggregate_model, *, sou
         centered = outcomes-mean
         summary[name[:-2]] = dict(mean_J=mean.tolist(),total_mean_J=float(mean.sum()),
                                    **_summary((centered.T*p)@centered))
+    if adjusted:
+        def joint(y):
+            mean = p@y
+            centered = y-mean
+            between = (centered.T*p)@centered
+            return dict(mean_J=mean.tolist(),total_mean_J=float(mean.sum()),
+                        table_covariance_J2=between.tolist(),within_covariance_J2=within.tolist(),
+                        **_summary(between+within))
+        summary["adjusted_coolant"] = joint(np.asarray(adjusted))
+        if model is not None:
+            predicted = np.array([row["predicted_J"] for row in rows])
+            summary["predicted_minus_adjusted"] = joint(predicted-adjusted)
     return summary
 
 

@@ -1,5 +1,9 @@
 """Compare independently metered discharge with the sum of supply meters."""
 import numpy as np
+from scipy.linalg import solve_triangular
+from scipy.sparse import csr_matrix
+
+from ._calorimeter_covariance import _summary, _weights
 
 
 def check(edges, feeds, report, *, outlet_rate, fit=None):
@@ -20,7 +24,7 @@ def check(edges, feeds, report, *, outlet_rate, fit=None):
                   outlet_kg=reference.tolist(),feed_order=list(feeds),
                   **_drift(knots,cuts,rates.sum(axis=1)-outlet))
     if fit is not None:
-        result["fit"] = _fit(reference,masses,rates,outlet,knots,cuts,report,**fit)
+        result["fit"] = _fit(reference,masses,rates,outlet,knots,cuts,report,t,**fit)
     return result
 
 
@@ -39,25 +43,53 @@ def _drift(t, cuts, difference):
                 peak_signed_drift_kg=float(values[peak]),peak_time_s=float(times[peak]))
 
 
-def _fit(reference,masses,rates,outlet,knots,cuts,report,*,source,sigma_kg,
-         holdout=(),rank_rtol=1e-10):
+def _fit(reference,masses,rates,outlet,knots,cuts,report,t,*,source,sigma_kg=None,
+         sample_sigma_kg_s=0,holdout=(),rank_rtol=1e-10):
     if not isinstance(source,str) or not source.strip():
         raise ValueError("provide a source for the gain fit")
-    sigma = np.asarray(sigma_kg,float)
-    if (sigma.shape not in [(),reference.shape] or np.any(sigma<=0) or not np.isfinite(sigma).all()
+    sigma = np.asarray(0 if sigma_kg is None else sigma_kg,float)
+    if (sigma.shape not in [(),reference.shape] or not np.isfinite(sigma).all()
+            or (sigma_kg is not None and np.any(sigma<=0))
+            or type(sample_sigma_kg_s) not in (int,float) or not np.isfinite(sample_sigma_kg_s)
+            or sample_sigma_kg_s<0 or (sigma_kg is None and sample_sigma_kg_s==0)
             or type(rank_rtol) not in (int,float) or not 0<rank_rtol<1):
-        raise ValueError("provide positive interval mass sigma_kg and relative rank threshold")
+        raise ValueError("check sigma_kg, sample_sigma_kg_s and relative rank threshold")
     sigma = np.broadcast_to(sigma,reference.shape)
+    if sample_sigma_kg_s:
+        cov = np.diag(sigma**2)
+        # Trapezoidal integration of linear interpolation basis functions.
+        weights = _weights(t,knots,sample_sigma_kg_s)
+        segments = (weights[1:]+weights[:-1]).multiply(.5*np.diff(knots)[:,None])
+        count = len(knots)-1
+        combine = csr_matrix((np.ones(count),np.arange(count),np.r_[cuts,count]),
+                             shape=(len(cuts),count))
+        columns = combine@segments
+        cov += (columns@columns.T).toarray()
     train = np.ones(len(reference),bool)
     for i in holdout:
         if type(i) is not int or not 0<=i<len(train) or not train[i]:
             raise ValueError("holdout indices must be valid and unique")
         train[i] = False
-    design = masses[train]/sigma[train,None]
-    target = reference[train]/sigma[train]
+    summary = dict(source=source,holdout=list(holdout))
+    if not train.any():
+        raise ValueError("reserve training intervals for the gain fit")
+    if sample_sigma_kg_s:
+        summary["outlet_covariance_kg2"] = cov.tolist()
+        training_cov = cov[np.ix_(train,train)]
+        if np.linalg.matrix_rank(training_cov)<train.sum():
+            return dict(summary,status="singular_mass_covariance")
+        try:
+            lower = np.linalg.cholesky(training_cov)
+        except np.linalg.LinAlgError:
+            return dict(summary,status="singular_mass_covariance")
+        design = solve_triangular(lower,masses[train],lower=True)
+        target = solve_triangular(lower,reference[train],lower=True)
+    else:
+        design = masses[train]/sigma[train,None]
+        target = reference[train]/sigma[train]
     u,s,v = np.linalg.svd(design,full_matrices=False)
     rank = int(np.sum(s>rank_rtol*s[0])) if len(s) else 0
-    summary = dict(source=source,rank=rank,singular_values=s.tolist(),holdout=list(holdout))
+    summary.update(rank=rank,singular_values=s.tolist())
     if rank<masses.shape[1]:
         return dict(summary,status="rank_deficient")
     factor = v.T/s
@@ -66,10 +98,19 @@ def _fit(reference,masses,rates,outlet,knots,cuts,report,*,source,sigma_kg,
         return dict(summary,status="nonpositive_gain")
     energy = np.column_stack([r["coolant_J"] for r in report["feeds"].values()])
     residual = masses@gains-reference
-    from ._calorimeter_covariance import _summary
+    if holdout and sample_sigma_kg_s:
+        # A shared discharge sample can enter both training and held-out readings.
+        sensitivity = solve_triangular(lower.T,u@factor.T).T
+        difference = np.zeros((len(holdout),len(reference)))
+        difference[np.arange(len(holdout)),list(holdout)] = -1
+        difference[:,train] += masses[list(holdout)]@sensitivity
+        summary["holdout_covariance_kg2"] = (difference@cov@difference.T).tolist()
+    elif holdout:
+        held = masses[list(holdout)]@factor
+        summary["holdout_covariance_kg2"] = (held@held.T+np.diag(sigma[list(holdout)]**2)).tolist()
     propagated = energy@factor
     return dict(summary,status="fitted",gains=gains.tolist(),gain_covariance=(factor@factor.T).tolist(),
-                chi_square=float(np.sum((residual[train]/sigma[train])**2)),
+                chi_square=float(np.sum((design@gains-target)**2)),
                 holdout_rmse_kg=float(np.sqrt(np.mean(residual[~train]**2))) if holdout else None,
                 gain_uncertainty=_summary(propagated@propagated.T),
                 adjusted_coolant_J=(energy@gains).tolist(),
