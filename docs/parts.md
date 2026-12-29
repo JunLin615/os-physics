@@ -596,3 +596,30 @@ local derivative at the beam centroid.
 厚度温度梯度 5000 K/m，全口径斜率为零，两侧各截获 68.29%，32 阶 x 梯度
 分别为 −24.33、+24.33 µrad，4 阶幅值为 26.72 µrad。需独立核查求积阶次
 与结构网格。拟合斜率可能不同于质心处导数。
+
+### Mirror exposures / 镜面曝光
+
+```sh
+python benchmarks/mirror_exposure.py | os-physics - --fields anchors/left/mirror_exposures/0
+```
+
+Add `"exposures_s":[[1,2],[1,1.5]]` to a mirror object with
+`wavelength_m` and optionally `gaussian`. Select thermal snapshots
+bracketing each positive interval. Within each interval integrate
+piecewise linear **signed** reflected paths uniformly in time at fixed
+spatial weights. Time order is resolved separately from input order.
+Output includes mean piston, its time standard deviation, mean gradient
+and its dimensionless 3×3 population covariance. The mean squared
+instantaneous shape residual after piston and tilt removal equals the
+sum of squares of `mean_shape_rms_m` (residual of the mean path) and
+`shape_variation_rms_m` (time variation of that residual field).
+Each interval is independent. These path statistics do not simulate
+coherent optical detection. Refine snapshots at reversals and contact
+transitions. Unsampled excursions cannot be reconstructed.
+
+镜面对象中添加曝光起止秒数列表，由热快照覆盖各区间。固定空间权重，
+按时间排序对有符号反射光程分段线性插值，均匀曝光。报告活塞均值与时间
+标准差、梯度均值与无量纲总体协方差。逐时扣除活塞和倾斜后，瞬时残余的
+时空均方等于平均面形残余均方与面形变化均方之和。合成反转的 1 至 2 s
+平均面形残余接近零，面形变化仍为 14.95 nm RMS。未模拟相干探测，开离
+或反转附近需要加密快照，无法恢复采样间遗漏的变化。
