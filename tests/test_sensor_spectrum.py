@@ -1,0 +1,58 @@
+import unittest
+
+import numpy as np
+from scipy.signal import csd
+
+from os_physics import solve
+from os_physics.sensor_spectrum import estimate, expand
+
+
+class RecordSpectrum(unittest.TestCase):
+    def setUp(self):
+        rng = np.random.default_rng(7)
+        self.left = rng.normal(size=47)
+        self.right = np.roll(self.left, 2)
+        self.data = dict(source="synthetic", dt_s=.125, segment_samples=16, overlap_samples=8,
+                         window="hann", remove_mean=True,
+                         displacement_m=dict(x=self.left.tolist(), y=self.right.tolist()))
+
+    def test_welch(self):
+        out = estimate(**self.data)
+        # SciPy conjugates the first input, so reverse the order.
+        hz, density = csd(self.right, self.left, fs=8., window="hann", nperseg=16, noverlap=8)
+        np.testing.assert_allclose(out["frequencies_Hz"], hz)
+        self.assertEqual(out["unused_tail_samples"], 7)
+        s = np.array(out["real_m2_Hz"])+1j*np.array(out["imag_m2_Hz"])
+        np.testing.assert_allclose(s[:, 0, 1], density, atol=1e-15)
+        np.testing.assert_allclose(out["spectral_mean_square_m2"], out["windowed_mean_square_m2"])
+
+    def test_dc_and_nyquist(self):
+        self.data.update(displacement_m={"x": [1., 3.]*8}, window="boxcar", remove_mean=False)
+        channel = dict(name="x", transfer=[[0, 1, 0, 0, 0], [4, 1, 0, 0, 0]])
+        study = dict(kind="shutter", frame="bench", source="test", baseline_m=1.,
+                     windows_s=[[0., .125]*2], cross_spectrum=dict(inputs=[channel], record=self.data))
+        result = solve(study)
+        np.testing.assert_allclose(result["record_spectrum"]["spectral_mean_square_m2"], [5.])
+        self.assertAlmostEqual(result["linear_covariance_rad2"][0][0], 4.+(2/np.pi)**2)
+
+    def test_harmonic_equivalence(self):
+        from benchmarks.support_record import case
+        model = case()
+        result = solve(model)
+        spec = model.pop("cross_spectrum")
+        a, b = [np.array(row["pattern"]) for row in spec["inputs"]]
+        motion = 1.e-7*(a-1j*b)
+        model.pop("exposure")
+        direct = solve(dict(model, drive_Hz=[8.], prescribed_real_m=[motion.real.tolist()],
+                            prescribed_imag_m=[motion.imag.tolist()]))["samples"][0]
+        np.testing.assert_allclose(result["input_W"], direct["input_W"])
+        z = np.array(direct["displacement_real_m"])+1j*np.array(direct["displacement_imag_m"])
+        rms = abs(z[0, 2]-z[1, 2])*np.sinc(8*.005)/np.sqrt(2)
+        np.testing.assert_allclose(result["exposures"][0]["linear_rms_rad"], rms)
+
+    def test_invalid(self):
+        with self.assertRaises(ValueError):
+            estimate(**dict(self.data, segment_samples=15))
+        for extra in (dict(subdivisions=2), dict(inputs=[dict(name="x")]), dict(real_m2_Hz=[])):
+            with self.assertRaises(ValueError):
+                expand(dict(record=self.data, **extra))
