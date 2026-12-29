@@ -24,3 +24,15 @@ class Skew(unittest.TestCase):
         self.assertGreater(fine["solid_error_ppm"],1)
         self.assertLess(fine["max_node_error_K"],coarse["max_node_error_K"])
         self.assertLess(fine["max_vertex_error_nm"],200)
+
+    def test_rail_force_and_line_of_action(self):
+        first = skew.compare(2,1,True)["rail"]
+        second = skew.compare(2,2,True)["rail"]
+        self.assertAlmostEqual(second["exact_N"],-2450)
+        self.assertLess(abs(second["residual_N"]),1e-8)
+        self.assertLess(abs(second["force_N"]+2450),20)
+        np.testing.assert_allclose(second["center_xz_m"],[.04/7,.02/3],atol=.00011)
+        self.assertLess(second["max_component_error_MPa"],2)
+        self.assertGreater(first["max_component_error_MPa"],6)
+        # At fixed n a better stress field can still have a worse resultant.
+        self.assertLess(abs(first["force_N"]+2450),abs(second["force_N"]+2450))
