@@ -221,7 +221,7 @@ each mode with undamped angular frequency ω estimate both initial q
 and v/ω, in m √kg. The contribution is exp(−ζωt) times
 [q cos(βωt) + (ζq + v/ω) sin(βωt)/β], β=√(1−ζ²).
 Noise covariance applies to each window average. Errors between windows
-are assumed independent. The leakage metric includes both coordinates
+are independent by default. The leakage metric includes both coordinates
 of every other returned mode. Frequencies, damping and clocks are known.
 There is no forcing after release.
 
@@ -233,7 +233,7 @@ cancels the desired motion. Noise per window was held fixed.
 
 modal_design 的 ringdown 可给释放后有序不重叠的 windows_s 和公共
 阻尼比 damping_ratio。各矩形曝光按上式精确平均，估计每阶初始 q 及
-v/ω。窗口内按给定平均读数协方差计噪声，窗口之间独立。泄漏同时覆盖
+v/ω。窗口内按给定平均读数协方差计噪声，窗口之间默认独立。泄漏同时覆盖
 其他已算模态的两个坐标。假定频率、阻尼及时间已知，释放后无外激励。
 合成例 16 窗、阻尼比 0.01、间隔 16 ms。在每窗噪声不变时曝光由
 1 ms 加长至 1/69 s，端面阵列仍为秩六，但接近整周期相消，噪声均方根
@@ -349,3 +349,25 @@ clock_std_s。各误差源、各传感器与基础 noise_m2 互相独立，避�
 值导数为首末位移差除以时长。每条有不确定度的记录输出稠密一阶
 窗口协方差，初态另给附加协方差，合并预测和残差标准差含训练复用
 相关项。合成首窗和通道预测标准差从 0.515 增至 3.634 nm，未实测。
+
+### Temporal correlation / 跨窗相关
+
+`python benchmarks/window_noise.py --emit | os-physics --analysis modal_design - --fields layouts/pair/fit/whitened_residual_squared`
+
+With ringdown, optionally supply a top-level window_correlation R in
+window order. It must be symmetric positive definite with unit diagonal.
+For window averages assume Cov(yᵢ,yⱼ) = Rᵢⱼ noise_m2.covariance.
+Whiten time and training channels separately for observability, leakage
+and fitting. Predictions use the original windows. Prediction-minus-reading
+variance includes cross-window training correlations, even at held-out
+channels. Additional log uncertainty still propagates at fixed weights.
+This assumes separability across channels and windows and a known dense R.
+On the synthetic biased shear pair, assuming Rᵢⱼ = 0.8^|i−j| lowers the
+whitened residual squared from 34.64 to 8.76 without removing the offsets.
+
+自由衰减可在顶层按窗口顺序给对称正定、单位对角的 window_correlation。
+假定各窗平均读数间协方差等于对应相关系数乘 noise_m2.covariance，
+时间与通道可分离。设计和拟合分别对白化后的时间与测点计算，按原窗口
+预测，训练及留出误差保留跨窗相关。日志附加误差仍在固定权重下传播。
+合成双轴例相邻相关系数设为 0.8，随间隔指数递减，白化残差平方和
+从 34.64 降至 8.76。偏置仍在，相关矩阵须另行确定。

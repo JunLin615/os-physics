@@ -98,3 +98,34 @@ class ModalDesign(unittest.TestCase):
         y.pop("x")
         with self.assertRaisesRegex(ValueError, "every sensor"):
             run(data, "modal_design")
+
+    def test_correlated_windows_by_full_gls(self):
+        from benchmarks.window_noise import case
+        from scipy.linalg import expm
+        data = case(.8)
+        fit = run(data, "modal_design")["layouts"]["pair"]["fit"]
+        matrix = np.array([[0, 1], [-4000, -.04*np.sqrt(4000)]])
+        windows = data["ringdown"]["windows_s"]
+        response = [np.linalg.solve(matrix, expm(matrix*b)-expm(matrix*a))[0]/(b-a)
+                    for a, b in windows]
+        design = np.kron(response, np.eye(2))
+        cov = np.kron(data["window_correlation"], data["noise_m2"]["covariance"])
+        obs = np.arange(len(cov)).reshape(-1, 4)
+        train = obs[:, :2].ravel()
+        weight = np.linalg.inv(cov[np.ix_(train, train)])
+        estimator = np.linalg.solve(design.T @ weight @ design, design.T @ weight)
+        y = np.array([data["readings_m"][k] for k in ("x", "y")]).T.ravel()
+        residual = design @ estimator @ y - y
+        self.assertAlmostEqual(fit["whitened_residual_squared"], residual @ weight @ residual)
+        for name, idx, direction in (("x", 0, [1, 0]), ("sum", 2, np.ones(2)/np.sqrt(2))):
+            transform = np.zeros((len(windows), len(cov)))
+            transform[:, train] = np.kron(response, direction) @ estimator
+            transform[np.arange(len(windows)), obs[:, idx]] -= 1
+            ref = np.diag(transform @ cov @ transform.T)
+            np.testing.assert_allclose(np.square(fit["channels"][name]["error_std_m"]), ref)
+
+    def test_invalid_window_correlation(self):
+        from benchmarks.window_noise import case
+        for corr in (np.eye(7), np.eye(8)*2, np.ones((8, 8)), np.triu(np.ones((8, 8)))):
+            with self.assertRaisesRegex(ValueError, "window_correlation"):
+                run(dict(case(.5), window_correlation=corr.tolist()), "modal_design")
