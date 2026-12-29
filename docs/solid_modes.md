@@ -506,3 +506,44 @@ per step halving over 12 ms. No experimental calibration.
 按线性插值积分曝光。能量平衡不能替代步长检查。上例 5 ms 得 0.199399 µrad。
 无阻尼恒加速度解析例见上式，非零初位移和初速度，步长减半位移误差约降至四分之一。
 仅合成验证。
+
+## Quadratic inertia and compliant roots / 二阶惯性与柔性支承
+
+```sh
+python benchmarks/quadratic_modes.py --emit | os-physics - --fields frequency_Hz,mass_kg,relative_residual
+python benchmarks/quadratic_modes.py --n 2
+```
+
+For solid_modes use order=2 on four-corner straight tetrahedra. After
+the vertices, mode shapes and harmonic fields include one node per
+mid_edges pair in the given order. As in solid, a midpoint inherits a
+fixed component when both ends are fixed in that component. Use the
+same foundations patches as solid for either order. Springs and fixed
+components follow one common translating base. This option is specific
+to solid_modes. Independent support_drive motion remains P1.
+
+The consistent quadratic mass integrates degree-four products. For a
+barycentric monomial of total degree four the volume mean is the product
+of exponent factorials divided by 840. Vertex row sums are negative,
+so diagonal row-sum lumping would be unsuitable. Low mode counts use
+a sparse shifted eigensolve with order=2 or foundations. Requesting
+all or all but one uses dense matrices.
+
+Synthetic 120 × 30 × 20 mm cantilever with a **uniform** 90 MN/m root
+in z, fixed x,y, no preload. The comparison needs scikit-fem for the
+independent Q2 hexahedra. At n=1,2 the fundamental in Hz changes from
+1527.55 to 1240.86 (P1 tetrahedra), 1092.52 to 1090.04 (P2 tetrahedra),
+1095.74 to 1090.59 (Q2). Agreement for this uniform bed does not settle
+the graded bed or validate measured behavior.
+
+solid_modes 在四顶点直边四面体上可设 order=2。振型与谐响应先列
+原顶点，再按 mid_edges 顺序列边中点。两端同一分量均固定时中点继承
+该约束。两种阶次均可用 solid 的 foundations 面弹簧，弹簧及约束随
+统一基座平移。独立多支点运动 support_drive 仍为一阶。
+
+一致质量精确积分四次形函数乘积，四次重心坐标单项式的体积平均值
+为各指数阶乘之积除以 840。顶点质量行和为负，不宜按行和集总。
+二阶或带面弹簧时低阶模态用稀疏移位求解，取全阶或仅少一阶时用稠密矩阵。
+合成悬臂根部固定 x、y，z 向均匀 90 MN/m，独立六面体对照需 scikit-fem。
+n=2 一阶、二阶四面体与二阶六面体基频分别为 1240.86、1090.04、1090.59 Hz。
+均匀支承的接近程度不能外推到梯度支承，未实测。
