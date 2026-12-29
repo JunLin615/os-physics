@@ -407,3 +407,28 @@ perturbed records are physical. Nominal duration_s remains available.
 上下平移求超温时长外界。相邻两段可能要求同一斜率向相反方向变化，
 外界未必可达。保留标称区间，不保证所有扰动满足物理条件。线性历程
 只允许温度公差。
+
+### One rate at each knot / 相邻插值段共享斜率
+
+```sh
+os-physics --analysis thermal_slopes studies/thermal_slopes.json --fields independent,maximum
+```
+
+One sensor at 319 K at 0, 1 and 2 s has nominal zero slopes with ±8 K/s
+tolerance. Each interval separately permits 319+8u(1−u) K, hot for
+√0.5 s above 320 K. The required slopes at 1 s conflict. For each knot,
+divide its rate range into panels cells. For a maximum use the higher
+left rate and lower right rate of each cell pair, reversed for minima.
+These choices bound the interpolant pointwise. Dynamic programming sums
+duration bounds along compatible cell paths. Repeat on actual grid
+vertices for a witness with one slope per knot. With eight cells the
+maximum lies between 0.70710 and 0.75837 s, versus 1.41422 s allowed
+without coupling. Cost per interior step scales quadratically in panels.
+The model requires a positive lower temperature envelope.
+
+单路温度在 0、1、2 秒均为 319 K，斜率 0±8 K/s。若分别最大化两段超过
+320 K 的时长，中点斜率需同时取 −8 和 +8。将每个斜率区间分成 panels 格，
+用每对格的左高右低端点求上界，反之求下界。动态规划累加可相连格子的
+时长，再用真实网格点求共享斜率见证。八格时最大超温时长介于
+0.70710 和 0.75837 秒，逐段独立上界为 1.41422 秒。仅针对给定三次
+插值、独立输入公差与系数余量。要求温度下包络为正。内段成本随格数平方增长。
