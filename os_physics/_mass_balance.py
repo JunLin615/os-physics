@@ -26,11 +26,24 @@ def check(edges, feeds, report, clocks, outlet_probe, table, shifts, *, outlet_r
                   outlet_kg=reference.tolist(),feed_order=list(feeds),
                   **_drift(knots,cuts,rates.sum(axis=1)-outlet))
     if fit is not None:
-        result["fit"] = _fit(reference,masses,rates,outlet,knots,cuts,report,t,
-                             edges,feeds,streams,**fit)
-        if "offsets_s" in result["fit"]:
-            from ._meter_delay import propagate
-            propagate(edges,feeds,outlet_probe,table,shifts,clocks,result["fit"])
+        options = dict(fit)
+        search_spec = options.pop("search",None)
+
+        def run(initial):
+            item = _fit(reference,masses,rates,outlet,knots,cuts,report,t,
+                        edges,feeds,streams,initial,**options)
+            if "offsets_s" in item:
+                from ._meter_delay import propagate
+                propagate(edges,feeds,outlet_probe,table,shifts,clocks,item)
+            return item
+
+        if search_spec is None:
+            result["fit"] = run(None)
+        else:
+            from ._meter_delay import search
+            if options.get("offset_bounds_s") is None or not options.get("holdout"):
+                raise ValueError("search requires offset_bounds_s and holdout intervals")
+            result["fit"] = search(run,**search_spec)
     return result
 
 
@@ -49,7 +62,7 @@ def _drift(t, cuts, difference):
                 peak_signed_drift_kg=float(values[peak]),peak_time_s=float(times[peak]))
 
 
-def _fit(reference,masses,rates,outlet,knots,cuts,report,t,edges,feeds,streams,*,source,sigma_kg=None,
+def _fit(reference,masses,rates,outlet,knots,cuts,report,t,edges,feeds,streams,initial,*,source,sigma_kg=None,
          sample_sigma_kg_s=0,holdout=(),rank_rtol=1e-10,offset_bounds_s=None):
     if not isinstance(source,str) or not source.strip():
         raise ValueError("provide a source for the gain fit")
@@ -99,7 +112,7 @@ def _fit(reference,masses,rates,outlet,knots,cuts,report,t,edges,feeds,streams,*
             if sample_sigma_kg_s:
                 return solve_triangular(lower,x[train],lower=True)
             return x[train]/(sigma[train,None] if x.ndim==2 else sigma[train])
-        result = identify(edges,feeds,streams,offset_bounds_s,reference,whiten,rank_rtol,summary)
+        result = identify(edges,feeds,streams,offset_bounds_s,reference,whiten,rank_rtol,summary,initial)
         if result["status"]=="fitted" and holdout:
             errors = np.asarray(result["in_minus_out_kg"])[~train]
             result["holdout_rmse_kg"] = float(np.sqrt(np.mean(errors**2)))
