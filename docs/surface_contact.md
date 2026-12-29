@@ -805,3 +805,23 @@ adaptive quadrature in square root of time lag) give maximum sampled rises
 10.502 → 0.0164 mK。停滑一秒后的吻合掩盖了热源附近的误差。末步累计储热
 53.97975 mJ。These are sampled differences after moving, resting and
 returning, without measured validation or a bound on peak error.
+
+### Finite source width / 有限热源宽度
+
+```sh
+python benchmarks/rail_temperature.py --width .0016
+python benchmarks/rail_temperature.py --width .0016 --emit | os-physics - --fields history/0/rail
+```
+
+Optional `rail.thermal.source_width_m` spreads each sliding heat input uniformly
+over that full axial width around its moving center (default zero). Every
+footprint must stay inside the rod throughout travel, including sticking.
+Averaging cosines gives sin(k w/2)/(k w/2), preserving total heat and centroid.
+This changes the rod temperature calculation alone. Reaction and nodal work
+and power still represent point samples. Overlapping heat inputs add linearly.
+
+可选全宽 w 将热源在移动中心两侧各铺开 w/2，默认零。包括黏着在内全程须覆盖，
+重叠线性叠加。对余弦项取区间均值，保留总热量与热源质心。只影响导轨温度，
+反力、节点功与功率仍按点分配。上例独立镜像核对高斯沿宽度积分，512 项三个
+时刻节点最大差小于 0.7 µK，首程采样最高温升 159.326 mK，点源镜像参考
+179.413 mK。两者末步储热同为 53.97975 mJ。Synthetic samples only.

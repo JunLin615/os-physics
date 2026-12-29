@@ -109,3 +109,18 @@ class Rail(TestCase):
             solve(case(0))
         with self.assertRaisesRegex(ValueError, "friction_heat"):
             solve(dict(case(), friction_heat_to_faces=None))
+
+    def test_uniform_source(self):
+        from benchmarks.rail_temperature import case, images
+        data = case()
+        width = .0016
+        data["rail"]["thermal"]["source_width_m"] = width
+        for t, row in enumerate(solve(data)["history"], 1):
+            rail = row["rail"]
+            np.testing.assert_allclose(rail["temperature_K"], images(t, data["rail"]["nodes_m"], width),
+                                       atol=1e-6, rtol=0)
+        self.assertAlmostEqual(rail["stored_J"], .05397975)
+        for invalid in (-1., .0021):
+            data["rail"]["thermal"]["source_width_m"] = invalid
+            with self.assertRaises(ValueError):
+                solve(data)
