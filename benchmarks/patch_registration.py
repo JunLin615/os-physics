@@ -67,10 +67,19 @@ def responses(specs, grade=.9, modes=24):
     windows = np.array(exposure["windows_s"]).reshape(2, 2)*RATE
     windows[1] += exposure["far_offset_s"]*RATE
     p = system(model, patterns, modes, weights @ p2_map(model["structure"], points)[index])
-    k, mass, bed, load, probe = hex_system(2, points, grade)
-    taps = weights @ probe[2*len(points):].toarray()[index]
-    q = project(mass, k+bed, k*model["stiffness_s"], load, taps, modes)
+    q = hex_responses(model, specs, grade, modes, 2)
     return centers, windows, p, q
+
+
+def hex_responses(model, specs, grade, modes, n):
+    """Evaluate the same physical taps on an independently sized Q2 grid."""
+    coords = patches(model, specs)
+    points, index = np.unique(coords.reshape(-1, 3), axis=0, return_inverse=True)
+    index = index.reshape(len(specs), 18)
+    weights = np.asarray(model["exposure"]["footprints"])[:, :18]
+    k, mass, bed, load, probe = hex_system(n, points, grade)
+    taps = weights @ probe[2*len(points):].toarray()[index]
+    return project(mass, k+bed, k*model["stiffness_s"], load, taps, modes)
 
 
 def compare(cases, grade=.9, modes=24):

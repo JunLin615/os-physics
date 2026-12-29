@@ -57,3 +57,29 @@ class RegistrationDesign(unittest.TestCase):
             self.assertLess(abs(item["simulated"]-item["expected"]), 5*item["sampling_std"])
         with self.assertRaises(ValueError):
             design(level=1.)
+
+    def test_signed_bias_and_noise_attribution(self):
+        from benchmarks.registration_bias import budget
+        # Only the first five training readings carry signal. The holdout
+        # repeats the contrast and the first geometric column respectively.
+        jac = np.vstack((np.eye(5), np.zeros(5), np.eye(5)[[4, 0]]))
+        shifts = np.array([.1, .2, .3, .4])
+        motion = jac[:, :4] @ shifts
+        motion[6] += .5
+        p = np.array([np.zeros(8), motion])
+        calibration = np.array([jac[:, 4], jac[:, 4]+motion])
+        reference = calibration.copy()
+        reference[:, 4] += .75
+        reference[1, 0] -= .1
+        out = budget(jac, shifts, p, calibration, reference, .2, .2)
+        for key, expected in [('p2_linearization', [-.5, 0.]), ('nominal_mesh', [.75, 0.]),
+                              ('mesh_position', [0., -.05])]:
+            np.testing.assert_allclose(out['bias_nrad'][key], expected, atol=1.e-14)
+        np.testing.assert_allclose(out['total_bias_nrad'], [.25, -.05])
+        for key, expected in [('training', [.04, .01]), ('markers', [0., .01]), ('future', [.04, .04])]:
+            np.testing.assert_allclose(out['covariance_nrad2'][key], np.diag(expected), atol=1.e-14)
+        fine = budget(jac, shifts, p, calibration, reference, .01, .01)
+        np.testing.assert_allclose(fine['total_bias_nrad'], out['total_bias_nrad'])
+        self.assertLess(fine['expected_joint_coverage'], out['expected_joint_coverage'])
+        with self.assertRaises(ValueError):
+            budget(jac, shifts, p, calibration, reference, 0., .2)

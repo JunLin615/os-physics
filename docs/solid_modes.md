@@ -1005,3 +1005,52 @@ leaves the model mismatch intact. Coverage falls to 21.81% in theory and
 时为 (0.634, 0.463)。三时序、标记齐全的联合覆盖率理论 94.83%，一万次
 合成重拟合为 94.57%。读数和标记标准差均降至原来的 1/20 后，模型偏差
 仍在，理论覆盖率降至 21.81%，模拟为 21.45%。这些数值并非实测覆盖率。
+
+### Where do the misses come from? / 留出偏差来自哪里？
+
+```sh
+OPENBLAS_NUM_THREADS=1 python benchmarks/registration_bias.py
+OPENBLAS_NUM_THREADS=1 python benchmarks/registration_bias.py --modes 36
+```
+
+Keep the previous six readings, four marks, 75 mm scale and +0.55 ms
+holdout. Freeze the P2 derivatives and nominal Q2(2) minus P2 column.
+Generate synthetic records on Q2(n), with 4n × n × n hexahedra.
+Q2(3) contributes no design columns. For a shift vector s, let Δ mean
+shifted minus nominal sampling. Split the unmodelled signal into
+ΔP2 − J s (P2 geometry linearization, J the first four columns),
+nominal Q2(n) − nominal Q2(2), and ΔQ2(n) − ΔP2 (mesh and position
+interaction). Refit each component with zero mark change, then subtract
+its held-out values. The signed errors add. Independently propagate
+training, mark and next-reading noise into three covariance matrices.
+
+Expected joint coverage at a nominal 95% / 标称 95% 时的理论联合覆盖率
+
+| Reading σ / nrad | Mark σ / mm | Q2(2) | Q2(3) |
+|---:|---:|---:|---:|
+| 0.2 | 0.05 | 94.83% | 87.87% |
+| 0.2 | 0.0025 | 93.93% | 49.33% |
+| 0.01 | 0.05 | 94.96% | 19.30% |
+| 0.01 | 0.0025 | 21.81% | <0.001% |
+
+At the lowest noise, the three twist biases (nrad) are −0.00004,
+0 and +0.03363 on Q2(2), versus −0.00004, −0.26681 and +0.06052 on
+Q2(3). Increasing from 24 to 36 modes changes both total holdout biases
+by less than 0.00001 nrad at this noise. Reducing reading noise alone
+lets the Q2(3) fit absorb discrepancy into y (0.298 mm vs 0.45 mm
+injected). A single mesh contrast cannot support a precision claim.
+Both grids use the same reduced pulse propagation. Spatial convergence
+and hardware accuracy remain unknown.
+
+沿用六读数、四标记、75 mm 标尺和 +0.55 ms 留出。固定 P2 导数和标称
+Q2(2) 减 P2 列。Q2(n) 用 4n × n × n 个六面体生成合成观测，Q2(3) 不参与
+设计矩阵。Δ 为偏移减标称，J 为前四列，s 为几何偏移。将未建模读数分成
+ΔP2 − J s、标称 Q2(n) 减标称 Q2(2)、ΔQ2(n) − ΔP2。各自用零标记增量重拟合
+再减去对应留出值，带符号偏差可相加。训练读数、标记、未来读数噪声的
+协方差分别传播。
+
+两种噪声均最低时，扭转三项偏差在 Q2(2) 为 −0.00004、0、+0.03363 nrad，
+在 Q2(3) 为 −0.00004、−0.26681、+0.06052 nrad。24 阶增至 36 阶时，两项
+留出总偏差各变化不足 0.00001 nrad。只减读数噪声时，Q2(3) 拟合把部分误差
+吸收到 y 偏移中，注入 0.45 mm 却估为 0.298 mm。仅靠一个离散差方向无法保证
+精度。两网格共用降阶脉冲传播，空间收敛尚未证实，无实测。
