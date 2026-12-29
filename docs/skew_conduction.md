@@ -173,3 +173,38 @@ elements (exact −2450 N). The closer resultant coexists with a poorer slope
 n=6 一、二阶反力分别 −2451.59、−2452.61 N（解析 −2450），一阶更接近；
 但倾角为 127.54、147.58 ppm（解析 150），内面牵引差为 2.117、0.049 MPa。
 仅看总反力会误判局部精度。
+
+## Directed section powers / 截面双向功率
+
+```sh
+os-physics examples/directional.json --fields fields/heat_sections
+```
+
+In assembly or parts.thermal give heat_sections as named infinite planes
+in the undeformed structure frame. Each needs origin_m, nonzero normal
+(normalized internally) and side. A cut through a cell integrates its
+flux independently of side. On a coincident face select the material
+on the positive half-space with "plus" or the negative one with "minus".
+The normal still sets positive flux. Optional tolerance_m (default zero)
+treats vertices within this distance as coplanar and projects their area.
+Use only for coordinate roundoff. An empty section raises a diagnostic.
+
+Inspect the area across all intersected bodies. No gap is filled and
+overlapping volumes would count twice. Each polygon integrates the affine
+flux of its cell using the actual section temperatures. forward_W and
+reverse_W are nonnegative integrals split at zero, net_W is their signed
+difference. The directional example at x=4 mm carries 0.1 W each way
+across 200 mm². At z=10 mm the downward flow is 0.4 W. Snapshots include
+the same outputs. Flux comes from the temperature gradient and can jump
+across cells. Compare both traces and refine before using a cut as a
+power budget. These integrals omit contact links and radiative exchange.
+
+assembly 或 parts.thermal 的 heat_sections 按名称给未变形结构坐标系中的
+无限平面。origin_m 为平面上一点，非零 normal 自动归一化并规定正向。
+切过单元内部时不区分 side；与面重合时必须指定取法向正侧 plus 或负侧
+minus 的材料热流。tolerance_m 默认零，仅用于将舍入误差内的顶点视为共面，
+按投影面积积分。空截面会报错。面积汇总所有切到的实体，空隙不补，重叠
+实体会重复计数。按单元截面实际温度重建仿射热流并在零点分开积分，
+forward_W 和 reverse_W 均为非负值，净值为前者减后者。例中 x=4 mm 截面
+200 mm²，两向各 0.1 W；z=10 mm 向下 0.4 W。快照同样可查。温度梯度
+导出的热流可能跨单元跳跃，请比较两侧并加密核查。未含接触热路和辐射。

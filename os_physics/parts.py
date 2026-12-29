@@ -44,7 +44,7 @@ def _thermal(structure, materials, anchors, tolerance_m, *, conductivity_W_mK,
              thermal_baths=None, radiation=None, thermometers=None, conductivity_law=None,
              times_s=None, initial_K=None, capacity_J_m3K=None, power_scale=None, pose_indices=None,
              capacity_law=None, thermal_interfaces=(), additional_sources=None, snapshot_indices=None,
-             flux_jump_count=0):
+             flux_jump_count=0, heat_sections=None):
     def anchor(name):
         if name not in anchors:
             raise ValueError(f"unknown thermal anchor {name}")
@@ -82,6 +82,8 @@ def _thermal(structure, materials, anchors, tolerance_m, *, conductivity_W_mK,
                     power_scale=power_scale)
 
     extras = {}
+    if heat_sections is not None:
+        extras["heat_sections"] = heat_sections
     if flux_jump_count != 0 or type(flux_jump_count) is not int:
         extras["flux_jump_count"] = flux_jump_count
     if additional_sources is not None:

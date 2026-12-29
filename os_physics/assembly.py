@@ -1,6 +1,6 @@
 """Steady and transient absorbed power to thermoelastic displacement on tetrahedral meshes."""
 import numpy as np
-from . import solid, transfer, _sparse, _radiation, _conductivity, _capacity
+from . import solid, transfer, _sparse, _heat_section, _radiation, _conductivity, _capacity
 from scipy.sparse import diags
 
 
@@ -256,7 +256,7 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
           capacity_J_m3K=None, power_scale=None, pose_indices=None, thermal_interfaces=(),
           thermal_baths=(), radiation=(), conductivity_law=None, thermometers=None,
           capacity_law=None, additional_sources=None, cavities=(), snapshot_indices=None,
-          flux_jump_count=0):
+          flux_jump_count=0, heat_sections=None):
     """Scalar or tensor conduction with prescribed nodal temperatures."""
     x = np.asarray(structure["nodes_m"], float)
     n = len(x)
@@ -312,6 +312,14 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
         law = _conductivity.Law(cells, structure["material_ids"], k, **conductivity_law)
     H, operators, cap = _conduction(x, cells, structure["material_ids"], k, times_s,
                                     capacity_J_m3K, law=law)
+    sections = {}
+    if heat_sections is not None:
+        if not isinstance(heat_sections,dict):
+            raise ValueError("heat_sections requires named planes")
+        for name, spec in heat_sections.items():
+            if not isinstance(name,str) or not name.strip() or "/" in name:
+                raise ValueError("choose a heat section name without slash")
+            sections[name] = _heat_section.Section(x, cells, **spec)
     patch = _patch_reader(x, cells) if thermal_interfaces or thermal_baths else None
     interfaces = _interfaces(x, cells, structure["frame"], thermal_interfaces, patch) if thermal_interfaces else []
     radiators = []
@@ -497,7 +505,13 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             base += law.flux_change(temp)
         return base.tolist()
 
+    def report_sections(temp, flux):
+        derivative = np.einsum("ijk,ik->ij",law.operators,temp[cells]) if law else None
+        return {name: section.report(temp, flux, derivative) for name,section in sections.items()}
+
     flux = heat_flux(T)
+    if sections:
+        history["heat_sections"] = report_sections(T, flux)
     if flux_jump_count:
         history["flux_jumps"] = _conductivity.jumps(x, cells, T, flux, law, flux_jump_count)
     fields, pose = mechanical(T)
@@ -512,6 +526,9 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             if i in requested:
                 at_time = flux if i == len(times)-1 else heat_flux(np.asarray(temperatures[i]))
                 saved[i] = dict(poses[i], structure=state, flux_W_m2=at_time)
+                if sections:
+                    saved[i]["heat_sections"] = (history["heat_sections"] if i == len(times)-1 else
+                        report_sections(np.asarray(temperatures[i]), at_time))
                 if flux_jump_count:
                     saved[i]["flux_jumps"] = (history["flux_jumps"] if i == len(times)-1 else
                         _conductivity.jumps(x, cells, np.asarray(temperatures[i]), at_time, law, flux_jump_count))

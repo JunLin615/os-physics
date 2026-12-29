@@ -18,6 +18,10 @@
       "reference_K":{"A":300},"range_K":{"A":[295,325]}
     },
     "reference_K":300,"fixed_K":{"cold":300},"observe":"hot","absorption":null,
+    "heat_sections":{
+      "cross":{"origin_m":[0.004,0,0],"normal":[1,0,0],"side":"minus"},
+      "down":{"origin_m":[0,0,0.01],"normal":[0,0,-1],"side":"plus"}
+    },
     "additional_sources":{
       "heater":{"surface_flux":{"anchor":"hot","inward_W_m2":4000,"source":"synthetic"}},
       "east":{"surface_flux":{"anchor":"right","inward_W_m2":2000,"gradient_W_m3":[0,0,-200000],"origin_m":[0,0,0],"source":"synthetic"}},
