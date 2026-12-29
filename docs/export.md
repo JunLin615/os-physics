@@ -122,3 +122,40 @@ Equivalent nodal forces cannot be interpreted as point pressures.
 该快照。能量核对开启后导出单元储能及限位、地基的等效节点力，包含二阶
 中点。静力平衡时将这两类力与约束反力各计一次。力矩按原坐标计算，显示
 比例不影响物理量。等效节点力不能直接当作点压强。
+
+### Contact quadrature / 接触积分点
+
+```sh
+python benchmarks/free_shoe.py --emit > shoe.json
+python -m os_physics.export shoe.json points.vtk --stop-interval 7
+```
+
+Use `write_stop_vtk(path, solve(case), 7)` for the same result. For a
+transient parts or assembly case with local pressure feedback, each
+vertex is an integration point in reference metres. The interval index
+starts at zero. No display warp or nodal interpolation is applied.
+The global metadata_utf8 JSON records frame, law source, start and end
+seconds, bath K, pressure mismatch and totals. Keep this header when
+a reader drops field data. Pressure is the final compressive magnitude,
+while sample_conductance_W_K includes area and uses the last trial
+pressure. sample_delta_K is end temperature minus bath evaluated
+directly on thermal increments. Positive heat leaves the solid.
+
+```python
+import meshio  # optional
+a = {k: v.ravel() for k, v in meshio.read("points.vtk").point_data.items()}
+print(a["area_weights_m2"] @ a["pressure_Pa"], a["sample_heat_J"].sum())
+```
+
+The synthetic example gives 999.636 N and 0.175577 J. Readback checks
+serialization only. The exact ramp integrates to 992.25 N. Refining
+the pressure quadrature still matters.
+
+局部压强反馈瞬态算例按从零开始的区间号导出，积分点位于参考系原坐标（米），
+不放大、不向节点插值。保留文件头 metadata_utf8 的坐标系、定律来源、
+起止秒数、浴温、压强残差和总量，部分读入程序会丢弃它。压强为最终受压幅值，
+每点热导已含面积，取最后试算压强。温差为步末相对热浴的增量，正热量离开实体。
+上述合成例读回 999.636 N 和 0.175577 J。解析斜坡积分为 992.25 N，
+成功读回仍需另查积分误差。旧结果缺少逐点热导和温差时请用原输入重算。
+Recompute older saved results from the original input if point conductances
+and temperature differences are absent.

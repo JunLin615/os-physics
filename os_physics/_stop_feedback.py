@@ -140,12 +140,15 @@ class LocalFeedback:
             trace.append(error)
             if error<=self.tol:
                 T[:] = temp
-                flux = conductance*(self.L @ (T-bath))
+                delta = self.L @ (T-bath)
+                flux = conductance*delta
                 self.pressure = actual
                 return self.L.T @ flux,dict(source=self.source,stop=self.index,bath_K=float(bath),
                     compression_N=float(self.weights@actual),max_mismatch_Pa=error,
                     mean_temperature_K=float(np.average(self.L@T,weights=self.weights)),
                     heat_J=float(dt*flux.sum()),conductance_W_K=float(conductance.sum()),
-                    pressure_Pa=actual.tolist(),sample_heat_J=(dt*flux).tolist(),trace_Pa=trace)
+                    pressure_Pa=actual.tolist(),temperature_K=(bath+delta).tolist(),
+                    sample_delta_K=delta.tolist(),
+                    sample_conductance_W_K=conductance.tolist(),sample_heat_J=(dt*flux).tolist(),trace_Pa=trace)
             self.pressure = (1-self.relaxation)*self.pressure+self.relaxation*actual
         raise RuntimeError(f"local feedback interval {i}: mismatch {error:g} Pa; check step and relaxation")
