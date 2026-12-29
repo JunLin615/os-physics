@@ -443,3 +443,35 @@ neither a continuum bound nor evidence of uniqueness.
 依次为 18.551、18.822、20.146、20.338 nrad，路径平均 σzz 为
 −707、−481、−1092、−1007 Pa。单初值、两档离散未给出连续体误差界
 或唯一性证明，20 nrad 仍未决。
+
+### More layers with the same footprint / 保持面内网格继续分层
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+for method in Q2 P1; do
+    for n in 2 3 4; do
+        python -m benchmarks.fixture_feedback --method "$method" --plane 2 --mechanical-plane 2 --layers "$n" --mechanical-layers "$n"
+    done
+done
+```
+
+Both solvers use 20 by 4 in-plane cells before tetrahedral subdivision.
+The path runs from x = 18 to 20 mm at y = 2.71 and z = 0.41 mm.
+Both endpoint locations stay fixed. Mean stresses are signed.
+
+两种方法均固定面内 20 × 4 格，四面体另外细分。路径固定在 y = 2.71、
+z = 0.41 mm，沿 x 从 18 到 20 mm。应力取有符号路径均值。
+
+| Layers 层数 | Q2 tilt (nrad) | P1/P2 tilt (nrad) | Q2 σzz (Pa) | P1/P2 σzz (Pa) |
+|---|---:|---:|---:|---:|
+| 2 | 20.338 | 18.443 | −1007 | −645 |
+| 3 | 20.411 | 19.109 | −1065 | −675 |
+| 4 | 20.418 | 19.336 | −1063 | −666 |
+
+From three to four layers Q2 changes by 0.0071 nrad, yet the two methods
+still differ by 1.082 nrad at four layers. The 20 nrad decision and
+local stress remain mesh sensitive. In-plane resolution and mechanical
+contact integration have not been refined in this comparison.
+
+从三层到四层，Q2 仅变动 0.0071 nrad，但四层时两种方法仍差 1.082 nrad。
+20 nrad 判定及局部应力仍受网格影响。本组固定面内分辨率和力学接触积分。

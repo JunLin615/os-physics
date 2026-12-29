@@ -42,3 +42,21 @@ and mesh convergence remain open.
 绝对值均小于 1e−9 J。共用网格与物理定律，仅交叉核对代入结果。
 占比极大处最高温超浴约 0.875 K。细网格本支局部最短步长超过 2.5 秒。
 其他分支、根重数、可达性和空间收敛仍未确定。
+
+### Consistent capacity / 一致热容
+
+`OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_turn --fraction 1 --divisions 1 2 3`
+
+Use the last three JSON lines for the duration sweep. The first line
+still varies the mixture at 2.5 s. At full consistent capacity the
+warm-branch minima are 4.213919, 4.978963 and 5.001313 s on 8, 27
+and 64 nodes. Substituted nodal residuals are below 6×10⁻¹⁴ J. The
+coarse turn exceeds the bath by 0.569 K. Neither finer turn does so at
+the nodes. The difference from lumped capacity persists on 64 nodes
+(about 0.445 s). This is a comparison of discrete implicit steps.
+
+上方命令最后三行才是步长扫描，第一行仍在 2.5 秒下改变热容占比。全一致
+热容下，8、27、64 节点的暖支局部最短步长为 4.213919、4.978963、
+5.001313 秒。节点代入残差低于 6×10⁻¹⁴ J。粗网格折返处最高温超浴
+0.569 K，较细两档该状态未见节点超浴。64 节点与集中热容仍差约
+0.445 秒。这里只比较离散隐式步。

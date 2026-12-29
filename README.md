@@ -335,3 +335,30 @@ python -m benchmarks.base_band --emit 3 --offset-s .001 | os-physics --analysis 
 | Does a warm contact state persist? / 暖接触状态能延续吗？ | [Transferred temperature · 温场传递](docs/shoe_tree.md) · `python -m benchmarks.shoe_face_mesh` |
 | Can resetting both meters hide a change? / 双表校零会掩盖变化吗？ | [Reset schedules · 校零时序](docs/tank_law.md) · `python -m benchmarks.tank_windows --runs 2 --indices 0 --total-delay-s .8 --wall-delay-s .15 --total-resets 1 5 6 --wall-resets 1 5 6 --jump-w .01` |
 | Does the film phase agree with internal reflections? / 膜层相位符合多次内反射公式吗？ | [Record a probe · 记录探针](docs/photonics.md) · `python -m benchmarks.feedback_phase ../gauge.json` |
+
+## Which uncertainties move together? / 哪些误差会一起变化？
+
+Run the synthetic studies from this checkout after installation with
+`OPENBLAS_NUM_THREADS=1`. In the vibrating tetrahedron, the shear
+contribution peaks at +1 ms and the omitted axial contribution peaks at
+−1 ms. Adding separate upper bounds gives 63.82 microstrain. Keeping the
+same clock for both gives an upper bound of 62.55 microstrain on this
+mesh for the stated constant acceleration and filters.
+
+安装后从检出目录运行，设 `OPENBLAS_NUM_THREADS=1`。合成振动四面体
+剪切项在 +1 ms 时最大，遗漏的轴向项在 −1 ms 时最大。分别相加上界为
+63.82 微应变，保持同一时钟得到 62.55 微应变上界。仅适用于该网格、
+指定恒加速度与滤波模型。
+
+```sh
+python -m benchmarks.base_rectangle --limit 62.6e-6
+python -m benchmarks.base_drift --emit 3 --offset-s .001 | os-physics --analysis base_gauges - --fields pairs/diagonal/sampled/shared_rate_range
+```
+
+| Question / 问题 | Reproduce / 复算 |
+|---|---|
+| Does the timing model include modal error? / 计时模型包括模态误差吗？ | [Analytic modes and sampled histories · 解析模态与采样历程](docs/base_drift.md) |
+| Do both meshes agree at 20 nrad? / 两种网格在 20 nrad 处判断一致吗？ | [Live cooling and path stresses · 散热反馈及路径应力](docs/fixture_transfer.md#coupled-refinement--反馈下联合加密) · `python -m benchmarks.fixture_coupled` and `--method P1` |
+| Where does the warm branch turn? / 暖支在哪里折返？ | [Capacity and step duration · 热容与步长](docs/shoe_turn.md) · `python -m benchmarks.shoe_turn --divisions 1 2 3` |
+| How far apart can the two meter windows start? / 双表窗口起点相差多少会漏检？ | [Feasible skew · 可漏检时差](docs/tank_law.md#minimum-feasible-skew--最小可漏检时差) · `python -m benchmarks.tank_skew_limit --indices 0` |
+| Does weighting change reflected phase? / 面权重会改变反射相位吗？ | [Save a gauge exchange · 保存跨仓记录](docs/photonics.md#save-the-exchange--保存跨仓输入输出) · [Coherent average · 相干平均](docs/photonics.md#coherent-face-average--面上相干平均) |
