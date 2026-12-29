@@ -475,3 +475,33 @@ independent detached check at gap 1 µm, both discretizations recover
 时积分加密仅改变 −0.00000154 nrad，但厚度加密仍跨过 20 nrad。
 不能据此断言唯一、收敛或误差上界。另设 1 µm 大间隙，两种离散从
 压紧起点均回到脱开状态，热流符合上述一维串联热阻解析式。
+
+## Review saved starts / 核对已保存的初值扫描
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.fixture_refine > scan.jsonl
+python -m benchmarks.fixture_margins --limit-nrad 20 < scan.jsonl
+```
+
+Use the default study and a new output file. Each row compares 0 and
+1000 Pa starts in that order. Integration index 0/1 denotes the lower/higher
+setting within each method. Margin is the chosen limit minus absolute
+tilt in nrad. Zero meets this inclusive limit. Missing trials and failed
+solves are separate. Check complete even when observed_disagreement is
+false. These are sampled sensitivities only.
+
+用新文件保存默认扫描。每行依次列脱开和 1000 Pa 初值。积分编号 0、1
+分别表示各方法的低、高积分设置。余量为指定门槛减倾角绝对值，单位 nrad，
+零余量计为达标。缺项与失败分列，即使已算结果判断一致也需检查 complete。
+这里只比较已取样的离散模型，不能保证连续体误差。
+
+All 32 synthetic solves completed. Across eight paired corners per method,
+the largest absolute change between starts was below 3e−13 nrad for Q2
+and 1.36e−7 nrad for P2. At p = z = 2 and the higher integration setting,
+Q2 and P2 give margins −0.33809 and +1.54671 nrad against 20 nrad.
+These two starts do not resolve the discretization disagreement.
+
+32 次合成求解全部完成。每方法八组配对中，初值引起的最大绝对变化
+Q2 小于 3e−13 nrad，P2 小于 1.36e−7 nrad。面内倍率、层数均为 2
+且采用较高积分设置时，20 nrad 门槛下 Q2、P2 的余量分别为
+−0.33809、+1.54671 nrad。两初值一致到此精度仍无法消除离散方法分歧。
