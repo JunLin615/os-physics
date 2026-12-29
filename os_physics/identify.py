@@ -316,7 +316,7 @@ def _whiten(values, rows, blocks):
 
 
 def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_null=False,
-          slope_scales=None, profiles=None, forecasts=None, designs=None):
+          slope_scales=None, profiles=None, forecasts=None, designs=None, additional_starts=None):
     """Within-run correlations and shared sensor offsets. Entire experiments are held out together."""
     if type(diagnose_null) is not bool:
         raise ValueError("diagnose_null must be boolean")
@@ -485,10 +485,47 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
     def residuals(z):
         return whiten_train(_whiten(predict(z, False)-values, train, blocks[False]))
 
-    fit = least_squares(residuals,
-                        np.zeros(len(names)), jac="3-point")
-    if not fit.success:
-        raise ValueError(f"fit failed: {fit.message}")
+    def optimize(point):
+        result = least_squares(residuals, point, jac="3-point")
+        if not result.success or not np.isfinite(result.cost):
+            raise ValueError(f"fit failed: {result.message}")
+        return result
+
+    attempts = {}
+    if additional_starts is None:
+        fit = optimize(np.zeros(len(names)))
+    else:
+        if not isinstance(additional_starts,list) or not additional_starts:
+            raise ValueError("additional_starts needs a nonempty list of parameter overrides")
+        fit = None
+        history = []
+        for i,changes in enumerate([{},*additional_starts]):
+            if i and (not isinstance(changes,dict) or not changes or not changes.keys() <= initial.keys()
+                      or not all(_number(v) for v in changes.values())):
+                raise ValueError(f"check parameter names and values in additional_starts[{i-1}]")
+            guess = np.array([changes.get(k,initial[k]) for k in names],float)
+            if (np.any(guess[log]<=0) or np.any(guess[poisson]<=-1) or np.any(guess[poisson]>=.5)):
+                raise ValueError(f"start {i} outside fitted parameter domain")
+            point = np.zeros(len(names))
+            point[linear] = (guess[linear]-start[linear])/step[linear]
+            point[log] = np.log(guess[log])-np.log(start[log])
+            point[poisson] = ratio(guess[poisson])-origin
+            row = dict(initial=guess.tolist())
+            history.append(row)
+            try:
+                trial = optimize(point)
+                spectrum = np.linalg.svd(trial.jac,compute_uv=False)
+                rank = int(np.count_nonzero(spectrum > max(rank_atol,rank_rtol*spectrum[0])))
+                row.update(status="solved",rank=rank,chi_square=float(2*trial.cost),
+                           estimates=decode(trial.x).tolist(),evaluations=trial.nfev)
+                if fit is None or trial.cost < fit.cost:
+                    fit = trial
+                    selected = i
+            except (ValueError,ArithmeticError,RuntimeError) as exc:
+                row.update(status="unresolved",reason=str(exc))
+        if fit is None:
+            raise ValueError("all starts unresolved: "+" | ".join(r["reason"] for r in history))
+        attempts = dict(starts=history,selected_start=selected)
     params = decode(fit.x)
     derivative = np.where(linear, step, params)
     derivative[poisson] = (1+params[poisson])*(.5-params[poisson])/1.5
@@ -633,7 +670,7 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
                 singular_values=s.tolist(), condition=condition, evaluations=fit.nfev,
                 termination=fit.message, chi_square=float(fit.fun @ fit.fun),
                 holdout_chi_square=holdout_chi_square,
-                degrees_of_freedom=len(train)-rank, training=train, holdout=check, **diagnostics)
+                degrees_of_freedom=len(train)-rank, training=train, holdout=check, **attempts, **diagnostics)
 
 
 def main():
