@@ -71,7 +71,7 @@ total with either or both of the following fields in mesh node order.
 - `temperature_K` in absolute kelvin on those same nodes. A cell-centered
   field needs a separate reconstruction before use.
 
-At each covered query, the same linear basis used to distribute power
+By default at each covered query, the same linear basis used to distribute power
 interpolates fields. `covered_indices` maps output rows to input samples,
 including `projected_m`, `distance_m`, sampled fields and any pose residuals.
 Only `triangle_indices` retains null rows for misses. Check `uncovered_indices`
@@ -112,3 +112,48 @@ z = 0。每个 `points_m` 位置给出积分吸收功率 `power_W`（瓦），�
 在 `normals` 中为每个原始采样点指定参考单位法向。`pose` 也接受法向。
 示例六点覆盖五点，z 平移 3 µm，面形均方根 1 µm，峰谷值 2.5 µm。
 投影距离不包含插值、拟合和网格误差，宜分别细化网格与采样。
+
+## Quadratic surface displacement / 二次曲面位移采样
+
+`os-physics examples/transfer_quadratic.json` samples a synthetic 10 mm square.
+For coordinates X and Y divided by the side length, its vertical motion is
+4 µm × [X(1−X) + Y(1−Y)]. All four corners stay fixed. The five samples
+give 1.8 µm translation, 0.1 µm RMS signed sag and 0.25 µm peak to valley.
+A corner-only fit would miss the entire bow.
+
+For a quadratic solid, pass `mid_edges` and `mid_displacement_m` from the
+same solution alongside `displacement_m`. For assembly use the fields under
+`structure`. The full volume edge list is accepted. Each undirected edge
+of the selected triangles must appear exactly once. At barycentric weights
+w, add 4 wᵢ wⱼ times the difference between the solved edge midpoint
+displacement and the endpoint average for each edge ij to the linear result.
+The reported `displacement_order` is 2 with midpoint inputs, 1 otherwise.
+Temperature, projection and reference normals still use the planar reference
+triangles. This interpolation captures curvature in the displacement field.
+It assumes straight edges in the undeformed mesh.
+
+```python
+# Given a solved assembly case and a list of xyz samples in its frame
+from os_physics import solve
+
+mesh = case["structure"]
+fields = result["structure"]
+sample = solve(dict(
+    kind="transfer", operation="surface", source="computed assembly",
+    frame=mesh["frame"], mesh_frame=fields["frame"], points_m=samples,
+    nodes_m=mesh["nodes_m"], triangles=case["triangles"],
+    temperature_K=result["temperature_K"],
+    displacement_m=fields["displacement_m"], mid_edges=fields["mid_edges"],
+    mid_displacement_m=fields["mid_displacement_m"]))
+```
+
+运行 `os-physics examples/transfer_quadratic.json`。合成方板边长 10 mm，
+X、Y 是坐标除以边长，竖向位移为 4 µm × [X(1−X) + Y(1−Y)]。四角位移
+均为零，只用角点会漏掉全部弯曲。五个采样点给出平移 1.8 µm、法向面形
+均方根 0.1 µm 和峰谷值 0.25 µm。
+
+从同一次实体求解传入顶点位移和边中点配对数据 mid_edges、mid_displacement_m。
+装配体结果取 structure 下的字段。可传完整体网格边表，所选三角形的每条无向边
+必须恰好出现一次。输出 displacement_order 为 2，省略两项中点数据时为 1。
+二次插值反映位移场曲率。原网格边须为直线，温度、投影和默认法向仍按原平面
+三角形计算。
