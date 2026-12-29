@@ -46,6 +46,7 @@ def _methods():
                "patch_array": patch_motion.array_history,
                "patch_placement": patch_motion.placement_study,
                "patch_strain": patch_motion.strain,
+               "base_gauges": solid_gauges.base_gauges,
                "solid_gauges": solid_gauges.solve,
                "coherent_exposure": exposure_sampling.coherent,
                "paired_exposure": exposure_sampling.paired,
