@@ -42,3 +42,27 @@ class Gauges(unittest.TestCase):
         self.case["strain_gauges"]["axial"]["axis"] = [0,0,1]
         with self.assertRaisesRegex(ValueError,"tangent"):
             solve(self.case)
+
+    def test_offset_shear(self):
+        from benchmarks.gauge_placement import case
+        for n in (1,3):
+            model = case(.001)
+            model["parts"]["bar"]["shape"] = [n,n,1]
+            grids = solve(model)["fields"]["structure"]["strain_gauges"]
+            diagonal = grids["diagonal"]
+            self.assertAlmostEqual(diagonal["area_m2"]*1e6,12)
+            self.assertAlmostEqual(diagonal["centroid_m"][0],.011)
+            gamma = 2*diagonal["strain"]-grids["axial"]["strain"]-grids["lateral"]["strain"]
+            self.assertAlmostEqual(gamma*1e6,40)
+            self.assertAlmostEqual(diagonal["elastic_strain"]*1e6,0)
+        with self.assertRaisesRegex(ValueError,"uncovered"):
+            solve(case(.009))
+
+    def test_rotated_second_moment(self):
+        from benchmarks.gauge_placement import case
+        model = case(0)
+        model["materials"]["metal"]["alpha_law"] = dict(
+            slope_per_K2=2e-7,range_delta_K=[-1,21])
+        reading = solve(model)["fields"]["structure"]["strain_gauges"]["diagonal"]
+        var = (6**2+2**2)/24
+        self.assertAlmostEqual(reading["free_strain"]*1e6,200+.1*(100+var))
