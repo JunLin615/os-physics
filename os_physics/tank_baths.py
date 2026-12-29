@@ -13,7 +13,7 @@ _NAMES = ("inventory_kg","capacity_J_K","conductance_W_K","response_s","loss_W_K
 
 
 def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,holdout,
-          bounds,bath_shifts_K,rtol=1e-8):
+          bounds,bath_shifts_K,probabilities=None,rtol=1e-8):
     """Refit each proposed vector of bath corrections, holding out the last run."""
     table = Fluid(**fluid)
     t = np.asarray(times_s,float)
@@ -34,6 +34,11 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
     shifts = np.asarray(bath_shifts_K,float)
     if shifts.ndim!=2 or not len(shifts) or shifts.shape[1]!=len(runs):
         raise ValueError("provide bath corrections for every training run and holdout")
+    if probabilities is not None:
+        weights = np.asarray(probabilities,float)
+        if (weights.shape!=(len(shifts),) or not np.all(weights>0)
+                or not np.isclose(weights.sum(),1.,atol=1e-12,rtol=0)):
+            raise ValueError("provide positive probabilities summing to one")
     baths = np.asarray([r["bath_K"] for r in runs],float)
     if baths.shape!=(len(runs),) or np.ndim(initial_K)!=0:
         raise ValueError("specify scalar bath and initial temperatures")
@@ -85,14 +90,38 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
         factor = vh.T/s
         audit = dict(samples=t)
         bath = dict(temperature_K=ambient[-1],conductance_W_K=params["loss_W_K"])
-        fluid_K,y,_,_ = _history(*args,sol.x[:4],audit=audit,bath=bath)
+        fluid_K,y,_,_ = _history(*args,sol.x,audit=audit,bath=bath)
+        # Sum across intervals before projecting through the common fit.
+        gradients = np.array([audit[k].sum(axis=0) for k in ("gradient","bath_gradient")])
+        heat_factor = gradients@factor
+        totals = [float(audit[k].sum()) for k in ("exported_J","bath_loss_J")]
         rmse = np.sqrt(np.mean((y-measured[-1])**2,axis=0))
         return dict(result,status="fitted",parameters=params,log_covariance=(factor@factor.T).tolist(),
-                    holdout=dict(wall_rmse_K=float(rmse[0]),probe_rmse_K=float(rmse[1]),
+                    holdout=dict(total_J=totals,covariance_J2=(heat_factor@heat_factor.T).tolist(),
+                                 wall_rmse_K=float(rmse[0]),probe_rmse_K=float(rmse[1]),
                                  fluid_K=fluid_K.tolist(),wall_K=y[:,0].tolist(),probe_K=y[:,1].tolist(),
                                  **{k:audit[k].tolist() for k in ("exported_J","bath_loss_J","imbalance_J")}))
 
-    return dict(source=source,parameter_order=list(_NAMES),scenarios=[fit(a) for a in corrected])
+    rows = [fit(a) for a in corrected]
+    report = dict(source=source,parameter_order=list(_NAMES),heat_order=["exported_J","bath_loss_J"],
+                  scenarios=rows)
+    if probabilities is not None:
+        report["summary"] = _pool(rows,weights)
+    return report
+
+
+def _pool(rows,weights):
+    failed = sum(w for w,row in zip(weights,rows) if row["status"]!="fitted")
+    summary = dict(probabilities=weights.tolist(),unresolved_probability=float(failed))
+    if failed:
+        return dict(summary,status="unresolved")
+    totals = np.array([row["holdout"]["total_J"] for row in rows])
+    within = sum(w*np.array(row["holdout"]["covariance_J2"]) for w,row in zip(weights,rows))
+    mean = weights@totals
+    centered = totals-mean
+    between = (centered.T*weights)@centered
+    return dict(summary,status="pooled",mean_J=mean.tolist(),within_covariance_J2=within.tolist(),
+                scenario_covariance_J2=between.tolist(),covariance_J2=(within+between).tolist())
 
 
 if __name__=="__main__":

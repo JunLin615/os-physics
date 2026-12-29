@@ -17,7 +17,7 @@ def case():
                 sigma_K=[.02,.02],training=runs[:2],holdout=runs[-1],
                 bounds=dict(inventory_kg=[.002,.03],capacity_J_K=[2.,12.],
                             conductance_W_K=[.5,6.],response_s=[.1,1.],loss_W_K=[.002,.2]),
-                bath_shifts_K=[[0,0,0],[.2,.2,.2],[-.2,.2,0]])
+                probabilities=[.5,.2,.3],bath_shifts_K=[[0,0,0],[.2,.2,.2],[-.2,.2,0]])
 
 
 if __name__=="__main__":

@@ -1072,3 +1072,25 @@ parameter_order 排列。秩阈值为 rtol 乘以首奇异值和 1 中的大者�
 0.035。296 K 留出 16 秒净输运 −9.945 J、漏热 +8.844 J。训练浴温分别
 向外偏 0.2 K，64 项读数的训练卡方仅 0.000234，但热导降至 0.03921 W/K，
 留出净输运偏 +0.111 J。偏差取决于温标假设，未实测。
+
+#### Predicted total heat / 留出总热量
+
+For each fit, sum the gradients over the full holdout before propagating
+the shared parameter covariance. In heat_order the totals are net liquid
+export and bath loss. Both are positive outward. The optional positive
+probabilities vector sums to one. With any unresolved probability the
+summary omits pooled moments. Otherwise it adds the average conditional
+covariance to the covariance between scenario means. The example assigns
+0.5, 0.2 and 0.3 to nominal, common +0.2 K and spread bath corrections.
+The two totals are −9.896 ± 0.239 and +8.769 ± 0.319 J (one standard
+deviation), with covariance −0.07565 J². Ignoring their anticorrelation
+would inflate uncertainty in the net storage change. This predicts
+physical heat conditional on known flows, without noise from holdout sensors.
+
+先对整个留出窗口累加梯度，再传播共用拟合参数的协方差。heat_order 依次为
+液体净输运与热浴漏热，流出为正。可选 probabilities 取正且和为一。任一
+情形未解则保留未解概率，不合并。全部求解时合并条件协方差均值和情形间
+协方差。示例赋予标称、共同升高 0.2 K 和拉大训练浴温差三种情形
+0.5、0.2、0.3 权重，留出热量分别为 −9.896 ± 0.239、+8.769 ± 0.319 J
+（一倍标准差），协方差 −0.07565 J²。忽略负相关会高估总储能变化的不确定度。
+给定流量，预测物理热量，未加留出仪表噪声。
