@@ -382,3 +382,25 @@ detect underresolution.
 照明图案随材料点移动，入射角及发热不变。相对权重为再次归一化前与原线性
 积分的比值。24 阶变形面主相位 −0.450593 rad。原面模长比为 0.13747，
 按示例门槛 0.14 不报告相位。需另核对各阶复振幅变化，窄斑可能漏采。
+
+### Phase uncertainty / 相位不确定度
+
+```sh
+python -m benchmarks.feedback_coherent ../gauge.json --orders 24 --waist-m .00025 --deformed --relative-error .01
+```
+
+Suppose each complex sample can move independently by at most ε times
+its modulus. With fixed normalized weights, the mean can move anywhere
+in a disk of radius ε〈|r|〉. When that disk reaches zero the phase is
+unresolved. Otherwise the tangent half-angle is asin(ε〈|r|〉/|〈r〉|),
+measured on a circle about the nominal phase even across ±π. Here ε =
+0.01 gives 0.07281 rad, and 0.14 leaves phase unresolved. These are
+assumed deterministic limits on sampled fields. They exclude weight,
+quadrature, heating and model errors unless separately accounted for.
+
+假设每个复场采样可独立改变，变化模长不超过其自身模长的 ε 倍。
+固定归一化权重时，均值在半径 ε〈|r|〉的圆盘内取值。圆盘包含原点
+则相位未解，否则从原点引切线，半角为 asin(ε〈|r|〉/|〈r〉|)。
+区间绕标称相位按圆周解释，允许跨 ±π。本例 ε 为 0.01 时半角
+0.07281 rad，取 0.14 时未解。仅为采样场确定性假设，不自动包含权重、
+积分、发热或模型误差。
