@@ -1,5 +1,6 @@
 """Frequency diagnostics for a linearly interpolated exposure record."""
 import numpy as np
+from scipy.special import spherical_jn
 
 
 def _grid(times_s, window_s, frequencies_Hz):
@@ -13,6 +14,27 @@ def _grid(times_s, window_s, frequencies_Hz):
     width = end-start
     fraction = np.diff(knots)/width
     return t, f, knots, width, fraction
+
+
+def _centered_products(cycles):
+    """Mean gains and centered cosine/cosine and sine/sine products."""
+    plus = np.sinc(cycles[:, None]+cycles)
+    minus = np.sinc(cycles[:, None]-cycles)
+    gain = np.sinc(cycles)
+    even = (minus+plus)/2-np.outer(gain, gain)
+    odd = (minus-plus)/2
+    short = cycles < .05
+    if short.any():
+        # Legendre expansion of exp(i*pi*cycles*x) on [-1,1].
+        # Drop the constant mode before taking products. For a short
+        # factor the omitted j_13(pi*cycles) is below 1e-23.
+        for start, block in ((1, odd), (2, even)):
+            n = np.arange(start, 13, 2)[:, None]
+            basis = np.sqrt(2*n+1)*spherical_jn(n, np.pi*cycles)
+            product = basis[:, short].T @ basis
+            block[short] = product
+            block[:, short] = product.T
+    return gain, even, odd
 
 
 def audit(times_s, window_s, frequencies_Hz):
@@ -40,8 +62,8 @@ def audit(times_s, window_s, frequencies_Hz):
         diff = components(np.diff(y))
         covariance = centered.T @ (fraction[:, None]*centered)
         covariance += diff.T @ (fraction[:, None]*diff)/12.
-        twice = np.sinc(2*freq*width)
-        truth = np.diag([(1+twice)/2-exact**2, (1-twice)/2])
+        _, even, odd = _centered_products(np.array([freq*width]))
+        truth = np.diag([even[0, 0], odd[0, 0]])
         rows.append(dict(frequency_Hz=float(freq), continuous_mean_gain=float(exact),
                          sampled_mean_gain=[float(mean.real), float(mean.imag)],
                          worst_mean_error=float(abs(mean-exact)),
@@ -71,11 +93,8 @@ def coherent(*, times_s, window_s, frequencies_Hz, cosine_m, sine_m):
 
 def _moments(c, s, cycles, y, fraction):
     # Products of even and odd centered harmonics integrate to zero.
-    plus = np.sinc(cycles[:, None]+cycles)
-    minus = np.sinc(cycles[:, None]-cycles)
-    gain = np.sinc(cycles)
-    exact = np.outer(c,c)*((minus+plus)/2-np.outer(gain,gain))
-    exact += np.outer(s,s)*(minus-plus)/2
+    gain, even, odd = _centered_products(cycles)
+    exact = np.outer(c,c)*even + np.outer(s,s)*odd
 
     midpoint = (y[1:]+y[:-1])/2
     mean = fraction @ midpoint
