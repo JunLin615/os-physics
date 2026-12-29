@@ -950,3 +950,45 @@ changes in training cost. No measured validation or new fit uses this run.
 参数，入口由 300/320 改为 295/325 K。两例在 13–16 秒相对标称真值的
 探头均方根误差从 0.107/0.091 增至 0.167/0.143 K，全窗热量误差
 +3.357、−3.775 J。扩大温差更容易辨别表形偏差。未用新记录拟合，均为合成。
+
+### Shared wall calibration / 壁温计共同偏移
+
+```sh
+python -m benchmarks.tank_bias | os-physics --analysis calorimetry - --fields fluid_study/tank_summary
+python -m benchmarks.tank_bias --floor 1 | os-physics --analysis calorimetry - --fields fluid_study/tank_summary
+```
+
+In each fluid_study sample, optional wall_shift_K adds the same
+correction to every recorded wall temperature, including test readings.
+The initial state stays fixed unless an initial_study is supplied.
+Use wall_sigma_K for independent errors and keep this common offset
+out of that noise budget. With joint_uncertainty, tank_summary multiplies
+each scenario probability by its initial-state weights if present.
+Failed fits or no validated meter solution count toward failed_probability.
+Multiple validated meter solutions count toward ambiguous_probability.
+Either prevents pooling. When all fits succeed, scenario_covariance_J2
+captures differences between scenario means, including starts.
+Add within_covariance_J2 for the reported total covariance across raw,
+adjusted and modeled liquid export. The direction rule uses the search
+multiplier and deadband.
+
+The synthetic four equally weighted combinations of ±0.01 K wall
+correction and opposing 2% cp tilts leave 25% unresolved at 2 J/K.
+Dropping this failure would favor the positive tilt two to one.
+Only in the separate 1 J/K sensitivity run do all four fit. Modeled
+test and total export then give −5.860 ± 0.902 and −4.338 ± 2.992 J
+(one standard deviation). These are assumed probabilities and local
+conditional uncertainties. No empirical failure frequency is implied.
+
+fluid_study 各样本的 wall_shift_K 同时加到训练和验证壁温记录上。初态
+另由 initial_study 指定。wall_sigma_K 只给独立误差，避免重复计入共偏。
+启用 joint_uncertainty 后，tank_summary 按情形概率与初态概率的乘积
+汇总。热拟合失败或没有有效流量解归入 failed_probability，多个有效流量解
+归入 ambiguous_probability。任一非零均不合并。全部成功时，情形间协方差
+（含初态）加条件协方差均值，得到原始、标定和液体模型热量的总协方差。
+方向沿用时延搜索的倍数与死区。
+
+合成壁温修正 ±0.01 K 和两种比热表反向扰动 2% 等权组合，2 J/K 下限时
+25% 未解。删除失败例会把正、负表形权重改为二比一。另设 1 J/K 下限
+才全部成功，留出与全窗模型热量分别 −5.860 ± 0.902、−4.338 ± 2.992 J
+（一个标准差）。概率为假设，条件误差为局部近似，无实测。

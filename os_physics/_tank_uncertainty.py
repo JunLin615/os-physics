@@ -113,6 +113,39 @@ def initial_cases(run,table,nominal,fit,*,source,samples):
     summary = dict(source=source,samples=rows)
     if any(row["status"]!="fitted" for row in rows):
         return dict(summary,status="incomplete_fits")
+    return _mix(summary,rows,p,fit,"initial_covariance_J2")
+
+
+def fluid_cases(samples,weights,search):
+    """Account for the full scenario mass, including incomplete nested startups."""
+    rows = []
+    probabilities = []
+    failed = 0.
+    ambiguous = 0.
+    for sample,p in zip(samples,weights):
+        attempts = sample["tank"]["attempts"]
+        if len(attempts)!=1:
+            if attempts:
+                ambiguous += p
+            else:
+                failed += p
+            continue
+        attempt = attempts[0]
+        for state in attempt.get("initial_study",{}).get("samples",[attempt]):
+            weight = p*state.get("probability",1.)
+            if state["status"]!="fitted":
+                failed += weight
+                continue
+            probabilities.append(weight)
+            rows.append(state.get("ledger",state))
+    summary = dict(fitted_probability=float(sum(probabilities)),failed_probability=float(failed),
+                   ambiguous_probability=float(ambiguous))
+    if failed or ambiguous:
+        return dict(summary,status="incomplete_fits")
+    return _mix(summary,rows,np.array(probabilities),search,"scenario_covariance_J2")
+
+
+def _mix(summary,rows,p,fit,between_key):
     for key in ("test","total"):
         names = rows[0][key]["joint"]["order"]
         values = np.array([[row[key][name] for name in names] for row in rows])
@@ -125,7 +158,7 @@ def initial_cases(run,table,nominal,fit,*,source,samples):
         width = fit["sigma_multiplier"]*std
         band = fit["deadband_J"]
         direction = np.where(mean-width>band,"positive",np.where(mean+width< -band,"negative","unresolved"))
-        summary[key] = dict(order=names,mean_J=mean.tolist(),initial_covariance_J2=between.tolist(),
-                            within_covariance_J2=within.tolist(),covariance_J2=cov.tolist(),
-                            std_J=std.tolist(),direction=direction.tolist())
+        summary[key] = dict(order=names,mean_J=mean.tolist(),within_covariance_J2=within.tolist(),
+                            covariance_J2=cov.tolist(),std_J=std.tolist(),direction=direction.tolist())
+        summary[key][between_key] = between.tolist()
     return dict(summary,status="evaluated")

@@ -169,7 +169,7 @@ def _tables(edges, channels, fluid, model, stream_index, aggregate_model, nomina
             raise ValueError("selected stream needs the identical nominal fluid and source")
     weights = []
     for sample in samples:
-        if (not isinstance(sample,dict) or set(sample)-{"probe_shifts","clocks"}!={"probability","fluid"}
+        if (not isinstance(sample,dict) or set(sample)-{"probe_shifts","clocks","wall_shift_K"}!={"probability","fluid"}
                 or type(sample["probability"]) not in (float,int) or not 0<sample["probability"]<=1):
             raise ValueError("supply fluid and positive probability per sample")
         weights.append(sample["probability"])
@@ -205,9 +205,18 @@ def _tables(edges, channels, fluid, model, stream_index, aggregate_model, nomina
             gain_fit = nominal_fit
             refit = mass_balance is not None and (clocks or
                     (mass_balance.get("fit") or {}).get("offset_bounds_s") is not None)
+            options = mass_balance
+            if "wall_shift_K" in sample:
+                shift = sample["wall_shift_K"]
+                tank = (options or {}).get("tank") or {}
+                wall = tank.get("wall") or {}
+                if type(shift) not in (float,int) or not np.isfinite(shift) or wall.get("wall_K") is None:
+                    raise ValueError("wall_shift_K needs a finite offset and tank wall observations")
+                shifted = dict(wall,wall_K=np.asarray(wall["wall_K"],float)+shift)
+                options = dict(options,tank=dict(tank,wall=shifted))
             if refit:
                 from ._mass_balance import check
-                balance = check(edges,feeds,result,clocks,channels["outlet"],table,shifts,**mass_balance)
+                balance = check(edges,feeds,result,clocks,channels["outlet"],table,shifts,**options)
                 gain_fit = balance.get("fit",{})
             _compare(result,case,stream_index,aggregate_model,feeds,edges)
         except (ValueError,TypeError) as exc:
@@ -225,6 +234,8 @@ def _tables(edges, channels, fluid, model, stream_index, aggregate_model, nomina
             variances.append(np.r_[np.diag(cov),cov.sum()])
         rows.append(dict(probability=sample["probability"],fluid=result["fluid"],
                          **{k:result[k] for k in names}))
+        if "wall_shift_K" in sample:
+            rows[-1]["wall_shift_K"] = shift
         if "probe_shifts" in sample:
             rows[-1]["probe_shifts"] = sample["probe_shifts"]
         if "clocks" in sample:
@@ -245,6 +256,10 @@ def _tables(edges, channels, fluid, model, stream_index, aggregate_model, nomina
                 if "offsets_s" in gain_fit:
                     rows[-1]["offsets_s"] = gain_fit["offsets_s"]
     summary = dict(source=source,samples=rows)
+    tank = (mass_balance or {}).get("tank") or {}
+    if (tank.get("wall") or {}).get("joint_uncertainty"):
+        from ._tank_uncertainty import fluid_cases
+        summary["tank_summary"] = fluid_cases(rows,p,mass_balance["fit"]["search"])
     if nominal_fit and len(adjusted)!=len(rows):
         summary["adjustment_status"] = ("multiple_starts" if nominal_fit["status"]=="multiple_starts"
                                         else "incomplete_fits")
