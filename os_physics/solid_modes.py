@@ -57,7 +57,7 @@ def _harmonic(w2, phi, participation, drive_Hz, base_m_s2, damping_ratio):
                 absolute_accel_imag_m_s2=acc.imag.tolist())
 
 
-def _sparse_system(nodes_m, tetrahedra, materials, material_ids, fixed, frame):
+def _full_system(nodes_m, tetrahedra, materials, material_ids, fixed, frame):
     n = len(nodes_m)
     if not isinstance(frame, str) or not frame.strip() or not n:
         raise ValueError("provide named frame and xyz nodes")
@@ -66,6 +66,11 @@ def _sparse_system(nodes_m, tetrahedra, materials, material_ids, fixed, frame):
     if not free.size:
         raise ValueError("provide at least one free DOF")
     K, M, total = _assemble(x, tetrahedra, materials, material_ids)
+    return free, K, M, total
+
+
+def _sparse_system(*args, **kwargs):
+    free, K, M, total = _full_system(*args, **kwargs)
     grid = np.ix_(free, free)
     k, m = K[grid], M[grid]
     return free, k, m, M, total

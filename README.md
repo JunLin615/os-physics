@@ -79,3 +79,5 @@ Run `python benchmarks/gradient.py` after installation to reproduce the
 [Transient mount selection and exposure · 瞬态安装选型与曝光](docs/mounted.md#exposure--曝光)
 · [Backing stiffness and optical sampling · 支承刚度与光学采样](docs/spatial_budget.md)
 · [Contact release and pointing · 接触开离与指向](docs/contact_pointing.md)
+
+[Independent phased supports · 各支点独立运动](docs/solid_modes.md#independent-support-motion--各支点独立运动)

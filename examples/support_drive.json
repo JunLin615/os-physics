@@ -1,0 +1,21 @@
+{
+  "kind": "support_drive",
+  "metadata": {"source": "synthetic phased three-point support"},
+  "structure": {
+    "nodes_m": [[0,0,0],[1,0,0],[0,1,0],[0,0,1]],
+    "tetrahedra": [[0,1,2,3]],
+    "materials": [{"E_Pa":1200000,"nu":0.25,"rho_kg_m3":1200}],
+    "material_ids": [0],
+    "fixed": [0,1,2,3,4,5,6,7,8],
+    "frame": "bench"
+  },
+  "drive_Hz": [0,10,10],
+  "prescribed_real_m": [[0,0,0,0,0,1e-6,0,0,0],
+                        [0,0,1e-6,0,0,1e-6,0,0,1e-6],
+                        [0,0,1e-6,0,0,0,0,0,1e-6]],
+  "prescribed_imag_m": [[0,0,0,0,0,0,0,0,0],
+                        [0,0,0,0,0,0,0,0,0],
+                        [0,0,0,0,0,1e-6,0,0,0]],
+  "observe": [3,1],
+  "stiffness_s": 0.0002
+}
