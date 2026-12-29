@@ -275,3 +275,28 @@ validation are outside this comparison.
 1e−10 弧度；单独取中心却得 −3.649855 弧度。x 向应变为 654.0 微应变。
 仅限合成均匀权重三角形上的几何相位空间均值，未作相干光场平均、
 材料相位或实物校验。
+
+### Save the exchange / 保存跨仓输入输出
+
+From sibling Git checkouts use a new file outside both trees. The first
+command calls Photonics. The second runs with Physics alone.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
+PYTHONPATH=../os-photonics python -m benchmarks.feedback_exchange record ../gauge.json
+python -m benchmarks.feedback_exchange replay ../gauge.json
+```
+
+The synthetic record includes both revisions and working tree flags,
+Node version, inputs, ordered optical requests and responses, the
+thermal iteration trace, transferred surface and gauge outputs. Replay
+requires exact numeric equality of requests and these Physics results.
+Even floating point variation between environments can cause a mismatch.
+The optical replies are reused. This checks repeatability only.
+Keep the separate geometric comparison above for the phase convention.
+
+从同级 Git 检出运行，文件应在两仓外且不存在。首条 Python 命令实际调用
+Photonics，第二条仅需 Physics。合成记录保存两仓提交与工作树状态、
+Node 版本、输入、按序光学请求与响应、热迭代历程、传递面和测区输出。
+回放逐项要求请求和上述结果数值相等，跨环境浮点变化也可能报差。
+沿用原光学响应只能验证复现性，相位约定仍用上文几何公式核对。
