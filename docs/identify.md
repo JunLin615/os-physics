@@ -1829,3 +1829,27 @@ reading. This assumes known expansion and no force zero error.
 升温 6 和 10 K 两次观测恢复 −0.4 微米与 5×10¹² N/m³。降温 6 K 留出预测
 +343.396 N，假设各次独立标准差 1 N，外推权重 4 和 −3 使参数贡献为 5 N，
 新示值合计 √26 N。假设热膨胀已知且测力零偏为零。
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.pad_bias` to free
+the common force zero b and the axial expansion α. Three noiseless
+synthetic FE readings use temperature rises t = 6, 10 and 8 K. Fit
+indicated force F₀ + s t + b and independent end motion
+0.02 α t + 0.6 (F₀ + s t)/(3.5×10⁸) in SI. Add the motion readings
+in the same order. Whiten for assumed independent 1 N and 1 nm errors.
+The null projections use coordinates N, N/K, N and ppm/K. Only their
+vanishing has a scale-independent interpretation.
+
+The force readings alone identify the indicated line, leaving the actual
+force unresolved. One displacement still leaves rank 3/4. Two give rank
+4/4, recovering b = 12 N. At −6 K actual force is 343.396 N while the
+instrument would indicate 355.396 N. Local propagated standard deviations
+of the fitted means are 2.72 and 4.98 N, excluding fresh noise. This
+uses fixed elastic modulus, exact temperatures and an absolute motion
+datum. A nonpositive inferred pad compliance is reported as unresolved.
+
+上述命令同时放开测力共偏与轴向热膨胀系数。有限元生成升温 6、10、8 K 时的
+无噪声合成数据，假设独立误差标准差 1 N 和 1 nm。仅测力可确定仪表示值直线，
+无法确定实际力。依次加端部绝对位移，首项秩 3/4，第二项后满秩并恢复零偏 12 N。
+降温 6 K 留出实际力和示值各为 343.396、355.396 N，拟合均值局部标准差
+2.72、4.98 N，未加新观测噪声。零空间投影数值依赖坐标尺度。假设模量、温度及
+位移基准准确，反推支座柔度非正则保留未解。
