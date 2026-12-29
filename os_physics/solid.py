@@ -116,18 +116,57 @@ def _assemble(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
     return x, K, f.ravel(), free, records, edges if order == 2 else None
 
 
+def _foundation(x, cells, edges, foundations, size):
+    """Consistent surface stiffness for isotropic springs to stationary ground."""
+    from collections import Counter
+    exterior = Counter(tuple(sorted(face)) for cell in cells for face in combinations(cell, 3))
+    indices, blocks = [], []
+    # Area averages of N_i N_j on a triangle. For quadratics, vertex
+    # functions are l_i (2 l_i - 1), edge functions 4 l_i l_j.
+    if edges is None:
+        mass = (np.eye(3) + 1)/12
+    else:
+        mids = {tuple(edge): len(x)+i for i,edge in enumerate(edges)}
+        mass = np.array([[6,-1,-1,0,0,-4], [-1,6,-1,0,-4,0], [-1,-1,6,-4,0,0],
+                         [0,0,-4,32,16,16], [0,-4,0,16,32,16], [-4,0,0,16,16,32]])/180
+    for patch in foundations:
+        k = patch["stiffness_N_m3"]
+        if (type(k) not in (int, float) or not 0 < k < np.inf
+                or not patch["faces"] or set(patch) != {"faces", "stiffness_N_m3"}):
+            raise ValueError("foundation requires positive stiffness_N_m3 and exterior faces")
+        for face in patch["faces"]:
+            if any(type(i) is not int for i in face) or exterior.pop(tuple(sorted(face)), 0) != 1:
+                raise ValueError("each foundation triangle must be exterior and used once")
+            ids = sorted(face)
+            a, b, c = x[ids]
+            area = np.linalg.norm(np.cross(b-a, c-a))/2
+            if edges is not None:
+                ids += [mids[pair] for pair in combinations(ids,2)]
+            indices.append((3*np.asarray(ids)[:,None]+np.arange(3)).ravel())
+            blocks.append(np.kron(k*area*mass, np.eye(3)))
+    return _sparse.matrix(indices, blocks, size)
+
+
 def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
-          loads_N=None, gravity_m_s2=(0,0,0), delta_K=None, tractions=(), order=1):
+          loads_N=None, gravity_m_s2=(0,0,0), delta_K=None, tractions=(), order=1, foundations=()):
     """Centroid stress in xx, yy, zz, xy, yz, zx order. DOFs xyz per node."""
     x, K, f, free, records, edges = _assemble(
         nodes_m, tetrahedra, materials, material_ids, fixed, frame,
         loads_N, gravity_m_s2, delta_K, tractions, order)
+    if foundations:
+        springs = _foundation(x, np.asarray(tetrahedra), edges, foundations, f.size)
+        K = K + springs
     u = np.zeros(f.size)
     if len(free):
         direct = _sparse.factor(K[free][:,free], "check rigid modes, disconnected nodes and element conditioning")
         u[free] = direct(f[free])
     reaction = K @ u - f
-    return _fields(frame, x, K, free, records, u, reaction, edges)
+    fields = _fields(frame, x, K, free, records, u, reaction, edges)
+    if foundations:
+        restoring = -(springs @ u)
+        fields.update(foundation_force_N=restoring.reshape(-1,3).sum(axis=0).tolist(),
+                      foundation_energy_J=float(-.5 * u @ restoring))
+    return fields
 
 
 def _fields(frame, x, K, free, records, u, reaction, edges=None):

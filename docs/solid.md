@@ -50,3 +50,29 @@ modal model still uses dense matrices.
 静力刚度和装配导热采用稀疏矩阵，dofs 与 stiffness_nnz 给出机械总自由度及
 非零元数。对角缩放后若主元过小，需检查约束、材料差异与网格质量。分解时
 仍可能增加内存。独立模态模型仍使用稠密矩阵。
+
+## Elastic foundations · 分布弹性支承
+
+In `solid` or the `structure` of `assembly`, supply, for example,
+`"foundations":[{"faces":[[0,1,2]],"stiffness_N_m3":1e11}]`.
+Use exterior triangles once each, in either winding. An immobile backing
+applies traction −k u in Pa for global displacement u in metres. To remove
+a spring omit its face. This linear bond resists tension and shear equally
+and adds no heat path. Use a contact model for opening or slip.
+
+The stiffness integrates products of surface shape functions exactly for
+both orders. `foundation_force_N` sums restoring forces on the solid, including
+edge nodes. Add it once alongside fixed reactions when checking global
+balance. `foundation_energy_J` is the total stored spring energy.
+For a 10 mm cube with E=1 GPa, ν=0 and the above k across the bottom,
+100 kPa downward on top produces 1 µm spring compression plus 1 µm solid
+compression. Both orders recover 10 N reaction and 5 µJ spring energy.
+Run `python -m unittest discover -s tests -p test_foundation.py` or
+[compare heated supports](spatial_budget.md#tetrahedral-foundations--四面体弹性支承).
+
+在 solid 或 assembly 的 structure 中加入上例字段。外三角面只能使用一次，
+顺序不限。固定基底施加 −k u 牵引，单位 Pa，位移单位 m。两阶单元均精确积分
+形函数乘积。弹簧总恢复力已含边中点，核对整体平衡时与固定反力相加一次。
+输出储能单位 J。10 mm 立方体验证中弹簧与实体各压缩 1 µm，两种阶次均得到
+10 N 支承力与 5 µJ 弹簧储能。三向等刚度，可承受拉力，不增加热路。
+脱开或滑移应使用接触模型。
