@@ -286,3 +286,51 @@ error. Reference agreement alone does not verify the thermal force model.
 预测误差标准差 1.195 N。81、117 K 留出试件示值偏差 +2.272、+0.835 N，
 首例超过三个预测标准差，因预算未含材料近似偏差。仅核对标准力不足以
 验证试件热反力。
+
+### Material error or readout error? · 材料偏差还是示值偏差？
+
+```sh
+python benchmarks/curve_check.py | os-physics - --fields restraint/check
+python benchmarks/curve_check.py --local | os-physics - --fields restraint/check
+python benchmarks/curve_check.py --local --limit 1090.5 | os-physics - --fields restraint/margin_N/0,restraint/check
+```
+
+With linearity, add `restraint.check` containing source and positive arrays
+final_E_Pa, mount_length_ratio and final_length_ratio in coupon order.
+Use the same length datum as the CSV. Start with these independent values
+in −AE(Lf/Lm − 1). Substitute fitted E, then fitted mounting length, then
+fitted final length. The three signed increments sum to fitted minus
+reference force. Individual increments depend on the substitution order.
+For endpoint loads F and R the same calibrated cell gives an indication
+difference (F − R)[g + q(F + R)]. A common tare cancels. A negative
+reference_margin_N returns null for that indication difference, retaining
+the physical force comparison. Fitted loads outside the range still fail.
+
+After the signed calibration above, hold out 81, 83, 87, 91 and 94 K
+from the 5 K sampling of the public correlation. At 81 K after mounting at
+95 K, modulus, mounting and final length contribute +0.248, +1.042 and
++0.968 N. The total +2.259 N becomes +2.272 N at the indicator. Narrowing
+the fit from 80–120 to 80–100 K changes this to −0.216 N and reduces the
+largest absolute indication error from 2.272 to 0.446 N. At 87 K it
+worsens from 0.229 to 0.446 N in magnitude. The independent test also
+sums 3D assembly reactions at all five temperatures for each interval.
+
+The last command deliberately tightens the working limit after calibration.
+At 81 K the local fit passes by 0.091 N while the original correlation
+exceeds the limit by 0.124 N. This illustrates a decision reversal at
+a selected threshold. These checks neither bound between-point error
+nor characterize an individual specimen.
+
+给定 linearity 后，可在 restraint.check 填入来源及按试件排列的终态模量、
+安装长度比和终态长度比，长度基准须与 CSV 相同。按上式从独立参照开始，
+依次换入拟合的模量、安装长度和终态长度，三项增量之和为拟合减参照的
+反力偏差。分项与替换顺序有关。同一传感器的调零项抵消。参照超量程时
+保留反力比较并将该示值偏差记为 null，拟合值超量程仍拒算。
+
+沿用双向标定，公开曲线按 5 K 取样，另取 81、83、87、91、94 K 五个
+留出温度。95 K 安装、81 K 终态时三项分别为 +0.248、+1.042、+0.968 N，
+合计 +2.259 N，对应示值偏差 +2.272 N。拟合区间由 80–120 缩为 80–100 K
+后该偏差为 −0.216 N，最大绝对偏差由 2.272 降至 0.446 N，但 87 K 处
+绝对偏差从 0.229 增至 0.446 N。测试另复算两温区各五个三维装配反力。
+最后一例刻意收窄标定后的工作范围，81 K 局部拟合余量 0.091 N，而原曲线
+超限 0.124 N。仅说明特定门槛可导致判断翻转，无法约束点间或试件误差。
