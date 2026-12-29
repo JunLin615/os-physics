@@ -148,6 +148,30 @@ def _tractions(faces, coordinates, spec):
     return [[tri, load] for tri, load in zip(faces.tolist(), values.tolist())]
 
 
+def _window(name, face, faces, x, bounds, tolerance):
+    """Resolve a global rectangle only when each edge lies on a grid line."""
+    box = np.asarray(bounds, float)
+    axis = "xyz".index(face[0])
+    if (box.shape != (2, 3) or not np.isfinite(box).all()
+            or box[0, axis] != box[1, axis]
+            or np.any(np.delete(box[1]-box[0], axis) <= 2*tolerance)):
+        raise ValueError(f"{name} needs ordered window_m corners in its face plane")
+    points = x[faces]
+    selected = faces[np.all((points >= box[0]-tolerance) & (points <= box[1]+tolerance),
+                            axis=(1, 2))]
+    if not len(selected):
+        raise ValueError(f"{name} window_m contains no full triangles, check frame and grid")
+    ids = np.unique(selected)
+    actual = np.array([x[ids].min(axis=0), x[ids].max(axis=0)])
+    if np.max(abs(actual-box)) > tolerance:
+        raise ValueError(f"{name} align window_m to the grid, resolved {actual.tolist()}")
+    a, b, c = x[selected].transpose(1, 0, 2)
+    areas = np.linalg.norm(np.cross(b-a, c-a), axis=1)/2
+    center = np.average((a+b+c)/3, weights=areas, axis=0)
+    return selected, ids, dict(area_m2=float(areas.sum()), centroid_m=center.tolist(),
+                               bounds_m=actual.tolist())
+
+
 def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
           gravity_m_s2=(0,0,0), order=1, thermal=None, mirrors=None, mirror_axes="",
           traction_jump_count=0, force_sections=None):
@@ -211,16 +235,22 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
     force = np.zeros_like(coordinates)
     for name,entry in anchors.items():
         part = entry["part"]
-        if set(entry)-{"part","face","point_m","traction_Pa","load_N","fixed_axes","displacement_m","expected_bounds_m","foundation"}:
+        if set(entry)-{"part","face","point_m","traction_Pa","load_N","fixed_axes","displacement_m","expected_bounds_m","foundation","window_m"}:
             raise ValueError(f"unknown anchor setting on {name}")
         if ("point_m" in entry) == ("face" in entry):
             raise ValueError(f"provide a point or face for {name}")
+        window = {}
+        if "window_m" in entry and "face" not in entry:
+            raise ValueError(f"window_m requires a face on {name}")
         if "face" in entry:
             face = entry["face"]
             ids = index[face_ids(part,face)]
             if (part,face) in used or "load_N" in entry:
                 raise ValueError(f"use an exterior face and traction_Pa for {name}")
             faces = index[np.array(grids[part]["faces"][face])+offsets[part]]
+            if "window_m" in entry:
+                faces, ids, window = _window(name, face, faces, coordinates,
+                                             entry["window_m"], tolerance_m)
             if "foundation" in entry:
                 spring = entry["foundation"]
                 if not isinstance(spring, dict) or "faces" in spring:
@@ -256,10 +286,10 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
                 raise ValueError(f"provide xyz displacement_m with null for unspecified axes on {name}")
             prescribed.extend([3*int(i)+axis, v] for i in ids
                               for axis,v in enumerate(values) if v is not None)
-        resolved[name] = dict(part=part, nodes=ids.tolist(), points_m=coordinates[ids].tolist())
+        resolved[name] = dict(part=part, nodes=ids.tolist(), points_m=coordinates[ids].tolist(), **window)
         if "foundation" in entry:
             resolved[name]["foundation_index"] = len(foundations)-1
-        if (thermal is not None or mirrors or "foundation" in entry) and "face" in entry:
+        if (window or thermal is not None or mirrors or "foundation" in entry) and "face" in entry:
             resolved[name]["triangles"] = faces.tolist()
     structure = dict(nodes_m=coordinates.tolist(), tetrahedra=index[cells].tolist(),
                      material_ids=labels, materials=list(materials.values()), fixed=sorted(fixed),

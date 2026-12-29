@@ -1,0 +1,15 @@
+{
+  "kind":"parts","source":"synthetic eccentric load and heater","frame":"bench","tolerance_m":1e-10,
+  "parts":{"block":{"origin_m":[0,0,0],"size_m":[0.02,0.01,0.01],"shape":[4,4,2],"material":"metal"}},
+  "materials":{"metal":{"E_Pa":7e10,"nu":0.3,"alpha_per_K":1e-5}},
+  "bonds":[],
+  "anchors":{
+    "clamp":{"part":"block","face":"x-","window_m":[[0,0,0],[0,0.005,0.01]],"fixed_axes":[0,1,2]},
+    "pad":{"part":"block","face":"x+","window_m":[[0.02,0.005,0],[0.02,0.01,0.01]],"traction_Pa":[100000,0,0]}
+  },
+  "thermal":{
+    "conductivity_W_mK":{"metal":100},"reference_K":300,"fixed_K":{"clamp":300},
+    "observe":"pad","absorption":null,
+    "additional_sources":{"heater":{"surface_flux":{"anchor":"pad","inward_W_m2":20000,"source":"synthetic"}}}
+  }
+}

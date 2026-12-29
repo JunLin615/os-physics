@@ -415,3 +415,32 @@ partially cancel. See cycle_ramp.py for time stepping.
 斜坡 8×4×4 网格依次换入解析节点温度的线性插值、二阶四面体位移、
 连续时间集总热解，梯度变化 −0.13010、−0.00101、+0.06984 ppm。
 分项有抵消，阶次差并非严格误差界。时间误差另见 cycle_ramp.py。
+
+## Rectangular face anchors · 局部矩形锚点
+
+```sh
+os-physics examples/window.json --fields anchors/pad/centroid_m,anchors/pad/area_m2,anchors/pad/mean_temperature_K
+```
+
+Set window_m on an exterior face to the low and high xyz corners in the
+shared frame. Keep the normal coordinate equal in both corners. Use grid
+lines for all four edges. Only triangles fully inside within tolerance_m
+are retained. A missing edge that changes the bounds beyond tolerance stops
+the solve. Inspect bounds_m, centroid_m (area weighted), area_m2 and triangles
+after each rebuild. The resolved subset drives constraints, tractions,
+thermal boundaries and observation. Adjacent windows can share constrained
+nodes. Avoid overlapping applied loads unless superposition is intended.
+Quadratic constraints still follow the [solid](solid.md) edge rule.
+
+In the synthetic example a 50 mm² heater carries 1 W and 5 N along x at
+(20,7.5,5) mm. The offset half-face clamp reacts with (0,−0.025,0.0375)
+N m about the origin including the quadratic edge nodes. Mesh changes can
+still alter the temperature and displacement near the clamp.
+
+在外表面用 window_m 给出公共坐标下矩形最小、最大 xyz 角点，法向坐标相等。
+四边须落在网格线上，只保留容差内完整三角形，重建后若边界超差则拒算。
+检查 bounds_m、面积形心 centroid_m、area_m2 与 triangles。约束、面力、热边界和
+观测使用同一选区。相邻窗口可共用约束节点，重叠载荷会叠加。二阶约束沿用
+实体边规则。合成例 50 mm² 加热区输入 1 W，形心 (20,7.5,5) mm 受 x 向 5 N，
+计入二阶边中点后偏置夹持面相对原点反力矩 (0,−0.025,0.0375) N m。夹持处
+局部温度和位移仍需检验网格误差。
