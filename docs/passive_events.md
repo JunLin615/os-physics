@@ -111,3 +111,34 @@ absolute temperature difference is 57.168 mK.
 时须两次都收敛。差值为细减粗，按各点事件类型序列逐个配对，序列不一致
 时不返回时差。序列相同仍可能共同漏采。请另查接触时长、耗散和原采样点
 温差。上例 A1 接触时长增加 0.382688 s，不能从两档差异推断误差上界。
+
+## Load-dependent heat transfer / 法向力相关的移动热导
+
+```sh
+python -c 'import json; c=json.load(open("examples/sliding_coupled.json")); c.update(contact_W_K=[0], contact_W_KN=[.01]); print(json.dumps(c))' | os-physics - --fields history/1/contact_links,thermal/temperature_K
+```
+
+Use optional nonnegative contact_W_KN per pad, in W/(K N).
+For positive contact force N the path conductance in W/K equals
+contact_W_K + N × contact_W_KN. Keep the intercept even when zero.
+Opening interrupts both terms. For each interval integrate the product
+of conductance and the moving shape on each B node. This retains
+the correlation between load and position. Use the actual normal force
+including shear coupling on inclined pads, recomputing links on each
+thermal replay. Temperature differences are still resolved by the
+interval thermal model. Refine the time grid for heat fluxes.
+
+For the synthetic inclined pad during the middle stroke, N drops from
+2 to 2/3 N in 4/9 s then stays constant for 5/9 s. Mean conductance
+is 9.629630 mW/K, shared as 3.017833, 6.241427 and 0.370370 mW/K.
+In a separate frictionless control with N=max(2t−1,0) N and x=t m
+over one second, B nodes at 0, 0.75 and 1 m and unit slope with no
+intercept, the mean links are 1/144, 5/36 and 5/48 W/K.
+Calibrate the force law separately. No real joint data assumed.
+
+每个 A 点可给非负斜率 contact_W_KN，单位 W/(K N)，另给接触热导截距
+contact_W_K（可为零）。闭合时热导等于截距加斜率乘法向力，开离时归零。
+按轨道节点形函数与瞬时热导乘积积分，保留载荷与位置的相关性。斜垫采用
+含剪切耦合的法向力，温度反馈每次重算连接。温差仍按区间热模型求解，
+热流须另查时间加密。上例中段平均热导 9.629630 mW/K。斜率为合成假设，
+实际接头须独立标定。
