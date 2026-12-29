@@ -46,9 +46,12 @@ def _responses(matrix, fixed, rhs):
 class Fixture:
     """Condense the linear bulk to shoe nodes for repeated boundary solves."""
 
-    def __init__(self, plane=1, layers=1, order=8):
+    def __init__(self, plane=1, layers=1, order=8, *, alpha_slope_per_K2=0.):
         if any(type(k) is not int or k < 1 for k in (plane, layers, order)) or order < 3:
             raise ValueError("positive mesh counts and Gauss order >= 3 required")
+        if not np.isfinite(alpha_slope_per_K2):
+            raise ValueError("finite expansion slope required")
+        self.quadratic = None
         p = plane
         x, y, z = lines = [_line(n, h) for n, h in
                            zip((10*p, 2*p, layers), (.020, .008, .004))]
@@ -93,11 +96,28 @@ class Fixture:
         force = 5*mu*2e-5*sp.vstack([form(i, 3) for i in axes]) @ temp
         normal = np.vstack((np.zeros((2*n, len(shoe))), loads))
         fixed = [0, n, n+grid[14*p, 0, 0]]
-        uz = _responses(sp.bmat(blocks, format="csr"), fixed,
+        stiffness = sp.bmat(blocks, format="csr")
+        uz = _responses(stiffness, fixed,
                         np.column_stack((force, normal)))[2*n:]
         self.vertical = uz[shoe]
         self.tilt = (uz[probes[0]]-uz[probes[1]])/.008
         self.pad_force = -1e12*np.asarray(pads.sum(axis=0)).ravel() @ uz
+        if alpha_slope_per_K2:
+            self.settings["alpha_slope_per_K2"] = alpha_slope_per_K2
+            # Adjoint virtual work for shoe motion, signed tilt and net pad load.
+            tilt = np.zeros(n)
+            tilt[probes] = [1/.008, -1/.008]
+            pad = -1e12*np.asarray(pads.sum(axis=0)).ravel()
+            rows = np.column_stack((loads, tilt, pad))
+            adjoint = _responses(stiffness, fixed, np.vstack((np.zeros((2*n, rows.shape[1])), rows)))
+            # Q2 temperature squared times a Q2 test derivative has degree <= 6 per axis.
+            quad = [_line(k, h, 4) for k, h in zip((10*p, 2*p, layers), (.020, .008, .004))]
+            values = _tensor(*(line[0] for line in quad)) @ temp
+            weights = reduce(np.kron, (line[2] for line in quad))
+            div = sum(_tensor(*(line[int(i == j)] for j, line in enumerate(quad)))
+                      @ adjoint[i*n:(i+1)*n] for i in axes)
+            self.quadratic = 2.5*mu*alpha_slope_per_K2*np.stack(
+                [values.T @ ((weights*d)[:, None]*values) for d in div.T])
         a, _, wx = _line(p, .002, order)
         b, _, wy = _line(2*p, .008, order)
         self.B = _tensor(a, b)
@@ -127,8 +147,15 @@ class Fixture:
                                 M @ (self.temp[:, :2] @ drive+(300.-bath_K)))
             return np.r_[drive, q, load]
 
+        def correction(v):
+            if self.quadratic is None:
+                return np.zeros(size+2)
+            theta = v[:-size]
+            return (self.quadratic @ theta) @ theta
+
         def residual(z_nm):
-            return z_nm-1e9*(self.vertical @ evaluate(z_nm))
+            v = evaluate(z_nm)
+            return z_nm-1e9*(self.vertical @ v+correction(v)[:size])
 
         initial = (1e9*self.vertical[:, :2] @ drive if start_nm is None
                    else np.full(size, start_nm, dtype=float))
@@ -166,17 +193,24 @@ class Fixture:
             rhs += B.T @ ((self.w*slope*(B @ temperature-bath_K))[:, None]*dp)
             dq = np.linalg.solve(np.eye(size)-M @ self.temp[:, 2:], rhs)
             dv = np.vstack((ddrive, dq, dload))
-            motion = 1e9*self.vertical @ dv
+            vertical, tilt = self.vertical, self.tilt
+            if self.quadratic is not None:
+                derivative = (self.quadratic+self.quadratic.transpose(0, 2, 1)) @ thermal
+                vertical, tilt = vertical.copy(), tilt.copy()
+                vertical[:, :-size] += derivative[:size]
+                tilt[:-size] += derivative[-2]
+            motion = 1e9*vertical @ dv
             J = np.eye(size)-motion[:, :size]
             dz = np.linalg.solve(J, motion[:, size:])
             response = dv[:, size:]+dv[:, :size] @ dz
-            gap, top = 1e9*self.tilt @ response
+            gap, top = 1e9*tilt @ response
             extra.update(gap_nrad_per_nm=float(gap), top_nrad_per_K=float(top),
                          nearest_switch_nm=float(np.min(abs(penetration))),
                          jacobian_condition=float(np.linalg.cond(J)))
+        delta = correction(v)
         return dict(**self.settings, **extra, gap_nm=gap_nm, bath_K=bath_K, top_K=top_K,
-                    slope_W_m2K_Pa=slope, mismatch_nm=error, tilt_rad=self.tilt @ v,
-                    compression_N=compression, net_N=self.pad_force @ v+compression,
+                    slope_W_m2K_Pa=slope, mismatch_nm=error, tilt_rad=self.tilt @ v+delta[-2],
+                    compression_N=compression, net_N=self.pad_force @ v+delta[-1]+compression,
                     shoe_W=2500.*(self.w @ (self.B @ temperature-bath_K))+sum(thermal[2:]),
                     total_W=total, balance_W=self.inflow @ thermal-total)
 
