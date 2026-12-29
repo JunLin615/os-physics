@@ -23,7 +23,8 @@ def prolong(counts, field, target):
 
 
 def study(plane=2, layers=2, thermal_layers=4, plane_factor=1, layer_factor=2,
-          reverse_z=False, path_m=(.018, .00271, .00041, .020, .00295, .00059)):
+          reverse_z=False, path_m=(.018, .00271, .00041, .020, .00295, .00059),
+          *, recouple=False):
     sizes = plane, layers, thermal_layers, plane_factor, layer_factor
     if any(type(n) is not int or n < 1 for n in sizes) or type(reverse_z) is not bool:
         raise ValueError("expected positive integer counts and boolean orientation")
@@ -60,6 +61,32 @@ def study(plane=2, layers=2, thermal_layers=4, plane_factor=1, layer_factor=2,
                            else stress_path(path_m, "P1", counts, field, motion))
         except (ArithmeticError, RuntimeError, ValueError, np.linalg.LinAlgError) as exc:
             row["unresolved"] = str(exc)
+    if recouple:
+        row = dict(case="recoupled", mechanical=fine)
+        result["rows"].append(row)
+        try:
+            run = feedback("P1", plane, thermal_layers, fine[0]//10, fine[2],
+                           reverse_z=reverse_z, trilinear=True, include_temperature=True,
+                           initial_delta_K=temp, path_m=path_m)
+            result["restart"] = run
+            if "unresolved" in run:
+                row["unresolved"] = run["unresolved"]
+                return result
+            updated = np.asarray(run.pop("thermal_delta_K"))
+            field = basis(mesh(fine, SIZE, "bench")["nodes_m"], source["thermal"], "P1") @ updated
+            row.update(tilt_nrad=run["history"][-1]["tilt_nrad"], path=run["path"],
+                       max_feedback_K=float(np.max(abs(updated-temp))),
+                       mean_delta_K=volume_mean(fine, field, True, reverse_z))
+        except (ArithmeticError, RuntimeError, ValueError, np.linalg.LinAlgError) as exc:
+            row["unresolved"] = str(exc)
+        if all("path" in r for r in result["rows"]):
+            changes = {}
+            for previous, current in zip(result["rows"], result["rows"][1:]):
+                delta = {key: current["path"][key]-previous["path"][key]
+                         for key in ("mean_normal_Pa", "std_normal_Pa", "rms_shear_Pa")}
+                delta["tilt_nrad"] = current["tilt_nrad"]-previous["tilt_nrad"]
+                changes[current["case"]] = delta
+            result["changes_from_previous"] = changes
     return result
 
 
@@ -67,6 +94,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("plane", "layers", "thermal-layers", "plane-factor", "layer-factor"):
         parser.add_argument("--"+key, type=int, default=argparse.SUPPRESS)
+    parser.add_argument("--recouple", action="store_true")
     parser.add_argument("--reverse-z", action="store_true")
     parser.add_argument("--path-m", type=float, nargs=6, default=argparse.SUPPRESS)
     print(json.dumps(study(**vars(parser.parse_args())), allow_nan=False))

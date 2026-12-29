@@ -743,3 +743,30 @@ the mechanical solver and provide no continuum error bound.
 到 (20, 2.95, 0.59) mm 的同一条斜线。源迭代耗尽时结果行为空，
 比较前还需检查各路径是否完整。各行共用力学求解器，仅作合成数值
 对照，不能据此给出连续体误差界。
+
+### Restart pressure cooling / 恢复压力散热
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.fixture_sampling --plane 1 --layers 1 --thermal-layers 2 --recouple
+```
+
+The optional fourth row starts the fine mechanical feedback loop from
+the same frozen P1 temperatures as the resampled row. The first restarted
+tilt should reproduce that row. Inspect `restart.history` for the thermal
+mismatch and heat balance. Each entry of `changes_from_previous` subtracts
+the preceding row, in order. With a 10 × 2 × 2 thermal grid, the synthetic
+tilt goes from 16.412260 to 18.325090, 17.656601 and 17.660263 nrad.
+The corresponding changes of oblique mean normal stress are +34.61,
++27.19 and −0.41 Pa. With reverse_z the original temperature source
+remains the default orientation, and the restarted solve uses reversed
+mechanics. The comparison follows one iteration path. It cannot rule out
+other fixed points or estimate continuum error. Missing final convergence
+leaves earlier results intact.
+
+可选第四行以重采样行使用的同一冻结 P1 温场启动细力学网格反馈。
+重启首步倾角应重现重采样行，逐步温差与热账见 restart.history。
+changes_from_previous 按顺序减前一行。热网格 10 × 2 × 2 时，
+合成倾角从 16.412260 依次变为 18.325090、17.656601 和 17.660263 nrad。
+斜向正应力均值依次变化 +34.61、+27.19、−0.41 Pa。反向选项仍使用原向
+温场源，重启时取反向力学。仅跟随一条迭代路径，不能排除其他不动点或
+估计连续体误差。末步未收敛时保留此前各行。

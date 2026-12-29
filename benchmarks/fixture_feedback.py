@@ -39,7 +39,7 @@ def _reflected_path(path_m, solid, field, motion):
 def study(method="Q2", plane=1, layers=1, mechanical_plane=1, mechanical_layers=1,
           max_steps=16, tolerance_K=1e-9,
           path_m=(.018,.00271,.00041,.020,.00271,.00041), *, depth=2, reverse_z=False,
-          trilinear=False, include_temperature=False):
+          trilinear=False, include_temperature=False, initial_delta_K=None):
     sizes = plane, layers, mechanical_plane, mechanical_layers, max_steps
     if any(type(n) is not int or n < 1 for n in sizes) or not 0 < tolerance_K < np.inf:
         raise ValueError("expected positive counts and finite positive tolerance")
@@ -67,6 +67,14 @@ def study(method="Q2", plane=1, layers=1, mechanical_plane=1, mechanical_layers=
         result["mechanical_temperature"] = "Q1"
     # Background Robin cooling only gives a linear initial temperature.
     temp = .1 - 2500*(300.1-BATH)/(100+2500*D)*(D-xyz[:, 2])
+    if initial_delta_K is not None:
+        seed = np.asarray(initial_delta_K, float)
+        if (seed.shape != temp.shape or not np.isfinite(seed).all()
+                or np.any(seed <= -300.) or np.any(abs(seed[top]-.1) > tolerance_K)):
+            raise ValueError("expected a positive temperature field with top at 300.1 K")
+        temp = seed.copy()
+        temp[top] = .1
+        result["restart"] = True
     for _ in range(max_steps):
         motion = dict(trilinear=trilinear)
         field = transfer @ temp
