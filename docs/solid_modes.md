@@ -88,3 +88,42 @@ b 为 stiffness_s (s)，阻尼作用于相对速度。按上式在同一网格�
 合成算例只保留两个剪切模态时在 17.435 Hz 漏掉轴向响应 5.19 mm，三阶
 全保留与直接解相差小于 1e−14 m。全谱及逐频稠密直接解适用于小模型。
 仍需检查频率采样与空间离散。阻尼系数未经实测，不含基座转动、支承柔度或接触变化。
+
+## Translating base history / 基座平动时程
+
+```sh
+python -m os_physics.base_response studies/base_pulse.json
+```
+
+Call `os_physics.base_response.history(**study)` for a structure initially at
+rest relative to its support. Use times_s starting at zero and one xyz
+acceleration in m/s² per time, interpolated linearly. Optional count keeps
+the lowest modes (default all). The same Rayleigh model applies. Each
+mass-normalized mode advances displacement q, velocity v, modal force f
+and its interval slope by a matrix exponential,
+
+    q′ = v,  v′ = f − (a + b ω_j²)v − ω_j²q,  f′ = slope,  slope′ = 0.
+
+Output arrays follow time, node, xyz. Acceleration is absolute.
+Kinetic energy uses relative velocity. Energies cover retained modes only.
+Sparse input samples can miss peaks between times. Add samples along
+the same ramps to resolve peaks, and separately check the physical input
+bandwidth, mesh, modal truncation and damping. Dense full eigensolve even
+for reduced output. No initial offset, independent support motion or
+time-dependent contacts.
+
+The synthetic triangular 0.1 m/s² pulse ends at 20 ms. Total relative
+mechanical energy then decreases from 48.10 µJ to 33.86 µJ at 100 ms.
+For an independent check apply axial acceleration t (SI), zero damping
+and ω = √12000 rad/s. The apex response is −2.5(t − sin(ωt)/ω)/ω² m.
+
+用 `os_physics.base_response.history(**study)` 计算相对支承从静止开始的响应。
+times_s 从零开始，每个时刻给出三轴加速度 (m/s²)，时刻之间线性插值。count
+可选，默认保留全部模态。沿用上述瑞利阻尼，逐阶对位移、速度、广义力和
+区间力斜率组成的状态作矩阵指数推进。输出顺序为时间、节点、xyz。加速度为
+惯性系中的有符号分量，动能由相对速度计算，能量仅含保留模态。
+沿原斜坡插入采样点可检查漏峰，输入带宽、网格、模态截断和阻尼仍需单独
+核对。截断仍计算稠密全谱，不支持初始偏移、各支座独立运动或时变接触。
+
+合成三角脉冲峰值 0.1 m/s²，20 ms 结束，此时相对机械能 48.10 µJ，至
+100 ms 降至 33.86 µJ。另用上式无阻尼、单位斜率轴向加速度的解析响应核查。
