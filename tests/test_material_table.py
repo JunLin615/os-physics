@@ -37,3 +37,27 @@ class Import(unittest.TestCase):
         for update in (dict(source=" "), dict(density_kg_m3=None), dict(reference_K=150)):
             with self.assertRaises(ValueError):
                 solve(dict(table(), **update))
+
+    def test_mechanical(self):
+        request = dict(kind="material_table", source="synthetic", reference_K=300, nu=.22,
+                       csv_text="T_K,E_Pa,length_ratio,conductivity_W_mK\n"
+                                "290,1100000000,1.9998,10\n300,1000000000,2,12\n310,900000000,2.0006,14")
+        result = solve(request)
+        mat = result["mechanics"]["material"]
+        self.assertAlmostEqual(mat["E_Pa"]/1e9, 1)
+        self.assertAlmostEqual(mat["stiffness_law"]["slope_per_K"], -.01)
+        self.assertAlmostEqual(mat["alpha_per_K"], 2e-5, places=13)
+        self.assertAlmostEqual(mat["alpha_law"]["slope_per_K2"], 2e-6, places=13)
+        self.assertAlmostEqual(result["steady"]["conductivity_W_mK"][0],12)
+        with self.assertRaisesRegex(ValueError, "nu"):
+            solve(dict(request, nu=None))
+        with self.assertRaisesRegex(ValueError, "nonpositive"):
+            solve(dict(request, csv_text="T_K,E_Pa,length_ratio\n290,1,1\n300,1,1\n310,1,100"))
+
+    def test_public_motion(self):
+        from benchmarks.aluminum_motion import case, compare
+        self.assertAlmostEqual(compare(117)["direct_N"], -1618.846, places=3)
+        self.assertLess(abs(compare(83)["difference_N"]), .12)
+        self.assertAlmostEqual(compare(100)["fitted_N"], 0)
+        with self.assertRaisesRegex(ValueError, "range"):
+            solve(case(121))
