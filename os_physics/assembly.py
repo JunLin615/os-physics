@@ -224,7 +224,7 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
           reference_K, observe, tolerance_m=1e-9, times_s=None, initial_K=None,
           capacity_J_m3K=None, power_scale=None, pose_indices=None, thermal_interfaces=(),
           thermal_baths=(), radiation=(), conductivity_law=None, thermometers=None,
-          capacity_law=None, additional_sources=None):
+          capacity_law=None, additional_sources=None, cavities=()):
     """Isotropic per-material conduction with prescribed nodal temperatures."""
     x = np.asarray(structure["nodes_m"], float)
     n = len(x)
@@ -270,12 +270,15 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
     patch = _patch_reader(x, cells) if thermal_interfaces or thermal_baths else None
     interfaces = _interfaces(x, cells, structure["frame"], thermal_interfaces, patch) if thermal_interfaces else []
     radiators = []
-    if radiation:
+    closed = []
+    if radiation or cavities:
         # A radiating face may also convect, but cannot face another body here.
         exterior = _patch_reader(x, cells)
         for interface in thermal_interfaces:
             exterior(interface["a"])
             exterior(interface["b"])
+        for spec in cavities:
+            closed.append(_radiation.Cavity(x, exterior, structure["frame"], **spec))
         for spec in radiation:
             radiators.append(_radiation.boundary(
                 x, exterior, 1 if times_s is None else len(times_s)-1, **spec))
@@ -320,18 +323,18 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             raise ValueError("provide times_s for transient assembly inputs")
         q, rates = sources(0, 1.)
         iterations = 0
-        if (radiators or law) and free.any():
+        if (radiators or closed or law) and free.any():
             T[free] = reference_K
             if law:
                 law.initialize(T, free)
-            iterations = _radiation.advance(radiators, H, T, free, q+bath_load(0), 0, law=law)
+            iterations = _radiation.advance(radiators, H, T, free, q+bath_load(0), 0, law=law, cavities=closed)
         elif free.any():
             direct = _sparse.factor(A, "provide a thermal reference for each connected body")
             T[free] = direct((q + bath_load(0) - H @ T)[free])
         sink = q + bath_load(0) - H @ T
         flows_rad = []
-        if radiators:
-            load, flows_rad, _ = _radiation.evaluate(radiators, T, 0)
+        if radiators or closed:
+            load, flows_rad, _ = _radiation.evaluate(radiators, T, 0, cavities=closed)
             sink -= load
         if law:
             law.check(T)
@@ -369,9 +372,9 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             q, rates = sources(i, factor)
             applied = q + bath_load(i)
             iterations = 0
-            if (radiators or law or storage) and free.any():
+            if (radiators or closed or law or storage) and free.any():
                 iterations = _radiation.advance(radiators, H, T, free, applied, i, cap/dt, law=law,
-                                                capacity=storage, dt=dt)
+                                                capacity=storage, dt=dt, cavities=closed)
             elif free.any():
                 if last_dt != dt:
                     direct = _sparse.factor(A + diags(cap[free]/dt), "check capacity and step scaling")
@@ -387,8 +390,8 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             supplied = sum(rates.values())
             flows = bath_flow(i)
             flows_rad = []
-            if radiators:
-                load, flows_rad, _ = _radiation.evaluate(radiators, T, i)
+            if radiators or closed:
+                load, flows_rad, _ = _radiation.evaluate(radiators, T, i, cavities=closed)
                 sink -= load
             if law:
                 law.check(T)
@@ -403,7 +406,9 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             if radiators:
                 audit[-1].update(radiation_J=[float(dt*f) for f in flows_rad],
                                  newton_iterations=iterations)
-            if law or storage:
+            if closed:
+                audit[-1]["cavity_J"] = [(dt*c.evaluate(T,False)[1]).tolist() for c in closed]
+            if law or storage or closed:
                 audit[-1]["newton_iterations"] = iterations
             if baths:
                 audit[-1]["bath_J"] = [float(dt*f) for f in flows]
@@ -432,12 +437,14 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             if times_s is not None:
                 sensor["history_K"] = (np.asarray(temperatures)[:, ids] @ weights).tolist()
         history["thermometers"] = sensors
-    if radiators or law or capacity_law is not None:
+    if radiators or closed or law or capacity_law is not None:
         history["newton_iterations"] = iterations
     if law:
         factor = 1 + law.change(T)
         history["cell_conductivity_W_mK"] = (law.k*factor).tolist()
         flux = np.asarray(flux)*factor[:, None]
+    if closed:
+        history["cavities"] = [c.report(T) for c in closed]
     if radiators:
         history["radiation"] = [
             dict(area_m2=area, heat_W=flow, surroundings_K=float(env[-1]))
