@@ -1159,3 +1159,37 @@ imposed strains. No birefringence, deviatoric response or experimental data.
 独立自由厚度变化才满秩，恢复上述三参数。假定光程 1 nm、测厚 4 nm 独立误差，
 h 局部标准差 9.49×10⁻¹⁴/Pa，预压工况含仪表标准差 1.275 nm。合成，模量和
 应变已知，未考虑偏应力、双折射及实测误差。
+
+## When force control still misses the modulus · 力控下仍不可辨识的模量
+
+```sh
+python benchmarks/pressure_design.py
+python benchmarks/pressure_design.py --emit cancel | os-physics --analysis identify - --fields rank,designs/air,designs/immersed
+```
+
+Allow E to vary by binding `case/materials/name/E_Pa` in transmission.
+In the preceding ν = 0 calibration the independent thermal length and
+two paths constrain only t, α and the product hE. At reference temperature,
+compress the pane with known axial pressure P = 6 MPa. The hydrostatic
+pressure is P/3. For external index nₐ the optical change per thickness is
+
+    (P/E) [hE/3 − (n − nₐ)].
+
+At hE = 0.7, a proposed air path increases rank from three to four.
+At hE = 1.5 and n = 1.5 that path vanishes in air for every E along the
+unresolved direction. The same proposal keeps rank three. A 56 GPa
+solution fits the air reading but misses a holdout at nₐ = 1.25 by
++21.429 nm. That readout or independent shortening both restore rank.
+Adding the latter with 4 nm standard deviation recovers E = 70 GPa
+(0.817 GPa local uncertainty) and h = 2.143×10⁻¹¹/Pa. Both optical
+measurements stay held out in this check. Synthetic ideal loading,
+no pressure calibration error or non-hydrostatic index response.
+
+透射窗允许绑定杨氏模量。在上节泊松比为零的例子中，自由测厚和两组热致
+光程只确定 t、α 及 hE。参考温度下给 6 MPa 轴压，静水压力为其三分之一。
+当 hE=0.7，增加空气中压缩光程可使秩从三升四。若 hE=1.5、窗折射率
+1.5，在空气中上式沿不可辨识方向恒为零，增加该读数仍秩三。56 GPa 的
+拟合解吻合空气读数，但外界折射率 1.25 时偏 +21.429 nm。换外界介质或
+增加独立压缩位移均可恢复满秩。加入标准差 4 nm 的压缩位移，保留两个
+光程作留出，恢复模量 70 GPa（局部标准差 0.817 GPa）及压力系数
+2.143×10⁻¹¹/Pa。合成理想载荷，未计压力标定误差及偏应力光学效应。
