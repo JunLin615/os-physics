@@ -53,6 +53,42 @@ def _anchors(groups, fixed, size, field):
     return values
 
 
+def _bed(structure, fixed, stiffness, faces):
+    """Integrate graded P1 actuator springs in the support DOF space."""
+    if not faces:
+        return diags(stiffness).tocsr()
+    from collections import Counter
+    from itertools import combinations
+    exterior = Counter(tuple(sorted(f)) for cell in structure["tetrahedra"]
+                       for f in combinations(cell, 3))
+    xyz = np.asarray(structure["nodes_m"], float)
+    assigned = set()
+    indices, blocks = [], []
+    for row in faces:
+        face = _indices(row["nodes"], len(xyz), "nodes")
+        axis = row["axis"]
+        if type(axis) is not int or axis not in (0, 1, 2):
+            raise ValueError("face spring axis must be 0, 1 or 2")
+        key = tuple(sorted(face))
+        if exterior[key] != 1 or (key, axis) in assigned:
+            raise ValueError("use each exterior triangle once per axis")
+        assigned.add((key, axis))
+        ids = 3*face + axis
+        if not set(ids).issubset(fixed) or stiffness[ids].any():
+            raise ValueError("face spring needs fixed DOFs without nodal springs")
+        k = _array(row["stiffness_N_m3"], (3,), "stiffness_N_m3")
+        if min(k) < 0 or max(k) == 0:
+            raise ValueError("nonnegative spring densities with positive total required")
+        a, b, c = xyz[face]
+        area = np.linalg.norm(np.cross(b-a, c-a))/2
+        # Integral of N_i N_j N_l is area times 1/60, 1/30 or 1/10
+        # for three distinct, two equal or three equal vertex indices.
+        block = area*(1+np.eye(3))*(k.sum()+k[:, None]+k[None, :])/60
+        indices.append(ids)
+        blocks.append(block)
+    return _sparse.matrix(indices, blocks, len(stiffness)) + diags(stiffness)
+
+
 def _expose(frame, coordinates, hz, selected, windows_s, far_offset_s=0.):
     dx, dy, dz = coordinates[1] - coordinates[0]
     if dx <= 0 or dy != 0 or dz != 0:
@@ -68,7 +104,7 @@ def _expose(frame, coordinates, hz, selected, windows_s, far_offset_s=0.):
 
 
 def solve(structure, drive_Hz, prescribed_real_m, prescribed_imag_m, observe,
-          stiffness_s=0, audit_modes=None, springs=(), delays=(), exposure=None):
+          stiffness_s=0, audit_modes=None, springs=(), delays=(), exposure=None, face_springs=()):
     """Sparse direct response with internal stiffness-proportional damping."""
     free, K, M, mass = _full_system(**structure)
     fixed = _indices(structure["fixed"], K.shape[0], "fixed")
@@ -93,13 +129,15 @@ def solve(structure, drive_Hz, prescribed_real_m, prescribed_imag_m, observe,
     stiffness = _anchors(springs, fixed, K.shape[0], "stiffness_N_m")
     delay = _anchors(delays, fixed, K.shape[0], "delay_s")[fixed]
     prescribed *= np.exp(-2j*np.pi*frequencies[:, None]*delay)
-    elastic = stiffness[fixed] > 0
+    bed = _bed(structure, fixed, stiffness, face_springs)
+    elastic = bed.diagonal()[fixed] > 0
     if elastic.any():
         free = np.union1d(free, fixed[elastic])
     grid = np.ix_(free, free)
     k, m = K[grid], M[grid]
     if elastic.any():
-        spring_k = diags(stiffness[free])
+        spring_k = bed[grid]
+        actuator = bed[np.ix_(fixed, fixed)]
         k = k + spring_k
     static = _sparse.factor(k, "check fixed DOFs, rigid motion and mesh conditioning")
     if audit_modes is not None:
@@ -121,7 +159,7 @@ def solve(structure, drive_Hz, prescribed_real_m, prescribed_imag_m, observe,
         if elastic.any():
             # Undamped springs act on support-to-solid relative motion.
             applied = np.zeros_like(u)
-            applied[fixed] = stiffness[fixed]*motion
+            applied[fixed] = actuator @ motion
             load += applied[free]
             operator = operator + spring_k
         if audit_modes is not None:
@@ -136,7 +174,7 @@ def solve(structure, drive_Hz, prescribed_real_m, prescribed_imag_m, observe,
         force = D @ u
         reaction = force[fixed]
         if elastic.any():
-            force[fixed] -= stiffness[fixed]*(motion - u[fixed])
+            force[fixed] -= actuator @ (motion - u[fixed])
         selected = u.reshape(-1, 3)[ids]
         power = 0.5*(reaction.conj() * (1j*w*motion)).real
         loss = 0.5*b*w*w*np.vdot(u, K @ u).real
