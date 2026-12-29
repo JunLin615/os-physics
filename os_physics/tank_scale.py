@@ -38,6 +38,19 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
     power = np.asarray([r.get("heater_W",np.zeros_like(dt)) for r in runs],float)
     if power.shape!=(len(runs),len(dt)) or not np.isfinite(power).all() or np.any(power<0):
         raise ValueError("supply nonnegative finite heater_W per interval")
+    # Optional fractions of electrical power. The remainder leaves the apparatus.
+    def fractions(name,default):
+        values = np.asarray([r.get(name,np.full_like(dt,default)) for r in runs],float)
+        if values.shape!=power.shape or not np.isfinite(values).all() or np.any((values<0)|(values>1)):
+            raise ValueError(f"supply {name} between zero and one per interval")
+        return values
+
+    efficiency = fractions("heater_efficiency",1.)
+    wall_share = fractions("wall_share",0.)
+    electrical = power
+    power = electrical*efficiency
+    wall_power = power*wall_share
+    liquid_power = power-wall_power
     heated = bool(power[:-1].any())
     if not heated and power[-1].any():
         raise ValueError("heated holdout requires heater excitation during training")
@@ -73,18 +86,24 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
         raise ValueError("drift_shape and drift bounds exceed flow range")
     h = table.enthalpy(inlet)
     if heated:
-        # At the top table temperature the wall can only cool the liquid.
-        # Require even the smallest allowed through-flow to absorb the heater.
+        # Bound the wall above the table ceiling by its worst forced
+        # steady excess when liquid is at the ceiling. This holds over
+        # the whole run, including intervals after the heater turns off.
         margin = (table.enthalpy(table.t[-1])-h)@rates
         margin *= np.min(gains,axis=0)*limits[6,0]
-        if np.any(power>np.minimum(margin[:-1],margin[1:])):
+        excess = np.maximum(0.,wall_power.max(axis=1)/limits[6,0]
+                            -limits[4,0]*(table.t[-1]-baths))/(limits[2,0]+limits[4,0])
+        demand = liquid_power+limits[6,0]*limits[2,1]*excess[:,None]
+        if np.any(demand>np.minimum(margin[:-1],margin[1:])):
             raise ValueError("heater may leave fluid table across search bounds")
 
     args = (t,[(t,r) for r in rates],h,table,float(initial_K),np.r_[np.ones(len(h)),np.zeros(len(h))])
 
     def forward(i,x,audit=None):
         bath = dict(temperature_K=baths[i],conductance_W_K=np.exp(x[4]))
-        return _history(*args,x,audit=audit,bath=bath,drift=shape,heater=power[i] if heated else None)
+        return _history(*args,x,audit=audit,bath=bath,drift=shape,
+                        heater=liquid_power[i] if heated else None,
+                        wall_heater=wall_power[i] if heated else None)
 
     cache = {}
     def evaluate(x):
@@ -131,6 +150,10 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
     if heated:
         grad[:,6] += [audit[k].sum() for k in keys[:2]]
         heat["heater_J"] = (power[-1]*dt).tolist()
+    if any("heater_efficiency" in r or "wall_share" in r for r in runs):
+        hold["input_J"] = dict(electrical=(electrical[-1]*dt).tolist(),
+                               liquid=(liquid_power[-1]*dt).tolist(),wall=(wall_power[-1]*dt).tolist(),
+                               bypass=((electrical[-1]-power[-1])*dt).tolist())
     projection = scale*grad@factor
     heat["export_loss_covariance_J2"] = (projection@projection.T).tolist()
     hold["heat" if heated else "heat_over_fk"] = heat

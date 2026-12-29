@@ -4,7 +4,7 @@ from scipy.integrate import solve_ivp
 from scipy.optimize import least_squares
 
 
-def _history(edges, streams, h_in, table, initial_K, fixed, params, audit=None, bath=None, *, drift=None, heater=None):
+def _history(edges, streams, h_in, table, initial_K, fixed, params, audit=None, bath=None, *, drift=None, heater=None, wall_heater=None):
     ambient = bath["temperature_K"] if bath else 0.
     leak = bath["conductance_W_K"] if bath else 0.
     # Optional fifth log parameter is the bath conductance.
@@ -35,6 +35,7 @@ def _history(edges, streams, h_in, table, initial_K, fixed, params, audit=None, 
             raise ValueError("drift requires aligned knots without joint meter tangents")
         rates *= np.exp(params[5]*drift[:,None])
     power = heater*np.exp(-params[6]) if heater is not None else np.zeros(len(grid)-1)
+    wall_power = wall_heater*np.exp(-params[6]) if wall_heater is not None else np.zeros_like(power)
     source,flow = rates@h_in,rates.sum(axis=1)
     h_grid = table.enthalpy(table.t)
     cp = np.asarray(table.summary["cp_J_kgK"])
@@ -73,7 +74,7 @@ def _history(edges, streams, h_in, table, initial_K, fixed, params, audit=None, 
             fluid,heat = invert(h)
             exchange = g*(fluid-w)
             loss = leak*(w-ambient)
-            dh,dw,dp = (incoming-rate*h-exchange+power[i])/m,(exchange-loss)/c,(fluid-p)/tau
+            dh,dw,dp = (incoming-rate*h-exchange+power[i])/m,(exchange-loss+wall_power[i])/c,(fluid-p)/tau
             # State sensitivities to log(m), log(C), log(G), log(tau).
             a = np.array([[(-rate-g/heat)/m,g/m,0],
                           [g/(c*heat),-(g+leak)/c,0],[1/(tau*heat),0,-1/tau]])
@@ -85,7 +86,7 @@ def _history(edges, streams, h_in, table, initial_K, fixed, params, audit=None, 
                               +u*drift[i+1]*(source[i+1]-flow[i+1]*h))
                 b = np.column_stack((b,[correction/m,0.,0.]))
             if heater is not None:
-                b = np.column_stack((b,[-power[i]/m,0.,0.]))
+                b = np.column_stack((b,[-power[i]/m,-wall_power[i]/c,0.]))
             derivative = np.concatenate(([dh,dw,dp],(a@z[3:end].reshape(3,width)+b).ravel()))
             if audit is not None:
                 probe_h = table.enthalpy(np.clip(p,table.t[0],table.t[-1]))
@@ -140,7 +141,7 @@ def _history(edges, streams, h_in, table, initial_K, fixed, params, audit=None, 
             if fit_leak:
                 audit["bath_gradient"] = np.diff(np.vstack([np.zeros(width),loss_jac]),axis=0)
             audit["bath_loss_J"] = loss
-        supplied = power*np.diff(edges) if heater is not None else 0.
+        supplied = (power+wall_power)*np.diff(edges) if heater is not None else 0.
         if heater is not None:
             cumulative[:,6] += np.cumsum(supplied)
         audit.update(exported_J=exported,continuous_probe_J=continuous,sampled_probe_J=sampled,
