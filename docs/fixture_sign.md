@@ -87,3 +87,67 @@ drawing conclusions for real fixtures.
 自由下移最大 30 nm，40 nm 间隙不接触，零间隙在四张网格上均改变符号。
 带载点支承有奇性，以上只反映离散敏感性，实际夹持仍需有限面积支座和
 进一步细化。全部为合成输入。
+
+## Finite clamping windows · 有限夹持窗口
+
+```sh
+python benchmarks/finite_fixture.py --edge-mm 14 --stiffness 1e8
+python benchmarks/finite_fixture.py --gap-nm 0 --emit | os-physics - --fields metadata/patches,structure/stop_resultants
+python benchmarks/finite_fixture.py --gap-nm 10 --scan-K 0.06
+python benchmarks/finite_fixture.py --gap-nm 0 --plane 2 --layers 2
+```
+
+On the same plate remove all vertical point constraints. The three
+remaining horizontal degrees of restraint remove only in-plane rigid
+motion. The bottom has bilateral z springs on three rectangles. In mm,
+their lower and upper xy corners are [0,0] to [2,4], [B−2,0] to [B,4]
+and [0,4] to [2,8]. The two left windows share an edge and act as one
+continuous strip. B now denotes the right pad **edge**. Each covers
+8 mm². The optional unilateral stop covers [18,0] to [20,8], 16 mm².
+All use the same stiffness per area. Inspect actual triangle counts,
+areas and centroids in metadata. Incomplete windows fail. No node
+snapping, friction, thermal conduction through pads or experimental data.
+
+An independent check as stiffness tends to zero uses the free quadratic
+shape on the bottom plus a rigid plane. Fit a + bx + cy to αG(x²+y²)/2
+by area-weighted least squares on the three rectangles. The normal
+equations give zero force and both moments. Integrate with 3×3 Gauss
+points per rectangle. The weak open tilt is αG(8 mm) − b. At B=14 mm
+it gives +0.530857 µrad, matching the 10⁸ N/m³ solution within 0.00001 µrad.
+At 10¹² N/m³ the open tilts for edges 14, 16, 18 mm are +0.531,
++0.030, −0.469 µrad. With zero gap they become −0.705, −0.748, −0.865 µrad.
+
+For B=14 mm and 10¹² N/m³, quadratic meshes give the following.
+For each open case omit the gap argument. The force and moment sums
+include every spring group in the same undeformed frame.
+
+| p | n | Open / 无限位 (µrad) | Zero gap / 零隙 (µrad) | Stop / 限位力 (N) |
+|---|---|---:|---:|---:|
+| 1 | 1 | +0.530808 | −0.704829 | 0.053896 |
+| 1 | 2 | +0.530790 | −0.701792 | 0.053623 |
+| 2 | 1 | +0.530729 | −0.705258 | 0.053784 |
+| 2 | 2 | +0.530756 | −0.702017 | 0.053506 |
+
+At 10 nm clearance the scan adds δ to the upper temperature and
+subtracts δ from the lower one. For δ = −0.06, −0.04, 0, +0.06 K,
+tilts are −0.106, +0.106, −0.283, −1.124 µrad. The stop is released
+for the first two, engaged for the others. Testing only the two endpoints
+would miss the change in sign. Seven samples reveal a switch without
+bounding extrema or proving mesh convergence.
+
+同一板去掉全部竖向点约束，保留三个面内刚体约束。底面三块矩形窗口
+用双向法向弹簧，上文给出各自 xy 对角点，单位 mm。左侧两块共边连成
+一条，B 表示右侧窗口的右边界。各 8 mm²，可选单边限位 16 mm²，单位
+面积刚度相同。按实际三角形核查面积、形心及数量，覆盖不全拒算。
+忽略摩擦及夹持传热，均为合成假设。
+
+独立复算无接触弱弹簧极限时，用每个矩形 3×3 高斯点拟合上式刚体平面，
+对应合力与两方向力矩为零。B=14 mm 时极限倾角 +0.530857 µrad，
+与 10⁸ N/m³ 解相差小于 0.00001 µrad。10¹² N/m³ 下 B 为 14、16、18 mm
+时无限位倾角 +0.531、+0.030、−0.469 µrad，零隙限位后 −0.705、
+−0.748、−0.865 µrad。表中固定 14 mm 分别细化面内和厚度。
+
+间隙 10 nm 时令上表面温度加 δ，下表面减 δ。δ 为 −0.06、−0.04、
+0、+0.06 K 时倾角 −0.106、+0.106、−0.283、−1.124 µrad，前两次
+脱开、后两次接触。只查端点会漏掉正值。七点采样可揭示翻转，
+无法给出极值界或证明网格收敛。
