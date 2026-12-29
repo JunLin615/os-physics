@@ -640,3 +640,23 @@ cell_conductivity_W_mK 按单元给末态平均矩阵，快照热流按当时温
 标量辨识与 surface_contact 仍限标量。合成块中 z 用米，温度 300 + 1000z K，
 四侧净热量各为零，但局部热流在 10 mm 处反向。用上式逐单元在形心核对，
 底面散热 0.4 W，顶面 320 K。此仿射温度场可由一次元精确表示。
+
+### Refine radiosity alone / 单独细化辐射面
+
+On an assembly cavity set `subdivisions` to a positive integer n (default 1).
+Each input triangle becomes n² equal-area patches with its original emissivity.
+Only radiative exchange is refined. New surface temperatures use the original
+linear shape functions. Their transpose distributes loads to solid nodes.
+For n > 1, geometry, subfaces_m and subface_outward_W use consecutive groups of
+n² per original triangle. Other power and interval outputs retain original
+indexing. Dense storage grows as n⁴, so use small cases. With rays, independently
+refine power to separate sampling effects. In the gray_walls.py contour case,
+n = 1,2,3 give −43.901, −29.465, −25.627 mW at the first listed node.
+This spatial drift exceeds the ray discrepancy on the original mesh.
+
+实体腔体 subdivisions 默认 1。正整数 n 将原面等分为 n² 个同发射率子面，
+保持实体网格不变。插值温度并用转置分配热载荷。细化后 geometry、
+subfaces_m 和 subface_outward_W 按原面顺序连续分组，其余功率和逐步能量
+仍按原索引。稠密存储随 n⁴ 增长，适用小规模核查。射线数应独立加密。
+gray_walls.py 轮廓积分 n = 1、2、3 的首节点外流分别为
+−43.901、−29.465、−25.627 mW，空间漂移超过原网格射线采样差异。

@@ -320,7 +320,7 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             exterior(interface["a"])
             exterior(interface["b"])
         for spec in cavities:
-            closed.append(_radiation.Cavity(x, exterior, structure["frame"], **spec))
+            closed.append(_radiation.cavity(x, exterior, structure["frame"], **spec))
         for spec in radiation:
             radiators.append(_radiation.boundary(
                 x, exterior, 1 if times_s is None else len(times_s)-1, **spec))
