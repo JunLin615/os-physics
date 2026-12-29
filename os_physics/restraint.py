@@ -17,9 +17,35 @@ def _differentiate(projection, fit, residual, dx, dy):
             + (projection @ projection.T) @ (dx.T @ residual))
 
 
+def _check(data, area, force, e, lm, lf, gain, q, limit):
+    """Exact telescoping load differences in a fixed substitution order."""
+    keys = {"final_E_Pa", "mount_length_ratio", "final_length_ratio", "source"}
+    if (not isinstance(data, dict) or set(data) != keys or not isinstance(data["source"], str)
+            or not data["source"].strip()):
+        raise ValueError("check requires source, final_E_Pa, mount_length_ratio and final_length_ratio")
+    er = _column(data, "final_E_Pa", len(area))
+    mr = _column(data, "mount_length_ratio", len(area))
+    fr = _column(data, "final_length_ratio", len(area))
+    if min(er) <= 0 or min(mr) <= 0 or min(fr) <= 0:
+        raise ValueError("check needs positive modulus and length ratios")
+    reference = -area*er*((fr-mr)/mr)
+    after_e = -area*e*((fr-mr)/mr)
+    after_mount = -area*e*((fr-lm)/lm)
+    # Only physical endpoints need to be valid sensor loads. Intermediate
+    # substitutions split reaction error and never enter the readout model.
+    margin = limit-abs(reference)
+    error = force-reference
+    indication = [float(delta*(gain+q*(x+y))) if gap >= 0 else None
+                  for delta, x, y, gap in zip(error, force, reference, margin)]
+    return dict(source=data["source"], reference_N=reference.tolist(),
+                modulus_N=(after_e-reference).tolist(), mount_length_N=(after_mount-after_e).tolist(),
+                final_length_N=(force-after_mount).tolist(), error_N=error.tolist(),
+                reference_margin_N=margin.tolist(), indication_error_N=indication)
+
+
 def evaluate(request, t, reference, modulus, length):
     if (modulus is None or not isinstance(request, dict)
-            or set(request) - {"force_gain", "tare", "linearity", "standard_N"} != {"mount_K", "final_K", "area_m2", "sources"}):
+            or set(request) - {"force_gain", "tare", "linearity", "standard_N", "check"} != {"mount_K", "final_K", "area_m2", "sources"}):
         raise ValueError("restraint requires mechanical table, mount_K, final_K, area_m2 and sources")
     area = request["area_m2"]
     if not isinstance(area, list) or not area:
@@ -82,6 +108,8 @@ def evaluate(request, t, reference, modulus, length):
     result = dict(free_strain=strain.tolist(), reaction_N=force.tolist(),
                   shared_N={name: values.tolist() for name, values in effects.items()},
                   covariance_N2=covariance.tolist(), std_N=np.sqrt(covariance.diagonal()).tolist())
+    if "check" in request and "linearity" not in request:
+        raise ValueError("check requires linearity and a calibrated force range")
     if "standard_N" in request and "linearity" not in request:
         raise ValueError("standard_N requires a calibrated range in linearity")
     if ("tare" in request or "linearity" in request) and "force_gain" not in request:
@@ -104,6 +132,8 @@ def evaluate(request, t, reference, modulus, length):
             observed = (gain+2*q*force[:,None])*loadings
             result.update(nonlinearity_N=(q*force*force).tolist(),
                           margin_N=(limit-abs(force)).tolist())
+            if "check" in request:
+                result["check"] = _check(request["check"], a, force, e, lm, lf, gain, q, limit)
         if "tare" in request:
             tare = request["tare"]
             if (not isinstance(tare, dict) or set(tare) != {"zero_N", "drift_N_K", "sensor_K", "datum_K"}
