@@ -306,7 +306,7 @@ startup.inertia reports tip motion, velocity and dynamic minus static
 displacement. The existing strip_history reactions and stress extrema
 remain quasi-static. Check sampling for both thermal load interpolation
 and peaks. This retains the Euler–Bernoulli, small-motion and one-way
-assumptions. The model excludes fluid added mass and time-dependent pressure forcing.
+assumptions. This example omits added mass and time-dependent pressure forcing.
 
 For eight axial cells, four thickness layers and the synthetic 310 K
 start, the first frequency is 35.716 Hz. At 80 ms, 64 intervals give
@@ -319,7 +319,7 @@ as intervals increase from 8 to 64. No spatial convergence claim.
 模态，矩阵指数推进相对瞬时平衡的偏移和实际速度。输出端点动态位移、速度
 与动静差。strip_history 中的应力和反力仍为准静态。上例 80 ms 时动态与
 准静态转角分别 −18.456、−18.145 µrad。时间加密需兼顾载荷插值与峰值采样，
-空间误差待查。合成单向模型，不含流体附加质量或时变压力激励。
+空间误差待查。此例为合成单向模型，不含流体附加质量或时变压力激励。
 
 ### Dynamic reactions and mechanical work / 动态反力与机械功
 
@@ -421,3 +421,32 @@ pressure_difference_Pa 给定热侧减冷侧的均匀压差，正值沿 −y，�
 先叠加自由悬臂压差挠度和转角，再施加支承。动态应力计及二次弯矩和线性
 动应力修正，内点极值的 end 为空。合成 100 Pa 使连续末端转角由 −1.139521
 变为 −1.638783 mrad，未实测。
+
+### Transverse added mass / 横向附加质量
+
+```sh
+python benchmarks/strip_inertia.py --added .2844
+python benchmarks/strip_inertia.py --added .2844 --emit 8 | os-physics --analysis exchanger - --fields startup/inertia/added_mass/total_kg,startup/inertia/frequencies_Hz/0
+```
+
+Optional startup.inertia.transverse_kg_m is a prescribed nonnegative
+line mass, uniform or one value per axial cell in +x order. State the
+basis for this estimate in the inertia source. Four-point Gauss integration
+of transverse cubic shape products retains translation and slope
+coupling, including constrained rows for dynamic reactions. The mass
+coefficient in Rayleigh damping multiplies this combined mass matrix.
+added_mass.kinetic_J is already included in energy.kinetic_J.
+The added mass does not alter static loads, axial inertia, coolant flow
+or thermal storage. No fluid interaction between different strips or
+frequency-dependent hydrodynamic model is inferred.
+
+The synthetic value 0.2844 kg/m equals the strip line mass. It adds
+0.08532 kg and divides the first bending frequency by √2 from 35.716
+to 25.255 Hz. At 64 intervals over 80 ms the sampled peak absolute
+dynamic correction increases from 0.478 to 0.690 µrad.
+
+可给统一或沿 +x 逐格指定的非负横向附加线质量，来源写入惯性参数说明。
+按三次挠度形函数积分，保留平移和转角耦合与约束行。质量比例阻尼使用合并
+质量，附加动能已包含在总动能中。该参数不改变静载、轴向惯性、流量和热容，
+不预测频率相关的流体作用。合成例附加线质量等于壁条线质量，首阶弯曲频率
+由 35.716 降到 25.255 Hz，64 区间动静转角差峰值由 0.478 增至 0.690 µrad。

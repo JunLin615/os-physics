@@ -18,14 +18,19 @@ def transient(steps):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--emit",type=int)
+    parser.add_argument("--added", type=float, help="uniform transverse added mass, kg/m")
     args = parser.parse_args()
     if args.emit is not None:
         if args.emit <= 0:
             parser.error("positive sample count required")
-        print(json.dumps(transient(args.emit)))
+        data = transient(args.emit)
+        data["startup"]["inertia"]["transverse_kg_m"] = args.added
+        print(json.dumps(data))
     else:
         for n in (8,16,32,64):
-            out = solve(**transient(n))["startup"]
+            data = transient(n)
+            data["startup"]["inertia"]["transverse_kg_m"] = args.added
+            out = solve(**data)["startup"]
             dyn = out["inertia"]
             delta = np.array(dyn["minus_static_m_rad"])[:,2]
             print(n,dyn["frequencies_Hz"][0],out["strip_history"][-1]["tip_m_rad"][2],

@@ -5,7 +5,26 @@ from scipy.linalg import eigh, expm
 from .frame import _assemble
 
 
-def motion(times, model, equilibrium, reactions, sections=None, *, source, mass_per_s, stiffness_s):
+def _added_mass(model, line_mass):
+    """Integrate the transverse Hermite interpolant including constrained rows."""
+    x = np.asarray(model["nodes_m"])[:,0]
+    rates = np.asarray(line_mass, float)
+    if rates.ndim == 0:
+        rates = np.full(len(x)-1, float(rates))
+    if rates.shape != (len(x)-1,) or np.any(rates < 0) or not np.isfinite(rates).all():
+        raise ValueError("transverse_kg_m must be nonnegative, uniform or one value per cell")
+    mass = np.zeros((3*len(x),3*len(x)))
+    u,w = np.polynomial.legendre.leggauss(4)
+    u = (u+1)/2
+    for i,h in enumerate(np.diff(x)):
+        shape = np.array([1-3*u**2+2*u**3,h*u*(1-u)**2,3*u**2-2*u**3,h*u**2*(u-1)])
+        ids = 3*i+np.array([1,2,4,5])
+        mass[np.ix_(ids,ids)] += rates[i]*h/2*((shape*w)@shape.T)
+    return mass, float(rates@np.diff(x))
+
+
+def motion(times, model, equilibrium, reactions, sections=None, *, source, mass_per_s, stiffness_s,
+           transverse_kg_m=None):
     if not isinstance(source,str) or not source.strip():
         raise ValueError("describe the strip damping source")
     damping = np.asarray([mass_per_s, stiffness_s],float)
@@ -18,6 +37,9 @@ def motion(times, model, equilibrium, reactions, sections=None, *, source, mass_
         model["nodes_m"],elements,(),None,(0.,0.),model["anchors"])
     if not len(free):
         raise ValueError("allow at least one free DOF for strip inertia")
+    if transverse_kg_m is not None:
+        added, total = _added_mass(model, transverse_kg_m)
+        full_m += added
     grid = np.ix_(free,free)
     k,m = full_k[grid],full_m[grid]
     w2,modes = eigh(k,m)
@@ -68,6 +90,9 @@ def motion(times, model, equilibrium, reactions, sections=None, *, source, mass_
                 minus_static_m_rad=correction.tolist(),
                 peak_abs_rotation_index=int(np.argmax(abs(tip[:,2]))))
 
+    if transverse_kg_m is not None:
+        energy = .5*np.sum((velocity@added)*velocity,axis=1)
+        report["added_mass"] = dict(total_kg=total, kinetic_J=energy.tolist())
     if sections is not None:
         report["fibres"] = _fibres(times, model, delta, *sections)
     return report

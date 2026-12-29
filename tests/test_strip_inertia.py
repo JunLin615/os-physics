@@ -73,3 +73,34 @@ class Inertia(unittest.TestCase):
         self.assertEqual(stats["maximum"]["y_m"],0)
         self.assertEqual(stats["maximum"]["cell"],0)
         self.assertAlmostEqual(stats["maximum"]["normal_Pa"],2e6)
+
+    def test_transverse_mass(self):
+        from os_physics._strip_inertia import _added_mass
+        # A linear rigid rotation field integrated on the second half only.
+        model = dict(nodes_m=[[0,0],[.5,0],[1,0]])
+        matrix,total = _added_mass(model,[0,2])
+        self.assertEqual(total,1.)
+        field = np.array([4,0,1,4,.5,1,4,1,1])
+        self.assertAlmostEqual(field@matrix@field,2*(1-.5**3)/3)
+        self.assertFalse(matrix[::3].any())
+        for invalid in ([1],-1,[1,-1]):
+            with self.assertRaisesRegex(ValueError,"transverse_kg_m"):
+                _added_mass(model,invalid)
+
+    def test_wet_frequency(self):
+        case = json.loads((Path(__file__).parents[1]/"studies/wall_strip.json").read_text())
+        inertia = dict(source="synthetic",mass_per_s=0,stiffness_s=0)
+        case.update(cells=4,axial_reference_tolerance=None,
+                    startup=dict(initial_K=310,times_s=[0,.002,.01,.02],
+                                 source="test",hot_J_K=1,cold_J_K=2,wall_J_K=42,
+                                 inertia=inertia))
+        dry = solve(**case)["startup"]
+        inertia["transverse_kg_m"] = 7900*.012*.003
+        wet = solve(**case)["startup"]
+        self.assertEqual(wet["strip_history"],dry["strip_history"])
+        self.assertAlmostEqual(dry["inertia"]["frequencies_Hz"][0]/
+                               wet["inertia"]["frequencies_Hz"][0],np.sqrt(2),places=7)
+        self.assertGreater(max(wet["inertia"]["added_mass"]["kinetic_J"]),0)
+        for part,total in zip(wet["inertia"]["added_mass"]["kinetic_J"],
+                              wet["inertia"]["energy"]["kinetic_J"]):
+            self.assertLessEqual(part,total+1e-17)
