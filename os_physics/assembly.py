@@ -552,16 +552,31 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             base += law.flux_change(temp)
         return base.tolist()
 
-    def report_sections(temp, flux):
+    def report_sections(temp, flux, links):
         derivative = np.einsum("ijk,ik->ij",law.operators,temp[cells]) if law else None
         operator = conduction + law.correction(temp, False) if law else conduction
         conductive_load = operator @ (temp-temp.mean())
-        return {name: section.report(temp, flux, derivative, conductive_load)
-                for name,section in sections.items()}
+        reports = {name: section.report(temp, flux, derivative, conductive_load)
+                   for name,section in sections.items()}
+        if P is not None:
+            for name, section in sections.items():
+                report = reports[name]
+                # At t=0 the initial temperatures do not determine constraint powers.
+                cut = None
+                if links is not None:
+                    cut = []
+                    for row in links:
+                        mask = section.minus[row["nodes"]]
+                        cut.append(float(np.sum(np.asarray(row["into_group_W"])[mask]))
+                                   if mask.any() and not mask.all() else 0.)
+                report["isothermal_cut_W"] = cut
+                report["bulk_plus_isothermal_W"] = (
+                    None if cut is None else report["nodal_cut_W"]+sum(cut))
+        return reports
 
     flux = heat_flux(T)
     if sections:
-        history["heat_sections"] = report_sections(T, flux)
+        history["heat_sections"] = report_sections(T, flux, exchange(sink) if P is not None else None)
     if flux_jump_count:
         history["flux_jumps"] = _conductivity.jumps(x, cells, T, flux, law, flux_jump_count)
     fields, pose = mechanical(T)
@@ -578,7 +593,8 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
                 saved[i] = dict(poses[i], structure=state, flux_W_m2=at_time)
                 if sections:
                     saved[i]["heat_sections"] = (history["heat_sections"] if i == len(times)-1 else
-                        report_sections(np.asarray(temperatures[i]), at_time))
+                        report_sections(np.asarray(temperatures[i]), at_time,
+                                        audit[i-1].get("isothermal") if i else None))
                 if flux_jump_count:
                     saved[i]["flux_jumps"] = (history["flux_jumps"] if i == len(times)-1 else
                         _conductivity.jumps(x, cells, np.asarray(temperatures[i]), at_time, law, flux_jump_count))

@@ -72,3 +72,19 @@ test checks the reduced thermal time constant and signed transfer.
 isothermal 给出末态和各步从每节点流入理想导体的瓦数与总和。实体截面热流不含
 理想连接，跨截面时需另计。24×40×1 厚度配对消除两端温差后，面内误差仍为
 −0.06021 K，单条约束最大传热 1.198 W。读数相等不足以证明网格精度。
+
+When heat_sections are also requested, isothermal_cut_W lists each ideal
+group's transfer from the negative node partition to its complement.
+Groups wholly on one side contribute zero. bulk_plus_isothermal_W adds
+these transfers to nodal_cut_W, excluding baths and other interface laws.
+It does not change the geometric flux integral. A cut partitions a nonlocal
+constraint by membership, without defining a physical path. Both new fields
+are null for an initial snapshot, where constraint powers are unknown.
+In tests/test_isothermal.py the driven 0.75 W vertex exports 0.375 W by
+bulk conduction and 0.375 W by its ideal link in steady state.
+
+若同时给 heat_sections，isothermal_cut_W 按组给出从负侧节点集流向其补集的
+约束传热，同侧组贡献零。bulk_plus_isothermal_W 为这些值加 nodal_cut_W，不含热浴
+和其他界面定律。几何积分不变。非局部约束按节点归属划分，未指定真实路径。
+初始快照不知约束功率，两项为 null。测试中 0.75 W 节点稳态经实体及理想连接
+各向外传递 0.375 W。
