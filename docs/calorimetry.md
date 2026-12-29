@@ -37,3 +37,40 @@ Neither log nor model is a measurement.
 表示流体净带走焓，因储热可不同于壁面传热。仅适用进出质量流率一致、比热
 恒定的情形，未校正探头时延。可在相同区间与指定热网流路对照，差值为
 模型减记录。算例两段能量为 5/3 与 23/3 J，均为合成，未实测。
+
+## Correlated uncertainty / 相关不确定度
+
+```sh
+os-physics --analysis calorimetry studies/calorimetry.json --fields uncertainty
+```
+
+Supply uncertainty.source and nonnegative standard deviations. Omitted
+components are zero. inlet_sample_K, outlet_sample_K and rate_sample_W_K
+are independent per calibrated sample. inlet_bias_K and outlet_bias_K
+are constant over each record with bias_correlation in [−1,1].
+rate_bias_W_K is one common additive error, rate_relative_gain one
+fractional error multiplying the nominal rate. Other errors are mutually
+uncorrelated, with zero means and the flow group independent of the
+temperature group. Clock, probe lags and model uncertainty are excluded.
+
+On each segment integrate pairs of linear shape functions using the
+matrix Δt/6 × [[2,1],[1,2]]. An interval's random energy deviation has
+two linear terms plus a bilinear product in independent rate and
+temperature errors. The latter contributes product_covariance_J2,
+already included in covariance_J2. This is exact for the stated error
+model, including shared samples at adjacent intervals. No Gaussian
+distribution is required. The total standard deviation is the square
+root of the sum of every covariance entry. Output storage grows
+quadratically with the number of reporting intervals.
+
+For the synthetic case, interval standard deviations are 0.11822 and
+0.29124 J. Their covariance is 0.028743 J², giving a total standard
+deviation of 0.39533 J. tests/test_calorimetry.py also enumerates all
+64 sign combinations for six independent sample errors.
+
+在校准后单位下给逐样本独立标准差、整段固定偏差的标准差、进出口固定偏差
+相关系数，以及流率的相对增益标准差。误差均值为零，除指定相关外不相关，
+流率与温度两组独立。利用分段线性形函数乘积积分，保留流率误差乘温差误差
+的二阶贡献，已计入总协方差。完全相同的两侧温度偏移抵消。相邻区间共用
+样本会引入相关，合计标准差取全部协方差元素之和的平方根。算例为 0.39533 J。
+未包含时钟、探头时延或模型误差，权重未经实测标定。

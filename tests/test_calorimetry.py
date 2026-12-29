@@ -36,3 +36,42 @@ class Calorimetry(unittest.TestCase):
         self.case["times_s"] = [0,2]
         with self.assertRaisesRegex(ValueError,"identical"):
             run(self.case,"calorimetry")
+
+    def test_cancellation(self):
+        self.case["uncertainty"] = dict(source="synthetic",inlet_bias_K=.1,
+                                        outlet_bias_K=.1,bias_correlation=1)
+        result = run(self.case,"calorimetry")["uncertainty"]
+        self.assertEqual(result["total_std_J"],0)
+
+    def test_independent_signs(self):
+        # Independent two-point errors have the specified moments exactly.
+        from itertools import product
+        from copy import deepcopy
+        self.case["uncertainty"] = dict(source="synthetic",outlet_sample_K=.1,rate_sample_W_K=.02)
+        u = run(self.case,"calorimetry")["uncertainty"]
+        self.case.pop("uncertainty")
+        self.case.pop("model")
+        values = []
+        for bits in product((-1,1),repeat=6):
+            data = deepcopy(self.case)
+            for name,signs,std in [("outlet",bits[:3],.1),("rate",bits[3:],.005)]:
+                head,*rows = data[name]["csv_text"].splitlines()
+                edited = [head]
+                for line, sign in zip(rows,signs):
+                    t,z = line.split(",")
+                    edited.append(f"{t},{float(z)+sign*std}")
+                data[name]["csv_text"] = "\n".join(edited)
+            values.append(run(data,"calorimetry")["coolant_J"])
+        expected = np.cov(values,rowvar=False,bias=True)
+        np.testing.assert_allclose(u["covariance_J2"],expected,atol=1e-13)
+        self.assertGreater(u["product_covariance_J2"][0][1],0)
+        self.assertAlmostEqual(u["total_std_J"], np.std(np.sum(values,axis=1)))
+
+    def test_shared_bias(self):
+        self.case["uncertainty"] = dict(source="test",inlet_bias_K=.1,
+                                        outlet_bias_K=.1,bias_correlation=-1)
+        result = run(self.case,"calorimetry")["uncertainty"]
+        self.assertAlmostEqual(result["total_std_J"],.8)
+        self.case["uncertainty"]["bias_correlation"] = 1.1
+        with self.assertRaisesRegex(ValueError,"correlation"):
+            run(self.case,"calorimetry")

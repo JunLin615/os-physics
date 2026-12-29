@@ -15,7 +15,7 @@ def _channel(name, spec):
     return t,z
 
 
-def solve(*, inlet, outlet, rate, times_s, model=None, stream_index=0):
+def solve(*, inlet, outlet, rate, times_s, model=None, stream_index=0, uncertainty=None):
     """Integrate capacity rate times signed outlet minus inlet temperature."""
     from . import solve as run
 
@@ -47,6 +47,9 @@ def solve(*, inlet, outlet, rate, times_s, model=None, stream_index=0):
     measured = np.add.reduceat(energy,index[:-1])
     report = dict(coverage=coverage,times_s=edges.tolist(),coolant_J=measured.tolist(),
                   mean_W=(measured/np.diff(edges)).tolist(),total_J=float(measured.sum()))
+    if uncertainty is not None:
+        from ._calorimeter_covariance import propagate
+        report["uncertainty"] = propagate(knots,index,values,g,rise,**uncertainty)
     if model is not None:
         if (model.get("kind")!="thermal" or not np.array_equal(model.get("times_s"),edges)
                 or type(stream_index) is not int or not 0 <= stream_index < len(model.get("coolant_streams",[]))):
