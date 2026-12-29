@@ -147,4 +147,5 @@ def equilibrium(groups, x, cells, edges, K, f, u, tangent, hint):
                             moment_Nm=np.cross(points[s],force).sum(axis=0).tolist(),
                             energy_J=energy,work_on_solid_J=-energy,
                             peak_compression_m=float(max(0.,d[s].max()))))
-    return K @ u - f - B.T @ load, results, iteration
+    nodal = B.T @ load
+    return K @ u - f - nodal, results, iteration, nodal

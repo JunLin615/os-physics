@@ -90,3 +90,35 @@ and, for transient results, time_s and power_scale.
 表示平衡残差。应力仍为单元中心值，不含单元内变化。温度场沿边线性插值，
 中点取两端平均。积分功率保留在原热学顶点，新增中点功率置零。瞬态导出末时刻状态，
 功率取末区间的实际载荷。全局元数据记录单元阶次，瞬态另存末时刻和功率倍率。
+
+## Named parts and snapshots / 命名装配与快照
+
+```sh
+python benchmarks/stop_cycle.py --emit 0 0 > cycle.json
+python -m os_physics.export cycle.json loaded.vtk --snapshot-index 2
+```
+
+For `parts` inputs each cell carries a zero-based part_id mapped to
+metadata.part_names in the embedded JSON metadata. The export uses
+the compiled geometry and the original case source. A thermal time
+index selects temperature, flux, motion and stress together. Power
+belongs to the interval ending at that time, including additional
+sources. Index zero omits nodal power because no interval precedes it.
+The CLI requests the chosen snapshot directly. When passing an existing
+result to `write_vtk(..., snapshot_index=2)`, first request the same
+index in snapshot_indices. Index means position on the thermal time grid,
+independent of snapshot list order.
+
+With energy_audit enabled, cell elastic_energy_J integrates recoverable
+solid energy. Where present, stop_nodal_N and foundation_nodal_N give
+equivalent nodal forces on the solid (including P2 mids). Sum them once
+with reaction_N for static balance. Cartesian reactions are also separated
+for rollers. Take moments about reference_m, even for scaled displays.
+Equivalent nodal forces cannot be interpreted as point pressures.
+
+直接导出命名装配，单元 part_id 以嵌入元数据的 part_names 为零基索引。
+按热时间网格编号取同一时刻的温度、热流、运动、应力和截至该时刻的区间
+功率，初态无前序区间，省略功率。调用 Python 传入已有结果时需预先保存
+该快照。能量核对开启后导出单元储能及限位、地基的等效节点力，包含二阶
+中点。静力平衡时将这两类力与约束反力各计一次。力矩按原坐标计算，显示
+比例不影响物理量。等效节点力不能直接当作点压强。
