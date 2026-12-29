@@ -37,3 +37,21 @@ class Array(unittest.TestCase):
         self.side["window_s"] = [0, 2]
         with self.assertRaises(ValueError):
             array_history(**self.case)
+
+    def test_projection(self):
+        extra = self.case["sensors"]["extra"] = deepcopy(self.side)
+        extra.update(times_s=[.5,.75,1], displacement_m=[
+            [[.5e-9,0,-1.5e-9],[.5e-9,0,-1.5e-9],[2e-9,0,-1.5e-9]],
+            [[.75e-9,2e-9,-2.25e-9],[.75e-9,2e-9,-2.25e-9],[3e-9,2e-9,-2.25e-9]],
+            self.side["displacement_m"][1]])
+        # Linear 0 to 2 nm and a 0, -2, 0 nm tent have zero covariance.
+        for v in self.side["displacement_m"][1]:
+            v[2] += 2e-9
+        spec = dict(window_s=[.5,1], weights=dict(side=[0,0,1], extra=[0,-1,0]))
+        r = array_history(**self.case, projections=dict(diff=spec))["projections"]["diff"]
+        np.testing.assert_allclose(np.array(r["covariance_m2"])*1e18, np.eye(2)/3, atol=1e-13)
+        self.assertAlmostEqual(r["mean_m"]*1e9, 0.)
+        self.assertAlmostEqual(r["temporal_std_m"]*1e9, np.sqrt(2/3))
+        spec["window_s"] = [0,1]
+        r = array_history(**self.case, projections=dict(diff=spec))["projections"]["diff"]
+        self.assertEqual(r["sensor_status"], ["outside_record"]*2)

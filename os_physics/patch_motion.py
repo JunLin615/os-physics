@@ -113,7 +113,8 @@ def solve(*, frame, surface, reference, sensor, times_s, displacement_m,
     return result
 
 
-def array_history(*, frame, reference, sensors, tolerance_m=1e-10, frequencies_Hz=None):
+def array_history(*, frame, reference, sensors, tolerance_m=1e-10, frequencies_Hz=None,
+                  projections=None):
     """Fit independently sampled planes and subtract a transported reference."""
     from .exposure_sampling import audit
 
@@ -160,4 +161,57 @@ def array_history(*, frame, reference, sensors, tolerance_m=1e-10, frequencies_H
             row["simultaneous"] = compare(shutter)
         else:
             row["simultaneous_status"] = "outside_reference_record"
-    return dict(frame=frame, reference=base, sensors=rows)
+    result = dict(frame=frame, reference=base, sensors=rows)
+    if projections is not None:
+        if not isinstance(projections, dict) or not projections:
+            raise ValueError("provide named projections")
+        result["projections"] = {key: _project(base, rows, **spec)
+                                 for key, spec in projections.items()}
+    return result
+
+
+def _project(base, rows, *, weights, window_s):
+    """Integrate simultaneous signed readings with a common moving reference."""
+    w = np.asarray(window_s, float)
+    if (w.shape != (2,) or not np.isfinite(w).all() or w[0] >= w[1]
+            or not isinstance(weights, dict) or not weights or not weights.keys() <= rows.keys()):
+        raise ValueError("increasing projection window and known sensor names required")
+    directions = np.asarray(list(weights.values()), float)
+    if directions.shape != (len(weights), 3) or not np.isfinite(directions).all():
+        raise ValueError("finite dimensionless xyz weights required")
+    sensors = [rows[name] for name in weights]
+    records = [base, *sensors]
+    out = dict(window_s=w.tolist(), sensors=list(weights), weights=weights)
+    status = [r["status"] if r["status"] != "ok" else
+              "ok" if r["times_s"][0] <= w[0] < w[1] <= r["times_s"][-1]
+              else "outside_record" for r in records]
+    if any(s != "ok" for s in status):
+        return dict(out, status="unresolved", reference_status=status[0],
+                    sensor_status=status[1:])
+
+    t = np.unique(np.concatenate([w]+[r["times_s"] for r in records]))
+    t = t[(t >= w[0]) & (t <= w[1])]
+
+    def history(record, field):
+        return np.column_stack([np.interp(t, record["times_s"], col)
+                                for col in np.asarray(record[field]).T])
+
+    u = history(base, "translation_m")
+    omega = history(base, "rotation_rad")
+    columns = []
+    for row, direction in zip(sensors, directions):
+        arm = np.subtract(row["centroid_m"], base["centroid_m"])
+        delta = history(row, "translation_m")-u-np.cross(omega, arm)
+        columns.append(delta @ direction)
+    y = np.column_stack(columns)
+    h = np.diff(t)/(w[1]-w[0])
+    mid = (y[1:]+y[:-1])/2
+    dev = mid-h @ mid
+    dy = np.diff(y, axis=0)
+    cov = dev.T @ (h[:, None]*dev)+dy.T @ (h[:, None]*dy)/12
+    from math import fsum
+    total = np.array([fsum(line) for line in y])
+    mean, std = _statistics(t, w, total[:, None])
+    return dict(out, status="ok", times_s=t.tolist(), contributions_m=y.tolist(),
+                displacement_m=total.tolist(), covariance_m2=cov.tolist(),
+                mean_m=mean[0], temporal_std_m=std[0])
