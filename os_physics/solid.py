@@ -291,7 +291,7 @@ def _expansion(params):
 
 def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
           loads_N=None, gravity_m_s2=(0,0,0), delta_K=None, tractions=(), order=1, foundations=(), prescribed_m=(),
-          traction_jump_count=0, force_sections=None, strain_gauges=None):
+          traction_jump_count=0, force_sections=None, strain_gauges=None, rollers=()):
     """Centroid stress in xx, yy, zz, xy, yz, zx order. DOFs xyz per node."""
     if type(traction_jump_count) is not int or traction_jump_count < 0:
         raise ValueError("traction_jump_count requires a nonnegative integer")
@@ -326,11 +326,20 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
             for axis in range(3):
                 if 3*a+axis in imposed and 3*b+axis in imposed:
                     u[3*m+axis] = (u[3*a+axis]+u[3*b+axis])/2
-    if len(free):
-        direct = _sparse.factor(K[free][:,free], "check rigid modes, disconnected nodes and element conditioning")
+    hint = "check rigid modes, disconnected nodes and element conditioning"
+    if rollers:
+        from ._rollers import project
+        tangent = project(rollers,len(x),edges,free,u)
+        if tangent.shape[1]:
+            direct = _sparse.factor(tangent.T @ K @ tangent,hint)
+            u += tangent @ direct(tangent.T @ (f-K@u))
+    elif len(free):
+        direct = _sparse.factor(K[free][:,free], hint)
         u[free] = direct((f-K@u)[free] if prescribed_m else f[free])
     reaction = K @ u - f
     fields = _fields(frame, x, K, free, records, u, reaction, edges)
+    if rollers:
+        fields["residual_N"] = float(np.max(abs(tangent.T @ reaction),initial=0))
     if force_sections is not None:
         from ._faces import sections
         internal = (continuum @ u).reshape(-1,3) - section_data["thermal"]
