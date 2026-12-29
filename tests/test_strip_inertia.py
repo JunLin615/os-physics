@@ -17,12 +17,34 @@ class Inertia(unittest.TestCase):
         times = np.array([0,.1,.35,1.,1.5])
         static = np.zeros((len(times),2,3))
         static[:,1,0] = .02+.01*np.minimum(times,1)
-        result = motion(times,model,static,source="synthetic",mass_per_s=0,stiffness_s=0)
+        result = motion(times,model,static,np.zeros_like(static),source="synthetic",mass_per_s=0,stiffness_s=0)
         # K=4, effective mass=1. Subtract the delayed ramp for the final hold.
         def ramp(t):
             return .01*(t-.5*np.sin(2*t))
         x = .02+ramp(times)-ramp(np.maximum(times-1,0))
         np.testing.assert_allclose(np.array(result["tip_m_rad"])[:,0],x,atol=1e-14)
+
+        np.testing.assert_allclose(result["energy"]["damping_J"],0)
+        np.testing.assert_allclose(result["energy"]["imbalance_J"],0,atol=1e-16)
+        # Critical damping v(t)=r*(1-(1+2t)*exp(-2t)) under a ramp.
+        # Integrate mechanical power and dissipation separately.
+        from scipy.integrate import quad
+        damped = motion(times,model,static,np.zeros_like(static),source="control",
+                        mass_per_s=4,stiffness_s=0)
+        def response(t):
+            return .01*(1-(1+2*t)*np.exp(-2*t))
+        def velocity(t):
+            return response(t)-response(max(0.,t-1.))
+        for i,(begin,end) in enumerate(zip(times,times[1:])):
+            loss = quad(lambda t: 4*velocity(t)**2,begin,end)[0]
+            work = quad(lambda t: 4*(.02+.01*min(t,1))*velocity(t),begin,end)[0]
+            self.assertAlmostEqual(damped["energy"]["damping_J"][i],loss,places=13)
+            self.assertAlmostEqual(damped["energy"]["work_J"][i],work,places=13)
+        # Fixed row includes consistent off-diagonal inertia. Here M01=.5,
+        # K01=-4, M11=1. Static thermal force is self-equilibrated.
+        offset = np.array(damped["minus_static_m_rad"])[:,0]
+        root = np.array(damped["supports"][0]["reaction_N_Nm"])[:,0]
+        np.testing.assert_allclose(root,-6*offset,atol=1e-14)
 
     def test_steady_damped(self):
         case = json.loads((Path(__file__).parents[1]/"studies/wall_strip.json").read_text())
