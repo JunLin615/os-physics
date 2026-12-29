@@ -461,3 +461,39 @@ contact changes and refine within sliding periods before using heat rates.
 6/N µJ。三步跨过初触，误计间隙运动，6.333 µJ 比两步的 6 µJ 更差。
 十六步时两例仍为 4.219 和 3.375 µJ。即使热平衡闭合也应对齐状态变化
 时刻并在滑移期间加密。
+
+### Linear slip path · 共线滑移积分
+
+```sh
+python benchmarks/friction_release.py --rule linear
+python benchmarks/friction_release.py --emit release --count 1 --rule linear | os-physics - --fields history/1/input_J
+```
+
+Optional top-level `slip_rule="linear"` integrates the pressure cap during
+sliding between solved steps. The first step always uses the default
+`"endpoint"` rule. Establish initial contact and shear there. Assume
+affine local relative motion, fixed friction and collinear loading at
+each sliding point. Include a zero effective gap sample at every
+transition between compression and separation. The solver rejects a
+skipped crossing or sliding with appreciable transverse initial shear.
+Use refined endpoint steps for general vector paths.
+
+Along the final shear direction (opposite anchor travel), initial trial
+shear minus cap is −m. Its final trial excess is e = kt × slip_m.
+For e positive the sliding fraction is r = e/(m+e). The cap averaged
+over slip is C1 + r(C0−C1)/2 where Ci = μ pi. Multiply by area and
+slip_m for work, including unloading up to zero pressure even if the
+endpoint state is open. Feed the interval mean power into the same
+thermal solve. This recovers 4.5 µJ on release in one interval and
+3 µJ on closure in two. It does not resolve within-step changes of
+direction, bulk compliance or the temperature trajectory.
+
+顶层可选 `slip_rule="linear"`。首步仍按默认 `"endpoint"` 建立初态。
+后续假定各滑移点相对位移随时间线性变化，加载共线，摩擦系数固定。
+压入与分离之间需显式取有效间隙为零的时刻。漏采或滑移时初始剪应力有
+明显横向分量将报错。一般矢量路径应加密使用默认法。
+
+沿锚点增量的反向，试剪应力减摩擦上限由 −m 线性变到正超量 e，
+滑移占比为 e/(m+e)，在这段内取摩擦上限平均值计算耗散。即使步末刚好
+开离，也包含卸压至零的滑移。以全步平均功率反馈，单步卸压得到 4.5 µJ，
+两步闭合得到 3 µJ。步内转向、实体响应和温度轨迹仍需单独细分。
