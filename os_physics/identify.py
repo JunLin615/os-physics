@@ -78,6 +78,10 @@ def _bind(model, key):
             return model["fixed_K"], key.split("/")[1], "K"
     if model["kind"] == "assembly":
         if (model.get("times_s") is not None
+                and re.fullmatch(r"thermometers/[^/]+/readout/tau_s", key)
+                and _number(read(model, key))):
+            return read(model, key.rsplit("/", 1)[0]), "tau_s", "s"
+        if (model.get("times_s") is not None
                 and re.fullmatch(r"fixed_K/(0|[1-9][0-9]*)/[1-9][0-9]*", key)):
             parent, sample = key.rsplit("/", 1)
             values = read(model, parent)
@@ -237,7 +241,8 @@ def _unit(kind, path):
                 r"intervals/\d+/(stored_J|sink_J|thermostat_J/\d+|bath_J/\d+)", path):
             return "J"
         if kind == "assembly" and re.fullmatch(
-                r"thermometers/[^/]+/(temperature_K|history_K/\d+)", path):
+                r"thermometers/[^/]+/(temperature_K|history_K/\d+|"
+                r"readout/(history_K/\d+|windows/\d+/mean_K))", path):
             return "K"
         if kind == "assembly" and re.fullmatch(
                 r"(snapshots/\d+/)?heat_sections/[^/]+/net_W", path):
