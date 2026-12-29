@@ -1,0 +1,76 @@
+"""Bound two filtered readings under shared shift and endpoint-matched clock rates."""
+import argparse
+import json
+
+import numpy as np
+
+from .base_continuous import interval, trace
+from .base_critical import support
+from .base_sync import filtered_modes
+
+
+def bound(knots, signal, offset_s=.001, ppm=2000., depth=10, guard_rad=1e-14):
+    """Project the clock polytope to two sample times and trace its boundary."""
+    if not 0 < ppm < 1e6 or not 0 < offset_s < np.inf:
+        raise ValueError("need positive shift and rate ranges and monotone clock")
+    # Rate errors x,y,z on [0,6],[6,18],[18,30] ms obey x+2y+2z=0.
+    # Intersecting |x|,|y|,|x/2+y| <= 1 gives six normalized vertices.
+    xy = np.array([[-1., -.5], [0., -1.], [1., -1.], [1., .5], [0., 1.], [-1., 1.]])
+    # Adding a diagonal segment extends the edges at y=±1. On those
+    # edges changing x translates both trigger times by the same amount.
+    shifts = np.array([-1., -1., 1., 1., 1., -1.])*offset_s
+    rates = np.column_stack((xy, -xy[:, 0]/2-xy[:, 1]))*ppm
+    clocks = np.column_stack((shifts, rates))
+    times = ([.0065, .0145] + shifts[:, None]
+             + 1e-6*rates[:, :2] @ np.array([[.006, .006], [.0005, .0085]]))
+    lo, hi = times.min(axis=0), times.max(axis=0)
+    axes = [interval(knots, signal, [(a+b)/2], [1.], (b-a)/2, depth, guard_rad)
+            for a, b in zip(lo, hi)]
+    # At fixed second trigger the objective decreases in the first if
+    # its trace does. In that case the extrema are on these six edges.
+    tight = axes[0]["decreasing"]
+    edges = []
+    for i, end in enumerate(times):
+        start = times[i-1]
+        edges.append(interval(knots, signal, (start+end)/2, [1., -1.], 1.,
+                              depth, guard_rad, slopes=(end-start)/2))
+    report = dict(first_decreasing=tight, vertices_s=times.tolist(), guard_rad=guard_rad,
+                  offset_s=offset_s, ppm=ppm, depth=depth)
+    for sense, key, opposite in ((1, "maximum", "minimum"), (-1, "minimum", "maximum")):
+        i = max(range(6), key=lambda j: sense*edges[j][key]["witness_rad"])
+        row = edges[i][key]
+        f = (1+row["offset_s"])/2
+        clock = (1-f)*clocks[i-1]+f*clocks[i]
+        samples = (1-f)*times[i-1]+f*times[i]
+        side = int(sense == 1)
+        if tight:
+            outer = sense*max(sense*edge[key]["range_rad"][side] for edge in edges)
+        else:
+            outer = (axes[0][key]["range_rad"][side]
+                     - axes[1][opposite]["range_rad"][1-side])
+        report[key] = dict(range_rad=sorted([row["range_rad"][1-side], outer]),
+                           witness_rad=row["witness_rad"], offset_s=clock[0],
+                           rates_ppm=clock[1:].tolist(), samples_s=samples.tolist())
+    return report
+
+
+def study(divisions=3, mass_per_s=216.83874299135, **kwargs):
+    _, knots, signal = trace(divisions, mass_per_s)
+    report = bound(knots, signal, **kwargs)
+    structure, weights, times, drive, tau = support(divisions)
+    for key in ("minimum", "maximum"):
+        row = report[key]
+        a, b = filtered_modes(structure, times, drive, row["samples_s"], mass_per_s, weights, tau)
+        row["modal_rad"] = float(a-b)
+    return dict(divisions=divisions, mass_per_s=mass_per_s, **report)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--divisions", type=int, default=3)
+    parser.add_argument("--mass-per-s", type=float, default=216.83874299135)
+    parser.add_argument("--offset-s", type=float, default=.001)
+    parser.add_argument("--ppm", type=float, default=2000.)
+    parser.add_argument("--depth", type=int, default=10)
+    parser.add_argument("--guard-rad", type=float, default=1e-14)
+    print(json.dumps(study(**vars(parser.parse_args())), allow_nan=False))

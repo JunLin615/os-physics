@@ -8,25 +8,28 @@ from os_physics.polynomial_exposure import _basis
 from .base_critical import audit
 
 
-def interval(knots, signal, nominal, weights, offset_s, depth, guard_rad):
+def interval(knots, signal, nominal, weights, offset_s, depth, guard_rad, *, slopes=None):
     """Enclose extrema of the degree-seven dense interpolant on each shifted step."""
     t, w = np.asarray(nominal, float), np.asarray(weights, float)
     knots = np.asarray(knots, float)
+    slopes = np.ones_like(t) if slopes is None else np.asarray(slopes, float)
     if (t.ndim != 1 or t.shape != w.shape or not t.size or not np.isfinite([t, w]).all()
             or not 0 < offset_s < np.inf or not 0 <= guard_rad < np.inf
             or type(depth) is not int or not 0 <= depth <= 20
             or knots.ndim != 1 or knots.size < 2 or not np.isfinite(knots).all()
             or not np.all(np.diff(knots) > 0)
-            or t.min()-offset_s < knots[0] or t.max()+offset_s > knots[-1]):
+            or slopes.shape != t.shape or not np.isfinite(slopes).all() or np.any(slopes == 0.)
+            or np.any(t-offset_s*abs(slopes) < knots[0])
+            or np.any(t+offset_s*abs(slopes) > knots[-1])):
         raise ValueError("check samples, weights, trigger range, depth and coefficient guard")
     # Every trigger must stay within a single dense step per offset panel.
-    cuts = (knots[:, None]-t).ravel()
+    cuts = ((knots[:, None]-t)/slopes).ravel()
     cuts = np.unique(np.r_[-offset_s, cuts[abs(cuts) < offset_s], 0., offset_s])
     nodes = (1-np.cos(np.arange(8)*np.pi/7))/2
     grid = cuts[:-1, None]+np.diff(cuts)[:, None]*nodes
     grid[:, -1] = cuts[1:]
-    times = grid[:, :, None]+t
-    if np.any(np.diff(times, axis=1) <= 0):
+    times = grid[:, :, None]*slopes+t
+    if np.any(np.diff(times, axis=1)*np.sign(slopes) <= 0):
         raise ValueError("offset panels too narrow for degree-seven evaluation")
     values = np.asarray(signal(times.ravel())).reshape(times.shape) @ w
     if not np.isfinite(values).all():
@@ -39,6 +42,9 @@ def interval(knots, signal, nominal, weights, offset_s, depth, guard_rad):
     left = np.array([[comb(i, j)*.5**i for j in range(8)] for i in range(8)])
     right = left[::-1, ::-1]
     report = dict(panels=len(coeff), depth=depth, guard_rad=guard_rad)
+    # On each panel the derivative is a positive combination of adjacent
+    # differences. Continuity across panel boundaries is assumed.
+    report["decreasing"] = bool(np.all(np.diff(coeff, axis=1) < -2*guard_rad))
     for sign, key in ((1, "maximum"), (-1, "minimum")):
         i = np.unravel_index(np.argmax(sign*values), values.shape)
         best, at = sign*values[i], grid[i]
@@ -60,13 +66,19 @@ def interval(knots, signal, nominal, weights, offset_s, depth, guard_rad):
         ends = sorted((sign*(best-guard_rad), sign*(max(bound, best)+guard_rad)))
         report[key] = dict(range_rad=list(map(float, ends)), offset_s=float(at),
                            witness_rad=float(sign*best))
-    discrete = signal((t+np.array([-offset_s, 0., offset_s])[:, None]).ravel())
+    discrete = signal((t+np.array([-offset_s, 0., offset_s])[:, None]*slopes).ravel())
     report["three_offsets_rad"] = (np.asarray(discrete).reshape(3, -1) @ w).tolist()
     return report
 
 
 def study(divisions=1, mass_per_s=216.83874299135, offset_s=.001, depth=10,
           guard_rad=1e-14, weights=(0., 1., 0., -1., 0., 0.)):
+    run, knots, signal = trace(divisions, mass_per_s)
+    report = interval(knots, signal, run["nominal_s"], weights, offset_s, depth, guard_rad)
+    return dict(reference=run, weights=weights, offset_s=offset_s, **report)
+
+
+def trace(divisions, mass_per_s):
     pieces = []
     run = audit(divisions, mass_per_s=mass_per_s, observe=pieces.append)
     corners = np.asarray(run["corners_s"])
@@ -81,8 +93,7 @@ def study(divisions=1, mass_per_s=216.83874299135, offset_s=.001, depth=10,
                 result[mask] = piece(times[mask])[-1]
         return result
 
-    report = interval(knots, signal, run["nominal_s"], weights, offset_s, depth, guard_rad)
-    return dict(reference=run, weights=weights, offset_s=offset_s, **report)
+    return run, knots, signal
 
 
 if __name__ == "__main__":

@@ -441,3 +441,48 @@ finest mesh establishes a continuum error bound.
 再减共偏网格差得漂移与网格的交互项。768 单元仅共偏连续最大值约为
 47.61685 微弧度，偏移约 −0.60372 毫秒，与 324 单元在 48.5 微弧度处
 得出相反判断。沿用上节插值假设，漂移只取样本，未证明连续体误差界。
+
+### Continuous synchronized rates / 首尾对齐的连续速率范围
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+for n in 1 2 3 4; do python -m benchmarks.base_rates --divisions $n; done
+```
+
+Allow any offset within ±1 ms and any three rate errors x, y, z within
+±2000 ppm, keeping the same 6, 12 and 12 ms segments. Equal errors in time
+at the two ends require x+2y+2z=0. Eliminating z cuts the rate square to
+a hexagon. The linear map to the two trigger times sends changes in x
+along the diagonal. Adding the common offset extends both edges at the
+limits of y. Interpolate the endpoint clock settings to recover a feasible
+witness on each edge.
+
+For any fixed second trigger, a decreasing first reading puts both extrema
+on the boundary. Require every consecutive Bernstein coefficient difference
+on each first-trigger panel to be below minus twice the absolute guard.
+Assume continuity and the earlier coefficient guard throughout, including
+the affine maps, cut positions and edge polynomials. Search all six edges.
+If the check fails, retain edge witnesses and use separate one-dimensional
+ranges for the outer limits, since interior extrema may be missed.
+
+The four maxima are 53.29651, 50.42044, 48.70157 and 47.68617 µrad.
+For the last, one witness uses −0.601709 ms and approximately
+(−1601.709, 2000, −1199.145) ppm. At the eight extrema the modal check
+agrees within 7×10⁻¹⁸ rad in this run. Only the numerical interpolants
+have the stated conditional bounds. Spatial and integration uncertainties
+remain open.
+
+沿用 6、12、12 毫秒三段。允许共偏 ±1 毫秒，三段速率误差 x、y、z
+各在 ±2000 ppm 内，首尾同偏要求 x+2y+2z=0。消去 z 得六边形。
+映射到两个触发时刻后，改变 x 沿对角线移动，共偏使 y 取上下限的两条
+边延长。沿边插值两个端点的时钟参数即可还原可行见证。
+
+固定第二触发时刻，若第一读数递减，极值必在边界。逐段要求后一项
+Bernstein 系数减前一项小于负两倍余量，随后沿六边搜索。假设历程连续，
+仿射映射、切分与边上多项式的误差均由前述系数余量覆盖。递减条件未核实
+时保留边界见证，用两个独立范围给出外界，避免漏掉内部极值。
+
+四网格最大值依次 53.29651、50.42044、48.70157、47.68617 微弧度。
+末组一例共偏 −0.601709 毫秒，三段约 (−1601.709, 2000, −1199.145)
+ppm。八个极值见证的全模态复算差均小于 7×10⁻¹⁸ rad。条件界仅适用于
+数值插值历程，空间与时间积分误差仍待界定。
