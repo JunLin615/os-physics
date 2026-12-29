@@ -4,7 +4,7 @@ from scipy.integrate import solve_ivp
 from scipy.optimize import least_squares
 
 
-def _history(edges, streams, h_in, table, initial_K, fixed, params, audit=None, bath=None, *, drift=None, heater=None, wall_heater=None):
+def _history(edges, streams, h_in, table, initial_K, fixed, params, audit=None, bath=None, *, drift=None, heater=None, wall_heater=None, log_power_jac=None):
     ambient = bath["temperature_K"] if bath else 0.
     leak = bath["conductance_W_K"] if bath else 0.
     # Optional fifth log parameter is the bath conductance.
@@ -36,6 +36,11 @@ def _history(edges, streams, h_in, table, initial_K, fixed, params, audit=None, 
         rates *= np.exp(params[5]*drift[:,None])
     power = heater*np.exp(-params[6]) if heater is not None else np.zeros(len(grid)-1)
     wall_power = wall_heater*np.exp(-params[6]) if wall_heater is not None else np.zeros_like(power)
+    if log_power_jac is not None:
+        # Last columns differentiate log deposited power with respect
+        # to log efficiency knots. Wall share stays fixed.
+        forcing = np.stack([power/m,wall_power/c,np.zeros_like(power)],axis=1)
+        heater_jac = forcing[:,:,None]*log_power_jac[:,None,:]
     source,flow = rates@h_in,rates.sum(axis=1)
     h_grid = table.enthalpy(table.t)
     cp = np.asarray(table.summary["cp_J_kgK"])
@@ -87,6 +92,8 @@ def _history(edges, streams, h_in, table, initial_K, fixed, params, audit=None, 
                 b = np.column_stack((b,[correction/m,0.,0.]))
             if heater is not None:
                 b = np.column_stack((b,[-power[i]/m,-wall_power[i]/c,0.]))
+            if log_power_jac is not None:
+                b = np.column_stack((b,heater_jac[i]))
             derivative = np.concatenate(([dh,dw,dp],(a@z[3:end].reshape(3,width)+b).ravel()))
             if audit is not None:
                 probe_h = table.enthalpy(np.clip(p,table.t[0],table.t[-1]))
@@ -144,6 +151,8 @@ def _history(edges, streams, h_in, table, initial_K, fixed, params, audit=None, 
         supplied = (power+wall_power)*np.diff(edges) if heater is not None else 0.
         if heater is not None:
             cumulative[:,6] += np.cumsum(supplied)
+        if log_power_jac is not None:
+            cumulative[:,7:] -= np.cumsum(supplied[:,None]*log_power_jac,axis=0)
         audit.update(exported_J=exported,continuous_probe_J=continuous,sampled_probe_J=sampled,
                      wall_transfer_J=transfer,liquid_storage_J=liquid,wall_storage_J=wall,
                      imbalance_J=exported+liquid+wall+loss-supplied,

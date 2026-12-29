@@ -10,7 +10,7 @@ from ._tank_wall import _history
 
 
 def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,holdout,
-          drift_shape,bounds,inventory_kg=None,rtol=1e-8,anchor_scenarios=None):
+          drift_shape,bounds,inventory_kg=None,rtol=1e-8,anchor_scenarios=None,efficiency_fit=None):
     """Fit observable combinations with optional exact liquid inventory and heater."""
     table = Fluid(**fluid)
     t = np.asarray(times_s,float)
@@ -48,6 +48,26 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
     efficiency = fractions("heater_efficiency",1.)
     wall_share = fractions("wall_share",0.)
     electrical = power
+    if efficiency_fit is not None:
+        if anchor_scenarios is not None or any("heater_efficiency" in r for r in runs):
+            raise ValueError("efficiency_fit replaces prescribed efficiency and power scenarios")
+        weights = np.asarray(efficiency_fit["weights"],float)
+        if (weights.ndim!=3 or weights.shape[:2]!=power.shape or not weights.shape[2]
+                or np.any(weights<0) or not np.isfinite(weights).all()
+                or not np.allclose(weights.sum(axis=2),1.,atol=1e-12,rtol=0)):
+            raise ValueError("require nonnegative efficiency weights summing to one per run and interval")
+        weights = weights/weights.sum(axis=2,keepdims=True)
+        meters = np.asarray(efficiency_fit["readings"],float)
+        if meters.shape==(0,):
+            meters = meters.reshape(0,4)
+        if (meters.ndim!=2 or meters.shape[1]!=4 or not np.isfinite(meters).all()
+                or np.any(meters[:,:2]%1) or np.any(meters[:,:2]<0)
+                or np.any(meters[:,:2]>=power.shape) or np.any(meters[:,3]<=0)):
+            raise ValueError("supply run, interval, deposited W, positive sigma W per reading")
+        ri,ti = meters[:,:2].astype(int).T
+        if not electrical[:-1].any():
+            raise ValueError("efficiency_fit requires training heat")
+        # Use unit efficiency for the conservative table-domain test.
     power = electrical*efficiency
     wall_power = power*wall_share
     liquid_power = power-wall_power
@@ -72,12 +92,16 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
              "response_s","loss_over_fk_W_K","drift_gain"]
     if heated:
         names.append("heat_scale_fk")
+    if efficiency_fit is not None:
+        names.extend(f"eta_{j}" for j in range(weights.shape[2]))
     if set(bounds)!=set(names):
         raise ValueError(f"bounds must cover {names}")
     limits = np.asarray([bounds[k] for k in names],float)
     if (limits.shape!=(len(names),2) or np.any(limits<=0) or not np.isfinite(limits).all()
             or np.any(limits[:,1]<=limits[:,0])):
         raise ValueError("provide positive increasing bounds")
+    if np.any(limits[7:,1]>1):
+        raise ValueError("efficiency bounds must not exceed one")
     lo,hi = np.log(limits.T)
     with np.errstate(over="ignore"):
         gains = np.exp(np.outer([lo[5],hi[5]],shape))
@@ -99,11 +123,21 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
 
     args = (t,[(t,r) for r in rates],h,table,float(initial_K),np.r_[np.ones(len(h)),np.zeros(len(h))])
 
+    def deposits(x):
+        parts = weights*np.exp(x[7:])
+        eta = parts.sum(axis=2)
+        net = electrical*eta
+        return net*(1-wall_share),net*wall_share,parts/eta[:,:,None]
+
     def forward(i,x,audit=None):
+        liquid_q,wall_q,tangent = liquid_power,wall_power,None
+        if efficiency_fit is not None:
+            liquid_q,wall_q,tangent = deposits(x)
         bath = dict(temperature_K=baths[i],conductance_W_K=np.exp(x[4]))
         return _history(*args,x,audit=audit,bath=bath,drift=shape,
-                        heater=liquid_power[i] if heated else None,
-                        wall_heater=wall_power[i] if heated else None)
+                        heater=liquid_q[i] if heated else None,
+                        wall_heater=wall_q[i] if heated else None,
+                        log_power_jac=tangent[i] if tangent is not None else None)
 
     cache = {}
     def evaluate(x):
@@ -113,6 +147,10 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
                 _,pred,j,_ = forward(i,x)
                 residual.append(((pred-y[i])/sigma).ravel())
                 jac.append((j/sigma[None,:,None]).reshape(-1,len(names)))
+            if efficiency_fit is not None:
+                parts = electrical[ri,ti,None]*weights[ri,ti]*np.exp(x[7:])
+                residual.append((parts.sum(axis=1)-meters[:,2])/meters[:,3])
+                jac.append(np.pad(parts/meters[:,3,None],((0,0),(7,0))))
             cache.update(x=x.copy(),r=np.concatenate(residual),j=np.vstack(jac))
         return cache
 
@@ -123,12 +161,19 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
     candidate = dict(zip(names,np.exp(sol.x).tolist()))
     report = dict(source=source,parameter_order=names,rank=rank,singular_values=s.tolist(),
                   chi_square=float(sol.fun@sol.fun),observations=int(sol.fun.size))
+    if efficiency_fit is not None:
+        residual = sol.fun[len(training)*2*len(dt):]
+        report.update(power_residual_sigma=residual.tolist(),power_chi_square=float(residual@residual))
     if not sol.success or rank<len(names) or sol.active_mask.any():
         return dict(report,status="unresolved",candidate=candidate,termination=sol.message,
                     active_bounds=[n for n,a in zip(names,sol.active_mask) if a])
     factor = vh.T/s
     audit = dict(samples=t)
     liquid,pred,_,_ = forward(-1,sol.x,audit)
+    if efficiency_fit is not None:
+        liquid_power,wall_power,_ = deposits(sol.x)
+        power = liquid_power+wall_power
+        report["efficiency"] = (weights@np.exp(sol.x[7:])).tolist()
     rmse = np.sqrt(np.mean((pred-y[-1])**2,axis=0))
     hold = dict(fluid_K=liquid.tolist(),wall_K=pred[:,0].tolist(),probe_K=pred[:,1].tolist(),
                 wall_rmse_K=float(rmse[0]),probe_rmse_K=float(rmse[1]))
@@ -150,7 +195,7 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
     if heated:
         grad[:,6] += [audit[k].sum() for k in keys[:2]]
         heat["heater_J"] = (power[-1]*dt).tolist()
-    if any("heater_efficiency" in r or "wall_share" in r for r in runs):
+    if efficiency_fit is not None or any("heater_efficiency" in r or "wall_share" in r for r in runs):
         hold["input_J"] = dict(electrical=(electrical[-1]*dt).tolist(),
                                liquid=(liquid_power[-1]*dt).tolist(),wall=(wall_power[-1]*dt).tolist(),
                                bypass=((electrical[-1]-power[-1])*dt).tolist())

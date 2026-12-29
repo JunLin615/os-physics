@@ -1283,3 +1283,59 @@ The efficiency and wall share schedules are prescribed. Estimating both
 freely would need additional evidence for absolute power.
 局部满秩仍可能出现超过五倍条件标准差的偏差。此处效率与分流均为给定
 时序。若同时自由估计，绝对功率尺度仍需独立约束。
+
+#### Which power readings constrain efficiency? / 哪些功率读数能约束效率？
+
+```sh
+python -m benchmarks.tank_power
+python -m benchmarks.tank_power --emit | python -m os_physics --analysis tank_scale - --fields rank,efficiency,power_residual_sigma
+```
+
+Use `efficiency_fit` in place of both prescribed `heater_efficiency` and
+`anchor_scenarios`. For each run (training then holdout) and interval,
+`weights` gives nonnegative coefficients summing to one. Their dot product
+with fitted fractions `eta_0`, `eta_1`, … gives the interval efficiency.
+Set positive increasing bounds up to one on each fraction. Sharing columns
+shares parameters across runs. Wall share stays fixed. The table check
+assumes unit efficiency throughout.
+
+Each row of `readings` gives zero-based run and interval, independently
+observed total deposited power in W and positive standard deviation in W.
+Use [] for no readings. All power rows enter the fit, including any in the
+holdout. Only the holdout **temperatures** are withheld. Errors are assumed
+independent. `power_residual_sigma` gives predicted minus observed divided
+by standard deviation. Total χ² includes `power_chi_square`. Export and
+bath loss covariance includes local efficiency uncertainty and correlation
+with thermal parameters. It excludes uncertainty in the chosen basis.
+
+用 `efficiency_fit` 替代指定效率和锚点情形。`weights` 按试验（先训练后留出）、
+区间、参数排列。每段以非负且和为一的权重对 `eta_0`、`eta_1` 等取加权平均。
+各参数给正递增界限，上限不超过一。共用列即可跨试验共享参数。分流已知，
+按效率一检查物性表范围。`readings` 每行给从零起的试验号、区间号、
+独立观测的总沉积功率和正标准差（W），无读数给空数组。所有功率读数参与
+拟合，留出的是第三浴温度。假定误差独立，`power_residual_sigma` 是预测减
+观测再除标准差，总 χ² 包含功率项。净输运和漏热协方差含效率参数局部误差
+及其与热参数的相关性，未含基函数选择误差。
+
+The synthetic case above uses separate profiles for training and holdout,
+linear between knots on the interval midpoint grid. Sample deposited power
+at (0,0), (2,0), (2,12) with assumed σ = 0.04 W. No noise was added.
+合成例沿用上节独立温度方程。训练两浴共用一条曲线，第三浴另用一条，
+区间中点网格上分段线性。功率取 (0,0)、(2,0)、(2,12)，假定标准差
+0.04 W，未加噪声。
+
+| Knots per profile / 每条曲线节点数 | Rank / 秩 | Export error / 净输运误差 J | σ / J |
+|---|---:|---:|---:|
+| 1 | 9/9 | +0.453 | 0.251 |
+| 2 | 11/11 | <1e−8 absolute / 绝对值 | 0.257 |
+| 2 without (0,0) / 去掉 (0,0) | 10/11 | unresolved / 未解 | — |
+| 3 | 12/13 | unresolved / 未解 | — |
+| 3 adding (2,6) / 加测 (2,6) | 13/13 | <1e−8 absolute / 绝对值 | 0.245 |
+
+A constant per profile gives power χ² = 220.5 despite full rank.
+Removing the training reading allows training efficiency and fk to
+scale together. Two holdout readings cannot identify three independent
+holdout coefficients. Rank tests are local and do not establish uniqueness.
+每条曲线取常数时虽满秩，功率 χ² 达 220.5。去掉训练浴功率读数，
+训练效率可与 fk 同比例变化。留出浴两个读数无法确定三个独立系数。
+局部秩检验不能证明唯一。
