@@ -89,3 +89,22 @@ parameters vary continuously, with constant properties throughout the run.
 检验，未包围浮点误差。独立生成参数 2.95 J/K、0.118 W/K，无同期参考。
 n 从 1、2 到 4，256 次中另一支未能排除的次数为 256、26、0。n 为 64 时
 20 秒通道界 8.70 mK，覆盖 255 次。仅辅助参数连续变化，每次计算中恒定。
+
+### Replay a prediction set / 回放预测集合
+
+```sh
+python -m benchmarks.probe_intervals | os-physics --analysis probe_intervals -
+python -m benchmarks.tank_scale --anchors | os-physics --analysis tank_scale - --fields anchors/mean
+```
+
+Both accept the same JSON as their Python counterparts and work with project
+records. For probes use the inputs of `predict` plus optional
+`measured_difference_K` per run. Each component contains overlapping or
+touching closed intervals. Candidate numbers index the original library
+from zero. `length_K` excludes gaps. `hits` lists only candidates whose
+own intervals include the measured difference, even after merging.
+For tank inputs see [weighing and heating](calorimetry.md#weighing-and-known-heat--称重与已知热输入).
+
+两项均可保存为复算项目。探头输入同 predict，可另传每次留出差值。
+只合并相交或相接的闭区间，编号从零开始，集合长度不计空隙。hits 只列自身
+区间覆盖留出差值的候选。量热输入见[称重与加热](calorimetry.md#weighing-and-known-heat--称重与已知热输入)。

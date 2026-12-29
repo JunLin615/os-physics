@@ -22,6 +22,8 @@ def fixtures(generate):
     sweep.pop("counts")
     models.update(
         stop_starts=(generate("shoe_branches", "--emit"), "pairs/0/peak_difference_K", "K"),
+        probe_intervals=(generate("probe_intervals"), "runs/0/length_K", "K"),
+        tank_scale=(generate("tank_scale", "--anchors"), "anchors/mean/2", "J"),
         stop_patch=(generate("stop_patch"), "heat_W", "W"),
         stop_bath=(generate("stop_bath"), "compression_N", "N"),
         variants=(study("stop_variants"), "rows/1/delta/load_N", "N"),

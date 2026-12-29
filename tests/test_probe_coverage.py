@@ -35,3 +35,14 @@ class CommonBias(unittest.TestCase):
         for row in report["rows"]:
             self.assertEqual(row["retained_per_branch"][1], 0)
             self.assertGreater(row["covered"], 455)
+
+    def test_union_and_empty(self):
+        from os_physics.project import run
+        args = dict(training_K=[[[1, 1]], [[1, 4]]], library_K=[[[1, 1]]]*3,
+                    future_difference_K=[1., -1., -.99], sigma_K=.02,
+                    measured_difference_K=[0., 1.])
+        a, b = run(args, "probe_intervals")["runs"]
+        self.assertEqual([r["candidates"] for r in a["components"]], [[1, 2], [0]])
+        self.assertFalse(a["covered"])
+        self.assertLess(a["length_K"], .4)
+        self.assertEqual(b, dict(components=[], empty=True, length_K=0, covered=False, hits=[]))

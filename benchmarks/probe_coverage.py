@@ -5,7 +5,10 @@ from itertools import product
 import numpy as np
 
 from os_physics.probe_coverage import evaluate, predict
-from .auxiliary_probe import readings, reference
+if __package__:
+    from .auxiliary_probe import readings, reference
+else:
+    from auxiliary_probe import readings, reference
 
 
 def library(calibrated=False):
