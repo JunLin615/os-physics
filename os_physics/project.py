@@ -1,4 +1,5 @@
 """Round-trip SI engineering cases and check stored readings on replay."""
+import inspect
 import json
 import math
 from pathlib import Path
@@ -28,14 +29,26 @@ def _environment():
     return dict(python=platform.python_version(), numpy=version("numpy"), scipy=version("scipy"))
 
 
-def _run(case, analysis):
-    if analysis is None:
-        return solve(case)
+def _methods():
     from . import base_response, calibrate, correlate, identify, quality
-    methods = {"sparse_history": base_response.sparse_history, "sparse_sweep": base_response.sparse_sweep,
+    return {"sparse_history": base_response.sparse_history, "sparse_sweep": base_response.sparse_sweep,
                "identify": identify.solve, "calibrate": calibrate.solve,
                "correlate": correlate.correlate, "quality": quality.compare,
                "base_sweep": base_response.sweep, "base_history": base_response.history}
+
+
+def analyses():
+    """List input signatures for replayable analysis methods."""
+    return {name: str(inspect.signature(method)) for name, method in _methods().items()}
+
+
+def run(case, analysis=None):
+    """Run a model or a named analysis without writing a project."""
+    if analysis is None:
+        return solve(case)
+    if not isinstance(case, dict):
+        raise ValueError("analysis needs an object of named inputs")
+    methods = _methods()
     if analysis not in methods:
         raise ValueError(f"unknown analysis, choose from {list(methods)}")
     fields = methods[analysis](**case)
@@ -48,7 +61,7 @@ def record(case, *, source, revision, readings, analysis=None):
         raise ValueError("provide source, revision and reading tolerances")
     # Normalize JSON keys before solving, including fixed temperature node numbers.
     case = loads(json.dumps(case, allow_nan=False))
-    fields = _run(case, analysis)
+    fields = run(case, analysis)
     data = dict(format="os-physics/project-1", case=case, fields=fields,
                 source=source, revision=revision, environment=_environment(), readings=readings)
     if analysis is not None:
@@ -81,7 +94,7 @@ def replay(data):
             raise ValueError("project-2 requires a named analysis")
     elif data["format"] != "os-physics/project-1" or analysis is not None:
         raise ValueError("unsupported project format")
-    rows = _compare(data, _run(data["case"], analysis))
+    rows = _compare(data, run(data["case"], analysis))
     return dict(analysis=analysis, readings=rows, within=all(row["within"] for row in rows.values()),
                 source=data["source"], recorded_revision=data["revision"],
                 recorded_environment=data["environment"], environment=_environment())

@@ -116,3 +116,23 @@ meshio for the optional independent finite element and VTK tests.
 support_drive 稀疏模态诊断采用固定伪随机初向量，减少频率末位随运行变化。
 同一进程内以零容差复核第一频率和最大截断差。跨环境应用实际容差，另查
 网格误差。独立有限元与 VTK 回读测试分别需要 scikit-fem 和 meshio。
+
+## Discover and run analyses / 查询和运行分析
+
+```sh
+os-physics --list-analyses
+os-physics --analysis correlate studies/shear.json --fields subspaces/blind/holdout_error
+os-physics --analysis base_history studies/base_pulse.json
+```
+
+`os_physics.project.analyses()` lists the same signatures used by project replay.
+Call `os_physics.project.run(case, analysis="correlate")` on a decoded study.
+The CLI accepts multiple files or stdin, one method per batch. Use the study
+object directly without adding a model kind. Input and result conventions
+follow [base motion](solid_modes.md), [calibration](calibrate.md),
+[identification](identify.md), [mode correlation](correlate.md) and
+[surface comparison](quality.md).
+
+分析入口沿用项目复算的方法表，和 --list 中的物理模型分开查询。
+每批指定一种分析，输入原始研究 JSON 对象，无需添加 kind。可用标准输入或
+多个路径，--fields 按斜线分隔路径取数。上例返回留出轴向误差和基座脉冲响应。

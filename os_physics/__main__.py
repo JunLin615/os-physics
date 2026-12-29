@@ -2,21 +2,24 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from . import capabilities, solve
-from .project import loads
+from . import capabilities
+from .project import analyses, loads, run
 
 
 def main():
     parser = argparse.ArgumentParser(description="Solve SI JSON cases, one output line per case")
     parser.add_argument("cases", nargs="*", help="JSON paths or - for stdin")
-    parser.add_argument("--list", action="store_true", help="show model inputs")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--list-analyses", action="store_true", help="show named analysis inputs")
+    mode.add_argument("--analysis", help="run this analysis for each JSON input")
+    mode.add_argument("--list", action="store_true", help="show model inputs")
     parser.add_argument("--fields", help="comma-separated output paths, e.g. history/0/pointing_rad")
-    parser.add_argument("--beam", help="Photonics beam result path or - for stdin, replaces assembly absorption")
+    mode.add_argument("--beam", help="Photonics beam result path or - for stdin, replaces assembly absorption")
     args = parser.parse_args()
     if args.beam and (len(args.cases) != 1 or args.beam == args.cases[0] == "-"):
         parser.error("--beam needs one separate assembly input")
-    if args.list:
-        print(json.dumps(capabilities()))
+    if args.list or args.list_analyses:
+        print(json.dumps(analyses() if args.list_analyses else capabilities()))
         return
     failed = False
     for path in args.cases or ["-"]:
@@ -27,7 +30,7 @@ def main():
                 from .photonics import with_beam
                 beam = sys.stdin.read() if args.beam == "-" else Path(args.beam).read_text(encoding="utf8")
                 case = with_beam(case, loads(beam))
-            result = solve(case)
+            result = run(case, args.analysis)
             if args.fields:
                 from .study import read
                 result = {k: read(result, k) for k in args.fields.split(",")}

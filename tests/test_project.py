@@ -43,3 +43,16 @@ class Project(TestCase):
                 replay(dict(data, analysis=name))
         with self.assertRaises(ValueError):
             replay(dict(data, format="os-physics/project-1"))
+
+    def test_named_analyses(self):
+        from pathlib import Path
+        from os_physics.project import analyses, run
+        root = Path(__file__).parents[1]/"studies"
+        self.assertIn("subspaces", analyses()["correlate"])
+        for name, path in [("correlate", "shear"), ("calibrate", "calibration"),
+                           ("base_sweep", "base_sweep"), ("base_history", "base_pulse"),
+                           ("quality", "quality"), ("identify", "support_noise")]:
+            with self.subTest(name=name):
+                self.assertTrue(run(loads((root/(path+".json")).read_text()), name))
+        with self.assertRaisesRegex(ValueError, "unknown analysis"):
+            run({}, "missing")
