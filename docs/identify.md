@@ -236,3 +236,6 @@ identifiability for an actual heated strip or validate spatial accuracy.
 指数解生成两时刻节点 1、3 的温度，未加噪声。假定标准差 10 mK 和 1 nm，
 仅改变每段步数即得到表中差异。归因参数偏差前要检查时间误差。该解析
 控制有意分离各通道，未验证空间精度或实际受热板的可辨识性，无实测。
+
+For observations averaged over a distributed support see
+[patch motion / 支承面平均位移辨识](solid.md#patch-motion--支承面平均位移).
