@@ -109,15 +109,23 @@ def _pose(report, support, field, departures=()):
     return report, (center, translation, rotation.T)
 
 
-def _statistics(t, window, values):
+def _moments(t, window, values):
     start, end = window
     knots = np.r_[start, t[(start < t) & (t < end)], end]
     y = np.column_stack([np.interp(knots, t, v) for v in values.T])
     fraction = np.diff(knots)/(end-start)
     midpoint = (y[:-1]+y[1:])/2
     mean = fraction @ midpoint
-    variance = fraction @ ((midpoint-mean)**2+np.diff(y, axis=0)**2/12)
-    return mean.tolist(), np.sqrt(variance).tolist()
+    centered = midpoint-mean
+    change = np.diff(y, axis=0)
+    covariance = centered.T @ (fraction[:, None]*centered)
+    covariance += change.T @ (fraction[:, None]*change)/12
+    return mean, covariance
+
+
+def _statistics(t, window, values):
+    mean, covariance = _moments(t, window, values)
+    return mean.tolist(), np.sqrt(np.diag(covariance)).tolist()
 
 
 def solve(*, frame, surface, reference, sensor, times_s, displacement_m,
@@ -349,7 +357,7 @@ def placement_study(*, array, scenarios):
 
 def strain(*, frame, surface, patch, axis, times_s, displacement_m, window_s,
            tolerance_m=1e-10, clock_pairs_s=None, mid_edges=None, mid_displacement_m=None, readout=None,
-           pose=False, frequencies_Hz=None):
+           pose=False, frequencies_Hz=None, channel=None):
     """Directional infinitesimal strain on a fully covered planar P1 or P2 gauge."""
     t, w, field, d = [np.asarray(x, float) for x in
                       (times_s, window_s, displacement_m, axis)]
@@ -379,6 +387,8 @@ def strain(*, frame, surface, patch, axis, times_s, displacement_m, window_s,
     if d.shape != (3,) or not 0 < np.linalg.norm(d) < np.inf:
         raise ValueError("need nonzero finite xyz axis")
     d = d/np.linalg.norm(d)
+    if channel is not None and (not pose or not isinstance(channel, dict)):
+        raise ValueError("a joint channel needs pose=true and channel settings")
     if type(pose) is not bool:
         raise ValueError("pose must be boolean")
     report, support = _support(frame, surface, patch, tolerance_m, pose and mid_edges is not None)
@@ -433,6 +443,8 @@ def strain(*, frame, surface, patch, axis, times_s, displacement_m, window_s,
             _, translation, rotation = motion
             fit["mean_m"], fit["temporal_std_m"] = _statistics(t, w, translation)
             fit["mean_rad"], fit["temporal_std_rad"] = _statistics(t, w, rotation)
+            if channel is not None:
+                report["channel"] = _channel(t, w, translation, rotation, reading, **channel)
         report["pose"] = fit
     if readout is not None:
         report["readout"] = _gauge_readout(t, reading, w, **readout)
@@ -541,3 +553,22 @@ def _clock_audit(times_s, pairs, window, frequencies):
                    worst_clock_difference=float(abs(gain-baseline)),
                    local_worst_mean_error=float(abs(gain-row["continuous_mean_gain"])))
     return rows
+
+
+def _channel(t, window, translation, rotation, reading, *, axis, arm_m, strain_gain_m):
+    """Project simultaneous components onto one calibrated displacement channel."""
+    direction, arm = (np.asarray(v, float) for v in (axis, arm_m))
+    if (direction.shape != (3,) or not 0 < np.linalg.norm(direction) < np.inf
+            or arm.shape != (3,) or not np.isfinite(arm).all()
+            or type(strain_gain_m) not in (int, float) or not np.isfinite(strain_gain_m)):
+        raise ValueError("need nonzero xyz axis, finite arm and signed strain gain")
+    direction = direction/np.linalg.norm(direction)
+    parts = np.column_stack((translation @ direction, np.cross(rotation, arm) @ direction,
+                             strain_gain_m*reading))
+    mean, covariance = _moments(t, window, parts)
+    # Accumulate the sum directly to resolve near cancellation.
+    total = parts.sum(axis=1)
+    average, deviation = _statistics(t, window, total[:, None])
+    return dict(order=["translation", "rotation", "strain"], means_m=mean.tolist(),
+                covariance_m2=covariance.tolist(), history_m=total.tolist(),
+                mean_m=average[0], temporal_std_m=deviation[0])

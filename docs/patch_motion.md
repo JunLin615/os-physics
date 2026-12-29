@@ -443,3 +443,26 @@ pose or strain components before filtering. They do not infer spectra.
 插值相对连续曝光的最大均值误差。按公共时间单位正弦遍历相位，0.5 Hz
 两项误差为 0.25 和约 0.684。1 Hz 两端同相，均值误差仍可达 1。
 只适用于滤波前各线性位姿或应变分量，不能由此反推频谱。
+
+### A compensated channel / 应变补偿读数
+
+```sh
+python -m benchmarks.gauge_channel | os-physics --analysis patch_strain - --fields channel
+```
+
+With `pose` enabled, set `channel.axis` to the readout direction (normalized),
+`arm_m` from the weighted center to the nominal readout point in frame axes,
+and `strain_gain_m` to the signed calibration per unit strain. The channel
+sums projected translation, projected rotation cross arm and calibrated
+unfiltered gauge strain. It models a specified linear instrument response.
+It does not reconstruct local elastic displacement away from the center.
+The 3 × 3 temporal covariance in m² integrates the piecewise linear traces
+over the common shutter and retains cross terms. It excludes sensor noise.
+The example cancels +0.2625 µm with −0.2625 µm. A quiet output alone cannot
+establish a stationary mount.
+
+开启位姿后，指定读数方向、从加权中心到标称读数点的全局力臂和每单位
+应变的有符号标定系数。平移投影、转角叉乘力臂的投影和未滤波应变的
+标定贡献相加。这是假定的仪器线性响应，不能代替偏心处弹性位移场。
+同窗逐段积分得到三项时间协方差（平方米），包含交叉项，不含传感器噪声。
+算例中 +0.2625 与 −0.2625 微米相消，仅凭输出稳定不能断定支承静止。
