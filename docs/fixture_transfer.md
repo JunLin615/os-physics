@@ -360,3 +360,57 @@ in opposite directions. Neither local stress nor tilt is certified.
 积分为对照。保持原 Q2 温场，力学面内倍率翻倍时倾角仅变化 0.063 nrad，
 平均 σzz 却变化 512 Pa。P1/P2 的点值与均值甚至反向变化。局部应力和
 倾角都尚未获得误差保证。
+
+### Restore pressure-dependent cooling / 恢复压力相关的散热
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.fixture_feedback
+python -m benchmarks.fixture_feedback --mechanical-plane 2
+python -m benchmarks.fixture_feedback --mechanical-layers 2
+python -m benchmarks.fixture_feedback --plane 2
+python -m benchmarks.fixture_feedback --method P1
+PYTHONPATH=.:tests python -m unittest test_fixture_feedback test_fixture_transfer test_fixture_cuts
+```
+
+Start with the exact linear temperature under background cooling alone.
+At each step, transfer the thermal field to the mechanical nodes, recompute
+expansion, stiffness and contact, then cut the new pressure trace at both
+meshes. Solve the Robin condition on the thermal grid using the local
+temperature on that grid. The coefficient on the shoe is 2500 + 0.4 p
+in W/(m² K), with p in Pa. The strip force still uses P2 subdivision depth
+two or Q2 order twelve. The thermal integration uses order twelve on
+the cut slices for both, so P1 can differ from the original coupled run.
+
+Each entry reports the **current** tilt, outward power, pressure-induced
+part and top inflow minus outflow, plus the largest nodal change to the
+next thermal field. The default stop is 1e−9 K. On exhaustion the last
+iterate remains in history with the overall result unresolved. The stress
+line is the same one as above. All counts default independently to one.
+
+| Method · 方法 | Doubled count · 加倍项 | Tilt · 倾角 (nrad) | Extra · 附加散热 (mW) | Mean σzz · 路径均值 (Pa) |
+|---|---|---:|---:|---:|
+| Q2 | None · 无 | 18.551 | 7.946 | −707 |
+| Q2 | Mechanical plane · 力学面内 | 18.611 | 7.939 | −196 |
+| Q2 | Mechanical layers · 力学厚度 | 20.838 | 7.896 | −1034 |
+| Q2 | Thermal plane · 热学面内 | 18.402 | 7.946 | −847 |
+| P1/P2 | None · 无 | 13.056 | 8.135 | −1005 |
+
+The Q2 baseline agrees with the earlier condensed solve within 1e−6 nrad.
+That comparison shares mechanical kernels. A separate uniform film
+test uses the exact series resistance D/k + 1/h on both thermal meshes.
+Restoring feedback still leaves the 20 nrad decision sensitive to
+mechanical thickness. This single initial state does not test uniqueness.
+
+从仅背景散热的解析线性温场出发，每步将温度传至力学节点，重算热胀、
+刚度与接触，再按两套网格切分新压力分布。用热网格自身的局部温度求解
+第三类边界，接触带换热系数为 2500 + 0.4 p，单位 W/(m² K)，压强 p
+用 Pa。力学接触仍用 P2 细分深度二或 Q2 十二阶积分，热边界切片
+统一用十二阶，故 P1 可能与原耦合算例有差异。
+
+每步报告当前倾角、总散热、压力附加散热、顶面供热减散热，以及下一步
+最大节点温度变化。默认按 1e−9 K 停止，耗尽步数保留历程并标为未解。
+路径同上，四个网格参数各自默认一。基准 Q2 与原凝聚求解相差不到
+1e−6 nrad，两者共用力学内核。另以均匀换热的串联热阻 D/k + 1/h
+独立核对两种热网格。恢复反馈后，20 nrad 判定仍受力学厚度分层影响。
+单一初值不能验证解的唯一性。
