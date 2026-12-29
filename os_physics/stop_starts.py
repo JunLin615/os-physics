@@ -125,7 +125,7 @@ def _restart(case, seeds, *, depth, spread_K, spread_N, _record=False, _watch=No
         raise ValueError("use nonnegative depth and finite nonnegative pressure-start spreads")
     if any(case.get(k) for k in ("fixed_K", "thermal_baths", "radiation", "additional_sources",
                                   "thermometers", "thermal_interfaces", "thermal_straps",
-                                  "cavities", "stop_crossings")) or case.get("absorption") is not None:
+                                  "cavities", "stop_crossings", "stop_windows")) or case.get("absorption") is not None:
         raise ValueError("restart requires only a local stop bath and no other drives or sensors")
     times = np.asarray(case.get("times_s"), float)
     if (times.ndim != 1 or len(times) < 2 or not np.isfinite(times).all()

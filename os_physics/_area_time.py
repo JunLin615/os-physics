@@ -47,3 +47,34 @@ def history(times_s, signed_pressure_Pa, window_s, size):
             or pressure.shape != (len(times), size) or not np.isfinite(pressure).all()):
         raise ValueError("need increasing times, signed pressure on A and a covered window")
     return times, pressure, window
+
+
+def observe(requests, fields, feedback, initial):
+    """Finite sensors on the undeformed, clipped feedback surface."""
+    from .overlap import solve
+
+    if not isinstance(requests, dict) or not requests or "stop_surface" not in fields:
+        raise ValueError("stop_windows needs named windows on a transient clipped P1 stop")
+    patch = fields["stop_surface"]
+    stop = feedback.stop
+    travel = np.asarray(initial["displacement_m"])[patch["nodes"]] @ feedback.direction
+    first = stop["stiffness_N_m3"]*(travel-stop["gap_m"])
+    values = [first.tolist()] + [r["stop_feedback"]["signed_pressure_Pa"]
+                                 for r in fields["intervals"]]
+    surface = dict(nodes_m=patch["points_m"], triangles=patch["faces"])
+    result = {}
+    for name, spec in requests.items():
+        if (not isinstance(name, str) or not name.strip() or not isinstance(spec, dict)
+                or set(spec) != {"frame", "nodes_m", "triangles", "window_s", "tolerance_m"}
+                or spec["frame"] != patch["frame"]):
+            raise ValueError("give named stop_windows with matching frame, nodes_m, triangles, "
+                             "window_s and tolerance_m")
+        b = dict(nodes_m=spec["nodes_m"], triangles=spec["triangles"])
+        data = solve(patch["frame"], surface, b, tolerance_m=spec["tolerance_m"],
+                     require_full=False, area_history=dict(times_s=fields["times_s"],
+                     signed_pressure_Pa=values, window_s=spec["window_s"]))
+        if data["b"]["uncovered_faces"]:
+            raise ValueError(f"incomplete stop window coverage for {name}")
+        result[name] = dict(data["area_history"], frame=patch["frame"],
+                            plane_error_m=data["plane_error_m"], uncovered_m2=data["b"]["uncovered_m2"])
+    return result

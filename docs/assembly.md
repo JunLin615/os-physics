@@ -1384,3 +1384,31 @@ At (20,4.9,3.7) mm with one step per bath, return errors +37.704 and
 热浴切换前开离、切换后复接各一次的情形。上述点每浴一步复接误差 +37.704 与
 −42.356 毫秒抵消至 −4.652 毫秒，开离偏晚 88.447 毫秒，残差 −129.05 千帕，
 每浴八步后为 −15.10 千帕。保留漏检，每次用一个初猜，未排除多支及步内事件。
+
+### Contact windows on an assembly / 装配接触时窗
+
+```sh
+python -m benchmarks.shoe_exposure --emit | os-physics - --fields fields/stop_windows
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_exposure
+```
+
+For transient clipped P1 local feedback, supply named `stop_windows` in
+assembly or parts.thermal. Each entry has the assembly `frame`, fixed
+undeformed `nodes_m`, oppositely wound `triangles`, `tolerance_m` for
+coplanarity and `window_s` endpoints. The entire sensor must lie on the
+stop. Recover the initial pressure from equilibrium, then use converged
+mechanical pressures at step ends with the [area integral](overlap.md).
+No snapshot request is needed. This passive observation does not alter
+heat flow. The restart analysis does not support these windows.
+
+In the synthetic reversal example, 0 and 1 MPa initial guesses give the
+same rounded mean duration, 0.22288, 0.19380 and 0.18484 s at 1, 4 and
+16 steps per bath. The independent same-grid result sampled at 16 intervals
+is 0.18158 s. Other branches and unresolved spatial error remain possible.
+
+瞬态局部 P1 切分反馈可在 assembly 或 parts.thermal 下设具名 stop_windows。
+每项给出装配坐标系、未变形节点、与限位面反向的三角形、共面容差及起止秒数。
+测区须完全落在限位面上。初压强来自初态平衡，后续用收敛步末力学压强作
+[面积积分](overlap.md)。不必保存快照，不改热反馈，重启分析暂不支持。
+合成反转例中 0 和 1 兆帕初猜每浴 1、4、16 步均得 0.22288、0.19380、0.18484 秒，
+同格独立积分采样 16 段为 0.18158 秒，未排除多支及空间误差。
