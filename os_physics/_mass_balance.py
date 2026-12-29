@@ -6,7 +6,7 @@ from scipy.sparse import csr_matrix
 from ._calorimeter_covariance import _summary, _weights
 
 
-def check(edges, feeds, report, clocks, *, outlet_rate, fit=None):
+def check(edges, feeds, report, clocks, outlet_probe, table, shifts, *, outlet_rate, fit=None):
     from .calorimetry import _channel, _coverage
 
     clocks = clocks or {}
@@ -26,7 +26,11 @@ def check(edges, feeds, report, clocks, *, outlet_rate, fit=None):
                   outlet_kg=reference.tolist(),feed_order=list(feeds),
                   **_drift(knots,cuts,rates.sum(axis=1)-outlet))
     if fit is not None:
-        result["fit"] = _fit(reference,masses,rates,outlet,knots,cuts,report,t,**fit)
+        result["fit"] = _fit(reference,masses,rates,outlet,knots,cuts,report,t,
+                             edges,feeds,streams,**fit)
+        if "offsets_s" in result["fit"]:
+            from ._meter_delay import propagate
+            propagate(edges,feeds,outlet_probe,table,shifts,clocks,result["fit"])
     return result
 
 
@@ -45,8 +49,8 @@ def _drift(t, cuts, difference):
                 peak_signed_drift_kg=float(values[peak]),peak_time_s=float(times[peak]))
 
 
-def _fit(reference,masses,rates,outlet,knots,cuts,report,t,*,source,sigma_kg=None,
-         sample_sigma_kg_s=0,holdout=(),rank_rtol=1e-10):
+def _fit(reference,masses,rates,outlet,knots,cuts,report,t,edges,feeds,streams,*,source,sigma_kg=None,
+         sample_sigma_kg_s=0,holdout=(),rank_rtol=1e-10,offset_bounds_s=None):
     if not isinstance(source,str) or not source.strip():
         raise ValueError("provide a source for the gain fit")
     sigma = np.asarray(0 if sigma_kg is None else sigma_kg,float)
@@ -89,6 +93,27 @@ def _fit(reference,masses,rates,outlet,knots,cuts,report,t,*,source,sigma_kg=Non
     else:
         design = masses[train]/sigma[train,None]
         target = reference[train]/sigma[train]
+    if offset_bounds_s is not None:
+        from ._meter_delay import identify
+        def whiten(x):
+            if sample_sigma_kg_s:
+                return solve_triangular(lower,x[train],lower=True)
+            return x[train]/(sigma[train,None] if x.ndim==2 else sigma[train])
+        result = identify(edges,feeds,streams,offset_bounds_s,reference,whiten,rank_rtol,summary)
+        if result["status"]=="fitted" and holdout:
+            errors = np.asarray(result["in_minus_out_kg"])[~train]
+            result["holdout_rmse_kg"] = float(np.sqrt(np.mean(errors**2)))
+            jac = np.asarray(result["mass_jacobian"])
+            param = np.asarray(result["parameter_covariance"])
+            held = jac[list(holdout)]
+            if sample_sigma_kg_s:
+                shared = cov[np.ix_(train,list(holdout))]
+                cross = held@param@whiten(jac).T@solve_triangular(lower,shared,lower=True)
+                extra = cov[np.ix_(list(holdout),list(holdout))]-cross-cross.T
+            else:
+                extra = np.diag(sigma[list(holdout)]**2)
+            result["holdout_covariance_kg2"] = (held@param@held.T+extra).tolist()
+        return result
     u,s,v = np.linalg.svd(design,full_matrices=False)
     rank = int(np.sum(s>rank_rtol*s[0])) if len(s) else 0
     summary.update(rank=rank,singular_values=s.tolist())

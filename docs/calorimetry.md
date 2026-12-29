@@ -518,3 +518,56 @@ both 为两者独立组合。各模式出口温度和流量计绕 1 s 分别漂�
 −150 ppm。冷路时钟偏移 δ 秒时，两路都拟合出 4/(4−δ) 的增益。修正前
 两种偏移单独引入净热量标准差 0.11002 和 0.02209 J。在 0.001 J 门槛下，
 仅温度时偏仍均为正，仅流量时偏则有正有负。未实测。
+
+### Joint gain and meter timing fit / 增益与流量计时偏联合辨识
+
+```sh
+python -m benchmarks.flow_delay | os-physics --analysis calorimetry - --fields mass_balance/fit/gains,mass_balance/fit/offsets_s,mass_balance/fit/holdout_rmse_kg,fluid_study/adjusted_coolant/total_mean_J,fluid_study/adjusted_coolant/total_std_J
+PYTHONPATH=.:tests python -m unittest test_flow_delay
+```
+
+Set mass_balance.fit.offset_bounds_s to an object mapping **each** feed
+name to [low, high] seconds. Positive offset moves the meter timestamps
+later, after any scenario clock adjustments. Keep the discharge clock
+as the reference. Pad each inlet rate log over the full allowed range.
+The unknowns are positive rate multipliers followed by additive meter
+timestamp corrections in seconds, each group in feed_order. Matrix
+columns follow the same order. The correction represents a relative
+timing discrepancy. A clock bias and physical transit delay cannot
+be distinguished by this fit.
+
+Use independent variations in each rate. For rate r and offset d,
+integrate r over [a−d,b−d]. Its offset derivative is r(a−d)−r(b−d).
+Whiten mass residuals on training intervals only and fit by bounded
+least squares starting at gains of one and offset midpoints. Inspect
+singular_values, rank, chi_square and held-out mass errors. Bound hits,
+rank loss and solver failure give statuses without adjusted heat.
+The fit is local. Periodic signals can have multiple minima.
+
+Reintegrate each shifted rate against the temperature logs. The energy
+derivative integrates minus the rate slope times the enthalpy rise.
+parameter_uncertainty propagates the full local gain and timing
+covariance. With fluid_study, each scenario uses its own corrected
+logs. Direction bounds then depend on linearized moments. Verify them
+before use near bounds, at low signal or with poor conditioning.
+
+The synthetic example uses eight training seconds then two independent
+validation intervals. It recovers gains 1/1.12 and 1/0.91 and timestamp
+corrections +40 and −60 ms. Each inlet supplies 23 g, at 300 and 320 K
+respectively. At outlet 310.455 K the ten-second total changes from
++53.200 J to +0.070616 J. Independent 10 mg interval uncertainty gives
+2.4443 J local standard deviation, so a small held-out residual alone
+does not establish direction.
+
+在 mass_balance.fit.offset_bounds_s 中按各入口名称给定时偏秒数上下界。
+正号将流量计时间戳后移，在情形校时后施加。以出口流量计为参考，入口记录
+须覆盖全部允许时偏。参数先列增益再列时偏，各组按 feed_order 排列。无法
+区分物理输运时延和钟差。各支流宜独立变化，用平移后区间积分拟合质量平衡，
+偏移导数为区间起点流率减终点流率。仅用训练段拟合，初值为单位增益和时偏
+界限中点。碰界、秩不足或未收敛时不给修正量热。局部辨识可能有多解。
+
+按修正时间重积分，以负流率斜率乘焓差求时偏灵敏度，传播增益和时偏的联合
+局部协方差。此时方向下界依赖线性近似。合成例前八秒拟合，后两段留出，
+恢复增益 1/1.12、1/0.91 和时偏 +40、−60 ms。两侧各 23 g，入口 300 和
+320 K，出口 310.455 K。十秒热量从 +53.200 J 修正为 +0.070616 J。按逐段
+独立 10 mg 误差，局部标准差达 2.4443 J，留出残差虽小仍难判定方向。无实测。

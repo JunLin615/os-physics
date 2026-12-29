@@ -63,7 +63,7 @@ def solve(*, inlet=None, outlet, rate=None, times_s, model=None, stream_index=0,
         from ._mass_balance import check
         if feeds is None:
             raise ValueError("mass_balance requires named feeds")
-        report["mass_balance"] = check(edges,feeds,report,None,**mass_balance)
+        report["mass_balance"] = check(edges,feeds,report,None,outlet,table,None,**mass_balance)
     if clock_study is not None:
         report["clock_study"] = _clocks(edges,channels,fits,uncertainty,table,**clock_study)
     _compare(report,model,stream_index,aggregate_model,feeds,edges)
@@ -203,18 +203,24 @@ def _tables(edges, channels, fluid, model, stream_index, aggregate_model, nomina
             else:
                 result = _feeds(edges,feeds,channels["outlet"],table,shifts,clocks)
             gain_fit = nominal_fit
-            if clocks and mass_balance is not None:
+            refit = mass_balance is not None and (clocks or
+                    (mass_balance.get("fit") or {}).get("offset_bounds_s") is not None)
+            if refit:
                 from ._mass_balance import check
-                balance = check(edges,feeds,result,clocks,**mass_balance)
+                balance = check(edges,feeds,result,clocks,channels["outlet"],table,shifts,**mass_balance)
                 gain_fit = balance.get("fit",{})
             _compare(result,case,stream_index,aggregate_model,feeds,edges)
         except (ValueError,TypeError) as exc:
             raise ValueError(f"fluid sample {i}: {exc}") from exc
         if gain_fit.get("status")=="fitted":
             # Use gain moments conditional on this scenario's time grid.
-            energy = np.column_stack([r["coolant_J"] for r in result["feeds"].values()])
-            adjusted.append(energy@gain_fit["gains"])
-            cov = energy@gain_fit["gain_covariance"]@energy.T
+            if "offsets_s" in gain_fit:
+                adjusted.append(np.asarray(gain_fit["adjusted_coolant_J"]))
+                cov = np.asarray(gain_fit["parameter_uncertainty"]["covariance_J2"])
+            else:
+                energy = np.column_stack([r["coolant_J"] for r in result["feeds"].values()])
+                adjusted.append(energy@gain_fit["gains"])
+                cov = energy@gain_fit["gain_covariance"]@energy.T
             within += p[i]*cov
             variances.append(np.r_[np.diag(cov),cov.sum()])
         rows.append(dict(probability=sample["probability"],fluid=result["fluid"],
@@ -225,13 +231,15 @@ def _tables(edges, channels, fluid, model, stream_index, aggregate_model, nomina
             rows[-1]["clocks"] = clocks
             rows[-1]["coverage"] = (result["coverage"] if feeds is None else
                                     {name:part["coverage"] for name,part in result["feeds"].items()})
-            if clocks and mass_balance is not None:
-                rows[-1]["in_minus_out_kg"] = balance["in_minus_out_kg"]
-                if gain_fit:
-                    rows[-1]["fit_status"] = gain_fit["status"]
-                    if "gains" in gain_fit:
-                        rows[-1]["gains"] = gain_fit["gains"]
-                        rows[-1]["adjusted_coolant_J"] = adjusted[-1].tolist()
+        if refit:
+            rows[-1]["in_minus_out_kg"] = balance["in_minus_out_kg"]
+            if gain_fit:
+                rows[-1]["fit_status"] = gain_fit["status"]
+                if "gains" in gain_fit:
+                    rows[-1]["gains"] = gain_fit["gains"]
+                    rows[-1]["adjusted_coolant_J"] = adjusted[-1].tolist()
+                if "offsets_s" in gain_fit:
+                    rows[-1]["offsets_s"] = gain_fit["offsets_s"]
     summary = dict(source=source,samples=rows)
     if nominal_fit and len(adjusted)!=len(rows):
         summary["adjustment_status"] = "incomplete_fits"
@@ -272,7 +280,8 @@ def _coverage(edges,name,spec,t):
     return gap
 
 
-def _integrate(edges, channels, fits, uncertainty, table, clocks=None, shifts=None, feed=None):
+def _integrate(edges, channels, fits, uncertainty, table, clocks=None, shifts=None, feed=None,
+               rate_derivative=False):
     values = {}
     coverage = {}
     for name,spec in channels.items():
@@ -320,6 +329,11 @@ def _integrate(edges, channels, fits, uncertainty, table, clocks=None, shifts=No
     report = dict(coverage=coverage,times_s=edges.tolist(),coolant_J=measured.tolist(),
                   mean_W=(measured/np.diff(edges)).tolist(),total_J=float(measured.sum()))
     if table is not None:
+        if rate_derivative:
+            # The shifted continuous rate has derivative -slope per segment.
+            unit = table.energy(knots,a,b,np.ones_like(g),lags)
+            report["offset_derivative_J_s"] = np.add.reduceat(
+                -unit*np.diff(g)/np.diff(knots),index[:-1]).tolist()
         report["fluid"] = table.summary
         report["mass_kg"] = np.add.reduceat(.5*np.diff(knots)*(g[:-1]+g[1:]),index[:-1]).tolist()
     if probe:
