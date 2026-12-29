@@ -413,3 +413,54 @@ tractions 每项可给三角形和 pressure_Pa 对象，标量均布或按面顶
 解析值 27.2381 nm。径向、周向由 2×16 加至 4×32 时，二阶孔壁顶点径向均值
 从 26.5812 增至 27.0698 nm。均值未含边中点，仍有几何及剖分误差，不能据此确定
 局部应力。
+
+## Temperature-dependent stiffness · 变温刚度
+
+```sh
+python benchmarks/softening.py
+python benchmarks/softening.py --emit 2 | os-physics - --fields structure/force_sections/mid
+```
+
+For static solid materials, including solids inside assembly, add
+`"stiffness_law":{"slope_per_K":-0.02,"range_delta_K":[-1,11]}`.
+Given temperature change d from the reference, the elastic tensor
+is D(d) = (1 + b d) D(0). The scalar b applies to every entry,
+including rotated shear terms. Ratios, Poisson coefficients and axes
+remain fixed. Check both endpoints for positive scale and every
+element vertex for range. This is instantaneous reversible elasticity
+with prescribed temperature, without creep or mechanical heat feedback.
+The law only applies to static solves. The constant-stiffness path
+remains available by omitting the law.
+
+Within each tetrahedron temperature is affine. With quadratic
+displacements and affine tangent expansion the thermal load integrand
+reaches degree four. The variable-stiffness path uses a 27-point
+Gauss-Jacobi product in collapsed coordinates. The stress reported at
+the centroid uses local stiffness. Section stresses and traction jumps
+use stiffness at each surface point. Cubic stress needs degree four
+for moments and degree six for squared traction differences.
+
+Use the [restrained rail](identify.md#thermal-load-and-pointing-covariance--热载与指向协方差)
+with 10 K rise across x, fractional stiffness slope −0.02/K and
+additional y expansion slope 2×10⁻⁷/K². At X=x/L, the only stress
+is σyy = −14 MPa (X − 0.15 X² − 0.01 X³). Integrating gives
+−626.5 N and −4.113667 N m about z. Quadratic elements reproduce
+both section and independent nodal results. Freezing stiffness adds
+−96.833 N and −0.728 N m despite traction jump RMS below 10⁻⁶ Pa
+in both quadratic solves. Linear elements with softening give only
+−0.220 N force error but 1.094 MPa RMS jump. Synthetic only.
+
+静态实体和装配内的静态实体可按上例添加 stiffness_law。温差 d 相对
+参考温度，弹性矩阵整体乘 1+b d，旋转后的剪切项一同缩放。刚度比、
+泊松比和主轴固定。区间须含零，端点缩放均为正，单元所有顶点须在区间内。
+仅限给定温度的瞬时可逆弹性，不含蠕变或机械生热反馈。省略则保持恒刚度。
+
+单元内温度线性插值，二次位移和线性变化的切线膨胀系数使热载被积函数
+最高四次，按折叠坐标 27 点求积。形心应力按形心温度，截面和牵引按局部
+温度。三次应力对应四次力矩及六次牵引差平方。
+
+上述受约束支轨沿 x 温升 10 K，刚度相对斜率 −0.02/K，y 向膨胀斜率
+2×10⁻⁷/K²。解析积分得 −626.5 N、绕 z 力矩 −4.113667 N m。二次单元的
+截面和节点分区均复现。冻结刚度后分别偏 −96.833 N、−0.728 N m，两个
+二次解的牵引差均方根却都小于 10⁻⁶ Pa。考虑软化的一阶解力误差仅
+−0.220 N，牵引差均方根仍达 1.094 MPa。仅合成。
