@@ -120,3 +120,20 @@ temperature_K、对应正热导率 k_W_mK 和来源 source。假定一维等截�
 link_W 内这些杆排在网格与普通热连接之后。初温和恒温须落在关联材料表的共同
 温区内，迭代限制在表内，禁止外推。停滞时应复核载荷、温区和数值尺度。瞬态
 仅在节点储热，杆按准稳态处理。
+
+## Sparse direct solver · 稀疏直接求解
+
+Run `os-physics examples/thermal-sparse.json --fields factorizations,residual_W`.
+This synthetic 96-node slab uses one sparse LU for 16 equal steps. The solver
+stores the last factorization within a single solve and only reuses it for
+linear operators with identical time steps. Changes in power affect the
+right-hand side. Radiation, nonzero conductance slopes or tabulated bars
+require fresh factors on every Newton solve. factorizations counts these
+decompositions, including any correction used to confirm convergence.
+Full temperature history still costs nodes × time points. LU fill can make
+large 3D problems memory intensive. Check scaling on representative grids.
+
+示例含 96 个节点和 16 个等长时间步，线性系统复用一次稀疏 LU 分解结果。
+仅在一次求解内保留最近一次分解，步长改变后按需重算。热源变化只影响右端项。
+辐射、非零热导斜率或查表导热杆会触发逐次牛顿求解重新分解。factorizations
+包含验证收敛时使用的分解。完整温度历史和三维稀疏消元填充仍会占用内存。

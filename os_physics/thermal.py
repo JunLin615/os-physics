@@ -1,7 +1,7 @@
-"""Small lumped thermal networks. SI units, heat positive into nodes."""
+"""Sparse lumped thermal networks. SI units, heat positive into nodes."""
 import numpy as np
 from scipy.sparse import coo_matrix
-from scipy.sparse.linalg import spsolve
+from scipy.sparse.linalg import splu
 
 SIGMA = 5.670374419e-8  # Stefan-Boltzmann constant, W/(m² K⁴)
 
@@ -231,39 +231,43 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
     if np.any((temp < lower) | (temp > upper)):
         raise ValueError("initial or fixed temperature outside bar conductivity range")
 
+    # Topology and COO indices are shared by all steps and Newton updates.
+    left = np.array([e[0] for e in edges] + [b.i for b in conductors], dtype=int)
+    right = np.array([e[1] for e in edges] + [b.j for b in conductors], dtype=int)
+    g0, slopes, refs = np.asarray([e[2:] for e in edges], float).reshape(-1, 3).T
+    nonlinear = bool(conductors) or np.any(slopes) or np.any(rad)
+    rows = np.concatenate((np.arange(n), left, right, left, right))
+    cols = np.concatenate((np.arange(n), left, left, right, right))
+    flows = np.empty(len(left))
+    a = np.empty_like(flows)
+    b = np.empty_like(flows)
+    regular = slice(0, len(edges))
+
     def evaluate(t, previous, storage):
         loss = h * t + rad * t**4 - ambient
         residual = loss + storage * (t - previous) - power
-        rows = list(range(n))
-        cols = rows.copy()
-        entries = (h + 4 * rad * t**3 + storage).tolist()
-        flows = []
-        for i, j, g, slope, ref in edges:
-            conductance = g + slope * ((t[i] + t[j]) / 2 - ref)
-            if conductance <= 0:
-                raise ValueError("nonpositive conductance, check material temperature range")
-            delta = t[i] - t[j]
-            q = conductance * delta
-            flows.append(float(q))
-            residual[i] += q
-            residual[j] -= q
-            derivative = slope * delta / 2
-            rows.extend((i, j, i, j))
-            cols.extend((i, i, j, j))
-            a, b = conductance + derivative, derivative - conductance
-            entries.extend((a, -a, b, -b))
-        for bar in conductors:
-            i, j = bar.i, bar.j
-            q, a, b = bar.flux(t[i], t[j])
-            flows.append(float(q))
-            residual[i] += q
-            residual[j] -= q
-            rows.extend((i, j, i, j))
-            cols.extend((i, i, j, j))
-            entries.extend((a, -a, b, -b))
-        jac = coo_matrix((entries, (rows, cols)), shape=(n, n)).tocsr()
-        return residual, jac, loss, flows
+        ti, tj = t[left[regular]], t[right[regular]]
+        g = g0 + slopes * ((ti + tj) / 2 - refs)
+        if np.any(g <= 0):
+            raise ValueError("nonpositive conductance, check material temperature range")
+        flows[regular] = g * (ti - tj)
+        derivative = slopes * (ti - tj) / 2
+        a[regular], b[regular] = g + derivative, derivative - g
+        for idx, bar in enumerate(conductors, start=len(edges)):
+            flows[idx], a[idx], b[idx] = bar.flux(t[bar.i], t[bar.j])
+        np.add.at(residual, left, flows)
+        np.add.at(residual, right, -flows)
+        return residual, loss
 
+    def factorize(t, storage):
+        entries = np.concatenate((h + 4 * rad * t**3 + storage, a, -a, b, -b))
+        jac = coo_matrix((entries, (rows, cols)), shape=(n, n)).tocsc()
+        return splu(jac[:, free][free, :])
+
+    # Keep at most one LU. Only the linear, unchanged-step operator is reusable.
+    lu = None
+    factored_dt = None
+    factorizations = 0
     counts = []
     peak = 0.
     baseline = power
@@ -273,7 +277,7 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
         previous = temp.copy()
         storage = cap / dt
         for iteration in range(60):
-            residual, jac, loss, flows = evaluate(temp, previous, storage)
+            residual, loss = evaluate(temp, previous, storage)
             error = float(np.max(np.abs(residual[free]), initial=0.))
             # A very small heat input may still cause a large temperature
             # change through a highly insulating path. Always apply it once.
@@ -281,8 +285,12 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
             if error == 0:
                 break
             try:
-                change = spsolve(jac[free][:, free], -residual[free])
-            except np.linalg.LinAlgError as exc:
+                if nonlinear or lu is None or dt != factored_dt:
+                    lu = factorize(temp, storage)
+                    factored_dt = dt
+                    factorizations += 1
+                change = lu.solve(-residual[free])
+            except RuntimeError as exc:
                 raise ValueError("singular thermal system, check links and sinks") from exc
             if (iteration and np.all(np.abs(residual[free]) <= tolerance)
                     and np.all(np.abs(change) <= 1e-9)):
@@ -309,7 +317,7 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
                                sink_J=thermostat, stored_J=stored,
                                imbalance_J=supplied - environment - thermostat - stored))
 
-    result = dict(temperature_K=temp.tolist(), link_W=flows,
+    result = dict(temperature_K=temp.tolist(), link_W=flows.tolist(), factorizations=factorizations,
                   sink_W=np.where(fixed, -residual, 0.).tolist(),
                   environment_W=loss.tolist(), residual_W=peak, iterations=counts)
     if transient:
