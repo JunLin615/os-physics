@@ -1,16 +1,17 @@
 """Steady and transient absorbed power to thermoelastic displacement on tetrahedral meshes."""
 import numpy as np
-from . import solid, transfer, _sparse, _radiation
+from . import solid, transfer, _sparse, _radiation, _conductivity
 from scipy.sparse import diags
 
 
-def _conduction(x, cells, material_ids, k, times_s=None, capacity_J_m3K=None):
+def _conduction(x, cells, material_ids, k, times_s=None, capacity_J_m3K=None, *, blocks=None):
     n = len(x)
     # Validate connectivity before indexing the thermal operator.
     if (cells.shape != (len(cells),4) or cells.dtype.kind not in "iu" or cells.min()<0
             or cells.max()>=n or len(material_ids) != len(cells)):
         raise ValueError("check tetrahedral connectivity and material_ids")
-    blocks = []
+    if blocks is None:
+        blocks = []
     cap = np.zeros(n)
     if times_s is not None:
         cv = np.asarray(capacity_J_m3K, float)
@@ -129,7 +130,7 @@ def _interfaces(x, cells, frame, interfaces, patch=None):
 def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
           reference_K, observe, tolerance_m=1e-9, times_s=None, initial_K=None,
           capacity_J_m3K=None, power_scale=None, pose_indices=None, thermal_interfaces=(),
-          thermal_baths=(), radiation=()):
+          thermal_baths=(), radiation=(), conductivity_law=None):
     """Isotropic per-material conduction with prescribed nodal temperatures."""
     x = np.asarray(structure["nodes_m"], float)
     n = len(x)
@@ -153,7 +154,13 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
     for face in triangles:
         if np.count_nonzero(np.isin(cells, face).sum(axis=1)==3) != 1:
             raise ValueError("absorption requires exterior triangles")
-    H, operators, cap = _conduction(x, cells, structure["material_ids"], k, times_s, capacity_J_m3K)
+    blocks = []
+    H, operators, cap = _conduction(x, cells, structure["material_ids"], k, times_s,
+                                    capacity_J_m3K, blocks=blocks)
+    law = None
+    if conductivity_law is not None:
+        law = _conductivity.Law(cells, structure["material_ids"], k, blocks, **conductivity_law)
+    del blocks
     patch = _patch_reader(x, cells) if thermal_interfaces or thermal_baths else None
     interfaces = _interfaces(x, cells, structure["frame"], thermal_interfaces, patch) if thermal_interfaces else []
     radiators = []
@@ -199,9 +206,11 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
         if any(v is not None for v in (capacity_J_m3K, power_scale, initial_K, pose_indices)):
             raise ValueError("provide times_s for transient assembly inputs")
         iterations = 0
-        if radiators and free.any():
+        if (radiators or law) and free.any():
             T[free] = reference_K
-            iterations = _radiation.advance(radiators, H, T, free, q+bath_load(0), 0)
+            if law:
+                law.initialize(T, free)
+            iterations = _radiation.advance(radiators, H, T, free, q+bath_load(0), 0, law=law)
         elif free.any():
             direct = _sparse.factor(A, "provide a thermal reference for each connected body")
             T[free] = direct((q + bath_load(0) - H @ T)[free])
@@ -210,6 +219,9 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
         if radiators:
             load, flows_rad, _ = _radiation.evaluate(radiators, T, 0)
             sink -= load
+        if law:
+            law.check(T)
+            sink -= law.correction(T, False) @ T
         balance = sink[~free].sum()+sum(bath_flow(0))+sum(flows_rad)-projection["total_W"]
     else:
         times = np.asarray(times_s, float)
@@ -230,6 +242,8 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
                 or len(set(indices)) != len(indices)):
             raise ValueError("pose_indices must contain unique time indices")
         T[:] = initial
+        if law:
+            law.check(T)
         temperatures = [T.tolist()]
         audit = []
         last_dt = None
@@ -238,8 +252,8 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             previous = T.copy()
             applied = factor*q + bath_load(i)
             iterations = 0
-            if radiators and free.any():
-                iterations = _radiation.advance(radiators, H, T, free, applied, i, cap/dt)
+            if (radiators or law) and free.any():
+                iterations = _radiation.advance(radiators, H, T, free, applied, i, cap/dt, law=law)
             elif free.any():
                 if last_dt != dt:
                     direct = _sparse.factor(A + diags(cap[free]/dt), "check capacity and step scaling")
@@ -255,6 +269,9 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             if radiators:
                 load, flows_rad, _ = _radiation.evaluate(radiators, T, i)
                 sink -= load
+            if law:
+                law.check(T)
+                sink -= law.correction(T, False) @ T
             extraction = sink[~free].sum() + sum(flows) + sum(flows_rad)
             balance = extraction + change.sum()/dt - supplied
             audit.append(dict(input_J=float(dt*supplied), stored_J=float(change.sum()),
@@ -263,6 +280,8 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             if radiators:
                 audit[-1].update(radiation_J=[float(dt*f) for f in flows_rad],
                                  newton_iterations=iterations)
+            if law:
+                audit[-1]["newton_iterations"] = iterations
             if baths:
                 audit[-1]["bath_J"] = [float(dt*f) for f in flows]
             if interfaces:
@@ -279,8 +298,13 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             dict(index=i, time_s=float(times[i]),
                  pose=pose if i == len(times)-1 else mechanical(np.asarray(temperatures[i]))[1])
             for i in indices]
-    if radiators:
+    if radiators or law:
         history["newton_iterations"] = iterations
+    if law:
+        factor = 1 + law.change(T)
+        history["cell_conductivity_W_mK"] = (law.k*factor).tolist()
+        flux = np.asarray(flux)*factor[:, None]
+    if radiators:
         history["radiation"] = [
             dict(area_m2=area, heat_W=flow, surroundings_K=float(env[-1]))
             for (_, _, env, area), flow in zip(radiators, flows_rad)]

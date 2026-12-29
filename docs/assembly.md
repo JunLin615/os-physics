@@ -8,7 +8,7 @@ Use a [solid](solid.md) structure without delta_K. Provide exterior triangles
 and [integrated point power](transfer.md) in the same bench frame. The example
 uses the [shared synthetic coordinates](https://github.com/JunLin615/os-photonics/issues/7).
 A miss aborts the solve. Inspect coverage separately with transfer.
-Each material has one positive constant conductivity_W_mK. fixed_K imposes
+Each material has one positive reference conductivity_W_mK. fixed_K imposes
 nodal temperatures. The rest of the boundary is insulated except for applied
 power. The linear tetrahedron conduction matrix integrates conductivity times
 shape-gradient dot products over volume. flux_W_m2 is the cell heat flux vector.
@@ -259,3 +259,43 @@ radiation 每项给出朝外三角面 faces、发射率 emissivity（大于零�
 阻尼牛顿法，每步查看迭代次数、残差与热账。向外为正，分面组辐射能量
 已包含在总散热内。合成例离散热载荷等效于均匀面热流，预期 334.429520 K。
 物理点热源不满足均温条件。另以非均温多项式与脉冲标量求根作独立对照。
+
+## Affine conductivity · 线性温变导热率
+
+```sh
+python benchmarks/conductivity.py
+python benchmarks/conductivity.py --emit | os-physics - --fields cell_conductivity_W_mK,newton_iterations,balance_W
+```
+
+With optional conductivity_law, specify one slope_W_mK2, reference_K
+and inclusive range_K pair **per material**, e.g.
+`{"slope_W_mK2":[0.02],"reference_K":[300],"range_K":[[290,400]]}`.
+The conductivity_W_mK entries are the values at these material references.
+The assembly reference_K still sets stress-free temperature. Use zero
+slope for a constant material. Keep the law positive over the entire
+interval. All four nodal temperatures must lie in it, including initial
+and fixed temperatures. Shared nodes must satisfy both materials.
+Reduce the load or obtain wider-range data if these bounds fail.
+
+Linear tetrahedra have constant temperature gradients. For affine k,
+the conductivity evaluated at the mean of the four nodal temperatures
+integrates the cell stiffness exactly for this interpolant. The
+nonsymmetric Newton tangent includes the derivative of that mean.
+Damped steps must stay inside each interval. Failure to find a step
+does not establish that no physical solution exists. Inspect the final
+cell_conductivity_W_mK, cell-average flux_W_m2, balance_W and interval
+residuals. Heat capacity, expansion and elastic properties remain fixed.
+
+For a 1 cm cube, 1 W uniform face heating, opposite face at 300 K and
+insulated sides, the exact hot-face rise D satisfies D + 0.01 D² = 100,
+so D = 61.803399 K. On n=1,2,4,8 bricks per edge the worst face errors
+are 4.668, 1.588, 0.458 and 0.131 K. Area means are much closer.
+These synthetic coefficients have no material qualification.
+
+可选 conductivity_law 按材料给导热率斜率、参考温度和有效温区。
+conductivity_W_mK 是各自参考温度下的值，装配的 reference_K 仍用于热膨胀。
+材料温区内导热率须为正，初值、恒温节点和共享节点均须满足各自温区。
+四顶点均温对应单元平均导热率和平均热流，非对称牛顿切线包含温度导数。
+迭代越界时回退，失败不能断言物理解不存在。热容、膨胀与弹性参数未随温度变化。
+合成一厘米立方体顶面温升解析值 61.803399 K，八等分时最差节点仍偏差
+0.131 K，勿只看面积均温或功率守恒。
