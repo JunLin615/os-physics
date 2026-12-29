@@ -447,6 +447,10 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
         for name, spec in thermometers.items():
             sensors[name] = _thermometer(x, cells, structure["frame"], **spec)
 
+    if any("curve_reference_K" in mat for mat in structure["materials"]):
+        from .material_table import _mounted
+        structure = dict(structure, materials=[_mounted(m, reference_K) for m in structure["materials"]])
+
     def mechanical(temp):
         fields = solid.solve(**structure, delta_K=temp-reference_K)
         pose = transfer.solve(operation="pose", frame=structure["frame"], source="computed solid",

@@ -95,3 +95,41 @@ against the correlations. They do not bound specimen error.
 假设泊松比 0.33，在 80–120 K 每 5 K 取样。合成杆截面积 100 mm²，轴向固定、
 侧向自由，83、117 K 留出反力相对直接代入原曲线偏差 +0.111、−0.150 N。
 该差值仅反映额外近似，不能当成试件误差上界。
+
+## Separate mounting temperature · 独立安装温度
+
+```sh
+python benchmarks/aluminum_mount.py
+python benchmarks/aluminum_mount.py --emit 93 117 | os-physics - --fields structure/reaction_N
+```
+
+To keep a fixed tabulation while varying the stress-free state, put
+`mechanics.assembly_material` into `structure.materials` in an assembly.
+It carries the fit center as `curve_reference_K`. The assembly
+`reference_K` specifies mounting temperature. Given normalized fitted
+length f(d) = 1 + αd + βd²/2 and shift h = mounting minus fit center,
+the expansion from mounting to a temperature d above the fit center is
+f(d)/f(h) − 1. The assembly also evaluates the affine Young's modulus
+at mounting and renormalizes its fractional slope. Both temperatures
+must lie within the same tabulated range. This option assumes isotropic
+reversible laws and constant ν. Direct solids still use `mechanics.material`
+with the table centered at their stress-free state.
+
+In the same restrained bar, with uniform prescribed temperature and
+the table centered at 100 K, the fitted reaction for mounting at 93 K
+and heating to 117 K is −2211.647 N, 1.081 N above the original curve
+calculation. For 107 K to 83 K it is +2022.019 N, 1.128 N below.
+The test also refits the table at each mounting temperature and checks
+all displacements and reactions. These are synthetic restraints and
+public correlations without specimen measurements.
+
+装配中可将 `mechanics.assembly_material` 放入 `structure.materials`。
+它保留表格拟合中心 `curve_reference_K`，装配 `reference_K` 另给无应力
+安装温度。按上式用安装长度重新归一，同时更新模量及其相对斜率。
+安装温度和实际温度均须在表内，限各向同性可逆材料和常泊松比。
+独立实体仍用安装温度处拟合的 `mechanics.material`。
+
+同一限长杆全体均匀控温，拟合中心 100 K 固定。93 K 安装再升至 117 K
+得 −2211.647 N，相对原曲线偏高 1.081 N。107 K 安装再降至 83 K 得
++2022.019 N，偏低 1.128 N。测试另在各安装温度重新拟合并对照全部位移
+和反力。沿用上方公开曲线及合成边界，未实测。

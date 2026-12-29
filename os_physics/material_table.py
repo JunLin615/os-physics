@@ -27,7 +27,9 @@ def _mechanics(t, reference, modulus, length, nu):
     material = dict(E_Pa=float(e), nu=nu, alpha_per_K=float(linear/(span*base)),
                     stiffness_law=dict(slope_per_K=float(slope/(span*e)), range_delta_K=limits),
                     alpha_law=dict(slope_per_K2=float(2*quadratic/(span**2*base)), range_delta_K=limits))
+    from copy import deepcopy
     return dict(material=material, reference_K=reference, fitted_reference_length_ratio=float(base),
+                assembly_material=dict(deepcopy(material), curve_reference_K=reference),
                 residual_E_Pa=(young-modulus).tolist(), residual_length_ratio=(fitted-length).tolist())
 
 
@@ -46,6 +48,47 @@ def _columns(source, csv_text):
     if "T_C" in cols and "T_K" not in cols:
         cols["T_K"] = cols.pop("T_C")+273.15
     return cols
+
+
+def _mounted(material, reference_K):
+    """Translate an isotropic length-ratio fit to its stress-free assembly state."""
+    if "curve_reference_K" not in material:
+        return material
+    curve = material["curve_reference_K"]
+    expansion, stiffness = material.get("alpha_law"), material.get("stiffness_law")
+    if (not isinstance(expansion, dict) or set(expansion) != {"slope_per_K2", "range_delta_K"}
+            or not isinstance(stiffness, dict) or set(stiffness) != {"slope_per_K", "range_delta_K"}
+            or not all(type(v) in (int, float) and np.isfinite(v) for v in (
+                curve, material.get("E_Pa"), material.get("alpha_per_K"),
+                expansion["slope_per_K2"], stiffness["slope_per_K"]))
+            or curve <= 0):
+        raise ValueError("curve_reference_K requires isotropic modulus and length-ratio fits")
+    delta = reference_K-curve
+    alpha, slope, k = material["alpha_per_K"], expansion["slope_per_K2"], stiffness["slope_per_K"]
+    bounds = expansion["range_delta_K"]
+    if (not isinstance(bounds, (tuple,list)) or len(bounds) != 2
+            or bounds != stiffness["range_delta_K"]
+            or not all(type(t) in (int,float) and np.isfinite(t) for t in bounds)
+            or not bounds[0] <= 0 <= bounds[1] or not bounds[0] <= delta <= bounds[1]):
+        raise ValueError("both curve and mounting references must lie in the same fitted range")
+    def length(d):
+        return 1+d*(alpha+.5*slope*d)
+    candidates = list(bounds)
+    if slope > 0:
+        candidates.append(np.clip(-alpha/slope, *bounds))
+    if min(map(length, candidates)) <= 0:
+        raise ValueError("fitted length must remain positive")
+    factor = 1+k*delta
+    if factor <= 0:
+        raise ValueError("nonpositive modulus at mounting")
+    shifted = [t-delta for t in bounds]
+    out = dict(material)
+    del out["curve_reference_K"]
+    out.update(E_Pa=material["E_Pa"]*factor,
+               stiffness_law=dict(slope_per_K=k/factor, range_delta_K=shifted),
+               alpha_per_K=(alpha+slope*delta)/length(delta),
+               alpha_law=dict(slope_per_K2=slope/length(delta), range_delta_K=shifted))
+    return out
 
 
 def solve(source, csv_text, reference_K, density_kg_m3=None, nu=None):
