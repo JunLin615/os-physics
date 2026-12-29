@@ -74,3 +74,33 @@ selection follows from these synthetic tests. LU counts exclude fill.
 绝对值较小。n=2 外侧从 16 到 32 步变化 −.02340 微弧度，细解隔点
 重算可知其中约 −.00046 来自曝光求积。局部与整体变化可互相抵消，
 厚度与前沿加密影响也不同。仅为合成比较，无误差上界或实测选型证据。
+
+## Sparse factor counts · 稀疏分解填充
+
+```sh
+python benchmarks/pad_exposure.py --study --n 3 --count 16 --fill
+python benchmarks/pad_exposure.py --emit inner --fill --n 1 --count 4 | os-physics - --fields history/0/newton_fill
+```
+
+Set `report_fill: true` in a surface_contact case for one newton_fill
+entry per mechanical factorization, in coupling and iteration order.
+Counts are stored entries for the free tangent and explicit SuperLU
+factors L and U, including both diagonals. Materializing the factors
+incurs overhead, so this is off by default. The benchmark reports peak
+and cumulative L+U sizes and the largest (L.nnz+U.nnz)/tangent.nnz.
+Without Newton solves these are 0, 0 and null. Excludes thermal solves
+and initial constraint checks. Counts depend on ordering and libraries.
+
+On SciPy 1.17.0, the inner pad's base, thickness and front cases have
+peak sizes 147762, 485047 and 176652, peak ratios 4.52, 7.98 and 4.58,
+and cumulative sizes 21.57, 72.27 and 25.26 million. Doubling thickness
+costs 3.35 times the cumulative entries for just three extra solves.
+These counts measure sparsity costs only. No timing or RAM claim.
+
+在 surface_contact 工况启用 report_fill 后，每步按耦合迭代顺序给出
+各牛顿分解的自由切线矩阵、显式 L 和 U 的存储条目，两条对角线均计入。
+提取因子会增加开销，默认关闭。不含热求解和初始约束检查。输出峰值、
+累计 L+U 条目及相对于切线矩阵的最大比值，无分解时分别为 0、0、null。
+内侧原网格、厚度和前沿加密的累计条目分别为 2157、7227、2526 万。
+厚度加倍仅多三次分解，累计条目达到原来的 3.35 倍。结果依赖排序与库，
+不能直接当作内存峰值或耗时。
