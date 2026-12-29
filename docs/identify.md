@@ -742,3 +742,41 @@ coexist with a poorly constrained high-conductivity tail. No hardware data.
 观测温差 0.2 K 时导热率局部标准差 2.8302 W/(m K)，即使 k = 16，
 χ² 也仅增加 1.125，趋近无穷时增量趋于 2。温差 2 K 时同一候选增量
 达 112.49。雅可比满秩仍可能难以约束导热率上侧。未实测。
+
+## Forecast new designs · 预报新设计
+
+```sh
+python benchmarks/forecast.py
+python benchmarks/forecast.py --emit | os-physics --analysis identify - --fields forecasts,forecast_covariance
+```
+
+Optional `forecasts` is a list of new designs. Each requires a distinct
+name, model, bindings to fitted parameters, and readings containing
+just path or weights. These cases have no observed values and never
+participate in estimation or holdout scoring. Rows follow input design
+then reading order. The joint forecast covariance uses the product of
+the two row units and includes only linearized parameter uncertainty.
+It includes covariance between designs using the same fit. No future
+sensor noise, forcing variation or model discrepancy is added. For
+deficient rank the predictions use one fit, covariance is null and
+diagnose_null can expose dependence on unconstrained directions.
+
+With the synthetic left and right conductances above, use a 300 K
+left bath and compare 6 W with a 303 K right bath against 3 W with
+a 306 K right bath. Both predict 303 K, yet their derivatives with
+respect to the two conductances are (−1,0) and (−1,1) K²/W.
+Individual standard deviations are 26.35 and 60.09 mK. The covariance
+0.00097222 K² gives a difference standard deviation of 48.59 mK
+by subtracting twice that covariance from the sum of variances.
+
+可选 forecasts 列出新设计。每项给唯一名称 name、模型 model、已拟合参数
+绑定 bindings 及只含 path 或 weights 的 readings。无观测值，不参与拟合
+或留出评分。按设计再按读数顺序输出。联合协方差单位为对应两行单位之积，
+保留共用参数导致的跨设计协方差，仅含线性化参数不确定度，不含未来测量
+噪声、激励变化或模型误差。秩不足时只按一组可能参数预报，协方差为空，
+可选 diagnose_null 查看未约束方向影响。
+
+沿用上述双热导，左浴 300 K。比较 6 W、右浴 303 K 与 3 W、右浴 306 K。
+均预报 303 K，对双热导的梯度却分别为 (−1,0) 和 (−1,1) K²/W。
+各自标准差 26.35、60.09 mK，两者协方差 0.00097222 K²。方差和扣除
+两倍协方差再开方，得到温差标准差 48.59 mK。仅合成。

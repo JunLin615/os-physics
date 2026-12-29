@@ -191,7 +191,7 @@ def _whiten(values, rows, blocks):
 
 
 def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_null=False,
-          slope_scales=None, profiles=None):
+          slope_scales=None, profiles=None, forecasts=None):
     """Within-run correlations and shared sensor offsets. Entire experiments are held out together."""
     if type(diagnose_null) is not bool:
         raise ValueError("diagnose_null must be boolean")
@@ -207,7 +207,18 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
     roles, runs, labels = {}, [], set()
     blocks = {False: [], True: []}
     offsets = {False: 0, True: 0}
-    for run in deepcopy(experiments):
+    def targets_for(model, bindings):
+        targets = []
+        for path, name in bindings.items():
+            obj, key, unit = _bind(model, path)
+            role = (unit if unit in ("K", "W/K", "W/(m K)", "J/(m³ K)", "J/(m³ K²)", "W/(m K²)") else key, unit)
+            if name not in initial or roles.setdefault(name, role) != role:
+                raise ValueError(f"unknown parameter or inconsistent physical role for {name}")
+            targets.append((obj, key, names.index(name)))
+        return targets
+
+    for original in experiments:
+        run = deepcopy(original)
         if not isinstance(run, dict) or set(run) - {"correlation"} != {
                 "name", "model", "bindings", "observations", "holdout"}:
             raise ValueError("each run needs name, model, bindings, observations and holdout")
@@ -215,13 +226,7 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
         if not isinstance(label, str) or not label.strip() or label in labels or type(held) is not bool:
             raise ValueError("use unique experiment names and boolean holdout")
         labels.add(label)
-        targets = []
-        for path, name in run["bindings"].items():
-            obj, key, unit = _bind(model, path)
-            role = (unit if unit in ("K", "W/K", "W/(m K)", "J/(m³ K)", "J/(m³ K²)", "W/(m K²)") else key, unit)
-            if name not in initial or roles.setdefault(name, role) != role:
-                raise ValueError(f"unknown parameter or inconsistent physical role for {name}")
-            targets.append((obj, key, names.index(name)))
+        targets = targets_for(model, run["bindings"])
         if not targets or not run["observations"]:
             raise ValueError("include bindings and observations in every experiment")
         rows = []
@@ -249,6 +254,26 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
         runs.append((held, model, targets, rows))
     if roles.keys() != initial.keys() or not any(not r[0] for r in runs):
         raise ValueError("bind every parameter and include training data")
+
+    if forecasts is not None and not isinstance(forecasts, list):
+        raise ValueError("forecasts must be a list")
+    for original in forecasts or []:
+        if not isinstance(original, dict) or set(original) != {"name", "model", "bindings", "readings"}:
+            raise ValueError("each forecast needs name, model, bindings and readings")
+        run = deepcopy(original)
+        label, model = run["name"], run["model"]
+        if not isinstance(label, str) or not label.strip() or label in labels:
+            raise ValueError("use unique forecast and experiment names")
+        labels.add(label)
+        targets = targets_for(model, run["bindings"])
+        if not targets or not run["readings"]:
+            raise ValueError("include forecast bindings and readings")
+        rows = []
+        for row in run["readings"]:
+            if not isinstance(row, dict) or set(row) not in ({"path"}, {"weights"}):
+                raise ValueError("forecast readings need just path or weights")
+            rows.append(dict(row, experiment=label, unit=_readout(model["kind"], row)))
+        runs.append(("forecast", model, targets, rows))
 
     slopes = {k for k in names if roles[k][1] in ("J/(m³ K²)", "W/(m K²)")}
     scales = {} if slope_scales is None else slope_scales
@@ -301,8 +326,8 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
     if sources:
         # After local whitening the train covariance is I + B B'.
         B = _whiten(loadings(train), train, blocks[False])
-        left, scales, _ = np.linalg.svd(B, full_matrices=False)
-        shrink = 1 / np.hypot(1., scales) - 1
+        left, strengths, _ = np.linalg.svd(B, full_matrices=False)
+        shrink = 1 / np.hypot(1., strengths) - 1
 
     def whiten_train(x):
         if not sources:
@@ -350,14 +375,31 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
         if not full:
             null = np.eye(len(names)) - vt[:rank].T @ vt[:rank]
         diagnostics[f"unresolved_{coordinate}_projector"] = null.tolist()
-    if check and (full or diagnose_null):
+
+    def gradients(rows, group):
         steps = np.cbrt(np.finfo(float).eps)*np.maximum(1, abs(fit.x))
-        jac = np.column_stack([(predict(fit.x+d, True)-predict(fit.x-d, True))/(2*h)
+        jac = np.column_stack([(predict(fit.x+d, group)-predict(fit.x-d, group))/(2*h)
                                for d, h in zip(np.diag(steps), steps)])
         if diagnose_null:
-            for row, gradient in zip(check, jac @ null):
+            for row, gradient in zip(rows, jac @ null):
                 row[f"unresolved_{coordinate}_gradient"] = gradient.tolist()
                 row[f"unresolved_{coordinate}_sensitivity"] = float(np.linalg.norm(gradient))
+        return jac
+
+    future = observations("forecast")
+    if future:
+        diagnostics.update(forecasts=future, forecast_covariance=None)
+        for row, value in zip(future, predict(fit.x, "forecast")):
+            row["predicted"] = float(value)
+        if full or diagnose_null:
+            jac = gradients(future, "forecast")
+            if full:
+                effects = jac @ factor
+                diagnostics["forecast_covariance"] = (effects @ effects.T).tolist()
+                for row, sd in zip(future, np.linalg.norm(effects, axis=1)):
+                    row["parameter_std"] = float(sd)
+    if check and (full or diagnose_null):
+        jac = gradients(check, True)
     if check and full:
         sensitivity = jac @ factor
         propagated = sensitivity
