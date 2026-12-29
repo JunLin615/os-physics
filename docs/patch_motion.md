@@ -166,3 +166,13 @@ limit relative accuracy. This correction does not supply missing samples.
 若任一项窗内不足 0.05 周期，连续协方差用 1–12 阶勒让德展开，
 先去掉常量。以峰值为窗中心的单位余弦方差趋近 (π f Δt)⁴/45。
 离散样本和反相多频求和仍可能损失相对精度，未补足缺失采样。
+
+For equal cycle counts the continuous total combines centered amplitudes
+before squaring. Sampled totals sum the interpolated signals at each knot
+first. Near cancellation the original per-tone covariance matrix may
+lose the residual if summed directly. Read variance_m2 for the total.
+Slightly different cycle counts remain distinct.
+
+窗内周期数相同时，连续总方差先合并窗中心振幅再平方，采样总方差先逐节点
+合并插值信号。强相消时直接累加原逐频协方差矩阵可能丢失余量，请取
+variance_m2。周期数略有不同仍分开计算。

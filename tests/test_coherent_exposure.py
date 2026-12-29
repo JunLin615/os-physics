@@ -96,3 +96,15 @@ class ShortWindow(unittest.TestCase):
         cov = np.array(result["covariance_m2"])[1:,1:]
         np.testing.assert_allclose(cov, oracle, rtol=1e-9, atol=0)
         self.assertAlmostEqual(cov[1,1]/(np.pi*1e-7)**4, 1/45)
+
+
+class Cancellation(unittest.TestCase):
+    def test_small_residual(self):
+        eps = 2.**-32
+        data = dict(times_s=[0,.5,1], window_s=[0,1], frequencies_Hz=[1,1],
+                    cosine_m=[1,eps-1], sine_m=[0,0])
+        r = coherent(**data)
+        self.assertAlmostEqual(r["continuous"]["variance_m2"]/eps**2, .5)
+        self.assertAlmostEqual(r["sampled"]["variance_m2"]/eps**2, 1/3)
+        self.assertAlmostEqual(r["error"]["variance_m2"]/eps**2, -1/6)
+        self.assertEqual(len(r["continuous"]["covariance_m2"]), 2)
