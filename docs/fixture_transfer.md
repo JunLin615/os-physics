@@ -850,3 +850,45 @@ and two levels cannot establish whole-body convergence or error bounds.
 场差均方根 0.15224 mK、11.3005 pm 和 1276.93 Pa。保持温场时交互倾角
 −0.013224 nrad，应力交互项仍为 1210.44 Pa。两种双细读数分居 20 nrad
 两侧，判定未决。单线两档不能证明全域收敛或给出误差界。
+
+## Start with and without contact / 接触与脱开初值
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.fixture_seeds
+python -m benchmarks.fixture_seeds --reverse-z
+```
+
+Repeat the four mechanical grids above with live pressure feedback on the
+same 20×4×4 thermal mesh. Reflect only mechanical tetrahedra in the second
+command. Each JSON line keeps both iterations, final nodal temperatures
+relative to 300 K, and the oblique stress path when available. The uniform
+300.1 K start gives free expansion and zero extra cooling at the shoe.
+The linear start from 299.9 K below to 300.1 K above initially adds about
+26 mW. These are initial guesses for a steady solve, not time histories.
+
+For 10×2×2 mechanics the two starts finish within 8.1e−10 K at all
+thermal nodes in each orientation. The standard and reversed solutions
+give 20.055998 and 19.946877 nrad, with mean normal stresses 820.24 and
+970.63 Pa. At 20×4×2 the tilts are 20.270456 and 20.278029 nrad.
+At 10×2×4 they fall to 19.113699 and 19.081858 nrad.
+Reversing the diagonal can move the coarse result across 20 nrad.
+Inspect `gradient_minus_uniform` before attributing discrepancies to a
+different solution branch. Two starts and the default 1e−9 K iteration
+criterion cannot establish uniqueness, stability or spatial convergence.
+Use `--max-steps 1` to inspect exhausted iterations without a final contrast.
+
+沿用上面的四种力学网格和同一 20×4×4 热网格，每次恢复压力散热反馈。
+第二条命令只反向力学四面体。逐行输出两组迭代、相对 300 K 的节点终温及
+可用的斜线路径应力。均温 300.1 K 初值自由膨胀，止挡无额外散热。
+从底面 299.9 K 线性升至顶面 300.1 K 的初值使止挡起初多散热约 26 mW。
+这些是稳态求解的初值，没有模拟瞬态。
+
+力学网格 10×2×2 时，两种剖分方向各自从两初值所得终温之差均小于
+8.1e−10 K。正反向倾角分别为 20.055998、19.946877 nrad，斜线平均正应力
+820.24、970.63 Pa。20×4×2 时倾角为 20.270456、20.278029 nrad。
+10×2×4 时降至 19.113699、19.081858 nrad。仅剖分方向就能改变粗网格
+在 20 nrad 处的判断。可查
+`gradient_minus_uniform` 复核初值影响。两种初值及默认 1e−9 K 迭代判据
+不能证明唯一性、稳定性或空间收敛。`--max-steps 1` 可查看未收敛记录，
+此时保留历程而不比较终值。
