@@ -15,4 +15,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--gap-um", type=float, default=5.15)
     parser.add_argument("--halvings", type=int, default=1)
-    print(json.dumps(request(**vars(parser.parse_args())), allow_nan=False))
+    parser.add_argument("--reversal-point", action="store_true")
+    args = parser.parse_args()
+    case = request(args.gap_um, args.halvings)
+    if args.reversal_point:
+        del case["watch_node"]
+        case["watch_point"] = dict(point_m=[.02, .0049, .0037], tolerance_m=1e-10)
+        case["model"]["times_s"] = [0., .5, 1.]
+        case["model"]["stop_feedback"]["bath_K"] = [290., 320.]
+    print(json.dumps(case, allow_nan=False))
