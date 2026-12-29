@@ -1561,3 +1561,45 @@ Power data include the test bath. Its temperatures are withheld.
 秩依次为 15、16、17（共 17）。最后一组恢复零位和漂移，净输运与
 独立温度积分差小于 1 nJ。忽略两表漂移仍满秩，联合功率 χ² 为 24.14，
 净输运偏高 0.333 J。留出浴功率参与拟合，温度仅用于检验。
+
+### Power standards and slope changes / 功率基准与斜率变化
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.tank_references
+python -m benchmarks.tank_references --emit | os-physics --analysis tank_scale - --fields rank,parameters/meter_gain,parameters/wall_meter_gain
+```
+
+Add positive ranges for `meter_gain` and/or `wall_meter_gain` to
+`bounds` to fit constant dimensionless gains (default one). Each multiplies
+only the physical input to that meter. The additive zero and drift remain
+in indication units. In `efficiency_fit`, set `drift_breaks_s` or
+`wall_drift_breaks_s` to strictly increasing known times inside the
+corresponding meter's time span. Each adds a continuous term
+`drift_change_i_W_s * max(time_s - break_i_s, 0)` with zero-based index
+and the corresponding meter prefix. Slope changes are fitted jointly
+with zero and initial slope. No jumps or unknown break times are inferred.
+
+For each meter append optional `references_W` or `wall_references_W`
+rows [exact input, indication, positive standard deviation] in W.
+These external calibration inputs do not heat the tank. Order times,
+correlations and residuals by total readings, total references, wall
+readings, wall references. In this synthetic study both meters have
+zero inputs at 3.5, 25 and 55.5 s and a slope break at 25 s. Adding
+an 8 W total standard then a 1 W wall standard at 30 s raises rank
+from 17 to 18 to 19 of 19. Only the last resolves both gains (1.04,
+0.94) and recovers export within 1 nJ of independent ODE integration.
+The holdout excludes temperatures only. Rank and covariance are local.
+
+在 `bounds` 给总表和壁面表的 `meter_gain`、`wall_meter_gain` 正值范围
+即可分别拟合常数增益，缺省为一。增益只乘真实输入，零位和漂移按示值
+单位相加。在 `efficiency_fit` 用 `drift_breaks_s`、`wall_drift_breaks_s`
+给出各表时间范围内部严格递增的已知折点。每个折点后增加斜率改变量
+乘经过秒数，编号从零起。基线连续，不估计跳变和折点时间。
+
+`references_W`、`wall_references_W` 的每行依次为非负准确输入、示值、
+正标准差，均用 W。外部标定功率不进入热账。时间、相关矩阵、残差均按
+总表读数、总表基准、壁面表读数、壁面表基准排列。合成双表在 3.5、
+25、55.5 秒均有零输入，25 秒改变斜率。30 秒依次增加总表 8 W、壁面表
+1 W 基准，秩从 17 增至 18、19（共 19）。仅最后恢复两表增益 1.04、
+0.94，净输运与独立温度积分差小于 1 nJ。仅留出温度，秩及协方差为局部结果。

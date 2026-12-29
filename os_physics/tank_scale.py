@@ -23,6 +23,33 @@ def _meter_root(correlation, count):
         raise ValueError("power_correlation must be positive definite") from exc
 
 
+def _references(fit, prefix, rows):
+    """Append known reference power, indicated power and sigma (all W)."""
+    key = prefix+"references_W"
+    if key not in fit:
+        return rows
+    ref = np.asarray(fit[key],float)
+    if (rows is None or ref.ndim!=2 or ref.shape[1]!=3 or not len(ref)
+            or not np.isfinite(ref).all() or np.any(ref[:,0]<0) or np.any(ref[:,2]<=0)):
+        raise ValueError(f"{key} needs a meter and rows of nonnegative known W, indicated W, positive sigma W")
+    # First two columns of run rows only serve as indices before concatenation.
+    return np.vstack((rows,np.pad(ref,((0,0),(1,0)))))
+
+
+def _indications(x, gain_index, rows, predicted, jac):
+    """Add reference rows and apply gain before the additive baseline."""
+    count = len(rows)-len(predicted)
+    if count:
+        predicted = np.r_[predicted,rows[-count:,1]]
+    j = np.pad(jac,((0,count),(0,len(x)-jac.shape[1])))
+    if gain_index is not None:
+        gain = np.exp(x[gain_index])
+        predicted = predicted*gain
+        j *= gain
+        j[:,gain_index] = predicted
+    return (predicted-rows[:,2])/rows[:,3],j/rows[:,3,None]
+
+
 def _meter_design(fit, total, wall, root):
     """Whiten and factor additive zero and drift columns once per fit."""
     n = len(total)+(0 if wall is None else len(wall))
@@ -33,6 +60,9 @@ def _meter_design(fit, total, wall, root):
         if type(enabled) is not bool or (enabled and (rows is None or not len(rows))):
             raise ValueError(f"{key} must be boolean and needs power readings when enabled")
         time = prefix+"meter_time_s"
+        breaks = prefix+"drift_breaks_s"
+        if breaks in fit and time not in fit:
+            raise ValueError(f"{breaks} requires {time}")
         if not enabled:
             if time in fit:
                 raise ValueError(f"{time} requires {key}")
@@ -48,6 +78,15 @@ def _meter_design(fit, total, wall, root):
             drift = np.zeros(n)
             drift[sl] = t/rows[:,3]
             columns[prefix+"drift_W_s"] = drift
+            if breaks in fit:
+                knots = np.asarray(fit[breaks],float)
+                if (knots.ndim!=1 or not len(knots) or not np.isfinite(knots).all()
+                        or np.any(np.diff(knots)<=0) or knots[0]<=t.min() or knots[-1]>=t.max()):
+                    raise ValueError(f"{breaks} must increase strictly inside the reading span")
+                for index,knot in enumerate(knots):
+                    hinge = np.zeros(n)
+                    hinge[sl] = np.maximum(t-knot,0.)/rows[:,3]
+                    columns[f"{prefix}drift_change_{index}_W_s"] = hinge
     if not columns:
         return [], None, None
     design = np.column_stack(list(columns.values()))
@@ -149,6 +188,8 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
                 raise ValueError("wall_readings requires wall_weights")
             wi,wj = wall_meters[:,:2].astype(int).T
         ri,ti = meters[:,:2].astype(int).T
+        meters = _references(efficiency_fit,"",meters)
+        wall_meters = _references(efficiency_fit,"wall_",wall_meters)
         count = len(meters)+(0 if wall_meters is None else len(wall_meters))
         root = (_meter_root(efficiency_fit["power_correlation"],count)
                 if "power_correlation" in efficiency_fit else None)
@@ -185,13 +226,22 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
         eta_end = 7+weights.shape[2]
         if split is not None:
             names.extend(f"share_{j}" for j in range(split.shape[2]))
+    physical = len(names)
+    gain_indices = {}
+    if efficiency_fit is not None:
+        for key,rows in [("meter_gain",meters),("wall_meter_gain",wall_meters)]:
+            if key in bounds:
+                if rows is None or not len(rows):
+                    raise ValueError(f"{key} requires readings")
+                gain_indices[key] = len(names)
+                names.append(key)
     if set(bounds)!=set(names):
         raise ValueError(f"bounds must cover {names}")
     limits = np.asarray([bounds[k] for k in names],float)
     if (limits.shape!=(len(names),2) or np.any(limits<=0) or not np.isfinite(limits).all()
             or np.any(limits[:,1]<=limits[:,0])):
         raise ValueError("provide positive increasing bounds")
-    if np.any(limits[7:,1]>1):
+    if np.any(limits[7:physical,1]>1):
         raise ValueError("efficiency bounds and wall share bounds must not exceed one")
     lo,hi = np.log(limits.T)
     with np.errstate(over="ignore"):
@@ -209,8 +259,8 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
         high_wall,high_liquid = wall_power,liquid_power
         if split is not None:
             # Maximize each source separately for the table-domain guard.
-            high_wall = power*(split@limits[eta_end:,1])
-            high_liquid = power*(1-split@limits[eta_end:,0])
+            high_wall = power*(split@limits[eta_end:physical,1])
+            high_liquid = power*(1-split@limits[eta_end:physical,0])
         excess = np.maximum(0.,high_wall.max(axis=1)/limits[6,0]
                             -limits[4,0]*(table.t[-1]-baths))/(limits[2,0]+limits[4,0])
         demand = high_liquid+limits[6,0]*limits[2,1]*excess[:,None]
@@ -226,7 +276,7 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
         tangent = parts/eta[:,:,None]
         if split is None:
             return net*(1-wall_share),net*wall_share,tangent,None
-        contributions = split*np.exp(x[eta_end:])
+        contributions = split*np.exp(x[eta_end:physical])
         share = contributions.sum(axis=2)
         # Sensitivities in the common [log eta, log share] column order.
         tangent = np.pad(tangent,((0,0),(0,0),(0,split.shape[2])))
@@ -238,7 +288,7 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
         if efficiency_fit is not None:
             liquid_q,wall_q,tangent,moved = deposits(x)
         bath = dict(temperature_K=baths[i],conductance_W_K=np.exp(x[4]))
-        return _history(*args,x,audit=audit,bath=bath,drift=shape,
+        return _history(*args,x[:physical],audit=audit,bath=bath,drift=shape,
                         heater=liquid_q[i] if heated else None,
                         wall_heater=wall_q[i] if heated else None,
                         log_power_jac=tangent[i] if tangent is not None else None,
@@ -251,14 +301,17 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
             for i in range(len(training)):
                 _,pred,j,_ = forward(i,x)
                 residual.append(((pred-y[i])/sigma).ravel())
-                jac.append((j/sigma[None,:,None]).reshape(-1,len(names)))
+                jac.append(np.pad((j/sigma[None,:,None]).reshape(-1,physical),((0,0),(0,len(names)-physical))))
             if efficiency_fit is not None:
                 parts = electrical[ri,ti,None]*weights[ri,ti]*np.exp(x[7:eta_end])
-                r = (parts.sum(axis=1)-meters[:,2])/meters[:,3]
-                j = np.pad(parts/meters[:,3,None],((0,0),(7,len(names)-eta_end)))
+                r,j = _indications(x,gain_indices.get("meter_gain"),meters,
+                                   parts.sum(axis=1),np.pad(parts,((0,0),(7,0))))
                 if wall_meters is not None:
-                    wall_r,wall_j = _wall_residual(x,eta_end,electrical[wi,wj],weights[wi,wj],
-                                                   split[wi,wj],wall_meters[:,2],wall_meters[:,3])
+                    wall,derivative = _wall_residual(x[:physical],eta_end,electrical[wi,wj],
+                                                      weights[wi,wj],split[wi,wj],
+                                                      np.zeros(len(wi)),np.ones(len(wi)))
+                    wall_r,wall_j = _indications(x,gain_indices.get("wall_meter_gain"),
+                                                 wall_meters,wall,derivative)
                     r = np.concatenate((r,wall_r))
                     j = np.vstack((j,wall_j))
                 if root is not None:
@@ -316,8 +369,8 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
         power = liquid_power+wall_power
         report["efficiency"] = (weights@np.exp(sol.x[7:eta_end])).tolist()
         if split is not None:
-            report["wall_share"] = (split@np.exp(sol.x[eta_end:])).tolist()
-            report["wall_share_std"] = np.linalg.norm(moved@factor[7:],axis=2).tolist()
+            report["wall_share"] = (split@np.exp(sol.x[eta_end:physical])).tolist()
+            report["wall_share_std"] = np.linalg.norm(moved@factor[7:physical],axis=2).tolist()
     rmse = np.sqrt(np.mean((pred-y[-1])**2,axis=0))
     hold = dict(fluid_K=liquid.tolist(),wall_K=pred[:,0].tolist(),probe_K=pred[:,1].tolist(),
                 wall_rmse_K=float(rmse[0]),probe_rmse_K=float(rmse[1]))
@@ -344,7 +397,7 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
         hold["input_J"] = dict(electrical=(electrical[-1]*dt).tolist(),
                                liquid=(liquid_power[-1]*dt).tolist(),wall=(wall_power[-1]*dt).tolist(),
                                bypass=((electrical[-1]-power[-1])*dt).tolist())
-    projection = scale*grad@factor
+    projection = scale*grad@factor[:physical]
     heat["export_loss_covariance_J2"] = (projection@projection.T).tolist()
     hold["heat" if heated else "heat_over_fk"] = heat
     if anchor_scenarios is not None:
