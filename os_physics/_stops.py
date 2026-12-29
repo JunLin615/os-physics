@@ -1,0 +1,115 @@
+"""Small-strain elastic guides and fixed, frictionless unilateral stops."""
+from collections import Counter
+from itertools import combinations
+
+import numpy as np
+from scipy.sparse import coo_matrix, diags
+
+from ._sparse import factor
+
+
+def _rule():
+    # Symmetric degree-four triangle quadrature, normalized to unit area.
+    for a, weight in ((.445948490915965, .223381589678011),
+                      (.091576213509771, .109951743655322)):
+        for i in range(3):
+            yield np.roll([a,a,1-2*a], i), weight
+
+
+def _samples(groups, x, cells, edges, size):
+    exterior = Counter(tuple(sorted(face)) for cell in cells for face in combinations(cell,3))
+    mids = {tuple(edge): len(x)+i for i,edge in enumerate(edges or ())}
+    columns, data, weights, points, patches = [], [], [], [], []
+    for spec in groups:
+        if (not isinstance(spec,dict) or set(spec)-{"gap_m"} != {"faces","normal","stiffness_N_m3"}
+                or not isinstance(spec["faces"],list) or not spec["faces"]):
+            raise ValueError("stop requires faces, normal, stiffness_N_m3 and optional gap_m")
+        n = np.asarray(spec["normal"])
+        k, gap = spec["stiffness_N_m3"], spec.get("gap_m",0.)
+        if (n.shape != (3,) or n.dtype.kind not in "iuf" or not 0 < np.linalg.norm(n) < np.inf
+                or type(k) not in (int,float) or not 0 < k < np.inf
+                or type(gap) not in (int,float) or not 0 <= gap < np.inf):
+            raise ValueError("stop requires nonzero normal, positive stiffness and nonnegative gap")
+        n = n/np.linalg.norm(n)
+        start = len(points)
+        for face in spec["faces"]:
+            if (not isinstance(face,list) or any(type(i) is not int for i in face)
+                    or exterior.pop(tuple(sorted(face)),0) != 1):
+                raise ValueError("use exterior triangles once across stops")
+            ids = sorted(face)
+            a,b,c = x[ids]
+            area = np.linalg.norm(np.cross(b-a,c-a))/2
+            if mids:
+                ids += [mids[pair] for pair in combinations(ids,2)]
+            dofs = (3*np.asarray(ids)[:,None]+np.arange(3)).ravel()
+            for L,w in _rule():
+                shape = L if not mids else np.r_[L*(2*L-1),[4*i*j for i,j in combinations(L,2)]]
+                columns.append(dofs)
+                data.append(np.outer(shape,n).ravel())
+                weights.append(area*w)
+                points.append(L @ [a,b,c])
+        patches.append((slice(start,len(points)),n,k,gap,"gap_m" in spec))
+    rows = np.repeat(np.arange(len(points)),len(columns[0]))
+    B = coo_matrix((np.ravel(data),(rows,np.ravel(columns))),shape=(len(points),size)).tocsr()
+    B.eliminate_zeros()
+    return B, np.array(weights), np.array(points), patches
+
+
+def equilibrium(groups, x, cells, edges, K, f, u, tangent, hint):
+    """Damped active-set Newton on the projected convex spring potential."""
+    B, area, points, patches = _samples(groups,x,cells,edges,len(u))
+    stiffness = area.copy()
+    gaps = np.zeros_like(area)
+    bilateral = np.zeros(len(area),bool)
+    for s,n,k,gap,one_way in patches:
+        stiffness[s] *= k
+        gaps[s] = gap
+        bilateral[s] = not one_way
+    base = tangent.T @ K @ tangent
+    normal = B @ tangent
+    # A detached stop cannot be counted on to suppress a rigid mode.
+    if base.shape[0] and not bilateral.all():
+        factor(base + normal.T @ diags(stiffness*bilateral) @ normal,hint)
+    for iteration in range(1,65):
+        d = B @ u - gaps
+        active = bilateral | (d > 0)
+        if not base.shape[0]:
+            break
+        H = base + normal.T @ diags(stiffness*active) @ normal
+        elastic = tangent.T @ (K @ u - f)
+        grad = elastic + normal.T @ (stiffness*active*d)
+        step = factor(H,hint)(-grad)
+        advance = normal @ step
+        if np.array_equal(active,bilateral | (d+advance > 0)):
+            u += tangent @ step
+            break
+        # Minimize along the search direction when a full step overshoots.
+        slope, curve = elastic @ step, step @ (base @ step)
+        lo, hi = 0.,1.
+        for _ in range(48):
+            t = hi if _ == 0 else (lo+hi)/2
+            trial = d+t*advance
+            derivative = slope+t*curve + advance @ (stiffness*np.where(bilateral,trial,trial.clip(min=0)))
+            if derivative <= 0:
+                lo = t
+                if t == 1.:
+                    break
+            else:
+                hi = t
+        u += tangent @ (lo*step)
+    else:
+        raise ValueError("stop equilibrium did not converge in 64 steps; check gap and stiffness")
+    d = B @ u - gaps
+    active = bilateral | (d > 0)
+    load = -stiffness*active*d
+    results = []
+    for s,n,k,gap,one_way in patches:
+        force = load[s,None]*n
+        energy = float(-.5*load[s] @ d[s])
+        results.append(dict(unilateral=one_way,area_m2=float(area[s].sum()),
+                            active_area_m2=float(area[s] @ active[s]),
+                            normal_force_N=float(load[s].sum()),force_N=force.sum(axis=0).tolist(),
+                            moment_Nm=np.cross(points[s],force).sum(axis=0).tolist(),
+                            energy_J=energy,work_on_solid_J=-energy,
+                            peak_compression_m=float(max(0.,d[s].max()))))
+    return K @ u - f - B.T @ load, results, iteration

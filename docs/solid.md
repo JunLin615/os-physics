@@ -685,3 +685,44 @@ roller_resultant 报有符号法向力、作用在零件上的力及相对未变
 cartesian_reaction_N 及二次中点对应字段已扣导向力，总节点反力仍含导向力。
 本例轴向 −1400 N，斜向 −2333.33 N，横向限位 +1866.67 N。力矩需逐节点
 求和并计入二次中点。假定合力作用在面心会掩盖横向约束引起的离散误差。
+
+### Elastic guides and clearance / 弹性导向与间隙限位
+
+```sh
+os-physics examples/stop.json --fields anchors/right/stop_resultant,fields/structure/residual_N
+```
+
+For a named exterior face (including a window) give
+`"stop":{"normal":[3,4,0],"stiffness_N_m3":5e12,"gap_m":1e-6}`.
+For a solid, list these objects under `stops`, adding `faces` (vertex
+triangles, each used once across stops). The normalized global direction
+n points toward the stop. Positive clearance g is measured along n.
+A fixed stop applies traction −k max(n·u−g,0)n per original surface area.
+Zero gap still allows release. Omit gap for a bilateral elastic guide
+with traction −k(n·u)n. Tangential slip is free. Restrain rigid modes
+even when all unilateral stops open.
+
+`stop_resultants` follow input order. Force acts on the solid, moment
+uses undeformed coordinates about the frame origin. Work from the
+undeformed state is minus stored spring energy, including after release.
+For a step subtract the two work readings. No dissipation, moving stop,
+finite rotations or dynamics. As with foundations, constraint reactions
+exclude the spring load. A damped active-set solve uses six positive
+degree-four quadrature samples per triangle for P1 or P2. Active area
+and peak compression are sampled. Refine the mesh near partial contact.
+Check residual_N and stop_iterations (64 step limit).
+
+The synthetic axially expanding bar has free normal travel 2.4 µm.
+After 1 µm clearance, the load magnitude is
+1.4e−6 / (1/5e8 + 0.6²/3.5e8) = 462.264 N. The force passes through
+(20,5,5) mm and stores 0.213688 mJ.
+
+具名外表面或窗口用 `stop`，实体用 `stops` 并逐组给出不重复的外表三角形
+`faces`。全局单位方向 n 指向支座，沿 n 的间隙为 g。每单位原面积受力
+−k max(n·u−g,0)n。零间隙可开离，省略间隙则双向受力。无摩擦，
+所有单边支座脱开后仍需消除刚体自由度。各组支座对实体的力矩以原构形
+坐标原点为基准，约束反力不含弹簧力。固定支座从零位到当前所做功为
+储能负值，区间功取两次读数之差。限小变形静力，无耗散。阻尼活动集迭代
+最多 64 步，检查残差。一二阶单元均用每面六点四次精度积分，接触面积和
+峰值压缩为采样值，部分接触须细化。合成杆自由法向位移 2.4 µm，
+扣除 1 µm 间隙后法向力大小 462.264 N，过端面中心，储能 0.213688 mJ。

@@ -291,7 +291,7 @@ def _expansion(params):
 
 def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
           loads_N=None, gravity_m_s2=(0,0,0), delta_K=None, tractions=(), order=1, foundations=(), prescribed_m=(),
-          traction_jump_count=0, force_sections=None, strain_gauges=None, rollers=()):
+          traction_jump_count=0, force_sections=None, strain_gauges=None, rollers=(), stops=()):
     """Centroid stress in xx, yy, zz, xy, yz, zx order. DOFs xyz per node."""
     if type(traction_jump_count) is not int or traction_jump_count < 0:
         raise ValueError("traction_jump_count requires a nonnegative integer")
@@ -327,17 +327,23 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
                 if 3*a+axis in imposed and 3*b+axis in imposed:
                     u[3*m+axis] = (u[3*a+axis]+u[3*b+axis])/2
     hint = "check rigid modes, disconnected nodes and element conditioning"
-    if rollers:
+    if stops or rollers:
         from ._rollers import project, resultants as guide_forces
         tangent,recovery = project(rollers,len(x),edges,free,u)
-        if tangent.shape[1]:
+        if stops:
+            from ._stops import equilibrium
+            reaction, supports, iterations = equilibrium(stops,x,tetrahedra,edges,K,f,u,tangent,hint)
+        elif tangent.shape[1]:
             direct = _sparse.factor(tangent.T @ K @ tangent,hint)
             u += tangent @ direct(tangent.T @ (f-K@u))
     elif len(free):
         direct = _sparse.factor(K[free][:,free], hint)
         u[free] = direct((f-K@u)[free] if prescribed_m else f[free])
-    reaction = K @ u - f
+    if not stops:
+        reaction = K @ u - f
     fields = _fields(frame, x, K, free, records, u, reaction, edges)
+    if stops:
+        fields.update(stop_resultants=supports,stop_iterations=iterations)
     if rollers:
         coords = x if edges is None else np.vstack((x,x[np.asarray(edges)].mean(axis=1)))
         fields["roller_resultants"],cartesian = guide_forces(rollers,recovery,coords,reaction)
