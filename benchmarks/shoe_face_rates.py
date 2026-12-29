@@ -20,8 +20,8 @@ def heat_capacity(P, volume, scheme):
     return diagonal/5 + 8e5*(P.T @ (volume[:, None]*P))
 
 
-def rates(divisions=1, *, scheme="lumped"):
-    mechanics, P, volume, H = dense_coupon(nodal=True, divisions=divisions)
+def rates(divisions=1, *, scheme="lumped", tolerance_N=1e-10):
+    mechanics, P, volume, H = dense_coupon(nodal=True, divisions=divisions, tolerance_N=tolerance_N)
     capacity = heat_capacity(P, volume, scheme)
 
     def evaluate(rise, bath):
@@ -36,8 +36,9 @@ def rates(divisions=1, *, scheme="lumped"):
     return evaluate
 
 
-def integrate(initial_K, rtol=1e-7, *, divisions=1, scheme="lumped", observe=None):
-    evaluate = rates(divisions, scheme=scheme)
+def integrate(initial_K, rtol=1e-7, *, divisions=1, scheme="lumped", observe=None,
+              tolerance_N=1e-10, max_step_s=np.inf):
+    evaluate = rates(divisions, scheme=scheme, tolerance_N=tolerance_N)
     start = np.asarray(initial_K, float)-300
     if start.shape != ((divisions+1)**3,) or not np.all(np.isfinite(start) & (start > -300)):
         raise ValueError("one positive temperature required per node")
@@ -50,7 +51,7 @@ def integrate(initial_K, rtol=1e-7, *, divisions=1, scheme="lumped", observe=Non
             rate, power, _ = evaluate(state[:-1], bath)
             return np.r_[rate, power]
         result = solve_ivp(rhs, (0., .25), y, method="DOP853", rtol=rtol, atol=rtol*.01,
-                           dense_output=observe is not None)
+                           dense_output=observe is not None, max_step=max_step_s)
         if not result.success:
             raise RuntimeError(result.message)
         if observe is not None:

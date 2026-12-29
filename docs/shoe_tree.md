@@ -406,3 +406,26 @@ integration and mechanical errors.
 6.60e−8 J 降至 1.66e−11 J。集中热容 32 和 64 等分残差为 +1.62e−10、
 −6.83e−10 J，相对容差 1e−10 时 256 等分仍为 −6.63e−10 J。变化不单调，
 尚未分离积分与力学误差。
+
+### Separate the time step from the force residual / 分离时间步与力残差
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_work --panels 128 --rtol 1e-10 --max-step-s .01 --tolerance-N 1e-11
+```
+
+Keep the initial root fixed. On the eight-node lumped history cap
+each DOP853 step at 250, 10 and 2.5 ms. Final signed imbalances with
+128 work panels per hold are −6.0983e−10, +7.1374e−11 and +7.0479e−11 J.
+The last two areas differ by less than 1e−9 mm². The force threshold
+is the Euclidean norm on free coordinates during the history and
+stress reconstruction. Changing it from 1e−10 to 1e−11 N left the
+reported imbalance unchanged at the displayed precision. At 2.5 ms,
+halving the panel count to 64 gives +2.8195e−10 J. This isolates a
+step-size effect for one trajectory. It provides no general error bound.
+
+保持初始根不变，集中热容八节点换浴过程分别限步 250、10 和 2.5 毫秒，
+每段功积分 128 等分。末态有符号热账差依次为 −6.0983e−10、+7.1374e−11、
++7.0479e−11 J，后两者末面积差小于 1e−9 mm²。换浴与应力重算时自由坐标
+力残差二范数门槛从 1e−10 收到 1e−11 N，所列热账差在显示精度内不变。
+2.5 毫秒限步改为 64 等分，热账差为 +2.8195e−10 J。仅说明该条历程的
+步长效应，不构成一般误差界。
