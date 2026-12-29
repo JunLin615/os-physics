@@ -131,7 +131,39 @@ def _increments(generator, slope_dt, dt):
     return changes[:, 0], changes[:, 1]
 
 
-def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convection=(), radiation=(),
+def _enclosure(*, nodes, area_m2, emissivity, view_factors, source):
+    """Eliminate diffuse radiosities once to obtain reciprocal exchange areas."""
+    n = len(nodes)
+    area = _vector(area_m2, n, "area_m2")
+    eps = _vector(emissivity, n, "emissivity")
+    f = np.asarray(view_factors, float)
+    if not isinstance(source, str) or not source.strip():
+        raise ValueError("provide enclosure view factor source")
+    if min(area) <= 0 or min(eps) <= 0 or max(eps) > 1:
+        raise ValueError("positive areas and emissivities in (0,1] required")
+    if (f.shape != (n, n) or not np.isfinite(f).all() or np.any(f < 0)
+            or np.max(abs(f.sum(axis=1) - 1)) > 1e-12):
+        raise ValueError("closed enclosure requires nonnegative view factor rows summing to one")
+    af = area[:, None] * f
+    if not np.allclose(af, af.T, rtol=1e-12, atol=0):
+        raise ValueError("view factors violate area reciprocity")
+    # J = eps E + (1-eps) F J. Off-diagonal entries of A eps F dJ/dE
+    # describe positive exchange, including paths via reflecting faces.
+    matrix = np.eye(n) - (1-eps[:, None]) * f
+    try:
+        response = np.linalg.solve(matrix, np.diag(eps))
+    except np.linalg.LinAlgError as exc:
+        raise ValueError("unresolved enclosure reflections") from exc
+    if (not np.isfinite(response).all() or np.min(response) < 0
+            or np.max(abs(response.sum(axis=1)-1)) > 1e-9):
+        raise ValueError("unresolved enclosure reflections, check emissivities and closure")
+    exchange = eps[:, None] * (af @ response)
+    pairs = [(i, j, float((exchange[i, j]+exchange[j, i])/2))
+             for i in range(n) for j in range(i+1, n) if exchange[i, j] > 0]
+    return pairs, dict(nodes=nodes, source=source, pairs_m2=pairs)
+
+
+def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convection=(), radiation=(), enclosures=(),
           times_s=None, initial_K=None, capacity_J_K=None, extra_power_W=None, integrator="backward_euler"):
     """Steady balance, backward Euler or linear exponential propagation."""
     if integrator not in ("backward_euler", "exponential", "sparse_exponential"):
@@ -218,6 +250,17 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
     if np.any(lower > upper):
         raise ValueError("bar conductivity intervals do not overlap at shared node")
 
+    exchanges, cavities = [], []
+    for cavity in enclosures:
+        ids = [node(i) for i in cavity["nodes"]]
+        pairs, report = _enclosure(**cavity)
+        cavities.append(report)
+        for u, v, area in pairs:
+            i, j = ids[u], ids[v]
+            exchanges.append((i, j, SIGMA * area))
+            neighbors[i].add(j)
+            neighbors[j].add(i)
+
     transient = times_s is not None
     if transient:
         times = _vector(times_s, len(times_s), "times_s")
@@ -255,15 +298,16 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
         raise ValueError("initial or fixed temperature outside bar conductivity range")
 
     # Topology and COO indices are shared by all steps and Newton updates.
-    left = np.array([e[0] for e in edges] + [b.i for b in conductors], dtype=int)
-    right = np.array([e[1] for e in edges] + [b.j for b in conductors], dtype=int)
+    left = np.array([e[0] for e in edges] + [b.i for b in conductors] + [e[0] for e in exchanges], dtype=int)
+    right = np.array([e[1] for e in edges] + [b.j for b in conductors] + [e[1] for e in exchanges], dtype=int)
     g0, slopes, refs = np.asarray([e[2:] for e in edges], float).reshape(-1, 3).T
-    nonlinear = bool(conductors) or np.any(slopes) or np.any(rad)
+    nonlinear = bool(exchanges or conductors) or np.any(slopes) or np.any(rad)
     rows = np.concatenate((np.arange(n), left, right, left, right))
     cols = np.concatenate((np.arange(n), left, left, right, right))
     flows = np.empty(len(left))
     a = np.empty_like(flows)
     b = np.empty_like(flows)
+    internal = len(edges) + len(conductors)
     regular = slice(0, len(edges))
 
     def evaluate(t, previous, storage):
@@ -278,6 +322,10 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
         a[regular], b[regular] = g + derivative, derivative - g
         for idx, bar in enumerate(conductors, start=len(edges)):
             flows[idx], a[idx], b[idx] = bar.flux(t[bar.i], t[bar.j])
+        for idx, (i, j, k) in enumerate(exchanges, start=internal):
+            x, y = t[i], t[j]
+            flows[idx] = k * (x-y) * (x+y) * (x*x+y*y)
+            a[idx], b[idx] = 4*k*x**3, -4*k*y**3
         np.add.at(residual, left, flows)
         np.add.at(residual, right, -flows)
         return residual, loss
@@ -381,11 +429,18 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
                                sink_J=thermostat, stored_J=stored,
                                imbalance_J=supplied - environment - thermostat - stored))
 
-    result = dict(temperature_K=temp.tolist(), link_W=flows.tolist(), factorizations=factorizations,
+    result = dict(temperature_K=temp.tolist(), link_W=flows[:internal].tolist(), factorizations=factorizations,
                   sink_W=np.where(fixed, -residual, 0.).tolist(),
                   environment_W=loss.tolist(), residual_W=peak, iterations=counts)
     if transient:
         result.update(integrator=integrator, times_s=times.tolist(), history_K=history, intervals=energy)
+    if cavities:
+        start = internal
+        for cavity in cavities:
+            stop = start + len(cavity["pairs_m2"])
+            cavity["pair_W"] = flows[start:stop].tolist()
+            start = stop
+        result["enclosures"] = cavities
     if geometry:
         result.update(grid=geometry, power_W=power.tolist())
     if conductors or geometry:

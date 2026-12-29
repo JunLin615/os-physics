@@ -1,0 +1,13 @@
+{
+  "kind": "thermal",
+  "metadata": {"source": "synthetic concentric diffuse spheres, radii ratio 1:2"},
+  "power_W": [1, 0],
+  "fixed_K": {"1": 300},
+  "enclosures": [{
+    "source": "inner sphere sees only outer sphere, reciprocity and closure",
+    "nodes": [0, 1],
+    "area_m2": [0.01, 0.04],
+    "emissivity": [0.6, 0.4],
+    "view_factors": [[0, 1], [0.25, 0.75]]
+  }]
+}
