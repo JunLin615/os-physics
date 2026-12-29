@@ -19,7 +19,7 @@ def _differentiate(projection, fit, residual, dx, dy):
 
 def evaluate(request, t, reference, modulus, length):
     if (modulus is None or not isinstance(request, dict)
-            or set(request) - {"force_gain", "tare"} != {"mount_K", "final_K", "area_m2", "sources"}):
+            or set(request) - {"force_gain", "tare", "linearity"} != {"mount_K", "final_K", "area_m2", "sources"}):
         raise ValueError("restraint requires mechanical table, mount_K, final_K, area_m2 and sources")
     area = request["area_m2"]
     if not isinstance(area, list) or not area:
@@ -55,8 +55,10 @@ def evaluate(request, t, reference, modulus, length):
     effects = {}
     for name, row in sources.items():
         if (not isinstance(name, str) or not name.strip() or not isinstance(row, dict)
-                or not row or set(row) - {"E_Pa", "length_ratio", "table_K", "mount_K", "final_K"}):
+                or not row or set(row) - {"E_Pa", "length_ratio", "table_K", "mount_K", "final_K", "sensor_K"}):
             raise ValueError("each source needs a name and supported nonempty loadings")
+        if "sensor_K" in row and "tare" not in request:
+            raise ValueError("sensor_K loading needs tare")
         dm = _column(row, "mount_K", count)
         df = _column(row, "final_K", count)
         # Keep the nominal polynomial basis fixed. Changing its center
@@ -78,13 +80,26 @@ def evaluate(request, t, reference, modulus, length):
     result = dict(free_strain=strain.tolist(), reaction_N=force.tolist(),
                   shared_N={name: values.tolist() for name, values in effects.items()},
                   covariance_N2=covariance.tolist(), std_N=np.sqrt(covariance.diagonal()).tolist())
-    if "tare" in request and "force_gain" not in request:
-        raise ValueError("tare needs force_gain")
+    if ("tare" in request or "linearity" in request) and "force_gain" not in request:
+        raise ValueError("tare or linearity needs force_gain")
     if "force_gain" in request:
         gain = request["force_gain"]
         if type(gain) not in (float, int) or not 0 < gain < np.inf:
             raise ValueError("force_gain must be finite and positive")
         indicated = gain*force
+        observed = gain*loadings
+        if "linearity" in request:
+            calibration = request["linearity"]
+            if (not isinstance(calibration, dict) or set(calibration) != {"quadratic_per_N", "range_N"}
+                    or any(type(v) not in (float, int) or not np.isfinite(v) for v in calibration.values())):
+                raise ValueError("linearity needs quadratic_per_N and range_N")
+            limit, q = calibration["range_N"], calibration["quadratic_per_N"]
+            if limit <= 0 or gain <= 2*abs(q)*limit or np.any(abs(force) > limit):
+                raise ValueError("need monotone indication over positive range_N covering every reaction")
+            indicated = force*(gain+q*force)
+            observed = (gain+2*q*force[:,None])*loadings
+            result.update(nonlinearity_N=(q*force*force).tolist(),
+                          margin_N=(limit-abs(force)).tolist())
         if "tare" in request:
             tare = request["tare"]
             if (not isinstance(tare, dict) or set(tare) != {"zero_N", "drift_N_K", "sensor_K", "datum_K"}
@@ -97,7 +112,10 @@ def evaluate(request, t, reference, modulus, length):
             unloaded = tare["zero_N"] + tare["drift_N_K"]*(sensor-tare["datum_K"])
             indicated = indicated+unloaded
             result["unloaded_N"] = unloaded.tolist()
-        observed = gain*loadings
+            offset = tare["drift_N_K"]*np.column_stack(
+                [_column(row, "sensor_K", count) for row in sources.values()])
+            observed = observed+offset
+            result["unloaded_shared_N"] = {name: col.tolist() for name, col in zip(effects, offset.T)}
         indicated_cov = observed @ observed.T
         if not np.isfinite(indicated).all() or not np.isfinite(indicated_cov).all():
             raise ValueError("nonfinite indicated force or covariance, check gain")

@@ -409,3 +409,62 @@ and both tables, with a separate normal-equation solution.
 合成样本标准差 0.04 g/s、间隔 0.5 s，相邻区间质量相关系数 0.5，留出
 残差标准差 20 mg。加入 ±2% 比热后，修正热量与模型差值的合计标准差分别
 为 1.75229 和 1.75046 J。独立正规方程与 64 种组合交叉检验，无实测。
+
+### Can we tell the direction of net heat? / 净热量方向可判吗？
+
+```sh
+python -m benchmarks.probe_direction both | os-physics --analysis calorimetry - --fields total_J,fluid_study/direction,fluid_study/adjusted_direction
+PYTHONPATH=.:tests python -m unittest test_probe_direction
+```
+
+Each fluid_study sample can add probe_shifts. Give common_K for all
+probes, inlet_K for all inlets, outlet_K for the outlet and feeds_K
+for additional named inlet shifts. Omitted shifts are zero. Each
+shift is a constant or a pair of values at the window start and end
+interpolated linearly in seconds. Add the shifts to calibrated probe
+readings before response correction. Only the fluid table changes in
+the model. Include any dependence between drift and table in the joint
+samples. table_covariance_J2 now covers variation across those samples.
+
+Set fluid_study.deadband_J to a nonnegative energy tolerance B.
+Each direction array lists reporting intervals followed by the **whole
+window**. For original gains, positive_probability counts Q > B and
+negative_probability counts Q < −B under the supplied probabilities.
+unresolved_probability counts |Q| ≤ B. Inspect both signs even when
+nothing falls in the deadband. Use B above numerical roundoff.
+
+With a successful meter fit, adjusted_direction reports conservative
+one-sided probability lower bounds. Treat fitted gain means and
+covariance as the conditional moments, independent of drift and table.
+For each scenario with mean μ above B and variance V, Cantelli gives
+a lower bound (μ−B)² / ((μ−B)² + V) for positive transport. Otherwise
+use zero. Reverse the sign to bound negative transport. Average bounds
+over scenarios. A small lower bound alone does not establish reversal.
+No Gaussian noise assumption is needed.
+
+Try nominal, common, relative and both in the command. Equal total
+masses from 300 and 320 K leave at 310.455 K. Two seconds give just
++0.012281 J. With synthetic cp = 1000 + 10(T−300) J/(kg K), a common
+shift c changes the sum by 0.0364 c J. An additional outlet ramp from
+0 to d K adds 0.008 [(1104.55 + 10 c)d/2 + 5d²/3] J. For equiprobable
+c = ±1 K and d = ±0.02 K with B = 0.001 J, all four scenarios give
+negative then positive transport, but two totals have each sign.
+With discharge noise, the two interval sign lower bounds exceed 0.995.
+The full-window sign remains uncertain. All inputs are synthetic.
+
+各 fluid_study 情形可给 probe_shifts。common_K 用于全部探头，inlet_K
+用于各入口，outlet_K 用于出口，feeds_K 按名称给入口附加量。各项相加，
+取常数或窗口首末的两个值，按时间线性插值，在响应补偿前加到已校准读数。
+热网只替换比热表。可用联合情形表示表与温漂的相关性。
+
+给定非负 deadband_J 后，direction 各数组依次为逐段和全窗结果。统计大于
+门槛、小于负门槛及落在中间含端点的概率。即使中间概率为零，也须检查正负
+两侧是否都有情形。建议门槛大于舍入误差。增益拟合成功时，假定其均值与
+协方差可信且独立于表和温漂，adjusted_direction 用单侧切比雪夫不等式
+逐情形估计两方向概率下界并加权。下界低本身不能证明反向。
+
+命令可选 nominal、common、relative 或 both。300 与 320 K 两路总质量相等，
+出口 310.455 K，名义两秒仅 +0.012281 J。共同偏移 ±1 K，出口另从零漂至
+±0.02 K，设门槛 0.001 J。四种等概率情形均先负后正，但累计量两正两负。
+计入流量标定误差后，逐段相应方向概率下界都超过 0.995，全窗方向仍未定。
+上述数字均由合成输入计算。

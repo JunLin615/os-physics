@@ -201,14 +201,14 @@ cross covariance. For inverse fits see [coupon replay](identify.md#replay-a-coup
 ### Force readout · 测力示值
 
 Optional positive scalar `restraint.force_gain` multiplies the reaction of
-every coupon to give indicated_N. The same factor scales shared_N into
+every coupon to give indicated_N. For a linear cell with exact sensor temperature, the same factor scales shared_N into
 indicated_shared_N and its square scales covariance_N2 into
 indicated_covariance_N2. These are conditional on a fixed gain.
 [Fit the gain](identify.md#load-cell-gain-and-section--测力增益与截面积)
 with an independent calibration to include its uncertainty.
 
 可选正标量 restraint.force_gain 乘以各试件反力得到 indicated_N。
-带符号扰动乘同一因子，协方差乘其平方，分别得到 indicated_shared_N
+线性测力且测温精确时，带符号扰动乘同一因子，协方差乘其平方，分别得到 indicated_shared_N
 和 indicated_covariance_N2。以上均按给定增益计算，另用独立标定读数
 辨识增益可计入其不确定度。
 
@@ -216,10 +216,33 @@ With force_gain, optional `tare` holds signed zero_N and drift_N_K,
 a positive datum_K and one positive sensor_K per coupon. The unloaded_N
 indication is zero_N + drift_N_K × (sensor_K − datum_K). Add this after
 gain to obtain indicated_N. Sensor temperature can differ from coupon
-temperature. Conditional covariance assumes exact sensor temperature
+temperature. Conditional covariance defaults to exact sensor temperature
 and tare parameters. See [calibration comparisons](identify.md#tare-extrapolation--零点外推).
 
 给定 force_gain 时可另给 tare，其中 zero_N、drift_N_K 可正可负，
 datum_K 为正，各试件各给一个正 sensor_K。按上式计算零载示值
 unloaded_N，加到乘增益后的读数。传感器温度可与试件温度不同。
-条件协方差假定传感器温度和调零参数精确。
+条件协方差默认传感器温度和调零参数精确。
+
+### Quadratic indication · 二次测力示值
+
+With force_gain g, optional `linearity` supplies quadratic_per_N q and
+positive range_N R. For signed reaction F in [−R,R], the indication is
+gF + qF² plus any tare. Require g > 2|q|R so sensitivity remains positive.
+Inspect nonlinearity_N = qF² and margin_N = R − |F| at nominal force.
+No clipping or extrapolation is applied. Check plausible force excursions
+against the margins independently.
+
+With tare, each source can include sensor_K increments in coupon order.
+For drift d, the unloaded_shared_N effect is d δT. The indicated_shared_N
+effect is (g + 2qF) δF + d δT. Use the same source names across loaded
+and unloaded observations in [calibration studies](identify.md#range-effects--量程影响).
+The covariance assumes fixed g, q and d.
+
+给定增益 g 后，linearity 可选给二次系数 quadratic_per_N 和正量程
+range_N。按上式计算带符号反力的示值，要求量程内灵敏度为正。
+nonlinearity_N 为二次项，margin_N 为标称余量，超限拒算。应另核查
+可能的反力扰动。给定 tare 后，每个误差源可按试件顺序给 sensor_K
+温度增量。零载误差为漂移斜率乘温度增量，加载时另加局部灵敏度乘
+反力增量。共同校准误差在两类观测中用同一名称。协方差固定增益、
+二次系数和漂移斜率。
