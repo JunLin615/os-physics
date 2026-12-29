@@ -9,7 +9,7 @@ from os_physics.solid_modes import _system
 from .base_critical import direct, support
 
 
-def filtered_modes(structure, times, drive, samples, mass_per_s, weights, tau_s):
+def filtered_modes(structure, times, drive, samples, mass_per_s, weights, tau_s, *, return_eighth=False):
     """Propagate each oscillator, sensor and affine forcing together from rest."""
     times, drive, weights, samples = map(
         lambda x: np.asarray(x, float), (times, drive, weights, samples))
@@ -37,13 +37,26 @@ def filtered_modes(structure, times, drive, samples, mass_per_s, weights, tau_s)
     state = np.zeros((len(square), 5))
     grid, inverse = np.unique(samples, return_inverse=True)
     result = np.zeros_like(grid)
+    bounds = []
     for i, (start, end) in enumerate(zip(times, times[1:])):
         state[:, 3] = force[i]
         state[:, 4] = (force[i+1]-force[i])/(end-start)
+        if return_eighth:
+            # Affine drive vanishes after two differentiations. The eighth
+            # derivative then obeys a homogeneous oscillator on this ramp.
+            high = state
+            for _ in range(8):
+                high = np.einsum("ijk,ik->ij", operator, high)
+            energy = np.hypot(high[:, 0], high[:, 1]/np.sqrt(square))
+            # Stable first-order lag stays in the hull of its initial
+            # value and the input. Apply this also to its eighth derivative.
+            bounds.append(abs(projection) @ np.maximum(energy, abs(high[:, 2])))
         for index in np.flatnonzero((grid > start) & (grid <= end)):
             row = expm(operator*(grid[index]-start))[:, 2]
             result[index] = projection @ np.sum(row*state, axis=1)
         state = np.einsum("ijk,ik->ij", expm(operator*(end-start)), state)
+    if return_eighth:
+        return result[inverse], np.array(bounds)
     return result[inverse]
 
 
