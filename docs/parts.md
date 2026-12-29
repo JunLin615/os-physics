@@ -456,3 +456,35 @@ See [pressure and strain identification](identify.md#load-meter-and-strain-gauge
 外表面锚点可给标量 pressure_Pa，允许用 window_m 限定区域。正值向内压，
 负值向外拉，按各三角形相邻实体单元判断方向。同一锚点在 pressure_Pa 和
 traction_Pa 中二选一。点锚点仍用 load_N。
+
+### Thermal cycles at a stop / 热循环与限位
+
+```sh
+python benchmarks/stop_cycle.py
+python benchmarks/stop_cycle.py --emit .25 .25 | os-physics - --fields anchors/right/stop_history/1
+```
+
+Faces carrying a [stop](solid.md#elastic-guides-and-clearance--弹性导向与间隙限位),
+foundation or roller expose the final corresponding `*_resultant`. With
+`thermal.snapshot_indices`, the anchor also has `stop_history`,
+`foundation_history` or `roller_history`, in chronological order.
+For fixed springs `interval_work_on_solid_J` is the decrease in stored
+energy since the previous selected sample (first is null). This excludes
+reactions at other constraints. No event timing is inferred between samples.
+
+The synthetic bar prescribes all thermal vertices at two ends. Linear
+temperature through the length and axial expansion alone give normal
+travel 0.24 µm/K times the mean end rise. The 1 µm gap opens below
+4.16667 K rise. A common +0.25 K offset after initialization changes
+the nominal 4 K reading from detached to 6.604 N compression. Equal and
+opposite offsets leave the load unchanged. P2 represents the resulting
+quadratic axial displacement. This isolates boundary error without
+testing transient diffusion or sensor dynamics.
+
+具名支座输出末态合力和力矩。请求热快照时，限位、地基、导轨对应的历程按
+时间排序。固定弹簧对实体的区间功等于相邻所选快照间储能的减少量，首项
+为空，不含其他约束反力，也不推断采样间的接触时刻。合成杆全部温度节点
+位于两端，线性温度场仅引起轴向热胀，二阶位移可表示其二次分布。两端
+平均温升每开尔文引起法向自由行程 0.24 µm。初始后两端同偏高 0.25 K，
+标称 4 K 温升由开离变为受压 6.604 N，反向等量偏差则相消。只隔离边界
+误差，未检验瞬态扩散或传感器动态。
