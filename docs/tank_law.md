@@ -546,3 +546,36 @@ These extreme settings illustrate sensitivity only.
 为 1 W。每窗至多 5/11 W 需要合计至少 2.2 秒。首窗从 0.4 秒开始，
 周期取 1.1、1.1、0.9 秒达到 100000 ppm 下界。恒定周期无法同时满足
 端点限差。极端参数仅用于合成敏感性对照，未实测。
+
+### Subdivide period ranges / 连续周期分格
+
+```sh
+python -m benchmarks.tank_rates --indices 0 --panels 4
+PYTHONPATH=.:tests python -m unittest test_tank_panels
+```
+
+`panels` splits the continuous range between the first and last allowed
+periods into equal intervals. Each meter segment selects one interval,
+keeping every period in that interval available. For width w in [l,h],
+zero z bounded by B in magnitude, and zero energy e = wz, impose
+|e−lz| ≤ B(w−l) and |e−hz| ≤ B(h−w). This tightens the outer set
+without changing the finite menu. Infeasibility excludes continuous
+solutions subject to solver tolerances. A feasible relaxation may
+still lack a physical witness.
+
+In the synthetic three-window test, a 0.2 s pause at both resets
+and ±0.1 s endpoint limits force a 0.8 s middle window. Instantaneous
+power is 0.1, 0.05 and 0.1 W on consecutive seconds, zero outside.
+The middle mean is 0.05 W, and both outer means are at least 0.09 W.
+With no residual tolerance, hiding this requires a zero jump of at least
+0.04 W. For 0.7–1.1 s allowed periods a single relaxation leaves 0.039 W
+undecided. Four panels exclude it. Periods 1, 0.8 and 1 s attain 0.04 W.
+
+将连续周期区间等分，每表每段独立选一格，保留格内全部周期。窗宽 w 在
+[l,h] 内、零偏 z 绝对值至多 B 时，零偏能量 e=wz 满足上述两式。
+分格收紧外界，离散档不变。无解可在求解容差内排除连续解，有解仍需见证。
+三窗合成例两次暂停各 0.2 秒，端点限差 ±0.1 秒，中窗必为 0.8 秒。
+连续三秒功率依次 0.1、0.05、0.1 W，记录外为零。中窗均值 0.05 W，
+外窗均值至少 0.09 W。残差限值为零时至少需 0.04 W 零偏跳变。
+周期允许 0.7–1.1 秒时，单格对 0.039 W 未决，四格可排除。
+1、0.8、1 秒三窗可达 0.04 W。
