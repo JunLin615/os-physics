@@ -84,3 +84,43 @@ Errors are prediction minus observation in normalized amplitude units.
 预测沿用求解器尺度，等权实数投影。两侧各按最大奇异值乘 rank_rtol 截断，
 秩不足时角度与留出误差为空。指定等量预测序号与观测名，保留 cluster_Hz
 内全部邻根，额外求解邻阶排查截断。频率另行检查，满秩不代表实验验证。
+
+### Sensor arrays and noise gain / 阵列与噪声增益
+
+```sh
+python benchmarks/modal_array.py
+python benchmarks/modal_array.py --emit | os-physics --analysis correlate - --fields subspaces/edge
+```
+
+For order=2 solid_modes, channels may refer to original vertices or to
+the appended [midpoints](solid_modes.md#quadratic-inertia-and-compliant-roots--二阶惯性与柔性支承).
+To average a finite footprint, supply direction and a nonempty taps
+array in place of a single node and point_m. Each tap gives node, point_m
+and nonnegative weight. Weights must sum to one. Check every location
+against tolerance_m and report the largest offset per channel.
+
+For full-rank subspaces with held channels, holdout_transfer maps
+training_channels in order to holdout in order. holdout_noise_gain is
+the Euclidean norm of each row, giving predicted standard deviation for
+independent unit-variance training errors at fixed normalization. It
+excludes noise in the held observation. For correlated training errors
+use H C Hᵀ with this transfer H and training covariance C.
+
+On the [public geometry](solid_modes.md#public-cantilever-and-mode-identity--公开悬臂与振型辨识),
+compare local modes 6–8 to synthetic end translation and twist fields.
+Two central three-tap channels leave rank two. Adding the right edge
+gives rank three but saturates the training space. The predicted left z
+is approximately twice center z minus right z, amplifying independent
+noise by 2.236. With all four channels the largest principal angle is
+1.18e−5 rad. Rigid end fields are synthetic and do not validate the model.
+
+二阶实体振型可用原顶点或追加边中点。单点也可换成 direction 和非空
+taps 列表，每项给 node、point_m 与非负 weight，权重和须为一。逐点
+检查坐标，报告每通道最大偏差。满秩留出时 holdout_transfer 按训练
+通道和留出通道顺序提供预测矩阵 H。holdout_noise_gain 为各行二范数，
+假定固定归一化后训练噪声独立且方差为一，不含留出观测噪声。相关训练
+噪声协方差 C 可用 H C Hᵀ 传播。
+
+公开几何配合成端面平动和扭转场，对照本地第 6–8 阶。中心两路三点
+阵列秩为二，加右缘后秩为三但饱和。预测左缘 z 约为两倍中心 z 减
+右缘 z，独立噪声放大 2.236 倍。四通道最大主角 1.18e−5 rad，非实测。

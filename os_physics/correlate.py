@@ -21,26 +21,39 @@ def _vector(value, size, name):
     return a
 
 
-def _project(model, channels, modes, tolerance):
+def _project(model, channels, modes, tolerance, edges=None):
     if not isinstance(channels, dict) or len(channels) < 2:
         raise ValueError("need at least two named channels")
     nodes = np.asarray(model["nodes_m"], float)
+    if edges is not None:
+        nodes = np.vstack((nodes, nodes[np.asarray(edges)].mean(axis=1)))
     n, dim = nodes.shape
     projection = np.zeros((len(channels), n, dim))
     offsets = {}
     for i, (name, item) in enumerate(channels.items()):
         _label(name)
-        j = item["node"]
-        if type(j) is not int or not 0 <= j < n:
-            raise ValueError(f"{name} requires a valid node index")
-        point = _vector(item["point_m"], dim, name)
-        offsets[name] = float(np.linalg.norm(nodes[j] - point))
-        if offsets[name] > tolerance:
-            raise ValueError(f"{name} sensor position differs from model node")
+        if "taps" in item:
+            taps = item["taps"]
+            if set(item) != {"direction", "taps"} or not isinstance(taps, list) or not taps:
+                raise ValueError(f"{name} requires a direction and nonempty taps")
+        else:
+            taps = [dict(node=item["node"], point_m=item["point_m"], weight=1.)]
+        weights = _vector([t["weight"] for t in taps], len(taps), name)
+        if min(weights) < 0 or not np.isclose(weights.sum(), 1., atol=1e-12, rtol=0.):
+            raise ValueError(f"{name} needs nonnegative weights summing to one")
         direction = _vector(item["direction"], dim, name)
         if abs(np.linalg.norm(direction) - 1) > 1e-10:
             raise ValueError(f"{name} needs a unit direction")
-        projection[i, j] = direction
+        offsets[name] = 0.
+        for tap, weight in zip(taps, weights/weights.sum()):
+            j = tap["node"]
+            if type(j) is not int or not 0 <= j < n:
+                raise ValueError(f"{name} requires a valid node index")
+            point = _vector(tap["point_m"], dim, name)
+            offsets[name] = max(offsets[name], float(np.linalg.norm(nodes[j] - point)))
+            if offsets[name] > tolerance:
+                raise ValueError(f"{name} sensor position differs from model node")
+            projection[i, j] += direction*weight
     if np.linalg.matrix_rank(projection.reshape(len(channels), -1)) < 2:
         raise ValueError("need two independent translational channels")
     # Frame's third component is angular, so use only the coordinate dimensions.
@@ -94,8 +107,11 @@ def _compare(group, predicted, measured, channels, freq, cluster):
     result.update(principal_rad=np.arctan2(sin, cos).tolist(),
                   status="saturated" if len(fit) == len(names) else "resolved")
     if held:
-        weights = vt.T @ ((p.T @ b[fit]) / s[:, None])
-        error = a[check] @ weights - b[check]
+        transfer = (a[check] @ vt.T / s) @ p.T
+        error = transfer @ b[fit] - b[check]
+        result["training_channels"] = [list(channels)[i] for i in fit]
+        result["holdout_transfer"] = transfer.tolist()
+        result["holdout_noise_gain"] = dict(zip(held, np.linalg.norm(transfer, axis=1).tolist()))
         result["holdout_error"] = {
             name: dict(zip(held, row.tolist())) for name, row in zip(names, error.T)}
     return result
@@ -119,7 +135,7 @@ def correlate(model, channels, observations, source, frame, min_mac,
     freq = np.asarray(r["frequency_Hz"])
     if not freq.size:
         raise ValueError("request at least one predicted mode")
-    projected, offsets = _project(model, channels, np.asarray(r["mode_shapes"]), tolerance_m)
+    projected, offsets = _project(model, channels, np.asarray(r["mode_shapes"]), tolerance_m, r.get("mid_edges"))
     raw = projected.copy()
     measured = {}
     norms = np.linalg.norm(projected, axis=1)
