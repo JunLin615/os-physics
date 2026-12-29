@@ -179,7 +179,28 @@ def _band_weights(hz, low, high):
     return np.r_[width*a, 0]+np.r_[0, width*b]
 
 
-def _bands(hz, filtered, bands_Hz):
+def _coherence(weights, near, far):
+    """One-sided complex band moment of near times conjugate far, by window."""
+    def norm(x):
+        return np.sqrt(weights @ np.sum(abs(x)**2, axis=-1))
+
+    a, b = norm(near), norm(far)
+    cross = weights @ np.sum(near * far.conj(), axis=-1)
+    # Integrate the difference directly to preserve near-perfect cancellation.
+    difference = norm(near-far)
+    rows = []
+    for x, y, z, d in zip(a, b, cross, difference):
+        c = z/x/y if x and y else None
+        rows.append(dict(near_rms_m=float(x), far_rms_m=float(y),
+                         difference_rms_m=float(d), cross_real_m2=float(z.real),
+                         cross_imag_m2=float(z.imag),
+                         correlation=None if c is None else float(np.clip(c.real, -1., 1.)),
+                         coherence_squared=None if c is None else float(min(1., abs(c)**2)),
+                         phase_rad=float(np.angle(z)) if c is not None and z else None))
+    return rows
+
+
+def _bands(hz, filtered, bands_Hz, near, far):
     bands = np.asarray(bands_Hz, float)
     if (bands.ndim != 2 or bands.shape[1] != 2 or not len(bands)
             or not np.isfinite(bands).all() or np.any(bands[:, 0] >= bands[:, 1])
@@ -195,6 +216,7 @@ def _bands(hz, filtered, bands_Hz):
         inside = moment(low, high)
         below, above = moment(hz[0], low), moment(high, hz[-1])
         rows.append(dict(band_Hz=[float(low), float(high)],
+                         probes=_coherence(_band_weights(hz, low, high), near, far),
                          linear_covariance_rad2=inside.tolist(),
                          below_covariance_rad2=below.tolist(), above_covariance_rad2=above.tolist(),
                          linear_rms_rad=np.sqrt(inside.diagonal()).tolist()))
@@ -226,7 +248,9 @@ def _covariance(windows, baseline, hz, weights, response, coverage, subdivisions
                                     probe_imag_m2_Hz=probes.imag.tolist(),
                                     weights_Hz=weights.tolist()))
     if bands_Hz is not None:
-        result["bands"] = _bands(hz, filtered, bands_Hz)
+        near = filt[:, :, 0, None]*response[:, None, 0, :]
+        far = filt[:, :, 1, None]*response[:, None, 1, :]
+        result["bands"] = _bands(hz, filtered, bands_Hz, near, far)
     if rigid is not None:
         rigid_part = apply_filter(rigid)
         residual = apply_filter(response-rigid)

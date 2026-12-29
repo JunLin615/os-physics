@@ -712,3 +712,36 @@ is treated as measured truth.
 17 点时各自读数为 41.684 和 41.795 µrad，但面片平均复传递的最大
 相位差达 0.274 rad，单看 1086–1094 Hz 差值均方根已有 7.271 µrad。
 两者均为数值参照，未实测。
+
+### Band coherence of shuttered probes / 曝光面片的带限相干
+
+```sh
+python benchmarks/patch_coherence.py --emit | os-physics - --fields bands/0/probes,bands/0/linear_rms_rad
+```
+
+For each requested band, probes follows the exposure windows. After
+footprint averaging and shutter filtering, integrate the one-sided cross
+density near × conjugate(far) to get the complex moment Z in m².
+Let a,b be the two band RMS displacements. correlation is Re(Z)/(ab),
+coherence_squared is |Z/(ab)|² and phase_rad is arg Z. This integrates
+**before** normalization and therefore responds to phase variation
+within a band. A zero RMS makes all three null. Phase is also null at
+zero cross moment and ill determined near zero. difference_rms_m uses
+the integrated squared complex difference to preserve near cancellation.
+Its square equals a²+b²−2 Re(Z).
+
+For the synthetic P2 pair from 1074 to 1106 Hz, simultaneous windows,
+90 µs far delay and a half period at 1090 Hz give coherence squared
+above 0.997 in all three cases. Correlation changes from +0.998 through
++0.843 to −0.998. The angle RMS rises from 40.05 through 41.68 to
+57.63 µrad. High coherence alone does not imply common-mode rejection.
+
+每个请求频带的 probes 按曝光窗排列。面片平均及曝光滤波后，对近端乘
+远端共轭的单边互谱积分，得到复矩 Z，单位 m²。以两侧带内均方根 a、b
+归一化后，实部为相关系数，模平方为带限相干平方，相角为 phase_rad。
+先积分再归一化，频带内相位变化会影响结果。任一侧均方根为零时三者
+均为 null。互谱积分为零时相角也为 null，近零时不可靠。差分先减复响应
+再积分模平方。合成二阶面片在 1074–1106 Hz 内同步、远端晚 90 µs、
+晚半个 1090 Hz 周期的相干平方均超 0.997，但相关系数由 +0.998 经
++0.843 到 −0.998，角度均方根为 40.05、41.68、57.63 µrad。相干高
+不能保证共模抑制。
