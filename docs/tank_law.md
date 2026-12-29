@@ -399,3 +399,44 @@ exclusion. The default width is 1 μs subject to numerical LP tolerance.
 移时差的最大绝对值给出上界。按联合可行性二分，保留可行见证。见证里的
 最大移时与相对时差门槛分开报告。默认区间宽度 1 微秒，受线性规划容差
 限制，未解项不能算作排除。
+
+### Trigger period and reset duration / 触发周期与校零耗时
+
+```sh
+for p in 2000 602365 602366; do
+  python -m benchmarks.tank_windows --skew-s .66 --runs 2 --indices 0 --total-delay-s .8 --wall-delay-s .15 --total-resets 1 5 6 --wall-resets 1 5 6 --jump-w .01 --reset-s .001 --period-ppm "$p"
+done
+```
+
+Each exposure lasts exactly one second. Adjacent starts are one second
+apart plus a fixed reset pause and a variable excess of 0 to p microseconds.
+Nonoverlap permits only longer periods. The two contributions are reported
+as `reset_pauses_s` and `period_excess_s` and both consume the gap budget.
+Omitting p leaves the excess uncapped locally. A shared trigger pauses once
+if either meter resets. Separate triggers pause only on their own resets,
+even with zero allowed skew. Incompatible timing logs raise a configuration
+error before testing power. This model excludes clock errors in gate width.
+
+Synthetic record 0 allows a miss only in the last of these three trials.
+Readings 2 and 3 see no pulse, limiting the middle zero to 0.08 W in
+magnitude. Thus pulse readings 0 and 5 must each shift at least
+1−0.17/0.832 s, and readings 1 and 4 can shift at most 0.16/0.832 s
+towards those pulses. Monotonicity forces the first pulse early and
+the second late. Subtracting the 1 ms pause gives a necessary excess
+of 1−0.33/0.832−0.001 s (602365.38… ppm). The last reset before reading
+6 raises the minimum maximum shift to 0.796673… s. The extreme period
+is a sensitivity check, with no measured oscillator data.
+
+每窗固定一秒，相邻起点间隔为一秒加固定校零暂停和 0 至 p 微秒的可变
+余量。不重叠条件只允许周期延长。暂停和余量均计入总空档，分别见
+`reset_pauses_s` 和 `period_excess_s`，未指定 p 则不单独限制每步余量。
+共用触发时任一表校零均暂停一次。独立触发只在本表校零时暂停，即使
+相对时差上限为零也如此。与计时限制矛盾的日志会先报配置错误。
+未考虑曝光宽度受钟速影响。
+
+合成记录 0 仅最后一档允许漏检。总表读数 2、3 无脉冲，中间零偏绝对值
+至多 0.08 W，故 0、5 各需移时至少 1−0.17/0.832 秒，1、4 向这两个
+脉冲最多移动 0.16/0.832 秒。移时非递减要求前一脉冲提前、后一脉冲
+推迟。扣除 1 毫秒暂停，周期余量至少 1−0.33/0.832−0.001 秒。
+读数 6 前再次暂停，最小最大移时增至 0.796673… 秒。极端周期仅用于
+敏感性分析，无实测钟速数据。

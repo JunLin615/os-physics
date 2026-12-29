@@ -18,29 +18,38 @@ def _epochs(resets, n):
     return np.searchsorted(starts, np.arange(n), side="right")-1
 
 
-def witness(values, delay_s, bias_W, radius, gap_s=2., *, resets=(), jump_W=None):
+def witness(values, delay_s, bias_W, radius, gap_s=2., *, resets=(), jump_W=None,
+            period_ppm=None, reset_s=0.):
     """Reset zero before selected readings, preserving one ordered clock."""
     result = common_clock({"meter": values}, delay_s, bias_W, radius, gap_s,
-                          resets={"meter": list(resets)}, jump_W=jump_W)
+                          resets={"meter": list(resets)}, jump_W=jump_W,
+                          period_ppm=period_ppm, reset_s=reset_s)
     return None if result is None else result["meter"]
 
 
-def common_clock(histories, delay_s, bias_W, radius, gap_s, *, resets, jump_W):
+def common_clock(histories, delay_s, bias_W, radius, gap_s, *, resets, jump_W,
+                 period_ppm=None, reset_s=0.):
     """Minimize one continuous clock's maximum shift with separate meter zeros."""
-    return _joint(histories, [delay_s], bias_W, radius, gap_s, resets, jump_W, None)
+    return _joint(histories, [delay_s], bias_W, radius, gap_s, resets, jump_W, None,
+                  period_ppm, reset_s)
 
 
-def paired_clock(histories, delays_s, bias_W, radius, gap_s, *, resets, jump_W, skew_s):
+def paired_clock(histories, delays_s, bias_W, radius, gap_s, *, resets, jump_W, skew_s,
+                 period_ppm=None, reset_s=0.):
     """Bound each pair of starts while minimizing the largest absolute shift."""
     if len(histories) != 2 or set(delays_s) != set(histories):
         raise ValueError("need two histories with matching delay bounds")
     if not 0 <= skew_s < np.inf:
         raise ValueError("need a finite nonnegative relative clock bound")
     return _joint(histories, [delays_s[key] for key in histories], bias_W, radius,
-                  gap_s, resets, jump_W, skew_s)
+                  gap_s, resets, jump_W, skew_s, period_ppm, reset_s)
 
 
-def _joint(histories, delays, bias_W, radius, gap_s, resets, jump_W, skew_s):
+def _joint(histories, delays, bias_W, radius, gap_s, resets, jump_W, skew_s, period_ppm, reset_s):
+    if period_ppm is not None and not 0 <= period_ppm < np.inf:
+        raise ValueError("need a finite nonnegative period excess")
+    if not 0 <= reset_s < np.inf:
+        raise ValueError("need a finite nonnegative reset duration")
     if not 0 <= gap_s < np.inf:
         raise ValueError("need a finite nonnegative total gap")
     for delay in delays:
@@ -64,14 +73,31 @@ def _joint(histories, delays, bias_W, radius, gap_s, resets, jump_W, skew_s):
     count = indicators.shape[1]
     nominal = np.concatenate([d[1:-1] for d in data.values()])
     width = n*len(delays)
-    order = -np.diff(np.eye(n), axis=0)
-    order = np.vstack((order, -order.sum(axis=0)))
-    order = block_diag(*([order]*len(delays)))
-    limits = np.r_[radius-nominal, radius+nominal, np.tile(np.r_[np.zeros(n-1), gap_s], len(delays))]
+    # A common trigger pauses once if either meter resets. Window widths
+    # stay at one second. The oscillator affects only the start cadence.
+    pauses = np.array([np.diff(epoch) for epoch in epochs.values()])*reset_s
+    if skew_s is None:
+        pauses = pauses.max(axis=0, keepdims=True)
+    increments = block_diag(*([np.diff(np.eye(n), axis=0)]*len(delays)))
+    span = block_diag(*([np.eye(n)[-1]-np.eye(n)[0]]*len(delays)))
+    order = np.vstack((-increments, span))
+    limits = np.r_[radius-nominal, radius+nominal, -pauses.ravel(), np.full(len(delays), gap_s)]
+    if period_ppm is not None:
+        order = np.vstack((order, increments))
+        limits = np.r_[limits, pauses.ravel()+period_ppm*1e-6]
     if skew_s is not None:
         diff = np.hstack((np.eye(n), -np.eye(n)))
         order = np.vstack((order, diff, -diff))
         limits = np.r_[limits, np.full(2*n, skew_s)]
+    if np.any(pauses):
+        # Reject inconsistent acquisition logs even if power were identically zero.
+        schedule = linprog(np.zeros(width), order, limits[2*len(nominal):],
+                           bounds=[(-d, d) for d in delays for _ in range(n)],
+                           options={"primal_feasibility_tolerance": 1e-10})
+        if schedule.status == 2:
+            raise ValueError("reset pauses incompatible with timing limits")
+        if not schedule.success:
+            raise RuntimeError(schedule.message)
     order = np.pad(order, ((0,0),(0,count)))
     if count > len(data) and jump_W is not None:
         changes = np.pad(block_diag(*jumps), ((0,0),(width,0)))
@@ -104,7 +130,9 @@ def _joint(histories, delays, bias_W, radius, gap_s, resets, jump_W, skew_s):
             raise RuntimeError(result.message)
         times = result.x[:width].reshape(len(delays), n)
         zeros, bound = result.x[width:-1], result.x[-1]
-        if (np.any(np.diff(times, axis=1) < -1e-9) or np.max(abs(times)) > bound+1e-9
+        excess = np.diff(times, axis=1)-pauses
+        if (np.any(excess < -1e-9) or np.max(abs(times)) > bound+1e-9
+                or (period_ppm is not None and np.any(excess > period_ppm*1e-6+1e-9))
                 or np.any(times[:,-1]-times[:,0] > gap_s+1e-9)
                 or np.any(np.max(abs(times), axis=1) > np.array(delays)+1e-9)
                 or np.max(abs(zeros)) > bias_W+1e-9):
@@ -126,6 +154,10 @@ def _joint(histories, delays, bias_W, radius, gap_s, resets, jump_W, skew_s):
                        else dict(resets=list(resets[key]), zeros_W=z.tolist()))
             rows[key] = dict(shifts_s=shifts.tolist(), **offsets,
                              averages_W=mean.tolist(), required_s=float(bound))
+            if period_ppm is not None or reset_s:
+                row = j if skew_s is not None else 0
+                rows[key]["reset_pauses_s"] = pauses[row].tolist()
+                rows[key]["period_excess_s"] = excess[row].tolist()
         if bound < minimum:
             best, minimum = rows, bound
         if bound == 0.:
@@ -135,9 +167,11 @@ def _joint(histories, delays, bias_W, radius, gap_s, resets, jump_W, skew_s):
 
 def study(delay_s=1., bias_W=.1, noise_W=.02, tolerance_W=.06, gap_s=2., runs=1,
           *, total_resets=(), wall_resets=(), jump_W=None, indices=None,
-          total_delay_s=None, wall_delay_s=None, shared_clock=False, skew_s=None):
+          total_delay_s=None, wall_delay_s=None, shared_clock=False, skew_s=None,
+          period_ppm=None, reset_s=0.):
     radius = _validate(delay_s, bias_W, noise_W, tolerance_W)
-    settings = {}
+    cadence = dict(period_ppm=period_ppm, reset_s=reset_s)
+    settings = cadence.copy() if period_ppm is not None or reset_s else {}
     clocks = dict(total=delay_s, wall=delay_s)
     for meter, limit in (("total", total_delay_s), ("wall", wall_delay_s)):
         if limit is not None:
@@ -157,21 +191,26 @@ def study(delay_s=1., bias_W=.1, noise_W=.02, tolerance_W=.06, gap_s=2., runs=1,
     resets = dict(total=list(total_resets), wall=list(wall_resets))
     for meter, cuts in resets.items():
         _epochs(cuts, len(records[0][meter+"_delta_W"]))
+        # Independent power checks can stop at the first exclusion, so
+        # validate both pause budgets before either signal is tested.
+        if (not shared_clock and skew_s is None
+                and len(cuts)*reset_s > min(gap_s, 2*clocks[meter])+1e-10):
+            raise ValueError("reset pauses incompatible with timing limits")
     missed, unresolved = [], []
     for i, record in zip(range(len(records)) if indices is None else indices, records):
         try:
             histories = {key: record[key+"_delta_W"] for key in clocks}
             if shared_clock:
                 pair = common_clock(histories, min(clocks.values()), bias_W, radius, gap_s,
-                                    resets=resets, jump_W=jump_W)
+                                    resets=resets, jump_W=jump_W, **cadence)
             elif skew_s is not None:
                 pair = paired_clock(histories, clocks, bias_W, radius, gap_s,
-                                    resets=resets, jump_W=jump_W, skew_s=skew_s)
+                                    resets=resets, jump_W=jump_W, skew_s=skew_s, **cadence)
             else:
                 pair = {}
                 for key, values in histories.items():
                     data = witness(values, clocks[key], bias_W, radius, gap_s,
-                                   resets=resets[key], jump_W=jump_W)
+                                   resets=resets[key], jump_W=jump_W, **cadence)
                     if data is None:
                         pair = None
                         break
@@ -198,6 +237,8 @@ if __name__ == "__main__":
     for key, value in (("gap-s", 2.), ("delay-s", 1.), ("bias-W", .1), ("noise-W", .02), ("tolerance-W", .06)):
         parser.add_argument("--"+key, type=float, default=value)
     parser.add_argument("--runs", type=int, choices=(1,2), default=1)
+    parser.add_argument("--period-ppm", type=float, help="maximum extra trigger period per second, excluding reset")
+    parser.add_argument("--reset-s", type=float, default=0., help="fixed pause before each reset reading")
     parser.add_argument("--shared-clock", action="store_true")
     parser.add_argument("--skew-s", type=float, help="bound absolute difference of paired starts")
     parser.add_argument("--indices", nargs="+", type=int, help="evaluate only these scenario IDs")
