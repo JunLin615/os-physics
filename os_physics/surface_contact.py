@@ -235,13 +235,16 @@ def _expansion(structure, records, size):
 
 
 def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterations=50,
-          tolerance_K=1e-7, max_coupling=80, relaxation=0.5, friction_heat_to_faces=None):
+          tolerance_K=1e-7, max_coupling=80, relaxation=0.5, friction_heat_to_faces=None,
+          report_fill=False):
     """Ordered quasi-static platen translations and loads, steady or transient heat feedback."""
     if not patches or not steps or structure.get("order", 1) != 1:
         raise ValueError("provide patches and steps on a first-order solid")
     if (any(type(v) is not int or v < 1 for v in [max_iterations, max_coupling])
             or not 0 < relaxation <= 1 or min(tolerance_K, tolerance_N) <= 0):
         raise ValueError("positive tolerances and iteration budgets, relaxation in (0,1] required")
+    if type(report_fill) is not bool:
+        raise ValueError("report_fill requires a boolean")
     x, K, base, free, records, _ = solid._assemble(**structure)
     if len(free):
         _sparse.factor(K[free][:, free], "constrain each body even with all patches open")
@@ -292,6 +295,7 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
         trace = []
         heat = {}
         iterations = []
+        fill = []
         for _ in range(max_coupling):
             force = base + loads.ravel()
             if thermal is not None:
@@ -314,7 +318,14 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
                     raise RuntimeError(failure)
                 J = K + B.T @ _sparse.matrix(ids, area[:, None, None]*law[2], B.shape[0]) @ B
                 try:
-                    increment = splu(J[free][:, free].tocsc()).solve(-reaction[free])
+                    tangent = J[free][:, free].tocsc()
+                    factor = splu(tangent)
+                    increment = factor.solve(-reaction[free])
+                    if report_fill:
+                        # Explicit factors exclude unused slots in internal SuperLU storage.
+                        fill.append(dict(tangent_nnz=int(tangent.nnz), lower_nnz=int(factor.L.nnz),
+                                         upper_nnz=int(factor.U.nnz)))
+                    del factor, tangent
                 except RuntimeError as exc:
                     raise RuntimeError(failure) from exc
                 for backtrack in range(24):
@@ -366,5 +377,7 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
                             resultants=totals, pressure_Pa=pressure.tolist(), shear_Pa=shear.tolist(),
                             force_N=nodal.tolist(), state=state.tolist(), anchor_m=anchors.tolist(),
                             effective_gap_m=opening.tolist(), iterations=iterations, **heat))
+        if report_fill:
+            history[-1]["newton_fill"] = fill
     return dict(frame=structure["frame"], patch_index=index.tolist(), weight_m2=area.tolist(),
                 normal=normals.tolist(), history=history, sample_m=positions.tolist(), overlap=reports, **timing)

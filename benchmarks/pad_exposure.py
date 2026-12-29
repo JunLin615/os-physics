@@ -33,6 +33,14 @@ def exposure(samples):
     return float((values[1:]+values[:-1]).mean()/2)
 
 
+def fill_summary(history):
+    entries = [step for h in history for step in h["newton_fill"]]
+    sizes = [entry["lower_nnz"] + entry["upper_nnz"] for entry in entries]
+    return dict(peak_lu_nnz=max(sizes, default=0), cumulative_lu_nnz=sum(sizes),
+                max_fill_ratio=max((size / entry["tangent_nnz"]
+                                    for size, entry in zip(sizes, entries)), default=None))
+
+
 def compare(model):
     result = solve(model)
     history = result["history"]
@@ -81,7 +89,8 @@ def compare(model):
                     marks.add((a+b)/2)
                 if "slip" in (line[a], line[b]):
                     band.add((a+b)/2)
-    return dict(**model["metadata"], exposure_rad=mean, alternate_samples_rad=decimated,
+    cost = fill_summary(history) if model.get("report_fill") else {}
+    return dict(**model["metadata"], **cost, exposure_rad=mean, alternate_samples_rad=decimated,
                 planes=sensor, front_m=sorted(marks), slip_band_m=sorted(band),
                 dofs=history[n]["structure"]["dofs"],
                 end_rad=angles[n],
@@ -97,17 +106,23 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--emit", choices=["inner","outer"])
     parser.add_argument("--study", action="store_true", help="refine contact and thickness separately")
+    parser.add_argument("--fill", action="store_true", help="count explicit Newton factor entries")
     parser.add_argument("--n", type=int, default=2)
     parser.add_argument("--count", type=int, default=8)
     parser.add_argument("--layers", type=int)
     parser.add_argument("--extra-x-m", nargs="*", type=float, default=[])
     args = parser.parse_args()
+    def model(*values, **settings):
+        case = pulse(*values, **settings)
+        if args.fill:
+            case["report_fill"] = True
+        return case
     if args.emit:
-        print(json.dumps(pulse(args.emit, args.n, args.count, layers=args.layers,
+        print(json.dumps(model(args.emit, args.n, args.count, layers=args.layers,
                                extra_x_m=args.extra_x_m)))
     elif args.study:
         for pad in ("inner", "outer"):
-            base = compare(pulse(pad, args.n, args.count))
+            base = compare(model(pad, args.n, args.count))
             print(json.dumps(dict(base, study="base")), flush=True)
             for label, options in (("thickness", dict(layers=2*args.n)),
                                    ("front", dict(extra_x_m=base["front_m"])),
@@ -116,9 +131,9 @@ if __name__ == "__main__":
                     continue
                 if options.get("extra_x_m") == []:
                     continue
-                print(json.dumps(dict(compare(pulse(pad, args.n, args.count, **options)),
+                print(json.dumps(dict(compare(model(pad, args.n, args.count, **options)),
                                       study=label), allow_nan=False), flush=True)
     else:
         for n, count in ((1,8),(1,16),(2,8),(2,16),(2,32),(3,16),(4,16)):
             for pad in ("inner","outer"):
-                print(json.dumps(compare(pulse(pad,n,count)), allow_nan=False), flush=True)
+                print(json.dumps(compare(model(pad,n,count)), allow_nan=False), flush=True)
