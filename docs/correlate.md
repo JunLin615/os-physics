@@ -420,3 +420,27 @@ noise and omitted modes. They do not estimate parameter probabilities.
 通道最坏位移误差（m），最坏方向可不同。二阶悬臂面片合成例频率高
 1% 时，两中心通道初态误差增益 30.20，四端部通道 0.376。秩不足返回
 空值。仅指定情形内的目标模态，不合并随机噪声和漏模，未赋予概率。
+
+### Known single-channel loss / 已知单通道失效
+
+`python benchmarks/layout_loss.py --emit | os-physics --analysis modal_design - --fields redundancy/best`
+
+Optional redundancy enumerates count-element subsets of candidates.
+max_layouts limits the number of intact combinations. Each unique reduced
+set is evaluated once with its own training covariance. Require positive
+definite training covariance for all sets. Only layouts retaining full
+rank intact and after any one known channel loss compete. Minimize the
+largest initial-state noise standard deviation over these cases, keeping
+the first exact tie in candidate order. best is null when none qualify.
+leakage_gain and optional scenario bias are diagnostics outside this
+objective. No candidate readings are needed beyond those used by named
+layouts. This does not detect faulty readings or cover multiple losses.
+
+redundancy 从 candidates 中选 count 个通道，max_layouts 限制完整组合数。
+每个不同的失效后子集只评价一次，须有正定训练协方差。只保留完整及
+任一已知单路缺失时都满秩的组合，按最坏初态噪声标准差最小选择，
+完全并列时取候选顺序中首个，无可行解则 best 为空。仅命名拟合需要
+相应读数。未处理失效检测和多路同时失效。合成二阶悬臂 8 选 4 共
+70 种布置，含删路共计算 126 个不同集合。选出 y、right、left、mid_y。
+失去 left 后最坏标准差约 1.15 nm √kg。失去 right 时漏模增益达 23.84，
+应另行核查，优化目标未计漏模及参数偏差。

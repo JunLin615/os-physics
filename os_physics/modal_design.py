@@ -1,4 +1,7 @@
 """Compare displacement arrays for a mass-normalized mode cluster."""
+from itertools import combinations
+from math import comb
+
 import numpy as np
 from scipy.linalg import solve_triangular
 
@@ -152,9 +155,47 @@ def _bias(changes, channels, time, projection, observed, estimator):
     return result
 
 
+def _redundancy(evaluate, channels, *, candidates, count, max_layouts):
+    """Minimize worst initial-state noise before and after any one sensor loss."""
+    if (not isinstance(candidates, list) or not set(candidates) <= channels.keys()
+            or len(candidates) != len(set(candidates)) or type(count) is not int
+            or not 2 <= count <= len(candidates)):
+        raise ValueError("use distinct candidate channels and count between 2 and their number")
+    total = comb(len(candidates), count)
+    if type(max_layouts) is not int or total > max_layouts:
+        raise ValueError(f"redundancy needs max_layouts of at least {total}")
+    cache = {}
+
+    def score(group):
+        if group not in cache:
+            row = evaluate(list(group), False)
+            cache[group] = {key: row[key] for key in
+                            ("rank", "worst_noise_std_m_sqrt_kg", "leakage_gain")}
+            if row.get("parameter_bias"):
+                cache[group]["initial_bias_gain"] = {
+                    label: value["initial_bias_gain"] for label, value in row["parameter_bias"].items()}
+        return cache[group]
+
+    best = None
+    feasible = 0
+    for group in combinations(candidates, count):
+        intact = score(group)
+        lost = {name: score(group[:i]+group[i+1:]) for i, name in enumerate(group)}
+        scores = [intact, *lost.values()]
+        if any(row["worst_noise_std_m_sqrt_kg"] is None for row in scores):
+            continue
+        feasible += 1
+        worst = max(row["worst_noise_std_m_sqrt_kg"] for row in scores)
+        if best is None or worst < best["worst_noise_std_m_sqrt_kg"]:
+            best = dict(channels=list(group), intact=intact, lost=lost,
+                        worst_noise_std_m_sqrt_kg=worst)
+    return dict(layouts=total, full_rank_after_any_loss=feasible,
+                distinct_evaluations=len(cache), best=best)
+
+
 def solve(*, model, channels, layouts, target, cluster_Hz, rank_rtol, tolerance_m,
           noise_m2, source, frame, ringdown=None, readings_m=None, sensor_logs=None,
-          window_correlation=None, fit_baseline=None, parameter_cases=None):
+          window_correlation=None, fit_baseline=None, parameter_cases=None, redundancy=None):
     """Quantify training noise and unresolved-mode leakage without fitting observed shapes."""
     if model["kind"] != "solid_modes" or _label(frame) != model["frame"]:
         raise ValueError("use solid_modes and transform sensors to its frame")
@@ -227,15 +268,14 @@ def solve(*, model, channels, layouts, target, cluster_Hz, rank_rtol, tolerance_
         readings_m = {name: _vector(values, len(time), name) for name, values in readings_m.items()}
     width = time.shape[-1]
     columns = width*len(target)
-    rows = {}
-    for name, sensors in layouts.items():
-        _label(name)
+
+    def evaluate(sensors, reconstruct):
         if (not isinstance(sensors, list) or not sensors or len(set(sensors)) != len(sensors)
                 or not set(sensors).issubset(channels)):
             raise ValueError("each layout needs distinct known sensors")
         ids = [list(channels).index(s) for s in sensors]
-        if readings_m is not None and not set(sensors) <= readings_m.keys():
-            raise ValueError(f"provide readings_m for every sensor of layout {name}")
+        if reconstruct and readings_m is not None and not set(sensors) <= readings_m.keys():
+            raise ValueError("provide readings_m for every sensor of each layout")
         lower, noise = _channel_noise(noise_m2, channels, ids)
         observed = np.linalg.solve(lower, projected[:, ids].T)
         design = observed[None, :, :, None] * white_time[:, None]
@@ -264,12 +304,16 @@ def solve(*, model, channels, layouts, target, cluster_Hz, rank_rtol, tolerance_
             row["parameter_bias"] = (_bias(changes, channels, time[:, target], projected[target],
                                             observed[:, target], (vt.T/gains) @ u.T)
                                      if rank == columns else None)
-        if readings_m is not None:
+        if reconstruct and readings_m is not None:
             row["fit"] = (_reconstruct(channels, readings_m, ids, lower, noise, time[:, target],
                                        projected[target], train, u, vt.T/gains, extra.get("sensor_logs", {}),
                                        temporal, baseline)
                           if rank == columns else None)
-        rows[name] = row
+        return row
+
+    rows = {_label(name): evaluate(sensors, True) for name, sensors in layouts.items()}
+    if redundancy is not None:
+        extra["redundancy"] = _redundancy(evaluate, channels, **redundancy)
     return dict(source=source, model_source=model["metadata"]["source"], frame=frame,
                 frequency_Hz=hz.tolist(), target=target, other=other.tolist(), offsets_m=offsets,
                 coordinates=["position", "velocity_over_omega"][:width], ringdown=ringdown,

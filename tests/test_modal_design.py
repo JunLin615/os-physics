@@ -181,3 +181,26 @@ class ModalDesign(unittest.TestCase):
         data["parameter_cases"]["trial"]["frequency_scale"] = 0
         with self.assertRaisesRegex(ValueError, "frequency_scale"):
             run(data, "modal_design")
+
+    def test_redundant_array_by_geometry(self):
+        # Three planar directions plus an axial sensor. Every retained pair
+        # must span the shear plane. The weakest pair subtends 45 degrees.
+        channels = self.data["channels"]
+        channels["sum"] = channels.pop("xz")
+        channels["sum"]["direction"] = (np.array([1., 1., 0.])/np.sqrt(2)).tolist()
+        self.data["noise_m2"]["channels"] = list(channels)
+        self.data["layouts"] = dict(pair=["x", "y"])
+        search = dict(candidates=list(channels), count=3, max_layouts=4)
+        result = run(dict(self.data, redundancy=search), "modal_design")["redundancy"]
+        self.assertEqual(result["layouts"], 4)
+        self.assertEqual(result["distinct_evaluations"], 10)
+        self.assertEqual(result["full_rank_after_any_loss"], 1)
+        best = result["best"]
+        self.assertEqual(best["channels"], ["x", "y", "sum"])
+        self.assertAlmostEqual(best["worst_noise_std_m_sqrt_kg"], np.sqrt(20/(1-1/np.sqrt(2))))
+        self.assertAlmostEqual(best["lost"]["sum"]["worst_noise_std_m_sqrt_kg"], np.sqrt(20))
+        search.update(count=2, max_layouts=6)
+        self.assertIsNone(run(dict(self.data, redundancy=search), "modal_design")["redundancy"]["best"])
+        for change in (dict(max_layouts=5), dict(count=1), dict(candidates=["x", "x"])):
+            with self.assertRaises(ValueError):
+                run(dict(self.data, redundancy=dict(search, **change)), "modal_design")
