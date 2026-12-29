@@ -111,6 +111,30 @@ def _reconstruct(channels, readings, ids, lower, noise, time, projection, train,
     return fit
 
 
+def _sampled_history(hz, windows, damping, samples):
+    """Mean of the interpolated point samples on each exact exposure."""
+    t = np.asarray(samples, float)
+    if (t.ndim != 1 or len(t) < 2 or not np.isfinite(t).all() or np.any(np.diff(t) <= 0)
+            or t[0] < 0 or t[0] > windows[0][0] or t[-1] < windows[-1][1]):
+        raise ValueError("use increasing nonnegative sample_times_s covering all windows")
+    beta = np.sqrt(1-damping**2)
+    pole = 2*np.pi*hz*(-damping+1j*beta)
+    averages = []
+    for a, b in windows:
+        first = np.searchsorted(t, a, side="right")-1
+        last = np.searchsorted(t, b)
+        knots = t[first:last+1]
+        values = np.exp(knots[:, None]*pole)
+        left = np.maximum(knots[:-1], a)
+        right = np.minimum(knots[1:], b)
+        fraction = ((left-knots[:-1])+(right-knots[:-1]))/(2*np.diff(knots))
+        mean = values[:-1] + fraction[:, None]*np.diff(values, axis=0)
+        averages.append((right-left) @ mean/(b-a))
+    integral = np.asarray(averages)
+    velocity = integral.imag/beta
+    return np.stack((integral.real+damping*velocity, velocity), axis=-1)
+
+
 def _changes(cases, ringdown, hz, time, temporal, baseline):
     if cases is None:
         return {}
@@ -119,7 +143,7 @@ def _changes(cases, ringdown, hz, time, temporal, baseline):
     changes = {}
     for label, params in cases.items():
         _label(label)
-        if not isinstance(params, dict) or set(params) != {"frequency_scale", "damping_ratio"}:
+        if not isinstance(params, dict) or set(params)-{"sample_times_s"} != {"frequency_scale", "damping_ratio"}:
             raise ValueError("parameter_cases need frequency_scale and damping_ratio")
         scale = params["frequency_scale"]
         if type(scale) not in (float, int) or not 0 < scale < np.inf:
@@ -129,8 +153,15 @@ def _changes(cases, ringdown, hz, time, temporal, baseline):
         changed[:, :, 1] /= scale
         delta = changed-time
         weighted = delta
+        if "sample_times_s" in params:
+            measured = _sampled_history(hz*scale, ringdown["windows_s"], params["damping_ratio"],
+                                        params["sample_times_s"])
+            measured[:, :, 1] /= scale
+            # Compare predicted motion with true continuous averages even
+            # when the estimator receives interpolated sample averages.
+            weighted = measured-time
         if temporal is not None:
-            raw = solve_triangular(temporal, delta.reshape(len(time), -1), lower=True)
+            raw = solve_triangular(temporal, weighted.reshape(len(time), -1), lower=True)
             weighted = raw.reshape(delta.shape)
         if baseline is not None:
             weighted = _remove_baseline(weighted, baseline[0])

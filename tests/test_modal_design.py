@@ -251,3 +251,38 @@ class ModalDesign(unittest.TestCase):
             (data if key == "omitted_ratio" else search)[key] = -1
             with self.assertRaisesRegex(ValueError, key):
                 run(data, "modal_design")
+
+    def test_sampling_against_csv_refits(self):
+        from scipy.linalg import expm
+        from benchmarks.sensor_reconstruction import study
+        data = study()
+        data.pop("readings_m")
+        times = [0., .003, .014, .022, .039, .055, .067, .077]
+        windows = data["ringdown"]["windows_s"]
+        n = np.arange(len(windows))
+        data["window_correlation"] = (.6**abs(n[:, None]-n)).tolist()
+        data["fit_baseline"] = "constant"
+        case = dict(frequency_scale=1.03, damping_ratio=.05, sample_times_s=times)
+        data["parameter_cases"] = dict(sampled=case)
+        design = run(data, "modal_design")["layouts"]["pair"]["parameter_bias"]["sampled"]
+        w = np.sqrt(4000)
+        a = w*np.array([[0., 1.], [-1.03**2, -.1*1.03]])
+        response = np.array([expm(a*t)[0] for t in times])
+        actual = np.array([np.linalg.solve(a, expm(a*t)-expm(a*s))[0]/(t-s)
+                           for s, t in windows])
+        errors = []
+        for column in response.T:
+            logs = {}
+            for key, values in (("x", column), ("y", np.zeros_like(column))):
+                logs[key] = dict(source="synthetic", raw_unit="m", time_column="t",
+                                 value_column="x", seconds_per_tick=1., m_per_unit=1.,
+                                 zero_raw=0., clock_offset_s=0.,
+                                 csv_text="t,x\n"+"\n".join(f"{t},{x}" for t, x in zip(times, values)))
+            fit = run(dict(data, sensor_logs=logs), "modal_design")["layouts"]["pair"]["fit"]
+            errors.append(fit["channels"]["x"]["predicted_m"])
+        expected = np.linalg.norm(np.array(errors).T-actual, axis=1).max()/np.sqrt(20)
+        self.assertAlmostEqual(design["peak_error_per_sqrt_kg"]["x"], expected)
+        for grid in ([], times[:-1], times[1:], [-.1]+times, [0.]+times):
+            case["sample_times_s"] = grid
+            with self.assertRaisesRegex(ValueError, "sample_times_s"):
+                run(data, "modal_design")
