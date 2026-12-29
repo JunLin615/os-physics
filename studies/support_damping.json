@@ -1,0 +1,267 @@
+{
+  "source": "Synthetic analytical axial oscillators, assigned independent 10 micrometre standard deviations per quadrature",
+  "initial": {
+    "a": 0.7,
+    "b": 0.0007
+  },
+  "experiments": [
+    {
+      "name": "k1000",
+      "model": {
+        "kind": "dynamic",
+        "metadata": {
+          "source": "synthetic spring and axial oscillator",
+          "frame": "bench"
+        },
+        "nodes_m": [
+          [
+            0,
+            0
+          ],
+          [
+            1,
+            0
+          ]
+        ],
+        "elements": [
+          {
+            "nodes": [
+              0,
+              1
+            ],
+            "E_Pa": 1000000,
+            "area_m2": 0.001,
+            "I_m4": 1e-07,
+            "rho_kg_m3": 3000
+          }
+        ],
+        "anchors": {
+          "base": {
+            "point_m": [
+              0,
+              0
+            ],
+            "tolerance_m": 1e-06,
+            "fixed_axes": [
+              0,
+              1,
+              2
+            ]
+          },
+          "tip": {
+            "point_m": [
+              1,
+              0
+            ],
+            "tolerance_m": 1e-06,
+            "fixed_axes": [
+              1,
+              2
+            ],
+            "spring": [
+              0,
+              0,
+              0
+            ]
+          }
+        },
+        "frequency_Hz": [
+          4.7746482927568605
+        ],
+        "base_m_s2": [
+          1,
+          0
+        ]
+      },
+      "bindings": {
+        "mass_damping_per_s": "a",
+        "stiffness_damping_s": "b"
+      },
+      "observations": [
+        {
+          "path": "relative_real_m_rad/0/1/0",
+          "value": -0.011029411764705883,
+          "sigma": 1e-05
+        },
+        {
+          "path": "relative_imag_m_rad/0/1/0",
+          "value": 0.0066176470588235285,
+          "sigma": 1e-05
+        }
+      ],
+      "holdout": false
+    },
+    {
+      "name": "k4000",
+      "model": {
+        "kind": "dynamic",
+        "metadata": {
+          "source": "synthetic spring and axial oscillator",
+          "frame": "bench"
+        },
+        "nodes_m": [
+          [
+            0,
+            0
+          ],
+          [
+            1,
+            0
+          ]
+        ],
+        "elements": [
+          {
+            "nodes": [
+              0,
+              1
+            ],
+            "E_Pa": 1000000,
+            "area_m2": 0.001,
+            "I_m4": 1e-07,
+            "rho_kg_m3": 3000
+          }
+        ],
+        "anchors": {
+          "base": {
+            "point_m": [
+              0,
+              0
+            ],
+            "tolerance_m": 1e-06,
+            "fixed_axes": [
+              0,
+              1,
+              2
+            ]
+          },
+          "tip": {
+            "point_m": [
+              1,
+              0
+            ],
+            "tolerance_m": 1e-06,
+            "fixed_axes": [
+              1,
+              2
+            ],
+            "spring": [
+              3000,
+              0,
+              0
+            ]
+          }
+        },
+        "frequency_Hz": [
+          9.549296585513721
+        ],
+        "base_m_s2": [
+          1,
+          0
+        ]
+      },
+      "bindings": {
+        "mass_damping_per_s": "a",
+        "stiffness_damping_s": "b"
+      },
+      "observations": [
+        {
+          "path": "relative_real_m_rad/0/1/0",
+          "value": -0.0024,
+          "sigma": 1e-05
+        },
+        {
+          "path": "relative_imag_m_rad/0/1/0",
+          "value": 0.0018,
+          "sigma": 1e-05
+        }
+      ],
+      "holdout": false
+    },
+    {
+      "name": "k2000",
+      "model": {
+        "kind": "dynamic",
+        "metadata": {
+          "source": "synthetic spring and axial oscillator",
+          "frame": "bench"
+        },
+        "nodes_m": [
+          [
+            0,
+            0
+          ],
+          [
+            1,
+            0
+          ]
+        ],
+        "elements": [
+          {
+            "nodes": [
+              0,
+              1
+            ],
+            "E_Pa": 1000000,
+            "area_m2": 0.001,
+            "I_m4": 1e-07,
+            "rho_kg_m3": 3000
+          }
+        ],
+        "anchors": {
+          "base": {
+            "point_m": [
+              0,
+              0
+            ],
+            "tolerance_m": 1e-06,
+            "fixed_axes": [
+              0,
+              1,
+              2
+            ]
+          },
+          "tip": {
+            "point_m": [
+              1,
+              0
+            ],
+            "tolerance_m": 1e-06,
+            "fixed_axes": [
+              1,
+              2
+            ],
+            "spring": [
+              1000,
+              0,
+              0
+            ]
+          }
+        },
+        "frequency_Hz": [
+          7.16197243913529
+        ],
+        "base_m_s2": [
+          1,
+          0
+        ]
+      },
+      "bindings": {
+        "mass_damping_per_s": "a",
+        "stiffness_damping_s": "b"
+      },
+      "observations": [
+        {
+          "path": "relative_real_m_rad/0/1/0",
+          "value": 0.0019893899204244036,
+          "sigma": 1e-05
+        },
+        {
+          "path": "relative_imag_m_rad/0/1/0",
+          "value": 0.010742705570291777,
+          "sigma": 1e-05
+        }
+      ],
+      "holdout": true
+    }
+  ]
+}

@@ -1,0 +1,126 @@
+{
+  "source": "Synthetic steady heat balance, assigned independent 0.05 K standard deviations",
+  "initial": {
+    "left": 1,
+    "right": 1
+  },
+  "experiments": [
+    {
+      "name": "uniform",
+      "model": {
+        "kind": "thermal",
+        "power_W": [
+          9,
+          0,
+          0
+        ],
+        "fixed_K": {
+          "1": 300,
+          "2": 300
+        },
+        "links": [
+          [
+            0,
+            1,
+            1
+          ],
+          [
+            0,
+            2,
+            1
+          ]
+        ]
+      },
+      "bindings": {
+        "links/0/2": "left",
+        "links/1/2": "right"
+      },
+      "observations": [
+        {
+          "path": "temperature_K/0",
+          "value": 303,
+          "sigma": 0.05
+        }
+      ],
+      "holdout": false
+    },
+    {
+      "name": "warm right",
+      "model": {
+        "kind": "thermal",
+        "power_W": [
+          9,
+          0,
+          0
+        ],
+        "fixed_K": {
+          "1": 300,
+          "2": 306
+        },
+        "links": [
+          [
+            0,
+            1,
+            1
+          ],
+          [
+            0,
+            2,
+            1
+          ]
+        ]
+      },
+      "bindings": {
+        "links/0/2": "left",
+        "links/1/2": "right"
+      },
+      "observations": [
+        {
+          "path": "temperature_K/0",
+          "value": 305,
+          "sigma": 0.05
+        }
+      ],
+      "holdout": false
+    },
+    {
+      "name": "warm left",
+      "model": {
+        "kind": "thermal",
+        "power_W": [
+          6,
+          0,
+          0
+        ],
+        "fixed_K": {
+          "1": 303,
+          "2": 300
+        },
+        "links": [
+          [
+            0,
+            1,
+            1
+          ],
+          [
+            0,
+            2,
+            1
+          ]
+        ]
+      },
+      "bindings": {
+        "links/0/2": "left",
+        "links/1/2": "right"
+      },
+      "observations": [
+        {
+          "path": "temperature_K/0",
+          "value": 304,
+          "sigma": 0.05
+        }
+      ],
+      "holdout": true
+    }
+  ]
+}

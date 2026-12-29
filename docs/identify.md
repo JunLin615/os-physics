@@ -1,0 +1,95 @@
+# Identify support parameters across runs / 跨工况支承参数辨识
+
+After local installation, run from the checkout / 本地安装后在仓库运行
+
+```sh
+python -m os_physics.identify studies/support_heat.json
+python -m os_physics.identify studies/support_damping.json
+python -m unittest discover -s tests -p test_identify.py
+```
+
+Python uses `os_physics.identify.solve(**case)` with the same parsed JSON.
+For one thermal model with individual thermometer holdouts, see
+[calibrate](calibrate.md). Here the split is by **entire experiment**.
+
+Python 调用同一 JSON 解析后的 `os_physics.identify.solve(**case)`。
+单热模型逐测点留出见 [calibrate](calibrate.md)。本工具按整组试验留出。
+
+## Two independent synthetic checks / 两个独立合成对照
+
+* The [thermal](thermal.md) node has two supports. With heat P and baths L, R,
+  T = (P + G₁L + G₂R)/(G₁ + G₂). At equal bath temperatures only the sum is
+  observable. With 9 W and baths (300,300) and (300,306) K, temperatures 303
+  and 305 K recover (2,1) W/K. The held-out 6 W run with baths (303,300) K
+  predicts 304 K. Given independent 0.05 K sensor errors, the predicted
+  reading has standard deviation 0.08079 K, including 0.06346 K from the fit.
+  Two training readings leave zero degrees of freedom to estimate noise.
+* In the [dynamic](dynamic.md) axial bar, consistent mass gives 1 kg at
+  the free degree of freedom and 1.5 kg effective base coupling. At unit
+  x base acceleration the relative tip phasor in m is
+  −1.5 / (k − ω² + iω(a + bk)) in SI. Total stiffness k includes a 1000 N/m bar.
+  One oscillator sees only a + bk even with both quadratures. Training on
+  (k, ω) = (1000,30), (4000,60) in N/m and rad/s recovers a = 1/s and b = 0.001 s.
+  At (2000,45), the held-out result is 0.00198939 + 0.01074271i m.
+  Independent 10 µm errors per quadrature give local a, b standard deviations
+  of 0.01010/s and 9.314 µs. The same Rayleigh law across changed supports
+  is an assumption. This identifies global coefficients, not local losses.
+
+These are exact analytical inputs with assigned error scales, without added noise
+or hardware measurements. Set the second experiment's `holdout` to true to
+reproduce a rank drop from two to one in either study.
+
+* [热网络](thermal.md)节点有两条支承热路，温度满足上式。热浴等温时只能
+  辨识热导之和。9 W 下两次试验仅改变右侧热浴温度，求得热导 (2,1) W/K。
+  留出 6 W 左侧升温工况预测 304 K。假定独立测温标准差 0.05 K，则预测读数
+  标准差 0.08079 K，其中拟合参数贡献的标准差为 0.06346 K。训练自由度为零，
+  无法从残差估计噪声。
+* [轴向振子](dynamic.md)采用一致质量，自由度质量 1 kg，基座耦合 1.5 kg。
+  单一刚度下即使同时测量相量实部和虚部，也只能辨识 a + bk。按上式改变
+  总刚度并用两个工况恢复 a = 1/s、b = 0.001 s。留出工况相对位移为
+  0.00198939 + 0.01074271i m。实虚部各假定 10 µm 独立标准差。
+  两次装配共用瑞利定律是假设，结果仅代表整体阻尼，不能定位局部损耗。
+
+均为无附加噪声的解析合成值，未用实测。将第二个工况的 holdout 置为 true，
+两个例子的秩都从二降为一。
+
+## Data contract and limits / 数据约定与限制
+
+Save the case with results. Record provenance and the uncertainty basis in
+`source`. Assign positive starting values by name in `initial`. Each experiment
+needs a unique `name`, a complete `model`, boolean `holdout`, and `bindings`
+from model paths to parameter names. They override model values. Bind constant
+thermal `links/i/2` (W/K), `mass_damping_per_s` or `stiffness_damping_s`.
+Only tie parameters that represent the same physical quantity. In
+`observations`, specify a slash-separated scalar output `path` using zero-based
+indices and a `value` and positive `sigma` in the same SI units. Select
+temperature_K, history_K, relative displacement or absolute acceleration
+(including harmonic real and imaginary parts). Match the model grid, node,
+component, base frame and phase convention before fitting.
+
+Training minimizes the sum of squared errors divided by variances. Singular
+values of the centered finite-difference Jacobian of standardized residuals
+in log parameter ratios must exceed max(rank_atol, rank_rtol × largest) to
+count. Inspect these values and vary starting points. Full rank is local.
+Covariance uses inverse linearized information transformed to physical units
+in `parameters` order. Each holdout uses its own gradient to propagate that
+covariance, adding its sensor variance to obtain prediction variance.
+`prediction_z` divides predicted minus observed by the resulting standard
+deviation. Holdout errors can share parameter uncertainty. At deficient rank
+the estimates are one possible solution, covariance is null and prediction
+uncertainties are omitted. This approximation assumes known independent
+Gaussian measurement errors and excludes model bias, unknown forcing,
+discretization error and nonlinear uncertainty.
+
+请将原始输入与输出共同保存。source 记录来源及误差依据。initial 按名称给正初值。
+每个试验给唯一名称、完整模型、布尔 holdout 和路径到参数名的 bindings，覆盖模型中
+相应数值。仅绑定恒定热导或瑞利系数。观测值与正标准差共用 SI 单位，路径按斜线
+分隔，从零编号。可选温度、相对位移或绝对加速度，含谐响应实虚部。先核对采样
+网格、节点、分量、基座坐标与相位约定。
+
+训练按方差倒数加权，对数参数比的标准化残差用中心差分求导。奇异值须大于
+绝对阈值与相对阈值乘最大奇异值二者中的较大者。满秩仅代表局部可辨识。
+逆信息矩阵映回物理单位，按输出参数顺序排列。留出预测按梯度传播参数协方差，
+再加观测方差，用总标准差归一化预测减观测的差值。多项预测可共享参数误差。
+秩亏时只给一种可能解，协方差为空，省略预测不确定度。假定独立高斯测量误差，
+不计模型偏差、激励误差、离散误差和非线性不确定度。
