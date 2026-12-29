@@ -210,3 +210,36 @@ integration and elastic approximation. Keep the 20 nrad decision open.
 竖向力与热流不平衡分别小于 1e−11 N、1e−11 W。暖浴标称间隙
 结果高于上表四层一级积分三个四面体结果。差值包含温度插值、
 接触积分与弹性近似影响。合成角点未给出误差界，20 nrad 选型仍待定。
+
+### Starting motion and local derivatives / 初始位移与局部导数
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.fixture_roots --plane 2 --layers 4 --order 16
+python -m benchmarks.fixture_roots --plane 2 --layers 6 --order 16
+```
+
+For the warm 299.02 K bath, top 300.1 K and gap 17.21 nm, start from
+the free response or uniform vertical displacements of 0, −17.21 and
+−40 nm. The four runs agree to 0.000001 nrad on each mesh. Through
+thickness 4 → 6 changes tilt 20.402249 → 20.401505 nrad. At six layers
+the local derivatives are +38.388 nrad/nm of gap and −591.114 nrad/K
+of top temperature. Thus a 1 mK shift can matter more than this
+thickness change. This does not settle the in-plane or sensor error.
+
+With `tangent=True`, differentiate the pressure and the Robin system at
+fixed active Gauss points, including the change of temperature due to
+the extra heat load. Solve the linearized displacement residual for
+each parameter before differentiating tilt. The condition number refers
+to this displacement Jacobian. `nearest_switch_nm` measures the smallest
+absolute signed travel among sampled points. At a tie use the detached
+derivative. Neither this distance nor agreement of starts certifies a
+smooth parameter range, full contact coverage or uniqueness.
+
+暖浴 299.02 K，顶温 300.1 K，间隙 17.21 nm。自由响应与均匀 0、−17.21、
+−40 nm 四种初值在各自网格内倾角相差不到百万分之一 nrad。厚向四到六层
+为 20.402249 → 20.401505 nrad。六层间隙和顶温导数为 +38.388 nrad/nm、
+−591.114 nrad/K。顶温 1 mK 的局部影响超过这次厚向加密。固定高斯点开闭状态，
+对压强和热浴方程求导，再线性化位移残差并回代。条件数对应位移雅可比矩阵，
+最近切换量为采样点有符号压入量的最小绝对值，恰好接触取开离侧导数。
+不保证唯一性、光滑范围或面内精度，不能据此定型。
