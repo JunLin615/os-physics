@@ -26,8 +26,17 @@ def _history(edges, streams, h_in, table, initial_K, fixed, params, audit=None):
         return table.t[j]+2*dh/(cp[j]+heat),heat
 
     state = np.r_[table.enthalpy(initial_K),initial_K,initial_K,np.zeros(12)]
+    joint = audit is not None and audit.get("joint",False)
     if audit is not None:
         state = np.r_[state,0.,0.,0.]
+    if joint:
+        state = np.r_[state,np.zeros(6*n)]
+        # Rate slopes are constant inside each segment. Take them on
+        # the right side of the left knot, including coincident readings.
+        def slope_on_grid(t,y,gain):
+            idx = np.clip(np.searchsorted(t,grid[:-1],side="right")-1,0,len(t)-2)
+            return gain*(np.diff(y)/np.diff(t))[idx]
+        slopes = np.column_stack([slope_on_grid(t,y,gain) for t,(_,y),gain in zip(times,streams,fixed)])
     rows = []
     for i,dt in enumerate(np.diff(grid)):
         def rhs(t,z):
@@ -45,7 +54,13 @@ def _history(edges, streams, h_in, table, initial_K, fixed, params, audit=None):
             derivative = np.concatenate(([dh,dw,dp],(a@z[3:15].reshape(3,4)+b).ravel()))
             if audit is not None:
                 probe_h = table.enthalpy(np.clip(p,table.t[0],table.t[-1]))
-                return np.concatenate((derivative,[rate*h-incoming,rate*probe_h-incoming,exchange]))
+                derivative = np.concatenate((derivative,[rate*h-incoming,rate*probe_h-incoming,exchange]))
+                if joint:
+                    forcing = a@z[18:].reshape(3,2*n)
+                    delta = (h_in-h)/m
+                    forcing[0,:n] += delta*((1-u)*rates[i]+u*rates[i+1])/fixed[:n]
+                    forcing[0,n:] -= delta*slopes[i]
+                    derivative = np.concatenate((derivative,forcing.ravel()))
             return derivative
 
         step = solve_ivp(rhs,(0,dt),state,method="DOP853",rtol=1e-9,atol=1e-10)
@@ -70,7 +85,7 @@ def _history(edges, streams, h_in, table, initial_K, fixed, params, audit=None):
         energy = table.energy(grid,reference,probe,flow,(0.,0.))
         sampled = np.add.reduceat(energy-.5*(source[1:]+source[:-1])*np.diff(grid),
                                   np.searchsorted(grid,edges)[:-1])
-        exported,continuous,transfer = np.diff(np.vstack([np.zeros(3),rows[:,15:]]),axis=0).T
+        exported,continuous,transfer = np.diff(np.vstack([np.zeros(3),rows[:,15:18]]),axis=0).T
         liquid = m*np.diff(np.r_[table.enthalpy(initial_K),rows[:,0]])
         wall = c*np.diff(np.r_[initial_K,rows[:,1]])
         cumulative = m*sensitivities[:,0]+c*sensitivities[:,1]
@@ -80,13 +95,21 @@ def _history(edges, streams, h_in, table, initial_K, fixed, params, audit=None):
                      wall_transfer_J=transfer,liquid_storage_J=liquid,wall_storage_J=wall,
                      imbalance_J=exported+liquid+wall,
                      gradient=-np.diff(np.vstack([np.zeros(4),cumulative]),axis=0))
+        if joint:
+            direct = rows[:,18:].reshape(-1,3,2*n)
+            cumulative = m*direct[:,0]+c*direct[:,1]
+            audit.update(direct_temperatures=direct[:,1:],
+                         direct_heat=-np.diff(np.vstack([np.zeros(2*n),cumulative]),axis=0))
     fluid_jac = sensitivities[:,0]/table.enthalpy.derivative()(np.clip(fluid,table.t[0],table.t[-1]))[:,None]
     return fluid,rows[:,1:3],sensitivities[:,1:],fluid_jac
 
 
 def fit_wall(edges,streams,h_in,table,initial_K,fixed,bounds,sigma_K,observations,train,test,rtol,*,
              capacity_bounds_J_K,conductance_bounds_W_K,response_bounds_s,
-             wall_K=None,wall_sigma_K=None,probe_intervals=None,wall_intervals=None):
+             wall_K=None,wall_sigma_K=None,probe_intervals=None,wall_intervals=None,
+             joint_uncertainty=False):
+    if type(joint_uncertainty) is not bool:
+        raise ValueError("joint_uncertainty must be boolean")
     limits = np.asarray([bounds,capacity_bounds_J_K,conductance_bounds_W_K,response_bounds_s],float)
     if (limits.shape!=(4,2) or not np.isfinite(limits).all() or np.any(limits<=0)
             or np.any(limits[:,0]>=limits[:,1])):
@@ -142,8 +165,10 @@ def fit_wall(edges,streams,h_in,table,initial_K,fixed,bounds,sigma_K,observation
                   chi_square=float(sol.fun@sol.fun))
     if not sol.success or sol.active_mask.any() or result["combined"]["rank"]<4:
         return dict(result,status="unresolved_wall_fit")
-    _,s,v = np.linalg.svd(sol.jac,full_matrices=False)
+    u,s,v = np.linalg.svd(sol.jac,full_matrices=False)
     factor = v.T/s
+    if joint_uncertainty:
+        result["_influence"] = (factor@u.T,valid,noise)
     m,c,g,tau = np.exp(sol.x)
     result.update(status="fitted",inventory_kg=float(m),capacity_J_K=float(c),
                   conductance_W_K=float(g),response_s=float(tau),
@@ -160,12 +185,15 @@ def fit_wall(edges,streams,h_in,table,initial_K,fixed,bounds,sigma_K,observation
     return result
 
 
-def ledger(edges,streams,h_in,table,initial_K,fixed,recorded,t,model,item,fit,test):
+def ledger(edges,streams,h_in,table,initial_K,fixed,recorded,t,z,model,item,fit,test):
     """Compare raw, calibrated and forward-model enthalpy with independent storage terms."""
     params = np.log([model[name] for name in ("inventory_kg","capacity_J_K",
                                               "conductance_W_K","response_s")])
     audit = dict(samples=np.union1d(edges,t[(t>edges[0])&(t<edges[-1])]))
+    influence = model.pop("_influence",None)
+    audit["joint"] = influence is not None
     _history(edges,streams,h_in,table,initial_K,fixed,params,audit)
+    audit.pop("joint")
     audit.pop("samples")
     gradient = audit.pop("gradient")
     raw = np.asarray(recorded)
@@ -181,6 +209,10 @@ def ledger(edges,streams,h_in,table,initial_K,fixed,recorded,t,model,item,fit,te
     scale = fit["sigma_multiplier"]
     def direction(y,width):
         return np.where(y-width>band,"positive",np.where(y+width< -band,"negative","unresolved"))
+    if influence is not None:
+        from ._tank_uncertainty import propagate
+        joint = propagate(edges,t,z,streams,fixed,table,item,gradient,influence,
+                          audit.pop("direct_temperatures"),audit.pop("direct_heat"))
     result = {k:v.tolist() for k,v in audit.items()}
     std = np.sqrt(np.maximum(0,np.sum((gradient@covariance)*gradient,axis=1)))
     result.update(raw_direction=direction(raw,0).tolist(),
@@ -193,5 +225,7 @@ def ledger(edges,streams,h_in,table,initial_K,fixed,recorded,t,model,item,fit,te
         totals.update(thermal_parameter_std_J=deviation,
                       model_direction=str(direction(totals["exported_J"],scale*deviation)),
                       raw_direction=str(direction(totals["raw_log_J"],0)))
+        if influence is not None:
+            totals["joint"] = joint(indices,totals,scale,band)
         result[name] = totals
     return result
