@@ -1332,3 +1332,22 @@ at reversal. These are point samples, with no finite sensor area.
 有符号压强后判零。在 (20, 4.9, 3.7) 毫米处，2×2×1 格检出 0.256699 秒
 开离、0.692696 秒复接，4×4×2 格均未检出且反转时为 +663.52 kPa。
 这里只看材料点，未计有限传感面积。
+
+For implicit histories give `stop_starts` one `watch_point` instead of
+`watch_node`. Supply `point_m` in the assembly reference frame and
+`tolerance_m` for projection onto the undeformed stop. Check the returned
+projection, vertices and weights. The closest eligible triangle is used
+with face order breaking ties. Inspect multiple_indices before using
+a result near overlapping surfaces. Use a single unambiguous patch.
+Interpolate signed pressure before clipping, including at the initial
+snapshot. The node-based change limits also apply at this point.
+
+```sh
+python -m benchmarks.shoe_history --gap-um 5.04 --reversal-point | os-physics --analysis stop_starts - --fields levels/0/projection,levels/0/events,changes/0/events
+```
+
+隐式历程可用 watch_point 替代 watch_node，给出装配参考系下 point_m 和投影
+容差 tolerance_m。检查未变形限位面的投影、顶点及权重。取最近合格三角形，
+同距按输入顺序，遇 multiple_indices 核查重叠及歧义。含初始快照均先插值有符号
+压强再判零。上例每段一步给出 0.345146 和 0.688044 秒，每段两步分别提前
+49.03 和 1.96 毫秒。仍须对照独立积分和空间变化。

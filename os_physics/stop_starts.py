@@ -7,7 +7,7 @@ import numpy as np
 from . import solve
 
 
-def compare(model, initial_Pa, restart=None, halvings=None, watch_node=None, limits=None):
+def compare(model, initial_Pa, restart=None, halvings=None, watch_node=None, limits=None, watch_point=None):
     """Change only the initial iteration guess, never the initial temperature."""
     case = deepcopy(model)
     if not isinstance(case, dict) or case.get("kind") not in ("parts", "assembly"):
@@ -20,34 +20,51 @@ def compare(model, initial_Pa, restart=None, halvings=None, watch_node=None, lim
             or any(type(p) not in (float, int) or not 0 <= p < np.inf for p in initial_Pa)
             or len(set(initial_Pa)) != len(initial_Pa)):
         raise ValueError("supply at least two distinct nonnegative initial pressures")
+    watch = None
+    if watch_node is not None or watch_point is not None:
+        if not assembly or halvings is None:
+            raise ValueError("watching pressure requires an assembly and halvings")
+        watch = _location(case["structure"], spec.get("stop"), watch_node, watch_point)
     if limits is not None:
         allowed = {"temperature_K", "compression_N", "heat_J"}
-        if watch_node is not None:
+        if watch is not None:
             allowed.update(("pressure_Pa", "event_s", "sign_factor"))
         if (halvings is None or not isinstance(limits, dict) or not limits
                 or set(limits)-allowed or any(type(v) not in (int, float) or not 0 <= v < np.inf
                                              for v in limits.values())):
-            raise ValueError("use nonnegative refinement limits with halvings and watch_node for events")
-    if watch_node is not None:
-        if halvings is None or not assembly or type(watch_node) is not int:
-            raise ValueError("watch_node requires an assembly, integer node and halvings")
-        stops = case.get("structure", {}).get("stops", [])
-        if type(spec.get("stop")) is not int or not 0 <= spec["stop"] < len(stops):
-            raise ValueError("watch_node requires a valid feedback stop")
-        stop = stops[spec["stop"]]
-        if not stop.get("clip_P1") or watch_node not in np.asarray(stop["faces"]):
-            raise ValueError("watch_node must belong to the clipped P1 stop")
+            raise ValueError("use nonnegative refinement limits with halvings and a watched location for events")
     if restart is not None:
         if not assembly or not isinstance(restart, dict):
             raise ValueError("restart requires an assembly and restart settings")
         if set(restart) != {"depth", "spread_K", "spread_N"}:
             raise ValueError("restart requires depth, spread_K and spread_N")
         if halvings is not None:
-            return _refine(case, initial_Pa, restart, halvings, watch_node, limits)
+            return _refine(case, initial_Pa, restart, halvings, watch, limits)
         return _restart(case, initial_Pa, **restart)
     if halvings is not None:
         raise ValueError("halvings requires restart settings")
     return _compare(case, initial_Pa, assembly)[0]
+
+
+def _location(mesh, index, node, point):
+    from .transfer import _project
+
+    stops = mesh.get("stops", [])
+    if type(index) is not int or not 0 <= index < len(stops) or not stops[index].get("clip_P1"):
+        raise ValueError("watch a clipped P1 feedback stop")
+    faces = stops[index]["faces"]
+    if node is not None:
+        if point is not None or type(node) is not int or node not in np.asarray(faces):
+            raise ValueError("choose one stop node or one material point")
+        return dict(watch_node=node, vertices=[node], weights=[1.])
+    if not isinstance(point, dict) or set(point) != {"point_m", "tolerance_m"}:
+        raise ValueError("watch_point needs point_m and tolerance_m")
+    ids, weights, report = _project([point["point_m"]], mesh["nodes_m"], faces,
+                                    point["tolerance_m"])
+    if not len(ids):
+        raise ValueError("watch point outside stop or beyond tolerance")
+    return dict(watch_point=point, vertices=ids[0].tolist(), weights=weights[0].tolist(),
+                projection=report)
 
 
 def _compare(case, initial_Pa, assembly=True, watch=None):
@@ -66,11 +83,14 @@ def _compare(case, initial_Pa, assembly=True, watch=None):
         rows = [r["stop_feedback"] for r in fields["intervals"]]
         if watch is not None:
             row = rows[0]
-            trial["pressure_Pa"] = row["signed_pressure_Pa"][row["nodes"].index(watch)]
+            ids, weights = watch["vertices"], np.asarray(watch["weights"])
+            values = [row["signed_pressure_Pa"][row["nodes"].index(k)] for k in ids]
+            trial["pressure_Pa"] = float(weights @ values)
             if "snapshot_indices" in case:
                 stop = case["structure"]["stops"][spec["stop"]]
                 n = np.asarray(stop["normal"], float)
-                u = fields["snapshots"][0]["structure"]["displacement_m"][watch]
+                motion = fields["snapshots"][0]["structure"]["displacement_m"]
+                u = weights @ np.asarray(motion)[ids]
                 trial["start_Pa"] = float(stop["stiffness_N_m3"] *
                                           (u @ (n/np.linalg.norm(n))-stop["gap_m"]))
         histories[i] = np.asarray(fields["history_K"])
@@ -204,7 +224,7 @@ def _refine(case, seeds, settings, halvings, watch, limits):
     for level in range(halvings+1):
         run = _restart(deepcopy(case), seeds, _record=True, _watch=watch, **settings)
         if watch is not None:
-            run.update(watch_node=watch, events=_events(run))
+            run.update(**watch, events=_events(run))
         levels.append(run)
         accepted = (run["attempts"][i] for i in run["accepted"])
         current = {row["span_s"][1]: row for row in accepted}
