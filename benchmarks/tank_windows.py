@@ -54,9 +54,9 @@ def witness(values, delay_s, bias_W, radius, gap_s=2.):
     return best
 
 
-def study(delay_s=1., bias_W=.1, noise_W=.02, tolerance_W=.06, gap_s=2.):
+def study(delay_s=1., bias_W=.1, noise_W=.02, tolerance_W=.06, gap_s=2., runs=1):
     radius = _validate(delay_s, bias_W, noise_W, tolerance_W)
-    _, _, records = scenarios()
+    _, _, records = scenarios(runs)
     missed, unresolved = [], []
     for i, record in enumerate(records):
         try:
@@ -68,11 +68,14 @@ def study(delay_s=1., bias_W=.1, noise_W=.02, tolerance_W=.06, gap_s=2.):
                 pair[key] = data
             else:
                 needed = max(v["required_s"] for v in pair.values())
+                if runs == 2:
+                    pair["excursions"] = record["excursions"]
                 missed.append(dict(index=i, export_delta_J=record["export_delta_J"],
                                    required_s=needed, **pair))
         except RuntimeError as exc:
             unresolved.append(dict(index=i, reason=str(exc)))
-    return dict(delay_s=delay_s, gap_s=gap_s, bias_W=bias_W, noise_W=noise_W, tolerance_W=tolerance_W,
+    return dict(runs=runs, cases=len(records), delay_s=delay_s, gap_s=gap_s,
+                bias_W=bias_W, noise_W=noise_W, tolerance_W=tolerance_W,
                 missed=missed, unresolved=unresolved,
                 first_possible_s=None if unresolved or not missed else min(r["required_s"] for r in missed),
                 largest_found_J=max((abs(row["export_delta_J"]) for row in missed), default=0.))
@@ -82,4 +85,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for key, value in (("gap-s", 2.), ("delay-s", 1.), ("bias-W", .1), ("noise-W", .02), ("tolerance-W", .06)):
         parser.add_argument("--"+key, type=float, default=value)
+    parser.add_argument("--runs", type=int, choices=(1,2), default=1)
     print(json.dumps(study(**vars(parser.parse_args())), allow_nan=False))
