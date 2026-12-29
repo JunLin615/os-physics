@@ -371,3 +371,29 @@ whitened residual squared from 34.64 to 8.76 without removing the offsets.
 预测，训练及留出误差保留跨窗相关。日志附加误差仍在固定权重下传播。
 合成双轴例相邻相关系数设为 0.8，随间隔指数递减，白化残差平方和
 从 34.64 降至 8.76。偏置仍在，相关矩阵须另行确定。
+
+### Unknown zero and drift / 未知零位和漂移
+
+`python benchmarks/sensor_baseline.py --emit | os-physics --analysis modal_design - --fields layouts/pair/fit/channels/x/drift_m_s`
+
+Optional fit_baseline in a ringdown study fits one independent constant
+per training channel ("constant") or also a linear drift ("linear").
+For a rectangular average the linear term uses the window midpoint from
+release. Project these whitened time columns out before computing rank,
+noise, leakage and motion. Rank threshold uses the largest singular value
+before projection to reject roundoff in a fully confounded design.
+Each nuisance coefficient consumes one residual degree of freedom.
+Training channels report zero_at_release_m and, when fitted, drift_m_s.
+predicted_m always describes physical motion. error_m compares this
+prediction with raw readings, retaining the negative baseline. Reported
+standard deviations cover stochastic readout errors, excluding offset
+uncertainty as an extra random source. No held-out baseline is fitted.
+
+自由衰减中可给 fit_baseline，每个训练通道分别估计零位（constant）或
+零位加线性漂移（linear）。矩形窗用中点时间。白化后先投影消去这些列，
+再估计模态，秩阈值参考投影前最大奇异值，防止全混淆时把舍入误差
+当成信号。每个额外参数消耗一个残差自由度。predicted_m 只含运动，
+error_m 仍与原读数比较，保留负的基线项。标准差仅计随机误差，不另加
+零位随机源。留出通道不拟合基线。合成例恢复 x 通道 1 nm 零位及
+400 nm/s 漂移，和通道留出峰值误差从 3.15 nm 降至舍入量级，初态噪声
+均方根从 4.79 增至 6.13 nm √kg。只覆盖指定趋势模型。

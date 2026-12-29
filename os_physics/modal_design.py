@@ -28,22 +28,35 @@ def _history(hz, windows_s, damping_ratio):
     return np.stack((integral.real+damping_ratio*velocity, velocity), axis=-1)
 
 
-def _reconstruct(channels, readings, ids, lower, noise, time, projection, train, u, basis, logs, temporal):
+def _remove_baseline(values, q):
+    raw = values.reshape(len(q), -1)
+    return (raw-q @ (q.T @ raw)).reshape(values.shape)
+
+
+def _reconstruct(channels, readings, ids, lower, noise, time, projection, train, u, basis,
+                 logs, temporal, baseline):
     """Estimate initial coordinates and every channel, using only layout readings."""
     names = list(channels)
     data = np.stack([readings[names[i]] for i in ids], axis=0)
     transformed = np.linalg.solve(lower, data).T
     if temporal is not None:
         transformed = solve_triangular(temporal, transformed, lower=True)
+    lost = 0
+    if baseline is not None:
+        q, r = baseline
+        transformed = _remove_baseline(transformed, q)
+        lost = len(ids)*len(r)
     white = transformed.ravel()
     amplitudes = basis @ (u.T @ white)
     residual = train @ amplitudes - white
     fit = dict(initial_m_sqrt_kg=amplitudes.reshape(len(projection), -1).tolist(),
                covariance_m2_kg=(basis @ basis.T).tolist(),
-               degrees_of_freedom=len(white)-len(amplitudes),
+               degrees_of_freedom=len(white)-len(amplitudes)-lost,
                whitened_residual_squared=float(residual @ residual), channels={})
     local_noise = np.linalg.solve(lower, noise[ids])
     local_u = u.reshape(len(time), len(ids), -1)
+    if baseline is not None:
+        local_u = _remove_baseline(local_u, q)
     log_cov = {k: np.array(row["covariance_m2"]) for k, row in logs.items() if "covariance_m2" in row}
     if log_cov:
         # Propagate additional acquisition uncertainty at fixed estimator weights.
@@ -72,6 +85,14 @@ def _reconstruct(channels, readings, ids, lower, noise, time, projection, train,
             row["combined_prediction_std_m"] = np.sqrt(np.maximum(variance+log_variance, 0.)).tolist()
         if name in readings:
             row["error_m"] = (prediction-readings[name]).tolist()
+            if baseline is not None and i in ids:
+                difference = readings[name]-prediction
+                if temporal is not None:
+                    difference = solve_triangular(temporal, difference, lower=True)
+                coeff = solve_triangular(r, q.T @ difference)
+                row["zero_at_release_m"] = float(coeff[0])
+                if len(coeff) == 2:
+                    row["drift_m_s"] = float(coeff[1])
             shared = np.einsum("ti,tji,j->t", gain, local_u, local_noise @ noise[i])
             error2 = variance + noise[i] @ noise[i] - 2*shared
             row["error_std_m"] = np.sqrt(np.maximum(error2, 0.)).tolist()
@@ -88,7 +109,8 @@ def _reconstruct(channels, readings, ids, lower, noise, time, projection, train,
 
 
 def solve(*, model, channels, layouts, target, cluster_Hz, rank_rtol, tolerance_m,
-          noise_m2, source, frame, ringdown=None, readings_m=None, sensor_logs=None, window_correlation=None):
+          noise_m2, source, frame, ringdown=None, readings_m=None, sensor_logs=None,
+          window_correlation=None, fit_baseline=None):
     """Quantify training noise and unresolved-mode leakage without fitting observed shapes."""
     if model["kind"] != "solid_modes" or _label(frame) != model["frame"]:
         raise ValueError("use solid_modes and transform sensors to its frame")
@@ -129,6 +151,22 @@ def solve(*, model, channels, layouts, target, cluster_Hz, rank_rtol, tolerance_
         raw = solve_triangular(temporal, time.reshape(len(time), -1), lower=True)
         white_time = raw.reshape(time.shape)
         extra["window_correlation"] = corr.tolist()
+    baseline = None
+    original = white_time
+    if fit_baseline is not None:
+        if ringdown is None or fit_baseline not in ("constant", "linear"):
+            raise ValueError("fit_baseline needs ringdown and constant or linear")
+        mid = np.mean(ringdown["windows_s"], axis=1)
+        offsets_design = np.ones((len(time), 1))
+        if fit_baseline == "linear":
+            offsets_design = np.column_stack((offsets_design, mid))
+        if len(time) < offsets_design.shape[1]:
+            raise ValueError("too few windows for fit_baseline")
+        if temporal is not None:
+            offsets_design = solve_triangular(temporal, offsets_design, lower=True)
+        baseline = np.linalg.qr(offsets_design)
+        white_time = _remove_baseline(white_time, baseline[0])
+        extra["fit_baseline"] = fit_baseline
     if sensor_logs is not None:
         from .sensor_log import reduce_logs
         if readings_m is not None or ringdown is None:
@@ -157,7 +195,12 @@ def solve(*, model, channels, layouts, target, cluster_Hz, rank_rtol, tolerance_
         design = design.reshape(len(time)*len(ids), len(hz), width)
         train = design[:, target].reshape(len(design), columns)
         u, gains, vt = np.linalg.svd(train, full_matrices=False)
-        rank = int(np.sum(gains > gains[0]*rank_rtol))
+        scale = gains[0]
+        if baseline is not None:
+            # A fully confounded mode leaves only roundoff after projection.
+            raw = observed[None, :, target, None]*original[:, None, target, :]
+            scale = np.linalg.norm(raw.reshape(len(design), columns), ord=2)
+        rank = int(np.sum(gains > scale*rank_rtol))
         row = dict(channels=sensors, rank=rank, nullity=columns-rank,
                    whitened_singular_values=gains.tolist(), noise_rms_m_sqrt_kg=None,
                    worst_noise_std_m_sqrt_kg=None, leakage_gain=None)
@@ -172,7 +215,8 @@ def solve(*, model, channels, layouts, target, cluster_Hz, rank_rtol, tolerance_
                 for i in range(0, leakage.shape[1], width)]
         if readings_m is not None:
             row["fit"] = (_reconstruct(channels, readings_m, ids, lower, noise, time[:, target],
-                                       projected[target], train, u, vt.T/gains, extra.get("sensor_logs", {}), temporal)
+                                       projected[target], train, u, vt.T/gains, extra.get("sensor_logs", {}),
+                                       temporal, baseline)
                           if rank == columns else None)
         rows[name] = row
     return dict(source=source, model_source=model["metadata"]["source"], frame=frame,

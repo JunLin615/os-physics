@@ -129,3 +129,25 @@ class ModalDesign(unittest.TestCase):
         for corr in (np.eye(7), np.eye(8)*2, np.ones((8, 8)), np.triu(np.ones((8, 8)))):
             with self.assertRaisesRegex(ValueError, "window_correlation"):
                 run(dict(case(.5), window_correlation=corr.tolist()), "modal_design")
+
+    def test_unknown_baseline(self):
+        from benchmarks.sensor_baseline import drift
+        data = drift()
+        fit = run(data, "modal_design")["layouts"]["pair"]["fit"]
+        self.assertEqual(fit["degrees_of_freedom"], 8)
+        for name, offset, slope in (("x", 1.e-9, 4.e-7), ("y", -2.e-9, -2.e-7)):
+            row = fit["channels"][name]
+            np.testing.assert_allclose(row["zero_at_release_m"], offset)
+            np.testing.assert_allclose(row["drift_m_s"], slope)
+            mid = np.mean(data["ringdown"]["windows_s"], axis=1)
+            np.testing.assert_allclose(row["error_m"], -(offset+slope*mid))
+        self.assertNotIn("drift_m_s", fit["channels"]["sum"])
+        np.testing.assert_allclose(fit["channels"]["sum"]["error_m"], 0., atol=1.e-18)
+        with self.assertRaisesRegex(ValueError, "fit_baseline"):
+            run(dict(data, fit_baseline="quadratic"), "modal_design")
+
+    def test_baseline_consumes_observations(self):
+        self.data["ringdown"] = dict(windows_s=[[0, .001], [.02, .021]], damping_ratio=.01)
+        for trend, rank in ((None, 4), ("constant", 2), ("linear", 0)):
+            out = run(dict(self.data, fit_baseline=trend), "modal_design")
+            self.assertEqual(out["layouts"]["axes"]["rank"], rank)
