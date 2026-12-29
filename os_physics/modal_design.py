@@ -111,7 +111,7 @@ def _reconstruct(channels, readings, ids, lower, noise, time, projection, train,
     return fit
 
 
-def _sampled_history(hz, windows, damping, samples):
+def _sampled_history(hz, windows, damping, samples, cutoff=None):
     """Mean of the interpolated point samples on each exact exposure."""
     t = np.asarray(samples, float)
     if (t.ndim != 1 or len(t) < 2 or not np.isfinite(t).all() or np.any(np.diff(t) <= 0)
@@ -125,6 +125,10 @@ def _sampled_history(hz, windows, damping, samples):
         last = np.searchsorted(t, b)
         knots = t[first:last+1]
         values = np.exp(knots[:, None]*pole)
+        if cutoff is not None:
+            # First-order analog response initialized at the release position.
+            rate = 2*np.pi*cutoff
+            values = (rate*values + pole*np.exp(-rate*knots[:, None]))/(rate+pole)
         left = np.maximum(knots[:-1], a)
         right = np.minimum(knots[1:], b)
         fraction = ((left-knots[:-1])+(right-knots[:-1]))/(2*np.diff(knots))
@@ -143,8 +147,13 @@ def _changes(cases, ringdown, hz, time, temporal, baseline):
     changes = {}
     for label, params in cases.items():
         _label(label)
-        if not isinstance(params, dict) or set(params)-{"sample_times_s"} != {"frequency_scale", "damping_ratio"}:
+        optional = {"sample_times_s", "lowpass_Hz"}
+        if not isinstance(params, dict) or set(params)-optional != {"frequency_scale", "damping_ratio"}:
             raise ValueError("parameter_cases need frequency_scale and damping_ratio")
+        cutoff = params.get("lowpass_Hz")
+        if "lowpass_Hz" in params and ("sample_times_s" not in params or
+                                       type(cutoff) not in (float, int) or not 0 < cutoff < np.inf):
+            raise ValueError("use positive finite lowpass_Hz with sample_times_s")
         scale = params["frequency_scale"]
         if type(scale) not in (float, int) or not 0 < scale < np.inf:
             raise ValueError("use positive finite frequency_scale")
@@ -155,7 +164,7 @@ def _changes(cases, ringdown, hz, time, temporal, baseline):
         weighted = delta
         if "sample_times_s" in params:
             measured = _sampled_history(hz*scale, ringdown["windows_s"], params["damping_ratio"],
-                                        params["sample_times_s"])
+                                        params["sample_times_s"], cutoff)
             measured[:, :, 1] /= scale
             # Compare predicted motion with true continuous averages even
             # when the estimator receives interpolated sample averages.
