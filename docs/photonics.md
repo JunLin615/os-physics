@@ -325,3 +325,35 @@ field, material data or a coherent aperture average.
 采样点热态与冷态反射系数之比的主辐角为 0.00280415 至 0.00393119
 弧度，复振幅最大绝对差小于 3e−15。反射振幅小于 1e−14 时相位未决。
 此对照不验证温场、材料参数或相干孔径平均。
+
+## Coherent face average / 面上相干平均
+
+Use the saved gauge exchange above. Replaying reconstructs the assembly.
+Only the optional last command needs a local Photonics checkout.
+
+使用上节保存的合成记录，回放重建装配场。仅最后一条命令需要本地 Photonics。
+
+```sh
+python -m benchmarks.feedback_coherent ../gauge27.json --weights 1 1 1
+python -m benchmarks.feedback_coherent ../gauge27.json --weights 1 4 1 --orders 4 8 16 24
+PYTHONPATH=../os-photonics python -m benchmarks.feedback_coherent ../gauge27.json --live
+```
+
+The three vertex weights define a linear, nonnegative field taper in face
+order. Normalize its integral to one. Triangle quadrature uses a square
+map with its Jacobian and n² Gauss nodes. Average complex reflection
+including the hot film and bench displacement before taking the principal
+phase. Suppress phase when the modulus is at most 1e−12 times the mean
+modulus. At order 16 the uniform and tapered phases are 2.26340 and
+1.91387 rad. For the taper the squared modulus of the mean complex field
+(|〈r〉|²) is 0.00262105 while 〈|r|²〉 is 0.149400. These are normalized
+field comparisons. They do not predict collected power or account for
+diffraction. Live mode checks the single-layer formula point by point
+against Photonics using the same temperatures and motion.
+
+三个顶点权重按三角形顶点顺序给定，面内线性插值并归一化积分。方形映射含
+雅可比，采用 n² 个高斯点。先平均含热膜响应和台架位移的复振幅，再取主相位。
+若平均场模长不超过模长均值的 1e−12 倍，则相位未解。16 阶下均匀与非均匀
+相位为 2.26340 和 1.91387 rad。后者 |〈r〉|² 为 0.00262105，〈|r|²〉为
+0.149400。只比较归一化场，未计衍射或探测器收集功率。在线复核以同一温度
+和位移逐点比较单层公式与 Photonics。积分加密差不构成误差上界。

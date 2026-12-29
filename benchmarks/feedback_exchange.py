@@ -9,9 +9,11 @@ from os_physics.feedback import iterate
 from .feedback_gauge import inputs, compare
 
 
-def run(request, optical):
+def run(request, optical, *, capture_fields=None):
     case, beam, law = request
     fields = iterate(case, beam, optical, **law)
+    if capture_fields is not None:
+        capture_fields.update(fields["assembly"])
     return dict(trace=fields["trace"], surface=fields["surface"],
                 gauge=compare(case, fields["assembly"], optical))
 
@@ -31,7 +33,7 @@ def record(request, optical, provenance):
     return archive
 
 
-def replay(archive):
+def replay(archive, *, include_fields=False):
     if archive["format"] != "feedback-gauge-1":
         raise ValueError("unsupported exchange format")
     calls = iter(archive["calls"])
@@ -44,13 +46,15 @@ def replay(archive):
         return deepcopy(call["response"])
 
     respond.index = 0
-    actual = run(archive["request"], respond)
+    fields = {} if include_fields else None
+    actual = run(archive["request"], respond, capture_fields=fields)
     if next(calls, None) is not None:
         raise ValueError("unused optical responses")
     if actual != archive["expected"]:
         raise ValueError("thermal trace, surface or gauge mismatch")
     return dict(calls=respond.index, provenance=archive["provenance"],
-                last=actual["trace"][-1], gauge=actual["gauge"])
+                last=actual["trace"][-1], gauge=actual["gauge"],
+                **({"assembly": fields} if include_fields else {}))
 
 
 def revision(module):
