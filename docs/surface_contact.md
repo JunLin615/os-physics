@@ -144,3 +144,19 @@ x, vertex force error falls from 58.73% to 0.0331%, y moment error from
 误差，区内可发生抵消。上述合成固定节点弹簧条将积分与实体变形分离。
 沿 x 从 1 加密至 32 格，合力误差由 58.73% 降至 0.0331%，y 力矩误差
 由 100.92% 降至 0.0806%。切分结果与解析压强分布积分一致。
+
+### Heat sequences · 逐步热载荷
+
+When thermal is present each step may include extra_power_W, one signed
+wattage per node added to the thermal baseline for that step alone. input_W
+reports their combined sum. The contact anchors persist through a sequence
+such as cold preload, steady illumination and cooling. Each step reaches
+steady thermal balance. No elapsed time or heat capacity is implied.
+In the example, repeating the compression three times and adding [0,0.25]
+repeated four times on step two gives 1, 1.5 and 1 W of bath heat flow.
+See test_heat_sequence in tests/test_surface_contact.py.
+
+给定 thermal 时，各步可用 extra_power_W 在基础热源上叠加逐节点瓦数，省略为零，
+仅当步生效。input_W 记录当步合计输入。可连续模拟预紧、受热、冷却，保留摩擦
+历史。各步均为稳态，无时间或热容含义。算例重复压紧三次，中间一步在右侧四个
+节点各加 0.25 W，支承散热依次为 1、1.5、1 W。

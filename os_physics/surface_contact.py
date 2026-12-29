@@ -154,9 +154,10 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
         raise ValueError("need positive k, reference_K and no prescribed delta_K")
     H, _, _ = assembly._conduction(x, np.asarray(structure["tetrahedra"]), structure["material_ids"], k)
     T, free = assembly._boundary(len(x), fixed_K)
-    q = _array(nodal_power_W, T.shape, "nodal_power_W")
+    baseline = _array(nodal_power_W, T.shape, "nodal_power_W")
 
-    def balance(G, baths, conductance):
+    def balance(G, baths, conductance, extra):
+        q = baseline + extra
         A = H + G.T @ diags(conductance) @ G
         temp = T.copy()
         if free.any():
@@ -167,7 +168,7 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
         flow = conductance*(G @ temp - baths)
         sink = q - H @ temp - G.T @ flow
         net = flow[baths > 0].sum() + sink[~free].sum() - q.sum()
-        return temp, dict(temperature_K=temp.tolist(), heat_out_W=flow.tolist(),
+        return temp, dict(input_W=float(q.sum()), temperature_K=temp.tolist(), heat_out_W=flow.tolist(),
                           sink_W=np.where(free, 0., sink).tolist(), balance_W=float(net),
                           residual_W=float(np.max(np.abs(sink[free]), initial=0.)))
     return balance
@@ -214,8 +215,11 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
         temperature = np.full(len(x), reference, float)
 
     for step_id, step in enumerate(steps):
-        if set(step)-{"loads_N", "support_m", "rotation_rad"}:
-            raise ValueError("step allows only loads_N, support_m and rotation_rad")
+        if set(step)-{"loads_N", "support_m", "rotation_rad", "extra_power_W"}:
+            raise ValueError("step allows loads_N, support_m, rotation_rad and extra_power_W")
+        if "extra_power_W" in step and thermal is None:
+            raise ValueError("extra_power_W requires thermal")
+        extra = _array(step.get("extra_power_W", np.zeros(len(x))), (len(x),), "extra_power_W")
         shifts = _array(step.get("support_m", np.zeros((len(patches), 3))),
                         (len(patches), 3), "support_m")
         rotation = _array(step.get("rotation_rad", np.zeros_like(shifts)), shifts.shape, "rotation_rad")
@@ -264,7 +268,7 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
             if thermal is None:
                 break
             conductance = area*(params[5]+params[6]*law[0])
-            target, heat = balance(G, baths, conductance)
+            target, heat = balance(G, baths, conductance, extra)
             mismatch = float(np.max(abs(target-temperature)))
             trace.append(mismatch)
             if mismatch <= tolerance_K:

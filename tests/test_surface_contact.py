@@ -132,3 +132,16 @@ class SurfaceContact(TestCase):
                                  ([1.,1.,-1.], (3/8,5/24)), ([1.,-1.,0.], (.25,1/12))]:
             area, force, _ = surface_contact._clipped_integrals(x, values)
             np.testing.assert_allclose([area,force], expected)
+
+    def test_heat_sequence(self):
+        step = self.case["steps"][0]
+        self.case["steps"] = [step, dict(step, extra_power_W=[0, .25]*4), step]
+        for row, Q, T in zip(solve(self.case)["history"], [0,1,0], [310,315,310]):
+            self.assertEqual(row["input_W"], Q)
+            self.assertAlmostEqual(sum(row["heat_out_W"]), (T-300)/10)
+            self.assertAlmostEqual(row["balance_W"], 0.)
+        del self.case["thermal"]
+        self.patch.pop("bath_K")
+        self.patch.pop("slope_W_KN")
+        with self.assertRaisesRegex(ValueError, "requires thermal"):
+            solve(self.case)

@@ -66,3 +66,30 @@ for interface verification only. The single-cell restraint choice matters.
 法线、入射方向和膜厚，未考虑横向光学耦合或多解。第二条命令改变位移约束并
 用二次单元计算另一束 600 nm 探针的反射相移。首点 z 位移约 −0.352 µm，
 对应未折叠相移约 −7.37 rad。单元点载仅用于接口测试，全部为合成输入。
+
+### Fixed nonparallel faces · 不平行固定面
+
+With read-only [Photonics 7d4a079](https://github.com/JunLin615/os-photonics/tree/7d4a079)
+on PYTHONPATH run `python benchmarks/angled_feedback.py`. In iterate or the
+CLI law JSON give target_normals (outward), incident_directions (toward
+the surface) and max_angle_deg together. Use one unit vector of each kind
+per ray in bench axes and omit ray angle_deg. Incidence is acos(−n·d).
+The supplied optical normal selects compatible wound faces for both heat
+and temperature sampling via the [transfer](transfer.md) angle limit.
+Polarization s/p refers to each local plane of incidence. Give integrated
+watts per ray, without a second cosine correction. Each returned incident
+power must agree within 1e−10 W. Surface output adds local_angle_deg and
+incident_directions. The legacy thermo probe assumes parallel bench-z
+patches and should not be applied directly to this result.
+
+Synthetic perpendicular faces at 0° and 53.1301° gave 0.434410670 W,
+thermal imbalance 1.50e−15 W and maximum update 6.27e−8 K. The optical
+normals are fixed, independent of deformation. Users supply intersections,
+winding and illumination. No ray tracing, visibility or polarization transport.
+
+运行上述脚本可复核两垂直面光热反馈。材料律另给逐光线外法向 target_normals、
+指向面的单位入射方向 incident_directions 和法向筛选角上限 max_angle_deg。
+均用 bench 坐标，删去光线的 angle_deg。由负点积求入射角，s/p 取各自入射面，
+输入已积分瓦数。加热与读温采用相同法向筛选。两面合计吸收 0.434410670 W，
+均为合成对照。光线交点、法向和照明保持固定，未模拟遮挡或偏振传输。
+仅适用于平行面的原 thermo 探针不可直接用于此结果。

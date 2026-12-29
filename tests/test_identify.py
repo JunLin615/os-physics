@@ -76,3 +76,36 @@ class SupportTests(TestCase):
         case["experiments"][1]["bindings"]["mass_damping_per_s"] = "b"
         with self.assertRaises(ValueError):
             solve(**case)
+
+    def test_correlated_replicates(self):
+        case = fixture("noise")
+        r = solve(**case)
+        # For equal variance replicates, the exact mean has variance
+        # sigma² (1+rho)/2. The two training means can both be matched.
+        means = [np.mean([row["value"] for row in run["observations"]])
+                 for run in case["experiments"][:2]]
+        g = np.linalg.solve([[t-300, t-b] for t, b in zip(means, [300, 306])], [9, 9])
+        np.testing.assert_allclose(r["estimates"], g)
+        independent = deepcopy(case)
+        for run in independent["experiments"]:
+            del run["correlation"]
+        naive = solve(**independent)
+        np.testing.assert_allclose(r["covariance"], 1.8*np.array(naive["covariance"]), rtol=1e-6)
+        self.assertAlmostEqual(r["chi_square"], naive["chi_square"]/.2)
+        # Cross-check the low-rank prediction score by dense covariance.
+        noise = .05**2*np.array([[1, .8], [.8, 1]])
+        cov = noise + r["holdout"][0]["parameter_std"]**2*np.ones((2, 2))
+        errors = np.array([row["error"] for row in r["holdout"]])
+        self.assertAlmostEqual(r["holdout_chi_square"], errors @ np.linalg.solve(cov, errors))
+        case["experiments"][-1]["correlation"] = [[1, -.2], [-.2, 1]]
+        changed = solve(**case)
+        self.assertEqual(r["covariance"], changed["covariance"])
+        self.assertNotEqual(r["holdout_chi_square"], changed["holdout_chi_square"])
+
+    def test_malformed_correlation(self):
+        for matrix in (None, [[1]], [[1, 1], [1, 1]], [[1, 0], [.2, 1]],
+                       [[1, -.1], [-.1, 2]], [[1, True], [True, 1]]):
+            case = fixture("noise")
+            case["experiments"][0]["correlation"] = matrix
+            with self.subTest(matrix=matrix), self.assertRaisesRegex(ValueError, "correlation"):
+                solve(**case)

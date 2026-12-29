@@ -1,0 +1,171 @@
+{
+  "source": "Synthetic heat balance with PCG64 seed 514, 0.05 K per sensor, within-run correlation 0.8, independent runs",
+  "initial": {
+    "left": 1,
+    "right": 1
+  },
+  "experiments": [
+    {
+      "name": "uniform",
+      "model": {
+        "kind": "thermal",
+        "power_W": [
+          9,
+          0,
+          0
+        ],
+        "fixed_K": {
+          "1": 300,
+          "2": 300
+        },
+        "links": [
+          [
+            0,
+            1,
+            1
+          ],
+          [
+            0,
+            2,
+            1
+          ]
+        ]
+      },
+      "bindings": {
+        "links/0/2": "left",
+        "links/1/2": "right"
+      },
+      "observations": [
+        {
+          "path": "temperature_K/0",
+          "value": 302.9590720958329,
+          "sigma": 0.05
+        },
+        {
+          "path": "temperature_K/0",
+          "value": 302.97630284546995,
+          "sigma": 0.05
+        }
+      ],
+      "holdout": false,
+      "correlation": [
+        [
+          1,
+          0.8
+        ],
+        [
+          0.8,
+          1
+        ]
+      ]
+    },
+    {
+      "name": "warm right",
+      "model": {
+        "kind": "thermal",
+        "power_W": [
+          9,
+          0,
+          0
+        ],
+        "fixed_K": {
+          "1": 300,
+          "2": 306
+        },
+        "links": [
+          [
+            0,
+            1,
+            1
+          ],
+          [
+            0,
+            2,
+            1
+          ]
+        ]
+      },
+      "bindings": {
+        "links/0/2": "left",
+        "links/1/2": "right"
+      },
+      "observations": [
+        {
+          "path": "temperature_K/0",
+          "value": 305.0191047874199,
+          "sigma": 0.05
+        },
+        {
+          "path": "temperature_K/0",
+          "value": 304.95527314442853,
+          "sigma": 0.05
+        }
+      ],
+      "holdout": false,
+      "correlation": [
+        [
+          1,
+          0.8
+        ],
+        [
+          0.8,
+          1
+        ]
+      ]
+    },
+    {
+      "name": "warm left",
+      "model": {
+        "kind": "thermal",
+        "power_W": [
+          6,
+          0,
+          0
+        ],
+        "fixed_K": {
+          "1": 303,
+          "2": 300
+        },
+        "links": [
+          [
+            0,
+            1,
+            1
+          ],
+          [
+            0,
+            2,
+            1
+          ]
+        ]
+      },
+      "bindings": {
+        "links/0/2": "left",
+        "links/1/2": "right"
+      },
+      "observations": [
+        {
+          "path": "temperature_K/0",
+          "value": 303.9867906999944,
+          "sigma": 0.05
+        },
+        {
+          "path": "temperature_K/0",
+          "value": 304.0178858447083,
+          "sigma": 0.05
+        }
+      ],
+      "holdout": true,
+      "correlation": [
+        [
+          1,
+          0.8
+        ],
+        [
+          0.8,
+          1
+        ]
+      ]
+    }
+  ]
+}

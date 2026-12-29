@@ -67,7 +67,7 @@ temperature_K, history_K, relative displacement or absolute acceleration
 (including harmonic real and imaginary parts). Match the model grid, node,
 component, base frame and phase convention before fitting.
 
-Training minimizes the sum of squared errors divided by variances. Singular
+Training minimizes squared errors whitened by the known noise covariance. Singular
 values of the centered finite-difference Jacobian of standardized residuals
 in log parameter ratios must exceed max(rank_atol, rank_rtol × largest) to
 count. Inspect these values and vary starting points. Full rank is local.
@@ -77,8 +77,8 @@ covariance, adding its sensor variance to obtain prediction variance.
 `prediction_z` divides predicted minus observed by the resulting standard
 deviation. Holdout errors can share parameter uncertainty. At deficient rank
 the estimates are one possible solution, covariance is null and prediction
-uncertainties are omitted. This approximation assumes known independent
-Gaussian measurement errors and excludes model bias, unknown forcing,
+uncertainties are omitted. This approximation assumes known Gaussian
+measurement errors independent across runs and excludes model bias, unknown forcing,
 discretization error and nonlinear uncertainty.
 
 请将原始输入与输出共同保存。source 记录来源及误差依据。initial 按名称给正初值。
@@ -87,9 +87,52 @@ discretization error and nonlinear uncertainty.
 分隔，从零编号。可选温度、相对位移或绝对加速度，含谐响应实虚部。先核对采样
 网格、节点、分量、基座坐标与相位约定。
 
-训练按方差倒数加权，对数参数比的标准化残差用中心差分求导。奇异值须大于
+训练按观测协方差白化残差，对数参数比的标准化残差用中心差分求导。奇异值须大于
 绝对阈值与相对阈值乘最大奇异值二者中的较大者。满秩仅代表局部可辨识。
 逆信息矩阵映回物理单位，按输出参数顺序排列。留出预测按梯度传播参数协方差，
 再加观测方差，用总标准差归一化预测减观测的差值。多项预测可共享参数误差。
-秩亏时只给一种可能解，协方差为空，省略预测不确定度。假定独立高斯测量误差，
+秩亏时只给一种可能解，协方差为空，省略预测不确定度。假定跨工况独立的高斯测量误差，
 不计模型偏差、激励误差、离散误差和非线性不确定度。
+
+## Correlated thermometers / 相关测温误差
+
+```sh
+python -m os_physics.identify studies/support_noise.json
+python benchmarks/support_noise.py
+OPENBLAS_NUM_THREADS=1 python benchmarks/support_noise.py --trials 32
+```
+
+Set optional `correlation` per experiment, in observation order. It must
+be symmetric positive definite with unit diagonal. Omit for independent
+observations. With D = diag(sigma) and correlation C, sensor covariance
+is D C D. Cholesky whitening accounts for common noise within each run.
+Across-run drift and train/holdout sensor correlations are unsupported.
+Row errors remain marginal. For full rank and a nonempty holdout,
+`holdout_chi_square` scores all held-out errors together against the sum
+of block-diagonal sensor covariance and propagated parameter covariance.
+It includes correlations due to common fitted parameters across runs.
+The score is a squared Mahalanobis distance, approximately chi-squared
+with one degree per held-out reading under the linear Gaussian model.
+Inspect residuals and noise assumptions before interpreting it.
+
+The second command regenerates the noisy fixture. Seed 514 gives fitted
+(2.01192, 1.02075) W/K, held-out prediction 303.96871 K, joint score 1.15942.
+Each sensor sees a shared and an independent normal component with 80%
+and 20% of variance. Each two-sensor mean has variance 0.9σ². Assuming
+independence gives 0.5σ², understating parameter variances by 44% here.
+Across seeds 514–545 the empirical scatter was (0.02223, 0.03728) W/K.
+Mean local standard deviations were (0.02507, 0.04610) W/K and became
+(0.01868, 0.03436) W/K ignoring correlation. These 32 synthetic draws
+illustrate sampling variation. They cannot establish experimental coverage.
+
+可按观测顺序为每个工况给出对称正定且对角为一的 correlation 矩阵，省略时
+默认独立。按 D C D 协方差作 Cholesky 白化。工况间漂移及训练与留出集共用
+传感器造成的跨工况误差相关性未建模。逐行误差仍按边际尺度给出。满秩且有
+留出时，holdout_chi_square 是留出误差的联合马氏距离平方，同时计入传感器
+误差和共用拟合参数引起的预测相关性。线性高斯假设下近似服从自由度等于
+留出读数个数的卡方分布，解释前需核对残差和噪声模型。
+
+第二条命令复现含噪合成输入。每个工况的两次读数共享 80% 方差，其余独立。
+均值方差为 0.9σ²，误当独立则为 0.5σ²，本例参数方差会低估约 44%。
+第三条命令配对比较 32 组独立合成试验，数值见上。小样本散布不能验证
+真实测量中的区间覆盖率。
