@@ -21,18 +21,25 @@ A = np.array([[1/4, 0, 0, 0, 0],
 
 def direct(mass, stiff, damp, load, taps, windows, shifts_ms, steps):
     """All free DOFs in SI units, two separate drives, gates in periods."""
+    gates = windows+np.array(shifts_ms)[:, None, None]*.001*RATE
+    return integrate(mass, stiff, damp, load, taps, gates, steps, RATE)
+
+
+def integrate(mass, stiff, damp, load, taps, gates, steps, rate):
+    """Gate pairs in cycles and one finite sine of frequency rate in Hz."""
+    if not 0 < rate < np.inf:
+        raise ValueError("use a positive finite frequency")
     if type(steps) is not int or steps < 8 or steps % 8:
         raise ValueError("use positive multiples of eight steps per period")
-    gates = windows+np.array(shifts_ms)[:, None, None]*.001*RATE
     if np.min(gates) < 0 or np.any(np.diff(gates, axis=2) <= 0):
         raise ValueError("use positive windows after the start")
-    h = 1/(RATE*steps)
+    h = 1/(rate*steps)
     d = h/4
     lu = splu((mass+d*d*stiff+d*damp).tocsc())
     t = np.arange(int(np.ceil(gates.max()*steps))+1)/steps
     tau = t[:-1, None]+A.sum(axis=1)/steps
     phase = np.clip(tau[:, :, None]-[0., .125], 0., 1.)
-    base = (phase-np.sin(2*np.pi*phase)/(2*np.pi))*[1., .5]/(2*np.pi*RATE**2)
+    base = (phase-np.sin(2*np.pi*phase)/(2*np.pi))*[1., .5]/(2*np.pi*rate**2)
     q, v = np.zeros((2, *load.shape))
     u, speed = np.zeros((2, len(t), 2, 2))
     for i, displacements in enumerate(base, 1):
@@ -48,7 +55,7 @@ def direct(mass, stiff, damp, load, taps, windows, shifts_ms, steps):
         v = stages[-1][0]
         q = p+d*v
         u[i], speed[i] = taps @ q, taps @ v
-    primitive = CubicHermiteSpline(t, u, speed/RATE).antiderivative()
+    primitive = CubicHermiteSpline(t, u, speed/rate).antiderivative()
     area = np.diff(primitive(gates), axis=2)[:, :, 0]
     means = area[:, [0, 1], [0, 1]]/np.diff(gates, axis=2)
     near, far = means[:, 0], means[:, 1]
