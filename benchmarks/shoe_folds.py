@@ -1,0 +1,147 @@
+"""Resolve a local fold of a synthetic P1 step with an axial thermal gradient."""
+import json
+
+import numpy as np
+from scipy.optimize import brentq
+
+from os_physics import solid, contact_heat
+from .shoe_branches import model
+from .shoe_ode import moments
+from .shoe_tree import _advance, FAILURES
+
+
+def coupon():
+    data = model(1, 0.)
+    data.update(fixed_K={str(i): 300. for i in range(0, 8, 2)},
+                isothermal_groups=[[1, 3, 5, 7]])
+    return data
+
+
+def balance():
+    """Build independent dense mechanics and free-plane heat balance from geometry."""
+    mesh = coupon()["structure"]
+    x = np.array(mesh["nodes_m"])
+    cells = np.array(mesh["tetrahedra"])
+    right = (x[:, 0] == .02).astype(float)
+    # Left face fixed in x, y restrained at the right, z fixed at the base.
+    free = np.flatnonzero(np.r_[right, 1-right, x[:, 2]])
+    E, alpha, spring = 70e9, 2e-5, 5e12
+    K = np.zeros((24, 24))
+    G = np.zeros((6, 24))
+    fraction = right[cells].mean(axis=1)
+    volume = np.zeros(6)
+    faces = []
+    for i, ids in enumerate(cells):
+        D = np.c_[np.ones(4), x[ids]]
+        v = volume[i] = abs(np.linalg.det(D))/6
+        grad = np.linalg.inv(D)[1:]
+        G[i, ids] = grad[0]
+        for a in range(3):
+            for b in range(3):
+                row = np.zeros(24)
+                row[ids+8*a] += grad[b]/2
+                row[ids+8*b] += grad[a]/2
+                K += E*v*np.outer(row, row)
+        face = ids[right[ids] == 1.]
+        if len(face) == 3:
+            faces.append(face)
+    load = E*alpha*(G.T @ (volume*fraction))
+
+    def evaluate(t):
+        # t is the rise on the right. Its left counterpart stays zero.
+        u = np.zeros(24)
+        for _ in range(20):
+            d = u[:8]-2e-6
+            C = np.zeros_like(K)
+            for face in faces:
+                C[np.ix_(face, face)] += 5e-5*spring*moments(d[face])[0]
+            residual = K@u-load*t
+            residual[:8] += C[:8, :8]@d
+            tangent = (K+C)[np.ix_(free, free)]
+            if np.linalg.norm(residual[free]) < 1e-10:
+                break
+            u[free] -= np.linalg.solve(tangent, residual[free])
+        else:
+            raise RuntimeError("contact equilibrium unresolved")
+        # The pressure vanishes on the moving cut, so the tangent uses
+        # exactly the same positive-region mass matrix as the force.
+        du = np.zeros_like(u)
+        du[free] = np.linalg.solve(tangent, load[free])
+        force = float((C[:8, :8]@d).sum())
+        df = (C@du).sum()
+        stress = E*(G@u-alpha*t*fraction)
+        ds = E*(G@du-alpha*fraction)
+        mid = 300+.5*t*fraction
+        weight = volume*alpha*fraction
+        stored = t+weight@(mid*stress)
+        slope = 1+weight@(mid*ds+.5*fraction*stress)
+        net = .01*force*(20-t)-.05*t
+        change = .01*(df*(20-t)-force)-.05
+        if net <= 0:
+            raise ArithmeticError("nonpositive net heating on trial branch")
+        return dict(end_K=300+t, compression_N=force, area_m2=float(C.sum()/spring),
+                    stored_J=float(stored), net_W=float(net), dt_s=float(stored/net),
+                    derivative_s_K=float((slope*net-stored*change)/net**2))
+
+    return evaluate
+
+
+def substitute(end_K, dt):
+    """Check the candidate using production mechanics and clipped face integration."""
+    mesh = coupon()["structure"]
+    theta = np.array([0., end_K-300]*4)
+    state = solid.solve(**mesh, delta_K=theta)
+    face = contact_heat.front(mesh["nodes_m"], mesh["stops"][0],
+                              state["displacement_m"], 300+theta, 320., .01)
+    cells = np.array(mesh["tetrahedra"])
+    right = (cells % 2).mean(axis=1)
+    mid = 300+.5*theta[cells].mean(axis=1)
+    thermal = 2e-5*np.asarray(state["stress_Pa"])[:, 0]
+    reversible = np.sum(right*mid*thermal*state["volume_m3"])
+    loss = face["heat_W"]+.05*theta[1]
+    return dict(compression_N=face["compression_N"], area_m2=face["active_area_m2"],
+                residual_J=float(theta[1]+reversible+dt*loss))
+
+
+def study():
+    evaluate = balance()
+    lo, hi = 12., 17.
+    turn = brentq(lambda t: evaluate(t)["derivative_s_K"], lo, hi)
+    fold = evaluate(turn)
+    rows = []
+    for offset in (-1e-5, 0., 1e-5, .1):
+        dt = fold["dt_s"]+offset
+        row = dict(dt_s=dt, detached_K=300., brackets=[], trials=[])
+        rows.append(row)
+        if offset == 0:
+            row["unresolved"] = "estimated tangency, multiplicity not certified"
+        else:
+            def mismatch(t):
+                return evaluate(t)["dt_s"]-dt
+
+            for a, b in ((lo, turn), (turn, hi)):
+                interval = dict(bounds_K=[300+a, 300+b])
+                row["brackets"].append(interval)
+                if mismatch(a)*mismatch(b) > 0:
+                    interval["unresolved"] = "no sign change"
+                    continue
+                root = evaluate(brentq(mismatch, a, b))
+                interval.update(root=root, residual_J=root["stored_J"]-dt*root["net_W"])
+                try:
+                    interval["substitution"] = substitute(root["end_K"], dt)
+                except FAILURES as exc:
+                    interval["substitution"] = dict(unresolved=str(exc))
+        data = coupon()
+        for seed in (0., 5e7):
+            trial = dict(seed_Pa=seed)
+            row["trials"].append(trial)
+            try:
+                result, _ = _advance(data, data["initial_K"], dt, 320., seed)
+                trial.update(result)
+            except FAILURES as exc:
+                trial["unresolved"] = str(exc)
+    return dict(fold=fold, steps=rows)
+
+
+if __name__ == "__main__":
+    print(json.dumps(study(), allow_nan=False))
