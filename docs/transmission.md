@@ -159,3 +159,48 @@ through_fraction 只计几何口径内功率比例，不含反射吸收；极小
 通过形心 x 为 7.98172 mm。2 至 16 阶，形心偏差从 78.98 降至 1.25 µm，
 活塞从 128.971 变为 127.728 nm，线性光程斜率对应角度始终为 16 µrad。
 其余读数需独立检验求积误差。未计衍射和运动造成的遮挡变化。
+
+## Surveyed optical paths · 测点光程核对
+
+```sh
+python benchmarks/window_survey.py | os-physics --analysis window_survey - --fields datum,raw_chi_square,chi_square,dof,residual_sigma_m
+```
+
+Supply window (transmission case with xy_m null and no aperture or weights),
+matching frame and vacuum wavelength_m, source, kind synthetic or measured,
+and csv_text with header `id,x_m,y_m,change_m,sigma_m`. Rows locate the
+samples. Use signed unwrapped single-pass path changes in metres relative
+to the same stress-free reference as the model and independent positive
+one-standard-deviation errors. Include acquisition and calibration details
+in source. Keep private observations local. The reader cannot authenticate
+the stated source or infer missing phase cycles.
+
+Each optional shared_m entry gives the signed shift in metres for a
+one-standard-deviation perturbation, by ID. Modes are independent. Sum
+their outer products and the diagonal independent variances. The raw
+difference is observed minus final predicted. Use remove none (default),
+piston or plane to choose which datum terms to subtract by generalized
+least squares. Plane gradients are path slopes before any ambient-index
+conversion. Datum covariance follows piston at the arithmetic xy center,
+then x and y slopes if selected. Chi-square uses the full covariance.
+The residual uncertainties are marginal after fitting, so do not sum
+independently normalized residuals. RMS is unweighted. Coordinates and
+the prediction are treated as exact. Removing a datum also removes physical
+errors in that subspace. Inspect raw errors before drawing conclusions.
+The dense covariance calculation is intended for sparse point surveys.
+
+Four synthetic readings with 1 nm independent noise scale and 3 nm shared
+offset recover 50 nm piston and gradients (2, −4) × 10⁻⁶. Piston variance
+is 9.25 nm². A ±1 nm saddle remains, giving χ²=4 for one residual degree
+of freedom. No random noise or laboratory data were used.
+
+window 为 xy_m=null、无权重和光斑设置的透射工况。指定相同坐标系、真空波长、
+来源、合成或实测类别。CSV 各行按上方表头给测点编号、坐标、相对同一无应力基准的
+有符号解包裹单程光程变化、独立标准差，均用米。shared_m 按编号给各独立共同扰动
+一个标准差产生的带符号偏移。完整协方差为独立方差对角阵与各偏移向量外积之和。
+原差值为观测减末态预测。remove 可保留原差、去活塞或用广义最小二乘去平面。
+协方差顺序为坐标算术中心活塞和可选 x、y 光程斜率。残差标准差为拟合后边际值，
+不可独立累加求卡方。RMS 不加权。忽略坐标和预测误差，稠密矩阵适用于少量测点。
+去平面也会丢掉对应物理误差，须核对原差。四点合成例恢复 50 nm 活塞和
+(2,−4)×10⁻⁶ 斜率，活塞方差 9.25 nm²，剩余 ±1 nm 鞍形，卡方 4、自由度 1。
+无实测，不补未知整周。

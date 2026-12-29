@@ -44,6 +44,7 @@ def check():
             sliding_refinement=(generate("pad_switching", "--emit", "1", "--study"),
                                 "delta_dissipation_J", "J"),
             modal_design=(generate("array_layouts", "--emit"), "layouts/tip/leakage_gain", "1"),
+            window_survey=(generate("window_survey"), "chi_square", "1"),
             ensemble=(generate("support_ensemble", "--emit"), "mean/0", "N/m"))
         advertised = invoke(cli, "--list-analyses")
         if set(advertised) != set(models):
