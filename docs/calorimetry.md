@@ -1654,3 +1654,22 @@ export by −0.02246 J. Removing wall excitation leaves rank 18/19.
 常微分方程积分高 0.6460 J。35 秒独立 4 和 0.5 W 基准分别偏 −81.57 和
 −9.22 mW。仅壁面标定输入增加 2%，净输运偏低 0.02246 J。壁面标定激励
 降至零后秩为 18/19，未解。
+
+### Shared training and check noise / 训练与复核共用噪声
+
+Pass `joint_correlation` to `os_physics.tank_checks.solve` for correlated
+indications. Use all training powers in their existing order (including
+standards), then all check rows. The leading block must equal the training
+correlation. With `return_power_response=True`, tank_scale returns the
+local change of log parameters then profiled offsets per unit whitened
+power innovation. Projecting this response onto check indications removes
+both cross terms from prediction-minus-observation covariance. The checks
+never enter the fit. Keep temperature errors independent and standard inputs
+fixed per scenario. The joint score uses the unconditional residual
+covariance and a local linearization.
+
+提供训练和复核示值的联合相关矩阵，先列原有功率训练行（含基准），
+再列复核行。左上块须与训练相关矩阵一致。按白化功率扰动计算对数参数和
+零漂项的局部响应，从预测减观测的协方差扣除两个交叉项。复核值不参与拟合。
+要求温度误差独立，各情景基准输入固定。联合分数使用无条件局部近似。
+运行 `PYTHONPATH=.:tests python -m unittest test_tank_checks` 核对三点校准插值。

@@ -116,7 +116,8 @@ def _wall_residual(x,eta_end,electrical,weights,split,value,sigma):
 
 
 def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,holdout,
-          drift_shape,bounds,inventory_kg=None,rtol=1e-8,anchor_scenarios=None,efficiency_fit=None):
+          drift_shape,bounds,inventory_kg=None,rtol=1e-8,anchor_scenarios=None,efficiency_fit=None,
+          return_power_response=False):
     """Fit observable combinations with optional exact liquid inventory and heater."""
     table = Fluid(**fluid)
     t = np.asarray(times_s,float)
@@ -369,6 +370,15 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
             report.update(baseline_order=baselines,baseline_covariance=covariance.tolist())
         for key,std in zip(baselines,np.sqrt(np.diag(covariance))):
             report[key.replace("_W","_std_W")] = float(std)
+    if return_power_response:
+        if efficiency_fit is None:
+            raise ValueError("power response requires efficiency_fit")
+        # Columns act on unit Cholesky innovations, with temperatures fixed.
+        response = factor @ (sol.jac[start:] @ factor).T
+        if baselines:
+            baseline_response = cache["offset_gradients"] @ response + inverse @ q.T
+            response = np.vstack([response, baseline_response])
+        report["power_response"] = response.tolist()
     audit = dict(samples=t)
     liquid,pred,_,_ = forward(-1,sol.x,audit)
     if efficiency_fit is not None:
