@@ -264,3 +264,39 @@ calibration errors remain unknown. No window straddles a reset.
 零即全程固定零偏，省略则仅限制各段幅值。复核漏检时，逐段将 zeros_W 中
 的零偏加到 averages_W，绝对值应不超过噪声界加容差。未校零的表仍输出单个
 zero_W。此处以给定校零记录为条件，仅说明零偏可行性，不能确定真实校准误差。
+
+### Can one reset log explain the miss? / 一块表校零就足够吗？
+
+```sh
+python -m benchmarks.tank_windows --runs 2 --indices 0 --total-delay-s .8 --wall-delay-s .15 --total-resets 1 5 6 --wall-resets 1 5 6 --jump-w .01
+PYTHONPATH=.:tests python -m unittest test_tank_selected
+```
+
+Select distinct record IDs to integrate only those changes, preserving
+their original IDs. All summary statistics then refer to that subset.
+The individual delay bounds override the default `delay_s` and appear
+in `meter_delay_s`. Compare each meter's own `required_s` with its bound.
+The pair value gives the common cap needed for this witness.
+
+Record 0 changes intervals 0 and 5, reducing exported heat by 1.558205 J.
+With both logs the change can escape detection. Remove either log and
+it cannot. The limiting pulses have absolute amplitudes 0.832 W (total)
+and 0.194668125 W (wall). Each neighbouring quiet segment includes an
+untouched reading, limiting its zero to 0.08 W. The jump allows another
+0.01 W and the pulse reading allows 0.08 W more. For amplitude A the
+required shift is at least 1−0.17/A seconds. Shifting early at 0 and
+late at 5 attains both bounds within the 2 s gap budget. The minima
+are 0.795673 and 0.126719 s. Without resets replace 0.17 by 0.16,
+giving 0.807692 and 0.178088 s, each exceeding its own clock allowance.
+
+用 indices 选择互异记录号，仅对所选变化积分，保留原编号，汇总也只含该子集。
+总表和壁面表分别限移时 0.8、0.15 秒，覆盖默认值，见 meter_delay_s。
+应分别核对各表 required_s，联合值为这组解所需的共同移时上限。
+
+记录 0 改变第 0 和 5 段，导出热量减少 1.558205 J。双表按上方记录校零时
+可漏检，删任一表的校零记录就能排除。相邻平静段都有未受影响的读数，零偏
+最多 0.08 W，加上跳变 0.01 W 和脉冲读数余量 0.08 W，可掩盖 0.17 W。
+总表与壁面表的制约脉冲幅值 A 各为 0.832 和 0.194668125 W，最小移时
+1−0.17/A 秒分别为 0.795673、0.126719 秒。第 0 段提前、第 5 段推迟可
+实现该下界，总空档未超 2 秒。无校零时改用 0.16 W，最小移时分别增至
+0.807692、0.178088 秒，均超出对应上限。

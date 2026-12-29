@@ -20,7 +20,7 @@ def patterns(active, runs):
             yield groups, drops
 
 
-def scenarios(runs=1):
+def scenarios(runs=1, *, indices=None):
     request, baseline = experiment()
     data = request["study"]
     run = data["holdout"]
@@ -31,10 +31,17 @@ def scenarios(runs=1):
     eta = .88-.04*x*x
     share = .12-.02*x+.03*x*x
     records = []
-    for groups, drops in patterns(active, runs):
-        indices = sum(groups, [])
+    choices = list(patterns(active, runs))
+    if indices is not None:
+        selected = list(indices)
+        if (not selected or any(type(i) is not int or not 0 <= i < len(choices)
+                                for i in selected) or len(set(selected)) != len(selected)):
+            raise ValueError(f"choose distinct scenario indices from 0 to {len(choices)-1}")
+        choices = [choices[i] for i in selected]
+    for groups, drops in choices:
+        powered = sum(groups, [])
         mask = np.zeros_like(heater)
-        mask[indices] = 1.
+        mask[powered] = 1.
         decrement = np.zeros_like(heater)
         for group, drop in zip(groups, drops):
             decrement[group] = drop
@@ -48,7 +55,7 @@ def scenarios(runs=1):
         supplied = -np.dot(heater*decrement, np.diff(data["times_s"]))
         records.append(dict(
             balance_error_J=float(stored+export+loss-supplied),
-            intervals=indices, wall_fraction_rise=.05,
+            intervals=powered, wall_fraction_rise=.05,
             **(dict(efficiency_drop=drops[0]) if runs == 1 else
                dict(excursions=[dict(intervals=g, efficiency_drop=d)
                                 for g, d in zip(groups, drops)])),
