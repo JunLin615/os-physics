@@ -623,3 +623,37 @@ order=2 且 cross_spectrum.element_fields=true 时，分量和等效应力都先
 形心为 25.58 kPa，体积均方根为 30.34 kPa。三种梯度下单元与整体
 耗散差均小于 2e−18 W。最大值在约束边界，对网格和夹持细节可能敏感，
 不能据此推断时间峰值或疲劳极限。
+
+### Pulse exposures on moving patches / 运动面片的脉冲曝光
+
+```sh
+python benchmarks/patch_startup.py
+python benchmarks/patch_startup.py --emit | os-physics - --fields history/exposures
+```
+
+For support_drive transient histories use the same exposure.footprints
+and datum_nodes as [random vibration](shutter.md). history.footprints
+stores near and far mean z at each time. Fit a linear rigid displacement
+to the chosen nodes at every time, report rigid_z_m at both centroids
+in history.datum, and integrate the squared fit error with a duration-
+normalized trapezoid for fit_rms_m. After independent shutter averaging,
+rigid_difference_m and residual_difference_m add to difference_m.
+Use the combined difference in atan2 against the centroid baseline.
+
+A synthetic P2 startup excites translation and a delayed twist with
+one sinusoidal cycle of acceleration each. The 90 µs offset applies to
+two 200 µs exposures. With 32, 64, 128 steps the reading changes from
+56.84 to 109.49 to 123.65 nrad despite energy imbalance below 5e−19 J.
+The last run gives 2.707 nm rigid plus 6.566 nm residual. The time step
+affects both the imposed history and the structural response. No temporal
+error bound or measured accuracy follows from the energy check.
+
+support_drive 瞬态可沿用随机振动的 exposure.footprints 和 datum_nodes。
+history.footprints 按时间列近远平均 z。按所选节点逐时刻拟合微小刚体
+运动，history.datum 给质心刚体 z，拟合误差平方按时间梯形积分并以时长
+归一化后开方。独立曝光后刚体与残余位移差相加得总差，再与质心基线
+求角。合成二阶启动用各一周期正弦加速度施加平动及延迟扭动。两窗均
+200 µs，错开 90 µs。32、64、128 步的读数分别为 56.84、109.49、
+123.65 nrad，能量不平衡均低于 5e−19 J。末档刚体 2.707 nm，残余
+6.566 nm。时间步同时影响输入和结构响应，能量核查不能给出时间误差
+上界或实测精度。

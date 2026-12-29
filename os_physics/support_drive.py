@@ -196,7 +196,7 @@ def solve(structure, drive_Hz=None, prescribed_real_m=None, prescribed_imag_m=No
         if not len(group) or len(np.unique(group)) != len(group):
             raise ValueError(f"{name} requires nonempty unique indices")
     if exposure is not None:
-        if len(ids) != 2 and cross_spectrum is None:
+        if len(ids) != 2 and cross_spectrum is None and transient is None:
             raise ValueError("exposure requires two observe nodes")
         probes = np.asarray(structure["nodes_m"], float)[ids]
     b = float(_array(stiffness_s, (), "stiffness_s"))
@@ -226,19 +226,8 @@ def solve(structure, drive_Hz=None, prescribed_real_m=None, prescribed_imag_m=No
         from ._support_history import integrate
         history = integrate(K, M, b, bed, free, fixed, ids, **transient)
         if exposure is not None:
-            dx, dy, dz = probes[1] - probes[0]
-            if dx <= 0 or dy != 0 or dz != 0:
-                raise ValueError("exposure requires near then far nodes aligned along +x")
-            times = history["times_s"]
-            near, far = np.asarray(history["displacement_m"])[:, :, 2].T
-            offset = float(_array(exposure.get("far_offset_s", 0.), (), "far_offset_s"))
-            windows = np.asarray(exposure["windows_s"], float)
-            if windows.ndim != 2 or windows.shape[1] != 4 or set(exposure)-{"windows_s", "far_offset_s"}:
-                raise ValueError("use four columns in windows_s and optional far_offset_s")
-            history["exposures"] = shutter.solve(
-                frame=structure["frame"], source="support_drive", baseline_m=dx,
-                windows_s=windows+[0., 0., offset, offset],
-                near=dict(times_s=times, z_m=near), far=dict(times_s=times, z_m=far))["exposures"]
+            from ._support_history import expose
+            expose(history, structure, ids, probes, exposure)
         return dict(frame=structure["frame"], mass_kg=mass, fixed=fixed.tolist(), **extra,
                     observe=ids.tolist(), stiffness_s=b, history=history)
     frequencies = np.asarray(drive_Hz, float)

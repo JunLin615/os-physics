@@ -87,3 +87,50 @@ def integrate(K, M, b, bed, free, fixed, ids, *, times_s, support_m_s2,
         out["imbalance_J"].append(float(initial_energy+work-heat-kinetic-strain-spring))
         out["max_residual_N"].append(float(np.max(abs(force[free]))))
     return dict(times_s=t.tolist(), integrator="newmark_average_acceleration", **out)
+
+
+def expose(history, structure, ids, probes, exposure):
+    """Apply two shutters to a transient displacement trace and its datum motion."""
+    from . import shutter
+    from ._support_random import _footprints, _rigid
+    if (not isinstance(exposure, dict)
+            or set(exposure)-{"far_offset_s", "footprints", "datum_nodes"} != {"windows_s"}):
+        raise ValueError("use windows_s and optional far_offset_s, footprints, datum_nodes")
+    times = np.array(history["times_s"])
+    u = np.asarray(history["displacement_m"])
+    z = u[:, :, 2]
+    if "footprints" in exposure:
+        a, probes, delta = _footprints(probes, exposure["footprints"])
+        z = z @ a.T
+        history["footprints"] = dict(centroids_m=probes.tolist(), mean_z_m=z.tolist())
+    else:
+        if len(ids) != 2:
+            raise ValueError("exposure requires two observe nodes or footprints")
+        delta = probes[1] - probes[0]
+    dx, dy, dz = delta
+    if dx <= 0 or max(abs(dy), abs(dz)) > 1e-12*dx:
+        raise ValueError("exposure requires near then far centroids aligned along +x")
+    windows = np.asarray(exposure["windows_s"], float)
+    if windows.ndim != 2 or windows.shape[1] != 4:
+        raise ValueError("use four columns in windows_s")
+    offset = float(_array(exposure.get("far_offset_s", 0.), (), "far_offset_s"))
+
+    def sample(values):
+        return shutter.solve(
+            frame=structure["frame"], source="support_drive", baseline_m=dx,
+            windows_s=windows+[0, 0, offset, offset],
+            near=dict(times_s=times, z_m=values[:, 0]),
+            far=dict(times_s=times, z_m=values[:, 1]))["exposures"]
+
+    history["exposures"] = sample(z)
+    if "datum_nodes" in exposure:
+        # A single real trace per time, duration-normalized trapezoid for squared misfit.
+        weights = shutter._weights(times)/times[-1]
+        rigid, history["datum"] = _rigid(
+            u[..., None], np.asarray(structure["nodes_m"], float), ids, exposure["datum_nodes"],
+            probes, np.ones((len(times), 1, 1)), weights)
+        values = rigid[:, :, 0]
+        history["datum"]["rigid_z_m"] = values.tolist()
+        for row, fit, residual in zip(history["exposures"], sample(values), sample(z-values)):
+            row["rigid_difference_m"] = fit["difference_m"]
+            row["residual_difference_m"] = residual["difference_m"]
