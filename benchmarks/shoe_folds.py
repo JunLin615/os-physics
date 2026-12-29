@@ -4,7 +4,7 @@ import json
 import numpy as np
 from scipy.optimize import brentq
 
-from os_physics import solid, contact_heat
+from os_physics import solid, contact_heat, mesh as grid
 from .shoe_branches import model
 from .shoe_ode import moments
 from .shoe_tree import _advance, FAILURES
@@ -17,21 +17,30 @@ def coupon():
     return data
 
 
-def dense_coupon(*, nodal=False):
+def geometry(divisions):
+    if type(divisions) is not int or divisions < 1:
+        raise ValueError("positive integer divisions required")
+    return grid.solve([divisions]*3, [.02, .01, .01], "bench")
+
+
+def dense_coupon(*, nodal=False, divisions=1):
     """Build independent dense mechanics and free-plane heat balance from geometry."""
-    mesh = coupon()["structure"]
+    if not nodal and divisions != 1:
+        raise ValueError("refinement requires nodal temperatures")
+    mesh = geometry(divisions)
     x = np.array(mesh["nodes_m"])
     cells = np.array(mesh["tetrahedra"])
+    n, m = len(x), len(cells)
     right = (x[:, 0] == .02).astype(float)
     # Left face fixed in x, y restrained at the right, z fixed at the base.
-    free = np.flatnonzero(np.r_[right, 1-right, x[:, 2]])
+    free = np.flatnonzero(np.r_[x[:, 0], 1-right, x[:, 2]])
     E, alpha, spring = 70e9, 2e-5, 5e12
-    K = np.zeros((24, 24))
-    G = np.zeros((6, 24))
-    conduction = np.zeros((8, 8))
-    centroid = np.zeros((6, 8))
+    K = np.zeros((3*n, 3*n))
+    G = np.zeros((m, 3*n))
+    conduction = np.zeros((n, n))
+    centroid = np.zeros((m, n))
     fraction = right[cells].mean(axis=1)
-    volume = np.zeros(6)
+    volume = np.zeros(m)
     faces = []
     for i, ids in enumerate(cells):
         D = np.c_[np.ones(4), x[ids]]
@@ -42,9 +51,9 @@ def dense_coupon(*, nodal=False):
         G[i, ids] = grad[0]
         for a in range(3):
             for b in range(3):
-                row = np.zeros(24)
-                row[ids+8*a] += grad[b]/2
-                row[ids+8*b] += grad[a]/2
+                row = np.zeros(3*n)
+                row[ids+n*a] += grad[b]/2
+                row[ids+n*b] += grad[a]/2
                 K += E*v*np.outer(row, row)
         face = ids[right[ids] == 1.]
         if len(face) == 3:
@@ -52,16 +61,18 @@ def dense_coupon(*, nodal=False):
     projection = centroid if nodal else np.column_stack((1-fraction, fraction))
     load = E*alpha*(G.T @ (volume[:, None]*projection))
 
+    face_area = 5e-5/divisions**2
+
     def mechanics(t, *, nodal_tangent=False):
-        # Two tied planes or eight separate nodal rises.
-        u = np.zeros(24)
+        # Two tied planes or separate nodal rises.
+        u = np.zeros(3*n)
         for _ in range(20):
-            d = u[:8]-2e-6
+            d = u[:n]-2e-6
             C = np.zeros_like(K)
             for face in faces:
-                C[np.ix_(face, face)] += 5e-5*spring*moments(d[face])[0]
+                C[np.ix_(face, face)] += face_area*spring*moments(d[face])[0]
             residual = K@u-load@t
-            residual[:8] += C[:8, :8]@d
+            residual[:n] += C[:n, :n]@d
             tangent = (K+C)[np.ix_(free, free)]
             if np.linalg.norm(residual[free]) < 1e-10:
                 break
@@ -80,10 +91,10 @@ def dense_coupon(*, nodal=False):
             # the spatially varying temperature difference to the bath.
             B = np.zeros_like(conduction)
             for face in faces:
-                B[np.ix_(face, face)] += .01*5e-5*spring*moments(d[face])[1]
+                B[np.ix_(face, face)] += .01*face_area*spring*moments(d[face])[1]
             values = stress, B, float(C.sum()/spring)
             return (*values, ds) if nodal_tangent else values
-        force = float((C[:8, :8]@d).sum())
+        force = float((C[:n, :n]@d).sum())
         df = (C@du).sum(axis=0)
         return stress, ds, force, df, float(C.sum()/spring)
 

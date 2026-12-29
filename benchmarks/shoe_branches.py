@@ -10,8 +10,9 @@ else:
     from stop_bath import case
 
 
-def model(steps, initial_Pa):
+def model(steps, initial_Pa, *, divisions=1):
     data = case()["model"]
+    data["parts"]["bar"]["shape"] = [divisions]*3
     data["order"] = 1
     data["anchors"]["right"]["stop"].update(normal=[1, 0, 0], gap_m=2e-6, clip_P1=True)
     data["thermal"]["fixed_K"]["right"] = 300.

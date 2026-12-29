@@ -9,11 +9,11 @@ from .shoe_folds import coupon, dense_coupon
 from .shoe_tree import FAILURES
 
 
-def equations(previous=None, bath_K=320.):
-    mechanics, P, volume, H = dense_coupon(nodal=True)
+def equations(previous=None, bath_K=320., *, divisions=1):
+    mechanics, P, volume, H = dense_coupon(nodal=True, divisions=divisions)
     capacity = 1e6*(P.T @ volume)
 
-    start = np.zeros(8) if previous is None else np.asarray(previous, float)
+    start = np.zeros(len(capacity)) if previous is None else np.asarray(previous, float)
     initial_stress = mechanics(start)[0]
 
     def evaluate(rise, dt):
