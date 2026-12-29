@@ -245,3 +245,42 @@ startup.wall_layers 将均质壁沿厚度等分。初温数组先两股流体，
 极值包含各层心。稳态与连续参照仍为单中面近似，有轴向导热时长时极限可
 不同。上表可见六秒时过冲判断保持，但 20 ms 的早期读数对壁厚分层敏感，
 八层也未证明收敛。合成且准静态，快速机械响应需另核。
+
+### Coupled slab decay / 流固联合衰减模态
+
+```sh
+python benchmarks/wall_mode.py
+python benchmarks/wall_mode.py --emit 8 | os-physics --analysis exchanger - --fields startup/strip_history/1/tip_m_rad
+```
+
+This separate control has one mixed volume per side, equal heat capacities
+C and capacity rates R on both sides, equal film conductances H, no axial
+conduction and a free beam tip. Start from the analytic steady circuit
+with two flow resistances 1/R, two films 1/H and two half-wall resistances
+1/G where G = 2 k A/d. Add an antisymmetric wall temperature perturbation
+sin(λ x) exp(−λ²t/τ) K with x = 2y/d and τ = wall heat capacity / (2G).
+The hot chamber follows the same decay with amplitude b and the cold
+one has amplitude −b. The film and fluid energy equations give
+
+    b = sin λ + (G/H) λ cos λ
+    (R − C λ²/τ) b + G λ cos λ = 0.
+
+The root between π/2 and π is 1.75325005, with decay time 0.203326 s.
+Integrating x sin(λ x) gives the initial equivalent gradient perturbation
+6 (sin λ / λ² − cos λ / λ) / d in K/m. Multiply the total gradient by
+−α L for free rotation. Compare point samples at layer centers and
+both fluid temperatures over 0, 20, 100 and 500 ms.
+
+|Layers 层数|Max absolute K error|20 ms angle error µrad|500 ms angle error µrad|
+|---:|---:|---:|---:|
+|4|0.018520|+209.624|−40.090|
+|8|0.004845|+53.044|−10.067|
+|16|0.001217|+13.304|−2.519|
+|32|0.000304|+3.329|−0.630|
+
+独立控制采用两侧各一个等热容、等热容流率的混合腔和相同膜热导，关闭轴向
+导热，梁末端自由。在稳态热阻解上叠加反对称正弦壁温和两侧反号的腔温扰动。
+上式由膜热通量与流体热平衡给出联合衰减率。按解析一阶温度矩求自由端转角。
+表中为层心和两腔采样温度最大绝对误差及两个时刻的有符号转角偏差。初始
+温度按层心给出，即使初始点温度吻合，分段重构的转角也有误差。该例用于
+隔离厚度离散误差，不构成前述多格工况误差界或实测证据。
