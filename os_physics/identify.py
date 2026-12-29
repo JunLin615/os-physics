@@ -156,6 +156,12 @@ def _observe(model, result, path):
 
 
 def _unit(kind, path):
+    if kind in ("assembly", "transmission"):
+        prefix = "structure/" if kind == "assembly" else ""
+        gauge = re.fullmatch(rf"(?:snapshots/\d+/)?{prefix}strain_gauges/[^/]+/"
+                             r"(strain|elastic_strain|free_strain|stress_Pa)", path)
+        if gauge:
+            return "Pa" if gauge[1] == "stress_Pa" else "1"
     if kind == "transmission":
         if re.fullmatch(r"input/case/anchors/[^/]+/pressure_Pa", path):
             return "Pa"

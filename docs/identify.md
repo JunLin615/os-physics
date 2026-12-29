@@ -1193,3 +1193,45 @@ no pressure calibration error or non-hydrostatic index response.
 增加独立压缩位移均可恢复满秩。加入标准差 4 nm 的压缩位移，保留两个
 光程作留出，恢复模量 70 GPa（局部标准差 0.817 GPa）及压力系数
 2.143×10⁻¹¹/Pa。合成理想载荷，未计压力标定误差及偏应力光学效应。
+
+## Load meter and strain gauges · 载荷表与应变片
+
+```sh
+python benchmarks/window_gauge.py
+python benchmarks/window_gauge.py --emit both | os-physics --analysis identify - --fields rank,estimates,std
+```
+
+Bind a positive pressure under `case/anchors/name/pressure_Pa` in a
+transmission model. Observe that input directly using
+`input/case/anchors/name/pressure_Pa` with an independent pressure
+reading in Pa. Give the load a distinct name from modulus. Keep the
+same name across experiments only if the actual pressure is shared.
+Gauges defined on the underlying part appear under
+`strain_gauges/name/strain` for transmission. In assembly use
+`structure/strain_gauges/name/strain`. Both also support snapshots/i
+prefixes and free_strain, elastic_strain or stress_Pa. Use strain
+as a dimensionless fraction. A calculated stress is not an independent
+sensor if derived from strain with the same unknown material parameters.
+
+In the cancellation case above, treat applied pressure as uncertain.
+A side gauge along z sees −P/E. Without a load meter, scaled pressure,
+stiffness and inverse pressure sensitivity still fit all the calibration
+observations. A pressure reading alone also leaves rank four of five.
+For ν = 0 a transverse gauge adds no information. A 45° gauge sees
+half the axial strain. Either the axial or diagonal channel together
+with the meter restores rank five. With 60 kPa and 1 microstrain
+independent uncertainties, the axial option recovers 70 GPa with local
+standard deviation 1.076 GPa. Both air and immersion optical readings
+remain held out. Synthetic ideal force and strain sensing.
+
+透射窗可绑定命名面上的正压，用 input/ 前缀观测独立压力表读数，单位 Pa。
+载荷与模量用不同名称，跨工况仅实际压力相同时才共用参数。透射窗及装配
+均可按上列路径读取应变片，支持快照。应变输入无量纲；由同一应变和未知
+材料参数计算的应力不宜作为独立观测。
+
+在上节抵消工况把压力也视为未知。沿 z 的侧贴片给 −P/E，缺少压力表时
+同时缩放压力、模量并反向缩放压力光学系数仍符合标定值。只有压力表也
+仅秩四。泊松比零时横向片无新增信息，45° 片读出一半轴向应变。轴向或
+45° 片与压力表结合均恢复秩五。压力和应变独立标准差 60 kPa、1 微应变
+时，轴向方案恢复 70 GPa，局部标准差 1.076 GPa。两种外介质的压力光程
+都留出验证，合成理想传感器。
