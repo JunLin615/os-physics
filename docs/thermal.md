@@ -401,3 +401,5 @@ Net removal is 1.26424 J.
 保持储热连续。切换时即使对角项不变，也会更新上游影响。未模拟冲洗过程
 或自动改变换热系数。合成例停流两秒后首腔达 302 K，保持加热并恢复流动，
 一秒内流体从首腔吸热 3.26424 J，向次腔放热 2 J。
+
+[Parallel and counterflow plate cooler · 顺流与逆流平板换热器](exchanger.md)
