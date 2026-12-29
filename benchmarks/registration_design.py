@@ -87,9 +87,9 @@ def samples(step_mm, modes):
 
 # Emit the near-minus-far displacement on a fixed nominal 75 mm
 # scale, avoiding use of an unknown x offset in the observation.
-def readings(matrix, windows):
+def readings(matrix, windows, shifts_ms=(0., -.4, .35, .55)):
     result = []
-    for shift_ms in (0., -.4, .35, .55):
+    for shift_ms in shifts_ms:
         for amplitudes in ((1., 0.), (0., 1.)):
             near, far = means(matrix, windows+shift_ms*.001*RATE, amplitudes)
             result.append((near-far)/.075*1.e9)
