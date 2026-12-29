@@ -27,10 +27,29 @@ def interior(x,cells):
     return faces, adj, normal, twice
 
 
-def traction(x, cells, records, u, material_ids, laws, delta_K, limit):
+def _trace_stress(mechanical, d, expansion, D, stiffness, mean):
+    alpha, law = expansion
+    free = d*alpha
+    if law is not None:
+        free += .5*d**2*law[0]
+    stress = (mechanical-free) @ D.T
+    if stiffness is not None:
+        # D in the cell record is evaluated at the centroid.
+        b = stiffness[0]
+        stress *= (1+b*d)/(1+b*mean)
+    return stress
+
+
+def traction(x, cells, records, u, material_ids, laws, delta_K, limit, stiffness_laws):
     """Compare the vector traction traces, including quadratic thermal strain."""
     from ._radiation import _SHAPE, _WEIGHTS
 
+    if any(stiffness_laws):
+        # Cubic thermal stress, so squared jumps reach degree six.
+        a, w = np.polynomial.legendre.leggauss(4)
+        p, q = np.meshgrid((1+a)/2, (1+a)/2)
+        _SHAPE = np.stack((p, (1-p)*q, (1-p)*(1-q)), axis=-1).reshape(-1, 3)
+        _WEIGHTS = (np.outer(w, w)*(1-p)/2).ravel()
     geometry = interior(x,cells)
     if geometry is None:
         return dict(count=0,area_m2=0.,rms_Pa=None,largest=[])
@@ -44,11 +63,9 @@ def traction(x, cells, records, u, material_ids, laws, delta_K, limit):
         stress = np.zeros((len(d),6))
         for cell,sign in zip(pair,(1,-1)):
             ids = np.argmax(nodes[:,None] == cells[cell],axis=1)
-            alpha,law = laws[material_ids[cell]]
-            free = d*alpha
-            if law is not None:
-                free += .5*d**2*law[0]
-            stress += sign*(_SHAPE @ strains[cell,ids]-free) @ records[cell][2].T
+            mid = material_ids[cell]
+            stress += sign*_trace_stress(_SHAPE @ strains[cell,ids], d, laws[mid], records[cell][2],
+                                         stiffness_laws[mid], delta[cells[cell]].mean())
         jump = stress[:,[[0,3,5],[3,1,4],[5,4,2]]] @ n
         force[i] = (_WEIGHTS @ jump)*(twice[i]/2)
         square[i] = _WEIGHTS @ (jump**2).sum(axis=1)
@@ -75,7 +92,7 @@ def _vertex_strains(x,cells,records,u):
     return strains
 
 
-def sections(x,cells,records,u,material_ids,laws,delta_K,planes,coords,internal):
+def sections(x,cells,records,u,material_ids,laws,delta_K,planes,coords,internal,stiffness_laws):
     """Integrate global traction and its first moment about each plane origin."""
     from ._heat_section import PlaneCut
     from ._radiation import _SHAPE, _WEIGHTS
@@ -95,11 +112,9 @@ def sections(x,cells,records,u,material_ids,laws,delta_K,planes,coords,internal)
         for cell,triangle,area in zip(cut.ids,cut.weights,cut.areas):
             shape = _SHAPE @ triangle
             d = (shape @ delta[cells[cell]])[:,None]
-            alpha,law = laws[material_ids[cell]]
-            free = d*alpha
-            if law is not None:
-                free += .5*d**2*law[0]
-            stress = (shape @ strains[cell]-free) @ records[cell][2].T
+            mid = material_ids[cell]
+            stress = _trace_stress(shape @ strains[cell], d, laws[mid], records[cell][2],
+                                   stiffness_laws[mid], delta[cells[cell]].mean())
             load = stress[:,[[0,3,5],[3,1,4],[5,4,2]]] @ cut.normal
             arm = shape @ (x[cells[cell]]-origin)
             force += area*(_WEIGHTS @ load)

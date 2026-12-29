@@ -3,7 +3,7 @@ from itertools import combinations
 import numpy as np
 
 from ._axes import material_axes
-from . import _sparse
+from . import _sparse, _stiffness_law
 
 
 def _element(x, E_Pa=None, nu=None, alpha_per_K=0, rho_kg_m3=0, elasticity=None):
@@ -49,7 +49,7 @@ def _quadratic_B(grad, bary):
 
 def _assemble(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
           loads_N=None, gravity_m_s2=(0,0,0), delta_K=None, tractions=(), order=1, alpha_laws=None,
-          section_data=None):
+          section_data=None, stiffness_laws=None):
     """Centroid stress in xx, yy, zz, xy, yz, zx order. DOFs xyz per node."""
     x = np.asarray(nodes_m, float)
     cells = np.asarray(tetrahedra)
@@ -136,6 +136,7 @@ def _assemble(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
         else:
             expansion, law = alpha_laws[mid]
         d = delta[ids]
+        stiffness = stiffness_laws[mid] if stiffness_laws else None
         strain = d.mean()*expansion
         if law is not None:
             # Integrate tangent alpha from the stress-free state. The
@@ -154,9 +155,10 @@ def _assemble(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
             local = np.r_[ids,mids]
             grad = B[:3].reshape(3,4,3).diagonal(axis1=0,axis2=2)
             B = _quadratic_B(grad, np.full(4,.25))
-            samples = [(_quadratic_B(grad,q), (q @ d)*expansion) for q in rule]
-            if law is not None:
-                samples = [(op, e + second*(q @ projected)) for q, (op, e) in zip(rule, samples)]
+            if stiffness is None:
+                samples = [(_quadratic_B(grad,q), (q @ d)*expansion) for q in rule]
+                if law is not None:
+                    samples = [(op, e + second*(q @ projected)) for q, (op, e) in zip(rule, samples)]
             weights = np.array([-.05]*4+[.2]*6)
         else:
             local = ids
@@ -166,14 +168,22 @@ def _assemble(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
                 samples = [(B, expansion*d.mean() + second*projected.mean())]
         dofs = (3*local[:, None]+np.arange(3)).ravel()
         f[local] += V*rho*weights[:,None]*g
-        block = np.zeros((len(dofs),len(dofs)))
-        for op, thermal in samples:
-            term = V/len(samples) * op.T @ D
-            block += term @ op
-            expansion_force = (term @ thermal).reshape(-1,3)
+        if stiffness is not None:
+            block, expansion_force = _stiffness_law.integrate(
+                B, grad if order == 2 else None, D, d, expansion, law, stiffness, V)
+            D = D*(1+stiffness[0]*d.mean())
             f[local] += expansion_force
             if section_data is not None:
                 section_data["thermal"][local] += expansion_force
+        else:
+            block = np.zeros((len(dofs),len(dofs)))
+            for op, thermal in samples:
+                term = V/len(samples) * op.T @ D
+                block += term @ op
+                expansion_force = (term @ thermal).reshape(-1,3)
+                f[local] += expansion_force
+                if section_data is not None:
+                    section_data["thermal"][local] += expansion_force
         blocks.append(block)
         records.append((dofs,B,D,strain,V))
     K = _sparse.matrix([r[0] for r in records], blocks, f.size)
@@ -276,15 +286,16 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
             raise ValueError("prescribed_m requires vertex DOF and finite displacement in metres")
         if imposed.setdefault(dof, value) != value:
             raise ValueError(f"conflicting prescribed displacement at DOF {dof}")
-    elastic, laws = [], []
+    elastic, laws, stiffness_laws = [], [], []
     for material in materials:
         params = dict(material)
         laws.append(_expansion(params))
+        stiffness_laws.append(_stiffness_law.law(params))
         elastic.append(params)
     section_data = {} if force_sections is not None else None
     x, K, f, free, records, edges = _assemble(
         nodes_m, tetrahedra, elastic, material_ids, list(imposed), frame,
-        loads_N, gravity_m_s2, delta_K, tractions, order, laws, section_data)
+        loads_N, gravity_m_s2, delta_K, tractions, order, laws, section_data, stiffness_laws)
     if section_data is not None:
         continuum = K
     if foundations:
@@ -310,11 +321,11 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
         coords = x if edges is None else np.vstack((x, x[np.asarray(edges)].mean(axis=1)))
         fields["force_sections"] = sections(x, np.asarray(tetrahedra), records, u,
                                              material_ids, laws, delta_K, force_sections,
-                                             coords, internal)
+                                             coords, internal, stiffness_laws)
     if traction_jump_count:
         from ._faces import traction
         fields["traction_jumps"] = traction(x, np.asarray(tetrahedra), records, u,
-                                             material_ids, laws, delta_K, traction_jump_count)
+                                             material_ids, laws, delta_K, traction_jump_count, stiffness_laws)
     if foundations:
         coords = x if edges is None else np.vstack((x, x[np.asarray(edges)].mean(axis=1)))
         resultants = []
