@@ -161,3 +161,23 @@ conduction and bulk properties at this scale are unvalidated.
 局部重叠检查仅限热源内，适合小网格。宜选近原点，极薄交集可能丢失。
 底面定温、其余绝热，顶面平均温升与一维解析值相合时，局部节点仍有
 微开尔文量级误差。纳米尺度仅检验单位与映射，连续介质假设未经实测。
+
+### Rotated volume · 旋转体源
+
+```sh
+os-physics examples/voxel_rotated.json --fields optical_audit,coverage,mapped_centroid_m,moment_error_W_m
+python -c 'import json; print(json.dumps(json.load(open("examples/voxel_rotated.json"))["calculation"]["input"]))' | node ../photonics/os_photonics/cli.cjs
+```
+
+Same sender revision, iterative solver, translated optical origin and
+rotated local z along (−0.8,0,0.6). The sheet would discard 9.874 nm
+along that axis. On a separate bench-aligned mesh the volume centroid
+is (992.701003, 2002, 3006.724248) nm. The receiver checks solver status,
+extinction minus scattering minus absorption and watt conversion of the
+reported cross-section residual. At zero irradiance only the sender can
+check the original cross sections. Keep the optical input for independent
+recomputation. Aggregate checks cannot identify all cell-wise errors.
+
+同一提交的迭代解使用平移并旋转的局部坐标，投影至平面将丢失沿局部 z
+的 9.874 nm。接收端查验求解状态、消光减散射与吸收的差、截面残差
+折算瓦数。零辐照度下需依赖发送端检查截面，汇总检查无法排除所有逐格错误。

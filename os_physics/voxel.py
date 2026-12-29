@@ -35,6 +35,34 @@ def _integrate(planes):
     return weights.sum(), weights @ ((triangles.sum(axis=1) + center)/4)
 
 
+def _optical(spec, result):
+    """Reconstruct the sender ledger, cross-checking W against nm²."""
+    optical = result["optical"]
+    solver = spec["device"].get("task", "voxel")
+    if (solver not in ("voxel", "voxeliter") or optical["solver"] != solver
+            or (solver == "voxeliter" and optical["status"] != "converged")):
+        raise ValueError("check optical solver and iterative convergence")
+    info = result["diagnostics"]
+    tolerance = spec.get("balance_rtol", 1e-8)
+    absorption = result["volume"]["total_W"]
+    extinction, scattering = result["extinction_W"], result["scattering_W"]
+    intensity = spec["irradiance_W_m2"]
+    if (min(extinction, scattering, absorption, tolerance, intensity) < 0
+            or tolerance != info["balance_rtol"] or (intensity == 0 and extinction != 0)):
+        raise ValueError("check irradiance, optical powers and balance_rtol")
+    error = extinction - scattering - absorption
+    scale = max(extinction, scattering + absorption)
+    rounding = 32*np.finfo(float).eps*scale
+    if (abs(error) > tolerance*scale + rounding
+            or abs(error-result["balance_error_W"]) > rounding
+            or abs(error-intensity*1e-18*info["balance_error_nm2"]) > rounding
+            or max(abs(result["mapping_error_W"]), abs(result["density_error_W"]))
+            > 1e-10*absorption):
+        raise ValueError("check extinction, scattering and absorption balance")
+    return dict(solver=solver, balance_error_W=error, balance_rtol=tolerance,
+                irradiance_W_m2=intensity, status=result["status"])
+
+
 def _source(calculation, frame):
     result = calculation["result"]
     if calculation["input"]["task"] != "voxelheat" or result["status"] not in (
@@ -80,11 +108,11 @@ def _source(calculation, frame):
             raise ValueError("inconsistent voxel centroid_m")
     elif centroid is not None:
         raise ValueError("zero power requires null centroid_m")
-    return v, p, edge, w
+    return v, p, edge, w, _optical(spec, result)
 
 
 def solve(calculation, mesh_frame, nodes_m, tetrahedra):
-    v, points, edge, watts = _source(calculation, mesh_frame)
+    v, points, edge, watts, audit = _source(calculation, mesh_frame)
     x, cells = np.asarray(nodes_m, float), np.asarray(tetrahedra)
     if (x.ndim != 2 or x.shape[1] != 3 or not len(cells) or cells.shape != (len(cells), 4)
             or cells.dtype.kind not in "iu" or cells.min() < 0 or cells.max() >= len(x)):
@@ -128,7 +156,7 @@ def solve(calculation, mesh_frame, nodes_m, tetrahedra):
     origin = points[0]
     source = watts @ (points-origin)
     nodal = loads @ (x-origin)
-    return dict(frame=mesh_frame, source=v["source"], coverage=coverage.tolist(),
+    return dict(optical_audit=audit, frame=mesh_frame, source=v["source"], coverage=coverage.tolist(),
                 uncovered_indices=np.flatnonzero(coverage < 1-1e-9).tolist(),
                 total_W=total, covered_W=covered, unmapped_W=total-covered,
                 nodal_power_W=loads.tolist(), mapped_W=mapped, power_error_W=mapped-covered,
