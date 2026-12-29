@@ -430,3 +430,55 @@ y 和 z 分别完全相同的三个参考顶点。末态两段绕 +y 转角按 �
 再解读留出分数。未计离散偏差和数值参照误差，无实测。
 
 [Weighted thermometers and conductivity bias · 有限面积测温与导热率偏差](assembly.md#finite-thermometers--有限面积测温)
+
+### Joint bath fit with registration error / 双浴联合辨识与定位偏差
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python benchmarks/bath_spots.py --reference  # optional scikit-fem 13.0.0
+for option in '' '--shift-um 10' '--no-heater'
+do
+  python benchmarks/bath_spots.py $option > spots.json
+  python -m os_physics.identify spots.json
+done
+```
+
+Use the same 1 mm cube, free sides and two foundations as the slope experiment.
+Synthetic truth in fit order is 24000 and 12000 W/(m² K) for the bottom and
+top films, 6 W/(m K) for the solid and 2e14 N/m³ for lower shear. With baths
+at 307/301 K, observe full-span bow and two uniform triangular spots on y=0
+at z=0.25 and 0.75 mm. Add spot temperatures with both baths at 300 K and
+48 mW distributed uniformly on the lower face. Without known heating,
+scaling both films and conductivity together preserves all temperatures
+and bow. Hold out 298/308 K with inner-half bow, the same spots and an
+independently registered mid-height spot on y=1 mm. Temperatures come
+from series resistances and exact patch centroids, bow from independent
+8×8×6 quadratic hexahedra. Assign 50 nrad and 5 mK independent errors plus
+a common 3 mK zero for the original pair across runs. No noise was added.
+
+沿用前述双支承 1 mm 立方体，侧面自由。真值按辨识顺序为下、上浴面热导
+24000、12000 W/(m² K)，实体导热率 6 W/(m K)，下支承剪切刚度 2e14 N/m³。
+307/301 K 时测全跨差角及 y=0 侧面高度 0.25、0.75 mm 两个均匀三角斑。
+双浴同为 300 K 时在底面均布 48 mW 并复测温度。取消加热试验后，三个热参数
+同比缩放保持温度与差角。留出 298/308 K 内半跨差角、原双斑与对面独立定位的
+中高斑。温度按串联热阻与斑心解析计算，差角用独立 8×8×6 二次六面体。
+指定独立误差 50 nrad、5 mK，原双斑另跨工况共用 3 mK 零点，无加噪。
+
+| Common +z shift / 共同偏移 (µm) | Upper / 上浴 | k | Shear / 剪切 (1e14) | Held bow error / 留出差角误差 (nrad) | Independent spot error / 独立斑误差 (mK) | Held χ² |
+|---|---|---|---|---|---|---|
+| 0 | 12000 | 6 | 2.385 | −152 | 0 | 5.08 |
+| 10 | 12734.7 | 6.24 | 2.409 | −104 | +57.14 | 97.38 |
+
+Both 4³ second-order fits have rank four and negligible training residual.
+Moving both original spots by 1% of thickness shifts the effective resistance
+ratio 1:4:2 to 1.04:4:1.96. Keeping the bottom coefficient fixed preserves
+the heater response. The fitted conductivity increases by 4%, yet even the
+reversed gradient gives zero error on the original pair. The independent
+spot catches this bias at 6.21 predictive standard deviations. The nominal
+shear estimate already has 19% discretization bias relative to synthetic truth.
+Local uncertainties omit registration and mesh error. No measured validation.
+
+两组 4³ 二阶拟合均秩四，训练残差近零。双斑实际同向偏移厚度的 1%，等效热阻比
+由 1:4:2 变为 1.04:4:1.96，保持下浴系数即可保持加热响应。导热率偏高 4%，
+反向温差下原双斑仍无偏差，独立斑却差 6.21 个预测标准差。标称剪切刚度估计
+已比合成真值高约 19%。局部不确定度未含定位与网格误差，未实测。
