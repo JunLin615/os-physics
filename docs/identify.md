@@ -1711,3 +1711,19 @@ No holdout observation enters the fit.
 保持 300 K 热浴、停热后 20 秒补测，轻重试块分别为 27.69 和 33.63 mK。
 原样重复轻试块仅降至 67.21 mK。探头与试块初温均为 300 K。未计未来
 示值噪声和热浴偏差，留出值未参与拟合。
+
+Run `python -m benchmarks.probe_bath_risk --bath-std-K 0.5`. If **only**
+the additional 310 K bath has independent setpoint uncertainty, the
+ordering reverses above 0.178 K standard deviation. DOP853 gives
+0.08693 K of probe change per kelvin of bath change at the synthetic
+parameters. Combine this contribution in quadrature with the 20 mK
+measurement error, then condition the prediction covariance on that
+reading. At 0.5 K the warm option gives 35.40 mK versus 27.69 mK
+for the long coast. Use `--emit` to inspect the updated identify input.
+This assumes constant coefficients, no common offset, and a local
+parameter approximation.
+
+若仅新增 310 K 热浴有独立设定误差，示值对浴温增益为 0.08693，
+将其贡献与 20 mK 噪声按方差相加再更新预测协方差。浴温标准差超过
+约 0.178 K 后排序翻转，0.5 K 时暖浴方案为 35.40 mK，长冷却方案
+为 27.69 mK。假设常系数、无共偏，参数传播为局部近似。
