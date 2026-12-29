@@ -560,3 +560,39 @@ depend on refinement even if resultant forces converge.
 `named_midpoints:true`，仅在两端同轴共用锚点时约束中点。展开后的
 `midpoint_axes` 逐项列出保留的两顶点编号及轴号，空列表释放全部直角
 坐标中点约束。导轨独立处理。点支承应力可能随网格改变。
+
+### Probe a curved mirror / 弯曲镜面的局部探测
+
+```sh
+python benchmarks/mirror_beam.py
+python benchmarks/mirror_beam.py --emit 16 | os-physics - --fields anchors/left/mirror/path_gradient,anchors/right/mirror/aperture/through_fraction
+```
+
+A mirror entry may instead take
+`{"wavelength_m":5e-7,"gaussian":{"center_m":[0.001,0.005],"sigma_m":[0.002,0.002],"order":16}}`.
+Use global coordinates in xyz order with the face normal axis removed.
+This is independent Gaussian **power** weighting with standard
+deviations sigma_m. The axis-aligned rectangular face clips the probe.
+The aperture reports the incident fraction intercepted before reflection,
+the missing fraction, the exact truncated center in two axes and signed
+quadrature centroid error. Fit piston, path gradient and residual using
+conditional weights on the sampled surface. The same fixed footprint
+is used at every snapshot. This diagnostic probe does not heat the
+surface or move with the mirror. No diffraction or reflected power loss
+model is applied.
+
+On the synthetic free plate, a thickness gradient of 5000 K/m gives
+quadratic reflected path α(dT/dz)(x²+y²) plus piston, relative to the
+center. Whole-face tilt vanishes. Left and right probes intercept 68.29%
+each and give opposite x gradients, −24.33 and +24.33 µrad at order
+32 versus ±26.72 µrad magnitude at order 4. Check aperture order as
+well as the displacement mesh. A fitted gradient can differ from a
+local derivative at the beam centroid.
+
+镜面可用上述对象指定波长和高斯探测光。坐标为全局 xyz 去掉法向轴，标准差
+按功率定义。矩形面截取光束，输出反射前截获及损失比例、解析截断质心、
+求积质心偏差。按截获部分的归一权重拟合活塞、光程梯度和残余面形。热快照
+沿用固定光斑，探测光不加热，不随镜面移动，未计衍射及反射率。合成自由板
+厚度温度梯度 5000 K/m，全口径斜率为零，两侧各截获 68.29%，32 阶 x 梯度
+分别为 −24.33、+24.33 µrad，4 阶幅值为 26.72 µrad。需独立核查求积阶次
+与结构网格。拟合斜率可能不同于质心处导数。
