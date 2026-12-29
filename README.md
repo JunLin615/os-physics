@@ -39,3 +39,8 @@ and [transfer](docs/transfer.md) for model conventions and limits.
 [场传递](docs/transfer.md)提供独立的功率投影、刚体位姿和残余面形拟合。
 膜层示例沿 +z 自下往上输入各层，正本征应力表示零应变时受拉，
 按自由薄板等双轴平面应力平衡求曲率。正矢高表示边缘高于中心，限小斜率、完美结合。
+
+Additional models / 更多模型
+[Solid thermoelasticity · 实体热弹性](docs/solid.md) ·
+[Damped vibration · 阻尼振动](docs/dynamic.md) ·
+[Frictional supports · 摩擦支承](docs/contact.md)
