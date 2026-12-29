@@ -158,11 +158,12 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
     if shift.max() > tolerance_m:
         raise ValueError("chained bonds exceed tolerance")
     fixed, resolved, tractions = set(), {}, []
+    prescribed = []
     foundations = []
     force = np.zeros_like(coordinates)
     for name,entry in anchors.items():
         part = entry["part"]
-        if set(entry)-{"part","face","point_m","traction_Pa","load_N","fixed_axes","expected_bounds_m","foundation"}:
+        if set(entry)-{"part","face","point_m","traction_Pa","load_N","fixed_axes","displacement_m","expected_bounds_m","foundation"}:
             raise ValueError(f"unknown anchor setting on {name}")
         if ("point_m" in entry) == ("face" in entry):
             raise ValueError(f"provide a point or face for {name}")
@@ -201,6 +202,12 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
             if type(axis) is not int or not 0<=axis<3:
                 raise ValueError("fixed_axes uses 0,1,2")
             fixed.update(3*int(i)+axis for i in ids)
+        if "displacement_m" in entry:
+            values = entry["displacement_m"]
+            if not isinstance(values, list) or len(values) != 3 or all(v is None for v in values):
+                raise ValueError(f"provide xyz displacement_m with null for unspecified axes on {name}")
+            prescribed.extend([3*int(i)+axis, v] for i in ids
+                              for axis,v in enumerate(values) if v is not None)
         resolved[name] = dict(part=part, nodes=ids.tolist(), points_m=coordinates[ids].tolist())
         if "foundation" in entry:
             resolved[name]["foundation_index"] = len(foundations)-1
@@ -210,6 +217,8 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
                      material_ids=labels, materials=list(materials.values()), fixed=sorted(fixed),
                      loads_N=force.tolist(), gravity_m_s2=gravity_m_s2, tractions=tractions,
                      frame=frame, order=order)
+    if prescribed:
+        structure["prescribed_m"] = prescribed
     if foundations:
         structure["foundations"] = foundations
     temperatures = None
@@ -223,7 +232,15 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
         fields = assembly.solve(**model)
         motion = fields["structure"]
         temperatures = np.asarray(fields["temperature_K"])
-    for anchor in resolved.values():
+    for name, anchor in resolved.items():
+        if "displacement_m" in anchors[name]:
+            vertices = set(anchor["nodes"])
+            total = np.array(motion["reaction_N"])[anchor["nodes"]].sum(axis=0)
+            for edge, force in zip(motion.get("mid_edges", ()), motion.get("mid_reaction_N", ())):
+                if vertices.issuperset(edge):
+                    total += force
+            anchor["reaction_N"] = [float(total[j]) if v is not None else None
+                                    for j,v in enumerate(anchors[name]["displacement_m"])]
         ids = anchor["nodes"]
         anchor["mean_displacement_m"] = np.mean(np.array(motion["displacement_m"])[ids], axis=0).tolist()
         if temperatures is not None:

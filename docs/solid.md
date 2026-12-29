@@ -142,3 +142,27 @@ local deformation error or thermal conductance.
 公式，切向刚度估计约为真值 2.65 倍。按面均值辨识后，降温 3 K 并反向加载
 的留出预测为 (−60,0,15) nm。假定误差 1 nm，未加噪声，无实测。多支承时需
 独立确定各片合力；该检查无法约束局部形变误差或热导。
+
+## Imposed displacements / 规定位移
+
+For static solid and assembly structure, prescribed_m lists [vertex DOF,
+metres] pairs in the global frame, alongside fixed (zero). In parts use
+an anchor displacement_m xyz list with null on unspecified components.
+Each rebuild resolves the same point or face and rejects conflicting
+values. Quadratic edges interpolate the component when both endpoints
+are constrained, including edges between pins. Inspect mid_edges.
+Anchor reaction_N sums constrained components on its vertices and implied
+edges. Overlapping anchors can include the same reactions, so count once.
+Displacements remain constant through thermal histories.
+
+```sh
+os-physics examples/extension.json --fields anchors/pull/reaction_N,fields/stress_Pa/0
+```
+
+串联两段各长 10 mm，截面 100 mm²，弹性模量分别为 1、2 GPa，泊松比为零。
+合成例拉长 1.5 µm 时端面需 10 N，轴向应力 100 kPa。solid 或 assembly 的
+structure 可用 prescribed_m 列出顶点自由度和全局位移（米），fixed 仍为零。
+parts 锚点用 displacement_m 指定三分量，null 表示该项不指定。热历程内不变。
+重建后共享自由度取值冲突时报错。二阶单元两端同分量受约束时中点自动取均值，
+包括两孤立销之间的边。锚点 reaction_N 仅合计指定分量，含对应边中点，
+重叠锚点的反力不能重复相加。
