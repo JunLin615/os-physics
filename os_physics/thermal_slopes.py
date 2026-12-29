@@ -1,6 +1,6 @@
 """Bracket attainable hot durations with shared uncertain Hermite knot rates."""
 import numpy as np
-from scipy.interpolate import CubicHermiteSpline
+from scipy.interpolate import CubicHermiteSpline, PPoly
 
 from .polynomial_exposure import exposure, temperature_duration
 
@@ -23,17 +23,33 @@ def _chain(cost, minimize):
 
 def solve(times_s, temperature_K, rates_K_s, threshold_K, rate_error_K_s, *,
           error_K=0., panels=8, depth=20, guard_K=1e-10):
-    """One channel. Every knot rate belongs to both neighboring segments."""
+    """Bracket union duration for one record or a mapping of records.
+
+    A single additive rate error per knot is shared by all channels and
+    neighboring segments. Temperature errors may vary independently.
+    """
     if type(panels) is not int or panels < 1:
         raise ValueError("positive integer rate panels required")
     common = dict(times_s=times_s, threshold_K=threshold_K, error_K=error_K,
                   rate_error_K_s=rate_error_K_s, depth=depth, guard_K=guard_K)
-    base = temperature_duration(temperature_K={"sensor": temperature_K},
-                                rates_K_s={"sensor": rates_K_s}, **common)
+    named = isinstance(temperature_K, dict)
+    records = temperature_K if named else {"sensor": temperature_K}
+    rates = rates_K_s if named else {"sensor": rates_K_s}
+    if rates is None:
+        raise ValueError("expected knot rates")
+    base = temperature_duration(temperature_K=records, rates_K_s=rates, **common)
     times = np.asarray(times_s, float)
-    temperatures = np.asarray(temperature_K, float)
-    grid = np.asarray(rates_K_s, float)[:, None]+np.linspace(-rate_error_K_s, rate_error_K_s, panels+1)
+    temperatures = np.asarray(list(records.values()), float).T
+    nominal = np.asarray([rates[k] for k in records], float).T
+    offsets = np.linspace(-rate_error_K_s, rate_error_K_s, panels+1)
+    grid = nominal[:, None, :]+offsets[None, :, None]
+
+    def serialize(matrix):
+        return dict(zip(records, matrix.T.tolist())) if named else matrix[:, 0].tolist()
+
     result = dict(**common, panels=panels, independent=base["union"])
+    if named:
+        result["rate_model"] = "common additive error per knot"
     for sign, name in ((-1, "minimum"), (1, "maximum")):
         # All temperature basis functions are nonnegative, so their extrema
         # occur at simultaneous extremes. The left slope coefficient is
@@ -50,10 +66,15 @@ def solve(times_s, temperature_K, rates_K_s, threshold_K, rate_error_K_s, *,
             knots = times[i:i+2]
             spline = CubicHermiteSpline(knots, y[i:i+2], [grid[i, a], grid[i+1, b]])
             if sign < 0 and a == 0 and b == panels:
-                critical = spline.derivative().roots(extrapolate=False)
-                if min(y[i:i+2]) <= 0 or np.any(spline(critical[np.isfinite(critical)]) <= 0):
+                if np.min(y[i:i+2]) <= 0:
                     raise ValueError("uncertainty envelope reaches nonpositive Kelvin")
-            edges[i, a, b] = exposure(knots, lambda at: [spline(at)], 3,
+                # Scalar solves avoid lost coincident roots in vector PPoly.
+                for j in range(len(records)):
+                    curve = PPoly(spline.c[:, :, j], knots)
+                    roots = curve.derivative().roots(extrapolate=False)
+                    if np.any(curve(roots[np.isfinite(roots)]) <= 0):
+                        raise ValueError("uncertainty envelope reaches nonpositive Kelvin")
+            edges[i, a, b] = exposure(knots, lambda at: spline(at).T, 3,
                                       threshold_K, depth=depth, guard=guard_K)["duration_s"]
         first, last = (0, panels) if sign < 0 else (panels, 0)
         edges[0, :, :, :] = edges[0, first, :, :].copy()
@@ -68,7 +89,7 @@ def solve(times_s, temperature_K, rates_K_s, threshold_K, rate_error_K_s, *,
         selected = edges[np.arange(len(times)-1), path[:-1], path[1:]].sum(axis=0)
         bracket = [bound, selected[1]] if minimize else [selected[0], bound]
         result[name] = dict(duration_s=list(map(float, bracket)),
-                            witness=dict(temperature_K=y.tolist(),
-                                         rates_K_s=grid[np.arange(len(times)), path].tolist(),
+                            witness=dict(temperature_K=serialize(y),
+                                         rates_K_s=serialize(grid[np.arange(len(times)), path]),
                                          duration_s=selected.tolist()))
     return result
