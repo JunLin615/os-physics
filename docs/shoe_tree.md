@@ -375,3 +375,34 @@ The coarse initial root itself still uses lumped capacity.
 显热均为 12.41285349 J。用 (x/L)² 的独立体积分核对二次型。累计入热
 减显热变化给出反推的可逆功，未单独积分该功。两列面积差缩小，尚未
 证明空间收敛。初始粗格隐式根仍用集中热容。
+
+### Integrate reversible work / 沿历程积分可逆功
+
+```sh
+python -m benchmarks.shoe_work
+python -m benchmarks.shoe_work --scheme consistent
+python -m benchmarks.shoe_work --rtol 1e-10 --panels 256
+```
+
+For the partial root sample the dense DOP853 trajectory within each
+0.25 s hold. Recompute stress and sum α V times average absolute
+element temperature times stress increment over each panel. This
+bypasses the stress tangent and does not infer work by subtraction.
+It shares the mechanical solver and temperature trajectory. Compare
+cumulative inward heat minus sensible change minus this work.
+
+With consistent capacity on eight nodes the final 64-panel work is
+0.011474514 J. Using only hold endpoints leaves a 6.60e−8 J imbalance,
+versus 1.66e−11 J with 64 panels per hold. With lumping, the final
+imbalance changes from +1.62e−10 to −6.83e−10 J between 32 and 64
+panels. At relative tolerance 1e−10 it is −6.63e−10 J with 256 panels.
+The residual is not monotone. These checks do not isolate the remaining
+integration and mechanical errors.
+
+取部分接触支每段 0.25 秒的连续插值温度历程，重算应力。逐小段按单元
+绝对温度均值乘应力增量、热膨胀系数与体积求和，避开应力切线和热账反推。
+共用力学求解与温度轨迹。以累计入热减显热变化再减该功核算残差。
+八节点一致热容每段 64 等分，累计功 0.011474514 J，残差由仅用换浴端点的
+6.60e−8 J 降至 1.66e−11 J。集中热容 32 和 64 等分残差为 +1.62e−10、
+−6.83e−10 J，相对容差 1e−10 时 256 等分仍为 −6.63e−10 J。变化不单调，
+尚未分离积分与力学误差。
