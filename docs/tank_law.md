@@ -579,3 +579,39 @@ undecided. Four panels exclude it. Periods 1, 0.8 and 1 s attain 0.04 W.
 外窗均值至少 0.09 W。残差限值为零时至少需 0.04 W 零偏跳变。
 周期允许 0.7–1.1 秒时，单格对 0.039 W 未决，四格可排除。
 1、0.8、1 秒三窗可达 0.04 W。
+
+### Can a period between settings actually hide a change? / 档位之间真的能漏检吗？
+
+```sh
+PYTHONPATH=.:tests python -m unittest test_tank_witness test_tank_rates test_tank_panels
+python -m benchmarks.tank_rates --indices 0 1 2 3 --panels 4
+```
+
+`minimum` now reuses the relaxation's period values, rounded to 1 ps,
+plus the nominal second, clipped to the permitted range. Reassign these
+candidates across segments and meters, refit the initial delays and zeros
+and enforce the exact zero-energy product on that finite set. Check each
+actual window by overlap, with absolute tolerance 1e−8 in seconds and
+watts. The better verified schedule from this search and the original
+menu supplies `continuous_witness` and `continuous_upper_ppm`.
+The lower value comes from the relaxation. Bounds are numerical and
+can differ by solver tolerances. Failed candidate searches leave other
+periods open. Only infeasibility of the relaxation excludes all periods.
+
+With only 0.7 and 1.1 s on the menu in the three-window reset example
+above, neither setting can realize the forced 0.8 s middle width. At
+0.04 W jump the interior search recovers 1, 0.8, 1 s and −0.09, −0.05,
+−0.09 W on the pulse channel. This meets the 200000 ppm lower bound.
+At 0.039 W one panel remains unresolved, four exclude a miss. The four
+synthetic records in the second command all exclude a miss at four panels.
+
+将放宽解的周期舍入到皮秒，加入标称一秒，裁至允许区间。在两表各段
+重新分配这些候选值，重求初始时差和零偏，强制零偏能量乘积成立。
+按实际重叠逐窗核查，秒与瓦均采用绝对容差 1e−8。候选集与原档位
+中较优的已核查时序给出连续问题的可达上界，放宽模型提供下界，数值
+受求解容差影响。搜索失败仍可能有其他解，只有放宽模型无解才排除全区间。
+
+上节三窗例只给 0.7 和 1.1 秒两档，均无法实现中窗 0.8 秒。跳变量限
+0.04 W 时找到脉冲通道周期 1、0.8、1 秒及零偏 −0.09、−0.05、−0.09 W，
+达到 200000 ppm 下界。改为 0.039 W 时一格保留未决，四格排除。
+第二条命令的四个合成记录均在四格时排除漏检。

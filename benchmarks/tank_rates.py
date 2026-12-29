@@ -128,7 +128,7 @@ def _fit(data, delays, menu, segment, epoch, pause, skew, bias, radius, jump, di
 
 def minimum(histories, delays_s, widths_s, *, cuts=(), resets=(), reset_s=0.,
             skew_s=.66, bias_W=.1, radius_W=.08, jump_W=.01, panels=1):
-    """Minimize maximum absolute period error from one second on a finite menu."""
+    """Solve the menu and bracket continuous period error with checked schedules."""
     if type(panels) is not int or panels < 1:
         raise ValueError("positive integer panel count required")
     if len(histories) != 2 or histories.keys() != delays_s.keys():
@@ -152,10 +152,41 @@ def minimum(histories, delays_s, widths_s, *, cuts=(), resets=(), reset_s=0.,
     if relaxed is None:
         return dict(continuous_excluded=True, menu_excluded=True)
     result = dict(continuous_lower_ppm=float(relaxed[0]*1e6))
-    fit = _fit(*args, True)
-    if fit is None:
-        return dict(**result, menu_excluded=True)
+    # Try the actual interior periods of the relaxation. Release the
+    # starts, period assignments and zeros, and enforce e=w*z exactly
+    # on this new menu. A failed search says nothing about other periods.
+    periods = np.concatenate([b[1:segment[-1]+2] for b in relaxed[1]])
+    # Deduplicate at the picosecond scale for this search only.
+    offered = np.unique(np.clip(np.r_[1., np.round(periods, 12)], menu[0], menu[-1]))
+    result["candidate_periods_s"] = offered.tolist()
+    best = np.inf
+    for candidate, original in ((offered, False), (menu, True)):
+        try:
+            trial = (*args[:2], candidate, *args[3:])
+            fit = _fit(*trial, True)
+            if fit is None:
+                result["menu_excluded" if original else "candidate_excluded"] = True
+                continue
+            witness = _verify(fit, relaxed[0], *trial)
+        except RuntimeError as exc:
+            result["menu_unresolved" if original else "candidate_unresolved"] = str(exc)
+            continue
+        if original:
+            result.update(minimum_menu_ppm=float(fit[0]*1e6), witness=witness)
+        peak = max(abs(w-1) for row in witness.values() for w in row["widths_s"])
+        if peak < best:
+            best = peak
+            result.update(continuous_upper_ppm=peak*1e6, continuous_witness=witness,
+                          source="menu" if original else "relaxation_periods")
+    if "continuous_witness" not in result:
+        result["continuous_unresolved"] = True
+    return result
+
+
+def _verify(fit, lower, histories, delays_s, menu, segment, epoch, pause,
+            skew_s, bias_W, radius_W, jump_W):
     peak, blocks = fit
+    n = len(epoch)
     witness, clocks = {}, []
     ticks = np.arange(n)
     tol = 1e-8
@@ -169,7 +200,7 @@ def minimum(histories, delays_s, widths_s, *, cuts=(), resets=(), reset_s=0.,
                              - np.maximum(starts[:, None], ticks))
         means = overlap@values/widths
         clocks.append(np.r_[starts-ticks, ends-ticks-1])
-        if (peak < relaxed[0]-tol or abs(widths-1).max() > peak+tol
+        if (peak < lower-tol or abs(widths-1).max() > peak+tol
                 or abs(clocks[-1]).max() > delays_s[key]+tol
                 or abs(zeros).max() > bias_W+tol or np.any(abs(np.diff(zeros)) > jump_W+tol)
                 or abs(means+zeros[epoch]).max() > radius_W+tol):
@@ -178,7 +209,7 @@ def minimum(histories, delays_s, widths_s, *, cuts=(), resets=(), reset_s=0.,
                             zeros_W=zeros.tolist(), averages_W=means.tolist())
     if abs(clocks[0]-clocks[1]).max() > skew_s+tol:
         raise RuntimeError("failed endpoint skew verification")
-    return dict(**result, minimum_menu_ppm=float(peak*1e6), witness=witness)
+    return witness
 
 
 if __name__ == "__main__":
