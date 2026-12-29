@@ -2,7 +2,7 @@
 import numpy as np
 from scipy.linalg import eigh
 
-from .frame import assemble
+from .frame import _assemble
 
 
 def _samples(value, shape, name):
@@ -27,9 +27,9 @@ def _integrate(t, p, k, c):
     return q, v, a
 
 
-def solve(nodes_m, elements, fixed, loads=None, gravity_m_s2=(0, 0),
+def solve(nodes_m, elements, fixed=(), loads=None, gravity_m_s2=(0, 0),
           frequency_Hz=None, time_s=None, load_scale=1, base_m_s2=(0, 0),
-          mass_damping_per_s=0, stiffness_damping_s=0):
+          mass_damping_per_s=0, stiffness_damping_s=0, anchors=None):
     """Solve either a harmonic sweep or a transient, retaining every free mode."""
     if (frequency_Hz is None) == (time_s is None):
         raise ValueError("provide exactly one of frequency_Hz and time_s")
@@ -45,7 +45,8 @@ def solve(nodes_m, elements, fixed, loads=None, gravity_m_s2=(0, 0),
     base = _samples(base_m_s2, (x.size, 2), "base_m_s2")
     scale = _samples(load_scale, (x.size,), "load_scale")
 
-    K, M, F, free, _ = assemble(nodes_m, elements, fixed, loads, gravity_m_s2)
+    K, M, F, free, _, resolved, springs = _assemble(
+        nodes_m, elements, fixed, loads, gravity_m_s2, anchors)
     if not free.size:
         raise ValueError("allow at least one free DOF for vibration")
     grid = np.ix_(free, free)
@@ -65,18 +66,36 @@ def solve(nodes_m, elements, fixed, loads=None, gravity_m_s2=(0, 0),
         return (coeff @ shapes.T).reshape(x.size, len(nodes_m), 3)
 
     support = (base @ rigid.T).reshape(x.size, len(nodes_m), 3)
+    def actions(u, v, acc):
+        # Absolute inertia, relative deformation and damping. Fixed rows give
+        # the restraint forces, free rows give the equilibrium residual.
+        shape = (x.size, -1)
+        elastic = u + damping[1]*v
+        inertia = acc + damping[0]*v
+        reaction = (inertia.reshape(shape) @ M.T + elastic.reshape(shape) @ K.T
+                    - scale[:, None]*F)
+        return reaction.reshape(u.shape), -springs.reshape(-1, 3)*elastic
+
     if harmonic:
         w = 2*np.pi*x[:, None]
         if ((c == 0) & np.isclose(k, w*w, rtol=1e-12, atol=0)).any():
             raise ValueError("undamped resonance, supply damping or change frequency")
         u = field(p / (k - w*w + 1j*w*c))
         acc = support - (w*w)[:, :, None]*u
-        return dict(frequency_Hz=x.tolist(),
+        reaction, spring = actions(u, 1j*w[:, :, None]*u, acc)
+        return dict(frequency_Hz=x.tolist(), anchors=resolved,
+                    reaction_real_N_Nm=reaction.real.tolist(),
+                    reaction_imag_N_Nm=reaction.imag.tolist(),
+                    spring_real_N_Nm=spring.real.tolist(),
+                    spring_imag_N_Nm=spring.imag.tolist(),
                     relative_real_m_rad=u.real.tolist(),
                     relative_imag_m_rad=u.imag.tolist(),
                     absolute_accel_real_m_rad_s2=acc.real.tolist(),
                     absolute_accel_imag_m_rad_s2=acc.imag.tolist())
     q, v, a = _integrate(x, p, k, c)
-    return dict(time_s=x.tolist(), relative_m_rad=field(q).tolist(),
-                relative_velocity_m_rad_s=field(v).tolist(),
-                absolute_accel_m_rad_s2=(support + field(a)).tolist())
+    u, velocity, acc = field(q), field(v), support + field(a)
+    reaction, spring = actions(u, velocity, acc)
+    return dict(time_s=x.tolist(), anchors=resolved, relative_m_rad=u.tolist(),
+                reaction_N_Nm=reaction.tolist(), spring_N_Nm=spring.tolist(),
+                relative_velocity_m_rad_s=velocity.tolist(),
+                absolute_accel_m_rad_s2=acc.tolist())

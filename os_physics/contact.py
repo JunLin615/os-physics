@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from .frame import assemble, _array, _indices
+from .frame import _assemble, _array, _indices
 
 
 def _pair(size, node, normal, kn_N_m, kt_N_m, mu, other=None, gap_m=0, preload_N=0):
@@ -53,25 +53,44 @@ def _evaluate(u, pairs, anchors, stiffness, force):
     return residual, tangent, states
 
 
-def solve(nodes_m, elements, fixed, contacts, load_steps, gravity_m_s2=(0, 0),
-          max_iterations=50, tolerance=1e-8):
+def _named_node(name, resolved):
+    if name not in resolved:
+        raise ValueError(f"unknown contact anchor {name!r}")
+    return resolved[name]["node"]
+
+
+def solve(nodes_m, elements, fixed=(), contacts=(), load_steps=(), gravity_m_s2=(0, 0),
+          max_iterations=50, tolerance=1e-8, anchors=None):
     """Solve ordered absolute load states by piecewise-linear Newton iterations."""
     if not contacts or not load_steps:
         raise ValueError("provide at least one contact and one load step")
     if (type(max_iterations) is not int or max_iterations < 1
             or not np.isfinite(tolerance) or tolerance <= 0):
         raise ValueError("positive integer max_iterations and positive tolerance required")
-    K, _, base, free, _ = assemble(nodes_m, elements, fixed, gravity_m_s2=gravity_m_s2)
-    pairs = [_pair(base.size, **pair) for pair in contacts]
+    K, _, base, free, _, resolved, springs = _assemble(
+        nodes_m, elements, fixed, None, gravity_m_s2, anchors)
+    pairs = []
+    for contact in contacts:
+        pair = dict(contact)
+        for key in ("node", "other"):
+            if isinstance(pair.get(key), str):
+                pair[key] = _named_node(pair[key], resolved)
+        pairs.append(_pair(base.size, **pair))
     u = np.zeros_like(base)
-    anchors = np.zeros(len(pairs))
+    slip_origins = np.zeros(len(pairs))
     history = []
     for step, loads in enumerate(load_steps):
-        force = base + _array(loads, (len(nodes_m), 3), "load step").ravel()
+        if isinstance(loads, dict):
+            force = base.copy()
+            for name, value in loads.items():
+                node = _named_node(name, resolved)
+                force[3*node:3*node+3] += _array(value, (3,), "load step")
+        else:
+            force = base + _array(loads, (len(nodes_m), 3), "load step").ravel()
         failure = (f"contact equilibrium unresolved at step {step}, "
                    "refine load steps and check stiffness ratios or friction")
         for iteration in range(max_iterations + 1):
-            res, jac, states = _evaluate(u, pairs, anchors, K, force)
+            res, jac, states = _evaluate(u, pairs, slip_origins, K, force)
             error = np.max(np.abs(res[free]), initial=0.)
             if error <= tolerance:
                 break
@@ -84,15 +103,16 @@ def solve(nodes_m, elements, fixed, contacts, load_steps, gravity_m_s2=(0, 0),
             for backtrack in range(20):
                 trial = u.copy()
                 trial[free] += du * 0.5**backtrack
-                candidate, _, _ = _evaluate(trial, pairs, anchors, K, force)
+                candidate, _, _ = _evaluate(trial, pairs, slip_origins, K, force)
                 if np.max(np.abs(candidate[free])) < error:
                     u = trial
                     break
             else:
                 raise RuntimeError(failure)
         # Commit history only at equilibrium. Trial iterates are not loading events.
-        anchors = [s["anchor_m"] for s in states]
+        slip_origins = [s["anchor_m"] for s in states]
         history.append(dict(displacement_m_rad=u.reshape(-1, 3).tolist(),
+                            spring_N_Nm=(-springs*u).reshape(-1, 3).tolist(),
                             reaction_N_Nm=res.reshape(-1, 3).tolist(),
                             contacts=states, iterations=iteration, residual=float(error)))
-    return dict(history=history)
+    return dict(history=history, anchors=resolved)
