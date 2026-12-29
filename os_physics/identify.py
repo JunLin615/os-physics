@@ -16,7 +16,7 @@ from .study import read
 
 
 _SLOPE_UNITS = {"1/N", "N/K", "1/Pa", "Pa/K", "1/K", "1/K²", "J/(m³ K²)", "W/(m K²)"}
-_MATERIAL_UNITS = _SLOPE_UNITS | {"Pa", "K", "m²", "W/K", "W/(m K)", "J/(m³ K)"}
+_MATERIAL_UNITS = _SLOPE_UNITS | {"Pa", "K", "m²", "W/K", "J/K", "W/(m K)", "J/(m³ K)"}
 _DAMPING = {"mass_damping_per_s": "1/s", "stiffness_damping_s": "s"}
 
 
@@ -69,6 +69,18 @@ def _bind(model, key):
                 return read(model, key.rsplit("/", 1)[0]), field, unit
     if model["kind"] == "dynamic" and key in _DAMPING:
         return model, key, _DAMPING[key]
+    if model["kind"] == "thermal":
+        capacity = re.fullmatch(r"capacity_J_K/(0|[1-9][0-9]*)", key)
+        if capacity and model.get("times_s") is not None:
+            node = int(capacity[1])
+            if node in map(int, model.get("fixed_K") or {}):
+                raise ValueError("cannot identify capacity at a prescribed temperature")
+            if isinstance(model.get("capacity_J_K"), list) and _number(read(model, key)):
+                return model["capacity_J_K"], node, "J/K"
+        if re.fullmatch(r"convection/(0|[1-9][0-9]*)/1", key):
+            bath = read(model, key[:-2])
+            if isinstance(bath, list) and len(bath) == 3 and _number(bath[1]):
+                return bath, 1, "W/K"
     if model["kind"] == "thermal" and re.fullmatch(r"links/(0|[1-9][0-9]*)/2", key):
         link = read(model, key[:-2])
         if isinstance(link, list) and len(link) == 3:

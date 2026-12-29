@@ -1645,3 +1645,32 @@ discrepancy. This prescribed-temperature check isolates the indicator.
 混入 25% 的 8 秒响应后，单时间常数拟合得 2.907 ± 0.028 秒，训练残差
 仍为零，但留出高估 0.153 K，约为预测标准差的 6.75 倍。单窗拟合无剩余
 自由度，局部区间未含模型偏差。该合成对照指定温度，仅检验示值。
+
+## Loaded thermometer / 有热负载的温度计
+
+For thermal networks bind a free transient node's `capacity_J_K/i` (J/K),
+`links/j/2` or scalar `convection/k/1` (W/K) in positive log coordinates.
+A bath conductance can represent a massless lead to a known temperature.
+Use `python -m benchmarks.probe_joint` or
+`python -m benchmarks.probe_joint --emit | os-physics --analysis identify - --fields estimates,std,holdout`.
+The latter selects the three-parameter fit. DOP853 integrates the same
+two energy balances independently of the exponential network solver.
+No random noise is added. Standard deviations assume independent 20 mK
+errors and exact coupon capacities, powers and baths.
+
+Fit the probe at 10 and 14 s on 2 and 4 J/K coupons after 10 s at 2.6 W.
+With no leak the relative local uncertainties on C and G are 1.46% and
+2.76%. Omitting a 0.01 W/K lead biases C from 0.4 to 0.565 J/K and G
+from 0.2 to 0.285 W/K. On a separate 3 J/K coupon at 4 W for 7 s
+with a 295 K lead bath the model reads high by 0.304 K at shutoff
+and 0.536 K after another 8 s. Fitting the lead restores both readings
+within 0.1 µK but raises local C uncertainty to 5.37%. Local rank
+does not establish uniqueness or validate the physical assumptions.
+
+热网络可联合拟合瞬态自由节点热容、连接热导及标量热浴热导（正值对数坐标）。
+引线视作接到已知温度的无热容热路。独立 DOP853 生成合成示值，未加噪。
+2、4 J/K 试块各加热 2.6 W 共 10 秒，取 10、14 秒示值。假设独立
+20 mK 标准差，其余输入准确。漏掉 0.01 W/K 引线时，另取 3 J/K 试块、
+295 K 热浴、4 W 加热 7 秒，停热时和再过 8 秒分别高估 0.304、0.536 K。
+纳入引线后两处误差小于 0.1 µK，热容局部相对标准差从无漏热的 1.46%
+增至 5.37%。仅验证同方程不同积分方法，未证明唯一或实测有效。
