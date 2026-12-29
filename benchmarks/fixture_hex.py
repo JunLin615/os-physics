@@ -103,10 +103,12 @@ class Fixture:
         self.B = _tensor(a, b)
         self.w = np.kron(wx, wy)
 
-    def solve(self, gap_nm=17.23, bath_K=299.02, top_K=300.1, slope=.4):
+    def solve(self, gap_nm=17.23, bath_K=299.02, top_K=300.1, slope=.4, *, start_nm=None, tangent=False):
         if not (0 <= gap_nm < np.inf and 0 < bath_K < np.inf and 0 < top_K < np.inf
                 and 0 <= slope < np.inf):
             raise ValueError("finite gap and slope >= 0 and positive finite temperatures required")
+        if start_nm is not None and (type(start_nm) not in (float, int) or not np.isfinite(start_nm)):
+            raise ValueError("use finite signed initial displacement in nm")
         drive = np.array([top_K-300., top_K-bath_K])
         B = self.B
         size = B.shape[1]
@@ -124,7 +126,9 @@ class Fixture:
         def residual(z_nm):
             return z_nm-1e9*(self.vertical @ evaluate(z_nm))
 
-        result = root(residual, 1e9*self.vertical[:, :2] @ drive, tol=1e-10)
+        initial = (1e9*self.vertical[:, :2] @ drive if start_nm is None
+                   else np.full(size, start_nm, dtype=float))
+        result = root(residual, initial, tol=1e-10)
         error = np.max(np.abs(residual(result.x)))
         if not np.isfinite(error) or error > 1e-7:
             raise ArithmeticError(f"unresolved shoe displacement mismatch {error:g} nm")
@@ -133,7 +137,29 @@ class Fixture:
         temperature = self.temp @ thermal+300.
         compression = sum(v[-size:])
         total = self.outflow @ thermal+.4*(300.-bath_K)+sum(thermal[2:])
-        return dict(**self.settings, gap_nm=gap_nm, bath_K=bath_K, top_K=top_K,
+        extra = {}
+        if tangent:
+            # Columns: each shoe displacement (nm), gap (nm), top (K).
+            penetration = -gap_nm-B @ result.x
+            derivative = np.column_stack((-B.toarray(), -np.ones(len(self.w)), np.zeros(len(self.w))))
+            dp = 1e3*(penetration > 0)[:, None]*derivative
+            dload = B.T @ (self.w[:, None]*dp)
+            M = (B.T @ sp.diags(self.w*slope*1e3*penetration.clip(min=0)) @ B).toarray()
+            ddrive = np.zeros((2, size+2))
+            ddrive[:, -1] = 1.
+            rhs = M @ self.temp[:, :2] @ ddrive
+            rhs += B.T @ ((self.w*slope*(B @ temperature-bath_K))[:, None]*dp)
+            dq = np.linalg.solve(np.eye(size)-M @ self.temp[:, 2:], rhs)
+            dv = np.vstack((ddrive, dq, dload))
+            motion = 1e9*self.vertical @ dv
+            J = np.eye(size)-motion[:, :size]
+            dz = np.linalg.solve(J, motion[:, size:])
+            response = dv[:, size:]+dv[:, :size] @ dz
+            gap, top = 1e9*self.tilt @ response
+            extra.update(gap_nrad_per_nm=float(gap), top_nrad_per_K=float(top),
+                         nearest_switch_nm=float(np.min(abs(penetration))),
+                         jacobian_condition=float(np.linalg.cond(J)))
+        return dict(**self.settings, **extra, gap_nm=gap_nm, bath_K=bath_K, top_K=top_K,
                     slope_W_m2K_Pa=slope, mismatch_nm=error, tilt_rad=self.tilt @ v,
                     compression_N=compression, net_N=self.pad_force @ v+compression,
                     shoe_W=2500.*(self.w @ (B @ temperature-bath_K))+sum(thermal[2:]),
