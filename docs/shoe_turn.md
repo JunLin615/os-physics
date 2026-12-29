@@ -101,3 +101,37 @@ DOP853 稠密输出每段等分 128 份，节点最高温相对 320 K 变号时
 below_K 记录采样时超出本段初始节点与当前浴温整体范围的幅度，
 隐式法只采各子步末。参考解用应力切线，双方共用离散力学，
 未证空间精度或起始根可达。
+
+### Two solutions near the duration minimum / 最短步长附近的两解
+
+```sh
+for n in 1 2 3; do
+    python -m benchmarks.shoe_split_turn --fraction .5 --divisions "$n"
+done
+```
+
+For each mesh, add 10, 1, 0.1 and 0.01 ms to its own local minimum.
+Solve at fixed duration on each side, seeding from the outer sweep
+and then from the preceding solution. Reject wrong-side convergence,
+retain failures, and substitute each candidate back into the separately
+assembled nodal balance. The two paths are classified by the x+, y+, z−
+corner. A smaller corner temperature need not mean every node is colder.
+
+每种网格以自身局部最短步长为基准，分别增加 10、1、0.1、0.01 ms。
+从外侧扫点开始，沿两侧各自以上一解为初值，在固定时长重新求解。
+按 x+、y+、z− 角点区分两支，拒绝收敛到另一侧的解，保留失败记录，
+另组节点热账代入核查。角点较冷不代表所有节点都较冷。
+
+| Nodes 节点 | Local minimum 局部最短步长 s | Corner separation at +10 µs 角点温差 K |
+|---:|---:|---:|
+| 8 | 2.844426 | 0.033299 |
+| 27 | 4.484999 | 0.022082 |
+| 64 | 4.773439 | 0.014837 |
+
+Only the eight-node model exceeds the bath on these sampled paths.
+The 10 µs comparison uses different absolute durations on different
+meshes. It does not establish convergence, stability, root completeness
+or reachability under a time-resolved heating schedule.
+
+本次采样仅八节点模型超浴。各网格增加 10 µs 后绝对步长不同，不能据此
+证明空间收敛、稳定性、根已找全或在细时间加热下可达。
