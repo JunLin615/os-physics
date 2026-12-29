@@ -191,7 +191,7 @@ def _whiten(values, rows, blocks):
 
 
 def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_null=False,
-          slope_scales=None):
+          slope_scales=None, profiles=None):
     """Within-run correlations and shared sensor offsets. Entire experiments are held out together."""
     if type(diagnose_null) is not bool:
         raise ValueError("diagnose_null must be boolean")
@@ -259,6 +259,15 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
     linear = np.array([roles[k][1] == "rad" or k in slopes for k in names])
     if np.any(start[~linear] <= 0):
         raise ValueError("log-coordinate initial estimates must be positive")
+
+    if profiles is not None:
+        if (not isinstance(profiles, dict) or not profiles or not profiles.keys() <= initial.keys()):
+            raise ValueError("profiles needs named fitted parameters")
+        for name, candidates in profiles.items():
+            if (not isinstance(candidates, list) or not candidates
+                    or not all(_number(v) and (linear[names.index(name)] or v > 0)
+                               for v in candidates)):
+                raise ValueError(f"profiles requires finite candidates in the domain of {name}")
 
     def decode(z):
         physical = start + step*z
@@ -377,6 +386,45 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
             total = float(np.hypot(combined, row["sigma"]))
             row.update(parameter_std=float(sd), prediction_std=total,
                        prediction_z=row["error"]/total)
+    if profiles:
+        # Refit all other parameters independently from the same optimum.
+        # Only training residuals enter the objective, including shared noise.
+        diagnostics["profiles"] = {}
+        for name, candidates in profiles.items():
+            j = names.index(name)
+            free = np.arange(len(names)) != j
+            rows = []
+            for value in candidates:
+                point = fit.x.copy()
+                point[j] = ((value-start[j])/step[j] if linear[j]
+                            else np.log(value)-np.log(start[j]))
+
+                def embed(other):
+                    z = point.copy()
+                    z[free] = other
+                    return z
+
+                trial = dict(value=value)
+                try:
+                    evaluations = 1
+                    if free.any():
+                        profile = least_squares(lambda other: residuals(embed(other)),
+                                                point[free], jac="3-point")
+                        if not profile.success:
+                            raise ValueError(profile.message)
+                        point[free] = profile.x
+                        evaluations = profile.nfev
+                    errors = residuals(point)
+                    chi = float(errors @ errors)
+                    if not np.isfinite(chi):
+                        raise ValueError("nonfinite profile score, check trial scale")
+                    trial.update(status="solved", estimates=decode(point).tolist(),
+                                 chi_square=chi, delta_chi_square=chi-float(fit.fun @ fit.fun),
+                                 evaluations=evaluations)
+                except (ValueError, ArithmeticError, RuntimeError) as exc:
+                    trial.update(status="unresolved", reason=str(exc))
+                rows.append(trial)
+            diagnostics["profiles"][name] = rows
     return dict(source=source, parameters=names, units=[roles[k][1] for k in names],
                 initial=start.tolist(), estimates=params.tolist(), std=std, covariance=covariance,
                 rank=rank, locally_identifiable=full, rank_rtol=rank_rtol, rank_atol=rank_atol,

@@ -702,3 +702,43 @@ Large errors relative to the temperature difference require nonlinear checks.
 表内除层数外单位均为 W/(m K)，解析求导复核了局部协方差。独立仿射
 留出保持精确控温。减小传感器间距可降低本例插值偏差，也会放大测温
 误差。合成无加噪，若相对温差的误差较大，须另查非线性。
+
+## Likelihood profiles · 剖面似然
+
+```sh
+python benchmarks/weak_gradient.py
+python benchmarks/weak_gradient.py --emit 0.2 | os-physics --analysis identify - --fields std,profiles/k/4
+```
+
+Optional `profiles` maps fitted names to lists of trial values in physical
+units, for example `{"k":[2,4,8,16]}`. Fix just one coordinate per trial
+and refit the others from the unrestricted estimates using the same
+training covariance. Holdout rows remain excluded. Each solved trial
+reports estimates in parameter order and the change in training χ² from
+the unrestricted fit. A negative change deserves investigation for a
+missed minimum. An unresolved trial gives its reason and carries no score.
+Check multiple starting points. A grid of local optima alone supplies
+neither a confidence threshold nor bounds between samples.
+
+On a synthetic 1 cm cube, train on two isothermal faces (0.1 K independent
+errors) and one signed through-power reading (0.2 mW error). Keep a 10 K
+experiment out of training. For true conductivity 4 W/(m K) and observed
+difference D in K, elimination of the two unknown temperatures gives
+
+    Δχ²(k) = [0.01 D (k − 4)]² / [0.0002² + 2 (0.001 k)²].
+
+At D = 0.2 K, local conductivity standard deviation is 2.8302 W/(m K).
+Even k = 16 gives Δχ² = 1.125, and the asymptote at high conductivity is
+only 2. At D = 2 K the same trial gives 112.49. Full Jacobian rank can
+coexist with a poorly constrained high-conductivity tail. No hardware data.
+
+可选 profiles 按参数名给物理单位候选列表。逐次固定一个参数，从原最优值
+起重新拟合其余参数，沿用训练协方差，排除留出数据。成功时给全参数和训练
+χ² 增量，负增量提示原解可能错过更低目标。未解项保留原因，不给分数。
+请改变初值检查，离散局部最优表无法自行给出置信阈值或采样点间界限。
+
+合成 1 cm 立方体两端测温独立误差 0.1 K，穿过截面的功率误差 0.2 mW，
+留出温差 10 K 的工况。真实导热率 4 W/(m K)，消去两个未知端温即得上式。
+观测温差 0.2 K 时导热率局部标准差 2.8302 W/(m K)，即使 k = 16，
+χ² 也仅增加 1.125，趋近无穷时增量趋于 2。温差 2 K 时同一候选增量
+达 112.49。雅可比满秩仍可能难以约束导热率上侧。未实测。
