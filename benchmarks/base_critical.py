@@ -49,6 +49,24 @@ def direct(structure, times, drive, samples, mass_per_s, weights, tau_s, *, obse
     return np.array(raw), np.array(filtered)
 
 
+def support(divisions):
+    grid = mesh.solve([2*divisions, divisions, divisions], [.2, .1, .1], "bench")
+    structure = dict(nodes_m=grid["nodes_m"], tetrahedra=grid["tetrahedra"], frame="bench",
+                     materials=[dict(E_Pa=1.2e6, nu=.25, rho_kg_m3=1200)],
+                     material_ids=[0]*len(grid["tetrahedra"]),
+                     fixed=[3*i+d for i in grid["node_sets"]["x-"] for d in range(3)])
+    # All end triangles have equal area, linear traces integrate by vertex means.
+    weights = np.zeros((len(grid["nodes_m"]), 3))
+    face = np.asarray(grid["faces"]["x+"])
+    np.add.at(weights[:, 2], face.ravel(), 1/(face.size*grid["size_m"][0]))
+    weights = weights.ravel()
+    corners = np.array([0., .004, .011, .016, .03])
+    drive = np.array([[0., 0., 0.], [0., .4, 1.], [.2, 0., -.7],
+                      [0., 0., 0.], [0., 0., 0.]])
+    tau = .005
+    return structure, weights, corners, drive, tau
+
+
 def audit(divisions=1, steps=8, ratio=None, mass_per_s=None, offsets_s=(0.,), *, observe=None):
     """Target critical damping by default, or hold mass damping fixed."""
     if mass_per_s is not None:
@@ -65,24 +83,11 @@ def audit(divisions=1, steps=8, ratio=None, mass_per_s=None, offsets_s=(0.,), *,
     triggers = (nominal + offsets[:, None]).ravel()
     if triggers.min() < 0. or triggers.max() > .03:
         raise ValueError("offset leaves the 30 ms history")
-    grid = mesh.solve([2*divisions, divisions, divisions], [.2, .1, .1], "bench")
-    structure = dict(nodes_m=grid["nodes_m"], tetrahedra=grid["tetrahedra"], frame="bench",
-                     materials=[dict(E_Pa=1.2e6, nu=.25, rho_kg_m3=1200)],
-                     material_ids=[0]*len(grid["tetrahedra"]),
-                     fixed=[3*i+d for i in grid["node_sets"]["x-"] for d in range(3)])
+    structure, weights, corners, drive, tau = support(divisions)
     _, k, m, _, _ = _system(**structure)
     omega = np.sqrt(eigvalsh(k, m)[0])
     damping = 2*ratio*omega if mass_per_s is None else mass_per_s
     ratio = damping/(2*omega)
-    # All end triangles have equal area, linear traces integrate by vertex means.
-    weights = np.zeros((len(grid["nodes_m"]), 3))
-    face = np.asarray(grid["faces"]["x+"])
-    np.add.at(weights[:, 2], face.ravel(), 1/(face.size*grid["size_m"][0]))
-    weights = weights.ravel()
-    corners = np.array([0., .004, .011, .016, .03])
-    drive = np.array([[0., 0., 0.], [0., .4, 1.], [.2, 0., -.7],
-                      [0., 0., 0.], [0., 0., 0.]])
-    tau = .005
     knots = np.r_[np.linspace(corners[:-1], corners[1:], steps, endpoint=False).T.ravel(),
                   corners[-1]]
     base = np.column_stack([np.interp(knots, corners, component) for component in drive.T])
@@ -103,7 +108,7 @@ def audit(divisions=1, steps=8, ratio=None, mass_per_s=None, offsets_s=(0.,), *,
         return np.asarray(_samples(trace, triggers)["indicated_strain"])
 
     exact_linear, estimated = read(modal), read(newmark)
-    return dict(divisions=divisions, tetrahedra=len(grid["tetrahedra"]), steps_per_ramp=steps,
+    return dict(divisions=divisions, tetrahedra=len(structure["tetrahedra"]), steps_per_ramp=steps,
                 frequency_Hz=omega/(2*np.pi), ratio=ratio, mass_per_s=damping,
                 corners_s=corners.tolist(), base_m_s2=drive.tolist(), tau_s=tau,
                 offsets_s=offsets.tolist(), nominal_s=nominal.tolist(),

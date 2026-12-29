@@ -390,3 +390,54 @@ unresolved. The six weights apply in nominal trigger order.
 至多七次，用 Bernstein 系数与细分估计极值。六个权重按标称触发排序。
 见证偏移未证唯一，假设加权多项式系数余量默认 1e−14 rad，仅适用于
 稠密插值，未计积分、空间或时钟速率误差。过窄区间可能无法分辨。
+
+### Same offset at both ends / 首尾偏移相同
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.base_sync --divisions 1 2 3 4
+python -m benchmarks.base_continuous --divisions 4
+```
+
+On the same synthetic support with mass damping 216.83874299135 s⁻¹,
+subtract the second filtered reading from the first (6.5 and 14.5 ms).
+Compare nominal timing with a constant −0.55026 ms offset and two
+variants of this offset. Integrate fractional rate changes of +2000,
+−2000 and +1000 ppm on nominal intervals split at 6 and 18 ms (A), or
+negate all three (B). Relative to the constant offset, A adds 11 and
+−5 µs to the two triggers. Its shift vanishes at 0 and 30 ms. Only
+the trigger times change. Loads and the instrument filter run unchanged.
+
+| Tetrahedra / 单元 | Nominal / 标称 µrad | Offset / 共偏 µrad | A µrad | B µrad |
+|---|---:|---:|---:|---:|
+| 12 | 51.62246 | 52.95566 | 52.89138 | 53.01971 |
+| 96 | 49.94892 | 50.35027 | 50.27990 | 50.42044 |
+| 324 | 48.27791 | 48.63115 | 48.56057 | 48.70156 |
+| 768 | 47.21517 | 47.61366 | 47.54366 | 47.68348 |
+
+The table uses every mass-normalized mode. Propagate displacement,
+velocity, filtered displacement, forcing and its slope by a 5×5 matrix
+exponential per mode and ramp, including repeated poles. The free-coordinate
+DOP853 check agrees within 5×10⁻¹⁸ rad per sampled reading in this run.
+Both use the same finite elements. Subtract the last mesh in each
+column to get `mesh_change_rad`. Subtract the offset column from the
+A and B mesh changes to isolate the mesh dependence of drift.
+
+Even the continuous common-offset maximum on 768 elements is only
+47.61685 µrad at about −0.60372 ms, reversing the example 48.5 µrad
+comparison on 324 elements. The earlier interpolant assumptions apply.
+The drift schedules are samples. Neither temporal agreement nor the
+finest mesh establishes a continuum error bound.
+
+沿用合成支架与固定质量比例阻尼 216.83874299135 s⁻¹，取 6.5 毫秒减
+14.5 毫秒的滤波读数。表中依次为标称、共偏 −0.55026 毫秒、叠加
+分段漂移 A 及反向漂移 B。按标称时间在 6 和 18 毫秒切段，A 的
+速率增量依次 +2000、−2000、+1000 ppm，积分后两次触发另移 +11、
+−5 微秒，首尾 0、30 毫秒的附加偏移均为零。载荷与滤波历程保持不变。
+
+每个质量归一模态用五阶矩阵指数同时推进位移、速度、滤波位移、广义力
+及其斜率，可处理重极点。全模态与自由坐标 DOP853 共用空间离散，
+本次单个采样读数差小于 5×10⁻¹⁸ rad。逐列减末行得网格差，A、B 网格差
+再减共偏网格差得漂移与网格的交互项。768 单元仅共偏连续最大值约为
+47.61685 微弧度，偏移约 −0.60372 毫秒，与 324 单元在 48.5 微弧度处
+得出相反判断。沿用上节插值假设，漂移只取样本，未证明连续体误差界。
