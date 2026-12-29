@@ -518,3 +518,29 @@ not identify a discontinuity. Missing segments suppress both totals.
 完整路径按分量报告段内方差的长度加权平均与段均值的长度加权方差，单位
 Pa²。两者之和为路径标准差的平方。即使应力连续且线性，等分 n 段时
 段间占比也有 1−1/n²，不能据此认定应力跳变。有未解段时两项均不汇总。
+
+### Comparison at fixed thermal resolution / 固定热网格对照
+
+Use the six runs above. The last four columns concern σzz on the same
+physical line. Variance contributions are rounded separately.
+
+复算采用上方六组命令。末四列均为同一物理路径上的 σzz，方差两项分别取整。
+
+| Mechanical layers 力学层数 | Reverse 反向 | Depth 深度 | Tilt nrad | Mean Pa | Std Pa | Within Pa² | Between Pa² |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 3 | No | 2 | 19.681889 | −676.66 | 1061.69 | 94427 | 1032768 |
+| 3 | No | 3 | 19.692069 | −676.87 | 1061.71 | 94425 | 1032806 |
+| 4 | No | 2 | 19.335987 | −666.26 | 1085.89 | 75122 | 1104038 |
+| 4 | No | 3 | 19.346541 | −666.32 | 1085.97 | 75123 | 1104211 |
+| 4 | Yes | 2 | 19.868718 | −1156.58 | 1274.41 | 101904 | 1522206 |
+| 4 | Yes | 3 | 19.879376 | −1156.71 | 1274.49 | 101916 | 1522415 |
+
+At four layers the depth change moves tilt by about 0.011 nrad in
+either direction. Reversing the diagonal moves it by about 0.533 nrad
+at either depth. All six heat balance discrepancies are below 4e−12 W.
+The earlier four-layer Q2 value of 20.418 nrad is still on the other
+side of 20 nrad. The threshold remains unresolved.
+
+四层时，两种方向从深度二到三的倾角变化都约为 0.011 nrad。
+两种深度下反转方向都改变约 0.533 nrad。六次热账差均小于 4e−12 W，
+此前四层 Q2 的 20.418 nrad 仍在 20 nrad 的另一侧，不能据此判定。
