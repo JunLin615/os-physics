@@ -85,3 +85,29 @@ witness occurs near +0.723 ms and −2000 ppm. Modal error is excluded.
 步长，覆盖移动折角。取各速率极值并向外扩展误差。示例三模态包围区间
 向外取整至 62.20968–62.54610 微应变，上端见证约 +0.723 ms 和 −2000 ppm。
 未计模态误差。
+
+## Same clock for all modes / 各模态保持同一时钟
+
+`python -m benchmarks.base_rectangle --panels 64 --limit 62.6e-6`
+checks a signed upper limit using the continuous-time shear and axial
+solutions for this same synthetic constant acceleration. Each projected
+mode has absolute second time derivative ≤1.25 s⁻² per gauge after
+filtering. Interpolating on the offset and rate rectangle adds at most
+1.25 (Δoffset² + mean(arm²) Δppm²)/8 per channel and mode,
+where arm = (t − 0.03 s) × 10⁻⁶ per ppm. Linear interpolation in either
+direction has nonnegative weights summing to one. The directional
+allowances therefore add without a mixed term.
+
+The largest shear contribution uses +1 ms while the largest omitted
+axial contribution uses −1 ms. Adding separate enclosures gives
+60.9443–63.8169 microstrain. Summing at identical clock settings before
+bounding gives 62.2098–62.5472 microstrain, within the example limit.
+This comparison excludes mesh, material, sensor model and roundoff errors.
+
+上述命令对同一合成恒加速度算例按连续时间解析解检查有符号上限。滤波后
+每个测区每个投影模态的二阶时间导数绝对值不超过 1.25 s⁻²。偏移和速率
+两个方向分别作线性插值，权重非负且和为一，故上式两项误差可直接相加。
+剪切项最大时偏移 +1 ms，遗漏轴向项最大时偏移 −1 ms。分别包围再相加
+得到 60.9443–63.8169 微应变，同一时钟下先相加再包围得 62.2098–62.5472
+微应变，可判定未超出示例的 62.6 微应变。未计空间离散、物性、传感模型
+和舍入误差。
