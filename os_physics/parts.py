@@ -255,13 +255,14 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
     if shift.max() > tolerance_m:
         raise ValueError("chained bonds exceed tolerance")
     fixed, resolved, tractions = set(), {}, []
+    stops = []
     rollers = []
     prescribed = []
     foundations = []
     force = np.zeros_like(coordinates)
     for name,entry in anchors.items():
         part = entry["part"]
-        if set(entry)-{"part","face","point_m","traction_Pa","pressure_Pa","load_N","fixed_axes","displacement_m","expected_bounds_m","foundation","window_m","roller"}:
+        if set(entry)-{"part","face","point_m","traction_Pa","pressure_Pa","load_N","fixed_axes","displacement_m","expected_bounds_m","foundation","window_m","roller","stop"}:
             raise ValueError(f"unknown anchor setting on {name}")
         if ("point_m" in entry) == ("face" in entry):
             raise ValueError(f"provide a point or face for {name}")
@@ -277,6 +278,11 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
             if "window_m" in entry:
                 faces, ids, window = _window(name, face, faces, coordinates,
                                              entry["window_m"], tolerance_m)
+            if "stop" in entry:
+                stop = entry["stop"]
+                if not isinstance(stop,dict) or "faces" in stop:
+                    raise ValueError(f"provide stop parameters only for {name}")
+                stops.append(dict(faces=faces.tolist(),**stop))
             if "foundation" in entry:
                 spring = entry["foundation"]
                 if not isinstance(spring, dict) or "faces" in spring:
@@ -291,7 +297,7 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
                 tractions.extend(_tractions(faces, coordinates, entry["traction_Pa"]))
         else:
             target = np.asarray(entry["point_m"])
-            if "foundation" in entry or "traction_Pa" in entry or "pressure_Pa" in entry or target.shape != (3,):
+            if "stop" in entry or "foundation" in entry or "traction_Pa" in entry or "pressure_Pa" in entry or target.shape != (3,):
                 raise ValueError(f"use xyz point and load_N for {name}")
             candidates = index[offsets[part]:offsets[part]+len(grids[part]["nodes_m"])]
             ids = candidates[np.linalg.norm(coordinates[candidates]-target,axis=1)<=tolerance_m]
@@ -318,6 +324,8 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
             prescribed.extend([3*int(i)+axis, v] for i in ids
                               for axis,v in enumerate(values) if v is not None)
         resolved[name] = dict(part=part, nodes=ids.tolist(), points_m=coordinates[ids].tolist(), **window)
+        if "stop" in entry:
+            resolved[name]["stop_index"] = len(stops)-1
         if "roller" in entry:
             guide = entry["roller"]
             if not isinstance(guide,dict) or "vertices" in guide:
@@ -326,7 +334,7 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
             rollers.append(dict(vertices=ids.tolist(),**guide))
         if "foundation" in entry:
             resolved[name]["foundation_index"] = len(foundations)-1
-        if (window or thermal is not None or mirrors or strain_gauges or "foundation" in entry) and "face" in entry:
+        if (window or thermal is not None or mirrors or strain_gauges or "foundation" in entry or "stop" in entry) and "face" in entry:
             resolved[name]["triangles"] = faces.tolist()
     structure = dict(nodes_m=coordinates.tolist(), tetrahedra=index[cells].tolist(),
                      material_ids=labels, materials=list(materials.values()), fixed=sorted(fixed),
@@ -349,6 +357,8 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
         structure["force_sections"] = force_sections
     if traction_jump_count != 0 or type(traction_jump_count) is not int:
         structure["traction_jump_count"] = traction_jump_count
+    if stops:
+        structure["stops"] = stops
     if rollers:
         structure["rollers"] = rollers
     if prescribed:
@@ -367,6 +377,8 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
         motion = fields["structure"]
         temperatures = np.asarray(fields["temperature_K"])
     for name, anchor in resolved.items():
+        if "stop_index" in anchor:
+            anchor["stop_resultant"] = motion["stop_resultants"][anchor["stop_index"]]
         if "roller_index" in anchor:
             anchor["roller_resultant"] = motion["roller_resultants"][anchor["roller_index"]]
         if "displacement_m" in anchors[name]:
