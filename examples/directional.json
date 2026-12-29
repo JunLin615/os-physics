@@ -1,0 +1,29 @@
+{
+  "kind":"parts","source":"synthetic heat spreader","frame":"bench","tolerance_m":1e-10,
+  "parts":{"block":{"origin_m":[0,0,0],"size_m":[0.01,0.01,0.02],"shape":[2,2,4],"material":"A"}},
+  "materials":{"A":{"E_Pa":7e10,"nu":0.23,"alpha_per_K":1e-5}},
+  "bonds":[],
+  "anchors":{
+    "cold":{"part":"block","face":"z-","fixed_axes":[0,1,2]},
+    "hot":{"part":"block","face":"z+"},
+    "right":{"part":"block","face":"x+"},
+    "left":{"part":"block","face":"x-"},
+    "back":{"part":"block","face":"y+"},
+    "front":{"part":"block","face":"y-"}
+  },
+  "thermal":{
+    "conductivity_W_mK":{"A":[[10,1,2],[1,9,-1],[2,-1,4]]},
+    "conductivity_law":{
+      "slope_W_mK2":{"A":[[0.1,0,-0.2],[0,0,0.1],[-0.2,0.1,0]]},
+      "reference_K":{"A":300},"range_K":{"A":[295,325]}
+    },
+    "reference_K":300,"fixed_K":{"cold":300},"observe":"hot","absorption":null,
+    "additional_sources":{
+      "heater":{"surface_flux":{"anchor":"hot","inward_W_m2":4000,"source":"synthetic"}},
+      "east":{"surface_flux":{"anchor":"right","inward_W_m2":2000,"gradient_W_m3":[0,0,-200000],"origin_m":[0,0,0],"source":"synthetic"}},
+      "west":{"surface_flux":{"anchor":"left","inward_W_m2":-2000,"gradient_W_m3":[0,0,200000],"origin_m":[0,0,0],"source":"synthetic"}},
+      "north":{"surface_flux":{"anchor":"back","inward_W_m2":-1000,"gradient_W_m3":[0,0,100000],"origin_m":[0,0,0],"source":"synthetic"}},
+      "south":{"surface_flux":{"anchor":"front","inward_W_m2":1000,"gradient_W_m3":[0,0,-100000],"origin_m":[0,0,0],"source":"synthetic"}}
+    }
+  }
+}

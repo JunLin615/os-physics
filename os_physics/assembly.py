@@ -4,18 +4,17 @@ from . import solid, transfer, _sparse, _radiation, _conductivity, _capacity
 from scipy.sparse import diags
 
 
-def _conduction(x, cells, material_ids, k, times_s=None, capacity_J_m3K=None, *, blocks=None):
+def _conduction(x, cells, material_ids, k, times_s=None, capacity_J_m3K=None, *, law=None):
     n = len(x)
     # Validate connectivity before indexing the thermal operator.
     if (cells.shape != (len(cells),4) or cells.dtype.kind not in "iu" or cells.min()<0
             or cells.max()>=n or len(material_ids) != len(cells)):
         raise ValueError("check tetrahedral connectivity and material_ids")
-    if blocks is None:
-        blocks = []
+    blocks = []
     cap = np.zeros(n)
     if times_s is not None:
         cv = np.asarray(capacity_J_m3K, float)
-        if cv.shape != k.shape or not np.isfinite(cv).all() or np.any(cv <= 0):
+        if cv.shape != (len(k),) or not np.isfinite(cv).all() or np.any(cv <= 0):
             raise ValueError("capacity_J_m3K requires positive volumetric capacity per material")
     operators = []
     for ids, mid in zip(cells, material_ids):
@@ -27,10 +26,16 @@ def _conduction(x, cells, material_ids, k, times_s=None, capacity_J_m3K=None, *,
         grad = np.linalg.inv(edges).T
         grad = np.vstack((-grad.sum(axis=0), grad))
         volume = abs(np.linalg.det(edges))/6
-        blocks.append(k[mid]*volume * (grad @ grad.T))
+        op = _conductivity.operator(k[mid], grad)
+        blocks.append(k[mid]*volume * (grad @ grad.T) if k.ndim == 1 else -volume*(grad @ op))
+        if law:
+            law.element(mid, grad, volume)
         if times_s is not None:
             cap[ids] += cv[mid]*volume/4
-        operators.append(-k[mid]*grad.T)
+        operators.append(op)
+    if law:
+        law.blocks = np.asarray(law.blocks)
+        law.operators = np.asarray(law.operators)
     H = _sparse.matrix(cells, blocks, n)
     return H, operators, cap
 
@@ -251,12 +256,13 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
           capacity_J_m3K=None, power_scale=None, pose_indices=None, thermal_interfaces=(),
           thermal_baths=(), radiation=(), conductivity_law=None, thermometers=None,
           capacity_law=None, additional_sources=None, cavities=(), snapshot_indices=None):
-    """Isotropic per-material conduction with prescribed nodal temperatures."""
+    """Scalar or tensor conduction with prescribed nodal temperatures."""
     x = np.asarray(structure["nodes_m"], float)
     n = len(x)
     cells = np.asarray(structure["tetrahedra"])
-    k = np.asarray(conductivity_W_mK, float)
-    if k.shape != (len(structure["materials"]),) or np.any(k <= 0) or reference_K <= 0:
+    k = _conductivity.field(conductivity_W_mK, len(structure["materials"]))
+    _conductivity.positive(k)
+    if reference_K <= 0:
         raise ValueError("need positive reference_K and conductivity per material")
     if "delta_K" in structure:
         raise ValueError("assembly derives delta_K from absorbed power")
@@ -298,13 +304,11 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             rates[name] = factor*extra["total_W"]
         return load, rates
 
-    blocks = []
-    H, operators, cap = _conduction(x, cells, structure["material_ids"], k, times_s,
-                                    capacity_J_m3K, blocks=blocks)
     law = None
     if conductivity_law is not None:
-        law = _conductivity.Law(cells, structure["material_ids"], k, blocks, **conductivity_law)
-    del blocks
+        law = _conductivity.Law(cells, structure["material_ids"], k, **conductivity_law)
+    H, operators, cap = _conduction(x, cells, structure["material_ids"], k, times_s,
+                                    capacity_J_m3K, law=law)
     patch = _patch_reader(x, cells) if thermal_interfaces or thermal_baths else None
     interfaces = _interfaces(x, cells, structure["frame"], thermal_interfaces, patch) if thermal_interfaces else []
     radiators = []
@@ -487,7 +491,7 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
     def heat_flux(temp):
         base = np.array([op @ temp[cell] for op, cell in zip(operators,cells)])
         if law:
-            base *= (1+law.change(temp))[:, None]
+            base += law.flux_change(temp)
         return base.tolist()
 
     flux = heat_flux(T)
@@ -520,8 +524,9 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
     if radiators or closed or law or capacity_law is not None:
         history["newton_iterations"] = iterations
     if law:
-        factor = 1 + law.change(T)
-        history["cell_conductivity_W_mK"] = (law.k*factor).tolist()
+        history["cell_conductivity_W_mK"] = law.conductivity(T).tolist()
+    elif k.ndim == 3:
+        history["cell_conductivity_W_mK"] = k[structure["material_ids"]].tolist()
     if closed:
         history["cavities"] = [c.report(T) for c in closed]
     if radiators:

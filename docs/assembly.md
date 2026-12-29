@@ -8,7 +8,7 @@ Use a [solid](solid.md) structure without delta_K. Provide exterior triangles
 and [integrated point power](transfer.md) in the same bench frame. The example
 uses the [shared synthetic coordinates](https://github.com/JunLin615/os-photonics/issues/7).
 A miss aborts the solve. Inspect coverage separately with transfer.
-Each material has one positive reference conductivity_W_mK. fixed_K imposes
+Each material has a scalar or [tensor](#directional-conduction--方向导热) conductivity_W_mK. fixed_K imposes
 nodal temperatures. The rest of the boundary is insulated except for applied
 power. The linear tetrahedron conduction matrix integrates conductivity times
 shape-gradient dot products over volume. flux_W_m2 is the cell heat flux vector.
@@ -24,7 +24,7 @@ fields. Use distributed patches and mesh refinement for physical predictions.
 Depth-dependent absorption is lost on projection. The mechanical response is quasi-static without feedback.
 
 算例与 Photonics 约定同一右手 bench 坐标、米制点位置及积分瓦数。投影漏点时
-终止。四面体按材料索引指定恒定导热率，给定节点恒温，未加载边界绝热。
+终止。四面体按材料索引指定标量或张量导热率，给定节点恒温，未加载边界绝热。
 热流向量单位 W/m²，散热为正，平衡差为散热减声明的总功率。节点温度减参考
 温度后单向传入静力学，观察节点等权拟合位姿。直角四面体三支热导均为
 1/60 W/K，1 W 经节点 3 散出。仅用于合成接口校验，点热源和点散热存在奇异性，
@@ -585,3 +585,33 @@ does not model cooling hardware or limits.
 外层。与其他输入相加，能账含符号。净功率为零也需看节点载荷与一阶矩。
 例中从 100 mm² 抽出 1 W，两段串联热阻合计 30 K/W，冷端 270 K。
 未模拟制冷能力限制。
+
+## Directional conduction · 方向导热
+
+```sh
+os-physics examples/directional.json --fields fields/temperature_K/44,fields/flux_W_m2/0,fields/flux_W_m2/95,fields/balance_W
+```
+
+In assembly or parts, each conductivity_W_mK and slope_W_mK2 entry
+can be a scalar (times identity) or a symmetric 3×3 matrix in structure
+xyz. For principal unit axes as rows of R, supply Rᵀ diag(k) R.
+Expansion axes do not rotate conduction inputs. For K(T) = K₀ + S(T−T₀),
+both endpoint matrices must be positive definite. The axes can vary with
+temperature. The cell term integrates ∇Nᵢᵀ K ∇Nⱼ, with its exact temperature
+derivative for Newton steps. Any tensor input makes cell_conductivity_W_mK
+a list of final cell mean matrices. Snapshots use their own temperatures
+for flux. Scalar parameter fitting and surface_contact still require scalars.
+
+The synthetic block has T = 300 + 1000z K for z in metres. Fourier flux
+is (−2000 + 200000z, 1000 − 100000z, −4000) W/m². Its divergence vanishes.
+Each side exchanges zero net power despite a local reversal at 10 mm.
+Check each cell at its centroid. The bottom removes 0.4 W and the top
+reaches 320 K. This affine field is exactly representable by P1 elements.
+
+assembly 或 parts 中，导热率及其温度斜率可分别按材料给标量（乘单位阵）
+或结构 xyz 系的对称三阶方阵。主轴为 R 的各行时输入 Rᵀ diag(k) R，
+不沿用膨胀主轴。线性温变导热矩阵在温区两端均须正定。采用任一矩阵输入后，
+cell_conductivity_W_mK 按单元给末态平均矩阵，快照热流按当时温度计算。
+标量辨识与 surface_contact 仍限标量。合成块中 z 用米，温度 300 + 1000z K，
+四侧净热量各为零，但局部热流在 10 mm 处反向。用上式逐单元在形心核对，
+底面散热 0.4 W，顶面 320 K。此仿射温度场可由一次元精确表示。
