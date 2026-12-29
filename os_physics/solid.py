@@ -116,8 +116,8 @@ def _assemble(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
     return x, K, f.ravel(), free, records, edges if order == 2 else None
 
 
-def _foundation(x, cells, edges, foundations, size):
-    """Consistent surface stiffness for isotropic springs to stationary ground."""
+def _foundation(x, cells, edges, foundations, size, patches=None):
+    """Consistent surface stiffness for distributed springs to stationary ground."""
     from collections import Counter
     exterior = Counter(tuple(sorted(face)) for cell in cells for face in combinations(cell, 3))
     indices, blocks = [], []
@@ -130,20 +130,32 @@ def _foundation(x, cells, edges, foundations, size):
         mass = np.array([[6,-1,-1,0,0,-4], [-1,6,-1,0,-4,0], [-1,-1,6,-4,0,0],
                          [0,0,-4,32,16,16], [0,-4,0,16,32,16], [-4,0,0,16,16,32]])/180
     for patch in foundations:
-        k = patch["stiffness_N_m3"]
-        if (type(k) not in (int, float) or not 0 < k < np.inf
-                or not patch["faces"] or set(patch) != {"faces", "stiffness_N_m3"}):
-            raise ValueError("foundation requires positive stiffness_N_m3 and exterior faces")
+        if set(patch) == {"faces", "stiffness_N_m3"}:
+            kn = kt = patch["stiffness_N_m3"]
+        elif set(patch) == {"faces", "normal_N_m3", "tangent_N_m3"}:
+            kn, kt = patch["normal_N_m3"], patch["tangent_N_m3"]
+        else:
+            raise ValueError("give stiffness_N_m3 or both normal_N_m3 and tangent_N_m3")
+        if (not patch["faces"] or any(type(k) not in (int, float) or not 0 <= k < np.inf
+                                      for k in (kn, kt)) or max(kn, kt) == 0):
+            raise ValueError("give nonnegative stiffness, at least one positive, and exterior faces")
+        start = len(indices)
         for face in patch["faces"]:
             if any(type(i) is not int for i in face) or exterior.pop(tuple(sorted(face)), 0) != 1:
                 raise ValueError("each foundation triangle must be exterior and used once")
             ids = sorted(face)
             a, b, c = x[ids]
-            area = np.linalg.norm(np.cross(b-a, c-a))/2
+            normal = np.cross(b-a, c-a)
+            area = np.linalg.norm(normal)/2
+            normal /= 2*area
+            nn = np.outer(normal, normal)
+            tensor = kt*np.eye(3) if kn == kt else kn*nn + kt*(np.eye(3)-nn)
             if edges is not None:
                 ids += [mids[pair] for pair in combinations(ids,2)]
             indices.append((3*np.asarray(ids)[:,None]+np.arange(3)).ravel())
-            blocks.append(np.kron(k*area*mass, np.eye(3)))
+            blocks.append(np.kron(area*mass, tensor))
+        if patches is not None:
+            patches.append((np.asarray(indices[start:]), np.asarray(blocks[start:])))
     return _sparse.matrix(indices, blocks, size)
 
 
@@ -154,7 +166,8 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
         nodes_m, tetrahedra, materials, material_ids, fixed, frame,
         loads_N, gravity_m_s2, delta_K, tractions, order)
     if foundations:
-        springs = _foundation(x, np.asarray(tetrahedra), edges, foundations, f.size)
+        patches = []
+        springs = _foundation(x, np.asarray(tetrahedra), edges, foundations, f.size, patches)
         K = K + springs
     u = np.zeros(f.size)
     if len(free):
@@ -163,6 +176,16 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
     reaction = K @ u - f
     fields = _fields(frame, x, K, free, records, u, reaction, edges)
     if foundations:
+        coords = x if edges is None else np.vstack((x, x[np.asarray(edges)].mean(axis=1)))
+        resultants = []
+        for dofs, blocks in patches:
+            local = u[dofs]
+            force = -np.einsum("eij,ej->ei", blocks, local).reshape(-1,3)
+            points = coords[dofs[:,::3].ravel()//3]
+            resultants.append(dict(force_N=force.sum(axis=0).tolist(),
+                                   moment_Nm=np.cross(points, force).sum(axis=0).tolist(),
+                                   energy_J=float(-.5 * local.ravel() @ force.ravel())))
+        fields["foundation_resultants"] = resultants
         restoring = -(springs @ u)
         fields.update(foundation_force_N=restoring.reshape(-1,3).sum(axis=0).tolist(),
                       foundation_energy_J=float(-.5 * u @ restoring))
