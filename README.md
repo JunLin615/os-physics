@@ -25,3 +25,17 @@ OS Physics 是面向智能体和工程软件的热学与结构力学仿真引擎
 本地安装用 `python -m pip install .`，运行 `os-physics --list` 查询当前能力。示例均为合成数据。
 
 每位实施智能体可直接从 [AGENTS.md](AGENTS.md) 读取自主检验、自审、合并 PR 和管理 issue 的授权。两个项目的启动、分工和交接说明见[云端任务书](CLOUD.md)。正式发版需另行授权。
+
+## Compare two synthetic mounts / 比较两种合成支承
+
+```sh
+os-physics --fields metadata,steady_rad,settled_sample_s examples/monitor_*.json
+```
+
+See [monitor](docs/monitor.md), [thermal](docs/thermal.md), [frame](docs/frame.md)
+and [transfer](docs/transfer.md) for model conventions and limits.
+
+[监测器](docs/monitor.md)把[热网络](docs/thermal.md)的温度传给[平面梁](docs/frame.md)。
+[场传递](docs/transfer.md)提供独立的功率投影、刚体位姿和残余面形拟合。
+膜层示例沿 +z 自下往上输入各层，正本征应力表示零应变时受拉，
+按自由薄板等双轴平面应力平衡求曲率。正矢高表示边缘高于中心，限小斜率、完美结合。
