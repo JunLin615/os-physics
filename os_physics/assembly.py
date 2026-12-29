@@ -297,7 +297,7 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
           capacity_J_m3K=None, power_scale=None, pose_indices=None, thermal_interfaces=(),
           thermal_baths=(), radiation=(), conductivity_law=None, thermometers=None,
           capacity_law=None, additional_sources=None, cavities=(), snapshot_indices=None,
-          flux_jump_count=0, heat_sections=None, isothermal_groups=(), thermal_straps=None, stop_crossings=None):
+          flux_jump_count=0, heat_sections=None, isothermal_groups=(), thermal_straps=None, stop_crossings=None, stop_feedback=None):
     """Scalar or tensor conduction with prescribed nodal temperatures."""
     x = np.asarray(structure["nodes_m"], float)
     n = len(x)
@@ -367,7 +367,7 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             if not isinstance(name,str) or not name.strip() or "/" in name:
                 raise ValueError("choose a heat section name without slash")
             sections[name] = _heat_section.Section(x, cells, **spec)
-    patch = _patch_reader(x, cells) if thermal_interfaces or thermal_baths else None
+    patch = _patch_reader(x, cells) if thermal_interfaces or thermal_baths or stop_feedback is not None else None
     interfaces = _interfaces(x, cells, structure["frame"], thermal_interfaces, patch) if thermal_interfaces else []
     radiators = []
     closed = []
@@ -388,6 +388,11 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
         H = H + B
         baths.append((weights, temp, area))
 
+    feedback = None
+    if stop_feedback is not None:
+        if (times_s is None or radiators or closed or law or capacity_law is not None
+                or not isinstance(stop_feedback,dict)):
+            raise ValueError("stop_feedback requires transient linear conduction without radiation")
     def bath_load(i):
         return sum(w*t[i] for w, t, _ in baths)
 
@@ -510,6 +515,9 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
         if capacity_law is not None:
             storage = _capacity.Law(x, cells, structure["material_ids"], capacity_J_m3K, **capacity_law)
             storage.check(T)
+        if stop_feedback is not None:
+            from ._stop_feedback import Feedback
+            feedback = Feedback(structure,reference_K,x,patch,len(times)-1,**stop_feedback)
         temperatures = [T.tolist()]
         audit = []
         last_dt = None
@@ -523,7 +531,9 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             q, rates = sources(i, factor)
             applied = q + bath_load(i)
             iterations = 0
-            if (radiators or closed or law or storage) and free.any():
+            if feedback:
+                loss,feedback_row = feedback.advance(i,T,H,A,free,cap,dt,applied,reduced_factor)
+            elif (radiators or closed or law or storage) and free.any():
                 iterations = _radiation.advance(radiators, H, T, free, applied, i, cap/dt, law=law,
                                                 capacity=storage, dt=dt, cavities=closed)
             elif free.any():
@@ -539,6 +549,8 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             change = cap*(T-previous)
             sink = applied - H @ T - change/dt
             supplied = sum(rates.values())
+            if feedback:
+                sink -= loss
             flows = bath_flow(i)
             flows_rad = []
             if radiators or closed:
@@ -548,10 +560,14 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
                 law.check(T)
                 sink -= law.correction(T, False) @ T
             extraction = sink[~free].sum() + sum(flows) + sum(flows_rad)
+            if feedback:
+                extraction += loss.sum()
             balance = extraction + change.sum()/dt - supplied
             audit.append(dict(input_J=float(dt*supplied), stored_J=float(change.sum()),
                               sink_J=float(dt*extraction), imbalance_J=float(-balance*dt),
                               residual_W=residual(sink)))
+            if feedback:
+                audit[-1]["stop_feedback"] = feedback_row
             if thermal_straps is not None:
                 audit[-1]["strap_J"] = {name:dt*p for name,p in strap_rates(T).items()}
             if P is not None:

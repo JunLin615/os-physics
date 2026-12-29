@@ -92,3 +92,36 @@ Opposite signs do not determine dynamic stability.
 截在零，跨越开离或增益为一时不报告耦合导数。部分接触和接近单位增益时
 检查步长依赖。合成中间支与高载支分别为 −0.292、+39.915 N/K，无法
 据此判定动态稳定性。
+
+### Closing a heat path during a pulse / 热脉冲中的接触换热
+
+```sh
+python benchmarks/stop_feedback.py | os-physics - --fields fields/intervals/0/stop_feedback,anchors/right/stop_history
+```
+
+For a transient parts model add `thermal.stop_feedback` with
+`stop` (anchor name), `source`, `bath_K` (constant or interval list),
+`background_W_m2K`, `slope_W_m2K_N`, `bracket_N` and optional
+`tolerance_N`. The assembly uses a zero-based stop index. At every
+backward Euler step the engine solves for the end temperature and
+compression together by bracketing the force. Use a bracket containing
+one root, compare time steps, and check alternate brackets if heating
+provides positive feedback. Each trial solves the structure. Constant
+thermal coefficients, no radiation, single unilateral patch. This is
+an additional path, so omit a duplicate ordinary bath. Positive
+`stop_feedback.heat_J` means heat lost, already included in sink_J.
+
+In the synthetic single-cell pulse the isothermal end has lumped
+capacity 1 J/K. Let u and v be the old and new end rise, L the
+prescribed left rise and F the compression. At a 20 s step,
+(v−u)/20 = 0.05(L−v) − (0.01+0.0004F)v.
+The independent quadratic gives 30.204, 70.178 and 0 N. The first
+step releases 1.809 J to the bath. This isolates temporal coupling
+on the stated spatial approximation.
+
+瞬态装配在热输入中增加上述反馈对象，以限位名指定支座，展开后用零基编号。
+每个后向欧拉步内联立步末温度与压力，每次试算均求静力。热浴温度可按区间
+给定。选取单根区间并加密时间步，正反馈须核查其他根。限常热物性、无辐射、
+一片单边支承。避免重复设置普通热浴，流出热量已计入总散热。合成单格等温端
+容量 1 J/K，20 s 步长下独立二次方程得压力 30.204、70.178、0 N，首步向
+热浴传递 1.809 J。仅核对指定离散模型的瞬态耦合。
