@@ -18,6 +18,8 @@ _DAMPING = {"mass_damping_per_s": "1/s", "stiffness_damping_s": "s"}
 
 def _bind(model, key):
     if model["kind"] == "support_drive":
+        if key == "exposure/far_offset_s":
+            return model["exposure"], "far_offset_s", "s"
         if key == "stiffness_s":
             return model, key, "s"
         for group, field, unit in (("springs", "stiffness_N_m", "N/m"),
@@ -42,6 +44,10 @@ def _bind(model, key):
 
 def _unit(kind, path):
     if kind == "support_drive":
+        if re.fullmatch(r"samples/\d+/exposures/\d+/(near|far|difference)_m", path):
+            return "m"
+        if re.fullmatch(r"samples/\d+/exposures/\d+/reading_rad", path):
+            return "rad"
         if re.fullmatch(r"samples/\d+/displacement_(real|imag)_m/\d+/[012]", path):
             return "m"
         if re.fullmatch(r"samples/\d+/reaction_(real|imag)_N/\d+", path):
