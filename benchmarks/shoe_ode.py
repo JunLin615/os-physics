@@ -1,0 +1,126 @@
+"""Independent dense P1 method of lines for the synthetic moving shoe."""
+import json
+
+import numpy as np
+from scipy.integrate import solve_ivp
+
+from os_physics import solve
+from .cut_shoe import case
+
+
+def moments(d):
+    """Return area-normalized integrals of NN' and NN' d over d>0.
+
+    A straight cut either retains a corner triangle or removes one.
+    Integrate barycentric monomials by factorial moments.
+    """
+    eye = np.eye(3)
+    mass = (1+eye)/12
+
+    def cubic(values):
+        return ((1+eye)*(values.sum()+values[:, None]+values[None, :]))/60
+
+    positive = d > 0
+    count = positive.sum()
+    if count == 3:
+        return mass, cubic(d)
+    if count == 0:
+        return 0*mass, 0*mass
+    i, j, k = np.argsort(d) if count == 2 else np.argsort(-d)
+    r, s = d[i]/(d[i]-d[[j, k]])
+    transform = np.array([eye[i], eye[i]+r*(eye[j]-eye[i]), eye[i]+s*(eye[k]-eye[i])])
+    A = r*s*(transform.T @ mass @ transform)
+    B = r*s*(transform.T @ cubic(np.array([d[i], 0., 0.])) @ transform)
+    return (A, B) if count == 1 else (mass-A, cubic(d)-B)
+
+
+def reference(mesh, rtol=1e-10):
+    # Only coordinates and connectivity are reused. Displacements are
+    # component-major. Material is isotropic with zero Poisson ratio.
+    x = np.array(mesh["nodes_m"])
+    cells = np.array(mesh["tetrahedra"])
+    n, m = len(x), len(cells)
+    K = np.zeros((3*n, 3*n))
+    H = np.zeros((n, n))
+    P = np.zeros((m, n))
+    G = np.zeros((m, 3*n))
+    volume = np.zeros(m)
+    faces = []
+    E, alpha, spring = 70e9, 2e-5, 5e12
+    for i, ids in enumerate(cells):
+        xyz = x[ids]
+        D = np.column_stack((np.ones(4), xyz))
+        v = volume[i] = abs(np.linalg.det(D))/6
+        grad = np.linalg.inv(D)[1:]
+        H[np.ix_(ids, ids)] += 10*v*(grad.T @ grad)
+        P[i, ids] = .25
+        G[i, ids] = grad[0]
+        # 2 mu epsilon:epsilon, with 2 mu = E.
+        for a in range(3):
+            for b in range(3):
+                row = np.zeros(3*n)
+                row[ids+n*a] += grad[b]/2
+                row[ids+n*b] += grad[a]/2
+                K += E*v*np.outer(row, row)
+        face = ids[xyz[:, 0] == .02]
+        if len(face) == 3:
+            faces.append((face, abs(np.linalg.det(np.c_[np.ones(3), x[face, 1:]]))/2))
+    free = np.tile((x[:, 1] > 0) & (x[:, 1] < .01), 3)
+    load = E*alpha*(G.T @ (volume[:, None]*P))
+    cap = np.diag(1e6*(P.T @ volume))
+
+    def evaluate(theta):
+        u = np.zeros(3*n)
+        u[:n] = .001*x[:, 1]
+        for _ in range(15):
+            C, B = np.zeros_like(H), np.zeros_like(H)
+            d = u[:n]-3.7e-6
+            for ids, area in faces:
+                a, b = moments(d[ids])
+                C[np.ix_(ids, ids)] += area*spring*a
+                B[np.ix_(ids, ids)] += area*spring*.0004*b
+            residual = K @ u-load @ theta
+            residual[:n] += C @ d
+            tangent = K.copy()
+            tangent[:n, :n] += C
+            reduced = tangent[np.ix_(free, free)]
+            if np.linalg.norm(residual[free]) < 1e-9:
+                break
+            u[free] -= np.linalg.solve(reduced, residual[free])
+        else:
+            raise RuntimeError("independent equilibrium unresolved")
+        # Implicit differentiation of mechanical equilibrium.
+        derivative = G[:, free] @ np.linalg.solve(reduced, load[free])
+        stress = E*(derivative-alpha*P)
+        effective = cap+P.T @ ((alpha*volume*(300+P @ theta))[:, None]*stress)
+        flow = B @ theta
+        rate = np.linalg.solve(effective, -H @ theta-flow)
+        return np.r_[rate, flow.sum()], (C @ d).sum()
+
+    ode = solve_ivp(lambda t, y: evaluate(y[:-1])[0], (0., 1.), np.r_[np.full(n, 10.), 0.],
+                    method="DOP853", rtol=rtol, atol=rtol*.01)
+    if not ode.success:
+        raise RuntimeError(ode.message)
+    theta = ode.y[:-1, -1]
+    return dict(heat_J=float(ode.y[-1, -1]), compression_N=float(evaluate(theta)[1]),
+                temperature_K=(theta+300).tolist(), evaluations=ode.nfev)
+
+
+def compare(width=2, counts=(2, 4, 8, 16)):
+    rows = []
+    for steps in counts:
+        result = solve(case(width, steps))
+        if not rows:
+            ref = reference(result["case"]["structure"])
+        fields = result["fields"]
+        feedback = [r["stop_feedback"] for r in fields["intervals"]]
+        rows.append(dict(steps=steps, heat_error_J=sum(r["heat_J"] for r in feedback)-ref["heat_J"],
+                         compression_error_N=feedback[-1]["compression_N"]-ref["compression_N"],
+                         max_error_K=float(np.max(abs(np.subtract(fields["temperature_K"],
+                                                                   ref["temperature_K"]))))))
+    return dict(width=width, reference=ref, errors=rows)
+
+
+if __name__ == "__main__":
+    for width in (2, 4):
+        print(json.dumps(compare(width)))
