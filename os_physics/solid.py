@@ -40,7 +40,7 @@ def _quadratic_B(grad, bary):
 
 
 def _assemble(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
-          loads_N=None, gravity_m_s2=(0,0,0), delta_K=None, tractions=(), order=1):
+          loads_N=None, gravity_m_s2=(0,0,0), delta_K=None, tractions=(), order=1, alpha_laws=None):
     """Centroid stress in xx, yy, zz, xy, yz, zx order. DOFs xyz per node."""
     x = np.asarray(nodes_m, float)
     cells = np.asarray(tetrahedra)
@@ -101,19 +101,37 @@ def _assemble(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
         V,B,D,alpha,rho = _element(x[ids], **materials[mid])
         if g.any() and not rho:
             raise ValueError("gravity requires positive rho_kg_m3")
+        law = alpha_laws[mid] if alpha_laws is not None else None
+        d = delta[ids]
         expansion = alpha * np.array([1,1,1,0,0,0])
-        strain = delta[ids].mean()*expansion
+        strain = d.mean()*expansion
+        if law is not None:
+            # Integrate tangent alpha from the stress-free state. The
+            # centroid stress uses the true local strain. For loads only,
+            # project d² onto P1, preserving moments against every B entry.
+            slope, lo, hi = law
+            if not np.all((d >= lo) & (d <= hi)):
+                raise ValueError(f"delta_K outside alpha_law range on material {mid}")
+            second = .5*slope*np.array([1.,1.,1.,0.,0.,0.])
+            strain = strain + second*d.mean()**2
+            # Solve M p = <lambda d²>, M_ij = (1+delta_ij)/20.
+            total = d.sum()
+            projected = d*(total+d)/3 - (total**2 + d @ d)/30
         if order == 2:
             mids = [edge_ids[tuple(sorted(pair))] for pair in combinations(ids,2)]
             local = np.r_[ids,mids]
             grad = B[:3].reshape(3,4,3).diagonal(axis1=0,axis2=2)
             B = _quadratic_B(grad, np.full(4,.25))
-            samples = [(_quadratic_B(grad,q), (q @ delta[ids])*expansion) for q in rule]
+            samples = [(_quadratic_B(grad,q), (q @ d)*expansion) for q in rule]
+            if law is not None:
+                samples = [(op, e + second*(q @ projected)) for q, (op, e) in zip(rule, samples)]
             weights = np.array([-.05]*4+[.2]*6)
         else:
             local = ids
             samples = [(B,strain)]
             weights = np.full(4,.25)
+            if law is not None:
+                samples = [(B, expansion*d.mean() + second*projected.mean())]
         dofs = (3*local[:, None]+np.arange(3)).ravel()
         f[local] += V*rho*weights[:,None]*g
         block = np.zeros((len(dofs),len(dofs)))
@@ -184,9 +202,25 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
             raise ValueError("prescribed_m requires vertex DOF and finite displacement in metres")
         if imposed.setdefault(dof, value) != value:
             raise ValueError(f"conflicting prescribed displacement at DOF {dof}")
+    elastic, laws = [], []
+    for material in materials:
+        params = dict(material)
+        law = params.pop("alpha_law", None)
+        if law is not None:
+            if not isinstance(law, dict) or set(law) != {"slope_per_K2", "range_delta_K"}:
+                raise ValueError("alpha_law needs slope_per_K2 and range_delta_K")
+            limits, slope = law["range_delta_K"], law["slope_per_K2"]
+            if (not isinstance(limits, (list, tuple)) or len(limits) != 2
+                    or any(type(v) not in (float, int) or not np.isfinite(v)
+                           for v in [slope, *limits])
+                    or not limits[0] <= 0 <= limits[1] or limits[0] == limits[1]):
+                raise ValueError("alpha_law needs finite slope and increasing range including zero")
+            law = (slope, *limits)
+        elastic.append(params)
+        laws.append(law)
     x, K, f, free, records, edges = _assemble(
-        nodes_m, tetrahedra, materials, material_ids, list(imposed), frame,
-        loads_N, gravity_m_s2, delta_K, tractions, order)
+        nodes_m, tetrahedra, elastic, material_ids, list(imposed), frame,
+        loads_N, gravity_m_s2, delta_K, tractions, order, laws)
     if foundations:
         patches = []
         springs = _foundation(x, np.asarray(tetrahedra), edges, foundations, f.size, patches)

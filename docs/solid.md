@@ -201,3 +201,38 @@ synthetic small-strain check assumes a perfect bond.
 两端反向牵引给出上述纯弯曲应力，每端合力为零。沿长度积分得到末端
 转角大小 g Σ(L/E)，反射光程 y 梯度 −300 ppm，残余为零。去掉
 `--fields` 可取展开载荷、位移与应力。仅合成、小应变、完美粘接。
+
+### Temperature-dependent expansion / 温变膨胀
+
+In a `solid` material (including solids solved through `assembly` or
+`parts`), add `"alpha_law":{"slope_per_K2":3e-7,"range_delta_K":[-20,40]}`.
+At d = temperature minus stress-free reference in K, the tangent coefficient
+is `alpha_per_K` + slope × d. Integrated isotropic strain is α₀ d + slope × d²/2.
+The interval includes zero and must cover every element vertex at each
+mechanical evaluation. Thermal-only samples between requested poses do
+not evaluate this law. Elastic constants remain fixed. For linear temperature
+the solver projects d² onto linear polynomials by tetrahedron moments,
+preserving virtual work for both displacement orders. Centroid stress
+uses d² at the centroid. This option applies to small-strain static
+mechanics only.
+
+在 `solid` 材料（含 `assembly`、`parts` 的实体）加入上述 `alpha_law`。
+d 为相对无应力基准的温差 K，切线膨胀系数为基准值加斜率乘 d，自由
+应变按上式积分。有效区间要包含零及每次力学求解的单元顶点温差，
+未取位姿的纯热样本不检查该定律。弹性常数不变。线性温度场的平方用
+四面体矩投影，保留两种位移阶次的虚功，中心应力仍用中心温差平方。
+限小应变静力。
+
+```sh
+python benchmarks/offset_mirror.py --dilatation --constant
+python benchmarks/offset_mirror.py --dilatation --emit | os-physics - --fields anchors/heater/mirror
+```
+
+Synthetic offset mirror, ν = 0.22 and 0.31. Changing slopes from zero
+to +3 and −6 × 10⁻⁷/K² changes the final y path gradient from −8.699
+to −7.386 ppm and residual from 92.93 to 77.55 nm at fixed discretization.
+No material calibration or mesh error bound.
+
+偏置合成镜面泊松比为 0.22、0.31。斜率从零改为 +3、−6 × 10⁻⁷/K²，
+固定离散下末态光程 y 梯度从 −8.699 变为 −7.386 ppm，残余从 92.93
+变为 77.55 nm。未做材料标定或网格误差界定。

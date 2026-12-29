@@ -30,6 +30,17 @@ def offset(n, bias_m=.001, mismatch=0., mirror_axes="yz", steps=4):
     return model
 
 
+def dilatation(variable=True):
+    model = offset(2, mismatch=.1)
+    model["source"] = "synthetic mirror with nonzero Poisson ratios"
+    for key, nu, slope in [("A", .22, 3e-7), ("B", .31, -6e-7)]:
+        m = model["materials"][key]
+        m["nu"] = nu
+        if variable:
+            m["alpha_law"] = dict(slope_per_K2=slope, range_delta_K=[-20, 40])
+    return model
+
+
 def free(n, order):
     """T-300 = 1000 x K, homogeneous expansion, six rigid modes removed."""
     model = json.loads((Path(__file__).parents[1]/"examples/thermal_parts.json").read_text())
@@ -58,7 +69,10 @@ def report(model, steps):
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    if "--emit" in sys.argv:
+    if "--dilatation" in sys.argv:
+        model = dilatation("--constant" not in sys.argv)
+        print(json.dumps(model if "--emit" in sys.argv else report(model, 4)))
+    elif "--emit" in sys.argv:
         print(json.dumps(offset(2, mismatch=.1)))
     else:
         for n in (2, 4):
