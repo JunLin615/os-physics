@@ -75,3 +75,7 @@ Run `python benchmarks/gradient.py` after installation to reproduce the
 [Separate space and time error · 时空误差分离](docs/nonuniform.md) ·
 [Identify conductance and damping · 热导与阻尼辨识](docs/identify.md) ·
 [Base motion histories · 基座运动时程](docs/solid_modes.md)
+
+[Transient mount selection and exposure · 瞬态安装选型与曝光](docs/mounted.md#exposure--曝光)
+· [Backing stiffness and optical sampling · 支承刚度与光学采样](docs/spatial_budget.md)
+· [Contact release and pointing · 接触开离与指向](docs/contact_pointing.md)
