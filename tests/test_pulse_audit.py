@@ -75,3 +75,25 @@ class PulseAudit(unittest.TestCase):
         # With no grade the odd twist input cancels over each symmetric patch.
         np.testing.assert_allclose(result["twist_m"], 0., atol=1.e-15)
         self.assertGreater(min(result["translation_m"]), 1.e-7)
+
+    def test_patch_registration_quadratic_field(self):
+        from benchmarks.patch_registration import p2_map, patches
+        from os_physics.support_drive import quadratic_nodes
+        model, _ = setup(32, 32)
+        xyz = model["structure"]
+        nodes = quadratic_nodes(xyz["nodes_m"], xyz["tetrahedra"])
+        groups = patches(model, [(30, 30, 0, 0), (29, 28, .5, -.8), (28, 26, -1, 2)])
+        weights = np.asarray(model["exposure"]["footprints"])[:, :18]
+        centers = weights @ groups
+        np.testing.assert_allclose(centers[:, 1, :2], [[.105,.015], [.1055,.0142], [.104,.017]])
+        points = groups.reshape(-1, 3)
+        mapping = p2_map(xyz, points)
+
+        def field(p):
+            x, y, z = p.T
+            return 2+x+.5*y+z+17*x*y-3*y*z+10*x*x-4*y*y
+
+        np.testing.assert_allclose(mapping @ field(nodes), field(points), atol=1.e-13, rtol=0.)
+        for spec in [(30, 30, .1, 0), (30, 28, 0, 1.1), (30, 0, 0, 0)]:
+            with self.assertRaisesRegex(ValueError, "far footprint"):
+                patches(model, [spec])
