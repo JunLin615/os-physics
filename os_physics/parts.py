@@ -1,11 +1,45 @@
 """Compile named, perfectly bonded cuboids into an auditable solid case."""
 import numpy as np
 from scipy.spatial import cKDTree
-from . import mesh, solid
+from . import assembly, mesh, solid
+
+
+def _thermal(structure, materials, anchors, tolerance_m, *, conductivity_W_mK,
+             fixed_K, reference_K, observe, absorption, illuminated=None,
+             thermal_baths=None, radiation=None):
+    def anchor(name):
+        if name not in anchors:
+            raise ValueError(f"unknown thermal anchor {name}")
+        return anchors[name]
+
+    def surface(name):
+        if "triangles" not in anchor(name):
+            raise ValueError(f"thermal anchor {name} requires an exterior face")
+        return anchor(name)["triangles"]
+
+    def boundaries(specs):
+        return [dict(faces=surface(name), **spec) for name, spec in (specs or {}).items()]
+
+    if set(conductivity_W_mK) != set(materials):
+        raise ValueError("conductivity_W_mK must cover exactly the named materials")
+    fixed = {}
+    for name, value in fixed_K.items():
+        for node in anchor(name)["nodes"]:
+            if fixed.setdefault(str(node), value) != value:
+                raise ValueError(f"conflicting fixed_K at anchor {name}, node {node}")
+    if ("calculation" in absorption) != (illuminated is None):
+        raise ValueError("specify illuminated face only for surface absorption")
+    surface(observe)
+    return dict(structure=structure, fixed_K=fixed, reference_K=reference_K,
+                conductivity_W_mK=[conductivity_W_mK[name] for name in materials],
+                observe=anchor(observe)["nodes"], absorption=absorption,
+                triangles=[] if illuminated is None else surface(illuminated),
+                thermal_baths=boundaries(thermal_baths), radiation=boundaries(radiation),
+                tolerance_m=tolerance_m)
 
 
 def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
-          gravity_m_s2=(0,0,0), order=1):
+          gravity_m_s2=(0,0,0), order=1, thermal=None):
     """Resolve named faces and point anchors after each rebuild."""
     if not parts or not source or tolerance_m < 0:
         raise ValueError("specify parts, source and a nonnegative tolerance_m")
@@ -64,7 +98,7 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
     force = np.zeros_like(coordinates)
     for name,entry in anchors.items():
         part = entry["part"]
-        if set(entry)-{"part","face","point_m","traction_Pa","load_N","fixed_axes"}:
+        if set(entry)-{"part","face","point_m","traction_Pa","load_N","fixed_axes","expected_bounds_m"}:
             raise ValueError(f"unknown anchor setting on {name}")
         if ("point_m" in entry) == ("face" in entry):
             raise ValueError(f"provide a point or face for {name}")
@@ -73,8 +107,8 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
             ids = index[face_ids(part,face)]
             if (part,face) in used or "load_N" in entry:
                 raise ValueError(f"use an exterior face and traction_Pa for {name}")
+            faces = index[np.array(grids[part]["faces"][face])+offsets[part]]
             if "traction_Pa" in entry:
-                faces = index[np.array(grids[part]["faces"][face])+offsets[part]]
                 tractions.extend([[tri,entry["traction_Pa"]] for tri in faces.tolist()])
         else:
             target = np.asarray(entry["point_m"])
@@ -88,17 +122,46 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
                 if np.shape(entry["load_N"]) != (3,):
                     raise ValueError("provide xyz load_N")
                 force[ids] += entry["load_N"]
+        if "expected_bounds_m" in entry:
+            expected = np.asarray(entry["expected_bounds_m"], float)
+            actual = np.array([coordinates[ids].min(axis=0), coordinates[ids].max(axis=0)])
+            if (expected.shape != (2, 3) or not np.isfinite(expected).all()
+                    or np.max(abs(actual-expected)) > tolerance_m):
+                raise ValueError(f"anchor {name} differs from expected_bounds_m, resolved {actual.tolist()}")
         for axis in entry.get("fixed_axes",[]):
             if type(axis) is not int or not 0<=axis<3:
                 raise ValueError("fixed_axes uses 0,1,2")
             fixed.update(3*int(i)+axis for i in ids)
         resolved[name] = dict(part=part, nodes=ids.tolist(), points_m=coordinates[ids].tolist())
+        if thermal is not None and "face" in entry:
+            resolved[name]["triangles"] = faces.tolist()
     structure = dict(nodes_m=coordinates.tolist(), tetrahedra=index[cells].tolist(),
                      material_ids=labels, materials=list(materials.values()), fixed=sorted(fixed),
                      loads_N=force.tolist(), gravity_m_s2=gravity_m_s2, tractions=tractions,
                      frame=frame, order=order)
-    fields = solid.solve(**structure)
+    temperatures = None
+    if thermal is None:
+        kind, model = "solid", structure
+        fields = solid.solve(**model)
+        motion = fields
+    else:
+        kind = "assembly"
+        model = _thermal(structure, materials, resolved, tolerance_m, **thermal)
+        fields = assembly.solve(**model)
+        motion = fields["structure"]
+        temperatures = np.asarray(fields["temperature_K"])
     for anchor in resolved.values():
-        anchor["mean_displacement_m"] = np.mean(np.array(fields["displacement_m"])[anchor["nodes"]],axis=0).tolist()
+        ids = anchor["nodes"]
+        anchor["mean_displacement_m"] = np.mean(np.array(motion["displacement_m"])[ids], axis=0).tolist()
+        if temperatures is not None:
+            if "triangles" in anchor:
+                faces = np.asarray(anchor["triangles"])
+                a, b, c = coordinates[faces].transpose(1, 0, 2)
+                area = np.linalg.norm(np.cross(b-a, c-a), axis=1)/2
+                anchor["area_m2"] = float(area.sum())
+                anchor["mean_temperature_K"] = float(np.average(temperatures[faces].mean(axis=1),
+                                                                 weights=area))
+            else:
+                anchor["mean_temperature_K"] = float(temperatures[ids[0]])
     return dict(source=source, anchors=resolved, max_snap_m=float(shift.max()), cell_parts=owners,
-                case=dict(kind="solid", metadata=dict(source=source), **structure), fields=fields)
+                case=dict(kind=kind, metadata=dict(source=source), **model), fields=fields)
