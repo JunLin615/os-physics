@@ -54,7 +54,13 @@ if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--emit", action="store_true")
-    if parser.parse_args().emit:
+    parser.add_argument("--restart", action="store_true")
+    args = parser.parse_args()
+    if args.restart:
+        print(json.dumps(dict(model=model(1, 0.), initial_Pa=[0., 15e6],
+                              restart=dict(depth=2, spread_K=1e-6, spread_N=1e-4))))
+        raise SystemExit
+    if args.emit:
         print(json.dumps(dict(model=model(1, 0.), initial_Pa=[0., 2e6])))
         raise SystemExit
     for n in (1, 2, 4):
