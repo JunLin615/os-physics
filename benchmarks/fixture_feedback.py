@@ -6,19 +6,35 @@ import numpy as np
 from scipy.sparse import diags
 
 from .fixture_cuts import quadrature
-from .fixture_flux import D, _brick, _tetra
+from .fixture_flux import L, W, D, _brick, _tetra
 from .fixture_hex import _responses
-from .fixture_local import stress_path
+from .fixture_local import stress_path, _edges, _sample
 from .fixture_transfer import _mechanical, _shoe, basis, reverse_layers, BATH, GAP
 
 
-def _cool(K, top, H, conductance):
+def _cool(K, top, H, conductance, heater=0.):
     """Return delta from 300 K for a fixed pressure-dependent Robin law."""
     robin = H.T @ diags(conductance) @ H
-    return .1 + _responses(K+robin, top, -(300.1-BATH)*(H.T @ conductance))
+    return .1 + _responses(K+robin, top, heater-(300.1-BATH)*(H.T @ conductance))
 
 
-def _reflected_path(path_m, solid, field, motion):
+def _samples(points, solid, field, motion, sign):
+    trace = dict(motion, edge_map=_edges(motion))
+    samples = []
+    for point in points:
+        try:
+            row = _sample(point, solid, "P1", field, trace)
+        except ValueError as exc:
+            # A station on an interface may lack a unique stress.
+            samples.append(dict(unresolved=str(exc)))
+            continue
+        row["displacement_m"] = (sign*row["displacement_m"]).tolist()
+        row["stress_Pa"] = (np.outer(sign, sign)*row["stress_Pa"]).tolist()
+        samples.append(row)
+    return samples
+
+
+def _reflected_path(path_m, solid, field, motion, probes=None):
     # Evaluate in canonical coordinates, then rotate the stress tensor
     # back to bench axes. Standard deviations and RMS are sign invariant.
     ids = reverse_layers(solid)
@@ -29,6 +45,8 @@ def _reflected_path(path_m, solid, field, motion):
                      mid_displacement_m=np.asarray(motion["mid_displacement_m"])*sign)
     points = np.asarray(path_m, float).reshape(2, 3)
     row = stress_path(points*sign+[0., 0., D], "P1", solid, field[ids], canonical)
+    if probes is not None:
+        row["samples"] = _samples(probes*sign+[0., 0., D], solid, field[ids], canonical, sign)
     row["endpoints_m"] = points.tolist()
     for part in [row, *row["segments"]]:
         if "mean_stress_Pa" in part:
@@ -39,7 +57,8 @@ def _reflected_path(path_m, solid, field, motion):
 def study(method="Q2", plane=1, layers=1, mechanical_plane=1, mechanical_layers=1,
           max_steps=16, tolerance_K=1e-9,
           path_m=(.018,.00271,.00041,.020,.00271,.00041), *, depth=2, reverse_z=False,
-          trilinear=False, include_temperature=False, initial_delta_K=None):
+          trilinear=False, include_temperature=False, initial_delta_K=None,
+          heater_W=0., probes=None):
     sizes = plane, layers, mechanical_plane, mechanical_layers, max_steps
     if any(type(n) is not int or n < 1 for n in sizes) or not 0 < tolerance_K < np.inf:
         raise ValueError("expected positive counts and finite positive tolerance")
@@ -51,6 +70,10 @@ def study(method="Q2", plane=1, layers=1, mechanical_plane=1, mechanical_layers=
         raise ValueError("only P2 tetrahedra support reverse_z")
     if type(trilinear) is not bool or (trilinear and method != "P1"):
         raise ValueError("only P2 tetrahedra support trilinear temperature")
+    if not 0 <= heater_W < np.inf:
+        raise ValueError("expected nonnegative finite heater power")
+    if probes is not None and not trilinear:
+        raise ValueError("probes require Q1 temperature and P2 displacement")
     mesh = _brick if method == "Q2" else _tetra
     counts = (10*plane, 2*plane, layers)
     solid = (10*mechanical_plane, 2*mechanical_plane, mechanical_layers)
@@ -84,17 +107,26 @@ def study(method="Q2", plane=1, layers=1, mechanical_plane=1, mechanical_layers=
         base, area, shoe, force = quadrature(grid, method, plane, 12)
         H = basis(np.vstack((base, shoe)), counts, method)
         conductance = np.r_[2500*area, .4*force]
-        updated = _cool(K, top, H, conductance)
+        # Linear prescribed flux at z=0, integrated on the common base rule.
+        heater = 0.
+        if heater_W:
+            heater = H[:len(base)].T @ (area*(2*heater_W/(L*W))*(base[:, 0]/L))
+            result.update(heater_W=heater.sum(), heater_moment_Wm=(heater @ xyz).tolist())
+        updated = _cool(K, top, H, conductance, heater)
         mismatch = float(np.max(abs(updated-temp)))
         power = conductance*(H @ temp+(300.-BATH))
         result["history"].append(dict(tilt_nrad=tilt, mismatch_K=mismatch,
                                       total_W=power.sum(), extra_W=power[len(base):].sum(),
-                                      balance_W=(K[top] @ temp).sum()-power.sum()))
+                                      balance_W=(K[top] @ temp).sum()+np.sum(heater)-power.sum()))
         if mismatch <= tolerance_K:
             if include_temperature:
                 result["thermal_delta_K"] = temp.tolist()
-            result["path"] = (_reflected_path(path_m, solid, field, motion) if reverse_z
+            result["path"] = (_reflected_path(path_m, solid, field, motion, probes) if reverse_z
                               else stress_path(path_m, method, solid, field, motion))
+            if probes is not None:
+                result["source_delta_K"] = (basis(probes, counts, method) @ temp).tolist()
+                if not reverse_z:
+                    result["path"]["samples"] = _samples(probes, solid, field, motion, np.ones(3))
             return result
         temp = updated
     result["unresolved"] = "thermal iteration exhausted"

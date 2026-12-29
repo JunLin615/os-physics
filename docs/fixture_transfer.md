@@ -892,3 +892,48 @@ Use `--max-steps 1` to inspect exhausted iterations without a final contrast.
 `gradient_minus_uniform` 复核初值影响。两种初值及默认 1e−9 K 迭代判据
 不能证明唯一性、稳定性或空间收敛。`--max-steps 1` 可查看未收敛记录，
 此时保留历程而不比较终值。
+
+## Refine the thermal grid at fixed heater power / 固定热源细化热网格
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.fixture_source --heater-W 1e-5
+```
+
+On z=0 add the synthetic inward flux 2Px/(L²W) W/m² over the entire
+rectangle, with P=10 µW. Its integral and first moments are P and
+P(2L/3,W/2,0). Each mesh integrates this load against its own thermal
+basis. The top stays at 300.1 K. The bath and pressure law are unchanged.
+`total_W` measures outward cooling. The balance adds the heater and the
+top reaction before subtracting cooling. Set P to zero for the previous
+case. Hold mechanics at 10×2×2, reflect only its tetrahedra, and restart
+each orientation from both temperatures above.
+
+在 z=0 的整个矩形叠加合成向内热流 2Px/(L²W) W/m²，功率 P=10 µW，
+一阶矩 P(2L/3,W/2,0)。每种热网格用自身基函数积分该载荷。顶面保持
+300.1 K，热浴和压力律不变。`total_W` 为向外散热，热账先加热源和
+顶面反力热流再扣除散热。P 取零可复算前例。固定力学网格 10×2×2，
+仅反向力学四面体，各用上面两种初温重启。
+
+| Thermal grid / 热网格 | Tilt / 倾角 (nrad) | Reflected / 反向 (nrad) |
+|---|---:|---:|
+| 20×4×4 | 20.075158 | 19.966050 |
+| 40×8×4 | 20.477836 | 20.369514 |
+| 20×4×8 | 20.747425 | 20.641810 |
+| 40×8×8 | 21.279122 | 21.171702 |
+
+Uniform starts are tabulated. Final nodal temperatures from the two
+starts differ by less than 8.1e−10 K within each pair. On 40×8×8
+the oblique mean normal stresses are 852.65 and 969.13 Pa.
+Compare `source_delta_K` with `path.samples` at the original 56 points.
+The largest P1 to mechanical Q1 temperature discrepancy there reaches
+2.522 mK. Samples include bench displacement and stress. The original
+weights need not resolve reflected stress jumps. Use the separately
+split path for integrated stress. The coarse reversal crosses 20 nrad.
+These runs establish neither uniqueness nor a mesh error bound.
+
+表中采用均温初值，每对初值的终温节点差均小于 8.1e−10 K。40×8×8
+时斜线平均正应力为 852.65 和 969.13 Pa。用原 56 点比较
+`source_delta_K` 和 `path.samples`，P1 与力学 Q1 温场最大点差达
+2.522 mK。逐点保留实验台系位移和应力。反向后原权重未必能分辨
+应力跳变，积分应力按各自路径切分。粗网格反向跨越 20 nrad，
+判定未决，未证明唯一性或网格误差界。
