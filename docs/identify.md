@@ -1444,3 +1444,38 @@ checks rank, held-out error and its standard deviation. The supplied
 tolerances check numerical repeatability only.
 用与提交匹配的安装版重新拟合两个参数，并核查秩、留出误差及其标准差。
 设置中的容差仅用于检查数值重复性。
+
+### Load-cell gain and section · 测力增益与截面积
+
+```sh
+python benchmarks/coupon_gain.py --anchor none | os-physics --analysis identify - --fields rank,profiles
+python benchmarks/coupon_gain.py --anchor gain | os-physics --analysis identify - --fields rank,estimates,std
+python benchmarks/coupon_gain.py --anchor area | os-physics --analysis identify - --fields rank,estimates,std
+```
+
+Bind a positive dimensionless `restraint/force_gain` g shared by all
+temperatures. Observe `restraint/indicated_N/0` for the first coupon.
+For section A the indicated load is proportional to gA. No number of
+these thermal loads separates the factors. In the synthetic example the
+rank is two for three parameters. Fixing g at 1, 1.02 or 1.04 and
+refitting gives the same χ² and gA = 102.209 mm². Ignore individual
+area and gain estimates in that case.
+
+Supply a single independent gain measurement at
+`input/restraint/force_gain` (1.02 with standard deviation 0.002)
+to obtain A = 100.205 ± 0.739 mm². Alternatively measure
+`input/restraint/area_m2/0` (100 ± 0.2 mm²) to get g = 1.02209 ± 0.00755.
+Both recover rank three. All ± denote one local standard deviation.
+For an independent anchor x and p = gA the other factor has variance
+Var(p)/x² + p² Var(x)/x⁴ to first order. The test fits p and p/L(mount)
+by linear generalized least squares to verify both variances. Frozen
+noise loadings, constant gain and zero offset are assumed.
+
+按上列路径绑定各温度共用的正无量纲增益 g，并观测首个试件的示值。
+截面积 A 与增益只以乘积出现，增加温度工况也无法拆分。合成三参数
+辨识仅秩二，固定 g 为 1、1.02 或 1.04 后重拟合均得相同 χ² 和
+gA = 102.209 mm²。此时不能单独解读面积、增益。独立标定一次增益
+1.02 ± 0.002 得面积 100.205 ± 0.739 mm²；改为独立测量一次面积
+100 ± 0.2 mm² 得增益 1.02209 ± 0.00755。两者均恢复秩三。± 为局部
+标准差。测试用线性广义最小二乘拟合乘积及乘积除以安装长度比，
+再用上式核查方差。假定噪声载荷固定、增益恒定、无零点偏移。
