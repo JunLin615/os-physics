@@ -1,0 +1,12 @@
+{
+  "kind":"thermal",
+  "times_s":[0,1,2,3],
+  "power_W":[2,0],
+  "capacity_J_K":[2,2],
+  "initial_K":[300,300],
+  "coolant_streams":[
+    {"nodes":[0,1],"capacity_rate_W_K":[0,0,2],"inlet_K":300,
+     "source":"synthetic stagnant coolant followed by a prescribed restart"}
+  ],
+  "integrator":"sparse_exponential"
+}
