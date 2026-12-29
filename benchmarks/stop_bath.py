@@ -24,5 +24,9 @@ if __name__=="__main__":
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--hot",type=float,nargs=2)
+    parser.add_argument("--scan",action="store_true")
     args = parser.parse_args()
-    print(json.dumps(heating(args.hot) if args.hot else case()))
+    data = heating(args.hot) if args.hot else case()
+    if args.scan:
+        data.update(interior_N=[1,100],differences=dict(load_N=.01,bath_K=.001))
+    print(json.dumps(data))

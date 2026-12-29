@@ -37,3 +37,24 @@ class Feedback(TestCase):
         support = coarse["result"]["anchors"]["right"]["stop_resultant"]
         self.assertLess(support["active_area_m2"],.8*support["area_m2"])
         self.assertLess(coarse["compression_N"],low-.05)
+
+    def test_scan(self):
+        data = heating([0,1000])
+        data.update(interior_N=[1,100],differences=dict(load_N=.01,bath_K=.001))
+        response = run(data,"stop_bath")
+        self.assertEqual(response["count"],3)
+        a,b,c = [r["response"] for r in response["solutions"]]
+        self.assertEqual(a["coupled_N_K"],0.)
+        self.assertLess(b["coupled_N_K"],0.)
+        self.assertGreater(c["coupled_N_K"],0.)
+        def loads(temp):
+            compliance = 1/5e8+.36/3.5e8
+            return np.sort(np.roots([10*compliance,500*compliance-(.12*(temp-290)-2.6)*1e-5,100e-6]))
+        np.testing.assert_allclose([b["coupled_N_K"],c["coupled_N_K"]],
+                                   (loads(330.001)-loads(329.999))/.002,rtol=1e-6)
+        for bad in ([1,1],[0,1],[2,1]):
+            with self.assertRaisesRegex(ValueError,"interior_N"):
+                run(dict(data,interior_N=bad),"stop_bath")
+        wide = run(dict(heating([1,100]),differences=dict(load_N=6,bath_K=.01)),"stop_bath")
+        self.assertTrue(wide["response"]["crosses_opening"])
+        self.assertIsNone(wide["response"]["coupled_N_K"])
