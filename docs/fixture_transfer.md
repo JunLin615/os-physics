@@ -242,3 +242,37 @@ restrained expansion and a solved uniform free expansion as controls.
 网格各自加密前后局部梯度不变，应力仍变化。两方向的源端热流不同，局部
 读数与 20 纳弧度判断仍未收敛。解析对照含线性温场自由膨胀叠加剪切、
 全约束膨胀，另求解均温自由膨胀。均为合成数值。
+
+### Give both meshes the same heat flux / 两套网格施加同一热流
+
+```sh
+python -m benchmarks.fixture_common --source Q2 --layers 1
+python -m benchmarks.fixture_common --source Q2 --layers 2
+```
+
+Hold the coupled 10×2×1 source fixed. Reintegrate its face flux once
+and give both receivers the same quadrature locations and powers.
+Only the receiver heat and mechanical meshes change together. Compare
+the default point (19.23, 2.71, 0.41) mm in the undeformed frame.
+
+固定 10×2×1 耦合源，对源面热流重新积分一次，两组接收网格使用同一批
+位置和功率。接收端热学和力学网格同步改变。默认点位于未变形坐标系
+(19.23, 2.71, 0.41) 毫米处。
+
+| Layers / 层数 | Receiver / 接收端 | ∂zT (K/m) | σzz (Pa) | Tilt / 倾角 (nrad) |
+|---|---|---:|---:|---:|
+| 1 | P1/P2 | 26.983 | −984 | 12.996 |
+| 1 | Q2 | 28.627 | −806 | 18.551 |
+| 2 | P1/P2 | 28.033 | −1258 | 17.425 |
+| 2 | Q2 | 28.475 | −1192 | 20.167 |
+
+Both receivers conserve 0.399951 W and its first moments. Switching
+to `--source P1` gives 0.400123 W and two-layer tilts of 17.622 and
+20.477 nrad. Both sources leave the 20 nrad decision unresolved.
+This freezes heat input and excludes changes in thermal feedback.
+Repeat `--point-m X Y Z` in metres to inspect additional locations.
+Interface points remain unresolved.
+
+两端均保持 0.399951 W 及一阶矩。改用 P1 源后为 0.400123 W，两层倾角
+分别为 17.622 和 20.477 nrad。两种源下均无法判定 20 nrad 门槛。
+此处冻结热输入，未更新热反馈。可重复指定以米计的测点，界面点保留未解。
