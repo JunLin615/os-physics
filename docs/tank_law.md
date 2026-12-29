@@ -236,3 +236,31 @@ law switches and does not estimate probabilities.
 变化 −1.796839 J，绝对值最大。第 0、4 段降低效率，第 11、12 段效率
 不变。总表两次 0.832 W 的变化可分别提前和推迟 1−0.16/0.832 秒，
 扣零偏前各剩 0.16 W。未覆盖紧邻的规律切换，未估计发生概率。
+
+### Resetting two meters / 双表分次校零
+
+```sh
+python -m benchmarks.tank_windows --runs 2 --total-resets 1 4 7 10 13 --wall-resets 1 4 7 10 13 --jump-w .01
+PYTHONPATH=.:tests python -m unittest test_tank_resets test_tank_windows test_tank_excursions
+```
+
+Specify the zero-based **reading indices** starting new offsets separately
+for each meter. The first offset starts at reading 0. A reset permits a
+change in additive indication error before the specified reading. It does
+not reset time, interrupt the thermal evolution or grant extra dead time.
+Each offset stays within ±bias_W. The optional jump limit bounds the
+absolute difference between successive offsets in watts. Zero jump recovers
+a fixed offset. Omit the limit to allow any two admissible offsets.
+
+For each meter with resets, add each value in `zeros_W` to the corresponding
+segment of `averages_W` in a miss witness. Absolute results must fit within
+noise_W + tolerance_W. A meter with no resets retains the scalar `zero_W`.
+The offsets show feasibility under the specified reset log. Actual
+calibration errors remain unknown. No window straddles a reset.
+
+分别为两表指定新零偏开始生效的读数编号，从 0 起计，初段默认从第 0 项开始。
+校零发生在读数之间，不重置时钟、不打断热历程、不增加总空档预算。各段零偏
+绝对值至多为 bias_W，jump-w 限制相邻两段零偏之差的绝对值，单位瓦。设为
+零即全程固定零偏，省略则仅限制各段幅值。复核漏检时，逐段将 zeros_W 中
+的零偏加到 averages_W，绝对值应不超过噪声界加容差。未校零的表仍输出单个
+zero_W。此处以给定校零记录为条件，仅说明零偏可行性，不能确定真实校准误差。
