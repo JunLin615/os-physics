@@ -106,3 +106,54 @@ class Sliding(unittest.TestCase):
         self.case["a_m"][1][-1] = .0136
         with self.assertRaisesRegex(ValueError, "cover"):
             solve(self.case)
+
+    def test_residence_includes_stick(self):
+        # Fixed track. A travels across both segments at uniform speed.
+        self.case.update(times_s=[3, 5], a_m=[[0], [.004]], b_m=[[0, .002, .004]]*2,
+                         stiffness_N_m=[100], normal_N=[10], contact_W_K=[.02],
+                         network=dict(power_W=[0]*4, initial_K=[310, 300, 300, 300],
+                                      capacity_J_K=[.01]*4, integrator="exponential",
+                                      fixed_K={"1": 300, "2": 300, "3": 300}))
+        r = solve(self.case)
+        row = r["history"][0]
+        self.assertEqual(row["dissipated_J"], 0)
+        g = np.zeros(4)
+        for a, b, link in row["contact_links"]:
+            g[b] += link
+        np.testing.assert_allclose(g, [0, .005, .01, .005])
+        self.assertAlmostEqual(r["thermal"]["temperature_K"][0], 300+10*np.exp(-4))
+        self.assertAlmostEqual(sum(row["contact_W"]), .2*np.exp(-4))
+
+    def test_moving_links_follow_actual_contact(self):
+        # Below yield, two equal springs halve actual travel.
+        self.case.update(times_s=[0, 1, 2], a_m=[[0], [.004], [0]],
+                         b_m=[[0, .002, .004]]*3, drive_N_m=[100],
+                         stiffness_N_m=[100], normal_N=[10], contact_W_K=[.02],
+                         network=dict(power_W=[0]*4, initial_K=[310, 300, 300, 300],
+                                      capacity_J_K=[.01]*4, integrator="exponential"))
+        r = solve(self.case)
+        for row in r["history"]:
+            np.testing.assert_allclose(row["contact_links"], [[0, 1, .01], [0, 2, .01]])
+        # Symmetric B nodes, decay rate G*(1/Ca+1/(2*Cb)).
+        a, b, c, d = r["thermal"]["temperature_K"]
+        self.assertAlmostEqual(a-b, 10*np.exp(-6))
+        self.assertAlmostEqual(b, c)
+        self.assertEqual(d, 300)
+        self.assertAlmostEqual(a+b+c+d, 1210)
+        self.assertEqual(len(r["thermal"]["history_K"]), 3)
+        self.assertEqual(r["thermal"]["factorizations"], 2)
+
+    def test_switching_neighbours(self):
+        self.case.update(times_s=[0, 1, 2], a_m=[[0], [.002], [.004]],
+                         b_m=[[0, .002, .004]]*3, stiffness_N_m=[100],
+                         normal_N=[10], contact_W_K=[.02],
+                         network=dict(power_W=[0]*4, initial_K=[310, 300, 300, 300],
+                                      capacity_J_K=[.01]*4))
+        r = solve(self.case)
+        initial, first, last = r["thermal"]["history_K"]
+        self.assertEqual(first[3], initial[3])
+        self.assertGreater(last[3], first[3])
+        self.assertEqual(first[1], last[1])
+        self.assertAlmostEqual(sum(last), sum(initial))
+        for x in r["thermal"]["intervals"]:
+            self.assertAlmostEqual(x["imbalance_J"], 0, places=14)

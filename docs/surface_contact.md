@@ -923,3 +923,36 @@ B 给定位移，仅要求覆盖实际接触点。A 各点独立、无惯性、�
 +0.5135 降到 +0.0080 µJ，折返和终态全部节点最大温差由 548 降到 8.24 µK。
 These synthetic differences include time discretization in both calculations.
 No specimen measurements or continuous-time peak bounds.
+
+#### Heat exchange along the stroke / 移动接触导热
+
+```sh
+python benchmarks/sliding_exchange.py
+python benchmarks/sliding_exchange.py --emit | os-physics - --fields history/31/contact_links,history/31/contact_W
+```
+
+With a nodal network, optional `contact_W_K` sets a nonnegative conductance
+per A point. Integrate linear B shape functions in time over the actual
+trajectory including elastic sticking. Divide each point conductance between
+B nodes using those interval mean weights. This models parallel thermal
+paths. Each carries equal and opposite heat rates on A and B. Do not
+duplicate the same path in network.links. The interval operator is rebuilt
+for each propagation. Each history row lists added `contact_links` as
+[A index, B index in combined network, W/K] and corresponding `contact_W`
+from A to B at the end temperature with interval mean conductance.
+These rates cannot be used as interval energies. Use thermal.intervals
+for total energy balance. thermal.link_W follows the final network order
+(static links, last moving links, then bars).
+
+给定热网络时，contact_W_K 按每个 A 点设置非负热导。按实际位置对 B 形函数
+做时间平均，含黏着和换段，再分配为并联热路，勿在固定连接重复计入。
+每步按平均热导重建算子。contact_links 记录合并网络的两端编号与热导，
+contact_W 为步末温度下从 A 到 B 的功率，不能直接乘步长求能量。
+不考虑接触面积、压力或温度改变热导，无温度对运动反馈。
+
+Compared to the insulated interface at the same resolution, adding
+0.01 and 0.02 W/K changes the synthetic outer B temperature at reversal
+by −3.641, +2.484, +2.596 and +2.604 mK at 1, 8, 32 and 128 steps per leg.
+合成算例中每程一步会判错导热影响的方向。每程 128 步时 A 最终多储热
+0.8142 mJ，系统累计能量残差绝对值小于 2e−14 J。能量守恒不能替代时间加密，
+未做实测。
