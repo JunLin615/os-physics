@@ -185,3 +185,5 @@ The population excludes spatial error. No calibrated distribution is implied.
 n=2 条件均方根标准差分别为 0.05674、0.00490 µrad，混合均方根从
 n=1 的 0.60106、0.22421 变到 0.70996、0.38330 µrad。上述假设不含
 空间误差或额外测量噪声，未作实测标定。
+
+[Weighted sliding events and absent transitions · 滑移事件和未出现工况的加权统计](passive_events.md#conditional-transition-times--转换时刻的条件统计)

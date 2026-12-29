@@ -232,3 +232,35 @@ A0 反向比正向提前开离 3.64745 ms，A1 延迟接触 139.26398 ms。表�
 流向差值（反减正）的采样结果减去连续参照。每秒 32 步时 A0 的偏差仍约占
 流向差的 17%，耗散误差非单调。未计材料与流量不确定性，不能直接判断
 实物排序。
+
+### Conditional transition times / 转换时刻的条件统计
+
+```sh
+python benchmarks/contact_ensemble.py
+python benchmarks/contact_ensemble.py --emit forward | os-physics --analysis ensemble - --fields contact_events/1,mean/2
+```
+
+For sliding with closure_m, add contact_events to a discrete ensemble
+study. Each query specifies a zero-based point, transition (engage or
+release) and one-based occurrence. Keep a common time grid. A missing
+transition in the observation window gives a null sample time. Probability
+sums only draws with the transition. Its mean and population standard
+deviation in seconds are conditional on observation, both null if never
+seen. Ordinary reading moments still use every draw. Thermal feedback
+must converge on every draw. For feedback-dependent scalar readings
+use thermal_feedback/replay paths explicitly.
+
+The synthetic two-second study assigns joint weights 0.25, 0.50, 0.25
+to (coolant rate mW/K, A1 heater mW) = (8,3), (5,6), (3,8).
+At four steps/s A1 engagement is absent in the first draw for both
+routes. Forward and reverse conditional means are 1.16106 and 1.29865 s.
+This is an assumed distribution on a coarse grid. Absence can also
+reflect under-sampling or a transition beyond the window.
+
+滑移压入量模型的 ensemble 可加 contact_events，按零基点号、接触或开离、
+第几次（从 1 开始）查询，保持统一时间网格。未观察到时该样本时刻为空。
+统计出现概率，并仅在观察到的样本内求条件均值和总体标准差。全部缺失则
+两者为空。普通标量读数仍用全部样本。任何反馈未收敛均报告失败。
+本合成例三组联合权重中，两种流向首组均未出现 A1 接触，出现概率均为
+0.75，条件均值分别 1.16106、1.29865 s。仅两秒观察窗，每秒四步，
+可能漏采或窗外接触，权重未经标定。
