@@ -474,3 +474,36 @@ layouts passes, with worst gain 0.3941 after losing right.
 可设 redundancy.max_joint_gain 限制完整及每种单路缺失，再最小化噪声。
 合成例取 r=0.1、上限 0.5。四通道 70 种虽满秩却全部超限，五通道
 56 种有一种满足，失去 right 时最坏增益 0.3941。
+
+### Sampling a resonance band / 共振频段采样
+
+```sh
+python benchmarks/ringdown_sampling.py
+python benchmarks/ringdown_sampling.py --emit 4 | os-physics --analysis modal_design - --fields frequency_Hz,redundancy/within_joint_limit
+```
+
+For a ringdown parameter case, sample_times_s models a common grid of
+ideal point samples from release onward, strictly increasing and covering
+all windows. Average its linear interpolant exactly like a CSV recording.
+The estimator assumes continuous exposure. Evaluate peak channel error
+against true continuous means. Joint error includes this sampling effect
+on omitted modes. Cases are hypothetical and independent of any imported
+readings. No analog filtering, jitter or pre-release motion is assumed.
+
+For the synthetic 68.84–69.22 Hz cluster, even with unchanged parameters
+the tip layout's initial bias gain is 0.201, 0.253, 0.148, 0.0625 and
+0.0158 at 16, 8, 4, 2 and 1 ms sample spacing. The first two rates
+are below twice the cluster frequency. Their apparent three feasible
+five-channel layouts fall to one on refinement. Attenuation and phase
+can also reduce leakage. Check the full returned band (here up to
+114.22 Hz), grid alignment, rate and exposure before choosing a layout.
+
+在 parameter_cases 中可给 sample_times_s，从释放起非负严格递增，
+覆盖全部窗口，所有通道同时理想点采样。按 CSV 的分段线性插值取平均，
+估计器仍按连续曝光拟合，通道峰值误差与真实连续均值比较。联合误差计入
+漏模的采样偏差。这是独立于导入读数的假设工况，未计模拟滤波、抖动和
+释放前运动。合成约 69 Hz 模态群即使参数无偏，16、8、4、2、1 ms
+采样间隔下端面四通道初态偏差增益分别为 0.201、0.253、0.148、0.0625、
+0.0158。前两组采样率低于模态群频率两倍，五通道可行解看似有三种，
+加密后只剩一种。衰减和相位也可能削弱漏模。需检查全部返回频段
+（此例至 114.22 Hz）、采样相位、采样率和曝光时间。
