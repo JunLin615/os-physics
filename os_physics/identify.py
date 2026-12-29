@@ -37,7 +37,14 @@ def _bind(model, key):
             index = int(key.split("/")[1])
             values = model["conductivity_W_mK"]
             if isinstance(values, list) and index < len(values):
+                if not _number(values[index]):
+                    raise ValueError("scalar binding would replace a tensor, bind a principal_W_mK entry")
                 return values, index, "W/(m K)"
+        if re.fullmatch(r"conductivity_W_mK/(0|[1-9][0-9]*)/principal_W_mK/[012]", key):
+            parent, index = key.rsplit("/",1)
+            values = read(model,parent)
+            if isinstance(values, list) and len(values) == 3:
+                return values, int(index), "W/(m K)"
         if re.fullmatch(r"thermal_baths/(0|[1-9][0-9]*)/h_W_m2K", key):
             target = read(model, key.rsplit("/", 1)[0])
             return target, "h_W_m2K", "W/(m² K)"
@@ -81,6 +88,9 @@ def _unit(kind, path):
         if kind == "assembly" and re.fullmatch(
                 r"thermometers/[^/]+/(temperature_K|history_K/\d+)", path):
             return "K"
+        if kind == "assembly" and re.fullmatch(
+                r"(snapshots/\d+/)?heat_sections/[^/]+/net_W", path):
+            return "W"
         if kind == "assembly" and _SLOPE.fullmatch(path):
             return "rad"
         if kind == "assembly" and re.fullmatch(

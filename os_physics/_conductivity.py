@@ -10,6 +10,18 @@ def field(values, count, label="conductivity_W_mK"):
         raise ValueError(f"need one {label} per material")
     entries = []
     for i, value in enumerate(values):
+        if isinstance(value,dict) and label == "conductivity_W_mK":
+            if set(value) != {"axes","principal_W_mK"}:
+                raise ValueError("principal conductivity needs axes and principal_W_mK")
+            axes = np.asarray(value["axes"],float)
+            principal = np.asarray(value["principal_W_mK"],float)
+            if (axes.shape != (3,3) or not np.isfinite(axes).all()
+                    or not np.allclose(axes @ axes.T, np.eye(3), atol=1e-10, rtol=0)
+                    or np.linalg.det(axes) < 0 or principal.shape != (3,)
+                    or not np.isfinite(principal).all() or np.any(principal <= 0)):
+                raise ValueError("need right-handed orthonormal axes and three positive principal_W_mK")
+            rotated = axes.T @ (principal[:,None]*axes)
+            value = .5*rotated + .5*rotated.T
         a = np.asarray(value, float)
         if (a.shape not in ((), (3, 3)) or not np.isfinite(a).all()
                 or not np.allclose(a, a.T, atol=0, rtol=1e-12)):
