@@ -93,3 +93,9 @@ Use a clean checkout and matching installation for revision attribution.
 会重新拟合，记录同时保留训练及留出数据。建议将秩和估计值一起核对，选择
 非空标量并设置符合研究目的的容差。更换数据应另存新记录。最后一条命令在
 临时目录用已安装模块核对六种研究完整输出，再逐项复算各自一个标量。
+
+For studies with observe use analysis sparse_sweep or sparse_history to
+replay the selected-node response. The six-command benchmark above covers
+the original dense dynamics and fitting studies.
+含 observe 的研究用 sparse_sweep 或 sparse_history 重放指定节点响应。
+上方六项复算脚本覆盖原稠密动力学和拟合研究。

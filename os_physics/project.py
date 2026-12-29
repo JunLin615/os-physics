@@ -32,7 +32,8 @@ def _run(case, analysis):
     if analysis is None:
         return solve(case)
     from . import base_response, calibrate, correlate, identify, quality
-    methods = {"identify": identify.solve, "calibrate": calibrate.solve,
+    methods = {"sparse_history": base_response.sparse_history, "sparse_sweep": base_response.sparse_sweep,
+               "identify": identify.solve, "calibrate": calibrate.solve,
                "correlate": correlate.correlate, "quality": quality.compare,
                "base_sweep": base_response.sweep, "base_history": base_response.history}
     if analysis not in methods:

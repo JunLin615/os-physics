@@ -179,6 +179,76 @@ def history(structure, source, times_s, base_m_s2, mass_per_s, stiffness_s, coun
                 strain_J=(.5*np.sum(w2*q*q, axis=1)).tolist())
 
 
+def sparse_history(structure, source, times_s, base_m_s2, mass_per_s, stiffness_s, observe):
+    """Average-acceleration Newmark in relative coordinates, starting at rest."""
+    a, b = _settings(source, mass_per_s, stiffness_s)
+    t = np.asarray(times_s, float)
+    if (t.ndim != 1 or len(t) < 2 or t[0] != 0 or not np.isfinite(t).all()
+            or np.any(np.diff(t) <= 0)):
+        raise ValueError("times_s must start at zero and increase strictly")
+    base = _array(base_m_s2, (len(t), 3), "base_m_s2")
+    n = len(structure["nodes_m"])
+    ids = _indices(observe, n, "observe")
+    if not len(ids) or len(np.unique(ids)) != len(ids):
+        raise ValueError("observe requires unique node indices")
+    free, k, m, mass, total = _sparse_system(**structure)
+    _sparse.factor(k, "check fixed DOFs, rigid motion and mesh conditioning")
+    c = a*m + b*k
+    influence = -(mass @ np.tile(np.eye(3), (n, 1)))[free]
+    force = influence @ base[0]
+    u = np.zeros(len(free))
+    v = np.zeros_like(u)
+    acc = _sparse.factor(m, "check mass conditioning")(force)
+    scratch = np.zeros(3*n)
+
+    def sample(field):
+        scratch[free] = field
+        return scratch.reshape(n, 3)[ids]
+
+    out = {key: [] for key in ("relative_m", "relative_velocity_m_s", "absolute_accel_m_s2",
+                               "relative_kinetic_J", "strain_J", "work_J", "dissipated_J",
+                               "imbalance_J", "max_residual_N")}
+    work = dissipation = 0.
+    last = None
+    factorizations = 0
+    for i, excitation in enumerate(base):
+        if i:
+            dt = t[i] - t[i-1]
+            if dt != last:
+                step = _sparse.factor(m + .5*dt*c + .25*dt**2*k, "check dynamic conditioning")
+                last = dt
+                factorizations += 1
+            trial_v = v + .5*dt*acc
+            trial_u = u + dt*v + .25*dt**2*acc
+            new_force = influence @ excitation
+            acc = step(new_force - c @ trial_v - k @ trial_u)
+            new_v = trial_v + .5*dt*acc
+            mean_v = .5*(v + new_v)
+            work += .5*dt*(force + new_force) @ mean_v
+            dissipation += dt*mean_v @ (c @ mean_v)
+            u += dt*mean_v
+            v, force = new_v, new_force
+        ku = k @ u
+        kinetic = .5*v @ (m @ v)
+        strain = .5*u @ ku
+        residual = np.max(np.abs(m @ acc + c @ v + ku - force))
+        if not np.isfinite([kinetic, strain, residual, work, dissipation]).all():
+            raise ValueError("nonfinite dynamic state, check load and time scales")
+        out["relative_m"].append(sample(u).tolist())
+        out["relative_velocity_m_s"].append(sample(v).tolist())
+        out["absolute_accel_m_s2"].append((sample(acc) + excitation).tolist())
+        out["relative_kinetic_J"].append(float(kinetic))
+        out["strain_J"].append(float(strain))
+        out["max_residual_N"].append(float(residual))
+        out["work_J"].append(float(work))
+        out["dissipated_J"].append(float(dissipation))
+        out["imbalance_J"].append(float(work - dissipation - kinetic - strain))
+    return dict(frame=structure["frame"], source=source, mass_kg=total,
+                mass_per_s=float(a), stiffness_s=float(b), observe=ids.tolist(),
+                times_s=t.tolist(), base_m_s2=base.tolist(), free_dofs=len(free),
+                step_factorizations=factorizations, integrator="newmark_average_acceleration", **out)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("study", type=Path)
@@ -187,7 +257,7 @@ def main():
         data = json.loads(args.study.read_text(encoding="utf8"))
         run = history if "times_s" in data else sweep
         if "observe" in data:
-            run = sparse_sweep
+            run = sparse_history if "times_s" in data else sparse_sweep
         print(json.dumps(run(**data), allow_nan=False))
     except (ValueError, TypeError, KeyError, IndexError, ArithmeticError,
             RuntimeError, OSError, AttributeError, np.linalg.LinAlgError) as exc:
