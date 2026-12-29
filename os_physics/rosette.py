@@ -2,7 +2,8 @@
 import numpy as np
 
 
-def solve(frame, source, axes, directions, readings, covariance, radius_sigma):
+def solve(frame, source, axes, directions, readings, covariance, radius_sigma,
+          angle_covariance_rad2=None):
     """Recover [e11, e22, gamma12] in two prescribed orthonormal frame directions."""
     basis = np.asarray(axes,float)
     grid = np.asarray(directions,float)
@@ -28,6 +29,15 @@ def solve(frame, source, axes, directions, readings, covariance, radius_sigma):
         lower = np.linalg.cholesky(noise)
     except np.linalg.LinAlgError as exc:
         raise ValueError("need positive definite strain covariance") from exc
+    if angle_covariance_rad2 is not None:
+        angles = np.asarray(angle_covariance_rad2, float)
+        if (angles.shape != (n,n) or not np.isfinite(angles).all()
+                or not np.allclose(angles,angles.T,atol=0,rtol=1e-12)):
+            raise ValueError("need symmetric n by n angle covariance")
+        values, vectors = np.linalg.eigh(angles)
+        if values[0] < -n*np.finfo(float).eps*max(abs(values)):
+            raise ValueError("need positive semidefinite angle covariance")
+        factor = vectors * np.sqrt(np.maximum(values, 0))
     c,s = (unit @ basis.T).T
     design = np.column_stack((c*c,s*s,c*s))
     weighted = np.linalg.solve(lower,design)
@@ -44,6 +54,18 @@ def solve(frame, source, axes, directions, readings, covariance, radius_sigma):
     if rank < 3:
         return result
     cov = gain @ gain.T
+    if angle_covariance_rad2 is not None:
+        # Differentiate A.T W (y - A x) = 0 at fixed readings and weights.
+        derivative = np.column_stack((-2*c*s,2*c*s,c*c-s*s))
+        wr = np.linalg.solve(lower.T,scaled)
+        influence = np.linalg.solve(lower.T,gain.T).T
+        jac = (cov @ derivative.T)*wr - influence*(derivative @ estimate)
+        propagated = jac @ factor
+        contribution = propagated @ propagated.T
+        result.update(reading_covariance=cov.tolist(),
+                      angle_jacobian_per_rad=jac.tolist(),
+                      angle_contribution=contribution.tolist())
+        cov = cov + contribution
     contrast = np.array([[1.,-1.,0.],[0.,0.,1.]])
     difference = contrast @ estimate
     radius = radius_sigma*np.sqrt(np.linalg.eigvalsh(contrast @ cov @ contrast.T)[-1])

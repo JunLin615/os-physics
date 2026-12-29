@@ -569,7 +569,7 @@ d = (ε11−ε22,γ12), a user-selected radius_sigma covariance ellipse is
 enclosed by a disk of radius R = radius_sigma × √λmax(Cov(d)). When
 |d| ≤ R, withhold the direction. Otherwise the conditional angular bound
 is asin(R/|d|)/2. This covers perturbations inside the specified ellipse.
-It assumes exact directions and does not assign a coverage probability.
+By default it assumes exact directions and does not assign a coverage probability.
 Common offsets shift both normal strains equally. In the example a 3
 microstrain shared error cancels from d. Independent 1 microstrain
 uncertainty at each grid gives R = 4.899 microstrain for radius_sigma=2,
@@ -579,7 +579,7 @@ rosette 给两个正交单位轴、面内各栅方向、同一测区无量纲读
 来源。应变向量第三项为工程剪切。白化后以奇异值分解求秩与零空间，缺秩则不报
 完整应变和主值。残差为观测减拟合，卡方使用完整协方差。三栅恰定时无独立残差
 自由度。主轴角由第一轴朝第二轴计，模 π。对上式差向量 d 按指定椭圆半径取包络圆；
-圆含原点时不报主轴，否则给椭圆内扰动的角误差界。方向视为精确，不指定置信概率。
+圆含原点时不报主轴，否则给椭圆内扰动的角误差界。默认方向视为精确，不指定置信概率。
 合成例共享偏置抵消，独立标准差各 1 微应变，两倍半径对应包络圆半径 4.899 微应变，
 最大主轴沿 y，角误差界 0.01225 rad。
 
@@ -610,3 +610,27 @@ width_m。所选共面外表面必须覆盖矩形，默认共面容差 10⁻¹�
 20×10⁻⁶/K。6 × 2 mm 的 45° 栅沿 x 单独移动 1 mm，平均温度增加 1 K。
 套用共点公式会虚报 +40 微应变剪切，反向移动则反号。空间不均时须在读数
 协方差之外独立检查贴片位置。
+
+### Rosette angle calibration · 应变花方向标定
+
+```sh
+python -c 'import json; print(json.dumps(dict(json.load(open("examples/rosette.json")),angle_covariance_rad2=[[1e-4]*3]*3)))' | os-physics - --fields principal,angle_contribution
+```
+
+Optional angle_covariance_rad2 is the positive semidefinite matrix of
+in-plane calibration errors (rad²), in grid order, independent of the
+reading noise. Positive rotations go from axis one toward axis two.
+For a full-rank fit, angle_jacobian_per_rad differentiates the fitted
+strain at fixed readings, including the residual term in the weighted
+normal equations. covariance adds angle_contribution to reading_covariance.
+The fit, rank and chi-square remain conditional on nominal directions.
+The disk now bounds only the linearized ellipse. Large rotations, a
+change of rank or a moving footprint in a gradient require re-solving.
+The shared 0.01 rad standard deviation here adds 4 microstrain shear
+standard deviation and raises the angular bound to 0.02346 rad.
+
+可选 angle_covariance_rad2 是依栅序排列的面内标定误差半正定协方差（rad²），
+与读数噪声独立，正向由第一轴朝第二轴。满秩时固定观测对拟合应变求导，包含
+冗余观测的残差项。总协方差为读数与角度两项之和。拟合、秩与卡方仍按标称方向
+计算。包络圆只覆盖一阶椭圆，转角较大、秩变化或测区在梯度场中移动时需要重算。
+本例三栅共用 0.01 rad 标准差，新增剪切标准差 4 微应变，角界升至 0.02346 rad。
