@@ -135,3 +135,37 @@ concentrations, buckling and deformation-induced flow changes.
 corrected_sections 在冷面、中面、热面依次补回自平衡应力，x_m 为单元局部
 位置。算例末端位移 +32.200、−159.620 µm，转角 −1.11118 mrad。合成单向
 计算，未计流体压力、板效应、局部集中、失稳和变形对流动的反馈。
+
+### Continuous tip check / 端部连续参照
+
+```sh
+os-physics --analysis exchanger studies/wall_strip.json --fields axial_reference/status,axial_reference/tip
+```
+
+When both options are enabled, a converged thermal reference supports
+a fully clamped inlet with arbitrary end springs, forces and fixed axes.
+Other root conditions or interior anchors give an unsupported tip
+status. Free tip extension uses the integrated wall midplane temperature.
+The mean-temperature correction integrates to zero because both wall
+ends are insulated. Free angle uses the heat balance above. For vertical
+deflection use the same angle formula with each half-wall power weighted
+by remaining span, then averaged over both sides. Integrating the fluid
+equations by parts gives these moments from the mean stream temperatures.
+Apply the exact uniform cantilever tip flexibility to this free motion
+and solve equilibrium with the end restraints. Report tip force and
+moment separately for fixed constraints and springs. Errors are the
+frame results minus this continuous model.
+
+For studies/wall_strip.json the reference displacement is
+(+32.2347, −165.3266) µm and rotation −1139.521 µrad.
+At 16 cells, vertical error is +5.7061 µm and angle error +28.346 µrad.
+At 64 cells the errors are +1.4584 µm and +7.246 µrad.
+At 16 cells changing only the vertical spring from 0 to 5000 N/m
+reduces the angle error from +53.372 to +5.296 µrad in this example.
+
+同时启用壁条与连续热参照时，支持入口全固支、末端任意弹簧、力与零位移
+约束。中间锚点或非固支根部会标记端部参照不适用。绝热端使截面均温修正
+沿长度积分为零。转角由总换热量给出，挠度另乘各段到端点的力臂，利用流体
+方程分部积分，再由悬臂柔度矩阵求末端约束力。误差为离散减连续。16→64 格
+的转角偏差由 +28.346 降至 +7.246 µrad。此例增大末端竖向弹簧刚度会减小
+转角偏差，不代表真实支承必然改善。

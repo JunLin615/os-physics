@@ -1,6 +1,7 @@
 {
   "source":"synthetic instrument cooling strip, insulated axial ends",
   "cells":16, "arrangement":"counter", "axial_conduction":true,
+  "axial_reference_tolerance":1e-7, "reference_max_nodes":3000,
   "length_m":0.3, "width_m":0.012, "thickness_m":0.003, "wall_k_W_mK":14,
   "hot_inlet_K":320, "cold_inlet_K":290,
   "hot_capacity_W_K":1, "cold_capacity_W_K":2,
