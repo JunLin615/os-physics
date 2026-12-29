@@ -112,6 +112,36 @@ def shared_bias(training_K, difference_bounds_K, sigma_K, coverage=.95):
         raise ValueError("finite paired runs and ordered bounds for at least two times required")
     if not 0 < coverage < 1 or not 0 < sigma_K < np.inf:
         raise ValueError("coverage in (0,1) and positive finite channel noise required")
+    score, bias = _fit_zero(y, bounds, sigma_K)
+    dof = y.shape[1]-1
+    cutoff = chi2.ppf(coverage, dof)
+    return dict(score=score, dof=dof, cutoff=cutoff, retained=score <= cutoff, bias_K=bias)
+
+
+def bias_prediction(training_K, difference_bounds_K, future_bounds_K, sigma_K, coverage=.95):
+    """Predict a new paired difference with a constant unknown relative zero.
+
+    One physical parameter cell. Apply retained before reading either endpoint.
+    The joint test includes the future pair, so its degrees of freedom are
+    the number of training times, one higher than the training-only test.
+    """
+    fit = shared_bias(training_K, difference_bounds_K, sigma_K, coverage)
+    future = np.asarray(future_bounds_K, float)
+    if future.shape != (2,) or not np.isfinite(future).all() or future[0] > future[1]:
+        raise ValueError("ordered finite future difference bounds required")
+    dof = fit["dof"]+1
+    cutoff = chi2.ppf(coverage, dof)
+    keep = fit["score"] <= cutoff
+    lower, upper = _project(np.asarray(training_K, float), np.asarray(difference_bounds_K, float),
+                            sigma_K, fit["bias_K"], cutoff)
+    lower, upper = lower+future[0], upper+future[1]
+    if not np.isfinite(lower).all() or not np.isfinite(upper).all():
+        raise ArithmeticError("nonfinite bias prediction")
+    return dict(lower_K=lower, upper_K=upper, retained=keep,
+                dof=dof, cutoff=cutoff)
+
+
+def _fit_zero(y, bounds, sigma_K):
     delta = y[..., 1]-y[..., 0]
     lo, hi = delta-bounds[:, 1], delta-bounds[:, 0]
     # Minimize sum of squared distances from b to [lo_i, hi_i].
@@ -138,35 +168,19 @@ def shared_bias(training_K, difference_bounds_K, sigma_K, coverage=.95):
     score = ((residual/sigma_K)**2).sum(axis=1)/2
     if not np.isfinite(score).all() or not np.isfinite(bias).all():
         raise ArithmeticError("nonfinite shared bias fit")
-    dof = y.shape[1]-1
-    cutoff = chi2.ppf(coverage, dof)
-    return dict(score=score, dof=dof, cutoff=cutoff, retained=score <= cutoff, bias_K=bias)
+    return score, bias
 
 
-def bias_prediction(training_K, difference_bounds_K, future_bounds_K, sigma_K, coverage=.95):
-    """Predict a new paired difference with a constant unknown relative zero.
-
-    One physical parameter cell. Apply retained before reading either endpoint.
-    The joint test includes the future pair, so its degrees of freedom are
-    the number of training times, one higher than the training-only test.
-    """
-    fit = shared_bias(training_K, difference_bounds_K, sigma_K, coverage)
-    future = np.asarray(future_bounds_K, float)
-    if future.shape != (2,) or not np.isfinite(future).all() or future[0] > future[1]:
-        raise ValueError("ordered finite future difference bounds required")
-    bounds = np.asarray(difference_bounds_K, float)
-    delta = np.diff(np.asarray(training_K, float), axis=-1)[..., 0]
+def _project(y, bounds, sigma_K, bias, cutoff):
+    delta = y[..., 1]-y[..., 0]
     lo, hi = delta-bounds[:, 1], delta-bounds[:, 0]
-    dof = fit["dof"]+1
-    cutoff = chi2.ppf(coverage, dof)
-    keep = fit["score"] <= cutoff
     radius = np.sqrt(2*cutoff)*sigma_K
 
-    def endpoint(direction, edge):
+    def endpoint(direction):
         # For bias b let r be its signed distances to the training intervals.
         # At the joint boundary the future residual cancels sum(r) by
         # stationarity. Squared norm + squared sum increases away from a fit.
-        inside = fit["bias_K"]
+        inside = bias
         outside = hi.max(axis=1)+radius if direction > 0 else lo.min(axis=1)-radius
         for _ in range(60):
             mid = inside*.5+outside*.5
@@ -174,9 +188,73 @@ def bias_prediction(training_K, difference_bounds_K, future_bounds_K, sigma_K, c
             valid = (np.sum(r*r, axis=1)+r.sum(axis=1)**2 <= 2*cutoff)
             inside, outside = np.where(valid, mid, inside), np.where(valid, outside, mid)
         residual = inside[:, None]-np.clip(inside[:, None], lo, hi)
-        return edge+inside+residual.sum(axis=1)
+        return inside+residual.sum(axis=1)
 
-    lower, upper = endpoint(-1, future[0]), endpoint(1, future[1])
+    lower, upper = endpoint(-1), endpoint(1)
     if not np.isfinite(lower).all() or not np.isfinite(upper).all():
         raise ArithmeticError("nonfinite bias prediction")
-    return dict(lower_K=lower, upper_K=upper, retained=keep, dof=dof, cutoff=cutoff)
+    return lower, upper
+
+
+def epoch_prediction(training_K, difference_bounds_K, epoch, future_bounds_K, future_epoch,
+                     sigma_K, *, measured_difference_K=None, coverage=.95):
+    """Predict a vector of held-out differences with one relative zero per epoch.
+
+    Each training pair (runs, times, 2) and future difference (runs, holdouts)
+    has an integer epoch label. Every requested epoch needs a training pair.
+    Physical bounds (times or holdouts, 2) belong to one parameter cell.
+    Channel errors are independent Gaussian with common SD sigma_K.
+    Use projected endpoints only for retained runs. If supplied, the entire
+    measured vector is tested jointly, not against a product of projections.
+    """
+    y = np.asarray(training_K, float)
+    bounds = np.asarray(difference_bounds_K, float)
+    future = np.asarray(future_bounds_K, float)
+    groups, targets = np.asarray(epoch), np.asarray(future_epoch)
+    if y.ndim != 3 or not y.size or y.shape[-1] != 2 or not np.isfinite(y).all():
+        raise ValueError("finite nonempty paired runs required")
+    for labels, box in ((groups, bounds), (targets, future)):
+        if (labels.ndim != 1 or not labels.size or labels.dtype.kind not in "iu"
+                or box.shape != (labels.size, 2) or not np.isfinite(box).all()
+                or (box[:, 0] > box[:, 1]).any()):
+            raise ValueError("integer epoch labels and ordered finite difference bounds required")
+    if len(groups) != y.shape[1] or not set(targets).issubset(set(groups)):
+        raise ValueError("match training epochs and include every requested epoch")
+    if not 0 < coverage < 1 or not 0 < sigma_K < np.inf:
+        raise ValueError("coverage in (0,1) and positive finite channel noise required")
+    labels = np.unique(groups)
+    dof = len(groups)+len(targets)-len(labels)
+    cutoff = chi2.ppf(coverage, dof)
+    scores, biases = zip(*(_fit_zero(y[:, groups == j], bounds[groups == j], sigma_K)
+                           for j in labels))
+    score = np.sum(scores, axis=0)
+    lower = np.empty((len(y), len(targets)))
+    upper = np.empty_like(lower)
+    joint = np.zeros(len(y))
+    if measured_difference_K is not None:
+        measured = np.asarray(measured_difference_K, float)
+        if measured.shape != lower.shape or not np.isfinite(measured).all():
+            raise ValueError("one finite held-out vector per run required")
+        pairs = np.stack((np.zeros_like(measured), measured), axis=-1)
+    for j, cost, bias in zip(labels, scores, biases):
+        train, test = groups == j, targets == j
+        if not test.any():
+            joint += cost
+            continue
+        # Unspecified future values can be chosen to give zero residual.
+        # All other epochs consume at least their training score.
+        budget = np.maximum(0., cutoff-(score-cost))
+        a, b = _project(y[:, train], bounds[train], sigma_K, bias, budget)
+        lower[:, test] = a[:, None]+future[test, 0]
+        upper[:, test] = b[:, None]+future[test, 1]
+        if measured_difference_K is not None:
+            data = np.concatenate((y[:, train], pairs[:, test]), axis=1)
+            box = np.vstack((bounds[train], future[test]))
+            joint += _fit_zero(data, box, sigma_K)[0]
+    if not all(np.isfinite(x).all() for x in (lower, upper, score, joint)):
+        raise ArithmeticError("nonfinite epoch prediction")
+    result = dict(epochs=labels, bias_K=np.column_stack(biases), score=score, dof=dof,
+                  cutoff=cutoff, retained=score <= cutoff, lower_K=lower, upper_K=upper)
+    if measured_difference_K is not None:
+        result.update(joint_score=joint, covered=joint <= cutoff)
+    return result
