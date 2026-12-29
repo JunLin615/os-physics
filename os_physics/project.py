@@ -30,11 +30,12 @@ def _environment():
 
 
 def _methods():
-    from . import (base_response, calibrate, correlate, electrothermal, ensemble,
+    from . import (base_response, calibrate, calorimetry, correlate, electrothermal, ensemble,
                    exchanger, identify, import_contact, modal_design, quality, sliding_study, window_survey)
     return {"sparse_history": base_response.sparse_history, "sparse_sweep": base_response.sparse_sweep,
                "electrothermal": electrothermal.solve,
                "exchanger": exchanger.solve,
+               "calorimetry": calorimetry.solve,
                "import_contact": import_contact.solve,
                "sliding_refinement": sliding_study.compare,
                "modal_design": modal_design.solve,

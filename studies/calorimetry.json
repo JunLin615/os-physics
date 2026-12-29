@@ -1,0 +1,18 @@
+{
+  "times_s":[0,1,2],
+  "inlet":{"source":"synthetic inlet, Celsius","csv_text":"ms,temp\n0,20\n500,20\n2000,20\n",
+           "time_column":"ms","value_column":"temp","raw_unit":"degC",
+           "seconds_per_tick":0.001,"clock_offset_s":0,"zero_raw":-273.15,"K_per_unit":1},
+  "outlet":{"source":"synthetic outlet, instrument clock ahead by one second",
+            "csv_text":"tick,K\n1,293.15\n2.5,296.15\n3,297.15\n",
+            "time_column":"tick","value_column":"K","raw_unit":"K",
+            "seconds_per_tick":1,"clock_offset_s":-1,"zero_raw":0,"K_per_unit":1},
+  "rate":{"source":"synthetic mass flow, cp=4000 J/(kg K)",
+          "csv_text":"s,mass\n0,0.25\n1,0.5\n2,0.75\n",
+          "time_column":"s","value_column":"mass","raw_unit":"g/s",
+          "seconds_per_tick":1,"clock_offset_s":0,"zero_raw":0,"W_K_per_unit":4},
+  "model":{"kind":"thermal","times_s":[0,1,2],"power_W":[6],"capacity_J_K":[2],
+           "initial_K":[293.15],"integrator":"sparse_exponential",
+           "coolant_streams":[{"source":"synthetic midpoint flow approximation","nodes":[0],
+              "inlet_K":293.15,"capacity_rate_W_K":[1.5,2.5]}]}
+}
