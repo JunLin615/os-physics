@@ -13,7 +13,44 @@ from .base_sync import _propagate
 from .base_time_bound import account_time
 
 
-def assemble(divisions):
+def footprint(bounds_m, allow_partial=False):
+    """Report the active part of a y,z sensor and reject silent clipping."""
+    if type(allow_partial) is not bool:
+        raise ValueError("allow_partial must be boolean")
+    box = np.asarray(bounds_m, float)
+    if box.shape != (4,) or not np.isfinite(box).all():
+        raise ValueError("supply y0 y1 z0 z1 in metres")
+    box = box.reshape(2, 2)
+    active = np.clip(box, 0., .1)
+    if np.any(active[:, 1] <= active[:, 0]):
+        raise ValueError("sensor must have positive overlap on both axes")
+    if not allow_partial and np.any(active != box):
+        raise ValueError("partial coverage requires explicit permission")
+    requested = float(np.prod(box[:, 1]-box[:, 0]))
+    area = float(np.prod(active[:, 1]-active[:, 0]))
+    if not np.isfinite(requested) or area <= 0:
+        raise ValueError("sensor area outside floating range")
+    return dict(requested_m=box.ravel().tolist(), active_m=active.ravel().tolist(),
+                requested_m2=requested, active_m2=area, coverage=area/requested)
+
+
+def _axis_mean(nodes, start, stop):
+    """Integrate the quadratic Lagrange trace on each intersected interval."""
+    result = np.zeros(2*len(nodes)-1)
+    for i, (a, b) in enumerate(zip(nodes, nodes[1:])):
+        left, right = max(a, start), min(b, stop)
+        if right <= left:
+            continue
+        mid = ((left-a)+(right-a))/(2*(b-a))
+        half = (right-left)/(2*(b-a))
+        # Mean of t² over [mid-half, mid+half].
+        second = mid**2+half**2/3
+        shape = np.array([1-3*mid+2*second, 4*(mid-second), 2*second-mid])
+        result[2*i:2*i+3] += (right-left)/(stop-start)*shape
+    return result
+
+
+def assemble(divisions, *, bounds_m=None, allow_partial=False):
     """Consistent mass including moving clamp columns and integrated end chord."""
     import skfem as fem
     from skfem.helpers import dot
@@ -33,7 +70,17 @@ def assemble(divisions):
     rigid = np.zeros((volume.N, 3))
     for axis, indices in enumerate(volume.split_indices()):
         rigid[indices, axis] = 1.
-    weights = fem.asm(fem.LinearForm(lambda v, w: v[2]), end)/(.1**2*.2)
+    if bounds_m is None:
+        weights = fem.asm(fem.LinearForm(lambda v, w: v[2]), end)/(.1**2*.2)
+    else:
+        y0, y1, z0, z1 = footprint(bounds_m, allow_partial)["active_m"]
+        wy, wz = _axis_mean(y, y0, y1), _axis_mean(y, z0, z1)
+        z_dofs = volume.split_indices()[2]
+        tip = z_dofs[np.isclose(volume.doflocs[0, z_dofs], .2)]
+        # Adjacent Q2 nodes on this uniform mesh are half a cell apart.
+        iy, iz = np.rint(volume.doflocs[1:, tip]/(.1/(2*divisions))).astype(int)
+        weights = np.zeros(volume.N)
+        weights[tip] = wy[iy]*wz[iz]/.2
     return (mass[free][:, free], stiffness[free][:, free], mass[free] @ rigid,
             weights[free], float(end.dx.sum()))
 
@@ -101,13 +148,18 @@ def _precise(square, projection, force, times, samples, damping, tau):
         return float(result[0]-result[1])
 
 
-def study(divisions=1, *, precision_check=False, mass_per_s=216.83874299135):
+def study(divisions=1, *, precision_check=False, mass_per_s=216.83874299135,
+          bounds_m=None, allow_partial=False):
     if not 0 <= mass_per_s < np.inf:
         raise ValueError("need finite nonnegative damping")
     _, _, times, drive, tau = support(1)
-    m, k, load, weights, area = assemble(divisions)
+    if bounds_m is None and allow_partial:
+        raise ValueError("specify a sensor for partial coverage")
+    m, k, load, weights, area = assemble(divisions, bounds_m=bounds_m, allow_partial=allow_partial)
     knots, signal = _trace(m, k, load, weights, times, drive, mass_per_s, tau)
     report = bound(knots, signal)
+    if bounds_m is not None:
+        report["sensor"] = footprint(bounds_m, allow_partial)
     square, modes = eigh(k.toarray(), m.toarray())
     projection = weights @ modes
     force = -drive @ load.T @ modes
@@ -133,6 +185,8 @@ def study(divisions=1, *, precision_check=False, mass_per_s=216.83874299135):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--divisions", type=int, default=1)
+    parser.add_argument("--bounds-m", type=float, nargs=4, metavar=("Y0", "Y1", "Z0", "Z1"))
+    parser.add_argument("--allow-partial", action="store_true")
     parser.add_argument("--precision-check", action="store_true")
     parser.add_argument("--mass-per-s", type=float, default=216.83874299135)
     print(json.dumps(study(**vars(parser.parse_args())), allow_nan=False))

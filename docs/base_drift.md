@@ -584,3 +584,45 @@ tetrahedra by 1.89341 µrad. Neither change bounds the continuum error.
 未核验组装、特征分解与时钟搜索。时间条件余量小于 2.001e−14 rad。
 Q2 从 n=2 到 3 的峰值变化 0.05514 µrad，与 768 四面体仍差 1.89341 µrad。
 两种变化均不能界定连续体误差。
+
+### Sensor coverage on the end face / 末端测区覆盖
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+for n in 1 2 3; do
+  for box in '.04 .06 .04 .06' '.075 .095 .04 .06' '.04 .06 .075 .095' '.09 .11 .04 .06'; do
+    python -m benchmarks.base_hex --divisions "$n" --precision-check --bounds-m $box --allow-partial
+  done
+done
+```
+
+Specify y₀, y₁, z₀, z₁ in metres on the undeformed x = 0.2 m end.
+The default rejects partial coverage. With explicit permission, average
+only over the intersection and report both areas in `sensor`. A completely
+missed sensor always fails. Clip each axis at every element boundary,
+integrate its quadratic basis using the first two moments, then multiply
+the axis weights. This preserves the physical footprint as the mesh changes.
+Uniform sensitivity on the active area is assumed. Each peak optimizes
+the same clock domain separately.
+
+在未变形 x = 0.2 m 端面给定 y₀、y₁、z₀、z₁，单位米。默认拒绝部分覆盖。
+显式允许后只对交集求平均，`sensor` 报告请求和有效面积。完全错开仍报错。
+按单元边界逐轴切分，用一二阶矩积分二次基函数，两轴权重相乘。
+加密时物理测区固定，假设有效区内灵敏度均匀。各峰值在相同的时钟域分别优化。
+
+Synthetic peaks in µrad for a 20 × 20 mm sensor / 20 × 20 毫米测区的合成峰值，单位微弧度
+
+| n | Center / 居中 | +35 mm y | +35 mm z | +50 mm y (50% covered / 覆盖一半) |
+|---|---:|---:|---:|---:|
+| 1 | 46.48568 | 46.74128 | 46.36778 | 46.90299 |
+| 2 | 45.87446 | 46.09666 | 45.62916 | 46.18881 |
+| 3 | 45.86321 | 46.08042 | 45.55262 | 46.15323 |
+
+At n=3, moving 35 mm toward +y raises the peak by 0.21721 µrad.
+Moving the same distance toward +z lowers it by 0.31059 µrad.
+These differences exceed the corresponding changes from n=2 to 3.
+They do not establish a spatial error bound or a sensor tolerance.
+
+n=3 时沿 +y 移动 35 毫米使峰值升高 0.21721 µrad，沿 +z 移动相同距离
+使峰值降低 0.31059 µrad。两变化都超过相应测区从 n=2 到 3 的峰值变化。
+尚不能据此界定空间误差或测区位置公差。
