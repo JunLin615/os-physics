@@ -475,3 +475,33 @@ contact integration have not been refined in this comparison.
 
 从三层到四层，Q2 仅变动 0.0071 nrad，但四层时两种方法仍差 1.082 nrad。
 20 nrad 判定及局部应力仍受网格影响。本组固定面内分辨率和力学接触积分。
+
+### Reverse only the mechanical diagonal / 仅反向力学剖分
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+for depth in 2 3; do
+    for layers in 3 4; do
+        python -m benchmarks.fixture_feedback --method P1 --plane 2 --layers 4 --mechanical-plane 2 --mechanical-layers "$layers" --depth "$depth"
+    done
+    python -m benchmarks.fixture_feedback --method P1 --plane 2 --layers 4 --mechanical-plane 2 --mechanical-layers 4 --depth "$depth" --reverse-z
+done
+```
+
+Keep the P1 heat grid at 20 × 4 × 4 and recompute cooling in each run.
+Depth 0–5 subdivides each unilateral mechanical triangle into 4^depth
+triangles. Heat integration keeps the same curved-cut rule. Reversing
+the through-thickness tetrahedral diagonal leaves the mechanical face
+triangles, pad windows, probes and heat grid unchanged. Within each
+mechanical tetrahedron the nodal temperature is interpolated on its own
+diagonal, so this changes both strain and local temperature approximation.
+Path endpoints, shear signs and reported components remain in bench axes.
+The default direction, depth two and four layers reproduce the previous
+case. A single initial field does not establish uniqueness.
+
+热网格固定为 20 × 4 × 4，每次重新计算散热反馈。深度取 0 至 5，
+每个单侧接触三角形分成 4 的深度次方个子三角形，热积分保持曲线切分规则。
+反转厚向四面体对角线时，接触面三角形、支承窗、测点和热网格保持不变。
+力学单元内部按各自剖分插值节点温度，应变和局部温度近似都会变化。
+路径端点、剪应力符号及各分量均回到台架系。默认方向四层深度二即上节
+原工况。单初态不能证明唯一性。
