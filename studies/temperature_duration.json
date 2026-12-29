@@ -1,0 +1,6 @@
+{
+  "times_s": [0, 1],
+  "threshold_K": 320,
+  "temperature_K": {"left": [318.75, 314.75], "right": [314.75, 318.75]},
+  "rates_K_s": {"right": [20, -12], "left": [12, -20]}
+}
