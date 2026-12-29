@@ -929,3 +929,40 @@ b 和 c/(2α₀) 不改变上式中任何温差对应的轴力。10 mm 立方体
 在 −25 K 自由位移上偏 −625 nm。增加 +10 K 的自由伸长测量，假定标准差
 2 nm，原第二组起点也收敛到第一解。固定 b 为 +0.004/K 后即使重拟合 c，
 χ² 仍增加 2462。合成理想约束及精确温度，无实测。
+
+## Independent temperature slope axes · 独立温变导热主轴
+
+```sh
+python benchmarks/slope_axes.py
+python benchmarks/slope_axes.py --emit rotate | os-physics --analysis identify - --fields estimates,std,holdout/1
+```
+
+For K = K₀ + S(T−T₀), supply the slope tensor in its own principal frame.
+Bind `conductivity_law/slope_W_mK2/i/principal_W_mK2/j` for signed
+principal values or bind `conductivity_law/slope_W_mK2/i/rotvec_rad/j`
+in radians. The increments in slope_scales are always positive. S can
+be indefinite while both endpoint conductivities must be positive
+definite. The angle of S is generally different from that of K(T).
+
+In a 10 mm cube, K₀ at 300 K is diagonal (10,2,4) W/(m K).
+Rotate slopes (0.06,−0.02,0) W/(m K²) by +30° about z. Then Sxx=0.04,
+Syy=0, Sxy=√3/50. Apply 1000 K/m x and y gradients with 310 K centre.
+Fit three signed powers and the uniform-heating shear from the alignment
+study. Assuming the slope shares K₀ axes gives training χ²=300 and
+predicts zero transverse power at the 285 K centre holdout. Rotating
+the slope independently recovers +30° (local standard deviation 19.76 mrad),
+expansion −10°, and +51.96 mW transverse power with 3.61 mW combined
+uncertainty. Assume 2 mW and 4 nm independent errors. Synthetic exact
+vertex temperatures, no measured samples or global uniqueness claim.
+
+导热率温变斜率 S 可自带主轴。按上述路径绑定带符号主值或旋转分量，
+slope_scales 的物理增量取正。S 可不定，温区两端的导热率仍须正定。
+S 的方向一般不等于任意温度下导热率的方向。
+
+10 mm 立方体在 300 K 的参考导热率主值为 (10,2,4)，温变斜率主值
+(0.06,−0.02,0) 绕 z 转 +30°。给定中心 310 K、沿 x 和 y 各 1000 K/m
+的两组梯度，测三个有符号功率，再加均匀加热的剪切位移。强制斜率与
+参考导热率同轴，训练 χ²=300，留出中心 285 K 时横向功率预测为零。
+独立辨识得到斜率偏转 +30°（局部标准差 19.76 mrad），膨胀偏转 −10°，
+留出横向功率 +51.96 mW，合成标准差 3.61 mW。假定独立 2 mW 及
+4 nm 标准差，顶点温度精确。合成未实测，不保证全局唯一。

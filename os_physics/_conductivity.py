@@ -2,7 +2,6 @@
 import numpy as np
 
 from ._axes import material_axes
-
 from . import _sparse
 
 
@@ -12,12 +11,16 @@ def field(values, count, label="conductivity_W_mK"):
         raise ValueError(f"need one {label} per material")
     entries = []
     for i, value in enumerate(values):
-        if isinstance(value,dict) and label == "conductivity_W_mK":
-            if set(value) - {"rotvec_rad"} != {"axes","principal_W_mK"}:
-                raise ValueError("principal conductivity needs axes and principal_W_mK")
-            axes = material_axes(value, "conductivity")
-            principal = np.asarray(value["principal_W_mK"], float)
-            if principal.shape != (3,) or not np.isfinite(principal).all() or np.any(principal <= 0):
+        if isinstance(value, dict):
+            slope = label == "slope_W_mK2"
+            key = "principal_W_mK2" if slope else "principal_W_mK"
+            if set(value) - {"rotvec_rad"} != {"axes", key}:
+                raise ValueError(f"{label} needs axes and {key}")
+            axes = material_axes(value, label)
+            principal = np.asarray(value[key], float)
+            if principal.shape != (3,) or not np.isfinite(principal).all():
+                raise ValueError(f"need three finite {key}")
+            if not slope and np.any(principal <= 0):
                 raise ValueError("need three positive principal_W_mK")
             rotated = axes.T @ (principal[:,None]*axes)
             value = .5*rotated + .5*rotated.T
