@@ -17,7 +17,7 @@ def coupon():
     return data
 
 
-def dense_coupon():
+def dense_coupon(*, nodal=False):
     """Build independent dense mechanics and free-plane heat balance from geometry."""
     mesh = coupon()["structure"]
     x = np.array(mesh["nodes_m"])
@@ -28,6 +28,8 @@ def dense_coupon():
     E, alpha, spring = 70e9, 2e-5, 5e12
     K = np.zeros((24, 24))
     G = np.zeros((6, 24))
+    conduction = np.zeros((8, 8))
+    centroid = np.zeros((6, 8))
     fraction = right[cells].mean(axis=1)
     volume = np.zeros(6)
     faces = []
@@ -35,6 +37,8 @@ def dense_coupon():
         D = np.c_[np.ones(4), x[ids]]
         v = volume[i] = abs(np.linalg.det(D))/6
         grad = np.linalg.inv(D)[1:]
+        centroid[i, ids] = .25
+        conduction[np.ix_(ids, ids)] += 10*v*(grad.T @ grad)
         G[i, ids] = grad[0]
         for a in range(3):
             for b in range(3):
@@ -45,11 +49,11 @@ def dense_coupon():
         face = ids[right[ids] == 1.]
         if len(face) == 3:
             faces.append(face)
-    projection = np.column_stack((1-fraction, fraction))
+    projection = centroid if nodal else np.column_stack((1-fraction, fraction))
     load = E*alpha*(G.T @ (volume[:, None]*projection))
 
     def mechanics(t):
-        # t contains the two independent face temperature rises.
+        # Two tied planes or eight separate nodal rises.
         u = np.zeros(24)
         for _ in range(20):
             d = u[:8]-2e-6
@@ -64,16 +68,25 @@ def dense_coupon():
             u[free] -= np.linalg.solve(tangent, residual[free])
         else:
             raise RuntimeError("contact equilibrium unresolved")
+        stress = E*(G@u-alpha*(projection@t))
+        if nodal:
+            # Integrate pressure times both basis functions before applying
+            # the spatially varying temperature difference to the bath.
+            B = np.zeros_like(conduction)
+            for face in faces:
+                B[np.ix_(face, face)] += .01*5e-5*spring*moments(d[face])[1]
+            return stress, B, float(C.sum()/spring)
         # The pressure vanishes on the moving cut, so the tangent uses
         # exactly the same positive-region mass matrix as the force.
         du = np.zeros_like(load)
         du[free] = np.linalg.solve(tangent, load[free])
         force = float((C[:8, :8]@d).sum())
         df = (C@du).sum(axis=0)
-        stress = E*(G@u-alpha*(projection@t))
         ds = E*(G@du-alpha*projection)
         return stress, ds, force, df, float(C.sum()/spring)
 
+    if nodal:
+        return mechanics, projection, volume, conduction
     return mechanics, projection, volume
 
 
