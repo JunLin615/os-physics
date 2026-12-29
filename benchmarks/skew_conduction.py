@@ -1,4 +1,4 @@
-"""Manufactured stress-free thermoelastic solution on a sheared heat spreader."""
+"""Manufactured thermoelastic solution on a sheared heat spreader."""
 import argparse
 import json
 from itertools import combinations
@@ -16,7 +16,7 @@ ALPHA = 1e-5
 A, B = 20., 30.
 
 
-def model(n, order=2):
+def model(n, order=2, restrained=False):
     mesh = solve(dict(kind="mesh", shape=[n]*3, size_m=[L]*3, frame="bench"))
     x = np.array(mesh["nodes_m"])
     x[:, 1] += SHEAR*x[:, 2]
@@ -28,6 +28,20 @@ def model(n, order=2):
     structure = dict(nodes_m=x.tolist(), tetrahedra=cells, material_ids=[0]*len(cells),
                      materials=[material], frame="bench", order=order,
                      fixed=[3*i+d for i in cold for d in range(3)])
+
+    if restrained:
+        if n < 2:
+            raise ValueError("separate the two restrained faces by at least two cells")
+        beta = 2e-5
+        lateral = -material["nu"]*beta
+        expansion = [lateral, beta, ALPHA+lateral]
+        material["principal_expansion"]["alpha_per_K"] = expansion
+        material["alpha_law"]["slope_per_K2"] = [.02*a for a in expansion]
+        # Constrain y on side rails only. Locking y on the base too would
+        # constrain some diagonal P2 edge midpoints between different planes.
+        structure["fixed"] = [3*i+d for i in cold for d in (0,2)]
+        for side in ("y-", "y+"):
+            structure["fixed"].extend(3*i+1 for i in mesh["node_sets"][side])
 
     def applied(face, inward, gradient):
         return dict(surface_flux=dict(faces=mesh["faces"][face], source="synthetic",
@@ -60,8 +74,9 @@ def exact_load_solution(s):
     E, nu = material["E_Pa"], material["nu"]
     x, stiffness, load, free, records, _ = solid._assemble(
         **dict(s, materials=[dict(E_Pa=E, nu=nu)]))
-    # Diagonal stress due to a unit imposed zz strain.
-    diagonal = E/((1+nu)*(1-2*nu))*np.array([nu,nu,1-nu])
+    # D times the free strain per kelvin of potential.
+    expansion = np.array(material["principal_expansion"]["alpha_per_K"])
+    diagonal = E/(1+nu)*(expansion + nu/(1-2*nu)*expansion.sum())
     # Five-point degree-three rule integrates quadratic eigenstrain times
     # linear P2 gradients. Build shape derivatives on the reference simplex.
     bary = np.vstack((np.full(4,.25), np.full((4,4),1/6)+np.eye(4)/3))
@@ -75,7 +90,7 @@ def exact_load_solution(s):
         xyz = x[cell]
         gradients = np.linalg.inv(np.column_stack((np.ones(4), xyz)))[1:].T
         X, _, Z = (bary @ xyz / L).T
-        strain = ALPHA*Z*(A+B*X)
+        strain = Z*(A+B*X)
         integrated = (weights*strain) @ np.broadcast_to(deriv @ gradients, (5,len(ids)//3,3)).reshape(5,-1)
         load[ids] += volume*integrated*np.tile(diagonal,len(ids)//3)
     u = np.zeros_like(load)
@@ -83,8 +98,31 @@ def exact_load_solution(s):
     return u.reshape(-1,3)[:len(x)]
 
 
-def compare(n, order=2):
-    case = model(n, order)
+def rail_audit(s, fields):
+    """Compare centroid stress and right rail force and first moments."""
+    x = np.array(s["nodes_m"])
+    force = np.array(fields["reaction_N"])[:,1]
+    if "mid_edges" in fields:
+        x = np.vstack((x, x[fields["mid_edges"]].mean(axis=1)))
+        force = np.r_[force, np.array(fields["mid_reaction_N"])[:,1]]
+    on_rail = np.isclose(x[:,1]-SHEAR*x[:,2], L, atol=1e-14, rtol=0)
+    total = force[on_rail].sum()
+    center = force[on_rail] @ x[on_rail]/total
+    material = s["materials"][0]
+    beta = material["principal_expansion"]["alpha_per_K"][1]
+    scale = -material["E_Pa"]*beta
+    target = scale*L**2*(A+B/2)/2
+    X, _, Z = (x[s["tetrahedra"]].mean(axis=1)/L).T
+    error = np.array(fields["stress_Pa"])
+    error[:,1] -= scale*Z*(A+B*X)
+    return dict(exact_N=target, force_N=float(total), residual_N=float(force.sum()),
+                center_xz_m=center[[0,2]].tolist(),
+                exact_xz_m=[L*(A/2+B/3)/(A+B/2), 2*L/3],
+                max_component_error_MPa=float(np.max(abs(error))*1e-6))
+
+
+def compare(n, order=2, restrained=False):
+    case = model(n, order, restrained)
     result = solve(case)
     s = case["structure"]
     x = np.array(s["nodes_m"])
@@ -103,6 +141,7 @@ def compare(n, order=2):
     fields = result["structure"]
     reading = slope(fields["displacement_m"])
     return dict(n=n, order=order, balance_W=result["balance_W"],
+                **({"rail": rail_audit(s, fields)} if restrained else {}),
                 max_node_error_K=float(np.max(abs(result["temperature_K"]-(300+rise)))),
                 rms_cell_flux_error_W_m2=float(np.sqrt(np.mean(np.sum((result["flux_W_m2"]-q)**2, axis=1)))),
                 max_vertex_error_nm=float(1e9*np.max(np.linalg.norm(fields["displacement_m"]-u, axis=1))),
@@ -115,10 +154,11 @@ def compare(n, order=2):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--emit", type=int)
+    parser.add_argument("--restrained", action="store_true")
     args = parser.parse_args()
     if args.emit is not None:
-        print(json.dumps(model(args.emit)))
+        print(json.dumps(model(args.emit, restrained=args.restrained)))
     else:
-        for n in (1,2,4,6):
+        for n in ((2,4,6) if args.restrained else (1,2,4,6)):
             for order in (1,2):
-                print(json.dumps(compare(n,order)))
+                print(json.dumps(compare(n,order,args.restrained)))

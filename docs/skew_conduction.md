@@ -52,3 +52,29 @@ this manufactured load and geometry only. No experimental data are used.
 相减得表中导热、温度插值、弹性离散三项。最粗一阶解虽功率平衡却反号。
 一阶单元形心最大绝对应力分量首次加密从 2.05 增至 6.03 MPa，即使斜率
 改善也须另核应力。仅为特定几何与非均匀载荷的合成误差，未实测。
+
+## Rail reactions / 侧轨反力
+
+```sh
+python benchmarks/skew_conduction.py --restrained
+python benchmarks/skew_conduction.py --restrained --emit 2 | os-physics - --fields structure/stress_Pa/0,structure/residual_N
+```
+
+Keep the same temperature and displacement target. Restrain global y on
+the two inclined Y faces, and only x,z on the base. Use at least two
+subdivisions so no quadratic edge spans both rails. Replace the expansion
+vector by (−νβ, β, α−νβ)(1+0.02d), β = 2×10⁻⁵/K. The elastic strain
+is (ν,−1,ν)βU. Hence only σyy = −EβU is nonzero, with zero divergence.
+Integrate over the x,z projection of Y = 1 to obtain −2450 N along y,
+acting through (x,z) = (4L/7, 2L/3). Count vertex and edge reactions
+for quadratic displacement. At n = 2 the first-order force is closer
+(−2442.51 vs −2466.09 N) despite worse maximum centroid stress component
+error (6.11 vs 1.88 MPa). Quadratic n = 6 gives −2452.64 N and 0.414 MPa.
+Here supports prescribe a global component, with no unilateral contact.
+
+保留原温度和位移解析场。两斜面固定全局 y，底面仅固定 x,z。至少二等分，
+避免二次元一条边横跨双轨。按上式同时改变三轴膨胀，只有 σyy = −EβU
+非零且无散度。在 Y=1 面向 x,z 投影积分，y 向反力 −2450 N，作用线过
+(4L/7, 2L/3)。二次元须计入边中点反力。n=2 时一阶总力更准，但形心最大
+应力分量误差较大（6.11 对 1.88 MPa）。二阶 n=6 时 −2452.64 N、
+0.414 MPa。此约束指定全局分量，未含单侧接触。
