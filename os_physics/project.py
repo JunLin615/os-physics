@@ -32,7 +32,7 @@ def _environment():
 def _methods():
     from .study import compare
     from . import stop_bath, stop_patch, stop_starts
-    from . import area_response, patch_motion, probe_coverage, probe_resets, tank_scale
+    from . import area_response, exposure_sampling, patch_motion, probe_coverage, probe_resets, tank_scale
     from . import (base_response, calibrate, calorimetry, correlate, electrothermal, ensemble,
                    exchanger, identify, import_contact, modal_design, quality, sliding_study, window_survey)
     return {"stop_patch": stop_patch.solve, "stop_bath": stop_bath.solve, "variants": compare, "sparse_history": base_response.sparse_history, "sparse_sweep": base_response.sparse_sweep,
@@ -41,6 +41,7 @@ def _methods():
                "probe_resets": probe_resets.solve,
                "area_history": area_response.history,
                "patch_motion": patch_motion.solve,
+               "coherent_exposure": exposure_sampling.coherent,
                "electrothermal": electrothermal.solve,
                "exchanger": exchanger.solve,
                "calorimetry": calorimetry.solve,
