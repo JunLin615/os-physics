@@ -190,7 +190,7 @@ power with wall storage. When wall_strip is present, recompute deflections,
 reactions and corrected stress extrema from instantaneous half-wall
 powers at each sample. During warm-up the two face powers generally
 differ. For an unrestrained tip use their spatially integrated **average**
-in the angle formula. Wall storage is lumped at the midplane. Face
+in the angle formula. By default wall storage is lumped at the midplane. Face
 temperatures follow algebraically. Ignore through-thickness diffusion
 delay, inertia and support dynamics. Check these approximations for fast
 changes. peak_abs_rotation_index selects the first sampled maximum in the
@@ -206,6 +206,42 @@ instead reports −1.20910 mrad at 10 s.
 冷侧、壁体各自的总热容 J/K，按格数均分。入口温度和热容流率固定，稳态
 结果仍保留。wall_intervals 核对热侧供热、冷侧取热与壁储热。若启用壁条，
 逐样点按瞬时半壁热通量恢复位移、反力与修正应力极值。启动时两面功率通常
-不同，自由端角度公式需取其平均。热容集中在中面，忽略厚度扩散时延及机械
+不同，自由端角度公式需取其平均。默认热容集中在中面，忽略厚度扩散时延及机械
 惯性。295 K 初温下 60 秒内采样转角幅值低于稳态，310 K 初温则在 6 秒采到
 −1.22035 mrad，超过稳态幅值。采样峰值不是连续最大值，合成未实测。
+
+### Wall thickness diffusion / 壁厚方向扩散
+
+```sh
+python benchmarks/strip_startup.py --emit 2 --initial 310 --layers 4 | os-physics --analysis exchanger - --fields startup/strip_history/3
+```
+
+Set startup.wall_layers (positive integer, default 1) to split the wall
+into equal finite volumes through its thickness. The startup model lists
+hot and cold stream blocks first, then wall blocks from cold to hot,
+each in +x order. Supply initial_K in this order or as one scalar.
+Divide both total wall capacity and axial conductance among layers.
+Each film is in series with one half-layer. Face temperatures come
+from instantaneous film powers. Project the piecewise linear profile
+through faces and centers by exact integration of the first two strain
+moments. Stress extrema include all layer centers and both faces.
+The separate steady calculation and continuous control keep their
+single-midplane assumption. Axial conduction can therefore change
+the long-time difference between startup and steady solutions.
+
+For the 310 K start above, replace startup.times_s by
+[0,0.02,0.1,0.5,1,4,5,6,7,8,10] and compare sampled rotations (µrad).
+
+|Layers 层数|20 ms|100 ms|1 s|6 s|
+|---:|---:|---:|---:|---:|
+|1|−20.360|−99.549|−705.390|−1220.347|
+|2|−7.069|−42.431|−592.495|−1221.412|
+|4|−2.590|−25.182|−579.963|−1221.780|
+|8|−1.356|−20.827|−577.887|−1221.871|
+
+startup.wall_layers 将均质壁沿厚度等分。初温数组先两股流体，后按冷到热
+排列各壁层，每块均沿 +x 排列。壁热容和轴向热导按层数均分，膜热阻串联
+半层热阻。通过表面和层心分段线性插值，精确积分温度零阶和一阶矩，应力
+极值包含各层心。稳态与连续参照仍为单中面近似，有轴向导热时长时极限可
+不同。上表可见六秒时过冲判断保持，但 20 ms 的早期读数对壁厚分层敏感，
+八层也未证明收敛。合成且准静态，快速机械响应需另核。
