@@ -345,3 +345,33 @@ a partial patch against production stress and clipped heat integration.
 求解状态可能随环境变化，不能排除暖解，空间收敛仍未确定。时间积分
 沿用相同空间模型。测试以杆与挡块串联柔度核对均温压缩，另用生产
 算子对照部分接触下的应力和裁剪热流。
+
+### Same initial heat, different capacity / 同初始显热与不同热容矩阵
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_capacity --divisions 1 2 3
+```
+
+Transfer the same partial root and keep the contact, reversible work
+and DOP853 integration unchanged. Replace only the diagonal sensible
+heat capacity with the consistent P1 matrix. Element entries are
+10⁶ V (1+δᵢⱼ)/20 J/K for volume V in m³. Row sums agree, giving
+12.41285349 J relative to 300 K on all meshes. The independent integral
+of (x/L)² checks the quadratic form. Cumulative inward heat minus sensible
+change is reported as inferred reversible work, without a separate work
+integration.
+
+| Nodes / 节点 | Final area, lumped / 集中末面积 mm² | Consistent / 一致末面积 mm² | Cumulative heat, lumped / 集中累计入热 J | Consistent / 一致累计入热 J |
+|---|---:|---:|---:|---:|
+| 8 | 25.211 | 55.101 | −2.67313 | −2.22792 |
+| 27 | 56.872 | 74.873 | −2.25572 | −2.11520 |
+| 64 | 78.109 | 87.470 | −2.14099 | −2.04117 |
+
+The gap narrows but neither sequence demonstrates spatial convergence.
+The coarse initial root itself still uses lumped capacity.
+
+传递同一部分接触初态，仅将显热项的集中热容替换为上式一致矩阵。
+保持接触、可逆功和积分方法相同。矩阵行和相同，各网格相对 300 K 的
+显热均为 12.41285349 J。用 (x/L)² 的独立体积分核对二次型。累计入热
+减显热变化给出反推的可逆功，未单独积分该功。两列面积差缩小，尚未
+证明空间收敛。初始粗格隐式根仍用集中热容。
