@@ -529,8 +529,9 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             storage = _capacity.Law(x, cells, structure["material_ids"], capacity_J_m3K, **capacity_law)
             storage.check(T)
         if stop_feedback is not None:
-            from ._stop_feedback import Feedback
-            feedback = Feedback(structure,reference_K,x,patch,len(times)-1,**stop_feedback)
+            from ._stop_feedback import Feedback, LocalFeedback
+            method = LocalFeedback if "slope_W_m2K_Pa" in stop_feedback else Feedback
+            feedback = method(structure,reference_K,x,patch,len(times)-1,**stop_feedback)
         temperatures = [T.tolist()]
         audit = []
         last_dt = None
@@ -605,6 +606,10 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             cap = storage.at(T)
         history = dict(times_s=times.tolist(), history_K=temperatures, intervals=audit,
                        capacity_J_K=cap.tolist(), power_scale=scale.tolist())
+        if feedback and isinstance(feedback,LocalFeedback):
+            history["stop_samples"] = dict(points_m=(feedback.L@x).tolist(),
+                                           area_weights_m2=feedback.weights.tolist(),
+                                           stop=feedback.index,frame=structure["frame"])
     if not np.isfinite(T).all() or np.any(T <= 0):
         raise ValueError("nonphysical solution, inspect mesh and temperature limits")
     def heat_flux(temp):

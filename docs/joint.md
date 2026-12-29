@@ -225,3 +225,34 @@ the full face gives 1.25 W.
 编号升序应用细分六点规则。不可跨网格复用。热浴温度读数按热导加权，锚点
 按面积加权。合成倾斜试件半面受压，总热导同为 0.25 W/K，按局部压力得
 2.08333 W，均匀分布仅 1.25 W。
+
+### Local transient feedback / 局部瞬态反馈
+
+```sh
+python benchmarks/local_pulse.py | os-physics - --fields fields/intervals/0/stop_feedback/heat_J,fields/intervals/1/stop_feedback/heat_J
+```
+
+Use the transient stop_feedback object with slope_W_m2K_Pa in place
+of the total-force slope and omit the force bracket. Local iteration
+settings match stop_patch. Each step starts at the previous converged
+pressure, or initial_Pa for the first step. Inspect trace_Pa for local
+convergence. The applied coefficient uses the trial pressure, which
+differs from the returned pressure by at most tolerance_Pa. The fields
+stop_samples give reference coordinates and integration areas for
+pressure_Pa and sample_heat_J at each step. Positive heat leaves the
+body. All thermal boundary rules for the linear transient solver above
+still apply. This iteration can fail or select a branch under positive
+feedback. Test sensitivity to initial pressure and step size.
+
+With the same 625 N load and 305 K face average, reversing a 10 K
+gradient changes one-second heat loss from 2.0833 J to 0.4167 J.
+All temperatures are prescribed in this synthetic check. A free-end
+test also recovers the uniform coefficient pulse for constant pressure
+across the patch.
+
+瞬态反馈改用每帕斜率，省略合力区间，迭代选项与局部稳态相同。首步用给定
+初压，随后由上一步压强启动。检查逐步残差、时间步与初值依赖。热场采用
+试算压强，和返回值之差受压强容差限制。stop_samples 提供积分点坐标系、
+原坐标及面积，用于核对点压强和逐点散热。固定 625 N 和面平均 305 K 时，
+反转 10 K 温度梯度使一秒取热由 2.0833 J 降至 0.4167 J。此例温度均给定，
+另有自由端均压对照。限线性热网，正反馈下可能不收敛或落入不同分支。
