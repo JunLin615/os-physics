@@ -10,7 +10,7 @@ from ._tank_wall import _history
 
 
 def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,holdout,
-          drift_shape,bounds,inventory_kg=None,rtol=1e-8):
+          drift_shape,bounds,inventory_kg=None,rtol=1e-8,anchor_scenarios=None):
     """Fit observable combinations with optional exact liquid inventory and heater."""
     table = Fluid(**fluid)
     t = np.asarray(times_s,float)
@@ -41,6 +41,13 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
     heated = bool(power[:-1].any())
     if not heated and power[-1].any():
         raise ValueError("heated holdout requires heater excitation during training")
+    if anchor_scenarios is not None:
+        if not heated or inventory_kg is None:
+            raise ValueError("anchor_scenarios require both weighing and heating")
+        anchors = np.asarray(anchor_scenarios,float)
+        if (anchors.ndim!=2 or anchors.shape[1]!=3 or not np.isfinite(anchors).all()
+                or np.any(anchors<=0) or not np.isclose(anchors[:,0].sum(),1.,atol=1e-12,rtol=0)):
+            raise ValueError("provide positive probability, mass and power factors with probabilities summing to one")
     y = np.asarray([[r["wall_K"],r["probe_K"]] for r in runs],float)
     sigma = np.asarray(sigma_K,float)
     if (y.shape!=(len(runs),2,len(dt)) or sigma.shape!=(2,)
@@ -127,7 +134,32 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
     projection = scale*grad@factor
     heat["export_loss_covariance_J2"] = (projection@projection.T).tolist()
     hold["heat" if heated else "heat_over_fk"] = heat
+    if anchor_scenarios is not None:
+        k = report["cp_scale_k"]
+        nominal = np.array([f,k,sum(heat["exported_J"]),sum(heat["bath_loss_J"]),sum(heat["heater_J"])])
+        jac = np.vstack([-f*factor[0],k*(factor[6]+factor[0]),projection,np.zeros(len(names))])
+        report["anchors"] = _anchors(anchors,nominal,jac,gain,report["gain_std"])
     return report
+
+
+def _anchors(anchors,nominal,jac,gain,gain_std):
+    """Scale the conditional means and their correlated fit errors together."""
+    weights,mass,power = anchors.T
+    # A change in actual liquid inventory scales all flows. A change
+    # in deposited power scales all heat terms. Temperatures are invariant.
+    scale = np.column_stack([mass,power/mass,power,power,power])
+    rows = nominal*scale
+    mean = weights@rows
+    centered = rows-mean
+    between = (centered.T*weights)@centered
+    within = (jac@jac.T)*((scale.T*weights)@scale)
+    mass_mean = weights@mass
+    gain_var = (weights@mass**2)*np.square(gain_std)+(weights@(mass-mass_mean)**2)*gain**2
+    return dict(order=["flow_scale_f","cp_scale_k","exported_J","bath_loss_J","heater_J"],
+                scenarios=anchors.tolist(),values=rows.tolist(),mean=mean.tolist(),
+                within_covariance=within.tolist(),between_covariance=between.tolist(),
+                covariance=(within+between).tolist(),gain_mean=(mass_mean*gain).tolist(),
+                gain_std=np.sqrt(gain_var).tolist())
 
 
 if __name__=="__main__":
