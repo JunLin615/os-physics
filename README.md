@@ -46,3 +46,6 @@ Additional models / 更多模型
 [Frictional supports · 摩擦支承](docs/contact.md)
 
 [Absorption to deformation · 吸收功率到形变](docs/assembly.md)
+
+Run `python -m os_physics.study examples/monitor_post.json studies/mount.json`
+for [parameter sensitivity · 参数敏感性](docs/monitor.md#sensitivity--参数敏感性).

@@ -48,6 +48,8 @@ def solve(network, structure, sections, reference_K, near_m, far_m, datum_m,
     report = dict(bench_frame=bench_frame, thermal=heat, history=history,
                   pointing_rad=history[-1]["pointing_rad"])
     if settling_limit_rad is not None:
+        if network.get("extra_power_W") is not None:
+            raise ValueError("settling requires constant input power, omit settling_limit_rad for pulses")
         if settling_limit_rad < 0 or "times_s" not in heat:
             raise ValueError("settling requires transient times and nonnegative tolerance")
         steady = thermal.solve(**{k: v for k, v in network.items()
