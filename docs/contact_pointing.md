@@ -56,3 +56,47 @@ without validating spatial resolution, slip, thermal laws or hardware.
 脱开后灵敏度绝对值从约 6 增至 10 µrad/K，因此温差减小而角误差增大。
 首次零压出现在 8 秒后一时间步，区间只描述离散状态变化。固定网格研究
 未验证空间误差、滑移、热接触定律或样机。
+
+## Release window · 开离时间窗
+
+```sh
+python benchmarks/release_window.py
+python benchmarks/release_window.py local | os-physics - --fields history/13/time_s,history/13/pressure_Pa,history/14/time_s,history/14/pressure_Pa
+python -m unittest discover -s tests -p test_release_window.py
+```
+
+The 1 s pilot first reports zero pressure at 9 s. Allocate 16 extra steps
+uniformly, in [7,11] s around the observed transition, or in [0,8] s
+during fast cooling. Each is a fresh solve with a prescribed grid.
+Pass counts exclude the pilot. Add 87 if it is needed to select the
+window. Counts represent thermal solves, without timing or memory claims.
+
+| Grid | Steps | Passes | Computed interval (s) | First open error (s) | Interpolated error (s) | 8.25 s error (µrad) | 12 s error (µrad) |
+|---|---:|---:|---|---:|---:|---:|---:|
+| pilot | 16 | 87 | 8–9 | +.988 | +.606 | −1.380 | −1.848 |
+| uniform | 32 | 150 | 8–8.5 | +.488 | +.308 | −.806 | −.946 |
+| local | 32 | 135 | 8.4–8.6 | +.588 | +.532 | −1.379 | −1.510 |
+| early | 32 | 173 | 8–9 | +.988 | +.216 | −.500 | −.855 |
+
+Times use either the first zero pressure or linear interpolation of
+temperature across 305 K. Pressure clips at zero, losing gap information.
+At 8.25 s linearly interpolate angles. At 12 s read the endpoint directly.
+Repeating both interpolations on exact samples isolates interpolation bias
+(interpolation_only_s and interpolation_only_rad). For the local grid the
+biases are +78 µs and −0.00082 µrad. Adding propagated_rad to the latter
+gives the full off-grid error. Early cooling errors persist through the
+event. A narrower numerical bracket can miss t* entirely. Refining before
+opening improves interpolated timing but still misses the first-open
+sample by nearly 1 s. Check both the pre-event integration and the reporting
+cadence. Assumes one monotone crossing with a known thermal threshold.
+Substep reclosure, hysteresis and detector exposure are outside this test.
+
+先以 1 秒步长定位首次零压，再将 16 个额外步均摊、集中于 7 至 11 秒或
+集中于前 8 秒。各方案独立重算，若需先定位窗口，另计 87 次热求解。
+表列步数、热求解次数、计算开离区间、首次零压及温度线性插值的时间误差、
+8.25 秒角度插值误差和 12 秒端点角误差。压力截断为零后丢失间隙信息，
+故用 305 K 阈值插值。局部加密时，用精确采样值插值得到的纯插值偏差仅
++78 微秒和 −0.00082 微弧度，计算区间却未覆盖真实开离时刻。早期积分
+偏差会累积。前段加密改善插值结果，但首次零压采样仍晚近一秒。
+应分别检查开离前步长与读出频率。仅限已知阈值的单调一次开离，
+未含步内再闭合、滞回、探测器曝光或运行耗时评估。
