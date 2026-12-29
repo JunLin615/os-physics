@@ -204,3 +204,50 @@ class ModalDesign(unittest.TestCase):
         for change in (dict(max_layouts=5), dict(count=1), dict(candidates=["x", "x"])):
             with self.assertRaises(ValueError):
                 run(dict(self.data, redundancy=dict(search, **change)), "modal_design")
+
+    def test_joint_gain_independent_axial_perturbation(self):
+        from scipy.linalg import expm
+        windows = [[i*.011, i*.011+.002] for i in range(10)]
+        data = dict(self.data, ringdown=dict(windows_s=windows, damping_ratio=.01),
+                    parameter_cases=dict(trial=dict(frequency_scale=1.05, damping_ratio=.04)),
+                    omitted_ratio=.4, fit_baseline="constant")
+        rows = run(data, "modal_design")["layouts"]
+        self.assertIsNone(rows["one"]["joint_gain"])
+
+        def average(w, scale, damping):
+            a = w*np.array([[0., 1.], [-scale**2, -2*scale*damping]])
+            return np.array([np.linalg.solve(a, expm(a*t)-expm(a*s))[0]/(t-s)
+                             for s, t in windows])
+
+        shear = np.sqrt(4000)
+        nominal = average(shear, 1., .01)
+        # xz senses the sum of independent shear and axial tip motions
+        # with the same projection factor. Append one unknown intercept.
+        trial = np.column_stack((average(shear, 1.05, .04),
+                                 .4*average(np.sqrt(12000), 1.05, .04)))
+        train = np.column_stack((nominal, np.ones(len(windows))))
+        bias = np.linalg.lstsq(train, trial, rcond=None)[0][:2] - np.eye(2, 4)
+        expected = np.linalg.norm(bias, ord=2)
+        self.assertAlmostEqual(rows["tilted"]["parameter_bias"]["trial"]["joint_gain"], expected)
+        self.assertGreater(expected, rows["axes"]["joint_gain"])
+
+    def test_joint_filter_on_known_loss(self):
+        search = dict(candidates=["x", "xz", "y"], count=3, max_layouts=1, max_joint_gain=.1)
+        # x and xz do not independently span shear. Add a y component to xz.
+        self.data["channels"]["xz"]["direction"] = (np.ones(3)/np.sqrt(3)).tolist()
+        data = dict(self.data, redundancy=search)
+        with self.assertRaisesRegex(ValueError, "omitted_ratio"):
+            run(data, "modal_design")
+        data["omitted_ratio"] = .2
+        result = run(data, "modal_design")["redundancy"]
+        self.assertEqual(result["full_rank_after_any_loss"], 1)
+        self.assertEqual(result["within_joint_limit"], 0)
+        self.assertIsNone(result["best"])
+        search["max_joint_gain"] = .21
+        result = run(data, "modal_design")["redundancy"]
+        self.assertEqual(result["within_joint_limit"], 1)
+        self.assertAlmostEqual(result["best"]["lost"]["x"]["joint_gain"], .2)
+        for key in ("max_joint_gain", "omitted_ratio"):
+            (data if key == "omitted_ratio" else search)[key] = -1
+            with self.assertRaisesRegex(ValueError, key):
+                run(data, "modal_design")

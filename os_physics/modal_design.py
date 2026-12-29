@@ -138,10 +138,11 @@ def _changes(cases, ringdown, hz, time, temporal, baseline):
     return changes
 
 
-def _bias(changes, channels, time, projection, observed, estimator):
+def _bias(changes, channels, time, projection, observed, estimator, target, other, leakage, ratio):
     result = {}
     for label, (delta, weighted) in changes.items():
-        diff = observed[None, :, :, None]*weighted[:, None]
+        delta = delta[:, target]
+        diff = observed[None, :, target, None]*weighted[:, None, target]
         bias = estimator @ diff.reshape(estimator.shape[1], -1)
         peak = {}
         for i, name in enumerate(channels):
@@ -152,10 +153,16 @@ def _bias(changes, channels, time, projection, observed, estimator):
             peak[name] = float(np.linalg.norm(error, axis=1).max())
         result[label] = dict(initial_bias_gain=float(np.linalg.norm(bias, ord=2)),
                              peak_error_per_sqrt_kg=peak)
+        if ratio is not None:
+            # The same physical change affects omitted modes too.
+            change = observed[None, :, other, None]*weighted[:, None, other]
+            shifted = leakage + estimator @ change.reshape(estimator.shape[1], -1)
+            joint = np.column_stack((bias, ratio*shifted))
+            result[label]["joint_gain"] = float(np.linalg.norm(joint, ord=2))
     return result
 
 
-def _redundancy(evaluate, channels, *, candidates, count, max_layouts):
+def _redundancy(evaluate, channels, *, candidates, count, max_layouts, max_joint_gain=None):
     """Minimize worst initial-state noise before and after any one sensor loss."""
     if (not isinstance(candidates, list) or not set(candidates) <= channels.keys()
             or len(candidates) != len(set(candidates)) or type(count) is not int
@@ -164,6 +171,9 @@ def _redundancy(evaluate, channels, *, candidates, count, max_layouts):
     total = comb(len(candidates), count)
     if type(max_layouts) is not int or total > max_layouts:
         raise ValueError(f"redundancy needs max_layouts of at least {total}")
+    if max_joint_gain is not None and (
+            type(max_joint_gain) not in (int, float) or not 0 <= max_joint_gain < np.inf):
+        raise ValueError("use a finite nonnegative max_joint_gain")
     cache = {}
 
     def score(group):
@@ -174,10 +184,12 @@ def _redundancy(evaluate, channels, *, candidates, count, max_layouts):
             if row.get("parameter_bias"):
                 cache[group]["initial_bias_gain"] = {
                     label: value["initial_bias_gain"] for label, value in row["parameter_bias"].items()}
+            if "joint_gain" in row:
+                cache[group]["joint_gain"] = row["joint_gain"]
         return cache[group]
 
     best = None
-    feasible = 0
+    feasible = accepted = 0
     for group in combinations(candidates, count):
         intact = score(group)
         lost = {name: score(group[:i]+group[i+1:]) for i, name in enumerate(group)}
@@ -185,17 +197,23 @@ def _redundancy(evaluate, channels, *, candidates, count, max_layouts):
         if any(row["worst_noise_std_m_sqrt_kg"] is None for row in scores):
             continue
         feasible += 1
+        if max_joint_gain is not None and max(row["joint_gain"] for row in scores) > max_joint_gain:
+            continue
+        accepted += 1
         worst = max(row["worst_noise_std_m_sqrt_kg"] for row in scores)
         if best is None or worst < best["worst_noise_std_m_sqrt_kg"]:
             best = dict(channels=list(group), intact=intact, lost=lost,
                         worst_noise_std_m_sqrt_kg=worst)
-    return dict(layouts=total, full_rank_after_any_loss=feasible,
+    extra = {}
+    if max_joint_gain is not None:
+        extra = dict(max_joint_gain=max_joint_gain, within_joint_limit=accepted)
+    return dict(layouts=total, full_rank_after_any_loss=feasible, **extra,
                 distinct_evaluations=len(cache), best=best)
 
 
 def solve(*, model, channels, layouts, target, cluster_Hz, rank_rtol, tolerance_m,
           noise_m2, source, frame, ringdown=None, readings_m=None, sensor_logs=None,
-          window_correlation=None, fit_baseline=None, parameter_cases=None, redundancy=None):
+          window_correlation=None, fit_baseline=None, parameter_cases=None, redundancy=None, omitted_ratio=None):
     """Quantify training noise and unresolved-mode leakage without fitting observed shapes."""
     if model["kind"] != "solid_modes" or _label(frame) != model["frame"]:
         raise ValueError("use solid_modes and transform sensors to its frame")
@@ -252,7 +270,15 @@ def solve(*, model, channels, layouts, target, cluster_Hz, rank_rtol, tolerance_
         baseline = np.linalg.qr(offsets_design)
         white_time = _remove_baseline(white_time, baseline[0])
         extra["fit_baseline"] = fit_baseline
-    changes = _changes(parameter_cases, ringdown, hz[target], time[:, target], temporal, baseline)
+    if redundancy is not None and not isinstance(redundancy, dict):
+        raise ValueError("provide redundancy as a mapping")
+    if omitted_ratio is not None:
+        if type(omitted_ratio) not in (float, int) or not 0 <= omitted_ratio < np.inf:
+            raise ValueError("use a finite nonnegative omitted_ratio")
+        extra["omitted_ratio"] = omitted_ratio
+    elif redundancy is not None and redundancy.get("max_joint_gain") is not None:
+        raise ValueError("max_joint_gain requires omitted_ratio")
+    changes = _changes(parameter_cases, ringdown, hz, time, temporal, baseline)
     if changes:
         extra["parameter_cases"] = parameter_cases
     if sensor_logs is not None:
@@ -302,8 +328,14 @@ def solve(*, model, channels, layouts, target, cluster_Hz, rank_rtol, tolerance_
                 for i in range(0, leakage.shape[1], width)]
         if changes:
             row["parameter_bias"] = (_bias(changes, channels, time[:, target], projected[target],
-                                            observed[:, target], (vt.T/gains) @ u.T)
+                                            observed, (vt.T/gains) @ u.T, target, other,
+                                            leakage, omitted_ratio)
                                      if rank == columns else None)
+        if omitted_ratio is not None:
+            row["joint_gain"] = None
+            if rank == columns:
+                gains_by_case = [r["joint_gain"] for r in row.get("parameter_bias", {}).values()]
+                row["joint_gain"] = max([omitted_ratio*row["leakage_gain"], *gains_by_case])
         if reconstruct and readings_m is not None:
             row["fit"] = (_reconstruct(channels, readings_m, ids, lower, noise, time[:, target],
                                        projected[target], train, u, vt.T/gains, extra.get("sensor_logs", {}),
