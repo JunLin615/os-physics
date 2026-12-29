@@ -25,6 +25,22 @@ def rule(order, weights):
     return bary, mass/mass.sum()
 
 
+def fan_rule(order, weights):
+    """Integrate from the centroid out to each edge, resolving narrow spots."""
+    # Reuse input validation and the degree-two exact taper normalization.
+    rule(order, weights)
+    w = np.asarray(weights, float)
+    w = w/w.max()
+    x, g = np.polynomial.legendre.leggauss(order)
+    r, t = np.meshgrid((1+x)/2, (1+x)/2, indexing="ij")
+    r, t = r.ravel(), t.ravel()
+    edge = np.column_stack((1-t, t, np.zeros_like(t)))
+    sector = (1-r[:, None])/3 + r[:, None]*edge
+    bary = np.vstack([np.roll(sector, k, axis=1) for k in range(3)])
+    mass = np.tile(np.kron(g, g)*r, 3)*(bary @ w)
+    return bary, mass/mass.sum()
+
+
 def area_ratio(bary, vertices, face, motion):
     """Physical/reference area from the tangents of the displaced P2 face."""
     d = np.array([[-1., -1.], [1., 0.], [0., 1.]])
@@ -42,7 +58,9 @@ def area_ratio(bary, vertices, face, motion):
     return np.linalg.norm(displaced, axis=1)/np.linalg.norm(normal)
 
 
-def average(mass, shift, amplitude, floor=1e-12, relative_error=0.):
+def average(mass, shift, amplitude, floor=1e-12, relative_error=0., common_error=0.):
+    if not 0 <= common_error < np.inf:
+        raise ValueError("common field error must be finite and nonnegative")
     if not 0 <= relative_error < np.inf:
         raise ValueError("pointwise relative field error must be finite and nonnegative")
     if not 0 <= floor <= 1:
@@ -57,7 +75,10 @@ def average(mass, shift, amplitude, floor=1e-12, relative_error=0.):
     row["relative_modulus"] = float(abs(mean)/absolute) if absolute else 0.
     # Independent complex perturbation disks add exactly with nonnegative
     # normalized weights. The angular extrema are the two tangents.
-    radius = float(relative_error*absolute)
+    # One complex gain error multiplies the entire nominal mean.
+    row["common_radius"] = float(common_error*abs(mean))
+    row["local_radius"] = float(relative_error*absolute)
+    radius = row["local_radius"] + row["common_radius"]
     if not np.isfinite(radius):
         raise ValueError("field uncertainty outside numerical range")
     row["field_radius"] = radius
@@ -72,7 +93,7 @@ def average(mass, shift, amplitude, floor=1e-12, relative_error=0.):
 
 
 def study(archive, weights, orders, optical=None, *, waist_m=None, deformed=False, floor=1e-12,
-          relative_error=0.):
+          relative_error=0., common_error=0., fan=False):
     if waist_m is not None and not 0 < waist_m < np.inf:
         raise ValueError("expected finite positive Gaussian field radius")
     result = replay(archive, include_fields=True)
@@ -89,7 +110,7 @@ def study(archive, weights, orders, optical=None, *, waist_m=None, deformed=Fals
     motion = {k: fields["structure"][k] for k in ("displacement_m", "mid_edges", "mid_displacement_m")}
     rows = []
     for order in orders:
-        bary, mass = rule(order, weights)
+        bary, mass = (fan_rule if fan else rule)(order, weights)
         xyz = bary @ vertices
         points = xyz.tolist()
         if waist_m is not None:
@@ -113,9 +134,11 @@ def study(archive, weights, orders, optical=None, *, waist_m=None, deformed=Fals
                                          layer["thickness_nm"]*(1+t*layer["expansion_per_K"]),
                                          wavelength) for t in dt])
         row = dict(order=order, relative_weight=float(norm),
-                   **average(mass, shift, amplitude, floor, relative_error))
+                   **average(mass, shift, amplitude, floor, relative_error, common_error))
         if rows:
             row["change_r"] = float(np.linalg.norm(np.subtract(row["mean_r"], rows[-1]["mean_r"])))
+            row["change_weight"] = abs(float(norm)-rows[-1]["relative_weight"])
+            row["change_radius"] = abs(row["field_radius"]-rows[-1]["field_radius"])
         if optical is not None:
             response = optical(dict(query, points_m=points, surface=surface))
             waves = np.array([complex(*s["reference_r"]) for s in response["result"]["samples"]])
@@ -125,7 +148,7 @@ def study(archive, weights, orders, optical=None, *, waist_m=None, deformed=Fals
         rows.append(row)
     return dict(provenance=result["provenance"], archive_probe_error=check["max_complex_error"],
                 weights=weights, waist_m=waist_m, deformed=deformed, floor=floor,
-                relative_error=relative_error, rows=rows)
+                relative_error=relative_error, common_error=common_error, fan=fan, rows=rows)
 
 
 if __name__ == "__main__":
@@ -138,13 +161,15 @@ if __name__ == "__main__":
     parser.add_argument("--deformed", action="store_true")
     parser.add_argument("--floor", type=float, default=1e-12)
     parser.add_argument("--relative-error", type=float, default=0.)
+    parser.add_argument("--common-error", type=float, default=0.)
+    parser.add_argument("--fan", action="store_true")
     args = parser.parse_args()
     optical = None
     if args.live:
         from os_photonics import solve as optical
     data = study(json.loads(args.file.read_text()), args.weights, args.orders, optical,
                  waist_m=args.waist_m, deformed=args.deformed, floor=args.floor,
-                 relative_error=args.relative_error)
+                 relative_error=args.relative_error, common_error=args.common_error, fan=args.fan)
     if args.live:
         from .feedback_exchange import revision
         import os_photonics

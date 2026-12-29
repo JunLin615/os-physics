@@ -404,3 +404,22 @@ quadrature, heating and model errors unless separately accounted for.
 区间绕标称相位按圆周解释，允许跨 ±π。本例 ε 为 0.01 时半角
 0.07281 rad，取 0.14 时未解。仅为采样场确定性假设，不自动包含权重、
 积分、发热或模型误差。
+
+### Shared gain and local deviations / 共同增益与局部扰动
+
+For nominal waves fᵢ use fᵢ(1+c+eᵢ), with a single complex c and separate
+complex eᵢ bounded in modulus by the two flags below. With fixed normalized
+positive weights the exact mean disk radius is C|mean(f)| + E mean(|f|).
+The common term cancels along with the signal. This additive model excludes
+products of errors. Repeat without --fan to compare the single Duffy map
+with three centroid-to-edge sectors. Compare relative_weight, mean_r and
+field_radius across orders. Changes are empirical diagnostics only.
+
+固定归一正权重下，共同复增益偏差乘以均值模，局部偏差乘以模的均值，
+两项半径相加，不含乘积项。用同一归档分别保留及去掉 --fan，对比从重心
+向三边积分与单次三角映射。检查照明积分、复均值、误差半径随阶次的变化。
+差值仅供估计，未纳入相位界。合成算例，未实测。
+
+```sh
+python -m benchmarks.feedback_coherent ../gauge.json --orders 8 16 24 --waist-m .00013 --deformed --common-error .14 --relative-error .01 --fan
+```
