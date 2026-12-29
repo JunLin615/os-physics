@@ -227,3 +227,29 @@ os-physics --analysis paired_exposure studies/paired_exposure.json --fields cont
 | Which standards resolve two gains? / 哪些基准能辨识双表增益？ | [Segmented drift · 分段漂移](docs/calorimetry.md) · `python -m benchmarks.tank_references` |
 | Does refining contact integration settle the tilt? / 接触积分加密足以判定倾角吗？ | [Bulk refinement · 体加密](docs/fixture_choice.md) · `python -m benchmarks.fixture_refine --method Q2` |
 | Can time errors cancel? / 时间误差会抵消吗？ | [Whole contact face · 全接触面](docs/shoe_alignment.md) · `python -m benchmarks.shoe_split` |
+
+## Which errors can change a decision? / 哪些误差会改变判断？
+
+Run from the current checkout after reinstalling. All examples are synthetic.
+重新安装后从当前仓库运行，以下均为合成算例。
+
+| Question / 问题 | Reproduce / 复算 |
+|---|---|
+| Can a correct heat balance hide local error? / 总功率吻合时局部温度可信么？ | [Prescribed flux · 指定热流](docs/fixture_choice.md) · `python -m benchmarks.fixture_flux` |
+| Does temperature transfer change the tilt decision? / 温场传递会使倾角跨过门槛吗？ | [Frozen fields · 冻结温场](docs/fixture_choice.md) · `python -m benchmarks.fixture_frozen` |
+| Does an initial pressure change contact history? / 初压改变接触历程吗？ | [Restarts · 换浴重启](docs/shoe_alignment.md) · `python -m benchmarks.shoe_reseed` |
+| How often are multiple event logs compatible? / 多个事件方案能同时通过多少次？ | [Joint coverage · 联合覆盖](docs/probe_coverage.md) · `python -m benchmarks.probe_union` |
+| Does calibration transfer to a new bath? / 标定能迁移到新浴吗？ | [Blind run · 整浴留出](docs/calorimetry.md) · `python -m benchmarks.tank_blind` |
+
+Two side patches move apart by 2 nm. Their opposite weights cancel a common
+datum shift at nominal alignment. With 10 mrad axis cones and the supplied
+lever-arm tolerances, the [mean enclosure](docs/patch_motion.md) is about
+1.999846 to 2.000054 nm. This excludes measurement and sampling errors.
+
+两个侧面测区间距增加 2 nm。标称测轴下，相反权重抵消共同基准定位误差。
+按 10 mrad 测轴锥角和示例力臂公差计算，[均值范围](docs/patch_motion.md)
+约为 1.999846 至 2.000054 nm，未计测量和采样误差。
+
+```sh
+python -m benchmarks.bridge_projection | os-physics --analysis patch_array - --fields projections/opening
+```
