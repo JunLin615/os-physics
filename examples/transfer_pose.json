@@ -1,0 +1,12 @@
+{
+  "kind": "transfer",
+  "operation": "pose",
+  "source": "synthetic detector and mount",
+  "frame": "bench",
+  "points_m": [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0]],
+  "displacement_m": [[0, 0, 0.000003], [0, 0, 0.000001], [0, 0, 0.000001], [0, 0, 0.000003]],
+  "datum": {
+    "points_m": [[0, 0, 0], [1, 0, 0], [0, 1, 0]],
+    "displacement_m": [[0, 0, 0.000001], [0, 0, 0.000001], [0, 0, 0.000001]]
+  }
+}
