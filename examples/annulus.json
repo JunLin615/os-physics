@@ -1,0 +1,2 @@
+{"kind":"annulus","shape":[2,16,1],"inner_m":0.01,"outer_m":0.02,"height_m":0.005,
+ "frame":"bench","metadata":{"source":"synthetic annular spacer"}}
