@@ -960,3 +960,48 @@ Q2 减 P2 信号的系数。该系数只跟踪这一种离散差异，无法判�
 +0.0026、+0.0336 nrad。无标记时六个观测虽满秩且留出误差不到
 0.001 nrad，尺寸却越界。仅标中心及宽度时，长度标准差仍为 42.7 mm。
 宜独立标记长宽并改变时序。以上仅是局部线性模型的合成设计检验。
+
+### Holdout prediction intervals / 留出时序预测区间
+
+```sh
+OPENBLAS_NUM_THREADS=1 python benchmarks/registration_design.py --level .95 > /tmp/registration.json
+python benchmarks/coverage_check.py --draws 10000 --seed 94 < /tmp/registration.json
+OPENBLAS_NUM_THREADS=1 python benchmarks/registration_design.py --noise-nrad .01 --marker-mm .0025 | python benchmarks/coverage_check.py
+```
+
+Each full-rank solution reports prediction for the two +0.55 ms changes
+relative to nominal P2, translation then twist. Assume independent Gaussian
+errors with known standard deviations. Map whitened training errors to
+the holdout pair with gain G. Marginal mean_intervals_nrad use GGᵀ.
+For the next independent observation, next_intervals_nrad use
+V = GGᵀ + σ²I. The shared fit induces correlation. Test both changes
+jointly with the squared Mahalanobis distance and the two-dimensional
+chi-square threshold. These intervals do not account for unknown model
+bias. Discard fits outside the allowed face, even if they predict well.
+
+For fixed noiseless holdout error b the expected_joint_coverage of the
+next observation ellipse over repeated fits is the noncentral chi-square
+CDF at that threshold, with noncentrality bᵀV⁻¹b. The replay draws both
+training and future noise and refits independently, using normal equations
+for its covariance. No rejection or conditioning on estimated geometry.
+
+At 95% with all four marks, next-observation half-widths (nrad) shrink
+from (1.038, 0.508) to (0.916, 0.468) to (0.611, 0.433) across the three
+schedules. The last pair is (0.634, 0.463) with dimensions alone. The
+three-time full-marker ellipse covers 94.83% in theory and 94.57% in
+10,000 synthetic trials. Reducing both assumed standard deviations by 20
+leaves the model mismatch intact. Coverage falls to 21.81% in theory and
+21.45% in simulation. A narrower interval can miss systematic error.
+
+对 +0.55 ms 留出的平动、扭转两项，报告相对标称 P2 的变化。假定独立
+高斯噪声且标准差已知。均值边际区间只含拟合协方差 GGᵀ，下次观测另加
+读数噪声，得到 V。共享拟合会引入相关性，两项联合检验采用二维卡方
+阈值。区间未校正模型偏差，面片尺寸越界的拟合不可用于设计。给定无噪
+留出误差 b，联合椭圆的期望覆盖率按非中心参数 bᵀV⁻¹b 计算。复算脚本
+独立生成训练及未来噪声并重拟合，不按拟合后几何筛选。
+
+95% 水平下，四个标记齐全时，三种时序的下次观测区间半宽依次为
+(1.038, 0.508)、(0.916, 0.468)、(0.611, 0.433) nrad。最后一组仅标长宽
+时为 (0.634, 0.463)。三时序、标记齐全的联合覆盖率理论 94.83%，一万次
+合成重拟合为 94.57%。读数和标记标准差均降至原来的 1/20 后，模型偏差
+仍在，理论覆盖率降至 21.81%，模拟为 21.45%。这些数值并非实测覆盖率。
