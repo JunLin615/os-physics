@@ -45,3 +45,28 @@ class Sampling(unittest.TestCase):
             bad = dict(self.spec["sampling"], **{key: value})
             with self.assertRaises(ValueError):
                 solve(dict(self.case, cross_spectrum=dict(self.spec, sampling=bad)))
+
+    def test_averages_from_pairwise_covariance(self):
+        self.spec["sampling"].update(lag_samples=list(range(10)), average_counts=[1, 3, 5],
+                                     lowpass_Hz=[50., 90.])
+        data = solve(self.case)["sampling"]
+        diag = np.diagonal(data["lag_covariance_rad2"], axis1=1, axis2=2)
+        for row in data["averages"]:
+            n = row["samples"]
+            lag = np.subtract.outer(np.arange(n), np.arange(n))
+            var = diag[abs(lag)].mean(axis=(0, 1))
+            cross = diag[n+lag].mean(axis=(0, 1))
+            np.testing.assert_allclose(np.square(row["mean_rms_rad"]), var)
+            np.testing.assert_allclose(np.square(row["allan_deviation_rad"]), var-cross)
+
+    def test_synchronous_alias(self):
+        from benchmarks.angle_stability import setup
+        row = solve(setup(512.))["sampling"]["averages"][-1]
+        expected = 1.e-6*np.sinc(.00025*512)/np.sqrt(2)
+        np.testing.assert_allclose(row["mean_rms_rad"], expected)
+        np.testing.assert_allclose(row["above_nyquist_mean_rms_rad"], expected)
+        self.assertLess(row["allan_deviation_rad"][0], 1.e-19)
+        for counts in ([], [0], [-1], [True], [2.5], 1):
+            self.spec["sampling"]["average_counts"] = counts
+            with self.assertRaises(ValueError):
+                solve(self.case)

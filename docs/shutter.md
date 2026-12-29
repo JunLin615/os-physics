@@ -850,3 +850,25 @@ signed_folded_Hz 保留折叠频率正负号。按整个求积点权重划分带
 输出下把 1074–1106 Hz 折叠至 −926 至 −894 Hz。远端晚 90 µs 时未滤波、
 双路 500 Hz、500/800 Hz 的均方根分别为 41.684、17.365、26.369 µrad。
 结果只覆盖已给输入频带，不能恢复输入采样前已发生的混叠。
+
+### Block averages and stability / 分块平均与稳定性
+
+`python benchmarks/angle_stability.py --emit | os-physics - --fields sampling/averages/3`
+
+Optional sampling.average_counts lists positive integer lengths m. For folded
+frequency q in cycles/sample, weight each window's linear angular power by
+[sin(πmq)/(m sin(πq))]² (unity at q=0) for the mean of m consecutive
+readouts. For Allan variance multiply again by 2 sin²(πmq), giving half
+the expected squared difference of adjacent nonoverlapping block means.
+Duration is m/sample_rate_Hz. These are stationary ensemble predictions.
+Resolve structure narrower than the block filter on the input grid.
+A random-phase 512 Hz line sampled at 512 Hz retains 0.688 µrad RMS
+after eight samples while adjacent blocks agree to numerical precision.
+Run without --emit to compare the 500 Hz clock.
+
+sampling.average_counts 可列出正整数平均次数 m。各曝光分别返回连续 m 次
+读数平均后的角度均方根、其中超过输出奈奎斯特的部分，以及相邻不重叠
+两块均值之差的均方根除以 √2（Allan 标准差）。这是平稳集合预测，输入
+频率网格需解析分块滤波器和谱峰。合成随机相位 512 Hz 线以同频采样，
+八点平均后相邻块几乎完全一致，均值仍有 0.688 µrad 均方根误差。
+去掉 --emit 可对比改用 500 Hz 时钟的结果。
