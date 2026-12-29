@@ -366,3 +366,46 @@ rate。按联合时间网格积分各入口之和减出口，报告逐段偏差�
 两秒合计抵消，但一秒时累计差为 −50 mg。前三段恢复 1/1.05 和 1/0.95，
 末段留出偏差为舍入量级。逐段独立 10 mg 假设下，增益拟合导致合计能量
 标准差 1.23749 J。无实测。
+
+### Shared outlet samples and fluid tables / 出口共用样本与比热表
+
+```sh
+python -m benchmarks.meter_joint | os-physics --analysis calorimetry - --fields mass_balance/fit,fluid_study/adjusted_coolant,fluid_study/predicted_minus_adjusted
+PYTHONPATH=.:tests python -m unittest test_meter_joint
+```
+
+In mass_balance.fit specify sample_sigma_kg_s for independent discharge
+sample errors. Use this alone or add a separate independent interval
+component sigma_kg. Integrate linear interpolation weights to construct
+the interval covariance, including off-diagonals. Fit by generalized
+least squares. holdout_covariance_kg2 follows holdout order and includes
+samples shared between training and validation. When the training
+covariance is numerically singular, inspect singular_mass_covariance
+and use fewer intervals or more independent readings. Correlated fitting
+uses dense interval matrices.
+
+With a successful gain fit, fluid_study also reports adjusted_coolant
+and, for a model, predicted_minus_adjusted. Each table changes the
+branch energy matrix E. Average E Cov(gains) Eᵀ over the tables, then
+add the covariance of the corresponding means. This retains products
+of table and gain errors. It assumes independent fluid and discharge
+errors. The model uses prescribed flows independent of fitted gains.
+Original log results and nominal-table gain statistics remain available.
+
+At 0.04 g/s synthetic sample noise and 0.5 s spacing, consecutive
+interval masses correlate by 0.5. The held-out residual has standard
+deviation 20 mg. Including the ±2% specific heat scale gives 1.75229 J
+standard deviation for adjusted heat and 1.75046 J for model minus
+adjusted heat. The test enumerates all 32 discharge sign combinations
+and both tables, with a separate normal-equation solution.
+
+在 mass_balance.fit 中可用 sample_sigma_kg_s 给定独立出口流率样本误差，
+可单用或叠加独立区间质量误差 sigma_kg。积分线性插值权重得到区间协方差，
+按广义最小二乘辨识。留出残差协方差按留出顺序排列，计入与训练共用的
+样本。训练协方差数值奇异时须检查时间分段和独立采样数。相关拟合使用
+稠密区间矩阵。拟合成功后，fluid_study 还给出按增益修正的能量及模型
+减修正值。对各表的增益传播协方差取平均，再加条件均值间协方差，保留
+两者交互项。假定出口噪声和比热表独立，模型规定流率不依赖拟合结果。
+合成样本标准差 0.04 g/s、间隔 0.5 s，相邻区间质量相关系数 0.5，留出
+残差标准差 20 mg。加入 ±2% 比热后，修正热量与模型差值的合计标准差分别
+为 1.75229 和 1.75046 J。独立正规方程与 64 种组合交叉检验，无实测。
