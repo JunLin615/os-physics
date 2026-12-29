@@ -1,0 +1,14 @@
+{
+  "kind": "contact",
+  "metadata": {"source":"synthetic supported beam and stop", "frame":"bench"},
+  "nodes_m": [[0,0],[1,0]],
+  "elements": [
+    {"nodes":[0,1], "area_m2":0.001, "E_Pa":1e9, "I_m4":3.3333333333333335e-7, "rho_kg_m3":1000}
+  ],
+  "anchors": {
+    "base":{"point_m":[0,0], "tolerance_m":1e-6, "fixed_axes":[0,1,2]},
+    "tip":{"point_m":[1,0], "tolerance_m":1e-6, "spring":[0,1000,0], "load_N_Nm":[0,-1,0]}
+  },
+  "contacts": [{"node":"tip", "normal":[0,1], "kn_N_m":9000, "kt_N_m":1e6, "mu":0}],
+  "load_steps": [{}, {"tip":[0,2,0]}]
+}

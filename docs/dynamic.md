@@ -63,3 +63,25 @@ motions, rotating bases and nonlinear effects are outside this linear model.
 `base_m_s2` 独立给出所有支座共同的平动加速度 [ax, ay]，默认 [0,0]，也可逐点给定。
 惯性力为 −MR 乘基座加速度，R 包含约束节点的平动。模型限于线性响应，
 不含各支座独立运动或基座转动。
+
+## Moving supports / 移动支承
+
+Run `os-physics examples/dynamic_anchors.json`. Named [frame anchors](frame.md)
+follow the same translating base. `load_scale` also scales named forces and
+member prestrain loads. The resolved `anchors` identify the matched nodes.
+With relative displacement u and velocity v, `spring_N_Nm` gives the force
+on the frame −Ks(u + b v), including stiffness-proportional support damping.
+`reaction_N_Nm` gives M times absolute acceleration + C v + K u − applied
+force, with springs included in K and C. Read fixed entries as forces from
+ideal constraints, free entries as residuals. Mass damping acts on relative
+velocity throughout the structure. Harmonic fields insert `_real` and
+`_imag` before the units. In the synthetic constant-acceleration limit
+the 3 kg bar needs 3 N, split between clamp (2.25 N) and spring (0.75 N).
+
+运行 `os-physics examples/dynamic_anchors.json`。命名锚点随同一基座平动，
+输出 `anchors` 记录匹配节点。`load_scale` 同时缩放锚点载荷与预应变等效力。
+`spring_N_Nm` 为弹簧作用于框架的力，含刚度比例阻尼。
+`reaction_N_Nm` 以绝对加速度计算惯性项，以相对位移与速度计算弹性和阻尼项，
+计入弹簧后扣除外载，约束分量是理想支承反力，自由分量是平衡残差。
+谐响应在单位前区分实部和虚部。合成示例在恒加速度极限下，夹具反力 2.25 N
+与弹簧力 0.75 N 合计 3 N。

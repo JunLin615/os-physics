@@ -1,0 +1,15 @@
+{
+  "kind": "dynamic",
+  "metadata": {"source":"synthetic spring and axial oscillator", "frame":"bench"},
+  "nodes_m": [[0,0],[1,0]],
+  "elements": [
+    {"nodes":[0,1], "E_Pa":1000000, "area_m2":0.001, "I_m4":1e-7, "rho_kg_m3":3000}
+  ],
+  "anchors": {
+    "base":{"point_m":[0,0], "tolerance_m":1e-6, "fixed_axes":[0,1,2]},
+    "tip":{"point_m":[1,0], "tolerance_m":1e-6, "fixed_axes":[1,2], "spring":[1000,0,0]}
+  },
+  "frequency_Hz": [0,1.5915494309189535],
+  "stiffness_damping_s":0.01,
+  "base_m_s2":[1,0]
+}

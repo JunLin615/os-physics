@@ -56,3 +56,22 @@ pull, unloading to 1.2 N leaves 1.1 µm axial displacement. No measurements.
 未模拟冲击、面跟踪、压强分布或磨损。迭代失败表示平衡解尚未确定。
 合成算例中 10 N 预紧偏置松弛至 1 N，摩擦极限 0.5 N，拉力由 2 N 卸至 1.2 N 后轴向位移
 为 1.1 µm。未采用实测数据。
+
+## Named supports / 命名支承
+
+Run `os-physics examples/contact_anchors.json`. Use [frame anchors](frame.md)
+for constraints, springs, persistent loads and location checks. `node` and
+`other` also accept names. Coincident paired nodes still require indices.
+A load step may be a map from names to [Fx,Fy,Mz] with omitted names zero.
+Each step adds to the persistent anchor loads independently. The synthetic
+example starts with −1 N from the tip anchor, then adds +2 N to open the stop.
+`spring_N_Nm` is ground action, separate from contact forces and ideal fixed
+reactions. Free reaction entries are residuals. Output `anchors` reports
+geometry matches. Friction's `anchor_m` remains a history variable.
+
+运行 `os-physics examples/contact_anchors.json`。沿用框架锚点定义约束、弹簧、
+常驻载荷和位置检查。`node`、`other` 可填名称，重合节点仍需编号。
+载荷步可按名称指定 [Fx,Fy,Mz]，未列项为零，每步独立叠加在常驻载荷上。
+合成示例末端常驻载荷为 −1 N，第二步叠加 +2 N 使接触分离。
+`spring_N_Nm` 单列接地弹簧力，接触力与固定支承反力分别输出，自由分量为残差。
+`anchors` 记录几何匹配结果，`anchor_m` 仍表示摩擦历史变量。
