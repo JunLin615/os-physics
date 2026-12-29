@@ -552,3 +552,47 @@ and random timing jitter.
 处理通道协方差，遗漏模态也受偏差影响。1 ms 间隔、400 Hz 截止时，
 right 晚采 0.5 ms 使五通道可行数从三降至一，剩余方案避开了 right。
 只计整段固定偏移，未计漂移和随机抖动。
+
+### Clock drift and electronics / 时漂和电子噪声
+
+```sh
+python benchmarks/clock_noise.py
+python benchmarks/clock_noise.py --emit -500 4 | os-physics --analysis modal_design - --fields redundancy/best
+```
+
+For each sampled scenario, sample_drift_ppm by channel changes the actual
+time to (1 + ppm × 10⁻⁶) t + skew, relative to release. Timestamps used
+for interpolation stay fixed. Optional sample_std_m gives independent,
+zero-mean displacement noise per ADC sample after the analog filter.
+Unlisted channels default to zero drift and zero additional noise. For
+interpolation matrix W, a channel contributes σ² W Wᵀ to window covariance,
+including shared samples. Propagate at the nominal estimator weights.
+Avoid double counting this noise in noise_m2. These hypothetical errors
+do not modify imported logs or use their additional uncertainty.
+
+Set top-level state_budget_m_sqrt_kg = B with omitted_ratio to rank by
+worst initial-state RMS error. For each case sum the squares of B times
+joint_gain, noise_rms_m_sqrt_kg and adc_rms_m_sqrt_kg, then take the
+square root. Include nominal leakage with base noise. Minimize the maximum
+over scenarios, intact and all single losses after any joint gain filter.
+Without B the original worst directional noise objective remains in use.
+RMS is an expectation over additive noise, not a confidence limit.
+
+For the synthetic 1 ms, 400 Hz study with B = 1 nm √kg, the worst RMS
+goes from 0.303 to 0.369 nm √kg with −500 ppm and 4 nm sample noise
+on right. At 10 nm the optimum excludes right. The assumed drift is
+constant and the ADC noise white. No stochastic timing jitter is modeled.
+
+采样工况可按通道给 sample_drift_ppm，实际时间为 (1 + ppm × 10⁻⁶) t
+加固定偏移，时间原点为释放时刻。sample_std_m 为模拟滤波后各采样点
+独立零均值位移噪声的标准差，未列通道两项均默认零。按原时间戳插值，
+保留相邻窗口共用样点产生的协方差，权重固定。避免与 noise_m2 重复。
+不改变导入日志，也不合并日志的附加不确定度。
+
+顶层同时给 omitted_ratio 与 state_budget_m_sqrt_kg = B 时，按最坏初态
+均方根误差选型。各工况的 B 乘联合增益、基础噪声均方根和采样噪声均方根
+平方和开根，计入标称情形、完整配置和任意单路失效。未给 B 仍按原最坏
+方向噪声选择。均方根不表示置信上限。合成 1 ms、400 Hz、B 为 1 nm √kg
+时，right 加 −500 ppm 和 4 nm 采样噪声使最坏值从 0.303 升至
+0.369 nm √kg。10 nm 时最优方案避开 right。只计恒定速率误差和白噪声，
+不含随机时钟抖动。

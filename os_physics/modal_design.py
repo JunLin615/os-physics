@@ -111,35 +111,56 @@ def _reconstruct(channels, readings, ids, lower, noise, time, projection, train,
     return fit
 
 
-def _sampled_history(hz, windows, damping, samples, cutoff=None, skew=0.):
-    """Mean of the interpolated point samples on each exact exposure."""
+def _sampling_grid(windows, samples):
+    """Sparse linear interpolation weights, including shared ADC samples."""
+    from scipy.sparse import csr_matrix
     t = np.asarray(samples, float)
     if (t.ndim != 1 or len(t) < 2 or not np.isfinite(t).all() or np.any(np.diff(t) <= 0)
             or t[0] < 0 or t[0] > windows[0][0] or t[-1] < windows[-1][1]):
         raise ValueError("use increasing nonnegative sample_times_s covering all windows")
-    if t[0]+skew < 0 or not np.isfinite(t[-1]+skew):
-        raise ValueError("sample_skew_s must keep actual times finite and nonnegative")
-    beta = np.sqrt(1-damping**2)
-    pole = 2*np.pi*hz*(-damping+1j*beta)
-    averages = []
+    indices, weights, pointers = [], [], [0]
     for a, b in windows:
         first = np.searchsorted(t, a, side="right")-1
         last = np.searchsorted(t, b)
         knots = t[first:last+1]
-        actual = knots[:, None]+skew
-        values = np.exp(actual*pole)
-        if cutoff is not None:
-            # First-order analog response initialized at the release position.
-            rate = 2*np.pi*cutoff
-            values = (rate*values + pole*np.exp(-rate*actual))/(rate+pole)
         left = np.maximum(knots[:-1], a)
         right = np.minimum(knots[1:], b)
         fraction = ((left-knots[:-1])+(right-knots[:-1]))/(2*np.diff(knots))
-        mean = values[:-1] + fraction[:, None]*np.diff(values, axis=0)
-        averages.append((right-left) @ mean/(b-a))
-    integral = np.asarray(averages)
+        width = (right-left)/(b-a)
+        weights.extend(np.r_[width*(1-fraction), 0.] + np.r_[0., width*fraction])
+        indices.extend(range(first, last+1))
+        pointers.append(len(weights))
+    # Keep record endpoints for clock validation, skip unused interior samples.
+    used, remap = np.unique([*indices, 0, len(t)-1], return_inverse=True)
+    matrix = csr_matrix((weights, remap[:-2], pointers), shape=(len(windows), len(used)))
+    return t[used], matrix
+
+
+def _sampled_history(hz, windows, damping, samples, cutoff=None, skew=0., ppm=0., grid=None):
+    """Mean of the interpolated point samples on each exact exposure."""
+    t, matrix = grid if grid is not None else _sampling_grid(windows, samples)
+    actual = t*(1.+ppm*1.e-6)+skew
+    if actual[0] < 0 or not np.isfinite(actual).all() or np.any(np.diff(actual) <= 0):
+        raise ValueError("sample_skew_s and sample_drift_ppm must preserve increasing nonnegative times")
+    beta = np.sqrt(1-damping**2)
+    pole = 2*np.pi*hz*(-damping+1j*beta)
+    values = np.exp(actual[:, None]*pole)
+    if cutoff is not None:
+        rate = 2*np.pi*cutoff
+        values = (rate*values + pole*np.exp(-rate*actual[:, None]))/(rate+pole)
+    integral = matrix @ values
     velocity = integral.imag/beta
     return np.stack((integral.real+damping*velocity, velocity), axis=-1)
+
+
+def _sample_parameters(params, channels, key):
+    values = params.get(key, {})
+    if key in params and (
+            "sample_times_s" not in params or not isinstance(values, dict) or not values
+            or not values.keys() <= channels.keys()
+            or any(type(v) not in (int, float) or not np.isfinite(v) for v in values.values())):
+        raise ValueError(f"{key} needs finite values by known channel and sample_times_s")
+    return [values.get(name, 0.) for name in channels]
 
 
 def _changes(cases, ringdown, hz, time, temporal, baseline, channels):
@@ -150,15 +171,17 @@ def _changes(cases, ringdown, hz, time, temporal, baseline, channels):
     changes = {}
     for label, params in cases.items():
         _label(label)
-        optional = {"sample_times_s", "lowpass_Hz", "sample_skew_s"}
+        optional = {"sample_times_s", "lowpass_Hz", "sample_skew_s", "sample_drift_ppm", "sample_std_m"}
         if not isinstance(params, dict) or set(params)-optional != {"frequency_scale", "damping_ratio"}:
             raise ValueError("parameter_cases need frequency_scale and damping_ratio")
-        offsets = params.get("sample_skew_s", {})
-        if "sample_skew_s" in params and (
-                "sample_times_s" not in params or not isinstance(offsets, dict) or not offsets
-                or not offsets.keys() <= channels.keys()
-                or any(type(v) not in (int, float) or not np.isfinite(v) for v in offsets.values())):
-            raise ValueError("sample_skew_s needs finite offsets by known channel and sample_times_s")
+        offsets = _sample_parameters(params, channels, "sample_skew_s")
+        drift = _sample_parameters(params, channels, "sample_drift_ppm")
+        sigma = _sample_parameters(params, channels, "sample_std_m")
+        if min(sigma) < 0:
+            raise ValueError("sample_std_m must be nonnegative")
+        grid = None
+        if "sample_times_s" in params:
+            grid = _sampling_grid(ringdown["windows_s"], params["sample_times_s"])
         cutoff = params.get("lowpass_Hz")
         if "lowpass_Hz" in params and ("sample_times_s" not in params or
                                        type(cutoff) not in (float, int) or not 0 < cutoff < np.inf):
@@ -171,11 +194,11 @@ def _changes(cases, ringdown, hz, time, temporal, baseline, channels):
         changed[:, :, 1] /= scale
         delta = changed-time
         by_offset = {}
-        for skew in {offsets.get(name, 0.) for name in channels}:
+        for skew, ppm in set(zip(offsets, drift)):
             weighted = delta
             if "sample_times_s" in params:
                 measured = _sampled_history(hz*scale, ringdown["windows_s"], params["damping_ratio"],
-                                            params["sample_times_s"], cutoff, skew)
+                                            params["sample_times_s"], cutoff, skew, ppm, grid)
                 measured[:, :, 1] /= scale
                 weighted = measured-time
             if temporal is not None:
@@ -183,14 +206,19 @@ def _changes(cases, ringdown, hz, time, temporal, baseline, channels):
                 weighted = raw.reshape(delta.shape)
             if baseline is not None:
                 weighted = _remove_baseline(weighted, baseline[0])
-            by_offset[skew] = weighted
-        changes[label] = delta, [by_offset[offsets.get(name, 0.)] for name in channels]
+            by_offset[skew, ppm] = weighted
+        adc = None
+        if "sample_std_m" in params:
+            adc = sigma, grid[1]
+        changes[label] = delta, [by_offset[key] for key in zip(offsets, drift)], adc
     return changes
 
 
-def _bias(changes, channels, time, projection, ids, lower, estimator, target, other, leakage, ratio):
+def _bias(changes, channels, time, projection, ids, lower, estimator, target, other, leakage,
+          ratio, temporal, baseline):
+    sensitivity = None
     result = {}
-    for label, (delta, weighted) in changes.items():
+    for label, (delta, weighted, adc) in changes.items():
         delta = delta[:, target]
         # Assemble each physical channel before whitening mixes distinct clocks.
         raw = np.stack([weighted[i]*projection[:, i, None] for i in ids])
@@ -207,6 +235,21 @@ def _bias(changes, channels, time, projection, ids, lower, estimator, target, ot
             peak[name] = float(np.linalg.norm(error, axis=1).max())
         result[label] = dict(initial_bias_gain=float(np.linalg.norm(bias, ord=2)),
                              peak_error_per_sqrt_kg=peak)
+        if adc is not None:
+            if sensitivity is None:
+                # Adjoint of baseline removal, temporal and channel whitening.
+                jac = estimator.T.reshape(len(time), len(ids), -1)
+                if baseline is not None:
+                    jac = _remove_baseline(jac, baseline[0])
+                if temporal is not None:
+                    jac = solve_triangular(temporal.T, jac.reshape(len(time), -1)).reshape(jac.shape)
+                sensitivity = np.linalg.solve(lower.T, jac)
+            sigma, weights = adc
+            variance = 0.
+            for j, i in enumerate(ids):
+                if sigma[i]:
+                    variance += np.sum((sigma[i]*(weights.T @ sensitivity[:, j]))**2)
+            result[label]["adc_rms_m_sqrt_kg"] = float(np.sqrt(variance))
         if ratio is not None:
             # The same physical change affects omitted modes too.
             shifted = leakage + estimator @ change[:, :, other].reshape(estimator.shape[1], -1)
@@ -216,7 +259,7 @@ def _bias(changes, channels, time, projection, ids, lower, estimator, target, ot
 
 
 def _redundancy(evaluate, channels, *, candidates, count, max_layouts, max_joint_gain=None):
-    """Minimize worst initial-state noise before and after any one sensor loss."""
+    """Minimize worst initial-state noise or budgeted RMS across single losses."""
     if (not isinstance(candidates, list) or not set(candidates) <= channels.keys()
             or len(candidates) != len(set(candidates)) or type(count) is not int
             or not 2 <= count <= len(candidates)):
@@ -237,6 +280,8 @@ def _redundancy(evaluate, channels, *, candidates, count, max_layouts, max_joint
             if row.get("parameter_bias"):
                 cache[group]["initial_bias_gain"] = {
                     label: value["initial_bias_gain"] for label, value in row["parameter_bias"].items()}
+            if "worst_rms_m_sqrt_kg" in row:
+                cache[group]["worst_rms_m_sqrt_kg"] = row["worst_rms_m_sqrt_kg"]
             if "joint_gain" in row:
                 cache[group]["joint_gain"] = row["joint_gain"]
         return cache[group]
@@ -254,9 +299,12 @@ def _redundancy(evaluate, channels, *, candidates, count, max_layouts, max_joint
             continue
         accepted += 1
         worst = max(row["worst_noise_std_m_sqrt_kg"] for row in scores)
-        if best is None or worst < best["worst_noise_std_m_sqrt_kg"]:
+        metric = "worst_rms_m_sqrt_kg" if "worst_rms_m_sqrt_kg" in intact else "worst_noise_std_m_sqrt_kg"
+        value = max(row[metric] for row in scores)
+        if best is None or value < best[metric]:
             best = dict(channels=list(group), intact=intact, lost=lost,
                         worst_noise_std_m_sqrt_kg=worst)
+            best[metric] = value
     extra = {}
     if max_joint_gain is not None:
         extra = dict(max_joint_gain=max_joint_gain, within_joint_limit=accepted)
@@ -266,7 +314,8 @@ def _redundancy(evaluate, channels, *, candidates, count, max_layouts, max_joint
 
 def solve(*, model, channels, layouts, target, cluster_Hz, rank_rtol, tolerance_m,
           noise_m2, source, frame, ringdown=None, readings_m=None, sensor_logs=None,
-          window_correlation=None, fit_baseline=None, parameter_cases=None, redundancy=None, omitted_ratio=None):
+          window_correlation=None, fit_baseline=None, parameter_cases=None, redundancy=None,
+          omitted_ratio=None, state_budget_m_sqrt_kg=None):
     """Quantify training noise and unresolved-mode leakage without fitting observed shapes."""
     if model["kind"] != "solid_modes" or _label(frame) != model["frame"]:
         raise ValueError("use solid_modes and transform sensors to its frame")
@@ -332,6 +381,11 @@ def solve(*, model, channels, layouts, target, cluster_Hz, rank_rtol, tolerance_
     elif redundancy is not None and redundancy.get("max_joint_gain") is not None:
         raise ValueError("max_joint_gain requires omitted_ratio")
     changes = _changes(parameter_cases, ringdown, hz, time, temporal, baseline, channels)
+    budget = state_budget_m_sqrt_kg
+    if budget is not None:
+        if omitted_ratio is None or type(budget) not in (float, int) or not 0 <= budget < np.inf:
+            raise ValueError("use nonnegative finite state_budget_m_sqrt_kg with omitted_ratio")
+        extra["state_budget_m_sqrt_kg"] = budget
     if changes:
         extra["parameter_cases"] = parameter_cases
     if sensor_logs is not None:
@@ -382,13 +436,24 @@ def solve(*, model, channels, layouts, target, cluster_Hz, rank_rtol, tolerance_
         if changes:
             row["parameter_bias"] = (_bias(changes, channels, time[:, target], projected,
                                             ids, lower, (vt.T/gains) @ u.T, target, other,
-                                            leakage, omitted_ratio)
+                                            leakage, omitted_ratio, temporal, baseline)
                                      if rank == columns else None)
         if omitted_ratio is not None:
             row["joint_gain"] = None
             if rank == columns:
                 gains_by_case = [r["joint_gain"] for r in row.get("parameter_bias", {}).values()]
                 row["joint_gain"] = max([omitted_ratio*row["leakage_gain"], *gains_by_case])
+        if budget is not None:
+            row["worst_rms_m_sqrt_kg"] = None
+            if rank == columns:
+                base_noise = row["noise_rms_m_sqrt_kg"]
+                worst = np.hypot(base_noise, budget*omitted_ratio*row["leakage_gain"])
+                for scenario in row.get("parameter_bias", {}).values():
+                    rms = np.hypot(np.hypot(base_noise, scenario.get("adc_rms_m_sqrt_kg", 0.)),
+                                   budget*scenario["joint_gain"])
+                    scenario["rms_m_sqrt_kg"] = float(rms)
+                    worst = max(worst, rms)
+                row["worst_rms_m_sqrt_kg"] = float(worst)
         if reconstruct and readings_m is not None:
             row["fit"] = (_reconstruct(channels, readings_m, ids, lower, noise, time[:, target],
                                        projected[target], train, u, vt.T/gains, extra.get("sensor_logs", {}),

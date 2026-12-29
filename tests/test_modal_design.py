@@ -356,3 +356,51 @@ class ModalDesign(unittest.TestCase):
             data["parameter_cases"]["timed"]["sample_skew_s"] = spec
             with self.assertRaisesRegex(ValueError, "sample_skew_s"):
                 run(data, "modal_design")
+
+    def test_drift_and_electronics_by_direct_gls(self):
+        from scipy.linalg import expm
+        times = np.arange(9)*.013
+        windows = np.column_stack((times[:-1], times[1:]))
+        idx = np.arange(len(windows))
+        corr = .4**abs(idx[:, None]-idx)
+        params = dict(frequency_scale=1., damping_ratio=.02, sample_times_s=times.tolist(),
+                      sample_drift_ppm={"x": -700}, sample_std_m={"x": 2., "y": 3.})
+        data = dict(self.data, parameter_cases=dict(adc=params), fit_baseline="constant",
+                    ringdown=dict(windows_s=windows.tolist(), damping_ratio=.02),
+                    window_correlation=corr.tolist(), omitted_ratio=.1, state_budget_m_sqrt_kg=4.)
+        row = run(data, "modal_design")["layouts"]["axes"]
+        case = row["parameter_bias"]["adc"]
+        w = np.sqrt(4000)
+        matrix = w*np.array([[0, 1], [-1, -.04]])
+        design = np.array([np.linalg.solve(matrix, expm(matrix*b)-expm(matrix*a))[0]/(b-a)
+                           for a, b in windows])
+        train = np.column_stack((design, np.ones(len(windows))))
+        weight = np.linalg.inv(corr)
+        estimator = np.linalg.solve(train.T @ weight @ train, train.T @ weight)[:2]
+        # Unit sample impulses affect both adjacent exposures.
+        average = .5*(np.eye(9)[:-1]+np.eye(9)[1:])
+        adc_var = 20*(2**2+3**2)*np.linalg.norm(estimator @ average)**2
+        base_var = 2*20*np.trace(estimator @ corr @ estimator.T)
+        bias = max(np.linalg.norm(estimator @ average @ np.array(
+            [expm(matrix*t*rate)[0] for t in times])-np.eye(2), ord=2)
+                   for rate in (1., .9993))
+        self.assertAlmostEqual(case["adc_rms_m_sqrt_kg"]**2, adc_var)
+        self.assertAlmostEqual(case["joint_gain"], bias)
+        self.assertAlmostEqual(row["worst_rms_m_sqrt_kg"]**2, adc_var+base_var+(4*bias)**2)
+        for key, value in [("sample_std_m", -1.), ("sample_drift_ppm", -1.e6)]:
+            old = params[key]
+            params[key] = {"x": value}
+            with self.assertRaisesRegex(ValueError, key):
+                run(data, "modal_design")
+            params[key] = old
+        with self.assertRaisesRegex(ValueError, "state_budget_m_sqrt_kg"):
+            run(dict(data, omitted_ratio=None), "modal_design")
+
+    def test_adc_changes_loss_ranking(self):
+        from benchmarks.clock_noise import study
+        for noise, use in [(0., True), (10., False)]:
+            best = run(study(-500., noise), "modal_design")["redundancy"]["best"]
+            self.assertEqual("right" in best["channels"], use)
+            self.assertAlmostEqual(best["worst_rms_m_sqrt_kg"], max(
+                row["worst_rms_m_sqrt_kg"] for row in [best["intact"], *best["lost"].values()]),
+                delta=1.e-18)
