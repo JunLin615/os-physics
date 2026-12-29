@@ -92,3 +92,52 @@ def intervals(training_K, library_K, future_difference_K, sigma_K, *, reference_
                        hits=np.flatnonzero(check["hits"][i]).tolist())
         runs.append(row)
     return dict(runs=runs, dof=p["dof"], cutoff=float(p["cutoff"]))
+
+
+def shared_bias(training_K, difference_bounds_K, sigma_K, coverage=.95):
+    """Joint consistency of paired readings with one unknown relative zero.
+
+    Supply (runs, times, 2) primary/auxiliary readings and (times, 2)
+    lower/upper bounds on the physical auxiliary-minus-primary difference
+    for ONE shared parameter cell. Independent Gaussian channel noise has
+    common standard deviation sigma_K. An arbitrary common offset per pair
+    cancels. The auxiliary channel may have a further constant additive bias.
+    Returns one minimizing bias (K) and a lower bound on chi-square per run.
+    """
+    y = np.asarray(training_K, float)
+    bounds = np.asarray(difference_bounds_K, float)
+    if (y.ndim != 3 or y.shape[2] != 2 or not len(y) or y.shape[1] < 2
+            or bounds.shape != y.shape[1:] or not np.isfinite(y).all()
+            or not np.isfinite(bounds).all() or (bounds[:, 0] > bounds[:, 1]).any()):
+        raise ValueError("finite paired runs and ordered bounds for at least two times required")
+    if not 0 < coverage < 1 or not 0 < sigma_K < np.inf:
+        raise ValueError("coverage in (0,1) and positive finite channel noise required")
+    delta = y[..., 1]-y[..., 0]
+    lo, hi = delta-bounds[:, 1], delta-bounds[:, 0]
+    # Minimize sum of squared distances from b to [lo_i, hi_i].
+    # Half its derivative is linear between endpoints. Find its first
+    # nonnegative knot and interpolate from the preceding knot.
+    knots = np.sort(np.concatenate((lo, hi), axis=1), axis=1)
+    left = np.zeros(len(y), dtype=int)
+    right = np.full(len(y), knots.shape[1]-1)
+    row = np.arange(len(y))
+
+    def slope(index):
+        b = knots[row, index, None]
+        return (b-np.clip(b, lo, hi)).sum(axis=1)
+
+    while (right-left > 1).any():
+        mid = (left+right)//2
+        negative = slope(mid) < 0
+        left = np.where(negative, mid, left)
+        right = np.where(negative, right, mid)
+    a, b = slope(left), slope(right)
+    fraction = np.divide(-a, b-a, out=np.zeros_like(a), where=b > a)
+    bias = knots[row, left]*(1-fraction)+knots[row, right]*fraction
+    residual = bias[:, None]-np.clip(bias[:, None], lo, hi)
+    score = ((residual/sigma_K)**2).sum(axis=1)/2
+    if not np.isfinite(score).all() or not np.isfinite(bias).all():
+        raise ArithmeticError("nonfinite shared bias fit")
+    dof = y.shape[1]-1
+    cutoff = chi2.ppf(coverage, dof)
+    return dict(score=score, dof=dof, cutoff=cutoff, retained=score <= cutoff, bias_K=bias)
