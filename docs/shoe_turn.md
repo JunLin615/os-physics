@@ -387,3 +387,64 @@ It does not establish a unique transition or bounds on the continuum model.
 上支 27 次中有 10 次从初始超温降到入暖浴时低于阈值，出暖浴时
 又超过阈值。其余两支的三个初始样本均未见该现象。同号之间、
 失败或符号未决样本附近仍可能漏检，未证明唯一性或连续体误差界。
+
+### Does a finer mesh still show the return? / 加密后还会再次超温吗？
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.shoe_pulse_mesh --divisions 2 3
+for n in 2 3; do python -m benchmarks.shoe_reentry --divisions "$n"; done
+```
+
+Use one implicit 5 s warm step and half-consistent capacity on all
+meshes. Restart with 290, 320 and 290 K for 960 µs each. In each
+branch, `native` uses a root solved on the current mesh. The separate
+`transferred` control prescribes the coarse P1 temperature field on
+that mesh without solving the warm step again. Check `substitution_J`
+before interpreting a restart as a step solution. It measures the maximum
+absolute nodal energy residual in a separate assembly. The geometric
+area above bath temperature on the shoe face ignores contact status.
+
+`maxima_K` gives the nodal maximum initially and after each completed
+hold. A hot, cold, hot sequence at the first three entries witnesses a
+return. A zero upper duration on the dense interpolants excludes hot time
+only under the stated coefficient assumption. Missing roots remain
+unresolved. Opposite signs at the pulse edges alone cannot count all
+crossings. The second command varies the centre delay on native fields.
+
+各网格都用半一致热容和 5 秒隐式暖步，此后按 290、320、290 K
+各保持 960 微秒。各支 native 在本网格求根，transferred 对照直接
+指定粗网格 P1 温场，不重新求暖步。查看 substitution_J 所列独立组装
+的节点能量残差绝对值最大值，判断能否当作暖步解。鞋面高于浴温的
+几何面积不区分接触状态。
+
+maxima_K 依次列出初始和各完成段末的节点最高温。前三个值相对阈值
+依次为高、低、高时可见再次超温。超温时长上限为零仅在稠密插值和
+系数余量假设下排除超温。未找到根时保留未决。单靠两端符号不能统计
+全部穿越。第二条命令在本网格求得的初态上改变暖浴中心延迟。
+
+| Nodes 节点 | Initial peak, native lower / upper 本网格下支、上支初始最高温 K | Transferred upper hot time, first hold 传入上支首段超温 µs | Transferred upper residual 传入上支残差 J |
+|---:|---:|---:|---:|
+| 8 | 317.093264 / 320.360567 | 954.060 (native 本网格) | <1e−9 (native 本网格) |
+| 27 | 319.834652 / 319.518621 | 469.749 | 1.778006 |
+| 64 | 318.949363 / 319.098634 | 328.609 | 1.997932 |
+
+Both warm roots were found on both finer meshes. The 27-node lower
+branch peaks higher than the upper branch because the labels refer to
+one corner. All native nodal maxima at both warm edges stay below 320 K
+at delays −20, 0 and +20 µs on these meshes. At nominal delay the entire
+warm pulse has zero upper hot duration on both finer meshes, even when
+prescribing the same coarse upper field (initial hot area 2.78616 mm²).
+The transferred warm fields fail the fine warm-step balance. Only the
+coarse upper case witnesses a return. For both warm branches the
+trailing cold hold on the finer meshes retains about 1.08e−19 s of
+unresolved duration from a narrow final step. The warm-pulse status
+does not discard this ambiguity. No convergence or reachability follows.
+
+两档细网格均找到两条暖支。分支按指定角点分类，27 节点下支的最高温
+反而高于上支。中心延迟 −20、0、+20 微秒时，两档细网格本网格初态
+在暖浴两端的节点最高温均低于 320 K。标称时间下，即使指定相同粗网格
+上支温场（初始超温面积 2.78616 平方毫米），两档细网格的整个暖浴段
+超温时长上限也为零。传入的暖支温场不满足细网格暖步平衡。只有粗网格
+上支见到再次超温。两档细网格暖支末段冷浴仍有约 1.08e−19 秒的窄步
+未决，单列暖浴段状态时仍保留这项余量。未证明收敛或初态可达。
