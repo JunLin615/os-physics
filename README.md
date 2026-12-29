@@ -192,3 +192,13 @@ Run from a checkout after installation. These are synthetic controls.
 | Which probe fits predict a new reading? / 哪些探头拟合覆盖新读数？ | [Shared bias · 同步共偏](docs/probe_coverage.md) · `python -m benchmarks.probe_intervals \| os-physics --analysis probe_intervals -` |
 | What fixes the heat scale? / 怎样确定绝对热量？ | [Weighing and heating · 称重与加热](docs/calorimetry.md#weighing-and-known-heat--称重与已知热输入) · `python -m benchmarks.tank_scale --anchors \| os-physics --analysis tank_scale - --fields anchors/mean` |
 | Does a short pulse need more modes? / 短脉冲是否需要更多模态？ | [Full coordinates · 全自由度](docs/solid_modes.md#full-coordinate-pulse-check--全自由度脉冲对照) · `OPENBLAS_NUM_THREADS=1 python -m benchmarks.registration_band` |
+
+## Compare instrument readings across experiments / 跨工况比较仪器读数
+
+| Synthetic study / 合成算例 | Reproduce / 复算 |
+|---|---|
+| Reinstall a support / 重装支承 | [Independent offsets · 独立零位](docs/identify.md#moving-a-pad-can-change-its-zeros--转向重装后的零位) · `python -m benchmarks.pad_reseat` |
+| Inspect missed contact / 检查漏检 | [Grazing · 近切点](docs/shoe_grazing.md) · [Matched histories · 对齐历程](docs/shoe_alignment.md) · [Rejected steps · 拒绝步](docs/shoe_rejections.md) |
+| Compare reset candidates / 比较校零候选 | [Joint predictions · 联合预测](docs/probe_coverage.md) · `os-physics --analysis probe_resets studies/probe_resets.json --fields covered_pairs` |
+| Separate deposition paths / 区分加热去向 | [Wall meter · 壁面功率计](docs/calorimetry.md) · `python -m benchmarks.tank_wall_meter` |
+| Check cancellation / 检查曝光相消 | [Weighted sensor · 加权测区](docs/registration_absolute.md) · `os-physics --analysis area_history studies/area_history.json --fields sensors` |

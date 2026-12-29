@@ -311,3 +311,38 @@ Repeating the fine solid fit at 64 steps changes the joint transfer
 maximum by 2.73×10⁻⁷ nrad and selects the same corner. This compares
 two step counts only. 细网格实体刚度阻尼改用 64 步重拟合，仍选同一角，
 联合留出迁移误差最大值变化 2.73×10⁻⁷ nrad，仅比较两档步数。
+
+### Integrate recorded surface motion / 从表面位移时程计算曝光读数
+
+```sh
+os-physics --analysis area_history studies/area_history.json --fields sensors
+```
+
+Use a fixed Cartesian frame with x and y along the grid and signed +z
+motion in metres. Supply increasing times_s, x_edges_m and y_edges_m.
+Index displacement_m by time, y, x. Order 1 uses grid intersections.
+Order 2 interleaves midpoints on **both** axes, including cell centers.
+Each sensor gives bounds_m (xmin, xmax, ymin, ymax), optional four
+nonnegative corners in increasing x within each y row and window_s
+inside the record. Gains normalize to unit sum. No extrapolation or
+automatic rigid motion removal. Use the same physical datum throughout.
+
+Each instantaneous reading integrates the Q1 or Q2 field over clipped
+cells with bilinear sensitivity. Integrating the linear interpolation
+of this scalar signal gives its mean and standard deviation in each
+rectangular exposure. The latter measures temporal variation of the
+area average, excluding spatial variation inside the footprint.
+The first synthetic gate has zero mean but √3 nm standard deviation.
+The second changes gain and timing and gives 7/3 nm mean. Faster
+unresolved motion between samples can alter both quantities.
+
+在固定直角坐标系中按时间、y、x 顺序给出沿 +z 的有符号位移（m）。
+时间（s）和两轴单元边界（m）递增。一阶取网格交点，二阶在两轴
+均插入中点，含单元中心。每个测区给出 x 下上界、y 下上界，记录内的
+曝光起止时刻和可选四角非负灵敏度（每行 x 递增，随后 y 递增）。
+权重和归一。不外推或自动扣除刚体运动，请保持同一物理基准。
+
+双线性响应与分片双一次或双二次场逐格积分，所得面积平均读数按时间
+线性插值，再求矩形曝光内均值及时间标准差。后者不含测区内部空间变化。
+合成首窗均值为零，但时间标准差为 √3 nm。改变响应和时窗后第二窗均值
+7/3 nm。采样间未分辨的快速运动可改变两者。
