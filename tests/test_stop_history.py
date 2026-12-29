@@ -60,3 +60,22 @@ class History(unittest.TestCase):
         r = compare(case, [0., 15e6], dict(depth=0, spread_K=100., spread_N=1e9), 1, node)
         self.assertEqual(r["levels"][0]["attempts"][0]["reason"], "contact_disagreement")
         self.assertEqual(r["changes"][0]["events"]["status"], "incomplete")
+
+    def test_limits_stop_or_exhaust(self):
+        case, node = coupon()
+        r = compare(case, [0., 1e6], self.settings, 3, node,
+                    dict(temperature_K=.5, pressure_Pa=1e6, event_s=.1))
+        self.assertTrue(r["within_changes"])
+        self.assertEqual(len(r["levels"]), 3)
+        self.assertCountEqual(r["changes"][0]["unmet"], ["temperature_K", "event_s"])
+        r = compare(model(2, 0.), [0., 15e6], self.settings, 1, limits=dict(heat_J=0.))
+        self.assertFalse(r["within_changes"])
+        self.assertEqual(r["changes"][0]["unmet"], ["partial_refinement"])
+        with self.assertRaises(ValueError):
+            compare(case, [0., 1e6], self.settings, 2, limits=dict(event_s=.2))
+
+    def test_no_event_is_not_zero_error(self):
+        case, node = coupon(gap_m=5.11e-6)
+        r = compare(case, [0., 1e6], self.settings, 1, node, dict(event_s=1.))
+        self.assertFalse(r["within_changes"])
+        self.assertEqual(r["changes"][0]["unmet"], ["no_paired_event"])

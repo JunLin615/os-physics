@@ -1177,3 +1177,29 @@ for gap in [5.15, 5.12, 5.11]:
 间隙的开离线性插值提前 0.125555 秒，5.12 µm 从未检出变为检出，5.11 µm
 两档均未检出。仅完整且方向序列一致的非空事件报告细减粗时差。方向相同仍可能
 漏掉成对切换或相切，近零压强和相同步点须另查。
+
+### Limit changes between runs / 限制相邻档变化
+
+```py
+from benchmarks.shoe_history import request
+from os_physics.stop_starts import compare
+r = compare(**request(halvings=3), limits=dict(temperature_K=.5, event_s=.1))
+print(r["within_changes"], [d["unmet"] for d in r["changes"]])
+```
+
+Set any nonempty subset of temperature_K, compression_N, heat_J and
+(with watch_node) pressure_Pa, event_s. With these settings halvings
+is a budget. Stop at the first complete pair meeting the requested
+absolute change limits. Every accepted coarse interval must retain its
+endpoints and gain its midpoint. A changed event sequence at the watched
+node blocks acceptance. An event limit needs at least one matched event.
+Other differences use shared endpoints, taking the largest absolute
+change across nodes for temperature, the watched node for pressure and
+cumulative heat for energy. Inspect attempts and unmet when the budget
+runs out. Changes may underestimate error even on fully halved grids.
+
+给出 limits 时，halvings 限制全程二分次数。每个已接受粗步在细档均须保留端点并
+增加中点，两档完整且所选变化量达标即停。监测节点事件序列变化会阻止通过，
+指定事件时差门槛还要求至少一对事件。共同步末比较全节点最大温差、总压紧力差、
+累计热量差和监测点压强差。示例一变两步时温度和时差均超门槛，两变四步通过。
+耗尽预算检查 unmet 和尝试记录。两档变化仍可能低估误差，不能排除同支假一致。
