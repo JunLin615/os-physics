@@ -66,3 +66,34 @@ class ElasticStop(TestCase):
             solve(dict(model,kind="solid",stops=model["stops"]*2))
         with self.assertRaisesRegex(ValueError,"rigid"):
             solve(dict(model,kind="solid",fixed=[],prescribed_m=[]))
+
+    def test_bilateral_offset(self):
+        for order in (1,2):
+            for rest in (-1e-6, 1e-6):
+                case = dict(example("stop"), order=order)
+                stop = case["anchors"]["right"]["stop"]
+                del stop["gap_m"]
+                stop["rest_m"] = rest
+                case["thermal"]["fixed_K"] = dict(left=300., right=300.)
+                fields = solve(case)["fields"]["structure"]
+                r = fields["stop_resultants"][0]
+                force = rest/(1/5e8+.6**2/3.5e8)
+                self.assertAlmostEqual(r["normal_force_N"], force)
+                self.assertFalse(r["unilateral"])
+                self.assertAlmostEqual(r["initial_energy_J"], .5*5e8*rest**2, places=14)
+                self.assertAlmostEqual(r["energy_J"], force**2/1e9, places=14)
+                self.assertAlmostEqual(r["work_on_solid_J"], r["initial_energy_J"]-r["energy_J"],
+                                       places=14)
+                self.assertLess(abs(fields["elastic_energy"]["virtual_work_J"]["imbalance"]), 1e-13)
+
+    def test_invalid_rest(self):
+        case = example("stop")
+        stop = case["anchors"]["right"]["stop"]
+        stop["rest_m"] = 0.
+        with self.assertRaisesRegex(ValueError, "rest_m"):
+            solve(case)
+        del stop["gap_m"]
+        for value in (True, None, float("nan")):
+            stop["rest_m"] = value
+            with self.assertRaises(ValueError):
+                solve(case)

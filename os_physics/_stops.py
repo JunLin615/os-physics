@@ -50,9 +50,12 @@ def _samples(groups, x, cells, edges, size):
     mids = {tuple(edge): len(x)+i for i,edge in enumerate(edges or ())}
     columns, data, weights, points, patches = [], [], [], [], []
     for spec in groups:
-        if (not isinstance(spec,dict) or set(spec)-{"gap_m","subdivisions"} != {"faces","normal","stiffness_N_m3"}
+        if (not isinstance(spec,dict) or set(spec)-{"gap_m","rest_m","subdivisions"} != {"faces","normal","stiffness_N_m3"}
                 or not isinstance(spec["faces"],list) or not spec["faces"]):
             raise ValueError("stop requires faces, normal, stiffness_N_m3 and optional gap_m")
+        if "rest_m" in spec and ("gap_m" in spec or type(spec["rest_m"]) not in (float,int)
+                                 or not np.isfinite(spec["rest_m"])):
+            raise ValueError("use finite signed rest_m only on bilateral stops without gap_m")
         depth = spec.get("subdivisions",0)
         if type(depth) is not int or not 0 <= depth <= 5:
             raise ValueError("stop subdivisions must be an integer from 0 to 5")
@@ -81,7 +84,7 @@ def _samples(groups, x, cells, edges, size):
                 data.append(np.outer(shape,n).ravel())
                 weights.append(area*w)
                 points.append(L @ [a,b,c])
-        patches.append((slice(start,len(points)),n,k,gap,"gap_m" in spec))
+        patches.append((slice(start,len(points)),n,k,spec.get("rest_m",gap),"gap_m" in spec))
     rows = np.repeat(np.arange(len(points)),len(columns[0]))
     B = coo_matrix((np.ravel(data),(rows,np.ravel(columns))),shape=(len(points),size)).tocsr()
     B.eliminate_zeros()
@@ -141,16 +144,19 @@ def equilibrium(groups, x, cells, edges, K, f, u, tangent, hint):
     active = bilateral | (d > 0)
     load = -stiffness*active*d
     results = []
-    for s,n,k,gap,one_way in patches:
+    for spec,(s,n,k,gap,one_way) in zip(groups, patches):
         force = load[s,None]*n
         energy = float(-.5*load[s] @ d[s])
         coverage = _coverage(d[s],area[s]) if one_way else {}
+        initial = 0. if one_way else .5*k*float(area[s].sum())*gap**2
+        if not one_way and "rest_m" in spec:
+            coverage.update(rest_m=gap, initial_energy_J=initial)
         results.append(dict(unilateral=one_way,area_m2=float(area[s].sum()),
                             samples=s.stop-s.start,**coverage,
                             active_area_m2=float(area[s] @ active[s]),
                             normal_force_N=float(load[s].sum()),force_N=force.sum(axis=0).tolist(),
                             moment_Nm=np.cross(points[s],force).sum(axis=0).tolist(),
-                            energy_J=energy,work_on_solid_J=-energy,
+                            energy_J=energy,work_on_solid_J=initial-energy,
                             peak_compression_m=float(max(0.,d[s].max()))))
     nodal = B.T @ load
     return K @ u - f - nodal, results, iteration, nodal
