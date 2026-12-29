@@ -60,7 +60,7 @@ Save the case with results. Record provenance and the uncertainty basis in
 needs a unique `name`, a complete `model`, boolean `holdout`, and `bindings`
 from model paths to parameter names. They override model values. Bind constant
 thermal `links/i/2` (W/K), `mass_damping_per_s` or `stiffness_damping_s`.
-Only tie parameters that represent the same physical quantity. In
+For assembly paths see below. Only tie parameters that represent the same physical quantity. In
 `observations`, specify a slash-separated scalar output `path` using zero-based
 indices and a `value` and positive `sigma` in the same SI units. Select
 temperature_K, history_K, relative displacement or absolute acceleration
@@ -83,7 +83,7 @@ discretization error and nonlinear uncertainty.
 
 请将原始输入与输出共同保存。source 记录来源及误差依据。initial 按名称给正初值。
 每个试验给唯一名称、完整模型、布尔 holdout 和路径到参数名的 bindings，覆盖模型中
-相应数值。仅绑定恒定热导或瑞利系数。观测值与正标准差共用 SI 单位，路径按斜线
+相应数值。可绑定恒定热导、瑞利系数或下文的装配参数。观测值与正标准差共用 SI 单位，路径按斜线
 分隔，从零编号。可选温度、相对位移或绝对加速度，含谐响应实虚部。先核对采样
 网格、节点、分量、基座坐标与相位约定。
 
@@ -181,3 +181,58 @@ alone cannot identify the cause.
 两种右浴温度下预测均高出 0.5 K。假定局部与共用标准差分别为 0.025 和
 0.1 K，三项留出联合得分 258.59，无分流对照为零。未加随机噪声，无实测。
 用于支承选型之前应独立改变热浴温度并排查旁路，单凭残差无法归因。
+
+## Solid support and pulse holdout / 实体支承与脉冲留出
+
+```sh
+python benchmarks/bath_fit.py --steps 8 > pulse.json
+python -m os_physics.identify pulse.json
+python -m unittest discover -s tests -p test_bath_fit.py
+```
+
+For [assembly](assembly.md) bind positive `thermal_baths/i/h_W_m2K` or
+`structure/foundations/i/` followed by `normal_N_m3`, `tangent_N_m3` or
+`stiffness_N_m3`. Read `temperature_K/i`, `history_K/time_index/i` or final
+`structure/displacement_m/i/component` in bench xyz, zero-based. Match roles
+across runs. Each finite difference solves the entire forward problem.
+
+Synthetic check using a right tetrahedron (legs 1 mm, k=6 W/(m K)).
+A 6 mW heater at the origin and baths on z=0 and x=0 at (300,300)
+then (300,303) K yield two steady origin temperatures. Uniform traction
+(p,0,−p) on the z=0 foundation gives exact translation (p/kt,0,−p/kn)
+with zero thermal expansion. Training at p=40 and 20 kPa recovers
+h=(24000,12000) W/(m² K), kn=2e12 and kt=5e11 N/m³. Holding out the
+second run drops rank from four to three.
+
+An independent holdout reverses p to −30 kPa. Heat for 0.1 s from 300 K,
+then switch off and lower only the side bath to 298 K for 0.1 s. Compare
+nodes 1 and 3 at both endpoints. The reference integrates the same
+spatially discrete equations exactly in time. In mW and K, the three
+conducting branches have unit conductance, each bath adds hA(I+11ᵀ)/12
+in SI, and each node stores 0.1 mJ/K. The departure from each interval's
+equilibrium propagates by exp(−H) for H expressed in mW/K. No noise was
+added. With assigned 10 mK and 1 nm standard deviations, changing only
+the implicit Euler step count per interval gives
+
+| steps 步数 | final node 3 error K 末温误差 | holdout χ² 留出得分 |
+|---:|---:|---:|
+| 2 | +0.241763 | 152.631 |
+| 8 | +0.069962 | 13.313 |
+| 32 | +0.018180 | 0.923 |
+| 128 | +0.004589 | 0.059 |
+
+Check time error before attributing a failed holdout to parameter bias.
+This control isolates the channels by construction. It does not establish
+identifiability for an actual heated strip or validate spatial accuracy.
+
+装配模型可按上述路径绑定正面热导及法向、切向或各向同性支承刚度，读取
+节点温度、温度时程及末态 bench 系位移分量，索引从零起。跨试验保持物理
+角色一致。每次差分均求完整正问题。
+
+合成直角四面体边长 1 mm，原点加热 6 mW。两次稳态试验仅升高侧浴 3 K，
+用原点温度识别两面热导。热膨胀系数为零，底面均匀施力产生上式纯平移，
+由两向位移恢复两刚度。留出第二组后秩从四降为三。独立留出反向加载，
+加热 0.1 s 后关闭并将侧浴降至 298 K，再过 0.1 s。按同一空间离散的矩阵
+指数解生成两时刻节点 1、3 的温度，未加噪声。假定标准差 10 mK 和 1 nm，
+仅改变每段步数即得到表中差异。归因参数偏差前要检查时间误差。该解析
+控制有意分离各通道，未验证空间精度或实际受热板的可辨识性，无实测。
