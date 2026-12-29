@@ -16,7 +16,10 @@ def _modes(k, m, count):
     if count + 1 >= size:
         values, vectors = eigh(k.toarray(), m.toarray())
     else:
-        values, vectors = eigsh(k, k=count+1, M=m, sigma=0., which="LM")
+        # A constant start can miss antisymmetric motion. Keep replay independent
+        # of global random state without selecting a symmetry class.
+        start = np.random.default_rng(0).standard_normal(size)
+        values, vectors = eigsh(k, k=count+1, M=m, sigma=0., which="LM", v0=start)
     if values[0] <= 0:
         raise ValueError("nonpositive audit frequency, check supports")
     if count < size and np.isclose(values[count-1], values[count], rtol=1e-9, atol=0):
