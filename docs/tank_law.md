@@ -310,3 +310,34 @@ The counts describe an enumerated set, without probability weights.
 去掉上方的 `--indices 0`，分别保留两表、仅总表、仅壁面表或均不保留校零
 列表。固定 78b7031，每组 280 例，依次可漏检 1、0、0、0 例，无未解。
 双表校零仅记录 0 可漏检。枚举集合未赋概率权重。
+
+### One trigger per meter pair / 每对读数共用触发
+
+```sh
+python -m benchmarks.tank_windows --shared-clock --runs 2 --indices 0 --total-delay-s .8 --wall-delay-s .15 --total-resets 1 5 6 --wall-resets 1 5 6 --jump-w .01
+```
+
+With `--shared-clock`, corresponding windows have identical starts.
+Offsets may still change between pairs in nondecreasing order. Both
+delay limits apply to every shift. The linear program stacks both sets
+of overlap constraints on the same time variables, keeping the meter
+zeros and reset jumps separate. Both reported required times now
+describe the joint optimum. The 0.15 s wall limit excludes the miss
+above. Increase it to 0.8 s and the common minimum is 0.795673 s.
+
+Even equal limits can give different decisions. For consecutive
+one-second differences [1,0] W and [0,1] W, zero outside the record,
+exact readings and no bias, independent clocks can shift by −1 and
++1 s respectively with no internal gaps. Shared windows must skip both
+seconds together, requiring a 2 s gap. These are feasibility checks
+conditional on known reset positions and rectangular windows.
+
+启用共钟后，每对窗口同起点，两对之间仍允许偏移非递减。两表移时
+上限同时生效。线性规划共用时间变量，零位和校零跳变各自约束。两表
+给出的最小移时均指联合最优值。壁面表限 0.15 秒时排除上述漏检，改为
+0.8 秒时共需 0.795673 秒。
+
+即使两表时差上限相同，结论也可能改变。连续两个一秒功率差分别为
+[1,0] 和 [0,1] 瓦，区间外为零，无噪声、容差和零偏。独立时钟各移
+−1 和 +1 秒即可全漏，无内部空档；共钟须同时跳过两秒，需要 2 秒空档。
+结论以指定校零位置和矩形窗口为前提。

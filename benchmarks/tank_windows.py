@@ -4,6 +4,7 @@ import json
 
 import numpy as np
 from scipy.optimize import linprog
+from scipy.linalg import block_diag
 
 from .tank_timing import _validate, scenarios
 
@@ -18,38 +19,52 @@ def _epochs(resets, n):
 
 def witness(values, delay_s, bias_W, radius, gap_s=2., *, resets=(), jump_W=None):
     """Reset zero before selected readings, preserving one ordered clock."""
+    result = common_clock({"meter": values}, delay_s, bias_W, radius, gap_s,
+                          resets={"meter": list(resets)}, jump_W=jump_W)
+    return None if result is None else result["meter"]
+
+
+def common_clock(histories, delay_s, bias_W, radius, gap_s, *, resets, jump_W):
+    """Minimize one continuous clock's maximum shift with separate meter zeros."""
     if not 0 <= gap_s < np.inf:
         raise ValueError("need a finite nonnegative total gap")
     _validate(delay_s, bias_W, radius, 0.)
     if jump_W is not None and not 0 <= jump_W < np.inf:
         raise ValueError("need a finite nonnegative jump limit")
-    if not len(values) or np.ndim(values) != 1 or not np.all(np.isfinite(values)):
-        raise ValueError("need a nonempty finite power history")
-    data = np.r_[0., values, 0.]
-    nominal = data[1:-1]
-    n = len(nominal)
-    resets = list(resets)
-    epochs = _epochs(resets, n)
-    count = int(epochs[-1])+1
-    indicators = np.eye(count)[epochs]
-    order = -np.diff(np.eye(n), axis=0)
-    order = np.column_stack((order, np.zeros((n-1, count))))
+    if not histories or set(histories) != set(resets):
+        raise ValueError("provide one reset list per meter")
+    resets = {key: list(indices) for key, indices in resets.items()}
+    n = np.size(next(iter(histories.values())))
+    data, epochs, blocks, jumps = {}, {}, [], []
+    for key, values in histories.items():
+        if not n or np.shape(values) != (n,) or not np.all(np.isfinite(values)):
+            raise ValueError("need matching nonempty finite power histories")
+        data[key] = np.r_[0., values, 0.]
+        epochs[key] = _epochs(resets[key], n)
+        eye = np.eye(int(epochs[key][-1])+1)
+        blocks.append(eye[epochs[key]])
+        jumps.append(np.diff(eye, axis=0))
+    indicators = block_diag(*blocks)
+    count = indicators.shape[1]
+    nominal = np.concatenate([d[1:-1] for d in data.values()])
+    order = np.pad(-np.diff(np.eye(n), axis=0), ((0,0),(0,count)))
     order = np.vstack((order, -order.sum(axis=0)))
     limits = np.r_[radius-nominal, radius+nominal, np.zeros(n-1), gap_s]
-    if count > 1 and jump_W is not None:
-        jumps = np.pad(np.diff(np.eye(count), axis=0), ((0,0),(n,0)))
-        order = np.vstack((order, jumps, -jumps))
-        limits = np.r_[limits, np.full(2*(count-1), jump_W)]
+    if count > len(data) and jump_W is not None:
+        changes = np.pad(block_diag(*jumps), ((0,0),(n,0)))
+        order = np.vstack((order, changes, -changes))
+        limits = np.r_[limits, np.full(2*len(changes), jump_W)]
     # Minimize the maximum endpoint offset. Monotonicity puts every
     # interior offset between these two bounds.
     endpoint = np.zeros((2,n+count+1))
     endpoint[0,0], endpoint[1,n-1], endpoint[:,-1] = -1., 1., -1.
-    best = None
+    best, minimum = None, np.inf
     for split in range(n+1):
         # Nonpositive shifts precede nonnegative shifts. On each side of
         # zero a one-second box average is affine in the signed shift.
-        slopes = np.where(np.arange(n) < split, nominal-data[:-2], data[2:]-nominal)
-        matrix = np.column_stack((np.diag(slopes), indicators))
+        slopes = [np.diag(np.where(np.arange(n) < split, d[1:-1]-d[:-2], d[2:]-d[1:-1]))
+                  for d in data.values()]
+        matrix = np.column_stack((np.vstack(slopes), indicators))
         bounds = [(-delay_s, 0.)]*split+[(0., delay_s)]*(n-split)+[(-bias_W, bias_W)]*count
         lhs = np.pad(np.vstack((matrix, -matrix, order)), ((0,0),(0,1)))
         result = linprog(np.r_[np.zeros(n+count),1.], np.vstack((lhs, endpoint)),
@@ -60,20 +75,26 @@ def witness(values, delay_s, bias_W, radius, gap_s=2., *, resets=(), jump_W=None
         if not result.success:
             raise RuntimeError(result.message)
         shifts, zeros, bound = result.x[:n], result.x[n:-1], result.x[-1]
-        # Check each actual overlap independently of the split.
-        mean = ((1-abs(shifts))*nominal+np.maximum(0., -shifts)*data[:-2]
-                +np.maximum(0., shifts)*data[2:])
         if (np.any(np.diff(shifts) < -1e-9) or np.max(abs(shifts)) > bound+1e-9
-                or shifts[-1]-shifts[0] > gap_s+1e-9
-                or bound > delay_s+1e-9 or np.max(abs(zeros)) > bias_W+1e-9
-                or (jump_W is not None and np.any(abs(np.diff(zeros)) > jump_W+1e-9))
-                or np.max(abs(mean+zeros[epochs])) > radius+1e-9):
-            raise RuntimeError("window witness violates constraints")
-        if best is None or bound < best["required_s"]:
-            offsets = (dict(zero_W=float(zeros[0])) if count == 1
-                       else dict(resets=resets, zeros_W=zeros.tolist()))
-            best = dict(shifts_s=shifts.tolist(), **offsets,
-                        averages_W=mean.tolist(), required_s=float(bound))
+                or shifts[-1]-shifts[0] > gap_s+1e-9 or bound > delay_s+1e-9
+                or np.max(abs(zeros)) > bias_W+1e-9):
+            raise RuntimeError("window witness violates clock or bias constraints")
+        rows = {}
+        for key, d in data.items():
+            # Check actual overlaps and jumps separately for each meter.
+            mean = ((1-abs(shifts))*d[1:-1]+np.maximum(0., -shifts)*d[:-2]
+                    +np.maximum(0., shifts)*d[2:])
+            size = int(epochs[key][-1])+1
+            z, zeros = zeros[:size], zeros[size:]
+            if ((jump_W is not None and np.any(abs(np.diff(z)) > jump_W+1e-9))
+                    or np.max(abs(mean+z[epochs[key]])) > radius+1e-9):
+                raise RuntimeError("window witness violates meter constraints")
+            offsets = (dict(zero_W=float(z[0])) if size == 1
+                       else dict(resets=list(resets[key]), zeros_W=z.tolist()))
+            rows[key] = dict(shifts_s=shifts.tolist(), **offsets,
+                             averages_W=mean.tolist(), required_s=float(bound))
+        if bound < minimum:
+            best, minimum = rows, bound
         if bound == 0.:
             break
     return best
@@ -81,7 +102,7 @@ def witness(values, delay_s, bias_W, radius, gap_s=2., *, resets=(), jump_W=None
 
 def study(delay_s=1., bias_W=.1, noise_W=.02, tolerance_W=.06, gap_s=2., runs=1,
           *, total_resets=(), wall_resets=(), jump_W=None, indices=None,
-          total_delay_s=None, wall_delay_s=None):
+          total_delay_s=None, wall_delay_s=None, shared_clock=False):
     radius = _validate(delay_s, bias_W, noise_W, tolerance_W)
     settings = {}
     clocks = dict(total=delay_s, wall=delay_s)
@@ -90,6 +111,8 @@ def study(delay_s=1., bias_W=.1, noise_W=.02, tolerance_W=.06, gap_s=2., runs=1,
             _validate(limit, bias_W, noise_W, tolerance_W)
             clocks[meter] = limit
             settings["meter_delay_s"] = clocks
+    if shared_clock:
+        settings["shared_clock"] = True
     if indices is not None:
         indices = list(indices)
         settings["indices"] = indices
@@ -100,14 +123,20 @@ def study(delay_s=1., bias_W=.1, noise_W=.02, tolerance_W=.06, gap_s=2., runs=1,
     missed, unresolved = [], []
     for i, record in zip(range(len(records)) if indices is None else indices, records):
         try:
-            pair = {}
-            for key in ("total", "wall"):
-                data = witness(record[key+"_delta_W"], clocks[key], bias_W, radius, gap_s,
-                               resets=resets[key], jump_W=jump_W)
-                if data is None:
-                    break
-                pair[key] = data
+            histories = {key: record[key+"_delta_W"] for key in clocks}
+            if shared_clock:
+                pair = common_clock(histories, min(clocks.values()), bias_W, radius, gap_s,
+                                    resets=resets, jump_W=jump_W)
             else:
+                pair = {}
+                for key, values in histories.items():
+                    data = witness(values, clocks[key], bias_W, radius, gap_s,
+                                   resets=resets[key], jump_W=jump_W)
+                    if data is None:
+                        pair = None
+                        break
+                    pair[key] = data
+            if pair is not None:
                 needed = max(v["required_s"] for v in pair.values())
                 if runs == 2:
                     pair["excursions"] = record["excursions"]
@@ -129,6 +158,7 @@ if __name__ == "__main__":
     for key, value in (("gap-s", 2.), ("delay-s", 1.), ("bias-W", .1), ("noise-W", .02), ("tolerance-W", .06)):
         parser.add_argument("--"+key, type=float, default=value)
     parser.add_argument("--runs", type=int, choices=(1,2), default=1)
+    parser.add_argument("--shared-clock", action="store_true")
     parser.add_argument("--indices", nargs="+", type=int, help="evaluate only these scenario IDs")
     for meter in ("total", "wall"):
         parser.add_argument("--"+meter+"-delay-s", type=float, help="override this clock bound")
