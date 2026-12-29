@@ -45,6 +45,11 @@ def _bind(model, key):
             values = read(model,parent)
             if isinstance(values, list) and len(values) == 3:
                 return values, int(index), "W/(m K)"
+        if re.fullmatch(r"conductivity_W_mK/(0|[1-9][0-9]*)/rotvec_rad/[012]", key):
+            parent, index = key.rsplit("/", 1)
+            values = read(model, parent)
+            if isinstance(values, list) and len(values) == 3:
+                return values, int(index), "rad"
         if re.fullmatch(r"thermal_baths/(0|[1-9][0-9]*)/h_W_m2K", key):
             target = read(model, key.rsplit("/", 1)[0])
             return target, "h_W_m2K", "W/(m² K)"
@@ -150,8 +155,8 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
     if not (_number(rank_rtol) and 0 < rank_rtol < 1 and _number(rank_atol) and rank_atol >= 0):
         raise ValueError("require 0 < rank_rtol < 1 and rank_atol >= 0")
     if not isinstance(initial, dict) or not initial or not all(
-            isinstance(k, str) and k.strip() and _number(v) and v > 0 for k, v in initial.items()):
-        raise ValueError("provide named positive finite initial estimates")
+            isinstance(k, str) and k.strip() and _number(v) for k, v in initial.items()):
+        raise ValueError("provide named finite initial estimates")
     names = list(initial)
     start = np.array(list(initial.values()), dtype=float)
     roles, runs, labels = {}, [], set()
@@ -197,10 +202,19 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
     if roles.keys() != initial.keys() or not any(not r[0] for r in runs):
         raise ValueError("bind every parameter and include training data")
 
-    def predict(z, held):
-        physical = start*np.exp(z)
-        if not np.isfinite(physical).all() or np.any(physical <= 0):
+    linear = np.array([roles[k][1] == "rad" for k in names])
+    if np.any(start[~linear] <= 0):
+        raise ValueError("non-angle initial estimates must be positive")
+
+    def decode(z):
+        physical = start + z
+        physical[~linear] = start[~linear]*np.exp(z[~linear])
+        if not np.isfinite(physical).all() or np.any(physical[~linear] <= 0):
             raise ValueError("parameter overflow or underflow, check initial estimates")
+        return physical
+
+    def predict(z, held):
+        physical = decode(z)
         output = []
         for flag, model, targets, rows in runs:
             if flag == held:
@@ -240,7 +254,7 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
                         np.zeros(len(names)), jac="3-point")
     if not fit.success:
         raise ValueError(f"fit failed: {fit.message}")
-    params = start*np.exp(fit.x)
+    params = decode(fit.x)
     u, s, vt = np.linalg.svd(fit.jac, full_matrices=False)
     rank = int(np.count_nonzero(s > max(rank_atol, rank_rtol*s[0])))
     full = rank == len(names)
@@ -248,7 +262,7 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
     if full:
         condition = float(s[0]/s[-1])
         factor = vt.T / s
-        physical_factor = params[:, None]*factor
+        physical_factor = np.where(linear, 1., params)[:, None]*factor
         covariance = physical_factor @ physical_factor.T
         std = np.sqrt(np.diag(covariance)).tolist()
         covariance = covariance.tolist()
@@ -259,21 +273,24 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
             row.update(predicted=float(p), error=error, normalized_error=error/row["sigma"])
     holdout_chi_square = None
     diagnostics = {}
+    coordinate = "mixed" if linear.any() else "log"
+    if linear.any():
+        diagnostics["fit_coordinates"] = ["rad" if flag else "log" for flag in linear]
     if diagnose_null:
         # Thin SVD omits some right vectors for underdetermined fits.
         # Subtract the resolved projector to include all omitted directions.
         null = np.zeros((len(names), len(names)))
         if not full:
             null = np.eye(len(names)) - vt[:rank].T @ vt[:rank]
-        diagnostics["unresolved_log_projector"] = null.tolist()
+        diagnostics[f"unresolved_{coordinate}_projector"] = null.tolist()
     if check and (full or diagnose_null):
         steps = np.cbrt(np.finfo(float).eps)*np.maximum(1, abs(fit.x))
         jac = np.column_stack([(predict(fit.x+d, True)-predict(fit.x-d, True))/(2*h)
                                for d, h in zip(np.diag(steps), steps)])
         if diagnose_null:
             for row, gradient in zip(check, jac @ null):
-                row.update(unresolved_log_gradient=gradient.tolist(),
-                           unresolved_log_sensitivity=float(np.linalg.norm(gradient)))
+                row[f"unresolved_{coordinate}_gradient"] = gradient.tolist()
+                row[f"unresolved_{coordinate}_sensitivity"] = float(np.linalg.norm(gradient))
     if check and full:
         sensitivity = jac @ factor
         propagated = sensitivity
