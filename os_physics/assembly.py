@@ -1,4 +1,4 @@
-"""Steady and transient absorbed power to thermoelastic displacement on one conforming mesh."""
+"""Steady and transient absorbed power to thermoelastic displacement on tetrahedral meshes."""
 import numpy as np
 from . import solid, transfer, _sparse
 from scipy.sparse import diags
@@ -46,9 +46,64 @@ def _boundary(n, fixed_K):
     return T, free
 
 
+def _interfaces(x, cells, frame, interfaces):
+    """Build sparse temperature jump operators at common-face quadrature points."""
+    from itertools import combinations
+    from scipy.sparse import coo_matrix
+    from . import overlap
+
+    tips = {}
+    for cell in cells:
+        for face in combinations(cell, 3):
+            key = tuple(sorted(face))
+            tips[key] = None if key in tips else next(i for i in cell if i not in face)
+
+    def patch(faces):
+        faces = np.asarray(faces)
+        if (faces.ndim != 2 or faces.shape[1] != 3 or faces.dtype.kind not in "iu"
+                or not len(faces)):
+            raise ValueError("give exterior triangle indices per thermal patch")
+        for face in faces:
+            tip = tips.pop(tuple(sorted(face)), None)
+            if tip is None:
+                raise ValueError("each interface face must be exterior and used once")
+            a, b, c = x[face]
+            if np.cross(b-a, c-a) @ (x[tip]-a) >= 0:
+                raise ValueError("wind interface faces outward")
+        nodes, ids = np.unique(faces, return_inverse=True)
+        return dict(nodes_m=x[nodes], triangles=ids.reshape(-1,3)), faces
+
+    def build(a, b, h_W_m2K, tolerance_m=1e-10):
+        if not 0 < h_W_m2K < np.inf:
+            raise ValueError("give a positive finite interface conductance per area")
+        left, ia = patch(a)
+        right, ib = patch(b)
+        if np.intersect1d(ia, ib).size:
+            raise ValueError("use separate node indices across thermal interfaces")
+        report = overlap.solve(frame, left, right, tolerance_m=tolerance_m, samples=True)
+        columns, values, conductance = [], [], []
+        for sample in report["samples"]:
+            nodes = np.r_[ia[sample["a_face"]], ib[sample["b_face"]]]
+            jump = np.column_stack((sample["a_shape"], -np.array(sample["b_shape"])))
+            columns.extend([nodes]*3)
+            values.extend(jump)
+            conductance.extend([h_W_m2K*sample["weight_m2"]]*3)
+        if not conductance:
+            raise ValueError("empty thermal interface")
+        rows = np.repeat(np.arange(len(values)), 6)
+        B = coo_matrix((np.ravel(values), (rows, np.ravel(columns))),
+                       shape=(len(values), len(x))).tocsr()
+        summary = dict(area_m2=report["area_m2"], plane_error_m=report["plane_error_m"],
+                       uncovered_a_m2=report["a"]["uncovered_m2"],
+                       uncovered_b_m2=report["b"]["uncovered_m2"])
+        return B, np.asarray(conductance), summary
+
+    return [build(**spec) for spec in interfaces]
+
+
 def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
           reference_K, observe, tolerance_m=1e-9, times_s=None, initial_K=None,
-          capacity_J_m3K=None, power_scale=None, pose_indices=None):
+          capacity_J_m3K=None, power_scale=None, pose_indices=None, thermal_interfaces=()):
     """Isotropic per-material conduction with prescribed nodal temperatures."""
     x = np.asarray(structure["nodes_m"], float)
     n = len(x)
@@ -66,6 +121,9 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
         if np.count_nonzero(np.isin(cells, face).sum(axis=1)==3) != 1:
             raise ValueError("absorption requires exterior triangles")
     H, operators, cap = _conduction(x, cells, structure["material_ids"], k, times_s, capacity_J_m3K)
+    interfaces = _interfaces(x, cells, structure["frame"], thermal_interfaces) if thermal_interfaces else []
+    for B, conductance, _ in interfaces:
+        H = H + B.T @ diags(conductance) @ B
     T, free = _boundary(n, fixed_K)
     A = H[free][:,free]
     q = np.asarray(projection["nodal_power_W"])
@@ -129,6 +187,8 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             audit.append(dict(input_J=float(dt*supplied), stored_J=float(change.sum()),
                               sink_J=float(dt*sink[~free].sum()), imbalance_J=float(-balance*dt),
                               residual_W=float(max(abs(sink[free]), default=0))))
+            if interfaces:
+                audit[-1]["interface_J"] = [float(dt*g @ (B @ T)) for B, g, _ in interfaces]
             temperatures.append(T.tolist())
         history = dict(times_s=times.tolist(), history_K=temperatures, intervals=audit,
                        capacity_J_K=cap.tolist(), power_scale=scale.tolist())
@@ -141,6 +201,10 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             dict(index=i, time_s=float(times[i]),
                  pose=pose if i == len(times)-1 else mechanical(np.asarray(temperatures[i]))[1])
             for i in indices]
+    if interfaces:
+        history["thermal_interfaces"] = [
+            dict(summary, heat_W=float(g @ (B @ T)), max_jump_K=float(np.max(abs(B @ T))))
+            for B, g, summary in interfaces]
     return dict(projection=projection, temperature_K=T.tolist(), flux_W_m2=np.array(flux).tolist(),
                 sink_W=np.where(free,0,sink).tolist(), residual_W=float(max(abs(sink[free]),default=0)),
                 balance_W=float(balance), structure=fields, pose=pose, **history)
