@@ -20,7 +20,7 @@ def _channel(name, spec):
 
 
 def solve(*, inlet, outlet, rate, times_s, model=None, stream_index=0, uncertainty=None,
-          probe_calibration=None):
+          probe_calibration=None, clock_study=None):
     """Integrate capacity rate times signed outlet minus inlet temperature."""
     from . import solve as run
 
@@ -39,10 +39,27 @@ def solve(*, inlet, outlet, rate, times_s, model=None, stream_index=0, uncertain
                 raise ValueError("choose probe_calibration or response_s for each channel")
             fits[key] = fit(**study)
             channels[key] = dict(channels[key],response_s=fits[key]["response_s"])
+    report = _integrate(edges,channels,fits,uncertainty)
+    if clock_study is not None:
+        report["clock_study"] = _clocks(edges,channels,fits,uncertainty,**clock_study)
+    if model is not None:
+        if (model.get("kind")!="thermal" or not np.array_equal(model.get("times_s"),edges)
+                or type(stream_index) is not int or not 0 <= stream_index < len(model.get("coolant_streams",[]))):
+            raise ValueError("select a coolant stream from a thermal model on identical time boundaries")
+        rows = run(model)["intervals"]
+        predicted = np.array([sum(row["coolant_J"][stream_index]) for row in rows])
+        report.update(stream_index=stream_index, predicted_J=predicted.tolist(),
+                      predicted_minus_log_J=(predicted-report["coolant_J"]).tolist())
+    return report
+
+
+def _integrate(edges, channels, fits, uncertainty, clocks=None):
     values = {}
     coverage = {}
     for name,spec in channels.items():
         t,z = _channel(name,spec)
+        if clocks is not None:
+            t = _adjust(t,**clocks.get(name,{}))
         if name in fits:
             z = z-fits[name]["bias_K"]
             if np.any(z<=0):
@@ -100,12 +117,50 @@ def solve(*, inlet, outlet, rate, times_s, model=None, stream_index=0, uncertain
             from ._calorimeter_covariance import joint
             field_cov = np.asarray(report["uncertainty"]["covariance_J2"])
             report["joint_uncertainty"] = joint(knots,index,values,g,fits,field_cov,cov,uncertainty)
-    if model is not None:
-        if (model.get("kind")!="thermal" or not np.array_equal(model.get("times_s"),edges)
-                or type(stream_index) is not int or not 0 <= stream_index < len(model.get("coolant_streams",[]))):
-            raise ValueError("select a coolant stream from a thermal model on identical time boundaries")
-        rows = run(model)["intervals"]
-        predicted = np.array([sum(row["coolant_J"][stream_index]) for row in rows])
-        report.update(stream_index=stream_index, predicted_J=predicted.tolist(),
-                      predicted_minus_log_J=(predicted-measured).tolist())
     return report
+
+
+def _adjust(t, *, offset_s=0., drift_ppm=0., pivot_s=0.):
+    if (any(type(x) not in (float,int) or not np.isfinite(x)
+            for x in (offset_s,drift_ppm,pivot_s)) or drift_ppm<=-1e6):
+        raise ValueError("invalid clock adjustment")
+    adjusted = t+offset_s+(t-pivot_s)*(drift_ppm*1e-6)
+    if not np.isfinite(adjusted).all() or np.any(np.diff(adjusted)<=0):
+        raise ValueError("adjusted times must remain finite and increasing")
+    return adjusted
+
+
+def _clocks(edges, channels, fits, uncertainty, *, source, samples):
+    from ._calorimeter_covariance import _summary
+    if not isinstance(source,str) or not source.strip() or not isinstance(samples,list) or not samples:
+        raise ValueError("provide a clock study source and samples")
+    weights = []
+    for sample in samples:
+        if (not isinstance(sample,dict) or set(sample) != {"probability","clocks"}
+                or not isinstance(sample["clocks"],dict) or not sample["clocks"].keys() <= channels.keys()
+                or type(sample["probability"]) not in (float,int) or not 0<sample["probability"]<=1):
+            raise ValueError("provide positive probability and valid clocks per sample")
+        weights.append(sample["probability"])
+    p = np.array(weights,float)
+    if abs(p.sum()-1)>1e-12:
+        raise ValueError("clock probabilities must sum to one")
+    p /= p.sum()
+    within = np.zeros((len(edges)-1,len(edges)-1))
+    rows = []
+    for i,sample in enumerate(samples):
+        try:
+            data = _integrate(edges,channels,fits,uncertainty,sample["clocks"])
+        except (ValueError,TypeError) as exc:
+            raise ValueError(f"clock sample {i}: {exc}") from exc
+        for field in ("joint_uncertainty","uncertainty","calibration"):
+            if field in data:
+                within += p[i]*np.array(data[field]["covariance_J2"])
+                break
+        rows.append(dict(**sample,coverage=data["coverage"],coolant_J=data["coolant_J"]))
+    outcomes = np.asarray([r["coolant_J"] for r in rows])
+    mean = p@outcomes
+    centered = outcomes-mean
+    between = (centered.T*p)@centered
+    return dict(source=source,samples=rows,mean_J=mean.tolist(),total_mean_J=float(mean.sum()),
+                within_covariance_J2=within.tolist(),clock_covariance_J2=between.tolist(),
+                **_summary(within+between))

@@ -95,3 +95,31 @@ class Calorimetry(unittest.TestCase):
         self.case["outlet"]["response_s"] = 200
         with self.assertRaisesRegex(ValueError,"nonpositive"):
             run(self.case,"calorimetry")
+
+    def test_clock_offsets(self):
+        self.case.pop("model")
+        self.case["times_s"] = [.1,.8,1.9]
+        self.case["clock_study"] = dict(source="test",
+            samples=[dict(probability=.5,clocks=dict(outlet=dict(offset_s=offset)))
+                     for offset in (-.05,.05)])
+        data = run(self.case,"calorimetry")
+        clock = data["clock_study"]
+        # Offset shifts the ramp by 0.1 K either way.
+        t = np.array(self.case["times_s"])
+        effect = .1*np.diff(t+.5*t*t)
+        np.testing.assert_allclose(data["coolant_J"],clock["mean_J"])
+        np.testing.assert_allclose(clock["clock_covariance_J2"],np.outer(effect,effect))
+        total = np.array(clock["within_covariance_J2"])+clock["clock_covariance_J2"]
+        self.assertAlmostEqual(clock["total_std_J"]**2,total.sum())
+
+    def test_clock_drift(self):
+        self.case.pop("uncertainty")
+        sample = dict(probability=1.,clocks=dict(outlet=dict(drift_ppm=1000)))
+        self.case["clock_study"] = dict(source="test",samples=[sample])
+        output = run(self.case,"calorimetry")
+        clock = output["clock_study"]
+        self.assertAlmostEqual(clock["total_mean_J"],output["total_J"]/1.001)
+        self.assertEqual(clock["total_std_J"],0)
+        sample["clocks"]["outlet"]["offset_s"] = .05
+        with self.assertRaisesRegex(ValueError,"clock sample 0.*coverage"):
+            run(self.case,"calorimetry")
