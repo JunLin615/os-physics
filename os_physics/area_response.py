@@ -59,7 +59,7 @@ def _nodal(lo, hi, edges, order):
     return rows
 
 
-def history(*, frame, times_s, x_edges_m, y_edges_m, displacement_m, sensors, order=1):
+def history(*, frame, times_s, x_edges_m, y_edges_m, displacement_m, sensors, order=1, frequencies_Hz=None):
     """Exposure means and temporal RMS of signed out-of-plane footprint motion."""
     t = np.asarray(times_s, float)
     field = np.asarray(displacement_m, float)
@@ -92,4 +92,8 @@ def history(*, frame, times_s, x_edges_m, y_edges_m, displacement_m, sensors, or
         results.append(dict(bounds_m=[a,b,c,d], window_s=[start,end], corners=gains.tolist(),
                             motion_m=motion.tolist(), mean_m=float(mean),
                             temporal_std_m=float(np.sqrt(variance))))
+    if frequencies_Hz is not None:
+        from .exposure_sampling import audit
+        for row in results:
+            row["sampling"] = audit(t, row["window_s"], frequencies_Hz)
     return dict(frame=frame, times_s=t.tolist(), sensors=results)
