@@ -7,7 +7,16 @@ from scipy.optimize import least_squares
 def _history(edges, streams, h_in, table, initial_K, fixed, params, audit=None, bath=None):
     ambient = bath["temperature_K"] if bath else 0.
     leak = bath["conductance_W_K"] if bath else 0.
-    m,c,g,tau = np.exp(params)
+    # The multi-bath fit adds a fifth tangent to the state-only solve.
+    # Ledger offsets below retain the original four-parameter layout.
+    fit_leak = len(params)==5
+    if fit_leak:
+        if not bath or audit is not None:
+            raise ValueError("leak tangent requires a bath and no ledger")
+        leak = np.exp(params[4])
+    m,c,g,tau = np.exp(params[:4])
+    width = len(params)
+    end = 3+3*width
     if np.isscalar(initial_K):
         initial_K = (initial_K,)*3
     liquid0,wall0,probe0 = initial_K
@@ -30,7 +39,7 @@ def _history(edges, streams, h_in, table, initial_K, fixed, params, audit=None, 
         heat = np.sqrt(max(0,cp[j]**2+2*slope[j]*dh))
         return table.t[j]+2*dh/(cp[j]+heat),heat
 
-    state = np.r_[table.enthalpy(liquid0),wall0,probe0,np.zeros(12)]
+    state = np.r_[table.enthalpy(liquid0),wall0,probe0,np.zeros(3*width)]
     joint = audit is not None and audit.get("joint",False)
     if audit is not None:
         state = np.r_[state,0.,0.,0.]
@@ -61,7 +70,9 @@ def _history(edges, streams, h_in, table, initial_K, fixed, params, audit=None, 
             a = np.array([[(-rate-g/heat)/m,g/m,0],
                           [g/(c*heat),-(g+leak)/c,0],[1/(tau*heat),0,-1/tau]])
             b = np.array([[-dh,0,-exchange/m,0],[0,-dw,exchange/c,0],[0,0,0,-dp]])
-            derivative = np.concatenate(([dh,dw,dp],(a@z[3:15].reshape(3,4)+b).ravel()))
+            if fit_leak:
+                b = np.column_stack((b,[0.,-loss/c,0.]))
+            derivative = np.concatenate(([dh,dw,dp],(a@z[3:end].reshape(3,width)+b).ravel()))
             if audit is not None:
                 probe_h = table.enthalpy(np.clip(p,table.t[0],table.t[-1]))
                 derivative = np.concatenate((derivative,[rate*h-incoming,rate*probe_h-incoming,exchange]))
@@ -89,7 +100,7 @@ def _history(edges, streams, h_in, table, initial_K, fixed, params, audit=None, 
             or np.any(rows[:,0]>h_grid[-1]+1e-8)):
         raise ValueError("wall fit leaves the fluid temperature domain")
     fluid = np.array([invert(h)[0] for h in rows[:,0]])
-    sensitivities = rows[:,3:15].reshape(-1,3,4)
+    sensitivities = rows[:,3:end].reshape(-1,3,width)
     if audit is not None:
         # Replay the forward probe at the log cadence, with the fitted meters.
         probe = np.interp(grid,samples,np.interp(samples,grid,probe_trace))
