@@ -1077,3 +1077,42 @@ dn/dT + 0.5 α。横向梯度 2000 K/m 时二阶模型在空气中始终给 +16 
 含测量的标准差 0.302 µrad。空气中一、二阶各为 −11.664、+16 µrad，
 参数标准差仅 0.243、0.2 µrad，未含网格偏差。只改变外界光学折射率，
 保持相同热和机械条件，未实测。
+
+## Compare proposed measurements · 比较候选观测
+
+```sh
+python benchmarks/window_design.py
+python benchmarks/window_design.py --emit | os-physics --analysis identify - --fields rank,designs/thickness
+```
+
+Given forecasts, add a list `designs`. Each design has a unique name and
+rows. A row selects the zero-based forecast output index and specifies
+positive sigma in that row's unit. Optional shared loadings may match
+existing calibration sources. A design can also supply a correlation
+matrix between its new measurements. Repeated indices represent separate
+measurements. Each design independently augments the original training
+Jacobian at the same fitted parameters. No predicted value becomes a
+training observation. The augmented error model includes shared offsets
+across existing and proposed readings. The output for each design reports
+rank and singular values. Full rank adds parameter standard deviations
+and covariance of all forecast signals, excluding future measurement
+noise. This is a local planning estimate. For a rank-deficient baseline,
+repeat with different admissible parameter choices before selecting sensors.
+
+With only net path measured in the preceding window, repeating path
+leaves rank one. One independent 4 nm thickness instrument gives rank
+two and 226.27 nrad parameter uncertainty on the immersed angle. Two
+independent instruments reduce this to 195.96 nrad. At correlation 0.9
+the result is 223.43 nrad. Synthetic error assumptions only.
+
+给出 forecasts 后可添加 designs 列表。每项给唯一名称 name 及 rows，
+各行按 index 选预报输出（从零开始），给同单位正标准差 sigma。可用
+shared 关联原标定误差，或给设计内新增观测的 correlation。重复下标
+代表多次测量。逐个方案在同一拟合点扩充原训练雅可比，保留跨观测共同
+偏差，不把预报值当成观测。返回秩和奇异值，满秩另给参数标准差与全部
+预报信号的协方差，不含未来测量噪声。仅局部估计，原拟合秩不足时应换
+不同可行参数检查选点。
+
+上例只测过净光程，再测一次仍秩一。增设单个独立 4 nm 测厚通道后秩二，
+浸没角度的参数标准差 226.27 nrad。两个独立通道为 195.96 nrad；若相关
+系数 0.9 则为 223.43 nrad。均为假定噪声。

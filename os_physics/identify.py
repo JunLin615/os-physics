@@ -254,7 +254,7 @@ def _whiten(values, rows, blocks):
 
 
 def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_null=False,
-          slope_scales=None, profiles=None, forecasts=None):
+          slope_scales=None, profiles=None, forecasts=None, designs=None):
     """Within-run correlations and shared sensor offsets. Entire experiments are held out together."""
     if type(diagnose_null) is not bool:
         raise ValueError("diagnose_null must be boolean")
@@ -446,23 +446,30 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
             null = np.eye(len(names)) - vt[:rank].T @ vt[:rank]
         diagnostics[f"unresolved_{coordinate}_projector"] = null.tolist()
 
-    def gradients(rows, group):
+    def gradients(rows, group, report_null=True):
         steps = np.cbrt(np.finfo(float).eps)*np.maximum(1, abs(fit.x))
         jac = np.column_stack([(predict(fit.x+d, group)-predict(fit.x-d, group))/(2*h)
                                for d, h in zip(np.diag(steps), steps)])
-        if diagnose_null:
+        if diagnose_null and report_null:
             for row, gradient in zip(rows, jac @ null):
                 row[f"unresolved_{coordinate}_gradient"] = gradient.tolist()
                 row[f"unresolved_{coordinate}_sensitivity"] = float(np.linalg.norm(gradient))
         return jac
 
     future = observations("forecast")
+    if designs is not None and not future:
+        raise ValueError("designs requires forecasts")
     if future:
         diagnostics.update(forecasts=future, forecast_covariance=None)
         for row, value in zip(future, predict(fit.x, "forecast")):
             row["predicted"] = float(value)
-        if full or diagnose_null:
+        if full or diagnose_null or designs is not None:
             jac = gradients(future, "forecast")
+            if designs is not None:
+                from ._measurement_design import compare
+                diagnostics["designs"] = compare(
+                    designs, (train, blocks[False]), gradients(train, False, False),
+                    jac, np.where(linear, step, params), rank_rtol, rank_atol)
             if full:
                 effects = jac @ factor
                 diagnostics["forecast_covariance"] = (effects @ effects.T).tolist()
