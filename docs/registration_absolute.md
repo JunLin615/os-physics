@@ -127,3 +127,55 @@ the continuum sign or the physical damping model.
 起始网格扭转为 +1.3752×10⁻⁷ nrad，只加 x、y、z 三个单轴改变量会预测为负，
 仅 xz 交互就补回 +6.075×10⁻⁸ nrad。128 与 256 步的八个全坐标读数均为正。
 时间与曝光独立积分，Q2 矩阵及足迹采样共享。连续体符号和真实阻尼仍未验证。
+
+## Does the detector weighting change the mesh trend? / 探测器权重会改变网格趋势吗？
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.registration_area
+python -m unittest discover -s tests -p 'test_registration*.py'
+```
+
+Hold the early wide exposure, mass damping and 75 mm scale fixed. Compare
+two hypothetical detectors on each full trajectory. The first uses the
+nine taps above with tensor weights (¼, ½, ¼) on each axis. The second
+averages uniformly inside the same outer bounds on the undeformed top
+face. Split at all x and y cell edges, then take the tensor product of
+two-point Gauss rules. This integrates each biquadratic Q2 trace exactly
+up to roundoff on these affine cells. The nine taps and uniform detector
+have equal centroids but different second moments.
+
+固定早宽窗、质量阻尼和 75 mm 标尺，在同一条全坐标历程上比较两种假设。
+第一种用九点，每轴权重为 (¼, ½, ¼)，第二种在未变形顶面同样的矩形范围
+内均匀平均。按 x、y 网格线切分，每块用两点高斯公式的张量积，在这些
+仿射单元上可精确积分双二次迹函数，舍入误差除外。两种采样形心相同，
+二阶矩不同。
+
+Use `--levels 2 3` for 8×2×2 then 12×3×3, `--far-mm 26.3 25.6 -5.8 1.45`
+for far length, width and center shifts relative to (105, 15) mm.
+Read each matrix by sampling scheme (taps, area) then drive (translation,
+twist). Subtract the previous mesh at the finest time resolution to get
+`mesh_change_nrad`. Subtract the area change from the tap change for
+`mesh_sampling_interaction_nrad`. Defaults give the following synthetic
+results in nrad, at 256 steps per cycle.
+
+上述选项依次指定网格等级及远端长、宽和相对于 (105, 15) mm 的中心偏移。
+矩阵按采样（九点、面积）和激励（平动、扭转）排列。最细时间档读数减去
+上一网格相应读数得网格变化，再用九点变化减面积变化得交互项。下表为
+默认合成算例，每周期 256 步，单位 nrad。
+
+| Sampling / 采样 | Translation change / 平动变化 | Twist change / 扭转变化 | Fine twist / 细网格扭转 |
+|---|---:|---:|---:|
+| Taps / 九点 | −1.3783×10⁻⁵ | −6.9490×10⁻⁸ | +6.8027×10⁻⁸ |
+| Area / 面积 | +1.4405×10⁻⁶ | −4.1389×10⁻⁸ | +2.4453×10⁻⁸ |
+
+The translation mesh trend reverses. On the finer grid the 96-mode twist
+is negative for taps and positive for area. The area projection exceeds
+the full twist by 1.63×10⁻⁸ nrad, compared with an absolute 128 to 256
+step change of 4.09×10⁻¹¹ nrad. Both projections include two static shapes.
+These sampling choices represent distinct assumed sensitivities.
+Neither establishes detector calibration or continuum convergence.
+
+平动网格趋势反向。细网格 96 阶扭转九点为负，面积为正。面积投影高于
+全坐标结果 1.63×10⁻⁸ nrad，而 128 至 256 步绝对变化为 4.09×10⁻¹¹ nrad。
+两种投影均另加两个静态方向。探测器灵敏度分布是假设，未实测标定，
+也未证实连续体收敛。
