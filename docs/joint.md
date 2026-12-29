@@ -65,3 +65,30 @@ uniqueness or dynamic stability is inferred.
 0.23025 W。热浴例分别用上述三个区间得 0、4.9172、671.498 N。二阶可
 表示解析轴向位移，单格一阶却在中间解给出部分接触与 4.8052 N。端点
 同号不能排除其间有两解，未判定唯一性或动态稳定性。
+
+### Multiple branches / 多个平衡分支
+
+```sh
+python benchmarks/stop_bath.py --hot 0 1000 --scan | os-physics --analysis stop_bath - --fields count,solutions/1/response,solutions/2/response
+```
+
+Set `interior_N` to strictly increasing forces inside the bracket.
+The scan returns `solutions` for sampled exact zeros and intervals with
+opposite signs. It can miss tangencies, paired roots and roots adjacent
+to a sampled zero. A count of zero only reports the scan outcome.
+Repeat with a finer grid. To estimate sensitivity add
+`"differences":{"load_N":0.01,"bath_K":0.001}`. For trial load F and
+bath T let R(F,T) be the returned compression before enforcing R=F.
+The response reports finite differences of R in F and T, with the
+force span clipped at zero. Implicit dF/dT equals R_T/(1−R_F).
+This estimate is null if the stencil crosses opening or R_F equals
+one. Check step dependence near partial contact and near unit gain.
+The synthetic middle branch gives −0.292 N/K, the upper +39.915 N/K.
+Opposite signs do not determine dynamic stability.
+
+给出括区间内严格递增的试算力列表。扫描保留采样零点和变号区间中的根，
+可能漏掉相切根、成对根或紧邻采样零点的根，需加密复算。按上例给出力与
+温度差分步长，输出试算反力对载荷和热浴温度的偏导及隐式耦合导数。力下限
+截在零，跨越开离或增益为一时不报告耦合导数。部分接触和接近单位增益时
+检查步长依赖。合成中间支与高载支分别为 −0.292、+39.915 N/K，无法
+据此判定动态稳定性。
