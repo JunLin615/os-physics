@@ -1,0 +1,49 @@
+"""Conforming six-tetrahedron subdivision of axis-aligned bricks."""
+import numpy as np
+
+
+def solve(shape, size_m, frame, origin_m=(0, 0, 0)):
+    """Mesh a cuboid. Return right-handed tetrahedra and outward face triangles."""
+    if len(shape) != 3 or any(type(n) is not int or n <= 0 for n in shape):
+        raise ValueError("shape requires three positive integer brick counts")
+    if not isinstance(frame, str) or not frame.strip():
+        raise ValueError("frame requires a coordinate system name")
+    size = np.asarray(size_m, float)
+    origin = np.asarray(origin_m, float)
+    if (size.shape != (3,) or origin.shape != (3,) or not np.isfinite(origin).all()
+            or not np.isfinite(size).all() or np.any(size <= 0)):
+        raise ValueError("provide finite xyz origin_m and positive xyz size_m")
+
+    nx, ny, nz = shape
+    dims = (nx+1, ny+1, nz+1)
+    ids = np.arange((nx+1)*(ny+1)*(nz+1)).reshape(dims, order="F")
+    axes = [np.linspace(a, a+b, n+1) for a, b, n in zip(origin, size, shape)]
+    if any(not np.isfinite(axis).all() or np.any(np.diff(axis) <= 0) for axis in axes):
+        raise ValueError("grid spacing lost at this origin, use a closer reference frame")
+    nodes = np.column_stack([grid.ravel(order="F") for grid in
+                             np.meshgrid(*axes, indexing="ij")])
+
+    # All bricks share the same low-to-high body diagonal. For each cyclic
+    # pair of directions make two positive tetrahedra from the two paths
+    # through the corresponding square to that diagonal.
+    base = ids[:-1, :-1, :-1].ravel(order="F")
+    strides = (1, nx+1, (nx+1)*(ny+1))
+    diagonal = sum(strides)
+    offsets = []
+    faces, node_sets = {}, {}
+    for axis, label in enumerate("xyz"):
+        u, v = strides[(axis+1) % 3], strides[(axis+2) % 3]
+        offsets.extend([[0, u, u+v, diagonal], [0, u+v, v, diagonal]])
+        for side, index in (("-", 0), ("+", -1)):
+            key = label + side
+            plane = np.take(ids, index, axis=axis)
+            node_sets[key] = np.sort(plane.ravel()).tolist()
+            corners = plane[:-1, :-1].ravel(order="F")
+            triangles = np.array([[0, u, u+v], [0, u+v, v]])
+            if side == "-":
+                triangles = triangles[:, ::-1]
+            faces[key] = (corners[:, None, None] + triangles).reshape(-1, 3).tolist()
+    cells = (base[:, None, None] + np.array(offsets)).reshape(-1, 4)
+    return dict(nodes_m=nodes.tolist(), tetrahedra=cells.tolist(), frame=frame,
+                faces=faces, node_sets=node_sets, shape=list(shape),
+                size_m=size.tolist(), origin_m=origin.tolist())

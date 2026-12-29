@@ -1,0 +1,8 @@
+{
+  "kind": "mesh",
+  "shape": [2, 1, 1],
+  "size_m": [0.04, 0.02, 0.01],
+  "frame": "bench",
+  "origin_m": [0.1, -0.01, 0],
+  "metadata": {"source": "synthetic cuboid"}
+}
