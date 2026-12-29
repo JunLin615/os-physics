@@ -229,3 +229,27 @@ a continuum contact area or load distribution.
 元数据分别记录各类支承的面组顺序。合成试件二阶两级积分时限位承担
 4.843 N，与夹具合计 (−5,5,5) N，关于台架原点合矩 (−0.5,−2,1.5) N m。
 单单元仅核验平衡，不能据此判断接触面积或载荷分布精度。
+
+### Check footprint spread / 核对面组分布
+
+Each patch reports `covariance_m2`, the uniform area mean of
+(x − centroid)(x − centroid)ᵀ in the target frame. The three edge
+midpoints integrate these quadratics exactly on each flat triangle.
+In a registration file add both `covariance_m2` and
+`covariance_tolerance_m2` to an expected patch to limit the Frobenius
+norm of the difference in m². For instance a centered 2 × 1 mm pad
+parallel to xy has diagonal (4, 1, 0) × 10⁻⁶ / 12 m². Swapping the
+width and height preserves area, centroid and net pressure force
+but swaps the first two entries. Matching second moments still
+allows different holes and boundaries.
+
+每组输出目标系中以形心为原点、按面积平均的二阶矩矩阵
+`covariance_m2`。平面三角形三边中点等权积分对二次函数精确。
+在 expected 对应面组同时给出该矩阵与 `covariance_tolerance_m2`，
+按差矩阵的 Frobenius 范数核对，单位 m²。平行 xy 的 2 × 1 毫米
+矩形对角项为 (4, 1, 0) × 10⁻⁶ / 12 m²，交换长宽后面积、形心和
+均布压力合力不变，前两项互换。相同二阶矩仍不能保证孔洞或边界一致。
+
+```sh
+PYTHONPATH=.:tests python -m unittest test_patch_covariance test_gmsh test_import_contact
+```
