@@ -483,3 +483,35 @@ feedback, recirculation, reactions or measured data.
 合成例等流量 300 和 320 K 混合为 310.45361 K。2 g 存液首秒储热 11 J，
 支路贡献 +5.5、−16.5 J。停泵一秒，单开冷路下一秒带走 5.5 J。
 不计水力反馈、回流或化学反应，无实测。
+
+## Does a thermometer cool the sample? / 探头会冷却试块吗？
+
+```sh
+python benchmarks/probe_loading.py
+python benchmarks/probe_loading.py --emit .4 | os-physics - --fields history_K/1,intervals/0/paths/link_J
+```
+
+An insulated 2 J/K coupon at 300 K receives 2.6 W for 10 s then rests
+for 4 s. Compare probes with heat capacity C = 0.01 or 0.4 J/K and
+conductance G = C/(2 s). Both have the same bath time constant. Without
+loading, the coupon reaches 313 K and a passive indicator reads 310.418 K
+at switch-off. With loading, compare the coupon change relative to bare
+and the indication relative to that changed coupon.
+
+| C (J/K) | Coupon / 试块 (K) | Disturbance / 扰动 (K) | Lag / 滞后 (K) | Reading / 示值 (K) | Probe uptake / 探头吸热 (J) |
+|---|---|---|---|---|---|
+| 0.01 | 312.948 | −0.052 | −2.570 | 310.378 | 0.104 |
+| 0.4 | 311.194 | −1.806 | −2.161 | 309.032 | 3.613 |
+
+Only the smaller probe signals a 310 K threshold by switch-off.
+Check against the stored 26 J and the independent scalar equation
+for coupon minus probe temperature D, dD/dt = P/2 − G(1/2 + 1/C)D
+in SI. Both nodes are assumed isothermal, with no wire losses.
+Finite sensor area and thermal spreading need a separate spatial model.
+
+合成绝热试块热容 2 J/K，从 300 K 加热 10 秒，功率 2.6 W，再停热 4 秒。
+令探头热导等于热容除以 2 秒，两者恒温浴时间常数相同。关断时无负载试块
+313 K，被动示值 310.418 K。上表分别列安装引起的试块温变和示值相对安装后
+试块的滞后。只有小探头能在关断前达到示例 310 K 门槛。用总储能 26 J
+和上述试块减探头温差的独立标量方程复核。假定两节点各自等温，无引线散热，
+有限面积和热扩散需另作空间检验。
