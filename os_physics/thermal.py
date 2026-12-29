@@ -172,8 +172,11 @@ def _enclosure(*, nodes, emissivity, source, area_m2=None, view_factors=None, ge
 
 
 def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convection=(), radiation=(), enclosures=(),
-          times_s=None, initial_K=None, capacity_J_K=None, extra_power_W=None, integrator="backward_euler"):
+          times_s=None, initial_K=None, capacity_J_K=None, extra_power_W=None, integrator="backward_euler",
+          path_energy=False):
     """Steady balance, backward Euler or linear exponential propagation."""
+    if type(path_energy) is not bool or (path_energy and times_s is None):
+        raise ValueError("path_energy must be boolean and needs a transient network when enabled")
     if integrator not in ("backward_euler", "exponential", "sparse_exponential"):
         raise ValueError("unknown thermal integrator")
     exponential = integrator != "backward_euler"
@@ -390,6 +393,8 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
                     raise ValueError("invalid temperature during propagation")
             # Interval flux averages give the energy ledger, final rates remain instantaneous.
             ledger, mean_loss = evaluate(average, average, 0.)
+            if path_energy:
+                transferred = dt*flows
             ledger += storage*(temp-previous)
             error = float(np.max(abs(ledger[free]),initial=0))
             residual, loss = evaluate(temp,temp,0.)
@@ -425,6 +430,8 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
             else:
                 raise ValueError("thermal balance did not converge, check scaling and loads")
             ledger, mean_loss = residual, loss
+            if path_energy:
+                transferred = dt*flows
         peak = max(peak, error)
         counts.append(iteration)
         if transient:
@@ -436,6 +443,20 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
             energy.append(dict(input_J=supplied, environment_J=environment,
                                sink_J=thermostat, stored_J=stored,
                                imbalance_J=supplied - environment - thermostat - stored))
+            if path_energy:
+                exported = np.bincount(left, weights=transferred, minlength=n)
+                exported = exported - np.bincount(right, weights=transferred, minlength=n)
+                supplied_node = dt*power
+                removed = dt*mean_loss
+                sunk = np.where(fixed, -dt*ledger, 0.)
+                change = cap*(temp-previous)
+                mismatch = supplied_node-exported-removed-sunk-change
+                energy[-1]["paths"] = dict(nodes=np.column_stack((left,right)).tolist(),
+                                            link_J=transferred[:internal].tolist(),
+                                            enclosure_J=transferred[internal:].tolist(),
+                                            input_J=supplied_node.tolist(), exported_J=exported.tolist(),
+                                            environment_J=removed.tolist(), sink_J=sunk.tolist(),
+                                            stored_J=change.tolist(), imbalance_J=mismatch.tolist())
 
     result = dict(temperature_K=temp.tolist(), link_W=flows[:internal].tolist(), factorizations=factorizations,
                   sink_W=np.where(fixed, -residual, 0.).tolist(),

@@ -259,6 +259,13 @@ def _moving_balance(network, times, loads, history):
         factors += result["factorizations"]
         begin = len(network.get("links", []))
         row["contact_W"] = result["link_W"][begin:len(links)]
+        if network.get("path_energy"):
+            paths = result["intervals"][0]["paths"]
+            row["contact_J"] = paths["link_J"][begin:len(links)]
+            split = len(row["heat_a_W"])
+            keys = ("input_J", "exported_J", "environment_J", "sink_J", "stored_J", "imbalance_J")
+            row["side_energy"] = {name: {key: sum(paths[key][part]) for key in keys}
+                                  for name, part in (("a", slice(split)), ("b", slice(split, None)))}
     result.update(history_K=temperatures, iterations=iterations, intervals=intervals,
                   times_s=(times-times[0]).tolist(), factorizations=factors, residual_W=peak)
     return result

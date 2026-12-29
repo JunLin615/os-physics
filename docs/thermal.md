@@ -258,3 +258,22 @@ The opposite unit square factor is 0.1998248956984.
 凹腔或内有遮挡物时请保留默认射线法。此法忽略 power 与 seed，
 代价随面数平方增长。检查修正前最大行和偏差 max_closure_error 与
 最大修正量 max_correction，两者均不能界定局部热流误差。
+
+## Path energies / 逐路径热量
+
+Set `path_energy: true` on a transient network to include
+`intervals[i].paths`. For each directed pair in nodes, take signed
+joules from link_J (links then bars) followed by enclosure_J (effective
+radiative pairs). Positive values move from the first node to the second.
+Exponential schemes integrate mean flux. Backward Euler uses the
+end-of-step flux for the whole interval. The other vectors are per
+node. input_J includes every thermal source. exported_J sums net
+outward transfer to other nodes. Subtract it, environment_J, sink_J
+and stored_J from input_J to recover imbalance_J. Keep this optional
+for large grids as every interval retains the full path list.
+
+瞬态热网可设 path_energy 为 true。每个区间 paths.nodes 按有向节点对排列，
+能量顺次取 link_J（连接、导热杆）和 enclosure_J（闭腔等效辐射对），单位 J，
+正值从首节点传到次节点。指数积分用区间平均通量，后向欧拉按步末通量。
+其余数组按节点排列。输入热量减去向其他节点净输出、环境散热、恒温移热和
+储热即为残差。每步保留全部路径，大网格需考虑存储开销。

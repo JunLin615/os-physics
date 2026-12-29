@@ -142,3 +142,22 @@ contact_W_K（可为零）。闭合时热导等于截距加斜率乘法向力，
 含剪切耦合的法向力，温度反馈每次重算连接。温差仍按区间热模型求解，
 热流须另查时间加密。上例中段平均热导 9.629630 mW/K。斜率为合成假设，
 实际接头须独立标定。
+
+## Energy by side / 两侧热量收支
+
+```sh
+python -c 'import json; c=json.load(open("examples/sliding_passive.json")); c["network"]["path_energy"]=True; print(json.dumps(c))' | os-physics - --fields thermal_feedback/replay/history/2/contact_J,thermal_feedback/replay/history/2/side_energy
+```
+
+With [path energies](thermal.md#path-energies--逐路径热量) and contact_W_K,
+contact_J follows each step's contact_links in order, positive A to B.
+The side_energy sums are thermal only. Input includes reversible heat
+and friction. Net exported energy includes any parallel path between
+sides. In the last step A transfers 0.866051 and 0.475443 mJ through
+the two moving links and loses another 4.192302 mJ to the environment.
+The links still use interval mean conductances.
+
+同时启用路径能量和移动热导时，contact_J 按当步 contact_links 排列，正值
+从 A 到 B。side_energy 只计热收支，输入含可逆热及摩擦热，净输出包含两侧间
+其他并联路径。末步两条移动路径分别传递 0.866051、0.475443 mJ，A 另向
+环境散热 4.192302 mJ。仍使用区间平均热导，合成例无实测。
