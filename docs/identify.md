@@ -1853,3 +1853,25 @@ datum. A nonpositive inferred pad compliance is reported as unresolved.
 降温 6 K 留出实际力和示值各为 343.396、355.396 N，拟合均值局部标准差
 2.72、4.98 N，未加新观测噪声。零空间投影数值依赖坐标尺度。假设模量、温度及
 位移基准准确，反推支座柔度非正则保留未解。
+
+### An uncertain motion datum / 位移基准误差
+
+`python -m benchmarks.pad_datum` adds a shared 12 nm motion offset. An
+unmodelled d metres lets the fitted force intercept rise by d EA/(0.6 L)
+while the force zero falls by the same amount. All training predictions
+stay fixed. Here the true force prediction is 7 N high despite negligible
+residuals and the fitted pad offset is −378.8 nm instead of −400 nm.
+Fitting both zeros leaves rank 4/5. In `pad_bias.infer`, set `fit_datum=True`
+and give optional independent `reference_m` or `tare_N` pairs (zero reading,
+standard deviation). Either breaks that ambiguity. A 2 nm displacement
+reference, a 1 N force tare and both together give 2.95, 5.08 and 2.91 N
+local standard deviation on the fitted cooling force. See `covariance_order`
+for joint rows and columns. These controls assume independent references
+and constant offsets during heating and cooling.
+
+上述例子加入共同位移偏移 12 nm。忽略偏移可让实际力截距上移 7 N、测力零点
+下移 7 N，训练残差仍近零，支座偏移由 −400 误估为 −378.8 nm。同时拟合两零点
+秩为 4/5。设置 fit_datum=True，独立位移或测力参考用（零点读数，标准差）。
+2 nm 位移参考、1 N 测力参考和两者合用时，降温实际力拟合均值的局部标准差
+分别为 2.95、5.08、2.91 N。联合协方差顺序见 covariance_order。假设参考独立，
+升降温期间零点恒定。
