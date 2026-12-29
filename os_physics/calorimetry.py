@@ -21,17 +21,26 @@ def _channel(name, spec, variable_cp):
     return t,z
 
 
-def solve(*, inlet, outlet, rate, times_s, model=None, stream_index=0, uncertainty=None,
+def solve(*, inlet=None, outlet, rate=None, times_s, model=None, stream_index=0, uncertainty=None,
           probe_calibration=None, clock_study=None, fluid=None,
-          aggregate_model=False, fluid_study=None):
-    """Integrate capacity rate times signed outlet minus inlet temperature."""
+          aggregate_model=False, fluid_study=None, feeds=None):
+    """Integrate signed net enthalpy export from one or more supply logs."""
     from . import solve as run
 
     edges = np.asarray(times_s,float)
     if (edges.ndim != 1 or len(edges)<2 or not np.isfinite(edges).all()
             or np.any(np.diff(edges)<=0)):
         raise ValueError("provide increasing interval boundaries in seconds")
-    channels = dict(inlet=inlet,outlet=outlet,rate=rate)
+    if feeds is None:
+        if inlet is None or rate is None:
+            raise ValueError("provide inlet and rate or feeds")
+        channels = dict(inlet=inlet,outlet=outlet,rate=rate)
+    else:
+        if inlet is not None or rate is not None or fluid is None:
+            raise ValueError("feeds replace inlet and rate and require fluid")
+        if any(x is not None for x in (clock_study,uncertainty,probe_calibration)):
+            raise ValueError("feeds require fixed clocks and fixed probe parameters")
+        channels = dict(feeds=feeds,outlet=outlet)
     fits = {}
     if probe_calibration is not None:
         from ._probe_fit import fit
@@ -48,7 +57,10 @@ def solve(*, inlet, outlet, rate, times_s, model=None, stream_index=0, uncertain
         if fits or uncertainty is not None:
             raise ValueError("tabulated fluid does not support fitted probes or field covariance")
         table = Fluid(**fluid)
-    report = _integrate(edges,channels,fits,uncertainty,table)
+    if feeds is None:
+        report = _integrate(edges,channels,fits,uncertainty,table)
+    else:
+        report = _feeds(edges,feeds,outlet,table)
     if clock_study is not None:
         report["clock_study"] = _clocks(edges,channels,fits,uncertainty,table,**clock_study)
     if type(aggregate_model) is not bool or (aggregate_model and model is None):
@@ -65,6 +77,22 @@ def solve(*, inlet, outlet, rate, times_s, model=None, stream_index=0, uncertain
             raise ValueError("model grid must span the same window and include each boundary")
         rows = run(model)["intervals"]
         predicted = np.add.reduceat([sum(row["coolant_J"][stream_index]) for row in rows],cuts[:-1])
+        if feeds is not None:
+            paths = model["coolant_streams"][stream_index].get("feeds",[])
+            labels = [f["source"] for f in paths]
+            if len(labels)!=len(feeds) or set(labels)!=set(feeds):
+                raise ValueError("match feed names to unique model feed sources")
+            gains = [next(m["feed_J"] for m in row["mixers"] if m["stream_index"]==stream_index)
+                     for row in rows]
+            deviations = []
+            for path,branch in zip(paths,np.add.reduceat(gains,cuts[:-1],axis=0).T):
+                part = report["feeds"][path["source"]]
+                mass = np.add.reduceat(np.diff(t)*path["mass_rate_kg_s"],cuts[:-1])
+                deviations.append(np.abs(branch-part["coolant_J"]))
+                part.update(predicted_J=branch.tolist(),predicted_mass_kg=mass.tolist(),
+                            predicted_minus_log_kg=(mass-part["mass_kg"]).tolist(),
+                            predicted_minus_log_J=(branch-part["coolant_J"]).tolist())
+            report["sum_absolute_feed_residuals_J"] = np.sum(deviations,axis=0).tolist()
         if aggregate_model:
             report["model_steps"] = np.diff(cuts).tolist()
         report.update(stream_index=stream_index, predicted_J=predicted.tolist(),
@@ -75,6 +103,26 @@ def solve(*, inlet, outlet, rate, times_s, model=None, stream_index=0, uncertain
         report["fluid_study"] = _tables(edges,channels,fluid,model,stream_index,
                                          aggregate_model,**fluid_study)
     return report
+
+
+def _feeds(edges, feeds, outlet, table):
+    if not isinstance(feeds,dict) or len(feeds)<2:
+        raise ValueError("supply at least two named feeds")
+    parts = {}
+    for name,feed in feeds.items():
+        if (not isinstance(name,str) or not name.strip() or not isinstance(feed,dict)
+                or set(feed)!={"inlet","rate"}):
+            raise ValueError("provide inlet and rate per named feed")
+        try:
+            # Maintain the integration order inlet, outlet, rate on each grid.
+            channels = dict(inlet=feed["inlet"],outlet=outlet,rate=feed["rate"])
+            parts[name] = _integrate(edges,channels,{},None,table)
+        except (TypeError,ValueError) as exc:
+            raise ValueError(f"feed {name}: {exc}") from exc
+    energy = np.sum([r["coolant_J"] for r in parts.values()],axis=0)
+    return dict(times_s=edges.tolist(),fluid=table.summary,feeds=parts,
+                coolant_J=energy.tolist(),mean_W=(energy/np.diff(edges)).tolist(),
+                total_J=float(energy.sum()))
 
 
 def _tables(edges, channels, fluid, model, stream_index, aggregate_model, *, source, samples):
@@ -176,6 +224,7 @@ def _integrate(edges, channels, fits, uncertainty, table, clocks=None):
                   mean_W=(measured/np.diff(edges)).tolist(),total_J=float(measured.sum()))
     if table is not None:
         report["fluid"] = table.summary
+        report["mass_kg"] = np.add.reduceat(.5*np.diff(knots)*(g[:-1]+g[1:]),index[:-1]).tolist()
     if probe:
         report["probe"] = probe
     if uncertainty is not None:
