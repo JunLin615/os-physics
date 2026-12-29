@@ -268,3 +268,29 @@ frequency comparison, with no inferred error bound or measurement.
 16、32、64 段，功率相对误差分别为 2.76%、0.238%、0.0303%，节点复位移
 最大绝对误差仍有 5.59、1.42、0.354 µm。须分别检查端面合力与位移。
 这里只比较离散频点，未给出误差上界，未经实测。
+
+### Audit the driven modes / 支点响应模态检查
+
+```sh
+python -c 'from benchmarks.shutter import drive; import json; print(json.dumps(dict(drive(1,1200), audit_modes=4)))' | os-physics - --fields samples/0/audit
+```
+
+Optional audit_modes on support_drive retains the lowest fixed-support
+modes beside the direct solve. Extend each complex prescribed motion
+statically to all nodes as h, then project the free entries of ω²Mh
+and add modal displacements to h. This reproduces statics even when
+truncated. drive_minus_natural_Hz is signed, damping_ratio is per mode.
+max_error_m compares the largest absolute component difference to the
+direct phasor over all nodes. observed_error_m follows observe and xyz.
+Near-full counts (at least free DOFs minus one) use dense eigenanalysis.
+Avoid splitting clustered modes. Frequency proximity alone does not imply
+participation. The synthetic example gives 2.26 nm maximum truncation
+difference but a [separate spatial comparison](shutter.md#frequency-and-spatial-error--频率与空间误差)
+at the far probe differs by 19.03 µm on the same coarse resolution.
+
+给 support_drive 加 audit_modes 后，同时计算最低若干固支模态。先静力延拓
+复位移得到 h，再投影 ω²Mh 的自由分量，把模态位移加回 h，截断后仍能恢复
+静力。逐阶给出驱动减固有频率的有符号差和阻尼比。max_error_m 为所有节点
+相对直接解的最大复分量差模，observed_error_m 按测点与 xyz 排列。保留数
+达到自由度数减一时转稠密特征求解，避免截断密集模态。接近频率并不保证
+参与明显。例中截断差仅 2.26 nm，粗网格与独立六面体的远点差却达 19.03 µm。
