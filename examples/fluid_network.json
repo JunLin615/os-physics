@@ -1,0 +1,19 @@
+{
+  "kind": "thermal",
+  "power_W": [10.5,0],
+  "times_s": [0,1,2],
+  "initial_K": [300,300],
+  "capacity_J_K": [0,0],
+  "path_energy": true,
+  "coolant_streams": [{
+    "source": "synthetic two-volume loop with pump restart",
+    "nodes": [0,1],
+    "mass_rate_kg_s": [0,0.001],
+    "inventory_kg": [0.001,0.001],
+    "inlet_K": 300,
+    "fluid": {
+      "source": "synthetic single-phase test table",
+      "csv_text": "T_K,cp_J_kgK\n290,900\n305,1050\n330,1300\n"
+    }
+  }]
+}

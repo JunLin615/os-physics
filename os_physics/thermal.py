@@ -3,6 +3,8 @@ import numpy as np
 from scipy.sparse import bmat, coo_matrix, csr_matrix, diags
 from scipy.sparse.linalg import expm_multiply, splu
 
+from ._fluid import Fluid
+
 SIGMA = 5.670374419e-8  # Stefan-Boltzmann constant, W/(m² K⁴)
 
 
@@ -259,13 +261,23 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
         bath(i, sky, eps * area * SIGMA, 4)
 
     streams = []
+    fluids = []
+    fluid_nodes = np.zeros(n, bool)
+    lower = np.zeros(n)
+    upper = np.full(n, np.inf)
     transport_histories = []
     upstream, downstream, transport = [], [], []
     for stream in coolant_streams:
         if integrator == "exponential":
             raise ValueError("directed coolant transport requires sparse_exponential or backward_euler")
         ids = [node(i) for i in stream["nodes"]]
-        rate = np.asarray(stream["capacity_rate_W_K"], float)
+        variable = "fluid" in stream
+        if variable:
+            if exponential or "capacity_rate_W_K" in stream or "mass_rate_kg_s" not in stream:
+                raise ValueError("fluid requires backward_euler and mass_rate_kg_s alone")
+        elif "mass_rate_kg_s" in stream or "inventory_kg" in stream:
+            raise ValueError("coolant mass requires a fluid table")
+        rate = np.asarray(stream["mass_rate_kg_s" if variable else "capacity_rate_W_K"], float)
         inlet = np.asarray(stream["inlet_K"], float)
         if (not ids or len(ids) != len(set(ids)) or not np.isfinite(rate).all() or np.any(rate < 0)
                 or (times_s is None and (rate.ndim or rate == 0))
@@ -275,8 +287,27 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
             raise ValueError("coolant needs distinct nodes, nonnegative interval rates (positive steady) and positive inlet K")
         if not isinstance(stream.get("source"), str) or not stream["source"].strip():
             raise ValueError("coolant requires source")
-        streams.append((ids, rate, inlet))
         anchors.update(ids)
+        if variable:
+            fluid = Fluid(**stream["fluid"])
+            if np.any((inlet < fluid.t[0]) | (inlet > fluid.t[-1])):
+                raise ValueError("coolant inlet outside fluid table")
+            if times_s is None:
+                if "inventory_kg" in stream:
+                    raise ValueError("inventory_kg requires times_s")
+                mass = np.zeros(len(ids))
+                ambient_K.append(float(inlet))
+            else:
+                mass = _vector(stream.get("inventory_kg"), len(ids), "inventory_kg")
+                if np.any(mass <= 0):
+                    raise ValueError("positive coolant inventory_kg required")
+            fluid_nodes[ids] = True
+            lower[ids], upper[ids] = fluid.t[0], fluid.t[-1]
+            enthalpy = fluid.enthalpy
+            fluids.append((ids, rate, inlet, enthalpy, enthalpy.derivative(), mass))
+            streams.append((ids, rate, inlet, enthalpy))
+            continue
+        streams.append((ids, rate, inlet, None))
         if rate.ndim:
             diagonal_histories.append((ids, rate))
             start = len(transport)
@@ -291,6 +322,15 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
         upstream.extend(ids[:-1])
         downstream.extend(ids[1:])
         transport.extend([0. if rate.ndim else float(rate)]*(len(ids)-1))
+    if fluids:
+        visited = set()
+        for ids, _, _, enthalpy in streams:
+            if enthalpy is not None:
+                if visited.intersection(ids):
+                    raise ValueError("fluid nodes require a single coolant stream")
+                visited.update(ids)
+            elif fluid_nodes[ids].any():
+                raise ValueError("fluid nodes require a single coolant stream")
     transport = np.asarray(transport, float)
 
     edges = []
@@ -305,8 +345,6 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
         neighbors[i].add(j)
         neighbors[j].add(i)
 
-    lower = np.zeros(n)
-    upper = np.full(n, np.inf)
     conductors = [_Bar(**bar) for bar in bars]
     for bar in conductors:
         i, j = node(bar.i), node(bar.j)
@@ -338,7 +376,9 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
             raise ValueError("times_s must start at zero and increase strictly")
         cap = _vector(capacity_J_K, n, "capacity_J_K")
         initial = _vector(initial_K, n, "initial_K")
-        if np.any(cap < 0) or np.any(cap[free] == 0):
+        if np.any(cap[fluid_nodes]):
+            raise ValueError("use zero capacity_J_K at inventory nodes")
+        if np.any(cap < 0) or np.any(cap[free & ~fluid_nodes] == 0):
             raise ValueError("capacity_J_K must be positive at every free node and nonnegative elsewhere")
         if np.any(initial <= 0) or np.any(initial[fixed] != temp[fixed]):
             raise ValueError("initial_K must be positive and match fixed_K")
@@ -365,15 +405,22 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
         steps = [1.]
 
     if np.any((temp < lower) | (temp > upper)):
-        raise ValueError("initial or fixed temperature outside bar conductivity range")
+        raise ValueError("initial or fixed temperature outside bar conductivity range or fluid table")
 
     # Topology and COO indices are shared by all steps and Newton updates.
     left = np.array([e[0] for e in edges] + [b.i for b in conductors] + [e[0] for e in exchanges], dtype=int)
     right = np.array([e[1] for e in edges] + [b.j for b in conductors] + [e[1] for e in exchanges], dtype=int)
     g0, slopes, refs = np.asarray([e[2:] for e in edges], float).reshape(-1, 3).T
-    nonlinear = bool(exchanges or conductors) or np.any(slopes) or np.any(rad)
+    nonlinear = bool(exchanges or conductors or fluids) or np.any(slopes) or np.any(rad)
     rows = np.concatenate((np.arange(n), left, right, left, right, np.asarray(downstream, int)))
     cols = np.concatenate((np.arange(n), left, left, right, right, np.asarray(upstream, int)))
+    if fluids:
+        rows = np.concatenate([rows] + [np.asarray(ids[1:], int) for ids, *_ in fluids])
+        cols = np.concatenate([cols] + [np.asarray(ids[:-1], int) for ids, *_ in fluids])
+        fluid_change = np.zeros(n)
+        fluid_diagonal = np.zeros(n)
+        fluid_cross = []
+
     flows = np.empty(len(left))
     a = np.empty_like(flows)
     b = np.empty_like(flows)
@@ -384,7 +431,20 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
         loss = h * t + rad * t**4 - ambient
         if downstream:
             np.add.at(loss, downstream, -transport*t[upstream])
+        if fluids:
+            fluid_cross.clear()
+            for ids, rate, inlet, enthalpy, cp, mass in fluids:
+                flow = rate[index] if rate.ndim else float(rate)
+                start = inlet[index] if inlet.ndim else float(inlet)
+                values = enthalpy(np.r_[start, t[ids]])
+                loss[ids] += flow*np.diff(values)
+                fluid_change[ids] = mass*(values[1:] - enthalpy(previous[ids]))
+                slope = cp(t[ids])
+                fluid_diagonal[ids] = (mass/dt + flow)*slope
+                fluid_cross.append(-flow*slope[:-1])
         residual = loss + storage * (t - previous) - power
+        if fluids:
+            residual += fluid_change/dt
         ti, tj = t[left[regular]], t[right[regular]]
         g = g0 + slopes * ((ti + tj) / 2 - refs)
         if np.any(g <= 0):
@@ -406,14 +466,20 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
         # Heat picked up from each mixed volume. Sum telescopes to the
         # outlet minus inlet enthalpy rate, multiplied by duration.
         heat = []
-        for ids, rate, inlet in streams:
+        for ids, rate, inlet, enthalpy in streams:
             flow = rate[index] if rate.ndim else float(rate)
             start = inlet[index] if inlet.ndim else float(inlet)
-            heat.append((duration*flow*np.diff(np.r_[start, t[ids]])).tolist())
+            values = np.r_[start, t[ids]]
+            if enthalpy is not None:
+                values = enthalpy(values)
+            heat.append((duration*flow*np.diff(values)).tolist())
         return heat
 
     def factorize(t, storage):
         entries = np.concatenate((h + 4 * rad * t**3 + storage, a, -a, b, -b, -transport))
+        if fluids:
+            entries[:n] += fluid_diagonal
+            entries = np.concatenate([entries, *fluid_cross])
         jac = coo_matrix((entries, (rows, cols)), shape=(n, n)).tocsc()
         return splu(jac[:, free][free, :])
 
@@ -512,10 +578,10 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
                         and np.all(np.abs(change) <= 1e-9)):
                     break
                 candidate = temp[free] + change
-                if conductors:
+                if conductors or fluids:
                     candidate = np.clip(candidate, lower[free], upper[free])
                     if np.array_equal(candidate, temp[free]) and np.any(change):
-                        raise ValueError("thermal solution stalled at bar conductivity range")
+                        raise ValueError("thermal solution stalled at bar conductivity range or fluid table")
                 temp[free] = candidate
                 if not np.isfinite(temp).all() or np.any(temp <= 0):
                     raise ValueError("invalid temperature during iteration, check loads and material data")
@@ -532,6 +598,8 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
             environment = float(dt * np.sum(mean_loss))
             thermostat = float(-dt * np.sum(ledger[fixed]))
             stored = float(cap @ (temp - previous))
+            if fluids:
+                stored += float(fluid_change.sum())
             energy.append(dict(input_J=supplied, environment_J=environment,
                                sink_J=thermostat, stored_J=stored,
                                imbalance_J=supplied - environment - thermostat - stored))
@@ -544,6 +612,8 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
                 removed = dt*mean_loss
                 sunk = np.where(fixed, -dt*ledger, 0.)
                 change = cap*(temp-previous)
+                if fluids:
+                    change += fluid_change
                 mismatch = supplied_node-exported-removed-sunk-change
 
                 def sample(value):
