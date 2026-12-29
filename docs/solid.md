@@ -236,3 +236,45 @@ No material calibration or mesh error bound.
 偏置合成镜面泊松比为 0.22、0.31。斜率从零改为 +3、−6 × 10⁻⁷/K²，
 固定离散下末态光程 y 梯度从 −8.699 变为 −7.386 ppm，残余从 92.93
 变为 77.55 nm。未做材料标定或网格误差界定。
+
+### Rotated expansion axes / 旋转热膨胀主轴
+
+```sh
+os-physics examples/principal.json --fields anchors/end/mirror/path_gradient
+python benchmarks/offset_mirror.py --oriented
+python benchmarks/offset_mirror.py --oriented --reverse
+```
+
+Static solids including `parts` and `assembly` may replace a material's
+scalar `alpha_per_K` with `principal_expansion`. Its `axes` are three
+right-handed orthonormal **rows** in the model frame (orthogonality
+tolerance 10⁻¹⁰). Its `alpha_per_K` gives three principal tangent values.
+Optional `alpha_law.slope_per_K2` then takes three slopes along the same
+axes with a shared temperature range. For row matrix R and integrated
+principal strains e, free strain is Rᵀ diag(e) R. Shear entries double
+only in the engineering strain vector. Elasticity stays isotropic.
+Use separate materials for regions with different orientations.
+
+静力实体（含 `parts`、`assembly`）可用 `principal_expansion` 替代材料的
+标量 `alpha_per_K`。其中 `axes` 每行是模型系中的一根主轴，要求右手
+正交归一（正交容差 10⁻¹⁰）。内部 `alpha_per_K` 为三个主方向的切线系数，
+外层可选 `alpha_law.slope_per_K2` 为同一主轴序的三个斜率，共用温差区间。
+按上式旋转积分后的自由应变，仅工程剪应变向量的剪切项乘二。弹性仍为
+各向同性，不同方向的区域用不同材料定义。
+
+In the free mirror example a 10 K rise gives e = (210, 40, −10) microstrain.
+The pins remove rigid motion so ∂u_y/∂x = 0 and ∂u_x/∂y = 2×0.8×0.6×170
+ppm. The reflected y slope is −326.4 ppm. Reflecting the orientation
+reverses the slope. In contrast the supported offset pulse above rotates
+only the tip while retaining its mean coefficient. Changing its first
+axis from (0.8, 0.6, 0) to (0.8, −0.6, 0) changes the final y gradient
+from −7.8753 to −7.8255 ppm and residual from 74.90 to 77.26 nm.
+Add `--emit` to either benchmark command to obtain the full input.
+Synthetic only. The small difference is not resolved against mesh error.
+
+自由镜面均匀升温 10 K，主应变为 (210, 40, −10) 微应变。去刚体约束令
+∂u_y/∂x 为零，故反射光程 y 梯度为 −326.4 ppm，镜像主轴后反号。
+偏置脉冲双支承例只改变末端材料方向，平均膨胀系数不变。第一轴从
+(0.8, 0.6, 0) 变成 (0.8, −0.6, 0)，末态 y 梯度由 −7.8753 变成
+−7.8255 ppm，残余从 74.90 变为 77.26 nm。基准命令加 `--emit` 可取
+完整输入。仅合成，尚未从网格误差中分辨此微小差异。

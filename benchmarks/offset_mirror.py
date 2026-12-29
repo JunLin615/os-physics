@@ -41,6 +41,18 @@ def dilatation(variable=True):
     return model
 
 
+def oriented(sign):
+    """Rotate only the tip principal axes, keeping mean expansion unchanged."""
+    model = dilatation()
+    tip = model["materials"]["B"]
+    alpha = tip.pop("alpha_per_K")
+    tip["principal_expansion"] = dict(
+        axes=[[.8, sign*.6, 0], [-sign*.6, .8, 0], [0, 0, 1]],
+        alpha_per_K=[1.25*alpha, .75*alpha, alpha])
+    tip["alpha_law"]["slope_per_K2"] = [tip["alpha_law"]["slope_per_K2"]]*3
+    return model
+
+
 def free(n, order):
     """T-300 = 1000 x K, homogeneous expansion, six rigid modes removed."""
     model = json.loads((Path(__file__).parents[1]/"examples/thermal_parts.json").read_text())
@@ -69,7 +81,10 @@ def report(model, steps):
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    if "--dilatation" in sys.argv:
+    if "--oriented" in sys.argv:
+        model = oriented(-1 if "--reverse" in sys.argv else 1)
+        print(json.dumps(model if "--emit" in sys.argv else report(model, 4)))
+    elif "--dilatation" in sys.argv:
         model = dilatation("--constant" not in sys.argv)
         print(json.dumps(model if "--emit" in sys.argv else report(model, 4)))
     elif "--emit" in sys.argv:

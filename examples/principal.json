@@ -1,0 +1,23 @@
+{
+  "kind":"parts","source":"synthetic rotated thermal expansion","frame":"bench","tolerance_m":1e-10,
+  "order":2,
+  "parts":{"mirror":{"origin_m":[0,0,0],"size_m":[0.02,0.01,0.01],"shape":[2,1,1],"material":"A"}},
+  "materials":{"A":{"E_Pa":7e10,"nu":0.23,
+    "principal_expansion":{"axes":[[0.8,0.6,0],[-0.6,0.8,0],[0,0,1]],"alpha_per_K":[2e-5,5e-6,-1e-6]},
+    "alpha_law":{"slope_per_K2":[2e-7,-2e-7,0],"range_delta_K":[-20,30]}}},
+  "bonds":[],
+  "anchors":{
+    "origin":{"part":"mirror","point_m":[0,0,0],"fixed_axes":[0,1,2]},
+    "axial":{"part":"mirror","point_m":[0.02,0,0],"fixed_axes":[1,2]},
+    "lateral":{"part":"mirror","point_m":[0,0.01,0],"fixed_axes":[2]},
+    "bath":{"part":"mirror","face":"x-"},
+    "end":{"part":"mirror","face":"x+"}
+  },
+  "thermal":{
+    "conductivity_W_mK":{"A":10},"reference_K":300,"fixed_K":{"bath":310},
+    "illuminated":"end","observe":"end",
+    "absorption":{"frame":"bench","source":"synthetic","points_m":[[0.02,0.005,0.005]],
+                  "power_W":[0],"total_W":0}
+  },
+  "mirrors":{"end":5e-7}
+}
