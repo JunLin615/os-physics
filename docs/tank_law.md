@@ -341,3 +341,39 @@ conditional on known reset positions and rectangular windows.
 [1,0] 和 [0,1] 瓦，区间外为零，无噪声、容差和零偏。独立时钟各移
 −1 和 +1 秒即可全漏，无内部空档；共钟须同时跳过两秒，需要 2 秒空档。
 结论以指定校零位置和矩形窗口为前提。
+
+### Bounded separation of paired starts / 双表触发时差上限
+
+```sh
+python -m benchmarks.tank_windows --skew-s .645674 --runs 2 --indices 0 --total-delay-s .8 --wall-delay-s .15 --total-resets 1 5 6 --wall-resets 1 5 6 --jump-w .01
+```
+
+Use `--skew-s S` to impose |total shift − wall shift| ≤ S seconds on
+every pair. Each meter retains its own delay bound, nonoverlap, gap
+budget and zero history. Enumerate both shift sign changes independently
+(up to (n+1)² linear programs for n pairs). Both `required_s` values
+give the joint minimum of the largest absolute shift across both
+meters. Inspect `shifts_s` for the actual starts relative to nominal.
+Zero separation reproduces shared-clock feasibility. At or above the
+sum of the delay limits, the two timing constraints decouple. This
+model assumes rectangular windows and given reset logs, with no
+probability or clock-rate model.
+
+For synthetic record 0 the total meter requires at least 1−0.17/0.832 s
+at a pulse. The wall meter can shift by at most 0.15 s. Subtraction gives
+a necessary separation of 0.6456730769… s. It is attainable by using
+the total meter minimum and 0.15 s on the wall meter, both early on
+reading 0, on time for 1–4 and late from 5 onward. The example allows
+a miss of −1.558205 J. Reducing S to 0.645672 s excludes it.
+
+用 `--skew-s S` 限制每对窗口起点的绝对时差不超过 S 秒。两表各自保持
+移时上限、窗口不重叠、总空档预算和校零记录。分别枚举偏移变号位置，
+n 对最多求解 (n+1)² 个线性规划。两表的 `required_s` 都是双表最大
+绝对偏移的联合最小值，实际相对标称起点的偏移见 `shifts_s`。S 为零时
+等价于共钟，达到两表移时上限之和时等价于独立计时。仅考虑矩形窗口和
+给定校零记录，未建立概率或钟速模型。
+
+合成记录 0 中总表制约脉冲至少需移时 1−0.17/0.832 秒，壁面表最多
+移时 0.15 秒，故相对时差上限至少要有 0.6456730769… 秒。总表取上述
+最小值、壁面表取 0.15 秒，两表第 0 次提前、1–4 次准时、从第 5 次起
+推迟即可达到下界。上例可漏检 −1.558205 J，S 减至 0.645672 秒则排除。
