@@ -56,6 +56,7 @@ class Coolant(unittest.TestCase):
         case = json.loads((Path(__file__).parents[1]/"examples/sliding_passive.json").read_text())
         stream = dict(nodes=[2,3,4], capacity_rate_W_K=.001,
                       inlet_K=[290,300,310], source="synthetic")
+        stream["capacity_rate_W_K"] = [.001,0,.001]
         case["network"].update(fixed_K={str(i):300 for i in range(5)},
                                coolant_streams=[stream])
         run = compare(case)
@@ -91,3 +92,30 @@ class Coolant(unittest.TestCase):
         case["network"]["power_W"].pop()
         with self.assertRaisesRegex(ValueError,"all B nodes"):
             solve(case)
+
+    def test_stall_restart(self):
+        self.case.update(power_W=[2,0], links=[], times_s=[0,1,2,3], initial_K=[300,300],
+                         capacity_J_K=[2,2])
+        self.case["coolant_streams"][0].update(capacity_rate_W_K=[0,0,2], inlet_K=300)
+        for method in ("backward_euler","sparse_exponential"):
+            result = solve(dict(self.case,integrator=method))
+            np.testing.assert_allclose(result["history_K"][2], [302,300])
+            np.testing.assert_allclose(result["intervals"][1]["coolant_J"], [[0,0]])
+            expected = [301.5,300.75] if method=="backward_euler" else [301+np.exp(-1),301]
+            np.testing.assert_allclose(result["temperature_K"], expected, atol=1e-11,rtol=0)
+            for item in result["intervals"]:
+                self.assertAlmostEqual(item["stored_J"]+sum(item["coolant_J"][0]), 2.)
+
+    def test_flow_swap_unchanged_diagonal(self):
+        self.case.update(power_W=[0,0], links=[], times_s=[0,1,2], initial_K=[300,300],
+                         capacity_J_K=[2,2])
+        first = self.case["coolant_streams"][0]
+        first.update(capacity_rate_W_K=[2,0])
+        self.case["coolant_streams"].append(dict(first,nodes=[1,0],capacity_rate_W_K=[0,2]))
+        for method in ("backward_euler","sparse_exponential"):
+            run = solve(dict(self.case,integrator=method))
+            t = run["history_K"][1]
+            a,b = t[0]-290, t[1]-290
+            expected = ([(a+b/2)/2,b/2] if method=="backward_euler" else
+                        [(a+b)*np.exp(-1), b*np.exp(-1)])
+            np.testing.assert_allclose(np.array(run["temperature_K"])-290,expected,atol=1e-11,rtol=0)

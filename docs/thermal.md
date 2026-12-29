@@ -346,7 +346,7 @@ outlet temperature equal to node temperature. For transient problems
 include its actual heat capacity (J/K) once in capacity_J_K. Streams
 sharing a node mix there and leave at the same temperature. Each
 stream preserves its own prescribed flow. No pressure drop calculation,
-phase change, plug flow delay or flow reversal within a run.
+phase change, plug flow delay or automatic direction choice.
 
 For each stream, coolant_W lists capacity rate times each successive
 temperature rise from inlet through outlet. A negative value warms
@@ -367,8 +367,37 @@ coolant_streams 各行按流向列出不重复的流体节点。capacity_rate_W_
 正质量流量乘恒定比热，另给来源及正入口温度（常数或逐区间）。用热导
 连接实体与流体。各容腔完全混合，出口等于节点温度，瞬态热容按实际容腔
 逐节点给出一次。多流路共用节点时完全混合再按原流量分流。无压降、相变、
-活塞流延迟或中途反向。逐段流体吸热率 coolant_W 已计入 environment_W，
+活塞流延迟或自动流向选择。逐段流体吸热率 coolant_W 已计入 environment_W，
 区间热量同理，负值表示向节点供热。定向输运采用后向欧拉或线性问题的
 稀疏指数法。例中 4 W 与 6 W 热源使流体由 290 升至 292、295 K，
 两实体分别 294、297 K。改变流向后分别 297、295 K，温度排序反转。
 合成参数，无实测。
+
+### Flow interruption / 停流与重启
+
+```sh
+os-physics examples/coolant_restart.json --fields history_K,intervals/2/coolant_J
+```
+
+In transients, capacity_rate_W_K can also be a nonnegative value
+per interval. Zero stops advection while the fluid retains heat capacity
+and all explicit thermal links. To prescribe a reversal, use two
+streams in opposite order with nonoverlapping active intervals.
+Use the same physical nodes so stored heat is carried across the switch.
+A direction change can preserve the diagonal of the thermal operator
+while changing upstream influence. Both sparse schemes update this
+coupling. Flow changes are instantaneous. No flushing or mixing beyond
+the node model, and no automatic film coefficient adjustment.
+
+In this synthetic example, 2 W heats the first isolated 2 J/K chamber
+for two seconds to 302 K. After restart with the heater still on, the
+excesses above 300 K at elapsed time s in seconds are
+1 + exp(−s) and 1 + (s−1) exp(−s) K. Over the next second the stream
+picks up 3.26424 J from chamber one and deposits 2 J into chamber two.
+Net removal is 1.26424 J.
+
+瞬态热容流率可逐区间指定为非负值。零表示停流，仍保留容腔热容和已指定
+的热连接。如需反向，在同一组节点设置方向相反、启用时段互斥的两条流路，
+保持储热连续。切换时即使对角项不变，也会更新上游影响。未模拟冲洗过程
+或自动改变换热系数。合成例停流两秒后首腔达 302 K，保持加热并恢复流动，
+一秒内流体从首腔吸热 3.26424 J，向次腔放热 2 J。

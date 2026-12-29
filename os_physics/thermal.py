@@ -220,7 +220,7 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
     anchors = set(np.flatnonzero(fixed))
     ambient_K = list(temp[fixed])
     histories = []
-    fan_histories = []
+    diagonal_histories = []
     baths_by_power = {1: [], 4: []}
 
     def bath(i, value, scale, exponent):
@@ -245,7 +245,7 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
         if ha.ndim:
             if times_s is None or ha.shape != (len(times_s)-1,):
                 raise ValueError("convection needs one hA per interval")
-            fan_histories.append((node(i), ha))
+            diagonal_histories.append((node(i), ha))
         else:
             ha = float(ha)
             if times_s is None and not ha:
@@ -259,30 +259,38 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
         bath(i, sky, eps * area * SIGMA, 4)
 
     streams = []
+    transport_histories = []
     upstream, downstream, transport = [], [], []
     for stream in coolant_streams:
         if integrator == "exponential":
             raise ValueError("directed coolant transport requires sparse_exponential or backward_euler")
         ids = [node(i) for i in stream["nodes"]]
-        rate = float(stream["capacity_rate_W_K"])
+        rate = np.asarray(stream["capacity_rate_W_K"], float)
         inlet = np.asarray(stream["inlet_K"], float)
-        if (not ids or len(ids) != len(set(ids)) or not np.isfinite(rate) or rate <= 0
+        if (not ids or len(ids) != len(set(ids)) or not np.isfinite(rate).all() or np.any(rate < 0)
+                or (times_s is None and (rate.ndim or rate == 0))
+                or (rate.ndim and rate.shape != (len(times_s)-1,))
                 or not np.isfinite(inlet).all() or np.any(inlet <= 0)
                 or (inlet.ndim and (times_s is None or inlet.shape != (len(times_s)-1,)))):
-            raise ValueError("coolant needs distinct nodes, positive capacity rate and inlet K")
+            raise ValueError("coolant needs distinct nodes, nonnegative interval rates (positive steady) and positive inlet K")
         if not isinstance(stream.get("source"), str) or not stream["source"].strip():
             raise ValueError("coolant requires source")
         streams.append((ids, rate, inlet))
         anchors.update(ids)
-        h[ids] += rate
-        if inlet.ndim:
+        if rate.ndim:
+            diagonal_histories.append((ids, rate))
+            start = len(transport)
+            transport_histories.append((slice(start, start+len(ids)-1), rate))
+        else:
+            h[ids] += float(rate)
+        if inlet.ndim or rate.ndim:
             histories.append((ids[0], rate*inlet))
         else:
-            ambient[ids[0]] += rate*float(inlet)
+            ambient[ids[0]] += float(rate)*float(inlet)
             ambient_K.append(float(inlet))
         upstream.extend(ids[:-1])
         downstream.extend(ids[1:])
-        transport.extend([rate]*(len(ids)-1))
+        transport.extend([0. if rate.ndim else float(rate)]*(len(ids)-1))
     transport = np.asarray(transport, float)
 
     edges = []
@@ -397,9 +405,12 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
     def coolant(t, index, duration):
         # Heat picked up from each mixed volume. Sum telescopes to the
         # outlet minus inlet enthalpy rate, multiplied by duration.
-        return [(duration*rate*np.diff(np.r_[inlet[index] if inlet.ndim else float(inlet),
-                                              t[ids]])).tolist()
-                for ids, rate, inlet in streams]
+        heat = []
+        for ids, rate, inlet in streams:
+            flow = rate[index] if rate.ndim else float(rate)
+            start = inlet[index] if inlet.ndim else float(inlet)
+            heat.append((duration*flow*np.diff(np.r_[start, t[ids]])).tolist())
+        return heat
 
     def factorize(t, storage):
         entries = np.concatenate((h + 4 * rad * t**3 + storage, a, -a, b, -b, -transport))
@@ -417,12 +428,18 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
     constant_h = h.copy()
     for index, dt in enumerate(steps):
         rebuild = index == 0
-        if fan_histories:
+        if diagonal_histories:
             updated = constant_h.copy()
-            for i, values in fan_histories:
+            for i, values in diagonal_histories:
                 updated[i] += values[index]
             if not np.array_equal(updated, h):
                 h[:] = updated
+                lu = None
+                rebuild = True
+        # Opposing paths may swap directions without changing the diagonal.
+        for span, values in transport_histories:
+            if np.any(transport[span] != values[index]):
+                transport[span] = values[index]
                 lu = None
                 rebuild = True
         if histories:
