@@ -1451,7 +1451,7 @@ inside `efficiency_fit`. Each row gives zero-based run index (holdout
 last), zero-based interval, direct heater power deposited on the wall
 in W and positive independent standard deviation in W. The predicted
 reading is electrical power × efficiency × wall share, before heat
-exchange with the fluid and surroundings. Supply an independently
+exchange with the fluid and surroundings. By default supply an independently
 zeroed meter. Only total-power readings use `fit_zero`. Both sets of
 readings enter calibration, including in the holdout run. Inspect
 `wall_power_residual_sigma` and `wall_power_chi_square` separately from
@@ -1474,7 +1474,7 @@ comparison to an independent numerical integration.
 在 `efficiency_fit` 内与 `wall_weights` 并列给出可选 `wall_readings`。
 每行依次给从零起算的试验编号（留出排最后）、从零起算的时段、直接沉积
 于壁面的加热功率和独立正标准差（均为 W）。模型为电功率乘效率乘壁面
-分流比例，尚未计入与流体和环境的换热。壁面功率计须独立校零，仅总功率计
+分流比例，尚未计入与流体和环境的换热。默认壁面功率计已独立校零，仅总功率计
 使用 `fit_zero`。两组功率读数均参与标定，包括留出试验。相关读数不可当作
 独立信息重复使用。壁面标准化残差与 χ² 单独输出。上例第三浴独立拟合
 壁面分流，两次壁面观测时三节点未解，秩 16/17 且达到 50 次求值上限。
@@ -1512,3 +1512,52 @@ Cholesky 新息，壁面项以总功率为条件。两组 χ² 之和为
 运行上述脚本将所有非对角相关系数从 0 改为 0.75。正确形状下净输运
 局部标准差从 0.342 降至 0.307 J，壁面形状错误时联合功率 χ² 从 268
 升至 1071。合成读数未加噪声，改变假设只改变对比量权重，未从数据估计相关性。
+
+### Two drifting meter baselines / 双表零位和漂移
+
+Inside `efficiency_fit`, use `fit_zero` for the total meter and
+`fit_wall_zero` for the wall meter (both default to false). For either
+enabled meter, optionally add `meter_time_s` or `wall_meter_time_s`,
+respectively. Give one finite time per corresponding reading in input
+order, spanning at least two times. Use seconds relative to a fixed
+origin across runs, including downtime. Each meter then reads deposited
+power plus its own zero in W plus slope in W/s times that time.
+Omitting times fits a constant zero. This model assumes stable gains,
+a linear baseline without resets and known error covariance.
+
+QR projects the whitened residual and derivatives off these columns.
+Each fitted column consumes one effective observation. Rank describes
+the remaining physical fit. Inspect `profiled_zero_W`, `profiled_drift_W_s`
+and their `profiled_wall_*` counterparts. For fits using wall zero or
+drift, `baseline_covariance` follows `baseline_order` in the indicated
+units and includes local parameter uncertainty. Unresolved candidates
+have no covariance or holdout prediction.
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.tank_meter_drift
+python -m benchmarks.tank_meter_drift --emit | os-physics --analysis tank_scale - --fields rank,profiled_wall_drift_W_s
+```
+
+In this synthetic case, two total-meter heater-off samples are fixed.
+With 0, 1 and 2 wall-meter heater-off samples the ranks are 15, 16 and
+17 of 17. Only the last recovers the injected offsets (+0.16, −0.06 W)
+and slopes (+2, −1 mW/s) and agrees with independent temperature
+integration within 1 nJ on export. Ignoring both slopes still gives
+full rank but joint power χ² = 24.14 and export error +0.333 J.
+Power data include the test bath. Its temperatures are withheld.
+
+在 `efficiency_fit` 中分别用 `fit_zero` 和 `fit_wall_zero` 开启总表、
+壁面表零位拟合，默认均关闭。开启后分别可给 `meter_time_s`、
+`wall_meter_time_s`，与对应读数逐行对齐，全程相对固定原点计秒，
+包括停机时间，至少两个不同时刻。示值等于沉积功率加各表零位（W）
+和斜率（W/s）乘时间。省略时间只拟合常量零位。假定增益不变、
+线性漂移、无中途重置、误差协方差已知。白化后用 QR 消去基准项，
+每项消耗一个有效观测。秩按剩余物理参数计算。涉及壁面零位或漂移时，
+按 `baseline_order` 返回含局部参数不确定度的基准协方差。未解只报候选，
+不报协方差及留出预测。
+
+上述合成算例固定总表两次停热读数，壁面表停热读数由零次增至两次，
+秩依次为 15、16、17（共 17）。最后一组恢复零位和漂移，净输运与
+独立温度积分差小于 1 nJ。忽略两表漂移仍满秩，联合功率 χ² 为 24.14，
+净输运偏高 0.333 J。留出浴功率参与拟合，温度仅用于检验。

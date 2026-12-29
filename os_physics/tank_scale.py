@@ -23,6 +23,47 @@ def _meter_root(correlation, count):
         raise ValueError("power_correlation must be positive definite") from exc
 
 
+def _meter_design(fit, total, wall, root):
+    """Whiten and factor additive zero and drift columns once per fit."""
+    n = len(total)+(0 if wall is None else len(wall))
+    columns = {}
+    for prefix, rows, start in [("", total, 0), ("wall_", wall, len(total))]:
+        key = "fit_"+prefix+"zero"
+        enabled = fit.get(key, False)
+        if type(enabled) is not bool or (enabled and (rows is None or not len(rows))):
+            raise ValueError(f"{key} must be boolean and needs power readings when enabled")
+        time = prefix+"meter_time_s"
+        if not enabled:
+            if time in fit:
+                raise ValueError(f"{time} requires {key}")
+            continue
+        sl = slice(start,start+len(rows))
+        zero = np.zeros(n)
+        zero[sl] = 1./rows[:,3]
+        columns[prefix+"zero_W"] = zero
+        if time in fit:
+            t = np.asarray(fit[time],float)
+            if t.shape!=(len(rows),) or not np.isfinite(t).all() or np.ptp(t)==0:
+                raise ValueError(f"{time} needs distinct finite times spanning the readings")
+            drift = np.zeros(n)
+            drift[sl] = t/rows[:,3]
+            columns[prefix+"drift_W_s"] = drift
+    if not columns:
+        return [], None, None
+    design = np.column_stack(list(columns.values()))
+    if root is not None:
+        design = solve_triangular(root,design,lower=True)
+    scales = np.linalg.norm(design,axis=0)
+    if not np.all((scales>0)&np.isfinite(scales)):
+        raise ValueError("meter baseline precision out of range")
+    scaled = design/scales
+    if np.linalg.matrix_rank(scaled)<len(columns):
+        raise ValueError("meter baselines are numerically dependent, recenter the reading times")
+    q, r = np.linalg.qr(scaled,mode="reduced")
+    inverse = solve_triangular(r,np.eye(len(columns)))/scales[:,None]
+    return list(columns), q, inverse
+
+
 def _wall_residual(x,eta_end,electrical,weights,split,value,sigma):
     """Wall meter model P η s with log-knot derivatives."""
     deposited = electrical[:,None]*weights*np.exp(x[7:eta_end])
@@ -108,21 +149,10 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
                 raise ValueError("wall_readings requires wall_weights")
             wi,wj = wall_meters[:,:2].astype(int).T
         ri,ti = meters[:,:2].astype(int).T
-        fit_zero = efficiency_fit.get("fit_zero",False)
-        if type(fit_zero) is not bool or (fit_zero and not len(meters)):
-            raise ValueError("fit_zero must be boolean and needs power readings when enabled")
         count = len(meters)+(0 if wall_meters is None else len(wall_meters))
         root = (_meter_root(efficiency_fit["power_correlation"],count)
                 if "power_correlation" in efficiency_fit else None)
-        if fit_zero:
-            direction = np.zeros(count)
-            direction[:len(meters)] = 1./meters[:,3]
-            if root is not None:
-                direction = solve_triangular(root,direction,lower=True)
-            norm = np.linalg.norm(direction)
-            if not 0 < norm < np.inf:
-                raise ValueError("power zero precision out of range")
-            direction /= norm
+        baselines, q, inverse = _meter_design(efficiency_fit,meters,wall_meters,root)
         if not electrical[:-1].any():
             raise ValueError("efficiency_fit requires training heat")
         # Use unit efficiency for the conservative table-domain test.
@@ -234,12 +264,13 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
                 if root is not None:
                     r = solve_triangular(root,r,lower=True)
                     j = solve_triangular(root,j,lower=True)
-                if fit_zero:
-                    # Whiten the total-meter offset column together with the residual.
-                    cache["zero_W"] = float(-(direction@r)/norm)
-                    cache["zero_gradient"] = -(direction@j)/norm
-                    r = r-direction*(direction@r)
-                    j = j-np.outer(direction,direction@j)
+                if baselines:
+                    # Profile in whitened coordinates, including both Jacobian blocks.
+                    qr, qj = q.T@r, q.T@j
+                    cache["offsets"] = -inverse@qr
+                    cache["offset_gradients"] = -inverse@qj
+                    r = r-q@qr
+                    j = j-q@qj
                 residual.append(r)
                 jac.append(j)
             cache.update(x=x.copy(),r=np.concatenate(residual),j=np.vstack(jac))
@@ -263,16 +294,21 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
             report.update(wall_power_residual_sigma=wall_r.tolist(),
                           wall_power_chi_square=float(wall_r@wall_r))
         report.update(power_residual_sigma=residual.tolist(),power_chi_square=float(residual@residual))
-        if fit_zero:
-            report.update(profiled_zero_W=evaluate(sol.x)["zero_W"],
-                          effective_observations=report["observations"]-1)
+        if baselines:
+            report["effective_observations"] = report["observations"]-len(baselines)
+            for key,value in zip(baselines,evaluate(sol.x)["offsets"]):
+                report["profiled_"+key] = float(value)
     if not sol.success or rank<len(names) or sol.active_mask.any():
         return dict(report,status="unresolved",candidate=candidate,termination=sol.message,
                     active_bounds=[n for n,a in zip(names,sol.active_mask) if a])
     factor = vh.T/s
-    if efficiency_fit is not None and fit_zero:
-        propagated = cache["zero_gradient"] @ factor
-        report["zero_std_W"] = float(np.hypot(1./norm,np.linalg.norm(propagated)))
+    if efficiency_fit is not None and baselines:
+        propagated = cache["offset_gradients"]@factor
+        covariance = inverse@inverse.T+propagated@propagated.T
+        if baselines!=["zero_W"]:
+            report.update(baseline_order=baselines,baseline_covariance=covariance.tolist())
+        for key,std in zip(baselines,np.sqrt(np.diag(covariance))):
+            report[key.replace("_W","_std_W")] = float(std)
     audit = dict(samples=t)
     liquid,pred,_,_ = forward(-1,sol.x,audit)
     if efficiency_fit is not None:
