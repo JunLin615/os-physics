@@ -16,14 +16,47 @@ def _rule():
             yield np.roll([a,a,1-2*a], i), weight
 
 
+def _subdivide(vertices, depth):
+    if depth == 0:
+        yield vertices
+        return
+    a,b,c = vertices
+    ab,ac,bc = (a+b)/2,(a+c)/2,(b+c)/2
+    for child in ((a,ab,ac),(ab,b,bc),(ac,bc,c),(ab,bc,ac)):
+        yield from _subdivide(np.array(child),depth-1)
+
+
+def _integration(depth):
+    for vertices in _subdivide(np.eye(3),depth):
+        for local,weight in _rule():
+            yield local @ vertices, weight/4**depth
+
+
+def _coverage(displacement, area):
+    # Recover P2 Bernstein coefficients from the six evaluations on each
+    # subtriangle. The convex hull encloses the computed gap polynomial,
+    # even when no quadrature sample lies in its positive region.
+    basis = np.array([list(L**2)+[2*i*j for i,j in combinations(L,2)] for L,_ in _rule()])
+    coefficients = np.linalg.solve(basis,displacement.reshape(-1,6).T).T
+    weights = area.reshape(-1,6).sum(axis=1)
+    lower = weights[coefficients.min(axis=1)>0].sum()
+    upper = weights[coefficients.max(axis=1)>0].sum()
+    return dict(active_area_range_m2=[float(lower),float(upper)],
+                compression_ceiling_m=float(max(0.,coefficients.max())))
+
+
 def _samples(groups, x, cells, edges, size):
     exterior = Counter(tuple(sorted(face)) for cell in cells for face in combinations(cell,3))
     mids = {tuple(edge): len(x)+i for i,edge in enumerate(edges or ())}
     columns, data, weights, points, patches = [], [], [], [], []
     for spec in groups:
-        if (not isinstance(spec,dict) or set(spec)-{"gap_m"} != {"faces","normal","stiffness_N_m3"}
+        if (not isinstance(spec,dict) or set(spec)-{"gap_m","subdivisions"} != {"faces","normal","stiffness_N_m3"}
                 or not isinstance(spec["faces"],list) or not spec["faces"]):
             raise ValueError("stop requires faces, normal, stiffness_N_m3 and optional gap_m")
+        depth = spec.get("subdivisions",0)
+        if type(depth) is not int or not 0 <= depth <= 5:
+            raise ValueError("stop subdivisions must be an integer from 0 to 5")
+        rule = list(_integration(depth))
         n = np.asarray(spec["normal"])
         k, gap = spec["stiffness_N_m3"], spec.get("gap_m",0.)
         if (n.shape != (3,) or n.dtype.kind not in "iuf" or not 0 < np.linalg.norm(n) < np.inf
@@ -42,7 +75,7 @@ def _samples(groups, x, cells, edges, size):
             if mids:
                 ids += [mids[pair] for pair in combinations(ids,2)]
             dofs = (3*np.asarray(ids)[:,None]+np.arange(3)).ravel()
-            for L,w in _rule():
+            for L,w in rule:
                 shape = L if not mids else np.r_[L*(2*L-1),[4*i*j for i,j in combinations(L,2)]]
                 columns.append(dofs)
                 data.append(np.outer(shape,n).ravel())
@@ -106,7 +139,9 @@ def equilibrium(groups, x, cells, edges, K, f, u, tangent, hint):
     for s,n,k,gap,one_way in patches:
         force = load[s,None]*n
         energy = float(-.5*load[s] @ d[s])
+        coverage = _coverage(d[s],area[s]) if one_way else {}
         results.append(dict(unilateral=one_way,area_m2=float(area[s].sum()),
+                            samples=s.stop-s.start,**coverage,
                             active_area_m2=float(area[s] @ active[s]),
                             normal_force_N=float(load[s].sum()),force_N=force.sum(axis=0).tolist(),
                             moment_Nm=np.cross(points[s],force).sum(axis=0).tolist(),

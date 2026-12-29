@@ -726,3 +726,36 @@ After 1 µm clearance, the load magnitude is
 最多 64 步，检查残差。一二阶单元均用每面六点四次精度积分，接触面积和
 峰值压缩为采样值，部分接触须细化。合成杆自由法向位移 2.4 µm，
 扣除 1 µm 间隙后法向力大小 462.264 N，过端面中心，储能 0.213688 mJ。
+
+### Unresolved contact strips / 未分辨的接触窄带
+
+```sh
+python benchmarks/stop_strip.py
+python benchmarks/stop_strip.py --emit 4 | os-physics - --fields stop_resultants
+```
+
+Set `subdivisions` per stop from 0 (default) to 5 to split each triangle
+into four at each level. This increases quadrature cost by 4 per level
+without adding displacement unknowns. For unilateral stops the six
+samples recover the quadratic Bernstein coefficients of n·u−g on each
+subtriangle. Their convex hull encloses the polynomial. Sum areas
+where every coefficient is positive for the lower estimate and where
+any is positive for the upper estimate (`active_area_range_m2`).
+`compression_ceiling_m` is the maximum coefficient clipped below at zero.
+These diagnostics concern the computed displacement only, subject to
+roundoff at touching. They cannot bound continuum errors or the change
+in equilibrium under refinement.
+
+A prescribed slope 0.001 leaves a compressed strip 0.4 mm wide along
+a 10 mm edge. Linear pressure peaks at 2 MPa so the exact compression
+is 4 N. Default sampling misses it entirely but reports a 0.4 µm
+ceiling. Level four gives 4.050 N. Check successive levels as errors
+can change sign.
+
+各支座可设 `subdivisions` 为 0 至 5，默认 0。每级四分三角形，采样量
+乘四，位移自由度不变。单边限位由六点还原二次 Bernstein 系数，全正和
+至少一个正的子面面积和分别给出接触面积下、上估计，最大系数与零取大
+估计压缩上限。仅针对当前离散位移，临界处受舍入影响，不约束重算后的
+平衡或连续体误差。合成偏斜面沿 10 mm 边只有 0.4 mm 宽受压，峰值
+2 MPa，解析合力 4 N。默认积分漏掉整条窄带，仍提示压缩上限 0.4 µm，
+四级得 4.050 N。误差可能变号，应逐级复核。
