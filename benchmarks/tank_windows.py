@@ -191,6 +191,11 @@ def study(delay_s=1., bias_W=.1, noise_W=.02, tolerance_W=.06, gap_s=2., runs=1,
     resets = dict(total=list(total_resets), wall=list(wall_resets))
     for meter, cuts in resets.items():
         _epochs(cuts, len(records[0][meter+"_delta_W"]))
+        # Independent power checks can stop at the first exclusion, so
+        # validate both pause budgets before either signal is tested.
+        if (not shared_clock and skew_s is None
+                and len(cuts)*reset_s > min(gap_s, 2*clocks[meter])+1e-10):
+            raise ValueError("reset pauses incompatible with timing limits")
     missed, unresolved = [], []
     for i, record in zip(range(len(records)) if indices is None else indices, records):
         try:

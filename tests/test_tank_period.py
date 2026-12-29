@@ -1,6 +1,7 @@
 import unittest
+from unittest.mock import patch
 
-from benchmarks.tank_windows import common_clock, paired_clock, witness
+from benchmarks.tank_windows import common_clock, paired_clock, study, witness
 
 
 class MeterPeriod(unittest.TestCase):
@@ -29,6 +30,12 @@ class MeterPeriod(unittest.TestCase):
         # Separate trigger trains cannot match exactly across a unilateral pause.
         with self.assertRaisesRegex(ValueError, "incompatible"):
             paired_clock(data, dict(a=.1, b=.1), 0., 0., .02, skew_s=0., **settings)
+
+    def test_incompatible_second_meter(self):
+        record = dict(total_delta_W=[2.,2.], wall_delta_W=[0.,0.])
+        with patch("benchmarks.tank_windows.scenarios", return_value=([], [], [record])):
+            with self.assertRaisesRegex(ValueError, "incompatible"):
+                study(wall_resets=[1], reset_s=.3, wall_delay_s=.1)
 
     def test_bounds(self):
         for kw in [dict(period_ppm=-1.), dict(reset_s=float("nan")),
