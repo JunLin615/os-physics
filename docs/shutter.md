@@ -600,3 +600,38 @@ rigid terms alone cannot establish accuracy. No measured validation.
 间隔 25 Hz。n=2 刚体方差为 0.282 和 0.283 µrad²，残差方差却为
 0.144 和 0.295 µrad²。支承与实体离散均有变化，刚体接近不足以
 说明读数已收敛。没有实测。
+
+### Truncation of a sampled band / 频带截断
+
+```sh
+python benchmarks/resonance_cutoff.py --emit | os-physics - --fields bands
+python benchmarks/resonance_cutoff.py --subdivisions 256
+```
+
+In shutter or support_drive with exposures, supply cross_spectrum.bands_Hz
+as a list of [low,high] pairs within the input range. Each result in bands
+reports the retained linear_rms_rad and three cross-window covariances
+in rad². Add below_covariance_rad2, linear_covariance_rad2 and
+above_covariance_rad2 to recover the full sampled covariance. Each request
+is independent, so overlapping bands can double-count variance. Endpoints
+between samples integrate the linear interpolant of the filtered spectral
+moments. This postprocessing cannot resolve a missed peak or infer power
+outside input coverage.
+
+For the synthetic n=1 patch with the same flat input matrix extended
+to 800–1800 Hz, 129/257/513 samples give P1 RMS 46.3986/46.3976/46.3976 µrad
+and Q2 RMS 48.4914/48.4768/48.4774 µrad. At 513 samples the PSD peaks are
+at 1528.52 and 1094.92 Hz. Keeping only 800–1200 Hz retains 0.415% and
+97.195% of variance, respectively. Similar full-band RMS hides a large
+shift in resonance. The spatial error remains unresolved.
+
+shutter 和含曝光的 support_drive 可给 cross_spectrum.bands_Hz，
+每行 [下限,上限] 均须在输入谱内。bands 逐行返回带内角度均方根和
+跨窗协方差。低侧、带内、高侧三项协方差相加恢复全频带结果。
+各行独立计算，重叠频带直接相加会重复计数。非采样点端点按已滤波
+谱矩线性插值积分，不能补回漏采共振或推断已知频带外功率。
+
+合成 n=1 面片把平坦输入互谱延展至 800–1800 Hz，129、257、513 点
+加密结果见上。513 点一阶和二阶角谱峰值分别在 1528.52 和 1094.92 Hz。
+保留 800–1200 Hz 分别留下 0.415% 与 97.195% 的方差。全带读数相近
+仍可能有明显的共振频移，空间误差尚未确定，未实测。

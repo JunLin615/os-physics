@@ -135,7 +135,7 @@ def _weights(hz):
 
 
 def _random(windows, baseline, *, frequencies_Hz, inputs, real_m2_Hz, imag_m2_Hz,
-            subdivisions=1):
+            subdivisions=1, bands_Hz=None):
     hz, factor, weights = _density(frequencies_Hz, inputs, real_m2_Hz, imag_m2_Hz, subdivisions)
     coverage, gains = {}, []
     for channel in inputs:
@@ -147,10 +147,44 @@ def _random(windows, baseline, *, frequencies_Hz, inputs, real_m2_Hz, imag_m2_Hz
         gains.append(h*np.exp(-2j*np.pi*hz[:, None]*delay))
         coverage[name] = dict(transfer_brackets_Hz=brackets, delay_s=delay)
     response = np.stack(gains, axis=2) @ factor
-    return _covariance(windows, baseline, hz, weights, response, coverage, subdivisions)
+    return _covariance(windows, baseline, hz, weights, response, coverage, subdivisions, bands_Hz=bands_Hz)
 
 
-def _covariance(windows, baseline, hz, weights, response, coverage, subdivisions, rigid=None):
+def _band_weights(hz, low, high):
+    """Integrate the linear interpolant of spectral moments on a clipped band."""
+    left, right = hz[:-1], hz[1:]
+    start = np.clip(low, left, right)
+    end = np.clip(high, left, right)
+    width = end-start
+    # Integrate both basis functions directly even for a narrow band at a knot.
+    a = .5*((right-start)+(right-end))/(right-left)
+    b = .5*((start-left)+(end-left))/(right-left)
+    return np.r_[width*a, 0]+np.r_[0, width*b]
+
+
+def _bands(hz, filtered, bands_Hz):
+    bands = np.asarray(bands_Hz, float)
+    if (bands.ndim != 2 or bands.shape[1] != 2 or not len(bands)
+            or not np.isfinite(bands).all() or np.any(bands[:, 0] >= bands[:, 1])
+            or np.any(bands[:, 0] < hz[0]) or np.any(bands[:, 1] > hz[-1])):
+        raise ValueError("bands_Hz requires low < high pairs within spectral coverage")
+
+    def moment(lo, hi):
+        weights = _band_weights(hz, lo, hi)
+        return np.einsum("f,fik,fjk->ij", weights, filtered, filtered.conj()).real
+
+    rows = []
+    for low, high in bands:
+        inside = moment(low, high)
+        below, above = moment(hz[0], low), moment(high, hz[-1])
+        rows.append(dict(band_Hz=[float(low), float(high)],
+                         linear_covariance_rad2=inside.tolist(),
+                         below_covariance_rad2=below.tolist(), above_covariance_rad2=above.tolist(),
+                         linear_rms_rad=np.sqrt(inside.diagonal()).tolist()))
+    return rows
+
+
+def _covariance(windows, baseline, hz, weights, response, coverage, subdivisions, rigid=None, bands_Hz=None):
     if (windows.ndim != 2 or windows.shape[1] != 4 or not len(windows)
             or not np.isfinite(windows).all() or np.any(windows[:, 1::2] <= windows[:, ::2])):
         raise ValueError("finite windows_s require four columns with start < stop")
@@ -174,6 +208,8 @@ def _covariance(windows, baseline, hz, weights, response, coverage, subdivisions
                                     probe_real_m2_Hz=probes.real.tolist(),
                                     probe_imag_m2_Hz=probes.imag.tolist(),
                                     weights_Hz=weights.tolist()))
+    if bands_Hz is not None:
+        result["bands"] = _bands(hz, filtered, bands_Hz)
     if rigid is not None:
         rigid_part = apply_filter(rigid)
         residual = apply_filter(response-rigid)

@@ -71,7 +71,9 @@ def _rigid(transfer, xyz, ids, nodes, centroids, factor, weights):
 
 def integrate_random(K, M, b, bed, free, fixed, ids, *, inputs, frequencies_Hz,
                      real_m2_Hz, imag_m2_Hz, probes, exposure, structure, subdivisions=1,
-                     element_fields=False):
+                     element_fields=False, bands_Hz=None):
+    if bands_Hz is not None and exposure is None:
+        raise ValueError("bands_Hz requires exposure")
     hz, factor, weights = shutter._density(frequencies_Hz, inputs, real_m2_Hz, imag_m2_Hz, subdivisions)
     coverage, patterns, delays = {}, [], []
     for row in inputs:
@@ -164,6 +166,6 @@ def integrate_random(K, M, b, bed, free, fixed, ids, *, inputs, frequencies_Hz,
                 transfer, np.asarray(structure["nodes_m"], float), ids, exposure["datum_nodes"],
                 probes, factor, weights)
         result.update(shutter._covariance(windows+[0, 0, offset, offset], dx, hz, weights,
-                                          response, coverage, subdivisions, rigid))
+                                          response, coverage, subdivisions, rigid, bands_Hz))
         result["baseline_m"] = float(dx)
     return result
