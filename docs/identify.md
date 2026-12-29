@@ -1116,3 +1116,46 @@ shared 关联原标定误差，或给设计内新增观测的 correlation。重�
 上例只测过净光程，再测一次仍秩一。增设单个独立 4 nm 测厚通道后秩二，
 浸没角度的参数标准差 226.27 nrad。两个独立通道为 195.96 nrad；若相关
 系数 0.9 则为 223.43 nrad。均为假定噪声。
+
+## Separate pressure and temperature index changes · 区分压力光学和热光系数
+
+```sh
+python benchmarks/pressure_fit.py
+python benchmarks/pressure_fit.py --emit both | os-physics --analysis identify - --fields estimates,std,holdout/2
+```
+
+Bind `pressure_optic/dn_per_Pa` with a signed initial derivative and
+positive slope_scales increment in 1/Pa. The
+[pressure model](transmission.md#hydrostatic-sensitivity--静水压力敏感性)
+checks the pressure range at each trial. Additional observations include
+samples/i/mean_pressure_Pa, samples/i/pressure_path_m and readout/pressure
+components. Distinguish stress-free temperature derivative t from
+fixed-temperature hydrostatic derivative h. Positive pressure is compression.
+
+For a 4 mm pane, ν = 0, E = 70 GPa, n = 1.5, prescribed axial strain e
+and temperature change d, the signed path per thickness between fixed planes is
+
+    t d + (n − ambient_index) e + h E (α d − e)/3.
+
+A free pane takes e = α d. Measure +10 K paths in air for free and
+axially locked conditions. These constrain t + 0.5α and t + hEα/3.
+Only rank two is possible. One solution at (−5×10⁻⁶, 14×10⁻⁶, 5.102×10⁻¹²)
+fits the −8 K locked path exactly too. The −8 K free holdout with exterior
+index 1.25 misses by −48 nm. Prescribing e = −100 µstrain at −8 K in
+air gives −45.714 nm error against a zero path change. A separate free
+thickness reading at +10 K resolves (−8×10⁻⁶, 20×10⁻⁶, 10⁻¹¹) in
+1/K, 1/K and 1/Pa. Independent 1 nm path and 4 nm thickness errors
+give local h standard deviation 9.49×10⁻¹⁴/Pa and preloaded prediction
+standard deviation 1.275 nm including the meter. Synthetic, known E and
+imposed strains. No birefringence, deviatoric response or experimental data.
+
+按上述路径绑定定温压力系数 h，初值可带符号，slope_scales 用正的
+1/Pa 增量。温度系数 t 指无应力热光系数，压力以压缩为正，试算逐次
+检查适用域。可读取平均压力、压力光程及压力分量的孔径读数。
+
+4 mm 窗片在空气中均匀升温 10 K，自由和轴向限长两组光程仅给两个独立组合。
+一组错误参数在降温 8 K 的限长留出仍完全吻合，改为外界折射率 1.25 的
+自由窗后偏 −48 nm，空气中给定 −100 微应变后偏 −45.714 nm。补充升温时的
+独立自由厚度变化才满秩，恢复上述三参数。假定光程 1 nm、测厚 4 nm 独立误差，
+h 局部标准差 9.49×10⁻¹⁴/Pa，预压工况含仪表标准差 1.275 nm。合成，模量和
+应变已知，未考虑偏应力、双折射及实测误差。
