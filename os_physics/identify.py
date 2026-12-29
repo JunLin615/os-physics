@@ -35,7 +35,8 @@ def _bind(model, key):
 
 def _unit(kind, path):
     if kind in ("thermal", "assembly"):
-        if kind == "assembly" and re.fullmatch(r"structure/displacement_m/\d+/[012]", path):
+        if kind == "assembly" and re.fullmatch(
+                r"structure/(displacement_m/\d+|foundation_resultants/\d+/mean_displacement_m)/[012]", path):
             return "m"
         if re.fullmatch(r"temperature_K/\d+|history_K/\d+/\d+", path):
             return "K"

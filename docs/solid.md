@@ -102,3 +102,43 @@ patch rows describe the same loads. Count them once.
 时应检查剩余刚体自由度，法向仍可受拉。未模拟间隙、滑粘和耗散。
 foundation_resultants 按输入顺序记录各支承对实体的力、相对输入坐标原点的
 右手力矩和储能。力臂取未变形坐标，计入二阶边中点。与总量只能计入一次。
+
+## Patch motion / 支承面平均位移
+
+Each `foundation_resultants` row gives reference `area_m2` and
+`mean_displacement_m` in the input xyz frame. Average the three corner
+displacements on each linear triangle, or the three edge midpoint
+displacements for a quadratic triangle (the integrated vertex weights
+vanish). Combine using triangle areas. In [assembly identification](identify.md)
+use `structure/foundation_resultants/i/mean_displacement_m/component`
+only when the observation represents that same area average.
+
+```sh
+python benchmarks/bath_patch.py
+python benchmarks/bath_patch.py --fit > patch.json
+python -m os_physics.identify patch.json
+```
+
+A synthetic 1 mm cube with expansion 20 ppm/K warms by 5 K. A uniform
+(40,0,−40) kPa load acts on its sole flat, uniform z=0 support.
+Force balance fixes its mean displacement at (80,0,−20) nm even with
+thermal distortion. Across one and two divisions per axis, linear and
+quadratic displacement and a mirrored split at two divisions, the origin
+moves only 30.039–30.190 nm in x. Inserting that point into the mean
+formula gives about 2.65 times the true shear stiffness. Using the patch
+mean recovers kn=2e12, kt=5e11 N/m³ and predicts (−60,0,15) nm for a
+held-out −3 K change with reversed (−30,0,30) kPa. Assumed 1 nm errors,
+no added noise or measurements. With multiple supports, the individual
+resultants need independent information. This check does not constrain
+local deformation error or thermal conductance.
+
+每片支承输出参考面积及输入坐标系下平均位移。线性三角形取三顶点均值，
+二阶三角形取三边中点均值（顶点形函数积分为零），再按三角形面积加权。
+上面的辨识路径只适用于相同面积平均的观测。
+
+1 mm 合成立方体升温 5 K，膨胀系数 20 ppm/K。唯一平面均匀支承受
+(40,0,−40) kPa 载荷，力平衡给出平均位移 (80,0,−20) nm。改变剖分、
+位移阶次及镜像方向，原点 x 位移仅 30.039–30.190 nm，若将该值代入均值
+公式，切向刚度估计约为真值 2.65 倍。按面均值辨识后，降温 3 K 并反向加载
+的留出预测为 (−60,0,15) nm。假定误差 1 nm，未加噪声，无实测。多支承时需
+独立确定各片合力；该检查无法约束局部形变误差或热导。

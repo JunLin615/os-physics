@@ -140,6 +140,7 @@ def _foundation(x, cells, edges, foundations, size, patches=None):
                                       for k in (kn, kt)) or max(kn, kt) == 0):
             raise ValueError("give nonnegative stiffness, at least one positive, and exterior faces")
         start = len(indices)
+        areas = []
         for face in patch["faces"]:
             if any(type(i) is not int for i in face) or exterior.pop(tuple(sorted(face)), 0) != 1:
                 raise ValueError("each foundation triangle must be exterior and used once")
@@ -147,6 +148,7 @@ def _foundation(x, cells, edges, foundations, size, patches=None):
             a, b, c = x[ids]
             normal = np.cross(b-a, c-a)
             area = np.linalg.norm(normal)/2
+            areas.append(area)
             normal /= 2*area
             nn = np.outer(normal, normal)
             tensor = kt*np.eye(3) if kn == kt else kn*nn + kt*(np.eye(3)-nn)
@@ -155,7 +157,7 @@ def _foundation(x, cells, edges, foundations, size, patches=None):
             indices.append((3*np.asarray(ids)[:,None]+np.arange(3)).ravel())
             blocks.append(np.kron(area*mass, tensor))
         if patches is not None:
-            patches.append((np.asarray(indices[start:]), np.asarray(blocks[start:])))
+            patches.append((np.asarray(indices[start:]), np.asarray(blocks[start:]), np.asarray(areas)))
     return _sparse.matrix(indices, blocks, size)
 
 
@@ -178,11 +180,16 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
     if foundations:
         coords = x if edges is None else np.vstack((x, x[np.asarray(edges)].mean(axis=1)))
         resultants = []
-        for dofs, blocks in patches:
+        for dofs, blocks, areas in patches:
             local = u[dofs]
             force = -np.einsum("eij,ej->ei", blocks, local).reshape(-1,3)
             points = coords[dofs[:,::3].ravel()//3]
-            resultants.append(dict(force_N=force.sum(axis=0).tolist(),
+            # Average shape weights are 1/3 at linear vertices or quadratic
+            # edge midpoints. Quadratic vertex weights integrate to zero.
+            triangle_means = local[:, -9:].reshape(-1,3,3).mean(axis=1)
+            mean = np.average(triangle_means, axis=0, weights=areas)
+            resultants.append(dict(area_m2=float(areas.sum()), mean_displacement_m=mean.tolist(),
+                                   force_N=force.sum(axis=0).tolist(),
                                    moment_Nm=np.cross(points, force).sum(axis=0).tolist(),
                                    energy_J=float(-.5 * local.ravel() @ force.ravel())))
         fields["foundation_resultants"] = resultants
