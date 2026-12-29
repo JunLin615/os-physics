@@ -287,3 +287,29 @@ the synthetic clamp 5 mm along x retains ¼ of its area and 50 µW out of
 仅对公共区域积分。漏失净功率可相消，另给节点绝对值插值的漏失上界，
 不向新增区域摊派。合成夹持面沿 x 移动 5 毫米后仅覆盖四分之一，均布
 4 W/m² 的 200 微瓦仅保留 50 微瓦。
+
+### Transfer nonuniform loads / 传递非均匀面载荷
+
+Use the saved reference above. Replace the MSH argument with the new mesh.
+
+```sh
+python -m os_physics.gmsh examples/coupon.msh --frame bench --length-m .001 --compare ../registered.json --patch clamp --loads examples/coupon_loads.json
+```
+
+Pass either or both fields as keywords to compare_patch or in the loads file.
+traction_Pa is a P1 xyz vector in the registered frame per reference mesh node.
+Positive components act along positive axes. Pair rebuilt_loads_N with
+rebuilt_node_tags. Moments use the frame origin. The reference integral uses
+the full projected triangles. The uncovered moment subtracts the common
+integral on the original surface. The balance fields check only the common
+part, including any moment change due to tolerated out-of-plane offsets.
+A zero missed force can hide a lost couple. The force bound integrates
+interpolated nodal vector norms. Translating this synthetic mesh by +5 mm
+in x keeps half of the 200 µW and 0.2 N ramps on one quarter of the area.
+
+可在文件中或用 Python 同名关键字给出一个或两个场。traction_Pa 按原网格
+节点顺序给出配准坐标系下的线性面力矢量，正号沿正轴。重建节点力按标签
+对应，力矩绕坐标原点。原载荷在完整投影三角形上积分，减去原面公共区域
+力矩得到漏失力矩。平衡残差只核对公共部分，含容许离面偏差造成的力矩变化。
+漏失合力为零仍可能漏失力偶，力的上界按节点模长插值积分。合成网格沿 x
+正向平移 5 毫米，四分之一面积保留了线性分布的 200 微瓦与 0.2 牛各一半。
