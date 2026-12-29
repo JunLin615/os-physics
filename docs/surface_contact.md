@@ -107,3 +107,19 @@ balance_W 为恒温节点及支承散热减输入，内部交换抵消。每轮�
 y 向力由 1.80262 变为 1.80188 N。峰值尚未证实收敛。仅限匹配网格、固定法向、
 小位移准静态过程，未含大滑移、冲击、摩擦生热及瞬态储热。开闭附近需加密载荷步，
 检查刚度、热导、松弛及容差敏感性，过高罚刚度可能造成病态。无实测标定。
+
+### Heat sequences · 逐步热载荷
+
+When thermal is present each step may include extra_power_W, one signed
+wattage per node added to the thermal baseline for that step alone. input_W
+reports their combined sum. The contact anchors persist through a sequence
+such as cold preload, steady illumination and cooling. Each step reaches
+steady thermal balance. No elapsed time or heat capacity is implied.
+In the example, repeating the compression three times and adding [0,0.25]
+repeated four times on step two gives 1, 1.5 and 1 W of bath heat flow.
+See test_heat_sequence in tests/test_surface_contact.py.
+
+给定 thermal 时，各步可用 extra_power_W 在基础热源上叠加逐节点瓦数，省略为零，
+仅当步生效。input_W 记录当步合计输入。可连续模拟预紧、受热、冷却，保留摩擦
+历史。各步均为稳态，无时间或热容含义。算例重复压紧三次，中间一步在右侧四个
+节点各加 0.25 W，支承散热依次为 1、1.5、1 W。
