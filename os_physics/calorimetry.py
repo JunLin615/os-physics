@@ -19,7 +19,8 @@ def _channel(name, spec):
     return t,z
 
 
-def solve(*, inlet, outlet, rate, times_s, model=None, stream_index=0, uncertainty=None):
+def solve(*, inlet, outlet, rate, times_s, model=None, stream_index=0, uncertainty=None,
+          probe_calibration=None):
     """Integrate capacity rate times signed outlet minus inlet temperature."""
     from . import solve as run
 
@@ -28,10 +29,24 @@ def solve(*, inlet, outlet, rate, times_s, model=None, stream_index=0, uncertain
             or np.any(np.diff(edges)<=0)):
         raise ValueError("provide increasing interval boundaries in seconds")
     channels = dict(inlet=inlet,outlet=outlet,rate=rate)
+    fits = {}
+    if probe_calibration is not None:
+        from ._probe_fit import fit
+        if not probe_calibration or not set(probe_calibration) <= {"inlet","outlet"}:
+            raise ValueError("select inlet or outlet for probe_calibration")
+        for key,study in probe_calibration.items():
+            if "response_s" in channels[key]:
+                raise ValueError("choose probe_calibration or response_s for each channel")
+            fits[key] = fit(**study)
+            channels[key] = dict(channels[key],response_s=fits[key]["response_s"])
     values = {}
     coverage = {}
     for name,spec in channels.items():
         t,z = _channel(name,spec)
+        if name in fits:
+            z = z-fits[name]["bias_K"]
+            if np.any(z<=0):
+                raise ValueError("nonpositive temperature after probe calibration")
         if edges[0]<t[0] or edges[-1]>t[-1]:
             raise ValueError(f"extend {name} coverage over all intervals")
         first = np.searchsorted(t,edges[0],side="right")-1
@@ -49,7 +64,7 @@ def solve(*, inlet, outlet, rate, times_s, model=None, stream_index=0, uncertain
     energy = np.diff(knots)*((2*g[:-1]+g[1:])*rise[:-1]+(g[:-1]+2*g[1:])*rise[1:])/6
     index = np.searchsorted(knots,edges)
     measured = np.add.reduceat(energy,index[:-1])
-    lags = (inlet.get("response_s",0),outlet.get("response_s",0))
+    lags = tuple(channels[name].get("response_s",0) for name in ("inlet","outlet"))
     probe = {}
     if any(lags):
         # For T = sensor + tau*d(sensor)/dt integrate the derivative term
@@ -69,6 +84,18 @@ def solve(*, inlet, outlet, rate, times_s, model=None, stream_index=0, uncertain
     if uncertainty is not None:
         from ._calorimeter_covariance import propagate
         report["uncertainty"] = propagate(knots,index,values,g,rise,lags,**uncertainty)
+    if fits:
+        # Conditional on the nominal logs. Independent step calibrations.
+        cov = np.zeros((len(measured),len(measured)))
+        mean_rate = .5*(g[:-1]+g[1:])
+        for name,calibration in fits.items():
+            direction, y = (1,b) if name=="outlet" else (-1,a)
+            sensitivity = direction*np.column_stack((
+                -np.add.reduceat(mean_rate*np.diff(knots),index[:-1]),
+                np.add.reduceat(mean_rate*np.diff(y),index[:-1])))
+            cov += sensitivity@calibration["covariance"]@sensitivity.T
+        report["calibration"] = dict(fits=fits,covariance_J2=cov.tolist(),
+                                     total_std_J=float(np.sqrt(max(0,cov.sum()))))
     if model is not None:
         if (model.get("kind")!="thermal" or not np.array_equal(model.get("times_s"),edges)
                 or type(stream_index) is not int or not 0 <= stream_index < len(model.get("coolant_streams",[]))):
