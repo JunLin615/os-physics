@@ -15,7 +15,7 @@ else:
 from os_physics import solve
 
 
-def hexahedra(n, layers, shear):
+def hexahedra(n, layers, shear, rise_K=(43/7, 19/7)):
     # Unit cube, displacement normalized by 1 mm and stress by E.
     xy = np.linspace(0., 1., n+1)
     mesh = sk.MeshHex.init_tensor(xy, xy, np.linspace(0., 1., layers+1))
@@ -25,8 +25,8 @@ def hexahedra(n, layers, shear):
 
     @sk.LinearForm
     def load(v, w):
-        # Thermal resistances 1:4:2 between 307 K and 301 K.
-        rise = 7-6*(1+4*w.x[2])/7
+        # Prescribed lower and upper rises with linear conduction between.
+        rise = rise_K[0] + (rise_K[1]-rise_K[0])*w.x[2]
         return (3*lam+2*mu)*2e-5*rise*div(v)
 
     @sk.BilinearForm
