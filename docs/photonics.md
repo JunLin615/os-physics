@@ -423,3 +423,37 @@ field_radius across orders. Changes are empirical diagnostics only.
 ```sh
 python -m benchmarks.feedback_coherent ../gauge.json --orders 8 16 24 --waist-m .00013 --deformed --common-error .14 --relative-error .01 --fan
 ```
+
+### Spatially correlated gain / 空间相关增益
+
+```sh
+PYTHONPATH=../os-photonics python -m benchmarks.feedback_exchange record ../g30.json
+for flag in '' --fan; do
+  PYTHONPATH=../os-photonics python -m benchmarks.feedback_coherent ../g30.json --orders 8 16 24 --waist-m .00013 --deformed --vertex-error .14 --relative-error .01 --integration-error 1e-6 $flag --live
+done
+```
+
+Use a fresh archive path. The complex relative gain perturbation is the
+sum of common, local and linearly interpolated vertex terms. The latter
+use three independent complex disks. For normalized illumination average
+E, nominal wave W and reference barycentric functions bᵢ, their contribution
+to the mean error radius is the vertex tolerance times Σ|E[bᵢW]|.
+This lies between fully common and pointwise gain radii at equal tolerance.
+
+The optional absolute integration allowance ε assumes each of E[W],
+E[|W|] and the three E[bᵢW] is accurate to ε, including normalization.
+This adds ε(1 + common + local + 3 vertex) to the disk radius. It applies
+to the phase budget only. Order changes are diagnostics, never proof
+of ε. In the synthetic example the 16 to 24 change in these integrals
+peaks at 2.59e−6 (single map) or 8.57e−7 (fan). At order 24 both give
+−0.420798 ± 0.168249 rad under the assumed allowance. This does not
+cover errors in the thermal or displacement solutions.
+
+请用新归档路径。复增益扰动由共同项、逐点项及三个顶点的独立复圆盘线性
+插值相加。用归一化照明平均 E、标称复场 W 及参考面重心坐标 bᵢ，
+顶点项贡献为顶点容差乘 Σ|E[bᵢW]|。等容差时介于共用与逐点半径之间。
+假设 E[W]、E[|W|] 及三个 E[bᵢW] 各自含归一化的绝对积分误差均至多 ε，
+相位预算的半径再增加 ε(1 + 共同容差 + 局部容差 + 3 倍顶点容差)。
+合成例从 16 阶到 24 阶最大变化分别为 2.59e−6 和 8.57e−7，
+不能证明 ε。给定上述假设，24 阶相位均约 −0.420798 ± 0.168249 rad，
+不含热学与位移求解误差。
