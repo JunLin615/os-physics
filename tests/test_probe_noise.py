@@ -30,3 +30,21 @@ class Noise(unittest.TestCase):
         self.assertAlmostEqual(report["upper"]-report["lower"], .5)
         with self.assertRaises(ValueError):
             noise_coverage(np.eye(4), np.zeros((4,4)), [2])
+
+    def test_shifted_ellipse(self):
+        from scipy.stats import norm
+        # Two independent contrasts in assumed standard deviation units.
+        # X ~ N(1,1), Y ~ N(-2,4). Integrate over a disk by vertical slices.
+        r = noise_coverage(np.eye(4)/2, np.diag([1,1,4,4])/2, [2],
+                           bias_K=[0,1,0,-2])
+        radius = np.sqrt(chi2.ppf(.95,2))
+
+        def density(x):
+            h = np.sqrt(radius**2-x*x)
+            return norm.pdf(x-1)*(norm.cdf(1+h/2)-norm.cdf(1-h/2))
+
+        exact = quad(density,-radius,radius)[0]
+        self.assertAlmostEqual(r["lower"],exact,places=9)
+        self.assertAlmostEqual(r["upper"],exact,places=9)
+        with self.assertRaises(ValueError):
+            noise_coverage(np.eye(3),np.eye(3),[],bias_K=[1])

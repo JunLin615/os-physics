@@ -34,3 +34,13 @@ class Union(unittest.TestCase):
         self.assertEqual(result['scenarios'][1]['dof'], 0)
         with self.assertRaises(ValueError):
             event_coverage(**dict(data, runs=False))
+
+    def test_wrong_noise(self):
+        data = case()
+        actual = np.asarray(data["covariance_K2"])*4
+        result = event_coverage(**data, actual_K2=actual)
+        from scipy.stats import chi2, ncx2
+        row = result["scenarios"][1]
+        p = ncx2.cdf(chi2.ppf(.95,3)/4,3,3.127741935483879/4)
+        self.assertAlmostEqual(row["marginals"][0]["lower"],p,9)
+        self.assertAlmostEqual(row["accepted"][0]/data["runs"],p,delta=.015)
