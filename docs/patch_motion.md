@@ -401,3 +401,24 @@ neglects gauge loading, noise and unrecorded input variation.
 initial_strain 为记录起点示值，默认等于首个应变值。先推进开窗前的状态，
 逐段解析积分，输入等于示值时检查段内极值。合成斜坡的示值窗均值为
 43.590 微应变，末值为 105.641 微应变。忽略应变片载荷、噪声与未记录的变化。
+
+### Pose on the gauge / 同场位姿与应变
+
+```sh
+python -m benchmarks.solid_gauge | python -c 'import sys,json; print(json.dumps(dict(json.load(sys.stdin),pose=True)))' | os-physics --analysis patch_strain - --fields mean_strain,pose/mean_m,pose/mean_rad
+```
+
+Set `pose: true` to fit small rigid motion on the same covered patch using
+the same gains and corrected clock. Translation is at the weighted
+undeformed centroid in frame coordinates. Rotation is right handed.
+Residual RMS at each knot retains nonrigid motion. With quadratic elements
+a 4 × 3 Gauss rule on each clipped triangle integrates degree five
+(squared quadratic displacement times linear gain). The optional electrical
+filter applies only to strain. Missing coverage suppresses both readings.
+The synthetic ramp gives 70 microstrain and +0.35 µm along y on average.
+
+设 `pose: true`，在同一测区、权重和校正时钟下拟合小刚体运动。
+平移取未变形加权中心处的全局分量，转角按右手系，逐时刻均方根残差
+保留非刚体形变。二次位移平方乘线性增益为五次，逐裁剪三角形用
+4 × 3 高斯点积分。电路滤波只适用于应变，覆盖不全时两类读数均缺失。
+合成升温的曝光均值为 70 微应变，沿 y 平移 +0.35 微米。
