@@ -88,3 +88,32 @@ through-thickness resolution before accepting either sign.
 时峰温由 370.5529 降至 368.8433 K。s=8 时，使用同一线性温度场、夹持和
 15 个观测点，仅改变位移插值阶次即得到相反倾角符号。峰温变化小仍无法确定
 倾角方向。应另查四面体剖分方向、厚度分辨率与独立参考解。
+
+## Connectivity control · 剖分方向对照
+
+Run `python benchmarks/tet_bias.py` with the same checkouts. Reflect only
+the tetrahedron connectivity in z, preserving positive orientation. Keep
+the s=8 finite footprints and physical boundaries fixed. Re-solving heat
+changes individual nodal temperatures by up to 0.3061 K at n=2 and
+0.1097 K at n=4. For a **mechanics-only** comparison apply the original
+temperature vector to both displacement meshes, with identical node IDs.
+
+| n | Order | Original tilt µrad | Reflected tilt µrad | Symmetric control magnitude µrad |
+|---:|---:|---:|---:|---:|
+| 2 | 1 | +22.091 | −17.679 | 19.877 |
+| 2 | 2 | −5.948 | −7.817 | 0.934 |
+| 4 | 1 | +7.915 | −14.704 | 11.305 |
+| 4 | 2 | −7.647 | −8.136 | 0.245 |
+
+For the independent control, average the imposed temperatures across
+z-reflected node pairs and sample the middle plane. Reflection symmetry
+of the material, geometry, clamp and imposed temperature requires zero
+out-of-plane motion there in the continuum. The two discrete tilts have
+opposite signs. Large linear-element bias can exceed the signal. Quadratic
+elements reduce that bias here, but sign agreement on this one pair
+does not bound total error. Avoid interpreting their mean as a reference.
+
+保持原温度向量不变，仅反射 z 向四面体连接关系，一阶位移解的入口面倾角即
+翻转。另将镜像节点温度取平均并观测中面，连续体按对称性应为零。离散解却
+大小相同、符号相反。n=4 时一阶误差为 11.305 µrad，二阶降至 0.245 µrad。
+该对照只隔离力学剖分偏差，不能给热源、导热与边界条件的总误差背书。
