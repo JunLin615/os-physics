@@ -114,7 +114,7 @@ def reverse_layers(counts):
     return np.arange((nx+1)*(ny+1)*(nz+1)).reshape(nz+1, -1)[::-1].ravel()
 
 
-def _mechanical(target, field, settings, depth, *, trace=None, reverse_z=False):
+def _mechanical(target, field, settings, depth, *, trace=None, reverse_z=False, trilinear=False):
     if target == "Q2":
         fixture = Fixture(settings["plane"], settings["layers"], 12,
                           _frozen=(SLOPE, field), _prescribed=True)
@@ -132,7 +132,12 @@ def _mechanical(target, field, settings, depth, *, trace=None, reverse_z=False):
     if material.pop("curve_reference_K") != 300.:
         raise ValueError("expected 300 K reference")
     material["stiffness_law"]["slope_per_K"] = SLOPE
-    result = solid.solve(**body, delta_K=field.tolist())
+    if trilinear:
+        from .fixture_trilinear import solve
+        counts = (10*settings["plane"], 2*settings["plane"], settings["layers"])
+        result = solve(body, field, counts)
+    else:
+        result = solid.solve(**body, delta_K=field.tolist())
     if trace is not None:
         trace.update({k: result[k] for k in ("displacement_m", "mid_edges", "mid_displacement_m")})
     u = result["displacement_m"]

@@ -544,3 +544,43 @@ side of 20 nrad. The threshold remains unresolved.
 四层时，两种方向从深度二到三的倾角变化都约为 0.011 nrad。
 两种深度下反转方向都改变约 0.533 nrad。六次热账差均小于 4e−12 W，
 此前四层 Q2 的 20.418 nrad 仍在 20 nrad 的另一侧，不能据此判定。
+
+### Hold the temperature interpolation fixed / 固定单元内温度插值
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+for p in 2 3; do
+    for direction in '' '--reverse-z'; do
+        python -m benchmarks.fixture_feedback --method P1 --trilinear --plane 2 --layers 4 --mechanical-plane "$p" --mechanical-layers 2 $direction
+    done
+done
+PYTHONPATH=.:tests python -m unittest test_fixture_trilinear
+```
+
+The synthetic fixture still solves heat on P1 tetrahedra and samples
+their temperatures at mechanical vertices. With `--trilinear`, each
+mechanical brick uses its eight corner temperatures for a single Q1
+field across all six P2 displacement tetrahedra. Reversing the diagonal
+preserves that field for identical vertex data. The coupled runs above
+recompute cooling, so the vertex data can still change. Increasing p
+from 2 to 3 changes both the displacement space and the sampling of the
+fixed 20 × 4 × 4 heat grid. Neither change bounds the continuum error.
+
+A six-point Jacobi rule per collapsed coordinate integrates the volume
+polynomials through degree ten, including the temperature-dependent
+modulus and expansion law. Seven Gauss points per path segment cover
+the squared stress through degree twelve using the nominal local
+material constants. The tests use independent simplex moments for
+thermal virtual work and polynomial moments on a skew line for σzz.
+The affine-temperature comparison shares the contact solver.
+
+热场仍采用 P1 四面体，在力学顶点采样。启用 `--trilinear` 后，每个
+力学砖块的六个 P2 位移单元共享八角点定义的三线性 Q1 温场。节点温度
+相同时反转对角线不改变温场。上述耦合复算仍会更新散热，节点温度可能
+随之改变。面内 p 从 2 增至 3 同时改变位移空间和对固定 20 × 4 × 4
+热网格的采样，不能据此推断连续体误差界。
+
+体积分在每个塌缩坐标用六点 Jacobi 公式，覆盖含变模量和热膨胀律的
+十次多项式。路径采用标称局部材料常数，每段七点高斯积分覆盖十二次
+应力平方。独立对照包括单纯形矩核验热虚功与斜线多项式矩核验 σzz。
+线性温场的新旧装配对照共用接触求解器。
