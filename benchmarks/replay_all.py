@@ -49,6 +49,7 @@ def fixtures(generate):
         calorimetry=(study("calorimetry"), "coolant_J/0", "J"),
         exchanger=(study("exchanger"), "exchanged_W", "W"),
         import_contact=(generate("import_pads"), "result/history/0/resultants/0/force_N/0", "N"),
+        import_loads=(generate("import_loads"), "result/temperature_K/1", "K"),
         sliding_refinement=(generate("pad_switching", "--emit", "1", "--study"),
                             "delta_dissipation_J", "J"),
         modal_design=(generate("array_layouts", "--emit"), "layouts/tip/leakage_gain", "1"),

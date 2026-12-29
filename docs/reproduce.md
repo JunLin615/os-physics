@@ -531,3 +531,8 @@ Older individual records remain replayable without this directory check.
 即使读数相符，其他字段仍可能变化。只有目录中 JSON 名称恰好覆盖当前全部
 分析、均与记录方法名一致、记录版本唯一且两项比较全部通过时才返回 0。
 环境信息供核查差异，不能据此认证版本或证明物理准确度。仍可单独回放旧记录。
+
+[Replay registered loads and constraints / 复算注册载荷与约束](mesh.md#rebuild-from-two-msh-files--从两份网格重建并复算)
+is included as `import_loads` in replay_all. Older archives can still be
+checked individually. Their coverage report lists the absent analysis.
+旧归档仍可逐项复算，完整覆盖报告会标明缺少该项。

@@ -341,3 +341,28 @@ G=(1000,−500,250) K/m。热位移为 α[(G·x)x−G|x|²/2] 加刚体转动，
 再叠加主应力 (2,−1,0) MPa 的均匀弹性应变。总功率为零，热流一阶矩
 为 (.01,−.005,.0025) W m。两档二次解重心应力分量最大误差均小于
 3e−7 Pa，限此多项式对照。
+
+### Rebuild from two MSH files / 从两份网格重建并复算
+
+```sh
+python benchmarks/import_loads.py | os-physics --analysis import_loads - --fields controls/mount/within,coverage/joint/within,result/temperature_K
+```
+
+Supply reference and rebuilt MSH text, length_m and optional placement or
+expected geometry as for gmsh.read, sharing one frame. Supply panel values
+in reference node order in that frame. Set materials and conductivity by
+rebuilt volume name. Give fixed_axes (0,1,2), fixed_K and observe by surface
+name. Each named plane used for a constraint or observation must retain its
+footprint, even if require_full is false for loads. Quadratic constraints
+apply only to edges in the selected surface triangles. The result includes
+the generated assembly case, full solution, panel coverage and control
+audits. Replay the analysis to check both registrations and the transfer.
+The observation node set can change under refinement even with full coverage.
+
+合成垫块两端的对角线换向。reference、rebuilt 均含原始 MSH 文本、
+单位比例及可选定位或期望几何。面载荷按原节点顺序在公共坐标系给定。
+材料及导热率按新网格体组指定，约束轴、定温及观测按面组指定。
+即使允许裁剪载荷，也要求各约束和观测面完整覆盖。二次约束只加在
+所选面真实边上。面积相同不保证观测节点相同。示例总热流为零，
+温度仍为 298.558 至 301.154 K。保存分析可复核两次注册、面载荷、
+约束覆盖、生成的装配输入及完整场。
