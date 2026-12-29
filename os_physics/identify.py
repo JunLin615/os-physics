@@ -23,11 +23,20 @@ def _bind(model, key):
         link = read(model, key[:-2])
         if isinstance(link, list) and len(link) == 3:
             return link, 2, "W/K"
-    raise ValueError(f"invalid binding {key}, use constant links/i/2 or Rayleigh terms")
+    if model["kind"] == "assembly":
+        if re.fullmatch(r"thermal_baths/(0|[1-9][0-9]*)/h_W_m2K", key):
+            target = read(model, key.rsplit("/", 1)[0])
+            return target, "h_W_m2K", "W/(m² K)"
+        if re.fullmatch(r"structure/foundations/(0|[1-9][0-9]*)/(normal|tangent|stiffness)_N_m3", key):
+            parent, field = key.rsplit("/", 1)
+            return read(model, parent), field, "N/m³"
+    raise ValueError(f"invalid binding {key}, check link, bath, foundation or Rayleigh terms")
 
 
 def _unit(kind, path):
-    if kind == "thermal":
+    if kind in ("thermal", "assembly"):
+        if kind == "assembly" and re.fullmatch(r"structure/displacement_m/\d+/[012]", path):
+            return "m"
         if re.fullmatch(r"temperature_K/\d+|history_K/\d+/\d+", path):
             return "K"
     else:
@@ -96,7 +105,7 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0):
         targets = []
         for path, name in run["bindings"].items():
             obj, key, unit = _bind(model, path)
-            role = ("conductance" if unit == "W/K" else path, unit)
+            role = ("conductance" if unit == "W/K" else key, unit)
             if name not in initial or roles.setdefault(name, role) != role:
                 raise ValueError(f"unknown parameter or inconsistent physical role for {name}")
             targets.append((obj, key, names.index(name)))
