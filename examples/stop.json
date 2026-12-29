@@ -3,6 +3,7 @@
   "frame": "bench",
   "source": "synthetic heated coupon with oblique elastic stop",
   "order": 2,
+  "energy_audit": true,
   "parts": {
     "bar": {
       "size_m": [

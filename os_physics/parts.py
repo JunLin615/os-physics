@@ -208,7 +208,7 @@ def _window(name, face, faces, x, bounds, tolerance):
 
 def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
           gravity_m_s2=(0,0,0), order=1, thermal=None, mirrors=None, mirror_axes="",
-          traction_jump_count=0, force_sections=None, strain_gauges=None, named_midpoints=False):
+          traction_jump_count=0, force_sections=None, strain_gauges=None, named_midpoints=False, energy_audit=False):
     """Resolve named faces and point anchors after each rebuild."""
     if not parts or not source or tolerance_m < 0:
         raise ValueError("specify parts, source and a nonnegative tolerance_m")
@@ -366,6 +366,8 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
         structure["force_sections"] = force_sections
     if traction_jump_count != 0 or type(traction_jump_count) is not int:
         structure["traction_jump_count"] = traction_jump_count
+    if energy_audit is not False:
+        structure["energy_audit"] = energy_audit
     if type(named_midpoints) is not bool:
         raise ValueError("named_midpoints requires a boolean")
     if named_midpoints and order == 2:

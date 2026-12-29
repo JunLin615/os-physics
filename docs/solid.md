@@ -759,3 +759,34 @@ can change sign.
 平衡或连续体误差。合成偏斜面沿 10 mm 边只有 0.4 mm 宽受压，峰值
 2 MPa，解析合力 4 N。默认积分漏掉整条窄带，仍提示压缩上限 0.4 µm，
 四级得 4.050 N。误差可能变号，应逐级复核。
+
+### Stored energy and virtual work / 储能与虚功
+
+```sh
+os-physics examples/stop.json --fields fields/structure/elastic_energy/total_J,fields/structure/elastic_energy/virtual_work_J
+```
+
+Set `energy_audit:true` on a solid or parts model. Each static state
+reports recoverable mechanical energy by cell and totals for the solid,
+foundations and elastic stops. The 27-point volume rule integrates
+½(ε−εₜ)ᵀD(ε−εₜ) through degree five under the supported temperature
+laws. Engineering shear is paired with physical stress. The check uses
+the final displacement as a virtual displacement. Internal virtual work
+∫σ:ε equals applied load, constraint and spring virtual work combined.
+Applied includes body, nodal and face loads. Constraints include guides.
+For a unilateral stop with signed normal force F, gap g and energy U,
+the virtual contribution is −2U+gF. Actual work from rest is −U.
+These are static checks. They omit thermal storage, dissipation and
+dynamic effects. A small imbalance alone cannot certify mesh accuracy.
+
+In the heated coupon, axial strain energy is 0.109897 mJ and stop energy
+0.213688 mJ. The virtual spring work is −0.889640 mJ. The 1 µm gap
+enters the virtual calculation even though no spring force acts during
+initial travel.
+
+实体或命名装配开启 `energy_audit:true`，逐单元积分可恢复弹性能，另列地基、
+限位和总储能。27 点体积分覆盖现有温变定律下最高五次的能量密度。用末态
+位移作虚位移，内虚功应等于体力、节点载荷、面载荷、约束及弹簧虚功之和。
+法向力 F 带符号，单边限位虚功 −2U+gF，实际从零位做功 −U。合成受热杆
+实体储能 0.109897 mJ，限位储能 0.213688 mJ，弹簧虚功 −0.889640 mJ。
+只核对静力，不含热储能、耗散和动力项，平衡残差不能证明网格精度。
