@@ -151,3 +151,65 @@ bounding extrema or proving mesh convergence.
 0、+0.06 K 时倾角 −0.106、+0.106、−0.283、−1.124 µrad，前两次
 脱开、后两次接触。只查端点会漏掉正值。七点采样可揭示翻转，
 无法给出极值界或证明网格收敛。
+
+## Matched cooling and contact feedback · 等效散热与接触反馈
+
+```sh
+python benchmarks/fixture_bath.py --slope 0
+python benchmarks/fixture_bath.py --emit | os-physics - --fields intervals/0/stop_feedback
+python benchmarks/fixture_bath.py --steps 2
+python benchmarks/fixture_bath.py --gap-nm 17.2 --bath-K 298.94
+python benchmarks/fixture_bath.py --gap-nm 17.2 --bath-K 299.06
+```
+
+Keep the finite-window fixture at B=14 mm with the same probes,
+10×2×1 mesh, quadratic mechanics and 300.1 K upper thermostat. Start
+from the previous linear profile ending at 300 K on the lower face.
+Replace only the lower prescribed temperature by a bath at 299 K,
+h₀=2500 W/(m² K). With k=100 W/(m K), k(0.1 K)/(4 mm) equals
+h₀(300−299) = 2500 W/m², so with feedback disabled both profiles
+match exactly. The upper thermostat supplies 0.4 W. Over 0.5 s the
+16 mm² stop extracts 0.02 J and the remaining 144 mm² extracts
+0.18 J. Each bottom triangle belongs to exactly one group. The three
+bilateral pads and bare underside retain h₀.
+
+Switch on [implicit feedback](joint.md) at time zero only on the stop.
+Use h = h₀ + 25000 F with compression F in N, uniform over the full
+stop window including any open portion. The force bracket is 0 to
+0.3 N. Assume volumetric capacity 2 MJ/(m³ K). At 10 nm clearance
+after one 0.5 s step, mean stop temperature is 299.987815 K, compression
+0.034894 N and stop extraction 0.026650 J. The initial profile is
+matched, but subsequent thermostat power can change. Check upper input
+against both bath extractions plus stored energy. The test independently
+integrates each triangle and repeats the solve with a fixed coefficient
+computed from the resulting force.
+
+| Clearance / 间隙 (nm) | Bath / 热浴 (K) | Slope / 斜率 (W/(m² K N)) | Steps / 步数 | Tilt / 倾角 (µrad) |
+|---:|---:|---:|---:|---:|
+| 10 | 299 | 0 | 1 | −0.282907 |
+| 10 | 299 | 25000 | 1 | −0.289187 |
+| 10 | 299 | 25000 | 2 | −0.290613 |
+| 14 | 299 | 25000 | 1 | −0.126212 |
+| 18 | 299 | 25000 | 1 | +0.031646 |
+| 17.2 | 298.94 | 25000 | 1 | −0.028058 |
+| 17.2 | 299.06 | 25000 | 1 | +0.029050 |
+
+Bath uncertainty here shifts the entire underside sink with initial
+temperatures and upper thermostat fixed. The last two loads are 0.02411
+and 0.01975 N. The sign flips without release. These synthetic results
+use one spatial grid and a short backward-Euler comparison. They cannot
+bound time or mesh error, establish uniqueness or justify a real contact law.
+
+固定 B=14 mm、双探针、10×2×1 网格、二阶位移与 300.1 K 上表面恒温。
+沿用原线性初温，下表面 300 K。仅将底部恒温改为 299 K 热浴，基础换热
+系数 2500 W/(m² K)。按上式匹配热流，关闭反馈时原温度场不变，上表面
+供热 0.4 W。0.5 s 内限位取热 0.02 J，其余底面 0.18 J，每个底面三角形
+只计一次。双向支承及其余底面保持基础换热系数。
+
+初始时开启单边限位的隐式反馈，按总压力 F 在整个限位面均匀增加换热，
+包括局部开离区。试探 0 到 0.3 N，体积热容 2 MJ/(m³ K)。10 nm 间隙、
+单步 0.5 s 时限位均温 299.987815 K、压力 0.034894 N、取热 0.026650 J。
+只匹配初态，后续恒温供热可变。核对供热等于两类取热加储热。测试另按
+三角形积分，并以末态力算出的固定系数独立复算。最后两行仅整体改变下方
+热浴温标，压力 0.02411、0.01975 N，均接触但倾角翻转。仅为合成单网格
+及短时步对照，不能给出时空误差界、证明解唯一或代表实测换热规律。
