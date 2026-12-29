@@ -331,3 +331,26 @@ works as above. Incomplete patches return coverage only.
 总小应变包含热膨胀，消去微小刚体运动，未恢复厚向梯度或模拟粘贴效应。
 输出无量纲逐面历程、归一权重、逐时空间标准差及平均读数在公共窗内的时间标准差。
 可按上节修正时钟。覆盖不足不出读数。
+
+### Quadratic displacement / 二次位移
+
+For straight P2 faces also pass mid_edges (pairs of surface vertex indices)
+and mid_displacement_m (time × edge × xyz, metres). Remap the solid's edge
+indices to the extracted surface and keep the matching midpoint histories.
+Either edge order works. Each contributing edge must occur once. The
+derivative of the quadratic displacement varies linearly within a face.
+corner_strain gives its values on each parent face at the three vertices,
+local_strain the sensitivity-weighted mean over its clipped portion.
+Zero-weight faces are omitted for P2. The cubic rule integrates the squared
+strain times linear gain. With displacement x² µm for numerical x in metres
+on the unit square and gain x, the final mean is 4/3 microstrain and the
+spatial standard deviation is √2/3 microstrain. Vertex-only interpolation
+would give 1 and 0. Reproduce with
+`PYTHONPATH=.:tests python -m unittest test_patch_quadratic`.
+
+直边二次三角形另给 mid_edges（表面端点编号对，顺序不限）和 mid_displacement_m
+（时刻、边、xyz，米）。从实体提取表面后重编边索引，同步保留中点位移，每条参与边仅一次。
+应变面内线性变化，corner_strain 给出各原面三个顶点的单侧值，local_strain 为裁剪后
+按灵敏度加权的面均值。二次模式略去零权面。三次积分覆盖应变平方乘线性增益。
+单位方片上 x 按米取数，位移 x² 微米，增益 x，末时刻均值 4/3 微应变，
+空间标准差 √2/3 微应变。仅插值顶点则为 1 和 0。

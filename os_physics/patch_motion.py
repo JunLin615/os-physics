@@ -322,10 +322,25 @@ def placement_study(*, array, scenarios):
 
 
 def strain(*, frame, surface, patch, axis, times_s, displacement_m, window_s,
-           tolerance_m=1e-10, clock_pairs_s=None):
-    """Directional infinitesimal strain on a fully covered planar P1 gauge."""
+           tolerance_m=1e-10, clock_pairs_s=None, mid_edges=None, mid_displacement_m=None):
+    """Directional infinitesimal strain on a fully covered planar P1 or P2 gauge."""
     t, w, field, d = [np.asarray(x, float) for x in
                       (times_s, window_s, displacement_m, axis)]
+    if (mid_edges is None) != (mid_displacement_m is None):
+        raise ValueError("provide both edges and midpoint histories")
+    if mid_edges is not None:
+        pairs = np.asarray(mid_edges)
+        mid = np.asarray(mid_displacement_m, float)
+        if (pairs.ndim != 2 or pairs.shape[1] != 2 or pairs.dtype.kind not in "iu"
+                or not len(pairs) or pairs.min() < 0 or pairs.max() >= len(surface["nodes_m"])
+                or np.any(pairs[:, 0] == pairs[:, 1]) or t.ndim != 1
+                or mid.shape != (len(t), len(pairs), 3) or not np.isfinite(mid).all()):
+            raise ValueError("need valid midpoint indices and finite time by edge xyz motion")
+        index = {tuple(sorted(pair)): i for i, pair in enumerate(pairs)}
+        if len(index) != len(pairs):
+            raise ValueError("duplicate midpoint")
+        if clock_pairs_s is not None:
+            _, mid = _retime(t, mid, clock_pairs_s)
     if clock_pairs_s is not None:
         t, field = _retime(t, field, clock_pairs_s)
     if (t.ndim != 1 or len(t) < 2 or np.any(np.diff(t) <= 0)
@@ -342,7 +357,7 @@ def strain(*, frame, surface, patch, axis, times_s, displacement_m, window_s,
     if support is None:
         return report
     xyz, nodes, shape, weight = support
-    # Each clipped piece has one constant displacement gradient.
+    # Group clipped pieces by their original triangle.
     faces, group = np.unique(nodes, axis=0, return_inverse=True)
     mass = np.bincount(group.ravel(), weights=weight.reshape(len(nodes), -1).sum(axis=1))
     edges = xyz[faces[:, 1:]]-xyz[faces[:, :1]]
@@ -351,8 +366,32 @@ def strain(*, frame, surface, patch, axis, times_s, displacement_m, window_s,
         raise ValueError("gauge axis must lie in the surface")
     du = field[:, faces[:, 1:]]-field[:, faces[:, :1]]
     local = np.einsum("tfi,fi->tf", du @ d, coefficients)
-    reading = local @ mass
-    spatial = np.sqrt(((local-reading[:, None])**2) @ mass)
+    if mid_edges is None:
+        reading = local @ mass
+        spatial = np.sqrt(((local-reading[:, None])**2) @ mass)
+    else:
+        # Add the derivative of 4 L_i L_j times the midpoint departure
+        # from linear interpolation. Each resulting strain is affine.
+        derivative = np.column_stack((-coefficients.sum(axis=1), coefficients))
+        corners = np.repeat(local[:, :, None], 3, axis=2)
+        for i, j in ((0, 1), (1, 2), (2, 0)):
+            try:
+                ids = [index[tuple(sorted(pair))] for pair in faces[:, [i, j]]]
+            except KeyError as exc:
+                raise ValueError("missing midpoint for covered face") from exc
+            departure = mid[:, ids]-(field[:, faces[:, i]]+field[:, faces[:, j]])/2
+            correction = 4*(departure @ d)
+            corners[:, :, i] += correction*derivative[:, j]
+            corners[:, :, j] += correction*derivative[:, i]
+        values = np.einsum("sij,tsj->tsi", shape, corners[:, group.ravel()]).reshape(len(t), -1)
+        reading = values @ weight
+        spatial = np.sqrt(((values-reading[:, None])**2) @ weight)
+        local = np.column_stack([np.bincount(group.ravel(), weights=row) for row in
+                                 (values*weight).reshape(len(t), len(nodes), -1).sum(axis=2)]).T
+        active = mass > 0
+        local = local[:, active]/mass[active]
+        faces, mass = faces[active], mass[active]
+        report["corner_strain"] = corners[:, active].tolist()
     mean, std = _statistics(t, w, reading[:, None])
     return dict(report, strain=reading.tolist(), spatial_std=spatial.tolist(),
                 mean_strain=mean[0], temporal_std=std[0],
