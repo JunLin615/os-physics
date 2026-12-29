@@ -84,4 +84,15 @@ if __name__ == "__main__":
     parser.add_argument("--ppm", type=float, default=2000.)
     parser.add_argument("--panels", type=int, default=64)
     parser.add_argument("--limit", type=float, default=62.6e-6)
-    print(json.dumps(audit(**vars(parser.parse_args())), allow_nan=False))
+    parser.add_argument("--emit", action="store_true")
+    args = parser.parse_args()
+    if args.emit:
+        case = experiment(128, args.delay_s, .012, 3)
+        case["pairs"]["diagonal"]["shared_segments"] = dict(
+            anchor_s=.03, cuts_s=args.cuts_s, panels=args.panels,
+            rates_ppm=[[-args.ppm, args.ppm]]*(1+len(args.cuts_s)),
+            offset_s=[-args.offset_s, args.offset_s])
+        print(json.dumps(case, allow_nan=False))
+    else:
+        del args.emit
+        print(json.dumps(audit(**vars(args)), allow_nan=False))

@@ -155,3 +155,41 @@ two mode enclosures separately allows up to 13.069 microstrain.
 −2000、+2000、−2000、+2000 ppm，得到 12.0086 微应变。联合包围区间
 向外取整为 10.893–12.013 微应变，12 两侧均有见证，判定未决。
 各模态分别求界再相加的上界可达 13.069 微应变。
+
+### Apply a segmented clock to recorded histories / 将分段时钟用于离散历程
+
+```sh
+python -m benchmarks.base_piecewise --emit --delay-s .006 --cuts-s .02 .03 .05 | os-physics --analysis base_gauges - --fields pairs/diagonal/sampled/shared_segment_range
+```
+
+For a sampled pair in either gauge analysis, add this field to the pair.
+
+```json
+{"shared_segments":{"anchor_s":0.03,"cuts_s":[0.02,0.03,0.05],
+ "rates_ppm":[[-2000,2000],[-2000,2000],[-2000,2000],[-2000,2000]],
+ "offset_s":[-0.001,0.001],"panels":64}}
+```
+
+At nominal trigger t, add one common offset and integrate fractional
+rate error from the anchor to t, backwards for earlier triggers.
+Increasing cuts in nominal seconds partition the whole time axis.
+One independent ppm interval per segment must contain zero and preserve
+positive clock speed. Both trains share all rates. Every shifted sample
+must stay inside its shutter. Offset defaults to zero, panels to 32.
+
+At each offset grid point, combine signed sensitivities before selecting
+rate corners. Bound filtered Taylor and offset interpolation errors by
+the maximum absolute second derivative. For raw records bound the
+secant residual at endpoints and crossed knots, and offset variation by
+the maximum slope times half a panel. Witnesses evaluate the actual
+nonlinear histories at the selected corners and can miss interior extrema.
+The example gives 10.898–12.014 microstrain on the interpolated records.
+This range excludes time integration, modal, mesh and floating-point error.
+
+在两种测区分析的采样对中加入上述字段。按标称秒切段，从锚点到触发时刻
+积分钟速误差，再加共同偏移，早于锚点时反向积分。每段给一个包含零、
+保持正钟速的 ppm 区间，两表共用。所有移时采样都必须留在各自曝光窗内。
+默认无偏移，偏移分 32 格。每个偏移网点先合并带符号灵敏度再选速率角点。
+滤波后按二阶导界计入速率展开和偏移插值误差；原始信号逐段核对割线残差，
+另加最大斜率乘半格宽。角点见证复算实际示值，可能漏掉内部极值。
+本例插值历程范围 10.898–12.014 微应变，不含时间积分、模态、网格和舍入误差。

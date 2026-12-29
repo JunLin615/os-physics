@@ -293,7 +293,88 @@ def _rate_range(a, b, *, anchor_s, rate_ppm, panels=64, offset_s=None):
                            for key, i in (("min", difference.argmin()), ("max", difference.argmax()))})
 
 
-def _compare(readings, *, reference, sensor, shared_offset_s=None, shared_rate=None):
+def _segmented_range(a, b, *, anchor_s, cuts_s, rates_ppm, offset_s=(0., 0.), panels=32):
+    """Affine bounds in independent segment rates at each common offset."""
+    cuts = np.asarray(cuts_s)
+    rates = np.asarray(rates_ppm)
+    offset = np.asarray(offset_s)
+    if (type(anchor_s) not in (int, float) or not np.isfinite(anchor_s)
+            or type(panels) is not int or panels < 1
+            or cuts.ndim != 1 or rates.shape != (cuts.size+1, 2) or offset.shape != (2,)
+            or any(x.dtype.kind not in "iuf" or not np.isfinite(x).all()
+                   for x in (rates, cuts, offset))
+            or np.any(np.diff(cuts.astype(float)) <= 0)
+            or not offset[0] <= 0 <= offset[1]
+            or np.any(rates[:, 0] <= -1e6) or np.any(rates[:, 0] > 0)
+            or np.any(rates[:, 1] < 0)):
+        raise ValueError("need increasing cuts, monotone segment rates and offsets bracketing zero")
+    lo, hi = np.r_[-np.inf, cuts], np.r_[cuts, np.inf]
+    offsets = np.unique(np.r_[np.linspace(*offset, panels+1), 0.])
+    step = np.max(np.diff(offsets), initial=0.)
+    center = np.zeros(len(offsets))
+    gradient = np.zeros((len(offsets), len(rates)))
+    error = 0.
+    trains = []
+    for sign, record in ((-1, a), (1, b)):
+        grid = np.asarray(record["samples"]["times_s"])
+        # Signed overlap of the trigger's arm from the anchor with each interval.
+        arms = (np.clip(grid[:, None], lo, hi)-np.clip(anchor_s, lo, hi))*1e-6
+        times = grid+offsets[:, None]
+        shifts = arms[:, :, None]*rates
+        early = shifts.min(axis=2).sum(axis=1)
+        late = shifts.max(axis=2).sum(axis=1)
+        start, end = record["window_s"]
+        if not (np.all(times[0]+early >= start) and np.all(times[-1]+late <= end)):
+            raise ValueError("segmented clock leaves shutter")
+        trains.append((sign, record, grid, arms))
+        samples = _samples(record, times.ravel())
+        y = np.asarray(samples["indicated_strain"]).reshape(times.shape)
+        center += sign*y.mean(axis=1)
+        t, x = np.asarray(record["times_s"]), np.asarray(record["strain"])
+        slopes = np.diff(x)/np.diff(t)
+        radius = np.maximum(-early, late)
+        if "readout" in record:
+            tau = record["readout"]["tau_s"]
+            slope = (np.asarray(samples["strain"]).reshape(times.shape)-y)/tau
+            states = np.asarray(_samples(record, t)["indicated_strain"])
+            curvature = np.max(abs(slopes-(x[:-1]-states[:-1])/tau))/tau
+            error += curvature*(np.mean(radius**2)/2 + step**2/8)
+        else:
+            # Use a secant across each trigger's accessible interval. The
+            # residual about the nominal sample peaks at endpoints or knots.
+            slope = np.zeros_like(times)
+            residual = np.zeros_like(times)
+            for j, (left, right) in enumerate(zip(early, late)):
+                if left == right:
+                    continue
+                for i, at in enumerate(times[:, j]):
+                    l, r = at+left, at+right
+                    sites = np.r_[l, t[(t > l) & (t < r)], r]
+                    values = np.interp(sites, t, x)
+                    slope[i, j] = (values[-1]-values[0])/(right-left)
+                    residual[i, j] = max(abs(values-y[i,j]-slope[i,j]*(sites-at)))
+            error += residual.mean(axis=1).max()+np.max(abs(slopes))*step/2
+        gradient += sign*(slope @ arms)/len(grid)
+
+    witnesses, enclosure = {}, []
+    for sign, label in ((-1, "min"), (1, "max")):
+        corners = np.where(sign*gradient > 0, rates[:, 1], rates[:, 0])
+        predicted = center+(gradient*corners).sum(axis=1)
+        i = np.argmax(sign*predicted)
+        enclosure.append(float(predicted[i]+sign*error))
+        actual = sum(s*_samples(record, grid+offsets[i]+arms @ corners[i])["mean_indicated_strain"]
+                     for s, record, grid, arms in trains)
+        witnesses[label] = dict(offset_s=float(offsets[i]), rates_ppm=corners[i].tolist(),
+                                indicated_strain=actual)
+    if not np.isfinite(enclosure).all():
+        raise ValueError("segmented clock outside numerical range")
+    return dict(anchor_s=anchor_s, cuts_s=cuts.tolist(), rates_ppm=rates.tolist(),
+                offset_s=offset.tolist(), evaluations=len(offsets), bound=float(error),
+                enclosure=enclosure, witnesses=witnesses)
+
+
+def _compare(readings, *, reference, sensor, shared_offset_s=None, shared_rate=None,
+             shared_segments=None):
     if reference not in readings or sensor not in readings or reference == sensor:
         raise ValueError("choose two distinct named gauges")
     a, b = readings[reference], readings[sensor]
@@ -344,6 +425,10 @@ def _compare(readings, *, reference, sensor, shared_offset_s=None, shared_rate=N
         if "sampled" not in row or not isinstance(shared_rate, dict):
             raise ValueError("shared_rate requires both trigger trains and a rate specification")
         row["sampled"]["shared_rate_range"] = _rate_range(a, b, **shared_rate)
+    if shared_segments is not None:
+        if "sampled" not in row or not isinstance(shared_segments, dict):
+            raise ValueError("shared_segments requires trigger trains and a clock specification")
+        row["sampled"]["shared_segment_range"] = _segmented_range(a, b, **shared_segments)
     if any(r.get("pose", {}).get("status") != "ok" for r in (a,b)):
         return dict(row, pose=None)
     ref, probe = a["pose"], b["pose"]
