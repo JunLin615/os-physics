@@ -4,7 +4,7 @@ import numpy as np
 from . import _sparse
 
 
-def project(x, cells, structure, conductivity_S_m, fixed_V, source):
+def project(x, cells, structure, conductivity_S_m, fixed_V, source, cell_resistivity_factor=None):
     from .assembly import _conduction
 
     if not isinstance(source, str) or not source.strip():
@@ -14,6 +14,13 @@ def project(x, cells, structure, conductivity_S_m, fixed_V, source):
             or np.any(sigma < 0)):
         raise ValueError("need nonnegative conductivity_S_m per material")
     ids = structure["material_ids"]
+    if cell_resistivity_factor is not None:
+        factors = np.asarray(cell_resistivity_factor, float)
+        if (factors.shape != (len(cells),) or not np.isfinite(factors).all()
+                or np.any(factors <= 0)):
+            raise ValueError("need positive finite cell_resistivity_factor per tetrahedron")
+        sigma = sigma[ids]/factors
+        ids = list(range(len(cells)))
     matrix, op, _ = _conduction(x, cells, ids, sigma)
     active = matrix.diagonal() > 0
     prescribed = np.zeros(len(x), bool)
