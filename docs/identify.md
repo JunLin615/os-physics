@@ -1760,3 +1760,24 @@ a third for validation.
 4 J/K 试块第 14 秒低估 0.316 K。首条命令分别报告两支留出误差。
 命令行只按训练代价选解，舍入即可改变选择。可把第二试块加入训练来
 打破这种对称性，另用第三试块验证。
+
+### Second thermometer / 第二只温度计
+
+Run `python -m benchmarks.auxiliary_probe` on the two fixed probe_twins
+branches. The extra thermometer draws heat through 0.12 W/K from the
+2 J/K coupon. DOP853 generates noiseless readings at 10 and 14 s.
+Add 0.25 K to all four channels/times, assume independent 20 mK scatter
+and subtract the mean residual to fit a shared offset. At 0.3 J/K
+auxiliary capacity the generating branch's squared normalized residual
+falls from 625 to effectively zero. The other retains 2801, or 2755
+using only simultaneous differences (variance twice the channel variance).
+A disconnected extra sensor cannot distinguish them. This compares fixed
+hypotheses with known auxiliary properties, without refitting or proving
+global uniqueness.
+
+运行上述合成例。第二只探头以 0.12 W/K 接入 2 J/K 试块，热容从
+0.03 增至 3 J/K 时，原探头 14 秒示值由 309.898 降至 307.327 K。
+独立积分生成两时刻四个读数，加共同示值偏差 0.25 K，假定独立标准差
+20 mK，未抽样。在 0.3 J/K 下减去残差均值，生成支与另一支的加权残差
+平方和约为 0 和 2801。只取同步差可消去逐时共偏，另一支仍有 2755。
+热连接趋零时判别力消失。两支固定，未重拟合或证明全局唯一。
