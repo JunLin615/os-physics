@@ -44,6 +44,9 @@ class Calorimetry(unittest.TestCase):
         self.assertEqual(result["total_std_J"],0)
 
     def test_independent_signs(self):
+        self._check_signs()
+
+    def _check_signs(self):
         # Independent two-point errors have the specified moments exactly.
         from itertools import product
         from copy import deepcopy
@@ -74,4 +77,21 @@ class Calorimetry(unittest.TestCase):
         self.assertAlmostEqual(result["total_std_J"],.8)
         self.case["uncertainty"]["bias_correlation"] = 1.1
         with self.assertRaisesRegex(ValueError,"correlation"):
+            run(self.case,"calorimetry")
+
+    def test_time_constant(self):
+        self.case["outlet"]["response_s"] = .5
+        self.case["inlet"]["response_s"] = .2
+        r = run(self.case,"calorimetry")
+        np.testing.assert_allclose(r["probe"]["correction_J"],[1.5,2.5])
+        self.assertAlmostEqual(r["total_J"],40/3)
+        self._check_signs()
+
+    def test_kink(self):
+        self.case["outlet"]["response_s"] = .5
+        self.case["outlet"]["csv_text"] = "tick,K\n1,293.15\n2.5,296.15\n3,295.15"
+        r = run(self.case,"calorimetry")
+        np.testing.assert_allclose(r["probe"]["correction_J"],[1.5,-.25])
+        self.case["outlet"]["response_s"] = 200
+        with self.assertRaisesRegex(ValueError,"nonpositive"):
             run(self.case,"calorimetry")
