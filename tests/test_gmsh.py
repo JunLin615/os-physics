@@ -75,3 +75,26 @@ class Import(unittest.TestCase):
             solid_case(mesh,{"glass":{}},[support],{},"synthetic",2)
         with self.assertRaisesRegex(ValueError,"frame"):
             solid_case(mesh,{"glass":{}},[dict(support,frame="wrong")],{},"synthetic")
+
+    def test_registered_clearance(self):
+        from benchmarks.registered_support import case as registered
+        for order in (1,2):
+            model = registered(order,1e-9)
+            self.assertEqual(model["metadata"]["stop_patches"],["loaded face"])
+            self.assertEqual(model["stops"][0]["normal"],[1,-1,-1])
+            out = solve(model)
+            groups = out["stop_resultants"]+out["roller_resultants"]
+            self.assertLess(groups[0]["normal_force_N"],0.)
+            expected = [-5,5,5]
+            np.testing.assert_allclose(np.sum([g["force_N"] for g in groups],axis=0),expected)
+            np.testing.assert_allclose(np.sum([g["moment_Nm"] for g in groups],axis=0),
+                                       np.cross([.1-1/300,.2+1/300,.3+1/300],expected))
+            self.assertEqual(solve(registered(order,1e-5))["stop_resultants"][0]["energy_J"],0.)
+
+    def test_stop_options(self):
+        from os_physics.gmsh import solid_case
+        mesh = read(TEXT, "bench", .001)
+        spec = dict(patch="clamp",normal=[1,0,0],frame="bench",gap_m=0)
+        for row in (spec,dict(spec,stiffness_N_m3=1e10,travel_m=1e-6)):
+            with self.assertRaises(ValueError):
+                solid_case(mesh,{"glass":{}},[row],{},"synthetic")
