@@ -88,3 +88,5 @@ Run `python benchmarks/gradient.py` after installation to reproduce the
 [Volumetric absorption · 保留深度的体热源](docs/photonics.md#volume-absorption--体吸收)
 
 [Reflected wavefront from an assembly · 装配反射波前](docs/parts.md#reflecting-faces--反射面)
+
+Run `os-physics --list-analyses` for [base histories, fitting and validation · 基座时程、拟合与验证](docs/reproduce.md#discover-and-run-analyses--查询和运行分析).
