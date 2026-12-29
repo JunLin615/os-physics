@@ -276,3 +276,24 @@ physical reachability or removal of the initial bath overshoot.
 −1.824、−2.267、−2.476 J。初始全接触支末面积为 100、99.65、96.08 mm²。
 首步和网格固定，代回误差小不能证明时间收敛、唯一性、物理可达性或
 首步温度超调已消除。
+
+### Continuous time after the switch / 换浴后连续时间对照
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_face_rates`.
+Keep the initial roots and spatial mechanics above. Differentiate
+elastic equilibrium on the clipped face, including the resulting
+stress Jacobian in the thermal capacity matrix. Integrate temperature
+and cumulative inward heat by DOP853, restarting at each switch.
+Relative tolerances 1e−6 and 1e−9 give final areas within 0.00003 mm².
+The tighter run gives 0, 25.21144 and 83.67842 mm² and net heat
+0, −2.67313 and −7.74105 J. Even four implicit steps per hold
+overestimate the partial branch area by about 8.40 mm². This changes
+the time integrator only. The same clipped mechanics and coarse mesh
+remain, and the initial 2.5 s roots are imposed.
+
+按上方命令对裁剪接触面的力学平衡求导，将应力导数计入热容矩阵。
+DOP853 积分温度和累计向内热量，每次换浴重新启动。相对容差
+1e−6 与 1e−9 得到的末面积相差不到 0.00003 mm²。较严容差下三支末面积
+为 0、25.21144、83.67842 mm²，净热量为 0、−2.67313、−7.74105 J。
+每段四个隐式步仍高估部分接触支约 8.40 mm²。仅独立比较时间积分，
+沿用相同裁剪力学、粗网格及指定的 2.5 秒初始解。

@@ -52,7 +52,7 @@ def dense_coupon(*, nodal=False):
     projection = centroid if nodal else np.column_stack((1-fraction, fraction))
     load = E*alpha*(G.T @ (volume[:, None]*projection))
 
-    def mechanics(t):
+    def mechanics(t, *, nodal_tangent=False):
         # Two tied planes or eight separate nodal rises.
         u = np.zeros(24)
         for _ in range(20):
@@ -69,20 +69,22 @@ def dense_coupon(*, nodal=False):
         else:
             raise RuntimeError("contact equilibrium unresolved")
         stress = E*(G@u-alpha*(projection@t))
+        if not nodal or nodal_tangent:
+            # The pressure vanishes on the moving cut, so the tangent uses
+            # exactly the same positive-region mass matrix as the force.
+            du = np.zeros_like(load)
+            du[free] = np.linalg.solve(tangent, load[free])
+            ds = E*(G@du-alpha*projection)
         if nodal:
             # Integrate pressure times both basis functions before applying
             # the spatially varying temperature difference to the bath.
             B = np.zeros_like(conduction)
             for face in faces:
                 B[np.ix_(face, face)] += .01*5e-5*spring*moments(d[face])[1]
-            return stress, B, float(C.sum()/spring)
-        # The pressure vanishes on the moving cut, so the tangent uses
-        # exactly the same positive-region mass matrix as the force.
-        du = np.zeros_like(load)
-        du[free] = np.linalg.solve(tangent, load[free])
+            values = stress, B, float(C.sum()/spring)
+            return (*values, ds) if nodal_tangent else values
         force = float((C[:8, :8]@d).sum())
         df = (C@du).sum(axis=0)
-        ds = E*(G@du-alpha*projection)
         return stress, ds, force, df, float(C.sum()/spring)
 
     if nodal:
