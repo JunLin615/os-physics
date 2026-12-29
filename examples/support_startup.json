@@ -1,0 +1,10 @@
+{
+  "kind": "support_drive",
+  "metadata": {"source": "synthetic asymmetric startup on springs"},
+  "structure": {"nodes_m": [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]], "tetrahedra": [[0, 1, 2, 3]], "materials": [{"E_Pa": 1200000, "nu": 0.25, "rho_kg_m3": 1200}], "material_ids": [0], "fixed": [0, 1, 2, 3, 4, 5, 6, 7, 8], "frame": "bench"},
+  "observe": [0, 1],
+  "springs": [{"dofs": [2, 5, 8], "stiffness_N_m": 500000}],
+  "exposure": {"windows_s": [[0, 0.005, 0, 0.005]]},
+  "stiffness_s": 0.0002,
+  "transient": {"times_s": [0, 0.001, 0.002, 0.003, 0.004, 0.005], "support_m_s2": [[0, 0, 0, 0, 0, 0, 0, 0, 0], [0, 0, 1, 0, 0, 0, 0, 0, 1], [0, 0, 0, 0, 0, 1, 0, 0, 0], [0, 0, -1, 0, 0, 0, 0, 0, -1], [0, 0, 0, 0, 0, -1, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0, 0]], "initial_m_s": [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0.001]]}
+}
