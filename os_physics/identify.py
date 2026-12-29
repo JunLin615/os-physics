@@ -33,6 +33,17 @@ def _bind(model, key):
         if isinstance(link, list) and len(link) == 3:
             return link, 2, "W/K"
     if model["kind"] == "assembly":
+        for prefix, unit in (
+            ("capacity_J_m3K", "J/(m³ K)"),
+            ("capacity_law/slope_J_m3K2", "J/(m³ K²)"),
+            ("conductivity_law/slope_W_mK2", "W/(m K²)"),
+        ):
+            if re.fullmatch(rf"{prefix}/(0|[1-9][0-9]*)", key):
+                values = read(model, prefix)
+                index = int(key.rsplit("/", 1)[1])
+                if isinstance(values, list) and index < len(values) and _number(values[index]):
+                    return values, index, unit
+                raise ValueError(f"{key} needs an existing scalar material entry")
         if re.fullmatch(r"conductivity_W_mK/(0|[1-9][0-9]*)", key):
             index = int(key.split("/")[1])
             values = model["conductivity_W_mK"]
@@ -91,6 +102,9 @@ def _unit(kind, path):
             return "N"
     elif kind in ("thermal", "assembly"):
         if kind == "assembly" and re.fullmatch(
+                r"intervals/\d+/(stored_J|sink_J|thermostat_J/\d+|bath_J/\d+)", path):
+            return "J"
+        if kind == "assembly" and re.fullmatch(
                 r"thermometers/[^/]+/(temperature_K|history_K/\d+)", path):
             return "K"
         if kind == "assembly" and re.fullmatch(
@@ -146,7 +160,8 @@ def _whiten(values, rows, blocks):
     return output
 
 
-def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_null=False):
+def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_null=False,
+          slope_scales=None):
     """Within-run correlations and shared sensor offsets. Entire experiments are held out together."""
     if type(diagnose_null) is not bool:
         raise ValueError("diagnose_null must be boolean")
@@ -173,7 +188,7 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
         targets = []
         for path, name in run["bindings"].items():
             obj, key, unit = _bind(model, path)
-            role = (unit if unit in ("W/K", "W/(m K)") else key, unit)
+            role = (unit if unit in ("W/K", "W/(m K)", "J/(m³ K)", "J/(m³ K²)", "W/(m K²)") else key, unit)
             if name not in initial or roles.setdefault(name, role) != role:
                 raise ValueError(f"unknown parameter or inconsistent physical role for {name}")
             targets.append((obj, key, names.index(name)))
@@ -202,12 +217,18 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
     if roles.keys() != initial.keys() or not any(not r[0] for r in runs):
         raise ValueError("bind every parameter and include training data")
 
-    linear = np.array([roles[k][1] == "rad" for k in names])
+    slopes = {k for k in names if roles[k][1] in ("J/(m³ K²)", "W/(m K²)")}
+    scales = {} if slope_scales is None else slope_scales
+    if (not isinstance(scales, dict) or scales.keys() != slopes
+            or any(not _number(v) or v <= 0 for v in scales.values())):
+        raise ValueError("slope_scales requires a positive physical scale for each fitted slope only")
+    step = np.array([scales.get(k, 1.) for k in names])
+    linear = np.array([roles[k][1] == "rad" or k in slopes for k in names])
     if np.any(start[~linear] <= 0):
-        raise ValueError("non-angle initial estimates must be positive")
+        raise ValueError("log-coordinate initial estimates must be positive")
 
     def decode(z):
-        physical = start + z
+        physical = start + step*z
         physical[~linear] = start[~linear]*np.exp(z[~linear])
         if not np.isfinite(physical).all() or np.any(physical[~linear] <= 0):
             raise ValueError("parameter overflow or underflow, check initial estimates")
@@ -262,7 +283,7 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
     if full:
         condition = float(s[0]/s[-1])
         factor = vt.T / s
-        physical_factor = np.where(linear, 1., params)[:, None]*factor
+        physical_factor = np.where(linear, step, params)[:, None]*factor
         covariance = physical_factor @ physical_factor.T
         std = np.sqrt(np.diag(covariance)).tolist()
         covariance = covariance.tolist()
@@ -275,7 +296,11 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
     diagnostics = {}
     coordinate = "mixed" if linear.any() else "log"
     if linear.any():
-        diagnostics["fit_coordinates"] = ["rad" if flag else "log" for flag in linear]
+        diagnostics["fit_coordinates"] = [
+            "scaled_slope" if k in slopes else "rad" if flag else "log"
+            for k, flag in zip(names, linear)]
+        if slopes:
+            diagnostics["slope_scales"] = scales.copy()
     if diagnose_null:
         # Thin SVD omits some right vectors for underdetermined fits.
         # Subtract the resolved projector to include all omitted directions.

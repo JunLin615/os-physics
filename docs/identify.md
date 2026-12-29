@@ -56,7 +56,7 @@ reproduce a rank drop from two to one in either study.
 ## Data contract and limits / 数据约定与限制
 
 Save the case with results. Record provenance and the uncertainty basis in
-`source`. Assign positive starting values (signed for rotation vectors) by name in `initial`. Each experiment
+`source`. Assign positive starting values (signed for rotation vectors and material slopes) by name in `initial`. Each experiment
 needs a unique `name`, a complete `model`, boolean `holdout`, and `bindings`
 from model paths to parameter names. They override model values. Bind constant
 thermal `links/i/2` (W/K), `mass_damping_per_s` or `stiffness_damping_s`.
@@ -69,7 +69,7 @@ component, base frame and phase convention before fitting.
 
 Training minimizes squared errors whitened by the known noise covariance. Singular
 values of the centered finite-difference Jacobian of standardized residuals
-in log parameter ratios (radians for rotation vectors) must exceed max(rank_atol, rank_rtol × largest) to
+in log parameter ratios (radians for rotations, scaled increments for material slopes) must exceed max(rank_atol, rank_rtol × largest) to
 count. Inspect these values and vary starting points. Full rank is local.
 Covariance uses inverse linearized information transformed to physical units
 in `parameters` order. Each holdout uses its own gradient to propagate that
@@ -81,13 +81,13 @@ uncertainties are omitted. This approximation assumes known Gaussian
 measurement errors independent across runs unless shared terms are supplied and excludes model bias, unknown forcing,
 discretization error and nonlinear uncertainty.
 
-请将原始输入与输出共同保存。source 记录来源及误差依据。initial 按名称给正初值，旋转向量允许零和负值。
+请将原始输入与输出共同保存。source 记录来源及误差依据。initial 按名称给正初值，旋转向量和材料斜率允许零和负值。
 每个试验给唯一名称、完整模型、布尔 holdout 和路径到参数名的 bindings，覆盖模型中
 相应数值。可绑定恒定热导、瑞利系数或下文的装配参数。观测值与正标准差共用 SI 单位，路径按斜线
 分隔，从零编号。可选温度、相对位移或绝对加速度，含谐响应实虚部。先核对采样
 网格、节点、分量、基座坐标与相位约定。
 
-训练按观测协方差白化残差，对数参数比（旋转向量用弧度）的标准化残差用中心差分求导。奇异值须大于
+训练按观测协方差白化残差，对数参数比（旋转向量用弧度，材料斜率用缩放增量）的标准化残差用中心差分求导。奇异值须大于
 绝对阈值与相对阈值乘最大奇异值二者中的较大者。满秩仅代表局部可辨识。
 逆信息矩阵映回物理单位，按输出参数顺序排列。留出预测按梯度传播参数协方差，
 再加观测方差，用总标准差归一化预测减观测的差值。多项预测可共享参数误差。
@@ -557,3 +557,54 @@ fit_coordinates 列出角度增量（弧度）和正参数的对数比，未辨�
 功率才满秩，恢复 (10,2,4) 和 −5°。假定各读数独立标准差 2 mW，偏角局部
 标准差 1.794 mrad，斜向留出 y 功率 −0.924464 W，合成标准差 3.464 mW。
 未实测，未计网格、梯度和模型偏差。
+
+## Calorimetry across mixtures · 不同配比的量热辨识
+
+```sh
+python benchmarks/storage_fit.py
+python benchmarks/storage_fit.py --emit both | os-physics --analysis identify - --fields rank,estimates,holdout/2
+```
+
+Bind assembly `capacity_J_m3K/i` at the stated reference temperature,
+`capacity_law/slope_J_m3K2/i` or `conductivity_law/slope_W_mK2/i`.
+For each fitted scalar slope supply a positive SI increment keyed by
+parameter name in `slope_scales`. Its fit coordinate is (slope − initial)
+divided by this increment. Rank thresholds and mixed null diagnostics
+use those coordinates. Covariance is in physical units. The two laws
+can vary independently. Match reference temperatures between specimens.
+Invalid trials outside the positive material domain stop the solve.
+Use `intervals/i/stored_J` for energy gain, or `sink_J`, `thermostat_J/j`
+and `bath_J/j` under that same interval for extraction, in joules.
+Thermostat index j follows thermostat_nodes. Avoid double counting coupled
+observations derived from one energy balance.
+
+Uniform exact ramps 300→320 and 300→280 K on a synthetic 1 cm³ cube
+measure the volume-weighted capacities at 310 and 290 K. Independent
+affine-gradient section powers constrain conductivity of A at those
+two temperatures. One 1:1 split gives rank 4 of 6. Add a 3:1 split
+for rank 6. At 300 K, capacities are (2,3) MJ/(m³ K) with slopes
+(+10,−20) kJ/(m³ K²). A conducts at 6 W/(m K) with slope −0.04 W/(m K²).
+Assume independent 20 mJ, 2 mW and 10 mK errors. Held-out 1:3 cooling
+325→295 K gives −78.75 J with 0.07 J prediction standard deviation.
+For a separate 1 mm right tetrahedron of A with a 20 K base step, the
+free tip after 0.1 s is 310.164313 K with 0.028518 K prediction standard
+deviation. The reference solves the lumped implicit quadratic independently.
+This checks the discrete balance only. No measurements or continuum error
+bounds. The affine gradients impose every vertex temperature.
+
+assembly 可绑定参考体热容、热容和导热率的标量温变斜率（路径见上）。
+每个拟合斜率在 slope_scales 按参数名给正的 SI 增量，斜率相对初值的
+变化除以该增量参与秩和未辨识方向计算，协方差回到物理单位。跨试样
+须对齐参考温度，试算超出材料正定域会停止。区间储热按增加为正，
+汇、控温和热浴按抽出为正，控温下标按 thermostat_nodes 排列。
+同一能量平衡推导出的量勿重复当成独立观测。
+
+合成 1 cm³ 立方体从 300 K 均匀升降各 20 K，测得 310、290 K 的体积
+平均热容。另在这两个温度用指定所有顶点温度的仿射梯度测 A 的截面
+功率。仅等体积时六参数秩四，补 3:1 试样后满秩。两材料参考体热容
+(2,3) MJ/(m³ K)，斜率 (+10,−20) kJ/(m³ K²)，A 的导热率 6 W/(m K)，
+斜率 −0.04 W/(m K²)。假定独立标准差 20 mJ、2 mW、10 mK，留出
+1:3 试样从 325 降至 295 K，储能变化 −78.75 J，预测标准差 0.07 J。
+A 的 1 mm 直角四面体底面突升 20 K，0.1 s 后自由尖端 310.164313 K，
+预测标准差 0.028518 K。独立二次方程核查集中热容隐式离散平衡，
+未估计连续体误差，未实测。
