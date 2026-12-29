@@ -157,3 +157,28 @@ The symmetric difference is 0.001802 mm² s. Comparing the former with
 100 平方毫米，0.25–0.75 秒，粗格每浴采样 4 与 16 段净差 +0.000288 平方毫米秒，
 对称差 0.001802 平方毫米秒。前者与 4×4×2 每浴 8 段相比为 0.98238 平方毫米秒，
 同时改变了网格和采样。
+
+### Separating mesh and sampling / 分离网格与采样
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_interaction`.
+Use four binary contact fields in order 0 (2×2×1, four intervals per
+bath), 1 (4×4×2, four), 2 (2×2×1, eight) and 3 (4×4×2, eight).
+All use the same physical area and time window. Mesh discrepancies at
+fixed sampling are 0.98139 and 0.98215 mm² s. Sampling discrepancies at
+fixed mesh are 0.00144 and 0.00294 mm² s. These are finite differences
+of sampled independently integrated fields, excluding implicit stepping.
+
+For signs c = (1,−1,−1,1), the integral of the signed combination is
+0.000764 mm² s. To avoid hiding local cancellations, integrate its
+square as well. Since the signs sum to zero and an indicator difference
+squares to its absolute value, sum −cᵢcⱼ times each of the six pairwise
+disagreements to obtain 0.004382 mm² s. Near zero, subtraction can lose
+precision. The summed quadrature estimate excludes clipping roundoff.
+
+四个接触指示场按粗、仅空间加密、仅加倍采样、同时加密排列。每浴固定四、八段，
+两网格差异依次为 0.98139、0.98215 平方毫米秒。固定粗、细网格时两采样率差异为
+0.00144、0.00294 平方毫米秒。这里使用独立时间积分的采样场，未计隐式推进。
+按正负负正组合积分净值 0.000764 平方毫米秒。为避免抵消，另积分组合的平方。
+因系数和为零且指示场差的平方等于其绝对值，六对不一致量分别乘以两系数乘积
+的负值后相加得 0.004382 平方毫米秒。近零时相减可能损失精度，求积误差估计之和
+不含几何切分舍入误差。
