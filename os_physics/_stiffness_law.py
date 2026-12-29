@@ -63,8 +63,12 @@ def integrate(B, gradient, D, d, expansion, alpha_law, slope, volume):
     from .solid import _quadratic_B
     block = np.zeros((B.shape[1], B.shape[1]))
     force = np.zeros(B.shape[1])
-    for q, weight in volume_rule():
-        op = _quadratic_B(gradient, q) if gradient is not None else B
+    rule = volume_rule()
+    # Evaluate the P2 shape derivatives together. Keep the original
+    # accumulation order for the stiffness and thermal force.
+    ops = (_quadratic_B(gradient, np.array([q for q, _ in rule]))
+           if gradient is not None else [B]*len(rule))
+    for (q, weight), op in zip(rule, ops):
         change = q @ d
         thermal = change*expansion
         if alpha_law is not None:
