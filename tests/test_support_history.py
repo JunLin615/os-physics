@@ -63,3 +63,32 @@ class Startup(unittest.TestCase):
         self.case["transient"]["anchor_m"] = [1]*9
         with self.assertRaisesRegex(ValueError, "rigid"):
             solve(self.case)
+
+    def test_timed_rigid_rotation(self):
+        case = self.case
+        del case["springs"]
+        case.update(observe=[0, 1, 2, 3])
+        # v = 0.1 e_y cross x. The near and far x centroids are .25 and .75.
+        case["transient"] = dict(times_s=[0, .01, .015], support_m_s2=[[0]*9]*3,
+                                 initial_m_s=[[0, 0, 0], [0, 0, -.1], [0, 0, 0], [.1, 0, 0]])
+        case["exposure"] = dict(footprints=[[.75, .25, 0, 0], [.25, .75, 0, 0]],
+                                datum_nodes=[0, 1, 2], far_offset_s=.003,
+                                windows_s=[[.001, .009, .001, .009]])
+        history = solve(case)["history"]
+        row = history["exposures"][0]
+        self.assertAlmostEqual(row["near_m"], -.025*.005)
+        self.assertAlmostEqual(row["far_m"], -.075*.008)
+        self.assertAlmostEqual(row["rigid_difference_m"], row["difference_m"])
+        self.assertLess(abs(row["residual_difference_m"]), 1.e-16)
+        self.assertLess(history["datum"]["fit_rms_m"], 1.e-16)
+
+    def test_quadratic_pulse_work(self):
+        from benchmarks.patch_startup import startup
+        history = solve(startup(16))["history"]
+        row = history["exposures"][0]
+        self.assertAlmostEqual(row["difference_m"],
+                               row["rigid_difference_m"]+row["residual_difference_m"], 18)
+        force, q = np.asarray(history["reaction_N"]), np.asarray(history["anchor_m"])
+        work = np.sum(.5*(force[1:]+force[:-1])*np.diff(q, axis=0))
+        self.assertAlmostEqual(work, history["work_J"][-1], 18)
+        self.assertLess(max(map(abs, history["imbalance_J"])), 1e-16)

@@ -73,6 +73,16 @@ class _Stress:
 
 
 
+def _footprints(probes, weights):
+    a = _array(weights, (2, len(probes)), "footprints")
+    if (np.any(a < 0) or not np.allclose(a.sum(axis=1), 1, atol=1e-12, rtol=0)):
+        raise ValueError("footprints require nonnegative weights summing to one")
+    a = a/a.sum(axis=1, keepdims=True)
+    # Center coordinates first to avoid amplifying a large frame offset.
+    centered = a @ (probes - probes[0])
+    return a, centered + probes[0], centered[1] - centered[0]
+
+
 def _rigid(transfer, xyz, ids, nodes, centroids, factor, weights):
     """Linear rigid motion about the mean of equally weighted datum nodes."""
     datum = _indices(nodes, len(xyz), "datum_nodes")
@@ -197,21 +207,14 @@ def integrate_random(K, M, b, bed, free, fixed, ids, *, inputs, frequencies_Hz,
             raise ValueError("use windows_s and optional far_offset_s, footprints, datum_nodes")
         response = transfer[:, :, 2] @ factor
         if "footprints" in exposure:
-            a = _array(exposure["footprints"], (2, len(ids)), "footprints")
-            if (np.any(a < 0) or not np.allclose(a.sum(axis=1), 1, atol=1e-12, rtol=0)):
-                raise ValueError("footprints require nonnegative weights summing to one")
-            a = a/a.sum(axis=1, keepdims=True)
-            # Center coordinates first to avoid amplifying a large frame offset.
-            centered = probes - probes[0]
+            a, probes, delta = _footprints(probes, exposure["footprints"])
             means = a @ response
             spread = [np.einsum("f,n,fnk->", weights, row,
                                 abs(response-means[:, j:j+1])**2)
                       for j, row in enumerate(a)]
             response = means
-            probes = a @ centered + probes[0]
             result["footprints"] = dict(centroids_m=probes.tolist(),
                                         spatial_rms_m=np.sqrt(spread).tolist())
-            delta = (a @ centered)[1] - (a @ centered)[0]
         else:
             if len(ids) != 2:
                 raise ValueError("exposure requires two observe nodes or footprints")
