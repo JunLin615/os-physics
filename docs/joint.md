@@ -294,3 +294,29 @@ W/(m² K)。同一剖分上独立组装仿射基函数，在接触线切开三�
 厚向 8、16、32 层消除时间误差后为 1.8564、1.7625、1.7277 J。
 32 层时保持总热导 0.3969 W/K 而均摊会多算 0.2491 J。横向仍粗，
 这些差值不能界定连续体误差，指定位移也不能验证非线性反馈稳定性。
+
+### Is 1.8 J removed in one second? / 一秒能取走 1.8 J 吗？
+
+`python benchmarks/shoe_volume.py --target-J 1.8`
+
+For the same synthetic block, invariance in z permits an independent
+2D cell-centred finite volume solution. Integrate h over each face strip,
+add the half-cell resistance in series and evolve by matrix exponential.
+For uniform h, the insulated slab eigenvalues satisfy u tan u = hL/k.
+At 128 × 64 the uniform result is 1.97247 J (−0.316 mJ vs series).
+Local cooling is 1.43325 J, changing +1.085 mJ from 64 × 64.
+The uniform assumption would pass this illustrative requirement while
+the local law misses by 0.367 J. With the same imposed shoe travel the
+3D solver at 16 x layers, one z layer, eight steps and depth 1 gives
+1.7465, 1.5690, 1.4774, 1.4495 J for 1, 2, 4, 8 y cells. The remaining
+difference includes time and spatial errors. No measured performance
+or rigorous bound is inferred.
+
+同一合成试块沿 z 不变，可用独立二维单元中心有限体积法。按面条带积分
+换热系数，串联半格热阻，以矩阵指数推进。均匀换热平板可用
+u tan u = hL/k 的特征根核对。128 × 64 网格均匀换热取热 1.97247 J，
+比级数低 0.316 mJ。局部换热为 1.43325 J，比 64 × 64 高 1.085 mJ。
+若要求一秒取热 1.8 J，均摊方案会判为通过，局部模型却差 0.367 J。
+保持压头位移，三维求解取 x 向 16 层、z 向一层、八步、一级细分，
+y 向 1、2、4、8 格分别得 1.7465、1.5690、1.4774、1.4495 J。
+剩余差异仍含时空误差。未实测，未给出严格误差界。
