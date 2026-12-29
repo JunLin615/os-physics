@@ -1479,3 +1479,46 @@ gA = 102.209 mm²。此时不能单独解读面积、增益。独立标定一次
 100 ± 0.2 mm² 得增益 1.02209 ± 0.00755。两者均恢复秩三。± 为局部
 标准差。测试用线性广义最小二乘拟合乘积及乘积除以安装长度比，
 再用上式核查方差。假定噪声载荷固定、增益恒定、无零点偏移。
+
+### Tare extrapolation · 零点外推
+
+```sh
+python benchmarks/coupon_tare.py --repeat | os-physics --analysis identify - --fields estimates,std,holdout
+python benchmarks/coupon_tare.py | os-physics --analysis identify - --fields estimates,std,holdout
+work=$(mktemp -d)
+python benchmarks/coupon_tare.py > "$work/case.json"
+python -m os_physics.project "$work/case.json" --settings studies/record_tare.json --revision "$(git rev-parse HEAD)" --record "$work/tare.json"
+python -m os_physics.project "$work/tare.json"
+```
+
+Bind signed `restraint/tare/zero_N` and `restraint/tare/drift_N_K`,
+giving the latter a positive N/K scale in slope_scales. Measure
+`restraint/unloaded_N/0` independently of `restraint/indicated_N/0`
+at the same sensor temperature. The example holds gain and area fixed.
+Synthetic zero is −3 N at 95 K and drift is +0.4 N/K. The load cell
+visits 90, 95, 100 K while coupons are at 83, 97, 109 K. Without unloaded
+references, linear interpolation in inverse mounting length ratio would
+require a ratio of 0.995718, below the fitted range. That fit is unresolved.
+
+| Two independent 0.5 N checks / 两次独立零载检查 | Drift / 漂移 (N/K) | Held-out error / 留出偏差 (N) | Prediction error SD / 预测误差标准差 (N) |
+|---|---:|---:|---:|
+| 95 K twice / 复测 | −0.097 ± 1.518 | −11.022 | 18.073 |
+| 90 and 100 K / 两温 | +0.399 ± 0.071 | +1.144 | 19.809 |
+
+The held-out sensor is at 115 K and the coupon at 117 K. The split
+checks improve drift precision and reduce this particular discrepancy.
+Shared errors cancel less in the prediction contrast, so its standard
+deviation rises. The test solves a separate linear generalized least
+squares system and propagates the full training and check covariance.
+All assumptions are synthetic with exact sensor temperatures and linear
+drift extending beyond the calibration span.
+
+按上述路径同时绑定有符号零点和漂移，漂移在 slope_scales 中给正的
+N/K 尺度。相同传感器温度下独立取得零载示值和加载示值。假设面积和增益
+已知，95 K 零点 −3 N，漂移 +0.4 N/K。试件 83、97、109 K 时传感器为
+90、95、100 K。没有零载读数时，按安装长度比倒数线性插值要求长度比
+0.995718，低于拟合范围，无法求解。两种标定各有两次独立读数，标准差
+0.5 N。留出时传感器 115 K、试件 117 K。两温标定改善漂移精度并减小本例
+偏差，但共同误差抵消减少，预测误差标准差略升。测试用独立线性广义最小
+二乘复核训练及留出协方差。均为合成输入，假定传感器温度精确、漂移在
+标定范围以外仍为线性。
