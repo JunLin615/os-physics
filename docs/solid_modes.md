@@ -45,3 +45,46 @@ Dense linear small-vibration model without prestress or contact.
 合成算例包括底面固定的 200 kg 单位四面体和横向约束、泊松比为零的 1 m 固支自由杆。
 杆沿长度由 2 段细化到 16 段时，一阶频率相对解析解的误差由 2.51% 降至 0.037%。
 仅限小型线性微振动模型，不计预应力与接触。未经实测。
+
+## Check truncation against direct response / 模态截断与直接解对照
+
+```sh
+python -m os_physics.base_response studies/base_sweep.json
+```
+
+From Python call `os_physics.base_response.sweep(**study)`. Supply source,
+the six geometry/material/support keys from solid_modes inside structure,
+one base acceleration vector (peak m/s²), drive frequencies in Hz and
+retained mode counts. Set nonnegative Rayleigh coefficients a = mass_per_s
+(s⁻¹), b = stiffness_s (s). Damping acts on relative velocity. On free DOFs
+
+    [K − ω²M + iω(aM + bK)] u = −(M_full R)_free a_base
+    ζ_j = (a + b ω_j²)/(2 ω_j).
+
+Use direct complex solves as the reference on the **same mesh**. For
+each modal truncation, max_error_m and max_accel_error_m_s2 give the
+largest absolute complex component differences per frequency over all
+nodes and axes. Output arrays use the phasor convention above. Compare
+retained_mass_kg with available_mass_kg (all free modes) componentwise.
+Avoid cutting through clustered modes. Counts splitting numerically equal
+squared frequencies (relative difference ≤ 1e−10) are rejected.
+
+In the synthetic example, axial displacement at the apex is
+−50/(240000 − 20ω² + 88iω) m. Keeping the two shear modes misses
+5.19 mm at 17.435 Hz, while retaining all three agrees within 1e−14 m.
+The full spectrum and dense solves at each frequency limit this diagnostic
+to small models. Refine the frequency grid and spatial mesh separately.
+Rayleigh coefficients are synthetic here. No measured damping, rotating
+base, mount compliance or contact changes are represented.
+
+Python 可调用 `os_physics.base_response.sweep(**study)`。在 structure 内给出
+实体模态所需的六个几何、材料及支承字段，另给来源、基座峰值加速度向量
+(m/s²)、频率 (Hz) 和保留阶数列表。非负瑞利系数 a 为 mass_per_s (s⁻¹)，
+b 为 stiffness_s (s)，阻尼作用于相对速度。按上式在同一网格直接复数求解，
+各阶数的位移与绝对加速度误差分别取每个频点所有节点和方向的复数差值
+模的最大值。各向保留质量与全部自由模态的可用质量比较，频率平方相对差
+不超过 1e−10 时禁止拆分，邻近模态仍需自行检查。
+
+合成算例只保留两个剪切模态时在 17.435 Hz 漏掉轴向响应 5.19 mm，三阶
+全保留与直接解相差小于 1e−14 m。全谱及逐频稠密直接解适用于小模型。
+仍需检查频率采样与空间离散。阻尼系数未经实测，不含基座转动、支承柔度或接触变化。
