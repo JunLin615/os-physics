@@ -1522,3 +1522,41 @@ rebuilt_midpoint_loads_N 直接传给同一二次实体的 midpoint_loads_N。
 二次形函数，乘局部线性面力的精确节点力，积分三次虚功。半面算例沿 x
 给虚位移 y²/(1 米)，虚功 0.00046875 焦耳，另检验合力与力矩以外的信息。
 限直边平面。
+
+### A gradient with nonzero exact stress / 非零应力的解析温度梯度算例
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.remesh_bending
+python -m benchmarks.remesh_bending --emit 2 1 2 | python -m os_physics - --fields balance_W,structure/residual_N
+```
+
+A cube of side L = 0.01 m receives 1 W through x=L with conductivity
+10 W/(m K) and x=0 held at 300 K. The other faces are insulated.
+Set G=1000 K/m, κ=0.01/m, E=70 GPa, ν=0.22 and α=8e−6/K.
+Apply ±Eκ(y−L/2) along x on the positive and negative ends.
+Each resultant is zero, each moment magnitude EκL⁴/12. Transfer from
+a fixed 3×3 face grid. The exact temperature is 300+Gx and only
+σxx=Eκ(y−L/2) is nonzero. The displacement is
+
+```text
+αG ((x²−y²−z²)/2, xy, xz)
++ κ (x(y−L/2)−Ly/2, (Lx−x²−ν(y²−Ly−z²))/2, −ν(y−L/2)z).
+```
+
+Differentiating gives zero shear and mechanical normal strains
+κ(y−L/2)(1,−ν,−ν) after thermal subtraction. A rigid rotation fixes the
+y displacement at (L,0,0). The three datum points remove rigid motion.
+With 2 or 4 intervals along x and y and 1 or 2 along z, maximum P2 node
+error including edges is below 2e−19 m in this run. Equal-volume
+centroid stress RMS errors (Frobenius norm) are below 1.3e−7 Pa for P2
+and 1.13–1.77 MPa rounded for P1. This polynomial control isolates load
+transfer and approximation. It gives no bound for contact problems.
+
+边长 10 毫米方块，x=0 恒温 300 K，x=L 输入 1 瓦，其余绝热，热导率
+10 W/(m K)。两端沿 x 施加相反的线性面力，从固定 3×3 面网格传入。
+各端合力为零，力矩大小 EκL⁴/12。温度 300+Gx，只有 σxx=Eκ(y−L/2)
+非零。对上式求导并扣除热应变，剪应变为零，正应变为 κ(y−L/2)(1,−ν,−ν)。
+刚体转动使 (L,0,0) 的 y 位移为零。面内 2、4 与厚度 1、2 交叉，二次
+含边节点最大位移误差小于 2e−19 米。等体积单元重心应力张量误差均方根
+二次小于 1.3e−7 帕，一次约 1.13 至 1.77 兆帕。多项式对照仅检验传递与
+近似，不约束接触算例的误差。
