@@ -42,7 +42,9 @@ def area_ratio(bary, vertices, face, motion):
     return np.linalg.norm(displaced, axis=1)/np.linalg.norm(normal)
 
 
-def average(mass, shift, amplitude, floor=1e-12):
+def average(mass, shift, amplitude, floor=1e-12, relative_error=0.):
+    if not 0 <= relative_error < np.inf:
+        raise ValueError("pointwise relative field error must be finite and nonnegative")
     if not 0 <= floor <= 1:
         raise ValueError("relative cancellation floor must lie in [0,1]")
     wave = amplitude*np.exp(1j*shift)
@@ -53,14 +55,24 @@ def average(mass, shift, amplitude, floor=1e-12):
     row = dict(geometric_rad=float(mass @ shift), mean_r=[float(mean.real), float(mean.imag)],
                mean_reflectance=float(mass @ abs(wave)**2), coherent_reflectance=float(abs(mean)**2))
     row["relative_modulus"] = float(abs(mean)/absolute) if absolute else 0.
+    # Independent complex perturbation disks add exactly with nonnegative
+    # normalized weights. The angular extrema are the two tangents.
+    radius = float(relative_error*absolute)
+    if not np.isfinite(radius):
+        raise ValueError("field uncertainty outside numerical range")
+    row["field_radius"] = radius
     if abs(mean) <= floor*absolute:
         row["unresolved"] = "near cancellation of reflected fields"
+    elif abs(mean) <= radius:
+        row["unresolved"] = "field uncertainty includes zero"
     else:
+        row["phase_half_width_rad"] = float(np.arcsin(radius/abs(mean)))
         row["bench_phase_rad"] = cmath.phase(mean)
     return row
 
 
-def study(archive, weights, orders, optical=None, *, waist_m=None, deformed=False, floor=1e-12):
+def study(archive, weights, orders, optical=None, *, waist_m=None, deformed=False, floor=1e-12,
+          relative_error=0.):
     if waist_m is not None and not 0 < waist_m < np.inf:
         raise ValueError("expected finite positive Gaussian field radius")
     result = replay(archive, include_fields=True)
@@ -101,7 +113,7 @@ def study(archive, weights, orders, optical=None, *, waist_m=None, deformed=Fals
                                          layer["thickness_nm"]*(1+t*layer["expansion_per_K"]),
                                          wavelength) for t in dt])
         row = dict(order=order, relative_weight=float(norm),
-                   **average(mass, shift, amplitude, floor))
+                   **average(mass, shift, amplitude, floor, relative_error))
         if rows:
             row["change_r"] = float(np.linalg.norm(np.subtract(row["mean_r"], rows[-1]["mean_r"])))
         if optical is not None:
@@ -112,7 +124,8 @@ def study(archive, weights, orders, optical=None, *, waist_m=None, deformed=Fals
             row["max_complex_error"] = float(max(abs(waves-amplitude*np.exp(1j*shift))))
         rows.append(row)
     return dict(provenance=result["provenance"], archive_probe_error=check["max_complex_error"],
-                weights=weights, waist_m=waist_m, deformed=deformed, floor=floor, rows=rows)
+                weights=weights, waist_m=waist_m, deformed=deformed, floor=floor,
+                relative_error=relative_error, rows=rows)
 
 
 if __name__ == "__main__":
@@ -124,12 +137,14 @@ if __name__ == "__main__":
     parser.add_argument("--waist-m", type=float)
     parser.add_argument("--deformed", action="store_true")
     parser.add_argument("--floor", type=float, default=1e-12)
+    parser.add_argument("--relative-error", type=float, default=0.)
     args = parser.parse_args()
     optical = None
     if args.live:
         from os_photonics import solve as optical
     data = study(json.loads(args.file.read_text()), args.weights, args.orders, optical,
-                 waist_m=args.waist_m, deformed=args.deformed, floor=args.floor)
+                 waist_m=args.waist_m, deformed=args.deformed, floor=args.floor,
+                 relative_error=args.relative_error)
     if args.live:
         from .feedback_exchange import revision
         import os_photonics
