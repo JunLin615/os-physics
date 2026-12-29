@@ -102,3 +102,46 @@ or flowmeter response is modeled. Reject nonpositive inferred temperatures.
 上例假设出口 0.5 s，分段增加 1.5 与 2.5 J，合计 13.3333 J，标准差
 0.48968 J。噪声可能放大，稀疏采样可能漏掉快速变化。不处理纯输运延迟、
 高阶探头或流量计动态，校正后温度非正时拒绝。
+
+## Independent bath calibration / 独立温浴标定
+
+```sh
+python benchmarks/probe_fit.py | os-physics --analysis calorimetry - --fields calibration,total_J
+```
+
+For each probe choose either a fixed response_s or an entry under
+probe_calibration keyed by inlet or outlet. Describe an independent
+known bath step from initial_K to final_K at elapsed time zero, with the
+probe initially equilibrated. Provide converted readings_K on increasing
+nonnegative times_s, known independent noise sigma_K, positive
+response_bounds_s and source. Optional holdout lists zero-based indices.
+The initial and final bath values and step time are assumed exact.
+
+Fit T_final + (T_initial − T_final) exp(−t/τ) + b with least squares
+in bias and log response time, starting at the geometric midpoint of
+the bounds. Reject bound hits or rank loss with relative singular
+threshold rank_rtol (default 1e−10). Inspect the reported residuals
+(predicted minus recorded), singular values, chi-square and withheld
+RMSE before relying on the fit. Local rank does not guarantee global
+uniqueness. Subtract fitted b from the corresponding field log and
+use fitted τ for the response correction.
+
+Fit covariance order is bias (K), response (s). calibration.covariance_J2
+propagates the local covariance including its off-diagonal, conditional
+on nominal field readings and independent calibration runs. This is
+separate from uncertainty, which holds fit parameters fixed. Do not
+double-count bias. No joint product uncertainty with field errors is
+reported.
+
+The synthetic 10 K step recovers 0.2 K and 0.5 s. The final point
+deliberately shifted by +0.4 K is held out. The resulting energy is
+12.53333 J with 0.10286 J standard deviation from step calibration alone.
+
+给 inlet 或 outlet 单独指定 probe_calibration，不能同时给该探头固定时间
+常数。假定已知温浴在零时刻跳变，初始已平衡。输入转换后的开尔文读数、
+独立标准差、响应时间正上下界、来源，可按零基序号留出样本。拟合常值温偏
+和时间常数对数，碰界或秩不足时拒绝。校准后先减温偏再补偿响应。协方差
+顺序为温偏 K 和时间常数 s，保留交叉项。标定与现场日志的不确定度分开
+报告，未计算二者乘积，勿重复计入温偏。合成 10 K 温浴恢复 0.2 K、0.5 s，
+人为增加 0.4 K 的末点只作留出检验。总量 12.53333 J，单独标定不确定度
+0.10286 J。无实测，不包含参考温浴或时钟误差。
