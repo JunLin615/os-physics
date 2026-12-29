@@ -108,3 +108,53 @@ For tank inputs see [weighing and heating](calorimetry.md#weighing-and-known-hea
 两项均可保存为复算项目。探头输入同 predict，可另传每次留出差值。
 只合并相交或相接的闭区间，编号从零开始，集合长度不计空隙。hits 只列自身
 区间覆盖留出差值的候选。量热输入见[称重与加热](calorimetry.md#weighing-and-known-heat--称重与已知热输入)。
+
+### Variable contact and lead / 时变接触与引线
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.probe_drift`. The callable
+`os_physics.probe_bounds.probe_bounds` accepts capacity bounds [low, high]
+in J/K for primary and auxiliary followed by stages (see `stages` in the
+benchmark). It returns endpoint K with axes stage, lower/upper, coupon/
+primary/auxiliary. Start at the 300 K bath. For rises x, primary and
+auxiliary fluxes are g(x₀−x₁) and k(x₀−x₂). Subtract both from heating
+power, and subtract h x₁ from the primary influx for lead loss. Divide
+each balance by its capacity. The coupon is 2 J/K. Split stages with
+maximum outgoing rate times duration above 500.
+
+For x′ = A(t)x + b choose λ bounding every outgoing rate. At Poisson
+events of rate λ apply x ← (I+A(t)/λ)x + b/λ. The mean satisfies the
+original ODE by conditioning over an infinitesimal time step. Each update
+is monotone in x with substochastic linear part. For every event count,
+bound all event times by taking row extrema at parameter endpoints on
+the preceding lower and upper states. Mix with Poisson probabilities.
+Beyond count N the lower contribution is zero as a bound. The upper is
+the initial maximum times Pr(J>N) plus b₀ Δt Pr(J≥N), since J jumps
+add at most J b₀/λ. These exact-arithmetic bounds allow arbitrary
+prescribed conductance variation within stages. They discard correlations
+between rows and events, including the constancy of unknown capacities.
+A retained box need not contain a feasible trajectory.
+
+Both nominal branches now allow ±1% primary capacity. During heating
+allow ±1% primary contact and ±2% lead around 0.01 W/K. During coasting
+allow ±d and ±2d respectively around nominal. Subdivide the previous
+auxiliary rectangle into n² cells. Use the same cell throughout a run.
+Subtract opposite temperature bounds to enclose the difference. Pass
+its midpoint to the no-reference test, with half its radius per training
+channel and the entire radius for prediction. Independent DOP853 truth
+uses 0.398 and 2.95 J/K, k=0.118 W/K and first-branch g,h multiplied
+by 1−d sin(πu), 1+2du at local stage fraction u (d=0.01,0.30,0.30).
+At n=8 the second branch survives 1135/4096 draws allowing d=0.30,
+versus 7 with a misspecified fixed coast. First-branch holdout counts
+are 4096 and 4093. Wide outer bounds do not demonstrate calibration.
+
+运行上述命令。两支主热容各允许 ±1%，加热时主接触和引线热导分别允许
+±1%、±2%，停热后分别允许 ±d、±2d。辅助参数矩形等分 n² 格，每次沿用
+同一格。试块 2 J/K，初温和浴温均为 300 K。输入两支热容上下限和阶段列表，
+输出按阶段末、上下限、试块及主辅探头排列，单位 K。最大流出率乘时长超过
+500 时需分段。按上述泊松事件更新，条件均值满足原热平衡。逐行取参数端点
+极值，用非负且行和不超过一的更新矩阵传播，再按事件次数加权并补尾界。
+允许阶段内热导任意给定时变，忽略行间和事件间相关性，未包围浮点误差。
+上下界交叉相减后，以差值中点预测，训练每通道放宽差值半径的一半，留出
+放宽整个半径。独立 DOP853 按上述正弦接触和线性引线生成合成数据。n=8
+允许停热后 d=0.30 时第二支保留 1135/4096，误设停热后不变仅保留 7 次，
+第一支留出覆盖分别为 4096、4093。保留仅表示尚不能排除，宽界不能证明标定有效。
