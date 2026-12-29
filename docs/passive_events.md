@@ -84,3 +84,30 @@ network.extra_power_W 按区间逐节点输入额外外热功率（先 A 后 B�
 外热合计 64 mJ。每秒一步虽收敛却漏掉 A1 首段接触，仅见六次切换。每秒
 2 至 16 步均见八次，时刻与耗散仍变化。每秒四步时原先 30 次迭代不足，
 本例上限增至 80 次。此循环无连续解或实测对照。
+
+### Compare sampling grids / 比较时间网格
+
+```sh
+python benchmarks/pad_switching.py --emit 1 --study | os-physics --analysis sliding_refinement - --fields changes,delta_dissipation_J,peak_abs_delta_K
+```
+
+In Python call `os_physics.sliding_study.compare(case, subdivisions=2)`.
+CLI input wraps the sliding model in a `case` field with optional
+`subdivisions` (integer ≥2). Supply closure_m. Each original interval
+is divided equally, preserving linear mechanical inputs and piecewise
+constant scheduled powers. Both solves start from the original state.
+Thermal feedback requires a converged replay on both grids.
+
+Deltas are fine minus coarse. Compare transition labels separately per
+point, returning null event shifts for different sequences. Even equal
+sequences can miss short excursions on both grids. Compare durations,
+dissipation and temperatures at common samples independently. On the
+repeated heating example, doubling from one step/s changes A1 contact
+duration by +0.382688 s, dissipation by +20.5553 µJ and the largest
+absolute temperature difference is 57.168 mK.
+
+输入 case 为压入量模式的滑移模型，subdivisions 为各区间等分数，默认 2。
+机械量线性插值，区间外热功率保持不变。两档均独立从初态计算，使用反馈
+时须两次都收敛。差值为细减粗，按各点事件类型序列逐个配对，序列不一致
+时不返回时差。序列相同仍可能共同漏采。请另查接触时长、耗散和原采样点
+温差。上例 A1 接触时长增加 0.382688 s，不能从两档差异推断误差上界。

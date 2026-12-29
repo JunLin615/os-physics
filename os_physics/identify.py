@@ -2,6 +2,7 @@
 import argparse
 from copy import deepcopy
 import json
+from math import fsum
 from pathlib import Path
 import re
 
@@ -127,6 +128,26 @@ def _unit(kind, path):
     raise ValueError(f"unsupported observation path {path}")
 
 
+def _readout(kind, row):
+    if "path" in row:
+        return _unit(kind, row["path"])
+    weights = row["weights"]
+    if (not isinstance(weights, dict) or not weights
+            or any(not isinstance(path, str) or not _number(w) or w == 0
+                   for path, w in weights.items())):
+        raise ValueError("weights needs observation paths with nonzero finite coefficients")
+    units = {_unit(kind, path) for path in weights}
+    if len(units) != 1:
+        raise ValueError("weighted observations must have the same unit")
+    return units.pop()
+
+
+def _reading(model, result, row):
+    if "path" in row:
+        return _observe(model, result, row["path"])
+    return fsum(weight*_observe(model, result, path) for path, weight in row["weights"].items())
+
+
 def _number(x):
     return type(x) in (float, int) and np.isfinite(x)
 
@@ -196,17 +217,20 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
             raise ValueError("include bindings and observations in every experiment")
         rows = []
         for row in run["observations"]:
-            if not isinstance(row, dict) or set(row) - {"shared"} != {"path", "value", "sigma"}:
-                raise ValueError("each observation needs path, value and sigma")
+            if not isinstance(row, dict) or set(row) - {"shared"} not in (
+                    {"path", "value", "sigma"}, {"weights", "value", "sigma"}):
+                raise ValueError("each observation needs path or weights, value and sigma")
             shared = row.get("shared", {})
             if not isinstance(shared, dict) or not all(
                     isinstance(k, str) and k.strip() and _number(v) for k, v in shared.items()):
                 raise ValueError("shared needs named finite sensor loadings")
-            unit = _unit(model["kind"], row["path"])
+            unit = _readout(model["kind"], row)
             if not (_number(row["value"]) and _number(row["sigma"]) and row["sigma"] > 0):
                 raise ValueError("observations need finite values and positive finite sigma")
-            if unit == "K" and row["value"] <= 0:
-                raise ValueError("temperature must be positive in K")
+            if unit == "K":
+                weights = row["weights"].values() if "weights" in row else [1.]
+                if (row["value"] <= 0 and min(weights) > 0) or (row["value"] >= 0 and max(weights) < 0):
+                    raise ValueError("temperature must be positive in K before weighting")
             rows.append(dict(row, experiment=label, holdout=held, unit=unit))
         chol = _correlation(run, len(rows))
         if chol is not None:
@@ -242,7 +266,7 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
                 for obj, key, index in targets:
                     obj[key] = float(physical[index])
                 result = forward(model)
-                output.extend(_observe(model, result, r["path"]) for r in rows)
+                output.extend(_reading(model, result, r) for r in rows)
         return np.asarray(output, dtype=float)
 
     def observations(held):

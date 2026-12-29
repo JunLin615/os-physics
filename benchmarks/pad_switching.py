@@ -25,11 +25,13 @@ def case(n):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--emit", type=int)
+    parser.add_argument("--study", action="store_true", help="wrap the case for sliding_refinement")
     args = parser.parse_args()
     if args.emit is not None:
         if args.emit <= 0:
             parser.error("positive steps per second required")
-        print(json.dumps(case(args.emit)))
+        data = case(args.emit)
+        print(json.dumps(dict(case=data) if args.study else data))
     else:
         for n in (1, 2, 4, 8, 16):
             fb = solve(case(n))["thermal_feedback"]
