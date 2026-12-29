@@ -24,3 +24,17 @@ No automatic detection of mesh intersections.
 单元中心应力按 xx、yy、zz、xy、yz、zx 排列，受拉为正。合成例自由伸长
 2 µm，全固定时正应力为 −28 MPa。限小规模、小应变、小转动，弯曲与近不可
 压缩问题需警惕过硬。请检查网格相交、加密误差及支反力。
+
+Optional order=2 inserts a shared displacement node on each edge. Its
+component is fixed whenever both endpoints have that component fixed.
+Check this implied constraint before modelling isolated pins. Nodal loads
+remain at vertices. Uniform face traction distributes equally to three edge
+midpoints. Volume integration uses four degree-two quadrature points.
+mid_edges gives endpoint pairs for mid_displacement_m and mid_reaction_N.
+Sum both vertex and midpoint reactions. Stress remains a centroid sample
+and the thermal field remains linear. Observation by vertex indices omits
+midpoints. See [gradient benchmark](refinement.md).
+
+可选 order=2 引入共享边中点。两端同分量均固定时中点也固定，孤立点支承
+需特别核对。均匀面力分配到三边中点，体积分采用四点二次精度公式。
+合计支反力时加上 mid_reaction_N。应力仍仅采样中心，温度场仍为线性。

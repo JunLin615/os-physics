@@ -27,3 +27,15 @@ still approaches 2 MPa. Check refinement against the specific load and target.
 原点限制 z 向。线性单元能精确表示线性温度，不能精确表示二次位移。
 384 个单元时单元中心应力张量范数的均方根仍接近 2 MPa。应按工程目标
 单独核查应力收敛。上表为数值对照，未使用实测数据。
+
+## Quadratic mechanics / 二次位移
+
+Set order to 2 inside structure, or run `os-physics examples/solid_gradient.json`
+for a single tetrahedron. The last benchmark row uses 48 cells and shared
+mid-edge degrees of freedom. With the same linear temperature field the
+quadratic solution reduces nodal RMS error to 1.3e-20 m and centroid stress
+RMS to 4.6e-8 Pa in this polynomial test. This exactness does not generalize
+to arbitrary heating. See [constraints](solid.md).
+
+同一线性温度场下，48 个二次单元将节点位移均方根误差降至约 1.3e-20 m，
+中心应力均方根降至约 4.6e-8 Pa。该多项式解恰好能被表示，任意载荷仍需加密复核。

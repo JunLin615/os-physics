@@ -37,3 +37,17 @@ class Solid(TestCase):
             solve(dict(self.case, fixed=[]))
         with self.assertRaises(ValueError):
             solve(dict(self.case, tetrahedra=[[0,0,1,2]]))
+
+    def test_quadratic_gradient(self):
+        from benchmarks.gradient import gradient
+        result = gradient(2, order=2)
+        self.assertLess(result["stress_rms_Pa"], 1e-5)
+        self.assertLess(result["nodal_rms_error_m"], 1e-16)
+
+    def test_quadratic_reactions(self):
+        self.case["materials"][0]["rho_kg_m3"] = 2000
+        r = solve(dict(self.case, fixed=list(range(12)), order=2,
+                       gravity_m_s2=[0,0,-10], tractions=[[[0,1,2],[2e4,0,0]]]))
+        net = np.sum(r["reaction_N"], axis=0) + np.sum(r["mid_reaction_N"], axis=0)
+        np.testing.assert_allclose(net, [-1,0,2e4*1e-6/6], atol=1e-10)
+        np.testing.assert_allclose(r["stress_Pa"], [[-28e6]*3+[0]*3])
