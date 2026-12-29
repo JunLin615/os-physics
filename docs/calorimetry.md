@@ -1443,3 +1443,40 @@ case. All values are synthetic.
 χ² 达 96。仅补效率节点时秩 13/14。两者都补可重现功率，但壁温均方根
 误差仍有 0.0432 K，净输运仍偏高 0.1569 J。末段拟合延伸至停热后的
 第 15 段。留出温度不参与拟合，功率读数参与。全部为合成对照。
+
+### Direct heater deposition on the wall / 壁面直接吸热功率
+
+In `tank_scale`, optionally add `wall_readings` next to `wall_weights`
+inside `efficiency_fit`. Each row gives zero-based run index (holdout
+last), zero-based interval, direct heater power deposited on the wall
+in W and positive independent standard deviation in W. The predicted
+reading is electrical power × efficiency × wall share, before heat
+exchange with the fluid and surroundings. Supply an independently
+zeroed meter. Only total-power readings use `fit_zero`. Both sets of
+readings enter calibration, including in the holdout run. Inspect
+`wall_power_residual_sigma` and `wall_power_chi_square` separately from
+the total-power diagnostics. Do not double count correlated readings.
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.tank_wall_meter
+python -m benchmarks.tank_wall_meter --emit | os-physics --analysis tank_scale - --fields rank,wall_power_chi_square,holdout/wall_rmse_K
+```
+
+The synthetic third bath above now has its own wall profile. With just
+two wall readings the three-knot run was unresolved (16/17 and the
+50-evaluation limit reached). With three readings a two-knot model
+fits numerically but gives wall χ² ≈ 247. Three knots recover the
+synthetic export within 1 nJ with rank 17/17. The shape between
+observations still depends on interpolation. This is a noiseless
+comparison to an independent numerical integration.
+
+在 `efficiency_fit` 内与 `wall_weights` 并列给出可选 `wall_readings`。
+每行依次给从零起算的试验编号（留出排最后）、从零起算的时段、直接沉积
+于壁面的加热功率和独立正标准差（均为 W）。模型为电功率乘效率乘壁面
+分流比例，尚未计入与流体和环境的换热。壁面功率计须独立校零，仅总功率计
+使用 `fit_zero`。两组功率读数均参与标定，包括留出试验。相关读数不可当作
+独立信息重复使用。壁面标准化残差与 χ² 单独输出。上例第三浴独立拟合
+壁面分流，两次壁面观测时三节点未解，秩 16/17 且达到 50 次求值上限。
+三次观测时两节点虽可拟合，壁面 χ² 约 247。三节点时秩 17/17，与独立
+积分净输运差小于 1 nJ。无噪合成对照，观测之间的形状仍依赖插值。
