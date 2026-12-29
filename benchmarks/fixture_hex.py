@@ -68,7 +68,7 @@ class Fixture:
     """Condense the linear bulk to shoe nodes for repeated boundary solves."""
 
     def __init__(self, plane=1, layers=1, order=8, *, alpha_slope_per_K2=0., modulus_GPa=70.,
-                 _frozen=None, thermal_orders=(2, 2, 2)):
+                 _frozen=None, thermal_orders=(2, 2, 2), _prescribed=False):
         if any(type(k) is not int or k < 1 for k in (plane, layers, order)) or order < 3:
             raise ValueError("positive mesh counts and Gauss order >= 3 required")
         if not np.isfinite(alpha_slope_per_K2):
@@ -147,6 +147,14 @@ class Fixture:
         for i in axes:
             blocks[i][i] += mu*laplace
         blocks[2][2] += 1e12*pads
+        # A prescribed field drives both stiffness and expansion. The first
+        # column is its unit amplitude. Do not report a coupled heat balance.
+        self.prescribed = _prescribed
+        if _prescribed:
+            if _frozen is None:
+                raise ValueError("prescribed mode requires frozen stiffness and temperature")
+            temp = np.zeros_like(temp)
+            temp[:, 0] = delta
         force = 5*mu*2e-5*sp.vstack([form(i, 3) for i in axes]) @ temp
         normal = np.vstack((np.zeros((2*n, len(shoe))), loads))
         fixed = [0, n, n+grid[14*p, 0, 0]]
@@ -183,7 +191,7 @@ class Fixture:
         self.w = np.kron(wx, wy)
 
     def solve(self, gap_nm=17.23, bath_K=299.02, top_K=300.1, slope=.4, *, start_nm=None, tangent=False,
-              curve_order=None, rest_nm=(0.,0.,0.), _temperature=False):
+              curve_order=None, rest_nm=(0.,0.,0.), _temperature=False, _samples=False):
         if not (0 <= gap_nm < np.inf and 0 < bath_K < np.inf and 0 < top_K < np.inf
                 and 0 <= slope < np.inf):
             raise ValueError("finite gap and slope >= 0 and positive finite temperatures required")
@@ -194,6 +202,10 @@ class Fixture:
             raise ValueError("supply three signed finite pad offsets in nm")
         offset = self.offsets @ rest
         drive = np.array([top_K-300., top_K-bath_K])
+        if self.prescribed:
+            if tangent or _temperature or _samples or slope:
+                raise ValueError("prescribed mechanical replay requires zero feedback and no thermal outputs")
+            drive = np.array([1., 0.])
         B, weights = self.B, self.w
         if curve_order is not None:
             if type(curve_order) is not int or curve_order < 4 or tangent:
@@ -246,6 +258,13 @@ class Fixture:
         extra = {}
         if _temperature:
             extra["delta_K"] = self.temperature_basis @ thermal
+        if _samples:
+            p = self.settings["plane"]
+            xy = np.stack(np.meshgrid(np.linspace(.018, .020, 2*p+1),
+                                      np.linspace(0., .008, 4*p+1), indexing="ij"), -1)
+            pressure = 1e3*np.maximum(-gap_nm-B @ result.x, 0.)
+            extra["contact_samples"] = (B @ xy.reshape(-1, 2),
+                                        weights*slope*pressure*(B @ temperature-bath_K))
         if rest.any():
             extra.update(rest_nm=rest.tolist())
         if tangent:
@@ -276,6 +295,9 @@ class Fixture:
                          nearest_switch_nm=float(np.min(abs(penetration))),
                          jacobian_condition=float(np.linalg.cond(J)))
         delta = correction(v)
+        if self.prescribed:
+            return dict(tilt_rad=self.tilt @ v+delta[-2], compression_N=compression,
+                        mismatch_nm=error, net_N=self.pad_force @ v+delta[-1]+compression)
         return dict(**self.settings, **extra, gap_nm=gap_nm, bath_K=bath_K, top_K=top_K,
                     slope_W_m2K_Pa=slope, mismatch_nm=error, tilt_rad=self.tilt @ v+delta[-2],
                     compression_N=compression, net_N=self.pad_force @ v+delta[-1]+compression,
