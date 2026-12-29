@@ -740,3 +740,40 @@ iterations 记录未松弛的最大温差、峰温和该热源功率。超出步
 另以均匀 310 K 校验功率 1/1.04 W。
 
 [NAFEMS convection reference · 对流公开参照](convection_reference.md)
+
+## Thermal straps · 导热带
+
+```sh
+os-physics examples/strap.json --fields fields/strap_W,anchors/a/mean_temperature_K,anchors/b/mean_temperature_K
+```
+
+A named thermal_straps entry specifies two distinct vertex indices a, b
+and positive conductance_W_K. Heat rate is positive from a to b and
+equals conductance times Ta−Tb. The connection has no mass or mechanical
+stiffness. Use strap_W at the final state and strap_J for each time
+interval (backward Euler). In [parts](parts.md), a and b name point
+anchors or [isothermal](convection_reference.md) face anchors. List each
+such face name once in thermal.isothermal_groups to constrain all its
+free thermal vertices. This models an ideal spreader at the strap end.
+Point-contact results can depend strongly on mesh resolution.
+
+A section reports strap_cut_W by name, positive out of the negative
+partition, and bulk_and_links_W sums the bulk nodal cut, ideal connections
+and straps. The strap attaches to one representative vertex per isothermal
+port. A cut splitting that port may depend on vertex choice in individual
+terms. Use the sum. Other interface laws remain separate. These transfers
+do not describe a spatial path. No bulk cut exists in an empty gap.
+
+The synthetic example has two 10 K/W cubes and a 10 K/W strap in series.
+At 320 and 290 K the two inner ends reach 310 and 300 K and the strap
+transmits 1 W. An ideal short instead gives 1.5 W and two 305 K ends.
+
+thermal_straps 每个命名连接给两个不同节点 a、b 及正热导 conductance_W_K，
+从 a 到 b 为正，功率等于热导乘两端温差。忽略连接热容和刚度。strap_W 给末态
+功率，strap_J 给每步后向欧拉热量。parts 端口按点锚名称或等温面名称给出，后者
+需在 thermal.isothermal_groups 中列出，各面所有自由热节点等温，代表理想均热板。
+点连接可能对网格很敏感。截面 strap_cut_W 从负侧向外为正，bulk_and_links_W
+合计实体节点、等温组及导热带，其他界面定律另计。若截面切开等温端口，连接使用的
+代表节点可改变分项，应看合计。仅表示节点划分，不能在空隙中直接切出实体截面。
+合成例两块实体与导热带各 10 K/W，在 320、290 K 下端口为 310、300 K，传热
+1 W。理想短接则为 1.5 W，两端均 305 K。

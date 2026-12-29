@@ -40,6 +40,29 @@ def _conduction(x, cells, material_ids, k, times_s=None, capacity_J_m3K=None, *,
     return H, operators, cap
 
 
+def _straps(specs, n):
+    """Two-terminal, massless thermal conductors between vertex ports."""
+    if not isinstance(specs, dict) or not specs:
+        raise ValueError("provide named thermal_straps")
+    edges, values = [], []
+    for name, spec in specs.items():
+        if (not isinstance(name, str) or not name.strip() or "/" in name
+                or set(spec) != {"a", "b", "conductance_W_K"}):
+            raise ValueError("each named thermal strap needs a, b and conductance_W_K")
+        a, b, g = (spec[k] for k in ("a", "b", "conductance_W_K"))
+        if (any(type(i) is not int or not 0 <= i < n for i in (a,b)) or a == b
+                or type(g) not in (int,float) or not 0 < g < np.inf):
+            raise ValueError("thermal strap requires distinct nodes and positive conductance_W_K")
+        edges.append([a,b])
+        values.append(g)
+    operator = _sparse.matrix(edges, np.array(values)[:,None,None]*np.array([[1,-1],[-1,1]]), n)
+
+    def rates(temp, minus=None):
+        return {name: float(g*(temp[a]-temp[b])*(1 if minus is None else int(minus[a])-int(minus[b])))
+                for name,(a,b),g in zip(specs,edges,values)}
+    return operator, rates
+
+
 def _isothermal(groups, free):
     """One unknown per free group. P.T sums its physical energy equations."""
     from scipy.sparse import csr_matrix
@@ -274,7 +297,7 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
           capacity_J_m3K=None, power_scale=None, pose_indices=None, thermal_interfaces=(),
           thermal_baths=(), radiation=(), conductivity_law=None, thermometers=None,
           capacity_law=None, additional_sources=None, cavities=(), snapshot_indices=None,
-          flux_jump_count=0, heat_sections=None, isothermal_groups=()):
+          flux_jump_count=0, heat_sections=None, isothermal_groups=(), thermal_straps=None):
     """Scalar or tensor conduction with prescribed nodal temperatures."""
     x = np.asarray(structure["nodes_m"], float)
     n = len(x)
@@ -373,6 +396,9 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
 
     for B, conductance, _ in interfaces:
         H = H + B.T @ diags(conductance) @ B
+    if thermal_straps is not None:
+        links_H, strap_rates = _straps(thermal_straps, n)
+        H = H + links_H
     schedules = {}
     start_K = {}
     for key, value in fixed_K.items():
@@ -522,6 +548,8 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             audit.append(dict(input_J=float(dt*supplied), stored_J=float(change.sum()),
                               sink_J=float(dt*extraction), imbalance_J=float(-balance*dt),
                               residual_W=residual(sink)))
+            if thermal_straps is not None:
+                audit[-1]["strap_J"] = {name:dt*p for name,p in strap_rates(T).items()}
             if P is not None:
                 audit[-1]["isothermal"] = exchange(sink)
             if schedules:
@@ -572,6 +600,13 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
                 report["isothermal_cut_W"] = cut
                 report["bulk_plus_isothermal_W"] = (
                     None if cut is None else report["nodal_cut_W"]+sum(cut))
+        if thermal_straps is not None:
+            for name, section in sections.items():
+                report = reports[name]
+                transfer = strap_rates(temp, section.minus)
+                base = report.get("bulk_plus_isothermal_W", report["nodal_cut_W"])
+                report["strap_cut_W"] = transfer
+                report["bulk_and_links_W"] = None if base is None else base + sum(transfer.values())
         return reports
 
     flux = heat_flux(T)
@@ -601,6 +636,8 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
         history["pose_history"] = [poses[i] for i in indices]
         if snapshot_indices is not None:
             history["snapshots"] = [saved[i] for i in snapshots]
+    if thermal_straps is not None:
+        history["strap_W"] = strap_rates(T)
     if P is not None:
         history["isothermal"] = exchange(sink)
     if schedules:
