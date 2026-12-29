@@ -9,7 +9,8 @@ from .shoe_folds import dense_coupon
 from .shoe_tree import FAILURES
 
 
-def rates(divisions=1, *, scheme="lumped", consistent_fraction=None, tolerance_N=1e-10):
+def rates(divisions=1, *, scheme="lumped", consistent_fraction=None, tolerance_N=1e-10,
+          heater_W=None):
     mechanics, P, volume, H = dense_coupon(nodal=True, divisions=divisions, tolerance_N=tolerance_N)
     capacity = heat_capacity(P, volume, scheme)
     if consistent_fraction is not None:
@@ -17,13 +18,17 @@ def rates(divisions=1, *, scheme="lumped", consistent_fraction=None, tolerance_N
             raise ValueError("use fraction in [0,1] with the default scheme")
         capacity += consistent_fraction*(heat_capacity(P, volume, "consistent")-capacity)
 
+    source = np.zeros(len(capacity)) if heater_W is None else np.array(heater_W, float)
+    if source.shape != (len(capacity),) or not np.all(np.isfinite(source) & (source >= 0)):
+        raise ValueError("one finite nonnegative heater load per node required")
+
     def evaluate(rise, bath):
         _, B, area, ds = mechanics(rise, nodal_tangent=True)
         # Reversible work uses absolute element temperature times stress rate.
         weights = volume*2e-5*(300+P @ rise)
         effective = capacity + P.T @ (weights[:, None]*ds)
         heat = B @ (bath-300-rise)
-        rate = np.linalg.solve(effective, heat-H @ rise)
+        rate = np.linalg.solve(effective, heat-H @ rise+source)
         return rate, heat.sum(), area
 
     return evaluate
@@ -31,9 +36,11 @@ def rates(divisions=1, *, scheme="lumped", consistent_fraction=None, tolerance_N
 
 def integrate(initial_K, rtol=1e-7, *, divisions=1, scheme="lumped", observe=None,
               tolerance_N=1e-10, max_step_s=np.inf, consistent_fraction=None,
-              baths_K=(290., 320., 290.), hold_s=.25, completed=None, method="DOP853"):
+              baths_K=(290., 320., 290.), hold_s=.25, completed=None, method="DOP853",
+              heater_W=None):
+    """Apply a constant nodal heater. cumulative_inward_J counts bath heat alone."""
     evaluate = rates(divisions, scheme=scheme, tolerance_N=tolerance_N,
-                     consistent_fraction=consistent_fraction)
+                     consistent_fraction=consistent_fraction, heater_W=heater_W)
     start = np.asarray(initial_K, float)-300
     if start.shape != ((divisions+1)**3,) or not np.all(np.isfinite(start) & (start > -300)):
         raise ValueError("one positive temperature required per node")
