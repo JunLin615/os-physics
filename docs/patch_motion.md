@@ -647,3 +647,38 @@ h 秒时，线性插值误差不超过 2.5 h²/8。两面共用同一误差，�
 变号。200 步示值差为 −3.86870 微应变，单表界相加为 0.15217，无法
 判定 4 微应变门槛。联合界为 0.12136，可判定未超限。仅计插值，
 假设模态节点值精确、应变相同、时钟已知，未计舍入误差。
+
+### Unequal bandwidth and missing modes / 异带宽与模态截断
+
+```sh
+python -m benchmarks.base_band --steps 128 --delay-s .001 --tau-s .012
+python -m benchmarks.base_band --emit 3 | os-physics --analysis base_gauges - --fields pairs/diagonal/sampled
+```
+
+Apply 1 m/s² on each axis of the same synthetic tetrahedron. Measure
+along (1,0,1) and (0,1,1), normalized. Each strain is half the sum of
+the transverse and axial solutions above with ω² = 4000 and 12000 s⁻²
+respectively. These follow from shear and constrained axial stiffnesses
+G/6 and (λ+2G)/6 divided by the 20 kg free-node mass. Both transverse
+modes are retained together. Only the three-mode case includes axial motion.
+
+Start with both clocks at 10, 30, 50 ms and both lags at 5 ms. Changing
+the second lag to 12 ms adds 72.74332 microstrain to its mean relative
+to the first. Then delaying its triggers by 1 ms adds −10.36298.
+Interaction is this timing effect minus the timing effect at equal lags.
+Dropping axial motion changes the final analytic difference by −7.71576
+microstrain, compared with −8.40516 before delay. At 128 steps the
+full interpolation bound is 0.09262 microstrain. For unequal lags the
+two exponentials can cross once between triggers. Split at that zero
+before integrating the absolute difference. The clock shift is prescribed,
+not inferred. The analytic comparison checks this discrete solid only.
+
+同一合成四面体三个方向各加 1 m/s²，沿归一化的 (1,0,1)、(0,1,1)
+读数。应变为横向与轴向解之和的一半，角频率平方分别为 4000 和
+12000 s⁻²。保留成对横向模态，第三模态补入轴向响应。初始均在
+10、30、50 毫秒触发，时间常数均为 5 毫秒。第二表时间常数改为
+12 毫秒，示值差增加 72.74332 微应变，再延迟 1 毫秒则减少
+10.36298。交互项比较改变带宽前后的延时效应。截去轴向模态后，
+错时与同步解析差分别少算 7.71576 和 8.40516 微应变。相邻触发之间
+两指数核至多相交一次，按交点分段积分核差绝对值，128 步全模态
+插值界为 0.09262 微应变。时差为指定输入，解析对照仅限该离散体。
