@@ -9,6 +9,18 @@ from ._fluid import Fluid
 from ._tank_wall import _history
 
 
+def _wall_residual(x,eta_end,electrical,weights,split,value,sigma):
+    """Wall meter model P η s with log-knot derivatives."""
+    deposited = electrical[:,None]*weights*np.exp(x[7:eta_end])
+    shares = split*np.exp(x[eta_end:])
+    net = deposited.sum(axis=1)
+    fraction = shares.sum(axis=1)
+    jac = np.zeros((len(net),len(x)))
+    jac[:,7:eta_end] = deposited*fraction[:,None]
+    jac[:,eta_end:] = shares*net[:,None]
+    return (net*fraction-value)/sigma,jac/sigma[:,None]
+
+
 def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,holdout,
           drift_shape,bounds,inventory_kg=None,rtol=1e-8,anchor_scenarios=None,efficiency_fit=None):
     """Fit observable combinations with optional exact liquid inventory and heater."""
@@ -65,13 +77,22 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
             if any("wall_share" in r for r in runs):
                 raise ValueError("wall_weights replaces prescribed wall_share")
             split = basis("wall_weights")
-        meters = np.asarray(efficiency_fit["readings"],float)
-        if meters.shape==(0,):
-            meters = meters.reshape(0,4)
-        if (meters.ndim!=2 or meters.shape[1]!=4 or not np.isfinite(meters).all()
-                or np.any(meters[:,:2]%1) or np.any(meters[:,:2]<0)
-                or np.any(meters[:,:2]>=power.shape) or np.any(meters[:,3]<=0)):
-            raise ValueError("supply run, interval, deposited W, positive sigma W per reading")
+        def readings(key):
+            rows = np.asarray(efficiency_fit[key],float)
+            if rows.shape==(0,):
+                rows = rows.reshape(0,4)
+            if (rows.ndim!=2 or rows.shape[1]!=4 or not np.isfinite(rows).all()
+                    or np.any(rows[:,:2]%1) or np.any(rows[:,:2]<0)
+                    or np.any(rows[:,:2]>=power.shape) or np.any(rows[:,3]<=0)):
+                raise ValueError(f"supply run, interval, deposited W, positive sigma W per reading in {key}")
+            return rows
+
+        meters = readings("readings")
+        wall_meters = readings("wall_readings") if "wall_readings" in efficiency_fit else None
+        if wall_meters is not None:
+            if split is None:
+                raise ValueError("wall_readings requires wall_weights")
+            wi,wj = wall_meters[:,:2].astype(int).T
         ri,ti = meters[:,:2].astype(int).T
         fit_zero = efficiency_fit.get("fit_zero",False)
         if type(fit_zero) is not bool or (fit_zero and not len(meters)):
@@ -193,6 +214,12 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
                     j = j-np.outer(direction,direction@j)
                 residual.append(r)
                 jac.append(np.pad(j,((0,0),(7,len(names)-eta_end))))
+                if wall_meters is not None:
+                    # Independently calibrated direct deposition, before wall exchange.
+                    r,j = _wall_residual(x,eta_end,electrical[wi,wj],weights[wi,wj],
+                                         split[wi,wj],wall_meters[:,2],wall_meters[:,3])
+                    residual.append(r)
+                    jac.append(j)
             cache.update(x=x.copy(),r=np.concatenate(residual),j=np.vstack(jac))
         return cache
 
@@ -204,7 +231,12 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
     report = dict(source=source,parameter_order=names,rank=rank,singular_values=s.tolist(),
                   chi_square=float(sol.fun@sol.fun),observations=int(sol.fun.size))
     if efficiency_fit is not None:
-        residual = sol.fun[len(training)*2*len(dt):]
+        start = len(training)*2*len(dt)
+        residual = sol.fun[start:start+len(meters)]
+        if wall_meters is not None:
+            wall_r = sol.fun[start+len(meters):]
+            report.update(wall_power_residual_sigma=wall_r.tolist(),
+                          wall_power_chi_square=float(wall_r@wall_r))
         report.update(power_residual_sigma=residual.tolist(),power_chi_square=float(residual@residual))
         if fit_zero:
             report.update(profiled_zero_W=evaluate(sol.x)["zero_W"],
