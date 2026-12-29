@@ -193,3 +193,53 @@ This range excludes time integration, modal, mesh and floating-point error.
 滤波后按二阶导界计入速率展开和偏移插值误差；原始信号逐段核对割线残差，
 另加最大斜率乘半格宽。角点见证复算实际示值，可能漏掉内部极值。
 本例插值历程范围 10.898–12.014 微应变，不含时间积分、模态、网格和舍入误差。
+
+## Joint error against nominal sampling / 相对标称采样的联合误差
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.base_joint --steps 16 32 64 --tolerance 8.3e-7
+python -m benchmarks.base_joint --steps 32 --count 2 --tolerance 8.3e-7
+```
+
+Use the same synthetic four-segment clock, 6 ms delay and constant acceleration.
+The target is the continuous-time three-mode filtered yz minus xz sample mean
+at nominal triggers (11.410907 microstrain). The benchmark uses the full
+sparse average-acceleration Newmark solver. The free tip coordinates decouple
+on this unit tetrahedron, so dropping z after the solve exactly removes the
+axial mode. This projection saves no solve time.
+
+At a given clock let A be the retained Newmark result with linear interpolation,
+B the corresponding interpolant of exact knots, C the retained continuous
+response, D the full continuous response and E the nominal target. Each
+includes filtering and sampling. The four signed terms are A−B (integration),
+B−C (interpolation), C−D (truncation) and D−E (clock). `numerical` encloses
+A−D and `total` encloses A−E directly. Combine signed histories and analytic
+modes before applying the segmented clock bound above. Filtered linear input
+curvature peaks in magnitude at a segment's left limit from inside the segment.
+Add 1.25 s⁻² per analytic mode and gauge for the remainder. The clock remainder
+can limit resolution as the time step decreases. Tests independently use
+Newmark phase advance 2 atan(ωh/2) per step h and numerical filter convolution.
+
+At 16 steps, actual sampled errors occur both inside and outside ±0.83
+microstrain. At 32 steps, the joint enclosure is −0.335 to +0.823 microstrain
+rounded outward, while separate interval addition permits +0.849. Removing
+the axial mode gives −5.815 to −3.803. The absolute tolerance concerns all
+allowed clocks. The bounds exclude mesh, sensor model and floating-point errors.
+
+沿用四段合成时钟、6 ms 延迟和恒加速度。参照值 E 为标称触发下三模态连续时间
+滤波后 yz 减 xz 的采样均值差，约 11.410907 微应变。采用全自由度稀疏平均加速度
+Newmark 积分。单位四面体自由端坐标解耦，求解后去掉 z 分量等价于去掉轴向模态，
+不节省求解成本。
+
+同一实际时钟下，A 为保留模态的 Newmark 线性插值，B 为相同模态解析节点值的
+线性插值，C 为保留模态连续解，D 为全部模态连续解，均含滤波及采样。依次用
+A−B、B−C、C−D、D−E 区分积分、插值、截断和时钟误差。numerical 直接包围 A−D，
+total 直接包围 A−E。先合并带符号历程与解析模态，再套用上文分段时钟界。
+线性输入滤波后每段曲率绝对值在左端右极限最大，各表每个解析模态再加
+1.25 s⁻² 估计余项。步长减小时，时钟余项仍可能限制分辨率。测试另用每步
+相位增量 2 atan(ωh/2) 及滤波数值卷积对照。
+
+16 步时 ±0.83 微应变内外均有见证。32 步联合范围向外取整为 −0.335 至
++0.823 微应变，分项相加上界约 +0.849。去掉轴向模态后为 −5.815 至 −3.803。
+绝对误差门槛用于全部允许的时钟，未计网格、传感模型及浮点误差。
