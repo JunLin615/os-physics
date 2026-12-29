@@ -23,6 +23,7 @@ class TankPower(unittest.TestCase):
         hold = result["holdout"]
         np.testing.assert_allclose(hold["probe_K"],rows[1:,2],rtol=0,atol=1e-8)
         heat = hold["heat"]
+        self.assertAlmostEqual(heat["total_exported_J"],rows[-1,3],places=7)
         np.testing.assert_allclose(heat["exported_J"],np.diff(rows[:,3]),rtol=0,atol=1e-8)
         np.testing.assert_allclose(heat["imbalance_J"],0.,atol=1e-9)
         self.assertGreater(np.sqrt(heat["export_loss_covariance_J2"][0][0]),.25)

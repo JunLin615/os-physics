@@ -330,3 +330,23 @@ comparison and sensitivity to fit bounds.
 
 夹具记录只复现一个反例，选型前需重跑网格与热浴扫描。三支探头共用同一
 计算温场。量热回放假设热浴已知，忽略漏热的对照及拟合边界敏感性见首页链接。
+
+### Release and heating records / 开离与加热记录
+
+```sh
+python benchmarks/replay_instruments.py --case shoe_history --case tank_power
+python -m benchmarks.shoe_history --gap-um 5.12 | os-physics --analysis stop_starts - --fields changes/0/events
+python -m benchmarks.tank_power --emit | os-physics --analysis tank_scale - --fields holdout/heat/total_exported_J
+```
+
+The saved 5.15 µm gap record includes the interpolated shift, temperature
+difference and finer cumulative heat. At 5.12 µm the event sequences differ
+and no shift is available. In the heated tank record, total_exported_J
+sums the signed holdout transport across intervals. Temperatures are held
+out but the new heater is metered. Replay checks the same implementation.
+For independent time integration run `python -m benchmarks.shoe_interior`
+and `python -m benchmarks.tank_power` separately.
+
+5.15 微米间隙记录保存开离时差、温差和细档累计热量。改为 5.12 微米时
+事件序列不同，无可比时差。量热记录对留出段各区间有符号输运求和，留出温度，
+仍使用该段功率观测。工程回放检验同实现复现，独立时间积分对照另跑上述两例。

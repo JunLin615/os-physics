@@ -1,4 +1,4 @@
-"""Save and independently replay installed instrument cases from a clean directory."""
+"""Save and replay installed instrument cases from a clean directory."""
 import argparse
 import json
 import os
@@ -11,6 +11,12 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 TANK = "mass_balance/tank/attempts/0/ledger/total/"
 CASES = {
+    "shoe_history": ([], "stop_starts",
+                     {"changes/0/events/shifts_s/0": "s", "changes/0/temperature_K/absolute": "K",
+                      "levels/1/heat_J": "J"}),
+    "tank_power": (["--emit"], "tank_scale",
+                   {"holdout/heat/total_exported_J": "J", "holdout/heat/export_loss_covariance_J2/0/0": "J²",
+                    "parameters/eta_3": "1", "holdout/probe_rmse_K": "K"}),
     "probe_designs": (["--emit"], "identify",
                       {"estimates/0": "J/K", "estimates/1": "W/K", "estimates/2": "W/K",
                        "designs/warm bath/forecast_covariance/4/4": "K²"}),
