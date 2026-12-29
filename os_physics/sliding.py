@@ -1,0 +1,111 @@
+"""Prescribed sliding on two deforming lines, with history attached to side A."""
+import numpy as np
+
+_X, _W = np.polynomial.legendre.leggauss(8)
+
+
+def _stroke(x, left, right, spring, stiffness, limit):
+    """One segment in normalized time. Return extension, slip and work ledgers."""
+    length = right-left
+    gap = x-left
+    ratio = (length[1]-length[0])/length[0]
+    velocity = (gap[1]-gap[0]) - ratio*gap[0]
+    # Relative velocity excludes advection of the contact interpolation point.
+    # It is velocity/(1+ratio*t), hence has constant sign on this segment.
+    def travel(t):
+        return velocity*(np.log1p(ratio*t)/ratio if ratio else t)
+
+    distance = travel(1.)
+    radius = limit/stiffness
+    end = np.clip(spring+distance, -radius, radius)
+    plastic = distance - (end-spring)
+    split = 1.
+    if abs(spring+distance) > radius:
+        target = (end-spring)/velocity
+        split = np.clip(np.expm1(ratio*target)/ratio if ratio else target, 0., 1.)
+    else:
+        plastic = 0.
+    # Integrate work of the actuators independently of the energy increment.
+    work = np.zeros(3)
+    share = np.zeros(2)
+    for start, stop in ((0., split), (split, 1.)):
+        if stop == start:
+            continue
+        time = start + (stop-start)*(_X+1)/2
+        weights = _W*(stop-start)/2
+        f = (gap[0]+time*(gap[1]-gap[0]))/(length[0]*(1+ratio*time))
+        force = stiffness*np.clip(spring+travel(time), -radius, radius)
+        shapes = np.array([1-f, f])
+        work[0] += (x[1]-x[0])*(weights @ force)
+        work[1:] -= (np.array([left[1], right[1]])-np.array([left[0], right[0]])) * (
+            shapes @ (weights*force))
+        if start == split:
+            share = shapes @ (weights/(1+ratio*time))
+            share /= share.sum()
+    return end, abs(plastic), work, share
+
+
+def solve(frame, source, times_s, a_m, b_m, stiffness_N_m, normal_N, friction, heat_to_a):
+    """Map prescribed axial material positions to nodal reactions and interval heat."""
+    if not all(isinstance(v, str) and v.strip() for v in (frame, source)):
+        raise ValueError("provide frame with axis and source")
+    t = np.asarray(times_s, float)
+    if t.ndim != 1 or len(t) < 2 or not np.isfinite(t).all() or min(np.diff(t)) <= 0:
+        raise ValueError("provide increasing times_s")
+    a, b = np.asarray(a_m, float), np.asarray(b_m, float)
+    for positions, size in ((a, 1), (b, 2)):
+        if (positions.ndim != 2 or len(positions) != len(t) or positions.shape[1] < size
+                or not np.isfinite(positions).all() or np.any(np.diff(positions, axis=1) <= 0)):
+            raise ValueError("provide ordered material coordinates at each time, at least two on B")
+    if np.any(a[:, 0] < b[:, 0]) or np.any(a[:, -1] > b[:, -1]):
+        raise ValueError("B must cover A throughout motion")
+    k, normal = np.asarray(stiffness_N_m, float), np.asarray(normal_N, float)
+    for values in (k, normal):
+        if values.shape != a[0].shape or not np.isfinite(values).all() or min(values) <= 0:
+            raise ValueError("positive stiffness and normal force per A point required")
+    if (not np.isfinite([friction, heat_to_a]).all() or friction < 0
+            or not 0 <= heat_to_a <= 1):
+        raise ValueError("nonnegative friction and heat_to_a in [0,1] required")
+    limit = friction*normal
+    springs = np.zeros_like(k)
+    history = []
+    for step, dt in enumerate(np.diff(t)):
+        old = .5*k @ (springs**2)
+        x, y = a[step:step+2], b[step:step+2]
+        heat = np.zeros_like(y[0])
+        reaction = np.zeros_like(heat)
+        work_b = np.zeros_like(heat)
+        work_a = np.zeros_like(k)
+        slip = np.zeros_like(k)
+        paths = []
+        for i, pos in enumerate(x.T):
+            gap = pos[:, None]-y
+            cross = (gap[0] > 0) != (gap[1] > 0)
+            knots = np.unique(np.r_[0., gap[0, cross]/(gap[0, cross]-gap[1, cross]), 1.])
+            path = []
+            for lo, hi in zip(knots[:-1], knots[1:]):
+                mid = (lo+hi)/2
+                j = int(np.clip(np.sum((1-mid)*gap[0]+mid*gap[1] > 0)-1, 0, len(heat)-2))
+                path.append(j)
+                pair = slice(j, j+2)
+                interp = np.array([[1-lo, lo], [1-hi, hi]])
+                left, right = (interp @ y[:, pair]).T
+                springs[i], ds, work, share = _stroke(
+                    interp @ pos, left, right, springs[i], k[i], limit[i])
+                slip[i] += ds
+                work_a[i] += work[0]
+                work_b[pair] += work[1:]
+                heat[pair] += (1-heat_to_a)*limit[i]*ds*share
+            paths.append(path)
+            f = (pos[1]-left[1])/(right[1]-left[1])
+            reaction[pair] += k[i]*springs[i]*np.array([1-f, f])
+        stored = .5*k @ (springs**2)
+        dissipated = limit @ slip
+        history.append(dict(time_s=float(t[step+1]), segments=paths, extension_m=springs.tolist(),
+                            slip_m=slip.tolist(), reaction_a_N=(-k*springs).tolist(),
+                            reaction_b_N=reaction.tolist(), work_a_J=work_a.tolist(),
+                            work_b_J=work_b.tolist(), stored_J=float(stored),
+                            dissipated_J=float(dissipated), heat_a_W=(heat_to_a*limit*slip/dt).tolist(),
+                            heat_b_W=(heat/dt).tolist(),
+                            imbalance_J=float(work_a.sum()+work_b.sum()-stored+old-dissipated)))
+    return dict(frame=frame, source=source, history=history)

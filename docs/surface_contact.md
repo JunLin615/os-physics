@@ -825,3 +825,40 @@ and power still represent point samples. Overlapping heat inputs add linearly.
 反力、节点功与功率仍按点分配。上例独立镜像核对高斯沿宽度积分，512 项三个
 时刻节点最大差小于 0.7 µK，首程采样最高温升 159.326 mK，点源镜像参考
 179.413 mK。两者末步储热同为 53.97975 mJ。Synthetic samples only.
+
+### Two deforming lines / 双侧变形与重配对
+
+```sh
+os-physics examples/sliding.json --fields history/0/segments,history/1/dissipated_J
+```
+
+Use kind `sliding` to replay prescribed trajectories, e.g. exported axial
+positions from two separate structural calculations. Supply ordered absolute
+positions at every time in one named axis, linear in time. Each A material
+sample carries a shear spring (N/m, initially relaxed), positive constant
+normal force and Coulomb limit μN. B nodes interpolate material velocity on
+the current segment. Both lines may stretch. B must cover A, with no
+inversion. No normal separation, rotations, contact feedback or free motion
+solve. Do not add this work to friction already counted in another model.
+
+Split at moving B knots. For local time u from 0 to 1, length L₀(1+ru)
+and signed gap g from the left node, relative travel integrates
+(g′−rg₀)/(1+ru). Carry elastic extension continuously across knots and
+solve for first yield before accumulating slip. Positive endpoint reactions
+act along the axis. Work is by prescribed actuators against these forces.
+Eight-point Gauss integration per stick or sliding piece estimates nodal
+work and B heat weights. Compare imbalance_J (work minus change in spring
+energy minus dissipation), refine time for strong stretch and check heat
+distribution separately. Stored energy is instantaneous. Work and slip are
+interval increments. Heat is interval mean power for thermal.extra_power_W
+on each side, with all dissipation converted and fraction heat_to_a on A.
+
+两侧各给定同一坐标轴下逐时刻有序材料点的绝对位置，步内线性运动。A 点携带
+初始松弛的剪切弹簧与恒定法向力，B 段按变形后位置插值材料速度。跨节点切段，
+传递弹性伸长，按相对速度积分并定位屈服。全程须覆盖。仅回放给定位移，
+无开离、旋转、自由位移求解或接触反馈。勿重复计热。端点反力沿轴为正，
+驱动功抵抗接触反力。各段八点高斯积分，检查功减储能变化和耗散的残差，
+大伸缩时加密时间另核分热。储能为瞬时量，功和滑移为区间增量，耗散全转热，
+两侧平均功率可分别接热网络。合成例第二点去程经过 0、1、2 段，两点相对
+行程分别为 20、22 mm 乘 ln(4/3)，回程先弹性卸载并反向加载共 1 mm。
+去回程耗散分别为 8.455826、7.705826 mJ，均未实测。
