@@ -73,8 +73,9 @@ class Fixture:
         laplace = sum(G[i, i] for i in axes)
         bottom = sp.diags([1.] + [0.]*(shape[2]-1))
         base = _tensor(_mass(x), _mass(y), bottom)
-        pads = (_tensor(_mass(x, 0, p), _mass(y), bottom)
-                + _tensor(_mass(x, 6*p, 7*p), _mass(y, 0, p), bottom))
+        pad_parts = [_tensor(_mass(x, a, b), _mass(y, c, d), bottom)
+                     for a, b, c, d in ((0,p,0,p), (6*p,7*p,0,p), (0,p,p,2*p))]
+        pads = sum(pad_parts)
 
         # Unit top-minus-bath difference and unit extraction at each shoe node.
         # Temperature offsets are relative to the top. Top increments vanish.
@@ -97,8 +98,13 @@ class Fixture:
         normal = np.vstack((np.zeros((2*n, len(shoe))), loads))
         fixed = [0, n, n+grid[14*p, 0, 0]]
         stiffness = sp.bmat(blocks, format="csr")
-        uz = _responses(stiffness, fixed,
-                        np.column_stack((force, normal)))[2*n:]
+        # One nm of stress-free motion along -z on each bilateral pad.
+        datum = -1e3*np.column_stack([part @ np.ones(n) for part in pad_parts])
+        rhs = np.vstack((np.zeros((2*n,3)), datum))
+        motion = _responses(stiffness, fixed, np.column_stack((force, normal, rhs)))[2*n:]
+        uz, offsets = motion[:, :-3], motion[:, -3:]
+        self.offsets = np.vstack((offsets[shoe], (offsets[probes[0]]-offsets[probes[1]])/.008,
+            datum.sum(axis=0)-1e12*np.asarray(pads.sum(axis=0)).ravel() @ offsets))
         self.vertical = uz[shoe]
         self.tilt = (uz[probes[0]]-uz[probes[1]])/.008
         self.pad_force = -1e12*np.asarray(pads.sum(axis=0)).ravel() @ uz
@@ -123,12 +129,17 @@ class Fixture:
         self.B = _tensor(a, b)
         self.w = np.kron(wx, wy)
 
-    def solve(self, gap_nm=17.23, bath_K=299.02, top_K=300.1, slope=.4, *, start_nm=None, tangent=False, curve_order=None):
+    def solve(self, gap_nm=17.23, bath_K=299.02, top_K=300.1, slope=.4, *, start_nm=None, tangent=False,
+              curve_order=None, rest_nm=(0.,0.,0.)):
         if not (0 <= gap_nm < np.inf and 0 < bath_K < np.inf and 0 < top_K < np.inf
                 and 0 <= slope < np.inf):
             raise ValueError("finite gap and slope >= 0 and positive finite temperatures required")
         if start_nm is not None and (type(start_nm) not in (float, int) or not np.isfinite(start_nm)):
             raise ValueError("use finite signed initial displacement in nm")
+        rest = np.asarray(rest_nm, float)
+        if rest.shape != (3,) or not np.isfinite(rest).all():
+            raise ValueError("supply three signed finite pad offsets in nm")
+        offset = self.offsets @ rest
         drive = np.array([top_K-300., top_K-bath_K])
         B, weights = self.B, self.w
         if curve_order is not None:
@@ -149,15 +160,15 @@ class Fixture:
 
         def correction(v):
             if self.quadratic is None:
-                return np.zeros(size+2)
+                return offset
             theta = v[:-size]
-            return (self.quadratic @ theta) @ theta
+            return offset+(self.quadratic @ theta) @ theta
 
         def residual(z_nm):
             v = evaluate(z_nm)
             return z_nm-1e9*(self.vertical @ v+correction(v)[:size])
 
-        initial = (1e9*self.vertical[:, :2] @ drive if start_nm is None
+        initial = (1e9*(self.vertical[:, :2] @ drive+offset[:size]) if start_nm is None
                    else np.full(size, start_nm, dtype=float))
         result = root(residual, initial, tol=1e-10)
         error = np.max(np.abs(residual(result.x)))
@@ -180,6 +191,8 @@ class Fixture:
         compression = sum(v[-size:])
         total = self.outflow @ thermal+.4*(300.-bath_K)+sum(thermal[2:])
         extra = {}
+        if rest.any():
+            extra.update(rest_nm=rest.tolist())
         if tangent:
             # Columns: each shoe displacement (nm), gap (nm), top (K).
             penetration = -gap_nm-B @ result.x
