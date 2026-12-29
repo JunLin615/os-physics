@@ -24,10 +24,10 @@ def inertia(u, v, w):
 
 @sk.BilinearForm
 def vertical(u, v, w):
-    return u[2]*v[2]
+    return (1 + w.grade*(2*w.x[1]/.03-1))*u[2]*v[2]
 
 
-def responses(n, frequencies, spring_N_m=None, modes=1):
+def responses(n, frequencies, spring_N_m=None, modes=1, grade=0.):
     shape = (4*n, n, n)
     axes = [np.linspace(0, length, count+1)
             for length, count in zip((.12,.03,.02), shape)]
@@ -42,7 +42,7 @@ def responses(n, frequencies, spring_N_m=None, modes=1):
     else:
         fixed = support.all(["u^1", "u^2"])
         face = sk.FacetBasis(mesh, basis.elem, facets=root, intorder=4)
-        S = (spring_N_m/(.03*.02))*sk.asm(vertical, face)
+        S = (spring_N_m/(.03*.02))*sk.asm(vertical, face, grade=float(grade))
     free = basis.complement_dofs(fixed)
     base = np.zeros(basis.N)
     base[basis.split_indices()[2]] = 1.e-6

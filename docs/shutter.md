@@ -307,3 +307,36 @@ delay_s 延迟，各输入相干相加。coverage 返回每个插值区间，命
 同时替换后剩余为交互项。空间项为直接四面体减独立二次六面体端点积分，
 需 scikit-fem。四项和为总差。短窗最大差项转为基座谱插值，两窗预测
 均与六面体反号，不能确定方向。无实测或误差上界。
+
+## Root stiffness distribution / 根部刚度分布
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python benchmarks/drive_graded.py
+python benchmarks/drive_graded.py --emit | os-physics - --fields samples/1/exposures
+```
+
+Keep a 90 MN/m z bed, 1 µm drive, 60 µs lag, 90 µs far offset and
+62.5 µs exposures. Multiply the uniform areal stiffness by
+1 + g(2y/0.03 − 1), y in m, --grade g in [−1,1]. Integrate the density
+against tensor linear hats for diagonal nodal springs. Their sum and
+y centroid (15 + 5g mm) match the continuum. Compare uniform and both
+signs to Q2 face integration (requires scikit-fem except for --emit).
+The frequencies are separate sweeps.
+
+At n=2, 1090 Hz, g=0,+0.9,−0.9, Q2 gives −670.879, −538.408,
+−538.408 µrad. Its first mode moves from 1090.587 to 1089.669 Hz.
+Tetrahedra give −43.910, −44.049, −44.371 µrad. Centerline probes
+should be invariant under y reflection. At 1200 Hz the two reflected
+tetrahedral results differ by 5.509 µrad and both disagree in sign with
+Q2. The spatial comparison includes spring discretization. Maximum
+absolute tetrahedral power imbalance across 12 cases is below 1.2e−13 W.
+Synthetic only, insufficient evidence to rank support layouts.
+
+总刚度 90 MN/m，沿 y 施加上述线性梯度。对张量积线性帽函数积分，
+节点弹簧保持总刚度和质心。基座 1 µm，延迟 60 µs，远端晚 90 µs，
+曝光 62.5 µs。各频率单独激励。除 --emit 外需 scikit-fem 做独立 Q2
+面积分。1090 Hz 下，均匀至偏置使 Q2 一阶频率从激励以上移至以下。
+中心线观测应不受左右反射影响，但 1200 Hz 两侧偏置四面体差
+5.509 µrad，且与 Q2 反号。空间差包含弹簧离散差。12 例四面体
+功率不平衡绝对值均低于 1.2e−13 W。合成数据，不能据此给支承排序。
