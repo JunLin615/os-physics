@@ -127,3 +127,46 @@ times_s 从零开始，每个时刻给出三轴加速度 (m/s²)，时刻之间�
 
 合成三角脉冲峰值 0.1 m/s²，20 ms 结束，此时相对机械能 48.10 µJ，至
 100 ms 降至 33.86 µJ。另用上式无阻尼、单位斜率轴向加速度的解析响应核查。
+
+## Sparse direct sweeps / 稀疏直接扫频
+
+```sh
+OPENBLAS_NUM_THREADS=1 python benchmarks/sparse_sweep.py
+python -c 'import json; from benchmarks.sparse_sweep import cantilever; print(json.dumps(cantilever()))' > /tmp/physics-cantilever.json
+python -m os_physics.base_response /tmp/physics-cantilever.json
+```
+
+Use `os_physics.base_response.sparse_sweep(**case)` or replace counts in
+the sweep input with observe, a nonempty ordered list of unique zero-based
+node indices. Each phasor array in direct has dimensions frequency ×
+selected node × xyz, including support nodes if requested. All other
+frequency inputs and the relative Rayleigh damping law are unchanged.
+max_residual_N is the largest magnitude of the complex free-DOF force
+imbalance at each frequency. stiffness_nnz and mass_nnz count free system
+nonzeros. There is no modal truncation or dense eigensolve on this path.
+
+The solver checks static support stability and factors the scaled
+complex dynamic stiffness separately per frequency. It only retains the
+requested responses between frequencies. Assembly buffers and sparse LU
+fill still consume memory. A tiny pivot can flag ill-conditioning, but a
+small residual alone cannot certify accuracy near a resonance. Check
+frequency spacing, physical damping and mesh refinement independently.
+
+The synthetic cantilever has 3456 linear tetrahedra and 2520 free DOFs.
+At 0, 1000 and 1200 Hz the largest force imbalance was below 3e−13 N,
+and zero-frequency relative displacement agreed with an independent
+static gravity solve to within 2e−20 m at the two selected nodes. These
+are sample numerical comparisons on one mesh without measurement data.
+
+在扫频输入中将 counts 换为 observe，按顺序指定不重复的零起始节点编号，
+或调用 `os_physics.base_response.sparse_sweep(**case)`。direct 内各相量
+按频率、所选节点、xyz 排列，可含支承节点。其余输入及相对瑞利阻尼
+与上述扫频一致。max_residual_N 为逐频自由分量复数力残差的最大模，
+stiffness_nnz、mass_nnz 分别为自由系统刚度与质量矩阵非零元数量。
+
+该路径先检查静态支承稳定性，逐频缩放并分解复数动态刚度，无需稠密
+特征值求解或模态截断。跨频点只保留所选响应。组装缓冲与稀疏分解填充
+仍占内存。小主元可提示病态，共振附近残差小也不能保证响应准确，应
+另查频率间隔、实际阻尼和网格。合成悬臂含 3456 个线性四面体、2520 个
+自由度，三个频点最大力残差低于 3e−13 N，两个观测节点的零频相对位移
+与静力重力解相差小于 2e−20 m。仅为单网格数值对照，未使用实测。

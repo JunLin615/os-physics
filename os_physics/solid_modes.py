@@ -2,6 +2,7 @@
 import numpy as np
 from scipy.linalg import eigh
 
+from . import _sparse
 from .frame import _array, _indices
 from .solid import _element
 
@@ -16,8 +17,7 @@ def _assemble(x, cells, materials, material_ids):
     ids = _indices(material_ids, len(materials), "material_ids")
     if len(ids) != len(cells):
         raise ValueError("provide one material index per tetrahedron")
-    K = np.zeros((3*n, 3*n))
-    M = np.zeros_like(K)
+    indices, stiffness, inertia = [], [], []
     # Integral of N_i N_j is V (1 + delta_ij) / 20 for a linear tetrahedron.
     pattern = np.kron(np.ones((4, 4)) + np.eye(4), np.eye(3)) / 20
     total = 0.
@@ -26,10 +26,12 @@ def _assemble(x, cells, materials, material_ids):
         if not np.isfinite(rho) or rho <= 0:
             raise ValueError("each material needs positive rho_kg_m3")
         dofs = (3*nodes[:, None] + np.arange(3)).ravel()
-        grid = np.ix_(dofs, dofs)
-        K[grid] += V * B.T @ D @ B
-        M[grid] += rho * V * pattern
         total += rho * V
+        indices.append(dofs)
+        stiffness.append(V * B.T @ D @ B)
+        inertia.append(rho * V * pattern)
+    K = _sparse.matrix(indices, stiffness, 3*n)
+    M = _sparse.matrix(indices, inertia, 3*n)
     if np.any(M.diagonal() <= 0):
         raise ValueError("connect every node to at least one tetrahedron")
     return K, M, float(total)
@@ -55,7 +57,7 @@ def _harmonic(w2, phi, participation, drive_Hz, base_m_s2, damping_ratio):
                 absolute_accel_imag_m_s2=acc.imag.tolist())
 
 
-def _system(nodes_m, tetrahedra, materials, material_ids, fixed, frame):
+def _sparse_system(nodes_m, tetrahedra, materials, material_ids, fixed, frame):
     n = len(nodes_m)
     if not isinstance(frame, str) or not frame.strip() or not n:
         raise ValueError("provide named frame and xyz nodes")
@@ -66,6 +68,12 @@ def _system(nodes_m, tetrahedra, materials, material_ids, fixed, frame):
     K, M, total = _assemble(x, tetrahedra, materials, material_ids)
     grid = np.ix_(free, free)
     k, m = K[grid], M[grid]
+    return free, k, m, M, total
+
+
+def _system(*args, **kwargs):
+    free, k, m, M, total = _sparse_system(*args, **kwargs)
+    k, m, M = k.toarray(), m.toarray(), M.toarray()
     if np.linalg.matrix_rank(k) < len(free):
         raise ValueError("check fixed DOFs, rigid motion and mesh conditioning")
     return free, k, m, M, total

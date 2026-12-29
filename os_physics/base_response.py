@@ -6,8 +6,12 @@ from pathlib import Path
 import numpy as np
 from scipy.linalg import eigh, expm
 
-from .frame import _array
-from .solid_modes import _system
+from scipy.sparse import diags
+from scipy.sparse.linalg import splu
+
+from . import _sparse
+from .frame import _array, _indices
+from .solid_modes import _sparse_system, _system
 
 
 def _fields(u, base, w):
@@ -34,14 +38,60 @@ def _check_count(count, w2):
         raise ValueError(f"{count} splits a repeated mode, include the full cluster")
 
 
-def sweep(structure, source, drive_Hz, base_m_s2, mass_per_s, stiffness_s, counts):
-    """Rayleigh damping on relative motion, all positive-frequency modes available."""
-    a, b = _settings(source, mass_per_s, stiffness_s)
+def _drive(drive_Hz, base_m_s2):
     base = _array(base_m_s2, (3,), "base_m_s2")
     frequencies = np.asarray(drive_Hz, float)
     if (frequencies.ndim != 1 or not frequencies.size or (frequencies < 0).any()
             or not np.isfinite(frequencies).all()):
         raise ValueError("drive_Hz needs finite nonnegative frequencies")
+    return frequencies, base
+
+
+def sparse_sweep(structure, source, drive_Hz, base_m_s2, mass_per_s, stiffness_s, observe):
+    """Direct complex sparse sweep with only selected nodes retained."""
+    a, b = _settings(source, mass_per_s, stiffness_s)
+    frequencies, base = _drive(drive_Hz, base_m_s2)
+    n = len(structure["nodes_m"])
+    ids = _indices(observe, n, "observe")
+    if not len(ids) or len(np.unique(ids)) != len(ids):
+        raise ValueError("observe requires unique node indices")
+    free, k, m, mass, total = _sparse_system(**structure)
+    # Check support stability even when every drive frequency is nonzero.
+    _sparse.factor(k, "check fixed DOFs, rigid motion and mesh conditioning")
+    force = -(mass @ np.tile(base, n))[free]
+    w = 2*np.pi*frequencies
+    selected = np.empty((len(w), len(ids), 3), complex)
+    displacement = np.zeros(3*n, complex)
+    errors = []
+    for i, wi in enumerate(w):
+        operator = (1 + 1j*wi*b)*k + (-wi*wi + 1j*wi*a)*m
+        # Scale by the uncancelled diagonal, including at a resonance.
+        scale = 1/np.sqrt(k.diagonal() + wi*wi*m.diagonal())
+        d = diags(scale)
+        try:
+            lu = splu((d @ operator @ d).tocsc())
+        except RuntimeError as exc:
+            raise ValueError(f"singular response at {frequencies[i]} Hz, check damping") from exc
+        if np.min(abs(lu.U.diagonal())) <= len(free)*np.finfo(float).eps:
+            raise ValueError(f"ill-conditioned response at {frequencies[i]} Hz, check resonance")
+        u = scale * lu.solve(scale*force)
+        if not np.isfinite(u).all():
+            raise ValueError(f"nonfinite response at {frequencies[i]} Hz")
+        displacement[free] = u
+        selected[i] = displacement.reshape(n, 3)[ids]
+        errors.append(float(np.max(abs(operator @ u - force))))
+        del lu
+    return dict(frame=structure["frame"], source=source, mass_kg=total,
+                drive_Hz=frequencies.tolist(), base_m_s2=base.tolist(),
+                mass_per_s=float(a), stiffness_s=float(b), observe=ids.tolist(),
+                free_dofs=len(free), stiffness_nnz=k.nnz, mass_nnz=m.nnz,
+                max_residual_N=errors, direct=_fields(selected, base, w))
+
+
+def sweep(structure, source, drive_Hz, base_m_s2, mass_per_s, stiffness_s, counts):
+    """Rayleigh damping on relative motion, all positive-frequency modes available."""
+    a, b = _settings(source, mass_per_s, stiffness_s)
+    frequencies, base = _drive(drive_Hz, base_m_s2)
     free, k, m, mass, total = _system(**structure)
     if not counts:
         raise ValueError("counts must contain positive integers up to the free DOF count")
@@ -136,6 +186,8 @@ def main():
     try:
         data = json.loads(args.study.read_text(encoding="utf8"))
         run = history if "times_s" in data else sweep
+        if "observe" in data:
+            run = sparse_sweep
         print(json.dumps(run(**data), allow_nan=False))
     except (ValueError, TypeError, KeyError, IndexError, ArithmeticError,
             RuntimeError, OSError, AttributeError, np.linalg.LinAlgError) as exc:
