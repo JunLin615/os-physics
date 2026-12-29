@@ -656,3 +656,49 @@ unequal stencil. Synthetic data, no measured temperature uncertainty.
 标准差 0.00744。三者留出标准化预测误差为 −9.84、+7.98、−0.65。
 两层时即便均值仍偏 2.59 个预测标准差。对称差分在本例光滑等距网格上
 有效，存在热源、间断或不等距时不能假设相同抵消。未实测，未计测温误差。
+
+## Uncertain temperature boundaries · 含测温误差的控温边界
+
+```sh
+python benchmarks/gradient_noise.py
+python benchmarks/gradient_noise.py --emit 4 | os-physics --analysis identify - --fields parameters,rank,estimates,std
+```
+
+Bind a steady thermal or assembly model's `fixed_K/i` to an unknown positive
+temperature, and give its thermometer observation and uncertainty. For a
+transient assembly use `fixed_K/i/j` with j > 0 in a prescribed history.
+The initial temperature stays fixed. Tie vertices on one isothermal surface
+to one parameter. Enter each sensor reading only once. Include thermometer
+calibration offsets via shared loadings. A freely fitted boundary without
+independent data can make a material unidentifiable.
+
+In the preceding section study, fit three temperatures (below, on and
+above the cut) with the conductivity. Give each 20 mK independent noise and
+a 100 mK calibration uncertainty. Sharing the latter cancels it in the
+difference but retains its effect on conductivity at the centre. For area
+A and layer thickness d, the fitted reference value is
+−2dP/[A(Tupper − Tlower)] − 0.08(Tcentre − 300). The local covariance
+agrees with differentiation of this formula. The independent affine
+holdout keeps its exact prescribed temperatures.
+
+| Layers / 层数 | k estimate / 估计值 | Exact T / 精确温度 σk | Shared zero / 共同零点 σk | Separate zeros / 各自零点 σk |
+|---|---|---|---|---|
+|4|4.01388|0.00744|0.01575|0.05836|
+|8|4.00347|0.00742|0.02496|0.11470|
+|16|4.00087|0.00742|0.04607|0.22837|
+
+All entries after layer count in W/(m K). Closer sensor spacing reduces
+interpolation bias here but amplifies thermometer noise. These are local
+linearized uncertainties on synthetic readings with no random draws.
+Large errors relative to the temperature difference require nonlinear checks.
+
+稳态 thermal 或 assembly 可绑定 fixed_K/i 为待辨识正温度，并添加该测温值
+及其不确定度。瞬态 assembly 可绑定控温时程 fixed_K/i/j，j 大于零，初值
+保持不变。同一等温面顶点共享一个参数，每个测温读数只计一次，共同标定
+偏差用 shared。缺少独立读数的自由边界可能让材料参数失去可辨识性。
+
+在上一节截面算例中同时拟合中面上下和面上三层的温度，假设独立误差
+20 mK，标定误差 100 mK。共同零点在温差中抵消，仍会影响中心温度项。
+表内除层数外单位均为 W/(m K)，解析求导复核了局部协方差。独立仿射
+留出保持精确控温。减小传感器间距可降低本例插值偏差，也会放大测温
+误差。合成无加噪，若相对温差的误差较大，须另查非线性。
