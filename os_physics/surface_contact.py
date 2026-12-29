@@ -47,7 +47,8 @@ def _interfaces(x, cells, patches, coupled, frame):
 
 
     def patch(index, faces, kn_Pa_m, kt_Pa_m, mu, other=None, gap_m=0., preload_Pa=0.,
-              bath_K=None, background_W_m2K=0., slope_W_KN=0., nonmatching=False):
+              bath_K=None, background_W_m2K=0., slope_W_KN=0., nonmatching=False,
+              overlap_m2=None):
         params = _array([kn_Pa_m, kt_Pa_m, mu, gap_m, preload_Pa, background_W_m2K,
                          slope_W_KN], (7,), "patch properties")
         if not faces or min(params[:2]) <= 0 or min(params[2:]) < 0:
@@ -60,6 +61,8 @@ def _interfaces(x, cells, patches, coupled, frame):
             raise ValueError("positive bath_K only for rigid thermal supports")
         if any(params[-2:]) and (not coupled or (other is None and bath_K is None)):
             raise ValueError("conductance needs thermal model and other or bath_K")
+        if overlap_m2 is not None and not nonmatching:
+            raise ValueError("overlap_m2 requires nonmatching faces")
         if nonmatching:
             normal = exterior(faces[0])[1]
             for face in faces[1:] + other:
@@ -67,7 +70,7 @@ def _interfaces(x, cells, patches, coupled, frame):
             # Unit h returns the geometric weights. Use the same jump for
             # displacement and temperature, and its transpose for loads.
             jump, weights, summary = assembly._interfaces(
-                x, cells, frame, [dict(a=faces, b=other, h_W_m2K=1.)])[0]
+                x, cells, frame, [dict(a=faces, b=other, h_W_m2K=1., overlap_m2=overlap_m2)])[0]
             first = np.unique(faces)
             positions = jump[:, first] @ x[first]
             overlap_reports[str(index)] = summary
@@ -148,6 +151,22 @@ def _resultants(patches, index, positions, normals, area, nodal, signed):
             normal_moment_error_Nm=(np.cross(positions[region], normal_load).sum(axis=0)-moment).tolist()))
         start = stop
     return summaries
+
+
+def _transfer(x, jump, forces, report):
+    """Check the actual transpose loads on both sides in reference coordinates."""
+    result = {}
+    balance = np.zeros(3)
+    couple = np.zeros(3)
+    for side in ("a", "b"):
+        nodes = report[side]["nodes"]
+        loads = jump[:, nodes].T @ forces
+        force = loads.sum(axis=0)
+        moment = np.cross(x[nodes], loads).sum(axis=0)
+        result[side] = dict(loads_N=loads.tolist(), force_N=force.tolist(), moment_Nm=moment.tolist())
+        balance += force
+        couple += moment
+    return dict(**result, balance_N=balance.tolist(), balance_Nm=couple.tolist())
 
 
 def _law(relative, anchors, normals, params):
@@ -467,6 +486,9 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
         increments = np.bincount(index, weights=work)
         cumulative += increments
         for i, total in enumerate(totals):
+            if str(i) in reports:
+                select = index == i
+                total["transfer"] = _transfer(x, G[select], nodal[select], reports[str(i)])
             total.update(shear_elastic_J=float(elastic[index == i].sum()),
                          slip_work_J=float(increments[i]), cumulative_slip_work_J=float(cumulative[i]))
         history.append(dict(slip_m=slip.tolist(), slip_work_J=work.tolist(), structure=fields,

@@ -56,7 +56,7 @@ reproduce a rank drop from two to one in either study.
 ## Data contract and limits / 数据约定与限制
 
 Save the case with results. Record provenance and the uncertainty basis in
-`source`. Assign positive starting values by name in `initial`. Each experiment
+`source`. Assign positive starting values (signed for rotation vectors) by name in `initial`. Each experiment
 needs a unique `name`, a complete `model`, boolean `holdout`, and `bindings`
 from model paths to parameter names. They override model values. Bind constant
 thermal `links/i/2` (W/K), `mass_damping_per_s` or `stiffness_damping_s`.
@@ -69,7 +69,7 @@ component, base frame and phase convention before fitting.
 
 Training minimizes squared errors whitened by the known noise covariance. Singular
 values of the centered finite-difference Jacobian of standardized residuals
-in log parameter ratios must exceed max(rank_atol, rank_rtol × largest) to
+in log parameter ratios (radians for rotation vectors) must exceed max(rank_atol, rank_rtol × largest) to
 count. Inspect these values and vary starting points. Full rank is local.
 Covariance uses inverse linearized information transformed to physical units
 in `parameters` order. Each holdout uses its own gradient to propagate that
@@ -81,13 +81,13 @@ uncertainties are omitted. This approximation assumes known Gaussian
 measurement errors independent across runs unless shared terms are supplied and excludes model bias, unknown forcing,
 discretization error and nonlinear uncertainty.
 
-请将原始输入与输出共同保存。source 记录来源及误差依据。initial 按名称给正初值。
+请将原始输入与输出共同保存。source 记录来源及误差依据。initial 按名称给正初值，旋转向量允许零和负值。
 每个试验给唯一名称、完整模型、布尔 holdout 和路径到参数名的 bindings，覆盖模型中
 相应数值。可绑定恒定热导、瑞利系数或下文的装配参数。观测值与正标准差共用 SI 单位，路径按斜线
 分隔，从零编号。可选温度、相对位移或绝对加速度，含谐响应实虚部。先核对采样
 网格、节点、分量、基座坐标与相位约定。
 
-训练按观测协方差白化残差，对数参数比的标准化残差用中心差分求导。奇异值须大于
+训练按观测协方差白化残差，对数参数比（旋转向量用弧度）的标准化残差用中心差分求导。奇异值须大于
 绝对阈值与相对阈值乘最大奇异值二者中的较大者。满秩仅代表局部可辨识。
 逆信息矩阵映回物理单位，按输出参数顺序排列。留出预测按梯度传播参数协方差，
 再加观测方差，用总标准差归一化预测减观测的差值。多项预测可共享参数误差。
@@ -517,3 +517,43 @@ assembly 的参考导热率可绑定 conductivity_W_mK/i/principal_W_mK/j，固�
 轴向功率时秩为二，面内仅和可辨，不给各项标准差。x 工况再读 y 向
 −0.4 W 后满秩，同时施加 x 与 y 梯度的留出工况预报 x 向 −1 W。
 假定独立 2 mW 标准差，未实测，未计入主轴和施加梯度偏差。
+
+## Orientation uncertainty · 主轴方向不确定性
+
+```sh
+python benchmarks/tensor_axes.py
+python benchmarks/tensor_axes.py --emit joint | os-physics --analysis identify - --fields rank,estimates,std
+```
+
+Add optional `rotvec_rad` to a principal conductivity. The vector in the
+structure frame actively rotates all three nominal axis rows by the
+right-hand rule, with angle equal to its norm. This is one axis-angle
+rotation. A separate temperature slope stays in the structure frame.
+Bind `conductivity_W_mK/i/rotvec_rad/j` to fit a signed component. Check
+the nominal frame across runs. `fit_coordinates` reports additive radians
+and log ratios for the remaining positive parameters. In these coordinates
+the null diagnostics use `unresolved_mixed_*` and depend on that scaling.
+Vary the initial guess near the expected orientation. Axis permutations,
+periodicity and repeated principal values preclude global uniqueness.
+
+With the preceding synthetic cube at 40° instead of nominal 45°, fitting
+the same x and z drives with fixed axes matches training powers yet misses
+the diagonal drive's y power by −138.92 mW. Free yaw alone leaves rank
+3 of 4. Add y power for a y gradient to recover (10,2,4) W/(m K) and
+−5° yaw correction at rank 4. Independent assumed 2 mW errors give local
+yaw standard deviation 1.794 mrad and diagonal y prediction −0.924464 W
+with 3.464 mW combined standard deviation. Exact synthetic inputs, no
+mesh, gradient or model bias included.
+
+在主导热率中可给 rotvec_rad，按结构坐标系中的右手旋转向量主动旋转三行
+标称主轴，模为转角。独立温变斜率仍按结构坐标。绑定
+conductivity_W_mK/i/rotvec_rad/j 可辨识带符号分量，跨工况核对基准。
+fit_coordinates 列出角度增量（弧度）和正参数的对数比，未辨识投影与梯度
+用 unresolved_mixed_*，依赖该尺度。请在预期方向附近改变初值，轴置换、
+周期性和主值重合会影响唯一性。
+
+上述合成立方体实际为 40°，沿用 45° 拟合 x、z 工况虽无训练残差，斜向驱动
+的 y 功率误差达 −138.92 mW。放开绕 z 偏角后四参数仅秩三，加 y 梯度的 y
+功率才满秩，恢复 (10,2,4) 和 −5°。假定各读数独立标准差 2 mW，偏角局部
+标准差 1.794 mrad，斜向留出 y 功率 −0.924464 W，合成标准差 3.464 mW。
+未实测，未计网格、梯度和模型偏差。
