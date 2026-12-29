@@ -23,3 +23,27 @@ class Exchange(TestCase):
             bad = dict(self.beam, result=dict(self.beam["result"], **{key:value}))
             with self.assertRaises(ValueError):
                 with_beam(self.case,bad)
+
+    def test_balanced_but_wrong_band_or_location(self):
+        rows = self.case["absorption"]
+        rays = [dict(point_m=x, power_W=1, band=name)
+                for x, name in zip(rows["points_m"], ("a","b"))]
+        self.beam["input"]["rays"] = rays
+        self.beam["result"]["bands"] = {
+            r["band"]: dict(incident_W=1, absorbed_W=w, reflected_W=0, transmitted_W=1-w,
+                            uncovered_W=0) for r,w in zip(rays, rows["power_W"])}
+        out = with_beam(self.case, self.beam)
+        self.assertEqual(out["metadata"]["optical_audit"]["max_position_error_m"], 0.)
+        rays[0]["band"], rays[1]["band"] = "b", "a"
+        with self.assertRaisesRegex(ValueError, "absorbed watts"):
+            with_beam(self.case, self.beam)
+        rays[0]["point_m"] = [.001,0,0]
+        with self.assertRaisesRegex(ValueError, "locations"):
+            with_beam(self.case, self.beam)
+
+    def test_legacy_scope_and_vector_shape(self):
+        out = with_beam(self.case, self.beam)
+        self.assertEqual(out["metadata"]["optical_audit"]["scope"], "aggregate")
+        self.beam["result"]["heat"]["power_W"] = [[.25], [.75]]
+        with self.assertRaisesRegex(ValueError, "point powers"):
+            with_beam(self.case, self.beam)

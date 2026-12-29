@@ -93,3 +93,19 @@ winding and illumination. No ray tracing, visibility or polarization transport.
 输入已积分瓦数。加热与读温采用相同法向筛选。两面合计吸收 0.434410670 W，
 均为合成对照。光线交点、法向和照明保持固定，未模拟遮挡或偏振传输。
 仅适用于平行面的原 thermo 探针不可直接用于此结果。
+
+### Ray audit · 逐光线核对
+
+With input rays, `metadata/optical_audit` reports scope rays, count and
+maximum point error in metres. The adapter checks heat points in input
+order, bounds each integrated absorption by incident watts and independently
+sums incident and absorbed watts per band. A single-band callback can omit
+ray labels. These checks detect swapped bands even if total power and
+centroid agree. An older calculation without input rays returns scope
+aggregate and cannot establish those correspondences. For multiple rays
+in one band, these checks alone cannot establish the optical response of
+each ray. Retain the optical model and recompute as needed.
+
+有入射光线时，按顺序比对热源位置、逐点吸收上界及各波段入射和吸收合计，
+在 metadata/optical_audit 报告数量和最大位置误差。旧输入缺光线则标为
+aggregate，仅能核对汇总信息。同波段多条光线的逐点光学响应仍须独立复算。
