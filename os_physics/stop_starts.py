@@ -7,7 +7,7 @@ import numpy as np
 from . import solve
 
 
-def compare(model, initial_Pa, restart=None, halvings=None, watch_node=None):
+def compare(model, initial_Pa, restart=None, halvings=None, watch_node=None, limits=None):
     """Change only the initial iteration guess, never the initial temperature."""
     case = deepcopy(model)
     if not isinstance(case, dict) or case.get("kind") not in ("parts", "assembly"):
@@ -20,6 +20,14 @@ def compare(model, initial_Pa, restart=None, halvings=None, watch_node=None):
             or any(type(p) not in (float, int) or not 0 <= p < np.inf for p in initial_Pa)
             or len(set(initial_Pa)) != len(initial_Pa)):
         raise ValueError("supply at least two distinct nonnegative initial pressures")
+    if limits is not None:
+        allowed = {"temperature_K", "compression_N", "heat_J"}
+        if watch_node is not None:
+            allowed.update(("pressure_Pa", "event_s"))
+        if (halvings is None or not isinstance(limits, dict) or not limits
+                or set(limits)-allowed or any(type(v) not in (int, float) or not 0 <= v < np.inf
+                                             for v in limits.values())):
+            raise ValueError("use nonnegative refinement limits with halvings and watch_node for events")
     if watch_node is not None:
         if halvings is None or not assembly or type(watch_node) is not int:
             raise ValueError("watch_node requires an assembly, integer node and halvings")
@@ -35,7 +43,7 @@ def compare(model, initial_Pa, restart=None, halvings=None, watch_node=None):
         if set(restart) != {"depth", "spread_K", "spread_N"}:
             raise ValueError("restart requires depth, spread_K and spread_N")
         if halvings is not None:
-            return _refine(case, initial_Pa, restart, halvings, watch_node)
+            return _refine(case, initial_Pa, restart, halvings, watch_node, limits)
         return _restart(case, initial_Pa, **restart)
     if halvings is not None:
         raise ValueError("halvings requires restart settings")
@@ -166,7 +174,26 @@ def _event_change(a, b):
     return dict(status="paired", shifts_s=[v["linear_s"]-u["linear_s"] for u, v in zip(x, y)])
 
 
-def _refine(case, seeds, settings, halvings, watch):
+def _check_changes(delta, limits):
+    if not delta["complete"]:
+        return ["incomplete"]
+    if not delta["fully_halved"]:
+        return ["partial_refinement"]
+    reasons = []
+    if "events" in delta:
+        events = delta["events"]
+        if events["status"] == "different_sequence":
+            reasons.append("different_sequence")
+        elif "event_s" in limits:
+            if events["status"] != "paired":
+                reasons.append("no_paired_event")
+            elif max(map(abs, events["shifts_s"])) > limits["event_s"]:
+                reasons.append("event_s")
+    reasons.extend(k for k, v in limits.items() if k != "event_s" and delta[k]["absolute"] > v)
+    return reasons
+
+
+def _refine(case, seeds, settings, halvings, watch, limits):
     """Compare accepted endpoints without interpolating across a switch."""
     if type(halvings) is not int or halvings < 1:
         raise ValueError("positive integer halvings required")
@@ -182,20 +209,31 @@ def _refine(case, seeds, settings, halvings, watch):
             delta = dict(complete=run["complete"] and levels[-2]["complete"],
                          same_partition=current.keys() == previous.keys(),
                          common_samples=len(current.keys() & previous.keys()))
+            # Retry bisections can already have consumed the next base grid.
+            delta["fully_halved"] = bool(delta["complete"] and previous.keys() <= current.keys()
+                and all(a < a+(b-a)/2 < b and a+(b-a)/2 in current
+                        for a, b in (r["span_s"] for r in previous.values())))
             if watch is not None:
                 delta["events"] = _event_change(levels[-2], run)
             changes.append(delta)
             for t in sorted(current.keys() & previous.keys()):
                 a, b = previous[t], current[t]
                 diff = abs(np.subtract(b["temperature_K"], a["temperature_K"]))
-                force = lambda r: r["trials"][0]["compression_N"][0]
-                for name, value in (("temperature_K", float(diff.max())),
-                                    ("compression_N", abs(force(b)-force(a))),
-                                    ("heat_J", abs(b["cumulative_heat_J"]-a["cumulative_heat_J"]))):
+                x, y = a["trials"][0], b["trials"][0]
+                values = dict(temperature_K=float(diff.max()),
+                              compression_N=abs(x["compression_N"][0]-y["compression_N"][0]),
+                              heat_J=abs(b["cumulative_heat_J"]-a["cumulative_heat_J"]))
+                if watch is not None:
+                    values["pressure_Pa"] = abs(x["pressure_Pa"]-y["pressure_Pa"])
+                for name, value in values.items():
                     if name not in delta or value > delta[name]["absolute"]:
                         delta[name] = dict(absolute=value, time_s=t)
                         if name == "temperature_K":
                             delta[name]["node"] = int(diff.argmax())
+            if limits is not None:
+                delta["unmet"] = _check_changes(delta, limits)
+                if not delta["unmet"]:
+                    break
         previous = current
         if level < halvings:
             times = np.asarray(case["times_s"], float)
@@ -206,4 +244,7 @@ def _refine(case, seeds, settings, halvings, watch):
             spec = case["stop_feedback"]
             if np.ndim(spec["bath_K"]):
                 spec["bath_K"] = np.repeat(spec["bath_K"], 2).tolist()
-    return dict(levels=levels, changes=changes)
+    result = dict(levels=levels, changes=changes)
+    if limits is not None:
+        result.update(limits=limits, within_changes=not changes[-1]["unmet"])
+    return result
