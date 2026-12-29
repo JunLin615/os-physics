@@ -38,3 +38,49 @@ def strip(temperature, links, length, width, depth, k, *, E_Pa, rho_kg_m3,
                 gradient_K_m=gradient.tolist(), corrected_sections=corrected,
                 cold_face_K=(temperature-depth*cold/2).tolist(),
                 hot_face_K=(temperature+depth*hot/2).tolist())
+
+
+def tip_reference(ref, strip_data, length, width, depth, k, spec):
+    """Continuum flexibility check for a clamped root with tip restraints."""
+    result = strip_data["solution"]
+    last = len(result["displacement_m_rad"])-1
+    root, tip = set(), set()
+    spring = np.zeros(3)
+    load = np.zeros(3)
+    for name, anchor in spec["anchors"].items():
+        node = result["anchors"][name]["node"]
+        if node == 0:
+            root.update(anchor.get("fixed_axes", []))
+        elif node == last:
+            tip.update(anchor.get("fixed_axes", []))
+            spring += anchor.get("spring", [0.]*3)
+            load += anchor.get("load_N_Nm", [0.]*3)
+        else:
+            return dict(status="unsupported_interior_anchor")
+    if len(root) != 3:
+        return dict(status="unsupported_root")
+    alpha = spec["alpha_per_K"]
+    extension = (ref["wall_average_K"]-spec["reference_K"])*length*alpha
+    angle = -alpha*ref["exchanged_W"]/(width*k)
+    vertical = -alpha*length*ref["tip_weighted_power_W"]/(width*k)
+    free = np.array([extension, vertical, angle])
+    axial = spec["E_Pa"]*width*depth
+    bending = axial*depth**2/12
+    compliance = np.array([[length/axial, 0., 0.],
+                           [0., length**3/(3*bending), length**2/(2*bending)],
+                           [0., length**2/(2*bending), length/bending]])
+    # Solve for tip forces. Restrained DOFs require zero motion, while
+    # released ones require the applied load minus spring action.
+    fixed = sorted(tip)
+    matrix = np.eye(3)+spring[:,None]*compliance
+    rhs = load-spring*free
+    matrix[fixed] = compliance[fixed]
+    rhs[fixed] = -free[fixed]
+    force = np.linalg.solve(matrix,rhs)
+    displacement = free+compliance@force
+    reaction = force-load+spring*displacement
+    return dict(status="supported", free_m_rad=free.tolist(),
+                displacement_m_rad=displacement.tolist(), spring_N_Nm=(-spring*displacement).tolist(),
+                reaction_N_Nm=reaction.tolist(),
+                error_m_rad=(result["displacement_m_rad"][-1]-displacement).tolist(),
+                reaction_error_N_Nm=(result["reaction_N_Nm"][-1]-reaction).tolist())

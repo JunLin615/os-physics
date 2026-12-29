@@ -45,7 +45,13 @@ def _continuous(hot_g, cold_g, axial_g, hot_rate, cold_rate, hot_in, cold_in, di
         released = hot_rate*delta*(1-bvp.y[0,-1])
         midpoints = (np.arange(len(temperatures))+.5)/len(temperatures)
         wall = cold_in+delta*bvp.sol(midpoints)[2]
+        # First moment about the tip via integration by parts of the
+        # stream equations. The weight is 1-x/L on both face powers.
+        hot_mean, cold_mean, wall_mean, _ = bvp.sol.integrate(0,1)
+        lever = .5*delta*(hot_rate*(1-hot_mean)+direction*cold_rate*(cold_mean-bvp.y[1,0]))
         report.update(exchanged_W=float(absorbed), imbalance_W=float(released-absorbed),
+                      wall_average_K=float(cold_in+delta*wall_mean),
+                      tip_weighted_power_W=float(lever),
                       wall_midplane_K=wall.tolist(),
                       max_abs_wall_error_K=float(np.max(abs(temperatures-wall))))
     return report
@@ -124,4 +130,8 @@ def solve(*, source, cells, arrangement, length_m, width_m, thickness_m, wall_k_
         from ._wall_strip import strip
         result["strip"] = strip(result["wall_midplane_K"], solution["link_W"], length_m,
                                 width_m, thickness_m, wall_k_W_mK, **wall_strip)
+        if axial_reference_tolerance is not None and ref["status"] == "converged":
+            from ._wall_strip import tip_reference
+            ref["tip"] = tip_reference(ref, result["strip"], length_m, width_m, thickness_m,
+                                       wall_k_W_mK, wall_strip)
     return result

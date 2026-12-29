@@ -44,3 +44,27 @@ class Strip(unittest.TestCase):
             section = np.asarray(data["corrected_sections"][i]["normal_Pa"])[0]
             original = np.asarray(data["solution"]["sections"][i]["normal_Pa"])[0]
             self.assertAlmostEqual((section@[1,2,1])/4,original.mean(),places=6)
+
+    def test_symmetric_angle(self):
+        del self.strip["anchors"]["end"]
+        self.case["cold_capacity_W_K"] = self.case["hot_capacity_W_K"]
+        tip = run(self.case,"exchanger")["axial_reference"]["tip"]
+        u,y,theta = tip["free_m_rad"]
+        self.assertAlmostEqual(y,.15*theta)
+        self.assertAlmostEqual(u,16e-6*.3*10)
+
+    def test_reference_spring(self):
+        result = run(self.case,"exchanger")["axial_reference"]["tip"]
+        free = result["free_m_rad"]
+        self.assertAlmostEqual(result["displacement_m_rad"][1],
+                               free[1]/(1+500*.3**3/(3*190e9*.012*.003**3/12)))
+        self.assertAlmostEqual(result["spring_N_Nm"][1],-500*result["displacement_m_rad"][1])
+
+    def test_interior_and_restrained_tip(self):
+        self.strip["anchors"]["end"]["fixed_axes"] = [0,1,2]
+        ref = run(self.case,"exchanger")["axial_reference"]["tip"]
+        np.testing.assert_allclose(ref["displacement_m_rad"],0.,atol=1e-14)
+        self.assertAlmostEqual(ref["reaction_N_Nm"][0],-190e9*.012*.003/.3*ref["free_m_rad"][0])
+        self.strip["anchors"]["end"]["point_m"] = [.15,0]
+        tip = run(self.case,"exchanger")["axial_reference"]["tip"]
+        self.assertEqual(tip["status"],"unsupported_interior_anchor")
