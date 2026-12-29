@@ -357,3 +357,33 @@ stress-free energy offset. Damping is not returned to the thermal model.
 按时刻给出。功、阻尼耗散与残差按区间给出。上式从模态方程积分得到，
 另以临界阻尼斜坡解析速度独立核查。大预载下微小能量差可能受舍入影响。
 未包括温变无应力能量偏置，耗散未回传热网，不能与热账直接相加。
+
+### Dynamic strip stresses / 动态壁条应力
+
+```sh
+python benchmarks/strip_inertia.py --emit 64 | os-physics --analysis exchanger - --fields startup/inertia/fibres/minimum,startup/inertia/fibres/maximum
+```
+
+At each thermal sample, evaluate the dynamic minus static axial strain
+and the curvature of the cubic transverse displacement correction.
+Add E(Δu′ − y Δv″) to the static stress including the non-linear
+temperature-profile correction. Rayleigh damping forces do not enter
+this elastic constitutive relation. The stress is linear along each
+member at fixed y and piecewise linear through the thickness at each
+end. Check both ends at every slope break and face, retaining the two
+different element values possible at shared nodes.
+
+fibres gives tensile-positive extrema per sample and their overall
+locations. cell and end are zero based, x_m and y_m are global strip
+coordinates in metres. The synthetic 80 ms example remains compressive.
+The minimum is −450.210 kPa at the hot root face at 80 ms versus
+−450.854 kPa quasi-statically. The maximum is −42.961 kPa. Peak values
+are limited to the sampled times and the beam approximation. No local
+clamp stress concentration or fluid pressure stress is included.
+
+在静态修正纤维应力基础上，按动静位移差求轴向应变和三次挠度曲率修正。
+瑞利阻尼力不计入弹性应力。逐单元两端检查两表面与各层心，共享节点保留
+两侧单元差异。fibres 输出按时刻的拉正应力极值及总体极值位置，cell 与 end
+从零编号，坐标为壁条全局米制。示例 80 ms 内均为压应力，热侧根部最小值
+−450.210 kPa，准静态 −450.854 kPa。只覆盖采样时刻，未计夹持应力集中和
+流体压力。
