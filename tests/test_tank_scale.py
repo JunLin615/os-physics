@@ -1,0 +1,82 @@
+import unittest
+
+import numpy as np
+
+from benchmarks.tank_scale import case, observations
+from os_physics._fluid import Fluid
+from os_physics._tank_wall import _history
+from os_physics.tank_scale import solve
+
+
+class TankScale(unittest.TestCase):
+    def test_four_anchor_combinations(self):
+        for heated in (True,False):
+            for weighed in (True,False):
+                with self.subTest(heated=heated,weighed=weighed):
+                    data = case(heated,weighed)
+                    result = solve(**data)
+                    self.assertEqual(result["status"],"fitted")
+                    self.assertEqual(result["rank"],6+heated)
+                    self.assertEqual(result["heat_resolved"],heated)
+                    self.assertEqual(result["flow_resolved"],weighed)
+                    self.assertLess(result["chi_square"],1e-12)
+                    self.assertAlmostEqual(result["parameters"]["drift_gain"],1.04)
+                    self.assertEqual("rates_kg_s" in result,weighed)
+                    self.assertEqual("cp_scale_k" in result,heated and weighed)
+                    rates = np.array(data["rates_kg_s"])*1.02*1.04**np.array(data["drift_shape"])
+                    if weighed:
+                        np.testing.assert_allclose(result["rates_kg_s"],rates)
+                        self.assertGreater(min(result["gain_std"]),0.)
+                        if heated:
+                            self.assertAlmostEqual(result["cp_scale_k"],1.03)
+                    hold = result["holdout"]
+                    self.assertEqual("heat" in hold,heated)
+                    heat = hold["heat" if heated else "heat_over_fk"]
+                    rows = observations(rates,296.,data["holdout"]["heater_W"])
+                    np.testing.assert_allclose(hold["fluid_K"],rows[1:,0],atol=1e-8,rtol=0.)
+                    factor = 1 if heated else 1.02*1.03
+                    for j,key in enumerate(("exported_J","bath_loss_J"),3):
+                        np.testing.assert_allclose(np.array(heat[key])*factor,
+                                                   np.diff(rows[:,j]),rtol=0.,atol=1e-8)
+                    np.testing.assert_allclose(heat["imbalance_J"],0.,atol=1e-9)
+
+    def test_tangents(self):
+        data = case()
+        t = np.array([0.,.2,.8,2.,3.])
+        streams = [(t,np.array(r[:len(t)])) for r in data["rates_kg_s"]]
+        table = Fluid(**data["fluid"])
+        x = np.log([.008,6.,2.,.4,.04,1.04,1.0506])
+
+        def evaluate(point):
+            ledger = dict(samples=t)
+            _,y,j,_ = _history(t,streams,table.enthalpy([300.,320.]),table,310.,
+                               np.array([1.,1.,0.,0.]),point,audit=ledger,
+                               bath=dict(temperature_K=296.,conductance_W_K=.04),
+                               drift=np.linspace(-1,1,len(t)),heater=np.array([8.,8.,0.,2.]))
+            return y,j,ledger
+
+        _,jac,audit = evaluate(x)
+        for j in (5,6):
+            step = np.eye(7)[j]*1e-4
+            y1,_,high = evaluate(x+step)
+            y0,_,low = evaluate(x-step)
+            np.testing.assert_allclose(jac[:,:,j],(y1-y0)/2e-4,atol=1e-7)
+            for heat,key in (("exported_J","gradient"),("bath_loss_J","bath_gradient")):
+                np.testing.assert_allclose((high[heat]-low[heat])/2e-4,audit[key][:,j],atol=1e-7)
+
+    def test_unresolved_and_bad_excitation(self):
+        data = case()
+        result = solve(**dict(data,drift_shape=[1.]*17))
+        self.assertLess(result["rank"],7)
+        self.assertEqual(result["status"],"unresolved")
+        self.assertNotIn("holdout",result)
+        with self.assertRaisesRegex(ValueError,"drift_shape"):
+            solve(**dict(data,drift_shape=[1e6]*17))
+        for power in ([-1]*16,[1000]*16,[1],[float("nan")]*16):
+            data["training"][0]["heater_W"] = power
+            with self.assertRaisesRegex(ValueError,"heater|inhomogeneous"):
+                solve(**data)
+        for run in data["training"]:
+            run.pop("heater_W")
+        with self.assertRaisesRegex(ValueError,"heated holdout"):
+            solve(**data)
