@@ -311,3 +311,27 @@ sampling. Each threshold applies only to the stated example.
 | Can a reset hide drift? / 校零会掩盖漂移吗？ | [Clock checks · 对时](docs/probe_coverage.md#drift-between-clock-checks--对时之间的漂移) · `python -m benchmarks.probe_clock \| os-physics --analysis probe_events -` |
 
 [Record optical requests and replay offline · 记录光学请求并离线复算](docs/photonics.md#save-the-exchange--保存跨仓输入输出)
+
+## Compare assumptions at fixed inputs / 固定输入比较假设
+
+Use the installed CLI and run the benchmarks from the checkout with
+`OPENBLAS_NUM_THREADS=1`. Both gauges have ±1 ms trigger tolerance.
+Independent offsets allow a difference of 41.67–83.07 microstrain.
+Sharing a clock narrows it to 62.363–62.381 microstrain. These ranges
+describe sampled synthetic histories, excluding modal and mesh error.
+
+安装后从检出目录运行，设 `OPENBLAS_NUM_THREADS=1`。两表触发公差均为
+±1 毫秒，独立偏移时差值可达 41.67 至 83.07 微应变，共用时钟时仅为
+62.363 至 62.381 微应变。均为合成采样历程，未计模态与网格误差。
+
+```sh
+python -m benchmarks.base_band --emit 3 --offset-s .001 | os-physics --analysis base_gauges - --fields pairs/diagonal/sampled
+```
+
+| Question / 问题 | Reproduce / 复算 |
+|---|---|
+| How much does omitting a mode change the reading? / 截断模态影响多大？ | [Unequal bandwidth · 异带宽](docs/patch_motion.md) · `python -m benchmarks.base_band` |
+| Does restoring heat feedback settle the tilt? / 恢复热反馈能确定倾角吗？ | [Pressure and cooling · 压力与冷却](docs/fixture_transfer.md) · `python -m benchmarks.fixture_feedback --mechanical-layers 2` |
+| Does a warm contact state persist? / 暖接触状态能延续吗？ | [Transferred temperature · 温场传递](docs/shoe_tree.md) · `python -m benchmarks.shoe_face_mesh` |
+| Can resetting both meters hide a change? / 双表校零会掩盖变化吗？ | [Reset schedules · 校零时序](docs/tank_law.md) · `python -m benchmarks.tank_windows --runs 2 --indices 0 --total-delay-s .8 --wall-delay-s .15 --total-resets 1 5 6 --wall-resets 1 5 6 --jump-w .01` |
+| Does the film phase agree with internal reflections? / 膜层相位符合多次内反射公式吗？ | [Record a probe · 记录探针](docs/photonics.md) · `python -m benchmarks.feedback_phase ../gauge.json` |

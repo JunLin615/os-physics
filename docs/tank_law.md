@@ -300,3 +300,13 @@ giving 0.807692 and 0.178088 s, each exceeding its own clock allowance.
 1−0.17/A 秒分别为 0.795673、0.126719 秒。第 0 段提前、第 5 段推迟可
 实现该下界，总空档未超 2 秒。无校零时改用 0.16 W，最小移时分别增至
 0.807692、0.178088 秒，均超出对应上限。
+
+For a complete finite comparison omit `--indices 0` above. Run once with
+both reset lists, once without each list in turn and once without either.
+At revision 78b7031 the four 280-case runs returned 1, 0, 0 and 0 possible
+misses, with no unresolved records. Only record 0 passed with both lists.
+The counts describe an enumerated set, without probability weights.
+
+去掉上方的 `--indices 0`，分别保留两表、仅总表、仅壁面表或均不保留校零
+列表。固定 78b7031，每组 280 例，依次可漏检 1、0、0、0 例，无未解。
+双表校零仅记录 0 可漏检。枚举集合未赋概率权重。
