@@ -103,22 +103,26 @@ class Fixture:
         self.B = _tensor(a, b)
         self.w = np.kron(wx, wy)
 
-    def solve(self, gap_nm=17.23, bath_K=299.02, top_K=300.1, slope=.4, *, start_nm=None, tangent=False):
+    def solve(self, gap_nm=17.23, bath_K=299.02, top_K=300.1, slope=.4, *, start_nm=None, tangent=False, curve_order=None):
         if not (0 <= gap_nm < np.inf and 0 < bath_K < np.inf and 0 < top_K < np.inf
                 and 0 <= slope < np.inf):
             raise ValueError("finite gap and slope >= 0 and positive finite temperatures required")
         if start_nm is not None and (type(start_nm) not in (float, int) or not np.isfinite(start_nm)):
             raise ValueError("use finite signed initial displacement in nm")
         drive = np.array([top_K-300., top_K-bath_K])
-        B = self.B
+        B, weights = self.B, self.w
+        if curve_order is not None:
+            if type(curve_order) is not int or curve_order < 4 or tangent:
+                raise ValueError("curve integration requires order >= 4 and no tangent")
+            from .fixture_curves import rule
         size = B.shape[1]
 
         def evaluate(z_nm):
             # Positive upward displacement opens the stop. For fixed pressure
             # solve the extra Robin heat load q = M(p)(T0 - Tb + Rq).
             pressure = 1e3*np.maximum(-gap_nm-B @ z_nm, 0.)
-            load = B.T @ (self.w*pressure)
-            M = (B.T @ sp.diags(self.w*slope*pressure) @ B).toarray()
+            load = B.T @ (weights*pressure)
+            M = (B.T @ sp.diags(weights*slope*pressure) @ B).toarray()
             q = np.linalg.solve(np.eye(size)-M @ self.temp[:, 2:],
                                 M @ (self.temp[:, :2] @ drive+(300.-bath_K)))
             return np.r_[drive, q, load]
@@ -132,6 +136,17 @@ class Fixture:
         error = np.max(np.abs(residual(result.x)))
         if not np.isfinite(error) or error > 1e-7:
             raise ArithmeticError(f"unresolved shoe displacement mismatch {error:g} nm")
+        if curve_order is not None:
+            # Freeze slices during each inner solve. Check the residual
+            # again with a fresh partition before accepting a solution.
+            for _ in range(10):
+                B, weights = rule(-gap_nm-result.x, self.settings["plane"], curve_order)
+                error = np.max(np.abs(residual(result.x)))
+                if np.isfinite(error) and error <= 1e-8:
+                    break
+                result = root(residual, result.x, tol=1e-11)
+            else:
+                raise ArithmeticError(f"unresolved cut mismatch {error:g} nm")
         v = evaluate(result.x)
         thermal = v[:-size]
         temperature = self.temp @ thermal+300.
@@ -162,7 +177,7 @@ class Fixture:
         return dict(**self.settings, **extra, gap_nm=gap_nm, bath_K=bath_K, top_K=top_K,
                     slope_W_m2K_Pa=slope, mismatch_nm=error, tilt_rad=self.tilt @ v,
                     compression_N=compression, net_N=self.pad_force @ v+compression,
-                    shoe_W=2500.*(self.w @ (B @ temperature-bath_K))+sum(thermal[2:]),
+                    shoe_W=2500.*(self.w @ (self.B @ temperature-bath_K))+sum(thermal[2:]),
                     total_W=total, balance_W=self.inflow @ thermal-total)
 
 
