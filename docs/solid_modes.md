@@ -1176,3 +1176,51 @@ This comparison places no bound on omitted modes or finer meshes.
 0.000000118 nrad。网格变化仍为 −0.22801、+0.14235、+0.64252 和
 +0.07824 nrad。此次增阶无法解释较大网格差异，仍不能约束剩余模态
 或更细网格误差。
+
+### Directional refinement and time integration / 分方向细化与时间积分
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.registration_axes
+```
+
+Keep the synthetic moved holdout above and the same 24 modes plus two
+static directions in count. Form all eight Q2 meshes with 16 or 20 cells
+along x, 4 or 5 along y and 4 or 5 along z. Each single-axis change starts
+at the coarse corner. Mixed differences remove all lower-order effects,
+so the seven signed effects sum to the fully refined change. Each solve
+recomputes its basis and interpolates the same physical taps.
+
+保留上述合成移位留出、24 阶与两个静态方向。沿 x 取 16 或 20 格，沿 y
+和 z 各取 4 或 5 格，组成八套 Q2 网格。单向变化从最粗网格起算，混合差分
+扣除所有低阶项，七个带符号效应之和为全细化变化。每套网格重算基底，
+插值相同的物理采样点。
+
+On both diagonal endpoints, independently integrate the reduced structural
+equations by average-acceleration Newmark. Drive with the closed-form
+double integral of each finite sine, preserving the constant displacement
+after the pulse. In pulse periods, this is A(τ − sin(2πτ)/(2π))/(2π)
+with elapsed phase τ clipped to [0, 1] and scaled coordinates as above.
+Split at drive and gate edges, use at most 1/steps period per step and
+trapezoidal displacement integration for each exposure. This checks time
+propagation and averaging only. Projection, taps and spatial operators
+are shared. Neither test bounds the continuum error.
+
+在最粗和最细两套网格，用平均加速度 Newmark 法独立积分降阶结构方程。
+将有限正弦加速度解析积分两次，脉冲后保持位移。按上述缩放，位移为
+A(τ − sin(2πτ)/(2π))/(2π)，τ 为起振后周期数，截到 [0, 1]。
+在驱动及曝光端点分段，步长至多为周期的 1/steps，曝光位移用梯形求积。
+只独立核对时间传播和平均，投影、采样与空间算子共用。两项检验均未给出
+连续体误差界。
+
+For the +0.47 ms translation, the +0.64252 nrad change includes +0.35777
+from x alone, +0.21624 from y and +0.04655 from z. The xy interaction
+alone (+0.01972) exceeds the assumed 0.01 nrad reading standard deviation.
+Across both endpoint meshes and four readings the peak absolute time
+difference drops from 0.09314 to 0.00589 to 0.000369 nrad for 512, 2048
+and 8192 steps per period. A coarse integration could mask a grid effect.
+
++0.47 ms 平动变化 +0.64252 nrad 中，单独细化 x、y、z 分别贡献
++0.35777、+0.21624、+0.04655 nrad。仅 xy 交互项 +0.01972 nrad 已超过
+假设示值标准差 0.01 nrad。每周期 512、2048、8192 步时，两端网格四读数
+的时间差绝对值最大分别为 0.09314、0.00589、0.000369 nrad。粗时间积分
+可能掩盖网格效应。
