@@ -28,8 +28,11 @@ def comparison(n=2, bias=.001, mismatch=.1):
                    tet_minus_hex_ppm_nm=(base-h).tolist())
 
 
-def mechanics(temp, axial, transverse, order, mismatch):
-    """SI. Coupon-specific constants, zero Poisson ratio for both materials."""
+def mechanics(temp, axial, transverse, order, mismatch, materials=None, traction=None):
+    """SI. Optional end-face affine traction returns unloaded and loaded rows."""
+    if materials is None:
+        materials = dict(A=dict(E_Pa=1e9, nu=0, alpha_per_K=1e-5),
+                         B=dict(E_Pa=2e9, nu=0, alpha_per_K=2e-5))
     yz = np.linspace(0., .01, transverse+1)
     mesh = sk.MeshHex.init_tensor(np.linspace(0., .02, 2*axial+1), yz, yz)
     elem = sk.ElementVector(sk.ElementHex2())
@@ -40,35 +43,64 @@ def mechanics(temp, axial, transverse, order, mismatch):
 
     @sk.LinearForm
     def thermal(v, w):
-        return w.expansion*w.rise*div(v)
+        return w.stress*div(v)
 
     K, f = 0., 0.
-    for sign, E, alpha in [(-1, 1e9, 1e-5), (1, 2e9, 2e-5)]:
+    for sign, key in [(-1, "A"), (1, "B")]:
+        m = materials[key]
+        E, nu = m["E_Pa"], m["nu"]
+        mu = E/(2*(1+nu))
+        lam = 2*mu*nu/(1-2*nu)
         ids = mesh.elements_satisfying(lambda x: sign*(x[0]-.01) > 0)
         region = sk.Basis(mesh, elem, elements=ids, intorder=4)
-        K += sk.asm(linear_elasticity(0., E/2), region)
+        K += sk.asm(linear_elasticity(lam, mu), region)
         load = region if order == 4 else sk.Basis(mesh, elem, elements=ids, intorder=order)
         x = load.global_coordinates()
         rise = temp(x.reshape(3, -1)).reshape(x.shape[1:])
-        f += sk.asm(thermal, load, expansion=E*alpha, rise=rise)
+        strain = m.get("alpha_per_K", 0.)*rise
+        if "alpha_law" in m:
+            law = m["alpha_law"]
+            lo, hi = law["range_delta_K"]
+            if rise.min() < lo or rise.max() > hi:
+                raise ValueError("temperature outside alpha_law range")
+            strain += .5*law["slope_per_K2"]*rise**2
+        f += sk.asm(thermal, load, stress=(3*lam+2*mu)*strain)
         facets = mesh.facets_satisfying(
             lambda x: (x[0] < .01) & np.isclose(x[1], .005*(1+sign)), boundaries_only=True)
         patch = sk.FacetBasis(mesh, elem, facets=facets, intorder=4)
         np.testing.assert_allclose(patch.dx.sum(), 1e-4, rtol=1e-12)
         K += sk.asm(spring, patch, sign=sign)
-    u = sk.solve(K, f)
     ids = mesh.facets_satisfying(lambda x: np.isclose(x[0], .02), boundaries_only=True)
     face = sk.FacetBasis(mesh, elem, facets=ids, intorder=4)
     np.testing.assert_allclose(face.dx.sum(), 1e-4, rtol=1e-12)
+    if traction is None:
+        return aperture(face, sk.solve(K, f))
+    from scipy.sparse.linalg import splu
+
+    @sk.LinearForm
+    def surface(v, w):
+        r = w.x - np.array(traction["origin_m"])[:, None, None]
+        value = np.array(traction["value_Pa"])[:, None, None]
+        return dot(value + np.einsum("ij,jkl->ikl", traction["gradient_Pa_m"], r), v)
+
+    extra = sk.asm(surface, face)
+    factor = splu(K.tocsc())
+    return [aperture(face, factor.solve(load), both=True) for load in (f, f+extra)]
+
+
+def aperture(face, u, both=False):
     path = -2*face.interpolate(u)[0]
     y, z = face.global_coordinates()[1:]-.005
     # Orthogonal plane projection over the square, variance W²/12.
     weights = face.dx/1e-4
     piston = np.sum(weights*path)
     gy, gz = [12e4*np.sum(weights*path*s) for s in (y, z)]
-    np.testing.assert_allclose(gz, 0., atol=1e-13)
     residual = path-piston-gy*y-gz*z
-    return np.array([gy*1e6, np.sqrt(np.sum(weights*residual**2))*1e9])
+    rms = np.sqrt(np.sum(weights*residual**2))*1e9
+    if both:
+        return np.array([gy*1e6, gz*1e6, rms])
+    np.testing.assert_allclose(gz, 0., atol=1e-13)
+    return np.array([gy*1e6, rms])
 
 
 if __name__ == "__main__":

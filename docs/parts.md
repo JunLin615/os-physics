@@ -300,3 +300,36 @@ load integration error is bounded. Synthetic coupon only.
 两格热解的 −0.99904 ppm，八格为 +3.06736 ppm。单步自由节点残差和
 绝对值小于 0.3 pJ。此比较以热离散和传递影响为主，热网格细分后跨越
 机械求积区域，不能据此约束时间误差和载荷积分误差。仅合成试件。
+
+### Separating face load and thermal response / 区分面力与热响应
+
+```sh
+OPENBLAS_NUM_THREADS=1 python benchmarks/mirror_load.py
+python benchmarks/mirror_load.py --emit | os-physics - --fields anchors/heater/mirror
+```
+
+Use the [temperature-dependent expansion](solid.md#temperature-dependent-expansion--温变膨胀)
+coupon with nonzero Poisson ratios. Add a fixed mirror traction in Pa,
+(2×10⁵(y−0.005)−10⁵(z−0.005), 100, −200) in bench metres. Compute
+independent Q1 heat (four cells per edge per part), then integrate
+expansion directly at Q2 load points. Both mechanical meshes use two
+cells per direction per part. Compare to the two-cell tetrahedral heat
+solution and quadratic tetrahedral mechanics.
+
+在上述温变膨胀、非零泊松比试件的镜面上叠加所示牵引（Pa），bench 坐标
+以米计。独立六面体热解每件每边四格，在二次位移求积点直接计算热应变。
+四面体热解每边两格，两种位移网格均每边两格，比较冷却末态。
+
+| Method | thermal y / ppm | loaded y / ppm | loaded z / ppm | loaded residual / nm |
+|---|---:|---:|---:|---:|
+| tetrahedra | −7.3865 | −9.2799 | −2.9276 | 77.5502 |
+| hexahedra | −9.2414 | −11.1437 | −2.9968 | 42.9546 |
+
+Subtracting thermal-only gradients cancels thermal loads by linearity.
+Tetrahedron minus hexahedron for the mechanical increment is +0.00879 ppm
+in y and +0.06921 ppm in z. The total y difference is +1.864 ppm.
+RMS changes cannot be separated by superposition. Synthetic, no error bound.
+
+利用线性叠加，减去纯热梯度可消除热载荷。机械增量的四面体减六面体差值
+为 y +0.00879 ppm、z +0.06921 ppm，而合载 y 差为 +1.864 ppm。
+残余均方根不满足线性叠加。仅合成，未界定误差。
