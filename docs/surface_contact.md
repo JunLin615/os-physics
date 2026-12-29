@@ -108,6 +108,43 @@ y 向力由 1.80262 变为 1.80188 N。峰值尚未证实收敛。仅限匹配�
 小位移准静态过程，未含大滑移、冲击、摩擦生热及瞬态储热。开闭附近需加密载荷步，
 检查刚度、热导、松弛及容差敏感性，过高罚刚度可能造成病态。无实测标定。
 
+## Tilt and partial lift-off / 倾斜与局部分离
+
+Optionally give each step a `rotation_rad` array of small xyz rotation
+vectors per patch, zero on paired faces. Rigid displacement at reference
+vertex x is support_m + rotation_rad × x about the frame origin. For a pivot
+at c subtract rotation_rad × c from the prescribed translation. Normals and
+lever arms remain in the original configuration.
+
+Each history entry includes one `resultants` row per patch. force_N and
+moment_Nm sum actual vertex forces including shear about the frame origin.
+As a separate integration check, clip each triangle to negative effective
+gap. Integrating the affine compressive pressure over that region gives
+closed_m2, clipped_normal_N and clipped_normal_moment_Nm. The signed
+normal_error_N and normal_moment_error_Nm are vertex estimates minus clipped
+values for the normal component only. They measure integration discrepancy
+at the same solved displacement. They do not correct equilibrium, estimate
+shear or thermal error, or bound displacement error. Opposing faces can
+cancel errors in a patch total.
+
+Run `python benchmarks/tilted.py`. A synthetic 10 × 4 mm rectangle of
+fixed nodes with springs (10¹¹ Pa/m) under a 1 mrad y tilt and 3.7 µm gap
+has pressure 10⁸ max(0, x−0.0037) Pa with x in metres. The triangular load
+acts at x = 7.9 mm. The clipped force (7.938 N), y moment and area match
+direct integration at all tested resolutions. From 1 to 32 divisions along
+x, vertex force error falls from 58.73% to 0.0331%, y moment error from
+100.92% to 0.0806%. The strip isolates quadrature from bulk compliance.
+
+每步可为各刚性支承指定绕坐标原点的小转角向量 rotation_rad，配对界面填零。
+参考点 x 处的位移为 support_m 加上转角向量叉乘 x。若绕 c 转动，先从平移
+中减去转角向量叉乘 c。法向和力臂保持参考构型。resultants 按区汇总实际
+合力及绕原点的力矩（含摩擦）。另沿有效间隙零线切分各面，在负间隙部分
+解析积分线性压强，给出闭合面积、法向合力和力矩。误差为顶点积分减切分
+结果，限同一位移场下的法向积分，未修正平衡，也不代表摩擦、传热或位移
+误差，区内可发生抵消。上述合成固定节点弹簧条将积分与实体变形分离。
+沿 x 从 1 加密至 32 格，合力误差由 58.73% 降至 0.0331%，y 力矩误差
+由 100.92% 降至 0.0806%。切分结果与解析压强分布积分一致。
+
 ### Heat sequences · 逐步热载荷
 
 When thermal is present each step may include extra_power_W, one signed
