@@ -35,3 +35,25 @@ class RegistrationDesign(unittest.TestCase):
         np.testing.assert_allclose(fit["holdout_error_nrad"], 0., atol=1.e-12)
         with self.assertRaises(ValueError):
             design(noise_nrad=0.)
+
+    def test_joint_bands_against_independent_draws(self):
+        from benchmarks.coverage_check import check
+        from benchmarks.registration_design import prediction
+        gain = np.array([[.2, .1], [.1, .2]])
+        row = prediction(np.zeros(2), np.zeros(2), gain, .15, .95)
+        self.assertAlmostEqual(row["expected_joint_coverage"], .95)
+        self.assertAlmostEqual(row["joint_threshold"], -2*np.log(.05))
+        np.testing.assert_allclose(row["next_covariance_nrad2"], [[.0725, .04], [.04, .0725]])
+        self.assertGreater(row["next_intervals_nrad"][0][1], row["mean_intervals_nrad"][0][1])
+        jac = np.random.default_rng(14).normal(size=(8, 5))
+        injected = np.array([.3, -.4, .2, .45, 1.])
+        delta = jac @ injected
+        delta[6:] += [.5, -.15]
+        nominal = np.array([26., 26., 0., 0.])
+        data = dict(jacobian_nrad=jac.tolist(), injected=injected.tolist(), synthetic_change_nrad=delta,
+                    level=.9, noise_nrad=.2, marker_mm=.05,
+                    cases=compare(jac, delta, nominal, injected[:4], .2, .05, .9))
+        for item in check(data, draws=15000)["cases"].values():
+            self.assertLess(abs(item["simulated"]-item["expected"]), 5*item["sampling_std"])
+        with self.assertRaises(ValueError):
+            design(level=1.)

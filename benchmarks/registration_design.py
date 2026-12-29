@@ -3,6 +3,7 @@ import argparse
 import json
 
 import numpy as np
+from scipy.stats import chi2, ncx2, norm
 
 if __package__:
     from .patch_registration import responses, means
@@ -15,7 +16,27 @@ else:
 PARAMETERS = ["length_mm", "width_mm", "x_mm", "y_mm", "mesh_contrast"]
 
 
-def fit(jac, delta, holdout, truth, markers, positions, noise_nrad, marker_mm):
+def prediction(center, truth, gain, noise_nrad, level):
+    """Gaussian holdout errors with shared fit uncertainty and fixed model discrepancy."""
+    model_cov = gain @ gain.T
+    pred_cov = model_cov+noise_nrad**2*np.eye(len(center))
+    z = norm.isf(.5*(1.-level))
+    error = center-truth
+    limit = chi2.ppf(level, len(center))
+    distance = float(error @ np.linalg.solve(pred_cov, error))
+
+    def bands(cov):
+        half = z*np.sqrt(np.diag(cov))
+        return np.column_stack((center-half, center+half)).tolist()
+
+    return dict(level=level, predicted_change_nrad=center.tolist(),
+                mean_intervals_nrad=bands(model_cov), next_intervals_nrad=bands(pred_cov),
+                next_covariance_nrad2=pred_cov.tolist(), joint_threshold=float(limit),
+                squared_distance=distance, inside_joint=bool(distance <= limit),
+                expected_joint_coverage=float(ncx2.cdf(limit, len(center), distance)))
+
+
+def fit(jac, delta, holdout, truth, markers, positions, noise_nrad, marker_mm, level=.95):
     """Whiten independent readings and marker constraints before the rank test."""
     rows = np.eye(5)[list(markers)]
     a = np.vstack((jac/noise_nrad, rows/marker_mm))
@@ -27,13 +48,17 @@ def fit(jac, delta, holdout, truth, markers, positions, noise_nrad, marker_mm):
         inverse = (vt.T/s) @ u.T
         x = inverse @ b
         result["solution"] = dict(estimate=x.tolist(), std=np.linalg.norm(inverse, axis=1).tolist(),
+                                  prediction=prediction(holdout @ x, truth, holdout @ inverse,
+                                                        noise_nrad, level),
                                   holdout_error_nrad=(holdout @ x-truth).tolist(),
                                   holdout_fit_std_nrad=np.linalg.norm(holdout @ inverse, axis=1).tolist(),
                                   whitened_residual=float(np.linalg.norm(a @ x-b)))
     return result
 
 
-def design(noise_nrad=.2, marker_mm=.05, step_mm=.1, modes=24):
+def design(noise_nrad=.2, marker_mm=.05, step_mm=.1, modes=24, level=.95):
+    if not 0 < level < 1:
+        raise ValueError("use a coverage level between zero and one")
     if not (0 < noise_nrad < np.inf and 0 < marker_mm < np.inf and 0 < step_mm <= 1.):
         raise ValueError("use positive finite uncertainties and a 0 to 1 mm positive difference step")
     nominal = np.array([26., 26., 0., 0.])
@@ -60,11 +85,13 @@ def design(noise_nrad=.2, marker_mm=.05, step_mm=.1, modes=24):
                 pulse_order=["translation", "twist"], window_shift_ms=[0., -.4, .35, .55],
                 noise_nrad=noise_nrad, marker_mm=marker_mm, step_mm=step_mm, modes=modes,
                 jacobian_nrad=jac.tolist(), synthetic_change_nrad=delta.tolist(),
-                cases=compare(jac, delta, nominal, shifts, noise_nrad, marker_mm))
+                level=level, cases=compare(jac, delta, nominal, shifts, noise_nrad, marker_mm, level))
 
 
-def compare(jac, delta, nominal, shifts, noise_nrad, marker_mm):
+def compare(jac, delta, nominal, shifts, noise_nrad, marker_mm, level=.95):
     """Fit the same records using different metrology and pulse schedules."""
+    if not (0 < level < 1 and 0 < noise_nrad < np.inf and 0 < marker_mm < np.inf):
+        raise ValueError("use positive finite uncertainties and a coverage level in (0,1)")
     cases = {}
     for label, groups in (("combined", [[0, 1]]), ("separate", [[0], [1]]),
                           ("three_times", [[i] for i in range(6)])):
@@ -75,7 +102,7 @@ def compare(jac, delta, nominal, shifts, noise_nrad, marker_mm):
         for name, markers in (("none", ()), ("center", (2, 3)), ("width", (1,)),
                               ("center_width", (1, 2, 3)), ("dimensions", (0, 1)),
                               ("all", (0, 1, 2, 3))):
-            result = fit(train, target, jac[6:], delta[6:], markers, shifts, noise_nrad, marker_mm)
+            result = fit(train, target, jac[6:], delta[6:], markers, shifts, noise_nrad, marker_mm, level)
             solution = result["solution"]
             if solution:
                 length, width, dx, dy = nominal+solution["estimate"][:4]
@@ -92,4 +119,5 @@ if __name__ == "__main__":
     parser.add_argument("--marker-mm", type=float, default=.05)
     parser.add_argument("--step-mm", type=float, default=.1)
     parser.add_argument("--modes", type=int, default=24)
+    parser.add_argument("--level", type=float, default=.95)
     print(json.dumps(design(**vars(parser.parse_args())), allow_nan=False))
