@@ -284,3 +284,51 @@ significant dissipation needs heat partition and transient transport.
 滑移距离应与边缘余量、表面纹理和压强变化尺度比较，配对与覆盖显著变化时需更新
 接触几何并传递历史。相同冲程的功乘频率可与局部热预算比较，回程需另算。若不可
 忽略，还需热量分配和瞬态传热模型，当前未把耗散注入热场。
+
+## Deformable mount · 弹性支架
+
+```sh
+python benchmarks/elastic_fronts.py --case | os-physics - --fields history/1/resultants
+OPENBLAS_NUM_THREADS=1 python benchmarks/elastic_fronts.py
+python -m unittest discover -s tests -p 'test_*fronts.py'
+```
+
+Repeat the synthetic loading above on a 10 × 4 × 2 mm elastic strip
+(E = 5 GPa, ν = 0.25), fixing both x ends. For a back-face two-gauge
+readout about +y, subtract z displacement at x = 7.5 mm from that at
+2.5 mm, both at y = 2 mm and z = 0, then divide by 5 mm. This includes
+bending. The JSON lists final transitions as y, left x, right x (m) and
+the two states. Bisect x intervals containing a transition in any sampled
+row and replay the full load path three times, starting from 8 × 2 × 2.
+The table compares the last mesh against uniform controls.
+
+| x × y × z | Fy (N) | −Fz (N) | tilt / 倾角 (µrad) | K nnz | Newton LU |
+|---|---:|---:|---:|---:|---:|
+| local / 局部 16 × 2 × 2 |1.32085|6.42273|72.615|12053|5|
+| 16 × 2 × 2 |1.29060|6.31640|78.109|12053|6|
+| 32 × 2 × 2 |1.28313|6.28294|80.227|23813|6|
+| 64 × 2 × 2 |1.28192|6.27720|80.885|47333|6|
+| 32 × 4 × 2 |1.27172|6.29584|79.407|43467|6|
+| 32 × 2 × 4 |1.25168|6.09897|90.671|43467|6|
+| 32 × 4 × 4 |1.23836|6.10276|90.019|79093|6|
+| 32 × 2 × 2, 8 slide steps / 8 步 |1.28331|6.28288|80.262|23813|19|
+
+At mid-width the local and 64-cell meshes bracket slip to stick at
+6.719–6.875 mm. Their opening brackets touch at 4.375 mm but lie on
+opposite sides. Local refinement misses bulk compliance. Doubling z
+resolution at 32 × 2 × 2 shifts tilt by +10.44 µrad, compared with
+−0.82 µrad for y and +0.035 µrad for eight sliding increments. These
+are sensitivities without a converged reference. K counts stored entries
+of the full solid stiffness. Newton counts sparse factorizations per
+history, excluding initial restraint checks, fill-in and earlier meshes
+(20 total Newton factorizations across the four local runs). No dense
+matrix or runtime comparison is implied.
+
+同一合成载荷下仅固定弹性条两端。背面中心线 x 为 2.5 和 7.5 mm 两测点的
+z 位移以前者减后者再除以 5 mm，包含弯曲。每轮把任一横排末步采到状态
+变化的 x 区间二分并重算全部历史。局部与均匀 64 格的中心滑粘区间相同，
+开闭区间却在 4.375 mm 两侧，倾角相差 8.27 µrad。32 × 2 × 2 下厚度
+加倍划分使倾角增大 10.44 µrad，宽度加倍划分减小 0.82 µrad，滑动改用
+八步增加 0.035 µrad。仅追踪界面分界不足以判断整体柔度，未证明收敛。
+表列实体刚度存储项和单次历史的牛顿稀疏分解次数，不含约束预检与分解填充，
+四次局部计算总计 20 次牛顿分解。
