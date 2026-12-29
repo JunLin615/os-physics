@@ -60,6 +60,34 @@ def _project(model, channels, modes, tolerance, edges=None):
     return np.einsum("mnd,cnd->mc", modes[:, :, :dim], projection), offsets
 
 
+def _channel_noise(noise, channels, fit):
+    """Reorder a raw amplitude covariance and whiten only the training block."""
+    if not isinstance(noise, dict) or set(noise) != {"channels", "covariance"}:
+        raise ValueError("channel_noise needs channels and covariance")
+    order = noise["channels"]
+    if not isinstance(order, list) or len(order) != len(channels) or set(order) != channels.keys():
+        raise ValueError("channel_noise must name each channel once")
+    cov = np.asarray(noise["covariance"], float)
+    if (cov.shape != (len(order), len(order)) or not np.isfinite(cov).all()
+            or not np.allclose(cov, cov.T, rtol=1.e-12, atol=0)):
+        raise ValueError("channel_noise needs a finite symmetric covariance")
+    ids = [order.index(k) for k in channels]
+    cov = cov[np.ix_(ids, ids)]
+    # Preserve nearly common-mode cancellation by acting on the square root.
+    scale = np.sqrt(np.maximum(np.diag(cov), 0.))
+    if np.any(scale <= 0):
+        raise ValueError("positive noise variances required")
+    normalized = cov/scale[:, None]/scale[None, :]
+    vals, vecs = np.linalg.eigh(.5*(normalized+normalized.T))
+    if vals[0] < -1.e-12:
+        raise ValueError("channel_noise must be positive semidefinite")
+    try:
+        lower = np.linalg.cholesky(normalized[np.ix_(fit, fit)])
+    except np.linalg.LinAlgError as exc:
+        raise ValueError("training covariance must be positive definite") from exc
+    return scale[fit, None]*lower, scale[:, None]*vecs*np.sqrt(np.maximum(vals, 0.))
+
+
 def _compare(group, predicted, measured, channels, freq, cluster):
     indices, names = group["predicted"], group["observed"]
     held = group.get("holdout", [])
@@ -87,8 +115,13 @@ def _compare(group, predicted, measured, channels, freq, cluster):
     scales = np.max(abs(b[fit]), axis=0)
     b = b / np.where(scales > 0, scales, 1)
 
+    lower = None
+    if "channel_noise" in group:
+        lower, noise_factor = _channel_noise(group["channel_noise"], channels, fit)
+
     def basis(x):
-        u, s, vt = np.linalg.svd(x[fit], full_matrices=False)
+        data = x[fit] if lower is None else np.linalg.solve(lower, x[fit])
+        u, s, vt = np.linalg.svd(data, full_matrices=False)
         rank = int(np.sum(s > cutoff * s[0]))
         return u[:, :rank], s, vt
 
@@ -108,6 +141,11 @@ def _compare(group, predicted, measured, channels, freq, cluster):
                   status="saturated" if len(fit) == len(names) else "resolved")
     if held:
         transfer = (a[check] @ vt.T / s) @ p.T
+        if lower is not None:
+            transfer = np.linalg.solve(lower.T, transfer.T).T
+            noise = transfer @ noise_factor[fit] - noise_factor[check]
+            result["holdout_error_covariance"] = (noise @ noise.T).tolist()
+            result["holdout_error_std"] = dict(zip(held, np.linalg.norm(noise, axis=1).tolist()))
         error = transfer @ b[fit] - b[check]
         result["training_channels"] = [list(channels)[i] for i in fit]
         result["holdout_transfer"] = transfer.tolist()
