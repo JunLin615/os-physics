@@ -432,3 +432,46 @@ changes tilt by +0.0623 nrad, and the methods still disagree at 20 nrad.
 Neither change bounds the error. 两法的温变模量增量都接近 +0.0059 nrad。
 P2 最后一级细分仍改变 +0.0623 nrad。绝对值仍分列假设门槛 20 nrad 两侧，
 这些变化量都不能作为误差上界。仅为合成数值对照。
+
+### Joint refinement from two starts / 双初值联合加密
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.fixture_refine --method Q2
+# Slower tetrahedral sweep / 较慢的四面体扫描
+python -m benchmarks.fixture_refine --method P2
+```
+
+Keep the preceding synthetic gradient case at b = −0.002/K. Cross
+in-plane multiplier p (1, 2), layers z (1, 2) and contact integration c
+(Q2 cut order 6, 12 or P2 subdivision depth 2, 3). Each JSON line retains
+one start and all eight trials. In `effects_nrad`, base is the coarse
+corner, p is its signed change under in-plane refinement alone and pz
+is the difference of those p changes between layer counts at coarse c.
+Missing corners invalidate dependent differences. Open and 1000 Pa starts
+use Q2 shoe displacements 0 and −18.21 nm at each modulus update, or P2
+initial pressures in the heat law. Both Q2 starts begin with E = 70 GPa.
+
+延用上节合成温度梯度，取 b = −0.002/K。交叉改变面内倍率 p（1、2）、
+厚度层数 z（1、2）、接触积分 c（Q2 曲线阶数 6、12 或 P2 细分深度 2、3）。
+每行保留一个初值和八组结果。base 为全粗网格值，p 为单独面内加密的
+有符号增量，pz 为粗积分下两层与一层的 p 增量之差，缺项传递到相关差分。
+Q2 每次模量更新都用 0 或 −18.21 nm 位移起算，对应脱开或 1000 Pa，
+初始模量均为 70 GPa。P2 只指定换热迭代的初始压力。
+
+| Q2 order 12 / 曲线阶数 12 | 1 layer / 一层 | 2 layers / 两层 |
+|---|---:|---:|
+| p = 1 | 18.55113 | 20.14636 |
+| p = 2 | 18.82168 | 20.33809 |
+
+Tilts in nrad agree within 1e−9 nrad between these starts across all Q2
+trials. At p = 2 and z = 2, increasing cut order shifts tilt by only
+−0.00000154 nrad. Thickness refinement still crosses 20 nrad. This
+does not establish uniqueness, convergence or an error bound. For an
+independent detached check at gap 1 µm, both discretizations recover
+0.020 × 0.008 × 1.08 / (0.004/100 + 1/2500) W from a compressed start.
+
+表中倾角单位 nrad。Q2 八组双初值之差均小于 1e−9 nrad。p = z = 2
+时积分加密仅改变 −0.00000154 nrad，但厚度加密仍跨过 20 nrad。
+不能据此断言唯一、收敛或误差上界。另设 1 µm 大间隙，两种离散从
+压紧起点均回到脱开状态，热流符合上述一维串联热阻解析式。
