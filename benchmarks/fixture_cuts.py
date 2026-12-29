@@ -54,20 +54,23 @@ def quadrature(grid, source, target_plane, order):
     return base, weights, np.vstack(points), np.concatenate(forces)
 
 
-def study(plane=1, layers=1, target_plane=1, target_layers=1, depth=2, order=12):
+def study(plane=1, layers=1, target_plane=1, target_layers=1, depth=2, order=12,
+          mechanical_layers=None):
+    if mechanical_layers is None:
+        mechanical_layers = target_layers
     if (any(type(k) is not int or k < 1 for k in
-            (plane, layers, target_plane, target_layers, order)) or order < 5
+            (plane, layers, target_plane, target_layers, mechanical_layers, order)) or order < 5
             or type(depth) is not int or not 0 <= depth <= 5):
         raise ValueError("positive counts, order >= 5 and depth 0..5 required")
     counts = (10*plane, 2*plane, layers)
     receiver = (10*target_plane, 2*target_plane, target_layers)
     settings = dict(plane=plane, layers=layers, gap_nm=GAP)
-    target_settings = dict(plane=target_plane, layers=target_layers, gap_nm=GAP)
+    target_settings = dict(plane=target_plane, layers=mechanical_layers, gap_nm=GAP)
     methods = {"P1": _tetra, "Q2": _brick}
     failures = (ArithmeticError, RuntimeError, ValueError, np.linalg.LinAlgError)
     for source, target in (("Q2", "P1"), ("P1", "Q2")):
         row = dict(source=source, target=target, **settings, target_plane=target_plane,
-                   target_layers=target_layers, depth=depth, order=order)
+                   target_layers=target_layers, mechanical_layers=mechanical_layers, depth=depth, order=order)
         try:
             trace = {}
             nodes = methods[source](counts, 3)[0]
@@ -91,6 +94,16 @@ def study(plane=1, layers=1, target_plane=1, target_layers=1, depth=2, order=12)
                        moment_error_Wm=((loads @ xyz-power @ locations)[:2]).tolist(),
                        balance_W=(K[top] @ temp).sum()-power.sum(),
                        max_change_K=abs(temp-replay).max())
+            row["cut_roundtrip_K"] = 0.
+            if mechanical_layers != target_layers:
+                solid_grid = (10*target_plane, 2*target_plane, mechanical_layers)
+                sites = methods[target](solid_grid, 3)[0]
+                transfer = basis(sites, receiver, target)
+                recovered = basis(xyz, solid_grid, target) @ (transfer @ temp)
+                row["cut_roundtrip_K"] = float(np.max(abs(recovered-temp)))
+                temp = transfer @ temp
+                replay = transfer @ replay
+                frozen = transfer @ frozen
             for label, field in (("cut", temp), ("sample", replay), ("temperature", frozen)):
                 try:
                     row[label+"_nrad"] = _mechanical(target, field, target_settings, depth)
@@ -104,7 +117,7 @@ def study(plane=1, layers=1, target_plane=1, target_layers=1, depth=2, order=12)
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for key, default in (("plane", 1), ("layers", 1), ("target-plane", 1),
-                         ("target-layers", 1), ("depth", 2), ("order", 12)):
+                         ("target-layers", 1), ("mechanical-layers", None), ("depth", 2), ("order", 12)):
         parser.add_argument("--"+key, type=int, default=default)
     for trial in study(**vars(parser.parse_args())):
         print(json.dumps(trial, allow_nan=False), flush=True)

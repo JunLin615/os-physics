@@ -117,3 +117,43 @@ grows quadratically with the least common multiple.
 但接收节点载荷变化绝对值之和达 0.888 mW。仅接收端厚度加密就使
 P1 → Q2 跨过 20 nrad，仍不能判定。仅限本合成夹具对齐均匀网格，
 计算量随最小公倍数平方增长，以上差值不构成误差上界。
+
+### Split the receiving thickness / 分开接收端热学与力学厚度
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+for heat in 1 2 4; do
+  for mech in 1 2 4; do
+    python -m benchmarks.fixture_cuts --target-layers "$heat" --mechanical-layers "$mech"
+  done
+done
+```
+
+Keep the source and both in-plane counts at one. Each entry is the
+reintegrated tilt in nrad for **Q2 → P1 / P1 → Q2**. Columns vary the
+receiving mechanical mesh. Rows vary its conduction mesh.
+
+| Heat layers / 热层 | 1 | 2 | 4 |
+|---|---:|---:|---:|
+| 1 | 12.9963 / 18.8601 | 14.8246 / 21.1891 | 15.0777 / 21.3433 |
+| 2 | 16.1796 / 19.4041 | 17.4250 / 20.4767 | 17.8048 / 20.6123 |
+| 4 | 17.5658 / 19.4426 | 18.7678 / 20.5749 | 18.3504 / 20.5527 |
+
+Omitting `--mechanical-layers` keeps the two counts equal. Otherwise
+interpolate each receiving temperature field onto its mechanics grid
+before solving. This includes the field already interpolated from source
+temperatures. `cut_roundtrip_K` checks the maximum change at thermal
+nodes after transferring the reintegrated solution there and back.
+Even exact nodal recovery does not guarantee the same field between
+nodes. The power ledger applies before interpolation. Refining mechanics
+alone already moves the Q2 receiver across 20 nrad. The P1 receiver stays
+below it and is nonmonotonic along the last row. These synthetic meshes
+leave the decision open.
+
+源网格和面内参数固定为一。每格为 Q2 → P1 / P1 → Q2 重积分倾角，
+单位纳弧度。行是接收端热层数，列是力学层数，省略力学参数则二者相等。
+不同层数时，把接收温场再插值至力学网格，含已由源温度插值得到的场。
+cut_roundtrip_K 为重积分温场往返映射后在热节点上的最大偏差，节点恢复
+不保证单元内部一致。功率账在这一步插值前计算。仅加密力学层就能使
+Q2 接收端跨过 20 nrad。P1 接收端仍低于门槛，末行还出现非单调变化。
+合成算例仍不能据此选型。
