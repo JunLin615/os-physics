@@ -1094,3 +1094,43 @@ physical heat conditional on known flows, without noise from holdout sensors.
 0.5、0.2、0.3 权重，留出热量分别为 −9.896 ± 0.239、+8.769 ± 0.319 J
 （一倍标准差），协方差 −0.07565 J²。忽略负相关会高估总储能变化的不确定度。
 给定流量，预测物理热量，未加留出仪表噪声。
+
+#### Joint input errors / 联合输入误差
+
+```sh
+python -m benchmarks.tank_inputs | python -m os_physics.tank_baths
+```
+
+Optional `input_corrections` pairs one object with each row of `bath_shifts_K`.
+Use `rate_factors` for a positive multiplier per inlet shared across runs,
+`initial_shifts_K` for additive liquid, wall and probe offsets in that order
+per run (holdout last), and `fluid` for a replacement specific heat table
+with its source. Omitted keys retain nominal inputs. Rows encode joint
+hypotheses. Weights are supplied, with no likelihood update. This excludes
+time-varying flow errors and temperature readout drift.
+
+A common flow multiplier f and specific heat multiplier k leave all
+temperatures invariant when inventory scales by f and wall capacity and
+both conductances scale by fk. Every term in the liquid and wall energy
+balances scales by fk. Probe lag stays fixed. Independent information on
+the absolute scale is essential even with multiple baths and conditional
+rank five. The synthetic second row uses f = 1.02 and k = 1.03. Export
+moves from −9.945 to −10.448 J with indistinguishable temperatures.
+Two further rows combine opposing inlet errors, tilted tables, initial
+offsets and bath shifts. At equal weights export variance is 0.05681 J²
+within scenarios plus 0.31117 J² between them. An independent temperature
+ODE checks the third holdout given its fitted parameters.
+
+可选 `input_corrections` 与 `bath_shifts_K` 逐行配对。每行可给跨试验
+共用的逐入口正倍率 `rate_factors`、按试验排列的液体、壁和探头初温
+加性修正 `initial_shifts_K`（留出排最后），以及注明来源的替代比热表
+`fluid`。缺省沿用标称输入。联合情形权重由使用者指定，不按似然更新。
+未覆盖时变流量误差及测温漂移。
+
+流率同乘 f，比热同乘 k，若液体质量乘 f，壁热容和两个热导乘 fk，
+液体和壁热平衡各项均乘 fk，探头时间常数不变，所有温度不变。
+多浴条件秩为五仍需独立绝对尺度依据。合成第二行 f = 1.02、k = 1.03，
+净输运由 −9.945 变为 −10.448 J，温度无法区分。另两行同时改变入口
+相对流率、比热斜率、初温与浴温。四行等权时净输运方差由条件方差均值
+0.05681 J²及情形间方差 0.31117 J² 组成。
+给定第三行拟合参数，以独立温度方程核对留出预测。
