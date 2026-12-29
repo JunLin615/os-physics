@@ -1,0 +1,59 @@
+import json
+from pathlib import Path
+import unittest
+
+import numpy as np
+
+from os_physics.correlate import correlate
+
+
+class CorrelationTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(__file__).resolve().parents[1]
+        self.case = json.loads((self.root / "studies/correlation.json").read_text())
+
+    def test_mac_and_bounds(self):
+        r = correlate(**self.case)
+        self.assertTrue(r["source"].startswith("synthetic"))
+        self.assertTrue(r["model_source"].startswith("synthetic"))
+        a, b = r["observations"].values()
+        self.assertEqual(a["candidates"], [0])
+        self.assertTrue(a["within_uncertainty"][0])
+        self.assertGreater(a["mac"][0], .999)
+        self.assertEqual(b["candidates"], [1])
+        self.assertFalse(b["within_uncertainty"][1])
+        self.case["model_error_Hz"] = 0
+        self.case["observations"]["first"]["shape"] = {"middle": -3.4, "end": 10}
+        rows = correlate(**self.case)["observations"]
+        self.assertEqual(rows["second"]["status"], "unmatched")
+        np.testing.assert_allclose(rows["first"]["mac"], a["mac"])
+
+    def test_competing(self):
+        obs = self.case["observations"]
+        obs["copy"] = obs["first"]
+        rows = correlate(**self.case)["observations"]
+        self.assertEqual(rows["first"]["status"], "ambiguous")
+        self.assertEqual(rows["copy"]["status"], "ambiguous")
+        self.assertEqual(rows["second"]["status"], "unique_candidate")
+        self.case.update(min_mac=.1, model_error_Hz=100)
+        self.assertEqual(correlate(**self.case)["observations"]["first"]["candidates"], [0, 1])
+
+    def test_repeated_pair(self):
+        model = json.loads((self.root / "examples/solid_modes.json").read_text())
+        channels = dict(x=dict(node=3, point_m=[0, 0, 1], direction=[1, 0, 0]),
+                        y=dict(node=3, point_m=[0, 0, 1], direction=[0, 1, 0]))
+        # Two repeated shear modes. Their arbitrary eigenbasis may rotate.
+        obs = dict(shear=dict(frequency_Hz=10, uncertainty_Hz=.1, shape=dict(x=1, y=0)))
+        self.case.update(model=model, channels=channels, observations=obs, min_mac=.4)
+        row = correlate(**self.case)["observations"]["shear"]
+        self.assertEqual(row["status"], "ambiguous")
+        self.assertAlmostEqual(sum(row["mac"][:2]), 1)
+        self.assertIsNone(row["mac"][2])
+
+    def test_bad_inputs(self):
+        for edit in (dict(frame="other"), dict(source=""), dict(min_mac=1.1)):
+            with self.assertRaises(ValueError):
+                correlate(**dict(self.case, **edit))
+        self.case["channels"]["end"]["node"] = 1
+        with self.assertRaisesRegex(ValueError, "position"):
+            correlate(**self.case)
