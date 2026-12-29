@@ -1229,6 +1229,8 @@ gives the heat since no shear energy remains. The reference opens at
 
 #### Passive normal expansion / 被动法向热膨胀
 
+[Continuous two-pad reference · 双点连续参照](passive_events.md)
+
 ```sh
 os-physics examples/sliding_passive.json --fields thermal_feedback/status,thermal_feedback/closure_m,thermal_feedback/replay/energy/total
 ```
