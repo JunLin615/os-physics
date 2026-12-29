@@ -634,3 +634,28 @@ standard deviation and raises the angular bound to 0.02346 rad.
 冗余观测的残差项。总协方差为读数与角度两项之和。拟合、秩与卡方仍按标称方向
 计算。包络圆只覆盖一阶椭圆，转角较大、秩变化或测区在梯度场中移动时需要重算。
 本例三栅共用 0.01 rad 标准差，新增剪切标准差 4 微应变，角界升至 0.02346 rad。
+
+### Guided motion · 斜向支承
+
+```sh
+os-physics examples/roller.json --fields reaction_N/3,displacement_m/3,residual_N
+```
+
+Each solid rollers entry fixes n·u = travel_m (default zero) on its
+zero-based vertices. n is the normalized normal in frame coordinates.
+A quadratic midpoint inherits a constraint if both endpoints belong to
+the same entry. Use separate entries for disconnected pads to avoid
+including intervening edges. Each row must remain independent after
+Cartesian restraints. Local orthonormal bases eliminate the constrained
+motion. residual_N measures the maximum absolute reduced force component,
+and reaction_N includes support forces in global coordinates. These are
+bilateral, frictionless linear restraints with no opening or sliding law.
+In the synthetic case, vertex 3 moves 1 µm along (0.6,0.8,0), giving
+44.4667 N along the same normal with zero tangential reaction.
+
+solid 的 rollers 按零起算顶点组指定约束。normal 在模型坐标内归一化，
+法向行程 travel_m 默认零。二次单元同组两端之间的边中点继承约束，分离的
+支座应拆组以免跨区约束。扣除笛卡尔约束后各行仍须独立。局部正交基消元，
+residual_N 为自由基下最大力分量绝对值，reaction_N 保留全局支反力。
+双向无摩擦约束不含脱开或滑动定律。合成例顶点 3 沿 (0.6,0.8,0)
+走 1 µm，法向反力 44.4667 N，切向为零。

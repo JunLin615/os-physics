@@ -1,0 +1,6 @@
+{"kind":"solid","frame":"bench","metadata":{"source":"synthetic guided tetrahedron"},
+ "nodes_m":[[0,0,0],[0.01,0,0],[0,0.01,0],[0,0,0.01]],
+ "tetrahedra":[[0,1,2,3]],"material_ids":[0],
+ "materials":[{"E_Pa":7e10,"nu":0.25}],
+ "fixed":[0,1,2,4,5,7,8],"loads_N":[[0,0,0],[0,0,0],[0,0,0],[1,2,3]],
+ "rollers":[{"vertices":[3],"normal":[3,4,0],"travel_m":1e-6}]}
