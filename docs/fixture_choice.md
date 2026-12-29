@@ -327,3 +327,29 @@ moduli stay constant. No material calibration or global uniqueness test.
 有符号 20 nrad 交点比等量移动少 1.0784 mK，常膨胀系数时等量移动。无接触时
 共同温移 d 仅增加均匀自由应变和 βdθ，可单独核查倾角。导热率及弹性模量恒定，
 未标定材料或验证全局唯一性。
+
+### Pad seating / 支座安装偏移
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.fixture_offset
+python -m benchmarks.fixture_patch --rest-nm 0 .01 0 --gap-nm 17.21 --bath-K 299.02 --layers 2 --depth 2 --emit | os-physics --analysis stop_patch - --fields result/anchors/pad2/stop_resultant
+```
+
+Give three fixed stress-free offsets along −z in pad order, in nm.
+In the Q2 calculation each offset drives a consistent surface load
+and shifts the reaction datum. Moving all pads down by d and increasing
+the shoe clearance by d leaves compression and tilt unchanged.
+
+At plane factor 1, two layers, 17.21 nm gap and 299.02 K bath, pad 2
+offsets −0.01, 0 and +0.01 nm give 19.9025, 20.1405 and 20.3785 nrad
+on Q2 with curved cuts. The P2 tetrahedra with depth 2 and linear thermal
+field give 17.2824, 17.5177 and 17.7530 nrad. Similar increments do not
+resolve the 20 nrad decision. The offset range is synthetic.
+
+按支座次序给出沿 −z 的三项固定无应力偏移，单位纳米。独立 Q2 计算同时修改
+一致面载荷和反力基准。所有支座等量向下移动并等量增大限位间隙时，压紧力和
+倾角不变。面内倍数 1、厚向两层、间隙 17.21 nm、浴温 299.02 K，第二支座
+假设偏移 −0.01、0、+0.01 nm，曲线切分 Q2 倾角为 19.9025、20.1405、20.3785 nrad，
+线性温场配二级细分二次四面体为 17.2824、17.5177、17.7530 nrad。增量接近仍
+不能据此判断是否超过 20 nrad。

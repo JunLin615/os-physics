@@ -13,7 +13,7 @@ else:
     from finite_fixture import case as fixture
 
 
-def case(local=True, gap_nm=17.23, slope=25000., bath_K=299., depth=1, layers=1, plane=1, reflect=None):
+def case(local=True, gap_nm=17.23, slope=25000., bath_K=299., depth=1, layers=1, plane=1, reflect=None, rest_nm=None):
     plate = fixture(gap_nm=gap_nm,layers=layers,plane=plane)
     info = plate["metadata"]
     body = plate["structure"]
@@ -52,6 +52,11 @@ def case(local=True, gap_nm=17.23, slope=25000., bath_K=299., depth=1, layers=1,
                 lo, hi = anchor["window_m"]
                 lo[axis], hi[axis] = length-hi[axis], length-lo[axis]
         model["source"] += f", reflected {reflect} coordinates with original probe names"
+    if rest_nm is not None:
+        if np.shape(rest_nm) != (3,) or not np.isfinite(rest_nm).all():
+            raise ValueError("supply three signed finite offsets in nm")
+        for i, value in enumerate(rest_nm, 1):
+            anchors[f"pad{i}"]["stop"]["rest_m"] = float(value)*1e-9
     area = info["patches"][-1]["area_m2"]
     request = dict(model=model,anchor="shoe",source="Synthetic matched slopes over full stop area",
                    bath_K=bath_K,background_W_m2K=2500.)
@@ -117,6 +122,7 @@ if __name__ == "__main__":
     parser.add_argument("--reflect", choices=("x", "y"))
     parser.add_argument("--uniform", action="store_true")
     parser.add_argument("--gap-nm", type=float, default=17.23)
+    parser.add_argument("--rest-nm", type=float, nargs=3, help="pad 1, 2 and 3 offsets along -z")
     parser.add_argument("--bath-K", type=float, default=299.)
     parser.add_argument("--slope", type=float, default=25000.)
     parser.add_argument("--depth", type=int, default=1)
