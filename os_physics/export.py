@@ -175,17 +175,74 @@ def write_vtk(path, case, result=None, *, display_scale=0.0, snapshot_index=None
         destination.write(stream.getvalue())
 
 
+def write_stop_vtk(path, result, interval):
+    """Export one transient local stop quadrature cloud from a solved result."""
+    fields = result["fields"] if result.get("kind") == "parts" else result
+    samples = fields.get("stop_samples")
+    if not samples or type(interval) is not int or not 0 <= interval < len(fields["intervals"]):
+        raise ValueError("choose a valid zero-based interval with local stop feedback")
+    row = fields["intervals"][interval]["stop_feedback"]
+    if row["stop"] != samples["stop"]:
+        raise ValueError("inconsistent stop index")
+    start, end = fields["times_s"][interval:interval+2]
+    n = len(samples["points_m"])
+    points = _array(samples["points_m"], (n, 3), "points_m")
+    area = _array(samples["area_weights_m2"], (n,), "area_weights_m2")
+    names = ("pressure_Pa", "temperature_K", "sample_delta_K",
+             "sample_conductance_W_K", "sample_heat_J")
+    pressure, temperature, delta, conductance, heat = [
+        _array(row[name], (n,), name) for name in names]
+    if (not n or np.any(area <= 0) or np.any(pressure < 0) or np.any(conductance < 0)
+            or np.any(temperature <= 0) or not 0 <= start < end):
+        raise ValueError("invalid quadrature fields or times")
+    expected = (end-start)*conductance*delta
+    if (not np.allclose(temperature, row["bath_K"]+delta, rtol=1e-13, atol=1e-12)
+            or not np.allclose(heat, expected, rtol=1e-10, atol=1e-12)
+            or not np.allclose([area @ pressure, conductance.sum(), heat.sum()],
+                               [row["compression_N"], row["conductance_W_K"], row["heat_J"]],
+                               rtol=1e-10, atol=1e-12)):
+        raise ValueError("inconsistent stop heat, load or conductance")
+    info = {key: row[key] for key in ("source", "stop", "bath_K", "max_mismatch_Pa",
+                                       "compression_N", "conductance_W_K", "heat_J")}
+    info.update(frame=samples["frame"], interval=interval, start_s=start, end_s=end,
+                coordinates="reference_m", positive_heat="to bath")
+    if result.get("kind") == "parts":
+        info["model_source"] = result["source"]
+    encoded = json.dumps(info, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    with Path(path).open("x", encoding="ascii") as stream:
+        stream.write("# vtk DataFile Version 3.0\nOS Physics SI stop quadrature\n"
+                     "ASCII\nDATASET UNSTRUCTURED_GRID\n")
+        stream.write(f"FIELD FieldData 1\nmetadata_utf8 1 {len(encoded)} unsigned_char\n")
+        np.savetxt(stream, np.frombuffer(encoded, dtype=np.uint8), fmt="%d")
+        stream.write(f"POINTS {n} double\n")
+        np.savetxt(stream, points, fmt="%.17g")
+        stream.write(f"CELLS {n} {2*n}\n")
+        np.savetxt(stream, np.arange(n), fmt="1 %d")
+        stream.write(f"CELL_TYPES {n}\n" + "1\n"*n)
+        stream.write(f"POINT_DATA {n}\n")
+        for name, values in zip(("area_weights_m2", *names),
+                                (area, pressure, temperature, delta, conductance, heat)):
+            stream.write(f"SCALARS {name} double 1\nLOOKUP_TABLE default\n")
+            np.savetxt(stream, values, fmt="%.17g")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("case", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--display-scale", type=float, default=0.0)
     parser.add_argument("--snapshot-index",type=int)
+    parser.add_argument("--stop-interval", type=int, help="zero-based local pressure interval")
     args = parser.parse_args()
     try:
         case = loads(args.case.read_text(encoding="utf-8"))
         if not isinstance(case, dict):
             raise ValueError("expected JSON object")
+        if args.stop_interval is not None:
+            if args.snapshot_index is not None or args.display_scale != 0:
+                raise ValueError("stop clouds use reference coordinates and interval indices")
+            write_stop_vtk(args.output, solve(case), args.stop_interval)
+            return
         write_vtk(args.output, case, display_scale=args.display_scale,snapshot_index=args.snapshot_index)
     except (OSError, TypeError, ValueError, KeyError, RuntimeError, ArithmeticError, IndexError) as exc:
         parser.error(str(exc))
