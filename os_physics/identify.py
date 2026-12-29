@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 
 import numpy as np
+from scipy.linalg import solve_triangular
 from scipy.optimize import least_squares
 
 from . import solve as forward
@@ -41,8 +42,37 @@ def _number(x):
     return type(x) in (float, int) and np.isfinite(x)
 
 
+def _correlation(run, count):
+    """Cholesky factor of a supplied within-run observation correlation."""
+    if "correlation" not in run:
+        return None
+    matrix = np.asarray(run["correlation"], dtype=object)
+    if matrix.shape != (count, count) or not all(_number(x) for x in matrix.flat):
+        raise ValueError("correlation needs one finite row and column per observation")
+    matrix = matrix.astype(float)
+    if not (np.allclose(matrix, matrix.T, rtol=0, atol=1e-12)
+            and np.allclose(np.diag(matrix), 1, rtol=0, atol=1e-12)
+            and np.max(abs(matrix)) <= 1):
+        raise ValueError("correlation must be symmetric with unit diagonal and entries in [-1,1]")
+    matrix = (matrix + matrix.T)/2
+    np.fill_diagonal(matrix, 1)
+    try:
+        return np.linalg.cholesky(matrix)
+    except np.linalg.LinAlgError as exc:
+        raise ValueError("correlation must be positive definite, remove redundant readings") from exc
+
+
+def _whiten(values, rows, blocks):
+    """Apply inverse sensor noise factors to a vector or a column stack."""
+    sigma = np.array([r["sigma"] for r in rows])
+    output = values / (sigma if values.ndim == 1 else sigma[:, None])
+    for span, chol in blocks:
+        output[span] = solve_triangular(chol, output[span], lower=True)
+    return output
+
+
 def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0):
-    """Known independent SI errors. Entire experiments are held out together."""
+    """Known within-experiment error correlations. Entire experiments are held out together."""
     if not isinstance(source, str) or not source.strip():
         raise ValueError("describe synthetic or measured source and uncertainty basis")
     if not (_number(rank_rtol) and 0 < rank_rtol < 1 and _number(rank_atol) and rank_atol >= 0):
@@ -53,8 +83,10 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0):
     names = list(initial)
     start = np.array(list(initial.values()), dtype=float)
     roles, runs, labels = {}, [], set()
+    blocks = {False: [], True: []}
+    offsets = {False: 0, True: 0}
     for run in deepcopy(experiments):
-        if not isinstance(run, dict) or set(run) != {
+        if not isinstance(run, dict) or set(run) - {"correlation"} != {
                 "name", "model", "bindings", "observations", "holdout"}:
             raise ValueError("each run needs name, model, bindings, observations and holdout")
         label, model, held = run["name"], run["model"], run["holdout"]
@@ -80,6 +112,11 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0):
             if unit == "K" and row["value"] <= 0:
                 raise ValueError("temperature must be positive in K")
             rows.append(dict(row, experiment=label, holdout=held, unit=unit))
+        chol = _correlation(run, len(rows))
+        if chol is not None:
+            span = slice(offsets[held], offsets[held] + len(rows))
+            blocks[held].append((span, chol))
+        offsets[held] += len(rows)
         runs.append((held, model, targets, rows))
     if roles.keys() != initial.keys() or not any(not r[0] for r in runs):
         raise ValueError("bind every parameter and include training data")
@@ -102,8 +139,7 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0):
 
     train, check = observations(False), observations(True)
     values = np.array([r["value"] for r in train])
-    sigma = np.array([r["sigma"] for r in train])
-    fit = least_squares(lambda z: (predict(z, False)-values)/sigma,
+    fit = least_squares(lambda z: _whiten(predict(z, False)-values, train, blocks[False]),
                         np.zeros(len(names)), jac="3-point")
     if not fit.success:
         raise ValueError(f"fit failed: {fit.message}")
@@ -124,11 +160,22 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0):
         for row, p in zip(rows, prediction):
             error = float(p) - row["value"]
             row.update(predicted=float(p), error=error, normalized_error=error/row["sigma"])
+    holdout_chi_square = None
     if check and full:
         steps = np.cbrt(np.finfo(float).eps)*np.maximum(1, abs(fit.x))
         jac = np.column_stack([(predict(fit.x+d, True)-predict(fit.x-d, True))/(2*h)
                                for d, h in zip(np.diag(steps), steps)])
-        for row, sd in zip(check, np.linalg.norm(jac @ factor, axis=1)):
+        sensitivity = jac @ factor
+        # e' (R + SS')^-1 e = min_b ||L^-1(e - Sb)||² + ||b||², R = LL'.
+        # Include shared parameter error across runs without forming dense
+        # covariance in the number of held-out observations.
+        y = _whiten(np.array([r["error"] for r in check]), check, blocks[True])
+        A = _whiten(sensitivity, check, blocks[True])
+        b = np.linalg.lstsq(np.vstack((A, np.eye(len(names)))),
+                            np.r_[y, np.zeros(len(names))], rcond=None)[0]
+        residual = y - A @ b
+        holdout_chi_square = float(residual @ residual + b @ b)
+        for row, sd in zip(check, np.linalg.norm(sensitivity, axis=1)):
             total = float(np.hypot(sd, row["sigma"]))
             row.update(parameter_std=float(sd), prediction_std=total,
                        prediction_z=row["error"]/total)
@@ -137,6 +184,7 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0):
                 rank=rank, locally_identifiable=full, rank_rtol=rank_rtol, rank_atol=rank_atol,
                 singular_values=s.tolist(), condition=condition, evaluations=fit.nfev,
                 termination=fit.message, chi_square=float(fit.fun @ fit.fun),
+                holdout_chi_square=holdout_chi_square,
                 degrees_of_freedom=len(train)-rank, training=train, holdout=check)
 
 
