@@ -602,6 +602,10 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
                               residual_W=residual(sink)))
             if feedback:
                 audit[-1]["stop_feedback"] = feedback_row
+                if "energy_change" in feedback_row:
+                    ledger = feedback_row["energy_change"]
+                    ledger["first_law_defect_J"] = float(
+                        ledger["internal_J"]-ledger["applied_J"]+dt*(extraction-supplied))
             if thermal_straps is not None:
                 audit[-1]["strap_J"] = {name:dt*p for name,p in strap_rates(T).items()}
             if P is not None:
