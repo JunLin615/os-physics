@@ -286,3 +286,32 @@ class ModalDesign(unittest.TestCase):
             case["sample_times_s"] = grid
             with self.assertRaisesRegex(ValueError, "sample_times_s"):
                 run(data, "modal_design")
+
+    def test_filter_release_against_augmented_exponential(self):
+        from scipy.linalg import expm
+        from os_physics.modal_design import _sampled_history
+        grid = np.array([0., .001, .004, .007, .013])
+        windows = [[0., .004], [.004, .013]]
+        for cutoff in (.001, 10., 2000.):
+            a = 2*np.pi*cutoff
+            w = np.sqrt(4000)
+            matrix = np.array([[0, w, 0], [-w, -.06*w, 0], [a, 0, -a]])
+            init = np.array([[1, 0], [0, 1], [1, 0]])
+            values = np.array([expm(matrix*t)[2] @ init for t in grid])
+            expected = []
+            for i in (0, 2):
+                v = values[i:i+3]
+                dt = np.diff(grid[i:i+3])
+                expected.append(dt @ (v[1:]+v[:-1])/(2*dt.sum()))
+            out = _sampled_history(np.array([w/(2*np.pi)]), windows, .03, grid, cutoff)
+            np.testing.assert_allclose(out[:, 0], expected, atol=2.e-13)
+
+    def test_lowpass_grid_required(self):
+        params = dict(frequency_scale=1., damping_ratio=.01)
+        data = dict(self.data, ringdown=dict(windows_s=[[0., .01], [.01, .02]], damping_ratio=.01),
+                    parameter_cases=dict(trial=params))
+        for cutoff in (1., False, 0., -1., np.inf):
+            params["lowpass_Hz"] = cutoff
+            with self.assertRaisesRegex(ValueError, "lowpass_Hz"):
+                run(data, "modal_design")
+            params["sample_times_s"] = [0., .01, .02]

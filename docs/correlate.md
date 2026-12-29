@@ -507,3 +507,24 @@ can also reduce leakage. Check the full returned band (here up to
 0.0158。前两组采样率低于模态群频率两倍，五通道可行解看似有三种，
 加密后只剩一种。衰减和相位也可能削弱漏模。需检查全部返回频段
 （此例至 114.22 Hz）、采样相位、采样率和曝光时间。
+
+### Analog front end / 模拟前端
+
+`python benchmarks/ringdown_sampling.py --emit 1 --lowpass 100 | os-physics --analysis modal_design - --fields layouts/tip/parameter_bias/unchanged,redundancy/within_joint_limit`
+
+A sampled parameter case can set lowpass_Hz to a positive −3 dB frequency.
+All channels share a first-order displacement filter before sampling.
+For input exp(pt), rate a = 2π lowpass_Hz and output initially equal
+to the release displacement, the output is
+(a exp(pt) + p exp(−at))/(a + p). Keep the transient even when the
+mechanical velocity is nonzero at release. The nominal estimator still
+assumes continuous unfiltered averages. With the synthetic cluster and
+1 ms spacing, 100 Hz cutoff raises the tip initial bias gain from 0.0158
+to 0.5703 with unchanged mechanics. None of the five-channel layouts
+passes the joint limit. No electronics noise model or stopband guarantee.
+
+采样工况可给正的 lowpass_Hz（−3 dB 频率）。所有通道在采样前经过
+同一一阶位移低通，初值等于释放时位移。保留起始瞬态，估计器仍按
+未滤波连续均值计算。合成模态群在 1 ms 采样间隔、力学参数不变时，
+100 Hz 截止使端面初态偏差增益从 0.0158 升至 0.5703，五通道方案无一
+通过联合门槛。未模拟电子噪声，不能据此保证阻带抑制。
