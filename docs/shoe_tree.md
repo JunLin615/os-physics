@@ -297,3 +297,51 @@ DOP853 积分温度和累计向内热量，每次换浴重新启动。相对容�
 为 0、25.21144、83.67842 mm²，净热量为 0、−2.67313、−7.74105 J。
 每段四个隐式步仍高估部分接触支约 8.40 mm²。仅独立比较时间积分，
 沿用相同裁剪力学、粗网格及指定的 2.5 秒初始解。
+
+### Transfer to a finer mesh / 传递至细网格
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_face_mesh`.
+Take each synthetic eight-node root at 2.5 s and split every edge of
+the brick into 1, 2 or 3 equal parts. Interpolate within the original
+P1 tetrahedra. This preserves the volume integral of temperature and
+therefore sensible heat at constant capacity. Recompute elastic equilibrium
+on each mesh. Stored elastic energy and stress may change. The 0.82231 K
+overshoot on the full branch persists by construction. The part of the
+right face above 320 K covers 2.82898 mm² at every resolution, computed
+by clipping each triangle at the bath temperature.
+
+Start the preceding DOP853 bath cycle from these **imposed** temperatures
+(`transferred`, relative tolerance 1e−7). Areas in mm² are shown at
+transfer and after the three holds. The detached solution stays at 300 K.
+
+以下面积单位为平方毫米，分别列出传递后重平衡与三次换浴后的结果。
+脱开解保持 300 K。
+
+| Nodes / 节点 | Partial start / 部分初态 | Partial end / 部分末态 | Full start / 全面初态 | Full end / 全面末态 |
+|---:|---:|---:|---:|---:|
+| 8 | 79.403 | 25.211 | 100 | 83.678 |
+| 27 | 81.563 | 56.872 | 100 | 98.579 |
+| 64 | 80.288 | 78.109 | 100 | 100 |
+
+Separately, `retry` uses the transferred temperatures as initial guesses
+for the 2.5 s step from 300 K. The two warm guesses stall at 27 nodes
+with maximum nodal residuals 0.176 and 0.164 J. At 64 nodes both approach
+the detached solution and the solver reports failure on this run
+(SciPy 1.18.1). Failed candidates are retained without continuing them.
+Solver status may vary. Neither absence of warm roots nor spatial
+convergence follows. The time integration reuses the same spatial model.
+Tests check uniform compression against axial compliance in series and
+a partial patch against production stress and clipped heat integration.
+
+运行上方命令，将合成八节点 2.5 秒解按原四面体分片线性插值到各边
+等分 1、2、3 份的网格。常热容下保持显热积分，弹性平衡重新求解，
+应力及弹性能可变。全面接触支的 0.82231 K 超调随插值带入，逐三角形
+按浴温裁剪，右面超过 320 K 的区域均为 2.82898 平方毫米。
+`transferred` 用指定温场开始上节 DOP853 循环，相对容差 1e−7。
+
+`retry` 另以插值温场作初猜，从 300 K 重求 2.5 秒首步。两组暖初猜在
+27 节点停滞，最大节点残差分别为 0.176 和 0.164 J。64 节点均趋近
+脱开解，本次求解器仍报告失败。保留失败候选并停止相应重求路径。
+求解状态可能随环境变化，不能排除暖解，空间收敛仍未确定。时间积分
+沿用相同空间模型。测试以杆与挡块串联柔度核对均温压缩，另用生产
+算子对照部分接触下的应力和裁剪热流。
