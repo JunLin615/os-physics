@@ -293,8 +293,10 @@ def solve(*, frame, source, baseline_m, windows_s, near=None, far=None, spectrum
     if cross_spectrum is not None:
         if any(x is not None for x in (near, far, spectrum)):
             raise ValueError("choose cross_spectrum alone for random inputs")
+        from .sensor_spectrum import expand
+        spectral, extra = expand(cross_spectrum)
         return dict(frame=frame, source=source, baseline_m=baseline,
-                    **_random(windows, baseline, **cross_spectrum))
+                    **_random(windows, baseline, **spectral), **extra)
     extra = {}
     if spectrum is not None:
         if near is not None or far is not None:

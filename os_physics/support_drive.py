@@ -214,6 +214,9 @@ def solve(structure, drive_Hz=None, prescribed_real_m=None, prescribed_imag_m=No
                                         transient, periodic)) or delays):
             raise ValueError("choose cross_spectrum alone, with per-input delays")
         from ._support_random import integrate_random
+        from .sensor_spectrum import expand
+        cross_spectrum, acquisition = expand(cross_spectrum)
+        extra.update(acquisition)
         random = integrate_random(K, M, b, bed, free, fixed, ids, **cross_spectrum,
                                   probes=probes if exposure is not None else None,
                                   exposure=exposure, structure=structure, audit_modes=audit_modes, edges=edges)

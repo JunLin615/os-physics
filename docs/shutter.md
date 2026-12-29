@@ -745,3 +745,49 @@ above 0.997 in all three cases. Correlation changes from +0.998 through
 晚半个 1090 Hz 周期的相干平方均超 0.997，但相关系数由 +0.998 经
 +0.843 到 −0.998，角度均方根为 40.05、41.68、57.63 µrad。相干高
 不能保证共模抑制。
+
+### Estimate spectra from records / 从采样记录估计互谱
+
+```sh
+python benchmarks/support_record.py
+python benchmarks/support_record.py --emit | os-physics - --fields record_spectrum/segments,record_spectrum/spectral_mean_square_m2,exposures/0/linear_rms_rad
+```
+
+Use cross_spectrum.record in shutter or support_drive in place of
+frequencies_Hz, real_m2_Hz and imag_m2_Hz. Supply source, dt_s,
+displacement_m (one equal-length array in metres per input name),
+even segment_samples, overlap_samples, window (boxcar or periodic hann)
+and boolean remove_mean. Each segment is synchronous. If selected,
+subtract each channel's segment mean before tapering. Apply a delay
+only if it is absent from the recording. No resampling or antialias
+filter is applied. Unused tail samples are counted. Use no subdivisions.
+
+The callable os_physics.sensor_spectrum.estimate returns record_spectrum
+in recording order. Average FFT outer products Xᵢ conjugate(Xⱼ), multiply by
+dt_s divided by taper squared norm and double interior bins. Summing
+diagonal densities times bin_width_Hz gives the taper-weighted mean
+square averaged over segments. The response integrator internally doubles
+endpoint densities to offset half trapezoid weights. Thus response spectra
+are trapezoid-equivalent, while record_spectrum reports conventional FFT
+bins. Partial bands integrate the linear interpolation of those equivalent
+moments. Retained DC contributes mean square and is not a centered variance.
+
+Synthetic 100 nm peak quadrature at 8 Hz, sampled at 64 Hz for four
+seconds, gives 5e−15 m² per channel. With 64-sample boxcar segments
+and 32 overlap the synchronous angle is 4.22248 µrad RMS, matching
+direct harmonic response. Periodic Hann gives 3.44882 µrad because it
+spreads line power across a sharp resonance. Neither a power check nor
+the segment count establishes spectral resolution or independent samples.
+
+shutter 或 support_drive 的 cross_spectrum 可用 record 代替频率及互谱
+数组。按输入名称提供同步等长位移记录（米）、时间间隔、偶数段长、
+重叠样本数、矩形或周期 Hann 窗及是否分段去均值。时延不可重复计入。
+不重采样、不过滤混叠，不用 subdivisions。报告尾部未用点数。互谱按
+前者乘后者共轭，按段平均，内部频点加倍。record_spectrum 保留常规
+单边 FFT 归一化，响应计算另将端点加倍抵消梯形半权。子带按等效谱矩
+线性插值。保留直流时报告均方，不能解释为去均值后的方差。
+
+合成 8 Hz 正交输入，峰值 100 nm，64 Hz 采样四秒，每路均方 5e−15 m²。
+64 点矩形窗重叠 32 点，同步角均方根 4.22248 µrad，与直接谐响应一致。
+周期 Hann 窗把功率分散到尖锐共振的邻频，得到 3.44882 µrad。功率平衡
+不能证明频率分辨率足够，重叠段数也不能当成独立样本数。
