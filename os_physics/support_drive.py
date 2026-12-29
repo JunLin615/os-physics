@@ -4,7 +4,7 @@ from scipy.linalg import eigh
 from scipy.sparse import diags
 from scipy.sparse.linalg import eigsh
 
-from . import _sparse
+from . import _sparse, shutter
 from .base_response import _harmonic_solution
 from .frame import _array, _indices
 from .solid_modes import _full_system
@@ -53,8 +53,22 @@ def _anchors(groups, fixed, size, field):
     return values
 
 
+def _expose(frame, coordinates, hz, selected, windows_s, far_offset_s=0.):
+    dx, dy, dz = coordinates[1] - coordinates[0]
+    if dx <= 0 or dy != 0 or dz != 0:
+        raise ValueError("exposure requires near then far nodes aligned along +x")
+    windows = np.asarray(windows_s, float)
+    if windows.ndim != 2 or windows.shape[1] != 4:
+        raise ValueError("windows_s needs rows of four shutter times")
+    offset = float(_array(far_offset_s, (), "far_offset_s"))
+    shifted = windows + [0., 0., offset, offset]
+    near, far = [dict(tones=[[hz, value.real, value.imag]]) for value in selected[:, 2]]
+    return shutter.solve(frame=frame, source="support_drive", baseline_m=dx,
+                         near=near, far=far, windows_s=shifted)["exposures"]
+
+
 def solve(structure, drive_Hz, prescribed_real_m, prescribed_imag_m, observe,
-          stiffness_s=0, audit_modes=None, springs=(), delays=()):
+          stiffness_s=0, audit_modes=None, springs=(), delays=(), exposure=None):
     """Sparse direct response with internal stiffness-proportional damping."""
     free, K, M, mass = _full_system(**structure)
     fixed = _indices(structure["fixed"], K.shape[0], "fixed")
@@ -62,6 +76,10 @@ def solve(structure, drive_Hz, prescribed_real_m, prescribed_imag_m, observe,
     for name, group in (("fixed", fixed), ("observe", ids)):
         if not len(group) or len(np.unique(group)) != len(group):
             raise ValueError(f"{name} requires nonempty unique indices")
+    if exposure is not None:
+        if len(ids) != 2:
+            raise ValueError("exposure requires two observe nodes")
+        probes = np.asarray(structure["nodes_m"], float)[ids]
     frequencies = np.asarray(drive_Hz, float)
     if (frequencies.ndim != 1 or not frequencies.size or (frequencies < 0).any()
             or not np.isfinite(frequencies).all()):
@@ -126,6 +144,8 @@ def solve(structure, drive_Hz, prescribed_real_m, prescribed_imag_m, observe,
             support_power_W=power.tolist(), input_W=float(power.sum()),
             damping_W=float(loss), imbalance_W=float(power.sum()-loss),
             max_residual_N=float(np.max(abs(force[free])))))
+        if exposure is not None:
+            samples[-1]["exposures"] = _expose(structure["frame"], probes, hz, selected, **exposure)
         if audit_modes is not None:
             q = (phi.T @ (w*w*(M @ lifted)[free]))/((1+1j*w*b)*w2-w*w)
             error = np.zeros_like(u)

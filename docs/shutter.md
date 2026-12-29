@@ -108,3 +108,50 @@ comparison](pulse_planes.md).
 加密反而放大差异。n=3 远点在 500、1000、1200 Hz 的复位移差模分别为
 0.0614、2.297、56.31 µm。低频同号不能外推到共振附近。合成近似对照，
 阻尼未经实测，未认证幅值。另见[时域脉冲](pulse_planes.md)。
+
+## Drive lag versus sensor clocks / 激励延迟与感光面时钟
+
+```sh
+python -c 'from benchmarks.drive_clock import model; import json; print(json.dumps(model([500.])))' | os-physics - --fields samples/0/exposures/0
+python -m pip install scikit-fem
+python benchmarks/drive_clock.py --far-only > far.json
+python -m os_physics.identify far.json
+python benchmarks/drive_clock.py > both.json
+python -m os_physics.identify both.json
+```
+
+In [support_drive](solid_modes.md), optional exposure takes windows_s
+as above and signed far_offset_s (default 0). Supply exactly two observe
+nodes, near then far, on a line parallel to +x with identical y and z.
+Their x separation sets the baseline. Each frequency sample separately
+integrates its absolute z motions and reports exposures including shifted
+windows. Fit a positive exposure/far_offset_s via [identify](identify.md).
+Use samples/0/exposures/0/near_m, far_m, difference_m or reading_rad at
+the desired indices. Avoid counting differences and the same raw data
+as independent observations.
+
+A common drive delay τ rotates every phasor by exp(−iωτ). Opening the far
+shutter δ later gives a net exp(iω(δ−τ)). Even multiple frequencies cannot
+separate the two times from far motion alone. Adding near data breaks
+this symmetry when the local time derivative is informative. Check phase
+wrapping separately.
+
+Synthetic independent quadratic hex n=2 as above, τ=60 µs and δ=90 µs,
+two consecutive 250 µs exposures starting at 0 before offset, independent
+10 nm scales without added noise. Fit the n=1 linear tetrahedra at 250
+and 500 Hz. Far alone has rank one. Both give rank two but fit 66.63 and
+59.05 µs with χ²=238.16. Hold out 1000 and 1200 Hz. The latter second far
+exposure predicts −2.028 µm against +11.604 µm. Mesh bias compromises
+timing inference even with both channels. No measured calibration.
+
+support_drive 可给 exposure，含上述 windows_s 和有符号 far_offset_s（默认零）。
+observe 按近、远顺序给两个 y、z 相同、x 递增的节点，基线取 x 差。每个频率
+独立积分绝对 z 位移，输出错时后的窗口。辨识路径见上，限正偏移估值。
+不要把差值与原始观测当独立数据。共同激励延迟 τ 和远端推迟 δ 在远端只以
+差值出现，多频也不能分离。近端时间导数足够时可消除此退化，仍要检查绕相。
+
+合成独立二次六面体 n=2，τ=60 µs、δ=90 µs，错时前从零开始连续曝光两次，
+每次 250 µs，假定独立尺度 10 nm，未加噪。一次四面体 n=1 在 250、500 Hz
+仅远端秩一，双点秩二却拟合为 66.63、59.05 µs，χ²=238.16。留出 1000、
+1200 Hz，后者第二次远端预测 −2.028 µm，对照 +11.604 µm。网格偏差仍影响
+时序辨识，未经实测。
