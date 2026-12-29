@@ -283,3 +283,39 @@ the pulse endpoint readings at nodes 1 and 3 by 0.23 and 7.59 mK at
 半径 0.01 下，未分开的热导组合对侧浴升温读数的最大线性影响约 6.59 mK，
 对 0.2 s 节点 1、3 分别约 0.23、7.59 mK。改变解、秩阈值和时间步复核。
 选观测时需考虑量纲、噪声、偏差及相关性，用于选型后需另做独立验证。
+
+## Discretization bias in bath fits / 热浴辨识的离散偏差
+
+```sh
+python benchmarks/bath_bias.py --layers 4 --steps 64 --offset 0.02 > bias.json
+python -m os_physics.identify bias.json
+```
+
+Use `thermal_baths/i/mean_temperature_K` for the final area mean of the
+solid surface facing a bath. In the [two-supported-face control](assembly.md#two-supported-faces--双面支承)
+fit one common h to the exact lower-face mean at 0.1 s. Hold out a second
+step experiment ending at 0.025 s with the same step size. Compare the same
+face temperature and mean z motion against the continuum series. Assign
+5 mK independent errors plus a 20 mK offset standard deviation shared across
+both temperature readings, and 100 pm independent displacement error.
+No added noise. Every late fit is exact to numerical precision with zero
+degrees of freedom. The true h is 24000 W/(m² K).
+
+| layers 层 | steps to 0.1 s 步 | fitted h | early error mK | early error pm | χ² |
+|---:|---:|---:|---:|---:|---:|
+|2|8|23758|−477.65|−1667|4818.02|
+|2|64|22254|−322.39|−2355|2693.53|
+|4|64|23731|−31.04|−770|63.64|
+|8|64|24101|−9.91|−147|3.96|
+
+At four layers, removing the shared offset with `--offset 0` raises the
+joint score to 91.64 without changing the fit. The assumed measurement
+covariance excludes discretization bias. The same support and input data
+can yield different apparent parameter values across meshes.
+
+上述路径读取面向热浴的实体末态面积平均温度。两支承阶跃解析对照中，
+用 0.1 s 下表面均温拟合两面共用的 h，真值 24000 W/(m² K)。独立试验
+在相同步长下于 0.025 s 结束，留出同一面均温和平均 z 位移。假定独立误差
+5 mK 和 100 pm，另有两次温度共用的 20 mK 偏差标准差，未加噪声。
+单次拟合自由度为零，训练残差近零，所得热导仍随网格改变。四层时去除
+共享项，联合得分升至 91.64，拟合值不变。观测协方差未含离散偏差。

@@ -247,8 +247,9 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             for i in indices]
     if baths:
         history["thermal_baths"] = [
-            dict(area_m2=area, heat_W=flow, bath_K=float(t[-1]))
-            for (_, t, area), flow in zip(baths, bath_flow(-1))]
+            dict(area_m2=area, heat_W=flow, bath_K=float(t[-1]),
+                 mean_temperature_K=float(np.average(T, weights=w)))
+            for (w, t, area), flow in zip(baths, bath_flow(-1))]
     if interfaces:
         history["thermal_interfaces"] = [
             dict(summary, heat_W=float(g @ (B @ T)), max_jump_K=float(np.max(abs(B @ T))))
