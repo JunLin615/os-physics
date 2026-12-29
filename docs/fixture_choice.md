@@ -589,3 +589,50 @@ not certify either coupled solution.
 结果 18.45329 nrad，单换温度节点就使 P2 读数升高 2.59293 nrad，
 跨过 20 nrad。沿厚度加至三层时，耦合 Q2 与 P2 分别为 20.41061、
 19.11915 nrad，仍有分歧。冻结对照不能验证任一耦合解的精度。
+
+## Prescribed cooling / 固定热流
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.fixture_flux --order 2
+python -m benchmarks.fixture_flux
+python -m benchmarks.fixture_flux --layers 3
+python -m benchmarks.fixture_flux --plane 3
+```
+
+On the same synthetic plate prescribe outward flux at z = 0 instead of
+solving for contact. Insulate the sides and hold the top at 300.1 K.
+Use SI coordinates, A = 5π/0.020, B = π/0.008, C = hypot(A,B) and
+F(k) = sinh(k(0.004−z))/(k cosh(0.004 k)). An independent harmonic
+solution for conductivity 100 W/(m K) follows.
+
+同一合成板改为底面给定向外热流，侧面绝热，顶面恒温 300.1 K，热导率
+100 W/(m K)。按上式定义 A、B、C、F，坐标用米。下式为给定热流和独立
+解析温场，不解接触反馈。
+
+```text
+q = 2500 + 400 cos(Ax) (1 + cos(By))                       [W/m²]
+T = 300.1 − (2500 (0.004−z) + 400 cos(Ax) (F(A) + cos(By) F(C))) / 100  [K]
+```
+
+Tensor Gauss integration on bricks and mapped square integration on
+triangles use the same order per direction. Check total power 0.4 W,
+shoe power 0.04−0.0128/π W over the last 2 mm, and x moment
+0.004−800×0.008/A² W m. At (2,2) order 2 gives Q2 total error below
+1e−12 W but shoe error +0.366 µW. At order 8 both loads and moment
+match within 1e−12 in SI units on the meshes below. Maximum absolute
+temperature error at shared corners still depends on the volume space.
+
+矩形用张量高斯积分，三角形由正方形映射，每方向同阶。分别核对总功率、
+末端 2 mm 鞋区功率和 x 一阶矩，解析值见上。网格 (2,2) 二阶积分时 Q2
+总功率误差低于 1e−12 W，鞋区却偏高 0.366 µW。下表八阶积分时两项功率和
+一阶矩误差按国际单位均低于 1e−12，共用角点最大绝对温差仍随空间离散改变。
+
+| Mesh (p,z) / 网格 | Q2 (µK) | P1 (µK) |
+|---|---:|---:|
+| 2,2 | 33.56 | 3529.41 |
+| 2,3 | 2.71 | 2495.27 |
+| 3,2 | 39.69 | 3219.36 |
+
+The sampling set changes under refinement. These corner errors do not
+bound the coupled tilt. 加密时角点集合也变，不能借此给出耦合倾角误差上界。
