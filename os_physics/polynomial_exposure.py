@@ -62,7 +62,7 @@ def exposure(knots_s, evaluate, degree, threshold, *, depth=20, guard=0.):
 
 
 def temperature_duration(times_s, temperature_K, threshold_K, *, rates_K_s=None,
-                         guard_K=1e-10, depth=20):
+                         guard_K=1e-10, depth=20, error_K=0., rate_error_K_s=0.):
     """Union of hot intervals in synchronized, named temperature records."""
     from scipy.interpolate import CubicHermiteSpline
 
@@ -84,26 +84,50 @@ def temperature_duration(times_s, temperature_K, threshold_K, *, rates_K_s=None,
     values = matrix(temperature_K)
     if values.min() <= 0:
         raise ValueError("positive absolute temperatures required")
+    if not 0 <= error_K < np.inf or not 0 <= rate_error_K_s < np.inf:
+        raise ValueError("expected finite nonnegative uncertainty radii")
     if rates_K_s is None:
-        def trace(at):
-            return np.array([np.interp(at, t, y) for y in values])
+        if rate_error_K_s:
+            raise ValueError("rate uncertainty requires rates")
         degree = 1
+        traces = [lambda at, y=y: np.interp(at, t, y) for y in values]
     else:
         rates = matrix(rates_K_s)
-        trace = CubicHermiteSpline(t, values, rates, axis=1)
-        # Check every interior extremum as well as the supplied observations.
+        degree = 3
+        traces = []
         for y, rate in zip(values, rates):
             spline = CubicHermiteSpline(t, y, rate)
             roots = spline.derivative().roots(extrapolate=False)
             if np.any(spline(roots[np.isfinite(roots)]) <= 0):
                 raise ValueError("Hermite interpolation reaches nonpositive Kelvin")
-        degree = 3
+            traces.append(spline)
 
-    def bounds(fn):
-        row = exposure(t, fn, degree, threshold_K, depth=depth, guard=guard_K)
-        return {k: row[k] for k in ("duration_s", "unresolved_s")}
+    def bounds(series):
+        def evaluate(at):
+            return np.array([fn(at) for fn in series])
 
-    channels = {key: bounds(lambda at: trace(at)[i:i+1]) for i, key in enumerate(temperature_K)}
-    return dict(threshold_K=threshold_K, guard_K=guard_K, depth=depth,
-                interpolation="linear" if degree == 1 else "cubic Hermite",
-                channels=channels, union=bounds(trace))
+        def measure(fn):
+            return exposure(t, fn, degree, threshold_K, depth=depth, guard=guard_K)
+
+        row = measure(evaluate)
+        result = {k: row[k] for k in ("duration_s", "unresolved_s")}
+        if error_K or rate_error_K_s:
+            def radius(at):
+                # The two derivative shape functions have opposite signs.
+                # Their absolute values sum to h*u*(1-u) in local time u.
+                h = at[-1]-at[0]
+                u = (at-at[0])/h
+                return error_K + rate_error_K_s*h*u*(1-u)
+
+            low = measure(lambda at: evaluate(at)-radius(at))
+            high = measure(lambda at: evaluate(at)+radius(at))
+            result["outer_duration_s"] = [low["duration_s"][0], high["duration_s"][1]]
+        return result
+
+    channels = {key: bounds([trace]) for key, trace in zip(temperature_K, traces)}
+    result = dict(threshold_K=threshold_K, guard_K=guard_K, depth=depth,
+                  interpolation="linear" if degree == 1 else "cubic Hermite",
+                  channels=channels, union=bounds(traces))
+    if error_K or rate_error_K_s:
+        result.update(error_K=error_K, rate_error_K_s=rate_error_K_s)
+    return result
