@@ -1612,3 +1612,36 @@ report describe the selected fit only.
 时报错。合成限位 3 µm 初值停在秩零、卡方约 234795，1.1 µm 初值达到
 满秩且卡方接近零。仍需检查各解秩和残差，不能保证全局最优。主报告协方差、
 剖面和求值次数均针对选中解。
+
+## Does the probe calibration transfer? / 探头标定能否外推？
+
+```sh
+python benchmarks/window_lag_fit.py | os-physics --analysis identify - --fields estimates,std,holdout
+python benchmarks/window_lag_fit.py --fraction .25 | os-physics --analysis identify - --fields estimates,std,holdout
+```
+
+In transient assembly models bind a positive
+`thermometers/name/readout/tau_s` in seconds. Observe
+`thermometers/name/readout/windows/i/mean_K` or
+`thermometers/name/readout/history_K/i` in kelvin. Supply any
+correlation between overlapping observations. See the [passive
+readout](assembly.md#thermometer-readout--温度计示值).
+
+Prescribe all nodes starting at 300 K. Train on the second half of a
+10 s ramp at +1 K/s. Hold out the second half of a separate 2 s ramp
+at −4 K/s. The analytical mean follows by integrating the unit ramp
+response t − τ(1 − exp(−t/τ)). With independent assigned 20 mK
+standard deviations the pure 2 s probe gives 2.000 ± 0.023 s.
+Mixing in 25% of an 8 s response yields 2.907 ± 0.028 s and an exact
+training fit, yet overpredicts the withheld reading by 0.153 K
+(6.75 prediction standard deviations). One fitted window has zero
+residual degrees of freedom. The narrow local interval excludes model
+discrepancy. This prescribed-temperature check isolates the indicator.
+
+瞬态 assembly 可绑定上述正时间常数（秒），观测窗口均值或示值历史（K）。
+重叠观测的相关性需另行输入。全部节点从 300 K 起，训练用 +1 K/s 升温
+10 秒的后半窗，留出用独立 −4 K/s 降温 2 秒的后半窗。解析积分单位斜坡
+响应，假设独立标准差 20 mK。纯 2 秒探头估得 2.000 ± 0.023 秒。
+混入 25% 的 8 秒响应后，单时间常数拟合得 2.907 ± 0.028 秒，训练残差
+仍为零，但留出高估 0.153 K，约为预测标准差的 6.75 倍。单窗拟合无剩余
+自由度，局部区间未含模型偏差。该合成对照指定温度，仅检验示值。
