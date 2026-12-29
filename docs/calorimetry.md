@@ -1414,3 +1414,32 @@ Training wall and probe temperatures constrain the shared split. Total
 power readings alone leave both holdout-only coefficients unobserved.
 训练浴壁温和探头温度能约束共用分流。单凭总功率观测无法确定留出浴
 独有的两个系数。
+
+### Missing pulse shapes / 漏掉的脉冲形状
+
+`OPENBLAS_NUM_THREADS=1 python -m benchmarks.tank_mismatch` generates
+independent temperature ODE observations. In the third bath only, add
+a triangular change to efficiency (−0.06 peak), wall share (+0.06), or
+both. The tent vanishes at intervals 0 and 12, where deposited power is
+observed, and peaks at 6. All four cases have identical fit inputs and
+rank 13/13. Predicted minus integrated export errors are respectively
++1.3003, +0.1641, +1.4572 J versus a control within 1 nJ. The local
+0.382 J standard deviation excludes this shape uncertainty.
+
+A third power sample at interval 6 exposes the linear efficiency error
+(power χ² = 96). Adding an efficiency knot without that sample gives rank
+13/14. Adding both fits all power samples but leaves 0.0432 K wall RMSE
+and +0.1569 J export error. The fitted segments interpolate the powered
+intervals, with the last segment extending to 15 after heating stops.
+Holdout temperatures never enter calibration. The power samples do.
+Use `--emit | os-physics --analysis tank_scale -` for the joint two-meter
+case. All values are synthetic.
+
+运行上述脚本。只在第三浴的效率、壁面分流比例或两者上叠加三角变化，
+第 6 段分别达 −0.06、+0.06，在功率采样段 0、12 为零。独立温度方程
+积分生成观测。含无扰动对照的四种情形拟合输入完全相同，秩均为 13/13。
+预测净输运减积分值依次为 +1.3003、+0.1641、+1.4572 J，对照差小于 1 nJ。
+局部标准差 0.382 J 未含形状误差。第 6 段补功率读数使线性假设的功率
+χ² 达 96。仅补效率节点时秩 13/14。两者都补可重现功率，但壁温均方根
+误差仍有 0.0432 K，净输运仍偏高 0.1569 J。末段拟合延伸至停热后的
+第 15 段。留出温度不参与拟合，功率读数参与。全部为合成对照。
