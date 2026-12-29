@@ -65,6 +65,15 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
                 or np.any(meters[:,:2]>=power.shape) or np.any(meters[:,3]<=0)):
             raise ValueError("supply run, interval, deposited W, positive sigma W per reading")
         ri,ti = meters[:,:2].astype(int).T
+        fit_zero = efficiency_fit.get("fit_zero",False)
+        if type(fit_zero) is not bool or (fit_zero and not len(meters)):
+            raise ValueError("fit_zero must be boolean and needs power readings when enabled")
+        if fit_zero:
+            direction = 1./meters[:,3]
+            norm = np.linalg.norm(direction)
+            if not 0 < norm < np.inf:
+                raise ValueError("power zero precision out of range")
+            direction /= norm
         if not electrical[:-1].any():
             raise ValueError("efficiency_fit requires training heat")
         # Use unit efficiency for the conservative table-domain test.
@@ -149,8 +158,16 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
                 jac.append((j/sigma[None,:,None]).reshape(-1,len(names)))
             if efficiency_fit is not None:
                 parts = electrical[ri,ti,None]*weights[ri,ti]*np.exp(x[7:])
-                residual.append((parts.sum(axis=1)-meters[:,2])/meters[:,3])
-                jac.append(np.pad(parts/meters[:,3,None],((0,0),(7,0))))
+                r = (parts.sum(axis=1)-meters[:,2])/meters[:,3]
+                j = parts/meters[:,3,None]
+                if fit_zero:
+                    # Profile out one additive meter zero in whitened coordinates.
+                    cache["zero_W"] = float(-(direction@r)/norm)
+                    cache["zero_gradient"] = -(direction@j)/norm
+                    r = r-direction*(direction@r)
+                    j = j-np.outer(direction,direction@j)
+                residual.append(r)
+                jac.append(np.pad(j,((0,0),(7,0))))
             cache.update(x=x.copy(),r=np.concatenate(residual),j=np.vstack(jac))
         return cache
 
@@ -164,10 +181,16 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
     if efficiency_fit is not None:
         residual = sol.fun[len(training)*2*len(dt):]
         report.update(power_residual_sigma=residual.tolist(),power_chi_square=float(residual@residual))
+        if fit_zero:
+            report.update(profiled_zero_W=evaluate(sol.x)["zero_W"],
+                          effective_observations=report["observations"]-1)
     if not sol.success or rank<len(names) or sol.active_mask.any():
         return dict(report,status="unresolved",candidate=candidate,termination=sol.message,
                     active_bounds=[n for n,a in zip(names,sol.active_mask) if a])
     factor = vh.T/s
+    if efficiency_fit is not None and fit_zero:
+        propagated = cache["zero_gradient"] @ factor[7:]
+        report["zero_std_W"] = float(np.hypot(1./norm,np.linalg.norm(propagated)))
     audit = dict(samples=t)
     liquid,pred,_,_ = forward(-1,sol.x,audit)
     if efficiency_fit is not None:

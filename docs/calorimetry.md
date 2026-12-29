@@ -1339,3 +1339,30 @@ holdout coefficients. Rank tests are local and do not establish uniqueness.
 每条曲线取常数时虽满秩，功率 χ² 达 220.5。去掉训练浴功率读数，
 训练效率可与 fk 同比例变化。留出浴两个读数无法确定三个独立系数。
 局部秩检验不能证明唯一。
+
+### Common power-meter zero / 功率计共同零偏
+
+Set `efficiency_fit.fit_zero` to true to model each reading as total
+deposited watts plus one unknown constant zero and independent Gaussian
+error. Whiten by the specified standard deviations. Project the residual
+and efficiency Jacobian orthogonally off the inverse-noise vector.
+This removes one effective observation. Reported rank refers to the
+remaining parameter columns. On an unresolved fit `profiled_zero_W`
+is only a candidate. For a resolved fit `zero_std_W` combines conditional
+meter variance with propagated parameter covariance. Gain errors and
+zero drift are excluded.
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.tank_zero`. An unmodelled
++0.16 W offset gives a near-zero residual yet overestimates synthetic
+holdout transport by 0.723 J. Freeing the offset drops rank to 10/11.
+Adding a heater-off reading at 0.02 W standard deviation restores rank
+11/11, with linearized transport standard deviation 0.273 J. Heater-off
+means zero deposited power by assumption. Holdout temperatures are
+reserved, while some holdout power readings enter the fit.
+
+令 efficiency_fit.fit_zero 为真，沉积功率观测共用一个加性零偏，误差独立。
+按标准差白化后，从残差和灵敏度中投影去除共同零偏方向，有效观测少一个。
+秩按余下参数列计。未解时零偏仅为候选，已解时标准差含条件方差和参数传播。
+不含增益或零点漂移。合成 +0.16 W 共偏若忽略，残差近零仍高估留出净输运
+0.723 J。拟合共偏时秩为 10/11，补一次已知零沉积的停热读数后恢复到 11/11，
+净输运线性化标准差 0.273 J。留出温度，仍取部分留出段功率读数。
