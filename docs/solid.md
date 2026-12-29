@@ -659,3 +659,29 @@ solid 的 rollers 按零起算顶点组指定约束。normal 在模型坐标内�
 residual_N 为自由基下最大力分量绝对值，reaction_N 保留全局支反力。
 双向无摩擦约束不含脱开或滑动定律。合成例顶点 3 沿 (0.6,0.8,0)
 走 1 µm，法向反力 44.4667 N，切向为零。
+
+### Guide loads on a heated part · 热态支承载荷
+
+```sh
+os-physics examples/guided.json --fields anchors/right/roller_resultant,anchors/right/reaction_N
+```
+
+A parts point, face or window anchor accepts roller with normal and optional
+travel_m. Its roller_resultant gives the signed normal load, force on the
+part and moment about the frame origin in undeformed coordinates. For
+intersecting constraints the solver recovers each multiplier from the
+reaction in the Cartesian free components. The solid roller_resultants
+follow input order. cartesian_reaction_N and mid_cartesian_reaction_N
+exclude guide forces. Total nodal reactions still include them.
+
+For the heated synthetic bar, −EαΔT A = −1400 N in x. The guide carries
+−2333.33 N along its normal, countered in y by a +1866.67 N stop.
+Integrate nodal moments including quadratic midpoints. Treating the load
+as centered can hide the discretization error from transverse restraint.
+
+parts 的点、面或局部窗口锚可设 roller，给 normal 和可选 travel_m。
+roller_resultant 报有符号法向力、作用在零件上的力及相对未变形坐标原点的矩。
+交叉约束按笛卡尔自由分量分解，solid 的 roller_resultants 与输入同序，
+cartesian_reaction_N 及二次中点对应字段已扣导向力，总节点反力仍含导向力。
+本例轴向 −1400 N，斜向 −2333.33 N，横向限位 +1866.67 N。力矩需逐节点
+求和并计入二次中点。假定合力作用在面心会掩盖横向约束引起的离散误差。

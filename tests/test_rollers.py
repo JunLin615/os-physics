@@ -39,3 +39,36 @@ class Roller(TestCase):
             solve(dict(case,rollers=case["rollers"]*2))
         with self.assertRaisesRegex(ValueError,"roller"):
             solve(dict(case,rollers=[dict(vertices=[4],normal=[1,0,0])]))
+
+    def test_heated_guide(self):
+        case = json.loads((Path(__file__).parents[1]/"examples/guided.json").read_text())
+        for order in (1,2):
+            result = solve(dict(case,order=order))
+            right = result["anchors"]["right"]
+            guide = right["roller_resultant"]
+            # nu=0, axial force is -E alpha deltaT A. The guide takes the
+            # entire axial load while a Cartesian stop balances its y load.
+            force = -70e9*2e-5*10*1e-4
+            self.assertAlmostEqual(guide["normal_force_N"],force/.6)
+            np.testing.assert_allclose(guide["force_N"],[force,force*4/3,0])
+            self.assertAlmostEqual(right["reaction_N"][1],-force*4/3)
+            # y restraint distorts nodal x forces. Rebuild moment from x
+            # reaction at each right-face node, without a centroid assumption.
+            fields = result["fields"]["structure"]
+            points = np.array(result["case"]["structure"]["nodes_m"])
+            reactions = np.array(fields["reaction_N"])
+            if order == 2:
+                points = np.vstack((points,points[fields["mid_edges"]].mean(axis=1)))
+                reactions = np.vstack((reactions,fields["mid_reaction_N"]))
+            face = np.isclose(points[:,0],.02)
+            guide_load = reactions[face,:1]*[1,4/3,0]
+            expected = np.cross(points[face],guide_load).sum(axis=0)
+            np.testing.assert_allclose(guide["moment_Nm"],expected,atol=1e-10)
+
+    def test_intersecting_guides(self):
+        case = dict(self.case,rollers=[dict(vertices=[3],normal=axis)
+                                      for axis in ([3,4,0],[1,0,0])])
+        r = solve(case)
+        combined = np.sum([row["force_N"] for row in r["roller_resultants"]],axis=0)
+        np.testing.assert_allclose(combined,r["reaction_N"][3],atol=1e-12)
+        np.testing.assert_allclose(r["cartesian_reaction_N"][3],0,atol=1e-12)
