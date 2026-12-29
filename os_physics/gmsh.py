@@ -291,6 +291,58 @@ def compare_patch(reference, rebuilt, patch, *, flux_W_m2=None, traction_Pa=None
     return result
 
 
+def transfer_panels(reference, rebuilt, panels, *, quadratic=False, require_full=True,
+                    tolerance_m=1e-10, coverage_tolerance=1e-10):
+    """Accumulate registered planar patches, allowing a jump across each fold."""
+    if not panels or type(require_full) is not bool or type(quadratic) is not bool:
+        raise ValueError("supply panels and boolean transfer options")
+    n = len(rebuilt["nodes_m"])
+    tags = rebuilt["node_tags"]
+    index = {tag: i for i, tag in enumerate(tags)}
+    if len(tags) != n or len(index) != n:
+        raise ValueError("expected unique rebuilt node tags")
+    for mesh in (reference, rebuilt):
+        seen = set()
+        for name in panels:
+            if name not in mesh["faces"]:
+                raise ValueError(f"missing patch {name}")
+            for face in mesh["faces"][name]:
+                key = tuple(sorted(face))
+                if key in seen:
+                    raise ValueError(f"repeated triangle on {name}")
+                seen.add(key)
+
+    forces = np.zeros((n, 3))
+    edges = {}
+    sources = {}
+    audits = {}
+    for name, fields in panels.items():
+        if not fields or set(fields)-{"flux_W_m2", "traction_Pa"} or any(
+                v is None for v in fields.values()):
+            raise ValueError(f"expected flux_W_m2 or traction_Pa on {name}")
+        mechanical = "traction_Pa" in fields
+        row = compare_patch(reference, rebuilt, name, **fields,
+                            quadratic=quadratic and mechanical,
+                            tolerance_m=tolerance_m, coverage_tolerance=coverage_tolerance)
+        audits[name] = row
+        if require_full and not row["within"]:
+            raise ValueError(f"incomplete coverage on {name}")
+        nodes = [index[tag] for tag in row["rebuilt_node_tags"]]
+        if mechanical:
+            forces[nodes] += row["rebuilt_quadratic_loads_N" if quadratic else "rebuilt_loads_N"]
+            for pair, load in row.get("rebuilt_midpoint_loads_N", []):
+                edge = tuple(sorted(pair))
+                edges[edge] = edges.get(edge, np.zeros(3)) + load
+        if "flux_W_m2" in fields:
+            power = np.zeros(n)
+            power[nodes] = row["rebuilt_power_W"]
+            sources[name] = dict(integrated_surface=dict(source=f"registered panel {name}",
+                faces=np.asarray(rebuilt["faces"][name]).tolist(), nodal_power_W=power.tolist()))
+    return dict(structure_loads=dict(order=2 if quadratic else 1, loads_N=forces.tolist(),
+                midpoint_loads_N=[[list(pair), force.tolist()] for pair, force in sorted(edges.items())]),
+                additional_sources=sources, coverage=audits)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mesh", type=Path)

@@ -313,3 +313,31 @@ in x keeps half of the 200 µW and 0.2 N ramps on one quarter of the area.
 力矩得到漏失力矩。平衡残差只核对公共部分，含容许离面偏差造成的力矩变化。
 漏失合力为零仍可能漏失力偶，力的上界按节点模长插值积分。合成网格沿 x
 正向平移 5 毫米，四分之一面积保留了线性分布的 200 微瓦与 0.2 牛各一半。
+
+### Loads across a fold / 折面载荷
+
+```sh
+python -m benchmarks.remesh_panels
+python -m benchmarks.remesh_panels --emit 2 2 | python -m os_physics - --fields balance_W,structure/residual_N
+```
+
+Use `os_physics.gmsh.transfer_panels(reference, rebuilt, panels, quadratic=True)`
+for named planar faces in a common frame. Each panel supplies its own
+`traction_Pa` and/or inward `flux_W_m2` on the full reference node list.
+Use disjoint face sets on conforming boundaries. Repeated triangles are
+rejected, geometrical aliases with different connectivity across labels
+are the caller's responsibility. Insert `structure_loads` into the rebuilt
+structure and `additional_sources` into the assembly. Forces add on shared
+corners and edges, while signed heat remains separate per panel. Partial
+coverage raises unless `require_full=False`. Inspect every coverage record
+before using clipped loads. This does not project onto a changed curvature.
+
+合成例将六个面各自的 3×3 网格传至 2×2 或 4×4。各同名面须共面、同向，
+同一坐标系下按原网格全节点分别给出面力或向内热流。不同面可在折边跳变，
+角点和二次边力累加，热源分开保留。调用者应确保各面域内部互不重叠，
+跨组只查重同节点三角形。默认拒绝缺面，允许裁剪后须逐面查 coverage。
+不适用于曲率变化。导热率 10 W/(m K)，仅原点固定 300 K，解析梯度
+G=(1000,−500,250) K/m。热位移为 α[(G·x)x−G|x|²/2] 加刚体转动，
+再叠加主应力 (2,−1,0) MPa 的均匀弹性应变。总功率为零，热流一阶矩
+为 (.01,−.005,.0025) W m。两档二次解重心应力分量最大误差均小于
+3e−7 Pa，限此多项式对照。
