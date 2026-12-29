@@ -1226,3 +1226,54 @@ gives the heat since no shear energy remains. The reference opens at
 修正滑移速率，按热平衡积分至温升 0.5 K。以剪力对切向位移积分另核耗散。
 表中采样解减去连续参照，压入残差均小于 1e−14 m。开离误差未单调下降，
 不可仅凭耗散或反馈残差选择步长。No experimental validation.
+
+#### Passive normal expansion / 被动法向热膨胀
+
+```sh
+os-physics examples/sliding_passive.json --fields thermal_feedback/status,thermal_feedback/closure_m,thermal_feedback/replay/energy/total
+```
+
+Set positive `passive_tolerance_K` instead of the actuator tolerance in m.
+Use the same gain matrix G and iteration limit. The top level retains the
+one-way calculation. Check `thermal_feedback.status` before using `replay`.
+The maximum absolute temperature update must meet the tolerance across
+all nodes and times. The residual in m is G times this signed update.
+No shear_per_closure in this model. The normal free energy is
+
+    c = prescribed closure + G (T − T_initial)
+    N_i = k_i max(c_i,0)
+    Ψ_normal = Σ N_i²/(2 k_i)
+
+The entropy contribution −GᵀN gives an internal energy correction
+−TᵀGᵀN and signed reversible heating T_j Σ_i G_ij dN_i at node j.
+C is the uncoupled heat capacity. To certify positive constrained capacity
+on free nodes we require diag(C/T) − Gᵀ diag(k) G positive definite
+using all pads and each node's highest trial or updated temperature
+in each pass. This conservative check may exclude viable partial contact.
+Heating and cooling can both occur without sliding.
+
+Assume linear sample interpolation, integrate reversible heat over the
+closed part of each step, then apply interval mean power. Network
+convection and radiation follow the chosen thermal integrator.
+In replay history, normal_work_J uses effective closure and
+external_normal_work_J uses prescribed closure. reversible_heat_J
+is per thermal node. In the combined energy ledger, work_J includes
+only external work, deposited_J counts friction alone. Add
+coupling_change_J to mechanical_change_J and thermal_change_J before
+balancing against work plus external heat less environment and sink.
+Reversible heat is internal. Preserve time refinement even after convergence.
+
+指定正的 passive_tolerance_K 替代执行器压入容差，禁用剪切压入交叉项。
+原工况保留在顶层。检查所有时刻、所有节点的最大温度更新量达标后再取
+replay。上式采用单向法向弹簧自由能，热容为未耦合值。用各自由节点最高
+试算温度、全接触刚度做正定充分条件检查，可能保守拒绝局部接触。
+按温度与压入量线性插值，在实际闭合时段积分可逆热，区间平均后输入热网。
+history 中 normal_work_J 含热膨胀，external_normal_work_J 仅计外加压紧。
+总账 work_J 仅计外功，deposited_J 仅计摩擦转热。储能另加 coupling_change_J，
+不可将可逆热再计入外热。需独立加密时间。
+
+The synthetic two-pad example combines release, engagement, moving
+conductance, convection, radiation and a fixed bath. At the supplied
+coarse samples, friction contributes 0.130157 mJ and reversible heating
+0.655823 mJ. 合成双点例包含开离、接触、移动热导、对流、辐射与恒温端。
+以上为粗步长计算，未做实测或时间收敛认定。
