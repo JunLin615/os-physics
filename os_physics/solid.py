@@ -1,6 +1,7 @@
-"""Small dense, linear and quadratic tetrahedral thermoelasticity."""
+"""Sparse, linear and quadratic tetrahedral thermoelasticity."""
 from itertools import combinations
 import numpy as np
+from . import _sparse
 
 
 def _element(x, E_Pa, nu, alpha_per_K=0, rho_kg_m3=0):
@@ -79,7 +80,7 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
         if order == 2:
             ids = [edge_ids[tuple(sorted(pair))] for pair in combinations(face,2)]
         f[ids] += np.asarray(traction) * np.linalg.norm(np.cross(b-a, c-a)) / 6
-    K = np.zeros((f.size, f.size))
+    blocks = []
     records = []
     for ids, mid in zip(cells, material_ids):
         if type(mid) is not int or not 0 <= mid < len(materials):
@@ -102,18 +103,20 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
             weights = np.full(4,.25)
         dofs = (3*local[:, None]+np.arange(3)).ravel()
         f[local] += V*rho*weights[:,None]*g
+        block = np.zeros((len(dofs),len(dofs)))
         for op, thermal in samples:
             term = V/len(samples) * op.T @ D
-            K[np.ix_(dofs,dofs)] += term @ op
+            block += term @ op
             f[local] += (term @ thermal).reshape(-1,3)
+        blocks.append(block)
         records.append((dofs,B,D,strain,V))
+    K = _sparse.matrix([r[0] for r in records], blocks, f.size)
+    del blocks
     free = np.setdiff1d(np.arange(f.size), fixed)
     u = np.zeros(f.size)
     if len(free):
-        A = K[np.ix_(free,free)]
-        if np.linalg.matrix_rank(A) < len(free):
-            raise ValueError("check rigid modes, disconnected nodes and element conditioning")
-        u[free] = np.linalg.solve(A, f.ravel()[free])
+        direct = _sparse.factor(K[free][:,free], "check rigid modes, disconnected nodes and element conditioning")
+        u[free] = direct(f.ravel()[free])
     reaction = K @ u - f.ravel()
     stresses = [D @ (B @ u[dofs]-strain) for dofs,B,D,strain,V in records]
     displacement = u.reshape(-1,3)
@@ -122,7 +125,7 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
     if order == 2:
         extra = dict(mid_edges=np.array(edges).tolist(),
                      mid_displacement_m=displacement[n:].tolist(), mid_reaction_N=reactions[n:].tolist())
-    return dict(frame=frame, displacement_m=displacement[:n].tolist(), **extra,
+    return dict(frame=frame, dofs=f.size, stiffness_nnz=K.nnz, displacement_m=displacement[:n].tolist(), **extra,
                 deformed_m=(x+displacement[:n]).tolist(), stress_Pa=np.array(stresses).tolist(),
                 volume_m3=[r[-1] for r in records], reaction_N=reactions[:n].tolist(),
                 residual_N=float(np.max(abs(reaction[free]), initial=0)))

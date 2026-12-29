@@ -13,7 +13,7 @@ Check reaction_N and the maximum free-component imbalance residual_N.
 
 The example expands by 2 µm along each 10 mm axis. Fixing all components
 gives −28 MPa normal stress. Tests also prescribe tractions on four oblique
-cells to recover shear. These are analytical checks. Dense linear elements
+cells to recover shear. These are analytical checks. Linear elements
 are for small problems, small strains and small rotations. They can be too
 stiff in bending or near incompressibility. Refine the mesh and compare.
 No automatic detection of mesh intersections.
@@ -38,3 +38,15 @@ midpoints. See [gradient benchmark](refinement.md).
 可选 order=2 引入共享边中点。两端同分量均固定时中点也固定，孤立点支承
 需特别核对。均匀面力分配到三边中点，体积分采用四点二次精度公式。
 合计支反力时加上 mid_reaction_N。应力仍仅采样中心，温度场仍为线性。
+
+Static solid stiffness and assembly heat conduction use sparse matrices.
+dofs and stiffness_nnz report the full mechanical dimension and stored
+nonzero count. The direct solver uses diagonal scaling and rejects singular
+or very small pivots. This heuristic can flag severe scale separation.
+Review constraints, material contrast and cell quality. Sparse factors and
+quadratic element blocks can still consume significant memory. The separate
+modal model still uses dense matrices.
+
+静力刚度和装配导热采用稀疏矩阵，dofs 与 stiffness_nnz 给出机械总自由度及
+非零元数。对角缩放后若主元过小，需检查约束、材料差异与网格质量。分解时
+仍可能增加内存。独立模态模型仍使用稠密矩阵。
