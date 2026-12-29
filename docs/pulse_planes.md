@@ -63,3 +63,54 @@ Newmark 与模态之差、模态梯形求积与端点积分之差、曝光结束
 四分之一。前两档网格参考值由 −24.415 变为 +17.097。n=3、m=128 时
 共同、局部和残余分别为 +24.875、+4.256 和 −.095。空间变化仍大于
 末次时间加密变化。第三档未做全模态检查，无连续体误差界或样机验证。
+
+## Frequency and gain · 频率与增益
+
+```sh
+OPENBLAS_NUM_THREADS=1 python benchmarks/ringdown_modes.py
+python -m unittest discover -s tests -p test_ringdown_modes.py
+```
+
+A second check uses six lowest sparse modes. For each natural frequency
+ω in rad/s set d = (2 + 2e−6 ω²)/2, b = √(ω²−d²), p = −d+ib.
+The impulse response is Im(exp(pt))/b. The unit triangular acceleration
+pulse is the convolution of two width-T rectangles divided by T.
+Integrating at 2T and averaging over the following T/4 gives relative
+displacement per unit participation
+
+    H = −Im[ (exp(pT)−1)² / (T p²) × (exp(pT/4)−1)/(pT/4) ] / b.
+
+For each mass-normalized shape multiply H by its +z participation
+(including fixed-node mass coupling) and near minus far z amplitude.
+This dimensionless multiplier G is independent of eigenvector sign.
+Sum displacements before applying atan2 with 90 mm separation.
+
+| model | first Hz | G | first nrad | six nrad |
+|---|---:|---:|---:|---:|
+| n=1 | 1677.91 | −1.315 | −24.296 | −24.415 |
+| n=2 | 1311.79 | −1.376 | 17.084 | 17.097 |
+| n=3 | 1218.69 | −1.385 | 29.073 | 29.079 |
+| Euler–Bernoulli | 1142.39 | −1.414 | 18.058 | — |
+
+From n=1 to 2 replacing only the first frequency, including its Rayleigh
+decay, shifts the first-mode reading by +40.621 nrad. Replacing G next
+adds +.760 nrad. Six modes agree with the endpoint integral to .00001
+nrad on those two grids. At n=3 six modes exceed the m=128 Newmark
+reading by .043 nrad, combining truncation and time errors.
+
+For the separate uniform beam use the first clamped-free bending shape
+([Whitney, frequency equation and modes](https://emweb.unl.edu/Mechanics-Pages/Scott-Whitney/325hweb/Beams.htm)).
+Solve 1+cosh(β)cos(β)=0 on [1,2] and use ω = β²√(EI/ρA)/L².
+For unnormalized shape φ, G = [φ(L/4)−φ(L)] ∫φ dx / ∫φ² dx.
+The span is only six thicknesses. Shear deformation, rotary inertia and
+3D restraint effects are omitted in this beam calculation. Its reading
+is a model comparison, without an accuracy guarantee for the solid.
+
+另取稀疏系统最低六阶。三角脉冲为宽度 T 的两个矩形卷积后除以 T。
+逐模态将脉冲响应与曝光积分化为上式，乘以质量归一振型的 z 向参与量
+及近减远振幅组成的增益 G，累加位移后求角。首阶频率由 n=1 换成
+n=2 并同步改变瑞利衰减，读数变化 +40.621 纳弧度，再换增益仅增加
++.760。前两网格六阶与端点积分相差小于 .00001 纳弧度。第三档六阶
+比 m=128 的 Newmark 高 .043 纳弧度，含模态截断和时间误差。
+另按上引资料的悬臂特征方程求均匀梁首阶，振型积分给出增益。
+跨厚比仅六，梁模型忽略剪切、转动惯量和三维约束效应，限作独立对照。
