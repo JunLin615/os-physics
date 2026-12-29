@@ -1459,3 +1459,36 @@ limits.disagreement_m2 检查相邻时间网格选中解在共同步末的最大
 即使另设小测区仍比较整面，同面积可处于不同位置。上例两档监测节点均未检出
 切换，0.5 秒时整面仍相差 0.08584 平方毫米，超过示例 0.01 平方毫米门槛。
 不能排除漏支。
+
+### Signed loads after remeshing / 重建后的有符号载荷
+
+```sh
+python -m benchmarks.remesh_pad | python -m os_physics - --fields temperature_K,source_W
+python -m benchmarks.remesh_pad --shift-m .005 | python -m os_physics - --fields sink_W,structure/reaction_N,metadata/coverage
+```
+
+The synthetic 10 mm pad rotates about x to reverse the joint diagonal.
+The fixed reference field is 2e6(y−0.005) W/m² inward and 2e7 y Pa
+along x, with y in metres. With full coverage, signed input sums to
+zero yet temperatures span 298.558 to 301.154 K. Translating by +5 mm
+in y drops the cooling half. The sink removes 0.25 W and the support
+reacts with −7.5 N along x. Inspect the original and missed loads
+in metadata even when the new model balances.
+
+For direct assembly inputs use a named additional_sources entry with
+integrated_surface containing source, outward faces and nodal_power_W.
+Supply one signed watt value per model node, zero outside the patch.
+These are assembled P1 loads. Avoid multiplying by area again.
+Optional power_scale belongs outside integrated_surface. Map the
+[comparison](mesh.md#compare-the-actual-footprint--复核实际面域) tags
+to the rebuilt indices before supplying loads_N to a linear solid.
+Quadratic traction work would require separate edge loads.
+
+合成 10 毫米垫块绕 x 旋转，接合面对角线换向。固定参考热流密度为
+2e6(y−0.005) W/m²，沿 x 面力为 2e7 y Pa，y 以米计。全覆盖净热量为零，
+稳态仍有 298.558 至 301.154 K。沿 y 正向平移 5 毫米漏掉冷却半面，热沉
+移除 0.25 W，支座沿 x 反力 −7.5 N。新模型平衡时仍要核对原载荷和遗漏。
+直接装配时在 additional_sources 的命名项中用 integrated_surface 指定来源、
+外向面与按整网格节点排列的有符号瓦数，面外为零。已经按一次形函数积分，
+勿重复乘面积，时程倍率放在外层。按重建标签映射节点力供一次实体使用，
+二次位移另需边节点力。

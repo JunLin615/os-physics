@@ -296,6 +296,19 @@ def _flux(x, cells, frame, faces, source, inward_W_m2,
                 power_error_W=float(loads.sum()-total), moment_W_m=(loads @ x).tolist())
 
 
+def _integrated_surface(x, cells, frame, faces, source, nodal_power_W):
+    """Apply signed P1 face loads already integrated against each test function."""
+    _, ids = _patch_reader(x, cells)(faces)
+    loads = np.asarray(nodal_power_W, float)
+    if (not isinstance(source, str) or not source.strip()
+            or loads.shape != (len(x),) or not np.isfinite(loads).all()
+            or not np.isin(np.flatnonzero(loads), ids).all()):
+        raise ValueError("integrated_surface needs source and finite nodal_power_W on the patch")
+    return dict(frame=frame, operation="integrated_surface", source=source,
+                total_W=float(loads.sum()), nodal_power_W=loads.tolist(),
+                moment_W_m=(loads @ x).tolist())
+
+
 def _project(x, cells, frame, tolerance_m, absorption, triangles):
     if "calculation" in absorption:
         from . import voxel
@@ -356,6 +369,10 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
                 if set(data) != {"joule"}:
                     raise ValueError("joule cannot include other sources")
                 extra = _joule.project(x, cells, structure, **data["joule"])
+            elif "integrated_surface" in data:
+                if set(data) != {"integrated_surface"}:
+                    raise ValueError("integrated_surface cannot include other sources")
+                extra = _integrated_surface(x, cells, structure["frame"], **data["integrated_surface"])
             elif "surface_flux" in data:
                 spec_flux = data.pop("surface_flux")
                 if data:
