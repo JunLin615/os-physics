@@ -204,3 +204,26 @@ Run from a checkout after installation. These are synthetic controls.
 | Check cancellation / 检查曝光相消 | [Weighted sensor · 加权测区](docs/registration_absolute.md) · `os-physics --analysis area_history studies/area_history.json --fields sensors` |
 
 [Relative motion of irregular footprints · 不规则测区相对运动](docs/patch_motion.md)
+
+## Check an apparent change / 核对表观变化
+
+Use the same clock and undeformed coordinate system for the two planes.
+In the synthetic case the side plane appears to shift by −1.5 nm along z.
+Replacing the reference shutter with the side shutter removes that shift.
+In the harmonic case unequal sampling alone produces a −1 nm mean difference.
+
+两平面采用同一时钟和未变形坐标系。侧面合成读数沿 z 偏移 −1.5 nm，
+把基准曝光改到侧面同窗后偏移消失。另一谐波算例仅因采样不同就出现
+−1 nm 均值差。详见[异面曝光与相干采样](docs/patch_motion.md)。
+
+```sh
+os-physics --analysis patch_array studies/patch_array.json --fields sensors/side/relative,sensors/side/simultaneous
+os-physics --analysis paired_exposure studies/paired_exposure.json --fields continuous/mean_m,sampled/mean_m
+```
+
+| Synthetic question / 合成问题 | Reproduce from checkout / 仓库内复算 |
+|---|---|
+| Can a delayed event mimic re-zeroing? / 事件错位与校零能区分吗？ | [Joint holdouts · 联合留出](docs/probe_coverage.md) · `os-physics --analysis probe_events studies/probe_events.json --fields scenarios` |
+| Which standards resolve two gains? / 哪些基准能辨识双表增益？ | [Segmented drift · 分段漂移](docs/calorimetry.md) · `python -m benchmarks.tank_references` |
+| Does refining contact integration settle the tilt? / 接触积分加密足以判定倾角吗？ | [Bulk refinement · 体加密](docs/fixture_choice.md) · `python -m benchmarks.fixture_refine --method Q2` |
+| Can time errors cancel? / 时间误差会抵消吗？ | [Whole contact face · 全接触面](docs/shoe_alignment.md) · `python -m benchmarks.shoe_split` |
