@@ -654,3 +654,32 @@ would put the first crossing at 2.16327 s because of initial clearance.
 5.42857、14.57143 s 经过 100 N。因初始间隙，直接插值反力误报首次在
 2.16327 s。容差只控制括区间宽度，多次穿越可能漏报，须独立加密热时程、
 网格和接触积分。限准静态，无撞击。
+
+### Work during opening and closure / 开合过程做功
+
+```sh
+python benchmarks/stop_cycle.py --emit 0 0 | os-physics - --fields fields/mechanical_intervals/1
+```
+
+With `energy_audit:true` and thermal snapshots, `mechanical_intervals`
+orders the selected states by time. For each fixed stop compare the
+exact conservative work (decrease in spring energy) with the endpoint
+trapezoid of normal force against normal travel **at each quadrature
+point**. Switched area counts samples changing activity between the
+endpoints. Same-side excursions can be invisible. A 4 K rise leaves
+40 nm of unloaded travel. Heating to 10 K loads the stop to 462.264 N.
+The endpoint estimate is too negative by 9.245 µJ, half the product
+of that travel and load. Unloading reverses the error.
+
+The applied load vector is constant throughout these thermal runs and
+the prescribed constraints are stationary. `material_contribution_J`
+is the remaining change in solid elastic energy after applied, foundation
+and stop work. It combines thermal strain and any elastic modulus change.
+Do not treat it as dissipated heat or add it to the one-way thermal ledger.
+
+开启能量核对并选取热快照后，按时间顺序逐段对照弹簧储能减少量与各积分点
+法向力对法向行程的端点梯形积分。切换面积只统计端点开合状态不同的点。
+4 K 时还剩 40 nm 间隙，升到 10 K 时压力合力 462.264 N，端点估算做功
+偏负 9.245 µJ，卸载时反号。外载恒定、约束不动，实体储能变化扣除外载、
+地基和限位做功后为热应变及模量变化的合计贡献。不可计为耗散热或直接加入
+单向传热账本。
