@@ -586,3 +586,27 @@ bound the shift. Failed checks keep the samples and withhold the range.
 M，柯西估计给二阶导上界 2M/R²。N 段等宽弦插值误差至多 M/(RN)²。
 各弦及误差盘位于端点盘凸包内，按标称相位旋转到右半平面后用切角包围。
 检查失败保留样本及未决原因。
+
+### Spatial integration during calibration / 校准区间内的空间积分
+
+```sh
+python -m benchmarks.feedback_coherent ../g30.json --orders 96 128 --waist-m .00013 --center-bary .15 .65 .2 --deformed --calibration studies/gauge_calibration.json --ray-radius 1.8
+```
+
+With both options, calibration_spatial includes Gauss truncation.
+For real |u| ≤ 1 enlarge the temperature disk on each complex spatial
+ray by |mean(T)| + R max |T−mean(T)|, where R is the ray radius.
+If ε bounds the normalized mean and each vertex moment uniformly,
+add ε(1 + Σ|gᵢ|) to the quadrature curve's chord radius. Also widen
+the relative angles by asin(ε/|F₀|) for the computed nominal mean F₀.
+Order 96 remains unresolved. Order 128 with either rule gives a shift
+within ±8.562 µrad. This conditional result holds for the prescribed
+P1 temperature and P2 motion in exact arithmetic. Other user allowances
+and uncertainty in the solved fields are excluded.
+
+同时给出两项时，calibration_spatial 计入空间积分截断。对实数 |u| ≤ 1，
+复空间射线上的温度圆盘半径增加 |mean(T)| + R max |T−mean(T)|，
+R 为射线半径。归一平均及三个顶点矩的统一截断界 ε 给弦插值半径另加
+ε(1 + Σ|gᵢ|)，标称复场 F₀ 自身还需加 asin(ε/|F₀|) 角误差。
+96 阶仍未决，128 阶两规则的偏移均在 ±8.562 微弧度内。条件限给定
+一次温场、二次位移及精确算术，不包含场解误差与其他用户余量。
