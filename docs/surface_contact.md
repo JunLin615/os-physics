@@ -1091,3 +1091,31 @@ Synthetic check / 合成核对：β = 1，μ = 1/2，压紧 1 mm 后横移 3 mm�
 横移与松夹耗散分别 5/9 和 2/9 mJ，松夹返还法向功 1/3 mJ。
 This is a local constitutive example without temperature feedback or
 measurement validation.
+
+#### Energy through the cycle / 功热联合核算
+
+```sh
+os-physics examples/sliding_coupled.json --fields energy/total,energy/peak_interval,energy/peak_abs_imbalance_J
+```
+
+With a network, energy.intervals follows history in order. energy.total
+sums each signed term. peak_interval indexes the largest absolute step
+imbalance from zero. The external balance in J is
+
+    imbalance = work + external_heat − mechanical_change − thermal_change
+                − environment − sink.
+
+work includes both tangential actuators and, only for closure input,
+normal work (includes_normal_work). external_heat integrates network
+power_W alone. Positive environment and sink denote heat removed.
+deposited subtracts external heat from the thermal solver's integrated
+input. conversion_error is mechanical dissipation minus deposited heat.
+Subtraction can lose small friction contributions beside large heaters.
+Balance tests accounting, not temperature or trajectory accuracy.
+
+有热网时，energy.intervals 与 history 逐行对应，total 为带符号合计，
+peak_interval 是最大绝对残差所在步的零基序号。给定法向力时仅计切向功；
+压入量模式计入法向功与预压储能变化。外部热量只含热网原有功率，
+环境与恒温器移走的热为正。摩擦耗散减去热网实际输入扣除外部热后的
+差值即 conversion_error_J，强外热源可能导致相减损失精度。
+合成耦合例外功与储热均约 0.777778 mJ。仍需检查时程加密下的局部温度。

@@ -294,3 +294,33 @@ class CoupledSliding(unittest.TestCase):
         self.case["b_m"][1][1] += .00001
         with self.assertRaisesRegex(ValueError, "rigid translation"):
             solve(self.case)
+
+    def test_external_heat_and_thermostat(self):
+        network = self.case["network"]
+        # All nodes held at 300 K. The bath extracts 1 mW, a heater
+        # adds 2 mW and the thermostat must remove the excess plus slip heat.
+        network.update(power_W=[.002, 0, 0, 0], fixed_K={str(i): 300 for i in range(4)},
+                       convection=[[0, .001, 299]])
+        energy = solve(self.case)["energy"]
+        self.assertTrue(energy["includes_normal_work"])
+        total = energy["total"]
+        self.assertAlmostEqual(total["environment_J"], .003)
+        self.assertAlmostEqual(total["external_heat_J"], .006)
+        self.assertAlmostEqual(total["work_J"], .007/9)
+        self.assertAlmostEqual(total["deposited_J"], .007/9)
+        self.assertAlmostEqual(total["sink_J"], .003+.007/9)
+        self.assertEqual(total["thermal_change_J"], 0.)
+        self.assertAlmostEqual(energy["peak_abs_imbalance_J"], 0., places=14)
+
+    def test_preload_and_force_only_scope(self):
+        self.case.pop("contact_W_K")
+        self.case["closure_m"][0] = [.002]
+        energy = solve(self.case)["energy"]
+        self.assertAlmostEqual(energy["total"]["mechanical_change_J"], -.002)
+        self.assertAlmostEqual(energy["total"]["imbalance_J"], 0., places=14)
+        for key in ("closure_m", "normal_stiffness_N_m", "shear_per_closure"):
+            self.case.pop(key)
+        energy = solve(dict(self.case, normal_N=[1]))["energy"]
+        self.assertFalse(energy["includes_normal_work"])
+        self.assertAlmostEqual(energy["total"]["conversion_error_J"], 0., places=14)
+        self.assertAlmostEqual(energy["total"]["imbalance_J"], 0., places=14)
