@@ -12,7 +12,7 @@ from os_physics.solid_gauges import _samples
 from os_physics.solid_modes import _system
 
 
-def direct(structure, times, drive, samples, mass_per_s, weights, tau_s):
+def direct(structure, times, drive, samples, mass_per_s, weights, tau_s, *, observe=None):
     """Integrate free coordinates and one filtered projection, restarting at corners."""
     if (not np.all(np.diff(samples) >= 0) or not np.all(np.diff(times) > 0)
             or not np.all((samples >= times[0]) & (samples <= times[-1]))
@@ -39,6 +39,8 @@ def direct(structure, times, drive, samples, mass_per_s, weights, tau_s):
         if not out.success:
             raise RuntimeError(out.message)
         state = out.y[:, -1]
+        if observe is not None:
+            observe(out.sol)
         grid = samples[(samples >= start if i == 0 else samples > start) & (samples <= end)]
         if grid.size:
             values = out.sol(grid)
@@ -47,7 +49,7 @@ def direct(structure, times, drive, samples, mass_per_s, weights, tau_s):
     return np.array(raw), np.array(filtered)
 
 
-def audit(divisions=1, steps=8, ratio=None, mass_per_s=None, offsets_s=(0.,)):
+def audit(divisions=1, steps=8, ratio=None, mass_per_s=None, offsets_s=(0.,), *, observe=None):
     """Target critical damping by default, or hold mass damping fixed."""
     if mass_per_s is not None:
         if ratio is not None or not 0 <= mass_per_s < np.inf:
@@ -87,7 +89,7 @@ def audit(divisions=1, steps=8, ratio=None, mass_per_s=None, offsets_s=(0.,)):
     case = dict(structure=structure, source="synthetic instrument support",
                 times_s=knots, base_m_s2=base, mass_per_s=damping, stiffness_s=0.)
     samples, indices = np.unique(np.r_[knots, triggers], return_inverse=True)
-    raw, filtered = direct(structure, corners, drive, samples, damping, weights, tau)
+    raw, filtered = direct(structure, corners, drive, samples, damping, weights, tau, observe=observe)
     reference = filtered[indices[len(knots):]]
 
     def project(result):

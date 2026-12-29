@@ -357,3 +357,36 @@ spatial convergence nor extrema between offset samples are established.
 交互项是本网格计时项减最细网格计时项，已含在计时项中，勿重复相加。
 每段八步，表末四列为最大绝对差，单位微弧度。最细网格仅作比较基准，
 未证明空间收敛，也未包围采样偏移之间的极值。
+
+### Continuous common trigger shift / 连续共用触发偏移
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+for n in 1 2 3; do python -m benchmarks.base_continuous --divisions $n; done
+```
+
+Use the same support and fixed damping as the three-offset comparison.
+Take the 6.5 ms filtered reading minus the 14.5 ms reading, shifting
+both by the same amount within ±1 ms. On 324 tetrahedra the maximum at
+the three checked offsets is 48.39178 µrad. Between them a shift of
+about −0.55026 ms gives 48.63115 µrad. Thus a synthetic 48.5 µrad limit
+would be missed on that mesh. The continuous maxima on 12 and 96
+tetrahedra are 53.23460 and 50.35027 µrad, so the mesh still matters.
+
+Translate every accepted DOP853 boundary by each nominal trigger. Between
+consecutive cuts the weighted reading is a polynomial of degree at most
+seven. Bernstein coefficients bound the extrema and subdivision tightens
+the intervals. The offsets are example witnesses, without a uniqueness
+claim. Bounds assume the specified absolute coefficient guard (1e−14 rad
+by default) for the weighted polynomial. They exclude time integration
+error, spatial error and clock-rate drift. Very narrow cuts can remain
+unresolved. The six weights apply in nominal trigger order.
+
+采用三点偏移对照的支架及固定阻尼，取 6.5 毫秒读数减 14.5 毫秒读数，
+共用 ±1 毫秒内的同一偏移。324 单元时三点最大值 48.39178 微弧度，
+约 −0.55026 毫秒时可达 48.63115 微弧度，三点将漏掉假设的 48.5
+微弧度门槛。12、96 单元连续最大值为 53.23460、50.35027 微弧度，
+空间离散仍显著。将每个积分步边界按各次触发平移切段，段内加权示值
+至多七次，用 Bernstein 系数与细分估计极值。六个权重按标称触发排序。
+见证偏移未证唯一，假设加权多项式系数余量默认 1e−14 rad，仅适用于
+稠密插值，未计积分、空间或时钟速率误差。过窄区间可能无法分辨。
