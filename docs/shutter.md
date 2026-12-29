@@ -201,3 +201,52 @@ cycle. Synthetic approximation comparisons without measurement or bounds.
 差却达 16.97 µm，次窗差 136.20 µrad。500 Hz 同网格两窗均未触发提示，
 4000 Hz 两窗均整周期相消。仅合成离散频点对照，不覆盖高阶共振或频间
 行为，未给出误差上界或实测验证。
+
+## Frequency holdouts / 跨频留出
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python benchmarks/drive_holdout.py --n 2
+python benchmarks/drive_holdout.py --n 2 --grid 490 510 1080 1100 1190 1210 1518 1538 3990 4010 5270 5290
+```
+
+Keep the flexible root, clocks and 1 µm drive above. Remove the known 60 µs
+lag, linearly interpolate complex z displacements between --grid knots in Hz,
+then restore the lag at each disjoint --held frequency. Use strictly increasing
+positive lists and bracket every holdout. Compare against direct solves there
+on the same tetrahedra and independent Q2 hexes (--hex 2 by default, requires
+scikit-fem). The first four undamped frequencies give context only. No mode
+pairing, repeated-root resolution or guarantee of peak coverage is implied.
+
+Read the two original windows followed by a quarter-cycle control starting
+at zero. Apply far_offset_s to the nominal far times in windows_s. In rad,
+interpolation = predicted − direct tet, spatial = direct tet − direct hex.
+Their sum is total. Four-mode minus direct tet is separate for the original
+pair. The analogous probe differences in m are complex magnitudes and do
+not add. With both meshes at n=2, these are first-window differences in µrad:
+
+| Hz | interpolation, default grid | interpolation, ±10 Hz | spatial |
+|---:|---:|---:|---:|
+| 500 | −1.400 | −0.002 | +0.945 |
+| 1090 | +13.017 | −0.130 | +984.574 |
+| 1200 | +86.511 | −9.487 | −106.683 |
+| 5280 | −0.013 | −0.0001 | −0.480 |
+
+At 1200 Hz the finer bracket increases absolute total error by removing
+cancellation. At 4000 Hz both full-cycle windows hide a −47.158 µrad
+default-grid total difference in the short control. These synthetic spot
+checks address response interpolation with known timing and fixed amplitude.
+They do not test measured drive spectra or bound continuum errors.
+
+沿用面弹簧、时钟与 1 µm 基座激励。去掉已知 60 µs 延迟，按 --grid 的
+Hz 节点线性插值复位移，在独立 --held 频点恢复延迟。两列均为严格递增
+正频率，留出点须严格在节点之间。独立二次六面体默认 --hex 2，需
+scikit-fem。前四个无阻尼频率仅供定位，未做模态配对或重根分辨。
+
+前两窗沿用原曝光，第三窗从零起持续四分之一周期。远端时刻另加
+far_offset_s。插值项为预测减四面体直接解，空间项为四面体直接解减
+六面体直接解，两项相加得到总差。四模态截断差仅列原两窗，单独看。
+探针相量差取模，单位 m，不能直接相加。上表为两侧 n=2 首窗差值
+（µrad）。1200 Hz 加密后相消减弱，总差绝对值反增。4000 Hz 默认网格
+两窗整周期相消，短窗总差却达 −47.158 µrad。仅合成离散点对照，
+未验证实际驱动谱、峰值覆盖或连续体误差界。
