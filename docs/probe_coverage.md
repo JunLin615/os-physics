@@ -489,3 +489,29 @@ The calculation stores all simulated runs and predictions in memory.
 19500 次至少一个整组候选通过，18863 次通过多项（含重复项）。
 区间只表征模拟误差。超界不参加并集，全部超界返回空值。
 这里不以训练通过为条件，逐点校零即使全部通过也没有辨识力。
+
+### Timing and noise together / 同时时序与噪声失配
+
+```python
+import numpy as np
+from benchmarks.probe_union import case, event_coverage
+d = case()
+r = event_coverage(**d, actual_K2=4*np.array(d["covariance_K2"]))
+print(r["scenarios"][1]["marginals"], r["supported_union"])
+```
+
+With actual standard deviations doubled, joint acceptance for the 60 ms
+candidate falls to 0.32289327. The simulated union accepts 12073 of 20000.
+For arbitrary positive definite actual covariance, the joint score per
+candidate is a sum of independent weighted noncentral chi squares.
+`noise_coverage` takes `bias_K` equal to expected minus candidate on the
+acquisition grid. Project this difference into generalized eigenvectors
+normalized in the assumed contrast covariance. Squared projections divided
+by the corresponding eigenvalues give the noncentralities. Large shifts
+can exhaust series precision. Check each marginal's status and truncation
+bounds separately from the simulated union.
+
+实际标准差加倍后，60 ms 候选通过率降至 32.289327%，并集模拟
+20000 次通过 12073 次。按采集顺序给定期望减候选的偏差，按设定
+对比协方差归一的广义特征向量投影，投影平方除以特征值得非中心参数。
+各项分布单独报告截断范围，偏差大时可能未解。并集仍以共用记录模拟。

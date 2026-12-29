@@ -218,14 +218,14 @@ def events(*, times_s, model_times_s, library_K, scenarios, training_K,
 
 
 def noise_coverage(covariance_K2, actual_K2, reset_schedule, *, coverage=.95,
-                   tolerance=1e-10, max_terms=2048):
-    """Joint acceptance probability for a correct trajectory and reset log.
+                   tolerance=1e-10, max_terms=2048, bias_K=None):
+    """Joint acceptance probability under specified mean and covariance errors.
 
     A Gaussian covariance mismatch makes the joint contrast score a sum
     of independent weighted chi squares. Expand its distribution into
     positive chi-square terms and retain the unallocated probability.
     """
-    from scipy.linalg import eigvalsh
+    from scipy.linalg import eigh
 
     assumed, actual = [np.asarray(x, float) for x in (covariance_K2, actual_K2)]
     if (assumed.ndim != 2 or not len(assumed) or assumed.shape != actual.shape
@@ -248,19 +248,27 @@ def noise_coverage(covariance_K2, actual_K2, reset_schedule, *, coverage=.95,
     # Adjacent differences span the same contrast space as epoch anchors.
     contrast = np.delete(np.diff(np.eye(n), axis=0),
                          [k-1 for k in reset_schedule], axis=0)
+    bias = np.zeros(n) if bias_K is None else np.asarray(bias_K, float)
+    if bias.shape != (n,) or not np.isfinite(bias).all():
+        raise ValueError("finite expected minus candidate difference per acquisition required")
     d = len(contrast)
     if not d:
         return dict(status="no_contrasts", weights=[], lower=1., upper=1., terms=0)
-    weights = eigvalsh(contrast @ actual @ contrast.T, contrast @ assumed @ contrast.T)
+    weights, modes = eigh(contrast @ actual @ contrast.T, contrast @ assumed @ contrast.T)
     if not np.isfinite(weights).all() or weights[0] <= 0:
         raise ArithmeticError("unresolved contrast spectrum")
     beta = weights[0]
     ratio = 1-beta/weights
-    mass = np.exp(.5*np.log(beta/weights).sum())
+    shift2 = (modes.T @ (contrast @ bias))**2/weights
+    mass = np.exp(.5*(np.log(beta/weights)-shift2).sum())
     cutoff = chi2.ppf(coverage, d)/beta
     # Series coefficients of prod_i sqrt((1-r_i)/(1-r_i*z)).
     # Logarithmic differentiation gives a geometric recurrence per mode.
     state = np.zeros(d)
+    # Noncentral factors add shift² (1-r) z / (2 (1-r z))
+    # to the log generating function. Its derivative has a double pole.
+    single, double = np.zeros(d), np.zeros(d)
+    strength = shift2*(beta/weights)
     total = lower = 0.
     for k in range(max_terms):
         total += mass
@@ -268,7 +276,9 @@ def noise_coverage(covariance_K2, actual_K2, reset_schedule, *, coverage=.95,
         if 1-total <= tolerance or mass == 0:
             break
         state = ratio*(state+mass)
-        mass = .5*state.sum()/(k+1)
+        single = ratio*single+mass
+        double = ratio*double+single
+        mass = .5*(state.sum()+strength @ double)/(k+1)
     upper = lower+max(0., 1-total)
     return dict(status="ok" if 1-total <= tolerance else "unresolved",
                 weights=weights.tolist(), lower=float(min(1., lower)),
@@ -276,11 +286,11 @@ def noise_coverage(covariance_K2, actual_K2, reset_schedule, *, coverage=.95,
 
 
 def event_coverage(*, expected_K, times_s, model_times_s, library_K, scenarios,
-                   covariance_K2, holdout, runs, seed, coverage=.95):
+                   covariance_K2, holdout, runs, seed, coverage=.95, actual_K2=None):
     """Unconditional Gaussian joint coverage of a finite delay/reset library.
 
     expected_K includes actual offsets on the acquisition clock. The same
-    simulated records test every candidate. Assume correct noise covariance.
+    simulated records test every candidate. actual_K2 overrides generated noise.
     """
     from scipy.stats import binomtest, ncx2
 
@@ -292,9 +302,12 @@ def event_coverage(*, expected_K, times_s, model_times_s, library_K, scenarios,
         raise ValueError("need acquisition means, mixed boolean mask, positive runs and integer seed")
     # Reuse covariance and trajectory checks even if every delay is unsupported.
     reset_prediction(np.zeros((1, (~mask).sum(), 2)), mu, cov, mask, [0], coverage=coverage)
+    actual = cov if actual_K2 is None else np.asarray(actual_K2, float)
+    if actual_K2 is not None:
+        reset_prediction(np.zeros((1, (~mask).sum(), 2)), mu, actual, mask, [0], coverage=coverage)
     noise = np.random.default_rng(seed).standard_normal((runs, len(mu)))
     # Row zero gives the noiseless joint score, hence noncentrality.
-    samples = np.vstack([mu, mu+noise @ np.linalg.cholesky(cov).T])
+    samples = np.vstack([mu, mu+noise @ np.linalg.cholesky(actual).T])
     train = samples[:, ~mask]
     result = events(times_s=times_s, model_times_s=model_times_s, library_K=library_K,
                     scenarios=scenarios, training_K=np.stack([np.zeros_like(train), train], -1),
@@ -304,17 +317,23 @@ def event_coverage(*, expected_K, times_s, model_times_s, library_K, scenarios,
     rows = []
     for scenario in result["scenarios"]:
         prediction = scenario.pop("prediction")
-        scenario.pop("sampled_K", None)
+        sampled = scenario.pop("sampled_K", None)
         rows.append(scenario)
         if prediction is None:
             continue
         branch, = prediction["branches"]
         d = branch["dof"]
         shift = np.asarray(branch["joint_score"][0])
-        rates = ncx2.cdf(branch["cutoff"], d, shift) if d else np.ones_like(shift)
+        if actual_K2 is None:
+            rates = ncx2.cdf(branch["cutoff"], d, shift) if d else np.ones_like(shift)
+            scenario.update(noncentrality=shift.tolist(), probability=rates.tolist())
+        else:
+            scenario["marginals"] = [
+                noise_coverage(cov, actual, scenario["reset_schedule"], coverage=coverage,
+                               bias_K=mu-trajectory) for trajectory in sampled]
         accepted = np.asarray(branch["covered"][1:])
         counts += accepted.sum(axis=1)
-        scenario.update(dof=d, noncentrality=shift.tolist(), probability=rates.tolist(),
+        scenario.update(dof=d,
                         accepted=accepted.sum(axis=0).tolist(),
                         bounded_indices=branch["bounded_indices"])
     union = None
