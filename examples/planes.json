@@ -1,0 +1,10 @@
+{
+  "kind":"planes", "frame":"bench", "source":"synthetic common lift and warped far patch",
+  "baseline_m":0.03,
+  "near":{"indices":[0,1,2,3],"probe":0},
+  "far":{"indices":[4,5,6,7],"probe":4},
+  "points_m":[[0,0,0],[0.01,0,0],[0,0.01,0],[0.01,0.01,0],
+              [0.03,0,0],[0.04,0,0],[0.03,0.01,0],[0.04,0.01,0]],
+  "displacement_m":[[0,0,1e-6],[0,0,1e-6],[0,0,1e-6],[0,0,1e-6],
+                    [0,0,1.3e-6],[0,0,1.1e-6],[0,0,1.1e-6],[0,0,1.3e-6]]
+}

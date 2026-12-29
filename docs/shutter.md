@@ -1,0 +1,48 @@
+# Independent shutters / 双面独立曝光
+
+```sh
+os-physics examples/planes.json --fields reading_rad,common_rad,local_rad,residual_rad
+os-physics examples/shutter.json --fields exposures
+python benchmarks/shutter.py | os-physics - --fields exposures
+python -c 'from benchmarks.shutter import exposure, solve; print([solve(exposure(n))["exposures"] for n in (1,2,3)])'
+```
+
+Use [planes](pad_planes.md) for a snapshot. For each time sample take
+near.total_m and far.total_m once, including rigid motion. Pass those
+bench-z traces to shutter via os_physics.solve or the CLI. Each channel
+takes increasing times_s and z_m, optional tones or tones alone. Each
+tone is [Hz, peak real m, peak imaginary m] with exp(+iωt), sharing
+the time origin. Sum only simultaneous components. Do not combine
+alternative sweep cases or add vibration already present in the trace.
+
+Each windows_s row gives near start, near stop, far start, far stop.
+Integrate linearly interpolated samples over the covered interval and
+add each tone's midpoint value times sinc(f × duration), with
+sinc(x)=sin(πx)/(πx). Uniform illumination and sensitivity. Report
+atan2(mean near − mean far, baseline_m) for a fixed +x beam.
+Averaging angles as in pad_exposure can differ for large excursions.
+No extrapolation, clock estimation, optical propagation or correction for
+undersampled motion. Include frame and source, and label synthetic data.
+
+Identical 10 Hz motion plus drift in the example cancels synchronously.
+A 25 ms far delay gives +10.232 µrad for 25 ms exposures and −2.500 µrad
+over one cycle because the drift remains. The synthetic cantilever has
+1 µm z base motion at 1 kHz. Probe top centerline at x=30 and 120 mm.
+For 250 µs synchronous exposures starting at zero, n=1,2,3 gives
+−5.22, −13.76, −20.75 µrad. Delay the far start by 250 µs and get
++20.51, +30.37, +38.16 µrad. Grid (8n,2n,2n) is unresolved in magnitude.
+A full period cancels on every grid and cannot validate the amplitude.
+
+单帧用 planes，分别取 near、far 的 total_m（已含共同运动），按时间
+传给 shutter。两通道各自给递增 times_s 和台架 z 位移 z_m，可叠加或单独
+使用 tones，每行为频率 Hz、峰值实部 m、虚部 m，共用时间原点与正指数约定。
+勿重复加入已有振动或叠加互斥的扫频工况。windows_s 每行依次为近端开闭、
+远端开闭时刻（秒）。只在样本覆盖内分段线性积分，谐波用中点值乘上述
+归一化 sinc。固定 +x 光束、均匀曝光，先取均值再按标称间距算角，
+大运动下与先求角再平均可能有差异。不估计时钟或补偿漏采，不含光学传播。
+
+合成共同振动与漂移同步相消，远端晚 25 ms，曝光 25 ms 得 +10.232 µrad，
+曝光一周期仍有 −2.500 µrad 漂移。合成悬臂基座沿 z 以 1 kHz 振动 1 µm，
+顶面中线 x=30、120 mm 采样。网格 (8n,2n,2n)，n=1、2、3，零时开始同步
+曝光 250 µs 得 −5.22、−13.76、−20.75 µrad，远端推迟 250 µs 得 +20.51、
++30.37、+38.16 µrad。幅值尚未收敛，整周期均值为零无法核验振幅。未经实测。
