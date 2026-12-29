@@ -78,3 +78,35 @@ Here supports prescribe a global component, with no unilateral contact.
 (4L/7, 2L/3)。二次元须计入边中点反力。n=2 时一阶总力更准，但形心最大
 应力分量误差较大（6.11 对 1.88 MPa）。二阶 n=6 时 −2452.64 N、
 0.414 MPa。此约束指定全局分量，未含单侧接触。
+
+## Locate heat flux mismatches / 定位内面热流差异
+
+```sh
+python benchmarks/skew_conduction.py --emit 2 --jumps 1 | os-physics - --fields flux_jumps
+```
+
+Set positive integer flux_jump_count in assembly or parts.thermal
+(default 0 disables) to rank interior faces in the final state and any
+requested snapshots. The normal points from the first listed cell toward
+the second. vertex_jump_W_m2 gives (q₁−q₂)·n evaluated at each shared
+vertex using the common temperature and each adjacent material law and
+gradient. jump_W integrates this signed field. rms_W_m2 uses its exact
+mean square on each triangle, weighted by area across the whole mesh.
+The aggregate covers all shared faces regardless of the requested count.
+With no shared face the RMS is null. Only identical vertex triples count.
+Gaps, nonmatching contact, boundary residuals and volume sources are outside
+this diagnostic. Internal thermostats or embedded sources may cause genuine
+jumps. Use it to plan local refinement alongside independent error checks.
+
+For n=2 the global balance is within 2e−14 W, but cells 8 and 9 show
+5705.58 W/m² RMS mismatch across their diagonal face. The 72 interior faces
+have 2324.26 W/m² RMS overall.
+
+在 assembly 或 parts.thermal 中设正整数 flux_jump_count，按均方根列出末态
+与指定快照中差异最大的若干内面，默认 0 关闭。法向从首单元指向次单元，
+按面顶点共同温度与两侧材料、温度梯度计算法向热流差（首减次）。
+jump_W 为带符号积分，rms_W_m2 按三角形精确积分，整体汇总按全部内面
+面积加权，无内面时为 null。仅计共享三顶点的面，未核对间隙、错位接触、
+外边界残差或体热源。内部控温或内置热源也可造成真实跳跃。
+n=2 时全局平衡差不足 2e−14 W，单元 8 与 9 的界面均方根却为
+5705.58 W/m²，全部 72 个内面为 2324.26 W/m²。可辅助局部加密，仍需独立误差核查。
