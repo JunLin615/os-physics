@@ -81,3 +81,31 @@ class RecordSpectrum(unittest.TestCase):
             diag = out["segment_influence"]
             np.testing.assert_allclose(diag["pooled_rms_rad"], [out["exposures"][0]["linear_rms_rad"]])
             self.assertEqual(diag["leave_one_out_rms_rad"] is None, n == 40)
+
+    def test_accelerometer_drive(self):
+        from benchmarks.base_acceleration import case
+        from benchmarks.support_record import case as displacement
+        actual = solve(case())
+        expected = solve(displacement())
+        np.testing.assert_allclose(actual["input_W"], expected["input_W"])
+        np.testing.assert_allclose(actual["segment_influence"]["pooled_rms_rad"],
+                                   [row["linear_rms_rad"] for row in expected["exposures"]])
+        record = actual["record_spectrum"]
+        np.testing.assert_allclose(record["spectral_mean_square_m2"], [5e-15]*2)
+        np.testing.assert_allclose(record["excluded_mean_square_m2_s4"], [2e-10]*2)
+        np.testing.assert_allclose(record["windowed_mean_square_m2_s4"],
+                                   np.add(record["retained_mean_square_m2_s4"],
+                                          record["excluded_mean_square_m2_s4"]))
+
+    def test_accelerometer_nyquist_and_cutoff(self):
+        del self.data["displacement_m"]
+        self.data.update(acceleration_m_s2=dict(x=[1., 3.]*8), remove_mean=False, window="boxcar",
+                         integration_band_Hz=[4., 4.])
+        out = estimate(**self.data)
+        np.testing.assert_allclose(out["spectral_mean_square_m2"], [(2*np.pi*4)**-4])
+        np.testing.assert_allclose(out["excluded_mean_square_m2_s4"], [4.])
+        for band in (None, [0., 4.], [2., 5.], [2., 1.], [.1, .3]):
+            with self.assertRaises(ValueError):
+                estimate(**dict(self.data, integration_band_Hz=band))
+        with self.assertRaises(ValueError):
+            estimate(**dict(self.data, displacement_m=dict(x=self.left.tolist())))
