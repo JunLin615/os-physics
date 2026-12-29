@@ -14,8 +14,8 @@ LAG = 60e-6
 OFFSET = 90e-6
 
 
-def model(frequencies):
-    case = drive(1)
+def model(frequencies, n=1):
+    case = drive(n)
     fixed = case["structure"]["fixed"]
     case.update(drive_Hz=frequencies,
                 delays=[dict(dofs=fixed, delay_s=LAG)],

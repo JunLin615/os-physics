@@ -22,7 +22,12 @@ def inertia(u, v, w):
     return 2700*dot(u, v)
 
 
-def reference(n, frequencies):
+@sk.BilinearForm
+def vertical(u, v, w):
+    return u[2]*v[2]
+
+
+def reference(n, frequencies, spring_N_m=None):
     shape = (4*n, n, n)
     axes = [np.linspace(0, length, count+1)
             for length, count in zip((.12,.03,.02), shape)]
@@ -30,7 +35,14 @@ def reference(n, frequencies):
     basis = sk.Basis(mesh, sk.ElementVector(sk.ElementHex2()), intorder=4)
     K = sk.asm(linear_elasticity(*lame_parameters(70e9,.3)), basis)
     M = sk.asm(inertia, basis)
-    fixed = basis.get_dofs(lambda x: np.isclose(x[0], 0)).all()
+    root = mesh.facets_satisfying(lambda x: np.isclose(x[0], 0))
+    support = basis.get_dofs(facets=root)
+    if spring_N_m is None:
+        fixed = support.all()
+    else:
+        fixed = support.all(["u^1", "u^2"])
+        face = sk.FacetBasis(mesh, basis.elem, facets=root, intorder=4)
+        S = (spring_N_m/(.03*.02))*sk.asm(vertical, face)
     free = basis.complement_dofs(fixed)
     base = np.zeros(basis.N)
     base[basis.split_indices()[2]] = 1.e-6
@@ -39,11 +51,17 @@ def reference(n, frequencies):
     probe = basis.probes(np.array([[.03,.12],[.015,.015],[.02,.02]]))
     grid = np.ix_(free,free)
     k, m = K[grid], M[grid]
-    w2 = eigsh(k, M=m, k=1, sigma=0., return_eigenvectors=False)[0]
+    total = k
+    if spring_N_m is not None:
+        if not np.isclose(base @ (S @ base)*1.e12, spring_N_m):
+            raise ValueError("check root spring integral")
+        total = k + S[grid]
+    w2 = eigsh(total, M=m, k=1, sigma=0., return_eigenvectors=False)[0]
     for f in frequencies:
         w = 2*np.pi*f
         u = base.astype(complex)
-        u[free] += spsolve((1+1j*w*2e-6)*k - w*w*m, w*w*(M @ base)[free])
+        operator = total + (1j*w*2e-6)*k - w*w*m
+        u[free] += spsolve(operator, w*w*(M @ base)[free])
         z = (probe @ u).reshape(3,2)[2]
         yield float(np.sqrt(w2)/(2*np.pi)), z
 

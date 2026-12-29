@@ -155,3 +155,49 @@ observe 按近、远顺序给两个 y、z 相同、x 递增的节点，基线取
 仅远端秩一，双点秩二却拟合为 66.63、59.05 µs，χ²=238.16。留出 1000、
 1200 Hz，后者第二次远端预测 −2.028 µm，对照 +11.604 µm。网格偏差仍影响
 时序辨识，未经实测。
+
+## Compare a flexible root / 柔性根部空间对照
+
+```sh
+OPENBLAS_NUM_THREADS=1 python benchmarks/drive_space.py --n 1 --hz 500 1200 4000
+OPENBLAS_NUM_THREADS=1 python benchmarks/drive_space.py --n 3 --spring 9e7 --tolerance 1e-6
+python benchmarks/drive_space.py --emit | os-physics - --fields samples/2/exposures/0
+```
+
+Keep the preceding clocks and apply 1 µm base motion to a uniform z spring
+bed over the 30 × 20 mm root. Hold x and y there. --spring is the **total**
+in N/m. Distribute by tensor trapezoid on the linear tetrahedra. Integrate
+the independent Q2 face stiffness by Gaussian quadrature and apply damping
+only to the solid. Use the optional scikit-fem dependency above unless
+emitting a forward case. Both mesh orders change with n as above.
+
+--tolerance in rad sets flags per exposure for proximity to zero, disagreement
+between spatial models and four-mode truncation error. Check each probe
+phasor against tolerance × 90 mm as a separate small-angle scale.
+Also flag opposite signs, drive between the first modes and whole-cycle
+averaging. Empty flags describe these samples only. Higher resonances
+and frequencies between samples can remain unresolved.
+
+For 90 MN/m and 1 µrad at 1200 Hz the first window gives:
+
+| n | tet first Hz | hex first Hz | tet µrad | hex µrad |
+|---|---:|---:|---:|---:|
+| 1 | 1527.80 | 1095.74 | −0.734 | +23.789 |
+| 2 | 1240.91 | 1090.59 | −83.520 | +23.163 |
+| 3 | 1163.76 | 1089.90 | +22.638 | +23.082 |
+
+At n=3, the first window differs by only 0.444 µrad but the far phasor
+differs by 16.97 µm and the second window by 136.20 µrad. At 500 Hz
+both windows clear these checks at n=3. At 4000 Hz each spans a full
+cycle. Synthetic approximation comparisons without measurement or bounds.
+
+沿用上节时序，30 × 20 mm 根部固定 x、y，均匀 z 弹簧床基座振幅 1 µm。
+--spring 为总刚度 N/m。一次四面体按二维梯形公式分配，独立二次六面体
+用高斯积分组装面弹簧，只有实体贡献阻尼。除 --emit 外需安装上述 scikit-fem。
+
+--tolerance 用 rad，逐窗标记近零、空间差、四阶截断差，另用容差乘
+90 mm 检查各探针复位移，标出反号、跨一阶共振及整周期相消。上表为
+90 MN/m、1 µrad、1200 Hz 第一窗。n=3 首窗仅差 0.444 µrad，远端相量
+差却达 16.97 µm，次窗差 136.20 µrad。500 Hz 同网格两窗均未触发提示，
+4000 Hz 两窗均整周期相消。仅合成离散频点对照，不覆盖高阶共振或频间
+行为，未给出误差上界或实测验证。
