@@ -235,7 +235,7 @@ def _expansion(structure, records, size):
 
 
 def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterations=50,
-          tolerance_K=1e-7, max_coupling=80, relaxation=0.5):
+          tolerance_K=1e-7, max_coupling=80, relaxation=0.5, friction_heat_to_faces=None):
     """Ordered quasi-static platen translations and loads, steady or transient heat feedback."""
     if not patches or not steps or structure.get("order", 1) != 1:
         raise ValueError("provide patches and steps on a first-order solid")
@@ -263,6 +263,14 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
         expansion = _expansion(structure, records, base.size)
         reference = thermal["reference_K"]
 
+    cumulative = np.zeros(len(patches))
+    if friction_heat_to_faces is not None:
+        share = _array(friction_heat_to_faces, (len(patches),), "friction_heat_to_faces")[index]
+        if not timing or np.any((share < 0) | (share > 1)):
+            raise ValueError("friction_heat_to_faces needs transient times_s and fractions in [0,1]")
+        # G = first trace minus second trace. Rigid partners have no thermal DOFs.
+        deposit = G.maximum(0).T @ diags(share) - G.minimum(0).T @ diags(1-share)
+        external = (1-share)*np.array([p.get("other") is None for p in patches])[index]
 
     for step_id, step in enumerate(steps):
         if set(step)-{"loads_N", "support_m", "rotation_rad", "extra_power_W"}:
@@ -318,10 +326,20 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
                 else:
                     raise RuntimeError(failure)
             iterations.append(iteration)
+            # Measure slip from the last committed state, never from an
+            # intermediate coupling iterate. An open anchor reset does no work.
+            slip = np.where(law[3] == "slip", np.linalg.norm(law[4]-anchors, axis=1), 0.)
+            work = area*params[2]*law[0]*slip
             if thermal is None:
                 break
+            source = extra
+            if friction_heat_to_faces is not None:
+                friction = deposit @ (work/dt)
+                source = extra + friction
             conductance = area*(params[5]+params[6]*law[0])
-            target, heat = balance(G, baths, conductance, extra, previous, dt)
+            target, heat = balance(G, baths, conductance, source, previous, dt)
+            if friction_heat_to_faces is not None:
+                heat.update(friction_nodal_W=friction.tolist(), friction_external_W=float(external @ work/dt))
             mismatch = float(np.max(abs(target-temperature)))
             trace.append(mismatch)
             if mismatch <= tolerance_K:
@@ -338,7 +356,14 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
             (ids, B, D, e, V) for (ids, B, D, _, V), e in zip(records, strain)]
         fields = solid._fields(structure["frame"], x, K, free, final, u, reaction)
         totals = _resultants(patches, index, positions, normals, area, nodal, -params[0]*opening)
-        history.append(dict(structure=fields, resultants=totals, pressure_Pa=pressure.tolist(), shear_Pa=shear.tolist(),
+        elastic = area*np.sum(shear**2, axis=1)/(2*params[1])
+        increments = np.bincount(index, weights=work)
+        cumulative += increments
+        for i, total in enumerate(totals):
+            total.update(shear_elastic_J=float(elastic[index == i].sum()),
+                         slip_work_J=float(increments[i]), cumulative_slip_work_J=float(cumulative[i]))
+        history.append(dict(slip_m=slip.tolist(), slip_work_J=work.tolist(), structure=fields,
+                            resultants=totals, pressure_Pa=pressure.tolist(), shear_Pa=shear.tolist(),
                             force_N=nodal.tolist(), state=state.tolist(), anchor_m=anchors.tolist(),
                             effective_gap_m=opening.tolist(), iterations=iterations, **heat))
     return dict(frame=structure["frame"], patch_index=index.tolist(), weight_m2=area.tolist(),

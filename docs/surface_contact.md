@@ -49,7 +49,7 @@ tolerance_K. Mechanical temperatures differ from reported thermal temperatures
 by at most this tolerance.
 
 Small displacements, constant reference normals and
-quasi-static steps only. No finite sliding, impact or frictional heat. See below for
+quasi-static steps only. No finite sliding or impact. See below for
 transient heat storage. Refine near transitions and test interface laws,
 relaxation and tolerances. Unresolved iterations raise errors. Stiff penalties
 can ill-condition the solve. All values below are synthetic.
@@ -105,7 +105,7 @@ balance_W 为恒温节点及支承散热减输入，内部交换抵消。每轮�
 10 K/W，温差 20 K 对应 1 W 和界面 310 K。滑移后上表显示每轴划分 4→6 时
 总热流变化低于 0.1%，峰值压强仍变化约 7.7%。网格为 4 时滑移步数 1→16，
 y 向力由 1.80262 变为 1.80188 N。峰值尚未证实收敛。仅限固定法向、
-小位移准静态过程，未含大滑移、冲击、摩擦生热，瞬态储热见下文。开闭附近需加密载荷步，
+小位移准静态过程，未含大滑移、冲击，瞬态储热见下文。开闭附近需加密载荷步，
 检查刚度、热导、松弛及容差敏感性，过高罚刚度可能造成病态。无实测标定。
 
 ## Tilt and partial lift-off / 倾斜与局部分离
@@ -214,8 +214,7 @@ uses the same previous endpoint until a converged state is committed.
 The backward Euler energy ledger is input_J minus rejected_J (baths and
 thermostats) minus stored_J, giving imbalance_J. Internal paired heat
 cancels. Heat capacity permits insulated bodies and temporary separation.
-Mechanical equilibrium remains quasi-static. No conversion of frictional
-work into heat. Refine around changes in loads and contact status.
+Mechanical equilibrium remains quasi-static. Friction heating is opt-in below. Refine around changes in loads and contact status.
 
 Run `python benchmarks/transient_contact.py`. Only node 1 of the synthetic
 cube can change temperature. Its two tetrahedra give 1 J/K from one
@@ -229,7 +228,7 @@ See tests/test_contact_time.py for opening and insulated pair checks.
 和逐节点初温 initial_K，须符合恒温条件。每个载荷步对应一个时间区间，历史
 从首个区间末开始。初始摩擦锚点为零，需要预紧历史时先安排预紧区间。采用
 集中热容和后向欧拉，同一步的耦合迭代保持前步末温度不变。输入能量减外部
-散热和储能变化得到 imbalance_J，内部传热抵消。力学仍为准静态，无摩擦生热。
+散热和储能变化得到 imbalance_J，内部传热抵消。力学仍为准静态，摩擦生热需显式启用。
 单节点算例热容 1 J/K，总热导 0.1 W/K，10 秒末解析温升为 10/e K。时间步
 从 4 加密至 32 步时误差由 0.4172 降至 0.0567 K。开闭附近需单独加密。
 
@@ -283,7 +282,7 @@ significant dissipation needs heat partition and transient transport.
 功密度的积分误差，均匀网格也可能因误差抵消而偶然准确。此例不验证变形体精度。
 滑移距离应与边缘余量、表面纹理和压强变化尺度比较，配对与覆盖显著变化时需更新
 接触几何并传递历史。相同冲程的功乘频率可与局部热预算比较，回程需另算。若不可
-忽略，还需热量分配和瞬态传热模型，当前未把耗散注入热场。
+忽略，还需热量分配和瞬态传热模型，启用方法见下文。
 
 ## Deformable mount · 弹性支架
 
@@ -332,3 +331,55 @@ z 位移以前者减后者再除以 5 mm，包含弯曲。每轮把任一横排�
 八步增加 0.035 µrad。仅追踪界面分界不足以判断整体柔度，未证明收敛。
 表列实体刚度存储项和单次历史的牛顿稀疏分解次数，不含约束预检与分解填充，
 四次局部计算总计 20 次牛顿分解。
+
+## Friction heating · 摩擦生热
+
+```sh
+python benchmarks/friction_heat.py
+python benchmarks/friction_heat.py --emit .5 | os-physics - --fields history/1/resultants,history/1/input_W
+python -m unittest discover -s tests -p test_friction_heat.py
+```
+
+All solves report per-sample incremental slip_m (anchor travel during slip,
+zero on stick or separation) and slip_work_J = area × μ × endpoint pressure
+× slip_m. Patch resultants sum slip_work_J, cumulative_slip_work_J since
+the start, and current shear_elastic_J = Σ area × |shear|²/(2 kt).
+Only converged steps advance history. Opening resets the anchor without
+heating. The endpoint rule can miss unloading losses or attribute motion
+across an open gap to reclosure. Resolve first touch before translating.
+Subdivide pressure changes, turns, reversals and releases, and check
+sensitivity. This is no general mechanical energy balance. Keep the
+reference pairing fixed, replay the history after mesh changes.
+
+For transient cases only, set top-level friction_heat_to_faces to one
+fraction in [0,1] per patch to convert all slip work into heat. Omitting
+the array disables conversion. Each thermal iteration distributes interval
+average power through the shape functions of faces and the remaining
+fraction through other. For a rigid partner the remainder leaves directly
+as friction_external_W, outside the solid input and rejection ledger.
+The sum of friction_nodal_W is included in input_W. Conductive heat_out_W
+remains separate. Set tolerance_K below the temperature effect of interest.
+
+In this synthetic control a 1 cm² fixed patch at 100 kPa slides along
+(0,0.6,0.8). The tangential spring (1 MN/m) reaches 3 N at 3 µm.
+Travel 0→2→10→10→7→0 µm dissipates 0, 21, 0, 0 and 12 µJ.
+The first 10 µm take 25.5 µJ of work including 4.5 µJ stored.
+The 0.25 s slide generates 84 µW. Node 1 gets one third of the first
+side share f. Its backward Euler rise is f × 7 µJ/(1 J/K + 0.25 s ×
+0.1 W/K), giving 0, 1.7073, 3.4146 and 6.8293 µK for f = 0, ¼, ½, 1.
+This checks partition and time discretization against a discrete solution.
+The fractions are assumptions without measured calibration.
+
+逐积分点给出步内滑移量 slip_m 与耗散 slip_work_J，后者为面积权重乘摩擦系数、
+步末压强与滑移量。每区 resultants 汇总当步耗散、从起点累计耗散及当前切向
+弹簧储能。仅收敛后提交历史。开离重置锚点，不计生热。步末近似会遗漏卸压中的
+耗散或在重新接触时多算间隙内运动。先解析初触再平移，变压、转向、往返和开闭
+需细分检查。未给出完整机械能平衡。限参考配对不变，换网格应重算全程。
+
+仅瞬态可选顶层 friction_heat_to_faces，每区填一个零至一的比例，省略则不生热。
+启用时每轮将耗散全部转热，按步长折成功率，按形函数分给 faces 和 other 两侧。
+刚性对侧直接带走的余量记为 friction_external_W，不进入实体热账。节点热源
+friction_nodal_W 已计入 input_W，传导热流另列。温差容限应小于目标效应。
+合成恒压往返算例累计耗散 33 µJ，首次到达 10 µm 另有储能 4.5 µJ。正向滑移
+步内生热 84 µW，第一侧分热比例零至一时节点 1 温升零至 6.8293 µK。
+解析值针对离散热方程，比例为假定，无实测。
