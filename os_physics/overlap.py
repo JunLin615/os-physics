@@ -105,15 +105,27 @@ def _active(values, other):
                     + [common])
 
 
+def _quadratic_load(area, bary, traction):
+    """Restrict parent P2 basis to a clipped subtriangle and integrate against P1."""
+    i, j = np.triu_indices(3, 1)
+    points = np.vstack((bary, (bary[i]+bary[j])/2))
+    basis = np.column_stack((points*(2*points-1), 4*points[:, i]*points[:, j]))
+    total = traction.sum(axis=0)
+    local = np.vstack(((3*traction-total)/60, (2*total-traction[::-1])/15))
+    return area*(basis.T @ local)
+
+
 def solve(frame, a, b, traction_Pa=None, flux_W_m2=None, contact=None,
           tolerance_m=1.e-10, coverage_tolerance=1.e-10, require_full=True, samples=False,
-          signed_pressure_Pa=None, area_history=None, b_history=None):
+          signed_pressure_Pa=None, area_history=None, b_history=None, quadratic_b=False):
     """Integrate prescribed A-to-B exchange on the common footprint."""
     if not isinstance(frame, str) or not frame.strip():
         raise ValueError("specify one common xyz frame")
     if (not 0 <= coverage_tolerance < 1 or not 0 <= tolerance_m < np.inf
             or type(require_full) is not bool or type(samples) is not bool):
         raise ValueError("check tolerances, require_full and samples")
+    if type(quadratic_b) is not bool or (quadratic_b and traction_Pa is None):
+        raise ValueError("quadratic_b requires prescribed traction")
     xa, ia = _mesh(**a)
     xb, ib = _mesh(**b)
     o, p, q = xa[ia[0]]
@@ -163,6 +175,9 @@ def solve(frame, a, b, traction_Pa=None, flux_W_m2=None, contact=None,
     np.add.at(remaining, ia, area_a[:, None]/3)
     fa, fb = np.zeros_like(xa), np.zeros_like(xb)
     qa, qb = np.zeros(len(xa)), np.zeros(len(xb))
+    if quadratic_b:
+        corners = np.zeros_like(xb)
+        mids = {}
     quadrature = []
     rule = TRIANGLE_RULE
     for i, j in _pairs(ta, tb):
@@ -184,6 +199,16 @@ def solve(frame, a, b, traction_Pa=None, flux_W_m2=None, contact=None,
                     seconds, error = common_duration(times, values, bt, other, window)
                     shared += area*seconds
                     shared_error += area*error
+            if quadratic_b:
+                blend = _shape(ta[i], inva[i], tri)
+                parent = _shape(tb[j], invb[j], tri)
+                nodal = _quadratic_load(area, parent, blend @ force[ia[i]])
+                corners[ib[j]] += nodal[:3]
+                for pair, value in zip(((0, 1), (0, 2), (1, 2)), nodal[3:]):
+                    key = tuple(sorted(ib[j][list(pair)]))
+                    if key not in mids:
+                        mids[key] = np.zeros(3)
+                    mids[key] += value
             points = rule @ tri
             na = _shape(ta[i], inva[i], points)
             nb = _shape(tb[j], invb[j], points)
@@ -217,6 +242,10 @@ def solve(frame, a, b, traction_Pa=None, flux_W_m2=None, contact=None,
                         uncovered_bound_W=float(remaining @ np.abs(flux)))
     report_a.update(loads_N=fa.tolist(), power_W=qa.tolist(), moment_Nm=moment_a.tolist())
     report_b.update(loads_N=fb.tolist(), power_W=qb.tolist(), moment_Nm=moment_b.tolist())
+    if quadratic_b:
+        report_b.update(quadratic_loads_N=corners.tolist(),
+                        midpoint_loads_N=[[[int(i), int(j)], value.tolist()]
+                                          for (i, j), value in sorted(mids.items())])
     extra = {}
     if area_history is not None:
         covered = float(ca.sum())
