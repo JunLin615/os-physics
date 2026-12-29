@@ -59,3 +59,24 @@ class Foundation(unittest.TestCase):
                                        -2e-7*(1+z/.01), atol=1e-17)
             np.testing.assert_allclose(out["foundation_force_N"], [0,0,10], atol=1e-10)
             self.assertAlmostEqual(out["foundation_energy_J"], 1.8e-6, places=14)
+            np.testing.assert_allclose([p["force_N"][2] for p in out["foundation_resultants"]], [2.,8.])
+            np.testing.assert_allclose(out["foundation_resultants"][0]["moment_Nm"],
+                                       [.01,-.01,0.], atol=1e-12)
+
+    def test_oblique_spring(self):
+        x = np.vstack((np.zeros(3), np.eye(3)))
+        normal = np.ones(3)/np.sqrt(3)
+        tangent = np.array([1.,-1.,0.])
+        area = np.sqrt(3)/2
+        for face in ([1,2,3],[3,2,1]):
+            patch = dict(faces=[face], normal_N_m3=5., tangent_N_m3=2.)
+            K = _foundation(x, [[0,1,2,3]], None, [patch], 12)
+            u = np.tile(normal+tangent, 4)
+            total = (K @ u).reshape(-1,3).sum(axis=0)
+            np.testing.assert_allclose(total, area*(5*normal+2*tangent))
+        case = block(1)
+        patch = case["foundations"][0]
+        del patch["stiffness_N_m3"]
+        patch.update(normal_N_m3=1e11, tangent_N_m3=0.)
+        with self.assertRaisesRegex(ValueError, "rigid modes"):
+            solve(case)

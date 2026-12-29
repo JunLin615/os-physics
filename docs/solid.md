@@ -76,3 +76,29 @@ Run `python -m unittest discover -s tests -p test_foundation.py` or
 输出储能单位 J。10 mm 立方体验证中弹簧与实体各压缩 1 µm，两种阶次均得到
 10 N 支承力与 5 µJ 弹簧储能。三向等刚度，可承受拉力，不增加热路。
 脱开或滑移应使用接触模型。
+
+### Directional support loads · 分方向支承载荷
+
+Instead of the scalar stiffness a patch accepts both `normal_N_m3` and
+`tangent_N_m3`. Each value must be finite and nonnegative, at least one
+positive. For the original triangle unit normal n the traction is
+
+`−kn (u·n)n − kt [u − (u·n)n]`.
+
+The tangential plane is isotropic. Either winding gives the same force.
+Setting kt to zero removes tangential resistance. Check for rigid modes
+and remember that the normal spring can still pull. No gap, stick-slip
+transition or dissipated energy is modelled here.
+
+`foundation_resultants` follows input patch order. Each row reports the
+force on the solid in N, right-handed moment in N m about the input frame
+origin using undeformed coordinates, and elastic energy in J. A shift of
+origin by a changes M to M − a × F. Per-patch output uses the same integrated
+element blocks as assembly, including mid-edge terms. The totals and the
+patch rows describe the same loads. Count them once.
+
+每片支承可用 normal_N_m3 与 tangent_N_m3 分别指定法向和面内刚度，均为有限
+非负数且至少一项为正。面内各向同性，翻转三角形顺序不改变牵引。切向刚度为零
+时应检查剩余刚体自由度，法向仍可受拉。未模拟间隙、滑粘和耗散。
+foundation_resultants 按输入顺序记录各支承对实体的力、相对输入坐标原点的
+右手力矩和储能。力臂取未变形坐标，计入二阶边中点。与总量只能计入一次。

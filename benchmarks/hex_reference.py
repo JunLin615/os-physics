@@ -18,7 +18,8 @@ def reference(heat, nx, ny, nz, *, clamp_width_um=0., stiffness_N_m3=None,
                       root_splits=root_splits))
 
 
-def sweep(heat, nx, ny, nz, supports, *, root_splits=1, root_stiffness_N_m3=None):
+def sweep(heat, nx, ny, nz, supports, *, root_splits=1, root_stiffness_N_m3=None,
+          shear_ratio=1.):
     """Coordinates in micrometres, conductivity W/(µm K), displacement µm."""
     if 32 % nx or 8 % ny or nx % 4 or ny % 2:
         raise ValueError("use aligned optical cells and 15 common pose locations")
@@ -69,9 +70,13 @@ def sweep(heat, nx, ny, nz, supports, *, root_splits=1, root_stiffness_N_m3=None
         delta = thermal.probes(nested.doflocs) @ delta
         thermal = nested
 
+    if not 0 <= shear_ratio < np.inf:
+        raise ValueError("use a nonnegative finite shear ratio")
     supports = list(supports)
     for width, stiffness in supports:
         validate_support(axes[0], width, stiffness)
+        if width and stiffness is None and shear_ratio != 1:
+            raise ValueError("directional support requires a finite backing stiffness")
 
     # Normalize stresses by E. For a spring traction -k u, with u in
     # micrometres, the normalized coefficient is k * 1e-6 / E.
@@ -100,7 +105,7 @@ def sweep(heat, nx, ny, nz, supports, *, root_splits=1, root_stiffness_N_m3=None
     probe = basis.probes(samples.T)
     strip_matrices = {}
     for width, stiffness in supports:
-        matrix, fixed_dofs = support(mesh, basis, K, lock, width, stiffness, strip_matrices)
+        matrix, fixed_dofs = support(mesh, basis, K, lock, width, stiffness, strip_matrices, shear_ratio)
         system = sk.condense(matrix, f, D=fixed_dofs)
         start = perf_counter()
         u = sk.solve(*system)
@@ -108,7 +113,7 @@ def sweep(heat, nx, ny, nz, supports, *, root_splits=1, root_stiffness_N_m3=None
         displacement = (probe @ u).reshape(3,-1).T
         yield dict(end_mean_K=300+end_mean, shape=[nx,ny,nz], clamp_width_um=width,
                    root_stiffness_N_m3=root_stiffness_N_m3, stiffness_N_m3=stiffness, peak_K=300+float(delta.max()),
-                   root_splits=root_splits, mechanical_nx=len(axes[0])-1,
+                   root_splits=root_splits, shear_ratio=shear_ratio, mechanical_nx=len(axes[0])-1,
                    free_dofs=system[0].shape[0], nnz=system[0].nnz, solve_s=elapsed,
                    load_work_J=float(f @ u) * YOUNG_PA * 1e-18, tilt_y_rad=tilt(samples, displacement),
                    input_W=float(q.sum()), balance_W=float(rejected-q.sum()))
@@ -126,7 +131,7 @@ def validate_support(x_axis, width, stiffness):
         raise ValueError("expected finite nonnegative stiffness")
 
 
-def support(mesh, basis, K, lock, width, stiffness, strip_matrices):
+def support(mesh, basis, K, lock, width, stiffness, strip_matrices, shear_ratio):
     if width == 0 or stiffness == 0:
         return K, lock
     facets = mesh.facets_satisfying(
@@ -134,7 +139,15 @@ def support(mesh, basis, K, lock, width, stiffness, strip_matrices):
     if stiffness is None:
         return K, np.union1d(lock, basis.get_dofs(facets=facets).all())
     if width not in strip_matrices:
-        strip_matrices[width] = strip_mass(mesh, basis, facets, width)
+        matrix = strip_mass(mesh, basis, facets, width)
+        if shear_ratio != 1.:
+            # This reference strip lies on z = 0.2. Its vector mass
+            # couples only equal displacement components.
+            scale = np.ones(basis.N)
+            for indices in basis.split_indices()[:2]:
+                scale[indices] = shear_ratio
+            matrix = matrix.multiply(scale[:, None]).tocsr()
+        strip_matrices[width] = matrix
     return K + (stiffness * 1e-6 / YOUNG_PA) * strip_matrices[width], lock
 
 

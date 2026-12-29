@@ -308,3 +308,38 @@ bound uncertainties near zero. Heat still flows only to the thermostat.
 这一变化。根部为 L 时，两种背带刚度下均为窄带绝对倾角较小，前述排序翻转
 依赖根部约束。应分别测量端面和背面柔度及切向响应。一个倾角不能辨识全部
 未知量，符号一致也不能限定近零误差。仍未包括背部散热。
+
+## Backing shear transfer · 背面剪切传递
+
+Keep the L root, 0.2 µm backing and L normal stiffness. Change only
+the ratio of backing tangential to normal stiffness. Use the same
+Photonics input and both grids from the compliant root study above.
+
+```sh
+python benchmarks/support_loads.py
+python benchmarks/support_loads.py --hex 0
+python benchmarks/support_loads.py --hex 10
+python benchmarks/support_loads.py --emit 0 | os-physics - --fields structure/foundation_resultants,pose/rotation
+```
+
+| ratio | tet tilt µrad | backing Fx nN | Fz nN | My fN m |
+|---:|---:|---:|---:|---:|
+| 0 | +13.003 | 0 | −3.949 | +0.656 |
+| 0.1 | +10.611 | −2.528 | −5.023 | +0.329 |
+| 1 | +3.588 | −9.924 | −8.242 | −0.616 |
+| 10 | −2.813 | −13.311 | −10.080 | −0.981 |
+
+Moments refer to the bench origin. The script checks force and moment
+cancellation between root and backing and checks stored energy partition.
+The backing y moment changes sign before the sampled tilt does. The
+resultant moment alone cannot predict pose in this deformable plate.
+Independent hex tilt at ratios 0 and 10 is +12.600 and −2.986 µrad.
+The endpoints bracket a change in sign under these synthetic assumptions.
+No evidence places a real fixture within this stiffness range. Springs
+can pull and do not enforce a friction limit.
+
+保持 L 根部、0.2 µm 背带和 L 法向刚度。仅改变背带切向与法向刚度之比。
+表列四面体解与背带对实体施加的载荷，力矩取实验台坐标原点。脚本核对两支承
+合力、合力矩和储能分配。比值为 1 时背带 y 力矩已为负，倾角仍为正，不能单凭
+力矩方向判断位姿。独立六面体在比值 0 和 10 时为 +12.600、−2.986 µrad。
+这是合成范围内的变号，未证明真实夹具落在区间内。弹簧可受拉且没有摩擦上限。
