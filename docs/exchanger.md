@@ -125,7 +125,7 @@ In the synthetic spring-supported design, tip displacements are
 The clamp carries +3.2200 N, −0.07981 N and −0.02394 N m.
 With only the inlet clamp, integrated heat balance gives the check
 tip angle = −α exchanged_W / (width × conductivity). This is a one-way
-linear beam model. Excludes pressure loading, plate action, local stress
+linear beam model. Excludes pressure prediction, plate action, local stress
 concentrations, buckling and deformation-induced flow changes.
 
 细长自由侧边壁条可用 wall_strip 给出材料、无应力温度、来源与平面梁锚点。
@@ -134,7 +134,7 @@ concentrations, buckling and deformation-induced flow changes.
 因壁内轴向导热，热侧与冷侧梯度可不同。梁原始结果采用线性投影，修正后
 corrected_sections 在冷面、中面、热面依次补回自平衡应力，x_m 为单元局部
 位置。算例末端位移 +32.200、−159.620 µm，转角 −1.11118 mrad。合成单向
-计算，未计流体压力、板效应、局部集中、失稳和变形对流动的反馈。
+计算，未预测流体压力，忽略板效应、局部集中、失稳和变形对流动的反馈。
 
 ### Continuous tip check / 端部连续参照
 
@@ -306,7 +306,7 @@ startup.inertia reports tip motion, velocity and dynamic minus static
 displacement. The existing strip_history reactions and stress extrema
 remain quasi-static. Check sampling for both thermal load interpolation
 and peaks. This retains the Euler–Bernoulli, small-motion and one-way
-assumptions. The model excludes fluid added mass and pressure forcing.
+assumptions. The model excludes fluid added mass and time-dependent pressure forcing.
 
 For eight axial cells, four thickness layers and the synthetic 310 K
 start, the first frequency is 35.716 Hz. At 80 ms, 64 intervals give
@@ -319,7 +319,7 @@ as intervals increase from 8 to 64. No spatial convergence claim.
 模态，矩阵指数推进相对瞬时平衡的偏移和实际速度。输出端点动态位移、速度
 与动静差。strip_history 中的应力和反力仍为准静态。上例 80 ms 时动态与
 准静态转角分别 −18.456、−18.145 µrad。时间加密需兼顾载荷插值与峰值采样，
-空间误差待查。合成单向模型，不含流体附加质量或压力激励。
+空间误差待查。合成单向模型，不含流体附加质量或时变压力激励。
 
 ### Dynamic reactions and mechanical work / 动态反力与机械功
 
@@ -368,7 +368,7 @@ At each thermal sample, evaluate the dynamic minus static axial strain
 and the curvature of the cubic transverse displacement correction.
 Add E(Δu′ − y Δv″) to the static stress including the non-linear
 temperature-profile correction. Rayleigh damping forces do not enter
-this elastic constitutive relation. The stress is linear along each
+this elastic constitutive relation. Without pressure the stress is linear along each
 member at fixed y and piecewise linear through the thickness at each
 end. Check both ends at every slope break and face, retaining the two
 different element values possible at shared nodes.
@@ -379,7 +379,7 @@ coordinates in metres. The synthetic 80 ms example remains compressive.
 The minimum is −450.210 kPa at the hot root face at 80 ms versus
 −450.854 kPa quasi-statically. The maximum is −42.961 kPa. Peak values
 are limited to the sampled times and the beam approximation. No local
-clamp stress concentration or fluid pressure stress is included.
+clamp stress concentration or fluid pressure stress is included in this example.
 
 在静态修正纤维应力基础上，按动静位移差求轴向应变和三次挠度曲率修正。
 瑞利阻尼力不计入弹性应力。逐单元两端检查两表面与各层心，共享节点保留
@@ -387,3 +387,37 @@ clamp stress concentration or fluid pressure stress is included.
 从零编号，坐标为壁条全局米制。示例 80 ms 内均为压应力，热侧根部最小值
 −450.210 kPa，准静态 −450.854 kPa。只覆盖采样时刻，未计夹持应力集中和
 流体压力。
+
+### Differential pressure / 壁面压差
+
+```sh
+python -c 'import json; c=json.load(open("studies/wall_strip.json")); c["wall_strip"]["pressure_difference_Pa"]=100; print(json.dumps(c))' | os-physics --analysis exchanger - --fields axial_reference/tip/displacement_m_rad,strip/solution/displacement_m_rad/16
+```
+
+Optional pressure_difference_Pa is the signed hot minus cold pressure
+in Pa. This known uniform load stays on during startup. Positive pressure
+acts along −y. The generated frame represents the constant line load
+q = −width × pressure difference by an equivalent transverse acceleration
+q/(ρ A) in gravity_m_s2. Its metadata records the pressure and load.
+Keep these consistent if changing the section or mass in exported cases.
+This is a small-displacement dead load. There is no fluid pressure
+prediction or follower force.
+
+Add qL⁴/(8EI) and qL³/(6EI) to the free vertical displacement and angle
+before applying support flexibility. For dynamic stresses the constant
+pressure contribution is quadratic along each cell. With normalized
+position s add q y L_cell² s(1−s)/(2I) to endpoint interpolation.
+Check its stationary point including the dynamic linear term. Interior
+extrema report null end and the global x_m.
+
+The synthetic 100 Pa case shifts the continuous tip rotation from
+−1.139521 to −1.638783 mrad. The 16-cell result is −1.610437 mrad.
+A separate simply supported one-cell test with zero expansion recovers
+the maximum at midspan from the quadratic pressure moment.
+
+pressure_difference_Pa 给定热侧减冷侧的均匀压差，正值沿 −y，启动时保持。
+导出的梁以等效横向加速度表示恒定线载，实际压差和线载记录在元数据中。
+修改截面或密度时须保持一致。小变形恒载，不预测压力或随动效应。连续参照
+先叠加自由悬臂压差挠度和转角，再施加支承。动态应力计及二次弯矩和线性
+动应力修正，内点极值的 end 为空。合成 100 Pa 使连续末端转角由 −1.139521
+变为 −1.638783 mrad，未实测。

@@ -131,3 +131,65 @@ def sections(x,cells,records,u,material_ids,laws,delta_K,planes,coords,internal,
                             origin_m=origin.tolist(),side=cut.side,cells=len(np.unique(cut.ids)),
                             force_N=force.tolist(),moment_Nm=moment.tolist())
     return result
+
+
+def gauges(x, cells, records, u, material_ids, laws, delta_K, specs, stiffness_laws):
+    """Integrate normal strains and stress along a surface-mounted grid axis."""
+    from itertools import combinations
+    from ._radiation import _SHAPE, _WEIGHTS
+    if not isinstance(specs, dict) or not specs:
+        raise ValueError("strain_gauges needs named patches")
+    owners = {}
+    for index,cell in enumerate(cells):
+        for tri in combinations(cell,3):
+            key = tuple(sorted(tri))
+            owners[key] = None if key in owners else index
+    strains = _vertex_strains(x,cells,records,u)
+    delta = np.zeros(len(x)) if delta_K is None else np.asarray(delta_K)
+    reports = {}
+    for name,spec in specs.items():
+        if (not isinstance(name,str) or not name.strip() or "/" in name
+                or set(spec) != {"axis","faces"}):
+            raise ValueError("name each gauge and give axis and faces")
+        axis = np.asarray(spec["axis"],float)
+        faces = np.asarray(spec["faces"])
+        if (axis.shape != (3,) or not 0 < np.linalg.norm(axis) < np.inf
+                or faces.ndim != 2 or faces.shape[1] != 3 or not len(faces)
+                or faces.dtype.kind not in "iu"):
+            raise ValueError("provide a nonzero xyz gauge direction and triangular faces")
+        axis = axis/np.linalg.norm(axis)
+        # Strain vector contains engineering shear. Stress contains tensor shear.
+        projection = np.r_[axis**2,axis*np.roll(axis,-1)]
+        stress_projection = projection*np.array([1,1,1,2,2,2])
+        seen = set()
+        measure, center, total = 0., np.zeros(3), np.zeros(4)
+        for face in faces:
+            key = tuple(sorted(face))
+            owner = owners.get(key)
+            if owner is None or key in seen:
+                raise ValueError("use unique exterior gauge faces")
+            seen.add(key)
+            a,b,c = x[face]
+            n = np.cross(b-a,c-a)
+            area = np.linalg.norm(n)/2
+            if abs(n @ axis) > 2e-10*area:
+                raise ValueError("gauge axis must be tangent to each triangle")
+            ids = np.argmax(face[:,None] == cells[owner],axis=1)
+            d = _SHAPE @ delta[face]
+            mid = material_ids[owner]
+            alpha, law = laws[mid]
+            expansion = d*(alpha @ projection)
+            if law is not None:
+                expansion += .5*d**2*(law[0] @ projection)
+            strain = _SHAPE @ strains[owner,ids]
+            stress = _trace_stress(strain,d[:,None],laws[mid],records[owner][2],
+                                   stiffness_laws[mid],delta[cells[owner]].mean())
+            total += area*(_WEIGHTS @ np.column_stack((strain @ projection, expansion,
+                                                       stress @ stress_projection, d)))
+            measure += area
+            center += area*(a+b+c)/3
+        actual, free, normal, change = total/measure
+        reports[name] = dict(axis=axis.tolist(),area_m2=float(measure),centroid_m=(center/measure).tolist(),
+                             strain=float(actual),free_strain=float(free),elastic_strain=float(actual-free),
+                             stress_Pa=float(normal),delta_K=float(change))
+    return reports

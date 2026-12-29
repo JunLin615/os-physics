@@ -199,7 +199,7 @@ def _window(name, face, faces, x, bounds, tolerance):
 
 def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
           gravity_m_s2=(0,0,0), order=1, thermal=None, mirrors=None, mirror_axes="",
-          traction_jump_count=0, force_sections=None):
+          traction_jump_count=0, force_sections=None, strain_gauges=None):
     """Resolve named faces and point anchors after each rebuild."""
     if not parts or not source or tolerance_m < 0:
         raise ValueError("specify parts, source and a nonnegative tolerance_m")
@@ -319,12 +319,18 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
         resolved[name] = dict(part=part, nodes=ids.tolist(), points_m=coordinates[ids].tolist(), **window)
         if "foundation" in entry:
             resolved[name]["foundation_index"] = len(foundations)-1
-        if (window or thermal is not None or mirrors or "foundation" in entry) and "face" in entry:
+        if (window or thermal is not None or mirrors or strain_gauges or "foundation" in entry) and "face" in entry:
             resolved[name]["triangles"] = faces.tolist()
     structure = dict(nodes_m=coordinates.tolist(), tetrahedra=index[cells].tolist(),
                      material_ids=labels, materials=list(materials.values()), fixed=sorted(fixed),
                      loads_N=force.tolist(), gravity_m_s2=gravity_m_s2, tractions=tractions,
                      frame=frame, order=order)
+    if strain_gauges is not None:
+        def grid(anchor, axis):
+            if anchor not in resolved or "triangles" not in resolved[anchor]:
+                raise ValueError("strain gauge needs an exterior face anchor")
+            return dict(faces=resolved[anchor]["triangles"], axis=axis)
+        structure["strain_gauges"] = {name:grid(**spec) for name,spec in strain_gauges.items()}
     if force_sections is not None:
         structure["force_sections"] = force_sections
     if traction_jump_count != 0 or type(traction_jump_count) is not int:
