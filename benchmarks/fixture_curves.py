@@ -24,13 +24,20 @@ def _shape(s):
     return np.stack([s*(s-1)/2, 1-s*s, s*(s+1)/2], axis=-1)
 
 
-def patch(values, order):
+def patch(values, order, *, half_face=None):
     """Reference square [-1,1]^2. Return Q2 rows and active weights."""
     transform = np.array([[0., 1., 0.], [-.5, 0., .5], [.5, -1., .5]])
     c, b, a = (transform @ values @ transform.T).T
     # Topology can change at tangency or where a root exits the square.
     cuts = sorted({-1., 1., *_roots(c+b+a), *_roots(c-b+a),
                    *_roots(np.convolve(b, b)-4*np.convolve(a, c))})
+    if half_face is not None:
+        if half_face not in ("lower", "upper"):
+            raise ValueError("expected lower or upper triangle")
+        # A root can cross the diagonal at y=x.
+        diagonal = np.polynomial.polynomial.polyadd(
+            np.r_[c, 0., 0.], np.r_[0., b, 0.]+np.r_[0., 0., a])
+        cuts = sorted(set(cuts).union(_roots(diagonal)))
     outer, weights = np.polynomial.legendre.leggauss(order)
     inner, wi = np.polynomial.legendre.leggauss(4)
     rows, areas = [], []
@@ -38,7 +45,9 @@ def patch(values, order):
         half = (right-left)/2
         for x, wx in zip(left+half*(1+outer), half*weights):
             coeff = np.array([1., x, x*x]) @ np.column_stack((c, b, a))
-            bounds = [-1., *_roots(coeff), 1.]
+            lo = x if half_face == "upper" else -1.
+            hi = x if half_face == "lower" else 1.
+            bounds = [lo, *(r for r in _roots(coeff) if lo < r < hi), hi]
             for lo, hi in zip(bounds, bounds[1:]):
                 mid = (hi+lo)/2
                 if np.polynomial.polynomial.polyval(mid, coeff) <= 0:

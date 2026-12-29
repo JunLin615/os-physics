@@ -55,3 +55,65 @@ P1 表示线性四面体温场配二次结构。沿原实验台坐标取左减�
 同网格为回放，坐标重建可独立核对传递。此粗网格仅保证离散守恒，源积分点
 未必分辨接收单元切线。仍需分别加密面内、厚度和 P2 接触细分，不能据此
 判定倾角门槛或推断实测精度。
+
+## Cut at receiving faces / 按接收面切分
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.fixture_cuts
+for option in plane layers target-plane target-layers; do
+  python -m benchmarks.fixture_cuts --"$option" 2
+done
+python -m benchmarks.fixture_cuts --order 20
+PYTHONPATH=.:tests python -m unittest test_fixture_cuts test_fixture_curves test_fixture_hex test_fixture_transfer
+```
+
+Compare **sample_nrad** (transfer the original discrete watts), **cut_nrad**
+(reintegrate the source flux law) and **temperature_nrad** (interpolate
+temperatures) with mechanical contact on the receiver. Vary one count at
+a time, starting with all counts at one. A plane count p means 10p × 2p
+cells. The layer count is through thickness. Both directions use the same
+source and receiving counts in each row.
+
+| Count doubled / 单独加倍 | Q2 → P1 sample / cut (nrad) | P1 → Q2 sample / cut (nrad) |
+|---|---:|---:|
+| None / 原网格 | 12.8048 / 12.9963 | 18.8584 / 18.8601 |
+| Source plane / 源面内 | 12.9530 / 13.0009 | 18.8244 / 18.8246 |
+| Source layers / 源厚度 | 12.8251 / 13.0167 | 18.7012 / 18.7029 |
+| Target plane / 接收面内 | 13.7301 / 13.4739 | 19.0740 / 19.1485 |
+| Target layers / 接收厚度 | 17.2506 / 17.4250 | 20.4750 / 20.4767 |
+
+The least common multiple of both plane counts aligns all cell edges.
+Each ascending diagonal follows edges of that finer triangulation. Split
+the background at those diagonals. Reconstruct signed penetration from
+Q2 nodes or P2 vertices and edge midpoints, extend each polynomial on its
+own triangle, then integrate positive penetration times stiffness and
+temperature excess with the same 0.4 coefficient. Split slices at the
+diagonal, contact roots and changes in their ordering. The outer slice
+order defaults to 12. Raising it to 20 changes each baseline cut tilt by
+less than 0.000001 nrad. This only checks transfer integration, keeping
+source solves and receiving mechanics fixed (P2 depth 2, Q2 order 12).
+
+**reintegration_W** is cut minus original sampled power. The coarse P1
+source loses 5.026 µW on reintegration. **power_error_W** and
+**moment_error_Wm** instead check conservation of the newly integrated
+loads. The coarse Q2 source changes total power by only 0.252 nW yet
+changes the P1 nodal loads by 0.888 mW in summed absolute terms
+(**load_change_L1_W**). Doubling receiving layers moves P1 → Q2 past
+20 nrad. The decision remains unresolved. These synthetic comparisons
+provide no error bound and assume aligned uniform fixture grids. Work
+grows quadratically with the least common multiple.
+
+比较原离散瓦数传递、重积分和节点温度插值，接收端均重新计算力学接触。
+面内参数 p 表示 10p × 2p，厚度参数为层数。两侧面内参数的最小公倍数
+确定公共细网格，原网格对角线也沿细三角形边。背景按三角形积分。
+由 Q2 节点或 P2 顶点和边中点重建带符号压入量，各三角形分别延拓，
+按对角线、接触根及其顺序变化切分，在正压入区积分附加热流。
+基准外积分阶数从 12 改为 20 时两方向变化均小于 0.000001 nrad，
+源求解和接收端力学积分仍为 P2 深度 2、Q2 阶数 12。
+
+重积分相对原离散功率的差值与重积分后分配的守恒误差分别报告。
+粗网格 P1 源重积分减少 5.026 µW。Q2 源仅增加 0.252 nW，
+但接收节点载荷变化绝对值之和达 0.888 mW。仅接收端厚度加密就使
+P1 → Q2 跨过 20 nrad，仍不能判定。仅限本合成夹具对齐均匀网格，
+计算量随最小公倍数平方增长，以上差值不构成误差上界。

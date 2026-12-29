@@ -52,12 +52,14 @@ def basis(points, counts, method):
                       shape=(len(ids), size))
 
 
-def _source(method, counts, xyz, settings, depth, row):
+def _source(method, counts, xyz, settings, depth, row, *, trace=None):
     p, layers = settings["plane"], settings["layers"]
     if method == "Q2":
         data = brick(SLOPE, **settings, start_nm=0., bath_K=BATH,
                      _temperature=True, _samples=True)
         delta = data["delta_K"]
+        if trace is not None:
+            trace["penetration_nm"] = data["penetration_nm"].reshape(2*p+1, 4*p+1)
         xy, extra = data["contact_samples"]
         shoe = np.column_stack((xy, np.zeros(len(xy))))
         x, _, wx = _line(10*p, L)
@@ -73,6 +75,18 @@ def _source(method, counts, xyz, settings, depth, row):
         if not np.array_equal(result["case"]["structure"]["nodes_m"], xyz):
             raise ValueError("unregistered temperature grid")
         fields = result["fields"]
+        if trace is not None:
+            body = fields["structure"]
+            coords = np.vstack((xyz, xyz[body["mid_edges"]].mean(axis=1)))
+            uz = np.vstack((body["displacement_m"], body["mid_displacement_m"]))[:, 2]
+            mask = (coords[:, 2] == 0.) & (coords[:, 0] >= .018-1e-14)
+            xy = coords[mask, :2]
+            ids = np.rint((xy-[.018, 0.])*[2*p/.002, 4*p/W]).astype(int)
+            grid = np.full((2*p+1, 4*p+1), np.nan)
+            grid[tuple(ids.T)] = -GAP-1e9*uz[mask]
+            if len(ids) != grid.size or not np.isfinite(grid).all():
+                raise ValueError("incomplete shoe trace")
+            trace["penetration_nm"] = grid
         delta = np.asarray(fields["temperature_K"])-300.
         shoe = np.array(data["points_m"])
         extra = (.4*np.array(data["pressure_Pa"])*data["area_weights_m2"]
