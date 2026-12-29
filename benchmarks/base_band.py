@@ -64,6 +64,7 @@ if __name__ == "__main__":
     if args.offset_s is not None:
         if not args.emit or not 0 <= args.offset_s <= min(.01, .01+args.delay_s, .05-args.delay_s):
             parser.error("use --emit with a nonnegative tolerance inside both shutters")
+        result["pairs"]["diagonal"]["shared_offset_s"] = [-args.offset_s, args.offset_s]
         for gauge in result["gauges"].values():
             gauge["sample_offset_s"] = [-args.offset_s, args.offset_s]
     print(json.dumps(result, allow_nan=False))
