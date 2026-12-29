@@ -45,6 +45,11 @@ def _rotate(orientation, values):
     except np.linalg.LinAlgError as exc:
         raise ValueError("elastic stiffness must be positive definite") from exc
 
+    return rotate_matrix(local, axes)
+
+
+def rotate_matrix(local, axes):
+    """Transform symmetric stiffness or derivative via strain work."""
     # Each column maps one unit global engineering strain to material axes.
     tensors = np.zeros((6,3,3))
     for i in range(3):

@@ -74,7 +74,7 @@ def _bind(model, key):
             if isinstance(values, list) and len(values) == 3 and _number(values[int(index)]):
                 return values, int(index), "W/(m K²)"
         if re.fullmatch(r"((conductivity_W_mK|conductivity_law/slope_W_mK2)/(0|[1-9][0-9]*)|"
-                        r"structure/materials/(0|[1-9][0-9]*)/(principal_expansion|elasticity|alpha_law))"
+                        r"structure/materials/(0|[1-9][0-9]*)/(principal_expansion|elasticity|alpha_law|stiffness_law))"
                         r"/rotvec_rad/[012]", key):
             parent, index = key.rsplit("/", 1)
             values = read(model, parent)
