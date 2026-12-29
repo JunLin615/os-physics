@@ -1235,3 +1235,35 @@ remain held out. Synthetic ideal force and strain sensing.
 45° 片与压力表结合均恢复秩五。压力和应变独立标准差 60 kPa、1 微应变
 时，轴向方案恢复 70 GPa，局部标准差 1.076 GPa。两种外介质的压力光程
 都留出验证，合成理想传感器。
+
+## Unknown Poisson ratio · 泊松比未知时
+
+```sh
+python benchmarks/poisson_gauges.py
+python benchmarks/poisson_gauges.py --emit lateral | os-physics --analysis identify - --fields fit_coordinates,estimates,std
+```
+
+For isotropic elasticity bind `structure/materials/i/nu` in assembly
+or `case/materials/name/nu` in transmission. A signed starting value
+must satisfy −1 < ν < 0.5. The optimizer and rank calculation use
+`nu_logit`, the change in log((1 + ν)/(0.5 − ν)). Estimates, covariance
+and profile values use the physical ratio. No slope scale is needed.
+Near a stability limit check conditioning and convergence independently.
+
+Relaxing the zero Poisson ratio assumption in the load-meter case
+leaves rank five of six. A side gauge parallel to z measures −P/E.
+The transverse gauge now resolves ν through +νP/E. A 45° gauge gives
+(ν−1)P/(2E). For ν = 0.25 and independent 1 microstrain errors, the
+axial plus transverse pair gives local standard deviation 0.01203,
+versus 0.02492 for axial plus diagonal. This comparison assumes exact
+gauge orientations, uniaxial stress and the synthetic thermal conditions
+above. A tilted or bonded gauge may require an additional measurement.
+
+各向同性实体可按上述路径辨识泊松比，初值允许负数和零，须在 (−1,0.5)
+内。优化与秩计算采用上述对数比增量，参数、协方差和剖面按物理泊松比给出，
+不需另设尺度。临近稳定性极限要核查条件数与收敛性。
+
+放开上例泊松比后仅轴向应变片和压力表使六参数秩五。横向片现在可通过
++νP/E 区分泊松比，45° 片则给 (ν−1)P/(2E)。合成 ν=0.25，独立标准差
+各 1 微应变时，轴向加横向的局部标准差 0.01203，轴向加 45° 则为
+0.02492。假设单轴受力、贴片方向精确，未计粘接误差，未实测。
