@@ -1,0 +1,8 @@
+{
+  "kind": "thermal",
+  "power_W": [0, 0, 4, 6],
+  "links": [[2,0,2],[3,1,3]],
+  "coolant_streams": [
+    {"nodes":[0,1],"capacity_rate_W_K":2,"inlet_K":290,"source":"synthetic series coolant loop, prescribed flow"}
+  ]
+}

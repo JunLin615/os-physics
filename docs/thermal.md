@@ -330,3 +330,45 @@ Airflow, fan heating and natural convection require separate inputs.
 radiation_J 按边界行报告移热量，附对应节点，网格自动生成的边界排在前面。
 上例首股气流先关闭，后移走 43.55934 J，同时另一股补入 18.22033 J，
 末温 287.33049 K。热导为指定值，未预测气流、风机发热或自然对流。
+
+## Series coolant streams / 串联冷却流道
+
+```sh
+os-physics examples/coolant.json --fields temperature_K,coolant_W
+```
+
+Use distinct fluid nodes in flow order for each coolant_streams row.
+Set capacity_rate_W_K to positive mass flow (kg/s) times constant
+specific heat (J/kg/K). Provide source and positive inlet_K, constant
+or one value per transient interval. Connect solids to these fluid
+nodes with links. Each fluid node represents a well-mixed volume with
+outlet temperature equal to node temperature. For transient problems
+include its actual heat capacity (J/K) once in capacity_J_K. Streams
+sharing a node mix there and leave at the same temperature. Each
+stream preserves its own prescribed flow. No pressure drop calculation,
+phase change, plug flow delay or flow reversal within a run.
+
+For each stream, coolant_W lists capacity rate times each successive
+temperature rise from inlet through outlet. A negative value warms
+the node. Sum the row for the outlet minus inlet enthalpy rate.
+These terms are already in environment_W. Intervals similarly contain
+coolant_J within environment_J. Directed transport is nonsymmetric.
+Use backward_euler or, for linear cases, sparse_exponential. The
+symmetric dense exponential is unavailable for streams.
+
+The example has two 4 and 6 W loads. At 2 W/K fluid temperatures rise
+from 290 to 292 then 295 K. The 2 and 3 W/K solid links each drop 2 K.
+Reversing node order gives 297 and 295 K on the solids, swapping which
+is hotter. For two isolated 2 J/K fluid volumes initially at 300 K,
+a 290 K inlet gives excesses 10 exp(−t) and 10 (1+t) exp(−t) K for
+time t in seconds. See tests/test_coolant.py. Synthetic, no measurements.
+
+coolant_streams 各行按流向列出不重复的流体节点。capacity_rate_W_K 为
+正质量流量乘恒定比热，另给来源及正入口温度（常数或逐区间）。用热导
+连接实体与流体。各容腔完全混合，出口等于节点温度，瞬态热容按实际容腔
+逐节点给出一次。多流路共用节点时完全混合再按原流量分流。无压降、相变、
+活塞流延迟或中途反向。逐段流体吸热率 coolant_W 已计入 environment_W，
+区间热量同理，负值表示向节点供热。定向输运采用后向欧拉或线性问题的
+稀疏指数法。例中 4 W 与 6 W 热源使流体由 290 升至 292、295 K，
+两实体分别 294、297 K。改变流向后分别 297、295 K，温度排序反转。
+合成参数，无实测。
