@@ -90,9 +90,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--emit", type=int, help="emit a model with this many subdivisions per edge")
     parser.add_argument("--share", type=float, default=.5)
+    parser.add_argument("--pair-limit-m", type=float, help="audit reference motion in emitted model")
     args = parser.parse_args()
     if args.emit is not None:
-        print(json.dumps(heated(args.emit, args.share)))
+        case = heated(args.emit, args.share)
+        if args.pair_limit_m is not None:
+            case["pair_limit_m"] = [args.pair_limit_m]
+        print(json.dumps(case))
+    elif args.pair_limit_m is not None:
+        parser.error("--pair-limit-m requires --emit")
     else:
         for n in (1, 2, 4, 8, 16):
             print(json.dumps(compare(n, args.share)))

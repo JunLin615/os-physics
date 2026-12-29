@@ -654,3 +654,41 @@ control has no thermal expansion, changing partners or mesh study.
 每边 16 步时，实体与支承各获 164.048 µJ，实体储热 29.114 µJ、排热
 134.934 µJ。单步热账差小于 0.01 pJ，温升仍偏低 2.72 µK。LU 仅计力学
 牛顿分解次数。本合成对照未含热膨胀、变配对及网格研究。
+
+#### Reference pairs · 参考配对适用性
+
+```sh
+python benchmarks/elastic_heat.py --emit 2 --pair-limit-m 15e-6 | os-physics - --fields history/16/resultants/0/pair_audit,history/16/pair_first_exceeded
+```
+
+Optionally set top-level `pair_limit_m` to a list of positive distances,
+one per patch. Choose a conservative limit from available edge margins,
+surface texture or pressure variation scales. At each committed sample
+`pair_offset_m` is the xyz tangential displacement of faces relative
+to the partner at the original reference coordinates, including support
+rotation. It includes elastic motion. The corresponding
+`pair_first_exceeded` is the zero-based first step where its norm
+strictly exceeded the limit, or −1. Track even open intervals because
+a later reclosure still uses the original pairs. Flags persist on return.
+
+Patch `pair_audit` gives the current maximum offset and whether any
+sample has ever exceeded its limit. `flagged_m2` sums those samples'
+quadrature weights and `flagged_closed_m2` counts the subset currently
+at positive pressure. `cumulative_flagged_slip_work_J` sums work for
+each sample starting with its first flagged interval. The octagon ends
+at a maximum of 6 µm yet all 200 mm² crossed the illustrative 15 µm
+limit (rim step 4, center step 6), flagging 233.38 µJ of work.
+This screens sampled history only. It does not compute actual lost
+coverage, bound errors, change forces or transfer anchors. Refine time
+to check missed excursions. If partner changes matter, use a model
+with updated geometry and history transfer before trusting the loads.
+
+顶层可选 `pair_limit_m`，每区一个正距离，按边缘余量、纹理或压强变化
+尺度保守取值。逐点 `pair_offset_m` 为第一面相对原配对点的切向位移
+三分量，含支承转动与弹性位移。其模首次严格超限的步号从零起算，未超限
+记 −1。即使开离也记录，返回不消除标记。区汇总给出当前最大偏移和历史
+超限标记，按积分权重合计曾超限面积及其中当前压强为正的面积。累计标记
+耗散从各点首次超限区间起整步计入。八边形算例末步最大仅 6 µm，全部
+200 mm² 却都曾超过示例限值 15 µm，外圈第 4 步、中心第 6 步，标记
+耗散 233.38 µJ。只筛查已采样历史，不代表实际失接面积或误差界，不改反力
+或迁移锚点。需细分查漏，显著变配对需另用更新几何并传递历史的模型。

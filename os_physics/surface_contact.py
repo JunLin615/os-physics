@@ -299,7 +299,7 @@ def _chord_slip(previous, law, anchors, params):
 
 def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterations=50,
           tolerance_K=1e-7, max_coupling=80, relaxation=0.5, friction_heat_to_faces=None,
-          report_fill=False, slip_rule="endpoint"):
+          report_fill=False, slip_rule="endpoint", pair_limit_m=None):
     """Ordered quasi-static platen translations and loads, steady or transient heat feedback."""
     if not patches or not steps or structure.get("order", 1) != 1:
         raise ValueError("provide patches and steps on a first-order solid")
@@ -333,6 +333,15 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
         expansion = _expansion(structure, records, base.size)
         reference = thermal["reference_K"]
 
+    if pair_limit_m is not None:
+        if (not isinstance(pair_limit_m, list) or
+                any(type(v) not in (float, int) for v in pair_limit_m)):
+            raise ValueError("pair_limit_m needs a list of distances per patch")
+        limits = _array(pair_limit_m, (len(patches),), "pair_limit_m")
+        if np.any(limits <= 0):
+            raise ValueError("pair_limit_m needs one positive distance per patch")
+        first = np.full(len(area), -1)
+        at_risk = np.zeros(len(patches))
     cumulative = np.zeros(len(patches))
     if friction_heat_to_faces is not None:
         share = _array(friction_heat_to_faces, (len(patches),), "friction_heat_to_faces")[index]
@@ -453,6 +462,24 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
                             resultants=totals, pressure_Pa=pressure.tolist(), shear_Pa=shear.tolist(),
                             force_N=nodal.tolist(), state=state.tolist(), anchor_m=anchors.tolist(),
                             effective_gap_m=opening.tolist(), iterations=iterations, **heat))
+        if pair_limit_m is not None:
+            # Track the material points, including motion while open. An anchor
+            # reset or reversal cannot undo a past excursion from these pairs.
+            relative = (B @ u).reshape(-1, 3)-motion
+            tangent = relative - np.sum(relative*normals, axis=1)[:, None]*normals
+            distance = np.linalg.norm(tangent, axis=1)
+            first[(first < 0) & (distance > limits[index])] = step_id
+            flagged = first >= 0
+            at_risk += np.bincount(index, weights=work*flagged)
+            history[-1].update(pair_offset_m=tangent.tolist(), pair_first_exceeded=first.tolist())
+            for i, total in enumerate(totals):
+                group = index == i
+                seen = flagged & group
+                total["pair_audit"] = dict(
+                    limit_m=float(limits[i]), max_offset_m=float(distance[group].max()),
+                    exceeded=bool(seen.any()), flagged_m2=float(area[seen].sum()),
+                    flagged_closed_m2=float(area[seen & (pressure > 0)].sum()),
+                    cumulative_flagged_slip_work_J=float(at_risk[i]))
         if report_fill:
             history[-1]["newton_fill"] = fill
     return dict(frame=structure["frame"], patch_index=index.tolist(), weight_m2=area.tolist(),
