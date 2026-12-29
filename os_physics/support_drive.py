@@ -95,8 +95,6 @@ def solve(structure, drive_Hz, prescribed_real_m, prescribed_imag_m, observe,
     prescribed *= np.exp(-2j*np.pi*frequencies[:, None]*delay)
     elastic = stiffness[fixed] > 0
     if elastic.any():
-        if audit_modes is not None:
-            raise ValueError("audit_modes requires rigid supports, remove springs or audit_modes")
         free = np.union1d(free, fixed[elastic])
     grid = np.ix_(free, free)
     k, m = K[grid], M[grid]
@@ -107,6 +105,9 @@ def solve(structure, drive_Hz, prescribed_real_m, prescribed_imag_m, observe,
     if audit_modes is not None:
         w2, phi = _modes(k, m, audit_modes)
         natural = np.sqrt(w2)/(2*np.pi)
+        if elastic.any():
+            # The undamped modes diagonalize K + spring_k, not the solid loss.
+            damping = b*(phi.T @ (K[grid] @ phi))
     else:
         del static
     samples = []
@@ -116,12 +117,6 @@ def solve(structure, drive_Hz, prescribed_real_m, prescribed_imag_m, observe,
         u = np.zeros(K.shape[0], complex)
         u[fixed[~elastic]] = motion[~elastic]
         load = -(D @ u)[free]
-        if audit_modes is not None:
-            # Lift by the static displacement so slow support motion survives truncation.
-            f0 = -(K @ u)[free]
-            lift = static(f0.real) + 1j*static(f0.imag)
-            lifted = u.copy()
-            lifted[free] = lift
         operator = D[grid]
         if elastic.any():
             # Undamped springs act on support-to-solid relative motion.
@@ -129,6 +124,14 @@ def solve(structure, drive_Hz, prescribed_real_m, prescribed_imag_m, observe,
             applied[fixed] = stiffness[fixed]*motion
             load += applied[free]
             operator = operator + spring_k
+        if audit_modes is not None:
+            # Lift by the static displacement so slow support motion survives truncation.
+            f0 = -(K @ u)[free]
+            if elastic.any():
+                f0 += applied[free]
+            lift = static(f0.real) + 1j*static(f0.imag)
+            lifted = u.copy()
+            lifted[free] = lift
         u[free] = _harmonic_solution(operator, k, m, w, hz, load)
         force = D @ u
         reaction = force[fixed]
@@ -147,13 +150,32 @@ def solve(structure, drive_Hz, prescribed_real_m, prescribed_imag_m, observe,
         if exposure is not None:
             samples[-1]["exposures"] = _expose(structure["frame"], probes, hz, selected, **exposure)
         if audit_modes is not None:
-            q = (phi.T @ (w*w*(M @ lifted)[free]))/((1+1j*w*b)*w2-w*w)
+            inertia = w*w*(M @ lifted)[free]
+            if elastic.any():
+                reduced = np.diag(w2-w*w) + 1j*w*damping
+                rhs = phi.T @ (inertia - 1j*w*b*(K @ lifted)[free])
+                try:
+                    q = np.linalg.solve(reduced, rhs)
+                except np.linalg.LinAlgError as exc:
+                    raise ValueError(f"singular modal response at {hz} Hz, check resonance") from exc
+            else:
+                q = (phi.T @ inertia)/((1+1j*w*b)*w2-w*w)
             error = np.zeros_like(u)
             error[free] = u[free] - lift - phi @ q
             samples[-1]["audit"] = dict(
                 natural_Hz=natural.tolist(), drive_minus_natural_Hz=(hz-natural).tolist(),
-                damping_ratio=(b*np.sqrt(w2)/2).tolist(),
                 max_error_m=float(np.max(abs(error))),
                 observed_error_m=abs(error.reshape(-1, 3)[ids]).tolist())
+            audit = samples[-1]["audit"]
+            if elastic.any():
+                audit["modal_damping_per_s"] = damping.tolist()
+            else:
+                audit["damping_ratio"] = (b*np.sqrt(w2)/2).tolist()
+            if exposure is not None:
+                modal = (u-error).reshape(-1, 3)[ids]
+                windows = _expose(structure["frame"], probes, hz, modal, **exposure)
+                audit["modal_minus_direct_rad"] = [
+                    row["reading_rad"] - direct["reading_rad"]
+                    for row, direct in zip(windows, samples[-1]["exposures"])]
     return dict(frame=structure["frame"], mass_kg=mass, fixed=fixed.tolist(),
                 observe=ids.tolist(), stiffness_s=b, samples=samples)
