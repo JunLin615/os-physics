@@ -4,8 +4,11 @@ import numpy as np
 from . import _sparse
 
 
-def _element(x, E_Pa, nu, alpha_per_K=0, rho_kg_m3=0):
-    if E_Pa <= 0 or not -1 < nu < .5 or rho_kg_m3 < 0:
+def _element(x, E_Pa=None, nu=None, alpha_per_K=0, rho_kg_m3=0, elasticity=None):
+    if elasticity is not None and (E_Pa is not None or nu is not None):
+        raise ValueError("choose elasticity or isotropic E_Pa and nu")
+    if rho_kg_m3 < 0 or (elasticity is None and (
+            E_Pa is None or nu is None or E_Pa <= 0 or not -1 < nu < .5)):
         raise ValueError("check E_Pa, nu, rho_kg_m3")
     edges = x[1:] - x[0]
     if np.linalg.matrix_rank(edges) != 3:
@@ -14,6 +17,9 @@ def _element(x, E_Pa, nu, alpha_per_K=0, rho_kg_m3=0):
     grad = np.linalg.inv(edges).T
     grad = np.vstack((-grad.sum(axis=0), grad))
     B = _strain_matrix(grad)
+    if elasticity is not None:
+        from ._elastic import stiffness
+        return volume, B, stiffness(elasticity), alpha_per_K, rho_kg_m3
     mu = E_Pa / (2*(1+nu))
     D = np.diag([2*mu]*3 + [mu]*3)
     D[:3, :3] += 2*mu*nu / (1-2*nu)

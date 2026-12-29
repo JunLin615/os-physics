@@ -252,14 +252,14 @@ tolerance 10⁻¹⁰). Its `alpha_per_K` gives three principal tangent values.
 Optional `alpha_law.slope_per_K2` then takes three slopes along the same
 axes with a shared temperature range. For row matrix R and integrated
 principal strains e, free strain is Rᵀ diag(e) R. Shear entries double
-only in the engineering strain vector. Elasticity stays isotropic.
+only in the engineering strain vector. Elasticity defaults to isotropic.
 Use separate materials for regions with different orientations.
 
 静力实体（含 `parts`、`assembly`）可用 `principal_expansion` 替代材料的
 标量 `alpha_per_K`。其中 `axes` 每行是模型系中的一根主轴，要求右手
 正交归一（正交容差 10⁻¹⁰）。内部 `alpha_per_K` 为三个主方向的切线系数，
 外层可选 `alpha_law.slope_per_K2` 为同一主轴序的三个斜率，共用温差区间。
-按上式旋转积分后的自由应变，仅工程剪应变向量的剪切项乘二。弹性仍为
+按上式旋转积分后的自由应变，仅工程剪应变向量的剪切项乘二。弹性默认为
 各向同性，不同方向的区域用不同材料定义。
 
 In the free mirror example a 10 K rise gives e = (210, 40, −10) microstrain.
@@ -278,3 +278,32 @@ Synthetic only. The small difference is not resolved against mesh error.
 (0.8, 0.6, 0) 变成 (0.8, −0.6, 0)，末态 y 梯度由 −7.8753 变成
 −7.8255 ppm，残余从 74.90 变为 77.26 nm。基准命令加 `--emit` 可取
 完整输入。仅合成，尚未从网格误差中分辨此微小差异。
+
+### Rotated elastic solids / 旋转弹性材料
+
+`os-physics examples/elastic_axes.json --fields stress_Pa` gives −2.88 MPa
+xy shear at complete restraint. The principal normal stresses are −12, −6
+and −3 MPa. The example is synthetic. Use `elasticity` in place of top-level
+E_Pa and nu. Its axes are right-handed orthonormal rows independent of
+thermal expansion axes. Choose either
+
+- E_Pa = [E1,E2,E3], nu = [ν12,ν23,ν31], G_Pa = [G12,G23,G31].
+  νij is minus the transverse strain along j divided by axial strain under
+  uniaxial stress along i. Reciprocal νji = νij Ej/Ei.
+- stiffness_Pa as a symmetric positive definite 6×6 matrix in local
+  11,22,33,12,23,31 order. It maps engineering strains (double the tensor
+  shear) to physical stresses. Use the same order for rows and columns.
+
+The strain transformation T gives global stiffness Tᵀ D T by virtual work.
+The law is constant, small-strain and shared by tetrahedral statics and
+linear solid modes. Assign density separately for dynamics. Check sensitivity
+near singular compliance. Temperature-dependent expansion can coexist in
+static analyses. Stiffness itself does not vary with temperature.
+
+用 elasticity 代替外层 E_Pa、nu，axes 每行是模型系中的材料轴，要求右手
+正交归一，可与膨胀方向不同。正交各向异性按 1、2、3 输入杨氏模量，
+按 12、23、31 输入泊松比和剪切模量。νij 表示沿 i 单向受力时 j 向收缩
+与 i 向伸长之比，反向由互易性确定。一般材料可给 6×6 对称正定刚度
+stiffness_Pa，行列均按 11、22、33、12、23、31，输入工程剪应变，
+输出真实剪应力。合成全约束例 xy 剪应力 −2.88 MPa。限恒定刚度、
+小应变，实体模态另需密度，静力可叠加变温膨胀。接近奇异时需核查灵敏度。

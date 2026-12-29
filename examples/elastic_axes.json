@@ -1,0 +1,7 @@
+{"kind":"solid","frame":"bench","metadata":{"source":"synthetic constrained rotated crystal"},
+ "nodes_m":[[0,0,0],[0.01,0,0],[0,0.01,0],[0,0,0.01]],
+ "tetrahedra":[[0,1,2,3]],"material_ids":[0],
+ "materials":[{"elasticity":{"axes":[[0.8,0.6,0],[-0.6,0.8,0],[0,0,1]],
+     "E_Pa":[120e9,60e9,30e9],"nu":[0,0,0],"G_Pa":[20e9,15e9,13e9]},
+    "alpha_per_K":1e-5}],
+ "fixed":[0,1,2,3,4,5,6,7,8,9,10,11],"delta_K":[10,10,10,10]}
