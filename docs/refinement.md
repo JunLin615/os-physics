@@ -39,3 +39,6 @@ to arbitrary heating. See [constraints](solid.md).
 
 同一线性温度场下，48 个二次单元将节点位移均方根误差降至约 1.3e-20 m，
 中心应力均方根降至约 4.6e-8 Pa。该多项式解恰好能被表示，任意载荷仍需加密复核。
+
+For a separately resolved spatial and temporal error budget see the
+[nonuniform heater / 非均匀热源的空间与时间误差](nonuniform.md).
