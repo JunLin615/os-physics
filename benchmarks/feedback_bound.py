@@ -52,7 +52,7 @@ def geometry(vertices, face, motion, radius, deformed):
 
 
 def allowance(order, radius, weight, waist_m, vertices, face, motion, deformed,
-              delta_K, layer, wavelength_nm, *, temperature_K=None):
+              delta_K, layer, wavelength_nm, *, temperature_K=None, axial_m=None):
     """Absolute bound for each normalized integral, excluding roundoff."""
     if not (1 < radius < np.inf and 0 < weight < np.inf and type(order) is int and order >= 3):
         raise ValueError("need radius > 1, positive quadrature weight and order >= 3")
@@ -66,6 +66,15 @@ def allowance(order, radius, weight, waist_m, vertices, face, motion, deformed,
         spread += abs(t.mean()) + radius*max(abs(t-t.mean()))
     film = film_bound(layer, wavelength_nm, center, spread)
     height, area = geometry(vertices, face, motion, radius, deformed)
+    if axial_m is not None:
+        z = np.asarray(axial_m, float)
+        if z.shape != (6,) or not np.isfinite(z).all():
+            raise ValueError("need six finite axial changes")
+        # The pupil measure stays fixed. Only the path phase varies.
+        dz = np.outer(z, [0., 0., 1.])
+        perturbation = dict(displacement_m=dz[:3], mid_edges=[[0, 1], [1, 2], [2, 0]],
+                            mid_displacement_m=dz[3:])
+        height += geometry(vertices, [0, 1, 2], perturbation, radius, False)[0]
     # Any real beam-center shift leaves the imaginary part unchanged.
     # |exp(-z.z)| <= exp(Im(z).Im(z)) for complex vector z.
     gaussian = 0. if waist_m is None else radius**2*np.max(
