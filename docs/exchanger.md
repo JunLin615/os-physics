@@ -169,3 +169,43 @@ reduces the angle error from +53.372 to +5.296 µrad in this example.
 方程分部积分，再由悬臂柔度矩阵求末端约束力。误差为离散减连续。16→64 格
 的转角偏差由 +28.346 降至 +7.246 µrad。此例增大末端竖向弹簧刚度会减小
 转角偏差，不代表真实支承必然改善。
+
+## Thermal startup / 启动热响应
+
+```sh
+python benchmarks/strip_startup.py
+python benchmarks/strip_startup.py --initial 310
+python benchmarks/strip_startup.py --emit 2 --initial 310 | os-physics --analysis exchanger - --fields startup/peak_abs_rotation_index,startup/strip_history/3
+```
+
+Set startup with source, increasing times_s from zero, initial_K (one
+value or all thermal nodes in model order) and three positive **total**
+capacities hot_J_K, cold_J_K and wall_J_K. Divide each inventory evenly
+among its cells. Both inlets and capacity rates stay fixed. Propagate by
+sparse_exponential or choose backward_euler. The reported steady result
+is unchanged. startup.model can be replayed separately.
+
+wall_intervals compares the time integrals of hot-to-wall and wall-to-cold
+power with wall storage. When wall_strip is present, recompute deflections,
+reactions and corrected stress extrema from instantaneous half-wall
+powers at each sample. During warm-up the two face powers generally
+differ. For an unrestrained tip use their spatially integrated **average**
+in the angle formula. Wall storage is lumped at the midplane. Face
+temperatures follow algebraically. Ignore through-thickness diffusion
+delay, inertia and support dynamics. Check these approximations for fast
+changes. peak_abs_rotation_index selects the first sampled maximum in the
+given window, with no guarantee that sampling caught a continuous peak.
+
+For the 16-cell synthetic strip at 295 K initially, the largest sampled
+angle magnitude through 60 s at 1 s spacing is 1.10376 mrad at 60 s,
+below the steady 1.11118 mrad. With only initial temperature raised to
+310 K, the sampled rotation reaches −1.22035 mrad at 6 s. A 10 s grid
+instead reports −1.20910 mrad at 10 s.
+
+启动输入包括来源、从零起递增的时间、统一初温或逐热节点初温，以及热侧、
+冷侧、壁体各自的总热容 J/K，按格数均分。入口温度和热容流率固定，稳态
+结果仍保留。wall_intervals 核对热侧供热、冷侧取热与壁储热。若启用壁条，
+逐样点按瞬时半壁热通量恢复位移、反力与修正应力极值。启动时两面功率通常
+不同，自由端角度公式需取其平均。热容集中在中面，忽略厚度扩散时延及机械
+惯性。295 K 初温下 60 秒内采样转角幅值低于稳态，310 K 初温则在 6 秒采到
+−1.22035 mrad，超过稳态幅值。采样峰值不是连续最大值，合成未实测。

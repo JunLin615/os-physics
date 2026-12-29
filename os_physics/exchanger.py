@@ -60,7 +60,8 @@ def _continuous(hot_g, cold_g, axial_g, hot_rate, cold_rate, hot_in, cold_in, di
 def solve(*, source, cells, arrangement, length_m, width_m, thickness_m, wall_k_W_mK,
           hot_inlet_K, cold_inlet_K, hot_capacity_W_K, cold_capacity_W_K,
           hot_h_W_m2K, cold_h_W_m2K, axial_conduction=False,
-          axial_reference_tolerance=None, reference_max_nodes=1000, wall_strip=None):
+          axial_reference_tolerance=None, reference_max_nodes=1000, wall_strip=None,
+          startup=None):
     """Compare mixed cells to continuous effectiveness with zero axial conduction."""
     values = (length_m, width_m, thickness_m, wall_k_W_mK, hot_inlet_K, cold_inlet_K,
               hot_capacity_W_K, cold_capacity_W_K, hot_h_W_m2K, cold_h_W_m2K)
@@ -134,4 +135,8 @@ def solve(*, source, cells, arrangement, length_m, width_m, thickness_m, wall_k_
             from ._wall_strip import tip_reference
             ref["tip"] = tip_reference(ref, result["strip"], length_m, width_m, thickness_m,
                                        wall_k_W_mK, wall_strip)
+    if startup is not None:
+        from ._exchanger_startup import startup as simulate
+        result["startup"] = simulate(model, length_m, width_m, thickness_m, wall_k_W_mK,
+                                     wall_strip, **startup)
     return result
