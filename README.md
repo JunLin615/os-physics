@@ -253,3 +253,25 @@ lever-arm tolerances, the [mean enclosure](docs/patch_motion.md) is about
 ```sh
 python -m benchmarks.bridge_projection | os-physics --analysis patch_array - --fields projections/opening
 ```
+
+## Check a local reading / 复核局部读数
+
+After reinstalling, run from the checkout with OPENBLAS_NUM_THREADS=1.
+These are synthetic examples. In the heated cube, a 1 s linear ramp gives
+70 microstrain averaged over the shutter and a final spatial standard
+deviation of 28.284 microstrain. On the fixture, both transfer directions
+conserve total heat yet the choice of frozen field changes the conclusion
+at 20 nrad. The limit remains unresolved.
+
+重新安装后在仓库根目录运行，设 OPENBLAS_NUM_THREADS=1。均为合成输入。
+方块按指定梯度线性升温 1 秒，曝光均值为 70 微应变，末时刻空间标准差为
+28.284 微应变。夹具双向传递均保持总功率，但冻结温场与冻结热流给出不同的
+20 nrad 判定，暂不能据此选型。
+
+| Question / 问题 | Reproduce / 复算 |
+|---|---|
+| Can clocks agree at both ends and still bias an average? / 两端对时仍有偏差吗？ | [Clock drift · 时钟漂移](docs/patch_motion.md) · `python -m benchmarks.patch_drift \| os-physics --analysis patch_placement - --fields drift/projections/opening/mean_m` |
+| How much strain varies across a gauge? / 测区内应变变化多大？ | [Solid gauge · 实体测区](docs/patch_motion.md) · `python -m benchmarks.solid_gauge \| os-physics --analysis patch_strain - --fields mean_strain,spatial_std` |
+| Which field changes tilt? / 哪种场改变倾角？ | [Bidirectional transfer · 双向传递](docs/fixture_transfer.md) · `python -m benchmarks.fixture_transfer --plane 2 --layers 2` |
+| Can eight meter checks miss a change? / 八个表读数仍会漏检吗？ | [Withheld bath · 整浴留出](docs/tank_law.md) · `python -m benchmarks.tank_law` |
+| Where does a missed implicit root lead? / 漏掉的隐式根如何延续？ | [Substeps · 子步](docs/shoe_tree.md) · `python -m benchmarks.shoe_tree` and `python -m benchmarks.shoe_continuation` |
