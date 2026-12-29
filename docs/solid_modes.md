@@ -170,3 +170,36 @@ stiffness_nnz、mass_nnz 分别为自由系统刚度与质量矩阵非零元数�
 另查频率间隔、实际阻尼和网格。合成悬臂含 3456 个线性四面体、2520 个
 自由度，三个频点最大力残差低于 3e−13 N，两个观测节点的零频相对位移
 与静力重力解相差小于 2e−20 m。仅为单网格数值对照，未使用实测。
+
+## Sparse base history · 稀疏基座时程
+
+Add `"observe":[3,0]` to studies/base_pulse.json and run the base_response
+command above, or call sparse_history in Python. The order of observe
+defines the second axis of displacement, velocity and acceleration.
+This selects average-acceleration Newmark (β=1/4, γ=1/2) on the full free
+system with consistent mass, relative Rayleigh damping and zero initial
+relative motion. Initial acceleration follows force equilibrium, including
+mass coupling to prescribed nodes. step_factorizations counts effective
+matrix decompositions only. The latest is reused for identical adjacent
+time steps. Sparse LU fill can still dominate memory.
+
+work_J accumulates mean effective base force dotted with relative
+displacement increments. dissipated_J integrates damping loss from
+interval-mean relative velocity. imbalance_J subtracts accumulated loss
+and instantaneous relative kinetic and elastic energy from work.
+max_residual_N gives free equilibrium error at each sample. Check
+time resolution even when these ledgers close. No algorithmic damping
+of unresolved high frequencies is applied.
+
+Run `python benchmarks/base_transient.py`. For a triangular pulse on the
+2520 free DOF synthetic cantilever, halving steps from 122.07 to 61.04
+to 30.52 µs gives sampled peak absolute values of relative z tip motion
+22.93, 24.48 and 24.84 nm. Each uses one effective factorization.
+Compare against exact small modal cases with tests/test_sparse_history.py.
+
+基座时程增加 observe 后按指定节点顺序输出，采用全自由度 Newmark 平均加速度法，
+初始相对位移速度为零，加速度按平衡求出。仅复用相邻等长步的有效矩阵分解。
+work_J 为等效基座载荷做功，dissipated_J 用步内平均速度计算阻尼耗散，
+imbalance_J 为扣除耗散、相对动能和应变能的差额。逐点检查力残差，另需减半
+步长核对峰值。三角脉冲算例的相对位移峰值随加密从 22.93 变为 24.84 nm。
+未加入高频数值耗散，稀疏消元仍可能有较大填充。
