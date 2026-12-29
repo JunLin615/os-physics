@@ -273,3 +273,54 @@ def noise_coverage(covariance_K2, actual_K2, reset_schedule, *, coverage=.95,
     return dict(status="ok" if 1-total <= tolerance else "unresolved",
                 weights=weights.tolist(), lower=float(min(1., lower)),
                 upper=float(min(1., upper)), terms=k+1)
+
+
+def event_coverage(*, expected_K, times_s, model_times_s, library_K, scenarios,
+                   covariance_K2, holdout, runs, seed, coverage=.95):
+    """Unconditional Gaussian joint coverage of a finite delay/reset library.
+
+    expected_K includes actual offsets on the acquisition clock. The same
+    simulated records test every candidate. Assume correct noise covariance.
+    """
+    from scipy.stats import binomtest, ncx2
+
+    mu, cov = np.asarray(expected_K, float), np.asarray(covariance_K2, float)
+    mask = np.asarray(holdout)
+    if (mu.ndim != 1 or not np.isfinite(mu).all() or mu.shape != np.shape(times_s)
+            or mask.dtype.kind != "b" or mask.shape != mu.shape or mask.all() or not mask.any()
+            or type(runs) is not int or runs < 1 or type(seed) is not int or seed < 0):
+        raise ValueError("need acquisition means, mixed boolean mask, positive runs and integer seed")
+    # Reuse covariance and trajectory checks even if every delay is unsupported.
+    reset_prediction(np.zeros((1, (~mask).sum(), 2)), mu, cov, mask, [0], coverage=coverage)
+    noise = np.random.default_rng(seed).standard_normal((runs, len(mu)))
+    # Row zero gives the noiseless joint score, hence noncentrality.
+    samples = np.vstack([mu, mu+noise @ np.linalg.cholesky(cov).T])
+    train = samples[:, ~mask]
+    result = events(times_s=times_s, model_times_s=model_times_s, library_K=library_K,
+                    scenarios=scenarios, training_K=np.stack([np.zeros_like(train), train], -1),
+                    covariance_K2=cov, holdout=mask, measured_difference_K=samples[:, mask],
+                    coverage=coverage)
+    counts = np.zeros(runs, int)
+    rows = []
+    for scenario in result["scenarios"]:
+        prediction = scenario.pop("prediction")
+        scenario.pop("sampled_K", None)
+        rows.append(scenario)
+        if prediction is None:
+            continue
+        branch, = prediction["branches"]
+        d = branch["dof"]
+        shift = np.asarray(branch["joint_score"][0])
+        rates = ncx2.cdf(branch["cutoff"], d, shift) if d else np.ones_like(shift)
+        accepted = np.asarray(branch["covered"][1:])
+        counts += accepted.sum(axis=1)
+        scenario.update(dof=d, noncentrality=shift.tolist(), probability=rates.tolist(),
+                        accepted=accepted.sum(axis=0).tolist(),
+                        bounded_indices=branch["bounded_indices"])
+    union = None
+    if any(row["status"] == "ok" for row in rows):
+        hits = int(np.count_nonzero(counts))
+        bounds = binomtest(hits, runs).proportion_ci()
+        union = dict(accepted=hits, multiple=int((counts > 1).sum()), probability=hits/runs,
+                     interval95=[float(bounds.low), float(bounds.high)])
+    return dict(scenarios=rows, supported_union=union, runs=runs, seed=seed)
