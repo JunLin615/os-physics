@@ -31,6 +31,7 @@ def _environment():
 
 def _methods():
     from .study import compare
+    from . import solid_gauges
     from . import stop_bath, stop_patch, stop_starts
     from . import area_response, exposure_sampling, patch_motion, probe_coverage, probe_resets, tank_scale
     from . import (base_response, calibrate, calorimetry, correlate, electrothermal, ensemble,
@@ -45,6 +46,7 @@ def _methods():
                "patch_array": patch_motion.array_history,
                "patch_placement": patch_motion.placement_study,
                "patch_strain": patch_motion.strain,
+               "solid_gauges": solid_gauges.solve,
                "coherent_exposure": exposure_sampling.coherent,
                "paired_exposure": exposure_sampling.paired,
                "electrothermal": electrothermal.solve,

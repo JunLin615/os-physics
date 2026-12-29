@@ -466,3 +466,40 @@ establish a stationary mount.
 标定贡献相加。这是假定的仪器线性响应，不能代替偏心处弹性位移场。
 同窗逐段积分得到三项时间协方差（平方米），包含交叉项，不含传感器噪声。
 算例中 +0.2625 与 −0.2625 微米相消，仅凭输出稳定不能断定支承静止。
+
+### Solid readings / 实体读数
+
+After installing this revision, use fresh paths for the input and project.
+安装当前提交后，选用新的输入和项目路径。
+
+```sh
+python benchmarks/solid_readings.py > ../cube-input.json
+os-physics --analysis solid_gauges ../cube-input.json --fields gauges/top/mean_strain,gauges/side/mean_strain,snapshots/1/residual_N
+python -m os_physics.project ../cube-input.json --settings studies/solid_readings_settings.json --revision "$(git rev-parse HEAD)" --record ../cube-project.json
+python -m os_physics.project ../cube-project.json
+```
+
+Use [solid](solid.md) arguments in `structure`. Each entry of `states`
+overrides the common defaults for that local time only. Allowed keys are
+`delta_K`, `loads_N`, `gravity_m_s2`, `tractions` and `prescribed_m`.
+Use one static solve per time, without inertia or history transfer. Each
+named gauge selects exterior `triangles` by solid vertex index and takes
+the patch, axis, shutter and optional strain settings above. Supply any
+`clock_pairs_s` once at the top level. Snapshots retain full fields on
+the original grid. Only gauge histories add clock knots. Check coverage
+before using readings.
+
+The prescribed final gradient is 1000 K/m along z. With free strain
+20 µstrain/K and a linear ramp from zero, the window mean at height z is
+0.01 z for z in metres. The top is at 10 mm and the side is centered at
+5 mm. Halving all final `delta_K` values in a copy of the input should
+halve both means. Replay checks saved scalars against the same method.
+
+`structure` 使用实体求解参数。每个本地时刻在公共参数上单独覆盖上述
+五类载荷或指定位移。逐时静力求解，不含惯性和状态传递。各测区用
+实体顶点编号选择外表面三角形，再给定测区、测轴、曝光和可选应变参数。
+时钟表仅在顶层给一次。完整场保留原时间点，只有读数插入校时折点。
+先检查覆盖。沿 z 最终梯度 1000 K/m，从零线性加载，自由膨胀系数
+每开尔文 20 微应变。以米计高度 z，曝光均值为 0.01 z。顶面高 10 mm，
+侧面中心高 5 mm。复制输入并将末时刻温差减半，两处均值应同步减半。
+项目回放只按同一方法检查保存的标量。

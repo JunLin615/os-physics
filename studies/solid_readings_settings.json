@@ -1,0 +1,9 @@
+{
+  "analysis": "solid_gauges",
+  "source": "Synthetic 10 mm cube, prescribed linear gradient and free thermal expansion",
+  "readings": {
+    "gauges/top/mean_strain": {"unit": "1", "absolute": 1e-12},
+    "gauges/side/mean_strain": {"unit": "1", "absolute": 1e-12},
+    "gauges/side/pose/mean_m/1": {"unit": "m", "absolute": 1e-14}
+  }
+}
