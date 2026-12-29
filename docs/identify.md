@@ -1267,3 +1267,42 @@ above. A tilted or bonded gauge may require an additional measurement.
 +νP/E 区分泊松比，45° 片则给 (ν−1)P/(2E)。合成 ν=0.25，独立标准差
 各 1 微应变时，轴向加横向的局部标准差 0.01203，轴向加 45° 则为
 0.02492。假设单轴受力、贴片方向精确，未计粘接误差，未实测。
+
+### Gauge mounting angle · 应变片安装角
+
+```sh
+python benchmarks/gauge_angle.py
+python benchmarks/gauge_angle.py --emit rosette | os-physics --analysis identify - --fields rank,estimates,std
+```
+
+A planar strain gauge accepts an optional signed `offset_rad`. It rotates
+the nominal axis and any rectangular footprint about the center by the
+right-hand rule around the outward normal, independent of triangle winding.
+All supporting faces must share one oriented plane. Coverage is checked
+again after rotation. Bind an explicit scalar in
+`case/strain_gauges/name/offset_rad` (transmission) or
+`structure/strain_gauges/name/offset_rad` (assembly). Use the same parameter
+for a common mounting error. Check alternative branches with a profile scan.
+Local rank does not resolve the π periodicity. Keep the starting point
+near the surveyed orientation and check the trial footprints stay covered.
+
+On the −y side of the synthetic pane, θ runs from z toward x, so a positive
+offset δ gives ε = (P/E)[ν sin²(θ−δ) − cos²(θ−δ)]. With δ = 0.15 rad,
+assuming a perfectly aligned pair returns 72.01 GPa and ν = 0.22846.
+The air holdout still agrees because the pressure and thickness terms
+cancel, while the immersed path is 2.39 nm low. Freeing δ leaves rank
+6/7. Adding the 45° reading recovers 70 GPa, ν = 0.25 and δ with local
+standard deviation 0.01109 rad. This assumes ideal common rotation and
+independent 1 microstrain errors, without adhesive transfer or real data.
+
+平面应变片可给有符号的 `offset_rad`，按外法线右手定则转动名义测量轴，
+矩形栅区同步绕中心旋转并重新检查覆盖。支承面必须共面且外法线一致，
+不依赖三角形绕序。上述路径显式给角度，多个栅可共享同一辨识参数。
+相隔 π 的方向等效，局部秩无法排除多解，初值宜根据安装测量给定，
+试算过程也要保证覆盖。
+
+合成玻璃片 −y 面按上式独立生成应变。漏计 0.15 rad 偏角时，两栅给出
+72.01 GPa 和 ν=0.22846。压力与厚度项抵消使空气工况仍吻合，浸没留出
+光程偏低 2.39 nm。放开偏角后秩为 6/7，加 45° 栅恢复 70 GPa、ν=0.25
+和偏角，后者局部标准差 0.01109 rad。假设各栅共同转动、独立误差各
+1 微应变，未模拟粘接传递，未实测。
