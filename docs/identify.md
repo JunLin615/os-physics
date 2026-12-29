@@ -239,3 +239,47 @@ identifiability for an actual heated strip or validate spatial accuracy.
 
 For observations averaged over a distributed support see
 [patch motion / 支承面平均位移辨识](solid.md#patch-motion--支承面平均位移).
+
+## Which holdout probes a missing parameter? / 哪个留出能区分未辨识参数？
+
+```sh
+python benchmarks/bath_fit.py --steps 8 > pulse.json
+python - <<'PY'
+import json
+with open("pulse.json") as f:
+    study = json.load(f)
+study["diagnose_null"] = True
+study["experiments"][1]["holdout"] = True
+study["initial"].update(base=24000, side=12000, normal=2e12, tangent=5e11)
+with open("contrast.json", "w") as f:
+    json.dump(study, f)
+PY
+python -m os_physics.identify contrast.json
+```
+
+Optional `diagnose_null` gives `unresolved_log_projector`, the identity
+minus the orthogonal projector onto the retained right singular vectors
+of the whitened training Jacobian. Columns follow parameter order in log
+ratios. This includes missing directions when readings are fewer than
+parameters. Each holdout row gives `unresolved_log_gradient`, its physical
+gradient projected onto this subspace, and `unresolved_log_sensitivity`,
+the gradient norm. Multiply the norm by a small Euclidean log-step radius
+for a worst local linear change in reading units. This costs two extra
+holdout evaluations per parameter for deficient fits. It gives no error
+bar. Compare like units and account for sensor noise, bias and dependence
+before selecting a new experiment. A selection set needs independent
+validation after reuse.
+
+Here the known synthetic parameters select one solution. Rank is three.
+For a log-step radius of 0.01, the missing combination of bath coefficients
+changes the warm-side steady reading by up to 6.59 mK to first order, and
+the pulse endpoint readings at nodes 1 and 3 by 0.23 and 7.59 mK at
+0.2 s. Repeat at other solutions, rank cutoffs and time steps.
+
+可选 diagnose_null 输出训练白化雅可比在对数参数空间的未辨识投影矩阵，
+按参数顺序排列，包含观测少于参数时缺失的方向。逐留出行报告投影后的
+物理梯度和范数。小对数步长半径乘范数给出一阶最坏变化量，单位随该行，
+并非误差条。秩亏时每个参数多两次留出求解。上述合成真值选定一种秩三解，
+半径 0.01 下，未分开的热导组合对侧浴升温读数的最大线性影响约 6.59 mK，
+对 0.2 s 节点 1、3 分别约 0.23、7.59 mK。改变解、秩阈值和时间步复核。
+选观测时需考虑量纲、噪声、偏差及相关性，用于选型后需另做独立验证。

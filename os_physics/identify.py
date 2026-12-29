@@ -81,8 +81,10 @@ def _whiten(values, rows, blocks):
     return output
 
 
-def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0):
+def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_null=False):
     """Within-run correlations and shared sensor offsets. Entire experiments are held out together."""
+    if type(diagnose_null) is not bool:
+        raise ValueError("diagnose_null must be boolean")
     if not isinstance(source, str) or not source.strip():
         raise ValueError("describe synthetic or measured source and uncertainty basis")
     if not (_number(rank_rtol) and 0 < rank_rtol < 1 and _number(rank_atol) and rank_atol >= 0):
@@ -196,10 +198,23 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0):
             error = float(p) - row["value"]
             row.update(predicted=float(p), error=error, normalized_error=error/row["sigma"])
     holdout_chi_square = None
-    if check and full:
+    diagnostics = {}
+    if diagnose_null:
+        # Thin SVD omits some right vectors for underdetermined fits.
+        # Subtract the resolved projector to include all omitted directions.
+        null = np.zeros((len(names), len(names)))
+        if not full:
+            null = np.eye(len(names)) - vt[:rank].T @ vt[:rank]
+        diagnostics["unresolved_log_projector"] = null.tolist()
+    if check and (full or diagnose_null):
         steps = np.cbrt(np.finfo(float).eps)*np.maximum(1, abs(fit.x))
         jac = np.column_stack([(predict(fit.x+d, True)-predict(fit.x-d, True))/(2*h)
                                for d, h in zip(np.diag(steps), steps)])
+        if diagnose_null:
+            for row, gradient in zip(check, jac @ null):
+                row.update(unresolved_log_gradient=gradient.tolist(),
+                           unresolved_log_sensitivity=float(np.linalg.norm(gradient)))
+    if check and full:
         sensitivity = jac @ factor
         propagated = sensitivity
         if sources:
@@ -233,7 +248,7 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0):
                 singular_values=s.tolist(), condition=condition, evaluations=fit.nfev,
                 termination=fit.message, chi_square=float(fit.fun @ fit.fun),
                 holdout_chi_square=holdout_chi_square,
-                degrees_of_freedom=len(train)-rank, training=train, holdout=check)
+                degrees_of_freedom=len(train)-rank, training=train, holdout=check, **diagnostics)
 
 
 def main():
