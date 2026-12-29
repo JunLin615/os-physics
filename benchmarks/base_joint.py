@@ -7,18 +7,39 @@ import numpy as np
 from os_physics.base_response import sparse_history
 from os_physics.solid_gauges import _samples
 from .base_band import experiment
-from .base_gauge_bounds import exact
 from .base_piecewise import arms
 
 
+def mode(w2, slope, mass, stiffness):
+    """Closed form for x'' + c x' + w² x = -2.5 (1 + slope*t)."""
+    decay = (mass+stiffness*w2)/2
+    if not 0 <= decay < np.sqrt(w2):
+        raise ValueError("expected an underdamped mode")
+    pole = complex(-decay, np.sqrt(w2-decay**2))
+    b = -2.5*slope/w2
+    a = (-2.5-2*decay*b)/w2
+    amplitude = complex(-a, (b+decay*a)/pole.imag)
+
+    def response(t, tau):
+        # Filter each term separately and cancel the initial output.
+        z = amplitude/(1+tau*pole)
+        forced = a+b*(t-tau)+(z*np.exp(pole*t)).real
+        return forced-(a-b*tau+z.real)*np.exp(-t/tau) if tau else forced
+
+    return response, abs(amplitude*pole**2)
+
+
 def audit(steps=32, count=3, delay_s=.006, cuts_s=(.02, .03, .05),
-          offset_s=.001, ppm=2000., panels=64, tolerance=1e-6):
+          offset_s=.001, ppm=2000., panels=64, tolerance=1e-6, slope_m_s3=0.,
+          mass_per_s=0., stiffness_s=0.):
     """Signed errors relative to the exact three-mode nominal sampled difference."""
     if (type(count) is not int or count not in (2, 3) or type(panels) is not int
             or panels < 1 or not 0 <= ppm < 1e6 or not 0 <= offset_s < np.inf
             or not 0 <= tolerance < np.inf):
         raise ValueError("need 2 or 3 modes, positive panels and valid clock and tolerance")
     case = experiment(steps, delay_s, .012, count)
+    case.update(base_m_s2=[[1+slope_m_s3*t]*3 for t in case["times_s"]],
+                mass_per_s=mass_per_s, stiffness_s=stiffness_s)
     case.pop("count")
     case.pop("pairs")
     gauges = case.pop("gauges")
@@ -27,6 +48,11 @@ def audit(steps=32, count=3, delay_s=.006, cuts_s=(.02, .03, .05),
     knots = np.asarray(case["times_s"])
     offsets = np.linspace(-offset_s, offset_s, panels+1)
     squares = (4000., 12000.)
+    modes_exact = {w2: mode(w2, slope_m_s3, mass_per_s, stiffness_s) for w2 in squares}
+
+    def exact(t, tau, w2):
+        return modes_exact[w2][0](t, tau)
+
     channels = []
     reference = 0.
     for axis, (sign, name) in enumerate(((-1, "xz"), (1, "yz"))):
@@ -71,11 +97,14 @@ def audit(steps=32, count=3, delay_s=.006, cuts_s=(.02, .03, .05),
             center += sign*values.mean(axis=1)
             gradient += sign*(slopes @ sensitivity)/len(t)
             # Between knots the filtered linear trace has exponentially
-            # decaying curvature. Analytic projected modes add <=1.25 each.
+            # decaying curvature. For analytic modes the filter has
+            # gain <=1 on acceleration because x(0)=x'(0)=0.
             states = np.asarray(_samples(record, knots)["indicated_strain"])
             curvature = np.max(abs(np.diff(signal)/np.diff(knots)
                                    - (signal[:-1]-states[:-1])/tau))/tau
-            error += factor*(curvature + 1.25*sum(map(abs, modes)))
+            analytic = .5*sum(abs(weight)*modes_exact[w2][1]
+                              for weight, w2 in zip(modes, squares))
+            error += factor*(curvature + analytic)
 
         row = dict(bound=float(error), enclosure=[])
         span = ppm*np.abs(gradient).sum(axis=1)
@@ -102,6 +131,7 @@ def audit(steps=32, count=3, delay_s=.006, cuts_s=(.02, .03, .05),
     low, high = total["enclosure"]
     return dict(steps=steps, count=count, delay_s=delay_s, cuts_s=list(cuts_s),
                 offset_s=offset_s, ppm=ppm, panels=panels, tolerance=tolerance,
+                slope_m_s3=slope_m_s3, mass_per_s=mass_per_s, stiffness_s=stiffness_s,
                 nominal_strain=float(reference), terms=terms, numerical=numerical,
                 total=total, separate_sum=separate.tolist(),
                 decision="within" if max(abs(low), abs(high)) <= tolerance else
@@ -118,6 +148,9 @@ if __name__ == "__main__":
     parser.add_argument("--ppm", type=float, default=2000.)
     parser.add_argument("--panels", type=int, default=64)
     parser.add_argument("--tolerance", type=float, default=1e-6)
+    parser.add_argument("--slope-m-s3", type=float, default=0.)
+    parser.add_argument("--mass-per-s", type=float, default=0.)
+    parser.add_argument("--stiffness-s", type=float, default=0.)
     options = vars(parser.parse_args())
     for n in options.pop("steps"):
         print(json.dumps(audit(steps=n, **options), allow_nan=False))
