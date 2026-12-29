@@ -257,6 +257,11 @@ def _bath_steps(network, count, indices):
     if "coolant_streams" in network:
         result["coolant_streams"] = []
         for row in network["coolant_streams"]:
+            if "feeds" in row:
+                feeds = [dict(feed,inlet_K=select(feed["inlet_K"]),
+                              mass_rate_kg_s=select(feed["mass_rate_kg_s"])) for feed in row["feeds"]]
+                result["coolant_streams"].append(dict(row,feeds=feeds))
+                continue
             key = "mass_rate_kg_s" if "fluid" in row else "capacity_rate_W_K"
             result["coolant_streams"].append(dict(row, inlet_K=select(row["inlet_K"]),
                                                   **{key: select(row[key])}))

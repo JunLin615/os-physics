@@ -261,6 +261,7 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
         bath(i, sky, eps * area * SIGMA, 4)
 
     streams = []
+    mixers = []
     fluids = []
     fluid_nodes = np.zeros(n, bool)
     lower = np.zeros(n)
@@ -272,6 +273,14 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
             raise ValueError("directed coolant transport requires sparse_exponential or backward_euler")
         ids = [node(i) for i in stream["nodes"]]
         variable = "fluid" in stream
+        if variable:
+            fluid = Fluid(**stream["fluid"])
+        if "feeds" in stream:
+            if not variable or "mass_rate_kg_s" in stream or "inlet_K" in stream:
+                raise ValueError("feeds require a fluid table and replace mass_rate_kg_s and inlet_K")
+            total, mixed, ledger = fluid.mix(stream["feeds"],times_s)
+            mixers.append((len(streams),ids,ledger))
+            stream = dict(stream,mass_rate_kg_s=total,inlet_K=mixed)
         if variable:
             if exponential or "capacity_rate_W_K" in stream or "mass_rate_kg_s" not in stream:
                 raise ValueError("fluid requires backward_euler and mass_rate_kg_s alone")
@@ -289,7 +298,6 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
             raise ValueError("coolant requires source")
         anchors.update(ids)
         if variable:
-            fluid = Fluid(**stream["fluid"])
             if np.any((inlet < fluid.t[0]) | (inlet > fluid.t[-1])):
                 raise ValueError("coolant inlet outside fluid table")
             if times_s is None:
@@ -605,6 +613,9 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
                                imbalance_J=supplied - environment - thermostat - stored))
             if streams:
                 energy[-1]["coolant_J"] = coolant(average if exponential else temp, index, dt)
+            if mixers:
+                energy[-1]["mixers"] = [dict(stream_index=k,**report(index,temp[ids[-1]],dt))
+                                        for k,ids,report in mixers]
             if path_energy:
                 exported = np.bincount(left, weights=transferred, minlength=n)
                 exported = exported - np.bincount(right, weights=transferred, minlength=n)
@@ -639,6 +650,9 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
                   environment_W=loss.tolist(), residual_W=peak, iterations=counts)
     if transient:
         result.update(integrator=integrator, times_s=times.tolist(), history_K=history, intervals=energy)
+    if mixers:
+        result["mixers"] = [dict(stream_index=k,**report(index,temp[ids[-1]],None))
+                            for k,ids,report in mixers]
     if streams:
         result["coolant_W"] = coolant(temp, index, 1.)
     if cavities:

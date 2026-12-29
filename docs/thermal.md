@@ -443,3 +443,43 @@ heater on, the second 1 g volume gains 5.25 J and 5.25 J leaves the
 loop over one backward Euler step of 1 s.
 合成例停流一秒，首腔升至 310 K。持续加热，重启后按一秒步长复算，
 次腔储热与出口净带走热量各为 5.25 J。
+
+### Adiabatic feed mixing / 绝热合流
+
+```sh
+os-physics examples/fluid_mixer.json --fields history_K,intervals/0/mixers,intervals/1/mixers
+```
+
+A stream with a fluid table may replace inlet_K and mass_rate_kg_s
+with feeds. Give at least two entries, each with source, inlet_K and
+nonnegative mass_rate_kg_s. Use scalars or one value per interval.
+All feeds use the same fluid at a common pressure. Before the first
+volume, sum the rates and invert the mass-weighted specific enthalpy
+to get the mixed inlet temperature. The junction has no storage or
+loss. During a stop the inlet is null, and steady solves require
+positive total flow. Temperatures always stay within the table.
+
+Each mixers entry identifies the stream by zero-based stream_index.
+feed_W (last state) and feed_J (interval) allocate net transport
+in feed order as each rate times H(final outlet) minus H(feed),
+multiplied by duration for energy. The sum equals the stream's total
+coolant transfer. These are signed contributions to the same ledger.
+For comparison with calorimetry, use a mixed inlet probe and total
+mass flow.
+
+In the synthetic example equal feeds at 300 and 320 K mix to
+310.45361 K. The 2 g tank stores 11 J in the first second. The
+feed contributions are +5.5 and −16.5 J. After a one-second stop,
+the cold feed alone removes 5.5 J over the next second. No hydraulic
+feedback, recirculation, reactions or measured data.
+
+有比热表的流路可用 feeds 替代单入口温度和质量流率。至少两路，各给来源、
+入口温度和非负质量流率，允许逐区间指定。相同流体、等压、绝热、合流点
+无储热，按质量流率加权比焓再反求混合温度。全停时入口温度返回 null，
+稳态总流率须为正，温度始终须在表内。mixers 按零基流路编号给出各支路
+质量流率乘最终出口与各入口的焓差，末态为 W，逐段乘时长为 J。合计等于
+流路净输运，勿重复计入。量热对照使用合流后温度与总流量。
+
+合成例等流量 300 和 320 K 混合为 310.45361 K。2 g 存液首秒储热 11 J，
+支路贡献 +5.5、−16.5 J。停泵一秒，单开冷路下一秒带走 5.5 J。
+不计水力反馈、回流或化学反应，无实测。
