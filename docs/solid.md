@@ -509,3 +509,41 @@ stiffness_law 内给独立正交主轴和旋转修正，参考刚度和膨胀各
 零偏转时为零。牵引差接近零。体内分布约束反力使节点分区力矩与几何
 截面积分可有差异，+30° 二阶结果几何减节点为 +0.07036 N m。合成静力，
 未实测。
+
+## Surface strain gauges · 表面应变片
+
+```sh
+os-physics examples/gauge.json --fields fields/structure/strain_gauges
+```
+
+In solid use strain_gauges keyed by name. Supply a list of unique
+exterior triangles in faces and a nonzero xyz axis in the structure frame
+tangent to every triangle. In [parts](parts.md) replace faces with the name
+of a face anchor under anchor. Use a window_m rectangle to localize it.
+Each gauge averages with uniform area density. Overlap between gauges
+is allowed. Axis normalization is automatic. Reversing axis preserves
+the normal reading. Check area_m2 and centroid_m after rebuilding.
+
+strain is total infinitesimal normal strain, free_strain the integrated
+thermal contribution, elastic_strain their difference. stress_Pa projects
+the stress tensor along the same direction. Tension is positive. Strains
+are dimensionless. Multiply by 10⁶ for microstrain. Integrate the traces
+of adjacent solid elements on the selected faces, including quadratic
+displacement, temperature variation and rotated tensors. These are ideal
+surface readings. No adhesive transfer, electrical drift, transverse
+sensitivity, lead resistance or instrument compensation is included.
+
+The synthetic 50 mm² rosette spans a bar constrained along x, with ν=0,
+E=70 GPa and 200 microstrain free expansion. At 0°,45°,90° it reads
+0,100,200 microstrain with −14,−7,0 MPa. Under pure engineering shear
+200 microstrain the diagonal reads 100 microstrain and +7 MPa.
+
+实体 strain_gauges 按名称给出不重复的外表面三角形 faces 和公共系面内方向
+axis。parts 则用 anchor 指定命名外表面，可配合 window_m 矩形。各应变片可重叠，
+方向自动归一化，反向不改变法向应变。按实际面积平均，重建后检查面积与形心。
+strain 为总小应变，free_strain 为热自由应变，elastic_strain 为两者之差，
+stress_Pa 为沿轴法向应力，拉伸为正。应变乘 10⁶ 得微应变。按相邻实体单元表面
+迹积分，含二阶位移、温变及旋转张量。忽略胶层、横向灵敏度、导线电阻和电测温漂。
+合成 50 mm² 应变花，轴向限长、泊松比零、自由膨胀 200 微应变，三方向依次读出
+0、100、200 微应变，法向应力 −14、−7、0 MPa。工程纯剪切 200 微应变时 45°
+读数 100 微应变、+7 MPa。

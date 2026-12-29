@@ -291,7 +291,7 @@ def _expansion(params):
 
 def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
           loads_N=None, gravity_m_s2=(0,0,0), delta_K=None, tractions=(), order=1, foundations=(), prescribed_m=(),
-          traction_jump_count=0, force_sections=None):
+          traction_jump_count=0, force_sections=None, strain_gauges=None):
     """Centroid stress in xx, yy, zz, xy, yz, zx order. DOFs xyz per node."""
     if type(traction_jump_count) is not int or traction_jump_count < 0:
         raise ValueError("traction_jump_count requires a nonnegative integer")
@@ -338,6 +338,10 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
         fields["force_sections"] = sections(x, np.asarray(tetrahedra), records, u,
                                              material_ids, laws, delta_K, force_sections,
                                              coords, internal, stiffness_laws)
+    if strain_gauges is not None:
+        from ._faces import gauges
+        fields["strain_gauges"] = gauges(x, np.asarray(tetrahedra), records, u, material_ids,
+                                          laws, delta_K, strain_gauges, stiffness_laws)
     if traction_jump_count:
         from ._faces import traction
         fields["traction_jumps"] = traction(x, np.asarray(tetrahedra), records, u,
