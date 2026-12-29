@@ -550,3 +550,42 @@ A failed corner keeps its diagnostic and dependent differences are null.
 P1 温度四面体在细分深度 3 得 18.45329 nrad，与 111 仍差 1.96975 nrad。
 三线性六面体与分片仿射四面体的温场空间不同，力学与接触离散也不同。
 仍无法判定 20 nrad 门槛，失败试算保留诊断，相关差分置空。
+
+## Freeze the temperature at common vertices / 冻结重合节点温度
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.fixture_frozen --plane 2 --layers 2
+python -m benchmarks.fixture_projection --plane 2 --layers 3 --tetra
+```
+
+Keep the previous geometry, open brick start and modulus law. Solve the
+Q2 brick with thermal orders 222, sample its temperature at coincident
+tetrahedron corners, then solve P2 mechanics at depth 3 with these P1
+temperatures. Only the brick supplies heat flow. Recomputed pressure
+does not feed back into this frozen field. Between vertices the temperature
+spaces differ. Failed stages retain their diagnostics.
+
+沿用上节几何、六面体脱开初值和模量定律。先解 222 温场的 Q2 六面体，
+将温度按坐标取到重合的四面体角点，再以该 P1 温场解细分深度 3 的 P2
+力学问题。热流只来自六面体，重算压力不反馈到冻结温场。两种温度插值
+在顶点之间仍有区别。失败阶段保留诊断。
+
+At (2,2), disabling pressure-dependent heat transfer keeps contact active.
+The exact heat flux is 1.08/(0.004/100 + 1/2500) W/m². Vertex temperatures
+match the resulting affine profile within 3e−14 K. Brick and frozen tilts
+are 18.43496 and 18.48017 nrad. With pressure feedback in the source, they
+are 20.33809 and 21.04622 nrad. Replacing the coupled tetrahedral temperatures
+(18.45329 nrad) with sampled values therefore shifts the P2 reading by
++2.59293 nrad. This crosses 20 nrad even with fixed P2 mechanics. Refining
+thickness to three layers gives coupled Q2 and P2 readings of 20.41061
+and 19.11915 nrad. The discrepancy persists. The frozen comparison does
+not certify either coupled solution.
+
+在 (2,2) 关闭压力换热增量后，接触仍存在。解析热流密度为
+1.08/(0.004/100 + 1/2500) W/m²，角点温度与解析线性分布相差不足
+3e−14 K，六面体与冻结四面体倾角分别为 18.43496、18.48017 nrad。
+源场开启反馈后二者分别为 20.33809、21.04622 nrad。相对四面体自身耦合
+结果 18.45329 nrad，单换温度节点就使 P2 读数升高 2.59293 nrad，
+跨过 20 nrad。沿厚度加至三层时，耦合 Q2 与 P2 分别为 20.41061、
+19.11915 nrad，仍有分歧。冻结对照不能验证任一耦合解的精度。
