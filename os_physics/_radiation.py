@@ -117,14 +117,14 @@ def advance(patches, H, T, free, applied, index, storage=None, law=None, capacit
 class Cavity:
     """One diffuse radiosity per triangle, P1 temperature and local emission."""
 
-    def __init__(self, x, patch, frame, faces, emissivity, source, power=10, seed=0):
+    def __init__(self, x, patch, frame, faces, emissivity, source, power=10, seed=0, method="rays"):
         from .thermal import _enclosure
 
         _, self.ids = patch(faces)
         count = len(faces)
         eps = np.broadcast_to(np.asarray(emissivity, float), (count,))
         geometry = dict(frame=frame, vertices_m=x, triangles=faces, patch=list(range(count)),
-                        power=power, seed=seed)
+                        power=power, seed=seed, method=method)
         pairs, report = _enclosure(nodes=list(range(count)), emissivity=eps,
                                    source=source, geometry=geometry)
         self.audit = report["geometry"]
