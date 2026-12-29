@@ -12,7 +12,7 @@ def _xyz(value, name):
 
 
 def _project(points_m, nodes_m, triangles, tolerance_m,
-             target_normals=None, max_angle_deg=None):
+             target_normals=None, max_angle_deg=None, *, candidates=None):
     p = _xyz(points_m, "points_m")
     nodes = _xyz(nodes_m, "nodes_m")
     faces = np.asarray(triangles)
@@ -62,6 +62,11 @@ def _project(points_m, nodes_m, triangles, tolerance_m,
             missing.append(i)
             selected.append(None)
             continue
+        if candidates is not None:
+            candidates.extend(dict(point_index=i, triangle_index=int(ids[k]),
+                                   distance_m=float(d[k]), projected_m=projected[k].tolist(),
+                                   vertices=faces[ids[k]].tolist(), weights=bary[k].tolist())
+                              for k in np.flatnonzero(eligible))
         if eligible.sum() > 1:
             multiple.append(i)
         j = int(np.argmin(np.where(eligible, d, np.inf)))

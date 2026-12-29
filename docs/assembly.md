@@ -1351,3 +1351,15 @@ python -m benchmarks.shoe_history --gap-um 5.04 --reversal-point | os-physics --
 同距按输入顺序，遇 multiple_indices 核查重叠及歧义。含初始快照均先插值有符号
 压强再判零。上例每段一步给出 0.345146 和 0.688044 秒，每段两步分别提前
 49.03 和 1.96 毫秒。仍须对照独立积分和空间变化。
+
+Inspect `projection.candidates` for all eligible faces, projected coordinates,
+distances and weights. A shared edge can give identical interpolation on
+two faces. Separate layers can give different readings. To compare, rerun
+with `watch_point.triangle_index` set to one eligible zero-based index in
+the stop's face list. The report retains the nearest index. Recheck after
+remeshing. See [finite area and time windows](overlap.md).
+
+查看 projection.candidates 的全部候选面、投影坐标、距离和权重。共边可给出相同
+插值，分层面读数可能不同。可在 watch_point.triangle_index 指定限位面列表中
+从零计的合格序号重算，报告仍保留最近面序号。重划网格后重新核查。另见
+[有限面积时窗](overlap.md)。
