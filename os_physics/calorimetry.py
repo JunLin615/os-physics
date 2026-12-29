@@ -25,8 +25,6 @@ def solve(*, inlet=None, outlet, rate=None, times_s, model=None, stream_index=0,
           probe_calibration=None, clock_study=None, fluid=None,
           aggregate_model=False, fluid_study=None, feeds=None, mass_balance=None):
     """Integrate signed net enthalpy export from one or more supply logs."""
-    from . import solve as run
-
     edges = np.asarray(times_s,float)
     if (edges.ndim != 1 or len(edges)<2 or not np.isfinite(edges).all()
             or np.any(np.diff(edges)<=0)):
@@ -68,6 +66,18 @@ def solve(*, inlet=None, outlet, rate=None, times_s, model=None, stream_index=0,
         report["mass_balance"] = check(edges,feeds,report,**mass_balance)
     if clock_study is not None:
         report["clock_study"] = _clocks(edges,channels,fits,uncertainty,table,**clock_study)
+    _compare(report,model,stream_index,aggregate_model,feeds,edges)
+    if fluid_study is not None:
+        if table is None or clock_study is not None:
+            raise ValueError("fluid_study requires nominal fluid and fixed clocks")
+        gain_fit = report.get("mass_balance",{}).get("fit",{})
+        report["fluid_study"] = _tables(edges,channels,fluid,model,stream_index,
+                                         aggregate_model,gain_fit,**fluid_study)
+    return report
+
+
+def _compare(report,model,stream_index,aggregate_model,feeds,edges):
+    from . import solve as run
     if type(aggregate_model) is not bool or (aggregate_model and model is None):
         raise ValueError("aggregate_model requires a thermal model and a boolean")
     if model is not None:
@@ -102,16 +112,9 @@ def solve(*, inlet=None, outlet, rate=None, times_s, model=None, stream_index=0,
             report["model_steps"] = np.diff(cuts).tolist()
         report.update(stream_index=stream_index, predicted_J=predicted.tolist(),
                       predicted_minus_log_J=(predicted-report["coolant_J"]).tolist())
-    if fluid_study is not None:
-        if table is None or clock_study is not None:
-            raise ValueError("fluid_study requires nominal fluid and fixed clocks")
-        gain_fit = report.get("mass_balance",{}).get("fit",{})
-        report["fluid_study"] = _tables(edges,channels,fluid,model,stream_index,
-                                         aggregate_model,gain_fit,**fluid_study)
-    return report
 
 
-def _feeds(edges, feeds, outlet, table):
+def _feeds(edges, feeds, outlet, table, shifts=None):
     if not isinstance(feeds,dict) or len(feeds)<2:
         raise ValueError("supply at least two named feeds")
     parts = {}
@@ -122,7 +125,7 @@ def _feeds(edges, feeds, outlet, table):
         try:
             # Maintain the integration order inlet, outlet, rate on each grid.
             channels = dict(inlet=feed["inlet"],outlet=outlet,rate=feed["rate"])
-            parts[name] = _integrate(edges,channels,{},None,table)
+            parts[name] = _integrate(edges,channels,{},None,table,shifts=shifts,feed=name)
         except (TypeError,ValueError) as exc:
             raise ValueError(f"feed {name}: {exc}") from exc
     energy = np.sum([r["coolant_J"] for r in parts.values()],axis=0)
@@ -131,18 +134,24 @@ def _feeds(edges, feeds, outlet, table):
                 total_J=float(energy.sum()))
 
 
-def _tables(edges, channels, fluid, model, stream_index, aggregate_model, gain_fit, *, source, samples):
+def _tables(edges, channels, fluid, model, stream_index, aggregate_model, gain_fit, *, source, samples,
+            deadband_J=None):
     """Propagate joint cp rows through logs and the selected thermal stream."""
     from ._calorimeter_covariance import _summary
+    from ._fluid import Fluid
+    from ._probe_direction import direction, parse
     if not isinstance(source,str) or not source.strip() or not isinstance(samples,list) or not samples:
         raise ValueError("provide a fluid study source and samples")
+    if deadband_J is not None and (type(deadband_J) not in (int,float)
+                                   or not 0<=deadband_J<np.inf):
+        raise ValueError("provide nonnegative deadband_J")
     if model is not None:
         streams = model["coolant_streams"]
         if streams[stream_index].get("fluid") != fluid:
             raise ValueError("selected stream needs the identical nominal fluid and source")
     weights = []
     for sample in samples:
-        if (not isinstance(sample,dict) or set(sample)!={"probability","fluid"}
+        if (not isinstance(sample,dict) or set(sample)-{"probe_shifts"}!={"probability","fluid"}
                 or type(sample["probability"]) not in (float,int) or not 0<sample["probability"]<=1):
             raise ValueError("supply fluid and positive probability per sample")
         weights.append(sample["probability"])
@@ -156,6 +165,7 @@ def _tables(edges, channels, fluid, model, stream_index, aggregate_model, gain_f
         names.extend(["predicted_J","predicted_minus_log_J"])
     adjusted = []
     within = np.zeros((len(edges)-1,len(edges)-1))
+    variances = []
     for i,sample in enumerate(samples):
         try:
             case = None
@@ -165,8 +175,14 @@ def _tables(edges, channels, fluid, model, stream_index, aggregate_model, gain_f
                 case = dict(model,coolant_streams=paths)
             if not isinstance(sample["fluid"],dict):
                 raise ValueError("supply a fluid table")
-            result = solve(**channels,times_s=edges,fluid=sample["fluid"],model=case,
-                           stream_index=stream_index,aggregate_model=aggregate_model)
+            table = Fluid(**sample["fluid"])
+            feeds = channels.get("feeds")
+            shifts = parse(sample.get("probe_shifts",{}), feeds)
+            if feeds is None:
+                result = _integrate(edges,channels,{},None,table,shifts=shifts)
+            else:
+                result = _feeds(edges,feeds,channels["outlet"],table,shifts)
+            _compare(result,case,stream_index,aggregate_model,feeds,edges)
         except (ValueError,TypeError) as exc:
             raise ValueError(f"fluid sample {i}: {exc}") from exc
         if gain_fit.get("status")=="fitted":
@@ -174,10 +190,18 @@ def _tables(edges, channels, fluid, model, stream_index, aggregate_model, gain_f
             # sensitivity to the same random gain vector.
             energy = np.column_stack([r["coolant_J"] for r in result["feeds"].values()])
             adjusted.append(energy@gain_fit["gains"])
-            within += p[i]*(energy@gain_fit["gain_covariance"]@energy.T)
+            cov = energy@gain_fit["gain_covariance"]@energy.T
+            within += p[i]*cov
+            variances.append(np.r_[np.diag(cov),cov.sum()])
         rows.append(dict(probability=sample["probability"],fluid=result["fluid"],
                          **{k:result[k] for k in names}))
+        if "probe_shifts" in sample:
+            rows[-1]["probe_shifts"] = sample["probe_shifts"]
     summary = dict(source=source,samples=rows)
+    if deadband_J is not None:
+        summary["direction"] = direction([r["coolant_J"] for r in rows],p,deadband_J)
+        if adjusted:
+            summary["adjusted_direction"] = direction(adjusted,p,deadband_J,variances)
     for name in names:
         outcomes = np.array([row[name] for row in rows])
         mean = p@outcomes
@@ -210,7 +234,7 @@ def _coverage(edges,name,spec,t):
     return gap
 
 
-def _integrate(edges, channels, fits, uncertainty, table, clocks=None):
+def _integrate(edges, channels, fits, uncertainty, table, clocks=None, shifts=None, feed=None):
     values = {}
     coverage = {}
     for name,spec in channels.items():
@@ -228,6 +252,12 @@ def _integrate(edges, channels, fits, uncertainty, table, clocks=None):
     # Exact integral of two linear factors on the union of knots.
     knots = np.unique(np.concatenate([edges]+[t[(t>edges[0])&(t<edges[-1])] for t,_ in values.values()]))
     a,b,g = [np.interp(knots,t,z) for t,z in values.values()]
+    if shifts:
+        for name,signal in (("inlet_K",a),("outlet_K",b)):
+            delta = shifts["common_K"]+shifts[name]
+            if feed is not None and name=="inlet_K":
+                delta = delta+shifts["feeds_K"].get(feed,0)
+            signal += np.interp(knots,edges[[0,-1]],delta)
     rise = b-a
     index = np.searchsorted(knots,edges)
     lags = tuple(channels[name].get("response_s",0) for name in ("inlet","outlet"))
