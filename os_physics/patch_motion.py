@@ -252,6 +252,23 @@ def _registration(weights, means, omega, *, cone_rad=0., datum_m=0., sensor_m=0.
                 mean_range_m=[float(lo-radius), float(hi+radius)])
 
 
+def _retime(times_s, displacement_m, drift):
+    """Preserve interpolation in local time at every clock slope break."""
+    t = np.asarray(times_s, float)
+    u = np.asarray(displacement_m, float)
+    table = np.asarray(drift, float)
+    if (t.ndim != 1 or len(t) < 2 or not np.isfinite(t).all() or np.any(np.diff(t) <= 0)
+            or u.ndim != 3 or len(u) != len(t) or u.shape[2] != 3
+            or table.ndim != 2 or table.shape[1] != 2 or len(table) < 2
+            or not np.isfinite(table).all() or np.any(np.diff(table, axis=0) <= 0)
+            or table[0, 0] > t[0] or table[-1, 0] < t[-1]):
+        raise ValueError("need increasing local and common clock pairs covering the record")
+    local, common = table.T
+    knots = np.union1d(t, local[(local > t[0]) & (local < t[-1])])
+    values = np.column_stack([np.interp(knots, t, col) for col in u.reshape(len(t), -1).T])
+    return np.interp(knots, local, common), values.reshape(len(knots), *u.shape[1:])
+
+
 def placement_study(*, array, scenarios):
     """Reclip and refit each paired placement and acquisition-clock hypothesis.
 
@@ -261,12 +278,16 @@ def placement_study(*, array, scenarios):
     if not isinstance(scenarios, dict) or not scenarios or not array.get("projections"):
         raise ValueError("named scenarios and projections required")
 
-    def change(record, *, offset_m=(0.,0.,0.), clock_s=0.):
+    def change(record, *, offset_m=(0.,0.,0.), clock_s=0., clock_pairs_s=None):
         delta = np.asarray(offset_m, float)
         if delta.shape != (3,) or not np.isfinite(delta).all() or not np.isfinite(float(clock_s)):
             raise ValueError("finite placement xyz and clock offset required")
         patch = record["patch"]
-        t = np.asarray(record["times_s"], float)+float(clock_s)
+        t = np.asarray(record["times_s"], float)
+        if clock_pairs_s is not None:
+            t, field = _retime(t, record["displacement_m"], clock_pairs_s)
+            record = dict(record, displacement_m=field.tolist())
+        t = t+float(clock_s)
         return dict(record, times_s=t.tolist(),
                     patch=dict(patch, nodes_m=(np.asarray(patch["nodes_m"])+delta).tolist()))
 

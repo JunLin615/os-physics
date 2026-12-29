@@ -287,3 +287,23 @@ different missing coverage. Supply in-plane shifts on valid geometry.
 网格与位移记录值不变，时间戳加上 clock_s。重新裁剪并拟合，
 仅在原共同投影窗内计算。示例覆盖整面及整段记录，延迟和移动
 分别暴露时间、空间漏覆。只对给定方案比较，不外推或推断概率。
+
+### Continuous clock correction / 连续时钟修正
+
+```sh
+python -m benchmarks.patch_drift | os-physics --analysis patch_placement - --fields drift/projections/opening/mean_m
+```
+
+Each reference or sensor change accepts clock_pairs_s, strictly increasing
+[local, common] seconds covering its record. Interpolate displacement in local
+time at every added clock knot before mapping to common time and adding
+clock_s. Integrate on the fixed common shutter. In this synthetic stress
+case the clocks agree at both ends, but 0.75 s reads 0.875 s. The two
+linear intervals average 2.5 and 3.5 nm with durations in ratio 3 to 1.
+The result is 2.75 nm versus nominal 3 nm. No clock identification or
+correction for unobserved vibration is implied.
+
+基准及各测区可给 clock_pairs_s，按本地秒、公共秒成对输入，两列严格递增且覆盖记录。
+先按本地时间线性插入时钟折点，再映射至公共时间并叠加 clock_s，按固定公共窗积分。
+合成放大示例两端对时，中点 0.75 s 对应 0.875 s，两段均值 2.5 和 3.5 nm 按时长
+3 比 1 加权得 2.75 nm，标称为 3 nm。未辨识时钟或补偿未采到的振动。

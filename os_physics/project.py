@@ -43,6 +43,7 @@ def _methods():
                "area_history": area_response.history,
                "patch_motion": patch_motion.solve,
                "patch_array": patch_motion.array_history,
+               "patch_placement": patch_motion.placement_study,
                "coherent_exposure": exposure_sampling.coherent,
                "paired_exposure": exposure_sampling.paired,
                "electrothermal": electrothermal.solve,
