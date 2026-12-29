@@ -264,3 +264,47 @@ The two stiffnesses do not locate a crossover or bound a design range.
 独立六面体根部 x 向更细、y 向更粗，另解温度场。两者均在弱支承下宽带的
 绝对倾角更小，强支承下窄带更小。差值随工装改变，不宜扣除固定偏差。
 两档刚度不足以确定交叉点或设计区间。
+
+## Compliant root · 根部柔度
+
+Keep the x=0 thermostat but remove all fixed mechanical DOFs. Bond the
+x=0 end to ground by the same isotropic spring law, independently of
+the backing. Shared edges have zero area. Both discretizations integrate
+over each face separately. Use the same optical checkout, bench coordinates
+and surface readout. The hex comparison now uses 50 nm root spacing.
+A separate two-sided compression test with two different springs and
+a bar of known compliance checks load sharing and stored spring energy.
+
+```sh
+python benchmarks/root_compliance.py
+python benchmarks/root_compliance.py --hex
+python benchmarks/root_compliance.py --emit | os-physics - --fields projection/mapped_W,projection/unmapped_W,balance_W,pose/rotation,structure/foundation_force_N
+python -m unittest discover -s tests -p test_foundation.py
+```
+
+L = 1.3e17 and H = 1.3e18 N/m³. Entries are signed tilt in µrad.
+
+| root | backing | tet 0.1 µm | hex 0.1 µm | tet 0.2 µm | hex 0.2 µm |
+|---|---|---:|---:|---:|---:|
+| L | L | −0.614 | −1.075 | +3.588 | +3.214 |
+| L | H | +4.259 | +3.646 | +7.221 | +6.922 |
+| H | L | −5.358 | −5.852 | −2.259 | −2.683 |
+| H | H | −1.215 | −1.745 | −2.398 | −2.632 |
+
+With the same low backing stiffness and 0.2 µm width, increasing root
+stiffness by ten changes the sign in both simulations. Merely checking
+the net support force (below 4e−19 N here for tetrahedra) cannot detect
+this. With the compliant L root, the narrower strip has smaller absolute
+tilt at **both** backing stiffnesses. Thus even the previous reversal of
+width preference depends on root compliance. Measure end and back
+compliance separately, including tangential response. A single tilt
+reading cannot distinguish the unknowns. Sign agreement here does not
+bound uncertainties near zero. Heat still flows only to the thermostat.
+
+保留 x=0 恒温，移除所有力学固定自由度。端面与背面各自通过三向等刚度弹簧
+连接地基。光源、观测和坐标不变，六面体根部间距 50 nm。表内 L、H 分别为
+1.3e17、1.3e18 N/m³，数值为 µrad。固定 0.2 µm 宽、低刚度背带，根部刚度
+提高十倍时，两种解同时变号。四面体合支反力小于 4e−19 N，单靠力平衡看不出
+这一变化。根部为 L 时，两种背带刚度下均为窄带绝对倾角较小，前述排序翻转
+依赖根部约束。应分别测量端面和背面柔度及切向响应。一个倾角不能辨识全部
+未知量，符号一致也不能限定近零误差。仍未包括背部散热。

@@ -43,3 +43,19 @@ class Foundation(unittest.TestCase):
         case["foundations"] *= 2
         with self.assertRaises(ValueError):
             solve(case)
+
+    def test_two_opposed_foundations(self):
+        # Uniaxial bar pushed down by a prescribed top traction. Splitting
+        # the force between two springs probes independently assigned k.
+        for order in (1, 2):
+            case = block(order)
+            case["foundations"].append(dict(faces=[face for face,_ in case["tractions"]],
+                                             stiffness_N_m3=2e11))
+            out = solve(case)
+            # Bottom spring and bar in series have 0.5e11 N/m³, in
+            # parallel with the upper 2e11. Top and bottom move 400/200 nm.
+            z = np.asarray(case["nodes_m"])[:,2]
+            np.testing.assert_allclose(np.asarray(out["displacement_m"])[:,2],
+                                       -2e-7*(1+z/.01), atol=1e-17)
+            np.testing.assert_allclose(out["foundation_force_N"], [0,0,10], atol=1e-10)
+            self.assertAlmostEqual(out["foundation_energy_J"], 1.8e-6, places=14)

@@ -18,7 +18,7 @@ def reference(heat, nx, ny, nz, *, clamp_width_um=0., stiffness_N_m3=None,
                       root_splits=root_splits))
 
 
-def sweep(heat, nx, ny, nz, supports, *, root_splits=1):
+def sweep(heat, nx, ny, nz, supports, *, root_splits=1, root_stiffness_N_m3=None):
     """Coordinates in micrometres, conductivity W/(µm K), displacement µm."""
     if 32 % nx or 8 % ny or nx % 4 or ny % 2:
         raise ValueError("use aligned optical cells and 15 common pose locations")
@@ -85,6 +85,17 @@ def sweep(heat, nx, ny, nz, supports, *, root_splits=1):
 
     f = sk.asm(expansion, basis, temperature=thermal.interpolate(delta))
     lock = basis.get_dofs(lambda x: np.isclose(x[0],0)).all()
+    if root_stiffness_N_m3 is not None:
+        k = root_stiffness_N_m3
+        if not 0 < k < np.inf:
+            raise ValueError("root stiffness must be finite and positive")
+        facets = mesh.facets_satisfying(lambda x: np.isclose(x[0], 0.), boundaries_only=True)
+        face = sk.FacetBasis(mesh, basis.elem, facets=facets, intorder=4)
+        mass = sk.asm(surface_mass, face)
+        if not np.isclose(mass.sum(), 3 * .4 * .2, rtol=1e-10, atol=0):
+            raise ValueError("root area mismatch")
+        K = K + mass * (k * 1e-6 / YOUNG_PA)
+        lock = np.array([], dtype=int)
     samples = np.array([[.4*i,.2*j,0.] for j in range(3) for i in range(5)])
     probe = basis.probes(samples.T)
     strip_matrices = {}
@@ -96,7 +107,7 @@ def sweep(heat, nx, ny, nz, supports, *, root_splits=1):
         elapsed = perf_counter() - start
         displacement = (probe @ u).reshape(3,-1).T
         yield dict(end_mean_K=300+end_mean, shape=[nx,ny,nz], clamp_width_um=width,
-                   stiffness_N_m3=stiffness, peak_K=300+float(delta.max()),
+                   root_stiffness_N_m3=root_stiffness_N_m3, stiffness_N_m3=stiffness, peak_K=300+float(delta.max()),
                    root_splits=root_splits, mechanical_nx=len(axes[0])-1,
                    free_dofs=system[0].shape[0], nnz=system[0].nnz, solve_s=elapsed,
                    load_work_J=float(f @ u) * YOUNG_PA * 1e-18, tilt_y_rad=tilt(samples, displacement),
