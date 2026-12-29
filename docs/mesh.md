@@ -201,3 +201,31 @@ orders. This checks integrated balance only.
 夹持需给独立方向。二次支承若选中组外边的两端则拒绝转换。反力顺序见
 metadata.roller_patches。合成试件旋转后加 100 kPa，两个阶次总支反力均为
 [−5,5,5] N，相对台架原点的矩为 [−0.5,−2,1.5] N m，仅验证整体平衡。
+
+### Registered elastic supports / 定位后的弹性支承
+
+```sh
+python benchmarks/registered_support.py --gap-m 1e-9 | os-physics - --fields stop_resultants,roller_resultants
+```
+
+In `gmsh.solid_case` a support with `stiffness_N_m3` selects a
+[fixed elastic support](solid.md#elastic-guides-and-clearance--弹性导向与间隙限位)
+on the actual tagged triangles. Specify patch, normal and frame just
+as for a rigid guide. Optional gap_m activates unilateral behavior,
+subdivisions refines integration, and travel_m is unsupported here.
+Translation does not rotate or scale the normal. All gaps use metres
+even when mesh coordinates use millimetres. The patch order for each
+support type is stored separately in metadata.
+
+The synthetic pressure coupon uses local (−1,−1,−1) mapping to bench
+(1,−1,−1). With two subdivisions the P2 stop takes 4.843 N. Together
+with the clamp guides this recovers (−5,5,5) N and (−0.5,−2,1.5) N m
+about the bench origin. This one-cell equilibrium check cannot resolve
+a continuum contact area or load distribution.
+
+导入后在支承中给出 `stiffness_N_m3` 即按网格面标签施加固定弹性支承。
+与刚性导轨一样指定面组、方向和坐标系。可给 `gap_m` 启用单边接触，
+用 `subdivisions` 细化，不支持移动基准。间隙始终用米，方向只旋转。
+元数据分别记录各类支承的面组顺序。合成试件二阶两级积分时限位承担
+4.843 N，与夹具合计 (−5,5,5) N，关于台架原点合矩 (−0.5,−2,1.5) N m。
+单单元仅核验平衡，不能据此判断接触面积或载荷分布精度。

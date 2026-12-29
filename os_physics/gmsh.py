@@ -150,10 +150,11 @@ def solid_case(mesh, materials, supports, pressure_Pa, source, order=1):
         raise ValueError("give source and material per physical volume name")
     placement = mesh["placement"]
     rollers, names, tractions = [], [], []
+    stops, stop_names = [], []
     edges = {tuple(sorted(pair)) for cell in mesh["tetrahedra"]
              for pair in combinations(cell,2)} if order == 2 else set()
     for support in supports:
-        if not isinstance(support,dict) or set(support)-{"patch","normal","frame","travel_m"}:
+        if not isinstance(support,dict) or set(support)-{"patch","normal","frame","travel_m","stiffness_N_m3","gap_m","subdivisions"}:
             raise ValueError("invalid support")
         patch = support.get("patch")
         if patch not in mesh["faces"]:
@@ -168,6 +169,15 @@ def solid_case(mesh, materials, supports, pressure_Pa, source, order=1):
             normal = normal @ placement["axes"]
         elif frame != mesh["frame"]:
             raise ValueError("unknown support frame")
+        if "stiffness_N_m3" in support:
+            if "travel_m" in support:
+                raise ValueError("elastic stops require a stationary reference")
+            options = {k:support[k] for k in ("stiffness_N_m3","gap_m","subdivisions") if k in support}
+            stops.append(dict(faces=mesh["faces"][patch],normal=normal.tolist(),**options))
+            stop_names.append(patch)
+            continue
+        if "gap_m" in support or "subdivisions" in support:
+            raise ValueError("clearance or subdivision requires stiffness_N_m3")
         vertices = mesh["node_sets"][patch]
         if edges:
             selected = set(vertices)
@@ -182,12 +192,17 @@ def solid_case(mesh, materials, supports, pressure_Pa, source, order=1):
             raise ValueError(f"unknown pressure patch {patch}")
         tractions.extend([face,dict(pressure_Pa=value)] for face in mesh["faces"][patch])
     ids = {name:i for i,name in enumerate(materials)}
-    return dict(kind="solid",frame=mesh["frame"],nodes_m=mesh["nodes_m"],order=order,
+    case = dict(kind="solid",frame=mesh["frame"],nodes_m=mesh["nodes_m"],order=order,
                 tetrahedra=mesh["tetrahedra"],materials=list(materials.values()),
                 material_ids=[ids[name] for name in mesh["cell_regions"]],
                 fixed=[],rollers=rollers,tractions=tractions,
                 metadata=dict(source=source,roller_patches=names,material_names=list(ids),
                               **{k:mesh[k] for k in ("node_tags","cell_tags","length_m","placement","patches")}))
+
+    if stops:
+        case["stops"] = stops
+        case["metadata"]["stop_patches"] = stop_names
+    return case
 
 
 def main():
