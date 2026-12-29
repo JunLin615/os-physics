@@ -8,16 +8,16 @@ from scipy.optimize import brentq
 from .fixture_hex import Fixture
 
 
-def crossing(fixture, limit_nrad, bounds_K, *, gap_nm=17.21, order=12, start_nm=None):
+def crossing(fixture, limit_nrad, bounds_K, *, gap_nm=17.21, bath_K=299.02, order=12, start_nm=None):
     lo, hi = bounds_K
     if not (0 < lo < hi < math.inf and math.isfinite(limit_nrad)):
         raise ValueError("ordered positive temperatures and a finite signed limit required")
     samples = []
-    row = dict(limit_nrad=limit_nrad, gap_nm=gap_nm, curve_order=order,
+    row = dict(limit_nrad=limit_nrad, gap_nm=gap_nm, bath_K=bath_K, curve_order=order,
                start_nm=start_nm, samples=samples)
 
     def residual(top):
-        r = fixture.solve(gap_nm=gap_nm, top_K=top, curve_order=order, start_nm=start_nm)
+        r = fixture.solve(gap_nm=gap_nm, bath_K=bath_K, top_K=top, curve_order=order, start_nm=start_nm)
         tilt = r["tilt_rad"]*1e9
         samples.append(dict(top_K=top, tilt_nrad=tilt, mismatch_nm=r["mismatch_nm"]))
         return tilt-limit_nrad
