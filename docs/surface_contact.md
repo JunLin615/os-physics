@@ -1119,3 +1119,33 @@ peak_interval 是最大绝对残差所在步的零基序号。给定法向力时
 环境与恒温器移走的热为正。摩擦耗散减去热网实际输入扣除外部热后的
 差值即 conversion_error_J，强外热源可能导致相减损失精度。
 合成耦合例外功与储热均约 0.777778 mJ。仍需检查时程加密下的局部温度。
+
+#### Local temperature check / 局部温度核查
+
+```sh
+python benchmarks/sliding_coupled_heat.py
+python benchmarks/sliding_coupled_heat.py --emit 9 | os-physics - --fields thermal/history_K/18
+```
+
+The coupled example has an analytic source history. During the second
+second the shear trial rises at 3 N/s from −1 N. Sliding starts at
+1 + 4/9 s and the pad crosses B1 at 1 + 2/3 s. Power is 1 mW during
+sliding up to 2 s, then (3 − t) 4/9 mW through release. Independently
+advance four temperatures with DOP853 using instantaneous power, position
+and conductance. Restart at each event. Check total storage against the
+analytic heat at 2 and 3 s. Tightening relative tolerance from 1e−8 to
+1e−12 changed these snapshots by at most 1.23e−12 K in one run.
+
+| Steps/s 每秒步数 | Error in B2−B0 at 2 s (mK) 温差偏差 | Max nodal error at 2 and 3 s (mK) 最大节点偏差 |
+| --- | --- | --- |
+| 1 | −2.007197 | 1.683771 |
+| 3 | −0.222984 | 0.112742 |
+| 9 | −0.020310 | 0.012844 |
+| 27 | −0.002256 | 0.001427 |
+| 81 | −0.000251 | 0.000159 |
+
+按解析滑移时刻和换段时刻分段，用瞬时热源与热导独立推进四节点温度。
+2 s 时 B2−B0 参照值 2.842981 mK。表中偏差为整步平均解减去连续参照。
+每秒一步时累计能量残差仅约 5.18e−16 J，仍低估该温差约 71%。
+每秒 9 步起所有事件均落在网格上，仍有步内平均误差。仅为该合成工况的
+数值参照，无实测。The reference applies to this specific fixture only.
