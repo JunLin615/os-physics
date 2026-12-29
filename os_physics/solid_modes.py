@@ -55,21 +55,29 @@ def _harmonic(w2, phi, participation, drive_Hz, base_m_s2, damping_ratio):
                 absolute_accel_imag_m_s2=acc.imag.tolist())
 
 
-def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
-          modes=1, drive_Hz=None, base_m_s2=None, damping_ratio=0):
-    """Lowest fixed-support modes, optionally driven by uniform base acceleration."""
+def _system(nodes_m, tetrahedra, materials, material_ids, fixed, frame):
     n = len(nodes_m)
     if not isinstance(frame, str) or not frame.strip() or not n:
         raise ValueError("provide named frame and xyz nodes")
     x = _array(nodes_m, (n, 3), "nodes_m")
     free = np.setdiff1d(np.arange(3*n), _indices(fixed, 3*n, "fixed"))
-    if type(modes) is not int or not 1 <= modes <= free.size:
-        raise ValueError("modes must be positive and no greater than free DOF count")
+    if not free.size:
+        raise ValueError("provide at least one free DOF")
     K, M, total = _assemble(x, tetrahedra, materials, material_ids)
     grid = np.ix_(free, free)
     k, m = K[grid], M[grid]
     if np.linalg.matrix_rank(k) < len(free):
         raise ValueError("check fixed DOFs, rigid motion and mesh conditioning")
+    return free, k, m, M, total
+
+
+def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
+          modes=1, drive_Hz=None, base_m_s2=None, damping_ratio=0):
+    """Lowest fixed-support modes, optionally driven by uniform base acceleration."""
+    n = len(nodes_m)
+    free, k, m, M, total = _system(nodes_m, tetrahedra, materials, material_ids, fixed, frame)
+    if type(modes) is not int or not 1 <= modes <= free.size:
+        raise ValueError("modes must be positive and no greater than free DOF count")
     w2, v = eigh(k, m, subset_by_index=(0, modes-1))
     if (w2 <= 0).any():
         raise ValueError("nonpositive eigenvalue, check supports and material properties")
