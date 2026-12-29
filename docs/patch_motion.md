@@ -527,3 +527,38 @@ with temporal standard deviation 61.659 nm and ends at +262.025 nm.
 常数时逐段解析积分，较短段用 12 点高斯积分避免相消。合成时钟算例
 原均值为零；时间常数 0.25 秒时，均值 +109.494 纳米，时间标准差
 61.659 纳米，末值 +262.025 纳米。
+
+### Two instruments on one solid / 同一实体上的两只仪表
+
+```sh
+python -m benchmarks.solid_pair | os-physics --analysis solid_gauges - --fields pairs/height
+```
+
+Use `pairs` to name comparisons, each with `reference` and `sensor` gauge
+names. Differences are sensor minus reference along their specified
+strain axes. Use parallel axes for like components. The simultaneous
+baseline uses the sensor shutter for both. Compare the raw and indicated
+means both with that shutter and with the original shutters. Each
+instrument retains its own filter and initial state. An omitted filter
+is instantaneous. The indicated difference is the sum of these terms
+(in microstrain for this synthetic example).
+
+| Term / 项 | Value / 数值 |
+|---|---:|
+| simultaneous_strain · 同窗原始差 | 75 |
+| shutter_effect · 仅改变曝光 | 50 |
+| response_effect · 仅改变响应 | 3.564025 |
+| interaction · 交互项 | −9.345563 |
+| indicated_strain · 最终示值差 | 119.218461 |
+
+Poses remain unfiltered. Transport reference rotation to the sensor
+centroid before subtracting. Original shutters give +0.5 µm along y,
+which vanishes with matching shutters. Inspect `missing` if coverage
+fails. Without both pose fits, the strain comparison can still succeed.
+
+用 pairs 指定基准和测量仪表名称。按各自应变轴取测量值减基准值，
+比较同一分量时选平行轴。以测量仪表曝光窗为共同窗口，分别比较原始值
+与示值、原窗与同窗。各自保留响应时间和初值，未给滤波器时瞬时响应。
+表中前四项相加为示值差，单位微应变。位姿不滤波，把基准转角传到
+测量中心后扣除。原窗沿 y 差 +0.5 微米，改为同窗后消失。覆盖不足时
+检查 missing。未同时拟合两处位姿时仍可比较应变。

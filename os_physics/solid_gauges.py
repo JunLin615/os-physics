@@ -5,10 +5,10 @@ from itertools import combinations
 import numpy as np
 
 from . import solid
-from .patch_motion import solid_surface, strain
+from .patch_motion import solid_surface, strain, _statistics, _gauge_readout
 
 
-def solve(*, structure, times_s, states, gauges, clock_pairs_s=None):
+def solve(*, structure, times_s, states, gauges, clock_pairs_s=None, pairs=None):
     """Run each load state once, preserving full fields and per-gauge coverage."""
     times = np.asarray(times_s, float)
     if (times.ndim != 1 or len(times) < 2 or len(states) != len(times)
@@ -43,5 +43,50 @@ def solve(*, structure, times_s, states, gauges, clock_pairs_s=None):
             readings[name] = strain(**data, times_s=times_s, clock_pairs_s=clock_pairs_s, **options)
         except (ValueError, KeyError, TypeError) as exc:
             raise ValueError(f"gauge {name}: {exc}") from exc
-    return dict(frame=structure["frame"], local_times_s=times.tolist(),
-                snapshots=snapshots, gauges=readings)
+    result = dict(frame=structure["frame"], local_times_s=times.tolist(),
+                  snapshots=snapshots, gauges=readings)
+    if pairs is not None:
+        if not isinstance(pairs, dict) or not pairs:
+            raise ValueError("provide named gauge pairs")
+        result["pairs"] = {name: _compare(readings, **spec) for name, spec in pairs.items()}
+    return result
+
+
+def _compare(readings, *, reference, sensor):
+    if reference not in readings or sensor not in readings or reference == sensor:
+        raise ValueError("choose two distinct named gauges")
+    a, b = readings[reference], readings[sensor]
+    row = dict(reference=reference, sensor=sensor)
+    missing = [key for key in (reference, sensor) if "strain" not in readings[key]]
+    if missing:
+        return dict(row, status="missing_strain", missing=missing)
+    t, w = np.asarray(b["times_s"]), b["window_s"]
+    strain_a, strain_b = np.asarray(a["strain"]), np.asarray(b["strain"])
+    sync, spread = _statistics(t, w, (strain_b-strain_a)[:, None])
+    raw = b["mean_strain"]-a["mean_strain"]
+    output = b.get("readout", b)["mean_strain"]-a.get("readout", a)["mean_strain"]
+    # Reintegrate the reference over the sensor's shutter with its own lag.
+    if "readout" in a:
+        response = a["readout"]
+        mean_a = _gauge_readout(t, strain_a, w, tau_s=response["tau_s"],
+                               initial_strain=response["initial_strain"])["mean_strain"]
+    else:
+        mean_a = _statistics(t, w, strain_a[:, None])[0][0]
+    synced_output = b.get("readout", b)["mean_strain"]-mean_a
+    row.update(status="ok", simultaneous_strain=sync[0], simultaneous_std=spread[0],
+               raw_strain=raw, indicated_strain=output, simultaneous_indicated_strain=synced_output,
+               shutter_effect=raw-sync[0], response_effect=synced_output-sync[0],
+               interaction=(output-raw)-(synced_output-sync[0]))
+    if any(r.get("pose", {}).get("status") != "ok" for r in (a,b)):
+        return dict(row, pose=None)
+    ref, probe = a["pose"], b["pose"]
+    arm = np.subtract(probe["centroid_m"], ref["centroid_m"])
+    transport = np.cross(ref["rotation_rad"], arm)
+    delta = np.subtract(probe["translation_m"], ref["translation_m"])-transport
+    rotation = np.subtract(probe["rotation_rad"], ref["rotation_rad"])
+    mean, std = _statistics(t, w, np.column_stack((delta, rotation)))
+    offset = np.subtract(probe["mean_m"], ref["mean_m"])-np.cross(ref["mean_rad"], arm)
+    row["pose"] = dict(mean_m=offset.tolist(), mean_rad=np.subtract(
+        probe["mean_rad"], ref["mean_rad"]).tolist(), simultaneous_m=mean[:3],
+        simultaneous_rad=mean[3:], simultaneous_std_m=std[:3], simultaneous_std_rad=std[3:])
+    return row
