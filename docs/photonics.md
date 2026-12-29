@@ -181,3 +181,30 @@ recomputation. Aggregate checks cannot identify all cell-wise errors.
 同一提交的迭代解使用平移并旋转的局部坐标，投影至平面将丢失沿局部 z
 的 9.874 nm。接收端查验求解状态、消光减散射与吸收的差、截面残差
 折算瓦数。零辐照度下需依赖发送端检查截面，汇总检查无法排除所有逐格错误。
+
+### Combined surface and volume heating / 表面与体吸收叠加
+
+```sh
+python benchmarks/hybrid_heat.py --n 2
+python benchmarks/hybrid_heat.py --emit | os-physics - --fields source_W,balance_W
+```
+
+Offline pair [Photonics](https://github.com/JunLin615/os-photonics/tree/2888d5106546c0d2e40797fa5423d370e2b8a925)
+(saved examples/voxel.json) and [Physics](https://github.com/JunLin615/os-physics/tree/de8adf00edf481b416cf9b717c989cdf4972402e).
+Superpose an independent 1 pW synthetic heater on the 20 nm square at
+bench z = 30 nm. Its y then x edge vectors point the source normal down.
+The external heater adds 100 µK at the top, separate from the optical
+ledger. For n=1,2, both voxel fractions differ from unity by less than
+2e−15, volume first moment component errors stay below 2e−35 W m, and
+unmapped surface power below 8e−29 W. Combined nodal power differs from
+4.8772156343 pW (unrounded inputs) by less than 1e−27 W. Steady balance
+error is below 6e−21 W. Mean rise agrees with 263.557886 µK within 1e−12 K
+using the unrounded formula, while peak nodal errors are 9.95 and 3.64 µK.
+This checks source transfer and the discrete calculation only. Bulk Fourier
+conduction at these lengths has no experimental validation here.
+
+使用上列提交对和仓内保存的体吸收结果。bench 坐标系顶面 z=30 nm 另加独立
+1 pW 合成加热器，边向量先 y 后 x，法向朝下，额外温升 100 µK 不计入光学能账。
+两种剖分体覆盖率距 1 小于 2e−15，表面漏映射小于 8e−29 W，总节点功率误差
+小于 1e−27 W。平均温升约 263.558 µK，最大节点误差由 9.95 降至 3.64 µK。
+仅核查映射与数值解，此尺度的体材料导热假设未经实测。
