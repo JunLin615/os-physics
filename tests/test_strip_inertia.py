@@ -58,3 +58,18 @@ class Inertia(unittest.TestCase):
         case["startup"]["inertia"]["mass_per_s"] = -1
         with self.assertRaisesRegex(ValueError,"Rayleigh"):
             solve(**case)
+
+    def test_cubic_fibres(self):
+        from os_physics._strip_inertia import _fibres
+        x = np.array([0., .2, .5])
+        # u = 0.001 x and v = 0.002 x^3, hence curvature 0.012 x.
+        delta = np.column_stack((.001*x, .002*x**3, .006*x**2))[None,:,:]
+        model = dict(nodes_m=[[i,0] for i in x], elements=[dict(E_Pa=1e9)]*2)
+        static = np.zeros((1,2,2,3))
+        static[0,0,1,1] = 1e6
+        stats = _fibres([0], model,delta,[-.01,0,.01],static)
+        self.assertAlmostEqual(stats["minimum"]["normal_Pa"],940000)
+        self.assertEqual(stats["minimum"]["x_m"],.5)
+        self.assertEqual(stats["maximum"]["y_m"],0)
+        self.assertEqual(stats["maximum"]["cell"],0)
+        self.assertAlmostEqual(stats["maximum"]["normal_Pa"],2e6)

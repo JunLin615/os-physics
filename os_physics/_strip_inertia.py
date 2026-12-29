@@ -5,7 +5,7 @@ from scipy.linalg import eigh, expm
 from .frame import _assemble
 
 
-def motion(times, model, equilibrium, reactions, *, source, mass_per_s, stiffness_s):
+def motion(times, model, equilibrium, reactions, sections=None, *, source, mass_per_s, stiffness_s):
     if not isinstance(source,str) or not source.strip():
         raise ValueError("describe the strip damping source")
     damping = np.asarray([mass_per_s, stiffness_s],float)
@@ -61,12 +61,40 @@ def motion(times, model, equilibrium, reactions, *, source, mass_per_s, stiffnes
         block = slice(3*node,3*node+3)
         supports.append(dict(node=node, reaction_N_Nm=fixed[:,block].tolist(),
                              spring_N_Nm=at_spring[:,block].tolist()))
-    return dict(source=source, supports=supports,
+    report = dict(source=source, supports=supports,
                 energy=_energy(times, target, offset, speed, w2, c), mass_per_s=mass_per_s, stiffness_s=stiffness_s,
                 frequencies_Hz=(omega/(2*np.pi)).tolist(), tip_m_rad=tip.tolist(),
                 velocity_m_rad_s=(speed@shapes[-3:].T).tolist(),
                 minus_static_m_rad=correction.tolist(),
                 peak_abs_rotation_index=int(np.argmax(abs(tip[:,2]))))
+
+    if sections is not None:
+        report["fibres"] = _fibres(times, model, delta, *sections)
+    return report
+
+
+def _fibres(times, model, delta, y, static_stress):
+    """Add mechanical strain increments to already corrected static stress."""
+    x = np.array(model["nodes_m"])[:,0]
+    h = np.diff(x)[None,:]
+    modulus = np.array([element["E_Pa"] for element in model["elements"]])
+    u = np.asarray(delta).reshape(len(times),len(x),3)
+    axial = np.diff(u[:,:,0],axis=1)/h
+    chord = np.diff(u[:,:,1],axis=1)/h
+    left = u[:,:-1,2]
+    right = u[:,1:,2]
+    curvature = np.stack(((6*chord-4*left-2*right)/h,
+                          (-6*chord+2*left+4*right)/h),axis=2)
+    strain = axial[:,:,None,None]-curvature[:,:,:,None]*np.asarray(y)
+    stress = np.asarray(static_stress)+modulus[None,:,None,None]*strain
+    def peak(index):
+        t,cell,end,fibre = map(int,np.unravel_index(index,stress.shape))
+        return dict(sample=t,time_s=float(times[t]),cell=cell,end=end,
+                    x_m=float(x[cell+end]),y_m=float(y[fibre]),normal_Pa=float(stress.flat[index]))
+    return dict(minimum=peak(np.argmin(stress)), maximum=peak(np.argmax(stress)),
+                min_normal_Pa=stress.min(axis=(1,2,3)).tolist(),
+                max_normal_Pa=stress.max(axis=(1,2,3)).tolist())
+
 
 def _energy(times, target, offset, speed, k, c):
     """Equivalent-force work on the elastic mechanical model."""
