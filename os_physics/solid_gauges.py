@@ -213,7 +213,61 @@ def _shared_range(a, b, bounds):
             for key, i in (("min", values.argmin()), ("max", values.argmax()))}
 
 
-def _compare(readings, *, reference, sensor, shared_offset_s=None):
+def _rate_range(a, b, *, anchor_s, rate_ppm, panels=64):
+    """Enclose paired sample means with one constant fractional time-scale error."""
+    bounds = np.asarray(rate_ppm)
+    if (bounds.shape != (2,) or bounds.dtype.kind not in "iuf"
+            or not np.isfinite(bounds).all() or not -1e6 < bounds[0] <= 0 <= bounds[1]
+            or type(anchor_s) not in (int, float) or not np.isfinite(anchor_s)
+            or type(panels) is not int or panels < 1):
+        raise ValueError("need finite anchor_s, positive panels and monotone rate_ppm bracketing zero")
+    cuts = [np.linspace(*bounds, panels+1), [0.]]
+    trains = []
+    curvature = 0.
+    for record in (a, b):
+        grid = np.asarray(record["samples"]["times_s"])
+        arm = (grid-anchor_s)*1e-6
+        trains.append((record, grid, arm))
+        start, end = record["window_s"]
+        shifted = grid+bounds[:, None]*arm
+        if not np.all((start <= shifted) & (shifted <= end)):
+            raise ValueError("shared_rate must keep triggers inside both shutters")
+        t = np.asarray(record["times_s"])
+        if "readout" not in record:
+            # Raw traces have slope jumps. Include every accessible corner,
+            # even if the anchor is later than a trigger.
+            for at, slope in zip(grid, arm):
+                if slope:
+                    rates = (t-at)/slope
+                    cuts.append(rates[(bounds[0] < rates) & (rates < bounds[1])])
+        else:
+            # Filter output is C1. On each segment its second derivative
+            # decays exponentially from the right-hand value at the knot.
+            tau = record["readout"]["tau_s"]
+            x = np.asarray(record["strain"])
+            y = _samples(record, t)["indicated_strain"]
+            second = (np.diff(x)/np.diff(t)-(x[:-1]-y[:-1])/tau)/tau
+            curvature += np.max(abs(second))*np.mean(arm**2)
+
+    rates = np.unique(np.concatenate(cuts))
+    difference = np.zeros_like(rates)
+    for sign, (record, grid, arm) in zip((-1, 1), trains):
+        block = max(1, 65536//len(grid))
+        for i in range(0, len(rates), block):
+            at = grid+rates[i:i+block, None]*arm
+            values = _samples(record, at.ravel())["indicated_strain"]
+            difference[i:i+block] += sign*np.asarray(values).reshape(at.shape).mean(axis=1)
+    error = float(curvature*np.max(np.diff(rates), initial=0.)**2/8)
+    if not np.isfinite(error) or not np.isfinite(difference).all():
+        raise ValueError("shared_rate outside numerical range")
+    return dict(anchor_s=anchor_s, rate_ppm=bounds.tolist(), evaluations=len(rates),
+                interpolation_bound=error,
+                enclosure=[float(difference.min()-error), float(difference.max()+error)],
+                witnesses={key: dict(rate_ppm=float(rates[i]), indicated_strain=float(difference[i]))
+                           for key, i in (("min", difference.argmin()), ("max", difference.argmax()))})
+
+
+def _compare(readings, *, reference, sensor, shared_offset_s=None, shared_rate=None):
     if reference not in readings or sensor not in readings or reference == sensor:
         raise ValueError("choose two distinct named gauges")
     a, b = readings[reference], readings[sensor]
@@ -260,6 +314,10 @@ def _compare(readings, *, reference, sensor, shared_offset_s=None):
         if "sampled" not in row:
             raise ValueError("shared_offset_s requires both trigger trains")
         row["sampled"]["shared_offset_range"] = _shared_range(a, b, shared_offset_s)
+    if shared_rate is not None:
+        if "sampled" not in row or not isinstance(shared_rate, dict):
+            raise ValueError("shared_rate requires both trigger trains and a rate specification")
+        row["sampled"]["shared_rate_range"] = _rate_range(a, b, **shared_rate)
     if any(r.get("pose", {}).get("status") != "ok" for r in (a,b)):
         return dict(row, pose=None)
     ref, probe = a["pose"], b["pose"]
