@@ -896,3 +896,27 @@ sampling.jitter_std_s 依次给公共、近端附加、远端附加触发标准�
 合成共模运动在公共 20 µs 抖动下完全抵消，若两路各有独立 5 µs 抖动，
 单次和八点平均均方根为 15.66 和 5.54 nrad。只适合小触发误差，未含
 时钟漂移、曝光长度变化或丢帧。
+
+### Synchronous accelerometers / 同步加速度计
+
+`python benchmarks/base_acceleration.py --emit | os-physics - --fields input_W,record_spectrum/excluded_mean_square_m2_s4,segment_influence/pooled_rms_rad`
+
+In cross_spectrum.record for shutter or support_drive, supply named
+acceleration_m_s2 arrays and an explicit integration_band_Hz [low, high]
+in place of displacement_m. All channels use the same band and sample times.
+After optional segment demeaning and tapering, retain whole FFT bins with
+0 < low ≤ f ≤ high ≤ Nyquist. Multiply the acceleration cross spectrum by
+(2πf)⁻⁴ there and zero it elsewhere. This preserves relative phase.
+The transfer tables still span DC through Nyquist. The retained and excluded
+mean squares sum to the windowed acceleration mean square (m²/s⁴) by channel.
+The resulting displacement mean square is in m². Use calibrated SI readings,
+check leakage and vary the cutoff. This cannot recover drift or static offsets.
+
+shutter 与 support_drive 的 cross_spectrum.record 可改用同一时基各路
+acceleration_m_s2 和显式 integration_band_Hz。逐段按设置去均值、加窗，
+只保留正频段内完整 FFT 频点（含两端），互谱乘 (2πf)⁻⁴，带外清零。
+传递表仍须覆盖直流至奈奎斯特。逐通道保留和排除的加速度均方和等于
+加窗后的均方（m²/s⁴），换算的位移均方单位为 m²。合成双支点信号含
+常偏置和 1 Hz 扰动，换算 4–24 Hz 时位移均方根为 70.71 nm，低限降到
+1 Hz 时升至 365.14 nm。请检查标定、频谱泄漏和截止频率敏感性，不能
+由此恢复静态位置或漂移。

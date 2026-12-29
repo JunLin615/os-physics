@@ -2,15 +2,31 @@
 import numpy as np
 
 
-def estimate(*, source, dt_s, displacement_m, segment_samples, overlap_samples,
-             window, remove_mean):
+def _conversion(grid, band):
+    bounds = np.asarray(band, float)
+    if bounds.shape != (2,) or not 0 < bounds[0] <= bounds[1] <= grid[-1]:
+        raise ValueError("integration_band_Hz needs 0 < low <= high <= Nyquist")
+    keep = (grid >= bounds[0]) & (grid <= bounds[1])
+    if not np.any(keep):
+        raise ValueError("integration_band_Hz must include an FFT bin")
+    factor = np.zeros_like(grid)
+    factor[keep] = -1/(2*np.pi*grid[keep])**2
+    return factor
+
+
+def estimate(*, source, dt_s, displacement_m=None, acceleration_m_s2=None, integration_band_Hz=None,
+             segment_samples, overlap_samples, window, remove_mean):
     """Average windowed FFT outer products, using X_i conjugate(X_j)."""
     if (not isinstance(source, str) or not source.strip() or type(dt_s) not in (float, int)
             or not 0 < dt_s < np.inf):
         raise ValueError("name the source and provide a finite positive dt_s")
-    if not isinstance(displacement_m, dict) or not displacement_m:
-        raise ValueError("provide named synchronous displacement_m arrays")
-    x = np.asarray(list(displacement_m.values()), float)
+    accel = acceleration_m_s2 is not None
+    if accel == (displacement_m is not None) or accel != (integration_band_Hz is not None):
+        raise ValueError("give displacement_m alone or acceleration_m_s2 with integration_band_Hz")
+    channels = acceleration_m_s2 if accel else displacement_m
+    if not isinstance(channels, dict) or not channels:
+        raise ValueError("provide named synchronous records")
+    x = np.asarray(list(channels.values()), float)
     n = segment_samples
     if (x.ndim != 2 or not np.isfinite(x).all() or type(n) is not int
             or n < 2 or n % 2 or n > x.shape[1] or type(overlap_samples) is not int
@@ -36,12 +52,24 @@ def estimate(*, source, dt_s, displacement_m, segment_samples, overlap_samples,
     density = .5*(density + density.conj().transpose(0, 2, 1))
     density *= dt_s/(norm*len(starts))
     density[1:-1] *= 2
+    extra = {}
+    if accel:
+        factor = _conversion(grid, integration_band_Hz)
+        bins = np.diagonal(density, axis1=1, axis2=2).real*grid[1]
+        extra.update(integration_band_Hz=list(integration_band_Hz),
+                     retained_bins_Hz=grid[factor != 0].tolist(),
+                     windowed_mean_square_m2_s4=power.tolist(),
+                     retained_mean_square_m2_s4=bins[factor != 0].sum(axis=0).tolist(),
+                     excluded_mean_square_m2_s4=bins[factor == 0].sum(axis=0).tolist())
+        density *= factor[:, None, None]**2
+    else:
+        extra["windowed_mean_square_m2"] = power.tolist()
     integrated = np.diagonal(density, axis1=1, axis2=2).real.sum(axis=0)*grid[1]
-    return dict(source=source, channels=list(displacement_m), window=window, remove_mean=remove_mean,
+    return dict(**extra, source=source, channels=list(channels), window=window, remove_mean=remove_mean,
                 dt_s=dt_s, segment_samples=n, overlap_samples=overlap_samples, segments=len(starts),
                 unused_tail_samples=x.shape[1]-starts[-1]-n, bin_width_Hz=float(grid[1]),
                 frequencies_Hz=grid.tolist(), real_m2_Hz=density.real.tolist(),
-                imag_m2_Hz=density.imag.tolist(), windowed_mean_square_m2=power.tolist(),
+                imag_m2_Hz=density.imag.tolist(),
                 spectral_mean_square_m2=integrated.tolist())
 
 
@@ -60,7 +88,7 @@ def expand(spec):
     result = estimate(**record)
     names = [row["name"] for row in spec["inputs"]]
     if set(names) != set(result["channels"]) or len(names) != len(set(names)):
-        raise ValueError("match each input name to one displacement_m record")
+        raise ValueError("match each input name to one sensor record")
     ids = [result["channels"].index(name) for name in names]
     expanded = dict(spec)
     del expanded["record"]
@@ -77,12 +105,15 @@ def expand(spec):
 
 def influence(record, names, transfer, windows, baseline):
     """Recompute response power of each segment, holding structural transfer fixed."""
-    x = np.array([record["displacement_m"][key] for key in names], float)
+    channels = record.get("acceleration_m_s2") or record["displacement_m"]
+    x = np.array([channels[key] for key in names], float)
     n = record["segment_samples"]
     grid = np.fft.rfftfreq(n, record["dt_s"])
     taper = np.hanning(n+1)[:-1] if record["window"] == "hann" else np.ones(n)
     scale = np.ones_like(grid)/(n*(taper @ taper))
     scale[1:-1] *= 2
+    if record.get("acceleration_m_s2") is not None:
+        scale *= _conversion(grid, record["integration_band_Hz"])**2
     a, b = windows[:, ::2], windows[:, 1::2]
     f = grid[:, None, None]
     shutter = np.sinc(f*(b-a))*np.exp(1j*np.pi*f*(a+b))
