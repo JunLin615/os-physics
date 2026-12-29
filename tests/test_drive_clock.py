@@ -28,6 +28,18 @@ class DriveClock(unittest.TestCase):
         for a, b in zip(actual, solve(separate)["exposures"]):
             self.assertAlmostEqual(a["reading_rad"], b["reading_rad"], delta=1e-16)
 
+    def test_exposure_truncation(self):
+        case = model([0., 1200.])
+        case["springs"] = [dict(dofs=[i for i in case["structure"]["fixed"] if i % 3 == 2],
+                                stiffness_N_m=1e7)]
+        static, coarse = solve(dict(case, audit_modes=1))["samples"]
+        fine = solve(dict(case, audit_modes=4))["samples"][1]
+        key = "modal_minus_direct_rad"
+        self.assertLess(abs(static["audit"][key][0]), 1e-15)
+        self.assertLess(coarse["audit"][key][0], -4e-7)
+        self.assertGreater(coarse["audit"][key][1], 5e-7)
+        self.assertLess(max(map(abs, fine["audit"][key])), 1e-8)
+
     def test_geometry(self):
         case = model([1000.])
         for ids in ([0], [0, 1, 2], case["observe"][::-1], [0, case["observe"][1]]):

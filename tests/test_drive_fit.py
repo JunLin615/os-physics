@@ -57,5 +57,16 @@ class DriveFit(unittest.TestCase):
                        dict(weights=[1]*4)):
             with self.assertRaises(ValueError):
                 solve(dict(case, springs=[dict(case["springs"][0], **update)]))
-        with self.assertRaisesRegex(ValueError, "audit_modes"):
-            solve(dict(case, audit_modes=1))
+
+    def test_spring_modes(self):
+        case = study(4)["experiments"][1]["model"]
+        case["stiffness_s"] = .01
+        full = solve(dict(case, audit_modes=16))["samples"]
+        partial = solve(dict(case, audit_modes=2))["samples"]
+        for a, b in zip(full, partial):
+            self.assertLess(a["audit"]["max_error_m"], 1e-16)
+            self.assertGreater(b["audit"]["max_error_m"], 1e-10)
+            matrix = np.asarray(b["audit"]["modal_damping_per_s"])
+            self.assertGreater(abs(matrix[0, 1]), 1.)
+            np.testing.assert_allclose(matrix, matrix.T)
+            self.assertGreater(np.linalg.eigvalsh(matrix).min(), 0.)

@@ -309,7 +309,7 @@ The prescribed motion now drives the outer anchor of each selected DOF.
 Assign stiffness_N_m per DOF, or include positive weights summing to one
 to partition a group total. Springs are independent and lossless. Solve
 (Du)ⱼ = Kⱼ(Uⱼ − uⱼ) on released components. Keep at least one original
-free DOF. audit_modes assumes rigid supports and rejects springs. Optional
+free DOF. See below for modal damping with springs. Optional
 delays groups multiply anchor phasors by exp(−iω delay_s). No duplicate
 dofs within either list. Reactions act on the solid and power uses the
 delayed anchor motion. The solid's own stiffness alone enters damping.
@@ -340,7 +340,7 @@ holdout score depend strongly on the mesh. No measured accuracy claim.
 support_drive 可选 springs 分组从 fixed 选全局 dofs，给定位移改为弹簧外端
 激励。每个分量独立使用 stiffness_N_m，若给正权重 weights 且和为一则按权重
 分配组总刚度。弹簧无损，阻尼仅作用于实体，保留至少一个原自由分量。柔性
-支点不支持 audit_modes。delays 分组按上式给激励加时延，各列表内部自由度
+支点模态阻尼见下文。delays 分组按上式给激励加时延，各列表内部自由度
 不得重复。反力作用于实体，功率使用延迟后的外端运动。辨识路径见上，仅拟合
 正参数，复位移和反力实虚部按 observe 和 fixed 排列。相位可能绕回，应变更
 初值和频率核对，支点时延与曝光错时须分开处理。
@@ -350,3 +350,32 @@ support_drive 可选 springs 分组从 fixed 选全局 dofs，给定位移改为
 7 Hz 中点复位移时秩为 2，无法分辨三个参数。改用左端和中点 4、9 Hz
 实虚部，留出 11、13 Hz，局部满秩。仅沿轴加密，表中阻尼和联合留出
 得分仍强烈依赖网格。未经实测。
+
+### Modal coupling with lossless springs / 无损弹簧与模态耦合
+
+```sh
+python -c 'from benchmarks.drive_clock import model; import json; c=model([1200.]); c["springs"]=[dict(dofs=[i for i in c["structure"]["fixed"] if i%3==2],stiffness_N_m=1e7)]; print(json.dumps(dict(c,audit_modes=4)))' | os-physics - --fields samples/0/audit
+```
+
+With springs, audit_modes includes released DOFs. Let Φ be mass-normalized
+undamped modes of the solid plus springs. Extend prescribed motions to h
+by static equilibrium including the anchor loads. Let K denote only the
+solid stiffness. Projecting on free components gives
+
+    C = b Φᵀ K Φ
+    [diag(ωⱼ² − ω²) + iω C] q = Φᵀ (ω² M − iω b K) h.
+
+The dense coupled modal_damping_per_s replaces damping_ratio for springs.
+Keep the count small to limit matrix storage and solve cost. For either
+support type, exposure adds signed modal_minus_direct_rad per window.
+The synthetic n=1 cantilever with nine 10 MN/m z springs at 1200 Hz gives
+first-window differences of −436, −440, −3.48 and +0.425 nrad with 1,
+2, 4 and 8 modes. Modal errors need not decrease monotonically. This is
+a same-mesh test with fixed nodal supports, without experimental data.
+
+有弹簧时 audit_modes 含释放的自由分量。用实体加弹簧求质量归一化无阻尼
+模态 Φ，静力延拓 h 包含外端载荷，K 仅为实体刚度。按上式解耦合方程，
+稠密阻尼矩阵 modal_damping_per_s 取代 damping_ratio。注意阶数带来的存储
+和求解代价。两类支承均可加 exposure，逐窗输出模态减直接解的有符号角差。
+合成 n=1 悬臂九根 z 向弹簧各 10 MN/m，1200 Hz 保留 1、2、4、8 阶第一窗
+角差依次 −436、−440、−3.48、+0.425 nrad，未必单调。仅同网格对照，无实测。
