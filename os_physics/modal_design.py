@@ -136,9 +136,8 @@ def _sampling_grid(windows, samples):
     return t[used], matrix
 
 
-def _sampled_history(hz, windows, damping, samples, cutoff=None, skew=0., ppm=0., grid=None):
-    """Mean of the interpolated point samples on each exact exposure."""
-    t, matrix = grid if grid is not None else _sampling_grid(windows, samples)
+def _point_history(hz, damping, t, cutoff, skew, ppm):
+    """Response at actual sampling instants before interpolation."""
     actual = t*(1.+ppm*1.e-6)+skew
     if actual[0] < 0 or not np.isfinite(actual).all() or np.any(np.diff(actual) <= 0):
         raise ValueError("sample_skew_s and sample_drift_ppm must preserve increasing nonnegative times")
@@ -148,9 +147,30 @@ def _sampled_history(hz, windows, damping, samples, cutoff=None, skew=0., ppm=0.
     if cutoff is not None:
         rate = 2*np.pi*cutoff
         values = (rate*values + pole*np.exp(-rate*actual[:, None]))/(rate+pole)
-    integral = matrix @ values
-    velocity = integral.imag/beta
-    return np.stack((integral.real+damping*velocity, velocity), axis=-1)
+    velocity = values.imag/beta
+    return np.stack((values.real+damping*velocity, velocity), axis=-1)
+
+
+def _sample_moments(hz, scale, damping, grid, cutoff, skew, ppm, shared, local):
+    """Exact sign expansion for a common and an independent two-point clock."""
+    t, weights = grid
+
+    def evaluate(offset):
+        values = _point_history(hz*scale, damping, t, cutoff, skew+offset, ppm)
+        values[:, :, 1] /= scale
+        return values
+    residuals = None
+    if shared or local:
+        pp, pm = evaluate(shared+local), evaluate(shared-local)
+        mp, mm = evaluate(-shared+local), evaluate(-shared-local)
+        values = .25*((pp+pm)+(mp+mm))
+        residuals = (.25*((pp+pm)-(mp+mm)) if shared else None,
+                     .25*((pp-pm)+(mp-mm)) if local else None,
+                     .25*((pp-pm)-(mp-mm)) if local and shared else None)
+    else:
+        values = evaluate(0.)
+    means = (weights @ values.reshape(len(t), -1)).reshape(weights.shape[0], len(hz), 2)
+    return means, residuals
 
 
 def _sample_parameters(params, channels, key):
@@ -171,7 +191,8 @@ def _changes(cases, ringdown, hz, time, temporal, baseline, channels):
     changes = {}
     for label, params in cases.items():
         _label(label)
-        optional = {"sample_times_s", "lowpass_Hz", "sample_skew_s", "sample_drift_ppm", "sample_std_m"}
+        optional = {"sample_times_s", "lowpass_Hz", "sample_skew_s", "sample_drift_ppm",
+                    "sample_std_m", "shared_jitter_s", "channel_jitter_s"}
         if not isinstance(params, dict) or set(params)-optional != {"frequency_scale", "damping_ratio"}:
             raise ValueError("parameter_cases need frequency_scale and damping_ratio")
         offsets = _sample_parameters(params, channels, "sample_skew_s")
@@ -179,6 +200,12 @@ def _changes(cases, ringdown, hz, time, temporal, baseline, channels):
         sigma = _sample_parameters(params, channels, "sample_std_m")
         if min(sigma) < 0:
             raise ValueError("sample_std_m must be nonnegative")
+        local = _sample_parameters(params, channels, "channel_jitter_s")
+        shared = params.get("shared_jitter_s", 0.)
+        if min(local) < 0 or ("shared_jitter_s" in params and (
+                "sample_times_s" not in params or type(shared) not in (float, int)
+                or not 0 <= shared < np.inf)):
+            raise ValueError("use nonnegative shared_jitter_s and channel_jitter_s with sample_times_s")
         grid = None
         if "sample_times_s" in params:
             grid = _sampling_grid(ringdown["windows_s"], params["sample_times_s"])
@@ -193,25 +220,57 @@ def _changes(cases, ringdown, hz, time, temporal, baseline, channels):
         # Preserve physical initial velocities, using nominal v/omega coordinates.
         changed[:, :, 1] /= scale
         delta = changed-time
-        by_offset = {}
-        for skew, ppm in set(zip(offsets, drift)):
+        by_offset, residuals = {}, {}
+        clocks = list(zip(offsets, drift, local))
+        for skew, ppm, independent in set(clocks):
             weighted = delta
             if "sample_times_s" in params:
-                measured = _sampled_history(hz*scale, ringdown["windows_s"], params["damping_ratio"],
-                                            params["sample_times_s"], cutoff, skew, ppm, grid)
-                measured[:, :, 1] /= scale
+                if shared or independent:
+                    t = np.asarray(params["sample_times_s"], float)
+                    span = shared+independent
+                    if (t[0]*(1+ppm*1.e-6)+skew < span or
+                            np.min(np.diff(t))*(1+ppm*1.e-6) <= 2*span):
+                        raise ValueError("jitter needs time after release and separated samples")
+                measured, terms = _sample_moments(hz, scale, params["damping_ratio"], grid,
+                                                  cutoff, skew, ppm, shared, independent)
+                residuals[skew, ppm, independent] = terms
                 weighted = measured-time
             if temporal is not None:
                 raw = solve_triangular(temporal, weighted.reshape(len(time), -1), lower=True)
                 weighted = raw.reshape(delta.shape)
             if baseline is not None:
                 weighted = _remove_baseline(weighted, baseline[0])
-            by_offset[skew, ppm] = weighted
+            by_offset[skew, ppm, independent] = weighted
         adc = None
-        if "sample_std_m" in params:
-            adc = sigma, grid[1]
-        changes[label] = delta, [by_offset[key] for key in zip(offsets, drift)], adc
+        if "sample_std_m" in params or shared or any(local):
+            adc = sigma, grid[1], [residuals[key] for key in clocks]
+        changes[label] = delta, [by_offset[key] for key in clocks], adc
     return changes
+
+
+def _jitter_gram(ids, sensitivity, weights, residuals, projection, target, other, ratio):
+    """Sum squared response matrices after combining the shared sign across sensors."""
+    count = 2*len(projection)
+    gram = np.zeros((count, count))
+    common = np.zeros((weights.shape[1], sensitivity.shape[-1], count))
+    order = np.r_[target, other]
+    for j, i in enumerate(ids):
+        if residuals[i] is None:
+            continue
+        jac = weights.T @ sensitivity[:, j]
+        for k, term in enumerate(residuals[i]):
+            if term is None:
+                continue
+            response = term[:, order]*projection[order, i, None]
+            response[:, len(target):] *= ratio
+            effect = jac[:, :, None]*response.reshape(len(jac), 1, count)
+            if k == 0:
+                common += effect
+            else:
+                flat = effect.reshape(-1, count)
+                gram += flat.T @ flat
+    flat = common.reshape(-1, count)
+    return gram + flat.T @ flat
 
 
 def _bias(changes, channels, time, projection, ids, lower, estimator, target, other, leakage,
@@ -244,7 +303,7 @@ def _bias(changes, channels, time, projection, ids, lower, estimator, target, ot
                 if temporal is not None:
                     jac = solve_triangular(temporal.T, jac.reshape(len(time), -1)).reshape(jac.shape)
                 sensitivity = np.linalg.solve(lower.T, jac)
-            sigma, weights = adc
+            sigma, weights, residuals = adc
             variance = 0.
             for j, i in enumerate(ids):
                 if sigma[i]:
@@ -254,7 +313,13 @@ def _bias(changes, channels, time, projection, ids, lower, estimator, target, ot
             # The same physical change affects omitted modes too.
             shifted = leakage + estimator @ change[:, :, other].reshape(estimator.shape[1], -1)
             joint = np.column_stack((bias, ratio*shifted))
-            result[label]["joint_gain"] = float(np.linalg.norm(joint, ord=2))
+            gain = float(np.linalg.norm(joint, ord=2))
+            if adc is not None and any(r is not None for r in residuals):
+                gram = _jitter_gram(ids, sensitivity, weights, residuals, projection, target, other, ratio)
+                result[label]["mean_joint_gain"] = gain
+                result[label]["jitter_gain"] = float(np.sqrt(np.linalg.eigvalsh(gram)[-1]))
+                gain = float(np.sqrt(np.linalg.eigvalsh(joint.T @ joint + gram)[-1]))
+            result[label]["joint_gain"] = gain
     return result
 
 
@@ -381,6 +446,9 @@ def solve(*, model, channels, layouts, target, cluster_Hz, rank_rtol, tolerance_
     elif redundancy is not None and redundancy.get("max_joint_gain") is not None:
         raise ValueError("max_joint_gain requires omitted_ratio")
     changes = _changes(parameter_cases, ringdown, hz, time, temporal, baseline, channels)
+    if omitted_ratio is None and any("shared_jitter_s" in p or "channel_jitter_s" in p
+                                     for p in (parameter_cases or {}).values()):
+        raise ValueError("jitter needs omitted_ratio for joint RMS gain")
     budget = state_budget_m_sqrt_kg
     if budget is not None:
         if omitted_ratio is None or type(budget) not in (float, int) or not 0 <= budget < np.inf:

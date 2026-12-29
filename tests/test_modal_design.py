@@ -289,7 +289,7 @@ class ModalDesign(unittest.TestCase):
 
     def test_filter_release_against_augmented_exponential(self):
         from scipy.linalg import expm
-        from os_physics.modal_design import _sampled_history
+        from os_physics.modal_design import _sampling_grid, _sample_moments
         grid = np.array([0., .001, .004, .007, .013])
         windows = [[0., .004], [.004, .013]]
         for cutoff in (.001, 10., 2000.):
@@ -303,7 +303,8 @@ class ModalDesign(unittest.TestCase):
                 v = values[i:i+3]
                 dt = np.diff(grid[i:i+3])
                 expected.append(dt @ (v[1:]+v[:-1])/(2*dt.sum()))
-            out = _sampled_history(np.array([w/(2*np.pi)]), windows, .03, grid, cutoff)
+            out, _ = _sample_moments(np.array([w/(2*np.pi)]), 1., .03, _sampling_grid(windows, grid),
+                                     cutoff, 0., 0., 0., 0.)
             np.testing.assert_allclose(out[:, 0], expected, atol=2.e-13)
 
     def test_lowpass_grid_required(self):
@@ -404,3 +405,59 @@ class ModalDesign(unittest.TestCase):
             self.assertAlmostEqual(best["worst_rms_m_sqrt_kg"], max(
                 row["worst_rms_m_sqrt_kg"] for row in [best["intact"], *best["lost"].values()]),
                 delta=1.e-18)
+
+    def test_two_point_jitter_by_direct_enumeration(self):
+        from itertools import product
+        from scipy.linalg import expm
+        t = np.array([.005, .017, .029, .041])
+        windows = np.column_stack((t[:-1], t[1:]))
+        settings = dict(frequency_scale=1., damping_ratio=.02, sample_times_s=t.tolist(),
+                        lowpass_Hz=17., shared_jitter_s=.001, channel_jitter_s={"xz": .002})
+        data = dict(self.data, layouts=dict(all=["x", "y", "xz"]), omitted_ratio=.4,
+                    parameter_cases=dict(trial=settings),
+                    ringdown=dict(windows_s=windows.tolist(), damping_ratio=.02))
+        row = run(data, "modal_design")["layouts"]["all"]["parameter_bias"]["trial"]
+        # Explicit shear x,y and axial z coordinate basis. The mass scaling
+        # cancels between the synthesized projection and the fitted design.
+        shear = np.sqrt(4000)
+        axial = np.sqrt(12000)
+        directions = np.array([[1, 0, 0], [0, 1, 0], [1/np.sqrt(2), 0, 1/np.sqrt(2)]])
+        matrix = shear*np.array([[0., 1.], [-1., -.04]])
+        mean = np.array([np.linalg.solve(matrix, expm(matrix*b)-expm(matrix*a))[0]/(b-a)
+                         for a, b in windows])
+        estimator = np.linalg.pinv(np.kron(mean, directions[:, :2]))
+        estimator = estimator[[0, 2, 1, 3]]
+        rate = 2*np.pi*17
+        init = np.array([[1., 0.], [0., 1.], [1., 0.]])
+
+        def filtered(w, instant):
+            mat = np.array([[0., w, 0.], [-w, -.04*w, 0.], [rate, 0., -rate]])
+            return expm(mat*instant)[2] @ init
+
+        records = []
+        for time in t:
+            rows = []
+            for shared, local in product((-.001, .001), (-.002, .002)):
+                signals = []
+                for i, direction in enumerate(directions):
+                    instant = time+shared+(local if i == 2 else 0.)
+                    signals.append(np.concatenate([c*filtered(w, instant) for c, w in
+                                                   zip(direction, (shear, shear, axial))]))
+                rows.append(signals)
+            records.append(rows)
+        errors = []
+        for indices in product(range(4), repeat=len(t)):
+            samples = np.array([records[i][j] for i, j in enumerate(indices)])
+            exposures = .5*(samples[1:]+samples[:-1])
+            error = estimator @ exposures.reshape(-1, 6)-np.eye(4, 6)
+            error[:, 4:] *= .4
+            errors.append(error)
+        average = np.mean(errors, axis=0)
+        self.assertAlmostEqual(row["mean_joint_gain"], np.linalg.norm(average, 2))
+        for label, matrices in (("joint_gain", errors), ("jitter_gain", errors-average)):
+            gain = np.linalg.norm(np.vstack(matrices), 2)/np.sqrt(len(errors))
+            self.assertAlmostEqual(row[label], gain)
+        for bad in (-.1, .005, .01):
+            settings["shared_jitter_s"] = bad
+            with self.assertRaisesRegex(ValueError, "jitter"):
+                run(data, "modal_design")
