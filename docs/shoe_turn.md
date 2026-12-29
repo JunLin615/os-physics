@@ -300,3 +300,56 @@ These are nine schedules per branch, without an enclosure between samples.
 末温最大绝对差约 0.079079 K，脱开支均保持 300 K。上支超温在首次换浴前
 结束，所采插值超温总时长仍在 0.9540584–0.9540607 毫秒内。
 每支仅取九种排程，未包围其间连续取值。
+
+### Crossing during a pulse train / 重复换浴与阈值穿越
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.shoe_schedule --cycles 3
+python -m benchmarks.shoe_schedule --cycles 3 --method Radau
+```
+
+Use three 320 K pulses in a 290 K bath. Set nominal hold h to 0.96 ms,
+close to the first downward crossing on the synthetic upper branch.
+Pulse i starts at (2i+1)h + d − w/2 and ends at (2i+2)h + d + w/2,
+counting from zero. Cross centre delay d = 0, ±20 µs with full width
+change w = 0, ±40 µs. Repeat the same pair on every cycle. Override
+the magnitudes with `--delay-s` and `--width-change-s`. All runs end at
+7h and carry the state and heat across switches. Compare the signed
+interaction F(d,w) − F(d,0) − F(0,w) + F(0,0) at this final time.
+For temperature take the maximum absolute nodal contrast afterwards.
+
+With DOP853 the nominal upper branch reaches nodal maxima 319.997779,
+320.004801 and 319.649333 K at the first three boundaries after start.
+The time with any node above 320 K totals about 1.624224 ms. Delaying
+all pulses by 20 µs or shortening them by 40 µs separately gives about
+0.9540605 ms. Together they also give 0.9540605 ms, with a positive
+interaction of 0.670164 ms. The largest final temperature changes
+from nominal over nine schedules are about 0.043078 K (upper) and
+0.006542 K (lower). The detached branch stays at 300 K.
+
+在 290 K 冷浴中重复三次 320 K 暖浴，标称保持时间 h 为 0.96 毫秒，
+接近合成上支首次向下穿越。第 i 次暖浴从 (2i+1)h + d − w/2
+至 (2i+2)h + d + w/2，i 从零开始。共同中心延迟 d 取 0、±20 微秒，
+全宽变化 w 取 0、±40 微秒，各周期重复同一对偏差。可用
+`--delay-s`、`--width-change-s` 指定幅值。跨换浴延续状态和热量，
+统一在 7h 取交互项 F(d,w) − F(d,0) − F(0,w) + F(0,0)，
+温差先逐节点计算交互项再取绝对值最大值。
+
+DOP853 标称上支前三段末的节点最高温为 319.997779、320.004801、
+319.649333 K。至少一个节点超过 320 K 的总时长约 1.624224 毫秒。
+共同延后 20 微秒、单独缩短 40 微秒或两者同时发生，均约 0.9540605
+毫秒，交互项为正，约 0.670164 毫秒。九组排程相对标称的节点末温
+最大变化约为上支 0.043078 K、下支 0.006542 K，脱开支保持 300 K。
+
+Across the 27 cases, any two endpoints of the corresponding DOP853
+and Radau duration intervals differ by less than 0.346 ns (relative
+tolerance 1e−9, maximum step 120 µs). These are samples on the same
+eight nodes with half-consistent capacity. Duration bounds cover the
+dense interpolants under the coefficient guard. They exclude solver
+and spatial errors. Initial root reachability remains open.
+
+27 组对应排程中，两种积分器超温时长区间任意两个端点之差均小于
+0.346 纳秒（相对容差 1e−9、步长上限 120 微秒）。只采样相同八节点、
+半一致热容模型。时长区间仅覆盖系数余量假设下的稠密插值，未计入
+积分误差及空间误差。初态可达性未决。
