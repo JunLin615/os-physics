@@ -256,3 +256,41 @@ across the patch.
 原坐标及面积，用于核对点压强和逐点散热。固定 625 N 和面平均 305 K 时，
 反转 10 K 温度梯度使一秒取热由 2.0833 J 降至 0.4167 J。此例温度均给定，
 另有自由端均压对照。限线性热网，正反馈下可能不收敛或落入不同分支。
+
+### Free cooling / 自由冷却
+
+```sh
+python benchmarks/free_shoe.py
+python benchmarks/free_shoe.py --emit | os-physics - --fields fields/intervals/0/stop_feedback/heat_J
+```
+
+Synthetic bench block, 20 × 10 × 10 mm. All temperatures start at
+310 K and evolve freely for 1 s. The x+ shoe sees a 300 K bath. A single
+element across y with prescribed end travel makes the P1 displacement
+exactly 10 μm times Y = y/(10 mm). Hence h = 20000 max(Y−0.37,0)
+W/(m² K). On the same tetrahedra an independent affine assembly clips
+the contact integral at Y = 0.37, integrates each triangle by Gaussian
+slices and computes extracted heat from lumped storage. The matrix
+exponential removes time error on this mesh. The implicit reference
+minus exponential isolates time error. Solver minus implicit isolates
+contact quadrature up to roundoff. The uniform comparison preserves
+0.3969 W/K total conductance.
+
+At four x layers and eight steps the time error is −40.32 mJ. Depth 1
+quadrature adds +11.82 mJ, depth 3 adds −0.102 mJ. The corresponding
+maximum nodal differences from the implicit reference are 63.43 and
+0.554 mK. Exact-time heat at 8, 16 and 32 layers is 1.8564, 1.7625 and
+1.7277 J. At 32 layers smearing the conductance adds 0.2491 J. These
+are mesh differences with coarse lateral resolution. Prescribed travel
+does not exercise nonlinear feedback stability.
+
+合成试块在台架系下为 20 × 10 × 10 mm，初温 310 K，所有温度节点自由演化
+1 s。x 正面接 300 K 热浴。y 向一层，两端指定位移使一阶位移为
+10 μm × Y，Y 为 y 除以 10 mm。换热系数为 20000 max(Y−0.37,0)
+W/(m² K)。同一剖分上独立组装仿射基函数，在接触线切开三角面后分条高斯积分，
+由集中热容储能求取热量。隐式解减矩阵指数解估计时间误差，程序解减独立隐式解
+估计接触积分误差。四层八步时两项分别为 −40.32 和 +11.82 mJ（细分一级），
+细分三级后后者为 −0.102 mJ，最大节点温差由 63.43 降至 0.554 mK。
+厚向 8、16、32 层消除时间误差后为 1.8564、1.7625、1.7277 J。
+32 层时保持总热导 0.3969 W/K 而均摊会多算 0.2491 J。横向仍粗，
+这些差值不能界定连续体误差，指定位移也不能验证非线性反馈稳定性。
