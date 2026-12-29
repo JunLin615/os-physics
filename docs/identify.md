@@ -1522,3 +1522,38 @@ N/K 尺度。相同传感器温度下独立取得零载示值和加载示值。�
 偏差，但共同误差抵消减少，预测误差标准差略升。测试用独立线性广义最小
 二乘复核训练及留出协方差。均为合成输入，假定传感器温度精确、漂移在
 标定范围以外仍为线性。
+
+### Range effects · 量程影响
+
+```sh
+for flags in "--linear --repeat" "--linear" "--repeat" ""; do
+    python benchmarks/cell_linearity.py $flags | os-physics --analysis identify - --fields holdout/0/error,holdout/1/error
+done
+```
+
+The synthetic cell adds 3×10⁻⁶ F² N for F in N over ±3000 N. Compare
+ignoring this term (`--linear`) with including the known coefficient.
+A common probe error of 0.5 K and a 0.3 K component shared with the
+material calibration enter both loaded and unloaded readings. Freeze
+loadings at nominal 0.4 N/K drift. The cold holdout uses an 81 K coupon
+and 82 K sensor, alongside the previous hot holdout. Values are predicted
+minus synthetic indication, in N.
+
+| Model / 模型 | Zero checks / 调零 | Hot / 热 | Cold / 冷 | Worst absolute / 最大绝对值 |
+|---|---|---:|---:|---:|
+| Linear / 线性 | 95 K twice | +1.684 | −6.868 | 6.868 |
+| Linear / 线性 | 90, 100 K | −12.379 | −1.980 | 12.379 |
+| Quadratic / 二次 | 95 K twice | −11.513 | +6.995 | 11.513 |
+| Quadratic / 二次 | 90, 100 K | +1.106 | +2.617 | 2.617 |
+
+Minimizing the largest observed absolute discrepancy selects repeated
+checks under the linear model and two temperatures under the quadratic
+model. Even the signs reverse. These two synthetic cases do not establish
+a general ranking. Compare prediction_std before judging significance.
+
+合成传感器在 ±3000 N 量程内叠加上述二次项。--linear 忽略该项。
+共同测温误差 0.5 K，另有与材料校准共用的 0.3 K 分量，均影响加载及
+零载读数。按标称漂移 0.4 N/K 固定误差系数。热端沿用上例，冷端试件
+81 K、传感器 82 K。表为预测减合成示值，单位 N。若按两次留出偏差
+最大绝对值最小选型，线性模型偏向重复调零，二次模型偏向两温调零，
+冷热偏差符号也翻转。仅为两例合成结果，应结合 prediction_std 判断。
