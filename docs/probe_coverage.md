@@ -471,3 +471,21 @@ tails and schedules without contrasts.
 平方项的权重。第二期标准差加倍，权重为 1 和 4，标称 95% 的整组无条件
 通过率降至 72.024342%。不以训练通过为条件，也不合并候选。正项级数用
 剩余质量包围截断误差，未计浮点误差。达到项数上限可能未解，逐点校零无检验信息。
+
+## Joint coverage with delayed candidates / 错位候选整组覆盖
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.probe_union`.
+Supply `event_coverage` the expected difference including actual zero shifts
+in K on the acquisition clock and the correct Gaussian covariance in K².
+The noiseless joint score gives each noncentral chi-square parameter.
+Use the same noise draws across all candidates to estimate their union.
+The exact binomial interval covers simulation uncertainty only.
+Multiple hits count candidate entries, including any duplicates.
+Unsupported timings are excluded and an empty supported set returns null.
+The calculation stores all simulated runs and predictions in memory.
+
+固定合成真值和正确高斯协方差，无噪声联合分数给出非中心卡方参数。
+60 ms 延迟方案通过概率 71.46%。种子 22 的两万次共用记录中，
+19500 次至少一个整组候选通过，18863 次通过多项（含重复项）。
+区间只表征模拟误差。超界不参加并集，全部超界返回空值。
+这里不以训练通过为条件，逐点校零即使全部通过也没有辨识力。
