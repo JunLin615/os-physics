@@ -1,0 +1,122 @@
+"""Compare observed real mode shapes with a frame or solid model on named channels."""
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+
+from . import solve
+
+
+def _label(value):
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("provide nonempty source, frame, mode and channel names")
+    return value
+
+
+def _vector(value, size, name):
+    a = np.asarray(value, float)
+    if a.shape != (size,) or not np.isfinite(a).all():
+        raise ValueError(f"{name} requires {size} finite components")
+    return a
+
+
+def _project(model, channels, modes, tolerance):
+    if not isinstance(channels, dict) or len(channels) < 2:
+        raise ValueError("need at least two named channels")
+    nodes = np.asarray(model["nodes_m"], float)
+    n, dim = nodes.shape
+    projection = np.zeros((len(channels), n, dim))
+    offsets = {}
+    for i, (name, item) in enumerate(channels.items()):
+        _label(name)
+        j = item["node"]
+        if type(j) is not int or not 0 <= j < n:
+            raise ValueError(f"{name} requires a valid node index")
+        point = _vector(item["point_m"], dim, name)
+        offsets[name] = float(np.linalg.norm(nodes[j] - point))
+        if offsets[name] > tolerance:
+            raise ValueError(f"{name} sensor position differs from model node")
+        direction = _vector(item["direction"], dim, name)
+        if abs(np.linalg.norm(direction) - 1) > 1e-10:
+            raise ValueError(f"{name} needs a unit direction")
+        projection[i, j] = direction
+    if np.linalg.matrix_rank(projection.reshape(len(channels), -1)) < 2:
+        raise ValueError("need two independent translational channels")
+    # Frame's third component is angular, so use only the coordinate dimensions.
+    return np.einsum("mnd,cnd->mc", modes[:, :, :dim], projection), offsets
+
+
+def correlate(model, channels, observations, source, frame, min_mac,
+              tolerance_m, model_error_Hz, cluster_Hz):
+    """Report candidates without forcing assignments across ambiguous modes."""
+    if model["kind"] not in ("frame", "solid_modes"):
+        raise ValueError("use frame or solid_modes")
+    predicted_source = _label(model["metadata"]["source"])
+    if _label(frame) != model.get("frame", model["metadata"].get("frame")):
+        raise ValueError("transform observations into the model frame first")
+    _label(source)
+    limits = _vector([min_mac, tolerance_m, model_error_Hz, cluster_Hz], 4, "limits")
+    if limits.min() < 0 or min_mac > 1:
+        raise ValueError("use nonnegative limits and MAC in [0,1]")
+    if not isinstance(observations, dict) or not observations:
+        raise ValueError("provide named observations")
+    r = solve(model)
+    freq = np.asarray(r["frequency_Hz"])
+    if not freq.size:
+        raise ValueError("request at least one predicted mode")
+    projected, offsets = _project(model, channels, np.asarray(r["mode_shapes"]), tolerance_m)
+    norms = np.linalg.norm(projected, axis=1)
+    visible = norms > 0
+    projected[visible] /= norms[visible, None]
+    rows = {}
+    for name, obs in observations.items():
+        _label(name)
+        if obs["shape"].keys() != channels.keys():
+            raise ValueError(f"{name} requires exactly the mapped channels")
+        y = _vector([obs["shape"][key] for key in channels], len(channels), name)
+        scale = np.max(abs(y))
+        if not scale:
+            raise ValueError(f"{name} has a zero observed shape")
+        y /= scale
+        f, width = _vector([obs["frequency_Hz"], obs["uncertainty_Hz"]], 2, name)
+        if f <= 0 or width < 0:
+            raise ValueError(f"{name} needs positive frequency and nonnegative uncertainty")
+        delta = freq - f
+        mac = np.clip((projected @ y)**2 / (y @ y), 0, 1)
+        eligible = visible & (mac >= min_mac) & (abs(delta) <= width + model_error_Hz)
+        candidates = np.flatnonzero(eligible).tolist()
+        rows[name] = dict(frequency_Hz=float(f), uncertainty_Hz=float(width),
+                          error_Hz=delta.tolist(), within_uncertainty=(abs(delta) <= width).tolist(),
+                          mac=[float(v) if ok else None for v, ok in zip(mac, visible)],
+                          candidates=candidates)
+    for row in rows.values():
+        choices = row["candidates"]
+        status = "ambiguous" if choices else "unmatched"
+        if len(choices) == 1:
+            j = choices[0]
+            shared = any(j in other["candidates"] for other in rows.values() if other is not row)
+            clustered = np.count_nonzero(abs(freq - freq[j]) <= cluster_Hz) > 1
+            if not shared and not clustered:
+                status = "unique_candidate"
+        row["status"] = status
+    return dict(frame=frame, source=source, model_source=predicted_source,
+                channels=channels, offset_m=offsets, predicted_Hz=freq.tolist(),
+                min_mac=min_mac, tolerance_m=tolerance_m, model_error_Hz=model_error_Hz,
+                cluster_Hz=cluster_Hz, observations=rows)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("study", type=Path)
+    args = parser.parse_args()
+    try:
+        data = json.loads(args.study.read_text(encoding="utf8"))
+        print(json.dumps(correlate(**data), allow_nan=False))
+    except (ValueError, TypeError, KeyError, IndexError, ArithmeticError,
+            RuntimeError, OSError, AttributeError) as exc:
+        parser.error(str(exc))
+
+
+if __name__ == "__main__":
+    main()

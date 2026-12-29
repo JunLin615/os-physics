@@ -1,0 +1,63 @@
+# Modal correlation / 模态相关性
+
+```sh
+python -m os_physics.correlate studies/correlation.json
+python -m unittest discover -s tests -p test_correlate.py
+```
+
+```python
+import json
+from os_physics.correlate import correlate
+with open("studies/correlation.json") as f:
+    report = correlate(**json.load(f))
+print(report["observations"]["second"])
+```
+
+The [study](../studies/correlation.json) compares a synthetic two-element
+cantilever with rounded synthetic mode ratios and illustrative frequency
+intervals. The second shape gives MAC ≈ 0.99994, yet the predicted frequency
+is 0.438 Hz above the observation, outside its ±0.05 Hz interval. It remains
+a candidate under the separate 0.5 Hz model allowance. No experimental data
+or acceptance criteria are implied.
+
+* Supply a runnable [frame](frame.md) or [solid_modes](solid_modes.md)
+  model with `metadata.source` and sufficient modes. Give its right-handed
+  frame name in `metadata.frame` for planar frames or `frame` for solids.
+  The outer `source` labels observation provenance. Keep the model, channel
+  map and observation source together with results.
+* Each channel maps a zero-based node to a sensor position `point_m` and a
+  signed unit `direction` in the common frame. Use xy for frames, xyz for
+  solids. `tolerance_m` bounds node distance. There is no spatial interpolation.
+  Use at least two independent channels. Project translations only, excluding
+  frame rotations. Supply real mode amplitudes in consistent units and
+  channel gains. Every observed shape names exactly those channels.
+* With observed vector a and predicted vector b, MAC = (a·b)²/((a·a)(b·b)).
+  It is unchanged by overall sign or scale. A zero projected prediction
+  gets null. Each array follows `predicted_Hz` order. `error_Hz` is predicted
+  minus observed. `within_uncertainty` compares the absolute error with
+  `uncertainty_Hz`, a supplied interval half-width without a probability model.
+* Zero-based candidates meet `min_mac` and the sum of observation half-width
+  and `model_error_Hz`. Only one unshared candidate with no other predicted
+  frequency within `cluster_Hz` receives `unique_candidate`. Multiple, shared
+  or clustered candidates remain ambiguous. No candidates means unmatched.
+  All limits are study inputs. Include full repeated eigenspaces, because
+  their individual shapes depend on the solver basis. This pairwise screen
+  cannot identify omitted modes or establish a subspace match. Check
+  sensor placement, nodal lines, modal truncation and mesh sensitivity.
+
+示例对比合成悬臂梁的有限元振型和取整后的合成参考振型。二阶 MAC 约 0.99994，
+频率偏差 +0.438 Hz 超出观测区间 ±0.05 Hz，在另设的 0.5 Hz 模型容差下仍是候选。
+示例未用实测资料，限值由使用者按研究目的给定。
+
+内层模型需指定 `metadata.source`，外层 `source` 标注观测来源。平面模型使用
+`metadata.frame`，实体使用 `frame`，须与观测坐标系一致。各通道指定从零开始的
+节点编号、传感器位置（米）和有符号单位方向，按距离容差核对。平面取 xy，实体取
+xyz，仅投影平移，不插值。至少需要两个独立通道，观测振型逐一按通道名填写，
+采用一致单位和增益的实数幅值。
+
+MAC 不受振型整体符号或尺度影响，预测投影为零时返回空值。频差为预测减观测，
+`within_uncertainty` 单独核对观测区间半宽，不假定概率分布。候选还需满足 MAC
+下限和观测半宽加模型容差的频差限制。索引从零开始。多个候选、共用候选或
+`cluster_Hz` 内的密集模态标为歧义，无候选则未匹配。重根振型取决于求解基底，
+应保留完整重根空间。逐对筛选无法核实子空间匹配。请检查测点位置、节线、
+截断与网格敏感性。
