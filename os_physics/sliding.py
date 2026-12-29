@@ -260,6 +260,34 @@ def _moving_balance(network, times, loads, history):
     return result
 
 
+def _energy(result, times, network):
+    """Close the external energy balance without counting friction heat twice."""
+    from math import fsum
+
+    baseline = fsum(network["power_W"])
+    previous = result.get("initial_normal_stored_J", 0.)
+    rows = []
+    for dt, step, thermal in zip(np.diff(times), result["history"], result["thermal"]["intervals"]):
+        mechanical = step.get("total_stored_J", step["stored_J"])
+        work = fsum(step["work_a_J"] + step["work_b_J"] + step.get("normal_work_J", []))
+        external = float(dt)*baseline
+        deposited = thermal["input_J"]-external
+        change = mechanical-previous
+        imbalance = fsum((work, external, -change, -thermal["stored_J"],
+                          -thermal["environment_J"], -thermal["sink_J"]))
+        rows.append(dict(work_J=work, external_heat_J=external,
+                         mechanical_change_J=change, thermal_change_J=thermal["stored_J"],
+                         environment_J=thermal["environment_J"], sink_J=thermal["sink_J"],
+                         dissipation_J=step["dissipated_J"], deposited_J=deposited,
+                         conversion_error_J=step["dissipated_J"]-deposited,
+                         imbalance_J=imbalance))
+        previous = mechanical
+    peak = max(range(len(rows)), key=lambda i: abs(rows[i]["imbalance_J"]))
+    return dict(intervals=rows, total={key: fsum(row[key] for row in rows) for key in rows[0]},
+                peak_interval=peak, peak_abs_imbalance_J=abs(rows[peak]["imbalance_J"]),
+                includes_normal_work="initial_normal_stored_J" in result)
+
+
 def solve(frame, source, times_s, a_m, b_m, stiffness_N_m, normal_N=None, friction=None, heat_to_a=None, network=None,
           drive_N_m=None, contact_W_K=None, closure_m=None, normal_stiffness_N_m=None,
           shear_per_closure=None):
@@ -439,4 +467,5 @@ def solve(frame, source, times_s, a_m, b_m, stiffness_N_m, normal_N=None, fricti
         else:
             result["thermal"] = _moving_balance(network, t, loads, history)
         result["thermal"]["origin_s"] = float(t[0])
+        result["energy"] = _energy(result, t, network)
     return result
