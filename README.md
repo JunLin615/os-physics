@@ -123,3 +123,5 @@ os-physics examples/shutter_random.json --fields linear_covariance_rad2
 | Geometry / 几何 | [Annular spacers · 环形隔圈](docs/mesh.md#annular-spacers--环形隔圈) · [Local fixture windows · 局部夹持](docs/parts.md#rectangular-face-anchors--局部矩形锚点) |
 | Thermal paths / 热路径 | [Thermal straps · 导热带](docs/assembly.md#thermal-straps--导热带) · [Cooling passages · 冷却流道](docs/exchanger.md) |
 | Verification / 验证 | [Public convection problem · 对流公开参照](docs/convection_reference.md) · [Installed API, CLI and replay · 安装版复算](docs/reproduce.md) |
+
+[Transmitted path through a heated plate · 受热平板透射光程](docs/transmission.md)
