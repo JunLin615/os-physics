@@ -47,11 +47,11 @@ def _compare(data, fields):
         stored,current = read(data["fields"],key),read(fields,key)
         tolerance = spec["absolute"]
         if (not isinstance(spec["unit"], str) or not spec["unit"].strip()
-                or not all(type(v) in (int,float) and math.isfinite(v)
+                or not all(isinstance(v,(int,float)) and not isinstance(v,bool) and math.isfinite(v)
                            for v in (stored,current,tolerance)) or tolerance<0):
             raise ValueError(f"{key} requires finite scalar readings, units and absolute tolerance")
         rows[key] = dict(stored=stored, current=current, difference=current-stored,
-                         unit=spec["unit"], absolute=tolerance, within=abs(current-stored)<=tolerance)
+                         unit=spec["unit"], absolute=tolerance, within=bool(abs(current-stored)<=tolerance))
     if not rows:
         raise ValueError("specify at least one reading")
     return rows
