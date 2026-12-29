@@ -22,6 +22,10 @@ _DAMPING = {"mass_damping_per_s": "1/s", "stiffness_damping_s": "s"}
 
 def _bind(model, key):
     if model["kind"] in ("assembly", "transmission"):
+        reference = "reference_K" if model["kind"] == "assembly" else "case/thermal/reference_K"
+        if key == reference and _number(read(model, key)):
+            target = model if key == "reference_K" else model["case"]["thermal"]
+            return target, "reference_K", "K"
         prefix = "structure" if model["kind"] == "assembly" else "case"
         if (re.fullmatch(rf"{prefix}/strain_gauges/[^/]+/calibration/(zero_strain|drift_per_K)", key)
                 and _number(read(model, key))):
@@ -166,6 +170,9 @@ def _observe(model, result, path):
 
 def _unit(kind, path):
     if kind in ("assembly", "transmission"):
+        reference = "reference_K" if kind == "assembly" else "case/thermal/reference_K"
+        if path == "input/"+reference:
+            return "K"
         prefix = "structure/" if kind == "assembly" else ""
         gauge = re.fullmatch(rf"(?:snapshots/\d+/)?{prefix}strain_gauges/[^/]+/"
                              r"(strain|indicated_strain|elastic_strain|free_strain|stress_Pa)", path)

@@ -1351,3 +1351,43 @@ uncertainty of each slope is 0.1354 µstrain/K given independent
 温漂 −2 微应变/K。两种夹持方式各降温 10 K 留出。合成数据假定温度
 精确、约束理想、各读数独立标准差 1 微应变，两斜率标准差均为
 0.1354 微应变/K，未实测。
+
+### Uncertain stress-free temperature · 无应力参考温度的不确定度
+
+```sh
+python benchmarks/gauge_reference.py
+python benchmarks/gauge_reference.py --emit common | os-physics --analysis identify - --fields rank,std
+```
+
+Bind `reference_K` for assembly or `case/thermal/reference_K` for
+transmission as a positive temperature. Prefix either path with `input/`
+to include the corresponding thermometer observation once. This changes
+the common datum for structural expansion and any gauge drift. With
+transmission, that datum also defines the supplied index and optical path
+reference. Use only where those references coincide. Separately specified
+conductivity and capacity reference temperatures stay fixed. Respect the
+temperature domains of all laws throughout the fit.
+
+Each of four training runs has one unknown uniform bath temperature,
+shared by its fixed nodes and measured once. A fifth reading measures
+the reference at mounting. With independent repeatability of 0.02 K and
+a shared additive error of 0.2 K, the offset cancels in each training
+temperature difference. Measuring the reference with an independent
+probe of the same accuracy removes that cancellation. The local
+expansion uncertainty rises from 0.145 to 0.584 µstrain/K, while the
+locked cold prediction uncertainty from fitted parameters rises from
+2.36 to 11.28 µstrain. The cold baths are independently known exactly.
+These synthetic values assume stable offsets. The test also solves
+the nine-reading linearized covariance directly in µstrain and K.
+
+上述两种模型的参考温度按正数绑定。加 `input/` 前缀可输入安装时的独立
+测温记录一次。此值共同定义结构膨胀和应变片温漂的基准，透射模型还
+同时用作折射率和光程变化的基准，须确认实际基准一致。另给的导热率、
+热容参考温度仍固定。拟合全过程须满足所有材料和传感器的适用域。
+
+四个训练工况中，每个热浴共用一个未知温度且各测一次，另测一次安装
+参考温度。各次重复性 0.02 K，稳定共同偏差标准差 0.2 K。同一支温度计
+测量时共同偏差在温差中抵消，改用同精度独立参考温度计后，膨胀系数
+局部标准差从 0.145 增至 0.584 微应变/K，限长降温预测的参数标准差从
+2.36 增至 11.28 微应变。合成降温热浴假定精确，测试另用九个读数的
+线性化方程直接核对协方差，未实测。
