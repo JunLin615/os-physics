@@ -136,3 +136,52 @@ follow [base motion](solid_modes.md), [calibration](calibrate.md),
 分析入口沿用项目复算的方法表，和 --list 中的物理模型分开查询。
 每批指定一种分析，输入原始研究 JSON 对象，无需添加 kind。可用标准输入或
 多个路径，--fields 按斜线分隔路径取数。上例返回留出轴向误差和基座脉冲响应。
+
+## Discrete joint uncertainty / 离散联合不确定度
+
+```sh
+python benchmarks/support_ensemble.py --emit | os-physics --analysis ensemble - --fields columns,mean,std,mixture_rms_rad
+python benchmarks/support_ensemble.py --n 2
+```
+
+Call `os_physics.ensemble.solve(**study)` or use analysis ensemble in a project.
+Supply source (probability basis), model (one ordinary case), parameters and
+readings (objects mapping slash paths to SI unit strings in the input and
+output respectively). Units are labels supplied by the caller. Each samples
+entry gives a positive probability and a values object with an absolute
+numeric value for every parameter path. Probabilities must sum to one.
+A failed sample stops the analysis with its zero-based index. Keep the same
+physical meaning for each reading across draws.
+
+Columns list parameters then readings in declaration order. The samples
+matrix, mean, std and population covariance use this order. A covariance
+entry has the product of its two column units. These moments describe
+the specified finite population, with no independence assumption or
+linearization. For zero-mean random shutter and support_drive exposures,
+mixture_covariance_rad2 averages the conditional angular covariances and
+mixture_rms_rad takes the square root of its diagonal. This differs from
+averaging conditional RMS values. No additional measurement error is assumed.
+
+The synthetic [fixed patch](shutter.md#fixed-sensor-grid--固定采样阵列) example
+pairs 81 and 99 MN/m with edge delays of 120 and 80 µs respectively. An
+independent clock error of ±10 µs affects both a 90 µs and a nominally
+synchronous exposure offset. All four combinations have equal probability.
+At n=2 the conditional RMS values have means 0.70769 and 0.38327 µrad
+and standard deviations 0.05674 and 0.00490 µrad. Mixture RMS changes
+from 0.60106 and 0.22421 at n=1 to 0.70996 and 0.38330 µrad at n=2.
+The population excludes spatial error. No calibrated distribution is implied.
+
+用 ensemble 分析可复算离散联合分布。source 说明概率依据，model 是单个
+普通模型。parameters 和 readings 分别用输入、输出斜线路径映射到调用方
+提供的 SI 单位标签。samples 每行给正概率 probability 和包含全部参数
+绝对数值的 values。概率和为一，任一工况求解失败即报从零开始的序号。
+各工况应保持读数的物理含义一致。columns 先列参数再列读数，样本矩阵、
+均值、标准差和总体协方差均按此顺序，协方差单位是两列单位之积。
+无需独立性或线性化。零均值随机曝光另按概率平均条件角协方差，再由
+对角线开方得到混合均方根，不能直接平均各工况均方根。
+
+合成固定面片用 81、99 MN/m 分别配 120、80 µs 边缘时延，两窗名义
+错时为 90、0 µs，另加共同的 ±10 µs 独立时钟误差。四种组合等概率。
+n=2 条件均方根标准差分别为 0.05674、0.00490 µrad，混合均方根从
+n=1 的 0.60106、0.22421 变到 0.70996、0.38330 µrad。上述假设不含
+空间误差或额外测量噪声，未作实测标定。
