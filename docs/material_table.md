@@ -385,3 +385,50 @@ variants 内保留各段完整结果。参数总协方差由段内协方差加�
 87 K 为反力标定内插，偏差 −0.390 N；81 和 99 K 为反力标定外推，
 偏差 +0.940、+0.334 N。三点均未用于材料采样且仍在两个材料温区内。
 若改 101 K 则局部温区越界拒算。测试用独立线性拟合核查协方差和预测误差。
+
+### Common probe bias · 共同测温偏差
+
+```sh
+python benchmarks/common_datum.py --mode ignored | os-physics --analysis identify - --fields estimates,std,holdout
+python benchmarks/common_datum.py | os-physics --analysis identify - --fields estimates,std,holdout
+```
+
+With optional signed `restraint.thermometer_bias_K`, final_K is the
+indicated final temperature. Subtract the bias before evaluating both
+material laws and checking their ranges. Mount and table temperatures
+are already on the reference scale. Bind this bias across the runs that
+use the same probe. Observe `restraint/corrected_K/0` with an independent
+reference. Include errors shared between this comparison and the load
+predictions once. A fitted fixed offset and residual probe uncertainty
+are separate effects.
+
+Add +0.25 K to final probe readings in the previous study except at
+87 K, which uses an independent setpoint. If ignored, the inferred mount
+moves to 95.250 K. The 81 and 99 K load errors remain near +1.01 and
++0.39 N, yet the independent 87 K error reaches +18.83 N with only
+0.27 N between-interval SD. Add a 0.01 K independent comparison at
+89 K. The inferred bias is +0.25004 ± 0.01118 K (one SD, including
+a shared 0.005 K residual probe error) and the independent 87 K error
+falls to −0.39 N. The 87 K reading stays out of training.
+
+Using `--mode free` fits the bias without the independent comparison.
+For these inputs the optimizer attempts a temperature outside the
+material table and the calculation stops. In the constant E, affine
+length limit the ambiguity is exact. Loads constrain mount plus bias
+and area divided by mounting length. The test checks rank two before
+and three after supplying the reference. All inputs are synthetic
+or sampled from the public correlation.
+
+可选有符号 thermometer_bias_K 表示终温探头示值减真实温度。由 final_K
+扣除该偏差后再检验材料温区和求值。安装与表格温度已用参考温标。
+同一探头共用一个偏差参数，另以独立参考观测 corrected_K。固定偏差与
+剩余测温不确定度分列，共同误差只计一次。
+
+沿用上例，除独立控温的 87 K 外，各终温示值增加 0.25 K。忽略偏差时
+安装温度估计 95.250 K。共用探头的 81、99 K 留出偏差仍约 +1.01、
++0.39 N，独立 87 K 却达 +18.83 N，温区间标准差仅 0.27 N。89 K 增加
+一次独立测温，标准差 0.01 K。计入共用探头剩余误差 0.005 K 后估计
+偏差 +0.25004 ± 0.01118 K，87 K 留出偏差降至 −0.39 N，未用该点训练。
+--mode free 不给独立参考，本例试探越出材料表范围而停止。模量恒定、
+长度线性时，载荷只能确定安装温度加偏差及面积除以安装长度。测试验证
+补入独立参考前后秩二和秩三。均为合成与公开曲线对照。

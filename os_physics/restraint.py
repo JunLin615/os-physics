@@ -45,7 +45,7 @@ def _check(data, area, force, e, lm, lf, gain, q, limit):
 
 def evaluate(request, t, reference, modulus, length):
     if (modulus is None or not isinstance(request, dict)
-            or set(request) - {"force_gain", "tare", "linearity", "standard_N", "check"} != {"mount_K", "final_K", "area_m2", "sources"}):
+            or set(request) - {"force_gain", "tare", "linearity", "standard_N", "check", "thermometer_bias_K"} != {"mount_K", "final_K", "area_m2", "sources"}):
         raise ValueError("restraint requires mechanical table, mount_K, final_K, area_m2 and sources")
     area = request["area_m2"]
     if not isinstance(area, list) or not area:
@@ -54,6 +54,11 @@ def evaluate(request, t, reference, modulus, length):
     a = _column(request, "area_m2", count)
     m = _column(request, "mount_K", count)
     f = _column(request, "final_K", count)
+    if "thermometer_bias_K" in request:
+        bias = request["thermometer_bias_K"]
+        if type(bias) not in (int, float) or not np.isfinite(bias) or min(f) <= 0:
+            raise ValueError("need a finite thermometer_bias_K and positive indicated temperatures")
+        f = f-bias
     if np.any(a <= 0) or np.any(np.minimum(m, f) < t[0]) or np.any(np.maximum(m, f) > t[-1]):
         raise ValueError("need positive areas and mounting and final temperatures in table range")
     sources = request["sources"]
@@ -108,6 +113,8 @@ def evaluate(request, t, reference, modulus, length):
     result = dict(free_strain=strain.tolist(), reaction_N=force.tolist(),
                   shared_N={name: values.tolist() for name, values in effects.items()},
                   covariance_N2=covariance.tolist(), std_N=np.sqrt(covariance.diagonal()).tolist())
+    if "thermometer_bias_K" in request:
+        result["corrected_K"] = f.tolist()
     if "check" in request and "linearity" not in request:
         raise ValueError("check requires linearity and a calibrated force range")
     if "standard_N" in request and "linearity" not in request:
