@@ -151,3 +151,33 @@ then see zero change everywhere even with perfect zero and no noise.
 3、5、7、10 可漏 40 种，最大 3.677745 J。记录 32 只改变 5、6、10、11
 四段。把 5、10 两次提前一秒，6、11 两次推迟一秒，其余不变，即使
 零偏与噪声均为零，两表也全程看不到变化。
+
+### Consecutive windows / 逐段不重叠采样
+
+```sh
+python -m benchmarks.tank_windows
+python -m benchmarks.tank_windows --gap-s 0
+```
+
+Check all sixteen intervals with one-second integrations. Each meter has
+its own clock and zero. Prevent overlap within a meter by requiring
+nondecreasing window shifts. Total internal dead time is the last shift
+minus the first. Limit it with `--gap-s`. The first and last windows
+can extend outside the experiment, where the change is zero. Split the
+ordered shifts at zero in all 17 ways and solve a linear feasibility
+problem per split. Report a witness for each possible miss including
+shifts, averages before zero and noise, and one fixed zero. Numerical
+failures remain in `unresolved`. The largest change found excludes them.
+
+For ±1 s shifts, the previous meter bounds and 2 s of allowed total
+dead time, 26 of 56 cases can escape detection (up to 1.562915 J).
+Record 32 no longer escapes. With no internal gaps only two remain
+(up to 0.785087 J). These counts concern this discrete synthetic library.
+
+每块表分别连续测满 16 个一秒窗口，允许各表时钟和零偏不同。为使同表
+窗口无重叠，移时序列必须非递减。末项减首项即内部总空档，受 gap-s
+限制。首尾可超出试验，外部变化为零。枚举 17 种正负分界，分别求线性
+可行解。各漏检记录给出一组移时、未加零偏和噪声的平均变化及共同零偏。
+计算失败单列，最大已找到变化未计未解项。沿用上文表误差、±1 秒移时
+和 2 秒总空档时，56 种中可漏 26 种，最大 1.562915 J，记录 32 已排除。
+不留内部空档时仅余两种，最大 0.785087 J。限上述合成变化集合。
