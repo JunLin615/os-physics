@@ -29,10 +29,11 @@ class PlaneCut:
                 or not np.isfinite(origin).all() or not 0 <= tolerance_m < np.inf
                 or side not in ("minus","plus")):
             raise ValueError(f"{self.label} needs xyz origin_m, nonzero normal, minus/plus side and nonnegative tolerance_m")
+        self.origin = origin
+        self.tolerance = tolerance_m
         self.normal = vector/magnitude
         self.side = side
-        distance = (x-origin) @ self.normal
-        distance[np.abs(distance) <= tolerance_m] = 0.
+        distance = self.distances(x)
         # Move the cut infinitesimally toward the selected trace.
         self.minus = distance <= 0 if side == "plus" else distance < 0
         signed = distance[cells]
@@ -68,6 +69,11 @@ class PlaneCut:
         self.nodes = cells[self.ids]
         a,b,c = (self.weights @ x[self.nodes]).transpose(1,0,2)
         self.areas = abs(np.cross(b-a,c-a) @ self.normal)/2
+
+    def distances(self,x):
+        distance = (x-self.origin) @ self.normal
+        distance[np.abs(distance) <= self.tolerance] = 0.
+        return distance
 
 
 class Section(PlaneCut):

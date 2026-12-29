@@ -362,3 +362,22 @@ difference alone underestimates the force error.
 关于 (0, 0.005, 0) m 的力矩 (16.3333, 0, −14) N m。
 n=2 两侧为 −0.968/+7.749 mW、−2466.16/−2465.07 N，
 仅用两侧差异会低估力误差。
+
+For a separate balance compare nodal_force_N and nodal_moment_Nm.
+Sum the negative continuum internal forces (elastic stiffness times
+displacement less the integrated thermal load, before adding springs)
+at negative-side vertices and quadratic midpoints. For side plus include
+on-plane nodes in this sum, for side minus exclude them. Take moments about
+origin_m. At equilibrium this equals external loads and reactions on the
+complementary nodes, including support forces. Compare section_minus_nodal_N
+and section_minus_nodal_Nm with mesh refinement. A nodal partition also
+splits distributed loads at their equivalent nodal locations. It can differ
+from a geometric cut even with exact integration. In the example both nodal
+y forces are −2465.832 N. The two stress integrals differ from this by
+−0.330 and +0.761 N. Include base reactions when checking moments.
+
+另列 nodal_force_N、nodal_moment_Nm。按负侧顶点和二阶边中点汇总连续体
+内力的负值，含积分自由应变，刚度不含支承弹簧。side 为 plus 时计入面上
+节点，minus 时不计。平衡时等于互补节点上的外载与反力，核对力矩时须计入
+底面支承。分布力按等效节点划分，可能与几何切割不同。例中节点法 y 力均为
+−2465.832 N，截面积分分别比它多 −0.330 和 +0.761 N。随网格加密检查差值。

@@ -46,7 +46,8 @@ def _quadratic_B(grad, bary):
 
 
 def _assemble(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
-          loads_N=None, gravity_m_s2=(0,0,0), delta_K=None, tractions=(), order=1, alpha_laws=None):
+          loads_N=None, gravity_m_s2=(0,0,0), delta_K=None, tractions=(), order=1, alpha_laws=None,
+          section_data=None):
     """Centroid stress in xx, yy, zz, xy, yz, zx order. DOFs xyz per node."""
     x = np.asarray(nodes_m, float)
     cells = np.asarray(tetrahedra)
@@ -99,6 +100,8 @@ def _assemble(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
             total = values.sum(axis=0)
             f[ids] += (area/60)*(3*values - total)
             f[mids] += (area/15)*(2*total - values[::-1])
+    if section_data is not None:
+        section_data["thermal"] = np.zeros_like(f)
     blocks = []
     records = []
     for ids, mid in zip(cells, material_ids):
@@ -146,7 +149,10 @@ def _assemble(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
         for op, thermal in samples:
             term = V/len(samples) * op.T @ D
             block += term @ op
-            f[local] += (term @ thermal).reshape(-1,3)
+            expansion_force = (term @ thermal).reshape(-1,3)
+            f[local] += expansion_force
+            if section_data is not None:
+                section_data["thermal"][local] += expansion_force
         blocks.append(block)
         records.append((dofs,B,D,strain,V))
     K = _sparse.matrix([r[0] for r in records], blocks, f.size)
@@ -258,9 +264,12 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
         params = dict(material)
         laws.append(_expansion(params))
         elastic.append(params)
+    section_data = {} if force_sections is not None else None
     x, K, f, free, records, edges = _assemble(
         nodes_m, tetrahedra, elastic, material_ids, list(imposed), frame,
-        loads_N, gravity_m_s2, delta_K, tractions, order, laws)
+        loads_N, gravity_m_s2, delta_K, tractions, order, laws, section_data)
+    if section_data is not None:
+        continuum = K
     if foundations:
         patches = []
         springs = _foundation(x, np.asarray(tetrahedra), edges, foundations, f.size, patches)
@@ -280,8 +289,11 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
     fields = _fields(frame, x, K, free, records, u, reaction, edges)
     if force_sections is not None:
         from ._faces import sections
+        internal = (continuum @ u).reshape(-1,3) - section_data["thermal"]
+        coords = x if edges is None else np.vstack((x, x[np.asarray(edges)].mean(axis=1)))
         fields["force_sections"] = sections(x, np.asarray(tetrahedra), records, u,
-                                             material_ids, laws, delta_K, force_sections)
+                                             material_ids, laws, delta_K, force_sections,
+                                             coords, internal)
     if traction_jump_count:
         from ._faces import traction
         fields["traction_jumps"] = traction(x, np.asarray(tetrahedra), records, u,

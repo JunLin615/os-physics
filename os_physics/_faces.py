@@ -75,7 +75,7 @@ def _vertex_strains(x,cells,records,u):
     return strains
 
 
-def sections(x,cells,records,u,material_ids,laws,delta_K,planes):
+def sections(x,cells,records,u,material_ids,laws,delta_K,planes,coords,internal):
     """Integrate global traction and its first moment about each plane origin."""
     from ._heat_section import PlaneCut
     from ._radiation import _SHAPE, _WEIGHTS
@@ -104,7 +104,16 @@ def sections(x,cells,records,u,material_ids,laws,delta_K,planes):
             arm = shape @ (x[cells[cell]]-origin)
             force += area*(_WEIGHTS @ load)
             moment += area*(_WEIGHTS @ np.cross(arm,load))
-        result[name] = dict(area_m2=float(cut.areas.sum()),normal=cut.normal.tolist(),
+        # The force across the cut balances all loads on its minus side.
+        # Include mid-edge DOFs, with ties assigned to the opposite trace.
+        distance = cut.distances(coords)
+        minus = distance <= 0 if cut.side == "plus" else distance < 0
+        nodal = -internal[minus].sum(axis=0)
+        torque = -np.cross(coords[minus]-origin,internal[minus]).sum(axis=0)
+        result[name] = dict(nodal_force_N=nodal.tolist(),nodal_moment_Nm=torque.tolist(),
+                            section_minus_nodal_N=(force-nodal).tolist(),
+                            section_minus_nodal_Nm=(moment-torque).tolist(),
+                            area_m2=float(cut.areas.sum()),normal=cut.normal.tolist(),
                             origin_m=origin.tolist(),side=cut.side,cells=len(np.unique(cut.ids)),
                             force_N=force.tolist(),moment_Nm=moment.tolist())
     return result
