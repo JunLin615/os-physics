@@ -250,3 +250,60 @@ far_offset_s。插值项为预测减四面体直接解，空间项为四面体�
 （µrad）。1200 Hz 加密后相消减弱，总差绝对值反增。4000 Hz 默认网格
 两窗整周期相消，短窗总差却达 −47.158 µrad。仅合成离散点对照，
 未验证实际驱动谱、峰值覆盖或连续体误差界。
+
+## Coherent base spectra / 同步基座谱
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python benchmarks/drive_spectrum.py --emit | os-physics - --fields exposures,spectrum/coverage
+python benchmarks/drive_spectrum.py
+```
+
+Supply shutter with spectrum in place of near and far, or call
+`os_physics.shutter.synthesize(**spectrum)` for probe tones alone.
+lines_Hz lists simultaneous lines, strictly increasing from a nonnegative
+frequency. Each named member of inputs gives two independently sampled tables
+and an optional delay_s. Rows are:
+
+- base_m — Hz, real and imaginary peak base displacement in m
+- transfer — Hz, near real, near imaginary, far real, far imaginary, all
+  dimensionless bench-z response per unit input in that support pattern
+
+Use one time origin and exp(+iωt). Tabulate without the explicit delay.
+Interpolate real and imaginary parts separately on each increasing grid,
+multiply by exp(−iω delay_s) and sum products across inputs. Coverage gives
+each bracket in Hz, with equal endpoints for exact matches. No extrapolation.
+The input spectrum is a deterministic line amplitude function, with no PSD,
+bin-width scaling or assumption that unsampled peaks are resolved.
+
+The synthetic example uses the same 90 MN/m root and 90 µs far offset.
+Drive the held lines 500, 1200 and 4000 Hz together with
+0.25 µm / (1 − r² + 0.16i r), r = f/(1150 Hz), plus 60 µs delay.
+Interpolate the base at ±150, ±100, ±150 Hz respectively and transfer at
+±10 Hz. Compare to direct tetrahedra at all three lines. Vary one table
+at a time from direct, then report the remaining interaction from varying
+both. Spatial is direct tetrahedra minus independent Q2 with endpoint
+integration (requires scikit-fem). All four terms sum to total in radians.
+
+| n=2, duration µs | base µrad | transfer µrad | interaction µrad | spatial µrad | total µrad |
+|---:|---:|---:|---:|---:|---:|
+| 250 | +1.766 | −2.238 | −3.835 | −210.809 | −215.116 |
+| 62.5 | −101.066 | +9.577 | −9.168 | +19.178 | −81.479 |
+
+The largest term changes with exposure. Both predicted signs differ from
+Q2. These are synthetic comparisons without measurements or error bounds.
+
+用 spectrum 替代 near、far，或单独调用上述 Python 函数。lines_Hz
+给出同时存在的离散谱线。inputs 每个命名输入提供 base_m（频率 Hz、
+基座峰值位移实虚部 m）与 transfer（频率 Hz、近端及远端各自 z 位移
+对该输入位移的无量纲复响应，实部在前）。共用时间原点与正指数约定。
+各表和目标频率均非负严格递增。分别线性插值复数，再施加表外的
+delay_s 延迟，各输入相干相加。coverage 返回每个插值区间，命中节点
+时两端相同。禁止外推。仅限确定性线谱，不做功率谱密度换算。
+
+合成例沿用 90 MN/m 面弹簧与远端晚 90 µs。上述基座谱另加 60 µs 延迟，
+同时激励 500、1200、4000 Hz。基座分别用 ±150、±100、±150 Hz 节点，
+传递函数用 ±10 Hz 节点。以三频直接四面体解为基准，分别替换两张表，
+同时替换后剩余为交互项。空间项为直接四面体减独立二次六面体端点积分，
+需 scikit-fem。四项和为总差。短窗最大差项转为基座谱插值，两窗预测
+均与六面体反号，不能确定方向。无实测或误差上界。
