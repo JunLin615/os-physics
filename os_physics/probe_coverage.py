@@ -141,3 +141,42 @@ def shared_bias(training_K, difference_bounds_K, sigma_K, coverage=.95):
     dof = y.shape[1]-1
     cutoff = chi2.ppf(coverage, dof)
     return dict(score=score, dof=dof, cutoff=cutoff, retained=score <= cutoff, bias_K=bias)
+
+
+def bias_prediction(training_K, difference_bounds_K, future_bounds_K, sigma_K, coverage=.95):
+    """Predict a new paired difference with a constant unknown relative zero.
+
+    One physical parameter cell. Apply retained before reading either endpoint.
+    The joint test includes the future pair, so its degrees of freedom are
+    the number of training times, one higher than the training-only test.
+    """
+    fit = shared_bias(training_K, difference_bounds_K, sigma_K, coverage)
+    future = np.asarray(future_bounds_K, float)
+    if future.shape != (2,) or not np.isfinite(future).all() or future[0] > future[1]:
+        raise ValueError("ordered finite future difference bounds required")
+    bounds = np.asarray(difference_bounds_K, float)
+    delta = np.diff(np.asarray(training_K, float), axis=-1)[..., 0]
+    lo, hi = delta-bounds[:, 1], delta-bounds[:, 0]
+    dof = fit["dof"]+1
+    cutoff = chi2.ppf(coverage, dof)
+    keep = fit["score"] <= cutoff
+    radius = np.sqrt(2*cutoff)*sigma_K
+
+    def endpoint(direction, edge):
+        # For bias b let r be its signed distances to the training intervals.
+        # At the joint boundary the future residual cancels sum(r) by
+        # stationarity. Squared norm + squared sum increases away from a fit.
+        inside = fit["bias_K"]
+        outside = hi.max(axis=1)+radius if direction > 0 else lo.min(axis=1)-radius
+        for _ in range(60):
+            mid = inside*.5+outside*.5
+            r = (mid[:, None]-np.clip(mid[:, None], lo, hi))/sigma_K
+            valid = (np.sum(r*r, axis=1)+r.sum(axis=1)**2 <= 2*cutoff)
+            inside, outside = np.where(valid, mid, inside), np.where(valid, outside, mid)
+        residual = inside[:, None]-np.clip(inside[:, None], lo, hi)
+        return edge+inside+residual.sum(axis=1)
+
+    lower, upper = endpoint(-1, future[0]), endpoint(1, future[1])
+    if not np.isfinite(lower).all() or not np.isfinite(upper).all():
+        raise ArithmeticError("nonfinite bias prediction")
+    return dict(lower_K=lower, upper_K=upper, retained=keep, dof=dof, cutoff=cutoff)

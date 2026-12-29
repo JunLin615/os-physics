@@ -204,3 +204,36 @@ is still relaxed. The result depends on the prescribed drift shape.
 读数再加 −0.19 和 +0.19 K。n=4 时第一支逐时跨格包络保留 [4095,4093]
 次，全程同格保留 [4095,575] 次，第二支均为零。结果依赖假设的漂移形状，
 格内仍忽略部分相关性。
+
+### Predict with a relative zero / 含相对零点的留出预测
+
+`os_physics.probe_coverage.bias_prediction` takes training pairs
+(runs × times × 2), physical auxiliary-minus-primary bounds
+(times × 2), one future physical difference interval and the common
+independent channel noise standard deviation in K. The auxiliary
+channel has one unknown additive zero throughout. The result predicts
+a new measured difference. Use endpoints only where retained is true.
+Union intervals across shared parameter cells without filling holes.
+
+For n training pairs use a joint chi-square cutoff with n degrees of
+freedom (n+1 differences less one zero). At a proposed zero b let
+r be the distances, with signs, from b to each training difference
+minus its physical interval. At a projected endpoint the last residual
+balances the sum of r. Bisect outwards from a fitted zero until
+`sum(r²)+sum(r)² = 2 σ² cutoff`. Add b and sum(r) to the corresponding
+future physical endpoint. The nominal coverage is unconditional for
+a fixed trajectory contained in a cell under the noise assumptions.
+Relaxing to intervals can be very conservative.
+
+Run `python -m benchmarks.probe_future`. The last pair at 20 s stays
+out of training. Of 1024 synthetic runs the main cell union covers
+1024, including 846 even after a 0.38 K future zero jump (946 for
+the pooled envelope). The alternative branch yields 1024 empty sets.
+The synthetic temperatures use an independent DOP853 integration.
+
+训练输入为每次试验的多时刻双通道读数、各时刻物理温差界、下一次温差界和
+独立同标准差噪声。辅助通道零点差跨期恒定。仅取 retained 为真的区间，跨参数格
+求并集。n 个训练时刻加一个未来温差，扣除一个相对零点后用 n 自由度联合检验。
+在最优零点两侧二分，未来残差抵消训练残差之和。覆盖针对假设内的整体试验，
+格内放宽可使预测过宽。独立积分合成温度，留出 20 秒末对读数，主支 1024 次
+均覆盖，未来零点突变 0.38 K 后仍覆盖 846 次，合并包络为 946 次，另支全部为空。
