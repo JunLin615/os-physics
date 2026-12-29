@@ -74,3 +74,40 @@ transfer across the initial gap. These roots concern implicit discretization.
 316.745839 K。每步均用标量前态独立重启 P1，按终态压强初始化，第一步中间根
 仍回到 300 K，少 315.879 N。下一步独立重启相差小于 2e−9 K。这条路径未由
 P1 连续复现。四个四分之一秒步只剩 300 K，与初始间隙无传热一致。
+
+## Partial contact near a fold / 局部接触与近重根
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_folds`. Keep the
+same synthetic coupon, now holding the left face at 300 K and tying
+only the right face thermally. For a right rise t in K, let f be the
+fraction of right vertices in each tetrahedron, V its volume in m³ and
+σ its axial stress in Pa. Independent dense P1 mechanics uses the clipped
+triangle moments of `shoe_ode`. The free face has 1 J/K lumped capacity,
+0.05 W/K conduction to the left and F N compressive load. Its step is
+
+    dt = [t + Σ V f (300 + f t/2) 2e−5 σ] / [0.01 F (20−t) − 0.05 t].
+
+Differentiate equilibrium on the positive contact region. The moving
+boundary term vanishes there because pressure is zero along the cut.
+Bracket a stationary step in the 312–317 K interval, then solve on
+either side. The 1.520535833 s minimum at 314.126049 K is numerical.
+Multiplicity at tangency and intervals without sign changes remain
+unresolved. At 10 µs above this estimate the contacting roots are
+314.113675 and 314.138431 K. Substitution into the production solid and
+face operators gives free-plane residuals below 1e−10 J. The zero seed
+stays at 300 K and the 50 MPa trial fails to converge in 100 iterations. At 0.1 s
+above the estimate that trial reaches 315.367647 K. This checks a
+single implicit step on six tetrahedra. No claim of complete enumeration,
+mesh convergence or physical jump follows. The continuous detached
+solution stays at 300 K.
+
+运行上方命令。合成试件左面恒定 300 K，仅右面等温。t 为右面温升，f 为各
+四面体中右面节点的比例，V 为体积，σ 为轴向应力。右面集中热容 1 J/K，
+向左热导 0.05 W/K，压紧力 F。独立组装稠密 P1 力学，沿用 `shoe_ode`
+三角形截面积分。切线上压力为零，平衡求导时移动边界项消失。在 312–317 K
+内估计步长极小值为 1.520535833 s（314.126049 K），两侧分别求根。
+相切重数与未变号区间保留为未解。增加 10 微秒后两接触根为 314.113675 和
+314.138431 K，代回主程序实体及面传热算子，自由面热量残差均小于 1e−10 J。
+零初压停在 300 K，50 MPa 初压在 100 次内未收敛。增加 0.1 秒时后者得到
+315.367647 K。仅核对六个四面体的一步离散，未证明根枚举完整或网格收敛。
+连续脱开解保持 300 K，不能据此推断实际跳变。
