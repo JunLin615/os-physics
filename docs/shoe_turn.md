@@ -448,3 +448,64 @@ does not discard this ambiguity. No convergence or reachability follows.
 超温时长上限也为零。传入的暖支温场不满足细网格暖步平衡。只有粗网格
 上支见到再次超温。两档细网格暖支末段冷浴仍有约 1.08e−19 秒的窄步
 未决，单列暖浴段状态时仍保留这项余量。未证明收敛或初态可达。
+
+### Preparing the initial field / 初态可达条件
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+for n in 1 2 3; do python -m benchmarks.shoe_reach --divisions "$n"; done
+python -m benchmarks.shoe_reach --method Radau
+```
+
+With only a 320 K bath, a uniform 300 K start stays detached. Both
+conduction and contact heat vanish. The gap is strictly positive, so the
+local smooth ODE has the constant solution and cannot leave it. The warm
+5 s implicit roots do not describe this preparation.
+
+For a separate synthetic control allow **signed** P1 heating and cooling
+throughout the volume. Prescribe a linear ramp r(t) in nodal rise from
+zero to each root. The time-only source density q in W/m³ solves
+
+    M q = C_eff(r) r' + H r − B(r) (20 − r).
+
+M is the consistent volume mass matrix, even when sensible capacity is
+blended. C_eff includes reversible stress work. The full-rank M allows
+one actuator per node. Evaluate q on the prescribed trajectory at every
+solver call and advance a separate state from 300 K with that input.
+Report 17 samples, integrated external and bath heat (positive inward),
+then switch off q and restart from the computed endpoint. The replay
+shares mechanical operators with the inverse. Small sampled discrepancies
+check consistency only. Local actuator limits, bandwidth, stability and
+attainability with heaters alone remain open.
+
+For 960 µs holds compare nominal pulses with individual centre delays
+(0, 20, −20) µs and full width changes (0, −40, 40) µs. Each vector
+sums to zero. Change them with `--delays-s` and `--widths-delta-s`.
+The exposure counts only the subsequent pulse train.
+
+单靠 320 K 热浴，均匀 300 K 起步有正间隙，导热项和接触热流均为零，
+局部光滑方程的唯一解维持原温。两条 5 秒隐式暖支均不能由此起步得到。
+
+另设合成体内分布式双向调温，每节点可独立加热与制冷。向各解线性升温
+（或降温），按上式反算仅随时间变化的 P1 体功率密度。M 为满秩一致体积
+矩阵，与热容混合比例无关，有效热容含可逆应力功。每次求导都在指定路径
+上计算输入，从 300 K 正向积分另一个状态。保留 17 个样本及体源、热浴
+净输入热量，关闭体源后以实际积分终值换浴。正逆计算共用力学算子，
+样本误差只核对一致性，未证实器件功率、带宽、稳定性或单向加热可行性。
+换浴后才计超温，标称保持 960 微秒，另逐周期改变中心时差 (0, 20, −20)
+微秒及全宽 (0, −40, 40) 微秒，两项累计变化都为零。
+
+| Upper branch 上支 · nodes 节点 | Sampled q 采样值 MW/m³ | External / bath 体源与浴 J | Peak absolute change at final time 末温最大绝对变化 µK |
+|---:|---:|---:|---:|
+| 8 | −58.36…15.95 | −1.17629 / 20.96112 | 250.879 |
+| 27 | −47.68…12.67 | 9.02299 / 5.69412 | 417.246 |
+| 64 | −36.10…18.14 | 10.16949 / 3.30558 | 552.475 |
+
+DOP853 sampled ramp errors stay below 6e−13 K across both warm roots.
+The 8-node upper hot duration stays near 1.624224 ms in both schedules
+(also Radau). Nominal fine warm branches retain 4.34e−19 s unresolved.
+These schedules do not bound all timings.
+
+两暖支 DOP853 采样温差均小于 6e−13 K。8 节点上支两种时序超温
+均约 1.624224 毫秒，Radau 也如此。标称细网格暖支保留约 4.34e−19 秒
+未决，所列时序不覆盖全部时差。
