@@ -357,3 +357,28 @@ against Photonics using the same temperatures and motion.
 相位为 2.26340 和 1.91387 rad。后者 |〈r〉|² 为 0.00262105，〈|r|²〉为
 0.149400。只比较归一化场，未计衍射或探测器收集功率。在线复核以同一温度
 和位移逐点比较单层公式与 Photonics。积分加密差不构成误差上界。
+
+### Gaussian field and surface area / 高斯场和曲面面积
+
+```sh
+python -m benchmarks.feedback_coherent ../gauge.json --orders 16 24 --waist-m .00025 --deformed
+python -m benchmarks.feedback_coherent ../gauge.json --orders 24 --waist-m .00025 --floor .14
+```
+
+Multiply the linear taper by exp(−r²/w²) using reference distance from
+the triangle centroid. The optional area factor is the norm ratio of
+displaced P2 and original tangent cross products. Reject reversed normals
+at sampled points. This transports a material illumination pattern, with
+fixed incidence and no change to heating. The reported relative weight
+is the integral relative to the original taper before renormalization.
+At order 24 the deformed case gives −0.450593 rad. With reference area
+the modulus ratio |〈r〉|/〈|r|〉 is 0.13747, so the illustrative floor
+0.14 suppresses phase. Inspect complex changes across orders, especially
+for narrow spots that quadrature may miss. The floor alone does not
+detect underresolution.
+
+在原面上按到三角形重心的距离 r，将线性场权乘以 exp(−r²/w²)。
+可选面积修正取变形后二次面和原面切矢叉积的模之比，采样点法向翻转则拒绝。
+照明图案随材料点移动，入射角及发热不变。相对权重为再次归一化前与原线性
+积分的比值。24 阶变形面主相位 −0.450593 rad。原面模长比为 0.13747，
+按示例门槛 0.14 不报告相位。需另核对各阶复振幅变化，窄斑可能漏采。

@@ -1,4 +1,4 @@
-"""Coherent reflection over a triangular gauge with affine field weights."""
+"""Coherent reflection over a triangular gauge with optional Gaussian illumination."""
 import argparse
 import cmath
 import json
@@ -25,7 +25,26 @@ def rule(order, weights):
     return bary, mass/mass.sum()
 
 
-def average(mass, shift, amplitude):
+def area_ratio(bary, vertices, face, motion):
+    """Physical/reference area from the tangents of the displaced P2 face."""
+    d = np.array([[-1., -1.], [1., 0.], [0., 1.]])
+    edges = {tuple(sorted(pair)): value for pair, value in
+             zip(motion["mid_edges"], motion["mid_displacement_m"])}
+    u = np.asarray(motion["displacement_m"])[face]
+    tangents = d.T @ vertices + np.einsum("ni,ij,ik->njk", 4*bary-1, d, u)
+    for i, j in ((0, 1), (1, 2), (2, 0)):
+        grad = 4*(bary[:, i, None]*d[j]+bary[:, j, None]*d[i])
+        tangents += grad[:, :, None]*edges[tuple(sorted((face[i], face[j])))]
+    normal = np.cross(vertices[1]-vertices[0], vertices[2]-vertices[0])
+    displaced = np.cross(tangents[:, 0], tangents[:, 1])
+    if not np.all(displaced @ normal > 0):
+        raise ValueError("collapsed or reversed face at quadrature point")
+    return np.linalg.norm(displaced, axis=1)/np.linalg.norm(normal)
+
+
+def average(mass, shift, amplitude, floor=1e-12):
+    if not 0 <= floor <= 1:
+        raise ValueError("relative cancellation floor must lie in [0,1]")
     wave = amplitude*np.exp(1j*shift)
     mean = mass @ wave
     absolute = mass @ abs(wave)
@@ -33,14 +52,17 @@ def average(mass, shift, amplitude):
         raise ValueError("nonfinite reflection")
     row = dict(geometric_rad=float(mass @ shift), mean_r=[float(mean.real), float(mean.imag)],
                mean_reflectance=float(mass @ abs(wave)**2), coherent_reflectance=float(abs(mean)**2))
-    if abs(mean) <= 1e-12*absolute:
+    row["relative_modulus"] = float(abs(mean)/absolute) if absolute else 0.
+    if abs(mean) <= floor*absolute:
         row["unresolved"] = "near cancellation of reflected fields"
     else:
         row["bench_phase_rad"] = cmath.phase(mean)
     return row
 
 
-def study(archive, weights, orders, optical=None):
+def study(archive, weights, orders, optical=None, *, waist_m=None, deformed=False, floor=1e-12):
+    if waist_m is not None and not 0 < waist_m < np.inf:
+        raise ValueError("expected finite positive Gaussian field radius")
     result = replay(archive, include_fields=True)
     fields = result["assembly"]
     call = archive["calls"][-1]
@@ -56,7 +78,17 @@ def study(archive, weights, orders, optical=None):
     rows = []
     for order in orders:
         bary, mass = rule(order, weights)
-        points = (bary @ vertices).tolist()
+        xyz = bary @ vertices
+        points = xyz.tolist()
+        if waist_m is not None:
+            radius = np.linalg.norm(xyz-vertices.mean(axis=0), axis=1)
+            mass *= np.exp(-(radius/waist_m)**2)
+        if deformed:
+            mass *= area_ratio(bary, vertices, face, motion)
+        norm = mass.sum()
+        if not 0 < norm < np.inf:
+            raise ValueError("unresolved illumination integral")
+        mass /= norm
         surface = solve(dict(kind="transfer", operation="surface", source="synthetic weighted gauge",
                              frame=body["frame"], mesh_frame=body["frame"], nodes_m=body["nodes_m"],
                              triangles=[face], temperature_K=fields["temperature_K"],
@@ -68,7 +100,10 @@ def study(archive, weights, orders, optical=None):
         amplitude = np.array([reflection(layer["n"]+t*layer["dn_dK"],
                                          layer["thickness_nm"]*(1+t*layer["expansion_per_K"]),
                                          wavelength) for t in dt])
-        row = dict(order=order, **average(mass, shift, amplitude))
+        row = dict(order=order, relative_weight=float(norm),
+                   **average(mass, shift, amplitude, floor))
+        if rows:
+            row["change_r"] = float(np.linalg.norm(np.subtract(row["mean_r"], rows[-1]["mean_r"])))
         if optical is not None:
             response = optical(dict(query, points_m=points, surface=surface))
             waves = np.array([complex(*s["reference_r"]) for s in response["result"]["samples"]])
@@ -77,7 +112,7 @@ def study(archive, weights, orders, optical=None):
             row["max_complex_error"] = float(max(abs(waves-amplitude*np.exp(1j*shift))))
         rows.append(row)
     return dict(provenance=result["provenance"], archive_probe_error=check["max_complex_error"],
-                weights=weights, rows=rows)
+                weights=weights, waist_m=waist_m, deformed=deformed, floor=floor, rows=rows)
 
 
 if __name__ == "__main__":
@@ -86,11 +121,15 @@ if __name__ == "__main__":
     parser.add_argument("--weights", type=float, nargs=3, default=[1, 4, 1])
     parser.add_argument("--orders", type=int, nargs="+", default=[4, 8, 16])
     parser.add_argument("--live", action="store_true")
+    parser.add_argument("--waist-m", type=float)
+    parser.add_argument("--deformed", action="store_true")
+    parser.add_argument("--floor", type=float, default=1e-12)
     args = parser.parse_args()
     optical = None
     if args.live:
         from os_photonics import solve as optical
-    data = study(json.loads(args.file.read_text()), args.weights, args.orders, optical)
+    data = study(json.loads(args.file.read_text()), args.weights, args.orders, optical,
+                 waist_m=args.waist_m, deformed=args.deformed, floor=args.floor)
     if args.live:
         from .feedback_exchange import revision
         import os_photonics
