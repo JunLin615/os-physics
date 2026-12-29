@@ -493,3 +493,56 @@ For synthetic record 0 the total meter alone excludes a miss. Period
 constancy and endpoint limits also differ from the fixed-width case.
 The isolated 1 J pulse test attains 1.1 s at 5/11 W by equal splitting.
 No fast clocks, variable rates or measured data.
+
+### Switching integrating periods / 快慢钟分段切换
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.tank_rates --indices 0 --cuts 1 5 6 --widths-s .8 .9 1 1.1 1.2
+PYTHONPATH=.:tests python -m unittest test_tank_rates test_tank_width
+```
+
+Both synthetic meters integrate continuously between the same 1 ms
+reset pauses before readings 1, 5 and 6 (zero-based). Each chooses its
+own period in physical seconds per nominal second. The period sets both
+the integration width and cadence. Use `--cuts` with no values for
+constant periods. A cut alone introduces no pause or change of zero.
+Retain endpoint error limits 0.8 and 0.15 s, paired skew 0.66 s at both
+ends, zero magnitude 0.1 W, reset jump 0.01 W and reading radius 0.08 W.
+The input differences in W are constant on unit bins and zero outside.
+Record 0 still excludes a miss throughout the continuous 0.8–1.2 s range
+under these cuts.
+
+For each endpoint error d, integrate its correction as left power times d
+plus the power jump times max(d, 0). Binary signs permit repeated crossings.
+Minimize the largest absolute period deviation in ppm. The finite menu
+enforces zero energy = period × zero in each window by binary selection.
+The continuous relaxation uses the four linear bounds of this product
+over its input rectangle. Its lower bound alone cannot establish a miss.
+Only infeasibility of the relaxation excludes the whole interval.
+A menu exclusion can leave intermediate periods open. Recheck returned
+schedules using actual window overlaps. Results depend on solver
+tolerances. Solver or witness failures remain unresolved.
+
+In the test with a 1 W pulse from 1 to 2 s, no reset, zero bias, 0.6 s
+endpoint limits and 5/11 W reading radius, at most two windows share
+the joule because a window inside the pulse would read 1 W. Their
+combined width must reach 2.2 s. Periods 1.1, 1.1, 0.9 s starting at
+0.4 s attain the 100000 ppm bound. A constant period of at least 1.1 s
+would drift beyond an endpoint limit when splitting either way.
+These extreme settings illustrate sensitivity only.
+
+两表各自按档位调整周期，单位为每标称秒对应的实际秒数，积分窗宽随周期变化。
+第 1、5、6 条读数前各暂停校零 1 ms（从零计数）。单独切换周期不改零点，
+空的 `--cuts` 保持恒定周期。总表、壁表的窗口两端误差分别限于 0.8、0.15 秒，
+对应端点相差至多 0.66 秒。零偏限 0.1 W，校零跳变量限 0.01 W，读数限差
+0.08 W。每秒功率差恒定，记录外为零。按上述分段，合成记录 0 在连续
+0.8 至 1.2 秒范围内仍排除漏检。
+
+允许端点偏差多次变号，最小化最大绝对周期偏差（ppm）。离散档位按实际周期
+乘零偏计入能量，连续周期用乘积的四条线性界放宽约束。下界不保证可达，
+离散无解也可能遗漏中间周期。仅放宽模型无解才排除整个区间。逐窗按实际
+重叠时长复核见证，受求解容差限制，失败保留未决。无校零、零偏为零、
+两端限差 0.6 秒时，1 至 2 秒的 1 W 脉冲最多分给两窗，否则中间整窗均值
+为 1 W。每窗至多 5/11 W 需要合计至少 2.2 秒。首窗从 0.4 秒开始，
+周期取 1.1、1.1、0.9 秒达到 100000 ppm 下界。恒定周期无法同时满足
+端点限差。极端参数仅用于合成敏感性对照，未实测。
