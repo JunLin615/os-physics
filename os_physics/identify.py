@@ -16,11 +16,17 @@ from .study import read
 
 
 _SLOPE_UNITS = {"1/Pa", "Pa/K", "1/K", "1/K²", "J/(m³ K²)", "W/(m K²)"}
-_MATERIAL_UNITS = _SLOPE_UNITS | {"Pa", "K", "W/K", "W/(m K)", "J/(m³ K)"}
+_MATERIAL_UNITS = _SLOPE_UNITS | {"Pa", "K", "m²", "W/K", "W/(m K)", "J/(m³ K)"}
 _DAMPING = {"mass_damping_per_s": "1/s", "stiffness_damping_s": "s"}
 
 
 def _bind(model, key):
+    if model["kind"] == "material_table":
+        match = re.fullmatch(r"restraint/(mount_K|final_K|area_m2)/(0|[1-9][0-9]*)", key)
+        if match and _number(read(model, key)):
+            values = model["restraint"][match[1]]
+            if isinstance(values, list):
+                return values, int(match[2]), "m²" if match[1] == "area_m2" else "K"
     if model["kind"] in ("assembly", "transmission"):
         reference = "reference_K" if model["kind"] == "assembly" else "case/thermal/reference_K"
         if key == reference and _number(read(model, key)):
@@ -169,6 +175,12 @@ def _observe(model, result, path):
 
 
 def _unit(kind, path):
+    if kind == "material_table":
+        match = re.fullmatch(
+            r"(input/restraint/(?:mount_K|final_K|area_m2)|restraint/(?:reaction_N|free_strain))/[0-9]+", path)
+        if match:
+            return {"mount_K": "K", "final_K": "K", "area_m2": "m²", "reaction_N": "N",
+                    "free_strain": "1"}[match[1].split("/")[-1]]
     if kind in ("assembly", "transmission"):
         reference = "reference_K" if kind == "assembly" else "case/thermal/reference_K"
         if path == "input/"+reference:

@@ -1391,3 +1391,41 @@ the nine-reading linearized covariance directly in µstrain and K.
 局部标准差从 0.145 增至 0.584 微应变/K，限长降温预测的参数标准差从
 2.36 增至 11.28 微应变。合成降温热浴假定精确，测试另用九个读数的
 线性化方程直接核对协方差，未实测。
+
+## Restraint across temperatures · 限长杆多温度辨识
+
+```sh
+python benchmarks/coupon_fit.py --single | os-physics --analysis identify - --fields rank,std
+python benchmarks/coupon_fit.py | os-physics --analysis identify - --fields estimates,std,holdout
+```
+
+A [material_table coupon](material_table.md#correlated-restraint-loads--限长反力的相关误差)
+can bind `restraint/mount_K/i`, `restraint/final_K/i` and `restraint/area_m2/i`
+for coupon index i. Observe any such input with prefix `input/`, or use
+`restraint/reaction_N/i` and `restraint/free_strain/i`. Keep perturbations
+and optimizer trials within the table. The example explicitly transfers
+each force loading from shared_N into shared at a fixed nominal point
+(96 K and 102 mm²). Do this once for all training and check conditions
+with the same source names. Exclude fitted mounting uncertainty from
+these sources. Each force has additional independent 1 N standard error.
+
+The single 83 K run starts at one exact solution with rank one and
+no unique area or mounting temperature. For training at 83, 97 and 109 K
+the estimated mount and area are 94.984 K and 100.205 mm², with local
+standard errors 0.074 K and 0.713 mm². Independent synthetic loads use
+95 K and 100 mm² in the original correlations. At 117 K the fit errs by
+−4.707 N. The shared calibration partly cancels in this prediction error
+(standard deviation 2.933 N). The test checks dense generalized least
+squares in area and area/L(mount). Unknown force gain would confound the
+area. The assumed sensor errors exclude approximation bias.
+
+限长杆的安装温度、终温、截面积按上列路径绑定或加 input/ 前缀观测，
+还可观测反力和自由应变。试探点须在表内。上例将 96 K、102 mm² 标称点
+的 shared_N 逐项复制到各反力观测的 shared，训练与留出工况共用同名误差源。
+安装温度已参与拟合，不再作为共同扰动。另设每次反力独立标准差 1 N。
+单独 83 K 从一个精确解开始，秩为一，无法同时确定安装温度和截面积。
+用 83、97、109 K 三次读数则估计为 94.984 K、100.205 mm²，局部标准差
+0.074 K、0.713 mm²。合成真值使用原相关式、95 K 和 100 mm²。117 K
+留出偏差 −4.707 N，公共校准误差部分抵消后预测误差标准差 2.933 N。
+测试另用面积与面积除以安装长度比作线性参数复核。未知测力增益与截面积
+混淆，误差假设不包括模型近似偏差。
