@@ -377,3 +377,25 @@ n 对最多求解 (n+1)² 个线性规划。两表的 `required_s` 都是双表�
 移时 0.15 秒，故相对时差上限至少要有 0.6456730769… 秒。总表取上述
 最小值、壁面表取 0.15 秒，两表第 0 次提前、1–4 次准时、从第 5 次起
 推迟即可达到下界。上例可漏检 −1.558205 J，S 减至 0.645672 秒则排除。
+
+### Minimum feasible skew / 最小可漏检时差
+
+`python -m benchmarks.tank_skew_limit --indices 0` brackets the smallest
+permitted maximum separation for which a change can hide. Omit the
+indices to retain all 280 two-excursion records. Use the reset and
+delay settings above. A meter that excludes the change even with
+independent timing excludes the pair. Otherwise each independent
+minimum absolute shift minus the other delay limit bounds the
+required skew from below. The greatest difference between corresponding
+shifts of the independent witnesses gives an upper bound. Bisect using
+joint feasibility and retain the actual feasible pair. Each witness
+reports the largest shift for its timing optimization, separate from
+the relative threshold. Check `unresolved` before interpreting an
+exclusion. The default width is 1 μs subject to numerical LP tolerance.
+
+上方命令按前节校零与移时设置求可漏检所需最小相对时差上限，省略索引可保留
+全部 280 条双变化记录。单表独立计时就能排除的工况，联合约束下也能排除。
+各表独立最小最大绝对移时减去另一表允许移时给出下界。两组独立见证逐对
+移时差的最大绝对值给出上界。按联合可行性二分，保留可行见证。见证里的
+最大移时与相对时差门槛分开报告。默认区间宽度 1 微秒，受线性规划容差
+限制，未解项不能算作排除。
