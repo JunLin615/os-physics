@@ -1,6 +1,6 @@
 """Steady and transient absorbed power to thermoelastic displacement on tetrahedral meshes."""
 import numpy as np
-from . import solid, transfer, _sparse
+from . import solid, transfer, _sparse, _radiation
 from scipy.sparse import diags
 
 
@@ -129,7 +129,7 @@ def _interfaces(x, cells, frame, interfaces, patch=None):
 def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
           reference_K, observe, tolerance_m=1e-9, times_s=None, initial_K=None,
           capacity_J_m3K=None, power_scale=None, pose_indices=None, thermal_interfaces=(),
-          thermal_baths=()):
+          thermal_baths=(), radiation=()):
     """Isotropic per-material conduction with prescribed nodal temperatures."""
     x = np.asarray(structure["nodes_m"], float)
     n = len(x)
@@ -156,6 +156,16 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
     H, operators, cap = _conduction(x, cells, structure["material_ids"], k, times_s, capacity_J_m3K)
     patch = _patch_reader(x, cells) if thermal_interfaces or thermal_baths else None
     interfaces = _interfaces(x, cells, structure["frame"], thermal_interfaces, patch) if thermal_interfaces else []
+    radiators = []
+    if radiation:
+        # A radiating face may also convect, but cannot face another body here.
+        exterior = _patch_reader(x, cells)
+        for interface in thermal_interfaces:
+            exterior(interface["a"])
+            exterior(interface["b"])
+        for spec in radiation:
+            radiators.append(_radiation.boundary(
+                x, exterior, 1 if times_s is None else len(times_s)-1, **spec))
     baths = []
     for spec in thermal_baths:
         B, weights, temp, area = _bath(x, patch, 1 if times_s is None else len(times_s)-1, **spec)
@@ -188,11 +198,19 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
     if times_s is None:
         if any(v is not None for v in (capacity_J_m3K, power_scale, initial_K, pose_indices)):
             raise ValueError("provide times_s for transient assembly inputs")
-        if free.any():
+        iterations = 0
+        if radiators and free.any():
+            T[free] = reference_K
+            iterations = _radiation.advance(radiators, H, T, free, q+bath_load(0), 0)
+        elif free.any():
             direct = _sparse.factor(A, "provide a thermal reference for each connected body")
             T[free] = direct((q + bath_load(0) - H @ T)[free])
         sink = q + bath_load(0) - H @ T
-        balance = sink[~free].sum()+sum(bath_flow(0))-projection["total_W"]
+        flows_rad = []
+        if radiators:
+            load, flows_rad, _ = _radiation.evaluate(radiators, T, 0)
+            sink -= load
+        balance = sink[~free].sum()+sum(bath_flow(0))+sum(flows_rad)-projection["total_W"]
     else:
         times = np.asarray(times_s, float)
         if (times.ndim != 1 or len(times)<2 or not np.isfinite(times).all()
@@ -219,7 +237,10 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             # Solve increments to avoid subtracting large absolute storage terms.
             previous = T.copy()
             applied = factor*q + bath_load(i)
-            if free.any():
+            iterations = 0
+            if radiators and free.any():
+                iterations = _radiation.advance(radiators, H, T, free, applied, i, cap/dt)
+            elif free.any():
                 if last_dt != dt:
                     direct = _sparse.factor(A + diags(cap[free]/dt), "check capacity and step scaling")
                     last_dt = dt
@@ -230,11 +251,18 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             sink = applied - H @ T - change/dt
             supplied = factor*projection["total_W"]
             flows = bath_flow(i)
-            extraction = sink[~free].sum() + sum(flows)
+            flows_rad = []
+            if radiators:
+                load, flows_rad, _ = _radiation.evaluate(radiators, T, i)
+                sink -= load
+            extraction = sink[~free].sum() + sum(flows) + sum(flows_rad)
             balance = extraction + change.sum()/dt - supplied
             audit.append(dict(input_J=float(dt*supplied), stored_J=float(change.sum()),
                               sink_J=float(dt*extraction), imbalance_J=float(-balance*dt),
                               residual_W=float(max(abs(sink[free]), default=0))))
+            if radiators:
+                audit[-1].update(radiation_J=[float(dt*f) for f in flows_rad],
+                                 newton_iterations=iterations)
             if baths:
                 audit[-1]["bath_J"] = [float(dt*f) for f in flows]
             if interfaces:
@@ -251,6 +279,11 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             dict(index=i, time_s=float(times[i]),
                  pose=pose if i == len(times)-1 else mechanical(np.asarray(temperatures[i]))[1])
             for i in indices]
+    if radiators:
+        history["newton_iterations"] = iterations
+        history["radiation"] = [
+            dict(area_m2=area, heat_W=flow, surroundings_K=float(env[-1]))
+            for (_, _, env, area), flow in zip(radiators, flows_rad)]
     if baths:
         history["thermal_baths"] = [
             dict(area_m2=area, heat_W=flow, bath_K=float(t[-1]),

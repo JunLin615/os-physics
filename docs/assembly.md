@@ -220,3 +220,42 @@ Each thermal bath also reports `mean_temperature_K` on the solid side at
 the final time, using the integrated linear triangle weights. See
 [fit bias](identify.md#discretization-bias-in-bath-fits--热浴辨识的离散偏差).
 各热浴另报末时刻实体侧面积平均温度，按线性三角形积分，可用于上面的辨识偏差对照。
+
+## Gray radiation · 灰表面辐射
+
+```sh
+os-physics examples/radiation.json --fields radiation,temperature_K,newton_iterations,balance_W
+python -m unittest discover -s tests -p test_radiation.py
+```
+
+Each radiation entry gives outward exterior faces, emissivity in (0,1]
+and positive surroundings_K, constant or per interval. A face can also
+convect through thermal_baths, but cannot belong to an interface or
+another radiation patch. Assume an unobstructed large black enclosure
+with view factor one. No mutual irradiation or shadowing. Use a separate
+absorptance model for illumination such as [voxel heat](photonics.md).
+
+Outward flux equals emissivity times σ times (T⁴ − surroundings_K⁴),
+σ = 5.670374419e−8 W/(m² K⁴). A 4 by 3 Gauss rule on the mapped triangle
+integrates the degree-five P1 residual and tangent. Damped Newton starts
+at reference_K for steady free nodes or the previous temperature for
+implicit Euler, stops at relative correction 2e−13 and fails after 40
+iterations or unsuccessful backtracking. Check residual_W and balance_W
+for poor scaling. newton_iterations describes the last solve and appears
+per interval too. radiation.heat_W and intervals.radiation_J are positive
+outward, already included in balance_W and intervals.sink_J.
+
+The synthetic 1 W load has the same linear nodal weights as uniform flux
+on 0.005 m². The equilibrium fourth power is 300⁴ + 1/(0.8 σ 0.005),
+giving 334.429520 K. This checks the discrete source and radiation law.
+A real point source would give a nonuniform field. Tests separately check
+a nonuniform triangle by polynomial integration and a two-step pulse by
+scalar root finding with independent quadrature.
+
+radiation 每项给出朝外三角面 faces、发射率 emissivity（大于零且至多为一）
+和恒定或分时段的黑腔温度 surroundings_K。允许同面对流，禁止与传热界面
+重叠或重复计入。只适用无遮挡、视因子为一的大黑腔，不计算面间互照。
+线性温度场的四次方通量乘形函数后按五次多项式积分，稳态及后向欧拉用
+阻尼牛顿法，每步查看迭代次数、残差与热账。向外为正，分面组辐射能量
+已包含在总散热内。合成例离散热载荷等效于均匀面热流，预期 334.429520 K。
+物理点热源不满足均温条件。另以非均温多项式与脉冲标量求根作独立对照。
