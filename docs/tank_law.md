@@ -463,3 +463,33 @@ windows exclude integration time errors.
 得到 602365.385 ppm，与上述脉冲下界一致。缩到 0.645 秒时单表均可漏检，
 联合无解。此处 required_s 取返回方案中的最大绝对移时，未再优化移时。
 固定 1 秒积分窗，未计窗宽误差。
+
+### Integrating clocks / 计时也改变窗宽
+
+```sh
+python -m benchmarks.tank_width --indices 0
+PYTHONPATH=.:tests python -m unittest test_tank_width
+```
+
+Each meter has its own constant physical period w ≥ 1 s. The integration
+width equals w, with an additional idle pause at each reset. Limit both
+start and end errors to the supplied delays (at most one second), and
+apply skew to both. A zero offset z in W contributes wz joules per
+window. Use wz as a variable so the zero, reset jump and reading limits
+remain linear in w. Enumerate where each clock's ordered endpoint errors
+switch sign. Inside each region the piecewise constant power integrates
+to an affine function of initial shift and period. Minimize the larger
+period excess. Recheck witnesses by intersecting windows with unit bins,
+with zero power outside the record. Solver failures remain unresolved.
+
+两表分别用未知恒定周期 w ≥ 1 秒连续积分，校零另停顿，窗口两端均检查时差。
+以零偏与周期的乘积为变量，枚举端点偏差变号位置，在线性约束下最小化
+较大的周期增量。按实际重叠时间复核，记录外功率为零。合成记录 0
+仅总表就排除漏检。与前节相比，周期也固定、端点都受限，不能单归因于窗宽。
+独立对照为居中的一秒 1 W 脉冲，零偏为零，每窗均值至多 5/11 W，
+两个窗平分 1 J 时最短周期为 1.1 秒。未含快钟、时变速率或实测。
+
+For synthetic record 0 the total meter alone excludes a miss. Period
+constancy and endpoint limits also differ from the fixed-width case.
+The isolated 1 J pulse test attains 1.1 s at 5/11 W by equal splitting.
+No fast clocks, variable rates or measured data.
