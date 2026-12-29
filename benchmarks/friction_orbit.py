@@ -12,10 +12,11 @@ else:
     from friction_heat import stroke
 
 
-def orbit(count):
+def orbit(count, rule="endpoint"):
     if type(count) is not int or count < 3:
         raise ValueError("use at least three intervals per revolution")
     model = stroke(.5)
+    model["slip_rule"] = rule
     model["metadata"].update(source="synthetic circular slip", intervals=count)
     model["steps"] = []
     model["thermal"]["times_s"] = [0.]
@@ -60,8 +61,8 @@ def polygon(model):
     return work, spring-points[-1]
 
 
-def compare(count):
-    model = orbit(count)
+def compare(count, rule="endpoint"):
+    model = orbit(count, rule)
     chord_work, chord_anchor = polygon(model)
     steps = solve(model)["history"][1:]
     theta = np.arange(1, count+1)*2*pi/count
@@ -81,9 +82,10 @@ def compare(count):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--emit", type=int)
+    parser.add_argument("--rule", choices=["endpoint", "chord"], default="endpoint")
     args = parser.parse_args()
     if args.emit is not None:
-        print(json.dumps(orbit(args.emit)))
+        print(json.dumps(orbit(args.emit, args.rule)))
     else:
         for n in (4, 8, 16, 32, 64, 128):
-            print(json.dumps(compare(n)))
+            print(json.dumps(compare(n, args.rule)))
