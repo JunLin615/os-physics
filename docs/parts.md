@@ -525,3 +525,38 @@ time scales. No general error bounds or measurements are implied.
 −1.336 N，轴向 4、8、16 格分别再加 40.017、9.457、2.340 N。边界
 偏低 0.25 K 后解析开离，8 格仍报 3.908 N，16 格才开离。横向各一格，
 仅轴向热胀，未给出任意时间下的截断保证或一般误差界。
+
+### Audit Cartesian supports / 核对直角坐标约束
+
+```sh
+os-physics examples/stop.json --fields cartesian,anchors/right/stop_resultant
+```
+
+`cartesian` reports the net force and moment about the frame origin on
+the undeformed solid for fixed_axes and displacement_m. Add separate
+roller, stop and foundation forces when checking equilibrium. The
+synthetic bar has Cartesian reactions (277.358,369.811,0) N and
+(−1.849,1.387,6.009) N m, cancelling the stop. Each constrained
+component belongs to one group listing all anchors imposing it. Shared
+reactions cannot be apportioned without more information. The older
+per-anchor reaction_N can include the same component multiple times.
+Selected thermal snapshots give a chronological cartesian/history.
+
+By default a quadratic edge with both endpoints constrained on an
+axis also constrains that midpoint to their average. An empty group
+anchor list identifies `implicit_edge_axes` bridging distinct supports.
+For independent feet set `named_midpoints:true` to interpolate only
+where the endpoints share an anchor on that axis. In the compiled
+quadratic solid `midpoint_axes` lists all retained [vertex,vertex,axis]
+triples. An empty list retains no Cartesian midpoint constraints.
+Roller selection remains independent. Point support stresses can
+depend on refinement even if resultant forces converge.
+
+`cartesian` 汇总固定及给定位移对原构形的反力和关于坐标原点的力矩，
+导轨、限位和地基另计。合成杆的约束合力、合矩与限位正好相消。每个
+自由度只归入一个组，多锚点共用时无法独立分摊，旧版逐锚点反力可能重复。
+热快照按时间排序。二阶边两端同轴受约束时默认约束中点为端值平均，
+锚点列表为空的组列出跨支座的隐含边约束。独立支脚可设
+`named_midpoints:true`，仅在两端同轴共用锚点时约束中点。展开后的
+`midpoint_axes` 逐项列出保留的两顶点编号及轴号，空列表释放全部直角
+坐标中点约束。导轨独立处理。点支承应力可能随网格改变。

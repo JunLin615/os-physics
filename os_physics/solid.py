@@ -291,7 +291,7 @@ def _expansion(params):
 
 def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
           loads_N=None, gravity_m_s2=(0,0,0), delta_K=None, tractions=(), order=1, foundations=(), prescribed_m=(),
-          traction_jump_count=0, force_sections=None, strain_gauges=None, rollers=(), stops=()):
+          traction_jump_count=0, force_sections=None, strain_gauges=None, rollers=(), stops=(), midpoint_axes=None):
     """Centroid stress in xx, yy, zz, xy, yz, zx order. DOFs xyz per node."""
     if type(traction_jump_count) is not int or traction_jump_count < 0:
         raise ValueError("traction_jump_count requires a nonnegative integer")
@@ -312,6 +312,22 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
     x, K, f, free, records, edges = _assemble(
         nodes_m, tetrahedra, elastic, material_ids, list(imposed), frame,
         loads_N, gravity_m_s2, delta_K, tractions, order, laws, section_data, stiffness_laws)
+    if midpoint_axes is not None:
+        if edges is None or not isinstance(midpoint_axes,list):
+            raise ValueError("midpoint_axes requires a list on quadratic solids")
+        allowed = set()
+        for entry in midpoint_axes:
+            if (not isinstance(entry,list) or len(entry)!=3 or any(type(i) is not int for i in entry)
+                    or not 0 <= entry[2] < 3):
+                raise ValueError("give midpoint_axes as [vertex_a,vertex_b,axis]")
+            a,b,j = entry
+            allowed.add((min(a,b),max(a,b),j))
+        inferred = {(a,b,j):3*m+j for m,(a,b) in enumerate(edges,len(x)) for j in range(3)
+                    if 3*a+j in imposed and 3*b+j in imposed}
+        if len(allowed)!=len(midpoint_axes) or not allowed.issubset(inferred):
+            raise ValueError("midpoint_axes must select unique edges with both endpoints constrained")
+        released = [i for key,i in inferred.items() if key not in allowed]
+        free = np.union1d(free,np.asarray(released,dtype=int))
     if section_data is not None:
         continuum = K
     if foundations:
@@ -324,7 +340,8 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
             u[dof] = value
         for m, (a,b) in enumerate(edges or (), len(x)):
             for axis in range(3):
-                if 3*a+axis in imposed and 3*b+axis in imposed:
+                if (3*a+axis in imposed and 3*b+axis in imposed
+                        and (midpoint_axes is None or (a,b,axis) in allowed)):
                     u[3*m+axis] = (u[3*a+axis]+u[3*b+axis])/2
     hint = "check rigid modes, disconnected nodes and element conditioning"
     if stops or rollers:

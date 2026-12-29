@@ -199,7 +199,7 @@ def _window(name, face, faces, x, bounds, tolerance):
 
 def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
           gravity_m_s2=(0,0,0), order=1, thermal=None, mirrors=None, mirror_axes="",
-          traction_jump_count=0, force_sections=None, strain_gauges=None):
+          traction_jump_count=0, force_sections=None, strain_gauges=None, named_midpoints=False):
     """Resolve named faces and point anchors after each rebuild."""
     if not parts or not source or tolerance_m < 0:
         raise ValueError("specify parts, source and a nonnegative tolerance_m")
@@ -357,6 +357,11 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
         structure["force_sections"] = force_sections
     if traction_jump_count != 0 or type(traction_jump_count) is not int:
         structure["traction_jump_count"] = traction_jump_count
+    if type(named_midpoints) is not bool:
+        raise ValueError("named_midpoints requires a boolean")
+    if named_midpoints and order == 2:
+        from ._anchor_forces import named_axes
+        structure["midpoint_axes"] = named_axes(anchors,resolved,structure["tetrahedra"])
     if stops:
         structure["stops"] = stops
     if rollers:
@@ -430,5 +435,12 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
                 resolved[name]["mirror_history"] = [
                     dict(index=row["index"], time_s=row["time_s"], **read_mirror(row["structure"]))
                     for row in fields["snapshots"]]
-    return dict(source=source, anchors=resolved, max_snap_m=float(shift.max()), cell_parts=owners,
+    from ._anchor_forces import groups, reactions
+    layout = groups(anchors,resolved,coordinates,motion,named_midpoints)
+    cartesian = reactions(layout,motion)
+    if "snapshots" in fields:
+        cartesian["history"] = [dict(index=row["index"],time_s=row["time_s"],
+                                     **reactions(layout,row["structure"]))
+                                for row in sorted(fields["snapshots"],key=lambda row:row["index"])]
+    return dict(source=source, anchors=resolved, cartesian=cartesian, max_snap_m=float(shift.max()), cell_parts=owners,
                 case=dict(kind=kind, metadata=dict(source=source), **model), fields=fields)
