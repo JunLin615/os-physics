@@ -343,3 +343,57 @@ can pull and do not enforce a friction limit.
 合力、合力矩和储能分配。比值为 1 时背带 y 力矩已为负，倾角仍为正，不能单凭
 力矩方向判断位姿。独立六面体在比值 0 和 10 时为 +12.600、−2.986 µrad。
 这是合成范围内的变号，未证明真实夹具落在区间内。弹簧可受拉且没有摩擦上限。
+
+## Fixed temperature and backing shear / 固定温度与背面剪切
+
+```sh
+python benchmarks/bath_bow.py
+python benchmarks/bath_bow.py --n 4 --layers 4 --order 1 --shear 2e15
+python benchmarks/bath_bow.py --n 4 --layers 4 --order 1 --shear 2e15 --plain
+python benchmarks/bath_bow.py --shear 2e15 --emit | os-physics - --fields dofs,residual_N
+```
+
+Prescribe the exact steady linear temperature of the [asymmetric
+slab](identify.md#separate-the-two-foundations--分开双面支承), with (307,301) K
+baths and (24000,12000) W/(m² K) interfaces. Remove lateral confinement.
+At y=0.5, z=1 mm take three readings of bench z motion at x=(0,0.5,1) mm.
+Each half has small y rotation −Δu_z/Δx. Report right minus left
+(delta_y_rad) and their mean (common_y_rad).
+
+Omit shear to remove both supports and pin six rigid modes at three bottom
+corners. For free thermal strain with gradient g along z the displacement
+α[ΔT(0)r + g(zr − |r|² e_z/2)] plus rigid motion is stress-free.
+Thus the differential angle is αg × 0.5 mm = −34.285714 µrad, reproduced
+by quadratic tetrahedra. With shear specified, replace pins with distributed
+normal stiffnesses (2,5) × 10¹² N/m³ and tangential stiffnesses
+(shear,2e12) N/m³. Zero shear retains both normal supports and upper shear.
+At n=6 and four layers, changing lower shear from 0 to 2e15 moves the
+quadratic differential angle from −35.000 to −25.986 µrad.
+
+Mirrored xyz connectivity, shear=2e15 N/m³, differential angles in µrad
+
+| n × n | layers 层 | linear 一阶 | quadratic 二阶 |
+|---:|---:|---:|---:|
+|2 × 2|2|+26.940|−30.515|
+|4 × 4|2|+15.731|−30.339|
+|4 × 4|4|+0.393|−26.408|
+|6 × 6|4|−6.498|−25.986|
+|6 × 6|6|−11.269|−25.778|
+|8 × 8|6|−14.501|−25.713|
+
+For 4 × 4 × 4, plain connectivity changes linear differential to −6.073
+and common to −1.827 µrad. Reflection symmetry requires zero common
+rotation for these supported cases. Mirroring restores this symmetry
+but leaves the linear differential sign unresolved. Even a force residual
+below 4e−15 N here cannot establish accuracy. No independent supported
+continuum solution, experimental calibration or error bound.
+
+固定上述非对称板稳态解析温度，解除横向约束。顶面中线沿 x 每隔 0.5 mm
+取三点实验台 z 位移，两段绕 y 小转角为负位移斜率，报告右减左及平均。
+省略 shear 时仅约束三角点的六个刚体自由度，按上式自由热膨胀无应力，
+二阶解复现差角 −34.285714 µrad。给 shear 时撤销定位点，双面法向
+刚度同前，上表面切向刚度 2e12 N/m³，下表面切向刚度由 shear 指定。
+6 × 6 × 4 二阶下，后者从零增至 2e15，差角从 −35.000 变为 −25.986 µrad。
+表列强支承下 xyz 镜像剖分。4 × 4 × 4 改用普通剖分，一阶差角 −6.073、
+平均 −1.827 µrad。镜像恢复理论零平均，差角仍可能变号，力平衡残差小于
+4e−15 N 也不能判定精度。合成对照，受支承时尚无独立连续体解或误差上界。
