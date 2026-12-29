@@ -1,0 +1,21 @@
+{
+  "kind": "sliding",
+  "frame": "bench +x, closure along -z",
+  "source": "synthetic translating clamp with clearance",
+  "times_s": [0, 2, 5],
+  "a_m": [[0], [0.004], [0.004]],
+  "b_m": [[0, 0.003, 0.006], [0, 0.003, 0.006], [0, 0.003, 0.006]],
+  "stiffness_N_m": [1000],
+  "drive_N_m": [1000],
+  "closure_m": [[-0.001], [0.001], [-0.002]],
+  "normal_stiffness_N_m": [2000],
+  "friction": 0.25,
+  "heat_to_a": 0.3,
+  "contact_W_K": [0.01],
+  "network": {
+    "power_W": [0, 0, 0, 0],
+    "initial_K": [300, 300, 300, 300],
+    "capacity_J_K": [0.01, 0.01, 0.01, 0.01],
+    "integrator": "exponential"
+  }
+}

@@ -203,3 +203,49 @@ class Sliding(unittest.TestCase):
         for values in ([[1, 2]], [[1, 2], [-1, 1], [0, 0]]):
             with self.assertRaisesRegex(ValueError, "normal_N"):
                 solve(dict(self.case, normal_N=values))
+
+    def test_clearance_cycle(self):
+        case = json.loads((Path(__file__).parents[1]/"examples/sliding_clamp.json").read_text())
+        result = solve(case)
+        # During contact, shear ramps 0 to 0.5 N over 2 mm commanded
+        # travel. Elastic extensions consume 1 mm. The rest is slip.
+        for row, fraction, work in zip(result["history"], (.5, 1/3), (.001, -.001)):
+            self.assertAlmostEqual(row["contact_fraction"][0], fraction)
+            self.assertAlmostEqual(sum(x[-1] for x in row["contact_links"]), .01*fraction)
+            self.assertAlmostEqual(row["normal_work_J"][0], work)
+            self.assertAlmostEqual(row["slip_m"][0], .001)
+            self.assertAlmostEqual(row["dissipated_J"], .00025)
+            self.assertAlmostEqual(row["total_imbalance_J"], 0., places=14)
+        self.assertAlmostEqual(result["history"][0]["total_stored_J"], .00125)
+        self.assertAlmostEqual(.01*sum(np.array(result["thermal"]["temperature_K"])-300), .0005)
+
+    def test_independent_contact_times(self):
+        case = dict(self.case, closure_m=[[.001, -.003], [-.003, .001], [-.001, -.001]],
+                    normal_stiffness_N_m=[2000, 4000])
+        case.pop("normal_N")
+        r = solve(case)
+        self.assertAlmostEqual(r["initial_normal_stored_J"], .001)
+        self.assertEqual(r["history"][0]["contact_fraction"], [.25, .25])
+        self.assertEqual(r["history"][1]["contact_fraction"], [0., .5])
+        # Independent prescribed-force replay with explicit opening knots.
+        replay = dict(self.case, times_s=[0, .25, .75, 1, 2, 3],
+                      normal_N=[[2, 0], [0, 0], [0, 0], [0, 4], [0, 0], [0, 0]])
+        for key in ("a_m", "b_m"):
+            replay[key] = np.array([np.interp(replay["times_s"], case["times_s"], col)
+                                    for col in np.array(case[key]).T]).T.tolist()
+        fine = solve(replay)["history"]
+        for row, parts in zip(r["history"], (fine[:3], fine[3:])):
+            for name in ("work_a_J", "work_b_J", "loss_J", "slip_m"):
+                np.testing.assert_allclose(row[name], np.sum([x[name] for x in parts], axis=0),
+                                           atol=1e-14)
+            self.assertAlmostEqual(row["total_imbalance_J"], 0., places=13)
+
+    def test_normal_inputs(self):
+        case = dict(self.case, closure_m=[[0, 0]]*3, normal_stiffness_N_m=[1, 2])
+        with self.assertRaisesRegex(ValueError, "choose"):
+            solve(case)
+        case.pop("normal_N")
+        for update in (dict(closure_m=None), dict(normal_stiffness_N_m=None),
+                       dict(normal_stiffness_N_m=[1, -1]), dict(closure_m=[[1]])):
+            with self.assertRaises(ValueError):
+                solve(dict(case, **update))
