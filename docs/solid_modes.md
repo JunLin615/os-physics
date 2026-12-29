@@ -1054,3 +1054,50 @@ Q2(2) 减 P2 列。Q2(n) 用 4n × n × n 个六面体生成合成观测，Q2(3)
 留出总偏差各变化不足 0.00001 nrad。只减读数噪声时，Q2(3) 拟合把部分误差
 吸收到 y 偏移中，注入 0.45 mm 却估为 0.298 mm。仅靠一个离散差方向无法保证
 精度。两网格共用降阶脉冲传播，空间收敛尚未证实，无实测。
+
+### Test the correction on a third grid / 第三网格留出检验
+
+```sh
+OPENBLAS_NUM_THREADS=1 python benchmarks/registration_transfer.py
+```
+
+Use only shifted Q2(4) to generate the six synthetic training and two
+held-out readings. No Q2(4) result enters the design columns. The first
+four parameters remain length, width, x and y changes in mm. At nominal
+geometry, coarse uses Q2(2) − P2, fine uses Q2(3) − P2, and both uses
+Q2(2) − P2 together with Q2(3) − Q2(2). Each has a free dimensionless
+coefficient per contrast. The suffix _q3_slopes replaces the four P2
+geometry derivatives with Q2(3) central differences. As before, the holdout is the +0.55 ms pair.
+
+仅用偏移后的 Q2(4) 生成六个训练读数和两个留出读数，设计矩阵不使用
+Q2(4)。前四个参数仍为长、宽、x、y 变化量（mm）。在标称几何上，
+coarse 采用 Q2(2) − P2，fine 采用 Q2(3) − P2，both 同时采用
+Q2(2) − P2 和 Q2(3) − Q2(2)，每列独立拟合无量纲系数。
+带 _q3_slopes 的方案用 Q2(3) 中心差分替代 P2 几何导数。
+留出时序仍为 +0.55 ms。
+
+24 modes, 0.01 nrad and 0.0025 mm standard deviations, 95% joint target.
+Errors are fitted minus synthetic at the noiseless inputs.
+24 阶，标准差 0.01 nrad 和 0.0025 mm，目标联合覆盖率 95%。
+误差取无噪输入下拟合减合成值。
+
+| Model / 模型 | Translation / 平动 nrad | Twist / 扭转 nrad | Whitened residual norm / 白化残差范数 | Expected coverage / 理论覆盖率 |
+|---|---:|---:|---:|---:|
+| coarse | −0.02136 | −0.29809 | 95.12 | <0.001% |
+| fine | +0.00279 | −0.00523 | 14.15 | 92.92% |
+| fine_q3_slopes | +0.00273 | −0.05878 | 20.01 | 0.14% |
+| both | +0.00086 | +0.02578 | 10.73 | 49.90% |
+| both_q3_slopes | −0.00206 | +0.00335 | 1.20 | 94.19% |
+
+For this pulse pair, adding the second contrast to the Q2(3) slope
+model brings y from 0.423 to 0.451 mm (injected 0.45 mm). With P2
+slopes the second contrast worsens coverage despite reducing the
+training residual. The joint change helps here, still below 95%.
+Comparing models on this pair makes it exploratory. Validate the
+choice on a new offset and timing before relying on it. Shared modal
+propagation and one synthetic grid cannot bound spatial error.
+
+采用 Q2(3) 导数时，双列使 y 估计从 0.423 改到 0.451 mm（注入 0.45 mm）。
+采用 P2 导数时，双列虽降低训练残差，覆盖率却下降。两项同时调整在此例有
+帮助，仍未达到 95%。这对读数已用于比较模型，还需另留位置和时序验证选择。
+各网格共用降阶传播，单个合成留出网格无法给出空间误差界。

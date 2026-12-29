@@ -38,13 +38,13 @@ def prediction(center, truth, gain, noise_nrad, level):
 
 def fit(jac, delta, holdout, truth, markers, positions, noise_nrad, marker_mm, level=.95):
     """Whiten independent readings and marker constraints before the rank test."""
-    rows = np.eye(5)[list(markers)]
+    rows = np.eye(jac.shape[1])[list(markers)]
     a = np.vstack((jac/noise_nrad, rows/marker_mm))
     b = np.r_[delta/noise_nrad, positions[list(markers)]/marker_mm]
     u, s, vt = np.linalg.svd(a, full_matrices=False)
     rank = int(np.sum(s > s[0]*1.e-10))
     result = dict(rank=rank, singular_values=s.tolist(), solution=None)
-    if rank == 5:
+    if rank == jac.shape[1]:
         inverse = (vt.T/s) @ u.T
         x = inverse @ b
         result["solution"] = dict(estimate=x.tolist(), std=np.linalg.norm(inverse, axis=1).tolist(),
