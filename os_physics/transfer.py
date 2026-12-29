@@ -10,19 +10,13 @@ def _xyz(value, name):
     return a
 
 
-def _power(points_m, power_W, total_W, nodes_m, triangles, tolerance_m=1e-9):
+def _project(points_m, nodes_m, triangles, tolerance_m):
     p = _xyz(points_m, "points_m")
     nodes = _xyz(nodes_m, "nodes_m")
     faces = np.asarray(triangles)
     if (faces.ndim != 2 or faces.shape[1] != 3 or not len(faces)
             or faces.dtype.kind not in "iu" or faces.min() < 0 or faces.max() >= len(nodes)):
         raise ValueError("triangles must be valid zero-based index triples")
-    w = np.asarray(power_W, dtype=float)
-    if w.shape != (len(p),) or not np.isfinite(w).all() or np.any(w < 0):
-        raise ValueError("power_W requires one finite nonnegative wattage per point")
-    if (not np.isfinite(total_W) or total_W < 0
-            or not np.isclose(w.sum(), total_W, rtol=1e-10, atol=0)):
-        raise ValueError("total_W must agree with the sum of integrated power_W")
     if not np.isfinite(tolerance_m) or tolerance_m < 0:
         raise ValueError("tolerance_m must be finite and nonnegative")
 
@@ -31,7 +25,7 @@ def _power(points_m, power_W, total_W, nodes_m, triangles, tolerance_m=1e-9):
     if np.any(np.linalg.cond(edges) > 1e10):
         raise ValueError("degenerate or ill-conditioned triangle")
     inverse = np.linalg.pinv(edges)
-    loads = np.zeros(len(nodes))
+    covered, vertices, weights = [], [], []
     missing, distances, selected = [], [], []
     for i, point in enumerate(p):
         # Project orthogonally. Accept only triangle interiors and numerical edge ties.
@@ -48,16 +42,38 @@ def _power(points_m, power_W, total_W, nodes_m, triangles, tolerance_m=1e-9):
             missing.append(i)
             selected.append(None)
             continue
-        loads[faces[j]] += w[i] * bary[j]
+        covered.append(i)
+        vertices.append(faces[j])
+        weights.append(bary[j])
         distances.append(float(d[j]))
         selected.append(j)
+    report = dict(covered_indices=covered, uncovered_indices=missing,
+                  triangle_indices=selected, distance_m=distances,
+                  max_distance_m=max(distances, default=None), tolerance_m=tolerance_m,
+                  point_coverage=len(distances) / len(p))
+    return (np.asarray(vertices, dtype=int).reshape(-1, 3),
+            np.asarray(weights, dtype=float).reshape(-1, 3), report)
+
+
+def _power(points_m, power_W, total_W, nodes_m, triangles, tolerance_m=1e-9):
+    w = np.asarray(power_W, dtype=float)
+    if w.shape != (len(points_m),) or not np.isfinite(w).all() or np.any(w < 0):
+        raise ValueError("power_W requires one finite nonnegative wattage per point")
+    if (not np.isfinite(total_W) or total_W < 0
+            or not np.isclose(w.sum(), total_W, rtol=1e-10, atol=0)):
+        raise ValueError("total_W must agree with the sum of integrated power_W")
+    vertices, weights, report = _project(points_m, nodes_m, triangles, tolerance_m)
+    loads = np.zeros(len(nodes_m))
+    np.add.at(loads, vertices, w[report["covered_indices"], None] * weights)
     mapped = float(loads.sum())
-    lost = float(w[missing].sum())
+    lost = float(w[report["uncovered_indices"]].sum())
     return dict(nodal_power_W=loads.tolist(), mapped_W=mapped, unmapped_W=lost,
                 total_W=float(total_W), balance_error_W=float(mapped + lost - total_W),
-                uncovered_indices=missing, triangle_indices=selected,
-                max_distance_m=max(distances, default=None), tolerance_m=tolerance_m,
-                point_coverage=len(distances) / len(p))
+                **report)
+
+
+class _InsufficientSpan(ValueError):
+    """The sample layout cannot determine a unique pose."""
 
 
 def _fit(points_m, displacement_m):
@@ -71,7 +87,7 @@ def _fit(points_m, displacement_m):
     yc = xc + (d - shift)
     u, s, vt = np.linalg.svd(yc.T @ xc)
     if s[1] <= 1e-12 * s[0]:
-        raise ValueError("use three or more well-separated noncollinear correspondences")
+        raise _InsufficientSpan("use three or more well-separated noncollinear correspondences")
     if np.linalg.det(u @ vt) < 0:
         u[:, -1] *= -1
     r = u @ vt
@@ -84,11 +100,23 @@ def _transform(rotation, translation):
     return dict(rotation=rotation.tolist(), translation_m=translation.tolist())
 
 
-def _pose(points_m, displacement_m, datum=None):
+def _normals(normals, count):
+    n = _xyz(normals, "normals")
+    if len(n) != count or not np.allclose(np.linalg.norm(n, axis=1), 1, rtol=1e-9, atol=0):
+        raise ValueError("provide one unit normal per sample in reference axes")
+    return n
+
+
+def _pose(points_m, displacement_m, datum=None, normals=None):
     r, t, residual = _fit(points_m, displacement_m)
     out = _transform(r, t)
     out["residual_m"] = residual.tolist()
     out["rms_m"] = float(np.sqrt(np.mean(np.sum(residual**2, axis=1))))
+    if normals is not None:
+        n = _normals(normals, len(residual))
+        sag = np.sum(n * residual, axis=1)
+        out.update(sag_m=sag.tolist(), sag_rms_m=float(np.sqrt(np.mean(sag**2))),
+                   sag_pv_m=float(np.ptp(sag)))
     if datum is not None:
         rd, td, rest = _fit(**datum)
         out["datum"] = _transform(rd, td)
@@ -97,16 +125,52 @@ def _pose(points_m, displacement_m, datum=None):
     return out
 
 
+def _surface(points_m, nodes_m, triangles, displacement_m=None, temperature_K=None,
+             normals=None, datum=None, tolerance_m=1e-9):
+    if displacement_m is None and (temperature_K is None or datum is not None):
+        raise ValueError("provide displacement_m for pose or temperature_K for sampling")
+    ids, weights, out = _project(points_m, nodes_m, triangles, tolerance_m)
+    vertices = np.asarray(nodes_m, dtype=float)[ids]
+    points = np.einsum("ij,ijk->ik", weights, vertices)
+    out["projected_m"] = points.tolist()
+    if normals is None:
+        n = np.cross(vertices[:, 1] - vertices[:, 0], vertices[:, 2] - vertices[:, 0])
+        n /= np.linalg.norm(n, axis=1, keepdims=True)
+    else:
+        n = _normals(normals, len(points_m))[out["covered_indices"]]
+    out["normals"] = n.tolist()
+    if temperature_K is not None:
+        temp = np.asarray(temperature_K, dtype=float)
+        if temp.shape != (len(nodes_m),) or not np.isfinite(temp).all() or np.any(temp < 0):
+            raise ValueError("temperature_K requires one finite nonnegative kelvin value per node")
+        out["temperature_K"] = np.sum(weights * temp[ids], axis=1).tolist()
+    if displacement_m is not None:
+        d = _xyz(displacement_m, "displacement_m")
+        if len(d) != len(nodes_m):
+            raise ValueError("provide one displacement_m vector per mesh node")
+        sample = np.einsum("ij,ijk->ik", weights, d[ids])
+        out["displacement_m"] = sample.tolist()
+        out["deformed_m"] = (points + sample).tolist()
+        if len(points) < 3:
+            out["pose_error"] = "fewer than three covered points"
+        else:
+            try:
+                out["pose"] = _pose(points, sample, datum, n)
+            except _InsufficientSpan as exc:
+                out["pose_error"] = str(exc)
+    return out
+
+
 def solve(*, operation, frame, source, **kwargs):
-    """Fit a pose or distribute integrated powers. See docs/transfer.md."""
+    """Fit motion, map powers or sample surface fields. See docs/transfer.md."""
     if not all(isinstance(s, str) and s.strip() for s in (source, frame)):
         raise ValueError("specify nonempty source and frame identifiers")
-    if operation == "power":
+    if operation in ("power", "surface"):
         if kwargs.pop("mesh_frame", None) != frame:
             raise ValueError("transform points into mesh_frame and supply matching frame names")
-        result = _power(**kwargs)
+        result = (_power if operation == "power" else _surface)(**kwargs)
     elif operation == "pose":
         result = _pose(**kwargs)
     else:
-        raise ValueError("operation must be power or pose")
+        raise ValueError("operation must be power, surface or pose")
     return dict(source=source, frame=frame, operation=operation, **result)
