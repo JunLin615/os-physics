@@ -54,15 +54,16 @@ def startup(model, length, width, depth, k, spec, films, *, times_s, initial_K,
             powers = [g*(temperatures[i]-temperatures[j]) for i,j,g in model["links"][:2*n]]
             data = strip(temperatures[2*n:], powers, length, width, depth, k, **spec)
             frame = data["solution"]
-            stress = np.asarray([section["normal_Pa"] for section in data["corrected_sections"]])
+            stress = [np.asarray(section["normal_Pa"]) for section in data["corrected_sections"]]
             if inertia is not None:
-                stresses.append(stress)
+                stresses.append([row[[0,-1]] for row in stress])
                 equilibrium.append(frame["displacement_m_rad"])
                 reactions.append(frame["reaction_N_Nm"])
             readings.append(dict(time_s=time, tip_m_rad=frame["displacement_m_rad"][-1],
                                  tip_spring_N_Nm=frame["spring_N_Nm"][-1],
                                  root_reaction_N_Nm=frame["reaction_N_Nm"][0],
-                                 min_normal_Pa=float(stress.min()), max_normal_Pa=float(stress.max())))
+                                 min_normal_Pa=float(min(row.min() for row in stress)),
+                                 max_normal_Pa=float(max(row.max() for row in stress))))
         out.update(strip_history=readings,
                    peak_abs_rotation_index=max(range(len(readings)),
                                                key=lambda i: abs(readings[i]["tip_m_rad"][2])))
