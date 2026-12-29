@@ -695,3 +695,42 @@ kg⁻¹ᐟ². This rank check excludes other modes, time evolution and calibrati
 对末三阶的单时刻幅值，仅测端面 y 平移时零空间维数为二，加 z 后为一，
 再加扭转后为零。采用质量归一化振型、端面各节点分量独立等噪声和
 正交归一投影，未含其他模态、时序或标定。公开数值参考，非实测。
+
+### Recorded acceleration drives / 支承加速度记录
+
+```sh
+python benchmarks/acceleration_logs.py
+python benchmarks/acceleration_logs.py --emit | os-physics - --fields history/acquisition/logs,history/exposures
+```
+
+In support_drive.transient replace support_m_s2 by a mapping of named
+acceleration_logs. Use the [CSV calibration fields](correlate.md#calibrated-csv-traces--传感器-csv-标定与曝光)
+with m_s2_per_unit replacing m_per_unit. Provide a dimensionless pattern
+in fixed DOF order per log. Each trace must cover the entire requested
+interval. The returned times include every in-range input knot in addition
+to the supplied times_s. Superpose signed patterns after piecewise linear
+interpolation. Call os_physics.sensor_log.acceleration_drive(times_s, logs,
+count) independently with count equal to the number of support DOFs.
+
+history.acquisition reports calibration and coverage, integrated
+velocity_change_m_s and the final anchor position error in fixed order.
+For a linear acceleration on a segment of length h, trapezoidal integration
+of velocity overstates position by h²(a_end−a_start)/12 with sign.
+anchor_integration_error_m sums those terms. No offset removal beyond
+zero_raw or automatic drift correction is applied. This diagnostic
+excludes the structural time error and sensor bias.
+
+Synthetic translation and edge triangles start 125 µs apart. For 16,
+32, 64 requested intervals the union grid has 22, 38, 70 samples and
+the P2 exposure gives −369.47, −308.99, −288.55 nrad. The last maximum
+absolute anchor error is 0.00484 nm. Further time refinement is needed.
+
+support_drive.transient 可用命名 acceleration_logs 替换 support_m_s2。
+按上述 CSV 校准格式把增益改为 m_s2_per_unit，每路给按 fixed 自由度
+排列的无量纲 pattern。记录必须完整覆盖，区间内各路原采样点并入
+times_s 形成实际时间网格。按分段线性插值叠加。history.acquisition
+给校准、覆盖、速度增量和终点支承位置积分误差。每段按速度梯形积分
+减去线性加速度精确积分，差为 h²(末加速度−初加速度)/12。按段累加，
+不自动去漂移，不含结构时间误差及传感器偏差。合成三角脉冲错开
+125 µs，16、32、64 档合并后分别为 22、38、70 个采样点，二阶曝光
+读数为 −369.47、−308.99、−288.55 nrad。仍须时间加密，未实测。

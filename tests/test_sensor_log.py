@@ -62,3 +62,37 @@ class Logs(unittest.TestCase):
             total = np.array(center[name]["combined_"+metric+"_std_m"])
             nominal = np.array(center[name][metric+"_std_m"])
             np.testing.assert_allclose(total**2, nominal**2+measured**2, rtol=1.e-9)
+
+    def test_anchor_integrals(self):
+        import json
+        from pathlib import Path
+        from os_physics import solve
+        case = json.loads(Path("examples/support_startup.json").read_text())
+        del case["exposure"]
+        log = dict(self.trace, csv_text="t,x\n0,0\n1,1\n3,0", zero_raw=0,
+                   seconds_per_tick=.001, clock_offset_s=0., pattern=[0, 0, 1]*3,
+                   m_s2_per_unit=1.)
+        del log["m_per_unit"]
+        case["transient"] = dict(times_s=[0, .003], acceleration_logs={"base": log})
+        h = solve(case)["history"]
+        self.assertEqual(h["times_s"], [0., .001, .003])
+        data = h["acquisition"]
+        # Unit triangle area times distance from its centroid to the end.
+        self.assertAlmostEqual(h["anchor_m_s"][-1][2], .0015)
+        exact = .0015*(.003-.004/3)
+        self.assertAlmostEqual(h["anchor_m"][-1][2]-data["anchor_integration_error_m"][2], exact)
+        np.testing.assert_allclose(data["velocity_change_m_s"], h["anchor_m_s"][-1])
+        case["transient"]["support_m_s2"] = [[0]*9]*2
+        with self.assertRaisesRegex(ValueError, "choose"):
+            solve(case)
+
+    def test_two_drives(self):
+        from os_physics.sensor_log import acceleration_drive
+        log = dict(self.trace, pattern=[1, 1], m_s2_per_unit=1)
+        del log["m_per_unit"]
+        pair = dict(a=log, b=dict(log, clock_offset_s=0, pattern=[1, -1]))
+        drive = acceleration_drive([0, .5], pair, 2)
+        np.testing.assert_allclose(drive["times_s"], [0, .125, .25, .5])
+        np.testing.assert_allclose(drive["support_m_s2"], [[1, 1], [3, 1], [5, 1], [9, 1]])
+        with self.assertRaisesRegex(ValueError, "coverage"):
+            acceleration_drive([0, 4], pair, 2)

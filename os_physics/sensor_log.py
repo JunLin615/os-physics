@@ -5,16 +5,16 @@ import io
 import numpy as np
 
 
-def _trace(windows, *, source, csv_text, time_column, value_column, raw_unit, seconds_per_tick,
-           clock_offset_s, zero_raw, m_per_unit, max_gap_s=None, uncertainty=None):
+def _samples(*, source, csv_text, time_column, value_column, raw_unit, seconds_per_tick,
+             clock_offset_s, zero_raw, scale, max_gap_s):
     if (not all(isinstance(s, str) and s.strip() for s in
                 (source, csv_text, time_column, value_column, raw_unit))
             or time_column == value_column):
         raise ValueError("name source, raw_unit, csv_text and distinct time and value columns")
     if (any(type(x) not in (float, int) or not np.isfinite(x)
-            for x in (seconds_per_tick, clock_offset_s, zero_raw, m_per_unit))
-            or seconds_per_tick <= 0 or m_per_unit == 0):
-        raise ValueError("use finite calibration, positive seconds_per_tick and nonzero m_per_unit")
+            for x in (seconds_per_tick, clock_offset_s, zero_raw, scale))
+            or seconds_per_tick <= 0 or scale == 0):
+        raise ValueError("use finite calibration, positive seconds_per_tick and nonzero scale")
     if max_gap_s is not None and (type(max_gap_s) not in (float, int) or not 0 < max_gap_s < np.inf):
         raise ValueError("max_gap_s must be positive and finite")
     try:
@@ -27,9 +27,18 @@ def _trace(windows, *, source, csv_text, time_column, value_column, raw_unit, se
     except (csv.Error, ValueError) as exc:
         raise ValueError("CSV needs named unique columns and at least two complete numeric samples") from exc
     t = raw[:, 0]*seconds_per_tick + clock_offset_s
-    z = (raw[:, 1]-zero_raw)*m_per_unit
+    z = (raw[:, 1]-zero_raw)*scale
     if not np.isfinite([t, z]).all() or np.any(np.diff(t) <= 0.):
         raise ValueError("use finite samples and increasing calibrated timestamps")
+    return raw, t, z
+
+
+def _trace(windows, *, source, csv_text, time_column, value_column, raw_unit, seconds_per_tick,
+           clock_offset_s, zero_raw, m_per_unit, max_gap_s=None, uncertainty=None):
+    raw, t, z = _samples(source=source, csv_text=csv_text, time_column=time_column,
+                         value_column=value_column, raw_unit=raw_unit, seconds_per_tick=seconds_per_tick,
+                         clock_offset_s=clock_offset_s, zero_raw=zero_raw, scale=m_per_unit,
+                         max_gap_s=max_gap_s)
     means, gaps = [], []
     if uncertainty is not None:
         from scipy.sparse import csr_matrix
@@ -89,3 +98,47 @@ def reduce_logs(windows_s, logs):
         except (ValueError, TypeError) as exc:
             raise ValueError(f"sensor {channel}: {exc}") from exc
     return result
+
+
+def acceleration_drive(times_s, logs, count):
+    """Superpose calibrated scalar histories, retaining every in-range sample knot."""
+    from .frame import _array
+    grid = np.asarray(times_s, float)
+    if (grid.ndim != 1 or len(grid) < 2 or grid[0] != 0 or not np.isfinite(grid).all()
+            or np.any(np.diff(grid) <= 0) or type(count) is not int or count <= 0):
+        raise ValueError("provide increasing times_s starting at zero and positive support count")
+    if not isinstance(logs, dict) or not logs:
+        raise ValueError("provide named acceleration_logs")
+    traces, report = [], {}
+    for name, row in logs.items():
+        if not isinstance(name, str) or not name.strip() or not isinstance(row, dict):
+            raise ValueError("name each acceleration log")
+        spec = row.copy()
+        try:
+            gain = spec.pop("m_s2_per_unit")
+            limit = spec.pop("max_gap_s", None)
+            pattern = _array(spec.pop("pattern"), (count,), "pattern")
+            raw, t, a = _samples(scale=gain, max_gap_s=limit, **spec)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError(f"acceleration log {name}: {exc}") from exc
+        if t[0] > 0 or t[-1] < grid[-1]:
+            raise ValueError(f"extend {name} coverage over the integration interval")
+        first = np.searchsorted(t, 0., side="right")-1
+        last = np.searchsorted(t, grid[-1])
+        gap = float(np.diff(raw[first:last+1, 0]).max()*spec["seconds_per_tick"])
+        if limit is not None and gap > limit:
+            raise ValueError(f"{name} sample interval exceeds max_gap_s")
+        grid = np.union1d(grid, t[first+1:last])
+        traces.append((t, a, pattern))
+        spec.pop("csv_text")
+        report[name] = dict(**spec, coverage_s=[float(t[0]), float(t[-1])],
+                            samples=len(t), max_sample_gap_s=gap, m_s2_per_unit=gain)
+    drive = np.zeros((len(grid), count))
+    for t, a, pattern in traces:
+        drive += np.outer(np.interp(grid, t, a), pattern)
+    dt = np.diff(grid)
+    impulse = dt @ (.5*drive[:-1] + .5*drive[1:])
+    # Exact trapezoid error in position for a linear acceleration segment.
+    error = dt**2 @ np.diff(drive, axis=0)/12
+    return dict(times_s=grid.tolist(), support_m_s2=drive.tolist(), logs=report,
+                velocity_change_m_s=impulse.tolist(), anchor_integration_error_m=error.tolist())
