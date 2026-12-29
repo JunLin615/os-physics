@@ -4,7 +4,8 @@ from scipy.stats import chi2
 
 
 def predict(training_K, library_K, future_difference_K, sigma_K, *,
-            reference_K=None, reference_sigma_K=None, coverage=.95):
+            reference_K=None, reference_sigma_K=None, coverage=.95,
+            training_error_K=0., future_error_K=0.):
     """Invert a joint Gaussian test, keeping disconnected prediction intervals.
 
     Training has shape (times, 2) or (runs, times, 2). Library shape is
@@ -12,6 +13,8 @@ def predict(training_K, library_K, future_difference_K, sigma_K, *,
     per candidate. Optional reference readings measure the additive offset
     independently at each training time. All noise samples are independent
     before contrasts. Bounds predict one new measured difference per run.
+    Optional deterministic model error bounds apply per training channel
+    (scalar or vector by time) and to the future difference (scalar).
     """
     y = np.asarray(training_K, float)
     if y.ndim == 2:
@@ -27,9 +30,13 @@ def predict(training_K, library_K, future_difference_K, sigma_K, *,
         raise ValueError("coverage in (0,1) and positive finite channel noise required")
     if (reference_K is None) != (reference_sigma_K is None):
         raise ValueError("reference readings and uncertainty must be supplied together")
+    error = np.broadcast_to(np.asarray(training_error_K, float), (y.shape[1],))
+    if not np.isfinite(error).all() or (error < 0).any() or not 0 <= future_error_K < np.inf:
+        raise ValueError("finite nonnegative model error bounds required")
     residual = y[:, None] - models
     scale = np.sqrt(2.)*sigma_K
-    score = np.sum(((residual[..., 1]-residual[..., 0])/scale)**2, axis=-1)
+    contrast = np.abs(residual[..., 1]-residual[..., 0])
+    score = np.sum((np.maximum(contrast-2*error, 0.)/scale)**2, axis=-1)
     dof = y.shape[1]+1
     if reference_K is not None:
         ref = np.atleast_2d(np.asarray(reference_K, float))
@@ -37,10 +44,11 @@ def predict(training_K, library_K, future_difference_K, sigma_K, *,
                 or not 0 < reference_sigma_K < np.inf):
             raise ValueError("one finite offset per pair and positive reference noise required")
         width = np.hypot(reference_sigma_K, sigma_K/np.sqrt(2.))
-        score += np.sum(((residual.mean(axis=-1)-ref[:, None])/width)**2, axis=-1)
+        common = np.abs(residual.mean(axis=-1)-ref[:, None])
+        score += np.sum((np.maximum(common-error, 0.)/width)**2, axis=-1)
         dof += y.shape[1]
     cutoff = chi2.ppf(coverage, dof)
-    half = scale*np.sqrt(np.maximum(cutoff-score, 0.))
+    half = future_error_K + scale*np.sqrt(np.maximum(cutoff-score, 0.))
     if not np.isfinite(score).all() or not np.isfinite(half).all():
         raise ArithmeticError("prediction scale overflow")
     return dict(score=score, dof=dof, cutoff=cutoff, retained=score <= cutoff,

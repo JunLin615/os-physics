@@ -52,3 +52,40 @@ The last row violates the assumed loading range.
 0.120、0.124 W/K 的九种组合，真值为 3 J/K、0.120 W/K 时另一支
 保留零次。若实际为 0.114 W/K，覆盖降至 3110/4096。以上为合成抽样，
 有限库不能排除连续参数中的其他解，标定范围需另有依据。
+
+## Continuous loading / 连续加载范围
+
+Run `python -m benchmarks.probe_boxes`. Subdivide [2.9, 3.1] J/K by
+[0.116, 0.124] W/K into n × n cells. Compute center histories with a
+symmetric thermal eigensolve. The temperature-rise generator has nonnegative
+off-diagonals and nonpositive row sums. Its exponential is positive and
+contracts the maximum norm. Thus all center rises are between zero and
+1.3 min(t,10) K (2.6 W into 2 J/K). For capacity a and conductance k,
+the generator difference acting on center temperatures is their coupon
+minus auxiliary difference times rates bounded by
+
+    d = max(0.004/2, 0.004/2.9 + 0.124 × 0.1/2.9²) / n.
+
+The two rates are changes in k/2 and k/a. Integrate the forcing bound
+through the perturbed contracting propagator. At t ≥ 10 s this gives
+per-channel error ε = 1.3 d [t² − (t − 10)²]/2 K. Pass ε at 10, 14 s
+to `training_error_K` and 2ε at 20 s to `future_error_K`. Shrinking
+absolute contrasts by up to 2ε and mean residuals by ε gives a score
+lower bound. Expand the future interval by the difference error.
+A retained cell may be infeasible. Rejection excludes the cell under the
+joint test in exact arithmetic. No floating-point enclosure is included.
+
+With independent DOP853 truth at 2.95 J/K, 0.118 W/K and the same offset
+and channel assumptions without reference, n = 1, 2, 4 leaves the second
+branch possible for 256, 26, 0 of 256 draws. At n = 64 the 20 s channel
+bound is 8.70 mK, and 255 future readings are covered. Only the auxiliary
+parameters vary continuously, with constant properties throughout the run.
+
+连续覆盖上述标定矩形，分为 n × n 小格，用对称热模态求格心温升。热网络
+传播保持非负且最大范数不增，格心温升介于零与 1.3 min(t,10) K 之间。
+用上式 d 限制 k/2 与 k/a 的变化，积分格心试块与辅助探头温差造成的
+扰动得逐通道误差界 ε。训练差值与均值残差绝对值分别最多减去 2ε、ε，
+下限为零，留出差区间两端各放宽 2ε。保留格可能无解，排除仅针对该联合
+检验，未包围浮点误差。独立生成参数 2.95 J/K、0.118 W/K，无同期参考。
+n 从 1、2 到 4，256 次中另一支未能排除的次数为 256、26、0。n 为 64 时
+20 秒通道界 8.70 mK，覆盖 255 次。仅辅助参数连续变化，每次计算中恒定。
