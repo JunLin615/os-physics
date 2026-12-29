@@ -232,3 +232,55 @@ See tests/test_contact_time.py for opening and insulated pair checks.
 散热和储能变化得到 imbalance_J，内部传热抵消。力学仍为准静态，无摩擦生热。
 单节点算例热容 1 J/K，总热导 0.1 W/K，10 秒末解析温升为 10/e K。时间步
 从 4 加密至 32 步时误差由 0.4172 降至 0.0567 K。开闭附近需单独加密。
+
+## Sliding band and energy · 滑移带与能量
+
+```sh
+python benchmarks/contact_fronts.py --case | os-physics - --fields history/1/resultants
+python benchmarks/contact_fronts.py
+python -m unittest discover -s tests -p test_contact_fronts.py
+```
+
+Use the fixed strip above with the pivot on z = 2 mm. After closing, move
+the stop by D = 0.9 µm along +y at constant pressure, μ = 0.31,
+kt = kn = 10¹¹ Pa/m. With a = 3.7 mm and tilt θ = 0.001 rad, slip
+extends from a to a+b where b = kt D/(μ kn θ). For r = (x−a)/b
+between zero and one, shear is kt D r and irreversible travel is D(1−r).
+Beyond the band the shear stays at kt D with zero slip. Integrating gives
+1.745419 N tangential force and width × b × kt D²/6 = 156.774 nJ of work.
+The computed work sums minus the contact force dotted with the anchor
+increment. This is exact per spring only for this monotone constant-pressure
+slide with fixed direction after normal seating.
+
+Replay both steps after bisecting each interval whose endpoint states
+differ. The seed must sample all three states. Compare five rounds against
+uniform spacing at the same final cell count. Errors are computed minus
+analytic, with compression positive. Cell counts exclude earlier solves.
+
+| mesh / 划分 | cells / 格数 | front bracket / 分界区间宽 µm | normal / 法向 mN | shear / 切向 mN | work / 功 nJ |
+|---|---:|---:|---:|---:|---:|
+| uniform / 均匀 |14|714.29|15.061|−1.174|−0.029|
+| fronts / 仅分界 |14|78.125|0.281|−0.00725|−25.062|
+| uniform / 均匀 |47|212.77|2.154|0.572|−0.157|
+| fronts + slip interior / 分界与滑移区内部 |47|78.125|0.281|−0.00725|0.050|
+
+Interior work density is quadratic. Front-only refinement misses that
+curvature even when forces look accurate. The small uniform 14-cell work
+error also depends on cancellation. This synthetic comparison isolates
+quadrature. It cannot establish accuracy for deformable bodies. Compare
+travel against edge clearances, texture and pressure length scales before
+using fixed pairs. If overlap or partners change appreciably, use updated
+contact geometry and history transfer. Compare possible dissipated power
+(work times cycle rate for repeated identical strokes, counting return
+separately) with the local thermal budget. Temperature prediction with
+significant dissipation needs heat partition and transient transport.
+
+合成刚性条绕上表面倾斜压紧后，沿 +y 恒压平移 0.9 µm。开闭与滑粘分界分别位于
+3.7 和 6.603226 mm。滑移带内切应力线性上升，不可逆位移线性下降，两者乘积
+积分为 156.774 nJ。上述锚点增量做功公式仅用于此恒压单向滑移。初始网格须采到
+三种状态，每轮仅二分状态不同的区间或同时二分滑移区内部，重新计算两步。
+表列计算减解析值，法向压缩为正，格数仅计末次网格。只追踪分界会漏掉带内二次
+功密度的积分误差，均匀网格也可能因误差抵消而偶然准确。此例不验证变形体精度。
+滑移距离应与边缘余量、表面纹理和压强变化尺度比较，配对与覆盖显著变化时需更新
+接触几何并传递历史。相同冲程的功乘频率可与局部热预算比较，回程需另算。若不可
+忽略，还需热量分配和瞬态传热模型，当前未把耗散注入热场。
