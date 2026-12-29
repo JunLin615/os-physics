@@ -13,7 +13,8 @@ else:
     from finite_fixture import case as fixture
 
 
-def case(local=True, gap_nm=17.23, slope=25000., bath_K=299., depth=1, layers=1, plane=1, reflect=None, rest_nm=None):
+def case(local=True, gap_nm=17.23, slope=25000., bath_K=299., depth=1, layers=1, plane=1,
+         reflect=None, rest_nm=None, modulus_GPa=None):
     plate = fixture(gap_nm=gap_nm,layers=layers,plane=plane)
     info = plate["metadata"]
     body = plate["structure"]
@@ -37,6 +38,11 @@ def case(local=True, gap_nm=17.23, slope=25000., bath_K=299., depth=1, layers=1,
                  thermal=dict(conductivity_W_mK=dict(metal=100.),reference_K=300.,observe="top",
                               absorption=None,fixed_K=dict(top=300.1),
                               thermal_baths=dict(sink=dict(h_W_m2K=2500.,bath_K=bath_K))))
+    if modulus_GPa is not None:
+        if not 0 < modulus_GPa < np.inf:
+            raise ValueError("positive finite modulus required")
+        model["materials"]["metal"]["E_Pa"] = float(modulus_GPa)*1e9
+        model["source"] += ", synthetic modulus override at 300 K"
     if reflect is not None:
         # Mirror the isotropic physical problem on the same tetrahedral grid.
         # Anchor names keep their original physical meaning in the readout.
@@ -124,6 +130,7 @@ if __name__ == "__main__":
     parser.add_argument("--gap-nm", type=float, default=17.23)
     parser.add_argument("--rest-nm", type=float, nargs=3, help="pad 1, 2 and 3 offsets along -z")
     parser.add_argument("--bath-K", type=float, default=299.)
+    parser.add_argument("--modulus-GPa", type=float, help="synthetic modulus at 300 K")
     parser.add_argument("--slope", type=float, default=25000.)
     parser.add_argument("--depth", type=int, default=1)
     parser.add_argument("--layers", type=int, default=1)
