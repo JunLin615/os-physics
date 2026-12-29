@@ -157,3 +157,49 @@ class Sliding(unittest.TestCase):
         self.assertAlmostEqual(sum(last), sum(initial))
         for x in r["thermal"]["intervals"]:
             self.assertAlmostEqual(x["imbalance_J"], 0, places=14)
+
+    def test_release_and_reclose(self):
+        data = json.loads((Path(__file__).parents[1]/"examples/sliding_unload.json").read_text())
+        result = solve(data)
+        load, release, opened, close = result["history"]
+        # Series stiffness 500 N/m. At 1 N, total energy is 1 mJ.
+        # Holding the anchor while the cap drops linearly dissipates it all.
+        self.assertAlmostEqual(load["stored_J"], .001)
+        self.assertEqual(release["segments"], [[0, 1]])
+        self.assertAlmostEqual(release["work_a_J"][0], 0)
+        self.assertAlmostEqual(release["slip_m"][0], .002)
+        self.assertAlmostEqual(release["loss_J"][0], .001)
+        # Integrate 2*(1-t) times B shapes on either side of t=1/2.
+        np.testing.assert_allclose(release["heat_b_W"],
+                                   .0007*np.array([1/12, 19/21, 1/84]))
+        self.assertEqual(opened["contact_links"], [])
+        self.assertEqual(opened["slip_m"], [0])
+        self.assertEqual(close["reaction_a_N"], [.5])
+        temp = result["thermal"]["history_K"]
+        self.assertEqual(temp[2], temp[3])
+        self.assertAlmostEqual(.01*sum(np.array(temp[-1])-300), .001)
+
+    def test_interior_yield_and_restick(self):
+        # F_trial=log(1+t) N and cap=.01+.75*t N. Both endpoints
+        # are inside the cone. Slip ends at t=1/3 when the rates match.
+        self.case.update(times_s=[0, 1], a_m=[[.001], [.003]],
+                         b_m=[[0, .004], [0, .008]], stiffness_N_m=[1000],
+                         normal_N=[[.04], [3.04]])
+        row = solve(self.case)["history"][0]
+        self.assertGreater(row["dissipated_J"], 0.)
+        end = .26+np.log(2/(4/3))
+        self.assertAlmostEqual(row["reaction_a_N"][0], -end)
+        self.assertAlmostEqual(row["slip_m"][0], (np.log(2)-end)/1000)
+        self.assertAlmostEqual(row["imbalance_J"], 0., places=13)
+
+    def test_constant_load_history(self):
+        for drive in (None, [1000, 2000]):
+            base = dict(self.case, drive_N_m=drive)
+            fixed = solve(base)["history"]
+            replay = solve(dict(base, normal_N=[base["normal_N"]]*3))["history"]
+            for a, b in zip(fixed, replay):
+                for key in ("slip_m", "work_b_J", "heat_b_W", "heat_a_W", "reaction_a_N"):
+                    np.testing.assert_allclose(a[key], b[key], atol=1e-14)
+        for values in ([[1, 2]], [[1, 2], [-1, 1], [0, 0]]):
+            with self.assertRaisesRegex(ValueError, "normal_N"):
+                solve(dict(self.case, normal_N=values))

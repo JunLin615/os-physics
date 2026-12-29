@@ -47,41 +47,56 @@ def _stroke(x, left, right, spring, stiffness, limit):
     return end, abs(plastic), work, share, residence
 
 
-def _driven(command, track, extension, k, cap, drive):
-    """Equilibrate one spring-driven point on a piecewise affine moving track."""
+def _driven(command, track, extension, k, caps, drive):
+    """Equilibrate one spring-driven point with a linearly varying Coulomb cap."""
     from scipy.optimize import brentq
 
     speed = command[1]-command[0]
     rates = track[1]-track[0]
-    force = np.clip(k*extension, -cap, cap)
-    start = command[0]-force/drive
-    j = int(np.clip(np.searchsorted(track[0], start)-1, 0, len(rates)-2))
-    if start < track[0, 0] or start > track[0, -1]:
-        raise ValueError("B must cover driven A")
-    if start == track[0, j+1] and speed > rates[j+1]:
-        j += 1
+    dc = caps[1]-caps[0]
+    elastic = 1/(1+k/drive)
+    force = np.clip(k*extension, -caps[0], caps[0])
     t = 0.
     path = []
     work_b = np.zeros_like(rates)
     heat = np.zeros_like(rates)
     residence = np.zeros_like(rates)
     work_a = slip = 0.
+    start = command[0]-force/drive
+    if start < track[0, 0] or start > track[0, -1]:
+        raise ValueError("B must cover driven A")
+    j = int(np.clip(np.searchsorted(track[0], start)-1, 0, len(rates)-2))
+    transitions = 0
     while t < 1:
+        transitions += 1
+        if transitions > 12*len(rates):
+            raise ValueError("unresolved sliding events, subdivide the stroke")
         if j < 0 or j >= len(rates)-1:
             raise ValueError("B must cover driven A")
         pair = slice(j, j+2)
         left, right = track[0, pair]+t*rates[pair]
         length = right-left
         f = np.clip((start-left)/length, 0., 1.)
-        if not path:
-            path.append(j)
         slope = rates[j+1]-rates[j]
-        v = speed-rates[j]-slope*f
-        # During sticking, x = command - F/drive and F' = k*(x'-v_B).
-        # Thus speed-v_B evolves as v*(L/L0)^(-p). Sliding holds F fixed.
-        sliding = force*np.sign(v) >= cap
-        p = 1. if sliding else drive/(drive+k)
         q = slope/length
+        v = speed-rates[j]-slope*f
+        cap = (1-t)*caps[0]+t*caps[1]
+        # At a cap, stick only when the elastic trial stays inside. At a
+        # tangency, increasing outward rate also initiates sliding.
+        side = np.sign(force) if force else np.sign(v)
+        outward = side*k*elastic*v
+        tol = 1e-13*max(abs(outward), abs(dc))
+        sliding = abs(force) >= cap and (
+            outward > dc+tol or (abs(outward-dc) <= tol and -q*outward > 0))
+        p = 1. if sliding else elastic
+        # Sliding holds F at side*cap, so x' = command' - side*dc/drive.
+        if sliding:
+            v -= side*dc/drive
+        if (f == 1 and v > 0) or (f == 0 and v < 0):
+            j += 1 if v > 0 else -1
+            continue
+        if not path or path[-1] != j:
+            path.append(j)
 
         def relative(u):
             if not q:
@@ -95,17 +110,38 @@ def _driven(command, track, extension, k, cap, drive):
             return f-v/slope*np.expm1(-p*np.log1p(q*u))
 
         def traction(u):
-            return force if sliding else force+k*p*relative(u)
+            return force+side*dc*u if sliding else force+k*p*relative(u)
 
         duration = 1-t
+        event = "end"
         edge = 1 if v > 0 else 0
-        crossing = (fraction(duration)-edge)*v > 0
-        if crossing:
+        if (fraction(duration)-edge)*v > 0:
             duration = brentq(lambda u: fraction(u)-edge, 0., duration, xtol=1e-20)
-        yielding = not sliding and abs(traction(duration)) > cap
-        if yielding:
-            duration = brentq(lambda u: traction(u)-np.sign(v)*cap, 0., duration, xtol=1e-20)
-            crossing = False
+            event = "cross"
+        if sliding:
+            # Signed plastic rate may vanish as the current segment stretches.
+            if side*k*v/(1+q*duration) < dc-tol and q and dc:
+                duration = np.clip((side*k*v/dc-1)/q, 0., duration)
+                event = "stick"
+        else:
+            for sign in (-1, 1):
+                # The signed elastic trial minus the cap has at most one
+                # interior maximum. Search its rising part for first yield.
+                rate = sign*k*p*v
+                end_rate = rate/(1+q*duration)**p
+                low, peak = 0., duration
+                if rate > dc > end_rate:
+                    peak = np.expm1(np.log(rate/dc)/p)/q
+                elif rate < dc < end_rate:
+                    low = np.expm1(np.log(rate/dc)/p)/q
+
+                def excess(u):
+                    return sign*traction(u)-(cap+dc*u)
+
+                if excess(peak) > 1e-14*max(cap, abs(dc), abs(rate)):
+                    duration = brentq(excess, low, peak, xtol=1e-20)
+                    event = "yield"
+                    side = sign
         u = (_X+1)*duration/2
         w = _W*duration/2
         shape = np.array([1-fraction(u), fraction(u)])
@@ -114,22 +150,27 @@ def _driven(command, track, extension, k, cap, drive):
         work_a += speed*weighted.sum()
         work_b[pair] -= rates[pair]*(shape @ weighted)
         if sliding:
-            ds = abs(relative(duration))
+            ds = abs(relative(duration)-side*dc*duration/k)
             slip += ds
-            weights = w/(1+q*u)
-            heat[pair] += cap*ds*(shape @ weights)/weights.sum()
-        force = np.sign(v)*cap if yielding else traction(duration)
+            if dc:
+                plastic_rate = v/(1+q*u)-side*dc/k
+                heat[pair] += shape @ (w*np.abs(traction(u)*plastic_rate))
+            elif duration:
+                weights = w/(1+q*u)
+                heat[pair] += cap*ds*(shape @ weights)/weights.sum()
+        force = traction(duration)
         f_end = np.clip(fraction(duration), 0., 1.)
         t += duration
-        if crossing and t < 1:
+        bound = (1-t)*caps[0]+t*caps[1]
+        force = side*bound if sliding or event == "yield" else np.clip(force, -bound, bound)
+        if event == "end" or t >= 1:
+            break
+        if event == "cross":
             node = j+edge
             start = track[0, node]+t*rates[node]
             j += 2*edge-1
-            path.append(j)
-        elif yielding:
-            start = command[0]+t*speed-force/drive
         else:
-            break
+            start = command[0]+t*speed-force/drive
     reaction = np.zeros_like(rates)
     reaction[pair] = force*np.array([1-f_end, f_end])
     return force/k, slip, work_a, work_b, heat, path, reaction, residence
@@ -176,9 +217,13 @@ def solve(frame, source, times_s, a_m, b_m, stiffness_N_m, normal_N, friction, h
     if drive_N_m is None and (np.any(a[:, 0] < b[:, 0]) or np.any(a[:, -1] > b[:, -1])):
         raise ValueError("B must cover A throughout motion")
     k, normal = np.asarray(stiffness_N_m, float), np.asarray(normal_N, float)
-    for values in (k, normal):
-        if values.shape != a[0].shape or not np.isfinite(values).all() or min(values) <= 0:
-            raise ValueError("positive stiffness and normal force per A point required")
+    if k.shape != a[0].shape or not np.isfinite(k).all() or min(k) <= 0:
+        raise ValueError("positive stiffness per A point required")
+    varying = normal.ndim == 2
+    if normal.shape == k.shape:
+        normal = np.broadcast_to(normal, a.shape)
+    if normal.shape != a.shape or not np.isfinite(normal).all() or np.any(normal < 0):
+        raise ValueError("nonnegative normal_N per A point or per time and point required")
     if (not np.isfinite([friction, heat_to_a]).all() or friction < 0
             or not 0 <= heat_to_a <= 1):
         raise ValueError("nonnegative friction and heat_to_a in [0,1] required")
@@ -191,7 +236,7 @@ def solve(frame, source, times_s, a_m, b_m, stiffness_N_m, normal_N, friction, h
         if (network is None or conductance.shape != k.shape
                 or not np.isfinite(conductance).all() or min(conductance) < 0):
             raise ValueError("contact_W_K needs network and nonnegative conductance per A point")
-    limit = friction*normal
+    caps = friction*normal
     springs = np.zeros_like(k)
     history = []
     for step, dt in enumerate(np.diff(t)):
@@ -204,12 +249,20 @@ def solve(frame, source, times_s, a_m, b_m, stiffness_N_m, normal_N, friction, h
         work_b = np.zeros_like(heat)
         work_a = np.zeros_like(k)
         slip = np.zeros_like(k)
+        loss = np.zeros_like(k)
+        limit = caps[step]
         paths = []
         links = {}
         for i, pos in enumerate(x.T):
-            if drive_N_m is not None:
+            if not normal[step:step+2, i].any():
+                springs[i] = 0.
+                paths.append([])
+                continue
+            if drive_N_m is not None or varying:
                 springs[i], slip[i], work_a[i], wb, energy, path, forces, residence = _driven(
-                    pos, y, springs[i], k[i], limit[i], drive[i])
+                    pos, y, springs[i], k[i], caps[step:step+2, i],
+                    np.inf if drive_N_m is None else drive[i])
+                loss[i] = energy.sum()
                 if contact_W_K is not None:
                     for j in np.flatnonzero(residence > 0):
                         links[i, int(j)] = residence[j]
@@ -238,6 +291,7 @@ def solve(frame, source, times_s, a_m, b_m, stiffness_N_m, normal_N, friction, h
                 work_a[i] += work[0]
                 work_b[pair] += work[1:]
                 heat[pair] += (1-heat_to_a)*limit[i]*ds*share
+            loss[i] = limit[i]*slip[i]
             paths.append(path)
             f = (pos[1]-left[1])/(right[1]-left[1])
             reaction[pair] += k[i]*springs[i]*np.array([1-f, f])
@@ -248,14 +302,16 @@ def solve(frame, source, times_s, a_m, b_m, stiffness_N_m, normal_N, friction, h
             actual = x[1]-k*springs/drive
             if np.any(np.diff(actual) <= 0):
                 raise ValueError("driven A positions must stay ordered")
-        dissipated = limit @ slip
+        dissipated = loss.sum()
         history.append(dict(time_s=float(t[step+1]), segments=paths, extension_m=springs.tolist(),
                             slip_m=slip.tolist(), reaction_a_N=(-k*springs).tolist(),
                             reaction_b_N=reaction.tolist(), work_a_J=work_a.tolist(),
                             work_b_J=work_b.tolist(), stored_J=float(stored),
-                            dissipated_J=float(dissipated), heat_a_W=(heat_to_a*limit*slip/dt).tolist(),
+                            dissipated_J=float(dissipated), heat_a_W=(heat_to_a*loss/dt).tolist(),
                             heat_b_W=(heat/dt).tolist(),
                             imbalance_J=float(work_a.sum()+work_b.sum()-stored+old-dissipated)))
+        if varying:
+            history[-1].update(normal_N=normal[step+1].tolist(), loss_J=loss.tolist())
         if contact_W_K is not None:
             history[-1]["contact_links"] = [
                 [i, len(k)+j, float(conductance[i]*weight)]

@@ -981,3 +981,39 @@ All bins lie within one leg. The table gives differences in mK with
 终态的最大绝对温差约为 241、60、15 µK。仍含细步配对和传播误差。
 The fine grid is a numerical reference for these synthetic histories only.
 Differences smaller than its refinement changes are unresolved.
+
+#### Normal load history and release / 法向载荷时程与开离
+
+```sh
+os-physics examples/sliding_unload.json --fields history/1/loss_J,history/2/contact_links,history/3/reaction_a_N,thermal/temperature_K
+```
+
+For either prescribed or compliant commands, `normal_N` can also be a
+nonnegative time-by-A array, linear between samples. This overrides the
+constant load assumption above. Insert samples at the onset and end of
+opening. Two zero endpoints give an open interval with no friction,
+contact links or counted slip. Recontact starts with zero shear.
+Positive normal force keeps the specified contact conductance even if
+friction is zero. The normal motion and its work are outside the model.
+A supplied load history cannot predict when a clamp actually opens.
+
+At each contact search the elastic force trial against **both** moving
+bounds ±μN, including interior extrema of trial minus bound. At sliding
+force F = ±μN, the solved speed is D′−F′/K and the irreversible rate is
+that speed minus interpolated B speed and F′/k. Stop sliding if this
+rate turns inward. Integrate its absolute value for slip and weight by
+μN for energy with eight-point quadrature on each piece. A history input
+adds endpoint `normal_N` and interval `loss_J` per point. Check imbalance
+and refine through steep stretch or closely spaced events.
+
+规定位置或柔性驱动均可将 normal_N 设为逐时刻逐点的非负载荷，步内线性。
+在开离起止时刻显式取样。两端零载的整步断开接触热路，不计滑移，重接触
+从零剪力开始。正载时热导仍按给定值分配。法向运动与功不在账内，开离
+时刻需给定。步内检查试算剪力与正负摩擦限的差值极值，防止漏掉短时滑移。
+滑移中扣除两弹簧伸长率，将不可逆行程按瞬时摩擦限加权积分求各点耗散。
+
+合成算例中两根 1000 N/m 弹簧串联，锚点移动 2 mm 后剪力 1 N，各储能
+0.5 mJ。锚点停住，法向力由 4 N 线性减到零时，接触点前移 1 mm 并跨段，
+累计不可逆行程 2 mm。解析耗散为三角形面积 1 mJ，全由储能释放。
+B 侧 0.7 mJ 按 1/12、19/21、1/84 分配。开离移动 2 mm 后反向重接触，
+A 末反力 +0.5 N。Synthetic check only, without measurements.
