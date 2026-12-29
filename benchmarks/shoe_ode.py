@@ -35,7 +35,7 @@ def moments(d):
 
 
 def reference(mesh, rtol=1e-10, *, gap_m=3.7e-6, watch=None, sample_s=None, condensed=False,
-              baths=((1., 300.),), point_m=None):
+              baths=((1., 300.),), point_m=None, method="DOP853"):
     # Only coordinates and connectivity are reused. Displacements are
     # component-major. Material is isotropic with zero Poisson ratio.
     schedule = np.asarray(baths, float)
@@ -156,7 +156,7 @@ def reference(mesh, rtol=1e-10, *, gap_m=3.7e-6, watch=None, sample_s=None, cond
     spans, switches = [], []
     for end, bath in schedule:
         ode = solve_ivp(lambda t, y: evaluate(y[:-1], bath)[0], (start, end), state,
-                        method="DOP853", dense_output=sample_s is not None,
+                        method=method, dense_output=sample_s is not None,
                         events=event if watch is not None else None, rtol=rtol, atol=rtol*.01)
         if not ode.success:
             raise RuntimeError(ode.message)
