@@ -11,20 +11,38 @@ _TRANSFER = _CUBIC @ np.linalg.inv(TRIANGLE_RULE)
 _WEIGHTS = np.array([1/20]*3+[2/15]*3+[9/20])
 
 
-def _quadrature(samples, sensor, gains):
+def _quintic_rule():
+    # (r,s) -> (r,(1-r)s) adds one degree in r through its Jacobian.
+    r, a = np.polynomial.legendre.leggauss(4)
+    s, b = np.polynomial.legendre.leggauss(3)
+    r, s = np.repeat((1+r)/2, 3), np.tile((1+s)/2, 4)
+    bary = np.column_stack((r, (1-r)*s, (1-r)*(1-s)))
+    return bary @ np.linalg.inv(TRIANGLE_RULE), np.outer(a, b).ravel()*(1-r)/2
+
+
+_QUINTIC = _quintic_rule()
+
+
+def _quadrature(samples, sensor, gains, quadratic_pose):
     shape = np.asarray([s["a_shape"] for s in samples])
     areas = 3*np.asarray([s["weight_m2"] for s in samples])
-    if gains is None:
+    if quadratic_pose:
+        transfer, rule = _QUINTIC
+        if gains is None:
+            return transfer @ shape, (areas[:, None]*rule).ravel()
+    elif gains is None:
         return shape, np.repeat(areas/3, 3)
+    else:
+        transfer, rule = _TRANSFER, _WEIGHTS
     faces = np.asarray(sensor["triangles"])[[s["b_face"] for s in samples]]
-    local = _TRANSFER @ np.asarray([s["b_shape"] for s in samples])
+    local = transfer @ np.asarray([s["b_shape"] for s in samples])
     sensitivity = np.einsum("sij,sj->si", local, gains[faces])
     # Barycentric values at an edge can be negative by roundoff.
-    weights = areas[:, None]*_WEIGHTS*np.maximum(sensitivity, 0.)
-    return _TRANSFER @ shape, weights.ravel()
+    weights = areas[:, None]*rule*np.maximum(sensitivity, 0.)
+    return transfer @ shape, weights.ravel()
 
 
-def _support(frame, surface, sensor, tolerance):
+def _support(frame, surface, sensor, tolerance, quadratic_pose=False):
     sensor = dict(sensor)
     gains = sensor.pop("gains", None)
     if gains is not None:
@@ -46,7 +64,7 @@ def _support(frame, surface, sensor, tolerance):
     ids = np.asarray(surface["triangles"])
     samples = clipped["samples"]
     nodes = ids[[s["a_face"] for s in samples]]
-    shape, weight = _quadrature(samples, sensor, gains)
+    shape, weight = _quadrature(samples, sensor, gains, quadratic_pose)
     if not weight.sum() > 0:
         return dict(report, status="unresolved"), None
     if gains is not None:
@@ -59,12 +77,20 @@ def _fit(frame, surface, sensor, field, tolerance):
     report, support = _support(frame, surface, sensor, tolerance)
     if support is None:
         return report, None
+    return _pose(report, support, field)
+
+
+def _pose(report, support, field, departures=()):
     xyz, nodes, shape, weight = support
     origin = xyz[0]
     points = (shape @ (xyz[nodes]-origin)).reshape(-1, 3)
     center = weight @ points
     offsets = points-center
-    u = np.einsum("sij,tsjk->tsik", shape, field[:, nodes]).reshape(len(field), -1, 3)
+    u = np.einsum("sij,tsjk->tsik", shape, field[:, nodes])
+    for i, j, correction in departures:
+        basis = 4*shape[:, :, i]*shape[:, :, j]
+        u += basis[None, :, :, None]*correction[:, :, None, :]
+    u = u.reshape(len(field), -1, 3)
     translation = np.einsum("p,tpi->ti", weight, u)
     relative = u-translation[:, None]
     # Solve for rotation from omega cross offset, without normal equations.
@@ -322,7 +348,8 @@ def placement_study(*, array, scenarios):
 
 
 def strain(*, frame, surface, patch, axis, times_s, displacement_m, window_s,
-           tolerance_m=1e-10, clock_pairs_s=None, mid_edges=None, mid_displacement_m=None, readout=None):
+           tolerance_m=1e-10, clock_pairs_s=None, mid_edges=None, mid_displacement_m=None, readout=None,
+           pose=False):
     """Directional infinitesimal strain on a fully covered planar P1 or P2 gauge."""
     t, w, field, d = [np.asarray(x, float) for x in
                       (times_s, window_s, displacement_m, axis)]
@@ -352,7 +379,10 @@ def strain(*, frame, surface, patch, axis, times_s, displacement_m, window_s,
     if d.shape != (3,) or not 0 < np.linalg.norm(d) < np.inf:
         raise ValueError("need nonzero finite xyz axis")
     d = d/np.linalg.norm(d)
-    report, support = _support(frame, surface, patch, tolerance_m)
+    if type(pose) is not bool:
+        raise ValueError("pose must be boolean")
+    report, support = _support(frame, surface, patch, tolerance_m, pose and mid_edges is not None)
+    departures = []
     report.update(frame=frame, times_s=t.tolist(), window_s=w.tolist(), axis=d.tolist())
     if support is None:
         return report
@@ -380,6 +410,8 @@ def strain(*, frame, surface, patch, axis, times_s, displacement_m, window_s,
             except KeyError as exc:
                 raise ValueError("missing midpoint for covered face") from exc
             departure = mid[:, ids]-(field[:, faces[:, i]]+field[:, faces[:, j]])/2
+            if pose:
+                departures.append((i, j, departure[:, group.ravel()]))
             correction = 4*(departure @ d)
             corners[:, :, i] += correction*derivative[:, j]
             corners[:, :, j] += correction*derivative[:, i]
@@ -393,6 +425,13 @@ def strain(*, frame, surface, patch, axis, times_s, displacement_m, window_s,
         faces, mass = faces[active], mass[active]
         report["corner_strain"] = corners[:, active].tolist()
     mean, std = _statistics(t, w, reading[:, None])
+    if pose:
+        fit, motion = _pose({}, support, field, departures)
+        if motion is not None:
+            _, translation, rotation = motion
+            fit["mean_m"], fit["temporal_std_m"] = _statistics(t, w, translation)
+            fit["mean_rad"], fit["temporal_std_rad"] = _statistics(t, w, rotation)
+        report["pose"] = fit
     if readout is not None:
         report["readout"] = _gauge_readout(t, reading, w, **readout)
     return dict(report, strain=reading.tolist(), spatial_std=spatial.tolist(),
