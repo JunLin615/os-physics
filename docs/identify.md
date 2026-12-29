@@ -1914,3 +1914,29 @@ No global fit, contact loss or experimental validation is assumed.
 在 −6 K、−150 N、方向余弦 0.8 留出，单方向升温、补两次 100 N 加载、
 再补两个方向余弦 0.4 的工况，真实力局部标准差依次为 3489、8.61、2.30 N。
 极大线性化误差提示病态，不能作为物理区间。未证明全局唯一，未含开离或实测。
+
+### Profile the displacement reference / 位移基准剖面
+
+`python -m benchmarks.pad_profile` fixes gain at 1.02 and tries three
+assumed displacement zeros against noiseless tetrahedral observations
+with a 12 nm zero. For each layout and zero it fits the remaining seven
+parameters in the analytical solution from two starts (1 N and 1 nm
+residual scales). Inspect every termination and bound. The warming-only
+attempts reached 500 evaluations even at the correct zero. No predictions
+are issued for unfinished, rank-deficient or bound-active attempts.
+
+For the loaded layout, assuming 0 or 24 nm gives χ² below 1e−7 yet
+shifts cooling force by +5.54 or −5.54 N. Reorientation raises χ² to
+4.98 or 5.00 but leaves +6.20 or −6.28 N error if the wrong zero is
+still imposed. Both starts at 12 nm recover the check for both loaded
+layouts. More information can expose an inconsistent assumption while
+increasing its prediction bias. The sampled profile gives no confidence
+limit or global uniqueness guarantee.
+
+上述脚本固定温度增益 1.02，对真实零位 12 nm 的无噪四面体读数分别假设
+0、12、24 nm，以 1 N 和 1 nm 缩放残差，从两组初值拟合解析解其余七参。
+仅升温时即使零位正确也达到 500 次求值上限。未完成、秩亏或触界均不输出
+预测。独立加载后两种错误零位的 χ² 均小于 1e−7，降温反力偏差分别为
++5.54、−5.54 N。加转向工况使 χ² 升至 4.98、5.00，若仍强制错误零位，
+反力偏差反而为 +6.20、−6.28 N。两种加载布局在正确零位下两初值均恢复
+留出读数。仅为有限剖面对照，不能给出置信界或全局唯一性。
