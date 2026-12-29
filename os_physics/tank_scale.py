@@ -358,6 +358,13 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
     if efficiency_fit is not None and baselines:
         propagated = cache["offset_gradients"]@factor
         covariance = inverse@inverse.T+propagated@propagated.T
+        # Joint square root for downstream indication contrasts. The last
+        # columns carry baseline noise conditional on the log parameters.
+        report["joint_order"] = ["log_"+k for k in names]+baselines
+        report["joint_factor"] = np.block([
+            [factor, np.zeros((len(names), len(baselines)))],
+            [propagated, inverse],
+        ]).tolist()
         if baselines!=["zero_W"]:
             report.update(baseline_order=baselines,baseline_covariance=covariance.tolist())
         for key,std in zip(baselines,np.sqrt(np.diag(covariance))):
