@@ -421,24 +421,24 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
             else:
                 anchor["mean_temperature_K"] = float(temperatures[ids[0]])
     if mirrors is not None:
-        from .mirror import evaluate
+        from .mirror import evaluate, history as mirror_history
         if not isinstance(mirrors, dict):
             raise ValueError("mirrors maps face anchor names to wavelengths in metres")
         for name, wavelength in mirrors.items():
             if name not in resolved or "triangles" not in resolved[name]:
                 raise ValueError(f"mirror {name} requires an exterior face anchor")
-            settings = wavelength if isinstance(wavelength,dict) else dict(wavelength_m=wavelength)
+            settings = dict(wavelength) if isinstance(wavelength,dict) else dict(wavelength_m=wavelength)
+            exposures = settings.pop("exposures_s",None)
             if (set(settings)-{"gaussian"} != {"wavelength_m"}
                     or ("gaussian" in settings and not isinstance(settings["gaussian"],dict))):
                 raise ValueError("mirror settings require wavelength_m and optional gaussian")
-            def read_mirror(state):
-                return evaluate(coordinates, resolved[name]["triangles"], state,
-                                anchors[name]["face"], **settings)
-            resolved[name]["mirror"] = read_mirror(motion)
+            triangles,side = resolved[name]["triangles"],anchors[name]["face"]
+            resolved[name]["mirror"] = evaluate(coordinates,triangles,motion,side,**settings)
             if "snapshots" in fields:
-                resolved[name]["mirror_history"] = [
-                    dict(index=row["index"], time_s=row["time_s"], **read_mirror(row["structure"]))
-                    for row in fields["snapshots"]]
+                resolved[name].update(mirror_history(coordinates,triangles,side,fields["snapshots"],
+                                                     settings,exposures))
+            elif exposures is not None:
+                raise ValueError("mirror exposures_s requires thermal snapshot_indices")
     from ._anchor_forces import groups, reactions
     layout = groups(anchors,resolved,coordinates,motion,named_midpoints)
     cartesian = reactions(layout,motion)

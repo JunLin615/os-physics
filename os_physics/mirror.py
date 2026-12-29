@@ -6,6 +6,10 @@ from ._aperture import gaussian as beam_grid
 
 
 def evaluate(points, triangles, motion, face, wavelength_m, gaussian=None):
+    return _sample(points, triangles, motion, face, wavelength_m, gaussian)[0]
+
+
+def _sample(points, triangles, motion, face, wavelength_m, gaussian=None):
     """Area-weighted small-slope reflection, positive path away from source."""
     if type(wavelength_m) not in (float, int) or not np.isfinite(wavelength_m) or wavelength_m <= 0:
         raise ValueError("mirror wavelength_m must be positive")
@@ -54,8 +58,55 @@ def evaluate(points, triangles, motion, face, wavelength_m, gaussian=None):
         raise ValueError("unresolved mirror plane, check face dimensions")
     residual = path-design @ fit
     rms = float(np.sqrt(weights @ (residual**2)))
-    return dict(area_m2=float(areas.sum()), center_m=center.tolist(), normal=normal.tolist(),
+    reading = dict(area_m2=float(areas.sum()), center_m=center.tolist(), normal=normal.tolist(),
                 wavelength_m=wavelength_m, piston_m=float(fit[0]),
                 path_gradient=np.insert(fit[1:], axis, 0.).tolist(),
                 centered_rms_m=float(np.sqrt(weights @ ((path-weights @ path)**2))),
                 residual_rms_m=rms, residual_rms_waves=rms/wavelength_m, **extra)
+    return reading, residual, weights
+
+
+def history(points, triangles, face, snapshots, settings, exposures):
+    """Keep signed spatial residuals until after temporal averaging."""
+    rows, residuals = [], []
+    for state in snapshots:
+        reading,residual,weights = _sample(points,triangles,state["structure"],face,**settings)
+        rows.append(dict(time_s=state["time_s"],index=state["index"],**reading))
+        if exposures is not None:
+            residuals.append(residual)
+    result = dict(mirror_history=rows)
+    if exposures is not None:
+        if len(rows)<2 or not isinstance(exposures,list) or not exposures:
+            raise ValueError("mirror exposures_s needs intervals and two or more snapshots")
+        order = np.argsort([row["time_s"] for row in rows])
+        times = np.array([row["time_s"] for row in rows])[order]
+        values = np.array([[row["piston_m"],*row["path_gradient"],*residual]
+                           for row,residual in zip(rows,residuals)])[order]
+        result["mirror_exposures"] = [_average(interval,times,values,weights) for interval in exposures]
+    return result
+
+
+def _average(interval, times, values, weights):
+    if (not isinstance(interval,list) or len(interval)!=2
+            or any(type(t) not in (int,float) for t in interval)
+            or not times[0] <= interval[0] < interval[1] <= times[-1]):
+        raise ValueError("mirror exposures_s requires [start,end] inside the snapshot span")
+    start,end = interval
+    # Two Gauss points integrate the square of a piecewise linear trace.
+    cuts = np.r_[start,times[(times>start)&(times<end)],end]
+    width = np.diff(cuts)
+    t = (cuts[:-1,None]+width[:,None]*(.5+np.array([-1,1])/np.sqrt(12))).ravel()
+    w = np.repeat(width/(2*(end-start)),2)
+    j = np.searchsorted(times,t,side="right").clip(1,len(times)-1)
+    fraction = (t-times[j-1])/(times[j]-times[j-1])
+    samples = values[j-1]+fraction[:,None]*(values[j]-values[j-1])
+    mean = w @ samples
+    centered = samples-mean
+    gradients = centered[:,1:4]
+    spread = w @ (centered**2)
+    return dict(interval_s=interval,segments=len(width),mean_piston_m=float(mean[0]),
+                piston_std_m=float(np.sqrt(spread[0])),mean_path_gradient=mean[1:4].tolist(),
+                gradient_covariance=((gradients.T*w)@gradients).tolist(),
+                mean_shape_rms_m=float(np.sqrt(weights @ mean[4:]**2)),
+                shape_variation_rms_m=float(np.sqrt(weights @ spread[4:])),
+                instantaneous_shape_rms_m=float(np.sqrt(weights @ (w @ (samples[:,4:]**2)))))
