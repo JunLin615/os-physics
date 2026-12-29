@@ -52,12 +52,19 @@ def geometry(vertices, face, motion, radius, deformed):
 
 
 def allowance(order, radius, weight, waist_m, vertices, face, motion, deformed,
-              delta_K, layer, wavelength_nm):
+              delta_K, layer, wavelength_nm, *, temperature_K=None):
     """Absolute bound for each normalized integral, excluding roundoff."""
     if not (1 < radius < np.inf and 0 < weight < np.inf and type(order) is int and order >= 3):
         raise ValueError("need radius > 1, positive quadrature weight and order >= 3")
     center = np.mean(delta_K)
-    film = film_bound(layer, wavelength_nm, center, radius*max(abs(delta_K-center)))
+    spread = radius*max(abs(delta_K-center))
+    if temperature_K is not None:
+        t = np.asarray(temperature_K, float)
+        if t.shape != (3,) or not np.isfinite(t).all():
+            raise ValueError("need three finite vertex temperature changes")
+        # u in [-1,1], independent of the complex spatial ray coordinate.
+        spread += abs(t.mean()) + radius*max(abs(t-t.mean()))
+    film = film_bound(layer, wavelength_nm, center, spread)
     height, area = geometry(vertices, face, motion, radius, deformed)
     # Any real beam-center shift leaves the imaginary part unchanged.
     # |exp(-z.z)| <= exp(Im(z).Im(z)) for complex vector z.

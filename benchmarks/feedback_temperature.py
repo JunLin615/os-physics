@@ -54,3 +54,26 @@ def sweep(mass, bary, shift, dt, layer, wavelength_nm, temperature_K, gain_imag,
     result.update(sample_shift_rad=[float(min(angles)), float(max(angles))],
                   shift_range_rad=[float(min(angles-delta)), float(max(angles+delta))])
     return result
+
+
+def spatial_range(row, allowance):
+    """Enclose continuous calibration and spatial integration together."""
+    if "unresolved" in row:
+        return dict(unresolved=row["unresolved"])
+    if not 0 <= allowance < np.inf:
+        raise ValueError("expected finite nonnegative spatial allowance")
+    # Bound each normalized mean and vertex moment uniformly over real u.
+    # The chord estimate covers only the quadrature curve between u samples.
+    error = row["chord_error"]+allowance*(1+sum(abs(x) for x in row["gain_imag"]))
+    nominal = complex(*row["nominal_r"])
+    values = np.array([complex(*z) for z in row["mean_r"]])
+    rotated = values*(nominal.conjugate()/abs(nominal))
+    result = dict(gauss_bound=allowance, combined_radius=error)
+    if allowance >= abs(nominal) or min(rotated.real) <= error:
+        return dict(result, unresolved="spatial error leaves relative phase unresolved")
+    # The true u=0 reference also differs from the computed nominal.
+    reference = np.arcsin(allowance/abs(nominal))
+    delta = np.arcsin(error/abs(values))+reference
+    angles = np.angle(rotated)
+    return dict(result, nominal_half_width_rad=float(reference),
+                shift_range_rad=[float(min(angles-delta)), float(max(angles+delta))])

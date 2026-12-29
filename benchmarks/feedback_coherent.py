@@ -193,9 +193,18 @@ def study(archive, weights, orders, optical=None, *, waist_m=None, deformed=Fals
                              bary=bary, vertex_error=vertex_error, integration_error=budget,
                              gain_modes=gain_modes))
         if calibration is not None:
-            from .feedback_temperature import sweep
+            from .feedback_temperature import sweep, spatial_range
             row["calibration_only"] = sweep(mass, bary, shift, dt, layer, wavelength,
                                             **calibration)
+            if ray_radius is not None:
+                try:
+                    uniform = allowance(order, ray_radius, norm, waist_m, vertices, face, motion,
+                                        deformed, np.asarray(fields["temperature_K"])[face]
+                                        -query["reference_K"], layer, wavelength,
+                                        temperature_K=calibration["temperature_K"])
+                    row["calibration_spatial"] = spatial_range(row["calibration_only"], uniform)
+                except ValueError as exc:
+                    row["calibration_spatial"] = dict(unresolved=str(exc))
         if precision_check:
             from .feedback_precision import check as precision_audit
             row.update(precision_audit(mass, surface["temperature_K"], surface["displacement_m"],
