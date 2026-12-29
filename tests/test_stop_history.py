@@ -40,3 +40,23 @@ class History(unittest.TestCase):
         self.assertNotIn("heat_J", d)
         with self.assertRaises(ValueError):
             compare(case, [0., 1.], self.settings, True)
+
+    def test_event_changes(self):
+        for gap, status in [(5.15, "paired"), (5.12, "different_sequence"), (5.11, "none_detected")]:
+            case, node = coupon(gap_m=gap*1e-6)
+            r = compare(case, [0., 1e6], self.settings, 1, node)
+            events = r["changes"][0]["events"]
+            self.assertEqual(events["status"], status)
+            if status == "paired":
+                self.assertAlmostEqual(events["shifts_s"][0], -.125555, places=5)
+            else:
+                self.assertNotIn("shifts_s", events)
+        with self.assertRaises(ValueError):
+            compare(case, [0., 1e6], self.settings, 1, 0)
+
+    def test_watch_rejects_opposite_signs_under_loose_tolerances(self):
+        case = model(1, 0.)
+        node = case["structure"]["stops"][0]["faces"][0][0]
+        r = compare(case, [0., 15e6], dict(depth=0, spread_K=100., spread_N=1e9), 1, node)
+        self.assertEqual(r["levels"][0]["attempts"][0]["reason"], "contact_disagreement")
+        self.assertEqual(r["changes"][0]["events"]["status"], "incomplete")
