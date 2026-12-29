@@ -1,0 +1,135 @@
+{
+  "base": {
+    "kind": "parts",
+    "frame": "bench",
+    "source": "synthetic heated coupon with oblique elastic stop",
+    "order": 2,
+    "parts": {
+      "bar": {
+        "size_m": [
+          0.02,
+          0.01,
+          0.01
+        ],
+        "origin_m": [
+          0,
+          0,
+          0
+        ],
+        "shape": [
+          4,
+          2,
+          1
+        ],
+        "material": "metal"
+      }
+    },
+    "materials": {
+      "metal": {
+        "E_Pa": 70000000000,
+        "nu": 0,
+        "principal_expansion": {
+          "axes": [
+            [
+              1,
+              0,
+              0
+            ],
+            [
+              0,
+              1,
+              0
+            ],
+            [
+              0,
+              0,
+              1
+            ]
+          ],
+          "alpha_per_K": [
+            2e-05,
+            0,
+            0
+          ]
+        }
+      }
+    },
+    "bonds": [],
+    "tolerance_m": 1e-10,
+    "anchors": {
+      "left": {
+        "part": "bar",
+        "face": "x-",
+        "fixed_axes": [
+          0
+        ]
+      },
+      "right": {
+        "part": "bar",
+        "face": "x+",
+        "displacement_m": [
+          null,
+          0,
+          null
+        ],
+        "stop": {
+          "normal": [
+            3,
+            4,
+            0
+          ],
+          "stiffness_N_m3": 5000000000000.0,
+          "gap_m": 1e-06
+        }
+      },
+      "bottom": {
+        "part": "bar",
+        "face": "z-",
+        "fixed_axes": [
+          2
+        ]
+      },
+      "grid": {
+        "part": "bar",
+        "face": "z+",
+        "window_m": [
+          [
+            0.005,
+            0,
+            0.01
+          ],
+          [
+            0.015,
+            0.005,
+            0.01
+          ]
+        ]
+      }
+    },
+    "thermal": {
+      "conductivity_W_mK": {
+        "metal": 10
+      },
+      "fixed_K": {
+        "left": 310,
+        "right": 310
+      },
+      "reference_K": 300,
+      "observe": "grid",
+      "absorption": null
+    }
+  },
+  "variants": {
+    "open": {
+      "anchors/right/stop/gap_m": 3e-06
+    },
+    "compliant": {
+      "anchors/right/stop/stiffness_N_m3": 1000000000000.0
+    }
+  },
+  "metrics": {
+    "load_N": "anchors/right/stop_resultant/normal_force_N",
+    "energy_J": "anchors/right/stop_resultant/energy_J",
+    "z_Nm": "anchors/right/stop_resultant/moment_Nm/2"
+  }
+}

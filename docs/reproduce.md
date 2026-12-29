@@ -255,3 +255,32 @@ compare numerical outputs.
 
 轻量检查比对模型、分析方法与示例及复算输入列表，读取研究文件并检查输入生成脚本
 是否存在。实际执行和数值比对仍需运行上方两个安装版复算脚本。
+
+### Replay a design change / 回放工况差值
+
+```sh
+os-physics --analysis variants studies/stop_variants.json --fields rows/1/delta
+```
+
+Put the original model in `base`, and map each name in `variants` to
+existing input paths and replacement values. Every row starts from
+the same base. Optional `analysis` in the input selects a named operation
+such as `calorimetry` on each case. Nesting `variants` is unsupported.
+Use a metric name without slashes mapped to a scalar output path in
+`metrics` for replay. An array of paths still works for direct comparisons.
+Each delta is variant minus reference, or null when either reading is
+null. Order is the reference followed by JSON insertion order. Preserve
+that order for indexed replay and check the row name.
+
+The synthetic 3 µm gap releases the oblique stop. Relative to the
+reference, the signed force increases 462.264 N, the stored energy
+falls 0.213688 mJ and z moment increases 6.00943 N m. Record with
+analysis `variants` and a reading such as `rows/1/delta/load_N` in N
+using the project instructions above.
+
+将基准输入放在 `base`，各工况独立替换已有路径。输入中的 `analysis`
+可选具名分析，例如 `calorimetry`，不可嵌套工况比较。回放时用不含
+斜线的指标名映射标量路径，旧路径列表仍可比较。差值为工况减基准，
+任一读数为空则差值为空。首行为基准，之后按 JSON 输入顺序，按索引
+回放需保持顺序并核对行名。合成杆间隙增至 3 µm 后开离，有符号法向力
+增加 462.264 N，储能减少 0.213688 mJ，z 力矩增加 6.00943 N m。

@@ -20,3 +20,26 @@ class Study(TestCase):
         with self.assertRaisesRegex(ValueError, "variant typo"):
             compare(dict(kind="thermal", power_W=[1], fixed_K={"0":300}),
                     {"typo":{"power_w/0":2}}, ["temperature_K/0"])
+
+    def test_replay_nested_reading(self):
+        from os_physics.project import record,replay
+        case = json.loads((ROOT/"studies/stop_variants.json").read_text())
+        key = "rows/1/delta/load_N"
+        saved = record(case,source="synthetic",revision="test",analysis="variants",
+                       readings={key:dict(unit="N",absolute=1e-6)})
+        self.assertTrue(replay(saved)["within"])
+        self.assertAlmostEqual(saved["fields"]["rows"][1]["delta"]["load_N"],462.264150943)
+        saved["case"]["variants"]["open"]["anchors/right/stop/gap_m"] = 1e-6
+        self.assertFalse(replay(saved)["within"])
+
+    def test_analysis_variants(self):
+        from os_physics.project import run
+        from benchmarks.feed_logs import study
+        base = study()
+        inputs = dict(analysis="calorimetry",base=base,
+                      variants={"biased":{"feeds":study(True)["feeds"]}},
+                      metrics={"error_J":"sum_absolute_feed_residuals_J/0"})
+        row = run(inputs,"variants")["rows"][1]
+        self.assertAlmostEqual(row["delta"]["error_J"],2.)
+        with self.assertRaisesRegex(ValueError,"nested"):
+            run(dict(inputs,analysis="variants"),"variants")
