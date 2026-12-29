@@ -137,6 +137,13 @@ def _assemble(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
             expansion, law = alpha_laws[mid]
         d = delta[ids]
         stiffness = stiffness_laws[mid] if stiffness_laws else None
+        if stiffness is not None:
+            b, lower, upper = stiffness
+            if not np.all((d >= lower) & (d <= upper)):
+                raise ValueError("delta_K outside stiffness_law range")
+            if b == 0 or np.all(d == d[0]):
+                D = D*(1+b*d[0])
+                stiffness = None
         strain = d.mean()*expansion
         if law is not None:
             # Integrate tangent alpha from the stress-free state. The
