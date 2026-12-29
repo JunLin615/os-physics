@@ -27,6 +27,9 @@ def compare(model, initial_Pa, restart=None, halvings=None, watch_node=None, lim
         watch = _location(case["structure"], spec.get("stop"), watch_node, watch_point)
     if limits is not None:
         allowed = {"temperature_K", "compression_N", "heat_J"}
+        if isinstance(limits, dict) and "disagreement_m2" in limits:
+            _require_surface(case, spec)
+            allowed.add("disagreement_m2")
         if case.get("stop_windows"):
             allowed.add("mean_duration_s")
         if watch is not None:
@@ -38,7 +41,11 @@ def compare(model, initial_Pa, restart=None, halvings=None, watch_node=None, lim
     if restart is not None:
         if not assembly or not isinstance(restart, dict):
             raise ValueError("restart requires an assembly and restart settings")
-        if set(restart) != {"depth", "spread_K", "spread_N"}:
+        if "spread_m2" in restart:
+            _require_surface(case, spec)
+            if restart["spread_m2"] is None:
+                raise ValueError("supply a nonnegative area spread")
+        if set(restart)-{"spread_m2"} != {"depth", "spread_K", "spread_N"}:
             raise ValueError("restart requires depth, spread_K and spread_N")
         if halvings is not None:
             return _refine(case, initial_Pa, restart, halvings, watch, limits)
@@ -79,7 +86,30 @@ def _location(mesh, index, node, point):
                 projection=report)
 
 
-def _compare(case, initial_Pa, assembly=True, watch=None, capture=None):
+def _require_surface(case, spec):
+    i = spec.get("stop")
+    stops = case.get("structure", {}).get("stops", [])
+    if type(i) is not int or not 0 <= i < len(stops) or not stops[i].get("clip_P1"):
+        raise ValueError("area changes require a clipped P1 assembly stop")
+
+
+def _disagreement(surface, left, right):
+    """Symmetric difference on the reference triangles, including zero fields."""
+    from .overlap import _active
+    points = np.asarray(surface["points_m"])
+    faces = np.asarray(surface["faces"])
+    a, b, c = points[faces].transpose(1, 0, 2)
+    areas = .5*np.linalg.norm(np.cross(b-a, c-a), axis=1)
+    total = 0.
+    for area, p, q in zip(areas, np.asarray(left)[faces], np.asarray(right)[faces]):
+        if np.array_equal(p, q):
+            continue
+        x, y, common = _active(p, q)
+        total += area*(max(0., x-common)+max(0., y-common))
+    return float(total)
+
+
+def _compare(case, initial_Pa, assembly=True, watch=None, capture=None, area=False):
     spec = (case if assembly else case["thermal"])["stop_feedback"]
     trials, histories, pairs = [], {}, []
     for i, pressure in enumerate(initial_Pa):
@@ -97,6 +127,9 @@ def _compare(case, initial_Pa, assembly=True, watch=None, capture=None):
         if "stop_windows" in fields:
             trial["stop_windows"] = fields["stop_windows"]
         rows = [r["stop_feedback"] for r in fields["intervals"]]
+        if area:
+            surface = fields["stop_surface"]
+            trial["signed_pressure_Pa"] = rows[0]["signed_pressure_Pa"]
         if watch is not None:
             row = rows[0]
             ids, weights = watch["vertices"], np.asarray(watch["weights"])
@@ -121,11 +154,19 @@ def _compare(case, initial_Pa, assembly=True, watch=None, capture=None):
                           sample=int(index), node=int(node),
                           peak_difference_N=float(np.max(abs(np.subtract(
                               trials[i]["compression_N"], trials[j]["compression_N"]))))))
-    return dict(trials=trials, pairs=pairs, solved=len(histories)), histories
+        if area:
+            pairs[-1]["disagreement_m2"] = _disagreement(
+                surface, trials[i]["signed_pressure_Pa"], trials[j]["signed_pressure_Pa"])
+    result = dict(trials=trials, pairs=pairs, solved=len(histories))
+    if area and histories:
+        result["stop_surface"] = surface
+    return result, histories
 
 
-def _restart(case, seeds, *, depth, spread_K, spread_N, _record=False, _watch=None):
+def _restart(case, seeds, *, depth, spread_K, spread_N, spread_m2=None, _record=False, _watch=None, _area=False):
     """Resolve a piecewise-constant bath history from several guesses per step."""
+    if spread_m2 is not None and (type(spread_m2) not in (int, float) or not 0 <= spread_m2 < np.inf):
+        raise ValueError("nonnegative finite spread_m2 required")
     if (type(depth) is not int or depth < 0 or
             any(type(v) not in (float, int) or not 0 <= v < np.inf for v in (spread_K, spread_N))):
         raise ValueError("use nonnegative depth and finite nonnegative pressure-start spreads")
@@ -152,6 +193,7 @@ def _restart(case, seeds, *, depth, spread_K, spread_N, _record=False, _watch=No
     heat = 0.
     windows = case.pop("stop_windows", None)
     trace = dict(times_s=[0.], intervals=[])
+    geometry = {}
     if _watch is not None or windows is not None:
         case["snapshot_indices"] = [0]
     while pending:
@@ -159,7 +201,10 @@ def _restart(case, seeds, *, depth, spread_K, spread_N, _record=False, _watch=No
         case["stop_feedback"]["bath_K"] = float(bath)
         case.update(initial_K=state, times_s=[0., float(b-a)])
         capture = {} if windows is not None else None
-        row, histories = _compare(case, seeds, watch=_watch, capture=capture)
+        row, histories = _compare(case, seeds, watch=_watch, capture=capture,
+                                  area=_area or spread_m2 is not None)
+        if "stop_surface" in row:
+            geometry["stop_surface"] = row.pop("stop_surface")
         row.update(span_s=[float(a), float(b)])
         attempts.append(row)
         if row["solved"] < len(seeds):
@@ -167,6 +212,8 @@ def _restart(case, seeds, *, depth, spread_K, spread_N, _record=False, _watch=No
         elif any(p["peak_difference_K"] > spread_K or p["peak_difference_N"] > spread_N
                  for p in row["pairs"]):
             row["reason"] = "spread"
+        elif spread_m2 is not None and any(p["disagreement_m2"] > spread_m2 for p in row["pairs"]):
+            row["reason"] = "area_disagreement"
         elif _watch is not None and len({t["pressure_Pa"] > 0 for t in row["trials"]}) > 1:
             row["reason"] = "contact_disagreement"
         else:
@@ -188,10 +235,10 @@ def _restart(case, seeds, *, depth, spread_K, spread_N, _record=False, _watch=No
             continue
         mid = a+(b-a)/2
         if not budget or not a < mid < b:
-            return dict(complete=False, attempts=attempts, accepted=accepted, stopped_s=float(a))
+            return dict(complete=False, attempts=attempts, accepted=accepted, stopped_s=float(a), **geometry)
         pending.extend([(mid, b, budget-1, bath), (a, mid, budget-1, bath)])
     result = dict(complete=True, attempts=attempts, accepted=accepted, temperature_K=state,
-                  heat_J=heat)
+                  heat_J=heat, **geometry)
     if windows is not None:
         from ._area_time import observe
         stop = case["structure"]["stops"][trace["stop_surface"]["stop"]]
@@ -253,8 +300,9 @@ def _refine(case, seeds, settings, halvings, watch, limits):
     if type(halvings) is not int or halvings < 1:
         raise ValueError("positive integer halvings required")
     levels, changes = [], []
+    area = limits is not None and "disagreement_m2" in limits
     for level in range(halvings+1):
-        run = _restart(deepcopy(case), seeds, _record=True, _watch=watch, **settings)
+        run = _restart(deepcopy(case), seeds, _record=True, _watch=watch, _area=area, **settings)
         if watch is not None:
             run.update(**watch, events=_events(run))
         levels.append(run)
@@ -285,6 +333,9 @@ def _refine(case, seeds, settings, halvings, watch, limits):
                 values = dict(temperature_K=float(diff.max()),
                               compression_N=abs(x["compression_N"][0]-y["compression_N"][0]),
                               heat_J=abs(b["cumulative_heat_J"]-a["cumulative_heat_J"]))
+                if area:
+                    values["disagreement_m2"] = _disagreement(
+                        run["stop_surface"], x["signed_pressure_Pa"], y["signed_pressure_Pa"])
                 if watch is not None:
                     values["pressure_Pa"] = abs(x["pressure_Pa"]-y["pressure_Pa"])
                     if limits is not None and "sign_factor" in limits:

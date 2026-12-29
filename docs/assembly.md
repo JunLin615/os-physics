@@ -1427,3 +1427,35 @@ and optional point-sign checks. They need not agree everywhere on a patch.
 装配重启仅汇总已接受的选中试算端点，完整历程才输出测区读数。全程加密时可用
 limits.mean_duration_s 检查各窗平均时长的最大绝对变化，另报逐窗细减粗秒差。
 这只比较相邻档。不同初猜仍按温度、压紧力及可选的单点符号筛查，未保证整片一致。
+
+### Local disagreement between starts / 初猜之间的局部接触差异
+
+For clipped P1 assembly stops, optional `restart.spread_m2` compares
+the positive sets of every pair of successful trials at each attempted
+endpoint. A symmetric difference above this area triggers a retry
+subject to the depth budget. Each level stores the reference surface,
+trials store signed nodal pressures in that order. Optional
+`limits.disagreement_m2` compares selected solutions on adjacent time
+grids at common endpoints and checks the largest area. The full stop is
+used, even with a smaller observation window. Equal total areas may
+occupy different locations. Neither check rules out a missed branch.
+
+```py
+from benchmarks.shoe_history import request
+from os_physics.stop_starts import compare
+data = request(5.04)
+data["model"]["times_s"] = [0., .5, 1.]
+data["model"]["stop_feedback"]["bath_K"] = [290., 320.]
+data["restart"]["spread_m2"] = 1e-10
+print(compare(**data, limits=dict(disagreement_m2=1e-8))["changes"])
+```
+
+Neither level detects a switch at the watched node. At 0.5 s the contact
+sets differ by 0.08584 mm², exceeding the illustrative 0.01 mm² limit.
+
+装配 P1 切分限位可设 restart.spread_m2，在每个尝试步末比较各成功初猜的正压区。
+对称差面积超限则按剩余深度重试。每档保留参考面，试算按其节点顺序保存有符号压强。
+limits.disagreement_m2 检查相邻时间网格选中解在共同步末的最大对称差面积。
+即使另设小测区仍比较整面，同面积可处于不同位置。上例两档监测节点均未检出
+切换，0.5 秒时整面仍相差 0.08584 平方毫米，超过示例 0.01 平方毫米门槛。
+不能排除漏支。
