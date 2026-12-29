@@ -64,3 +64,27 @@ a 侧另报漏覆的给定合力、功率及按节点模长积分的上界，以
 对侧缺温度时不外推接触传热。守恒差只计公共区域，绕原点力矩使用原节点，
 微小离面偏差仍可能产生力偶。合成例方形边长 10 mm，线性载荷给出 3 N 和
 (0.015, −0.020, 0) N m，平均温差 12.5 K 对应 1.25 W，无实测数据。
+
+### Compare pressure fronts / 压强前沿对照
+
+Optional `signed_pressure_Pa` contains arrays `a` and `b`, one value per
+respective node. Use signed values before unilateral clipping. Positive
+means closed on either patch, independent of winding. For comparison of
+two predictions on the same side reverse the second triangle winding.
+On every common triangle intersect the two positive affine regions.
+`contact_area` reports each area, intersection, both exclusive areas
+and their sum (disagreement), all in m² on the common footprint only.
+This diagnostic leaves loads and heat exchange unchanged.
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_overlay` for
+synthetic cooling. At one second the 4×4×2 grid adds 2.045 mm² of contact
+relative to 2×2×1. The (20,5,0) mm node releases at 0.59747 s on the
+coarse grid. No release was detected on 4×4×2 over this second. Both
+use the same independent P1/DOP853 implementation. Neither gives a
+continuum event guarantee.
+
+可选 signed_pressure_Pa 的 a、b 各给所在网格节点的有符号压强，截断前正值表示
+接触。同一侧两种预测需将第二组面反向。逐个公共三角形切分正区，输出双方接触面积、
+交集、各自独有面积和对称差，单位平方米，仅覆盖重叠域，不改变载荷与换热。
+上述合成冷却算例同用独立 P1 与 DOP853 实现，1 秒时 4×4×2 比 2×2×1 多接触
+2.045 平方毫米。粗网格节点 0.59747 秒开离，细网格一秒内未检出。未证明连续体开离。

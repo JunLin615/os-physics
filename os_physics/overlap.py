@@ -94,8 +94,20 @@ def _coverage(areas, covered, tolerance):
 TRIANGLE_RULE = np.eye(3)/2 + 1/6
 
 
+def _active(values, other):
+    """Fractions of a common triangle in each positive region and their intersection."""
+    from .contact_heat import _positive
+    left = list(_positive(values))
+    right = list(_positive(other))
+    common = sum(abs(np.linalg.det(part))*abs(np.linalg.det(piece))
+                 for part in left for piece in _positive(part @ other))
+    return np.array([sum(abs(np.linalg.det(t)) for t in side) for side in (left, right)]
+                    + [common])
+
+
 def solve(frame, a, b, traction_Pa=None, flux_W_m2=None, contact=None,
-          tolerance_m=1.e-10, coverage_tolerance=1.e-10, require_full=True, samples=False):
+          tolerance_m=1.e-10, coverage_tolerance=1.e-10, require_full=True, samples=False,
+          signed_pressure_Pa=None):
     """Integrate prescribed A-to-B exchange on the common footprint."""
     if not isinstance(frame, str) or not frame.strip():
         raise ValueError("specify one common xyz frame")
@@ -126,6 +138,12 @@ def solve(frame, a, b, traction_Pa=None, flux_W_m2=None, contact=None,
         h = contact["h_W_m2K"]
         if min(left.min(), right.min()) <= 0 or not 0 <= h < np.inf:
             raise ValueError("need positive temperatures and nonnegative h_W_m2K")
+    if signed_pressure_Pa is not None:
+        if not isinstance(signed_pressure_Pa, dict) or set(signed_pressure_Pa) != {"a", "b"}:
+            raise ValueError("give signed_pressure_Pa for both a and b")
+        pa = _array(signed_pressure_Pa["a"], (len(xa),), "a pressure")
+        pb = _array(signed_pressure_Pa["b"], (len(xb),), "b pressure")
+        active = np.zeros(3)
     ca, cb = np.zeros_like(area_a), np.zeros_like(area_b)
     remaining = np.zeros(len(xa))
     np.add.at(remaining, ia, area_a[:, None]/3)
@@ -135,6 +153,10 @@ def solve(frame, a, b, traction_Pa=None, flux_W_m2=None, contact=None,
     rule = TRIANGLE_RULE
     for i, j in _pairs(ta, tb):
         for area, tri in _clip(ta[i], tb[j]):
+            if signed_pressure_Pa is not None:
+                va = _shape(ta[i], inva[i], tri) @ pa[ia[i]]
+                vb = _shape(tb[j], invb[j], tri) @ pb[ib[j]]
+                active += area*_active(va, vb)
             points = rule @ tri
             na = _shape(ta[i], inva[i], points)
             nb = _shape(tb[j], invb[j], points)
@@ -168,7 +190,14 @@ def solve(frame, a, b, traction_Pa=None, flux_W_m2=None, contact=None,
                         uncovered_bound_W=float(remaining @ np.abs(flux)))
     report_a.update(loads_N=fa.tolist(), power_W=qa.tolist(), moment_Nm=moment_a.tolist())
     report_b.update(loads_N=fb.tolist(), power_W=qb.tolist(), moment_Nm=moment_b.tolist())
-    return dict(frame=frame, a=report_a, b=report_b, area_m2=float(ca.sum()),
+    extra = {}
+    if signed_pressure_Pa is not None:
+        a_area, b_area, both = map(float, active)
+        only_a, only_b = max(0., a_area-both), max(0., b_area-both)
+        extra["contact_area"] = dict(a_m2=a_area, b_m2=b_area, both_m2=both,
+                                     a_only_m2=only_a, b_only_m2=only_b,
+                                     disagreement_m2=only_a+only_b)
+    return dict(**extra, frame=frame, a=report_a, b=report_b, area_m2=float(ca.sum()),
                 normal_a=normal.tolist(), plane_error_m=float(offset),
                 balance_W=float(qa.sum()+qb.sum()), balance_N=(fa.sum(axis=0)+fb.sum(axis=0)).tolist(),
                 balance_Nm=(moment_a+moment_b).tolist(), samples=quadrature)
