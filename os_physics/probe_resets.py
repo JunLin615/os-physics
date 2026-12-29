@@ -1,0 +1,108 @@
+"""Joint thermometer holdouts for an uncertain single relative-zero reset."""
+
+import numpy as np
+from scipy.linalg import solve_triangular
+from scipy.stats import chi2
+
+
+def reset_prediction(training_K, physical_difference_K, covariance_K2, holdout,
+                     reset_indices, *, measured_difference_K=None, coverage=.95):
+    """Test all prespecified reset locations for one fixed physical trajectory.
+
+    In acquisition order, supply physical auxiliary-minus-primary differences,
+    the positive definite Gaussian noise covariance of those differences and
+    a boolean holdout mask. Training pairs (runs, training times, primary/aux)
+    and optional held differences (runs, holdouts) follow their masked orders.
+    Index k denotes a new relative zero starting at sample k (0 = no reset).
+
+    Each branch projects its joint ellipsoid onto *anchored* held readings
+    in holdout order. Unanchored coordinates are unbounded and omitted from
+    the endpoint arrays, but their within-epoch contrasts still count jointly.
+    Use endpoints only for retained runs. Union whole branches across resets
+    and physical trajectories, without selecting a preferred training fit.
+    """
+    y = np.asarray(training_K, float)
+    mean = np.asarray(physical_difference_K, float)
+    cov = np.asarray(covariance_K2, float)
+    mask, resets = np.asarray(holdout), np.asarray(reset_indices)
+    n = mean.size
+    if (mask.dtype.kind != "b" or mask.shape != (n,) or not mask.any() or mask.all()
+            or mean.ndim != 1 or not np.isfinite(mean).all() or n < 3):
+        raise ValueError("need at least three finite differences, with training and holdout")
+    if (y.ndim != 3 or not y.size or y.shape[1:] != (n-mask.sum(), 2)
+            or not np.isfinite(y).all()):
+        raise ValueError("finite training pairs required in mask order")
+    if (resets.ndim != 1 or not resets.size or resets.dtype.kind not in "iu"
+            or (resets < 0).any() or (resets >= n).any()
+            or resets.size != np.unique(resets).size):
+        raise ValueError("distinct reset sample indices required")
+    if not 0 < coverage < 1:
+        raise ValueError("coverage must lie in (0, 1)")
+    if (cov.shape != (n, n) or not np.isfinite(cov).all()
+            or not np.allclose(cov, cov.T, atol=0., rtol=1e-12)):
+        raise ValueError("finite symmetric difference covariance required")
+    cov = .5*cov + .5*cov.T
+    try:
+        np.linalg.cholesky(cov)
+    except np.linalg.LinAlgError as e:
+        raise ValueError("positive definite difference covariance required") from e
+
+    residual = np.zeros((len(y), n))
+    residual[:, ~mask] = y[..., 1]-y[..., 0]-mean[~mask]
+    observed = measured_difference_K is not None
+    if observed:
+        measured = np.asarray(measured_difference_K, float)
+        if measured.shape != (len(y), mask.sum()) or not np.isfinite(measured).all():
+            raise ValueError("finite held differences required in mask order")
+        residual[:, mask] = measured-mean[mask]
+
+    branches = [_branch(residual, mean, cov, mask, k, coverage, observed)
+                for k in resets.tolist()]
+    result = dict(branches=branches, retained=np.any([b["retained"] for b in branches], axis=0))
+    if observed:
+        result.update(covered=np.any([b["covered"] for b in branches], axis=0))
+    return result
+
+
+def _branch(residual, mean, cov, mask, k, coverage, observed):
+    # Within each epoch subtract one reference reading, preferring training.
+    # A held-only epoch has an arbitrary common shift even after conditioning.
+    n = len(mask)
+    epoch = (np.arange(n) >= k).astype(int)
+    train, held = np.flatnonzero(~mask), np.flatnonzero(mask)
+    ref = np.empty(n, int)
+    order = np.concatenate((train, held))
+    for group in np.unique(epoch):
+        members = epoch == group
+        ref[members] = order[members[order]][0]
+    indices = np.concatenate((train[ref[train] != train], held[ref[held] != held]))
+    basis = np.eye(n)
+    contrast = basis[indices] - basis[ref[indices]]
+    dof = len(indices)
+    cutoff = chi2.ppf(coverage, dof)
+    # Lower triangular ordering makes the leading block training-only.
+    root = np.linalg.cholesky(contrast @ cov @ contrast.T)
+    split = (~mask[indices]).sum()
+    delta = (residual[:, indices]-residual[:, ref[indices]]).T
+    fitted = (solve_triangular(root[:split, :split], delta[:split], lower=True)
+              if split else delta[:0])
+    score = np.sum(fitted**2, axis=0)
+    rows = np.flatnonzero(mask[indices] & ~mask[ref[indices]])
+    j = indices[rows]
+    center = mean[j] + residual[:, ref[j]] + (root[rows, :split] @ fitted).T
+    width = np.sqrt(np.maximum(0., cutoff-score))[:, None]*np.linalg.norm(
+        root[rows, split:], axis=1)
+    lower, upper = center-width, center+width
+    branch = dict(reset_index=k, anchored=~mask[ref[held]], lower_K=lower, upper_K=upper,
+                  score=score, retained=score <= cutoff, cutoff=cutoff, dof=dof)
+    if observed:
+        innovation = delta[split:]-root[split:, :split] @ fitted
+        white = (solve_triangular(root[split:, split:], innovation, lower=True)
+                 if innovation.size else innovation)
+        joint = score+np.sum(white**2, axis=0)
+        if not np.isfinite(joint).all():
+            raise ArithmeticError("nonfinite joint reset score")
+        branch.update(joint_score=joint, covered=joint <= cutoff)
+    if not all(np.isfinite(x).all() for x in (score, lower, upper)):
+        raise ArithmeticError("nonfinite reset projection")
+    return branch

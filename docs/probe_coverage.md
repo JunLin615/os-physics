@@ -279,3 +279,59 @@ but only 947 pass jointly. The second branch remains empty throughout.
 强制单零点时 1024 次均空集，允许重置后主支全部覆盖。两次留出再分别加
 +0.16 与 −0.16 K，990 次落在同一格的两个投影区间内，联合仅通过 947 次。
 另一支始终为空。
+
+### Unknown reset and correlated noise / 未知校零时刻与跨期相关噪声
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.probe_resets`.
+For one fixed trajectory, call `os_physics.probe_resets.reset_prediction`
+with paired training readings (runs × training times × primary/auxiliary in K),
+physical auxiliary-minus-primary differences (K), their known positive
+definite Gaussian noise covariance (K²), a boolean holdout mask and possible
+reset indices. All arrays follow acquisition order, including optional
+`measured_difference_K` (runs × holdouts). Index k starts the second relative
+zero at sample k, counting from zero. Use k=0 for no reset. A reset between
+two samples cannot be localized further.
+
+For each branch, subtract one reference difference per epoch, preferring
+training. With D the resulting contrast matrix, whiten in training-first
+order using the Cholesky factor of D C Dᵀ. The leading squared norm is
+the training cost. The remaining squared radius is the chi-square cutoff
+(N samples minus one or two epochs) less that cost. Project by adding the
+conditional shift from the training block and multiplying the radius by
+each remaining row norm of the trailing block. Read endpoints only for
+`retained` runs and the true positions of `anchored` in holdout order.
+A held-only epoch has no finite absolute bounds, but two held differences
+there still constrain each other. Union the joint `covered` masks over
+whole branches and trajectories. Nominal unconditional coverage requires
+a prespecified family containing the true trajectory and reset and a
+correct covariance. No fitting of the covariance or physical interval
+relaxation is included.
+
+Repeat the preceding synthetic DOP853 trajectory twice with relative
+zeros +40 and −20 mK. Each independent channel has 20 mK standard
+deviation and correlation 0.8 per acquisition lag, continuing through
+the reset. Hold out samples 3 and 7. Of 4096 trials at 95%, reset indices
+[0,3,4,5] cover [1166,1091,3893,1097] vectors. Their union covers 3901,
+including 1314 with multiple explanations. Adding [+80,−80] mK to
+the holdouts leaves 6 covered. Ignoring correlation covers 4096 before
+and 1807 after the change. This compares statistical assumptions with
+fixed synthetic temperatures, without validating the thermal model.
+
+按上方命令复算。输入逐次双通道训练读数、固定轨迹的辅助减主探头温差（K）、
+温差噪声已知正定协方差（K²）、布尔留出掩码和备选校零序号，均按采集顺序。
+可选逐次留出温差。序号 k 从零起算，表示第 k 项起用新零点，0 表示不重置。
+无法分辨同一采样间隔内的具体时刻。
+
+每期优先选训练读数作差，所得对比矩阵 D 按训练在前排列。用 D C Dᵀ 的
+Cholesky 因子白化。总样本数减期数给出卡方自由度。扣除训练白化平方和后，
+剩余半径乘右下块各行范数，中心含训练相关修正。仅对 retained 为真的试验，
+按留出顺序读取 anchored 为真各项的区间。整期无训练时绝对区间无界，
+期内留出读数之差仍参与联合检验。对整组 covered 按分支、轨迹取并集。
+无条件覆盖要求预先给出的候选含真轨迹、真分期且协方差正确，未估计协方差或
+放宽物理温差区间。
+
+合成轨迹重复两轮，零点差 +40、−20 mK，独立通道各 20 mK 标准差，
+每隔一个采样相关系数乘 0.8，跨期延续。留出序号 3、7。4096 次按 95%
+检验，候选 [0,3,4,5] 联合通过次数分别为 [1166,1091,3893,1097]，并集
+3901 次，其中多解 1314 次。留出另加 [+80,−80] mK 后仅 6 次通过。
+忽略相关性时改动前后分别为 4096 和 1807 次。固定合成温度仅检验统计假设。
