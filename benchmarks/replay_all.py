@@ -24,6 +24,7 @@ def fixtures(generate):
         stop_starts=(generate("shoe_branches", "--emit"), "pairs/0/peak_difference_K", "K"),
         probe_intervals=(generate("probe_intervals"), "runs/0/length_K", "K"),
         probe_resets=(study("probe_resets"), "covered_pairs/0", "1"),
+        area_history=(study("area_history"), "sensors/1/mean_m", "m"),
         tank_scale=(generate("tank_scale", "--anchors"), "anchors/mean/2", "J"),
         stop_patch=(generate("stop_patch"), "heat_W", "W"),
         stop_bath=(generate("stop_bath"), "compression_N", "N"),
