@@ -162,7 +162,10 @@ class Fixture:
         # One nm of stress-free motion along -z on each bilateral pad.
         datum = -1e3*np.column_stack([part @ np.ones(n) for part in pad_parts])
         rhs = np.vstack((np.zeros((2*n,3)), datum))
-        motion = _responses(stiffness, fixed, np.column_stack((force, normal, rhs)))[2*n:]
+        motion = _responses(stiffness, fixed, np.column_stack((force, normal, rhs)))
+        if _prescribed:
+            self.motion = motion.reshape(3, n, -1)
+        motion = motion[2*n:]
         uz, offsets = motion[:, :-3], motion[:, -3:]
         self.offsets = np.vstack((offsets[shoe], (offsets[probes[0]]-offsets[probes[1]])/.008,
             datum.sum(axis=0)-1e12*np.asarray(pads.sum(axis=0)).ravel() @ offsets))
@@ -191,7 +194,8 @@ class Fixture:
         self.w = np.kron(wx, wy)
 
     def solve(self, gap_nm=17.23, bath_K=299.02, top_K=300.1, slope=.4, *, start_nm=None, tangent=False,
-              curve_order=None, rest_nm=(0.,0.,0.), _temperature=False, _samples=False):
+              curve_order=None, rest_nm=(0.,0.,0.), _temperature=False, _samples=False,
+              _motion=None):
         if not (0 <= gap_nm < np.inf and 0 < bath_K < np.inf and 0 < top_K < np.inf
                 and 0 <= slope < np.inf):
             raise ValueError("finite gap and slope >= 0 and positive finite temperatures required")
@@ -297,6 +301,8 @@ class Fixture:
                          jacobian_condition=float(np.linalg.cond(J)))
         delta = correction(v)
         if self.prescribed:
+            if _motion is not None:
+                _motion.update(displacement_m=(self.motion @ np.r_[v, rest]).T)
             return dict(tilt_rad=self.tilt @ v+delta[-2], compression_N=compression,
                         mismatch_nm=error, net_N=self.pad_force @ v+delta[-1]+compression)
         return dict(**self.settings, **extra, gap_nm=gap_nm, bath_K=bath_K, top_K=top_K,

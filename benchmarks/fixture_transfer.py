@@ -104,11 +104,11 @@ def _source(method, counts, xyz, settings, depth, row, *, trace=None):
     return delta, np.vstack((base, shoe)), np.r_[background, extra]
 
 
-def _mechanical(target, field, settings, depth):
+def _mechanical(target, field, settings, depth, *, trace=None):
     if target == "Q2":
         fixture = Fixture(settings["plane"], settings["layers"], 12,
                           _frozen=(SLOPE, field), _prescribed=True)
-        result = fixture.solve(GAP, slope=0., start_nm=0., curve_order=12)
+        result = fixture.solve(GAP, slope=0., start_nm=0., curve_order=12, _motion=trace)
         return result["tilt_rad"]*1e9
     model = case(**settings)
     body = model["structure"]
@@ -117,7 +117,10 @@ def _mechanical(target, field, settings, depth):
     if material.pop("curve_reference_K") != 300.:
         raise ValueError("expected 300 K reference")
     material["stiffness_law"]["slope_per_K"] = SLOPE
-    u = solid.solve(**body, delta_K=field.tolist())["displacement_m"]
+    result = solid.solve(**body, delta_K=field.tolist())
+    if trace is not None:
+        trace.update({k: result[k] for k in ("displacement_m", "mid_edges", "mid_displacement_m")})
+    u = result["displacement_m"]
     i, j = model["metadata"]["probes"]
     return (u[i][2]-u[j][2])/.008*1e9
 

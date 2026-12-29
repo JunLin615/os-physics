@@ -69,7 +69,7 @@ def _interior_delta(source_counts, receiver_counts, method, before, after):
 
 
 def study(plane=1, layers=1, target_plane=1, target_layers=1, depth=2, order=12,
-          mechanical_layers=None, mechanical_plane=None):
+          mechanical_layers=None, mechanical_plane=None, points_m=None):
     if mechanical_plane is None:
         mechanical_plane = target_plane
     if mechanical_layers is None:
@@ -114,6 +114,7 @@ def study(plane=1, layers=1, target_plane=1, target_layers=1, depth=2, order=12,
             row["cut_roundtrip_K"] = 0.
             row["cut_interior_K"] = 0.
             solid_grid = (10*mechanical_plane, 2*mechanical_plane, mechanical_layers)
+            original_temp = temp
             if solid_grid != receiver:
                 sites = methods[target](solid_grid, 3)[0]
                 transfer = basis(sites, receiver, target)
@@ -125,7 +126,12 @@ def study(plane=1, layers=1, target_plane=1, target_layers=1, depth=2, order=12,
                 frozen = transfer @ frozen
             for label, field in (("cut", temp), ("sample", replay), ("temperature", frozen)):
                 try:
-                    row[label+"_nrad"] = _mechanical(target, field, target_settings, depth)
+                    capture = {} if points_m is not None and label == "cut" else None
+                    row[label+"_nrad"] = _mechanical(target, field, target_settings, depth, trace=capture)
+                    if capture is not None:
+                        from .fixture_local import compare
+                        row["cut_local"] = compare(points_m, target, receiver, original_temp,
+                                                   solid_grid, field, capture)
                 except failures as exc:
                     row[label+"_unresolved"] = str(exc)
         except failures as exc:
@@ -139,5 +145,6 @@ if __name__ == "__main__":
                          ("target-layers", 1), ("mechanical-layers", None),
                          ("mechanical-plane", None), ("depth", 2), ("order", 12)):
         parser.add_argument("--"+key, type=int, default=default)
+    parser.add_argument("--point-m", type=float, nargs=3, action="append", dest="points_m")
     for trial in study(**vars(parser.parse_args())):
         print(json.dumps(trial, allow_nan=False), flush=True)
