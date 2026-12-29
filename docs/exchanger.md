@@ -95,3 +95,43 @@ thin-wall and mixed-film assumptions.
 较无轴向情形减少 1.193429 W。含轴向时，16 与 64 格离散偏差分别为
 −0.644550、−0.165756 W，壁中面格心最大温差分别为 0.28635、0.07545 K。
 两种解使用相同的薄壁和换热膜假设，无实验校准。
+
+## Wall strip bending / 壁条热弯曲
+
+```sh
+os-physics --analysis exchanger studies/wall_strip.json --fields strip/solution/displacement_m_rad/16,strip/solution/reaction_N_Nm/0,strip/solution/spring_N_Nm/16
+```
+
+For a slender free-sided strip, supply wall_strip with Young's modulus
+E_Pa, density rho_kg_m3, expansion coefficient alpha_per_K, stress-free
+reference_K, source and [frame anchors](frame.md). The strip spans the
+full plate width. Positive x follows hot flow, +y points toward the
+hot face, positive rotations are counterclockwise. Use one beam per
+thermal cell. strip.model is a standalone frame case. Temperature varies
+linearly in each half of the wall and is constant along each beam.
+
+Let g_h and g_c be the hot and cold half-wall gradients, each equal
+to the link power toward −y divided by cell face area and conductivity.
+The mean temperature exceeds the midplane value by the signed amount
+b = thickness × (g_h−g_c)/8. The equivalent linear gradient is
+(g_h+g_c)/2. These preserve the zeroth and first moments of thermal
+strain. The frame returns stresses from the linear projection.
+strip.corrected_sections restores the remaining stress at cold face,
+midplane and hot face, in that order, by adding E α b × (−1,+1,−1).
+Use its element-local x_m for cut positions.
+
+In the synthetic spring-supported design, tip displacements are
++32.200 and −159.620 µm and tip rotation is −1.11118 mrad.
+The clamp carries +3.2200 N, −0.07981 N and −0.02394 N m.
+With only the inlet clamp, integrated heat balance gives the check
+tip angle = −α exchanged_W / (width × conductivity). This is a one-way
+linear beam model. Excludes pressure loading, plate action, local stress
+concentrations, buckling and deformation-induced flow changes.
+
+细长自由侧边壁条可用 wall_strip 给出材料、无应力温度、来源与平面梁锚点。
++x 沿热流体方向，+y 指向热面，逆时针为正。每个温度格对应一根梁，格内沿
+长度恒温，厚度方向两段线性。按热应变零阶与一阶矩匹配平均温度和等效梯度。
+因壁内轴向导热，热侧与冷侧梯度可不同。梁原始结果采用线性投影，修正后
+corrected_sections 在冷面、中面、热面依次补回自平衡应力，x_m 为单元局部
+位置。算例末端位移 +32.200、−159.620 µm，转角 −1.11118 mrad。合成单向
+计算，未计流体压力、板效应、局部集中、失稳和变形对流动的反馈。

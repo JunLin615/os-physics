@@ -54,7 +54,7 @@ def _continuous(hot_g, cold_g, axial_g, hot_rate, cold_rate, hot_in, cold_in, di
 def solve(*, source, cells, arrangement, length_m, width_m, thickness_m, wall_k_W_mK,
           hot_inlet_K, cold_inlet_K, hot_capacity_W_K, cold_capacity_W_K,
           hot_h_W_m2K, cold_h_W_m2K, axial_conduction=False,
-          axial_reference_tolerance=None, reference_max_nodes=1000):
+          axial_reference_tolerance=None, reference_max_nodes=1000, wall_strip=None):
     """Compare mixed cells to continuous effectiveness with zero axial conduction."""
     values = (length_m, width_m, thickness_m, wall_k_W_mK, hot_inlet_K, cold_inlet_K,
               hot_capacity_W_K, cold_capacity_W_K, hot_h_W_m2K, cold_h_W_m2K)
@@ -120,4 +120,8 @@ def solve(*, source, cells, arrangement, length_m, width_m, thickness_m, wall_k_
             ref.update(discrete_error_W=absorbed-ref["exchanged_W"],
                        axial_change_W=ref["exchanged_W"]-reference)
         result["axial_reference"] = ref
+    if wall_strip is not None:
+        from ._wall_strip import strip
+        result["strip"] = strip(result["wall_midplane_K"], solution["link_W"], length_m,
+                                width_m, thickness_m, wall_k_W_mK, **wall_strip)
     return result
