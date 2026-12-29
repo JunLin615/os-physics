@@ -1480,3 +1480,35 @@ comparison to an independent numerical integration.
 壁面分流，两次壁面观测时三节点未解，秩 16/17 且达到 50 次求值上限。
 三次观测时两节点虽可拟合，壁面 χ² 约 247。三节点时秩 17/17，与独立
 积分净输运差小于 1 nJ。无噪合成对照，观测之间的形状仍依赖插值。
+
+### Correlated power readings / 功率观测相关性
+
+For known Gaussian error correlations across pulses and meters, put
+`power_correlation` inside `efficiency_fit`. Supply a symmetric positive
+definite correlation matrix with unit diagonal in the order of
+`readings` followed by `wall_readings`. Keep the marginal standard
+deviations in W in the rows. This replaces independence among power
+readings only. Temperature errors remain independent of them.
+Whitening precedes fitting the common zero of the total meter.
+In this mode the two residual arrays are Cholesky innovations in input
+order. Wall contributions are conditional on total readings. Their
+separate χ² values sum to `joint_power_chi_square`. Use the joint value
+for comparisons. Omission retains the independent calculation.
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.tank_correlated`.
+Changing all off-diagonal correlations from 0 to 0.75 lowers the local
+export standard deviation from 0.342 to 0.307 J under the matching model.
+The wrong wall shape instead gives joint power χ² of 268 and 1071.
+The readings are synthetic and noiseless. Changing the assumed noise
+model reweights contrasts. No correlation was estimated from data.
+
+在 `efficiency_fit` 内可选给出 `power_correlation`，按总功率读数在先、
+壁面直接功率读数在后的顺序输入对称正定、对角为一的相关矩阵。
+各行仍给边际标准差（W）。仅改变功率观测间的独立假设，与温度误差仍独立。
+先白化，再拟合总功率表共同零点。此时两组标准化残差为依输入顺序计算的
+Cholesky 新息，壁面项以总功率为条件。两组 χ² 之和为
+`joint_power_chi_square`，用于整体比较。省略矩阵沿用独立计算。
+
+运行上述脚本将所有非对角相关系数从 0 改为 0.75。正确形状下净输运
+局部标准差从 0.342 降至 0.307 J，壁面形状错误时联合功率 χ² 从 268
+升至 1071。合成读数未加噪声，改变假设只改变对比量权重，未从数据估计相关性。
