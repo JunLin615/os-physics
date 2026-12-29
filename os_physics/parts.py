@@ -68,7 +68,13 @@ def _thermal(structure, materials, anchors, tolerance_m, *, conductivity_W_mK,
     def interface(a, b, **spec):
         return dict(a=surface(a), b=surface(b), **spec)
 
-    def additional(absorption, illuminated=None, power_scale=None):
+    def additional(absorption=None, illuminated=None, power_scale=None, surface_flux=None):
+        if surface_flux is not None:
+            if absorption is not None or illuminated is not None:
+                raise ValueError("choose surface_flux or absorption with illuminated")
+            spec = dict(surface_flux)
+            spec["faces"] = surface(spec.pop("anchor"))
+            return dict(surface_flux=spec,power_scale=power_scale)
         if ("calculation" in absorption) != (illuminated is None):
             raise ValueError("specify illuminated face only for surface absorption")
         return dict(absorption=absorption, triangles=[] if illuminated is None else surface(illuminated),
@@ -108,7 +114,7 @@ def _thermal(structure, materials, anchors, tolerance_m, *, conductivity_W_mK,
                 value = value[0]
             if abs(extras["initial_K"][int(node)]-value) <= 8*np.spacing(float(value)):
                 extras["initial_K"][int(node)] = value
-    if ("calculation" in absorption) != (illuminated is None):
+    if (absorption is None or "calculation" in absorption) != (illuminated is None):
         raise ValueError("specify illuminated face only for surface absorption")
     surface(observe)
     return dict(structure=structure, fixed_K=fixed, reference_K=reference_K,
