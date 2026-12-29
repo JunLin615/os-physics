@@ -74,3 +74,43 @@ This is a sensitivity study with one initial pressure and two thicknesses.
 表示步进影响，B = M − D 表示采样影响。表中单位 mm² ms，末列减去
 前两项得到交叉项，负值表示部分抵消。求积估计之和小于 5e−9 mm² ms，
 仅涉及重叠积分。较密参照仍有插值误差，单初压、两种厚度未证收敛。
+
+## Restart at bath reversal / 换浴点重试
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_reseed`. Keep the
+same gap, bath schedule and observation window. Start each bath independently
+with a pressure guess of 0 or 50 MPa, carrying the accepted temperature field
+through reversal and reconstructing its elastic stress. This gives four paths
+per mesh and step size, sharing the two cold solves. The physics has no
+friction or plastic memory. A new guess changes no physical preload.
+
+Each entry below is whole-face contact disagreement (mm² ms). Compare each
+implicit path to the independently assembled DOP853 history on **its own**
+mesh sampled eight times per bath and take the maximum over the four paths.
+The last column compares every second reference knot to all knots from the
+same integration. It estimates sensitivity to output spacing alone.
+
+| Mesh / 网格 | One step per bath / 每浴一步 | Two / 两步 | Reference 4 vs 8 / 参照采样差 |
+|---|---:|---:|---:|
+| 2×2×1 | 70.484 | 38.253 | 1.441 |
+| 2×4×1 | 64.083 | 35.785 | 1.014 |
+| 2×2×2 | 63.625 | 34.243 | 1.241 |
+
+All 24 paths completed. Within each mesh and step size the largest pairwise
+nodal pressure difference over all knots was below 0.000077 Pa and contact
+disagreement below 3.1e−8 mm² ms. JSON retains failed paths, zero-based
+pair indices, full-second heat to the bath, compression at step ends,
+and overlap quadrature estimates in SI units. Net area-time is second
+minus first. Pressure guesses only at bath starts can miss other branches.
+This synthetic comparison establishes neither uniqueness nor mesh convergence.
+
+运行上方命令，间隙、换浴时刻和观察窗同上。两段各自从零或 50 MPa 试压
+开始迭代，保留换浴温度场并重建弹性应力。模型无摩擦、塑性记忆，试压不改变
+预载。每组两次冷却解各接两次升温。表中前两列取四条路径与各自同网格独立
+组装 DOP853 参照（每浴八段）的全接触面差异最大值，末列为同一积分结果隔点
+取样与全取之差，只查输出间距。单位均为 mm² ms。
+
+24 条路径都完成。同网格同步长内，任两路径全时刻节点压强差最大值小于
+0.000077 Pa，接触差异小于 3.1e−8 mm² ms。JSON 用国际单位，保留失败路径、
+从零起算的配对编号、整秒流向热浴的热量、步末压紧力与重叠求积误差估计，
+面积时间净差取后减前。仅在两浴起点换初值可能漏解。合成对照未证唯一或网格收敛。
