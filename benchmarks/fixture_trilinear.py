@@ -1,0 +1,92 @@
+"""Q1 temperature on each mechanical brick, independent of the P2 diagonal."""
+from functools import lru_cache
+from itertools import combinations
+
+import numpy as np
+from scipy.special import roots_jacobi
+
+from os_physics import solid, _rollers, _sparse, _stops
+
+
+@lru_cache(maxsize=1)
+def _rule():
+    # P2 strain times E(T) times integrated linear alpha(T) has degree
+    # at most 1 + 3 + 6. Absorb the collapsed cube Jacobian in Jacobi.
+    points, weights = [], []
+    for exponent in (2, 1, 0):
+        x, w = roots_jacobi(6, exponent, 0)
+        points.append((x+1)/2)
+        weights.append(w/w.sum())
+    a, b, c = (t.ravel() for t in np.meshgrid(*points, indexing="ij"))
+    bary = np.column_stack([a, (1-a)*b, (1-a)*(1-b)*c, (1-a)*(1-b)*(1-c)])
+    return bary, np.einsum("i,j,k->ijk", *weights).ravel()
+
+
+_CORNERS = np.indices((2, 2, 2)).reshape(3, -1).T
+
+
+def weights(local):
+    factors = np.where(_CORNERS, np.asarray(local)[..., None, :], 1-np.asarray(local)[..., None, :])
+    return factors.prod(axis=-1)
+
+
+def corners(counts, origin):
+    nx, ny, _ = counts
+    return origin + _CORNERS @ np.array([1, nx+1, (nx+1)*(ny+1)])
+
+
+def element(grad, volume, D, material, offsets, temperatures):
+    """Integrate with the four vertex values of the affine P2 strain operator."""
+    bary, w = _rule()
+    theta = weights(bary @ offsets) @ temperatures
+    factor = volume*w*(1+material["stiffness_law"]["slope_per_K"]*theta)
+    strain = theta*(material["alpha_per_K"]+.5*material["alpha_law"]["slope_per_K2"]*theta)
+    ops = solid._quadratic_B(grad, np.eye(4))
+    moment = (bary.T*factor) @ bary
+    block = ops.reshape(24, 30).T @ np.kron(moment, D) @ ops.reshape(24, 30)
+    load = np.einsum("i,ijk,j->k", bary.T @ (factor*strain), ops, D[:, :3].sum(axis=1))
+    return block, load
+
+
+def solve(body, field, counts):
+    """Synthetic fixture only. No applied forces apart from thermal strain and stops."""
+    material, = body["materials"]
+    for law in ("alpha_law", "stiffness_law"):
+        lo, hi = material[law]["range_delta_K"]
+        if not np.all((field >= lo) & (field <= hi)):
+            raise ValueError("outside fixture material table")
+    xyz = np.asarray(body["nodes_m"])
+    cells = np.asarray(body["tetrahedra"])
+    edges = sorted({tuple(sorted(pair)) for cell in cells for pair in combinations(cell, 2)})
+    mapping = {edge: i for i, edge in enumerate(edges, len(xyz))}
+    load = np.zeros(3*(len(xyz)+len(edges)))
+    fixed = set(body["fixed"])
+    fixed.update(3*i+j for (a,b), i in mapping.items() for j in range(3)
+                 if 3*a+j in fixed and 3*b+j in fixed)
+    indices, blocks = [], []
+    for cell in cells:
+        x = xyz[cell]
+        matrix = x[1:]-x[0]
+        grad = np.linalg.inv(matrix).T
+        grad = np.vstack((-grad.sum(axis=0), grad))
+        volume = abs(np.linalg.det(matrix))/6
+        D = solid._constitutive(material["E_Pa"], material["nu"], None)
+        offsets = (x > x.min(axis=0)).astype(int)
+        # Index the brick by its lower corner, even when it is outside this tetrahedron.
+        nx, ny, _ = counts
+        origin = cell[0]-offsets[0] @ [1, nx+1, (nx+1)*(ny+1)]
+        block, force = element(grad, volume, D, material, offsets, field[corners(counts, origin)])
+        mids = [mapping[tuple(sorted(pair))] for pair in combinations(cell, 2)]
+        dofs = (3*np.r_[cell, mids][:, None]+np.arange(3)).ravel()
+        load[dofs] += force
+        indices.append(dofs)
+        blocks.append(block)
+    stiffness = _sparse.matrix(indices, blocks, load.size)
+    u = np.zeros_like(load)
+    free = np.setdiff1d(np.arange(u.size), list(fixed))
+    tangent, _ = _rollers.project((), len(xyz), edges, free, u)
+    _stops.equilibrium(body["stops"], xyz, cells, edges, stiffness, load, u, tangent,
+                       "check fixture restraints and conditioning")
+    motion = u.reshape(-1, 3)
+    return dict(displacement_m=motion[:len(xyz)], mid_edges=np.asarray(edges),
+                mid_displacement_m=motion[len(xyz):])

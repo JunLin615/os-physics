@@ -51,6 +51,11 @@ def _sample(point, counts, method, delta, trace=None):
     result = dict(delta_K=theta, gradient_K_m=(delta[ids] @ grad).tolist())
     if trace is None:
         return result
+    if trace.get("trilinear"):
+        from .fixture_trilinear import corners, weights
+        scaled = point / SIZE * counts
+        theta = weights(scaled % 1) @ delta[corners(counts, ids[0])]
+        result = dict(delta_K=theta)
     if not abs(theta) <= 1:
         raise ValueError("outside synthetic material table")
     u = np.asarray(trace["displacement_m"])[ids]
@@ -109,7 +114,9 @@ def stress_path(path_m, method, counts, field, trace):
     # Stress includes its product with the affine modulus (degree <= 12).
     # The squared Q2 stress has degree <= 24. For P1/P2 the
     # corresponding degree is <= 4, including the temperature law.
-    x, w = np.polynomial.legendre.leggauss(13 if method == "Q2" else 3)
+    # With a trilinear temperature, squared stress has degree <= 12.
+    order = 7 if trace.get("trilinear") else 3
+    x, w = np.polynomial.legendre.leggauss(13 if method == "Q2" else order)
     result = dict(endpoints_m=[a.tolist(), b.tolist()], segments=[])
     total = np.zeros((3, 3))
     moments = []
