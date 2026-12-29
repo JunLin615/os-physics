@@ -235,6 +235,8 @@ def _tables(edges, channels, fluid, model, stream_index, aggregate_model, nomina
             rows[-1]["in_minus_out_kg"] = balance["in_minus_out_kg"]
             if gain_fit:
                 rows[-1]["fit_status"] = gain_fit["status"]
+                if gain_fit["status"]=="multiple_starts":
+                    rows[-1]["search"] = gain_fit
                 if "gains" in gain_fit:
                     rows[-1]["gains"] = gain_fit["gains"]
                     rows[-1]["adjusted_coolant_J"] = adjusted[-1].tolist()
@@ -242,7 +244,8 @@ def _tables(edges, channels, fluid, model, stream_index, aggregate_model, nomina
                     rows[-1]["offsets_s"] = gain_fit["offsets_s"]
     summary = dict(source=source,samples=rows)
     if nominal_fit and len(adjusted)!=len(rows):
-        summary["adjustment_status"] = "incomplete_fits"
+        summary["adjustment_status"] = ("multiple_starts" if nominal_fit["status"]=="multiple_starts"
+                                        else "incomplete_fits")
         adjusted = []
     if deadband_J is not None:
         summary["direction"] = direction([r["coolant_J"] for r in rows],p,deadband_J)

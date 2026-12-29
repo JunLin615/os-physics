@@ -571,3 +571,57 @@ does not establish direction.
 恢复增益 1/1.12、1/0.91 和时偏 +40、−60 ms。两侧各 23 g，入口 300 和
 320 K，出口 310.455 K。十秒热量从 +53.200 J 修正为 +0.070616 J。按逐段
 独立 10 mg 误差，局部标准差达 2.4443 J，留出残差虽小仍难判定方向。无实测。
+
+### Periodic ambiguity and withheld pulse / 周期多解与留出脉冲
+
+```sh
+python -m benchmarks.periodic_delay | os-physics --analysis calorimetry - --fields mass_balance/fit/training,mass_balance/fit/validated
+python -m benchmarks.periodic_delay --periodic | os-physics --analysis calorimetry - --fields mass_balance/fit/attempts
+PYTHONPATH=.:tests python -m unittest test_periodic_delay
+```
+
+For the delay fit add search with at least two offset_starts_s entries.
+Each entry maps every feed to an initial offset inside its bounds.
+Specify max_chi_square on the training data, max_holdout_rmse_kg on
+the reserved intervals, deadband_J and sigma_multiplier. These are
+nonnegative study inputs. attempts preserves every start, its status
+and any fitted parameters, including rejected fits. Indices are
+zero-based. Repeated convergence to one solution carries no extra
+weight. The search cannot guarantee all minima have been found.
+
+training keeps converged interior full-rank fits passing the training
+threshold. validated also requires the holdout threshold. Each envelope
+covers the same full history, intervals followed by their total. Across
+accepted starts take the smallest and largest heat after subtracting
+and adding sigma_multiplier times each local standard deviation.
+Report a direction only if this whole range clears the deadband.
+no_accepted_start yields no direction. The band is a sensitivity
+check, without a probability guarantee. Use independent data for
+further validation after choosing among fits. For fluid_study see
+each sample's search separately. No probabilities are assigned to
+optimizer starts and no single gain-adjusted mean is inferred.
+
+The synthetic cold flow repeats every four seconds. The first eight
+seconds support +0.04 and +4.04 s cold meter corrections. With
+--periodic, both also predict the last four seconds and both give
+−13.4304 J over 12 s. The default adds a 3 g triangular cold pulse
+in the withheld portion. Now the two totals are +18.7302 and
+−13.4304 J. The long offset misses 1.5 g in two of four intervals,
+giving 1.06066 g RMSE. A 30 mg limit keeps only the shorter offset.
+Its two-standard-deviation total range is +9.313 to +28.148 J.
+Thresholds and input logs are synthetic.
+
+在时偏拟合的 search 中给至少两组 offset_starts_s，各按入口名给界内初值。
+指定训练卡方上限、留出质量均方根误差上限、热量判断门槛和局部标准差倍数。
+attempts 按原顺序保留每次尝试及失效状态。training 按训练阈值筛选收敛、
+满秩且未碰界的解。validated 另按留出阈值筛选。两者均报告完整历程，逐段后
+附合计。对各保留解的热量加减指定倍数局部标准差后取总范围，整体越过门槛
+才判方向。无合格解时不判。该范围无概率保证，有限初值不能保证找全多解。
+用留出段筛选后需另取独立数据验证。各比热表情形分别查看 search，不按
+初值次数分配概率。
+
+合成冷流量周期四秒。前八秒同时支持 +0.04、+4.04 s。纯周期留出时两者
+均通过，十二秒合计 −13.4304 J。默认在末四秒增加 3 g 三角脉冲，两解分别
+预测 +18.7302 和 −13.4304 J。长时偏漏掉两段各 1.5 g，留出误差 1.06066 g，
+超过假设的 30 mg。短时偏通过，两倍局部标准差下合计范围 +9.313 到
++28.148 J。无实测。
