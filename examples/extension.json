@@ -1,0 +1,14 @@
+{
+  "kind":"parts","order":2,"source":"synthetic imposed extension","frame":"bench","tolerance_m":1e-10,
+  "parts":{
+    "base":{"origin_m":[0,0,0],"size_m":[0.01,0.01,0.01],"shape":[1,1,1],"material":"A"},
+    "tip":{"origin_m":[0.01,0,0],"size_m":[0.01,0.01,0.01],"shape":[1,1,1],"material":"B"}
+  },
+  "materials":{"A":{"E_Pa":1e9,"nu":0},"B":{"E_Pa":2e9,"nu":0}},
+  "bonds":[["base","x+","tip","x-"]],
+  "anchors":{
+    "support":{"part":"base","face":"x-","fixed_axes":[0,1,2]},
+    "pull":{"part":"tip","face":"x+","displacement_m":[1.5e-6,null,null]},
+    "probe":{"part":"tip","point_m":[0.02,0,0]}
+  }
+}

@@ -162,19 +162,33 @@ def _foundation(x, cells, edges, foundations, size, patches=None):
 
 
 def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
-          loads_N=None, gravity_m_s2=(0,0,0), delta_K=None, tractions=(), order=1, foundations=()):
+          loads_N=None, gravity_m_s2=(0,0,0), delta_K=None, tractions=(), order=1, foundations=(), prescribed_m=()):
     """Centroid stress in xx, yy, zz, xy, yz, zx order. DOFs xyz per node."""
+    imposed = dict.fromkeys(fixed, 0.)
+    for dof, value in prescribed_m:
+        if (type(dof) is not int or not 0 <= dof < 3*len(nodes_m)
+                or type(value) not in (int,float) or not np.isfinite(value)):
+            raise ValueError("prescribed_m requires vertex DOF and finite displacement in metres")
+        if imposed.setdefault(dof, value) != value:
+            raise ValueError(f"conflicting prescribed displacement at DOF {dof}")
     x, K, f, free, records, edges = _assemble(
-        nodes_m, tetrahedra, materials, material_ids, fixed, frame,
+        nodes_m, tetrahedra, materials, material_ids, list(imposed), frame,
         loads_N, gravity_m_s2, delta_K, tractions, order)
     if foundations:
         patches = []
         springs = _foundation(x, np.asarray(tetrahedra), edges, foundations, f.size, patches)
         K = K + springs
     u = np.zeros(f.size)
+    if prescribed_m:
+        for dof, value in imposed.items():
+            u[dof] = value
+        for m, (a,b) in enumerate(edges or (), len(x)):
+            for axis in range(3):
+                if 3*a+axis in imposed and 3*b+axis in imposed:
+                    u[3*m+axis] = (u[3*a+axis]+u[3*b+axis])/2
     if len(free):
         direct = _sparse.factor(K[free][:,free], "check rigid modes, disconnected nodes and element conditioning")
-        u[free] = direct(f[free])
+        u[free] = direct((f-K@u)[free] if prescribed_m else f[free])
     reaction = K @ u - f
     fields = _fields(frame, x, K, free, records, u, reaction, edges)
     if foundations:
