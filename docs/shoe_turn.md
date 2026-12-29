@@ -235,3 +235,35 @@ reachability, spatial convergence or time error bounds for the ODE.
 仅包围各自七次和三次稠密插值，假设系数余量 1e−10 K。32 个浮点间距
 以内的短步整段未决，曾见 DOP853 末步仅 3.47e−18 秒。共用空间和接触
 离散，不证明初态可达、空间收敛或微分方程的时间误差界。
+
+### Separate tolerance and step cap / 分离容差与步长上限
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_tolerance --crossed
+```
+
+Each method now runs all four combinations of the two tolerances and two
+step caps above. In each completed hold, cap_change and tolerance_change
+subtract the looser setting with the other factor fixed. The interaction
+is the cap change at tight tolerance minus that at loose tolerance.
+Take the largest absolute nodal temperature change **after** forming
+each signed contrast. Energy differences use cumulative inward heat,
+and hot duration differences use interval subtraction. Missing holds do
+not participate. These are paired numerical changes with a shared spatial
+model, without an exact solution as reference.
+
+For the upper branch's first 25 ms, DOP853 takes 3 and 10 steps at loose
+tolerance or 4 and 10 at tight tolerance. The cap changes the final nodal
+temperature by up to 2.71e−9 and 1.17e−11 K respectively. Radau takes
+45 steps under either cap at tight tolerance. Its hot duration change
+when tightening tolerance lies between −0.227 and +1.504 ns at either
+cap. This interval includes zero.
+
+每种时间积分方法交叉运行两种容差与两种步长上限。固定另一项后取严减宽，
+交互项为严格容差下的步长上限效应减去宽容差下的效应。先逐节点作有符号差，
+再取温差绝对值最大值。能量按累计流入量作差，超温时长用区间减法。
+缺失段不参与，共用空间模型，未以精确解为基准。上支首段 25 毫秒，
+DOP853 在宽容差下分别走 3、10 步，严容差下 4、10 步。收紧步长上限
+使末温最多改变约 2.71e−9、1.17e−11 K。Radau 在严容差下两种上限均走
+45 步，两种上限下收紧容差的超温时长变化区间均为 −0.227 至 +1.504 ns，
+包含零。

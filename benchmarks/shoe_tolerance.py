@@ -51,20 +51,38 @@ def trace(initial_K, method, rtol, steps, *, divisions=1, fraction=.5,
     return result
 
 
-def compare(initial_K, **kwargs):
+def changes(rows, signs):
+    """Signed contrast of completed holds, including interval subtraction."""
+    end = np.asarray(signs) @ np.asarray([r["end_K"] for r in rows])
+    delta = dict(max_abs_end_K=float(np.max(abs(end))),
+                 inward_J=fsum(s*r["cumulative_inward_J"] for r, s in zip(rows, signs)),
+                 area_m2=fsum(s*r["area_m2"] for r, s in zip(rows, signs)))
+    if all("hot" in row for row in rows):
+        terms = [row["hot"]["duration_s"][::s] for row, s in zip(rows, signs)]
+        delta["hot_s"] = [fsum(s*pair[i] for pair, s in zip(terms, signs)) for i in (0, 1)]
+    return delta
+
+
+def compare(initial_K, *, crossed=False, **kwargs):
+    design = ((1e-6, 1), (1e-6, 8), (1e-9, 1), (1e-9, 8))
+    if not crossed:
+        design = (design[0], design[-1])
     runs = [trace(initial_K, method, tol, steps, **kwargs)
             for method in ("DOP853", "Radau")
-            for tol, steps in ((1e-6, 1), (1e-9, 8))]
+            for tol, steps in design]
     # Compare only matching, completed holds. Keep both absolute solutions.
     for run in runs[:-1]:
         for row, ref in zip(run["holds"], runs[-1]["holds"]):
-            delta = dict(max_abs_end_K=float(np.max(abs(np.subtract(row["end_K"], ref["end_K"])))),
-                         inward_J=row["cumulative_inward_J"]-ref["cumulative_inward_J"],
-                         area_m2=row["area_m2"]-ref["area_m2"])
-            if "hot" in row and "hot" in ref:
-                delta["hot_s"] = np.subtract(row["hot"]["duration_s"],
-                                             ref["hot"]["duration_s"][::-1]).tolist()
-            row["minus_fine_Radau"] = delta
+            row["minus_fine_Radau"] = changes([row, ref], [1, -1])
+    if crossed:
+        for start in (0, 4):
+            block = runs[start:start+4]
+            for i, j, key in ((1, 0, "cap_change"), (3, 2, "cap_change"),
+                              (2, 0, "tolerance_change"), (3, 1, "tolerance_change")):
+                for row, ref in zip(block[i]["holds"], block[j]["holds"]):
+                    row[key] = changes([row, ref], [1, -1])
+            for rows in zip(*(run["holds"] for run in block)):
+                rows[-1]["interaction"] = changes(rows, [1, -1, -1, 1])
     return runs
 
 
@@ -74,6 +92,7 @@ if __name__ == "__main__":
     p.add_argument("--cycles", type=int, default=1)
     p.add_argument("--hold-s", type=float, default=.025)
     p.add_argument("--fraction", type=float, default=.5)
+    p.add_argument("--crossed", action="store_true")
     args = p.parse_args()
     seed = study()["trials"][2]
     result = dict(settings=vars(args), seed=seed, branches={})
