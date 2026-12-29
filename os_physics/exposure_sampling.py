@@ -90,10 +90,10 @@ def coherent(*, times_s, window_s, frequencies_Hz, cosine_m, sine_m):
     angle = 2*np.pi*(t[:, None]-t[0])*f
     signal = np.cos(angle)*a+np.sin(angle)*b
     y = np.column_stack([np.interp(knots, t, col) for col in signal.T])
-    return _moments(c, s, cycles, y, fraction)
+    return _moments(c, s, cycles, y, fraction, [(1, t, f, knots, a, b)], t[0])
 
 
-def _moments(c, s, cycles, y, fraction):
+def _moments(c, s, cycles, y, fraction, channels, epoch):
     # Products of even and odd centered harmonics integrate to zero.
     gain, even, odd = _centered_products(cycles)
     exact = np.outer(c,c)*even + np.outer(s,s)*odd
@@ -129,6 +129,15 @@ def _moments(c, s, cycles, y, fraction):
                     cross_m2=float(variance-np.trace(cov)), covariance_m2=cov.tolist())
 
     level, sampled_level = fsum(c*gain), fraction @ mid
+    # A small residual can lose every digit in a sum of rounded products.
+    # Rebuild phases and both interpolation grids from the input floats.
+    if len(c) > 1 and (power < 1e-5*np.trace(exact)
+                       or sampled_power < 1e-5*np.trace(sampled)):
+        from ._beat import totals
+        result = totals(channels, epoch)
+        return {name: report(l, v, matrix)
+                for name, (l, v), matrix in zip(("continuous", "sampled", "error"),
+                                                result, (exact, sampled, sampled-exact))}
     return dict(continuous=report(level, power, exact),
                 sampled=report(sampled_level, sampled_power, sampled),
                 error=report(sampled_level-level, sampled_power-power, sampled-exact))
@@ -143,11 +152,14 @@ def paired(*, reference, sensor, epoch_s=0.):
     if not np.isfinite(float(epoch_s)):
         raise ValueError("finite common phase epoch required")
 
+    channels = []
+
     def channel(sign, *, times_s, window_s, frequencies_Hz, cosine_m, sine_m):
         t, f, knots, width, _ = _grid(times_s, window_s, frequencies_Hz)
         a, b = np.asarray(cosine_m, float), np.asarray(sine_m, float)
         if a.shape != f.shape or b.shape != f.shape or not np.isfinite([a,b]).all():
             raise ValueError("one finite pair of coefficients per frequency required")
+        channels.append((sign, t, f, knots, a, b))
         phase = 2*np.pi*f*((knots[0]-epoch_s)+width/2)
         c = sign*(a*np.cos(phase)+b*np.sin(phase))
         s = sign*(b*np.cos(phase)-a*np.sin(phase))
@@ -161,4 +173,4 @@ def paired(*, reference, sensor, epoch_s=0.):
     y = np.column_stack([np.interp(grid, axis, col)
                          for _, _, _, axis, columns in (left, right) for col in columns])
     c, s, cycles = [np.concatenate((left[i], right[i])) for i in range(3)]
-    return _moments(c, s, cycles, y, np.diff(grid))
+    return _moments(c, s, cycles, y, np.diff(grid), channels, epoch_s)

@@ -176,3 +176,18 @@ Slightly different cycle counts remain distinct.
 窗内周期数相同时，连续总方差先合并窗中心振幅再平方，采样总方差先逐节点
 合并插值信号。强相消时直接累加原逐频协方差矩阵可能丢失余量，请取
 variance_m2。周期数略有不同仍分开计算。
+
+### Close tones / 近频相消
+
+For coherent and paired exposures, if either variance falls below 1e−5
+of its sum of individual variances, mpmath recomputes both totals and
+their differences at 70 decimal digits from binary64 inputs. Per-tone
+matrices stay double precision. Use the totals directly. This numerical
+trigger cannot recover frequency differences lost on input or certify
+bandwidth. Run `PYTHONPATH=.:tests python -m unittest test_coherent_exposure`
+for a 3 Hz pair separated by 2⁻³⁸ Hz against product-identity integration.
+
+连续或采样方差低于对应各项方差之和的十万分之一时，按双精度输入
+用 70 位十进制精度重算两种总量及差值。协方差矩阵仍用双精度，
+强相消时请直接取总量。不能恢复输入时已舍入的频差或证明带宽足够。
+合成对照用积化和差的逆变换独立积分。

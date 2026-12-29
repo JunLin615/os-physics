@@ -108,3 +108,29 @@ class Cancellation(unittest.TestCase):
         self.assertAlmostEqual(r["sampled"]["variance_m2"]/eps**2, 1/3)
         self.assertAlmostEqual(r["error"]["variance_m2"]/eps**2, -1/6)
         self.assertEqual(len(r["continuous"]["covariance_m2"]), 2)
+
+
+class Beats(unittest.TestCase):
+    def test_near_frequencies(self):
+        from os_physics.exposure_sampling import paired
+        d = 2.**-38
+        t = np.linspace(0, 1, 23)
+        left = dict(times_s=t, window_s=[.04,.91], frequencies_Hz=[3],
+                    cosine_m=[1], sine_m=[0])
+        right = dict(left, frequencies_Hz=[3+d])
+        both = dict(left, frequencies_Hz=[3,3+d], cosine_m=[-1,1], sine_m=[0,0])
+        # Product identity avoids subtracting near-equal cosines.
+        def beat(x):
+            return -2*np.sin(np.pi*(6+d)*x)*np.sin(np.pi*d*x)/d
+
+        def linear(x):
+            return np.interp(x,t,beat(t))
+
+        for r in [paired(reference=left, sensor=right), coherent(**both)]:
+            for key, fn in [('continuous', beat), ('sampled', linear)]:
+                def average(g):
+                    return quad(g,.04,.91,points=t[1:-1])[0]/.87
+                mean = average(fn)
+                var = average(lambda x:(fn(x)-mean)**2)
+                self.assertAlmostEqual(r[key]['mean_m']/d, mean, places=11)
+                self.assertAlmostEqual(r[key]['variance_m2']/d**2, var, places=11)
