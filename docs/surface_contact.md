@@ -550,3 +550,31 @@ not add as scalars.
 八段时折线解析减连续圆周为 −5.225 µJ，求解器减折线解析为 −11.475 µJ。
 128 段时分别为 −0.0208 和 −1.189 µJ，历史积分误差占主导。此时折线
 解析锚点漂移为 1.25 nm，求解器为 72.93 nm，向量误差模长不可直接相加。
+
+#### Prescribed chord solver · 规定运动的逐段积分
+
+```sh
+python benchmarks/friction_orbit.py --rule chord
+python benchmarks/friction_orbit.py --rule chord --emit 8 | os-physics - --fields history/8/resultants
+```
+
+Choose top-level `slip_rule="chord"` for prescribed piecewise linear
+tangential strokes with all mechanical contact nodes fixed and pressure
+constant at each sample across the sequence. Drive the rigid support.
+These restrictions let the solver replace the endpoint shear without
+changing any free equilibrium equation. The initial zero-anchor step
+uses the endpoint projection, exact for straight loading from zero
+shear under the same constant pressure. Subsequent strokes use the
+analytic chord integration above, updating reaction, anchor and heat.
+Here slip_m measures integrated path length and can exceed net anchor
+travel. Friction heating remains optional and uses interval-average
+power. At 128 steps the work bias falls from −1.210 to −0.0208 µJ,
+with the polygonal path error still present. This mode cannot model
+changing contact partners or pressure variation.
+
+顶层 `slip_rule="chord"` 用于接触节点力学自由度全部固定、每个采样点
+压强全程恒定、刚性支承分段直线切向运动的情况。修正切向力仅影响约束反力，
+不改变自由方程。首步从零锚点恒压直线加载，沿用步末投影。此后按上式
+逐段积分，更新反力、锚点与耗散。slip_m 为累计路径在本步的增量，可超过
+锚点净移动量。分热仍需显式开启，取步平均功率。128 步时耗散偏差由
+−1.210 降至 −0.0208 µJ，仍有折线误差。不支持变压或配对改变。

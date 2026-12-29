@@ -262,6 +262,41 @@ def _linear_work(previous, law, anchors, area, params):
     return slip, work
 
 
+def _chord_slip(previous, law, anchors, params):
+    """Update shear and anchors for a prescribed constant-pressure straight stroke."""
+    p0, s0 = previous
+    p, shear, _, state, updated, _ = law
+    if not np.allclose(p0, p, rtol=1e-12, atol=0.):
+        raise ValueError("chord slip_rule requires constant pressure at each sample")
+    slip = np.where(state == "slip", np.linalg.norm(updated-anchors, axis=1), 0.)
+    cap = p*params[2]
+    active = (state == "slip") & (cap > 0)
+    if not active.any():
+        return slip
+    # Recover trial traction before projection, measured in units of the cap.
+    scale = cap[active, None]
+    radius = scale/params[1, active, None]
+    start = s0[active]/scale
+    motion = shear[active]/scale + (anchors[active]-updated[active])/radius - start
+    length = np.linalg.norm(motion, axis=1, keepdims=True)
+    direction = motion/np.where(length > 0, length, 1.)
+    along = np.sum(direction*start, axis=1, keepdims=True)
+    transverse = start - direction*along
+    a = np.sqrt(np.maximum(0., 1.-np.sum(transverse**2, axis=1, keepdims=True)))
+    # Exit of unit disk occurs after travel a-along. Integrate the
+    # direction ODE over the remaining distance with scaled hyperbolics.
+    x = np.maximum(0., length+along-a)
+    decay = np.exp(-x)
+    sinh = -.5*np.expm1(-2*x)
+    cosh = 1.-sinh
+    denom = cosh+a*sinh
+    end = scale*((a*cosh+sinh)*direction + decay*transverse)/denom
+    updated[active] += (end-shear[active])/params[1, active, None]
+    shear[active] = end
+    slip[active] = (radius*np.maximum(0., x+np.log1p((a-1)*sinh))).ravel()
+    return slip
+
+
 def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterations=50,
           tolerance_K=1e-7, max_coupling=80, relaxation=0.5, friction_heat_to_faces=None,
           report_fill=False, slip_rule="endpoint"):
@@ -271,8 +306,8 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
     if (any(type(v) is not int or v < 1 for v in [max_iterations, max_coupling])
             or not 0 < relaxation <= 1 or min(tolerance_K, tolerance_N) <= 0):
         raise ValueError("positive tolerances and iteration budgets, relaxation in (0,1] required")
-    if slip_rule not in ("endpoint", "linear"):
-        raise ValueError("slip_rule must be endpoint or linear")
+    if slip_rule not in ("endpoint", "linear", "chord"):
+        raise ValueError("slip_rule must be endpoint, linear or chord")
     if type(report_fill) is not bool:
         raise ValueError("report_fill requires a boolean")
     x, K, base, free, records, _ = solid._assemble(**structure)
@@ -282,6 +317,8 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
         x, structure["tetrahedra"], patches, thermal is not None, structure["frame"])
     B = kron(G, eye(3), format="csr")
     ids = np.arange(B.shape[0]).reshape(-1, 3)
+    if slip_rule == "chord" and B[:, free].nnz:
+        raise ValueError("chord slip_rule requires fixed contact nodes")
     anchors = np.zeros_like(normals)
     u = np.zeros_like(base)
     history = []
@@ -369,7 +406,13 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
             iterations.append(iteration)
             # Measure slip from the last committed state, never from an
             # intermediate coupling iterate. An open anchor reset does no work.
-            if step_id and slip_rule == "linear":
+            if step_id and slip_rule == "chord":
+                # Only fixed reactions change. No free row depends on the corrected traction.
+                slip = _chord_slip((pressure, shear), law, anchors, params)
+                work = area*params[2]*law[0]*slip
+                nodal = area[:, None]*(law[0][:, None]*normals + law[1])
+                reaction = K @ u - force - B.T @ nodal.ravel()
+            elif step_id and slip_rule == "linear":
                 slip, work = _linear_work((pressure, shear, opening), law, anchors, area, params)
             else:
                 slip = np.where(law[3] == "slip", np.linalg.norm(law[4]-anchors, axis=1), 0.)
