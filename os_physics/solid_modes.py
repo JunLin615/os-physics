@@ -1,4 +1,4 @@
-"""Consistent-mass small-vibration modes of linear tetrahedral solids."""
+"""Consistent-mass small-vibration modes of tetrahedral solids."""
 import numpy as np
 from scipy.linalg import eigh
 
@@ -84,14 +84,73 @@ def _system(*args, **kwargs):
     return free, k, m, M, total
 
 
+def _quadratic_mass():
+    """Exact P2 mass divided by density and volume, in solid._assemble order."""
+    from math import factorial
+    from .solid import _PAIRS
+    # Homogenize all shapes to degree two: N_i = l_i^2 - sum_{j!=i} l_i l_j.
+    terms = [(i, i) for i in range(4)] + list(_PAIRS)
+    change = np.eye(10)
+    for edge, (a, b) in enumerate(_PAIRS, 4):
+        change[a, edge] = change[b, edge] = -1
+        change[edge, edge] = 4
+    # Volume mean of a degree-four monomial = 3! prod(alpha_i!) / 7!.
+    gram = np.array([[np.prod([factorial((a+b).count(i)) for i in range(4)])
+                      for b in terms] for a in terms])
+    return np.kron(change @ gram @ change.T / 840, np.eye(3))
+
+
+def _supported_system(nodes_m, tetrahedra, materials, material_ids, fixed, frame, order, foundations):
+    from .solid import _assemble as elastic_system, _foundation
+    if not isinstance(frame, str) or not frame.strip():
+        raise ValueError("provide named frame")
+    if order == 1:
+        free, K, M, total = _full_system(nodes_m, tetrahedra, materials, material_ids, fixed, frame)
+        x, edges = np.asarray(nodes_m, float), None
+    else:
+        x, K, _, free, records, edges = elastic_system(
+            nodes_m, tetrahedra, materials, material_ids, fixed, frame, order=2)
+        if not free.size:
+            raise ValueError("provide at least one free DOF")
+        masses = np.array([row[-1]*materials[idx].get("rho_kg_m3", 0)
+                           for row, idx in zip(records, material_ids)])
+        if not np.isfinite(masses).all() or min(masses) <= 0:
+            raise ValueError("each material needs positive rho_kg_m3")
+        total = float(masses.sum())
+        M = _sparse.matrix([row[0] for row in records], masses[:, None, None]*_quadratic_mass(),
+                           K.shape[0])
+        if np.any(M.diagonal() <= 0):
+            raise ValueError("connect every node to at least one tetrahedron")
+    if foundations:
+        K = K + _foundation(x, np.asarray(tetrahedra), edges, foundations, K.shape[0])
+    grid = np.ix_(free, free)
+    return free, K[grid], M[grid], M, total, edges
+
+
 def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
-          modes=1, drive_Hz=None, base_m_s2=None, damping_ratio=0):
+          modes=1, drive_Hz=None, base_m_s2=None, damping_ratio=0, order=1, foundations=()):
     """Lowest fixed-support modes, optionally driven by uniform base acceleration."""
-    n = len(nodes_m)
-    free, k, m, M, total = _system(nodes_m, tetrahedra, materials, material_ids, fixed, frame)
+    if type(order) is not int or order not in (1, 2):
+        raise ValueError("order must be 1 or 2")
+    args = nodes_m, tetrahedra, materials, material_ids, fixed, frame
+    dense = order == 1 and not foundations
+    if dense:
+        free, k, m, M, total = _system(*args)
+        edges = None
+    else:
+        free, k, m, M, total, edges = _supported_system(*args, order, foundations)
+        _sparse.factor(k, "check fixed DOFs, rigid motion and mesh conditioning")
+    n = M.shape[0]//3
     if type(modes) is not int or not 1 <= modes <= free.size:
         raise ValueError("modes must be positive and no greater than free DOF count")
-    w2, v = eigh(k, m, subset_by_index=(0, modes-1))
+    if dense:
+        w2, v = eigh(k, m, subset_by_index=(0, modes-1))
+    elif modes+1 < free.size:
+        from scipy.sparse.linalg import eigsh
+        start = np.random.default_rng(0).standard_normal(free.size)
+        w2, v = eigsh(k, M=m, k=modes, sigma=0., which="LM", v0=start)
+    else:
+        w2, v = eigh(k.toarray(), m.toarray(), subset_by_index=(0, modes-1))
     if (w2 <= 0).any():
         raise ValueError("nonpositive eigenvalue, check supports and material properties")
     lhs, rhs = k @ v, (m @ v)*w2
@@ -106,6 +165,8 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
                   relative_residual=residual.tolist(),
                   participation_sqrt_kg=participation.tolist(),
                   effective_mass_kg=(participation**2).tolist())
+    if edges is not None:
+        result["mid_edges"] = np.asarray(edges).tolist()
     if drive_Hz is not None:
         result.update(_harmonic(w2, phi, participation, drive_Hz, base_m_s2, damping_ratio))
     elif base_m_s2 is not None or damping_ratio != 0:
