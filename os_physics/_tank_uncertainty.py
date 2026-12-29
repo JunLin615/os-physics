@@ -103,7 +103,7 @@ def initial_cases(run,table,nominal,fit,*,source,samples):
         except (ValueError,RuntimeError) as exc:
             raise ValueError(f"initial sample {i}: {exc}") from exc
         row = dict(probability=float(p[i]),**dict(zip(fields,state)))
-        for name in ("status","chi_square","inventory_kg","capacity_J_K","conductance_W_K",
+        for name in ("status","diagnostic","chi_square","inventory_kg","capacity_J_K","conductance_W_K",
                      "response_s","wall_test_rmse_K","probe_test_rmse_K"):
             if name in result:
                 row[name] = result[name]
