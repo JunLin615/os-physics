@@ -213,7 +213,7 @@ def _shared_range(a, b, bounds):
             for key, i in (("min", values.argmin()), ("max", values.argmax()))}
 
 
-def _rate_range(a, b, *, anchor_s, rate_ppm, panels=64):
+def _rate_range(a, b, *, anchor_s, rate_ppm, panels=64, offset_s=None):
     """Enclose paired sample means with one constant fractional time-scale error."""
     bounds = np.asarray(rate_ppm)
     if (bounds.shape != (2,) or bounds.dtype.kind not in "iuf"
@@ -223,7 +223,7 @@ def _rate_range(a, b, *, anchor_s, rate_ppm, panels=64):
         raise ValueError("need finite anchor_s, positive panels and monotone rate_ppm bracketing zero")
     cuts = [np.linspace(*bounds, panels+1), [0.]]
     trains = []
-    curvature = 0.
+    curvature = raw_slope = 0.
     for record in (a, b):
         grid = np.asarray(record["samples"]["times_s"])
         arm = (grid-anchor_s)*1e-6
@@ -234,6 +234,11 @@ def _rate_range(a, b, *, anchor_s, rate_ppm, panels=64):
             raise ValueError("shared_rate must keep triggers inside both shutters")
         t = np.asarray(record["times_s"])
         if "readout" not in record:
+            if offset_s is not None:
+                # A moving offset changes the rate at which a trigger crosses
+                # a knot. Bound the full raw trace by its Lipschitz constant.
+                raw_slope += np.max(abs(np.diff(record["strain"])/np.diff(t)))*np.mean(abs(arm))
+                continue
             # Raw traces have slope jumps. Include every accessible corner,
             # even if the anchor is later than a trigger.
             for at, slope in zip(grid, arm):
@@ -250,6 +255,27 @@ def _rate_range(a, b, *, anchor_s, rate_ppm, panels=64):
             curvature += np.max(abs(second))*np.mean(arm**2)
 
     rates = np.unique(np.concatenate(cuts))
+    if offset_s is not None:
+        witnesses = {}
+        for rate in rates:
+            shifted = [dict(record, samples=dict(times_s=grid+rate*arm))
+                       for record, grid, arm in trains]
+            extrema = _shared_range(*shifted, offset_s)
+            for key, sign in (("min", -1), ("max", 1)):
+                value = extrema[key]["indicated_strain"]
+                if key not in witnesses or sign*(value-witnesses[key]["indicated_strain"]) > 0:
+                    witnesses[key] = dict(extrema[key], rate_ppm=float(rate))
+        # Interpolate in rate at each fixed offset. Extremizing over
+        # offsets at the grid rates then covers the entire rectangle.
+        step = np.max(np.diff(rates), initial=0.)
+        error = float(curvature*step**2/8 + raw_slope*step/2)
+        enclosure = [witnesses["min"]["indicated_strain"]-error,
+                     witnesses["max"]["indicated_strain"]+error]
+        if not np.isfinite(enclosure).all():
+            raise ValueError("shared_rate outside numerical range")
+        return dict(anchor_s=anchor_s, rate_ppm=bounds.tolist(), evaluations=len(rates),
+                    offset_s=list(offset_s), interpolation_bound=error,
+                    enclosure=enclosure, witnesses=witnesses)
     difference = np.zeros_like(rates)
     for sign, (record, grid, arm) in zip((-1, 1), trains):
         block = max(1, 65536//len(grid))

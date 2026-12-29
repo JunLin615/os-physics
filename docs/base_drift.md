@@ -59,3 +59,29 @@ rates. This comparison concerns one discrete mesh.
 给两模态区间加上轴向贡献及保留剪切应变的时间插值余量
 2 × 1.25 h²/8（h 为时程步长），得到同一网格连续时间全模态采样差值
 约 62.026–62.729 微应变。分项相加允许各项最坏速率不同，可能偏宽。
+
+## Simultaneous offset and rate / 同时偏移和变速
+
+```sh
+python -m benchmarks.base_drift --emit 3 --offset-s .001 | os-physics --analysis base_gauges - --fields pairs/diagonal/sampled/shared_rate_range
+```
+
+Inside `shared_rate`, supply `"offset_s":[-0.001,0.001]` to add one
+shared shift after stretching. The separate pair key `shared_offset_s`
+still evaluates offset alone. The full rectangle must fit both shutters.
+At each rate solve for the offset extrema, including internal turns.
+For any fixed offset, bound rate interpolation as above for filtered
+traces. For raw traces, add half the rate spacing times maximum absolute
+input slope times mean absolute sensitivity per channel. This covers
+moving corners by the Lipschitz inequality. Take the outer extrema over
+rate samples and widen by the total allowance. The synthetic three-mode
+example spans 62.20968–62.54610 microstrain, rounded outward. The upper
+witness occurs near +0.723 ms and −2000 ppm. Modal error is excluded.
+
+在 `shared_rate` 内加 `offset_s`，先拉伸时间再施加共同偏移，整个参数矩形
+须落在两表曝光窗内。测区对的独立参数 `shared_offset_s` 仍只计算偏移。
+每个速率求偏移方向极值，保留内部转折。固定任意偏移，滤波历程按上节曲率
+估计插值误差，原始历程按最大绝对斜率乘平均绝对时间灵敏度再乘半个速率
+步长，覆盖移动折角。取各速率极值并向外扩展误差。示例三模态包围区间
+向外取整至 62.20968–62.54610 微应变，上端见证约 +0.723 ms 和 −2000 ppm。
+未计模态误差。

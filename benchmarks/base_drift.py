@@ -51,6 +51,11 @@ if __name__ == "__main__":
     parser.add_argument("--ppm", type=float, default=2000.)
     parser.add_argument("--panels", type=int, default=64)
     parser.add_argument("--emit", type=int, choices=(2, 3))
+    parser.add_argument("--offset-s", type=float)
     args = parser.parse_args()
     data = request(args.emit, args.ppm, args.panels) if args.emit else audit(args.ppm, args.panels)
+    if args.offset_s is not None:
+        if not args.emit:
+            parser.error("--offset-s requires --emit")
+        data["pairs"]["diagonal"]["shared_rate"]["offset_s"] = [-args.offset_s, args.offset_s]
     print(json.dumps(data, allow_nan=False))
