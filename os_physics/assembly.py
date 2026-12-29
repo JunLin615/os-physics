@@ -287,7 +287,12 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             factors = data.pop("power_scale", None)
             if factors is not None and times_s is None:
                 raise ValueError("provide times_s for additional source power_scale")
-            if "surface_flux" in data:
+            if "joule" in data:
+                from . import _joule
+                if set(data) != {"joule"}:
+                    raise ValueError("joule cannot include other sources")
+                extra = _joule.project(x, cells, structure, **data["joule"])
+            elif "surface_flux" in data:
                 spec_flux = data.pop("surface_flux")
                 if data:
                     raise ValueError("surface_flux cannot include absorption or triangles")

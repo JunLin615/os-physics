@@ -112,3 +112,5 @@ os-physics examples/shutter_random.json --fields linear_covariance_rad2
 [Cross spectra · 互谱](docs/shutter.md#random-displacement-cross-spectra--随机位移互谱)
 
 [Import thermal CSV tables and check a NIST curve · 导入热物性表与复算公开曲线](docs/material_table.md)
+
+[DC heater to thermal deformation · 电阻加热与热变形](docs/assembly.md#dc-resistive-heating--直流电阻加热)
