@@ -243,3 +243,28 @@ smooth parameter range, full contact coverage or uniqueness.
 对压强和热浴方程求导，再线性化位移残差并回代。条件数对应位移雅可比矩阵，
 最近切换量为采样点有符号压入量的最小绝对值，恰好接触取开离侧导数。
 不保证唯一性、光滑范围或面内精度，不能据此定型。
+
+### Curved Q2 contact / 二次间隙曲线
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.fixture_curves`.
+The independent brick model uses four thickness layers, a 17.21 nm gap,
+299.02 K bath and 300.1 K top. The null order is the original 12×12
+tensor rule. For each element, split x at the roots of the transverse
+quadratic's discriminant and its two edge values. On each x slice, find
+all positive intervals in y. Four Gauss points integrate the pressure
+times two Q2 functions there (degree at most six). Rebuild the cuts after
+each nonlinear solve and check the refreshed displacement residual.
+The background Robin term still covers the entire shoe.
+
+At outer order 20 the three in-plane resolutions give 20.21384,
+20.41190 and 20.40227 nrad. On the middle mesh the uncut result is
+20.44198 nrad. Agreement between orders 12 and 20 does not bound spatial
+error. Finite precision can perturb tangencies. The initial uncut solve
+may select a branch. No tangent is supplied for moving cuts.
+
+四层独立六面体，间隙 17.21 nm，浴温 299.02 K，顶温 300.1 K。
+按判别式和两边值的零点切分 x，再沿 y 解二次不等式，正区间四点积分。
+每次非线性复求后重切并检查位移残差，背景换热保留整面。外层 20 阶时三档
+面内网格倾角依次为 20.21384、20.41190、20.40227 nrad。中档未切分十二阶为
+20.44198 nrad。积分阶数一致无法界定空间误差。切点受舍入影响，初始未切分解
+可能影响分支，暂不提供移动切分的切线。
