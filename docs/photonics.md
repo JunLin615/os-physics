@@ -334,9 +334,9 @@ Only the optional last command needs a local Photonics checkout.
 使用上节保存的合成记录，回放重建装配场。仅最后一条命令需要本地 Photonics。
 
 ```sh
-python -m benchmarks.feedback_coherent ../gauge27.json --weights 1 1 1
-python -m benchmarks.feedback_coherent ../gauge27.json --weights 1 4 1 --orders 4 8 16 24
-PYTHONPATH=../os-photonics python -m benchmarks.feedback_coherent ../gauge27.json --live
+python -m benchmarks.feedback_coherent ../gauge.json --weights 1 1 1
+python -m benchmarks.feedback_coherent ../gauge.json --weights 1 4 1 --orders 4 8 16 24
+PYTHONPATH=../os-photonics python -m benchmarks.feedback_coherent ../gauge.json --live
 ```
 
 The three vertex weights define a linear, nonnegative field taper in face
