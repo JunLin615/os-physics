@@ -24,7 +24,7 @@ def _quadrature(samples, sensor, gains):
     return _TRANSFER @ shape, weights.ravel()
 
 
-def _fit(frame, surface, sensor, field, tolerance):
+def _support(frame, surface, sensor, tolerance):
     sensor = dict(sensor)
     gains = sensor.pop("gains", None)
     if gains is not None:
@@ -52,6 +52,14 @@ def _fit(frame, surface, sensor, field, tolerance):
     if gains is not None:
         report["effective_area_m2"] = float(weight.sum())
     weight /= weight.sum()
+    return report, (xyz, nodes, shape, weight)
+
+
+def _fit(frame, surface, sensor, field, tolerance):
+    report, support = _support(frame, surface, sensor, tolerance)
+    if support is None:
+        return report, None
+    xyz, nodes, shape, weight = support
     origin = xyz[0]
     points = (shape @ (xyz[nodes]-origin)).reshape(-1, 3)
     center = weight @ points
@@ -311,3 +319,41 @@ def placement_study(*, array, scenarios):
                     sensors={k:coverage(v) for k,v in result["sensors"].items()})
 
     return {name:evaluate(**spec) for name,spec in scenarios.items()}
+
+
+def strain(*, frame, surface, patch, axis, times_s, displacement_m, window_s,
+           tolerance_m=1e-10, clock_pairs_s=None):
+    """Directional infinitesimal strain on a fully covered planar P1 gauge."""
+    t, w, field, d = [np.asarray(x, float) for x in
+                      (times_s, window_s, displacement_m, axis)]
+    if clock_pairs_s is not None:
+        t, field = _retime(t, field, clock_pairs_s)
+    if (t.ndim != 1 or len(t) < 2 or np.any(np.diff(t) <= 0)
+            or not np.isfinite(t).all() or w.shape != (2,)
+            or not t[0] <= w[0] < w[1] <= t[-1]
+            or field.shape != (len(t), len(surface["nodes_m"]), 3)
+            or not np.isfinite(field).all()):
+        raise ValueError("need finite surface history and covered common window")
+    if d.shape != (3,) or not 0 < np.linalg.norm(d) < np.inf:
+        raise ValueError("need nonzero finite xyz axis")
+    d = d/np.linalg.norm(d)
+    report, support = _support(frame, surface, patch, tolerance_m)
+    report.update(frame=frame, times_s=t.tolist(), window_s=w.tolist(), axis=d.tolist())
+    if support is None:
+        return report
+    xyz, nodes, shape, weight = support
+    # Each clipped piece has one constant displacement gradient.
+    faces, group = np.unique(nodes, axis=0, return_inverse=True)
+    mass = np.bincount(group.ravel(), weights=weight.reshape(len(nodes), -1).sum(axis=1))
+    edges = xyz[faces[:, 1:]]-xyz[faces[:, :1]]
+    coefficients = d @ np.linalg.pinv(edges)
+    if np.max(np.linalg.norm(np.einsum("fi,fij->fj", coefficients, edges)-d, axis=1)) > 1e-7:
+        raise ValueError("gauge axis must lie in the surface")
+    du = field[:, faces[:, 1:]]-field[:, faces[:, :1]]
+    local = np.einsum("tfi,fi->tf", du @ d, coefficients)
+    reading = local @ mass
+    spatial = np.sqrt(((local-reading[:, None])**2) @ mass)
+    mean, std = _statistics(t, w, reading[:, None])
+    return dict(report, strain=reading.tolist(), spatial_std=spatial.tolist(),
+                mean_strain=mean[0], temporal_std=std[0],
+                triangles=faces.tolist(), fractions=mass.tolist(), local_strain=local.tolist())

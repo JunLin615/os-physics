@@ -29,6 +29,7 @@ def fixtures(generate):
         patch_motion=(study("patch_motion"), "relative/mean_m/2", "m"),
         patch_array=(study("patch_array"), "sensors/side/relative/mean_m/0", "m"),
         patch_placement=(generate("patch_drift"), "drift/projections/opening/mean_m", "m"),
+        patch_strain=(study("patch_strain"), "mean_strain", "1"),
         coherent_exposure=(study("coherent_exposure"), "error/variance_m2", "m²"),
         paired_exposure=(study("paired_exposure"), "error/mean_m", "m"),
         tank_scale=(generate("tank_scale", "--anchors"), "anchors/mean/2", "J"),

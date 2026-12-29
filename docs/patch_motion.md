@@ -307,3 +307,27 @@ correction for unobserved vibration is implied.
 先按本地时间线性插入时钟折点，再映射至公共时间并叠加 clock_s，按固定公共窗积分。
 合成放大示例两端对时，中点 0.75 s 对应 0.875 s，两段均值 2.5 和 3.5 nm 按时长
 3 比 1 加权得 2.75 nm，标称为 3 nm。未辨识时钟或补偿未采到的振动。
+
+### Local strain / 局部应变
+
+```sh
+os-physics --analysis patch_strain studies/patch_strain.json
+```
+
+Use an in-plane xyz axis (normalized internally) on the same opposing
+triangulations as patch motion. For each P1 face express the axis as a
+combination of its edges. Apply those coefficients to edge displacement
+differences and project along the axis. This total small strain includes
+thermal expansion and cancels infinitesimal rigid motions. It does not
+recover transverse gradients or predict gauge bonding effects. The output
+gives dimensionless face histories, normalized sensitivity integrals,
+spatial standard deviation at knots and the temporal standard deviation
+of the averaged signal over the common window. Optional clock_pairs_s
+works as above. Incomplete patches return coverage only.
+
+合成方片两半末时刻分别为正负 2 微应变。均匀测区读零，空间标准差仍为 2 微应变。
+按 x 线性加权，两半积分权重为 2/3、1/3，末值为 2/3 微应变，整窗均值为 1/3 微应变。
+输入面内方向自动归一，用两边向量分解方向，将同一系数用于位移差再沿轴投影。
+总小应变包含热膨胀，消去微小刚体运动，未恢复厚向梯度或模拟粘贴效应。
+输出无量纲逐面历程、归一权重、逐时空间标准差及平均读数在公共窗内的时间标准差。
+可按上节修正时钟。覆盖不足不出读数。
