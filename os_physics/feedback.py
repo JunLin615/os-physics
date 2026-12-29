@@ -1,0 +1,87 @@
+"""Optional steady optical feedback on a fixed set of parallel surface patches."""
+import json
+import numpy as np
+from . import solve
+from .photonics import with_beam
+
+
+def iterate(case, beam, optical_solve, *, dn_per_K, dk_per_K, range_K, source,
+            tolerance_K=1e-7, relaxation=.8, max_iterations=40):
+    """Optical callback accepts a list of beam cases and returns ordered calculations."""
+    if (case["kind"]!="assembly" or case.get("times_s") is not None or beam["task"]!="beam"
+            or not source or not 0 < relaxation <= 1 or tolerance_K <= 0
+            or not 0 < range_K[0] < range_K[1]):
+        raise ValueError("check steady assembly, beam, law provenance, temperature bounds and iteration controls")
+    layers = beam["stack"]["layers"]
+    if len(layers)!=len(dn_per_K) or len(layers)!=len(dk_per_K):
+        raise ValueError("provide one n and k slope per film layer")
+    rays = beam["rays"]
+    points = [ray["point_m"] for ray in rays]
+    frame = case["structure"]["frame"]
+    temperature = np.full(len(points), float(case["reference_K"]))
+    trace = []
+    for _ in range(max_iterations):
+        requests = []
+        for T,ray in zip(temperature,rays):
+            if not range_K[0] <= T <= range_K[1]:
+                raise ValueError("outside optical material temperature range")
+            delta = T-case["reference_K"]
+            films = []
+            for layer,dn,dk in zip(layers,dn_per_K,dk_per_K):
+                n,k = layer["n"]
+                index = [n+delta*dn,k+delta*dk]
+                if index[0]<=0 or index[1]<0:
+                    raise ValueError("expected positive real index and passive extinction")
+                films.append(dict(layer,n=index))
+            requests.append(dict(beam,rays=[ray],stack=dict(beam["stack"],layers=films)))
+        calculations = optical_solve(requests)
+        if len(calculations)!=len(rays):
+            raise ValueError("missing beam calculation")
+        watts = []
+        for request,calc in zip(requests,calculations):
+            heat = with_beam(case,calc)["absorption"]
+            if calc["input"]!=request or heat["points_m"]!=[request["rays"][0]["point_m"]]:
+                raise ValueError("optical response does not match requested ray")
+            watts.append(heat["total_W"])
+        load = dict(frame=frame,source=source,points_m=points,power_W=watts,total_W=sum(watts))
+        result = solve(dict(case,absorption=load))
+        structure = result["structure"]
+        motion = {k:structure[k] for k in ("displacement_m","mid_edges","mid_displacement_m")
+                  if k in structure}
+        surface = solve(dict(kind="transfer", operation="surface", frame=frame, source=source,
+                             mesh_frame=frame, points_m=points, nodes_m=case["structure"]["nodes_m"],
+                             triangles=case["triangles"], temperature_K=result["temperature_K"],
+                             tolerance_m=case.get("tolerance_m",1e-9), **motion))
+        if surface["uncovered_indices"]:
+            raise ValueError("uncovered optical sampling point")
+        actual = np.array(surface["temperature_K"])
+        if np.any((actual < range_K[0]) | (actual > range_K[1])):
+            raise ValueError("outside optical material temperature range")
+        mismatch = actual-temperature
+        error = float(np.max(abs(mismatch)))
+        trace.append(dict(mismatch_K=error,absorbed_W=sum(watts),balance_W=result["balance_W"]))
+        if error <= tolerance_K:
+            return dict(trace=trace, surface=surface, assembly=result, absorption=load,
+                        optical_temperature_K=temperature.tolist(), calculations=calculations)
+        temperature += relaxation*mismatch
+    raise RuntimeError("optical feedback unresolved, check temperature bounds and relaxation")
+
+
+def main():
+    import argparse
+    from pathlib import Path
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("assembly","beam","law"):
+        parser.add_argument(name,type=Path)
+    args = parser.parse_args()
+    try:
+        from os_photonics import solve as optical
+        case,beam,law = [json.loads(p.read_text(encoding="utf8"))
+                         for p in (args.assembly,args.beam,args.law)]
+        print(json.dumps(iterate(case,beam,optical,**law),allow_nan=False))
+    except (ImportError, OSError, RuntimeError, TypeError, KeyError, IndexError, ValueError) as exc:
+        parser.error(str(exc))
+
+
+if __name__=="__main__":
+    main()
