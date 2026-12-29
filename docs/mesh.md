@@ -293,7 +293,7 @@ the synthetic clamp 5 mm along x retains ¼ of its area and 50 µW out of
 Use the saved reference above. Replace the MSH argument with the new mesh.
 
 ```sh
-python -m os_physics.gmsh examples/coupon.msh --frame bench --length-m .001 --compare ../registered.json --patch clamp --loads examples/coupon_loads.json
+python -m os_physics.gmsh examples/coupon.msh --frame bench --length-m .001 --compare ../registered.json --patch clamp --loads studies/coupon_loads.json
 ```
 
 Pass either or both fields as keywords to compare_patch or in the loads file.
