@@ -27,7 +27,7 @@ def vertical(u, v, w):
     return u[2]*v[2]
 
 
-def reference(n, frequencies, spring_N_m=None):
+def responses(n, frequencies, spring_N_m=None, modes=1):
     shape = (4*n, n, n)
     axes = [np.linspace(0, length, count+1)
             for length, count in zip((.12,.03,.02), shape)]
@@ -56,14 +56,20 @@ def reference(n, frequencies, spring_N_m=None):
         if not np.isclose(base @ (S @ base)*1.e12, spring_N_m):
             raise ValueError("check root spring integral")
         total = k + S[grid]
-    w2 = eigsh(total, M=m, k=1, sigma=0., return_eigenvectors=False)[0]
+    w2 = eigsh(total, M=m, k=modes, sigma=0., return_eigenvectors=False)
+    spectrum = np.sqrt(np.sort(w2))/(2*np.pi)
     for f in frequencies:
         w = 2*np.pi*f
         u = base.astype(complex)
         operator = total + (1j*w*2e-6)*k - w*w*m
         u[free] += spsolve(operator, w*w*(M @ base)[free])
         z = (probe @ u).reshape(3,2)[2]
-        yield float(np.sqrt(w2)/(2*np.pi)), z
+        yield spectrum, z
+
+
+def reference(n, frequencies, spring_N_m=None):
+    for spectrum, z in responses(n, frequencies, spring_N_m):
+        yield float(spectrum[0]), z
 
 
 def comparison(n, frequencies):
