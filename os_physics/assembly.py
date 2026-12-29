@@ -123,7 +123,7 @@ def _patch_reader(x, cells):
 def _bath(x, patch, count, faces, h_W_m2K, bath_K):
     """Consistent triangle mass matrix for h(T - bath_K)."""
     _, ids = patch(faces)
-    h = float(h_W_m2K)
+    h = 1. if isinstance(h_W_m2K,dict) else float(h_W_m2K)
     temp = np.asarray(bath_K, float)
     if temp.ndim == 0:
         temp = np.full(count, float(temp))
@@ -132,7 +132,20 @@ def _bath(x, patch, count, faces, h_W_m2K, bath_K):
         raise ValueError("give positive h_W_m2K and positive bath_K constant or per interval")
     a, b, c = x[ids].transpose(1, 0, 2)
     areas = np.linalg.norm(np.cross(b-a, c-a), axis=1)/2
-    blocks = (h*areas[:, None, None]/12)*(1 + np.eye(3))
+    if isinstance(h_W_m2K,dict):
+        from ._stops import _integration
+        depth = h_W_m2K.get("subdivisions",0)
+        if type(depth) is not int or not 0<=depth<=5 or set(h_W_m2K)-{"subdivisions"}!={"samples"}:
+            raise ValueError("give bath samples with subdivisions from 0 to 5")
+        L,w = map(np.array,zip(*_integration(depth)))
+        values = np.asarray(h_W_m2K["samples"],float)
+        if (values.shape!=(len(ids),len(w)) or not np.isfinite(values).all()
+                or np.any(values<0) or not values.any()):
+            raise ValueError("provide nonnegative bath coefficients per face sample with some heat transfer")
+        ids = np.sort(ids,axis=1)
+        blocks = np.einsum("fq,qi,qj->fij",areas[:,None]*values*w,L,L)
+    else:
+        blocks = (h*areas[:, None, None]/12)*(1 + np.eye(3))
     operator = _sparse.matrix(ids, blocks, len(x))
     weights = np.asarray(operator.sum(axis=1)).ravel()
     return operator, weights, temp, float(areas.sum())

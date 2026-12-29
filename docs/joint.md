@@ -187,3 +187,41 @@ assumed law. The last change is not a rigorous error bound.
 与三维程序均为 524.36339 N。10 s 时从一格到 64 格的连续时间结果由
 610.272 降至 429.181 N，64 格 16 步仍为 456.942 N。未计横向梯度，
 末两档差值不能当作严格误差界。
+
+### Local pressure and thermal gradients / 局部压力与温度梯度
+
+```sh
+python benchmarks/stop_patch.py | os-physics --analysis stop_patch - --fields heat_W,conductance_W_K,compression_N,trace
+```
+
+For steady thermal parts, `stop_patch` sets h at each stop quadrature
+point to background_W_m2K plus slope_W_m2K_Pa times local compression
+pressure. This slope is **per pascal**. To compare with the total-force
+law multiply its slope by the full patch area. Specify an anchor, source,
+bath_K and model. Default initial_Pa is zero. The initial thermal
+problem needs a reference even when the stop is detached. The iteration
+relaxes pressure (default 0.5) until the maximum point discrepancy is
+within tolerance_Pa (default 0.01 Pa), up to max_iterations (default 80).
+Check subdivisions, mesh, initial pressure and relaxation. Uniqueness
+is not assured. A zero-transfer bath is omitted.
+
+The returned points, pressure and area weights follow triangle order,
+using ascending vertex numbers within each triangle. In the compiled
+case a sampled bath records subdivisions and a row of coefficient
+samples per face in the same six-point subtriangle rule. A stored
+coefficient array belongs only to that mesh. The bath mean temperature
+uses conductance weights, while the anchor mean uses area.
+
+The prescribed synthetic tilt compresses half a 10 mm square.
+Pressure rises linearly from zero to 25 MPa as temperature rises from
+305 to 310 K. Against 300 K the 625 N load gives 0.25 W/K integrated
+conductance and 2.08333 W flow. Spreading the same conductance over
+the full face gives 1.25 W.
+
+稳态局部模型用每帕斜率乘各积分点压强再加背景换热系数。整片总力模型的
+斜率乘完整面积才可与之比较。默认从零压强开始，松弛系数 0.5，最多 80 次，
+按最大点误差 0.01 Pa 判停。须核查网格、积分、初值和松弛依赖。开离时仍需
+热参考。输出的压力、面积权重和各面换热系数均按三角形顺序，面内按顶点
+编号升序应用细分六点规则。不可跨网格复用。热浴温度读数按热导加权，锚点
+按面积加权。合成倾斜试件半面受压，总热导同为 0.25 W/K，按局部压力得
+2.08333 W，均匀分布仅 1.25 W。
