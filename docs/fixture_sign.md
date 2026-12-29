@@ -321,3 +321,5 @@ branches could also invalidate interpolation.
 再改为 p=2、积分一级，保持限位 384 个积分点位置及权重不变，倾角
 +4.024 / +7.213 nrad，面内细化增量 +0.862 / +0.928 nrad。关闭反馈后
 加密网格恢复解析温度场 T = 300 + 25z K（z 用米）和限位取热 40 mW。
+
+[Detector fixture limits · 探测器夹具限值](fixture_choice.md)
