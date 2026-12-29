@@ -32,4 +32,9 @@ def case(start_um=1.1):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--start-um",type=float,default=1.1)
-    print(json.dumps(case(parser.parse_args().start_um)))
+    parser.add_argument("--retry-um",type=float,nargs="+")
+    args = parser.parse_args()
+    study = case(args.start_um)
+    if args.retry_um:
+        study["additional_starts"] = [dict(clearance=g*1e-6) for g in args.retry_um]
+    print(json.dumps(study))

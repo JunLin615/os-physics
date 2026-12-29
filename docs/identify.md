@@ -1588,3 +1588,27 @@ a general ranking. Compare prediction_std before judging significance.
 81 K、传感器 82 K。表为预测减合成示值，单位 N。若按两次留出偏差
 最大绝对值最小选型，线性模型偏向重复调零，二次模型偏向两温调零，
 冷热偏差符号也翻转。仅为两例合成结果，应结合 prediction_std 判断。
+
+### Retry detached starts / 脱开初值与重试
+
+```sh
+python benchmarks/stop_fit.py --start-um 3 --retry-um 1.1 | os-physics --analysis identify - --fields starts,selected_start,holdout
+```
+
+Optional `additional_starts` is a nonempty list of partial overrides
+to `initial`, in physical units. Each starts independently. Index zero
+is the initial point. The lowest training chi-square wins, with the
+first retained on exact ties. Holdouts and forecasts are evaluated
+only for the selected solution. Parameter names and coordinate domains
+must be valid. A failed forward run, for example outside the fitted
+material interval, records its reason. All failures raise an error.
+Inspect rank even for solved rows. Multiple starts cannot guarantee a
+global optimum. Covariance, profiles and evaluation count in the main
+report describe the selected fit only.
+
+`additional_starts` 非空列表中每项用物理单位独立覆盖部分初值。编号零为
+原始初值，按训练卡方最小选取，完全相同时保留在先者。只对选中解计算留出
+及预测。参数名与坐标域必须有效，越出材料表等求解失败保留原因，全部失败
+时报错。合成限位 3 µm 初值停在秩零、卡方约 234795，1.1 µm 初值达到
+满秩且卡方接近零。仍需检查各解秩和残差，不能保证全局最优。主报告协方差、
+剖面和求值次数均针对选中解。
