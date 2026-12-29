@@ -241,3 +241,23 @@ and spatial errors. No bandwidth inference from aliased records.
 均值与均方根分别限制均值误差和时间标准差误差。例中 1 Hz、1 nm
 每周期八段，峰值误差上界约 0.0771 nm。未计测量及空间误差，
 不能从混叠记录推断带宽。
+
+### Axis and lever-arm registration / 测轴与力臂定位误差
+
+Add `"registration": {"cone_rad": 0.01, "datum_m": 0.001, "sensor_m": 0.0002}`
+inside a named projection. Each fixed weight may rotate independently by
+up to the cone angle while keeping its length. Each sensor lever endpoint
+may move within a ball of radius sensor_m. The datum error is one shared
+vector of length at most datum_m. All three limits default to zero.
+The axis-only mean range uses exact spherical-cap extrema. For nominal
+axes the datum contribution depends on the vector sum of the weights.
+The combined enclosure adds the chord-length bound for changes of
+direction acting on the offsets. Only the transport arms change, with
+fitted histories held fixed. Remeshing, moving the footprint on the field
+and time-varying misalignment are excluded.
+
+在同窗投影内按上例给出三个可选上限。各测轴长度固定，可在锥角内独立
+偏转。各测区力臂端点有独立球形误差，基准端点共用一次球形误差。
+仅轴向误差时用球冠极值，标称轴下共同基准误差取决于权向量之和，
+联合范围另加方向变化与位置误差的交叉上界。拟合时程保持不变，
+不含测区在物理场上滑移、重新划网或随时间变化的偏差。
