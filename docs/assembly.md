@@ -397,3 +397,34 @@ can mask time and transverse discretization effects at the offset sensor.
 0.24 mK，仅作加密指标。原粗网格关断偏差 −564 mK，大于上述两项敏感性。
 每件 4×2×2 格，每段由 16 加至 64 步，偏差由 +5.95 增至 +67.65 mK。
 横向再加密至 4×4×4 格则变为 −41.72 mK。单档误差小可能源自相消。
+
+### Offset thermal patches / 错位热界面
+
+```sh
+os-physics examples/partial.json --fields fields/thermal_interfaces/0/mean_jump_K,anchors/heater/mean_temperature_K,fields/balance_W
+```
+
+In parts.thermal.thermal_interfaces replace triangle arrays a and b by
+face anchor names. Leave the parts mechanically separate and constrain
+each. By default both patches must fully overlap. To integrate a partial
+planar intersection give expected overlap_m2 (positive, relative agreement
+within 1e−9). This also works for direct assembly inputs. Use anchor
+expected_bounds_m to detect equal-area shifts. The remaining area is
+insulated at this interface. The entire input faces are reserved, so
+they cannot also receive bath, radiation or another interface.
+
+Each side reports covered_fraction in triangle order and outward_W on
+the listed global nodes at final time. These are consistent nodal heat
+rates, positive leaving that body. The area mean temperature difference
+mean_jump_K is signed a minus b. For the synthetic example only 80 mm² of
+each 100 mm² face conducts. At 1000 W/(m² K), 1 W implies a 12.5 K mean
+jump. Spreading also changes the heater temperature. A 2×3 against 3×2
+mesh gives 343.0995 K there, a discretized estimate.
+
+在 parts 的 thermal_interfaces（放在 thermal 内）中用面锚点名指定 a、b。
+各体独立约束，不合并界面节点。默认要求双侧完全覆盖。可在此处或 assembly
+中用 overlap_m2 指定预期交叠面积，相对差不得超过 1e−9。等面积移位可用
+expected_bounds_m 另核。仅公共区域传热，未覆盖部分在此绝热，整片不能再用于
+热浴、辐射或其他界面。各侧按三角形顺序报告覆盖率，按所列全局节点给末态
+流出功率。合成例两片各 100 mm²，仅 80 mm² 导热，输入 1 W 后面积平均温差
+（a 减 b）为 12.5 K。热扩散影响热端温度，当前离散估计 343.0995 K。

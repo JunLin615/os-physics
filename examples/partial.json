@@ -1,0 +1,144 @@
+{
+  "kind": "parts",
+  "source": "synthetic offset pads with separate mechanical clamps",
+  "frame": "bench",
+  "tolerance_m": 1e-10,
+  "parts": {
+    "base": {
+      "origin_m": [
+        0,
+        0,
+        0
+      ],
+      "size_m": [
+        0.01,
+        0.01,
+        0.01
+      ],
+      "shape": [
+        1,
+        2,
+        3
+      ],
+      "material": "A"
+    },
+    "tip": {
+      "origin_m": [
+        0.01,
+        0.002,
+        0
+      ],
+      "size_m": [
+        0.01,
+        0.01,
+        0.01
+      ],
+      "shape": [
+        1,
+        3,
+        2
+      ],
+      "material": "B"
+    }
+  },
+  "materials": {
+    "A": {
+      "E_Pa": 1000000000.0,
+      "nu": 0,
+      "alpha_per_K": 1e-05
+    },
+    "B": {
+      "E_Pa": 2000000000.0,
+      "nu": 0,
+      "alpha_per_K": 2e-05
+    }
+  },
+  "bonds": [],
+  "anchors": {
+    "support": {
+      "part": "base",
+      "face": "x-",
+      "fixed_axes": [
+        0,
+        1,
+        2
+      ],
+      "expected_bounds_m": [
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0.01,
+          0.01
+        ]
+      ]
+    },
+    "heater": {
+      "part": "tip",
+      "face": "x+",
+      "fixed_axes": [
+        0,
+        1,
+        2
+      ]
+    },
+    "warm": {
+      "part": "tip",
+      "face": "x-"
+    },
+    "cold": {
+      "part": "base",
+      "face": "x+"
+    }
+  },
+  "thermal": {
+    "conductivity_W_mK": {
+      "B": 5,
+      "A": 10
+    },
+    "reference_K": 300,
+    "fixed_K": {
+      "support": 300
+    },
+    "illuminated": "heater",
+    "observe": "heater",
+    "absorption": {
+      "frame": "bench",
+      "source": "synthetic",
+      "points_m": [
+        [
+          0.02,
+          0.007,
+          0.005
+        ]
+      ],
+      "cell_edges_m": [
+        [
+          0,
+          0,
+          0.01
+        ],
+        [
+          0,
+          0.01,
+          0
+        ]
+      ],
+      "power_W": [
+        1
+      ],
+      "total_W": 1
+    },
+    "thermal_interfaces": [
+      {
+        "a": "warm",
+        "b": "cold",
+        "h_W_m2K": 1000,
+        "overlap_m2": 8e-05
+      }
+    ]
+  }
+}

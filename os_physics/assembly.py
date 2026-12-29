@@ -126,14 +126,19 @@ def _interfaces(x, cells, frame, interfaces, patch=None):
     if patch is None:
         patch = _patch_reader(x, cells)
 
-    def build(a, b, h_W_m2K, tolerance_m=1e-10):
+    def build(a, b, h_W_m2K, tolerance_m=1e-10, overlap_m2=None):
         if not 0 < h_W_m2K < np.inf:
             raise ValueError("give a positive finite interface conductance per area")
         left, ia = patch(a)
         right, ib = patch(b)
         if np.intersect1d(ia, ib).size:
             raise ValueError("use separate node indices across thermal interfaces")
-        report = overlap.solve(frame, left, right, tolerance_m=tolerance_m, samples=True)
+        report = overlap.solve(frame, left, right, tolerance_m=tolerance_m, samples=True,
+                               require_full=overlap_m2 is None)
+        if overlap_m2 is not None and (type(overlap_m2) not in (int,float)
+                or not 0 < overlap_m2 < np.inf
+                or abs(report["area_m2"]-overlap_m2) > 1e-9*overlap_m2):
+            raise ValueError(f"check overlap_m2, resolved {report['area_m2']} m²")
         columns, values, conductance = [], [], []
         for sample in report["samples"]:
             nodes = np.r_[ia[sample["a_face"]], ib[sample["b_face"]]]
@@ -149,6 +154,9 @@ def _interfaces(x, cells, frame, interfaces, patch=None):
         summary = dict(area_m2=report["area_m2"], plane_error_m=report["plane_error_m"],
                        uncovered_a_m2=report["a"]["uncovered_m2"],
                        uncovered_b_m2=report["b"]["uncovered_m2"])
+        for key, faces in (("a", ia), ("b", ib)):
+            summary[key] = dict(nodes=np.unique(faces).tolist(),
+                                covered_fraction=report[key]["covered_fraction"])
         return B, np.asarray(conductance), summary
 
     return [build(**spec) for spec in interfaces]
@@ -367,9 +375,16 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
                  mean_temperature_K=float(np.average(T, weights=w)))
             for (w, t, area), flow in zip(baths, bath_flow(-1))]
     if interfaces:
-        history["thermal_interfaces"] = [
-            dict(summary, heat_W=float(g @ (B @ T)), max_jump_K=float(np.max(abs(B @ T))))
-            for B, g, summary in interfaces]
+        history["thermal_interfaces"] = []
+        for B, g, summary in interfaces:
+            jump = B @ T
+            outward = B.T @ (g*jump)
+            for key in ("a", "b"):
+                side = summary[key]
+                side["outward_W"] = outward[side["nodes"]].tolist()
+            history["thermal_interfaces"].append(dict(
+                summary, heat_W=float(g @ jump), mean_jump_K=float(np.average(jump, weights=g)),
+                max_jump_K=float(np.max(abs(jump)))))
     return dict(projection=projection, temperature_K=T.tolist(), flux_W_m2=np.array(flux).tolist(),
                 sink_W=np.where(free,0,sink).tolist(), residual_W=float(max(abs(sink[free]),default=0)),
                 balance_W=float(balance), structure=fields, pose=pose, **history)
