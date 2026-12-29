@@ -59,3 +59,30 @@ class RegistrationHoldout(unittest.TestCase):
             expected.extend([times[0]-0.5, -.5*(times[1]-.625)])
         np.testing.assert_allclose(readings(mat, windows, TEST_MS),
                                    np.array(expected)*1e9/(2*np.pi*.075*RATE**2))
+
+    def test_frozen_predictions_across_modal_and_grid_changes(self):
+        from benchmarks.registration_refinement import audit as refine, compare
+        from scipy.stats import chi2
+        covariance = [[2., 1.], [1., 2.]]
+        prediction = dict(next_covariance_nrad2=covariance, joint_threshold=chi2.ppf(.95, 2))
+
+        def row(values):
+            return dict(reference_nrad=values, predicted_nrad=[3., 1.],
+                        solution=dict(prediction=prediction))
+
+        record = dict(modes=24, test_q2={"4": row([1., 3.]), "5": row([0., 4.])},
+                      refinement_nrad=[-1., 1.])
+        result = compare(record, {"4": np.array([3., 1.]), "5": np.array([1., 3.])})
+        self.assertEqual(result["grid_shift_nrad"], [-2., 2.])
+        self.assertEqual(result["interaction_nrad"], [-1., 1.])
+        coarse, fine = result["cases"].values()
+        self.assertAlmostEqual(coarse["expected_joint_coverage"], .95)
+        self.assertEqual(coarse["modal_shift_nrad"], [2., -2.])
+        self.assertEqual(fine["error_nrad"], [2., -2.])
+        # Antisymmetric error lies in the covariance eigenvector of variance one.
+        self.assertAlmostEqual(fine["squared_distance"], 8.)
+        with self.assertRaises(ValueError):
+            refine(record, 24)
+        record["test_q2"]["4"]["solution"] = None
+        with self.assertRaises(ValueError):
+            refine(record, 48)
