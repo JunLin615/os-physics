@@ -7,7 +7,7 @@ import numpy as np
 from . import solve
 
 
-def compare(model, initial_Pa, restart=None):
+def compare(model, initial_Pa, restart=None, halvings=None):
     """Change only the initial iteration guess, never the initial temperature."""
     case = deepcopy(model)
     if not isinstance(case, dict) or case.get("kind") not in ("parts", "assembly"):
@@ -23,7 +23,11 @@ def compare(model, initial_Pa, restart=None):
     if restart is not None:
         if not assembly or not isinstance(restart, dict):
             raise ValueError("restart requires an assembly and restart settings")
+        if halvings is not None:
+            return _refine(case, initial_Pa, restart, halvings)
         return _restart(case, initial_Pa, **restart)
+    if halvings is not None:
+        raise ValueError("halvings requires restart settings")
     return _compare(case, initial_Pa, assembly)[0]
 
 
@@ -56,8 +60,8 @@ def _compare(case, initial_Pa, assembly=True):
     return dict(trials=trials, pairs=pairs, solved=len(histories)), histories
 
 
-def _restart(case, seeds, *, depth, spread_K, spread_N):
-    """Resolve a static-boundary cooling/heating case from several guesses per step."""
+def _restart(case, seeds, *, depth, spread_K, spread_N, _record=False):
+    """Resolve a piecewise-constant bath history from several guesses per step."""
     if (type(depth) is not int or depth < 0 or
             any(type(v) not in (float, int) or not 0 <= v < np.inf for v in (spread_K, spread_N))):
         raise ValueError("use nonnegative depth and finite nonnegative pressure-start spreads")
@@ -75,9 +79,16 @@ def _restart(case, seeds, *, depth, spread_K, spread_N):
     case.pop("snapshot_indices", None)
     case.pop("pose_indices", None)
     attempts, accepted = [], []
-    pending = [(a, b, depth) for a, b in reversed(list(zip(times, times[1:])))]
+    baths = np.asarray(case["stop_feedback"].get("bath_K"), float)
+    if baths.ndim == 0:
+        baths = np.full(len(times)-1, baths)
+    if baths.shape != (len(times)-1,) or not np.all((baths > 0) & np.isfinite(baths)):
+        raise ValueError("positive bath_K constant or per interval required")
+    pending = [(a, b, depth, bath) for a, b, bath in reversed(list(zip(times, times[1:], baths)))]
+    heat = 0.
     while pending:
-        a, b, budget = pending.pop()
+        a, b, budget, bath = pending.pop()
+        case["stop_feedback"]["bath_K"] = float(bath)
         case.update(initial_K=state, times_s=[0., float(b-a)])
         row, histories = _compare(case, seeds)
         row.update(span_s=[float(a), float(b)])
@@ -91,10 +102,52 @@ def _restart(case, seeds, *, depth, spread_K, spread_N):
             row["selected_trial"] = 0
             accepted.append(len(attempts)-1)
             state = histories[0][-1].tolist()
+            heat += row["trials"][0]["heat_J"][0]
+            if _record:
+                row.update(temperature_K=state, cumulative_heat_J=heat)
             continue
         mid = a+(b-a)/2
         if not budget or not a < mid < b:
             return dict(complete=False, attempts=attempts, accepted=accepted, stopped_s=float(a))
-        pending.extend([(mid, b, budget-1), (a, mid, budget-1)])
+        pending.extend([(mid, b, budget-1, bath), (a, mid, budget-1, bath)])
     return dict(complete=True, attempts=attempts, accepted=accepted, temperature_K=state,
-                heat_J=sum(attempts[i]["trials"][0]["heat_J"][0] for i in accepted))
+                heat_J=heat)
+
+
+def _refine(case, seeds, settings, halvings):
+    """Compare accepted endpoints without interpolating across a switch."""
+    if type(halvings) is not int or halvings < 1:
+        raise ValueError("positive integer halvings required")
+    levels, changes = [], []
+    for level in range(halvings+1):
+        run = _restart(deepcopy(case), seeds, _record=True, **settings)
+        levels.append(run)
+        accepted = (run["attempts"][i] for i in run["accepted"])
+        current = {row["span_s"][1]: row for row in accepted}
+        if level:
+            delta = dict(complete=run["complete"] and levels[-2]["complete"],
+                         same_partition=current.keys() == previous.keys(),
+                         common_samples=len(current.keys() & previous.keys()))
+            changes.append(delta)
+            for t in sorted(current.keys() & previous.keys()):
+                a, b = previous[t], current[t]
+                diff = abs(np.subtract(b["temperature_K"], a["temperature_K"]))
+                force = lambda r: r["trials"][0]["compression_N"][0]
+                for name, value in (("temperature_K", float(diff.max())),
+                                    ("compression_N", abs(force(b)-force(a))),
+                                    ("heat_J", abs(b["cumulative_heat_J"]-a["cumulative_heat_J"]))):
+                    if name not in delta or value > delta[name]["absolute"]:
+                        delta[name] = dict(absolute=value, time_s=t)
+                        if name == "temperature_K":
+                            delta[name]["node"] = int(diff.argmax())
+        previous = current
+        if level < halvings:
+            times = np.asarray(case["times_s"], float)
+            mid = times[:-1]+np.diff(times)/2
+            if np.any((mid <= times[:-1]) | (mid >= times[1:])):
+                raise ValueError("time step cannot be halved at this precision")
+            case["times_s"] = np.r_[np.column_stack((times[:-1], mid)).ravel(), times[-1]].tolist()
+            spec = case["stop_feedback"]
+            if np.ndim(spec["bath_K"]):
+                spec["bath_K"] = np.repeat(spec["bath_K"], 2).tolist()
+    return dict(levels=levels, changes=changes)

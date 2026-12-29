@@ -1101,3 +1101,33 @@ neither certify uniqueness nor control time error on a common branch.
 诊断子步忽略快照和位姿输出请求。示例 0 和 15 MPa，1 µK、0.1 mN，二层，
 接受序号 [2,3,5,6]，取热为零。原一步可得高温解，解析中根仍漏检。
 多起点一致不能证唯一，也不控制同支时间误差。
+
+### Whole-history halving / 全程缩步
+
+For an assembly with a single local stop bath, supply a scalar bath or
+one temperature per original interval. Both retries and global halvings
+inherit the parent interval's bath. Run from checkout with
+
+```py
+from benchmarks.shoe_branches import model, roots
+from os_physics.stop_starts import compare
+settings = dict(depth=2, spread_K=1e-6, spread_N=1e-4)
+for seeds in ([0., 2e6], [0., 2e6, 15e6]):
+    r = compare(model(2, 0.), seeds, restart=settings, halvings=2)
+    print(roots(.5), r["changes"])
+```
+
+Each level restarts from the original temperature. Changes report peak
+absolute differences at shared accepted endpoints in nodal temperature,
+compression and cumulative heat. Inspect complete and same_partition.
+A partial comparison covers only the shared prefix. Even distinct grids
+can follow the same cold branch with zero difference despite three
+analytic roots at half a second. The extra seed triggers retries and
+can reproduce the next grid exactly. These are sampled differences,
+without a continuous error bound or a uniqueness guarantee.
+
+单个局部接触热浴可按原始区间给温度，局部重试和全程二分均继承原区间浴温。
+各档从同一初温重算，在共同接受的步末比较节点温度、压紧力和累计热量的最大绝对差。
+未完成时仅比较共有前缀。半秒步有三个解析根，两初猜沿冷支缩步仍可零差。
+增加第三初猜触发局部重试后，实际步点又可能和下一档完全相同。
+检查 complete 和 same_partition，采样差不能证明全时段误差上界或唯一性。
