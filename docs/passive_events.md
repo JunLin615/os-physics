@@ -197,3 +197,38 @@ under refinement from 8 to 16 steps/s. Keep its sign unresolved.
 改变流体热容流率 5 mW/K 的流向。每秒 16 步时反向使 A1 接触延迟 153.33 ms，
 流体净移热增加 1.13532 mJ，耗散减少 16.09 µJ。A0 开离变化小于各自加密差，
 方向仍待确认。无实测，未计泵功。
+
+### Continuous routing comparison / 连续流向对照
+
+```sh
+python benchmarks/coolant_reference.py
+```
+
+Extend the independent contact ODE by two mixed chamber temperatures
+and an integrated outlet enthalpy flow. For each fluid rise y in K
+use 0.002 dy/dt = 0.006 (pad rise − y) + 0.005 (upstream rise − y).
+The first chamber has zero upstream rise. Integrate 0.005 times the
+last chamber rise to obtain net coolant energy. Include both chambers
+in the total heat check. Explicit DOP853 and implicit Radau use the
+same physical equations, independent of the sliding solver. They agree
+within 2e−12 absolute plus 1e−10 relative for these SI outputs.
+
+Forward and reverse A0 release at 0.54451527 and 0.54086782 s.
+For this continuous model the sign is now resolved. Reverse minus
+forward gives −3.64745 ms on A0 release, +139.26398 ms on A1 engagement,
+−16.07708 µJ friction and +1.123044 mJ coolant extraction.
+
+|Steps/s 每秒步数|A0 error µs|A1 error µs|Friction error µJ|Coolant error µJ|
+|---:|---:|---:|---:|---:|
+|2|−11874|42633|−1.543|82.27|
+|4|−5582|45754|−0.151|45.40|
+|8|−2648|32090|0.058|24.30|
+|16|−1256|14070|−0.013|12.28|
+|32|−638|5557|−0.041|6.03|
+
+在独立连续接触方程中加入两腔温升和出口净焓流积分，储热含两流体容腔。
+显式与隐式积分器求同一物理方程，均独立于滑移求解器。仅就此连续模型，
+A0 反向比正向提前开离 3.64745 ms，A1 延迟接触 139.26398 ms。表中为
+流向差值（反减正）的采样结果减去连续参照。每秒 32 步时 A0 的偏差仍约占
+流向差的 17%，耗散误差非单调。未计材料与流量不确定性，不能直接判断
+实物排序。
