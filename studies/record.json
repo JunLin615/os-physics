@@ -1,0 +1,8 @@
+{
+  "source":"Synthetic post study, zero initial temperature rise",
+  "readings":{
+    "steady_rad":{"absolute":1e-10,"unit":"rad"},
+    "settled_sample_s":{"absolute":0,"unit":"s"},
+    "thermal/temperature_K/1":{"absolute":1e-7,"unit":"K"}
+  }
+}
