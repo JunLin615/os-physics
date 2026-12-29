@@ -9,13 +9,16 @@ from .tank_timing import _validate
 from .tank_windows import _epochs, scenarios
 
 
-def _fit(data, delays, menu, segment, epoch, pause, skew, bias, radius, jump, discrete):
+def _fit(data, delays, menu, segment, epoch, pause, skew, bias, radius, jump, discrete, panels=1):
     """Continuous period relaxation or exact finite-menu model."""
     n = len(epoch)
     count, zones = segment[-1]+1, epoch[-1]+1
     # Per meter: initial offset, periods, zeros, zero energies, positive
     # endpoint shifts and signs, then optional segment menu selectors.
-    size = 1+count+zones+5*n+(count*len(menu) if discrete else 0)
+    partition = not discrete and panels > 1 and menu[0] < menu[-1] and bias > 0
+    options = len(menu) if discrete else panels if partition else 0
+    breaks = np.linspace(menu[0], menu[-1], panels+1) if partition else None
+    size = 1+count+zones+5*n+count*options
     basis = np.eye(2*size+1)
     peak = basis[-1]
     lower = np.full(len(basis), -np.inf)
@@ -42,12 +45,16 @@ def _fit(data, delays, menu, segment, epoch, pause, skew, bias, radius, jump, di
             constrain(width, menu[0], menu[-1])
             constrain(width-peak, -np.inf, 1)
             constrain(width+peak, 1, np.inf)
-            if discrete:
-                selected = choices.reshape(count, len(menu), len(basis))[j]
+            if options:
+                selected = choices.reshape(count, options, len(basis))[j]
                 for unit in selected:
                     binary(unit)
                 constrain(selected.sum(axis=0), 1, 1)
-                constrain(width-menu@selected, 0, 0)
+                if discrete:
+                    constrain(width-menu@selected, 0, 0)
+                else:
+                    constrain(width-breaks[:-1]@selected, 0, np.inf)
+                    constrain(width-breaks[1:]@selected, -np.inf, 0)
         for zero in zeros:
             constrain(zero, -bias, bias)
         for delta in np.diff(zeros, axis=0):
@@ -68,6 +75,18 @@ def _fit(data, delays, menu, segment, epoch, pause, skew, bias, radius, jump, di
                     slack = bias*max(width-menu[0], menu[-1]-width)
                     constrain(e-width*z+slack*flag, -np.inf, slack)
                     constrain(e-width*z-slack*flag, -slack, np.inf)
+
+            elif partition:
+                flags = choices.reshape(count, options, len(basis))[segment[k]]
+                # On [l,h] the exact product obeys |e-l*z| <= bias*(w-l)
+                # and |e-h*z| <= bias*(h-w). Outside an inactive interval
+                # the violation is at most twice bias times its distance.
+                for l, h, flag in zip(breaks, breaks[1:], flags):
+                    for edge, direction, distance in ((l, 1, l-menu[0]), (h, -1, menu[-1]-h)):
+                        slack = 2*bias*distance
+                        for sign in (-1, 1):
+                            expr = sign*(e-edge*z)-direction*bias*w+slack*flag
+                            constrain(expr, -np.inf, slack-direction*bias*edge)
 
             # Endpoint error = linear expression minus (tick - accumulated pause).
             integral = np.zeros(len(basis))
@@ -108,8 +127,10 @@ def _fit(data, delays, menu, segment, epoch, pause, skew, bias, radius, jump, di
 
 
 def minimum(histories, delays_s, widths_s, *, cuts=(), resets=(), reset_s=0.,
-            skew_s=.66, bias_W=.1, radius_W=.08, jump_W=.01):
+            skew_s=.66, bias_W=.1, radius_W=.08, jump_W=.01, panels=1):
     """Minimize maximum absolute period error from one second on a finite menu."""
+    if type(panels) is not int or panels < 1:
+        raise ValueError("positive integer panel count required")
     if len(histories) != 2 or histories.keys() != delays_s.keys():
         raise ValueError("need two matching histories and delay bounds")
     if not all(0 <= x < np.inf for x in (reset_s, skew_s, jump_W)):
@@ -127,7 +148,7 @@ def minimum(histories, delays_s, widths_s, *, cuts=(), resets=(), reset_s=0.,
     segment, epoch = _epochs(cuts, n), _epochs(resets, n)
     pause = epoch*reset_s
     args = (histories, delays_s, menu, segment, epoch, pause, skew_s, bias_W, radius_W, jump_W)
-    relaxed = _fit(*args, False)
+    relaxed = _fit(*args, False, panels)
     if relaxed is None:
         return dict(continuous_excluded=True, menu_excluded=True)
     result = dict(continuous_lower_ppm=float(relaxed[0]*1e6))
@@ -165,10 +186,11 @@ if __name__ == "__main__":
     parser.add_argument("--indices", type=int, nargs="+", default=[0])
     parser.add_argument("--cuts", type=int, nargs="*", default=[1, 5, 6])
     parser.add_argument("--widths-s", type=float, nargs="+", default=[.8, .9, 1., 1.1, 1.2])
+    parser.add_argument("--panels", type=int, default=1)
     args = parser.parse_args()
     _, _, records = scenarios(2, indices=args.indices)
     settings = dict(delays_s=dict(total=.8, wall=.15), resets=[1, 5, 6], reset_s=.001,
-                    cuts=args.cuts, widths_s=args.widths_s)
+                    cuts=args.cuts, widths_s=args.widths_s, panels=args.panels)
     rows = []
     for index, record in zip(args.indices, records):
         try:
