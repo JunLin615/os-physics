@@ -1,0 +1,6 @@
+{
+  "kind":"rosette","frame":"bench","source":"synthetic 0, 45, 90 degree grid",
+  "axes":[[1,0,0],[0,1,0]],"directions":[[1,0,0],[1,1,0],[0,1,0]],
+  "readings":[0,0.0001,0.0002],"radius_sigma":2,
+  "covariance":[[1e-11,9e-12,9e-12],[9e-12,1e-11,9e-12],[9e-12,9e-12,1e-11]]
+}

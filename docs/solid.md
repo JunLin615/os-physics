@@ -547,3 +547,38 @@ stress_Pa 为沿轴法向应力，拉伸为正。应变乘 10⁶ 得微应变。
 合成 50 mm² 应变花，轴向限长、泊松比零、自由膨胀 200 微应变，三方向依次读出
 0、100、200 微应变，法向应力 −14、−7、0 MPa。工程纯剪切 200 微应变时 45°
 读数 100 微应变、+7 MPa。
+
+### Reconstruct principal strains · 重建主应变
+
+```sh
+os-physics examples/rosette.json --fields rank,strain,principal
+```
+
+Use kind rosette with two orthonormal xyz axes, in-plane directions and
+dimensionless readings from coincident grids, a positive definite reading
+covariance in strain squared, and source. All readings must refer to the
+same strain field and footprint. Given direction cosines c,s, the row
+[c²,s²,cs] acts on [ε11,ε22,γ12] with engineering shear. A whitened SVD
+reports the rank and nullspace. Missing directions leave strain and
+principal values null. Raw residuals are observed minus fitted. The
+chi-square uses the full covariance. A just-determined grid cannot
+independently test the assumed strain field.
+
+The major axis angle runs from axis one toward axis two modulo π. For
+d = (ε11−ε22,γ12), a user-selected radius_sigma covariance ellipse is
+enclosed by a disk of radius R = radius_sigma × √λmax(Cov(d)). When
+|d| ≤ R, withhold the direction. Otherwise the conditional angular bound
+is asin(R/|d|)/2. This covers perturbations inside the specified ellipse.
+It assumes exact directions and does not assign a coverage probability.
+Common offsets shift both normal strains equally. In the example a 3
+microstrain shared error cancels from d. Independent 1 microstrain
+uncertainty at each grid gives R = 4.899 microstrain for radius_sigma=2,
+and the y major axis has angular bound 0.01225 rad.
+
+rosette 给两个正交单位轴、面内各栅方向、同一测区无量纲读数、正定读数协方差及
+来源。应变向量第三项为工程剪切。白化后以奇异值分解求秩与零空间，缺秩则不报
+完整应变和主值。残差为观测减拟合，卡方使用完整协方差。三栅恰定时无独立残差
+自由度。主轴角由第一轴朝第二轴计，模 π。对上式差向量 d 按指定椭圆半径取包络圆；
+圆含原点时不报主轴，否则给椭圆内扰动的角误差界。方向视为精确，不指定置信概率。
+合成例共享偏置抵消，独立标准差各 1 微应变，两倍半径对应包络圆半径 4.899 微应变，
+最大主轴沿 y，角误差界 0.01225 rad。
