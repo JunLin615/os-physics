@@ -103,9 +103,46 @@ def _expose(frame, coordinates, hz, selected, windows_s, far_offset_s=0.):
                          near=near, far=far, windows_s=shifted)["exposures"]
 
 
-def solve(structure, drive_Hz, prescribed_real_m, prescribed_imag_m, observe,
-          stiffness_s=0, audit_modes=None, springs=(), delays=(), exposure=None, face_springs=()):
+def _periodic(dt_s, support_m):
+    dt = float(_array(dt_s, (), "dt_s"))
+    x = np.asarray(support_m, float)
+    if dt <= 0 or x.ndim != 2 or len(x) < 2 or not np.isfinite(x).all():
+        raise ValueError("periodic needs positive dt_s and at least two finite support_m rows")
+    hz = np.fft.rfftfreq(len(x), dt)
+    scale = np.full(len(hz), 2.)
+    scale[0] = 1.
+    if len(x) % 2 == 0:
+        scale[-1] = 1.
+    motion = scale[:, None]*np.fft.rfft(x, axis=0, norm="forward")
+    return np.arange(len(x))*dt, hz, scale, motion
+
+
+def _history(samples, times, scale):
+    def recover(key, unit):
+        z = np.array([np.asarray(row[key+"_real_"+unit])
+                      + 1j*np.asarray(row[key+"_imag_"+unit]) for row in samples])
+        coeff = z/scale.reshape((-1,) + (1,)*(z.ndim-1))
+        return np.fft.irfft(coeff, n=len(times), axis=0, norm="forward").tolist()
+
+    return dict(times_s=times.tolist(), displacement_m=recover("displacement", "m"),
+                reaction_N=recover("reaction", "N"),
+                mean_input_W=float(sum(row["input_W"] for row in samples)),
+                mean_damping_W=float(sum(row["damping_W"] for row in samples)))
+
+
+def solve(structure, drive_Hz=None, prescribed_real_m=None, prescribed_imag_m=None,
+          observe=None, stiffness_s=0, audit_modes=None, springs=(), delays=(),
+          exposure=None, face_springs=(), periodic=None):
     """Sparse direct response with internal stiffness-proportional damping."""
+    if periodic is not None:
+        if any(item is not None for item in (drive_Hz, prescribed_real_m, prescribed_imag_m)):
+            raise ValueError("choose periodic or harmonic drive inputs")
+        if not isinstance(periodic, dict) or set(periodic) != {"dt_s", "support_m"}:
+            raise ValueError("periodic requires dt_s and support_m")
+        times, drive_Hz, scale, motion = _periodic(**periodic)
+        prescribed_real_m, prescribed_imag_m = motion.real, motion.imag
+    if observe is None:
+        raise ValueError("specify observe nodes")
     free, K, M, mass = _full_system(**structure)
     fixed = _indices(structure["fixed"], K.shape[0], "fixed")
     ids = _indices(observe, K.shape[0]//3, "observe")
@@ -215,5 +252,18 @@ def solve(structure, drive_Hz, prescribed_real_m, prescribed_imag_m, observe,
                 audit["modal_minus_direct_rad"] = [
                     row["reading_rad"] - direct["reading_rad"]
                     for row, direct in zip(windows, samples[-1]["exposures"])]
-    return dict(frame=structure["frame"], mass_kg=mass, fixed=fixed.tolist(),
-                observe=ids.tolist(), stiffness_s=b, samples=samples)
+    result = dict(frame=structure["frame"], mass_kg=mass, fixed=fixed.tolist(),
+                  observe=ids.tolist(), stiffness_s=b, samples=samples)
+    if periodic is not None:
+        history = _history(samples, times, scale)
+        if exposure is not None:
+            windows = []
+            for parts in zip(*(row["exposures"] for row in samples), strict=True):
+                near = sum(part["near_m"] for part in parts)
+                far = sum(part["far_m"] for part in parts)
+                angle = np.arctan2(near-far, probes[1, 0]-probes[0, 0])
+                windows.append(dict(window_s=parts[0]["window_s"], near_m=near, far_m=far,
+                                    difference_m=near-far, reading_rad=float(angle)))
+            history["exposures"] = windows
+        result["history"] = history
+    return result
