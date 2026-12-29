@@ -81,3 +81,28 @@ class CorrelationTests(unittest.TestCase):
         case["subspaces"]["all"].update(predicted=[0], observed=["a"])
         with self.assertRaisesRegex(ValueError, "whole predicted cluster"):
             correlate(**case)
+
+    def test_quadratic_taps(self):
+        from benchmarks.modal_array import study
+        data = study()
+        groups = correlate(**data)["subspaces"]
+        self.assertEqual(groups["center"]["status"], "rank_deficient")
+        edge = groups["edge"]
+        self.assertEqual(edge["training_channels"], ["y", "z", "right"])
+        np.testing.assert_allclose(edge["holdout_transfer"], [[0, 2, -1]], atol=5e-5)
+        self.assertAlmostEqual(edge["holdout_noise_gain"]["left"], np.sqrt(5), places=4)
+        self.assertEqual(groups["all"]["status"], "resolved")
+        taps = data["channels"]["y"]["taps"]
+        taps[1]["point_m"][0] += .1
+        with self.assertRaisesRegex(ValueError, "position"):
+            correlate(**data)
+        taps[0]["weight"] = -.1
+        with self.assertRaisesRegex(ValueError, "weights"):
+            correlate(**data)
+
+    def test_quadratic_single_node(self):
+        case = json.loads((self.root / "studies/shear.json").read_text())
+        case.pop("subspaces")
+        case["model"]["order"] = 2
+        case["channels"]["z"].update(node=6, point_m=[0, 0, .5])
+        self.assertEqual(correlate(**case)["offset_m"]["z"], 0.)
