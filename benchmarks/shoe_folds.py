@@ -17,7 +17,7 @@ def coupon():
     return data
 
 
-def balance():
+def balance(initial_rise_K=0.):
     """Build independent dense mechanics and free-plane heat balance from geometry."""
     mesh = coupon()["structure"]
     x = np.array(mesh["nodes_m"])
@@ -47,7 +47,7 @@ def balance():
             faces.append(face)
     load = E*alpha*(G.T @ (volume*fraction))
 
-    def evaluate(t):
+    def mechanics(t):
         # t is the rise on the right. Its left counterpart stays zero.
         u = np.zeros(24)
         for _ in range(20):
@@ -71,15 +71,22 @@ def balance():
         df = (C@du).sum()
         stress = E*(G@u-alpha*t*fraction)
         ds = E*(G@du-alpha*fraction)
-        mid = 300+.5*t*fraction
+        return stress, ds, force, df, float(C.sum()/spring)
+
+    old = mechanics(initial_rise_K)[0]
+
+    def evaluate(t):
+        stress, ds, force, df, area = mechanics(t)
+        stress = stress-old
+        mid = 300+.5*(initial_rise_K+t)*fraction
         weight = volume*alpha*fraction
-        stored = t+weight@(mid*stress)
+        stored = t-initial_rise_K+weight@(mid*stress)
         slope = 1+weight@(mid*ds+.5*fraction*stress)
         net = .01*force*(20-t)-.05*t
         change = .01*(df*(20-t)-force)-.05
         if net <= 0:
             raise ArithmeticError("nonpositive net heating on trial branch")
-        return dict(end_K=300+t, compression_N=force, area_m2=float(C.sum()/spring),
+        return dict(end_K=300+t, compression_N=force, area_m2=area,
                     stored_J=float(stored), net_W=float(net), dt_s=float(stored/net),
                     derivative_s_K=float((slope*net-stored*change)/net**2))
 

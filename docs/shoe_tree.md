@@ -111,3 +111,24 @@ solution stays at 300 K.
 零初压停在 300 K，50 MPa 初压在 100 次内未收敛。增加 0.1 秒时后者得到
 315.367647 K。仅核对六个四面体的一步离散，未证明根枚举完整或网格收敛。
 连续脱开解保持 300 K，不能据此推断实际跳变。
+
+### Following the split / 双根后续
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_paths`.
+Take each of the two roots 10 µs above the estimated fold as the start
+of a separate second step. Use the **change** in stress and the midpoint
+temperature across this step in the reversible term. The two right-face
+temperatures start 0.024756 K apart. After 0.05 s the gap grows to
+0.025100 K. Choosing 0.20 s instead gives 315.945071 and 315.966269 K,
+only 0.021198 K apart. These durations are alternatives. For each of the
+six restarts the production solve from zero pressure guess agrees within
+1e−8 K. It receives the prior temperature from the independent dense
+calculation. This does not demonstrate continuous recovery of either
+contact branch from 300 K. The detached solution persists.
+
+采用折点上方 10 微秒的两个根，分别作为第二步初态。可逆项用这一
+步的应力增量和中点温度。右面温差从 0.024756 K 变为步长 0.05 秒时的
+0.025100 K。若改用 0.20 秒，则分别为 315.945071 和 315.966269 K，
+相差 0.021198 K。各步长为替代方案。六次主程序零初压重启与稠密
+计算相差均小于 1e−8 K。重启温度由独立计算给定，尚未从 300 K
+连续复现这两条接触路径，脱开解仍然存在。
