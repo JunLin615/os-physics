@@ -460,3 +460,30 @@ backward Euler on these two steps. Refine time for physical interpretation.
 重复计入。即使关闭仍检查覆盖。无光学反馈。各步 source_J 给逐路吸收能量，
 末态 source_W 给逐路功率，applied_power_W 和 VTK 的 nodal_power_W 为末态合计
 节点功率。合成例两路依次加热 10 和 20 ms，各输入 10 mJ，需另查时间步误差。
+
+### Graded interface conductance / 界面热导梯度
+
+In a thermal_interfaces entry, add origin_m and gradient_W_m3K to
+define h(x) = h_W_m2K + gradient_W_m3K · (x − origin_m) in the common
+undeformed frame. Require positive h at the origin and throughout the
+overlap. Each clipped triangle uses a 3×2 Duffy rule for the cubic
+product of h and both linear basis functions. Inspect sample_m,
+area_weights_m2, sample_h_W_m2K, jump_K and sample_W together.
+integrated_W_K integrates h. mean_jump_K remains area weighted, so
+multiplying it by integrated_W_K can miss correlations. The profile is
+prescribed and has no pressure or opening feedback.
+
+```sh
+python - <<'PY' | os-physics - --fields fields/thermal_interfaces/0/mean_jump_K,anchors/heater/mean_temperature_K
+import json
+c = json.load(open("examples/partial.json"))
+c["thermal"]["thermal_interfaces"][0].update(gradient_W_m3K=[0,1e5,0], origin_m=[.01,.002,0])
+print(json.dumps(c))
+PY
+```
+
+在未变形公共坐标系内以 origin_m 为基准，热导率沿空间按向量梯度线性变化。
+交叠区域与基准点均要求正值。对裁剪三角形积分三次项。上例热导从
+1000 增至 1800 W/(m² K)，平均温差 8.94953 K，热端 339.49404 K。
+mean_jump_K 仍按面积加权，与总热导相乘未必等于热流。按相同索引可读
+积分点位置、面积权、面热导、温差和功率。未模拟压力反馈和开离。

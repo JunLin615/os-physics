@@ -91,6 +91,9 @@ def _coverage(areas, covered, tolerance):
                 covered_fraction=(covered/areas).tolist())
 
 
+TRIANGLE_RULE = np.eye(3)/2 + 1/6
+
+
 def solve(frame, a, b, traction_Pa=None, flux_W_m2=None, contact=None,
           tolerance_m=1.e-10, coverage_tolerance=1.e-10, require_full=True, samples=False):
     """Integrate prescribed A-to-B exchange on the common footprint."""
@@ -129,7 +132,7 @@ def solve(frame, a, b, traction_Pa=None, flux_W_m2=None, contact=None,
     fa, fb = np.zeros_like(xa), np.zeros_like(xb)
     qa, qb = np.zeros(len(xa)), np.zeros(len(xb))
     quadrature = []
-    rule = np.eye(3)/2 + 1/6
+    rule = TRIANGLE_RULE
     for i, j in _pairs(ta, tb):
         for area, tri in _clip(ta[i], tb[j]):
             points = rule @ tri
