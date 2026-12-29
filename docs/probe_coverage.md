@@ -335,3 +335,49 @@ Cholesky 因子白化。总样本数减期数给出卡方自由度。扣除训�
 检验，候选 [0,3,4,5] 联合通过次数分别为 [1166,1091,3893,1097]，并集
 3901 次，其中多解 1314 次。留出另加 [+80,−80] mK 后仅 6 次通过。
 忽略相关性时改动前后分别为 4096 和 1807 次。固定合成温度仅检验统计假设。
+
+### Can a reset hide a wrong thermal model? / 校零能否掩盖热模型失配？
+
+`os_physics.probe_resets.trajectory_prediction` takes the preceding inputs
+with a finite library of auxiliary-minus-primary differences in K (one row
+per trajectory) replacing the single trajectory. Branch scores, masks and
+endpoints now start with runs × candidates. `covered_by_candidate` and
+`retained_by_candidate` union over resets. The top-level masks also union
+over candidates. Each joint test must explain every sample with the same
+trajectory and reset. The noise covariance is common to all candidates.
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.probe_trajectories`.
+Two exponential network models use primary capacity and conductance
+(0.4 J/K, 0.2 W/K) or (0.1 J/K, 0.05 W/K), a 3 J/K auxiliary and a 2 J/K
+coupon. Synthetic truth uses a separate DOP853 integration of the first
+network. Sample 3 follows 10 s at 2.6 W. Samples 0–2 and 4–6 are cold
+references at 300 K. At sample 4 deliberately change the auxiliary zero
+by the true heated difference minus the second model's heated difference
+(−0.279627 K). Under the second model the heated residual now matches the
+later cold residuals exactly. Moving the proposed reset to sample 3 makes
+that model indistinguishable in noiseless differences. Hold out 1, 3 and 5.
+
+With 20 mK noise per independent channel and correlation 0.5 per sample lag,
+both explanations pass the 95% test in 3819 of 4096 trials, neither in 135.
+Add held sample 7 from a separate heating run followed by 4 s cooling,
+with independent noise but the same post-reset zero. The physical differences
+now disagree by 0.501371 K. Only the first model passes in 3888 trials and
+neither passes in 208. Adding a sample also changes the joint cutoff.
+This constructed ambiguity concerns this finite family and sampling plan.
+
+按上方命令复算。把单轨迹换成逐行候选温差（K），各分支得分、掩码和区间前
+两维为试验、候选。带 _by_candidate 的掩码只对校零时刻取并，顶层掩码再对
+候选取并。整组读数共用同一轨迹、同一校零位置，各候选共用噪声协方差。
+
+主探头热容与热导分别取 (0.4 J/K, 0.2 W/K) 和 (0.1 J/K, 0.05 W/K)，
+辅助探头与试样热容 3 和 2 J/K。用指数积分生成候选，另用 DOP853 积分
+第一模型作合成真值。序号 3 为 2.6 W 加热 10 秒后的读数，0–2 和 4–6
+为 300 K 冷浴基准。故意在序号 4 把辅助零点改变 −0.279627 K，即加热时
+真温差减第二模型温差。第二模型的加热残差恰等于随后冷浴残差，把校零
+提前到序号 3 即可完全解释无噪温差。留出 1、3、5。
+
+两通道独立，各 20 mK 标准差，每隔一个采样相关系数乘 0.5。按 95% 检验，
+4096 次中两解并存 3819 次，无解 135 次。另一次加热后冷却 4 秒，增加
+留出读数 7，噪声独立、沿用校零后零点。此时两模型温差相差 0.501371 K。
+仅第一模型通过 3888 次，均未通过 208 次。增加留出也改变联合门槛。
+此反例仅针对给定候选和采样方案。

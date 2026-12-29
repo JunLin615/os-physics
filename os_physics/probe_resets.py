@@ -21,13 +21,39 @@ def reset_prediction(training_K, physical_difference_K, covariance_K2, holdout,
     Use endpoints only for retained runs. Union whole branches across resets
     and physical trajectories, without selecting a preferred training fit.
     """
-    y = np.asarray(training_K, float)
     mean = np.asarray(physical_difference_K, float)
+    if mean.ndim != 1:
+        raise ValueError("one trajectory required")
+    return _predict(training_K, mean[None], covariance_K2, holdout, reset_indices,
+                    measured_difference_K, coverage, single=True)
+
+
+def trajectory_prediction(training_K, library_K, covariance_K2, holdout,
+                          reset_indices, *, measured_difference_K=None, coverage=.95):
+    """Cross a finite physical library with possible relative-zero changes.
+
+    Supply candidate auxiliary-minus-primary trajectories (candidates × samples)
+    in K. Other inputs match reset_prediction. Each reset branch preserves
+    (runs, candidates) as the first two axes of scores, masks and endpoints.
+    Top-level retained and covered are unions over both dimensions of the
+    model family. Their *_by_candidate masks union only over resets. Never
+    switch candidate or reset between coordinates of one held vector.
+    """
+    library = np.asarray(library_K, float)
+    if library.ndim != 2 or not library.size:
+        raise ValueError("nonempty candidate by sample difference library required")
+    return _predict(training_K, library, covariance_K2, holdout, reset_indices,
+                    measured_difference_K, coverage, single=False)
+
+
+def _predict(training_K, mean, covariance_K2, holdout, reset_indices,
+             measured_difference_K, coverage, single):
+    y = np.asarray(training_K, float)
     cov = np.asarray(covariance_K2, float)
     mask, resets = np.asarray(holdout), np.asarray(reset_indices)
-    n = mean.size
+    count, n = mean.shape
     if (mask.dtype.kind != "b" or mask.shape != (n,) or not mask.any() or mask.all()
-            or mean.ndim != 1 or not np.isfinite(mean).all() or n < 3):
+            or not np.isfinite(mean).all() or n < 3):
         raise ValueError("need at least three finite differences, with training and holdout")
     if (y.ndim != 3 or not y.size or y.shape[1:] != (n-mask.sum(), 2)
             or not np.isfinite(y).all()):
@@ -47,20 +73,30 @@ def reset_prediction(training_K, physical_difference_K, covariance_K2, holdout,
     except np.linalg.LinAlgError as e:
         raise ValueError("positive definite difference covariance required") from e
 
-    residual = np.zeros((len(y), n))
-    residual[:, ~mask] = y[..., 1]-y[..., 0]-mean[~mask]
+    residual = np.zeros((len(y), count, n))
+    residual[..., ~mask] = (y[..., 1]-y[..., 0])[:, None]-mean[:, ~mask]
     observed = measured_difference_K is not None
     if observed:
         measured = np.asarray(measured_difference_K, float)
         if measured.shape != (len(y), mask.sum()) or not np.isfinite(measured).all():
             raise ValueError("finite held differences required in mask order")
-        residual[:, mask] = measured-mean[mask]
+        residual[..., mask] = measured[:, None]-mean[:, mask]
 
-    branches = [_branch(residual, mean, cov, mask, k, coverage, observed)
+    branches = [_branch(residual.reshape(-1, n), mean, cov, mask, k, coverage, observed)
                 for k in resets.tolist()]
-    result = dict(branches=branches, retained=np.any([b["retained"] for b in branches], axis=0))
-    if observed:
-        result.update(covered=np.any([b["covered"] for b in branches], axis=0))
+    result = dict(branches=branches)
+    if not single:
+        for branch in branches:
+            for key in ("score", "retained", "lower_K", "upper_K", "joint_score", "covered"):
+                if key in branch:
+                    array = branch[key]
+                    branch[key] = array.reshape(len(y), count, *array.shape[1:])
+    for key in ("retained", "covered") if observed else ("retained",):
+        union = np.any([b[key] for b in branches], axis=0)
+        if not single:
+            result[key+"_by_candidate"] = union
+            union = union.any(axis=1)
+        result[key] = union
     return result
 
 
@@ -89,7 +125,9 @@ def _branch(residual, mean, cov, mask, k, coverage, observed):
     score = np.sum(fitted**2, axis=0)
     rows = np.flatnonzero(mask[indices] & ~mask[ref[indices]])
     j = indices[rows]
-    center = mean[j] + residual[:, ref[j]] + (root[rows, :split] @ fitted).T
+    center = residual[:, ref[j]] + (root[rows, :split] @ fitted).T
+    # Runs are flattened with candidate varying fastest.
+    center += mean[np.arange(len(residual))[:, None] % len(mean), j]
     width = np.sqrt(np.maximum(0., cutoff-score))[:, None]*np.linalg.norm(
         root[rows, split:], axis=1)
     lower, upper = center-width, center+width
