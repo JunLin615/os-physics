@@ -15,13 +15,15 @@ from . import solve as forward
 from .study import read
 
 
-_SLOPE_UNITS = {"N/K", "1/Pa", "Pa/K", "1/K", "1/K²", "J/(m³ K²)", "W/(m K²)"}
+_SLOPE_UNITS = {"1/N", "N/K", "1/Pa", "Pa/K", "1/K", "1/K²", "J/(m³ K²)", "W/(m K²)"}
 _MATERIAL_UNITS = _SLOPE_UNITS | {"Pa", "K", "m²", "W/K", "W/(m K)", "J/(m³ K)"}
 _DAMPING = {"mass_damping_per_s": "1/s", "stiffness_damping_s": "s"}
 
 
 def _bind(model, key):
     if model["kind"] == "material_table":
+        if key == "restraint/linearity/quadratic_per_N" and _number(read(model, key)):
+            return model["restraint"]["linearity"], "quadratic_per_N", "1/N"
         if key in ("restraint/tare/zero_N", "restraint/tare/drift_N_K") and _number(read(model, key)):
             field = key.split("/")[-1]
             return model["restraint"]["tare"], field, "N" if field == "zero_N" else "N/K"
@@ -188,10 +190,10 @@ def _unit(kind, path):
         if path == "input/restraint/force_gain":
             return "1"
         match = re.fullmatch(
-            r"(input/restraint/(?:mount_K|final_K|area_m2)|restraint/(?:reaction_N|indicated_N|unloaded_N|free_strain))/[0-9]+", path)
+            r"(input/restraint/(?:mount_K|final_K|area_m2)|restraint/(?:reaction_N|indicated_N|standard_indicated_N|unloaded_N|free_strain))/[0-9]+", path)
         if match:
             return {"mount_K": "K", "final_K": "K", "area_m2": "m²", "reaction_N": "N", "indicated_N": "N",
-                    "unloaded_N": "N", "free_strain": "1"}[match[1].split("/")[-1]]
+                    "standard_indicated_N": "N", "unloaded_N": "N", "free_strain": "1"}[match[1].split("/")[-1]]
     if kind in ("assembly", "transmission"):
         reference = "reference_K" if kind == "assembly" else "case/thermal/reference_K"
         if path == "input/"+reference:

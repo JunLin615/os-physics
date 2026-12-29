@@ -246,3 +246,43 @@ nonlinearity_N 为二次项，margin_N 为标称余量，超限拒算。应另�
 温度增量。零载误差为漂移斜率乘温度增量，加载时另加局部灵敏度乘
 反力增量。共同校准误差在两类观测中用同一名称。协方差固定增益、
 二次系数和漂移斜率。
+
+### Signed reference forces · 双向标准力
+
+```sh
+python benchmarks/cell_reference.py --repeat | os-physics --analysis identify - --fields rank,std,holdout/2
+python benchmarks/cell_reference.py | os-physics --analysis identify - --fields estimates,std,holdout
+```
+
+With linearity enabled, give one signed `standard_N` per coupon.
+This substitutes a known reference force for the coupon at the same
+cell temperature, leaving physical coupon reactions unchanged.
+Use `restraint/standard_indicated_N/0` for the first reference reading.
+The calibration range applies to both loads. Source increments in
+standard_N and sensor_K yield standard_shared_N. Copy those into shared
+for reference readings. Bind `restraint/linearity/quadratic_per_N` using
+a positive slope_scales entry in 1/N. The coefficient itself is signed.
+
+For indications y at zero and ±P, compute gain (y₊ − y₋)/(2P) and
+curvature coefficient (y₊ + y₋ − 2y₀)/(2P²). Repeating +1500 N alongside
+zero gives rank two. Neither factor has a unique estimate. Using both
+signs at 1500 N gives rank three and recovers 1.01, −2×10⁻⁶/N and
+−1.5 N offset. Assume 0.5 N independent noise, common 0.02% reference
+scale and 0.25 K probe standard errors, with loadings fixed at synthetic
+truth. Independent ±2200 N points on the same law agree to roundoff
+with prediction error SD 1.195 N. At 81 and 117 K the indicated coupon
+errors are +2.272 and +0.835 N. The first exceeds three prediction
+standard deviations because the budget excludes material approximation
+error. Reference agreement alone does not verify the thermal force model.
+
+启用 linearity 后可逐试件给带符号 standard_N，在相同测力温度下用标准力
+替代试件，原试件反力保持不变。两类力均须在量程内。标准力和传感器温度
+误差源产生 standard_shared_N，按源名称填入对应读数的 shared。曲率系数
+允许正负，在 slope_scales 中给正的 1/N 尺度。上式利用零载及 ±P 示值
+的奇偶分量分离增益与曲率。零载加两次 +1500 N 仅秩二，无法分离；改为
+±1500 N 恢复秩三，得增益 1.01、二次系数 −2×10⁻⁶/N、零点 −1.5 N。
+假设独立噪声 0.5 N，共同标准力尺度误差 0.02%、测温误差 0.25 K，
+误差系数冻结在合成真值。±2200 N 留出标准力按同一规律生成，偏差近零，
+预测误差标准差 1.195 N。81、117 K 留出试件示值偏差 +2.272、+0.835 N，
+首例超过三个预测标准差，因预算未含材料近似偏差。仅核对标准力不足以
+验证试件热反力。
