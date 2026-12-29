@@ -300,3 +300,28 @@ Photonics，第二条仅需 Physics。合成记录保存两仓提交与工作树
 Node 版本、输入、按序光学请求与响应、热迭代历程、传递面和测区输出。
 回放逐项要求请求和上述结果数值相等，跨环境浮点变化也可能报差。
 沿用原光学响应只能验证复现性，相位约定仍用上文几何公式核对。
+
+### Film and reference-plane phase / 膜层和参考面相位
+
+After recording the exchange above, run
+`python -m benchmarks.feedback_phase ../gauge.json` with Physics alone.
+The command replays the archive, then checks the last probe independently
+from its temperatures and displacements. For one transparent layer in air
+at normal incidence set a = (1−n)/(1+n), z = exp(4πind/λ). Summing internal
+reflections gives r = a(1−z)/(1−a²z). Apply the specified index and thickness
+laws at each temperature. Multiply r by exp(4πi u_z/λ) once for the bench
+reference. Compare complex amplitudes at both planes, avoiding phase wraps.
+
+In this synthetic record the principal angle of hot r divided by cold r
+ranges from 0.00280415 to 0.00393119 rad across four samples. The maximum
+absolute complex discrepancy is below 3e−15. Reflections below 1e−14 in
+magnitude are treated as unresolved for phase. This checks a specified
+optical model at the transferred points. It does not validate the thermal
+field, material data or a coherent aperture average.
+
+用上述存档运行该命令。先回放，再从末次探针的温度和位移独立计算。
+正入射、空气两侧的单透明层按上式叠加多次内反射。按温度更新折射率和
+膜厚，仅向实验台参考面换算一次几何相位，两处均比较复振幅。四个合成
+采样点热态与冷态反射系数之比的主辐角为 0.00280415 至 0.00393119
+弧度，复振幅最大绝对差小于 3e−15。反射振幅小于 1e−14 时相位未决。
+此对照不验证温场、材料参数或相干孔径平均。
