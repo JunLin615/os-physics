@@ -100,15 +100,15 @@ def _quadratic_mass():
     return np.kron(change @ gram @ change.T / 840, np.eye(3))
 
 
-def _supported_system(nodes_m, tetrahedra, materials, material_ids, fixed, frame, order, foundations):
-    from .solid import _assemble as elastic_system, _foundation
+def _inertia_system(nodes_m, tetrahedra, materials, material_ids, fixed, frame, order):
+    from .solid import _assemble as elastic_system
     if not isinstance(frame, str) or not frame.strip():
         raise ValueError("provide named frame")
     if order == 1:
         free, K, M, total = _full_system(nodes_m, tetrahedra, materials, material_ids, fixed, frame)
-        x, edges = np.asarray(nodes_m, float), None
+        edges = None
     else:
-        x, K, _, free, records, edges = elastic_system(
+        _, K, _, free, records, edges = elastic_system(
             nodes_m, tetrahedra, materials, material_ids, fixed, frame, order=2)
         if not free.size:
             raise ValueError("provide at least one free DOF")
@@ -121,10 +121,7 @@ def _supported_system(nodes_m, tetrahedra, materials, material_ids, fixed, frame
                            K.shape[0])
         if np.any(M.diagonal() <= 0):
             raise ValueError("connect every node to at least one tetrahedron")
-    if foundations:
-        K = K + _foundation(x, np.asarray(tetrahedra), edges, foundations, K.shape[0])
-    grid = np.ix_(free, free)
-    return free, K[grid], M[grid], M, total, edges
+    return free, K, M, total, edges
 
 
 def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
@@ -138,7 +135,13 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
         free, k, m, M, total = _system(*args)
         edges = None
     else:
-        free, k, m, M, total, edges = _supported_system(*args, order, foundations)
+        from .solid import _foundation
+        free, K, M, total, edges = _inertia_system(*args, order)
+        if foundations:
+            K = K + _foundation(np.asarray(nodes_m, float), np.asarray(tetrahedra),
+                                edges, foundations, K.shape[0])
+        grid = np.ix_(free, free)
+        k, m = K[grid], M[grid]
         _sparse.factor(k, "check fixed DOFs, rigid motion and mesh conditioning")
     n = M.shape[0]//3
     if type(modes) is not int or not 1 <= modes <= free.size:

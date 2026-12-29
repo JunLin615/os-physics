@@ -7,7 +7,7 @@ from scipy.sparse.linalg import eigsh
 from . import _sparse, shutter
 from .base_response import _harmonic_solution
 from .frame import _array, _indices
-from .solid_modes import _full_system
+from .solid_modes import _inertia_system
 
 
 def _modes(k, m, count):
@@ -53,8 +53,34 @@ def _anchors(groups, fixed, size, field):
     return values
 
 
-def _bed(structure, fixed, stiffness, faces):
-    """Integrate graded P1 actuator springs in the support DOF space."""
+def quadratic_nodes(nodes_m, tetrahedra):
+    """Return vertex and sorted midpoint coordinates for explicit P2 support IDs."""
+    from itertools import combinations
+    xyz = _array(nodes_m, (len(nodes_m), 3), "nodes_m")
+    cells = np.asarray(tetrahedra)
+    if (cells.ndim != 2 or cells.shape[1] != 4 or not cells.size
+            or cells.dtype.kind not in "iu" or cells.min() < 0 or cells.max() >= len(xyz)
+            or (np.diff(np.sort(cells, axis=1), axis=1) == 0).any()):
+        raise ValueError("provide four distinct vertices per tetrahedron")
+    edges = sorted({tuple(sorted(pair)) for cell in cells for pair in combinations(cell, 2)})
+    return np.vstack((xyz, xyz[np.asarray(edges)].mean(axis=1)))
+
+
+def _graded_mass():
+    """Area means of N_i N_j l_k for six quadratic shapes and three linear ones."""
+    # Map the unit square to l=(1-x, x(1-y), xy). Including Jacobian x,
+    # degrees are at most 6 and 5, so four by three Gauss points suffice.
+    x, wx = np.polynomial.legendre.leggauss(4)
+    y, wy = np.polynomial.legendre.leggauss(3)
+    x, y = np.meshgrid((1+x)/2, (1+y)/2, indexing="ij")
+    w = (x*np.outer(wx, wy)/2).ravel()
+    a, b, c = bary = np.array([1-x, x*(1-y), x*y]).reshape(3, -1)
+    shapes = np.vstack((bary*(2*bary-1), 4*a*b, 4*a*c, 4*b*c))
+    return np.einsum("iq,jq,kq,q->ijk", shapes, shapes, bary, w)
+
+
+def _bed(structure, fixed, stiffness, faces, edges=None):
+    """Integrate graded actuator springs in the support DOF space."""
     if not faces:
         return diags(stiffness).tocsr()
     from collections import Counter
@@ -62,6 +88,9 @@ def _bed(structure, fixed, stiffness, faces):
     exterior = Counter(tuple(sorted(f)) for cell in structure["tetrahedra"]
                        for f in combinations(cell, 3))
     xyz = np.asarray(structure["nodes_m"], float)
+    if edges is not None:
+        mids = {tuple(pair): len(xyz)-len(edges)+i for i, pair in enumerate(edges)}
+        mass = _graded_mass()
     assigned = set()
     indices, blocks = [], []
     for row in faces:
@@ -73,7 +102,10 @@ def _bed(structure, fixed, stiffness, faces):
         if exterior[key] != 1 or (key, axis) in assigned:
             raise ValueError("use each exterior triangle once per axis")
         assigned.add((key, axis))
-        ids = 3*face + axis
+        local = face
+        if edges is not None:
+            local = np.r_[face, [mids[tuple(sorted(pair))] for pair in combinations(face, 2)]]
+        ids = 3*local + axis
         if not set(ids).issubset(fixed) or stiffness[ids].any():
             raise ValueError("face spring needs fixed DOFs without nodal springs")
         k = _array(row["stiffness_N_m3"], (3,), "stiffness_N_m3")
@@ -83,7 +115,10 @@ def _bed(structure, fixed, stiffness, faces):
         area = np.linalg.norm(np.cross(b-a, c-a))/2
         # Integral of N_i N_j N_l is area times 1/60, 1/30 or 1/10
         # for three distinct, two equal or three equal vertex indices.
-        block = area*(1+np.eye(3))*(k.sum()+k[:, None]+k[None, :])/60
+        if edges is None:
+            block = area*(1+np.eye(3))*(k.sum()+k[:, None]+k[None, :])/60
+        else:
+            block = area*(mass @ k)
         indices.append(ids)
         blocks.append(block)
     return _sparse.matrix(indices, blocks, len(stiffness)) + diags(stiffness)
@@ -132,7 +167,7 @@ def _history(samples, times, scale):
 
 def solve(structure, drive_Hz=None, prescribed_real_m=None, prescribed_imag_m=None,
           observe=None, stiffness_s=0, audit_modes=None, springs=(), delays=(),
-          exposure=None, face_springs=(), periodic=None, transient=None, cross_spectrum=None):
+          exposure=None, face_springs=(), periodic=None, transient=None, cross_spectrum=None, order=1):
     """Sparse direct response with internal stiffness-proportional damping."""
     if periodic is not None:
         if any(item is not None for item in (drive_Hz, prescribed_real_m, prescribed_imag_m)):
@@ -143,7 +178,20 @@ def solve(structure, drive_Hz=None, prescribed_real_m=None, prescribed_imag_m=No
         prescribed_real_m, prescribed_imag_m = motion.real, motion.imag
     if observe is None:
         raise ValueError("specify observe nodes")
-    free, K, M, mass = _full_system(**structure)
+    if type(order) is not int or order not in (1, 2):
+        raise ValueError("order must be 1 or 2")
+    extra = {}
+    if order == 2:
+        if cross_spectrum is not None and cross_spectrum.get("element_fields"):
+            raise ValueError("element_fields requires order=1")
+        # Unlike static clamps, independent actuators need explicit midpoint DOFs.
+        _, K, M, mass, edges = _inertia_system(**dict(structure, fixed=[]), order=2)
+        xyz = np.asarray(structure["nodes_m"], float)
+        structure = dict(structure, nodes_m=np.vstack((xyz, xyz[np.asarray(edges)].mean(axis=1))))
+        free = np.setdiff1d(np.arange(K.shape[0]), _indices(structure["fixed"], K.shape[0], "fixed"))
+        extra["mid_edges"] = np.asarray(edges).tolist()
+    else:
+        free, K, M, mass, edges = _inertia_system(**structure, order=1)
     fixed = _indices(structure["fixed"], K.shape[0], "fixed")
     ids = _indices(observe, K.shape[0]//3, "observe")
     for name, group in (("fixed", fixed), ("observe", ids)):
@@ -157,10 +205,12 @@ def solve(structure, drive_Hz=None, prescribed_real_m=None, prescribed_imag_m=No
     if b < 0:
         raise ValueError("stiffness_s must be nonnegative")
     stiffness = _anchors(springs, fixed, K.shape[0], "stiffness_N_m")
-    bed = _bed(structure, fixed, stiffness, face_springs)
+    bed = _bed(structure, fixed, stiffness, face_springs, edges)
     elastic = bed.diagonal()[fixed] > 0
     if elastic.any():
         free = np.union1d(free, fixed[elastic])
+    if not free.size:
+        raise ValueError("provide at least one free DOF")
     if cross_spectrum is not None:
         if (any(x is not None for x in (drive_Hz, prescribed_real_m, prescribed_imag_m,
                                         transient, periodic)) or delays):
@@ -169,7 +219,7 @@ def solve(structure, drive_Hz=None, prescribed_real_m=None, prescribed_imag_m=No
         random = integrate_random(K, M, b, bed, free, fixed, ids, **cross_spectrum,
                                   probes=probes if exposure is not None else None,
                                   exposure=exposure, structure=structure, audit_modes=audit_modes)
-        return dict(frame=structure["frame"], mass_kg=mass, fixed=fixed.tolist(),
+        return dict(frame=structure["frame"], mass_kg=mass, fixed=fixed.tolist(), **extra,
                     observe=ids.tolist(), stiffness_s=b, **random)
     if transient is not None:
         if (any(x is not None for x in (drive_Hz, prescribed_real_m, prescribed_imag_m,
@@ -191,7 +241,7 @@ def solve(structure, drive_Hz=None, prescribed_real_m=None, prescribed_imag_m=No
                 frame=structure["frame"], source="support_drive", baseline_m=dx,
                 windows_s=windows+[0., 0., offset, offset],
                 near=dict(times_s=times, z_m=near), far=dict(times_s=times, z_m=far))["exposures"]
-        return dict(frame=structure["frame"], mass_kg=mass, fixed=fixed.tolist(),
+        return dict(frame=structure["frame"], mass_kg=mass, fixed=fixed.tolist(), **extra,
                     observe=ids.tolist(), stiffness_s=b, history=history)
     frequencies = np.asarray(drive_Hz, float)
     if (frequencies.ndim != 1 or not frequencies.size or (frequencies < 0).any()
@@ -284,7 +334,7 @@ def solve(structure, drive_Hz=None, prescribed_real_m=None, prescribed_imag_m=No
                 audit["modal_minus_direct_rad"] = [
                     row["reading_rad"] - direct["reading_rad"]
                     for row, direct in zip(windows, samples[-1]["exposures"])]
-    result = dict(frame=structure["frame"], mass_kg=mass, fixed=fixed.tolist(),
+    result = dict(frame=structure["frame"], mass_kg=mass, fixed=fixed.tolist(), **extra,
                   observe=ids.tolist(), stiffness_s=b, samples=samples)
     if periodic is not None:
         history = _history(samples, times, scale)
