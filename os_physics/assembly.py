@@ -1,6 +1,7 @@
 """Steady and transient absorbed power to thermoelastic displacement on one conforming mesh."""
 import numpy as np
-from . import solid, transfer
+from . import solid, transfer, _sparse
+from scipy.sparse import diags
 
 
 def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
@@ -26,7 +27,7 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
     if (cells.shape != (len(cells),4) or cells.dtype.kind not in "iu" or cells.min()<0
             or cells.max()>=n or len(structure["material_ids"]) != len(cells)):
         raise ValueError("check tetrahedral connectivity and material_ids")
-    H = np.zeros((n,n))
+    blocks = []
     cap = np.zeros(n)
     if times_s is not None:
         cv = np.asarray(capacity_J_m3K, float)
@@ -42,10 +43,11 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
         grad = np.linalg.inv(edges).T
         grad = np.vstack((-grad.sum(axis=0), grad))
         volume = abs(np.linalg.det(edges))/6
-        H[np.ix_(ids,ids)] += k[mid]*volume * (grad @ grad.T)
+        blocks.append(k[mid]*volume * (grad @ grad.T))
         if times_s is not None:
             cap[ids] += cv[mid]*volume/4
         operators.append(-k[mid]*grad.T)
+    H = _sparse.matrix(cells, blocks, n)
     T = np.zeros(n)
     for i, value in fixed_K.items():
         if isinstance(i,str) and i.isdecimal():
@@ -72,9 +74,8 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
         if any(v is not None for v in (capacity_J_m3K, power_scale, initial_K, pose_indices)):
             raise ValueError("provide times_s for transient assembly inputs")
         if free.any():
-            if np.linalg.matrix_rank(A) != len(A):
-                raise ValueError("provide a thermal reference for each connected body")
-            T[free] = np.linalg.solve(A, (q - H @ T)[free])
+            direct = _sparse.factor(A, "provide a thermal reference for each connected body")
+            T[free] = direct((q - H @ T)[free])
         sink = q - H @ T
         balance = sink[~free].sum()-projection["total_W"]
     else:
@@ -98,13 +99,16 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
         T[:] = initial
         temperatures = [T.tolist()]
         audit = []
+        last_dt = None
         for dt, factor in zip(np.diff(times), scale):
             # Solve increments to avoid subtracting large absolute storage terms.
             previous = T.copy()
             applied = factor*q
             if free.any():
-                lhs = A + np.diag(cap[free]/dt)
-                T[free] += np.linalg.solve(lhs, (applied - H @ previous)[free])
+                if last_dt != dt:
+                    direct = _sparse.factor(A + diags(cap[free]/dt), "check capacity and step scaling")
+                    last_dt = dt
+                T[free] += direct((applied - H @ previous)[free])
             if not np.isfinite(T).all() or np.any(T <= 0):
                 raise ValueError("nonphysical temperature, inspect grid and time steps")
             change = cap*(T-previous)
