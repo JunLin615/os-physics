@@ -414,3 +414,26 @@ mechanical thickness. This single initial state does not test uniqueness.
 1e−6 nrad，两者共用力学内核。另以均匀换热的串联热阻 D/k + 1/h
 独立核对两种热网格。恢复反馈后，20 nrad 判定仍受力学厚度分层影响。
 单一初值不能验证解的唯一性。
+
+## Coupled refinement / 反馈下联合加密
+
+`OPENBLAS_NUM_THREADS=1 python -m benchmarks.fixture_coupled` runs
+coarse, in-plane, thickness and joint refinement in that order. Both
+fields use the same counts within each run. Use `--method P1` for linear
+tetrahedral temperature with quadratic displacement. Set
+`--plane 1 2 --layers 1 2 --path-m .018 .00271 .00041 .020 .00271 .00041`
+to reproduce the default undeformed segment (m). The interaction equals
+the joint change minus both individual changes. An unresolved path
+suppresses stress differences while preserving available tilt results.
+
+Q2 tilt in nrad is 18.551, 18.822, 20.146 and 20.338. The corresponding
+line means of σzz in Pa are −707, −481, −1092 and −1007. The 20 nrad
+decision remains open. These synthetic single-start differences give
+neither a continuum bound nor evidence of uniqueness.
+
+上方命令依次计算粗网格、仅面内、仅厚向和联合加密。每次热与力学使用相同
+网格数，P1 指线性四面体温度配二次位移。路径端点用未变形坐标，单位米。
+交互项为联合变化扣除两项单独变化。路径未解时仍保留倾角。Q2 合成倾角
+依次为 18.551、18.822、20.146、20.338 nrad，路径平均 σzz 为
+−707、−481、−1092、−1007 Pa。单初值、两档离散未给出连续体误差界
+或唯一性证明，20 nrad 仍未决。
