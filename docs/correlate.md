@@ -206,3 +206,35 @@ layouts 指定各组通道，noise_m2 给通道顺序及位移协方差 m²。ta
 第 6–8 阶，独立噪声 1 nm，z 共享噪声 2 nm。四个端部通道的噪声均方根
 为 1.338e−10 m √kg，泄漏增益 2.004，增加四个中部通道后为 7.850e−11
 与 1.845。仍有明显泄漏，未实测。
+
+### Timing a free decay / 自由衰减测量时序
+
+```sh
+python benchmarks/ringdown_layout.py
+python benchmarks/ringdown_layout.py --emit | os-physics --analysis modal_design - --fields layouts/tip,layouts/center
+```
+
+Optional ringdown in modal_design takes ordered, nonoverlapping windows_s
+in seconds from release, and a common damping_ratio ζ in [0,1).
+Average the exact free response over each rectangular exposure. For
+each mode with undamped angular frequency ω estimate both initial q
+and v/ω, in m √kg. The contribution is exp(−ζωt) times
+[q cos(βωt) + (ζq + v/ω) sin(βωt)/β], β=√(1−ζ²).
+Noise covariance applies to each window average. Errors between windows
+are assumed independent. The leakage metric includes both coordinates
+of every other returned mode. Frequencies, damping and clocks are known.
+There is no forcing after release.
+
+For the previous example use 16 exposures, ζ=0.01 and 16 ms between
+starts. Lengthening each exposure from 1 ms to 1/69 s keeps the end
+array rank at six while its noise RMS rises from 1.041e−10 to 1.033e−8
+m √kg and leakage gain from 0.916 to 90.5. The longer exposure nearly
+cancels the desired motion. Noise per window was held fixed.
+
+modal_design 的 ringdown 可给释放后有序不重叠的 windows_s 和公共
+阻尼比 damping_ratio。各矩形曝光按上式精确平均，估计每阶初始 q 及
+v/ω。窗口内按给定平均读数协方差计噪声，窗口之间独立。泄漏同时覆盖
+其他已算模态的两个坐标。假定频率、阻尼及时间已知，释放后无外激励。
+合成例 16 窗、阻尼比 0.01、间隔 16 ms。在每窗噪声不变时曝光由
+1 ms 加长至 1/69 s，端面阵列仍为秩六，但接近整周期相消，噪声均方根
+从 1.041e−10 升至 1.033e−8 m √kg，泄漏增益从 0.916 升至 90.5。

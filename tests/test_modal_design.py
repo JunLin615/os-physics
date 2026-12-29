@@ -40,3 +40,29 @@ class ModalDesign(unittest.TestCase):
                        dict(target=[0, 0]), dict(frame="lab"), dict(rank_rtol=0)):
             with self.assertRaises(ValueError):
                 run(dict(self.data, **change), "modal_design")
+
+    def test_independent_decay_primitive(self):
+        from scipy.linalg import expm
+        from os_physics.modal_design import _history
+        windows = [[0., .01], [.015, .031]]
+        hz = np.array([4., 5., 12.])
+        zeta = .12
+        values = _history(hz, windows, zeta)
+        for i, (a, b) in enumerate(windows):
+            for j, f in enumerate(hz):
+                A = 2*np.pi*f*np.array([[0., 1.], [-1., -2*zeta]])
+                average = np.linalg.solve(A, expm(A*b)-expm(A*a))/(b-a)
+                np.testing.assert_allclose(values[i, j], average[0], atol=1.e-14)
+
+    def test_phase_alias(self):
+        period = 2*np.pi/np.sqrt(4000)
+        self.data["ringdown"] = dict(windows_s=[[0, .001], [period, period+.001]], damping_ratio=0)
+        self.assertEqual(run(self.data, "modal_design")["layouts"]["axes"]["rank"], 2)
+        self.data["ringdown"]["windows_s"][1] = [period/4, period/4+.001]
+        self.assertEqual(run(self.data, "modal_design")["layouts"]["axes"]["rank"], 4)
+
+    def test_bad_time(self):
+        for windows in ([], [[0, 0]], [[0, .01], [.009, .02]]):
+            study = dict(self.data, ringdown=dict(windows_s=windows, damping_ratio=.01))
+            with self.assertRaisesRegex(ValueError, "windows_s"):
+                run(study, "modal_design")
