@@ -956,3 +956,28 @@ by −3.641, +2.484, +2.596 and +2.604 mK at 1, 8, 32 and 128 steps per leg.
 合成算例中每程一步会判错导热影响的方向。每程 128 步时 A 最终多储热
 0.8142 mJ，系统累计能量残差绝对值小于 2e−14 J。能量守恒不能替代时间加密，
 未做实测。
+
+#### Separating time averages / 分离两类时间平均
+
+Run `python benchmarks/sliding_exchange_reference.py`. Reuse the independent
+incremental mechanical reference above. Advance six thermal histories by
+explicit midpoint on the same fine grid. For each friction source history
+(fine or averaged), subtract the corresponding insulated outer B reading
+at reversal. Hold only the indicated quantities at their bin averages.
+All bins lie within one leg. The table gives differences in mK with
+8192 mechanical steps per leg. Interaction = both − source − G + fine.
+
+| Bins per leg / 每程分段 | Fine / 细步 | Source only / 仅平均热源 | G only / 仅平均热导 | Both / 均平均 | Interaction / 交互项 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 2.6044 | −0.6746 | 0.6453 | −3.6409 | −1.0072 |
+| 8 | 2.6044 | 2.5092 | 2.5802 | 2.4835 | −0.0016 |
+| 32 | 2.6044 | 2.5969 | 2.6029 | 2.5954 | −0.000001 |
+
+独立增量参照在相同细步上用显式中点法传播六组温度，折返与终态均核对
+两侧总储热。对每种热源时序均扣除相同热源下的绝热界面结果。每程只分
+一段时，仅平均热源已使合成例温差反号，仅平均热导仍为正。交互项为
+两者均平均减去两项单独平均再加细步值。细步每程 512、2048、8192 时，
+对照主求解器分段平均结果（含绝热基线），三种分段、六节点、折返与
+终态的最大绝对温差约为 241、60、15 µK。仍含细步配对和传播误差。
+The fine grid is a numerical reference for these synthetic histories only.
+Differences smaller than its refinement changes are unresolved.

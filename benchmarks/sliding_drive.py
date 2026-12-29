@@ -12,25 +12,29 @@ def driven(n):
     return dict(case(n, 0), drive_N_m=[1000, 2000])
 
 
-def reference(n):
+def increments(data):
     # Freeze pairing over a small step. Use the series stiffness on the
     # command increment relative to the currently interpolated track motion.
-    data = driven(n)
     d, b = np.array(data["a_m"]), np.array(data["b_m"])
     k = np.array(data["stiffness_N_m"])
     drive = np.array(data["drive_N_m"])
     series = 1/(1/k+1/drive)
     limit = data["friction"]*np.array(data["normal_N"])
     force = np.zeros_like(limit)
-    heat = 0.
-    rise = np.zeros(6)
-    readings = []
     for i, dt in enumerate(np.diff(data["times_s"])):
         actual = d[i]-force/drive
         relative = d[i+1]-d[i]-np.interp(actual, b[i], b[i+1]-b[i])
         trial = force+series*relative
         force = np.clip(trial, -limit, limit)
         loss = limit*abs(trial-force)/series
+        yield dt, actual, b[i], loss
+
+
+def reference(n):
+    heat = 0.
+    rise = np.zeros(6)
+    readings = []
+    for i, (dt, actual, track, loss) in enumerate(increments(driven(n))):
         heat += loss.sum()
         # Forward Euler conduction on the two insulated chains in sliding_heat.
         exchange = np.diff(rise)*[.02, 0, .01, .01, .01]*dt
@@ -38,8 +42,8 @@ def reference(n):
         rise[1:] -= exchange/.01
         rise[:2] += .3*loss/.01
         for x, energy in zip(actual, loss):
-            j = np.searchsorted(b[i], x)-1
-            f = (x-b[i, j])/(b[i, j+1]-b[i, j])
+            j = np.searchsorted(track, x)-1
+            f = (x-track[j])/(track[j+1]-track[j])
             rise[j+2] += .7*energy*(1-f)/.01
             rise[j+3] += .7*energy*f/.01
         if i+1 in (n, 2*n):
