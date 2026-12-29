@@ -872,13 +872,16 @@ python benchmarks/sliding_heat.py --emit | os-physics - --fields thermal/tempera
 
 Optional `network` takes [nodal thermal inputs](thermal.md) in A then B
 material order. Sliding supplies elapsed times and interval-averaged extra
-power. Add other steady loads via power_W. The thermal clock starts at
+power. Use power_W for steady external loads and extra_power_W for
+additional signed watts per interval and node. The thermal clock starts at
 origin_s on the mechanical clock. Links stay attached to their nodes.
+[Repeated heater switching and contact events · 分时加热与接触事件](passive_events.md#repeated-engagement--重复接触).
 No automatic cross-interface conductance, thermal feedback or change of
 conductance with stretch. Compare time subdivisions even for the exponential
 integrator because the sliding source moves within each interval.
 
 可选 network 按 A 后 B 材料点顺序设置热网络，power_W 给出额外恒载，
+extra_power_W 可按区间、节点叠加带符号的瓦数。
 时程与区间平均摩擦热自动生成，热时钟从机械时刻 origin_s 起算。
 导热连接固定，不自动跨界导热或随伸长变化，无温度反馈。合成绝热例每点
 0.01 J/K，每程 1、8、32、128 步的 B 末点折返温升分别为 103.715、
@@ -1107,7 +1110,7 @@ imbalance from zero. The external balance in J is
 
 work includes both tangential actuators and, only for closure input,
 normal work (includes_normal_work). external_heat integrates network
-power_W alone. Positive environment and sink denote heat removed.
+power_W plus extra_power_W. Positive environment and sink denote heat removed.
 deposited subtracts external heat from the thermal solver's integrated
 input. conversion_error is mechanical dissipation minus deposited heat.
 Subtraction can lose small friction contributions beside large heaters.
@@ -1115,7 +1118,7 @@ Balance tests accounting, not temperature or trajectory accuracy.
 
 有热网时，energy.intervals 与 history 逐行对应，total 为带符号合计，
 peak_interval 是最大绝对残差所在步的零基序号。给定法向力时仅计切向功；
-压入量模式计入法向功与预压储能变化。外部热量只含热网原有功率，
+压入量模式计入法向功与预压储能变化。外部热量含热网恒载与分时功率，
 环境与恒温器移走的热为正。摩擦耗散减去热网实际输入扣除外部热后的
 差值即 conversion_error_J，强外热源可能导致相减损失精度。
 合成耦合例外功与储热均约 0.777778 mJ。仍需检查时程加密下的局部温度。

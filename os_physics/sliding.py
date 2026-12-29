@@ -260,7 +260,7 @@ def _moving_balance(network, times, loads, history):
     return result
 
 
-def _energy(result, times, network):
+def _energy(result, times, network, scheduled):
     """Close the external energy balance without counting friction heat twice."""
     from math import fsum
 
@@ -270,7 +270,7 @@ def _energy(result, times, network):
     for dt, step, thermal in zip(np.diff(times), result["history"], result["thermal"]["intervals"]):
         mechanical = step.get("total_stored_J", step["stored_J"])
         work = fsum(step["work_a_J"] + step["work_b_J"] + step.get("normal_work_J", []))
-        external = float(dt)*baseline
+        external = float(dt)*(baseline+fsum(scheduled[len(rows)]))
         deposited = thermal["input_J"]-external
         change = mechanical-previous
         imbalance = fsum((work, external, -change, -thermal["stored_J"],
@@ -331,6 +331,17 @@ def _feedback(base, prescribed, coefficients, tolerance, limit, replay):
                 delta_temperature_K=(np.array(candidate["thermal"]["history_K"])
                                      - base["thermal"]["history_K"]).tolist(),
                 replay=candidate)
+
+
+def _events(t, closure):
+    """Time-ordered transitions into/out of strictly positive compression."""
+    events = []
+    for step, point in np.argwhere(np.diff(closure > 0, axis=0)):
+        start, end = closure[step:step+2, point]
+        time = t[step]+(t[step+1]-t[step])*start/(start-end)
+        events.append(dict(time_s=float(time), point=int(point), interval=int(step),
+                           transition="engage" if end > 0 else "release"))
+    return sorted(events, key=lambda row: row["time_s"])
 
 
 def solve(frame, source, times_s, a_m, b_m, stiffness_N_m, normal_N=None, friction=None, heat_to_a=None, network=None,
@@ -519,20 +530,26 @@ def _solve(frame, source, times_s, a_m, b_m, stiffness_N_m, normal_N=None, frict
             history[-1].update(actual_a_m=actual.tolist(), drive_stored_J=float(drive_energy))
     result = dict(frame=frame, source=source, history=history)
     if closure_m is not None:
+        result["contact_events"] = _events(t, closure)
         result["initial_normal_stored_J"] = float(.5*normal[0] @ (normal[0]/kn))
     if network is not None:
         from .thermal import solve as balance
-        if not isinstance(network, dict) or {"times_s", "extra_power_W", "grid"} & network.keys():
-            raise ValueError("use a nodal network, sliding supplies time and interval loads")
+        if not isinstance(network, dict) or {"times_s", "grid"} & network.keys():
+            raise ValueError("use a nodal network, sliding supplies time")
         loads = [row["heat_a_W"] + row["heat_b_W"] for row in history]
+        thermal_inputs = network.copy()
+        scheduled = np.asarray(thermal_inputs.pop("extra_power_W", np.zeros_like(loads)), float)
+        if scheduled.shape != np.shape(loads) or not np.isfinite(scheduled).all():
+            raise ValueError("network.extra_power_W requires one finite vector per sliding interval")
+        loads = (loads + scheduled).tolist()
         if reversible_heat is not None:
             loads = (loads + reversible_heat/np.diff(t)[:, None]).tolist()
         if contact_W_K is None:
-            result["thermal"] = balance(**network, times_s=(t-t[0]).tolist(), extra_power_W=loads)
+            result["thermal"] = balance(**thermal_inputs, times_s=(t-t[0]).tolist(), extra_power_W=loads)
         else:
-            result["thermal"] = _moving_balance(network, t, loads, history)
+            result["thermal"] = _moving_balance(thermal_inputs, t, loads, history)
         result["thermal"]["origin_s"] = float(t[0])
-        result["energy"] = _energy(result, t, network)
+        result["energy"] = _energy(result, t, network, scheduled)
         if thermal_closure_m_K is not None:
             def replay(adjusted, reversible_heat=None):
                 return _solve(frame, source, times_s, a_m, b_m, stiffness_N_m, friction=friction,
