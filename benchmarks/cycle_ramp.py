@@ -34,7 +34,7 @@ def schedule(c, n, mode):
     return c
 
 
-def exact(mode, modes=2048):
+def exact(mode, modes=2048, fraction=1.):
     """Mixed Dirichlet/insulated 1D eigenfunctions sin((m+1/2) pi x/L)."""
     c = load()
     t = c["thermal"]
@@ -51,7 +51,7 @@ def exact(mode, modes=2048):
         decay = np.exp(-rate*dt)
         kernel = decay if mode == "step" else -np.expm1(-rate*dt)/(rate*dt)
         coeff = coeff*decay-change*uniform*kernel
-    return float(bath[-1]+coeff @ np.sin(wave))
+    return bath[-1]+np.sin(np.multiply.outer(fraction, wave)) @ coeff
 
 
 def discrete(r, mode):

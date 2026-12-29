@@ -390,3 +390,28 @@ nor the actual control profile can be determined from this comparison.
 热容网格作广义特征分解，连续时间解减一维解为空间差，后向欧拉减同网格
 连续时间解为时间差。每段一步均得 7.29150 ppm，连续时间两种输入却相差
 约 17.55 ppm。此比较不能确定真实控温轨迹，也未消除力学空间误差。
+
+### Independent displacement reference / 独立位移参照
+
+Run `OPENBLAS_NUM_THREADS=1 python benchmarks/ritz_cycle.py` after installing.
+For mirror_cycle.json at 150 s, expand displacement in total-degree Legendre
+polynomials on the entire brick. Integrate the 1D thermal series and rotated
+quadratic free strain in the weak load. Remove rigid coefficients, then
+restore the rotation that fixes y on the x edge. Only the y-linear term
+averaged over z enters the reflected path gradient. The other two rotations
+cannot change this component. Degrees 10→12 give 3.28650→3.28648 ppm for
+steps and 22.73965→22.73968 ppm for ramps. These are numerical comparisons,
+without certified error bounds.
+
+At 8×4×4 bricks, replace the ramp temperature by its piecewise linear
+interpolant at exact nodal samples (22.60958 ppm), replace the Ritz basis
+by quadratic tetrahedra (22.60857), then use lumped thermal FE at continuous
+time (22.67841). Signed changes of −0.13010, −0.00101 and +0.06984 ppm
+partially cancel. See cycle_ramp.py for time stepping.
+
+在原合成自由镜面 150 s 末端，用全域勒让德多项式作三维位移近似，
+保留温度级数、主轴旋转、二次自由应变及原角点基准。
+10→12 阶的阶跃与斜坡反射梯度分别为 3.28650→3.28648、22.73965→22.73968 ppm。
+斜坡 8×4×4 网格依次换入解析节点温度的线性插值、二阶四面体位移、
+连续时间集总热解，梯度变化 −0.13010、−0.00101、+0.06984 ppm。
+分项有抵消，阶次差并非严格误差界。时间误差另见 cycle_ramp.py。
