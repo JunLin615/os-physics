@@ -144,3 +144,22 @@ def _branch(residual, mean, cov, mask, k, coverage, observed):
     if not all(np.isfinite(x).all() for x in (score, lower, upper)):
         raise ArithmeticError("nonfinite reset projection")
     return branch
+
+
+def solve(*, training_K, library_K, covariance_K2, holdout, reset_indices,
+          measured_difference_K=None, coverage=.95):
+    """JSON analysis preserving complete joint decisions and unbounded epochs."""
+    result = trajectory_prediction(training_K, library_K, covariance_K2, holdout, reset_indices,
+                                   measured_difference_K=measured_difference_K, coverage=coverage)
+    branches = result.pop("branches")
+    output = {key: value.tolist() for key, value in result.items()}
+    output["branches"] = []
+    for branch in branches:
+        row = {key: value.tolist() if isinstance(value, (np.ndarray, np.generic)) else value
+               for key, value in branch.items()}
+        row["bounded_indices"] = np.flatnonzero(holdout)[branch["anchored"]].tolist()
+        output["branches"].append(row)
+    for key in ("retained", "covered"):
+        if key in result:
+            output[key+"_pairs"] = np.sum([b[key] for b in branches], axis=(0, 2)).tolist()
+    return output
