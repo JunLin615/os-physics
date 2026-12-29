@@ -33,7 +33,7 @@ class BathHistory(unittest.TestCase):
     def test_moving_refinement(self):
         case = json.loads((Path(__file__).parents[1]/"examples/sliding_passive.json").read_text())
         network = case["network"]
-        network.update(fixed_K={str(i):300 for i in range(5)}, convection=[[0,1,[299,300,302]]],
+        network.update(fixed_K={str(i):300 for i in range(5)}, convection=[[0,[1,0,1],[299,300,302]]],
                        radiation=[])
         original = copy.deepcopy(case)
         run = compare(case, 3)
@@ -50,3 +50,32 @@ class BathHistory(unittest.TestCase):
                 solve(dict(self.case, convection=[[0,1,air]]))
         with self.assertRaisesRegex(ValueError, "bath"):
             solve(dict(self.case, times_s=None))
+
+    def test_fan_switch(self):
+        self.case.update(times_s=[0,1,2,3,4], convection=[[0,[0,2,2,4],[300,320,280,300]]],
+                         path_energy=True)
+        for method in ("exponential","sparse_exponential","backward_euler"):
+            run = solve(dict(self.case,integrator=method))
+            if method != "sparse_exponential":
+                self.assertEqual(run["factorizations"], 2 if method == "backward_euler" else 3)
+            t = 300
+            for row, g, air in zip(run["intervals"], [0,2,2,4],[300,320,280,300]):
+                decay = 1/(1+g/2) if method=="backward_euler" else np.exp(-g/2)
+                end = air+(t-air)*decay
+                self.assertAlmostEqual(row["paths"]["convection_J"][0], 2*(t-end))
+                t = end
+            self.assertAlmostEqual(run["temperature_K"][0], t)
+
+    def test_parallel_baths(self):
+        self.case.update(convection=[[0,[0,1],310],[0,[1,0],290]],
+                         radiation=[[0,1,.01,[290,310]]], path_energy=True)
+        run = solve(self.case)
+        for step, row in enumerate(run["intervals"]):
+            paths = row["paths"]
+            self.assertEqual(paths["convection_J"][step], 0)
+            self.assertAlmostEqual(sum(paths["convection_J"]+paths["radiation_J"]), row["environment_J"])
+
+    def test_fan_domain(self):
+        for g in ([1], [1,-1], [1,2,3]):
+            with self.assertRaisesRegex(ValueError, "hA"):
+                solve(dict(self.case,convection=[[0,g,300]]))

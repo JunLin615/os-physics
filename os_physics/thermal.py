@@ -220,24 +220,37 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
     anchors = set(np.flatnonzero(fixed))
     ambient_K = list(temp[fixed])
     histories = []
+    fan_histories = []
+    baths_by_power = {1: [], 4: []}
 
     def bath(i, value, scale, exponent):
         temperature = np.asarray(value, float)
         if not np.isfinite(temperature).all() or np.any(temperature <= 0):
             raise ValueError("positive finite bath temperature required")
-        if temperature.ndim == 0:
+        if temperature.ndim and (times_s is None or temperature.shape != (len(times_s)-1,)):
+            raise ValueError("bath history needs one temperature per interval")
+        if path_energy:
+            baths_by_power[exponent].append((i, scale, temperature))
+        if temperature.ndim == 0 and np.ndim(scale) == 0:
             ambient[i] += scale*float(temperature)**exponent
             ambient_K.append(float(temperature))
-        elif times_s is None or temperature.shape != (len(times_s)-1,):
-            raise ValueError("bath history needs one temperature per interval")
         else:
             histories.append((i, scale*temperature**exponent))
         anchors.add(i)
 
     for i, ha, air in convection:
-        if not np.isfinite(ha) or ha <= 0:
-            raise ValueError("convection requires positive hA")
-        h[node(i)] += ha
+        ha = np.asarray(ha, float)
+        if not np.isfinite(ha).all() or np.any(ha < 0):
+            raise ValueError("convection requires finite nonnegative hA")
+        if ha.ndim:
+            if times_s is None or ha.shape != (len(times_s)-1,):
+                raise ValueError("convection needs one hA per interval")
+            fan_histories.append((node(i), ha))
+        else:
+            ha = float(ha)
+            if times_s is None and not ha:
+                raise ValueError("steady convection requires positive hA")
+            h[node(i)] += ha
         bath(i, air, ha, 1)
     for i, eps, area, sky in radiation:
         if not np.isfinite([eps, area]).all() or not 0 < eps <= 1 or area <= 0:
@@ -365,7 +378,17 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
     peak = 0.
     baseline = power
     constant_ambient = ambient.copy()
+    constant_h = h.copy()
     for index, dt in enumerate(steps):
+        rebuild = index == 0
+        if fan_histories:
+            updated = constant_h.copy()
+            for i, values in fan_histories:
+                updated[i] += values[index]
+            if not np.array_equal(updated, h):
+                h[:] = updated
+                lu = None
+                rebuild = True
         if histories:
             ambient[:] = constant_ambient
             for i, incoming in histories:
@@ -380,17 +403,17 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
             residual, loss = evaluate(previous, previous, 0.)
             average = previous.copy()
             if free.any():
-                if index == 0:
+                if rebuild:
                     entries = np.concatenate((h, a, -a, b, -b))
                     G = coo_matrix((entries, (rows,cols)), shape=(n,n)).tocsr()[free][:,free]
                 if integrator == "sparse_exponential":
-                    if index == 0:
+                    if rebuild:
                         generator = -diags(1 / cap[free]) @ G
                     end, mean = _increments(generator, -dt * residual[free] / cap[free], dt)
                     temp[free] += end
                     average[free] += mean
                 else:
-                    if index == 0:
+                    if rebuild:
                         scale = 1 / np.sqrt(cap[free])
                         rates, modes = np.linalg.eigh(scale[:,None]*G.toarray()*scale)
                         rates = np.maximum(rates, 0)
@@ -467,7 +490,19 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
                 sunk = np.where(fixed, -dt*ledger, 0.)
                 change = cap*(temp-previous)
                 mismatch = supplied_node-exported-removed-sunk-change
-                energy[-1]["paths"] = dict(nodes=np.column_stack((left,right)).tolist(),
+
+                def sample(value):
+                    return value[index] if np.ndim(value) else float(value)
+
+                def bath_energy(exponent):
+                    t = average if exponential else temp
+                    return [float(dt*sample(scale)*(t[i]**exponent-sample(sky)**exponent))
+                            for i, scale, sky in baths_by_power[exponent]]
+
+                energy[-1]["paths"] = dict(convection_J=bath_energy(1), radiation_J=bath_energy(4),
+                                            convection_nodes=[i for i, *_ in baths_by_power[1]],
+                                            radiation_nodes=[i for i, *_ in baths_by_power[4]],
+                                            nodes=np.column_stack((left,right)).tolist(),
                                             link_J=transferred[:internal].tolist(),
                                             enclosure_J=transferred[internal:].tolist(),
                                             input_J=supplied_node.tolist(), exported_J=exported.tolist(),
