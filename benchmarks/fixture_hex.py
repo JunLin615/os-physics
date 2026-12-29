@@ -263,6 +263,7 @@ class Fixture:
             xy = np.stack(np.meshgrid(np.linspace(.018, .020, 2*p+1),
                                       np.linspace(0., .008, 4*p+1), indexing="ij"), -1)
             pressure = 1e3*np.maximum(-gap_nm-B @ result.x, 0.)
+            extra["penetration_nm"] = -gap_nm-result.x
             extra["contact_samples"] = (B @ xy.reshape(-1, 2),
                                         weights*slope*pressure*(B @ temperature-bath_K))
         if rest.any():
