@@ -117,3 +117,18 @@ An illustrative 0.25 s minimum changes verdict. No continuum guarantee.
 插值、分支和网格偏差。上述合成反转例固定 0.2 平方毫米测区与半秒窗口，每浴采样
 16 段，三网格均值依次为 0.18158、0.28975、0.50000 秒。假设最低要求 0.25 秒，
 网格会改变判断，不能据此推断连续体结果。
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_threshold` to solve
+for a gap yielding 0.25 s average contact on that footprint. Keep all
+gap trials. A missing bracket, incomplete footprint or excessive duration
+residual leaves the crossing unresolved. From 4 to 16 sampling intervals
+per bath, the three crossings in µm move from 5.005985 to 5.006077,
+5.059937 to 5.060482 and 5.271313 to 5.271639. The ODE time integrator
+chooses its own steps. These sample counts change interpolation only.
+The bracket [4.9,5.6] µm gives one crossing per run without proving
+monotonicity, uniqueness or continuum accuracy.
+
+上述命令求平均接触 0.25 秒时的间隙。保留试算值，未夹根、测区覆盖不足或时长
+残差过大均报未解。每浴采样 4→16 段，三网格交点分别为 5.005985→5.006077、
+5.059937→5.060482、5.271313→5.271639 微米。独立积分自选步长，这里只改变
+采样插值。在 4.9 至 5.6 微米间各得一个交点，未证单调、唯一或连续体精度。
