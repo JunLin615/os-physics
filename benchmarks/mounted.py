@@ -7,18 +7,32 @@ import numpy as np
 from os_physics import solve
 
 
-def build(n, pad, watts, increments=1):
+def build(n, pad, watts, increments=1, *, layers=None, extra_x_m=()):
     if increments < 1 or n < 1 or pad not in ("inner", "outer") or watts < 0:
         raise ValueError("positive subdivision and increments, inner/outer pad and nonnegative watts required")
-    mesh = solve(dict(kind="mesh", shape=[4*n, 2*n, n], size_m=[.04,.02,.005], frame="bench"))
+    layers = n if layers is None else layers
+    added = np.asarray(extra_x_m, float)
+    if added.ndim != 1 or not np.all((added > 0) & (added < .04)):
+        raise ValueError("extra x coordinates must lie inside the plate")
+    axis = np.unique(np.r_[np.linspace(0., .04, 4*n+1), added])
+    if np.min(np.diff(axis)) < 1e-12:
+        raise ValueError("nearly coincident x coordinates")
+    mesh = solve(dict(kind="mesh", shape=[len(axis)-1, 2*n, layers], size_m=[.04,.02,.005], frame="bench"))
     x = np.asarray(mesh["nodes_m"])
+    if len(added):
+        x[:, 0] = np.tile(axis, (2*n+1)*(layers+1))
+        mesh["nodes_m"] = x.tolist()
     base = mesh["node_sets"]["x-"]
     start = .01 if pad == "inner" else .03
     faces = [f for f in mesh["faces"]["z-"] if start < x[f, 0].mean() < start+.01]
-    # Equal-area triangles, degree-two rule for linear irradiance times basis.
+    # Area-weighted degree-two rule for linear irradiance times basis.
     rule = np.eye(3)*.5 + 1/6
-    points = (rule @ x[mesh["faces"]["z+"]]).reshape(-1,3)
+    triangles = x[mesh["faces"]["z+"]]
+    points = (rule @ triangles).reshape(-1,3)
     weights = points[:,0]
+    if len(added):
+        a, b, c = triangles.transpose(1,0,2)
+        weights = weights * np.repeat(np.linalg.norm(np.cross(b-a, c-a), axis=1), 3)
     projection = solve(dict(kind="transfer", operation="power", frame="bench", mesh_frame="bench",
                             source="synthetic linear heating", nodes_m=x.tolist(), points_m=points.tolist(),
                             triangles=mesh["faces"]["z+"], power_W=(watts*weights/weights.sum()).tolist(),
