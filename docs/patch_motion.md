@@ -191,3 +191,27 @@ for a 3 Hz pair separated by 2⁻³⁸ Hz against product-identity integration.
 用 70 位十进制精度重算两种总量及差值。协方差矩阵仍用双精度，
 强相消时请直接取总量。不能恢复输入时已舍入的频差或证明带宽足够。
 合成对照用积化和差的逆变换独立积分。
+
+## Simultaneous signed combinations / 多测区同步投影
+
+Add this top-level field to `studies/patch_array.json` for the
+`patch_array` analysis.
+
+```json
+"projections": {"height": {"window_s": [0.5, 1], "weights": {"side": [0,0,1]}}}
+```
+
+Give each contributing sensor its own dimensionless xyz vector in the
+common frame. Over this explicit interval, independent of the individual
+shutters, remove the reference translation and rotation transported to
+each centroid. Sum signed dot products over the merged time grid. Outputs
+include individual contributions in sensor order, their time covariance
+and the total's mean and temporal standard deviation. Linear interpolation
+is exact for the supplied piecewise linear records only. Here common rigid
+motion gives zero within roundoff. Missing space or time coverage leaves
+that combination unresolved.
+
+每项组合可含多个测区，权向量按公共坐标系给出，无量纲且不自动归一。
+显式同步时间窗独立于各自曝光窗。逐质心扣除基准刚体运动后求有符号
+投影之和。按输出测区顺序读取分量及时间协方差。合成刚体例结果在
+舍入误差内为零。仅对分段线性记录积分，时空漏覆保留未解。
