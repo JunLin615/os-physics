@@ -902,3 +902,51 @@ parameter set and the prescribed synthetic rates.
 等概率时，验证段 −5.770 J，联合标准差 0.960 J。全窗 −4.405 J，标准差
 2.842 J。两倍标准差下验证为负、全窗未定。--verify 另以温度方程和规定
 流量独立积分各情形热量。无实测。
+
+### What stopped the cp fit? / 比热表扰动为何触界？
+
+```sh
+python -m benchmarks.tank_shape --emit -0.02 | os-physics --analysis calorimetry - --fields mass_balance/tank/attempts/0/diagnostic
+python -m benchmarks.tank_shape
+python -m benchmarks.tank_shape --floor 1
+```
+
+For unresolved wall fits, diagnostic records optimizer termination,
+active bounds, rank or convergence failures, candidate values in SI and
+the gradient of half the training chi-square in log parameters. The
+candidate carries no fitted covariance or heat ledger. This also applies
+within initial_study. A tilt of −0.02 raises cp at 290 K by 2% and
+lowers it at 330 K by 2%. The Jacobian retains rank four but wall
+capacity reaches its 2 J/K lower bound with a positive gradient
+(+0.00833). The default study retains that failure and omits the mixture.
+
+For sensitivity only, lowering the floor to 1 J/K gives 1.98335 J/K
+and reduces chi-square from 4.56240 to 4.56233. With equal probability
+on opposite tilts and fixed starts, add between-table variance to mean
+joint variance from meters and thermometry. Test and total exports
+are −5.861 ± 0.902 J and −4.336 ± 2.994 J (one standard deviation).
+The table alone contributes 0.415 and 1.485 J respectively. At twice
+the combined deviations only the test sign is resolved. These local
+approximations ignore truncation near bounds and model error.
+
+Reset the synthetic vessel to 310 K for a separate 295/325 K inlet run.
+Keep prescribed rates and fitted parameters, integrate temperature
+directly and compare with nominal truth. For negative and positive tilts
+respectively, probe RMS errors at 13–16 s rise from 0.107/0.091 K
+(300/320 K feeds) to 0.167/0.143 K. Full-run heat errors are +3.357
+and −3.775 J. The wider inlet span exposes model bias despite small
+changes in training cost. No measured validation or new fit uses this run.
+
+壁体未解时 diagnostic 保留终止信息、触界方向、秩或收敛问题、SI 候选值
+和训练卡方一半对对数参数的梯度。初态研究也保留诊断，不给候选解配协方差
+或热账。290 K 比热升 2%、330 K 降 2% 时仍满秩，但壁热容触及 2 J/K
+下限，梯度 +0.00833。默认研究保留失败，不汇总。仅作敏感性比较，改下限
+至 1 J/K 后得到 1.98335 J/K，卡方从 4.56240 微降至 4.56233。
+
+固定初态，反向扰动两例等权，表形标准差分别为 0.415、1.485 J。将表间
+方差与流量及测温联合方差均值相加，留出 −5.861 ± 0.902 J，全窗
+−4.336 ± 2.994 J（一个标准差）。两倍范围仅留出能判负。局部近似未含
+近界截断或模型偏差。另从 310 K 开始独立积分温度方程，保持流量和拟合
+参数，入口由 300/320 改为 295/325 K。两例在 13–16 秒相对标称真值的
+探头均方根误差从 0.107/0.091 增至 0.167/0.143 K，全窗热量误差
++3.357、−3.775 J。扩大温差更容易辨别表形偏差。未用新记录拟合，均为合成。

@@ -166,8 +166,23 @@ def fit_wall(edges,streams,h_in,table,initial_K,fixed,bounds,sigma_K,observation
 
     result = dict(observations=int(valid.sum()),probe_only=spectrum(data["jac"][probe,1]),combined=spectrum(sol.jac),
                   chi_square=float(sol.fun@sol.fun))
-    if not sol.success or sol.active_mask.any() or result["combined"]["rank"]<4:
-        return dict(result,status="unresolved_wall_fit")
+    reasons = []
+    if not sol.success:
+        reasons.append("optimizer_failure")
+    if sol.active_mask.any():
+        reasons.append("active_bounds")
+    if result["combined"]["rank"]<4:
+        reasons.append("rank_deficient")
+    if reasons:
+        # Preserve the candidate for diagnosis, never as an accepted fit.
+        names = ("inventory_kg","capacity_J_K","conductance_W_K","response_s")
+        active = {name:("lower" if side<0 else "upper")
+                  for name,side in zip(names,sol.active_mask) if side}
+        diagnostic = dict(reasons=reasons,active_bounds=active,
+                          candidate=dict(zip(names,np.exp(sol.x).tolist())),
+                          half_chi_square_gradient_log=dict(zip(names,sol.grad.tolist())),
+                          evaluations=int(sol.nfev),termination=sol.message)
+        return dict(result,status="unresolved_wall_fit",diagnostic=diagnostic)
     u,s,v = np.linalg.svd(sol.jac,full_matrices=False)
     factor = v.T/s
     if joint_uncertainty:
