@@ -20,6 +20,11 @@ _DAMPING = {"mass_damping_per_s": "1/s", "stiffness_damping_s": "s"}
 
 
 def _bind(model, key):
+    if model["kind"] == "transmission":
+        if key == "dn_per_K":
+            return model, key, "1/K"
+        if re.fullmatch(r"case/materials/[^/]+/alpha_per_K", key) and _number(read(model, key)):
+            return read(model, key.rsplit("/", 1)[0]), "alpha_per_K", "1/K"
     if model["kind"] == "support_drive":
         if key == "exposure/far_offset_s":
             return model["exposure"], "far_offset_s", "s"
@@ -144,6 +149,14 @@ def _observe(model, result, path):
 
 
 def _unit(kind, path):
+    if kind == "transmission":
+        field = re.sub(r"^snapshots/\d+/", "", path)
+        if re.fullmatch(r"samples/\d+/(entrance_m|exit_m|thermo_optic_m|thickness_path_m|path_change_m)", field):
+            return "m"
+        if re.fullmatch(r"readout/(total|thickness|thermo_optic)/angle_rad/[01]", field):
+            return "rad"
+        if re.fullmatch(r"readout/(total|thickness|thermo_optic)/(piston_m|residual_m/\d+)", field):
+            return "m"
     if kind == "support_drive":
         if re.fullmatch(r"samples/\d+/exposures/\d+/(near|far|difference)_m", path):
             return "m"
@@ -261,9 +274,9 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
         targets = []
         for path, name in bindings.items():
             obj, key, unit = _bind(model, path)
-            # Fractional stiffness slope and expansion share dimensions,
+            # Index, fractional stiffness and expansion slopes share units,
             # but the same fit parameter cannot stand for both.
-            by_unit = unit in _MATERIAL_UNITS and key != "slope_per_K"
+            by_unit = unit in _MATERIAL_UNITS and key not in ("slope_per_K", "dn_per_K")
             role = (unit if by_unit else key, unit)
             if name not in initial or roles.setdefault(name, role) != role:
                 raise ValueError(f"unknown parameter or inconsistent physical role for {name}")

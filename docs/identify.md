@@ -1034,3 +1034,46 @@ xx、yy 子矩阵及偏角。升温 10 K 全约束时，测两法向力和剪力
 10 K 且 x 向 +200 微应变时的三力，恢复对角项 −1、+0.5，交叉项 +0.15
 GPa/K，偏角 +30°。交叉项和偏角的局部标准差分别为 10.26 MPa/K、
 4.304 mrad。指定应变精确，未计夹具及参考材料参数不确定度，未实测。
+
+## Calibrate a transmitting window · 透射窗标定
+
+```sh
+python benchmarks/window_fit.py
+python benchmarks/window_fit.py --emit both | os-physics --analysis identify - --fields estimates,std,holdout/0
+```
+
+For [transmission](transmission.md) bind signed `dn_per_K` and
+`case/materials/name/alpha_per_K` with separate names and positive
+increments under slope_scales. Observe the entrance, exit and signed
+path terms in metres under samples/i, or aperture piston_m, residual_m/i
+and angle_rad/j for total, thickness and thermo_optic under readout.
+Snapshot paths may start with snapshots/i. Optical path components are
+model outputs. Use independent measurements or account for shared noise
+when comparing them.
+
+The synthetic 4 mm pane at index 1.5 warms by 10 K in index 1. Measuring
+80 nm net path identifies only dn/dT + 0.5 α. With a 2000 K/m lateral
+gradient, the quadratic air prediction is still +16 µrad for every
+such pair. Change only the exterior index to 1.25 and the ambiguity
+matters. One admissible fit predicts −3.2 µrad against −19.2 µrad.
+Adding 800 nm independent thickness change recovers (−8,20)×10⁻⁶/K.
+Assume 1 nm path, 4 nm thickness and 0.2 µrad independent errors.
+The immersion prediction then gives −19.2 ± 0.302 µrad including sensor
+noise. In air the linear and quadratic discretizations give −11.664
+and +16 µrad with parameter standard deviations 0.243 and 0.2 µrad.
+The uncertainty excludes mesh bias. Exterior index changes are optical
+only, with identical temperature and loading conditions. No measurements.
+
+透射窗可绑定 dn_per_K 和 case/materials/name/alpha_per_K，用不同参数名，
+在 slope_scales 给正增量。观察各光线的入、出面位移及有符号光程项，或
+孔径的活塞、残余和角度。快照路径可加 snapshots/i 前缀。模型分量若非
+独立测量须处理共同误差。
+
+4 mm 合成窗折射率 1.5，外界折射率 1，升温 10 K。净光程 80 nm 仅约束
+dn/dT + 0.5 α。横向梯度 2000 K/m 时二阶模型在空气中始终给 +16 µrad，
+但外界折射率改为 1.25 后，一组可行参数给 −3.2 µrad，实际解析值
+−19.2 µrad。加入独立测厚 800 nm 后恢复 (−8,20)×10⁻⁶/K。假定光程、
+厚度、角度的独立误差为 1 nm、4 nm、0.2 µrad，留出预报 −19.2 µrad，
+含测量的标准差 0.302 µrad。空气中一、二阶各为 −11.664、+16 µrad，
+参数标准差仅 0.243、0.2 µrad，未含网格偏差。只改变外界光学折射率，
+保持相同热和机械条件，未实测。
