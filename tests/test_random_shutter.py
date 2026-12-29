@@ -65,3 +65,28 @@ class RandomShutter(unittest.TestCase):
                          [80, 85, 90, 95, 100, 106.25, 112.5, 118.75, 125])
         self.assertEqual(data["quadrature"][-1]["linear_covariance_rad2"],
                          data["linear_covariance_rad2"])
+
+    def test_phase_reversal(self):
+        # Equal power spectra can describe opposite responses to the same input.
+        self.spec.update(subdivisions=2, bands_Hz=[[87, 118]])
+        self.spec["inputs"][1]["delay_s"] = .002
+        for row in self.spec["inputs"]:
+            row["reference_transfer"] = [[f, -a, -b, -c, -d] for f, a, b, c, d in row["transfer"]]
+        result = solve(self.case)
+        for key in ("reference", "difference"):
+            scale = 1 if key == "reference" else 4
+            for x, y in [(result, result[key]), (result["bands"][0], result[key]["bands"][0])]:
+                np.testing.assert_allclose(y["linear_covariance_rad2"],
+                                           scale*np.array(x["linear_covariance_rad2"]))
+
+    def test_reference_coverage(self):
+        left, right = self.spec["inputs"]
+        left["reference_transfer"] = left["transfer"]
+        with self.assertRaisesRegex(ValueError, "all inputs"):
+            solve(self.case)
+        right["reference_transfer"] = right["transfer"][:1]
+        with self.assertRaisesRegex(ValueError, "coverage"):
+            solve(self.case)
+        right["reference_transfer"] = right["transfer"]
+        diff = solve(self.case)["difference"]
+        np.testing.assert_array_equal(diff["linear_covariance_rad2"], np.zeros((2, 2)))

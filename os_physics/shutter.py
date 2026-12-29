@@ -137,17 +137,34 @@ def _weights(hz):
 def _random(windows, baseline, *, frequencies_Hz, inputs, real_m2_Hz, imag_m2_Hz,
             subdivisions=1, bands_Hz=None):
     hz, factor, weights = _density(frequencies_Hz, inputs, real_m2_Hz, imag_m2_Hz, subdivisions)
-    coverage, gains = {}, []
+    coverage, gains, reference = {}, [], []
     for channel in inputs:
-        if not isinstance(channel, dict) or set(channel)-{"delay_s"} != {"name", "transfer"}:
-            raise ValueError("each input requires name, transfer and optional delay_s")
+        if set(channel)-{"delay_s", "reference_transfer"} != {"name", "transfer"}:
+            raise ValueError("each input requires name, transfer and optional delay_s, reference_transfer")
         name = channel["name"]
         h, brackets = _sample(channel["transfer"], 5, hz, f"{name} transfer")
         delay = float(_array(channel.get("delay_s", 0.), (), "delay_s"))
-        gains.append(h*np.exp(-2j*np.pi*hz[:, None]*delay))
+        phase = np.exp(-2j*np.pi*hz[:, None]*delay)
+        gains.append(h*phase)
         coverage[name] = dict(transfer_brackets_Hz=brackets, delay_s=delay)
-    response = np.stack(gains, axis=2) @ factor
-    return _covariance(windows, baseline, hz, weights, response, coverage, subdivisions, bands_Hz=bands_Hz)
+        if "reference_transfer" in channel:
+            ref, bounds = _sample(channel["reference_transfer"], 5, hz, f"{name} reference_transfer")
+            coverage[name]["reference_brackets_Hz"] = bounds
+            reference.append(ref*phase)
+    if reference and len(reference) != len(inputs):
+        raise ValueError("provide reference_transfer for all inputs or none")
+
+    def evaluate(transfer):
+        return _covariance(windows, baseline, hz, weights, transfer @ factor,
+                           coverage, subdivisions, bands_Hz=bands_Hz)
+
+    predicted = np.stack(gains, axis=2)
+    result = evaluate(predicted)
+    if reference:
+        ref = np.stack(reference, axis=2)
+        result["reference"] = evaluate(ref)
+        result["difference"] = evaluate(predicted-ref)
+    return result
 
 
 def _band_weights(hz, low, high):

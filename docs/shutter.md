@@ -672,3 +672,43 @@ error_rms_rad 和跨窗协方差 error_covariance_rad2 对应同一随机输入
 46.279 µrad。面积分下保留一阶、四阶模态的误差均方根分别为 0.265、
 0.0285 µrad。该网格上的模态截断误差小，仍未解决相对二阶六面体
 1095.03 Hz 的基频偏差。未实测。
+
+### Shared-drive transfer errors / 同源传递误差
+
+```sh
+python benchmarks/resonance_phase.py
+python benchmarks/resonance_phase.py --emit | os-physics - --fields difference/bands,difference/exposures/0/linear_rms_rad
+```
+
+To compare two predictions or a prediction against measured transfer
+tables, give reference_transfer alongside transfer for **every** input
+in shutter.cross_spectrum. Use the same five columns, coordinate frame,
+sensor definitions and gain units. Sample grids may differ but both must
+cover all requested frequencies. A channel delay applies equally to both.
+The original prediction stays at the top level. reference repeats the
+spectral outputs for the reference tables. difference evaluates the
+complex transfer difference against the same source matrix before
+forming RMS, preserving phase and cross-channel correlation. For example,
+reversing every transfer sign preserves both original RMS values while
+doubling the RMS of the difference compared with either response.
+
+shutter.cross_spectrum 的各输入可同时给 transfer 与 reference_transfer，
+两表五列格式、坐标、测点与增益单位一致，频率网格可不同，均须完整
+覆盖所求频率。输入延迟同时作用于两者。顶层保留原预测，reference
+给参照结果，difference 先做复传递差再用同一输入互谱求均方根，
+保留相位和通道相关性。若全部传递反号，两结果各自均方根相同，
+而差的均方根为其中任何一个的两倍。
+
+The synthetic graded P2/Q2 example uses scikit-fem and includes the
+edge delay in the tables. At 1074–1106 Hz, 3/5/9/17 samples give RMS
+differences of 11.432/9.531/9.348/9.352 µrad. At 17 samples the
+individual RMS readings are 41.684 and 41.795 µrad, yet the maximum
+tap-averaged transfer phase difference reaches 0.274 rad. The 1086–1094 Hz
+interval alone contributes 7.271 µrad RMS difference. Neither solution
+is treated as measured truth.
+
+合成梯度例用 scikit-fem，传递表已含边缘时延。1074–1106 Hz 的
+3、5、9、17 点差值均方根分别为 11.432、9.531、9.348、9.352 µrad。
+17 点时各自读数为 41.684 和 41.795 µrad，但面片平均复传递的最大
+相位差达 0.274 rad，单看 1086–1094 Hz 差值均方根已有 7.271 µrad。
+两者均为数值参照，未实测。
