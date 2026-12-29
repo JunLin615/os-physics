@@ -134,3 +134,22 @@ Optional frequency audits are per record and its own shutter.
 (0,1.5,0) nrad，同窗对照为零。所有平面使用统一未变形坐标系和时钟原点，
 各自给出采样时刻、曝光窗和反向共面测区。漏覆不作相对比较，基准记录
 不含测区曝光窗时不外推同窗值。逐窗频率检查不能恢复未知信号。
+
+## Paired coherent sampling / 双通道相干采样
+
+Run `os-physics --analysis paired_exposure studies/paired_exposure.json`.
+Use scalar displacements projected to the same direction and point first.
+Each channel follows the coherent_exposure input convention except that
+all cosine and sine terms now refer to one common epoch_s (default 0 s).
+Pair equal fractional shutter positions, from 0 to 1, even for unequal
+durations. The mean is the difference of exposure means. The variance
+describes this pairing, not simultaneous motion or repeated measurements.
+Matrices list negated reference terms then sensor terms. Error subtracts
+continuous statistics from interpolated ones.
+
+先将位移投影到同一点同一方向。两组余弦和正弦系数共用 epoch_s 相位原点
+（默认 0 秒）。按各窗相同比例进度配对，矩阵先列取负的基准项，再列测量项。
+均值为两窗均值之差，方差仅对应此配对，不表示同时运动或重复试验的不确定度。
+示例两窗错开一整周期，共同 1 kHz、1 nm 余弦的连续差恒为零。
+基准每周期采一次恒得 1 nm，测量每周期采两次线性插值成三角波，
+虚假差均值 −1 nm、方差 1/3 nm²。仅核查给定频谱。

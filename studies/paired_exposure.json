@@ -1,0 +1,10 @@
+{
+  "reference": {
+    "times_s": [0,0.001,0.002], "window_s": [0,0.002],
+    "frequencies_Hz": [1000], "cosine_m": [1e-9], "sine_m": [0]
+  },
+  "sensor": {
+    "times_s": [0.001,0.0015,0.002,0.0025,0.003], "window_s": [0.001,0.003],
+    "frequencies_Hz": [1000], "cosine_m": [1e-9], "sine_m": [0]
+  }
+}
