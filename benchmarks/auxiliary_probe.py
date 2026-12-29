@@ -7,20 +7,20 @@ from scipy.integrate import solve_ivp
 from os_physics import solve
 
 
-def readings(capacity, contact, lead, auxiliary=.3, link=.12):
-    """10 s heating and 4 s coast. Return primary and auxiliary in K."""
+def readings(capacity, contact, lead, auxiliary=.3, link=.12, coast=4.):
+    """10 s heating and selectable coast. Return primary and auxiliary in K."""
     model = dict(kind="thermal", capacity_J_K=[2., capacity, auxiliary],
                  links=[[0, 1, contact], [0, 2, link]], convection=[[1, lead, 300.]],
-                 initial_K=[300.]*3, power_W=[0.]*3, times_s=[0., 10., 14.],
+                 initial_K=[300.]*3, power_W=[0.]*3, times_s=[0., 10., 10.+coast],
                  extra_power_W=[[2.6, 0., 0.], [0.]*3], integrator="exponential")
     return np.array(solve(model)["history_K"])[1:, 1:]
 
 
-def reference(auxiliary=.3, link=.12):
+def reference(auxiliary=.3, link=.12, coast=4.):
     """Independent temperature ODE, integrating rises above the common bath."""
     state = np.zeros(3)
     rows = []
-    for watts, seconds in ((2.6, 10.), (0., 4.)):
+    for watts, seconds in ((2.6, 10.), (0., coast)):
         def rhs(t, y):
             primary = .2*(y[0]-y[1])
             extra = link*(y[0]-y[2])

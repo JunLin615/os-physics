@@ -1781,3 +1781,21 @@ global uniqueness.
 20 mK，未抽样。在 0.3 J/K 下减去残差均值，生成支与另一支的加权残差
 平方和约为 0 和 2801。只取同步差可消去逐时共偏，另一支仍有 2755。
 热连接趋零时判别力消失。两支固定，未重拟合或证明全局唯一。
+
+Run `python -m benchmarks.probe_profile` to relax the known auxiliary load.
+Fit its capacity (0.001–10 J/K) and contact (0.001–2 W/K) from three log
+starts for each fixed primary branch. With unrestricted shared offsets at
+10 and 14 s the two simultaneous differences exactly determine two local
+parameters. For the synthetic 3 J/K, 0.12 W/K auxiliary, even the wrong
+branch matches with 0.826 J/K and 0.0431 W/K. Its inferred offsets are
+−0.646 and −1.633 K. Check their plausibility separately. At 20 s the
+unfitted auxiliary minus primary difference is overpredicted by 0.163 K.
+A constant common offset leaves a weighted training sum of 4.13 on the
+wrong branch. These are noiseless comparisons without coverage estimates.
+
+上述命令放开第二只探头热容和热导。每支用三组初值重拟合。若 10、14 秒
+各有任意共偏，两次同步差只够局部确定两个参数。生成值为 3 J/K、
+0.12 W/K，另一支以 0.826 J/K、0.0431 W/K 也能零残差拟合，但需要
+−0.646 和 −1.633 K 共偏，须另核合理性。20 秒留出的辅助减主探头示值差
+高估 0.163 K。改为恒定共偏时另一支训练加权平方和为 4.13。未抽样，
+未估覆盖率。
