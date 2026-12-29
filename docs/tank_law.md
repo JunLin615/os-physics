@@ -440,3 +440,26 @@ is a sensitivity check, with no measured oscillator data.
 推迟。扣除 1 毫秒暂停，周期余量至少 1−0.33/0.832−0.001 秒。
 读数 6 前再次暂停，最小最大移时增至 0.796673… 秒。极端周期仅用于
 敏感性分析，无实测钟速数据。
+
+### Least excess period / 最小额外周期
+
+```sh
+python -m benchmarks.tank_cadence
+python -m benchmarks.tank_cadence --skew-s .645
+```
+
+With the preceding two-meter limits, minimize one upper bound on all
+successive start differences minus 1 s and the specified reset pause.
+Keep both shift caps and enumerate the two sign splits. Independent
+meter exclusions are distinguished from joint incompatibility. For
+record 0, skew up to 0.66 s admits 602365.385 ppm, matching the pulse
+bound above. At 0.645 s both meters separately allow a miss, but no
+joint solution exists. Here required_s is the largest absolute shift in
+the returned witness, which need not minimize shift. The fixed 1 s
+windows exclude integration time errors.
+
+沿用上节双表限制，枚举各表移时的符号切分，最小化所有相邻起点间隔扣除
+1 秒与复位暂停后的最大值。保留两表移时上限。记录 0 在时差允许 0.66 秒时
+得到 602365.385 ppm，与上述脉冲下界一致。缩到 0.645 秒时单表均可漏检，
+联合无解。此处 required_s 取返回方案中的最大绝对移时，未再优化移时。
+固定 1 秒积分窗，未计窗宽误差。
