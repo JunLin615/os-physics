@@ -88,3 +88,32 @@ continuum event guarantee.
 交集、各自独有面积和对称差，单位平方米，仅覆盖重叠域，不改变载荷与换热。
 上述合成冷却算例同用独立 P1 与 DOP853 实现，1 秒时 4×4×2 比 2×2×1 多接触
 2.045 平方毫米。粗网格节点 0.59747 秒开离，细网格一秒内未检出。未证明连续体开离。
+
+### Contact duration over a footprint / 有限测区接触时长
+
+```sh
+python -m benchmarks.shoe_window --emit | os-physics - --fields area_history,b/uncovered_m2
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_window
+```
+
+Supply optional `area_history` with increasing `times_s`, a two-endpoint
+`window_s` inside that trace and `signed_pressure_Pa` (time rows, A node columns).
+B defines the fixed observation area. Inspect both coverage reports when
+`require_full=false`. On each common triangle interpolate signed pressure
+linearly in space and time, split time at vertex zeros and integrate the
+positive area adaptively. Divide `active_m2_s` by covered area for mean
+contact duration (null without overlap), or by window length for mean area.
+The quadrature estimate excludes interpolation, branch and mesh error.
+
+Synthetic reversal, x = 20 mm, y = 4.8–5 mm, z = 3.2–4.2 mm, 0.25–0.75 s.
+Sampling the independent P1/DOP853 solution 16 intervals per bath gives
+0.18158, 0.28975 and 0.50000 s on 2×2×1, 4×2×2 and 4×4×2 respectively.
+An illustrative 0.25 s minimum changes verdict. No continuum guarantee.
+
+可选 area_history 给出递增秒数、其内两个时窗端点和 A 侧有符号压强（行对应时间，
+列对应节点）。B 是固定测区，允许部分覆盖时要核查两侧缺失面积。公共三角形上
+按空间与时间线性插值压强，在顶点过零处分段，自适应积分正压面积。面积时间积除以
+覆盖面积得平均接触时长（无覆盖则为空），除以窗长得平均面积。积分误差估计不含
+插值、分支和网格偏差。上述合成反转例固定 0.2 平方毫米测区与半秒窗口，每浴采样
+16 段，三网格均值依次为 0.18158、0.28975、0.50000 秒。假设最低要求 0.25 秒，
+网格会改变判断，不能据此推断连续体结果。

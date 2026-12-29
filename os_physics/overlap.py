@@ -107,7 +107,7 @@ def _active(values, other):
 
 def solve(frame, a, b, traction_Pa=None, flux_W_m2=None, contact=None,
           tolerance_m=1.e-10, coverage_tolerance=1.e-10, require_full=True, samples=False,
-          signed_pressure_Pa=None):
+          signed_pressure_Pa=None, area_history=None):
     """Integrate prescribed A-to-B exchange on the common footprint."""
     if not isinstance(frame, str) or not frame.strip():
         raise ValueError("specify one common xyz frame")
@@ -144,6 +144,13 @@ def solve(frame, a, b, traction_Pa=None, flux_W_m2=None, contact=None,
         pa = _array(signed_pressure_Pa["a"], (len(xa),), "a pressure")
         pb = _array(signed_pressure_Pa["b"], (len(xb),), "b pressure")
         active = np.zeros(3)
+    if area_history is not None:
+        from ._area_time import history, duration
+        if not isinstance(area_history, dict) or set(area_history) != {
+                "times_s", "signed_pressure_Pa", "window_s"}:
+            raise ValueError("area_history requires times_s, signed_pressure_Pa and window_s")
+        times, pressure, window = history(**area_history, size=len(xa))
+        area_time = estimate = 0.
     ca, cb = np.zeros_like(area_a), np.zeros_like(area_b)
     remaining = np.zeros(len(xa))
     np.add.at(remaining, ia, area_a[:, None]/3)
@@ -157,6 +164,11 @@ def solve(frame, a, b, traction_Pa=None, flux_W_m2=None, contact=None,
                 va = _shape(ta[i], inva[i], tri) @ pa[ia[i]]
                 vb = _shape(tb[j], invb[j], tri) @ pb[ib[j]]
                 active += area*_active(va, vb)
+            if area_history is not None:
+                values = pressure[:, ia[i]] @ _shape(ta[i], inva[i], tri).T
+                seconds, error = duration(times, values, window)
+                area_time += area*seconds
+                estimate += area*error
             points = rule @ tri
             na = _shape(ta[i], inva[i], points)
             nb = _shape(tb[j], invb[j], points)
@@ -191,6 +203,12 @@ def solve(frame, a, b, traction_Pa=None, flux_W_m2=None, contact=None,
     report_a.update(loads_N=fa.tolist(), power_W=qa.tolist(), moment_Nm=moment_a.tolist())
     report_b.update(loads_N=fb.tolist(), power_W=qb.tolist(), moment_Nm=moment_b.tolist())
     extra = {}
+    if area_history is not None:
+        covered = float(ca.sum())
+        extra["area_history"] = dict(window_s=window.tolist(), covered_m2=covered,
+            active_m2_s=float(area_time), quadrature_estimate_m2_s=float(estimate),
+            mean_active_m2=float(area_time/(window[1]-window[0])),
+            mean_duration_s=float(area_time/covered) if covered else None)
     if signed_pressure_Pa is not None:
         a_area, b_area, both = map(float, active)
         only_a, only_b = max(0., a_area-both), max(0., b_area-both)
