@@ -562,3 +562,41 @@ exposure.datum_nodes 给 observe 中至少三个互异不共线的全局节点�
 n=1、2 时中点改线平均分别改变 +0.582、+0.495 nrad，跨网格线平均
 从 0.51732 变到 0.63872 µrad。n=2 方差分解如上，基准拟合均方根
 3.50 nm。合成例，空间未收敛，未做光学校准。
+
+### Fixed sensor grid / 固定采样阵列
+
+```sh
+python benchmarks/footprint_reference.py --patch --n 2
+python benchmarks/footprint_reference.py --patch --emit | os-physics - --fields exposures,datum
+```
+
+Install scikit-fem for the comparison. Without --patch use the n=1 line taps
+on every mesh. With --patch use two 30 × 30 mm top arrays centered at
+x=30 and 105 mm, y=15 mm. Use three taps per axis with weights (1,2,1)/4,
+and nine equally weighted root references. These are discrete sensors.
+Keep input band, delays and taps fixed. The Q2 hex reference integrates
+the graded foundation consistently and solves two complex loads. Check
+the P1 tetrahedron result independently using a six-column rigid fit,
+harmonic primitives and the full complex input spectral matrix.
+Transfer and phase differences are maxima over sampled frequencies
+(rows near/far, columns translation/edge). Phase is unreliable near zeros.
+
+| n | P1 RMS µrad | Q2 RMS µrad | Q2 first Hz | P1/Q2 datum RMS nm |
+|---|---|---|---|---|
+| 1 | 0.59758 | 0.82679 | 1095.03 | 3.833 / 3.483 |
+| 2 | 0.70670 | 0.83347 | 1089.67 | 3.863 / 4.071 |
+
+Synthetic patch, 400–600 Hz, 25 Hz spacing. At n=2 rigid variances
+are 0.282 and 0.283 µrad², residual variances 0.144 and 0.295 µrad².
+Both the solid and support discretizations differ. Agreement of the
+rigid terms alone cannot establish accuracy. No measured validation.
+
+对照需 scikit-fem。默认固定 n=1 横线测点，--patch 改为顶面两个
+30 × 30 mm 离散阵列，中心 x=30、105 mm，y=15 mm。每轴三点权重
+(1,2,1)/4，根部九点等权。二阶六面体一致积分梯度弹簧，求解两路
+复载荷。另用六列刚体拟合、谐波原函数和完整互谱矩阵复核一阶
+四面体读数。传递和相位差按频率取最大值，行按近远，列按平动、
+边缘驱动，幅值近零时相位不可靠。表中面片为合成 400–600 Hz，
+间隔 25 Hz。n=2 刚体方差为 0.282 和 0.283 µrad²，残差方差却为
+0.144 和 0.295 µrad²。支承与实体离散均有变化，刚体接近不足以
+说明读数已收敛。没有实测。
