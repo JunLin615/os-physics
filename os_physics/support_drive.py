@@ -163,12 +163,12 @@ def solve(structure, drive_Hz=None, prescribed_real_m=None, prescribed_imag_m=No
         free = np.union1d(free, fixed[elastic])
     if cross_spectrum is not None:
         if (any(x is not None for x in (drive_Hz, prescribed_real_m, prescribed_imag_m,
-                                        transient, periodic, audit_modes)) or delays):
+                                        transient, periodic)) or delays):
             raise ValueError("choose cross_spectrum alone, with per-input delays")
         from ._support_random import integrate_random
         random = integrate_random(K, M, b, bed, free, fixed, ids, **cross_spectrum,
                                   probes=probes if exposure is not None else None,
-                                  exposure=exposure, structure=structure)
+                                  exposure=exposure, structure=structure, audit_modes=audit_modes)
         return dict(frame=structure["frame"], mass_kg=mass, fixed=fixed.tolist(),
                     observe=ids.tolist(), stiffness_s=b, **random)
     if transient is not None:
