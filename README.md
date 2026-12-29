@@ -67,3 +67,5 @@ Run `python benchmarks/gradient.py` after installation to reproduce the
 [Save and replay cases · 保存与复核](docs/reproduce.md) ·
 [Fit thermal conductance · 热导标定](docs/calibrate.md) ·
 [Compare vibration modes · 模态相关性](docs/correlate.md)
+
+[Compare observed and predicted surface shape · 面形比对](docs/quality.md)
