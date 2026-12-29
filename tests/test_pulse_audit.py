@@ -1,3 +1,4 @@
+import importlib.util
 import unittest
 
 import numpy as np
@@ -40,3 +41,16 @@ class PulseAudit(unittest.TestCase):
         for args in [(32, 48), (32, 64, 2.), (32, 64, .5, .001)]:
             with self.assertRaises(ValueError):
                 setup(*args)
+
+    @unittest.skipUnless(importlib.util.find_spec("skfem"), "optional scikit-fem")
+    def test_hex_full_and_reduced_response(self):
+        from benchmarks.pulse_spatial import compare
+        out = compare(1, samples=32, steps=64, modes=12)
+        for row in (out["p2"], out["q2"]):
+            near, far = row["sine_means_m"]
+            self.assertAlmostEqual(np.arctan2(near-far, .075), row["sine_reference_rad"], delta=1.e-18)
+            total = sum(row[k] for k in ("sine_reference_rad", "input_error_rad",
+                        "exposure_error_rad", "integration_error_rad", "reduction_difference_rad"))
+            self.assertAlmostEqual(total, row["reading_rad"], delta=1.e-18)
+            self.assertLess(abs(row["reduction_difference_rad"]), 1.e-12)
+        self.assertAlmostEqual(out["p2_minus_q2_sine_rad"]*1.e9, -10.408, delta=.002)
