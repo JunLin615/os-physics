@@ -353,3 +353,41 @@ resolve the 20 nrad decision. The offset range is synthetic.
 假设偏移 −0.01、0、+0.01 nm，曲线切分 Q2 倾角为 19.9025、20.1405、20.3785 nrad，
 线性温场配二级细分二次四面体为 17.2824、17.5177、17.7530 nrad。增量接近仍
 不能据此判断是否超过 20 nrad。
+
+### Joint fixture contrasts / 夹具联合变化
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.fixture_factorial
+python -m benchmarks.fixture_patch --modulus-GPa 66.5 --bath-K 299.015 --rest-nm 0 -.01 0 --gap-nm 17.21 --layers 2 --depth 2 --emit | os-physics --analysis stop_patch - --fields compression_N
+```
+
+Use all eight combinations of Young's modulus E = 70 ± 3.5 GPa,
+bath 299.02 ± 0.005 K and second pad rest ±0.01 nm along −z. Poisson
+ratio stays 0.25. Vary Young's modulus in both stiffness and thermal
+stress, leaving pad stiffness fixed. These are synthetic alternatives
+to the nominal 300 K modulus. Signs follow E, bath, rest. Each coefficient
+is signed tilt times the corresponding product of signs, averaged
+over all corners (half the difference of group means). Missing corners
+suppress all contrasts. Report raw force, heat and signed readings too.
+
+取杨氏模量 70 ± 3.5 GPa、浴温 299.02 ± 0.005 K 和第二支座沿 −z 偏移
+±0.01 nm 的八种组合。泊松比固定 0.25，改变 300 K 合成模量时同时更新
+体刚度和热应力，支座刚度不变。符号顺序为模量、浴温、偏移。各项系数
+为有符号倾角乘相应符号积的八点平均，即两组均值差的一半。任何一项未解
+都不计算对比系数，保留逐项力、热量速率和有符号读数。
+
+| nrad | Mean / 均值 | E | Bath / 浴温 | Rest / 偏移 | E × bath / 模量与浴温 |
+|---|---:|---:|---:|---:|---:|
+| Q2 | 20.2563 | −2.9148 | 2.9576 | 0.2382 | 0.03418 |
+| P2 | 17.6377 | −2.9795 | 2.9985 | 0.2354 | 0.03344 |
+
+At the all-low corner the opposing main effects nearly cancel.
+Q2 gives 20.006 nrad, P2 gives 17.413 nrad. The two discretizations
+disagree about an illustrative 20 nrad limit at four corners.
+The small interaction terms are numerical comparisons only. Refinement
+of the thermal field and contact integration remains necessary.
+
+三个输入均取下限时，模量与浴温主效应近乎相消。Q2 为 20.006 nrad，
+P2 为 17.413 nrad。八个组合中四个对假设的 20 nrad 门槛判断不一致。
+小交互项仅作数值对照，仍需加密温度场和接触积分。

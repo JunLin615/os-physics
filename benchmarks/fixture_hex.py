@@ -46,7 +46,7 @@ def _responses(matrix, fixed, rhs):
 class Fixture:
     """Condense the linear bulk to shoe nodes for repeated boundary solves."""
 
-    def __init__(self, plane=1, layers=1, order=8, *, alpha_slope_per_K2=0.):
+    def __init__(self, plane=1, layers=1, order=8, *, alpha_slope_per_K2=0., modulus_GPa=70.):
         if any(type(k) is not int or k < 1 for k in (plane, layers, order)) or order < 3:
             raise ValueError("positive mesh counts and Gauss order >= 3 required")
         if not np.isfinite(alpha_slope_per_K2):
@@ -88,8 +88,12 @@ class Fixture:
         self.inflow = (100.*laplace[grid[:, :, -1].ravel()] @ temp).sum(axis=0)
         self.outflow = 2500.*np.asarray(base.sum(axis=0)).ravel() @ temp
 
-        # E=70 GPa and nu=1/4 imply lambda=mu=28 GPa.
-        mu = 28e9
+        # At nu=1/4, lambda=mu=0.4 E. Keep the pads unchanged.
+        if not 0 < modulus_GPa < np.inf:
+            raise ValueError("positive finite modulus required")
+        if modulus_GPa != 70.:
+            self.settings["modulus_GPa"] = modulus_GPa
+        mu = 4e8*modulus_GPa
         blocks = [[mu*(G[i, j]+G[j, i]) for j in axes] for i in axes]
         for i in axes:
             blocks[i][i] += mu*laplace
