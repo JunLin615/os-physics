@@ -1,4 +1,6 @@
 """Frequency diagnostics for a linearly interpolated exposure record."""
+from math import fsum
+
 import numpy as np
 from scipy.special import spherical_jn
 
@@ -103,12 +105,33 @@ def _moments(c, s, cycles, y, fraction):
     sampled = deviation.T @ (fraction[:, None]*deviation)
     sampled += delta.T @ (fraction[:, None]*delta)/12
 
-    def report(means, cov):
-        return dict(mean_m=float(means.sum()), variance_m2=float(cov.sum()),
-                    cross_m2=float(cov.sum()-np.trace(cov)), covariance_m2=cov.tolist())
+    # Opposing equal-cycle terms may differ by much less than sqrt(eps).
+    # Add amplitudes before forming powers, retaining the original matrix.
+    unique, first, groups = np.unique(cycles, return_index=True, return_inverse=True)
+    if len(unique) < len(cycles):
+        def grouped(values):
+            bins = [[] for _ in unique]
+            for i, value in zip(groups, values):
+                bins[i].append(value)
+            return np.array([fsum(items) for items in bins])
+        u, v = grouped(c), grouped(s)
+        sub = np.ix_(first, first)
+        power = fsum((np.outer(u,u)*even[sub]+np.outer(v,v)*odd[sub]).flat)
+    else:
+        power = fsum(exact.flat)
+    # Even unequal frequencies can alias on the sampled grid.
+    total = np.array([fsum(row) for row in y])
+    mid = (total[1:]+total[:-1])/2
+    sampled_power = fraction @ ((mid-fraction @ mid)**2+np.diff(total)**2/12)
 
-    return dict(continuous=report(c*gain, exact), sampled=report(mean, sampled),
-                error=report(mean-c*gain, sampled-exact))
+    def report(level, variance, cov):
+        return dict(mean_m=float(level), variance_m2=float(variance),
+                    cross_m2=float(variance-np.trace(cov)), covariance_m2=cov.tolist())
+
+    level, sampled_level = fsum(c*gain), fraction @ mid
+    return dict(continuous=report(level, power, exact),
+                sampled=report(sampled_level, sampled_power, sampled),
+                error=report(sampled_level-level, sampled_power-power, sampled-exact))
 
 
 def paired(*, reference, sensor, epoch_s=0.):
