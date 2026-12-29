@@ -31,7 +31,7 @@ def boundary(x, patch, count, faces, emissivity, surroundings_K):
     return ids, SIGMA*emissivity*areas[:, None]*_WEIGHTS, env, float(areas.sum())
 
 
-def evaluate(patches, T, index, tangent=False):
+def evaluate(patches, T, index, tangent=False, cavities=()):
     load = np.zeros_like(T)
     flows = []
     jac = None
@@ -45,10 +45,15 @@ def evaluate(patches, T, index, tangent=False):
             blocks = np.einsum("fq,qi,qj->fij", 4*weights*temp**3, _SHAPE, _SHAPE)
             block = _sparse.matrix(ids, blocks, len(T))
             jac = block if jac is None else jac + block
+    for cavity in cavities:
+        extra, _, block = cavity.evaluate(T, tangent)
+        load += extra
+        if tangent:
+            jac = block if jac is None else jac+block
     return load, flows, jac
 
 
-def advance(patches, H, T, free, applied, index, storage=None, law=None, capacity=None, dt=None):
+def advance(patches, H, T, free, applied, index, storage=None, law=None, capacity=None, dt=None, cavities=()):
     """Update free nodes in place. Storage in W/K multiplies the increment."""
     if law:
         law.check(T)
@@ -67,7 +72,7 @@ def advance(patches, H, T, free, applied, index, storage=None, law=None, capacit
         return rhs[free]
 
     for iteration in range(40):
-        load, _, jac = evaluate(patches, T, index, tangent=True)
+        load, _, jac = evaluate(patches, T, index, tangent=True, cavities=cavities)
         rhs = residual(T, load)
         base = linear if jac is None else linear+jac
         if capacity:
@@ -100,10 +105,67 @@ def advance(patches, H, T, free, applied, index, storage=None, law=None, capacit
                     if j == 29:
                         raise
                     continue
-            candidate = evaluate(patches, trial, index)[0]
+            candidate = evaluate(patches, trial, index, cavities=cavities)[0]
             if np.linalg.norm(residual(trial, candidate)) < np.linalg.norm(rhs):
                 T[:] = trial
                 break
         else:
             break
     raise ValueError(f"thermal Newton solve unresolved at interval {index}, check heat scale and time step")
+
+
+class Cavity:
+    """One diffuse radiosity per triangle, P1 temperature and local emission."""
+
+    def __init__(self, x, patch, frame, faces, emissivity, source, power=10, seed=0):
+        from .thermal import _enclosure
+
+        _, self.ids = patch(faces)
+        count = len(faces)
+        eps = np.broadcast_to(np.asarray(emissivity, float), (count,))
+        geometry = dict(frame=frame, vertices_m=x, triangles=faces, patch=list(range(count)),
+                        power=power, seed=seed)
+        pairs, report = _enclosure(nodes=list(range(count)), emissivity=eps,
+                                   source=source, geometry=geometry)
+        self.audit = report["geometry"]
+        self.source = source
+        self.area = np.asarray(self.audit["area_m2"])
+        self.emission = SIGMA*self.area*eps
+        self.exchange = np.zeros((count,count))
+        for i,j,a in pairs:
+            self.exchange[i,j] = self.exchange[j,i] = SIGMA*a
+        self.exchange[np.diag_indices(count)] = -self.exchange.sum(axis=1)
+        # Absorbed incident heat = local emitted heat - net outward exchange.
+        self.incoming = np.diag(self.emission)+self.exchange
+
+    def evaluate(self, T, tangent):
+        ids = self.ids
+        temp = T[ids] @ _SHAPE.T
+        # Remove an arbitrary constant fourth power from both radiation terms.
+        ref = temp[0,0]
+        values = (temp-ref)*(temp+ref)*(temp**2+ref**2)*_WEIGHTS
+        mean = values.sum(axis=1)
+        local = self.emission[:,None]*(values @ _SHAPE)
+        local -= (self.incoming @ mean)[:,None]/3
+        load = np.zeros_like(T)
+        np.add.at(load, ids, local)
+        outward = -self.exchange @ mean
+        if not tangent:
+            return load, outward, None
+        from scipy.sparse import csr_matrix
+        weights = 4*temp**3*_WEIGHTS
+        blocks = np.einsum("f,fq,qi,qj->fij", self.emission, weights, _SHAPE, _SHAPE)
+        jac = _sparse.matrix(ids, blocks, len(T))
+        rows = np.repeat(np.arange(len(ids)),3)
+        index = (rows,ids.ravel())
+        shape = (len(ids),len(T))
+        distribute = csr_matrix((np.full(len(rows),1/3),index),shape=shape)
+        derivative = csr_matrix(((weights @ _SHAPE).ravel(),index),shape=shape)
+        return load, outward, jac-distribute.T @ csr_matrix(self.incoming) @ derivative
+
+    def report(self, T):
+        load, outward, _ = self.evaluate(T,False)
+        nodes = np.unique(self.ids)
+        return dict(source=self.source, geometry=self.audit, outward_W=outward.tolist(),
+                    nodes=nodes.tolist(), nodal_outward_W=load[nodes].tolist(),
+                    balance_W=float(load.sum()))

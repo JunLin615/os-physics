@@ -487,3 +487,40 @@ PY
 1000 增至 1800 W/(m² K)，平均温差 8.94953 K，热端 339.49404 K。
 mean_jump_K 仍按面积加权，与总热导相乘未必等于热流。按相同索引可读
 积分点位置、面积权、面热导、温差和功率。未模拟压力反馈和开离。
+
+### Closed solid cavities / 实体闭腔辐射
+
+```sh
+python benchmarks/cavity.py
+python benchmarks/cavity.py --emit | os-physics - --fields cavities/0/balance_W,cavities/0/geometry/max_correction,temperature_K/71
+```
+
+In assembly, each cavities entry takes source, faces (exterior triangles
+pointing out of solid into the void), emissivity (scalar or per triangle)
+and optional power and seed for [first-hit visibility](thermal.md#geometry-and-visibility--几何与遮挡).
+Share vertex indices along closed edges. No face may also exchange with
+another cavity, a thermal interface or external radiation. Convection is
+independent. Use small opaque diffuse enclosures in the undeformed geometry.
+Every triangle gets a uniform incident flux from the diffuse radiosity
+solve using area means of T⁴. Integrate local emitted flux against P1
+shapes and differentiate both terms in Newton's method. Inspect outward_W
+per triangle, nodal_outward_W at listed nodes and interval cavity_J by
+cavity then triangle. All are internal transfers. Include an external
+thermal reference for steady operation.
+
+The synthetic 50 mm heater inside a black 100 mm cavity at 300 K receives
+1 W. With emissivity 0.6 its nodes span 316.64–316.76 K. The fixed wall
+removes 1 W. Because the insert is convex and walls black, total emission
+is insensitive to where rays hit the wall. The maximum view-factor
+correction remains 0.03182 at 512 rays per triangle. Vary sampling and
+refine triangles before using local wall loads. Dense exchange and
+quadratic tracing cost limit scale.
+
+assembly 的 cavities 逐项指定 source、指向空腔的实体外表面三角形 faces、
+统一或逐面 emissivity，可选采样指数 power 和种子 seed。闭边共用顶点编号，
+不与热界面、其他腔或外辐射重复。按面平均 T⁴ 求漫灰辐射度，入射热流在每个
+三角形内均匀，局部发射仍按线性温度场积分。仅支持小型固定几何。
+逐面、逐节点及各步 cavity_J 均为内交换，稳态另需热基准。合成例 50 mm
+加热体受 1 W，100 mm 黑腔恒温 300 K，体节点 316.64–316.76 K。因凸体只见
+等温黑壁，总热量无法检验壁上分布。每面 512 条射线的最大角系数修正仍达
+0.03182，局部热量需另做采样和空间加密。
