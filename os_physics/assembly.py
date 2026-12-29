@@ -139,9 +139,15 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
         raise ValueError("need positive reference_K and conductivity per material")
     if "delta_K" in structure:
         raise ValueError("assembly derives delta_K from absorbed power")
-    operation = "footprints" if "cell_edges_m" in absorption else "power"
-    projection = transfer.solve(operation=operation, **absorption, mesh_frame=structure["frame"],
-                                nodes_m=x, triangles=triangles, tolerance_m=tolerance_m)
+    if "calculation" in absorption:
+        from . import voxel
+        if triangles or set(absorption) != {"calculation"}:
+            raise ValueError("volume absorption takes calculation alone and empty triangles")
+        projection = voxel.solve(absorption["calculation"], structure["frame"], x, cells)
+    else:
+        operation = "footprints" if "cell_edges_m" in absorption else "power"
+        projection = transfer.solve(operation=operation, **absorption, mesh_frame=structure["frame"],
+                                    nodes_m=x, triangles=triangles, tolerance_m=tolerance_m)
     if projection["uncovered_indices"]:
         raise ValueError(f"uncovered power samples {projection['uncovered_indices']}, check transfer")
     for face in triangles:

@@ -84,3 +84,5 @@ Run `python benchmarks/gradient.py` after installation to reproduce the
 
 [Two detector footprints · 双感光面](docs/pad_planes.md) ·
 [Independent shutters · 独立曝光](docs/shutter.md)
+
+[Volumetric absorption · 保留深度的体热源](docs/photonics.md#volume-absorption--体吸收)

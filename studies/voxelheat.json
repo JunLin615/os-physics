@@ -1,0 +1,5 @@
+{"task":"voxelheat","source":"synthetic","irradiance_W_m2":1e6,
+ "device":{"wavelength_nm":532,"pitch_nm":20,"cells":[
+   {"ijk":[0,0,0],"n":[1.5,0.02]},
+   {"ijk":[0,0,1],"n":[1.4,0.01]}]},
+ "origin_m":[0,0,0],"axes_bench":[[1,0,0],[0,1,0],[0,0,1]]}
