@@ -69,3 +69,32 @@ the integral of gain divided by its peak, in m².
 每个交叠三角形采用七点三次精确积分。有效面积为灵敏度积分除以峰值。
 上例局部 x 方向线性增益使形心距折线从 1/3 m 增至 1/2 m，
 全窗相对 z 位移均值从 1 nm 增至 1.5 nm。
+
+## Coherent tones / 相干多频曝光
+
+    os-physics --analysis coherent_exposure studies/coherent_exposure.json
+
+Specify signed cosine and sine amplitudes (m) for each frequency in Hz
+with zero phase at the first sample. The example combines 1 and 3 kHz
+cosines with opposite coefficients at a 4 kHz sample rate over 1 ms.
+The continuous variance is 1 nm². Linear interpolation gives zero
+because the two sampled sequences cancel. Summing only their diagonal
+variances would predict 2/3 nm². Reversing the second coefficient gives
+4/3 nm² sampled variance, with the same continuous value.
+
+The continuous reference integrates sum and difference frequencies.
+The sampled calculation integrates the interpolated segments including
+partial ones. Each matrix entry is a covariance over the window, in m².
+The total variance sums the entire matrix. cross_m2 includes both
+off-diagonal halves. Error is sampled minus continuous. Near cancellation
+or very short windows, small signed roundoff remains possible. Use a
+short list of prescribed, phase-locked tones. Matrix storage is quadratic
+in tone count. This does not identify unknown spectra from observations.
+
+按首个采样时刻定义各频率的正余弦有符号系数，单位 m。合成例在 1 ms 内以
+4 kHz 采样，1 和 3 kHz 余弦系数相反。连续方差 1 nm²，样本逐点相消，
+插值方差为零，只加对角项会得到 2/3 nm²。反转第二项系数后，连续方差不变，
+采样方差变成 4/3 nm²。连续参照积分和频、差频，采样侧分段积分并裁剪首尾。
+协方差矩阵全部元素之和为方差，cross_m2 含上下两半非对角项，误差为采样减连续。
+近相消或极短曝光可能出现有符号舍入误差。存储量按频率数平方增长，
+限少量已知相干分量，不从观测反演未知谱。
