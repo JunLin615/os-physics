@@ -9,7 +9,15 @@ from tempfile import TemporaryDirectory
 
 
 ROOT = Path(__file__).resolve().parents[1]
+TANK = "mass_balance/tank/attempts/0/ledger/total/"
 CASES = {
+    "fixture_patch": (["--emit", "--uniform", "--gap-nm", "17.21", "--bath-K", "298.98"],
+                      "stop_bath", {"compression_N": "N", "heat_W": "W"}),
+    "probe_window": (["--emit"], None,
+                     {f"fields/thermometers/{name}/readout/windows/0/mean_K": "K"
+                      for name in ("ideal", "fast", "slow")}),
+    "tank_bath": (["--leak", ".01"], "calorimetry",
+                  {TANK+key: "J" for key in ("exported_J", "bath_loss_J", "joint/std_J/2")}),
     "stop_crossing": ([],None,{"fields/stop_crossings/readout/crossings/0/bracket_s/0":"s",
                                "fields/stop_crossings/readout/crossings/1/bracket_s/1":"s"}),
     "stop_fit": (["--start-um","3","--retry-um","1.1"],"identify",

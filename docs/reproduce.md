@@ -309,3 +309,24 @@ inadequate sampling still require physical checks.
 PYTHONPATH 后分别运行安装版命令行、工程记录与回放。完整字段应与工程
 记录一致，回放核对指定标量。零绝对容差仅用于同环境复算。保留记录中的
 版本与环境信息，另行检查多解、网格及采样误差。
+
+### Reading three decisions / 复核三个判断
+
+```sh
+python benchmarks/replay_instruments.py --case fixture_patch --case probe_window --case tank_bath
+```
+
+| Record / 记录 | Compare / 比较 |
+|---|---|
+| fixture_patch | 17.21 nm, 298.98 K, uniform / 均匀换热。23.0106 mN > 23 mN |
+| probe_window | 9.5–10 s, slow < 310 K < fast / 慢探头漏报 |
+| tank_bath | 0.01 W/K, export + 2σ = −5.269 + 2 × 1.292 < 0 J / 净输运为负 |
+
+The fixture record preserves one counterexample. Repeat the full mesh
+and bath scan before selecting a clearance. The probe record compares
+three indicators of the same computed field. The tank record uses a
+known bath. See the linked studies in the README for the omitted-loss
+comparison and sensitivity to fit bounds.
+
+夹具记录只复现一个反例，选型前需重跑网格与热浴扫描。三支探头共用同一
+计算温场。量热回放假设热浴已知，忽略漏热的对照及拟合边界敏感性见首页链接。

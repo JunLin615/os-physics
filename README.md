@@ -157,7 +157,7 @@ For measurement comparisons / 可用观测对照
 
 After installing the current checkout, run
 `python benchmarks/replay_instruments.py --save ../instrument-records`
-to create six [replayable projects](docs/reproduce.md#instrument-records--仪器复算记录).
+to create nine [replayable projects](docs/reproduce.md#instrument-records--仪器复算记录).
 Use a new directory. The examples use synthetic inputs and public curves.
 
 | Question / 问题 | Reproduce / 复算 |
@@ -168,6 +168,9 @@ Use a new directory. The examples use synthetic inputs and public curves.
 | Is the calibrated force reliable? / 标定后的力读数可靠吗？ | [Material range](docs/material_table.md) · `python benchmarks/curve_check.py` |
 | Could delayed flow readings change the heat balance? / 流量时延会影响热账吗？ | [Flow records](docs/calorimetry.md) · `python -m benchmarks.flow_delay` |
 | Which layout tolerates trigger error? / 哪种布置能承受触发误差？ | [Exposure timing](docs/correlate.md) · `python benchmarks/shared_trigger.py` |
+| Could a smaller gap overload the fixture? / 间隙减小会让夹具过载吗？ | [Cold bath](docs/fixture_choice.md) · `python benchmarks/replay_instruments.py --case fixture_patch` |
+| Could a slow thermometer miss the alarm? / 慢探头会漏报吗？ | [Temperature windows](docs/assembly.md#thermometer-readout--温度计示值) · `python benchmarks/replay_instruments.py --case probe_window` |
+| Does heat escaping through the wall matter? / 壁面漏热会影响判断吗？ | [Wall heat loss](docs/calorimetry.md) · `python benchmarks/replay_instruments.py --case tank_bath` |
 
-安装后用上述脚本将六组输入、完整场、读数与版本信息写进新目录。逐例回放见
+安装后用上述脚本将九组输入、完整场、读数与版本信息写进新目录。逐例回放见
 [仪器复算记录](docs/reproduce.md#instrument-records--仪器复算记录)。输入采用合成数据及公开曲线。
