@@ -243,3 +243,29 @@ total 直接包围 A−E。先合并带符号历程与解析模态，再套用�
 16 步时 ±0.83 微应变内外均有见证。32 步联合范围向外取整为 −0.335 至
 +0.823 微应变，分项相加上界约 +0.849。去掉轴向模态后为 −5.815 至 −3.803。
 绝对误差门槛用于全部允许的时钟，未计网格、传感模型及浮点误差。
+
+### Reversing acceleration and viscous damping / 加速度反向与黏性阻尼
+
+```sh
+python -m benchmarks.base_joint --steps 16 32 64 --slope-m-s3 -20 --mass-per-s 4 --stiffness-s .001
+```
+
+All three base acceleration components start at 1 m/s² and ramp to
+−1 m/s² in 0.1 s. For each underdamped mode the viscous coefficient
+per modal mass is 4 + 0.001 ω² in s⁻¹. Sum an affine particular
+solution and a decaying complex exponential initialized from rest.
+The amplitude modulus times squared pole modulus bounds acceleration.
+The causal unit-gain filter preserves that bound since initial displacement
+and velocity vanish. Verify with an augmented matrix exponential that
+advances displacement, velocity, readout and input together.
+
+三方向基座加速度在 0.1 秒内从 1 线性降到 −1 m/s²。欠阻尼模态单位
+质量阻尼系数为 4 + 0.001 ω²，单位 s⁻¹。仿射特解加衰减复指数满足静止
+初值，用复振幅模乘极点模平方界定加速度。因初位移、速度为零，单位
+增益一阶滤波保持该界。独立增广矩阵指数同时推进运动、读数与输入。
+标称差值 13.586231 微应变，32 步联合误差约 −0.168 至 +0.651 微应变。
+限合成四面体与上述采样模型，未计空间、舍入误差及临界阻尼附近的消减。
+
+Nominal difference is 13.586231 microstrain, with 32-step joint error
+between −0.168 and +0.651 microstrain. Synthetic tetrahedron only.
+No spatial error, rounding or near-critical cancellation allowance.
