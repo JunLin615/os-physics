@@ -19,7 +19,7 @@ def _differentiate(projection, fit, residual, dx, dy):
 
 def evaluate(request, t, reference, modulus, length):
     if (modulus is None or not isinstance(request, dict)
-            or set(request) != {"mount_K", "final_K", "area_m2", "sources"}):
+            or set(request) - {"force_gain"} != {"mount_K", "final_K", "area_m2", "sources"}):
         raise ValueError("restraint requires mechanical table, mount_K, final_K, area_m2 and sources")
     area = request["area_m2"]
     if not isinstance(area, list) or not area:
@@ -75,6 +75,19 @@ def evaluate(request, t, reference, modulus, length):
     force = -a*e*strain
     if not np.isfinite(covariance).all() or not np.isfinite(force).all():
         raise ValueError("nonfinite reaction or covariance, check scales")
-    return dict(free_strain=strain.tolist(), reaction_N=force.tolist(),
-                shared_N={name: values.tolist() for name, values in effects.items()},
-                covariance_N2=covariance.tolist(), std_N=np.sqrt(covariance.diagonal()).tolist())
+    result = dict(free_strain=strain.tolist(), reaction_N=force.tolist(),
+                  shared_N={name: values.tolist() for name, values in effects.items()},
+                  covariance_N2=covariance.tolist(), std_N=np.sqrt(covariance.diagonal()).tolist())
+    if "force_gain" in request:
+        gain = request["force_gain"]
+        if type(gain) not in (float, int) or not 0 < gain < np.inf:
+            raise ValueError("force_gain must be finite and positive")
+        indicated = gain*force
+        observed = gain*loadings
+        indicated_cov = observed @ observed.T
+        if not np.isfinite(indicated).all() or not np.isfinite(indicated_cov).all():
+            raise ValueError("nonfinite indicated force or covariance, check gain")
+        result.update(indicated_N=indicated.tolist(),
+                      indicated_shared_N={name: col.tolist() for name, col in zip(effects, observed.T)},
+                      indicated_covariance_N2=indicated_cov.tolist())
+    return result

@@ -197,3 +197,17 @@ cross covariance. For inverse fits see [coupon replay](identify.md#replay-a-coup
 扰动后仍应严格升温且覆盖工作区间。表格、安装、终温同偏 0.2 K 时
 一阶影响抵消，仅偏移表格得 +4.087、−4.148 N，仅移动 95 K 一行得
 −4.286、−1.612 N。作为独立合成误差源并入上节后互协方差 −46.056 N²。
+
+### Force readout · 测力示值
+
+Optional positive scalar `restraint.force_gain` multiplies the reaction of
+every coupon to give indicated_N. The same factor scales shared_N into
+indicated_shared_N and its square scales covariance_N2 into
+indicated_covariance_N2. These are conditional on a fixed gain.
+[Fit the gain](identify.md#load-cell-gain-and-section--测力增益与截面积)
+with an independent calibration to include its uncertainty.
+
+可选正标量 restraint.force_gain 乘以各试件反力得到 indicated_N。
+带符号扰动乘同一因子，协方差乘其平方，分别得到 indicated_shared_N
+和 indicated_covariance_N2。以上均按给定增益计算，另用独立标定读数
+辨识增益可计入其不确定度。
