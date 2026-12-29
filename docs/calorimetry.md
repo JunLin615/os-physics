@@ -316,3 +316,53 @@ fluid_study 同步替换所有入口的表。合成例出口 310 K，300 和 320
 分别为 1+t、3−t g/s，每克吸热 10.5 J 或放热 11.5 J，两秒逐段合计 −13、
 +9 J。--biased 将流量分别提高 1/10.5、1/11.5 g/s，总差仍为零，但每秒
 各路能量差绝对值之和达 2 J。仅凭抵消现象无法定位仪表故障，无实测。
+
+### Independent discharge and gain fit / 独立出口流量与增益辨识
+
+```sh
+python -m benchmarks.meter_fit | os-physics --analysis calorimetry - --fields mass_balance,predicted_J
+```
+
+For named feeds, supply mass_balance.outlet_rate in the same calibrated
+mass-flow log format as rate. The diagnostic integrates all inlets minus
+the independent discharge on their joint time grid. It reports signed
+interval differences and the largest absolute cumulative excursion
+with its sign and time. A rate difference crossing zero can put this
+peak between samples. Leakage, inventory changes, instrument bias or
+timing error can all break closure. Check these before interpreting
+heat. The independent outlet only checks the constant-inventory
+assumption. Original heat readings still use the sum of inlet rates.
+
+Optional mass_balance.fit uses weighted least squares for constant
+multipliers of the calibrated feed rates in feed_order. The design
+columns are logged feed masses per interval, the target is independent
+discharge mass. Supply source and positive sigma_kg (scalar or per
+interval) for independent discharge errors. Treat inlet logs as exact
+apart from the unknown gains. Reserve zero-based holdout intervals.
+Inspect singular_values, chi_square and holdout_rmse_kg. Insufficient
+rank at relative threshold rank_rtol (default 1e−10) or a nonpositive
+gain gives a status without corrections. Vary the feed proportions for
+identifiability. adjusted_coolant_J uses fitted gains. gain_uncertainty
+propagates their covariance through the branch energy matrix at nominal
+fluid properties. fluid_study separately uses original gains. Neither
+includes temperature noise or correlations from shared discharge samples.
+
+Synthetic 5% high and low meters have zero net two-second imbalance
+but a −50 mg peak at 1 s. Three training intervals recover factors
+1/1.05 and 1/0.95. The fourth interval closes within roundoff. At
+10 mg independent discharge uncertainty per interval the adjusted
+total energy has a 1.23749 J standard deviation from gain fitting alone.
+
+在分支量热中用 mass_balance.outlet_rate 提供独立出口流率记录，格式同
+rate。按联合时间网格积分各入口之和减出口，报告逐段偏差和累计偏差绝对值
+最大时的带符号结果与时刻，包括段内流率差过零点。检查泄漏、存液量变化、
+仪表和时钟后再解释热量。主结果仍按入口合计流量计算。
+
+可给 fit 的来源和独立出口质量标准差 sigma_kg（标量或逐段），按入口各段
+质量加权最小二乘拟合常数乘数。入口除未知增益外视为准确，按 feed_order
+排列。holdout 可指定零基留出段。若秩不足或增益非正，仅报告状态；需改变
+流量比例以辨识。增益协方差按名义比热传播至修正能量，另列的 fluid_study
+仍按原增益计算。未计测温噪声及出口共用样本的相关性。合成 ±5% 流量偏差
+两秒合计抵消，但一秒时累计差为 −50 mg。前三段恢复 1/1.05 和 1/0.95，
+末段留出偏差为舍入量级。逐段独立 10 mg 假设下，增益拟合导致合计能量
+标准差 1.23749 J。无实测。

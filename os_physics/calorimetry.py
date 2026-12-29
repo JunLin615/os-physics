@@ -23,7 +23,7 @@ def _channel(name, spec, variable_cp):
 
 def solve(*, inlet=None, outlet, rate=None, times_s, model=None, stream_index=0, uncertainty=None,
           probe_calibration=None, clock_study=None, fluid=None,
-          aggregate_model=False, fluid_study=None, feeds=None):
+          aggregate_model=False, fluid_study=None, feeds=None, mass_balance=None):
     """Integrate signed net enthalpy export from one or more supply logs."""
     from . import solve as run
 
@@ -61,6 +61,11 @@ def solve(*, inlet=None, outlet, rate=None, times_s, model=None, stream_index=0,
         report = _integrate(edges,channels,fits,uncertainty,table)
     else:
         report = _feeds(edges,feeds,outlet,table)
+    if mass_balance is not None:
+        from ._mass_balance import check
+        if feeds is None:
+            raise ValueError("mass_balance requires named feeds")
+        report["mass_balance"] = check(edges,feeds,report,**mass_balance)
     if clock_study is not None:
         report["clock_study"] = _clocks(edges,channels,fits,uncertainty,table,**clock_study)
     if type(aggregate_model) is not bool or (aggregate_model and model is None):
@@ -173,6 +178,17 @@ def _tables(edges, channels, fluid, model, stream_index, aggregate_model, *, sou
     return summary
 
 
+def _coverage(edges,name,spec,t):
+    if edges[0]<t[0] or edges[-1]>t[-1]:
+        raise ValueError(f"extend {name} coverage over all intervals")
+    first = np.searchsorted(t,edges[0],side="right")-1
+    last = np.searchsorted(t,edges[-1])
+    gap = np.diff(t[first:last+1]).max()
+    if spec.get("max_gap_s") is not None and gap > spec["max_gap_s"]:
+        raise ValueError(f"{name} exceeds max_gap_s")
+    return gap
+
+
 def _integrate(edges, channels, fits, uncertainty, table, clocks=None):
     values = {}
     coverage = {}
@@ -184,13 +200,7 @@ def _integrate(edges, channels, fits, uncertainty, table, clocks=None):
             z = z-fits[name]["bias_K"]
             if np.any(z<=0):
                 raise ValueError("nonpositive temperature after probe calibration")
-        if edges[0]<t[0] or edges[-1]>t[-1]:
-            raise ValueError(f"extend {name} coverage over all intervals")
-        first = np.searchsorted(t,edges[0],side="right")-1
-        last = np.searchsorted(t,edges[-1])
-        gap = np.diff(t[first:last+1]).max()
-        if spec.get("max_gap_s") is not None and gap > spec["max_gap_s"]:
-            raise ValueError(f"{name} exceeds max_gap_s")
+        gap = _coverage(edges,name,spec,t)
         values[name] = (t,z)
         coverage[name] = dict(source=spec["source"],span_s=[float(t[0]),float(t[-1])],
                               samples=len(t),largest_gap_s=float(gap))
