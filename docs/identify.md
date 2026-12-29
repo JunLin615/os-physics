@@ -1727,3 +1727,36 @@ parameter approximation.
 将其贡献与 20 mK 噪声按方差相加再更新预测协方差。浴温标准差超过
 约 0.178 K 后排序翻转，0.5 K 时暖浴方案为 35.40 mK，长冷却方案
 为 27.69 mK。假设常系数、无共偏，参数传播为局部近似。
+
+### Two full-rank solutions / 两组满秩解
+
+```sh
+python -m benchmarks.probe_twins
+python -m benchmarks.probe_twins --emit | os-physics --analysis identify - --fields starts
+```
+
+Let A and C be coupon and probe capacities, G their contact conductance
+and L the probe lead conductance to a constant bath. For both nodes
+starting at bath temperature, the transfer function from coupon power
+to probe temperature rise is
+
+    (G/C)/A divided by [s² + (G/A + G/C + L/C)s + (G/C)L/A].
+
+The transformation (C,G,L) → (AL/G, AL/C, L) swaps G/A and L/C
+and leaves this response unchanged for **any** power history. The
+branches coincide at CG = AL. With A = 2 J/K and L = 0.01 W/K,
+two pulse durations recover (0.4 J/K, 0.2 W/K) and (0.1 J/K, 0.05 W/K)
+from different starts. Both have rank three. The latter underpredicts
+the 4 J/K coupon at 14 s by 0.316 K. The first command reports both
+holdouts separately. The CLI selects by training cost only and roundoff
+can decide a tie. Keep the holdout separate when comparing predictions.
+Include a second coupon in training to break this symmetry and reserve
+a third for validation.
+
+试块与探头热容为 A、C，接触和引线热导为 G、L。两者从恒定浴温起步时，
+上式中 G/A 和 L/C 对换不改变任意功率历程下的探头温升。CG = AL 时两支重合。
+2 J/K 试块取两种脉宽，两个初值分别得到 (0.4 J/K, 0.2 W/K) 和
+(0.1 J/K, 0.05 W/K)，引线均为 0.01 W/K，两处均局部满秩。后一支对
+4 J/K 试块第 14 秒低估 0.316 K。首条命令分别报告两支留出误差。
+命令行只按训练代价选解，舍入即可改变选择。可把第二试块加入训练来
+打破这种对称性，另用第三试块验证。
