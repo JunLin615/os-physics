@@ -11,6 +11,9 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 TANK = "mass_balance/tank/attempts/0/ledger/total/"
 CASES = {
+    "probe_designs": (["--emit"], "identify",
+                      {"estimates/0": "J/K", "estimates/1": "W/K", "estimates/2": "W/K",
+                       "designs/warm bath/forecast_covariance/4/4": "K²"}),
     "fixture_patch": (["--emit", "--uniform", "--gap-nm", "17.21", "--bath-K", "298.98"],
                       "stop_bath", {"compression_N": "N", "heat_W": "W"}),
     "probe_window": (["--emit"], None,
