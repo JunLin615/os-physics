@@ -25,7 +25,7 @@ def _number(value):
     return value
 
 
-def solve(*, source, model, parameters, readings, samples, contact_events=None):
+def solve(*, source, model, parameters, readings, samples, contact_events=None, comparison=None):
     """Evaluate complete, weighted joint samples. Preserve all cross moments."""
     if not isinstance(source, str) or not source.strip():
         raise ValueError("describe the source of probabilities and input values")
@@ -81,6 +81,24 @@ def solve(*, source, model, parameters, readings, samples, contact_events=None):
     output = dict(source=source, columns=columns, samples=rows, probabilities=probabilities.tolist(),
                   mean=(reference+shift).tolist(), std=np.sqrt(covariance.diagonal()).tolist(),
                   covariance=covariance.tolist())
+    if comparison is not None:
+        other = solve(source=source, model=comparison["model"], parameters=parameters,
+                      readings=readings, samples=samples)
+        if set(comparison) != {"model","criteria"} or not comparison["criteria"]:
+            raise ValueError("provide comparison model and nonempty criteria")
+        effects = []
+        other_values = np.asarray(other["samples"])
+        for path, criterion in comparison["criteria"].items():
+            if path not in readings or set(criterion) != {"target", "limit", "tie"}:
+                raise ValueError("select a reading and specify target, limit and tie")
+            target, limit, tie = (_number(criterion[k]) for k in ("target","limit","tie"))
+            if min(limit, tie) < 0:
+                raise ValueError("comparison limit and tie must be nonnegative")
+            j = len(parameters)+list(readings).index(path)
+            metrics = _paired(values[:,j], other_values[:,j], probabilities, target, limit, tie,
+                              readings[path])
+            effects.append(dict(path=path, **metrics))
+        output["comparison"] = dict(samples=other["samples"], effects=effects)
     if events:
         output["contact_events"] = _event_stats.summarize(contact_events, events, probabilities)
     if motion:
@@ -88,3 +106,26 @@ def solve(*, source, model, parameters, readings, samples, contact_events=None):
         output.update(mixture_covariance_rad2=mixed.tolist(),
                       mixture_rms_rad=np.sqrt(mixed.diagonal()).tolist())
     return output
+
+
+def _paired(a, b, weights, target, limit, tie, unit):
+    """Compare outcomes at identical draws, with separate signed and target-based metrics."""
+    delta = b-a
+    da, db = np.abs(a-target), np.abs(b-target)
+    gain = da-db
+    matrix = np.column_stack((a,b,delta,gain))
+    centered = matrix-matrix[0]
+    shift = weights @ centered
+    covariance = ((centered-shift).T*weights) @ (centered-shift)
+    def probability(mask):
+        return float(weights[mask].sum())
+
+    return dict(unit=unit, target=target, limit=limit, tie=tie,
+                difference=delta.tolist(), improvement=gain.tolist(),
+                mean_difference=float(delta[0]+shift[2]), std_difference=float(np.sqrt(covariance[2,2])),
+                mean_improvement=float(gain[0]+shift[3]), std_improvement=float(np.sqrt(covariance[3,3])),
+                covariance_ab=float(covariance[0,1]), better=probability(gain>tie),
+                worse=probability(gain < -tie), tied=probability(abs(gain)<=tie),
+                exceed_a=probability(da>limit), exceed_b=probability(db>limit),
+                newly_exceeds=probability((db>limit) & (da<=limit)),
+                recovered=probability((da>limit) & (db<=limit)))
