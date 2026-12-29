@@ -264,3 +264,60 @@ from physical sample coordinates. No hardware data or stability claim.
 厚度由一层加至两层后，两种定律的异号现象消失，当前网格仍不能
 确定符号差异。测试按采样位置和三角形温度独立积分。仍需核查网格、
 间隙、热浴与平衡分支，未实测或判定稳定性。
+
+## Does the direction survive a bath offset? · 热浴偏移后能否判断方向？
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+for n in 1 2 4; do
+    python benchmarks/fixture_patch.py --layers "$n" --scan-K .02
+done
+python benchmarks/fixture_patch.py --plane 2 --scan-K .02
+python benchmarks/fixture_patch.py --plane 2 --layers 2
+python benchmarks/fixture_patch.py --plane 2 --layers 2 --uniform
+python benchmarks/fixture_patch.py --layers 2 --depth 2
+python benchmarks/fixture_patch.py --layers 2 --depth 2 --uniform
+python benchmarks/fixture_patch.py --plane 2 --slope 0 --emit | os-physics --analysis stop_patch - --fields heat_W
+```
+
+At 17.23 nm clearance shift the common bath of the entire underside
+while holding the top at 300.1 K. Pair uniform / local results at each
+temperature before subtracting. Below, depth is one, plane multiplier
+p = 1, and n counts layers. The last column interpolates the adjacent
+opposite samples relative to 299 K. It estimates sensitivity only.
+The output retains the two temperatures, exact sampled zeros if any,
+and the individual solutions' tilt, compression, coverage and heat.
+
+| n | 298.98 K (nrad) | 299 K (nrad) | 299.02 K (nrad) | Zero offset / 零点偏移 (mK) |
+|---|---|---|---|---|
+| 1 | −13.558 / −10.971 | −1.108 / +1.313 | +11.254 / +13.546 | +1.79 / −2.14 |
+| 2 | −9.251 / −5.953 | +2.946 / +6.046 | +15.083 / +18.017 | −4.83 / −10.08 |
+| 4 | −8.551 / −4.946 | +3.602 / +6.995 | +15.701 / +18.913 | −5.93 / −11.72 |
+
+At 299 K, p = 2 and n = 1 still give opposite signs (−0.392 / +2.066
+nrad). To isolate the in-plane effect at n = 2, first refine only quadrature to depth two on
+p = 1. Tilt increases to +3.162 / +6.285 nrad. Switching to p = 2
+at depth one keeps the same 384 physical shoe samples and weights
+and gives +4.024 / +7.213 nrad. Thus the in-plane change alone adds
++0.862 / +0.928 nrad at fixed sampling. With feedback disabled the
+refined plate recovers T = 300 + 25z K (z in m) and 40 mW on the shoe.
+
+The local tilt exceeds the uniform tilt at all nine paired samples
+in the table. **Direction remains unresolved** for both laws even
+on four layers. Do not infer a robust sign change between laws or
+choose a fixture on that basis. These samples bound neither extrema
+between offsets nor discretization error. A switch between equilibrium
+branches could also invalidate interpolation.
+
+固定间隙 17.23 nm 和顶温 300.1 K，底面两区域热浴同步偏移。表中面内
+倍数 p=1，积分细分一级，n 为厚度层数，依次列出均匀与局部倾角。
+末列在相邻异号样本间线性插值，给出相对 299 K 的估计零点。输出保留
+温区、恰好为零的样本、受压比例、压力、热流和倾角。同一温度配对
+再相减，表中九对局部倾角均较大，但两种定律各自的方向到四层时
+仍无法判定，不能据标称温度下的异号选型。采样无法界定连续区间极值
+或离散误差，平衡分支切换也会使插值失效。
+
+299 K、单层 p=2 仍异号（−0.392 / +2.066 nrad）。两层时，p=1 仅将积分细分增至二级得 +3.162 / +6.285 nrad。
+再改为 p=2、积分一级，保持限位 384 个积分点位置及权重不变，倾角
++4.024 / +7.213 nrad，面内细化增量 +0.862 / +0.928 nrad。关闭反馈后
+加密网格恢复解析温度场 T = 300 + 25z K（z 用米）和限位取热 40 mW。

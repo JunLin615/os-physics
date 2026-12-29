@@ -1,6 +1,7 @@
 """Compare area-matched steady thermal laws for the finite plate fixture."""
 import argparse
 import json
+import math
 
 import numpy as np
 
@@ -12,8 +13,8 @@ else:
     from finite_fixture import case as fixture
 
 
-def case(local=True, gap_nm=17.23, slope=25000., bath_K=299., depth=1, layers=1):
-    plate = fixture(gap_nm=gap_nm,layers=layers)
+def case(local=True, gap_nm=17.23, slope=25000., bath_K=299., depth=1, layers=1, plane=1):
+    plate = fixture(gap_nm=gap_nm,layers=layers,plane=plane)
     info = plate["metadata"]
     body = plate["structure"]
     coords = body["nodes_m"]
@@ -31,7 +32,7 @@ def case(local=True, gap_nm=17.23, slope=25000., bath_K=299., depth=1, layers=1)
             law.update(subdivisions=depth)
         anchors[name] = dict(part="plate",face="z-",window_m=[[x*.001,y*.001,0],[X*.001,Y*.001,0]],stop=law)
     model = dict(kind="parts",frame="bench",source="Synthetic finite fixture, matched background",
-                 parts=dict(plate=dict(shape=[10,2,layers],size_m=[.02,.008,.004],origin_m=[0,0,0],material="metal")),
+                 parts=dict(plate=dict(shape=[10*plane,2*plane,layers],size_m=[.02,.008,.004],origin_m=[0,0,0],material="metal")),
                  materials=dict(metal=body["materials"][0]),bonds=[],anchors=anchors,tolerance_m=1e-10,order=2,
                  thermal=dict(conductivity_W_mK=dict(metal=100.),reference_K=300.,observe="top",
                               absorption=None,fixed_K=dict(top=300.1),
@@ -65,6 +66,37 @@ def summarize(local=True, **kwargs):
                 uniform_at_same_field_W=conductance*(shoe["mean_temperature_K"]-request["bath_K"]))
 
 
+def sample_sign(angles):
+    """Classify only the observed range, including a zero at either end."""
+    low, high = min(angles), max(angles)
+    return dict(range_rad=[low, high],
+                sign="positive" if low > 0 else "negative" if high < 0 else "unresolved")
+
+
+def scan(error_K, bath_K=299., **settings):
+    """Repeat paired solves with a common offset on both cooling regions."""
+    temperatures = [bath_K-error_K, bath_K, bath_K+error_K]
+    if not 0 < temperatures[0] < bath_K < temperatures[-1] < math.inf:
+        raise ValueError("need three distinct positive finite bath temperatures")
+    samples = []
+    for temperature in temperatures:
+        uniform = summarize(False, bath_K=temperature, **settings)
+        local = summarize(True, bath_K=temperature, **settings)
+        samples.append(dict(bath_K=temperature, uniform=uniform, local=local,
+                            delta_rad=local["tilt_rad"]-uniform["tilt_rad"]))
+    summary = {}
+    for name in ("uniform", "local"):
+        values = [row[name]["tilt_rad"] for row in samples]
+        crossings = []
+        for a,b,x,y in zip(temperatures, temperatures[1:], values, values[1:]):
+            if x < 0 < y or y < 0 < x:
+                crossings.append(dict(interval_K=[a,b], linear_zero_K=a-x*(b-a)/(y-x)))
+        summary[name] = dict(**sample_sign(values), sign_changes=crossings,
+                             zero_samples_K=[k for k,v in zip(temperatures,values) if v == 0])
+    summary["local_minus_uniform"] = sample_sign([row["delta_rad"] for row in samples])
+    return dict(settings=settings, samples=samples, sampled=summary)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--uniform", action="store_true")
@@ -73,8 +105,17 @@ if __name__ == "__main__":
     parser.add_argument("--slope", type=float, default=25000.)
     parser.add_argument("--depth", type=int, default=1)
     parser.add_argument("--layers", type=int, default=1)
+    parser.add_argument("--plane", type=int, default=1)
     parser.add_argument("--emit", action="store_true")
+    parser.add_argument("--scan-K", type=float, help="paired bath scan at nominal and ± this offset")
     args = vars(parser.parse_args())
+    error = args.pop("scan_K")
     emit = args.pop("emit")
-    args["local"] = not args.pop("uniform")
-    print(json.dumps(case(**args) if emit else summarize(**args),allow_nan=False))
+    uniform = args.pop("uniform")
+    if error is not None:
+        if emit or uniform:
+            parser.error("--scan-K solves both laws without --emit or --uniform")
+        result = scan(error, **args)
+    else:
+        result = (case if emit else summarize)(local=not uniform, **args)
+    print(json.dumps(result, allow_nan=False))
