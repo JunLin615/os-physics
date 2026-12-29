@@ -905,3 +905,38 @@ cσ dT + T αₓ dσₓₓ。按单元平均温度和拉正应力的分段直线
 冷却时应力变化为 −E αₓ dT。横向两格、二级细分、四步时热浴取走
 2.32217 J，维持原路径还需供热 16.43 mJ，横向四格时为 14.75 mJ。
 此项只作路径诊断。预测温度变化需重新耦合求解，不将弹簧功作热源。
+
+### Re-solve with stress heat / 耦合可逆热复求
+
+```sh
+python -m benchmarks.reciprocal_shoe
+python -m benchmarks.reciprocal_shoe --emit | os-physics - --fields fields/intervals/0/stop_feedback/reversible_J
+```
+
+For transient local pressure feedback only, set
+`stop_feedback.reversible_tolerance_W` to a positive absolute tolerance
+to enable the preceding term. Omit to keep the original conduction model.
+Use P1, constant elasticity and expansion, and constant-stress volumetric
+heat capacity. Each iteration computes V Tmid α:Δσ/dt from centroid
+temperatures and stresses, sharing it equally among four vertices.
+The engineering shear expansion includes the factor two. Check positive
+constant-strain capacity cσ − T α:D:α at the vertices. The iteration must
+meet the pressure tolerance and the sum of absolute nodal power mismatches
+(`heat_trace_W`). A failed step raises an error. Convergence does not
+establish uniqueness. In each interval, input equals stored plus sink plus
+`stop_feedback.reversible_J` up to imbalance. This is a heat equation
+budget, excluding a separate accounting of mechanical work and free energy.
+
+仅局部压强瞬态反馈支持上述开关，省略则沿用原导热方程。要求一阶位移、
+常弹性与膨胀系数、恒应力体积热容。逐单元按形心温度中点值与应力增量
+计算 V Tmid α:Δσ/dt，四节点均分。检查顶点恒应变热容为正。除压强容差外，
+节点功率失配绝对值之和也须满足给定瓦数，未收敛报错，收敛未证唯一。
+每段输入减储热、流出及 reversible_J 即余差。此热账未包含完整机械功和
+自由能核算。
+
+In the synthetic two-row (two y cells), four-step case, including this
+term changes bath heat by −3.230 mJ, final compression by −0.09474 N and
+nodal temperature by at most 13.66 mK. Doubling y resolution changes
+the peak difference to 10.73 mK. Compare with spatial and time errors above.
+合成横向两格四步，反馈后取热减少 3.230 mJ，末态压紧力减少 0.09474 N，
+节点温差最大 13.66 mK，横向四格时为 10.73 mK。须与上文时空误差对照。

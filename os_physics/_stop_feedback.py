@@ -83,7 +83,7 @@ class LocalFeedback:
     """Resolve pressure at the same quadrature points as the mechanical stop."""
     def __init__(self,structure,reference_K,x,patch,count,*,source,stop,bath_K,
                  background_W_m2K,slope_W_m2K_Pa,initial_Pa=0.,relaxation=.5,
-                 tolerance_Pa=.01,max_iterations=80):
+                 tolerance_Pa=.01,max_iterations=80,reversible_tolerance_W=None):
         from .assembly import _bath
         from ._stops import _integration
         from scipy.sparse import coo_matrix
@@ -115,6 +115,44 @@ class LocalFeedback:
         self.pressure = np.full(len(ids),initial_Pa,dtype=float)
         self.relaxation = relaxation
         self.normal = None
+        self.heat_tol = reversible_tolerance_W
+        if self.heat_tol is not None:
+            if (type(self.heat_tol) not in (float, int) or not 0 < self.heat_tol < np.inf
+                    or structure.get("order", 1) != 1):
+                raise ValueError("reversible_tolerance_W requires positive tolerance and P1 mechanics")
+            self.cells = np.asarray(structure["tetrahedra"])
+            expansions, scales = [], []
+            for mat in structure["materials"]:
+                if "alpha_law" in mat or "stiffness_law" in mat:
+                    raise ValueError("reversible heat requires constant expansion and elasticity")
+                alpha, _ = solid._expansion(dict(mat))
+                D = solid._constitutive(mat.get("E_Pa"), mat.get("nu"), mat.get("elasticity"))
+                expansions.append(alpha)
+                scales.append(alpha @ D @ alpha)
+            self.alpha = np.asarray(expansions)[structure["material_ids"]]
+            self.scales = np.asarray(scales)
+
+    def initialize_heat(self, initial, capacity):
+        self.capacity = np.asarray(capacity)
+        self.check_capacity(initial)
+        state = solid.solve(**self.structure, delta_K=initial-self.reference)
+        self.previous_stress = np.asarray(state["stress_Pa"])
+        self.previous_temperature = initial.copy()
+        self.volume = np.asarray(state["volume_m3"])
+
+    def check_capacity(self, temp):
+        limit = self.scales[self.structure["material_ids"]]*temp[self.cells].max(axis=1)
+        if not np.all(self.capacity[self.structure["material_ids"]] > limit):
+            raise ValueError("nonpositive constant-strain heat capacity")
+
+    def reversible_power(self, state, temp, dt):
+        self.check_capacity(temp)
+        midpoint = .5*(self.previous_temperature+temp)
+        change = np.asarray(state["stress_Pa"])-self.previous_stress
+        # Centroid stress and temperature, consistent with P1 thermal strain.
+        rate = self.volume*np.einsum("ij,ij->i", self.alpha, change)/dt
+        cell = midpoint[self.cells].mean(axis=1)*rate
+        return np.bincount(self.cells.ravel(), np.repeat(cell/4, 4), minlength=len(temp))
 
     def advance(self,i,T,H,A,free,cap,dt,applied,factor):
         from ._stops import _samples
@@ -124,12 +162,14 @@ class LocalFeedback:
         L = self.L[:,free]
         change = self.L @ (T-bath)
         trace = []
+        power = np.zeros_like(T)
+        heat_trace = []
         for _ in range(self.limit):
             conductance = self.weights*(self.base+self.slope*self.pressure)
             temp = T.copy()
             if free.any():
                 direct = factor(lhs+L.T @ diags(conductance) @ L,"check local stop time step")
-                temp[free] += direct(rhs-L.T @ (conductance*change))
+                temp[free] += direct(rhs-power[free]-L.T @ (conductance*change))
             state = solid.solve(**self.structure,delta_K=temp-self.reference)
             if self.normal is None:
                 self.normal,_,_,_ = _samples([self.stop],self.x,self.structure["tetrahedra"],
@@ -138,7 +178,16 @@ class LocalFeedback:
             actual = self.stop["stiffness_N_m3"]*np.maximum(0.,self.normal@u-self.stop["gap_m"])
             error = float(np.max(abs(actual-self.pressure)))
             trace.append(error)
-            if error<=self.tol:
+            extra = {}
+            if self.heat_tol is not None:
+                target = self.reversible_power(state, temp, dt)
+                heat_trace.append(float(np.linalg.norm(target-power, 1)))
+            if error<=self.tol and (not heat_trace or heat_trace[-1]<=self.heat_tol):
+                if heat_trace:
+                    self.previous_temperature = temp.copy()
+                    self.previous_stress = np.asarray(state["stress_Pa"])
+                    self.power = power
+                    extra = dict(reversible_J=float(dt*power.sum()), heat_trace_W=heat_trace)
                 T[:] = temp
                 delta = self.L @ (T-bath)
                 flux = conductance*delta
@@ -149,6 +198,9 @@ class LocalFeedback:
                     heat_J=float(dt*flux.sum()),conductance_W_K=float(conductance.sum()),
                     pressure_Pa=actual.tolist(),temperature_K=(bath+delta).tolist(),
                     sample_delta_K=delta.tolist(),
-                    sample_conductance_W_K=conductance.tolist(),sample_heat_J=(dt*flux).tolist(),trace_Pa=trace)
+                    sample_conductance_W_K=conductance.tolist(),sample_heat_J=(dt*flux).tolist(),trace_Pa=trace,**extra)
             self.pressure = (1-self.relaxation)*self.pressure+self.relaxation*actual
-        raise RuntimeError(f"local feedback interval {i}: mismatch {error:g} Pa; check step and relaxation")
+            if heat_trace:
+                power += self.relaxation*(target-power)
+        info = f", heat mismatch {heat_trace[-1]:g} W" if heat_trace else ""
+        raise RuntimeError(f"local feedback interval {i}: mismatch {error:g} Pa{info}; check step and relaxation")
