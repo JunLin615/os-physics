@@ -24,7 +24,7 @@ The sink extracts 6 W. All example data are synthetic.
   diffuse gray surfaces facing a large black enclosure at unit view factor.
 * For a transient provide times_s starting at zero, initial_K matching thermostats,
   and capacity_J_K per node (mass times specific heat, positive on free nodes).
-  Loads and boundaries are constant. Each time interval takes one backward Euler
+  Boundary conditions are constant. Each time interval takes one backward Euler
   step. Halve steps and compare the observable to assess first-order time error.
 
 temperature_K and flows describe the final state. link_W is positive i to j,
@@ -47,7 +47,7 @@ Each conductivity, optional generation_W_m3 and transient capacity_J_m3K can
 be scalar or flat per-cell data in index order x + nx × (y + ny × z).
 Cell centers are returned under grid.centers_m in the named right-handed
 Cartesian frame, with origin_m at the minimum corner (default zero).
-Internal links use series half-cell resistances, assuming perfect interfaces.
+Internal links use series half-cell resistances, assuming perfect interfaces by default.
 Specify one boundary per whole face in faces (x-, x+, y-, y+, z-, z+).
 Use temperature_K, inward flux_W_m2, or h_W_m2K with ambient_K. Unspecified
 faces are insulated. Temperature and film boundaries include the half-cell
@@ -71,7 +71,26 @@ links 每行给两端编号与热导 W/K，可追加热导斜率 W/K² 和参考
 grid 内 shape 和 spacing_m 分别指定三向格数和步长。origin_m 为最小角点，
 frame 为右手坐标系名称。单元中心 centers_m 以 x 最快、z 最慢排列。热导率 k_W_mK、
 体热源 generation_W_m3 和体积热容 capacity_J_m3K 可以为常数或按此顺序给出。
-内部界面按两个半单元热阻串联，假定理想接触。faces 内可给 x- 等整面设置
+内部界面按两个半单元热阻串联，默认理想接触。faces 内可给 x- 等整面设置
 恒温、向内热流密度或对流换热，默认绝热。外部散热见 environment_W，
 恒温节点散热见 sink_W，均向外为正。另给的节点功率会与体热源和表面热流相加。
 峰值平衡残差 residual_W 仅反映迭代收敛，应另做网格加密检查。
+
+## Contact and heater pulses · 接触与脉冲加热
+
+Run `os-physics examples/thermal-pulse.json --fields intervals,temperature_K`.
+Optional grid.contacts rows [i, j, R] add area-specific resistance R in m² K/W
+between face neighbors. Enter each pair once. The solver divides R by the
+shared face area and adds it in series with both half-cells. A top-level
+extra_power_W matrix adds one vector of constant nodal watts per interval to
+baseline loads. Include switching times explicitly. The example applies 2 W
+for 3 s then cools for 4 s. Each intervals record contains integrated
+input_J minus environment_J, sink_J and stored_J as imbalance_J. Loss rates
+use the endpoint as in backward Euler. A closed energy budget can coexist
+with large time discretization error.
+
+grid.contacts 每行给相邻单元编号与面接触热阻 m² K/W，每对填一次。求解时除以
+共用面积再串联两个半单元热阻。顶层 extra_power_W 在基础热源上叠加逐时段恒定
+的节点功率，每个时段一行，时间点应包含开关时刻。示例先加热 2 W 共 3 秒，再
+自然冷却 4 秒。intervals 每段给出输入、环境散热、恒温节点散热、储能变化和收支
+差额，单位 J。按后向欧拉取时段末散热率，能量守恒仍需配合时间步加密检查。
