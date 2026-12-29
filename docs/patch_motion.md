@@ -153,3 +153,16 @@ continuous statistics from interpolated ones.
 示例两窗错开一整周期，共同 1 kHz、1 nm 余弦的连续差恒为零。
 基准每周期采一次恒得 1 nm，测量每周期采两次线性插值成三角波，
 虚假差均值 −1 nm、方差 1/3 nm²。仅核查给定频谱。
+
+### Short windows / 极短曝光
+
+For products involving fewer than 0.05 cycles in a window, the
+continuous covariance uses Legendre orders 1–12. Omitting the constant
+term avoids subtracting nearly equal second moments. A unit cosine
+centered at its maximum has variance approaching (π f Δt)⁴/45.
+Cancellation in sampled values and sums of opposing tones can still
+limit relative accuracy. This correction does not supply missing samples.
+
+若任一项窗内不足 0.05 周期，连续协方差用 1–12 阶勒让德展开，
+先去掉常量。以峰值为窗中心的单位余弦方差趋近 (π f Δt)⁴/45。
+离散样本和反相多频求和仍可能损失相对精度，未补足缺失采样。

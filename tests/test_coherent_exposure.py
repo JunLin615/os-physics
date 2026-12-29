@@ -77,3 +77,22 @@ class Paired(unittest.TestCase):
             variance = quad(lambda x: (fn(x)-mean)**2, 0, 1, points=cuts)[0]
             self.assertAlmostEqual(result[key]["mean_m"], mean)
             self.assertAlmostEqual(result[key]["variance_m2"], variance)
+
+
+class ShortWindow(unittest.TestCase):
+    def test_short_and_mixed(self):
+        from os_physics.exposure_sampling import paired
+        from numpy.polynomial.legendre import leggauss
+        f = np.array([0, 1e-7, .04999, .05001, 4.3])
+        a = dict(times_s=[-.5,.5], window_s=[-.5,.5], frequencies_Hz=f,
+                 cosine_m=np.ones(len(f)), sine_m=np.zeros(len(f)))
+        zero = dict(a, frequencies_Hz=[0], cosine_m=[0], sine_m=[0])
+        result = paired(reference=zero, sensor=a)["continuous"]
+        # Center cos(z)-1 instead of subtracting two nearly equal moments.
+        x, w = leggauss(80)
+        v = -2*np.sin(np.pi*np.outer(x,f)/2)**2
+        v -= (w/2) @ v
+        oracle = v.T @ ((w/2)[:, None]*v)
+        cov = np.array(result["covariance_m2"])[1:,1:]
+        np.testing.assert_allclose(cov, oracle, rtol=1e-9, atol=0)
+        self.assertAlmostEqual(cov[1,1]/(np.pi*1e-7)**4, 1/45)
