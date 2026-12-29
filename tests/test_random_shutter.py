@@ -57,3 +57,11 @@ class RandomShutter(unittest.TestCase):
         self.spec["inputs"][1]["name"] = "left"
         with self.assertRaisesRegex(ValueError, "unique"):
             solve(self.case)
+
+    def test_refined_tabulation(self):
+        self.spec["subdivisions"] = 4
+        data = solve(self.case)
+        self.assertEqual(data["cross_spectrum"]["frequencies_Hz"],
+                         [80, 85, 90, 95, 100, 106.25, 112.5, 118.75, 125])
+        self.assertEqual(data["quadrature"][-1]["linear_covariance_rad2"],
+                         data["linear_covariance_rad2"])

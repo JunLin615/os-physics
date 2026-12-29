@@ -7,15 +7,13 @@ from .frame import _array
 
 
 def integrate_random(K, M, b, bed, free, fixed, ids, *, inputs, frequencies_Hz,
-                     real_m2_Hz, imag_m2_Hz, probes, exposure):
-    hz, factor, weights = shutter._density(frequencies_Hz, inputs, real_m2_Hz, imag_m2_Hz)
+                     real_m2_Hz, imag_m2_Hz, probes, exposure, subdivisions=1):
+    hz, factor, weights = shutter._density(frequencies_Hz, inputs, real_m2_Hz, imag_m2_Hz, subdivisions)
     coverage, patterns, delays = {}, [], []
     for row in inputs:
         if not isinstance(row, dict) or set(row)-{"delay_s"} != {"name", "pattern"}:
             raise ValueError("each input needs name, pattern and optional delay_s")
         name = row["name"]
-        if not isinstance(name, str) or not name.strip() or name in coverage:
-            raise ValueError("provide unique nonempty channel names")
         patterns.append(_array(row["pattern"], fixed.shape, "pattern"))
         delays.append(float(_array(row.get("delay_s", 0.), (), "delay_s")))
         coverage[name] = dict(delay_s=delays[-1])
@@ -68,6 +66,6 @@ def integrate_random(K, M, b, bed, free, fixed, ids, *, inputs, frequencies_Hz,
         if windows.ndim != 2 or windows.shape[1] != 4:
             raise ValueError("windows_s needs rows of four shutter times")
         result.update(shutter._covariance(windows+[0, 0, offset, offset], dx, hz, weights,
-                                          transfer[:, :, 2] @ factor, coverage))
+                                          transfer[:, :, 2] @ factor, coverage, subdivisions))
         result["baseline_m"] = float(dx)
     return result
