@@ -1940,3 +1940,27 @@ limit or global uniqueness guarantee.
 +5.54、−5.54 N。加转向工况使 χ² 升至 4.98、5.00，若仍强制错误零位，
 反力偏差反而为 +6.20、−6.28 N。两种加载布局在正确零位下两初值均恢复
 留出读数。仅为有限剖面对照，不能给出置信界或全局唯一性。
+
+### Moving a pad can change its zeros / 转向重装后的零位
+
+`python -m benchmarks.pad_reseat` uses the loaded design with both
+references and allows a new pad rest, force zero and motion datum
+after reorientation. It projects their scaled sensitivity columns
+out of the stacked observations before evaluating the original
+installation's cooling check. The increments are +0.05 µm, +5 N and
++10 nm. One extra run supplies no independent contrast. Two at
+3 and 9 K give 6.59 N local standard deviation, down from 8.61 N.
+Repeating them under 100 N yields 4.91 N. Adding independent readings
+of the three shifts (σ = 2 nm, 1 N, 2 nm) gives 2.71 and 2.23 N.
+The ignored case uses tetrahedral reading differences in a linear bias
+calculation. Its large residuals argue against unchanged zeros.
+All installations share expansion, modulus, gain, stiffness and drift.
+No physical remount or nonlinear bias fit was performed.
+
+上述脚本沿用有两项基准的加载布局。转向后安装偏移、测力零点、位移基准
+分别增加 0.05 µm、5 N、10 nm。在联合观测中投影消去这三列灵敏度，再算
+原安装降温检查。仅一次新试验没有独立对比量。3 和 9 K 各一次使局部
+标准差由 8.61 降至 6.59 N，补两次 100 N 加载后为 4.91 N。若另测三项
+变化（标准差 2 nm、1 N、2 nm），分别为 2.71、2.23 N。忽略变化的情形
+用四面体读数差估计一阶偏差，残差很大。各安装共用膨胀、模量、增益、
+刚度和温漂。未实际重装或做非线性偏差拟合。
