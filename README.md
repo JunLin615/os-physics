@@ -152,3 +152,22 @@ For measurement comparisons / 可用观测对照
 [Coolant logs · 量热记录](docs/calorimetry.md) ·
 [Acceleration records · 加速度记录](docs/shutter.md#synchronous-accelerometers--同步加速度计) ·
 [Mode identification · 模态辨识](docs/correlate.md)
+
+## Recheck a design decision / 复核设计判断
+
+After installing the current checkout, run
+`python benchmarks/replay_instruments.py --save ../instrument-records`
+to create six [replayable projects](docs/reproduce.md#instrument-records--仪器复算记录).
+Use a new directory. The examples use synthetic inputs and public curves.
+
+| Question / 问题 | Reproduce / 复算 |
+|---|---|
+| Does the stop engage? / 限位接触了吗？ | [Clearance and sampling](docs/solid.md#unresolved-contact-strips--未分辨的接触窄带) · `os-physics --analysis variants studies/stop_variants.json --fields rows/1/delta` |
+| Are gap and stiffness identifiable? / 能区分间隙与刚度吗？ | [Alternative starts](docs/identify.md#retry-detached-starts--脱开初值与重试) · `python benchmarks/stop_fit.py --start-um 3 --retry-um 1.1` |
+| Can averaging hide mirror motion? / 曝光平均会掩盖变化吗？ | [Signed wavefronts](docs/parts.md#mirror-exposures--镜面曝光) · `python benchmarks/mirror_beam.py` |
+| Is the calibrated force reliable? / 标定后的力读数可靠吗？ | [Material range](docs/material_table.md) · `python benchmarks/curve_check.py` |
+| Could delayed flow readings change the heat balance? / 流量时延会影响热账吗？ | [Flow records](docs/calorimetry.md) · `python -m benchmarks.flow_delay` |
+| Which layout tolerates trigger error? / 哪种布置能承受触发误差？ | [Exposure timing](docs/correlate.md) · `python benchmarks/shared_trigger.py` |
+
+安装后用上述脚本将六组输入、完整场、读数与版本信息写进新目录。逐例回放见
+[仪器复算记录](docs/reproduce.md#instrument-records--仪器复算记录)。输入采用合成数据及公开曲线。

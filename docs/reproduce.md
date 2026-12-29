@@ -284,3 +284,28 @@ using the project instructions above.
 任一读数为空则差值为空。首行为基准，之后按 JSON 输入顺序，按索引
 回放需保持顺序并核对行名。合成杆间隙增至 3 µm 后开离，有符号法向力
 增加 462.264 N，储能减少 0.213688 mJ，z 力矩增加 6.00943 N m。
+
+## Instrument records / 仪器复算记录
+
+```sh
+python -m pip install .
+python benchmarks/replay_instruments.py --save ../instrument-records
+OPENBLAS_NUM_THREADS=1 python -m os_physics.project ../instrument-records/stop_fit.json
+```
+
+Use a new directory or omit `--save` for temporary checks. Select cases
+with repeated `--case` flags. The script checks installed Python sources
+against the checkout. It generates the inputs from the repository,
+runs the installed CLI and project recorder from a temporary directory
+without PYTHONPATH, compares all output fields, then reruns each saved
+project against selected scalar readings. A dirty working tree marks
+the revision accordingly. Zero absolute tolerances check repeatability
+in this installation only. Keep all JSON files with their environment
+details. Multiple plausible parameter sets, under-resolved mesh or
+inadequate sampling still require physical checks.
+
+用全新目录保存，省略 `--save` 仅临时检查。可重复指定 `--case` 选取算例。
+脚本先比对安装版和检出目录源码，再从仓库生成输入，在临时目录清除
+PYTHONPATH 后分别运行安装版命令行、工程记录与回放。完整字段应与工程
+记录一致，回放核对指定标量。零绝对容差仅用于同环境复算。保留记录中的
+版本与环境信息，另行检查多解、网格及采样误差。
