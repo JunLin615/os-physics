@@ -437,6 +437,8 @@ def strain(*, frame, surface, patch, axis, times_s, displacement_m, window_s,
         faces, mass = faces[active], mass[active]
         report["corner_strain"] = corners[:, active].tolist()
     mean, std = _statistics(t, w, reading[:, None])
+    if readout is not None:
+        report["readout"] = _gauge_readout(t, reading, w, **readout)
     if pose:
         fit, motion = _pose({}, support, field, departures)
         if motion is not None:
@@ -445,9 +447,10 @@ def strain(*, frame, surface, patch, axis, times_s, displacement_m, window_s,
             fit["mean_rad"], fit["temporal_std_rad"] = _statistics(t, w, rotation)
             if channel is not None:
                 report["channel"] = _channel(t, w, translation, rotation, reading, **channel)
+                if readout is not None:
+                    report["channel"]["filtered"] = _filtered_channel(
+                        t, w, translation, rotation, reading, report["readout"], **channel)
         report["pose"] = fit
-    if readout is not None:
-        report["readout"] = _gauge_readout(t, reading, w, **readout)
     return dict(report, strain=reading.tolist(), spatial_std=spatial.tolist(),
                 mean_strain=mean[0], temporal_std=std[0],
                 triangles=faces.tolist(), fractions=mass.tolist(), local_strain=local.tolist())
@@ -572,3 +575,51 @@ def _channel(t, window, translation, rotation, reading, *, axis, arm_m, strain_g
     return dict(order=["translation", "rotation", "strain"], means_m=mean.tolist(),
                 covariance_m2=covariance.tolist(), history_m=total.tolist(),
                 mean_m=average[0], temporal_std_m=deviation[0])
+
+
+def _filtered_channel(t, window, translation, rotation, reading, response, *,
+                      axis, arm_m, strain_gain_m):
+    """Combine instantaneous rigid motion and one lagged strain contribution."""
+    import math
+    from .thermometer import _segment
+
+    direction = np.asarray(axis, float)
+    direction = direction/np.linalg.norm(direction)
+    rigid = (translation+np.cross(rotation, np.asarray(arm_m, float))) @ direction
+    start, end = window
+    grid = np.union1d(t[t < end], window)
+    motion = np.interp(grid, t, rigid)
+    signal = np.interp(grid, t, reading)
+    tau = response["tau_s"]
+    state = response["initial_strain"]
+    nodes, weights = np.polynomial.legendre.leggauss(12)
+    fractions = (nodes+1)/2
+    pieces = []
+    for i, dt in enumerate(np.diff(grid)):
+        a, b = signal[i:i+2]
+        left, right = motion[i:i+2]
+        final, mean = _segment(state, a, b, dt, tau)
+        if grid[i] >= start:
+            x = dt/tau
+            slope = right-left
+            average = (left+right)/2+strain_gain_m*mean
+            if x <= 1:
+                # Avoid the large cancelling linear and exponential coefficients.
+                values = [_segment(state, a, a+q*(b-a), q*dt, tau)[0] for q in fractions]
+                centered = slope*(fractions-.5)+strain_gain_m*(np.asarray(values)-mean)
+                variance = weights @ centered**2/2
+            else:
+                # Centered moments of A*u+B*(1-exp(-x*u)), 0 <= u <= 1.
+                decay = math.exp(-x)
+                e = -math.expm1(-x)/x
+                cross = e/2-(e-decay)/x
+                spread = (1-decay**2)/x/2-e**2
+                A = slope+strain_gain_m*(b-a)
+                B = strain_gain_m*(a-state-(b-a)/x)
+                variance = A*A/12+2*A*B*cross+B*B*spread
+            pieces.append((dt/(end-start), average, variance))
+        state = final
+    mean = math.fsum(w*m for w,m,_ in pieces)
+    variance = math.fsum(w*(v+(m-mean)**2) for w,m,v in pieces)
+    return dict(mean_m=mean, temporal_std_m=math.sqrt(variance),
+                end_m=float(motion[-1]+strain_gain_m*state))
