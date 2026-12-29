@@ -42,3 +42,41 @@ class Thermal(unittest.TestCase):
             solve(power_W=[1], times_s=[0, 1], initial_K=[300], capacity_J_K=[0])
         with self.assertRaisesRegex(ValueError, "emissivity"):
             solve(power_W=[1], radiation=[[0, 1.1, 2, 300]])
+
+
+class Cartesian(unittest.TestCase):
+    def test_two_materials(self):
+        # Across 2 m, resistances 1/2 + 1/4 + 1/4 (convection) per m².
+        r = solve(grid=dict(shape=[1, 1, 2], spacing_m=[2, 3, 1], k_W_mK=[2, 4],
+                            origin_m=[1, 2, 3], faces={"z-": {"temperature_K": 310},
+                            "z+": {"h_W_m2K": 4, "ambient_K": 300}}))
+        self.assertEqual(r["grid"]["centers_m"], [[2, 3.5, 3.5], [2, 3.5, 4.5]])
+        self.assertAlmostEqual(r["temperature_K"][0], 307.5)
+        self.assertAlmostEqual(r["temperature_K"][1], 303.75)
+        self.assertAlmostEqual(r["link_W"][0], 60)
+        self.assertAlmostEqual(sum(r["environment_W"]), 0)
+
+    def test_generation_refinement(self):
+        def error(n):
+            r = solve(grid=dict(shape=[1, n, 1], spacing_m=[.1, 1/n, .2], k_W_mK=5,
+                                generation_W_m3=100, faces={"y-": {"temperature_K": 300}}))
+            self.assertAlmostEqual(sum(r["environment_W"]), 2)
+            return max(abs(t - (300 + 10*y*(2-y)))
+                       for t, (_, y, _) in zip(r["temperature_K"], r["grid"]["centers_m"]))
+        self.assertAlmostEqual(error(8) / error(16), 4)
+        self.assertAlmostEqual(error(16), 10 / (4*16**2))
+
+    def test_flux_and_power(self):
+        r = solve(grid=dict(shape=[2, 1, 1], spacing_m=[1, 1, 1], k_W_mK=1,
+                            capacity_J_m3K=10, faces={"x+": {"flux_W_m2": 2}}),
+                  power_W=[1, 0], initial_K=[300, 300], times_s=[0, 1])
+        self.assertAlmostEqual((sum(r["temperature_K"]) - 600) * 10, 3)
+
+    def test_bad_faces(self):
+        with self.assertRaisesRegex(ValueError, "unknown faces"):
+            solve(grid=dict(shape=[1, 1, 1], spacing_m=[1, 1, 1], k_W_mK=10,
+                            faces={"bottom": {"temperature_K": 300}}))
+
+    def test_small_power_large_resistance(self):
+        r = solve(power_W=[1e-12, 0], links=[[0, 1, 1e-13]], fixed_K={1: 300})
+        self.assertAlmostEqual(r["temperature_K"][0], 310)
