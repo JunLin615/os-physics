@@ -48,3 +48,29 @@ not establish branch uniqueness. No measurements are used.
 求解与隐式法共用几何和物理模型，积分自选步长，采样仅决定输出。两网格均
 不能作为连续体真值。抵消量近零时舍入可使结果微负，求积估计不含裁剪、插值
 及模型误差。未解试算保留阶段和诊断。默认零压初值不能证明分支唯一。未实测。
+
+## Thickness and time together / 厚度与时间联合对照
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_split`.
+Keep the bath, gap and whole-shoe window above. For each method use
+the contact indicator on 2×2×1 minus that on 2×2×2. Denote these spatial
+differences by I, M and D for implicit, matched reference, and denser
+reference (four steps per bath). Compute A = I − M and B = M − D.
+All columns integrate products over area and time, in mm² ms.
+
+| Steps per bath / 每浴分段 | ∫A² | ∫B² | 2∫AB | ∫(A+B)² |
+|---|---:|---:|---:|---:|
+| 1 | 116.370 | 52.562 | −61.204 | 107.729 |
+| 2 | 73.299 | 10.698 | −13.323 | 70.673 |
+
+Recover the cross term by subtracting the first two integrals from
+the last. Negative values indicate partial cancellation. The summed
+quadrature estimates below 5e−9 mm² ms concern overlap integration alone.
+The denser history still interpolates four intervals per bath.
+This is a sensitivity study with one initial pressure and two thicknesses.
+
+沿用上文换浴、间隙与全接触面时窗。分别在隐式、同采样参照与较密参照
+（每浴四段）上计算一层减两层的接触指示函数差 I、M、D。令 A = I − M
+表示步进影响，B = M − D 表示采样影响。表中单位 mm² ms，末列减去
+前两项得到交叉项，负值表示部分抵消。求积估计之和小于 5e−9 mm² ms，
+仅涉及重叠积分。较密参照仍有插值误差，单初压、两种厚度未证收敛。
