@@ -1224,3 +1224,70 @@ and 8192 steps per period. A coarse integration could mask a grid effect.
 假设示值标准差 0.01 nrad。每周期 512、2048、8192 步时，两端网格四读数
 的时间差绝对值最大分别为 0.09314、0.00589、0.000369 nrad。粗时间积分
 可能掩盖网格效应。
+
+### Full-coordinate pulse check / 全自由度脉冲对照
+
+From a checkout with scikit-fem (tested with 13.1.0), run
+下列命令需在源码目录执行并安装 scikit-fem（测试版 13.1.0）。
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.registration_full --n 4 --axes
+python -m benchmarks.registration_full --steps 64 128 256 512
+python -m benchmarks.registration_full --modes 48 --steps 256 512
+python -m benchmarks.registration_full --n 4 --steps 64 128
+```
+
+On the same synthetic holdout, `--axes` keeps two counts fixed at their
+starting values. Each axis reports two **successive** differences in the
+24-mode result with both static directions. For x use 16→20→24 cells,
+for y and z use 4→5→6. At +0.47 ms under translation, the second changes
+are +0.18629, +0.12347 and +0.01894 nrad respectively. All three still
+exceed the illustrative 0.01 nrad standard deviation. Interactions are
+excluded here. These increments cannot be added to estimate a fine grid.
+
+沿用合成留出算例，`--axes` 每次固定另外两轴的初始格数。每轴列出
+24 阶含两个附加静态方向的两次**相邻**差分。x 取 16→20→24 格，y、z
+取 4→5→6 格。+0.47 ms 平动下第二次变化依次为 +0.18629、+0.12347、
++0.01894 nrad，仍均超过示例标准差 0.01 nrad。此处未计交互，不能
+直接相加推算全细网格读数。
+
+Without `--axes`, solve M u″ + C u′ + K u = L b(t) from rest in SI units
+on every free Q2 coordinate. K includes the spring bed, C uses only solid
+stiffness. Evaluate each twice-integrated finite sine b at the five stages
+of a fourth-order singly diagonally implicit Runge–Kutta step. Use multiples
+of eight steps per period to hit all pulse edges. Factor M + d C + d² K
+once for d = Δt/4. Integrate cubic Hermite interpolants of each tap's motion
+over its own gate. Subtract the projected exponential result, keeping the
+same mesh, assembly, taps and drive assumptions. This checks projection
+and time propagation together, with no independent spatial discretization
+in that subtraction. Read each vector by shift, then translation and twist.
+
+不带 `--axes` 时以 SI 单位从静止求解全自由度 Q2 方程。K 含弹簧床，
+C 只用实体刚度。四阶单对角隐式 Runge–Kutta 的五个阶段分别取两次
+积分后的有限正弦基座位移。每周期步数取八的倍数以对齐脉冲端点。
+d = Δt/4，每档分解一次 M + d C + d² K。用各测点位移和速度的三次
+Hermite 插值按各自曝光窗积分，减去降阶指数传播读数。此差共用网格、
+组装、测点与激励假设，联合检查投影和时间传播，未独立检验空间离散。
+向量先按偏移排序，每组依次为平动、扭转。
+
+For 8×2×2 cells (1225 free coordinates), the largest absolute difference
+from the 24-mode result at 64, 128, 256 and 512 steps per period is
+0.0005843, 0.0000372, 0.00000723 and 0.00000776 nrad. At 512 steps,
+increasing to 48 modes changes the +0.47 ms translation discrepancy
+from +0.00000067 to +0.00000376 nrad. Individual readings need not
+improve monotonically. Neither reference bounds unresolved errors.
+
+8×2×2 网格（1225 个自由度），每周期 64、128、256、512 步与 24 阶
+对照的最大绝对差为 0.0005843、0.0000372、0.00000723、0.00000776 nrad。
+512 步增至 48 阶时，+0.47 ms 平动差反从 +0.00000067 变为 +0.00000376
+nrad，单项未必单调改善。两种参照均未给出未解误差界。
+
+On the 16×4×4 baseline (7857 free coordinates), 64 and 128 steps give
+peak absolute differences of 0.0005672 and 0.0000323 nrad. Even this
+combined discrepancy at 128 steps is much smaller than the directional
+changes above, for these pulse shapes and windows.
+
+16×4×4 起始网格（7857 个自由度）64 与 128 步最大绝对差为 0.0005672
+和 0.0000323 nrad。对这些脉冲和曝光窗，128 步的联合差远小于上述
+单轴变化。
