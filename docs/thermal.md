@@ -94,3 +94,29 @@ grid.contacts 每行给相邻单元编号与面接触热阻 m² K/W，每对填�
 的节点功率，每个时段一行，时间点应包含开关时刻。示例先加热 2 W 共 3 秒，再
 自然冷却 4 秒。intervals 每段给出输入、环境散热、恒温节点散热、储能变化和收支
 差额，单位 J。按后向欧拉取时段末散热率，能量守恒仍需配合时间步加密检查。
+
+## Tabulated conductivity · 温度相关热导率表
+
+Run `os-physics examples/thermal-bar.json`. The optional bars array describes
+source-free, constant-area, one-dimensional conductors. Each requires two
+nodes, area_m2, length_m, increasing temperature_K samples, corresponding
+positive k_W_mK samples and a source string. Each bar contributes a link
+after grid and regular links. Heat from i to j is A/L times the integral
+of k(T) from Tj to Ti. Integration splits at every table knot and assumes
+linear interpolation. The synthetic example integrates 50 W across a
+20 K difference. Evaluating only at 310 K would give 60 W.
+
+There is no extrapolation. Fixed and initial temperatures must fall inside
+all applicable tables. Newton trial temperatures are limited to the shared
+interval. A stalled or unconverged solve needs investigation of loads,
+data coverage and conditioning. Convergence checks both nodal residuals
+(1e-10 W plus 1e-10 times absolute local power) and the Newton correction
+(1e-9 K), or accepts exact balance. Bars have no distributed storage.
+In transients they approximate quasi-steady links between lumped capacities.
+
+bars 每行对象指定两端 nodes、截面积 area_m2、长度 length_m、递增温度
+temperature_K、对应正热导率 k_W_mK 和来源 source。假定一维等截面杆内无热源，
+逐段线性插值并积分。示例在 20 K 温差下传热 50 W，单取中点会高估为 60 W。
+link_W 内这些杆排在网格与普通热连接之后。初温和恒温须落在关联材料表的共同
+温区内，迭代限制在表内，禁止外推。停滞时应复核载荷、温区和数值尺度。瞬态
+仅在节点储热，杆按准稳态处理。

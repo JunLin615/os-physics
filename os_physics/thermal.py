@@ -84,7 +84,36 @@ def _grid(*, shape, spacing_m, k_W_mK, generation_W_m3=0., faces=None,
     return power, links, baths, cap, geometry
 
 
-def solve(*, power_W=None, grid=None, links=(), fixed_K=None, convection=(), radiation=(),
+class _Bar:
+    """Integral conductivity law for a source-free, quasi-steady bar."""
+
+    def __init__(self, *, nodes, area_m2, length_m, temperature_K, k_W_mK, source):
+        self.i, self.j = nodes
+        if not isinstance(source, str) or not source.strip():
+            raise ValueError("bar conductivity requires a source")
+        self.source = source
+        if not np.isfinite([area_m2, length_m]).all() or min(area_m2, length_m) <= 0:
+            raise ValueError("bar length_m and area_m2 must be positive")
+        n = len(temperature_K)
+        self.t = _vector(temperature_K, n, "temperature_K")
+        self.k = _vector(k_W_mK, n, "k_W_mK")
+        if n < 2 or self.t[0] <= 0 or np.any(np.diff(self.t) <= 0) or min(self.k) <= 0:
+            raise ValueError("use increasing positive kelvin and positive conductivity samples")
+        self.ratio = area_m2 / length_m
+
+    def flux(self, left, right):
+        # Trapezoids on every crossed linear segment are exact.
+        lo, hi = sorted((left, right))
+        inside = self.t[(self.t > lo) & (self.t < hi)]
+        t = np.concatenate(([lo], inside, [hi]))
+        k = np.interp(t, self.t, self.k)
+        total = np.sum((k[:-1] + k[1:]) * .5 * np.diff(t))
+        if left < right:
+            return -self.ratio * total, self.ratio * k[0], -self.ratio * k[-1]
+        return self.ratio * total, self.ratio * k[-1], -self.ratio * k[0]
+
+
+def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convection=(), radiation=(),
           times_s=None, initial_K=None, capacity_J_K=None, extra_power_W=None):
     """Solve a steady network or take backward Euler steps at the given times."""
     geometry = {}
@@ -151,6 +180,21 @@ def solve(*, power_W=None, grid=None, links=(), fixed_K=None, convection=(), rad
         neighbors[i].add(j)
         neighbors[j].add(i)
 
+    lower = np.zeros(n)
+    upper = np.full(n, np.inf)
+    conductors = [_Bar(**bar) for bar in bars]
+    for bar in conductors:
+        i, j = node(bar.i), node(bar.j)
+        if i == j:
+            raise ValueError("bar endpoints must differ")
+        neighbors[i].add(j)
+        neighbors[j].add(i)
+        for end in (i, j):
+            lower[end] = max(lower[end], bar.t[0])
+            upper[end] = min(upper[end], bar.t[-1])
+    if np.any(lower > upper):
+        raise ValueError("bar conductivity intervals do not overlap at shared node")
+
     transient = times_s is not None
     if transient:
         times = _vector(times_s, len(times_s), "times_s")
@@ -180,9 +224,12 @@ def solve(*, power_W=None, grid=None, links=(), fixed_K=None, convection=(), rad
             anchors.update(new)
         if len(anchors) < n:
             raise ValueError(f"add fixed_K or cooling to unanchored nodes {sorted(set(range(n))-anchors)}")
-        temp[free] = np.mean(ambient_K)
+        temp[free] = np.clip(np.mean(ambient_K), lower[free], upper[free])
         cap = np.zeros(n)
         steps = [1.]
+
+    if np.any((temp < lower) | (temp > upper)):
+        raise ValueError("initial or fixed temperature outside bar conductivity range")
 
     def evaluate(t, previous, storage):
         loss = h * t + rad * t**4 - ambient
@@ -205,6 +252,15 @@ def solve(*, power_W=None, grid=None, links=(), fixed_K=None, convection=(), rad
             cols.extend((i, i, j, j))
             a, b = conductance + derivative, derivative - conductance
             entries.extend((a, -a, b, -b))
+        for bar in conductors:
+            i, j = bar.i, bar.j
+            q, a, b = bar.flux(t[i], t[j])
+            flows.append(float(q))
+            residual[i] += q
+            residual[j] -= q
+            rows.extend((i, j, i, j))
+            cols.extend((i, i, j, j))
+            entries.extend((a, -a, b, -b))
         jac = coo_matrix((entries, (rows, cols)), shape=(n, n)).tocsr()
         return residual, jac, loss, flows
 
@@ -222,13 +278,21 @@ def solve(*, power_W=None, grid=None, links=(), fixed_K=None, convection=(), rad
             # A very small heat input may still cause a large temperature
             # change through a highly insulating path. Always apply it once.
             tolerance = 1e-10 * (1 + np.abs(power[free]))
-            if error == 0 or (iteration and np.all(np.abs(residual[free]) <= tolerance)):
+            if error == 0:
                 break
             try:
                 change = spsolve(jac[free][:, free], -residual[free])
             except np.linalg.LinAlgError as exc:
                 raise ValueError("singular thermal system, check links and sinks") from exc
-            temp[free] += change
+            if (iteration and np.all(np.abs(residual[free]) <= tolerance)
+                    and np.all(np.abs(change) <= 1e-9)):
+                break
+            candidate = temp[free] + change
+            if conductors:
+                candidate = np.clip(candidate, lower[free], upper[free])
+                if np.array_equal(candidate, temp[free]) and np.any(change):
+                    raise ValueError("thermal solution stalled at bar conductivity range")
+            temp[free] = candidate
             if not np.isfinite(temp).all() or np.any(temp <= 0):
                 raise ValueError("invalid temperature during iteration, check loads and material data")
         else:
@@ -251,6 +315,10 @@ def solve(*, power_W=None, grid=None, links=(), fixed_K=None, convection=(), rad
     if transient:
         result.update(times_s=times.tolist(), history_K=history, intervals=energy)
     if geometry:
-        result.update(grid=geometry, power_W=power.tolist(),
-                      link_nodes=[[i, j] for i, j, *_ in edges])
+        result.update(grid=geometry, power_W=power.tolist())
+    if conductors or geometry:
+        result["link_nodes"] = ([[i, j] for i, j, *_ in edges]
+                                + [[bar.i, bar.j] for bar in conductors])
+    if conductors:
+        result["bar_sources"] = [bar.source for bar in conductors]
     return result
