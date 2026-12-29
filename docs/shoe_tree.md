@@ -49,3 +49,28 @@ the bath. SI units throughout. A finite seed tree cannot certify uniqueness.
 `trials` 编号从零开始，失败节点保留且不再分叉。同父峰值取步末节点最大
 绝对差，有符号差取后减前，向浴传热为正。输出采用国际单位。有限试压树
 不能证明唯一性。
+
+## Where does the missed root go? / 漏根如何延续？
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_continuation`.
+In the uniform coupon only, let s and t be successive rises above 300 K,
+and F(t) = 0.4e−6 max(t−5,0)/(1/5e8+1/3.5e8) in N. Balance in joules is
+
+    2(t−s) − 4e−7 [300+(s+t)/2] [F(t)−F(s)] = 0.01 Δt F(t)(20−t).
+
+Keep the open solution when admissible and solve the engaged quadratic in
+t−5 for nondecreasing temperatures up to 320 K. Near a repeated root
+the discriminant check raises an unresolved error. Two 0.5 s steps give
+five scalar paths. The middle first root 308.835676 K leads to 316.745839 K.
+Each P1 comparison restarts from the scalar predecessor and seeds the
+endpoint pressure. At the first middle root P1 returns 300 K even with
+that seed, missing 315.879 N. Its next independent restart agrees within
+2e−9 K. Four 0.25 s steps retain only 300 K, consistent with zero heat
+transfer across the initial gap. These roots concern implicit discretization.
+
+仅限均温试样，s、t 为相邻时刻相对 300 K 的温升，F 为牛顿，方程各项为焦耳。
+分离时保留可行的开离解，接触时解关于 t−5 的二次方程，限单调升温至 320 K，
+近重根报未解。两个半秒步有五条标量路径，中间根 308.835676 K 延续到
+316.745839 K。每步均用标量前态独立重启 P1，按终态压强初始化，第一步中间根
+仍回到 300 K，少 315.879 N。下一步独立重启相差小于 2e−9 K。这条路径未由
+P1 连续复现。四个四分之一秒步只剩 300 K，与初始间隙无传热一致。
