@@ -45,3 +45,27 @@ class Startup(unittest.TestCase):
         self.case["startup"]["wall_J_K"] = 0
         with self.assertRaisesRegex(ValueError,"capacities"):
             run(**self.case)
+
+    def test_layered_wall(self):
+        self.case.update(axial_conduction=False)
+        data = run(**dict(self.case,startup=None))
+        base = data["solution"]["temperature_K"]
+        cold = np.array(data["strip"]["cold_face_K"])
+        hot = np.array(data["strip"]["hot_face_K"])
+        layers = 4
+        initial = base[:8]+np.array([cold+(hot-cold)*(j+.5)/layers for j in range(layers)]).ravel().tolist()
+        self.case["startup"].update(wall_layers=layers, initial_K=initial)
+        result = run(**self.case)["startup"]
+        np.testing.assert_allclose(result["thermal"]["temperature_K"],initial,rtol=0,atol=1e-10)
+        np.testing.assert_allclose(result["strip_history"][-1]["tip_m_rad"],
+                                   data["strip"]["solution"]["displacement_m_rad"][-1],atol=1e-11)
+        self.assertAlmostEqual(sum(result["model"]["capacity_J_K"][8:]),42)
+
+    def test_layered_axial_balance(self):
+        self.case["startup"].update(wall_layers=3)
+        result = run(**self.case)["startup"]
+        for row in result["wall_intervals"]:
+            self.assertLess(abs(row["imbalance_J"]),1e-10)
+        self.case["startup"]["wall_layers"] = 0
+        with self.assertRaisesRegex(ValueError,"wall_layers"):
+            run(**self.case)

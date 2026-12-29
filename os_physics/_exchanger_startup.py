@@ -5,20 +5,37 @@ from . import solve
 from ._wall_strip import strip
 
 
-def startup(model, length, width, depth, k, spec, *, times_s, initial_K,
-            hot_J_K, cold_J_K, wall_J_K, source, integrator="sparse_exponential"):
+def _layers(model, n, count, length, width, depth, k, films):
+    area = length*width/n
+    # First wall block is adjacent to the cold stream, last to the hot.
+    start = 2*n
+    end = start+(count-1)*n
+    gh,gc = [area/(1/h+depth/(2*count*k)) for h in films]
+    links = [[i,end+i,gh] for i in range(n)]+[[start+i,n+i,gc] for i in range(n)]
+    links += [[i+n,i,k*area*count/depth] for i in range(start,end)]
+    links += [[i+m*n,j+m*n,g/count] for m in range(count) for i,j,g in model["links"][2*n:]]
+    return dict(model, links=links, power_W=[0.]*(n*(2+count)))
+
+
+def startup(model, length, width, depth, k, spec, films, *, times_s, initial_K,
+            hot_J_K, cold_J_K, wall_J_K, source, integrator="sparse_exponential", wall_layers=1):
     n = len(model["power_W"])//3
     totals = np.array([hot_J_K, cold_J_K, wall_J_K], float)
     if totals.shape != (3,) or not np.isfinite(totals).all() or min(totals) <= 0:
         raise ValueError("positive whole-side and wall capacities required")
     if not isinstance(source, str) or not source.strip():
         raise ValueError("provide source for startup assumptions")
-    initial = [initial_K]*(3*n) if np.isscalar(initial_K) else initial_K
+    if type(wall_layers) is not int or wall_layers < 1:
+        raise ValueError("wall_layers must be a positive integer")
+    if wall_layers > 1:
+        model = _layers(model, n, wall_layers, length, width, depth, k, films)
+    capacities = np.r_[totals[:2], np.full(wall_layers, wall_J_K/wall_layers)]
+    initial = [initial_K]*len(model["power_W"]) if np.isscalar(initial_K) else initial_K
     transient = dict(model, times_s=times_s, initial_K=initial,
-                     capacity_J_K=np.repeat(totals/n, n).tolist(),
+                     capacity_J_K=np.repeat(capacities/n, n).tolist(),
                      integrator=integrator, path_energy=True)
     thermal = solve(transient)
-    out = dict(source=source, model=transient, thermal=thermal)
+    out = dict(source=source, model=transient, thermal=thermal, wall_layers=wall_layers)
     # The heat exchanged with each stream need not agree before equilibrium.
     rows = []
     for history in thermal["intervals"]:

@@ -19,12 +19,17 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--emit", type=int, choices=(1,2,5,10))
     parser.add_argument("--initial", type=float, default=295)
+    parser.add_argument("--layers", type=int, default=1)
     args = parser.parse_args()
     if args.emit:
-        print(json.dumps(case(args.emit, args.initial)))
+        data = case(args.emit, args.initial)
+        data["startup"]["wall_layers"] = args.layers
+        print(json.dumps(data))
     else:
         for step in (10,5,2,1):
-            result = solve(**case(step, args.initial))
+            data = case(step, args.initial)
+            data["startup"]["wall_layers"] = args.layers
+            result = solve(**data)
             history = result["startup"]
             peak = history["strip_history"][history["peak_abs_rotation_index"]]
             print(step, peak["time_s"], peak["tip_m_rad"][2],

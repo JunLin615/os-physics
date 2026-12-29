@@ -129,7 +129,7 @@ def solve(*, source, cells, arrangement, length_m, width_m, thickness_m, wall_k_
         result["axial_reference"] = ref
     if wall_strip is not None:
         from ._wall_strip import strip
-        result["strip"] = strip(result["wall_midplane_K"], solution["link_W"], length_m,
+        result["strip"] = strip(result["wall_midplane_K"], solution["link_W"][:2*cells], length_m,
                                 width_m, thickness_m, wall_k_W_mK, **wall_strip)
         if axial_reference_tolerance is not None and ref["status"] == "converged":
             from ._wall_strip import tip_reference
@@ -138,5 +138,5 @@ def solve(*, source, cells, arrangement, length_m, width_m, thickness_m, wall_k_
     if startup is not None:
         from ._exchanger_startup import startup as simulate
         result["startup"] = simulate(model, length_m, width_m, thickness_m, wall_k_W_mK,
-                                     wall_strip, **startup)
+                                     wall_strip, (hot_h_W_m2K,cold_h_W_m2K), **startup)
     return result
