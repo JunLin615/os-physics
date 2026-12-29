@@ -30,7 +30,8 @@ def rates(divisions=1, *, scheme="lumped", consistent_fraction=None, tolerance_N
 
 
 def integrate(initial_K, rtol=1e-7, *, divisions=1, scheme="lumped", observe=None,
-              tolerance_N=1e-10, max_step_s=np.inf, consistent_fraction=None):
+              tolerance_N=1e-10, max_step_s=np.inf, consistent_fraction=None,
+              baths_K=(290., 320., 290.), hold_s=.25, completed=None):
     evaluate = rates(divisions, scheme=scheme, tolerance_N=tolerance_N,
                      consistent_fraction=consistent_fraction)
     start = np.asarray(initial_K, float)-300
@@ -40,11 +41,13 @@ def integrate(initial_K, rtol=1e-7, *, divisions=1, scheme="lumped", observe=Non
         raise ValueError("relative tolerance outside study range")
     y = np.r_[start, 0.]
     rows = []
-    for bath in (290., 320., 290.):
+    if not 0 < hold_s < np.inf or not baths_K or any(not 0 < b < np.inf for b in baths_K):
+        raise ValueError("positive finite baths and hold duration required")
+    for bath in baths_K:
         def rhs(t, state):
             rate, power, _ = evaluate(state[:-1], bath)
             return np.r_[rate, power]
-        result = solve_ivp(rhs, (0., .25), y, method="DOP853", rtol=rtol, atol=rtol*.01,
+        result = solve_ivp(rhs, (0., hold_s), y, method="DOP853", rtol=rtol, atol=rtol*.01,
                            dense_output=observe is not None, max_step=max_step_s)
         if not result.success:
             raise RuntimeError(result.message)
@@ -54,6 +57,8 @@ def integrate(initial_K, rtol=1e-7, *, divisions=1, scheme="lumped", observe=Non
         area = evaluate(y[:-1], bath)[2]
         rows.append(dict(bath_K=bath, end_K=(300+y[:-1]).tolist(), evaluations=result.nfev,
                          area_m2=area, cumulative_inward_J=y[-1]))
+        if completed is not None:
+            completed(rows[-1])
     return rows
 
 

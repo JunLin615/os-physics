@@ -10,6 +10,26 @@ from .shoe_face import equations
 from .shoe_tree import FAILURES
 
 
+def correct(step, dt, seed, index, sign, corner, fraction, divisions, branch):
+    """Retain a candidate even if a residual or branch check rejects it."""
+    trial = root(lambda x: step(x, dt)[0], seed, tol=1e-11)
+    rise = trial.x
+    residual, _, area = step(rise, dt)
+    branch.update(candidate_K=(300+rise).tolist(), corner_K=float(300+rise[index]),
+                  residual_J=float(max(abs(residual))), area_m2=area,
+                  above_bath_K=float(max(0., max(rise)-20.)))
+    if not trial.success or not branch["residual_J"] < 1e-9:
+        raise RuntimeError(trial.message if not trial.success else "large residual")
+    if not np.all(rise > -300) or not sign*(branch["corner_K"]-corner) > 0:
+        raise RuntimeError("nonphysical or wrong side of turn")
+    check = dict(step_s=dt, consistent_fraction=fraction, end_K=branch["candidate_K"])
+    branch["substitution_J"] = substitute(check, divisions)
+    if not branch["substitution_J"] < 1e-9:
+        raise RuntimeError("substituted balance failed")
+    branch["end_K"] = branch.pop("candidate_K")
+    return rise
+
+
 def continuation(warm_K, divisions=1, fraction=.5, excess_s=(.01, .001, .0001, .00001)):
     excess = np.asarray(excess_s, float)
     if (excess.ndim != 1 or not len(excess) or not np.all(np.isfinite(excess) & (excess > 0))
@@ -39,22 +59,8 @@ def continuation(warm_K, divisions=1, fraction=.5, excess_s=(.01, .001, .0001, .
                     if not choices:
                         raise RuntimeError("no outer seed at this duration")
                     seeds[label] = np.asarray(min(choices, key=lambda r: r["step_s"])["end_K"])-300
-                trial = root(lambda x: step(x, dt)[0], seeds[label], tol=1e-11)
-                rise = trial.x
-                residual, _, area = step(rise, dt)
-                branch.update(candidate_K=(300+rise).tolist(), corner_K=float(300+rise[index]),
-                              residual_J=float(max(abs(residual))), area_m2=area,
-                              above_bath_K=float(max(0., max(rise)-20.)))
-                if not trial.success or not branch["residual_J"] < 1e-9:
-                    raise RuntimeError(trial.message if not trial.success else "large residual")
-                if not np.all(rise > -300) or not sign*(branch["corner_K"]-corner) > 0:
-                    raise RuntimeError("nonphysical or wrong side of turn")
-                check = dict(step_s=dt, consistent_fraction=fraction, end_K=branch["candidate_K"])
-                branch["substitution_J"] = substitute(check, divisions)
-                if not branch["substitution_J"] < 1e-9:
-                    raise RuntimeError("substituted balance failed")
-                branch["end_K"] = branch.pop("candidate_K")
-                seeds[label] = rise
+                seeds[label] = correct(step, dt, seeds[label], index, sign, corner,
+                                       fraction, divisions, branch)
             except FAILURES as exc:
                 branch["unresolved"] = str(exc)
         if all("end_K" in row[key] for key in ("lower", "upper")):
