@@ -64,3 +64,56 @@ class TransferTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             solve(operation="pose", source="synthetic", frame="bench",
                   points_m=np.eye(3) * 0, displacement_m=np.eye(3))
+
+    def test_photonics_contract(self):
+        data = example("photonics")
+        out = solve(**data)
+        np.testing.assert_allclose(out["nodal_power_W"], [.625, .375, 0])
+        self.assertEqual(out["max_distance_m"], 0)
+        self.assertEqual(out["uncovered_indices"], [])
+        self.assertEqual(out["balance_error_W"], 0)
+        self.assertEqual(out["mapped_W"], 1)
+        centroid = np.average(data["nodes_m"], axis=0, weights=out["nodal_power_W"])
+        np.testing.assert_allclose(centroid, [.00075, 0, 0])
+
+    def test_surface(self):
+        data = example("surface")
+        out = solve(**data)
+        self.assertEqual(out["covered_indices"], list(range(5)))
+        self.assertEqual(out["uncovered_indices"], [5])
+        xy = np.array(data["points_m"][:5])
+        np.testing.assert_allclose(out["temperature_K"], 300 + xy @ [2, 4, 0])
+        pose = out["pose"]
+        np.testing.assert_allclose(pose["sag_m"], [-5e-7] * 4 + [2e-6])
+        self.assertAlmostEqual(pose["sag_rms_m"], 1e-6, delta=1e-14)
+        self.assertAlmostEqual(pose["sag_pv_m"], 2.5e-6, delta=1e-14)
+        data["normals"] = [[0, 0, -1]] * 6
+        np.testing.assert_allclose(solve(**data)["pose"]["sag_m"], -np.array(pose["sag_m"]))
+
+    def test_surface_sparse(self):
+        data = example("surface")
+        data["points_m"] = [[0.5, .5, 0], [1.1, 0, 0]]
+        out = solve(**data)
+        self.assertIn("pose_error", out)
+        np.testing.assert_allclose(out["temperature_K"], [303])
+        data["points_m"] = [[2, 0, 0]]
+        self.assertEqual(solve(**data)["temperature_K"], [])
+        data["points_m"] = [[0, 0, 0], [.5, 0, 0], [1, 0, 0]]
+        self.assertIn("pose_error", solve(**data))
+        del data["displacement_m"]
+        self.assertNotIn("pose", solve(**data))
+        with self.assertRaises(ValueError):
+            solve(**dict(data, temperature_K=[-1]*5))
+        with self.assertRaises(ValueError):
+            solve(**dict(data, normals=[[1, 1, 0]]*3))
+
+    def test_projection_adjoint(self):
+        # Sampling and distribution obey the transpose identity.
+        data = example("surface")
+        power = np.arange(1., 7.)
+        loads = solve(**{k: v for k, v in data.items()
+                         if k not in ("temperature_K", "displacement_m", "operation")},
+                      operation="power", power_W=power, total_W=power.sum())
+        out = solve(**data)
+        np.testing.assert_allclose(power[out["covered_indices"]] @ out["displacement_m"],
+                                   np.dot(loads["nodal_power_W"], data["displacement_m"]))

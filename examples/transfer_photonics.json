@@ -1,0 +1,12 @@
+{
+  "kind": "transfer",
+  "operation": "power",
+  "frame": "bench",
+  "source": "synthetic",
+  "points_m": [[0, 0, 0], [0.001, 0, 0]],
+  "power_W": [0.25, 0.75],
+  "total_W": 1,
+  "mesh_frame": "bench",
+  "nodes_m": [[0, 0, 0], [0.002, 0, 0], [0, 0.002, 0]],
+  "triangles": [[0, 1, 2]]
+}
