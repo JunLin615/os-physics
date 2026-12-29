@@ -31,9 +31,10 @@ def _environment():
 
 def _methods():
     from . import (base_response, calibrate, correlate, electrothermal, ensemble,
-                   identify, quality, sliding_study)
+                   identify, import_contact, quality, sliding_study)
     return {"sparse_history": base_response.sparse_history, "sparse_sweep": base_response.sparse_sweep,
                "electrothermal": electrothermal.solve,
+               "import_contact": import_contact.solve,
                "sliding_refinement": sliding_study.compare,
                "ensemble": ensemble.solve, "identify": identify.solve, "calibrate": calibrate.solve,
                "correlate": correlate.correlate, "quality": quality.compare,
