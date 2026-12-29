@@ -19,11 +19,12 @@ class Rail:
         self.normal = normals[0]
         self.initial = (positions-origin) @ self.axis
         self.previous = self.initial
-        self.segment(self.previous)
         self.rod = None if thermal is None else _Rod(self.nodes, **thermal)
+        self.segment(self.previous)
 
     def segment(self, x):
-        if x.min() < self.nodes[0] or x.max() > self.nodes[-1]:
+        margin = 0. if self.rod is None else self.rod.half_width
+        if x.min() < self.nodes[0]+margin or x.max() > self.nodes[-1]-margin:
             raise ValueError("contact outside rail, extend nodes or shorten stroke")
         return np.clip(np.searchsorted(self.nodes, x, side="right")-1, 0, len(self.nodes)-2)
 
@@ -91,17 +92,24 @@ class Rail:
 
 class _Rod:
     """Insulated uniform rod. Cosine coefficients represent temperature rise."""
-    def __init__(self, nodes, initial_K, area_m2, capacity_J_m3K, conductivity_W_mK, modes):
+    def __init__(self, nodes, initial_K, area_m2, capacity_J_m3K, conductivity_W_mK, modes,
+                 source_width_m=0.):
         for v in (initial_K, area_m2, capacity_J_m3K, conductivity_W_mK):
             if type(v) not in (float, int) or not np.isfinite(v) or v <= 0:
                 raise ValueError("rail thermal properties must be positive finite scalars")
         if type(modes) is not int or modes < 1:
             raise ValueError("rail modes must be a positive integer")
+        if (type(source_width_m) not in (float, int) or not np.isfinite(source_width_m)
+                or source_width_m < 0):
+            raise ValueError("source_width_m needs a nonnegative finite length")
+        self.half_width = .5*source_width_m
         self.initial = initial_K
         self.left = nodes[0]
         length = nodes[-1]-self.left
         self.capacity = length*capacity_J_m3K*area_m2
         self.k = np.arange(modes+1)*np.pi/length
+        # Average the cosine over a centered, uniform, fully covered heat source.
+        self.shape = np.sinc(self.k*self.half_width/np.pi)
         self.rate = conductivity_W_mK/capacity_J_m3K*self.k**2
         self.basis = np.cos(np.outer(nodes-self.left, self.k))
         self.rise = np.zeros_like(self.k)
@@ -122,7 +130,7 @@ class _Rod:
         a[~small] = np.expm1(w)/w
         b[~small] = (np.exp(w)-a[~small])/w
         integral = (last*a+(first-last)*b)/(.5*(first+last))
-        wave = np.exp(1j*self.k*(end-self.left))
+        wave = self.shape*np.exp(1j*self.k*(end-self.left))
         self.rise[1:] += 2*joules/self.capacity*(wave[1:]*integral[1:]).real
         self.rise[0] += joules/self.capacity
 
