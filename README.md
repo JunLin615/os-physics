@@ -63,3 +63,7 @@ Run `python benchmarks/gradient.py` after installation to reproduce the
 [Force-dependent thermal joints · 接触力与传热反馈](docs/joint.md)
 
 [Named bonded assemblies · 命名装配](docs/parts.md)
+
+[Save and replay cases · 保存与复核](docs/reproduce.md) ·
+[Fit thermal conductance · 热导标定](docs/calibrate.md) ·
+[Compare vibration modes · 模态相关性](docs/correlate.md)

@@ -1,0 +1,21 @@
+from unittest import TestCase
+from os_physics.project import record,replay,loads
+
+
+class Project(TestCase):
+    def test_round_trip_and_drift(self):
+        case = dict(kind="thermal",fixed_K={1:300},power_W=[4,0],links=[[0,1,2]])
+        data = record(case,source="synthetic",revision="test",readings={
+            "temperature_K/0": dict(unit="K",absolute=.1)})
+        self.assertTrue(replay(data)["within"])
+        case["power_W"][0] = 22
+        self.assertTrue(replay(data)["within"])
+        data["case"]["power_W"][0] = 8
+        out = replay(data)
+        self.assertFalse(out["within"])
+        self.assertAlmostEqual(out["readings"]["temperature_K/0"]["difference"],2)
+
+    def test_duplicate_and_nonfinite(self):
+        for raw in ('{"links":[],"links":[1]}','{"temperature":1e999}'):
+            with self.assertRaises(ValueError):
+                loads(raw)
