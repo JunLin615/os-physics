@@ -109,3 +109,5 @@ each ray. Retain the optical model and recompute as needed.
 有入射光线时，按顺序比对热源位置、逐点吸收上界及各波段入射和吸收合计，
 在 metadata/optical_audit 报告数量和最大位置误差。旧输入缺光线则标为
 aggregate，仅能核对汇总信息。同波段多条光线的逐点光学响应仍须独立复算。
+
+[Optical quadrature × thermoelastic mesh · 光热力双因素复算](spatial_budget.md)
