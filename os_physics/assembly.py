@@ -202,6 +202,32 @@ def _scale(values, count):
     return scale
 
 
+def _flux(x, cells, frame, faces, source, inward_W_m2,
+          gradient_W_m3=None, origin_m=None):
+    """Integrate a signed affine Neumann flux against P1 test functions."""
+    if not isinstance(source,str) or not source.strip() or type(inward_W_m2) not in (int,float):
+        raise ValueError("surface flux needs source and scalar inward_W_m2")
+    _, ids = _patch_reader(x, cells)(faces)
+    a,b,c = x[ids].transpose(1,0,2)
+    area = np.linalg.norm(np.cross(b-a,c-a),axis=1)/2
+    density = np.full(ids.shape, inward_W_m2, dtype=float)
+    if (gradient_W_m3 is None) != (origin_m is None):
+        raise ValueError("specify both flux gradient_W_m3 and origin_m")
+    if gradient_W_m3 is not None:
+        grad, origin = np.asarray(gradient_W_m3,float), np.asarray(origin_m,float)
+        if grad.shape != (3,) or origin.shape != (3,):
+            raise ValueError("flux gradient_W_m3 and origin_m require xyz")
+        density += (x[ids]-origin) @ grad
+    if not np.isfinite(density).all():
+        raise ValueError("nonfinite surface flux")
+    loads = np.zeros(len(x))
+    np.add.at(loads,ids,area[:,None]*(density+density.sum(axis=1)[:,None])/12)
+    total = float(area @ density.mean(axis=1))
+    return dict(frame=frame, operation="surface_flux", source=source, total_W=total,
+                area_m2=float(area.sum()), nodal_power_W=loads.tolist(),
+                power_error_W=float(loads.sum()-total), moment_W_m=(loads @ x).tolist())
+
+
 def _project(x, cells, frame, tolerance_m, absorption, triangles):
     if "calculation" in absorption:
         from . import voxel
@@ -234,7 +260,13 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
         raise ValueError("need positive reference_K and conductivity per material")
     if "delta_K" in structure:
         raise ValueError("assembly derives delta_K from absorbed power")
-    projection = _project(x, cells, structure["frame"], tolerance_m, absorption, triangles)
+    if absorption is None:
+        if triangles or power_scale is not None:
+            raise ValueError("omit primary power_scale and use empty triangles without absorption")
+        projection = dict(frame=structure["frame"], source="no absorption", total_W=0.,
+                          nodal_power_W=[0.]*n)
+    else:
+        projection = _project(x, cells, structure["frame"], tolerance_m, absorption, triangles)
     extras = {}
     if additional_sources is not None:
         if not isinstance(additional_sources, dict):
@@ -246,7 +278,13 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             factors = data.pop("power_scale", None)
             if factors is not None and times_s is None:
                 raise ValueError("provide times_s for additional source power_scale")
-            extra = _project(x, cells, structure["frame"], tolerance_m, **data)
+            if "surface_flux" in data:
+                spec_flux = data.pop("surface_flux")
+                if data:
+                    raise ValueError("surface_flux cannot include absorption or triangles")
+                extra = _flux(x, cells, structure["frame"], **spec_flux)
+            else:
+                extra = _project(x, cells, structure["frame"], tolerance_m, **data)
             if times_s is not None:
                 extra["power_scale"] = _scale(factors, len(times_s)-1).tolist()
             extras[name] = extra

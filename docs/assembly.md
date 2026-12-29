@@ -552,3 +552,36 @@ assembly 或 parts.thermal 中 fixed_K 可按节点或锚点给出与 times_s �
 节点也计储热。使用序列时，thermostat_J 按 thermostat_nodes 顺序列出全部
 恒温和变温节点的逐步移出热量，已计入 sink_J。合成零热源例中第 3 号节点
 先输入 3.91489 mJ，再移出 4.60254 mJ。未模拟控制器和接触动态。
+
+### Prescribed surface flux / 指定表面热流
+
+```sh
+python - <<'PY' | os-physics - --fields fields/source_W,anchors/heater/mean_temperature_K
+import json
+c = json.load(open("examples/thermal_parts.json"))
+t = c["thermal"]
+del t["illuminated"]
+t.update(absorption=None, additional_sources=dict(cooler=dict(surface_flux=dict(
+    anchor="heater", source="synthetic cooler", inward_W_m2=-10000))))
+print(json.dumps(c))
+PY
+```
+
+Set absorption to null and omit illuminated (use empty triangles in
+assembly) for a purely thermal boundary problem. Under additional_sources
+each surface_flux uses a face anchor or, in direct assembly, faces with
+outward winding. Positive inward_W_m2 heats the body. Optional xyz
+gradient_W_m3 and origin_m give a signed linear profile in the structural
+frame. Use the source's nonnegative power_scale schedule outside surface_flux.
+The signed source_J and input_J include these applied loads. Their addition
+to other fluxes is deliberate. Check for double counting. Inspect both
+nodal_power_W and moment_W_m under additional_projections, since equal
+heating and cooling can have zero total power. Prescribed extraction
+does not model cooling hardware or limits.
+
+无光源设 absorption 为 null，省略 illuminated，直接用 assembly 时 triangles
+为空。additional_sources 中的 surface_flux 采用面锚点或直接指定外向 faces，
+正号流入。可用全局梯度和基准点给线性分布，逐步非负倍率放在 surface_flux
+外层。与其他输入相加，能账含符号。净功率为零也需看节点载荷与一阶矩。
+例中从 100 mm² 抽出 1 W，两段串联热阻合计 30 K/W，冷端 270 K。
+未模拟制冷能力限制。
