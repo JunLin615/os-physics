@@ -256,7 +256,7 @@ uses end temperatures. The log integrates interpolated temperatures.
 
 Optional fluid_study takes source and samples, each with positive
 probability and a complete fluid table. Probabilities sum to one.
-Hold the clocks fixed. When comparing a model, require identical nominal
+Clocks are fixed by default. When comparing a model, require identical nominal
 fluid inputs including source, then replace the selected stream's table
 and the log table together for each sample. Other streams stay nominal.
 Inspect interval covariance and total standard deviation separately
@@ -275,7 +275,7 @@ For prescribed outlet temperature the two errors can instead cancel.
 设置 aggregate_model 后可将热网细步账本求和，窗口一致且每个报告边界
 须精确落在模型网格上。后向欧拉用步末温度，量热日志按插值温度积分。
 分别改变采样和时间步。fluid_study 提供来源和若干完整比热表，正概率
-合计为一。时钟固定，名义表及来源须一致。每个样本同时替换日志和指定
+合计为一。默认时钟固定，名义表及来源须一致。每个样本同时替换日志和指定
 流路的表，其余流路不变。先逐样本相减，再统计差值协方差。只计所给
 情形。合成单腔 1 g、1 g/s、10.5 W，两秒流体净带走 10.5 (1+exp(−2)) J。
 每秒采样和计算各八次时，两项误差分别为 −0.01248、+0.17394 J。
@@ -293,7 +293,7 @@ With one outlet probe and a common fluid table, replace inlet and rate
 by feeds, an object with at least two named entries. Each contains
 its own inlet and rate channels. Match names to unique source strings
 on the selected [thermal mixer](thermal.md) when comparing a model.
-Use fixed clock and probe parameters. Each asynchronous integration
+Clocks and probe parameters are fixed by default. Each asynchronous integration
 uses its own time knots and the shared outlet. The outlet flow is
 assumed equal to the instantaneous sum of inlet flows. There is no
 mass accumulation, leakage or independent outlet meter. The signed
@@ -310,7 +310,7 @@ faulty meter. No measurements were used.
 
 一个出口探头与共用比热表时，用 feeds 替代入口和流量，按名称提供至少
 两组独立的 inlet、rate 记录。模型对照按合流各支路唯一的 source 匹配。
-固定时钟与探头参数。逐路异步积分，共用出口温度，假定出口流量始终等于
+默认固定时钟与探头参数。逐路异步积分，共用出口温度，假定出口流量始终等于
 各支路之和，无质量积累、泄漏或独立出口流量计。逐路检查质量和能量差。
 fluid_study 同步替换所有入口的表。合成例出口 310 K，300 和 320 K 两路
 分别为 1+t、3−t g/s，每克吸热 10.5 J 或放热 11.5 J，两秒逐段合计 −13、
@@ -468,3 +468,53 @@ The full-window sign remains uncertain. All inputs are synthetic.
 ±0.02 K，设门槛 0.001 J。四种等概率情形均先负后正，但累计量两正两负。
 计入流量标定误差后，逐段相应方向概率下界都超过 0.995，全窗方向仍未定。
 上述数字均由合成输入计算。
+
+### Asynchronous meter and probe clocks / 流量与差温异步时钟
+
+```sh
+python -m benchmarks.flow_clock both | os-physics --analysis calorimetry - --fields total_J,fluid_study/direction,fluid_study/samples
+PYTHONPATH=.:tests python -m unittest test_flow_clock
+```
+
+For joint timing, temperature and table scenarios, put clocks inside
+each fluid_study sample and omit the separate clock_study. Use the
+same offset_s, drift_ppm and pivot_s on calibrated times. A single
+inlet accepts inlet, rate and outlet. With multiple feeds, nest inlet
+and rate under feeds and then the feed name. Use outlet for the common
+temperature and outlet_rate for independent discharge. Pad the logs.
+Timing changes precede physical-time probe shifts and lag compensation.
+Keep the model on its original time grid.
+
+Recheck coverage and gaps, integrate again and refit meter gains for
+each changed time base. Interval mass covariance from shared discharge
+samples also changes. Inspect fit_status before using adjusted outcomes.
+If any required fit fails, adjustment_status is incomplete_fits and
+the adjusted summary is omitted. The clock probabilities are inputs.
+Fitting mass balance cannot identify the cause of an imbalance.
+
+In the synthetic ramp, cold and warm feeds are 1+t and 3−t g/s. Their
+temperatures start 20 K apart and both rise at 0.1 K/s. Set mode rate
+for a ±5 ms cold meter offset, temperature for a ±25 ms outlet probe
+offset or both for their independent combinations. All modes include
++200 and −150 ppm drift of outlet temperature and discharge about 1 s.
+With a cold offset δ seconds, the inferred flows sum to 4−δ g/s.
+Both fitted gains equal 4/(4−δ), even though only one inlet clock is
+shifted. Before gain adjustment the timing standard deviations of net
+heat are 0.11002 J and 0.02209 J separately. With a 0.001 J deadband
+the temperature offsets alone leave both totals positive. The meter
+offsets alone switch the sign. These are illustrative assumptions.
+
+在 fluid_study 各情形中加入 clocks，勿同时给独立 clock_study。按校准
+时间施加 offset_s、drift_ppm 和 pivot_s。单入口通道为 inlet、rate、
+outlet。多入口在 feeds 下按名称分别指定 inlet、rate，共用出口温度为
+outlet，独立出口流量计为 outlet_rate。预留记录余量，先校时，再按物理
+时刻施加温漂和探头响应修正。模型时钟不动。重新检查覆盖和间隔、积分、
+计算出口样本共用的协方差并拟合增益。任一所需拟合失效时，保留原始结果，
+不汇总修正结果。时钟概率来自输入，质量闭合无法单独定位误差来源。
+
+合成例冷热流率为 1+t 和 3−t g/s，温度相差 20 K，同以 0.1 K/s 上升。
+rate 模式冷流量计偏移 ±5 ms，temperature 模式出口温度计偏移 ±25 ms，
+both 为两者独立组合。各模式出口温度和流量计绕 1 s 分别漂移 +200 和
+−150 ppm。冷路时钟偏移 δ 秒时，两路都拟合出 4/(4−δ) 的增益。修正前
+两种偏移单独引入净热量标准差 0.11002 和 0.02209 J。在 0.001 J 门槛下，
+仅温度时偏仍均为正，仅流量时偏则有正有负。未实测。
