@@ -39,7 +39,7 @@ def _reflected_path(path_m, solid, field, motion):
 def study(method="Q2", plane=1, layers=1, mechanical_plane=1, mechanical_layers=1,
           max_steps=16, tolerance_K=1e-9,
           path_m=(.018,.00271,.00041,.020,.00271,.00041), *, depth=2, reverse_z=False,
-          trilinear=False):
+          trilinear=False, include_temperature=False):
     sizes = plane, layers, mechanical_plane, mechanical_layers, max_steps
     if any(type(n) is not int or n < 1 for n in sizes) or not 0 < tolerance_K < np.inf:
         raise ValueError("expected positive counts and finite positive tolerance")
@@ -83,6 +83,8 @@ def study(method="Q2", plane=1, layers=1, mechanical_plane=1, mechanical_layers=
                                       total_W=power.sum(), extra_W=power[len(base):].sum(),
                                       balance_W=(K[top] @ temp).sum()-power.sum()))
         if mismatch <= tolerance_K:
+            if include_temperature:
+                result["thermal_delta_K"] = temp.tolist()
             result["path"] = (_reflected_path(path_m, solid, field, motion) if reverse_z
                               else stress_path(path_m, method, solid, field, motion))
             return result

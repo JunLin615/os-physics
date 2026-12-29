@@ -697,3 +697,49 @@ with thickness refinement. This is a sensitivity check.
 20 nrad 以上降到以下。热账误差均小于 4e−12 W。默认路径 σzz 的
 均值分别为 −938.17 和 −1013.76 Pa，标准差为 1345.83 和 1171.83 Pa。
 厚向加密也改变温场取样位置，反馈会改变温度，尚不能据此判定收敛。
+
+### Frozen cooling and nested grids / 冻结散热与嵌套网格
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.fixture_sampling
+python -m benchmarks.fixture_sampling --reverse-z
+python -m benchmarks.fixture_sampling --plane 1 --plane-factor 2 --layer-factor 1
+```
+
+The first two synthetic runs share the same original-diagonal feedback
+problem with a 20 × 4 × 4 P1 heat grid and 20 × 4 × 2 P2 mechanical grid.
+Freeze the converged thermal iterate. The three rows use the requested
+mechanical diagonal throughout, including the coarse row.
+
+1. **coarse** samples the frozen P1 field at coarse mechanical vertices
+   and interpolates Q1 inside each brick.
+2. **held** evaluates that Q1 field on a nested mechanical grid. Each fine
+   brick lies inside one coarse brick, so Q1 interpolation reproduces the
+   field everywhere. This change includes mechanical contact discretization.
+3. **resampled** samples the original P1 field at the fine vertices and
+   uses Q1 again. Only the temperature representation changes from held.
+   The maximum absolute difference occurs at a fine vertex because the
+   difference is trilinear on each fine brick.
+
+The last command isolates in-plane refinement on a separate, smaller
+source. Use positive integer refinement factors. None of the fine runs
+updates the cooling law. Compare the oblique cut from (18, 2.71, 0.41)
+to (20, 2.95, 0.59) mm along the same line in the undeformed fixture.
+An unresolved source leaves the row list empty. Inspect each path for
+incomplete coverage before comparing traction. These comparisons share
+the mechanical solver and provide no continuum error bound.
+
+前两条命令共用原方向的反馈问题，热网格为 20 × 4 × 4，力学网格
+为 20 × 4 × 2。冻结收敛时的 P1 温场。三行均采用命令指定的力学
+剖分方向。coarse 在粗力学顶点采样并用 Q1 插值。held 将此 Q1 场
+延拓到嵌套细网格。每个细砖块都在一个粗砖块内，故温场处处保持，
+力学变化包含接触离散。resampled 在细顶点重新取 P1 温度后用 Q1
+插值，与 held 仅差热采样。二者在每个细砖内的差仍是三线性函数，
+绝对值最大值可在顶点取得。
+
+末条命令使用另一套较小的源问题单独改变面内分辨率。加密倍数须为
+正整数。细网格不更新散热。比较未变形夹具中从 (18, 2.71, 0.41)
+到 (20, 2.95, 0.59) mm 的同一条斜线。源迭代耗尽时结果行为空，
+比较前还需检查各路径是否完整。各行共用力学求解器，仅作合成数值
+对照，不能据此给出连续体误差界。
