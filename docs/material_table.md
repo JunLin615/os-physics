@@ -334,3 +334,54 @@ nor characterize an individual specimen.
 绝对偏差从 0.229 增至 0.446 N。测试另复算两温区各五个三维装配反力。
 最后一例刻意收窄标定后的工作范围，81 K 局部拟合余量 0.091 N，而原曲线
 超限 0.124 N。仅说明特定门槛可导致判断翻转，无法约束点间或试件误差。
+
+### Parameter uncertainty across fit intervals · 不同拟合温区的参数不确定度
+
+```sh
+python benchmarks/curve_variants.py | os-physics --analysis identify - --fields estimates,std,within_covariance,between_covariance,holdout
+```
+
+Supply `curve_variants` in identify for experiments and forecasts sharing
+one material_table restraint CSV and source. Each named interval selects
+inclusive zero-based first and last data rows (exclude the header) and
+has positive probability. Weights must sum to one. The caller assigns
+scenario weights before fitting. No likelihood or holdout adjusts them.
+Table loadings are sliced with the CSV. Observation sigma and shared
+loadings stay fixed across variants. Ensure each interval includes the
+fit center, mounting and operating temperatures. Any invalid or rank
+deficient fit stops the comparison. Inspect individual results inside
+variants, including profiles or forecasts when supplied.
+
+The combined estimates are weighted means. Total covariance is the
+weighted mean of local covariance matrices plus the weighted covariance
+of the estimates around their common mean. Holdout errors use the same
+rule with prediction variance, including shared measurement effects.
+The between term measures sensitivity to the two assumed approximation
+choices. It cannot detect a common bias or bound true model uncertainty.
+
+The synthetic study gives equal weights to 80–120 K and 80–100 K fits.
+Assume independent 0.5 N noise and a common 5 mK probe error linearized
+at the wide fit. Calibrate on 83, 89, 97 K loads. Within and between area
+SD are 0.0634 and 0.0417 mm², combining to 0.0759 mm². Estimated area
+is 99.9940 mm². Held-out 87 K interpolates the force calibration with
+−0.390 N error. 81 and 99 K extrapolate that calibration with +0.940 and
++0.334 N errors. All three temperatures remain **inside both material
+intervals**, independent of the CSV data rows. At 101 K the local variant
+would be invalid. The test checks dense linear fits in A and A/L(mount)
+with independent covariance and prediction contrasts.
+
+在 identify 的 curve_variants 中为同一来源、同一材料表的限长试验及
+预测指定各拟合温区。first 和 last 是从零计数的首尾数据行，含两端，
+表头不计。各 probability 为拟合前给定的正权重，总和为一。表内扰动
+随行截取，观测噪声和共同误差系数保持不变，不按留出结果调整权重。
+每段都须覆盖拟合中心、安装和工作温度，越界或秩不足则停止比较。
+variants 内保留各段完整结果。参数总协方差由段内协方差加权平均与
+各段估计相对加权均值的协方差相加得到。留出误差同理。段间差只反映
+所选近似方案的敏感性，无法识别共同偏差或给出误差上界。
+
+合成例取 80–120、80–100 K 各半，独立噪声 0.5 N，共同测温误差
+5 mK，按宽区间线性化。在 83、89、97 K 标定反力。面积估计
+99.9940 mm²，段内与段间标准差 0.0634、0.0417 mm²，合成 0.0759 mm²。
+87 K 为反力标定内插，偏差 −0.390 N；81 和 99 K 为反力标定外推，
+偏差 +0.940、+0.334 N。三点均未用于材料采样且仍在两个材料温区内。
+若改 101 K 则局部温区越界拒算。测试用独立线性拟合核查协方差和预测误差。
