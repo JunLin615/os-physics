@@ -350,3 +350,19 @@ and `python -m benchmarks.tank_power` separately.
 5.15 微米间隙记录保存开离时差、温差和细档累计热量。改为 5.12 微米时
 事件序列不同，无可比时差。量热记录对留出段各区间有符号输运求和，留出温度，
 仍使用该段功率观测。工程回放检验同实现复现，独立时间积分对照另跑上述两例。
+
+### Window and wall share / 接触时窗与壁面分流
+
+```sh
+python benchmarks/replay_instruments.py --case shoe_window --case tank_split
+```
+
+The window project stores sampled signed pressure and two triangulations.
+Replay starts at that interface. Regenerate the input to rerun the synthetic
+P1 thermal calculation. The tank project stores synthetic observations
+and fits the wall share, including a common meter zero. Check rank before
+comparing predictions when changing its basis.
+
+时窗工程从已采样的有符号压强和两组三角形开始回放，需重新生成输入才能重算合成
+热过程。量热工程保存合成观测，拟合壁面分流和共同表计零点。更改基函数后先检查
+秩再比较预测。
