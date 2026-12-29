@@ -1,0 +1,18 @@
+{
+  "kind":"parts","frame":"bench","source":"synthetic restrained gauge coupon","order":2,
+  "parts":{"bar":{"size_m":[0.02,0.01,0.01],"origin_m":[0,0,0],"shape":[4,2,1],"material":"metal"}},
+  "materials":{"metal":{"E_Pa":70000000000,"nu":0,"alpha_per_K":0.00002}},
+  "bonds":[],"tolerance_m":1e-10,
+  "anchors":{
+    "left":{"part":"bar","face":"x-","fixed_axes":[0]},
+    "right":{"part":"bar","face":"x+","fixed_axes":[0]},
+    "front":{"part":"bar","face":"y-","fixed_axes":[1]},
+    "bottom":{"part":"bar","face":"z-","fixed_axes":[2]},
+    "grid":{"part":"bar","face":"z+","window_m":[[0.005,0,0.01],[0.015,0.005,0.01]]}
+  },
+  "strain_gauges":{"axial":{"anchor":"grid","axis":[1,0,0]},
+                   "diagonal":{"anchor":"grid","axis":[1,1,0]},
+                   "lateral":{"anchor":"grid","axis":[0,1,0]}},
+  "thermal":{"conductivity_W_mK":{"metal":10},"fixed_K":{"left":310,"right":310},
+             "reference_K":300,"observe":"grid","absorption":null}
+}
