@@ -23,8 +23,10 @@ def geometry(divisions):
     return grid.solve([divisions]*3, [.02, .01, .01], "bench")
 
 
-def dense_coupon(*, nodal=False, divisions=1):
+def dense_coupon(*, nodal=False, divisions=1, tolerance_N=1e-10):
     """Build independent dense mechanics and free-plane heat balance from geometry."""
+    if not 0 < tolerance_N < np.inf:
+        raise ValueError("need positive finite mechanical tolerance")
     if not nodal and divisions != 1:
         raise ValueError("refinement requires nodal temperatures")
     mesh = geometry(divisions)
@@ -74,7 +76,7 @@ def dense_coupon(*, nodal=False, divisions=1):
             residual = K@u-load@t
             residual[:n] += C[:n, :n]@d
             tangent = (K+C)[np.ix_(free, free)]
-            if np.linalg.norm(residual[free]) < 1e-10:
+            if np.linalg.norm(residual[free]) < tolerance_N:
                 break
             u[free] -= np.linalg.solve(tangent, residual[free])
         else:
