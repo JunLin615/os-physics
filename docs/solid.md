@@ -307,3 +307,29 @@ static analyses. Stiffness itself does not vary with temperature.
 stiffness_Pa，行列均按 11、22、33、12、23、31，输入工程剪应变，
 输出真实剪应力。合成全约束例 xy 剪应力 −2.88 MPa。限恒定刚度、
 小应变，实体模态另需密度，静力可叠加变温膨胀。接近奇异时需核查灵敏度。
+
+### Interior traction / 内面牵引
+
+```sh
+python benchmarks/skew_conduction.py --restrained --emit 2 --jumps 1 | os-physics - --fields structure/traction_jumps
+```
+
+Set traction_jump_count on solid, assembly.structure or parts to return
+the largest RMS traction mismatches (0 disables). For each conforming
+interior face use the normal n pointing from cell 1 to cell 2. Integrate
+(σ₁−σ₂)n for jump_N and its squared norm for the area-weighted rms_Pa.
+Reconstruct strains on the face, including P2 displacement gradients
+and integrated temperature-dependent expansion. The aggregate uses all
+shared faces. No shared faces gives null RMS. Internal constraints or
+singular loads can produce real jumps. This diagnostic excludes nonmatching
+contact and boundary residuals and supplies no bound on stress error.
+The synthetic example gives 1.016 MPa between cells 20 and 46, while
+the whole mesh gives 0.366 MPa, falling to 0.116 MPa at n=4.
+
+在 solid、assembly.structure 或 parts 设 traction_jump_count，可按均方根
+输出牵引差最大的若干共形内面，默认 0 关闭。法向从前单元指向后单元，
+前减后牵引差积分为 jump_N，模平方按全部共面面积加权得均方根，
+无共面时为 null。直接重建面上的二阶位移梯度和变温自由应变。
+合成斜棱柱单元 20 与 46 间为 1.016 MPa，整体 0.366 MPa，n=4 时整体
+0.116 MPa。内约束或奇异载荷可导致真实跳跃，不覆盖错位接触及外边界，
+也不提供应力误差界。

@@ -147,7 +147,8 @@ def _tractions(faces, coordinates, spec):
 
 
 def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
-          gravity_m_s2=(0,0,0), order=1, thermal=None, mirrors=None, mirror_axes=""):
+          gravity_m_s2=(0,0,0), order=1, thermal=None, mirrors=None, mirror_axes="",
+          traction_jump_count=0):
     """Resolve named faces and point anchors after each rebuild."""
     if not parts or not source or tolerance_m < 0:
         raise ValueError("specify parts, source and a nonnegative tolerance_m")
@@ -262,6 +263,8 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
                      material_ids=labels, materials=list(materials.values()), fixed=sorted(fixed),
                      loads_N=force.tolist(), gravity_m_s2=gravity_m_s2, tractions=tractions,
                      frame=frame, order=order)
+    if traction_jump_count != 0 or type(traction_jump_count) is not int:
+        structure["traction_jump_count"] = traction_jump_count
     if prescribed:
         structure["prescribed_m"] = prescribed
     if foundations:
