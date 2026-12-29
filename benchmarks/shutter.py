@@ -10,7 +10,7 @@ else:
     from sparse_sweep import cantilever
 
 
-def exposure(n=1):
+def exposure(n=1, frequency_Hz=1000):
     setup = cantilever((8*n, 2*n, 2*n))
     structure = setup["structure"]
     x = np.asarray(structure["nodes_m"])
@@ -18,7 +18,7 @@ def exposure(n=1):
                for u in (.03, .12)]
     base = [1e-6 if i % 3 == 2 else 0. for i in structure["fixed"]]
     response = solve(dict(kind="support_drive", structure=structure, observe=observe,
-                          drive_Hz=[1000], stiffness_s=setup["stiffness_s"],
+                          drive_Hz=[frequency_Hz], stiffness_s=setup["stiffness_s"],
                           prescribed_real_m=[base], prescribed_imag_m=[[0.]*len(base)]))
     sample = response["samples"][0]
 

@@ -72,3 +72,39 @@ states. The crossing is neither a measured clock error nor a timing limit.
 −20 至 −15 s 间，n=1、2、3 得 −16.88、−15.68、−15.20 s，n=2 仅加倍时间
 分辨率得 −15.76 s。可能漏根。此处故意错开观测不同热状态，未测时钟偏差，
 也不能从交点推出允许误差。
+
+## Frequency and spatial error / 频率与空间误差
+
+```sh
+python -m pip install scikit-fem
+OPENBLAS_NUM_THREADS=1 python benchmarks/shutter_reference.py
+```
+
+Compare the linear tetrahedra above to independent quadratic hexahedra
+(4n,n,n) with the same node counts along each axis. Use consistent mass,
+relative motion forced by ω²M times the rigid translation and add that
+translation once before sampling. Integrate the complex exponential by
+endpoint subtraction. Both exposures last 250 µs at every frequency,
+first synchronous and then with the far shutter delayed 250 µs.
+complex_error_m is the magnitude of the phasor difference at each probe.
+
+| n | tet first Hz | hex first Hz | tet 1200 Hz synchronous µrad | hex 1200 Hz synchronous µrad |
+|---|---:|---:|---:|---:|
+| 1 | 1677.91 | 1146.24 | −8.05 | +68.49 |
+| 2 | 1311.79 | 1134.68 | −44.06 | +59.90 |
+| 3 | 1218.69 | 1132.20 | −333.65 | +58.30 |
+
+At 1200 Hz the meshes put the drive on opposite sides of the first mode.
+At n=3 the far probe discrepancies at 500, 1000 and 1200 Hz are 0.0614,
+2.297 and 56.31 µm. Agreement on the sign at 500 Hz does not transfer
+across the resonance. These are synthetic differences between approximations,
+with no measured damping or certified magnitude. See also the [pulse
+comparison](pulse_planes.md).
+
+独立二次六面体 (4n,n,n) 与一次四面体各轴节点数相同。用一致质量与
+ω²M 乘刚体平移作为相对载荷，采样前只加回一次平移，复指数用原函数
+端点差积分。各频率均曝光 250 µs，先同步再将远端推迟 250 µs。表列
+第一固有频率与 1200 Hz 同步读数。两网格将 1200 Hz 放在一阶模态两侧，
+加密反而放大差异。n=3 远点在 500、1000、1200 Hz 的复位移差模分别为
+0.0614、2.297、56.31 µm。低频同号不能外推到共振附近。合成近似对照，
+阻尼未经实测，未认证幅值。另见[时域脉冲](pulse_planes.md)。
