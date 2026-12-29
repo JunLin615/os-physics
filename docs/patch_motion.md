@@ -422,3 +422,24 @@ The synthetic ramp gives 70 microstrain and +0.35 µm along y on average.
 保留非刚体形变。二次位移平方乘线性增益为五次，逐裁剪三角形用
 4 × 3 高斯点积分。电路滤波只适用于应变，覆盖不全时两类读数均缺失。
 合成升温的曝光均值为 70 微应变，沿 y 平移 +0.35 微米。
+
+### Does a clock correction add a sample? / 对时会增加采样吗？
+
+Add `"frequencies_Hz":[0,0.5,1]` and `"clock_pairs_s":[[0,0],[0.5,0.75],[1,1]]`
+to the ramp. The mean becomes 52.5 microstrain. In `sampling`, standard
+gains and variance errors assume straight interpolation between original
+acquisitions **in common time**. With clock pairs, `local_mean_gain` gives
+the actual local interpolation rule (real, imaginary, phase zero at window
+center). `worst_clock_difference` compares these gains and
+`local_worst_mean_error` compares the latter to continuous exposure, each
+maximized over phase for a unit sinusoid in common time. At 0.5 Hz they
+are 0.25 and about 0.684. At 1 Hz both endpoints coincide in phase and
+the mean error can reach 1. These diagnostics apply to individual linear
+pose or strain components before filtering. They do not infer spectra.
+
+给升温输入添加上述频率和时钟表，均值变为 52.5 微应变。常规增益和方差误差
+按原始采样点之间在公共时间上线性插值计算。给定时钟表时，另报本地插值
+复增益（曝光中心为相位原点，实部、虚部）、两种插值的最大均值差和本地
+插值相对连续曝光的最大均值误差。按公共时间单位正弦遍历相位，0.5 Hz
+两项误差为 0.25 和约 0.684。1 Hz 两端同相，均值误差仍可达 1。
+只适用于滤波前各线性位姿或应变分量，不能由此反推频谱。
