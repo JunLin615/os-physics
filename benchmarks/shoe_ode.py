@@ -105,7 +105,11 @@ def reference(mesh, rtol=1e-10, *, gap_m=3.7e-6, watch=None):
     if not ode.success:
         raise RuntimeError(ode.message)
     theta = ode.y[:-1, -1]
-    extra = {} if watch is None else dict(switch_s=ode.t_events[0].tolist())
+    extra = {}
+    if watch is not None:
+        ids = np.flatnonzero(x[:, 0] == .02)
+        extra = dict(switch_s=ode.t_events[0].tolist(), nodes=ids.tolist(),
+                     signed_pressure_Pa=(spring*evaluate(theta)[2][ids]).tolist())
     return dict(**extra, heat_J=float(ode.y[-1, -1]), compression_N=float(evaluate(theta)[1]),
                 temperature_K=(theta+300).tolist(), evaluations=ode.nfev)
 
