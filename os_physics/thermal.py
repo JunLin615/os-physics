@@ -114,8 +114,13 @@ class _Bar:
 
 
 def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convection=(), radiation=(),
-          times_s=None, initial_K=None, capacity_J_K=None, extra_power_W=None):
-    """Solve a steady network or take backward Euler steps at the given times."""
+          times_s=None, initial_K=None, capacity_J_K=None, extra_power_W=None, integrator="backward_euler"):
+    """Steady balance, backward Euler or modal exponential propagation."""
+    if integrator not in ("backward_euler", "exponential"):
+        raise ValueError("unknown thermal integrator")
+    exponential = integrator == "exponential"
+    if exponential and times_s is None:
+        raise ValueError("exponential propagation requires times_s")
     geometry = {}
     if grid is not None:
         p, edges, baths, cap, geometry = _grid(**grid)
@@ -276,42 +281,75 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
             power = baseline + extra[index]
         previous = temp.copy()
         storage = cap / dt
-        for iteration in range(60):
-            residual, loss = evaluate(temp, previous, storage)
-            error = float(np.max(np.abs(residual[free]), initial=0.))
-            # A very small heat input may still cause a large temperature
-            # change through a highly insulating path. Always apply it once.
-            tolerance = 1e-10 * (1 + np.abs(power[free]))
-            if error == 0:
-                break
-            try:
-                if nonlinear or lu is None or dt != factored_dt:
-                    lu = factorize(temp, storage)
-                    factored_dt = dt
+        if exponential:
+            if nonlinear:
+                raise ValueError("exponential propagation requires constant links and no radiation or bars")
+            residual, loss = evaluate(previous, previous, 0.)
+            average = previous.copy()
+            if free.any():
+                if index == 0:
+                    entries = np.concatenate((h, a, -a, b, -b))
+                    G = coo_matrix((entries, (rows,cols)), shape=(n,n)).tocsr()[free][:,free]
+                    scale = 1 / np.sqrt(cap[free])
+                    rates, modes = np.linalg.eigh(scale[:,None]*G.toarray()*scale)
+                    rates = np.maximum(rates, 0)
+                    basis = scale[:,None] * modes
                     factorizations += 1
-                change = lu.solve(-residual[free])
-            except RuntimeError as exc:
-                raise ValueError("singular thermal system, check links and sinks") from exc
-            if (iteration and np.all(np.abs(residual[free]) <= tolerance)
-                    and np.all(np.abs(change) <= 1e-9)):
-                break
-            candidate = temp[free] + change
-            if conductors:
-                candidate = np.clip(candidate, lower[free], upper[free])
-                if np.array_equal(candidate, temp[free]) and np.any(change):
-                    raise ValueError("thermal solution stalled at bar conductivity range")
-            temp[free] = candidate
-            if not np.isfinite(temp).all() or np.any(temp <= 0):
-                raise ValueError("invalid temperature during iteration, check loads and material data")
+                # Integrate each mode and its interval average from initial slope.
+                x = dt * rates
+                phi = np.divide(-np.expm1(-x), x, out=np.ones_like(x), where=x!=0)
+                small = x < 1e-4
+                psi = np.divide(1-phi, x, out=np.empty_like(x), where=~small)
+                psi[small] = .5 - x[small]/6 + x[small]**2/24
+                slope_dt = -dt * (basis.T @ residual[free])
+                temp[free] += basis @ (phi*slope_dt)
+                average[free] += basis @ (psi*slope_dt)
+                if not np.isfinite(temp).all() or np.any(temp <= 0):
+                    raise ValueError("invalid temperature during propagation")
+            # Interval flux averages give the energy ledger, final rates remain instantaneous.
+            ledger, mean_loss = evaluate(average, average, 0.)
+            ledger += storage*(temp-previous)
+            error = float(np.max(abs(ledger[free]),initial=0))
+            residual, loss = evaluate(temp,temp,0.)
+            iteration = 0
         else:
-            raise ValueError("thermal balance did not converge, check scaling and loads")
+            for iteration in range(60):
+                residual, loss = evaluate(temp, previous, storage)
+                error = float(np.max(np.abs(residual[free]), initial=0.))
+                # A very small heat input may still cause a large temperature
+                # change through a highly insulating path. Always apply it once.
+                tolerance = 1e-10 * (1 + np.abs(power[free]))
+                if error == 0:
+                    break
+                try:
+                    if nonlinear or lu is None or dt != factored_dt:
+                        lu = factorize(temp, storage)
+                        factored_dt = dt
+                        factorizations += 1
+                    change = lu.solve(-residual[free])
+                except RuntimeError as exc:
+                    raise ValueError("singular thermal system, check links and sinks") from exc
+                if (iteration and np.all(np.abs(residual[free]) <= tolerance)
+                        and np.all(np.abs(change) <= 1e-9)):
+                    break
+                candidate = temp[free] + change
+                if conductors:
+                    candidate = np.clip(candidate, lower[free], upper[free])
+                    if np.array_equal(candidate, temp[free]) and np.any(change):
+                        raise ValueError("thermal solution stalled at bar conductivity range")
+                temp[free] = candidate
+                if not np.isfinite(temp).all() or np.any(temp <= 0):
+                    raise ValueError("invalid temperature during iteration, check loads and material data")
+            else:
+                raise ValueError("thermal balance did not converge, check scaling and loads")
+            ledger, mean_loss = residual, loss
         peak = max(peak, error)
         counts.append(iteration)
         if transient:
             history.append(temp.tolist())
             supplied = float(dt * np.sum(power))
-            environment = float(dt * np.sum(loss))
-            thermostat = float(-dt * np.sum(residual[fixed]))
+            environment = float(dt * np.sum(mean_loss))
+            thermostat = float(-dt * np.sum(ledger[fixed]))
             stored = float(cap @ (temp - previous))
             energy.append(dict(input_J=supplied, environment_J=environment,
                                sink_J=thermostat, stored_J=stored,
@@ -321,7 +359,7 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
                   sink_W=np.where(fixed, -residual, 0.).tolist(),
                   environment_W=loss.tolist(), residual_W=peak, iterations=counts)
     if transient:
-        result.update(times_s=times.tolist(), history_K=history, intervals=energy)
+        result.update(integrator=integrator, times_s=times.tolist(), history_K=history, intervals=energy)
     if geometry:
         result.update(grid=geometry, power_W=power.tolist())
     if conductors or geometry:

@@ -53,3 +53,24 @@ For pulses omit settling_limit_rad since the driver needs a constant target.
 已有字段。输出标量的差值以基准为零，未确定读数保留 null。实验台两侧热导
 各改为 0.1 或 0.4 W/K 时，稳态分别为 3.33 或 1.67 mrad。弱导热工况在
 20 s 内尚未进入容差范围。脉冲加热请省略稳态判据。保留两个输入文件以复算。
+
+## Continuous reference / 连续时间对照
+
+After installation run `python benchmarks/settling.py`. For these symmetric
+networks the indication approaches its final value with time constant
+τ = C/(G_bench + 2 G_cross). The 10 µrad crossing is
+τ log(|steady_rad|/1e-5). Compare the first sampled time inside the band.
+
+| Mount | Continuous s | Backward Euler 0.25 s | Backward Euler 0.015625 s | Exponential 0.25 s |
+| --- | ---: | ---: | ---: | ---: |
+| Direct | 0.46890 | 1.0 | 0.50 | 0.50 |
+| Post | 13.80365 | 14.5 | 13.859375 | 14.0 |
+
+The default coarse step overestimates direct settling by more than a factor
+of two. Set network.integrator to exponential for small linear models.
+The exponential method removes time integration bias here, while finite
+sampling still delays detection. The synthetic ranking survives refinement.
+
+连续解的时间常数等于单侧热容除以单侧对实验台热导与两倍横向热导之和。
+默认粗步长对直装的稳定时间高估一倍以上。小型线性模型可选 exponential，
+在采样时刻恢复解析读数。采样间隔仍影响首次达标时间。本例排序未随加密改变。

@@ -137,3 +137,18 @@ large 3D problems memory intensive. Check scaling on representative grids.
 仅在一次求解内保留最近一次分解，步长改变后按需重算。热源变化只影响右端项。
 辐射、非零热导斜率或查表导热杆会触发逐次牛顿求解重新分解。factorizations
 包含验证收敛时使用的分解。完整温度历史和三维稀疏消元填充仍会占用内存。
+
+## Linear exponential steps / 线性指数推进
+
+Set integrator to exponential for small transient networks with constant
+conductances, fixed temperatures, convection and piecewise constant powers.
+No radiation, bars or variable links. This uses a dense symmetric eigensolve
+after capacity scaling. The integrated modal slopes give both endpoint and
+interval-average temperatures, including isolated zero-rate modes. Energy
+terms use interval averages, reported link and sink rates are instantaneous
+at the end, and residual_W checks the interval-average nodal balance.
+Default backward_euler remains sparse. See [warm-up timing](monitor.md).
+
+小型线性瞬态网络可选 integrator 为 exponential，允许分段恒功率、固定温度
+和对流。热容缩放后采用稠密对称特征值分解，含零衰减模态。时段能量按积分
+均值计算，末端功率为瞬时值，残差检验时段平均热平衡。默认仍用稀疏后向欧拉。

@@ -53,7 +53,7 @@ def solve(network, structure, sections, reference_K, near_m, far_m, datum_m,
         if settling_limit_rad < 0 or "times_s" not in heat:
             raise ValueError("settling requires transient times and nonnegative tolerance")
         steady = thermal.solve(**{k: v for k, v in network.items()
-                                  if k not in ("times_s", "initial_K", "capacity_J_K")})
+                                  if k not in ("times_s", "initial_K", "capacity_J_K", "integrator")})
         target = response(steady["temperature_K"])["pointing_rad"]
         last = max((i for i, v in enumerate(history)
                     if abs(v["pointing_rad"] - target) > settling_limit_rad), default=-1)
