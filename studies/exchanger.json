@@ -1,5 +1,6 @@
 {
   "source":"synthetic plate cooler with imposed films and constant fluid capacity rates",
+  "axial_reference_tolerance":1e-7,
   "cells":16, "arrangement":"counter", "axial_conduction":true,
   "length_m":0.1, "width_m":0.05, "thickness_m":0.002, "wall_k_W_mK":200,
   "hot_inlet_K":320, "cold_inlet_K":290,
