@@ -692,3 +692,52 @@ with updated geometry and history transfer before trusting the loads.
 200 mm² 却都曾超过示例限值 15 µm，外圈第 4 步、中心第 6 步，标记
 耗散 233.38 µJ。只筛查已采样历史，不代表实际失接面积或误差界，不改反力
 或迁移锚点。需细分查漏，显著变配对需另用更新几何并传递历史的模型。
+
+#### Translating rail · 平移导轨
+
+```sh
+os-physics examples/rail.json --fields history/1/rail,history/2/resultants/0/cumulative_slip_work_J
+python -m unittest discover -s tests -p test_rail.py
+```
+
+Optional top-level `rail` resolves changing partners for a homogeneous
+rigid strip translating along one unit tangent `direction`. Give its
+reference xyz `origin_m` and strictly increasing scalar `nodes_m` in
+the structure frame. One preloaded patch with fixed contact nodes and
+parallel normals is required. Set absolute `support_m` along the axis
+from zero, with straight strokes between steps. Rotations and uncovered
+samples are rejected. Assume constant pressure, full transverse coverage
+and identical properties along the strip. Only the rigid strip may have
+large travel. There is no deformable partner remeshing or rail temperature
+solve.
+
+For each fixed material sample, subtract platen travel from its initial
+axial coordinate to obtain `position_m`. At a knot choose the segment
+to the right except at the final endpoint. Report zero-based `segment`
+and unsigned index change `crossings`. Carry each sample's global spring
+anchor unchanged across segment boundaries. Interpolate the opposite
+endpoint force onto rail nodes (`reaction_N`). Integrate linear shape
+functions on each traversed segment over the sliding tail of the stroke,
+excluding elastic loading and reversal. The resulting rail `slip_work_J`
+is an alternative distribution of the same total irreversible energy,
+before partition. Only `external_W` represents the rail's share per
+interval when friction heating is enabled. This projection conserves
+total work and its axial first moment for the discrete samples. Refine
+the patch for spatial resolution.
+
+顶层可选 `rail` 表示均质刚性长条，坐标为结构系中相对原点的轴向投影减导轨
+平移量。输入单位切向、三维原点、严格递增的一维节点坐标，逐步给出从零开始的
+绝对平移。仅单区恒压预紧、平行法向、接触节点固定、横向全覆盖。只允许导轨
+大行程，拒绝转动和越界。节点取右段，末端取左段，输出从零起的段号和跨段数。
+锚点跟随固定采样点，换段保留全局历史。反力按末位置分配到导轨节点，沿实际
+滑移区间逐段积分线性形函数，排除弹性加载与反向卸载。导轨耗散为分热前同一笔
+功的另一种分布，不可重复相加。开启分热时 external_W 才是逐节点流向导轨的
+平均功率。保留离散样点总功和轴向一阶矩，需加密接触面。未求导轨温度或双变形体重配对。
+
+Synthetic example / 合成对照：10 N × 0.3 = 3 N, elastic travel / 弹性行程
+3 µm. Travel / 行程 0 → 12 → 11.996 → 0 mm. Every sample crosses a knot
+on the short reversal with zero slip heat and spring energy dropping
+from 4.5 to 0.5 µJ. Total dissipation is 3 × (0.011997 + 0.011994) =
+0.071973 J. Independent quadrature checks each nodal work on the first
+stroke. 短回退全部换段，无摩擦热，弹性储能由 4.5 降至 0.5 µJ。全程耗散
+0.071973 J，首程逐节点与独立数值求积核对。

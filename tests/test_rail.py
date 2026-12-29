@@ -1,0 +1,57 @@
+import json
+from pathlib import Path
+from unittest import TestCase
+
+import numpy as np
+from scipy.integrate import quad
+
+from os_physics import solve
+
+
+class Rail(TestCase):
+    def setUp(self):
+        self.case = json.loads((Path(__file__).parents[1]/"examples/rail.json").read_text())
+
+    def test_reverse(self):
+        a, b, c = solve(self.case)["history"]
+        # 3 N Coulomb cap, 3 um elastic travel. From 0 to 12 mm, reverse
+        # through 4 um (stick), then return to origin.
+        for row, shear, stroke, midpoint in [(a, 3, .011997, .005-.0060015),
+                                              (b, -1, 0., 0.),
+                                              (c, -3, .011994, .005-.005997)]:
+            rail = row["rail"]
+            r = np.array(rail["reaction_N"])
+            np.testing.assert_allclose(r.sum(axis=0), [10, -shear, 0], atol=1e-10)
+            nodes = np.array(self.case["rail"]["nodes_m"])
+            energy = np.array(rail["slip_work_J"])
+            self.assertTrue(np.all(energy >= 0))
+            self.assertAlmostEqual(energy.sum(), 3*stroke, places=13)
+            self.assertAlmostEqual(energy @ nodes, 3*stroke*midpoint, places=14)
+            self.assertAlmostEqual(row["resultants"][0]["shear_elastic_J"],
+                                   shear**2/2e6, places=14)
+            self.assertAlmostEqual(sum(rail["external_W"]), row["friction_external_W"])
+            self.assertAlmostEqual(sum(row["friction_nodal_W"]), 3*stroke*.25)
+        self.assertGreater(min(a["rail"]["crossings"]), 1)
+        self.assertGreater(max(b["rail"]["crossings"]), 0)
+
+    def test_material_distribution(self):
+        nodes = np.array(self.case["rail"]["nodes_m"])
+        row = solve(self.case)["history"][0]
+        # Each y edge carries half the load. Integrate nodal hat functions
+        # versus prescribed travel, independently of the transfer routine.
+        expected = []
+        for hat in np.eye(len(nodes)):
+            expected.append(sum(quad(lambda d: 1.5*np.interp(y-d, nodes, hat),
+                                     3e-6, .012, points=y-nodes)[0] for y in (0., .01)))
+        np.testing.assert_allclose(row["rail"]["slip_work_J"], expected, atol=1e-15)
+        np.testing.assert_allclose(nodes @ np.array(row["rail"]["reaction_N"]),
+                                   -.007*np.array([10, -3, 0]), atol=1e-15)
+
+    def test_bounds(self):
+        for field, value in [("direction", [1, 0, 0]), ("nodes_m", [-.01, .02]),
+                             ("nodes_m", [-1, 0, 0, 1])]:
+            with self.assertRaisesRegex(ValueError, "rail"):
+                solve(dict(self.case, rail=dict(self.case["rail"], **{field: value})))
+        self.case["steps"][0]["support_m"][0][2] = 1e-6
+        with self.assertRaisesRegex(ValueError, "translation"):
+            solve(self.case)
