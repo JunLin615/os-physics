@@ -515,3 +515,29 @@ bounds separately from the simulated union.
 20000 次通过 12073 次。按采集顺序给定期望减候选的偏差，按设定
 对比协方差归一的广义特征向量投影，投影平方除以特征值得非中心参数。
 各项分布单独报告截断范围，偏差大时可能未解。并集仍以共用记录模拟。
+
+### Drift between clock checks / 对时之间的漂移
+
+```sh
+python -m benchmarks.probe_clock | os-physics --analysis probe_events - --fields scenarios
+```
+
+A scenario's delay_s may be a scalar or one signed offset per acquisition.
+Sample the physical difference at acquisition time minus offset. These
+model times must increase strictly. Outside the library the entire
+scenario is unsupported. Zero resets stay on the acquisition clock.
+Offsets are prescribed, with the same covariance in acquisition order.
+
+In the synthetic example the clocks agree at both ends. Offsets of
+[0, 40, 200, −100, 0] ms change the joint score to 13.0753 for a
+reset at 3 s, outside the 95% region. Adding a reset at 2 s leaves
+that held reading alone in its epoch. Its absolute value becomes
+unconstrained and the score drops to 0.1667. Both zero-delay cases
+pass. Acceptance with extra resets does not identify the clock.
+
+每个方案的 delay_s 可取标量或逐次有符号偏移。按采集时间减偏移查询
+物理温差，查询时间须严格递增，超界时整组不支持。校零仍按采集时钟，
+协方差按采集顺序，偏移为给定量。合成例两端对时无误，中间偏移为
+40、200、−100 毫秒。仅在第 3 秒校零，联合分数 13.0753 超出 95% 区域。
+第 2 秒也校零后，该留出点单独成期，绝对值不受约束，分数降至 0.1667。
+零延时两组均通过，增加校零后通过不能确定时钟。

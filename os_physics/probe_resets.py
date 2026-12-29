@@ -196,15 +196,22 @@ def events(*, times_s, model_times_s, library_K, scenarios, training_K,
     for scenario in scenarios:
         if not isinstance(scenario, dict) or set(scenario) != {"delay_s", "resets_s"}:
             raise ValueError("pair each delay_s with resets_s")
-        delay = float(scenario["delay_s"])
+        delay = np.asarray(scenario["delay_s"], float)
+        if delay.shape not in ((), t.shape):
+            raise ValueError("provide one delay_s or one value per acquisition")
         resets = np.asarray(scenario["resets_s"], float)
-        if (not np.isfinite(delay) or resets.ndim != 1 or not np.isfinite(resets).all()
+        if (not np.isfinite(delay).all() or resets.ndim != 1 or not np.isfinite(resets).all()
                 or np.any(np.diff(resets) <= 0)):
             raise ValueError("finite delay and increasing reset times required")
         starts = np.unique(np.searchsorted(t, resets))
         schedule = starts[(starts > 0) & (starts < len(t))].tolist()
-        query = t-delay
-        row = dict(delay_s=delay, resets_s=resets.tolist(), reset_schedule=schedule)
+        with np.errstate(over="ignore"):
+            query = t-delay
+        if not np.isfinite(query).all() or np.any(query[1:] <= query[:-1]):
+            raise ValueError("corrected model times must be finite and strictly increasing")
+        row = dict(delay_s=delay.tolist(), resets_s=resets.tolist(), reset_schedule=schedule)
+        if delay.ndim:
+            row["query_s"] = query.tolist()
         rows.append(row)
         if query[0] < grid[0] or query[-1] > grid[-1]:
             row.update(status="outside_model", prediction=None)
