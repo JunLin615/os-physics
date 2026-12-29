@@ -57,3 +57,5 @@ Run `python benchmarks/gradient.py` after installation to reproduce the
 [Photonics beam input · 光束输入](docs/photonics.md) ·
 [Solid modes · 实体模态](docs/solid_modes.md) ·
 [VTK export · 场导出](docs/export.md)
+
+[Force-dependent thermal joints · 接触力与传热反馈](docs/joint.md)
