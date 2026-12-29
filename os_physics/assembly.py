@@ -250,7 +250,7 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
           reference_K, observe, tolerance_m=1e-9, times_s=None, initial_K=None,
           capacity_J_m3K=None, power_scale=None, pose_indices=None, thermal_interfaces=(),
           thermal_baths=(), radiation=(), conductivity_law=None, thermometers=None,
-          capacity_law=None, additional_sources=None, cavities=()):
+          capacity_law=None, additional_sources=None, cavities=(), snapshot_indices=None):
     """Isotropic per-material conduction with prescribed nodal temperatures."""
     x = np.asarray(structure["nodes_m"], float)
     n = len(x)
@@ -371,7 +371,7 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
 
     history = {}
     if times_s is None:
-        if any(v is not None for v in (capacity_J_m3K, power_scale, initial_K, pose_indices, capacity_law)):
+        if any(v is not None for v in (capacity_J_m3K, power_scale, initial_K, pose_indices, snapshot_indices, capacity_law)):
             raise ValueError("provide times_s for transient assembly inputs")
         q, rates = sources(0, 1.)
         iterations = 0
@@ -404,10 +404,15 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             raise ValueError("initial_K must be positive per node and match fixed_K")
         if np.any(cap <= 0):
             raise ValueError("every transient node needs positive assembled thermal capacity")
-        indices = [] if pose_indices is None else list(pose_indices)
-        if (any(type(i) is not int or not 0 <= i < len(times) for i in indices)
-                or len(set(indices)) != len(indices)):
-            raise ValueError("pose_indices must contain unique time indices")
+        def selected(request, label):
+            selected_ids = [] if request is None else list(request)
+            if (any(type(i) is not int or not 0 <= i < len(times) for i in selected_ids)
+                    or len(set(selected_ids)) != len(selected_ids)):
+                raise ValueError(f"{label} must contain unique time indices")
+            return selected_ids
+
+        indices = selected(pose_indices, "pose_indices")
+        snapshots = selected(snapshot_indices, "snapshot_indices")
         T[:] = initial
         if law:
             law.check(T)
@@ -479,13 +484,28 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
                        capacity_J_K=cap.tolist(), power_scale=scale.tolist())
     if not np.isfinite(T).all() or np.any(T <= 0):
         raise ValueError("nonphysical solution, inspect mesh and temperature limits")
-    flux = [op @ T[cell] for op, cell in zip(operators,cells)]
+    def heat_flux(temp):
+        base = np.array([op @ temp[cell] for op, cell in zip(operators,cells)])
+        if law:
+            base *= (1+law.change(temp))[:, None]
+        return base.tolist()
+
+    flux = heat_flux(T)
     fields, pose = mechanical(T)
     if history:
-        history["pose_history"] = [
-            dict(index=i, time_s=float(times[i]),
-                 pose=pose if i == len(times)-1 else mechanical(np.asarray(temperatures[i]))[1])
-            for i in indices]
+        poses = {}
+        saved = {}
+        requested = set(snapshots)
+        for i in dict.fromkeys(indices+snapshots):
+            state, position = ((fields,pose) if i == len(times)-1 else
+                               mechanical(np.asarray(temperatures[i])))
+            poses[i] = dict(index=i, time_s=float(times[i]), pose=position)
+            if i in requested:
+                at_time = flux if i == len(times)-1 else heat_flux(np.asarray(temperatures[i]))
+                saved[i] = dict(poses[i], structure=state, flux_W_m2=at_time)
+        history["pose_history"] = [poses[i] for i in indices]
+        if snapshot_indices is not None:
+            history["snapshots"] = [saved[i] for i in snapshots]
     if schedules:
         history["thermostat_nodes"] = np.flatnonzero(~free).tolist()
     if extras:
@@ -502,7 +522,6 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
     if law:
         factor = 1 + law.change(T)
         history["cell_conductivity_W_mK"] = (law.k*factor).tolist()
-        flux = np.asarray(flux)*factor[:, None]
     if closed:
         history["cavities"] = [c.report(T) for c in closed]
     if radiators:
@@ -528,6 +547,6 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             history["thermal_interfaces"].append(dict(
                 summary, heat_W=float(g @ jump), mean_jump_K=float(mean),
                 max_jump_K=float(np.max(abs(jump)))))
-    return dict(projection=projection, temperature_K=T.tolist(), flux_W_m2=np.array(flux).tolist(),
+    return dict(projection=projection, temperature_K=T.tolist(), flux_W_m2=flux,
                 sink_W=np.where(free,0,sink).tolist(), residual_W=float(max(abs(sink[free]),default=0)),
                 balance_W=float(balance), structure=fields, pose=pose, **history)

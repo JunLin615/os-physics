@@ -1,0 +1,150 @@
+{
+  "kind": "parts",
+  "source": "synthetic thermal reversal in a rotated material",
+  "frame": "bench",
+  "tolerance_m": 1e-10,
+  "order": 2,
+  "parts": {
+    "mirror": {
+      "origin_m": [
+        0,
+        0,
+        0
+      ],
+      "size_m": [
+        0.02,
+        0.01,
+        0.01
+      ],
+      "shape": [
+        2,
+        1,
+        1
+      ],
+      "material": "A"
+    }
+  },
+  "materials": {
+    "A": {
+      "E_Pa": 70000000000.0,
+      "nu": 0.23,
+      "principal_expansion": {
+        "axes": [
+          [
+            0.8,
+            0.6,
+            0
+          ],
+          [
+            -0.6,
+            0.8,
+            0
+          ],
+          [
+            0,
+            0,
+            1
+          ]
+        ],
+        "alpha_per_K": [
+          2e-05,
+          5e-06,
+          -1e-06
+        ]
+      },
+      "alpha_law": {
+        "slope_per_K2": [
+          2e-07,
+          -2e-07,
+          0
+        ],
+        "range_delta_K": [
+          -20,
+          30
+        ]
+      }
+    }
+  },
+  "bonds": [],
+  "anchors": {
+    "origin": {
+      "part": "mirror",
+      "point_m": [
+        0,
+        0,
+        0
+      ],
+      "fixed_axes": [
+        0,
+        1,
+        2
+      ]
+    },
+    "axial": {
+      "part": "mirror",
+      "point_m": [
+        0.02,
+        0,
+        0
+      ],
+      "fixed_axes": [
+        1,
+        2
+      ]
+    },
+    "lateral": {
+      "part": "mirror",
+      "point_m": [
+        0,
+        0.01,
+        0
+      ],
+      "fixed_axes": [
+        2
+      ]
+    },
+    "bath": {
+      "part": "mirror",
+      "face": "x-"
+    },
+    "end": {
+      "part": "mirror",
+      "face": "x+"
+    }
+  },
+  "thermal": {
+    "conductivity_W_mK": {
+      "A": 10
+    },
+    "reference_K": 300,
+    "fixed_K": {
+      "bath": [
+        300,
+        310,
+        295,
+        300
+      ]
+    },
+    "observe": "end",
+    "absorption": null,
+    "times_s": [
+      0,
+      50,
+      100,
+      150
+    ],
+    "initial_K": 300,
+    "capacity_J_m3K": {
+      "A": 1000000.0
+    },
+    "snapshot_indices": [
+      0,
+      1,
+      2,
+      3
+    ]
+  },
+  "mirrors": {
+    "end": 5e-07
+  }
+}
