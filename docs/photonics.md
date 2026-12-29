@@ -610,3 +610,30 @@ R 为射线半径。归一平均及三个顶点矩的统一截断界 ε 给弦�
 ε(1 + Σ|gᵢ|)，标称复场 F₀ 自身还需加 asin(ε/|F₀|) 角误差。
 96 阶仍未决，128 阶两规则的偏移均在 ±8.562 微弧度内。条件限给定
 一次温场、二次位移及精确算术，不包含场解误差与其他用户余量。
+
+### A shared path change / 共用校准量下的光程变化
+
+```sh
+PYTHONPATH=../os-photonics python -m benchmarks.feedback_exchange record ../g32.json
+for flag in '' --fan; do
+  python -m benchmarks.feedback_coherent ../g32.json --orders 128 --waist-m .00013 --center-bary .15 .65 .2 --deformed --calibration studies/gauge_motion.json --ray-radius 1.8 --precision-check $flag
+done
+```
+
+Optional axial_m gives P2 changes in z at vertices 0,1,2 and midpoints
+01,12,20 of the face. Multiply by the same u as the temperature and gain.
+The normal-incidence phase adds u·4πδz/λ. Hold the nominal pupil weights,
+including any nominal deformed area, fixed. On calibration circles of
+radius R multiply the majorant by exp(R max |4πδz/λ|) at the rule nodes.
+On spatial rays add the P2 height variation bound for δz. The 50-digit
+endpoint check starts from the original nodal fields and rule coordinates,
+with the same floating weights. It tests interpolation and film evaluation
+but gives no uniform roundoff guarantee or field-solution uncertainty.
+
+示例按面内顶点 0,1,2 及边中点 01,12,20 给出沿 z 的二次位移变化，
+与温度和虚增益共用实参数 u，正入射相位增加 u·4πδz/λ。保持标称
+光瞳及变形面积权重，不重算力热平衡。校准复圆上按指数模放大，
+空间复射线上另加二次高度变化界。合成例 96 阶仍未决，128 阶两种
+规则的精确算术条件区间均落在 [−265.166,265.025] µrad 内。
+按原节点场和浮点求积坐标、权重用 50 位重算两端，平均复场差小于
+3e−16。该抽查不保证全区间舍入误差，也不涵盖物理场求解误差。

@@ -201,7 +201,8 @@ def study(archive, weights, orders, optical=None, *, waist_m=None, deformed=Fals
                     uniform = allowance(order, ray_radius, norm, waist_m, vertices, face, motion,
                                         deformed, np.asarray(fields["temperature_K"])[face]
                                         -query["reference_K"], layer, wavelength,
-                                        temperature_K=calibration["temperature_K"])
+                                        temperature_K=calibration["temperature_K"],
+                                        axial_m=calibration.get("axial_m"))
                     row["calibration_spatial"] = spatial_range(row["calibration_only"], uniform)
                 except ValueError as exc:
                     row["calibration_spatial"] = dict(unresolved=str(exc))
@@ -209,6 +210,10 @@ def study(archive, weights, orders, optical=None, *, waist_m=None, deformed=Fals
             from .feedback_precision import check as precision_audit
             row.update(precision_audit(mass, surface["temperature_K"], surface["displacement_m"],
                              layer, query["reference_K"], wavelength, row["mean_r"]))
+            if calibration is not None:
+                from .feedback_precision import endpoints
+                row["calibration_check"] = endpoints(mass, bary, face, fields, layer,
+                    query["reference_K"], wavelength, row["calibration_only"])
         if "bound_unresolved" in row:
             row.pop("bench_phase_rad", None)
             row.pop("phase_half_width_rad", None)
