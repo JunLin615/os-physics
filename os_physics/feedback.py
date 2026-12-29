@@ -1,12 +1,13 @@
-"""Optional steady optical feedback on a fixed set of parallel surface patches."""
+"""Optional steady optical feedback on a fixed set of surface patches."""
 import json
 import numpy as np
-from . import solve
+from . import solve, transfer
 from .photonics import with_beam
 
 
 def iterate(case, beam, optical_solve, *, dn_per_K, dk_per_K, range_K, source,
-            tolerance_K=1e-7, relaxation=.8, max_iterations=40):
+            tolerance_K=1e-7, relaxation=.8, max_iterations=40,
+            target_normals=None, incident_directions=None, max_angle_deg=None):
     """Optical callback accepts a list of beam cases and returns ordered calculations."""
     if (case["kind"]!="assembly" or case.get("times_s") is not None or beam["task"]!="beam"
             or not source or not 0 < relaxation <= 1 or tolerance_K <= 0
@@ -16,6 +17,18 @@ def iterate(case, beam, optical_solve, *, dn_per_K, dk_per_K, range_K, source,
     if len(layers)!=len(dn_per_K) or len(layers)!=len(dk_per_K):
         raise ValueError("provide one n and k slope per film layer")
     rays = beam["rays"]
+    orientation = {}
+    if any(v is not None for v in (target_normals, incident_directions, max_angle_deg)):
+        if any(v is None for v in (target_normals, incident_directions, max_angle_deg)):
+            raise ValueError("provide target_normals, incident_directions and max_angle_deg together")
+        normals = transfer._normals(target_normals, len(rays))
+        directions = transfer._normals(incident_directions, len(rays))
+        cosines = -np.einsum("ij,ij->i", normals, directions)
+        if np.any(cosines <= 0) or any("angle_deg" in ray for ray in rays):
+            raise ValueError("use front-facing rays and omit angle_deg for oriented feedback")
+        angles = np.degrees(np.arccos(np.clip(cosines, 0, 1)))
+        rays = [dict(ray, angle_deg=float(angle)) for ray, angle in zip(rays, angles)]
+        orientation = dict(target_normals=target_normals, max_angle_deg=max_angle_deg)
     points = [ray["point_m"] for ray in rays]
     frame = case["structure"]["frame"]
     temperature = np.full(len(points), float(case["reference_K"]))
@@ -42,8 +55,11 @@ def iterate(case, beam, optical_solve, *, dn_per_K, dk_per_K, range_K, source,
             heat = with_beam(case,calc)["absorption"]
             if calc["input"]!=request or heat["points_m"]!=[request["rays"][0]["point_m"]]:
                 raise ValueError("optical response does not match requested ray")
+            incident = sum(b["incident_W"] for b in calc["result"]["bands"].values())
+            if abs(incident - request["rays"][0]["power_W"]) > 1e-10:
+                raise ValueError("optical incident watts do not match ray power")
             watts.append(heat["total_W"])
-        load = dict(frame=frame,source=source,points_m=points,power_W=watts,total_W=sum(watts))
+        load = dict(frame=frame,source=source,points_m=points,power_W=watts,total_W=sum(watts),**orientation)
         result = solve(dict(case,absorption=load))
         structure = result["structure"]
         motion = {k:structure[k] for k in ("displacement_m","mid_edges","mid_displacement_m")
@@ -51,7 +67,10 @@ def iterate(case, beam, optical_solve, *, dn_per_K, dk_per_K, range_K, source,
         surface = solve(dict(kind="transfer", operation="surface", frame=frame, source=source,
                              mesh_frame=frame, points_m=points, nodes_m=case["structure"]["nodes_m"],
                              triangles=case["triangles"], temperature_K=result["temperature_K"],
-                             tolerance_m=case.get("tolerance_m",1e-9), **motion))
+                             tolerance_m=case.get("tolerance_m",1e-9), **orientation, **motion))
+        if orientation:
+            surface["incident_directions"] = directions.tolist()
+            surface["local_angle_deg"] = angles.tolist()
         if surface["uncovered_indices"]:
             raise ValueError("uncovered optical sampling point")
         actual = np.array(surface["temperature_K"])
