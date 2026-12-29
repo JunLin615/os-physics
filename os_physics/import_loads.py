@@ -6,7 +6,7 @@ from . import gmsh, solve as model
 
 def solve(frame, reference, rebuilt, panels, materials, conductivity_W_mK,
           fixed_axes, fixed_K, reference_K, observe, *, quadratic=False,
-          require_full=True, tolerance_m=1e-10, coverage_tolerance=1e-10):
+          require_full=True, tolerance_m=1e-10, coverage_tolerance=1e-10, pulse=None):
     """Resolve full planar supports and gauges, optionally clipping loaded faces."""
     before = gmsh.read(frame=frame, **reference)
     after = gmsh.read(frame=frame, **rebuilt)
@@ -46,4 +46,28 @@ def solve(frame, reference, rebuilt, panels, materials, conductivity_W_mK,
                 additional_sources=mapped["additional_sources"],
                 metadata=dict(material_names=names, node_tags=after["node_tags"],
                               cell_tags=after["cell_tags"]))
-    return dict(case=case, result=model(case), controls=controls, coverage=mapped["coverage"])
+    output = dict(case=case, controls=controls, coverage=mapped["coverage"])
+    if pulse is not None:
+        _pulse(case, names, **pulse)
+    output["result"] = model(case)
+    if pulse is not None and pulse.get("compare_capacity", False):
+        from ._panel_history import compare
+        output["continuous"] = compare(case)
+    return output
+
+
+def _pulse(case, names, times_s, capacity_J_m3K, power_scale, compare_capacity=False):
+    sources = case["additional_sources"]
+    if (set(capacity_J_m3K) != set(names) or not sources or set(power_scale) != set(sources)
+            or type(compare_capacity) is not bool):
+        raise ValueError("give capacity per region and power_scale per heated group")
+    if any(t != case["reference_K"] for t in case["fixed_K"].values()):
+        raise ValueError("pulse requires a constant thermostat at reference_K")
+    for name, source in sources.items():
+        source["power_scale"] = power_scale[name]
+        if source["power_scale"] is None:
+            raise ValueError("provide explicit power_scale schedules")
+    structure = case["structure"]
+    case.update(times_s=times_s, initial_K=[case["reference_K"]]*len(structure["nodes_m"]),
+                capacity_J_m3K=[capacity_J_m3K[name] for name in names],
+                snapshot_indices=list(range(len(times_s))))
