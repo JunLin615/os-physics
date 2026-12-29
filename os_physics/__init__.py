@@ -1,0 +1,29 @@
+"""Headless SI models for scientific instruments."""
+
+import inspect
+import json
+from importlib import import_module
+from importlib.util import find_spec
+
+_MODELS = ("film", "thermal", "frame", "transfer", "dynamic", "monitor", "contact", "solid")
+
+
+def capabilities():
+    """List installed models and their inputs."""
+    return {name: str(inspect.signature(import_module(f".{name}", __name__).solve))
+            for name in _MODELS if find_spec(f"{__name__}.{name}")}
+
+
+def solve(case):
+    """Run one JSON-compatible case, preserving optional source metadata."""
+    if not isinstance(case, dict):
+        raise ValueError("expected an object with kind and model inputs")
+    args = case.copy()
+    kind = args.pop("kind", None)
+    metadata = args.pop("metadata", {})
+    if kind not in _MODELS or not find_spec(f"{__name__}.{kind}"):
+        raise ValueError(f"choose kind from {list(capabilities())}")
+    json.dumps(case, allow_nan=False)
+    result = import_module(f".{kind}", __name__).solve(**args)
+    json.dumps(result, allow_nan=False)
+    return dict(result, kind=kind, metadata=metadata)
