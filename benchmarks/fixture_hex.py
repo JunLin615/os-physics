@@ -46,7 +46,8 @@ def _responses(matrix, fixed, rhs):
 class Fixture:
     """Condense the linear bulk to shoe nodes for repeated boundary solves."""
 
-    def __init__(self, plane=1, layers=1, order=8, *, alpha_slope_per_K2=0., modulus_GPa=70.):
+    def __init__(self, plane=1, layers=1, order=8, *, alpha_slope_per_K2=0., modulus_GPa=70.,
+                 _frozen=None):
         if any(type(k) is not int or k < 1 for k in (plane, layers, order)) or order < 3:
             raise ValueError("positive mesh counts and Gauss order >= 3 required")
         if not np.isfinite(alpha_slope_per_K2):
@@ -84,6 +85,7 @@ class Fixture:
         rhs = np.column_stack((np.zeros(n), -2500.*(base @ np.ones(n)), -loads))
         temp = _responses(heat, grid[:, :, -1].ravel(), rhs)
         temp[:, 0] = 1.  # uniform top-minus-reference temperature
+        self.temperature_basis = temp
         self.temp = temp[shoe]
         self.inflow = (100.*laplace[grid[:, :, -1].ravel()] @ temp).sum(axis=0)
         self.outflow = 2500.*np.asarray(base.sum(axis=0)).ravel() @ temp
@@ -94,6 +96,27 @@ class Fixture:
         if modulus_GPa != 70.:
             self.settings["modulus_GPa"] = modulus_GPa
         mu = 4e8*modulus_GPa
+        if _frozen is not None:
+            # Hold E(T) fixed for one coupled solve. The thermal operator and
+            # the pad laws above are independent of E. Q2 x Q2 x Q2 products
+            # require degree six in transverse directions.
+            slope, delta = _frozen
+            if alpha_slope_per_K2:
+                raise ValueError("frozen stiffness requires constant expansion")
+            quad = [_line(k, h, 4) for k, h in zip((10*p, 2*p, layers), (.020, .008, .004))]
+            shapes = [_tensor(*(line[int(i == a)] for a, line in enumerate(quad)))
+                      for i in range(4)]
+            change = shapes[3] @ delta
+            if not -1 < slope < 1 or not np.all(abs(change) <= 1.):
+                raise ValueError("check modulus slope and 299 to 301 K integration range")
+            weight = sp.diags(reduce(np.kron, (line[2] for line in quad))*(1+slope*change))
+
+            def weighted(i, j):
+                return shapes[i].T @ weight @ shapes[j]
+
+            form = weighted
+            G = {(i, j): form(i, j) for i, j in product(axes, repeat=2)}
+            laplace = sum(G[i, i] for i in axes)
         blocks = [[mu*(G[i, j]+G[j, i]) for j in axes] for i in axes]
         for i in axes:
             blocks[i][i] += mu*laplace
@@ -134,7 +157,7 @@ class Fixture:
         self.w = np.kron(wx, wy)
 
     def solve(self, gap_nm=17.23, bath_K=299.02, top_K=300.1, slope=.4, *, start_nm=None, tangent=False,
-              curve_order=None, rest_nm=(0.,0.,0.)):
+              curve_order=None, rest_nm=(0.,0.,0.), _temperature=False):
         if not (0 <= gap_nm < np.inf and 0 < bath_K < np.inf and 0 < top_K < np.inf
                 and 0 <= slope < np.inf):
             raise ValueError("finite gap and slope >= 0 and positive finite temperatures required")
@@ -195,6 +218,8 @@ class Fixture:
         compression = sum(v[-size:])
         total = self.outflow @ thermal+.4*(300.-bath_K)+sum(thermal[2:])
         extra = {}
+        if _temperature:
+            extra["delta_K"] = self.temperature_basis @ thermal
         if rest.any():
             extra.update(rest_nm=rest.tolist())
         if tangent:

@@ -14,7 +14,7 @@ else:
 
 
 def case(local=True, gap_nm=17.23, slope=25000., bath_K=299., depth=1, layers=1, plane=1,
-         reflect=None, rest_nm=None, modulus_GPa=None):
+         reflect=None, rest_nm=None, modulus_GPa=None, modulus_slope_per_K=None):
     plate = fixture(gap_nm=gap_nm,layers=layers,plane=plane)
     info = plate["metadata"]
     body = plate["structure"]
@@ -43,6 +43,12 @@ def case(local=True, gap_nm=17.23, slope=25000., bath_K=299., depth=1, layers=1,
             raise ValueError("positive finite modulus required")
         model["materials"]["metal"]["E_Pa"] = float(modulus_GPa)*1e9
         model["source"] += ", synthetic modulus override at 300 K"
+    if modulus_slope_per_K is not None:
+        if not -1 < modulus_slope_per_K < 1:
+            raise ValueError("modulus must stay positive over 299 to 301 K")
+        model["materials"]["metal"]["stiffness_law"] = dict(
+            slope_per_K=float(modulus_slope_per_K), range_delta_K=[-1., 1.])
+        model["source"] += ", synthetic linear modulus relative to 300 K"
     if reflect is not None:
         # Mirror the isotropic physical problem on the same tetrahedral grid.
         # Anchor names keep their original physical meaning in the readout.
@@ -85,7 +91,8 @@ def summarize(local=True, **kwargs):
     matched = (request["background_W_m2K"]+kwargs.get("slope",25000.)*force)*area
     def height(key):
         return anchors[key]["mean_displacement_m"][2]
-    return dict(tilt_rad=(height("left")-height("right"))/.008, compression_N=force,
+    t = data["result"]["fields"]["temperature_K"]
+    return dict(temperature_range_K=[min(t), max(t)], tilt_rad=(height("left")-height("right"))/.008, compression_N=force,
                 coverage=r["active_area_m2"]/area, coverage_range=(np.asarray(r["active_area_range_m2"])/area).tolist(),
                 shoe_W=data["heat_W"], total_W=data["heat_W"]+data["result"]["fields"]["thermal_baths"][0]["heat_W"],
                 conductance_W_K=conductance, mismatch_W_K=conductance-matched,
@@ -131,6 +138,7 @@ if __name__ == "__main__":
     parser.add_argument("--rest-nm", type=float, nargs=3, help="pad 1, 2 and 3 offsets along -z")
     parser.add_argument("--bath-K", type=float, default=299.)
     parser.add_argument("--modulus-GPa", type=float, help="synthetic modulus at 300 K")
+    parser.add_argument("--modulus-slope-per-K", type=float, help="fractional slope over 299 to 301 K")
     parser.add_argument("--slope", type=float, default=25000.)
     parser.add_argument("--depth", type=int, default=1)
     parser.add_argument("--layers", type=int, default=1)
