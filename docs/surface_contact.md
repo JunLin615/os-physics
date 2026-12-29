@@ -424,3 +424,40 @@ other contact laws, cycling rates or positioning errors follows.
 表中峰值，默认 100 nK 大于信号。单步热不平衡低于 2.2 pJ。该例空间
 变化大于时间步变化，耗散远小于 20 J 脉冲输入，无法据此约束其他接触律、
 循环频率或指向误差。
+
+### Variable pressure · 变压误差
+
+```sh
+python benchmarks/friction_release.py
+python benchmarks/friction_release.py --emit release --count 4 | os-physics - --fields history/4/resultants
+```
+
+Reuse the fixed patch and full heat deposition above. The first second
+establishes the initial state. Over the next second assume a continuous
+linear ramp sampled in N equal increments. Compare the discrete input
+energy after seating against integrated slip work along that ramp.
+
+* Release at fixed 3 µm tangent offset. Decrease pressure from 100 kPa
+  to zero. The spring unloads along the Coulomb cap from 3 N to zero
+  while the anchor travels 3 µm. All 4.5 µJ of initial shear energy
+  dissipates. Endpoint sampling loses 4.5/N µJ.
+* Close from 1 µm clearance to 1 µm compression while moving 10 µm
+  tangentially. After first touch halfway through the ramp, 5 µm
+  of travel splits into 3 µm elastic and 2 µm sliding while the cap
+  rises linearly from 0 to 3 N. Exact work lost is 3 µJ. Even N
+  samples first touch and overcounts by 6/N µJ. With N=3, the first
+  closed increment includes gap travel and total work reaches 6.333 µJ,
+  worse than the 6 µJ at N=2.
+
+For N=16 the respective estimates remain 4.219 and 3.375 µJ. A closed
+thermal ledger cannot distinguish these errors. Align load samples with
+contact changes and refine within sliding periods before using heat rates.
+
+合成恒定位移条在首秒建立初态，随后一秒线性加载，分 N 个等步。固定切向
+偏移 3 µm，压强从 100 kPa 降到零，摩擦上限由 3 N 降到零，锚点移动
+3 µm，初始切向储能 4.5 µJ 全部耗散，步末法少算 4.5/N µJ。另从间隙
+1 µm 压至压入 1 µm，同时平移 10 µm。中途初触后 5 µm 行程含弹性
+3 µm 与滑移 2 µm，摩擦上限从零升至 3 N，解析耗散 3 µJ。偶数步多算
+6/N µJ。三步跨过初触，误计间隙运动，6.333 µJ 比两步的 6 µJ 更差。
+十六步时两例仍为 4.219 和 3.375 µJ。即使热平衡闭合也应对齐状态变化
+时刻并在滑移期间加密。
