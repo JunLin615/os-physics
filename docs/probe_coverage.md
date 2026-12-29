@@ -237,3 +237,45 @@ The synthetic temperatures use an independent DOP853 integration.
 在最优零点两侧二分，未来残差抵消训练残差之和。覆盖针对假设内的整体试验，
 格内放宽可使预测过宽。独立积分合成温度，留出 20 秒末对读数，主支 1024 次
 均覆盖，未来零点突变 0.38 K 后仍覆盖 846 次，合并包络为 946 次，另支全部为空。
+
+### Several calibration epochs / 多期校零与联合留出
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.probe_epochs`.
+For one shared parameter cell, call `os_physics.probe_coverage.epoch_prediction`
+with training pairs (runs × times × primary/auxiliary), physical difference
+bounds (times × lower/upper), integer epoch labels by time, future bounds
+and labels in holdout order, and channel noise σ. All temperatures are in K.
+Each requested epoch needs at least one training pair to constrain its
+relative zero. The fitted training zeros follow the sorted `epochs` labels.
+
+With N training pairs, H held-out differences and E prespecified epochs,
+use N+H−E chi-square degrees of freedom. Sum the preceding minimum scores
+over epochs with independent channel errors. To project onto one future
+reading, subtract the other epochs' training scores from the cutoff.
+Unspecified future readings can match their fitted means. Read projected
+bounds only for `retained` runs. For a simultaneous check, supply
+`measured_difference_K` (runs × H). The function refits each zero using
+training and holdouts together. Union `covered` over cells for whole vectors.
+Coordinate projections can include combinations that exceed the joint budget.
+As above, the nominal coverage assumes one cell contains the truth and
+does not account for choosing reset times from the observations.
+
+Repeat the preceding synthetic DOP853 cycle twice with independent channel
+noise and relative zeros +0.14 and −0.09 K. Hold out both 20 s differences.
+Forcing a constant zero leaves all 1024 predictions empty. Allowing a reset
+covers all 1024 on the first branch. After adding +0.16 and −0.16 K
+to the two holdouts, 990 pass both projected intervals in a single cell,
+but only 947 pass jointly. The second branch remains empty throughout.
+
+按上方命令复算。每格传入多次试验的双通道训练示值、物理温差上下界、逐时
+整数期号、按留出顺序给出的温差界与期号，以及独立通道噪声标准差，单位 K。
+每个待预测期至少有一对训练读数。训练零点按期号升序返回。N 对训练、H 个
+留出温差和 E 个预定校零期，用 N+H−E 自由度联合检验。逐项投影时扣除
+其他期训练得分，只取 retained 为真的区间。传入逐次留出温差向量后，各期
+合并训练和留出数据重拟合零点，逐格对整组 covered 取并集。事后选分期或
+真值不在格内时无上述覆盖保证。
+
+沿用上节合成积分，重复两轮，零点差为 +0.14 和 −0.09 K，各留出第 20 秒。
+强制单零点时 1024 次均空集，允许重置后主支全部覆盖。两次留出再分别加
++0.16 与 −0.16 K，990 次落在同一格的两个投影区间内，联合仅通过 947 次。
+另一支始终为空。
