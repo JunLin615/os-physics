@@ -133,7 +133,35 @@ def sections(x,cells,records,u,material_ids,laws,delta_K,planes,coords,internal,
     return result
 
 
-def gauges(x, cells, records, u, material_ids, laws, delta_K, specs, stiffness_laws):
+def _grid_patch(frame, x, faces, axis, center_m, length_m, width_m, tolerance_m=1e-10):
+    from . import overlap
+    center = np.asarray(center_m,float)
+    if (center.shape != (3,) or not np.isfinite(center).all()
+            or not 0 < length_m < np.inf or not 0 < width_m < np.inf):
+        raise ValueError("check strain gauge center_m, length_m and width_m")
+    a,b,c = x[faces].transpose(1,0,2)
+    normals = np.cross(b-a,c-a)
+    normal = normals[0]/np.linalg.norm(normals[0])
+    transverse = np.cross(normal,axis)
+    signs = np.array([[-1,-1],[-1,1],[1,1],[1,-1]])
+    vertices = center+signs @ np.array([axis*length_m,transverse*width_m])/2
+    # The overlay expects opposing winding. Preserve the shape order of
+    # the reoriented solid faces for the subsequent strain interpolation.
+    oriented = faces.copy()
+    reverse = normals @ normal < 0
+    oriented[reverse] = oriented[reverse,::-1]
+    nodes, ids = np.unique(oriented,return_inverse=True)
+    report = overlap.solve(frame, dict(nodes_m=vertices,triangles=[[0,1,2],[0,2,3]]),
+                            dict(nodes_m=x[nodes],triangles=ids.reshape(-1,3)),
+                            tolerance_m=tolerance_m, require_full=False, samples=True)
+    if report["a"]["uncovered_faces"]:
+        raise ValueError(f"uncovered strain gauge area {report['a']['uncovered_m2']} m²")
+    inverse = np.linalg.inv(overlap.TRIANGLE_RULE)
+    for sample in report["samples"]:
+        yield oriented[sample["b_face"]],inverse @ sample["b_shape"]
+
+
+def gauges(x, cells, records, u, material_ids, laws, delta_K, specs, stiffness_laws, frame):
     """Integrate normal strains and stress along a surface-mounted grid axis."""
     from itertools import combinations
     from ._radiation import _SHAPE, _WEIGHTS
@@ -149,7 +177,7 @@ def gauges(x, cells, records, u, material_ids, laws, delta_K, specs, stiffness_l
     reports = {}
     for name,spec in specs.items():
         if (not isinstance(name,str) or not name.strip() or "/" in name
-                or set(spec) != {"axis","faces"}):
+                or set(spec)-{"footprint"} != {"axis","faces"}):
             raise ValueError("name each gauge and give axis and faces")
         axis = np.asarray(spec["axis"],float)
         faces = np.asarray(spec["faces"])
@@ -174,20 +202,31 @@ def gauges(x, cells, records, u, material_ids, laws, delta_K, specs, stiffness_l
             area = np.linalg.norm(n)/2
             if abs(n @ axis) > 2e-10*area:
                 raise ValueError("gauge axis must be tangent to each triangle")
+        if "footprint" in spec:
+            pieces = _grid_patch(frame, x, faces, axis, **spec["footprint"])
+        else:
+            pieces = ((face, np.eye(3)) for face in faces)
+        for face, shape in pieces:
+            owner = owners[tuple(sorted(face))]
+            a,b,c = shape @ x[face]
+            area = np.linalg.norm(np.cross(b-a,c-a))/2
             ids = np.argmax(face[:,None] == cells[owner],axis=1)
-            d = _SHAPE @ delta[face]
+            weights = _SHAPE @ shape
+            d = weights @ delta[face]
             mid = material_ids[owner]
             alpha, law = laws[mid]
             expansion = d*(alpha @ projection)
             if law is not None:
                 expansion += .5*d**2*(law[0] @ projection)
-            strain = _SHAPE @ strains[owner,ids]
+            strain = weights @ strains[owner,ids]
             stress = _trace_stress(strain,d[:,None],laws[mid],records[owner][2],
                                    stiffness_laws[mid],delta[cells[owner]].mean())
             total += area*(_WEIGHTS @ np.column_stack((strain @ projection, expansion,
                                                        stress @ stress_projection, d)))
             measure += area
             center += area*(a+b+c)/3
+        if not measure > 0:
+            raise ValueError("empty gauge area, check geometry")
         actual, free, normal, change = total/measure
         reports[name] = dict(axis=axis.tolist(),area_m2=float(measure),centroid_m=(center/measure).tolist(),
                              strain=float(actual),free_strain=float(free),elastic_strain=float(actual-free),

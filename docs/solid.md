@@ -582,3 +582,31 @@ rosette 给两个正交单位轴、面内各栅方向、同一测区无量纲读
 圆含原点时不报主轴，否则给椭圆内扰动的角误差界。方向视为精确，不指定置信概率。
 合成例共享偏置抵消，独立标准差各 1 微应变，两倍半径对应包络圆半径 4.899 微应变，
 最大主轴沿 y，角误差界 0.01225 rad。
+
+### Rotated gauge footprints · 旋转栅区
+
+```sh
+python benchmarks/gauge_placement.py
+python benchmarks/gauge_placement.py --emit .001 | os-physics - --fields fields/structure/strain_gauges/diagonal
+```
+
+Optional footprint in each gauge specifies xyz center_m, positive length_m
+along axis and width_m across it. The selected planar exterior faces must
+cover this rectangle. Default coplanarity tolerance_m is 10⁻¹⁰ m. Clipped
+triangle integration follows the same strain and stress laws as a complete
+face. Inspect the resolved area and centroid. Do not reconstruct a single
+tensor from displaced grids unless the strain field is sufficiently uniform.
+
+The synthetic bar expands freely with dT/dx = 1000 K/m and α = 20×10⁻⁶/K.
+Each 6 × 2 mm grid has zero elastic strain. Moving just the 45° grid
+by +1 mm raises its average temperature by 1 K. Applying the coincident
+formula 2ε45−ε0−ε90 would falsely report +40 microstrain shear. Reversing
+the offset reverses the apparent shear. Check placement independently of
+readout covariance.
+
+应变片可加 footprint，按公共坐标给中心 center_m、沿轴长 length_m、横向宽
+width_m。所选共面外表面必须覆盖矩形，默认共面容差 10⁻¹⁰ m，按裁剪后的三角形
+积分并核对面积和形心。合成杆自由膨胀，温度梯度 1000 K/m，热膨胀系数
+20×10⁻⁶/K。6 × 2 mm 的 45° 栅沿 x 单独移动 1 mm，平均温度增加 1 K。
+套用共点公式会虚报 +40 微应变剪切，反向移动则反号。空间不均时须在读数
+协方差之外独立检查贴片位置。

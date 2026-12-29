@@ -341,7 +341,7 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
     if strain_gauges is not None:
         from ._faces import gauges
         fields["strain_gauges"] = gauges(x, np.asarray(tetrahedra), records, u, material_ids,
-                                          laws, delta_K, strain_gauges, stiffness_laws)
+                                          laws, delta_K, strain_gauges, stiffness_laws, frame)
     if traction_jump_count:
         from ._faces import traction
         fields["traction_jumps"] = traction(x, np.asarray(tetrahedra), records, u,
