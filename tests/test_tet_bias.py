@@ -18,3 +18,14 @@ class Reflection(unittest.TestCase):
         for order in (1,2):
             values = [tilt(dict(s,order=order),mid,t) for s in (a,b)]
             self.assertLess(abs(sum(values)), 1e-12)
+
+    def test_symmetric_mesh(self):
+        from os_physics import solve
+        case = plate(2, {})
+        mesh = solve(dict(kind="mesh", shape=[8,4,2], size_m=[1.6e-6,4e-7,2e-7],
+                          frame="bench", mirror_axes="z"))
+        a = dict(case["structure"], tetrahedra=mesh["tetrahedra"])
+        t = 300 + 1e7*np.array(a["nodes_m"])[:,0]
+        mid = np.array(case["observe"]) + 45
+        for order in (1,2):
+            self.assertLess(abs(tilt(dict(a,order=order),mid,t)), 1e-12)

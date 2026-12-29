@@ -56,3 +56,20 @@ class Mesh(TestCase):
         with self.assertRaisesRegex(ValueError, "spacing"):
             solve(dict(kind="mesh", shape=[2, 1, 1], size_m=[1, 1, 1],
                        origin_m=[1e20, 0, 0], frame="bench"))
+
+    def test_reflections(self):
+        for axes in ("x","y","z","xy","xz","yz","xyz"):
+            m = solve(dict(kind="mesh", shape=[2,4,2], size_m=[2,4,2], frame="bench", mirror_axes=axes))
+            nodes = np.array(m["nodes_m"])
+            cells = nodes[m["tetrahedra"]]
+            np.testing.assert_allclose(np.linalg.det(cells[:,1:]-cells[:,:1]), 1.)
+            counts = Counter(face for tet in m["tetrahedra"] for face in combinations(sorted(tet),3))
+            for key, faces in m["faces"].items():
+                a,b,c = nodes[faces].transpose(1,0,2)
+                sign = 1 if key[1] == "+" else -1
+                self.assertTrue(np.all(sign*np.cross(b-a,c-a)[:,"xyz".index(key[0])] > 0))
+                for face in faces:
+                    self.assertEqual(counts.pop(tuple(sorted(face))), 1)
+            self.assertEqual(set(counts.values()), {2})
+        with self.assertRaisesRegex(ValueError, "mirror_axes"):
+            solve(dict(kind="mesh", shape=[1,2,2], size_m=[1,2,2], frame="bench", mirror_axes="x"))

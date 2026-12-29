@@ -22,9 +22,9 @@ def optics(subdivisions):
     return field
 
 
-def plate(n, heat):
+def plate(n, heat, mirror_axes=""):
     shape = [4*n,2*n,n]
-    mesh = solve(dict(kind="mesh", shape=shape, size_m=[1.6e-6,4e-7,2e-7], frame="bench"))
+    mesh = solve(dict(kind="mesh", shape=shape, mirror_axes=mirror_axes, size_m=[1.6e-6,4e-7,2e-7], frame="bench"))
     # Identical 5 x 3 entrance-face locations on both grids, x fastest.
     observe = [i*n + j*n*(4*n+1) for j in range(3) for i in range(5)]
     fixed = mesh["node_sets"]["x-"]
