@@ -44,3 +44,5 @@ Additional models / 更多模型
 [Solid thermoelasticity · 实体热弹性](docs/solid.md) ·
 [Damped vibration · 阻尼振动](docs/dynamic.md) ·
 [Frictional supports · 摩擦支承](docs/contact.md)
+
+[Absorption to deformation · 吸收功率到形变](docs/assembly.md)

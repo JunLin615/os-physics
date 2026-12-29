@@ -1,0 +1,16 @@
+{
+  "kind":"assembly",
+  "structure":{
+    "frame":"bench",
+    "nodes_m":[[0,0,0],[0.001,0,0],[0,0.001,0],[0,0,0.001]],
+    "tetrahedra":[[0,1,2,3]],"material_ids":[0],
+    "materials":[{"E_Pa":7e10,"nu":0.25,"alpha_per_K":2e-5}],
+    "fixed":[0,1,2,4,5,8]
+  },
+  "absorption":{"frame":"bench","source":"synthetic","points_m":[[0,0,0],[0.001,0,0]],"power_W":[0.25,0.75],"total_W":1},
+  "triangles":[[0,1,2]],
+  "conductivity_W_mK":[100],
+  "fixed_K":{"3":300},
+  "reference_K":300,
+  "observe":[0,1,2]
+}
