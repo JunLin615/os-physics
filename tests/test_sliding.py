@@ -324,3 +324,51 @@ class CoupledSliding(unittest.TestCase):
         self.assertFalse(energy["includes_normal_work"])
         self.assertAlmostEqual(energy["total"]["conversion_error_J"], 0., places=14)
         self.assertAlmostEqual(energy["total"]["imbalance_J"], 0., places=14)
+
+
+class ThermalClosure(unittest.TestCase):
+    def setUp(self):
+        self.case = json.loads((Path(__file__).parents[1]/"examples/sliding_feedback.json").read_text())
+
+    def test_sampled_opening(self):
+        # For contact duration f in seconds the force triangle has peak
+        # 2*f/(f+.002) N and work .001*f²/(f+.002) J. Linear sampled
+        # closure reaches zero at f*(1+.1*f²/(f+.002)) = .5.
+        from scipy.optimize import brentq
+        f = brentq(lambda x: x*(1+.1*x*x/(x+.002))-.5, 0., 1.)
+        r = solve(self.case)
+        fb = r["thermal_feedback"]
+        self.assertEqual(fb["status"], "converged")
+        self.assertLessEqual(fb["max_abs_residual_m"][-1], 1e-14)
+        self.assertEqual(fb["changed_at_samples"], [[False], [True]])
+        self.assertEqual(fb["delta_normal_N"], [[-5.]])
+        self.assertAlmostEqual(fb["delta_contact_fraction"][0][0], f-1, places=9)
+        self.assertAlmostEqual(fb["replay"]["energy"]["total"]["dissipation_J"],
+                               .001*f*f/(f+.002), places=12)
+        self.assertAlmostEqual(r["history"][0]["dissipated_J"], .001996)
+        self.assertAlmostEqual(fb["replay"]["energy"]["total"]["imbalance_J"], 0., places=14)
+
+    def test_iteration_limit_and_single_pass(self):
+        self.case["feedback_iterations"] = 1
+        fb = solve(self.case)["thermal_feedback"]
+        self.assertEqual(fb["status"], "iteration_limit")
+        self.assertGreater(fb["max_abs_residual_m"][0], 1e-6)
+        self.case.pop("feedback_tolerance_m")
+        replay = solve(self.case)["thermal_feedback"]
+        self.assertEqual(replay["status"], "single_replay")
+        self.assertEqual(replay["replay"], fb["replay"])
+        self.case["thermal_closure_m_K"] = [[0, 0, 0]]
+        self.assertEqual(solve(self.case)["thermal_feedback"]["delta_normal_N"], [[0.]])
+
+    def test_signed_cross_node_response(self):
+        self.case["network"]["power_W"] = [0, .02, .01]
+        self.case["thermal_closure_m_K"] = [[0, 1e-6, -1e-6]]
+        fb = solve(self.case)["thermal_feedback"]
+        self.assertAlmostEqual(fb["delta_normal_N"][0][0], 1.)
+        self.assertEqual(fb["max_abs_residual_m"], [0.])
+
+    def test_invalid_feedback(self):
+        for edit in (dict(thermal_closure_m_K=[[1]]), dict(network=None), dict(feedback_iterations=0),
+                     dict(feedback_tolerance_m=None), dict(feedback_tolerance_m=-1)):
+            with self.assertRaises(ValueError):
+                solve(dict(self.case, **edit))

@@ -288,12 +288,63 @@ def _energy(result, times, network):
                 includes_normal_work="initial_normal_stored_J" in result)
 
 
+def _feedback(base, prescribed, coefficients, tolerance, limit, replay):
+    """Iterate sampled closure without replacing the one-way solution."""
+    initial = np.asarray(base["thermal"]["history_K"][0])
+    gain = np.asarray(coefficients, float)
+    if gain.shape != (prescribed.shape[1], len(initial)) or not np.isfinite(gain).all():
+        raise ValueError("thermal_closure_m_K needs finite rows per A point and columns per thermal node")
+    if type(limit) is not int or limit < 1:
+        raise ValueError("feedback_iterations must be a positive integer")
+    if tolerance is None:
+        if limit != 1:
+            raise ValueError("provide feedback_tolerance_m for multiple iterations")
+    elif not np.isscalar(tolerance) or not np.isfinite(tolerance) or tolerance <= 0:
+        raise ValueError("positive feedback_tolerance_m required")
+
+    def shift(result):
+        return (np.asarray(result["thermal"]["history_K"])-initial) @ gain.T
+
+    correction = shift(base)
+    errors = []
+    status = "single_replay" if tolerance is None else "iteration_limit"
+    for _ in range(limit):
+        applied = prescribed+correction
+        candidate = replay(applied)
+        following = shift(candidate)
+        residual = following-correction
+        errors.append(float(np.max(abs(residual))))
+        if tolerance is not None and errors[-1] <= tolerance:
+            status = "converged"
+            break
+        correction = following
+
+    def difference(name):
+        return (np.array([x[name] for x in candidate["history"]])
+                - np.array([x[name] for x in base["history"]])).tolist()
+
+    return dict(status=status, max_abs_residual_m=errors, residual_m=residual.tolist(),
+                closure_m=applied.tolist(),
+                changed_at_samples=((applied > 0) != (prescribed > 0)).tolist(),
+                delta_contact_fraction=difference("contact_fraction"),
+                delta_normal_N=difference("normal_N"), delta_dissipated_J=difference("dissipated_J"),
+                delta_temperature_K=(np.array(candidate["thermal"]["history_K"])
+                                     - base["thermal"]["history_K"]).tolist(),
+                replay=candidate)
+
+
 def solve(frame, source, times_s, a_m, b_m, stiffness_N_m, normal_N=None, friction=None, heat_to_a=None, network=None,
           drive_N_m=None, contact_W_K=None, closure_m=None, normal_stiffness_N_m=None,
-          shear_per_closure=None):
+          shear_per_closure=None, thermal_closure_m_K=None, feedback_tolerance_m=None,
+          feedback_iterations=1):
     """Map axial positions or compliant drive commands to nodal reactions and interval heat."""
     if not all(isinstance(v, str) and v.strip() for v in (frame, source)):
         raise ValueError("provide frame with axis and source")
+    if thermal_closure_m_K is not None:
+        if network is None or closure_m is None:
+            raise ValueError("thermal_closure_m_K requires network and closure_m")
+    elif feedback_tolerance_m is not None or feedback_iterations != 1:
+        raise ValueError("feedback controls require thermal_closure_m_K")
     t = np.asarray(times_s, float)
     if t.ndim != 1 or len(t) < 2 or not np.isfinite(t).all() or min(np.diff(t)) <= 0:
         raise ValueError("provide increasing times_s")
@@ -468,4 +519,14 @@ def solve(frame, source, times_s, a_m, b_m, stiffness_N_m, normal_N=None, fricti
             result["thermal"] = _moving_balance(network, t, loads, history)
         result["thermal"]["origin_s"] = float(t[0])
         result["energy"] = _energy(result, t, network)
+        if thermal_closure_m_K is not None:
+            def replay(adjusted):
+                return solve(frame, source, times_s, a_m, b_m, stiffness_N_m, friction=friction,
+                             heat_to_a=heat_to_a, network=network, drive_N_m=drive_N_m,
+                             contact_W_K=contact_W_K, closure_m=adjusted,
+                             normal_stiffness_N_m=normal_stiffness_N_m,
+                             shear_per_closure=shear_per_closure)
+
+            result["thermal_feedback"] = _feedback(result, closure, thermal_closure_m_K,
+                                                    feedback_tolerance_m, feedback_iterations, replay)
     return result

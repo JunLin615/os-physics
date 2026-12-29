@@ -1149,3 +1149,49 @@ analytic heat at 2 and 3 s. Tightening relative tolerance from 1e−8 to
 每秒一步时累计能量残差仅约 5.18e−16 J，仍低估该温差约 71%。
 每秒 9 步起所有事件均落在网格上，仍有步内平均误差。仅为该合成工况的
 数值参照，无实测。The reference applies to this specific fixture only.
+
+#### Temperature-controlled closure / 温控压入量与单向假设核查
+
+```sh
+os-physics examples/sliding_feedback.json --fields thermal_feedback/status,thermal_feedback/max_abs_residual_m,thermal_feedback/delta_normal_N,thermal_feedback/replay/history/0/contact_fraction
+```
+
+With a network and closure_m, supply a signed thermal_closure_m_K matrix
+(one row per A point, columns in combined thermal node order). Model an
+external, quasi-static normal actuator. Positive gain increases compression.
+Start with the prescribed solution, retained at top level. After each pass
+apply the same sampled law at every time and replay from the initial state.
+
+    c_next(t) = closure_m(t) + gain @ (T_pass(t) − T_initial)
+
+Interpolate corrected samples linearly. By default thermal_feedback
+contains a single_replay for sensitivity screening. To iterate, supply
+positive feedback_tolerance_m and set feedback_iterations (default 1).
+Check status before using replay. converged means the maximum absolute
+difference between next and applied corrections over all samples and
+points meets the tolerance. iteration_limit leaves the last unresolved
+replay available. max_abs_residual_m records each pass. residual_m is the
+final signed difference. changed_at_samples flags changes of positive
+closure. delta fields are replay minus baseline. Contact fraction, forces
+and dissipation follow history rows, temperatures include the initial sample.
+
+This sampled fixed point has no convergence or uniqueness guarantee.
+Refine time separately. For passive thermal expansion this is a sensitivity
+check only. Normal work is supplied by an external actuator. No reciprocal
+thermoelastic heat, control delay, actuator saturation or temperature
+dependence of friction is modeled.
+
+给定热网和压入量后，thermal_closure_m_K 每行对应一个 A 点，每列对应
+合并热网节点。以初温为基准，正增益表示温升压紧。保留顶层单向结果，
+按各时刻温升修正原始压入量，从初态整段重算。默认只重放一次。指定
+正反馈残差容差（单位 m）与迭代上限后，须核查 status。iteration_limit
+保留未收敛结果，converged 只表示所有采样点的压入量修正残差达标。
+各 delta 字段为重放减去单向结果，changed_at_samples 标记接触状态变化。
+无收敛或唯一性保证。法向功由外部执行器提供，若用作被动热膨胀估算，
+只宜评估敏感性，未计热弹反向热效应、控制延迟、行程限位和摩擦温变。
+
+Synthetic example / 合成例：初始压入 5 µm，温升 1 K 松开 10 µm。
+单向保持 5 N，耗散 1.996 mJ。每秒一步时设接触时长为 f 秒，剪力
+三角形峰值 2f/(f+0.002) N，外部加热与摩擦共升温 1+0.1f²/(f+0.002) K。
+按线性插值开离条件，f 乘以上式等于 0.5，独立求根得 f≈0.47731236，
+耗散 0.475321 mJ。该值仍有时间离散误差，未实测。

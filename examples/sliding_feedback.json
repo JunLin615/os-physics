@@ -1,0 +1,22 @@
+{
+  "kind": "sliding",
+  "frame": "bench +x, closure along -z",
+  "source": "synthetic heated clamp with a temperature-controlled normal actuator",
+  "times_s": [0, 1],
+  "a_m": [[0.001], [0.002]],
+  "b_m": [[0, 0.003], [0, 0.003]],
+  "stiffness_N_m": [1000000],
+  "closure_m": [[0.000005], [0.000005]],
+  "normal_stiffness_N_m": [1000000],
+  "friction": 0.4,
+  "heat_to_a": 1,
+  "thermal_closure_m_K": [[-0.00001, 0, 0]],
+  "feedback_tolerance_m": 1e-14,
+  "feedback_iterations": 20,
+  "network": {
+    "power_W": [0.01, 0, 0],
+    "initial_K": [300, 300, 300],
+    "capacity_J_K": [0.01, 0.01, 0.01],
+    "integrator": "exponential"
+  }
+}
