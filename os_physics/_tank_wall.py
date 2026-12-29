@@ -4,7 +4,9 @@ from scipy.integrate import solve_ivp
 from scipy.optimize import least_squares
 
 
-def _history(edges, streams, h_in, table, initial_K, fixed, params, audit=None):
+def _history(edges, streams, h_in, table, initial_K, fixed, params, audit=None, bath=None):
+    ambient = bath["temperature_K"] if bath else 0.
+    leak = bath["conductance_W_K"] if bath else 0.
     m,c,g,tau = np.exp(params)
     if np.isscalar(initial_K):
         initial_K = (initial_K,)*3
@@ -40,6 +42,10 @@ def _history(edges, streams, h_in, table, initial_K, fixed, params, audit=None):
             idx = np.clip(np.searchsorted(t,grid[:-1],side="right")-1,0,len(t)-2)
             return gain*(np.diff(y)/np.diff(t))[idx]
         slopes = np.column_stack([slope_on_grid(t,y,gain) for t,(_,y),gain in zip(times,streams,fixed)])
+    meter_end = 18+(6*n if joint else 0)
+    if bath and audit is not None:
+        # Cumulative bath loss and its thermal / meter derivatives.
+        state = np.r_[state,np.zeros(5+(2*n if joint else 0))]
     rows = []
     for i,dt in enumerate(np.diff(grid)):
         def rhs(t,z):
@@ -49,21 +55,25 @@ def _history(edges, streams, h_in, table, initial_K, fixed, params, audit=None):
             rate = (1-u)*flow[i]+u*flow[i+1]
             fluid,heat = invert(h)
             exchange = g*(fluid-w)
-            dh,dw,dp = (incoming-rate*h-exchange)/m,exchange/c,(fluid-p)/tau
+            loss = leak*(w-ambient)
+            dh,dw,dp = (incoming-rate*h-exchange)/m,(exchange-loss)/c,(fluid-p)/tau
             # State sensitivities to log(m), log(C), log(G), log(tau).
             a = np.array([[(-rate-g/heat)/m,g/m,0],
-                          [g/(c*heat),-g/c,0],[1/(tau*heat),0,-1/tau]])
-            b = np.array([[-dh,0,-exchange/m,0],[0,-dw,dw,0],[0,0,0,-dp]])
+                          [g/(c*heat),-(g+leak)/c,0],[1/(tau*heat),0,-1/tau]])
+            b = np.array([[-dh,0,-exchange/m,0],[0,-dw,exchange/c,0],[0,0,0,-dp]])
             derivative = np.concatenate(([dh,dw,dp],(a@z[3:15].reshape(3,4)+b).ravel()))
             if audit is not None:
                 probe_h = table.enthalpy(np.clip(p,table.t[0],table.t[-1]))
                 derivative = np.concatenate((derivative,[rate*h-incoming,rate*probe_h-incoming,exchange]))
                 if joint:
-                    forcing = a@z[18:].reshape(3,2*n)
+                    forcing = a@z[18:meter_end].reshape(3,2*n)
                     delta = (h_in-h)/m
                     forcing[0,:n] += delta*((1-u)*rates[i]+u*rates[i+1])/fixed[:n]
                     forcing[0,n:] -= delta*slopes[i]
                     derivative = np.concatenate((derivative,forcing.ravel()))
+                if bath:
+                    derivative = np.concatenate((derivative,[loss],leak*z[7:11],
+                                                 leak*z[18+2*n:18+4*n] if joint else []))
             return derivative
 
         step = solve_ivp(rhs,(0,dt),state,method="DOP853",rtol=1e-9,atol=1e-10)
@@ -94,13 +104,20 @@ def _history(edges, streams, h_in, table, initial_K, fixed, params, audit=None):
         cumulative = m*sensitivities[:,0]+c*sensitivities[:,1]
         cumulative[:,0] += m*(rows[:,0]-table.enthalpy(liquid0))
         cumulative[:,1] += c*(rows[:,1]-wall0)
+        loss = 0.
+        if bath:
+            loss = np.diff(np.r_[0.,rows[:,meter_end]])
+            cumulative += rows[:,meter_end+1:meter_end+5]
+            audit["bath_loss_J"] = loss
         audit.update(exported_J=exported,continuous_probe_J=continuous,sampled_probe_J=sampled,
                      wall_transfer_J=transfer,liquid_storage_J=liquid,wall_storage_J=wall,
-                     imbalance_J=exported+liquid+wall,
+                     imbalance_J=exported+liquid+wall+loss,
                      gradient=-np.diff(np.vstack([np.zeros(4),cumulative]),axis=0))
         if joint:
-            direct = rows[:,18:].reshape(-1,3,2*n)
+            direct = rows[:,18:meter_end].reshape(-1,3,2*n)
             cumulative = m*direct[:,0]+c*direct[:,1]
+            if bath:
+                cumulative += rows[:,meter_end+5:]
             audit.update(direct_temperatures=direct[:,1:],
                          direct_heat=-np.diff(np.vstack([np.zeros(2*n),cumulative]),axis=0))
     fluid_jac = sensitivities[:,0]/table.enthalpy.derivative()(np.clip(fluid,table.t[0],table.t[-1]))[:,None]
@@ -110,7 +127,15 @@ def _history(edges, streams, h_in, table, initial_K, fixed, params, audit=None):
 def fit_wall(edges,streams,h_in,table,initial_K,fixed,bounds,sigma_K,observations,train,test,rtol,*,
              capacity_bounds_J_K,conductance_bounds_W_K,response_bounds_s,
              wall_K=None,wall_sigma_K=None,probe_intervals=None,wall_intervals=None,
-             joint_uncertainty=False):
+             joint_uncertainty=False,bath=None):
+    if bath is not None:
+        if (not isinstance(bath,dict) or set(bath)!={"source","temperature_K","conductance_W_K"}
+                or not isinstance(bath["source"],str) or not bath["source"].strip()
+                or type(bath["temperature_K"]) not in (int,float)
+                or not table.t[0]<=bath["temperature_K"]<=table.t[-1]
+                or type(bath["conductance_W_K"]) not in (int,float)
+                or not 0<=bath["conductance_W_K"]<np.inf):
+            raise ValueError("provide bath source, temperature_K in table and nonnegative conductance_W_K")
     if type(joint_uncertainty) is not bool:
         raise ValueError("joint_uncertainty must be boolean")
     limits = np.asarray([bounds,capacity_bounds_J_K,conductance_bounds_W_K,response_bounds_s],float)
@@ -147,7 +172,7 @@ def fit_wall(edges,streams,h_in,table,initial_K,fixed,bounds,sigma_K,observation
     cache = {}
     def model(x):
         if not np.array_equal(cache.get("x"),x):
-            fluid,y,jac,fluid_jac = _history(edges,streams,h_in,table,initial_K,fixed,x)
+            fluid,y,jac,fluid_jac = _history(edges,streams,h_in,table,initial_K,fixed,x,bath=bath)
             cache.update(x=x.copy(),fluid=fluid,y=y,jac=jac/noise[None,:,None],fluid_jac=fluid_jac)
         return cache
 
@@ -166,6 +191,8 @@ def fit_wall(edges,streams,h_in,table,initial_K,fixed,bounds,sigma_K,observation
 
     result = dict(observations=int(valid.sum()),probe_only=spectrum(data["jac"][probe,1]),combined=spectrum(sol.jac),
                   chi_square=float(sol.fun@sol.fun))
+    if bath:
+        result["bath"] = dict(bath)
     reasons = []
     if not sol.success:
         reasons.append("optimizer_failure")
@@ -210,7 +237,7 @@ def ledger(edges,streams,h_in,table,initial_K,fixed,recorded,t,z,model,item,fit,
     audit = dict(samples=np.union1d(edges,t[(t>edges[0])&(t<edges[-1])]))
     influence = model.pop("_influence",None)
     audit["joint"] = influence is not None
-    _history(edges,streams,h_in,table,initial_K,fixed,params,audit)
+    _history(edges,streams,h_in,table,initial_K,fixed,params,audit,model.get("bath"))
     audit.pop("joint")
     audit.pop("samples")
     gradient = audit.pop("gradient")
