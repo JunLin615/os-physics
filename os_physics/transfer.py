@@ -1,4 +1,4 @@
-"""Transfer physical SI data in one right-handed Cartesian frame."""
+"""Transfer physical SI data within and between right-handed Cartesian frames."""
 
 import numpy as np
 
@@ -191,10 +191,72 @@ def _surface(points_m, nodes_m, triangles, displacement_m=None, temperature_K=No
     return out
 
 
+def _rotate_stress(stress_Pa, r):
+    """Preserve either the solid solver convention or full symmetric matrices."""
+    stress = np.asarray(stress_Pa, dtype=float)
+    if not stress.size or not np.isfinite(stress).all():
+        raise ValueError("provide finite stress_Pa data")
+    packed = stress.ndim == 2 and stress.shape[1] == 6
+    if packed:
+        # xx, yy, zz, xy, yz, zx in physical shear units.
+        stress = stress[:, [0, 3, 5, 3, 1, 4, 5, 4, 2]].reshape(-1, 3, 3)
+    elif (stress.ndim != 3 or stress.shape[1:] != (3, 3)
+          or not np.allclose(stress, stress.transpose(0, 2, 1), rtol=1e-12, atol=0)):
+        raise ValueError("stress_Pa needs six components or a symmetric 3x3 matrix per sample")
+    rotated = r @ stress @ r.T
+    # Remove roundoff asymmetry, including near-zero transformed shear.
+    rotated = 0.5 * rotated + 0.5 * rotated.transpose(0, 2, 1)
+    if packed:
+        return rotated[:, [0, 1, 2, 0, 1, 2], [0, 1, 2, 1, 2, 0]].tolist()
+    return rotated.tolist()
+
+
+def transform(*, frame, target_frame, source, transform_source, rotation, translation_m,
+              points_m=None, vectors=None, vector_unit=None, stress_Pa=None):
+    """Convert data to target axes. The point convention is target = R @ input + t."""
+    if not all(isinstance(s, str) and s.strip()
+               for s in (frame, target_frame, source, transform_source)):
+        raise ValueError("specify both frames, source and transform_source")
+    if frame.strip() == target_frame.strip():
+        raise ValueError("use distinct names for input and target frames")
+    r = np.asarray(rotation, dtype=float)
+    t = np.asarray(translation_m, dtype=float)
+    if r.shape != (3, 3) or not np.isfinite(r).all():
+        raise ValueError("rotation requires a finite 3x3 matrix")
+    if t.shape != (3,) or not np.isfinite(t).all():
+        raise ValueError("translation_m requires three finite coordinates")
+    error = float(np.linalg.norm(r.T @ r - np.eye(3)))
+    det = float(np.linalg.det(r))
+    if error > 1e-10 or abs(det - 1) > 1e-10:
+        raise ValueError("rotation must be orthogonal with determinant +1")
+    if points_m is None and vectors is None and stress_Pa is None:
+        raise ValueError("provide points_m, vectors or stress_Pa")
+    if vectors is None and vector_unit is not None:
+        raise ValueError("vector_unit requires vectors")
+    forward = dict(frame=frame, target_frame=target_frame, transform_source=transform_source,
+                   **_transform(r, t))
+    inverse = dict(frame=target_frame, target_frame=frame,
+                   transform_source=f"inverse of {transform_source}", **_transform(r.T, -r.T @ t))
+    out = dict(source=source, frame=target_frame, transform=forward, inverse=inverse,
+               orthogonality_error=error, determinant=det)
+    if points_m is not None:
+        out["points_m"] = (_xyz(points_m, "points_m") @ r.T + t).tolist()
+    if vectors is not None:
+        if not isinstance(vector_unit, str) or not vector_unit.strip():
+            raise ValueError("specify vector_unit for vectors")
+        out["vectors"] = (_xyz(vectors, "vectors") @ r.T).tolist()
+        out["vector_unit"] = vector_unit
+    if stress_Pa is not None:
+        out["stress_Pa"] = _rotate_stress(stress_Pa, r)
+    return out
+
+
 def solve(*, operation, frame, source, **kwargs):
     """Fit motion, map powers or sample surface fields. See docs/transfer.md."""
     if not all(isinstance(s, str) and s.strip() for s in (source, frame)):
         raise ValueError("specify nonempty source and frame identifiers")
+    if operation == "transform":
+        return dict(operation=operation, **transform(frame=frame, source=source, **kwargs))
     if operation in ("power", "surface"):
         if kwargs.pop("mesh_frame", None) != frame:
             raise ValueError("transform points into mesh_frame and supply matching frame names")
@@ -202,5 +264,5 @@ def solve(*, operation, frame, source, **kwargs):
     elif operation == "pose":
         result = _pose(**kwargs)
     else:
-        raise ValueError("operation must be power, surface or pose")
+        raise ValueError("operation must be power, surface, pose or transform")
     return dict(source=source, frame=frame, operation=operation, **result)
