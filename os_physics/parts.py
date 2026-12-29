@@ -427,9 +427,13 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
         for name, wavelength in mirrors.items():
             if name not in resolved or "triangles" not in resolved[name]:
                 raise ValueError(f"mirror {name} requires an exterior face anchor")
+            settings = wavelength if isinstance(wavelength,dict) else dict(wavelength_m=wavelength)
+            if (set(settings)-{"gaussian"} != {"wavelength_m"}
+                    or ("gaussian" in settings and not isinstance(settings["gaussian"],dict))):
+                raise ValueError("mirror settings require wavelength_m and optional gaussian")
             def read_mirror(state):
                 return evaluate(coordinates, resolved[name]["triangles"], state,
-                                anchors[name]["face"], wavelength)
+                                anchors[name]["face"], **settings)
             resolved[name]["mirror"] = read_mirror(motion)
             if "snapshots" in fields:
                 resolved[name]["mirror_history"] = [
