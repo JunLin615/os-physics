@@ -18,7 +18,13 @@ def search():
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--emit", action="store_true")
-    if parser.parse_args().emit:
-        print(json.dumps(search()))
+    parser.add_argument("--joint", type=int, choices=(4, 5, 6), help="apply bias budget to N sensors")
+    args = parser.parse_args()
+    data = search()
+    if args.joint:
+        data["omitted_ratio"] = .1
+        data["redundancy"].update(count=args.joint, max_joint_gain=.5)
+    if args.emit:
+        print(json.dumps(data))
     else:
-        print(json.dumps(solve(**search())["redundancy"]))
+        print(json.dumps(solve(**data)["redundancy"]))

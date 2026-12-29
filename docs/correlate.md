@@ -444,3 +444,33 @@ redundancy 从 candidates 中选 count 个通道，max_layouts 限制完整组�
 70 种布置，含删路共计算 126 个不同集合。选出 y、right、left、mid_y。
 失去 left 后最坏标准差约 1.15 nm √kg。失去 right 时漏模增益达 23.84，
 应另行核查，优化目标未计漏模及参数偏差。
+
+### Joint error under loss / 失效后的联合误差
+
+```sh
+python benchmarks/layout_loss.py --joint 4
+python benchmarks/layout_loss.py --joint 5 --emit | os-physics --analysis modal_design - --fields redundancy
+```
+
+Set omitted_ratio = r ≥ 0 for a shared initial state budget. For target
+state x and omitted state r y assume ‖x‖² + ‖y‖² ≤ B², in nominal
+coordinates (B in m √kg). The largest target error is B times joint_gain,
+the spectral norm of [G ΔA, r G A_other,true]. G is the nominal estimator.
+Use the same whitening and baseline projection throughout. Each parameter
+case now also shifts all returned omitted modes for this joint calculation.
+The layout reports the maximum across those cases and nominal leakage.
+This ellipsoid gives no bound for modes outside the model or independently
+saturated budgets. Noise remains separate.
+
+Optional redundancy.max_joint_gain constrains intact and every known single
+loss before minimizing noise. With illustrative r=0.1 and limit 0.5 all
+70 four-sensor layouts fail despite full rank. One of 56 five-sensor
+layouts passes, with worst gain 0.3941 after losing right.
+
+设 omitted_ratio = r ≥ 0。以标称初态坐标给目标 x、遗漏模态 r y 共同预算
+‖x‖² + ‖y‖² ≤ B²，B 单位 m √kg。初态最大误差为 B 乘 joint_gain。
+用标称估计器，对目标和遗漏模态同时变频和改变阻尼，取各情形和标称
+漏模中的最大增益。不含未返回模态、各自独立用满的预算和随机噪声。
+可设 redundancy.max_joint_gain 限制完整及每种单路缺失，再最小化噪声。
+合成例取 r=0.1、上限 0.5。四通道 70 种虽满秩却全部超限，五通道
+56 种有一种满足，失去 right 时最坏增益 0.3941。
