@@ -1,0 +1,11 @@
+{
+  "kind":"frame",
+  "metadata":{"source":"synthetic simply supported square beam", "frame":"bench"},
+  "nodes_m":[[0,0],[1,0]],
+  "elements":[
+    {"nodes":[0,1], "E_Pa":2e11, "area_m2":0.0001, "I_m4":8.333333333333333e-10,
+     "rho_kg_m3":7800, "fibre_y_m":[-0.005,0.005], "stations":[0.25,0.75]}
+  ],
+  "fixed":[0,1,4],
+  "gravity_m_s2":[0,-10]
+}
