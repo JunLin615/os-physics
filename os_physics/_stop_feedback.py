@@ -83,7 +83,8 @@ class LocalFeedback:
     """Resolve pressure at the same quadrature points as the mechanical stop."""
     def __init__(self,structure,reference_K,x,patch,count,*,source,stop,bath_K,
                  background_W_m2K,slope_W_m2K_Pa,initial_Pa=0.,relaxation=.5,
-                 tolerance_Pa=.01,max_iterations=80,reversible_tolerance_W=None):
+                 tolerance_Pa=.01,max_iterations=80,reversible_tolerance_W=None,
+                 first_trial_K=None):
         from .assembly import _bath
         from ._stops import _integration
         from scipy.sparse import coo_matrix
@@ -121,6 +122,13 @@ class LocalFeedback:
             self.direction = n/np.linalg.norm(n)
         self.relaxation = relaxation
         self.normal = None
+        self.first_trial = None
+        if first_trial_K is not None:
+            trial = np.asarray(first_trial_K, float)
+            if (not self.clip or initial_Pa != 0. or trial.shape != (len(x),)
+                    or not np.isfinite(trial).all() or np.any(trial <= 0)):
+                raise ValueError("first_trial_K needs positive nodal temperatures, clip_P1 and zero initial_Pa")
+            self.first_trial = trial
         self.heat_tol = reversible_tolerance_W
         if self.heat_tol is not None:
             if (type(self.heat_tol) not in (float, int) or not 0 < self.heat_tol < np.inf
@@ -193,6 +201,15 @@ class LocalFeedback:
         trace = []
         power = np.zeros_like(T)
         heat_trace = []
+        seeded = i == 0 and self.first_trial is not None
+        if seeded:
+            # Guess the first endpoint only. Keep the true initial temperature
+            # and stress in the storage, reversible work and energy ledgers.
+            guess = solid.solve(**self.structure, delta_K=self.first_trial-self.reference)
+            travel = np.asarray(guess["displacement_m"]) @ self.direction
+            self.pressure = self.stop["stiffness_N_m3"]*(travel-self.stop["gap_m"])
+            if self.heat_tol is not None:
+                power = self.reversible_power(guess, self.first_trial, dt)
         for _ in range(self.limit):
             if self.clip:
                 from .contact_heat import operator
@@ -235,6 +252,8 @@ class LocalFeedback:
                         extra["energy_change"] = {k: v-self.previous_energy[k]
                                                   for k, v in current.items()}
                         self.previous_energy = current
+                if seeded:
+                    extra["first_trial_K"] = self.first_trial.tolist()
                 T[:] = temp
                 if self.clip:
                     trial = self.pressure[self.ids].tolist()

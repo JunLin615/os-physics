@@ -16,6 +16,8 @@ def compare(model, initial_Pa, restart=None, halvings=None, watch_node=None, lim
     spec = (case if assembly else case["thermal"]).get("stop_feedback")
     if not isinstance(spec, dict) or "slope_W_m2K_Pa" not in spec:
         raise ValueError("supply local pressure feedback")
+    if spec.get("first_trial_K") is not None:
+        raise ValueError("remove first_trial_K before comparing scalar pressure starts")
     if (not isinstance(initial_Pa, list) or len(initial_Pa) < 2
             or any(type(p) not in (float, int) or not 0 <= p < np.inf for p in initial_Pa)
             or len(set(initial_Pa)) != len(initial_Pa)):

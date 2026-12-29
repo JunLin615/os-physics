@@ -132,3 +132,32 @@ contact branch from 300 K. The detached solution persists.
 相差 0.021198 K。各步长为替代方案。六次主程序零初压重启与稠密
 计算相差均小于 1e−8 K。重启温度由独立计算给定，尚未从 300 K
 连续复现这两条接触路径，脱开解仍然存在。
+
+### Continuous seeded solves / 给定试算场后连续复算
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_seeded
+python -m benchmarks.shoe_seeded --emit lower | os-physics - --fields history_K
+```
+
+For a local `clip_P1` stop with zero `initial_Pa`, supply an optional
+`stop_feedback.first_trial_K` vector of positive nodal temperatures in
+assembly order. This guesses the **end** of the first interval to initialize
+signed pressure and, when enabled, reversible power. The initial temperature,
+stress, storage ledger and iteration tolerances stay unchanged. Remove the
+vector before running the scalar pressure study. Inspect the recorded trial,
+pressure and heat mismatches and energy balance before interpreting a path.
+
+With either independent root as the first estimate, the production solve
+starts at 300 K and runs both intervals continuously. All six second
+endpoints agree within 1e−8 K. Giving the solver the first root checks its
+consistency only. Perturbing either estimate by ±0.001 K leaves all four
+trials unresolved after 100 iterations. No automatic root discovery or
+physical selection follows.
+
+局部截面接触 clip_P1 且 initial_Pa 为零时，可按装配节点顺序给出正温度
+向量 first_trial_K，估计第一步末态，用以初始化有符号压力及可选可逆功率。
+初温、初应力、储热账和收敛门槛不变。比较标量初压前先移除此向量。
+应检查试算场、压力与热残差和能量平衡。给定任一独立根后，主程序从
+300 K 连续推进两步，六个末态偏差均小于 1e−8 K。首步仅验证根的一致性。
+将各根扰动 ±0.001 K，四次均在 100 次内未解，尚不能自动找根或判定物理路径。
