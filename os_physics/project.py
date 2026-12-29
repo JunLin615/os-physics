@@ -44,6 +44,7 @@ def _methods():
                "patch_motion": patch_motion.solve,
                "patch_array": patch_motion.array_history,
                "coherent_exposure": exposure_sampling.coherent,
+               "paired_exposure": exposure_sampling.paired,
                "electrothermal": electrothermal.solve,
                "exchanger": exchanger.solve,
                "calorimetry": calorimetry.solve,

@@ -63,6 +63,13 @@ def coherent(*, times_s, window_s, frequencies_Hz, cosine_m, sine_m):
     c = a*np.cos(phase)+b*np.sin(phase)
     s = b*np.cos(phase)-a*np.sin(phase)
     cycles = f*width
+    angle = 2*np.pi*(t[:, None]-t[0])*f
+    signal = np.cos(angle)*a+np.sin(angle)*b
+    y = np.column_stack([np.interp(knots, t, col) for col in signal.T])
+    return _moments(c, s, cycles, y, fraction)
+
+
+def _moments(c, s, cycles, y, fraction):
     # Products of even and odd centered harmonics integrate to zero.
     plus = np.sinc(cycles[:, None]+cycles)
     minus = np.sinc(cycles[:, None]-cycles)
@@ -70,9 +77,6 @@ def coherent(*, times_s, window_s, frequencies_Hz, cosine_m, sine_m):
     exact = np.outer(c,c)*((minus+plus)/2-np.outer(gain,gain))
     exact += np.outer(s,s)*(minus-plus)/2
 
-    angle = 2*np.pi*(t[:, None]-t[0])*f
-    signal = np.cos(angle)*a+np.sin(angle)*b
-    y = np.column_stack([np.interp(knots, t, col) for col in signal.T])
     midpoint = (y[1:]+y[:-1])/2
     mean = fraction @ midpoint
     deviation = midpoint-mean
@@ -86,3 +90,33 @@ def coherent(*, times_s, window_s, frequencies_Hz, cosine_m, sine_m):
 
     return dict(continuous=report(c*gain, exact), sampled=report(mean, sampled),
                 error=report(mean-c*gain, sampled-exact))
+
+
+def paired(*, reference, sensor, epoch_s=0.):
+    """Sensor minus reference at equal fractional progress through each shutter.
+
+    Both tone sets use the same phase epoch. Keep reference terms first,
+    with their signs reversed, in the joint covariance matrix.
+    """
+    if not np.isfinite(float(epoch_s)):
+        raise ValueError("finite common phase epoch required")
+
+    def channel(sign, *, times_s, window_s, frequencies_Hz, cosine_m, sine_m):
+        t, f, knots, width, _ = _grid(times_s, window_s, frequencies_Hz)
+        a, b = np.asarray(cosine_m, float), np.asarray(sine_m, float)
+        if a.shape != f.shape or b.shape != f.shape or not np.isfinite([a,b]).all():
+            raise ValueError("one finite pair of coefficients per frequency required")
+        phase = 2*np.pi*f*((knots[0]-epoch_s)+width/2)
+        c = sign*(a*np.cos(phase)+b*np.sin(phase))
+        s = sign*(b*np.cos(phase)-a*np.sin(phase))
+        angle = 2*np.pi*(t[:, None]-epoch_s)*f
+        values = sign*(np.cos(angle)*a+np.sin(angle)*b)
+        columns = [np.interp(knots, t, col) for col in values.T]
+        return c, s, f*width, (knots-knots[0])/width, columns
+
+    left, right = channel(-1, **reference), channel(1, **sensor)
+    grid = np.union1d(left[3], right[3])
+    y = np.column_stack([np.interp(grid, axis, col)
+                         for _, _, _, axis, columns in (left, right) for col in columns])
+    c, s, cycles = [np.concatenate((left[i], right[i])) for i in range(3)]
+    return _moments(c, s, cycles, y, np.diff(grid))

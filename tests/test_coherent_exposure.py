@@ -39,3 +39,41 @@ class Coherent(unittest.TestCase):
     def test_invalid(self):
         with self.assertRaises(ValueError):
             coherent(**dict(self.data, sine_m=[1]))
+
+
+class Paired(unittest.TestCase):
+    def test_false_signal(self):
+        from os_physics.exposure_sampling import paired
+        data = json.loads((Path(__file__).resolve().parents[1]/"studies/paired_exposure.json").read_text())
+        r = paired(**data)
+        self.assertAlmostEqual(r["continuous"]["variance_m2"]*1e18, 0.)
+        self.assertAlmostEqual(r["sampled"]["mean_m"]*1e9, -1.)
+        self.assertAlmostEqual(r["sampled"]["variance_m2"]*1e18, 1/3)
+
+    def test_unequal_windows(self):
+        from os_physics.exposure_sampling import paired
+        a = dict(times_s=[0,.2,.31,1], window_s=[.1,.7], frequencies_Hz=[4],
+                 cosine_m=[1], sine_m=[0])
+        b = dict(times_s=[.1,.35,.7,1], window_s=[.2,.95], frequencies_Hz=[3],
+                 cosine_m=[0], sine_m=[2])
+        result = paired(reference=a, sensor=b, epoch_s=.15)
+
+        def left(t):
+            return np.cos(8*np.pi*(np.asarray(t)-.15))
+
+        def right(t):
+            return 2*np.sin(6*np.pi*(np.asarray(t)-.15))
+
+        def sampled(x):
+            return (np.interp(.2+.75*x, b["times_s"], right(b["times_s"]))
+                    -np.interp(.1+.6*x, a["times_s"], left(a["times_s"])))
+
+        def continuous(x):
+            return right(.2+.75*x)-left(.1+.6*x)
+
+        for key, fn in (("continuous", continuous), ("sampled", sampled)):
+            cuts = [1/6, .35, .2, 2/3]
+            mean = quad(fn, 0, 1, points=cuts)[0]
+            variance = quad(lambda x: (fn(x)-mean)**2, 0, 1, points=cuts)[0]
+            self.assertAlmostEqual(result[key]["mean_m"], mean)
+            self.assertAlmostEqual(result[key]["variance_m2"], variance)
