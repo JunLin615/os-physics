@@ -49,3 +49,7 @@ Additional models / 更多模型
 
 Run `python -m os_physics.study examples/monitor_post.json studies/mount.json`
 for [parameter sensitivity · 参数敏感性](docs/monitor.md#sensitivity--参数敏感性).
+
+[Generate labelled tetrahedra · 生成带边界标识的四面体](docs/mesh.md).
+Run `python benchmarks/gradient.py` after installation to reproduce the
+[mesh error study · 网格误差](docs/refinement.md).
