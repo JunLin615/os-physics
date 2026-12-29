@@ -112,7 +112,9 @@ def _rigid(transfer, xyz, ids, nodes, centroids, factor, weights):
 
 def integrate_random(K, M, b, bed, free, fixed, ids, *, inputs, frequencies_Hz,
                      real_m2_Hz, imag_m2_Hz, probes, exposure, structure, subdivisions=1,
-                     element_fields=False, bands_Hz=None, audit_modes=None, edges=None, segment_record=None):
+                     element_fields=False, bands_Hz=None, audit_modes=None, edges=None, segment_record=None, sampling=None):
+    if sampling is not None and exposure is None:
+        raise ValueError("sampling requires exposure")
     if segment_record is not None and exposure is None:
         raise ValueError("segment_influence requires exposure")
     if bands_Hz is not None and exposure is None:
@@ -234,7 +236,7 @@ def integrate_random(K, M, b, bed, free, fixed, ids, *, inputs, frequencies_Hz,
                 transfer, np.asarray(structure["nodes_m"], float), ids, exposure["datum_nodes"],
                 probes, factor, weights)
         result.update(shutter._covariance(windows+[0, 0, offset, offset], dx, hz, weights,
-                                          response, coverage, subdivisions, rigid, bands_Hz))
+                                          response, coverage, subdivisions, rigid, bands_Hz, sampling))
         if audit_modes is not None:
             dz_error = error[:, :, 2]
             if "footprints" in exposure:
