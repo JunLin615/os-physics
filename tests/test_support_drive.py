@@ -37,6 +37,19 @@ class SupportDrive(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "resonance|singular"):
             solve(self.case)
 
+    def test_modal_audit(self):
+        with self.assertRaisesRegex(ValueError, "repeated"):
+            solve(dict(self.case, audit_modes=1))
+        shear = solve(dict(self.case, audit_modes=2))["samples"][1]["audit"]
+        np.testing.assert_allclose(shear["drive_minus_natural_Hz"],
+                                   [10-np.sqrt(4000)/(2*np.pi)]*2)
+        self.assertGreater(shear["max_error_m"], 1e-6)
+        self.assertEqual(shear["observed_error_m"][1], [0, 0, 0])
+        static = solve(dict(self.case, audit_modes=2))["samples"][0]["audit"]
+        self.assertLess(static["max_error_m"], 1e-18)
+        full = solve(dict(self.case, audit_modes=3))["samples"]
+        self.assertLess(max(s["audit"]["max_error_m"] for s in full), 1e-16)
+
     def test_input(self):
         for key, value in (("observe", [1, 1]), ("stiffness_s", -1),
                            ("prescribed_imag_m", []), ("drive_Hz", [-1])):
