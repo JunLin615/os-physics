@@ -41,7 +41,7 @@ def _balance(area, raw):
     raise ValueError("unresolved reciprocal balance, refine rays or check geometry")
 
 
-def solve(*, frame, vertices_m, triangles, patch, power=10, seed=0):
+def solve(*, frame, vertices_m, triangles, patch, power=10, seed=0, method="rays"):
     """patch[i] is the zero-based thermal patch of inward triangle i."""
     v = np.asarray(vertices_m, float)
     ids = np.asarray(triangles)
@@ -67,6 +67,16 @@ def solve(*, frame, vertices_m, triangles, patch, power=10, seed=0):
     normals = cross/length[:,None]
     frames = np.linalg.pinv(sides)
     area = np.bincount(groups, weights=length/2)
+    if method == "contour":
+        from ._contour import factors
+        raw = factors(v, ids, groups, normals, area)
+        fine = _balance(area, raw)
+        return dict(frame=frame, area_m2=area.tolist(), method=method,
+                    raw_view_factors=raw.tolist(), view_factors=fine.tolist(),
+                    max_closure_error=float(abs(raw.sum(axis=1)-1).max()),
+                    max_correction=float(abs(raw-fine).max()))
+    if method != "rays":
+        raise ValueError("choose rays or contour")
     counts = np.zeros((2,len(area),len(area)))
     count = 2**power
     for i,(face,g) in enumerate(zip(tri,groups)):
