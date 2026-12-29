@@ -276,3 +276,33 @@ Interface points remain unresolved.
 两端均保持 0.399951 W 及一阶矩。改用 P1 源后为 0.400123 W，两层倾角
 分别为 17.622 和 20.477 nrad。两种源下均无法判定 20 nrad 门槛。
 此处冻结热输入，未更新热反馈。可重复指定以米计的测点，界面点保留未解。
+
+### Independent thickness counts / 独立改变厚度层数
+
+```sh
+python -m benchmarks.fixture_common --layers 1 --mechanical-layers 2
+python -m benchmarks.fixture_common --layers 2 --mechanical-layers 1
+```
+
+With the Q2 source above, hold the Q2 receiver temperature at one layer
+and use 1, 2, 3, 4 mechanical layers. The original polynomial is exactly
+representable on the subdivided bricks. The sampled interior difference
+stays below 1e−15 K. The tilt moves from 18.551 to 20.854, 20.984 and
+21.006 nrad. Mechanical refinement alone can therefore cross 20 nrad.
+The local σzz is −806, −1052, −1008 and −970 Pa, still changing.
+
+Transferring two thermal layers back to one mechanical layer loses
+1.407 mK at the worst sampled interior point and yields 19.079 nrad.
+The P1 mesh can also lose information on subdivision because the new
+tetrahedra can straddle the old diagonal. The reported interior_error_K
+is a maximum over centroids on both grids, not a global error bound.
+This study keeps the in-plane mesh and source fixed.
+
+上述 Q2 源下，Q2 接收温场固定一层，厚度方向力学网格依次取 1、2、3、4 层。
+原多项式在细分砖单元上仍可精确表示，内部采样温差小于 1e−15 K。
+倾角依次为 18.551、20.854、20.984、21.006 nrad，单独加密力学网格
+即可跨过 20 nrad。局部 σzz 仍从 −806 变到 −1052、−1008、−970 Pa。
+反向把两层热网格传至一层力学网格，内部最大采样温差 1.407 mK，
+倾角 19.079 nrad。P1 新四面体可能跨过旧对角面，加密也可能丢失信息。
+interior_error_K 仅取两套网格的形心样本最大差，未包围全域误差。
+此处面内网格和源均固定。
