@@ -319,7 +319,8 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
           capacity_J_m3K=None, power_scale=None, pose_indices=None, thermal_interfaces=(),
           thermal_baths=(), radiation=(), conductivity_law=None, thermometers=None,
           capacity_law=None, additional_sources=None, cavities=(), snapshot_indices=None,
-          flux_jump_count=0, heat_sections=None, isothermal_groups=(), thermal_straps=None, stop_crossings=None, stop_feedback=None):
+          flux_jump_count=0, heat_sections=None, isothermal_groups=(), thermal_straps=None, stop_crossings=None, stop_feedback=None,
+          stop_windows=None):
     """Scalar or tensor conduction with prescribed nodal temperatures."""
     x = np.asarray(structure["nodes_m"], float)
     n = len(x)
@@ -707,6 +708,12 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             if structure.get("energy_audit"):
                 from ._elastic_energy import intervals
                 history["mechanical_intervals"] = intervals(structure,history["snapshots"])
+    if stop_windows is not None:
+        from ._area_time import observe as observe_windows
+        if "stop_surface" not in history:
+            raise ValueError("stop_windows requires transient clipped P1 feedback")
+        initial = saved[0]["structure"] if 0 in saved else mechanical(np.asarray(temperatures[0]))[0]
+        history["stop_windows"] = observe_windows(stop_windows, history, feedback, initial)
     if stop_crossings is not None:
         from ._crossings import locate
         history["stop_crossings"] = locate(
