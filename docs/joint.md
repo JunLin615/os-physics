@@ -320,3 +320,26 @@ u tan u = hL/k 的特征根核对。128 × 64 网格均匀换热取热 1.97247 J
 保持压头位移，三维求解取 x 向 16 层、z 向一层、八步、一级细分，
 y 向 1、2、4、8 格分别得 1.7465、1.5690、1.4774、1.4495 J。
 剩余差异仍含时空误差。未实测，未给出严格误差界。
+
+### Clipped pressure operator / 接触线切分
+
+`os_physics.contact_heat.operator(nodes_m, faces, signed_Pa, slope_W_m2K_Pa,
+background_W_m2K=0.)` returns a sparse W/K matrix B. Use zero-based
+triangles on a nonoverlapping surface and one **signed** trial pressure
+per node, positive in compression. Supply stiffness times penetration
+before truncating negative values. B @ (T − bath) gives nodal outward
+watts for temperatures in K. Background applies everywhere. Each P1
+face is clipped at zero pressure before integrating the positive pressure
+times two linear basis functions with degree-four quadrature.
+
+`python -m benchmarks.shoe_cut` gives 0.3969 W/K and 2.08470745 J on
+four layers with eight implicit steps. Independent Gaussian slices
+agree within 1e−9 K, retaining −40.32 mJ of time error. This prescribed
+pressure operator is separate from the sampled mechanical feedback
+iteration. It does not resolve curved quadratic contact fronts.
+
+输入不重叠的零基三角面和逐节点有符号试压强（压缩为正，刚度乘侵入量，
+保留负值），返回 W/K 稀疏矩阵 B。B 乘节点温度与浴温之差得到向外瓦数。
+背景覆盖整面，接触项沿一阶零压线切分后用四次精度积分。上述命令四层八步
+取热 2.08470745 J，与独立分条积分温差小于 1e−9 K，时间误差仍为
+−40.32 mJ。给定压强算子独立于原采样反馈迭代，不适用于二阶曲线接触前沿。
