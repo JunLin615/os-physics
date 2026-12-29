@@ -182,3 +182,19 @@ precision. The summed quadrature estimate excludes clipping roundoff.
 因系数和为零且指示场差的平方等于其绝对值，六对不一致量分别乘以两系数乘积
 的负值后相加得 0.004382 平方毫米秒。近零时相减可能损失精度，求积误差估计之和
 不含几何切分舍入误差。
+
+### Reverse integration order / 交换积分次序
+
+`OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_quadrature` generates
+20 pairs of signed pressure traces on one triangle over one second
+(seed 618). An independent calculation solves for the positive time
+interval at each fixed subtriangle centroid, intersects the two time
+intervals and averages over the face. With 64, 128 and 256 subdivisions
+per edge, maximum differences from the moving-area calculation in mean
+joint duration are 60.40, 20.70 and 7.28 µs. Centroid error remains.
+These tests use a single linear time interval and no thermal solver.
+
+上述命令用种子 618 生成单面一秒内的 20 对合成有符号压强历程。独立算法先在
+各子三角形形心求两侧正压时间区间及交集，再按面积平均。每边 64、128、256 等分，
+共同平均接触时长与移动面积法最大差为 60.40、20.70、7.28 微秒。仍有形心积分
+误差。仅检验单段线性时间插值，未验证热求解器。
