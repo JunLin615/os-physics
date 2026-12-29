@@ -881,3 +881,27 @@ feedback forces do not bound either error.
 二级细分下，仅时间步数翻倍取热增加 53.09 mJ，仅横向格数翻倍减少
 104.64 mJ。热账闭合和反馈力吻合不能界定上述误差。同场复算只检查积分，
 未重新求平衡，分支唯一性与稳定性未知。
+
+### Reversible heat along the recorded path / 沿已算路径的可逆热
+
+Run `python -m benchmarks.front_reversible`. Interpret 1 MJ/(m³ K) as
+constant-stress volumetric capacity. In small-strain reversible elasticity
+the entropy derivative with respect to tensile stress at fixed temperature
+equals thermal expansion (mixed derivatives of Gibbs energy). With only
+axial expansion, heat supplied per volume is cσ dT + T αₓ dσₓₓ. Integrate
+the omitted second term over straight segments of P1 cell-average
+temperature and stress using midpoint absolute temperature. One y cell
+fixes all displacements, giving dσₓₓ = −E αₓ dT and a positive correction
+on cooling. With two y cells, two levels of subdivision and four steps,
+the recorded bath extraction is 2.32217 J and sustaining that trajectory
+would require another +16.43 mJ of heat input. At four y cells this is
++14.75 mJ. This diagnostic holds the path fixed. Predicting new temperatures
+requires solving the modified balance. Never add spring work as heat here.
+
+按恒应力体积热容解释输入，在小应变可逆弹性下，由吉布斯能混合偏导，
+熵对应力的导数等于热膨胀系数。本例只沿 x 膨胀，每体积需供热
+cσ dT + T αₓ dσₓₓ。按单元平均温度和拉正应力的分段直线路径，
+以中点绝对温度积分当前求解器省略的第二项。横向一格时全部位移规定，
+冷却时应力变化为 −E αₓ dT。横向两格、二级细分、四步时热浴取走
+2.32217 J，维持原路径还需供热 16.43 mJ，横向四格时为 14.75 mJ。
+此项只作路径诊断。预测温度变化需重新耦合求解，不将弹簧功作热源。
