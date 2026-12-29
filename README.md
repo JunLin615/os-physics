@@ -175,3 +175,16 @@ Use a new directory. The examples use synthetic inputs and public curves.
 
 安装后用上述脚本将十组输入、完整场、读数与版本信息写进新目录。逐例回放见
 [仪器复算记录](docs/reproduce.md#instrument-records--仪器复算记录)。输入采用合成数据及公开曲线。
+
+## Separate numerical error and measurement ambiguity / 区分数值误差与观测歧义
+
+Run from a checkout after installation. These are synthetic controls.
+安装后从仓库根目录运行下列合成对照。
+
+| Question / 问题 | Guide and command / 指南与命令 |
+|---|---|
+| Can a long step invent contact? / 大步长会产生虚假接触吗？ | [Implicit branches · 隐式分支](docs/assembly.md#can-a-warm-shoe-close-its-own-gap--暖浴能自行闭合间隙吗) · `python -m benchmarks.shoe_branches` |
+| Is heat balance enough? / 热账闭合就足够吗？ | [Time error · 时间误差](docs/assembly.md#moving-front-time-reference--移动接触时间参照) · `python -m benchmarks.shoe_ode` |
+| Which probe fits predict a new reading? / 哪些探头拟合覆盖新读数？ | [Shared bias · 同步共偏](docs/probe_coverage.md) · `python -m benchmarks.probe_intervals \| os-physics --analysis probe_intervals -` |
+| What fixes the heat scale? / 怎样确定绝对热量？ | [Weighing and heating · 称重与加热](docs/calorimetry.md#weighing-and-known-heat--称重与已知热输入) · `python -m benchmarks.tank_scale --anchors \| os-physics --analysis tank_scale - --fields anchors/mean` |
+| Does a short pulse need more modes? / 短脉冲是否需要更多模态？ | [Full coordinates · 全自由度](docs/solid_modes.md#full-coordinate-pulse-check--全自由度脉冲对照) · `OPENBLAS_NUM_THREADS=1 python -m benchmarks.registration_band` |

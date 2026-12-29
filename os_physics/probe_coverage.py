@@ -64,3 +64,31 @@ def evaluate(prediction, measured_difference_K):
     hits = mask & (prediction["lower_K"] <= values[:, None]) & (
         values[:, None] <= prediction["upper_K"])
     return dict(covered=hits.any(axis=1), empty=~mask.any(axis=1), hits=hits)
+
+
+def intervals(training_K, library_K, future_difference_K, sigma_K, *, reference_K=None,
+              reference_sigma_K=None, coverage=.95, training_error_K=0., future_error_K=0.,
+              measured_difference_K=None):
+    """Merge touching prediction intervals per run and retain candidate indices."""
+    p = predict(training_K, library_K, future_difference_K, sigma_K,
+                reference_K=reference_K, reference_sigma_K=reference_sigma_K,
+                coverage=coverage, training_error_K=training_error_K,
+                future_error_K=future_error_K)
+    check = evaluate(p, measured_difference_K) if measured_difference_K is not None else None
+    runs = []
+    for i, mask in enumerate(p["retained"]):
+        components = []
+        for j in sorted(np.flatnonzero(mask).tolist(), key=p["lower_K"][i].__getitem__):
+            lo, hi = float(p["lower_K"][i, j]), float(p["upper_K"][i, j])
+            if not components or lo > components[-1]["upper_K"]:
+                components.append(dict(lower_K=lo, upper_K=hi, candidates=[j]))
+            else:
+                components[-1]["upper_K"] = max(hi, components[-1]["upper_K"])
+                components[-1]["candidates"].append(j)
+        row = dict(components=components, empty=not components,
+                   length_K=sum(c["upper_K"]-c["lower_K"] for c in components))
+        if check is not None:
+            row.update(covered=bool(check["covered"][i]),
+                       hits=np.flatnonzero(check["hits"][i]).tolist())
+        runs.append(row)
+    return dict(runs=runs, dof=p["dof"], cutoff=float(p["cutoff"]))
