@@ -1,10 +1,38 @@
-"""Small rigid motion on clipped, uniformly sensitive triangulated patches."""
+"""Small rigid motion on clipped, linearly weighted triangulated patches."""
 import numpy as np
 
-from .overlap import solve as overlap
+from .overlap import TRIANGLE_RULE, solve as overlap
+
+
+# Positive degree-three rule on the clipped triangle, applied to P1
+# values already available at the three overlap quadrature points.
+_CUBIC = np.vstack((np.eye(3), (1-np.eye(3))/2, np.full((1, 3), 1/3)))
+_TRANSFER = _CUBIC @ np.linalg.inv(TRIANGLE_RULE)
+_WEIGHTS = np.array([1/20]*3+[2/15]*3+[9/20])
+
+
+def _quadrature(samples, sensor, gains):
+    shape = np.asarray([s["a_shape"] for s in samples])
+    areas = 3*np.asarray([s["weight_m2"] for s in samples])
+    if gains is None:
+        return shape, np.repeat(areas/3, 3)
+    faces = np.asarray(sensor["triangles"])[[s["b_face"] for s in samples]]
+    local = _TRANSFER @ np.asarray([s["b_shape"] for s in samples])
+    sensitivity = np.einsum("sij,sj->si", local, gains[faces])
+    # Barycentric values at an edge can be negative by roundoff.
+    weights = areas[:, None]*_WEIGHTS*np.maximum(sensitivity, 0.)
+    return _TRANSFER @ shape, weights.ravel()
 
 
 def _fit(frame, surface, sensor, field, tolerance):
+    sensor = dict(sensor)
+    gains = sensor.pop("gains", None)
+    if gains is not None:
+        gains = np.asarray(gains, float)
+        if (gains.shape != (len(sensor["nodes_m"]),) or not np.isfinite(gains).all()
+                or np.any(gains < 0) or not np.any(gains > 0)):
+            raise ValueError("need finite nonnegative nodal gains with positive maximum")
+        gains = gains/gains.max()
     clipped = overlap(frame, surface, sensor, tolerance_m=tolerance,
                       require_full=False, samples=True)
     report = {key: clipped["b"][key] for key in
@@ -13,13 +41,17 @@ def _fit(frame, surface, sensor, field, tolerance):
     if report["uncovered_faces"]:
         return dict(report, status="incomplete"), None
 
-    # Quadratic rule integrates squared P1 residuals on each intersection.
+    # Squared P1 residuals times linear sensitivity have degree three.
     xyz = np.asarray(surface["nodes_m"], float)
     ids = np.asarray(surface["triangles"])
     samples = clipped["samples"]
     nodes = ids[[s["a_face"] for s in samples]]
-    shape = np.asarray([s["a_shape"] for s in samples])
-    weight = np.repeat([s["weight_m2"] for s in samples], 3)/clipped["area_m2"]
+    shape, weight = _quadrature(samples, sensor, gains)
+    if not weight.sum() > 0:
+        return dict(report, status="unresolved"), None
+    if gains is not None:
+        report["effective_area_m2"] = float(weight.sum())
+    weight /= weight.sum()
     origin = xyz[0]
     points = (shape @ (xyz[nodes]-origin)).reshape(-1, 3)
     center = weight @ points
