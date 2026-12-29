@@ -377,10 +377,24 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
         motion = fields["structure"]
         temperatures = np.asarray(fields["temperature_K"])
     for name, anchor in resolved.items():
-        if "stop_index" in anchor:
-            anchor["stop_resultant"] = motion["stop_resultants"][anchor["stop_index"]]
-        if "roller_index" in anchor:
-            anchor["roller_resultant"] = motion["roller_resultants"][anchor["roller_index"]]
+        for support in ("stop", "roller", "foundation"):
+            if support+"_index" not in anchor:
+                continue
+            index = anchor[support+"_index"]
+            key = support+"_resultants"
+            anchor[support+"_resultant"] = motion[key][index]
+            if "snapshots" in fields:
+                history = []
+                previous = None
+                for row in sorted(fields["snapshots"], key=lambda row: row["index"]):
+                    reading = dict(index=row["index"], time_s=row["time_s"],
+                                   **row["structure"][key][index])
+                    if "energy_J" in reading:
+                        energy = reading["energy_J"]
+                        reading["interval_work_on_solid_J"] = None if previous is None else previous-energy
+                        previous = energy
+                    history.append(reading)
+                anchor[support+"_history"] = history
         if "displacement_m" in anchors[name]:
             vertices = set(anchor["nodes"])
             total = np.array(motion["cartesian_reaction_N" if rollers else "reaction_N"])[anchor["nodes"]].sum(axis=0)
