@@ -56,3 +56,28 @@ class RecordSpectrum(unittest.TestCase):
         for extra in (dict(subdivisions=2), dict(inputs=[dict(name="x")]), dict(real_m2_Hz=[])):
             with self.assertRaises(ValueError):
                 expand(dict(record=self.data, **extra))
+
+    def test_influence_against_reanalysis(self):
+        from benchmarks.record_influence import burst
+        data = burst(0)
+        result = solve(data)
+        rows = result["segment_influence"]
+        np.testing.assert_allclose(rows["pooled_rms_rad"], [x["linear_rms_rad"] for x in result["exposures"]])
+        for trace in data["cross_spectrum"]["record"]["displacement_m"].values():
+            del trace[64:128]
+        ref = solve(data)
+        np.testing.assert_allclose(rows["leave_one_out_rms_rad"][1],
+                                   [x["linear_rms_rad"] for x in ref["exposures"]])
+
+    def test_overlap_and_single_record(self):
+        inputs = [dict(name=k, transfer=[[f, 1, 0, 0, 1] for f in (0, 4)]) for k in ("y", "x")]
+        model = dict(kind="shutter", frame="bench", source="synthetic", baseline_m=.1,
+                     windows_s=[[0, .005, .001, .006]],
+                     cross_spectrum=dict(inputs=inputs, record=self.data))
+        self.data["segment_influence"] = True
+        for n in (16, 40):
+            self.data.update(segment_samples=n)
+            out = solve(model)
+            diag = out["segment_influence"]
+            np.testing.assert_allclose(diag["pooled_rms_rad"], [out["exposures"][0]["linear_rms_rad"]])
+            self.assertEqual(diag["leave_one_out_rms_rad"] is None, n == 40)

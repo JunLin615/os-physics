@@ -791,3 +791,30 @@ shutter 或 support_drive 的 cross_spectrum 可用 record 代替频率及互谱
 64 点矩形窗重叠 32 点，同步角均方根 4.22248 µrad，与直接谐响应一致。
 周期 Hann 窗把功率分散到尖锐共振的邻频，得到 3.44882 µrad。功率平衡
 不能证明频率分辨率足够，重叠段数也不能当成独立样本数。
+
+### Segment influence / 单段贡献
+
+```sh
+python benchmarks/record_influence.py --emit | os-physics - --fields segment_influence
+```
+
+Set record.segment_influence=true with exposures. At each FFT bin reuse
+the complex transfer, including support delays and footprint weights,
+and pass each windowed segment through the shutter independently.
+start_sample is zero-based. linear_rms_rad and leave_one_out_rms_rad
+are indexed by record segment and exposure. The latter omits one segment
+from the average power, and is null for a single segment. pooled_rms_rad
+checks the averaged cross-spectrum path. Omission does not delete data
+from overlapping neighbors or supply a confidence interval.
+
+Quadruple the synthetic amplitude between one and two seconds. With
+four nonoverlapping 64-point segments the pooled synchronous RMS is
+9.203 µrad. Omitting that segment gives 4.222 µrad. With 32-point
+overlap, omitting the same segment still leaves 7.003 µrad.
+
+有曝光时可设 record.segment_influence=true。复用含时延和面片权重的
+复传递，逐段求角度均方根和删去该段后剩余功率对应的均方根。按记录
+段和曝光窗索引，起始样本从零编号。单段时留一结果为空。重叠相邻段
+仍保留共有数据，不能当作置信区间。合成例将第二秒幅度放大四倍，
+四个不重叠段汇总 9.203 µrad，去掉该段后为 4.222 µrad。重叠 32 点时
+去掉同一段仍为 7.003 µrad。

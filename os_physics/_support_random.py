@@ -112,7 +112,9 @@ def _rigid(transfer, xyz, ids, nodes, centroids, factor, weights):
 
 def integrate_random(K, M, b, bed, free, fixed, ids, *, inputs, frequencies_Hz,
                      real_m2_Hz, imag_m2_Hz, probes, exposure, structure, subdivisions=1,
-                     element_fields=False, bands_Hz=None, audit_modes=None, edges=None):
+                     element_fields=False, bands_Hz=None, audit_modes=None, edges=None, segment_record=None):
+    if segment_record is not None and exposure is None:
+        raise ValueError("segment_influence requires exposure")
     if bands_Hz is not None and exposure is None:
         raise ValueError("bands_Hz requires exposure")
     hz, factor, weights = shutter._density(frequencies_Hz, inputs, real_m2_Hz, imag_m2_Hz, subdivisions)
@@ -244,5 +246,12 @@ def integrate_random(K, M, b, bed, free, fixed, ids, *, inputs, frequencies_Hz,
             audit["error_rms_rad"] = [row["linear_rms_rad"] for row in discrepancy["exposures"]]
             if bands_Hz is not None:
                 audit["error_bands"] = discrepancy["bands"]
+        if segment_record is not None:
+            from .sensor_spectrum import influence
+            z = transfer[:, :, 2]
+            if "footprints" in exposure:
+                z = a @ z
+            result["segment_influence"] = influence(
+                segment_record, coverage, z, windows+[0, 0, offset, offset], dx)
         result["baseline_m"] = float(dx)
     return result

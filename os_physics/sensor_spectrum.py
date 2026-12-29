@@ -47,17 +47,25 @@ def estimate(*, source, dt_s, displacement_m, segment_samples, overlap_samples,
 
 def expand(spec):
     """Translate bin powers into densities compatible with trapezoidal response integration."""
+    if "segment_record" in spec:
+        raise ValueError("request segment_influence in the record")
     if "record" not in spec:
         return spec, {}
     if {"frequencies_Hz", "real_m2_Hz", "imag_m2_Hz"}.intersection(spec) or spec.get("subdivisions", 1) != 1:
         raise ValueError("use record without spectral arrays or frequency subdivision")
-    result = estimate(**spec["record"])
+    record = dict(spec["record"])
+    diagnostic = record.pop("segment_influence", False)
+    if type(diagnostic) is not bool:
+        raise ValueError("segment_influence must be boolean")
+    result = estimate(**record)
     names = [row["name"] for row in spec["inputs"]]
     if set(names) != set(result["channels"]) or len(names) != len(set(names)):
         raise ValueError("match each input name to one displacement_m record")
     ids = [result["channels"].index(name) for name in names]
     expanded = dict(spec)
     del expanded["record"]
+    if diagnostic:
+        expanded["segment_record"] = record
     expanded["frequencies_Hz"] = result["frequencies_Hz"]
     for key in ("real_m2_Hz", "imag_m2_Hz"):
         values = np.array(result[key])[:, ids][:, :, ids]
@@ -65,3 +73,39 @@ def expand(spec):
         values[[0, -1]] *= 2
         expanded[key] = values.tolist()
     return expanded, dict(record_spectrum=result)
+
+
+def influence(record, names, transfer, windows, baseline):
+    """Recompute response power of each segment, holding structural transfer fixed."""
+    x = np.array([record["displacement_m"][key] for key in names], float)
+    n = record["segment_samples"]
+    grid = np.fft.rfftfreq(n, record["dt_s"])
+    taper = np.hanning(n+1)[:-1] if record["window"] == "hann" else np.ones(n)
+    scale = np.ones_like(grid)/(n*(taper @ taper))
+    scale[1:-1] *= 2
+    a, b = windows[:, ::2], windows[:, 1::2]
+    f = grid[:, None, None]
+    shutter = np.sinc(f*(b-a))*np.exp(1j*np.pi*f*(a+b))
+    rows = []
+    starts = range(0, x.shape[1]-n+1, n-record["overlap_samples"])
+    for start in starts:
+        block = x[:, start:start+n]
+        if record["remove_mean"]:
+            block = block-block.mean(axis=1, keepdims=True)
+        lines = np.fft.rfft(block*taper).T
+        sensor = np.einsum("fki,fi->fk", transfer, lines)
+        values = shutter*sensor[:, None, :]
+        diff = (values[:, :, 0]-values[:, :, 1])/baseline
+        rows.append(scale @ abs(diff)**2)
+    power = np.array(rows)
+    result = dict(start_sample=list(starts), linear_rms_rad=np.sqrt(power).tolist(),
+                  leave_one_out_rms_rad=None, pooled_rms_rad=np.sqrt(power.mean(axis=0)).tolist())
+    if len(rows) > 1:
+        # Prefix and suffix sums retain small powers after omitting a dominant segment.
+        left = np.cumsum(power, axis=0)
+        right = np.cumsum(power[::-1], axis=0)[::-1]
+        remainder = np.zeros_like(power)
+        remainder[1:] += left[:-1]
+        remainder[:-1] += right[1:]
+        result["leave_one_out_rms_rad"] = np.sqrt(remainder/(len(rows)-1)).tolist()
+    return result

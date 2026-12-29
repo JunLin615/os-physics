@@ -135,7 +135,7 @@ def _weights(hz):
 
 
 def _random(windows, baseline, *, frequencies_Hz, inputs, real_m2_Hz, imag_m2_Hz,
-            subdivisions=1, bands_Hz=None):
+            subdivisions=1, bands_Hz=None, segment_record=None):
     hz, factor, weights = _density(frequencies_Hz, inputs, real_m2_Hz, imag_m2_Hz, subdivisions)
     coverage, gains, reference = {}, [], []
     for channel in inputs:
@@ -155,8 +155,12 @@ def _random(windows, baseline, *, frequencies_Hz, inputs, real_m2_Hz, imag_m2_Hz
         raise ValueError("provide reference_transfer for all inputs or none")
 
     def evaluate(transfer):
-        return _covariance(windows, baseline, hz, weights, transfer @ factor,
-                           coverage, subdivisions, bands_Hz=bands_Hz)
+        values = _covariance(windows, baseline, hz, weights, transfer @ factor,
+                             coverage, subdivisions, bands_Hz=bands_Hz)
+        if segment_record is not None:
+            from .sensor_spectrum import influence
+            values["segment_influence"] = influence(segment_record, coverage, transfer, windows, baseline)
+        return values
 
     predicted = np.stack(gains, axis=2)
     result = evaluate(predicted)
