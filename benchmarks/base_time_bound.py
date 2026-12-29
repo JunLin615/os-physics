@@ -56,16 +56,27 @@ def study(divisions=2, mass_per_s=216.83874299135, offset_s=.001, ppm=2000.,
           guard_rad=1e-14, time_guard_rad=1e-14):
     _, knots, signal = trace(divisions, mass_per_s)
     report = bound(knots, signal, offset_s=offset_s, ppm=ppm, guard_rad=guard_rad)
-    vertices = np.array(report["vertices_s"])
     structure, weights, times, drive, tau = support(divisions)
+
+    def modal(samples):
+        return filtered_modes(structure, times, drive, samples, mass_per_s,
+                              weights, tau, return_eighth=True)
+
+    windows, allowance = account_time(report, knots, times, signal, modal, time_guard_rad)
+    return dict(divisions=divisions, mass_per_s=mass_per_s, time_guard_rad=time_guard_rad,
+                windows=windows, time_bound_rad=allowance, **report)
+
+
+def account_time(report, knots, times, signal, modal, time_guard_rad):
+    """Expand both clock extrema in place for the window-wise discrepancies."""
+    vertices = np.array(report["vertices_s"])
     windows = []
     for start, end in zip(vertices.min(axis=0), vertices.max(axis=0)):
         cuts = np.unique(np.r_[knots, times, start, end])
         cuts = cuts[(cuts >= start) & (cuts <= end)]
 
         def reference(samples):
-            values, bounds = filtered_modes(structure, times, drive, samples, mass_per_s,
-                                            weights, tau, return_eighth=True)
+            values, bounds = modal(samples)
             return values, bounds[np.searchsorted(times[1:], cuts[1:])]
 
         windows.append(discrepancy(cuts, signal, reference, time_guard_rad))
@@ -73,8 +84,7 @@ def study(divisions=2, mass_per_s=216.83874299135, offset_s=.001, ppm=2000.,
     for key in ("minimum", "maximum"):
         a, b = report[key]["range_rad"]
         report[key]["time_adjusted_rad"] = [a-allowance, b+allowance]
-    return dict(divisions=divisions, mass_per_s=mass_per_s, time_guard_rad=time_guard_rad,
-                windows=windows, time_bound_rad=allowance, **report)
+    return windows, allowance
 
 
 if __name__ == "__main__":

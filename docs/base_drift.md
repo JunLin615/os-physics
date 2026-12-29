@@ -538,3 +538,49 @@ peaks still fall on opposite sides of 48.5 µrad.
 四网格附加时间余量均小于 2.001×10⁻¹⁴ rad。768 单元两窗分别切为 18、
 19 段，节点模态对照最大差约 6.36×10⁻¹⁸ rad，最大余项约 5.78×10⁻²¹ rad，
 浮点余量假设占主导。324 和 768 单元峰值仍分居 48.5 微弧度两侧。
+
+### Quadratic brick reference / 二次六面体对照
+
+```sh
+python -m pip install -e . scikit-fem
+export OPENBLAS_NUM_THREADS=1
+for n in 1 2 3; do python -m benchmarks.base_hex --divisions "$n" --precision-check; done
+```
+
+Keep the synthetic drive, mass damping, 5 ms lag, two trigger windows
+and synchronized clock domain above. Assemble 2n × n × n triquadratic
+bricks independently with scikit-fem, integrating the entire 0.01 m²
+tip's relative z displacement and dividing its mean by 0.2 m. Include
+the clamp columns of the consistent mass in the inertial force before
+restricting to free coordinates. The direct trace uses sparse physical
+coordinates. Compare it with all modes over both windows as above.
+
+保持合成激励、质量阻尼、5 毫秒滞后、两个触发窗口及同步时钟范围。
+用 scikit-fem 独立组装 2n × n × n 个三向二次六面体，积分整个 0.01 m²
+末端面沿 z 的相对位移，平均后除以 0.2 m。惯性力计入一致质量中夹紧端的列，
+再限制至自由坐标。用稀疏物理坐标直接积分，按前节在两窗对照全模态结果。
+
+| n | Free DOFs / 自由度 | First Hz / 一阶频率 | Min µrad / 最小 | Max µrad / 最大 |
+|---|---:|---:|---:|---:|
+| 1 | 108 | 11.37163 | 44.20939 | 46.57042 |
+| 2 | 600 | 11.12083 | 42.50663 | 45.84790 |
+| 3 | 1764 | 11.08573 | 42.33668 | 45.79276 |
+
+At each extremizing clock witness, re-evaluate the filtered response
+using 50 decimal digits. Superpose changes in modal force slope times
+the inverse Laplace transform of
+`1/[s²(s²+c s+ω²)(1+τ s)]` for damping c and lag τ. The double pole at
+zero contributes `(t−τ−c/ω²)/ω²`. The other three poles must be distinct.
+Differences from binary64 matrix propagation stay below 1e−18 rad at
+these witnesses. This fixes the binary64 modal inputs and sample times,
+leaving assembly, eigensolution and clock search outside the check.
+The conditional time allowance is below 2.001e−14 rad. The Q2 peak
+changes by 0.05514 µrad from n=2 to 3 and still differs from the 768
+tetrahedra by 1.89341 µrad. Neither change bounds the continuum error.
+
+对各极值时钟见证用 50 位十进制复算滤波响应。模态力各斜率变化乘以上式
+的逆拉普拉斯变换再叠加，零点为二重极点，其余三个极点须互异。
+这些见证处与双精度矩阵推进相差小于 1e−18 rad。固定双精度模态输入和采样时刻，
+未核验组装、特征分解与时钟搜索。时间条件余量小于 2.001e−14 rad。
+Q2 从 n=2 到 3 的峰值变化 0.05514 µrad，与 768 四面体仍差 1.89341 µrad。
+两种变化均不能界定连续体误差。
