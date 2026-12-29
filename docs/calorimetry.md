@@ -164,7 +164,7 @@ local covariance of each bath fit. Reusing the same data to fit and
 evaluate breaks independence.
 
 The example gives a total standard deviation of 0.481225 J. The sum
-of all interaction covariance entries is 1.09569e−5 J². An analytic
+of all interaction covariance entries is 1.09519e−5 J². An analytic
 ramp with 32 sign combinations checks the joint covariance independently.
 
 同时给现场误差与独立温浴标定时，joint_uncertainty 在两项条件协方差之上
