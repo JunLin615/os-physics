@@ -1,14 +1,15 @@
 # Reproduce from a fresh checkout / 从新检出目录复算
 
 In a Python 3.10+ virtual environment run the following from the repository
-root. The optional meshio install enables VTK round-trip tests. Physics
+root. Optional meshio and scikit-fem enable independent mesh and finite element checks. Physics
 requires NumPy and SciPy. After installation the examples run offline.
 
 ```sh
 python -m pip install .
-python -m pip install meshio
+python -m pip install meshio scikit-fem
 python -m unittest discover -s tests
 python benchmarks/reproduce.py
+python benchmarks/replay_all.py
 python benchmarks/gradient.py
 python benchmarks/settling.py
 ```
@@ -23,7 +24,16 @@ between platforms. Use the analytic tolerances in the tests across systems.
 For the optional [cross-engine study](photonics.md), supply a compatible
 Photonics checkout separately. Keep the revision, original input, dependency
 versions, output and notes on assumptions together. Do not commit restricted
-observations. All examples here are synthetic.
+observations. The engineering examples are synthetic. Independent references
+include [public 6061-T6 correlations](material_table.md), the [convection
+target](convection_reference.md) and [cantilever modes](solid_modes.md).
+
+The second installed check, replay_all.py, covers every name returned by
+os-physics --list-analyses. It compares full CLI outputs with API project
+records, then checks a selected scalar after JSON serialization and replay.
+The checkout revision labels the run. Install the same checkout first.
+The command fails if its coverage differs from the installed analysis list.
+Neither exact replay nor agreement between interfaces establishes accuracy.
 
 | Question | Independent check | Limits to revisit |
 | --- | --- | --- |
@@ -36,11 +46,14 @@ observations. All examples here are synthetic.
 | [Field transfer](transfer.md) | Power and moment, rigid fit and signed sag | Sampling, reference frame and misses |
 | [Film](../tests/test_film.py) | Equal-modulus bilayer and layer reversal | Independent residual process stress |
 
-新建 Python 虚拟环境后在仓库根目录执行上方命令。meshio 仅用于 VTK 回读。
+新建 Python 虚拟环境后在仓库根目录执行上方命令。meshio 与 scikit-fem 用于可选的独立网格、有限元核对。
 安装入口检查在临时目录中清除 PYTHONPATH，逐个比较命令行与 Python API
 的完整结果，另测批处理错误、参数扫描与二次单元导出。跨平台复算应以
 解析对照和容差为准。独立光学引擎仅在跨仓联算时需要。保留输入、代码提交、
-依赖版本、结果及适用假设。材料与接触参数均为合成示例，不代表实测精度。
+依赖版本、结果及适用假设。工程例为合成输入，另有公开材料曲线、对流测点和悬臂
+模态参照。replay_all.py 逐项比对已安装 --list-analyses 中所有方法的完整 CLI 输出
+与 API 项目记录，每项经 JSON 往返复算一个标量。提交号来自当前检出，须先安装
+相同提交。逐项一致不能证明物理精度。
 
 ## Save and compare / 保存与复核
 

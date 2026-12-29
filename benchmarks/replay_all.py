@@ -1,0 +1,68 @@
+"""Compare installed named CLI analyses with recorded API fields and replayed readings."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+if __package__:
+    from .replay_studies import ROOT, CASES
+else:
+    from replay_studies import ROOT, CASES
+
+
+def check():
+    env = dict(os.environ, OPENBLAS_NUM_THREADS="1")
+    env.pop("PYTHONPATH", None)
+    cli = Path(sys.executable).parent/("os-physics.exe" if os.name == "nt" else "os-physics")
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    if subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT):
+        revision += "-dirty"
+
+    def study(name):
+        return json.loads((ROOT/"studies"/(name+".json")).read_text(encoding="utf8"))
+
+    with TemporaryDirectory() as tmp:
+        def invoke(*args, data=None):
+            raw = subprocess.check_output(args, input=json.dumps(data) if data is not None else None,
+                                          cwd=tmp, env=env, text=True)
+            return json.loads(raw)
+
+        def generate(name, *args):
+            return invoke(sys.executable, ROOT/"benchmarks"/(name+".py"), *args)
+
+        models = {method:(study(name), key, unit) for name,method,key,unit in CASES}
+        sweep = study("base_sweep")
+        sweep.pop("counts")
+        models.update(
+            sparse_sweep=(dict(sweep, observe=[1]), "direct/relative_real_m/0/0/2", "m"),
+            sparse_history=(dict(study("base_pulse"), observe=[1]), "strain_J/1", "J"),
+            electrothermal=(generate("heater_feedback"), "iterations/0/power_W", "W"),
+            exchanger=(study("exchanger"), "exchanged_W", "W"),
+            import_contact=(generate("import_pads"), "result/history/0/resultants/0/force_N/0", "N"),
+            sliding_refinement=(generate("pad_switching", "--emit", "1", "--study"),
+                                "delta_dissipation_J", "J"),
+            ensemble=(generate("support_ensemble", "--emit"), "mean/0", "N/m"))
+        advertised = invoke(cli, "--list-analyses")
+        if set(advertised) != set(models):
+            raise RuntimeError(f"check analysis coverage or installation: {set(advertised)^set(models)}")
+        script = """import json,sys
+from os_physics.project import record,replay
+case,method,revision,key,unit = json.load(sys.stdin)
+data=record(case, source='synthetic installed check', revision=revision, analysis=method,
+            readings={key:dict(unit=unit,absolute=0)})
+report=replay(json.loads(json.dumps(data)))
+print(json.dumps([data['fields'],report],allow_nan=False))
+"""
+        for method, (case, key, unit) in models.items():
+            fields = invoke(cli, "--analysis", method, "-", data=case)
+            saved, replay = invoke(sys.executable, "-c", script,
+                                   data=[case,method,revision,key,unit])
+            if fields != saved or not replay["within"]:
+                raise RuntimeError(f"installed CLI/API or replay mismatch for {method}")
+            print(json.dumps(dict(method=method, revision=revision, readings=replay["readings"])))
+
+
+if __name__ == "__main__":
+    check()
