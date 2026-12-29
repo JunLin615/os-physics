@@ -608,3 +608,51 @@ assembly 可绑定参考体热容、热容和导热率的标量温变斜率（�
 A 的 1 mm 直角四面体底面突升 20 K，0.1 s 后自由尖端 310.164313 K，
 预测标准差 0.028518 K。独立二次方程核查集中热容隐式离散平衡，
 未估计连续体误差，未实测。
+
+## Weighted readouts · 加权读数
+
+```sh
+python benchmarks/section_bias.py
+python benchmarks/section_bias.py --emit 4 --mode mean | os-physics --analysis identify - --fields estimates,std,holdout/0
+```
+
+An observation may replace `path` with `weights`, a map from paths to
+dimensionless nonzero finite coefficients. Paths must have the same unit
+and belong to the same experiment. The prediction is their weighted sum
+without normalization. A temperature contrast can have either sign.
+For instance, a differential thermometer may use
+
+```json
+{"weights":{"temperature_K/0":1,"temperature_K/11":-1},"value":-10,"sigma":0.02}
+```
+
+Supply sigma, correlations and shared errors for the **combined** readings.
+Account for overlapping sensor inputs explicitly. The example uses a
+single 2 mW noise scale on each profile's single power measurement.
+
+Sample the [travelling profile](skew_conduction.md) exactly at 10 s on a
+straight 1 cm cube with even spacing. Prescribe every vertex and hold
+the conductivity slope at +0.08 W/(m K²). This isolates interpolation
+bias in the midplane gradient. Infer the 300 K conductivity from midplane
+power, holding out an affine gradient of 1000 K/m centred on 300 K.
+With four layers, the negative and positive traces separately imply
+4.21082 and 3.83046 W/(m K), against a true 4. Averaging powers in the
+forward model gives 4.01388 with local standard deviation 0.00744.
+The three holdout prediction z scores are −9.84, +7.98 and −0.65.
+Even the average misses by 2.59 predictive deviations at two layers.
+A symmetric difference helps on this smooth uniform grid. Do not
+assume the same cancellation across a heat source, discontinuity or
+unequal stencil. Synthetic data, no measured temperature uncertainty.
+
+观测行可用 weights 代替 path，同工况同单位的多条路径各乘非零有限无量纲
+权重后直接求和，不自动归一。温差允许负值。标准差、相关性和共享误差按
+合成后的读数给出，传感器重叠须自行计入。这里每种温度场只有一次功率
+观测，标准差 2 mW。
+
+把行波 10 s 精确温度采样到 1 cm 正立方体等距顶点并全部指定，固定斜率
++0.08 W/(m K²)，隔离温度插值对中面梯度的影响。中面功率辨识参考导热率，
+留出中面 300 K 的 1000 K/m 仿射梯度。四层时负、正侧分别给 4.21082、
+3.83046 W/(m K)，真值为 4。前向模型对功率取均值后得 4.01388，局部
+标准差 0.00744。三者留出标准化预测误差为 −9.84、+7.98、−0.65。
+两层时即便均值仍偏 2.59 个预测标准差。对称差分在本例光滑等距网格上
+有效，存在热源、间断或不等距时不能假设相同抵消。未实测，未计测温误差。
