@@ -1,0 +1,8 @@
+{
+  "variants":{
+    "weak_interface":{"network/links/1/2":0.1,"network/links/2/2":0.1},
+    "strong_interface":{"network/links/1/2":0.4,"network/links/2/2":0.4},
+    "symmetric":{"network/power_W":[0.5,0.5,0]}
+  },
+  "metrics":["steady_rad","settled_sample_s","thermal/temperature_K/1"]
+}

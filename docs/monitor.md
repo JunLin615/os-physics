@@ -33,3 +33,23 @@ detector motion to check this hypothesis.
 步长下，直装和接杆分别从 1 s 和 14.5 s 起到记录结束均距稳态不超过 10 µrad。
 请细化步长并核对两侧温度、基准倾角和感光面相对位移。未标定接触条件，
 未模拟光传播或惯性，不能据此推断实际产品优劣。
+
+## Sensitivity / 参数敏感性
+
+```sh
+python -m os_physics.study examples/monitor_post.json studies/mount.json
+```
+
+For any case, `os_physics.study.compare(base, variants, metrics)` copies the
+base for each named variant. Replace existing fields via slash-separated keys
+and zero-based list indices. Select scalar outputs by the same syntax. Retain
+both inputs with the result. Each delta subtracts the reference. Null denotes
+an unresolved reading. At 0.1 and 0.4 W/K per bench link the steady readings
+are 3.33 and 1.67 mrad. The weak interface fails to reach the 10 µrad band
+within the 20 s window. Symmetric heating cancels differential motion here.
+For pulses omit settling_limit_rad since the driver needs a constant target.
+
+每个命名工况从基准独立复制，路径用斜线分隔键和从零开始的索引，仅替换
+已有字段。输出标量的差值以基准为零，未确定读数保留 null。实验台两侧热导
+各改为 0.1 或 0.4 W/K 时，稳态分别为 3.33 或 1.67 mrad。弱导热工况在
+20 s 内尚未进入容差范围。脉冲加热请省略稳态判据。保留两个输入文件以复算。
