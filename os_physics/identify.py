@@ -14,13 +14,15 @@ from . import solve as forward
 from .study import read
 
 
-_SLOPE_UNITS = {"Pa/K", "1/K", "1/K²", "J/(m³ K²)", "W/(m K²)"}
+_SLOPE_UNITS = {"1/Pa", "Pa/K", "1/K", "1/K²", "J/(m³ K²)", "W/(m K²)"}
 _MATERIAL_UNITS = _SLOPE_UNITS | {"Pa", "K", "W/K", "W/(m K)", "J/(m³ K)"}
 _DAMPING = {"mass_damping_per_s": "1/s", "stiffness_damping_s": "s"}
 
 
 def _bind(model, key):
     if model["kind"] == "transmission":
+        if key == "pressure_optic/dn_per_Pa" and _number(read(model, key)):
+            return model["pressure_optic"], "dn_per_Pa", "1/Pa"
         if key == "dn_per_K":
             return model, key, "1/K"
         if re.fullmatch(r"case/materials/[^/]+/alpha_per_K", key) and _number(read(model, key)):
@@ -151,11 +153,13 @@ def _observe(model, result, path):
 def _unit(kind, path):
     if kind == "transmission":
         field = re.sub(r"^snapshots/\d+/", "", path)
-        if re.fullmatch(r"samples/\d+/(entrance_m|exit_m|thermo_optic_m|thickness_path_m|path_change_m)", field):
+        if re.fullmatch(r"samples/\d+/mean_pressure_Pa", field):
+            return "Pa"
+        if re.fullmatch(r"samples/\d+/(entrance_m|exit_m|pressure_path_m|thermo_optic_m|thickness_path_m|path_change_m)", field):
             return "m"
-        if re.fullmatch(r"readout/(total|thickness|thermo_optic)/angle_rad/[01]", field):
+        if re.fullmatch(r"readout/(total|thickness|pressure|thermo_optic)/angle_rad/[01]", field):
             return "rad"
-        if re.fullmatch(r"readout/(total|thickness|thermo_optic)/(piston_m|residual_m/\d+)", field):
+        if re.fullmatch(r"readout/(total|thickness|pressure|thermo_optic)/(piston_m|residual_m/\d+)", field):
             return "m"
     if kind == "support_drive":
         if re.fullmatch(r"samples/\d+/exposures/\d+/(near|far|difference)_m", path):
