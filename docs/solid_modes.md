@@ -398,3 +398,34 @@ reactions. Springs are lossless. Use `python benchmarks/face_drive.py`.
 1200 Hz、62.5 µs，偏置系数 −0.9 和 +0.9 的节点弹簧读数 −206.613、
 −201.104 µrad，同剖分面积分 −206.991、−201.352 µrad。镜像差仍达
 5.639 µrad，不能仅用支承离散解释与独立六面体的差异。未实测。
+
+### First-mode frequency substitution / 替换首阶频率
+
+With optional scikit-fem 13.0.0 and one BLAS thread, run
+`python benchmarks/drive_detune.py`. To reproduce just the P1 engine case,
+use `python benchmarks/drive_detune.py --emit | os-physics - --fields samples/1/exposures`.
+Same node locations, y-mirrored P1 tetrahedra, Q1 and Q2 bricks, same linear
+root bed (+0.9 grade), 1 µm drive, 60 µs lag and 90 µs far clock offset.
+At both probes the independent P1 complex response is checked against
+support_drive. In coordinates relative to the base, add
+(ω²_Q2 − ω²_first) (Mφ)(Mφ)ᵀ to the stiffness only, with mass-normalized
+first mode φ. Keep forcing, damping, drive frequency and shutters fixed.
+Subtract the modified reading from the original for frequency_rad and
+subtract Q2 from the modified reading for remaining_rad. The latter still
+mixes mode shapes, participation, damping and higher modes. Probe errors
+are complex magnitudes and do not add. This intervention assumes an
+isolated first mode. Q2 is a numerical comparison, without measured data.
+
+Synthetic n=2, 1200 Hz, 62.5 µs / 合成同节点对照，角度单位 µrad
+
+| Element | First Hz | Direct | Modified | Q2 | Frequency | Remaining |
+|---|---:|---:|---:|---:|---:|---:|
+| P1 | 1243.447 | −186.676 | 70.410 | 72.909 | −257.086 | −2.498 |
+| Q1 | 1123.054 | 99.245 | 72.491 | 72.909 | 26.754 | −0.418 |
+
+按上面两条命令复算。y 镜像四面体、一次与二次六面体采用相同节点位置、
+线性面支承和读出时序，另核对独立组装的 P1 两点复位移。基座相对坐标中
+只把孤立首阶的无阻尼频率换成 Q2 的 1089.669 Hz，保留激励、阻尼与曝光。
+原值减替换值给出频移贡献，替换值减 Q2 仍含振型、参与系数、阻尼和高阶差异。
+P1 反号主要来自首频跨过驱动频率。测点误差为复数模长，不能直接相加。
+仅数值比较，未经实测。

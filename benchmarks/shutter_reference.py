@@ -27,12 +27,21 @@ def vertical(u, v, w):
     return (1 + w.grade*(2*w.x[1]/.03-1))*u[2]*v[2]
 
 
-def responses(n, frequencies, spring_N_m=None, modes=1, grade=0.):
+def responses(n, frequencies, spring_N_m=None, modes=1, grade=0., *,
+              tet=None, linear=False, retune_Hz=None):
     shape = (4*n, n, n)
     axes = [np.linspace(0, length, count+1)
             for length, count in zip((.12,.03,.02), shape)]
-    mesh = sk.MeshHex.init_tensor(*axes)
-    basis = sk.Basis(mesh, sk.ElementVector(sk.ElementHex2()), intorder=4)
+    if tet is None:
+        if linear:
+            axes = [np.linspace(0, axis[-1], 2*len(axis)-1) for axis in axes]
+        mesh = sk.MeshHex.init_tensor(*axes)
+        element = sk.ElementHex1() if linear else sk.ElementHex2()
+    else:
+        mesh = sk.MeshTet(np.array(tet["nodes_m"]).T.copy(),
+                          np.array(tet["tetrahedra"]).T.copy())
+        element = sk.ElementTetP1()
+    basis = sk.Basis(mesh, sk.ElementVector(element), intorder=4)
     K = sk.asm(linear_elasticity(*lame_parameters(70e9,.3)), basis)
     M = sk.asm(inertia, basis)
     root = mesh.facets_satisfying(lambda x: np.isclose(x[0], 0))
@@ -56,13 +65,25 @@ def responses(n, frequencies, spring_N_m=None, modes=1, grade=0.):
         if not np.isclose(base @ (S @ base)*1.e12, spring_N_m):
             raise ValueError("check root spring integral")
         total = k + S[grid]
-    w2 = eigsh(total, M=m, k=modes, sigma=0., return_eigenvectors=False)
+    w2, phi = eigsh(total, M=m, k=modes, sigma=0.)
+    if retune_Hz is not None:
+        # Only change the first undamped eigenvalue in the moving frame.
+        # The original stiffness-proportional loss and base forcing stay fixed.
+        i = np.argmin(w2)
+        shift = (2*np.pi*retune_Hz)**2 - w2[i]
+        p = m @ phi[:, i]
     spectrum = np.sqrt(np.sort(w2))/(2*np.pi)
     for f in frequencies:
         w = 2*np.pi*f
         u = base.astype(complex)
         operator = total + (1j*w*2e-6)*k - w*w*m
-        u[free] += spsolve(operator, w*w*(M @ base)[free])
+        load = w*w*(M @ base)[free]
+        if retune_Hz is None:
+            u[free] += spsolve(operator, load)
+        else:
+            # Sherman-Morrison update for A + shift p p^T.
+            x, y = spsolve(operator, np.column_stack((load, p))).T
+            u[free] += x - y*(shift*(p @ x)/(1 + shift*(p @ y)))
         z = (probe @ u).reshape(3,2)[2]
         yield spectrum, z
 
