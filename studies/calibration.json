@@ -1,0 +1,18 @@
+{
+  "source": "Synthetic backward Euler recurrence, G = 2 W/K, assigned independent 0.05 K standard deviations",
+  "model": {
+    "kind": "thermal",
+    "links": [[0, 1, 1]],
+    "fixed_K": {"1": 300},
+    "power_W": [8, 0],
+    "initial_K": [300, 300],
+    "capacity_J_K": [2, 0],
+    "times_s": [0, 1, 2, 3]
+  },
+  "link_indices": [0],
+  "observations": [
+    {"node": 0, "time_s": 1, "temperature_K": 302, "sigma_K": 0.05},
+    {"node": 0, "time_s": 2, "temperature_K": 303, "sigma_K": 0.05},
+    {"node": 0, "time_s": 3, "temperature_K": 303.5, "sigma_K": 0.05, "holdout": true}
+  ]
+}
