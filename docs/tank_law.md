@@ -87,3 +87,36 @@ no refitting. It gives no probability or bound for other changes.
 或 4、11 段都剩四种，最大 0.773119 J。补四段双表均检出，仅总表仍漏
 28 种，最大 0.437917 J。标称值已知，无噪声，未重拟合，不能推断漏检概率
 或其他变化的误差上界。
+
+### Checking when the heater is off / 停热时补测
+
+```sh
+python -m benchmarks.tank_timing --budget 4 --delay-s 1
+python -m benchmarks.tank_timing --budget 4 --delay-s 1 --all-intervals
+```
+
+Compare the same 56 changes to a nominal record on the **same** shifted
+clock. Each pair averages one second from the selected integer second
+plus a single unknown trigger shift shared by both meters and all checks.
+Assume zero change outside the run. Each meter has its own fixed residual
+zero within ±0.10 W and each reading an additional ±0.02 W error.
+A possible miss requires all differences within ±0.06 W simultaneously.
+For either shift sign each average is affine in delay. Intersect all
+pairwise constraints on each meter's zero, then both meters' feasible
+delay ranges. Closed ranges in seconds correspond in order to the
+`missed` indices. The two signs can meet at zero.
+
+With ±1 s trigger uncertainty the four additional powered checks leave
+up to 1.562915 J undetected. Among all 495 schedules, adding 3, 5, 7, 10
+reduces this to 0.785087 J. A shifted off-window can see adjacent heating.
+The comparison assumes rectangular windows, common timing and bounded
+errors. Independent trigger jitter and refitting are outside it.
+
+同样 56 种变化与同样移时的标称记录比较。从所选整秒加共同偏移开始，
+双表积分一秒取均值。试验外变化为零，各表固定残余零偏 ±0.10 W，
+各次另有 ±0.02 W 误差。全部差值同时落入 ±0.06 W 才可能漏检。
+正负延迟分别处理，平均值随延迟线性变化。每块表各次允许的零偏区间
+需两两相交，再取两表共同延迟范围。闭区间（秒）与 missed 逐项对应。
+触发偏移 ±1 秒时，加四个加热段仍可漏 1.562915 J。允许停热段后，
+495 种安排中补第 3、5、7、10 段可降至 0.785087 J，因为移时可覆盖
+相邻加热。限共同移时、矩形窗和有界误差，未计独立抖动或重新拟合。
