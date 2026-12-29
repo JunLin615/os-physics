@@ -713,7 +713,7 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
         if "stop_surface" not in history:
             raise ValueError("stop_windows requires transient clipped P1 feedback")
         initial = saved[0]["structure"] if 0 in saved else mechanical(np.asarray(temperatures[0]))[0]
-        history["stop_windows"] = observe_windows(stop_windows, history, feedback, initial)
+        history["stop_windows"] = observe_windows(stop_windows, history, feedback.stop, initial)
     if stop_crossings is not None:
         from ._crossings import locate
         history["stop_crossings"] = locate(

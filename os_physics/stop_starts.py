@@ -27,6 +27,8 @@ def compare(model, initial_Pa, restart=None, halvings=None, watch_node=None, lim
         watch = _location(case["structure"], spec.get("stop"), watch_node, watch_point)
     if limits is not None:
         allowed = {"temperature_K", "compression_N", "heat_J"}
+        if case.get("stop_windows"):
+            allowed.add("mean_duration_s")
         if watch is not None:
             allowed.update(("pressure_Pa", "event_s", "sign_factor"))
         if (halvings is None or not isinstance(limits, dict) or not limits
@@ -77,7 +79,7 @@ def _location(mesh, index, node, point):
                 projection=report)
 
 
-def _compare(case, initial_Pa, assembly=True, watch=None):
+def _compare(case, initial_Pa, assembly=True, watch=None, capture=None):
     spec = (case if assembly else case["thermal"])["stop_feedback"]
     trials, histories, pairs = [], {}, []
     for i, pressure in enumerate(initial_Pa):
@@ -90,6 +92,10 @@ def _compare(case, initial_Pa, assembly=True, watch=None):
             trial["unresolved"] = str(exc)
             continue
         fields = result if assembly else result["fields"]
+        if i == 0 and capture is not None:
+            capture.update(fields)
+        if "stop_windows" in fields:
+            trial["stop_windows"] = fields["stop_windows"]
         rows = [r["stop_feedback"] for r in fields["intervals"]]
         if watch is not None:
             row = rows[0]
@@ -125,7 +131,7 @@ def _restart(case, seeds, *, depth, spread_K, spread_N, _record=False, _watch=No
         raise ValueError("use nonnegative depth and finite nonnegative pressure-start spreads")
     if any(case.get(k) for k in ("fixed_K", "thermal_baths", "radiation", "additional_sources",
                                   "thermometers", "thermal_interfaces", "thermal_straps",
-                                  "cavities", "stop_crossings", "stop_windows")) or case.get("absorption") is not None:
+                                  "cavities", "stop_crossings")) or case.get("absorption") is not None:
         raise ValueError("restart requires only a local stop bath and no other drives or sensors")
     times = np.asarray(case.get("times_s"), float)
     if (times.ndim != 1 or len(times) < 2 or not np.isfinite(times).all()
@@ -144,13 +150,16 @@ def _restart(case, seeds, *, depth, spread_K, spread_N, _record=False, _watch=No
         raise ValueError("positive bath_K constant or per interval required")
     pending = [(a, b, depth, bath) for a, b, bath in reversed(list(zip(times, times[1:], baths)))]
     heat = 0.
-    if _watch is not None:
+    windows = case.pop("stop_windows", None)
+    trace = dict(times_s=[0.], intervals=[])
+    if _watch is not None or windows is not None:
         case["snapshot_indices"] = [0]
     while pending:
         a, b, budget, bath = pending.pop()
         case["stop_feedback"]["bath_K"] = float(bath)
         case.update(initial_K=state, times_s=[0., float(b-a)])
-        row, histories = _compare(case, seeds, watch=_watch)
+        capture = {} if windows is not None else None
+        row, histories = _compare(case, seeds, watch=_watch, capture=capture)
         row.update(span_s=[float(a), float(b)])
         attempts.append(row)
         if row["solved"] < len(seeds):
@@ -161,6 +170,14 @@ def _restart(case, seeds, *, depth, spread_K, spread_N, _record=False, _watch=No
         elif _watch is not None and len({t["pressure_Pa"] > 0 for t in row["trials"]}) > 1:
             row["reason"] = "contact_disagreement"
         else:
+            if windows is not None:
+                if a == 0:
+                    if "stop_surface" not in capture:
+                        raise ValueError("stop_windows requires clipped P1 feedback")
+                    trace["stop_surface"] = capture["stop_surface"]
+                    initial = capture["snapshots"][0]["structure"]
+                trace["times_s"].append(float(b))
+                trace["intervals"].append(capture["intervals"][0])
             case.pop("snapshot_indices", None)
             row["selected_trial"] = 0
             accepted.append(len(attempts)-1)
@@ -173,8 +190,13 @@ def _restart(case, seeds, *, depth, spread_K, spread_N, _record=False, _watch=No
         if not budget or not a < mid < b:
             return dict(complete=False, attempts=attempts, accepted=accepted, stopped_s=float(a))
         pending.extend([(mid, b, budget-1, bath), (a, mid, budget-1, bath)])
-    return dict(complete=True, attempts=attempts, accepted=accepted, temperature_K=state,
-                heat_J=heat)
+    result = dict(complete=True, attempts=attempts, accepted=accepted, temperature_K=state,
+                  heat_J=heat)
+    if windows is not None:
+        from ._area_time import observe
+        stop = case["structure"]["stops"][trace["stop_surface"]["stop"]]
+        result["stop_windows"] = observe(windows, trace, stop, initial)
+    return result
 
 
 def _events(run):
@@ -248,6 +270,13 @@ def _refine(case, seeds, settings, halvings, watch, limits):
                         for a, b in (r["span_s"] for r in previous.values())))
             if watch is not None:
                 delta["events"] = _event_change(levels[-2], run)
+            if delta["complete"] and "stop_windows" in run:
+                old = levels[-2]["stop_windows"]
+                shifts = {k: v["mean_duration_s"]-old[k]["mean_duration_s"]
+                          for k, v in run["stop_windows"].items()}
+                worst = max(shifts, key=lambda k: abs(shifts[k]))
+                delta["mean_duration_s"] = dict(absolute=abs(shifts[worst]), window=worst,
+                                                shifts_s=shifts)
             changes.append(delta)
             for t in sorted(current.keys() & previous.keys()):
                 a, b = previous[t], current[t]
