@@ -23,7 +23,7 @@ def compare(model, initial_Pa, restart=None, halvings=None, watch_node=None, lim
     if limits is not None:
         allowed = {"temperature_K", "compression_N", "heat_J"}
         if watch_node is not None:
-            allowed.update(("pressure_Pa", "event_s"))
+            allowed.update(("pressure_Pa", "event_s", "sign_factor"))
         if (halvings is None or not isinstance(limits, dict) or not limits
                 or set(limits)-allowed or any(type(v) not in (int, float) or not 0 <= v < np.inf
                                              for v in limits.values())):
@@ -189,7 +189,10 @@ def _check_changes(delta, limits):
                 reasons.append("no_paired_event")
             elif max(map(abs, events["shifts_s"])) > limits["event_s"]:
                 reasons.append("event_s")
-    reasons.extend(k for k, v in limits.items() if k != "event_s" and delta[k]["absolute"] > v)
+    if "sign_factor" in limits and delta["minimum_margin"]["margin_Pa"] <= 0:
+        reasons.append("sign_factor")
+    reasons.extend(k for k, v in limits.items() if k not in ("event_s", "sign_factor")
+                   and delta[k]["absolute"] > v)
     return reasons
 
 
@@ -225,6 +228,11 @@ def _refine(case, seeds, settings, halvings, watch, limits):
                               heat_J=abs(b["cumulative_heat_J"]-a["cumulative_heat_J"]))
                 if watch is not None:
                     values["pressure_Pa"] = abs(x["pressure_Pa"]-y["pressure_Pa"])
+                    if limits is not None and "sign_factor" in limits:
+                        margin = abs(y["pressure_Pa"])-limits["sign_factor"]*values["pressure_Pa"]
+                        if "minimum_margin" not in delta or margin < delta["minimum_margin"]["margin_Pa"]:
+                            delta["minimum_margin"] = dict(margin_Pa=margin, time_s=t,
+                                fine_Pa=y["pressure_Pa"], change_Pa=values["pressure_Pa"])
                 for name, value in values.items():
                     if name not in delta or value > delta[name]["absolute"]:
                         delta[name] = dict(absolute=value, time_s=t)

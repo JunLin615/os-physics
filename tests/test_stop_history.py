@@ -79,3 +79,16 @@ class History(unittest.TestCase):
         r = compare(case, [0., 1e6], self.settings, 1, node, dict(event_s=1.))
         self.assertFalse(r["within_changes"])
         self.assertEqual(r["changes"][0]["unmet"], ["no_paired_event"])
+
+    def test_unresolved_sign_before_detecting_reversal(self):
+        case, node = coupon(gap_m=5.04e-6)
+        case["times_s"] = [0., .5, 1.]
+        case["stop_feedback"]["bath_K"] = [290., 320.]
+        data = compare(case, [0., 1e6], self.settings, 1, node, dict(sign_factor=1.))
+        self.assertFalse(data["within_changes"])
+        d = data["changes"][0]
+        self.assertEqual(d["unmet"], ["sign_factor"])
+        self.assertEqual(d["events"]["status"], "none_detected")
+        self.assertAlmostEqual(d["minimum_margin"]["time_s"], .5)
+        self.assertLess(d["minimum_margin"]["margin_Pa"], -20000.)
+        self.assertGreater(d["minimum_margin"]["fine_Pa"], 0.)
