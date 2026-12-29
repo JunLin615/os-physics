@@ -109,17 +109,25 @@ def equilibrium(groups, x, cells, edges, K, f, u, tangent, hint):
     base = tangent.T @ K @ tangent
     normal = B @ tangent
     # A detached stop cannot be counted on to suppress a rigid mode.
+    detached = None
     if base.shape[0] and not bilateral.all():
-        factor(base + normal.T @ diags(stiffness*bilateral) @ normal,hint)
+        detached = factor(base + normal.T @ diags(stiffness*bilateral) @ normal,hint)
     for iteration in range(1,65):
         d = B @ u - gaps
         active = bilateral | (d > 0)
         if not base.shape[0]:
             break
-        H = base + normal.T @ diags(stiffness*active) @ normal
         elastic = tangent.T @ (K @ u - f)
         grad = elastic + normal.T @ (stiffness*active*d)
-        step = factor(H,hint)(-grad)
+        # Reuse the rigid-mode check only for an identical first tangent.
+        # Release it before factoring any different contact set.
+        if detached is not None and np.array_equal(active, bilateral):
+            step = detached(-grad)
+            detached = None
+        else:
+            detached = None
+            H = base + normal.T @ diags(stiffness*active) @ normal
+            step = factor(H,hint)(-grad)
         advance = normal @ step
         if np.array_equal(active,bilateral | (d+advance > 0)):
             u += tangent @ step
