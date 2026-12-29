@@ -177,3 +177,27 @@ fixed_axes 与可选 fixed_K 按面组名，材料按体组名，全用目标系
 node_offset、cell_offset 得全局索引，重合节点不合并。合成例将第二件绕 z 转
 半周再平移，界面对角线交叉，四个裁剪三角形传递 10 N、1 W。移动后需重新核对
 交集，界面平衡不能证明全局无穿透或局部应力精度。
+
+### Guided supports after registration · 配准后的具名导向约束
+
+```sh
+python benchmarks/registered_support.py | os-physics - --fields roller_resultants
+```
+
+Use os_physics.gmsh.solid_case(mesh, materials, supports, pressure_Pa, source,
+order=1) with the result of read. Supply material data in the target frame
+by volume name, inward pressure by face name and a list of constraints.
+Each names a patch, a normal, its frame (local or target) and optional
+travel_m. Placement rotates local directions without translating them.
+See [guided motion](solid.md) for the bilateral model. Use independent
+directions for a clamp. Quadratic supports reject edges joining two selected
+vertices outside the named triangles. Check metadata.roller_patches for
+result order. On the rotated synthetic coupon, 100 kPa yields net support
+[−5,5,5] N and moment [−0.5,−2,1.5] N m about the bench origin for both
+orders. This checks integrated balance only.
+
+将 read 结果交给 solid_case，材料按体组名在目标系指定，内向压力按面名给 Pa。
+各支承给 patch、normal、方向所在 frame 和可选 travel_m，局部方向只旋转。
+夹持需给独立方向。二次支承若选中组外边的两端则拒绝转换。反力顺序见
+metadata.roller_patches。合成试件旋转后加 100 kPa，两个阶次总支反力均为
+[−5,5,5] N，相对台架原点的矩为 [−0.5,−2,1.5] N m，仅验证整体平衡。
