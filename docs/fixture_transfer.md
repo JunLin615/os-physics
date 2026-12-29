@@ -656,3 +656,22 @@ decision remains open. These are synthetic numerical comparisons.
 面内倍率 3 时倾角差小于 0.009 nrad，平均应力却仍差约 165 Pa。
 四个倾角的离散范围未包括厚度、热网格与单元类型误差。20 nrad 判断
 仍未决。仅为合成数值对照。
+
+### Traction along an oblique cut / 斜路径截面应力
+
+```sh
+python -m benchmarks.fixture_feedback --method P1 --trilinear --reverse-z --path-m .018 .00271 .00041 .020 .00295 .00059
+```
+
+At each integration point take the unit path tangent n as the normal of
+a local section. Project σn onto n before computing the signed mean and
+standard deviation of normal stress. The shear output is the RMS length
+of the remaining traction vector. These three scalars are unchanged by
+reversing the path or reflecting both the field and path together.
+An incomplete path has no aggregate estimate. This is line sampling,
+without integration over the section area.
+
+取单位路径切向为局部截面法向，积分点先将应力张量乘以法向，再投影。
+mean_normal_Pa 和 std_normal_Pa 是有符号正应力的均值与标准差，
+rms_shear_Pa 是剩余切应力矢量模的均方根。逐点投影保留分量相关性，
+路径反向不改变这些量。缺段不报总体数值。沿线取样，未做截面积分。
