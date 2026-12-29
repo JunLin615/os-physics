@@ -241,3 +241,20 @@ patch 从零连续编号，对应 nodes 顺序，分片内等温且辐射度均�
 最大修正约 0.00139。合成内外立方体边长比 1/2 时，外壁到内壁应为 1/4。
 仅限小型封闭无交叉漫灰腔体，需改变分片、采样量和种子复核。两向都漏采的路径
 无法恢复，差值不代表误差上界，边和射线检查不能保证几何有效。
+
+### Convex cavities / 凸腔
+
+Set `"method":"contour"` in examples/view_factors.json, a network geometry
+or an assembly cavity. This integrates log distance along pairs of oriented
+triangle edges for a **single closed convex polyhedron**. Use inward normals.
+It rejects reentrant geometry and internal shields. Use default rays there.
+Power and seed have no effect on contour integration. Inspect
+`max_closure_error` before reciprocal scaling and `max_correction` after it.
+Neither bounds local flux error. Cost grows quadratically with face count.
+The opposite unit square factor is 0.1998248956984.
+
+在角系数模型、热网络 geometry 或实体 cavities 单项内指定
+`"method":"contour"` 可对单个封闭凸多面体的向内三角面作双轮廓积分。
+凹腔或内有遮挡物时请保留默认射线法。此法忽略 power 与 seed，
+代价随面数平方增长。检查修正前最大行和偏差 max_closure_error 与
+最大修正量 max_correction，两者均不能界定局部热流误差。

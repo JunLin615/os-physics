@@ -586,6 +586,29 @@ does not model cooling hardware or limits.
 例中从 100 mm² 抽出 1 W，两段串联热阻合计 30 K/W，冷端 270 K。
 未模拟制冷能力限制。
 
+### Gray wall audit / 灰壁核查
+
+```sh
+python benchmarks/gray_walls.py
+python benchmarks/gray_walls.py --emit | os-physics - --fields cavities/0/emitted_W,cavities/0/absorbed_W,cavities/0/outward_W
+```
+
+Each face reports gross emitted and absorbed W excluding reflection.
+Use outward_W for their signed difference, computed with a common
+temperature offset in fourth powers to limit cancellation. In a 100 mm
+synthetic cubic void with prescribed linear temperature and emissivity
+0.15–0.90, the reference uses convex contour factors, exact polynomial
+moments and successive reflections. With 64 then 32768 rays per triangle,
+maximum face discrepancies are 9.666 then 0.164 mW despite global balance
+within 1e-14 W. This checks one radiosity per triangle, leaving that
+spatial approximation and wall temperature prediction untested.
+
+逐面发射与吸收功率均不含反射，净外流请用抵消公共四次方项后的 outward_W。
+合成 100 mm 立方空腔指定线性温度，发射率 0.15–0.90。以凸腔轮廓积分、
+多项式精确矩和逐次反射为参照，每面 64→32768 条射线时，整体平衡误差
+小于 1e-14 W，逐面最大差异仍有 9.666→0.164 mW。未检验每三角面单一
+辐射度的空间近似及壁温预测误差。
+
 ## Directional conduction · 方向导热
 
 ```sh

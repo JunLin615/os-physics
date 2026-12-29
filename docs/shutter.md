@@ -385,3 +385,40 @@ measurement or a band convergence claim.
 未估计非线性角分布或峰值。共振、相位快变和滤波零点附近应加密。上例仅合成
 三点积分，2 ms 同步与远端晚开 2.5 ms 分别得 0.883272 和 0.419007 µrad，
 未经实测或频带收敛验证。
+
+## Multi-input structural response / 结构多输入响应
+
+```sh
+os-physics examples/support_random.json --fields displacement_rms_m,input_W,damping_W,linear_covariance_rad2
+```
+
+In support_drive give cross_spectrum as above, replacing each transfer by
+a real dimensionless pattern in fixed DOF order. Patterns can overlap.
+Use per-channel delay_s only, with no other drive or audit_modes. The
+solver factors one dynamic stiffness per frequency for all input columns,
+including prescribed constraints and spring bases. It returns dimensionless
+transfer_real and transfer_imag (Hz index, observe index, xyz, channels),
+including delay, and max_residual_N_m per frequency before density weighting.
+For shutter reuse, omit the delay already in these gains.
+
+displacement_rms_m covers every node and component. reaction_rms_N and
+signed support_power_W follow fixed order. Integrate the real cross density
+of reaction and base velocity without the peak phasor factor 1/2. Compare
+input_W with damping_W and inspect imbalance_W_Hz before integration.
+Optional exposure uses the same aligned +x pair and far_offset_s as for
+tones. Without exposure, observe may contain any subset of nodes. The
+synthetic five-point spring example gives 10.0471 µW input and 6.22437 µrad
+synchronous RMS, dominated by the lower band edge. Check frequency and band
+sensitivity before interpretation. No measured validation.
+
+support_drive 的 cross_spectrum 沿用上述约定，把各 transfer 换成按 fixed
+顺序的实数无量纲 pattern，允许叠加。仅用各输入 delay_s，不并用其他驱动
+或 audit_modes。每频分解一次动刚度，联解硬约束和弹簧基座。无量纲复传递
+按频率、observe、xyz、channels 排列，已含延迟，转交 shutter 时勿重复。
+max_residual_N_m 是各频未加谱权重的最大平衡残差，单位 N/m。
+
+输出全节点各向位移均方根、按 fixed 顺序的反力均方根和有符号输入功率。
+反力和基座速度互谱实部积分无需峰值相量的半系数。对比总输入与耗散，
+并检查逐频功率差。可选 exposure 用 +x 对齐的两测点及远端时差，否则
+可任选测点。合成弹簧例五点积分输入 10.0471 µW，同步均方根 6.22437 µrad，
+低频端点占主导，需复查频率与频带敏感性，未经实测。
