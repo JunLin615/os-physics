@@ -157,3 +157,46 @@ cut_roundtrip_K 为重积分温场往返映射后在热节点上的最大偏差�
 不保证单元内部一致。功率账在这一步插值前计算。仅加密力学层就能使
 Q2 接收端跨过 20 nrad。P1 接收端仍低于门槛，末行还出现非单调变化。
 合成算例仍不能据此选型。
+
+### A hidden interpolation change / 节点之间的插值变化
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+for heat in 1 2; do
+  for mech in 1 2; do
+    python -m benchmarks.fixture_cuts --target-plane "$heat" --mechanical-plane "$mech"
+  done
+done
+for depth in 1 2 3; do python -m benchmarks.fixture_cuts --depth "$depth"; done
+```
+
+With one layer throughout, double the receiver's **mechanical** in-plane
+counts alone. The P1 temperature returns to its original nodes within
+3e−17 K, yet differs by 0.738 mK inside. `cut_interior_K` samples both
+reconstructions at the six tetrahedral centroids per box of each grid.
+This is a sampled maximum. For P1, changing aspect ratio moves the
+tetrahedral interfaces. Even min(x/L,z/D), exactly linear on each
+tetrahedron of a single box, can change after this interpolation.
+The nested Q2 temperature field agrees within 1e−15 K at those sites.
+
+| Thermal / mechanical plane counts · 热学 / 力学面内倍率 | Q2 → P1 (nrad) | P1 → Q2 (nrad) |
+|---|---:|---:|
+| 1 / 1 | 12.9963 | 18.8601 |
+| 1 / 2 | 12.8518 | 18.9222 |
+| 2 / 1 | 13.2982 | 18.7104 |
+| 2 / 2 | 13.4739 | 19.1485 |
+
+On the original grids, raising P2 contact subdivision depth from 1 to
+3 changes Q2 → P1 tilt from 12.7236 to 13.0522 nrad (receiving mechanics).
+In reverse the source reintegration difference falls in magnitude from
+26.672 to 0.519 µW while the tilt shifts by less than 0.001 nrad.
+These changes do not settle the thickness uncertainty.
+
+全程一层，仅加倍接收端力学面内网格，P1 温场往返到原节点偏差
+不到 3e−17 K，内部采样却差 0.738 毫开尔文。两套网格各盒取六个
+四面体中心比对，采样最大值不能约束全域。改变长宽比会移动四面体
+分界，单盒上逐四面体线性的 min(x/L,z/D) 也会改变。嵌套 Q2 温场
+在这些点差异小于 1e−15 K。原网格 P2 接触细分深度 1 增至 3，
+Q2 → P1 接收端力学倾角从 12.7236 变为 13.0522 纳弧度；反方向源端
+重积分功率差绝对值从 26.672 降至 0.519 微瓦，倾角变化不到 0.001
+纳弧度。厚度不确定性仍未解决。
