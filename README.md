@@ -202,3 +202,5 @@ Run from a checkout after installation. These are synthetic controls.
 | Compare reset candidates / 比较校零候选 | [Joint predictions · 联合预测](docs/probe_coverage.md) · `os-physics --analysis probe_resets studies/probe_resets.json --fields covered_pairs` |
 | Separate deposition paths / 区分加热去向 | [Wall meter · 壁面功率计](docs/calorimetry.md) · `python -m benchmarks.tank_wall_meter` |
 | Check cancellation / 检查曝光相消 | [Weighted sensor · 加权测区](docs/registration_absolute.md) · `os-physics --analysis area_history studies/area_history.json --fields sensors` |
+
+[Relative motion of irregular footprints · 不规则测区相对运动](docs/patch_motion.md)
