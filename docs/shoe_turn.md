@@ -353,3 +353,37 @@ and spatial errors. Initial root reachability remains open.
 0.346 纳秒（相对容差 1e−9、步长上限 120 微秒）。只采样相同八节点、
 半一致热容模型。时长区间仅覆盖系数余量假设下的稠密插值，未计入
 积分误差及空间误差。初态可达性未决。
+
+### Delays that show a return above threshold / 再次超温的延迟见证
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.shoe_reentry
+python -m benchmarks.shoe_reentry --method Radau
+```
+
+Inspect the first warm pulse only. Sample centre delays −20, 0 and +20 µs,
+keeping the width fixed at 960 µs. Bisect adjacent delays with opposite
+signs of the maximum nodal temperature minus 320 K at the start (edge 0)
+or end (edge 1) of the pulse. Retain every trial, including incomplete
+holds. A margin of 1e−9 K or less in absolute value has sign zero and
+cannot support an opposite-sign pair. This guard is an input assumption.
+
+After 12 rounds both integrators give the same upper-branch delay pairs
+in µs, rounded to six decimals, (−5.942383, −5.937500) at entry and
+(12.949219, 12.954102) at exit. Ten of 27 upper-branch trials start
+above threshold, drop below it by pulse entry and rise above it by exit.
+Neither other branch shows this at the three initial delays. The search
+can miss changes between equal signs or near a failed or ambiguous sample.
+It does not establish a unique transition or bounds on the continuum model.
+
+仅考察首次暖浴，固定宽度 960 微秒。中心延迟先取 −20、0、+20 微秒。
+用暖浴开始（边 0）或结束（边 1）时节点最高温减去 320 K 的符号，
+对相邻异号样本的延迟取中点。保留每次试算，包括未完成的换浴。
+绝对差不超过假设余量 1e−9 K 时记零，不作异号依据。
+
+细分 12 轮后，两种积分器的上支异号延迟对相同，以微秒计，
+开始为 (−5.942383, −5.937500)，结束为 (12.949219, 12.954102)。
+上支 27 次中有 10 次从初始超温降到入暖浴时低于阈值，出暖浴时
+又超过阈值。其余两支的三个初始样本均未见该现象。同号之间、
+失败或符号未决样本附近仍可能漏检，未证明唯一性或连续体误差界。
