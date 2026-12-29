@@ -200,3 +200,43 @@ n=1 的 0.60106、0.22421 变到 0.70996、0.38330 µrad。上述假设不含
 空间误差或额外测量噪声，未作实测标定。
 
 [Weighted sliding events and absent transitions · 滑移事件和未出现工况的加权统计](passive_events.md#conditional-transition-times--转换时刻的条件统计)
+
+## Pair designs on shared draws · 同一组输入比较设计
+
+```sh
+python benchmarks/paired_window.py
+python benchmarks/paired_window.py --emit 0 | os-physics --analysis ensemble - --fields comparison/effects/0
+```
+
+An ensemble request can include comparison with a second model B and a
+nonempty criteria mapping from selected reading paths to target, limit and
+tie (all in reading units). A and B must use identical input and output
+paths, frames, units and parameter meanings. Each draw replaces the same
+absolute parameter values in both cases. Use this for shared uncertainty.
+The two samples tables follow the original columns. Effects follow criteria
+order and include their path. Difference is B−A. Improvement is
+|A−target|−|B−target|. The better and worse probabilities use improvement
+above tie or below −tie. Equality is tied. Exceedance requires absolute
+deviation strictly greater than limit. Newly exceeding and recovered
+probabilities count only transitions across that limit, with total draw
+probability as denominator. These are discrete scenario probabilities.
+
+The [transmission study](transmission.md) compares free thickness with
+both z faces locked. Synthetic binary dn/dT and expansion deviations
+have prescribed correlation. At −1, 0, +1 the free design exceeds 50 µrad
+with probability 0, 0.25, 0.5 respectively. The locked one exceeds with
+probability 0.5 throughout. Under independence it improves mean absolute
+error by 2 µrad yet doubles the exceedance probability. The paired
+difference has 20 µrad standard deviation throughout since the common
+index contribution cancels. This optical comparison omits stress optics,
+support realization and uncertainty in the assumed probabilities.
+
+ensemble 可选 comparison，内含第二个 model 和 criteria，按读数路径指定同单位
+目标 target、允许偏差 limit、平局范围 tie。两设计的路径、坐标、单位与参数含义
+须相同。逐样本用同一绝对值覆盖参数，适用于共同偏差。结果按判据顺序列出路径。
+差为 B−A，改善为 A 到目标绝对距离减 B 到目标绝对距离。改善超过 tie 为更好，
+低于负 tie 为更差，边界归平局。超差指绝对距离严格大于 limit。新增超差及恢复
+合格均以全部样本概率为分母。合成窗口例对比自由厚度与两面轴向固定。两材料参数
+相关系数 −1、0、+1 下，自由方案超过 50 µrad 的概率分别为 0、0.25、0.5，固定
+方案均为 0.5。独立时固定方案平均绝对误差改善 2 µrad，超差概率却翻倍。共同
+折射率项抵消，差值标准差恒为 20 µrad。未计应力光学、支承实现及概率假设误差。
