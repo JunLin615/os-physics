@@ -67,3 +67,34 @@ remeshing. Existing numeric `fixed` and `loads` still depend on node order.
   单元 `pretension_N` 表示零应变、零温升时的轴力，拉为正，对应自由应变 −P/(EA)。
   松弛后实际轴力会改变。模态刚度包括弹簧，忽略应力刚化。合成示例中端点移动
   −2 µm，弹簧作用力 +40 N 与外载 +20 N 由夹具反力 −60 N 平衡。
+
+## Static fibre stresses / 静力截面边缘应力
+
+Run `os-physics examples/frame_fibres.json --fields sections`. For each
+member of interest give `fibre_y_m` as [negative, positive] signed distances
+in metres from the centroid along local y. Supply the true extreme fibres
+from the same section as A and I. Optional `stations` are fractions from
+the first node (0) to the second (1). Only the static frame solver accepts
+these output requests. Each member has one `sections` entry, null if omitted.
+Output `x_m` includes both ends and interior stationary points of either
+fibre stress under uniform gravity. `normal_Pa` has one row per cut with
+columns in input fibre order. The reported minimum and maximum cover both
+fibres over the member length.
+
+For a cut at x, the first end applies (Fx, Fy, Mz) and gravity gives
+uniform local line loads (qx, qy). Axial force N = −Fx − qx x and bending
+moment M = −Mz + Fy x + qy x²/2 give tensile-positive stress N/A − M y/I.
+Member actions already include restrained thermal strain and pretension.
+A synthetic 1 m simply supported beam under 7.8 N/m has peak moment
+wL²/8 = 0.975 N·m and midspan stresses +5.85 and −5.85 MPa. These are
+nominal longitudinal stresses. Local stress concentrations and shear
+stresses require additional modelling.
+
+运行上方命令。在需要恢复应力的单元中指定 `fibre_y_m`，按负、正顺序填写
+相对形心沿局部 y 的有符号边缘距离（米），须与截面面积和惯性矩一致。
+可选 `stations` 是从首节点到末节点的长度比例，仅框架静力入口接受这些请求。
+`sections` 按单元顺序输出，未指定者为空。截面位置 `x_m` 自动包含两端及
+自重作用下两条边缘应力的内部驻点。`normal_Pa` 按截面逐行输出，两列对应输入
+边缘顺序，最小值与最大值覆盖两条边缘全长。正应力按 N/A − M y/I 计算，
+受拉为正，已计入热约束和预紧作用。合成简支梁跨中弯矩 0.975 N·m，
+两侧应力分别为 +5.85 和 −5.85 MPa。局部应力集中及剪应力需要另行建模。
