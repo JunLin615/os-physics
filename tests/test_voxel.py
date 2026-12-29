@@ -81,3 +81,29 @@ class Voxel(unittest.TestCase):
         for row in (a, b):
             self.assertLess(abs(row["top_mean_K"]-row["analytic_rise_K"]), 1e-10)
         self.assertLess(b["max_error_K"], .5*a["max_error_K"])
+
+    def test_rotated_sender(self):
+        model = json.loads((Path(__file__).parents[1]/"examples/voxel_rotated.json").read_text())
+        report = solve(model)
+        result = model["calculation"]["result"]
+        # Independently transform the dense two-cell centroid into bench axes.
+        z = 3e-9 + 2e-8*self.b/(self.a+self.b)
+        xyz = [1e-6 + .6e-9 - .8*z, 2e-6 + 2e-9, 3e-6 + .8e-9 + .6*z]
+        np.testing.assert_allclose(report["mapped_centroid_m"], xyz, rtol=0, atol=1e-20)
+        np.testing.assert_allclose(report["coverage"], 1, atol=1e-12, rtol=0)
+        self.assertGreater(np.linalg.norm(np.array(xyz)-result["projection"]["centroid_m"]), 9e-9)
+        result["optical"]["status"] = "over_budget"
+        with self.assertRaisesRegex(ValueError, "convergence"):
+            solve(model)
+
+    def test_optical_power(self):
+        r = self.calc["result"]
+        r["scattering_W"] *= 2
+        with self.assertRaisesRegex(ValueError, "balance"):
+            solve(self.model)
+        r.update(scattering_W=0, extinction_W=0, balance_error_W=0)
+        self.calc["input"]["irradiance_W_m2"] = 0
+        self.v.update(power_W=[0, 0], density_W_m3=[0, 0], total_W=0, centroid_m=None)
+        report = solve(self.model)
+        self.assertIsNone(report["mapped_centroid_m"])
+        self.assertEqual(report["uncovered_indices"], [])
