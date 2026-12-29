@@ -177,7 +177,7 @@ def gauges(x, cells, records, u, material_ids, laws, delta_K, specs, stiffness_l
     reports = {}
     for name,spec in specs.items():
         if (not isinstance(name,str) or not name.strip() or "/" in name
-                or set(spec)-{"footprint"} != {"axis","faces"}):
+                or set(spec)-{"footprint","offset_rad"} != {"axis","faces"}):
             raise ValueError("name each gauge and give axis and faces")
         axis = np.asarray(spec["axis"],float)
         faces = np.asarray(spec["faces"])
@@ -186,9 +186,7 @@ def gauges(x, cells, records, u, material_ids, laws, delta_K, specs, stiffness_l
                 or faces.dtype.kind not in "iu"):
             raise ValueError("provide a nonzero xyz gauge direction and triangular faces")
         axis = axis/np.linalg.norm(axis)
-        # Strain vector contains engineering shear. Stress contains tensor shear.
-        projection = np.r_[axis**2,axis*np.roll(axis,-1)]
-        stress_projection = projection*np.array([1,1,1,2,2,2])
+        normal = None
         seen = set()
         measure, center, total = 0., np.zeros(3), np.zeros(4)
         for face in faces:
@@ -202,6 +200,25 @@ def gauges(x, cells, records, u, material_ids, laws, delta_K, specs, stiffness_l
             area = np.linalg.norm(n)/2
             if abs(n @ axis) > 2e-10*area:
                 raise ValueError("gauge axis must be tangent to each triangle")
+            if "offset_rad" in spec:
+                # Anchor triangle winding need not point out of the owning cell.
+                outward = n/(2*area)
+                if outward @ (x[cells[owner]].mean(axis=0)-a) > 0:
+                    outward = -outward
+                if normal is None:
+                    normal, origin = outward, a
+                    tolerance = 1e-10*np.linalg.norm(np.ptp(x, axis=0))
+                if (np.linalg.norm(normal-outward) > 1e-10
+                        or abs(normal @ (a-origin)) > tolerance):
+                    raise ValueError("rotating a gauge requires one outward planar surface")
+        if normal is not None:
+            angle = spec["offset_rad"]
+            if type(angle) not in (int, float) or not np.isfinite(angle):
+                raise ValueError("offset_rad requires a finite angle")
+            axis = np.cos(angle)*axis + np.sin(angle)*np.cross(normal, axis)
+        # Strain vector contains engineering shear. Stress contains tensor shear.
+        projection = np.r_[axis**2,axis*np.roll(axis,-1)]
+        stress_projection = projection*np.array([1,1,1,2,2,2])
         if "footprint" in spec:
             pieces = _grid_patch(frame, x, faces, axis, **spec["footprint"])
         else:

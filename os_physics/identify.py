@@ -21,6 +21,10 @@ _DAMPING = {"mass_damping_per_s": "1/s", "stiffness_damping_s": "s"}
 
 
 def _bind(model, key):
+    if model["kind"] in ("assembly", "transmission"):
+        prefix = "structure" if model["kind"] == "assembly" else "case"
+        if re.fullmatch(rf"{prefix}/strain_gauges/[^/]+/offset_rad", key) and _number(read(model, key)):
+            return read(model, key.rsplit("/", 1)[0]), "offset_rad", "rad"
     if model["kind"] == "transmission":
         if re.fullmatch(r"case/anchors/[^/]+/pressure_Pa", key) and _number(read(model, key)):
             return read(model, key.rsplit("/", 1)[0]), "pressure_Pa", "Pa"
