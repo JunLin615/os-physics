@@ -49,7 +49,7 @@ tolerance_K. Mechanical temperatures differ from reported thermal temperatures
 by at most this tolerance.
 
 Small displacements, constant reference normals and
-quasi-static steps only. No finite sliding, impact, frictional heat or
+quasi-static steps only. No finite sliding, impact or frictional heat. See below for
 transient heat storage. Refine near transitions and test interface laws,
 relaxation and tolerances. Unresolved iterations raise errors. Stiff penalties
 can ill-condition the solve. All values below are synthetic.
@@ -105,7 +105,7 @@ balance_W 为恒温节点及支承散热减输入，内部交换抵消。每轮�
 10 K/W，温差 20 K 对应 1 W 和界面 310 K。滑移后上表显示每轴划分 4→6 时
 总热流变化低于 0.1%，峰值压强仍变化约 7.7%。网格为 4 时滑移步数 1→16，
 y 向力由 1.80262 变为 1.80188 N。峰值尚未证实收敛。仅限固定法向、
-小位移准静态过程，未含大滑移、冲击、摩擦生热及瞬态储热。开闭附近需加密载荷步，
+小位移准静态过程，未含大滑移、冲击、摩擦生热，瞬态储热见下文。开闭附近需加密载荷步，
 检查刚度、热导、松弛及容差敏感性，过高罚刚度可能造成病态。无实测标定。
 
 ## Tilt and partial lift-off / 倾斜与局部分离
@@ -150,7 +150,7 @@ x, vertex force error falls from 58.73% to 0.0331%, y moment error from
 When thermal is present each step may include extra_power_W, one signed
 wattage per node added to the thermal baseline for that step alone. input_W
 reports their combined sum. The contact anchors persist through a sequence
-such as cold preload, steady illumination and cooling. Each step reaches
+such as cold preload, steady illumination and cooling. By default each step reaches
 steady thermal balance. No elapsed time or heat capacity is implied.
 In the example, repeating the compression three times and adding [0,0.25]
 repeated four times on step two gives 1, 1.5 and 1 W of bath heat flow.
@@ -158,7 +158,7 @@ See test_heat_sequence in tests/test_surface_contact.py.
 
 给定 thermal 时，各步可用 extra_power_W 在基础热源上叠加逐节点瓦数，省略为零，
 仅当步生效。input_W 记录当步合计输入。可连续模拟预紧、受热、冷却，保留摩擦
-历史。各步均为稳态，无时间或热容含义。算例重复压紧三次，中间一步在右侧四个
+历史。默认各步均为稳态，无时间或热容含义。算例重复压紧三次，中间一步在右侧四个
 节点各加 0.25 W，支承散热依次为 1、1.5、1 W。
 
 ## Nonmatching deformable faces · 非匹配变形体接触
@@ -199,3 +199,36 @@ and residual friction on unloading. It does not establish local accuracy.
 等柔度板与界面串联，名义预压 300 kPa 对应实际 100 kPa、合力 10 N、传热
 1 W。另测 50 N 切向加载后的局部张开、滑移和卸载残余力。仍需加密检查状态
 分界，不支持变形后重新搜索或有限滑移。
+
+## Transient storage · 瞬态储热
+
+Inside thermal, provide times_s from zero with one interval per step,
+positive capacity_J_m3K per material and initial_K per node consistent
+with fixed_K. History starts at the first interval endpoint. The initial
+state has zero friction anchors and no prior mechanical load history.
+Include a preload interval to establish prior contact. Each step uses
+its loads throughout the interval. The thermal solve adds lumped capacity
+times temperature change divided by step duration. Each coupling iteration
+uses the same previous endpoint until a converged state is committed.
+
+The backward Euler energy ledger is input_J minus rejected_J (baths and
+thermostats) minus stored_J, giving imbalance_J. Internal paired heat
+cancels. Heat capacity permits insulated bodies and temporary separation.
+Mechanical equilibrium remains quasi-static. No conversion of frictional
+work into heat. Refine around changes in loads and contact status.
+
+Run `python benchmarks/transient_contact.py`. Only node 1 of the synthetic
+cube can change temperature. Its two tetrahedra give 1 J/K from one
+quarter of each heat capacity, and 1/15 W/K from their squared shape
+gradients 2/L² times kV. Two triangle weights give another 1/30 W/K
+at 100 kPa. Exact excess temperature at 10 s is 10/e K. With 4, 8, 16
+and 32 steps the errors are 0.4172, 0.2186, 0.1121 and 0.0567 K.
+See tests/test_contact_time.py for opening and insulated pair checks.
+
+在 thermal 内同时给从零开始的 times_s、每种材料的体积热容 capacity_J_m3K
+和逐节点初温 initial_K，须符合恒温条件。每个载荷步对应一个时间区间，历史
+从首个区间末开始。初始摩擦锚点为零，需要预紧历史时先安排预紧区间。采用
+集中热容和后向欧拉，同一步的耦合迭代保持前步末温度不变。输入能量减外部
+散热和储能变化得到 imbalance_J，内部传热抵消。力学仍为准静态，无摩擦生热。
+单节点算例热容 1 J/K，总热导 0.1 W/K，10 秒末解析温升为 10/e K。时间步
+从 4 加密至 32 步时误差由 0.4172 降至 0.0567 K。开闭附近需单独加密。
