@@ -1429,3 +1429,18 @@ area. The assumed sensor errors exclude approximation bias.
 留出偏差 −4.707 N，公共校准误差部分抵消后预测误差标准差 2.933 N。
 测试另用面积与面积除以安装长度比作线性参数复核。未知测力增益与截面积
 混淆，误差假设不包括模型近似偏差。
+
+### Replay a coupon fit · 限长杆回放
+
+```sh
+work=$(mktemp -d)
+python benchmarks/coupon_fit.py > "$work/case.json"
+python -m os_physics.project "$work/case.json" --settings studies/record_coupon.json --revision "$(git rev-parse HEAD)" --record "$work/fit.json"
+python -m os_physics.project "$work/fit.json"
+```
+
+With a matching local installation, replay refits both parameters and
+checks rank, held-out error and its standard deviation. The supplied
+tolerances check numerical repeatability only.
+用与提交匹配的安装版重新拟合两个参数，并核查秩、留出误差及其标准差。
+设置中的容差仅用于检查数值重复性。

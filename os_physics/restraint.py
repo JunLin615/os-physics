@@ -10,6 +10,13 @@ def _column(row, name, size):
     return np.array(values, float)
 
 
+def _differentiate(projection, fit, residual, dx, dy):
+    # Differentiate X.T @ (y-X@fit) = 0. A moving abscissa changes
+    # both the predicted column and the residual's orthogonality space.
+    return (projection @ (dy-dx @ fit)
+            + (projection @ projection.T) @ (dx.T @ residual))
+
+
 def evaluate(request, t, reference, modulus, length):
     if (modulus is None or not isinstance(request, dict)
             or set(request) != {"mount_K", "final_K", "area_m2", "sources"}):
@@ -43,15 +50,22 @@ def evaluate(request, t, reference, modulus, length):
     e = bf[:, :2] @ young
     lm, lf = bm @ size, bf @ size
     strain = (lf-lm)/lm
+    residual_e = modulus-design[:, :2] @ young
+    residual_l = length-design @ size
     effects = {}
     for name, row in sources.items():
         if (not isinstance(name, str) or not name.strip() or not isinstance(row, dict)
-                or not row or set(row) - {"E_Pa", "length_ratio", "mount_K", "final_K"}):
+                or not row or set(row) - {"E_Pa", "length_ratio", "table_K", "mount_K", "final_K"}):
             raise ValueError("each source needs a name and supported nonempty loadings")
         dm = _column(row, "mount_K", count)
         df = _column(row, "final_K", count)
-        de = bf[:, :2] @ (pe @ _column(row, "E_Pa", len(t))) + young[1]*df/span
-        dl = pl @ _column(row, "length_ratio", len(t))
+        # Keep the nominal polynomial basis fixed. Changing its center
+        # or span is only a coordinate change in coefficient space.
+        dz = _column(row, "table_K", len(t))/span
+        dx = np.column_stack((np.zeros_like(dz), dz, 2*design[:, 1]*dz))
+        dy = _differentiate(pe, young, residual_e, dx[:, :2], _column(row, "E_Pa", len(t)))
+        de = bf[:, :2] @ dy + young[1]*df/span
+        dl = _differentiate(pl, size, residual_l, dx, _column(row, "length_ratio", len(t)))
         dlm = bm @ dl + (size[1]+2*size[2]*bm[:, 1])*dm/span
         dlf = bf @ dl + (size[1]+2*size[2]*bf[:, 1])*df/span
         ds = (dlf-(1+strain)*dlm)/lm
