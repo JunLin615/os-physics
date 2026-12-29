@@ -60,3 +60,55 @@ on real equipment.
 剩余裕量 0.849 nrad，变化量不能作为误差上界。倾角方向仍未定，
 需标定接触模型、补充公差数据和继续细化
 再选型。均为合成样本，未给出区间保证、概率或实测结论。
+
+## Joint bath and clearance corners / 热浴与间隙联合作用
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.fixture_envelope
+python benchmarks/fixture_patch.py --plane 2 --layers 4 --bath-K 299.02 --gap-nm 17.23
+python benchmarks/fixture_patch.py --plane 2 --layers 4 --bath-K 299.02 --gap-nm 17.25
+```
+
+`benchmarks.fixture_envelope.corners` crosses gaps 17.23 ± 0.02 nm with
+a common bath of 299 ± 0.02 K. The first command solves all four
+corners with local pressure feedback. Use `--uniform` to change the law
+or `--layers 2 4` to advance the thickness study. For each corner the
+four rows A, B, C, D use 10 × 2 then 20 × 4 in plane, each with both
+layer counts in ascending order. The three bilateral pads, shoe and
+readout coordinates stay fixed. One extra subdivision on the coarse
+footprint keeps the same physical shoe quadrature points and weights.
+The pressure and temperature at those points can change.
+
+`plane` is D − B, `thickness` is D − C and `mixed` is (D − B) − (C − A).
+These signed differences measure shifts and interaction of mesh choices
+for each physical setting. The refined ranges and zero-based peak
+indices use only D across the four corners. No interpolation, probability
+model or claim of bounded error. All runs share a solver.
+
+`benchmarks.fixture_envelope.corners` 在 17.23 ± 0.02 nm 和共用热浴
+299 ± 0.02 K 的四个角点分别计算局部压力换热。`--uniform` 可切换
+均匀换热，`--layers 2 4` 可推进厚向细化。每角点 A、B 为 10 × 2，
+C、D 为 20 × 4，每对按层数递增排列。三块双向支座、限位面、读数
+坐标保持不变。粗面内网格多细分一级，使限位积分点和权重一致，
+各点压力和温度可变。面内差 D − B、厚向差 D − C、交互差
+(D − B) − (C − A) 均保留符号。只用四个 D 求细网格样本范围与
+峰值序号（从零起）。全部为同求解器比较，无插值、概率或误差上界。
+
+| Gap nm / 间隙 | Bath K / 热浴 | D nrad / 倾角 | D mN / 压力 | Plane nrad / 面内 | Thickness nrad / 厚向 | Mixed nrad / 交互 |
+|---|---|---|---|---|---|---|
+|17.21|298.98|−5.515|22.429|1.000|5.450|0.440|
+|17.21|299.02|18.381|20.595|0.863|4.873|0.401|
+|17.25|298.98|−3.971|22.362|0.996|5.434|0.440|
+|17.25|299.02|19.921|20.528|0.860|4.858|0.400|
+
+At the warm, larger gap corner the mixed shift alone exceeds the
+remaining 0.079 nrad margin. Keeping 20 × 4 in plane and using four
+layers at 299.02 K gives **20.043 nrad at nominal gap and 20.812 nrad
+at 17.25 nm**. Both exceed the illustrative 20 nrad screen. Withhold
+selection. The synthetic model has no measured calibration.
+
+高浴温、大间隙角点仅交互差就超过剩余 0.079 nrad 裕量。保持面内
+20 × 4，在 299.02 K 下增至四层，标称间隙及 17.25 nm 分别为
+**20.043、20.812 nrad**，均超过假设门槛。合成模型未经实测标定，
+继续暂缓选型。
