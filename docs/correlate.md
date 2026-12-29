@@ -686,3 +686,44 @@ unchanged throughout. A shift can partly cancel other errors.
 上述合成例曝光 4 ms、各路独立 350 µs 抖动时，ρ 从 0 变成 0.5 后
 唯一可行方案消失。两边界同推迟 50 µs，ρ=0.5 时又有一种可行，最坏
 均方根 0.369 nm √kg。ρ=0.9 时两种时序均不可行。时移可能抵消其他误差。
+
+### One trigger for samples and exposures / 采样与曝光共用触发
+
+```sh
+python benchmarks/shared_trigger.py
+python benchmarks/shared_trigger.py --emit 100 -100 | os-physics --analysis modal_design - --fields redundancy/best
+```
+
+In a sampled parameter case with omitted_ratio, give trigger_s with signed
+offsets sample, open and close in seconds. Draw one equiprobable ± sign
+for the entire record, independently of clock jitter and electronics.
+Add the signed sample shift to all actual sample times. Add the signed
+open and close shifts to all integration boundaries on the timestamp grid.
+For example a positive sample and negative open move in opposite directions.
+Both cases must preserve ordering, coverage and nonnegative times. The
+nominal estimator stays fixed.
+
+Condition on each sign, recompute exposure weights, ADC variance and
+clock moments, and average the two second moments before maximizing
+over the initial state. trigger_gain is the norm of half the difference
+between conditional mean error maps. jitter_gain includes that component
+and the within-trigger clock variance. A trigger acts across the full
+record. It does not renew at individual windows.
+
+Repeat the 4 ms, ρ=0.5, 50 µs delayed example with sampling starting at
+0.5 ms. No trigger perturbation leaves one feasible layout. A ±100 µs
+sample offset alone or moving both edges in the same direction by that
+amount leaves none. Opposite edge shifts restore one with worst RMS
+0.3693 nm √kg. This cancellation is specific to the synthetic inputs.
+
+采样工况给 omitted_ratio 和 trigger_s，内含以秒为单位的有符号 sample、
+open、close。整段记录共用一个等概率正负号，独立于逐拍抖动与电子噪声。
+分别平移实际采样时间和记录时钟上的两个曝光边界，各种组合都须保持
+时间非负、顺序和覆盖范围。标称估计器固定。按触发符号分别重算积分权重、
+电子噪声和时钟矩，先平均二阶矩再对初态取最坏值。trigger_gain 为两个
+条件均值误差矩阵半差的范数。jitter_gain 包含触发和逐拍时钟波动。
+
+沿用 4 ms、ρ=0.5、曝光延迟 50 µs 的合成例，采样从 0.5 ms 开始。
+不加触发偏差有一种可行，采样偏移 ±100 µs 时，边界固定或两边界同向
+等幅移动均无解。两边界相对采样反向等幅移动则恢复一种，最坏均方根
+0.3693 nm √kg。抵消只适用于当前假设，未覆盖逐窗更新触发的情形。
