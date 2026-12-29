@@ -488,3 +488,40 @@ testing transient diffusion or sensor dynamics.
 平均温升每开尔文引起法向自由行程 0.24 µm。初始后两端同偏高 0.25 K，
 标称 4 K 温升由开离变为受压 6.604 N，反向等量偏差则相消。只隔离边界
 误差，未检验瞬态扩散或传感器动态。
+
+### Diffusion and false engagement / 扩散与误接触
+
+```sh
+python benchmarks/stop_diffusion.py
+python benchmarks/stop_diffusion.py --bias -.25
+python benchmarks/stop_diffusion.py --bias -.25 --emit 8 32 | os-physics - --fields anchors/right/stop_resultant
+```
+
+Step both ends of the same synthetic rod up 10 K. Lateral faces are
+insulated. At 1.4 s the exact mean rise divided by the end rise is
+1 minus the sum over positive odd j of
+8 exp(−λt)/(jπ)² with λ=(jπ/L)² k/C. We keep 1000 terms. Replace
+the exponential by (1+λt/m)⁻ᵐ for m backward Euler steps on the
+continuous slab. The one-step mean fraction also equals tanh(z)/z
+with z=L/(2√(kt/C)). Map mean rise to compression by the series
+compliance above. Take successive differences after applying the
+boundary bias, time discretization, capacity-weighted tetrahedral
+temperature and finally 3D mechanics. The last difference includes
+nonuniform contact. Differences depend on order at lift-off.
+
+At 32 steps, exact compression 4.354 N has a time correction of
+−1.336 N. The thermal grid adds 40.017, 9.457 and 2.340 N at 4, 8
+and 16 axial cells. With −0.25 K bias the continuous solution is
+open. Eight cells predict 3.908 N while 16 predict release. Tiny
+equilibrium residuals do not guarantee contact accuracy. This test
+isolates axial expansion and uses a single transverse cell in each
+direction. The series truncation has only been checked for the stated
+time scales. No general error bounds or measurements are implied.
+
+同一合成杆两端阶跃升温 10 K，侧面绝热。取前一千个奇次正弦项求空间
+平均温升，再将指数衰减换成后向欧拉因子独立计算时间误差。按边界偏差、
+时间离散、四面体容量加权温升、三维力学的顺序逐项作差，末项包含接触不均。
+开离附近分解与顺序有关。1.4 s 时解析压力合力 4.354 N，32 步时间修正
+−1.336 N，轴向 4、8、16 格分别再加 40.017、9.457、2.340 N。边界
+偏低 0.25 K 后解析开离，8 格仍报 3.908 N，16 格才开离。横向各一格，
+仅轴向热胀，未给出任意时间下的截断保证或一般误差界。
