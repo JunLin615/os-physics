@@ -292,3 +292,22 @@ python benchmarks/solid_readings.py | os-physics --analysis solid_gauges - --fie
 [Trigger uncertainty · 量热触发偏差](docs/tank_law.md#checking-when-the-heater-is-off--停热时补测) ·
 [Fixture transfer · 夹具独立剖分](docs/fixture_transfer.md) ·
 [Nonuniform contact · 非均温接触](docs/shoe_tree.md)
+
+## Which refinement changes a reading? / 哪种加密会改变读数？
+
+Install the current checkout and set `OPENBLAS_NUM_THREADS=1`. These
+synthetic comparisons distinguish discretization, physical inputs and
+sampling. Each threshold applies only to the stated example.
+
+安装当前检出，设置 `OPENBLAS_NUM_THREADS=1`。以下合成对照分离离散、
+物理输入和采样的影响。门槛仅用于对应算例。
+
+| Question / 问题 | Reproduce / 复算 |
+|---|---|
+| Does the fixture cross 20 nrad at fixed temperature? / 固定温场仍跨过 20 nrad 吗？ | [Co-located stress · 同位置应力](docs/fixture_transfer.md#independent-thickness-counts--独立改变厚度层数) · `python -m benchmarks.fixture_common --layers 1 --mechanical-layers 2` |
+| Do four steps resolve the contact area? / 四步能确定接触面积吗？ | [Three initial roots · 三个初始解](docs/shoe_tree.md#continuous-time-after-the-switch--换浴后连续时间对照) · `python -m benchmarks.shoe_face_cycle` and `python -m benchmarks.shoe_face_rates` |
+| Why do identical strains give different readings? / 相同应变为何读数不同？ | [Vibrating support · 振动支承](docs/patch_motion.md#strain-on-a-vibrating-support--振动支承应变) · `python -m benchmarks.base_gauges \| os-physics --analysis base_gauges - --fields pairs/axial/sampled` |
+| Can two separate changes go unseen? / 两次变化都可能漏检吗？ | [Meter windows · 量热窗口](docs/tank_law.md#repeated-changes--两次变化) · `python -m benchmarks.tank_windows --runs 2` |
+| Can a reset hide drift? / 校零会掩盖漂移吗？ | [Clock checks · 对时](docs/probe_coverage.md#drift-between-clock-checks--对时之间的漂移) · `python -m benchmarks.probe_clock \| os-physics --analysis probe_events -` |
+
+[Record optical requests and replay offline · 记录光学请求并离线复算](docs/photonics.md#save-the-exchange--保存跨仓输入输出)
