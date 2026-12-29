@@ -1,4 +1,4 @@
-"""Joint thermometer holdouts for an uncertain single relative-zero reset."""
+"""Joint thermometer holdouts for uncertain relative-zero schedules."""
 
 import numpy as np
 from scipy.linalg import solve_triangular
@@ -47,7 +47,7 @@ def trajectory_prediction(training_K, library_K, covariance_K2, holdout,
 
 
 def _predict(training_K, mean, covariance_K2, holdout, reset_indices,
-             measured_difference_K, coverage, single):
+             measured_difference_K, coverage, single, schedules=None):
     y = np.asarray(training_K, float)
     cov = np.asarray(covariance_K2, float)
     mask, resets = np.asarray(holdout), np.asarray(reset_indices)
@@ -58,10 +58,19 @@ def _predict(training_K, mean, covariance_K2, holdout, reset_indices,
     if (y.ndim != 3 or not y.size or y.shape[1:] != (n-mask.sum(), 2)
             or not np.isfinite(y).all()):
         raise ValueError("finite training pairs required in mask order")
-    if (resets.ndim != 1 or not resets.size or resets.dtype.kind not in "iu"
+    if schedules is None and (resets.ndim != 1 or not resets.size or resets.dtype.kind not in "iu"
             or (resets < 0).any() or (resets >= n).any()
             or resets.size != np.unique(resets).size):
         raise ValueError("distinct reset sample indices required")
+    if schedules is not None:
+        if not isinstance(schedules, list) or not schedules:
+            raise ValueError("provide reset schedules as a nonempty list")
+        for seq in schedules:
+            if (not isinstance(seq, list) or any(type(i) is not int or not 0 < i < n for i in seq)
+                    or seq != sorted(set(seq))):
+                raise ValueError("each schedule needs strictly increasing interior indices")
+        if len(set(map(tuple, schedules))) != len(schedules):
+            raise ValueError("duplicate reset schedules")
     if not 0 < coverage < 1:
         raise ValueError("coverage must lie in (0, 1)")
     if (cov.shape != (n, n) or not np.isfinite(cov).all()
@@ -83,7 +92,7 @@ def _predict(training_K, mean, covariance_K2, holdout, reset_indices,
         residual[..., mask] = measured[:, None]-mean[:, mask]
 
     branches = [_branch(residual.reshape(-1, n), mean, cov, mask, k, coverage, observed)
-                for k in resets.tolist()]
+                for k in (resets.tolist() if schedules is None else schedules)]
     result = dict(branches=branches)
     if not single:
         for branch in branches:
@@ -104,7 +113,7 @@ def _branch(residual, mean, cov, mask, k, coverage, observed):
     # Within each epoch subtract one reference reading, preferring training.
     # A held-only epoch has an arbitrary common shift even after conditioning.
     n = len(mask)
-    epoch = (np.arange(n) >= k).astype(int)
+    epoch = np.searchsorted(np.atleast_1d(k), np.arange(n), side="right")
     train, held = np.flatnonzero(~mask), np.flatnonzero(mask)
     ref = np.empty(n, int)
     order = np.concatenate((train, held))
@@ -115,7 +124,7 @@ def _branch(residual, mean, cov, mask, k, coverage, observed):
     basis = np.eye(n)
     contrast = basis[indices] - basis[ref[indices]]
     dof = len(indices)
-    cutoff = chi2.ppf(coverage, dof)
+    cutoff = chi2.ppf(coverage, dof) if dof else 0.
     # Lower triangular ordering makes the leading block training-only.
     root = np.linalg.cholesky(contrast @ cov @ contrast.T)
     split = (~mask[indices]).sum()
@@ -133,6 +142,8 @@ def _branch(residual, mean, cov, mask, k, coverage, observed):
     lower, upper = center-width, center+width
     branch = dict(reset_index=k, anchored=~mask[ref[held]], lower_K=lower, upper_K=upper,
                   score=score, retained=score <= cutoff, cutoff=cutoff, dof=dof)
+    if isinstance(k, list):
+        branch["reset_schedule"] = branch.pop("reset_index")
     if observed:
         innovation = delta[split:]-root[split:, :split] @ fitted
         white = (solve_triangular(root[split:, split:], innovation, lower=True)
@@ -146,11 +157,16 @@ def _branch(residual, mean, cov, mask, k, coverage, observed):
     return branch
 
 
-def solve(*, training_K, library_K, covariance_K2, holdout, reset_indices,
-          measured_difference_K=None, coverage=.95):
+def solve(*, training_K, library_K, covariance_K2, holdout, reset_indices=None,
+          reset_schedules=None, measured_difference_K=None, coverage=.95):
     """JSON analysis preserving complete joint decisions and unbounded epochs."""
-    result = trajectory_prediction(training_K, library_K, covariance_K2, holdout, reset_indices,
-                                   measured_difference_K=measured_difference_K, coverage=coverage)
+    if (reset_indices is None) == (reset_schedules is None):
+        raise ValueError("provide either reset_indices or reset_schedules")
+    library = np.asarray(library_K, float)
+    if library.ndim != 2 or not library.size:
+        raise ValueError("nonempty candidate by sample difference library required")
+    result = _predict(training_K, library, covariance_K2, holdout, reset_indices,
+                      measured_difference_K, coverage, single=False, schedules=reset_schedules)
     branches = result.pop("branches")
     output = {key: value.tolist() for key, value in result.items()}
     output["branches"] = []

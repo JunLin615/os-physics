@@ -409,3 +409,22 @@ are assigned. The command replays a statistical calculation.
 在编号 3 校零时同时覆盖两项留出读数。可省去留出值仅做预测。只对保留
 组合读取上下端点，顺序见分支的 bounded_indices 原样本编号。没有训练
 读数的时期绝对偏移无界。未分配后验权重。该命令用于统计计算回放。
+
+## Repeated zero changes / 多次校零
+
+For more than one reset, replace `reset_indices` in studies/probe_resets.json
+with `"reset_schedules": [[], [3], [2, 4]]` and run the same probe_resets
+analysis. Each list gives strictly increasing zero-based starts of new
+epochs, excluding sample 0. The empty schedule has one common zero.
+Each trajectory and whole schedule is tested together using the shared
+difference covariance. Every epoch removes one degree of freedom.
+With a reset at every sample there are no contrasts, the cutoff is zero,
+all trajectories are compatible and no held level has finite bounds.
+This carries no evidence for a particular trajectory. Prespecify the
+library and schedules before examining held data.
+
+将 studies/probe_resets.json 中 reset_indices 一项改为
+`"reset_schedules": [[], [3], [2, 4]]` 后仍用 probe_resets 分析。
+每组按严格递增的零基下标指定新零位开始处，不含首样本，空组表示全程共用零位。
+候选轨迹和整套校零时序须预先给定，差值协方差跨期保留。每期扣除一个自由度。
+逐点重置使检验自由度与门槛均为零，所有轨迹兼容，留出绝对值无界，不能据此支持某条轨迹。
