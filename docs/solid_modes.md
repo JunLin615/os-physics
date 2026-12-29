@@ -520,7 +520,7 @@ mid_edges pair in the given order. As in solid, a midpoint inherits a
 fixed component when both ends are fixed in that component. Use the
 same foundations patches as solid for either order. Springs and fixed
 components follow one common translating base. This option is specific
-to solid_modes. Independent support_drive motion remains P1.
+to solid_modes. For independent support_drive motion see below.
 
 The consistent quadratic mass integrates degree-four products. For a
 barycentric monomial of total degree four the volume mean is the product
@@ -539,7 +539,7 @@ the graded bed or validate measured behavior.
 solid_modes 在四顶点直边四面体上可设 order=2。振型与谐响应先列
 原顶点，再按 mid_edges 顺序列边中点。两端同一分量均固定时中点继承
 该约束。两种阶次均可用 solid 的 foundations 面弹簧，弹簧及约束随
-统一基座平移。独立多支点运动 support_drive 仍为一阶。
+统一基座平移。独立多支点运动 support_drive 见下。
 
 一致质量精确积分四次形函数乘积，四次重心坐标单项式的体积平均值
 为各指数阶乘之积除以 840。顶点质量行和为负，不宜按行和集总。
@@ -547,3 +547,46 @@ solid_modes 在四顶点直边四面体上可设 order=2。振型与谐响应先
 合成悬臂根部固定 x、y，z 向均匀 90 MN/m，独立六面体对照需 scikit-fem。
 n=2 一阶、二阶四面体与二阶六面体基频分别为 1240.86、1090.04、1090.59 Hz。
 均匀支承的接近程度不能外推到梯度支承，未实测。
+
+## Moving quadratic supports / 二阶运动支承
+
+```sh
+python benchmarks/graded_modes.py --emit | os-physics - --fields audit/natural_Hz,input_W,damping_W,exposures/0/linear_rms_rad
+python benchmarks/graded_modes.py
+```
+
+Set top-level order=2 for support_drive. Keep structure.nodes_m and
+tetrahedra as the original vertices and four-corner cells. Call
+`os_physics.support_drive.quadratic_nodes(nodes_m, tetrahedra)` to
+generate the coordinates used for fixed, observe and datum_nodes.
+Original vertices come first, then midpoints of lexicographically sorted
+undirected edges (mid_edges in the output). Specify every driven DOF
+explicitly in structure.fixed, including midpoint components. Unlisted
+components stay free. Input patterns and motion columns follow that
+order, so endpoints and midpoints may move independently.
+
+A face_springs row uses three original nodes with three corresponding
+stiffness densities, interpolated linearly. Include all six support DOFs
+on that axis in fixed. The spring matrix integrates products of degree
+five on the face. Random element_fields is currently limited to P1.
+
+For the synthetic +0.9 graded bed and the fixed nine-tap patches,
+400–600 Hz at 25 Hz spacing, the first frequencies for P2 tetrahedra
+and Q2 hexes with matching node locations are 1091.61 and 1089.67 Hz.
+Readings are 0.83182 and 0.83347 µrad RMS. Four-mode P2 discrepancy
+from direct is 0.193 nrad RMS. The Q2 comparison needs scikit-fem.
+This off-resonance comparison gives no bound near the peak.
+
+support_drive 顶层可设 order=2。structure.nodes_m 和 tetrahedra 仍用
+原顶点和四顶点单元。用上述 quadratic_nodes 取得扩展坐标，先原顶点，
+再按无向边的字典序列中点，输出 mid_edges。fixed、observe 和
+datum_nodes 使用扩展编号。structure.fixed 显式列出全部驱动自由度，
+包括边中点，未列出的仍自由。输入模式和运动列按 fixed 顺序排列，
+中点和端点可独立运动。face_springs 仍用三个顶点及线性插值的三个
+刚度密度，指定轴的六个自由度均须列入 fixed。面积分精确至五次。
+随机 element_fields 目前限一阶。
+
+合成 +0.9 梯度支承与固定九点阵，400–600 Hz 间隔 25 Hz。相同节点位置的
+二阶四面体与二阶六面体基频为 1091.61、1089.67 Hz，读数均方根为
+0.83182、0.83347 µrad。四模态相对直接解误差均方根为 0.193 nrad。
+六面体对照需 scikit-fem。该远离共振的结果不能约束峰值误差，未实测。
