@@ -9,15 +9,18 @@ from .shoe_folds import coupon, dense_coupon
 from .shoe_tree import FAILURES
 
 
-def equations():
+def equations(previous=None, bath_K=320.):
     mechanics, P, volume, H = dense_coupon(nodal=True)
     capacity = 1e6*(P.T @ volume)
 
+    start = np.zeros(8) if previous is None else np.asarray(previous, float)
+    initial_stress = mechanics(start)[0]
+
     def evaluate(rise, dt):
         stress, B, area = mechanics(rise)
-        mid = 300+.5*(P @ rise)
-        stored = capacity*rise + P.T @ (volume*2e-5*mid*stress)
-        inward = B @ (20-rise)
+        mid = 300+.5*(P @ (rise+start))
+        stored = capacity*(rise-start) + P.T @ (volume*2e-5*mid*(stress-initial_stress))
+        inward = B @ (bath_K-300-rise)
         return stored+dt*(H @ rise-inward), inward, area
 
     return evaluate

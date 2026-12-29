@@ -249,3 +249,30 @@ or space/time convergence follows from these synthetic implicit steps.
 节点积分载荷为正不能说明该顶点局部吸热。保留超温作为离散误差警示。
 代入主程序作首步试值，温差小于 1e−8 K。1.5 秒两组升温初猜均未解。
 合成隐式步不能证明已找全根、物理上能到达或时空已收敛。
+
+### Change baths after the untied step / 非等温初步之后换浴
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_face_cycle`.
+Start separately from each of the three 2.5 s discrete solutions above.
+Switch the bath to 290, 320 and 290 K for 0.25 s each. Subdivide each
+hold into 1, 2 or 4 equal steps. Carry all eight temperatures and recover
+the previous elastic stress for the reversible term, using the mean of
+both endpoint absolute temperatures in each element. Seed the dense
+solve with its last state and substitute each result into the production
+step. An unresolved row terminates that path.
+
+The detached branch stays at 300 K. Final contact areas on the initially
+partial branch are 56.73, 42.03 and 33.61 mm², with net inward heat
+−1.824, −2.267 and −2.476 J. On the initially full branch they are
+100, 99.65 and 96.08 mm². The first step and mesh are fixed. Small
+substitution errors do not establish time convergence, uniqueness,
+physical reachability or removal of the initial bath overshoot.
+
+按上方命令，从 2.5 秒的三个离散解各自出发，热浴依次切换到 290、320、
+290 K，各保持 0.25 秒，每段分别等分 1、2、4 步。传递八个温度，重算
+上一步弹性应力，可逆项取单元两端时刻绝对温度均值。稠密求解从上一步
+开始，将各步结果代回生产算子，未解则停止该路径。脱开支保持 300 K。
+初始部分接触支末面积依次为 56.73、42.03、33.61 mm²，累计向内热量
+−1.824、−2.267、−2.476 J。初始全接触支末面积为 100、99.65、96.08 mm²。
+首步和网格固定，代回误差小不能证明时间收敛、唯一性、物理可达性或
+首步温度超调已消除。
