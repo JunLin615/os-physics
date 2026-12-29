@@ -101,9 +101,11 @@ def _assemble(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
         V,B,D,alpha,rho = _element(x[ids], **materials[mid])
         if g.any() and not rho:
             raise ValueError("gravity requires positive rho_kg_m3")
-        law = alpha_laws[mid] if alpha_laws is not None else None
+        if alpha_laws is None:
+            expansion, law = alpha*np.array([1,1,1,0,0,0]), None
+        else:
+            expansion, law = alpha_laws[mid]
         d = delta[ids]
-        expansion = alpha * np.array([1,1,1,0,0,0])
         strain = d.mean()*expansion
         if law is not None:
             # Integrate tangent alpha from the stress-free state. The
@@ -112,7 +114,7 @@ def _assemble(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
             slope, lo, hi = law
             if not np.all((d >= lo) & (d <= hi)):
                 raise ValueError(f"delta_K outside alpha_law range on material {mid}")
-            second = .5*slope*np.array([1.,1.,1.,0.,0.,0.])
+            second = .5*slope
             strain = strain + second*d.mean()**2
             # Solve M p = <lambda d²>, M_ij = (1+delta_ij)/20.
             total = d.sum()
@@ -192,6 +194,46 @@ def _foundation(x, cells, edges, foundations, size, patches=None):
     return _sparse.matrix(indices, blocks, size)
 
 
+def _expansion(params):
+    """Compile free strain and tangent slope to engineering shear components."""
+    axes = None
+    if "principal_expansion" in params:
+        spec = params.pop("principal_expansion")
+        if ("alpha_per_K" in params or not isinstance(spec, dict)
+                or set(spec) != {"axes", "alpha_per_K"}):
+            raise ValueError("use principal_expansion with axes and alpha_per_K instead of scalar alpha")
+        axes = np.asarray(spec["axes"], float)
+        if (axes.shape != (3,3) or not np.isfinite(axes).all()
+                or not np.allclose(axes @ axes.T, np.eye(3), rtol=0, atol=1e-10)
+                or np.linalg.det(axes) < 0):
+            raise ValueError("principal_expansion axes must be right-handed orthonormal rows")
+        base = spec["alpha_per_K"]
+    else:
+        base = params.pop("alpha_per_K", 0.)
+
+    def components(values):
+        a = np.asarray(values)
+        if (a.shape != (() if axes is None else (3,)) or a.dtype.kind not in "iuf"
+                or not np.isfinite(a).all()):
+            raise ValueError("thermal expansion requires finite scalar or three principal coefficients")
+        if axes is None:
+            return float(a)*np.array([1.,1.,1.,0.,0.,0.])
+        tensor = axes.T @ np.diag(a) @ axes
+        return np.r_[np.diag(tensor), 2*tensor[[0,1,2], [1,2,0]]]
+
+    law = params.pop("alpha_law", None)
+    if law is not None:
+        if not isinstance(law, dict) or set(law) != {"slope_per_K2", "range_delta_K"}:
+            raise ValueError("alpha_law needs slope_per_K2 and range_delta_K")
+        limits = law["range_delta_K"]
+        if (not isinstance(limits, (list, tuple)) or len(limits) != 2
+                or any(type(v) not in (float, int) or not np.isfinite(v) for v in limits)
+                or not limits[0] <= 0 <= limits[1] or limits[0] == limits[1]):
+            raise ValueError("alpha_law needs finite increasing range including zero")
+        law = (components(law["slope_per_K2"]), *limits)
+    return components(base), law
+
+
 def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
           loads_N=None, gravity_m_s2=(0,0,0), delta_K=None, tractions=(), order=1, foundations=(), prescribed_m=()):
     """Centroid stress in xx, yy, zz, xy, yz, zx order. DOFs xyz per node."""
@@ -205,19 +247,8 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
     elastic, laws = [], []
     for material in materials:
         params = dict(material)
-        law = params.pop("alpha_law", None)
-        if law is not None:
-            if not isinstance(law, dict) or set(law) != {"slope_per_K2", "range_delta_K"}:
-                raise ValueError("alpha_law needs slope_per_K2 and range_delta_K")
-            limits, slope = law["range_delta_K"], law["slope_per_K2"]
-            if (not isinstance(limits, (list, tuple)) or len(limits) != 2
-                    or any(type(v) not in (float, int) or not np.isfinite(v)
-                           for v in [slope, *limits])
-                    or not limits[0] <= 0 <= limits[1] or limits[0] == limits[1]):
-                raise ValueError("alpha_law needs finite slope and increasing range including zero")
-            law = (slope, *limits)
+        laws.append(_expansion(params))
         elastic.append(params)
-        laws.append(law)
     x, K, f, free, records, edges = _assemble(
         nodes_m, tetrahedra, elastic, material_ids, list(imposed), frame,
         loads_N, gravity_m_s2, delta_K, tractions, order, laws)
