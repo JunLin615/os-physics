@@ -157,3 +157,37 @@ This power holdout uses the same model and has no measured validation.
 n=1 每程四步内侧加倍层数后由 +0.158 变为 −0.134 微弧度，绝对值仍
 较小但符号未定。区间和两端分热不约束未采样条件或联合加密。合成留出
 沿用同一模型，无实测验证。
+
+### Joint refinement · 联合加密
+
+```sh
+OPENBLAS_NUM_THREADS=1 python benchmarks/pad_budget.py --joint
+```
+
+Cross the two thicknesses, two time grids and, when cuts exist, the
+two x grids above. Restart each full cycle with both heat partitions.
+For signed reading R the reported interaction of A and B is
+R(AB) − R(A) − R(B) + R(base), other factors at base. The three-way
+term is the difference between that contrast with and without the third
+refinement. Time includes the change in shutter sampling. Apply these
+differences before taking magnitudes for comparison.
+
+| pad | sum of three single shifts / 单项变化之和 | joint shift / 联合变化 | local × thickness / 局部与厚度 | all refined / 全部加密后读数 |
+|---|---:|---:|---:|---:|
+| inner | −0.05513 | +0.05002 | +0.10625 | +0.46808 |
+| outer | −0.20270 | −0.22379 | −0.02095 | −1.66712 |
+
+All columns in µrad with full deposition. The inner shift reverses
+direction relative to adding the single shifts. Across both partitions
+sampled magnitudes now span 0.233–0.545 and 1.443–1.667 µrad for inner
+and outer. The ordering survives this check. Even the joint run keeps
+the original width grid and contact law. Mixed differences measure
+sensitivity without establishing convergence or a physical error bound.
+
+交叉组合两档厚度、两档时间网格及有标记时的两档 x 网格，每种分热均从头
+复算。对有符号读数，两个因素的交互项为同时加密的读数减去两项各自加密
+的读数再加回基准值，其他因素取基准。第三因素加密前后该交互项之差为
+三阶交互项。时间因素含曝光采样变化。先算差分，再取绝对值比较两种支承。
+表列全送实体时的微弧度，内侧联合变化与三项变化之和方向相反。两种分热下
+内外侧绝对值采样范围为 0.233–0.545 和 1.443–1.667 微弧度，排序保持。
+宽度网格和接触律均未变，交互项只度量敏感性，不能证明收敛或给出误差界。

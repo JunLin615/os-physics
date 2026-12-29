@@ -25,3 +25,24 @@ class PadBudget(unittest.TestCase):
         self.assertEqual(envelope(a, b)["smaller_sampled"], "inner")
         with self.assertRaisesRegex(ValueError, "same study"):
             envelope(a, dict(b, watts=.3))
+
+    def test_mixed_differences(self):
+        from benchmarks.pad_budget import interactions
+        rows = []
+        for label, value in [("base", 7), ("a", 8), ("b", 9), ("c", 10),
+                             ("a+b", 14), ("c+a", 11), ("b+c", 12), ("a+b+c", 16)]:
+            rows.append(dict(study=label, deposited_rad=value, external_rad=-value))
+        report = interactions(rows[::-1])
+        self.assertEqual(report["a+b"]["deposited_rad"], 4.)
+        self.assertEqual(report["a+c"]["external_rad"], 0.)
+        self.assertEqual(report["a+b+c"]["external_rad"], 1.)
+        with self.assertRaisesRegex(ValueError, "one row"):
+            interactions(rows[:-1])
+
+    def test_joint_without_cuts(self):
+        inner = study("inner", n=1, count=4, joint=True)
+        self.assertEqual(inner["extra_x_m"], [])
+        self.assertEqual(len(inner["rows"]), 4)
+        self.assertEqual(set(inner["interactions"]), {"thickness+time"})
+        with self.assertRaisesRegex(ValueError, "same joint"):
+            envelope(inner, {})
