@@ -138,7 +138,11 @@ def stress_path(path_m, method, counts, field, trace):
         result["mean_stress_Pa"] = total.tolist()
         # Add within-cell variation and jumps about the overall mean
         # without subtracting two large raw moments.
-        variance = sum(length*(local+(mean-total)**2) for length, mean, local in moments)
+        within = sum(length*local for length, _, local in moments)
+        between = sum(length*(mean-total)**2 for length, mean, _ in moments)
+        result["within_variance_Pa2"] = within.tolist()
+        result["between_variance_Pa2"] = between.tolist()
+        variance = within+between
         result["std_stress_Pa"] = np.sqrt(variance).tolist()
         result["rms_stress_Pa"] = np.sqrt(variance+total**2).tolist()
     return result

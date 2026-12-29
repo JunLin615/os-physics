@@ -505,3 +505,16 @@ case. A single initial field does not establish uniqueness.
 力学单元内部按各自剖分插值节点温度，应变和局部温度近似都会变化。
 路径端点、剪应力符号及各分量均回到台架系。默认方向四层深度二即上节
 原工况。单初态不能证明唯一性。
+
+### Where path variance comes from / 路径方差分解
+
+For each component the complete path reports within_variance_Pa2,
+the length-weighted mean of segment variances, and between_variance_Pa2,
+the length-weighted variance of segment means. Their sum equals the
+square of std_stress_Pa. A smooth linear stress across n equal segments
+already gives a between fraction 1−1/n². A large fraction alone does
+not identify a discontinuity. Missing segments suppress both totals.
+
+完整路径按分量报告段内方差的长度加权平均与段均值的长度加权方差，单位
+Pa²。两者之和为路径标准差的平方。即使应力连续且线性，等分 n 段时
+段间占比也有 1−1/n²，不能据此认定应力跳变。有未解段时两项均不汇总。
