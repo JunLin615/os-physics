@@ -111,3 +111,53 @@ each ray. Retain the optical model and recompute as needed.
 aggregate，仅能核对汇总信息。同波段多条光线的逐点光学响应仍须独立复算。
 
 [Optical quadrature × thermoelastic mesh · 光热力双因素复算](spatial_budget.md)
+
+## Volume absorption · 体吸收
+
+With Physics installed, run the saved synthetic control offline or pipe a
+new result from [Photonics](https://github.com/JunLin615/os-photonics/tree/2888d5106546c0d2e40797fa5423d370e2b8a925)
+(Node 24.22.3). The example retains the sender input, output and revision.
+
+```sh
+os-physics examples/voxel.json
+python benchmarks/voxel_depth.py
+node ../photonics/os_photonics/cli.cjs < studies/voxelheat.json | python benchmarks/voxel_depth.py - --emit | os-physics - --fields projection,balance_W
+```
+
+Pass the full voxelheat calculation to kind voxel with mesh_frame bench,
+nodes_m and tetrahedra. In assembly use absorption={"calculation":...}
+and triangles=[] for steady or scaled transient loading. Both volume_only
+and projected use the original volume. Unresolved status is rejected.
+Keep identical right-handed bench origins and axes. The sender supplies
+three full cube edges in metres, cell centres, integrated W and uniform
+W/m³. No area or cosine factor is applied.
+
+For each intersection of a cube with a linear tetrahedron, enumerate
+feasible triples of boundary planes, triangulate the convex hull and
+integrate affine shape functions by sub-tetrahedron centroids. coverage is
+the fraction by volume for each source, including dark cells. Partial
+coverage leaves unmapped_W unassigned. Assembly requires every fraction
+within 1e−9 of unity. moment_error_W_m compares nodal and covered first
+moments about the bench origin. Compare covered_moment_W_m with
+source_moment_W_m separately for clipping. Use nearby origins. Slivers
+below 1e−11 cell widths may be lost. Pairwise overlap checks within each
+cube (threshold 1e−10 cell volumes) suit modest meshes, and do not verify
+the full mesh away from the source.
+
+The two 20 nm cubes give 3.87721563 pW at z = 6.873747 nm. With the
+bottom at z = −10 nm held at 300 K, insulated sides and top, k = 1 W/(m K),
+the 1D top rise is sum(P_i times distance from bottom)/(k area).
+The benchmark reports the top area mean rise and worst nodal error.
+For n=1,2,4 the mean matches 163.558 µK while peak errors are 9.95,
+3.64 and 1.19 µK. The dimensions test unit conversion. Continuum
+conduction and bulk properties at this scale are unvalidated.
+
+上例既能离线复算，也能读取指定 Photonics 提交的完整合成结果。voxel
+及装配均使用原始三维体源，保留统一右手 bench 米制坐标、完整边向量、
+格心、逐格瓦数和均匀功率密度。逐格与线性四面体求交，在交集内积分
+形函数。coverage 为各格体积覆盖率，未覆盖功率不重分配。装配要求含
+零功率格在内均完整覆盖（容差 1e−9），传入 absorption={"calculation":...}
+和空 triangles。分别核对裁剪前后及节点分配的一阶矩（W·m）。
+局部重叠检查仅限热源内，适合小网格。宜选近原点，极薄交集可能丢失。
+底面定温、其余绝热，顶面平均温升与一维解析值相合时，局部节点仍有
+微开尔文量级误差。纳米尺度仅检验单位与映射，连续介质假设未经实测。
