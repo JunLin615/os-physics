@@ -46,3 +46,29 @@ A full period cancels on every grid and cannot validate the amplitude.
 顶面中线 x=30、120 mm 采样。网格 (8n,2n,2n)，n=1、2、3，零时开始同步
 曝光 250 µs 得 −5.22、−13.76、−20.75 µrad，远端推迟 250 µs 得 +20.51、
 +30.37、+38.16 µrad。幅值尚未收敛，整周期均值为零无法核验振幅。未经实测。
+
+## Relative timing in the pad cycle / 支承热循环错时
+
+```sh
+python benchmarks/pad_timing.py --n 2 --count 32
+python benchmarks/pad_timing.py --n 3 --count 16 --offsets -30 -20 -15 -10 0
+python benchmarks/pad_timing.py --emit outer --n 1 --count 8 --offsets 0 | os-physics - --fields exposures/0
+```
+
+Keep the [pad pulse and probes](pad_planes.md), subtract each probe's own
+preload z and use 31–41 s for near. Shift both far endpoints by offset_s.
+At n=2 with 16 steps per leg the absolute outer minus absolute inner
+angle changes from +2.200 µrad at zero offset to −0.685 µrad at −20 s.
+For a sign change between adjacent requested offsets, crossing_s reports
+one bracketed root on the interpolated traces. Between −20 and −15 s
+it is −16.88, −15.68 and −15.20 s for n=1,2,3. Doubling only time
+resolution at n=2 gives −15.76 s. No guarantee of finding all roots.
+These deliberately staggered synthetic windows sample different heating
+states. The crossing is neither a measured clock error nor a timing limit.
+
+沿用热循环和两探针，各扣自身预紧后的 z 坐标。近端固定 31–41 s，远端开闭
+同时平移 offset_s。n=2 每程 16 步，外减内绝对角从同步的 +2.200 µrad 变为
+提前 20 s 时的 −0.685 µrad。相邻输入偏移间变号时，在插值时程上求一个根。
+−20 至 −15 s 间，n=1、2、3 得 −16.88、−15.68、−15.20 s，n=2 仅加倍时间
+分辨率得 −15.76 s。可能漏根。此处故意错开观测不同热状态，未测时钟偏差，
+也不能从交点推出允许误差。
