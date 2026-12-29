@@ -80,3 +80,42 @@ class TankScale(unittest.TestCase):
             run.pop("heater_W")
         with self.assertRaisesRegex(ValueError,"heated holdout"):
             solve(**data)
+
+    def test_common_anchor_errors_against_explicit_refits(self):
+        data = case()
+        data["anchor_scenarios"] = [[.5,.99,.96],[.5,1.01,1.]]
+        study = solve(**data)
+        result = study["anchors"]
+        # Refit in physical units with each actual mass and power. Scale
+        # the heat-scale search box to keep the same normalized domain.
+        rows,covs,gains,variances = [],[],[],[]
+        for _,mass,power in data["anchor_scenarios"]:
+            sample = case()
+            sample["inventory_kg"] *= mass
+            sample["bounds"]["heat_scale_fk"] = np.array(sample["bounds"]["heat_scale_fk"])*power
+            for run in sample["training"]+[sample["holdout"]]:
+                run["heater_W"] = np.array(run["heater_W"])*power
+            fit = solve(**sample)
+            heat = fit["holdout"]["heat"]
+            rows.append([fit["flow_scale_f"],fit["cp_scale_k"],sum(heat["exported_J"]),
+                         sum(heat["bath_loss_J"]),sum(heat["heater_J"])])
+            covs.append(heat["export_loss_covariance_J2"])
+            gains.append(fit["flow_scale_f"]*np.array(fit["relative_gain"]))
+            variances.append(np.square(fit["gain_std"]))
+            np.testing.assert_allclose(fit["holdout"]["fluid_K"],study["holdout"]["fluid_K"],
+                                       atol=1e-8,rtol=0)
+        np.testing.assert_allclose(result["values"],rows)
+        np.testing.assert_allclose(result["between_covariance"],np.cov(np.transpose(rows),ddof=0))
+        np.testing.assert_allclose(np.array(result["within_covariance"])[2:4,2:4],np.mean(covs,axis=0))
+        np.testing.assert_allclose(np.square(result["gain_std"]),np.mean(variances,axis=0)+np.var(gains,axis=0))
+        cov = np.array(result["covariance"])
+        direction = np.array([0,0,-1,-1,1])
+        self.assertAlmostEqual(np.sqrt(direction@cov@direction),.167927,places=5)
+        self.assertGreater(cov[2,4],0)
+
+    def test_bad_anchors(self):
+        for anchors in ([[.4,1.,1.]],[[1.,0.,1.]],[[1.,1.,-1.]],[[1.,1.]],[[1.,1.,np.inf]]):
+            with self.assertRaisesRegex(ValueError,"probability"):
+                solve(**case(),anchor_scenarios=anchors)
+        with self.assertRaisesRegex(ValueError,"both"):
+            solve(**case(heated=False),anchor_scenarios=[[1.,1.,1.]])

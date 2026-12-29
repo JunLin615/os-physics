@@ -1196,3 +1196,36 @@ f = 1.02、d = 1.04、k = 1.03。第三浴输入 56 J，液体净输运 39.410 J
 条件标准差分别为 0.311、0.281 J。倍率标准差含漂移和尺度相关性。单一几何
 中心初值不能证明唯一；常量 s 与 f 混淆，保留未解。未覆盖任意漂移、
 加热效率、称重误差和比热形状误差。
+
+#### Correlated mass and power errors / 称重与入液功率联合误差
+
+```sh
+python -m benchmarks.tank_scale --anchors | python -m os_physics.tank_scale
+```
+
+With both anchors, supply optional `anchor_scenarios` rows of positive
+[probability, actual/nominal liquid mass, actual/nominal deposited power].
+Probabilities must sum to one. Each pair (u,v) applies across all times
+and runs independently of sensor errors. The same temperatures follow
+when f scales by u, k by v/u, and wall capacity, conductances and all
+heat terms by v. This exact symmetry leaves probabilities unchanged.
+All original fields remain nominal. Bounds apply to the nominal fit,
+so the equivalent physical fk bounds scale by v. In `anchors`, read
+`values` in input order and columns in `order`. Covariance entries use
+products of column units. Add within-scenario linearized fit covariance
+to between-scenario covariance. The example uses equal weights on
+(0.99, 0.96) and (1.01, 1). Export becomes 38.622 ± 0.845 J (one standard
+deviation). Heater minus export minus bath loss has standard deviation
+0.168 J including their correlations. Individual anchor refits check the
+transformation with the same solver. Unknown power timing or heat
+diverted into the wall needs a different model.
+
+双锚点时可给 `anchor_scenarios`，每行依次为概率、实际液量与标称值之比 u、
+实际入液功率与标称值之比 v，均取正，概率和为一。跨试验全程共用，与测温
+误差独立。f 乘 u，k 乘 v/u，壁热容、热导及各项热量乘 v 后温度不变，概率
+无需更新。原字段仍为标称结果。界限按标称拟合，等效实际 fk 界限乘 v。
+`anchors.values` 行对应输入，列按 `order`，协方差用对应单位乘积，包含
+情形内线性化拟合误差和情形间差异。合成例等权取 (0.99, 0.96)、(1.01, 1)，
+净输运为 38.622 ± 0.845 J（一倍标准差）。考虑相关性，入液电热减去净输运
+和漏热的标准差为 0.168 J。逐情形重拟合仅为同求解器核对。未覆盖功率时序
+误差或加热器直接向壁分流。

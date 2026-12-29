@@ -50,5 +50,11 @@ if __name__=="__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--unheated",action="store_true")
     parser.add_argument("--unweighed",action="store_true")
+    parser.add_argument("--anchors",action="store_true",help="hypothetical joint mass and power factors")
     args = parser.parse_args()
-    print(json.dumps(case(not args.unheated,not args.unweighed)))
+    data = case(not args.unheated,not args.unweighed)
+    if args.anchors:
+        if args.unheated or args.unweighed:
+            parser.error("--anchors requires both heat and weighing")
+        data["anchor_scenarios"] = [[.5,.99,.96],[.5,1.01,1.]]
+    print(json.dumps(data))
