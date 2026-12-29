@@ -992,3 +992,39 @@ fluid_study 各样本的 wall_shift_K 同时加到训练和验证壁温记录上
 25% 未解。删除失败例会把正、负表形权重改为二比一。另设 1 J/K 下限
 才全部成功，留出与全窗模型热量分别 −5.860 ± 0.902、−4.338 ± 2.992 J
 （一个标准差）。概率为假设，条件误差为局部近似，无实测。
+
+### Does wall heat loss change the decision? / 壁面漏热会改变判断吗？
+
+```sh
+python -m benchmarks.tank_bath --leak .01 | os-physics --analysis calorimetry - --fields mass_balance/tank/attempts/0/ledger/total
+python -m benchmarks.tank_bath --leak .01 --omit | os-physics --analysis calorimetry - --fields mass_balance/tank/attempts/0/ledger/total
+python -m benchmarks.tank_bath --omit | os-physics --analysis calorimetry - --fields mass_balance/tank/attempts/0/diagnostic
+```
+
+Optional mass_balance.tank.wall.bath specifies source, constant
+temperature_K and nonnegative conductance_W_K. Keep the bath within
+the table so the passive system stays in range. Omission means insulated.
+The wall receives heat from the liquid and loses G(Twall − Tbath)
+to the bath. Positive bath_loss_J leaves the vessel. Export plus bath
+loss plus both storage changes should vanish each interval. The loss
+and its derivatives enter the energy balance and export covariance.
+This assumes known bath properties and excludes their uncertainty.
+
+At 300 K and 0.01 W/K, independent synthetic temperature integration
+gives 1.608 J bath loss in 16 s. The fitted export is −5.269 ± 1.292 J
+(one joint standard deviation). Assuming insulation on the same data
+yields −4.613 ± 2.962 J. At two standard deviations this changes the
+decision from negative to unresolved. At 0.04 W/K omission instead
+drives capacity to its upper bound, with training chi-square 172.94.
+These outcomes depend on the chosen excitation and bounds.
+
+可选 mass_balance.tank.wall.bath 给来源 source、表内恒温 temperature_K
+及非负热导 conductance_W_K。表内限制使被动系统温度保持在范围内，默认绝热。
+壁体从液体吸热，按热导乘壁温减浴温的温差向外散热。bath_loss_J 正值表示
+流出。逐段净输运、漏热与两项储能变化之和应为零。联合传播包含漏热对拟合
+参数和流量的导数，未计入热浴边界本身的不确定度。
+
+300 K、0.01 W/K 时独立合成温度积分给出 16 秒漏热 1.608 J，拟合净输运
+−5.269 ± 1.292 J（联合标准差）。相同记录按绝热拟合得到 −4.613 ± 2.962 J。
+两倍标准差下从负变为未定。0.04 W/K 时漏掉热浴使壁热容触及上限，训练卡方
+172.94。结论依赖激励和给定边界，未实测。
