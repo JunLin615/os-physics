@@ -18,7 +18,7 @@ def _layers(model, n, count, length, width, depth, k, films):
 
 
 def startup(model, length, width, depth, k, spec, films, *, times_s, initial_K,
-            hot_J_K, cold_J_K, wall_J_K, source, integrator="sparse_exponential", wall_layers=1):
+            hot_J_K, cold_J_K, wall_J_K, source, integrator="sparse_exponential", wall_layers=1, inertia=None):
     n = len(model["power_W"])//3
     totals = np.array([hot_J_K, cold_J_K, wall_J_K], float)
     if totals.shape != (3,) or not np.isfinite(totals).all() or min(totals) <= 0:
@@ -45,12 +45,17 @@ def startup(model, length, width, depth, k, spec, films, *, times_s, initial_K,
         rows.append(dict(hot_to_wall_J=supplied, wall_to_cold_J=released,
                          wall_change_J=stored, imbalance_J=supplied-released-stored))
     out["wall_intervals"] = rows
+    if inertia is not None and spec is None:
+        raise ValueError("strip inertia requires wall_strip")
     if spec is not None:
         readings = []
+        equilibrium = []
         for time, temperatures in zip(times_s,thermal["history_K"]):
             powers = [g*(temperatures[i]-temperatures[j]) for i,j,g in model["links"][:2*n]]
             data = strip(temperatures[2*n:], powers, length, width, depth, k, **spec)
             frame = data["solution"]
+            if inertia is not None:
+                equilibrium.append(frame["displacement_m_rad"])
             stress = np.asarray([section["normal_Pa"] for section in data["corrected_sections"]])
             readings.append(dict(time_s=time, tip_m_rad=frame["displacement_m_rad"][-1],
                                  tip_spring_N_Nm=frame["spring_N_Nm"][-1],
@@ -59,4 +64,7 @@ def startup(model, length, width, depth, k, spec, films, *, times_s, initial_K,
         out.update(strip_history=readings,
                    peak_abs_rotation_index=max(range(len(readings)),
                                                key=lambda i: abs(readings[i]["tip_m_rad"][2])))
+        if inertia is not None:
+            from ._strip_inertia import motion
+            out["inertia"] = motion(times_s, data["model"], equilibrium, **inertia)
     return out
