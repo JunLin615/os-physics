@@ -268,3 +268,16 @@ may select a branch. No tangent is supplied for moving cuts.
 面内网格倾角依次为 20.21384、20.41190、20.40227 nrad。中档未切分十二阶为
 20.44198 nrad。积分阶数一致无法界定空间误差。切点受舍入影响，初始未切分解
 可能影响分支，暂不提供移动切分的切线。
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.fixture_threshold --limit-nrad 20`
+to bracket a **signed** tilt crossing over 300.098–300.102 K. At four layers,
+the three curved-rule grids give 300.10036138, 300.10069645 and 300.10068005 K.
+The middle grid without cutting gives 300.10074844 K. Both cut starts agree.
+The code reports unresolved when the end values do not bracket a crossing,
+a nonlinear solve fails or the final tilt misses by over 0.00001 nrad.
+It cannot rule out multiple or tangential crossings.
+
+以顶温 300.098–300.102 K 复求假设的有符号 20 nrad 交点。四层三档曲线切分
+得 300.10036138、300.10069645、300.10068005 K，中档不切分为 300.10074844 K。
+两种切分初值相符。端点未包围、求解失败或末次倾角差超过 0.00001 nrad 均报未解。
+不能排除多交点或相切，不能据此选型。
