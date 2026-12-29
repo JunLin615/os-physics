@@ -135,3 +135,55 @@ or reachability under a time-resolved heating schedule.
 
 本次采样仅八节点模型超浴。各网格增加 10 µs 后绝对步长不同，不能据此
 证明空间收敛、稳定性、根已找全或在细时间加热下可达。
+
+### Same absolute step and repeated switches / 相同步长与反复换浴
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.shoe_absolute --step-s 5 --divisions 1 2 3
+python -m benchmarks.shoe_absolute --step-s 5 --divisions 1 2 --cycles 3 --hold-s .025
+```
+
+With f = 0.5, start 1 ms above each local turn. Double the excess
+until reaching the requested absolute duration, shortening the last
+increment as necessary. The solves all start physically at 300 K.
+Only the numerical seed carries over. Check both sides by substitution
+at every increment. The detached 300 K solution persists analytically
+since both pressure and temperature gradients vanish. Find it alongside
+the warm branches in `target`. Durations at or below the local minimum
+leave the two warm paths unresolved. This search cannot rule out other
+roots, branch jumps or inaccessible states.
+
+一致热容占比 0.5，从各自折返以上 1 毫秒出发，每次将超出时长翻倍，
+最后一步按指定绝对时长截断。每次物理初温仍为 300 K，只传递数值初猜。
+两支每步均另组热账代入。脱开时压力和温度梯度均为零，故 300 K 恒为解。
+在 `target` 中并列查看三支。时长不超过局部最小时两条暖支保留未决。
+不能排除其他根、跳支或不可达状态。
+
+| Nodes 节点 | Corner K 角温 lower / upper | Contact mm² 接触面积 lower / upper | Peak above 320 K 超浴 K lower / upper |
+|---:|---:|---:|---:|
+| 8 | 308.3652 / 318.5734 | 47.014 / 100 | 0 / 0.36057 |
+| 27 | 312.2645 / 317.9782 | 76.680 / 100 | 0 / 0 |
+| 64 | 315.3304 / 317.7327 | 94.766 / 100 | 0 / 0 |
+
+The second command restarts each accepted field once, with three 290/320 K
+pairs and one last 290 K hold. Each hold lasts 25 ms. The eight-node
+upper branch crosses down through 320 K at 0.9541 ms in the first hold.
+No further crossing was detected at the sampling resolution above.
+The table compares the final nodal temperatures against DOP853 by
+maximum absolute difference, on the same mesh with shared mechanics.
+Inward heat is integrated over the seven holds only. Interrupted paths
+keep completed holds. No mesh convergence or measurement is implied.
+
+第二条命令从各个已接受解重启一次，连续三对 290/320 K 后再接一段
+290 K，每段 25 毫秒。八节点高温支最高温首次在冷浴 0.9541 毫秒处
+降过 320 K，上述采样精度下未见后续穿越。下表为末时刻节点温度与
+共用同网格力学的 DOP853 对照的最大绝对差。入热仅累计七段换浴。
+中断时保留已完成段。未证空间收敛，非实测。
+
+| Nodes 节点 | Path 路径 | DOP853 heat J 入热 | Error K 误差 1 / 4 substeps per hold 每段子步数 |
+|---:|---|---:|---:|
+| 8 | lower | −0.45455 | 0.222 / 0.059 |
+| 8 | upper | −5.20748 | 1.431 / 0.401 |
+| 27 | lower | −0.93456 | 1.102 / 0.306 |
+| 27 | upper | −2.51056 | 1.522 / 0.436 |
