@@ -179,3 +179,76 @@ Neither establishes detector calibration or continuum convergence.
 全坐标结果 1.63×10⁻⁸ nrad，而 128 至 256 步绝对变化为 4.09×10⁻¹¹ nrad。
 两种投影均另加两个静态方向。探测器灵敏度分布是假设，未实测标定，
 也未证实连续体收敛。
+
+## Can sensitivity hide placement error? / 灵敏度能掩盖安装偏移吗？
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.registration_response
+python -m benchmarks.registration_response --steps 256
+python -m benchmarks.registration_response --n 3
+python -m unittest discover -s tests -p 'test_registration*.py'
+```
+
+With scikit-fem installed, repeat the full 8192 Hz mass-damped pulse
+with a uniform near sensor and a bilinear far sensor. Keep the 75 mm
+readout scale. The far 26 mm square moves from (105, 15) to (99, 16) mm.
+Add a common `--shift-mm 0.3 -0.4` to both centers for synthetic data.
+Try `--corners 0.1 0.3 0.4 0.2` for lower left, lower right, upper left,
+upper right in the original xy plane. Only relative gains matter.
+
+安装 scikit-fem 后复算 8192 Hz 质量阻尼全坐标脉冲，近端均匀，远端双线性，
+读数标尺固定 75 mm。远端边长 26 mm 的方形测区中心从 (105, 15) 移至
+(99, 16) mm，合成数据另给两位置同时加 (0.3, −0.4) mm 偏移。
+四角相对灵敏度按原 xy 面左下、右下、左上、右上排列。
+
+```python
+from os_physics.area_response import area_response
+xy, weights = area_response([.092, .118, .002, .028], [0., .1, .12],
+                            [0., .015, .03], [.1, .3, .4, .2])
+print(weights @ xy)  # sensitivity centroid in m / 灵敏度形心，米
+```
+
+Supply xmin, xmax, ymin, ymax and both grids in metres. Multiply the
+field by the sensitivity on each clipped rectangle. This raises the
+biquadratic degree to at most three per axis so the two-point rule
+remains exact. Tests integrate squared ramps against a corner response
+analytically. The benchmark uses `area_basis` to evaluate all four unit
+corner responses on one trajectory. Fit their nonnegative mixture with
+unit sum by solving least squares on every simplex face. Compare assuming
+nominal centers against using the true centers. Inspect singular values
+of the three training contrasts against the first corner.
+
+范围依次为 x 下上界、y 下上界，两轴网格与范围均以米计。逐格裁剪后，
+双二次场乘灵敏度每轴最高三次，两点高斯积分仍精确。测试以分段平方
+斜坡的解析矩核对单角响应。基准在同一历程计算四个单角响应，枚举
+单纯形各面，用最小二乘拟合非负、和为一的权重。分别采用标称和真实
+中心，输出训练时其余三角相对第一角的响应差矩阵奇异值。
+
+Fit only the first layout at 14 and 34 µs (12 µs width). Freeze weights
+before testing the second layout and later gates at 53 and 75 µs (8 µs
+width). Far gates lag by 2 µs throughout. Read signed errors by layout,
+time block, gate, drive. Each cell below gives the maximum absolute error
+in nrad over two gates and two drives for nominal centers.
+
+仅用第一位置 14、34 µs 两窗（宽 12 µs）拟合，冻结权重后检验第二位置
+及 53、75 µs 两窗（宽 8 µs），远端始终滞后 2 µs。有符号误差依次按位置、
+时段、窗、激励排列。下表使用标称中心，取两窗两激励最大绝对误差，单位 nrad。
+
+| Grid / 网格 | Steps / 每周期步数 | Train / 训练 | Later / 换窗 | Moved / 换位 | Both / 同换 |
+|---|---:|---:|---:|---:|---:|
+| 8×2×2 | 128 | 8.49e−9 | 0.05961 | 4.62e−5 | 0.05811 |
+| 8×2×2 | 256 | 8.58e−9 | 0.05953 | 4.61e−5 | 0.05804 |
+| 12×3×3 | 128 | 1.08e−15 | 0.00649 | 3.55e−6 | 0.00582 |
+
+The coarse fit sets the last corner to zero. The finer fit gives
+(0.2185, 0.1964, 0.2352, 0.3499) despite near-zero training error.
+Correct centers recover the supplied weights by construction, a replay
+check. Held-out samples share dynamics and discretization with training.
+The magnitude varies strongly with mesh. Continuum convergence, noise
+robustness and physical sensitivity remain unverified.
+
+粗网格拟合把末角置零，较细网格训练误差近零却得到 (0.2185, 0.1964,
+0.2352, 0.3499)。使用真实中心恢复输入权重属于同实现回放。留出样本
+与训练共享动力学及离散，误差量级随网格明显变化。连续体收敛、抗噪性
+与实物灵敏度仍未验证。
