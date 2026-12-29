@@ -1203,3 +1203,30 @@ runs out. Changes may underestimate error even on fully halved grids.
 指定事件时差门槛还要求至少一对事件。共同步末比较全节点最大温差、总压紧力差、
 累计热量差和监测点压强差。示例一变两步时温度和时差均超门槛，两变四步通过。
 耗尽预算检查 unmet 和尝试记录。两档变化仍可能低估误差，不能排除同支假一致。
+
+### End-of-run clearance / 末态临界间隙
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_gap`.
+For each gap recompute the whole synthetic cooling history, then
+solve for zero signed pressure at (20,5,0) mm at one second. The
+initial gap is spatially uniform. Retain trial pressures and loads,
+including unbracketed cases. On the 2×2×1 mesh the independently
+assembled DOP853 reference gives 5.088940 µm. One and two implicit
+steps give 5.129296 and 5.112278 µm. At 5.12 µm a single step
+therefore predicts contact at this node while two predict release.
+The shoe as a whole still carries over 600 N at these roots. No
+uniqueness, tangency or continuum guarantee follows from a sign bracket.
+
+在 5 至 5.5 微米内改变均匀初始间隙，每次重算全程。求一秒末 (20,5,0) 毫米处
+有符号压强的零点，保留试算值及未包围情形。2×2×1 网格独立组装积分为
+5.088940 微米，隐式一步和两步为 5.129296 和 5.112278 微米，跨过 5.12 微米。
+节点恰好开离时总压紧力仍超过 600 牛。变号区间不能排除多根或相切，也不能
+确定连续体答案。
+
+Doubling x, y or z separately moves the independent threshold by
++71.23, +215.91 or +17.54 nm. In this comparison even the sign of
+contact at 5.12 µm is mesh dependent. Do not add these shifts to
+estimate a joint-grid limit.
+
+独立参照中，仅将 x、y、z 中一向加倍分别推移 +71.23、+215.91、+17.54 纳米。
+5.12 微米时接触判断也依赖网格，不可将三项相加当作联合极限。
