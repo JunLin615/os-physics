@@ -2,7 +2,7 @@
 from copy import deepcopy
 import json
 import math
-from . import solve
+
 
 
 def _key(obj, part):
@@ -21,10 +21,16 @@ def read(obj, path):
     return obj
 
 
-def compare(base, variants, metrics):
+def compare(base, variants, metrics, *, analysis=None):
     """Compare scalar outputs against the unmodified reference."""
     if not variants or not metrics or "reference" in variants:
         raise ValueError("specify variants and metrics, reference is reserved")
+    from .project import run
+    if analysis == "variants":
+        raise ValueError("nested variant studies are unsupported")
+    aliases = metrics if isinstance(metrics,dict) else {path:path for path in metrics}
+    if any(not isinstance(path,str) or not path for path in aliases.values()):
+        raise ValueError("metrics require nonempty output paths")
     rows = []
     for name, edits in [("reference", {}), *variants.items()]:
         case = deepcopy(base)
@@ -33,8 +39,8 @@ def compare(base, variants, metrics):
                 head, sep, tail = path.rpartition("/")
                 parent = read(case, head) if sep else case
                 parent[_key(parent, tail)] = deepcopy(value)
-            result = solve(case)
-            values = {path: read(result, path) for path in metrics}
+            result = run(case,analysis)
+            values = {name:read(result,path) for name,path in aliases.items()}
             for key, v in values.items():
                 if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float))
                                       or not math.isfinite(v)):
@@ -44,9 +50,13 @@ def compare(base, variants, metrics):
             delta = {k: None if v is None or ref[k] is None else v-ref[k]
                      for k,v in values.items()}
             rows.append(dict(name=name, changes=edits, values=values, delta=delta))
-        except (KeyError, IndexError, ValueError, TypeError, ArithmeticError) as exc:
+        except (KeyError, IndexError, ValueError, TypeError, ArithmeticError, RuntimeError, AttributeError) as exc:
             raise ValueError(f"variant {name}: {exc}") from exc
-    return dict(kind=base["kind"], metadata=base.get("metadata", {}), rows=rows)
+    output = dict(kind=base["kind"] if analysis is None else analysis,
+                  metadata=base.get("metadata", {}), rows=rows)
+    if isinstance(metrics,dict):
+        output["metrics"] = metrics
+    return output
 
 
 def main():
@@ -56,9 +66,10 @@ def main():
     parser.add_argument("base", type=Path)
     parser.add_argument("study", type=Path)
     args = parser.parse_args()
+    from .project import loads
     try:
-        base = json.loads(args.base.read_text(encoding="utf8"))
-        study = json.loads(args.study.read_text(encoding="utf8"))
+        base = loads(args.base.read_text(encoding="utf8"))
+        study = loads(args.study.read_text(encoding="utf8"))
         print(json.dumps(compare(base, **study), allow_nan=False))
     except (ValueError, TypeError, OSError, AttributeError) as exc:
         parser.error(str(exc))

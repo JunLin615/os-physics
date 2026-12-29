@@ -21,6 +21,7 @@ def fixtures(generate):
     sweep = study("base_sweep")
     sweep.pop("counts")
     models.update(
+        variants=(study("stop_variants"), "rows/1/delta/load_N", "N"),
         sparse_sweep=(dict(sweep, observe=[1]), "direct/relative_real_m/0/0/2", "m"),
         sparse_history=(dict(study("base_pulse"), observe=[1]), "strain_J/1", "J"),
         electrothermal=(generate("heater_feedback"), "iterations/0/power_W", "W"),
