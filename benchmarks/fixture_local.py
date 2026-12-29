@@ -107,9 +107,12 @@ def stress_path(path_m, method, counts, field, trace):
     cuts = np.unique(cuts)
     # Q2 temperature along an oblique segment has degree <= 6.
     # Stress includes its product with the affine modulus (degree <= 12).
-    x, w = np.polynomial.legendre.leggauss(7)
+    # The squared Q2 stress has degree <= 24. For P1/P2 the
+    # corresponding degree is <= 4, including the temperature law.
+    x, w = np.polynomial.legendre.leggauss(13 if method == "Q2" else 3)
     result = dict(endpoints_m=[a.tolist(), b.tolist()], segments=[])
     total = np.zeros((3, 3))
+    moments = []
     motion = dict(trace, displacement_m=np.asarray(trace["displacement_m"]))
     if method == "P1":
         motion["edge_map"] = _edges(trace)
@@ -123,10 +126,19 @@ def stress_path(path_m, method, counts, field, trace):
             row["unresolved"] = str(exc)
             continue
         mean = np.einsum("i,ijk->jk", w/2, stress)
+        centered = np.asarray(stress)-mean
+        variance = np.einsum("i,ijk->jk", w/2, centered**2)
+        moments.append((end-start, mean, variance))
         row["mean_stress_Pa"] = mean.tolist()
+        row["std_stress_Pa"] = np.sqrt(variance).tolist()
         total += (end-start)*mean
     if any("unresolved" in row for row in result["segments"]):
         result["unresolved"] = "incomplete segment coverage"
     else:
         result["mean_stress_Pa"] = total.tolist()
+        # Add within-cell variation and jumps about the overall mean
+        # without subtracting two large raw moments.
+        variance = sum(length*(local+(mean-total)**2) for length, mean, local in moments)
+        result["std_stress_Pa"] = np.sqrt(variance).tolist()
+        result["rms_stress_Pa"] = np.sqrt(variance+total**2).tolist()
     return result
