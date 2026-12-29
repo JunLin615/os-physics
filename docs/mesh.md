@@ -143,3 +143,37 @@ triangles when footprint details matter.
 定位。载荷、约束和材料轴仍须自行按目标系给出。各面组输出面积、面积形心及外法向
 面积积分。后者乘负均布压力即合力。所选名称须核对面积和形心，可另核对有向面积。
 容差用 m 和 m²，向量按欧氏距离判断。相同积分量仍可能对应不同轮廓，必要时逐面核对。
+
+### Assemble separately meshed contact pairs · 独立网格双体接触
+
+```sh
+python benchmarks/import_pads.py | os-physics --analysis import_contact - --fields result/history/0/resultants,result/history/0/balance_W
+```
+
+Use `os_physics.project.run(request, "import_contact")`. Each named body
+supplies mesh (read keywords including inline text, excluding the shared
+frame), fixed_axes by surface and optional fixed_K by surface. Index materials
+by physical volume name across all bodies. Material properties and constraints
+are in the target frame. For pairs, label a and b by [body, surface] and
+supply the [nonmatching contact law](surface_contact.md). Optional steady
+thermal needs reference_K and conductivity_W_mK by material. This initial
+equilibrium uses the given preloads without extra nodal loads or heating.
+Each body needs independent restraints and a valid heat path if coupled.
+The returned case replays through solve and accepts further steps. In
+case.metadata.bodies add node_offset or cell_offset to that body's local
+zero-based indices. Coincident nodes from different bodies remain distinct.
+
+The synthetic two-pad fixture uses the same local mesh twice. Rotating one
+body by π about z and translating it crosses the two interface diagonals.
+Four clipped triangles transmit 10 N and 1 W. Changing the translation
+requires checking the intersection again. Do not assume global clearance
+or accurate local peak stress from the interface balance.
+
+各实体在 mesh 内给出 read 所需参数及内嵌网格文本，公共 frame 在顶层给定。
+fixed_axes 与可选 fixed_K 按面组名，材料按体组名，全用目标系。pairs 的 a、b
+各为 [实体名, 面组名]，配合非匹配接触定律。可选稳态 thermal 给参考温度与按
+材料名的导热率。首步仅预载，每个零件均需独立约束，热耦合时须有散热路径。
+输出 case 可用 solve 复算并增补后续步。各体局部索引加 metadata.bodies 下的
+node_offset、cell_offset 得全局索引，重合节点不合并。合成例将第二件绕 z 转
+半周再平移，界面对角线交叉，四个裁剪三角形传递 10 N、1 W。移动后需重新核对
+交集，界面平衡不能证明全局无穿透或局部应力精度。
