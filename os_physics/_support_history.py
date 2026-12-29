@@ -5,12 +5,21 @@ from . import _sparse
 from .frame import _array
 
 
-def integrate(K, M, b, bed, free, fixed, ids, *, times_s, support_m_s2,
+def integrate(K, M, b, bed, free, fixed, ids, *, times_s, support_m_s2=None, acceleration_logs=None,
               initial_m=None, initial_m_s=None, anchor_m=None, anchor_m_s=None):
     t = np.asarray(times_s, float)
     if (t.ndim != 1 or len(t) < 2 or t[0] != 0 or not np.isfinite(t).all()
             or np.any(np.diff(t) <= 0)):
         raise ValueError("times_s must start at zero and increase strictly")
+    extra = {}
+    if acceleration_logs is not None:
+        from .sensor_log import acceleration_drive
+        if support_m_s2 is not None:
+            raise ValueError("choose acceleration_logs or support_m_s2")
+        info = acceleration_drive(t, acceleration_logs, len(fixed))
+        t = np.asarray(info.pop("times_s"))
+        support_m_s2 = info.pop("support_m_s2")
+        extra["acquisition"] = info
     drive = _array(support_m_s2, (len(t), len(fixed)), "support_m_s2")
     rigid = bed.diagonal()[fixed] == 0
     locked = fixed[rigid]
@@ -86,7 +95,7 @@ def integrate(K, M, b, bed, free, fixed, ids, *, times_s, support_m_s2,
         out["dissipated_J"].append(float(heat))
         out["imbalance_J"].append(float(initial_energy+work-heat-kinetic-strain-spring))
         out["max_residual_N"].append(float(np.max(abs(force[free]))))
-    return dict(times_s=t.tolist(), integrator="newmark_average_acceleration", **out)
+    return dict(times_s=t.tolist(), integrator="newmark_average_acceleration", **extra, **out)
 
 
 def expose(history, structure, ids, probes, exposure):
