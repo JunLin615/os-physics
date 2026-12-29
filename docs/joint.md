@@ -125,3 +125,35 @@ on the stated spatial approximation.
 一片单边支承。避免重复设置普通热浴，流出热量已计入总散热。合成单格等温端
 容量 1 J/K，20 s 步长下独立二次方程得压力 30.204、70.178、0 N，首步向
 热浴传递 1.809 J。仅核对指定离散模型的瞬态耦合。
+
+### Time steps that change the branch / 时间步引起的分支变化
+
+```sh
+python benchmarks/hot_transient.py
+python benchmarks/hot_transient.py --emit 1 --scan | os-physics -
+python benchmarks/hot_transient.py --emit 8 --scan | os-physics - --fields fields/intervals/7/stop_feedback/compression_N
+```
+
+The middle command intentionally exits 2. Optional `interior_N` in
+`stop_feedback` checks for sampled roots and sign changes at each time
+step. Multiple candidates stop the calculation and report the affected
+interval. Without extra probes the endpoints can silently pick a branch.
+Even a scan cannot exclude missed roots. Refine time and force grids.
+
+For the one-cell thermal approximation with a 330 K bath, end rise y
+obeys y′=0.05(10−y)+0.001 F(30−y) and F=max(0,0.12e−6(10+y)−2.6e−6)/
+(1/5e8+0.36/3.5e8). On the compressed branch, factor this quadratic
+to integrate the ratio of distances to its two roots. At opening,
+continue with exponential cooling. The unstable rise 11.79077 K
+separates attraction to 10 K and 28.61399 K **in this lumped model**.
+Starting at 12 K, the continuous reference at 10 s is 610.272 N.
+One step admits three solutions including zero. Eight and sixteen
+steps give 639.416 and 627.628 N. These are time errors on a fixed
+spatial discretization.
+
+中间命令预期退出码 2。瞬态反馈可在力区间内指定额外试算点，逐步检查采样
+零点和变号；发现多个候选则中止并报告区间。端点可能选错分支，增加试算点
+仍需加密时间步。单格近似下闭合段为二次微分方程，开离后指数降温。不稳定
+温升 11.79077 K 分隔两个吸引域，仅针对该集中参数模型。初温升 12 K，
+10 s 时连续参照 610.272 N。单步有三解含零载，8 步、16 步分别得
+639.416、627.628 N。未校验空间误差。
