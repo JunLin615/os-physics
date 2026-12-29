@@ -708,7 +708,7 @@ parallel normals is required. Set absolute `support_m` along the axis
 from zero, with straight strokes between steps. Rotations and uncovered
 samples are rejected. Assume constant pressure by default, full transverse coverage
 and identical properties along the strip. Only the rigid strip may have
-large travel. There is no deformable partner remeshing or rail temperature
+large travel. There is no deformable partner remeshing. See below for the optional rail temperature
 solve.
 
 For each fixed material sample, subtract platen travel from its initial
@@ -732,7 +732,7 @@ the patch for spatial resolution.
 锚点跟随固定采样点，换段保留全局历史。反力按末位置分配到导轨节点，沿实际
 滑移区间逐段积分线性形函数，排除弹性加载与反向卸载。导轨耗散为分热前同一笔
 功的另一种分布，不可重复相加。开启分热时 external_W 才是逐节点流向导轨的
-平均功率。保留离散样点总功和轴向一阶矩，需加密接触面。未求导轨温度或双变形体重配对。
+平均功率。保留离散样点总功和轴向一阶矩，需加密接触面。未求双变形体重配对。导轨温度选项见下文。
 
 Synthetic example / 合成对照：10 N × 0.3 = 3 N, elastic travel / 弹性行程
 3 µm. Travel / 行程 0 → 12 → 11.996 → 0 mm. Every sample crosses a knot
@@ -765,3 +765,43 @@ coordinate. Final unloading at fixed axial position dissipates another
 高斯积分。按上列三步替换示例位移，9 mm 行程切向输入功 20.25 mJ，切向
 储能下降 3.375 µJ，热源质心相对起点移动行程的 4/9。原位卸压释放剩余
 1.125 µJ，其中 75% 给导轨。法向弹簧功另计。
+
+### Sliding heat sources / 滑移热源
+
+```sh
+python benchmarks/rail_temperature.py --emit | os-physics - --fields history/2/rail
+python benchmarks/rail_temperature.py
+```
+
+Add `rail.thermal` with uniform `initial_K`, `area_m2`, volumetric
+`capacity_J_m3K`, `conductivity_W_mK` and positive integer `modes`.
+Requires transient friction partition. The first and last rail nodes bound
+an insulated rod. Read end-of-step cross-section averages `temperature_K`
+at material nodes, spatial mean `mean_K` and cumulative `stored_J` above
+initial. Only the external friction share heats the rod. The contact bath
+remains separate. No thermal feedback, transverse gradients or flash
+temperature prediction.
+
+Each moving sample projects onto cos(nπx/L) from the left end.
+The constant term stores deposited joules divided by total heat capacity.
+For n=1 through modes, integrate twice this increment against the cosine
+and diffusion decay exp(−α(nπ/L)² × lag), weighted by normalized pressure
+over sliding time only. Linear travel and pressure give exponential
+moments of orders zero and one. Node spacing controls observation only.
+Truncation can ring and undershoot near point sources. Check mode count.
+
+在 rail.thermal 内提供上述均匀初温、截面积、体积热容、导热率与正整数
+非零余弦项数，需启用瞬态摩擦分热。首末节点界定绝热杆，返回步末材料节点
+截面平均温度、全杆均温和相对初始储热。仅计导轨分得的摩擦热，原热浴独立，
+无反馈、横向温差或摩擦闪温。常数项按总热容守恒；其余项对真实滑移时段按
+压强加权积分移动点源与扩散衰减，支持线性卸压。节点间距只影响观测，需检查
+项数，点源附近截断可能振荡甚至低于初温。
+
+Synthetic check / 合成核对：rail.json, 10 mm², 1 MJ/(m³ K), 10 W/(m K).
+Independent reflected Gaussian kernels (13 periods, both images per edge,
+adaptive quadrature in square root of time lag) give maximum sampled rises
+0.179413, 0.125846, 0.277472 K at 1, 2, 3 s. 镜像高斯核独立积分得到上述
+采样峰值。16 → 512 项首程最大节点差 21.105 → 0.513 mK，回程
+10.502 → 0.0164 mK。停滑一秒后的吻合掩盖了热源附近的误差。末步累计储热
+53.97975 mJ。These are sampled differences after moving, resting and
+returning, without measured validation or a bound on peak error.

@@ -75,3 +75,37 @@ class Rail(TestCase):
         self.assertAlmostEqual(stored(c), 0)
         with self.assertRaisesRegex(ValueError, "linear"):
             solve(dict(self.case, slip_rule="endpoint"))
+
+    def test_images(self):
+        from benchmarks.rail_temperature import case, images
+        data = case()
+        energy = 0.
+        for t, row in enumerate(solve(data)["history"], 1):
+            energy += row["friction_external_W"]  # 1 s each
+            rail = row["rail"]
+            self.assertAlmostEqual(energy, rail["stored_J"], places=13)
+            self.assertAlmostEqual(300+energy/.24, rail["mean_K"], places=12)
+            np.testing.assert_allclose(rail["temperature_K"], images(t, data["rail"]["nodes_m"]),
+                                       rtol=0, atol=[.00052, 1e-11, .000017][t-1])
+
+    def test_ramp_split(self):
+        from benchmarks.rail_temperature import case
+        data = case(48)
+        data["slip_rule"] = "linear"
+        data["steps"] = [dict(support_m=[[x, y, 0]]) for x, y in
+                         [(0., 3e-6), (.5e-6, .009003), (1e-6, .009003)]]
+        original = solve(data)["history"]
+        data["steps"].insert(1, dict(support_m=[[.25e-6, .004503, 0]]))
+        data["steps"].insert(3, dict(support_m=[[.75e-6, .009003, 0]]))
+        data["thermal"]["times_s"] = [0, 1, 1.5, 2, 2.5, 3]
+        refined = solve(data)["history"]
+        for i in (1, 2):
+            np.testing.assert_allclose(original[i]["rail"]["temperature_K"],
+                                       refined[2*i]["rail"]["temperature_K"], rtol=0, atol=1e-11)
+
+    def test_rail_thermal_inputs(self):
+        from benchmarks.rail_temperature import case
+        with self.assertRaisesRegex(ValueError, "modes"):
+            solve(case(0))
+        with self.assertRaisesRegex(ValueError, "friction_heat"):
+            solve(dict(case(), friction_heat_to_faces=None))

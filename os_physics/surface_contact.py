@@ -326,7 +326,8 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
         if (len(patches) != 1 or patches[0].get("other") is not None or B[:, free].nnz
                 or np.any(params[4] <= params[0]*params[3])):
             raise ValueError("rail requires one preloaded rigid patch with fixed contact nodes")
-        rail = Rail(positions, normals, rail["direction"], rail["origin_m"], rail["nodes_m"])
+        rail = Rail(positions, normals, rail["direction"], rail["origin_m"], rail["nodes_m"],
+                    rail.get("thermal"))
     anchors = np.zeros_like(normals)
     u = np.zeros_like(base)
     history = []
@@ -475,7 +476,9 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
         if rail is not None:
             # Anchors belong to fixed material samples, independent of which
             # moving segment now receives the reaction and irreversible work.
-            transfer = rail.advance(shifts[0], rotation[0], nodal, slip, work, ramp)
+            transfer = rail.advance(shifts[0], rotation[0], nodal, slip, work, ramp,
+                                    dt if timing else None,
+                                    external[0] if friction_heat_to_faces is not None else None)
             if friction_heat_to_faces is not None:
                 transfer["external_W"] = (external[0]*np.array(transfer["slip_work_J"])/dt).tolist()
             history[-1]["rail"] = transfer
