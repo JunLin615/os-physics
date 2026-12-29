@@ -1306,3 +1306,48 @@ independent 1 microstrain errors, without adhesive transfer or real data.
 光程偏低 2.39 nm。放开偏角后秩为 6/7，加 45° 栅恢复 70 GPa、ν=0.25
 和偏角，后者局部标准差 0.01109 rad。假设各栅共同转动、独立误差各
 1 微应变，未模拟粘接传递，未实测。
+
+### Gauge zero and apparent thermal strain · 零偏和表观热应变
+
+```sh
+python benchmarks/gauge_drift.py
+python benchmarks/gauge_drift.py --emit both | os-physics --analysis identify - --fields rank,estimates,std
+```
+
+In a gauge definition add, for example,
+`"calibration":{"source":"synthetic bridge","zero_strain":3e-6,"drift_per_K":-2e-6,"range_delta_K":[-10,15]}`.
+The extra output `indicated_strain` equals total geometric `strain` plus
+`zero_strain + drift_per_K * delta_K`. The temperature change is relative
+to the structural reference and averaged over the grid. The entire
+clipped grid must stay in range, including each triangle corner.
+The linear correction models an additive instrument response. It leaves
+stresses and geometric strain unchanged. Bonding, gauge factor errors,
+self-heating and hysteresis are outside this model.
+
+Bind `calibration/zero_strain` and `calibration/drift_per_K` under the
+same gauge paths as the angle above. Both are signed. The optimizer
+uses microstrain increments for zero and requires a positive
+`slope_scales` entry for drift. Inputs, estimates and covariance remain
+in strain and strain/K. A single parameter cannot serve as both material
+expansion and gauge drift. Avoid counting a fitted zero again as shared noise.
+
+In the synthetic free coupon at ΔT = 0, 5, 10 K, the gauge measures
+only the sum of expansion and drift plus a constant zero. Rank is 2/3.
+Locking both x ends at ΔT = 10 K isolates the instrument contribution,
+recovering 20 µstrain/K expansion, 3 µstrain zero and −2 µstrain/K drift.
+Cooling to ΔT = −10 K in both fixtures is held out. The standard
+uncertainty of each slope is 0.1354 µstrain/K given independent
+1 µstrain errors, exact temperature and ideal supports.
+
+在应变片中增加上例标定字段后，`indicated_strain` 为几何总应变加零偏和
+温漂项，温升相对结构参考温度并按栅区面积平均。裁剪后的每个三角形顶点
+都须落在标定温升范围内。上述应变片路径下可分别绑定两个有符号参数。
+零偏按微应变增量优化，温漂需给正尺度，输入、结果和协方差均用应变及
+应变每开尔文。零偏不要再计作共享噪声。标定不改变实体应力应变，
+未含粘接、灵敏系数误差、自热与迟滞。
+
+自由试片升温 0、5、10 K 只能辨识零偏和两个斜率之和，秩 2/3。
+补充两端沿 x 限长升温 10 K 后恢复膨胀 20 微应变/K、零偏 3 微应变和
+温漂 −2 微应变/K。两种夹持方式各降温 10 K 留出。合成数据假定温度
+精确、约束理想、各读数独立标准差 1 微应变，两斜率标准差均为
+0.1354 微应变/K，未实测。

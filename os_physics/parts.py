@@ -326,10 +326,12 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
                      loads_N=force.tolist(), gravity_m_s2=gravity_m_s2, tractions=tractions,
                      frame=frame, order=order)
     if strain_gauges is not None:
-        def grid(anchor, axis, footprint=None, offset_rad=None):
+        def grid(anchor, axis, footprint=None, offset_rad=None, calibration=None):
             if anchor not in resolved or "triangles" not in resolved[anchor]:
                 raise ValueError("strain gauge needs an exterior face anchor")
             result = dict(faces=resolved[anchor]["triangles"], axis=axis)
+            if calibration is not None:
+                result["calibration"] = calibration
             if offset_rad is not None:
                 result["offset_rad"] = offset_rad
             if footprint is not None:

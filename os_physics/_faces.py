@@ -161,6 +161,20 @@ def _grid_patch(frame, x, faces, axis, center_m, length_m, width_m, tolerance_m=
         yield oriented[sample["b_face"]],inverse @ sample["b_shape"]
 
 
+def _calibration(spec):
+    if (not isinstance(spec, dict)
+            or set(spec) != {"source", "zero_strain", "drift_per_K", "range_delta_K"}
+            or not isinstance(spec["source"], str) or not spec["source"].strip()):
+        raise ValueError("gauge calibration needs source, zero_strain, drift_per_K and range_delta_K")
+    limits = spec["range_delta_K"]
+    if (not isinstance(limits, (list,tuple)) or len(limits) != 2
+            or not all(type(v) in (float, int) and np.isfinite(v)
+                       for v in (spec["zero_strain"], spec["drift_per_K"], *limits))
+            or not limits[0] < limits[1]):
+        raise ValueError("use finite gauge calibration values and increasing range_delta_K")
+    return limits
+
+
 def gauges(x, cells, records, u, material_ids, laws, delta_K, specs, stiffness_laws, frame):
     """Integrate normal strains and stress along a surface-mounted grid axis."""
     from itertools import combinations
@@ -177,7 +191,7 @@ def gauges(x, cells, records, u, material_ids, laws, delta_K, specs, stiffness_l
     reports = {}
     for name,spec in specs.items():
         if (not isinstance(name,str) or not name.strip() or "/" in name
-                or set(spec)-{"footprint","offset_rad"} != {"axis","faces"}):
+                or set(spec)-{"footprint","offset_rad","calibration"} != {"axis","faces"}):
             raise ValueError("name each gauge and give axis and faces")
         axis = np.asarray(spec["axis"],float)
         faces = np.asarray(spec["faces"])
@@ -186,6 +200,7 @@ def gauges(x, cells, records, u, material_ids, laws, delta_K, specs, stiffness_l
                 or faces.dtype.kind not in "iu"):
             raise ValueError("provide a nonzero xyz gauge direction and triangular faces")
         axis = axis/np.linalg.norm(axis)
+        limits = _calibration(spec["calibration"]) if "calibration" in spec else None
         normal = None
         seen = set()
         measure, center, total = 0., np.zeros(3), np.zeros(4)
@@ -229,6 +244,11 @@ def gauges(x, cells, records, u, material_ids, laws, delta_K, specs, stiffness_l
             area = np.linalg.norm(np.cross(b-a,c-a))/2
             ids = np.argmax(face[:,None] == cells[owner],axis=1)
             weights = _SHAPE @ shape
+            if limits is not None:
+                corners = shape @ delta[face]
+                tol = 1e-11*max(1., *map(abs, limits))
+                if corners.min() < limits[0]-tol or corners.max() > limits[1]+tol:
+                    raise ValueError(f"{name} gauge outside calibrated range_delta_K")
             d = weights @ delta[face]
             mid = material_ids[owner]
             alpha, law = laws[mid]
@@ -248,4 +268,8 @@ def gauges(x, cells, records, u, material_ids, laws, delta_K, specs, stiffness_l
         reports[name] = dict(axis=axis.tolist(),area_m2=float(measure),centroid_m=(center/measure).tolist(),
                              strain=float(actual),free_strain=float(free),elastic_strain=float(actual-free),
                              stress_Pa=float(normal),delta_K=float(change))
+        if limits is not None:
+            cal = spec["calibration"]
+            value = actual + cal["zero_strain"] + change*cal["drift_per_K"]
+            reports[name]["indicated_strain"] = float(value)
     return reports
