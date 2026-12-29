@@ -322,7 +322,7 @@ def placement_study(*, array, scenarios):
 
 
 def strain(*, frame, surface, patch, axis, times_s, displacement_m, window_s,
-           tolerance_m=1e-10, clock_pairs_s=None, mid_edges=None, mid_displacement_m=None):
+           tolerance_m=1e-10, clock_pairs_s=None, mid_edges=None, mid_displacement_m=None, readout=None):
     """Directional infinitesimal strain on a fully covered planar P1 or P2 gauge."""
     t, w, field, d = [np.asarray(x, float) for x in
                       (times_s, window_s, displacement_m, axis)]
@@ -393,6 +393,8 @@ def strain(*, frame, surface, patch, axis, times_s, displacement_m, window_s,
         faces, mass = faces[active], mass[active]
         report["corner_strain"] = corners[:, active].tolist()
     mean, std = _statistics(t, w, reading[:, None])
+    if readout is not None:
+        report["readout"] = _gauge_readout(t, reading, w, **readout)
     return dict(report, strain=reading.tolist(), spatial_std=spatial.tolist(),
                 mean_strain=mean[0], temporal_std=std[0],
                 triangles=faces.tolist(), fractions=mass.tolist(), local_strain=local.tolist())
@@ -437,3 +439,36 @@ def solid_surface(*, frame, nodes_m, triangles, snapshots):
                 raise ValueError("missing surface edge in solid") from exc
             result["mid_displacement_m"].append(v[rows].tolist())
     return result
+
+
+def _gauge_readout(t, reading, window, *, tau_s, initial_strain=None):
+    """Integrate a first-order electrical response, including off-knot extrema."""
+    import math
+    from .thermometer import _segment
+
+    if (type(tau_s) not in (int, float) or not 0 < tau_s < np.inf
+            or initial_strain is not None and (type(initial_strain) not in (int, float)
+                                               or not math.isfinite(initial_strain))):
+        raise ValueError("need positive finite tau_s and finite initial strain")
+    value = float(reading[0]) if initial_strain is None else initial_strain
+    start, end = window
+    grid = np.union1d(t[t < end], window)
+    signal = np.interp(grid, t, reading)
+    candidates, contributions = [], []
+    for i, dt in enumerate(np.diff(grid)):
+        a, b = signal[i:i+2]
+        next_value, average = _segment(value, a, b, dt, tau_s)
+        if grid[i] >= start:
+            contributions.append(average*(dt/(end-start)))
+            candidates.extend([(value, grid[i]), (next_value, grid[i+1])])
+            # A turning point occurs when input equals response.
+            if (a < value and b > next_value) or (a > value and b < next_value):
+                slope = (b-a)/dt
+                offset = tau_s*math.log1p((value-a)/slope/tau_s)
+                candidates.append((a+slope*offset, grid[i]+offset))
+        value = next_value
+    low, tl = min(candidates)
+    high, th = max(candidates, key=lambda pair: pair[0])
+    return dict(tau_s=tau_s, initial_strain=float(reading[0]) if initial_strain is None else initial_strain,
+                mean_strain=math.fsum(contributions), min_strain=float(low), min_s=float(tl),
+                max_strain=float(high), max_s=float(th), end_strain=float(value))

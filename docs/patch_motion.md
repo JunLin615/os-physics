@@ -379,3 +379,25 @@ P1 give only 61.286 microstrain. The thermal ramp is prescribed.
 自由 y 应变为 0.02 z。增益从 3 mm 的零线性升至 9 mm 的一，加权高度均值 7 mm，
 标准差 √2 mm。末时刻空间标准差 28.284 微应变，整窗均值 70 微应变。
 每轴两格的线性四面体仅给 61.286 微应变。温场为指定输入。
+
+### Finite response time / 有限响应时间
+
+```python
+from benchmarks.solid_gauge import case
+from os_physics.patch_motion import strain
+print(strain(**case(), readout=dict(tau_s=.25))["readout"])
+```
+
+After clock correction, the optional signed signal y follows
+τ dy/dt + y = strain on the common clock. Supply positive tau_s and
+optionally initial_strain at record start (defaults to the first signal).
+Propagate through the pre-shutter record. Integrate the exponential
+response exactly on each linear interval and check interior extrema at
+input-output equality. The synthetic ramp gives 43.590 microstrain mean
+and 105.641 microstrain at the end. This assumes a single pole and
+neglects gauge loading, noise and unrecorded input variation.
+
+按公共时钟修正后，一阶示值满足 τ dy/dt + y = 应变，tau_s 为正。
+initial_strain 为记录起点示值，默认等于首个应变值。先推进开窗前的状态，
+逐段解析积分，输入等于示值时检查段内极值。合成斜坡的示值窗均值为
+43.590 微应变，末值为 105.641 微应变。忽略应变片载荷、噪声与未记录的变化。
