@@ -63,3 +63,43 @@ synthetic numerical controls without experimental or nanoscale validation.
 不能据对齐结果断言一般收敛，也不能据均温推断局部温度。未验证纳米尺度材料或实物。
 
 [Local thermometer holdout · 局部测温留出](assembly.md#finite-thermometers--有限面积测温)
+
+## Pulse holdout · 独立脉冲留出
+
+```sh
+python benchmarks/thermometer_pulse.py
+python benchmarks/thermometer_pulse.py --emit 3 64 | os-physics - --fields thermometers/corner/history_K/64,thermometers/corner/history_K/128
+```
+
+Keep the same saved two-layer source and bottom temperature. Fit k only
+at the steady corner in [thermometry](assembly.md#finite-thermometers--有限面积测温).
+Switch the power on for 1 ns and off for 1 ns from 300 K. Observe the
+opposite triangle at both endpoints. The CLI emits the true k=1 case.
+The benchmark additionally predicts those endpoints with the fitted k.
+The assigned volumetric heat capacity is 2 MJ/(m³ K).
+
+With z from the bottom, expand the two constant source densities in
+sin(βz) with β=(j+½)π/L. The coefficient of the source is
+2[q₁+(q₂−q₁)cos(βL/2)]/(Lβ). Divide by kβ², multiply by the top sine
+and apply exponential heating and cooling with rate kβ²/C. The 4096-mode
+reference gives 300.830152 and 300.432842 K. Doubling the series changes
+these by less than 1e−9 K. The spatially uniform reference top also
+applies to the finite thermometer.
+
+For each endpoint mesh_K is the complete generalized modal evolution
+of the same lumped linear tetrahedra minus that continuum reference.
+time_K is backward Euler minus the modal solution at true k. fit_K is
+the change to fitted k at fixed time step. These signed differences
+telescope in this order. They are neither independent variances nor
+bounds. At 3 layers and 64 steps per phase the switch-off error is
+−25.458 −3.418 −3.132 = −32.007 mK before rounding. At 12 layers
+time error (−3.642 mK) overtakes spatial error (−3.280 mK). The mesh
+still has a single lateral brick. Full modal decomposition is for small
+controls only. No experimental or nanoscale validation.
+
+沿用相同两层体源和固定底温。仅用稳态单角温度拟合导热率，在对角测温斑
+留出 1 ns 加热与随后 1 ns 冷却，体积热容设为 2 MJ/(m³ K)。命令行输出
+采用真值导热率。独立混合边界正弦级数给出两个端点的温度。按顺序比较
+全模态半离散解与连续体、后向欧拉与全模态、拟合参数与真值，逐项保留
+有符号差。三层每段 64 步时关断偏差以空间项为主，十二层则以时间项为主。
+只加密厚度，未证明一般误差界。全模态仅供小算例，未经实测。
