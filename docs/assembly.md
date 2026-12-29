@@ -940,3 +940,38 @@ nodal temperature by at most 13.66 mK. Doubling y resolution changes
 the peak difference to 10.73 mK. Compare with spatial and time errors above.
 合成横向两格四步，反馈后取热减少 3.230 mJ，末态压紧力减少 0.09474 N，
 节点温差最大 13.66 mK，横向四格时为 10.73 mK。须与上文时空误差对照。
+
+### Free energy during cooling / 冷却过程自由能
+
+With both reversible local feedback and structural `energy_audit`, read
+`intervals[i].stop_feedback.energy_change`. At each endpoint use centroid
+stress σ and cell temperature T̄, plus lumped vertex temperatures T. Let
+R denote reference temperature, c constant-stress volumetric capacity,
+A = α:σ and E = σ:D⁻¹:σ/2. Average ⟨ ⟩ over the four vertices.
+Integrate these densities over reference volumes and include conservative
+spring storage in both energies.
+
+* Helmholtz density E + c⟨T−R−T log(T/R)⟩
+* Internal energy density E + c⟨T−R⟩ + T̄ A
+* Entropy density c⟨log(T/R)⟩ + A
+
+The elastic term here uses centroid quadrature consistently with stress
+heat. The separate `elastic_energy.solid_J` integrates the full spatial
+polynomial. For fixed constraints and constant external forces the first
+law defect is ΔU − applied work + heat out − heat in. Expect the endpoint
+stop work error plus solve residuals. Entropy change excludes the bath.
+
+Run `python -m benchmarks.shoe_energy`. For one uniform temperature,
+prescribed tilt and a 300 K bath, integrate (2−0.000056 T) dT/dt =
+−0.3969 (T−300) analytically. At 4/8/16 steps, final errors are
+39.78/20.19/10.17 mK despite first-law defects below 2 pJ.
+The moving two-row case at four steps has ΔF = +59.50 mJ, ΔU = −2.3191 J,
+and a 0.412 nJ defect versus 0.399 nJ endpoint work error. This second
+comparison shares the equilibrium solution.
+
+可逆局部反馈和结构能量审计同时打开时，逐段报告亥姆霍兹自由能、内能、熵及外力功。
+上式取形心应力、形心温度及四顶点平均，能量含保守弹簧。形心弹性能与可逆热源一致，
+区别于原结构审计的完整空间积分。固定约束和恒定外力下，第一定律余差为内能增量
+减外力功加净流出热量，含端点接触功误差及求解余差。熵变不含热浴。
+规定倾斜等温解析对照中四步末温误差 39.78 mK，余差小于 2 pJ。移动接触算例
+四步余差 0.412 nJ，端点功误差 0.399 nJ，二者共用平衡解。

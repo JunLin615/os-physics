@@ -127,14 +127,16 @@ class LocalFeedback:
                     or structure.get("order", 1) != 1):
                 raise ValueError("reversible_tolerance_W requires positive tolerance and P1 mechanics")
             self.cells = np.asarray(structure["tetrahedra"])
-            expansions, scales = [], []
+            expansions, scales, compliance = [], [], []
             for mat in structure["materials"]:
                 if "alpha_law" in mat or "stiffness_law" in mat:
                     raise ValueError("reversible heat requires constant expansion and elasticity")
                 alpha, _ = solid._expansion(dict(mat))
                 D = solid._constitutive(mat.get("E_Pa"), mat.get("nu"), mat.get("elasticity"))
+                compliance.append(np.linalg.inv(D))
                 expansions.append(alpha)
                 scales.append(alpha @ D @ alpha)
+            self.compliance = np.asarray(compliance)
             self.alpha = np.asarray(expansions)[structure["material_ids"]]
             self.scales = np.asarray(scales)
 
@@ -145,6 +147,27 @@ class LocalFeedback:
         self.previous_stress = np.asarray(state["stress_Pa"])
         self.previous_temperature = initial.copy()
         self.volume = np.asarray(state["volume_m3"])
+
+        if self.structure.get("energy_audit"):
+            self.previous_energy = self.energy(state, initial)
+
+    def energy(self, state, temp):
+        """Centroid elastic energy consistent with the reversible source."""
+        ids = self.structure["material_ids"]
+        stress = np.asarray(state["stress_Pa"])
+        elastic = .5*np.einsum("ij,ijk,ik->i", stress, self.compliance[ids], stress)
+        t = temp[self.cells]
+        heat = self.capacity[ids, None]*(t-self.reference)
+        entropy = self.capacity[ids, None]*np.log(t/self.reference)
+        coupling = np.einsum("ij,ij->i", self.alpha, stress)
+        audit = state["elastic_energy"]
+        springs = audit["stop_J"]+audit["foundation_J"]
+        stored = self.volume @ elastic+springs
+        free = stored+self.volume @ (heat-t*entropy).mean(axis=1)
+        internal = stored+self.volume @ (heat.mean(axis=1)+t.mean(axis=1)*coupling)
+        return dict(helmholtz_J=float(free), internal_J=float(internal),
+                    entropy_J_K=float(self.volume @ (entropy.mean(axis=1)+coupling)),
+                    applied_J=audit["virtual_work_J"]["applied"])
 
     def check_capacity(self, temp):
         limit = self.scales[self.structure["material_ids"]]*temp[self.cells].max(axis=1)
@@ -207,6 +230,11 @@ class LocalFeedback:
                     self.previous_stress = np.asarray(state["stress_Pa"])
                     self.power = power
                     extra = dict(reversible_J=float(dt*power.sum()), heat_trace_W=heat_trace)
+                    if self.structure.get("energy_audit"):
+                        current = self.energy(state, temp)
+                        extra["energy_change"] = {k: v-self.previous_energy[k]
+                                                  for k, v in current.items()}
+                        self.previous_energy = current
                 T[:] = temp
                 if self.clip:
                     self.pressure = actual
