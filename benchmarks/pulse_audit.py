@@ -83,12 +83,12 @@ def project(mass, stiff, damp, load, taps, modes):
     return mat
 
 
-def continuous(mat, times, samples=None):
+def continuous(mat, times, samples=None, amplitudes=(1., 1.)):
     """Exact reduced linear dynamics under finite sines or acceleration ramps."""
     knots = np.linspace(0., 2., samples+1) if samples is not None else np.r_[START, START+1, 2.]
     grid = np.union1d(knots, times)
     if samples is not None:
-        drive_values = np.column_stack([np.interp(grid, knots, a) for a in excitation(knots).T])
+        drive_values = amplitudes*np.column_stack([np.interp(grid, knots, a) for a in excitation(knots).T])
     augmented = np.zeros((len(mat)+4, len(mat)+4))
     augmented[:-4, :-4] = mat
     augmented[-8:-6, -4:-2] = np.eye(2)
@@ -108,8 +108,8 @@ def continuous(mat, times, samples=None):
         else:
             phase = a-START
             active = (phase >= 0) & (phase < 1)
-            acc = np.sin(2*np.pi*phase)*active*[1., .5]
-            slope = 2*np.pi*np.cos(2*np.pi*phase)*active*[1., .5]
+            acc = np.sin(2*np.pi*phase)*active*[1., .5]*amplitudes
+            slope = 2*np.pi*np.cos(2*np.pi*phase)*active*[1., .5]*amplitudes
         state[i+1] = advance(b-a) @ np.r_[state[i], acc, slope]
     return state[np.searchsorted(grid, times)]
 

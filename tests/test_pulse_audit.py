@@ -54,3 +54,24 @@ class PulseAudit(unittest.TestCase):
             self.assertAlmostEqual(total, row["reading_rad"], delta=1.e-18)
             self.assertLess(abs(row["reduction_difference_rad"]), 1.e-12)
         self.assertAlmostEqual(out["p2_minus_q2_sine_rad"]*1.e9, -10.408, delta=.002)
+
+    @unittest.skipUnless(importlib.util.find_spec("skfem"), "optional scikit-fem")
+    def test_axial_split_and_pure_twist_symmetry(self):
+        from benchmarks.patch_resolution import components, grids
+        from benchmarks.footprint_reference import hex_system
+        from benchmarks.pulse_audit import project, RATE
+        meshes = dict(grids())
+        for name in ("root", "middle", "tip"):
+            self.assertEqual(len(meshes[name]), 9)
+            self.assertTrue(set(meshes["base"]) < set(meshes[name]))
+        model, _ = setup(32, 32, grade=0.)
+        points = np.asarray(model["structure"]["nodes_m"])[model["observe"]]
+        weights = np.asarray(model["exposure"]["footprints"])
+        k, mass, bed, load, probe = hex_system(1, points, 0., x_m=[0., .012, .06, .09, .12])
+        taps = weights @ probe[2*len(points):]
+        mat = project(mass, k+bed, k*model["stiffness_s"], load, taps, 12)
+        windows = np.array([[.001, .0012], [.00109, .00129]])*RATE
+        result = components(mat, windows, .075)
+        # With no grade the odd twist input cancels over each symmetric patch.
+        np.testing.assert_allclose(result["twist_m"], 0., atol=1.e-15)
+        self.assertGreater(min(result["translation_m"]), 1.e-7)
