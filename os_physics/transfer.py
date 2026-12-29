@@ -1,6 +1,7 @@
 """Transfer physical SI data within and between right-handed Cartesian frames."""
 
 import numpy as np
+from scipy.spatial import cKDTree
 
 
 def _xyz(value, name):
@@ -10,7 +11,8 @@ def _xyz(value, name):
     return a
 
 
-def _project(points_m, nodes_m, triangles, tolerance_m):
+def _project(points_m, nodes_m, triangles, tolerance_m,
+             target_normals=None, max_angle_deg=None):
     p = _xyz(points_m, "points_m")
     nodes = _xyz(nodes_m, "nodes_m")
     faces = np.asarray(triangles)
@@ -25,29 +27,51 @@ def _project(points_m, nodes_m, triangles, tolerance_m):
     if np.any(np.linalg.cond(edges) > 1e10):
         raise ValueError("degenerate or ill-conditioned triangle")
     inverse = np.linalg.pinv(edges)
+    if (target_normals is None) != (max_angle_deg is None):
+        raise ValueError("pair target_normals with max_angle_deg")
+    if target_normals is not None:
+        if not 0 <= max_angle_deg <= 180:
+            raise ValueError("max_angle_deg must be in [0, 180]")
+        expected = _normals(target_normals, len(p))
+        normals = np.cross(b - a, c - a)
+        normals /= np.linalg.norm(normals, axis=1, keepdims=True)
+        threshold = np.cos(np.radians(max_angle_deg))
+    # Every convex combination lies in the ball enclosing the three vertices.
+    # Expand for projection distance and roundoff. Sort to retain face-order ties.
+    centers = (a + b + c) / 3
+    radius = np.linalg.norm(nodes[faces] - centers[:, None], axis=2).max()
+    reach = radius + tolerance_m + 32*np.finfo(float).eps*np.abs(nodes).max()
+    tree = cKDTree(centers)
     covered, vertices, weights = [], [], []
-    missing, distances, selected = [], [], []
+    missing, distances, selected, rejected, multiple = [], [], [], [], []
     for i, point in enumerate(p):
-        # Project orthogonally. Accept only triangle interiors and numerical edge ties.
-        uv = np.einsum("ijk,ik->ij", inverse, point - a)
+        ids = np.asarray(sorted(tree.query_ball_point(point, reach)), dtype=int)
+        uv = np.einsum("ijk,ik->ij", inverse[ids], point - a[ids])
         bary = np.column_stack([1 - uv.sum(axis=1), uv])
         inside = bary.min(axis=1) >= -1e-12
         np.maximum(bary, 0, out=bary)
         bary /= bary.sum(axis=1, keepdims=True)
-        projected = np.einsum("ij,ijk->ik", bary, nodes[faces])
+        projected = np.einsum("ij,ijk->ik", bary, nodes[faces[ids]])
         d = np.linalg.norm(projected - point, axis=1)
-        d[~inside] = np.inf
-        j = int(d.argmin())
-        if d[j] > tolerance_m:
+        eligible = inside & (d <= tolerance_m)
+        if target_normals is not None and eligible.any():
+            eligible &= normals[ids] @ expected[i] >= threshold - 1e-14
+            if not eligible.any():
+                rejected.append(i)
+        if not eligible.any():
             missing.append(i)
             selected.append(None)
             continue
+        if eligible.sum() > 1:
+            multiple.append(i)
+        j = int(np.argmin(np.where(eligible, d, np.inf)))
         covered.append(i)
-        vertices.append(faces[j])
+        vertices.append(faces[ids[j]])
         weights.append(bary[j])
         distances.append(float(d[j]))
-        selected.append(j)
+        selected.append(int(ids[j]))
     report = dict(covered_indices=covered, uncovered_indices=missing,
+                  normal_rejected_indices=rejected, multiple_indices=multiple,
                   triangle_indices=selected, distance_m=distances,
                   max_distance_m=max(distances, default=None), tolerance_m=tolerance_m,
                   point_coverage=len(distances) / len(p))
@@ -55,21 +79,51 @@ def _project(points_m, nodes_m, triangles, tolerance_m):
             np.asarray(weights, dtype=float).reshape(-1, 3), report)
 
 
-def _power(points_m, power_W, total_W, nodes_m, triangles, tolerance_m=1e-9):
+def _power(points_m, power_W, total_W, nodes_m, triangles, tolerance_m=1e-9,
+           target_normals=None, max_angle_deg=None):
     w = np.asarray(power_W, dtype=float)
     if w.shape != (len(points_m),) or not np.isfinite(w).all() or np.any(w < 0):
         raise ValueError("power_W requires one finite nonnegative wattage per point")
     if (not np.isfinite(total_W) or total_W < 0
             or not np.isclose(w.sum(), total_W, rtol=1e-10, atol=0)):
         raise ValueError("total_W must agree with the sum of integrated power_W")
-    vertices, weights, report = _project(points_m, nodes_m, triangles, tolerance_m)
+    vertices, weights, report = _project(points_m, nodes_m, triangles, tolerance_m,
+                                        target_normals, max_angle_deg)
     loads = np.zeros(len(nodes_m))
     np.add.at(loads, vertices, w[report["covered_indices"], None] * weights)
     mapped = float(loads.sum())
     lost = float(w[report["uncovered_indices"]].sum())
-    return dict(nodal_power_W=loads.tolist(), mapped_W=mapped, unmapped_W=lost,
+    ids = report["covered_indices"]
+    shift = None
+    if mapped > 0:
+        origin = np.asarray(points_m, float)[ids[0]]
+        shift = (np.average(np.asarray(nodes_m) - origin, axis=0, weights=loads)
+                 - np.average(np.asarray(points_m)[ids] - origin, axis=0, weights=w[ids])).tolist()
+    return dict(covered_centroid_shift_m=shift, nodal_power_W=loads.tolist(), mapped_W=mapped, unmapped_W=lost,
                 total_W=float(total_W), balance_error_W=float(mapped + lost - total_W),
                 **report)
+
+
+def _force(points_m, forces_N, nodes_m, triangles, tolerance_m=1e-9,
+           target_normals=None, max_angle_deg=None):
+    """Distribute integrated vector loads to linear triangle vertices."""
+    force = _xyz(forces_N, "forces_N")
+    if len(force) != len(points_m):
+        raise ValueError("provide one force per point")
+    vertices, weights, report = _project(points_m, nodes_m, triangles, tolerance_m,
+                                         target_normals, max_angle_deg)
+    covered = report["covered_indices"]
+    loads = np.zeros((len(nodes_m), 3))
+    np.add.at(loads, vertices, weights[:, :, None] * force[covered, None, :])
+    lost = force[report["uncovered_indices"]]
+    moment = np.cross(nodes_m, loads).sum(axis=0)
+    original = np.cross(np.asarray(points_m)[covered], force[covered]).sum(axis=0)
+    return dict(loads_N=loads.tolist(), mapped_N=loads.sum(axis=0).tolist(),
+                unmapped_N=lost.sum(axis=0).tolist(),
+                unmapped_norm_sum_N=float(np.linalg.norm(lost, axis=1).sum()),
+                balance_error_N=(loads.sum(axis=0) - force[covered].sum(axis=0)).tolist(),
+                mapped_moment_Nm=moment.tolist(),
+                covered_moment_error_Nm=(moment - original).tolist(), **report)
 
 
 class _InsufficientSpan(ValueError):
@@ -150,13 +204,14 @@ def _edge_correction(triangles, ids, weights, d, mid_edges, mid_displacement_m):
 
 def _surface(points_m, nodes_m, triangles, displacement_m=None, temperature_K=None,
              normals=None, datum=None, tolerance_m=1e-9,
-             mid_edges=None, mid_displacement_m=None):
+             mid_edges=None, mid_displacement_m=None, target_normals=None, max_angle_deg=None):
     quadratic = mid_edges is not None or mid_displacement_m is not None
     if quadratic and (mid_edges is None or mid_displacement_m is None or displacement_m is None):
         raise ValueError("quadratic sampling needs displacement_m, mid_edges and mid_displacement_m")
     if displacement_m is None and (temperature_K is None or datum is not None):
         raise ValueError("provide displacement_m for pose or temperature_K for sampling")
-    ids, weights, out = _project(points_m, nodes_m, triangles, tolerance_m)
+    ids, weights, out = _project(points_m, nodes_m, triangles, tolerance_m,
+                                        target_normals, max_angle_deg)
     vertices = np.asarray(nodes_m, dtype=float)[ids]
     points = np.einsum("ij,ijk->ik", weights, vertices)
     out["projected_m"] = points.tolist()
@@ -257,12 +312,12 @@ def solve(*, operation, frame, source, **kwargs):
         raise ValueError("specify nonempty source and frame identifiers")
     if operation == "transform":
         return dict(operation=operation, **transform(frame=frame, source=source, **kwargs))
-    if operation in ("power", "surface"):
+    if operation in ("power", "force", "surface"):
         if kwargs.pop("mesh_frame", None) != frame:
             raise ValueError("transform points into mesh_frame and supply matching frame names")
-        result = (_power if operation == "power" else _surface)(**kwargs)
+        result = {"power": _power, "force": _force, "surface": _surface}[operation](**kwargs)
     elif operation == "pose":
         result = _pose(**kwargs)
     else:
-        raise ValueError("operation must be power, surface, pose or transform")
+        raise ValueError("operation must be power, force, surface, pose or transform")
     return dict(source=source, frame=frame, operation=operation, **result)

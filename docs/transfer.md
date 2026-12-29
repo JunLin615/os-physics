@@ -213,3 +213,37 @@ small point separations through floating-point rounding.
 [10, 21, 30] mm，位移 [2, 0, 0] µm 变为 [0, 2, 0] µm。
 正交误差的 Frobenius 范数和行列式与 +1 的绝对偏差均不得超过 1e-10。
 数值检查不能验证实际装调精度，大平移可能损失微小间距，请按工程尺度核对往返误差。
+
+## Oriented patches and forces · 定向表面与力
+
+Run `python -m os_physics studies/oriented.json`. Supply right-handed
+triangle winding, one outward unit target_normals vector per point and
+max_angle_deg in [0,180] for power, force or surface. This optional pair
+filters destination faces by dot product before nearest selection. The
+surface normals argument still controls reported sag axes independently.
+Use consistent frames and transform vectors without translation. A tree
+search around face centers uses the largest bounding radius, so one large
+triangle can reduce the speed benefit. Inspect normal_rejected_indices
+(geometric hits all rejected by angle) and multiple_indices (several
+eligible faces, including ordinary shared edges). Equal distances use
+input order. Resolve unintended overlaps before accepting the result.
+
+force distributes integrated forces_N in global axes via linear triangle
+weights. Supply quadrature weights and areas upstream when converting Pa
+to N. Pass loads_N to a linear solid after checking coverage, unmapped_N
+and unmapped_norm_sum_N (sum before cancellation). mapped_moment_Nm is
+about the frame origin. covered_moment_error_Nm subtracts the original
+covered moment, including lever arm changes from projection. For power,
+covered_centroid_shift_m compares mapped and original covered centroids
+(null at zero covered watts). Neither statistic includes omitted samples.
+No automatic force couples, shadowing, footprint integration or rescaling.
+In the synthetic example the edge point selects face 1. The resultant
+is [1,−6,−4] N with moment [0,1,−2.25] N m.
+
+power、force、surface 均可成对给目标单位法向 target_normals 和最大夹角
+max_angle_deg。三角形顶点按右手规则定向，角度筛选后取最近面，等距按输入
+顺序。检查未覆盖点、法向拒绝点 normal_rejected_indices 和多候选点
+multiple_indices，后者可能来自共边。surface 原 normals 仍单独用于面形。
+force 输入同一坐标系内已积分的牛顿力，输出线性节点载荷。用前核对遗漏
+合力及遗漏力模长之和，避免抵消。力矩以坐标原点为基准，已覆盖力矩误差和
+已覆盖功率质心位移含投影偏差，不含遗漏点。无自动补偿、遮挡或光斑积分。
