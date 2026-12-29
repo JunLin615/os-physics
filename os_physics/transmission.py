@@ -188,6 +188,8 @@ def solve(case, frame, xy_m, index, dn_per_K, range_K, wavelength_m, source, amb
     result = dict(frame=frame, source=source, xy_m=xy.tolist(), thickness_m=float(size[2]),
                   reference_K=ref, wavelength_m=wavelength_m, segments=[len(r) for r in rays],
                   samples=evaluate(fields["temperature_K"],fields["structure"]))
+    if "strain_gauges" in fields["structure"]:
+        result["strain_gauges"] = fields["structure"]["strain_gauges"]
     if gaussian is not None:
         result["aperture"] = aperture
     if pressure is not None:
@@ -197,6 +199,9 @@ def solve(case, frame, xy_m, index, dn_per_K, range_K, wavelength_m, source, amb
             dict(index=s["index"],time_s=s["time_s"],
                  samples=evaluate(fields["history_K"][s["index"]],s["structure"]))
             for s in fields["snapshots"]]
+        for state, saved in zip(result["snapshots"], fields["snapshots"]):
+            if "strain_gauges" in saved["structure"]:
+                state["strain_gauges"] = saved["structure"]["strain_gauges"]
     if fit is not None:
         for state in [result, *result.get("snapshots", [])]:
             state["readout"] = fit(state["samples"])

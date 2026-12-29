@@ -444,3 +444,15 @@ still alter the temperature and displacement near the clamp.
 实体边规则。合成例 50 mm² 加热区输入 1 W，形心 (20,7.5,5) mm 受 x 向 5 N，
 计入二阶边中点后偏置夹持面相对原点反力矩 (0,−0.025,0.0375) N m。夹持处
 局部温度和位移仍需检验网格误差。
+
+## Normal pressure on a named face · 命名面的法向压力
+
+Give a scalar `pressure_Pa` on an exterior face anchor, optionally restricted
+by window_m. Positive values push inward, negative values pull outward.
+The [solid](solid.md) resolves the interior from each adjacent tetrahedron.
+Choose either pressure_Pa or traction_Pa per anchor. Use load_N at points.
+See [pressure and strain identification](identify.md#load-meter-and-strain-gauges--载荷表与应变片).
+
+外表面锚点可给标量 pressure_Pa，允许用 window_m 限定区域。正值向内压，
+负值向外拉，按各三角形相邻实体单元判断方向。同一锚点在 pressure_Pa 和
+traction_Pa 中二选一。点锚点仍用 load_N。
