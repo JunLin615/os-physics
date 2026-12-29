@@ -343,3 +343,36 @@ response 和外表面三角形 faces，传感器绕向与外表面相反。全�
 未考虑探头热容、热阻、运动和时间滤波。上例三层网格的单角拟合残差接近零，
 仍将导热率高估 1.51%，对角留出低估 54.18 mK。仅位置留出，合成不确定度
 为独立的 5 mK，未实测。
+
+### Temperature-dependent heat storage / 温变热容
+
+For transient assembly, optional capacity_law takes arrays by material
+index, e.g. `{"reference_K":[300],"range_K":[[280,350]],"slope_J_m3K2":[80000]}`.
+In parts.thermal key each array by material name instead. capacity_J_m3K
+is volumetric capacity at each law reference, independent of the stress-free
+temperature. Add slope times the temperature increment from that reference.
+Capacity must stay positive throughout each interval. Every vertex must be
+in range for every adjacent material. At each tetrahedron vertex integrate
+the affine capacity exactly in temperature using the midpoint value times
+the temperature increment and one quarter of cell volume. Newton uses the
+endpoint derivative. capacity_J_K reports the final nodal tangent.
+Vertex lumping still approximates spatial integration. No latent heat.
+
+```sh
+python benchmarks/enthalpy.py
+python benchmarks/enthalpy.py --emit | os-physics - --fields fields/thermometers/offset/history_K
+```
+
+The synthetic warm coupon gives 312.89729 K at switch and 306.32596 K
+after cooling. Holding capacity constant raises the switch reading by
+92 mK, omitting radiation by 85 mK. These are separate coarse-grid
+sensitivities, neither additive contributions nor measurement accuracy.
+
+瞬态 assembly 的 capacity_law 按材料编号提供上例各数组，命名装配的
+thermal 内改用材料名映射。capacity_J_m3K 在各自参考温度给出，独立于
+无应力温度。线性温变热容在整个声明区间须为正，共享点须同时满足相邻
+材料温区。每个顶点分配单元体积的四分之一，用温度中点热容乘温差精确
+计算该点焓差，以末端热容作牛顿导数。capacity_J_K 为末态节点切线热容。
+空间积分仍有集中近似，不含潜热。合成预热件关断和冷却后分别为
+312.89729 和 306.32596 K。单独取消热容温变或辐射，关断读数分别增加
+约 92 或 85 mK。粗网格敏感性不能直接相加，也不能视为实测精度。
