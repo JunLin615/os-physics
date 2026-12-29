@@ -16,6 +16,7 @@ class Rail:
         if (self.nodes.ndim != 1 or len(self.nodes) < 2 or
                 not np.isfinite(self.nodes).all() or np.any(np.diff(self.nodes) <= 0)):
             raise ValueError("rail nodes must strictly increase")
+        self.normal = normals[0]
         self.initial = (positions-origin) @ self.axis
         self.previous = self.initial
         self.segment(self.previous)
@@ -25,10 +26,13 @@ class Rail:
             raise ValueError("contact outside rail, extend nodes or shorten stroke")
         return np.clip(np.searchsorted(self.nodes, x, side="right")-1, 0, len(self.nodes)-2)
 
-    def advance(self, shift, rotation, forces, slip, work):
+    def advance(self, shift, rotation, forces, slip, work, ramp):
         travel = shift @ self.axis
-        if np.any(rotation) or np.linalg.norm(shift-travel*self.axis) > 1e-12*abs(travel):
-            raise ValueError("rail requires pure translation along direction")
+        residual = shift-travel*self.axis
+        if ramp is not None:
+            residual -= (shift @ self.normal)*self.normal
+        if np.any(rotation) or np.linalg.norm(residual) > 1e-12*np.linalg.norm(shift):
+            raise ValueError("rail needs axial translation, normal motion only after first step with linear slip_rule")
         x = self.initial-travel
         ids = self.segment(x)
         reactions = np.zeros((len(self.nodes), 3))
@@ -39,22 +43,35 @@ class Rail:
             reactions[i:i+2] -= np.array([b-x[j], x[j]-a])[:, None]/(b-a)*forces[j]
             if work[j] == 0:
                 continue
-            # Constant pressure and collinear motion: slip occupies the final
-            # part of the stroke, after elastic loading (also on reversal).
-            start = x[j]-np.sign(x[j]-self.previous[j])*slip[j]
+            if ramp is not None:
+                # Travel and plastic slip differ during a pressure ramp.
+                # Parameter t runs from yield onset to the end of sliding.
+                duration, p0, p1 = ramp
+                start = x[j]+duration[j]*(self.previous[j]-x[j])
+                first = p1[j]+duration[j]*(p0[j]-p1[j])
+                last = p1[j]
+            else:
+                start = x[j]-np.sign(x[j]-self.previous[j])*slip[j]
+                first = last = 1.
+            if start == x[j]:
+                # At fixed travel a shrinking friction cap releases energy
+                # at the current material coordinate.
+                heat[i:i+2] += work[j]*np.array([b-x[j], x[j]-a])/(b-a)
+                continue
+            # Split at every knot. Linear pressure times a linear hat is
+            # quadratic on each subinterval, so two Gauss points suffice.
             lo, hi = sorted((start, x[j]))
-            if hi <= lo:
-                raise ValueError("rail coordinate cannot resolve slip, move origin closer")
-            left = np.maximum(self.nodes[:-1], lo)
-            right = np.minimum(self.nodes[1:], hi)
-            length = np.maximum(right-left, 0.)
-            fraction = np.clip(((left-self.nodes[:-1])+.5*length)/np.diff(self.nodes), 0., 1.)
-            covered = length.sum()
-            if not covered or not np.isclose(covered, slip[j], rtol=1e-8, atol=0.):
-                raise ValueError("rail coordinate cannot resolve slip, move origin closer")
-            energy = work[j]*(length/covered)
-            heat[:-1] += energy*(1-fraction)
-            heat[1:] += energy*fraction
+            knots = self.nodes[(self.nodes > lo) & (self.nodes < hi)]
+            t = np.sort(np.r_[0., (knots-start)/(x[j]-start), 1.])
+            half = np.diff(t)/2
+            for sign in (-1, 1):
+                u = t[:-1]+half*(1+sign/np.sqrt(3))
+                position = (1-u)*start+u*x[j]
+                k = self.segment(position)
+                f = (position-self.nodes[k])/(self.nodes[k+1]-self.nodes[k])
+                energy = work[j]*half*((1-u)*first+u*last)/(.5*(first+last))
+                np.add.at(heat, k, energy*(1-f))
+                np.add.at(heat, k+1, energy*f)
         self.previous = x
         return dict(position_m=x.tolist(), segment=ids.tolist(), crossings=crossings.tolist(),
                     reaction_N=reactions.tolist(), slip_work_J=heat.tolist())

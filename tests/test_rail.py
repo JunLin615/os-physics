@@ -55,3 +55,23 @@ class Rail(TestCase):
         self.case["steps"][0]["support_m"][0][2] = 1e-6
         with self.assertRaisesRegex(ValueError, "translation"):
             solve(self.case)
+
+    def test_release(self):
+        self.case["slip_rule"] = "linear"
+        # At yield, halve normal pressure while moving 9 mm. Tangential
+        # drive supplies the integral of the 3 to 1.5 N force ramp.
+        # Then unload at zero travel, releasing all remaining spring energy.
+        self.case["steps"] = [dict(support_m=[[x, y, 0]]) for x, y in
+                              [(0., 3e-6), (.5e-6, .009003), (1e-6, .009003)]]
+        a, b, c = solve(self.case)["history"]
+        nodes = np.array(self.case["rail"]["nodes_m"])
+        stored = lambda row: row["resultants"][0]["shear_elastic_J"]
+        for row, work, center in [(b, .009*2.25+stored(a)-stored(b), .005-3e-6-.009*4/9),
+                                  (c, 1.125e-6, .005-.009003)]:
+            heat = np.array(row["rail"]["slip_work_J"])
+            self.assertAlmostEqual(heat.sum(), work, places=14)
+            self.assertAlmostEqual(heat @ nodes, work*center, places=14)
+            self.assertAlmostEqual(sum(row["rail"]["external_W"]), work*.75, places=14)
+        self.assertAlmostEqual(stored(c), 0)
+        with self.assertRaisesRegex(ValueError, "linear"):
+            solve(dict(self.case, slip_rule="endpoint"))
