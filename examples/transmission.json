@@ -1,0 +1,19 @@
+{
+  "kind":"transmission","source":"synthetic index law","frame":"bench",
+  "xy_m":[[0,0],[0.005,0.005],[0.003,0.007],[0.01,0.01]],
+  "index":1.5,"dn_per_K":0.00001,"range_K":[290,330],"wavelength_m":0.0000005,
+  "case":{
+    "kind":"parts","frame":"bench","source":"synthetic flat window","tolerance_m":1e-10,"order":2,
+    "parts":{"pane":{"origin_m":[0,0,0],"size_m":[0.01,0.01,0.004],"shape":[2,2,2],"material":"glass"}},
+    "materials":{"glass":{"E_Pa":7e10,"nu":0,"alpha_per_K":0.00002}},
+    "bonds":[],
+    "anchors":{
+      "base":{"part":"pane","face":"z-","fixed_axes":[2]},
+      "x":{"part":"pane","face":"x-","fixed_axes":[0]},
+      "y":{"part":"pane","face":"y-","fixed_axes":[1]},
+      "top":{"part":"pane","face":"z+"}
+    },
+    "thermal":{"conductivity_W_mK":{"glass":1},"reference_K":300,
+               "fixed_K":{"base":310,"top":310},"observe":"top","absorption":null}
+  }
+}
