@@ -458,3 +458,25 @@ Separate sensor rate errors would require a different model.
 占优，若允许 1 秒时误差相反，两段均可超温 √0.5 秒。共用误差时最大时长
 在 0.7071056 至 0.7071076 秒之间，见证解左区首段为 319 + 8t(1−t) K。
 限指定插值与系数余量，各区独立斜率偏差不在此模型中。
+
+### Separate thermometer groups / 独立温度计分组
+
+```sh
+python -c 'import json; print(json.dumps(dict(json.load(open("studies/thermal_zones.json")),rate_groups={"left":"A","right":"B"})))' | os-physics --analysis thermal_slopes - --fields maximum
+```
+
+Use the same group name for sensors sharing an additive slope error.
+Distinct groups can choose independent errors at a knot, still continuous
+in slope across the knot for each channel. With groups A and B the left
+and right sensors can take −8 and +8 K/s respectively at 1 s. The two
+hot parabolas then attain √2 s of union exposure. This comparison changes
+only the error model. The Cartesian graph stores up to
+(intervals) × (panels + 1)^(2 × groups) edges. Explicit group requests
+default to `max_edges=1000000`. Reduce panels or set a suitable budget.
+Omit the mapping for a single common error.
+
+同组仪表在同一时刻共用斜率加性误差，异组可独立选择，每条曲线的相邻段仍须
+共用节点斜率。上例只改变分组，1 秒时左右可分别取 −8、+8 K/s，两段抛物线
+合计可达 √2 秒。笛卡尔图最多存储段数乘 (panels + 1) 的 2 倍组数次方条边。
+显式分组时默认上限一百万条，可减少 panels 或调整 max_edges。不分组时
+所有测区共用误差。

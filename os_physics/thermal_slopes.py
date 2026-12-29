@@ -22,10 +22,11 @@ def _chain(cost, minimize):
 
 
 def solve(times_s, temperature_K, rates_K_s, threshold_K, rate_error_K_s, *,
-          error_K=0., panels=8, depth=20, guard_K=1e-10):
+          error_K=0., panels=8, depth=20, guard_K=1e-10, rate_groups=None,
+          max_edges=1000000):
     """Bracket union duration for one record or a mapping of records.
 
-    A single additive rate error per knot is shared by all channels and
+    A single additive rate error per knot is shared within each group and
     neighboring segments. Temperature errors may vary independently.
     """
     if type(panels) is not int or panels < 1:
@@ -41,8 +42,33 @@ def solve(times_s, temperature_K, rates_K_s, threshold_K, rate_error_K_s, *,
     times = np.asarray(times_s, float)
     temperatures = np.asarray(list(records.values()), float).T
     nominal = np.asarray([rates[k] for k in records], float).T
-    offsets = np.linspace(-rate_error_K_s, rate_error_K_s, panels+1)
-    grid = nominal[:, None, :]+offsets[None, :, None]
+    groups = [0]*len(records)
+    if rate_groups is not None:
+        if (not named or not isinstance(rate_groups, dict) or rate_groups.keys() != records.keys()
+                or any(not isinstance(g, str) or not g.strip() for g in rate_groups.values())):
+            raise ValueError("map each named channel to a nonempty rate group")
+        lookup = {g: i for i, g in enumerate(dict.fromkeys(rate_groups.values()))}
+        groups = [lookup[rate_groups[k]] for k in records]
+    dimension = max(groups)+1
+    if type(max_edges) is not int or max_edges < 1:
+        raise ValueError("max_edges must be a positive integer")
+    # At fixed first and last slopes only interior knots require a grid.
+    if rate_error_K_s == 0 or len(times) == 2:
+        panels_used = 1
+        dimension, groups = 1, [0]*len(records)
+    else:
+        panels_used = panels
+    size = (panels_used+1)**dimension
+    if rate_groups is not None and (len(times)-1)*size**2 > max_edges:
+        raise ValueError("rate grid exceeds max_edges, reduce panels or raise the edge budget")
+    shape = (panels_used+1,)*dimension
+    offsets = np.linspace(-rate_error_K_s, rate_error_K_s, panels_used+1)
+    coordinates = np.indices(shape).reshape(dimension, size).T
+    grid = nominal[:, None, :]+offsets[coordinates[:, groups]]
+    # Opposite corners of every Cartesian cell, in the same cell order.
+    lower = np.flatnonzero((coordinates < panels_used).all(axis=1))
+    upper = np.flatnonzero((coordinates > 0).all(axis=1))
+    high = size-1
 
     def serialize(matrix):
         return dict(zip(records, matrix.T.tolist())) if named else matrix[:, 0].tolist()
@@ -50,22 +76,24 @@ def solve(times_s, temperature_K, rates_K_s, threshold_K, rate_error_K_s, *,
     result = dict(**common, panels=panels, independent=base["union"])
     if named:
         result["rate_model"] = "common additive error per knot"
+    if rate_groups is not None:
+        result.update(rate_model="one additive error per group and knot", rate_groups=rate_groups.copy())
     for sign, name in ((-1, "minimum"), (1, "maximum")):
         # All temperature basis functions are nonnegative, so their extrema
         # occur at simultaneous extremes. The left slope coefficient is
         # nonnegative and the right one nonpositive within each segment.
         y = temperatures+sign*error_K
-        edges = np.empty((len(times)-1, panels+1, panels+1, 2))
+        edges = np.empty((len(times)-1, size, size, 2))
         for i, a, b in np.ndindex(edges.shape[:-1]):
             # End rates belong to only one interval. Their best values
             # follow from monotonicity without searching the grid.
-            if i == 0 and a != (0 if sign < 0 else panels):
+            if i == 0 and a != (0 if sign < 0 else high):
                 continue
-            if i == len(edges)-1 and b != (panels if sign < 0 else 0):
+            if i == len(edges)-1 and b != (high if sign < 0 else 0):
                 continue
             knots = times[i:i+2]
             spline = CubicHermiteSpline(knots, y[i:i+2], [grid[i, a], grid[i+1, b]])
-            if sign < 0 and a == 0 and b == panels:
+            if sign < 0 and a == 0 and b == high:
                 if np.min(y[i:i+2]) <= 0:
                     raise ValueError("uncertainty envelope reaches nonpositive Kelvin")
                 # Scalar solves avoid lost coincident roots in vector PPoly.
@@ -76,13 +104,14 @@ def solve(times_s, temperature_K, rates_K_s, threshold_K, rate_error_K_s, *,
                         raise ValueError("uncertainty envelope reaches nonpositive Kelvin")
             edges[i, a, b] = exposure(knots, lambda at: spline(at).T, 3,
                                       threshold_K, depth=depth, guard=guard_K)["duration_s"]
-        first, last = (0, panels) if sign < 0 else (panels, 0)
+        first, last = (0, high) if sign < 0 else (high, 0)
         edges[0, :, :, :] = edges[0, first, :, :].copy()
         edges[-1, :, :, :] = edges[-1, :, last, :].copy()[:, None, :]
         # On the grid, each selected edge joins two *actual* shared rates.
         # On cells, use opposite endpoints for adjacent incident edges.
         minimize = sign < 0
-        cells = edges[:, :-1, 1:, 0] if minimize else edges[:, 1:, :-1, 1]
+        left, right = (lower, upper) if minimize else (upper, lower)
+        cells = edges[:, left[:, None], right, int(not minimize)]
         bound, _ = _chain(cells, minimize)
         _, path = _chain(edges[..., int(minimize)], minimize)
         path[0], path[-1] = first, last
