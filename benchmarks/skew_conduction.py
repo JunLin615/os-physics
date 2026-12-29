@@ -98,7 +98,7 @@ def exact_load_solution(s):
     return u.reshape(-1,3)[:len(x)]
 
 
-def rail_audit(s, fields):
+def rail_audit(s, fields, scale=None):
     """Compare centroid stress and right rail force and first moments."""
     x = np.array(s["nodes_m"])
     force = np.array(fields["reaction_N"])[:,1]
@@ -109,8 +109,9 @@ def rail_audit(s, fields):
     total = force[on_rail].sum()
     center = force[on_rail] @ x[on_rail]/total
     material = s["materials"][0]
-    beta = material["principal_expansion"]["alpha_per_K"][1]
-    scale = -material["E_Pa"]*beta
+    if scale is None:
+        beta = material["principal_expansion"]["alpha_per_K"][1]
+        scale = -material["E_Pa"]*beta
     target = scale*L**2*(A+B/2)/2
     X, _, Z = (x[s["tetrahedra"]].mean(axis=1)/L).T
     error = np.array(fields["stress_Pa"])

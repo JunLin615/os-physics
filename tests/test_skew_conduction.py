@@ -36,3 +36,20 @@ class Skew(unittest.TestCase):
         self.assertGreater(first["max_component_error_MPa"],6)
         # At fixed n a better stress field can still have a worse resultant.
         self.assertLess(abs(first["force_N"]+2450),abs(second["force_N"]+2450))
+
+    def test_crystal_affine_potential(self):
+        from benchmarks.crystal_rail import model, STRESS
+        from os_physics import solve
+        with patch.object(skew,"B",0.):
+            s = model(2)["structure"]
+            x = np.array(s["nodes_m"])
+            _, expected, _ = skew.exact(x)
+            # Switch off only the nonlinear potential map to isolate elastic rotation.
+            del s["materials"][0]["alpha_law"]
+            d = skew.A*x[:,2]/skew.L
+            r = solve(dict(s,kind="solid",delta_K=d.tolist()))
+            np.testing.assert_allclose(r["displacement_m"],expected,atol=1e-16)
+            sigma = np.zeros_like(r["stress_Pa"])
+            sigma[:,1] = STRESS*d[s["tetrahedra"]].mean(axis=1)
+            np.testing.assert_allclose(r["stress_Pa"],sigma,atol=1e-5,rtol=0)
+            self.assertLess(r["traction_jumps"]["rms_Pa"],1e-5)

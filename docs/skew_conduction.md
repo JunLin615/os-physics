@@ -144,6 +144,36 @@ m=32、n=6 时，角温两项为 +0.213 和 +0.968 K，抽热误差 −0.244 和
 −0.442 J，逐步能量不平衡仍小于 10⁻¹² J。解析变换依赖两种材料定律
 的相同比例因子和上述特定边界。
 
+### Misaligned crystal axes / 三组错开材料轴
+
+```sh
+python benchmarks/crystal_rail.py
+python benchmarks/crystal_rail.py --emit 2 | os-physics - --fields structure/traction_jumps,flux_jumps
+```
+
+Keep the same nonuniform heat flux, nonlinear potential U, tilted rails and
+exact continuum displacement. Set the target stress per U to −1.4 MPa/K
+along y. Resolve that uniaxial stress into the rotated orthotropic axes,
+apply reciprocal uniaxial compliances and three shear compliances, then
+subtract this elastic strain from the prescribed total strain per U.
+Diagonalize the remainder for expansion axes. Multiply those principal
+values by 0.02/K to get the slopes. This synthetic construction separates
+conduction, elasticity and expansion directions. It does not identify a real
+material. Check the linear-potential quadratic patch in test_skew_conduction.
+
+At n=6 the linear elements give −2451.59 N versus −2452.61 N for quadratic
+elements (exact −2450 N). The closer resultant coexists with a poorer slope
+127.54 versus 147.58 ppm (exact 150), and larger traction jumps 2.117 versus
+0.049 MPa. Compare both quantities before relying on a support ranking.
+
+保持原非均匀热流、变温势函数 U、斜轨与解析位移。每单位 U 指定 y 向
+−1.4 MPa/K，应力旋入正交材料轴，用互易柔度和三个剪切模量独立求弹性
+应变，从总应变中扣除后对角化得到膨胀主轴，切线斜率取主值乘 0.02/K。
+这是导热、弹性和膨胀方向错开的构造解，未辨识真实材料。
+n=6 一、二阶反力分别 −2451.59、−2452.61 N（解析 −2450），一阶更接近；
+但倾角为 127.54、147.58 ppm（解析 150），内面牵引差为 2.117、0.049 MPa。
+仅看总反力会误判局部精度。
+
 ## Directed section powers / 截面双向功率
 
 ```sh
