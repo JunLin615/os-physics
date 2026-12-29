@@ -51,3 +51,37 @@ and plate index during heating and cooling. No specimen measurements.
 曲面解核查非节点位移。限均匀各向同性光学性质、小位移、小斜率、固定光线。
 未计应力光学、光线弯曲、衍射、吸收反馈、多次反射或高阶交叉项。边界点仅作
 数学迹值，实际光束需留口径余量。无实测。
+
+## Weighted aperture · 加权口径
+
+```sh
+python benchmarks/window_readout.py
+python benchmarks/window_readout.py --emit | os-physics - --fields readout/total/angle_rad,readout/total/rms_waves
+```
+
+Optional weights provide nonnegative relative ray powers including any
+quadrature area factors. At least three noncollinear illuminated samples
+are needed. The same plane fit applies at every requested snapshot.
+readout.center_m is the weighted xy centroid. condition is the singular
+value ratio of the weighted centered xy columns. A ratio ≥10¹² is rejected.
+The piston is evaluated at the centroid. path_gradient is the slope of path
+increase along x,y. Dividing by ambient_index gives the small transmitted
+angle for the +z convention. Inspect per-ray residuals as well as RMS.
+The total squared residual RMS equals the two component variances plus
+twice cross_m2. This spatial covariance can be negative. It does not
+describe uncertainty in the material measurements.
+
+In the synthetic nine-point check the x gradient is 2000 K/m, thickness
+4 mm, dn/dT = −8×10⁻⁶/K. Free expansion gives a thickness gradient
+α × 2000 × 0.004. In vacuum the two angular contributions are −64 and
++80 µrad, giving +16 µrad. On the 2×2×2 mesh, quadratic displacement
+reproduces this, while linear displacement gives (−11.66,−7.61) µrad
+and 6.03 nm residual RMS. The sign depends on resolving the displacement.
+
+weights 为各光线非负相对功率，含所需面积求积权。至少三个非共线有效点。
+各快照在同一加权形心拟合平面，condition 为居中加权坐标矩阵奇异值比，
+达到 10¹² 拒算。沿 x、y 的光程斜率除环境折射率给 +z 透射小角。总残差
+均方等于两分项均方之和加两倍 cross_m2，空间协方差可负，不表示材料测量
+不确定度。合成九点例沿 x 温度梯度 2000 K/m，厚 4 mm，自由膨胀与折射率
+分项分别 +80、−64 µrad。2×2×2 网格二阶位移给 +16 µrad，一阶却给
+(−11.66,−7.61) µrad 及 6.03 nm 残差均方根。需核查位移阶次和网格。
