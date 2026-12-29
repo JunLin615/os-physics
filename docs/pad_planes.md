@@ -104,3 +104,56 @@ These counts measure sparsity costs only. No timing or RAM claim.
 内侧原网格、厚度和前沿加密的累计条目分别为 2157、7227、2526 万。
 厚度加倍仅多三次分解，累计条目达到原来的 3.35 倍。结果依赖排序与库，
 不能直接当作内存峰值或耗时。
+
+## Second pulse · 留出脉冲
+
+```sh
+OPENBLAS_NUM_THREADS=1 python benchmarks/pad_budget.py
+OPENBLAS_NUM_THREADS=1 python benchmarks/pad_budget.py --n 1 --count 4 --tolerance 1e-11
+python -m unittest discover -s tests -p 'test_pad*.py'
+```
+
+Select the union of front and slip cuts above with 0.5 W and all friction
+heat leaving through the platen. Freeze those cuts for a separate
+0.25 W synthetic pulse of identical duration. Compare absolute values of
+the **signed mean two-plane reading** from 31 to 41 s. Repeat each case
+sending all slip heat to the platen and then all to the solid. The table
+shows the latter in µrad. Start at n=2 with eight intervals per leg and
+change one setting at a time.
+
+| pad | base | double layers | double intervals | local x cuts |
+|---|---:|---:|---:|---:|
+| inner | +0.41806 | +0.23734 | +0.41652 | +0.54519 |
+| outer | −1.44333 | −1.54152 | −1.46553 | −1.52565 |
+
+The outer time shift splits into −21.36 nrad at fixed shutter cadence
+and −0.84 nrad from sampling twice as often on the refined solution.
+Switching deposition shifts outer base by −1.88e−14 rad, unchanged at
+shown precision when tightening both coupling and equilibrium tolerances
+from 1e−10 to 1e−11 K and N respectively. Small differences or zeros
+can be numerical. Peak explicit factor entries increase from 28788 to
+76492 on doubling thickness. Inner x cut is at 17.5 mm and outer cuts
+at 32.5 and 37.5 mm. No local run if training marks no cuts.
+
+`smaller_sampled` requires strictly separated sampled magnitude ranges
+including both heat partitions. Overlap gives unresolved. At n=1 with
+four intervals per leg the inner signed reading changes from +0.158
+to −0.134 µrad on doubling thickness, so `inner_spans_zero` is true
+even though its sampled magnitudes remain smaller. Neither the ranges
+nor the heat endpoints bound unsampled choices or joint refinements.
+This power holdout uses the same model and has no measured validation.
+
+先用 0.5 W、摩擦热全送支承的工况选出前沿和滑移区加密位置，固定后以
+相同时长 0.25 W 留出脉冲复算。每项分别把摩擦热全送支承、全送实体。
+比较 31 至 41 秒双面有符号均值的绝对值。表中为全送实体的有符号读数
+（微弧度），基准 n=2、每程八步，逐项加倍层数、步数或局部细分 x。
+内侧加点 17.5 mm，外侧 32.5 和 37.5 mm，无标记则跳过局部细分。
+外侧加倍步数在相同曝光采样下变化 −21.36 nrad，再加倍采样变化
+−0.84 nrad。外侧基准分热改变读数约 −1.88e−14 rad，热与力容限
+分别收紧十倍至 1e−11 K 和 1e−11 N 后显示位不变，微差与零仍可能
+受数值精度影响。加倍层数时峰值分解条目从 28788 升至 76492。
+
+两种分热下所有采样绝对值区间严格分离才报告较小侧，重叠则未定。
+n=1 每程四步内侧加倍层数后由 +0.158 变为 −0.134 微弧度，绝对值仍
+较小但符号未定。区间和两端分热不约束未采样条件或联合加密。合成留出
+沿用同一模型，无实测验证。
