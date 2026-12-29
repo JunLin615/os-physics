@@ -313,3 +313,39 @@ ringdown 可用 sensor_logs 替代 readings_m。每通道给来源、内嵌 CSV�
 误差及共享采样造成的跨窗相关。合成 y 通道加 0.3 ms 时间偏移并反极性。
 采样间隔为 2、1、0.5 ms 时，未测和通道相对独立矩阵指数连续平均的
 最大误差分别为 4.188、1.047、0.262 nm。无实测。
+
+### Acquisition uncertainty / 采集不确定度
+
+```sh
+python benchmarks/log_uncertainty.py --emit | os-physics --analysis modal_design - --fields layouts/pair/fit/channels/sum
+```
+
+Optionally put uncertainty in a sensor log. Supply any nonempty subset
+of sample_std_raw (independent sample errors), zero_std_raw,
+relative_gain_std (fractional scale change) and clock_std_s (one timing
+offset). Each of the last three applies to the entire channel. Assume
+independence across sources and sensors and from baseline noise_m2.
+Avoid counting acquisition noise twice. The estimator still weights by
+noise_m2 alone. Use small uncertainties and ensure extra coverage for
+possible timing shifts.
+
+For each trace, integrate linear sample basis functions to form W.
+With gain g, zero and sample errors enter through −g and g W. Fractional
+gain scales the window means. A positive clock shift moves a sample
+later, so the derivative of an average on [a,b] is (z(a)−z(b))/(b−a).
+Return the first-order window covariance_m2, including shared samples
+and common calibration. This allocates a dense matrix per uncertain
+trace. log_covariance_m2_kg adds to nominal initial covariance.
+combined_prediction_std_m and combined_error_std_m include both sources
+and account for a sensor's own use in training. Goodness of fit and
+layout noise scores use only baseline weights. The synthetic example's
+first sum-channel prediction SD increases from 0.515 to 3.634 nm.
+
+每份日志可给 uncertainty，含独立逐样本误差 sample_std_raw 和整条
+记录共用的零位、相对增益与时钟标准差 zero_std_raw、relative_gain_std、
+clock_std_s。各误差源、各传感器与基础 noise_m2 互相独立，避免重复
+计入。拟合权重仍按基础噪声。假定小扰动，时间覆盖需留余量。分段
+线性基函数的积分保留共享采样相关性。正时钟偏移使样本推迟，平均
+值导数为首末位移差除以时长。每条有不确定度的记录输出稠密一阶
+窗口协方差，初态另给附加协方差，合并预测和残差标准差含训练复用
+相关项。合成首窗和通道预测标准差从 0.515 增至 3.634 nm，未实测。
