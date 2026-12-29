@@ -1,4 +1,4 @@
-"""Fit shared thermal conductances or Rayleigh damping across experiments."""
+"""Fit shared support and damping parameters across experiments."""
 import argparse
 from copy import deepcopy
 import json
@@ -17,6 +17,13 @@ _DAMPING = {"mass_damping_per_s": "1/s", "stiffness_damping_s": "s"}
 
 
 def _bind(model, key):
+    if model["kind"] == "support_drive":
+        if key == "stiffness_s":
+            return model, key, "s"
+        for group, field, unit in (("springs", "stiffness_N_m", "N/m"),
+                                   ("delays", "delay_s", "s")):
+            if re.fullmatch(rf"{group}/(0|[1-9][0-9]*)/{field}", key):
+                return read(model, key.rsplit("/", 1)[0]), field, unit
     if model["kind"] == "dynamic" and key in _DAMPING:
         return model, key, _DAMPING[key]
     if model["kind"] == "thermal" and re.fullmatch(r"links/(0|[1-9][0-9]*)/2", key):
@@ -34,7 +41,12 @@ def _bind(model, key):
 
 
 def _unit(kind, path):
-    if kind in ("thermal", "assembly"):
+    if kind == "support_drive":
+        if re.fullmatch(r"samples/\d+/displacement_(real|imag)_m/\d+/[012]", path):
+            return "m"
+        if re.fullmatch(r"samples/\d+/reaction_(real|imag)_N/\d+", path):
+            return "N"
+    elif kind in ("thermal", "assembly"):
         if kind == "assembly" and re.fullmatch(
                 r"structure/(displacement_m/\d+|foundation_resultants/\d+/mean_displacement_m)/[012]", path):
             return "m"

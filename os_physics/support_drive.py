@@ -1,6 +1,7 @@
 """Independent prescribed harmonic support displacements in an inertial frame."""
 import numpy as np
 from scipy.linalg import eigh
+from scipy.sparse import diags
 from scipy.sparse.linalg import eigsh
 
 from . import _sparse
@@ -27,8 +28,33 @@ def _modes(k, m, count):
     return values[:count], vectors[:, :count]
 
 
+def _anchors(groups, fixed, size, field):
+    values = np.zeros(size)
+    assigned = set()
+    for group in groups:
+        optional = {"weights"} if field == "stiffness_N_m" else set()
+        if not isinstance(group, dict) or set(group) - optional != {"dofs", field}:
+            raise ValueError(f"each group needs dofs and {field}")
+        ids = _indices(group["dofs"], size, "dofs")
+        if (not len(ids) or len(set(ids)) != len(ids) or assigned.intersection(ids)
+                or not set(ids).issubset(fixed)):
+            raise ValueError(f"{field} needs unique nonempty dofs from fixed")
+        assigned.update(ids)
+        value = float(_array(group[field], (), field))
+        if field == "stiffness_N_m" and value <= 0:
+            raise ValueError("spring stiffness_N_m must be positive")
+        if "weights" in group:
+            weights = _array(group["weights"], ids.shape, "weights")
+            if min(weights) <= 0 or not np.isclose(sum(weights), 1, rtol=1e-12, atol=0):
+                raise ValueError("spring weights must be positive and sum to one")
+            values[ids] = value*weights
+        else:
+            values[ids] = value
+    return values
+
+
 def solve(structure, drive_Hz, prescribed_real_m, prescribed_imag_m, observe,
-          stiffness_s=0, audit_modes=None):
+          stiffness_s=0, audit_modes=None, springs=(), delays=()):
     """Sparse direct response with internal stiffness-proportional damping."""
     free, K, M, mass = _full_system(**structure)
     fixed = _indices(structure["fixed"], K.shape[0], "fixed")
@@ -46,8 +72,19 @@ def solve(structure, drive_Hz, prescribed_real_m, prescribed_imag_m, observe,
     shape = (len(frequencies), len(fixed))
     prescribed = (_array(prescribed_real_m, shape, "prescribed_real_m")
                   + 1j*_array(prescribed_imag_m, shape, "prescribed_imag_m"))
+    stiffness = _anchors(springs, fixed, K.shape[0], "stiffness_N_m")
+    delay = _anchors(delays, fixed, K.shape[0], "delay_s")[fixed]
+    prescribed *= np.exp(-2j*np.pi*frequencies[:, None]*delay)
+    elastic = stiffness[fixed] > 0
+    if elastic.any():
+        if audit_modes is not None:
+            raise ValueError("audit_modes requires rigid supports, remove springs or audit_modes")
+        free = np.union1d(free, fixed[elastic])
     grid = np.ix_(free, free)
     k, m = K[grid], M[grid]
+    if elastic.any():
+        spring_k = diags(stiffness[free])
+        k = k + spring_k
     static = _sparse.factor(k, "check fixed DOFs, rigid motion and mesh conditioning")
     if audit_modes is not None:
         w2, phi = _modes(k, m, audit_modes)
@@ -59,7 +96,7 @@ def solve(structure, drive_Hz, prescribed_real_m, prescribed_imag_m, observe,
         w = 2*np.pi*hz
         D = (1 + 1j*w*b)*K - w*w*M
         u = np.zeros(K.shape[0], complex)
-        u[fixed] = motion
+        u[fixed[~elastic]] = motion[~elastic]
         load = -(D @ u)[free]
         if audit_modes is not None:
             # Lift by the static displacement so slow support motion survives truncation.
@@ -67,9 +104,18 @@ def solve(structure, drive_Hz, prescribed_real_m, prescribed_imag_m, observe,
             lift = static(f0.real) + 1j*static(f0.imag)
             lifted = u.copy()
             lifted[free] = lift
-        u[free] = _harmonic_solution(D[grid], k, m, w, hz, load)
+        operator = D[grid]
+        if elastic.any():
+            # Undamped springs act on support-to-solid relative motion.
+            applied = np.zeros_like(u)
+            applied[fixed] = stiffness[fixed]*motion
+            load += applied[free]
+            operator = operator + spring_k
+        u[free] = _harmonic_solution(operator, k, m, w, hz, load)
         force = D @ u
         reaction = force[fixed]
+        if elastic.any():
+            force[fixed] -= stiffness[fixed]*(motion - u[fixed])
         selected = u.reshape(-1, 3)[ids]
         power = 0.5*(reaction.conj() * (1j*w*motion)).real
         loss = 0.5*b*w*w*np.vdot(u, K @ u).real
