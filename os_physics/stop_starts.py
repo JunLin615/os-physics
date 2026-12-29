@@ -57,13 +57,23 @@ def _location(mesh, index, node, point):
         if point is not None or type(node) is not int or node not in np.asarray(faces):
             raise ValueError("choose one stop node or one material point")
         return dict(watch_node=node, vertices=[node], weights=[1.])
-    if not isinstance(point, dict) or set(point) != {"point_m", "tolerance_m"}:
+    if not isinstance(point, dict) or set(point)-{"triangle_index"} != {"point_m", "tolerance_m"}:
         raise ValueError("watch_point needs point_m and tolerance_m")
+    candidates = []
     ids, weights, report = _project([point["point_m"]], mesh["nodes_m"], faces,
-                                    point["tolerance_m"])
+                                    point["tolerance_m"], candidates=candidates)
     if not len(ids):
         raise ValueError("watch point outside stop or beyond tolerance")
-    return dict(watch_point=point, vertices=ids[0].tolist(), weights=weights[0].tolist(),
+    report["candidates"] = candidates
+    nearest = report["triangle_indices"][0]
+    selected = point.get("triangle_index", nearest)
+    by_index = {r["triangle_index"]: r for r in candidates}
+    if type(selected) is not int or selected not in by_index:
+        raise ValueError("triangle_index must identify an eligible stop face")
+    choice = by_index[selected]
+    report.update(nearest_triangle_index=nearest, triangle_indices=[selected],
+                  distance_m=[choice["distance_m"]], max_distance_m=choice["distance_m"])
+    return dict(watch_point=point, vertices=choice["vertices"], weights=choice["weights"],
                 projection=report)
 
 
