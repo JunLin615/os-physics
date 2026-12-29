@@ -34,7 +34,7 @@ def moments(d):
     return (A, B) if count == 1 else (mass-A, cubic(d)-B)
 
 
-def reference(mesh, rtol=1e-10, *, gap_m=3.7e-6, watch=None, sample_s=None):
+def reference(mesh, rtol=1e-10, *, gap_m=3.7e-6, watch=None, sample_s=None, condensed=False):
     # Only coordinates and connectivity are reused. Displacements are
     # component-major. Material is isotropic with zero Poisson ratio.
     x = np.array(mesh["nodes_m"])
@@ -61,13 +61,31 @@ def reference(mesh, rtol=1e-10, *, gap_m=3.7e-6, watch=None, sample_s=None):
                 row = np.zeros(3*n)
                 row[ids+n*a] += grad[b]/2
                 row[ids+n*b] += grad[a]/2
-                K += E*v*np.outer(row, row)
+                live = np.flatnonzero(row)
+                K[np.ix_(live, live)] += E*v*np.outer(row[live], row[live])
         face = ids[xyz[:, 0] == .02]
         if len(face) == 3:
             faces.append((face, abs(np.linalg.det(np.c_[np.ones(3), x[face, 1:]]))/2))
     free = np.tile((x[:, 1] > 0) & (x[:, 1] < .01), 3)
     load = E*alpha*(G.T @ (volume[:, None]*P))
     cap = np.diag(1e6*(P.T @ volume))
+
+    if condensed:
+        # Eliminate all free coordinates except the normal motion on the shoe.
+        surface = np.flatnonzero(free[:n] & (x[:, 0] == .02))
+        inside = np.setdiff1d(np.flatnonzero(free), surface)
+        coupling = K[np.ix_(inside, surface)]
+        fixed = np.zeros(3*n)
+        fixed[:n] = .001*x[:, 1]
+        fixed[free] = 0.
+        affine = np.column_stack((-K @ fixed, load))
+        lift = np.linalg.solve(K[np.ix_(inside, inside)],
+                               np.column_stack((affine[inside], -coupling)))
+        direct, response = lift[:, :n+1], lift[:, n+1:]
+        stiffness = K[np.ix_(surface, surface)]+coupling.T @ response
+        drive = affine[surface]-coupling.T @ direct
+        base = G[:, inside] @ direct[:, 1:]
+        influence = G[:, surface]+G[:, inside] @ response
 
     def evaluate(theta):
         u = np.zeros(3*n)
@@ -79,6 +97,13 @@ def reference(mesh, rtol=1e-10, *, gap_m=3.7e-6, watch=None, sample_s=None):
                 a, b = moments(d[ids])
                 C[np.ix_(ids, ids)] += area*spring*a
                 B[np.ix_(ids, ids)] += area*spring*.0004*b
+            if condensed:
+                residual = stiffness @ u[surface]-drive @ np.r_[1., theta]+C[surface] @ d
+                reduced = stiffness+C[np.ix_(surface, surface)]
+                if np.linalg.norm(residual) < 1e-9:
+                    break
+                u[surface] -= np.linalg.solve(reduced, residual)
+                continue
             residual = K @ u-load @ theta
             residual[:n] += C @ d
             tangent = K.copy()
@@ -90,7 +115,10 @@ def reference(mesh, rtol=1e-10, *, gap_m=3.7e-6, watch=None, sample_s=None):
         else:
             raise RuntimeError("independent equilibrium unresolved")
         # Implicit differentiation of mechanical equilibrium.
-        derivative = G[:, free] @ np.linalg.solve(reduced, load[free])
+        if condensed:
+            derivative = base+influence @ np.linalg.solve(reduced, drive[:, 1:])
+        else:
+            derivative = G[:, free] @ np.linalg.solve(reduced, load[free])
         stress = E*(derivative-alpha*P)
         effective = cap+P.T @ ((alpha*volume*(300+P @ theta))[:, None]*stress)
         flow = B @ theta

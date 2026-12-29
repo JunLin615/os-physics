@@ -1230,3 +1230,22 @@ estimate a joint-grid limit.
 
 独立参照中，仅将 x、y、z 中一向加倍分别推移 +71.23、+215.91、+17.54 纳米。
 5.12 微米时接触判断也依赖网格，不可将三项相加当作联合极限。
+
+### Condensed coupon reference / 试块参照静力凝聚
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_condensed`.
+The optional `condensed=True` in `benchmarks.shoe_ode.reference`
+eliminates free mechanical coordinates except the shoe's normal
+motion. The interior response to prescribed motion, thermal loading
+and surface displacements is evaluated by a single block solve.
+Recover the strain derivative with both direct thermal response and
+the lift of the changing surface solution. The thermal system stays
+dense. On 6×4×2 the repeated mechanical solves drop from 189 to 9
+coordinates and peak final pressure difference is below 0.0001 Pa.
+The two paths share element assembly, contact moments and time integration.
+Timings vary, especially on small meshes.
+
+独立试块参照可选静力凝聚，预求内部对约束位移、温度和接触面法向位移的响应。
+恢复应变导数时保留温度直接贡献及接触面响应，热系统仍为稠密。
+6×4×2 格反复求解的力学自由度由 189 减至 9，末态压强最大差低于 0.0001 Pa。
+两路共享单元组装、接触积分及时间推进，仅核对消元。小网格未必提速。
