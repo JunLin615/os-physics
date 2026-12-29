@@ -1,0 +1,11 @@
+{
+  "source": "Synthetic restrained coupon from public aluminum fits with assumed correlated errors",
+  "analysis": "identify",
+  "readings": {
+    "estimates/0": {"absolute": 1e-6, "unit": "K"},
+    "estimates/1": {"absolute": 1e-11, "unit": "m²"},
+    "rank": {"absolute": 0, "unit": "1"},
+    "holdout/0/error": {"absolute": 0.001, "unit": "N"},
+    "holdout/0/prediction_std": {"absolute": 0.001, "unit": "N"}
+  }
+}

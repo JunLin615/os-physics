@@ -150,7 +150,7 @@ columns mean zero. Use columns of a covariance factor for correlated inputs.
 The derivative includes both fit maps, final modulus and mounting length.
 `shared_N` gives signed force changes per source, whose outer products sum
 to covariance_N2. Check that plausible perturbations stay within the fit.
-The local approximation assumes exact table temperatures and area. Fit
+The local approximation assumes exact area and defaults to exact table temperatures. Fit
 residuals remain separate, since they do not specify a noise distribution.
 
 For the two cases above the synthetic sources give 12.896 and 23.654 N
@@ -165,7 +165,35 @@ sources 各名称为独立零均值、单位方差误差源。每源给出带符
 E_Pa 和 length_ratio 按表行排列，mount_K 和 final_K 按试件排列，
 缺列按零处理。相关输入可用协方差因子的各列。逐源求导包含拟合、
 终态模量和安装长度，shared_N 各列外积相加得到 covariance_N2。
-仅作一阶传播，假定表格温度与面积精确，需检查扰动后温度仍在表内。
+仅作一阶传播，假定面积精确，表格温度默认精确，需检查扰动后温度仍在表内。
 上述两例在假设误差下标准差为 12.896、23.654 N，互协方差 −36.014 N²。
 校准源同时影响两列材料数据和安装温度。误差源均为合成假设，
 拟合残差无已知概率分布，另用上节留出温度核查偏差。
+
+### Errors on the temperature axis · 温标误差
+
+```sh
+python benchmarks/curve_budget.py --abscissa | os-physics - --fields restraint/shared_N
+```
+
+Include `table_K` in a source to shift CSV temperatures in row order
+(K increments, also for T_C). Each derivative holds measured values
+fixed unless E_Pa or length_ratio increments are supplied too. For either
+design matrix X, coefficients b and residual r = y − Xb, solve
+XᵀX db = Xᵀ(dy − dX b) + dXᵀr via the pseudoinverse of X. The last term
+matters when the fit is imperfect. This propagates uncertainty through
+the same equal-weight fit. It does not correct errors-in-variables bias.
+Ensure perturbations preserve ordering and bracket the working temperatures.
+
+A 0.2 K common shift of table, installation and final temperatures cancels
+to roundoff. Shifting only the table gives +4.087 and −4.148 N. Moving the
+95 K row alone gives −4.286 and −1.612 N. These are separate synthetic
+error sources. Combined with the original budget they give −46.056 N²
+cross covariance. For inverse fits see [coupon replay](identify.md#replay-a-coupon-fit--限长杆回放).
+
+误差源内可增列 table_K，按表格行给温度增量，T_C 输入也按 K 增量。
+未给模量和长度增量时保持这两列原读数。按上式对等权拟合求导，
+残差项在非精确拟合时也需保留。未校正自变量含噪的估计偏差。
+扰动后仍应严格升温且覆盖工作区间。表格、安装、终温同偏 0.2 K 时
+一阶影响抵消，仅偏移表格得 +4.087、−4.148 N，仅移动 95 K 一行得
+−4.286、−1.612 N。作为独立合成误差源并入上节后互协方差 −46.056 N²。
