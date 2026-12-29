@@ -1,27 +1,78 @@
-"""Affine isotropic conductivity over a declared interval per material."""
+"""Affine scalar or tensor conductivity over a declared interval per material."""
 import numpy as np
 
 from . import _sparse
 
 
+def field(values, count, label="conductivity_W_mK"):
+    """Allow a scalar or a symmetric matrix per material in structure coordinates."""
+    if not isinstance(values, (list, tuple, np.ndarray)) or len(values) != count:
+        raise ValueError(f"need one {label} per material")
+    entries = []
+    for i, value in enumerate(values):
+        a = np.asarray(value, float)
+        if (a.shape not in ((), (3, 3)) or not np.isfinite(a).all()
+                or not np.allclose(a, a.T, atol=0, rtol=1e-12)):
+            raise ValueError(f"{label} material {i} requires a finite scalar or symmetric 3x3 tensor")
+        entries.append(a if a.ndim == 0 else .5*a + .5*a.T)
+    if any(a.ndim for a in entries):
+        entries = [a if a.ndim else a*np.eye(3) for a in entries]
+    return np.asarray(entries)
+
+
+def positive(k):
+    if not np.isfinite(k).all():
+        raise ValueError("nonfinite conductivity, check slope and temperature range")
+    minima = k if k.ndim == 1 else np.linalg.eigvalsh(k)[:, 0]
+    bad = np.flatnonzero(minima <= 0)
+    if len(bad):
+        raise ValueError(f"need positive k (positive definite) throughout range_K, material {bad[0]}")
+
+
+def operator(k, grad):
+    return -k*grad.T if k.ndim == 0 else -k @ grad.T
+
+
 class Law:
-    def __init__(self, cells, ids, k, blocks, slope_W_mK2, reference_K, range_K):
-        slopes = np.asarray(slope_W_mK2, float)
+    def __init__(self, cells, ids, k, slope_W_mK2, reference_K, range_K):
+        slopes = field(slope_W_mK2, len(k), "slope_W_mK2")
         ref = np.asarray(reference_K, float)
         limits = np.asarray(range_K, float)
-        if (slopes.shape != k.shape or ref.shape != k.shape or limits.shape != (len(k), 2)
-                or not np.isfinite(limits).all() or np.any(limits[:, 0] <= 0)
-                or np.any(limits[:, 0] >= limits[:, 1])
-                or np.any(ref < limits[:, 0]) or np.any(ref > limits[:, 1])
-                or np.any(k[:, None] + slopes[:, None]*(limits-ref[:, None]) <= 0)):
-            raise ValueError("need slope_W_mK2, reference_K within range_K and positive k throughout per material")
+        if (ref.shape != (len(k),) or limits.shape != (len(k), 2)
+                or not np.isfinite(ref).all() or not np.isfinite(limits).all()
+                or np.any(limits[:, 0] <= 0) or np.any(limits[:, 0] >= limits[:, 1])
+                or np.any(ref < limits[:, 0]) or np.any(ref > limits[:, 1])):
+            raise ValueError("need reference_K within range_K per material")
+        if k.ndim != slopes.ndim:
+            if k.ndim == 1:
+                k = k[:, None, None]*np.eye(3)
+            else:
+                slopes = slopes[:, None, None]*np.eye(3)
+        # Convexity of the positive definite cone covers the entire interval.
+        for endpoint in limits.T:
+            positive(k + slopes*(endpoint-ref).reshape((-1,) + (1,)*(k.ndim-1)))
         self.cells = cells
-        ids = np.asarray(ids)
-        self.ref = ref[ids]
-        self.k = k[ids]
-        self.ratio = slopes[ids]/self.k
-        self.limits = limits[ids]
-        self.blocks = np.asarray(blocks)
+        if len(ids) != len(cells) or any(type(i) is not int or not 0 <= i < len(k) for i in ids):
+            raise ValueError("invalid material index")
+        self.ids = np.asarray(ids, dtype=int)
+        self.ref = ref[self.ids]
+        self.k = k[self.ids]
+        self.slopes = slopes
+        self.limits = limits[self.ids]
+        self.blocks = []
+        self.operators = []
+
+    def element(self, mid, grad, volume):
+        op = operator(self.slopes[mid], grad)
+        self.operators.append(op)
+        self.blocks.append(-volume*(grad @ op))
+
+    def conductivity(self, temp):
+        delta = self.change(temp).reshape((-1,) + (1,)*(self.k.ndim-1))
+        return self.k + self.slopes[self.ids]*delta
+
+    def flux_change(self, temp):
+        return self.change(temp)[:, None]*np.einsum("ijk,ik->ij", self.operators, temp[self.cells])
 
     def initialize(self, temp, free):
         # Adjacent materials constrain the same shared temperature.
@@ -42,7 +93,7 @@ class Law:
             raise ValueError(f"tetrahedron {i} outside conductivity range_K {self.limits[i].tolist()}")
 
     def change(self, temp):
-        return self.ratio*(temp[self.cells].mean(axis=1)-self.ref)
+        return temp[self.cells].mean(axis=1)-self.ref
 
     def correction(self, temp, tangent):
         values = temp[self.cells]
@@ -50,5 +101,5 @@ class Law:
         if tangent:
             # Each vertex changes the cell mean by one quarter of its update.
             flux = np.einsum("ijk,ik->ij", self.blocks, values)
-            blocks += self.ratio[:, None, None]*flux[:, :, None]/4
+            blocks += flux[:, :, None]/4
         return _sparse.matrix(self.cells, blocks, len(temp))
