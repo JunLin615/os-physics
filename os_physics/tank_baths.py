@@ -13,9 +13,9 @@ _NAMES = ("inventory_kg","capacity_J_K","conductance_W_K","response_s","loss_W_K
 
 
 def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,holdout,
-          bounds,bath_shifts_K,probabilities=None,rtol=1e-8):
-    """Refit each proposed vector of bath corrections, holding out the last run."""
-    table = Fluid(**fluid)
+          bounds,bath_shifts_K,probabilities=None,rtol=1e-8,input_corrections=None):
+    """Refit each joint input scenario, holding out the last run."""
+    nominal = Fluid(**fluid)
     t = np.asarray(times_s,float)
     if t.ndim!=1 or len(t)<2 or not np.isfinite(t).all() or np.any(np.diff(t)<=0):
         raise ValueError("provide increasing finite times_s")
@@ -29,7 +29,6 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
             or not np.isfinite(rates).all() or np.any(rates<0)):
         raise ValueError("provide nonnegative rates at each knot per inlet")
     streams = [(t,r) for r in rates]
-    fixed = np.r_[np.ones(inlet.size),np.zeros(inlet.size)]
     runs = training+[holdout]
     shifts = np.asarray(bath_shifts_K,float)
     if shifts.ndim!=2 or not len(shifts) or shifts.shape[1]!=len(runs):
@@ -43,9 +42,28 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
     if baths.shape!=(len(runs),) or np.ndim(initial_K)!=0:
         raise ValueError("specify scalar bath and initial temperatures")
     corrected = baths+shifts
-    temps = np.r_[inlet,initial_K,corrected.ravel()]
-    if not np.all((table.t[0]<=temps)&(temps<=table.t[-1])):
-        raise ValueError("initial, inlet and corrected bath temperatures must lie in fluid table")
+    if input_corrections is None:
+        input_corrections = [{} for _ in corrected]
+    if not isinstance(input_corrections,list) or len(input_corrections)!=len(corrected):
+        raise ValueError("provide one input correction per bath scenario")
+
+    def prepare(ambient,row):
+        if not isinstance(row,dict) or set(row)-{"fluid","rate_factors","initial_shifts_K"}:
+            raise ValueError("unknown input correction")
+        table = Fluid(**row["fluid"]) if "fluid" in row else nominal
+        gains = np.asarray(row.get("rate_factors",np.ones(inlet.size)),float)
+        if gains.shape!=inlet.shape or not np.isfinite(gains).all() or np.any(gains<=0):
+            raise ValueError("provide a positive finite rate factor per inlet")
+        shifts0 = np.asarray(row.get("initial_shifts_K",np.zeros((len(runs),3))),float)
+        if shifts0.shape!=(len(runs),3):
+            raise ValueError("provide liquid, wall and probe initial shifts per run")
+        starts = float(initial_K)+shifts0
+        temps = np.r_[inlet,starts.ravel(),ambient]
+        if not np.all((table.t[0]<=temps)&(temps<=table.t[-1])):
+            raise ValueError("initial, inlet and corrected bath temperatures must lie in fluid table")
+        return ambient,starts,table,gains
+
+    inputs = [prepare(a,row) for a,row in zip(corrected,input_corrections)]
     measured = np.asarray([[r["wall_K"],r["probe_K"]] for r in runs],float)
     noise = np.asarray(sigma_K,float)
     if (measured.shape!=(len(runs),2,len(t)-1) or noise.shape!=(2,)
@@ -60,17 +78,18 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
             or np.any(limits[:,0]>=limits[:,1])):
         raise ValueError("require increasing positive bounds")
     lo,hi = np.log(limits.T)
-    args = (t,streams,table.enthalpy(inlet),table,initial_K,fixed)
 
-    def fit(ambient):
+    def fit(ambient,starts,table,gains):
+        args = (t,streams,table.enthalpy(inlet),table)
+        fixed = np.r_[gains,np.zeros(inlet.size)]
         cache = {}
 
         def evaluate(x):
             if not np.array_equal(x,cache.get("x")):
                 residual,jac = [],[]
-                for temp,row in zip(ambient[:-1],measured[:-1]):
+                for temp,start,row in zip(ambient[:-1],starts[:-1],measured[:-1]):
                     bath = dict(temperature_K=temp,conductance_W_K=np.exp(x[4]))
-                    _,y,j,_ = _history(*args,x,bath=bath)
+                    _,y,j,_ = _history(*args,start,fixed,x,bath=bath)
                     residual.append(((y-row)/noise).ravel())
                     jac.append((j/noise[None,:,None]).reshape(-1,5))
                 cache.update(x=x.copy(),r=np.concatenate(residual),j=np.vstack(jac))
@@ -82,7 +101,8 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
         rank = int(np.sum(s>rtol*max(1.,s[0])))
         active = {k:"lower" if a<0 else "upper" for k,a in zip(_NAMES,sol.active_mask) if a}
         params = dict(zip(_NAMES,np.exp(sol.x).tolist()))
-        result = dict(bath_K=ambient.tolist(),rank=rank,singular_values=s.tolist(),
+        result = dict(bath_K=ambient.tolist(),initial_K=starts.tolist(),fluid=table.summary,
+                      rate_factors=gains.tolist(),rank=rank,singular_values=s.tolist(),
                       chi_square=float(sol.fun@sol.fun),observations=int(sol.fun.size))
         if not sol.success or rank<5 or active:
             return dict(result,status="unresolved",candidate=params,active_bounds=active,
@@ -90,7 +110,7 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
         factor = vh.T/s
         audit = dict(samples=t)
         bath = dict(temperature_K=ambient[-1],conductance_W_K=params["loss_W_K"])
-        fluid_K,y,_,_ = _history(*args,sol.x,audit=audit,bath=bath)
+        fluid_K,y,_,_ = _history(*args,starts[-1],fixed,sol.x,audit=audit,bath=bath)
         # Sum across intervals before projecting through the common fit.
         gradients = np.array([audit[k].sum(axis=0) for k in ("gradient","bath_gradient")])
         heat_factor = gradients@factor
@@ -102,7 +122,7 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
                                  fluid_K=fluid_K.tolist(),wall_K=y[:,0].tolist(),probe_K=y[:,1].tolist(),
                                  **{k:audit[k].tolist() for k in ("exported_J","bath_loss_J","imbalance_J")}))
 
-    rows = [fit(a) for a in corrected]
+    rows = [fit(*spec) for spec in inputs]
     report = dict(source=source,parameter_order=list(_NAMES),heat_order=["exported_J","bath_loss_J"],
                   scenarios=rows)
     if probabilities is not None:
