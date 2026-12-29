@@ -225,3 +225,41 @@ bound or experimental validation.
 均质自由件用原点及 x、y 轴上约束去刚体运动，上式应变正好抵消热应变。
 二次元恢复两个方向各 100 ppm 和残余 105.409 nm。该对照只检验符号、
 位移和口径积分，不能为非线性支承算例给出误差界。均未实测。
+
+### Isolating displacement error / 分离位移误差
+
+```sh
+python -m pip install scikit-fem
+OPENBLAS_NUM_THREADS=1 python benchmarks/offset_hex.py
+```
+
+Freeze the full piecewise linear temperature after cooling for the emitted
+two-brick case above. Sample inside the original tetrahedra at independent
+hexahedral quadrature points. Assemble vector Q2 elasticity and both
+spring faces with scikit-fem, then project reflected path by square moments
+on x = 20 mm. Check both pad areas and the optical area (each 100 mm²)
+and vanishing z slope. The tetrahedral baseline gives −8.49750 ppm in y
+and 90.39081 nm RMS. Columns nx, nt are counts per part along x and
+each transverse direction. q is the requested thermal load quadrature
+order. The piecewise temperature gradient jumps within hexahedra.
+
+固定上述两格导出算例冷却后的四面体分片线性温度场。在独立六面体积分点
+求值，用 scikit-fem 重新组装二次位移和两侧弹簧，用正方形矩积分解
+x=20 mm 的反射光程。检查两块支承面与镜面各 100 mm²，以及 z 梯度为零。
+四面体基准 y 梯度 −8.49750 ppm，残余 90.39081 nm。每件 x 向 nx 格，
+各横向 nt 格。q 是热载荷求积阶次，六面体内温度梯度存在跳变。
+
+| nx | nt | q | Q2 y / ppm | Q2 RMS / nm |
+|---:|---:|---:|---:|---:|
+| 2 | 2 | 4 | −8.45705 | 89.93969 |
+| 2 | 2 | 8 | −8.48244 | 89.74807 |
+| 4 | 2 | 4 | −8.50836 | 91.79301 |
+| 2 | 4 | 4 | −8.51775 | 92.23088 |
+
+Refining either direction reverses the sign of both differences.
+Increasing q alone reduces the slope discrepancy but increases the RMS
+discrepancy. These differences include load integration error and cannot
+bound the shared thermal error. Synthetic only.
+
+单独加密任一方向都使两项差值反号。只提高 q 时梯度差缩小而残余差变大。
+差值包含热应变载荷求积误差，无法约束共用温度场的误差。仅合成。
