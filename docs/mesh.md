@@ -83,3 +83,39 @@ annulus 绕 +z 生成整周空心圆柱，origin_m 是底面中心。shape 依�
 上例内外径向坐标 10、20 mm，厚 5 mm，端面绝热，壁温 310、300 K，导热率
 10 W/(m K)，圆柱解析热流 4.532360 W。上列四组冷端热流分别检查径向和周向
 误差。热平衡不能代替几何与温度误差检验。
+
+## Import tagged Gmsh solids · 导入带标签的 Gmsh 实体
+
+```sh
+python -m os_physics.gmsh examples/coupon.msh --frame bench --length-m .001
+python benchmarks/import_coupon.py | os-physics - --fields metadata,reaction_N
+```
+
+Call `os_physics.gmsh.read(text, frame, length_m)` with metres per input
+length unit and a shared right-handed coordinate system. No rotation or
+unit inference. See the [Gmsh MSH 2.2 format](https://gmsh.info/doc/texinfo/gmsh.html#MSH-file-format-version-2-_0028Legacy_0029).
+Export ASCII 2.2 with exactly MeshFormat, PhysicalNames, Nodes and Elements.
+Use positive linear tetrahedra, optional linear exterior triangles, one
+physical tag and optionally one geometrical tag per element. Name every
+physical group uniquely. All declared groups and nodes must be used.
+Higher order, partitions, internal labelled interfaces and field data are
+outside this reader. Check for global overlaps and unintended free surfaces
+separately. The reader checks local incidence and orientation.
+
+Indices follow file order, starting at zero. node_tags and cell_tags
+preserve original IDs. Rebuild material_ids from cell_regions by name.
+Inspect region_counts, node_sets and unlabelled_faces before assigning
+loads. Labelled faces are oriented outward. Untagged exterior faces have
+no automatic conditions. The [synthetic example](../benchmarks/import_coupon.py)
+applies 100 kPa to a sloping triangle on a 10 mm tetrahedron. Reactions
+sum to (5,5,5) N. Optional meshio independently reads the same fixture
+in tests/test_gmsh.py.
+
+输入坐标每单位对应的米数及公共右手系名称，程序不推测单位或旋转坐标。
+仅支持上述四段 ASCII MSH 2.2 文本、正向线性四面体和可选外表面三角形。
+每单元给物理标签和可选几何标签，各物理组名称须唯一且被使用，节点不得闲置。
+不支持高阶、分区、带标签的内界面及场数据。检查局部邻接及朝向，全局重叠和
+意外自由面仍需另查。节点与体单元从零按文件顺序编号，原编号保存在 node_tags
+和 cell_tags。按 cell_regions 名称重建材料映射。施加载荷前核对分区计数、节点集
+及未标记外面数，命名面已调为外向。合成 10 mm 四面体斜面施压 100 kPa，支反力
+和 (5,5,5) N。可选 meshio 独立复读同一试件。
