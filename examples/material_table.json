@@ -1,0 +1,7 @@
+{
+  "kind": "material_table",
+  "source": "Synthetic coupon, constant mass density",
+  "csv_text": "T_C,conductivity_W_mK,cp_J_kgK\n0,10,400\n10,12,450\n20,14,500",
+  "density_kg_m3": 2500,
+  "reference_K": 283.15
+}

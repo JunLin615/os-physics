@@ -110,3 +110,5 @@ os-physics examples/shutter_random.json --fields linear_covariance_rad2
 [Sliding and unloading · 滑动与卸载](docs/surface_contact.md) ·
 [Startup · 启动响应](docs/solid_modes.md) ·
 [Cross spectra · 互谱](docs/shutter.md#random-displacement-cross-spectra--随机位移互谱)
+
+[Import thermal CSV tables and check a NIST curve · 导入热物性表与复算公开曲线](docs/material_table.md)
