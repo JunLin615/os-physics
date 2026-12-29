@@ -32,6 +32,8 @@ class Section(unittest.TestCase):
         for key in ("down","other"):
             self.assertAlmostEqual(out[key]["area_m2"],.0001)
             self.assertAlmostEqual(out[key]["net_W"],.4)
+            self.assertAlmostEqual(out[key]["nodal_cut_W"],.4)
+            self.assertAlmostEqual(out[key]["section_minus_nodal_W"],0.)
         t["heat_sections"]["down"]["origin_m"] = [0,0,0]
         with self.assertRaisesRegex(ValueError,"no heat section area"):
             solve(m)
@@ -44,4 +46,15 @@ class Section(unittest.TestCase):
         initial, hot, end = [s["heat_sections"]["cut"] for s in r["snapshots"]]
         self.assertAlmostEqual(initial["net_W"],0)
         self.assertAlmostEqual(hot["reverse_W"],100*22.5/.001*.0005**2/2)
+        # Node 1 receives 0.75 W and stores half of that in the first step.
+        self.assertAlmostEqual(hot["nodal_cut_W"],-.375)
+        self.assertAlmostEqual(hot["section_minus_nodal_W"],.09375)
         self.assertEqual(end,r["heat_sections"]["cut"])
+
+    def test_boundary_trace_at_a_thermostat(self):
+        m = example("assembly-pulse")
+        m.update(fixed_K={"0":300,"1":[300,310,310],"2":300,"3":300})
+        m["heat_sections"] = dict(cut=dict(origin_m=[0,0,0],normal=[1,0,0],side="plus"))
+        section = solve(m)["heat_sections"]["cut"]
+        self.assertAlmostEqual(section["nodal_cut_W"],-10/60)
+        self.assertAlmostEqual(section["net_W"],-.5)
