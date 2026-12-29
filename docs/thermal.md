@@ -288,7 +288,7 @@ For a transient nodal network, the last field of each convection or
 radiation row can be a positive temperature in K or an array of one
 positive value per interval. Each value is held constant to the next
 time stamp. The first applies immediately after initialization.
-Continue using constant hA, emissivity and area. Fixed nodes retain
+Use constant emissivity and area. Fixed nodes retain
 their given temperatures. Exponential schemes support varying air
 temperature with constant conductances. Radiation requires backward
 Euler. In sliding use the same format in network. The time refinement
@@ -302,8 +302,31 @@ the time constant is one second. Starting at 300 K, T(1) equals
 Heat to the environment is −12.64241 then +28.22474 J.
 
 瞬态节点热网的 convection、radiation 每行末项可给正的开尔文常数或
-按时间区间排列的正温度数组。每段恒定，首项从初始时刻生效。对流热导、
-发射率、面积及恒温节点保持不变。空气温度变化可用指数法，辐射采用
+按时间区间排列的正温度数组。每段恒定，首项从初始时刻生效。发射率、
+面积及恒温节点保持不变。空气温度变化可用指数法，辐射采用
 后向欧拉。滑移热网格式相同，加密分析对细分区间重复原值。此合成例
 两股气流等效环境由 310 切至 290 K，时间常数 1 s，先吸热 12.64241 J，
 再放热 28.22474 J。未实测。
+
+### Fan switching / 风量切换
+
+```sh
+python -c 'import json; c=json.load(open("examples/bath_history.json")); c["convection"][0][1]=[0,2]; print(json.dumps(c))' | os-physics - --fields history_K,intervals/1/paths/convection_J
+```
+
+In a transient convection row, hA may also be a nonnegative W/K
+value per interval. Zero turns off this path. The solver rebuilds
+its linear operator when total hA changes at any node. Path energy
+output adds convection_J and radiation_J with matching node lists
+convection_nodes and radiation_nodes. Entries follow boundary rows
+with generated grid baths first. Positive values remove heat.
+For the example above the first stream is off initially. In the next
+interval it removes 43.55934 J while the second adds 18.22033 J,
+leaving the node at 287.33049 K. This prescribes film conductance.
+Airflow, fan heating and natural convection require separate inputs.
+
+瞬态 convection 的 hA 可按区间给出非负 W/K 值，零表示关闭该支路。
+节点总热导变化时重新构建线性算子。启用路径能量后，convection_J 和
+radiation_J 按边界行报告移热量，附对应节点，网格自动生成的边界排在前面。
+上例首股气流先关闭，后移走 43.55934 J，同时另一股补入 18.22033 J，
+末温 287.33049 K。热导为指定值，未预测气流、风机发热或自然对流。

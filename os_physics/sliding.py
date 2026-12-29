@@ -241,23 +241,23 @@ def _coupled(command, track, extension, k, drive, closure, kn, beta, mu, interce
 
 def _bath_steps(network, count, indices):
     """Select or repeat interval baths without changing constant rows."""
+    def select(value):
+        if np.isscalar(value):
+            return value
+        if len(value) != count:
+            raise ValueError("bath history needs one value per sliding interval")
+        if np.isscalar(indices):
+            item = value[indices]
+            if not np.isscalar(item):
+                raise ValueError("bath history needs scalar values")
+            return item
+        return np.asarray(value, float)[indices].tolist()
+
     result = network.copy()
-    for name in ("convection", "radiation"):
-        if name not in network:
-            continue
-        rows = []
-        for *prefix, value in network[name]:
-            if not np.isscalar(value):
-                if len(value) != count:
-                    raise ValueError("bath history needs one temperature per sliding interval")
-                if np.isscalar(indices):
-                    value = value[indices]
-                    if not np.isscalar(value):
-                        raise ValueError("bath history needs scalar temperatures")
-                else:
-                    value = np.asarray(value, float)[indices].tolist()
-            rows.append([*prefix, value])
-        result[name] = rows
+    if "convection" in network:
+        result["convection"] = [[i, select(ha), select(air)] for i,ha,air in network["convection"]]
+    if "radiation" in network:
+        result["radiation"] = [[*prefix, select(sky)] for *prefix,sky in network["radiation"]]
     return result
 
 
