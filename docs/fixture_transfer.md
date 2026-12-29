@@ -627,3 +627,32 @@ moment only. The mechanics share the same contact solver.
 分别为 1/2 + a(1/2−U)、1/2 + b(1/2−U)、1/2 ± c(1/2−U)。
 三者相乘再对 U 积分即得。用逐单元均值 mean_delta_K 对照，
 仅验证温度矩，力学仍共用接触求解器。
+
+### Comparing the two controls / 对比两种控制条件
+
+For the prescribed field above with a 20 × 4 × 2 mechanical grid,
+reversing the diagonal shifts tilt from −107.293253 to −103.231564 nrad
+with P1 temperature, and from −104.945372 to −105.002202 nrad with Q1.
+For coupled cooling, use the preceding trilinear feedback loop instead.
+The default path runs along x from 18 to 20 mm at y = 2.71 mm and
+z = 0.41 mm. The following values use two mechanical layers.
+
+指定温场下，20 × 4 × 2 力学网格反向前后的倾角差绝对值从 P1 温场的
+4.062 nrad 降到 Q1 的 0.057 nrad。下表改用前述三线性反馈命令与两层
+力学网格，沿默认路径对 σzz 取长度加权均值与标准差。
+
+| Plane p / 面内倍率 | Reverse z / 反向 | Tilt / 倾角 (nrad) | Mean / 均值 (Pa) | Std / 标准差 (Pa) |
+|---|---|---:|---:|---:|
+| 2 | no / 否 | 20.270456 | −776.26 | 886.22 |
+| 2 | yes / 是 | 20.278029 | −896.28 | 923.89 |
+| 3 | no / 否 | 20.274925 | −1060.22 | 779.45 |
+| 3 | yes / 是 | 20.266237 | −895.00 | 763.92 |
+
+At p = 3 the tilt difference stays below 0.009 nrad while mean stress
+differs by about 165 Pa. The spread across these four tilts does not
+cover thickness, heat grid or element family error. The 20 nrad
+decision remains open. These are synthetic numerical comparisons.
+
+面内倍率 3 时倾角差小于 0.009 nrad，平均应力却仍差约 165 Pa。
+四个倾角的离散范围未包括厚度、热网格与单元类型误差。20 nrad 判断
+仍未决。仅为合成数值对照。
