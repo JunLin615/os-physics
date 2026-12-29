@@ -61,3 +61,5 @@ synthetic numerical controls without experimental or nanoscale validation.
 顶面均温均为 301.635578862 K。表列 Cartesian 矩、顶面均温、相对四面体均温差
 及四面体顶面最大节点误差。偶数层仅在此例对齐，奇数层混合两种吸收密度。
 不能据对齐结果断言一般收敛，也不能据均温推断局部温度。未验证纳米尺度材料或实物。
+
+[Local thermometer holdout · 局部测温留出](assembly.md#finite-thermometers--有限面积测温)

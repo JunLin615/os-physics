@@ -92,6 +92,33 @@ def _bath(x, patch, count, faces, h_W_m2K, bath_K):
     return operator, weights, temp, float(areas.sum())
 
 
+def _thermometer(x, cells, mesh_frame, faces, frame, nodes_m, triangles,
+                 response, tolerance_m=1e-10):
+    """Integrate a dimensionless response times T using the P1 overlap operator."""
+    from . import overlap
+    if frame != mesh_frame:
+        raise ValueError("use the same thermometer and structure frame")
+    density = np.asarray(response, float)
+    if (density.shape != (len(nodes_m),) or not np.isfinite(density).all()
+            or np.any(density < 0) or not density.any()):
+        raise ValueError("thermometer requires nonnegative nonzero nodal response")
+    target, ids = _patch_reader(x, cells)(faces)
+    sensor = dict(nodes_m=nodes_m, triangles=triangles)
+    report = overlap.solve(frame, sensor, target, flux_W_m2=density,
+                           tolerance_m=tolerance_m, require_full=False)
+    if report["a"]["uncovered_faces"]:
+        raise ValueError("incomplete thermometer coverage, check faces, frame and sensor extent")
+    weights = np.asarray(report["b"]["power_W"])
+    integral = weights.sum()
+    if not 0 < integral < np.inf:
+        raise ValueError("unresolved thermometer response integral")
+    weights /= integral
+    indices = np.unique(ids)
+    return dict(frame=frame, indices=indices.tolist(), weights=weights.tolist(),
+                area_m2=report["area_m2"], response_integral_m2=float(integral),
+                centroid_m=(weights @ x[indices]).tolist(), plane_error_m=report["plane_error_m"])
+
+
 def _interfaces(x, cells, frame, interfaces, patch=None):
     """Build sparse temperature jump operators at common-face quadrature points."""
     from scipy.sparse import coo_matrix
@@ -130,7 +157,7 @@ def _interfaces(x, cells, frame, interfaces, patch=None):
 def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
           reference_K, observe, tolerance_m=1e-9, times_s=None, initial_K=None,
           capacity_J_m3K=None, power_scale=None, pose_indices=None, thermal_interfaces=(),
-          thermal_baths=(), radiation=(), conductivity_law=None):
+          thermal_baths=(), radiation=(), conductivity_law=None, thermometers=None):
     """Isotropic per-material conduction with prescribed nodal temperatures."""
     x = np.asarray(structure["nodes_m"], float)
     n = len(x)
@@ -194,6 +221,14 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
     if obs.ndim != 1 or obs.dtype.kind not in "iu" or len(np.unique(obs)) != len(obs) or (
             len(obs)<3 or obs.min()<0 or obs.max()>=n):
         raise ValueError("observe requires three or more unique node indices")
+
+    sensors = {}
+    if thermometers is not None:
+        if not isinstance(thermometers, dict) or not all(
+                isinstance(name, str) and name.strip() and "/" not in name for name in thermometers):
+            raise ValueError("give thermometers as a mapping of names to sensor patches")
+        for name, spec in thermometers.items():
+            sensors[name] = _thermometer(x, cells, structure["frame"], **spec)
 
     def mechanical(temp):
         fields = solid.solve(**structure, delta_K=temp-reference_K)
@@ -298,6 +333,13 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
             dict(index=i, time_s=float(times[i]),
                  pose=pose if i == len(times)-1 else mechanical(np.asarray(temperatures[i]))[1])
             for i in indices]
+    if sensors:
+        for sensor in sensors.values():
+            ids, weights = sensor["indices"], sensor["weights"]
+            sensor["temperature_K"] = float(T[ids] @ weights)
+            if times_s is not None:
+                sensor["history_K"] = (np.asarray(temperatures)[:, ids] @ weights).tolist()
+        history["thermometers"] = sensors
     if radiators or law:
         history["newton_iterations"] = iterations
     if law:

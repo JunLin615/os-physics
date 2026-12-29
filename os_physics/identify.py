@@ -33,6 +33,11 @@ def _bind(model, key):
         if isinstance(link, list) and len(link) == 3:
             return link, 2, "W/K"
     if model["kind"] == "assembly":
+        if re.fullmatch(r"conductivity_W_mK/(0|[1-9][0-9]*)", key):
+            index = int(key.split("/")[1])
+            values = model["conductivity_W_mK"]
+            if isinstance(values, list) and index < len(values):
+                return values, index, "W/(m K)"
         if re.fullmatch(r"thermal_baths/(0|[1-9][0-9]*)/h_W_m2K", key):
             target = read(model, key.rsplit("/", 1)[0])
             return target, "h_W_m2K", "W/(m² K)"
@@ -73,6 +78,9 @@ def _unit(kind, path):
         if re.fullmatch(r"samples/\d+/reaction_(real|imag)_N/\d+", path):
             return "N"
     elif kind in ("thermal", "assembly"):
+        if kind == "assembly" and re.fullmatch(
+                r"thermometers/[^/]+/(temperature_K|history_K/\d+)", path):
+            return "K"
         if kind == "assembly" and _SLOPE.fullmatch(path):
             return "rad"
         if kind == "assembly" and re.fullmatch(
@@ -150,7 +158,7 @@ def solve(source, initial, experiments, rank_rtol=1e-7, rank_atol=0.0, diagnose_
         targets = []
         for path, name in run["bindings"].items():
             obj, key, unit = _bind(model, path)
-            role = ("conductance" if unit == "W/K" else key, unit)
+            role = (unit if unit in ("W/K", "W/(m K)") else key, unit)
             if name not in initial or roles.setdefault(name, role) != role:
                 raise ValueError(f"unknown parameter or inconsistent physical role for {name}")
             targets.append((obj, key, names.index(name)))

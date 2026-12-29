@@ -299,3 +299,47 @@ conductivity_W_mK 是各自参考温度下的值，装配的 reference_K 仍用�
 迭代越界时回退，失败不能断言物理解不存在。热容、膨胀与弹性参数未随温度变化。
 合成一厘米立方体顶面温升解析值 61.803399 K，八等分时最差节点仍偏差
 0.131 K，勿只看面积均温或功率守恒。
+
+## Finite thermometers · 有限面积测温
+
+```sh
+python benchmarks/thermometry.py
+python benchmarks/thermometry.py --emit | os-physics - --fields thermometers
+python benchmarks/thermometry.py --fit 3 > fit.json
+python -m os_physics.identify fit.json
+```
+
+thermometers maps each name (no slash) to an independent planar sensor.
+Give frame, nodes_m, triangles and nonnegative nodal response with a
+nonzero integral. faces identifies the receiving outward exterior triangles
+by global node numbers. Wind the sensor opposite the receiver. Use the same
+reference frame. The full sensor area must be covered even where response
+vanishes. Set tolerance_m for coplanarity, default 1e−10 m. Rebuild faces
+after remeshing and keep the sensor coordinates fixed.
+
+The [overlap](overlap.md) quadrature integrates the product of linear
+response and temperature on each clipped triangle. Divide by the response
+integral. Inspect area_m2, response_integral_m2, plane_error_m and effective
+centroid_m. Normalized weights apply at indices for temperature_K and
+history_K including time zero. These sensors are passive, with no thermal
+mass, contact resistance, motion or temporal filtering.
+
+[Identification](identify.md) accepts thermometers/name/temperature_K
+or thermometers/name/history_K/i in kelvin and conductivity_W_mK/i
+bindings in W/(m K). For the [same two-layer input](volume_compare.md)
+the exact top temperature is uniform, 301.635579 K. A triangular response
+centred at (4.5,3.5,30) nm reads high by 52.52, 24.65 and 10.36 mK for
+1, 3 and 8 depth layers with one lateral brick. On three layers a fit to
+that corner alone gives k=1.015069 instead of 1 with zero degrees of
+freedom. The opposite corner predicts 54.18 mK low (−7.79 prediction
+standard deviations with independent assigned 5 mK uncertainties).
+This synthetic holdout changes position only, without a new heat pulse.
+No experimental verification or general error bound.
+
+thermometers 按名称给出独立平面传感器网格、公共坐标系、非负顶点响应
+response 和外表面三角形 faces，传感器绕向与外表面相反。全域须覆盖，
+重建时更新 faces 并保持测温位置不变。交集内积分线性响应乘温度，再按
+响应积分归一化，报告面积、有效质心、权重、末温及含初值的温度历史。
+未考虑探头热容、热阻、运动和时间滤波。上例三层网格的单角拟合残差接近零，
+仍将导热率高估 1.51%，对角留出低估 54.18 mK。仅位置留出，合成不确定度
+为独立的 5 mK，未实测。
