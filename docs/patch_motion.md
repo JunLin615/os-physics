@@ -98,3 +98,20 @@ in tone count. This does not identify unknown spectra from observations.
 协方差矩阵全部元素之和为方差，cross_m2 含上下两半非对角项，误差为采样减连续。
 近相消或极短曝光可能出现有符号舍入误差。存储量按频率数平方增长，
 限少量已知相干分量，不从观测反演未知谱。
+
+## Position and gain / 安装位置与灵敏度
+
+Run `python -m benchmarks.patch_placement`. A synthetic 9.5 mm triangular
+patch on a 20 mm coupon translates across a slope change. Moving left
+1 mm changes the mean y rotation from −300 to −282.74 nrad for uniform
+gain and to −297.03 nrad for a linear ramp. Final residuals are 0.122
+and 0.041 nm, respectively. Independent strip moments use the affine
+transverse centroid of the triangle. Moving right 1 mm instead loses
+0.125 mm². Neither reading is reported. Offsets are prescribed cases,
+without occurrence probabilities.
+
+20 mm 合成试片上直角边长 9.5 mm 的三角测区左移 1 mm 后跨过折线。
+全窗绕 y 平均转角从 −300 nrad 变为均匀响应的 −282.74 nrad 或线性响应的
+−297.03 nrad，末时残差分别为 0.122 和 0.041 nm。利用横向截条质心随 x
+线性变化，另作一维积分对照。右移 1 mm 则漏覆 0.125 mm²，两种读数均不输出。
+仅指定位置扰动，未赋予概率。
