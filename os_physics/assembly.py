@@ -640,6 +640,9 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
         history["pose_history"] = [poses[i] for i in indices]
         if snapshot_indices is not None:
             history["snapshots"] = [saved[i] for i in snapshots]
+            if structure.get("energy_audit"):
+                from ._elastic_energy import intervals
+                history["mechanical_intervals"] = intervals(structure,history["snapshots"])
     if stop_crossings is not None:
         from ._crossings import locate
         history["stop_crossings"] = locate(

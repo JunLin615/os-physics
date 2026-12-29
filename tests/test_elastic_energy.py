@@ -43,3 +43,31 @@ class ElasticEnergy(TestCase):
             self.assertLess(abs(work["imbalance"]),1e-14)
             self.assertNotEqual(work["constraints"],0.)
             self.assertAlmostEqual(work["springs"],-2*state["foundation_energy_J"],places=15)
+
+    def test_work_on_release(self):
+        from benchmarks.stop_cycle import cycle
+        case = cycle(0,0)
+        case["thermal"]["snapshot_indices"] = [2,3,1]
+        loading,release = solve(case)["fields"]["mechanical_intervals"]
+        # 4 K leaves 40 nm clearance. A trapezoid counts this unloaded travel.
+        force = 1.4e-6/(1/5e8+.36/3.5e8)
+        for sign,row in [(1,loading),(-1,release)]:
+            stop = row["stops"][0]
+            self.assertAlmostEqual(stop["endpoint_error_J"],-sign*.5*force*4e-8,places=13)
+            self.assertAlmostEqual(stop["switched_area_m2"],1e-4,places=13)
+            self.assertAlmostEqual(row["material_contribution_J"],sign*.5*force*1.4e-6,places=13)
+        del case["anchors"]["right"]["stop"]["gap_m"]
+        for row in solve(case)["fields"]["mechanical_intervals"]:
+            self.assertAlmostEqual(row["stops"][0]["endpoint_error_J"],0,places=14)
+
+    def test_load_work(self):
+        from benchmarks.stop_cycle import cycle
+        case = cycle(0,0)
+        end = case["anchors"]["right"]
+        del end["stop"]
+        end.update(foundation=dict(normal_N_m3=1e12,tangent_N_m3=0.),traction_Pa=[1e5,0,0])
+        row = solve(case)["fields"]["mechanical_intervals"][0]
+        # Constant traction 10 N, bar and support in parallel at driven end.
+        dx = 4*2e-5*.02*3.5/4.5
+        self.assertAlmostEqual(row["applied_work_J"],10*dx,places=13)
+        self.assertAlmostEqual(row["foundation_work_J"],-1e8*dx*(10/4.5e8+.5*dx),places=13)
