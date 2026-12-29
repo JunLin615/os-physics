@@ -34,7 +34,42 @@ def _ray(vertices, inverse, cells, point, z0, thickness):
     return segments
 
 
-def solve(case, frame, xy_m, index, dn_per_K, range_K, wavelength_m, source, ambient_index=1.):
+def _readout(xy, weights, ambient_index, wavelength):
+    weights = np.asarray(weights,float)
+    if (weights.shape != (len(xy),) or not np.isfinite(weights).all() or np.any(weights < 0)
+            or not 0 < weights.sum() < np.inf):
+        raise ValueError("provide nonnegative ray weights with finite positive sum")
+    weights = weights/weights.sum()
+    origin = xy[np.argmax(weights)]
+    delta = xy-origin
+    center = origin+weights @ delta
+    offset = delta-weights @ delta
+    root = np.sqrt(weights)
+    matrix = offset*root[:,None]
+    singular = np.linalg.svd(matrix, compute_uv=False)
+    if len(singular) != 2 or singular[1] <= singular[0]*1e-12 or np.count_nonzero(weights) < 3:
+        raise ValueError("need a noncollinear illuminated aperture")
+    # Common geometry lets the two path terms share an identical plane fit.
+    inverse = np.linalg.pinv(matrix)
+    def fit(rows):
+        path = np.array([[r["thermo_optic_m"],r["thickness_path_m"],r["path_change_m"]] for r in rows])
+        piston = weights @ path
+        slope = inverse @ (root[:,None]*(path-piston))
+        residual = path-piston-offset @ slope
+        second = residual.T @ (weights[:,None]*residual)
+        result = dict(center_m=center.tolist(), condition=float(singular[0]/singular[1]),
+                      cross_m2=float(second[0,1]))
+        for j,key in enumerate(("thermo_optic","thickness","total")):
+            rms = float(np.sqrt(second[j,j]))
+            result[key] = dict(piston_m=float(piston[j]), path_gradient=slope[:,j].tolist(),
+                               angle_rad=(slope[:,j]/ambient_index).tolist(),
+                               residual_m=residual[:,j].tolist(), rms_m=rms, rms_waves=rms/wavelength)
+        return result
+    return fit
+
+
+def solve(case, frame, xy_m, index, dn_per_K, range_K, wavelength_m, source, ambient_index=1.,
+          weights=None):
     """Evaluate +z rays between fixed exterior reference planes at each saved state."""
     if (case.get("kind") != "parts" or len(case["parts"]) != 1 or not case.get("thermal")
             or frame != case["frame"] or not isinstance(source,str) or not source.strip()):
@@ -53,6 +88,7 @@ def solve(case, frame, xy_m, index, dn_per_K, range_K, wavelength_m, source, amb
     origin, size = np.array(part["origin_m"]), np.array(part["size_m"])
     if np.any(xy < origin[:2]) or np.any(xy > (origin+size)[:2]):
         raise ValueError("xy_m outside window")
+    fit = None if weights is None else _readout(xy, weights, ambient_index, wavelength_m)
     out = model(case)
     mesh, fields = out["case"]["structure"], out["fields"]
     cells = np.asarray(mesh["tetrahedra"])
@@ -96,4 +132,7 @@ def solve(case, frame, xy_m, index, dn_per_K, range_K, wavelength_m, source, amb
             dict(index=s["index"],time_s=s["time_s"],
                  samples=evaluate(fields["history_K"][s["index"]],s["structure"]))
             for s in fields["snapshots"]]
+    if fit is not None:
+        for state in [result, *result.get("snapshots", [])]:
+            state["readout"] = fit(state["samples"])
     return result

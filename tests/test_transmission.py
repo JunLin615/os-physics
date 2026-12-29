@@ -52,3 +52,30 @@ class Window(unittest.TestCase):
                         dict(frame="other"), dict(wavelength_m=0)):
             with self.assertRaises(ValueError):
                 solve(dict(self.request, **changes))
+
+    def test_pointing(self):
+        from benchmarks.window_readout import case
+        request = case()
+        result = solve(request)["readout"]
+        for term, microrad in [("thermo_optic",-64), ("thickness",80), ("total",16)]:
+            self.assertAlmostEqual(result[term]["angle_rad"][0]*1e6, microrad)
+            self.assertAlmostEqual(result[term]["angle_rad"][1]*1e6, 0)
+            self.assertLess(result[term]["rms_m"], 1e-18)
+        request["case"]["order"] = 1
+        self.assertLess(solve(request)["readout"]["total"]["angle_rad"][0],0)
+
+    def test_aperture(self):
+        from benchmarks.window_readout import case
+        request = case()
+        plate = request["case"]
+        # A fixed top point and cold base create a non-affine temperature footprint.
+        plate["anchors"]["warm"] = dict(part="pane",point_m=[.005,.005,.004])
+        plate["thermal"]["fixed_K"] = dict(base=300,warm=320)
+        out = solve(request)["readout"]
+        self.assertLess(out["cross_m2"], -1e-18)
+        self.assertAlmostEqual((out["total"]["rms_m"]*1e9)**2,
+                               sum((out[k]["rms_m"]*1e9)**2 for k in ("thermo_optic","thickness"))
+                               +2*out["cross_m2"]*1e18)
+        request["weights"] = [1,1,1,0,0,0,0,0,0]
+        with self.assertRaisesRegex(ValueError, "noncollinear"):
+            solve(request)
