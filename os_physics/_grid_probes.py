@@ -14,6 +14,8 @@ def _cascade(x, y):
     """Weights for lagged state, thermal state and new steady target."""
     # x and y are thermal and probe decay rates times dt. Use symmetry
     # of the step response and avoid differencing nearly equal rates.
+    if np.isinf(y):
+        return 0., np.exp(-x), -np.expm1(-x)
     a, d = np.minimum(x, y), abs(x-y)
     old = np.exp(-a)
     return (np.exp(-y), old*(y*exprel(-d)),
@@ -22,6 +24,10 @@ def _cascade(x, y):
 
 def _cascade_mean(x, y):
     """Average cascade weights over one interval, including coincident rates."""
+    if np.isinf(y):
+        return 0., exprel(-x), _ramp(x)
+    if y == 0:
+        return 1., 0., 0.
     a, b = np.minimum(x, y), np.maximum(x, y)
     # Divided difference of exprel(-x) and exprel(-y), times b.
     scaled = gammainc(2, a)/a + np.exp(-a)*_ramp(b-a)
@@ -42,13 +48,22 @@ def _cascade_mean(x, y):
     return exprel(-y), (y/b)*scaled, target
 
 
+def _positive_mean(a, b, c, memory, thermal, target):
+    """Avoid a zero radius if a nonzero contribution vanishes by underflow."""
+    value = a*memory+b*thermal+c*target
+    if value == 0:
+        # The three exact weights are nonnegative with unit sum.
+        return max(memory, thermal, target)
+    return float(value)
+
+
 def _window_weights(rate, lag, offset, width):
     """Average a cascade over part of a constant-input segment."""
-    a, b, c = _cascade_mean(width*rate, width/lag)
+    a, b, c = _cascade_mean(width*rate, float(width)/lag)
     if offset == 0:
         return a, b, c
     x = offset*rate
-    u, v, w = _cascade(x, offset/lag)
+    u, v, w = _cascade(x, float(offset)/lag)
     return a*u, a*v+b*np.exp(-x), a*w-b*np.expm1(-x)+c
 
 
@@ -170,12 +185,12 @@ def _series(grid, geometry, limits, counts, result, extra_power_W, lag, initial,
             # Each earlier omitted contribution decays at least at cutoff/c.
             phase = -dt/cap.flat[0]
             if lag is not None:
-                y = dt/lag
+                y = float(dt)/lag
                 a, b, c = _cascade_mean(-phase*stiffness, y)
                 mean = a*(indicated.sum()+memory)+(b*modes+c*target).sum()
                 row["interval_mean_rise_K"].append(float(mean))
                 a, b, c = _cascade_mean(-phase*cutoff, y)
-                row["interval_mean_radius_K"].append(float(a*lag_tail+b*tail+c*radius))
+                row["interval_mean_radius_K"].append(_positive_mean(a, b, c, lag_tail, tail, radius))
                 for window in row.get("windows", []):
                     start, end = window["start_s"], window["end_s"]
                     left, right = result["times_s"][i:i+2]
@@ -187,14 +202,15 @@ def _series(grid, geometry, limits, counts, result, extra_power_W, lag, initial,
                     value = a*(indicated.sum()+memory)+(b*modes+c*target).sum()
                     window["mean_rise_K"] += float(weight*value)
                     a, b, c = _window_weights(cutoff/cap.flat[0], lag, lo-left, hi-lo)
-                    window["radius_K"] += float(weight*(a*lag_tail+b*tail+c*radius))
+                    window["radius_K"] += float(weight*_positive_mean(a, b, c, lag_tail, tail, radius))
                 memory *= np.exp(-y)
                 a, b, c = _cascade(-phase*stiffness, y)
                 indicated = a*indicated+b*modes+c*target
                 # Convolution with the nonnegative probe kernel preserves
                 # monotonicity of the decay and source bounds in eigenvalue.
                 a, b, c = _cascade(-phase*cutoff, y)
-                lag_tail = max(a, np.exp(-500.))*lag_tail+max(b, np.exp(-500.))*tail+c*radius
+                lag_tail = _positive_mean(max(a, np.exp(-500.)), max(b, np.exp(-500.)),
+                                          c, lag_tail, tail, radius)
                 row["indicated_rise_K"].append(float(indicated.sum()+memory))
                 row["indicated_radius_K"].append(float(lag_tail))
             modes = np.exp(phase*stiffness)*modes-np.expm1(phase*stiffness)*target
