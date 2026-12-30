@@ -3,7 +3,7 @@ from fractions import Fraction as Q
 import unittest
 
 from benchmarks.base_probe_airy import _project, gradient, transfer
-from benchmarks.base_probe_exact_residual import study
+from benchmarks.base_probe_exact_residual import study, lag_gain_squared
 
 
 class DampingWork(unittest.TestCase):
@@ -33,6 +33,14 @@ class DampingWork(unittest.TestCase):
                         traction[a, b, side, k[:b]+k[b+1:]] += side**k[b]*value
                 self.assertFalse(any(traction.values()))
                 self.assertFalse(any(divergence.values()))
+
+    def test_mixed_impulse_requires_body_force_weight(self):
+        self.assertGreater(2*lag_gain_squared(Q(1)), 526)
+        result = study(2, 1, 1, 2, airy=1, mass_order=1, average=True)
+        for row in result["rows"]:
+            expected = 5000*Q(row["averaged_work_J_s"])*Q(result["compliance_m_N"])
+            self.assertGreaterEqual(Q(row["impulse_radius_m"])**2, expected)
+            self.assertGreaterEqual(Q(row["impulse_radius_m"]), Q(row["averaged_bound_m"]))
 
     def test_decreasing_work(self):
         a, b = [study(2, 1, 1, 2, airy=1, mass_order=q) for q in (0, 1)]

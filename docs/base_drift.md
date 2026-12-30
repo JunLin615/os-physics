@@ -3862,3 +3862,20 @@ about −11.96 to +68.05 µm. The sign and 10 nm accuracy remain unresolved.
 
 三阶、每毫秒两步时，三窗 y、z 半径见上，末窗 z 区间约为
 −11.96 至 +68.05 µm。仍不能定号或确认 10 nm 精度。
+
+**Correction for mixed residuals.** With --average and positive
+--mass-order, the work also includes a body force. The modal denominator
+in the work bound is then x+α/β=x+200000, from Cauchy–Schwarz on the
+stress and mass terms. Multiply the squared impulse norm by (1+1/z).
+The result 5000(11+z)/(11+51z) approaches 5000 per second as z tends
+to zero and exceeds 526 at z=1. Use 5000 for this combination and
+keep the separate time-dependent bounds in the intersection. Discard
+the mixed impulse_radius_m and best_enclosure_m from #1311 before
+this correction. Pure stress calculations above are unchanged.
+
+**混合余功更正。** 同时启用 --average 和正 --mass-order 时，余功含体力。
+对应力、质量两项使用柯西不等式后，模态余功分母变为 x+α/β=x+200000，
+平方积分需乘 (1+1/z)。所得 5000(11+z)/(11+51z) 在 z=1 时超过 526，
+在 z 趋零时趋于 5000 每秒。该组合改用 5000，仍与原时域界求交。
+弃用 #1311 至本更正前该组合的 impulse_radius_m 与 best_enclosure_m。
+上方纯应力数据不受影响。
