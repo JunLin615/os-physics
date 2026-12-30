@@ -3655,7 +3655,7 @@ diagnostic retains zero and nonzero leaves alike.
 七片，冻结初始重心坐标后有理切分、按所存节点有理重建后切分均为六片。
 后者汇总全部源单元严格覆盖目标 3。共用切分算法，保留原浮点零与非零叶片。
 
-Thermal overlap and thermal subregion integration now assign zero
+The first correction assigned zero
 volume to a leaf with two identical local vertices before computing
 the floating determinant. No small-volume cutoff is used. This does
 not detect all coplanar configurations or establish exact geometry.
@@ -3664,7 +3664,29 @@ four stacks at three slabs. All 24 hot principal support volumes per
 stack are unchanged. The direction differences on B and W remain.
 The raw layer_sliver control still reproduces the original discrepancy.
 
-热交叠及热子区域积分现在先检查局部顶点是否完全相同，重合叶片体积为零。
+第一次修正先检查局部顶点是否完全相同，重合叶片体积为零。
 没有设置小体积截断，不能据此识别所有共面情形。再运行 layer_axes，
 三格目标 3 四栈均保留 13 片，各栈原 24 个热态主应力支撑内界均未改变。
 B、W 的主方向差异仍在，layer_sliver 仍可复现原浮点反例。
+
+### Four distinct vertices / 四个互异顶点
+
+Run `OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.leaf_volume`.
+Of 42 synthetic planar rectangles in barycentric coordinates (including
+row swaps), raw LU on A gives 24 spurious positive absolute determinants.
+All 42 perturbed controls survive. Clipped thermal overlap, subregion
+and stress exceedance leaves now use integer minors after clearing
+binary denominators. The returned fraction agrees with rounding the
+independent 24-term rational expansion on all 84 controls and all
+102/160 floating leaves of the three/six-slab problems. The two zero
+leaves occur at three slabs. Rational clipping from stored nodes covers
+each of the twelve targets in each run. The floating cuts themselves
+can still move vertices, and final conversions and physical weights
+can underflow. Region input conditioning checks are unchanged.
+
+合成重心坐标矩形含行交换共 42 个，A 栈原 LU 绝对行列式误报正值 24 次，
+另 42 个微扰薄片均保留。热交叠、子区域及应力超限裁切叶片改为清除二进制
+分母后用整数余子式计算，最终舍入与独立 24 项有理展开一致，覆盖全部 84 例
+及三、六格的 102、160 个浮点叶片。仅三格有两个零叶片。按所存节点有理
+裁切，两组各 12 个目标都完整覆盖。浮点裁切仍可能移动顶点，末次换算与
+物理权重仍可能下溢，输入子区域的病态检查保持原样。
