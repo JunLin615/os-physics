@@ -12,14 +12,16 @@ from scipy.special import erf
 from .fin_causal import C, L, M, RHO, image_tail, integrals, records
 
 
-def transfer(t, near, d, alpha):
-    """Superpose the initial step and slope jumps on the centisecond grid."""
-    ticks = np.rint(t*100).astype(int)
+def transfer(t, near, d, alpha, tick_us=10000):
+    """Superpose the initial step and slope jumps on a regular grid."""
+    if type(tick_us) is not int or not 1 <= tick_us <= 10**9:
+        raise ValueError("give the transfer grid in integer microseconds")
+    ticks = np.rint(t*1e6/tick_us).astype(int)
     if (len(t) < 2 or ticks[0] or not np.all(np.diff(ticks) > 0)
-            or not np.array_equal(t, ticks/100) or t.shape != near.shape
-            or not np.isfinite(near).all()):
-        raise ValueError("need finite data at increasing centiseconds from zero")
-    grid = np.arange(ticks[-1]+1)/100
+            or (tick_us != 10000 and ticks[-1] > 10**7) or not np.array_equal(t, ticks*tick_us/1e6)
+            or t.shape != near.shape or not np.isfinite(near).all()):
+        raise ValueError("need finite data at increasing ticks from zero, at most 10^7 custom grid steps")
+    grid = np.arange(ticks[-1]+1)*tick_us/1e6
     mass, moment = integrals(grid, d, alpha)
     jumps = np.zeros_like(grid)
     jumps[ticks[:-1]] = np.diff(np.diff(near)/np.diff(t), prepend=0.)
@@ -339,7 +341,8 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
           continuous_near=False, kernel_skew=False, spatial_modes=None, averaged_slew=False,
           recent=False, spike_area=False, centred=False, ambient_K_s=0.,
           near_width_s=0., far_width_s=0., paired_widths=False, lag_area=False,
-          reference_K_s=0., near_triangle=False, far_triangle=False, local_loss=False):
+          reference_K_s=0., near_triangle=False, far_triangle=False, local_loss=False,
+          tick_us=10000):
     """Slew in K/s (TC3 only under continuous_near), curvature in K/s² for TC2."""
     if (len(runs) != 2 or type(cells) is not int or cells < 1 or not 0 < k < np.inf
             or not all(0 <= x < np.inf for x in
@@ -419,7 +422,7 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
         if space:
             return [[(space[h, j][0][index], space[h, j][1][index]) for j in range(len(runs))]
                     for h in losses]
-        return [[transfer(t, a, edges[index]*np.sqrt(h), alpha*h) for t, a, b in runs]
+        return [[transfer(t, a, edges[index]*np.sqrt(h), alpha*h, tick_us) for t, a, b in runs]
                 for h in losses]
 
     suffixes = []
