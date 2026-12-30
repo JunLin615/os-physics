@@ -44,6 +44,10 @@ def dual(field):
     result = defaultdict(int)
     for (i, j, k), value in field.items():
         c = value/prod(2*n+1 for n in k)
+        if j == 3:
+            # Stored divergence. 5*(2 mu)*beta/(rho*alpha) = 1/50 m².
+            result[i, j, k] += c/50
+            continue
         result[i, j, k] += 5*c
         if i == j:
             for a in range(3):
@@ -71,7 +75,22 @@ def mixed(i, j, index):
     return {k: v for k, v in field.items() if v}
 
 
-def reduction(order, time_modes=3, *, coupled=False):
+def transfer(i, j, index):
+    """Symmetric stress free on unclamped faces, paired with its divergence."""
+    phi = {index: Q(1)}
+    for axis in sorted({i, j}):
+        for side in ((1,) if axis == 0 else (-1, 1)):
+            phi = factor(phi, axis, side)
+    field = defaultdict(int)
+    for a, b in {(i, j), (j, i)}:
+        for k, v in phi.items():
+            field[a, b, k] = v
+        for k, v in gradient(phi, b):
+            field[a, 3, k] += v
+    return {k: v for k, v in field.items() if v}
+
+
+def reduction(order, time_modes=3, *, coupled=False, mass_order=0):
     if type(order) is not int or order < 1:
         raise ValueError("positive trial order required")
     vectors = [airy(i, j, index) for i, j in ((0, 1), (0, 2), (1, 2))
@@ -79,6 +98,10 @@ def reduction(order, time_modes=3, *, coupled=False):
     if coupled:
         vectors.extend(mixed(i, j, index) for i, j in ((0, 1), (0, 2), (1, 2))
                        for index in product(range(order), repeat=3))
+    if type(mass_order) is not int or mass_order < 0:
+        raise ValueError("nonnegative mass projection order required")
+    vectors.extend(transfer(i, j, index) for i in range(3) for j in range(i, 3)
+                   for index in product(range(mass_order), repeat=3))
     groups = defaultdict(list)
     for vector in vectors:
         # Reflection of a tensor also changes the sign of components
@@ -88,7 +111,7 @@ def reduction(order, time_modes=3, *, coupled=False):
         if len(keys) != 1:
             raise ArithmeticError("mixed reflection parity in a stress basis vector")
         groups[keys.pop()].append(vector)
-    blocks = [_project(group, time_modes, coupled) for group in groups.values()]
+    blocks = [_project(group, time_modes, coupled or bool(mass_order)) for group in groups.values()]
 
     def subtract(stress):
         return sum(block(stress) for block in blocks)

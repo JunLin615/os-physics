@@ -117,15 +117,15 @@ def lag(h, bounds, u, v, acceleration):
     return updated, tuple(integral-tau*(b-a) for a, b in zip(bounds, reversed(updated)))
 
 
-def study(p=2, steps=1, tiles=2, count=4, scale=10**14, *, airy=0, average=False, coupled=False):
+def study(p=2, steps=1, tiles=2, count=4, scale=10**14, *, airy=0, average=False, coupled=False, mass_order=0):
     if type(scale) is not int or scale < 1:
         raise ValueError("positive velocity scale required")
     _, _, _, _, velocity = trial(p, steps)
     if type(airy) is not int or airy < 0:
         raise ValueError("nonnegative Airy order required")
-    if coupled and not airy:
+    if (coupled or mass_order) and not airy:
         raise ValueError("coupled stress potentials require positive Airy order")
-    subtract = reduction(airy, 4 if average else 3, coupled=coupled) if airy else None
+    subtract = reduction(airy, 4 if average else 3, coupled=coupled, mass_order=mass_order) if airy else None
     windows = {}
     if average:
         for end, width in ((9, 7), (30, 21)):
@@ -192,7 +192,7 @@ def study(p=2, steps=1, tiles=2, count=4, scale=10**14, *, airy=0, average=False
                                 best_enclosure_m=[str(exposure[0]-best), str(exposure[1]+best)])
             area = (Q(0), Q(0))
             error_area = raw_area = Q(0)
-    return dict(p=p, steps=steps, airy=airy, coupled=coupled, tiles=tiles, count=count, scale=scale,
+    return dict(p=p, steps=steps, airy=airy, coupled=coupled, mass_order=mass_order, tiles=tiles, count=count, scale=scale,
                 compliance_m_N=str(upper), rows=rows)
 
 
@@ -201,6 +201,7 @@ if __name__ == "__main__":
     for key, default in (("p", 2), ("steps", 1), ("tiles", 2), ("count", 4), ("scale", 10**14)):
         parser.add_argument("--"+key, type=int, default=default)
     parser.add_argument("--airy", type=int, default=0)
+    parser.add_argument("--mass-order", type=int, default=0)
     parser.add_argument("--coupled", action="store_true")
     parser.add_argument("--average", action="store_true")
     print(json.dumps(study(**vars(parser.parse_args())), allow_nan=False))

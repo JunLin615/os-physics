@@ -3031,3 +3031,24 @@ At orders 3 and 4 the two allowances are (20.623, 373.750) and
 
 应力阶次 3、4 的两窗允许量分别为 (20.623, 373.750)、
 (19.398, 355.412) µm。运动试值保持固定，两窗符号均未决。
+
+### Sharing residual work between damping terms / 两类阻尼分担余功
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.base_probe_exact_residual --p 2 --steps 1 --average --airy 2 --coupled --mass-order 2
+```
+
+For residual stress S, choose a symmetric T with zero traction on free
+faces. Integration by parts replaces S by S−T and body load −div T.
+Complete squares against both damping terms αM and βK. In the existing
+complementary work units, add β|div T|²/(ρα) to the compliance density
+of S−T. With α=20/s, β=0.0001 s and ρ=1200 kg/m³, the scaled Gram weight
+5(2μ)β/(ρα) is 1/50 m². Optimize the two terms jointly over polynomial
+stresses. The averaged allowances fall to 19.854 and 377.492 µm from
+22.574 and 397.674 µm at the same Airy order. Both still span zero.
+
+残差应力 S 中取自由面零牵引的对称应力 T。分部积分后改用 S−T 与
+体力 −div T。分别对质量和刚度阻尼配方，在 S−T 的余能密度上增加
+β|div T|²/(ρα)。上述参数下，缩放后的 Gram 权重为 1/50 m²。对多项式
+应力联合优化两项，同阶 Airy 修正下两窗平均允许量从 22.574、397.674
+降至 19.854、377.492 µm。区间仍跨零。
