@@ -53,7 +53,36 @@ def window_bounds(windows, starts, amplitudes, first_omitted, alpha, beta):
     return (np.minimum(overlap, 2*scale)/width) @ amplitudes
 
 
-def study(n, count=9, offsets=(0., .01531, .06162)):
+def inertia(K, M, shift):
+    """Negative pivots of a symmetrically permuted shifted stiffness."""
+    scale = sparse.diags(1/np.sqrt(K.diagonal()))
+    pencil = (scale @ (K-shift*M) @ scale).tocsc()
+    factor = splu(pencil, permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.,
+                  options={"SymmetricMode": True, "Equil": False})
+    pivots = factor.U.diagonal()
+    if (not np.array_equal(factor.perm_r, factor.perm_c) or not np.isfinite(pivots).all()
+            or abs(pivots).min() <= len(pivots)*np.finfo(float).eps):
+        raise ArithmeticError("shifted inertia unresolved")
+    return dict(below=int((pivots < 0.).sum()), smallest_abs_pivot=float(abs(pivots).min()),
+                largest_abs_pivot=float(abs(pivots).max()), shift_Hz=float(np.sqrt(shift)/(2*np.pi)))
+
+
+def audit(K, M, square, modes, solve_mass):
+    shift = (square[-1]+square[-2])/2
+    report = inertia(K, M, shift)
+    if report["below"] != len(square)-1:
+        raise ArithmeticError(f"shift count mismatch: {report['below']} below cut")
+    weighted = M @ modes
+    gram = modes.T @ weighted
+    residual = K @ modes-weighted*square
+    dual = np.sqrt(np.sum(residual*solve_mass(residual), axis=0)/gram.diagonal())
+    return dict(report, mass_gram_max=float(abs(gram-np.eye(len(square))).max()),
+                max_relative_residual=float(max(dual/square)),
+                nearest_lower_gap_ratio=float(dual[-2]/(shift-square[-2])),
+                nearest_upper_gap_ratio=float(dual[-1]/(square[-1]-shift)))
+
+
+def study(n, count=9, offsets=(0., .01531, .06162), *, check_cut=False):
     data = case([2, 1, 1], "")
     probe = data["relative_probes"]["side"]
     drive = acceleration_drive(data["times_s"], data["acceleration_logs"], 3)
@@ -70,6 +99,8 @@ def study(n, count=9, offsets=(0., .01531, .06162)):
     square, modes = eigsh(K, k=count+1, M=M, sigma=0., OPinv=inverse,
                           v0=np.random.default_rng(42).normal(size=len(read)))
     _check_count(count, square)
+    mass_lu = splu(M)
+    report = audit(K, M, square, modes, mass_lu.solve) if check_cut else None
     omitted = square[count]
     modes, square = modes[:, :count], square[:count]
     if square[0] <= 0:
@@ -104,12 +135,12 @@ def study(n, count=9, offsets=(0., .01531, .06162)):
     energy2 = np.sum(tail[:, 1:]*static[:, 1:], axis=0)
     # lambda^2 times the squared modal amplitude =
     # J^2*(1/lambda + (c/lambda)^2).
-    acceleration = data["mass_per_s"]*static[:, 1:]+data["stiffness_s"]*splu(M).solve(tail[:, 1:])
+    acceleration = data["mass_per_s"]*static[:, 1:]+data["stiffness_s"]*mass_lu.solve(tail[:, 1:])
     energy2 += np.sum(acceleration*(M @ acceleration), axis=0)
     amplitudes = read_norm*np.sqrt(energy2)
     local = window_bounds(windows, times[:-1], amplitudes, omitted,
                           data["mass_per_s"], data["stiffness_s"])
-    return dict(n=n, dofs=len(read), count=count, first_Hz=float(np.sqrt(square[0])/(2*np.pi)),
+    return dict(cut_check=report, n=n, dofs=len(read), count=count, first_Hz=float(np.sqrt(square[0])/(2*np.pi)),
                 offsets_s=list(offsets), predicted_m=means.tolist(), correction_m=correction.tolist(),
                 corrected_m=(means+correction).tolist(), remainder_m=float(amplitudes.sum()),
                 first_omitted_Hz=float(np.sqrt(omitted)/(2*np.pi)), window_bound_m=local.tolist())
@@ -119,11 +150,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--n", nargs="+", type=int, default=[1, 2, 3, 4])
     parser.add_argument("--counts", nargs="+", type=int, default=[9, 48])
+    parser.add_argument("--check-cut", action="store_true")
     args = parser.parse_args()
     for n in args.n:
         for count in args.counts:
             try:
-                row = study(n, count)
-            except (ValueError, RuntimeError, np.linalg.LinAlgError) as exc:
+                row = study(n, count, check_cut=args.check_cut)
+            except (ValueError, ArithmeticError, RuntimeError, np.linalg.LinAlgError) as exc:
                 row = dict(n=n, count=count, unresolved=str(exc))
             print(json.dumps(row, allow_nan=False), flush=True)

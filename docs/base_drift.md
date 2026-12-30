@@ -1817,3 +1817,31 @@ settling which mesh is closer to the continuum.
 两套 128 阶模型的标称第二窗余量收紧至 1.67、2.28 nm，合计低于
 8.53 nm 的变化。假设特征系与求解精确，可分辨离散网格效应，仍未判明
 哪套网格更接近连续体。
+
+### Independent cutoff count / 独立复核模态计数
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.base_probe_sparse_patch --n 3 4 --counts 128 --check-cut
+```
+
+Place σ halfway between the last retained and first omitted squared
+angular frequencies. Count negative pivots of the diagonally scaled
+K−σM with symmetric ordering and no threshold pivoting. Reject different
+row and column permutations, tiny pivots and count disagreement. Check
+the mass Gram matrix and the residual in inverse mass norm divided by
+the modal mass norm. Report its ratio to the eigenvalue and, for the
+two bordering modes, to the distance from σ.
+
+At 324.967 and 313.606 Hz both counts are 128. Maximum relative residuals
+are below 3×10⁻¹². The largest absolute scaled pivot on the finer mesh
+is about 1759. Pivot growth and finite precision limit this numerical
+check. It does not certify the inertia or bound errors in the readings.
+
+在末个保留与首个舍弃角频率平方的中点取 σ。对 K−σM 作对角缩放、
+对称排序，不按阈值换主元，统计负主元。拒绝行列置换不同、过小主元
+或计数不符。检查质量格拉姆矩阵，用逆质量范数的残差除以模态质量范数，
+分别与特征值和边界两阶到 σ 的距离相比。
+
+324.967、313.606 Hz 处计数均为 128，最大相对残差均小于 3×10⁻¹²。
+较细网格缩放后最大主元绝对值约 1759。主元增长和有限精度限制此数值
+核查，未认证惯性计数，未给出读数误差界。
