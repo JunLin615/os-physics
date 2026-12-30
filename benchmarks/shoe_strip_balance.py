@@ -24,7 +24,7 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
            relaxation=.5, pair_limit_m=3.05e-6, mu=.2, *, durations_s=None,
            fraction=1., slope_W_KN=.01, tolerance_K=1e-14,
            shape=None, axis_fractions=None, lifts_m=None, entry=False, ramp=False, exchange_order=None,
-           rock_rad=None, restart=None):
+           rock_rad=None, restart=None, final_rise_K=None):
     """Extra y-shift of the platen at each endpoint, starting from zero anchors."""
     if not len(shifts_m) or not np.isfinite(shifts_m).all() or np.ndim(shifts_m) != 1:
         raise ValueError("supply one finite scalar shift per endpoint")
@@ -82,6 +82,11 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
     solve = _sparse.factor(K[free][:, free], "fix the base") if len(free) else None
     u = np.zeros_like(base)
     history, rows = [], []
+    if final_rise_K is not None:
+        if (durations_s is not None or restart is not None
+                or np.shape(final_rise_K) != (len(x),) or not np.isfinite(final_rise_K).all()):
+            raise ValueError("prescribe final nodal rises only on a mechanical path")
+        load, imposed = _expansion(body, records, len(base))(np.asarray(final_rise_K))
     if durations_s is not None:
         if (np.shape(durations_s) != np.shape(shifts_m) or not np.isfinite(durations_s).all()
                 or np.min(durations_s) <= 0 or not 0 <= fraction <= 1
@@ -110,6 +115,9 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
             dt = durations_s[index]
             previous = rise.copy()
         field_records = records
+        if final_rise_K is not None and index == len(shifts_m)-1:
+            base = base+load
+            field_records = [(ids, B, D, e, V) for (ids, B, D, _, V), e in zip(records, imposed)]
         heat_error = 0.
         errors = []
         for step in range(iterations+1):

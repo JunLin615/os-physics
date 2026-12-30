@@ -11,8 +11,18 @@ from .shoe_strip_balance import stroke
 from .shoe_strip_pulse import pulse
 
 
+def _segment(path, correction, i, t):
+    """Active chord. Elastic shear vanishes at an opening or an entry."""
+    xy = path[0]+t[:, None]*(path[1]-path[0])
+    if correction is not None:
+        # A clipped endpoint lies between bin nodes. The corresponding
+        # outside node has zero shear, as does the pressure crossing.
+        xy += correction[i:i+2]
+    return xy
+
+
 def replay(rows, bins=4, level=0, n=4, *, slope_W_KN=.01, shoe_K=0., platen_K=0.,
-           frozen=False, duration_s=.001):
+           frozen=False, duration_s=.001, slip=False, fields=False):
     """Equal friction split, uniform initial rises, insulated external boundaries."""
     if (any(type(k) is not int or k < 1 for k in (bins, n))
             or not 0 <= slope_W_KN < np.inf or not 0 < duration_s < np.inf
@@ -37,7 +47,7 @@ def replay(rows, bins=4, level=0, n=4, *, slope_W_KN=.01, shoe_K=0., platen_K=0.
     missing = np.zeros((bins, 2))
     expected = 0.
 
-    def contact(face, N, area, path, pressure, energy):
+    def contact(face, N, area, path, pressure, energy, *, correction=None):
         # Map the point temperature back to the shoe triangle on both sides
         # of the symmetric exchange form. The plate shape varies along path.
         nonlocal expected
@@ -54,9 +64,9 @@ def replay(rows, bins=4, level=0, n=4, *, slope_W_KN=.01, shoe_K=0., platen_K=0.
                     raise ArithmeticError("heat during separation")
                 continue
             t = np.array([a, b])
-            xy = path[0]+t[:, None]*(path[1]-path[0])
+            xy = _segment(path, correction, i, t)
             if frozen:
-                xy[:] = path[0]
+                xy[:] = path[0]+(correction[0] if slip else 0.)
             h = slope_W_KN*area*np.maximum(0., p+t*(q-p))
             length = duration_s*(b-a)
             left, right, gap = exchange(y, faces, xy, h, length)
@@ -71,7 +81,7 @@ def replay(rows, bins=4, level=0, n=4, *, slope_W_KN=.01, shoe_K=0., platen_K=0.
                 Q[i, size:] += source["nodal_J"]
                 missing[i, 0] += source["uncovered_J"]
 
-    loads, _, reference = pulse(rows, bins, level, contact=contact)
+    loads, _, reference = pulse(rows, bins, level, contact=contact, slip=slip)
     Q[:, nodes] = .5*loads
     K = block_diag(H.toarray(), plate[1:, 1:])
     T = np.r_[np.full(size, shoe_K), np.full(len(y), platen_K)]
@@ -88,7 +98,7 @@ def replay(rows, bins=4, level=0, n=4, *, slope_W_KN=.01, shoe_K=0., platen_K=0.
                             min_K=float(T.min()), max_K=float(T.max()),
                             plate_peak_K=float(T[size:].max())))
     covered = float((A[:, :size, :size]+B[:, :size, :size]).sum())
-    return dict(bins=bins, level=level, n=n, frozen=frozen, slope_W_KN=slope_W_KN,
+    result = dict(bins=bins, level=level, n=n, frozen=frozen, slope_W_KN=slope_W_KN,
                 shoe_K=shoe_K, platen_K=platen_K, duration_s=duration_s,
                 pair_exceeded=any(r["pair_exceeded"] for r in rows),
                 work_J=float(reference.sum()), uncovered_J=float(missing[:, 0].sum()),
@@ -96,6 +106,11 @@ def replay(rows, bins=4, level=0, n=4, *, slope_W_KN=.01, shoe_K=0., platen_K=0.
                 target_J_K=float(expected), exchange_weight_defect_J_K=float(expected-covered-missing[:, 1].sum()),
                 source_defect_J=float(reference.sum()-Q.sum()-missing[:, 0].sum()),
                 shoe_out_J=sum(r["shoe_out_J"] for r in history), history=history)
+    if slip:
+        result["slip"] = True
+    if fields:
+        result.update(shoe_rise_K=T[:size].tolist(), platen_rise_K=T[size:].tolist())
+    return result
 
 
 def rocking():

@@ -49,3 +49,58 @@ results leave joint convergence and physical slip history unresolved.
 峰温差随平板网格换号。积分加密也使摩擦功从 12.279 变为 13.116 nJ。
 八组均保留原配对超限，采样点未报未覆盖换热或沉积。温度尚未反馈至运动，
 格内热功率仍为近似。合成回放不能确认联合收敛或真实滑移历程。
+
+## Heat returned to the mechanics · 温度反驱力学
+
+Run in the same environment / 沿用上面的环境。
+
+```sh
+python -Werror -m unittest test_shoe_strip_feedback test_shoe_strip_balance test_shoe_strip_transfer test_strip_pulse test_strip_ramp test_shoe_strip_track test_track_exchange test_contact_track
+python -Werror -m benchmarks.shoe_strip_feedback
+```
+
+Use the same last 1 ms and a 300 K shoe. Change the initial platen
+temperature by ΔT from 300 K. Feed the computed final shoe rises into
+the tetrahedra as thermal strain, solve the last equilibrium again and
+repeat from the original thermal initial state. Keep the previous two
+mechanical states cold and use force quadrature level 1. The first trace
+row omits thermal expansion. Differences below subtract that row from the
+last one. A negative x force change increases compression.
+
+沿用最后 1 ms，垫块初温 300 K，平板初温相对 300 K 改变 ΔT。把垫块末温升
+转成四面体热应变，重新求末态平衡，再从原初温计算热历程。前两力学状态保持
+冷态，力积分级固定为 1。下表变化为末次减首次（首次无温度反馈），x 力
+变化为负表示压紧增强。
+
+On each active bin chord, add returned shear divided by tangential stiffness
+to the total relative offset at each end. Shear is zero at a pressure
+crossing. This gives the plastic offset in the small-rotation spring model.
+A sticking point keeps the same platen coordinate. The first row uses the
+old total offset for comparison. Heat level controls both deposition and
+exchange. Q is net heat leaving the shoe via the interface.
+
+每格正压段两端用总相对位移加返回剪应力除以切向刚度，过零处剪应力为零。
+所得小转动弹簧模型塑性偏移在黏着时保持平板坐标不变。首行沿用总位移作
+对照。热积分级同时控制沉积和交换。Q 为垫块经界面净流出热量。
+
+| ΔT (K) | Bins 格 | Heat level 热级 | Plate divisions 板格 | Q (µJ) | ΔFx (mN) | ΔWork (pJ) |
+| --- | --- | --- | --- | --- | --- | --- |
+| +10 total 总位移 | 2 | 0 | 4 | −226.482556 | −2.132568 | −13.036 |
+| +10 | 2 | 0 | 4 | −226.482561 | −2.132568 | −13.036 |
+| −10 | 2 | 0 | 4 | +226.255067 | +2.129251 | +12.986 |
+| +10 | 4 | 0 | 4 | −226.483352 | −2.132606 | −13.037 |
+| +10 | 2 | 1 | 4 | −227.982972 | −2.146435 | −1.590 |
+| +10 | 2 | 0 | 8 | −226.357407 | −2.131392 | −13.029 |
+
+All six synthetic runs reached a maximum nodal update below 1e−12 K
+in four evaluations. An exhausted budget returns converged=false and
+retains trial fields. All six exceed the old pair limit despite full
+sampled thermal coverage. The plastic chord approximates curved slip,
+and the platen is mechanically rigid. Only the last endpoint is rebalanced.
+The heat quadrature effect dominates the chart change here. Neither
+continuous-time convergence nor a unique physical branch follows.
+
+六组合成算例均四次求值后最大节点更新低于 1e−12 K。耗尽预算时
+converged=false，保留试算场。六组热采样都覆盖，但原配对均超限。
+塑性弦段近似弯曲滑移，平板力学刚性，只在末端重平衡。此处热积分
+影响大于坐标修正，时间连续收敛与物理解唯一性均未确定。
