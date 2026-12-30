@@ -1158,3 +1158,54 @@ input and model errors. No measured lag preference follows.
 [201.12,350.54] 和 [1.53,130.07] 微开尔文。允许两组独立扰动时
 可达相同示值变化，不代表同一波形也可达到。较小下限未计浮点、
 物理输入与模型误差，不能推断真实时间常数。
+
+### A separate integration budget for each witness / 见证独立积分误差
+
+```sh
+for j in 100 500; do
+  for n in 4 8 12; do
+    python -Werror -m benchmarks.fin_jitter_integral ../50ss1.csv ../50ss2.csv "w$j.jsonl" --jitter-us "$j" --order "$n"
+  done
+done
+```
+
+Generate w files with fin_jitter_witness above. Read only the lag
+pairs and perturbations, check their bounds, then rebuild both the
+unperturbed and moved traces. Ignore all reported temperatures and
+margins. This check neither differentiates the image kernel nor uses
+the supplied clock derivatives. Both subspans have exactly the near
+width, so only the two point transfer paths at each centre are needed
+before the tip truncation.
+
+Integrate over age, splitting at ramp knots. Drop ages below 1 ms,
+charging the lossless erfc mass of each path. Dropping all later
+image pairs is equivalent to one delay factor of distance 2L on
+the complete transfer, so charge erfc(L/√(αt)). Use the largest input
+amplitude times q+|1−q| for both costs. A negligible 10⁻²⁹⁰ amplitude
+allowance is included for very small tails.
+
+On each remaining panel of centre c and half-width h use the disk
+radius r=min(c/2,F), bisecting until h/r≤1/3. The image kernel modulus
+is bounded by substituting c−r for age in its algebraic denominator
+and distributed loss, and 1/(c+r) for inverse age in the Gaussian.
+For the filtered ramp with slope s and transient amplitude B at the
+centre, add r|s|+|B| expm1(r/F) to its centre magnitude. Multiply the
+two bounds to get M. For n-point Gauss quadrature both the integral
+and the positive rule are exact on the Taylor polynomial through
+degree 2n−1. Charge both remainders with 4hM(h/r)^(2n)/(1−h/r).
+
+At order 4, the second record's initial margin is unresolved at both
+jitter levels. Order 8 brackets both reversals at 500 µs and the second
+at 100 µs. The largest change radius falls below 1.36 nK at order 8 and
+0.060 pK at order 12. These analytic budgets exclude floating point
+errors, including quadrature nodes, weights and filter state updates.
+A negative reversed margin cannot exclude a better witness.
+
+使用上节的 w 文件，只读时间常数、时移和舍入扰动，检查范围后独立
+重建温差，不采信保存的预测。对扩散年龄分段积分，首毫秒及遗漏镜像
+按无损核累积质量控制。每段在半径为中心年龄一半和远端时间常数中
+较小者的复圆盘上界定核与滤波折线模长。二分到半宽至多为半径三分
+之一，将泰勒余项同时计入积分与正权高斯求积。四阶时第二记录两档
+初始间隙均未决。八阶时 500 微秒两份、100 微秒第二份均括住反转，
+最大温差半径小于 1.36 纳开尔文，十二阶小于 0.060 皮开尔文。未计
+浮点误差，含节点、权重及滤波递推。某个见证未反转不代表不存在。
