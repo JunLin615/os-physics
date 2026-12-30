@@ -1470,3 +1470,30 @@ numerical tests with fixed endpoint responses and no cutoff jitter.
 另记基恢复失败。490 个格对中全增益范围可分 390 个，限制跳变 1% 时
 可分 473 个。剩余 17 个涉及 2.9/3 或 3/3.1 毫秒读出常数，对比度均为
 +0.5。先检查输入的标定排除项。仅限给定端点响应，未计停热计时误差。
+
+### Refine only undecided bins / 仅细分未决时间格
+
+```sh
+python -m benchmarks.panel_switch_refine ../eight.json --levels 1 --budget 400
+```
+
+The input must include the original calibration. Rebuild all tabulated
+endpoints before adding new switch times. When their values disagree,
+regenerate the record with the current numerical environment. Each
+unresolved pair splits into four children. Inspect remaining for budget,
+level, basis or model limitations, and check excluded and calibration_failures.
+A zero count without competing models cannot show separation.
+
+At a 1% cap the 17 undecided bin pairs produce 68 separated children.
+The 541 final leaves have a smallest relaxed margin of only 1.16 µK.
+This uses the supplied 32×16 modal data and assumes monotonicity
+between exact samples. It does not bound errors in the step responses,
+calibration, timing of the cutoff or the physical probe.
+
+输入需含原标定，增加切换时刻前先复算并比对原阶跃表。若不一致，
+需在同一数值环境重建记录。每个未决格对分为四个子格。查看 remaining
+中的预算、层数、基恢复或模型限制，并核对 excluded 及 calibration_failures。
+没有竞争候选时未决数为零不能说明分离。1% 跳变下 17 个未决格对产生
+68 个可分子格，合计 541 个末格，最小放松余量仅 1.16 µK。仅限给定
+32×16 模态表和精确采样间单调的假设。未界定阶跃计算、标定、停热
+时间及真实探头误差。
