@@ -1731,3 +1731,26 @@ V = |F(0)| + ∫|F′|dt，其中 F 为模态力，ω 为角频率。初始位�
 网格间距平方的八分之一，对相关模态与时间窗求和。p=5、10 µs 时，
 两窗差全模态余量约 0.107 nm，九阶截断有符号误差的插值余量约
 0.00844 nm。只约束精确算术下的延迟插值，未计特征对、推进与空间误差。
+
+### Ramp residues at the clock witnesses / 延迟极值点的斜坡留数核对
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.base_probe_residues --degrees 2 3 4 5 6
+```
+
+At each sampled minimum and maximum, superpose the slope changes in
+modal force from the initial zero level. Invert the integrated, filtered
+unit ramp response 1/[s³(1+τs)(s²+cs+ω²)] by residues. Use the initial
+zero area to cancel the constant term with the three simple poles.
+Repeated or nearly coincident nonzero poles remain unsupported.
+The temporal check shares the spatial eigensystem. At p=6 the second
+window minimum is −140.476 µm, about 53 nm below p=5. At both extrema
+of that window the two time methods differ by less than 1e−15 m for
+p=2 through 6. This agreement cannot bound spatial error.
+
+在采样最小和最大值位置，从零初值叠加模态力的各次斜率变化。用留数
+反演单位斜坡滤波积分响应 1/[s³(1+τs)(s²+cs+ω²)]，利用初始积分为零
+消去常数项与三个单极点初值之和。非零极点重合或过近仍不支持。时间核对
+共用空间特征系。p=6 第二窗最小值 −140.476 µm，比 p=5 低约 53 nm。
+p=2 至 6 的第二窗两极值点两种时间方法差均小于 1e−15 m，仍无法
+约束空间误差。
