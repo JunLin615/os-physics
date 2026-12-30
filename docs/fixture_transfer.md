@@ -2692,3 +2692,38 @@ Neither continuity of the peak branch nor continuum accuracy follows.
 可能含全局峰的区间。仅以幅值缺口判断，频率区间可能较宽或不连通，
 耗尽预算仍超限则未决。仅针对精确算术下的对称离散模型，未包围浮点和
 求解误差，不能据此认定峰支连续或连续体精度。
+
+### Peak transfer across damping intervals / 跨阻尼区间的主峰转移
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for n in 1 2; do
+  python -m benchmarks.fixture_band_envelope --factor "$n" --scale .75 --scale-edges .5 .625 .75 .875 1
+done
+```
+
+Hold the displacement interpolant from the 0.75 scan fixed throughout.
+At every frequency the corrected compliance and residual are affine in
+bulk damping β. The energy r* C⁻¹ r is convex in β since it is the
+supremum over complex z of 2 Re(z* r)−z* C z. The previous cell upper
+estimate is therefore convex. At the best sampled frequency, project
+the corrected compliance on the fixed nominal phase and subtract the
+energy error. This gives a concave lower estimate. If the upper minus
+the lower estimate is strictly negative at both damping endpoints, the
+cell cannot contain the global maximum anywhere between them. Repeat
+for all cells, including those already excluded at the reference value.
+This test retains disconnected bands when distinct peaks can compete.
+
+For the four consecutive scale intervals the total widths retained
+on the finer mesh are 375, 250, 375 and 750 Hz. A switch inside these
+ranges remains unresolved. The amplitude tolerance applies to the
+reference scan only. Python takes physical `beta_edges` in seconds.
+
+固定 0.75 倍时的位移插值。修正柔度和残差对体阻尼系数 β 为仿射，
+上式的能量可写为一族仿射函数的上确界，故为凸函数，各频段上估计
+也为凸。在标称最佳采样频率，把修正柔度投影至固定标称相位，再减
+能量误差，所得下估计为凹。上减下在阻尼区间两端均严格为负，即可
+在整个区间排除此频段。重新检查所有频段，保留可能换支的不连通区间。
+较细网格四个相邻阻尼区间保留总宽分别为 375、250、375、750 Hz，
+其中仍可能换支。幅值容差仅适用于标称扫描。Python 接口的
+`beta_edges` 以秒为单位。
