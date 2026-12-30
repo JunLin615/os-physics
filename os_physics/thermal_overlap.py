@@ -230,17 +230,18 @@ def _mechanics(target, data, regions, local, options):
 
 
 def solve(source, target, rise_K, capacity_J_m3K, *, fit=False, thermal_regions=None, mechanics=None,
-          stress_extrema=False):
+          stress_extrema=False, stress_limits=None):
     """Transfer one nodal rise field and report integrated heat in joules."""
     if (type(fit) is not bool or not np.isscalar(capacity_J_m3K)
             or np.asarray(capacity_J_m3K).dtype.kind not in "iuf" or not 0 < capacity_J_m3K < np.inf):
         raise ValueError("positive finite uniform volumetric heat capacity and boolean fit required")
     T = np.asarray(rise_K)
     source, target = _resolve(source), _resolve(target)
-    if type(stress_extrema) is not bool or (stress_extrema and mechanics is None):
+    peaks = stress_extrema or stress_limits is not None
+    if type(stress_extrema) is not bool or (peaks and mechanics is None):
         raise ValueError("stress_extrema requires mechanics and a boolean flag")
     from collections import defaultdict
-    pieces = defaultdict(list) if stress_extrema else None
+    pieces = defaultdict(list) if peaks else None
     data = _integrals(source, target, T, pieces)
     gram = data["gram_m3"]
     rhs = data["cross_m3"] @ T
@@ -258,10 +259,10 @@ def solve(source, target, rise_K, capacity_J_m3K, *, fit=False, thermal_regions=
     if mechanics is not None:
         fields = dict(data, cell_mean_K=means)
         extra["mechanics"] = _mechanics(target, fields, thermal_regions, extra.get("thermal_regions"), mechanics)
-        if stress_extrema:
+        if peaks:
             from ._thermal_extrema import resolve
             solid = extra["mechanics"]
-            solid["stress_extrema"] = resolve(target, mechanics, solid, pieces)
+            solid["stress_extrema"] = resolve(target, mechanics, solid, pieces, stress_limits)
     return dict(**extra, frame=target["frame"], rise_K=result.tolist(), fit=fit,
                 cell_mean_K=means,
                 cell_variance_K2=data["cell_variance_K2"].tolist(),

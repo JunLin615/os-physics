@@ -3299,3 +3299,34 @@ mean_difference_Pa 比较裁切片段重新积分的平均应力和原单元结�
 全约束例八个力学顶点温升均为 10 K，在 x = 10 mm 处却达 16 K，
 最小主应力 −22.4 MPa。应力为静水型，von Mises 应力仅余舍入量。
 结果只针对离散场，未约束真实峰值、奇异性、裁切和网格误差。
+
+### Volume above a stress limit / 应力越限体积
+
+```sh
+os-physics examples/thermal_solid.json --fields mechanics/stress_extrema/covered_m3,mechanics/stress_extrema/above
+```
+
+For each named stress_limits entry supply six dimensionless components
+in xx, yy, zz, xy, yz, zx order and a threshold above_Pa. This also
+requests stress_extrema. Clip each piece where the dot product of these
+weights with stress strictly exceeds the threshold. For normal stress
+along a unit direction (a,b,c) use (a²,b²,c²,2ab,2bc,2ca).
+Each reported fraction uses covered_m3. The centroid in reference
+coordinates and mean excess over that volume are null at zero volume.
+Threshold comparisons use computed values directly. Near a constant
+plateau, roundoff can decide an entire piece.
+
+The synthetic case tests axial compression with weights (−1,0,0,0,0,0)
+and a 19.6 MPa threshold. Only the tip of the thermal peak exceeds
+14 K. It takes one fifth of each of two adjacent layers in six.
+Its volume fraction is 1/15, centroid (10,5,5) mm and mean excess
+1.4 MPa.
+
+stress_limits 各命名项给出六个无量纲 components（按 xx、yy、zz、
+xy、yz、zx 顺序）与门限 above_Pa，同时启用应力极值。在每个交片
+按权重与应力点积严格大于门限裁切。沿单位向量 (a,b,c) 的正应力取
+(a²,b²,c²,2ab,2bc,2ca)。体积分数以 covered_m3 为分母，零体积时
+参考形心和平均超出量为空。直接比较计算值，常量平台附近舍入可能
+改变整片分类。合成例用 (−1,0,0,0,0,0) 检查轴向压缩 19.6 MPa 门限。
+温升超过 14 K 的尖峰占六层中相邻两层各五分之一，体积分数 1/15，
+形心 (10,5,5) mm，平均超出 1.4 MPa。
