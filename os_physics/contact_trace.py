@@ -13,6 +13,37 @@ def _project(s, cap):
     return np.asarray(_on_disk(s/norm, cap)) if norm > cap else s
 
 
+def _envelope(bary, left, right):
+    """Centre and allocation radius under exact projected affine motion.
+
+    Each area and the total area are quadratic. The three Bernstein
+    coefficient ratios enclose every barycentric coordinate if the
+    denominator coefficients are positive. Otherwise bisect the interval.
+    """
+    def controls(a, b, depth):
+        value = bary @ [1., a, a*a]
+        inner = value+(.5*(b-a))*(bary[:, 1]+2*a*bary[:, 2])
+        coeff = np.array([value, inner, bary @ [1., b, b*b]])
+        area = coeff.sum(axis=1)
+        if np.all(area > 0.):
+            yield coeff/area[:, None]
+        elif depth == 0:
+            raise ArithmeticError("unresolved rational shape denominator")
+        else:
+            mid = .5*(a+b)
+            yield from controls(a, mid, depth-1)
+            yield from controls(mid, b, depth-1)
+
+    candidates = np.vstack(list(controls(left, right, 12)))
+    centre = (candidates[0]+candidates[-1])/2
+    centre = np.maximum(0., centre)
+    centre /= centre.sum()
+    # Intersect each scalar interval with the simplex coordinate range.
+    lo = np.maximum(0., candidates.min(axis=0))
+    hi = np.minimum(1., candidates.max(axis=0))
+    return centre, np.maximum(abs(centre-lo), abs(hi-centre))
+
+
 def _split_loss(t0, t1, total, bins, shear, a, b, change, k):
     """Cumulative sliding work at interior bin cuts of one chord."""
     i = min(math.floor(t0*bins), bins-1)
@@ -34,7 +65,8 @@ def _split_loss(t0, t1, total, bins, shear, a, b, change, k):
 
 
 def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
-          kn_Pa_m, kt_Pa_m, mu, *, reentry, steps=1, work=True, last_bins=None):
+          kn_Pa_m, kt_Pa_m, mu, *, reentry, steps=1, work=True, last_bins=None,
+          projected=False):
     """Replay affine vertex steps, using the shoe reference area for stresses.
 
     The platen chart must be injective throughout. Start from the projected
@@ -42,6 +74,8 @@ def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
     restore the last stress clipped to the current disk. Do not charge edge
     storage changes to friction. Split each active span into 2*steps chords.
     """
+    if type(projected) is not bool or (projected and last_bins is None):
+        raise ValueError("projected allocation requires time bins")
     if last_bins is not None and (type(last_bins) is not int or last_bins < 1 or not work):
         raise ValueError("positive bin count and work enabled required")
     yz, x, q, origin = [np.asarray(a, float) for a in
@@ -130,9 +164,15 @@ def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
                         # Positive work is a measure on [lo,hi]. For
                         # affine material motion each nodal weight lies
                         # between its endpoint values on that interval.
-                        mid = (lo+hi)/2
-                        moving[i, face] += part*((1-mid)*shape[l]+mid*shape[l+1])
-                        radius[i, face] += part*(hi-lo)/2*abs(shape[l+1]-shape[l])
+                        if projected:
+                            dt = t[l+1]-t[l]
+                            centre, spread = _envelope(bary, t[l]+lo*dt, t[l]+hi*dt)
+                        else:
+                            mid = (lo+hi)/2
+                            centre = (1-mid)*shape[l]+mid*shape[l+1]
+                            spread = (hi-lo)/2*abs(shape[l+1]-shape[l])
+                        moving[i, face] += part*centre
+                        radius[i, face] += part*spread
         if after and after["face"] is None:
             record("exit", t[-1])
     result = dict(edges=edges, shear_Pa=shear.tolist() if spans[-1][2] is not None else None)

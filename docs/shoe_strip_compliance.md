@@ -963,3 +963,35 @@ numerical implementations on identical motion.
 
 固定冷态继承路径，八段和 64 段的末温、中心偏移、两种半径在两条积分
 路径间最大差低于 1e−18 K。仅核对同一运动下的数值实现。
+
+## Bound a projected material path · 投影材料路径包络
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_contact_trace test_partner_work test_partner_steps test_partner_temperature test_partner_adjoint
+python -Werror -m benchmarks.shoe_partner_adjoint --bins 8 64 --projected
+```
+
+When vertices and the shoe point move linearly, the three projected
+area numerators and their sum are quadratics in normalized time.
+On each chord fragment express the quadratics in the Bernstein basis.
+If the denominator coefficients are positive, each shape function is
+a convex combination of the corresponding three ratios. Otherwise
+subdivide, rejecting unresolved denominators. Centre the bounds on the
+mean of the two endpoint shapes. Only the location weights change.
+The friction work is still calculated on affine trial chords.
+
+顶点和垫块点线性运动时，投影面积分子及其和均为时间二次式。在弦与
+等时段的交集上改用 Bernstein 基。若分母的三个系数为正，形函数就是
+三个对应系数比的凸组合。否则二分，未能确定正性时拒绝。以两端形函数
+均值作为区间中心。仅改变空间位置权重，耗散仍由仿射试剪弦计算。
+
+The stretching triangle test integrates the rational weight
+0.3/(1+t) against two constant chord powers. On the cold carried path
+the changes to the centres and radii relative to affine weights are
+below 6 pK at both 8 and 64 bins. The same four indices separate at
+64 bins. This does not test how curved motion changes the slip law.
+
+伸展三角形对照按两段常功率积分 0.3/(1+t)。冷态继承路径八段和
+64 段相对于仿射权重的中心及半径改变量均低于 6 pK。64 段仍有相同
+四个编号的旧值在区间外。尚未检验弯曲路径对滑移规律的影响。
