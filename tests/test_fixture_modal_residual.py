@@ -25,6 +25,12 @@ class Residual(unittest.TestCase):
                 self.assertTrue(np.all(error <= np.array(row["radius_m_N"])+1.e-12))
                 if count == 3:
                     self.assertLess(max(row["radius_m_N"]), 1.e-12)
+            enriched = estimate(field, loads, 1, hz, .1, .03, enrich=2)
+            self.assertEqual(enriched["dimension"], 3)
+            self.assertLess(max(enriched["radius_m_N"]), 1.e-12)
+            np.testing.assert_allclose(exact, np.array(enriched["real_m_N"])+1j*np.array(enriched["imag_m_N"]))
+        with self.assertRaises(ValueError):
+            estimate(field, loads, 1, 1., 1., 1., enrich=-1)
         with self.assertRaises(ValueError):
             estimate(field, loads, 1, 1., 0., 1.)
 
