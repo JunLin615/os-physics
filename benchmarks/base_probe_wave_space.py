@@ -8,10 +8,10 @@ from scipy.linalg import eigh
 from os_physics.mesh import solve as mesh
 from os_physics.solid_modes import _sparse_system
 from os_physics.transfer import _project
-from .base_probe_wave import echoes, filtered, request, solve
+from .base_probe_wave import FIFTH, echoes, filtered, request, solve
 
 
-def axial(n):
+def axial(n, pulse=FIFTH):
     """Uniform line elements, including the moving root in the inertia load."""
     h = .2/n
     mass = np.zeros((n+1, n+1))
@@ -21,7 +21,7 @@ def axial(n):
         stiff[i:i+2, i:i+2] += 1920000*.01/h*np.array([[1, -1], [-1, 1]])
     k, m, force = stiff[1:, 1:], mass[1:, 1:], -mass[1:].sum(axis=1)
     square, modes = eigh(k, m)
-    return k, m, force, filtered(np.sqrt(square), modes[-1]*(force @ modes))
+    return k, m, force, filtered(np.sqrt(square), modes[-1]*(force @ modes), pulse)
 
 
 def prism_defects(n, section, mirror, nodes, tip, free):
