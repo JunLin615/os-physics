@@ -12,6 +12,7 @@ from .probe_supplement import vertices
 
 
 def responses(case, scale, shifts, rates):
+    lags = scale if isinstance(scale, list) else [[1., 1.], [scale]*2]
     opts = case["options"]
     pulse, = opts["companions"]
     for record, physics, extra in ((case["record"], opts, False), (pulse["record"], pulse, True)):
@@ -21,7 +22,7 @@ def responses(case, scale, shifts, rates):
             windows.extend(shifted(nominal, *shifts, rates=rates)["windows_s"])
         shapes = _window_shapes(windows, .003, .001, .75, physics["rise_s"],
                                 physics["initial_fractions"], physics.get("pulse_s"),
-                                [[1., 1.], [scale]*2])[0]
+                                lags)[0]
         yield record, shapes
 
 
@@ -66,12 +67,14 @@ def interpolate(point, target):
                 gain_change=str(dx/x), zero_change_K=str(z))
 
 
-def study(shift_s=0., rate_ppm=0., gain_ppm=0., zero_K=0., error_K=.00008, shift_cells=1):
-    if (not all(0 <= x < math.inf for x in (shift_s, rate_ppm, gain_ppm, zero_K, error_K))
-            or max(gain_ppm, rate_ppm) >= 1e6):
+def study(shift_s=0., rate_ppm=0., gain_ppm=0., zero_K=0., error_K=.00008, shift_cells=1,
+          fast_ppm=0., slow_ppm=0., rate_cells=1):
+    if (not all(0 <= x < math.inf for x in (shift_s, rate_ppm, gain_ppm, zero_K, error_K,
+                                          fast_ppm, slow_ppm))
+            or max(gain_ppm, rate_ppm, fast_ppm, slow_ppm) >= 1e6):
         raise ValueError("nonnegative budgets and positive rates and gains required")
-    if type(shift_cells) is not int or shift_cells < 1:
-        raise ValueError("positive number of shift cells required")
+    if any(type(n) is not int or n < 1 for n in (shift_cells, rate_cells)):
+        raise ValueError("positive number of clock cells required")
     case = request()
     scales = [.9990625, 1.0009375]
     t, r = F(shift_s), F(rate_ppm)/10**6
@@ -80,13 +83,24 @@ def study(shift_s=0., rate_ppm=0., gain_ppm=0., zero_K=0., error_K=.00008, shift
                   zero_K=zero_K, error_K=error_K, status="unresolved")
     result["shift_cells"] = shift_cells
     knots = [-t+2*t*i/shift_cells for i in range(shift_cells+1)]
+    rates = [1-r+2*r*i/rate_cells for i in range(rate_cells+1)]
+    def band(center, ppm):
+        if ppm == 0:
+            return [center]*2
+        delta = F(ppm)/10**6
+        return _range([F(center)-delta, F(center)+delta])
+    boxes = [[band(1., fast_ppm), band(s, slow_ppm)] for s in scales]
+    if boxes[0][1][0] <= 0:
+        raise ValueError("positive lag scales required")
+    result.update(lag_boxes=boxes, rate_cells=rate_cells)
     outer = []
-    for s in scales:
-        cells = [fits(case, s, (a, b), (1-r, 1+r), *budgets, False)
-                 for a, b in zip(knots, knots[1:])]
+    for box in boxes:
+        cells = [fits(case, box, (a, b), (c, d), *budgets, False)
+                 for a, b in zip(knots, knots[1:]) for c, d in zip(rates, rates[1:])]
         if not all(cells):
             return result
         outer.append((min(c[0] for c in cells), max(c[1] for c in cells), None))
+    result["reading_bounds_K"] = [_range([a[0], b[0]]) for a, b, _ in outer]
     if all(outer):
         (a, b, _), (c, d, _) = outer
         gap = max(c[0]-b[0], a[0]-d[0])
@@ -94,10 +108,10 @@ def study(shift_s=0., rate_ppm=0., gain_ppm=0., zero_K=0., error_K=.00008, shift
         if gap > 0:
             return dict(result, status="separated")
     candidates = []
-    for scale in scales:
+    for box in boxes:
         points = []
-        for u, v in product(sorted({*knots, F(0)}), sorted({1-r, F(1), 1+r})):
-            inner = fits(case, scale, (u, u), (v, v), *budgets, True)
+        for u, v in product(sorted({*knots, F(0)}), sorted({*rates, F(1)})):
+            inner = fits(case, box, (u, u), (v, v), *budgets, True)
             if inner:
                 points.append((u, v, inner))
         candidates.append(points)
@@ -114,7 +128,8 @@ def study(shift_s=0., rate_ppm=0., gain_ppm=0., zero_K=0., error_K=.00008, shift
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--shift-cells", type=int, default=1)
-    for key in ("shift_s", "rate_ppm", "gain_ppm", "zero_K", "error_K"):
+    parser.add_argument("--rate-cells", type=int, default=1)
+    for key in ("fast_ppm", "slow_ppm", "shift_s", "rate_ppm", "gain_ppm", "zero_K", "error_K"):
         parser.add_argument("--"+key.replace("_", "-"), type=float,
                             default=.00008 if key == "error_K" else 0.)
     print(json.dumps(study(**vars(parser.parse_args())), allow_nan=False))

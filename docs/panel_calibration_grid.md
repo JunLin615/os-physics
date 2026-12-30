@@ -1348,3 +1348,27 @@ The spatial tail allowance still excludes arithmetic roundoff.
 独立脉冲积分把两个暂态提出共同慢指数，重合时末项比值取 t。
 以 50 位增广矩阵指数核对两侧及重合点的 90–110 ms 均值。
 上文两档余量在给出位数内不变，空间截断界仍不含舍入。
+
+### Two continuous path bands / 双路径连续参数带
+
+```sh
+python -Werror -m benchmarks.probe_common_extra --fast-ppm .01 --slow-ppm .01 --shift-s 1e-9 --rate-ppm .02 --gain-ppm .1 --zero-K 1e-8
+python -Werror -m benchmarks.probe_common_extra --fast-ppm .01 --slow-ppm .01 --shift-s 4e-9
+python -Werror -m benchmarks.probe_common_extra --fast-ppm .01 --slow-ppm .01 --rate-ppm .05 --rate-cells 2
+```
+
+Expand each scale by the given absolute ppm of unit scale, rounded
+outward. Both path scales may vary independently within each hypothesis.
+Cover the Cartesian product of offset and rate cells. The first command
+leaves about 549 nK between the two outer reading intervals. Separation
+is conditional on calibration feasibility. The second admits a common
+reading with fixed parameters per hypothesis satisfying both extremes
+of every response interval, hence the whole corresponding lag box.
+The last gives about 2.015 µK separation. Only these two neighborhoods
+are compared. Overlap without witnesses remains unresolved.
+
+两条时间常数的倍率分别按单位倍率的指定 ppm 向外扩张，时钟偏移和
+速率同时分格。第一条两组外包读数相隔约 549 nK，可分性以标定可行
+为前提。第二条存在共同读数，每套参数都通过所属矩形的区间两端检查，
+覆盖整格。第三条间距约 2.015 µK。仅比较这两个邻域，无见证的重叠
+保持未决。

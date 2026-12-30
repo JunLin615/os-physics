@@ -9,7 +9,7 @@ class ExtraClock(unittest.TestCase):
     def replay(self, out):
         self.assertEqual(out["status"], "ambiguous")
         case = request()
-        for scale, fit in zip(out["scales"], out["witnesses"], strict=True):
+        for scale, fit in zip(out["lag_boxes"], out["witnesses"], strict=True):
             t, rate = F(fit["shift_s"]), F(fit["rate"])
             g, z = F(fit["gain_change"]), F(fit["zero_change_K"])
             self.assertLessEqual(abs(t), F(out["shift_s"]))
@@ -38,3 +38,17 @@ class ExtraClock(unittest.TestCase):
         self.assertEqual(study(gain_ppm=1.)["status"], "separated")
         with self.assertRaises(ValueError):
             study(gain_ppm=1e6)
+
+    def test_continuous_path_bands(self):
+        out = study(fast_ppm=.01, slow_ppm=.01, shift_s=1e-9, rate_ppm=.02,
+                    gain_ppm=.1, zero_K=1e-8)
+        self.assertEqual(out["status"], "separated")
+        first, second = out["reading_bounds_K"]
+        self.assertLess(first[1], second[0])
+        for center, box in zip(out["scales"], out["lag_boxes"]):
+            for c, (a, b) in zip((1., center), box):
+                self.assertLessEqual(F(a), F(c)-F(.01)/10**6)
+                self.assertGreaterEqual(F(b), F(c)+F(.01)/10**6)
+        with self.assertRaises(ValueError):
+            study(rate_cells=0)
+        self.replay(study(fast_ppm=.01, slow_ppm=.01, shift_s=4e-9))
