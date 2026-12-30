@@ -729,3 +729,47 @@ thermal 是 U(A,B) − U(A,A)，interaction 是到 U(B,B) 的剩余变化。
 温度路径还含热迭代误差的变化。replay_discrepancy 比较同档回放与
 耦合原解，contrast 为有脉冲减基准，layer_difference 再取二层减一层。
 曝光统一使用速度线性插值。
+
+### Truncate only the initial displacement / 仅截断初始位移
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for n in 1 2; do
+  for t in 1e-11 1e-14; do
+    python -Werror -m benchmarks.fixture_initial_modes --layers "$n" --dynamic-N "$t"
+  done
+done
+```
+
+Freeze the prepared temperature at t=0. No pulse or bath evolution.
+Subtract the 10⁻¹¹ N static displacement from the 10⁻⁸ N solution.
+Project this difference using the mass matrix and the reference
+contact tangent. A cut within 10⁻⁸ relative separation in squared
+frequency is flagged as unresolved. This numerical screen cannot
+certify the eigenvalue gap. For each retained count add either the
+projection, its complement, both or neither to the reference. Use zero
+initial velocity and acceleration in all cases and advance all 1572
+free coordinates with nonlinear contact. Only the initial condition
+is reduced. The signed truncation is both minus retained, equal to
+the omitted effect plus interaction, including numerical error.
+
+固定准备好的初温，不施加脉冲，也不推进热浴。将 10⁻⁸ N 静力位移减去
+10⁻¹¹ N 的结果，用后者的接触切线模态和质量内积投影。截断处频率平方
+相对间距不大于 10⁻⁸ 时标为未决，此筛查不能证明谱隙。分别向基准解
+叠加投影、补空间部分、两者或均不加。统一从零速度、零加速度开始，
+按全 1572 自由度和非线性接触演化，仅初始条件做降维。截断差为两者
+全加减去只加投影，含遗漏部分单独作用及交互，仍混有数值误差。
+
+On NumPy 2.3.5, SciPy 1.17.0 at 10⁻¹¹ N dynamic tolerance, retaining
+8, 32 and 128 modes gives 0.5–1.5 µs mean truncation differences
+of −159.89, +4.15 and +7.52 in 10⁻⁹ nrad for one thermal layer.
+The corresponding two-layer values are −177.62, +4.48 and +8.39.
+The one-layer omitted squared mass norm decreases from 1.104 × 10⁻⁴⁰
+at 32 modes to 1.459 × 10⁻⁴¹ kg m² at 128. A smaller omitted norm
+does not imply a smaller signed reading error.
+
+上述环境取动力容差 10⁻¹¹ N，保留 8、32、128 模态时，0.5–1.5 µs
+曝光截断差一层依次为 −159.89、+4.15、+7.52，二层为 −177.62、
++4.48、+8.39，单位 10⁻⁹ nrad。一层遗漏质量范数平方从 32 模态的
+1.104 × 10⁻⁴⁰ 降至 128 模态的 1.459 × 10⁻⁴¹ kg m²，曝光偏差
+绝对值却增大。此对照不能估计连续体误差或热反馈下的误差界。
