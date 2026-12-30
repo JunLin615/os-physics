@@ -3721,3 +3721,34 @@ constitutive and spatial discretization errors.
 100 mm³，逐格局部带之和 200 mm³。热态等效应力三、六格均只有两个候选格，
 整体约 0.01121–0.39784、0.01121–0.36476 mm³。限离散场几何估计，
 未计舍入、本构及空间误差。
+
+### Interface equilibrium and traction jumps / 界面平衡与面力跳跃
+
+Run `OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.layer_balance`.
+On the same synthetic mesh, interpolate all ten Cartesian monomials of
+degree up to two, integrate strain products by simplex moments and
+solve a separate dense system. For each tetrahedron the fractional
+axial position has a beta distribution with shape parameters given by
+the numbers of right and left vertices. Conditional mean barycentric
+weights divide each side's total equally. Split at physical temperature
+knots and integrate the resulting degree-four or lower polynomials by
+three Gauss points. This bypasses thermal overlay and production element
+assembly. The material laws, loads, geometry and P2 space are shared.
+
+On A, at three and six slabs, cold and hot, displacement differences
+are below 7e−20 m and all six stress differences at 48 vertex copies
+below 1.7e−7 Pa. Both solutions give ±350 N axial interface resultants
+(700 N end load less 350 N right-half weight along −x), with free
+residuals below 1.8e−12 N. Yet at the two interface triangles the
+maximum absolute jumps in xx, xy, xz traction components on a common
++x normal are 6.672, 1.516, 1.516 MPa when hot, below 2e−8 Pa when
+cold. Weak equilibrium still permits a large local discrepancy.
+
+同网格上用十个笛卡尔二次及以下单项式插值，单纯形矩积刚度，独立稠密
+求解。沿轴相对位置按右、左顶点数服从 Beta 分布，给定位置后两侧各自
+均分重心权重。按实际温度折点分段，三点高斯积分至多四次多项式。
+共用材料、载荷、网格和 P2 空间，另行组装力学和积分温场。A 栈三、六格
+冷热态位移差小于 7e−20 m，48 份顶点六分量差小于 1.7e−7 Pa。
+两解界面合力 ±350 N，自由残差小于 1.8e−12 N。但共用 +x 法向时，
+两界面三角形上 xx、xy、xz 最大绝对跳跃热态约 6.672、1.516、1.516 MPa，
+冷态小于 2e−8 Pa。弱平衡仍容许局部大偏差，尚需独立空间加密。
