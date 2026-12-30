@@ -2079,3 +2079,42 @@ differences depend on the order of replacement.
 集中热容无力热反馈的特征解、最后计入应力率。前三行分别在力学离散、
 温度插值、热场求解时首次误报。整杆均温不能解释角点偏大。分解依赖
 替换次序，穿透后仍为去接触的假设对照。
+
+### After first touch / 首触之后
+
+```sh
+for n in 16 32 64 128 256; do python -Werror -m benchmarks.shoe_axial --cells "$n"; done
+python -Werror -m benchmarks.shoe_axial --method Radau
+python -Werror -m benchmarks.shoe_axial --no-work
+python -Werror -m benchmarks.shoe_axial --no-feedback
+python -Werror -m benchmarks.shoe_axial --cells 256 --no-work --no-feedback
+```
+
+Extend the same synthetic uniform bath through 6 s. Start from cell
+averages of the cosine solution at first touch. On the uniform full
+contact branch, bar and spring in series give pressure p = S(T̄−305),
+S = Lα/(1/kₛ + L/E), for absolute temperature T. If pressure rises,
+stress becomes more compressive and the reversible heat source is
+αT dp/dt. Integrating over the bar gives
+(C−αS T̄) dT̄/dt = q/L, where C is volumetric heat capacity. The
+finite-volume calculation uses the local source and this pressure
+rate. The inward flux q uses half a cell in series with the interface
+conductance 4000 + 0.01 p in SI units. Stop if surface heating reverses.
+Energy increments start at first touch. Check the integrated reversible
+contribution against αV p(305+p/(2S)).
+
+At 6 s, 64, 128 and 256 cells give 187.03570, 187.06481 and 187.07208 N.
+Replacing BDF by Radau at 64 cells changes force by about 3 µN.
+Dropping reversible work or the pressure heat feedback separately at
+64 cells gives 186.15274 or 138.51552 N. Dropping both at 256 cells
+gives mean rise 6.674526 K versus the Robin series 6.674535 K.
+These are numerical comparisons on a prescribed symmetric branch.
+They do not establish lateral stability, uniqueness or a spatial bound.
+
+同一均匀热浴延长至 6 秒，以首触级数温场的单元均值起算。假设整面均匀
+受压，杆和弹簧串联，压力随均温线性变化。压应力增大对应可逆热源
+αT dp/dt，积分总量按上式核对。有限体积法在界面串联半格热阻，热账
+从首触开始，遇反向换热停止。64、128、256 格末力分别为 187.03570、
+187.06481、187.07208 牛。64 格去掉可逆项或压力传热反馈分别为
+186.15274、138.51552 牛。仅对称分支数值对照，未证横向稳定、唯一性
+或空间误差界。
