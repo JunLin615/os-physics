@@ -6069,3 +6069,50 @@ work under nominal rates. It does not measure heat error.
 容差 1 fm，13 个区间给出 [306.535324,306.546583] µJ，
 下界见证 +603/1024 fm。独立平移至少可匹配 310.940914 µJ。
 差值仅针对标称流率下的匹配功，不能当作热量误差。
+
+### Independent power ceiling with rounded friction limits / 摩擦限值舍入下的独立功率上限
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+PYTHONPATH=.:tests python -Werror -m unittest test_shoe_power_flow
+python -Werror -m benchmarks.shoe_power_flow ../insulated.json ../shifted.json ../insulated-motion.json ../shifted-motion.json --offset-fm 603/1024 --tolerance-fm 1 --depth 6
+```
+
+For a fixed shared trial y shift, compare the old nominal profile and
+two independent ceilings. Treat the recorded incoming shear, trial
+increment v and both affine friction radius endpoints as exact or
+allow each one final binary64 rounding, intersecting radii with the
+nonnegative half-line. Keep stiffness k, recorded work-to-energy scale,
+time supports and platen charts fixed. For stroke fraction t, shear s
+and radius r, set F = s·v − rr′. Sliding gives k dW/dt = F per unit area,
+with F′ = |v|² − (r′)² − z(z−r′), where z is v projected on the outward
+normal. Sticking gives zero power and omits the final term in F′.
+Completing the square bounds F′ above by |v|² − 3(r′)²/4 throughout.
+Integrate this ceiling from the incoming box. Clip its affine result
+below at zero and above at r max(0, |v|−r′), using outer limits and
+exact rational intersections. Use the direct graph on these rates.
+
+With unit stiffness and radius, initial shear (−1,0) and v=(4,0),
+the independent ceiling excludes the first quarter of the stroke.
+A synthetic partner traversing the platen in y matches only that
+quarter at zero registration and 2.5 mm tolerance, hence matches
+0 J. A −7.5 mm registration selects the last half and permits 2 J.
+For excluded initial disks retain the free-direction bound and flag
+the piece. Insufficient capacity is a separate, possibly overlapping
+flag. Each interval bounds a relaxed matching optimum. Its lower
+endpoint does not guarantee physical feasibility. No inter-stroke
+propagation, clock uncertainty or heat-error estimate is included.
+
+固定共用 y 平移，保留标称结果。独立对照分别将传入剪应力、试算增量 v
+和摩擦半径 r 两端视作精确值或各允许一次双精度舍入，半径非负。
+刚度 k、功到能量的比例、时间支持与压板坐标保持不变。按弦分数 t，
+令 F = s·v − rr′，s 为剪应力。滑动时单位面积 k dW/dt = F，
+F′ = |v|² − (r′)² − z(z−r′)，z 为 v 沿外法向的投影。粘着时功率为零，
+F′ 去掉末项。配方得两态均有 F′ ≤ |v|² − 3(r′)²/4。从传入盒积分，
+下限截零，上限取 r max(0, |v|−r′) 的外界，按有理交点分段送入直接积分图。
+
+单位刚度和半径，初始剪应力 (−1,0)，v=(4,0)，独立上限排除前四分之一弦。
+合成搭档沿 y 横跨压板，容差 2.5 mm，零平移只允许前四分之一弦，匹配为
+0 J。平移 −7.5 mm 后允许后半弦，可匹配 2 J。初始盘外保留自由方向
+上界并标记。容量不足另列，标记可重叠。区间只包住放松匹配最优值，
+下端不能证明物理可行。尚未传播跨弦历史或时钟不确定性，不能推断热误差。
