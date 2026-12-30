@@ -1439,3 +1439,34 @@ R(t−c)，非正时间取零，保留两段历史。step_table 末列对应停�
 52、55 毫秒，全部 90 个配对在 ±5% 增益范围内仍分离。扣除双方各
 0.25 mK 后最小余量约 104 µK。仅针对五种相容模型、指定停热时刻
 和列举的跳变时间，仍需检查计时、带宽及网格误差。
+
+### Between heater change times / 加热功率跳变时刻分格
+
+```sh
+python -m benchmarks.panel_cooling ../cal.json --cuts .05 --times .005 .01 .02 .052 .055 .1 --jumps .004 .005 .0075 .01 .0125 .015 .0175 .02 > ../eight.json
+python -m benchmarks.panel_switch_bins ../eight.json
+python -m benchmarks.panel_switch_bins ../eight.json --cap .01
+```
+
+With the same nominal cutoff, the eight listed switch times give
+640 separated cases. For intermediate times assume a monotone direct
+step response. Partition the two gain changes by sign. For each reading
+and directed residual take the least possible mismatch over both
+delayed-step intervals. This relaxes the common time within each model,
+keeping both gains and offset common across readings. A positive minimum
+after allowances separates the whole bin pair. A nonpositive result
+is inconclusive. Keep basis failures separately.
+
+Of 490 bin pairs, 390 separate over the full gain box. At a 1% jump
+cap, 473 separate. The 17 remaining pairs involve lag settings 2.9/3
+or 3/3.1 ms, all at contrast +0.5. Inspect calibration exclusions in
+the input before interpreting the counts. These are conditional
+numerical tests with fixed endpoint responses and no cutoff jitter.
+
+同一停热时刻，八个列举切换时间给出的 640 组均分离。对中间时刻假定
+直接阶跃响应单调。按两组增益变化的符号分区，对每个示值的正反向残差
+分别取两延迟阶跃区间中的最小值。放松每个模型内部的共用时刻约束，仍
+共用前后增益和零偏。扣除余量后严格为正才判整格分离，非正保留未决，
+另记基恢复失败。490 个格对中全增益范围可分 390 个，限制跳变 1% 时
+可分 473 个。剩余 17 个涉及 2.9/3 或 3/3.1 毫秒读出常数，对比度均为
++0.5。先检查输入的标定排除项。仅限给定端点响应，未计停热计时误差。
