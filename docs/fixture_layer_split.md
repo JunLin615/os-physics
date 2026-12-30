@@ -552,3 +552,57 @@ and has not been established as a bound on the solve.
 
 该余量下仅热插值位移保留确定符号。随深度变化不单调。余量用于敏感性
 分析，尚未验证其能包住实际求解误差。
+
+### Vary the stopping tests / 改变停止条件
+
+Use one thread for the synthetic study. Save each run separately.
+单线程运行合成算例，每档结果单独保存。
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+d=$(mktemp -d)
+for pair in '11 9' '13 9' '11 13' '13 13' '14 13'; do
+  set -- $pair
+  for n in 2 4; do
+    args=''
+    if test "$n" = 2; then args='--subdivisions 2'; fi
+    python -Werror -m benchmarks.fixture_pressure_replay --substeps "$n" $args --tolerance-N "1e-$1" --tolerance-K "1e-$2" > "$d/$1-$2-$n.json"
+  done
+  python -Werror -m benchmarks.fixture_pressure_stopping "$d/11-9-2.json" "$d/11-9-4.json" "$d/$1-$2-2.json" "$d/$1-$2-4.json"
+done
+python -Werror -m benchmarks.fixture_pressure_replay --substeps 2 --tolerance-N 1e-17 --subdivisions 2
+```
+
+The force tolerance applies to the initial cut-contact equilibrium and
+the dynamic corrections. The temperature tolerance controls the transient
+coupling update only. Keep the steady thermal iteration at 10⁻⁹ K.
+For both baseline and pulse, each layer's `stopping` pools accepted
+live endpoints. It reports maximum thermal update, heat and dynamic
+force residuals, total coupling iterations and the Newton updates
+on the final trial of each step. It excludes the static and replay solves.
+
+力容差用于初始切割接触平衡与动力学修正。温度容差只改变瞬态耦合
+迭代，稳态热迭代仍为 10⁻⁹ K。每层的 stopping 汇总基准与脉冲两种
+完整更新路径的已接受步末值。报告温度末次更新量、热残差和动力学力
+残差各自的最大值、耦合迭代总次数和各步最后一次试算的牛顿更新总数。
+统计不含静力和回放求解。
+
+For each path, integrate the alternative layer contrast minus the
+reference contrast with the same 1 µs gate at every trigger in
+[0,1] µs. Bound the change over this interval and separately subtract
+the two zero brackets. If the crossings cannot both be isolated,
+keep the change envelope. A failed solve leaves the comparison unresolved.
+These are differences between stored trajectories. They give no bound
+on remaining solver, time, spatial or model errors.
+
+每种路径以相同的 1 µs 窗积分替代档热层差减基准档热层差，对首个
+微秒内全部触发时刻求界，另将零点区间相减。不能同时隔离两穿越时
+仍保留变化包络。求解失败则比较未决。所得仅为存值变化，尚未限制
+剩余求解、时间、空间或模型误差。
+
+With NumPy 2.3.5 and SciPy 1.17.0 the default four-step run reached
+4.802×10⁻¹³ N and 1.538×10⁻¹¹ K (maxima rounded up across the two
+layers). At 10⁻¹⁷ N both initial solves failed.
+
+NumPy 2.3.5、SciPy 1.17.0 默认四步解两档热层的动态残差及末次温度
+更新最大值向上取整如上。力容差 10⁻¹⁷ N 时两层初始求解都失败。
