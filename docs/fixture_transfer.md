@@ -2833,3 +2833,36 @@ the clock model and the exposure width are outside the calculation.
 面内热网格加密时最小值介于 −0.000038902 与 −0.000038901 nrad，
 最大值仍为负。力学层数加倍时最小值为正。此包围只适用于给定插值，
 未计轨迹计算及相减、时钟模型和曝光宽度误差。
+
+### Trigger and width together / 共同触发与曝光宽度同时变化
+
+```sh
+for axis in mechanical_layers thermal_plane; do
+  python -m benchmarks.fixture_gate_width "../$axis.json" 0 4e-6 1e-6 1.9e-6
+done
+```
+
+Use the saved trajectories above. The four arguments are earliest
+start, latest start, shortest and longest width in seconds. In start
+and end coordinates, cut at every knot of either endpoint, clip each
+rectangle to the allowed duration strip and triangulate. The signed
+integral on one triangle is cubic. Elevate the strictly positive width
+to the same degree. Their quotient is a convex combination of the
+ratios of corresponding Bernstein coefficients, with weights
+proportional to the basis functions times the width coefficients.
+Compare with vertex values and bisect the longest edge of the triangle
+responsible for the larger gap. Keep exact rational coefficients.
+
+Allowing 1–1.9 µs instead of 1.5 µs admits both signs for the in-plane
+thermal interaction. At a 4 µs trigger and 1.9 µs width the mean reaches
++0.00001002 nrad. The mechanical layer interaction stays positive.
+These bounds have the same stored-trajectory limitations as above.
+
+沿用上面的轨迹，四个参数依次为最早触发、最晚触发、最短宽度及最长
+宽度（秒）。在起止时刻坐标平面按两端节点分格，用允许宽度区间裁切
+矩形后剖分三角形。各三角形上有符号积分为三次，严格为正的宽度升至
+同次。两者之商为对应 Bernstein 系数比值的凸组合，权正比于基函数
+乘以宽度系数。比较顶点值并沿较大缺口所在三角形的最长边二分，
+保持有理数系数。宽度从固定 1.5 µs 改为 1–1.9 µs，面内热网格交互可
+正可负。4 µs 触发、1.9 µs 宽度时达到 +0.00001002 nrad。力学层数
+交互仍为正，适用范围同上。
