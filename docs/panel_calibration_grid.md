@@ -1254,3 +1254,36 @@ specified pair. No continuous optimum or real sensor performance claim.
 脉冲最佳档为 18 ms，原 ±100 µK 余量 −37.125 µK，新窗若达 ±80 µK
 则为 +2.875 µK。只分离指定两点，假设同增益、同基线、精确计时，
 未证连续最优或实际测量能力。
+
+### Unrecorded jitter of the extra reading / 新窗未记录抖动
+
+```sh
+python -Werror -m benchmarks.probe_extra_jitter
+python -Werror -m benchmarks.probe_extra_jitter --jitter 3.5e-9 3.6e-9 3.7e-9 4e-9
+```
+
+Keep all seven original pulse times fixed. Only the further 18 ms start
+has an unknown displacement, which may differ between explanations.
+Use the outer calibration polygon and enclose the entire added start
+range for exclusion. For ambiguity reverse the shape bounds to form
+a sufficient inner polygon. At a tested start each vertex permits the
+reading interval [Ab+B−e,Aa+B+e]. Interpolate the extreme witnesses
+by convexity to produce a common reading for both slow lags.
+Rational strings retain each full fit. Without either proof return
+unresolved. The witness search samples a few starts only.
+
+只让新增 18 ms 窗的起点未知，两种解释可采用不同实际起点。排除时
+用外多边形包住整个起点范围。构造歧义时反置响应端点得到充分可行的
+内多边形，按上式求各顶点允许的读数区间，再利用凸性插值还原两套
+拟合和同一追加读数。有理数字符串保留精确见证。见证只试少数起点，
+不能证明分离也未找到歧义时保留未决。
+
+With ±80 µK on the extra reading, the separate component bounds
+give +0.05175 µK gap at ±3.5 ns, unresolved at ±3.6 ns and a common
+reading at ±3.7 ns. At ±5 ns the shared reading is about 296.144291946 K.
+Replaying the rational parameters verifies all eight readings in both
+explanations. These are synthetic timing assumptions.
+
+新窗 ±80 µK 时，分项外包在 ±3.5 ns 仍留 +0.05175 µK，±3.6 ns
+未决，±3.7 ns 已有共同读数。±5 ns 时共同读数约 296.144291946 K，
+有理参数复核两套解释各八个读数。计时假设均为合成。
