@@ -192,10 +192,39 @@ def _ambient(t, room, L, d, alpha, gamma, count, thermometer):
     return field, signal, means, tail
 
 
+def _indication_error(result, t, L, d, alpha, gamma, a, thermometer, error, start_error):
+    """Bound a continuous indicated-input error without bounding its derivative."""
+    mu = math.sqrt(gamma/alpha)
+    gain = math.exp(-mu*d)*(1+math.exp(-2*mu*(L-d)))/(1+math.exp(-2*mu*L))
+    # Lossless peak majorants summed over both image sequences.
+    k = math.pi/(2*L)
+    peak = 6**1.5*math.exp(-1.5)/math.sqrt(4*math.pi)*alpha*(k/math.sin(k*d))**2
+    mass = np.minimum(gain, peak*t)
+    direct = (mass+2*a*peak)*error
+    direct[0] = 0.
+
+    def charge(target, key, values):
+        target["indication_"+key] = values.tolist()
+        target[key] = (np.asarray(target[key])+values).tolist()
+
+    charge(result, "radius_K", direct)
+    if thermometer is not None:
+        b = thermometer["lag_s"]
+        # Filter the material bound, or commute the lag through the rod
+        # and charge only the mismatch plus the uncancelled initial reading.
+        filtered = direct*(-np.expm1(-t/b))
+        mismatch = (mass+2*abs(a-b)*peak)*error + np.minimum(mass, b*peak)*start_error
+        bound = np.minimum(filtered, mismatch)
+        charge(result["thermometer"], "radius_K", bound)
+        # Both bounds increase with time.
+        charge(result["thermometer"], "interval_radius_K", bound[1:])
+
+
 def solve(times_s, boundary_K, length_m, position_m, diffusivity_m2_s, loss_per_s,
           ambient_K, initial_K, initial_modes_K=(), initial_error_K=0.,
           boundary_error_K=0., image_pairs=4, clock_Hz=None, thermometer=None,
-          boundary_lag_s=0., ambient_modes=256, ambient_error_K=0.):
+          boundary_lag_s=0., ambient_modes=256, ambient_error_K=0.,
+          indication_error_K=0., indication_start_error_K=None):
     """Read a fixed internal point at the knots of a linear boundary history."""
     t, a, modes = [np.asarray(x, float) for x in (times_s, boundary_K, initial_modes_K)]
     if (t.ndim != 1 or len(t) < 2 or t[0] != 0 or not np.all(np.diff(t) > 0)
@@ -216,6 +245,10 @@ def solve(times_s, boundary_K, length_m, position_m, diffusivity_m2_s, loss_per_
             or not all(math.isfinite(x) for x in (ambient_K, initial_K))
             or type(image_pairs) is not int or image_pairs < 1):
         raise ValueError("check fin position, material, temperatures, error bounds and image count")
+    if indication_start_error_K is None:
+        indication_start_error_K = indication_error_K
+    if not 0 <= indication_start_error_K <= indication_error_K < math.inf:
+        raise ValueError("need finite indicated error covering the initial indication error")
     q = (np.arange(len(modes))+.5)*math.pi/L
     u = initial_K-ambient_K
     a = a-ambient_K
@@ -273,4 +306,7 @@ def solve(times_s, boundary_K, length_m, position_m, diffusivity_m2_s, loss_per_
             sensor = result["thermometer"]
             add(sensor, "radius_K", signal, 0)
             add(sensor, "interval_radius_K", means, 1)
+    if indication_error_K:
+        _indication_error(result, t, L, d, alpha, gamma, boundary_lag_s, thermometer,
+                          indication_error_K, indication_start_error_K)
     return result

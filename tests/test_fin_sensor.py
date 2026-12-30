@@ -125,3 +125,23 @@ class FinSensor(unittest.TestCase):
         y = solve([0., 1.], [0., 1.], 1., .9, .01, 100., 0., 0.,
                   thermometer=dict(lag_s=.2, initial_K=0., modes=4))["thermometer"]
         self.assertEqual(y["truncation_factor_s"], y["absolute_factor_s"])
+
+    def test_indicated_input_band(self):
+        t = np.array([0., .002, .01, .08, .3, 1., 4.])
+        for lag in (0., .03, .2, .5):
+            def run(a, **kw):
+                return solve(t, a, 1., .25, .2, .1, 0., 0., boundary_lag_s=lag,
+                             thermometer=dict(lag_s=.2, initial_K=0., modes=512), **kw)
+            for start in (0., .1):
+                case = run(t*0., indication_error_K=.1, indication_start_error_K=start)
+                ref = run([start, -.1, .1, -.1, .1, -.1, .1])
+                for x, y, key, radius in (
+                        (case, ref, "temperature_K", "radius_K"),
+                        (case["thermometer"], ref["thermometer"], "indicated_K", "radius_K"),
+                        (case["thermometer"], ref["thermometer"], "interval_mean_K", "interval_radius_K")):
+                    self.assertTrue(np.all(np.abs(y[key]) <= np.add(x[radius], y[radius])+1e-12))
+                if lag == .2 and not start:
+                    self.assertLess(max(case["thermometer"]["indication_radius_K"]), .1)
+                    self.assertGreater(max(case["indication_radius_K"]), .2)
+        with self.assertRaises(ValueError):
+            run(t*0., indication_error_K=.1, indication_start_error_K=.2)

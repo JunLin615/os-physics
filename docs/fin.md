@@ -383,3 +383,42 @@ already included in the total radii.
 误差。真实偏差可在段内变号。固定绝对边界与初态，按热方程和探头的
 正响应，用上包络驱动零初态，计入模态尾界，再用绝热均温体的响应
 限制上界。区间均值取右端上界。单列的环境误差项已包括在总半径中。
+
+### Error before inversion / 反算前的示值误差
+
+```sh
+python -c 'import json; print(json.dumps(dict(json.load(open("examples/fin.json")),boundary_lag_s=1.5,indication_error_K=.1,indication_start_error_K=0)))' | os-physics - --fields indication_radius_K,thermometer/indication_radius_K
+```
+
+Use `indication_error_K` for a uniform bound e on the entire near
+indication relative to the nominal polygon. The deviation f must be
+absolutely continuous. Its derivative need not have a specified bound.
+A smaller initial magnitude e₀ may be given by `indication_start_error_K`,
+default e. Keep the initial rod and downstream sensor fixed. The
+resulting contributions are included in the radii and shown separately.
+Reserve `boundary_error_K` for additional physical boundary errors.
+A tolerance only at knots is insufficient unless interpolation is known.
+
+Let G be the positive boundary kernel with steady gain g. The peak sum
+of lossless image densities is P = 6^(3/2) exp(−3/2) α / √(4π)
+times [π/(2L sin(πd/(2L)))]², summing inverse squares over d+2jL
+for all integers j. Loss decreases each peak. Set m=min(g,Pt).
+For near lag a the material response is G*(f+a f′). Integration by
+parts charges at most 2P e for the derivative, including its initial
+boundary term, since each image is unimodal. Thus use (m+2aP)e at
+positive times. The initial material state contributes zero here.
+
+For internal lag b and its filter E, compare filtering that bound
+with the identity G*f + (a−b) E*G*f′ − f(0) G*exp(−t/b).
+The latter costs at most (m+2|a−b|P)e + min(m,bP)e₀. Use the smaller
+bound and its right endpoint for each exposure. In the example the
+5 s contributions are 0.06689 K for the rod and 0.04180 K for the
+sensor. No assertion of attainable extremes or measured precision.
+
+输入 indication_error_K 时，要求整段近路示值相对名义折线的偏差绝对
+连续且幅值受限，不需要给出其导数界。首值可单独指定更小的误差界。
+只给结点误差时仍需插值依据。分部积分对每个镜像计入峰值和起点项，
+滤波后另按滞后差和起点误差计算，两界取小。假设杆与远端探头的
+初态不随此误差改变。各贡献已计入总半径，额外的物理边界误差才用
+boundary_error_K。合成例 5 秒时杆温和远路示值分别增加约 0.06689
+和 0.04180 K 的误差半径。
