@@ -1912,3 +1912,36 @@ Treat these loads as unresolved. No friction force is rescaled.
 样点最大偏移 2.911 µm，角点 3.162 µm 超出示例 3.05 µm 限值。二级细分
 检出偏移，样点上限却达 0.556 N，切向合力也超过 0.5 N，载荷仍未决，
 未缩放摩擦力。
+
+#### Independent endpoint return / 独立端点返回
+
+```sh
+python -m benchmarks.shoe_shear_strip
+```
+
+Call `os_physics.contact_front.integrate(nodes_m, faces, signed_Pa,
+trial_Pa, mu, kt_Pa_m, level=0)` on counterclockwise triangles in a
+common 2D tangent plane. Give signed pressure and two trial shear
+components per vertex. Clip at zero pressure, then refine each closed
+triangle into 4^level pieces with three interior points per piece.
+The endpoint slip length is excess trial norm over the Coulomb cap
+divided by kt. Project the resulting force and endpoint loss to P1
+nodes. The slip boundary inside contact still needs refinement.
+Supply actual trial fields. This does not reconstruct history, update
+equilibrium or integrate loss along the unloading path.
+
+In the 1 mm strip, normalized coordinates y,z run from zero to one
+across the full square. Trial shear is (−2−z,y) MPa, cap in the strip
+is 0.1(1−10y) MPa. Integrating direction in z analytically then y by
+adaptive quadrature gives (−0.49993059,0.00675602) N. Levels zero and
+three differ from this reference by 4.89 µN and 1.19 nN respectively.
+The prescribed pair excursion still exceeds its assumed limit.
+
+在同一二维切平面给逆时针三角形、逐点有符号压力与两分量试剪应力。
+先按零压裁切，各闭合交片四分 level 次，逐子片用三个内点。试剪模超出
+摩擦上限的部分除以 kt 得端点滑移长度。力与端点耗散投影回一次节点。
+内部滑移边界仍需加密。须输入实际试剪场，不从样点补造历史，不更新平衡
+或沿卸载路径积分。1 mm 条带按整面边长归一化 y、z，试剪为 (−2−z,y) MPa，
+区内上限 0.1(1−10y) MPa。先沿 z 解析积分方向，再沿 y 自适应求积，
+得 (−0.49993059,0.00675602) N。零级和三级误差分别为 4.89 µN、1.19 nN。
+给定配对偏移仍超示例限值。
