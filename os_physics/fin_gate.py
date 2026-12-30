@@ -3,7 +3,7 @@ from math import exp, expm1, pi, sqrt
 
 import numpy as np
 
-from .fin_impedance import _geometry, _impedance, _radius, _uncertainty
+from .fin_impedance import _floor, _geometry, _impedance, _radius, _uncertainty
 from .fin_loaded import _array, _powers
 
 
@@ -34,8 +34,7 @@ def _ramp(age, n, geometry, port=0):
 def _calibration(geometry, probes, ranges, dc, port=0):
     rates = _uncertainty(probes, ranges)
     # Lower relative conductivity bounds perturbed DC self impedances.
-    floor = min([1.] + [lo/p[key] for p,r in zip(probes,ranges)
-                        for key,(lo,_) in r.items() if key.endswith("_W_K")])
+    floor = _floor(probes,ranges)
     scale = np.sqrt(dc[port]*dc[2:])*(1+1/floor)
     return geometry, scale, (rates, probes, ranges)
 
