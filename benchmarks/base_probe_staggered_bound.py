@@ -13,6 +13,7 @@ from .base_probe_exact_residual import build, lag, lag_radius, readout, work
 from .base_probe_fan import fan
 from .base_probe_rectangular import Average
 from .base_probe_ritz_integrals import analytic
+from .base_probe_weighted import compare
 from .base_probe_staggered import DRIVE, TIMES, INITIAL_NM, WINDOWS
 
 
@@ -30,12 +31,14 @@ class Window:
     def __init__(self, width, compliance):
         self.filters = [Average(width) for _ in range(6)]
         self.energy = Q(0)
+        self.history = []
         self.compliance = compliance
         self.errors = [(Q(0), Q(0)) for _ in compliance]
 
     def push(self, body, elastic, h, subtract):
         fields = [f.push(v) for f, v in zip(self.filters, body+elastic, strict=True)]
-        self.energy += work(fields[:3], fields[3:], h, subtract, extra_z_Pa=480)
+        self.history.append(work(fields[:3], fields[3:], h, subtract, extra_z_Pa=480))
+        self.energy += self.history[-1]
         for j, upper in enumerate(self.compliance):
             limit = sqrt_up(upper*self.energy*5000)
             self.errors[j], _ = lag(h, self.errors[j], limit, Q(0), Q(0))
@@ -105,7 +108,11 @@ def study(p=2, steps=1, count=4, *, average=False):
             averaged = [b for a, b in record.errors]
             impulse = [lag_radius(c, record.energy) for c in compliance]
             best = [min(x/width, y, z) for x, y, z in zip(radii, averaged, impulse)]
-            rows[-1].update(averaged_work_J_s=str(record.energy),
+            weighted = compare(compliance, record.history, h)
+            winner = min(weighted, key=lambda r: Q(r["weighted_work_J_s"])*r["gain_per_s"])
+            best = [min(a, Q(b)) for a, b in zip(best, winner["radius_m"])]
+            rows[-1].update(weighted=weighted, selected_rate_per_s=winner["rate_per_s"],
+                            averaged_work_J_s=str(record.energy),
                             impulse_radius_m=list(map(str, impulse)),
                             approximate_impulse_radius_m=list(map(float, impulse)),
                             averaged_radius_m=list(map(str, averaged)),

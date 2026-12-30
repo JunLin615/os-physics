@@ -10,6 +10,7 @@ from benchmarks.base_probe_continuum_residual import exposures, midpoint
 from benchmarks.base_probe_exact_residual import lag_gain_squared, lag_radius, work
 from benchmarks.base_probe_fan import fan
 from benchmarks.base_probe_ritz_integrals import analytic
+from benchmarks.base_probe_weighted import compare, gain as weighted_gain
 from benchmarks.base_probe_staggered import INITIAL, TAU, WINDOWS, memory
 from benchmarks.base_probe_staggered_bound import Window, drive, study
 
@@ -47,10 +48,26 @@ class Continuum(unittest.TestCase):
             gain = lag_gain_squared(Q(x, 200000))
             self.assertAlmostEqual(gram[2, 2], float(gain), places=9)
             self.assertLess(gain, 526)
+            for rate in (0, 5, 40, 100, 400):
+                tilted = solve_continuous_lyapunov(a-rate*np.eye(3), np.diag([0., -x, 0.]))
+                self.assertLess(tilted[2, 2], weighted_gain(rate))
         self.assertGreater(lag_gain_squared(Q(1, 2)), 525)
         self.assertEqual(lag_radius(Q(1, 526), Q(4)), 2)
         with self.assertRaises(ValueError):
             lag_gain_squared(0)
+
+    def test_shift_weights_old_steps_more(self):
+        h = Q(1, 1000)
+        early = compare([Q(1)], [Q(1), Q(0)], h)
+        late = compare([Q(1)], [Q(0), Q(1)], h)
+        for a, b in zip(early, late):
+            rate = a["rate_per_s"]
+            self.assertAlmostEqual(float(Q(a["weighted_work_J_s"])), np.exp(.004*rate))
+            self.assertAlmostEqual(float(Q(b["weighted_work_J_s"])), np.exp(.002*rate))
+        with self.assertRaises(ValueError):
+            compare([Q(1)], [Q(-1)], h)
+        with self.assertRaises(ValueError):
+            weighted_gain(-1)
 
     def test_trial_against_exponential(self):
         self.assertEqual(drive(Q(5, 1000)), (0, Q(-4, 5)))
@@ -66,6 +83,9 @@ class Continuum(unittest.TestCase):
                                      axis @ np.diff(v)/.001)
         for row, value in zip(report["rows"], trial, strict=True):
             np.testing.assert_allclose(row["approximate_trial_m"], value, rtol=0., atol=1e-14)
+            winners = [case for case in row["weighted"]
+                       if case["rate_per_s"] == row["selected_rate_per_s"]]
+            self.assertEqual(len(winners), 1)
             for h, radius, prior in zip(report["compliance_m_N"], row["impulse_radius_m"],
                                         row["averaged_radius_m"]):
                 self.assertLess(Q(radius), Q(prior))
