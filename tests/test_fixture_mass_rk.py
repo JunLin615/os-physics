@@ -30,6 +30,23 @@ class AdaptiveMass(unittest.TestCase):
         out = integrate(lambda x, u, v: 1.-u, np.array([2.]), 3., gate, 1.e-10)
         self.assertAlmostEqual(out["mean_nrad"], target, places=9)
 
+    def test_release(self):
+        from scipy.sparse import csr_matrix
+        from benchmarks.fixture_mass_rk import release_horizontal
+
+        free = np.array([2, 3, 5, 6, 7, 8])
+        initial = np.array([0., 0., 1., 0., 0., 2., 0., 0., 3.])
+        trace = csr_matrix(-np.eye(6)[[0, 2, 5]])
+        state = dict(free=free, initial=initial, cut_law=(trace, (3,), .1, 8))
+        released = release_horizontal(state)
+        np.testing.assert_array_equal(released["free"], np.arange(9))
+        np.testing.assert_array_equal(released["cut_law"][0] @ initial, trace @ initial[free])
+        np.testing.assert_array_equal(state["free"], free)
+        with self.assertRaises(ValueError):
+            release_horizontal(dict(state, free=np.array([1, 2, 3, 4, 5, 6])))
+        with self.assertRaises(ValueError):
+            release_horizontal(dict(state, cut_law=(csr_matrix(np.ones((1, 6))),)))
+
     def test_invalid(self):
         for kw in (dict(betas=[]), dict(betas=[np.nan]), dict(tolerances=[0.]),
                    dict(tolerances=[])):

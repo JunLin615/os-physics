@@ -1845,3 +1845,39 @@ footprint or bound its continuum error.
 以 10⁻⁶ nrad 计，面读数变化位于 +79.174 至 +80.991 之间，点读数变化
 位于 −6.909 至 +18.221 之间。较小的离散范围不能用来验证测区选择或
 给出连续体误差界。
+
+### Horizontal datum sensitivity / 水平基准约束敏感性
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for p in 1 2; do
+    python -Werror -m benchmarks.fixture_mass_space --unpin --aperture --plane-factor "$p" --layers 2 4 --betas 1.8e-8 --tolerance 1e-6
+done
+```
+
+Keep the static solution located by the x and y constraints at the
+origin and by the y constraint at (14,0,0) mm. Restore those three
+coordinates in the mass, loads and stiffness before integration,
+starting with the same displacements and zero velocities. Reindex
+the vertical trace to keep the contact geometry unchanged. The
+dynamic mass solve needs no in-plane stiffness against rigid motion.
+This changes the model of the supports during motion. It is a
+sensitivity check for the synthetic fixture, with no release impulse
+or changes to the vertical springs.
+
+静态初场仍由原点 x、y 及 (14,0,0) mm 处 y 三个约束定位。时间积分前
+在质量、载荷、刚度中恢复这三个自由度，保持相同初始位移和零速度。
+重编竖直迹矩阵列号，保持接触几何不变。动态质量求解无需约束面内
+刚体运动的刚度。此项改变运动期间的支承模型，仅作合成敏感性
+检验，没有附加释放冲量或改变竖直弹簧。
+
+At β=18 ns, 10 × 2 × 2, the point contrast changes from +0.17441
+to −5.48193 in 10⁻⁶ nrad for the original split. On 20 × 4 × 2 it
+changes from +18.22088 to +15.89718. Over the eight cases without
+horizontal pins the area contrasts range from +78.55 to +80.62 in
+the same units. Removing the pins does not settle spatial error.
+
+β=18 ns 时，原向剖分 10 × 2 × 2 的点读数差从 +0.17441 变为
+−5.48193，20 × 4 × 2 则从 +18.22088 变为 +15.89718，单位均为
+10⁻⁶ nrad。取消水平点约束的八个工况中，面读数差位于 +78.55 至
++80.62 之间。解除点约束并未解决空间误差。
