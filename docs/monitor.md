@@ -280,3 +280,36 @@ exceeds 0.134 µrad. The one-clock assumption needs separate evidence.
 合成变化 1.5 微弧度，分近远两钟后时移误差由 0.8 降至 0.2 微弧度，
 下端仍约 −0.06583，符号未决。全共钟下端超过 0.134 微弧度，该条件
 需另有依据。
+
+### Continuous relative offset / 连续相对钟差
+
+```sh
+python -c 'import json,sys; print(json.dumps(dict(json.load(sys.stdin),relative_panels=64)))' <examples/monitor_change.json |
+  os-physics - --fields relative_area_sup_s2,motion_bound_rad,interval_rad
+```
+
+Keep the same two independent clock shifts. When each clock carries zero
+net signed mass, every relative shift still cancels common affine motion.
+A global translation preserves kernel area. Fix one group and move the
+other over the sum of the two jitter radii in either direction. At each
+panel centre bound the signed hinge kernel's absolute area as before.
+Its variation is bounded by half the panel width times the smaller
+absolute cumulative area of the two groups, since that cumulative
+function is the shift derivative up to sign almost everywhere. This
+also holds for point gates by integrating first with respect to shift.
+Use the smaller motion bound from this procedure and the original sum
+of curvature and timing. That sum remains visible in bounds_rad.
+relative_area_sup_s2 encloses a kernel norm, without implying the
+extremizing acceleration respects the speed cap.
+
+The original lower bound −0.06584 µrad was inconclusive. With the same
+data and 64 panels the angle change lies between 0.12328 and 2.87672
+µrad rounded out. This does not resolve the separate single-bracket case.
+
+两钟各自的带符号质量和均为零时，无论相对偏移如何仍能消去仿射运动。
+核整体平移不改绝对面积，因此固定一组，另一组在正负两钟抖动半径之和
+内移动。以各格中心的核面积估计，另加半格宽乘两组累计质量绝对面积
+的较小值。后者来自对时移求导，点窗也可先对时移积分。与原曲率和
+时移成本之和择小，原分项仍列在 bounds_rad。面积上确界只针对核，
+不保证极端加速度满足速度限制。原下端为负，同一输入用 64 格得
+[0.12328, 2.87672] 微弧度。单组三窗的原未决不变。

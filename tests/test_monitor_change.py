@@ -43,3 +43,32 @@ class Change(unittest.TestCase):
                    dict(local_error_m=[1]*3), dict(bias_change_m=-1)):
             with self.assertRaises(ValueError):
                 solve(dict(self.case, **kw))
+
+    def test_relative_clock(self):
+        # Integrate the hinge responses directly at a dense selection of
+        # admissible shifts, including the endpoints outside the panel centres.
+        from scipy.integrate import quad
+        out = solve(dict(self.case, relative_panels=16))
+        self.assertGreater(out["interval_rad"][0], 0.)
+        self.assertLess(out["interval_rad"][0], .12e-6)
+        self.assertLess(solve(self.case)["interval_rad"][0], 0.)
+        lo, hi = out["relative_area_sup_s2"]
+        samples = []
+        for j in range(-32, 33):
+            delta = j*.02/32
+            def hinge(t):
+                def mean(a):
+                    return 2*(max(a+.25-t, 0.)**2-max(a-t, 0.)**2)
+                return (.5*(max(1.125-t, 0.)-max(.125-t, 0.))
+                        +mean(.25+delta)-mean(.75+delta))
+            area = quad(lambda t: abs(hinge(t)), .125, 1.125, epsabs=1e-13,
+                        epsrel=1e-12, points=[.25+delta, .5+delta, .75+delta,
+                                               1.+delta, .625+2*delta])[0]
+            samples.append(area)
+        self.assertLessEqual(lo, max(samples))
+        self.assertLessEqual(max(samples), hi)
+        self.assertLess(hi-lo, .00063)
+        for args in (dict(relative_panels=0), dict(relative_panels=True),
+                     dict(relative_panels=1, clock_ids=["far","near","near"]+["far"]*3)):
+            with self.assertRaises(ValueError):
+                solve(dict(self.case, **args))
