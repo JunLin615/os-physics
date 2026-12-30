@@ -60,5 +60,21 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--parts", type=int, nargs="+", default=[1, 2, 4])
     parser.add_argument("--relaxation", type=float, default=1.)
-    for case in compare(**vars(parser.parse_args())):
-        print(json.dumps(case, allow_nan=False), flush=True)
+    parser.add_argument("--emit", type=int, help="emit a stop_starts request with this many steps")
+    args = vars(parser.parse_args())
+    count = args.pop("emit")
+    if count is None:
+        for case in compare(**args):
+            print(json.dumps(case, allow_nan=False), flush=True)
+    else:
+        if count < 1:
+            parser.error("positive step count required")
+        model = coupon()
+        model.pop("isothermal_groups")
+        model.update(fixed_K={}, times_s=np.linspace(0., 2.5, count+1).tolist())
+        model["stop_feedback"]["relaxation"] = args["relaxation"]
+        trials = study()["trials"]
+        if any("end_K" not in row for row in trials):
+            parser.error("unresolved dense initial fields")
+        print(json.dumps(dict(model=model, first_trials_K=[row["end_K"] for row in trials]),
+                         allow_nan=False))
