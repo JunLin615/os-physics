@@ -53,3 +53,32 @@ n=4、depth=2 共 96 个四面体，截获从 100 变为 100.00298 mW，
 节点峰温从 300.668370 变为 300.668392 K，最低 z 位移 −4.811 nm。
 深度仅分一层时随动峰温 300.535074 K。网格敏感性大于几何反馈差异。
 冷启动固定点未证明分支完整性或稳定性。光学求积精度与实测均未决。
+
+## Optical integration / 光学求积
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+for k in 2 3 4; do
+  PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=../os-photonics python -m benchmarks.feedback_solid --n 4 --depth 2 --order "$k" --live
+done
+```
+
+Omit --live and PYTHONPATH for standalone use. The optional order selects
+Gauss points per axis on a Duffy square for every clipped triangle.
+Interpolate temperature rise to preserve the 300 K endpoint exactly.
+The live check performs one OS Photonics evaluation at each final optical
+input, then solves the assembly again. It reports the sum of absolute
+absorption differences and maximum nodal temperature and component motion
+differences. Live failures remain separate from the local fixed point.
+At 2/3/4 the moving peak is 300.668391977 / 300.668392070 / 300.668392070 K.
+All six checks against OS Photonics d9a8391c39a35a7dc08346f7657b125a5c1daef4
+give maximum temperature differences below 6e−14 K. This checks the same
+discrete rays and does not independently validate their placement.
+
+单独使用时去掉 --live 与 PYTHONPATH。可选 order 指每个交片三角形经
+Duffy 变换后单位方形每轴高斯点数。插值温升以精确保留 300 K 端点。
+联算按末次各光学输入调用 OS Photonics 并重求一次实体，报告吸收差
+绝对值之和及温度、位移分量最大绝对差，联算失败与本地固定点分开保留。
+每轴 2、3、4 点时随动峰温分别为 300.668391977、300.668392070、
+300.668392070 K。上述版本六组节点温差均小于 6e−14 K，仅核对相同
+离散光线，不独立验证光线位置。
