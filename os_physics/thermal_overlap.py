@@ -43,7 +43,7 @@ def _pieces(local, target):
     a = target[j, k]/(target[j, k]-target[i, k])
     p = a*local[i]+(1-a)*local[j]
     q = a*target[i]+(1-a)*target[j]
-    q[k] = 0.
+    q[k] = 0  # Preserve exact arithmetic on rational region vertices.
     # Both children inherit previous cuts. The number of strict signs
     # on this plane decreases until all surviving vertices are inside.
     for node in (i, j):

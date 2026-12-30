@@ -54,3 +54,75 @@ def readings(regions, cells, x, records, u, material_ids, laws, means, variance,
                              stress_Pa=stress.tolist(), stress_per_K_Pa=slope.tolist(),
                              radius_Pa=(abs(slope)*radius).tolist())
     return results
+
+
+def _det(a):
+    """Signed volume relative to the parent. All rows sum to one."""
+    x, y, z = a[1:, :3]-a[0, :3]
+    return (x[0]*(y[2]*z[1]-y[1]*z[2])+x[1]*(y[0]*z[2]-y[2]*z[0])
+            +x[2]*(y[1]*z[0]-y[0]*z[1]))
+
+
+def _overlap(a, b):
+    from .thermal_overlap import _pieces
+
+    # Express a in b by signed volume ratios, then clip in b while
+    # retaining exact coordinates in the common parent for integration.
+    divisor = _det(b)
+    local = np.empty((4, 4), dtype=object)
+    for i in range(4):
+        for j in range(4):
+            replaced = b.copy()
+            replaced[j] = a[i]
+            local[i, j] = _det(replaced)/divisor
+    return sum(abs(_det(piece)) for piece, _ in _pieces(a, local))
+
+
+def combinations(groups, regions, values, variance, covariance):
+    """Range weighted region readings jointly within each parent cell."""
+    from fractions import Fraction
+
+    if not isinstance(groups, dict) or not groups:
+        raise ValueError("expected named thermal_region_weights")
+    result, geometry_data, cache = {}, {}, {}
+    for label, weights in groups.items():
+        if (not isinstance(label, str) or not label or not isinstance(weights, dict) or not weights
+                or any(k not in values or type(v) not in (int, float) or not np.isfinite(v)
+                       for k, v in weights.items())):
+            raise ValueError("give finite weights on known thermal regions")
+        by_cell = {}
+        for k in weights:
+            by_cell.setdefault(values[k]["cell"], []).append(k)
+            if k not in geometry_data:
+                # Exact normalized binary inputs keep zero-width partitions
+                # and coincident regions from acquiring a spurious radius.
+                a = np.array([[Fraction(float(x)) for x in row]
+                              for row in regions[k]["barycentric"]])
+                a = a/a.sum(axis=1, keepdims=True)
+                geometry_data[k] = a, abs(_det(a)), (a.sum(axis=0)-1)/4
+        radius = 0.
+        stress_radius = np.zeros(6)
+        for j, names in by_cell.items():
+            norm2 = Fraction(0)
+            for k in names:
+                a, f, d = geometry_data[k]
+                for l in names:
+                    pair = tuple(sorted((k, l)))
+                    if pair not in cache:
+                        b, g, e = geometry_data[l]
+                        volume = f if k == l else _overlap(a, b)
+                        cache[pair] = volume/(f*g)-1-(20*(d @ e) if covariance is not None else 0)
+                    norm2 += Fraction(weights[k])*Fraction(weights[l])*cache[pair]
+            residual = float(variance[j])
+            if covariance is not None:
+                residual -= 20*(covariance[j] @ covariance[j])
+            part = np.sqrt(max(0., residual))*np.sqrt(float(norm2))
+            radius += part
+            stress_radius += abs(np.asarray(values[names[0]]["stress_per_K_Pa"]))*part
+        w = np.asarray(list(weights.values()), float)
+        stress = w @ np.asarray([values[k]["stress_Pa"] for k in weights])
+        result[label] = dict(rise_K=float(w @ [values[k]["rise_K"] for k in weights]),
+                             stress_Pa=stress.tolist(), radius_K=float(radius),
+                             radius_Pa=stress_radius.tolist(),
+                             separate_radius_K=float(abs(w) @ [values[k]["radius_K"] for k in weights]))
+    return result

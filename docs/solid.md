@@ -1638,3 +1638,46 @@ cell 从零开始，barycentric 的四行分别为四顶点按单元局部顺序
 inner 子域横跨 x/L 从 1/2 到 7/12，处于同一仿射段，φ 均值为
 4.75 K。零应变下 xx 平均应力为 −20.65 和 −7.35 MPa，分处假设的
 15 MPa 压缩门限两侧。仅凭单元矩得 −14 ± 18.247 MPa。
+
+### Common temperature uncertainty across volumes / 多体积共用温度误差
+
+```sh
+os-physics examples/thermal_regions.json --fields thermal_region_weights/difference
+```
+
+Use thermal_region_weights to name linear combinations of the requested
+regional means. Give signed dimensionless weights keyed by region name.
+The same weights apply to temperature change and each stress component.
+In the synthetic clamped tetrahedron, two volumes each occupy (3/4)³ of
+the cell and overlap by (1/2)³. Independent temperature intervals give
+a difference of 0 ± 2.632 K. A single field gives 0 ± 1.829 K, resolving
+a 2 K illustrative limit. Normal stress differences lie within ±2.561 MPa.
+
+For regions i and j in one cell, let hᵢⱼ be the fraction of cell volume
+in their intersection. Form the inner product of the residual normalized
+indicators as
+
+    Gᵢⱼ = hᵢⱼ/(fᵢ fⱼ) − 1 − 20 dᵢ·dⱼ.
+
+Omit the last term for P1 displacement. Use the square root of wᵀGw
+in place of the single-region norm above. Opposite weights on the
+same region cancel exactly in this norm. Compute intersections and the
+quadratic form with rational arithmetic on binary coordinates normalized
+by their row sums and on the given weights. Material calculations,
+thermal moments, centres and final radii remain floating point. Cost
+grows quadratically with the number of regions per cell. Across cells
+add radii, allowing independent residuals. Report componentwise bounds,
+without assuming their extrema occur together.
+
+thermal_region_weights 按名称指定若干区域均值线性组合，每组按区域名
+给出无量纲带符号权重。温升和应力各分量使用同一组权重。合成全约束
+四面体中，两区域各占 (3/4)³，重合部分占 (1/2)³。独立区间给温差
+0 ± 2.632 K，共用温场则为 0 ± 1.829 K，可判定满足示例 2 K 门限。
+正应力差在 ±2.561 MPa 内。
+
+同一单元中用交集占比 hᵢⱼ 按上式计算去投影后的指示函数内积。一次
+位移省略末项。将上文单区域范数换成 wᵀGw 的平方根。同域反号等权
+在范数中精确抵消。对按行和归一的二进制坐标及权重，交集与二次型
+采用有理数运算。材料、温度矩、中心和最终半径仍为浮点计算。计算量
+随每单元区域数平方增长。跨单元允许余量独立变化，半径相加。应力
+各分量分别给界，未假定其极值同时出现。
