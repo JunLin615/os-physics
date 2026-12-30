@@ -876,3 +876,19 @@ cancel, so a smaller linear residual can worsen agreement with uniformity.
 标称等体积剖分和零泊松比下，取轴向虚位移 x，端面平均接近量误差为
 0.6 L α 乘体平均温度误差。不计力学装配和局部接触。相反误差能抵消，
 线性残差更小也可能离均温更远。
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.replay_gap_local` to apply
+each temperature error field alone as a small load. Compare the exact
+extrema of the resulting stored quadratic traces and their face means.
+The mean uses edge midpoints only, providing a check against axial virtual
+work. `total` is the thermal effect. `load_rounding` compares that response
+with subtracting assembled loads around 10 K, including solve roundoff.
+`combined` includes the original mechanical load and stiffness defects,
+before final displacement solve roundoff. Add the reference excess for
+the +25 gap. No term includes contact feedback.
+
+上述局部复算单独施加各温差小量，比较存储二次面场极值及仅用边中点积分的
+端面均值，以轴向虚功核查。total 为热误差响应。load_rounding 是在 10 K
+附近装配后作差相对直接小量响应的差异，含线性求解舍入。combined 包括原始
+力学载荷和刚度缺陷，未计最终位移求解舍入。+25 间隙要加上参照余量。
+均未恢复接触反馈。
