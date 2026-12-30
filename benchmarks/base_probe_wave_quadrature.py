@@ -62,17 +62,23 @@ def system(order, inertia, strain):
     return k, m, load, np.kron(np.eye(3), tip[None])
 
 
-def evaluate(order, inertia, strain):
-    k, m, load, sensor = system(order, inertia, strain)
+def tip_field(order, inertia, strain):
+    k, m, load, _ = system(order, inertia, strain)
     square, modes = eigh(k, m)
     if square[0] <= 0:
         raise ArithmeticError("nonpositive eigenvalue")
     modal = -(modes.T @ load)
-    local = sensor @ modes
-    pieces = [np.einsum("dgm,md,m->gd", responses(np.sqrt(square), tau), modal, local[i])
-              for i, tau in enumerate(TAU)]
+    local = modes.reshape(3, 12, 9, -1)[:, -1]
+    pieces = [np.einsum("dgm,md,jm->gj", responses(np.sqrt(square), tau), modal, local[i],
+                        optimize=True) for i, tau in enumerate(TAU)]
     memory = -np.diff(np.exp(-EDGES[:, None]/TAU), axis=0)*INITIAL*TAU/np.diff(EDGES)[:, None]
-    return np.stack(pieces, axis=1).sum(axis=2)+memory
+    return (np.stack(pieces, axis=1)+memory[:, :, None]).reshape(len(memory), 3, 3, 3)
+
+
+def evaluate(order, inertia, strain):
+    tip = tip_field(order, inertia, strain)
+    y, z = [readout(2//order, order, .1*POINT[j]/SIZE[j]) for j in (1, 2)]
+    return np.einsum("gijk,j,k->gi", tip, y, z)
 
 
 def study():
