@@ -2206,3 +2206,37 @@ verified=false. Run --check separately after completion.
 missing，未写完成标记即使成功 ID 齐全也显示 partial。拒绝失败标记、
 损坏行、重复键和 JSON 类型不符。若恰逢正在写入，等整行写完再读。
 进度始终报告 verified=false，完成后另用 --check。
+
+### Compare the same 90 installed examples / 比较同一组 90 个安装例
+
+Use a clean checkout. Install it separately in each virtual environment.
+Use the Python interpreter next to the installed os-physics script.
+The fixed list in benchmarks/installed_matrix.py preserves the
+[earlier sample and order](https://github.com/JunLin615/os-physics/issues/2#issuecomment-8229238668).
+It is a subset of the examples.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+/path/to/A/bin/python -Werror benchmarks/installed_matrix.py --capture ../A.json
+/path/to/B/bin/python -Werror benchmarks/installed_matrix.py --capture ../B.json
+/path/to/A/bin/python -Werror benchmarks/installed_matrix.py --compare ../A.json ../B.json
+```
+
+Each capture starts the CLI outside the checkout, checks installed Python
+sources against the tree, and saves the input hashes, runtime paths and
+all outputs to a new local file. Keep these files private if paths or inputs
+are sensitive. Use --root to select a separate clean checkout. Comparison
+requires matching revision and ordered input hashes. Add more captures
+after B to compare each with A. fields_equal counts complete JSON values
+matching A using field_changes.compare. cumulative_equal counts examples
+still equal across every stack seen so far. A difference returns exit 1.
+No tolerance or selected reading is substituted. Matching results alone
+do not establish physical accuracy.
+
+各环境单独安装干净检出，使用与 os-physics 同目录的解释器。上述固定
+90 例沿用链接中的顺序。仓外批量运行，核对安装源码，保存输入摘要、
+路径和全部输出到新文件。涉及私有路径或输入时仅本地保存。--root
+可另指干净检出。比较要求版本、输入顺序及摘要相同，B 后可追加其他
+环境。fields_equal 为各自相对 A 的全字段一致数，cumulative_equal
+为截至该环境的共同一致数。有差异退出 1，无额外容差。跨环境一致性
+不能证明物理准确性。
