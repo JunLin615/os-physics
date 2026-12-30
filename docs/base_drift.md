@@ -906,3 +906,41 @@ guards. No spatial or measurement uncertainty is included.
 仅加密 x 轴，共钟高点变化 −26.40 nrad，固定时刻则为 −22.40 nrad。
 两张网格的时间余量均小于 2.001e−14 rad，以浮点模态数据和给定数值
 余量为条件。合成计算未涵盖空间误差和实测不确定度。
+
+### Can separate refinements be added? / 逐轴变化可以相加吗？
+
+Redirect the preceding eight-row loop to `clocks.jsonl`, then run
+
+```sh
+python -m benchmarks.base_interactions <clocks.jsonl
+```
+
+Use a single model and revision. The reader checks clock vertices,
+requested and active areas, and the complete two-level mesh design.
+Mixed forward differences start at the coarsest grid. For example
+`xz` is the joint x,z value minus both single-axis values plus the base.
+`joint_minus_additive` is the finest value plus twice the base minus
+all three single-axis values. Use each time-adjusted interval directly
+in that contrast, with exact rational arithmetic on the binary64
+endpoints and outward rounding on output. This preserves unresolved
+signs without assuming independent random errors.
+
+将上面八行输出写入 clocks.jsonl 后运行。使用相同模型和版本，程序核对
+时钟顶点、请求与有效测区以及两水平的八张网格。从最粗档取混合前向差：
+xz 为联合加密值减去两项单轴值再加基准值。联合变化减去三个单轴变化
+之和等于最细档加两倍基准再减三个单轴值。直接组合含时间余量的区间，
+用二进制浮点端点的精确有理数进行计算，输出向外舍入。
+
+| Extremum / 极值 | Joint change / 联合变化 (nrad) | Joint minus additive / 联合减单轴变化之和 (nrad) |
+|---|---:|---:|
+| Shared low / 共钟低 | −208.606 | −12.552 |
+| Shared high / 共钟高 | −120.978 | +1.947 |
+| Separate low / 独立时钟低点 | −77.662 | +2.409 |
+| Separate high / 独立时钟高点 | −223.101 | −12.521 |
+
+Rounded illustrative values. At the shared high, the y,z mixed
+difference spans zero (about −0.128 to +0.114 prad) while x,z is
+about +1.541 nrad. These are changes across discrete models only.
+
+表内为近似值。共钟高点的 y,z 混合差约 −0.128 至 +0.114 prad，
+符号未决。x,z 混合差约 +1.541 nrad。仅比较给定离散模型。
