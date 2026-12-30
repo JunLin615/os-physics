@@ -5531,3 +5531,46 @@ maximum_rate_per_s。outer_per_s 包含所有剩余可能，inner_per_s
 499.99631–500.00369/s。换成原重置模长同容差，排除 0–10000/s，
 允许完全重置。离面总储能约 10.652 nJ，若无衰减，投影下降约
 0.815 nJ。无实测。
+
+### Can simultaneous assignments be realized under rate ceilings? / 多配对能满足瞬时流率上限吗？
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+PYTHONPATH=.:tests python -Werror -m unittest test_shoe_transport
+python -Werror -m benchmarks.shoe_transport ../insulated.json ../shifted.json ../insulated-motion.json ../shifted-motion.json
+```
+
+Use the four reports from the shared-capacity study. Keep whole-piece
+budgets, material groups, chart tests and affine rate ceilings. For an
+upper bound split each common span into equal subslots, allowing all
+unresolved chart edges. For a lower bound use only inside edges.
+Give each end of a subslot half the duration times its own rate limit.
+Interpolate assigned edge rates linearly within the open subslot and
+set values at cuts to zero. Thus the sums stay below every affine
+ceiling and the integral equals the two endpoint allocations. Pass
+witness=[] to transport and inspect that list for exact rational
+fraction endpoints and one-sided rates in J per leg fraction.
+
+For one unit supply against two demands each rising as t on [0,1],
+integrating each edge and piece allows 1 J. The true relaxed maximum
+is the integral of min(1,2t), or 0.75 J. One slot brackets it by
+[0.5,1] J and two close the gap. matched_J brackets this relaxed
+optimum. unresolved_upper_J bounds the difference before rounding
+and unmatched_lower_J lists deficits by input side. With share f,
+limit each matched amount M by f M ≤ shoe_J and (1−f) M ≤ platen_J.
+The two reported body amounts split common matched work. Omit share
+to pool both bodies. No rate lower limit, realized slip history,
+allocation of leftover heat or continuity of inherited shear is
+required by this relaxation. Keep all flagged records visible.
+
+沿用共享容量的四份报告。保留整片预算、材料分组、位置筛查和仿射流率
+上限。上界在每个公共时段等分后积分，保留位置未决边。下界只取位置
+合格边，每个小段两端各给半段时长乘端点流率上限的容量。分配后在开
+区间线性插值，切点置零，逐时满足上限，积分等于两端分配之和。传入
+空列表 witness 可取得有理数端点及单侧流率（每段时间分数的焦耳数）。
+
+单位供给同时对两条随 t 递增的需求，单段积分允许 1 J，实际放松模型
+上限为 0.75 J，一段给 [0.5,1] J，两段相合。matched_J 夹住放松最优值，
+unresolved_upper_J 是舍入前差距上界，unmatched_lower_J 分列两组缺口。
+可合并两体或按固定鞋侧比例 f 同时约束两体预算。未要求流率下限、
+实际滑移历史、余热分配或继承连续性，须保留各类异常片。
