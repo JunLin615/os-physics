@@ -20,7 +20,7 @@ def _link(i, key):
     return ((i, key), i) if i[0] else (i, (i, key))
 
 
-def _group(rows, tolerance, depth, subdivisions, share, witness, *, audit=None):
+def _group(rows, tolerance, depth, subdivisions, share, witness, *, audit=None, rate_cuts=False):
     whole = {}
     ends = set()
     for i, row in rows.items():
@@ -41,6 +41,13 @@ def _group(rows, tolerance, depth, subdivisions, share, witness, *, audit=None):
                 spans.append((i, j, a, b, flag))
                 ends.update((a, b))
 
+    if rate_cuts:
+        from .shoe_rate_cuts import switches
+        for l, r in pairwise(sorted(ends)):
+            for n in range(1, subdivisions):
+                ends.add(l+(r-l)*n/subdivisions)
+            ends.update(switches(rows, spans, l, r))
+        subdivisions = 1
     lower, upper = dict(whole), dict(whole)
     rates = {}
     pair_edges = set()
@@ -94,7 +101,10 @@ def _group(rows, tolerance, depth, subdivisions, share, witness, *, audit=None):
     return low, high
 
 
-def transport(left, right, tolerance, depth, *, subdivisions=1, share=None, witness=None):
+def transport(left, right, tolerance, depth, *, subdivisions=1, share=None, witness=None,
+              rate_cuts=False):
+    if type(rate_cuts) is not bool:
+        raise ValueError("rate_cuts must be boolean")
     if type(subdivisions) is not int or subdivisions <= 0:
         raise ValueError("positive subdivision count required")
     if share is not None:
@@ -104,7 +114,7 @@ def transport(left, right, tolerance, depth, *, subdivisions=1, share=None, witn
     groups, totals = _prepare(left, right, tolerance, depth)
     low = high = Q()
     for rows in groups.values():
-        a, b = _group(rows, tolerance, depth, subdivisions, share, witness)
+        a, b = _group(rows, tolerance, depth, subdivisions, share, witness, rate_cuts=rate_cuts)
         low += a
         high += b
     if high > min(totals):

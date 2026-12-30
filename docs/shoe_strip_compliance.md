@@ -5881,3 +5881,37 @@ marks alone. No single realizable shear, timing or heat history is asserted.
 与各自并集一致，三组 matched_J 相同。involved_J 为最优放松匹配所涉
 带标功范围，flagged_unmatched_J 为各侧未匹配带标功范围。不能据此定位
 错误。剪应力盒仅影响标记，未替换原标称流率上限，未证明联合物理历史。
+
+### When does the limiting rate change? / 限流瓶颈何时切换？
+
+```sh
+PYTHONPATH=.:tests python -Werror -m unittest test_shoe_rate_cuts test_shoe_transport
+```
+
+Call benchmarks.shoe_transport.transport with rate_cuts=True to retain
+the requested uniform subdivisions and insert extra time cuts. Within
+each span of unchanged compatibility and affine rate limits, consider
+the instantaneous bipartite graph without whole-piece budgets. Its
+maximum flow is the minimum of affine vertex-cover costs. Compute one
+active cut at either end. A common minimizing line stays optimal over
+the span. Otherwise query the crossing of the two endpoint lines.
+A tie with their value gives a true corner. A lower line splits the
+search. Apply separately to inside and possible edges using rational
+rates and times.
+
+Restore whole-piece budgets in both original transport graphs. For
+one constant unit supply against three demands each rising as t on
+[0,1], two equal slots leave a gap. Inserting the switch at 1/3 gives
+exactly 5/6 J before display rounding. Reducing the supply budget to
+0.5 J makes it binding. Additional constraints and uncertain material
+spans can still leave a gap. The number of distinct cuts can be large.
+
+调用 transport 时设 rate_cuts=True，保留原等分，另插入流率切换点。在配对
+关系不变且各上限仿射的时段，暂去掉整片预算。瞬时二分图最大流是各顶点
+覆盖的仿射费用下包络。两端有共同最优直线则全段最优，否则在两线交点
+求解。若此处仍最优则找到切换点，若有更低的直线则分两段继续。分别对
+确定边和可能边按有理数计算。原运输上下界图仍使用整片预算。
+
+单位恒供给对三条随 t 上升的需求，在 [0,1] 两等分时仍有间隙。加入
+1/3 切点后显示舍入前为 5/6 J，供给整片预算降至 0.5 J 后由预算限流。
+其他约束和位置未决仍可留下间隙，切点数量可能很大。
