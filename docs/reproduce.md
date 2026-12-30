@@ -1507,3 +1507,43 @@ No change to solver tolerances or branch choice.
 24 次扰动只反映采样敏感性，默认 0.01 Pa 全部接受。另用原生求解，
 不冻结刚度、不移动浮点数，在人为判据下将初压偏移 −0.01、+0.01 Pa，
 两栈分别终至 300、316.517 K。原初压改两步则均至 300 K。求解器未改。
+
+### Which Newton increment matters? / 哪次牛顿增量影响判据？
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.shoe_first_update > ../bulk48.json
+python -m benchmarks.shoe_rational ../bulk48.json
+/usr/bin/python3 -m benchmarks.shoe_rational ../bulk48.json
+```
+
+With A bulk, solve each stored 12×12 **unscaled** binary64 system
+as exact fractions, verify zero rational residual, then round each
+coordinate once. Replay the first pressure update replacing neither,
+either or both increments. Always regenerate the second equation after
+changing the first increment. Norms are maxima of absolute components.
+This leaves assembly, line search, state accumulation and stopping in
+native arithmetic. A and C refer to the stacks above.
+
+固定 A 体刚度，将 12 阶缩放前双精度线性方程按精确分数求解，验证分数
+残差为零后逐分量舍入一次。两次增量独立替换，若替换第一次则重新生成
+第二个方程。各范数取绝对值最大分量。组装、线搜索、状态累加和停止
+仍用原计算。A、C 环境同上。
+
+| Replaced 替换 | A mismatch Pa | C mismatch Pa |
+|---|---:|---:|
+| Neither 均否 | 2.84053e−8 | 3.05008e−8 |
+| Second 第二次 | 2.84053e−8 | 3.05008e−8 |
+| First 第一次 | 2.63099e−8 | 2.63099e−8 |
+| Both 两次 | 2.63099e−8 | 2.63099e−8 |
+
+First native errors are 1.03e−21 and 6.55e−22 m. On C, replacing
+only the second step increases its force residual from 8.90e−15 to
+1.30e−14 N despite nearest rounding of each coordinate. Only the first
+replacement changes acceptance at 3e−8 Pa on C. All pass 0.01 Pa.
+No physical branch or continuum accuracy follows.
+
+首增量原误差分别为 1.03e−21 和 6.55e−22 m。C 仅替换第二次时，
+即使各分量都舍入到最近值，力残差仍从 8.90e−15 增至 1.30e−14 N。
+只有替换首增量会改变 C 在人为 3e−8 Pa 处的判定，默认 0.01 Pa
+全部通过。不能据此判断物理支路或连续体精度。
