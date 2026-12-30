@@ -49,3 +49,32 @@ class InstalledSnapshot(unittest.TestCase):
                    dict(vertices=[dict(mean_U_K=[305]*3, gap_m=[-1.]*3)])]:
             with self.assertRaises(ValueError):
                 solve(dict(self.case, **kw))
+
+    def test_shared_warming_tilt(self):
+        from scipy.optimize import root
+        case = json.loads((Path(__file__).parents[1]/"examples/axial_tilt.json").read_text())
+        out = solve(case)
+        a, b = out["compression_N"]
+        self.assertLess(b[0]-a[1], 0)
+        self.assertGreater(b[1]-a[0], 0)
+        self.assertGreater(out["rotation_rad"][0], 17e-9)
+        self.assertLess(out["rotation_rad"][1], 48e-9)
+        for common in (305.2, 305.42, 305.8):
+            for direction in (-1, 1):
+                means = np.array([common, common+.002])+direction*1e-4*np.array([.6, -.8])
+
+                def pose(f):
+                    shift = f.sum()/4e8
+                    tilt = .01*(f[1]-f[0])/1e4
+                    return shift, tilt, shift+np.array([-.01, .01])*tilt
+
+                def balance(f):
+                    travel = pose(f)[2]
+                    free = 4e-7*(means*np.exp(2e-7*f)-300)-2e-6
+                    return (free-travel-34e-9*f/7)*1e9
+
+                sol = root(balance, [20, 20])
+                self.assertLess(abs(balance(sol.x)).max(), 1e-8)
+                for key, val in zip(("translation_m", "rotation_rad", "head_travel_m"), pose(sol.x)):
+                    low, high = np.array(out[key]).T
+                    self.assertTrue(np.all((low <= val) & (val <= high)))

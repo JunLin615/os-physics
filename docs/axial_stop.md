@@ -1147,3 +1147,29 @@ error, temperature reconstruction or thermal history is certified.
 外层区间覆盖所有保留组合。合成两顶点例右间隙约 0.2494 至 0.6730
 纳米；允许同样的温度和间隙独立组合后，包络内无法排除接触。
 不保证温度重建、热历史或浮点精度。
+
+### Is the sign of head tilt determined? / 横梁转角能定号吗？
+
+```sh
+os-physics examples/axial_tilt.json --fields compression_N,translation_m,rotation_rad,head_travel_m
+```
+
+The gap is fixed at 2 µm. The two transformed means warm together,
+with the positive-offset rod 2 mK higher before adding an error ball
+of radius 0.1 mK. The two individual compression ranges overlap.
+Subtracting their endpoints independently admits both signs of torque.
+For each set and slope corner instead combine the signed reaction
+rows before applying the shared vertices and mean error ball. Divide
+total force by support stiffness and moment about zero by torsion
+stiffness. Use translation plus offset times rotation for travel at
+each rod. Intersect with the separate nonnegative-force enclosures
+and take the union hull. The example gives positive rotation between
+17.28 and 47.15 nrad. These are conditional outer limits.
+
+固定间隙 2 微米，两杆变换均温共同升高，正偏心杆高 2 毫开，
+另加半径 0.1 毫开的均温误差球。两根杆各自的压力范围重叠，
+独立取端点算力矩会容许两种符号。在每种接触组合与割线斜率角点，
+先组合带符号力响应行，再施加成对顶点与误差球。总力除支座刚度
+得到平移，关于原点的力矩除扭转刚度得到转角。各处行程为平移加
+偏心距乘转角。与非负力的独立包络取交再跨组合取外包，示例转角
+范围为正的 17.28 至 47.15 纳弧度。仅为所给条件下的外界。
