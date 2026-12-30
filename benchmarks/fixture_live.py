@@ -37,7 +37,7 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
               frozen=False, exponential=False, snapshots=None, max_iterations=12, tolerance_K=1.e-9,
               density=None, alpha_per_s=0., beta_s=0., max_updates=16, pressure_depth=None,
               impulse_depth=None, defect_tolerance_N=None, heat_depth=None, heat_order=None,
-              heat_space_order=None):
+              heat_space_order=None, front_depth=0):
     """Iterate pressure with implicit Euler or use frozen cooling and exponential samples."""
     if (mass not in ("lumped", "consistent") or type(frozen) is not bool
             or any(type(k) is not int or k < 1 for k in (steps, max_iterations))
@@ -45,10 +45,13 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
         raise ValueError("expected positive time, counts, tolerance and bath, and known mass")
     if type(exponential) is not bool or (exponential and not frozen):
         raise ValueError("matrix exponential requires frozen cooling pressure")
+    if type(front_depth) is not int or front_depth < 0 or (front_depth and heat_space_order is None):
+        raise ValueError("front depth requires spatial heat integration")
     if heat_space_order is not None:
         if heat_order is not None or type(heat_space_order) is not int or heat_space_order < 2:
             raise ValueError("specify only one heat integration order, spatial order >= 2")
-        operator, order = temporal_robin, heat_space_order
+        from functools import partial
+        operator, order = partial(temporal_robin, depth=front_depth), heat_space_order
     else:
         operator, order = moving_robin, heat_order
     if order is not None and (type(order) is not int or order < 1
@@ -130,7 +133,7 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
     if heat_order is not None:
         result["heat_order"] = heat_order
     if heat_space_order is not None:
-        result["heat_space_order"] = heat_space_order
+        result.update(heat_space_order=heat_space_order, front_depth=front_depth)
     if "cut_order" in run:
         result.update(cut_order=run["cut_order"], tolerance_N=run["tolerance_N"])
     if pressure_depth is not None:
@@ -272,6 +275,7 @@ if __name__ == "__main__":
     parser.add_argument("--pressure-depth", type=int)
     parser.add_argument("--impulse-depth", type=int)
     parser.add_argument("--heat-depth", type=int)
+    parser.add_argument("--front-depth", type=int, default=0)
     rule = parser.add_mutually_exclusive_group()
     rule.add_argument("--heat-order", type=int)
     rule.add_argument("--heat-space-order", type=int)
@@ -303,5 +307,6 @@ if __name__ == "__main__":
                                 alpha_per_s=args.alpha_per_s, beta_s=args.beta_s,
                                 pressure_depth=args.pressure_depth, impulse_depth=args.impulse_depth,
                                 defect_tolerance_N=args.defect_tolerance_N, heat_depth=args.heat_depth,
-                                heat_order=args.heat_order, heat_space_order=args.heat_space_order)
+                                heat_order=args.heat_order, heat_space_order=args.heat_space_order,
+                                front_depth=args.front_depth)
                 print(json.dumps(row, allow_nan=False), flush=True)
