@@ -1716,3 +1716,43 @@ above stays available and its unresolved result is retained.
 第一档另开局部损失插值界。对损失二阶导的积分随损失递减，因此在
 最低损失处按每格有效距离截取黄金分割点极值。计时及物理范围不变，
 下限 .100789 K。保留原全局界的未决结果和原留出失败。
+
+### Can all six channels be stale at once? / 六路能否同时保持旧值？
+
+```sh
+python -Werror -m benchmarks.fin_updates ../50ss1.csv ../50ss2.csv
+```
+
+Assume synchronous refresh of one six-vector on a fixed period,
+read at exact nominal 0.2 s intervals. After each read allow an
+arbitrary additive offset common to all six values and rounding to
+the nearest 0.01 K (both ties allowed). If no refresh occurred, the
+range of the six increments cannot exceed 0.02 K. The two scored runs
+each have only ten such edges. For a second hypothesis also require
+unshifted held codes on the 1/128 K grid of the
+[MAX31856](https://www.analog.com/media/en/technical-documentation/data-sheets/MAX31856.pdf)
+(p. 1). In 1/3200 K units the offset intervals at fixed codes have
+integer endpoints. Enumerate integer offset differences and intersect
+possible first-offset residues modulo 25. This leaves only edges
+417 and 2514 in run one and 1742 in run two (later zero-based row).
+
+For period P longer than 0.2 s let r = 1 − 0.2/P. Cumulative missed
+updates by row j equal ceil(jr + φ), −1 < φ ≤ 0. Enumerate subsets
+of the sparse optional edges. For miss m at j require
+m−1−jr < φ ≤ m−1−(j−1)r. Include the final count. Eliminate φ by
+pairing every lower and upper bound, using rational arithmetic.
+A run of L required updates implies Lr < 1, limiting subset size.
+The period suprema in ms are 200.12804 and 200.11142, or 200.09547
+and 200.08107 on the grid. These are necessary restrictions under
+the stated assumptions. Asynchronous converters, drift after holding,
+per-channel corrections or other formatting can invalidate them.
+They do not measure bandwidth, exposure or actual elapsed time.
+
+假定六路按固定周期同步刷新并保持，每隔标称 0.2 秒读取，允许逐行
+任意共同加性修正，再四舍五入至 0.01 K。若未刷新，六路增量的极差
+至多 0.02 K。两试验各仅十处可能。再假设原码在 1/128 K 格点，
+按整数区间交集只余第一组第 417、2514 行及第二组第 1742 行
+（从零起算）。枚举可能漏更新位置，按上式消去相位，周期上确界
+分别由 200.12804、200.11142 毫秒缩到 200.09547、200.08107 毫秒。
+异步转换、分路修正和不同打印过程可能破坏前提。不能据此推断实际
+带宽、曝光或物理时钟。
