@@ -76,6 +76,19 @@ def metric_for(grid, depth, plane, shoe, choice, original):
     return body(yz, depth, shoe, True, plane=plane)[0]
 
 
+def snapshots(rows, settings):
+    """Prescribed-motion heat evolution at the mechanical endpoints."""
+    capture = {}
+    bins = settings["bins"]
+    case = faces({"path": rows}, thermal_capture=capture, **settings)["cases"]["path"]
+    bank = capture["path"]
+    history = bank.pop("history")
+    T, metric, out, residual = forward(**bank)
+    stride = 2*bins//(len(rows)-1)
+    T = T[::stride]
+    return T, metric, out, residual, bank["ns"], history, case
+
+
 def study(rows, depth=(8, 8), plane=2, plate_plane=2, bins=4, strip_order=2,
           cuts_m=(1e-5, 2e-5, 3e-5), allocation=1, consistent=True, reference=False, transfer="same"):
     phase = 1-abs(np.linspace(-1., 1., len(rows)))
@@ -83,16 +96,11 @@ def study(rows, depth=(8, 8), plane=2, plate_plane=2, bins=4, strip_order=2,
             row["rock_rad"] != (2*f-1)*2e-5 or row["platen"]["E_Pa"] != 7e9
             or row["mu"] != .2 for f, row in zip(phase, rows))):
         raise ValueError("use the original, split or corrected rocking benchmark motion")
-    capture = {}
     settings = dict(depth=depth, plane=plane, plate_plane=plate_plane, bins=bins,
                     strip_order=strip_order, cuts_m=cuts_m, allocation=allocation,
                     consistent=consistent)
-    case = faces({"path": rows}, thermal_capture=capture, **settings)["cases"]["path"]
-    bank = capture["path"]
-    history = bank.pop("history")
-    T, metric, out, residual = forward(**bank)
+    T, metric, out, residual, n, history, case = snapshots(rows, settings)
     stride = 2*bins//(len(rows)-1)
-    T = T[::stride]
     rule = rows[-1]["partner"]["resident"]["reentry"]
 
     def errors(field, vectors=None):
@@ -112,7 +120,6 @@ def study(rows, depth=(8, 8), plane=2, plate_plane=2, bins=4, strip_order=2,
         field = np.array([[0.]*12]+[leg["bins"][-1]["end_K"] for leg in legs])
         result["reference_residual_N"] = errors(field)
     c = layout(rows)[2]
-    n = bank["ns"]
     if transfer == "overlap":
         from .shoe_partner_moments import moments
         overlap = [moments(d, p, j == 0) for j, (d, p) in enumerate(
