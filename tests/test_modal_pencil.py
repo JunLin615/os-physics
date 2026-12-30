@@ -88,3 +88,10 @@ class Pencil(unittest.TestCase):
         options = dict(mass_per_s=0, stiffness_s=0)
         rows = tail_error(*args, [[0, 1], [0, 2]], [[1], [1]], [[1], [1]], [0], **options)
         self.assertEqual([r["readout_error_m"] for r in rows], [0, Q(1, 2)])
+
+    def test_whole_degenerate_spectrum(self):
+        report = tail_error(np.eye(2), np.eye(2), [1, 1], np.eye(2), 0, [0, 2],
+                            [[0, 1], [0, 1]], [1, 1], [[0, 1], [0, 1]], [1, 1],
+                            [1, 1], mass_per_s=1, stiffness_s=0)
+        self.assertIsNone(report["cut_gap_lower_s2"])
+        self.assertEqual(report["readout_error_m"], 0)

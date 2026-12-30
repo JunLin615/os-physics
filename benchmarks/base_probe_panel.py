@@ -1,4 +1,5 @@
 """Cover arbitrary static nonnegative response on a synthetic P1 sensor panel."""
+import argparse
 from fractions import Fraction as Q
 import json
 
@@ -94,19 +95,20 @@ def cap_threshold(points, pieces, local, steps=14):
                 trial_ceiling_m=upward(trial["minimum"][1]))
 
 
-def study(bits=160):
+def study(bits=160, total=False):
     data = request(True)
     probe = data["relative_probes"]["side"]
     free, k, m, mass, _ = _system(**data["structure"])
     square, modes = eigh(k, m)
-    vectors = modes[:, COUNT:]
+    count = 0 if total else COUNT
+    vectors = modes[:, count:]
     exact_k, exact_m = ideal(data["structure"])
     grid = np.ix_(free, free)
     rigid = np.tile(np.eye(3), (len(mass)//3, 1))
     base = np.vectorize(lambda x: Q(str(x)), otypes=[object])(data["base_m_s2"])
     loads = -base @ (exact_m[free] @ rigid.astype(int).astype(object)).T
     force = -np.asarray(data["base_m_s2"]) @ (vectors.T @ (mass[free] @ rigid)).T
-    decay = data["mass_per_s"]+data["stiffness_s"]*square[COUNT:]
+    decay = data["mass_per_s"]+data["stiffness_s"]*square[count:]
     sizes = [(1, Q(1, 5)), (4, 2)]
     rows, regions = [], []
     for dy, dz in sizes:
@@ -115,14 +117,14 @@ def study(bits=160):
         rows.extend([mean, *vertices.values()])
     read = np.kron(np.array(rows), [0, Q(4, 5), Q(3, 5)])[:, free]
     projection = read.astype(float) @ vectors
-    reports = tail_error(exact_m[grid], exact_k[grid], square, modes, COUNT,
+    reports = tail_error(exact_m[grid], exact_k[grid], square, modes, count,
                          data["times_s"], loads, read, force, projection,
                          decay, mass_per_s=20, stiffness_s=Q(1, 10000))
     contrasts = np.vstack((np.eye(5), [0, -1, 1, 0, 0]))
-    boxes = clock_averages(square[COUNT:], decay, projection, data["times_s"], force,
+    boxes = clock_averages(square[count:], decay, projection, data["times_s"], force,
                            probe["windows_s"], probe["readout"]["tau_s"], bits=bits,
                            offset_s=(0, Q(1, 50000)), rate=(Q(9999, 10000), Q(10001, 10000)),
-                           contrasts=contrasts)
+                           contrasts=contrasts, initial=probe["readout"]["initial_m"] if total else 0)
     results = []
     for box, report in zip(boxes, reports, strict=True):
         error = report["readout_error_m"]
@@ -143,12 +145,15 @@ def study(bits=160):
                           for j in (0, 1)]
                 halves.append([-upward(-bounds[0]), upward(bounds[1])])
         out.append(dict(half_width_mm=[float(dy), float(dz)], uniform_m=results[start],
-                        cap=cap_threshold(points, pieces, local),
+                        cap=None if total else cap_threshold(points, pieces, local),
                         arbitrary_m=envelope, halves_third_minus_second_m=halves,
                         contrast_vertices=[dict(yz_mm=list(map(str, p)), third_minus_second_m=x[-1])
                                            for p, x in zip(points, local, strict=True)]))
-    return dict(bits=bits, panels=out)
+    return dict(bits=bits, panels=out, total=total, max_readout_error_m=upward(
+        max(report["readout_error_m"] for report in reports)))
 
 
 if __name__ == "__main__":
-    print(json.dumps(study(), allow_nan=False))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--total", action="store_true")
+    print(json.dumps(study(total=parser.parse_args().total), allow_nan=False))

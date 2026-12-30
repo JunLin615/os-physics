@@ -35,12 +35,13 @@ def certify(mass, stiffness, square, modes, count):
     D (s^-2), a full matrix V of mass-normalized candidate columns, and
     the number of retained columns. Fractions and floats are taken exactly.
     Projectors are compared in coordinates of V (V.T M V)^(-1/2).
+    Set count=0 for the whole spectrum without a cut gap.
     Raises ArithmeticError if positivity or separation is unresolved.
     """
     square = list(map(_exact, square))
     n = len(square)
-    if type(count) is not int or not 0 < count < n:
-        raise ValueError("cut must leave both retained and omitted modes")
+    if type(count) is not int or not 0 <= count < n:
+        raise ValueError("count must be nonnegative and leave modes to bound")
     if square[0] <= 0 or square != sorted(square):
         raise ValueError("require ordered positive squared frequencies")
     basis, scale = _integers(modes, n)
@@ -51,11 +52,12 @@ def certify(mass, stiffness, square, modes, count):
     # R=(V.T M V)^(-1/2), ||R-I|| <= (1-g)^(-1/2)-1.
     # Bound R H R - D by R(H-D)R + (R-I)D R + D(R-I).
     error = (h+square[-1]*g)/(1-g)
-    gap = square[count]-square[count-1]
-    if square[0] <= error or gap <= 2*error:
+    gap = square[count]-square[count-1] if count else None
+    if square[0] <= error or (count and gap <= 2*error):
         raise ArithmeticError("positive spectrum or cut separation unresolved")
     return dict(mass_defect=g, stiffness_defect_s2=h, square_error_s2=error,
-                cut_gap_lower_s2=gap-2*error, projector_error=error/(gap-error),
+                cut_gap_lower_s2=gap-2*error if count else None,
+                projector_error=error/(gap-error) if count else Q(),
                 normalization_error=g/(1-g))
 
 
@@ -84,6 +86,7 @@ def tail_error(mass, stiffness, square, modes, count, times, loads, readout,
     frozen arrays force, projection and decay contain omitted modes only,
     as for modal_gate_box.averages. The bound applies throughout the drive
     and after a common passive first-order filter and normalized exposure.
+    For count=0 supply all modes to bound the full forced response.
     Matrices of readout and projection rows return one report per row.
     """
     square = list(map(_exact, square))
