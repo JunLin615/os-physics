@@ -102,18 +102,40 @@ def _dense_window_root(corr):
     return root
 
 
-def _window_root(corr):
-    """Screen Cholesky with a reciprocal 1-norm condition estimate."""
+def _window_resolved(matrix, lower):
+    """Cross-check the norm estimator against all inverse columns near dependence."""
+    from scipy.linalg import cho_solve
     from scipy.linalg.lapack import dpocon
 
+    norm = np.linalg.norm(matrix, 1)
+    limit = np.sqrt(np.finfo(float).eps)
+    reciprocal, info = dpocon(lower, norm, uplo="L")
+    if info or not reciprocal > limit:
+        return False
+    # Strict diagonal dominance gives a cheap inverse-norm bound.
+    if 2*matrix.diagonal().min()-norm > limit*norm:
+        return True
+    # Norm estimation can miss differences of nearly identical rows.
+    # Use ||A^-1|| <= ||X|| / (1 - ||I - A X||) for defect below one.
+    # This is still a floating-point screen, not interval arithmetic.
+    identity = np.eye(len(matrix))
+    inverse = cho_solve((lower, True), identity, check_finite=False)
+    condition = norm*np.linalg.norm(inverse, 1)
+    if not condition*limit < 1:
+        return False
+    defect = np.linalg.norm(identity-matrix @ inverse, 1)
+    return defect+condition*(limit+2*len(matrix)*np.finfo(float).eps) < 1
+
+
+def _window_root(corr):
+    """Screen Cholesky with a reciprocal 1-norm condition estimate."""
     matrix = (corr+corr.T)/2
     try:
         lower = np.linalg.cholesky(matrix)
     except np.linalg.LinAlgError:
         pass  # A rounded nonpositive pivot may be spurious.
     else:
-        reciprocal, info = dpocon(lower, np.linalg.norm(matrix, 1), uplo="L")
-        if not info and reciprocal > np.sqrt(np.finfo(float).eps):
+        if _window_resolved(matrix, lower):
             return lower
     try:
         if (len(corr) > 2 and not np.all(corr[0, 1:] == corr[0, 1])
