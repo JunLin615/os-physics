@@ -2057,3 +2057,25 @@ intersection. The distributed solution is still in the same Ritz space.
 平方，分别约束一次与二次项。由正部函数的单调性，两面压力变化平方积分
 之和除以 k 不超过上式，单面再用柯西不等式得到反力半径。保留能量界、
 残差界及交集，限相同 Ritz 空间。
+
+### Check a sampled Newton solution / 复查采样牛顿解
+
+```sh
+python -Werror -m benchmarks.guide_distributed --counts 64 128
+```
+
+Start from the cubic 16×16 pixel equilibrium. Use a different
+midpoint grid for each sampled Newton run. stable means unchanged
+sampled signs in the last step. Independently enclose the distributed
+residual at each represented candidate, including an unfinished one.
+Use depth three on the 16×16 grid. Do not use pixel minimality at a
+Newton candidate. The two force intervals in intersection_N combine
+the pixel-based and both candidate-based bounds for the same distributed
+solution. A null entry signals inconsistent intervals. Small sampled
+residuals do not establish continuous equilibrium or continuum accuracy.
+
+从三次空间 16×16 格均平衡出发，分别用两种中点网格求解。stable 仅表示
+末步采样点符号未变。各候选解即使迭代未完，也回到 16×16 网格细分三层，
+独立约束分布残差，不对牛顿候选使用格均极小性。intersection_N 按面合并
+原格均与两个候选给出的同一分布解反力范围。空交集报 null。小采样残差
+不能证明连续面平衡或连续体精度。
