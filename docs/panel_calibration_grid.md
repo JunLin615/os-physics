@@ -837,3 +837,51 @@ comparisons with no rate drift.
 3 ms 均值细分到 16 层，余下偏移全在 [−3.321,+3.345] µs 内。
 具有整段统一见证的区间并集覆盖 [−3.302,+3.326] µs，各段可用不同
 标定。边界六格仍未决。合成对照固定路径，未考虑速率漂移。
+
+### Installed step calibration / 安装版阶跃标定
+
+After installation run from any directory. Use a request file in place
+of `-` or call `os_physics.probe_step.solve(request)` in Python. The
+dedicated module leaves the archived analysis registry unchanged.
+安装后可从任意目录执行。可用请求文件路径代替 `-`，也可在 Python
+中调用 `os_physics.probe_step.solve(request)`。独立入口保留原归档分析清单。
+
+```sh
+python -m os_physics.probe_step --list
+python -m os_physics.probe_step - <<'JSON'
+{
+  "operation": "infer",
+  "record": {
+    "samples_K": [300, 300.6457500613077, 300.866062250504, 300.9456733873554,
+                  300.9764568269075, 300.9892224375307, 300.99486115092157],
+    "period_s": 0.003,
+    "error_K": 0.000001
+  }
+}
+JSON
+```
+
+Each request contains an `operation`, a `record` and an optional
+`options` object. For the first four calls use the equal-period record
+above. For the last two replace `period_s` with `windows_s` as in the
+variable-window example. Options below are JSON examples. Error and
+timing assumptions remain those of the corresponding study above.
+
+每个请求包含操作名、观测记录和可选的参数对象。前四项用上述等周期
+记录，后两项用变窗例中的 `windows_s` 替换 `period_s`。下表为参数示例。
+误差和时序假设与上文对应算例一致。
+
+| operation | options | Result / 结果 |
+| --- | --- | --- |
+| `infer` | `{}` | Poles and holdout / 极点与留出 |
+| `infer_window` | `{"delay_s":[0,0.001],"width_s":[0,0.002]}` | Common exposure correction / 统一曝光修正 |
+| `fit_paths` | `{"mean_s":0.003,"spread_s":[0,0.00001],"weight":[0,1]}` | One parameter box / 一个参数区间 |
+| `cover_paths` | `{"mean_s":0.003,"spread_s":[0,0.0014],"weight":[0,1],"levels":4}` | Subdivide spacing and weight / 细分半间距和权重 |
+| `fit_windows` | `{"mean_s":0.003,"spread_s":0.001,"weight":0.75}` | Independent windows / 独立调窗 |
+| `cover_shift` | `{"mean_s":0.003,"spread_s":0.001,"weight":0.75,"shifts":[-0.0002,0.0002],"levels":10}` | One common shift in seconds / 共同偏移，秒 |
+
+Malformed input exits with status 2. An unresolved or incompatible
+physical fit returns JSON normally. Check these fields before using
+any parameter ranges. The input above is synthetic.
+输入格式错误退出码为 2。物理未决或不相容仍正常输出 JSON，
+采用范围前须检查相应字段。上例为合成输入。
