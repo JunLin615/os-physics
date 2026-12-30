@@ -5939,3 +5939,92 @@ point study. The original synthetic holdout failures stand.
 特征解另验。表列宽参考结果，单位飞米。首窗真值为零，次窗模
 至多约 .02705 fm，五档均违反两项检查。第三窗上界增至
 95.92 pm，未决。保留原点测不确定性及留出失败。
+
+### Eighth pulse with relative mass damping / 第八次相对质量阻尼脉冲
+
+[Registered before solving · 求解前登记](https://github.com/JunLin615/os-physics/issues/94#issuecomment-8220119468).
+This new synthetic observation is now used. Earlier failures remain.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.base_probe_wave_drag --modes 4096
+python -Werror -m benchmarks.base_probe_wave_drag
+python -Werror -m benchmarks.base_probe_wave_drag --emit | os-physics --analysis base_history - --fields count,relative_probes/x/candidates/0/predicted_m
+```
+
+The 120×240×180 mm solid has E=1.92 MPa, ν=.25, ρ=1200 kg/m³.
+Prescribe three-axis base motion at x=0. Other surfaces are free.
+The point (120,103,81) mm sees the first longitudinal front at
+2.738613 ms. Lateral effects cannot arrive before 3.304117 ms by the
+previous cone argument. Damping α=280/s on relative velocity removes
+energy from the difference field and preserves that delay. Stiffness
+damping is zero. Use first-order lags 110,260,75 µs and initial
+indications +31,−48,+27 nm on x,y,z. See --emit for the drive knots.
+Gate edges are 0,1.6,2.65,2.8,2.95,3.1,3.25 ms.
+
+Until the lateral limit each relative component solves
+uₜₜ+αuₜ−c²uₓₓ=−a, with zero displacement at the root and zero
+derivative at the tip. Use c²=1920 for x and 640 for y,z. Set β=α/2,
+d=L/c. Removing exp(−βt) leaves a wave operator minus β². The
+one-dimensional velocity-impulse kernel inside its cone is
+I₀(β√(t²−q²))/2 in travel-time coordinates q. The modified Bessel
+equation gives the interior equation and I₀(0)=1 gives the unit
+initial velocity impulse. Extend a uniform velocity oddly across
+the root and evenly across the tip. Before 3d, convolution at the
+tip gives the following impulse response to uniform forcing:
+
+    (1−exp(−αt))/α − 2 exp(−βt) ∫[d,t] I₀(β√(t²−q²)) dq.
+
+Take an empty integral as zero. The first term is the whole cone's
+uniform solution. Integrate against negative acceleration ramp
+increments after lag and exposure integration. Split at d.
+
+Independently use k=j+.5, ω=kπc/L and signed tip coefficient
+2(−1)^j/(πk) for each sine mode. A ramp response multiplied by ω² is
+
+    t − α/ω² + exp(−βt) [α cos(ηt)/ω² + (αβ/ω²−1) sin(ηt)/η],
+    η = √(ω²−β²).
+
+Sum the linear term exactly using static tip flexibility L²/(2c²).
+The oscillatory amplitude in brackets is 1/η. For N retained modes
+and Ω=(N+.5)πc/L, the remainder in each reading is bounded by
+
+    Σ|jerk jumps| × 2 [α/Ω + (1−β²/Ω²)^(-1/2)] / [3π (Nπc/L)³].
+
+Here Σ k⁻⁴ over omitted terms is at most 1/(3N³) by convex midpoint
+quadrature. Positive lag and exposure averaging preserve this bound.
+Initial sensor memory enters once in both references.
+
+The first 4096-mode comparison was unresolved. The largest analytic
+tail 2.679×10⁻¹⁶ m exceeded the registered 10⁻¹⁶ m reference check.
+At 8192 modes the tail is at most 3.349×10⁻¹⁷ m. The largest discrepancy
+between 32- and 48-point quadrature is 1.102×10⁻²⁰ m, and between
+48-point and modal references 6.047×10⁻¹⁸ m. These exclude floating-point
+error. The 3D tetrahedral values did not change. Compare Euclidean
+errors against both references, allowing for component tails.
+
+| Full grid 全阶网格 | Six errors by gate 六窗误差 nm |
+|---|---|
+| Primary 主检验 12×2×2 | .140, 2.586, 18.195, 24.925, 27.488, 25.294 |
+| 6×2×2 | .696, 9.100, 34.802, 45.337, 50.816, 52.663 |
+| 24×2×2 | .034, .981, 8.861, 12.417, 14.210, 14.854 |
+| 12×4×4 | .015, 3.839, 16.444, 12.671, 14.450, 28.667 |
+
+**Primary failed** the registered 10 nm threshold in the last four
+gates. At the largest error the signed differences are
+(−2.160,+15.317,+22.722) nm. Both transverse components matter even
+before their shear fronts. No selection or measurement claim follows.
+
+独立合成第八次已用，保留既有失败。短宽体尺寸、测点及三轴异滞后如上。
+相对速度质量阻尼 280/s 只耗散差场能量，刚度阻尼为零。纵波首达
+2.738613 ms，最早侧面影响不早于 3.304117 ms，此前各轴按上式降维。
+去除指数衰减后，由修正贝塞尔方程及波前单位初速构造格林函数。
+根部奇延拓、端部偶延拓，在 3d 前由均匀解扣除两侧反号段。先处理
+一阶滞后和曝光积分，再与负加速度斜率变化卷积，按 d 切开高斯求积。
+
+另用正弦模态解析积分，以静态端点柔度精确求和线性项。余项由上式
+振荡幅度与四次倒幂的凸中点界控制，正滞后和平均不放大该界。初态
+只计一次。4096 项首跑尾界超出预登记 10⁻¹⁶ m，未决。8192 项时
+尾界、两档求积差、两参照差均满足，未认证浮点误差。四面体读数
+未变。按两参照并计模态余项，主检验末四窗均超 10 nm，最大
+27.488 nm。剪切波尚未到达时两横向分量误差均明显。仅合成对照。
