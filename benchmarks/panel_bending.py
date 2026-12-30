@@ -10,8 +10,10 @@ from os_physics.project import run
 from .panel_bead import request
 
 
-def virtual_load(case):
-    """P2 force dual to area least-squares slope of u_x versus y on x=L."""
+def virtual_load(case, axis=1):
+    """P2 force dual to area least-squares slope of u_x versus y or z on x=L."""
+    if axis not in (1, 2):
+        raise ValueError("choose tangential coordinate 1 or 2")
     model = case["structure"]
     x = np.asarray(model["nodes_m"])
     face = case["additional_sources"]["joint"]["integrated_surface"]["faces"]
@@ -20,7 +22,7 @@ def virtual_load(case):
     for tri in face:
         a, b, c = x[tri]
         area = np.linalg.norm(np.cross(b-a, c-a))/2
-        q = 12*(x[tri, 1]-.005)/.01**4
+        q = 12*(x[tri, axis]-.005)/.01**4
         force[tri, 0] += area*(3*q-q.sum())/60
         for i, j in combinations(range(3), 2):
             pair = tuple(sorted((tri[i], tri[j])))
@@ -61,8 +63,10 @@ def influence(model):
     return weight
 
 
-def direct(model, rise):
+def direct(model, rise, axis=1):
     """Independent structural solve on the difference, cancelling static loads."""
+    if axis not in (1, 2):
+        raise ValueError("choose tangential coordinate 1 or 2")
     state = solid.solve(**dict(model, loads_N=None, midpoint_loads_N=[]), delta_K=rise)
     x = np.asarray(model["nodes_m"])
     # Degree-three exact triangle rule, independent of virtual force assembly.
@@ -81,7 +85,7 @@ def direct(model, rise):
             ux = (l*(2*l-1)) @ z[tri]
             for i, j in combinations(range(3), 2):
                 ux += 4*l[i]*l[j]*edge[tuple(sorted((tri[i], tri[j])))]
-            ans += w*area*ux*(l @ x[tri, 1]-.005)
+            ans += w*area*ux*(l @ x[tri, axis]-.005)
     return 12*ans/.01**4
 
 

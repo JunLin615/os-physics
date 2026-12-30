@@ -9,10 +9,11 @@ from os_physics.project import run
 from .import_loads import pulse
 
 
-def _target(n, mirror, shape=None, axis_fractions=None):
+def _target(n, mirror, shape=None, axis_fractions=None, mirror_depth=False):
     # Local z becomes -y after the registered quarter turn.
     grid = mesh.solve(shape if shape is not None else [n]*3, [.01]*3, "pad",
-                      mirror_axes="z" if mirror else "", axis_fractions=axis_fractions)
+                      mirror_axes=("z" if mirror else "")+("y" if mirror_depth else ""),
+                      axis_fractions=axis_fractions)
     nodes = grid["nodes_m"]
     rows = ["$MeshFormat", "2.2 0 8", "$EndMeshFormat", "$PhysicalNames", "3",
             '2 1 "mount"', '2 2 "joint"', '3 3 "pad"', "$EndPhysicalNames",
