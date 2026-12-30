@@ -1,0 +1,10 @@
+{
+  "kind":"pair_impulse",
+  "metadata":{"source":"synthetic translating shoe point"},
+  "platen_xyz_m":[[[0,0,0],[0,1,0],[0,0,1]],[[0,0,0],[0,1,0],[0,0,1]]],
+  "faces":[[0,1,2]],
+  "platen_reference_yz_m":[[0,0],[1,0],[0,1]],
+  "point_xyz_m":[[0,0,0.125],[0.001,0.75,0.125]],
+  "point_reference_yz_m":[0.375,0.125],
+  "duration_s":2, "kn_Pa_m":1000000, "pair_limit_m":0.1875
+}
