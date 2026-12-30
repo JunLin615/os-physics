@@ -1477,3 +1477,29 @@ u 本身取已知平均年龄。修正项保留符号，同速率时为零，端
 | 4, 8 | [−35.968,−30.111] |
 | 4, 4 | [−53.442,−36.313] |
 | 4, 12 | [−32.251,−13.157] |
+
+### Keep both thermal modes / 保留两种热模态
+
+In the same command compare modal_difference_K with end_difference_K.
+For each unit-density pulse the difference kernel has two exponentials.
+Let a=p+h/c, b=q+h/d. The rate separation is
+√((a−b)²+4h²/(cd)), and the sum is a+b. Bracket the separation
+on a 2⁻⁸⁰ /s grid. If its lower bound is zero retain the storage
+enclosure. Otherwise solve for both amplitudes using the initial
+difference and its derivative immediately after the impulse.
+
+For each rate interval [l,u], pulse time s in [A,B] and final time T,
+factor out exp(l(s−B)). The remaining factor is bounded between
+exp(−l(T−B)−(u−l)(T−A)) and exp(−l(T−B)). Multiply by the signed
+amplitude interval. Use the lower and upper coefficients separately
+to form pointwise envelopes. Sum equal relative-time kernels before
+bounding their expectations for a shared waveform. Intersect with
+the storage enclosure. Shared final ranges for bath pairs (4,4) and
+(4,12) mW/K tighten to [−44.562,−40.984] and [−30.047,−21.945] mK.
+
+同一命令比较 modal_difference_K 与 end_difference_K。由两衰减率之和
+与差求各速率范围，再用单位脉冲后温差和导数求带符号幅度。若速率差
+下界为零则沿用储能界。否则提取上式指数，剩余因子在整个支撑区间
+取界，分别用系数下端和上端生成逐点包络。共用波形先合并同一相对
+时刻的核，再用曲率和二阶矩取界，最后与储能界求交。两组不同浴速率
+下的共用末温差界如上，不保证端点可达。
