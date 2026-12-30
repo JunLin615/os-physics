@@ -701,3 +701,34 @@ compatible with a 0.79 N difference in mean load.
 清零时回程流入垫块 0.78421 和 0.79540 µJ。平板末态节点最高温升从
 3.225273 变为 3.225065 mK。两者逐点热账残差均在 1e−18 J 以内，
 平均力仍差约 0.79 N。
+
+## Yield lines on a translating square · 平移方块的屈服线
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m benchmarks.shoe_partner_yield
+python -Werror -m unittest test_partner_yield test_partner_work
+```
+
+At constant pressure 1 Pa and friction limit c=0.2 Pa, translate the
+unit square by s=0.2 m and back. Let d=c/kₜ=0.02 m. For 0<y<s,
+an exiting point travels y before exit. Its outward slip is (y−d)₊.
+On return it slips (y−d)₊ after reset or (y−2d)₊ after carry.
+Always-covered points use (s−d)₊ out and (s−2d)₊ back. Multiply
+each by c and integrate over the reference area. The exact outward
+work is 0.03204 J. Return work is 0.02884 or 0.02816 J.
+
+恒压方块沿 y 平移再返回。移出点去程只走到边缘，行程为 y。
+首次加载扣除弹性行程 d，反向时继承应力需扣除 2d，清零只扣 d。
+未移出点始终走完 s。将上述各段滑移乘剪力限值并按面积积分，得到
+解析去程 0.03204 J，清零与继承回程分别为 0.02884 和 0.02816 J。
+
+The unrefined return rule underestimates these by 40 and 71.11 µJ.
+Splitting at the analytic yield lines reduces both discrepancies below
+1e−15 J. This uses known motion and straight yield lines. It gives
+no bound for the rocking example. Preserve the tiny unresolved_cap_N
+at the edge where temporal and spatial classifications differ.
+
+粗规则回程分别低估 40 和 71.11 µJ。沿解析屈服线切分后，两者偏差
+均小于 1e−15 J。此例的路径和屈服直线已知，不能约束摇摆算例误差。
+边缘时空分类冲突对应的微小未决剪力额度仍保留。
