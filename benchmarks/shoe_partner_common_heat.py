@@ -68,7 +68,8 @@ def _first_return(edges):
     return None
 
 
-def replay(rows, points, bins, share, order, allocation=1, contrast=False, material_heat=None):
+def replay(rows, points, bins, share, order, allocation=1, contrast=False, material_heat=None,
+           plate_heat=None):
     """Paired strokes of one ms each. Hold both displacement paths fixed."""
     if type(allocation) is not int or allocation < 1:
         raise ValueError("positive allocation count required")
@@ -96,13 +97,18 @@ def replay(rows, points, bins, share, order, allocation=1, contrast=False, mater
             def deposits(law):
                 data = trace(yz, faces, plate[:j+1], N @ shoe[:j+1, face], N @ yz[face],
                              kn, kt, rows[-1]["mu"], reentry=law, projected=True,
-                             last_bins=per_leg*allocation)
+                             last_bins=per_leg*allocation,
+                             allocation_pieces=plate_heat is not None)
                 # Subdivide cumulative work on the same shear chord.
                 loss, radius = (np.reshape(data[key], (per_leg, allocation, len(y)))
                                 for key in ("moving_platen_bins_J_m2", "moving_radius_J_m2"))
                 return data, loss.sum(axis=1), radius
 
             data, loss, spread = deposits(reentry)
+            if plate_heat is not None:
+                for piece in data["allocation_pieces"]:
+                    index = (j-1)*per_leg+piece["bin"]//allocation
+                    plate_heat.append((index, w*(1-share)*piece["work_J_m2"], piece))
             if material_heat is not None:
                 material_heat.append(((j-1)*per_leg, N @ yz[face], w*share*loss.sum(axis=1)))
             Q[:, ids[face]] += w*share*loss.sum(axis=1)[:, None]*N
@@ -186,7 +192,7 @@ def _exchange_change(ref, case):
 
 
 def compare(paths, rule=None, level=0, bins=4, share=.8723134332533325, order=4, allocation=1,
-            contrast=False, strip_order=None, cuts_m=(), axis=0, capture=None):
+            contrast=False, strip_order=None, cuts_m=(), axis=0, capture=None, plate_capture=None):
     if strip_order is None and (len(cuts_m) or axis != 0):
         raise ValueError("material cuts and axis require a strip order")
     if strip_order is not None and (rule is not None or level != 0):
@@ -212,7 +218,10 @@ def compare(paths, rule=None, level=0, bins=4, share=.8723134332533325, order=4,
     cases = {}
     for name, rows in paths.items():
         heat = [] if capture is not None else None
-        cases[name] = replay(rows, points, bins, share, order, allocation, contrast, heat)
+        plate_heat = [] if plate_capture is not None else None
+        cases[name] = replay(rows, points, bins, share, order, allocation, contrast, heat, plate_heat)
+        if plate_capture is not None:
+            plate_capture[name] = plate_heat
         if capture is not None:
             capture[name] = heat
     pairs = []

@@ -66,14 +66,20 @@ def _split_loss(t0, t1, total, bins, shear, a, b, change, k):
 
 def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
           kn_Pa_m, kt_Pa_m, mu, *, reentry, steps=1, work=True, last_bins=None,
-          projected=False):
+          projected=False, allocation_pieces=False):
     """Replay affine vertex steps, using the shoe reference area for stresses.
 
     The platen chart must be injective throughout. Start from the projected
     reference mismatch if initially covered. On reentry either reset or
     restore the last stress clipped to the current disk. Do not charge edge
     storage changes to friction. Split each active span into 2*steps chords.
+    With projected bins request allocation_pieces to keep the separate
+    last-leg work measures and their barycentric envelopes before summing.
     """
+    if type(allocation_pieces) is not bool or (allocation_pieces and not projected):
+        raise ValueError("allocation pieces require projected binning")
+    if allocation_pieces:
+        records = []
     if type(projected) is not bool or (projected and last_bins is None):
         raise ValueError("projected allocation requires time bins")
     if last_bins is not None and (type(last_bins) is not int or last_bins < 1 or not work):
@@ -167,6 +173,11 @@ def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
                         if projected:
                             dt = t[l+1]-t[l]
                             centre, spread = _envelope(bary, t[l]+lo*dt, t[l]+hi*dt)
+                            if allocation_pieces and part > 0.:
+                                records.append(dict(bin=i, nodes=face.tolist(),
+                                                    fraction=[float(t[l]+lo*dt), float(t[l]+hi*dt)],
+                                                    work_J_m2=float(part), centre=centre.tolist(),
+                                                    radius=spread.tolist()))
                         else:
                             mid = (lo+hi)/2
                             centre = (1-mid)*shape[l]+mid*shape[l+1]
@@ -183,4 +194,6 @@ def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
         result["last_platen_bins_J_m2"] = binned.tolist()
         result["moving_platen_bins_J_m2"] = moving.tolist()
         result["moving_radius_J_m2"] = radius.tolist()
+    if allocation_pieces:
+        result["allocation_pieces"] = records
     return result

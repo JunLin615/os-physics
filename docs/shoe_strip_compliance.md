@@ -2750,3 +2750,55 @@ mesh, source sampling and prescribed motion remain fixed, with no
 equilibrium correction or continuum error bound.
 两项回投偏差分别小于 7e−21 J 和 2e−16 W/K。首次变化与后两档反向。
 平板网格、热源采样和指定运动未变，无再平衡和连续体误差界。
+
+### Refine the moving plate independently / 单独加密移动平板热面
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_contact_trace test_partner_face test_partner_depth test_partner_stripes test_partner_common_heat test_partner_square test_partner_temperature test_partner_adjoint
+for n in 1 2 3; do
+    python -Werror -m benchmarks.shoe_partner_face ../paired52.json --strip-order 6 --cuts-m 1e-5 2e-5 3e-5 --depth 8 8 --plane "$n" --plate-plane 2 --consistent
+done
+```
+
+For projected work bins set allocation_pieces=True on
+os_physics.contact_trace.trace to retain the positive last-leg
+contributions separately. Each record gives the zero-based bin and
+platen node indices, fractional leg interval, work_J_m2 and the
+dimensionless barycentric centre and radius. The interval covers
+the integration piece and may include sticking. The default omits
+these records. Thermal subdivision does not split the shear history.
+
+On an m by m plate let Y and Z be the two material coordinates divided
+by grid spacing, relative to a node. Its weight is
+max(0, 1−max(|Y|,|Z|,|Y−Z|)). On each original triangle the changes
+in those three arguments equal the three barycentric changes times
+m, up to sign and permutation. Expand the inner maximum by m times
+the largest recorded radius and clip the resulting weight range to
+[0,1]. Evaluate the trial weight at the recorded centre. For a shared
+change from coarse to refined apply the refined allocation envelope
+to the fine sensitivity minus the interpolated coarse sensitivity.
+The same allocation realizes both because coarse hats restrict
+exactly from their values at fine nodes.
+
+在投影分格模式下给 trace 加 allocation_pieces=True，逐项保留末段正功
+分配。字段为从零开始的格号、平板节点号、段内归一化区间、面耗散
+work_J_m2 和无量纲重心坐标中心及半径。区间内可含黏着期。默认不输出。
+热网格细分不切断原剪切历史。
+
+相对平板节点的两方向坐标除以细网格间距后记为 Y、Z。原三角形内
+Y、Z、Y−Z 的变化绝对值等于三个重心坐标变化绝对值乘 m（次序可变）。
+因此以上节点形函数内层最大值可按原最大半径乘 m 扩展，权重范围与
+[0,1] 取交。以原记录中心求名义权重。粗基函数能由细节点精确插值，
+故共用分配变化时把细灵敏度减去插值后的粗灵敏度，再用细网格分配
+包络约束差值。
+
+| Shoe / plate divisions 垫块 / 平板格数 | Corrected minus split 校正减插点 nJ | Shift from 1/1 相对 1/1 变化 nJ |
+|---|---:|---:|
+| 1 / 2 | +53.926 | −0.938 ± 2.919 |
+| 2 / 2 | +55.203 | +0.339 ± 2.752 |
+| 3 / 2 | +45.379 | −9.485 ± 2.723 |
+
+Only 3/2 resolves a change under these allocation bounds. All other
+limitations from the previous section still apply.
+仅 3/2 在上述分配包络下分辨出变化。上节其他限制不变。
