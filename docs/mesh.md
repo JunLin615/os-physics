@@ -3214,3 +3214,43 @@ and fixed displacement. This comparison omits mesh and clipping errors.
 0.9375 K²。确保区域相同且力学单元矩来自同一源场，用源区域温升
 减去 solid 区域温升中心，乘 stress_per_K_Pa 再加区域应力中心，
 可得该源场和固定位移下的平均应力。未计网格与裁切误差。
+
+### Transfer and solve a solid in one call / 从温场传递直接求实体应力
+
+```sh
+os-physics examples/thermal_solid.json --fields mechanics/thermal_regions/inner,mechanics/thermal_region_weights/contrast,mechanics/elastic_energy/solid_J
+```
+
+Set mechanics on thermal_overlap for a one-way static [solid](solid.md)
+solve with the target mesh. Supply target material_ids, materials and
+fixed, and optionally other compatible solid arguments including order
+and thermal_region_weights. Give thermal_regions only at the top level.
+Geometry, frame and temperature arguments in mechanics are rejected.
+Use temperature changes relative to the stress-free state.
+
+The static loads use transferred cell moments, independent of fit.
+Under mechanics the cell stresses remain averages. Each requested
+volume and weighted combination keeps its moment-based centre and radius.
+resolved_rise_K and resolved_stress_Pa instead evaluate mean changes and
+stresses with the retained piecewise linear source temperature. The
+displacement stays on the chosen mechanical mesh. Check regional and
+mesh coverage. No estimate of discretization error or thermal feedback
+is included.
+
+The clamped example above gives −14 MPa mean xx stress in the full cell
+and −20.65 MPa over the smaller volume. Their signed contrast is
+−6.65 MPa. Replacing each rise by 20 K minus itself reverses the
+contrast and retains the 4.396 mJ total elastic energy.
+
+在 thermal_overlap 加入 mechanics，在目标网格上单向求静力。提供目标
+material_ids、materials 和 fixed，可加 order、thermal_region_weights
+等兼容的实体参数。thermal_regions 只在顶层给出。mechanics 不再接受
+几何、坐标系或温度参数。温升以无应力状态为基准。
+
+静力载荷取传递的单元矩，与 fit 无关。mechanics 下的单元应力仍为
+平均值。各请求体积与加权组合保留基于矩的中心和半径，另用
+resolved_rise_K、resolved_stress_Pa 给出保留原分段线性温场时的
+平均温升与应力。位移仍在指定力学网格上求解。须查区域和网格覆盖，
+未估计离散误差，也无温度反馈。全约束例中整单元 xx 平均应力为
+−14 MPa，子域为 −20.65 MPa，差 −6.65 MPa。每个温升改为 20 K
+减原值后差值反号，弹性能仍为 4.396 mJ。
