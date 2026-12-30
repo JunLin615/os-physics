@@ -5204,3 +5204,41 @@ cuts nor constructs a compatible history.
 上界的部分不能共有。从前者总功扣除超出量，给出共有功上界。与闭交
 最大流一起每组只取最紧界。收紧时用有理数字符串报告腿内切点。假设
 所存时间区间有效，未遍历所有切点，也未构造可行轨迹。
+
+### Which shared work survives a rate limit? / 流率约束下还能共有多少功？
+
+```sh
+python -Werror -m benchmarks.shoe_work_rates ../insulated.json ../shifted.json
+```
+
+In seed_rates and final_rates compare positive_J with each common_J.
+Treat each piece's combined heat divided by its recorded area-specific
+work as its effective area. Map the local stroke interval affinely onto
+the saved leg interval, conserving integrated work. In free, multiply the
+linear cap by the positive part of (trial stress increment norm minus
+cap increment) divided by tangential stiffness. In incoming and refined
+use the saved initial shear and slip_work's upper sliding projections
+with one and eight panels respectively, including onset uncertainty.
+For an initial stress outside its disk keep the free limit and flag the
+piece. Also flag work below or above the calculated bounds.
+
+Integrate the smaller of the two upper rates on every intersecting
+panel pair, splitting at a crossing. Round this edge capacity upwards
+once before the rational flow and cut comparison. Subtract from the
+positive-overlap limit before display rounding to get tightening_J.
+All totals refer to recorded energies. If a capacity check fails, the
+flow still bounds a match of subamounts under the stated upper limits.
+It does not construct two feasible trajectories, propagate uncertainty
+in inherited stresses or establish valid face pairing.
+
+在相同的源格与鞋材点，初始与末态分别比较正长交上限和限流后的
+共同功。用两体热量之和除以单位面积功估计每片有效面积；局部行程
+区间仿射映到腿内时段，保持功不变。free 的上限为线性摩擦限值乘
+试应力增量范数减限值增量的正部，再除以切向刚度。另按所存初应力
+用一段和八段滑动投影上界，保留起滑区间。初值在盘外时回退到 free
+并标记，另列功偏低与偏高的片号。
+
+每对子段按两侧流率上界交点分割，积分逐点较小者。边容量向上舍入
+一次后按有理数核对最大流与割。显示前先算相对正长交的收紧量。
+即使容量检验不合也保留原功，仅约束在给定上限内可匹配的部分。
+未构造可行轨迹，未传递继承应力误差，亦不能确认面配对。
