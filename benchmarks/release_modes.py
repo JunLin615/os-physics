@@ -33,8 +33,7 @@ def _ramp(z):
     return result
 
 
-def response(a, b, duration_s, wave_rad_m, speed_m_s, divisions):
-    """Return complex cosine+i*sine surface rises in K per J/m² at cutoff."""
+def _system(a, b, duration_s, wave_rad_m, speed_m_s, divisions):
     if (type(divisions) is not int or divisions < 1 or not 0 < duration_s < math.inf
             or not 0 <= wave_rad_m < math.inf or not math.isfinite(speed_m_s)):
         raise ValueError("positive divisions and duration, finite wave and speed required")
@@ -48,9 +47,15 @@ def response(a, b, duration_s, wave_rad_m, speed_m_s, divisions):
     jump = np.zeros(len(K))
     jump[front] = [1., -1.]
     K += np.outer(jump, jump)/total
+    return K, M, front, np.array([b[3]/total, a[3]/total])
+
+
+def response(a, b, duration_s, wave_rad_m, speed_m_s, divisions):
+    """Return complex cosine+i*sine surface rises in K per J/m² at cutoff."""
+    K, M, front, fractions = _system(a, b, duration_s, wave_rad_m, speed_m_s, divisions)
     rates, basis = eigh(K, M)
     trace = basis[front]
-    forcing = trace.T @ np.array([b[3]/total, a[3]/total])
+    forcing = trace.T @ fractions
     angle = wave_rad_m*speed_m_s*duration_s
     signal = _ramp(rates*duration_s+1j*angle)*np.exp(1j*angle)
     return trace @ (forcing*signal)

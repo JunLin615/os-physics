@@ -2243,3 +2243,32 @@ original failure record or establish accuracy over all frequencies.
 限正波数。异材 25 周期 B 表面两系数 −7.26051、+61.45589 µK/(J/m²)，
 与每层 128 元的复差模为 0.04741 µK/(J/m²)。同材 25 周期原失败
 对照镜像法，异材静止与单周期对照原反演。保留原反例，无全频精度认证。
+
+#### Carrying temperature with a sliding partner / 滑动伴体携带温度
+
+`python -m benchmarks.release_advection` prescribes independent tangential
+speeds for the source and two periodic, homogeneous solids. For a spatial
+factor exp(−iqx) in the source frame add iq(v−v_source) to each body's
+temperature generator. Include the declining envelope as an affine state
+and propagate with one matrix exponential. Rotate back to laboratory
+coordinates at cutoff. This retains thermal history through partner changes
+under uniform translation. It assumes uninterrupted contact, fixed areal
+resistances and prescribed heating independent of speed. There is no
+friction law, separation within the pulse or return to force equilibrium.
+
+With A fixed, a 1 m/s source, 1 mm period, 1 ms pulse, 0.125 J/m² mean
+and 128 elements per layer, moving B at 0, 0.5, 1 m/s changes its surface
+rise amplitude from 126.64 to 679.88 to 971.30 µK. A peaks at 384.04,
+586.33, 803.41 µm modulo the period. test_release_advection.py checks a
+common-frame translation against stationary depth modes and verifies a
+joint speed shift, reversal with partner exchange and spatially uniform
+power. These do not bound spatial or matrix exponential errors.
+
+给定周期均质两体和热源各自切向速度，随源系中每体温度算子加
+iq(v−v_source)，加入线性递减包络状态，用矩阵指数推进后转回实验室系。
+连续接触、固定热阻、独立指定发热时保留换对中的温度历史，不含摩擦
+本构、脉冲内分离或力平衡回传。固定 A、热源 1 m/s、周期 1 mm、
+时长 1 ms、平均 0.125 J/m²、每层 128 元，B 以 0、0.5、1 m/s 运动时
+其表温升幅值 126.64、679.88、971.30 µK，A 峰位按周期取模为 384.04、
+586.33、803.41 µm。核对共同平移、整体变速、反向交换和均匀功率，
+不据此给出空间及矩阵指数误差界。
