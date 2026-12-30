@@ -1954,3 +1954,34 @@ the code grid and simultaneous reads. They do not identify the logger.
 余数不同则排除。相同边界正反同时变化时，两端修正须恰好位于边界。
 每秒 10 微开限速下上确界收紧至 200.24588 毫秒，零漂移允许中点
 两种打印时为 200.23495 毫秒。仅比较假设。
+
+### Replay the raw code choices / 逐行回放原码选择
+
+```sh
+python -Werror -m benchmarks.fin_code_common ../50ss1.csv ../50ss2.csv --rate 1e-5 > ../phase.json
+python -Werror -m benchmarks.fin_code_replay ../50ss1.csv ../50ss2.csv ../phase.json --margin 1
+```
+
+The replay checks the proposed skipped edges against the phase
+inequalities. Independently propagate all reachable correction residues
+modulo one raw step on a grid of 2,000,000 units/K. For each possible
+increment, intersect the two raw-code intervals for every held change.
+Backtrack one correction history per run, then check that every read or
+held pair admits a multiple of the raw step. The output supplies the
+initial correction and nonzero changes at zero-based rows in grid units.
+
+At 10 µK/s the proposed period 16289/81345 s (200.245866 ms) fits
+both records even after shrinking every half-bin by 0.5 µK. The
+relaxed supremum above is 200.245881 ms. At zero slew the proposed
+4091/20431 s fits both with closed bins. The inward-margin replay
+of that schedule fails at rows 2527 and 1410 respectively. This does
+not exclude other schedules. The trial permits arbitrary fresh codes
+and one shared correction per trial. It imposes no thermal equation,
+true bandwidth or hardware identity.
+
+先核对相位，再用每开尔文两百万格的整数位集合逐步传播修正余数。
+回溯得到每次试验一条修正历程，并逐行检查原码格点。每秒 10 微开时
+候选周期 200.245866 毫秒可同时重现两份记录，即使每个半格向内缩
+0.5 微开。零漂移候选用闭区间可行，向内收缩后分别在第 2527 和
+1410 行失败。仅限给定时序和修正格点，未排除其他时序。自由更新的
+原码不受热方程限制，不能据此推断实际转换过程。
