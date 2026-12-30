@@ -2589,3 +2589,26 @@ coth(Lr)/(kr) 得后向欧拉温升贡献，r² = q² + 1/d²，连续时间半�
 张量热容下对同测区裁切积分一次迹场仅 325.59 和 367.92 µK。
 脉冲总能重积差仅 1.36 fJ。整面均值接近仍可低估局部温升，未定界
 模态截断误差，配对仍超限。
+
+#### Transverse refinement / 横向独立加密
+
+`OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_strip_remesh`
+integrates out z and keeps depth continuous. Distribute each Duffy
+sample by linear y weights. Preserve total energy and first moment,
+reject uncovered samples, and diagonalize the lumped insulated P1
+chain. Apply the same mode responses as above with discrete
+wavenumbers. Integrate the P1 field over the fixed 1 mm strip.
+
+The half-space mean with 2, 16 and 64 equal intervals is 352.38,
+986.53 and 1034.70 µK. With y = 10(j/n)² mm and order 96,
+n = 64, 128, 256 gives 1035.78, 1036.13 and 1036.21 µK. These
+are independent thermal grids under the same synthetic 2×2 mechanical
+face, with pairing still exceeded. Conservation does not resolve
+the window and refining thermal grids cannot check the load model.
+
+积分消去 z，深度保持连续。Duffy 样点按 y 向线性权重分配，保总能量
+与一阶矩，拒绝未覆盖。对角化绝热集中质量一次元链，以离散波数代入
+前述核，在固定 1 mm 条带积分一次场。横向均分 2、16、64 段时半空间
+均值 352.38、986.53、1034.70 µK。按 y = 10(j/n)² mm 加密，96 点求积，
+n = 64、128、256 得 1035.78、1036.13、1036.21 µK。相同合成 2×2
+力学面仍超配对限值，守恒不能验证局部值，热网格加密不验证力学载荷。
