@@ -82,6 +82,53 @@ def loss_remainder(low, high):
     return np.exp(-x)*x*(1+x)*((high-low)/low)**2/32
 
 
+def drift_cost(support):
+    """Exact support functions for additional TC3 zero drift from t=0."""
+    def one(items):
+        weights = {}
+        for row in items:
+            t = F(row["time_s"])
+            weights[t] = weights.get(t, F(0))+row["sign"]*F(row["price"])
+        slope = abs(sum((t*w for t, w in weights.items()), F(0)))
+        cost = total = F(0)
+        for t in sorted(weights, reverse=True):
+            if total:
+                cost += (last-t)*abs(total)
+            total += weights[t]
+            last = t
+        if total:
+            cost += last*abs(total)
+        return slope, cost
+
+    samples = [row for row in support if "run" in row]
+    shared = one(samples)
+    separate = [one([row for row in samples if row["run"] == r])
+                for r in sorted({row["run"] for row in samples})]
+    return dict(shared_affine=shared[0], shared_lipschitz=shared[1],
+                separate_affine=sum((x[0] for x in separate), F(0)),
+                separate_lipschitz=sum((x[1] for x in separate), F(0)))
+
+
+def downward(bound):
+    value = float(bound)
+    return float(np.nextafter(value, -np.inf)) if F(value) > bound else value
+
+
+def drift_floors(rows, rate):
+    """Price drift against every surviving disjoint inequality in each cell."""
+    if not 0 <= rate < np.inf:
+        raise ValueError("nonnegative finite rate in K/s required")
+    result = {}
+    for row in rows:
+        if row.get("robust_K", 1.) == 0.:
+            return {name: 0. for name in drift_cost([])}
+        for check in [row["dual"], *row.get("additional_checks", [])]:
+            for name, cost in drift_cost(check["support"]).items():
+                lower = max(F(0), F(check["exact_K"])-F(rate)*cost)
+                result[name] = min(result.get(name, np.inf), downward(lower))
+    return result
+
+
 def dual_floor(A, rhs, weights, fixed, runs):
     """Lower bound for the binary LP, independent of reported solver optimality."""
     prices = {i: F(x) for i, x in enumerate(weights) if x < 0}
@@ -109,10 +156,7 @@ def dual_floor(A, rhs, weights, fixed, runs):
                 local -= 2*len(t)
         support.append(entry)
     bound = max(F(0), bound)
-    floor = float(bound)
-    if F(floor) > bound:
-        floor = float(np.nextafter(floor, -np.inf))
-    return dict(lower_K=floor, exact_K=str(bound), support=support)
+    return dict(lower_K=downward(bound), exact_K=str(bound), support=support)
 
 
 def _check_cell(A, rhs, fixed, runs, dual, far_outliers):
@@ -276,6 +320,13 @@ if __name__ == "__main__":
     p.add_argument("--dual", action="store_true")
     p.add_argument("--far-outliers", type=int, default=0)
     p.add_argument("--missing-near", action="store_true")
+    p.add_argument("--far-drift-K-s", type=float)
     args = vars(p.parse_args())
     runs = records(args.pop("first"), args.pop("second"))
-    print(json.dumps(cover(runs, **args), allow_nan=False))
+    rate = args.pop("far_drift_K_s")
+    if rate is not None:
+        args["dual"] = True
+    result = cover(runs, **args)
+    if rate is not None:
+        result.update(far_drift_K_s=rate, drift_floors_K=drift_floors(result["rows"], rate))
+    print(json.dumps(result, allow_nan=False))

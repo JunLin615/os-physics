@@ -906,3 +906,39 @@ classified as faulty.
 另在滞后变差项计入高度。两档散热率下，仅近路放宽的下限估计仍高于
 .1 K；再允许合计两个远端点失效时，48 格下未决。未替换数据，也不
 据此判定具体坏点。
+
+## Can both runs share a zero drift? / 两次试验能否共用零漂？
+
+```sh
+python -Werror -m benchmarks.fin_memory ../50ss1.csv ../50ss2.csv --k-range 12 18 --cells 96 --lag-s 2 --mismatch-s .1 --curvature 2 --skew-s .01 --loss .9 1 --far-outliers 2 --missing-near --far-drift-K-s 1e-6
+# Repeat with --loss 1 1.1
+```
+
+Allow additional additive TC3 logger drift D(t) at the **recorded**
+time after physical sampling. D(0)=0, with the same unknown constant
+offset as before. The rate budget R is in K/s. For each lower-bound
+inequality collect the signed far-reading coefficients wᵢ. An unknown
+constant drift rate costs at most R |Σwᵢtᵢ|. For arbitrary slopes of
+magnitude ≤R the exact worst loss for this inequality is
+
+    R ∫ |Σ_{tᵢ≥s} wᵢ| ds.
+
+Sort times and accumulate backwards, assigning each interval the
+adverse slope. Combine weights at equal elapsed times for a shared
+drift. For independent drift functions take absolute values before
+adding over runs. Report the weakest adjusted inequality among all
+required disjoint checks and cells. No reoptimization is implied.
+A weak inequality alone cannot establish existence of a drift fit.
+
+远路在物理采样后另加按记录时刻计算的零漂，起点为零，原常零点
+不变。限速 R 对每个对偶不等式的最坏影响由上式给出。按时间倒序
+累加系数，每段取最不利斜率。共用漂移先合并相同相对时刻，独立
+漂移则分别取绝对值再相加。恒速情形对加权时间和取绝对值。跨格和
+互不重复样点组取最弱下限。未重新优化，未决不代表存在可行漂移。
+
+At 1 µK/s the weaker of the two 96-cell floors is .100185 K with
+shared drift and .099718 K with separate drift. Affine and bounded
+variable rates agree at these displayed minima only. The latter
+case remains unresolved. The margin excludes assembly roundoff.
+两档中较弱下限，共用漂移 .100185 K，分次独立漂移 .099718 K，
+后者未决。恒速与变速仅在所示最小值上一致，未计组装舍入。
