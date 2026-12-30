@@ -1694,3 +1694,36 @@ If an interval fails the temperature check, the path remains unresolved.
 对齐情况及时间加密的嵌套情况。16 和 32 步共 17 个样点。受光面中心
 交互项绝对值在 50 µs 达 1.123 mK，末态 100 µs 仅 0.668 mK。仅比较
 完全重合的存储时刻，不含采样间极值。未过温差检查的路径仍列未决。
+
+### Independent triangle cubature / 独立三角形求积
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.feedback_solid_cubature --blocks 4
+python -m benchmarks.feedback_solid_cubature --blocks 8
+```
+
+Keep the same synthetic 2.8 W, 100 µs, asymmetric starts with both signs
+on a 2 by 1 prism grid. Reclip each displaced facet using the same geometry
+and combine reflected beams. Compare Duffy orders 2 and 4 with a symmetric
+seven-point rule exact through degree five. The latter uses a centroid
+and two triples of barycentric permutations. All three retain the same
+film law. With adaptive subdivision disabled, a rejected trial stays
+unresolved. Compare only identical accepted clocks and free nodes.
+
+Four and eight blocks give 16 and 32 accepted steps. For the positive
+skew the final centre difference (order 4 minus 2) is about 0.35983 and
+0.36021 µK respectively. Order 4 minus the symmetric rule is below
+0.00004 µK in magnitude here. At four blocks each search finds one
+candidate with leading real growth near −459.10 per second for both
+derivative increments. Neither terminal field matches the candidate.
+Local linear decay gives no global selection or space error bound.
+
+固定合成 2.8 W、100 微秒、双向非对称初场及相同空间网格。沿用相同
+变形面裁切、反射配对和膜层定律，比较二阶与四阶 Duffy 求积和五次
+精确的七点对称求积。关闭自适应再细分，拒绝步保留未决，只比较实际
+时钟和自由节点一致的历程。4 和 8 个分段分别接受 16 和 32 步。
+正偏初场中心末温四阶减二阶约 0.35983 和 0.36021 微开，四阶与对称
+求积差绝对值均小于 0.00004 微开。四段时各找到一个候选，两档导数
+步长下主增长率实部约 −459.10 每秒。两方向末场都未匹配候选，局部
+线性衰减不能证明全局选支或限定空间误差。
