@@ -61,14 +61,28 @@ def variation(t, a, alpha, lo, gain, tail, slew):
     return lines
 
 
+def loss_remainder(low, high):
+    """L1 error of linear interpolation in the decay rate."""
+    # max exp(-x) x(1+x) at the golden ratio.
+    x = (1+np.sqrt(5.))/2
+    return np.exp(-x)*x*(1+x)*((high-low)/low)**2/32
+
+
 def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
-          lag_s=0., mismatch_s=0., slew=1., skew_s=0., curvature=0., slew_only=False):
+          lag_s=0., mismatch_s=0., slew=1., skew_s=0., curvature=0., slew_only=False,
+          loss=(1., 1.), k_range=None):
     """Slew in indicated K/s for both channels, curvature in indicated K/s² for TC2."""
     if (len(runs) != 2 or type(cells) is not int or cells < 1 or not 0 < k < np.inf
             or not all(0 <= x < np.inf for x in
                        (initial_K, near_K, far_K, lag_s, mismatch_s, slew, skew_s, curvature))
             or mismatch_s > lag_s):
         raise ValueError("check runs, cells, conductivity and error allowances")
+    low, high = loss
+    kmin, kmax = k_range if k_range is not None else (k, k)
+    if not (0 < low <= high < np.inf and 0 < kmin <= kmax < np.inf
+            and .009*np.sqrt(k*high/kmin) < L
+            and .009*np.sqrt(kmax/kmin) < L-.008):
+        raise ValueError("check relative loss range and conductivity scaling")
     alpha = k/(RHO*C)
     interval = max(np.max(np.diff(t)) for t, a, b in runs)
     interpolation = min(curvature*interval**2/8, slew*interval/2)
@@ -76,29 +90,37 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
     readout = far_K + skew_s*slew
 
     def endpoint(d):
-        return [transfer(t, a, d, alpha) for t, a, b in runs]
+        return [[transfer(t, a, d*np.sqrt(h), alpha*h) for t, a, b in runs]
+                for h in sorted({low, high})]
 
     rows = []
-    edges = np.linspace(.005, .009, cells+1)
+    # Scale lengths by sqrt(reference k / actual conductivity), preserving d²/alpha.
+    scale = np.sqrt(k/kmax)
+    edges = np.linspace(.005*scale, .009*np.sqrt(k/kmin), cells+1)
     first = endpoint(edges[0])
     for lo, hi in zip(edges, edges[1:]):
         second = endpoint(hi)
-        tail = image_tail(hi, L-.008)
-        remainder = .75*((hi-lo)/lo)**2
-        gain = np.exp(-M*lo)+tail
-        # Variables are g_left, (gu)_left, g_right, (gu)_right, v, e.
-        A = [[1, 0, 1, 0, 0, 0], [-1, 0, -1, 0, 0, 0]]
+        corners = first+second
+        tail = image_tail(hi*np.sqrt(low), (L-.008)*scale*np.sqrt(low))
+        remainder = .75*((hi-lo)/lo)**2 + loss_remainder(low, high)
+        gain = np.exp(-M*lo*np.sqrt(low))+tail
+        # One (g, gu) pair per corner, followed by v and e.
+        size = 2*len(corners)+2
+        total = np.zeros(size)
+        total[:-2:2] = 1.
+        A = [total, -total]
         rhs = [1.05, -.95]
-        for i in (0, 2):
+        for i in range(0, size-2, 2):
             for sign in (-1, 1):
-                row = np.zeros(6)
+                row = np.zeros(size)
                 row[i:i+2] = [-.5, sign]
                 A.append(row)
                 rhs.append(0.)
+        fixed = len(A)
         blocks, limits = [np.array(A)], [np.array(rhs)]
-        for (t, a, b), (y, m), (z, n) in zip(runs, first, second):
-            model = np.c_[y, -m, z, -n, np.ones_like(t)]
-            initial = initial_K*startup(t, hi, alpha, lag_s, gain)
+        for j, (t, a, b) in enumerate(runs):
+            model = np.column_stack([*[np.c_[c[j][0], -c[j][1]] for c in corners], np.ones_like(t)])
+            initial = initial_K*startup(t, hi*np.sqrt(low), alpha*low, lag_s, gain)
             lines = [(gain*slew, 0.)]
             if mismatch_s and not slew_only:
                 lines = variation(t, a, alpha, lo, gain, tail, slew)
@@ -113,10 +135,10 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
         A, rhs = np.vstack(blocks), np.concatenate(limits)
         # Solve on a subset, then add the most violated rows until all pass.
         active = np.zeros(len(A), dtype=bool)
-        active[:6] = active[6::64] = True
+        active[:fixed] = active[fixed::64] = True
         for _ in range(64):
-            fit = linprog([0]*5+[1], A[active], rhs[active],
-                          bounds=[(0, None), (None, None)]*2+[(-.5, .5), (0, None)],
+            fit = linprog([0]*(size-1)+[1], A[active], rhs[active],
+                          bounds=[(0, None), (None, None)]*len(corners)+[(-.5, .5), (0, None)],
                           options=dict(primal_feasibility_tolerance=1e-9))
             if not fit.success:
                 raise ArithmeticError(fit.message)
@@ -126,10 +148,13 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
             active[np.argsort(violations)[-16:]] = True
         else:
             raise ArithmeticError("row generation stalled")
-        rows.append(dict(spacing_mm=[lo*1000, hi*1000], floor_K=fit.fun,
-                         violation_K=max(0., float(max(A@fit.x-rhs)))))
+        row = dict(effective_mm=[lo*1000, hi*1000], floor_K=fit.fun,
+                   violation_K=max(0., float(max(violations))))
+        if kmin == k == kmax:
+            row["spacing_mm"] = row["effective_mm"]
+        rows.append(row)
         first = second
-    return dict(k_W_mK=k, initial_K=initial_K, near_K=near_K, far_K=far_K,
+    return dict(k_W_mK=k, k_range=[kmin, kmax], loss=loss, initial_K=initial_K, near_K=near_K, far_K=far_K,
                 lag_s=lag_s, mismatch_s=mismatch_s, slew_only=slew_only, slew_K_s=slew, skew_s=skew_s,
                 curvature_K_s2=curvature, interpolation_K=interpolation,
                 min_floor_K=min(r["floor_K"] for r in rows), rows=rows)
@@ -150,6 +175,8 @@ if __name__ == "__main__":
     p.add_argument("--slew", type=float, default=1.)
     p.add_argument("--slew-only", action="store_true")
     p.add_argument("--curvature", type=float, default=0.)
+    p.add_argument("--loss", type=float, nargs=2, default=[1., 1.])
+    p.add_argument("--k-range", type=float, nargs=2)
     args = vars(p.parse_args())
     runs = records(args.pop("first"), args.pop("second"))
     print(json.dumps(cover(runs, **args), allow_nan=False))
