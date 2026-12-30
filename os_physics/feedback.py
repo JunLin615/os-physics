@@ -1,5 +1,6 @@
 """Optional steady optical feedback on a fixed set of surface patches."""
 import json
+from math import fsum
 import numpy as np
 from . import solve, transfer
 from .photonics import with_beam
@@ -8,12 +9,15 @@ from .photonics import with_beam
 def iterate(case, beam, optical_solve, *, dn_per_K, dk_per_K, range_K, source,
             tolerance_K=1e-7, relaxation=.8, max_iterations=40,
             target_normals=None, incident_directions=None, max_angle_deg=None,
-            thickness_expansion_per_K=None, initial_temperature_K=None):
+            thickness_expansion_per_K=None, initial_temperature_K=None,
+            optical_budget_W=None):
     """Optical callback accepts a list of beam cases and returns ordered calculations."""
     if (case["kind"]!="assembly" or case.get("times_s") is not None or beam["task"]!="beam"
-            or not source or not 0 < relaxation <= 1 or tolerance_K <= 0
+            or not source or not 0 < relaxation <= 1 or not 0 < tolerance_K < np.inf
             or not 0 < range_K[0] < range_K[1]):
         raise ValueError("check steady assembly, beam, law provenance, temperature bounds and iteration controls")
+    if optical_budget_W is not None and not 0 <= optical_budget_W < np.inf:
+        raise ValueError("use a finite nonnegative optical watt budget")
     layers = beam["stack"]["layers"]
     if len(layers)!=len(dn_per_K) or len(layers)!=len(dk_per_K):
         raise ValueError("provide one n and k slope per film layer")
@@ -57,7 +61,7 @@ def iterate(case, beam, optical_solve, *, dn_per_K, dk_per_K, range_K, source,
             for i, (layer,dn,dk) in enumerate(zip(layers,dn_per_K,dk_per_K)):
                 n,k = layer["n"]
                 index = [n+delta*dn,k+delta*dk]
-                if index[0]<=0 or index[1]<0:
+                if not 0 < index[0] < np.inf or not 0 <= index[1] < np.inf:
                     raise ValueError("expected positive real index and passive extinction")
                 film = dict(layer, n=index)
                 if thickness_expansion_per_K is not None:
@@ -70,15 +74,24 @@ def iterate(case, beam, optical_solve, *, dn_per_K, dk_per_K, range_K, source,
         calculations = optical_solve(requests)
         if len(calculations)!=len(rays):
             raise ValueError("missing beam calculation")
-        watts = []
+        watts, defects = [], []
         for request,calc in zip(requests,calculations):
             heat = with_beam(case,calc)["absorption"]
             if calc["input"]!=request or heat["points_m"]!=[request["rays"][0]["point_m"]]:
                 raise ValueError("optical response does not match requested ray")
-            incident = sum(b["incident_W"] for b in calc["result"]["bands"].values())
-            if abs(incident - request["rays"][0]["power_W"]) > 1e-10:
+            # One request per ray. Sum absolute defects before combining rays
+            # so opposite signed errors cannot cancel in the thermal ledger.
+            band, = calc["result"]["bands"].values()
+            incident = request["rays"][0]["power_W"]
+            if abs(band["incident_W"]-incident) > 1e-10:
                 raise ValueError("optical incident watts do not match ray power")
-            watts.append(heat["total_W"])
+            deposited = heat["total_W"]
+            defects.append(abs(fsum((incident, -band["reflected_W"],
+                                     -band["transmitted_W"], -deposited))))
+            watts.append(deposited)
+        optical_defect = fsum(defects)
+        if optical_budget_W is not None and optical_defect > optical_budget_W:
+            raise ValueError("sum of absolute ray power defects exceeds optical budget")
         load = dict(frame=frame,source=source,points_m=points,power_W=watts,total_W=sum(watts),**orientation)
         result = solve(dict(case,absorption=load))
         structure = result["structure"]
@@ -98,7 +111,8 @@ def iterate(case, beam, optical_solve, *, dn_per_K, dk_per_K, range_K, source,
             raise ValueError("outside optical material temperature range")
         mismatch = actual-temperature
         error = float(np.max(abs(mismatch)))
-        trace.append(dict(mismatch_K=error,absorbed_W=sum(watts),balance_W=result["balance_W"]))
+        trace.append(dict(mismatch_K=error, absorbed_W=sum(watts), balance_W=result["balance_W"],
+                          optical_defect_W=optical_defect))
         if error <= tolerance_K:
             return dict(trace=trace, surface=surface, assembly=result, absorption=load,
                         optical_temperature_K=temperature.tolist(), calculations=calculations)

@@ -999,3 +999,20 @@ numerical check conditional on interval arithmetic and exact synthetic inputs.
 独立膜矩阵在 312.444352 和 312.446746 K 附近找到两根，仅相隔
 2.394 mK。变号扫描可能同时漏掉两者。结果限于给定十进制参数、
 区间运算和单热单元，不表示实物具有相应精度。
+
+### Opposite watt errors / 异号功率误差
+
+Each feedback iteration reports `optical_defect_W` in its trace. For each ray
+subtract reflected, transmitted and deposited watts from the requested
+incident power. Sum the absolute residuals. Set `optical_budget_W` in the
+feedback law or Python call to reject a step above a chosen limit.
+Omitting the budget keeps the per-ray checks and reports the sum. A pair
+of opposite 60 pW errors can pass the existing per-ray checks and cancel
+in a signed sum while the absolute total is 120 pW. This diagnostic does
+not measure spatial transfer error.
+
+光热反馈逐光线计算请求入射功率减反射、透射及实际入热功率，取绝对值
+后求和。每轮 trace 的 optical_defect_W 与热平衡分列。可在反馈定律中
+用 optical_budget_W 指定总容差，省略时保留逐光线检查。异号的两个
+60 pW 偏差可在有符号总和中抵消，按绝对值相加则有 120 pW。该项不检验
+热源空间分布。
