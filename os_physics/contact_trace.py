@@ -210,7 +210,7 @@ def _split_loss(t0, t1, total, bins, shear, a, b, change, k):
 def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
           kn_Pa_m, kt_Pa_m, mu, *, reentry, steps=1, work=True, last_bins=None,
           projected=False, allocation_pieces=False, work_moments=False,
-          chord_inputs=False, disk_storage=False):
+          chord_inputs=False, disk_storage=False, record_strokes=False):
     """Replay affine vertex steps, using the shoe reference area for stresses.
 
     The platen chart must be injective throughout. Start from the projected
@@ -224,7 +224,11 @@ def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
     Set chord_inputs to retain the raw affine trial for an independent work audit.
     disk_storage checks the exact disk before passing each stress onward
     and records any inward rounding of a projected floating endpoint.
+    record_strokes includes all active chords, even those with no reported loss.
     """
+    if type(record_strokes) is not bool:
+        raise ValueError("record_strokes must be boolean")
+    strokes = []
     if type(disk_storage) is not bool:
         raise ValueError("disk_storage must be boolean")
     changes = []
@@ -320,6 +324,11 @@ def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
                     travel, heat = r["slip_m"], r["loss_J_m2"]
                     if heat > 0.:
                         onset = r["onset"]
+            if record_strokes:
+                strokes.append(dict(leg=j, nodes=face.tolist(), bary=bary.tolist(),
+                                    fraction=[float(t[l]), float(t[l+1])], initial_Pa=start.tolist(),
+                                    change_Pa=change.tolist(), cap_Pa=[float(a), float(b)],
+                                    stiffness_Pa_m=float(kt_Pa_m)))
             if disk_storage:
                 shear = _store(shear, b, kt_Pa_m, changes, j, t[l+1])
             if work:
@@ -378,6 +387,8 @@ def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
         if after and after["face"] is None:
             record("exit", t[-1])
     result = dict(edges=edges, shear_Pa=shear.tolist() if spans[-1][2] is not None else None)
+    if record_strokes:
+        result["strokes"] = strokes
     if disk_storage:
         result["storage_changes"] = changes
     if work:

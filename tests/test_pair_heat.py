@@ -50,3 +50,42 @@ class PairHeat(unittest.TestCase):
                      dict(probes={"a":[1]}), dict(capacity_J_K=np.zeros((4, 4)).tolist())):
             with self.assertRaises(ValueError):
                 solve(dict(self.data, **opts))
+
+    def test_independent_work(self):
+        case = self.data
+        previous = np.inf
+        for n in (4, 16, 64):
+            result = solve(dict(case, stroke_divisions=n))
+            old = 0.
+            for i, row in enumerate(result["history"]):
+                alt = row["stroke_replay"]
+                work = (.625, .5)[i]
+                self.assertEqual(alt["work_range_J"], [work, work])
+                self.assertEqual(alt["strokes"], 2)
+                def response(t):
+                    y = .75*(1-t if i else t)
+                    return .375*np.exp(t-1)*(2*y-.875)
+                old = np.exp(-1)*old+quad_vec(response, (1+i)/6, 1.)[0]
+                a,b = alt["probes_K"]["right_minus_left"]
+                self.assertLessEqual(a, old)
+                self.assertGreaterEqual(b, old)
+                if i == 0:
+                    self.assertEqual(a > 0, n > 4)
+                    self.assertLess(b-a, previous)
+                    previous = b-a
+        case["path"]["kt_Pa_m"] = .25
+        first = solve(dict(case, stroke_divisions=2))["history"][0]["stroke_replay"]
+        self.assertEqual(first["work_range_J"], [0., 0.])
+        self.assertEqual(first["strokes"], 2)
+
+    def test_independent_storage(self):
+        self.data["path"].update(point_xyz_m=[[.125,0,0],[.125,.375,.5],[.125,0,0]],
+                                 point_reference_yz_m=[0,0], kt_Pa_m=16.)
+        with self.assertRaisesRegex(ValueError, "outside initial disk"):
+            solve(dict(self.data, stroke_divisions=2))
+        self.data["path"]["disk_storage"] = True
+        first = solve(dict(self.data, stroke_divisions=4, stroke_panels=4))["history"][0]
+        self.assertTrue(first["storage_changes"])
+        a, b = first["stroke_replay"]["work_range_J"]
+        self.assertAlmostEqual(a, .625-1/16)
+        self.assertAlmostEqual(b, .625-1/16)
