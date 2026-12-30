@@ -155,7 +155,7 @@ def solve(width_m,thickness_m,E_Pa,nu,alpha_per_K,delta_K,normal_N_m3,tangent_N_
             thermal = np.vstack([thermal,alpha_per_K*np.eye(2)])
     rhs,u,r = _fields(degree,thickness_m/width_m,nu,normal*scale,shear*scale,thermal,patches=patches)
     if history is not None:
-        from ._bow_history import expose
+        from ._bow_history import expose, grids
         if "supports" in history:
             spec = history["supports"]
             if not isinstance(spec,dict) or set(spec)-{"normal_N_m3","tangent_N_m3","spatial"}:
@@ -170,12 +170,13 @@ def solve(width_m,thickness_m,E_Pa,nu,alpha_per_K,delta_K,normal_N_m3,tangent_N_
             intervals,spatial = [],False
             fields = tuple(v[:,1:] for v in (rhs,u,r))
             rhs,u,r = (v[:,[0,-1]] for v in (rhs,u,r))
-        grid = None
-        if "residual_grid" in history:
+        budgets = []
+        patterns = grids(history)
+        if patterns:
             from ._bow_grid import transfer
             sensor = _sensor(degree,thickness_m/width_m,nu,alpha_per_K,fields,intervals,spatial)
-            grid = transfer(history["residual_grid"],(width_m,width_m,thickness_m),*sensor)
-        extra["history"] = expose(history,*fields,grid,intervals,spatial,degree+2)
+            budgets = [transfer(g,(width_m,width_m,thickness_m),*sensor) for g in patterns]
+        extra["history"] = expose(history,*fields,budgets,intervals,spatial,degree+2)
     direct = rhs[:,1] @ u[:,0]
     center = direct+(rhs[:,0]-u[:,0]) @ u[:,1]+.5*(r[:,0] @ r[:,1])
     gaps = np.linalg.norm(r,axis=0)

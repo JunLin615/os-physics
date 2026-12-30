@@ -125,3 +125,74 @@ class BowHistory(unittest.TestCase):
         del spec["residual_grid"]
         with self.assertRaises(ValueError):
             solve(dict(self.case,history=spec))
+
+    def test_same_or_different_patterns(self):
+        grid = self.pattern()
+        t = self.spec["times_s"]
+        u = [0.,.125,.375,.875,1.]
+        p,q = dict(times_s=t,amplitude=t),dict(times_s=u,amplitude=[-v for v in u])
+        def read(*groups):
+            h = dict(self.spec,patterns=[dict(residual_grid=grid,traces=g) for g in groups])
+            return solve(dict(self.case,history=h))["history"]
+        shared = read([p,q])
+        self.assertEqual(shared["patterns"][0]["amplitude"],[0.,0.])
+        base = solve(dict(self.case,history=self.spec))["history"]["bow_rad"]
+        np.testing.assert_allclose(shared["bow_rad"],base)
+        independent = read([p],[q])
+        for row,a in zip(independent["patterns"],[.25,-.25]):
+            np.testing.assert_allclose(row["amplitude"],[a,a])
+        r = independent["patterns"][0]["residual_grid"]["error_rad"]
+        np.testing.assert_allclose(np.subtract(independent["bow_rad"],base),[-r/2,r/2])
+
+    def test_original_time_intervals(self):
+        # Mean of a linear segment is its midpoint. Mean interpolation
+        # allowance on that same segment is A*h²/12, even when another
+        # trace introduces extra knots inside it.
+        p = dict(times_s=[0.,.25,1.],amplitude=[1.,3.,-2.],amplitude_acceleration_s2=[2.,4.])
+        q = dict(times_s=[0.,.5,.75,1.],amplitude=[0.,1.,3.,1.],
+                 amplitude_acceleration_s2=[3.,1.,0.])
+        h = dict(times_s=[0.,1.],delta_K=[[0.,0.]]*2,shutter=[[0.,1.],[1.,1.]],
+                 patterns=[dict(residual_grid=self.pattern(),traces=[p,q])])
+        row = solve(dict(self.case,history=h))["history"]["patterns"][0]
+        mean = .25*2+.75*.5+.5*.5+.25*2+.25*2
+        r = (2*.25**3+4*.75**3+3*.5**3+.25**3)/12
+        np.testing.assert_allclose(row["amplitude"],[mean-r,mean+r])
+
+    def test_shared_delay_with_many_patterns(self):
+        # Sixteen alternating triangular amplitudes. On the covered
+        # interval, each pair sums to one across all delays.
+        grid = self.pattern()
+        grid["increment_K"][0][1][2] = 4.
+        t = [0.,.5,1.]
+        h = dict(times_s=t,delta_K=[[0.,0.]]*3,shutter=[[.4,1.],[.6,1.]],delay_s=[-.3,.3],
+                 patterns=[dict(residual_grid=grid,traces=[dict(times_s=t,amplitude=a)])
+                           for a in ([[0.,1.,0.],[1.,0.,1.]]*8)])
+        out = solve(dict(self.case,history=h))["history"]
+        g = out["patterns"][0]["residual_grid"]
+        c,r = g["increment_rad"],g["error_rad"]
+        np.testing.assert_allclose(out["bow_rad"],[8*(c-r),8*(c+r)])
+
+    def test_invalid_patterns(self):
+        p = dict(times_s=[0.,1.],amplitude=[1.,1.])
+        for traces in ([],[dict(p,times_s=[.1,1.])],[dict(p,times_s=[1.,0.])],
+                       [dict(p,unknown=1)],[dict(p,amplitude_acceleration_s2=[-1.])]):
+            h = dict(self.spec,patterns=[dict(residual_grid=self.pattern(),traces=traces)])
+            with self.assertRaises(ValueError):
+                solve(dict(self.case,history=h))
+        for bad in (dict(patterns=[]),dict(patterns=[{}]),dict(patterns=[{}],amplitude=[1.]*5)):
+            with self.assertRaises(ValueError):
+                solve(dict(self.case,history=dict(self.spec,**bad)))
+
+    def test_unused_early_peak(self):
+        # A huge sample outside the covered span must not erase variation
+        # between later saves when the shutter means are subtracted.
+        t = [0.,.125,.25,.5,.75,1.]
+        amp = [1e30,0.,.25,.5,.75,1.]
+        grid = self.pattern()
+        h = dict(self.spec,delay_s=[0.,0.],times_s=t,delta_K=[[0.,0.]]*6)
+        single = dict(h,residual_grid=grid,amplitude=amp)
+        p = dict(residual_grid=grid,traces=[dict(times_s=t,amplitude=amp)])
+        multi = dict(h,patterns=[p])
+        for row in (solve(dict(self.case,history=single))["history"],
+                    solve(dict(self.case,history=multi))["history"]["patterns"][0]):
+            np.testing.assert_allclose(row["amplitude"],[.25,.25])
