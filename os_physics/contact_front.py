@@ -1,5 +1,6 @@
 """Independent spatial integration of a prescribed Coulomb endpoint return."""
 import numpy as np
+import math
 
 from .contact_heat import _positive
 from .surface_contact import _interior
@@ -45,7 +46,7 @@ def _stick(trial, cap, axes, radius):
 
 
 def integrate(nodes_m, faces, signed_Pa, trial_Pa, mu, kt_Pa_m, level=0, *, directions=None, history=(),
-              release=False, entry=False):
+              release=False, entry=False, ramp=False, work=True):
     """P1 signed pressure and two-component trial shear in one planar chart.
 
     The endpoint loss is the cap times the irreversible increment. The
@@ -55,7 +56,9 @@ def integrate(nodes_m, faces, signed_Pa, trial_Pa, mu, kt_Pa_m, level=0, *, dire
     release=True also integrate the last interval's opening loss under
     affine signed pressure and motion, reported separately. With entry=True
     discard pre-closure travel on every replayed segment and integrate the
-    growing cap on newly closed points during the final interval.
+    growing cap on newly closed points during the final interval. Set ramp=True
+    to evolve the direction on continuously closed segments. Set work=False
+    to omit losses in equilibrium iterations.
     """
     x = np.asarray(nodes_m, float)
     ids = np.asarray(faces)
@@ -78,6 +81,10 @@ def integrate(nodes_m, faces, signed_Pa, trial_Pa, mu, kt_Pa_m, level=0, *, dire
             or not len(ids) or ids.min() < 0 or ids.max() >= len(x)):
         raise ValueError("supply valid counterclockwise faces")
     _, _, areas = _surface(x, ids, 1)
+    if type(work) is not bool or (release and not work):
+        raise ValueError("work must be boolean and true for opening loss")
+    if type(ramp) is not bool or (ramp and not entry):
+        raise ValueError("ramp requires entry=True")
     if type(entry) is not bool:
         raise ValueError("entry must be boolean")
     if type(release) is not bool or (release and not previous):
@@ -105,6 +112,20 @@ def integrate(nodes_m, faces, signed_Pa, trial_Pa, mu, kt_Pa_m, level=0, *, dire
             change[fresh] *= ratio[:, None]
         return change, fresh
 
+    def turn(returned, projected, change, face, N, initial, bound, dissipation=None):
+        from .shear_ramp import advance, _on_disk
+        before = mu*np.maximum(0., N @ initial[face])
+        for i in np.flatnonzero((before > 0) & (bound > 0)):
+            old = returned[i]
+            size = math.hypot(*old)
+            if size > before[i]:
+                old = _on_disk(old/size, before[i])
+            step = advance(old, change[i], before[i], bound[i], kt_Pa_m,
+                           work=dissipation is not None)
+            projected[i] = step["shear_Pa"]
+            if dissipation is not None:
+                dissipation[i] = kt_Pa_m*step["loss_J_m2"]
+
     def replay(face, N):
         # Rebuild the anchor at the current quadrature coordinates.
         # Open points reset to the earlier relative displacement.
@@ -114,11 +135,14 @@ def integrate(nodes_m, faces, signed_Pa, trial_Pa, mu, kt_Pa_m, level=0, *, dire
             bound = mu*np.maximum(0., N @ pressure[face])
             change, _ = increment(face, N, last, field, initial, pressure)
             old = returned+change
-            initial = pressure
             last = field[face]
             size = np.linalg.norm(old, axis=1)
             scale = np.minimum(size, bound)/np.where(size > 0, size, 1.)
-            returned = old*scale[:, None]
+            projected = old*scale[:, None]
+            if ramp and initial is not None:
+                turn(returned, projected, change, face, N, initial, bound)
+            initial = pressure
+            returned = projected
         return returned, last, initial
 
     rule = _interior(level)
@@ -141,12 +165,16 @@ def integrate(nodes_m, faces, signed_Pa, trial_Pa, mu, kt_Pa_m, level=0, *, dire
             radius = np.linalg.norm(stress, axis=1)
             applied = np.minimum(radius, cap)
             stress *= (applied/np.where(radius > 0, radius, 1.))[:, None]
-            force[face] += weight*(N.T @ stress)
             dissipation = cap*(radius-applied)
             # From zero traction both the trial and cap grow linearly,
             # so sliding work uses half the final cap.
             dissipation[fresh] *= .5
-            loss[face] += weight*(N.T @ dissipation)/kt_Pa_m
+            if ramp and initial is not None:
+                turn(returned, stress, change, face, N, initial, cap, dissipation if work else None)
+                applied = np.linalg.norm(stress, axis=1)
+            force[face] += weight*(N.T @ stress)
+            if work:
+                loss[face] += weight*(N.T @ dissipation)/kt_Pa_m
             elastic += weight*(applied @ applied)/(2*kt_Pa_m)
             active += patch
             sliding += weight*np.count_nonzero(radius > cap)
@@ -161,6 +189,8 @@ def integrate(nodes_m, faces, signed_Pa, trial_Pa, mu, kt_Pa_m, level=0, *, dire
                    sliding_interval_m2=[float(active-stick_hi), float(active-stick_lo)])
         if not 0 <= stick_lo <= stick_hi <= active:
             row["unresolved"] = "check roundoff in polygon areas"
+    if not work:
+        del row["loss_J"], row["nodal_loss_J"]
     if release:
         from .surface_contact import _release
         opening = np.zeros_like(p)

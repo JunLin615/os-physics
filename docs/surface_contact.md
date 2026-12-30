@@ -2792,3 +2792,30 @@ feedback and the synthetic offset limit remains exceeded.
 14.250 和 2.332 nJ。末态 z 剪力变化 −31.22 µN，更新规则贡献
 −31.83 µN，求积贡献 +0.61 µN。零级时规则贡献 −32.23 µN。
 这是冻结路径残差，重平衡可能改变结果。未返热，合成配对仍超限。
+
+#### Rebalance through a turn / 剪力转向重平衡
+
+Call `contact_front.integrate` with `entry=True, ramp=True` for
+continuous shear evolution on positive-to-positive pressure steps.
+The first sample still uses endpoint return. Set `work=False` during
+equilibrium iterations to omit loss fields and skip slip quadrature.
+Recompute at equilibrium with work enabled and use `release=True` on
+steps with history to record opening work separately. The benchmark
+`python -m benchmarks.shoe_strip_turn` applies these rules on the
+current front. Its thermal coupling is disabled.
+
+With four steps per leg the final z force changes by −30.13 and
+−27.82 µN at levels 0 and 1 compared with endpoint treatment of
+persistently closed points. At level 1 withdrawal and return dissipate
+14.250 and 2.332 nJ. Peak free residual is below 10⁻¹⁰ N. The frozen
+common refinement also changes quadrature, so its difference from
+these numbers cannot isolate rebalancing. Synthetic results remain
+sensitive to refinement and exceed the pairing limit.
+
+持续正压段启用 entry 与 ramp，首样本仍用端点返回。平衡迭代可设
+work=False 省略耗散字段和滑移求积，收敛后重新计功，有历史时启用
+release 另计开离耗散。此算例逐当前前沿平衡，未联算热反馈。每程四步
+相对持续正压段端点处理，末态 z 力在零、一级分别变化 −30.13 和
+−27.82 µN。一级撤离及返回耗散 14.250 和 2.332 nJ。峰值自由残差
+低于 10⁻¹⁰ N。冻结公共剖分另有求积变化，两者差异不能单独归因于
+重平衡。合成结果仍对加密敏感，配对超限。

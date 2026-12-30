@@ -18,12 +18,15 @@ def _on_disk(direction, cap):
     return force.tolist()
 
 
-def advance(initial_Pa, change_Pa, start_Pa, end_Pa, stiffness_Pa_m):
+def advance(initial_Pa, change_Pa, start_Pa, end_Pa, stiffness_Pa_m, *, work=True):
     """One fixed material pair, straight tangential stroke, two in-plane components.
 
     change_Pa is the trial increment before return. Both cap endpoints must
-    be positive. Initial shear must lie in the starting disk.
+    be positive. Initial shear must lie in the starting disk. Set work=False
+    in equilibrium iterations to return only the end stress and slip onset.
     """
+    if type(work) is not bool:
+        raise ValueError("work must be boolean")
     s, b = np.asarray(initial_Pa, float), np.asarray(change_Pa, float)
     if (s.shape != (2,) or b.shape != (2,) or not np.isfinite([s, b]).all()
             or not all(0 < a < math.inf for a in (start_Pa, end_Pa, stiffness_Pa_m))):
@@ -32,7 +35,10 @@ def advance(initial_Pa, change_Pa, start_Pa, end_Pa, stiffness_Pa_m):
         raise ValueError("initial shear exceeds cap")
     end = s+b
     if math.hypot(*end) <= end_Pa:
-        return dict(shear_Pa=end.tolist(), onset=None, slip_m=0., loss_J_m2=0.)
+        result = dict(shear_Pa=end.tolist(), onset=None)
+        if work:
+            result.update(slip_m=0., loss_J_m2=0.)
+        return result
     # Multiply both trial and cap by 1/(1-t). In w=t/(1-t)
     # the disk boundary becomes A*w²+2*B*w-C=0. Use the exit root.
     scale = max(start_Pa, end_Pa, math.hypot(*end))
@@ -52,6 +58,8 @@ def advance(initial_Pa, change_Pa, start_Pa, end_Pa, stiffness_Pa_m):
     length = math.hypot(*b)
     slope = end_Pa-start_Pa
     if length == 0.:
+        if not work:
+            return dict(shear_Pa=_on_disk(n, end_Pa), onset=onset)
         slip = left*(-slope)/stiffness_Pa_m
         return dict(shear_Pa=_on_disk(n, end_Pa), onset=onset, slip_m=slip,
                     loss_J_m2=slip*(radius+end_Pa)*.5)
@@ -70,6 +78,12 @@ def advance(initial_Pa, change_Pa, start_Pa, end_Pa, stiffness_Pa_m):
         log = math.log1p(ratio) if abs(ratio) < .5 else math.log(cap/radius)
         return offset+length*log/slope
 
+    final = angle(1.)
+    decay = math.exp(-abs(final))
+    direction = math.tanh(final)*axis+math.copysign(2*decay/(1+decay**2), across)*perp
+    if not work:
+        return dict(shear_Pa=_on_disk(direction, end_Pa), onset=onset)
+
     def rates(t):
         cap = radius*(1-t)+end_Pa*t
         flow = max(0., length*math.tanh(angle(t))-slope)
@@ -83,8 +97,5 @@ def advance(initial_Pa, change_Pa, start_Pa, end_Pa, stiffness_Pa_m):
     if not info.success:
         raise RuntimeError("unresolved slip integral")
     slip, loss = left*integral/stiffness_Pa_m
-    final = angle(1.)
-    decay = math.exp(-abs(final))
-    direction = math.tanh(final)*axis+math.copysign(2*decay/(1+decay**2), across)*perp
     return dict(shear_Pa=_on_disk(direction, end_Pa), onset=onset, slip_m=float(slip),
                 loss_J_m2=float(loss*max(radius, end_Pa)))

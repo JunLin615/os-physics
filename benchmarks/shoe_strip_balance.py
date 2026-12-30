@@ -23,7 +23,7 @@ def compare(divisions=1, level=1, fixed=False, tolerance_N=1e-10, iterations=80,
 def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, iterations=80,
            relaxation=.5, pair_limit_m=3.05e-6, mu=.2, *, durations_s=None,
            fraction=1., slope_W_KN=.01, tolerance_K=1e-14,
-           shape=None, axis_fractions=None, lifts_m=None, entry=False):
+           shape=None, axis_fractions=None, lifts_m=None, entry=False, ramp=False):
     """Extra y-shift of the platen at each endpoint, starting from zero anchors."""
     if not len(shifts_m) or not np.isfinite(shifts_m).all() or np.ndim(shifts_m) != 1:
         raise ValueError("supply one finite scalar shift per endpoint")
@@ -64,6 +64,8 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
     u = np.zeros_like(base)
     history, rows = [], []
     if durations_s is not None:
+        if ramp:
+            raise ValueError("ramp equilibrium currently excludes thermal coupling")
         if (np.shape(durations_s) != np.shape(shifts_m) or not np.isfinite(durations_s).all()
                 or np.min(durations_s) <= 0 or not 0 <= fraction <= 1
                 or not 0 <= slope_W_KN < math.inf or not 0 < tolerance_K < math.inf):
@@ -85,7 +87,7 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
             tangent = relative[:, 1:]
             trial = -patch["kt_Pa_m"]*tangent
             shear = integrate(yz, local, pressure, trial, mu, patch["kt_Pa_m"], level,
-                              history=history, entry=entry)
+                              history=history, entry=entry, ramp=ramp, work=not ramp)
             normal = operator(x[nodes], local, pressure, 1.) @ np.ones(len(nodes))
             forces = np.zeros_like(x)
             forces[nodes, 0] = -normal
@@ -114,6 +116,9 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
                 u[free] -= relaxation*solve(residual[free])
             if durations_s is not None:
                 rise += relaxation*(target-rise)
+        if ramp:
+            shear = integrate(yz, local, pressure, trial, mu, patch["kt_Pa_m"], level,
+                              history=history, entry=entry, ramp=True, release=bool(history))
         if durations_s is not None:
             field_records = [(ids, B, D, e, V) for (ids, B, D, _, V), e in zip(records, strains)]
         offset = float(np.linalg.norm(tangent, axis=1).max())
