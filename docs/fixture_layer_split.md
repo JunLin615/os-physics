@@ -2582,3 +2582,32 @@ changes 保留两个半径。二层点差在 β=18.44 与 18.46 ns 分别落在
 [−4.077, −0.963]。面读数扣除俯仰后仍为正。温场输入和位置固定。
 可用 --reverse 反射 z 剖分。演化接触下仍有点差反号，两档网格均不能
 确定连续体方向。
+
+### Changing horizontal restraint under evolving contact / 演化接触下改变水平支承
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.fixture_mass_tube --local --width-nm .1 --levels 32 --cut-depth 10 --equilibrium --adjoint 1e-8 --unpin --pad-ratio 1
+```
+
+Release the three horizontal datum constraints. Keep the earlier
+distributed shear springs referenced to the registered order-12
+position throughout the equilibrium correction and motion. Add their
+stiffness to H in both the forward and backward shift estimates. With
+free horizontal motion (ratio zero), the positive-definite equilibrium
+estimate is unavailable. Use the computed starting position instead.
+
+At 18 ns on the two-layer mesh, in 10⁻⁶ nrad, replacing the pins by
+ratio-one springs takes the raw point interval from [0.152, 0.198] to
+[−5.569, −5.523]. After pitch subtraction the latter is
+[−9.636, −6.524]. The finite area minus pitch stays positive at
+[60.077, 93.076]. This reversal concerns assumed restraint only. It
+does not identify the real mounting stiffness or bound mesh error.
+
+释放三个水平定位约束。沿用分布剪切弹簧，平衡修正及运动中均以原
+12 阶定位位形为弹簧零力基准。正反向静位移估计的 H 都加入水平弹簧
+刚度。若水平自由（比值零），正定静平衡估计不适用，可从计算位形起步。
+
+18 ns 二层网格，单位 10⁻⁶ nrad，点约束改比值一弹簧，原始点区间由
+[0.152, 0.198] 变至 [−5.569, −5.523]。后者扣俯仰后为
+[−9.636, −6.524]，面读数扣俯仰后仍为正 [60.077, 93.076]。
+反号只针对假定支承，未识别真实安装刚度，也不界定网格误差。

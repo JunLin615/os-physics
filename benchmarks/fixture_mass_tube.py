@@ -111,7 +111,11 @@ def signed_intervals(changes):
 
 
 def check(width_nm=.15, depth=6, tolerance=1.e-8, beta=1.8e-8, levels=48, local=False,
-          cut_depth=None, equilibrium=False, adjoint=None, layers=2, reverse=False):
+          cut_depth=None, equilibrium=False, adjoint=None, layers=2, reverse=False,
+          unpin=False, pad_ratio=0.):
+    if (not 0 <= pad_ratio < np.inf or (pad_ratio and not unpin)
+            or (equilibrium and unpin and not pad_ratio)):
+        raise ValueError("horizontal pads require released pins, released equilibrium needs positive pads")
     if type(layers) is not int or layers < 1 or type(reverse) is not bool:
         raise ValueError("positive layer count and boolean reversal required")
     if adjoint is not None and (not local or not 1.e-13 <= adjoint < 1.):
@@ -136,7 +140,8 @@ def check(width_nm=.15, depth=6, tolerance=1.e-8, beta=1.8e-8, levels=48, local=
         probes.update(area=aperture(body)[free], pitch=pitch(body, volume)[free])
 
     try:
-        _, probes["point"], _ = model(run, operators=op, geometry=register)
+        _, probes["point"], _ = model(run, operators=op, geometry=register,
+                                      unpin=unpin, pad_ratio=pad_ratio)
     except ArithmeticError as exc:
         return dict(unresolved=str(exc), stage="initial")
     m, k, bulk = (op[name] for name in ("mass", "stiffness", "bulk"))
@@ -205,7 +210,8 @@ def check(width_nm=.15, depth=6, tolerance=1.e-8, beta=1.8e-8, levels=48, local=
     out = dict(beta_s=beta, tolerance=tolerance, depth=depth, gate_s=gate,
                trace_gain_per_sqrtkg=np.max(gain), switchable_m2=total, local=local,
                assumed_m=width, comparison=test)
-    out.update(levels=levels, mechanical=run["mechanical"], reverse_z=reverse)
+    out.update(levels=levels, mechanical=run["mechanical"], reverse_z=reverse,
+               unpin=unpin, pad_ratio=pad_ratio)
     if cut is not None:
         out["initial_cut"] = cut
     if "unresolved" in test:
@@ -238,4 +244,6 @@ if __name__ == "__main__":
     p.add_argument("--adjoint", type=float)
     p.add_argument("--layers", type=int, default=2)
     p.add_argument("--reverse", action="store_true")
+    p.add_argument("--unpin", action="store_true")
+    p.add_argument("--pad-ratio", type=float, default=0.)
     print(json.dumps(check(**vars(p.parse_args())), allow_nan=False))
