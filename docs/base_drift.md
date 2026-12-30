@@ -8172,3 +8172,49 @@ D 为理想质量矩阵对角线的一半。各单元质量给 M ≥ D。kᵢ、
 有理运算和向上开方。四例上界依次为 0.000124、0.000163、0.000383、
 0.004488 nm。28 格存储质量与转置最大差约 4.34×10⁻¹⁹ kg，推导允许
 非对称扰动。理想系统收缩性本身不能证明浮点递推的误差界。
+
+### Check the computed time polynomial / 复核实际时间多项式
+
+```sh
+python -Werror -m benchmarks.base_probe_wave_defect --order 8
+python -Werror -m benchmarks.base_probe_wave_defect --order 20
+```
+
+This is a separate check directly against the ideal rational P1
+equations above. It bypasses assumptions about symmetry or accuracy
+of the stored matrices, sparse solves and Taylor coefficients.
+Keep the binary knots, acceleration samples, time constants and initial
+indications. Split each interval into the actual number of equal steps
+using rational arithmetic. On each step take the recorded coefficients
+rounded to multiples of 2⁻⁸⁰ as an arbitrary trial U,V,Y on [0,1].
+Compute these residual polynomials for duration h, base acceleration a
+and load map B from full consistent mass and rigid translation,
+
+    U′−hV,   MV′+h(dMV+KU+Ba),   Y′−h(U_tip−Y)/τ.
+
+Sum coefficient norms divided by degree plus one, adding jumps at step
+boundaries and initial errors. Bound the first mechanical residual
+in K norm and the second in inverse mass norm by the ideal row and
+diagonal bounds above. Mechanical jumps use K and M norms. By energy
+contraction the sum bounds the whole mechanical state error. Apply
+the tip displacement bound, unit-gain lag and the integrated sensor
+defect with its jumps. Finally compare the exact trial averages to
+the returned gate means. The sparse integer products split signed
+values at 34 bits and check row sums before int64 multiplication.
+
+For 26×2×2 at the six original windows, the vector bounds are
+0.004132 and 9.96×10⁻⁸ nm respectively. They cover the tip nodes.
+They exclude aperture registration, reference solution, shifted
+clock interpolation and continuum errors. The earlier assembly-only
+allowance is unnecessary for this direct residual comparison.
+
+独立对照理想有理 P1 方程，不要求存储矩阵对称或求解器精确。固定
+二进制时刻、加速度、时间常数和初始示值。按实际步数有理等分，记录
+每步归一时间多项式，系数取 2⁻⁸⁰ 的整数倍作为任意试解。按上式计算
+残差，B 为完整一致质量乘刚性平移。各项系数范数除以次数加一后相加，
+计入初始误差与步间跳跃。前两项用刚度及逆质量范数，跳跃用刚度和
+质量范数。由理想系统能量收缩性得状态误差界，再用端点位移界、单位
+增益滞后、传感器残差和跳跃。最后比较有理窗均值与程序返回值。整数
+稀疏乘法按 34 位拆分，乘前查行和防溢出。26×2×2 原六窗节点矢量误差
+界分别为 0.004132 和 9.96×10⁻⁸ nm。无需再加组装项，不含测区定位、
+独立参照、时钟插值及连续体误差。
