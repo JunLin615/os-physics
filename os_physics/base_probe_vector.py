@@ -114,12 +114,19 @@ def group_results(groups, data, specs):
             radius = float(_array(group["centroid_radius_m"], (), "centroid_radius_m"))
             if radius <= 0:
                 raise ValueError("positive centroid radius required")
-        results[name] = _fit([data[p] for p in labels], first, radius)
+        absolute = ["observed_ends_m" in specs[p] for p in labels]
+        if any(absolute) and not all(absolute):
+            raise ValueError("all group members must use the same observation type")
+        ends = (np.stack([specs[p]["observed_ends_m"] for p in labels], axis=-1).astype(float)
+                if all(absolute) else None)
+        results[name] = _fit([data[p] for p in labels], first, radius, ends)
+        if ends is not None:
+            results[name]["observed_ends_m"] = ends.tolist()
         results[name]["probes"] = labels
     return results
 
 
-def _fit(rows, spec, radius):
+def _fit(rows, spec, radius, endpoints):
     paths, samples, curvature, extra = zip(*rows, strict=True)
     controls = paths[0]["density_controls"]
     fits = [path["bounded_density_fit"] for path in paths]
@@ -141,6 +148,10 @@ def _fit(rows, spec, radius):
     centers = (means @ vertices).reshape(-1, 3)
     masses = [a/n**2 for a in areas for _ in means]
     observed = np.stack([f["observed_change_m"] for f in fits], axis=1)
+    if endpoints is not None:
+        # Even equal contrast weights can have different absolute values.
+        indices = np.arange(indices.size).reshape(indices.shape)
+        observed = endpoints.reshape(-1, len(rows))
     shifts = np.asarray(spec["delay_knots_s"], float)
 
     def average(values):
@@ -153,11 +164,16 @@ def _fit(rows, spec, radius):
                  for row in samples]
         if any(pair is None for row in pairs for pair in row):
             return dict(status="inconsistent tail bounds")
-        low, high = (np.asarray(pairs).transpose(2, 3, 1, 4, 0)-observed)*1.e9
+        bounds = np.asarray(pairs).transpose(2, 3, 1, 4, 0)
+        if endpoints is not None:
+            bounds = bounds.reshape(2, len(shifts), indices.size, *observed.shape)
+        low, high = (bounds-observed)*1.e9
         bending = np.asarray(curvature)
         if complete:
             bending = bending+extra
         bending = bending.transpose(1, 2, 0)*1.e9
+        if endpoints is not None:
+            bending = bending.reshape(indices.size, *observed.shape)
         if not np.isfinite((low, high)).all() or not np.isfinite(bending).all():
             raise ArithmeticError("nonfinite vector residual or curvature")
         trials = []
@@ -173,6 +189,9 @@ def _fit(rows, spec, radius):
         floors = []
         for i, step in enumerate(np.diff(shifts)):
             floor = max(f[key]["interval_lower_m"][i] for f in fits)*1.e9
+            if endpoints is not None:
+                # A change is the difference of two residuals.
+                floor *= .5
             for *_, dual, tilt in trials[i:i+2]:
                 ends = np.where(dual < 0, high[i:i+2], low[i:i+2])
                 scalar = np.einsum("dvgi,gi->dv", ends, dual)

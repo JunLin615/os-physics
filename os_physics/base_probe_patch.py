@@ -141,7 +141,7 @@ def _slide(projected, faces, square, slide_uv):
 
 
 def patch_probe(patch_m, tolerance_m, nodes_m, faces, *, response_uv=None, slide_uv=None, sweep_uv=None,
-                free_density=False):
+                free_density=False, endpoints=False):
     """The origin and its two adjacent corners define a parallelogram."""
     profile = _profile(response_uv) if response_uv is not None else None
     patch = _array(patch_m, (3, 3), "patch_m")
@@ -167,7 +167,7 @@ def patch_probe(patch_m, tolerance_m, nodes_m, faces, *, response_uv=None, slide
     if sweep_uv is not None:
         from .base_probe_sweep import sweep
         path = sweep(projected, faces, square, profile, sweep_uv,
-                     profile is not None and "lower" in response_uv, free_density)
+                     profile is not None and "lower" in response_uv, free_density, endpoints)
     weights = defaultdict(Fraction)
     basis = defaultdict(lambda: defaultdict(Fraction))
     covered = Fraction()
