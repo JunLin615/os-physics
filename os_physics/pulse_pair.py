@@ -55,13 +55,19 @@ def asymmetric_pair(capacity_J_K, bath_W_K, link_W_K, duration_s, offsets_s,
         if not 0 <= start < stop:
             raise ValueError("exposure_s needs 0 <= start < stop")
         if not gamma:
-            mean = _outward(_mul(base, _gate(k, start, stop)))
+            factor = _gate(k, start, stop)
+            mean = _outward(_mul(base, factor))
+            change = _outward(_mul(base, [x-1 for x in factor]))
         else:
             # Nonnegative states and non-increasing total stored heat.
             total = sum(x+y for _, _, _, x, y in pulses)
             energy = _outward((-total/d, total/c))
             mean = _modal_bounds(c, d, p, q, h, t, pulses, shared, energy, (start, stop))
+            independent = _outward((Q(mean[0])-Q(combined[1]), Q(mean[1])-Q(combined[0])))
+            change = _modal_bounds(c, d, p, q, h, t, pulses, shared, independent,
+                                   (start, stop), subtract_end=True)
         result["exposure_difference_K"] = mean
+        result["exposure_minus_end_K"] = change
     return result
 
 
@@ -81,7 +87,8 @@ def _kernel(k, loss, age):
     return max(y[0], (x[0]-y[1])/(b-a)), min(x[1], (x[1]-y[0])/(b-a))
 
 
-def _modal_bounds(c, d, p, q, h, t, pulses, shared, independent, exposure=None):
+def _modal_bounds(c, d, p, q, h, t, pulses, shared, independent, exposure=None,
+                  *, subtract_end=False):
     """Use pointwise exponential envelopes to preserve a common waveform."""
     from math import isqrt
     from ._shared_pulse import _bounds, _mul, _point, _put
@@ -116,8 +123,10 @@ def _modal_bounds(c, d, p, q, h, t, pulses, shared, independent, exposure=None):
                       _decay(rate*(t-stop))[1])
             if exposure is not None:
                 # The mean decay decreases with rate for all s >= 0.
-                weight = _mul(weight, (_gate(upper, *exposure)[0],
-                                       _gate(rate, *exposure)[1]))
+                # Subtract before integrating over uncertain pulse times.
+                shift = int(subtract_end)
+                weight = _mul(weight, (_gate(upper, *exposure)[0]-shift,
+                                       _gate(rate, *exposure)[1]-shift))
             _put(field, rate, _mul(amplitude, weight))
 
     limits = list(independent)
