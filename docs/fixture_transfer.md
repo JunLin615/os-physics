@@ -2546,3 +2546,19 @@ quadrature errors, changes of contact state or the continuous solution.
 空间阶次 4、前沿深度 4 时，+100 nJ 算例末步集中与一致热容的测点最大
 绝对反馈为 0.443、2.697 pK，倾角增量分别为 +0.0000437、−0.0001977 nrad。
 仅合成单方向有限扰动，未包围求积误差、接触状态变化或连续体解。
+
+Keep the same 3 µs pulse when refining time. `first_pulse_J` stores the
+integrated energy vector, spread evenly over the initial `pulse_steps`
+steps. Withdraw the same energy at node 20 (x = 18 mm) as is added at
+node 21 (x = 20 mm), both at y = 4 mm and z = 0. This imposed redistribution
+has zero net source at every step. It still changes temperature and tilt.
+
+加密时固定 3 µs 脉宽，将 `first_pulse_J` 记录的总能量向量均摊到最初
+`pulse_steps` 步。节点 20（x = 18 mm）与 21（x = 20 mm）都在 y = 4 mm、
+z = 0。从前者取出后者所加的热量，各步净扰动为零，温度与倾角仍会变化。
+
+```sh
+for n in 1 2 4; do
+  OPENBLAS_NUM_THREADS=1 python -m benchmarks.fixture_perturbation --substeps "$n" --return-node 20 --energy 1e-7 --depth 2
+done
+```

@@ -8,12 +8,12 @@ from scipy.sparse.linalg import splu
 from .fixture_live import study, transient
 
 
-def compare(run, pulse_J, steps, duration_s, **settings):
-    """Repeat with a signed first-step energy, keeping the original contact path as control."""
+def compare(run, pulse_J, steps, duration_s, *, pulse_steps=1, **settings):
+    """Repeat with a signed initial rectangular pulse, keeping the original contact path as control."""
     baseline, perturbed = [], []
     a = transient(run, steps, duration_s, thermal_trace=baseline, **settings)
     b = transient(run, steps, duration_s, thermal_trace=perturbed,
-                  first_pulse_J=pulse_J, **settings)
+                  first_pulse_J=pulse_J, pulse_steps=pulse_steps, **settings)
     if "unresolved" in a or "unresolved" in b:
         return dict(unresolved="incomplete coupled paths", baseline=a, perturbed=b)
     dt = duration_s/steps
@@ -27,7 +27,7 @@ def compare(run, pulse_J, steps, duration_s, **settings):
         ids = x["free"]
         solve = splu((x["system"]+x["robin"])[ids][:, ids].tocsc()).solve
         history = x["rate"]-x["old"]
-        source = np.asarray(pulse_J)/dt if i == 1 else 0.
+        source = np.asarray(pulse_J)/(dt*pulse_steps) if i <= pulse_steps else 0.
         frozen[ids] = solve((history @ frozen+source)[ids])
         feedback[ids] = solve((history @ feedback+returned)[ids])
         observed = x["observe"]
@@ -41,7 +41,8 @@ def compare(run, pulse_J, steps, duration_s, **settings):
                          pressure_feedback_K=(observed @ feedback).tolist(),
                          closure_K=float(np.max(abs(computed_change-frozen-feedback))),
                          residual_W=[left["residual_W"], right["residual_W"]]))
-    return dict(first_pulse_J=np.asarray(pulse_J).tolist(), duration_s=duration_s, history=rows)
+    return dict(first_pulse_J=np.asarray(pulse_J).tolist(), duration_s=duration_s,
+                pulse_steps=pulse_steps, history=rows)
 
 
 if __name__ == "__main__":
@@ -49,6 +50,8 @@ if __name__ == "__main__":
     p.add_argument("--node", type=int, default=21)
     p.add_argument("--energy", nargs="+", type=float, default=[-1.e-7, 1.e-7])
     p.add_argument("--depth", type=int, default=4)
+    p.add_argument("--return-node", type=int, help="withdraw equal energy here")
+    p.add_argument("--substeps", type=int, default=1, help="steps per 3 microseconds")
     args = p.parse_args()
     run = study("P1", trilinear=True, include_temperature=True, heater_W=1.e-5,
                 initial_delta_K=np.full(66, .1), cut_order=12)
@@ -57,10 +60,16 @@ if __name__ == "__main__":
     else:
         if not 0 <= args.node < len(run["thermal_delta_K"]):
             p.error("node outside grid")
+        if args.return_node is not None and (args.return_node == args.node or
+                                             not 0 <= args.return_node < len(run["thermal_delta_K"])):
+            p.error("choose a distinct return node on the grid")
         for mass in ("lumped", "consistent"):
             for energy in args.energy:
                 pulse = np.zeros_like(run["thermal_delta_K"])
                 pulse[args.node] = energy
-                result = compare(run, pulse, 2, 6.e-6, mass=mass, density=2700.,
+                if args.return_node is not None:
+                    pulse[args.return_node] = -energy
+                result = compare(run, pulse, 2*args.substeps, 6.e-6, pulse_steps=args.substeps,
+                                 mass=mass, density=2700.,
                                  heat_space_order=4, front_depth=args.depth)
                 print(json.dumps(dict(result, mass=mass, depth=args.depth), allow_nan=False))
