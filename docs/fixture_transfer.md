@@ -2762,3 +2762,38 @@ energy nor two levels imply convergence. The 20 nrad question stays open.
 −0.0000385 和 +0.0000777 nrad，厚度层数加倍时为 +0.0001350 和
 −0.0003233 nrad。均为合成响应差，净零能量和两档加密不足以判断收敛，
 20 nrad 仍未决。
+
+### Exposure of a signed interaction / 有符号交互项的曝光
+
+```sh
+for axis in mechanical_layers thermal_plane; do
+  OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m benchmarks.fixture_pulse_exposure "$axis"
+done
+```
+
+Use the same registered pulse. Subtract the baseline angle and velocity
+at every time node on each grid. Split the requested exposure at the
+union of all time knots. On each common segment combine the four
+quadratic Newmark interpolants with signs +both −time −space +base.
+Integrate that polynomial and inspect its two limits and any interior
+stationary point. Keep each component's endpoint mismatch and compare
+against the signed sum of separately integrated means. Repeat
+`--window START END` in seconds for other gates.
+
+With in-plane thermal refinement, the 3–6 µs mean interaction is
+−0.00000487 nrad despite a positive final value of +0.00007767 nrad.
+The minimum −0.00004305 nrad occurs inside the window. For doubled
+mechanical layers the same mean is +0.00001375 nrad. These extrema refer
+to the interpolated synthetic changes only. The underlying time
+integration and spatial errors remain unresolved.
+
+沿用上述固定面域脉冲。各网格按时刻扣除无扰路径的倾角和角速度。
+在四组时间节点的并集上分段，按 +双加密 −时间加密 −空间加密 +原网格
+组合 Newmark 二次插值，逐段积分，并检查两端极限及内部驻点。
+保留各分量端点不连续量，与各自积分再相减的均值核对。可重复指定
+`--window START END`，单位秒。
+
+面内热网格加密时，3–6 µs 平均交互量 −0.00000487 nrad，末值却为
++0.00007767 nrad，最小值 −0.00004305 nrad 在窗口内部。力学厚度层数
+加倍时同窗平均为 +0.00001375 nrad。极值限于合成变化量的插值路径，
+时间推进与空间误差仍未决。
