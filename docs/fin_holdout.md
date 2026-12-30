@@ -1985,3 +1985,35 @@ true bandwidth or hardware identity.
 0.5 微开。零漂移候选用闭区间可行，向内收缩后分别在第 2527 和
 1410 行失败。仅限给定时序和修正格点，未排除其他时序。自由更新的
 原码不受热方程限制，不能据此推断实际转换过程。
+
+### Fixed clock with uncertain reads / 固定刷新与读取错位
+
+`os-physics examples/refresh_clock.json` checks a specified period. All
+groups see the same refresh instants φ+kP, including a refresh exactly
+at the read. Each group chooses one time per strictly separated closed
+window for all its channels. Different groups choose independently.
+Every refreshed channel may take any real value, held until the next
+refresh, with independent absolute reading errors ≤ error_K. No code
+grid, thermal law, drift or lost updates. Use one group per synchronous
+scan, or distinct groups for separately read thermometers. Supply the
+clock origin and assumptions in source.
+
+Within each group, keep the earliest possible start s of a constant
+suffix by requiring each channel range ≤ twice the error. The earliest
+slot at row j is floor((x_j−φ)/P), with x_j the largest of the window
+start, previous x and x at s−1 plus P (omit absent terms). This enforces
+order and a refresh after every incompatible prefix. Taking earlier
+slots cannot hurt later rows. For window end b, exclude phases in
+(b,x_j] modulo P if x_j>b. Intersect the remaining arcs over all
+groups. Exact fractions use decimal inputs, 0 represented by P. The
+example allows (40,190] ms. To replay a witness take the later of
+the window start and φ+slot·P. Slot indices can be negative.
+
+安装示例检验指定周期。所有组共用刷新相位，恰逢刷新时读取新值。
+组内各路在每个闭时间窗同时读取，窗间严格分离，组间独立选时。
+假定更新后任意实值保持不变，各读数误差独立且绝对值不超过 error_K。
+各路极差不超过两倍误差的最长后缀给出最早可共用的行，之前一行到
+当前行至少刷新一次。依次选最早槽位，剔除超过窗末的相位。返回
+左开右闭的精确秒数区间，零相位用周期表示。示例允许 (40,190] 毫秒。
+按窗口开始与相位加槽号乘周期的较晚者回放。未计格点、热模型、漂移
+及漏刷新。请在 source 写明时间原点和假设。
