@@ -4038,3 +4038,24 @@ best_upper_m 的分量 1 (z)，均为有理数字符串。11–33 ms 区间从�
 在给定合成连续体、激励、夹持、传感器与计时假设下，末窗 z 读数为正。
 其余五个分量窗口仍含零。区间宽度不足以支持 10 nm 精度，保留
 12.931 nm 离散失败。此处复用旧记录。
+
+### Cross-check the static projection / 静力投影复核
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.base_probe_fan_check --order 4
+```
+
+The check shares the generator definitions, fan weights and initial
+overlap work. Verify symmetry, zero divergence, all free tractions and
+the required moment degrees on all 384 generators with rational
+coefficients. Separately integrate their products with each ray by
+8×8×8 Gauss quadrature on the reference prism. Use one dense normalized
+Gram matrix and least squares with relative cutoff 1e−12. The numerical
+rank is 276. Both estimates differ from the rational projection by less
+than 2e−17 m/N here. Only the rational work supplies the bound.
+
+共用应力势生成式、扇形权重和初始交叠余功。对 384 个生成元分别以有理数
+核查对称、散度为零、全部自由面牵引为零和所需矩次数。另在参考棱柱上
+用 8×8×8 高斯点作交叉积分，以单一归一化稠密 Gram 矩阵做最小二乘，
+相对截断 1e−12，数值秩为 276。两项柔度估计与有理投影的差均小于
+2e−17 m/N。仅有理余功用于确定上界。
