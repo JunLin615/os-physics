@@ -2693,3 +2693,28 @@ solver's arithmetic, certify a device or cover clock uncertainty.
 试值分数区间两侧加能量允许量。三阶、每毫秒四步仍约为 135.20 和
 665.06 µm，无法确定符号或作 10 nm 判断。仅适用于指定几何、阻尼、
 脉冲和准确名义窗，未验证其他求解器的算术，未认证设备或覆盖时钟误差。
+
+### Equilibrated stress correction / 平衡应力修正
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.base_probe_exact_residual --p 3 --steps 4 --airy 2
+```
+
+In each coordinate plane i,j add symmetric stresses with components
+(ii,jj,ij)=(φ,jj, φ,ii, −φ,ij), where commas denote partial derivatives.
+These fields are divergence free. Multiply each tensor Legendre potential
+by a double zero at every free face normal to i or j. This enforces zero
+traction there. Faces normal to the remaining axis see no components.
+Allow reactions on the clamp. Project out this stress space separately
+for every local time coefficient using a rational LDLᵀ factorization in
+the complementary inner product. Order two uses 24 potentials (degrees
+zero and one in each coordinate before the face factors). The nominal
+trial exposures stay fixed while their allowances decrease to about
+113.22 and 581.18 µm. Even the signs remain unresolved.
+
+各坐标平面 i,j 加对称应力，两个正应力分别为势函数对 j 和 i 的二阶导，
+剪应力为混合二阶导的负值，散度恒为零。各张量勒让德势函数在 i、j
+法向的自由面上乘二重零因子，保证牵引为零。剩余轴法向的面上无牵引
+分量，夹面允许反力。在余功内积下用有理 LDLᵀ 分解，逐个局部时间系数
+消去此应力子空间。二阶用 24 个势函数，乘面因子前各方向次数为零和一。
+名义试曝光值不变，允许量减至约 113.22、581.18 µm，仍未确定符号。

@@ -6,14 +6,11 @@ from itertools import product
 import json
 from math import ceil, floor, prod
 
+from .base_probe_airy import gradient, reduction, shifted
 from .base_probe_continuum_clock import pulse, sqrt_up
 from .base_probe_continuum_residual import trial
 from .base_probe_tiles import solve
 from .base_probe_ritz_integrals import patch_rational
-
-
-def shifted(key, axis, degree):
-    return key[:axis]+(degree,)+key[axis+1:]
 
 
 def primitive(coefficients, axis, end):
@@ -30,13 +27,7 @@ def primitive(coefficients, axis, end):
     return result
 
 
-def gradient(coefficients, axis):
-    for key, value in coefficients.items():
-        for degree in range(key[axis]-1, -1, -2):
-            yield shifted(key, axis, degree), value*(10 if axis == 0 else 20)*(2*degree+1)
-
-
-def work(body, elastic, h):
+def work(body, elastic, h, reduction=None):
     """Four-dimensional Legendre expansion with time as the last axis."""
     stress = [[defaultdict(int) for _ in range(3)] for _ in range(3)]
     axial = body[0].copy()
@@ -70,8 +61,12 @@ def work(body, elastic, h):
             square[key] += value*value
             if i == j:
                 trace[key] += value
-    return h*sum((5*v-trace[k]**2)/Q(prod(2*d+1 for d in k))
-                 for k, v in square.items())/(500*5*960000)
+    value = sum((5*v-trace[k]**2)/Q(prod(2*d+1 for d in k)) for k, v in square.items())
+    if reduction is not None:
+        value -= reduction(stress)
+    if value < 0:
+        raise ArithmeticError("negative complementary work")
+    return h*value/(500*5*960000)
 
 
 def build(p, h, step, displacement, left, right):
@@ -121,10 +116,13 @@ def lag(h, bounds, u, v, acceleration):
     return updated, tuple(integral-tau*(b-a) for a, b in zip(bounds, reversed(updated)))
 
 
-def study(p=2, steps=1, tiles=2, count=4, scale=10**14):
+def study(p=2, steps=1, tiles=2, count=4, scale=10**14, *, airy=0):
     if type(scale) is not int or scale < 1:
         raise ValueError("positive velocity scale required")
     _, _, _, _, velocity = trial(p, steps)
+    if type(airy) is not int or airy < 0:
+        raise ValueError("nonnegative Airy order required")
+    subtract = reduction(airy) if airy else None
     upper = Q(solve(tiles, count)["upper_m_N"])
     h = Q(1, 1000*steps)
     u = [Q(0)]*len(velocity)
@@ -143,7 +141,7 @@ def study(p=2, steps=1, tiles=2, count=4, scale=10**14):
         state, interval = lag(h, state, project(u), v, (project(right)-v)/h)
         if i >= 2*steps:
             area = tuple(a+b for a, b in zip(area, interval))
-        accumulated += work(*build(p, h, i, u, left, right), h)
+        accumulated += work(*build(p, h, i, u, left, right), h, subtract)
         left = right
         if i+1 in (9*steps, 30*steps):
             bound = sqrt_up(upper*accumulated*5000)
@@ -154,7 +152,7 @@ def study(p=2, steps=1, tiles=2, count=4, scale=10**14):
                              approximate_trial_m=float(exposure[0]), end_s=str((i+1)*h), work_J_s=str(accumulated),
                              bound_m=str(bound), approximate_m=float(bound)))
             area = (Q(0), Q(0))
-    return dict(p=p, steps=steps, tiles=tiles, count=count, scale=scale,
+    return dict(p=p, steps=steps, airy=airy, tiles=tiles, count=count, scale=scale,
                 compliance_m_N=str(upper), rows=rows)
 
 
@@ -162,4 +160,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for key, default in (("p", 2), ("steps", 1), ("tiles", 2), ("count", 4), ("scale", 10**14)):
         parser.add_argument("--"+key, type=int, default=default)
+    parser.add_argument("--airy", type=int, default=0)
     print(json.dumps(study(**vars(parser.parse_args())), allow_nan=False))

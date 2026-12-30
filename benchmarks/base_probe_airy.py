@@ -1,0 +1,82 @@
+"""Reduce dynamic residual work with divergence-free polynomial Airy stresses."""
+from collections import defaultdict
+from fractions import Fraction as Q
+from itertools import product
+from math import prod
+
+
+def shifted(key, axis, degree):
+    return key[:axis]+(degree,)+key[axis+1:]
+
+
+def gradient(coefficients, axis):
+    for key, value in coefficients.items():
+        for degree in range(key[axis]-1, -1, -2):
+            yield shifted(key, axis, degree), value*(10 if axis == 0 else 20)*(2*degree+1)
+
+
+def factor(field, axis, side):
+    """Multiply a Legendre series by coordinate minus side."""
+    result = defaultdict(int)
+    for key, value in field.items():
+        n = key[axis]
+        result[key] -= side*value
+        result[shifted(key, axis, n+1)] += Q(n+1, 2*n+1)*value
+        if n:
+            result[shifted(key, axis, n-1)] += Q(n, 2*n+1)*value
+    return {k: v for k, v in result.items() if v}
+
+
+def airy(i, j, index):
+    phi = {index: Q(1)}
+    for axis in (i, j):
+        for side in ((1,) if axis == 0 else (-1, 1)):
+            phi = factor(factor(phi, axis, side), axis, side)
+    field = defaultdict(int)
+    for a, b in product((i, j), repeat=2):
+        for key, value in gradient(phi, i+j-a):
+            for k, v in gradient({key: value}, i+j-b):
+                field[a, b, k] += v if a == b else -v
+    return {k: v for k, v in field.items() if v}
+
+
+def dual(field):
+    result = defaultdict(int)
+    for (i, j, k), value in field.items():
+        c = value/prod(2*n+1 for n in k)
+        result[i, j, k] += 5*c
+        if i == j:
+            for a in range(3):
+                result[a, a, k] -= c
+    return {k: v for k, v in result.items() if v}
+
+
+def reduction(order):
+    if type(order) is not int or order < 1:
+        raise ValueError("positive trial order required")
+    vectors = [airy(i, j, index) for i, j in ((0, 1), (0, 2), (1, 2))
+               for index in product(range(order), repeat=3)]
+    functionals = list(map(dual, vectors))
+    # Rational LDL^T. Reuse the same spatial factor for each local time mode.
+    gram = []
+    for i, form in enumerate(functionals):
+        row = []
+        for j in range(i+1):
+            value = sum((v*vectors[j].get(k, 0) for k, v in form.items()), Q(0))
+            other = row if i == j else gram[j]
+            value -= sum(row[k]*gram[k][k]*other[k] for k in range(j))
+            row.append(value if i == j else value/gram[j][j])
+        if row[-1] <= 0:
+            raise ArithmeticError("dependent Airy stresses")
+        gram.append(row)
+
+    def subtract(stress):
+        energy = Q(0)
+        for t in range(3):
+            rhs = []
+            for form, row in zip(functionals, gram, strict=True):
+                load = sum(v*stress[i][j].get(k+(t,), 0) for (i, j, k), v in form.items())
+                rhs.append(load-sum(a*b for a, b in zip(row[:-1], rhs, strict=True)))
+                energy += rhs[-1]**2/row[-1]/(2*t+1)
+        return energy
+    return subtract
