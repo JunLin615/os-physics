@@ -1,0 +1,103 @@
+"""Check spatial-effect signs at one exposure shared by three time resolutions."""
+import argparse
+from fractions import Fraction as F
+from functools import lru_cache
+from itertools import product
+import json
+
+from os_physics.panel_partition import _range
+from .fixture_gate import _primitive
+from .fixture_gate_width import _ratios, _split, _triangles
+
+
+def patterns(pairs, first_s, last_s, short_s, long_s, *, budget=128):
+    first, last, short, long = map(F, (first_s, last_s, short_s, long_s))
+    if not (len(pairs) == 3 and first < last and 0 < short < long and type(budget) is int and budget >= 0):
+        raise ValueError("need three spatial pairs, increasing gate ranges and nonnegative budget")
+    cuts = set()
+
+    def integrate(rows):
+        knots, area = _primitive(rows)
+        if first < knots[0] or last+long > knots[-1]:
+            raise ValueError("incomplete gate coverage")
+        cuts.update(knots)
+        return area
+
+    def difference(coarse, fine):
+        a, b = integrate(coarse), integrate(fine)
+        return lru_cache(None)(lambda t: b(t)-a(t))
+
+    terms = [difference(*pair) for pair in pairs]
+    starts = sorted({first, last} | {t for t in cuts if first < t < last})
+    ends = sorted({first+short, last+long} | {t for t in cuts if first+short < t < last+long})
+
+    @lru_cache(None)
+    def controls(tri):
+        return [_ratios(tri, p) for p in terms]
+
+    initial = list(_triangles(starts, ends, short, long))
+    results = []
+    for signs in product((-1, 1), repeat=3):
+        # Maximize the smallest signed mean. Any positive sample
+        # witnesses this pattern. A nonpositive upper bound rules it out.
+        def score(values):
+            return min(s*v for s, v in zip(signs, values, strict=True))
+
+        def upper(tri):
+            return min(max(s*v for v in row) for s, row in zip(signs, controls(tri), strict=True))
+
+        cells = {tri: upper(tri) for tri in initial}
+        checked = initial
+        best = None
+        for n in range(budget+1):
+            for tri in checked:
+                for pt, values in zip(tri, zip(*controls(tri))):
+                    hit = score(values)
+                    if best is None or hit > best:
+                        best, gate, witness = hit, pt, values
+            parent = max(cells, key=cells.get)
+            bound = cells[parent]
+            if best > 0 or bound <= 0 or n == budget:
+                break
+            del cells[parent]
+            checked = _split(parent)
+            cells.update((tri, upper(tri)) for tri in checked)
+        row = dict(signs=signs, splits=n, best_margin_nrad=_range([best, bound]))
+        if best > 0:
+            row.update(status="witnessed", endpoints_s=list(map(str, gate)),
+                       changes_nrad=[_range([v]) for v in witness])
+        elif bound <= 0:
+            row.update(status="excluded")
+        else:
+            row.update(status="unresolved")
+        results.append(row)
+    return dict(trigger_s=[first_s, last_s], width_s=[short_s, long_s], budget=budget, patterns=results)
+
+
+def study(a, b, *args, **kwargs):
+    if any("unresolved" in r for r in (a, b)):
+        return dict(unresolved=[r.get("unresolved") for r in (a, b)])
+    fields = ("axis", "mass", "counts", "depth", "transfer_J", "stations_m", "alpha_per_s", "beta_s")
+    if b["substeps"] != 2*a["substeps"] or any(a.get(k) != b.get(k) for k in fields):
+        raise ValueError("need adjacent time refinements with the same physical settings")
+    for x, y in (("time", "base"), ("both", "space")):
+        if any(a[k][x] != b[k][y] for k in ("angle_traces", "rows")):
+            raise ValueError("inconsistent overlap at the shared time resolution")
+    pairs = [(r["angle_traces"][x], r["angle_traces"][y]) for r, x, y in
+             ((a, "base", "space"), (a, "time", "both"), (b, "time", "both"))]
+    return dict(patterns(pairs, *args, **kwargs), axis=a["axis"],
+                total_steps=[a["substeps"]*k for k in (2, 4, 8)])
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("files", nargs=2)
+    for k in ("first_s", "last_s", "short_s", "long_s"):
+        p.add_argument(k, type=float)
+    p.add_argument("--budget", type=int, default=128)
+    settings = vars(p.parse_args())
+    runs = []
+    for file in settings.pop("files"):
+        with open(file, encoding="utf8") as stream:
+            runs.append(json.load(stream))
+    print(json.dumps(study(*runs, **settings), allow_nan=False))

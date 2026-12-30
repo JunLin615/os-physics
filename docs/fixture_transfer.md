@@ -3019,3 +3019,36 @@ All bounds apply to the stored interpolants only.
 阻尼时 D 在整个窗宽带低于 −3.897e−7 nrad。交互最大值超过 1.408e−7
 nrad，大于单独改变质量阻尼的最大绝对影响（小于 9.963e−8 nrad）。
 单项影响小仍须检查耦合。以上只包围所存插值。
+
+### Joint time refinement holdout / 跨时间档同窗留出
+
+```sh
+python -m benchmarks.fixture_gate_signs ../mechanical_layers-41.json ../mechanical32.json 0 4e-6 1e-6 1.9e-6
+```
+
+Use the two undamped files above. Require identical rows and angle
+traces at the repeated sixteen-step resolution. For each strict sign
+triple, seek one trigger and width shared by eight, sixteen and
+thirty-two steps. Multiply each fine-minus-coarse layer change by its
+requested sign and take the minimum at that gate. A positive vertex
+value witnesses the triple. On each triangle the smallest of the
+three upper Bernstein bounds bounds this minimum from above.
+Exclude a triple only if all triangles have nonpositive upper bounds.
+Subdivide inconclusive triangles within the requested per-pattern
+budget. Zeros do not count as either sign.
+
+All four triples starting negative occur. The others are excluded for
+the stored histories. Near a 0.5 µs trigger and 1 µs width the layer
+changes are about −2.059e−6, +1.418e−7 and −1.579e−6 nrad. At 4 µs
+and 1 µs they are −5.398e−5, −4.511e−5 and +4.780e−5 nrad.
+The same gate can reverse the initial trend. No physical sign or
+20 nrad conclusion follows.
+
+使用上述两份无阻尼记录，要求重复的 16 步档结果行与角度轨迹完全
+相同。在 8、16、32 步档上，对每种严格符号组合找同一触发和窗宽。
+各档层数效应乘目标符号后取最小值，顶点取值为正即可见证该组合。
+每个三角形用三档 Bernstein 上界中的最小值包围该最小值。仅当全部
+三角形上界非正时排除，无法判定时按每种组合的预算细分。零值不计
+入任一符号。首档为负的四种组合均出现，其余在所存轨迹上被排除。
+约 0.5 µs 触发、1 µs 窗宽时分别为 −2.059e−6、+1.418e−7、
+−1.579e−6 nrad。同窗可再次换号，物理符号和 20 nrad 仍未决。
