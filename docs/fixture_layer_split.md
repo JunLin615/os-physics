@@ -773,3 +773,54 @@ does not imply a smaller signed reading error.
 +4.48、+8.39，单位 10⁻⁹ nrad。一层遗漏质量范数平方从 32 模态的
 1.104 × 10⁻⁴⁰ 降至 128 模态的 1.459 × 10⁻⁴¹ kg m²，曝光偏差
 绝对值却增大。此对照不能估计连续体误差或热反馈下的误差界。
+
+### Which omitted displacement matters? / 哪种遗漏位移影响曝光？
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.fixture_initial_modes --dynamic-N 1e-14 --tangent-steps 8 16 32 64 128
+```
+
+The additional tangent rows use linear motion at the reference
+temperature and contact tangent K. Keep the same bulk-only stiffness
+term in the damping matrix. Reverse each average-acceleration step
+and its clipped linear-velocity exposure integral. This gives the
+gradient g of mean tilt with respect to initial displacement. Hold
+initial velocity at zero and compare zero acceleration with initial
+acceleration change −M⁻¹K d for displacement change d. This calculation
+uses the free-coordinate matrices, including off-diagonal damping
+couplings in the modal basis.
+
+Let P project onto the retained modes in the mass inner product.
+For omitted h = (I−P)d the signed response is gᵀh. Its magnitude is
+bounded by ‖(I−P)M⁻¹g‖_M ‖h‖_M via Cauchy–Schwarz. The reported
+radius assumes exact arithmetic, positive definite mass and exact
+mass orthogonality. It applies only to this discrete linear problem.
+It excludes eigensolver, contact linearization, mesh, integration
+and measurement errors.
+
+额外的 tangent 结果把温度和接触切线 K 固定在基准初态。阻尼的刚度项
+仍只计实体。逆向传递各平均加速度步及截窗速度线性插值积分，求出平均
+倾角对初始位移的梯度 g。初速为零，对比零初始加速度与位移差 d 引起的
+初始加速度差 −M⁻¹K d。使用自由坐标矩阵，保留模态间的阻尼耦合。
+
+设 P 为质量内积下的保留模态投影，h = (I−P)d。遗漏响应 gᵀh 的绝对值
+以 ‖(I−P)M⁻¹g‖_M ‖h‖_M 为界。输出半径假定精确算术、正定质量和
+严格质量正交，只针对该离散线性问题，未计特征求解、接触线性化、网格、
+积分和测量误差。
+
+One thermal layer, same stack and exposure as above. Values in
+10⁻⁹ nrad. Parentheses give the omitted-space radius. Even at 128
+steps with consistent acceleration the 128-mode discrepancy exceeds
+the 32-mode one, while the radius decreases. These are separate
+time grids, without an extrapolation or a time error bound.
+
+一热层，同上环境和曝光，单位 10⁻⁹ nrad，括号为遗漏子空间半径。
+即使 128 步且初始加速度满足平衡，保留 128 模态的偏差仍大于保留
+32 模态的偏差，半径却减小。各档时间网格独立比较，未外推或限定时间误差。
+
+| Retained / 保留 | Steps / 步 | Zero / 零 | Consistent / 平衡 |
+|---:|---:|---:|---:|
+|32|8|4.151 (1113.02)|2.825 (591.99)|
+|128|8|7.521 (397.54)|4.210 (210.86)|
+|32|128|2.696 (756.40)|2.621 (738.94)|
+|128|128|5.033 (270.44)|4.915 (264.21)|

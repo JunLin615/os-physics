@@ -7,12 +7,13 @@ from scipy.linalg import eigh
 
 from .fixture_dynamic import advance, exposure
 from .fixture_initial_paths import split
+from .fixture_initial_dual import pulls, tail
 from .fixture_patch_pulse import study
 from .fixture_pressure_replay import delta
 from .fixture_transfer import GAP, SIZE, _mechanical, basis, mesh
 
 
-def project(stiffness, mass, change, counts):
+def project(stiffness, mass, change, counts, *, dual=None):
     """Mass-orthogonal truncations of the initial displacement change."""
     if (not counts or any(type(n) is not int or not 0 < n < len(change) for n in counts)
             or len(set(counts)) != len(counts)):
@@ -27,9 +28,14 @@ def project(stiffness, mass, change, counts):
             continue
         low = vectors[:, :n] @ weights[:n]
         high = change-low
-        yield n, low, dict(cut_Hz=(np.sqrt(eig[n-1:n+1])/(2*np.pi)).tolist(),
-                           omitted_mass_norm_sq_kg_m2=float(high @ (mass @ high)),
-                           cross_kg_m2=float(low @ (mass @ high)))
+        metrics = dict(cut_Hz=(np.sqrt(eig[n-1:n+1])/(2*np.pi)).tolist(),
+                       omitted_mass_norm_sq_kg_m2=float(high @ (mass @ high)),
+                       cross_kg_m2=float(low @ (mass @ high)))
+        if dual is not None:
+            sparse_mass, gradients = dual
+            metrics["tangent"] = {steps: tail(sparse_mass, vectors[:, :n], change, pair)
+                                  for steps, pair in gradients.items()}
+        yield n, low, metrics
 
 
 def propagate(state, change, dt, steps, alpha, beta):
@@ -55,10 +61,13 @@ def propagate(state, change, dt, steps, alpha, beta):
 
 
 def check(layers=1, counts=(8, 32, 128), steps=8, dynamic_N=1.e-11,
-          alpha=635.18, beta=1.02558e-6, gate=(5.e-7, 1.5e-6)):
+          alpha=635.18, beta=1.02558e-6, gate=(5.e-7, 1.5e-6), tangent_steps=()):
     if (type(layers) is not int or layers < 1 or type(steps) is not int or steps < 1
             or not 0 < dynamic_N < np.inf):
         raise ValueError("positive counts and force tolerance required")
+    if (any(type(s) is not int or s < 1 for s in tangent_steps)
+            or len(set(tangent_steps)) != len(tangent_steps)):
+        raise ValueError("distinct positive tangent step counts required")
     run = study("P1", 2, layers, 1, 2, trilinear=True, heater_W=1.e-5,
                 include_temperature=True, initial_delta_K=np.full(105*(layers+1), .1), cut_order=12)
     if "unresolved" in run:
@@ -88,7 +97,16 @@ def check(layers=1, counts=(8, 32, 128), steps=8, dynamic_N=1.e-11,
         base, both = solve(0.), solve(change)
         out.update(free=len(free), initial_change_nrad=delta(both, base)[0]["tilt_nrad"],
                    mass_norm_sq_kg_m2=float(change @ (mass @ change)))
-        for n, low, metrics in project(stiffness, mass, change, counts):
+        dual = None
+        if tangent_steps:
+            sparse_mass = 2700.*ref["volume"][free][:, free]
+            tangent = ref["stiffness"][free][:, free]
+            damping = alpha*sparse_mass+beta*ref["bulk"][free][:, free]
+            probe = np.zeros_like(ref["initial"])
+            probe[ref["probe_dofs"]] = [1.e9/.008, -1.e9/.008]
+            dual = sparse_mass, {s: pulls(sparse_mass, tangent, damping, probe[free],
+                                          6.e-6/s, s, gate) for s in tangent_steps}
+        for n, low, metrics in project(stiffness, mass, change, counts, dual=dual):
             row = dict(retained=n, **metrics)
             out["rows"].append(row)
             if low is not None:
@@ -109,6 +127,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--layers", type=int, default=1)
     p.add_argument("--counts", type=int, nargs="+", default=(8, 32, 128))
+    p.add_argument("--tangent-steps", type=int, nargs="+", default=())
     p.add_argument("--steps", type=int, default=8)
     p.add_argument("--dynamic-N", type=float, default=1.e-11)
     print(json.dumps(check(**vars(p.parse_args())), allow_nan=False))
