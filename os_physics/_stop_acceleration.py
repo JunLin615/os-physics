@@ -28,6 +28,8 @@ def _roof(left, right, jump, h):
 
 def envelopes(h, p, v, dp, dv, acceleration, shapes, gap, windows=None, positions=None):
     """Return a panel evaluator after checking each node on this interval."""
+    if windows is not None and positions is not None:
+        return from_windows(h, acceleration, shapes, gap, windows, positions)
     jump = acceleration*h
     if windows is None:
         if np.any(abs(v[1]-v[0]) > jump+dv[0]+dv[1]):
@@ -41,14 +43,24 @@ def envelopes(h, p, v, dp, dv, acceleration, shapes, gap, windows=None, position
     if windows is None and np.any((difference > plus+dp.sum(axis=0)) | (-difference > minus+dp.sum(axis=0))):
         raise ValueError("position bands incompatible with integrated velocity limits")
 
+    lower, upper_p = (p-dp, p+dp) if positions is None else (positions[..., 0], positions[..., 1])
+    return _panel_bounds(shapes, gap, lower, upper_p, plus, upper, minus, negative)
+
+
+def from_windows(h, acceleration, shapes, gap, windows, positions):
+    """Velocity and position bands already projected with the joint reach solver."""
+    plus, upper = _roof(*windows[..., 1], acceleration*h, h)
+    minus, negative = _roof(*(-windows[..., 0]), acceleration*h, h)
+    return _panel_bounds(shapes, gap, positions[..., 0], positions[..., 1], plus, upper, minus, negative)
+
+
+def _panel_bounds(shapes, gap, lower, upper_p, plus, upper, minus, negative):
     def spatial(lo, hi, error):
         if np.any(lo > hi):
             raise ArithmeticError("inconsistent nodal bounds, check precision and input bands")
         positive, negative = np.maximum(shapes, 0.), np.minimum(shapes, 0.)
         return np.stack([positive @ lo+negative @ hi-error,
                          positive @ hi+negative @ lo+error]).reshape(2, -1, 3, 3)
-
-    lower, upper_p = (p-dp, p+dp) if positions is None else (positions[..., 0], positions[..., 1])
 
     def panel(a, b):
         high, min_up, max_up = upper(a, b)

@@ -55,7 +55,7 @@ def _table(data, shape, name, nonnegative=False):
 def solve(area_m2, stiffness_N_m3, times_s, penetration_m, velocity_m_s,
           *, depth=3, panels=16, node_error_m=None, velocity_error_m_s=None, gap_error_m=0.,
           fourth_derivative_m_s4=None, acceleration_m_s2=None, shared_velocity=False,
-          impulse_center=False, joint_knots=False):
+          impulse_center=False, joint_knots=False, subdivisions=1):
     """Use six P2 nodes per time in order 0,1,2,01,12,20. Positive rates close the gap."""
     if type(impulse_center) is not bool:
         raise ValueError("impulse_center must be boolean")
@@ -89,6 +89,10 @@ def solve(area_m2, stiffness_N_m3, times_s, penetration_m, velocity_m_s,
         windows = knot_velocity(t, p, v, dp, dv, acceleration)
     if type(joint_knots) is not bool or (joint_knots and acceleration is None):
         raise ValueError("joint_knots requires a boolean and acceleration limits when enabled")
+    if type(subdivisions) is not int or subdivisions < 1 or panels % subdivisions:
+        raise ValueError("subdivisions must be a positive integer divisor of panels")
+    if subdivisions > 1 and not joint_knots:
+        raise ValueError("subdivisions above one require joint_knots")
     positions = None
     if joint_knots:
         from .stop_reach import solve as reach
@@ -102,6 +106,13 @@ def solve(area_m2, stiffness_N_m3, times_s, penetration_m, velocity_m_s,
             projected[..., 0] = np.maximum(projected[..., 0], windows[..., 0])
             projected[..., 1] = np.minimum(projected[..., 1], windows[..., 1])
         windows = projected
+    if subdivisions > 1:
+        refined = reach(t, p, v, acceleration, node_error_m=dp, velocity_error_m_s=dv, project=True,
+                        subdivisions=subdivisions)
+        if refined["status"] == "infeasible":
+            raise ValueError("incompatible interior knots, use stop_reach with subdivisions for evidence")
+        interior = np.stack([node["penetration_range_m"] for node in refined["nodes"]], axis=1)
+        speeds = np.stack([node["velocity_range_m_s"] for node in refined["nodes"]], axis=1)
     scale = _validate(area_m2, p[0], stiffness_N_m3, depth)
     children = _children()
     mapped = children[:, None] @ _basis().transpose(0, 3, 1, 2) @ children[:, None].transpose(0, 1, 3, 2)
@@ -143,17 +154,32 @@ def solve(area_m2, stiffness_N_m3, times_s, penetration_m, velocity_m_s,
         errors = np.stack((dp[i], dv[i], dp[i+1], dv[i+1]))
         remainder = None if limit is None else limit[i] @ abs(shapes.T)
         if acceleration is not None:
-            from ._stop_acceleration import envelopes
+            from ._stop_acceleration import envelopes, from_windows
 
             knots = slice(i, i+2)
             cone = envelopes(h, p[knots], v[knots], dp[knots], dv[knots], acceleration[i], shapes, gap_error_m,
                              None if windows is None else windows[knots],
                              None if positions is None else positions[knots])
+        if subdivisions > 1:
+            bridges = []
+            for k in range(i*subdivisions, (i+1)*subdivisions):
+                bridges.append(from_windows(h/subdivisions, acceleration[i], shapes, gap_error_m,
+                                            speeds[k:k+2], interior[k:k+2]))
         contributions = []
         for j in range(panels):
             a, b = j/panels, (j+1)/panels
             if acceleration is not None:
                 x, y, mean = cone(a, b)
+                if subdivisions > 1:
+                    size = panels//subdivisions
+                    part, index = divmod(j, size)
+                    px, py, lower = bridges[part](index/size, (index+1)/size)
+                    for band, other in ((x, px), (y, py)):
+                        band[0] = np.maximum(band[0], other[0])
+                        band[1] = np.minimum(band[1], other[1])
+                        if np.any(band[0] > band[1]):
+                            raise ArithmeticError("empty motion intersection, check input and precision")
+                    mean = max(mean, lower)
             else:
                 position, speed = _panel(a, b, h)
                 x = _band(position, data, errors, shapes, gap_error_m, p[i] @ shapes.T)
@@ -184,5 +210,11 @@ def solve(area_m2, stiffness_N_m3, times_s, penetration_m, velocity_m_s,
         assumption["shared_velocity_m_s"] = windows.tolist()
     if positions is not None:
         assumption.update(shared_penetration_m=positions.tolist(), joint_status=check["status"])
+    if subdivisions > 1:
+        assumption.update(subdivisions=subdivisions, expanded_times_s=refined["expanded_times_s"],
+                          expanded_penetration_m=interior.tolist(), expanded_velocity_m_s=speeds.tolist(),
+                          expanded_status=refined["status"])
+        if refined["status"] == "feasible":
+            assumption["joint_status"] = "feasible"
     return dict(intervals=rows, depth=depth, panels=panels, force_change_N=change[0].tolist(), **assumption,
                 stored_change_J=change[1].tolist(), **report(accumulate(totals), t[-1]-t[0]))

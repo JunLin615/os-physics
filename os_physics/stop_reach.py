@@ -1,4 +1,5 @@
 """Joint feasibility of noisy positions and velocities under bounded acceleration."""
+from copy import deepcopy
 from fractions import Fraction as Q
 
 import numpy as np
@@ -160,9 +161,26 @@ def _down(value):
     return nextafter(rounded, -inf) if Q(rounded) > value else rounded
 
 
+def _insert(t, p, v, dp, dv, acceleration, count):
+    """Exact rational knots and redundant forward reachable boxes."""
+    points = []
+    limits = []
+    for i, (left, right) in enumerate(zip(t, t[1:])):
+        for j in range(count):
+            dt = (right-left)*j/count
+            jump = acceleration[i]*dt
+            points.append((left+dt, p[i]+dt*v[i], v[i],
+                           dp[i]+dt*(dv[i]+jump/2), dv[i]+jump))
+            limits.append(acceleration[i])
+    points.append((t[-1], p[-1], v[-1], dp[-1], dv[-1]))
+    return (*zip(*points), limits)
+
+
 def solve(times_s, penetration_m, velocity_m_s, acceleration_m_s2, *,
-          node_error_m=None, velocity_error_m_s=None, rounds=12, project=False):
+          node_error_m=None, velocity_error_m_s=None, rounds=12, project=False, subdivisions=1):
     """Test joint histories at six independent P2 nodes. Return exact evidence as fractions."""
+    if type(subdivisions) is not int or subdivisions < 1:
+        raise ValueError("positive integer subdivisions required")
     if type(project) is not bool:
         raise ValueError("project must be boolean")
     if type(rounds) is not int or rounds < 1:
@@ -179,7 +197,17 @@ def solve(times_s, penetration_m, velocity_m_s, acceleration_m_s2, *,
     dp = np.zeros(shape) if node_error_m is None else _table(node_error_m, shape, "node_error_m", True)
     dv = np.zeros(shape) if velocity_error_m_s is None else _table(velocity_error_m_s, shape, "velocity_error_m_s", True)
     a = _table(acceleration_m_s2, (len(t)-1, 6), "acceleration_m_s2", True)
-    nodes = [_node(t, *(list(map(Q, x)) for x in columns), rounds, project) for columns in zip(p.T, v.T, dp.T, dv.T, a.T)]
+    nodes = []
+    cache = {}
+    for columns in zip(p.T, v.T, dp.T, dv.T, a.T):
+        key = tuple(tuple(map(Q, x)) for x in columns)
+        if key not in cache:
+            expanded = _insert(t, *key, subdivisions)
+            cache[key] = _node(*expanded, rounds, project)
+        nodes.append(deepcopy(cache[key]))
     states = {row["status"] for row in nodes}
     status = next(s for s in ("infeasible", "unresolved", "feasible") if s in states)
-    return dict(status=status, nodes=nodes)
+    result = dict(status=status, nodes=nodes)
+    if subdivisions > 1:
+        result.update(subdivisions=subdivisions, expanded_times_s=list(map(str, expanded[0])))
+    return result

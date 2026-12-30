@@ -1330,3 +1330,56 @@ x = L 指定横向导向。泊松比为零，刚度双线性型为 E 乘应变�
 
 [Equilibrated-stress comparison with the continuum, including both tails ·
 用平衡应力核对连续体及窗外贡献](stop_stress.md)
+
+### Between observations / 观测之间
+
+```python
+from os_physics.stop_motion import solve
+for n in (1, 2):
+    out = solve(1., 1., [0, 1], [[0]*6]*2, [[0]*6]*2,
+                acceleration_m_s2=[[1]*6], joint_knots=True,
+                panels=32, subdivisions=n)
+    print(out["impulse_N_s"])
+```
+
+Set subdivisions in stop_reach to divide **each** record step into
+equal intervals. Additional positions and velocities are unknown.
+At delay s from the left record, use center p + sv, v and error radii
+δp + sδv + As²/2, δv + As. These redundant boxes contain every admissible
+trajectory. Use the original acceleration limit A for each child. Joint
+feasibility is unchanged because the child trajectories join with common
+positions and velocities. The LP search may still stop unresolved.
+Witnesses, project ranges and certificate indices now use the expanded
+grid. expanded_times_s contains the exact rational times as strings.
+
+In stop_motion use joint_knots and a subdivision count dividing panels.
+Intersect original and expanded motion bands on each integration panel.
+Check expanded_status separately. Either exact witness establishes
+feasibility, even when the other search fails to locate one. Extra knots
+cost optimizations, and incomplete projections need not improve monotonically.
+The force integrals still combine independent extrema.
+
+For the normalized synthetic example above, zero velocity and position at
+both ends allow a hidden pulse. Acceleration +1, −1, +1 m/s² for the
+three durations 1/4, 1/2, 1/4 s gives 1/16 m midpoint excursion and
+1/32 N s impulse with identical motion at all nodes. Bisection projects
+the midpoint to [−1/16,1/16] m. At the same 32 panels the impulse upper
+estimate drops from 0.062775 to 0.054127 N s (rounded up). Zero remains
+possible. The example is a numerical control, without a hardware scale.
+
+stop_reach 的 subdivisions 对每个原始时段等分，新增位置和速度作为未知量。
+从左端经过 s，中心取 p + sv 和 v，半径取 δp + sδv + As²/2 和 δv + As，
+覆盖所有许可运动。各子段沿用原加速度上限 A。子段位置速度连续衔接，
+因此真实可行性不变，线性规划搜索仍可能未决。见证、投影与排除证据
+索引对应加密网格，expanded_times_s 给出精确有理时刻字符串。
+
+stop_motion 启用 joint_knots，等分数须整除 panels。逐积分格取原运动
+范围与加密范围交集。另查 expanded_status，两次搜索任一给出精确见证
+即可确认可行。新增点增加优化成本，有限轮投影不保证单调改善。
+力积分仍可组合不同时刻互不相容的极值。
+
+上述归一化数值例两端静止、位置为零，期间仍可出现脉冲。各节点同动，
+加速度 +1、−1、+1 m/s² 分别持续 1/4、1/2、1/4 秒，得中点位移 1/16 m、
+冲量 1/32 N s。二等分得中点范围 [−1/16,1/16] m。同为 32 积分格时冲量
+上估计由 0.062775 降至 0.054127 N s（向上取整），零仍可能。此例不代表
+实际设备尺度。
