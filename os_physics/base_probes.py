@@ -454,7 +454,7 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
         if set(spec)-{"point_m", "line_m", "normal", "patch_m", "response_uv", "fit_response",
                       "axis", "windows_s", "tolerance_m", "frame", "log", "readout",
                       "truncation_bound", "window_bounds", "tail_correction", "delay_knots_s", "slide_uv",
-                      "forecast", "sweep_uv"}:
+                      "forecast", "sweep_uv", "free_density"}:
             raise ValueError(f"unknown probe fields for {name}")
         fit = spec.get("fit_response", False)
         if type(fit) is not bool or (fit and ("log" not in spec or
@@ -500,6 +500,8 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
             raise ValueError("response_uv requires patch_m and a response table")
         if "slide_uv" in spec and (not fit or spec["slide_uv"] is None):
             raise ValueError("slide_uv requires fit_response and a displacement in patch coordinates")
+        if "free_density" in spec and ("sweep_uv" not in spec or type(spec["free_density"]) is not bool):
+            raise ValueError("free_density requires a boolean and sweep_uv")
         if "sweep_uv" in spec and ("patch_m" not in spec or spec["sweep_uv"] is None
                                     or "slide_uv" in spec):
             raise ValueError("sweep_uv requires a patch and is separate from slide_uv")
@@ -508,7 +510,8 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
                 raise ValueError("supply one point, line or patch per probe")
             row = patch_probe(spec["patch_m"], spec["tolerance_m"], structure["nodes_m"], faces,
                               response_uv=spec.get("response_uv"), slide_uv=spec.get("slide_uv"),
-                              sweep_uv=spec.get("sweep_uv"))
+                              sweep_uv=spec.get("sweep_uv"),
+                              free_density=spec.get("free_density", False))
             candidates = row["candidates"]
             row.update(frame=structure["frame"], axis=axis.tolist(), windows_s=windows.tolist())
         elif "line_m" in spec or "normal" in spec:
@@ -566,21 +569,32 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
                     path = candidate["sweep"]
                     readings(path, phi, axis, means, initial)
                     if (truncation or correction or "delay_knots_s" in spec
-                            or "response_weight_controls" in path):
+                            or "response_weight_controls" in path or "density_controls" in path):
                         shifts = delays if "delay_knots_s" in spec else np.array([0.])
                         points = functionals(path)
                         nominal = len(points)
                         if "response_weight_controls" in path:
                             points.extend(functionals(path, profile=True))
+                        profiled = len(points)
+                        if "density_controls" in path:
+                            density = path["density_controls"]
+                            points.extend(dict(vertices=path["vertices"], weights=w)
+                                          for w in density["weights"])
+                            points.extend(dict(vertices=path["vertices"], weights=w, difference=True)
+                                          for w in density["differences"])
                         samples = _delay_samples(
                             shifts, points, windows, times, force, q, velocity,
                             square, decay, phi, axis, tau, y0,
                             tail if truncation or correction else None, correction)
                         path["envelope"] = envelope(shifts, *(x[:nominal] for x in samples))
-                        if len(points) > nominal:
+                        if profiled > nominal:
                             path["response_envelope"] = envelope(
-                                shifts, *(x[nominal:] for x in samples),
+                                shifts, *(x[nominal:profiled] for x in samples),
                                 profile=(row["response_uv"], candidate["response_basis"]))
+                        if len(points) > profiled:
+                            path["density_envelope"] = envelope(
+                                shifts, *(x[profiled:] for x in samples),
+                                differences=len(density["differences"]))
                 if "response_basis" in candidate:
                     candidate["response_range_m"] = sensitivity_range(
                         row["response_uv"], candidate["response_basis"], phi, axis, means, initial)

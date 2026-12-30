@@ -7581,3 +7581,39 @@ response_envelope 计入响应表误差，endpoint_change_m 逐响应基先减
 (1−r) 倍标称、上界标称加 4r，r=1 经缩放含全部非负非零双线性响应。
 两档网格第一窗端点差 [−31.51,−27.00] 与 [1.994,3.422] nm，该族
 响应误差无法解释反号。
+
+### Unknown density beyond the table / 表外任意面响应
+
+```sh
+for n in 1 2; do
+  python -Werror -m benchmarks.base_probe_sweep --n "$n" --free-density --delay-cells 4 |
+    os-physics --analysis base_history - --fields relative_probes/side/candidates/0/sweep/density_envelope
+done
+```
+
+Set free_density to true alongside sweep_uv to test sensitivity to any
+nonnegative integrable response with positive finite area integral.
+Keep it fixed in local detector coordinates. This additional envelope
+ignores any supplied table limits. It excludes point or line measures.
+The full swept reading lies in the hull of values at each clipped
+triangle vertex in the swept region. To bound the endpoint change,
+pull the final triangles back to local coordinates and intersect them
+with the starting triangles inside the aperture. Retain only positive
+area intersections. The pointwise difference is affine on each, so
+its vertex limits bound every weighted mean. Taking separate averages
+at each endpoint could include physically inconsistent densities.
+
+density_controls lists the nodal weights with swept_uv relative to
+the original aperture and the difference weights with local_uv relative
+to each moving aperture. Vertex limits need not be attained. Common
+±50 µs shifts still give first-gate change [−32.71,−25.85] nm on the
+coarse mesh and [1.494,4.405] nm on the finer mesh.
+
+sweep_uv 下启用 free_density 可另算任意非负可积面响应，要求面积分
+有限且为正，响应固定在探头局部坐标中。本界不使用响应表约束，不含
+点和线测度。全程读数取扫掠区内各三角片顶点读数的凸包。端点差先将
+终点三角形拉回起点局部坐标，与起点三角形在测区内相交，只保留正面积
+多边形。点差在各片内仿射，顶点极限可包住任意加权均值。density_controls
+中节点权的 swept_uv 相对初始测区，差权的 local_uv 相对各自移动的测区。
+极限未必可取。共用 ±50 µs 时第一窗端点差粗格 [−32.71,−25.85] nm，
+细格 [1.494,4.405] nm，仍反号。
