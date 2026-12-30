@@ -49,7 +49,7 @@ def gate_factor(age, gates, exponent):
     return result/np.diff(gates).ravel()/((power-2)*(power-1)*power*TAU)
 
 
-def split_bounds(radius, y_ref, z_ref, tangent):
+def split_bounds(radius, y_ref, z_ref, tangent, *, balanced=False):
     """Form-domain estimate and a localized tangential trace with zero depth integral."""
     first, _, old, centred = bounds(radius, y_ref, z_ref, tangent)
     gates = np.array(GATES_US)*1e-6
@@ -59,15 +59,22 @@ def split_bounds(radius, y_ref, z_ref, tangent):
     scale = sqrt(.002)*j
     ratio = sqrt((1+radius/y_ref)*(1+radius/z_ref))/2
     w = ratio/radius
-    strain = 2*scale*sqrt(speed/.4)
+    if balanced:
+        # For each causal cut h append -(2h-t) times the initial jerk
+        # on [h,2h]. Its integral cancels the original ramp exactly.
+        velocity, power = scale*sqrt(2*speed/(3*.2)), 2.5
+        strain = scale*sqrt(8*speed/.2)
+    else:
+        velocity, power = scale/2, 2.
+        strain = 2*scale*sqrt(speed/.4)
     if not tangent:
-        estimate = w*sqrt(scale*strain/40)*gate_factor(age, gates, 1.75)
+        estimate = w*sqrt(2*velocity*strain/40)*gate_factor(age, gates, (power+1.5)/2)
         return np.minimum(np.minimum(old, centred), estimate), None
     w *= 2/sqrt(3)
     dw = sqrt(3*(1-radius/y_ref+(radius/y_ref)**2))/radius
     # For each depth rate a>0 the same inequality holds at all ages.
     rates = np.geomspace(10., 1.e7, 241)[:, None]
-    bulk = np.sqrt(5*rates/4)*scale/2*gate_factor(age, gates, 2.)
+    bulk = np.sqrt(5*rates/4)*velocity*gate_factor(age, gates, power)
     shear = np.sqrt(1/(4*rates*640)+dw**2/(4*rates**3*1600))
     estimates = w*(bulk+shear*strain*gate_factor(age, gates, 1.5))
     minimum = estimates.min(axis=0)
@@ -78,6 +85,8 @@ def study(cells=4, order=4, axial=32, radius_um=10., y_mm=10., z_mm=1., tangent=
     r, ry, rz = radius_um*1e-6, y_mm/1000, z_mm/1000
     first, next_time, old, new = bounds(r, ry, rz, tangent)
     split, rates = split_bounds(r, ry, rz, tangent)
+    balanced, _ = split_bounds(r, ry, rz, tangent, balanced=True)
+    tightened = np.minimum(split, balanced)
     system = operator(cells, order, axial)
     ys = average(cells, order, .073, r, tangent)
     zs = average(cells, order, .056, r)
@@ -90,6 +99,8 @@ def study(cells=4, order=4, axial=32, radius_um=10., y_mm=10., z_mm=1., tangent=
     return dict(axis="y" if tangent else "x", tent_y=tangent, half_width_um=radius_um,
                 reference_half_width_mm=[y_mm, z_mm], first_s=first, reference_s=next_time,
                 cells=[axial, cells, cells], order=order, nodes=count, gates_us=GATES_US,
+                balanced_upper_m=balanced.tolist(),
+                combined_floor_m=np.maximum(abs(readings)-tightened-error[:, None], 0.).tolist(),
                 split_upper_m=split.tolist(), depth_rates_m_inv=None if rates is None else rates.tolist(),
                 split_floor_m=np.maximum(abs(readings)-split-error[:, None], 0.).tolist(),
                 original_upper_m=old.tolist(), centred_upper_m=new.tolist(),
