@@ -1284,3 +1284,41 @@ paths at those endpoints. The dense eigenproblem can be costly.
 在固定窗端命令后添加 `--modal`，以 scikit-fem 独立组装一致质量和刚度，
 通过矩阵指数积分全部滤波模态。按轴和见证名称核对。两路吻合仅检验
 指定窗端下的数值路径。稠密特征问题的代价可能较高。
+
+### Calibrated base drive / 校准的基座驱动
+
+```sh
+python -m benchmarks.base_logs --steps 8 | python -m os_physics --analysis base_gauges - --fields pairs/axial/sampled/indicated_strain
+```
+
+In `base_history`, `sparse_history` or `base_gauges`, supply either
+`base_m_s2` or named `acceleration_logs`. The example embeds two synthetic
+CSV streams. Each channel contributes
+`(raw-zero_raw)*m_s2_per_unit*pattern` in m/s² along the three axes
+of the structure frame at `tick*seconds_per_tick+clock_offset_s`.
+Provide projection coefficients for a translating base. Account for
+gravity, orientation and bias before use. This does not estimate them
+or infer rotation. A calibrated trace must cover the full interval
+from zero, with gaps no larger than its optional `max_gap_s`.
+
+The response grid merges requested times with every interior acceleration
+sample. Each channel is piecewise linear there. `acquisition` retains
+source, calibration, patterns, coverage, maximum gaps and integrated
+velocity change. For gauges see `response/acquisition`. Sensor sampling
+does not refine the dynamics. Refine `times_s` separately for Newmark
+or interpolated gauge strains, and check modal truncation independently.
+The synthetic pair at eight steps gives about 11.321 microstrain. This
+is a reproducibility example without calibration evidence.
+
+`base_history`、`sparse_history` 和 `base_gauges` 可在 `base_m_s2` 与
+具名 `acceleration_logs` 中选择一个。示例内嵌两路合成 CSV。每路时间为
+`tick*seconds_per_tick+clock_offset_s`，加速度为
+`(raw-zero_raw)*m_s2_per_unit*pattern`，单位 m/s²。三分量投影系数按
+结构坐标系给出，仅适用于基座平移。重力、安装朝向与偏置需事先处理。
+各通道须覆盖从零开始的完整区间，间隔不得超过可选的 `max_gap_s`。
+
+合并请求时刻和全部区间内采样点，各路分段线性插值。`acquisition`
+保留来源、校准、投影、覆盖、最大采样间隔和速度增量，测区结果中见
+`response/acquisition`。测区采样不改变动力学网格。另行加密 `times_s`
+检查 Newmark 和测区应变插值误差，另核模态截断。八步示例差约
+11.321 微应变，仅用于复算，未实测。

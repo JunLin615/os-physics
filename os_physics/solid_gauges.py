@@ -30,15 +30,17 @@ def solve(*, structure, times_s, states, gauges, clock_pairs_s=None, pairs=None)
     return _measure(structure, times, snapshots, gauges, clock_pairs_s, pairs)
 
 
-def base_gauges(*, structure, times_s, source, base_m_s2, mass_per_s, stiffness_s,
+def base_gauges(*, structure, times_s, source, base_m_s2=None, mass_per_s, stiffness_s,
+                acceleration_logs=None,
                 gauges, count=None, clock_pairs_s=None, pairs=None):
     """Sample relative motion from a linear tetrahedral base history."""
     from .base_response import history
     if not isinstance(gauges, dict) or not gauges:
         raise ValueError("provide named gauges")
-    response = history(structure, source, times_s, base_m_s2, mass_per_s, stiffness_s, count)
+    response = history(structure, source, times_s, base_m_s2, mass_per_s, stiffness_s, count,
+                       acceleration_logs=acceleration_logs)
     snapshots = [dict(frame=response["frame"], displacement_m=u) for u in response["relative_m"]]
-    result = _measure(structure, np.asarray(times_s, float), snapshots, gauges, clock_pairs_s, pairs)
+    result = _measure(structure, np.asarray(response["times_s"]), snapshots, gauges, clock_pairs_s, pairs)
     del result["snapshots"]
     return dict(result, response=response)
 
