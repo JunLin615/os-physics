@@ -5081,3 +5081,45 @@ without any inference of actual slip history from an exclusion.
 精确存储值按时刻与矩分别排除 38 和 194 片，余 6。仅计末次舍入后
 分别排除 9 与 83 片，余 146。中点组仍全部 238 片时刻越界。这里仅查
 代表点，不能据此反推真实滑移历程。
+
+### Which computation moved the triple? / 哪步计算改变了三个均值？
+
+Reuse the four-leg files above, one step per leg.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for name in insulated shifted; do
+  python -Werror -m benchmarks.shoe_pulse_roundoff "../$name.json" "../$name-motion.json"
+done
+PYTHONPATH=.:tests python -Werror -m unittest test_shoe_pulse_roundoff test_shoe_joint_hull test_deposit_moments
+```
+
+Start with the saved direction box. For each pulse, ledger returns
+exact signed changes from the raw projected centre in metres and
+the ideal offset in seconds. Propagate the time sum and halving
+through the exact piece width, then account for the rounded width
+times the computed mean, product rounding, addition, clipping and
+step scaling. The midpoint control starts at 1/2. For position,
+separate negative-weight clipping, exact normalization, rounding
+of the mass sum, component division and the final dot product as
+a whole. Clipping and exact normalization can change a result even
+without rounding. The command reports peak absolute changes.
+
+Around each saved value arithmetic allows the sum of the absolute
+observed changes. with_box adds the projected coordinate radii and,
+for direction timing only, the mapped half-width in time. Both
+intersect the resulting times with the saved direction interval and
+repeat the cubic moment test. This diagnostic loses correlations and
+uses the actual arithmetic on this replay. It neither certifies the
+upstream direction box nor bounds errors for different inputs.
+
+沿用前述四段合成输入。ledger 按有理数记录每片相对原方向盒中心直接
+投影（米）和理想步内时刻（秒）的有符号变化。时间依次计入求和、折半、
+区间宽度、乘法、加法、裁剪与步长换算。中点组从 1/2 起算。位置分开
+负权裁剪、精确归一、权重和舍入、分量除法和整个点积。前两步本身也
+可能改变读数。命令输出各步绝对值峰值。
+
+arithmetic 在所存值两侧各放宽实际各步变化绝对值之和。with_box 再加入
+各方向投影半径，仅方向组时间另加映射后半窗宽。两者均与所存方向时间
+区间求交后检验三阶矩。该诊断丢失相关性，仅描述此次复算，未证明上游
+方向盒有效，也不估计其他输入的舍入。
