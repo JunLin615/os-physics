@@ -6,7 +6,38 @@ from .stop_guide_path import solve as contact
 from .stop_motion import _table
 
 
-def projection(width_m, times_s, diffusivity_m2_s, axial_cte_per_K, cosine_K):
+def _joint(amplitudes, slopes, steps):
+    """Integrate (cosine field - linear space-time surrogate)^2 per step."""
+    from mpmath import mp
+    # Keep guard digits for nearly affine fields. Work on a local context.
+    ctx = mp.clone()
+    ctx.dps = 50
+    weights = [-2/(ctx.pi*n)**2 if n % 2 else 0 for n in range(1, amplitudes.shape[1]+1)]
+    result = []
+    for row, rates, a, b in zip(amplitudes[:-1], steps, slopes[:-1], slopes[1:], strict=True):
+        a, b = ctx.mpf(float(a)), ctx.mpf(float(b))
+        square = (a*a+a*b+b*b)/36
+        for value, rate, w in zip(row, rates, weights, strict=True):
+            u = ctx.mpf(float(value))
+            r = ctx.mpf(float(rate))
+            if not u:
+                continue
+            # E(r) and J(r) are the zeroth and first exponential moments.
+            if not r:
+                mean = norm = 1
+                first = ctx.mpf('.5')
+            else:
+                mean = -ctx.expm1(-r)/r
+                first = ctx.hyp1f1(2, 3, -r)/2 if r < 1 else (mean-ctx.exp(-r))/r
+                norm = -ctx.expm1(-2*r)/(2*r)
+            square += u*u*norm/2-2*w*u*(a*mean+(b-a)*first)
+        if square < 0 or not ctx.isfinite(square):
+            raise ArithmeticError("invalid joint thermal strain integral")
+        result.append(float(ctx.sqrt(square)))
+    return result
+
+
+def projection(width_m, times_s, diffusivity_m2_s, axial_cte_per_K, cosine_K, *, joint=False):
     """No mean term. Coefficient n-1 multiplies cos(n pi z/W) at times_s[0]."""
     if not all(_number(x) and x > 0 for x in (width_m, diffusivity_m2_s)) or not _number(axial_cte_per_K):
         raise ValueError("positive width and diffusivity and finite axial CTE required")
@@ -32,6 +63,13 @@ def projection(width_m, times_s, diffusivity_m2_s, axial_cte_per_K, cosine_K):
     # most min(1, (rate*dt)^2 x(1-x)/2) times its starting amplitude.
     factors = np.minimum(1., np.outer(np.diff(t), rates)**2/np.sqrt(120.))
     time = np.linalg.norm(amplitudes[:-1]*factors, axis=1)/np.sqrt(2.)
+    if type(joint) is not bool:
+        raise ValueError("joint must be a boolean")
+    if joint:
+        error = _joint(amplitudes, slopes, np.outer(np.diff(t), rates))
+        return dict(axial_gradient_z_per_m=(slopes/width_m).tolist(),
+                    spatial_rms=space.tolist(), temporal_rms=time.tolist(),
+                    joint_rms=error, axial_strain_error_rms=error.copy())
     return dict(axial_gradient_z_per_m=(slopes/width_m).tolist(),
                 spatial_rms=space.tolist(), temporal_rms=time.tolist(),
                 axial_strain_error_rms=(space+time).tolist())
@@ -109,7 +147,7 @@ def _diffusivity_error(width, values, nominal, ends, t):
 def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, times_s, load_N, skew_m, free_m,
           diffusivity_m2_s, axial_cte_per_K, cosine_K=None, *, initial_profile=None, nu=0., elastic_range=None,
           stiffness_range_N_m3=None, degree=4, pixels=32, panels=8, guide_min_N_m3=None,
-          profile_error=None, diffusivity_range_m2_s=None):
+          profile_error=None, diffusivity_range_m2_s=None, joint=False):
     """One-way heat to quasistatic contact, with piecewise linear external driving."""
     if (initial_profile is None) == (cosine_K is None):
         raise ValueError("choose cosine_K or initial_profile")
@@ -118,7 +156,7 @@ def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, times_s, load_N, skew
             raise ValueError("initial_profile needs z_m, delta_K and modes")
         profile = spectrum(width_m, **initial_profile)
         cosine_K = profile["cosine_K"]
-    data = projection(width_m, times_s, diffusivity_m2_s, axial_cte_per_K, cosine_K)
+    data = projection(width_m, times_s, diffusivity_m2_s, axial_cte_per_K, cosine_K, joint=joint)
     t = np.asarray(times_s, float)
     slow = diffusivity_m2_s
     if diffusivity_range_m2_s is not None:
