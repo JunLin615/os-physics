@@ -30,16 +30,20 @@ def _prolong(history, target):
                  signed_Pa=(trace @ r["signed_Pa"]).tolist()) for r in history]
 
 
-def _strip(row, width_m):
+def _strip_weights(row, width_m):
     yz = np.array(row["yz_m"])
     y = yz[:, 0]
-    values = np.asarray(row["rise_K"])[row["nodes"]]
     weights = np.zeros_like(y)
     for face in np.array(row["local_faces"]):
         measure = abs(np.linalg.det(yz[face[1:]]-yz[face[0]]))
         for tri in _positive(width_m-y[face]):
             weights[face] += measure*abs(np.linalg.det(tri))*tri.mean(axis=0)
-    return float(weights @ values/weights.sum())
+    return weights/weights.sum()
+
+
+def _strip(row, width_m):
+    values = np.asarray(row["rise_K"])[row["nodes"]]
+    return float(_strip_weights(row, width_m) @ values)
 
 
 def compare(source=1, target=2, level=0, width_m=.001, fixed=False):
