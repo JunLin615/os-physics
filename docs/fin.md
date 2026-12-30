@@ -3411,3 +3411,41 @@ and the short probe channels.
 |---|---|---|---|---|
 | 0.01 | 3.45e−16 | 6.27e−16 | 4.281e−14 | 4.309e−14 |
 | 0.02 | 2.26e−16 | 9.10e−16 | 2.333e−14 | 2.401e−14 |
+
+### Check the clock derivatives / 复核时钟导数
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.fin_clock_jacobian
+```
+
+`Check(run, index, span, port).errors([delay_s, ppm, shift_s])` bounds
+the errors in the complex mean (µK), delay derivative (µK/s), clock
+rate derivative (µK/ppm) and common ramp shift derivative (µK/s).
+Use the synthetic two-run conventions with 0.5 mW drive and a specified
+binary complex port in K/W. Each row refers to one exposure. The command
+selects the span channels at [.12,20,.25] with port 1−0.5i. At 0.01 and
+0.02 Hz the maximum mean bounds were 3.233e−11 and 1.759e−11 µK, shift
+bounds 7.344e−12 and 7.985e−12 µK/s. The other two derivatives vanish
+for this channel. See test_fin_clock_jacobian for a separate periodic
+bead control with nonzero delay and rate derivatives.
+
+Evaluate transformed endpoints and trial integrals rationally. With
+state radius r and transformed window width w, use 2r/w for the
+endpoint slope error and 2r(|a|+|b|)/(10⁶w) for the ppm term, where
+a,b are recorded times. Include ωr in the shift derivative and bound
+the frequency defect separately. Enclose the shift phase after exact
+cycle reduction, apply the fixed port, and compare with the actual
+floating responses. These are errors at the chosen clock settings.
+Spatial uncertainty and variation across a timing box remain separate.
+
+按两次合成试验约定，指定二进制复端口（K/W），驱动 0.5 mW。每窗依次
+输出复均值（µK）、延迟导数（µK/s）、速率导数（µK/ppm）、公共斜坡平移
+导数（µK/s）的误差界。命令选 [.12,20,.25] 和 1−0.5i 端口。两长测区
+均值误差上界最大为 3.233e−11 和 1.759e−11 µK，平移导数分别为
+7.344e−12 和 7.985e−12 µK/s。此通道另两导数为零，测试另以测珠周期解
+核对非零延迟与速率导数。
+
+变换后端点和试解积分用有理数复核。状态半径 r、窗宽 w 时，端点斜率
+误差用 2r/w，速率项用 2r(|a|+|b|)/(10⁶w)，a,b 为记录时刻。平移项
+再计 ωr 和频率误差。按周期约简并包围平移相位，乘固定端口，和实际
+浮点结果比较。仅适用于指定时钟点，空间不确定性和盒内变化另计。
