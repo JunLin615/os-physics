@@ -340,7 +340,7 @@ def _chord_slip(previous, law, anchors, params):
 
 def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterations=50,
           tolerance_K=1e-7, max_coupling=80, relaxation=0.5, friction_heat_to_faces=None,
-          report_fill=False, slip_rule="endpoint", pair_limit_m=None, rail=None):
+          report_fill=False, slip_rule="endpoint", pair_limit_m=None, rail=None, checkpoint=None):
     """Ordered quasi-static platen translations and loads, steady or transient heat feedback."""
     if not patches or not steps or structure.get("order", 1) != 1:
         raise ValueError("provide patches and steps on a first-order solid")
@@ -396,6 +396,18 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
         first = np.full(len(area), -1)
         at_risk = np.zeros(len(patches))
     cumulative = np.zeros(len(patches))
+    if checkpoint is not None:
+        from .contact_history import _checkpoint
+        if (len(patches) != 1 or patches[0].get("interior_level") is None
+                or slip_rule != "endpoint" or rail is not None or pair_limit_m is not None
+                or (thermal is not None and not timing)):
+            raise ValueError("checkpoint requires one interior rigid patch, endpoint steps, "
+                             "no rail or pair audit, and transient heat if coupled")
+        saved, anchors, u, cumulative = _checkpoint(
+            frame=structure["frame"], positions=positions, normals=normals, area=area,
+            params=params, nodes=x, temperature=temperature if timing else None, **checkpoint)
+        if np.any(u[list(structure["fixed"])]):
+            raise ValueError("saved displacement violates fixed constraints")
     if friction_heat_to_faces is not None:
         share = _array(friction_heat_to_faces, (len(patches),), "friction_heat_to_faces")[index]
         if not timing or np.any((share < 0) | (share > 1)):
@@ -549,5 +561,11 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
                     cumulative_flagged_slip_work_J=float(at_risk[i]))
         if report_fill:
             history[-1]["newton_fill"] = fill
+    if checkpoint is not None:
+        saved.update(local_anchor_m=(anchors @ np.asarray(saved["axes"]).T).tolist(),
+                     displacement_m=u.reshape(-1, 3).tolist(),
+                     cumulative_slip_work_J=cumulative.tolist(),
+                     temperature_K=temperature.tolist() if timing else None)
+        timing["checkpoint"] = saved
     return dict(frame=structure["frame"], patch_index=index.tolist(), weight_m2=area.tolist(),
                 normal=normals.tolist(), history=history, sample_m=positions.tolist(), overlap=reports, **timing)

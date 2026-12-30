@@ -72,3 +72,47 @@ def remap(old_m, new_m, old_axes, new_axes, old_pairs, new_pairs, state, kt_Pa_m
     if rejected or before["uncovered_faces"] or after["uncovered_faces"]:
         row["unresolved"] = "changed pair or incomplete material coverage"
     return row
+
+
+def _tangents(axes, normals):
+    a = np.asarray(axes, float)
+    if (a.shape != (2, 3) or not np.isfinite(a).all()
+            or not np.allclose(a @ a.T, np.eye(2), rtol=0., atol=1e-12)
+            or not np.allclose(np.cross(*a), normals, rtol=0., atol=1e-12)):
+        raise ValueError("orthonormal tangent rows must cross to the inward normal")
+    return a
+
+
+def _checkpoint(pair, axes, frame, positions, normals, area, params, nodes, temperature, previous=None):
+    """Restore only exactly matched material samples. Face order may change."""
+    if not isinstance(pair, str) or not pair.strip():
+        raise ValueError("identify both material partners")
+    basis = _tangents(axes, normals)
+    lookup = {tuple(x): i for i, x in enumerate(positions)}
+    if len(lookup) != len(area):
+        raise ValueError("ambiguous material samples")
+    record = dict(pair=pair, frame=frame, axes=basis.tolist(), sample_m=positions.tolist(),
+                  nodes_m=nodes.tolist(), weight_m2=area.tolist(), law=params[:5, 0].tolist())
+    if previous is None:
+        return record, np.zeros_like(normals), np.zeros(nodes.size), np.zeros(1)
+    if any(previous.get(k) != record[k] for k in ("pair", "frame", "nodes_m", "law")):
+        raise ValueError("changed material pair, frame, nodes or mechanical law")
+    if previous.get("temperature_K") != (None if temperature is None else temperature.tolist()):
+        raise ValueError("supply saved temperatures as initial_K")
+    old = _tangents(previous["axes"], normals)
+    points = np.asarray(previous["sample_m"], float)
+    if points.shape != positions.shape:
+        raise ValueError("changed sample count")
+    order = np.array([lookup.get(tuple(x), -1) for x in points])
+    if (order.min() < 0 or len(np.unique(order)) != len(area)
+            or not np.array_equal(previous["weight_m2"], area[order])):
+        raise ValueError("unmatched or duplicate material samples")
+    anchor = np.asarray(previous["local_anchor_m"], float)
+    u = np.asarray(previous["displacement_m"], float)
+    loss = np.asarray(previous["cumulative_slip_work_J"], float)
+    if (anchor.shape != (len(area), 2) or u.shape != nodes.shape or loss.shape != (1,)
+            or loss[0] < 0 or not all(np.isfinite(v).all() for v in (anchor, u, loss))):
+        raise ValueError("invalid saved contact state")
+    restored = np.empty_like(normals)
+    restored[order] = (anchor @ (old @ basis.T)) @ basis
+    return record, restored, u.ravel().copy(), loss.copy()
