@@ -4160,3 +4160,48 @@ pair_work 在保持正向、无重叠的 P1 压板 yz 投影上，沿逐段仿�
 增量模减上限增量的非负部分再除切向刚度，按符号和有理平方独立比较。
 超出则储存输入不相容，通过仍不足以证明可行。摇摆例按固定空间求积，
 每热窗分两段，跨点采用浮点合计。
+
+### Which platen node heats on reversal? / 回程时压板哪一处升温？
+
+```sh
+os-physics examples/pair_heat.json --fields history
+```
+
+pair_heat uses one shoe quadrature point with area_m2 of reference area
+and an input path as for pair_work. Supply one duration_s entry per leg.
+Node zero is the shoe, followed by the platen nodes in reference order.
+Specify the full constant capacity and conductance matrices including any
+exchange or bath paths. The shoe gets shoe_share of friction work, the
+projected material triangle gets the rest. Matrix entries use J/K and
+W/K. Temperature rises refer to one fixed datum. Optional probes are
+signed linear combinations of nodal rises at each leg end.
+
+Replay the entire spring history through each leg. Keep area, work and
+power-limit warnings separate. Within each piece, put each modal response
+on the same shoe and platen pair. Optimize its three barycentric weights
+within their projected bounds and unit sum. Bound modal decay over the
+piece before summing its recorded mass. Keep intervals in modal space
+throughout. deposited_J bounds each node separately. The bounds depend on
+recorded chord masses, chart events and fixed motion. They omit rounding,
+unresolved contact paths and thermal feedback. They apply to a nonnegative
+work measure even when the stored mass fails a rate test.
+
+The synthetic 1 Pa slider travels 0.75 m in each direction. Slip starts
+after 1/6 and 1/3 of the respective legs. Work is 0.625 and 0.5 J.
+With 32 bins the right minus left end temperature changes from positive
+to negative. Direct integration of moving shape functions with matrix
+exponentials checks both legs. Original and whole-span capacity tests
+each flagged one and two pieces on stack A. These failures remain visible.
+
+pair_heat 输入单个滑块材料点、参考面积及 pair_work 路径，每段运动给一个
+时长。节点零代表滑块，其后为参考顺序的压板节点。给定完整恒定热容及
+热导矩阵（J/K、W/K，含换热与热浴）。摩擦功按 shoe_share 分给滑块，
+其余按运动配对位置分给压板。可选 probes 为各段末相对同一基准温升的
+有符号线性组合。逐段重放全部弹簧历史，每片按同一材料对合并模态响应，
+在投影范围与和为一约束下优化重心权重，再包住片内模态衰减。持续传递
+模态区间，deposited_J 逐节点独立包络。依赖已记录的弦功与配对事件，
+不含舍入、漏检路径和热反馈，质量超限时也只表示给定非负功测度的条件界。
+
+合成例往返各走 0.75 m，摩擦上限 1 Pa，各段的 1/6 和 1/3 后滑移，做功
+0.625 和 0.5 J。32 格下右减左末温由正转负。用移动形函数和矩阵指数
+独立积分核对。A 栈原上限及整片上限均在去程标记一片、回程标记两片。

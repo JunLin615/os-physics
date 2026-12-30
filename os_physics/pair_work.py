@@ -55,6 +55,7 @@ def solve(*, platen_reference_yz_m, faces, platen_xyz_m, point_xyz_m, point_refe
         mean = piece["mean"]
         groups[piece["bin"]].append(dict(
             fraction=piece["fraction"], work_J_m2=work, loaded_offset=label,
+            nodes=piece["nodes"], centre=piece["centre"], radius=piece["radius"],
             over_capacity=None if mean is None else mean["over_capacity"],
             full_span_over=_capacity(work, piece["chord"])))
 
