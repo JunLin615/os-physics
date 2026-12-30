@@ -309,20 +309,40 @@ def _sample_moments(hz, scale, damping, grid, cutoff, skew, ppm, shared, local):
     """Exact sign expansion for a common and an independent two-point clock."""
     t, weights, _ = grid
 
-    def evaluate(offset):
-        values = _point_history(hz*scale, damping, t, cutoff, skew+offset, ppm)
-        values[:, :, 1] /= scale
-        return values
     residuals = None
     if shared or local:
-        pp, pm = evaluate(shared+local), evaluate(shared-local)
-        mp, mm = evaluate(-shared+local), evaluate(-shared-local)
-        values = .25*((pp+pm)+(mp+mm))
-        residuals = (.25*((pp+pm)-(mp+mm)) if shared else None,
-                     .25*((pp-pm)+(mp-mm)) if local else None,
-                     .25*((pp-pm)-(mp-mm)) if local and shared else None)
+        actual = t*(1.+ppm*1.e-6)+skew
+        earliest = actual-(shared+local)
+        if (earliest[0] < 0 or not np.isfinite(actual+shared+local).all()
+                or np.any(np.diff(actual) <= 0)):
+            raise ValueError("sample_skew_s and sample_drift_ppm must preserve increasing nonnegative times")
+        beta = np.sqrt(1-damping**2)
+        pole = 2*np.pi*(hz*scale)*(-damping+1j*beta)
+
+        def expansion(p):
+            # Factor at the earliest sample to avoid growing exponentials.
+            # Differences survive even when t +/- jitter rounds back to t.
+            start = np.exp(earliest[:, None]*p)
+            x = .5*np.expm1(p*(2*shared))
+            y = .5*np.expm1(p*(2*local))
+            return (start*(1+x)*(1+y), start*x*(1+y), start*(1+x)*y, start*x*y)
+
+        terms = expansion(pole)
+        if cutoff is not None:
+            rate = 2*np.pi*cutoff
+            terms = [(rate*z+pole*w)/(rate+pole) for z, w in zip(terms, expansion(-rate))]
+
+        def coordinates(z):
+            velocity = z.imag/beta
+            return np.stack((z.real+damping*velocity, velocity/scale), axis=-1)
+
+        values = coordinates(terms[0])
+        residuals = (coordinates(terms[1]) if shared else None,
+                     coordinates(terms[2]) if local else None,
+                     coordinates(terms[3]) if local and shared else None)
     else:
-        values = evaluate(0.)
+        values = _point_history(hz*scale, damping, t, cutoff, skew, ppm)
+        values[:, :, 1] /= scale
     means = (weights @ values.reshape(len(t), -1)).reshape(weights.shape[0], len(hz), 2)
     return means, residuals
 

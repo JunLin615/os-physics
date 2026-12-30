@@ -931,3 +931,19 @@ trigger_s 可整体平移不同序列。标称拟合不反演时钟。上述合�
 算例将 y 采样周期从 1 改到 4 ms 后，ADC 均方根由 8.969 增至
 13.341 nm √kg，抖动增益由 0.01815 降至 0.01524。用差分消去常数
 基线与独立帽函数积分复核，未验证任意病态拟合。
+
+### Jitter smaller than a time spacing / 小于时间间距的抖动
+
+For the two-sign model, each exponential starts at the earliest of
+the four sample instants. A clock with amplitude h contributes factors
+1 + expm1(2 p h)/2 and expm1(2 p h)/2 for mean and sign contrast at
+pole p. Multiply the factors before combining the oscillator and filter.
+This preserves small contrasts when adding h directly to the timestamp
+would round it away. Phase and cancellation between poles remain subject
+to floating point error. See tests/test_clock_contrast.py for an 80-digit
+check with and without filtering.
+
+双符号模型从最早采样时刻展开指数项。各时钟按上述公式分别求均值
+与符号系数，先相乘再组合振子和滤波器。即使直接加到时间戳时会被
+舍入抹去，也可保留微小抖动贡献。相位舍入与极点间相消仍可能影响
+结果。测试用 80 位十进制分别核对带滤波与无滤波的四种符号组合。
