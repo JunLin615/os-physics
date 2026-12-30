@@ -64,3 +64,24 @@ class Patch(unittest.TestCase):
             with self.assertRaises(ValueError):
                 run(dict(data, relative_probes={"bad": dict(
                     p, response_uv=dict(p["response_uv"], **change))}), "base_history")
+
+    def test_common_and_distinct_clocks(self):
+        from unittest.mock import patch
+        from os_physics import base_probes
+
+        data = request()
+        p = data["relative_probes"]["side"]
+        p.update(window_bounds=True, readout=dict(tau_s=.1, initial_m=1.e-6))
+        area = dict(p, patch_m=[[0., 0., 0.], [.3, 0., 0.], [0., 0., .4]],
+                    readout=dict(tau_s=.1, initial_m=-2.e-6))
+        del area["point_m"]
+        slow = dict(area, readout=dict(tau_s=.11, initial_m=-2.e-6))
+        short = dict(slow, windows_s=[[.002, .006]])
+        data["relative_probes"].update(area=area, slow=slow, short=short,
+                                      simple=dict(short, window_bounds=False))
+        with patch.object(base_probes, "_means", wraps=base_probes._means) as calls:
+            readings = run(data, "base_history")["relative_probes"]
+            self.assertEqual(calls.call_count, 4)
+        for name, spec in data["relative_probes"].items():
+            single = run(dict(data, relative_probes={name: spec}), "base_history")
+            self.assertEqual(single["relative_probes"][name], readings[name])

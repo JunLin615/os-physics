@@ -354,6 +354,7 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
                      for face in combinations(cell, 3))
     faces = [face for face, n in counts.items() if n == 1]
     results = {}
+    previous = None
     for name, spec in probes.items():
         if not isinstance(spec, dict) or spec.get("frame") != structure["frame"]:
             raise ValueError(f"probe {name} must use the structure frame")
@@ -420,8 +421,13 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
             initial = y0*np.exp(-windows[:, 0]/tau)*(-np.expm1(-width)/width)
             row["readout"] = dict(tau_s=tau, initial_m=y0)
         if candidates:
-            gradients = np.zeros((*windows.shape, len(square))) if window_bounds else None
-            raw, means = _means(windows, times, force, q, velocity, square, decay, tau, gradients)
+            # Modal integration depends only on timing and lag within
+            # this history. Keep just the latest result for probe arrays.
+            key = windows.tobytes(), tau, window_bounds
+            if key != previous:
+                gradients = np.zeros((*windows.shape, len(square))) if window_bounds else None
+                raw, means = _means(windows, times, force, q, velocity, square, decay, tau, gradients)
+                previous = key
             for candidate in candidates:
                 shape = phi.reshape(-1, 3, len(square))[candidate["vertices"]]
                 projection = np.einsum("i,j,ijk->k", candidate["weights"], axis, shape)
