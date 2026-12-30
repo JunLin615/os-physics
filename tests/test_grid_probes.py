@@ -88,3 +88,35 @@ class GridProbes(unittest.TestCase):
             for key in ("history_rise_K", "history_radius_K"):
                 np.testing.assert_allclose(ref[key], other[key][::2], atol=1e-15, rtol=0.)
         self.assertGreater(ref["truncation_radius_K"], 0.)
+
+    def test_dimension_reduction_and_breaking_symmetry(self):
+        grid = dict(shape=[1, 2, 2], spacing_m=[1., .5, .5], k_W_mK=1.,
+                    capacity_J_m3K=1., faces={"x-": dict(temperature_K=300.)})
+        box = dict(frame="local", low_m=[0.]*3, high_m=[1., 1., .5],
+                   modes_xyz=[64, 1, 1], lag_s=.1)
+        q = [1., 3., 1., 3.]
+        data = dict(kind="thermal", grid=grid, grid_probes=dict(a=box),
+                    times_s=[0., .2, .7], initial_K=[300.]*4, extra_power_W=[q, q])
+
+        def series():
+            return solve(data)["grid_probes"]["a"]["series"]
+
+        a = series()
+        self.assertEqual(a["reduced_axes"], dict(y="probe", z="source"))
+        self.assertAlmostEqual(a["omitted_lower_per_m2"], (64.5*np.pi)**2)
+        box["high_m"][2] = 1.
+        b = series()
+        for key in ("indicated_rise_K", "history_radius_K"):
+            self.assertEqual(a[key], b[key])
+        box["high_m"][2] = .5
+        data["extra_power_W"][-1] = [1., 3., 1., np.nextafter(3., 4.)]
+        self.assertEqual(series()["reduced_axes"], dict(y="probe"))
+        data["extra_power_W"][-1] = [1., 3., 1., 8.]
+        c = series()
+        self.assertAlmostEqual(c["omitted_lower_per_m2"], np.pi**2)
+        box["modes_xyz"] = [64, 100, 64]
+        fine = series()
+        self.assertEqual(fine["effective_modes_xyz"], [64, 1, 64])
+        error = abs(c["indicated_rise_K"][-1]-fine["indicated_rise_K"][-1])
+        self.assertGreater(error, a["indicated_radius_K"][-1])
+        self.assertLess(error, c["indicated_radius_K"][-1])
