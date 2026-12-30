@@ -9,18 +9,8 @@ from .shoe_first_update import trace
 from os_physics.project import loads
 
 
-def linear(row):
-    """Small rational elimination on exact binary64 inputs, lengths in m."""
-    a = [list(map(Fraction, values)) for values in row["matrix"]]
-    b = list(map(Fraction, row["rhs"]))
-    x = list(map(Fraction, row["step"]))
+def eliminate(a, b):
     n = len(b)
-    if not 0 < n <= 24 or len(a) != n or any(len(r) != n for r in a) or len(x) != n:
-        raise ValueError("expected small square system")
-
-    def residual(step):
-        return max(abs(sum(v*u for v, u in zip(r, step))-f) for r, f in zip(a, b))
-
     aug = [r+[f] for r, f in zip(a, b)]
     for i in range(n):
         pivot = max(range(i, n), key=lambda j: abs(aug[j][i]))
@@ -33,6 +23,22 @@ def linear(row):
             if j != i and aug[j][i]:
                 aug[j] = [u-aug[j][i]*v for u, v in zip(aug[j], aug[i])]
     exact = [r[-1] for r in aug]
+    return exact
+
+
+def linear(row):
+    """Small rational elimination on exact binary64 inputs, lengths in m."""
+    a = [list(map(Fraction, values)) for values in row["matrix"]]
+    b = list(map(Fraction, row["rhs"]))
+    x = list(map(Fraction, row["step"]))
+    n = len(b)
+    if not 0 < n <= 24 or len(a) != n or any(len(r) != n for r in a) or len(x) != n:
+        raise ValueError("expected small square system")
+
+    def residual(step):
+        return max(abs(sum(v*u for v, u in zip(r, step))-f) for r, f in zip(a, b))
+
+    exact = eliminate(a, b)
     if residual(exact):
         raise ArithmeticError("nonzero rational residual")
     rounded = list(map(float, exact))
