@@ -720,3 +720,27 @@ interval_mean_radius_K 仅计截断。合成首窗 1 ns 分别升高 1.20642、
 1.55390 mK。旧示值和原热模态的平均权重如上式，相等速率取导数极限，
 余量分给新稳态目标。小速率用指数的九次展开积分。正权平均保持余项界。
 初始偏移首窗贡献乘 F(y)，进入下一窗前衰减至原来的 exp(−y)。
+
+### Windows between saves / 保存点之间的变窗
+
+```sh
+python -m benchmarks.cube_pulse --exact-grid --lag-s 5e-10 --initial-indicated-k 300.001 --scale 2 --window-s 7.5e-10 1.25e-9 | os-physics - --fields grid_probes/sensor/windows,grid_probes/sensor/series/windows
+```
+
+With `lag_s`, add `windows_s` as a nonempty list of [start,end] pairs
+inside the history, in seconds. Overlaps are allowed. The grid uses
+the same linear surface-trace filter as assembly thermometers on box
+averages. In the series, intersect each window with each constant-power
+interval. Propagate thermal and filter states to the intersection's left
+edge, then apply the mean weights for its width. Average contributions
+and truncation bounds by duration. This avoids subtracting long
+integrals for a narrow gate. The synthetic 0.75–1.25 ns window spans
+switch-off. The grid reports 300.002123 K and the series rise is
+2.462090 ± 0.000047 mK. No additional grid saves enter the filter.
+
+指定 lag_s 后可用 windows_s 给出非空的秒数起止对列表，须位于历程内、
+窗长为正，可重叠。网格用与装配温度计相同的线性插值滤波。级数对每段
+恒功率和窗口的交集先推进至左端，再按交集宽度计算均值权重，最后依时长
+合成读数和截断界。窄窗无需相减两次长积分。合成 0.75–1.25 ns 窗跨过
+关断，网格报 300.002123 K，级数温升 2.462090 ± 0.000047 mK。
+未增加网格保存点。

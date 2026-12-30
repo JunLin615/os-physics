@@ -74,3 +74,23 @@ class Lag(unittest.TestCase):
             probe["initial_indicated_K"] = bad
             with self.assertRaises(ValueError):
                 solve(data)
+
+    def test_windows_cross_power_changes(self):
+        data = case(1, "exponential", 1, .5e-9)
+        box = data["grid_probes"]["sensor"]
+        box.update(initial_indicated_K=300.001,
+                   windows_s=[[.75e-9, 1.25e-9], [0., 1.e-9], [1.e-9, np.nextafter(1.e-9, 2.e-9).item()]])
+        probe = solve(data)["grid_probes"]["sensor"]
+        a = probe["series"]
+        self.assertAlmostEqual(probe["windows"][1]["mean_K"], probe["interval_mean_K"][0])
+        self.assertAlmostEqual(a["windows"][2]["mean_rise_K"], a["indicated_rise_K"][1], places=15)
+        fine = case(4, "exponential", 1, .5e-9)
+        fine["grid_probes"]["sensor"].update(initial_indicated_K=300.001)
+        b = solve(fine)["grid_probes"]["sensor"]["series"]
+        for key, field in (("mean_rise_K", "interval_mean_rise_K"), ("radius_K", "interval_mean_radius_K")):
+            self.assertAlmostEqual(a["windows"][0][key], np.mean(b[field][3:5]), places=15)
+            self.assertAlmostEqual(a["windows"][1][key], a[field][0], places=15)
+        for bad in (None, [], [[0., 0.]], [[0., 3.e-9]], [[False, 1.e-9]]):
+            box["windows_s"] = bad
+            with self.assertRaisesRegex(ValueError, "windows_s"):
+                solve(data)
