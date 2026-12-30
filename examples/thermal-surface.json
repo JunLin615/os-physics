@@ -1,0 +1,23 @@
+{
+  "kind": "thermal",
+  "metadata": {"source": "Synthetic insulated plate with a fan and a colder enclosure"},
+  "grid": {
+    "frame": "plate",
+    "shape": [2, 1, 1],
+    "spacing_m": [0.005, 0.1, 0.1],
+    "k_W_mK": 0.5,
+    "capacity_J_m3K": 1000000,
+    "faces": {
+      "x-": {"flux_W_m2": 500},
+      "x+": {
+        "h_W_m2K": [0, 10, 30],
+        "ambient_K": 300,
+        "emissivity": 0.9,
+        "surroundings_K": 280
+      }
+    }
+  },
+  "initial_K": [300, 300],
+  "times_s": [0, 60, 120, 180],
+  "path_energy": true
+}

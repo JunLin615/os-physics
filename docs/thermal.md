@@ -49,7 +49,8 @@ Cell centers are returned under grid.centers_m in the named right-handed
 Cartesian frame, with origin_m at the minimum corner (default zero).
 Internal links use series half-cell resistances, assuming perfect interfaces by default.
 Specify one boundary per whole face in faces (x-, x+, y-, y+, z-, z+).
-Use temperature_K, inward flux_W_m2, or h_W_m2K with ambient_K. Unspecified
+Use temperature_K, inward flux_W_m2, h_W_m2K with ambient_K, or the radiating
+face law below. Unspecified
 faces are insulated. Temperature and film boundaries include the half-cell
 resistance and contribute to environment_W. Additional top-level nodal data
 act directly on centers. power_W output sums generation, imposed face fluxes
@@ -72,9 +73,60 @@ grid 内 shape 和 spacing_m 分别指定三向格数和步长。origin_m 为最
 frame 为右手坐标系名称。单元中心 centers_m 以 x 最快、z 最慢排列。热导率 k_W_mK、
 体热源 generation_W_m3 和体积热容 capacity_J_m3K 可以为常数或按此顺序给出。
 内部界面按两个半单元热阻串联，默认理想接触。faces 内可给 x- 等整面设置
-恒温、向内热流密度或对流换热，默认绝热。外部散热见 environment_W，
+恒温、向内热流密度、对流换热或下文辐射边界，默认绝热。外部散热见 environment_W，
 恒温节点散热见 sink_W，均向外为正。另给的节点功率会与体热源和表面热流相加。
 峰值平衡残差 residual_W 仅反映迭代收敛，应另做网格加密检查。
+
+## Convection and radiation at one exterior face / 同一外表面的对流与辐射
+
+```sh
+os-physics examples/thermal-surface.json --fields temperature_K,surface_exchange
+```
+
+For a Cartesian grid, set a whole face such as `grid.faces["x+"]` to
+`{"emissivity":0.9,"surroundings_K":280,"h_W_m2K":10,"ambient_K":300}`.
+Omit the last two fields for radiation alone. Use constant emissivity
+in (0,1], positive temperatures and nonnegative h. Temperatures and h
+can each be constant or supplied per interval for backward Euler.
+The synthetic example switches a fan from 0 to 10 to 30 W/(m² K)
+with a fixed 280 K black enclosure. Steady cases use scalars.
+
+For each exterior cell face solve the massless surface balance
+
+    (Tc − Ts)/R = A h (Ts − Tair) + A ε σ (Ts⁴ − Tsky⁴)
+    R = Δx/(2 k A)
+
+with cell temperature Tc, face temperature Ts and normal spacing Δx.
+The two flows share a single half-cell resistance. Both are positive
+outward and can have opposite signs. The radiating face sees a large
+black enclosure at unit view factor. Use the existing enclosure model
+for mutual radiation. Top-level nodal baths still act directly on the
+cell center. Avoid applying the same surface twice.
+
+For each such face, `surface_exchange` lists node IDs, face centers in
+the grid frame, area per patch, final temperatures and separate rates.
+`interval_end_K` follows `times_s[1:]` under each interval's conditions.
+The cell balance includes both losses in `environment_W`. With
+`path_energy`, use `radiation_start` and `convection_start` as zero-based
+offsets into each interval's `paths.radiation_J` and `paths.convection_J`
+for as many entries as there are nodes on that face. Convection entries
+are omitted if h is always zero. Linear exponential propagation and
+modal grid references do not support this nonlinear boundary.
+
+在规则网格整面（如 x+）同时指定发射率、黑腔温度、对流系数和气温。
+省去后两项即为纯辐射。发射率为 (0,1] 内常数，绝对温度为正，
+对流系数非负。稳态用常数，后向欧拉瞬态的各温度和对流系数也可逐段
+给出。示例将风冷系数由 0 切到 10 再到 30 W/(m² K)，黑腔保持 280 K。
+
+按上式逐外表面单元求无热容的面温 Ts，Tc 为单元中心温度，Δx 为
+法向格距。两条路径共用一个半单元热阻，向外为正，可异号。假设对
+大黑腔视因子为一。面间辐射另用腔体模型。顶层节点边界仍直接作用于
+单元中心，避免重复施加。surface_exchange 分面列出网格坐标系中的
+面中心、节点编号、每片面积、末温与两种散热率。interval_end_K
+按各时段条件给出段末面温，对应 times_s 去掉初值。两种损失已计入
+environment_W。开启 path_energy 后按上述起始下标（从零计）
+从每段路径热量数组中取该面的节点数项。全程无风冷时省略对流项。
+此非线性边界不适用线性指数推进和网格模态参照。
 
 ## Contact and heater pulses · 接触与脉冲加热
 
