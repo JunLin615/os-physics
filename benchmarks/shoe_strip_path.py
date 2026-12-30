@@ -11,13 +11,16 @@ from .shoe_strip_transfer import replay
 def path(steps=2, bins=1, chords=1, *, level=0, force_level=1, n=4,
          platen_K=10., tolerance_K=1e-12, iterations=12, fronts=None, capture=None, share=.5,
          force_fronts=None, sample_normal=False, report_slip=False, platen=None,
-         relaxation=.5, mechanical_iterations=80, local=False):
+         relaxation=.5, mechanical_iterations=80, local=False, repartner=False):
     """Iterate the complete final 1 ms, replaying each prefix from cold anchors."""
     if (any(type(k) is not int or k < 1 for k in (iterations, steps, bins, chords))
             or not 0 < tolerance_K < math.inf or not math.isfinite(platen_K)):
         raise ValueError("positive budget, counts, tolerance and finite platen rise required")
     if report_slip and fronts is None:
         raise ValueError("slip contrasts require common thermal points")
+    if repartner and (level != force_level or fronts is None
+                      or not np.array_equal(fronts, force_fronts)):
+        raise ValueError("updated partner paths require common mechanical and thermal samples")
     shifts = np.r_[0., np.linspace(-.04e-6, .12e-6, steps+1)]
     rocks = np.r_[-2e-5, np.linspace(2e-5, -2e-5, steps+1)]
     rises = np.zeros((steps+2, 8))
@@ -30,7 +33,7 @@ def path(steps=2, bins=1, chords=1, *, level=0, force_level=1, n=4,
         rows = stroke(shifts, level=force_level, entry=True, ramp=True, rock_rad=rocks,
                       path_rise_K=rises, platen=platen, sheet_path_K=sheets, relaxation=relaxation,
                       iterations=mechanical_iterations,
-                      force_fronts=force_fronts, sample_normal=sample_normal)
+                      force_fronts=force_fronts, sample_normal=sample_normal, repartner=repartner)
         if capture is not None:
             if not trace:
                 capture["cold"] = rows
@@ -71,7 +74,7 @@ def path(steps=2, bins=1, chords=1, *, level=0, force_level=1, n=4,
         rises = target
     return dict(steps=steps, bins=bins, chords=chords, level=level, force_level=force_level,
                 n=n, platen_K=platen_K, tolerance_K=tolerance_K, converged=error <= tolerance_K,
-                trace=trace, segments=segments, platen=platen,
+                trace=trace, segments=segments, platen=platen, repartner=repartner,
                 delta_force_N=np.subtract(trace[-1]["force_N"], trace[0]["force_N"]).tolist(),
                 delta_work_J=trace[-1]["work_J"]-trace[0]["work_J"])
 
