@@ -2428,3 +2428,27 @@ clocks and rate changes during a pulse are outside this comparison.
 最大增益。由非负斜率，统一代价为 2000/41 乘最大增益、采样时刻和
 r，因果拟合再按可见指数质量缩减。速率变化 0、1、5 ppb 时条件余量
 为 +20.656、+16.195、−1.649 nK，末项未决。未含标定钟差和脉冲内变速。
+
+### One clock for calibration and follow-up / 标定和补测共用时钟
+
+Add `--shared-clock` to the preceding command, with r in 0, 5e−10
+and 1e−9. Carry the same rate radius into both calibration pulses.
+For each pure channel multiply its energy slope ceiling by r times
+the sum of the affected ages. At switch-off these ages are 100 or
+20 ms. For cooling add 200 and 100 ms, or 40 and 20 ms, because the
+spatial heating has both signs. With unknown split weights w, add the
+linear form w·errors to both sides' allowances and refit. This outer
+set allows each reading to move in either direction. It can include
+changes no single clock could produce. Keep all previous budgets.
+The causal margins become +20.656, +3.982 and −12.692 nK. The last
+remains unresolved even though the follow-up-only test had a positive
+margin at 1 ppb. These are conditional on the ideal slopes.
+
+上节命令增加 `--shared-clock`，令 r 分别为 0、5e−10、1e−9。两次
+标定也按同一速率半径计算。各纯路径的能量斜率上限乘 r 及受影响的
+阶跃时长之和。停热时用 100 或 20 ms，冷却时因热源有正负两种符号，
+用 200+100 或 40+20 ms。按待拟合分流权重对这些误差作线性加权，
+增至上下两侧的容许范围后重新拟合。该外包允许各读数独立选取方向，
+可含单一时钟无法产生的扰动。保留已有预算，因果余量为 +20.656、
++3.982 和 −12.692 nK。1 ppb 时仅扰动补测曾有正余量，加入标定后
+未决。以上取决于理想模型的斜率上限。
