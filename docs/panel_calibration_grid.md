@@ -1402,3 +1402,33 @@ additional target sensor errors. Both are synthetic ambiguities.
 保留同一空间级数尾界。±4 ns 两套结果如上，±.3 ppm 速率两套结果
 也分别跨在 .4772665 K 两侧。均为合成歧义，未计舍入、标定后时钟
 变化与额外测量误差。
+
+### A residual thermal mode / 残留初温模态
+
+```sh
+python -Werror -m benchmarks.probe_common_pulse --initial-K 2.5e-7
+python -Werror -m benchmarks.probe_common_pulse --initial-K 4e-7
+python -Werror -m benchmarks.probe_common_pulse --initial-K=-4e-7
+```
+
+Change only the target shot. Add a transversely uniform initial
+temperature A sin(πx/(2L)) relative to the original fixed reference.
+The detector paths start matched to the detector's weighted spatial
+average. This is an absolute comparison to the original baseline,
+without re-zeroing at pulse onset. The mode decays at 0.1(π/2)² per
+second. Its filtered average increases with lag for A positive because
+the exponential filter samples earlier, warmer history, extended by
+the initial value before time zero. Evaluate both lag endpoints and
+reverse the contribution bounds for negative A.
+
+The exposure retains about 0.97629 K per kelvin of A. At +250 nK the
+second box straddles the limit at the stated truncation. At +400 nK
+both boxes are above, at −400 nK both below. These are synthetic
+perturbations of a single mode. Other profiles, detector mismatch
+at startup and actual precision remain untested.
+
+只改目标脉冲的初场，在原固定基准上叠加横向均匀的第一轴向模态。
+两条探头路径均从空间加权初值出发，不在开脉冲时重新校零。正幅时
+滞后越大，保留越多较早的高温，故可用时间常数端点控制。每开尔文
+模态幅度在曝光中保留约 0.97629 K。+250 nK 时第二格未决，±400 nK
+分别使两格同在上侧、同在下侧。仅限单个合成模态。
