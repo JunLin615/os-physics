@@ -3012,3 +3012,35 @@ rises survive fitting even with nonnegative lumped snapshots. No clipping,
 mechanical rebalance or measured validation.
 表中力为固定位移下的峰值残差。集中热容快照非负时拟合仍出现数值负温升。
 未截断、未重新求力平衡、无实测验证。
+
+### Separating thermal capacity from transfer / 分离热容与回传
+
+Use the same trajectory and friction sources. Cross both evolution
+capacities with both transfer matrices, keeping the uniform energy repair
+in all four runs. The two diagonals reproduce the previous procedure.
+
+使用同一轨迹和摩擦热源，分别组合两种推进热容和两种回传权重。
+四种组合均保留均匀储热补偿，对角两项即上文原算法。
+
+```sh
+for weights in consistent lumped; do
+  python -Werror -m benchmarks.shoe_partner_return /tmp/paired52.json --strip-order 6 --transfer "$weights"
+  python -Werror -m benchmarks.shoe_partner_return /tmp/paired52.json --strip-order 6 --transfer "$weights" --lumped
+done
+python -Werror -m unittest discover -s tests -p test_partner_return.py
+```
+
+Compare fine_min_K (before transfer), raw_min_K (before uniform shift)
+and min_K per body. Row sums of the two capacity matrices coincide, so
+only the transfer changes at fixed evolution. For a unit rise on one
+fine shoe node at a time (three layers and two divisions per lateral
+axis), the raw weighted average is nonnegative to roundoff. Under either
+metric at least one raw fit goes below −0.01 K. A negative reconstructed
+rise can therefore originate in the fit even without thermal evolution
+or energy repair. Keep the signed values.
+
+逐体比较细网格 fine_min_K、均匀补偿前 raw_min_K 与补偿后 min_K。
+两种热容矩阵行和相同，固定推进时只有传递改变。靴体取三层、面内
+各轴二分，逐个细节点施加单位温升。原始加权平均在舍入范围内非负，
+两种权重的原始拟合均至少有一次低于 −0.01 K。即使无热演化和储热
+补偿，拟合本身也可能造成负温升。保留符号。

@@ -42,3 +42,26 @@ class Return(unittest.TestCase):
             self.assertAlmostEqual(result["refined_J"], value, delta=1e-15)
             self.assertAlmostEqual(result["work_J"], T[-1] @ metric.sum(axis=0), delta=1e-15)
             self.assertLess(residual, 1e-15)
+
+    def test_transfer_weights_at_fixed_temperature(self):
+        from benchmarks.shoe_partner_return import metric_for
+
+        grid = slab_grid(3, True, 2)
+        x = np.array(grid["nodes_m"])
+        P = basis(x, True)
+        C = layout(motion(.002, "reset"))[2][:8]
+        yz = x[np.unique(grid["faces"]["x+"]), 1:]
+        M = body(yz, 3, True, True, plane=2)[0]
+        D = metric_for(grid, 3, 2, True, "lumped", M)
+        np.testing.assert_allclose(M, metric_for(grid, 3, 2, True, "consistent", D))
+        np.testing.assert_allclose(D.sum(axis=0), M.sum(axis=0))
+        self.assertEqual(np.count_nonzero(D), len(x))
+        T = np.eye(len(x))
+        for W in (D, M):
+            smooth, correction = project(W, P, T, C, False)
+            fit, delta = project(W, P, T, C, True)
+            np.testing.assert_allclose(C @ smooth.T, M.sum(axis=0), atol=1e-15)
+            np.testing.assert_allclose(C @ fit.T, M.sum(axis=0), atol=1e-15)
+            self.assertGreaterEqual((smooth-correction[:, None]/C.sum()).min(), -1e-14)
+            self.assertLess((fit-delta[:, None]/C.sum()).min(), -.01)
+        self.assertGreater(abs(project(M, P, T, C, True)[0]-project(D, P, T, C, True)[0]).max(), .01)
