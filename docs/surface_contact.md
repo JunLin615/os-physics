@@ -2766,3 +2766,29 @@ point reference does not change the strip solver.
 0.705839 J/m²。核对直接微分方程、分步、快速转向与末限趋零。
 边界输出若舍入越界则向内缩以便重启。近相切和尺度极差时仍对舍入敏感。
 独立点对照未更改条带求解器。
+
+#### Common refinement in time / 各时刻接触区的公共剖分
+
+`python -m benchmarks.shoe_strip_ramp` freezes the equilibrated
+entry-enabled withdrawal and simultaneous return. On each original
+face subdivide by every sampled zero-pressure line. Replay affine
+motion and signed pressure at the resulting material samples. Use
+the opening, entry and positive-cap rules on their respective pieces.
+As a control replay the original endpoint update at the same points
+for segments that remain closed.
+
+With four steps per leg and level 1, 576 points ever see positive
+pressure. Withdrawal and return dissipate 14.250 and 2.332 nJ,
+excluding initial loading. Final z shear changes by −31.22 µN,
+split into −31.83 µN from the update and +0.61 µN from quadrature.
+The update contribution was −32.23 µN at level 0. This is a residual
+on the frozen solution. Rebalancing may change the path. No heat
+feedback and the synthetic offset limit remains exceeded.
+
+冻结启用触点入口后的撤离及同步返回平衡路径，逐面按全部时刻的零压线
+分片，在同一批材料点按仿射位移和有符号压力重放。分别采用开离、
+重接触和持续正压规则；持续正压另在相同点用原端点更新对照。
+每程四步、一级求积，576 点曾受正压。扣除初始加载，撤离及返回耗散
+14.250 和 2.332 nJ。末态 z 剪力变化 −31.22 µN，更新规则贡献
+−31.83 µN，求积贡献 +0.61 µN。零级时规则贡献 −32.23 µN。
+这是冻结路径残差，重平衡可能改变结果。未返热，合成配对仍超限。
