@@ -2,7 +2,7 @@
 import numpy as np
 
 
-def solve(shape, size_m, frame, origin_m=(0, 0, 0), mirror_axes=""):
+def solve(shape, size_m, frame, origin_m=(0, 0, 0), mirror_axes="", axis_fractions=None):
     """Mesh a cuboid. Return right-handed tetrahedra and outward face triangles."""
     if len(shape) != 3 or any(type(n) is not int or n <= 0 for n in shape):
         raise ValueError("shape requires three positive integer brick counts")
@@ -21,6 +21,21 @@ def solve(shape, size_m, frame, origin_m=(0, 0, 0), mirror_axes=""):
     dims = (nx+1, ny+1, nz+1)
     ids = np.arange((nx+1)*(ny+1)*(nz+1)).reshape(dims, order="F")
     axes = [np.linspace(a, a+b, n+1) for a, b, n in zip(origin, size, shape)]
+    custom = {}
+    if axis_fractions is not None:
+        if not isinstance(axis_fractions, dict) or set(axis_fractions)-set("xyz"):
+            raise ValueError("axis_fractions must map x, y or z to normalized coordinates")
+        for name, values in axis_fractions.items():
+            i = "xyz".index(name)
+            points = np.asarray(values)
+            if (points.dtype.kind not in "iuf" or points.shape != (shape[i]+1,)
+                    or points[0] != 0 or points[-1] != 1 or not np.isfinite(points).all()
+                    or np.any(points[1:] <= points[:-1])):
+                raise ValueError(f"axis_fractions {name} needs increasing coordinates from 0 to 1")
+            if name in mirror_axes and not np.allclose(points+points[::-1], 1., rtol=0., atol=1e-14):
+                raise ValueError(f"mirror axis {name} needs symmetric coordinates")
+            axes[i] = origin[i]+size[i]*points.astype(float)
+            custom[name] = points.tolist()
     if any(not np.isfinite(axis).all() or np.any(np.diff(axis) <= 0) for axis in axes):
         raise ValueError("grid spacing lost at this origin, use a closer reference frame")
     nodes = np.column_stack([grid.ravel(order="F") for grid in
@@ -69,4 +84,5 @@ def solve(shape, size_m, frame, origin_m=(0, 0, 0), mirror_axes=""):
     return dict(nodes_m=nodes.tolist(), tetrahedra=cells.tolist(), frame=frame,
                 faces=faces, node_sets=node_sets, shape=list(shape),
                 size_m=size.tolist(), origin_m=origin.tolist(),
+                **({"axis_fractions": custom} if custom else {}),
                 **({"mirror_axes": mirror_axes} if mirror_axes else {}))

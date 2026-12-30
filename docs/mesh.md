@@ -487,3 +487,35 @@ compare_capacity 模式下按交集积分温度，sensor_weights 按重建网格
 时长在 [20.92094,20.92171] ms。n=6 普通和镜像网格一致热容只报
 9.527 和 9.421 ms，集中热容均为零。整面平均恢复对称后，局部读数
 仍可能漏报。
+
+### Concentrate layers near a heater / 热源附近加密
+
+```sh
+echo '{"kind":"mesh","frame":"bench","shape":[3,1,1],"size_m":[0.01,0.01,0.01],"axis_fractions":{"x":[0,0.5,0.9,1]}}' | os-physics - --fields nodes_m
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.panel_grading
+python -m benchmarks.panel_grading --normal 8 16 --transverse 8 16 --depth 1 --powers 2
+python -m benchmarks.panel_grading --normal 8 --transverse 8 --depth 4 --powers 2
+```
+
+Optional axis_fractions maps x, y or z to strictly increasing coordinates
+from 0 to 1 including both ends. Give one more coordinate than the number
+of bricks in that direction. Unspecified axes remain uniform. On a reflected
+axis coordinates must be symmetric about 1/2. Check element aspect ratios
+and conditioning separately.
+
+In the strip study, the physical x,y,z counts are normal, transverse and
+depth. After registration the local mesh shape is normal, depth, transverse.
+Use x/L=1−(1−i/n)^p with p=1 or 2, mirroring across the transverse midpoint.
+At 8×8×2, the change from uniform to graded alters the predicted hot duration
+from 0.406 to 13.858 ms with lumped capacity and 16.500 to 18.302 ms
+with consistent capacity. At 16×16×1 with p=2 the results are 19.420 and
+20.442 ms. Both still miss the continuum value near 20.921 ms.
+
+axis_fractions 按轴给出从 0 到 1 的严格递增坐标，含首尾，长度比该轴
+分段数多一。未指定轴保持均匀，镜像轴坐标须关于 1/2 对称。需另查单元
+长宽比和病态性。条带算例按物理 x、y、z 分别给出法向、横向、深度，
+注册前 shape 后两项互换。相同 8×8×2 预算下，法向从均匀改为二次
+加密，集中热容超温从 .406 增至 13.858 ms，一致热容从 16.500 增至
+18.302 ms。16×16×1 二次加密后分别为 19.420 和 20.442 ms，仍低于
+连续体约 20.921 ms。不能由这些样本推出通用误差界。
