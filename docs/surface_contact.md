@@ -3363,3 +3363,32 @@ at d=8 is −3.0700 µK. Neither the temperature nor force shift is resolved.
 力差出现换号。热扩散率 10⁻⁵ m²/s、步长 1 ms 时扩散长度仅 0.1 mm，
 八层时每层仍厚达 2.5 mm，投影末点最低温升为 −3.0700 µK。温升与
 力差均未收敛。
+
+#### Timed partner exchanges / 定时变配对
+
+`os_physics.shear_memory.pair_history` takes two rows of initial
+extensions and stiffnesses in material order, a shared relaxation time
+and chronological intervals. Each interval has `duration_s` and three
+lists in A order. `partner` is a permutation of zero-based B indices,
+`travel_m` gives signed relative travel and `cap_Pa` gives the Coulomb
+cap or None for separation. Both bedding states and viscous losses
+follow their material pads. Interface work and loss use the current
+pair. Averages divide by the total nominal area on one side. The
+instantaneous switch itself does no work in this idealized scalar
+model. No geometric search, impact or finite sliding solution is implied.
+
+`python -m benchmarks.shear_exchange` repeats the two-pad experiment
+with 0.25 ms separation and delays the prescribed switch into the 6 ms
+return. At delays of 0, 1, 3 and 6 ms (unchanged), mean return friction
+is 0.43187, 0.37305, 0.17894 and 0.10671 J/m². Bulk loss drops to
+0.28779 J/m² at 3 ms then rises to 0.32052 J/m² without exchange.
+
+两侧等面积垫块分别按材料顺序给出初始伸长、刚度和共同松弛时间。
+每段给时长及按 A 排列的 B 零基编号置换、相对位移和摩擦上限
+（分离取 None）。伸长和黏性损耗按材料跟踪，界面功和摩擦损耗按
+当段配对计，按单侧名义总面积求平均。标量模型假设瞬时换对本身
+无额外功，未求几何配对、冲击或实际有限滑移。
+
+双垫块分离 0.25 ms 后回程 6 ms。交换延迟 0、1、3、6 ms（不交换）
+时，平均回程摩擦耗散分别为 0.43187、0.37305、0.17894、0.10671 J/m²。
+体内损耗在 3 ms 降到 0.28779 J/m²，不交换时回升到 0.32052 J/m²。

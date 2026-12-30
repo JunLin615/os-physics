@@ -103,3 +103,51 @@ def pair_step(extension_m, stiffness_Pa_m, relaxation_s, duration_s, travel_m, c
     return dict(extension_m=e.tolist(), stored_J_m2=stored.tolist(), viscous_J_m2=viscous.tolist(),
                 slip_m=float(slip), friction_J_m2=float(friction), work_J_m2=float(work),
                 residual_J_m2=float(residual), pieces=pieces)
+
+
+def pair_history(extension_m, stiffness_Pa_m, relaxation_s, intervals):
+    """Prescribed bijections of equal-area pads with material memory.
+
+    Supply two rows (A, B) of extensions and stiffnesses in material
+    order. Each interval gives duration_s and three lists indexed by A:
+    partner (B index), travel_m and cap_Pa (None while open). No reset or
+    work is assigned to the instantaneous change of partner itself.
+    """
+    e = np.array(extension_m, float, copy=True)
+    k = np.asarray(stiffness_Pa_m, float)
+    if (e.ndim != 2 or e.shape[0] != 2 or not e.shape[1] or e.shape != k.shape
+            or not np.isfinite(e).all() or not np.isfinite(k).all() or np.any(k <= 0)):
+        raise ValueError("two rows of extensions and positive material stiffnesses required")
+    n = e.shape[1]
+    initial = .5*k*e**2
+    rows = []
+    for stage in intervals:
+        partners = np.asarray(stage["partner"])
+        travel, caps = stage["travel_m"], stage["cap_Pa"]
+        if (partners.shape != (n,) or partners.dtype.kind not in "iu"
+                or not np.array_equal(np.sort(partners), np.arange(n))
+                or np.shape(travel) != (n,) or np.shape(caps) != (n,)):
+            raise ValueError("one permutation, travel and cap per A pad required")
+        pairs = []
+        viscous = np.zeros_like(e)
+        for i, j in enumerate(partners):
+            indices = ([0, 1], [i, j])
+            r = pair_step(e[indices], k[indices], relaxation_s, stage["duration_s"],
+                          travel[i], caps[i])
+            e[indices] = r["extension_m"]
+            viscous[indices] = r["viscous_J_m2"]
+            pairs.append(r)
+        rows.append(dict(duration_s=float(stage["duration_s"]), partner=partners.tolist(),
+                         travel_m=list(map(float, travel)),
+                         cap_Pa=[None if c is None else float(c) for c in caps], pairs=pairs,
+                         extension_m=e.tolist(), viscous_J_m2=viscous.tolist(),
+                         mean_work_J_m2=math.fsum(r["work_J_m2"] for r in pairs)/n,
+                         mean_friction_J_m2=math.fsum(r["friction_J_m2"] for r in pairs)/n,
+                         mean_bulk_J_m2=float(viscous.sum()/n)))
+    if not rows:
+        raise ValueError("at least one interval required")
+    stored = .5*k*e**2
+    residual = math.fsum(r["mean_work_J_m2"]-r["mean_friction_J_m2"]-r["mean_bulk_J_m2"]
+                         for r in rows)-(stored-initial).sum()/n
+    return dict(intervals=rows, extension_m=e.tolist(), stored_J_m2=stored.tolist(),
+                mean_residual_J_m2=float(residual))
