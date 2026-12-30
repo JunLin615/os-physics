@@ -5,13 +5,13 @@ from unittest.mock import patch
 import numpy as np
 
 from benchmarks.shoe_partner_common_heat import compare, shared_support
-from test_partner_temperature import PressureHeating
+import test_partner_temperature as fixtures
 
 
 class SharedSupport(unittest.TestCase):
     def test_two_bin_witness(self):
-        PressureHeating.setUpClass()
-        a, b = PressureHeating.rows
+        fixtures.PressureHeating.setUpClass()
+        a, b = fixtures.PressureHeating.rows
         paths = {"static": [a, a, a], "moving": [a, b, a]}
 
         def heat(*args, **kw):

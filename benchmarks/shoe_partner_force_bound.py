@@ -96,6 +96,11 @@ def study(rows, *, depth=(8, 8), plane=2, plate_plane=2, consistent=True,
         flow = fixed[:, None]+area
         result.update(flow_change_N=(flow-saved[:, None]).tolist(),
                       flow_residual_N=bounds(flow, saved, residual))
+        directional = [(i, w, dict(p, mean=(p["mean"] or {}).get("direction_bound")))
+                       for i, w, p in pieces["path"]]
+        angle = fixed[:, None]+piece_range(directional, plate_plane, gain[:, :, -m:], weighted=True)
+        result.update(direction_change_N=(angle-saved[:, None]).tolist(),
+                      direction_residual_N=bounds(angle, saved, residual))
     return result
 
 

@@ -5,7 +5,7 @@ import numpy as np
 
 from .contact_partner import _partition
 from .shear_ramp import advance, _on_disk, loss as ramp_loss
-from .surface_contact import _release
+from .surface_contact import _release, _release_exit
 
 
 def _project(s, cap):
@@ -76,8 +76,34 @@ def _flows(a, b, start, end, change, onset):
     return lower, upper
 
 
+def _direction_floor(a, b, start, change, onset):
+    """Earliest slip and lower bound on g/(|change|-slope)."""
+    length = math.hypot(*change)
+    peak = length-(b-a)
+    if not peak > 0.:
+        return 0., 0.
+    if not a:
+        return 0., 1.
+    if not b:
+        remaining, normal = _release_exit(start, change, a)
+        if normal is None:
+            return 0., 0.
+        onset = 1-remaining
+    else:
+        normal = start+onset*change
+    if not length:
+        return onset, 1.
+    size = math.hypot(*normal)
+    if not size:
+        return onset, 0.
+    # Unit direction distance avoids subtracting nearly identical
+    # endpoint rates or using a rounded final traction as an upper bound.
+    diff = change/length-normal/size
+    return onset, max(0., 1.-.5*(diff @ diff)*length/peak)
+
+
 def _weighted_envelope(bary, left, right, a, b, chord_width, max_flow, stiffness, work,
-                       flow_range=None):
+                       flow_range=None, direction=None):
     """Mean projected barycentrics under a Coulomb chord's slip-work measure."""
     # In normalized piece time v in [0,1] work density is proportional
     # to C(v) g(v), with affine cap C and nonnegative nondecreasing
@@ -111,10 +137,10 @@ def _weighted_envelope(bary, left, right, a, b, chord_width, max_flow, stiffness
     E2 = 2*N1+N2-2*R*d1-L*d2
     error = np.maximum(abs(E1), abs(E2))/(3*min(d0, d1, d2))
 
-    def box(stop):
-        centre = L+(R-L)*(.5*(lo+stop))
-        width = abs(R-L)*(.5*(stop-lo))+error
-        return dict(time=[float(lo), float(stop)], centre=centre.tolist(), radius=width.tolist())
+    def box(stop, begin=lo):
+        centre = L+(R-L)*(.5*(begin+stop))
+        width = abs(R-L)*(.5*(stop-begin))+error
+        return dict(time=[float(begin), float(stop)], centre=centre.tolist(), radius=width.tolist())
 
     # Cap weighting alone gives a feasible chord representative even
     # if a computed mass above saturation forces the loose time bound.
@@ -124,6 +150,13 @@ def _weighted_envelope(bary, left, right, a, b, chord_width, max_flow, stiffness
     if flow_range is not None:
         stop = _latest(float(u), float(v), *flow_range)
         result["flow_bound"] = box(max(lo, min(hi, stop)))
+    if direction is not None:
+        prefix, floor = direction
+        if 0. <= prefix < 1.:
+            first = (1-prefix)*u+prefix*v
+            early = prefix+(1-prefix)*(first+2*v)/(3*(first+v))
+            late = prefix+(1-prefix)*_latest(float(first), float(v), floor, 1.)
+            result["direction_bound"] = box(max(early, late), early)
     return result
 
 
@@ -254,6 +287,8 @@ def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
                 weight = .5*(shape[l]+shape[l+1])
                 loss[j, face] += heat*weight
                 if last_bins is not None and j == len(x)-2 and heat > 0.:
+                    if work_moments:
+                        slip_start, floor = _direction_floor(a, b, start, change, onset)
                     for i, part, lo, hi in _split_loss(t[l], t[l+1], heat, last_bins, start,
                                                        a, b, change, kt_Pa_m):
                         binned[i, face] += part*weight
@@ -276,12 +311,15 @@ def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
                                             bary, t[l]+active*dt, t[l]+hi*dt,
                                             a*(1-active)+b*active, a*(1-hi)+b*hi, hi-active,
                                             math.hypot(*change)-(b-a), kt_Pa_m, part,
-                                            _flows(a, b, start, shear, change, onset))
+                                            _flows(a, b, start, shear, change, onset),
+                                            (max(0., slip_start-active)/(hi-active), floor))
                                     if mean is not None:
                                         # Coordinates use the active subinterval, but
                                         # report time on the original allocation piece.
                                         f = (active-lo)/(hi-lo)
-                                        for box in (mean, mean["flow_bound"]):
+                                        for box in (mean, mean["flow_bound"], mean.get("direction_bound")):
+                                            if box is None:
+                                                continue
                                             box["time"] = [float(f+(1-f)*z) for z in box["time"]]
                                     records[-1]["mean"] = mean
                         else:
