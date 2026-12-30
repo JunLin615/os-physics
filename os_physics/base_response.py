@@ -136,14 +136,32 @@ def sweep(structure, source, drive_Hz, base_m_s2, mass_per_s, stiffness_s, count
                 direct=_fields(direct, base, w), truncations=runs)
 
 
-def history(structure, source, times_s, base_m_s2, mass_per_s, stiffness_s, count=None):
-    """Relative motion from rest under linearly interpolated xyz base acceleration."""
-    a, b = _settings(source, mass_per_s, stiffness_s)
+def _history_drive(times_s, base_m_s2, acceleration_logs):
+    """Merge all calibrated breakpoints before either dynamics integrator."""
+    if (acceleration_logs is None) == (base_m_s2 is None):
+        raise ValueError("choose exactly one of acceleration_logs and base_m_s2")
+    extra = {}
+    if acceleration_logs is not None:
+        from .sensor_log import acceleration_drive
+        info = acceleration_drive(times_s, acceleration_logs, 3)
+        times_s = info.pop("times_s")
+        base_m_s2 = info.pop("support_m_s2")
+        for name, record in info["logs"].items():
+            record["pattern"] = np.asarray(acceleration_logs[name]["pattern"], float).tolist()
+        extra["acquisition"] = info
     t = np.asarray(times_s, float)
     if (t.ndim != 1 or len(t) < 2 or t[0] != 0 or not np.isfinite(t).all()
             or np.any(np.diff(t) <= 0)):
         raise ValueError("times_s must start at zero and increase strictly")
     base = _array(base_m_s2, (len(t), 3), "base_m_s2")
+    return t, base, extra
+
+
+def history(structure, source, times_s, base_m_s2=None, mass_per_s=None, stiffness_s=None,
+            count=None, *, acceleration_logs=None):
+    """Relative motion from rest under linearly interpolated xyz base acceleration."""
+    a, b = _settings(source, mass_per_s, stiffness_s)
+    t, base, extra = _history_drive(times_s, base_m_s2, acceleration_logs)
     free, k, m, mass, total = _system(**structure)
     w2, modes = eigh(k, m)
     if w2[0] <= 0:
@@ -182,17 +200,14 @@ def history(structure, source, times_s, base_m_s2, mass_per_s, stiffness_s, coun
                 relative_m=xyz(q).tolist(), relative_velocity_m_s=xyz(v).tolist(),
                 absolute_accel_m_s2=(base[:, None] + xyz(acc)).tolist(),
                 relative_kinetic_J=(.5*np.sum(v*v, axis=1)).tolist(),
-                strain_J=(.5*np.sum(w2*q*q, axis=1)).tolist())
+                strain_J=(.5*np.sum(w2*q*q, axis=1)).tolist(), **extra)
 
 
-def sparse_history(structure, source, times_s, base_m_s2, mass_per_s, stiffness_s, observe):
+def sparse_history(structure, source, times_s, base_m_s2=None, mass_per_s=None, stiffness_s=None,
+                   observe=None, *, acceleration_logs=None):
     """Average-acceleration Newmark in relative coordinates, starting at rest."""
     a, b = _settings(source, mass_per_s, stiffness_s)
-    t = np.asarray(times_s, float)
-    if (t.ndim != 1 or len(t) < 2 or t[0] != 0 or not np.isfinite(t).all()
-            or np.any(np.diff(t) <= 0)):
-        raise ValueError("times_s must start at zero and increase strictly")
-    base = _array(base_m_s2, (len(t), 3), "base_m_s2")
+    t, base, extra = _history_drive(times_s, base_m_s2, acceleration_logs)
     n = len(structure["nodes_m"])
     ids = _indices(observe, n, "observe")
     if not len(ids) or len(np.unique(ids)) != len(ids):
@@ -252,7 +267,7 @@ def sparse_history(structure, source, times_s, base_m_s2, mass_per_s, stiffness_
     return dict(frame=structure["frame"], source=source, mass_kg=total,
                 mass_per_s=float(a), stiffness_s=float(b), observe=ids.tolist(),
                 times_s=t.tolist(), base_m_s2=base.tolist(), free_dofs=len(free),
-                step_factorizations=factorizations, integrator="newmark_average_acceleration", **out)
+                step_factorizations=factorizations, integrator="newmark_average_acceleration", **out, **extra)
 
 
 def main():
