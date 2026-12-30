@@ -214,14 +214,19 @@ def compare(n=4800, m=800, clocks=((.11, 0), (.13, 40)), limit=1., budget=512):
     return dict(rod_cells=n, lead_cells=m, clocks=clocks, **search(filters, data, limit, budget))
 
 
-def search(filters, data, limit, budget, *, hulls=None, check_lp=False, check_assembly=False):
+def search(filters, data, limit, budget, *, hulls=None, check_lp=False, check_assembly=False,
+           cover_time=False):
     """Check the prescribed two-run clock domain for supplied channel responses."""
     centre = np.array([.12, 20., 0.])
     half = np.array([.02, 20., .5])
+    if cover_time:
+        from benchmarks.fin_clock_cover import children, feasible, root
+        centre, half = root()
     best = witness(filters, data, centre)
     if best["residual_uK"] > limit:
         _, seed = relax(filters, data, centre, half, limit, tangent_only=True)
-        best = min(best, witness(filters, data, seed), key=lambda x: x["residual_uK"])
+        candidate = witness(filters, data, feasible(seed) if cover_time else seed)
+        best = min(best, candidate, key=lambda x: x["residual_uK"])
     stack = [(centre, half)]
     excluded = []
     visited = 0
@@ -237,10 +242,13 @@ def search(filters, data, limit, budget, *, hulls=None, check_lp=False, check_as
         if lower > limit+1e-6:
             excluded.append(dict(centre=c.tolist(), half_width=r.tolist(), lp_uK=lower))
             continue
-        sample = witness(filters, data, point)
+        sample = witness(filters, data, feasible(point) if cover_time else point)
         if sample["residual_uK"] < best["residual_uK"]:
             best = sample
         axis = np.argmax(r*np.array([1., .00035, .15]))
+        if cover_time:
+            stack.extend(children(c, r, axis))
+            continue
         step = np.zeros(3)
         step[axis] = r[axis]/2
         stack.extend([(c-step, r-step), (c+step, r-step)])

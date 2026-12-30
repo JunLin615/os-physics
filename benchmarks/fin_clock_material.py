@@ -75,8 +75,11 @@ def material_box(rod, frequency, relative, degree=12, *, return_hull=False, shar
 
 
 def compare(relative=1e-7, budget=128, *, coherent=False, check_lp=False, trial=False,
-            sharp=False, audit_space=False, variance=False, check_assembly=False):
+            sharp=False, audit_space=False, variance=False, check_assembly=False,
+            cover_time=False):
     """Keep the generated targets nominal, vary material on the fitted side."""
+    if type(cover_time) is not bool:
+        raise ValueError("cover_time must be boolean")
     if type(check_assembly) is not bool or (check_assembly and not check_lp):
         raise ValueError("assembly checking requires checked LP bounds")
     if type(trial) is not bool or (trial and not coherent):
@@ -124,12 +127,14 @@ def compare(relative=1e-7, budget=128, *, coherent=False, check_lp=False, trial=
     # With exact targets any 1 uK fit must fit generated data within
     # 1+allowance. For a trial in the other direction add the same budget.
     result = search(filters, data, 1.+allowance, budget, hulls=hulls or None,
-                    check_lp=check_lp, check_assembly=check_assembly)
+                    check_lp=check_lp, check_assembly=check_assembly, cover_time=cover_time)
     extra = dict(check_assembly=True) if check_assembly else {}
+    if cover_time:
+        extra["cover_time"] = True
     if trial:
         from benchmarks.fin_clock_trial import recover
         extra["material_trial"] = recover(rod, runs, relative, filters, data, hulls, allowance, FIELDS,
-                                          audit_space=audit_space)
+                                          audit_space=audit_space, cover_time=cover_time)
     if audit_space or variance:
         extra.update(audit_space=audit_space, variance=variance)
     return dict(**extra, sharp=sharp, coherent=coherent, relative=relative, fields=FIELDS, clocks=clocks, controls=controls,
