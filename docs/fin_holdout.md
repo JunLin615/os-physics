@@ -579,3 +579,41 @@ This does not provide a compatible history or identify conductivity.
 直接扰动采样值核对符号和缩放。表为各格所得下限估计的最小值（K）。
 两档分别有 20/24、95/96 次到 16 轮上限，其余满足支持函数容差。
 未证明收敛。仅 15 档尚未被 .1 K 预算排除，仍没有相容历程或物性结论。
+
+### Fit the selected moments and check others / 拟合八档再检查其他参数
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.fin_moment_fit ../50ss1.csv ../50ss2.csv
+python -Werror -m benchmarks.fin_moment_fit ../50ss1.csv ../50ss2.csv --nonnegative
+```
+
+Exploratory settings after inspecting both records and trying different
+gains and spacings. Fix k=15 W/(m K), positions 7 and 14.8 mm, relative
+gain .95. Minimize the largest absolute sample correction subject to
+the eight transform equalities and first readings, common channel zeros
+and separate uniform initial signals within ±.5 K. Use one correction
+per run, channel and time bin. Assign each time to its first upper
+edge among 100 geometrically spaced values from .1 to 810 s, with an
+overflow bin. Interpolate corrected samples linearly and assume the
+last corrected reading continues indefinitely. Check by integration
+by parts using the slopes. JSON includes corrections and residuals.
+
+The first fit needs .05812 K or less but its driven TC3 signal reaches
+−.10678 K in run 1. Constraining both driven channels to be nonnegative
+at every sample gives .06610 K or less. In this second calculation,
+the fitted pH residuals are below 1e−9 K. Additional p=.005, .01, .2,
+.3, .5, 1 per second give maximum absolute residuals .01121 and
+.00602 K. Thus this particular fit fails the extra equalities. Both
+runs were already used. No new independent observations or physical
+input reconstruction. Other fits and tails remain possible.
+
+事后尝试不同增益和间距，固定 k=15、位置 7 和 14.8 mm、相对增益
+.95。共用通道零点与各次均匀初始信号均限 ±.5 K。每次每路在各时间格
+共用一个采样修正量，最小化最大绝对修正。取 .1 至 810 秒等比 100 档
+上边界和超出格，线性插值修正后样本，末值恒定延续。按斜率分部积分
+复核。只拟合首值和八档时最大修正约 .05811 K，首次 TC3 扣除零点和
+初始贡献后最低 −.10678 K。另要求逐点受热响应非负，最大修正约
+.06610 K，八档残差均低于 1e−9 K。追加六档后，两次最大残差分别约
+.01121、.00602 K。此解不满足追加等式，不能排除其他解和尾项。
+未重建实际热源，未使用新留出。
