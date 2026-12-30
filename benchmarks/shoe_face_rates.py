@@ -66,7 +66,10 @@ def integrate(initial_K, rtol=1e-7, *, divisions=1, scheme="lumped", observe=Non
         raise ValueError("positive finite baths and hold duration required")
     for bath, duration in zip(baths_K, durations):
         def rhs(t, state):
-            rate, power, _ = evaluate(state[:-1], bath, t/duration)
+            if heater_end_W is None:
+                rate, power, _ = evaluate(state[:-1], bath)
+            else:
+                rate, power, _ = evaluate(state[:-1], bath, t/duration)
             return np.r_[rate, power]
         result = solve_ivp(rhs, (0., float(duration)), y, method=method, rtol=rtol, atol=rtol*.01,
                            dense_output=observe is not None, max_step=max_step_s)
