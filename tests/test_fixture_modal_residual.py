@@ -57,3 +57,23 @@ class Residual(unittest.TestCase):
         expected = -q.T@(loads[:, 0]-a@ref)
         np.testing.assert_allclose(out["direct"]["real"], expected.real)
         np.testing.assert_allclose(out["direct"]["imag"], expected.imag)
+
+    def test_mixed_correction(self):
+        from benchmarks.fixture_modal_residual import refine
+        k = np.array([[4., 1.], [1., 3.]])
+        field = dict(tangent_free=csc_matrix(k), bulk_free=csc_matrix(k),
+                     mass_free=csc_matrix(np.eye(2)), vectors=np.eye(2), free=np.arange(2))
+        ref = np.array([1., -.5j])
+        loads = np.eye(2)
+        w = 2.
+        u, history = refine(field, loads, ref, w, .25, .5, 2)
+        np.testing.assert_array_equal(ref, [1., -.5j])
+        a = k-4*np.eye(2)+1j*(.5*np.eye(2)+k)
+        expected = np.linalg.solve(a, loads[:, 0])
+        np.testing.assert_allclose(u, expected)
+        self.assertLess(history[1]["residual_N"], 1.e-12)
+        np.testing.assert_allclose(history[2]["change_m_N"], abs(expected-ref))
+        self.assertEqual(history[0]["change_m_N"], [0., 0.])
+        row = estimate(field, loads, 2, w/(2*np.pi), .25, .5, reference=ref, refined=u)
+        self.assertLess(max(row["refined_balance_m_N"]["difference"]["magnitude"]), 1.e-12)
+        self.assertGreater(max(row["balance_m_N"]["difference"]["magnitude"]), .1)
