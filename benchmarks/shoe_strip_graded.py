@@ -11,9 +11,11 @@ from .shoe_strip_pulse import pulse
 from .shoe_strip_sequence import path
 
 
-def _weights(yz, n):
-    """Vertex indices and P1 weights on the uniform x+ triangulation."""
+def _weights(yz, n, knots=None):
+    """Vertex indices and P1 weights on the x+ triangulation."""
     scaled = np.clip(yz*(n/.01), 0., n)
+    if knots is not None:
+        scaled = np.interp(yz, knots*.01, np.arange(n+1))
     base = np.minimum(scaled.astype(int), n-1)
     y, z = scaled-base
     corner = base[0]+(n+1)*base[1]
@@ -22,17 +24,28 @@ def _weights(yz, n):
 
 
 def compare(slide_first, travel_m=.2e-6, bins=4, level=0, divisions=1,
-            depths=(8, 16, 32, 64), power=2., width_m=.001, *, refinement=1):
+            depths=(8, 16, 32, 64), power=2., width_m=.001, *, refinement=1, fractions=None):
     if (type(bins) is not int or bins < 2 or bins % 2 or not 0 < width_m <= .01
             or not depths or any(type(d) is not int or d < 1 for d in depths)
             or not 0 < power < np.inf):
         raise ValueError("even bins per ms, positive depths, grading and covered width required")
     if type(refinement) is not int or refinement < 1:
         raise ValueError("positive lateral refinement required")
+    knots = None
+    axes = {}
+    if fractions is not None:
+        f = np.asarray(fractions, float)
+        if (f.shape != (refinement+1,) or not np.isfinite(f).all() or f[0] != 0.
+                or f[-1] != 1. or np.any(np.diff(f) <= 0.)):
+            raise ValueError("increasing fractions from 0 to 1 for one mechanical cell required")
+        # Repeat identical splits in both directions so every mechanical
+        # cell diagonal remains a union of thermal triangle edges.
+        knots = np.r_[((np.arange(divisions)[:, None]+f[:-1])/divisions).ravel(), 1.]
+        axes = dict(y=knots, z=knots)
     rows = path(slide_first, travel_m, divisions)
     yz = rows[0]["yz_m"]
     n = divisions*refinement
-    trace = mesh.solve([1, n, n], [.02, .01, .01], "shoe")
+    trace = mesh.solve([1, n, n], [.02, .01, .01], "shoe", axis_fractions=axes or None)
     face_ids = trace["node_sets"]["x+"]
     chart = dict(yz_m=np.array(trace["nodes_m"])[face_ids, 1:],
                  local_faces=np.searchsorted(face_ids, trace["faces"]["x+"]))
@@ -41,7 +54,7 @@ def compare(slide_first, travel_m=.2e-6, bins=4, level=0, divisions=1,
     index = 0
     for i, count in enumerate((bins//2, bins//2, bins, bins)):
         def deposit(point, energy):
-            ids, weights = _weights(point, n)
+            ids, weights = _weights(point, n, knots)
             loads[index:index+count, ids] += np.outer(energy, weights)
 
         original = pulse(rows[:i+2], count, level, sample=deposit)[0]
@@ -62,7 +75,7 @@ def compare(slide_first, travel_m=.2e-6, bins=4, level=0, divisions=1,
 
     def solve(d):
         grid = mesh.solve([d, n, n], [.02, .01, .01], "shoe",
-                          axis_fractions={"x": 1-np.linspace(1., 0., d+1)**power})
+                          axis_fractions={**axes, "x": 1-np.linspace(1., 0., d+1)**power})
         x, cells = np.array(grid["nodes_m"]), np.array(grid["tetrahedra"])
         ids = grid["node_sets"]["x+"]
         faces = grid["faces"]["x+"]
@@ -92,6 +105,7 @@ def compare(slide_first, travel_m=.2e-6, bins=4, level=0, divisions=1,
 
     return dict(slide_first=slide_first, travel_m=travel_m, bins=bins, level=level,
                 divisions=divisions, refinement=refinement, power=power, width_m=width_m,
+                fractions=None if fractions is None else f.tolist(),
                 pair_exceeded=any(r["pair_exceeded"] for r in rows),
                 stage_J=loads.reshape(3, -1).sum(axis=1).tolist(),
                 cases=[solve(d) for d in depths])
