@@ -2149,3 +2149,40 @@ Any uncertainty in d itself is outside this budget.
 标定三个纯响应及所有延时阶跃，以有理数平均计算值后联合拟合。
 原观测及验收区间不变。固定 d 时两路滞后同移仍适用原斜率预算，
 未计 d 自身的不确定性。
+
+### Uncertain separation of the two paths / 双路径间距不确定性
+
+```sh
+for e in 0 1e-5 1.8e-5 1.9e-5 2e-5; do
+  python -m benchmarks.panel_joint_readout ../shared.json ../a-pulse.json ../b-pulse.json --offset .00005 --neighborhood 5e-8 5e-8 1e-5 5e-8 1e-6 --spread-uncertainty "$e" 100
+done
+```
+
+After a failed nominal fit, allow the half separation d to change by at
+most e seconds. For a causal unfiltered signal with slope magnitude at
+most L, its filtered value g(τ) at fixed time is an exponential average.
+Differentiating once with respect to τ introduces the weight −x exp(−x)
+on the signal derivative at t−τx. Change variables to delay τx and
+differentiate that weight with its Jacobian. This gives
+
+    |g″(τ)| ≤ (L/τ) ∫₀^∞ x |x−2| exp(−x) dx ≤ 9L/(8τ).
+
+The derivative of the symmetric pair with respect to d is half the
+difference of its two lag derivatives. Integrating bounds the change by
+9L e(2d+e)/(16 τmin), using the smallest positive path lag over the
+neighborhood. Always cap by L e and use that alone near zero lag.
+The supplied 100 K/s is a conditional slope assumption for each pure
+calibration history. Enlarge only the auxiliary calibration fit by this
+cost. Debit the pulse separately using the previous pulse slope bound.
+At d=0, e=18 µs leaves 0.134 µK, while e=19 µs leaves −0.223 µK.
+The latter remains unresolved. Neither value measures actual lag spread.
+
+在标称拟合失败后，允许半间距 d 改变至多 e 秒。对未滤波斜率绝对值
+至多为 L 的因果信号，一阶滤波值 g 对滞后求导即以 −x exp(−x) 为权
+积分 t−τx 处的信号导数。换元为延迟 τx 后再对权及雅可比求导即得
+上述二阶界。双路径平均对 d 的导数为两端滞后导数之差的一半。
+取邻域最短路径滞后 τmin，积分得到变化至多 9L e(2d+e)/(16 τmin)，
+与 L e 取小，接近零滞后时可单用后者。示例假设标定各纯响应斜率
+绝对值不超过 100 K/s，仅外扩辅助标定拟合，补测按先前脉冲斜率另扣。
+d=0 时 e=18 µs 尚余 0.134 µK，e=19 µs 余 −0.223 µK，后者仍未决，
+均未测定实际路径间距。
