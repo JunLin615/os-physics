@@ -1340,3 +1340,32 @@ These changes do not bound the remaining discretization error.
 对比度 −0.5 可给出约 9.386–9.683% 入珠，排除了生成的 10%。所需余量
 约 82.5 µK，匹配假设约 8.7 µK。引线 16 到 64 再到 256 单元，短脉冲
 关断读数变化约 +28.18 和 +1.76 µK。不能据此界定剩余误差。
+
+### Choose three times after refitting / 重拟合后择三次示值
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.panel_followup --times .001 .003 .005 .01 .02 .1
+```
+
+Use the five surviving hypotheses above with 256 wire elements in the
+reference. The new experiment is a direct 100 mW heater on the cold
+probe. Keep each calibration bias interval. Allow each hypothesis a
+separate change time (4, 5 or 20 ms) and gains within ±5%. The best
+of the 20 triples for delaying the first overlap is 10/20/100 ms,
+about 0.468% of nominal power. Models 32 and 35 differ in lag (3.0
+and 3.1 ms), with distinct 20 and 5 ms changes. A 1% jump allowance
+can therefore hide a difference on every tested schedule.
+
+Index fits from zero. Use subset(result["design"], row["indices"])
+from benchmarks.panel_followup to form a panel_jump input for a row
+of schedules. Inspect excluded and unresolved before interpreting any
+ranking. Null first_overlap means separation over the listed scenarios.
+This comparison excludes unsampled times and model discrepancy.
+
+取上节 256 引线单元参照下五种相容假设，冷态直接向探头加热 100 mW。
+沿用标定零偏区间，各假设可分别在 4、5 或 20 毫秒跳变，前后增益均在
+±5% 内。20 种三次示值中 10/20/100 毫秒最耐跳变，首次重叠约 0.468%。
+最先重叠的是读出常数 3.0 和 3.1 毫秒的第 32、35 号模型（从零计），
+分别在 20 和 5 毫秒跳变。若允许 1% 跳变，所试每组都可能漏辨。
+可用上式 subset 取出某行的 panel_jump 输入。先检查排除与未决项，
+first_overlap 为空只表示列举情形下分离，未计未采样时刻和物理误差。
