@@ -1,0 +1,9 @@
+{
+ "kind":"type_t_common",
+ "source":"Synthetic pair on one isothermal block, separate gains and offsets",
+ "reference_C":[20,30],
+ "first":{"gain":[0.99,1.01],"offset_uV":[-1,1],"reading_uV":[499,501],
+          "standards":{"bath":{"hot_C":[24,26],"reading_uV":[-1,1]}}},
+ "second":{"gain":[0.99,1.01],"offset_uV":[-1,1],"reading_uV":[519,521],
+          "standards":{"bath":{"hot_C":[24,26],"reading_uV":[-1,1]}}}
+}

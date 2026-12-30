@@ -52,6 +52,24 @@ def _hot(poly, signal):
     return dict(hot_emf_uV=bounds, hot_C=list(map(temperature, bounds)))
 
 
+def _fit(ref, g0, g1, b0, b1, train):
+    # Eliminate terminal and offset into c=b-g E(reference).
+    poly = [
+        (g0, b0 - g0 * ref[1]),
+        (g1, b0 - g1 * ref[1]),
+        (g1, b1 - g1 * ref[0]),
+        (g0, b1 - g0 * ref[0]),
+    ]
+    for name, hot, signal in train:
+        poly = _apply(poly, hot, signal)
+        if not poly:
+            return [], name
+    poly = list(dict.fromkeys(poly))
+    lo = max(ref[0], min((b0 - c) / g for g, c in poly))
+    hi = min(ref[1], max((b1 - c) / g for g, c in poly))
+    return poly, (lo, hi)
+
+
 def solve(
     *, source, reference_C, gain, offset_uV, standards, holdouts=None, queries_uV=None
 ):
@@ -75,20 +93,10 @@ def solve(
     ):
         raise ValueError("name each query")
     queries = {k: _interval(v) for k, v in queries.items()}
-    # Eliminate terminal and offset into c=b-g E(reference).
-    poly = [
-        (g0, b0 - g0 * ref[1]),
-        (g1, b0 - g1 * ref[1]),
-        (g1, b1 - g1 * ref[0]),
-        (g0, b1 - g0 * ref[0]),
-    ]
-    for name, hot, signal in train:
-        poly = _apply(poly, hot, signal)
-        if not poly:
-            return dict(source=source, feasible=False, first_inconsistent=name)
-    poly = list(dict.fromkeys(poly))
-    lo = max(ref[0], min((b0 - c) / g for g, c in poly))
-    hi = min(ref[1], max((b1 - c) / g for g, c in poly))
+    poly, bounds = _fit(ref, g0, g1, b0, b1, train)
+    if not poly:
+        return dict(source=source, feasible=False, first_inconsistent=bounds)
+    lo, hi = bounds
     vertices = []
     for g, c in poly:
         r = max(ref[0], (b0 - c) / g)
