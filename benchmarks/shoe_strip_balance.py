@@ -23,7 +23,8 @@ def compare(divisions=1, level=1, fixed=False, tolerance_N=1e-10, iterations=80,
 def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, iterations=80,
            relaxation=.5, pair_limit_m=3.05e-6, mu=.2, *, durations_s=None,
            fraction=1., slope_W_KN=.01, tolerance_K=1e-14,
-           shape=None, axis_fractions=None, lifts_m=None, entry=False, ramp=False, exchange_order=None):
+           shape=None, axis_fractions=None, lifts_m=None, entry=False, ramp=False, exchange_order=None,
+           rock_rad=None, restart=None):
     """Extra y-shift of the platen at each endpoint, starting from zero anchors."""
     if not len(shifts_m) or not np.isfinite(shifts_m).all() or np.ndim(shifts_m) != 1:
         raise ValueError("supply one finite scalar shift per endpoint")
@@ -37,6 +38,20 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
         lifts_m = np.zeros(len(shifts_m))
     if np.shape(lifts_m) != np.shape(shifts_m) or not np.isfinite(lifts_m).all():
         raise ValueError("supply one finite x lift per endpoint")
+    if rock_rad is None:
+        rock_rad = np.zeros(len(shifts_m))
+    if np.shape(rock_rad) != np.shape(shifts_m) or not np.isfinite(rock_rad).all():
+        raise ValueError("one finite y rotation per endpoint required")
+    if restart is not None:
+        from os_physics.contact_replay import remesh
+        if (not restart or not ramp or not entry or len(shifts_m) != 1 or durations_s is not None
+                or any(not r.get("ramp") or r["restarted"] or "rise_K" in r
+                       or r["mu"] != mu or r["pair_limit_m"] != pair_limit_m
+                       or r["yz_m"] != restart[0]["yz_m"]
+                       or r["local_faces"] != restart[0]["local_faces"] for r in restart)):
+            raise ValueError("restart one mechanical ramp from one strip mesh and law")
+        source = restart[0]
+        prior = [(r["signed_Pa"], r["trial_Pa"]) for r in restart]
     if shape is None:
         shape = [divisions]*3
     elif divisions != 1:
@@ -84,13 +99,22 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
         errors = []
         for step in range(iterations+1):
             relative = u.reshape(-1, 3)[nodes]-support-[lifts_m[index], shift, 0.]
+            # Rotate about the y line through the contact face centre.
+            relative[:, 0] -= rock_rad[index]*(yz[:, 1]-.005)
             pressure = patch["kn_Pa_m"]*(relative[:, 0]-patch["gap_m"])
             tangent = relative[:, 1:]
             trial = -patch["kt_Pa_m"]*tangent
-            shear = integrate(yz, local, pressure, trial, mu, patch["kt_Pa_m"], level,
-                              history=history, entry=entry, ramp=ramp,
-                              work=not ramp or durations_s is not None,
-                              release=ramp and durations_s is not None and bool(history))
+            if restart is not None:
+                shear = remesh(source["yz_m"], source["local_faces"],
+                               ["shoe"]*len(source["local_faces"]), prior, yz, local,
+                               ["shoe"]*len(local), pressure, trial, mu, patch["kt_Pa_m"], level)
+                if "unresolved" in shear:
+                    raise RuntimeError(shear["unresolved"])
+            else:
+                shear = integrate(yz, local, pressure, trial, mu, patch["kt_Pa_m"], level,
+                                  history=history, entry=entry, ramp=ramp,
+                                  work=not ramp or durations_s is not None,
+                                  release=ramp and durations_s is not None and bool(history))
             normal = operator(x[nodes], local, pressure, 1.) @ np.ones(len(nodes))
             forces = np.zeros_like(x)
             forces[nodes, 0] = -normal
@@ -129,7 +153,7 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
                 u[free] -= relaxation*solve(residual[free])
             if durations_s is not None:
                 rise += relaxation*(target-rise)
-        if ramp and durations_s is None:
+        if restart is None and ramp and durations_s is None:
             shear = integrate(yz, local, pressure, trial, mu, patch["kt_Pa_m"], level,
                               history=history, entry=entry, ramp=True, release=bool(history))
         if durations_s is not None:
@@ -137,6 +161,7 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
         offset = float(np.linalg.norm(tangent, axis=1).max())
         row = dict(divisions=shape[0] if len(set(shape)) == 1 else None, shape=list(shape),
                    level=level, fixed=fixed, mu=mu, iterations=step,
+                   ramp=ramp, restarted=restart is not None, rock_rad=float(rock_rad[index]),
                     residual_N=errors, max_pair_offset_m=offset, pair_limit_m=pair_limit_m,
                     pair_exceeded=offset > pair_limit_m, force_N=forces.sum(axis=0).tolist(),
                     cap_margin_N=float(mu*normal.sum()-np.linalg.norm(shear["force_N"])),
@@ -144,6 +169,8 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
                     offset_m=tangent.tolist(), yz_m=yz.tolist(), local_faces=local.tolist(),
                     signed_Pa=pressure.tolist(), trial_Pa=trial.tolist(),
                     structure=solid._fields(body["frame"], x, K, free, field_records, u, residual))
+        if restart is not None:
+            row["pair_exceeded"] |= any(r["pair_exceeded"] for r in restart)
         if durations_s is not None:
             stored = float(cap @ (rise-previous))
             outgoing = float(dt*(prior_W+exchange @ rise).sum())
