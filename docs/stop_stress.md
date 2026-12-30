@@ -1215,3 +1215,61 @@ max_bulk_J、max_guide_J 分列实体及导向残差能量项的节点最大值�
 五次合成下半片冲量约 0.0790–0.3631 牛秒，z 方向未决。上半片约
 +49 至 +3819 微米，内缘有 ±0.25 毫米误差时约 −60 至 +4276 微米。
 四次标称上半片也跨零。未计舍入，限所设材料和接触定律。
+
+### Split sensor or pressure moment? / 分区探头与压力矩
+
+```python
+from pathlib import Path
+import json
+from os_physics import solve
+case = json.loads(Path("examples/guide_strip.json").read_text())
+for p in (4,5):
+    for err in (None,[.00025,0]):
+        row = solve(dict(case, degree=p, pixels=32, guide_z_m=[.005,.01],
+                         guide_edge_error_m=err, continuum=True,
+                         readouts={"split":[[-1]*16+[1]*16]*32}))
+        print(row["continuum"]["observations"])
+```
+
+With continuum=True, readouts maps channel names to dimensionless pixel
+gains, rows increasing in y, columns increasing in z. Each gain is constant
+over its square pixel. The reported weighted impulse integrates pressure
+times gain over the face and the window. A signed channel can measure
+imbalance without estimating the two halves independently. Empty {}
+requests only force and moments with the same added constraints.
+
+On a time panel, keep the nonnegative term K ∫ P h on the left of the
+pressure inequality. Let C=q+K e/2, and R² bound the panel mean of
+∫[(P−C)²+K P h]. In each pixel let c and v be the time and area means
+of C and observation weight w. Let b be half K times the smaller endpoint
+slack. For either signed w, every λ>0 gives
+
+    2λ mean ∫ w(P−C) ≤ R² + λ² ∫ w² − ∑ area [a²−max(0,a−b)²],
+    a = c + λ v.
+
+Separate pixel-panel means from deviations in the square. Maximizing over
+the nonnegative mean of P gives max(0,a−b), while deviations are free.
+Use the exact squared norm including within-pixel arm variation for moments.
+Try the unconstrained ball scale R/‖w‖ and five successive doublings.
+Keep the tighter result including the original ball. No optimality claim.
+
+With the upper support and a ±0.25 mm inner-edge error, at degree five
+the synthetic upper-minus-lower impulse is about [0.00063,0.24268] N s.
+The z moment still straddles zero. Degree four leaves the split unresolved.
+Without edge error both are positive even at four in this estimate.
+No sensor calibration, timing or feedback is assumed.
+
+在 continuum=True 下，readouts 按通道给出无量纲增益矩阵。行沿 y、列沿 z
+递增，各方格内常值。对压力乘增益作全窗面分，输出加权冲量。带符号通道
+可直接估计两半之差。空对象 {} 仅请求同样约束下的冲量和矩。
+
+保留压力不等式左边非负项 K ∫ P h。令 C=q+K e/2，R² 为段内
+∫[(P−C)²+K P h] 时间平均上界。逐格取 C 和观测权重 w 的时空均值 c 和 v，
+b 为较小端点余隙乘 K/2。上式对两种权重方向及任意正 λ 成立。将格段均值
+与波动正交分离，压力均值非负，极值点为 max(0,a−b)，波动不加限制。
+矩使用含格内力臂变化的平方范数。取 R/‖w‖ 及连续五次加倍值，与原压力球
+择紧，不宣称最优。
+
+上半片内缘误差 ±0.25 毫米，五次合成上下半区冲量差约 [0.00063,0.24268]
+牛秒，z 矩仍跨零。四次差值也未决。无边缘误差时四次二者均正。
+未含传感器标定、时序及反馈误差。
