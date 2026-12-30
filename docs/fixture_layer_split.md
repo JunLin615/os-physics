@@ -1726,3 +1726,47 @@ the new positive results do not certify a limit.
 +0.047403、+0.142573。对照自适应 +0.174762。同一单位下，
 1024 步增量坐标冻结值 +0.166344，自适应冻结值 +0.174412。
 保留早先反号结果，新增正值也不证明时间极限。
+
+### Does the time comparison survive a change of layers? / 改变层数后时间对照仍成立吗？
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.fixture_mass_space
+python -Werror -m benchmarks.fixture_mass_space --layers 3 5 6 8
+python -Werror -m benchmarks.fixture_mass_space --layers 4 --betas 1.8e-8 --live --tolerance 1e-6
+```
+
+Keep the prescribed 20 × 4 × 1 thermal record. Every vertical line of
+the 10 × 2 mechanical grid meets thermal vertices on both faces.
+Along each such line the transferred temperature is linear through
+thickness. Subdividing it preserves the mechanical Q1 temperature
+field. Reverse the tetrahedral split in z without changing the probe
+locations (4,4,4) and (12,4,4) mm or the bottom stop footprint.
+Recompute the static state on each mesh. Use DOP853 and compare
+α=635.18/s minus zero. The default holds the initial tangent fixed.
+Use --live to evolve contact and material response with the same
+prescribed field. Neither run returns heat to the thermal grid.
+
+保持指定的 20 × 4 × 1 温场记录。10 × 2 力学面内网格的每条竖线都在
+上下表面对准热网格顶点，传入温度沿竖线为线性。细分厚度仍保持
+力学网格上的 Q1 温场。反转 z 向四面体剖分，不改变 (4,4,4) 和
+(12,4,4) mm 两测点及底面限位区域。各网格重新求静态解。用 DOP853
+计算 α=635.18/s 减零的均值差。默认冻结初始切线，--live 在相同
+指定温场下演化接触和材料响应。两者均不回传热量。
+
+Frozen change in 10⁻⁶ nrad, original / reversed split, tolerance 10⁻⁸.
+冻结变化量，单位 10⁻⁶ nrad，原剖分 / 反向剖分，容差 10⁻⁸。
+
+| Layers / 层数 | β=0 | β=18 ns |
+|---|---:|---:|
+| 1 | −4.71319 / +1.12672 | −6.62764 / −3.14682 |
+| 2 | +7.49525 / +6.62686 | +0.17441 / +0.37251 |
+| 4 | −0.26910 / −1.91069 | −5.84070 / −6.90803 |
+
+Both splits change sign from two to four layers at both damping
+settings. The numerical signs on the two-layer problem have no
+established spatial validity. The point constraints and in-plane
+discretization are still shared.
+
+两档阻尼下，两种剖分从二层变四层均反号。二层数值符号尚无空间
+可靠性依据。各档仍共用点约束及面内离散。
