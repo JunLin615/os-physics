@@ -1,0 +1,9 @@
+{
+  "kind": "fin_contact",
+  "metadata": {"source": "synthetic simultaneous span and bead temperatures"},
+  "lead_W_K": [0.00099, 0.00101],
+  "dc_ratio": [1.0999, 1.1001],
+  "frequency_Hz": 0.1,
+  "ac_ratio": [1.3081207, 0.5598275, 0.0000001],
+  "relative_clock_s": 0.0005
+}
