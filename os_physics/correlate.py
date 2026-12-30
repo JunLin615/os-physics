@@ -67,28 +67,50 @@ def _contrast_root(cov, fit):
 
     n = len(cov)
     order = list(fit)+[i for i in range(n) if i not in fit]
-    q = [[Fraction(float(cov[i,j])) for j in order] for i in order]
-    for i in range(n):
-        for j in range(i):
-            q[i][j] = q[j][i] = (q[i][j]+q[j][i])/2
     root = np.zeros_like(cov)
     ctx = mp.clone()
     ctx.dps = 40
-    for k in range(n):
-        pivot = q[k][k]
-        if pivot < 0 or (pivot == 0 and any(q[i][k] for i in range(k+1, n))):
+    # Equal independent variances plus a shared term remain of this form
+    # after every Schur complement. Check exact equality before specializing.
+    if (n > 1 and np.all(cov.diagonal() == cov[0, 0]) and
+            np.all(cov[~np.eye(n, dtype=bool)] == cov[0, 1])):
+        common = Fraction(float(cov[0, 1]))
+        local = Fraction(float(cov[0, 0])) - common
+        if local < 0:
             raise ValueError("represented channel_noise must be positive semidefinite")
-        if not pivot:
-            if k < len(fit):
-                raise ValueError("training covariance must be positive definite")
-            continue
-        scale = ctx.sqrt(ctx.mpf(pivot.numerator)/pivot.denominator)
-        for i in range(k, n):
-            ratio = q[i][k]/pivot
-            root[order[i], k] = float(scale*ratio.numerator/ratio.denominator)
-            if i > k:
-                for j in range(k+1, i+1):
-                    q[i][j] -= ratio*q[j][k]
+        for k in range(n):
+            pivot = local + common
+            if pivot < 0 or (not pivot and common and k+1 < n):
+                raise ValueError("represented channel_noise must be positive semidefinite")
+            if not pivot:
+                if k < len(fit):
+                    raise ValueError("training covariance must be positive definite")
+                break
+            scale = ctx.sqrt(ctx.mpf(pivot.numerator)/pivot.denominator)
+            root[order[k], k] = float(scale)
+            ratio = common/pivot
+            root[order[k+1:], k] = float(scale*ratio.numerator/ratio.denominator)
+            common = local*ratio
+    else:
+        q = [[Fraction(float(cov[i,j])) for j in order] for i in order]
+        for i in range(n):
+            for j in range(i):
+                q[i][j] = q[j][i] = (q[i][j]+q[j][i])/2
+        for k in range(n):
+            pivot = q[k][k]
+            if pivot < 0 or (pivot == 0 and any(q[i][k] for i in range(k+1, n))):
+                raise ValueError("represented channel_noise must be positive semidefinite")
+            if not pivot:
+                if k < len(fit):
+                    raise ValueError("training covariance must be positive definite")
+                continue
+            scale = ctx.sqrt(ctx.mpf(pivot.numerator)/pivot.denominator)
+            for i in range(k, n):
+                ratio = q[i][k]/pivot
+                root[order[i], k] = float(scale*ratio.numerator/ratio.denominator)
+                if i > k:
+                    for j in range(k+1, i+1):
+                        q[i][j] -= ratio*q[j][k]
     lower = root[order[:len(fit)], :len(fit)]
     if np.any(lower.diagonal() <= 0):
         raise ValueError("unresolved training scale")
