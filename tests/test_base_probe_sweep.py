@@ -157,7 +157,7 @@ class Sweep(unittest.TestCase):
         import json
         from pathlib import Path
 
-        source = Path(__file__).resolve().parents[1]/"studies"/"base_sweep.json"
+        source = Path(__file__).resolve().parents[1]/"studies"/"base_density_fit.json"
         data = json.loads(source.read_text())
         probe = data["relative_probes"]["side"]
 

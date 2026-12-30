@@ -7621,7 +7621,7 @@ sweep_uv 下启用 free_density 可另算任意非负可积面响应，要求面
 ### One density for every gate / 供所有窗共用的面响应
 
 ```sh
-os-physics --analysis base_history studies/base_sweep.json --fields relative_probes/side/candidates/0/sweep/density_fit
+os-physics --analysis base_history studies/base_density_fit.json --fields relative_probes/side/candidates/0/sweep/density_fit
 ```
 
 With free_density and delay_knots_s supply observed_change_m, one

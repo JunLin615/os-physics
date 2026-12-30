@@ -1,140 +1,34 @@
 {
-  "source": "Synthetic cantilever with separate endpoint differences for three gates",
+  "source": "synthetic tetrahedron on a translating base",
   "structure": {
     "nodes_m": [
       [
-        0.0,
-        0.0,
-        0.0
+        0,
+        0,
+        0
       ],
       [
-        0.1,
-        0.0,
-        0.0
+        1,
+        0,
+        0
       ],
       [
-        0.2,
-        0.0,
-        0.0
+        0,
+        1,
+        0
       ],
       [
-        0.0,
-        0.1,
-        0.0
-      ],
-      [
-        0.1,
-        0.1,
-        0.0
-      ],
-      [
-        0.2,
-        0.1,
-        0.0
-      ],
-      [
-        0.0,
-        0.0,
-        0.1
-      ],
-      [
-        0.1,
-        0.0,
-        0.1
-      ],
-      [
-        0.2,
-        0.0,
-        0.1
-      ],
-      [
-        0.0,
-        0.1,
-        0.1
-      ],
-      [
-        0.1,
-        0.1,
-        0.1
-      ],
-      [
-        0.2,
-        0.1,
-        0.1
+        0,
+        0,
+        1
       ]
     ],
     "tetrahedra": [
       [
         0,
-        3,
-        9,
-        10
-      ],
-      [
-        0,
-        9,
-        6,
-        10
-      ],
-      [
-        0,
-        6,
-        7,
-        10
-      ],
-      [
-        0,
-        7,
-        1,
-        10
-      ],
-      [
-        0,
-        1,
-        4,
-        10
-      ],
-      [
-        0,
-        4,
-        3,
-        10
-      ],
-      [
-        1,
-        4,
-        10,
-        11
-      ],
-      [
-        1,
-        10,
-        7,
-        11
-      ],
-      [
-        1,
-        7,
-        8,
-        11
-      ],
-      [
-        1,
-        8,
-        2,
-        11
-      ],
-      [
         1,
         2,
-        5,
-        11
-      ],
-      [
-        1,
-        5,
-        4,
-        11
+        3
       ]
     ],
     "materials": [
@@ -145,138 +39,35 @@
       }
     ],
     "material_ids": [
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
       0
     ],
     "fixed": [
       0,
       1,
       2,
-      9,
-      10,
-      11,
-      18,
-      19,
-      20,
-      27,
-      28,
-      29
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
     ],
     "frame": "bench"
   },
-  "mass_per_s": 20.0,
-  "stiffness_s": 0.0001,
-  "times_s": [
-    0.0,
-    0.1
+  "drive_Hz": [
+    0,
+    10,
+    17.434550493976417
   ],
-  "acceleration_logs": {
-    "axial": {
-      "raw_unit": "count",
-      "seconds_per_tick": 0.001,
-      "zero_raw": 10,
-      "time_column": "tick",
-      "value_column": "raw",
-      "max_gap_s": 0.08,
-      "source": "Synthetic z pulse",
-      "clock_offset_s": 0.0,
-      "pattern": [
-        0.0,
-        0.0,
-        1.0
-      ],
-      "m_s2_per_unit": 0.01,
-      "csv_text": "tick,raw\n0,10\n7,110\n20,10\n100,10\n"
-    },
-    "side": {
-      "raw_unit": "count",
-      "seconds_per_tick": 0.001,
-      "zero_raw": 10,
-      "time_column": "tick",
-      "value_column": "raw",
-      "max_gap_s": 0.08,
-      "source": "Synthetic reversed x pulse",
-      "clock_offset_s": -0.002,
-      "pattern": [
-        1.0,
-        0.0,
-        0.0
-      ],
-      "m_s2_per_unit": -0.01,
-      "csv_text": "tick,raw\n2,10\n13,30\n42,10\n103,10\n"
-    }
-  },
-  "relative_probes": {
-    "side": {
-      "frame": "bench",
-      "axis": [
-        0.0,
-        0.0,
-        1.0
-      ],
-      "tolerance_m": 1e-10,
-      "windows_s": [
-        [
-          0.002,
-          0.009
-        ],
-        [
-          0.009,
-          0.03
-        ],
-        [
-          0.03,
-          0.04
-        ]
-      ],
-      "readout": {
-        "tau_s": 0.005,
-        "initial_m": 0.0
-      },
-      "patch_m": [
-        [
-          0.2,
-          0.01,
-          0.07
-        ],
-        [
-          0.2,
-          0.03,
-          0.07
-        ],
-        [
-          0.2,
-          0.01,
-          0.09
-        ]
-      ],
-      "sweep_uv": [
-        3.0,
-        -3.0
-      ],
-      "free_density": true,
-      "delay_knots_s": [
-        -5e-05,
-        -2.5e-05,
-        0.0,
-        2.5e-05,
-        5e-05
-      ],
-      "observed_change_m": [
-        -3e-08,
-        -6.5e-07,
-        -1.03e-06
-      ]
-    }
-  }
+  "base_m_s2": [
+    0.1,
+    0,
+    1
+  ],
+  "mass_per_s": 2,
+  "stiffness_s": 0.0002,
+  "counts": [
+    2,
+    3
+  ]
 }
