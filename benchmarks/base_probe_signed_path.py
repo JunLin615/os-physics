@@ -9,7 +9,7 @@ from .base_probe_signed_space import spectra
 from .base_sync import _propagate
 
 
-def trace(p, samples_s):
+def trace(p, samples_s, *, assembly=spectra):
     """Instantaneous lagged A−B and independent checks at load knots and 20 ms."""
     data = request(False)
     probe = data["relative_probes"]["side"]
@@ -23,7 +23,7 @@ def trace(p, samples_s):
     result = np.zeros(len(nodes))
     expected = np.zeros(len(checks))
     counts = []
-    for square, row, force, decay in spectra(p, data, probe):
+    for square, row, force, decay in assembly(p, data, probe):
         counts.append(len(square))
         result += _propagate(square, row, force, times, nodes, decay, tau, False)
         expected += np.array(reference(square, row, force, times, tau, checks, 60,
