@@ -1277,3 +1277,53 @@ and −0.23 nm already give opposite offsets [−6.800,−2.157] and
 [0.117,14.499] µm 仍为正，±0.010 nm 未决。±0.020 nm 时单独重算
 −0.27 和 −0.23 nm 已得相反偏移 [−6.800,−2.157] 和
 [16.772,21.368] µm。仅比较同一网格下的假设输入。
+
+### An independent global displacement basis / 独立的全域位移基
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.stop_ritz --degree 1 2 3 4 5 6 7 8
+python -m benchmarks.stop_ritz --degree 4 6 8 --face-order 48 --time-order 96
+python -m benchmarks.stop_ritz --degree 1 3 --load-N 0 --skew-nm 0
+```
+
+Use one tensor polynomial space of degree p in each coordinate of the
+same synthetic coupon. Endpoint functions and Legendre differences
+Pᵢ − Pᵢ₋₂ span each line. Enforce uₓ = 0 at x = 0, u_z = 0 at z = 0
+and the prescribed transverse guide at x = L. For zero Poisson ratio
+the stiffness form integrates E times the strain inner product. Assemble
+it from one-dimensional value and derivative products. Add the exact
+uniform thermal extension separately. Condense to the axial end trace.
+Evaluate clipped pressure at product Gauss points and iterate from
+zero pressure. The report lists y then z offsets from 5 mm.
+
+For a displacement variation v the end integral of vₓ² is bounded by
+L times the volume integral of (∂ₓvₓ)². The latter integral times E is
+at most the elastic quadratic form. Face order above p integrates the
+trace norm exactly. Only axial motion varies along the normal at the
+end. By virtual work and Cauchy–Schwarz the pressure iteration contracts
+in the weighted norm by at most ρ = (3/5)² k L/E = 18/35. The last step
+norm times ρ/(1−ρ) bounds remaining pressure error at fixed quadrature.
+The reported iteration errors exclude arithmetic, quadrature and
+displacement approximation.
+
+With −0.25 nm skew and 0.5 N traction, 16 face points per axis and
+32 half-window times give z offsets +23.53, +193.35 and +285.90 µm at
+p = 1,2,3. With 48 and 96 points the p = 4,6,8 results are +298.464,
++300.664 and +300.792 µm. At p = 8, 32 and 64 points give +300.792 µm
+as well. These positive results differ substantially from the two P1
+meshes above. Order differences alone do not bound the continuum error.
+
+在同一合成试件上各方向采用 p 次全域张量多项式，一维基含端点函数
+和勒让德差 Pᵢ − Pᵢ₋₂。x = 0 限制轴向位移，z = 0 限制竖向位移，
+x = L 指定横向导向。泊松比为零，刚度双线性型为 E 乘应变内积积分。
+按一维值及导数乘积组装，单独加入均匀热胀解析量，凝聚到端面轴向迹。
+张量高斯点计算正部压力，从零迭代。输出偏移依次为 y、z 相对 5 mm。
+
+位移变化 v 的端面 vₓ² 积分不大于 L 倍体内 (∂ₓvₓ)² 积分，后者乘 E
+不超过弹性二次型。面阶数大于 p 时迹范数积分精确。端面法向运动增量
+只来自轴向，虚功与柯西不等式给加权压力迭代收缩率上界 ρ = 18/35。
+末次变化范数乘 ρ/(1−ρ) 界定固定积分点下的迭代余项，不计舍入、积分和
+位移近似误差。偏斜 −0.25 nm、面载荷 0.5 N 时，每方向 48 个面点、
+半窗 96 个时点，p = 4、6、8 的 z 偏移为 +298.464、+300.664、
++300.792 µm，均与上述两套 P1 网格明显不同，阶次差不能界定连续体误差。
