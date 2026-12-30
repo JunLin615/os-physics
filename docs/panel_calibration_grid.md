@@ -708,3 +708,49 @@ leaves longer separations unexamined.
 平均延迟 3.1 ms 时第六层排除最后 128 格。3 ms 时还剩 387 个未决格，
 位于 d ∈ [0.7, 1.4] ms 和 w ∈ [0.390625, 0.921875] 内。没有整格见证，
 前文 (1 ms, 0.75) 的点见证在此覆盖内。更大半间距未经检查。
+
+### Delayed rectangular exposures / 延迟和矩形曝光
+
+```sh
+python -Werror -m benchmarks.panel_probe_window
+python -Werror -m benchmarks.panel_probe_window --delay-s .001 .001 --width-s .002 .002
+python -Werror -m benchmarks.panel_probe_window --delay-s 0 .001 --width-s 0 .002
+```
+
+Interpret the same independent step readings with uncertain first start
+D ≥ 0 and uniform exposure duration T ≥ 0, both in seconds. Use the same
+D and T at every tick of the exact clock. At lag τ, each exponential
+tail acquires the factor
+
+    R(τ) = exp(−D/τ) (1−exp(−T/τ)) τ/T
+
+with the continuous limit at T = 0. The two poles are unchanged. For
+the apparent fast weight q inferred from successive differences the
+physical weight is 1/(1 + (1/q−1) R(fast)/R(slow)). This ratio of
+factors decreases with D. As T increases it averages a decreasing
+exponential over a longer interval, weighted by the positive slow
+tail. It also increases with the fast lag and decreases with the slow
+lag. Bound the ratio at common timing endpoints. Unknown baseline
+and gain can absorb the change in total tail amplitude.
+
+同一独立阶跃记录，首窗延迟 D 和均匀曝光宽度 T 均非负，以秒为单位，
+各点共用，时钟周期精确。各指数尾项乘以上式 R，T = 0 取连续极限。
+两个极点不变。差分所得表观快路权重为 q，实际权重为
+1/(1 + (1/q−1) R(快)/R(慢))。因子比随 D 递减，也随 T 递减，
+因为它以正的慢路尾项为权，对递减指数函数取平均。该比值随快路
+时间常数递增，随慢路时间常数递减。用共同计时端点约束比值。
+未知零位和增益可以吸收总尾项振幅的变化。
+
+For the same 10 nK synthetic error, immediate snapshots imply a weight
+near 0.750 and a mean lag near 3.000 ms. A 1 ms delay and 2 ms exposure
+give 0.8075–0.8082 and 2.883–2.886 ms. Allowing all intermediate timing
+pairs gives a necessary weight range within [0.7496, 0.8082]. These
+are alternative interpretations of one record. The result excludes
+pre-trigger windows, clock jitter and varying exposure widths. Use
+`--file` for the same JSON format as the independent step above.
+
+合成误差 10 nK，同一记录若即时采样，权重约 0.750，平均滞后约
+3.000 ms；若延迟 1 ms、曝光 2 ms，分别落在 0.8075–0.8082 和
+2.883–2.886 ms。包含中间所有计时组合的必要权重范围在
+[0.7496, 0.8082] 内。未覆盖触发前开始、时钟抖动和逐点变窗。
+`--file` 沿用独立阶跃输入格式。
