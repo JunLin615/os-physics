@@ -4346,3 +4346,39 @@ checks cannot establish that correspondence.
 
 该例的判定随所用特征对变化，不能据此确定哪次求解更准确，未约束
 舍入误差。档案以对应模型为前提，仅凭维度检查不能确认这一点。
+
+### Exchange ordered spectra / 交换有序频谱
+
+Use the two archives above. Run both commands in A.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.
+"$A" -Werror -m benchmarks.base_probe_spectrum_swap ../basis-a.npz ../basis-c.npz
+"$A" -Werror -m benchmarks.base_probe_spectrum_swap ../basis-c.npz ../basis-a.npz
+```
+
+Keep the first archive's eigenvectors and all force and readout
+projections fixed. Substitute the second archive's ordered squared
+frequencies and recompute Rayleigh damping. Compare the norm at
+398.3 ns in nm. The mixed columns are sensitivity calculations.
+Pairing substituted eigenvalues with the original vectors need not
+solve either generalized eigenproblem exactly.
+
+| First / 首档 | Original / 原值 | Replace p5 / 换五阶 | Replace p7 / 换七阶 | Both / 同换 |
+|---|---:|---:|---:|---:|
+| A | 9.999999898954 | 9.999999956084 | 10.000000115675 | 10.000000172804 |
+| C | 10.000000196012 | 10.000000138854 | 9.999999979296 | 9.999999922138 |
+
+In either direction p7 alone changes the decision. Relative spectral
+changes reach 5.18e−12 at p5 and 1.92e−11 at p7. No adjacent gap in
+either sorted spectrum falls below or equals the sum of the observed
+absolute shifts of the pair. This check cannot certify eigenvalue
+accuracy, vector correspondence or continuum convergence.
+
+用上方两档案，在 A 中计算。保持首档特征向量、载荷与读出投影，
+换入第二档按大小排列的角频率平方，重算瑞利阻尼。表中为 398.3 ns
+时的范数，单位 nm。混合列仅作敏感性分析，所配的向量与特征值不
+保证精确满足任一广义特征问题。两个方向均是单换七阶就改变判断。
+五阶、七阶相对频谱变化分别约达 5.18e−12 和 1.92e−11。任一环境
+各对相邻频谱间距都大于对应两项实际变化的绝对值之和。不能据此
+保证特征值精度、向量对应关系或连续体收敛。
