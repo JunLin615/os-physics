@@ -296,7 +296,7 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
           loss=(1., 1.), k_range=None, dual=False, far_outliers=0, missing_near=False,
           continuous_near=False, kernel_skew=False, spatial_modes=None, averaged_slew=False,
           recent=False, spike_area=False, centred=False, ambient_K_s=0.,
-          near_width_s=0., far_width_s=0., paired_widths=False):
+          near_width_s=0., far_width_s=0., paired_widths=False, lag_area=False):
     """Slew in K/s (TC3 only under continuous_near), curvature in K/s² for TC2."""
     if (len(runs) != 2 or type(cells) is not int or cells < 1 or not 0 < k < np.inf
             or not all(0 <= x < np.inf for x in
@@ -307,6 +307,8 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
         raise ValueError("nonnegative integer far outlier count required")
     if continuous_near and (missing_near or curvature or slew_only):
         raise ValueError("continuous near band replaces knot, curvature and near slew assumptions")
+    if lag_area and not (recent and centred and mismatch_s):
+        raise ValueError("lag area needs recent centred tents and positive lag mismatch")
     if centred and not averaged_slew:
         raise ValueError("centred tents require averaged slew")
     if spike_area and not (recent and missing_near):
@@ -419,6 +421,13 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
             height, area = spikes[j]
             peak = 6**1.5*np.exp(-1.5)/np.sqrt(4*np.pi)*alpha/lo**2
             spike = peak*area+tail*height
+            lag_band = boundary
+            if lag_area:
+                # Positive and negative parts of the direct derivative together
+                # have mass <= 2P, sum of maxima <= 2D and variation <= 4D.
+                slope = kernel_slope(alpha, lo, alpha*M*M*high)
+                lag_chord = centred_slew(np.diff(t), slew, 2*peak, 2*slope)
+                lag_band = near_band+lag_chord/(2*peak)
             lines = [(gain*slew, 0.)]
             if mismatch_s and continuous_near:
                 peaks = peak_sum(alpha, lo, hi, (L-.008)*scale)
@@ -426,7 +435,7 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
             elif mismatch_s and not slew_only:
                 lines = variation(t, a, alpha, lo, gain, tail, slew)
             # Any line is valid at every error level. Select for the 0.1 K question.
-            intercept, coeff = min(lines, key=lambda line: line[0]+line[1]*(boundary+height+.1))
+            intercept, coeff = min(lines, key=lambda line: line[0]+line[1]*(lag_band+height+.1))
             intercept += coeff*height
             if recent:
                 # A smooth approximation of the nominal polygon tightens timing.
@@ -448,7 +457,7 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
                             edge = np.minimum(peak, np.sqrt(2*slope*past))
                             excess = np.minimum(excess, area*slope+height*edge)
                         cost = np.minimum(cost, value+slew*(tail+past)+excess)
-                    use = cost+2*peak*(boundary+.1) < intercept+coeff*(boundary+.1)
+                    use = cost+2*peak*(lag_band+.1) < intercept+coeff*(lag_band+.1)
                     intercept = np.where(use, cost, intercept)
                     coeff = np.where(use, 2*peak, coeff)
             propagated = gain + mismatch_s*coeff
@@ -458,7 +467,7 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
                 chord = (centred_slew(np.diff(t), slew, gain, peaks) if centred else
                          integrated_slew(interval, slew, gain, peaks))
                 transmitted = (gain*near_band + chord
-                               + mismatch_s*coeff*boundary)
+                               + mismatch_s*coeff*lag_band)
             # A finite spectral corner also differs from its half-line counterpart.
             geometry = (2*tail if space else tail)+remainder
             extra = readout + 1.05*(timing + ambient + spike + transmitted + mismatch_s*intercept
@@ -487,6 +496,8 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
         result.update(paired_widths=True, initial_bounds_on_window_means=True)
     if ambient_K_s:
         result["ambient_K_s"] = ambient_K_s
+    if lag_area:
+        result["lag_area"] = True
     if centred:
         result["centred"] = True
     if spike_area:
@@ -541,6 +552,7 @@ if __name__ == "__main__":
     p.add_argument("--near-width-s", type=float, default=0.)
     p.add_argument("--far-width-s", type=float, default=0.)
     p.add_argument("--ambient-K-s", type=float, default=0.)
+    p.add_argument("--lag-area", action="store_true")
     p.add_argument("--centred", action="store_true")
     p.add_argument("--spike-area", action="store_true")
     p.add_argument("--recent", action="store_true")
