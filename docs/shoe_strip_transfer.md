@@ -106,3 +106,40 @@ converged=false，保留试算场。六组热采样都覆盖，但原配对均�
 影响大于坐标修正，时间连续收敛与物理解唯一性均未确定。
 
 [Rebalance along the stroke · 分段重平衡](shoe_strip_path.md)
+
+## Local heat balance · 逐步局部热账
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m benchmarks.shoe_strip_ledger
+python -Werror -m unittest test_shoe_strip_local
+```
+
+Use `replay(..., local=True)["local"]` or read each segment's heat →
+local from `path(..., local=True)`. Bin times are relative to that
+segment. Array order follows the shoe xyz and platen yz coordinates
+in metres. Start and end values are temperature rises. At each node,
+the residual in joules is capacity times rise change, plus outward
+conduction and contact exchange, minus friction input. Conduction
+uses endpoint pair differences with the backward Euler matrix. These
+are discrete nodal balances. Uncovered heat and exchange weight stay
+separate from both bodies.
+
+在 replay 或 path 传 local=True。每段 heat 下的 local 给出分段内相对时间，
+两边节点按米制坐标排序，初末温度均为温升。各节点残差（焦耳）为热容乘
+温升变化，加导热流出和接触换热流出，减去摩擦输入。导热按后向欧拉
+步末节点温差复核。仅核对离散节点，未覆盖热量和换热权重另记。
+
+With [two expanding bodies](shoe_strip_compliance.md) and a platen
+coefficient of 1 µ/K, both synthetic runs find the coldest platen node
+at (0, 7.5) mm after 1 ms. Doubling thermal bins per mechanical step
+from one to two lowers its reading by 13.15 µK despite nodal residuals
+below 5e−17 J. In the last 0.25 ms, 27.713 µJ leaves this node by
+contact, 63.574 nJ enters by conduction and only 0.605 nJ arrives from
+friction. Time and mesh errors and excessive partner offsets remain open.
+
+[双面热胀](shoe_strip_compliance.md)中平板取 1 µ/K。两次合成计算在 1 ms
+末最低温平板节点均位于 (0, 7.5) mm。节点残差小于 5e−17 J，每力学步
+热格由一增至二，该点仍降了 13.15 µK。最后 0.25 ms 内接触流出
+27.713 µJ，导热流入 63.574 nJ，摩擦输入仅 0.605 nJ。时空误差及配对
+超限仍待解。

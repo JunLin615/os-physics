@@ -22,7 +22,7 @@ def _segment(path, correction, i, t):
 
 
 def replay(rows, bins=4, level=0, n=4, *, slope_W_KN=.01, shoe_K=0., platen_K=0.,
-           frozen=False, duration_s=.001, slip=False, fields=False, chords=1, fronts=None, share=.5):
+           frozen=False, duration_s=.001, slip=False, fields=False, chords=1, fronts=None, share=.5, local=False):
     """Shoe friction share, uniform or nodal initial rises, insulated external boundaries."""
     if (any(type(k) is not int or k < 1 for k in (bins, n, chords))
             or not 0 <= share <= 1 or not 0 <= slope_W_KN < np.inf or not 0 < duration_s < np.inf
@@ -92,6 +92,7 @@ def replay(rows, bins=4, level=0, n=4, *, slope_W_KN=.01, shoe_K=0., platen_K=0.
     K = block_diag(H.toarray(), plate[1:, 1:])
     T = np.r_[np.full(size, shoe_K, float), np.full(len(y), platen_K, float)]
     history = []
+    ledger = []
     for i in range(bins):
         old = T
         T = np.linalg.solve(np.diag(C)+dt*K+B[i], C*old+Q[i]-A[i] @ old)
@@ -103,6 +104,17 @@ def replay(rows, bins=4, level=0, n=4, *, slope_W_KN=.01, shoe_K=0., platen_K=0.
                             platen_defect_J=float(defect[size:].sum()),
                             min_K=float(T.min()), max_K=float(T.max()),
                             plate_peak_K=float(T[size:].max())))
+        if local:
+            # Pairwise differences avoid a large uniform-temperature term.
+            conduction = dt*np.sum(K*(T[None, :]-T[:, None]), axis=1)
+            values = dict(start_K=old, end_K=T, friction_J=Q[i], storage_J=C*(T-old),
+                          conduction_out_J=conduction, exchange_out_J=flow,
+                          residual_J=defect+conduction)
+            row = dict(end_s=float((i+1)*dt), uncovered_J=float(missing[i, 0]),
+                       uncovered_J_K=float(missing[i, 1]))
+            for side, ids in (("shoe", slice(size)), ("platen", slice(size, None))):
+                row[side] = {name: v[ids].tolist() for name, v in values.items()}
+            ledger.append(row)
     covered = float((A[:, :size, :size]+B[:, :size, :size]).sum())
     result = dict(bins=bins, level=level, n=n, frozen=frozen, slope_W_KN=slope_W_KN,
                 shoe_K=np.asarray(shoe_K).tolist(), platen_K=np.asarray(platen_K).tolist(), duration_s=duration_s,
@@ -112,6 +124,10 @@ def replay(rows, bins=4, level=0, n=4, *, slope_W_KN=.01, shoe_K=0., platen_K=0.
                 target_J_K=float(expected), exchange_weight_defect_J_K=float(expected-covered-missing[:, 1].sum()),
                 source_defect_J=float(reference.sum()-Q.sum()-missing[:, 0].sum()),
                 shoe_out_J=sum(r["shoe_out_J"] for r in history), history=history)
+    if local:
+        result["local"] = dict(shoe_xyz_m=x.tolist(), platen_yz_m=y.tolist(),
+                               shoe_capacity_J_K=cap.tolist(), platen_capacity_J_K=storage[1:].tolist(),
+                               bins=ledger)
     if fronts is not None:
         result.update(shoe_storage_J=float(cap @ (T[:size]-shoe_K)),
                       platen_storage_J=float(storage[1:] @ (T[size:]-platen_K)))
