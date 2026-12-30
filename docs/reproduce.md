@@ -936,3 +936,30 @@ zero-tolerance failure. Use a separate directory for a new reference.
 
 上文 #814 的测量计算在共模修正之前。修正后即使依赖相同，χ² 末位也可能
 改变。应保留旧归档及其零容差失败，新基准另存。
+
+### Strict rank at a frozen projection / 固定投影的秩判据
+
+Run in the source checkout. Exchange the same frozen file across environments.
+在源码目录运行，用同一份冻结文件跨环境比较。
+
+```sh
+python -m benchmarks.replay_rank --project ../records/modal_design.json > ../frozen.json
+python -m benchmarks.replay_rank --frozen ../frozen.json
+```
+
+Compare NumPy and SciPy GESDD/GESVD with an 80-digit mpmath SVD on
+identical whitened binary inputs. Optionally install cvxopt==1.3.3
+and append `--cvxopt` to the second command for its GESVD build.
+Only `nominal` uses the study cutoff. Other rows probe strict inequality
+around the weakest returned singular value ratio. On the synthetic tip
+array at 0.47399060049666025 we observed ranks 2 and 3 across drivers,
+while all agreed at 1e-8. A wide matrix lacks full column rank even
+when all returned singular values pass. The reference excludes model,
+whitening and input errors and has finite precision.
+
+相同白化二进制输入下比较 NumPy、SciPy 两种算法及 mpmath 80 位参考。
+可选安装 cvxopt==1.3.3 后第二条命令追加 `--cvxopt`。仅 nominal
+为原门槛，其余探测最小返回奇异值与最大值比附近的严格不等式。
+合成 tip 布局在 0.47399060049666025 观察到秩 2 和 3，原门槛
+1e-8 下均一致。宽矩阵即使所有返回值通过也不满列秩。
+参考仍为有限精度，不含建模、白化或输入误差。
