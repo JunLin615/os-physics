@@ -3388,3 +3388,35 @@ zero by strain differences. The normal stress still varies with position.
 各向同性下 tensor_peak 保留原舍入张量见证，max_method_difference_Pa 先逐点
 相减再取最大绝对差，未计位移和网格误差。thermal_solid 六格新算法均为零，
 正应力仍随位置变化。
+
+### Compare peak coordinates across builds / 跨数值环境比较峰值坐标
+
+From the same checkout, use each Python environment in turn and save
+a separate output. For example:
+
+```sh
+python -Werror -m benchmarks.thermal_peak_replay > ../first.json
+# Select the second environment here.
+python -Werror -m benchmarks.thermal_peak_replay > ../second.json
+python -Werror -m benchmarks.thermal_peak_replay ../first.json ../second.json
+```
+
+With peak_band_Pa set, isotropic cells now include
+von_mises_max/tensor_peak/near_peak computed from the rounded stress
+tensors themselves. The separate strain-difference witness and box
+remain available. The benchmark uses examples/thermal_solid.json and
+compares each ordered pair of reports. Indices start at zero. changed
+lists cells whose displayed points differ. outside_ties and outside_band
+list remote witness points outside the local coordinate boxes for zero
+and 1 µPa, respectively. There is no extra coordinate tolerance. Being
+inside an outer box does not imply that the remote point is locally a
+maximizer. A change of witness can be asymmetric under this test.
+No allowance is applied to archive equality.
+
+在相同检出版本用不同 Python 环境分别保存结果，再按上式比较。指定
+peak_band_Pa 后，各向同性单元额外给出由已舍入应力张量计算的独立
+近峰外盒。原应变差见证和外盒保留。脚本对合成 thermal_solid 逐有序对
+核对，编号从零开始。changed 列出见证点改变的格，outside_ties 和
+outside_band 分别列出对方点落在本地零带宽和 1 µPa 外盒之外的格。
+不附加坐标容差，交换比较方向结果可不同。落在盒内不能证明该点在
+本地也是峰值。档案相等判据保持不变。

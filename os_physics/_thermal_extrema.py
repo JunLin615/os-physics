@@ -141,6 +141,8 @@ def resolve(mesh, options, fields, pieces, limits=None, peak_band_Pa=None):
             peak["tensor_peak"] = witness(tensor_vm, tensor_vm.argmax())
             peak["max_method_difference_Pa"] = float(abs(vm-tensor_vm).max())
         if peak_band_Pa is not None:
+            if isotropic:
+                peak["tensor_peak"]["near_peak"] = _near_peak(where,stress,tensor_vm,peak_band_Pa)
             for name, score in (("principal_min", -lo), ("principal_max", hi), ("von_mises_max", vm)):
                 results[-1][name]["near_peak"] = _near_peak(where, stress, score, peak_band_Pa)
     report = dict(cells=results, mean_difference_Pa=gap)
