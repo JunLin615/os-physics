@@ -11,6 +11,7 @@ from .fixture_initial_ramp import prepare
 from .fixture_mass_aperture import aperture, pitch
 from .fixture_mass_residual import estimate
 from .fixture_mass_rk import model
+from .fixture_mass_space import in_plane, remesh
 
 
 def joint(mass, stiffness, damping, load, probes, duration, gate, alpha, tolerance):
@@ -45,22 +46,27 @@ def joint(mass, stiffness, damping, load, probes, duration, gate, alpha, toleran
     return dict(steps=len(sol.t)-1, evaluations=sol.nfev, baseline=base, changes=delta)
 
 
-def check(beta=1.8e-8, tolerances=(1.e-6, 1.e-8, 1.e-10), alpha=635.18, unpin=False):
+def check(beta=1.8e-8, tolerances=(1.e-6, 1.e-8, 1.e-10), alpha=635.18, unpin=False,
+          layers=2, plane_factor=1, reverse=False, pad_ratio=0.):
     if (not 0 <= beta < np.inf or not 0 < alpha < np.inf or not tolerances
             or not all(1.e-13 <= t < 1. for t in tolerances)):
         raise ValueError("positive alpha, nonnegative beta and tolerances in [1e-13, 1) required")
     run = prepare()
     if "unresolved" in run:
         return run
+    run = remesh(in_plane(run, plane_factor), layers, reverse)
     probes, operators = {}, {}
 
     def register(body, free, volume):
         probes.update(area=aperture(body)[free], pitch=pitch(body, volume)[free])
 
     try:
-        _, probes["point"], _ = model(run, geometry=register, operators=operators, unpin=unpin)
+        _, probes["point"], _ = model(run, geometry=register, operators=operators,
+                                      unpin=unpin, pad_ratio=pad_ratio)
     except ArithmeticError as exc:
         return dict(unresolved=str(exc), stage="initial")
+    for key in ("point", "area"):
+        probes[key+"_residual"] = probes[key]-probes["pitch"]
     m, k, bulk = (operators[name] for name in ("mass", "stiffness", "bulk"))
     load = operators["linear_force"][operators["free"]]
     gate, duration = (5.e-7, 1.5e-6), 6.e-6
@@ -71,7 +77,8 @@ def check(beta=1.8e-8, tolerances=(1.e-6, 1.e-8, 1.e-10), alpha=635.18, unpin=Fa
         except ArithmeticError as exc:
             row = dict(unresolved=str(exc))
         rows.append(dict(tolerance=tolerance, **row))
-    return dict(alpha_per_s=alpha, beta_s=beta, gate_s=gate, unpin=unpin, cases=rows)
+    return dict(alpha_per_s=alpha, beta_s=beta, gate_s=gate, unpin=unpin, cases=rows,
+                mechanical=run['mechanical'], reverse_z=reverse, pad_ratio=pad_ratio)
 
 
 if __name__ == "__main__":
@@ -79,5 +86,9 @@ if __name__ == "__main__":
     p.add_argument("--alpha", type=float, default=635.18)
     p.add_argument("--beta", type=float, default=1.8e-8)
     p.add_argument("--tolerances", type=float, nargs="+", default=[1.e-6, 1.e-8, 1.e-10])
+    p.add_argument("--layers", type=int, default=2)
+    p.add_argument("--plane-factor", type=int, default=1)
+    p.add_argument("--pad-ratio", type=float, default=0.)
+    p.add_argument("--reverse", action="store_true")
     p.add_argument("--unpin", action="store_true")
     print(json.dumps(check(**vars(p.parse_args())), allow_nan=False))

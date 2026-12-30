@@ -2137,3 +2137,44 @@ two-layer model only. They do not remove the spatial reversals.
 半径约 1.24041、0.02192、0.00038。10⁻⁸ 时基准速度贡献其中
 0.01207。19 ns 同容差得 −0.21463 ± 0.02180。仅在二层模型和这些
 时间估计假设下得到反号，空间反号仍在。
+
+### Is a mesh reversal larger than the time error? / 网格反号能否与时间误差分开？
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for p in 1 2; do
+    python -Werror -m benchmarks.fixture_mass_coupled --layers 4 --plane-factor "$p" --tolerances 1e-7 1e-8
+done
+```
+
+Keep the same Q1 field during in-plane refinement. Form residual
+readout vectors by subtracting the volume pitch vector before
+computing the inverse-mass norm. The individual sign checks below
+include base velocity transfer. For mesh differences add the two
+time radii. Retain the symmetric, frozen, passive-system assumptions
+and floating-point exclusions above. Use --reverse to change the
+split or --unpin with --pad-ratio to change horizontal restraint.
+
+面内加密保持相同 Q1 温场。先从读数向量减去体积俯仰向量，再计算
+质量逆矩阵范数。以下各项定号均含基准速度传播。比较网格差时加上
+两个时间半径。沿用上文对称、冻结、被动系统的条件，未计舍入。
+--reverse 可改变剖分，--unpin 与 --pad-ratio 可改变水平约束。
+
+At tolerance 10⁻⁷ with β=18 ns, point changes are −5.841 ± 0.246 and
++16.884 ± 0.338 in 10⁻⁶ nrad. After removing pitch, the corresponding
+changes are −8.457 ± 0.246 and +14.395 ± 0.338. This time estimate
+separates both sign reversals on these particular meshes. For the
+area the change from one mesh to the other is only +0.06344, below
+the combined radius of 0.09232 at this tolerance.
+
+容差 10⁻⁷、β=18 ns 时，点差 −5.841 ± 0.246 与 +16.884 ± 0.338，
+扣除俯仰后分别为 −8.457 ± 0.246 与 +14.395 ± 0.338，单位 10⁻⁶ nrad。
+在这些网格上，此时间估计可分辨两种反号。面读数差从一个网格到
+另一个仅变化 +0.06344，小于该容差下合计半径 0.09232。
+
+At 10⁻⁸ the two area radii sum to 0.01269, below the estimated
++0.06344 change. Separating two discrete results does not establish
+the sign of either error relative to the continuum.
+
+收紧至 10⁻⁸，两个面读数半径之和为 0.01269，小于约 +0.06344 的变化。
+能区分两网格结果仍不能确定各自相对连续体的误差方向。

@@ -34,6 +34,19 @@ class CoupledDifference(unittest.TestCase):
         self.assertLess(abs(out["mean_nrad"]-target), out["combined_radius_nrad"])
         self.assertGreater(out["base_velocity_nrad"], 0.)
 
+    def test_subtract_before_taking_norm(self):
+        m = csr_matrix(np.diag([1., 3.]))
+        k = csr_matrix([[3., -1.], [-1., 2.]])
+        point = np.array([1., .5])
+        rigid = np.array([.9, .2])
+        out = joint(m, k, .1*k, np.ones(2),
+                    dict(point=point, rigid=rigid, residual=point-rigid),
+                    1., (.25, .8), .4, 1.e-6)["changes"]
+        self.assertAlmostEqual(out["residual"]["mean_nrad"],
+                               out["point"]["mean_nrad"]-out["rigid"]["mean_nrad"], places=14)
+        self.assertLess(out["residual"]["combined_radius_nrad"],
+                        out["point"]["combined_radius_nrad"]+out["rigid"]["combined_radius_nrad"])
+
     def test_velocity_jump_transfer(self):
         # Free rigid motion. Unit velocity jump at t=1, gate [0,2].
         sol = SimpleNamespace(t=np.array([0., .5, 1.]), sol=lambda x:
