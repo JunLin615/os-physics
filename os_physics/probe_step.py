@@ -175,7 +175,11 @@ def fit(samples_K, error_K, shapes):
         return dict(result, unresolved="no uniform witness")
     lo, hi = inner
     amp = (lo+hi)/2 if hi is not None else lo+1
-    offset = max(v-e-amp*a for v, (a, _) in zip(values, shapes))
+    # An endpoint can appear to fail a replay after rounding K values
+    # near a 300 K baseline. Keep the exact witness centered when possible.
+    floor = max(v-e-amp*a for v, (a, _) in zip(values, shapes))
+    ceiling = min(v+e-amp*b for v, (_, b) in zip(values, shapes))
+    offset = (floor+ceiling)/2
     if not all(v-e <= offset+amp*a <= offset+amp*b <= v+e
                for v, (a, b) in zip(values, shapes)):
         raise ArithmeticError("unverified calibration witness")
@@ -299,52 +303,74 @@ def fit_windows(record, mean_s, spread_s, weight):
                 first_five=compare(5), full=compare(len(data)))
 
 
-def shifted(record, lo, hi):
-    """Round outwards only. An independently chosen set of starts need not transfer."""
+def shifted(record, lo, hi, rates=(1, 1)):
+    """Enclose the affine clock on each start and duration, including negative starts."""
     ranges = []
-    for (a, b), width in record["windows_s"]:
-        if not a == b or not width[0] == width[1]:
-            raise ValueError("use fixed nominal starts and durations before adding a common shift")
-        ranges.append([_range([F(a)+lo, F(a)+hi]), width])
+    for (a, b), (h, k) in record["windows_s"]:
+        if not a == b or not h == k or h < 0:
+            raise ValueError("use fixed nominal starts and nonnegative durations")
+        starts = [F(a)*r for r in rates]
+        ranges.append([_range([min(starts)+lo, max(starts)+hi]), _range([F(h)*r for r in rates])])
     return dict(record, windows_s=ranges)
 
 
-def cover_shift(record, mean_s, spread_s, weight, shifts=(-.0002, .0002), levels=10):
-    """Cover one common additive start shift across fixed exposure windows."""
+def cover_shift(record, mean_s, spread_s, weight, shifts=(-.0002, .0002), levels=10,
+                rates=(1, 1)):
+    """Cover one affine clock applying to every start and duration."""
     lo, hi = shifts
     if (type(levels) is not int or levels < 0 or not -math.inf < lo <= hi < math.inf):
         raise ValueError("ordered finite shifts and nonnegative depth required")
-    pending = [(F(lo), F(hi), 0)]
+    if len(rates) != 2 or not 0 < rates[0] <= rates[1] < math.inf:
+        raise ValueError("expected positive ordered clock scale limits")
+    rate_box = tuple(map(F, rates))
+    affine = rate_box != (1, 1)
+    span = max((abs(F(t))+F(h) for (t, _), (h, _) in record["windows_s"]), default=F(0))
+    pending = [(F(lo), F(hi), *rate_box, 0)]
     excluded = [0]*(levels+1)
     retained = []
 
-    def check(a, b):
-        return fit_windows(shifted(record, a, b), mean_s, spread_s, weight)["full"]
+    def check(a, b, x, y):
+        data = shifted(record, a, b, (x, y))
+        return fit_windows(data, mean_s, spread_s, weight)["full"]
 
     while pending:
-        a, b, depth = pending.pop()
-        row = check(a, b)
+        a, b, x, y, depth = pending.pop()
+        row = check(a, b, x, y)
         if row["excluded"]:
             excluded[depth] += 1
             continue
         interval = dict(shift_s=list(map(str, (a, b))), depth=depth)
+        if affine:
+            interval["rate"] = list(map(str, (x, y)))
         if "witness" in row:
             retained.append(dict(interval, uniform=row["witness"]))
-        elif depth < levels and a < b:
-            mid = (a+b)/2
-            pending.extend([(mid, b, depth+1), (a, mid, depth+1)])
+        elif depth < levels and (a < b or x < y):
+            # Split the dimension with the greater possible time displacement.
+            if (y-x)*span > b-a or a == b:
+                mid = (x+y)/2
+                pending.extend([(a, b, mid, y, depth+1), (a, b, x, mid, depth+1)])
+            else:
+                mid = (a+b)/2
+                pending.extend([(mid, b, x, y, depth+1), (a, mid, x, y, depth+1)])
         else:
             # Only a uniform result on an outward-rounded point interval
-            # certifies one shared time. Ignore independent adjustable fits.
+            # certifies one shared clock. Ignore independent adjustable fits.
             points = []
             for t in sorted({a, (a+b)/2, b}):
-                result = check(t, t)
-                if "witness" in result:
-                    points.append(dict(shift_s=str(t), **result["witness"]))
+                for rate in sorted({x, (x+y)/2, y}):
+                    result = check(t, t, rate, rate)
+                    if "witness" in result:
+                        point = dict(shift_s=str(t), **result["witness"])
+                        if affine:
+                            point["rate"] = str(rate)
+                        points.append(point)
             retained.append(dict(interval, points=points, unresolved=True))
-    return dict(mean_s=mean_s, spread_s=spread_s, fast_weight=weight, shifts_s=shifts,
-                excluded_by_depth=excluded, excluded=not retained, retained=retained,
-                feasible_witness=any("uniform" in r or r.get("points") for r in retained))
+    output = dict(mean_s=mean_s, spread_s=spread_s, fast_weight=weight, shifts_s=shifts,
+                  excluded_by_depth=excluded, excluded=not retained, retained=retained,
+                  feasible_witness=any("uniform" in r or r.get("points") for r in retained))
+    if affine:
+        output["rates"] = rates
+    return output
 
 
 _OPERATIONS = {

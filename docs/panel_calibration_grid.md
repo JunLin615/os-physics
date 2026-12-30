@@ -885,3 +885,40 @@ physical fit returns JSON normally. Check these fields before using
 any parameter ranges. The input above is synthetic.
 输入格式错误退出码为 2。物理未决或不相容仍正常输出 JSON，
 采用范围前须检查相应字段。上例为合成输入。
+
+### Clock rate and exposure duration / 时钟速率与曝光时长
+
+```sh
+python -Werror -m benchmarks.panel_shared_start --mean-s .0031 --rates .99 1.01 --levels 12
+python -Werror -m benchmarks.panel_shared_start --mean-s .0031 --rates .96 1.04 --levels 12
+python -Werror -m benchmarks.panel_shared_start --mean-s .0031 --rates 1.0328125 1.0328125 --shifts-s .00001875 .00001875
+```
+
+For installed `cover_shift` add `"rates":[0.96,1.04]` to options. The
+default [1,1] preserves nominal seconds. A shared positive rate r scales
+both nominal start t and duration h. Physical start is rt + shift, duration
+rh. Scaling both lags by r at zero shift leaves every response unchanged.
+The interval search bisects either shift or rate, choosing the larger
+upper bound on time displacement. A negative start reverses its rate
+endpoints. The outer test relaxes rate and shift correlations. Point
+checks preserve them. Uniform witnesses now center the baseline at
+fixed amplitude to reduce sensitivity to floating conversion. Exact
+rational strings still take precedence over rounded displays.
+
+安装版 `cover_shift` 的 options 可加 `"rates":[0.96,1.04]`，默认 [1,1]。
+正速率 r 同时作用于标称起点 t 和时长 h，实际起点为 rt 加偏移，
+时长为 rh。偏移为零时，若两路时间常数也按 r 缩放，响应完全不变。
+每层按时间位移上界较大的一维二分，负起点须反向取速率端点。
+外包放宽速率与偏移耦合，点检保留共同计时。统一见证现在对固定幅值
+取可行基线区间中点以减少浮点转换影响，复算仍以有理数字符串为准。
+
+For the same 100 µK synthetic seven-window experiment and ±200 µs
+shift, rates in [0.99,1.01] exclude the 3.1 ms candidate. Expanding to
+[0.96,1.04] admits a witness near r = 1.0328125 and shift = 18.75 µs.
+The half spacing stays fixed at 1 ms. The broad rate assumptions are
+sensitivity controls. No hardware clock drift was measured.
+
+同一合成七窗、100 µK 误差、±200 µs 偏移，速率 [0.99,1.01] 时
+排除 3.1 ms，放宽到 [0.96,1.04] 则在速率约 1.0328125、偏移
+18.75 µs 时出现见证。半间距仍为 1 ms。宽速率范围仅用于灵敏度对照，
+没有测量硬件漂移。

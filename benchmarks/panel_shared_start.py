@@ -13,6 +13,7 @@ if __name__ == "__main__":
     parser.add_argument("--fast-weight", type=float, default=.75)
     parser.add_argument("--shifts-s", type=float, nargs=2, default=[-.0002, .0002])
     parser.add_argument("--levels", type=int, default=10)
+    parser.add_argument("--rates", type=float, nargs=2, default=[1., 1.])
     args = parser.parse_args()
     if args.file:
         with open(args.file, encoding="utf8") as source:
@@ -20,5 +21,5 @@ if __name__ == "__main__":
     else:
         data = synthetic()
     for mean in args.mean_s:
-        r = study(data, mean, args.spread_s, args.fast_weight, args.shifts_s, args.levels)
+        r = study(data, mean, args.spread_s, args.fast_weight, args.shifts_s, args.levels, args.rates)
         print(json.dumps(r, allow_nan=False))
