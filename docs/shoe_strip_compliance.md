@@ -5820,3 +5820,35 @@ piece gives no proof that a complete chain can fit the observations.
 不确定限值模型结果。--inherit 要求默认二阶测带上按材料点、时间段、
 压板面、剪应力、限值和刚度唯一配回正功片，用收紧的初态盒复算加权功界。
 单列继承冲突。脉冲观测不合不会删除后续力学检查，未决不证明全链可行。
+
+### Which exclusions involve the same stroke? / 哪些排除项涉及同一条弦？
+
+```sh
+python -Werror -m benchmarks.shoe_pulse_ledger ../insulated.json ../shifted.json ../insulated-motion.json ../shifted-motion.json
+```
+
+Run the preceding fixed, local rounded-shear and inherited tests on one
+replay per final motion. Keep fixed as a separate comparison. For each
+offset policy, combine the two rounded-shear tests at the same fixed
+caps. A local exclusion requires revisiting the stroke itself. A linked
+exclusion implicates a prefix through that stroke. Include mechanical
+conflicts even without a positive pulse. Keep rank-deficient and other
+unresolved results outside the set of detected exclusions.
+
+Use the preceding interval cover algorithm. Charge each stroke the sum
+of the two recorded deposits over all its pieces, possibly zero. Report
+total_J, the deduplicated union_J of implicated strokes, and minimum_J
+over all ways of hitting the intervals. Optimize minimum_strokes
+separately. This accounts for work associated with records to revisit,
+assuming corrections are made to individual stroke records at fixed
+geometry and time partitions. It gives neither a cost to restore
+consistency nor an error in heat. Never add the different offset
+policies, replays or earlier work flags together.
+
+每组末态重放一次，固定输入对照另列。对每种时刻假设，合并相同固定
+限值下两项剪应力闭盒检查。局部冲突指向本弦，继承冲突指向截至该弦
+的整个前缀。加入无正功片的力学冲突。秩亏与未决均不计作冲突。
+每弦按所属各片两侧所存沉积之和计价，可为零。按前述区间覆盖算法，
+给出全量、冲突所涉弦去重并集、覆盖全部冲突的最小涉及功，另求最少
+弦数。仅在固定几何与时间分片、逐弦排查记录的假设下计功，不能估算
+恢复一致的代价或热量误差。不同假设、不同重放与旧异常金额不相加。
