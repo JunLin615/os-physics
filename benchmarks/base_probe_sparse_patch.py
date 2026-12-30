@@ -41,6 +41,18 @@ def assemble(n):
     return 1200*mass, 480000*k, 1200*np.kron(np.eye(3), load.astype(float)[:, None]), read.ravel()
 
 
+def window_bounds(windows, starts, amplitudes, first_omitted, alpha, beta):
+    """Causal remainder bound after a positive lag and rectangular exposure."""
+    # For a homogeneous modal term h, integrate lambda*h = -(h'+c*h)'.
+    # The energy norm bounds |h'+c*h| by sqrt(lambda+c^2)*amplitude.
+    # A positive lag mixes earlier intervals, never increasing their
+    # maximum overlap with a response that starts at a known knot.
+    width = np.diff(windows)
+    overlap = np.clip(windows[..., 1:]-starts, 0., width)
+    scale = np.sqrt(1/first_omitted+(alpha/first_omitted+beta)**2)
+    return (np.minimum(overlap, 2*scale)/width) @ amplitudes
+
+
 def study(n, count=9, offsets=(0., .01531, .06162)):
     data = case([2, 1, 1], "")
     probe = data["relative_probes"]["side"]
@@ -58,6 +70,7 @@ def study(n, count=9, offsets=(0., .01531, .06162)):
     square, modes = eigsh(K, k=count+1, M=M, sigma=0., OPinv=inverse,
                           v0=np.random.default_rng(42).normal(size=len(read)))
     _check_count(count, square)
+    omitted = square[count]
     modes, square = modes[:, :count], square[:count]
     if square[0] <= 0:
         raise ValueError("nonpositive eigenvalue")
@@ -93,10 +106,13 @@ def study(n, count=9, offsets=(0., .01531, .06162)):
     # J^2*(1/lambda + (c/lambda)^2).
     acceleration = data["mass_per_s"]*static[:, 1:]+data["stiffness_s"]*splu(M).solve(tail[:, 1:])
     energy2 += np.sum(acceleration*(M @ acceleration), axis=0)
-    limit = read_norm*np.sqrt(energy2).sum()
+    amplitudes = read_norm*np.sqrt(energy2)
+    local = window_bounds(windows, times[:-1], amplitudes, omitted,
+                          data["mass_per_s"], data["stiffness_s"])
     return dict(n=n, dofs=len(read), count=count, first_Hz=float(np.sqrt(square[0])/(2*np.pi)),
                 offsets_s=list(offsets), predicted_m=means.tolist(), correction_m=correction.tolist(),
-                corrected_m=(means+correction).tolist(), remainder_m=float(limit))
+                corrected_m=(means+correction).tolist(), remainder_m=float(amplitudes.sum()),
+                first_omitted_Hz=float(np.sqrt(omitted)/(2*np.pi)), window_bound_m=local.tolist())
 
 
 if __name__ == "__main__":

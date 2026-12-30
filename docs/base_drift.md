@@ -1791,3 +1791,29 @@ J(t−c/λ)/λ，时间从该折点起算，λ 为角频率平方，c 为瑞利�
 −140.07430、−140.26253 µm。约 188 nm 变化超过 36、48 nm 两项
 余量之和，标称时约 8.5 nm 的变化未超过。假设保留特征子空间与求解
 精确，未计空间与算术误差。
+
+### Window-specific sparse remainder / 按窗收紧稀疏余量
+
+In the same run, `window_bound_m` also accounts for integration. For a
+homogeneous correction h with energy amplitude A, λh = −(h′+ch)′ and
+|h′+ch| ≤ A√(λ+c²). Over any overlap of duration d the integral magnitude
+is at most A min(d,2√(1/λ+(c/λ)²)). With nonnegative Rayleigh coefficients
+the second factor decreases with λ, so use the first omitted eigenvalue.
+The lag forms a positive mixture of earlier integrations. Their overlap
+with each causal term never exceeds that of the unshifted window.
+Divide by exposure and sum over jumps.
+
+For the two 128-mode models the nominal second-window allowances shrink
+to 1.67 and 2.28 nm. Their sum now falls below the 8.53 nm change. This
+isolates a discrete mesh effect assuming exact modes and solves, without
+settling which mesh is closer to the continuum.
+
+同一运行中 `window_bound_m` 进一步考虑窗积分。齐次修正 h 的能量幅值
+为 A 时，λh = −(h′+ch)′，且 |h′+ch| ≤ A√(λ+c²)。任一重叠时长 d
+内积分绝对值至多 A min(d,2√(1/λ+(c/λ)²))。非负瑞利系数下后一项随 λ
+递减，可用首个舍弃特征值。滞后相当于更早积分的正权混合，各因果项的
+重叠时长均不超过原窗。除以曝光时长，再对跳变求和。
+
+两套 128 阶模型的标称第二窗余量收紧至 1.67、2.28 nm，合计低于
+8.53 nm 的变化。假设特征系与求解精确，可分辨离散网格效应，仍未判明
+哪套网格更接近连续体。
