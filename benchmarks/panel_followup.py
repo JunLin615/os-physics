@@ -10,6 +10,16 @@ from .panel_patch import response
 from .panel_transform import invert
 
 
+def direct_rise(fit, t):
+    """Nominal cold-start step response at t for one calibrated sensor."""
+    def build(a, b):
+        transform = response(fit["ny"], fit["nz"], (0., .5), to_bead=a, rejected=b,
+                             depth_contrast=fit["depth_contrast"],
+                             wire_J_K=fit["wire_J_K"], lag_s=fit["lag_s"])
+        return lambda t: invert(transform, t)
+    return direct(build, t, .1)
+
+
 def inputs(fits, times, jumps, relative=.05, allowance=.00025):
     if len(set(times)) < 3 or any(not 0 < t < float("inf") for t in times):
         raise ValueError("use at least three distinct positive reading times")
@@ -25,15 +35,9 @@ def inputs(fits, times, jumps, relative=.05, allowance=.00025):
             excluded.append(name)
             continue
 
-        def build(a, b):
-            transform = response(fit["ny"], fit["nz"], (0., .5), to_bead=a, rejected=b,
-                                 depth_contrast=fit["depth_contrast"],
-                                 wire_J_K=fit["wire_J_K"], lag_s=fit["lag_s"])
-            return lambda t: invert(transform, t)
-
         durations = {t-j for t in times for j in [0., *jumps] if t > j}
         try:
-            steps = {t: direct(build, t, .1) for t in sorted(durations)}
+            steps = {t: direct_rise(fit, t) for t in sorted(durations)}
         except ArithmeticError as exc:
             unresolved.append(dict(model=name, reason=str(exc)))
             continue
