@@ -31,6 +31,7 @@ def compare(level=0, shifts_m=(0., -.04e-6, .04e-6, .12e-6), diagonal=False):
     return dict(diagonal=diagonal, level=level, points=len(area), shifts_m=list(shifts_m),
                 active_changes=np.count_nonzero(active & (np.diff(faces, axis=0) != 0), axis=1).tolist(),
                 changes=np.count_nonzero(np.diff(faces, axis=0), axis=1).tolist(),
+                clipped=[r["partner"]["clipped"] for r in rows],
                 max_shear_replay_Pa=error, interval_J=losses.tolist(),
                 fixed_N=[r["force_N"] for r in fixed], updated_N=[r["force_N"] for r in rows],
                 max_force_defect_N=max(float(np.linalg.norm(np.add(r["force_N"],

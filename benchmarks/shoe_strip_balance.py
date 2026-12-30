@@ -253,6 +253,17 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
             row["partner"] = {name: v.tolist() for name, v in partner.items()}
             row["partner"]["area_m2"] = traction.weight.tolist()
             row["partner"]["shoe_shape"] = traction.N.tolist()
+            from os_physics.contact_partner import normal as clip_normal
+            shoe_xyz = u.reshape(-1, 3)[nodes].copy()
+            shoe_xyz[:, 1:] += yz
+            platen_xyz = moving.copy()
+            platen_xyz[:, 1:] += yz
+            platen_xyz[:, 0] += patch["gap_m"]
+            check = clip_normal(yz, local, shoe_xyz, local, platen_xyz, patch["kn_Pa_m"])
+            check.update(sample_error_N=float(normal.sum()-check["compression_N"]),
+                         shoe_L1_N=float(abs(normal-check["shoe_N"]).sum()),
+                         platen_L1_N=float(abs(partner["reaction_N"][:, 0]-check["platen_N"]).sum()))
+            row["partner"]["clipped"] = check
         if force_fronts is not None:
             exact = operator(x[nodes], local, pressure, 1.) @ np.ones(len(nodes))
             row.update(sample_normal=sample_normal, samples=len(traction.weight),

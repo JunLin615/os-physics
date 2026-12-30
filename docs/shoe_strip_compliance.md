@@ -207,3 +207,31 @@ unsampled contact, time stepping, or the thin sheet approximation.
 3.06574 N，摩擦功由 13.1421 增至 13.1557 nJ，平板最低温节点比固定
 配对高 71.38 µK。热轨迹采样均获覆盖，各节点残差小于 4e−17 J。
 未界定漏采接触、时间步与薄板近似误差。
+
+## Footprint after sliding · 滑移后面域
+
+In `python -Werror -m benchmarks.shoe_strip_partner`, inspect clipped
+at each equilibrium. Use `os_physics.contact_partner.normal` with current
+xyz including clearance and positive yz winding on both sides. Intersect
+the projected triangles, multiply common areas by reference/current
+shoe area on each parent, then clip to positive x penetration. Integrate
+the linear pressure times both sets of linear shapes by the consistent
+triangle mass matrix. The result checks the saved states without changing
+them. Run `python -Werror -m unittest test_contact_partner_normal` for
+a stretched ramp with analytic load and centre of pressure.
+
+运行上述 shoe_strip_partner，逐个平衡态查看 clipped。调用 normal 时输入
+已含间隙的现态 xyz，两面在 yz 都取正向。投影三角形相交后，按垫块
+母三角形参考面积与现态投影面积之比换算，再裁至 x 向压入为正的区域。
+用一致三角形质量矩阵对线性压力和两边线性形函数乘积积分。仅核对已保存
+状态。test_contact_partner_normal 用拉伸后斜坡压力的解析合力与压力中心验证。
+
+All 168 points have partners at the final state, yet 0.028770 mm²
+of the 100 mm² shoe lies outside. Sampled minus integrated compression
+is −5.333 mN. At 672 points it is −5.359 mN on that run's own state.
+The 12-point crossing control misses by +2.394 N on return. These synthetic
+results leave shear, heating and the response to rebalancing unresolved.
+
+末态 168 点均能配对，100 mm² 垫块仍有 0.028770 mm² 越界。采样压紧力减
+积分值为 −5.333 mN。672 点在自身末态为 −5.359 mN。12 点跨面对照回程
+误差达 +2.394 N。合成对照仍待核对剪力、热量与重新平衡的影响。

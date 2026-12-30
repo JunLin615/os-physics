@@ -36,3 +36,46 @@ def locate(reference_yz_m, faces, current_yz_m, points_yz_m):
         if np.max(abs(shape[i, f[j]]-bary[j, i])) > 4*tol:
             raise ValueError("ambiguous partner on overlapping charts")
     return shape, owner
+
+
+def normal(reference_yz_m, shoe_faces, shoe_xyz_m, platen_faces, platen_xyz_m, kn_Pa_m):
+    """Clip common projected P1 triangles and positive x penetration.
+
+    Supply current coordinates with clearance already included. Pressure is
+    per undeformed shoe area. Both yz triangulations must wind positively.
+    Return positive nodal compressions to apply along -x on the shoe and
+    +x on the platen, together with footprint coverage on the shoe.
+    """
+    from . import overlap
+    from .contact_heat import _positive
+
+    a, fa = overlap._mesh(shoe_xyz_m, shoe_faces)
+    b, fb = overlap._mesh(platen_xyz_m, platen_faces)
+    x = overlap._array(reference_yz_m, (len(a), 2), "reference_yz_m")
+    if not 0. < kn_Pa_m < np.inf:
+        raise ValueError("positive finite normal stiffness required")
+    _, _, ref = overlap._surface(x, fa, 1)
+    left, inv_l, area = overlap._surface(a[:, 1:], fa, 1)
+    right, inv_r, _ = overlap._surface(b[:, 1:], fb, 1)
+    covered = np.zeros_like(ref)
+    force_a = np.zeros(len(a))
+    force_b = np.zeros(len(b))
+    active = 0.
+    for i, j in overlap._pairs(left, right):
+        for size, tri in overlap._clip(left[i], right[j]):
+            N = overlap._shape(left[i], inv_l[i], tri)
+            M = overlap._shape(right[j], inv_r[j], tri)
+            measure = size*ref[i]/area[i]
+            covered[i] += measure
+            p = kn_Pa_m*(N @ a[fa[i], 0]-M @ b[fb[j], 0])
+            for part in _positive(p):
+                patch = measure*abs(np.linalg.det(part))
+                active += patch
+                # Consistent P1 triangle mass times the three pressures.
+                values = np.maximum(0., part @ p)
+                loads = patch/12*(values.sum()+values)
+                force_a[fa[i]] += loads @ (part @ N)
+                force_b[fb[j]] += loads @ (part @ M)
+    return dict(reference_m2=float(ref.sum()), uncovered_m2=float(np.maximum(0., ref-covered).sum()),
+                active_m2=float(active), compression_N=float(force_a.sum()),
+                shoe_N=force_a.tolist(), platen_N=force_b.tolist())
