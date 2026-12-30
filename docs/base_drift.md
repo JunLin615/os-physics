@@ -2504,3 +2504,27 @@ x=0 端完全位于夹持面。分片常应力无散度，权重 c 满足 Σc=0�
 n=4、17 条带时约为 0.00036176 至 0.00494296 m/N，精确端点见
 分数字符串。间隙仍大，仅约束静态读出泛函，动态残差和各曝光窗的
 空间误差尚未解决。
+
+### Two transverse slopes / 双方向斜率
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.base_probe_fan
+```
+
+Allow v=(1,a,b) with −1/20≤a≤7/20 and −3/20≤b≤1/4. At distance s
+from the free end the overlap area is the product of the positive parts
+of 0.02−s|Δa| and 0.02−s|Δb|. Integrate the resulting quadratic until
+either width vanishes or the clamp is reached. Propose stress weights
+by a floating-point solve, then round to billionths. Repair the three
+resultant constraints exactly using three corners of the slope rectangle.
+Evaluate the actual complementary work of these rational trial stresses.
+At 2×2, 5×5 and 9×9 directions the static upper endpoints are approximately
+0.002979, 0.002140 and 0.002110 m/N. The gap to the displacement trial
+remains large, with no claim of optimality or dynamic accuracy.
+
+允许 v=(1,a,b)，−1/20≤a≤7/20、−3/20≤b≤1/4。距自由端 s 时交叠
+面积为 0.02−s|Δa| 和 0.02−s|Δb| 各取正部的乘积。积分二次式到任一
+宽度消失或到达夹持面。浮点求解生成权重初值，舍入到十亿分之一，
+用斜率矩形的三个角精确修复三项合力约束，再对有理试应力算余功。
+2×2、5×5、9×9 方向的静态上端约 0.002979、0.002140、0.002110 m/N。
+与位移试值仍有较大差距，未确定最优性或动态精度。
