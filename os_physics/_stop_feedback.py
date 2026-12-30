@@ -84,7 +84,7 @@ class LocalFeedback:
     def __init__(self,structure,reference_K,x,patch,count,*,source,stop,bath_K,
                  background_W_m2K,slope_W_m2K_Pa,initial_Pa=0.,relaxation=.5,
                  tolerance_Pa=.01,max_iterations=80,reversible_tolerance_W=None,
-                 first_trial_K=None):
+                 first_trial_K=None, contact_tolerance_W=None):
         from .assembly import _bath
         from ._stops import _integration
         from scipy.sparse import coo_matrix
@@ -129,6 +129,10 @@ class LocalFeedback:
                     or not np.isfinite(trial).all() or np.any(trial <= 0)):
                 raise ValueError("first_trial_K needs positive nodal temperatures, clip_P1 and zero initial_Pa")
             self.first_trial = trial
+        self.contact_tol = contact_tolerance_W
+        if self.contact_tol is not None and (type(self.contact_tol) not in (float, int)
+                                             or not 0 < self.contact_tol < np.inf):
+            raise ValueError("contact_tolerance_W must be positive and finite")
         self.heat_tol = reversible_tolerance_W
         if self.heat_tol is not None:
             if (type(self.heat_tol) not in (float, int) or not 0 < self.heat_tol < np.inf
@@ -201,6 +205,7 @@ class LocalFeedback:
         trace = []
         power = np.zeros_like(T)
         heat_trace = []
+        contact_trace = []
         seeded = i == 0 and self.first_trial is not None
         if seeded:
             # Guess the first endpoint only. Keep the true initial temperature
@@ -241,12 +246,26 @@ class LocalFeedback:
             if self.heat_tol is not None:
                 target = self.reversible_power(state, temp, dt)
                 heat_trace.append(float(np.linalg.norm(target-power, 1)))
-            if error<=self.tol and (not heat_trace or heat_trace[-1]<=self.heat_tol):
+            if self.contact_tol is not None:
+                # Re-evaluate the pressure-dependent part at the same trial
+                # temperature. Include constrained nodes (thermostat loads).
+                if self.clip:
+                    def patch(p):
+                        return operator(self.x, self.stop["faces"], p, self.slope)
+                    mismatch = (patch(actual)-patch(self.pressure)) @ (temp-bath)
+                else:
+                    dh = self.slope*(actual-self.pressure)
+                    mismatch = self.L.T @ (self.weights*dh*(self.L @ (temp-bath)))
+                contact_trace.append(float(np.linalg.norm(mismatch, 1)))
+                extra.update(contact_trace_W=contact_trace,
+                             contact_mismatch_W=contact_trace[-1])
+            if (error<=self.tol and (not heat_trace or heat_trace[-1]<=self.heat_tol)
+                    and (not contact_trace or contact_trace[-1]<=self.contact_tol)):
                 if heat_trace:
                     self.previous_temperature = temp.copy()
                     self.previous_stress = np.asarray(state["stress_Pa"])
                     self.power = power
-                    extra = dict(reversible_J=float(dt*power.sum()), heat_trace_W=heat_trace)
+                    extra.update(reversible_J=float(dt*power.sum()), heat_trace_W=heat_trace)
                     if self.structure.get("energy_audit"):
                         current = self.energy(state, temp)
                         extra["energy_change"] = {k: v-self.previous_energy[k]
@@ -283,4 +302,6 @@ class LocalFeedback:
             if heat_trace:
                 power += self.relaxation*(target-power)
         info = f", heat mismatch {heat_trace[-1]:g} W" if heat_trace else ""
+        if contact_trace:
+            info += f", contact power mismatch {contact_trace[-1]:g} W"
         raise RuntimeError(f"local feedback interval {i}: mismatch {error:g} Pa{info}; check step and relaxation")
