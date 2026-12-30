@@ -5,7 +5,7 @@ import numpy as np
 
 from benchmarks.base_probe_gate_holdout import request
 from benchmarks.base_probe_pencil import ideal
-from os_physics.modal_pencil import certify
+from os_physics.modal_pencil import certify, tail_error
 
 
 class Pencil(unittest.TestCase):
@@ -44,3 +44,27 @@ class Pencil(unittest.TestCase):
         u[:, 0] = 1
         self.assertTrue(np.all(k @ u.ravel() == 0))
         self.assertEqual(u.ravel() @ m @ u.ravel(), Q(12, 5))
+
+    def test_high_leakage_and_readout(self):
+        # Pythagorean rotation. A nominally low load drives the true high
+        # mode. Compare constant-force response at half its period.
+        s, c = Q(200, 10001), Q(9999, 10001)
+        k = np.array([[1+3*s*s, 3*s*c], [3*s*c, 1+3*c*c]])
+        args = (np.eye(2), k, [1, 4], np.eye(2), 1, [0, 2],
+                [[1, 0], [1, 0]], [0, 1], [[0], [0]], [1], [0])
+        report = tail_error(*args, mass_per_s=0, stiffness_s=0)
+        self.assertGreater(report["readout_error_m"], s*c/2)
+        self.assertLess(report["readout_error_m"], Q(1, 25))
+        with self.assertRaises(ValueError):
+            tail_error(*args, mass_per_s=-1, stiffness_s=0)
+
+    def test_exact_and_perturbed_transfer(self):
+        args = (np.eye(2), np.diag([1, 4]), [1, 4], np.eye(2), 1, [0, 2],
+                [[0, 1], [0, 1]], [0, 1])
+        options = dict(mass_per_s=0, stiffness_s=0)
+        same = tail_error(*args, [[1], [1]], [1], [0], **options)
+        self.assertEqual(same["readout_error_m"], 0)
+        shifted = tail_error(*args, [[1], [1]], [Q(9, 10)], [0], **options)
+        self.assertEqual(shifted["readout_error_m"], Q(1, 20))
+        decay = tail_error(*args, [[1], [1]], [1], [1], **options)
+        self.assertGreater(decay["readout_error_m"], 0)

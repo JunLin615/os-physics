@@ -57,3 +57,75 @@ def certify(mass, stiffness, square, modes, count):
     return dict(mass_defect=g, stiffness_defect_s2=h, square_error_s2=error,
                 cut_gap_lower_s2=gap-2*error, projector_error=error/(gap-error),
                 normalization_error=g/(1-g))
+
+
+def _root(q):
+    from math import isqrt
+
+    if not q:
+        return Q()
+    a, b = isqrt(q.numerator), isqrt(q.denominator)
+    if a*a == q.numerator and b*b == q.denominator:
+        return Q(a, b)
+    return Q(isqrt(q*2**320 // 1)+1, 2**160)
+
+
+def _norm(row):
+    return _root(sum((x*x for x in row), Q()))
+
+
+def tail_error(mass, stiffness, square, modes, count, times, loads, readout,
+               force, projection, decay, *, mass_per_s, stiffness_s):
+    """Bound absolute readout error between exact and frozen omitted modes.
+
+    Reference loads (N) have one row per knot, one column per free DOF.
+    The reference readout acts on DOFs in metres. Use piecewise linear
+    loads, rest initial state, and reference Rayleigh damping. The three
+    frozen arrays force, projection and decay contain omitted modes only,
+    as for modal_gate_box.averages. The bound applies throughout the drive
+    and after a common passive first-order filter and normalized exposure.
+    """
+    square = list(map(_exact, square))
+    bounds = certify(mass, stiffness, square, modes, count)
+    times = list(map(_exact, times))
+    n, h = len(square), len(square)-count
+    if len(times) < 2 or any(b <= a for a, b in zip(times, times[1:])):
+        raise ValueError("increasing drive times required")
+
+    def array(data, shape):
+        a = np.asarray(data, object)
+        if a.shape != shape:
+            raise ValueError("check free DOFs, omitted mode count and knot count")
+        return np.vectorize(_exact, otypes=[object])(a)
+
+    basis = array(modes, (n, n))
+    load = array(loads, (len(times), n)) @ basis
+    read = array(readout, (n,)) @ basis
+    f = array(force, (len(times), h))
+    p = array(projection, (h,))
+    d = array(decay, (h,))
+    alpha, beta = _exact(mass_per_s), _exact(stiffness_s)
+    if min(alpha, beta, min(d)) < 0:
+        raise ValueError("nonnegative damping required")
+    eps = bounds["square_error_s2"]
+    angle = bounds["projector_error"]
+    normalization = bounds["normalization_error"]
+    # Exact high projector P acts on the normalized drive. The reference
+    # coordinate load below the nominal cut leaks by at most the angle.
+    load_error = max(normalization*_norm(row)+angle*_norm(row[:count])
+                     + _norm(row[count:]-frozen)
+                     for row, frozen in zip(load, f, strict=True))
+    read_error = normalization*_norm(read)+_norm(read[count:]-p)
+    damping_error = max(abs(a-alpha-beta*b) for a, b in zip(d, square[count:], strict=True))
+
+    # Frozen displacement and velocity by superposition of step responses.
+    variation = _norm(f[0])+sum(_norm(delta) for delta in np.diff(f, axis=0))
+    q = 2*variation/square[count]
+    velocity = variation*_root(1/square[count])
+    # Energy estimate for the reference high response minus P q_frozen.
+    residual = load_error+eps*(q+beta*velocity)+damping_error*velocity
+    projected = (times[-1]-times[0])*residual*_root(1/(square[count]-eps))
+    error = (1+normalization)*_norm(read)*(projected+angle*q)+read_error*q
+    return dict(**bounds, load_error=load_error, read_error=read_error,
+                damping_error_per_s=damping_error, projected_error=projected,
+                readout_error_m=error)

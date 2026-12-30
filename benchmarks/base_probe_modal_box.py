@@ -13,25 +13,45 @@ from .base_probe_gap import upward
 from .base_probe_gate_holdout import COUNT, request
 
 
-def study(bits=160, clock=False):
+def study(bits=160, clock=False, ideal_grid=False):
     data = request(True)
     probe = data["relative_probes"]["side"]
     point, = run(data, "base_history")["relative_probes"]["side"]["candidates"]
     free, k, m, mass, _ = _system(**data["structure"])
-    square, modes = eigh(k, m)
-    square, vectors = square[COUNT:], modes[:, COUNT:]
+    all_square, modes = eigh(k, m)
+    square, vectors = all_square[COUNT:], modes[:, COUNT:]
     rigid = np.tile(np.eye(3), (len(mass)//3, 1))
     force = -np.asarray(data["base_m_s2"]) @ (vectors.T @ (mass[free] @ rigid)).T
     decay = data["mass_per_s"]+data["stiffness_s"]*square
     weights = np.zeros((len(mass)//3, 3))
     weights[point["vertices"]] = np.outer(point["weights"], probe["axis"])
     signed = weights.ravel()[free] @ vectors
-    if clock:
+    if clock or ideal_grid:
         box = clock_averages(square, decay, signed, data["times_s"], force, probe["windows_s"],
                              probe["readout"]["tau_s"], bits=bits, offset_s=(0, Q(1, 50000)),
                              rate=(Q(9999, 10000), Q(10001, 10000)))
-        return dict(bits=bits, omitted=len(square), offset_us=[0, 20], rate_ppm=[-100, 100],
-                    signed_tail_m=[[-upward(-a), upward(b)] for a, b in box])
+        report = dict(bits=bits, omitted=len(square), offset_us=[0, 20], rate_ppm=[-100, 100],
+                      signed_tail_m=[[-upward(-a), upward(b)] for a, b in box])
+        if ideal_grid:
+            from os_physics.modal_pencil import tail_error
+            from .base_probe_pencil import ideal
+
+            exact_k, exact_m = ideal(data["structure"])
+            grid = np.ix_(free, free)
+            # Nominal decimal pulse. Include inertia coupling to the fixed base.
+            base = np.vectorize(lambda x: Q(str(x)), otypes=[object])(data["base_m_s2"])
+            loads = -base @ (exact_m[free] @ rigid.astype(int).astype(object)).T
+            # At y=.073 and z=.056 the barycentric weights are .81,.07,.12.
+            read = np.zeros(weights.shape, dtype=object)
+            read[[41, 47, 71]] = np.outer([Q(81, 100), Q(7, 100), Q(12, 100)],
+                                          [0, Q(4, 5), Q(3, 5)])
+            bound = tail_error(exact_m[grid], exact_k[grid], all_square, modes, COUNT,
+                               data["times_s"], loads, read.ravel()[free], force, signed,
+                               decay, mass_per_s=20, stiffness_s=Q(1, 10000))
+            error = bound["readout_error_m"]
+            report.update(readout_error_m=upward(error),
+                          ideal_tail_m=[[-upward(error-a), upward(b+error)] for a, b in box])
+        return report
     bounds = averages(square, decay, signed, data["times_s"], force, probe["windows_s"],
                       probe["readout"]["tau_s"], bits=bits)
     tail = point["truncation"]
@@ -49,4 +69,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bits", type=int, default=160)
     parser.add_argument("--clock", action="store_true")
+    parser.add_argument("--ideal-grid", action="store_true")
     print(json.dumps(study(**vars(parser.parse_args())), allow_nan=False))
