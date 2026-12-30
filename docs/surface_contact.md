@@ -1760,3 +1760,30 @@ motion along initial shear gives 0 or 25 µJ release respectively.
 以免被大额历史累计吞没。合成 10 mm 方块、0.5 MPa 剪应力，位移不变时
 半面换对释放 6.25 µJ，另一半保留同量储能和 12.5 µJ 历史耗散。整面换对
 沿初剪应力方向移动 ±0.5 µm 时释放量分别为 0、25 µJ。
+
+#### Spatially varying release / 空间变化卸载
+
+`relative_change_m` also accepts (old triangles, 3, 2) in old vertex
+order and local axes. Interpolate the prescribed motion on changed
+intersections only. Keep the initial cap constant per old cell. Use
+`release_level` (default zero) for three degree-two points on each
+of 4^level subtriangles per intersection. Constant paths need only
+the centroid. Each archive entry reports mean `release_slip_m` and
+`source_nodal_J`, `target_nodal_J` in the respective parent vertex orders.
+These are two P1 projections of the **same** loss. Never add them.
+Heat partition between physical bodies still needs a model.
+
+Run `python -m unittest discover -s tests -p test_release_loads.py`.
+On a 10 mm right triangle with initial 0.5 MPa shear, kt = 10¹² Pa/m
+and motion (x/10 mm) µm along shear, only the region beyond 5 mm
+reverses. Integrating the two regimes separately gives 2.70494155 µJ.
+Levels 0/1/3 give 2.87698413/2.70432692/2.70493865 µJ. Refinement
+does not certify other reversal geometries.
+
+相对位移可按旧片三顶点各给两个旧局部分量，仅在换对区插值。初始摩擦上限
+每旧片恒定。release_level 默认零，每交片分成 4 的指定次方个子片，各用
+二次精度三点积分，恒定路径只需重心。逐交片存平均滑移和按原、新母片顶点
+顺序的两套节点耗散，表示同一份能量，禁止相加。实体间热分配仍需建模。
+10 mm 直角等腰三角形初剪应力 0.5 MPa，切向刚度 10¹² Pa/m，沿剪应力
+移动 (x/10 mm) µm，仅 x 超过 5 mm 时反向。分段积分为 2.70494155 µJ，
+0/1/3 级分别为 2.87698413/2.70432692/2.70493865 µJ。未认证其他反向分布。
