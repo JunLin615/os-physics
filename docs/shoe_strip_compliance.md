@@ -2700,3 +2700,53 @@ No spatial, temporal, equilibrium or floating-point certificate.
 +7.987 ± 0.744 nJ，仅含分配误差。16/16 到 32/32 的变化小于更换热容
 处理的影响。仍用粗面网格、288 个材料点、给定运动单向回放和八个热格，
 未约束空间、时间、平衡或浮点误差。
+
+### Hold slip fixed as the thermal face changes / 固定滑移加密垫块热面
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_partner_face test_partner_depth test_partner_stripes test_partner_common_heat test_partner_square test_partner_temperature test_partner_adjoint
+python -Werror - <<'PY'
+import json
+with open('../shoe51.json') as f:
+    paths=json.load(f)
+with open('../paired52.json','x') as f:
+    json.dump({k:paths[k] for k in ('split','corrected')},f,allow_nan=False)
+PY
+for n in 2 3 4; do
+    python -Werror -m benchmarks.shoe_partner_face ../paired52.json --strip-order 6 --cuts-m 1e-5 2e-5 3e-5 --depth 8 8 --plane "$n" --consistent
+done
+```
+
+Keep all 288 material samples and their original mechanical traces.
+Apply each shoe deposit at the same reference point using the refined
+thermal basis. Interpolate the deformed shoe onto that mesh for contact
+clipping against the original two plate triangles. Let P interpolate
+the coarse trace onto the refined one (identity on the plate). Check
+the maximum entries of Pᵀq_f−q_c and PᵀG_fP−G_c for each bin in
+restriction_J and restriction_W_K. This checks the applied loads and
+the exchange law on coarse fields. The thermal solution can still move.
+Compare corrected minus split in nJ with consistent capacity. The
+change relative to the original mesh uses shared allocation errors
+within each path and independent errors between the paths.
+
+固定 288 个材料点和原机械轨迹。在同一材料位置按细热网格基函数分配
+垫块热源，将垫块变形插到细网格后与平板原两三角形裁切积分。P 为粗至
+细插值，平板侧恒等。逐热格检查源向量和接触矩阵按上式回投的最大项。
+这只核对粗场上的输入和换热律，热解仍会变化。下表为一致热容下的
+校正减插点，单位 nJ。相对原网格的变化在路径内共用分配误差，路径间
+按独立误差相加。
+
+| Divisions per axis 每轴格数 | Difference 差值 | Change ± allocation radius 变化与分配半径 |
+|---:|---:|---:|
+| 1 | +54.864 | — |
+| 2 | +56.107 | +1.2434 ± 0.0443 |
+| 3 | +46.280 | −8.5841 ± 0.0568 |
+| 4 | +44.903 | −9.9604 ± 0.0589 |
+
+The two restriction discrepancies stay below 7e−21 J and 2e−16 W/K.
+The first change points opposite to both later changes. The plate
+mesh, source sampling and prescribed motion remain fixed, with no
+equilibrium correction or continuum error bound.
+两项回投偏差分别小于 7e−21 J 和 2e−16 W/K。首次变化与后两档反向。
+平板网格、热源采样和指定运动未变，无再平衡和连续体误差界。

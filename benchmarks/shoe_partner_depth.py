@@ -12,14 +12,14 @@ from .shoe_partner_common_heat import compare
 from .shoe_partner_temperature import clipped, layout
 
 
-def body(yz, depth, shoe, consistent=False):
+def body(yz, depth, shoe, consistent=False, plane=1):
     if type(depth) is not int or depth < 1:
         raise ValueError("positive layer count required")
     # Concentrate the layers toward contact. The four surface corners
     # stay fixed, including the original diagonal.
     f = np.linspace(0., 1., depth+1)**2
     size = .02 if shoe else .001
-    grid = mesh.solve([depth, 1, 1], [size, .01, .01], "slab",
+    grid = mesh.solve([depth, plane, plane], [size, .01, .01], "slab",
                       axis_fractions={"x": 1-f[::-1] if shoe else f})
     x = np.array(grid["nodes_m"])
     nodes = np.unique(grid["faces"]["x+" if shoe else "x-"])
@@ -50,7 +50,7 @@ def spectral(C, K, ids, contact, dt):
         z = -dt*rates
         phi1 = hyp1f1(1., 2., z)
         phi2 = .5*hyp1f1(1., 3., z)
-        out = dt*G[:4].sum(axis=0) @ U[ids]
+        out = dt*G[:-4].sum(axis=0) @ U[ids]
         terminal = future @ U
         gains.append(U[ids] @ (phi1*terminal+phi2*out))
         future = metric @ (U @ (np.exp(z)*terminal+phi1*out))
