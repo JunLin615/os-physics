@@ -917,3 +917,36 @@ prescribed 1.713 µJ is specific to this stiffness and discretization.
 上例为合成计算，初值倍数 0、1、4 分别经 2、2、3 次迭代，入热均约
 0.805 nJ，最大绝对力残差小于 1.1×10⁻¹⁴ N。相对给定位移的 1.713 µJ，
 降幅只适用于当前刚度与离散。
+
+### Transfer shear history / 剪切历史转移
+
+```sh
+python -m benchmarks.shoe_remap
+```
+
+On a common material plane use counterclockwise triangles in metres
+and one constant state per old triangle. `history(..., save=True)`
+returns final shear, cumulative absolute slip and cumulative loss per
+area. `transfer` splits these states on the common refinement, retaining
+the source and destination indices. Averaging opposite shear values on a
+destination can erase stored energy. Pass the split states as `initial`
+with the same tangential axis, stiffness, friction, initial command and
+pressures as at the split. The restarted loss counts only new dissipation.
+Uncovered cells beyond the relative area tolerance give `unresolved`.
+Inspect both coverages. No law is assumed for the missing area or for
+sliding onto another material. This is a remeshing test, with no changing
+surface orientation or thermal solve.
+
+在同一材料平面使用逆时针三角形，单位米，旧单元内状态常值。
+`history(..., save=True)` 保存终态剪应力、累计绝对滑移和单位面积
+累计耗散。`transfer` 按公共细分拆分状态，保留两套单元索引。
+在新单元上平均反向剪应力会丢失储能。重启时将拆分状态传给
+`initial`，沿用分割时的切向轴、刚度、摩擦系数、驱动端位置和
+压力。重启段只计新增耗散。检查两侧覆盖，单元未覆盖比例超过容差
+时标为 `unresolved`。未规定缺失区域或换到另一材料的演化定律。
+此项仅检验重剖分，未转动曲面或求解热场。
+
+Flipping the diagonal on a synthetic 10 mm square preserves 8.111 µJ
+storage and 3.333 µJ prior loss. Reversal adds 3.667 µJ, matching the
+uninterrupted 7 µJ total. / 合成 10 mm 方片更换对角线，保留 8.111 µJ
+储能和 3.333 µJ 既有耗散。反向新增 3.667 µJ，与连续计算合计 7 µJ 一致。
