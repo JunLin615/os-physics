@@ -19,6 +19,14 @@ class Runtime(unittest.TestCase):
         self.assertNotIn("private", json.dumps(result))
         self.assertNotIn("not-a-number", json.dumps(result))
 
+    def test_core_requests(self):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(_environment()["dispatch_requests"], {})
+            for value, expected in [("SkylakeX", "skylakex"), ("HASWELL", "haswell"),
+                                    ("private", None), ("", None)]:
+                os.environ["OPENBLAS_CORETYPE"] = value
+                self.assertEqual(_environment()["dispatch_requests"], {"OPENBLAS_CORETYPE": expected})
+
     def test_legacy_record(self):
         case = json.loads((Path(__file__).parents[1]/"studies/thermal_slopes.json").read_text())
         data = record(case, source="synthetic", revision="test", analysis="thermal_slopes",
