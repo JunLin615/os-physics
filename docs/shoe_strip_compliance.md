@@ -3931,3 +3931,25 @@ with the same sequence of conductances as the moving impulses.
 以上选项每能量格更新四次热导。子步数须整除分配数，以免功片跨越
 算子切换，按整型序号整片归属。对照仍将原弦分配热量摊匀到整个
 能量格，热导序列与移动脉冲相同。
+
+### Recompute paired pulse times after motion / 运动更新后重算配对脉冲
+
+```sh
+python -m benchmarks.shoe_partner_rebalance benchmarks/data/shoe_partner_reset.json --weighted --segment-pulses --bins 8 --allocation 2 --contact-steps 2 --passes 4
+```
+
+Use the midpoint of the direction time interval and the corresponding
+barycentric centre (project negative components to zero and normalize).
+Deposit each pair at that one instant with its separate body energies.
+Rebuild pulses from the new slip after each motion update. This synthetic
+representative is neither a continuous work rate nor proof of a feasible
+trajectory. Missing direction data stops the replay. Inspect over_capacity
+and pair_exceeded even if the fixed-force and temperature checks pass.
+outflow_defect_J compares integrated shoe contact flux with shoe input
+less storage. Use the chronology study for uncertainty at fixed motion.
+
+每段用方向时间区间中点及对应重心坐标中心值（负数置零，重新归一），
+两体按各自热量同刻输入，运动更新后按新滑移重建。该合成代表点不能
+说明连续功率或历程可行性。缺方向数据即停止。即使力温残差通过，
+仍需核对功量比超限与配对警告。outflow_defect_J 比较靴体接触流出
+积分与输入减储热。固定运动的不确定性另用时序工具估计。
