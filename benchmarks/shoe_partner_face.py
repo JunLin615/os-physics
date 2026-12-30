@@ -51,7 +51,55 @@ def remap(yz, piece, plane, nodes):
     return centre, np.maximum(centre-lower, upper-centre)
 
 
-def evaluate(rows, case, loads, bins, order, depth, plane, consistent, plate_plane, pieces):
+def vertices(piece, plane):
+    """Overlay the original barycentric box with the refined triangle grid."""
+    centre = np.asarray(piece["centre"])
+    width = np.asarray(piece["radius"])
+    lo = np.maximum(0., centre-width)
+    hi = np.minimum(1., centre+width)
+    if piece["nodes"] == [0, 1, 3]:
+        lower = np.array([1-hi[0], lo[2], lo[1]])
+        upper = np.array([1-lo[0], hi[2], hi[1]])
+    elif piece["nodes"] == [0, 3, 2]:
+        lower = np.array([lo[1], 1-hi[0], -hi[2]])
+        upper = np.array([hi[1], 1-lo[0], -lo[2]])
+    else:
+        raise ValueError("expected canonical mechanical triangles")
+    lower *= plane
+    upper *= plane
+    # The only lines are constant Y, Z and Y-Z in grid units.
+    y, z, d = [np.r_[a, b, np.arange(np.ceil(a), np.floor(b)+1)]
+               for a, b in zip(lower, upper)]
+    candidates = ([(u, v) for u in y for v in z]
+                  + [(u, u-w) for u in y for w in d]
+                  + [(v+w, v) for v in z for w in d])
+    # Accept near-boundary candidates conservatively, without shifting
+    # the bounding lines. This is not directed floating-point rounding.
+    tol = 32*np.finfo(float).eps*plane
+    points = np.array([(u, v, u-v) for u, v in candidates])
+    ok = ((points >= lower-tol) & (points <= upper+tol)).all(axis=1)
+    if not ok.any():
+        raise ArithmeticError("unresolved material envelope")
+    return points[ok, :2]
+
+
+def piece_range(pieces, plane, sensitivity):
+    """Lower/upper plate contribution to each functional in joules."""
+    total = np.zeros((len(sensitivity), 2))
+    for index, work, piece in pieces:
+        points = np.clip(vertices(piece, plane), 0., plane)
+        ij = np.minimum(points.astype(int), plane-1)
+        y, z = (points-ij).T
+        a = ij[:, 0]+(plane+1)*ij[:, 1]
+        ids = a[:, None]+np.array([0, 1, plane+1, plane+2])
+        weights = np.column_stack((1-np.maximum(y,z), np.maximum(y-z,0.),
+                                   np.maximum(z-y,0.), np.minimum(y,z)))
+        values = (sensitivity[:, index, ids]*weights).sum(axis=-1)
+        total += work*np.column_stack((values.min(axis=1), values.max(axis=1)))
+    return total
+
+
+def evaluate(rows, case, loads, bins, order, depth, plane, consistent, plate_plane, pieces, piece_bounds):
     yz = np.asarray(rows[0]["yz_m"])
     if not np.array_equal(rows[0]["local_faces"], [[0, 1, 3], [0, 3, 2]]):
         raise ValueError("expected original diagonal")
@@ -108,24 +156,33 @@ def evaluate(rows, case, loads, bins, order, depth, plane, consistent, plate_pla
 
     before, after = float((coarse*q).sum()), float((fine*source).sum())
     shared = radius(fine[:, -m:]-coarse[:, -4:] @ B.T)
-    return dict(work_J=case["work_J"], coarse_J=before, refined_J=after,
+    extra = {}
+    if piece_bounds:
+        functions = np.array([fine[:, -m:], fine[:, -m:]-coarse[:, -4:] @ B.T])
+        plate = piece_range(pieces, plate_plane, functions)
+        shoe = float((fine[:, :-m]*source[:, :-m]).sum())
+        old = float((coarse[:, :-4]*q[:, :-4]).sum())
+        extra = dict(piece_refined_J=(plate[0]+shoe).tolist(),
+                     piece_change_J=(plate[1]+(shoe-old)).tolist())
+    return dict(**extra, work_J=case["work_J"], coarse_J=before, refined_J=after,
                 coarse_radius_J=sum(support(v, w) for v, w in zip(coarse, r, strict=True)),
                 refined_radius_J=radius(fine[:, -m:]), change_J=after-before,
                 shared_radius_J=shared,
                 restriction_J=float(abs(source @ P-q).max()), restriction_W_K=defect)
 
 
-def study(paths, depth=(2, 2), plane=2, consistent=False, plate_plane=1, **kwargs):
-    if (type(plate_plane) is not int or plate_plane < 1
+def study(paths, depth=(2, 2), plane=2, consistent=False, plate_plane=1, piece_bounds=False, **kwargs):
+    if (type(piece_bounds) is not bool or type(plate_plane) is not int or plate_plane < 1
             or type(plane) is not int or plane < 1 or len(depth) != 2
             or any(type(k) is not int or k < 1 for k in depth)
             or type(consistent) is not bool or kwargs.get("contrast")):
         raise ValueError("positive mesh counts, boolean capacity choice and one contact law required")
     capture = {}
-    records = {} if plate_plane > 1 else None
+    records = {} if plate_plane > 1 or piece_bounds else None
     data = compare(paths, capture=capture, plate_capture=records, **kwargs)
     cases = {name: evaluate(paths[name], case, capture[name], data["bins"], data["order"],
-                            depth, plane, consistent, plate_plane, records[name] if records else None)
+                            depth, plane, consistent, plate_plane, records[name] if records else None,
+                            piece_bounds)
              for name, case in data.pop("cases").items()}
     pairs = []
     for pair in data.pop("pairs"):
@@ -136,6 +193,9 @@ def study(paths, depth=(2, 2), plane=2, consistent=False, plate_plane=1, **kwarg
             field = key+"_J"
             radius = ("shared" if key == "change" else key)+"_radius_J"
             row[key] = dict(value_J=a[field]-b[field], radius_J=a[radius]+b[radius])
+        if piece_bounds:
+            for field in ("piece_refined_J", "piece_change_J"):
+                row[field] = np.subtract(a[field], b[field][::-1]).tolist()
         pairs.append(row)
     if plate_plane > 1:
         data["plate_plane"] = plate_plane
@@ -148,6 +208,7 @@ if __name__ == "__main__":
     parser.add_argument("--depth", type=int, nargs=2, default=(2, 2))
     parser.add_argument("--plane", type=int, default=2)
     parser.add_argument("--plate-plane", type=int, default=1)
+    parser.add_argument("--piece-bounds", action="store_true")
     parser.add_argument("--consistent", action="store_true")
     parser.add_argument("--rule")
     parser.add_argument("--strip-order", type=int)

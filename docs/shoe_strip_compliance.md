@@ -2802,3 +2802,51 @@ Y、Z、Y−Z 的变化绝对值等于三个重心坐标变化绝对值乘 m（�
 Only 3/2 resolves a change under these allocation bounds. All other
 limitations from the previous section still apply.
 仅 3/2 在上述分配包络下分辨出变化。上节其他限制不变。
+
+### Keep each piece of work local / 逐片保留做功位置
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_contact_trace test_partner_face test_partner_depth test_partner_stripes test_partner_common_heat test_partner_square test_partner_temperature test_partner_adjoint
+for n in 1 2; do
+    for m in 1 $((4*n)); do
+        python -Werror -m benchmarks.shoe_partner_face ../paired52.json --strip-order 6 --cuts-m 1e-5 2e-5 3e-5 --depth 8 8 --plane "$n" --plate-plane 2 --consistent --piece-bounds --allocation "$m"
+    done
+done
+```
+
+For each work piece, intersect the original barycentric box with
+its simplex. In the refined plate coordinates all bounding lines have
+constant Y, Z or Y−Z. Add the integer lines of these three families
+over that box. The scalar response is affine in each resulting polygon
+because the thermal basis is P1. Evaluate at all feasible intersections
+of two different families. Taking the extreme values times that piece's
+work bounds its integral, including work that crosses several fine faces.
+Use the fine response minus the coarse interpolant for the change, then
+subtract the two paths' intervals. The test includes an independent exact
+integral at constant slip by splitting at all hat breakpoints.
+
+逐片将重心坐标范围与原三角形取交。在细网格坐标里，各边分别是
+Y、Z、Y−Z 为常数的直线。叠加这三组整数格线，所得每个多边形上
+标量响应均为仿射函数。枚举不同线族的可行交点，取极值乘该片
+耗散量，约束跨细网格三角形的热源贡献。变化量使用细响应减粗
+响应插值，再将两路径的区间相减。测试另按形函数全部折点分段，
+对恒速滑移独立解析积分。
+
+| Grids 网格 | Allocation splits 分配细分 | Change from 1/1 by piece 逐片相对 1/1 变化 nJ |
+|---|---:|---:|
+| 1 / 2 | 1 | −3.12209 to +1.24625 |
+| 1 / 2 | 4 | −1.48654 to −0.39015 |
+| 2 / 2 | 1 | −1.73282 to +2.41164 |
+| 2 / 2 | 8 | +0.07877 to +0.59921 |
+
+At 2/2 and eight splits the earlier pooled interval +0.33899 ± 0.34585
+nJ still includes zero. The per-piece interval excludes it for allocation
+alone. These are real-arithmetic arguments for the prescribed piece
+losses. Evaluation includes a small slack for accepting intersection
+candidates and lacks outward rounding. No spatial, shear-chord, time
+bin or equilibrium error is bounded.
+2/2 分八段时原合并区间 +0.33899 ± 0.34585 nJ 仍跨零，逐片区间
+仅对分配误差排除零。按给定逐片耗散的实数模型推导。浮点评估时
+接纳交点留有少量余量，无外向舍入。未约束空间、剪切弦、热格或
+平衡误差。

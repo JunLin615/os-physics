@@ -64,3 +64,66 @@ class Face(unittest.TestCase):
             self.assertLess(case["restriction_J"], 1e-15)
             self.assertLess(case["restriction_W_K"], 1e-14)
             self.assertGreater(case["shared_radius_J"], 0.)
+
+    def test_overlay_extrema(self):
+        from benchmarks.shoe_partner_face import piece_range
+
+        # Wide box covers one triangle. The fine nodal maximum is at
+        # an interior vertex. Its reflected neighbour must not enter.
+        g = np.zeros((2, 1, 25))
+        g[0, 0, 7] = 3.
+        g[0, 0, 11] = 5.
+        g[1] = -g[0]
+        for nodes, peak in (([0, 1, 3], 3.), ([0, 3, 2], 5.)):
+            rec = dict(nodes=nodes, centre=[1/3]*3, radius=[1.]*3)
+            bounds = piece_range([(0, .5, rec)], 4, g)
+            np.testing.assert_allclose(bounds, [[0., peak/2], [-peak/2, 0.]])
+            # Shrink to a single point on the diagonal.
+            rec.update(centre=[.5, 0., .5] if nodes[1] == 1 else [.5, .5, 0.], radius=[0.]*3)
+            np.testing.assert_allclose(piece_range([(0, .5, rec)], 4, g), 0.)
+
+    def test_material_interval(self):
+        a, b, _ = motion(.002, "reset")
+        paths = {"still": [a]*3, "move": [a, b, a]}
+        for m in (1, 3):
+            r = study(paths, bins=1, plane=2, plate_plane=m, piece_bounds=True)
+            pair, = r["pairs"]
+            for key in ("change", "refined"):
+                value = pair[key]["value_J"]
+                radius = pair[key]["radius_J"]
+                lo, hi = pair["piece_"+key+"_J"]
+                self.assertLessEqual(value-radius-1e-16, lo)
+                self.assertLessEqual(lo, value+1e-16)
+                self.assertLessEqual(value, hi+1e-16)
+                self.assertLessEqual(hi, value+radius+1e-16)
+
+    def test_integrated_constant_slip(self):
+        from benchmarks.shoe_partner_face import piece_range
+        from benchmarks.shoe_partner_square import CAP, YIELD
+        from os_physics.contact_trace import trace
+
+        # During the outward stroke, a single point sees uniform slip
+        # from yield to the stop. Integrate each fine hat exactly by
+        # splitting at its y and y-z breaks.
+        d, n = .002, 4
+        rows = motion(d, "reset")
+        y, z = .003, .006
+        x = [r["partner"]["platen_xyz_m"] for r in rows[:2]]
+        cuts = {YIELD, d}
+        for j in range(-n, n+1):
+            for q in (y, y-z):
+                u = q-.01*j/n
+                if YIELD < u < d:
+                    cuts.add(u)
+        cuts = sorted(cuts)
+        exact = sum(CAP*(b-a)*hat([y-.5*(a+b), z], n) for a, b in zip(cuts, cuts[1:]))
+        last = np.inf
+        for bins in (1, 8, 32):
+            r = trace(rows[0]["yz_m"], rows[0]["local_faces"], x, [[1e-6, y, z]]*2,
+                      [y, z], 1e12, 1e12, .2, reentry="reset", projected=True,
+                      allocation_pieces=True, last_bins=bins)
+            pieces = [(0, p["work_J_m2"], p) for p in r["allocation_pieces"]]
+            lo, hi = piece_range(pieces, n, np.eye((n+1)**2)[:, None, :]).T
+            self.assertTrue(np.all((lo-1e-10 <= exact) & (exact <= hi+1e-10)))
+            self.assertLess(max(hi-lo), last)
+            last = max(hi-lo)
