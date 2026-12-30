@@ -2122,3 +2122,30 @@ e K，三分流权重非负且和为一，故加权误差不超过 e。仅在辅
 将标定约束向外扩 e，包含所有可能拟合，原传感器允许差、零偏界和存档
 保持不变。该外包忽略误差间可能存在的相关性。示例取 e = 100 µK，
 所余缺口仍为 3.254 µK，其他时序及零偏限制需另算。
+
+### Two parallel readout paths / 双路径测温响应
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for d in 0 .0003 .0006; do
+  python -m benchmarks.panel_joint_readout ../shared.json ../a-pulse.json ../b-pulse.json --jumps .009 .008 --offset .00015 --sample 0 --spread-s "$d"
+done
+```
+
+Use the same three input files as above. Replace the single readout
+filter by the mean of two parallel first-order filters with time constants
+τ−d and τ+d in seconds. This preserves unit DC gain and mean delay τ.
+The same d applies to both hypotheses, grids and experiments. The timed
+pulse shifts both paths by the selected drift. Rebuild the three pure
+calibration responses and all delayed steps before fitting. Average the
+computed values as rationals. Stored observations and acceptance intervals
+stay fixed. The neighborhood bound still applies for fixed d because a
+common shift of both lags costs at most the same slope times that shift.
+Any uncertainty in d itself is outside this budget.
+
+沿用上面三份输入。将测温响应改为时间常数 τ−d 和 τ+d（秒）的两个
+并联一阶滤波器的平均，保持单位静态增益与平均滞后 τ。两个假设、
+两套网格及两次实验共用 d，补测时两路径按给定漂移一起移动。重新计算
+标定三个纯响应及所有延时阶跃，以有理数平均计算值后联合拟合。
+原观测及验收区间不变。固定 d 时两路滞后同移仍适用原斜率预算，
+未计 d 自身的不确定性。
