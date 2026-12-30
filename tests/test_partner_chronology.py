@@ -53,8 +53,23 @@ class Chronology(unittest.TestCase):
             r["cell_means_K"] = [0.]*12
             r["platen"]["nu"] = .25
         result = study(rows, bins=2, allocation=2, depth=(1, 1), plane=1, panels=4,
-                       plate_plane=1, strip_order=1)
+                       plate_plane=1, strip_order=1, joint=True)
         self.assertLess(result["mass_gap_J"], 1e-16)
         self.assertGreater(result["pieces"], 0)
         self.assertEqual(result["norm_N"][0], [0., 0.])
         self.assertLess(result["norm_N"][-1][1], result["without_moment_N"][-1][1])
+
+    def test_joint_correlation(self):
+        # Constant mean location, but either node can be heated first.
+        bank = dict(C=np.eye(2), K=np.diag([1., 2.]), ids=np.arange(2),
+                    contact=np.zeros((1, 2, 2)), source=np.array([[.5, .5]]), ns=1, dt=1.)
+        records = [(0, 0., 1., np.eye(2), [.5, .5], bank["source"])]
+        control = []
+        box, raw = contrasts(bank, np.eye(2), records, 2, 8, time_only=control)
+        lo, hi = box[1].T
+        baseline = .5*(-np.expm1([-1., -2.]))/[1., 2.]
+        for t in (0., .25, .5, .75, 1.):
+            change = .5*np.exp([t-1., -2*t])-baseline
+            self.assertTrue(np.all((lo <= change) & (change <= hi)))
+        self.assertTrue(np.all(hi-lo < np.diff(control[1], axis=1).ravel()))
+        self.assertTrue(np.all(box[..., 0] <= box[..., 1]))
