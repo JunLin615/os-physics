@@ -4,7 +4,7 @@ from fractions import Fraction as F
 import math
 
 import numpy as np
-from scipy.special import erfc
+from scipy.special import erfc, erfcx
 
 from .fin import _images, _moments
 
@@ -30,9 +30,25 @@ def _steady(length, centres, a, r, mu):
     return ratio*math.fsum(values)/(len(centres)*(1+math.exp(-2*mu*length)))
 
 
+def _memory(age,d,alpha,gamma,beta):
+    """Integral of the image kernel against exp(-beta*(age-s))."""
+    if gamma>=beta:
+        return np.exp(-beta*age)*_moments(age,d,alpha,gamma-beta)[0]
+    # For negative shifted loss, the two complex terms are conjugate.
+    # Keep the real exponent nonpositive before calling scaled erfc.
+    active = age>0
+    t = age[active]
+    x = d/(2*np.sqrt(alpha*t))
+    y = np.sqrt((beta-gamma)*t)
+    out = np.zeros_like(age)
+    out[active] = np.exp(-x*x-gamma*t)*erfcx(x+1j*y).real
+    return out
+
+
 def solve(*, times_s, near_K, ambient_K, length_m, position_m, near_width_m,
           far_width_m, diffusivity_m2_s, loss_per_s, near_error_K=0.,
-          tip_pairs=4, width_pairs=32, clock_Hz=None, compare_point=False, knot_weights=None):
+          tip_pairs=4, width_pairs=32, clock_Hz=None, compare_point=False, knot_weights=None,
+          near_lag_s=0., far_lag_s=0.):
     """Linear near mean history, rod initially at ambient, no downstream forcing."""
     if type(compare_point) is not bool:
         raise ValueError("compare_point must be boolean")
@@ -50,6 +66,15 @@ def solve(*, times_s, near_K, ambient_K, length_m, position_m, near_width_m,
     a,b = near_width_m/2,far_width_m/2
     if not (0<a<L and 0<b<min(d,L-d)):
         raise ValueError("near span must end before the tip, far span strictly between centre and tip")
+    if (any(type(x) not in (int,float) or not 0<=x<math.inf for x in (near_lag_s,far_lag_s))
+            or (near_lag_s and (not far_lag_s or near[0]!=ambient_K))
+            or (compare_point and near_lag_s!=far_lag_s)):
+        raise ValueError("use nonnegative lags, positive far lag and ambient start for near lag; "
+                         "point comparison requires matched lags")
+    ratio = near_lag_s/far_lag_s if far_lag_s else 1.
+    if not math.isfinite(ratio) or (far_lag_s and not math.isfinite(1/far_lag_s)):
+        raise ValueError("unrepresentable sensor rates")
+    amplitude = ratio+abs(1-ratio)
     # Equal subspans ensure that each extra Dirichlet transfer has
     # nonnegative mass at most one even if the far sensor is wider.
     count = math.ceil(F(str(far_width_m))/F(str(near_width_m)))
@@ -62,6 +87,13 @@ def solve(*, times_s, near_K, ambient_K, length_m, position_m, near_width_m,
         mass, moment = np.zeros_like(age), np.zeros_like(age)
         for x, scale in _paths(L, centres, a, r, tip_pairs, width_pairs):
             m,p = _moments(age,x,alpha,gamma)
+            if ratio!=1:
+                memory = _memory(age,x,alpha,gamma,1/far_lag_s)
+                # Filtered step is m-memory. The ramp loses lag times
+                # this filtered step. Mix with the unfiltered response
+                # to invert a first-order near sensor on the same input.
+                p = p+(1-ratio)*(far_lag_s*(m-memory)-age*memory)
+                m = m-(1-ratio)*memory
             mass += scale*m
             moment += scale*p
         return mass/count, moment/count
@@ -131,14 +163,17 @@ def solve(*, times_s, near_K, ambient_K, length_m, position_m, near_width_m,
     if a != r:
         shift = width_pairs*a
         factor += delay(shift)+delay(tip+shift)
-    tail = np.r_[0., gain*factor*np.maximum.accumulate(abs(source))[1:]]
+    tail = np.r_[0., amplitude*gain*factor*np.maximum.accumulate(abs(source))[1:]]
     radius = tail.copy()
-    radius[1:] += gain*near_error_K
+    radius[1:] += amplitude*gain*near_error_K
     result = dict(far_K=(ambient_K+output).tolist(), rise_K=output.tolist(), steady_gain=gain,
                   far_subspans=count, image_radius_K=tail.tolist(), radius_K=radius.tolist())
     if knot_weights is not None:
         result.update(knot_sensitivities=gradients.tolist(),
-                      image_fraction=np.r_[0.,gain*factor].tolist())
+                      image_fraction=np.r_[0.,amplitude*gain*factor].tolist())
+    if far_lag_s:
+        result.update(near_lag_s=near_lag_s,far_lag_s=far_lag_s,
+                      input_gain_bound=amplitude*gain)
     if compare_point:
         result["point_comparison"] = _comparison(
             t,source,output,tail,gain,L,d,a,b,centres,alpha,gamma,tip_pairs,clock_Hz,near_error_K)
