@@ -155,3 +155,34 @@ No detector noise, clipping or timing uncertainty is included.
 毫秒，远窗晚 300 毫秒时，零时触发表观偏移 −4.93288 微弧度。
 以触发时刻计，约 1.595924 秒后稳定在 1 微弧度带内。未计噪声、
 截光和时序误差。
+
+### Bracket the far exposure / 在远窗两侧各读一次近端
+
+Run `python -Werror -m benchmarks.monitor_bracket` after installation.
+Keep near [0,0.1] s and far [0.3,0.4] s. Add near [0.6,0.7] s.
+Average the two near readings, subtract the far reading and divide by
+0.1 m. With the same exposure shape, every affine common translation
+cancels pointwise in shutter coordinates. A far displacement relative
+to the near plane of −Lθ contributes the true middle-window mean θ.
+
+For the same synthetic exponential translation this changes the apparent
+deviation from −4.93288146 to −0.63925650 µrad. If absolute acceleration
+is bounded by a, the central second difference divided by two costs
+at most a h²/2, by integrating the triangular kernel of half-span h.
+For a=2 µm/s² and h=0.3 s the angle error is at most 0.90 µrad. At
+speed ≤2 µm/s, independent ±1 ms shifts of three complete windows add
+at most 0.04 µrad by absolute weights. This requires data before zero
+for negative first shifts. Here fix the first trigger. The addition
+then drops to 0.03 µrad, giving 0.93 µrad against 1 µrad. The estimate
+is available only at 0.7 s nominally, by 0.701 s with these shifts.
+This bounds common motion only. Independent deformation, gain, bias,
+unequal shutter kernels or unbounded acceleration need separate checks.
+
+保留原近、远窗，增加 0.6 至 0.7 秒近窗。两近窗均值减远窗，再除以
+基线。相同曝光核下，仿射共模平移精确抵消，保留中间远窗的真实平均
+角度。原合成指数平移下，表观偏差从 −4.93288146 降到 −0.63925650
+微弧度。加速度上限 2 微米每平方秒给出 0.90 微弧度界。速度上限
+2 微米每秒、三窗各自偏差 1 毫秒时另计 0.04 微弧度。为避免首窗
+越过零时，这里固定首窗，另计 0.03 微弧度，合计 0.93 微弧度。
+结果标称 0.7 秒才可用，最迟 0.701 秒。仅约束共模平移，异窗核、
+独立形变、增益、零偏与未知加速度仍须另查。
