@@ -184,3 +184,26 @@ def axial_conduction(nodes_m, cells, conductivity_W_mK):
     if not np.isfinite(weights).all() or np.any(weights <= 0):
         raise ValueError("invalid edge conductance")
     return _sparse.matrix(pairs, weights.reshape(-1, 1, 1)*np.array([[1., -1.], [-1., 1.]]), len(x))
+
+
+def lumped_substeps(capacity_J_K, conduction_diagonal_W_K, bath_peak_W_K, duration_s, theta):
+    """Plan equal substeps for the old-temperature diagonal in a lumped bath.
+
+    Supply a pointwise upper bound on each node's exchange conductance.
+    The old endpoint basis integrates to half the step. Assumes a diagonal
+    capacity and a fixed conduction matrix. Check the assembled signs too.
+    """
+    import math
+
+    cap, h, g = (np.asarray(a, float) for a in
+                 (capacity_J_K, conduction_diagonal_W_K, bath_peak_W_K))
+    if (cap.ndim != 1 or not cap.size or h.shape != cap.shape or g.shape != cap.shape
+            or not all(np.isfinite(a).all() for a in (cap, h, g)) or np.any(cap <= 0)
+            or np.any(h < 0) or np.any(g < 0) or not 0 < duration_s < math.inf or not 0 <= theta <= 1):
+        raise ValueError("positive capacities and duration, nonnegative rates and theta in [0,1]")
+    rates = ((1-theta)*h+.5*g)/cap
+    node = int(np.argmax(rates))
+    rate = float(rates[node])
+    count = max(1, math.ceil(duration_s*rate))
+    return dict(substeps=count, limiting_node=node if rate else None,
+                max_rate_s_inv=rate, step_s=float(duration_s/count))
