@@ -2322,3 +2322,26 @@ Q2 使用稀疏缺陷估计，Ritz 在实际推进采用的投影模态上用解
 各端点独立 ±0.5 µs 在单位增益下贡献 24.58 nm 余量。相对增益漂移
 ±100 ppm 时，六窗检验在 4.9 至 5.1 ms 无保留段。仍假设推进和估计
 运算精确，未计 Q2 装配与连续体误差。
+
+### Fixed patch assembly / 固定测区装配
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.base_probe_brick
+```
+
+Independently integrate Q2 monomials on a unit cube. Multiply each
+one-dimensional integral by 30 and scatter the 81-DOF element as integers.
+Apply rational factors with h=1/(10n) m. Retain clamp columns for rigid
+loading. Integrate the y=7–9 cm, z=5–7 cm trace with exact clipping.
+Compare stored binary64 values as fractions on the union of sparse patterns.
+At n=4 the largest entry errors are 1.004e−18 kg for mass, 1.132e−11 N/m
+for stiffness, 1.079e−18 kg for drive weights and 1.140e−16 for readout.
+These are rounded summaries of assembly discrepancies. Their propagation
+through the shared-clock response and continuum error remain unresolved.
+
+独立积分单位立方体 Q2 单项式，各一维积分乘 30，以整数装配 81 自由度
+单元，再施加 h=1/(10n) m 对应的有理系数。刚体惯性载荷保留夹持列。
+对 y=7–9 cm、z=5–7 cm 的测区精确裁切积分。取稀疏非零位置并集，
+将存储的双精度值按分数比较。n=4 时质量、刚度、驱动权重和读出
+最大单项误差约 1.004e−18 kg、1.132e−11 N/m、1.079e−18 kg、
+1.140e−16。尚未计入同钟响应中的误差传播，连续体误差仍未决。
