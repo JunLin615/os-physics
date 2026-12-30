@@ -2248,3 +2248,37 @@ scored rods are supplied, and the excess columns are not voltages.
 另两次 0 和 75 °C 留出分别相容，联合不相容。多项式与求逆为浮点
 计算，未含器件误差。公开固定点仅核对参考尺度，已评分数据没有
 这种独立电压标定，不能把温差列当电压。
+
+### Separate calibrations at a common terminal / 独立标定共用端子
+
+```sh
+os-physics examples/type_t_common.json --fields independent_K,shared_K,lower,upper
+```
+
+Use two independent voltage chains as above with one fixed terminal
+temperature throughout the standards and queries. Return second minus
+first hot temperature. Errors on the two standards remain independent
+even when their names match. The synthetic query changes from about
+[−1.811,2.769] K with independent terminals to [0.1377,0.8221] K
+with a common terminal. These are outer intervals, with sampled
+witnesses reported separately. Supply queries that stay within the
+reference polynomial range for all independent fits.
+
+Let r=E(R), h=1/g and z=−c/g. This change maps each gain-intercept
+polygon to another polygon because the gain is positive. At fixed r
+clip it by b_min h+z ≤ r ≤ b_max h+z. Both clipping lines translate
+without rotating, never intersecting inside h>0 unless coincident.
+Between the values of r at which a line crosses an original vertex,
+the optimal hot voltages y h+z are affine in r. Split at the combined
+breakpoints. For each section with endpoint voltage changes u and v,
+use panels equal subintervals. Bound linear interpolation error for
+the difference of inverse temperatures by
+(u²+v²)/(16 · 15³ · panels²), from the Type T derivative bounds above.
+This excludes floating point errors and thermal gradients in the block.
+
+两链独立增益和零偏，标定与查询全程端子同温。标准点即使同名也
+按独立误差处理。合成例独立端子下热端温差跨零，共用端子后第二路
+高出约 0.1377 至 0.8221 K。以增益倒数和负截距除增益为坐标，固定
+端子电势后用两条方向固定的直线裁剪。直线经过原顶点时分段，各段
+热端电势极值为仿射函数。由逆温度函数二阶导数界计入分格插值误差，
+另报取样见证。未计浮点误差或端子块内温差。
