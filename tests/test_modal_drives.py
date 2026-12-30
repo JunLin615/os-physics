@@ -44,3 +44,54 @@ class DriveEnvelope(unittest.TestCase):
                 drive_envelope(boxes)
         with self.assertRaises(ValueError):
             drive_envelope([[(1, 2)]], domain="sphere")
+
+
+class DriveSelection(unittest.TestCase):
+    def test_integer_design(self):
+        from itertools import combinations
+        from os_physics.modal_reduction import drive_bands
+
+        terms = np.random.default_rng(178).integers(-7, 10, (5, 3, 9))
+        for domain in ("ball", "box"):
+            for exchanges in (None, 0, 1, 2):
+                scores = []
+                for omit in combinations(range(1, 9), 4):
+                    if exchanges is not None and sum(j < 5 for j in omit) != exchanges:
+                        continue
+                    rows = terms[:, :, omit].sum(axis=2)
+                    values = [(sum(row*row) if domain == "ball" else sum(abs(row))**2)
+                              for row in rows]
+                    scores.append((max(values), omit))
+                scores.sort()
+                trial = drive_bands(terms, keep=5, prefix=1, width=1,
+                                    quantum=1, domain=domain, exchanges=exchanges)
+                self.assertEqual(trial["combinations"], len(scores))
+                self.assertEqual(trial["rounded_peak_squared"], scores[0][0])
+                self.assertEqual(trial["second_peak_squared"],
+                                 scores[1][0] if len(scores) > 1 else None)
+                omitted = tuple(i for i in range(9)
+                                if sum(i >= b for b in trial["boundaries"]) % 2)
+                self.assertEqual(omitted, scores[0][1])
+
+    def test_joint_rounding_bound(self):
+        from os_physics.modal_reduction import drive_bands
+
+        # Both two-mode bands round to zero on each drive.
+        terms = [[[0, Q(1, 4), Q(1, 4), 0, Q(1, 2)]]*3]
+        for domain, error in (("box", 9), ("ball", 3)):
+            trial = drive_bands(terms, keep=1, prefix=1, width=2,
+                                quantum=1, domain=domain)
+            self.assertEqual(trial["rounded_peak_squared"], 0)
+            self.assertEqual(trial["allowance_squared"], error)
+
+    def test_overflow_and_domain(self):
+        from os_physics.modal_reduction import drive_bands
+
+        opts = dict(keep=1, prefix=1, width=1, quantum=1)
+        for domain, size in (("box", 2**62), ("ball", 2**31)):
+            with self.assertRaises(ValueError):
+                drive_bands([[[0, size], [0, -size]]], domain=domain, **opts)
+        with self.assertRaises(ValueError):
+            drive_bands([[[0, 1]]], domain="cone", **opts)
+        with self.assertRaises(ValueError):
+            drive_bands([[0, 1]], **opts)
