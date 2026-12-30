@@ -1164,3 +1164,30 @@ would discard unresolved cases. There is no rounding guarantee.
 取交，再加一次级数尾界。同一批标定格的宽度从 4.798 收至 1.102 µK，
 含 0.0851 µK 截断半径。仅保留可行格得 0.764 µK 会丢失未决情形。
 未保证浮点舍入。
+
+### How much outer sensitivity changes the decision? / 外半层权重多少会改变判定？
+
+```sh
+python -Werror -m benchmarks.probe_depth_choice --axial 2048 --transverse 192
+```
+
+At the illustrative 0.4772665 K limit, keep the same calibration leaf for
+both spatial endpoints. A strictly separated inner interval [a,b] and
+outer interval [c,d] give an increasing affine mixture. Bracket the
+crossing by intersecting [0,1] with [(limit−b)/(d−b),(limit−a)/(c−a)]
+using rational arithmetic on the computed endpoints. All retained leaves
+straddle the limit between the two pure halves. Their crossing hull is
+about 0.7499436–0.7500577. At 0.75 this check alone cannot decide.
+
+A zero-width lag control at 256×64 initially caused inconsistent bounds
+because neighbouring floats reversed the expected component ordering.
+The calculation now takes the hull of both computed endpoints per
+component and reports any such reversals, including nominal calculations,
+in `endpoint_order_reversals`. This does not certify floating accuracy.
+
+示例门槛 0.4772665 K。内、外半层在同一标定格内计算，若两区间严格
+分离，混合读数随外层权重线性上升。以计算端点为有理数按上式夹住
+交点。全部未排除格均在两纯半层之间跨越门槛，交点外包约
+0.7499436–0.7500577。仅凭该界不能判定 0.75。256×64 的定值滞后
+对照曾因相邻浮点端点顺序颠倒而报不一致，现逐项取两个端点外包并
+报告逆序（含标称计算）。没有浮点精度保证。

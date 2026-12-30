@@ -40,6 +40,7 @@ def exposure(rate, tau):
 def transfer(cover, denominator=64, outer=.75, axial=512, transverse=64):
     rate, coeff, tail = spectrum(denominator, outer, axial, transverse)
     cache = {}
+    inversions = set()
     absolute = float(np.sum(abs(coeff)))
 
     def path(tau):
@@ -57,7 +58,10 @@ def transfer(cover, denominator=64, outer=.75, axial=512, transverse=64):
             left, right = np.nextafter(a*tau, 0.), np.nextafter(b*tau, np.inf)
             plus_a, minus_a = path(left)
             plus_b, minus_b = path(right)
-            low, high = plus_b+minus_a, plus_a+minus_b
+            if plus_b > plus_a or minus_b < minus_a:
+                inversions.add((float(left), float(right)))
+            low = min(plus_b, plus_a)+min(minus_a, minus_b)
+            high = max(plus_a, plus_b)+max(minus_a, minus_b)
             if joint:
                 # For x=log(tau), the kernel second derivative integrates to zero
                 # and has L1 norm <= E[Z^2+3Z+1]=6 for exponential Z.
@@ -79,10 +83,11 @@ def transfer(cover, denominator=64, outer=.75, axial=512, transverse=64):
         if group:
             return [min(r[key][0] for r in group), max(r[key][1] for r in group)]
     verified = [r for r in rows if r["state"] == "feasible"]
+    nominal = band([[1., 1.]]*2)
     return dict(depth_m=.01/denominator, outer_weight=outer, series_tail_K=tail,
                 all_retained_K=hull(rows), feasible_boxes_K=hull(verified),
                 joint_retained_K=hull(rows, "joint_K"), joint_feasible_K=hull(verified, "joint_K"),
-                nominal_K=band([[1., 1.]]*2), retained=rows)
+                nominal_K=nominal, endpoint_order_reversals=sorted(inversions), retained=rows)
 
 
 if __name__ == "__main__":
