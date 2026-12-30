@@ -1073,3 +1073,35 @@ dominate. This leaves modal input errors and mesh uncertainty open.
 激励段的情形。转折处按两侧分段取单侧导数。每段比较八个切比雪夫
 节点并加入余项。4×2×2 的两个中心区间各有 33 和 30 段，合计时间
 余量约 2.0002e−14 rad，主要来自给定假设。未界定模态输入及网格误差。
+
+### Does the gate timer follow the clock? / 曝光计时跟随时钟吗？
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.base_shutter --widths-s .00025 .002 --rate-guard-rad-s 1e-20
+```
+
+Enable `rate_gates` for nominal gates inside the 6–18 ms clock
+segment. At each fixed-clock witness multiply both widths by the
+actual middle-segment rate factor. To allow for other schedules, bound
+the perturbation for every center and expand the fixed-duration extrema.
+For a continuous piecewise polynomial primitive J, the mean over width
+w is the integral of J′(t+uw) for −½ ≤ u ≤ ½. Its width derivative
+integrates uJ″ plus moving jumps in J′. The smooth contribution is
+bounded by the span of J″ divided by eight, since a constant cancels.
+Each jump contributes at most its magnitude divided by 2w. Integrate
+these bounds over the allowed width change. The supplied guard in rad·s
+applies to the primitive Bernstein coefficients on each dense step.
+
+On 4×2×2 the two perturbations total about 1.737 nrad. The shared
+maximum is enclosed by about 45.847406–45.850881 µrad. The fixed-gate
+peak schedule now gives 45.848638 µrad. An illustrative 45.85 µrad
+limit remains unresolved. These ranges cover the interpolants only.
+The earlier modal time allowance applies to fixed durations.
+
+仅当两个标称曝光窗均在 6–18 ms 时钟段内，才可启用随速率变化的曝光。
+固定时长的见证按该段实际速率调整窗宽并复算。为覆盖其他时钟，在全部
+中心上界定窗宽扰动。积分曲线 J 的二阶导数极差除以八，约束均值对
+窗宽导数的光滑部分。另加 J′ 各接点跳变绝对值之和除以两倍窗宽，
+沿允许的宽度变化积分。给定余量单位 rad·s，作用于积分曲线的伯恩斯坦
+系数。4×2×2 双窗合计余量约 1.737 nrad，共钟峰值范围跨过示例门槛
+45.85 µrad，暂不能判定。只针对插值，前述模态时间余量限固定时长。

@@ -1,0 +1,63 @@
+"""Duration perturbations of centered gates measured on the trigger clock."""
+import numpy as np
+
+from os_physics.polynomial_exposure import _basis
+
+
+def perturbation(knots, primitive, centers, width, epsilon, guard_rad_s):
+    """Bound a fractional width change on a continuous piecewise primitive."""
+    if not (0 < width < np.inf and 0 <= epsilon < 1 and 0 <= guard_rad_s < np.inf):
+        raise ValueError("check gate width, rate and primitive coefficient guard")
+    a, b = np.asarray(centers)+np.array([-1, 1])*width*(1+epsilon)/2
+    if not knots[0] <= a < b <= knots[-1]:
+        raise ValueError("gate exceeds history")
+    # Include complete dense steps. Short clipped steps could inflate
+    # derivative guards or lose distinct interpolation nodes.
+    mask = (knots[1:] >= a) & (knots[:-1] <= b)
+    h = np.diff(knots)[mask, None]
+    nodes = (1-np.cos(np.arange(8)*np.pi/7))/2
+    grid = knots[:-1][mask, None]+h*nodes
+    grid[:, -1] = knots[1:][mask]
+    if np.any(np.diff(grid, axis=1) <= 0):
+        raise ValueError("step too short for polynomial comparison")
+    coeff = primitive(grid.ravel()).reshape(grid.shape) @ np.linalg.inv(_basis(nodes, 7)).T
+    slope = 7*np.diff(coeff, axis=1)/h
+    curvature = 6*np.diff(slope, axis=1)/h
+    error = 14*guard_rad_s/h[:, 0]
+    jumps = np.sum(abs(slope[1:, 0]-slope[:-1, -1])+error[1:]+error[:-1])
+    extra = 168*guard_rad_s/h**2
+    span = (curvature+extra).max()-(curvature-extra).min()
+    # Integrating u*J''(t+wu) over [-1/2,1/2] cancels any constant
+    # curvature. Moving joins of J' add at most |jump|/(2w) each.
+    allowance = epsilon*width*span/8-np.log1p(-epsilon)*jumps/2
+    if not np.isfinite(allowance):
+        raise ArithmeticError("nonfinite duration allowance")
+    return dict(panels=len(h), slope_jump_rad=float(jumps), curvature_span_rad_s=float(span),
+                allowance_rad=float(allowance))
+
+
+def follow_rate(report, histories, widths, guard_rad_s):
+    """Reuse feasible clock witnesses, bound missed extrema by width sensitivity."""
+    if np.any(widths > [.001, .007]):
+        raise ValueError("both nominal gates must lie inside the 6-18 ms rate segment")
+    vertices = np.array(report["vertices_s"])
+    epsilon = report["ppm"]*1e-6
+    rows = [perturbation(*history, [t.min(), t.max()], w, epsilon, guard_rad_s)
+            for history, w, t in zip(histories, widths, vertices.T, strict=True)]
+    total = sum(r["allowance_rad"] for r in rows)
+    result = dict(channels=rows, allowance_rad=total, guard_rad_s=guard_rad_s)
+    for name in ("minimum", "maximum"):
+        row = report[name]
+        # Both widths follow the middle clock segment at this witness.
+        factor = 1+row["rates_ppm"][1]*1e-6
+        gates = widths*factor
+        values = []
+        for (_, integral), w, t in zip(histories, gates, row["samples_s"], strict=True):
+            left, right = integral(np.array([t-w/2, t+w/2]))
+            values.append((right-left)/w)
+        result[name] = dict(witness_rad=float(values[0]-values[1]), widths_s=gates.tolist())
+        for prefix in ("", "independent_"):
+            field = prefix+"range_rad"
+            lo, hi = row[field]
+            result[name][field] = [lo-total, hi+total]
+    return result

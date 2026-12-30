@@ -7,6 +7,7 @@ from scipy.linalg import eigh
 
 from .base_critical import support
 from .base_factor import Elastic, _weights, real
+from .base_gate_rate import follow_rate
 from .base_hex import _trace, assemble
 from .base_matrix import taylor
 from .base_rates import bound
@@ -48,7 +49,8 @@ def gate_modes(square, projection, force, times, samples, damping, tau, width_s)
     return (stop-start)/width_s, np.full_like(eighth, 2*eighth.max()/width_s)
 
 
-def study(divisions=2, transverse=None, widths_s=(.00025, .00025), time_guard_rad=None):
+def study(divisions=2, transverse=None, widths_s=(.00025, .00025), time_guard_rad=None,
+          rate_guard_rad_s=None):
     widths = np.asarray(widths_s, float)
     if widths.shape != (2,) or not np.all((widths > 0) & (widths < .010)):
         raise ValueError("need two positive physical durations under 10 ms")
@@ -56,18 +58,21 @@ def study(divisions=2, transverse=None, widths_s=(.00025, .00025), time_guard_ra
     sensors, weights = _weights(divisions, boxes, {"second"}, transverse=transverse)
     _, _, times, drive, tau = support(1)
     damping = 216.83874299135
-    traces, chords = [], []
+    traces, chords, histories = [], [], []
     for i, box in enumerate(boxes.values()):
         m, k, load, w, _ = assemble(divisions, transverse=transverse, bounds_m=box,
                                     allow_partial=i == 1)
         chords.append(w)
         knots, integral = _trace(m, k, load, w, times, drive, damping, tau, integrate=True)
+        histories.append((knots, integral))
         traces.append(average(knots, integral, widths[i]))
     (a, first), (b, second) = traces
     # Only the center windows must be disjoint. Each translated integral
     # covers its full gate, even when it straddles a drive slope change.
     knots = np.r_[a[a < .0105], .0105, b[b > .0105]]
     result = bound(knots, first, second=second)
+    if rate_guard_rad_s is not None:
+        result["rate_gates"] = follow_rate(result, histories, widths, rate_guard_rad_s)
     if time_guard_rad is not None:
         square, modes = eigh(k.toarray(), m.toarray())
         if square[0] <= 0:
@@ -105,5 +110,6 @@ if __name__ == "__main__":
     parser.add_argument("--divisions", type=int, default=2)
     parser.add_argument("--transverse", type=int, nargs=2)
     parser.add_argument("--time-guard-rad", type=float)
+    parser.add_argument("--rate-guard-rad-s", type=float)
     parser.add_argument("--widths-s", type=float, nargs=2, default=[.00025, .00025])
     print(json.dumps(study(**vars(parser.parse_args())), allow_nan=False))
