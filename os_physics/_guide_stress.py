@@ -203,6 +203,30 @@ def _without_translation(coefficients):
     return result
 
 
+def _first_moments(varying, mean, x, w, avg, W, K):
+    """Integrate centered moments of K/2 (d + |pixel mean d|).
+
+    The constant part drops out. Reflect across each midplane before
+    averaging so even a sub-ulp gradient survives uniform compression.
+    """
+    n = mean.shape[-1]
+    arm = (2*np.arange(n)+1-n)/n
+    area = np.outer(w,w)
+    result = []
+    for axis, r, t in ((-2,x[:,None],arm[:,None]),(-1,x,arm)):
+        odd = (varying-np.flip(varying,axis))/2
+        reflection = np.flip(mean,axis)
+        # Across a sign change there is no large common offset. Within
+        # one branch the absolute value has slope +1 or -1.
+        diff = np.where((mean>=0)==(reflection>=0),
+                        np.where(mean>=0,1.,-1.)*(avg @ odd @ avg.T),
+                        (abs(mean)-abs(reflection))/2)
+        smooth = np.sum(area*r*odd,axis=(-2,-1))
+        pixel = np.mean(t*diff,axis=(-2,-1))
+        result.append(K*W**3/4*(smooth+pixel))
+    return result
+
+
 def snapshot(p, x, scale, remainder, pixels, skew, load, time, u, end, gap, model, materials=()):
     L, W, E, K = model.length, model.width, model.modulus, model.stiffness
     # d is a polynomial, but the trial pressure is constant in each
@@ -247,7 +271,7 @@ def snapshot(p, x, scale, remainder, pixels, skew, load, time, u, end, gap, mode
     variance = pixel_variance(varying)
     corrected = projection+.5*K*(d-back @ mean @ back.T)
     load_map = area*corrected
-    moments = np.array([load_map.sum(), .5*W*np.sum(load_map*x[:, None]), .5*W*np.sum(load_map*x)])
+    moments = np.array([load_map.sum(), *_first_moments(varying,mean,x,w,a,W,K)])
     inv = np.linalg.inv(legendre.legvander(x, len(x)-1))
     if model.guide_min is not None:
         # Evaluate S_xy at x=L. P_j(1)=1, so the trace weights sum

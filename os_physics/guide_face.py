@@ -1,0 +1,72 @@
+"""Exact pressure-ball center and variance from a frozen guide end trace."""
+from fractions import Fraction as Q
+from functools import lru_cache
+from math import lcm
+
+import numpy as np
+
+from .elastic_roundoff import _number
+
+
+@lru_cache(maxsize=8)
+def _cells(p,n):
+    # P_j at rational cell edges by the three-term recurrence.
+    values = []
+    for i in range(n+1):
+        x = Q(2*i-n,n)
+        row = [Q(1),x]
+        for j in range(1,p+1):
+            row.append(((2*j+1)*x*row[j]-j*row[j-1])/(j+1))
+        values.append([x]+[(row[j+1]-row[j-1])/(2*j+1) for j in range(1,p+1)])
+    avg = np.diff(np.array(values,dtype=object),axis=0)*Q(n,2)
+    return _integers(avg)
+
+
+def _integers(a):
+    denominator = lcm(*(x.denominator for x in a.flat))
+    return np.array([[int(v*denominator) for v in row] for row in a],dtype=object),denominator
+
+
+def face(width_m, stiffness_N_m3, pixels, end_m, *, nx, ny, free_m=0, skew_m=0,
+         axial_shift_m=(0,0)):
+    """Re-evaluate a guide snapshot, keeping the supplied normal components.
+
+    end_m is the square Ritz coefficient array of axial end displacement.
+    axial_shift_m gives free axial differences across the full y and z
+    spans (length * width * strain gradient). Inputs can be Fractions.
+    Returns exact signed pixel means, center loads and squared discrepancy.
+    """
+    W,K,a,b,d,s = map(_number,(width_m,stiffness_N_m3,nx,ny,free_m,skew_m))
+    gy,gz = map(_number,axial_shift_m)
+    n = pixels
+    u = np.array([list(map(_number,row)) for row in end_m],dtype=object)
+    if W<=0 or K<=0 or type(n) is not int or n<1:
+        raise ValueError("positive width, stiffness and integer pixels required")
+    if u.ndim!=2 or len(u)<2 or len(u)!=u.shape[1]:
+        raise ValueError("square endpoint coefficient array of degree at least one required")
+    p = len(u)-1
+    transform = np.eye(p+1,dtype=object)
+    transform[:2,:2] = [[Q(1,2),Q(1,2)],[-Q(1,2),Q(1,2)]]
+    for j in range(2,p+1):
+        transform[j-2,j] = -1
+    coeff = (transform @ u @ transform.T)*a
+    coeff[0,0] += d
+    coeff[1,0] += a*gy/2
+    coeff[0,1] += (a*gz+b*s)/2
+    matrix,den = _integers(coeff)
+    avg,scale = _cells(p,n)
+    raw = avg @ matrix @ avg.T
+    denom = den*scale**2
+    means = tuple(tuple(Q(x,denom) for x in row) for row in raw)
+    # Signed means determine the active set. At pixel scale the center
+    # pressure is K/2 times (d + |mean|), where d is the smooth field.
+    constant = abs(raw)
+    arms = np.array([2*i+1-n for i in range(n)],dtype=object)
+    smooth = (coeff[0,0],W*coeff[1,0]/6,W*coeff[0,1]/6)
+    pixel = (Q(constant.sum(),n*n*denom),
+             W*Q(arms @ constant.sum(axis=1),2*n**3*denom),
+             W*Q(arms @ constant.sum(axis=0),2*n**3*denom))
+    loads = tuple(K*W**2*(x+y)/2 for x,y in zip(smooth,pixel))
+    square = sum(v*v/((2*i+1)*(2*j+1)) for (i,j),v in np.ndenumerate(coeff))
+    variance = W**2*(square-Q((raw*raw).sum(),n*n*denom**2))
+    return means,loads,variance

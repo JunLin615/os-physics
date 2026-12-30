@@ -4,7 +4,7 @@ from numpy.polynomial.legendre import leggauss, legvander
 from scipy.linalg import cho_factor, cho_solve
 
 from ._guide_ritz import basis, elasticity
-from ._guide_stress import _cells, _pixel_energy, _without_translation
+from ._guide_stress import _cells, _first_moments, _pixel_energy, _without_translation
 from .stop_guide import _model, _number, _pressure_ranges, _summary
 
 
@@ -151,12 +151,11 @@ def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, peak_m, fall_m_s2,
     field = pulse[:, None, None]+phi @ coefficients @ phi.T
     weights = W**2*np.outer(w,w)/4
     pixel_variance,_ = _pixel_energy(x,w/2,cells,W)
-    variance = pixel_variance(phi @ _without_translation(coefficients) @ phi.T)
-    arm = W*((np.arange(pixels)+.5)/pixels-.5)
-    moments = []
-    for cell, exact in ((1., 1.), (arm[:, None], W*x[:, None]/2), (arm, W*x/2)):
-        moments.append(area*np.sum(cell*(target-K*d/2), axis=(1,2))
-                       +K/2*np.sum(weights*exact*field, axis=(1,2)))
+    varying = phi @ _without_translation(coefficients) @ phi.T
+    variance = pixel_variance(varying)
+    force_center = (area*np.sum(target-K*d/2, axis=(1,2))
+                    +K/2*np.sum(weights*field, axis=(1,2)))
+    moments = [force_center, *_first_moments(varying,d,x,w/2,cells,W,K)]
     values, square = _pressure_ranges(d[None], np.stack(moments, axis=1)[None],
                                       bulk[None], variance[None], W, K, None)
     radius = 2*H*np.sqrt(square).mean()*W*np.array([1., W/np.sqrt(12), W/np.sqrt(12)])

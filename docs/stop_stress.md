@@ -1659,3 +1659,51 @@ y 上的正交余项。各时刻同时缩放附加压力、应力和反力，按
 
 合成五次下半片的冲量下界从 0.0790 提至 0.1598 牛秒，z 方向仍未决。
 整片时无额外压力。仅针对指定本构及边界，未计舍入。
+
+### First moments under compression / 受压时的一阶矩
+
+```bash
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.guide_face
+PYTHONPATH=.:tests python -Werror -m unittest test_guide_face
+```
+
+Use os_physics.guide_face.face on a frozen square array of end-trace
+Ritz coefficients in metres, y rows, z columns. Specify the two normal
+components as stored. axial_shift_m contains the two axial differences
+L W times the y and z free strain gradients. Float inputs retain their
+binary values. The three returns are exact rational pixel means (m),
+the center force and centered y,z moments (N, N m, N m), and integrated
+within-pixel variance (m⁴). The benchmark compares two rational time
+integrals, native snapshot values minus these recomputed values with the
+same stored compliance. Each endpoint delta is bracketed before float
+display. This isolates face integration, excluding assembly, solve,
+path interpolation and compliance error.
+
+In a synthetic degree-three trace with uniform 1 nm axial displacement,
+0.01 m width, 8 cells per side, normal (0.6,0.8), skew 10⁻²⁵ m and
+K = 5×10¹² N/m³, summing pressure times arm after projection gave
+−1.95×10⁻²⁰ N m along z (NumPy 2.6.0). The exact pressure-ball center
+gives +3.30729×10⁻²⁰ N m. At positive mean penetration throughout, the
+factor relative to a linear pressure field is 1−1/(2n²) for n cells.
+This concerns a trial center, with no inference of a physical sign.
+
+The center field is K(d+|D|)/2, with smooth penetration d and pixel
+mean D. Only its odd part contributes to a centered moment. Remove
+translation before reflection. When both pixel means are on the same
+branch use its slope times the mean of the odd part, otherwise subtract
+absolute values directly. The pressure iteration and active test are
+unchanged. Near a zero pixel mean its sign can still be uncertain.
+
+os_physics.guide_face.face 按固定端面 Ritz 位移系数（米，y 行 z 列）、
+存储法向分量及两轴自由应变梯度乘 L W 所得的轴向位移差，复算格均
+穿透量、压力球中心力和两轴一阶矩、格内方差积分，均返回有理数。
+浮点输入按实际二进制值解释。上述算例固定柔度项，对原快照和复算
+快照分别作有理时间积分，显示前者减后者的各端点差范围。未认证组装、
+求解、路径插值和柔度。
+
+合成三次位移 1 nm，宽 0.01 m，每边 8 格，法向 (0.6,0.8)，偏斜
+10⁻²⁵ m，刚度 5×10¹² N/m³。原投影后直接求和给 z 向 −1.95×10⁻²⁰
+牛米，压力球中心解析值为 +3.30729×10⁻²⁰ 牛米。现先扣平移再取
+奇部，同号格利用绝对值函数的斜率，异号格直接作绝对值差。未改
+压力迭代和活动判据。格均穿透接近零时仍可能判错支路，试场中心
+符号也不能确定实际物理方向。
