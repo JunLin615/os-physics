@@ -103,3 +103,22 @@ def _modal_bounds(c, d, p, q, h, t, pulses, shared, independent):
     if limits[0] > limits[1]:
         raise ArithmeticError("disjoint two-node enclosures")
     return tuple(limits)
+
+
+def from_segment(capacity, initial, segments, spec):
+    """Use the actual stored matrices after thermal_pulses input validation."""
+    if not isinstance(spec, dict) or set(spec) != {"shared"}:
+        raise ValueError("pair_reference requires a shared flag")
+    if len(initial) != 2 or any(initial) or len(segments) != 1:
+        raise ValueError("pair_reference requires two initially cold nodes and one segment")
+    s, = segments
+    if s.get("support_s") is None or s.get("max_rate_per_s") is None:
+        raise ValueError("pair_reference requires supports and finite rate ceilings")
+    if capacity[0][1] or capacity[1][0]:
+        raise ValueError("pair_reference requires diagonal capacity")
+    (a, b), (c, d) = [list(map(_number, row)) for row in s["conductance_W_K"]]
+    if b != c:
+        raise ValueError("pair_reference requires exactly symmetric conductance")
+    return asymmetric_pair([capacity[0][0], capacity[1][1]], [a+b, d+c], -b,
+                           s["duration_s"], s["offsets_s"], s["impulses_J"],
+                           s["support_s"], s["max_rate_per_s"], shared=spec["shared"])
