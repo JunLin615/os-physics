@@ -851,3 +851,48 @@ The last case changes from 794.799 to 791.810 to 790.351 nJ at
 累计流入垫块分别为 801.680、790.301、801.790 和 790.351 nJ。
 末项随 2、4、8 段从 794.799 降至 791.810 再到 790.351 nJ。
 各节点累计热源改变量均低于 3e−20 J。使用合成冷态路径，未重新耦合。
+
+## Heat location along a chord · 弦内放热位置
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_contact_trace test_partner_work test_partner_steps test_partner_temperature
+python -Werror -m benchmarks.shoe_partner_source --bins 8 64 128
+```
+
+For each chord segment within a time bin keep the computed nonnegative
+work W fixed. Under affine motion in the material triangle, each
+shape value lies between its two segment endpoint values. Multiply
+their mean and half difference in magnitude by W for the centre and
+radius of that node's contribution. Sum by node after the heat split.
+The centres conserve work. The radii are separate component bounds
+and cannot all be added as heat. This calculation excludes rounding,
+event location, computed work error, departure from the chord and
+spatial quadrature.
+
+对每个等时段中的各段弦，固定其非负耗散 W。按材料三角形内仿射运动，
+形函数位于该段两端值之间。两端均值和绝对半差分别乘 W 即节点分配的
+中心与半径。按热分配比例逐节点累加。中心守恒，半径逐分量有效，
+不可同时作为额外发热。未计舍入、事件定位、耗散计算偏差、实际轨迹
+偏离弦和空间求积误差。
+
+In the unit-square test the returning point slides from y=0.04 to
+0.1 m at z=0.5 m, dissipating 0.012 J/m². Its exact mean y is 0.07 m.
+At 64 bins the previous whole-chord allocation lies outside the new
+interval for node 3. See `moving_platen_bins_J` and `moving_radius_J`
+on the two-body source result for a prescribed split.
+
+方块测试中回程滑移沿 y 从 0.04 到 0.1 m，z 固定为 0.5 m，耗散
+0.012 J/m²。放热平均 y 坐标为 0.07 m。64 段时旧的整弦分配已超出
+节点 3 的区间。双侧热源输出含按给定热分配比例计算的中心和半径。
+
+On the cold carried path with equal heat split at eight bins the
+allocation intervals still contain the old values. At 64 bins they
+exclude those values at mechanical platen nodes 0 and 1 outward,
+2 and 3 on return. At 128 bins all four on both legs exclude the
+whole-chord allocation. On return the node 3 shift is +1.0892
+± 0.4909 nJ. Node numbers here precede the sheet permutation.
+
+冷态继承、平分摩擦热，八段仍不能排除旧分配。64 段时去程平板力学节点
+0、1 和回程 2、3 的旧分配均落在区间外。128 段时两程各四个节点均在
+区间外，回程节点 3 改变 +1.0892 ± 0.4909 nJ。编号在热网格重排前。

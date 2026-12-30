@@ -16,7 +16,7 @@ def _project(s, cap):
 def _split_loss(t0, t1, total, bins, shear, a, b, change, k):
     """Cumulative sliding work at interior bin cuts of one chord."""
     i = min(math.floor(t0*bins), bins-1)
-    past = 0.
+    past = left = 0.
     while (i+1)/bins < t1:
         z = ((i+1)/bins-t0)/(t1-t0)
         if a == 0.:
@@ -27,10 +27,10 @@ def _split_loss(t0, t1, total, bins, shear, a, b, change, k):
         if value < past-1e-9*total or value > total*(1+1e-9):
             raise ArithmeticError("nonmonotone cumulative sliding work")
         value = min(total, max(past, value))
-        yield i, value-past
-        past = value
+        yield i, value-past, left, z
+        past, left = value, z
         i += 1
-    yield i, total-past
+    yield i, total-past, left, 1.
 
 
 def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
@@ -66,6 +66,8 @@ def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
     edges = []
     if last_bins is not None:
         binned = np.zeros((last_bins, len(yz)))
+        moving = np.zeros_like(binned)
+        radius = np.zeros_like(binned)
     for index, (j, row, data) in enumerate(spans):
         if data is None:
             continue
@@ -122,9 +124,15 @@ def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
                 weight = .5*(shape[l]+shape[l+1])
                 loss[j, face] += heat*weight
                 if last_bins is not None and j == len(x)-2 and heat > 0.:
-                    for i, part in _split_loss(t[l], t[l+1], heat, last_bins, start,
-                                               a, b, change, kt_Pa_m):
+                    for i, part, lo, hi in _split_loss(t[l], t[l+1], heat, last_bins, start,
+                                                       a, b, change, kt_Pa_m):
                         binned[i, face] += part*weight
+                        # Positive work is a measure on [lo,hi]. For
+                        # affine material motion each nodal weight lies
+                        # between its endpoint values on that interval.
+                        mid = (lo+hi)/2
+                        moving[i, face] += part*((1-mid)*shape[l]+mid*shape[l+1])
+                        radius[i, face] += part*(hi-lo)/2*abs(shape[l+1]-shape[l])
         if after and after["face"] is None:
             record("exit", t[-1])
     result = dict(edges=edges, shear_Pa=shear.tolist() if spans[-1][2] is not None else None)
@@ -133,4 +141,6 @@ def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
                       loss_J_m2=loss.sum(axis=1).tolist())
     if last_bins is not None:
         result["last_platen_bins_J_m2"] = binned.tolist()
+        result["moving_platen_bins_J_m2"] = moving.tolist()
+        result["moving_radius_J_m2"] = radius.tolist()
     return result
