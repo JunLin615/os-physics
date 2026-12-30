@@ -62,7 +62,8 @@ def _edge_residual(p, model, guide, span, skew, inner, outer, residual, slip):
 
 def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, peak_m, fall_m_s2,
           half_window_s, load_N, skew_m, guide_N_m3, guide_z_m, *,
-          nu=0., degree=4, pixels=32, panels=32, iterations=40, guide_edge_error_m=None, continuum=False):
+          nu=0., degree=4, pixels=32, panels=32, iterations=40, guide_edge_error_m=None, continuum=False,
+          readouts=None):
     """Parabolic normal drive centered at zero. Covers only the stated window."""
     W, K, H, p = width_m, stiffness_N_m3, half_window_s, degree
     model, _ = _model(length_m, W, E_Pa, K, normal, nu, None, None)
@@ -92,6 +93,8 @@ def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, peak_m, fall_m_s2,
             raise ValueError("guide edge errors must leave a positive common strip")
         extra.update(guide_core_m=core, guide_cover_m=cover)
         uncertain = any(errors)
+    if readouts is not None and not continuum:
+        raise ValueError("readouts requires continuum=True")
     if type(continuum) is not bool or (continuum and p < 3):
         raise ValueError("continuum must be boolean and needs degree >= 3 when enabled")
     result = response(p, model, guide_N_m3, span, skew_m, volume=continuum)
@@ -157,7 +160,7 @@ def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, peak_m, fall_m_s2,
         slip = slip.reshape(-1,p+1,p+1)
         slip[:, :2, :2] -= [-skew_m/2, skew_m/2]
         extra["continuum"] = _continuum(
-            p, model, guide_N_m3, core, outer, load_N, H, u, slip, d, moments, variance)
+            p, model, guide_N_m3, core, outer, load_N, H, u, slip, d, moments, variance, readouts)
     inv = np.linalg.inv(legvander(x,p))
     detached = inv @ (phi @ base.reshape(p+1,p+1) @ phi.T) @ inv.T
     detached[0,0] += pulse[-1]
@@ -175,7 +178,7 @@ def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, peak_m, fall_m_s2,
                 **_summary(2*H*values, radius, W))
 
 
-def _continuum(p, model, guide, core, outer, load, H, u, slip, d, moments, variance):
+def _continuum(p, model, guide, core, outer, load, H, u, slip, d, moments, variance, readouts):
     """Choose an equilibrated field with zero transverse end shear."""
     from ._guide_stress import elastic, metric, space
 
@@ -236,5 +239,9 @@ def _continuum(p, model, guide, core, outer, load, H, u, slip, d, moments, varia
             spread = radius[0]*np.sqrt(moment**2+delta*W**2/12)/delta
             offsets.append([max(-W/2, float(center-spread)), min(W/2, float(center+spread))])
         report["offset_m"] = offsets
+    if readouts is not None:
+        from ._guide_observation import observations
+        report["observations"] = observations(readouts, W, 2*H, q+K*missing/2,
+                                               K*np.maximum(-active,0.), square, 2*H*values[0])
     return dict(covered_columns=int(inside.sum()), max_bulk_J=float(max(bulk)),
                 max_guide_J=float(mismatch.max()), **report)
