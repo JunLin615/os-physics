@@ -276,7 +276,7 @@ def calibration_clock_errors(fits, rate, *, log_time=False, drift=0.):
 
 
 def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
-          channels=tuple(CHANNELS), jumps=None, step_K=0.,
+          channels=tuple(CHANNELS), channel_scales=None, jumps=None, step_K=0.,
           lag_position=(1., -1.), off_position=(1., -1.), neighborhood_radii=None,
           calibration_step_K=0., spread_s=0., spread_uncertainty=None, fraction_allowance=None,
           causal=False, clock_rate=0., shared_clock=False, log_time=False, clock_drift=0.,
@@ -342,7 +342,8 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
     def calibration_rows(data, errors=None):
         return [(v[:-1]+[0]*4+v[-1:], rhs)
                 for v, rhs in constraints(data, 0 if offset is None else offset, channels, reserve,
-                                          .0005, minimize_offset=offset is None, column_errors=errors)]
+                                          .0005, minimize_offset=offset is None, column_errors=errors,
+                                          channel_scales=channel_scales)]
 
     nominal = cal["tables_K"]
     if spread_s:
@@ -410,6 +411,8 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
     result = dict(offset_K=offset, reserve_K=reserve, channels=list(channels), sample_s=sample_s,
                   sample_penalty_K=_range([penalty]), selected=selected,
                   step_K=step_K, kernel_penalty_K=_range([kernel]))
+    if channel_scales is not None:
+        result["channel_scales"] = list(channel_scales)
     if spread_s:
         result["spread_s"] = spread_s
     if solution is None:
@@ -567,6 +570,10 @@ if __name__ == "__main__":
                    help="also bound calibration changes by static energy and relative time")
     p.add_argument("--shared-clock", action="store_true",
                    help="also propagate the follow-up clock radius through calibration")
+    p.add_argument("--channels", choices=CHANNELS, nargs="+", default=list(CHANNELS),
+                   help="independently observed fraction channels")
+    p.add_argument("--channel-scales", type=float, nargs="+",
+                   help="positive multipliers of the common split radius in channel order")
     p.add_argument("--sample-design", action="store_true",
                    help="check whether indispensable pulse samples suffice for separation")
     p.add_argument("--spill-fraction", type=float, default=0.,
@@ -613,6 +620,7 @@ if __name__ == "__main__":
     for e in ([None, *args.offset] if args.fraction is None else args.offset):
         for t in args.sample:
             print(json.dumps(joint(files[0], files[1:], e, reserve=args.reserve, sample_s=t,
+                                   channels=args.channels, channel_scales=args.channel_scales,
                                    jump=args.jump, jumps=args.jumps, step_K=args.step_K,
                                    lag_position=args.lag_position, off_position=args.off_position,
                                    neighborhood_radii=args.neighborhood,

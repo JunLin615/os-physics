@@ -2676,3 +2676,30 @@ prolonged as a nodal temperature.
 的相对坐标排序定位父四面体。体热容恒定时，忽略舍入，矩阵转置乘细
 网格集中热容等于粗网格集中热容，故保存一次温度场总热量。无法补回
 未解析的梯度，节点力或热量载荷不能当温度直接插值。
+
+### Unequal split sensor radii / 分流传感器的不同观测半径
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m benchmarks.panel_joint_readout ../shared.json ../a-pulse.json ../b-pulse.json --jumps .009 .008 --offset .00015 --fraction 4e-6 --neighborhood 5e-8 5e-8 1e-5 5e-8 1.00007503470284e-6 --spread-radius-s 9.8e-6 --calibration-step-K 9.029294081348021e-11 --causal --clock-rate 1e-9 --shared-clock --log-time --clock-drift 2e-8 --direct-decay --spill-fraction 3e-6 --channels bead rejected --channel-scales 2 1 --sample-design
+```
+
+List independent observed fractions in `--channels`. Their radii equal
+`--fraction` times the corresponding positive scales (default one).
+Unobserved fractions still participate in heat conservation. The
+reported split boundary is in units of the common radius before
+scaling. Use a specified offset for split studies.
+
+With 3 ppm relocation any one of solid, bead and rejected observed alone
+fails to separate the outer set even at zero split error. For solid and
+bead, solid and rejected, bead and rejected, equal-scale boundaries are
+2.345, 3.969 and 4.422 ppm. For bead and rejected with scales 2 and 1,
+the boundary falls to 3.969 ppm. Thus the 8 and 4 ppm sensor radii in
+the command leave separation unresolved. These are synthetic comparisons.
+
+用 `--channels` 指定独立观测的分流，各观测半径为 `--fraction`
+乘对应的正比例系数，默认系数为一。未观测分流仍参与热量守恒。
+报告的边界为缩放前共同半径，研究分流时应指定零偏允许差。
+转移功率 3 ppm 时，固体、珠体、拒收三项中仅测任一项，即使精确也
+不能使外包分离。固体和珠体、固体和拒收、珠体和拒收三种组合等比例
+边界依次约为 2.345、3.969、4.422 ppm。珠体和拒收按 2 和 1 缩放时
+边界降为 3.969 ppm。上述命令下两项半径 8 和 4 ppm，仍未决。仅合成。
