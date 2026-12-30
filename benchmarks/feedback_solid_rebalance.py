@@ -41,18 +41,23 @@ def film(T, arithmetic=np, *, curvature=False):
     return q, slope, -2*(dot(dR, dR)+dot(R, ddR))-3*(dot(dU, dU)+dot(U, ddU))
 
 
-def balance(G, E, T, watts, *, curvature=False):
+def balance(G, E, T, watts, *, curvature=False, redistribution=None):
     """Test a Euclidean ball around a finite-kernel equilibrium."""
     q = absorb(np.ones(len(T)), np.zeros(len(T)), T)
     _, slope = film(T)
     I = np.eye(len(T))
+    if redistribution is not None:
+        G = G @ redistribution
     J = I-watts*G*slope
     B = np.linalg.inv(J)
     # For 0 <= delta <= E = L L.T, delta = L S L.T with ||S|| <= 1.
     L = np.linalg.cholesky(E)
+    # The thermal tail acts on the redistributed source. The left
+    # factor remains L even when the projected kernel is nonsymmetric.
+    right = L.T if redistribution is None else L.T @ redistribution
     norm = lambda A: np.linalg.norm(A, 2)
     scale = watts*norm(B @ L)
-    defect = norm(B @ (T-300.-watts*(G @ q)))+scale*norm(L.T @ q)
+    defect = norm(B @ (T-300.-watts*(G @ q)))+scale*norm(right @ q)
     trials = []
     result = dict(defect_K=float(defect), trials=trials)
     for factor in (1.1, 1.5, 2., 4.):
@@ -72,7 +77,7 @@ def balance(G, E, T, watts, *, curvature=False):
         if curvature:
             change = np.minimum(change, variation)
         contraction = (norm(I-B @ J)+watts*norm((B @ G)*change)
-                       +scale*norm(L.T*(abs(slope)+change)))
+                       +scale*norm(right*(abs(slope)+change)))
         trials.append(dict(radius_K=radius, contraction=float(contraction)))
         if defect+contraction*radius < radius:
             return dict(result, radius_K=radius, mean_radius_K=float(radius/np.sqrt(len(T))))
