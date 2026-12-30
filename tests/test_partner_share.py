@@ -49,3 +49,19 @@ class TransferSplit(unittest.TestCase):
         self.assertGreater(result["exchange_radius_J"][-1], 0.)
         with self.assertRaises(ValueError):
             terminal(rows, 3, exchange_weights=weights.T)
+
+    def test_timing_on_common_clock(self):
+        from benchmarks.shoe_partner_timing import compare
+        fixtures.PressureHeating.setUpClass()
+        rows = fixtures.PressureHeating.rows
+        results = compare(rows, 2)["cases"]
+        for label, bins in (("coarse", 2), ("fine", 4)):
+            ref = split(rows, bins)
+            self.assertAlmostEqual(results[label]["share"], ref["share"], delta=1e-13)
+            np.testing.assert_allclose(results[label]["per_node_J"], ref["per_node_J"],
+                                       atol=1e-16, rtol=0.)
+        for case in results.values():
+            self.assertLess(case["max_nodal_residual_J"], 1e-15)
+            self.assertLess(abs(sum(case["per_node_J"])), 1e-15)
+        with self.assertRaises(ValueError):
+            compare(rows, True)
