@@ -1359,3 +1359,32 @@ is inferred. In this synthetic example the two discrepancies are about
 线性插值计算同窗均值。`predicted_minus_log_m` 为预测减日志。应保证
 参考系、轴向、带宽和时钟一致，未拟合滞后、重力或基线。合成例中差值
 约 −1.981、−17.281 µm，均不能用作验收门槛。
+
+### Probe bandwidth / 测点带宽
+
+```sh
+python - <<'PY'
+from benchmarks.base_probes import request
+from os_physics.project import run
+for tau in (.001, .005, .010):
+    data = request()
+    data["relative_probes"]["side"]["readout"] = dict(tau_s=tau, initial_m=0.)
+    probe = run(data, "base_history")["relative_probes"]["side"]
+    print(tau, probe["candidates"][0]["predicted_minus_log_m"])
+PY
+```
+
+A probe's optional `readout` specifies a first-order lag with positive
+`tau_s` and its initial indication `initial_m` at simulation time zero.
+The lag runs through drive corners and gaps between windows. Integrate
+the filtered signal over each window before comparison. The log is
+already an indicated displacement. Keep the mechanical means under
+`unfiltered_m`. At 1, 5 and 10 ms the second synthetic discrepancy is
+about −14.699, −1.667 and +10.391 µm. Its sign depends on the assumed
+bandwidth. This exercise supplies no independent calibration.
+
+可选 `readout` 给出一阶滞后的正时间常数 `tau_s` 与仿真零时刻示值
+`initial_m`。滤波状态贯穿激励转折与曝光间隙。对滤后示值逐窗积分，
+与已有示值日志比较。机械位移均值保留在 `unfiltered_m`。时间常数分别
+为 1、5、10 ms 时，合成第二窗的预测减日志约为 −14.699、−1.667、
++10.391 µm。方向受假设带宽影响，仍需独立校准。
