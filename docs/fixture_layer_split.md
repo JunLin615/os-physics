@@ -1514,3 +1514,53 @@ space or evolving-contact errors. The nonlinear time limit remains open.
 此数值反号仅属固定线性化。特征求解用下三角。不同反演参数的
 一致性和表中数值均不能约束组装非对称、舍入、反演、空间离散及
 接触演化误差。非线性时间极限仍未决。
+
+### Adaptive time integration with moving contact / 接触演化与自适应时间积分
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.fixture_mass_rk --frozen --betas 0 1.8e-8 1.9e-8 --tolerances 1e-6 1e-8
+python -Werror -m benchmarks.fixture_mass_rk --tolerances 1e-6 1e-8
+```
+
+Use DOP853 with time measured as fraction x of the 6 µs ramp.
+Carry displacement change, duration times velocity and the integral
+of displacement projected on the normalized probe, all in metres.
+The absolute tolerance is the requested relative tolerance times
+10⁻¹² m. Read the integral at both gate edges using dense output.
+Run the baseline without mass damping (α=0) and α=635.18/s separately,
+both with the same consistent mass and bulk damping β. The explicit
+method can be expensive for large β. It shares spatial assembly,
+the prescribed thermal field and contact integration with Newmark.
+
+The evolving calculation preassembles the affine change in stiffness
+and cubic change in thermal force for the fixture material laws.
+Recover higher powers from changes at x=±1 and the derivative at zero.
+Keep the initial force imbalance and evaluate cut pressure at every
+stage. The frozen calculation retains only the first variation, with
+the static state treated as exact. Its mean changes at β=0, 18 and
+19 ns and tolerance 10⁻⁸ differ from order 48, shift 15 inversion by
+less than 2 × 10⁻¹⁴ nrad. Agreement tests time integration only.
+
+以 6 µs 升温时长为单位，记时间为 x。DOP853 状态包括位移增量、
+速度乘升温时长和位移沿归一化探针投影对 x 的积分，均以米计。
+绝对容差为相对容差乘 10⁻¹² m。通过连续插值读取曝光两端积分。
+分别积分 α=0 和 635.18/s，保持一致质量与实体阻尼 β。显式方法
+在 β 较大时可能耗时。空间组装、指定温场和接触积分与 Newmark
+共用。
+
+演化计算预组装此材料律的一次刚度变化和三次热载变化，通过
+x=±1 处增量与零点导数恢复高次项。保留初始力不平衡，每一阶段
+重算切割接触压力。冻结计算只保留一阶变化，视静态解为精确。
+在 β=0、18、19 ns 及相对容差 10⁻⁸ 下，冻结均值变化与 48 阶、
+平移 15 反演之差均小于 2 × 10⁻¹⁴ nrad。该一致性仅核对时间积分。
+
+With moving contact at β=18 ns the change is +1.747618 and
++1.747622 × 10⁻⁷ nrad as the tolerance decreases. At 19 ns it is
+−2.142810 and −2.142807 × 10⁻⁷ nrad. The opposite signs persist
+in this calculation. Solver tolerances do not bound the contrast
+or prove a unique zero between these samples.
+
+接触演化时，随容差减小，β=18 ns 的差值为 +1.747618 和 +1.747622，
+19 ns 为 −2.142810 和 −2.142807，单位均为 10⁻⁷ nrad。两档保持反号。
+求解容差不能充当差值误差界，也不能证明两点间只有一个零点。

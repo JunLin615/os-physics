@@ -1,0 +1,122 @@
+"""Integrate the evolving mass-damping comparison with adaptive Runge-Kutta."""
+import argparse
+import json
+
+import numpy as np
+from scipy.integrate import solve_ivp
+from scipy.sparse import diags
+from scipy.sparse.linalg import splu
+
+from .fixture_initial_ramp import prepare, temperatures
+from .fixture_pressure import tangent
+from .fixture_pressure_replay import replay
+from .fixture_transfer import GAP, SIZE, basis, mesh, tetra_model
+from .fixture_trilinear import assemble
+
+
+def integrate(acceleration, probe, duration, gate, tolerance):
+    """Use elapsed ramp fraction as time and keep all state components in metres."""
+    n = len(probe)
+    start, end = gate
+    length = np.linalg.norm(probe)
+
+    def rhs(x, y):
+        u, v = y[:n], y[n:2*n]/duration
+        a = acceleration(x, u, v)
+        return np.r_[y[n:2*n], duration**2*a, (probe @ u)/length]
+
+    sol = solve_ivp(rhs, (0., end/duration), np.zeros(2*n+1), method="DOP853",
+                    rtol=tolerance, atol=tolerance*1.e-12, dense_output=True)
+    if not sol.success:
+        raise ArithmeticError(sol.message)
+    a, b = sol.sol(np.array(gate)/duration)[-1]
+    return dict(mean_nrad=length*(b-a)*duration/(end-start), steps=len(sol.t)-1,
+                evaluations=sol.nfev)
+
+
+def coefficients(body, field, rise, counts, state):
+    """Bulk stiffness is affine and thermal force is cubic in ramp fraction."""
+    free = state["free"]
+    dk, linear, *_ = assemble(body, field, counts, direction=rise)
+    plus, minus = (assemble(body, field+sign*rise, counts, reference=field)[1]
+                   for sign in (1., -1.))
+    first = linear-dk @ state["initial"]
+    return dk[free][:, free], first[free], (.5*(plus+minus))[free], (.5*(plus-minus)-linear)[free]
+
+
+def model(run):
+    start, end = temperatures(run, .01, 1)
+    records = []
+    replay(dict(run, tolerance_N=1.e-11), [start], 6.e-6, 2700., 0., 0.,
+           observe=lambda state, frame, u: records.append(state))
+    state, = records
+    solid = run["mechanical"]
+    coords = np.asarray(mesh(solid, SIZE, "bench")["nodes_m"])
+    transfer = basis(coords, run["thermal"], "P1")
+    settings = dict(plane=solid[0]//10, layers=solid[2], gap_nm=GAP)
+    body = tetra_model(settings, run["depth"], run["reverse_z"])["structure"]
+    dk, first, second, third = coefficients(body, transfer @ (start-(300.-299.98)),
+                                            transfer @ (end-start), solid, state)
+    free = state["free"]
+    mass = 2700.*state["volume"][free][:, free]
+    solve = splu(mass.tocsc()).solve
+    bulk = state["bulk"][free][:, free]
+    b = state["B"][:, free]
+    support = b.T @ diags(state["springs"]*state["bilateral"]) @ b
+    trace, shape, gap, order = state["cut_law"]
+    initial = state["initial"][free]
+    penetration = trace @ initial-gap
+    stop, jac = tangent(penetration.reshape(shape), order)
+    residual = (state["force"][free]-bulk @ initial-trace.T @ stop
+                -b.T @ ((state["springs"]*state["bilateral"])*(b @ initial-state["gaps"])))
+    probe = np.zeros_like(state["initial"])
+    probe[state["probe_dofs"]] = [1.e9/.008, -1.e9/.008]
+
+    def dynamics(alpha, beta, frozen):
+        def acceleration(x, u, v):
+            z = u+beta*v
+            force = x*first-bulk @ z-support @ u
+            change = trace @ u
+            if frozen:
+                reaction = jac @ change
+            else:
+                force += residual+x*(x*(second+x*third)-dk @ z)
+                reaction = tangent((penetration+change).reshape(shape), order)[0]-stop
+            return solve(force-trace.T @ reaction)-alpha*v
+        return acceleration
+    return dynamics, probe[free], float(np.max(abs(residual)))
+
+
+def check(betas=(1.8e-8, 1.9e-8), tolerances=(1.e-6,), frozen=False):
+    if (not betas or not tolerances or not all(0 <= x < np.inf for x in betas)
+            or not all(1.e-13 <= x < 1. for x in tolerances)):
+        raise ValueError("nonnegative damping and tolerances in [1e-13, 1) required")
+    run = prepare()
+    if "unresolved" in run:
+        return run
+    try:
+        dynamics, probe, residual = model(run)
+    except ArithmeticError as exc:
+        return dict(unresolved=str(exc), stage="initial")
+    cases = []
+    gate, duration = (5.e-7, 1.5e-6), 6.e-6
+    for beta in betas:
+        for tol in tolerances:
+            row = dict(beta_s=beta, tolerance=tol)
+            cases.append(row)
+            try:
+                for name, alpha in (("baseline", 0.), ("damped", 635.18)):
+                    row[name] = integrate(dynamics(alpha, beta, frozen), probe, duration, gate, tol)
+                row["change_nrad"] = row["damped"]["mean_nrad"]-row["baseline"]["mean_nrad"]
+            except ArithmeticError as exc:
+                row.update(unresolved=str(exc))
+    return dict(gate_s=gate, duration_s=duration, frozen=frozen, initial_residual_N=residual,
+                cases=cases)
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--betas", type=float, nargs="+", default=[1.8e-8, 1.9e-8])
+    p.add_argument("--tolerances", type=float, nargs="+", default=[1.e-6])
+    p.add_argument("--frozen", action="store_true")
+    print(json.dumps(check(**vars(p.parse_args())), allow_nan=False))
