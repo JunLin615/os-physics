@@ -990,3 +990,21 @@ No matrix pruning or replay tolerance change.
 (1+δᵢⱼ)/20。每项保留两次结果和精确分数，单位 N/m。合成 stop_bath
 从 2543 到 2439 个非零元，实际改变 108 个位置，精确值均为零。
 未检查两边都存储的位置或解精度，不删矩阵项，不改回放容差。
+
+Use `python -m benchmarks.replay_bulk_swap ../records/stop_bath.json ../bulk.json`
+in the second environment to rerun with local loads, constraints and solvers.
+Compare native output with a local CSR rebuild (control), importing only
+positions stored on one side including their values (support), replacing
+only values stored on both sides (shared), and importing the whole matrix
+(both). Check that the control reproduces native output before attributing
+changes. Counts of changed fields are neither additive nor error magnitudes.
+In a Debian replay, switching only support changed 312 fields including
+compression, even though all 108 disputed positions integrate to zero.
+Switching the whole matrix still left 329 differences from the archive.
+
+第二环境可执行上述 replay_bulk_swap 命令，载荷、约束及求解器保持本地计算。
+先核实重建本地 CSR（control）与原解一致，再比较仅交换单边存储的位置和值
+（support）、仅交换双方均存储的值（shared）及整矩阵（both）。变化数不能
+相加，也不代表误差大小。Debian 复算中，尽管 108 个争议位置积分恰为零，
+仅交换这些位置仍改变了含压紧力在内的 312 个字段。整矩阵交换后仍有
+329 项与归档不同。
