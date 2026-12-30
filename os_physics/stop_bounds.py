@@ -91,7 +91,31 @@ def _basis():
     return shapes
 
 
-def solve(area_m2, penetration_m, stiffness_N_m3, depth=4):
+def _uncertain(area, p, stiffness, depth, errors, gap):
+    # On each midpoint child the sign of every shape is fixed.
+    # Use the parent basis for all cuts so the local envelope is again P2.
+    basis = _basis().transpose(0, 3, 1, 2)
+    children = _children()
+    result = dict(active_area_m2=[], compression_N=[], energy_J=[])
+    for side, sign in enumerate((-1., 1.)):
+        size = force = energy = 0.
+        for child in children:
+            mapped = child @ basis @ child.T
+            signs = np.sign(mapped.sum(axis=(2, 3))[0])
+            values = p+sign*(gap+signs*errors)
+            low, high, missed = matrix_bounds(mapped.transpose(0, 2, 3, 1), values,
+                                               .25*area*stiffness, depth)
+            matrix = (low, high)[side]
+            size += matrix.sum()/stiffness
+            force += (low @ values).sum()+side*missed
+            energy += .5*values @ matrix @ values
+        result["active_area_m2"].append(float(size))
+        result["compression_N"].append(float(force))
+        result["energy_J"].append(float(energy))
+    return result
+
+
+def solve(area_m2, penetration_m, stiffness_N_m3, depth=4, *, node_error_m=None, gap_error_m=0.):
     """Positive penetration closes the stop. Input order 0, 1, 2, 01, 12, 20."""
     p = np.asarray(penetration_m, float)
     if p.shape != (6,) or not np.isfinite(p).all():
@@ -108,6 +132,14 @@ def solve(area_m2, penetration_m, stiffness_N_m3, depth=4):
     load = float((low @ p).sum())
     result = dict(area_m2=area_m2, depth=depth, active_area_m2=area,
                   compression_N=[load, load+float(missed)], energy_J=energy)
+    if (not np.isscalar(gap_error_m) or isinstance(gap_error_m, bool)
+            or not 0 <= gap_error_m < np.inf):
+        raise ValueError("finite nonnegative common gap error required")
+    if node_error_m is not None or gap_error_m:
+        errors = np.zeros(6) if node_error_m is None else np.asarray(node_error_m, float)
+        if errors.shape != (6,) or not np.isfinite(errors).all() or np.any(errors < 0.):
+            raise ValueError("six finite nonnegative nodal error limits required")
+        result["uncertainty"] = _uncertain(area_m2, p, stiffness_N_m3, depth, errors, gap_error_m)
     if np.any(p):
         result["tangent_N_m"] = dict(lower=low.tolist(), upper=high.tolist())
     else:

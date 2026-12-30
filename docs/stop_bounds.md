@@ -59,3 +59,46 @@ are open but an interior disk is active. Radial integration gives
 0.01 − (x−0.3)² − (y−0.3)² µm。六点全开而内部圆盘接触。径向积分
 得 π mm²、5π mN 和 π/6 × 10⁻¹⁰ J。深度 7 合力区间向外取整为
 15.7073–15.7095 mN。
+
+## Shared gap or six nodal errors? / 共同间隙误差与六点误差
+
+```python
+import json
+from pathlib import Path
+from os_physics import solve
+
+case = json.loads(Path('examples/stop_bounds.json').read_text())
+for kw in (dict(gap_error_m=7e-9), dict(node_error_m=[7e-9]*6)):
+    print(solve(dict(case, **kw))["uncertainty"])
+```
+
+The optional `gap_error_m` is one symmetric error limit shared by
+the whole face. Each of the six nonnegative `node_error_m` values
+allows a separate signed error in the input order. Both may coexist.
+These are deterministic limits. The additional `uncertainty` ranges
+cover area, compression and energy. The tangent still refers to the
+nominal trace.
+
+The pointwise half-width is the common limit plus the sum of absolute
+shape values times nodal limits. Vertex shapes change sign on the
+midpoint lines. Split there before applying the requested refinement
+to the lower and upper quadratic fields. Their integrals are conservative
+because different points may require incompatible nodal errors.
+
+At an assumed 7 nm, the common gap case still requires 1.4136–45.3962 mN.
+With six separate limits the envelope is 0–69.5000 mN. Adding 7 nm
+at each vertex and subtracting it at each midpoint yields a fully
+detached witness. These synthetic limits have no calibration basis.
+
+可选 `gap_error_m` 为整面共享的对称误差限。`node_error_m` 按输入
+顺序给出六个非负限值，各点可分别取正负误差。两者可同时存在。此为
+确定性限值。新增 `uncertainty` 包围面积、合力和储能，切线仍针对
+名义穿透场。
+
+逐点半宽等于共同限值加各形函数绝对值乘对应节点限值之和。顶点形
+函数在三条中位线上变号。先沿中位线分割，再按给定深度细分上、下
+二次场。各点可能要求互不相容的节点误差，故积分界可能保守。
+
+假设限值 7 nm，共同间隙误差时合力仍在 1.4136–45.3962 mN 内。
+分别给六点限值则包络为 0–69.5000 mN。各顶点加 7 nm、各边中点
+减 7 nm 可使整面脱开。合成限值没有实测校准依据。
