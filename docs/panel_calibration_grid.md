@@ -679,3 +679,32 @@ input was absent from the earlier panel experiments.
 合成阶跃对 3、3.1 ms 两个平均延迟都排除了所有权重下 d ≤ 9.8 µs 的
 组合。d = 1 ms 时，w = 0.25 在两种平均延迟下均冲突，w = 0.75 仅
 3 ms 有可行解。极点恢复未决仍可排除具体候选。此前板上实验没有这项额外输入。
+
+### Cover a larger spacing range / 扩大半间距范围
+
+```sh
+python -Werror -m benchmarks.panel_step_cover --levels 6 > "$d/cover.jsonl"
+```
+
+Use the same independent synthetic step at 100 µK error. Start from
+d ∈ [0, 1.4 ms] and w ∈ [0,1]. At each depth bisect both dimensions of
+every unresolved rectangle, sharing the same boundary between siblings.
+Stop early on an exclusion or a uniform witness. Read `retained` for
+all remaining rectangles. The two coordinate intervals in `outer` can
+contain excluded combinations. Specify `--file` as above to change the
+input. Subdivision cost can grow fourfold per level.
+
+At 3.1 ms mean delay the last 128 rectangles are excluded at depth 6.
+At 3 ms, 387 unresolved rectangles remain within d ∈ [0.7, 1.4] ms and
+w ∈ [0.390625, 0.921875]. None has a uniform witness. The preceding
+point witness at (1 ms, 0.75) lies within this cover. The spacing limit
+leaves longer separations unexamined.
+
+同一独立合成阶跃，误差 100 µK。从 d ∈ [0, 1.4 ms]、w ∈ [0,1] 出发。
+对未决矩形每层沿两轴各二分，子区间共用边界。若已排除或有覆盖整格
+的见证则提前停止。`retained` 为余下各格，`outer` 的两坐标范围可能
+含已排除的组合。可按上节用 `--file` 更换输入。成本每层可能增至四倍。
+
+平均延迟 3.1 ms 时第六层排除最后 128 格。3 ms 时还剩 387 个未决格，
+位于 d ∈ [0.7, 1.4] ms 和 w ∈ [0.390625, 0.921875] 内。没有整格见证，
+前文 (1 ms, 0.75) 的点见证在此覆盖内。更大半间距未经检查。
