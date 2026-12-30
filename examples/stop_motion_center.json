@@ -1,0 +1,14 @@
+{
+  "kind": "stop_motion",
+  "metadata": {"source": "Synthetic right triangle, unit legs in metres, uncertain endpoint speeds"},
+  "area_m2": 0.5,
+  "stiffness_N_m3": 2000000,
+  "times_s": [0, 1],
+  "penetration_m": [
+    [1e-6, 1e-6, 1e-6, 1e-6, 1e-6, 1e-6],
+    [1e-6, 1e-6, 1e-6, 1e-6, 1e-6, 1e-6]
+  ],
+  "velocity_m_s": [[0,0,0,0,0,0], [0,0,0,0,0,0]],
+  "velocity_error_m_s": [[0,3e-6,0,1.5e-6,1.5e-6,0], [0,3e-6,0,1.5e-6,1.5e-6,0]],
+  "impulse_center": true
+}

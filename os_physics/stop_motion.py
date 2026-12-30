@@ -3,7 +3,7 @@ from math import fsum
 
 import numpy as np
 
-from ._stop_integrals import areas, integrate
+from ._stop_integrals import areas, integrate, vertex_loads
 from .stop_bounds import _basis, _children, _validate
 
 
@@ -54,8 +54,11 @@ def _table(data, shape, name, nonnegative=False):
 
 def solve(area_m2, stiffness_N_m3, times_s, penetration_m, velocity_m_s,
           *, depth=3, panels=16, node_error_m=None, velocity_error_m_s=None, gap_error_m=0.,
-          fourth_derivative_m_s4=None, acceleration_m_s2=None, shared_velocity=False):
+          fourth_derivative_m_s4=None, acceleration_m_s2=None, shared_velocity=False,
+          impulse_center=False):
     """Use six P2 nodes per time in order 0,1,2,01,12,20. Positive rates close the gap."""
+    if type(impulse_center) is not bool:
+        raise ValueError("impulse_center must be boolean")
     if type(panels) is not int or panels < 1:
         raise ValueError("positive integer panels required")
     if type(gap_error_m) not in (int, float) or not 0 <= gap_error_m < np.inf:
@@ -94,15 +97,28 @@ def solve(area_m2, stiffness_N_m3, times_s, penetration_m, velocity_m_s,
         return integrate(band, np.zeros_like(band), depth, scale)[:2]
 
     def report(total, duration):
-        active, advancing, impulse, stored, rate, work = total
+        active, advancing, impulse, stored, rate, work = total[:6]
+        extra = {}
+        if impulse_center:
+            weights = total[6:]
+            center = None
+            if impulse[0] > 0.:
+                center = []
+                for i, (lo, hi) in enumerate(weights):
+                    # The fraction increases with this vertex and decreases
+                    # with the other two. Never divide by an uncertain zero.
+                    rest = weights[[(i+1)%3, (i+2)%3]].sum(axis=0)
+                    center.append([float(lo/(lo+rest[1])) if lo else 0.,
+                                   float(hi/(hi+rest[0])) if hi else 0.])
+            extra = dict(vertex_impulse_N_s=weights.tolist(), impulse_center_barycentric=center)
         return dict(duration_s=float(duration), mean_active_m2=(active/duration).tolist(),
                     mean_advancing_m2=(advancing/duration).tolist(), impulse_N_s=impulse.tolist(),
                     mean_energy_J=(stored/duration).tolist(), integrated_rate_N=rate.tolist(),
-                    integrated_power_J=work.tolist())
+                    integrated_power_J=work.tolist(), **extra)
 
     def accumulate(values):
         data = np.stack(values)
-        return np.array([[fsum(data[:, i, j]) for j in range(2)] for i in range(6)])
+        return np.array([[fsum(data[:, i, j]) for j in range(2)] for i in range(data.shape[1])])
 
     rows, totals = [], []
     for i, h in enumerate(np.diff(t)):
@@ -138,6 +154,8 @@ def solve(area_m2, stiffness_N_m3, times_s, penetration_m, velocity_m_s,
                 integrals[0, 0] = max(integrals[0, 0], scale*mean)
                 integrals[1, 0] = max(integrals[1, 0], .5*scale*mean**2)
                 active[0] = max(active[0], area_m2*mean/x[1].max())
+            if impulse_center:
+                integrals = np.vstack((integrals, vertex_loads(x, depth, scale)))
             contributions.append(np.vstack((active, advancing, integrals)))
         row = accumulate(contributions)*(h/panels)
         totals.append(row)

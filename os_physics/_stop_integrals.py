@@ -124,3 +124,38 @@ def integrate(position, velocity, depth, scale):
         fields = (children @ fields[:, :, None] @ children.transpose(0, 2, 1)).reshape(4, -1, 3, 3)
         scale *= .25
     return total
+
+
+def _first_moments(field):
+    """Mean of each local barycentric coordinate times the quadratic form."""
+    # E[lambda_i lambda_j lambda_k] = (1+[j=k])(1+[i=j]+[i=k])/60.
+    row = field.sum(axis=2)+field.diagonal(axis1=1, axis2=2)
+    return (row.sum(axis=1, keepdims=True)+2*row)/60.
+
+
+def vertex_loads(position, depth, scale):
+    """Resolve pressure times the three original vertex coordinates on a P2 face."""
+    children = _children()
+    scale /= len(children)
+    result = np.zeros((3, 2))
+    for side, field in enumerate(position):
+        vertices = children
+        weight = scale
+        for level in range(depth+1):
+            possible = field.max(axis=(1, 2)) > 0.
+            mixed = possible & (field.min(axis=(1, 2)) < 0.)
+            selected = possible if level == depth else possible & ~mixed
+            if selected.any():
+                # For unresolved cuts use the positive part after integration
+                # below, or clip the Bernstein coefficients before it above.
+                blocks = field[selected]
+                if side:
+                    blocks = np.maximum(0., blocks)
+                values = np.maximum(0., _first_moments(blocks))
+                result[:, side] += weight*np.einsum("ni,nij->j", values, vertices[selected])
+            if level == depth or not mixed.any():
+                break
+            vertices = (children @ vertices[mixed, None]).reshape(-1, 3, 3)
+            field = (children @ field[mixed, None] @ children.transpose(0, 2, 1)).reshape(-1, 3, 3)
+            weight *= .25
+    return result
