@@ -119,6 +119,8 @@ def model(run, *, operators=None, geometry=None, unpin=False, pad_ratio=0.):
         operators.pop("horizontal", None)
     residual = (state["force"][free]-bulk @ initial-trace.T @ stop
                 -b.T @ ((state["springs"]*state["bilateral"])*(b @ initial-state["gaps"])))
+    if operators is not None:
+        operators.update(residual_N=residual, cut_jacobian=jac)
     if pad_ratio:
         horizontal = horizontal_pads(support, pad_ratio)
         support = support+horizontal

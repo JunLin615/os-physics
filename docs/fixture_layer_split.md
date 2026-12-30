@@ -2373,3 +2373,40 @@ exclude rounding, mesh error and changes in the equilibrium position.
 (1.476–1.562)×10⁻⁹ √kg m/s²。24、48 阶反力上界同单位 0.081、
 0.044，下界均为零。舍入附近的微小特征值不作定论。合成检验未计
 舍入、网格误差和平衡位置变化。
+
+### Motion from the computed static position / 从计算静位形出发
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.fixture_mass_tube --local --width-nm .1 --levels 32 --cut-depth 10
+```
+
+Start both motions from rest at the computed position. Add the inverse
+mass norm of its static residual plus the cut force allowance to the
+baseline energy rate. This common forcing cancels directly in the
+difference but still enters through baseline velocity. Add B (V + P)
+to **both** comparison energy rates using their respective motions.
+Here B is the mass-normalized tangent error bound above and V bounds
+the minimum mass norm of any extension of the reconstructed normal
+trace. At each Bernstein control z that norm is ‖L⁻¹ z‖₂ for
+L Lᵀ = T M⁻¹ Tᵀ. The extension suffices because the tangent error
+acts only on that trace.
+
+At depth 10 the inverse mass residual 2.965×10⁻¹¹ √kg m/s² is below
+the cut force error lower bound. Including both and tangent error gives
+width ≤ 0.09149 nm and radii 14.977, 1.534 and 67.404 in 10⁻⁶ nrad
+(area, pitch, point). Point remains unresolved. This accounts for an
+initial imbalance during motion. Starting at the true static equilibrium
+may change the result. Other assembly, mesh and rounding errors remain
+outside this synthetic estimate.
+
+两条轨迹从计算位形静止出发。给基准能量变化率加初始静力残差的逆质量
+范数及裁切反力额度。共同驱动在差方程中直接抵消，仍通过基准速度传递。
+两条比较方程的能量变化率分别加 B (V + P)，B 为上文质量归一化切线误差
+界，V 为重建法向迹的最小质量范数延拓的上界。对各伯恩斯坦控制量 z，
+该范数为 ‖L⁻¹ z‖₂，其中 L Lᵀ = T M⁻¹ Tᵀ。切线误差仅作用于该迹。
+
+深度 10，残差逆质量范数 2.965×10⁻¹¹ √kg m/s²，低于裁切反力误差
+下界。两者及切线误差均计入，宽度 ≤ 0.09149 nm。面、俯仰和点读数
+半径分别为 14.977、1.534、67.404，单位 10⁻⁶ nrad，点差仍未决。
+此处计算从不完全平衡初态出发的运动。改用精确静平衡初态可能改变
+结果。其他组装、网格及舍入误差仍未计入。

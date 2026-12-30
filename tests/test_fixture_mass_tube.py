@@ -66,3 +66,32 @@ class MovingContact(unittest.TestCase):
         np.testing.assert_allclose(grouped, scalar)
         with self.assertRaises(ValueError):
             check(local=True, depth=1)
+
+    def test_cut_assembly_comparison(self):
+        # Exact comparison P''=4(P+.2)+.3 from rest, no switchable band.
+        h = .5
+        step = (0., h, 0., 0., 0., .2)
+        p, e = advance(0., 0., step, 1., 0., drive=.3, tangent=4.)
+        self.assertAlmostEqual(p, 1.1*(np.cosh(1.)-1.)/4)
+        self.assertAlmostEqual(e, 1.1*np.sinh(1.)/2)
+        # A common constant residual only forces the baseline directly.
+        pair = ([step], [(0., h, 0., 0., 0., 0.)])
+        out = propagate(pair, 1., [(1., 0.)], 0., (0., h), force=.3, tangent=4.)
+        self.assertEqual(out["change_speed_error_sqrtkg_m_s"], 0.)
+        self.assertAlmostEqual(out["baseline_speed_error_sqrtkg_m_s"], e)
+        with self.assertRaises(ValueError):
+            check(cut_depth=-1)
+
+    def test_minimum_mass_extension(self):
+        from benchmarks.fixture_mass_tube import coefficients
+
+        nodes = np.polynomial.legendre.leggauss(9)[0]
+        m = np.diag([1., 2., 3.])
+        trace = np.array([[1., 0., 2.], [0., 1., 1.]])
+        gram = trace @ np.linalg.solve(m, trace.T)
+        root = np.linalg.cholesky(gram)
+        field = np.array([1.+nodes, 1.-nodes**2])
+        peak = np.linalg.norm(np.linalg.solve(root, coefficients(nodes, field)), axis=0).max()
+        extension = np.linalg.solve(m, trace.T) @ np.linalg.solve(gram, field)
+        np.testing.assert_allclose(trace @ extension, field)
+        self.assertLess(np.sqrt((extension*(m @ extension)).sum(axis=0)).max(), peak)
