@@ -529,7 +529,7 @@ cell widths of a grid plane snap to it. Each resolved width must exceed
 1e−10 cells. The reported `cells` use the x-fastest indexing of the
 grid. Their weights are fractions of the requested box volume.
 `temperature_K` averages piecewise constant cell values and `history_K`
-includes the initial sample when transient. No sensor lag is implied.
+includes the initial sample when transient. By default no sensor lag is implied.
 
 For steady uniform conductivity with just one fixed-temperature face,
 insulated elsewhere, optional `modes_xyz` gives an independent series
@@ -547,7 +547,7 @@ the independent box average rises 4.129 ± 0.003 mK.
 相同的 frame，以米给出完全覆盖的 low_m、high_m 三维坐标。距格面
 不超过 1e−12 格的端点对齐格面，各轴宽度须大于 1e−10 格。cells 按
 x 最快排列，权重为各格占探头的体积分数。temperature_K 是分格常值
-的体平均，瞬态 history_K 包含初始值，不含探头滞后。
+的体平均，瞬态 history_K 包含初始值，默认不含探头滞后。
 
 稳态、均匀导热率、仅一面定温且其余绝热时，可指定 modes_xyz 三轴
 正整数模态数，独立核对体均温。仅用 grid.generation_W_m3 给出分格
@@ -592,3 +592,35 @@ history_rise_K 和 history_radius_K 含零时刻。逐段按恒功率精确推�
 示例体热容 1 MJ/(m³ K)，合成 1 ns 脉冲结束时，10 nm 热网格八步后向
 欧拉得 3.463 mK，同网格指数推进得 3.581 mK，独立级数为
 3.476 ± 0.003 mK。后向欧拉较接近的结果包含时空误差相消。
+
+### Filter startup on the same pulse / 同一脉冲的滤波初态
+
+```sh
+python -m benchmarks.cube_pulse --lag-s 5e-10 --scale 2 --exact-grid | os-physics - --fields grid_probes/sensor
+python -m benchmarks.cube_pulse --lag-s 5e-10 --scale 2 --exact-grid --steps 4 | os-physics - --fields grid_probes/sensor
+```
+
+A positive `lag_s` on a transient grid probe requests a first-order
+thermometer, initialized at the probe's first temperature. It adds no heat
+load. `indicated_K` integrates the piecewise linear interpolant between
+stored box averages. Even the exponential grid propagator gives only
+the saved endpoints to this interpolation.
+
+With modes enabled, `series.indicated_rise_K` integrates the filter
+against each continuous retained mode. Put x=thermal decay rate times
+step duration, y=duration/lag. The incoming mode weight is
+y exp(−min(x,y)) (1−exp(−|x−y|))/|x−y|, using the continuous limit
+at equal rates. The old indication weight is exp(−y), the new steady
+target takes the remainder. Convolve the omitted response bounds with
+the same positive kernel to obtain `indicated_radius_K`. Only series
+truncation is covered. At 1 ns the 10 nm grid interpolant gives
+2.033 mK for one interval and 2.462 mK for four. The synthetic series
+indication stays at 2.41467 ± 0.00223 mK.
+
+瞬态测区指定正的 lag_s 可计算无热负载一阶探头，初值为测区初温。
+indicated_K 按保存时刻间线性插值积分，即使网格用指数推进也不额外
+获取内部时刻。级数 indicated_rise_K 则直接按各保留模态的连续响应
+卷积，衰减率相等取连续极限。相同正核卷积遗漏响应上界得到
+indicated_radius_K，仅限级数截断。在 1 ns，10 nm 热网格每段一步与
+四步的示值分别约 2.033、2.462 mK，合成级数示值保持在
+2.41467 ± 0.00223 mK。
