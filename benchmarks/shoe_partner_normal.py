@@ -26,11 +26,14 @@ def response(lag, rates):
     """Modal unit-step responses in K m²/W, shoe then plate."""
     t = np.asarray(lag)[..., None]
     lam = np.asarray(rates)
+    if lam.ndim != 1 or lam.size == 0 or lam.size%2:
+        raise ValueError("equal shoe and plate mode counts required")
+    n = lam.size//2
     # Evaluate zero-rate limits without dividing by zero.
     safe = np.where(lam > 0., lam, 1.)
-    shoe = np.where(lam[:4] > 0., erf(np.sqrt(t*safe[:4]))/np.sqrt(safe[:4]),
+    shoe = np.where(lam[:n] > 0., erf(np.sqrt(t*safe[:n]))/np.sqrt(safe[:n]),
                     2*np.sqrt(t/np.pi))/np.sqrt(10.*1e6)
-    plate = np.where(lam[4:] > 0., -np.expm1(-t*safe[4:])/safe[4:], t)/1e3
+    plate = np.where(lam[n:] > 0., -np.expm1(-t*safe[n:])/safe[n:], t)/1e3
     return np.concatenate([shoe, plate], axis=-1)
 
 
