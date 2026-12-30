@@ -763,3 +763,33 @@ intercept. Do not extrapolate or assign that ray to a nearby face.
 70° 时两条光线对应材料点 x 坐标变化 −0.820、−0.855 µm。原角点
 两光线在三种角度均有越界，保留未决。仍指定入射功率和局部偏振，
 未计有限光斑裁剪及偏振输运。
+
+### Fixed linear polarization / 固定线偏振
+
+```sh
+export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=../os-photonics OPENBLAS_NUM_THREADS=1
+python -m benchmarks.feedback_linear --angles 0 45 70
+python -m benchmarks.feedback_linear --azimuth -45 --angles 70
+```
+
+For both interior rays use a laboratory electric field cos φ times
+(0,1,0) plus sin φ times (cos θ,0,−sin θ), where θ is the nominal
+incidence. Project onto the local s direction perpendicular to the
+deformed normal and ray. Send the two powers separately at the same
+material coordinates, rebalancing the thermal field and the intercepts.
+This superposition applies to absorbed power in isotropic films.
+It cannot supply a coherent reflected field. At exact normal incidence
+s and p have identical power coefficients.
+
+Compare against retaining the original local power fractions while
+updating intercepts and angles in both models. For φ=45° the x-axis
+vertex changes by +0.112, −83.210 and −604.274 µK at 0°, 45° and 70°.
+At 70° the two local s fractions are 0.499905 and 0.499873.
+At φ=−45° the 70° shift reverses to +604.291 µK.
+
+两个内部交点均取实验室线偏振，在变形面局部 s、p 方向投影后，
+同一材料点分别传入两路功率，联立重求温场和光斑位置。仅适用各向
+同性膜层的吸收功率，不输出相干反射场。对照也更新交点和角度，
+但保持初始局部功率份额。实验室方位 +45° 时，0°、45°、70° 入射
+的 x 轴顶点温差为 +0.112、−83.210、−604.274 µK。方位改为 −45°
+后，70° 温差反向为 +604.291 µK。均为合成数值对照。

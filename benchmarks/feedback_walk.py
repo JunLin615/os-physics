@@ -55,7 +55,7 @@ def intersect(displacement, target, angle, *, follow=False):
     theta = np.degrees(np.arctan2(np.linalg.norm(np.cross(normal, ray)), normal @ ray))
     return dict(point_m=(b @ verts).tolist(), deformed_m=pos.tolist(), angle_deg=float(theta),
                 barycentric=b.tolist(), projected_error_m=float(np.linalg.norm(mismatch)),
-                gradient_norm=contraction)
+                gradient_norm=contraction, inward=(normal/np.linalg.norm(normal)).tolist())
 
 
 def compare(angle, optical, *, edge=False, follow=False, steps=8):
