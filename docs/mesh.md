@@ -2490,3 +2490,32 @@ The last case is unresolved.
 以对偶范数乘积包围谱权绝对值之和，再乘 4/e² 和 r/(1−r) 即得时钟
 扰动界，滞后凸组合亦适用。条件余量 +7.761、+1.313、−5.134 nK，
 末项未决。仍依赖理想热模型和前述误差假设。
+
+### Variable rate / 变速时钟
+
+For the shared clock with log-time calibration, fix `--clock-rate 1e-9`
+and add `--clock-drift 1e-8` or `--clock-drift 2e-8`. From each cold
+start let the absolute fractional rate error vary within r+d t, with
+d in inverse seconds. Require this envelope below one. Between nominal
+times a and b the age error is at most |a−b|(r+d(a+b)/2). Use actual
+onset and sample times in this expression, including cooling.
+
+A rate perturbation at u before a follow-up sample changes only the
+ages of events already triggered by u. In every such prefix the sum
+of positive step coefficients and the absolute sum of negative ones
+are each at most the maximum gain. Interpolate from nominal to perturbed
+clock and integrate the resulting slope bound over u. Thus the pulse
+clock cost uses the integrated envelope from start to sample once.
+Keep lag and independent residuals. For d=0, 10 and 20 ppb/s the
+conditional margins are +7.761, +0.775 and −6.211 nK. The envelope
+does not constrain drift between experiments or describe measured clocks.
+
+在共用时钟及标定相对时间估计上固定 `--clock-rate 1e-9`，增加
+`--clock-drift 1e-8` 或 `--clock-drift 2e-8`。每次冷启动起，允许
+相对速率误差的绝对值在 r+d t 内变化，d 单位为每秒，包络须小于一。
+标称时刻 a、b 之间的时长误差至多 |a−b|(r+d(a+b)/2)，冷却时也按
+实际触发及采样时刻计算。补测采样前 u 时刻的速率变化只影响已触发
+的阶跃。任意此前事件序列中同号系数绝对值之和不超过最大增益，沿
+标称至扰动时钟插值再对 u 积分，故补测只计一次起点至采样的包络积分。
+保留滞后及独立余差。d 为 0、10、20 ppb/s 时条件余量为 +7.761、
++0.775、−6.211 nK。未约束实验间的漂移，无实测时钟依据。

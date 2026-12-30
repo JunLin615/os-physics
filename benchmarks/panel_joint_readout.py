@@ -128,7 +128,15 @@ def neighborhood(deficit, relative, cap, lag_s, off_s, jump_s, sample_s, step_K)
                 remaining_K=_range([remaining]), conditionally_separated=remaining > 0)
 
 
-def causal_costs(times, timing, relative, cap, radii, shortest, clock_rate=0.):
+def clock_displacement(a, b, rate, drift):
+    """Integral of the rate error envelope rate + drift*t over either orientation."""
+    a, b, rate, drift = map(F, (a, b, rate, drift))
+    if min(rate, drift) < 0 or (drift and min(a, b) < 0) or rate+drift*max(a, b) >= 1:
+        raise ValueError("clock must remain increasing throughout the experiment")
+    return abs(a-b)*(rate+drift*(a+b)/2)
+
+
+def causal_costs(times, timing, relative, cap, radii, shortest, clock_rate=0., clock_drift=0.):
     """Costs in K, using only the visible part of each delayed step."""
     lag, off, jump, sample, error = map(F, radii)
     gain, delta = 1+F(relative), min(F(cap), 2*F(relative))
@@ -155,7 +163,7 @@ def causal_costs(times, timing, relative, cap, radii, shortest, clock_rate=0.):
         # until a residual shift carries it past the event.
         def latest_age(onset):
             age = F(t)-F(onset)
-            return age+abs(age)*rate+sample
+            return age+clock_displacement(t, onset, rate, clock_drift)+sample
 
         latest = latest_age(0)
         visible, moment = moments(latest)
@@ -163,9 +171,9 @@ def causal_costs(times, timing, relative, cap, radii, shortest, clock_rate=0.):
         ended = latest_age(timing["cutoff_s"])+off
         motion = gain*(lag*moment+sample*visible+off*moments(ended)[0])
         motion += delta*jump*moments(switched)[0]
-        # For each sign, the scaled step coefficients sum in magnitude
-        # to at most gain and each active nominal age is at most t.
-        motion += gain*max(0, F(t))*rate*visible
+        # A clock increment at u affects the prefix of events at or
+        # before u. In any prefix each sign has total weight <= gain.
+        motion += gain*clock_displacement(0, max(0, F(t)), rate, clock_drift)*visible
         step_weight = min(2*gain, gain+delta*(switched > 0)+gain*(ended > 0))
         out.append(F(2000, 41)*motion+error*step_weight)
     return out
@@ -195,7 +203,7 @@ def static_products(contrast):
     return {key: ceiling(compliance*v) for key, v in loads.items()}
 
 
-def calibration_clock_errors(fits, rate, *, log_time=False):
+def calibration_clock_errors(fits, rate, *, log_time=False, drift=0.):
     """Column radii for one rate error acting on both calibration pulses."""
     if not 0 <= rate < 1:
         raise ValueError("relative clock radius must lie in [0,1)")
@@ -208,16 +216,18 @@ def calibration_clock_errors(fits, rate, *, log_time=False):
         slopes = calibration_slopes(fit["depth_contrast"])
         products = static_products(fit["depth_contrast"]) if log_time else None
 
-        def term(channel, t):
-            linear = F(rate)*t*slopes[channel]
+        def term(channel, t, end):
+            shift = clock_displacement(end-t, end, rate, drift)
+            relative = shift/t
+            linear = shift*slopes[channel]
             if products is None:
                 return linear
             # The scaled gamma(2) density peaks at 4/e². Use
             # |log(1 +/- r)| <= r/(1-r) and e > 2.718.
-            bound = products[channel]*4/F(2718, 1000)**2*F(rate)/(1-F(rate))
+            bound = products[channel]*4/F(2718, 1000)**2*relative/(1-relative)
             return min(linear, bound)
 
-        errors.append({k: [sum(term(c, t) for t in times) for c in ("solid", "bead", "rejected")]
+        errors.append({k: [sum(term(c, t, times[0]) for t in times) for c in ("solid", "bead", "rejected")]
                        for k, times in durations.items()})
     return errors
 
@@ -226,7 +236,7 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
           channels=tuple(CHANNELS), jumps=None, step_K=0.,
           lag_position=(1., -1.), off_position=(1., -1.), neighborhood_radii=None,
           calibration_step_K=0., spread_s=0., spread_uncertainty=None, fraction_allowance=None,
-          causal=False, clock_rate=0., shared_clock=False, log_time=False):
+          causal=False, clock_rate=0., shared_clock=False, log_time=False, clock_drift=0.):
     x, y = records
     if any("pulse" not in d for d in records):
         return dict(unresolved="missing follow-up")
@@ -272,6 +282,8 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
     if fraction_allowance is not None and (offset is None or not 0 <= fraction_allowance < float("inf")):
         raise ValueError("a fixed fraction radius needs a given offset and nonnegative finite radius")
 
+    if not 0 <= clock_drift < float("inf") or (clock_drift and not causal):
+        raise ValueError("nonnegative finite clock drift requires causal costs")
     if log_time and not shared_clock:
         raise ValueError("log-time bound requires shared calibration clock")
     if shared_clock and set(cal["observations_K"]) != {"switch", "final", "short", "cooling"}:
@@ -392,7 +404,8 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                                    pulse_spread_K=_range([pulse_cost]))
                 errors = None
                 if shared_clock:
-                    errors = calibration_clock_errors(x["fits"], clock_rate, log_time=log_time)
+                    errors = calibration_clock_errors(x["fits"], clock_rate, log_time=log_time,
+                                                      drift=clock_drift)
                     if log_time:
                         details["log_time"] = True
                     details["calibration_clock_K"] = [
@@ -403,14 +416,16 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                     relaxed = calibration_rows(enlarged, errors)+rows[calibration_count:fixed_count]
                     fixed = fixed_rows(relaxed)
                     phase = optimize(fixed+widths, 128)
+                if clock_drift:
+                    details.update(clock_rate=clock_rate, clock_drift_per_s=clock_drift)
                 if phase is None:
                     result["neighborhood"] = dict(calibration_step_K=calibration_step_K,
                                                   unresolved="no verified expanded basis", **details)
                 else:
                     gap = phase[-1]-radius
-                    clock_cost = (F(2000, 41)*(1+rel)*F(clock_rate)
-                                  * max([0, *map(F, p["times_s"])]))
-                    if clock_rate:
+                    last = max([0, *map(F, p["times_s"])])
+                    clock_cost = F(2000, 41)*(1+rel)*clock_displacement(0, last, clock_rate, clock_drift)
+                    if clock_rate or clock_drift:
                         details.update(clock_rate=clock_rate, clock_cost_K=_range([clock_cost]))
                     bound = neighborhood(gap-pulse_cost-clock_cost, rel, p["cap"], *neighborhood_radii)
                     result["neighborhood"] = dict(bound, calibration_step_K=calibration_step_K,
@@ -422,7 +437,7 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                         if spread_uncertainty is not None:
                             shortest -= F(spread_uncertainty[0])
                         costs.append(causal_costs(p["times_s"], timing, rel, p["cap"],
-                                                  neighborhood_radii, shortest, clock_rate))
+                                                  neighborhood_radii, shortest, clock_rate, clock_drift))
                     # Match prediction order: two grids per hypothesis.
                     sums = [a+b for left, right in permutations([c for c in costs for _ in records], 2)
                             for a, b in zip(left, right, strict=True)]
@@ -462,6 +477,8 @@ if __name__ == "__main__":
                    help="also bound calibration changes by static energy and relative time")
     p.add_argument("--shared-clock", action="store_true",
                    help="also propagate the follow-up clock radius through calibration")
+    p.add_argument("--clock-drift", type=float, default=0.,
+                   help="growth of the fractional rate error envelope per second from each start")
     p.add_argument("--clock-rate", type=float, default=0.,
                    help="relative radius for one follow-up clock scaling all nominal ages")
     p.add_argument("--causal", action="store_true", help="also solve with sample-specific costs")
@@ -506,5 +523,6 @@ if __name__ == "__main__":
                                    calibration_step_K=args.calibration_step_K, spread_s=args.spread_s,
                                    spread_uncertainty=args.spread_uncertainty, fraction_allowance=args.fraction,
                                    causal=args.causal, clock_rate=args.clock_rate,
-                                   shared_clock=args.shared_clock, log_time=args.log_time),
+                                   shared_clock=args.shared_clock, log_time=args.log_time,
+                                   clock_drift=args.clock_drift),
                              allow_nan=False))
