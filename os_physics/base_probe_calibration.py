@@ -106,6 +106,22 @@ def common_response(table, basis, readings_m):
                 support=dual.tolist())
 
 
+def _mode_pair(point):
+    tail = point["truncation"]
+    high = np.asarray(tail["bound_m"])
+    low = -high
+    for key in ("", "lag_", "decay_", "envelope_"):
+        if key+"correction_m" in tail:
+            offset = np.asarray(tail[key+"correction_m"])
+            radius = np.asarray(tail[key+"remainder_m"])
+            low = np.maximum(low, offset-radius)
+            high = np.minimum(high, offset+radius)
+    if np.any(low > high):
+        return None
+    values = np.array(point["predicted_m"])
+    return values+low, values+high
+
+
 def mode_intervals(table, basis, readings_m=None):
     """Enclose complete-basis extrema and a shared calibration from knot tail bounds."""
     masses = [Fraction(point["fraction"]) for point in basis]
@@ -113,26 +129,23 @@ def mode_intervals(table, basis, readings_m=None):
         masses, np.asarray(table[field], float).ravel(), strict=True)] for field in ("lower", "upper")]
     centers = []
     for point in basis:
-        tail = point["truncation"]
-        high = np.asarray(tail["bound_m"])
-        low = -high
-        for key in ("", "lag_", "decay_", "envelope_"):
-            if key+"correction_m" in tail:
-                offset = np.asarray(tail[key+"correction_m"])
-                radius = np.asarray(tail[key+"remainder_m"])
-                low = np.maximum(low, offset-radius)
-                high = np.minimum(high, offset+radius)
-        if np.any(low > high):
+        pair = _mode_pair(point)
+        if pair is None:
             return dict(status="inconsistent tail bounds")
-        values = np.array(point["predicted_m"])
-        point["all_modes_m"] = np.stack([values+low, values+high], axis=-1).tolist()
-        centers.append(dict(point, predicted_m=values+.5*low+.5*high))
+        low, high = pair
+        point["all_modes_m"] = np.stack(pair, axis=-1).tolist()
+        centers.append(dict(point, predicted_m=.5*low+.5*high))
     intervals = np.array([point["all_modes_m"] for point in basis]).transpose(1, 0, 2)
     ranges = [[extrema(lo, lower, upper)[0], extrema(hi, lower, upper)[1]]
               for lo, hi in intervals.transpose(0, 2, 1)]
     result = dict(status="bounded", range_m=ranges)
     if readings_m is None:
         return result
+    result["fit"] = _interval_fit(table, centers, readings_m, intervals, masses, lower, upper)
+    return result
+
+
+def _interval_fit(table, centers, readings_m, intervals, masses, lower, upper):
     # Fit interval centers for a trial table and a signed support only.
     # Recheck both against the full knot intervals, including endpoint signs.
     seed = common_response(table, centers, readings_m)
@@ -152,11 +165,10 @@ def mode_intervals(table, basis, readings_m=None):
     minimum = max(0, _extrema(support, lower, upper)[0])
     if minimum > maximum:
         raise ArithmeticError("inconsistent response interval bracket")
-    result["fit"] = dict(values=seed["values"], support=seed["support"],
-                         center_lp_success=seed["lp_success"],
-                         predicted_intervals_m=np.asarray(predictions, float).tolist(),
-                         minimum_peak_m=[float(minimum), float(maximum)])
-    return result
+    return dict(values=seed["values"], support=seed["support"],
+                center_lp_success=seed["lp_success"],
+                predicted_intervals_m=np.asarray(predictions, float).tolist(),
+                minimum_peak_m=[float(minimum), float(maximum)])
 
 
 def delayed_response(table, basis, readings_m, delays, curvature):
@@ -169,8 +181,35 @@ def delayed_response(table, basis, readings_m, delays, curvature):
     fits = [common_response(table, [dict(p, predicted_m=values)
                                     for p, values in zip(basis, row, strict=True)], readings_m)
             for row in samples]
-    index = int(np.argmin([fit["minimum_peak_m"][1] for fit in fits]))
-    limit = fits[index]["minimum_peak_m"][1]
+    return _delay_cells(delays, curvature, fits, samples, samples, observed, lower, upper)
+
+
+def delayed_modes(table, basis, readings_m, delays, curvature):
+    """Fit a witness at each delay using interval-valued mode sums."""
+    pairs = [_mode_pair(p) for p in basis]
+    if any(pair is None for pair in pairs):
+        return dict(status="inconsistent tail bounds")
+    low, high = np.asarray(pairs).transpose(1, 2, 0, 3)
+    masses = [Fraction(p["fraction"]) for p in basis]
+    lower, upper = [[m*Fraction(x) for m, x in zip(
+        masses, np.asarray(table[field], float).ravel(), strict=True)] for field in ("lower", "upper")]
+    fits = []
+    for lo, hi in zip(low, high, strict=True):
+        # The LP proposes a witness and a support. Recheck against
+        # both interval endpoints before trusting either.
+        centers = [dict(fraction=p["fraction"], predicted_m=row)
+                   for p, row in zip(basis, .5*lo+.5*hi, strict=True)]
+        intervals = np.stack((lo.T, hi.T), axis=-1)
+        fits.append(_interval_fit(table, centers, readings_m, intervals, masses, lower, upper))
+    return dict(status="bounded", **_delay_cells(
+        delays, curvature, fits, low, high, np.asarray(readings_m), lower, upper))
+
+
+def _delay_cells(delays, curvature, fits, low, high, observed, lower, upper):
+    limits = [fit["minimum_peak_m"][1]
+              for fit in fits]
+    index = int(np.argmin(limits))
+    limit = limits[index]
     margins = np.diff(delays)[:, None, None]**2*curvature/8
     if not np.isfinite(margins).all():
         raise ArithmeticError("nonfinite delay chord allowance")
@@ -182,7 +221,8 @@ def delayed_response(table, basis, readings_m, delays, curvature):
         for fit in fits[i:i+2]:
             d = np.asarray(fit["support"])
             d = d/(np.linalg.norm(d, 1) or 1.)
-            projected = (samples[i:i+2]-observed) @ d-margin @ abs(d)
+            endpoints = np.where(d < 0, high[i:i+2], low[i:i+2])
+            projected = (endpoints-observed) @ d-margin @ abs(d)
             floor = max(floor, min(extrema(row, lower, upper)[0] for row in projected))
         floors.append(floor)
     if min(floors) > limit:
