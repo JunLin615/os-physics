@@ -54,11 +54,14 @@ def _edge(p, q, low, high, eps, window, depth):
     return total
 
 
-def sweep(left, right, tolerance, depth, lag_range, *, divisions=1, shift=0):
+def sweep(left, right, tolerance, depth, lag_range, *, divisions=1, shift=0, knots=()):
     """Bracket max over one delay for all points, in leg durations."""
     low, high = map(Q, lag_range)
     if low > high or type(divisions) is not int or divisions < 1:
         raise ValueError("ordered lag interval and positive subdivision count required")
+    interior = list(map(Q, knots))
+    if any(not low < x < high for x in interior):
+        raise ValueError("lag knots must be strictly inside the delay interval")
     eps, shift = Q(tolerance), Q(shift)
     window = shift-eps, shift+eps
     # At zero delay the four legs already share [0,1]. Trial times
@@ -87,6 +90,8 @@ def sweep(left, right, tolerance, depth, lag_range, *, divisions=1, shift=0):
         return _round(total)
 
     cuts = [low+(high-low)*i/divisions for i in range(divisions+1)]
+    if interior:
+        cuts = sorted(set(cuts+interior))
     cells = [dict(lag_legs=[str(l), str(r)], upper_J=ceiling(l, r))
              for l, r in zip(cuts, cuts[1:])]
     samples = []
@@ -113,6 +118,8 @@ if __name__ == "__main__":
     parser.add_argument("--offset-fm", type=Q, default=0)
     parser.add_argument("--lags", nargs=2, type=Q, required=True)
     parser.add_argument("--divisions", type=int, default=1)
+    parser.add_argument("--knots", nargs="+", type=Q, default=[],
+                        help="additional interior lag boundaries in leg durations")
     parser.add_argument("--rounded-caps", action="store_true")
     parser.add_argument("--rebuild-positions", action="store_true")
     args = parser.parse_args()
@@ -126,7 +133,7 @@ if __name__ == "__main__":
     result_balance = [balance(report["history"][-1], {i for s, i in marked if s == side})
                       for side, report in enumerate(inputs[:2])]
     result = sweep(*runs, Q(args.tolerance_fm, 10**15), args.depth, args.lags,
-                   divisions=args.divisions, shift=args.offset_fm/10**15)
+                   divisions=args.divisions, shift=args.offset_fm/10**15, knots=args.knots)
     result.update(histories=histories, flags={k: sorted(v) for k, v in flags.items()},
                   rounded_caps=args.rounded_caps, balance=result_balance)
     if args.rebuild_positions:

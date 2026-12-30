@@ -45,3 +45,20 @@ class LagInterval(unittest.TestCase):
                 sweep([], [], 0, 0, delays, divisions=count)
         with self.assertRaises(ValueError):
             sweep([dict(path(0), bary=[[0, 0, 0], [0, 1, 0]])], [], 0, 0, [-1, 1])
+
+    def test_nonuniform_near_zero(self):
+        # Overlap requires lag exactly 2*c. A sign split alone misses
+        # the only positive match, even though the ceiling retains it.
+        lag = Q(1, 2**36)
+        left, right = [path(0)], [path(0, lag/2)]
+        coarse = sweep(left, right, 0, 0, [-1, 1], divisions=2)
+        self.assertEqual(coarse["maximum_J"][0], 0)
+        self.assertGreaterEqual(coarse["maximum_J"][1], 1-lag)
+        fine = sweep(left, right, 0, 0, [-1, 1], divisions=2,
+                     knots=[lag, -lag, 0, 2*lag, lag])
+        self.assertEqual(fine["witness_legs"], str(lag))
+        self.assertEqual(fine["maximum_J"][0], 1-lag)
+        self.assertEqual(len(fine["cells"]), 5)
+        for knot in (-2, -1, 1, 2):
+            with self.assertRaisesRegex(ValueError, "knots"):
+                sweep(left, right, 0, 0, [-1, 1], knots=[knot])

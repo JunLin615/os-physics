@@ -6307,3 +6307,29 @@ edge this loses 0.01 × 2⁻⁵³ m. The two static paths with equal
 的输入误差，不改变原位置判据。合成边长 1 m，起点 1 m，点坐标
 1 + 2⁻⁵³ m 舍入到 1 m，映至 10 mm 材料边时少了 0.01 × 2⁻⁵³ m。
 两条各 1 J 的静止路径在零容差匹配 0 J，容差等于上述偏差时匹配 1 J。
+
+### Narrow delay bands / 零附近窄时延带
+
+Pass extra interior delays in leg durations to the preceding
+`shoe_lag_interval` command with a nonzero range. For example,
+replace `--lags 0 0` with the following options.
+
+```sh
+--lags -0.0009765625 1/1024 --divisions 2 --rebuild-positions \
+--knots -0.0000002384185791015625 -0.0000000000582076609134674072265625 1/17179869184 1/4194304
+```
+
+Merge these exact cuts with the uniform grid before evaluating each
+closed cell and sampling its ends and midpoint. Every point must
+use the same lag. For two parallel half-width paths with zero tolerance
+and relative offset 2⁻³⁷ of a width, only a lag of 2⁻³⁶ legs permits
+positive overlap. On [−1,1] a sign split alone samples zero matched
+work, but its upper bound still includes the exact 1−2⁻³⁶ J for a
+constant 1 J per leg. Cutting at the required lag finds this witness.
+Nonuniform spacing alone gives no guarantee of locating the maximum.
+
+非零时延区间可按上式加入用段长表示的内部分点，精确合并均分点后逐格
+取界，另取两端和中点作证。各点共用一个时延。零容差、平行半宽轨迹、
+相对偏移 2⁻³⁷ 倍面宽时，仅时延 2⁻³⁶ 段有正重叠。恒功率每段 1 J，
+[−1,1] 按符号分两格的样点均为零，上界仍覆盖精确值 1−2⁻³⁶ J。
+加入该分点能取到这一读数。非均匀采样本身不保证找到最大值。
