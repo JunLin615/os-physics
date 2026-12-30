@@ -942,3 +942,23 @@ Floating point signs are diagnostic only. There is no thermal feedback.
 已覆盖冲量。一步时两端时刻都脱开，中间仍有接触。上述步数对应已覆盖
 冲量约 5.734、1.513、0.292、0.00142、0 N s。浮点符号仅作诊断，
 无热反馈，未证明连续体脱开。
+
+For a pending sign interval, scale spring force by inverse square root
+stiffness. Its map from free excess times square root stiffness is
+nonexpansive. Indeed the scaled contact problem minimizes a quadratic on
+the positive orthant with Hessian I + √K H √K for compliance H and
+diagonal spring stiffness K. Add the variational inequalities at two
+solutions and use H positive semidefinite. Bound departure from the
+midpoint by the largest scaled control distance and multiply by
+‖√K 1‖ to bound total force change. On cycling, use zero as reference
+and discard negative free inputs in the norm bound from the inequality
+against zero. The resulting impulse_range_N_s includes pending segments.
+It assumes exact arithmetic on the discrete model. Numerical evaluations
+do not enclose roundoff, mesh or time integration error.
+
+未决段按弹簧刚度平方根缩放自由过盈，反向缩放弹簧力。柔度矩阵半正定时，
+两解变分不等式相加可得缩放映射不扩张。用三控制点相对段中值的最大距离
+限制总力变化。若活动集循环则相对零解估计，仅取自由过盈正部。一步 440 nm
+算例中，--tol 从 0.001 降至 1e−6 秒，含未决段的冲量范围宽度由约
+1.32e−4 缩至 1.25e−10 N s。按离散模型精确算术推导，浮点计算未包入
+舍入、网格或时间推进误差。

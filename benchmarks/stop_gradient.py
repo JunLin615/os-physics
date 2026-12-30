@@ -10,6 +10,20 @@ from benchmarks.stop_footprint import traction
 from os_physics import solve, solid, _stops
 
 
+def impulse_range(data, stiffness, dt, center_force=None):
+    """Positive spring law with symmetric PSD compliance, ignoring roundoff."""
+    norm = np.sqrt(stiffness.sum())
+    if center_force is None:
+        upper = norm*np.linalg.norm(np.sqrt(stiffness)*np.maximum(data.max(axis=1), 0))
+        return [0., float(dt*upper)]
+    # Strong monotonicity in scaled force coordinates gives a unit Lipschitz
+    # constant. The quadratic curve stays in the hull of its controls.
+    center = data @ [.25, .5, .25]
+    delta = np.sqrt(stiffness[:, None])*(data-center[:, None])
+    radius = norm*np.linalg.norm(delta, axis=0).max()
+    return [float(dt*max(0., center_force-radius)), float(dt*(center_force+radius))]
+
+
 def partition(control, influence, stiffness, duration_s, tolerance_s):
     """Subdivide detached quadratic Bezier controls in metres, checking each spring."""
     if not 0 < tolerance_s <= duration_s < np.inf:
@@ -31,7 +45,8 @@ def partition(control, influence, stiffness, duration_s, tolerance_s):
                 break
             mask = updated
         else:
-            pending.append(dict(offset_s=[lo, hi], reason="active set cycle"))
+            pending.append(dict(offset_s=[lo, hi], reason="active set cycle",
+                                impulse_range_N_s=impulse_range(data, stiffness, hi-lo)))
             continue
         uncertain = np.flatnonzero(np.any(np.where(mask[:, None], excess < 0, excess > 0), axis=1))
         if not len(uncertain):
@@ -41,14 +56,17 @@ def partition(control, influence, stiffness, duration_s, tolerance_s):
             continue
         mid = lo+(hi-lo)/2
         if hi-lo <= tolerance_s or not lo < mid < hi:
-            pending.append(dict(offset_s=[lo, hi], reason="sign", samples=uncertain.tolist()))
+            force = (mask*stiffness) @ excess @ [.25, .5, .25]
+            pending.append(dict(offset_s=[lo, hi], reason="sign", samples=uncertain.tolist(),
+                                impulse_range_N_s=impulse_range(data, stiffness, hi-lo, force)))
             continue
         a, b, c = data.T
         left, right = (a+b)/2, (b+c)/2
         center = (left+right)/2
         stack.append((mid, hi, np.column_stack((center, right, c))))
         stack.append((lo, mid, np.column_stack((a, left, center))))
-    return dict(pieces=pieces, unresolved=pending,
+    unresolved_range = [fsum(r["impulse_range_N_s"][i] for r in pending) for i in (0, 1)]
+    return dict(unresolved_impulse_range_N_s=unresolved_range, pieces=pieces, unresolved=pending,
                 covered_impulse_N_s=fsum(r["impulse_N_s"] for r in pieces),
                 unresolved_s=fsum(b-a for a, b in (r["offset_s"] for r in pending)))
 
@@ -93,7 +111,9 @@ def study(axial=2, steps=1, gap_m=430e-9, tolerance_s=1e-6):
         row.update(start_s=float(times[i]), end_s=float(times[i+1]),
                    end_rise_K=[float(end.min()), float(end.max())])
         rows.append(row)
-    return dict(axial=axial, steps=steps, gap_m=gap_m, intervals=rows,
+    total = [fsum(r["covered_impulse_N_s"]+r["unresolved_impulse_range_N_s"][i]
+                  for r in rows) for i in (0, 1)]
+    return dict(impulse_range_N_s=total, axial=axial, steps=steps, gap_m=gap_m, intervals=rows,
                 covered_impulse_N_s=fsum(r["covered_impulse_N_s"] for r in rows),
                 unresolved_s=fsum(r["unresolved_s"] for r in rows))
 
