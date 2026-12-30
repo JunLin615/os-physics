@@ -19,6 +19,12 @@ def compare(stored, current):
         if kind != "number":
             item.setdefault("example", example)
             return
+        # Preserve individual transitions even when larger differences in
+        # the same array dominate both extrema. No implicit zero band.
+        if (a > 0) - (a < 0) != (b > 0) - (b < 0):
+            item.setdefault("sign_changes", []).append(example)
+        if type(a) is int and type(b) is int:
+            item.setdefault("integer_changes", []).append(example)
         delta = abs(Fraction(a)-Fraction(b))
         scale = max(abs(Fraction(a)), abs(Fraction(b)))
         for name, size in (("absolute", delta), ("scaled", delta/scale)):

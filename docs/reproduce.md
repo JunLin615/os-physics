@@ -712,3 +712,18 @@ pattern 中 null 代表下标。每组数值差异给出次数及实际位置、
 溢出时 magnitude 为空。key 记录键是否存在，长度变化记录双方长度
 且仅比较共同下标，类型或非数值变化保留首例。未重配模态、修改
 容差或合并不同键路径。原有字段相等、读数判据、完整性和退出码不变。
+
+### State changes during replay / 回放状态变化
+
+With `--check-analyses --field-changes`, numeric groups list all
+`sign_changes` between negative, zero and positive and all
+`integer_changes` between two integer values, when present. Inspect the
+paths and both values. An integer can be a count or a physical quantity.
+Boolean flags differ from numeric 0 and 1 even without diagnostics.
+A change in sign near zero alone cannot establish a physical reversal.
+Reading tolerances remain as recorded.
+
+用 `--check-analyses --field-changes` 查看各组数值中负、零、正之间的全部
+变化及整数之间的变化。按具体路径核对原值与新值，整数也可能是物理量。
+即使关闭诊断也区分布尔状态与数字 0、1。近零变号不足以认定物理方向反转。
+读数沿用归档容差。
