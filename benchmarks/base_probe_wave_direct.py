@@ -11,7 +11,7 @@ from .base_probe_wave_drag import ACCEL, DRAG, EDGES, INITIAL, SIZE, TAU, TIMES,
 from .base_probe_wave_locus import tip
 
 
-def direct(n=12, k=2, order=20, step_us=25., edges=EDGES):
+def direct(n=12, k=2, order=20, step_us=25., edges=EDGES, *, slope_bounds=None):
     """All tip nodes, three lag states per node. Bound assumes exact arithmetic."""
     edges = np.asarray(edges, float)
     if (edges.ndim != 1 or len(edges) < 2 or not np.all(np.diff(edges) > 0)
@@ -33,6 +33,7 @@ def direct(n=12, k=2, order=20, step_us=25., edges=EDGES):
     energy = 0.
     lag_bound = np.zeros_like(sensor)
     areas = np.zeros((len(edges)-1, *dofs.shape))
+    slopes = np.zeros_like(areas)
     knots = np.union1d(TIMES[TIMES < edges[-1]], edges)
     steps = 0
     for left, right in zip(knots[:-1], knots[1:], strict=True):
@@ -46,6 +47,7 @@ def direct(n=12, k=2, order=20, step_us=25., edges=EDGES):
             steps += 1
             du, dv, ds = u, v, sensor
             integral = sensor
+            slope = np.zeros_like(sensor)
             for j in range(1, order+2):
                 accel = -solve(K @ du)-DRAG*dv
                 if j == 1:
@@ -56,16 +58,22 @@ def direct(n=12, k=2, order=20, step_us=25., edges=EDGES):
                 if j <= order:
                     u, v, sensor = u+du, v+dv, sensor+ds
                     integral = integral+ds/(j+1)
+                    if slope_bounds is not None:
+                        slope += j*abs(ds)/h
             # The discarded coefficient equals the integrated defect up
             # to sign. The mechanical semigroup contracts in energy norm.
             energy += np.sqrt(du @ (K @ du) + dv @ (M @ dv))
             lag_bound += abs(ds)
             if gate >= 0:
                 areas[gate] += h*integral
+                slopes[gate] = np.maximum(slopes[gate], slope)
     readings = areas/np.diff(edges)[:, None, None]
     bounds = compliance*energy+lag_bound
     if not np.isfinite(readings).all() or not np.isfinite(bounds).all():
         raise ArithmeticError("nonfinite recurrence, shorten the step")
+    if slope_bounds is not None:
+        # Add the state error in (u-sensor)/tau to the polynomial bound.
+        slope_bounds.extend(slopes+(compliance*energy+bounds)/TAU)
     return readings.transpose(1, 0, 2), bounds, steps
 
 

@@ -6421,3 +6421,47 @@ p ≥ 2 阶时归一化方程残差只余 p 次项，其系数为下一阶系数
 
 30×2×2 下三档时间截断估计见上，端点与模态法之差停在约 2.09e−18 m。
 未覆盖舍入、装配、投影和空间误差。仅为已用合成输入复核，保留原失败。
+
+### Joint delay and tip position / 共同延迟与端面位置
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for n in 12 24 26 30; do
+  python -Werror -m benchmarks.base_probe_wave_offset --n "$n" --delay-us 20 --cells 8
+done
+```
+
+Fit one prediction point anywhere in the same 48 by 8 mm region and
+one common prediction delay in [0,20] µs to the nominal eighth target.
+Keep all widths, the original drive and the initial lag states fixed.
+Only the nominal target needs the continuum side-arrival condition.
+Shift all gates together without resetting filters.
+
+On each time step bound the sensor slope by summing absolute derivatives
+of polynomial terms in normalized time, converting to physical seconds,
+and adding the displacement and sensor error estimates divided by lag
+time. For a fixed-width average its second derivative in the delay is
+the difference of closing and opening slopes divided by width. Bound
+the chord error by the resulting norm bound times delay interval length
+squared over eight. At each clipped triangle use all joint convex
+combinations of vertices at both ends of a delay interval for a lower
+bound on the best peak. Only a single position at one delay witnesses
+the upper bound. Include continuum modal tail and direct time truncation
+on both ends. Floating point, mesh assembly and projection errors remain
+outside these estimates. No new data or rescore.
+
+| Axial cells 轴向格数 | Best peak 最优峰值 nm | Worst peak 最坏峰值 nm |
+| --- | --- | --- |
+| 12 | 22.819–22.827 | 42.629–42.638 |
+| 24 | 11.095–11.104 | 26.296–26.304 |
+| 26 | 10.176–10.184 | 25.158–25.166 |
+| 30 | 8.685–8.693 | 23.407–23.415 |
+
+对第八次原目标，允许预测在 48×8 mm 区域内任取一个位置，所有窗共同
+延迟 0 至 20 µs。窗宽、驱动、初始示值不变，不重置滤波器。连续体侧面
+到达条件仅用于原目标。各步示值多项式导数取绝对系数和，再加位移与
+示值误差除以滞后时间，得示值斜率界。窗均对延迟的二阶导为两端
+斜率差除以窗宽，线性插值误差界再乘子区间长度平方的八分之一。
+每个裁剪三角形将时段两端顶点任意混合求最优峰值下界，上界用同一
+位置和时钟见证。含模态尾项与时间截断，未计浮点、装配和投影误差。
+本例是事后分析，不改变留出结论。
