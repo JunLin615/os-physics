@@ -1679,3 +1679,18 @@ Each run retains its own candidates, retries and unmatched paths.
 粗网格对应变化量。首例细网格自适应重试后均走 12 步，粗网格分别走 4、
 8 步。零差先查 same_time_grid。0.1 ms 时联合变化最大约 1.016 K，
 不据此推断误差上界或稳态同支。各次候选、重试和未配对路径分别保留。
+
+### Shared times on the illuminated face / 受光面共同时刻
+
+`python -m benchmarks.feedback_solid_joint --n 2 --depth 1 --blocks 4 --levels 0`
+disallows local retries. Inspect midpoint for the common accepted times,
+grid alignment across depths and nesting across time refinements. On
+success the 16 and 32 step grids share 17 samples. The interaction at
+the front centre reaches an absolute 1.123 mK at 50 µs, compared with
+0.668 mK at 100 µs. Only coincident stored times enter these peaks.
+If an interval fails the temperature check, the path remains unresolved.
+
+上述命令禁用局部重试。midpoint 报告共同接受时刻、两厚度网格的时刻
+对齐情况及时间加密的嵌套情况。16 和 32 步共 17 个样点。受光面中心
+交互项绝对值在 50 µs 达 1.123 mK，末态 100 µs 仅 0.668 mK。仅比较
+完全重合的存储时刻，不含采样间极值。未过温差检查的路径仍列未决。
