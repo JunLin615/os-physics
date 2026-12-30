@@ -39,7 +39,7 @@ def _sample_history(rows, chart, divisions):
 
 def compare(slide_first, travel_m=.2e-6, bins=4, level=0, divisions=1,
             depths=(8, 16, 32, 64), power=2., width_m=.001, *, refinement=1, fractions=None,
-            thermal_quadrature=False):
+            thermal_quadrature=False, heat_substeps=1, theta=1.):
     if (type(bins) is not int or bins < 2 or bins % 2 or not 0 < width_m <= .01
             or not depths or any(type(d) is not int or d < 1 for d in depths)
             or not 0 < power < np.inf):
@@ -59,6 +59,8 @@ def compare(slide_first, travel_m=.2e-6, bins=4, level=0, divisions=1,
         axes = dict(y=knots, z=knots)
     if type(thermal_quadrature) is not bool:
         raise ValueError("thermal_quadrature must be boolean")
+    if type(heat_substeps) is not int or heat_substeps < 1 or not 0 <= theta <= 1:
+        raise ValueError("positive thermal substeps and conduction weight in [0,1] required")
     rows = path(slide_first, travel_m, divisions)
     yz = rows[0]["yz_m"]
     n = divisions*refinement
@@ -92,7 +94,8 @@ def compare(slide_first, travel_m=.2e-6, bins=4, level=0, divisions=1,
     pressure = np.column_stack([pressure[:, ids] @ weights
                                 for ids, weights in (_weights(point, divisions)
                                                      for point in chart["yz_m"])])
-    dt = .001/bins
+    ticks = bins*heat_substeps
+    dt = .001/ticks
 
     def solve(d):
         grid = mesh.solve([d, n, n], [.02, .01, .01], "shoe",
@@ -109,25 +112,33 @@ def compare(slide_first, travel_m=.2e-6, bins=4, level=0, divisions=1,
         bath = 0.
         trace = []
         p = np.zeros((2, len(x)))
-        for i, energy in enumerate(loads):
-            p[:, ids] = pressure[i:i+2]
+        minimum = np.inf
+        peak = -np.inf
+        left = (1-theta)*H
+        right = diags(cap)+dt*theta*H
+        for i in range(3*ticks):
+            j, k = divmod(i, heat_substeps)
+            t = np.array([[k], [k+1]])/heat_substeps
+            p[:, ids] = (1-t)*pressure[j]+t*pressure[j+1]
             a, b = interval(x, faces, p[0], p[1], .01)
             prior = a @ rise
-            rhs = cap*rise-dt*prior
-            rhs[ids] += energy
-            rise = _sparse.factor(diags(cap)+dt*(H+b), "check thermal storage")(rhs)
+            rhs = cap*rise-dt*(prior+left @ rise)
+            rhs[ids] += loads[j]/heat_substeps
+            rise = _sparse.factor(right+dt*b, "check thermal storage")(rhs)
+            minimum = min(minimum, float(rise.min()))
+            peak = max(peak, float(rise.max()))
             bath += float(dt*(prior+b @ rise).sum())
-            if i >= 2*bins-1:
+            if i >= 2*ticks-1:
                 trace.append(_strip(dict(chart, nodes=ids, rise_K=rise), width_m))
-        exposure = (.5*(trace[0]+trace[-1])+sum(trace[1:-1]))/bins
+        exposure = (.5*(trace[0]+trace[-1])+sum(trace[1:-1]))/ticks
         return dict(depth=d, top_layer_m=.02/d**power, exposure_K=exposure, end_K=trace[-1],
-                    bath_J=bath, stored_J=float(cap @ rise),
+                    min_K=minimum, peak_K=peak, bath_J=bath, stored_J=float(cap @ rise),
                     balance_defect_J=float(loads.sum()-bath-cap @ rise))
 
     return dict(slide_first=slide_first, travel_m=travel_m, bins=bins, level=level,
                 divisions=divisions, refinement=refinement, power=power, width_m=width_m,
                 fractions=None if fractions is None else f.tolist(),
-                thermal_quadrature=thermal_quadrature,
+                thermal_quadrature=thermal_quadrature, heat_substeps=heat_substeps, theta=theta,
                 pair_exceeded=any(r["pair_exceeded"] for r in rows),
                 stage_J=loads.reshape(3, -1).sum(axis=1).tolist(),
                 cases=[solve(d) for d in depths])
