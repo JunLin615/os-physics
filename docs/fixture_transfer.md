@@ -3230,3 +3230,24 @@ requested sign pattern is tested during bisection.
 触发半径 r 对应独立的时长误差 ±0.5r。比例可指定为有限正数，
 须留有中心搜索内域。两个输出区间分别对应触发和时长容差。二分
 仅检验指定的符号组合。
+
+### Spatial change errors / 空间增量误差
+
+In the free-center command at equal jitter scales, add
+`--errors-nrad 0 5e-6 0 1e-6 --iterations 3`. The four independent
+absolute bounds apply to the spatial changes in sign order. If
+each underlying trace has its own error bound, add the two bounds
+forming each difference. Any mean over a positive width inherits
+the same pointwise bound. For a fixed target sign, a constant adverse
+shift reaches the worst case everywhere in this uncertainty model.
+Shift only the anchor angles, preserving all rates and the original
+inputs. `adverse_changes_nrad` gives the shifted changes at the
+selected center. The common radius lies between 200 and 225 ns in
+this hypothetical example. No trajectory bounds are inferred.
+
+等幅抖动、自由选窗命令增加上述选项。按目标符号顺序给出四个独立的
+空间变化绝对误差上限。若只有各轨迹的误差界，先将作差的两项相加。
+正宽曝光均值继承逐点界。给定符号时，恒定不利偏差可在此模型下
+处处达到最坏情形。仅平移锚点角度，保留速率和原输入。输出所选
+中心处施加不利偏差后的变化。本假设例共同半径在 200 至 225 ns
+之间，未推断轨迹误差界。
