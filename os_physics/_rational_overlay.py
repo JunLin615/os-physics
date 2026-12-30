@@ -160,9 +160,47 @@ def assembled(sx, sc, tx, tc, axes, grid_shape, shape, temperature, pieces):
                   source_m3=np.asarray(source, float), rational_coverage=dict(audit, exact_moments=True),
                   source_coverage_error=np.zeros(len(sc)), target_coverage_error=np.zeros(len(tc)))
     if temperature is not None:
+        rhs = [Q() for _ in range(shape[0])]
+        for (i, j), mass in cross.items():
+            rhs[i] += mass*temp[j]
+        result["_projection"] = gram, rhs, source @ temp
         variance = squares-means**2
         if any(x < 0 or (x and not float(x)) for x in variance):
             raise ArithmeticError("unrepresentable thermal cell variance")
         result.update(cell_mean_K=np.asarray(means, float), cell_variance_K2=np.asarray(variance, float),
                       cell_covariance_K=np.asarray(centered, float))
     return result
+
+
+def projection_audit(system, result, capacity, fit, before, after):
+    """Certify the returned binary vector against the unrounded P1 equations."""
+    from math import isqrt
+    from .monitor_bracket import _round
+
+    gram, rhs, stored = system
+    x = list(map(Q, result))
+    volume = [Q() for _ in x]
+    residual = rhs.copy()
+    for (i, j), mass in gram.items():
+        volume[i] += mass
+        residual[i] -= mass*x[j if fit else i]
+    if sum(rhs) != stored or min(volume) <= 0:
+        raise ArithmeticError("inconsistent exact projection mass")
+    # G >= D/5 on each tetrahedron, D = diag(G 1). Hence
+    # ||error||_D <= 5 ||residual||_{D^-1}. Lumped G = D uses factor 1.
+    if fit:
+        square = 25*sum(r*r/d for r, d in zip(residual, volume))/min(volume)
+        # Avoid overflowing or underflowing the squared error in binary64.
+        scale = Q(2)**(60+(square.denominator.bit_length()-square.numerator.bit_length())//2)
+        scaled = square*scale**2
+        root = isqrt(int(scaled))
+        bound = _round((root+(root*root < scaled))/scale)
+    else:
+        bound = _round(max(abs(r)/d for r, d in zip(residual, volume)))
+    capacity = Q(capacity.item() if isinstance(capacity, np.generic) else capacity)
+    initial = capacity*stored
+    delta = -capacity*sum(residual)
+    return dict(nodal_error_upper_K=bound,
+                returned_heat_change_J=[_round(delta, -1), _round(delta)],
+                source_account_error_upper_J=_round(abs(Q(before)-initial)),
+                target_account_error_upper_J=_round(abs(Q(after)-initial-delta)))

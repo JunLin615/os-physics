@@ -323,6 +323,10 @@ def solve(source, target, rise_K, capacity_J_m3K, *, fit=False, thermal_regions=
     extra = {}
     if rational_clip:
         extra["rational_coverage"] = data["rational_coverage"]
+    if exact_moments:
+        from ._rational_overlay import projection_audit
+        extra["projection_audit"] = projection_audit(
+            data.pop("_projection"), result, capacity_J_m3K, fit, before, after)
     means = (data["cell_mean_K"] if exact_moments else data["cell_mean"] @ T).tolist()
     if thermal_regions is not None:
         extra["thermal_regions"] = _regions(source, target, T.astype(float), thermal_regions, rational_clip)
