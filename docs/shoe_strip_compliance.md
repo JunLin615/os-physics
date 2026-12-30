@@ -272,3 +272,41 @@ and history over the changing active area remains open.
 3.07556 N，平板最低温节点升高 24.70 µK。12 点稀疏跨面对照虽满足
 作用反作用，最大横移处剪力合量却超限 **1.442 N**。该例拒用此混合
 积分规则，变化承压区的剪力与历史积分仍待解。
+
+## Recoverable shear history · 可恢复的剪切历史
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m benchmarks.shoe_partner_history
+python -Werror -m unittest test_shoe_partner_history
+```
+
+Freeze the 12-point failed equilibrium above. For each shoe triangle
+map the platen triangles at every saved endpoint into the shoe reference
+chart. Intersect those partitions successively and cut by final positive
+pressure. Each remaining triangle has a known partner map per state.
+Integrate its final pressure analytically. Reconstruct shear on nested
+degree-two rules by playing the saved kinematics from the first state.
+On the omitted area take the full final pressure integral minus that of
+the common domain. Multiplication by µ bounds the norm of its unknown
+shear contribution under the local Coulomb law.
+
+冻结上面的 12 点失败解。逐个垫块三角形将各保存时刻的平板三角形反映射到
+垫块参考图，依次求交，再裁出末态正压区。每个剩余三角形逐态配对映射
+已知。解析积分末态压力，在嵌套细分的二次积分点上从初态回放剪切。
+以完整末态压力积分减去共同域积分，再乘摩擦系数，即得局部库仑律下
+历史缺失区的剪力贡献模上界。
+
+At maximum shift the sampled y force was 9.77734 N. The common history
+gives 8.33562 N with 960 points and missing cap about 0.19 µN. On return
+the corresponding values are −8.26380 N and −7.72774 N with 1200 points.
+Here 0.17414 mm² of active area has missing history, allowing up to
+0.06139 N. The cap only covers this omission. It excludes quadrature
+error, roundoff, events between endpoints and mechanical re-equilibration.
+The analytic control shifts a unit square by one fifth and back.
+
+最大横移时原采样 y 力为 9.77734 N，960 点共同历程给出 8.33562 N，
+缺失贡献上界约 0.19 µN。回程分别为 −8.26380 N 和 −7.72774 N
+（1200 点）。此时 0.17414 mm² 承压区缺少历史，最多贡献 0.06139 N。
+该上界仅计缺失项，未计积分误差、舍入、步间事件和重新平衡。另用单位
+正方形平移边长的五分之一再回程作解析核对。

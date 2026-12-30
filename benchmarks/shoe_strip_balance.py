@@ -111,6 +111,8 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
             platen_xyz = moving.copy()
             platen_xyz[:, 1:] += yz
             platen_xyz[:, 0] += patch["gap_m"]
+            partner["shoe_xyz_m"] = shoe_xyz
+            partner["platen_xyz_m"] = platen_xyz
             return integrate_normal(yz, local, shoe_xyz, local, platen_xyz, patch["kn_Pa_m"])
     if final_rise_K is not None or path_rise_K is not None:
         if (durations_s is not None or restart is not None
@@ -267,11 +269,13 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
         if platen is not None:
             row["platen"] = plate.report(shoe_force)
         if repartner:
+            if not clip_partner:
+                check = clipped_load()
             row["partner"] = {name: v.tolist() for name, v in partner.items()}
             row["partner"]["area_m2"] = traction.weight.tolist()
             row["partner"]["shoe_shape"] = traction.N.tolist()
-            if not clip_partner:
-                check = clipped_load()
+            row["partner"]["kn_Pa_m"] = patch["kn_Pa_m"]
+            row["partner"]["kt_Pa_m"] = patch["kt_Pa_m"]
             check.update(sample_error_N=float(sampled.sum()-check["compression_N"]),
                          shoe_L1_N=float(abs(sampled-check["shoe_N"]).sum()),
                          platen_L1_N=float(abs(sample_reaction-check["platen_N"]).sum()))
