@@ -2367,3 +2367,38 @@ on discarded response or guarantee against stiff midpoint oscillations.
 总能残差均小于 1e−13 J/m²，B 原点温升仍变 13.92 µK。固定 M = 8、
 128 步，每层 8 至 32 元则变 72.87 µK。另以 16 点角向积分全矩阵及
 恒热导矩阵指数核对。无压力反馈、截断响应界或刚性中点振荡保证。
+
+#### Thermal closure after travel / 分离移动后的热闭合
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.release_closure`.
+Keep both temperature fields after release_pressure. For 1 ms with
+zero exchange use independent depth eigenmodes and shift B by +0.5 mm.
+Rejoin at rest for 1 ms. Sum each column's free normal extensions
+∫αΔT dz (A/B coefficients 10/20 ppm/K), subtract a 4 pm clearance,
+clip at zero and multiply by 10¹⁷ Pa/m. Iterate midpoint pressure
+to a sampled change ≤10⁻⁷ Pa or raise after 32 iterations. Reuse
+h = 5000 + 20000 p/(1 MPa) W/(m² K), including background exchange
+in locally open regions after rejoining. This synthetic sensitivity
+case omits elastic redistribution, compression work and new slip.
+
+For 8 elements, 8 harmonics and 64 steps per contact interval,
+128 → 512 angular samples change final mean pressure from 54166.69
+to 54173.65 Pa and sampled closure from 55/128 to 223/512. At 512
+samples and 128 steps, increasing depth elements 8 → 16 drops mean
+pressure to 53916.52 Pa from 54171.88 Pa. The clipped pressure has
+higher harmonics than the temperature. Sample fractions do not
+bound contact area. Check constant conductance against an independent
+matrix exponential with quarter-period travel in test_release_closure.
+
+保留 release_pressure 两侧温度，分离 1 ms 内零换热，按独立厚度模态
+推进并将 B 平移 +0.5 mm。静止再接 1 ms。沿厚度积分 αΔT（A/B 热膨胀
+系数 10/20 ppm/K），两侧伸长之和扣 4 pm 间隙，取正部乘 10¹⁷ Pa/m。
+迭代中点压力至采样变化不超过 10⁻⁷ Pa，32 次未达则报错。热导
+h = 5000 + 20000 p/(1 MPa) W/(m² K)，再接后局部开离仍有背景换热。
+合成灵敏度算例忽略弹性重分配、压缩功和新滑移。
+
+8 元、8 阶、各接触段 64 步，角向 128 → 512 点使末态平均压力由
+54166.69 变为 54173.65 Pa，闭合点占比从 55/128 变为 223/512。
+512 点、128 步下厚度 8 → 16 元使均压从 54171.88 降至 53916.52 Pa。
+裁切压力含更高阶谐波，采样比例不能定界接触面积。恒热导另以四分之一
+周期平移的矩阵指数复核。
