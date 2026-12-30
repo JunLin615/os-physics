@@ -3709,3 +3709,48 @@ These results reuse the data and do not constitute another holdout.
 五窗均覆盖全模态减保留读数。8–25 ms 和 20 ms 极窄窗在同网格、精确
 算术假设下可判断该差为正。4 ms 极窄窗修正方向相反，区间含零。
 表中数据已使用，未构成另一次独立留出。
+
+### Mixed damping holdout / 混合阻尼留出
+
+[Predeclared inputs and tests · 求解前登记](https://github.com/JunLin615/os-physics/issues/94#issuecomment-8214455492)
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.base_probe_mixed
+python -Werror -m benchmarks.base_probe_mixed --digits 80
+for n in reduced full; do
+  python -m benchmarks.base_probe_mixed --emit "$n" | os-physics --analysis base_history - --fields count,relative_probes
+done
+```
+
+On a new synthetic P1 (4,2,3) mesh retain 80 of 144 modes. With the
+110th angular frequency w ≈ 3301.8904 rad/s, set mass damping to zero,
+stiffness damping to 2(1+1e−10)/w s and lag to 1/w s. This puts a
+nearly critical mode close to the lag pole. The omitted set contains
+29 underdamped and 35 overdamped modes. Independent time integration
+by pole residues at 60 and 80 digits agrees within 2.72e−20 m for
+both counts, below the registered 1e−16 m. The spatial model and
+binary64 modal data are shared. All values below are in nm. “Next”
+means the next binary64 time in seconds.
+
+| Window / 窗 ms | Full minus retained / 差 | Affine and lag radius / 前两组半径 | Decay correction / 衰减修正 | Decay radius / 衰减半径 |
+|---|---:|---:|---:|---:|
+| 0–0.7 | +0.03633 | 10.55992 | +0.94374 | 10.55841 |
+| 0.6–2 | −0.30317 | 20.93229 | −0.82525 | 14.06931 |
+| 5–12 | +0.20363 | 5.78482 | +0.22016 | 2.52593 |
+| 1.9–next | −0.42928 | 26.04623 | −0.54399 | 14.12514 |
+| 8–next | +0.06167 | 29.77043 | +0.04416 | 11.74435 |
+
+Each of the three intervals covers all five differences. None resolves
+a sign. In the second window the absolute error grows from 0.25037 to
+0.52208 nm with decay correction despite the smaller radius. This
+holdout is consumed. It supplies no continuum or experimental bound.
+
+新合成 P1 网格 (4,2,3)，144 阶保留 80 阶。按第 110 阶角频率 w 设
+质量阻尼为零，刚度阻尼 2(1+1e−10)/w 秒，滞后 1/w 秒，使接近临界
+阻尼的根靠近滞后极点。遗漏谱含 29 个欠阻尼、35 个过阻尼模态。
+共享空间模型与双精度模态输入，60 和 80 位独立留数积分与两次推进
+的差均低于预登记的 1e−16 m。表中单位 nm，末两窗到以秒计的下一
+双精度时刻。三组各覆盖五窗，均无法定符号。第二窗衰减修正虽缩小
+半径，实际绝对残差却由 0.25037 增至 0.52208 nm。本留出已用，
+未界定连续体或实测误差。
