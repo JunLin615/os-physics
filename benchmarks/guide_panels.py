@@ -6,7 +6,7 @@ import json
 import numpy as np
 from numpy.polynomial.legendre import leggauss, legvander
 
-from .guide_airy import (basis, certify, contributions, displacement, fit, localize_panels,
+from .guide_airy import (basis, certify, contributions, displacement, face_pair, fit, localize_panels,
                          operators, response, stiffness, strains, stress)
 
 
@@ -123,8 +123,9 @@ def study(p, depth=10, cuts=(Q(1, 2),), *, shared=False, area_depth=None, strips
     if any(a >= b for a, b in zip(edges, edges[1:])):
         raise ValueError("strictly increasing interior cuts required")
     if ratios is not None:
-        ratios = tuple(map(Q, ratios))
-        if len(ratios) != len(edges)-1 or min(ratios) <= 0:
+        ratios = tuple(face_pair(k) if isinstance(k, (tuple, list)) else face_pair(k)[0]
+                       for k in ratios)
+        if len(ratios) != len(edges)-1:
             raise ValueError("one positive stiffness ratio per panel required")
         if not shared or area_depth is not None or strips is None:
             raise ValueError("graded springs require shared seams and strip observations only")

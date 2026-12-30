@@ -2551,3 +2551,26 @@ Positive side, order 8 / 正侧八阶，右窄带减左窄带
 The ramp distinguishes both designs even though both observation strips
 lie entirely on the unchanged middle panel. No front count is inferred.
 三角载荷下两测带虽在未改动的中段，仍能区分两种布置。未判断前沿数目。
+
+### Changing only the opposite stop / 只改变对面刚度
+
+Run `OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.guide_faces`.
+A panel ratio can also be a pair (positive, negative). Evaluate each
+positive part with its own stiffness, including the pressure error
+weight in each strip. For the original signed pressure q integrate
+q²/max(k₊,k₋) exactly, then bound the two positive-part squares above
+with coefficients 1/kₛ − 1/max(k₊,k₋). Both coefficients are nonnegative.
+
+Keep k₊=1 everywhere. With slope +16, changing k₋ from (½,1,2) to
+(2,1,½) moves the **positive** stop force contrast from [0.978,5.591]
+to [12.951,18.044] mN. The corresponding area intervals overlap.
+With slope +1 both force enclosures are [0.122,0.324] mN. The tangent
+area contrast still spans [−1,1]. Values rounded outward here from the
+order-eight synthetic calculation. The script prints nearest floats.
+
+每段刚度可给正负两面一对值。原带符号压力的平方先按两者较小柔度
+精确积分，余下非负系数乘各自正部平方上界。优化压力、面积和力误差
+也分面计算。固定正面各段刚度，负面两外段互换。八阶合成例斜率 +16 时，
+正面窄带力差从 [0.978,5.591] 移到 [12.951,18.044] mN，面积差范围仍重叠。
+斜率 +1 时力差区间相同，相切面积差仍为 [−1,1]。脚本显示就近浮点值，
+此处向外取整。未证明前沿数目。

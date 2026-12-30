@@ -3,7 +3,7 @@ from fractions import Fraction as Q
 from math import isqrt
 
 from .guide_area import affordable, bins
-from .guide_airy import F, bisect, controls_of
+from .guide_airy import F, bisect, controls_of, face_pair
 
 
 def split(row, t):
@@ -111,11 +111,11 @@ def stripes(panels, gap, cuts, weights, depth, *, include_work=False, ratios=Non
         raise ValueError("increasing interior cuts, one weight per strip, nonnegative gap and depth")
     if any(w <= 0 for w, *_ in panels) or sum(w for w, *_ in panels) != 1:
         raise ValueError("positive panel widths must sum to one")
-    ratios = (Q(1),)*len(panels) if ratios is None else tuple(map(Q, ratios))
-    if len(ratios) != len(panels) or min(ratios) <= 0:
+    pairs = [(Q(1), Q(1))]*len(panels) if ratios is None else list(map(face_pair, ratios))
+    if len(pairs) != len(panels):
         raise ValueError("one positive stiffness ratio per panel required")
     output = []
-    for sign in (1, -1):
+    for sign, ratios in zip((1, -1), zip(*pairs)):
         rows = list(pieces(panels, edges, sign, depth, ratios))
         rates = [w/d for w, d in zip(weights, widths)]
         joint = contrast(rows, gap, rates)

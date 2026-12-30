@@ -129,12 +129,20 @@ def localize_panels(panels, gap, symmetric, depth):
     return [interval(row, 1) for row in rows]
 
 
+def face_pair(ratio):
+    """Return the positive and negative stop stiffnesses in units of K."""
+    if isinstance(ratio, (tuple, list)):
+        plus, minus = map(Q, ratio)
+    else:
+        plus = minus = Q(ratio)
+    if min(plus, minus) <= 0:
+        raise ValueError("positive stiffness ratio required")
+    return plus, minus
+
+
 def contributions(strain, end, dual, bias, slope, depth, *, ratio=Q(1)):
     """Evaluate a rational upper bound on twice the dimensionless duality gap."""
-    ratio = Q(ratio)
-    if ratio <= 0:
-        raise ValueError("positive stiffness ratio required")
-    factor = ratio/(1+ratio)
+    pair = face_pair(ratio)
     p = len(end)-1
     bulk = Q()
     for e, t, weight in zip(strain, dual, (1, 1, 2), strict=True):
@@ -144,7 +152,7 @@ def contributions(strain, end, dual, bias, slope, depth, *, ratio=Q(1)):
     pressure = -dual[0].sum(axis=0)[:p+1]
     pressure[0] += bias
     pressure[1] += slope
-    spring = sum(q*(q/ratio-2*x)/(2*j+1) for j, (q, x) in enumerate(zip(pressure, end)))
+    spring = sum(q*(q/max(pair)-2*x)/(2*j+1) for j, (q, x) in enumerate(zip(pressure, end)))
     # Vary the X-independent part of xx stress freely, preserving the
     # total of the X-mean stress and signed contact pressure at every Y.
     mean = dual[0][0, :p+1]
@@ -153,10 +161,14 @@ def contributions(strain, end, dual, bias, slope, depth, *, ratio=Q(1)):
                          for j, (s, t, u) in enumerate(zip(total, mean, end)))
     new_sides = []
     sides = []
-    for sign in (1, -1):
+    for sign, ratio in zip((1, -1), pair):
+        factor = ratio/(1+ratio)
         excess = sign*end
         excess[0] -= 1
-        low, high, _ = positive(sign*pressure, depth)
+        low, high, square = positive(sign*pressure, depth)
+        # The common compliance used above is the smaller one. The
+        # remaining coefficient is nonnegative, so take an upper bound.
+        spring += (1/ratio-1/max(pair))*square
         sides.append((low, high))
         primal = positive(excess, depth)[2]
         spring += 2*high+ratio*primal
