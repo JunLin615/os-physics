@@ -2627,3 +2627,33 @@ At 3 ppm relocation, substituting `--fraction 4e-6` and
 `--fraction 5e-6` into the earlier fixed-radius calculation gives
 +32.648 and −44.736 nK, respectively. 转移 3 ppm 时，分别以 4、5 ppm
 固定分流半径回代，条件余量为 +32.648、−44.736 nK。
+
+### Which samples matter / 补测时刻选择
+
+Use the collocated pulse command at e=9.8e-6 and `--fraction 0`.
+Add `--sample-design` with `--spill-fraction` set to 0, 1e-6, 2e-6
+or 3e-6. Delete every pairwise constraint for one sampling instant
+and solve again. A verified failure of outer separation after deletion
+makes that instant necessary for this test. Removing more rows could
+only enlarge its feasible set. Check the required times alone, then
+each single addition if necessary. A failed basis recovery does not
+establish necessity. Keep unresolved sets when the search falls short.
+
+For 0, 1 and 2 ppm of relocated power, 60 and 100 ms are necessary.
+Either 10 or 20 ms completes a minimum triple. At 2 ppm the split
+boundaries for these triples are 3.768 and 17.312 ppm. At 3 ppm only
+the 20, 60 and 100 ms triple remains minimal in size and separating.
+This selects from ten supplied times for the given outer criterion.
+The conclusion does not extend to arbitrary timings, a new sensor,
+or physical overlap of the two hypotheses.
+
+取同位补测命令 e=9.8e-6 及 `--fraction 0`，加 `--sample-design`
+并把 `--spill-fraction` 设为 0、1e-6、2e-6、3e-6。逐次删除同一时刻
+全部成对约束并重求。若核实删除后外包不再分离，则该时刻对本判据
+必要，因为继续删除只会扩大可行域。先检查必要集合，需要时再逐一
+增加单点。未核实最优基不算必要性证据，搜索不足保留未决。
+转移功率为 0、1、2 ppm 时，60 和 100 ms 必要，再加 10 或 20 ms
+均构成最小三点组合。转移 2 ppm 时两组的分流边界分别为 3.768 和
+17.312 ppm。转移 3 ppm 时，唯一能分离的最小组合为 20、60、100 ms。
+只在给定十个时刻内按此外包判据选择，未覆盖任意时序或新传感器，
+不据此判断两假设在物理上实际重叠。
