@@ -1882,3 +1882,29 @@ results are observations, not expected test constants.
 系数 .5 时 A/B 各步迭代 1、44 次，C 首步 80 次耗尽。全松弛限制
 一次更新时分别在第二、第一步失败。默认 .01 Pa 下三栈均为 1、13 次，
 改用零压初猜均保持冷态。以上跨栈差异只记录本次观察。
+
+### Refine only the first interval / 仅细分首段
+
+```sh
+python -Werror -m benchmarks.shoe_fold_refine
+python -Werror -m benchmarks.shoe_fold_refine --relaxation .5
+python -Werror -m benchmarks.shoe_fold_refine --cold
+```
+
+For the preceding synthetic coupon, keep both observation times and
+the entire second step fixed. With x=T−305 in K, c=Δt β/10⁶, a warm
+first step must give zero energy defect 2(x+5)−cx(15−x) J. Minimize
+this quadratic on [0,15] using fractions at the actual binary duration.
+Higher temperatures only increase the defect. A strictly positive
+minimum excludes every compressed root of this decimal-design model,
+even if a pressure iteration accepts. It does not bound floating-point
+assembly errors. The original minimum is just 4.118 nJ, increasing to
+8.75 J or 10 J on halving or quartering the first interval. Inspect
+aligned_K and failed_interval separately. Only completed histories
+receive the first-step flag. No general contact solver settings change.
+
+固定两次读数时刻和第二步，仅对上述合成试件首段加密。按实际二进制
+步长，用分数求十进制设计模型暖支热账残差的最小值。超过 320 K 后
+残差继续增大。最小值严格为正即可排除所有压紧根，不能由此约束浮点
+装配误差。整步下限仅约 4.118 nJ，二分和四分后为 8.75 和 10 J。
+未决历程另报，标志只用于完整结果的第一步。未改通用求解设置。
