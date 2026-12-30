@@ -66,7 +66,7 @@ def factor(m, stride):
     return norm
 
 
-def study(p, data, count=None):
+def study(p, data, count=None, *, assembly=False):
     if np.finfo(L).nmant < 63 or p not in (5, 7):
         raise ValueError("require p5 or p7 and at least 64 significant bits")
     s = patch_system(p)
@@ -79,6 +79,9 @@ def study(p, data, count=None):
             or not np.array_equal(k, k.T) or not np.array_equal(m, m.T)
             or v.dtype != np.float64 or lam.dtype != np.float64):
         raise ValueError("expected complete ordered patch eigenbasis")
+    if assembly:
+        from .base_probe_assembly_box import assembly_box
+        box = assembly_box(p, s)
     norm = factor(m, (p+1)**2)
     mass, stiff = [csr_matrix(a, dtype=L) for a in (m, k)]
     # Require good conditioning of the full coordinate change.
@@ -91,6 +94,9 @@ def study(p, data, count=None):
         x = np.asarray(v[:, cols], dtype=L, order="C")
         a, da = product(stiff, x)
         b, db = product(mass, x)
+        if assembly:
+            da += L(1.000001)*(box["stiffness"] @ abs(x))
+            db += L(1.000001)*(box["mass"] @ abs(x))
         c = lam[cols]*b
         err = da+lam[cols]*db+L(1e-18)*(abs(a)+abs(c))
         residual.extend(norm(a-c, err))
@@ -101,7 +107,11 @@ def study(p, data, count=None):
     read = s["read"].T.astype(L)
     h = solve(k, s["read"].T, assume_a="pos").astype(L)
     kh, err = product(stiff, h)
-    miss = norm(kh-read, err+L(1e-16)*abs(read))
+    read_error = 0
+    if assembly:
+        err += L(1.000001)*(box["stiffness"] @ abs(h))
+        read_error = box["read"].toarray().T
+    miss = norm(kh-read, err+L(1e-16)*abs(read)+read_error)
     compliance = np.sqrt(np.sum(h*kh+abs(h)*(err+L(1e-15)*abs(kh)), axis=0))+miss/63
     if not np.max(compliance) < .01999:
         raise ArithmeticError("compliance exceeds study allowance")
@@ -111,6 +121,8 @@ def study(p, data, count=None):
     load = -CROSS.drive.astype(L) @ s["loads"].astype(L)
     x, dx = product(csr_matrix(v, dtype=L), g.T.astype(L))
     f, df = product(mass, x)
+    if assembly:
+        df += L(1.000001)*(box["mass"] @ (abs(x)+dx)+box["loads"].T @ abs(CROSS.drive.T))
     missing = norm(f-load.T, df+abs(mass)@dx+L(1e-16)*abs(load.T))
     leakage = np.zeros_like(missing)
     if count is not None:
@@ -133,8 +145,13 @@ def study(p, data, count=None):
     force_error = scale*duration*max(missing)
     cut_error = scale*duration*max(leakage)
     gates = CROSS.windows[-1]-np.array([0., 398.3])[:, None]/1000*1e-6
-    trial = propagate(lam[:count], v[:, :count], g[:, :count], s["read"], gates)
-    return dict(degree=p, count=count or n, trial_m=trial, gates_s=gates.tolist(), max_mass_gram=float(gram_error),
+    trial = propagate(lam[:count], v[:, :count], g[:, :count], s["read"], gates,
+                      read_error=box["read"] if assembly else None)
+    extra = {}
+    if assembly:
+        extra["max_entry_radius"] = {key: float(value.max()) for key, value in box.items()}
+    return dict(degree=p, count=count or n, trial_m=trial, gates_s=gates.tolist(),
+                max_mass_gram=float(gram_error), **extra,
                 residual_frobenius_per_s2=float(size(z)), first_pair_m=float(first),
                 later_modes_m=float(rest), load_m=float(force_error), leakage_m=float(cut_error),
                 each_axis_m=float(first+rest+force_error+cut_error))
@@ -158,8 +175,9 @@ def compare(low, high):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive")
+    parser.add_argument("--assembly", action="store_true", help="include rational patch assembly")
     args = parser.parse_args()
     with np.load(args.archive, allow_pickle=False) as data:
-        low = study(5, data, COUNT)
-        high = study(7, data)
+        low = study(5, data, COUNT, assembly=args.assembly)
+        high = study(7, data, assembly=args.assembly)
         print(json.dumps(dict(low=low, high=high, gates=compare(low, high)), allow_nan=False))

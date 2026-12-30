@@ -41,7 +41,7 @@ def primitive(iv, square):
     return area
 
 
-def propagate(square, basis, force, read, windows):
+def propagate(square, basis, force, read, windows, *, read_error=None):
     iv = MPIntervalContext()
     iv.dps = 35
     knots = [iv.mpf(float(x)) for x in CROSS.times]
@@ -52,6 +52,8 @@ def propagate(square, basis, force, read, windows):
     x = basis.astype(np.longdouble, order="C")
     proj = r @ x
     err = np.longdouble(1e-15)*(abs(r) @ abs(x))+np.longdouble(1e-300)
+    if read_error is not None:
+        err += np.longdouble(1.000001)*(read_error @ abs(x))
     for i, lam in enumerate(square):
         area = primitive(iv, lam)
         g = [iv.mpf(float(z)) for z in force[:, i]]
