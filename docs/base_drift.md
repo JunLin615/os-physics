@@ -4715,3 +4715,61 @@ width measures the allowance, not the true displacement change.
 
 两种有限维组装在标称时钟下仍超限。提前后的判定及连续体误差仍未决。
 区间宽度的小幅变化反映误差余量，无法据此推断真实位移变化。
+
+### Axial echoes at a free end / 自由端轴向回波
+
+[Fifth synthetic protocol fixed before solving · 第五组合成留出预登记](https://github.com/JunLin615/os-physics/issues/94#issuecomment-8216729295)
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m benchmarks.base_probe_wave
+python -Werror -m benchmarks.base_probe_wave --emit 12 | os-physics --analysis base_history - --fields relative_probes/side/candidates/0/predicted_m
+python -Werror -m unittest test_base_probe_wave
+```
+
+Take a 0.2 × 0.1 × 0.1 m bar clamped to a moving base at x=0 and
+otherwise free. Set E=1.92 MPa, ρ=1200 kg/m³, ν=0 and damping zero.
+From rest, interpolate x accelerations (0,.6,−.8,0,.3,0,0) m/s² at
+(0,1,4,7,9,12,40) ms. At (.2,.073,.056) m filter relative x displacement
+with a continuous 1.7 ms lag starting at −23 nm.
+
+Zero Poisson ratio makes uniform axial waves an exact 3D solution.
+For one-way travel T=5 ms and causal base displacement B, the relative
+tip is −B(t)+2Σ(−1)ʲB(t−(2j+1)T), j≥0. Free reflections double the
+incident displacement and the driven end reverses returning waves.
+An acceleration slope jump contributes its magnitude with sign times
+s³/6 to B at age s>0. Integrate the filtered cubic analytically at
+50 decimal digits and difference the resulting primitive at each gate.
+
+Independently use fixed-free sines with θ=(j+½)π, frequency ω=θ/T
+in rad/s and signed tip forcing coefficient −2(−1)ʲ/θ. The response
+to a unit ramp is (s−sin(ωs)/ω)/ω². A unit step is bounded by 2/ω².
+Total acceleration variation V=3.4 m/s² thus bounds the absolute tail
+after N terms by 2VT²/(π³N²), using convex midpoint integration of
+x⁻³ from N to infinity. Lag and averaging preserve the bound. At
+N=8192 the analytic tail is below 8.18e−14 m and the computed difference
+below 5e−19 m. This check excludes a floating-point error bound.
+
+长方杆尺寸、参数和激励如上，x=0 固定于运动基座，其余面自由。静止起步，
+在指定点对相对 x 位移用初值 −23 nm 的一阶探头连续滤波。零泊松比允许
+截面均匀轴向波精确满足三维方程。基座位移 B 由加速度斜率跳变量乘
+正龄期三次方除六叠加。按上式在自由端加倍、驱动端反号，扣除基座运动，
+以 50 位十进制精度解析积分滤波后的三次项。另按固支自由正弦系求斜坡
+响应，以阶跃峰值和输入总变差控制尾项。上列截断界不包括浮点误差。
+
+| Window 窗 ms | Echo 回波 nm | Full P1 minus echo 全阶减回波 nm, n=6 / 12 / 24 | 48 minus full 截断减全阶 nm, n=6 / 12 / 24 |
+|---|---:|---:|---:|
+| 0–4 | −299.289 | −.028 / −.056 / −.022 | −.374 / +.861 / +.937 |
+| 4–8 | −552.881 | −26.308 / −13.260 / −6.527 | +1.471 / −3.167 / −3.618 |
+| 8–17 | +2658.343 | +70.190 / +32.910 / +15.666 | −.164 / +.525 / +.591 |
+| 17–31 | −950.406 | +9.339 / −3.341 / −3.355 | −.059 / +.034 / +.090 |
+
+With n×2×2 cells the registered n=12 full comparison **fails** the
+10 nm limit in two windows. At n=24 window two passes in full but
+fails with 48 modes. This input is spent. The exact comparison relies
+on the axial symmetry and gives no bound for the fourth transverse
+pulse or any measured instrument.
+
+按 n×2×2 分格，预登记 n=12 全阶主检验第二、三窗均超过 10 nm，
+**失败**。n=24 第二窗全阶通过，截至 48 阶后失败。输入已用，此轴向
+对照不能约束第四次横向脉冲或真实设备。
