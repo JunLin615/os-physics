@@ -476,3 +476,40 @@ contact. It gives no bound on remaining time or spatial error.
 贡献为 [+7.802,+8.153]，温度历程贡献为 [−0.000372,−0.000342]，
 单位同上。固定四步温度插值历程，仅力学加密已能复现换号。该结论
 依赖插值、阻尼和接触离散，尚未限制剩余时空误差。
+
+### Near a zero of the thermal contrast / 热层差零点附近
+
+```sh
+python -Werror -m benchmarks.fixture_pressure_crossing ../pressure-4.json ../pressure-8.json
+python -Werror -m benchmarks.fixture_pressure_crossing ../pressure-4.json ../pressure-8.json --jitter 2e-11
+```
+
+Keep the mechanical times fixed at eight steps. At 1 µs duration,
+isolate all possible zeros on the first microsecond of trigger times
+using Bernstein sign variations on the stored trajectories. Each
+eight-step contrast has a single crossing. The one with interpolated
+four-step temperatures occurs 115.044 to 115.047 ps later than the
+one with live temperatures. The four-step original stays negative.
+
+固定八步力学时刻，窗长 1 µs，存档轨迹上用 Bernstein 变号次数
+隔离首个微秒内所有可能的触发零点。两条八步热层差各有一个穿越点。
+四步温度插值的穿越比完整热更新晚 115.044 至 115.047 ps。
+原四步解在该范围内始终为负。
+
+Select the midpoint between crossing brackets after seeing both
+traces (about 548.4524 ns). Bound the signed contrasts over a common
+box with independent ±10 ps shifts of trigger and duration. The
+replay gives [1.351, 2.659] and the live path [−2.660, −1.351] in
+10⁻¹⁰ nrad. The change due to temperature history lies in
+[−4.011, −4.010] in those units. At ±20 ps the requested margin
+of 10⁻¹⁰ nrad is unresolved at this center. This is a selected
+sensitivity example on saved binary values. Neither the requested
+margin nor the zero bracket accounts for solver or model errors,
+physical timing precision or remaining discretization error.
+
+观察两轨迹后取零点包围区间间隙的中点，约 548.4524 ns。共用同一
+时钟盒，触发与窗长独立变化 ±10 ps。以 10⁻¹⁰ nrad 为单位，回放
+在 [1.351, 2.659]，完整热更新在 [−2.660, −1.351]，温度历程
+引起的变化在 [−4.011, −4.010]。同一中心改为 ±20 ps 后，要求的
+10⁻¹⁰ nrad 余量未决。这是从二进制存值中选出的敏感性案例。余量与
+零点包围均未计求解或模型误差、实际时钟精度与剩余离散误差。

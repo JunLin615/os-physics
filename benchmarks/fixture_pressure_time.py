@@ -6,11 +6,7 @@ from math import isfinite
 from .fixture_layer_split import _effect
 
 
-def split(coarse, fine, clock, margin=0.):
-    if not isfinite(margin) or margin < 0:
-        raise ValueError("require nonnegative finite margin")
-    if any("unresolved" in r for r in (coarse, fine)):
-        return dict(unresolved=[r.get("unresolved") for r in (coarse, fine)])
+def _pairs(coarse, fine):
     if (2*coarse["substeps"] != fine["substeps"] or
             any(coarse[k] != fine[k] for k in ("alpha_per_s", "beta_s", "depth"))):
         raise ValueError("double only the temperature update count")
@@ -32,6 +28,16 @@ def split(coarse, fine, clock, margin=0.):
     original = pair(coarse, "full", steps)
     intermediate = pair(coarse, "mechanical_x2", 2*steps)
     final = pair(fine, "full", 2*steps)
+
+    return steps, original, intermediate, final
+
+
+def split(coarse, fine, clock, margin=0.):
+    if not isfinite(margin) or margin < 0:
+        raise ValueError("require nonnegative finite margin")
+    if any("unresolved" in r for r in (coarse, fine)):
+        return dict(unresolved=[r.get("unresolved") for r in (coarse, fine)])
+    steps, original, intermediate, final = _pairs(coarse, fine)
 
     def effect(a, b):
         return _effect(dict(base=a[0], space=a[1], time=b[0], both=b[1]),
