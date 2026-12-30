@@ -84,6 +84,19 @@ def advance(initial_Pa, change_Pa, start_Pa, end_Pa, stiffness_Pa_m, *, work=Tru
     if not work:
         return dict(shear_Pa=_on_disk(direction, end_Pa), onset=onset)
 
+    if slope == 0. and offset >= 0.:
+        # C times the log cosh change gives the plastic trial travel
+        # in Pa. Use a ratio identity to preserve nearly tangential slip.
+        x = length*left/radius
+        c = math.tanh(offset)
+        if x <= 1.:
+            travel = radius*math.log1p(2*math.sinh(.5*x)**2+c*math.sinh(x))
+        else:
+            travel = length*left+radius*math.log1p(.5*(1-c)*math.expm1(-2*x))
+        slip = travel/stiffness_Pa_m
+        return dict(shear_Pa=_on_disk(direction, end_Pa), onset=onset, slip_m=slip,
+                    loss_J_m2=slip*end_Pa)
+
     def rates(t):
         cap = radius*(1-t)+end_Pa*t
         flow = max(0., length*math.tanh(angle(t))-slope)

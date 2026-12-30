@@ -2751,7 +2751,7 @@ be strictly positive. For normalized time t solve for the exit in
 w = t/(1−t) using the positive root of
 |s₀ + w(s₀ + b)|² = (C₀ + w C₁)². During sliding let c be the cosine
 between shear and increment b. Integrate d(atanh c)/dt = |b|/C(t)
-and use adaptive quadrature for slip rate (|b| c − C′)/k and its
+and for changing cap use adaptive quadrature for slip rate (|b| c − C′)/k and its
 product with C. The example ends at (0.235294, 0.441176) Pa and
 dissipates 0.705839 J/m². Checks include a direct ODE, subdivision,
 rapid rotation and a vanishing end-cap limit. Boundary outputs rounded
@@ -2761,11 +2761,23 @@ point reference does not change the strip solver.
 
 初始剪力与直线试剪增量 b、始末摩擦限用 Pa，切向刚度用 Pa/m，
 两端上限均须严格为正。以 w = t/(1−t) 解上式正根求离开弹性盘的时刻。
-滑移时剪力与 b 的夹角余弦 c 满足 d(atanh c)/dt = |b|/C(t)，自适应
+滑移时剪力与 b 的夹角余弦 c 满足 d(atanh c)/dt = |b|/C(t)，变限时自适应
 积分滑移率和耗散率。上例末剪力 (0.235294, 0.441176) Pa，耗散
 0.705839 J/m²。核对直接微分方程、分步、快速转向与末限趋零。
 边界输出若舍入越界则向内缩以便重启。近相切和尺度极差时仍对舍入敏感。
 独立点对照未更改条带求解器。
+
+With constant cap C, initial sliding cosine c₀ ≥ 0 and sliding
+fraction f, put x=f|b|/C. Integrating tanh gives
+(C/k) log(cosh x + c₀ sinh x) metres of slip. For x≤1, compute
+cosh x − 1 as 2 sinh²(x/2) and use log1p. For larger x factor out
+exp x. Work per area is C times slip. This calculation follows the
+exit decision. A rounded end norm can still hide tiny tangential exits.
+
+若摩擦限 C 恒定，滑移初始余弦 c₀ 非负，滑移占时比例 f，则令
+x=f|b|/C。积分双曲正切可得上式滑移量，乘 C 得单位面积耗散。
+小 x 使用半角及 log1p，大 x 提取指数因子。该公式用于判定滑移
+之后，末态模长舍入仍可能掩盖微小相切越界。
 
 #### Common refinement in time / 各时刻接触区的公共剖分
 

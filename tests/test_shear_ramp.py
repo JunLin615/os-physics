@@ -24,6 +24,20 @@ class ShearRamp(unittest.TestCase):
             self.assertAlmostEqual(r["loss_J_m2"], turn+math.log1p(math.exp(-2*turn))-math.log(2))
             self.assertAlmostEqual(r["shear_Pa"][1], math.tanh(turn))
 
+    def test_tangent_and_reversal(self):
+        # log(cosh(x)) rounds to zero for tiny x if evaluated directly.
+        for x in (3e-8, 1e-6, 1e-4):
+            r = advance([1., 0.], [0., x], 1., 1., 2.)
+            self.assertAlmostEqual(r["slip_m"], x*x*(1-x*x/6)/4, delta=x*x*1e-14)
+        r = advance([1., 0.], [-4., 0.], 1., 1., 4.)
+        self.assertAlmostEqual(r["slip_m"], .5)
+        for x in (.9, 1.1, 100.):
+            # 3-4-5 triangle gives an initial outward cosine 0.6.
+            r = advance([3., 4.], [5*x, 0.], 5., 5., 2.)
+            exact = 2.5*math.log(.8*math.exp(x)+.2*math.exp(-x))
+            self.assertAlmostEqual(r["slip_m"], exact, delta=1e-13)
+            self.assertAlmostEqual(r["loss_J_m2"], 5*exact, delta=1e-12)
+
     def test_release_limit(self):
         slip, work = _release(np.array([1., 0.]), np.array([0., 1.]), 1., 1.)
         r = advance([1., 0.], [0., 1.], 1., 1e-10, 1.)
