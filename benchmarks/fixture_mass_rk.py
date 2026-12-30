@@ -46,12 +46,31 @@ def coefficients(body, field, rise, counts, state):
     return dk[free][:, free], first[free], (.5*(plus+minus))[free], (.5*(plus-minus)-linear)[free]
 
 
-def model(run, *, operators=None, geometry=None):
+def release_horizontal(state):
+    """Retain the static reference but release all horizontal datum DOFs in motion."""
+    from scipy.sparse import csr_matrix
+
+    free = state["free"]
+    full = np.arange(len(state["initial"]))
+    fixed = np.setdiff1d(full, free)
+    if len(fixed) != 3 or np.any(fixed % 3 == 2) or np.any(state["initial"][fixed]):
+        raise ValueError("expected three zero horizontal datum constraints")
+    trace, *settings = state["cut_law"]
+    if np.any(free[trace.nonzero()[1]] % 3 != 2):
+        raise ValueError("expected vertical contact trace")
+    restrict = csr_matrix((np.ones(len(free)), (np.arange(len(free)), free)),
+                          shape=(len(free), len(full)))
+    return dict(state, free=full, cut_law=(trace @ restrict, *settings))
+
+
+def model(run, *, operators=None, geometry=None, unpin=False):
     start, end = temperatures(run, .01, 1)
     records = []
     replay(dict(run, tolerance_N=1.e-11), [start], 6.e-6, 2700., 0., 0.,
            observe=lambda state, frame, u: records.append(state))
     state, = records
+    if unpin:
+        state = release_horizontal(state)
     solid = run["mechanical"]
     coords = np.asarray(mesh(solid, SIZE, "bench")["nodes_m"])
     transfer = basis(coords, run["thermal"], "P1")
