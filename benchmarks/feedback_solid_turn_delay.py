@@ -4,6 +4,7 @@ import json
 
 import numpy as np
 
+from .feedback_solid_bdf import advance
 from .feedback_solid_dual_clip import paired
 from .feedback_solid_intersections import basis
 from .feedback_solid_paired_turn import graded_prism, study
@@ -22,7 +23,8 @@ def passages(times, data, threshold):
     return result
 
 
-def track(turn, duration, counts):
+def track(turn, duration, counts, method="exponential"):
+    stepper = {"exponential": integrate, "bdf2": advance}[method]
     if not 0 < duration < np.inf:
         raise ValueError("positive duration required")
     if "unresolved" in turn:
@@ -57,7 +59,7 @@ def track(turn, duration, counts):
                         times.append(float(duration*(leg+i/count)))
                         samples.append(float(300.+d[center]))
 
-                    current, info = integrate(current, H, C, heat, duration, count,
+                    current, info = stepper(current, H, C, heat, duration, count,
                                               scales=(previous/start, target/start), observe=observe)
                     info.update(odd_norm_K=float(np.linalg.norm(odd.T @ current)),
                                 peak_K=float(300.+current.max()),
@@ -66,7 +68,7 @@ def track(turn, duration, counts):
             except (ValueError, RuntimeError, ArithmeticError, np.linalg.LinAlgError) as exc:
                 row["unresolved"] = str(exc)
             row["passages_s"] = passages(times, samples, threshold)
-    return dict(start_W=start, target_W=target, ramp_s=duration, hold_s=duration,
+    return dict(method=method, start_W=start, target_W=target, ramp_s=duration, hold_s=duration,
                 power_crossing_s=duration/2, threshold_K=threshold, paths=paths)
 
 
@@ -75,13 +77,15 @@ if __name__ == "__main__":
     for key, default in (("n", 6), ("depth", 4), ("order", 3), ("rise", 11.),
                          ("offset", .01), ("horizontal", 1.), ("vertical", 2.)):
         p.add_argument("--"+key, type=type(default), default=default)
+    p.add_argument("--method", choices=("exponential", "bdf2"), default="exponential")
     p.add_argument("--duration", type=float, default=.001)
     p.add_argument("--counts", type=int, nargs="+", default=[16, 32])
     args = vars(p.parse_args())
+    method = args.pop("method")
     duration, counts = args.pop("duration"), args.pop("counts")
     try:
         turn = study(**args)
-        result = dict(turn=turn, transient=track(turn, duration, counts))
+        result = dict(turn=turn, transient=track(turn, duration, counts, method))
     except (ValueError, ArithmeticError, RuntimeError, np.linalg.LinAlgError) as exc:
-        result = dict(args, duration=duration, counts=counts, unresolved=str(exc))
+        result = dict(args, method=method, duration=duration, counts=counts, unresolved=str(exc))
     print(json.dumps(result, allow_nan=False))
