@@ -2134,3 +2134,42 @@ truncation nor time error has been bounded.
 进一步加密后不再一致。128 模态、512 段时平板均温储能缺口小于 1e−20 J，
 但末温差沿 1001 个等距点采样仍出现垫块 −15.54 µK、平板 −0.182 µK。
 仅为采样极值，不保证非负。滑移窄条仅宽 0.2 µm。模态与时间误差均未定界。
+
+### Can a missing tail restore positivity? / 补尾项就能恢复非负吗？
+
+```sh
+python -Werror -m unittest test_partner_positivity test_partner_cosine test_partner_normal
+python -Werror -m benchmarks.shoe_partner_cosine --count 128 --bins 512 > ../cosine128.json
+python -Werror -m benchmarks.shoe_partner_positivity --read ../cosine128.json
+```
+
+A partial sum may dip below zero even for a positive input. Check retained
+moments directly. With x=y/L, choose integer v and test the nonnegative
+mask |Σ vⱼ exp(iπjx)|². Its mean is r₀ and its cosine coefficients are
+√2 rₖ for k>0, where rₖ = Σ vⱼ vⱼ₊ₖ. It ignores all modes above its degree.
+A Toeplitz eigenvector suggests v. Recheck the dot product against the
+stored binary64 coefficients with integers, fractions and an enclosure
+of √2. A negative result excludes every nonnegative completion at those
+moments. Dividing the deficit by the mask RMS bounds the required
+coefficient correction from below in Euclidean norm. Dividing by
+(Σ|vⱼ|)² bounds mean negative part from below. Failure to find a witness
+leaves positivity open.
+
+即使原场非负，部分和也可能出现负值。直接检验已保留的矩。取 x=y/L 和
+整数向量 v，使用非负权 |Σ vⱼ exp(iπjx)|²。令 rₖ = Σ vⱼ vⱼ₊ₖ，权均值
+为 r₀，其余余弦系数为 √2 rₖ。更高模态无法改变加权积分。由托普利茨
+矩阵特征向量选取整数候选，再用分数及 √2 包络复核已存双精度系数的
+加权积分。负值排除所有保留这些矩的非负延拓。缺口除以权的均方根得到
+系数修正的二范数下限，除以 (Σ|vⱼ|)² 得到负部均值下限。找不到反例则未决。
+
+At 128 modes and 512 bins, even the first 16 shoe moments and first 8
+sheet moments separately exclude nonnegative completions. Using all
+128 gives retained correction floors of about 2.24e−11 and 1.22e−10 K
+respectively. The masks check the stored vectors only. The test says
+nothing about rounding in the solver, the continuous solution or whether
+the discrepancy comes from time or spatial truncation.
+
+128 模态、512 段时，仅取垫块前 16 个矩和平板前 8 个矩便分别排除
+非负延拓。用全 128 项时，保留系数修正下限约为 2.24e−11 与
+1.22e−10 K。只核对存储向量，未约束求解过程舍入和连续解，也未区分
+时间与空间截断的影响。
