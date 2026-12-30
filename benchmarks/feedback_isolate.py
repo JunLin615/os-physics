@@ -51,7 +51,7 @@ def isolate(watts="1", depth=24):
     iv = MPIntervalContext()
     iv.dps = 35
     p = iv.mpf(watts)
-    if not 0 < p <= 1 or type(depth) is not int or not 0 <= depth <= 45:
+    if not (0 < p.a and p.b <= 1) or type(depth) is not int or not 0 <= depth <= 45:
         raise ValueError("use 0 < watts <= 1 and depth 0..45")
     stack = [(300., 360., 0)]
     roots, unresolved = [], []
@@ -59,17 +59,19 @@ def isolate(watts="1", depth=24):
     while stack:
         a, b, level = stack.pop()
         value, slope, denom = equation(iv, iv.mpf([a, b]), p)
-        if denom > 0:
-            if value > 0 or value < 0:
+        # Test singleton endpoints. Ordering an overlapping interval can raise
+        # on mpmath 1.4. Keep every undecidable sign for subdivision.
+        if denom.a > 0:
+            if value.a > 0 or value.b < 0:
                 excluded += 1
                 continue
-            if slope > 0 or slope < 0:
+            if slope.a > 0 or slope.b < 0:
                 left, right = [equation(iv, iv.mpf(t), p)[0] for t in (a, b)]
-                if (left > 0 and right > 0) or (left < 0 and right < 0):
+                if (left.a > 0 and right.a > 0) or (left.b < 0 and right.b < 0):
                     excluded += 1
                     continue
-                if left*right < 0 and level == depth:
-                    roots.append(dict(bracket_K=[a, b], rising=bool(slope > 0)))
+                if (left*right).b < 0 and level == depth:
+                    roots.append(dict(bracket_K=[a, b], rising=bool(slope.a > 0)))
                     continue
         if level == depth:
             unresolved.append([a, b])

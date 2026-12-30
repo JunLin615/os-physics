@@ -12,7 +12,7 @@ from .feedback_roots import problem, residual
 def derivative(iv, temperature):
     """Return numerator of dP/dT, its derivative and P in watts."""
     (d, dd, d2), (a, da, a2) = components(iv, temperature)
-    if not (d > 0 and a > 0):
+    if not (d.a > 0 and a.a > 0):
         return None
     x = temperature-300
     return ((d+x*dd)*a-x*d*da, (2*dd+x*d2)*a-x*d*a2, x*d/(60*a))
@@ -30,19 +30,19 @@ def folds(depth=24):
         data = derivative(iv, iv.mpf([lo, hi]))
         if data is not None:
             h, slope, watts = data
-            if h > 0 or h < 0 or watts > 1:
+            if h.a > 0 or h.b < 0 or watts.a > 1:
                 continue
-            if slope > 0 or slope < 0:
+            if slope.a > 0 or slope.b < 0:
                 left, right = [derivative(iv, iv.mpf(t))[0] for t in (lo, hi)]
-                if left*right > 0:
+                if (left*right).a > 0:
                     continue
-                if left*right < 0 and level == depth and watts <= 1:
+                if (left*right).b < 0 and level == depth and watts.b <= 1:
                     # Use a mean-value power bound to limit dependency inflation.
                     mid = iv.mpf((lo+hi)/2)
                     center = derivative(iv, mid)[2]
                     a = components(iv, iv.mpf([lo, hi]))[1][0]
                     bound = center+h/(60*a**2)*(iv.mpf([lo, hi])-mid)
-                    results.append(dict(bracket_K=[lo, hi], kind="min" if slope > 0 else "max",
+                    results.append(dict(bracket_K=[lo, hi], kind="min" if slope.a > 0 else "max",
                                         power_W=str(bound)))
                     continue
         if level == depth:
