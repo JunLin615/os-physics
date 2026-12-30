@@ -5,7 +5,7 @@ import json
 import numpy as np
 
 from .fixture_initial_ramp import prepare
-from .fixture_mass_aperture import aperture as weights, readout
+from .fixture_mass_aperture import aperture as weights, pitch, readout
 from .fixture_mass_rk import integrate, model
 
 
@@ -65,8 +65,8 @@ def check(layers=(1, 2, 4), betas=(0., 1.8e-8), tolerance=1.e-8, live=False,
             rows.append(row)
             patch = []
 
-            def register(body, free):
-                patch.append(weights(body)[free])
+            def register(body, free, volume):
+                patch.extend([weights(body)[free], pitch(body, volume)[free]])
 
             try:
                 dynamics, probe, residual = model(
@@ -84,17 +84,19 @@ def check(layers=(1, 2, 4), betas=(0., 1.8e-8), tolerance=1.e-8, live=False,
                         dense = {}
 
                         def observe(sol):
-                            probes = np.stack((probe, patch[0]))
-                            point, area = readout(sol, probes, np.array(gate)/duration)
-                            dense.update(point_nrad=point, area_nrad=area)
+                            probes = np.stack((probe, *patch))
+                            point, area, rigid = readout(sol, probes, np.array(gate)/duration)
+                            dense.update(point_nrad=point, area_nrad=area, pitch_nrad=rigid)
 
                         pair[name] = integrate(acc, probe, duration, gate, tolerance,
                                                observe=observe if aperture else None)
                         if aperture:
                             pair[name]["dense"] = dense
                     if aperture:
-                        for key in ("area_nrad", "point_nrad"):
+                        for key in ("area_nrad", "point_nrad", "pitch_nrad"):
                             pair[key] = pair["damped"]["dense"][key]-pair["baseline"]["dense"][key]
+                        for name in ("area", "point"):
+                            pair[name+"_residual_nrad"] = pair[name+"_nrad"]-pair["pitch_nrad"]
                     pair["change_nrad"] = pair["damped"]["mean_nrad"]-pair["baseline"]["mean_nrad"]
                 except ArithmeticError as exc:
                     pair.update(unresolved=str(exc))

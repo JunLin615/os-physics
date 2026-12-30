@@ -6,11 +6,28 @@ import numpy as np
 from .fixture_transfer import SIZE
 
 
-def aperture(body):
-    """P2 mean difference between two top windows 4 mm by 8 mm, in nrad."""
+def geometry(body):
     xyz = np.asarray(body["nodes_m"])
     cells = body["tetrahedra"]
     edges = sorted({tuple(sorted(pair)) for cell in cells for pair in combinations(cell, 2)})
+    return xyz, cells, edges
+
+
+def pitch(body, volume):
+    """Volume least-squares rotation about the centroidal y axis in nrad."""
+    xyz, _, edges = geometry(body)
+    nodes = np.vstack((xyz, xyz[np.asarray(edges)].mean(axis=1)))
+    rotation = np.cross([0., 1., 0.], nodes-SIZE/2).ravel()
+    inertia = np.prod(SIZE)*(SIZE[0]**2+SIZE[2]**2)/12
+    weights = volume @ rotation
+    if not np.isclose(rotation @ weights, inertia, atol=0., rtol=1.e-11):
+        raise ValueError("inconsistent fixture volume inertia")
+    return weights*(1.e9/inertia)
+
+
+def aperture(body):
+    """P2 mean difference between two top windows 4 mm by 8 mm, in nrad."""
+    xyz, cells, edges = geometry(body)
     index = {edge: len(xyz)+i for i, edge in enumerate(edges)}
     weights = np.zeros((len(xyz)+len(edges), 3))
     areas = np.zeros(2)
