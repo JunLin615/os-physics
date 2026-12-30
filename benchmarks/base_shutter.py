@@ -3,12 +3,15 @@ import argparse
 import json
 
 import numpy as np
+from scipy.linalg import eigh
 
 from .base_critical import support
 from .base_factor import Elastic, _weights, real
 from .base_hex import _trace, assemble
 from .base_matrix import taylor
 from .base_rates import bound
+from .base_sync import _propagate
+from .base_time_bound import account_time
 
 
 def average(knots, integral, width_s):
@@ -30,7 +33,22 @@ def average(knots, integral, width_s):
     return steps[(steps >= a) & (steps <= b)], trace
 
 
-def study(divisions=2, transverse=None, widths_s=(.00025, .00025)):
+def gate_modes(square, projection, force, times, samples, damping, tau, width_s):
+    """Gate means and a uniform eighth derivative bound between shifted corners."""
+    if not 0 < width_s < np.inf:
+        raise ValueError("need a positive finite gate width")
+    ends = np.r_[np.asarray(samples)-width_s/2, np.asarray(samples)+width_s/2]
+    if not np.all((ends >= times[0]) & (ends <= times[-1])):
+        raise ValueError("modal gate extends beyond history")
+    primitive, eighth = _propagate(square, projection, force, times, ends, damping,
+                                   tau, True, integrate=True)
+    start, stop = np.split(primitive, 2)
+    # Each endpoint stays on one ramp per translated panel. The global
+    # maximum applies on either ramp, even if the gate crosses a corner.
+    return (stop-start)/width_s, np.full_like(eighth, 2*eighth.max()/width_s)
+
+
+def study(divisions=2, transverse=None, widths_s=(.00025, .00025), time_guard_rad=None):
     widths = np.asarray(widths_s, float)
     if widths.shape != (2,) or not np.all((widths > 0) & (widths < .010)):
         raise ValueError("need two positive physical durations under 10 ms")
@@ -38,10 +56,11 @@ def study(divisions=2, transverse=None, widths_s=(.00025, .00025)):
     sensors, weights = _weights(divisions, boxes, {"second"}, transverse=transverse)
     _, _, times, drive, tau = support(1)
     damping = 216.83874299135
-    traces = []
+    traces, chords = [], []
     for i, box in enumerate(boxes.values()):
         m, k, load, w, _ = assemble(divisions, transverse=transverse, bounds_m=box,
                                     allow_partial=i == 1)
+        chords.append(w)
         knots, integral = _trace(m, k, load, w, times, drive, damping, tau, integrate=True)
         traces.append(average(knots, integral, widths[i]))
     (a, first), (b, second) = traces
@@ -49,6 +68,19 @@ def study(divisions=2, transverse=None, widths_s=(.00025, .00025)):
     # covers its full gate, even when it straddles a drive slope change.
     knots = np.r_[a[a < .0105], .0105, b[b > .0105]]
     result = bound(knots, first, second=second)
+    if time_guard_rad is not None:
+        square, modes = eigh(k.toarray(), m.toarray())
+        if square[0] <= 0:
+            raise ValueError("check clamping")
+        force = -drive @ load.T @ modes
+
+        def reference(i):
+            projection = chords[i] @ modes
+            return lambda t: gate_modes(square, projection, force, times, t, damping, tau, widths[i])
+
+        windows, allowance = account_time(result, knots, times, first, reference(0),
+                                         time_guard_rad, second=(second, reference(1)))
+        result.update(windows=windows, time_bound_rad=allowance, time_guard_rad=time_guard_rad)
     keys = ("minimum", "maximum")
     pairs = np.array([[.0065, .0145]] + [result[k][p+"samples_s"]
                      for k in keys for p in ("", "independent_")])
@@ -72,5 +104,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--divisions", type=int, default=2)
     parser.add_argument("--transverse", type=int, nargs=2)
+    parser.add_argument("--time-guard-rad", type=float)
     parser.add_argument("--widths-s", type=float, nargs=2, default=[.00025, .00025])
     print(json.dumps(study(**vars(parser.parse_args())), allow_nan=False))
