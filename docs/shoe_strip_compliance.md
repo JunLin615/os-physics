@@ -4755,3 +4755,45 @@ prove equality of the moving partner's barycentric position.
 只匹配两侧均唯一且源格、分配格、鞋材料坐标、面节点顺序、相对时间端点
 全部相等的片。分别列出其余编号，包括重复键。变化只针对已配对部分。
 面相同不保证运动配对点的重心坐标相同。
+
+### Compare different segment partitions / 对齐不同分片
+
+Save the JSON output of the three coarse rebalancing commands above
+with --capacity-audit as raw.json, insulated.json and shifted.json in
+the parent directory. Keep the same seed, source grid and quadrature.
+
+```sh
+python -Werror -m benchmarks.shoe_work_domain ../raw.json ../insulated.json
+python -Werror -m benchmarks.shoe_work_domain ../insulated.json ../shifted.json
+```
+
+On the seed and final paths group by exact shoe material coordinate
+and source bin. Cut each group at the union of recorded leg fractions.
+Cell indices refer to adjacent entries of fraction. Keep both lists of
+piece IDs, including changes of ordered face nodes and multiple coverage.
+Point supports have their own lists. No deposit in a cell means no
+recorded positive heat there. Matching nodes does not fix a platen point.
+
+delta_J sums the two stored heat shares once per piece, trial minus
+reference. Compare sum_abs_group_J with its magnitude for cancellation.
+moment_J_s bounds the difference of first time moments since startup
+(two milliseconds total). after_cut_J_s uses max(t−cut,0) at each knot.
+Place each signed mass at its most favorable or unfavorable endpoint for
+each reading. Use exact rational arithmetic on stored numbers and round
+intervals outwards. Scalar sums are nearest floats. The relaxation allows
+any independent nonnegative measure on each closed support, even for
+identical records. Different cuts need not attain extrema together.
+No slip law, capacity feasibility, temporal distribution or physical
+work accuracy follows from these enclosures. Retain all previous flags.
+
+将上述三组粗格命令加 --capacity-audit 的标准输出按顺序保存为上级目录下
+raw.json、insulated.json、shifted.json。固定初态、热源格和求积点。
+初始与末次分别按鞋材料坐标和源格精确分组，用两侧段内相对时间端点并集
+切分。每格保留两边片号列表，区分节点顺序变化、单侧与多重覆盖，点支持
+单列。无记录仅表示未记正热量。同面不保证压板材料位置相同。
+
+两体热量各片只计一次，取试验减参照。对照逐组绝对差之和与净差。
+一阶矩自两毫秒往返起点计，各切点另给正部函数 max(t−切点,0) 的功积分差。
+每片质量按符号取最不利端点，用所存数的有理值计算，区间向外舍入，标量取
+最近浮点。即使记录相同也允许独立非负分布，各切点极值未必同时达到。
+不保证滑移律、容量可行、实际功或注热时序正确，保留原告警。
