@@ -5057,3 +5057,26 @@ reading. It gives no continuum error bound or internal instruction trace.
 上列四项依次为因子造成的读数差和代回、还原缩放、求值三个增量的
 环境差（C 减 A，单位牛）。冻结 A 时代回项绝对值最大，80 与 110 位
 转为浮点输出相同。仅限此读数，不推断库内部指令或连续体误差。
+
+### Before scaling / 缩放之前
+
+`python -Werror -m benchmarks.layer_unscaled ../a_stages.json --digits 80`
+solves two dense systems by decimal partial pivoting. The first uses the
+stored free stiffness and load, the second their stored scaled versions.
+Map the second solution back with the stored diagonal. Compare both in
+the original weighted reaction, then continue through the triangular
+stages above. Repeat on C's own export and at 110 digits.
+
+For the two **different** production snapshots, C minus A before scaling
+was +1.92753e−13 N. Relative to their own unscaled solutions the displayed
+errors were −1.13583e−12 N on A and +1.99083e−13 N on C. Subtracting the
+former error from the latter and adding the unscaled difference recovers
++1.52767e−12 N. Small decimal residuals concern stored equations only.
+They do not measure errors in assembly, spatial resolution or physics.
+
+用十进制列主元消去法分别解存储的自由方程及缩放后方程。后者按存储
+对角线还原，统一代入原反力公式，再接上节分账。用 A 和 C 各自生产
+快照分别算 80 与 110 位。未缩放读数 C 减 A 为 +1.92753e−13 N。
+显示值相对各自未缩放解的差，A 为 −1.13583e−12 N，C 为
++1.99083e−13 N。两差相减加回未缩放差，恢复 +1.52767e−12 N。
+十进制残差仅检验存储方程，未量化组装、空间离散与物理误差。
