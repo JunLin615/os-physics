@@ -2847,3 +2847,25 @@ temperature history.
 拟合这些读数所需的附加半径。即使分开检验，保留样本、标定与分流
 仍要求联合不可区分。正值仅排除此条件集合下的拟合。两项分开最优
 可能使用不同增益或偏置，重叠不能验证物理模型或确定真实温度历程。
+
+### Integrated relocation budget / 转移能量约束
+
+Repeat the free 20 ms holdout with 30 mW imbalance and add
+`--spill-energy-J 1.4e-8`. This independent assumption limits the
+actual energy reaching the patch from the bead heater after gain,
+over a whole pulse, in joules. Keep the instantaneous fraction and
+normalized spatial constraints. Let u be relocated power divided by
+100 mW and U the maximum gain times the fraction limit. For a causal
+heating duration t, use ∫u² dt ≤ min(tU², UE / 0.1 W) in the thermal
+energy estimate. A full-strength burst followed by zero can saturate
+this integral bound, even for small average power. Each sample uses
+a separate worst case, so the result can still overestimate errors
+for one common history. Omitting this option keeps the old costs.
+
+按 30 mW 半区差重跑 20 ms 自由留出，增加上述选项。E 是经增益后
+整次脉冲从珠加热器实际转移至斑块的能量上限（J），属额外独立假设。
+仍限制瞬时转移比例与归一化空间分布。设实际转移功率除以 100 mW
+为 u，增益上限乘转移比例上限为 U，因果加热时长为 t，采用上式
+约束热能估计中的平方积分。即使平均功率很小，满幅短脉冲仍可能
+达到该积分界。各时刻分别取最坏值，对共同历程仍可能高估。不指定
+此项时保留原代价。
