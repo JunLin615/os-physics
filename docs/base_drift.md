@@ -6028,3 +6028,57 @@ before their shear fronts. No selection or measurement claim follows.
 尾界、两档求积差、两参照差均满足，未认证浮点误差。四面体读数
 未变。按两参照并计模态余项，主检验末四窗均超 10 nm，最大
 27.488 nm。剪切波尚未到达时两横向分量误差均明显。仅合成对照。
+
+### Cross-axis response and parity / 轴间传递与对称性
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.base_probe_wave_axes --check
+python -Werror -m benchmarks.base_probe_wave_axes --mirror yz --check
+for option in '--n 24' '--k 4'; do
+  python -Werror -m benchmarks.base_probe_wave_axes $option
+  python -Werror -m benchmarks.base_probe_wave_axes $option --mirror yz
+done
+```
+
+On the used eighth pulse compute a gate matrix with readout rows
+and base-drive columns. Apply the previous damped ramp formula to
+all tetrahedral modes, using each row's sensor lag. Keep initial
+memory out of that matrix. At gate five of the default 12×2×2 result,
+the x drive alone produces (+14.368,+22.097) nm in y,z. The same-axis
+errors including memory are (+.237,−.068,+1.245) nm.
+
+Read four points obtained by reflecting y and z about their midplanes.
+For signs S=diag(1,±1,±1) the response at the original probe in the
+reflected mesh equals S times the matrix at the reflected point times S,
+by isotropy. Add sensor memory once. Check all four by reflecting the
+nodes, restoring positive orientation and running base_history with
+the original probe and drive. The two checked grids differ by at most
+3×10⁻¹⁸ m between routes. The sensor mean instead averages the four
+matrices without signs. For a locally mirrored yz mesh, reflection
+preserves the mesh, so the sensor mean removes off-diagonal terms,
+while the mesh mean leaves the original response unchanged.
+
+| Grid 网格 | Local mirror 局部镜像 | Same axis 同轴 | Original 原点位 | Sensor mean 四点均值 | Mesh mean 四剖分均值 |
+|---|---|---|---|---|---|
+| 12×2×2 | none | 4.507 | 27.488 | 32.207 | 14.330 |
+| 12×2×2 | yz | 77.710 | 79.114 | 77.710 | 79.114 |
+| 24×2×2 | none | 5.051 | 14.854 | 19.089 | 12.531 |
+| 24×2×2 | yz | 53.922 | 54.846 | 53.922 | 54.846 |
+| 12×4×4 | none | 31.622 | 28.667 | 24.053 | 24.830 |
+| 12×4×4 | yz | 67.846 | 67.942 | 67.846 | 67.942 |
+
+Entries are peak gate error norms in nm against the Green reference,
+identical at all four points during these gates. Dropping cross terms
+uses prior knowledge of this slab interval. Enforcing parity or
+averaging reflected meshes does not resolve the 10 nm failure.
+
+沿用第八次合成激励。矩阵行是读数轴，列是激励轴，各行独立滤波，
+初态另计一次。默认 12×2×2 第五窗仅 x 激励就在 y、z 产生
+(+14.368,+22.097) nm。同轴含初态误差为 (+.237,−.068,+1.245) nm。
+关于 y、z 中面反射，按各向同性对反射点的矩阵左右乘方向符号即可
+求原测点在反射网格上的响应。另直接反射节点并恢复正定向，原测点
+及激励不动，两档四种反射与安装逻辑相差至多 3×10⁻¹⁸ m。直接平均
+四点则不乘方向符号。局部 yz 镜像使网格反射对称，此时平均测点消去
+交叉项，平均网格保持原值。表列各窗误差范数最大值，单位 nm。
+去交叉项借用了平面解先验。强制对称或平均剖分仍未解决原失败。
