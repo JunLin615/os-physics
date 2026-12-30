@@ -1651,3 +1651,34 @@ to 2.825 nm. These changes do not bound finite-area effects elsewhere.
 单独加密 x、y、z 时第二窗点值约 −72.198、−72.414、−72.460 µm。
 五个网格中，20 mm 方形测区第二窗均值减点值约为 0.00037 至
 2.825 nm。不能据此约束其他位置的面积效应。
+
+### Global polynomial check / 全局多项式核对
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.base_probe_ritz
+python -m benchmarks.base_probe_ritz --degrees 5 --slopes 1 -1
+python -m benchmarks.base_probe_tensor --patch-m .02 .02
+```
+
+Keep the same synthetic drive, filtering, windows and 20 mm square. Replace
+the bricks with a single global Legendre expansion of degrees (2p,p,p).
+Adjacent polynomial sums enforce the clamp. Integrate with degree+1 Gauss
+points per axis. The modal time propagator is shared. For p=2 through 5,
+the second window gives −72.2082, −72.2048, −72.1985 and −72.2108 µm.
+Agreement at 600 coordinates with the quadratic bricks (−72.1990 µm)
+does not bound spatial error. At p=5 retaining nine modes changes the
+reading by −4.34 nm. Eight splits a repeated mode and is rejected.
+The separable sensitivity multiplies factors 1+slope·t for t from −1 to 1
+across each requested interval. Report both area and sensitivity coverage,
+normalizing the reading on the overlap. Slopes (+1,−1) change the full
+p=5 reading by +8.29 nm. These are finite comparisons without calibration.
+
+保持同一合成激励、滤波、时间窗和 20 mm 方测区。在整个支座上使用
+(2p,p,p) 阶勒让德多项式，相邻两项之和满足固支，各轴高斯点数为阶次加一。
+共用模态时间推进。p 从 2 到 5 时第二窗为 −72.2082、−72.2048、−72.1985、
+−72.2108 µm。600 自由度时虽与二次砖的 −72.1990 µm 接近，仍不能约束
+空间误差。p=5 保留九阶改变 −4.34 nm，八阶拆开重根被拒绝。两轴灵敏度
+因子 1+slope·t 相乘，t 沿请求区间从 −1 到 1。分别报告面积和灵敏度覆盖率，
+只对重叠部分归一化。斜率 (+1,−1) 使 p=5 全阶结果改变 +8.29 nm。
+仅离散比较，未经实测标定。
