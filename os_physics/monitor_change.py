@@ -21,8 +21,29 @@ def _distance(pieces):
     return total
 
 
+def _relative(groups, jitter, panels, depth):
+    """Supremum of signed hinge area over continuous relative offset."""
+    if len(groups) != 2 or any(sum(w for a, b, w in g) for g in groups.values()):
+        raise ValueError("relative search requires two zero-total clock groups")
+    # Translate the whole kernel to fix one group. For the other, the
+    # derivative of the hinge sum is minus the signed cumulative mass
+    # a.e., so its L1 norm controls translations even across point gates.
+    moving, fixed = sorted(groups.values(), key=_distance)
+    rate = _distance(moving)
+    span = sum(map(_number, jitter.values()))
+    radius = span/panels
+    lo, hi = 0, 0
+    for i in range(panels):
+        delta = (2*i+1)*radius-span
+        pieces = fixed+[(a+delta, b+delta, w) for a, b, w in moving]
+        low, high = _kernel(pieces, depth)
+        lo = max(lo, low)
+        hi = max(hi, high+radius*rate)
+    return lo, hi
+
+
 def solve(*, baseline_m, shutters, readings_m, local_error_m, acceleration_m_s2,
-          speed_m_s, bias_change_m, clock_ids, clock_jitter_s, depth=12):
+          speed_m_s, bias_change_m, clock_ids, clock_jitter_s, depth=12, relative_panels=None):
     """Second minus first near/far/near estimate, both in the same frame."""
     length = _number(baseline_m)
     acc, speed = map(_number, (acceleration_m_s2, speed_m_s))
@@ -64,7 +85,16 @@ def solve(*, baseline_m, shutters, readings_m, local_error_m, acceleration_m_s2,
     bounds = dict(curvature=acc*hi, timing=timing, bias_change=_number(bias_change_m),
                   local=sum(abs(c)*_number(e) for c, e in zip(weights, local_error_m)))
     radius = sum(bounds.values())
-    return dict(weights=list(map(float, weights)), indicated_change_rad=float(reading/length),
+    extra = {}
+    if relative_panels is not None:
+        if type(relative_panels) is not int or relative_panels < 1:
+            raise ValueError("positive integer relative_panels required")
+        a, b = _relative(groups, clock_jitter_s, relative_panels, depth)
+        motion = min(bounds["curvature"]+timing, acc*b)
+        radius = motion+bounds["bias_change"]+bounds["local"]
+        extra.update(relative_area_sup_s2=[_round(a, -1), _round(b)],
+                     motion_bound_rad=_round(motion/length))
+    return dict(**extra, weights=list(map(float, weights)), indicated_change_rad=float(reading/length),
                 kernel_area_s2=[_round(lo, -1), _round(hi)], latest_available_s=_round(latest),
                 separate_timing_rad=_round(independent/length),
                 bounds_rad={k: _round(v/length) for k, v in bounds.items()},
