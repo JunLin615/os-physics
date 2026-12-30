@@ -424,3 +424,24 @@ zero. Neither estimate identifies the true gap.
 将上例改为 `stop_gap_errors_m=[1e-7]`，八段时局部伸长上界为
 10.035 µm，共同偏移上界 9.960 µm，低于计算值 10 µm。两种估计的
 面积下界仍为零，均未识别真实间隙。
+
+### Common clearance from displacement readings / 位移读数约束共同间隙
+
+Run `os-physics examples/stop_gap_range.json --fields inside_m,possible_m,solves`.
+Each experiment selects a zero-based stop index in a solid input and closed
+bands in metres for named stop observations. The chosen gaps share one
+unknown value. All other inputs are fixed. Each bisection box uses the
+intersection of available energy and secant bounds over the **whole** box.
+One disjoint prediction excludes it. Full containment of every prediction
+gives `inside_m`. Numerical failure alone or partial overlap at maximum
+depth stays unresolved in `possible_m`. Work may grow as 2^depth.
+The synthetic 9.59–9.62 µm reading leaves 8.9375–9.03125 µm possible at
+depth six with no box fully inside. This is a conditional discrete-model
+comparison, without floating-point certification, mesh or calibration errors.
+
+各实验用从零起的编号选择一个止挡，所有选中止挡共用未知间隙，其余输入固定。
+对每段间隙取能量与割线预测界的交集。任一读数与预测严格分离才排除该段，
+全部预测落在指定闭区间（米）内才纳入 inside_m。单独的数值失败及达到深度上限
+仍无法判定的段均保留在 possible_m。计算量可能随深度指数增长。合成读数
+9.59–9.62 µm 在六层后仅能把可能间隙缩至 8.9375–9.03125 µm，尚无整段确认。
+本例只针对离散模型，未认证舍入、网格或标定误差。
