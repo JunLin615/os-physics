@@ -35,25 +35,39 @@ def corners(counts, origin):
     return origin + _CORNERS @ np.array([1, nx+1, (nx+1)*(ny+1)])
 
 
-def element(grad, volume, D, material, offsets, temperatures):
+def element(grad, volume, D, material, offsets, temperatures, *, reference=None):
     """Integrate with the four vertex values of the affine P2 strain operator."""
     bary, w = _rule()
-    theta = weights(bary @ offsets) @ temperatures
+    Q = weights(bary @ offsets)
+    theta = Q @ temperatures
     factor = volume*w*(1+material["stiffness_law"]["slope_per_K"]*theta)
     strain = theta*(material["alpha_per_K"]+.5*material["alpha_law"]["slope_per_K2"]*theta)
+    thermal = factor*strain
+    if reference is not None:
+        # Difference of E times integrated expansion. Interpolate the
+        # nodal difference directly so the small signal survives.
+        old = Q @ reference
+        change = Q @ (temperatures-reference)
+        slope = material["stiffness_law"]["slope_per_K"]
+        a, b = material["alpha_per_K"], .5*material["alpha_law"]["slope_per_K2"]
+        factor = volume*w*slope*change
+        thermal = volume*w*change*(a+(b+a*slope)*(theta+old)
+                                  +b*slope*(theta**2+theta*old+old**2))
     ops = solid._quadratic_B(grad, np.eye(4))
     moment = (bary.T*factor) @ bary
     block = ops.reshape(24, 30).T @ np.kron(moment, D) @ ops.reshape(24, 30)
-    load = np.einsum("i,ijk,j->k", bary.T @ (factor*strain), ops, D[:, :3].sum(axis=1))
+    load = np.einsum("i,ijk,j->k", bary.T @ thermal, ops, D[:, :3].sum(axis=1))
     return block, load
 
 
-def solve(body, field, counts, *, linearization=None, step=None, cut_order=None, tolerance_N=1.e-11):
-    """Synthetic fixture only. No applied forces apart from thermal strain and stops."""
+def assemble(body, field, counts, *, reference=None):
+    """Return stiffness and force or their changes on the same mesh."""
+
     material, = body["materials"]
     for law in ("alpha_law", "stiffness_law"):
         lo, hi = material[law]["range_delta_K"]
-        if not np.all((field >= lo) & (field <= hi)):
+        if not np.all((field >= lo) & (field <= hi)) or (
+                reference is not None and not np.all((reference >= lo) & (reference <= hi))):
             raise ValueError("outside fixture material table")
     xyz = np.asarray(body["nodes_m"])
     cells = np.asarray(body["tetrahedra"])
@@ -75,7 +89,9 @@ def solve(body, field, counts, *, linearization=None, step=None, cut_order=None,
         # Index the brick by its lower corner, even when it is outside this tetrahedron.
         nx, ny, _ = counts
         origin = cell[0]-offsets[0] @ [1, nx+1, (nx+1)*(ny+1)]
-        block, force = element(grad, volume, D, material, offsets, field[corners(counts, origin)])
+        ids = corners(counts, origin)
+        block, force = element(grad, volume, D, material, offsets, field[ids],
+                               reference=None if reference is None else reference[ids])
         mids = [mapping[tuple(sorted(pair))] for pair in combinations(cell, 2)]
         dofs = (3*np.r_[cell, mids][:, None]+np.arange(3)).ravel()
         load[dofs] += force
@@ -83,6 +99,12 @@ def solve(body, field, counts, *, linearization=None, step=None, cut_order=None,
         blocks.append(block)
         volumes.append(volume)
     stiffness = _sparse.matrix(indices, blocks, load.size)
+    return stiffness, load, xyz, cells, edges, indices, volumes, fixed
+
+
+def solve(body, field, counts, *, linearization=None, step=None, cut_order=None, tolerance_N=1.e-11):
+    """Synthetic fixture only. No applied forces apart from thermal strain and stops."""
+    stiffness, load, xyz, cells, edges, indices, volumes, fixed = assemble(body, field, counts)
     u = np.zeros_like(load)
     free = np.setdiff1d(np.arange(u.size), list(fixed))
     if step is not None:

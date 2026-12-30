@@ -58,3 +58,32 @@ class Trilinear(unittest.TestCase):
         self.assertEqual(row["mechanical_temperature"], "Q1")
         self.assertLess(abs(row["history"][-1]["balance_W"]), 1e-10)
         self.assertIn("mean_stress_Pa", row["path"])
+
+    def test_increment_virtual_work(self):
+        # On a unit simplex change theta from xyz to (1+h)xyz.
+        # Use exact rational moments even for h of one ulp.
+        from fractions import Fraction as F
+
+        points = np.vstack([np.zeros(3), np.eye(3)])
+        grad = np.vstack([-np.ones(3), np.eye(3)])
+        material = dict(alpha_per_K=2., alpha_law=dict(slope_per_K2=6.),
+                        stiffness_law=dict(slope_per_K=.5))
+        mid = np.array([(a+b)/2 for a, b in combinations(points, 2)])
+        u = (np.vstack([points, mid])*[1., 0., 0.]).ravel()
+        temp = np.zeros(8)
+        temp[-1] = 1.
+        for h in (F(1, 2**52), F(-1, 4)):
+            change = [((1+h)**k-1)*F(factorial(k)**3, factorial(3*k+3)) for k in range(4)]
+            K, f = element(grad, 1/6, np.eye(6), material, points,
+                           temp*float(1+h), reference=temp)
+            elastic = float(change[1]/2)
+            thermal = float(2*change[1]+4*change[2]+3*change[3]/2)
+            np.testing.assert_allclose([u @ K @ u, u @ f], [elastic, thermal], rtol=5.e-14, atol=0.)
+
+    def test_increment_range(self):
+        from benchmarks.fixture_trilinear import assemble
+
+        law = dict(range_delta_K=[0., 1.])
+        body = dict(materials=[dict(alpha_law=law, stiffness_law=law)])
+        with self.assertRaisesRegex(ValueError, "outside"):
+            assemble(body, np.ones(8), (1, 1, 1), reference=-np.ones(8))

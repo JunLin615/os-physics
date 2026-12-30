@@ -1018,3 +1018,54 @@ The elastic sign change in this synthetic calculation remains unresolved.
 +4.02070 × 10⁻¹³ 变为 −1.81063 × 10⁻¹⁴ nrad，平衡项从
 +1.17297 × 10⁻¹² 变为 +7.02009 × 10⁻¹⁴ nrad。此合成算例中
 弹性项变号仍未决。
+
+### Assemble the change within each element / 单元内直接组装增量
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.fixture_fixed_ramp --elements
+python -Werror -m benchmarks.fixture_fixed_ramp --elements --delta-K 1e-14
+```
+
+Keep both original motions. For this comparison only, recompute
+the thermal, elastic and damping sources from the two replayed
+mechanical nodal temperature fields. Interpolate their difference
+directly. Let x, y be the old and new temperature offsets at one
+quadrature point, d the interpolated change, s the stiffness slope,
+a the expansion coefficient at the reference and b half its slope.
+The change in relative stiffness is sd. The change in relative
+stiffness times integrated expansion is
+
+```
+d [a + (b + as)(x + y) + bs(x² + xy + y²)].
+```
+
+This finite difference retains the cubic term. Test virtual work
+against exact simplex moments with a one-ulp amplitude change and a
+25% reduction. The benchmark retains the original contact return and
+left operators. defects now absorbs differences between the two source
+assembly methods. Absolute residuals in balance still use each original
+assembly. Rounding in the prescribed temperatures and their transfer
+remains.
+
+保留两条原运动历程。将传给力学的两组节点温度先相减再插值，
+重算热力、弹性和阻尼三项。x、y 是求积点前后温差，d 是插值得到的
+变化，s 为相对刚度斜率，a 是参考温度处的膨胀系数，b 是其斜率的一半。
+相对刚度变化为 sd，上式给出相对刚度乘积分热应变之差，保留三次项。
+用单纯形精确矩核对幅值改变一个浮点间隔和下降 25% 的虚功。
+接触返回和左端算子保持原值。defects 此时也含两种组装方法之差，
+balance 仍按原组装重算绝对残差。指定温度和场传递的舍入仍在。
+
+On the same stack, the two perturbations now give elastic terms
+−4.72501 × 10⁻¹⁵ and −4.72185 × 10⁻¹⁷ nrad. Both signs agree in
+this evaluation. The thermal terms are −1.29449 × 10⁻¹¹ and
+−1.29382 × 10⁻¹³ nrad. Replay means and both absolute equilibrium
+records are unchanged. The incremental balance terms of
++1.45395 × 10⁻¹² and +6.13653 × 10⁻¹⁴ nrad still exceed the elastic
+contributions. The physical sign remains unresolved.
+
+同一环境下，两档单元差分弹性项均为负，分别为 −4.72501 × 10⁻¹⁵ 和
+−4.72185 × 10⁻¹⁷ nrad，热力项为 −1.29449 × 10⁻¹¹ 和
+−1.29382 × 10⁻¹³ nrad。回放均值与两条绝对平衡记录不变。增量平衡项
++1.45395 × 10⁻¹² 和 +6.13653 × 10⁻¹⁴ nrad 仍超过弹性分项，
+物理符号未决。
