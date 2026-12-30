@@ -4,10 +4,24 @@ from fractions import Fraction
 import json
 
 import numpy as np
-from scipy.linalg import cho_factor, cho_solve
+from scipy.linalg import cho_factor, cho_solve, expm
 
 from .base_probe_continuum_clock import pulse
 from .base_probe_ritz_integrals import analytic
+
+
+def affine_lag(h, tau):
+    """End lag and mean lag for an affine displacement over a unit step."""
+    # Dimensionless time. Input is left displacement, change, initial lag.
+    r = h/tau
+    if not 0 < r < np.inf:
+        raise ValueError("invalid step to lag ratio")
+    operator = np.array([[0., 1., 0., 0.], [0., 0., 0., 0.],
+                         [r, 0., -r, 0.], [0., 0., 1., 0.]])
+    result = expm(operator)[2:, :3]
+    if not np.isfinite(result).all():
+        raise ArithmeticError("unresolved lag propagation")
+    return result
 
 
 def study(p=2, enriched=3, steps=4, tau=.005):
@@ -16,6 +30,7 @@ def study(p=2, enriched=3, steps=4, tau=.005):
     if not 0 < tau < np.inf:
         raise ValueError("positive finite lag required")
     h = .001/steps
+    filter_step = affine_lag(h, tau)
     b = h/(tau+h/2)
     M, K, load, read = (np.asarray(a, float) for a in analytic(enriched))
     B = M*(1+10*h)+K*(.00005*h+h*h/4)
@@ -30,7 +45,8 @@ def study(p=2, enriched=3, steps=4, tau=.005):
 
     def forward(reduced):
         u, v = np.zeros((2, len(M)))
-        lag = 0.
+        lag = affine_state = 0.
+        affine = np.zeros(2)
         output = np.zeros(2)
         residual = []
         for i, weight in enumerate(weights):
@@ -45,11 +61,13 @@ def study(p=2, enriched=3, steps=4, tau=.005):
             # Midpoint velocity w, displacement and lag are collocated.
             updated = (1-b)*lag+b*(read @ (u+h/2*w))
             output += weight*(lag+updated)/2
+            affine_state, mean = filter_step @ [read @ u, h*(read @ w), affine_state]
+            affine += weight*mean
             u, v, lag = u+h*w, 2*w-v, updated
-        return output, residual
+        return output, residual, affine
 
-    reference, _ = forward(False)
-    trial, residual = forward(True)
+    reference, _, high_affine = forward(False)
+    trial, residual, low_affine = forward(True)
     du, dv = np.zeros((2, len(M), 2))
     dl = np.zeros(2)
     parts = np.zeros((4, 2))
@@ -63,6 +81,9 @@ def study(p=2, enriched=3, steps=4, tau=.005):
         dl = (1-b)*dl+weight/2
     return dict(p=p, enriched=enriched, steps_per_ms=steps, tau_s=tau,
                 trial_m=trial.tolist(), enriched_m=reference.tolist(),
+                trial_lag_shift_m=(low_affine-trial).tolist(),
+                enriched_lag_shift_m=(high_affine-reference).tolist(),
+                affine_correction_m=(high_affine-low_affine).tolist(),
                 correction_m=(reference-trial).tolist(),
                 contributions_m=dict(zip(("retained", "axial", "section", "mixed"), parts.tolist())),
                 closure_m=(reference-trial-parts.sum(axis=0)).tolist())

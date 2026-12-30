@@ -2801,3 +2801,24 @@ The earlier unresolved split eigenvalue clusters remain unresolved.
 +6.324 nm（四步时 +6.306 nm）。第一窗变化 −0.364 nm。各空间内
 保留全部自由度。此有限比较无法判定连续体符号或 10 nm 精度。先前
 截断重根的情形仍未决。
+
+### Isolating the lag step / 分离滞后离散效应
+
+```sh
+for s in 2 8; do
+  OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.base_probe_dual --p 1 --enriched 2 --steps "$s"
+done
+```
+
+Hold the motion samples fixed. Join displacements linearly and propagate
+the first-order lag and its integral by a matrix exponential. Subtract
+the midpoint exposures to obtain the two lag shifts. For p=2 they change
+from (+4.118, −4.693) nm to (+0.258, −0.294) nm. The adjoint terms
+still refer to midpoint exposures. The affine correction compares the
+two spatial orders with the alternate filter. Motion interpolation and
+time integration errors remain.
+
+保持运动采样不变，线性连接位移，用矩阵指数传播一阶滞后及其积分。
+减去中点法曝光即得滞后离散变化。p=2 时两窗从 (+4.118, −4.693) nm
+变为 (+0.258, −0.294) nm。伴随分解仍对应中点法曝光，仿射修正项
+比较替换滤波方法后的两个空间阶次。运动插值与时间积分误差仍在。
