@@ -4461,3 +4461,38 @@ stress trace still fails this comparison even when the sign agrees.
 This is no certified discretization error for the binary geometry.
 三种范围均与对应外界分离，即使同号也未通过局部应力对照。未对二进制
 几何给出严格离散误差界。
+
+### Can nodal reactions reproduce this footprint? / 节点反力能复现测区吗？
+
+`OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.layer_taper_work`
+pairs the negative axial clamp reaction with two trace tests. Normalize
+both by the **intended** effective area. For nodal interpolation on
+P2 triangles the three vertex shape functions integrate to zero.
+At 2.5 × 2.5 mm virtually all sampled weight lies on one vertex.
+Its signed interpolated integral is zero to roundoff although the
+reported work is large. Instead solve a continuous P2 surface mass
+system for the L² projection. Integrate its load on clipped triangles
+by a 5 × 5 Duffy rule, including the Jacobian. Projection preserves
+the integral but can have negative lobes and extend beyond the patch.
+relative_squared_error is one minus projected squared norm divided
+by the intended squared norm (length product / 25).
+
+在夹持面用负轴向反力分别配对两种试函数，均除以预期有效面积。
+P2 三角形的三个角点形函数积分为零。2.5 mm 方区的节点权几乎只落
+在角点上，插值后有符号面积近零仍可能报出大功。另在裁切三角形用
+含雅可比的 5×5 Duffy 积分，解连续 P2 面质量方程求 L² 投影。其
+积分守恒，但可能出现负瓣和支撑外溢。相对误差平方取一减投影范数
+平方除以预期范数平方（两边长之积除以 25）。
+
+| mm | P2 interpolated area ratio / 插值面积比 | P2 projected range MPa / 投影范围 | Q2 weak MPa / 虚功 |
+|---|---|---|---|
+| 2.5 × 2.5 | ≈0 | [−17.761,−11.419] | −13.479 |
+| 2.5 × 5 | 0.75 | [−12.667,−9.131] | −9.773 |
+| 5 × 5 | 0.9375 | [−7.347,−6.173] | −6.048 |
+
+The P2 grid is 6×2×2. The independent 12×4×4 tensor Q2 trace
+represents all three taper functions on the ideal grid. Its low-corner
+weak values lie inside the earlier enclosures. Some projected P2
+readings still fall outside. Neither comparison bounds the local peak.
+P2 用 6×2×2。独立 12×4×4 张量 Q2 在理想网格可表示三种权，
+低角虚功值均落在先前外界内，部分 P2 投影值仍在界外。未定点峰。
