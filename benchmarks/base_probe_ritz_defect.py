@@ -20,7 +20,7 @@ def defects(M, K, read, force, times, square, modes, beta, modal_force, projecti
     MB = M @ B
     R = K @ B-MB*square
     missing = force-MB @ modal_force.T
-    dual = cholesky(M, lower=True)
+    dual = cholesky(M.astype(float, copy=False), lower=True)
 
     def norm(columns):
         return np.linalg.norm(solve_triangular(dual, columns.astype(float), lower=True), axis=0)
@@ -34,7 +34,8 @@ def defects(M, K, read, force, times, square, modes, beta, modal_force, projecti
     # Piecewise linear forcing has convex dual norm on each interval.
     knot = norm(missing)
     impulse = np.diff(times) @ ((knot[1:]+knot[:-1])/2)
-    compliance = np.linalg.norm(solve_triangular(cholesky(K, lower=True), read, lower=True))
+    elastic = cholesky(K.astype(float, copy=False), lower=True)
+    compliance = np.linalg.norm(solve_triangular(elastic, read.astype(float, copy=False), lower=True))
     projection_error = abs(read @ B-projection) @ q
     force_term = compliance*impulse
     mode_term = compliance*residual*(times[-1]-times[0])
