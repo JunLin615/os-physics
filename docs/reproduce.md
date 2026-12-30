@@ -1414,3 +1414,36 @@ A small residual cannot choose among multiple solutions.
 得到冷态。特意在首轮残差之间取 3e−8 Pa，两套 3.12.14 一次接受，
 系统 3.13.5 迭代 26 次回冷支。改取 1e−8 Pa 均回冷支。结果依赖机器
 和数值栈，未改求解器默认容差，小残差不能判定唯一支路。
+
+### Exchange the first mechanical step / 交换首个力学增量
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.shoe_first_update > ../first.json
+# Compare on another stack, running the same checkout
+/usr/bin/python3 -m benchmarks.shoe_first_update --reference ../first.json
+```
+
+For the synthetic middle seed above, capture the first pressure update
+under the default stopping criterion. Compare its mismatch with the
+3e−8 Pa stress threshold offline. Run serially. The optional bulk swap
+reconstructs a CSR matrix from dense entries. Replace the first
+`through` linear solve increments only after checking case, free DOFs,
+constrained matrices and right-hand sides for exact numerical equality.
+Missing matches remain unresolved. The final mechanical reassembly
+for reporting is outside this experiment.
+
+On the same host, first temperatures and loads matched across A and C.
+Exchanging the bulk stiffness alone made the first constrained matrix
+and load equal, while increments still differed and the stopping decision
+stayed local. Exchanging also the first increment reversed the decision
+in both directions. This isolates sensitivity to that solve, without
+identifying a particular backend operation or a physical branch.
+
+用默认停止条件捕获上述中根初压的第一次更新，离线比较 3e−8 Pa
+压力测试门槛。单进程运行。可先把对方稠密存储的体刚度重建为 CSR。
+仅在工况、自由度、约束矩阵和右端数值完全相同时交换前 through
+次求解增量，不匹配则保留未决。不交换另行生成末态输出的力学重算。
+A 与 C 首温和载荷一致。只交换刚度后，第一次约束矩阵和右端均相同，
+增量仍不同，判定保持本地结果。再交换首次增量则两个方向均反转。
+尚未确定具体后端运算或物理支路。
