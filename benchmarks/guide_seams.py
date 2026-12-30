@@ -3,7 +3,7 @@ from fractions import Fraction as Q
 
 import numpy as np
 
-from .guide_airy import operators, strains, stress
+from .guide_airy import face_pair, operators, strains, stress
 from .guide_panels import designs, kinematic, static
 
 
@@ -79,12 +79,14 @@ def solve_system(rows, p, dual, ratios=None):
         boundary = np.zeros((len(g), size))
         boundary[:, indices] = v @ np.column_stack((trace, change))
         boundaries.append((boundary, float(width)*g, start, u if dual else load))
-    k = np.concatenate([np.full(len(entry[1]), float(ratios[i]) if ratios else 1.)
-                        for i, entry in enumerate(boundaries)])
+    plus, minus = np.concatenate([
+        np.tile(np.asarray(face_pair(ratios[i] if ratios else 1), float)[:, None],
+                (1, len(entry[1]))) for i, entry in enumerate(boundaries)], axis=1)
     B, weights, start, target = map(np.concatenate, zip(*boundaries))
     trial = start
     for _ in range(8):
         sign = np.where(abs(trial) > 1, np.sign(trial), 0.)
+        k = np.where(sign < 0, minus, plus)
         curvature = 1-abs(sign)*k/(1+k) if dual else abs(sign)*k
         rhs = target-sign*k/(1+k) if dual else target+sign*k
         lhs = gram+B.T @ ((weights*curvature)[:, None]*B)
