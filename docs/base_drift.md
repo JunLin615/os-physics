@@ -1958,3 +1958,33 @@ p=5 相对高斯装配的最大元素绝对差，质量不超过 1.09×10⁻¹�
 刚度不超过 1.01×10⁻⁷ N/m，测区权重小于 4.1×10⁻¹⁶。
 将这些差异计入残差后仍约 0.197 pm。这是指定离散模型的联合估计，
 未保证向外舍入。
+
+### Time propagation with repeated poles / 含重极点的时间推进核查
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.base_probe_ritz_time --degrees 2 3 4 5 --digits 40
+python -m benchmarks.base_probe_ritz_time --degrees 2 3 4 5 --digits 55
+```
+
+Hold the binary64 squared frequencies, projected loads, lag, observation
+weights and time arguments fixed. Recompute damping as 20 + 0.0001λ in
+high precision. Invert 1/[s³(1+τs)(s²+cs+λ)] for the integrated filtered
+ramp. At each pole of multiplicity k, remove its factors and expand the
+remaining product through order k−1. This also handles an exactly repeated
+pole. Near coincidences can still lose digits. Check precision separately.
+
+On the synthetic fixed patch at delays 0, 37.07 and 70 ms, p=2 through 5,
+the largest absolute difference from the high-precision readings is below
+1.9×10⁻¹⁷ m for repeated 10 µs ticks and 2.8×10⁻¹⁹ m for direct matrix
+exponentials. These are sampled discrepancies. They neither cover all
+delays nor include spatial or eigensystem errors.
+
+固定双精度的角频率平方、投影载荷、滞后、观测权和时间参数。高精度
+重算阻尼 20 + 0.0001λ。将 1/[s³(1+τs)(s²+cs+λ)] 逆变换得到滤波
+斜坡积分。对每个 k 重极点，移除对应因子，将其余乘积展开到 k−1 阶。
+适用完全重合的极点，近重合仍可能损失有效位，需另查精度。
+
+合成固定测区延迟 0、37.07、70 ms，p=2 至 5，与高精度读数最大绝对差
+在 10 µs 钟格递推时低于 1.9×10⁻¹⁷ m，直接矩阵指数时低于 2.8×10⁻¹⁹ m。
+仅限这些样点，未覆盖所有延迟或空间、特征系误差。
