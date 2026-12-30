@@ -28,5 +28,24 @@ class TransferSplit(unittest.TestCase):
         self.assertLess(abs(ref["shoe_out_J"]), 1e-16)
         local = np.sum([b["exchange_out_J"][:8] for b in ref["bins"]], axis=0)
         np.testing.assert_allclose(local, result["per_node_J"], atol=1e-16)
+        lower, upper = np.array(result["balanced_node_bounds_J"]).T
+        self.assertTrue(np.all(lower <= local+1e-16))
+        self.assertTrue(np.all(local <= upper+1e-16))
         self.assertLess(local.min(), -1e-10)
         self.assertGreater(local.max(), 1e-10)
+
+    def test_integrated_exchange_adjoint(self):
+        from benchmarks.shoe_partner_adjoint import terminal
+        fixtures.PressureHeating.setUpClass()
+        rows = fixtures.PressureHeating.rows
+        weights = np.vstack([np.eye(8), np.ones(8)])
+        result = terminal(rows, 3, share=.2, projected=True, exchange_weights=weights)
+        ref, = thermal_bins(rows, 3, 4, .2, True)
+        local = np.sum([b["exchange_out_J"][:8] for b in ref["bins"]], axis=0)
+        np.testing.assert_allclose(result["weighted_exchange_J"], weights @ local,
+                                   rtol=0., atol=1e-16)
+        self.assertAlmostEqual(result["exchange_radius_J"][-1],
+                               result["shoe_storage_radius_J"], delta=1e-16)
+        self.assertGreater(result["exchange_radius_J"][-1], 0.)
+        with self.assertRaises(ValueError):
+            terminal(rows, 3, exchange_weights=weights.T)
