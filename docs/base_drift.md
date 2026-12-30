@@ -8698,3 +8698,58 @@ rate_ppm 给试探钟率，rate_delay_lower_m 按钟率区间、时偏区间排�
 使用任一种转角模型时，rate_rotation_delay_lower_m 在两者之间插入
 转角区间。单探头仍给出零钟率结果。合成生成器直接伸缩曝光窗端点，
 分别对旋转后的投影滤波，用于检验配准算法，未验证真实仪器。
+
+### Independent strip response constraints / 独立条带响应约束
+
+```sh
+python -m benchmarks.base_probe_registration |
+  python -c 'import json,sys
+from benchmarks.base_probe_bins import fractions
+print(list(map(float, fractions(json.load(sys.stdin)["single_witness"], 4))))'
+python -m benchmarks.base_probe_bins
+```
+
+The 9.877 nm favorable trial puts about 73.27% of its response in
+the first 12 mm of the detector along y and 26.73% in the last 12 mm.
+A peak cap and centroid disk permit this. A separate scan could constrain
+the integrated sensitivity of each strip without prescribing a uniform
+response within it. Keep each strip in detector coordinates.
+
+Use os_physics.base_probe_bins.projected_lower(bins, bounds, cap).
+Partition the aperture into disjoint bins. Each bin lists triangles as
+(area fraction of the whole aperture, three scalar field values).
+Give a lower and upper normalized response mass per bin. Exact fractions
+are supported. The caller supplies the geometry partition. For bin i
+choose any threshold tᵢ. Its contribution for unknown mass mᵢ is at
+least tᵢmᵢ minus cap times the area integral of max(tᵢ−field,0).
+Estimate thresholds by area quantiles, then integrate exactly on each
+affine triangle. Minimize the linear term by filling the cheapest bins
+first subject to unit total and the mass intervals. The result is a
+rational lower bound in the field units. Inconsistent mass limits raise
+an error.
+
+9.877 nm 的有利试探沿 y 在最初 12 mm 集中约 73.27% 响应，在最后
+12 mm 集中约 26.73%。峰均比和重心限制仍容许此分布。独立扫描可约束
+各条带的积分灵敏度，带内仍允许不均匀，条带随探头移动。
+
+用 os_physics.base_probe_bins.projected_lower(bins, bounds, cap)。
+调用方给出互不重叠的分区，每区列出三角形占探头总面积的分数及三个
+顶点的标量场值，另给各区归一响应质量上下限，支持精确分数。对任意
+阈值 tᵢ，本区贡献下界为 tᵢmᵢ 减峰均比上限乘 max(tᵢ−场值,0)
+的归一面积积分。用面积分位估计阈值，再在仿射三角形上精确积分。
+线性项按阈值从低到高分配剩余质量，保持总和为一及各区间约束。
+返回与输入场同量纲的有理下界，区间不相容时报错。
+
+For the previous 26×2×2 clock and placement box, assume each of four
+strips has normalized mass 0.25 ±10% relative. A fixed projection
+from a uniform trial, checked at cap 12 without using the centroid
+constraint, gives a lower bound of 10.2281 nm even for favorable
+placement. With --tolerance-pct 40 and 75 it gives 9.3211 and
+8.3054 nm, both inconclusive. These are hypothetical scan constraints.
+No new measurements or holdouts were used.
+
+沿用 26×2×2 的钟差及二维放置区间，假设四条带质量均为 0.25，
+相对误差 ±10%。取均匀试探的投影方向，在峰均比上限 12 下复核，
+即使不用重心约束且允许有利放置，下界仍达 10.2281 nm。
+--tolerance-pct 取 40 和 75 时下界降至 9.3211 和 8.3054 nm，
+均未决。扫描约束为假设，未引入新测量或留出。
