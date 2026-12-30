@@ -1,7 +1,7 @@
-"""Continuous gate error ranges before the first wavefront on the seventh pulse."""
+"""Continuous gate error ranges up to first lateral scattering on the seventh pulse."""
 import argparse
 import json
-from math import isfinite, sqrt
+from math import hypot, isfinite, sqrt
 
 import numpy as np
 from scipy.linalg import eigh
@@ -10,6 +10,16 @@ from .base_probe_arrival import ACC, EDGES, TAU, TICKS
 from .base_probe_arrival_mass import system
 
 ARRIVAL = .2/sqrt(1920.)
+SIDE = hypot(.2, .027)/sqrt(1920.)
+JERK = 3250.  # x acceleration slope in m/s³ on the first ramp
+
+
+def reflection(t):
+    """Integrated lag of twice the retarded x base translation at the free end."""
+    if not np.all((0 <= t) & (t < SIDE)):
+        raise ValueError("requires times before lateral scattering")
+    h = np.maximum(t-ARRIVAL, 0.)
+    return 2*JERK*(h**4/24-TAU*h**3/6+TAU**2*h**2/2-TAU**3*h-TAU**4*np.expm1(-h/TAU))
 
 
 def primitive(t, omega, coefficients):
@@ -49,11 +59,16 @@ def enclosure(a, b, ia, ib, speed):
                 nominal_m=means[closing, opening].tolist())
 
 
-def study(n=12, edge_us=50., cells=128):
+def study(n=12, edge_us=50., cells=128, front=False, post=False):
     if not isfinite(edge_us) or not 0 <= edge_us < 150 or type(cells) is not int or cells < 1 or cells % 2:
         raise ValueError("need 0 <= edge error < 150 us and a positive even cell count")
     e = edge_us/1e6
     edges = np.array(EDGES)/10000
+    if post:
+        if not front or edge_us >= 15:
+            raise ValueError("post gate needs --front and edge error below 15 us")
+        edges = np.array([.00457, .0046])
+    limit = SIDE if front else ARRIVAL
     grids = [np.linspace(max(0., x-e), x+e, cells+1) for x in edges]
     _, k, m, diagonal, read, force, _ = system(n)
     sizes = np.abs(ACC)/10
@@ -63,16 +78,24 @@ def study(n=12, edge_us=50., cells=128):
         square, modes = eigh(k, (1-blend)*m+blend*np.diag(diagonal))
         coeff = (read @ modes)[:, :, None]*(modes.T @ force)
         speed = np.linalg.norm(impulse+np.abs(coeff).sum(axis=1) @ impulse)
-        areas = [primitive(x, np.sqrt(square), coeff) if x[-1] < ARRIVAL else None for x in grids]
+        areas = [primitive(x, np.sqrt(square), coeff) if x[-1] < limit else None for x in grids]
+        if front:
+            # The initial x ramp gives twice the retarded base velocity.
+            speed += JERK*(SIDE-ARRIVAL)**2
+            for x, area in zip(grids, areas, strict=True):
+                if area is not None:
+                    area[:, 0] -= reflection(x)
         windows = []
         for i, b in enumerate(grids[1:]):
             if areas[i+1] is None:
-                windows.append(dict(unresolved="clock range reaches the wavefront"))
+                windows.append(dict(unresolved="clock range reaches lateral scattering" if front
+                                    else "clock range reaches the wavefront"))
             else:
                 windows.append(enclosure(grids[i], b, areas[i], areas[i+1], speed))
         rows.append(dict(lumped_fraction=blend, speed_bound_m_s=float(speed), windows=windows))
     return dict(cells_per_edge=cells, axial=n, edge_us=edge_us,
-                last_margin_us=(ARRIVAL-edges[-1])*1e6, rows=rows)
+                edges_s=edges.tolist(), front=front, arrival_s=ARRIVAL, side_s=SIDE,
+                last_margin_us=(limit-edges[-1])*1e6, rows=rows)
 
 
 if __name__ == "__main__":
@@ -80,4 +103,6 @@ if __name__ == "__main__":
     parser.add_argument("--edge-us", type=float, default=50.)
     parser.add_argument("--cells", type=int, default=128)
     parser.add_argument("--n", type=int, default=12)
+    parser.add_argument("--front", action="store_true", help="include the first reflection")
+    parser.add_argument("--post", action="store_true", help="use the 4.57–4.60 ms gate")
     print(json.dumps(study(**vars(parser.parse_args())), allow_nan=False))
