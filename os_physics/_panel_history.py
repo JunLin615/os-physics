@@ -101,15 +101,19 @@ def loaded(case, triangles, sensor, spec, alarm, **limits):
     """Isothermal bead exchanging heat locally over the clipped footprint."""
     spec = spec.copy()
     shield = spec.pop("exclude_bath", False)
-    if type(shield) is not bool or (shield and not case.get("thermal_baths")):
+    front = [b for b in case.get("thermal_baths", ()) if b["faces"] == triangles]
+    if type(shield) is not bool or (shield and len(front) != 1):
         raise ValueError("exclude_bath must be boolean and shielding requires surface_h_W_m2K")
     required = {"capacity_J_K", "contact_W_m2K"}
-    if (not required <= spec.keys() or spec.keys()-required-{"lead_W_K"}
+    if (not required <= spec.keys() or spec.keys()-required-{"lead_W_K", "wire_J_K"}
             or any(type(v) not in (float, int) or not np.isfinite(v) or v < 0
                    for v in spec.values()) or not all(spec[k] for k in required)):
-        raise ValueError("give positive capacity_J_K and contact_W_m2K and nonnegative lead_W_K")
+        raise ValueError("give positive capacity_J_K and contact_W_m2K and nonnegative lead_W_K, wire_J_K")
     x, free, stiffness, loads, capacities = _system(case)
     C, h, lead = spec["capacity_J_K"], spec["contact_W_m2K"], spec.get("lead_W_K", 0.)
+    wire = spec.get("wire_J_K", 0.)
+    if wire and not lead:
+        raise ValueError("wire_J_K requires positive lead_W_K")
     weights, matrix = _sensor(x, triangles, case["structure"]["frame"], **sensor,
                               **limits, contact=1.)
     active = np.r_[free, True]
@@ -118,18 +122,39 @@ def loaded(case, triangles, sensor, spec, alarm, **limits):
     if shield:
         # Remove only the solid-solid Robin block on the covered strip.
         # The bath and initial temperature coincide, so the relative load is zero.
-        bath, = case["thermal_baths"]
+        bath, = front
         operator[:-1, :-1] -= bath["h_W_m2K"]*footprint[:-1, :-1]
+    if wire:
+        # Append wire after the bead internally. Split the original lead
+        # into two equal resistances and retain the bead capacity.
+        operator = block_diag(operator, 0.)
+        operator[-2:, -2:] += lead*np.array([[1., -2.], [-2., 4.]])
+        active = np.r_[active, True]
+    gauge = np.zeros(len(active))
+    gauge[len(x)] = 1.
+    rhs = np.pad(loads, ((0, 0), (0, len(active)-len(x))))
     result = {}
     base = case["reference_K"]
     for name, cap in capacities.items():
-        row = _history(operator, block_diag(cap, C), np.pad(loads, ((0, 0), (0, 1))),
-                       case["times_s"], base, active, np.r_[np.zeros(len(x)), 1.], alarm, None)
-        for obs, mean, dt in zip(row["observation"], row["interval_mean_K"],
-                                 np.diff(case["times_s"]), strict=True):
+        mass = block_diag(cap, C, wire) if wire else block_diag(cap, C)
+        row = _history(operator, mass, rhs, case["times_s"], base, active, gauge, alarm, None)
+        if wire:
+            # Preserve the solid+bead layout for existing field consumers.
+            row["wire_history_K"] = [v.pop() for v in row["history_K"]]
+            row["wire_mean_K"] = [v.pop() for v in row["interval_mean_K"]]
+        for i, (obs, mean, dt) in enumerate(zip(row["observation"], row["interval_mean_K"],
+                                               np.diff(case["times_s"]), strict=True)):
             surface = float(weights @ (np.array(mean[:-1])-base))
             contact = h*matrix[-1, -1]*(surface-(mean[-1]-base))*dt
             loss = lead*(mean[-1]-base)*dt
+            if wire:
+                w = row["wire_mean_K"][i]
+                start, end = row["wire_history_K"][i:i+2]
+                loss = 2*lead*(mean[-1]-w)*dt
+                bath_loss = 2*lead*(w-base)*dt
+                energy = wire*(end-start)
+                obs.update(wire_bath_J=float(bath_loss), wire_stored_J=energy,
+                           wire_residual_J=float(loss-bath_loss-energy))
             stored = C*(obs["end_K"]-obs["start_K"])
             obs.update(surface_mean_K=base+surface, contact_J=float(contact),
                        lead_J=float(loss), stored_J=stored, residual_J=float(contact-loss-stored))
