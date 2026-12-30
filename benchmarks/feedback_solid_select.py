@@ -10,7 +10,7 @@ from .feedback_solid_intersections import basis, release, scan
 from .feedback_solid_trace_growth import transient_model
 
 
-def integrate(initial, H, C, heat, duration, count, *, scales=(1., 1.)):
+def integrate(initial, H, C, heat, duration, count, *, scales=(1., 1.), observe=None):
     """Exponential predictor and affine-source corrector with consistent capacity."""
     if not 0 < duration < np.inf or type(count) is not int or count < 1:
         raise ValueError("positive duration and count required")
@@ -43,6 +43,8 @@ def integrate(initial, H, C, heat, duration, count, *, scales=(1., 1.)):
         # Integrate each modal ODE for the same affine interpolant.
         integral += modes @ ((modal-updated+h*(first+last)/2)/values)
         current = modes @ updated
+        if observe is not None:
+            observe(i+1, current.copy())
     stored = C @ (current-initial)
     rejected = H @ integral
     return current, dict(input_J=float(inputs.sum()), conduction_J=float(rejected.sum()),
