@@ -508,3 +508,38 @@ N=128、m=2 时两对仍成立，直接温差大于 0.5 K，反演匹配差低�
 1e−10 K。m=3 和 4 重求停滞。m=6 时 3.950461 W 的两次求解返回
 几乎相同的温度场，均温 324.11254 K，反演差低于 1e−8 K。
 3.482109 W 初值仍停滞。结果依赖初值和局部求解器，细网格非对称支未决。
+
+## Do the asymmetric candidates reach the finer kernel? / 非对称候选能否到达细格核？
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.feedback_solid_bridge
+python -m benchmarks.feedback_solid_bridge --m 6 --steps 150 --ds .025
+python -m benchmarks.feedback_solid_bridge --m 4 --modes 256 --steps 150 --ds .025
+```
+
+Lift each m=2 candidate onto a nested square. The coarse operator first
+averages source densities, applies the coarse kernel and repeats the result
+on each subcell. Blend it linearly with the fine kernel. Keep the projection
+onto the seed's inversion-odd temperature component fixed at its initial
+value, freeing power and blend. Pseudo-arclength uses RMS temperature in K,
+power in W and dimensionless blend, each with unit weight. The tangent uses
+a centered 0.0001 K film derivative. Check the full residual including the
+normalized projection, and reject lost diagonal symmetry.
+
+At N=128 the four paths turn back to blend zero, with sampled maxima
+around 0.523 for m=4 and 0.507 for m=6. From 3.95046 W the return is near
+3.48205 W, from 3.48211 W near 3.95036 W. Each seed defines its own
+projection. At m=4 and N=256 the sampled maxima approach 0.524. Intermediate
+blends are mathematical diagnostics only. The fine endpoint remains
+unresolved. Other paths and dynamical stability remain untested.
+
+将 m=2 候选复制到嵌套细格。粗算子先平均源密度，作用粗核再复制到子格，
+与细核线性混合。固定初始温场在自身中心反演奇分量上的投影，功率和混合
+系数自由。伪弧长按温度均方根（K）、功率（W）和无量纲混合系数等权，
+切向量采用 0.0001 K 中心差分。检查含归一化投影的残差及斜边对称性。
+
+N=128 四条路径折返至零，m=4、6 的混合系数采样最大值约 0.523、0.507。
+从 3.95046 W 返回约 3.48205 W，从 3.48211 W 返回约 3.95036 W，
+各自投影不同。m=4 提高到 N=256 时采样最大值约 0.524。中间混合仅作
+数学诊断，细格端点仍未决。未检验其他路径与动力稳定性。
