@@ -1463,3 +1463,49 @@ for a half patch. The earlier prescribed-guide reversal remains recorded.
 合成例中网格加密、实际支承片变更均可导致计算方向反转。表中固定网格
 时间误差范围不含空间误差，第一行与正的连续体范围不交。半片尚无相应
 连续体范围。原指定位移工况的反号记录保留。
+
+### An independent end-guide discretization / 独立端部导向离散
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for b in full upper lower; do
+    python -m benchmarks.guide_band --band "$b"
+    python -m benchmarks.guide_band --band "$b" --degree 6 --face-order 24 --time-order 48
+done
+```
+
+Repeat the preceding synthetic comparison with global tensor polynomials.
+Keep both x and y end motions free. Add the exact surface Gram matrix on
+the selected z band to the y stiffness and apply that matrix to the skew
+datum for the load. Resolve the normal pressure on the entire face.
+The estimated z offsets (μm) at three degrees are
+
+| Band / 区域 | degree 2 | degree 4 | degree 6 | degree 6, finer quadrature / 加密求积 |
+|---|---:|---:|---:|---:|
+| full / 全 | +194.63 | +298.79 | +300.86 | +300.83 |
+| upper / 上 | +471.73 | +766.87 | +820.79 | +820.78 |
+| lower / 下 | −106.14 | −220.37 | −283.21 | −283.22 |
+
+In the area-weighted pressure inner product let A be the positive
+semidefinite normal compliance multiplied by stop stiffness k.
+Use projected gradient for F(q) = q + Aq − k d with detached penetration d.
+Set the step to 2/(2+ρ) using the largest eigenvalue ρ of A. This can
+exceed one for a half support. For the last step set P = (q−F(q))₊.
+Then F(P) − A(P−q) satisfies the variational inequality at P. Strong
+monotonicity with constant one bounds the pressure error by ‖A(P−q)‖.
+Integrate this bound with the same positive weights for iteration_error_N_s.
+This applies only to the sampled problem. Degrees and quadrature changes
+are sensitivities. The half-patch signs agree with the P1 results, but
+the magnitudes differ substantially. The continuum direction on each
+half patch remains unresolved.
+
+以上例的全域张量多项式独立复算，端部 x 和 y 均自由。把所选 z 区域上
+精确的面形函数内积矩阵乘弹簧刚度加入 y 刚度，对偏斜基准施加同一矩阵
+得载荷。仍在整个端面求法向压力。表中前三列采用每边 16 点、时间 24 点，
+末列改为 24 和 48 点。按面积加权压力内积记 A 为半正定法向柔度乘限位
+刚度 k，d 为脱开穿透，求解 F(q) = q + Aq − k d 的投影变分不等式。
+取 A 最大特征值 ρ，步长 2/(2+ρ)。半片时 ρ 可超过一。末步改用
+P = (q−F(q))₊，则 F(P) − A(P−q) 在 P 满足变分不等式。强单调常数
+为一，压力误差不超过 ‖A(P−q)‖。用同一组正权重积分即得迭代误差限，
+仅针对采样模型。阶次和求积变化只表示敏感度。半片方向与 P1 一致，
+但幅值差异大，两种半片的连续体方向均未决。
