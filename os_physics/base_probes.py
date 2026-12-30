@@ -354,7 +354,7 @@ def _window_bounds(windows, times, force, square, decay, projection, gradients, 
 
 
 def _fit_delays(delays, table, basis, readings, windows, times, force, q, velocity,
-                square, decay, phi, axis, tau, initial, tail, correction):
+                square, decay, phi, axis, tau, initial, tail, correction, slide):
     shifted = (windows[None, :, :]+delays[:, None, None]).reshape(-1, 2)
     if not np.all(np.diff(shifted) > 0):
         raise ValueError("shifted exposure collapsed")
@@ -365,14 +365,20 @@ def _fit_delays(delays, table, basis, readings, windows, times, force, q, veloci
         memory = initial*np.exp(-shifted[:, 0]/tau)*(-np.expm1(-width)/width)
     impulse, peak = _forcing(times, force, times[-1])
     samples, curvature, extra = [], [], []
-    for point in basis:
+    points = list(basis)
+    if slide is not None:
+        points.append(dict(vertices=slide["vertices"], weights=slide["weight_change"]))
+    for point in points:
+        # The common initial indication cancels in a translated difference.
+        change = "fraction" not in point
         local = phi.reshape(-1, 3, len(square))[point["vertices"]]
         projection = np.einsum("i,j,ijk->k", point["weights"], axis, local)
-        values = (means @ projection+memory).reshape(len(delays), len(windows))
-        samples.append(dict(fraction=point["fraction"], predicted_m=values))
+        values = (means @ projection+(0. if change else memory)).reshape(len(delays), len(windows))
+        samples.append(dict(fraction=point.get("fraction"), predicted_m=values))
         # For fixed width the second derivative is the average acceleration
         # or, equivalently, a difference of speeds divided by the width.
-        speed, acceleration, _ = _rates(impulse, peak, square, decay, projection, tau, initial)
+        speed, acceleration, _ = _rates(impulse, peak, square, decay, projection, tau,
+                                         0. if change else initial)
         curvature.append(np.minimum(acceleration, 2*speed/np.diff(windows).ravel()))
         if tail is not None:
             truncation = _truncation(shifted, times, point, axis, len(phi)//3, tail,
@@ -382,6 +388,15 @@ def _fit_delays(delays, table, basis, readings, windows, times, force, q, veloci
                                     2*motion["speed_m_s"]/np.diff(windows).ravel()))
             samples[-1]["truncation"] = {k: np.reshape(v, values.shape)
                                          for k, v in truncation.items() if k.endswith("_m")}
+    if slide is not None:
+        motion = samples.pop()
+        bending = curvature.pop()
+        slide["delay_fit"] = delayed_response(
+            table, samples, readings, delays, np.add(curvature, bending), motion)
+        if tail is not None:
+            bending = bending+extra.pop()
+            slide["all_modes_delay_fit"] = delayed_modes(
+                table, samples, readings, delays, np.add(curvature, extra)+bending, motion)
     result = dict(delay_fit=delayed_response(table, samples, readings, delays, np.array(curvature)))
     if tail is not None:
         result["all_modes_delay_fit"] = delayed_modes(
@@ -512,7 +527,8 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
                                 delays, row["response_uv"], candidate["response_basis"],
                                 row["log"]["readings_m"], windows, times, force, q, velocity,
                                 square, decay, phi, axis, tau, y0,
-                                tail if truncation or correction else None, correction))
+                                tail if truncation or correction else None, correction,
+                                candidate.get("slide")))
                 if window_bounds:
                     candidate["window_bounds"] = _window_bounds(
                         windows, times, force, square, decay, projection, gradients, tau, y0)

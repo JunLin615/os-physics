@@ -7303,3 +7303,37 @@ fit_response 下的 slide_uv 为两个无量纲系数，沿测区两边的线性
 支撑下界计入两端。slide.fit 用原时刻和保留模态，slide 外结果均在
 原位置。合成均匀测区沿负 z 最多移动 80 mm，最优比例 .159302，峰差
 从 1.6550 降至 .308523 µm。仅同一四面体两窗拟合，不能据此认定真实位置。
+
+### Position with a common clock / 联合位置与共同时偏
+
+```sh
+python -Werror -m benchmarks.base_probe_calibration --count 3 --fixed-profile --slide-uv 0 -.2 --delay-cells 16 |
+  os-physics --analysis base_history - --fields relative_probes/side/candidates/0/slide
+```
+
+Combine slide_uv and delay_knots_s. Read slide.delay_fit for retained
+modes, slide.all_modes_delay_fit when a truncation estimate is enabled.
+Each timing knot uses a single position fraction and response table.
+For a lower bound, project the signed translation increment at each
+end of a time cell, including its omitted-mode interval when requested.
+Add the negative part to the projected table bound, allowing either
+position extreme for a lower bound. Use the sum of the curvature caps
+for the original basis and the translation increment. The initial
+indication cancels from the latter. Recheck the upper witness at the
+reported time, position and table using both prediction intervals.
+
+For the uniform detector at −250 µs and slide fraction .09920945
+the peak mismatch is .021499 µm. The bracket still includes zero.
+Only the delay cell [−250,−125] µs has a zero lower bound. All
+three modes are present. With --count 2 the omitted axial response
+cannot be ignored. These remain conditional same-mesh estimates
+without assembly or floating-point error.
+
+同时指定 slide_uv 和 delay_knots_s，在 slide 内看 delay_fit 与启用
+截断估计后的 all_modes_delay_fit。每个时偏节点共用一个位置比例和
+响应表。对各时段两端投影带符号的平移增量，按需计入尾模态区间，
+将负部加入原响应表投影下界。曲率界取原响应基与平移增量两项之和，
+平移增量中消去初始示值。上界在输出的具体时偏、位置与表上复核。
+合成均匀探头在 −250 µs、比例 .09920945 时峰差 .021499 µm，只有
+[−250,−125] µs 一格下界为零。此例已含三模态，改用 --count 2
+不可忽略缺失的轴向贡献。未计组装与浮点误差。
