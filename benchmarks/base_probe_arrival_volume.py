@@ -91,15 +91,9 @@ def controls(observe, cells, order):
     return weights
 
 
-def study(cells=4, order=4, extra=0, axial=None, split=False):
-    if axial is None:
-        axial = 2*cells
-    apply, mass, upper = operator(cells, order, axial)
-    observe = sensors(cells, order)
-    if split:
-        rows = controls(observe, cells, order)
-        observe = np.concatenate((observe, rows.reshape(-1, *observe.shape[1:])))
-    duration = GATES[-1][1]*1e-6
+def propagate(system, observe, duration, modal_means, extra):
+    """Apply gate-mean modal responses to given tip functionals on one system."""
+    apply, mass, upper = system
     phase = upper*duration
     if type(extra) is not int or extra < 0:
         raise ValueError("extra polynomial nodes must be nonnegative")
@@ -107,7 +101,7 @@ def study(cells=4, order=4, extra=0, axial=None, split=False):
     omega = upper*np.sin((np.arange(count)+.5)*pi/(2*count))
     pieces = []
     for axis, drive in enumerate(ACC):
-        coef = dct(coefficients(omega, drive), type=2)/count
+        coef = dct(modal_means(omega, drive), type=2)/count
         coef[:, 0] *= .5
         old = np.zeros((3, *mass.shape))
         current = old.copy()
@@ -124,6 +118,19 @@ def study(cells=4, order=4, extra=0, axial=None, split=False):
     norm = np.sqrt((observe**2/mass[-1]).sum(axis=(1, 2))*mass.sum())
     error = norm*tail*(duration**2/2)*sum(max(map(abs, d))/10 for d in ACC)
     error = np.maximum(error, np.finfo(float).tiny)
+    return np.array(pieces), error, count
+
+
+def study(cells=4, order=4, extra=0, axial=None, split=False):
+    if axial is None:
+        axial = 2*cells
+    apply, mass, upper = operator(cells, order, axial)
+    observe = sensors(cells, order)
+    if split:
+        rows = controls(observe, cells, order)
+        observe = np.concatenate((observe, rows.reshape(-1, *observe.shape[1:])))
+    pieces, error, count = propagate((apply, mass, upper), observe, GATES[-1][1]*1e-6,
+                                     coefficients, extra)
     values = np.sum(pieces, axis=0)
     diagnostics = {}
     if split:
@@ -135,7 +142,7 @@ def study(cells=4, order=4, extra=0, axial=None, split=False):
                            prearrival_polynomial_error_m=error[2:].reshape(2, -1).tolist())
     return dict(cells=[axial, cells, cells], order=order, nodes=count, upper_rad_s=upper,
                 gates_us=GATES, y_mm=YS[1:], contrast_m=values.tolist(),
-                by_drive_m=np.array(pieces)[:, :2].tolist(), polynomial_error_m=error[:2].tolist(),
+                by_drive_m=pieces[:, :2].tolist(), polynomial_error_m=error[:2].tolist(),
                 first_minus_second_m=(values[0]-values[1]).tolist(), **diagnostics)
 
 
