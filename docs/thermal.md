@@ -1136,3 +1136,35 @@ the rest of the field.
 相对支持和归一密度上限一致，所有脉冲只平移同一波形。minimum 和
 maximum 给出有理极值夹逼，outward 为向外舍入端点。即使微小非零代数
 残差也拒绝该模态。仅限单段，假设热网本身有效，不检验无源性或其余场。
+
+### Follow energy through switches / 切换热导后跟踪热量
+
+```sh
+os-physics examples/thermal_modes.json --fields mode_references
+```
+
+Add named mode_references to thermal_pulses. Each specifies a fixed
+weights vector as above and optional shared (default false). The rate
+may change between segments but every left equation must still hold.
+Within one segment shared couples all bounded pulses. Schedules in
+distinct segments are independent. Use both support_s and max_rate_per_s
+for finite pulses, neither for impulses. Each channel describes its own
+timing assumption. Ordinary history fields stay unchanged.
+
+Both end and integral depend monotonically on the incoming scalar
+state. Carry the rational end interval to the next segment before
+converting for display. The synthetic chain doubles conductance, then
+disconnects all links. Its stored energies end at 10, 10 and 13 J.
+The last integral is 11 J s because the final 2 J arrive at the
+right endpoint. With common first-segment timing the signed final
+energy is 1−2 exp(−1.5) J. Independent timing allows about
+0.54925–0.55823 J. These are marginal ranges, excluding assembly error.
+
+在 thermal_pulses 中增加命名 mode_references，各含固定 weights 和可选
+shared（默认假）。每段都须满足左侧等式，速率可变。共用波形仅在段内，
+各段独立。有限脉冲同时给出支持和密度上限，瞬时脉冲均省略。每通道
+独立描述时序假设，常规历史不变。末值和积分对传入状态都单调，按有理
+末值区间传递再向外舍入。示例先加倍热导再断开全部连接，储能依次为
+10、10、13 J。末段最后 2 J 在右端注入，故该段积分为 11 J s。
+共用波形时末段有符号热量为 1−2 exp(−1.5) J，独立时约为
+0.54925–0.55823 J。仅给边际范围，不含组装误差。

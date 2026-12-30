@@ -253,3 +253,55 @@ def mode_reference(capacity_J_K, conductance_W_K, initial_rise_K, duration_s,
         records.append((m,(x,y),r,dot(a,q)))
     end,area = _single_rate(Q(1),rate,t,records,shared,dot(mass,initial_rise_K))
     return dict(rate_per_s=rate,end_J=end,integral_J_s=area)
+
+
+def mode_history(capacity, initial, segments, spec):
+    """Propagate one energy mode after thermal_pulses validation.
+
+    Each segment has its own pulse densities independent of prior segments.
+    Positive scalar decay propagators preserve the ordering of initial energy.
+    """
+    if not isinstance(spec,dict) or "weights" not in spec or set(spec)-{"weights","shared"}:
+        raise ValueError("supply mode weights and optional shared flag")
+    a = tuple(map(_number,spec["weights"]))
+    shared = spec.get("shared",False)
+    previous = None
+    history = []
+    for segment in segments:
+        t = _number(segment["duration_s"])
+        timed = segment.get("support_s") is not None
+        offsets = segment["offsets_s"]
+        energies = segment["impulses_J"]
+        if timed and len(offsets) and segment.get("max_rate_per_s") is None:
+            raise ValueError("mode reference requires finite pulse rate ceilings")
+        control = mode_reference(capacity,segment["conductance_W_K"],initial,t,
+                                 offsets if timed else [],energies if timed else [],
+                                 segment["support_s"] if timed else [],
+                                 segment.get("max_rate_per_s") if timed and len(offsets) else [],
+                                 weights=a,shared=shared)
+        rate = control["rate_per_s"]
+        end,area = ([control[key]["minimum"][0],control[key]["maximum"][1]]
+                    for key in ("end_J","integral_J_s"))
+
+        def add(span,age):
+            decay = _decay(rate*age)
+            integral = [(1-v)/rate for v in decay] if rate else [age]
+            for target,kernel in ((end,decay),(area,integral)):
+                products = [q*v for q in span for v in kernel]
+                target[0] += min(products)
+                target[1] += max(products)
+
+        if previous is not None:
+            add(previous,t)
+        if not timed:
+            for m,q in zip(offsets,energies,strict=True):
+                energy = sum(x*_number(y) for x,y in zip(a,q,strict=True))
+                age = t-_number(m)
+                if not 0 <= age <= t:
+                    raise ValueError("pulse outside segment")
+                add((energy,energy),age)
+        history.append(dict(end_range_J=list(_outward(end)),
+                            integral_range_J_s=list(_outward(area))))
+        previous = end
+        initial = [0]*len(a)
+    return history

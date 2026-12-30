@@ -248,7 +248,8 @@ def _readout(spec, history, tape, n, segments):
                 separate_range_K=separate.tolist())
 
 
-def solve(*, capacity_J_K, initial_rise_K, segments, readouts=None, diagonal_reference=False):
+def solve(*, capacity_J_K, initial_rise_K, segments, readouts=None, diagonal_reference=False,
+          mode_references=None):
     """Evolve signed rises above a fixed datum, with piecewise constant K."""
     if type(diagonal_reference) is not bool:
         raise ValueError("diagonal_reference must be boolean")
@@ -276,6 +277,14 @@ def solve(*, capacity_J_K, initial_rise_K, segments, readouts=None, diagonal_ref
         for row, control in zip(history, controls, strict=True):
             row["diagonal_reference"] = control
     result = dict(history=history)
+    if mode_references is not None:
+        from .pulse_reference import mode_history
+        if (not isinstance(mode_references,dict) or not mode_references
+                or any(not isinstance(k,str) or not k.strip() for k in mode_references)):
+            raise ValueError("supply named mode references")
+        result["mode_references"] = {
+            name: mode_history(capacity_J_K,initial_rise_K,segments,spec)
+            for name,spec in mode_references.items()}
     if readouts:
         result["readouts"] = {k: _readout(v, history, tape, len(state), segments) for k, v in readouts.items()}
     return result
