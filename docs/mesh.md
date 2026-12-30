@@ -1369,3 +1369,39 @@ This comparison excludes unsampled times and model discrepancy.
 分别在 20 和 5 毫秒跳变。若允许 1% 跳变，所试每组都可能漏辨。
 可用上式 subset 取出某行的 panel_jump 输入。先检查排除与未决项，
 first_overlap 为空只表示列举情形下分离，未计未采样时刻和物理误差。
+
+### Can all six readings separate the models? / 六次读数够吗？
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.panel_followup --times .001 .003 .005 .01 .02 .1 > ../followup.json
+python -m benchmarks.panel_many ../followup.json
+```
+
+Use all six readings for the same five hypotheses. The program accepts
+the saved followup report or its design table. The linear program uses
+four gains, the bias difference and the jump limit. If needed, a second
+program relaxes the jump to the full gain box and minimizes maximum
+mismatch. HiGHS suggests active rows. Verify primal feasibility and
+dual multiplier signs by rational elimination on the input numbers.
+If neither basis is recovered, keep unresolved. For an overlap,
+rational contains exact strings for the two gains per model (before
+and after), two offsets and signed prediction differences. Splitting
+each difference equally gives a common reading at the midpoint.
+
+Of 90 model and timing pairs, 42 remain separate and 48 can overlap.
+The smallest cap is still about 0.46779%, for models 32 and 35.
+Their prediction differences in mK are approximately −0.41735,
++0.12010, +0.45285, +0.5, −0.5, −0.5. The three extra readings are
+consistent with that same witness. These are finite timing choices
+and exact input tables, without a bound on discretization error.
+
+同五种假设联合使用六个示值。输入可为上一节完整结果或 design 表。
+线性规划变量为四个增益、零偏之差和跳变上限。必要时放宽至整个增益
+范围，另求最大读数差的最小值。HiGHS 提供候选活动约束，再按输入值
+有理消元检查原始可行性和对偶乘子符号，未恢复保留 unresolved。
+相容时 rational 依次提供两假设各自的前后增益、两个零偏及逐项有符号
+预测差的精确分数字符串，取中点即共同读数。90 种模型和时刻配对中
+42 种分离，48 种可重叠。最小上限仍约 0.46779%，32 和 35 号模型
+预测差依次约 −0.41735、+0.12010、+0.45285、+0.5、−0.5、−0.5 mK。
+新增三次读数也符合这组解。仅检验列举时刻与给定数表，离散误差未定界。
