@@ -1,6 +1,8 @@
 """Signed P1 omission throughout two drives on the same physical clock."""
 import argparse
+from bisect import bisect_left, bisect_right
 from fractions import Fraction as Q
+from itertools import product
 import json
 
 import numpy as np
@@ -15,6 +17,49 @@ from .base_probe_witness import CASES
 def bounds(pair):
     a, b = pair
     return [-upward(-10**12*a), upward(10**12*b)]
+
+
+def section(wave, start, end):
+    """Bracket the query on a calculated trace, preserving its original pieces."""
+    nodes = wave["times_s"]
+    j = min(len(nodes)-2, bisect_right(nodes, start)-1)
+    k = max(j+1, bisect_left(nodes, end))
+    return dict(times_s=nodes[j:k+1], samples_m=wave["samples_m"][j:k+1],
+                interpolation_m=wave["interpolation_m"][j:k])
+
+
+def sample_range(wave, t):
+    return waveform_range([section(wave, t, t)], [1], (t, t))["range_m"]
+
+
+def common_clock(a, b, labels, divisions=8):
+    """Cover both positive labels with the same offset and rate."""
+    if type(divisions) is not int or divisions < 1 or len(labels) != 2 or min(labels) < 0:
+        raise ValueError("require positive divisions and two nonnegative labels")
+    scale = Q(1, 10000)
+    shift = Q(1, 100000)
+
+    def evaluate(u, v, width):
+        readings = []
+        for t in labels:
+            lo = Q(t)*(1+scale*u)+shift*(1+v)
+            hi = lo+width*(Q(t)*scale+shift)
+            pair = [section(wave, lo, hi) for wave in (a, b)]
+            readings.append(waveform_range(pair, [1, -1], (lo, hi))["range_m"])
+        (x, y), (p, q) = readings
+        return readings, (p-y, q-x)
+
+    samples = []
+    for u, v in [*product((-1, 1), repeat=2), (0, 0)]:
+        readings, change = evaluate(u, v, 0)
+        samples.append(dict(rate_ppm=100*u, offset_us=10*(1+v),
+                            starts_pm=list(map(bounds, readings)), change_pm=bounds(change)))
+    step = Q(2, divisions)
+    cells = [evaluate(i*step-1, j*step-1, step)[1]
+             for i, j in product(range(divisions), repeat=2)]
+    return dict(divisions=divisions, samples=samples,
+                change_pm=bounds((min(x for x, _ in cells), max(y for _, y in cells))),
+                independent_pm=bounds(evaluate(-1, -1, 2)[1]))
 
 
 def trace(name, subdivisions, local, target_pm=None, tail=False):
@@ -49,7 +94,7 @@ def trace(name, subdivisions, local, target_pm=None, tail=False):
         for g, f in zip(gains, force, strict=True))
     missed = []
     for t, value in zip(samples, values, strict=True):
-        lo, hi = waveform_range([wave], [1], (t, t))["range_m"]
+        lo, hi = sample_range(wave, t)
         if not lo+mechanical <= Q(str(value)) <= hi-mechanical:
             missed.append(str(t))
     return wave, windows, dict(case=name, gains=gains, vertex_mm=vertex, cuts=cuts,
@@ -82,7 +127,9 @@ def study(subdivisions, local=False, target_pm=None, tail=False):
 
         rows.append(dict(interval_s=list(map(str, interval)), A=report(one), B=report(two),
                          shared_A_minus_B=report(shared), independent_pm=bounds((lo-high, hi-low))))
-    return dict(local=local, target_pm=target_pm, tail=tail, subdivisions=subdivisions,
+    labels = [lo*Q(10000, 9999) for lo, _ in windows]
+    clock = common_clock(a, b, labels)
+    return dict(clock=clock, local=local, target_pm=target_pm, tail=tail, subdivisions=subdivisions,
                 cases=[first, second], rows=rows)
 
 

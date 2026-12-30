@@ -10083,3 +10083,25 @@ Ch²/(8n²) ≤ ε 的最小正整数 n，再用 `max_split` 限制（默认 64�
 `over_target` 报告超标片数。机械和端点算术余量另计。第二次仅遗漏
 A 第 144 阶及 B 第 130 阶之后的尾部。绝对峰值相减不能分离中间频带
 的有符号贡献。
+
+### One clock for both starts / 两起点共用一只钟
+
+Both commands above also report `clock`. For each start, subtract the
+B omission from A at one physical instant. Then subtract the fourth
+result from the fifth. The four corners and center are possible clock
+settings. To cover the entire offset and rate rectangle, split each
+axis into eight equal parts. In each cell, map each start to its time
+interval and bound its signed contrast there. Subtract the intervals
+and take the hull over cells for `change_pm`. The starts may vary
+independently inside each cell, so the enclosure may still be loose.
+`independent_pm` lets them use different clocks across the full box.
+Point checks locate the original bracketing piece by binary search.
+No extra interpolation or sample thinning is used.
+
+上述两命令另报 `clock`。每个窗起点在同一物理时刻算 A−B 截断差，
+再算第五窗减第四窗。四角和中心为可行时钟。为覆盖全部时钟，把
+偏移、速率各八等分。每格内分别映射两个起点的时间区间，计算各自
+有符号差的范围，再做区间减法。取所有格的包络得 `change_pm`。
+每小格内仍允许两起点独立变化，界可能偏宽。`independent_pm`
+允许两个起点各用全域内不同的钟。点查用二分定位原片，无额外插值
+或采样删减。
