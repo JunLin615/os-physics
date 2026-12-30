@@ -3762,3 +3762,38 @@ Check both temperature and force criteria and retain pairing warnings.
 见证时沿用相同路径和设置。入口核对格数、分配次数、非负和单位
 均值（浮点求和须恰等于段数，未满足的分数剖面拒收），不验证路径
 身份。运动更新后不再保证极值。保留温差和力双判据以及配对警告。
+
+### Is the witness optimal between panels? / 分段见证能达到连续极值吗？
+
+For the power command, bound the derivative by its chord plus a
+third-derivative remainder. On monotone panels the endpoint values
+enclose the gain. Else retain the gain chord error. A panel entirely
+above the threshold contributes its exact mean excess, one entirely
+below contributes zero. If every full and empty panel lies on its
+respective side and none is partial, moving power cannot improve
+this component. component_attained requires this separation in
+every contributing bin (or cap one). global_attained also checks all
+other signed upper bounds for that save. These tests ignore roundoff.
+
+In the synthetic eight-bin-per-stroke replay above (NumPy 2.3.5,
+SciPy 1.17.0), one history attains all four maxima. Turn off the
+first half of each bin and double the second. Component +18 gives
+28.638, 41.781, 46.759, 52.925 µN respectively. After coupling
+motion back in, the first update still leaves 0.523 nN residual
+and 28.37 nK temperature change. The second reaches 0.0835 nN
+and 0.00017 nK or less. Three pairing warnings and 1284 pieces
+above the capacity ratio remain on that run. Recheck the counts
+on other machines. The result concerns fixed per-bin contact and
+an assumed power family, excluding any physical slip-rate constraint.
+
+以导数的弦与三阶导数余项检查各段单调性，单调段可直接用端点包围
+增益。若整段在门槛以上则用精确均值差，以下则贡献零。全功率段
+均在上侧、零功率段均在下侧且无部分填充时，重排功率无法增益。
+component_attained 要求所有相关格均通过（或 cap 为一），
+global_attained 还核对同一保存点全部其他方向的上界。未计舍入。
+
+上述合成例每程八格，前半格零、后半格双倍，同一历程同时达到四处
+最大值，正向第 18 分量从约 28.638 增至 52.925 微牛。运动回代首轮
+仍有 0.523 纳牛残差及 28.37 纳开温差，次轮分别不超过 0.0835 纳牛
+及 0.00017 纳开。该次保留三处配对警告与 1284 个功量比超限片段，
+跨机应复核计数。给定格内固定热导和假设功率族，未计实际滑移速率约束。

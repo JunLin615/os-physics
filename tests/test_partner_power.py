@@ -53,3 +53,17 @@ class ContinuousPower(unittest.TestCase):
             self.assertLessEqual(row["maximum_N"][0], row["maximum_N"][1])
             np.testing.assert_allclose(np.mean(row["power_ratios"], axis=1), 1.)
         self.assertGreater(result["saves"][-1]["forward_N"], 1e-12)
+
+    def test_continuous_threshold(self):
+        audit = []
+        bounds, _ = support([[1.], [-2.]], np.array([-3.]), 2., 16, audit=audit)
+        self.assertTrue(np.all(audit))
+        np.testing.assert_array_equal(bounds[..., 0], bounds[..., 1])
+        # The middle peak is not resolved by sorting averages alone.
+        audit = []
+        support([[1., -1.]], np.array([-1., -2.]), 4., 8, audit=audit)
+        self.assertFalse(audit[1][0])
+        # A partially filled panel is not a threshold witness.
+        audit = []
+        support([[1.]], np.array([-3.]), 2.5, 16, audit=audit)
+        self.assertFalse(np.any(audit))
