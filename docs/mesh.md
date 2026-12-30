@@ -3483,3 +3483,36 @@ python -c 'import json,sys; print(json.dumps(dict(json.load(sys.stdin),stress_po
 力学单元。按所存坐标与节点温度的有理值判定闭单元归属并做一次温度插值，
 不吸附到边界。所有覆盖点的源单元必须给出相同温升。温升转浮点后计算
 位移梯度、应力和不变量。六分量顺序同上，单位 Pa。固定点不代表峰值。
+
+### Two materials under body load / 体载荷下的双材料
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror benchmarks/layer_stress.py
+```
+
+Run with each installed stack. Compare the unmodified JSON. This
+synthetic 20 × 10 × 10 mm brick has two 10 mm segments with E of
+70 and 35 GPa, zero Poisson ratio and density 1000 kg/m³. Clamp x=0,
+apply −350000 m/s² along x and pull at 7 MPa on x=L. At zero rise the
+exact axial stress in Pa is 350000000 x with x in metres. Continuous
+piecewise quadratic displacement accommodates the change in modulus.
+For each tetrahedron with j low-x vertices, the volume fraction within
+350 kPa of its own maximum is the Beta(j,4−j) CDF at 0.1, since the
+sum of those barycentric weights has that distribution. Each half
+contributes 1e−7 m³. Compare principal maximum and both von Mises
+estimates separately.
+
+The heated case uses thermal_solid's temperature pattern with expansion
+coefficients 10 and 20 ppm/K. At (10,0,0) mm the incident elements give
+3.065 to 4.881 MPa von Mises at the same 16 K rise. Each vertex is
+reported once per incident tetrahedron. Summing local peak bands does
+not give the volume near the global maximum.
+
+分别用各安装环境运行并比较原始 JSON。合成杆两段等长，弹性模量分别
+70 和 35 GPa，泊松比为零。固定左端，上述体载荷和右端面力在零温升时
+给出线性轴向应力，连续分段二次位移可表示模量跳变。每个四面体低 x 端
+j 个顶点的重心权重和服从上述 Beta 分布，据此核对本单元最高值以下
+350 kPa 范围的体积。两段各贡献 1e−7 m³。加热时沿用 thermal_solid
+温升，两段膨胀系数为 10 和 20 ppm/K。界面同一点温升均为 16 K，
+不同相邻单元的等效应力为 3.065 至 4.881 MPa。每个顶点按相邻单元
+分侧记录。单元峰带体积求和与全局峰带含义不同。
