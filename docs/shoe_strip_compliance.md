@@ -1223,3 +1223,55 @@ also changes the release weights and conductance quadrature here.
 继承时，采用十二时刻平均热导的单步矩阵指数累计流入垫块 801.809 nJ，
 四段投影计算为 791.940 nJ。后者压紧力降低 0.0262 µN。本次对比也改变
 了放热分配和热导求积。
+
+## Can net transfer vanish? · 净换热为零时
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_partner_share test_partner_feedback test_partner_adjoint
+python -Werror -m benchmarks.shoe_partner_share --bins 4 8
+python -Werror -m benchmarks.shoe_partner_feedback --bins 4 --order 4 --projected --share .8723134332533325
+```
+
+Let q be the fraction of frictional heat injected into the shoe.
+At fixed motion, bin operators do not depend on q, so all nodal
+flows are affine in q. Compute the q=0 and 1 histories using
+projected heat weights and interpolate the zero crossing. Include
+nodes outside the contact face. A zero interval [0,1] means all
+shares give zero, null means none do. Positive local exchange is
+outgoing in the discrete weak form, integrated against a nodal
+shape. The sum of absolute contributions is not dissipated energy.
+
+令 q 为进入垫块的摩擦热份额。固定运动时各段算子与 q 无关，节点换热
+随 q 仿射变化。以投影分配分别计算两端点，再插值求过零位置。保留
+非接触面节点，[0,1] 表示任意份额均为零，null 表示无过零点。节点
+正交换量表示在该形函数下积分的向外热量。绝对值求和不是耗散。
+
+For total transfer, the insulated shoe's injected heat minus final
+storage equals net exchange. At q=0 weight the terminal sensitivities
+by the shoe capacities and sum before applying the zero-sum bound.
+Compare the looser sum of separately weighted nodal radii.
+The joint radius scales by 1−q because
+the platen receives that fraction. When the endpoint signs are
+separated, the two extreme straight lines bracket the zero-share
+estimate. This interval includes only the projected allocation
+uncertainty at fixed motion, computed work and time bins.
+
+绝热垫块总净换热等于注入减去末储能。把 q=0 时的末温灵敏度乘节点热容
+求和再用零和界，并与各节点半径加权求和比较。任意份额时再乘 1−q。若端点符号分离，则两条极端直线的过零点
+夹住所求份额。该界只覆盖固定运动、各段功和时间分段下的投影分配误差。
+
+The synthetic carried crossing gives q ≈ 0.872313433 (4 bins per leg)
+and 0.872313509 (8). Allocation-only brackets are respectively
+[0.87228353, 0.87234332] and [0.87229852, 0.87232850], rounded
+outwards for display. At the nominal four-bin balance, nodes 1
+and 5 still exchange +13.453 and −14.032 nJ, and the absolute
+bin-node sum reaches 29.413 nJ. Rebalancing motion at that same
+share gives +1.588 pJ net on pass three, outside the scope of
+this fixed-motion calculation.
+
+合成带历史穿越中，每程四段和八段的过零份额约为 0.872313433 与
+0.872313509。仅分配误差对应的区间如上，显示时向外取整。四段名义
+平衡下节点 1、5 仍有 +13.453 与 −14.032 nJ，各节点各段的绝对值
+共 29.413 nJ。以同一份额重新平衡运动，第三轮净值为 +1.588 pJ，
+固定运动的界不覆盖此情形。

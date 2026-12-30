@@ -27,6 +27,7 @@ def terminal(rows, bins=8, order=4, share=.5, projected=False):
     x, y, C, K, ids = layout(rows)
     n = len(C)
     transfer = np.eye(n)
+    storage_radius = 0.
     base, delta, bound, independent = np.zeros((4, n))
     for j in range(len(rows), 1, -1):
         r = sources(rows[:j], share, bins=bins, projected=projected)
@@ -46,10 +47,13 @@ def terminal(rows, bins=8, order=4, share=.5, projected=False):
             delta += g @ offset
             independent += abs(g) @ radial
             bound += [support(row, radial) for row in g]
+            # Combine sensitivities before taking a bound. Each bin
+            # supplies the same allocation to all shoe temperatures.
+            storage_radius += support(C[:len(x)] @ g[:len(x)], radial)
             transfer = transfer @ E[:n, :n]
     return dict(bins=bins, order=order, share=share, projected=projected, shoe_nodes=len(x),
                 base_K=base.tolist(), centre_change_K=delta.tolist(), radius_K=bound.tolist(),
-                independent_radius_K=independent.tolist(),
+                independent_radius_K=independent.tolist(), shoe_storage_radius_J=storage_radius,
                 excluded_nodes=np.flatnonzero(abs(delta)>bound).tolist())
 
 
