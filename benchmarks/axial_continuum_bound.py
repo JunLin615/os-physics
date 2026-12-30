@@ -91,8 +91,18 @@ def vertices(r, hz, match, bath, gap, band, slope, independent):
     return family
 
 
+def increment(force, radius):
+    """Integrate the linear trial plus/minus a box on a unit time step."""
+    a, b = force-radius
+    lo, hi = np.minimum(a, b), np.maximum(a, b)
+    lower = np.maximum(0., (a+b)/2)
+    crosses = (lo < 0) & (hi > 0)
+    lower[crosses] = .5*hi[crosses]**2/(hi[crosses]-lo[crosses])
+    return np.column_stack((lower, force.mean(axis=0)+radius))
+
+
 def study(hz=128, bath_K=.01, limit=.001, match=False, *, gap_nm=0., band_K=0.,
-          slope_nm_K=0., independent_nm=0.):
+          slope_nm_K=0., independent_nm=0., adaptive=False):
     """One common bath error, a correlated gap change and a separate gap offset."""
     if not (0 <= band_K and 0 <= bath_K-band_K and bath_K+band_K <= .1 and 0 < limit <= 1):
         raise ValueError("bath increments from 0 through 0.1 K and positive tube up to 1 K required")
@@ -115,24 +125,36 @@ def study(hz=128, bath_K=.01, limit=.001, match=False, *, gap_nm=0., band_K=0.,
     high_tip = np.maximum(tip_max[:-1], tip_max[1:])+edges
     error = 0.
     rows, trace = [], []
-    sup = 0.
+    sup = largest = 0.
+    checked = retries = 0
+    impulse = np.zeros((3, 2))
     for i, d in enumerate(defect):
         f = r["force"][i:i+2]
-        inactive = off[i] & (slack[i] > margin*GAIN*(d+TEMP*limit)+TEMP*limit)
-        free = H[np.ix_(~inactive, ~inactive)]
-        gain = 1/(np.linalg.eigvalsh(free)[0]-400*321*BETA) if free.size else 0.
-        df = gain*(d+TEMP*limit)
-        lo = np.maximum(0, f.min(axis=0)-df)
-        hi = np.minimum(FMAX, f.max(axis=0)+df)
-        bath = r["bath"][i]
-        drive = np.maximum(abs((bath+band_K)*np.exp(-BETA*lo)-low_tip[i]),
-                           abs((bath-band_K)*np.exp(-BETA*hi)-high_tip[i]))
-        derivative = 100*drive+BETA*(bath+band_K)*(4000+100*hi)
-        scale = np.where(inactive, 0., derivative).max()*gain/20000
-        source = thermal[i]/20000+scale*d
-        next_error = (error+source/hz)*np.exp(scale*TEMP/hz)
-        if not next_error <= limit:
+        # A failed small tube proves nothing. Recompute the complete
+        # step on a larger trial tube, up to the caller's original limit.
+        tube = min(limit, max(1.02*error, error+2*thermal[i]/(20000*hz), 1e-12)) if adaptive else limit
+        for attempt in range(5):
+            inactive = off[i] & (slack[i] > margin*GAIN*(d+TEMP*tube)+TEMP*tube)
+            free = H[np.ix_(~inactive, ~inactive)]
+            gain = 1/(np.linalg.eigvalsh(free)[0]-400*321*BETA) if free.size else 0.
+            df = gain*(d+TEMP*tube)
+            lo = np.maximum(0, f.min(axis=0)-df)
+            hi = np.minimum(FMAX, f.max(axis=0)+df)
+            bath = r["bath"][i]
+            drive = np.maximum(abs((bath+band_K)*np.exp(-BETA*lo)-low_tip[i]),
+                               abs((bath-band_K)*np.exp(-BETA*hi)-high_tip[i]))
+            derivative = 100*drive+BETA*(bath+band_K)*(4000+100*hi)
+            scale = np.where(inactive, 0., derivative).max()*gain/20000
+            source = thermal[i]/20000+scale*d
+            next_error = (error+source/hz)*np.exp(scale*TEMP/hz)
+            if next_error <= tube or tube == limit:
+                break
+            tube = limit if attempt == 3 else min(limit, 1.1*next_error)
+            retries += 1
+        if not next_error <= tube:
             break
+        checked = i+1
+        largest = max(largest, tube)
         error = next_error
         # Maximum principle with true Robin coefficient >= 4000.
         radius = gain*(d+TEMP*error)
@@ -140,6 +162,9 @@ def study(hz=128, bath_K=.01, limit=.001, match=False, *, gap_nm=0., band_K=0.,
         low = low_tip[i]-sup
         high = high_tip[i]+sup
         lower = slack[i]-margin*radius-TEMP*error
+        step = increment(f, radius)
+        step[inactive | (lower > 0)] = 0.
+        impulse += step/hz
         state, speed = crossing(lower, f, radius, bath+[0., band_K, -band_K], low, high)
         append_run(trace, state, speed, i, hz)
         if i+1 in (5*hz, 6*hz, 7*hz, 8*hz, 9*hz, 10*hz):
@@ -151,19 +176,21 @@ def study(hz=128, bath_K=.01, limit=.001, match=False, *, gap_nm=0., band_K=0.,
             radius = gain*(residual+TEMP*error)
             static = classify(v, [300+x["mean"][i+1] for x in family],
                               [x["gap_nm"] for x in family], error+2e-10)
-            rows.append(dict(static=static, time_s=(i+1)/hz, error_K=error, trial_N=v.tolist(),
+            rows.append(dict(static=static, impulse_N_s=impulse.tolist(), time_s=(i+1)/hz, error_K=error, trial_N=v.tolist(),
                              radius_N=radius, right_slack_lower_nm=g[:, 2].min()-margin[2]*radius
                              -TEMP*error-1e-7))
     return dict(gap_nm=gap_nm, band_K=band_K, slope_nm_K=slope_nm_K, independent_nm=independent_nm,
                 match=match, hz=hz, bath_K=bath_K, limit_K=limit, snapshots=rows,
                 right_trace=trace, unique_entry=unique(trace), max_field_error_K=sup,
-                checked_s=(i+int(next_error <= limit))/hz)
+                adaptive=adaptive, retries=retries, largest_tube_K=largest,
+                checked_s=checked/hz, checked_impulse_N_s=impulse.tolist())
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--hz", type=int, default=128)
     p.add_argument("--bath-K", type=float, default=.01)
+    p.add_argument("--adaptive", action="store_true")
     p.add_argument("--match", action="store_true")
     p.add_argument("--band-K", type=float, default=0.)
     p.add_argument("--gap-nm", type=float, default=0.)
