@@ -68,3 +68,22 @@ class Pencil(unittest.TestCase):
         self.assertEqual(shifted["readout_error_m"], Q(1, 20))
         decay = tail_error(*args, [[1], [1]], [1], [1], **options)
         self.assertGreater(decay["readout_error_m"], 0)
+
+    def test_panel_projection(self):
+        from benchmarks.base_probe_panel import panel
+        case = request(True)["structure"]
+        xyz = np.rint(np.asarray(case["nodes_m"])*300).astype(int)
+        for dy, dz, count in [(1, Q(1, 5), 4), (4, 2, 6)]:
+            vertices, mean = panel(case, dy, dz)
+            self.assertEqual(len(vertices), count)
+            self.assertEqual(sum(mean), 1)
+            self.assertGreaterEqual(min(mean), 0)
+            self.assertEqual(list(mean @ xyz), [60, Q(219, 10), Q(84, 5)])
+        with self.assertRaises(ValueError):
+            panel(case, 30, 5)
+
+    def test_many_readouts(self):
+        args = (np.eye(2), np.diag([1, 4]), [1, 4], np.eye(2), 1, [0, 2], [[0, 1], [0, 1]])
+        options = dict(mass_per_s=0, stiffness_s=0)
+        rows = tail_error(*args, [[0, 1], [0, 2]], [[1], [1]], [[1], [1]], [0], **options)
+        self.assertEqual([r["readout_error_m"] for r in rows], [0, Q(1, 2)])

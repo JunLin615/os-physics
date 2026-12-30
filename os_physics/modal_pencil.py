@@ -84,6 +84,7 @@ def tail_error(mass, stiffness, square, modes, count, times, loads, readout,
     frozen arrays force, projection and decay contain omitted modes only,
     as for modal_gate_box.averages. The bound applies throughout the drive
     and after a common passive first-order filter and normalized exposure.
+    Matrices of readout and projection rows return one report per row.
     """
     square = list(map(_exact, square))
     bounds = certify(mass, stiffness, square, modes, count)
@@ -100,9 +101,14 @@ def tail_error(mass, stiffness, square, modes, count, times, loads, readout,
 
     basis = array(modes, (n, n))
     load = array(loads, (len(times), n)) @ basis
-    read = array(readout, (n,)) @ basis
+    single = np.ndim(readout) == 1
+    if single:
+        readout, projection = [readout], [projection]
+    if np.ndim(readout) != 2 or not len(readout):
+        raise ValueError("give a vector or rows of readout coefficients")
+    reads = array(readout, (len(readout), n)) @ basis
     f = array(force, (len(times), h))
-    p = array(projection, (h,))
+    projections = array(projection, (len(readout), h))
     d = array(decay, (h,))
     alpha, beta = _exact(mass_per_s), _exact(stiffness_s)
     if min(alpha, beta, min(d)) < 0:
@@ -115,7 +121,6 @@ def tail_error(mass, stiffness, square, modes, count, times, loads, readout,
     load_error = max(normalization*_norm(row)+angle*_norm(row[:count])
                      + _norm(row[count:]-frozen)
                      for row, frozen in zip(load, f, strict=True))
-    read_error = normalization*_norm(read)+_norm(read[count:]-p)
     damping_error = max(abs(a-alpha-beta*b) for a, b in zip(d, square[count:], strict=True))
 
     # Frozen displacement and velocity by superposition of step responses.
@@ -125,7 +130,11 @@ def tail_error(mass, stiffness, square, modes, count, times, loads, readout,
     # Energy estimate for the reference high response minus P q_frozen.
     residual = load_error+eps*(q+beta*velocity)+damping_error*velocity
     projected = (times[-1]-times[0])*residual*_root(1/(square[count]-eps))
-    error = (1+normalization)*_norm(read)*(projected+angle*q)+read_error*q
-    return dict(**bounds, load_error=load_error, read_error=read_error,
-                damping_error_per_s=damping_error, projected_error=projected,
-                readout_error_m=error)
+    reports = []
+    for read, p in zip(reads, projections, strict=True):
+        read_error = normalization*_norm(read)+_norm(read[count:]-p)
+        error = (1+normalization)*_norm(read)*(projected+angle*q)+read_error*q
+        reports.append(dict(**bounds, load_error=load_error, read_error=read_error,
+                            damping_error_per_s=damping_error, projected_error=projected,
+                            readout_error_m=error))
+    return reports[0] if single else reports

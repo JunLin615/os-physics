@@ -96,7 +96,8 @@ def averages(square, decay, projection, times, force, windows, tau=None, *, bits
     in s^-1, time in s and force per unit modal mass at the drive knots.
     Returns (low, high) Fraction pairs. Only the supplied mode set and
     its piecewise affine drive are enclosed. Supply omitted modes alone
-    to bound their contribution to a truncated result.
+    to bound their contribution to a truncated result. A matrix of
+    projection rows returns one such list per row, sharing transitions.
     """
     return _bounds(square, decay, projection, times, force, windows, tau, bits, Q(), Q())
 
@@ -142,30 +143,46 @@ def _bounds(square, decay, projection, times, force, windows, tau, bits,
     if np.shape(force) != (len(times), len(square)):
         raise ValueError("one force per knot and mode required")
     edges = sorted(set(times).union(*windows))
-    prefix = np.full((len(edges), 2), Q(0), object)
+    rows = np.asarray(projection, object)
+    single = rows.ndim == 1
+    if single:
+        rows = rows[None, :]
+    if rows.ndim != 2 or not len(rows) or rows.shape[1] != len(square):
+        raise ValueError("give a vector or rows of modal projections")
+    rows = np.vectorize(_exact, otypes=[object])(rows)
+    prefix = np.full((len(rows), len(edges), 2), Q(0), object)
     values = np.zeros_like(prefix)
     velocities = np.zeros_like(prefix)
-    curvature = jerk = Q()
-    for k, d, p, f in zip(square, decay, projection, np.asarray(force, object).T, strict=True):
-        k, d, p = map(_exact, (k, d, p))
+    curvature = np.full(len(rows), Q(0), object)
+    jerk = np.full(len(rows), Q(0), object)
+    for k, d, p, f in zip(square, decay, rows.T, np.asarray(force, object).T, strict=True):
+        k, d = _exact(k), _exact(d)
         if k <= 0 or d < 0:
             raise ValueError("positive squared frequencies and nonnegative damping required")
-        if p:
-            loads = list(map(_exact, f))
-            if labels is not None:
-                # Apply the oscillator energy inequality to q'. A passive
-                # lag preserves sup |q''| and also bounds |y''| by 2 sup |q'|/tau.
-                variation = abs(loads[0])+sum(abs(x-y) for x, y in zip(loads, loads[1:]))
-                if tau is not None:
-                    jerk += 2*abs(p)*variation/tau
-                    inv = Q(isqrt(2**(2*bits)//k)+1, 2**bits)
-                    variation *= min(1, 2*inv/tau)
-                curvature += abs(p)*variation
-            pieces = _mode(k, d, tau, times, loads, edges, 2**bits)
-            for i, (mid, radius, value, error, v, e) in enumerate(pieces, start=1):
-                velocities[i] += [v*p, e*abs(p)]
-                values[i] += [value*p, error*abs(p)]
-                prefix[i] += [mid*p, radius*abs(p)]
+        if not any(p):
+            continue
+        loads = list(map(_exact, f))
+        if labels is not None:
+            # The energy inequality applied to q' bounds filtered curvature.
+            variation = abs(loads[0])+sum(abs(x-y) for x, y in zip(loads, loads[1:]))
+            if tau is not None:
+                jerk += 2*abs(p)*variation/tau
+                inv = Q(isqrt(2**(2*bits)//k)+1, 2**bits)
+                variation *= min(1, 2*inv/tau)
+            curvature += abs(p)*variation
+        pieces = _mode(k, d, tau, times, loads, edges, 2**bits)
+        weights = np.column_stack((p, abs(p)))
+        for i, (mid, radius, value, error, v, e) in enumerate(pieces, start=1):
+            velocities[:, i] += weights*[v, e]
+            values[:, i] += weights*[value, error]
+            prefix[:, i] += weights*[mid, radius]
+    result = [_gates(edges, windows, labels, tau, offset_radius, rate_radius, contrasts,
+                     *state) for state in zip(prefix, values, velocities, curvature, jerk, strict=True)]
+    return result[0] if single else result
+
+
+def _gates(edges, windows, labels, tau, offset_radius, rate_radius, contrasts,
+           prefix, values, velocities, curvature, jerk):
     # Prefix sums are exact. Difference the radii to charge only
     # increments in the requested gate, including for overlapping gates.
     prefix = prefix.cumsum(axis=0)

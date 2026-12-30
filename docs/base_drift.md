@@ -9163,3 +9163,51 @@ here is the change in truncation contribution, not total probe motion.
 和各窗单独的界求交，保留窄窗优势。理想离散模型两窗遗漏贡献之差原先
 约 [−27,136] fm，逐窗细化后作差为 [34.87,74.34] fm，共同时钟联合界为
 [43.39,65.81] fm，已含两倍读出余量。该量仅为截断贡献之变。
+
+### Sensor area and truncation sign / 测区与截断符号
+
+`averages` and `clock_averages` also take a matrix of projection rows.
+The output is then a list of gate or contrast lists in row order. For
+`tail_error` supply matching matrices of physical readout and frozen
+projection rows to get one report per row. These calls share transitions
+or the pencil certificate while applying each signed projection before
+taking absolute error bounds.
+
+Run `python -Werror -m benchmarks.base_probe_panel`. In each panel,
+`uniform_m` and `arbitrary_m` list the five ideal discrete omitted
+contributions followed by third minus second. Coordinates are y,z in mm
+around (73,56) on x = 200 mm. Clip the P1 surface triangles to each
+rectangle exactly and integrate affine weights at subtriangle centroids.
+An arbitrary fixed nonnegative response of unit integral gives a convex
+combination of the clipped vertex values at every shared clock. This
+envelope allows arbitrarily concentrated response and assumes no density
+cap. Uniform means of finite subregions provide additional witnesses.
+
+* On 2 × 0.4 mm within one triangle, uniform response reproduces the
+  central point on the ideal grid. For the contrast, uniform response
+  on the lower-y half alone gives [−0.300,−0.275] pm, and the upper-y
+  half gives [0.386,0.407] pm. Both use the original full clock rectangle.
+* On 8 × 4 mm, six clipped vertices are needed. The lowest vertex
+  contrast occurs at the diagonal crossing (72,58), missed by the four
+  corners. Even the uniform fourth gate changes sign to [−1.338,−1.073]
+  pm from [0.770,1.023] pm on the smaller area.
+
+This tests an assumption on spatial response of a synthetic observation.
+The signs refer to truncation contributions only. Calibration, mesh error
+and the sign of the total physical signal are separate questions.
+
+上列两个积分函数均可给多行投影矩阵，按行返回各窗或多窗差的区间。
+tail_error 同时给物理观测与冻结投影矩阵，逐行返回报告。共用时间推进
+或矩阵对证明，各带符号投影仍先求和再界定误差。
+
+按上列命令复算，uniform_m 和 arbitrary_m 均依次列出理想离散遗漏项
+五窗及第三窗减第二窗。在 x = 200 mm 端面，以 (73,56) mm 为 y,z 中心，
+有理裁剪各三角形，按子三角形重心积分仿射权。任意固定非负、积分为一
+的响应在每个共同时钟下都给出裁剪顶点值的凸组合，未限制峰值。
+
+2 × 0.4 mm 小区在同一三角形内，均匀响应等于中心点。只在较小 y 半区
+均匀响应时，多窗差为 [−0.300,−0.275] pm，较大 y 半区为 [0.386,0.407]
+pm，均覆盖整个原时钟矩形。8 × 4 mm 大区有六个裁剪顶点，只用四角会
+遗漏最低差值所在的对角交点 (72,58)。第四窗即便均匀响应，也由小区的
+[0.770,1.023] pm 变至 [−1.338,−1.073] pm。仅讨论合成观测的截断贡献，
+真实标定、网格误差与物理总信号符号仍须另查。

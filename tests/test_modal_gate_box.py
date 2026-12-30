@@ -84,3 +84,13 @@ class GateBox(unittest.TestCase):
                 self.assertGreater(box[1][1], delta)
         with self.assertRaises(ValueError):
             clock_averages(*args, **opts, contrasts=[[1, 2]])
+
+    def test_many_projections(self):
+        k, d = [1, 2], [1, 0]
+        p = [[1, 0], [0, 0], [-1, .25]]
+        args = ([0, 1], [[1, 2], [2, -1]], [[0, .3], [.2, .6]], .4)
+        clock = dict(offset_s=(0, .125), rate=(.8, 1.25), contrasts=[[1, -1]])
+        self.assertEqual(clock_averages(k, d, p, *args, **clock),
+                         [clock_averages(k, d, row, *args, **clock) for row in p])
+        with self.assertRaises(ValueError):
+            averages(k, d, [[1]], *args)
