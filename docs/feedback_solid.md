@@ -848,3 +848,34 @@ stability or persistence on finer cells.
 N=128 时三个均温候选约为 316.85048、320.84352、325.32208 K，
 其余六个组成三对中心反演解。浮点搜索未全程定向舍入，不认证总根数、
 稳定性或细格延续。
+
+### Transfer all four-cell candidates / 全部四热格候选加密
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.feedback_solid_box_transfer
+python -m benchmarks.feedback_solid_box_transfer --modes 1024 --m 4 6 8 10 12 16
+```
+
+Reconstruct the full square kernel from the four parity projections.
+Transfer each coarse field by exact area overlap, impose only hypotenuse
+reflection, and solve at the same 3.995 W with the analytic film derivative.
+Verify every square cell and group fields within 1 µK maximum difference.
+
+At m=8, N=256 the recovered means are 317.48498, 317.59096 and 324.18356 K.
+At N=1024 the transfer search recovers 317.48360 and 324.18534 K, missing
+the 317.59226 K candidate independently found by the local fold search.
+For m=10,12,16 at N=1024 only the hot candidate is recovered, at 324.15515,
+324.15230 and 324.15375 K. No recovered field breaks inversion above 1 µK.
+Keep failed attempts. Seed transfer does not establish branch continuity,
+exhaustiveness, thermal stability or spatial convergence.
+
+以四种奇偶投影重构全方形核。按精确面积重叠传递各粗格温场，只施加
+斜边反射，用解析膜导数在相同 3.995 W 下重求。核查全部方格，按最大
+温差 1 µK 内分组。
+
+m=8、N=256 找到均温 317.48498、317.59096、324.18356 K。N=1024 时
+传递搜索找到 317.48360、324.18534 K，漏掉局部转折搜索另行找到的
+317.59226 K。N=1024、m=10、12、16 时仅恢复热候选，均温 324.15515、
+324.15230、324.15375 K。已恢复场的中心反演偏差均未超过 1 µK。
+保留失败，初值传递不确定分支连续性、完备性、热稳定性或空间收敛。
