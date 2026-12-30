@@ -116,3 +116,22 @@ def refinement(shape, factor):
                         shape=(len(base), int(np.prod(n+1))))
     matrix.eliminate_zeros()
     return matrix
+
+
+def restriction(shape, factor, fine_capacity_J_K):
+    """Conservative temperature averaging on nested default tetrahedral grids.
+
+    Supply coarse brick counts and fine lumped heat capacities. Return
+    (CSR temperature restriction, coarse capacities in J/K). Use the
+    returned capacities in the coarse energy ledger.
+    """
+    from scipy.sparse import diags
+
+    P = refinement(shape, factor)
+    mass = np.asarray(fine_capacity_J_K, float)
+    if mass.shape != (P.shape[0],) or not np.isfinite(mass).all() or np.any(mass <= 0):
+        raise ValueError("one positive finite heat capacity per fine node required")
+    coarse = P.T @ mass
+    if not np.isfinite(coarse).all() or np.any(coarse <= 0):
+        raise ValueError("invalid aggregated capacities")
+    return (diags(1/coarse) @ P.T @ diags(mass)).tocsr(), coarse
