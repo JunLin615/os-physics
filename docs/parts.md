@@ -860,3 +860,20 @@ Rational updates can be expensive on larger faces.
 斜率采用十进制 −24 nm/s²。同根同时进入，时间宽度由平方差除以两端
 偏移之和求出。即使 offset_s 两端舍入相同也应查看 width_s。积分仍用
 浮点，不能恢复凝聚前精度，大面有理更新代价较高。
+
+For each interval with coupled_panels, inspect event_comparisons. Group
+by sample and direction. One interior detached boundary and one observed
+change give shift_s = coupled bracket minus the stored detached time,
+outward rounded. A bracket containing the candidate is unresolved.
+Missing, repeated or touching candidates stay unmatched. A clipped
+window endpoint alone does not establish a crossing. See
+coupled_event_indices for zero-based links to coupled_events. Timing
+describes sampled evidence only. It excludes errors in the detached
+fit and cannot detect hidden pairs.
+
+每个启用 coupled_panels 的区间可查 event_comparisons。按采样号、
+进出方向分别配对，唯一内部候选与唯一观测给出 shift_s，即耦合
+括区间减存储的脱开时刻并向外舍入。括区间包含候选则未决，缺失、
+重复或相切则不匹配。时窗被裁切的端点本身不能证明穿越。
+coupled_event_indices 从零起指向 coupled_events。仅说明采样证据，
+不计脱开拟合误差，仍可漏掉成对穿越。
