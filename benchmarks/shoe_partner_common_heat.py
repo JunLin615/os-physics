@@ -109,6 +109,9 @@ def replay(rows, points, bins, share, order, allocation=1, contrast=False, mater
             if plate_heat is not None:
                 for piece in data["allocation_pieces"]:
                     index = (j-1)*per_leg+piece["bin"]//allocation
+                    if work_moments:
+                        piece = dict(piece, shoe_yz_m=(N @ yz[face]).tolist(),
+                                     shoe_J=w*share*piece["work_J_m2"])
                     plate_heat.append((index, w*(1-share)*piece["work_J_m2"], piece))
             if material_heat is not None:
                 material_heat.append(((j-1)*per_leg, N @ yz[face], w*share*loss.sum(axis=1)))
