@@ -1426,3 +1426,37 @@ n=8、三阶，四层局部极值约 2.939452、2.467032 W，六层约 2.655351�
 At six layers, order five gives 2.655241 W for the upper turn, a change
 of about −0.110 mW from order three. 六层改为五阶，上转折为 2.655241 W，
 比三阶约低 0.110 mW。
+
+### Grading at fixed cell count / 固定单元数的分级
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for a in 1 1.5; do for b in 1 2; do
+  python -Werror -m benchmarks.feedback_solid_paired_turn --n 6 --depth 4 --horizontal "$a" --vertical "$b" --rise 11
+done; done
+for k in 5 7; do
+  python -Werror -m benchmarks.feedback_solid_paired_turn --n 6 --depth 4 --vertical 2 --order "$k" --rise 11
+done
+```
+
+Grade lateral coordinates toward the beam center and depth toward the
+illuminated face with powers a and b. Preserve ungraded coordinates,
+reflected connectivity and the physical beam. Check positive volume and
+save the actual nodes. At n=6, four layers and order three, the local
+upper turn in W changes as follows.
+
+面内坐标向光束中心、深度向受照面按幂 a、b 分级，保持未变方向的坐标、
+镜像连接及实际光束。检查正体积，保存实际节点。n=6、四层、三阶时，
+局部上转折功率如下，单位 W。
+
+| a | b=1 | b=2 |
+|---|---:|---:|
+| 1 | 3.075699 | 2.798754 |
+| 1.5 | 3.040242 | 2.471707 |
+
+The mixed difference is about −0.292 W. With a=1 and b=2, orders five
+and seven give 2.798713351 and 2.798713360 W. Their agreement does not
+resolve mesh bias or the branch count at 2.8 W.
+
+交互差约 −0.292 W。a=1、b=2 时，五、七阶分别得 2.798713351 和
+2.798713360 W。两者接近未消除网格偏差，也未确定 2.8 W 的分支数。
