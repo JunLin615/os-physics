@@ -11,7 +11,7 @@ from scipy.sparse.linalg import splu
 
 from . import _sparse
 from .frame import _array, _indices
-from .solid_modes import _sparse_system, _system
+from .solid_modes import _harmonic_drive, _sparse_system, _system
 
 
 def _fields(u, base, w):
@@ -38,13 +38,11 @@ def _check_count(count, w2):
         raise ValueError(f"{count} splits a repeated mode, include the full cluster")
 
 
-def _drive(drive_Hz, base_m_s2):
-    base = _array(base_m_s2, (3,), "base_m_s2")
-    frequencies = np.asarray(drive_Hz, float)
-    if (frequencies.ndim != 1 or not frequencies.size or (frequencies < 0).any()
-            or not np.isfinite(frequencies).all()):
-        raise ValueError("drive_Hz needs finite nonnegative frequencies")
-    return frequencies, base
+def _base_fields(base, base_imag_m_s2):
+    fields = dict(base_m_s2=base.real.tolist())
+    if base_imag_m_s2 is not None:
+        fields["base_imag_m_s2"] = base.imag.tolist()
+    return fields
 
 
 def _harmonic_solution(operator, k, m, wi, frequency, force):
@@ -65,10 +63,11 @@ def _harmonic_solution(operator, k, m, wi, frequency, force):
     return u
 
 
-def sparse_sweep(structure, source, drive_Hz, base_m_s2, mass_per_s, stiffness_s, observe):
+def sparse_sweep(structure, source, drive_Hz, base_m_s2, mass_per_s, stiffness_s, observe,
+                 *, base_imag_m_s2=None):
     """Direct complex sparse sweep with only selected nodes retained."""
     a, b = _settings(source, mass_per_s, stiffness_s)
-    frequencies, base = _drive(drive_Hz, base_m_s2)
+    frequencies, base = _harmonic_drive(drive_Hz, base_m_s2, base_imag_m_s2)
     n = len(structure["nodes_m"])
     ids = _indices(observe, n, "observe")
     if not len(ids) or len(np.unique(ids)) != len(ids):
@@ -88,16 +87,17 @@ def sparse_sweep(structure, source, drive_Hz, base_m_s2, mass_per_s, stiffness_s
         selected[i] = displacement.reshape(n, 3)[ids]
         errors.append(float(np.max(abs(operator @ u - force))))
     return dict(frame=structure["frame"], source=source, mass_kg=total,
-                drive_Hz=frequencies.tolist(), base_m_s2=base.tolist(),
+                drive_Hz=frequencies.tolist(), **_base_fields(base, base_imag_m_s2),
                 mass_per_s=float(a), stiffness_s=float(b), observe=ids.tolist(),
                 free_dofs=len(free), stiffness_nnz=k.nnz, mass_nnz=m.nnz,
                 max_residual_N=errors, direct=_fields(selected, base, w))
 
 
-def sweep(structure, source, drive_Hz, base_m_s2, mass_per_s, stiffness_s, counts):
+def sweep(structure, source, drive_Hz, base_m_s2, mass_per_s, stiffness_s, counts,
+          *, base_imag_m_s2=None):
     """Rayleigh damping on relative motion, all positive-frequency modes available."""
     a, b = _settings(source, mass_per_s, stiffness_s)
-    frequencies, base = _drive(drive_Hz, base_m_s2)
+    frequencies, base = _harmonic_drive(drive_Hz, base_m_s2, base_imag_m_s2)
     free, k, m, mass, total = _system(**structure)
     if not counts:
         raise ValueError("counts must contain positive integers up to the free DOF count")
@@ -128,7 +128,7 @@ def sweep(structure, source, drive_Hz, base_m_s2, mass_per_s, stiffness_s, count
                          retained_mass_kg=(participation[:count]**2).sum(axis=0).tolist(),
                          **_fields(u, base, w)))
     return dict(frame=structure["frame"], source=source, mass_kg=total,
-                drive_Hz=frequencies.tolist(), base_m_s2=base.tolist(),
+                drive_Hz=frequencies.tolist(), **_base_fields(base, base_imag_m_s2),
                 mass_per_s=float(a), stiffness_s=float(b),
                 frequency_Hz=(np.sqrt(w2)/(2*np.pi)).tolist(),
                 damping_ratio=((a + b*w2)/(2*np.sqrt(w2))).tolist(),
