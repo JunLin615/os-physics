@@ -1425,3 +1425,26 @@ node radius. It does not estimate that radius or verify earlier snapshots.
 相同误差半径。读取正压力合力区间（N）和原坐标系压力中心区间（m）。
 示例约为 461.764–462.764 N。保留采样结果和收敛要求，不复核早期
 快照。间隙变化导致的位移反馈须由调用方给出的节点误差覆盖。
+
+### Normal impulse between snapshots / 快照间法向冲量
+
+```sh
+python -c 'import json; from benchmarks.stop_crossing import model; c=model(); c["thermal"]["snapshot_indices"]=[0,1,2]; c["pressure_checks"]={"right":{"depth":1,"time_panels":16}}; print(json.dumps(c))' | python -m os_physics - --fields anchors/right/pressure_check/history
+```
+
+For transient parts add positive integer `time_panels` to a named
+pressure check. On each pair of adjacent saved thermal indices,
+linearly interpolate the **displacements**. The integrated positive
+compression is convex in interpolation time. Sum midpoint lower and
+trapezoidal upper estimates over the requested number of equal panels,
+including spatial and input bounds at each evaluation. The synthetic
+20 s pulse gives 2216.98–2228.78 N s at 16 panels per interval. This
+bounds the interpolated path only. Instantaneous re-equilibration can
+give a different impulse. An omitted snapshot leaves adjacent intervals
+in `missing_indices` and total `impulse_N_s` null.
+
+给瞬态压力复核增加正整数 time_panels。相邻已存热历程索引间线性插值
+位移，正压合力为时间的凸函数。各等分段中点下界和梯形上界均包含空间
+与输入误差。合成 20 s 脉冲每区间 16 段得到 2216.98–2228.78 N s。
+只适用于该插值路径，逐时重平衡可能不同。快照遗漏时列出相邻缺失区间，
+总冲量留空。
