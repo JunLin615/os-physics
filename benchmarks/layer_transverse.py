@@ -62,7 +62,7 @@ def reference():
     return order, np.array([rows[k] for k in keys]).T, patches
 
 
-def transfer(x, faces, solid):
+def channels(x, faces, solid):
     order, matrix, patches = reference()
     points = coordinates(x)
     direct = np.full(len(order), Q())
@@ -107,7 +107,12 @@ def transfer(x, faces, solid):
         weak += w[i, j]*coeff
     scale = 9/(Q(.0025)*(Q(.01)-Q(.0075)))
     defect = sum(abs(9*direct-scale*interpolated))
-    return (order, matrix, 9*direct-scale*weak), defect
+    return order, matrix, 9*direct, scale*weak, defect
+
+
+def transfer(x, faces, solid):
+    order, matrix, direct, weak, defect = channels(x, faces, solid)
+    return (order, matrix, direct-weak), defect
 
 
 if __name__ == "__main__":

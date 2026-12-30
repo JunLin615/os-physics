@@ -5080,3 +5080,24 @@ They do not measure errors in assembly, spatial resolution or physics.
 显示值相对各自未缩放解的差，A 为 −1.13583e−12 N，C 为
 +1.99083e−13 N。两差相减加回未缩放差，恢复 +1.52767e−12 N。
 十进制残差仅检验存储方程，未量化组装、空间离散与物理误差。
+
+### Reaction stability across grids / 网格间的反力稳定性
+
+Run `python -Werror -m benchmarks.layer_force_band` with one BLAS thread.
+Use the same high-z aperture, normalized area 1/9, centroid (1/4, 1/4),
+radial second moment 1/5, no leakage and Bernstein coefficients in [0,1]
+as layer_transverse. Every line adds a frozen solve and **reoptimizes**
+one common set of coefficients. For n solves the first n difference_Pa
+entries are direct minus work readings. The remaining n−1 are work
+readings minus the first grid's work. Minimize the largest absolute
+entry. The comparison is anchored to the first grid, not all pairs.
+The signed x clamp force in N is minus the work reading times the
+weighted area, since the outward normal is −x. A direct and weak
+reading can agree on each grid while the force changes between grids.
+
+上式沿用高 z 测区的归一化面积 1/9、重心 (1/4,1/4)、径向二阶矩 1/5、
+零泄漏和 [0,1] 伯恩斯坦系数。每行加入一组冻结场后重新求共同权重。
+前 n 项为各组直接应力减反力功读数，后 n−1 项为各组功读数减第一组。
+最小化所有这些差的最大绝对值。以第一组为基准，未做所有两两对比。
+夹持面外法向为 −x，因此加权 x 反力为功读数乘加权面积后取负。
+各自应力与功相符仍可能出现网格间反力变化。未推断点应力峰值。
