@@ -825,3 +825,35 @@ starts establishes neither uniqueness nor spatial or temporal convergence.
 热量取末次试算算子，压强取容差内平衡解。仅限上述模式。
 合成条带解析值为 992.25 N、63 mm²。自由内行四步两初值取热均为 2.31911 J，
 时间加密为 2.37219 J，横向加密为 2.21415 J。不能推断唯一性或时空收敛。
+
+### Can the stored stop trace resolve opening? / 存储面场能否判定开离？
+
+`os_physics.contact_range.contact_range(approach_m, gap_m, node_error_m=0,
+gap_error_m=0)` takes six normal displacements in A,B,C,AB,AC,BC order
+(vertices then edge midpoints). Give a common absolute error radius or six
+independent radii, and an independent constant gap tolerance, all in metres.
+It returns exact rational minimum and maximum excess over a straight P2
+triangle and these error boxes. Each vertex shape changes sign at half its
+barycentric coordinate range. Splitting there gives four quadratic envelopes
+per bound. Test corners, edge stationary points and any isolated interior
+stationary point. A positive minimum means compression throughout, a negative
+maximum means separation throughout. Overlap with zero need not imply mixed
+contact under uncertainty. This postprocess does not recompute equilibrium
+or estimate the input errors.
+
+按顶点 A、B、C 和边中点 AB、AC、BC 顺序输入六个法向位移，给出统一或逐节点
+独立误差半径和独立常量间隙公差，单位米。在重心坐标 1/2 处分四片，逐片核对
+二次上下包络的角点、边驻点及内部驻点，返回精确有理数极值。最小值正表示
+全压紧，最大值负表示全开离。有误差时跨零不一定局部接触。仅适用于直边二次
+面上给定的场，不估算装配或求解误差，也不重求平衡。
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.replay_gap_range
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.replay_gap_range --offsets 25 --gap-error-m 4e-21
+```
+
+In the synthetic coupon at +25 binary spacings, the coupled field can
+indicate opening or compression across libraries. The illustrative gap
+budget removes both decisions. JSON endpoints are rounded after comparison.
+合成试件 +25 浮点间距处，不同依赖下耦合场分别全开离和全压紧。示例间隙
+公差使两种判断都未决。JSON 端点在判断后舍入。
