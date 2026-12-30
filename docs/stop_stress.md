@@ -830,3 +830,50 @@ of T(y,z)L. Add this allowance to the nominal detached upper bound.
 端面柔度 C = LLᵀ 支配所有许可柔度，对残差取范数即得上式。再以零接触
 力估计脱开位移能量误差。以 T(y,z) 表示法向迹求值行，取 T(y,z)L 的
 张量勒让德系数逐行二范数之和乘 √R，补入标称脱开穿透上界。
+
+### Separate assembly, factorization and solve / 分离组装、分解和求解
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+d=$(mktemp -d)
+"$A" -Werror -m benchmarks.guide_linear examples/stop_guide_path.json --save "$d/system.npz"
+for p in "$A" "$B" "$C"; do
+    "$p" -Werror -m benchmarks.guide_cube_exact
+    "$p" -Werror -m benchmarks.guide_linear examples/stop_guide_path.json --compare "$d/system.npz"
+done
+```
+
+Use three interpreter paths and the same revision. guide_linear records
+the first elastic solve KX=B and first stress fit with normalized basis M,
+target d and residual d−M R⁻¹ Qᵀd. Compare native arrays, then common
+inputs K,B,M,d, then common inputs and factors. Use the upper triangle
+of K for Cholesky. Match QR diagonal signs only for comparing factors.
+The checks in long double use the largest column value of
+‖Kx−b‖∞/(‖K‖∞‖x‖∞+‖b‖∞) and ‖Mᵀ residual‖∞/(‖M‖₁‖d‖∞).
+Record the actual significand width. Small residuals alone do not bound
+solution error. Array layout, numerical libraries and hardware all matter.
+Use the isolated diagnostic process and a fresh trusted archive.
+
+guide_cube_exact applies only to the 10 mm guide_foundation cube.
+Scale coordinates by h = 10 mm. With E = 1 GPa, ν = 0 and Gh/E = 1,
+assemble stiffness in integer units Eh/720. Each tetrahedron has unit
+absolute determinant. Integrate affine gradients by the exact volume
+moments (1+δᵢⱼ)/120 and integrate face products by barycentric factorials.
+Check the full equilibrium with z motion 2−z/h μm, no transverse motion
+and P2 constant traction carried by edge nodes. Report stored versus
+exact nonzeros, missed and extra entries, and the floating matrix
+difference against that exact reference. No entries are pruned.
+
+同版源码下给定三套解释器路径。guide_linear 记录首次弹性求解 KX=B 及
+首次应力拟合的归一化基 M、目标 d 和残差 d−M R⁻¹ Qᵀd。分别比较本地
+数组、共用输入 K,B,M,d、再共用分解因子。乔列斯基分解取 K 上三角，
+仅比较 QR 因子时对齐对角符号。长双精度检查上述最大逐列相对残差和
+驻点条件，记录实际有效位数。仅凭残差小不能界定解误差。数组布局、
+数值库和硬件均可影响比较。独立进程运行，新建可信档案。
+
+guide_cube_exact 仅适用于 guide_foundation 的 10 mm 立方体。坐标除以
+h = 10 mm，E = 1 GPa、泊松比零、Gh/E = 1，以 Eh/720 为单位整数装配。
+各四面体行列式绝对值为一，按精确体矩 (1+δᵢⱼ)/120 积分仿射梯度乘积，
+面积分用重心坐标阶乘公式。用竖向 (2−z/h) μm、横向零位移和二次单元
+边节点承担均匀牵引核对整体平衡。报告实际存储和精确非零数、遗漏、
+额外项及浮点矩阵相对整数参考的差异，保留所有项。

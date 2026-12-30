@@ -1,0 +1,109 @@
+"""Independent integer stiffness for the 10 mm guide_foundation example only."""
+from itertools import combinations
+import json
+from math import factorial, prod
+from pathlib import Path
+from unittest.mock import patch
+
+import numpy as np
+import scipy
+
+from os_physics import solve, solid
+
+
+def _face():
+    # Integrate the six quadratic shape functions in unit triangle coordinates.
+    polynomials = [[(2, (i,i)), (-1, (i,))] for i in range(3)]
+    polynomials.extend([[(4, pair)] for pair in combinations(range(3), 2)])
+    def entry(a, b):
+        return sum(u*v*(720//factorial(len(i+j)+2))*prod(factorial((i+j).count(k)) for k in range(3))
+                   for u, i in a for v, j in b)
+    return np.array([[entry(a,b) for b in polynomials] for a in polynomials])
+
+
+def integer_matrix(case):
+    """Stiffness in units E*h/720; here h=.01 m, nu=0, and G*h/E=1."""
+    patch_spec, = case["foundations"]
+    if (case["order"] != 2 or case["materials"] != [dict(E_Pa=1e9, nu=0.)]
+            or patch_spec["direction"] != [0,0,2] or patch_spec["stiffness_N_m3"] != 1e11
+            or not all(b == 3e-6 for _, b in patch_spec["travel_m"])):
+        raise ValueError("reference applies only to the guide foundation example")
+    xyz = np.array(case["nodes_m"]) / .01
+    if not np.isin(xyz, [0,1]).all():
+        raise ValueError("expected unit cube vertices")
+    xyz = xyz.astype(np.int64)
+    cells = case["tetrahedra"]
+    edges = sorted({tuple(sorted(e)) for cell in cells for e in combinations(cell, 2)})
+    indices = {e:i+len(xyz) for i,e in enumerate(edges)}
+    matrix = np.zeros((3*(len(xyz)+len(edges)),)*2, dtype=np.int64)
+
+    def local(ids):
+        return np.array(ids+[indices[tuple(sorted(pair))] for pair in combinations(ids,2)])
+
+    for cell in cells:
+        a, b, c = xyz[cell[1:]]-xyz[cell[0]]
+        determinant = int(a @ np.cross(b,c))
+        if abs(determinant) != 1:
+            raise ValueError("expected unit determinant tetrahedron")
+        base = np.stack((np.cross(b,c), np.cross(c,a), np.cross(a,b)))*determinant
+        slopes = np.vstack((-base.sum(axis=0),base))
+        # Each quadratic gradient is affine, stored at its four vertices.
+        gradient = np.zeros((10,4,3),dtype=np.int64)
+        for i in range(4):
+            gradient[i] = -slopes[i]
+            gradient[i,i] = 3*slopes[i]
+        for edge,(i,j) in enumerate(combinations(range(4),2),4):
+            gradient[edge,i] = 4*slopes[j]
+            gradient[edge,j] = 4*slopes[i]
+        # Integral lambda_i lambda_j = (1+delta_ij)/120.
+        pairs = np.einsum("ikb,jka->iajb", gradient, gradient+gradient.sum(axis=1,keepdims=True))
+        dots = np.einsum("iaja->ij",pairs)
+        block = pairs+np.einsum("ij,ab->iajb",dots,np.eye(3,dtype=np.int64))
+        dofs = (3*local(cell)[:,None]+np.arange(3)).ravel()
+        matrix[np.ix_(dofs,dofs)] += 3*block.reshape(30,30)
+    for face in case["foundations"][0]["faces"]:
+        dofs = 3*local(face)+2
+        matrix[np.ix_(dofs,dofs)] += _face()
+    # Exact static check in half-micrometres. P2 constant traction
+    # integrates to zero on vertices and one third of face area on edges.
+    twice_z = np.r_[2*xyz[:,2], xyz[edges,2].sum(axis=1)]
+    u = np.zeros(len(matrix), dtype=np.int64)
+    u[2::3] = 4-twice_z
+    rhs = np.zeros_like(u)
+    for face in patch_spec["faces"]:
+        rhs[3*local(face)[3:]+2] += 720  # 5 N per edge
+    for face, traction in case["tractions"]:
+        if traction != [0.,0.,-1e5]:
+            raise ValueError("expected uniform compressive traction")
+        rhs[3*local(face)[3:]+2] -= 240  # 5/3 N per edge
+    if not np.array_equal(matrix @ u, rhs):
+        raise ArithmeticError("reference displacement does not solve the assembled system")
+    return matrix
+
+
+def check():
+    case = json.loads((Path(__file__).parents[1]/"examples/guide_foundation.json").read_text())
+    exact = integer_matrix(case)
+    capture = {}
+    fields = solid._fields
+
+    def record(frame, x, k, free, *args):
+        capture.update(matrix=k.toarray(), free=free)
+        return fields(frame, x, k, free, *args)
+
+    with patch.object(solid, "_fields", record):
+        out = solve(case)
+    matrix, free = capture["matrix"], capture["free"]
+    delta = matrix-exact*(1.e7/720.)
+    zero = exact == 0
+    false = (matrix != 0.) & zero
+    eig = np.linalg.eigvalsh(exact[np.ix_(free,free)]*(1.e7/720.))
+    return dict(numpy=np.__version__, scipy=scipy.__version__, nnz=out["stiffness_nnz"],
+                exact_nnz=int(np.count_nonzero(exact)), missing=int(np.count_nonzero((matrix == 0.) & ~zero)),
+                spurious=int(false.sum()), max_spurious_N_m=float(abs(matrix[zero]).max()),
+                max_entry_delta_N_m=float(abs(delta).max()), min_true_N_m=float(abs(exact[~zero]).min()*1e7/720),
+                min_free_eigenvalue_N_m=float(eig[0]), frobenius_delta_N_m=float(np.linalg.norm(delta)))
+
+
+if __name__ == "__main__":
+    print(json.dumps(check(), allow_nan=False))
