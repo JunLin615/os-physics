@@ -1630,3 +1630,61 @@ PY
 
 Each bin carries 1/8 J. The three predictions reproduce the exact values
 above. 各段均为 1/8 J，三个预测值与上述精确观测一致。
+
+### One calorimeter calibration across windows / 各窗共用量热仪标定
+
+```sh
+os-physics examples/pulse_calibration.json --fields window_fit
+python - <<'PY' | os-physics - --fields window_fit/separator,window_fit/status
+import json
+with open("examples/pulse_calibration.json") as f:
+    case = json.load(f)
+case["window_observations"]["extended"]["value_J_s"] += 1/64
+print(json.dumps(case))
+PY
+```
+
+With `window_observations`, optionally provide `window_calibration` with
+closed ranges `gain` (strictly positive, dimensionless) and `baseline_J`
+(signed energy). For every observed channel i the calibrated prediction
+in J s is gPᵢ + B Tᵢ. Here Pᵢ is its accumulated model reading and Tᵢ
+is the sum of the window durations times their signed `window_gains`.
+The energy baseline B is added after gain and before window weighting.
+Use channels sharing this calibration. Keep independent reading errors
+in `error_J_s`. Avoid including the same calibration uncertainty twice.
+The raw `mode_references` remain uncalibrated. These parameters affect
+readout only. Varying the physical heat capacity can also change dynamics
+and requires recomputing the model.
+
+可为 window_observations 配置共用 window_calibration，给出严格正增益
+gain 与能量零位 baseline_J 的闭区间。通道 i 的预测为 gPᵢ + B Tᵢ，
+单位 J s。Pᵢ 为原累计读数，Tᵢ 为各段窗长乘有符号 window_gains 后的和。
+零位在增益之后、窗加权之前加入。仅用于共用此标定的通道。独立观测
+误差放在 error_J_s 中，避免重复计入标定误差。mode_references 保留
+原始预测。物理热容变化还会改变动态响应，须另行复算。
+
+The synthetic rate limit of 1/s forces uniform density over one second.
+The readings at 1/2, 3/4 and 1 s recover g = 9/8 and B = −1/16 J.
+Increase the middle observation by 1/64 J s. Each window still overlaps
+individually, but the weighted combination with weights (6,−8,3)/17
+cancels both unknowns and separates by 1/136 J s. The computed weights
+may differ. The solver checks its proposed direction against continuous
+density bounds, applying the same gain and baseline after combination.
+
+合成例限速 1/s，单位质量在一秒内只能均匀分布。首条命令由 1/2、3/4、
+1 秒的读数恢复 g=9/8 和 B=−1/16 J。第二条仅将中间读数加 1/64 J s。
+三窗均分别相交，但权重 (6,−8,3)/17 消去两参数，间隔为 1/136 J s。
+数值建议权重可不同，复核使用连续密度界，在组合后再施加共同增益与零位。
+
+For a witness, the LP absorbs gain into the mass of each component.
+The eight `equal_bin_masses`, `center_fraction` and `edge_fraction`
+in the output sum to one after rational reconstruction. Check the
+normalized histogram component against the rate and centroid. At fixed
+density eliminate the baseline by comparing every lower bound with
+every upper bound as affine functions of gain. Recheck the full
+prediction intervals. Search failure alone remains unresolved.
+
+见证搜索将增益吸收到质量中，输出八段占比、中央占比与两端占比的有理
+重组，总和为一。分段部分单独复核归一化限速与重心。在此密度下把每个
+零位下界与上界配对消元，约束增益，再核对完整预测区间。仅搜索失败
+仍为未决。

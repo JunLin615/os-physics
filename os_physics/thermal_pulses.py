@@ -249,8 +249,10 @@ def _readout(spec, history, tape, n, segments):
 
 
 def solve(*, capacity_J_K, initial_rise_K, segments, readouts=None, diagonal_reference=False,
-          mode_references=None, window_observations=None):
+          mode_references=None, window_observations=None, window_calibration=None):
     """Evolve signed rises above a fixed datum, with piecewise constant K."""
+    if window_calibration is not None and window_observations is None:
+        raise ValueError("window calibration requires window observations")
     if type(diagonal_reference) is not bool:
         raise ValueError("diagonal_reference must be boolean")
     if not segments:
@@ -299,7 +301,8 @@ def solve(*, capacity_J_K, initial_rise_K, segments, readouts=None, diagonal_ref
                 capacity_J_K, initial_rise_K, segments, spec, return_kernel=True)
         if kernels:
             from ._pulse_fit import fit
-            result["window_fit"] = fit(window_observations, kernels, refs)
+            result["window_fit"] = fit(window_observations, kernels, refs,
+                                       window_calibration, mode_references)
     elif window_observations is not None:
         raise ValueError("window observations require mode references")
     if readouts:

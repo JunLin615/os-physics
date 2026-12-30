@@ -132,10 +132,13 @@ def _direction(kernels, intervals, shape):
     return dict(zip(kernels, map(float, first-second)))
 
 
-def fit(observations, kernels, references):
+def fit(observations, kernels, references, calibration=None, specs=None):
     shape = next(iter(kernels.values()))[1]
     if not shape[2]:
         raise ValueError("supply at least one finite pulse with support and rate limit")
+    if calibration is not None:
+        from ._pulse_calibration import parse, propose
+        gain, baseline, exposure = parse(calibration, kernels, specs)
     intervals = {}
     report = {}
     for name in kernels:
@@ -147,14 +150,20 @@ def fit(observations, kernels, references):
             raise ValueError("nonnegative absolute window error required")
         intervals[name] = (x-r, x+r)
         lo, hi = references[name][-1]["window_J_s"]["joint"]
+        if calibration is not None:
+            calibrated = _add(_mul(gain, (Q(lo), Q(hi))), _mul(baseline, _point(exposure[name])))
+            lo, hi = _outward(calibrated)
         report[name] = dict(observed_J_s=list(_outward(intervals[name])),
                             model_J_s=[lo, hi], overlap=lo <= x+r and x-r <= hi)
     if not all(row["overlap"] for row in report.values()):
         return dict(status="excluded", windows=report)
-    witness = _witness(kernels, intervals, shape) or _histogram(kernels, intervals, shape)
+    if calibration is None:
+        witness = _witness(kernels, intervals, shape) or _histogram(kernels, intervals, shape)
+        weights = None if witness else _direction(kernels, intervals, shape)
+    else:
+        witness, weights = propose(kernels, intervals, shape, gain, baseline, exposure)
     if witness:
         return dict(status="compatible", windows=report, witness=witness)
-    weights = _direction(kernels, intervals, shape)
     if weights:
         combined = []
         error = Q()
@@ -169,6 +178,9 @@ def fit(observations, kernels, references):
         hi = min(panel[1], dual[1])+error
         if lo > hi:
             raise ArithmeticError("inconsistent combined response")
+        if calibration is not None:
+            duration = sum(Q(weights[name])*exposure[name] for name in kernels)
+            lo, hi = _add(_mul(gain, (lo, hi)), _mul(baseline, _point(duration)))
         gap = max(lo-observed[1], observed[0]-hi)
         if gap > 0:
             separator = dict(weights=weights, observed_J_s=list(_outward(observed)),
