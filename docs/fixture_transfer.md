@@ -978,3 +978,55 @@ An incomplete run invalidates just the contrasts that depend on it.
 正反向离散均方根交互项分别为 P1 温度 5.135 / 6.920 µK，Q1 温度
 169.201 / 168.044 µK，位移 4.907 / 4.235 pm，应力 406.24 / 391.07 Pa。
 仅平均正应力使用各方向独立路径积分。某次未完成只影响依赖它的比较。
+
+## Change only the temperature driving extra cooling / 只改额外散热温度
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+for side in '' --reverse-z; do
+    python -m benchmarks.fixture_cooling $side
+    python -m benchmarks.fixture_cooling $side --mechanical-cooling
+done
+```
+
+Use the 10 µW heater above with 40×8×8 thermal and 20×4×4 mechanical
+grids. By default the pressure-dependent cooling samples P1 thermal
+temperatures. The switch samples the mechanical Q1 field at the same
+quadrature points on z=0 at every iteration. The background film still
+uses P1. Both cases apply the heat load through the original thermal
+basis H. With Q1 readout G (including transfer to mechanical nodes) and
+integrated pressure conductances C, the extra matrix is Hᵀ diag(C) G.
+It can be nonsymmetric. This synthetic comparison probes sensitivity to
+interpolation. It gives no stability or physical accuracy guarantee.
+
+For each Q1 iteration, `fixed_pressure_change_W` is Q1 minus P1 extra
+power evaluated on the same current temperature vector and pressure.
+To compare coupled solutions subtract the final `extra_W` of the control
+from that of the variant for the same start and orientation. Both rows
+retain nodal temperatures, 56 stations and path stresses on convergence.
+
+沿用 10 µW 热源，热网格 40×8×8，力学网格 20×4×4。默认按 P1 热场计算
+压力相关散热。加开关后每轮在 z=0 的相同积分点读取力学 Q1 温度。背景
+散热仍用 P1，热流仍按热基函数 H 分配。G 包含传到力学节点再作 Q1
+插值，C 为积分后的压力相关热导，额外矩阵 Hᵀ diag(C) G 可不对称。
+此合成试验用于检查插值敏感性，不保证稳定性或物理准确性。
+
+每轮 `fixed_pressure_change_W` 为用当前温度向量和压力计算的 Q1 减 P1
+额外功率。全反馈差值应比较相同初态和剖分方向各自收敛后的 `extra_W`。
+收敛后保留节点温度、56 个测点及路径应力。
+
+| Mechanical / 力学 | Direction / 方向 | P1 tilt / 倾角 (nrad) | Q1 tilt / 倾角 (nrad) | Fixed at Q1 / 固定终压 (µW) | Coupled / 全反馈 (µW) |
+|---|---|---:|---:|---:|---:|
+| 20×4×4 | Standard / 正 | 20.187788 | 20.188565 | +4.704 | +4.545 |
+| 20×4×4 | Reflected / 反 | 20.224566 | 20.225358 | +4.691 | +4.532 |
+| 10×2×4 | Standard / 正 | 20.004954 | 20.005330 | −0.459 | −0.590 |
+| 10×2×4 | Reflected / 反 | 19.970597 | 19.971033 | −0.488 | −0.617 |
+
+Uniform starts. Add `--mechanical-plane 1` for the last two rows.
+The power change reverses sign with mechanical refinement. The two
+directions still straddle 20 nrad on the coarser grid. This remains
+unresolved despite the small change in tilt with the cooling model.
+
+表用均温初值。末两行加 `--mechanical-plane 1`。力学加密使额外功率
+差反号。虽散热取温改变引起的倾角变化很小，较粗网格两方向仍分居
+20 nrad 两侧，判定未决。

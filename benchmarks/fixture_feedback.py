@@ -3,7 +3,7 @@ import argparse
 import json
 
 import numpy as np
-from scipy.sparse import diags
+from scipy.sparse import csr_matrix, diags, vstack
 
 from .fixture_cuts import quadrature
 from .fixture_flux import L, W, D, _brick, _tetra
@@ -12,9 +12,24 @@ from .fixture_local import stress_path, _edges, _sample
 from .fixture_transfer import _mechanical, _shoe, basis, reverse_layers, BATH, GAP
 
 
-def _cool(K, top, H, conductance, heater=0.):
+def _shoe_readout(points, solid, transfer):
+    """Thermal nodes to mechanical corners to bilinear z=0 shoe temperatures."""
+    nx, ny, _ = solid
+    scaled = points[:, :2]/[L, W]*[nx, ny]
+    i, j = np.minimum(scaled.astype(int), [nx-1, ny-1]).T
+    x, y = scaled.T-[i, j]
+    ids = (i+(nx+1)*j)[:, None]+[0, 1, nx+1, nx+2]
+    weights = np.column_stack(((1-x)*(1-y), x*(1-y), (1-x)*y, x*y))
+    Q = csr_matrix((weights.ravel(), ids.ravel(), np.arange(len(ids)+1)*4),
+                   shape=(len(points), transfer.shape[0]))
+    return Q @ transfer
+
+
+def _cool(K, top, H, conductance, heater=0., readout=None):
     """Return delta from 300 K for a fixed pressure-dependent Robin law."""
-    robin = H.T @ diags(conductance) @ H
+    # Preserve P1 thermal test functions even if the sampled temperature
+    # comes from the mechanical field. The matrix can be nonsymmetric.
+    robin = H.T @ diags(conductance) @ (H if readout is None else readout)
     return .1 + _responses(K+robin, top, heater-(300.1-BATH)*(H.T @ conductance))
 
 
@@ -58,7 +73,7 @@ def study(method="Q2", plane=1, layers=1, mechanical_plane=1, mechanical_layers=
           max_steps=16, tolerance_K=1e-9,
           path_m=(.018,.00271,.00041,.020,.00271,.00041), *, depth=2, reverse_z=False,
           trilinear=False, include_temperature=False, initial_delta_K=None,
-          heater_W=0., probes=None):
+          heater_W=0., probes=None, mechanical_cooling=False):
     sizes = plane, layers, mechanical_plane, mechanical_layers, max_steps
     if any(type(n) is not int or n < 1 for n in sizes) or not 0 < tolerance_K < np.inf:
         raise ValueError("expected positive counts and finite positive tolerance")
@@ -72,6 +87,8 @@ def study(method="Q2", plane=1, layers=1, mechanical_plane=1, mechanical_layers=
         raise ValueError("only P2 tetrahedra support trilinear temperature")
     if not 0 <= heater_W < np.inf:
         raise ValueError("expected nonnegative finite heater power")
+    if type(mechanical_cooling) is not bool or (mechanical_cooling and not trilinear):
+        raise ValueError("mechanical cooling requires Q1 temperature and a boolean flag")
     if probes is not None and not trilinear:
         raise ValueError("probes require Q1 temperature and P2 displacement")
     mesh = _brick if method == "Q2" else _tetra
@@ -112,12 +129,19 @@ def study(method="Q2", plane=1, layers=1, mechanical_plane=1, mechanical_layers=
         if heater_W:
             heater = H[:len(base)].T @ (area*(2*heater_W/(L*W))*(base[:, 0]/L))
             result.update(heater_W=heater.sum(), heater_moment_Wm=(heater @ xyz).tolist())
-        updated = _cool(K, top, H, conductance, heater)
+        readout = H
+        if mechanical_cooling:
+            result["extra_temperature"] = "Q1"
+            readout = vstack([H[:len(base)], _shoe_readout(shoe, solid, transfer)], format="csr")
+        updated = _cool(K, top, H, conductance, heater, readout)
         mismatch = float(np.max(abs(updated-temp)))
-        power = conductance*(H @ temp+(300.-BATH))
+        power = conductance*(readout @ temp+(300.-BATH))
         result["history"].append(dict(tilt_nrad=tilt, mismatch_K=mismatch,
                                       total_W=power.sum(), extra_W=power[len(base):].sum(),
                                       balance_W=(K[top] @ temp).sum()+np.sum(heater)-power.sum()))
+        if mechanical_cooling:
+            result["history"][-1]["fixed_pressure_change_W"] = float(
+                .4*force @ ((readout[len(base):]-H[len(base):]) @ temp))
         if mismatch <= tolerance_K:
             if include_temperature:
                 result["thermal_delta_K"] = temp.tolist()
@@ -135,6 +159,7 @@ def study(method="Q2", plane=1, layers=1, mechanical_plane=1, mechanical_layers=
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mechanical-cooling", action="store_true")
     parser.add_argument("--trilinear", action="store_true")
     parser.add_argument("--reverse-z", action="store_true")
     parser.add_argument("--method", choices=["P1", "Q2"], default="Q2")
