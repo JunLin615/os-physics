@@ -1141,3 +1141,30 @@ Only the indicated interpolants and coefficient guards are covered.
 再将一方最大与另一方最小相减（反向同理）。四次求解覆盖十六种配对。
 `independent_witness_indices` 给出两个从零开始的格号，时钟见各格
 `axes`。仅针对指定插值及系数余量。
+
+### Gates across clock breaks / 窗端跨时钟断点
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.base_shutter --divisions 1 --widths-s .003 .009 --rate-guard-rad-s 1e-20 --rate-bins 4
+```
+
+The shutter study now opts into `follow_rate(..., cross=True)`. For
+nominal widths below 10 ms only the first gate's left end can pass
+6 ms and only the second's right end can pass 18 ms. Map each tail at
+its own rate and normalize by the physical duration. The trigger is
+then generally off center. To cover the full bin, first bound the
+middle-rate gate, then add the error of changing a single end. Its
+displacement is at most twice the global fractional rate limit times
+the nominal tail. Divide by the minimum middle-rate width and multiply
+by the span of primitive slopes over all affected panels. This bounds
+the change of mean by mixing in or removing a strip, and may be loose
+even with many middle-rate bins. Reported `endpoints_s` are physical
+times. No claim of mesh convergence or clock calibration is made.
+
+曝光算例现在显式启用跨段映射。标称宽度小于 10 ms 时，只有第一窗左端
+可能早于 6 ms，第二窗右端可能晚于 18 ms。越界部分按相邻时段速率映射，
+用物理时长归一化，触发时刻一般不再居中。先界定中段速率作用，再计入
+增减单侧条带导致的均值变化。端点移动量至多为全局相对速率上限的两倍
+乘越界时长，除以本格最小中段窗宽并乘所涉积分曲线斜率极差，得到附加
+余量。只细分中段速率未必足够。`endpoints_s` 给出物理时刻。未核定网格
+收敛或真实时钟校准。
