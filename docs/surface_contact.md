@@ -3231,3 +3231,23 @@ n=1 历史直接求交或先插值到细面，旧、新面反向循环三种排�
 耗散范围 13.943–14.126 nJ，统一顺序后均为 14.038 nJ，一级则为
 14.971 nJ。规则依赖坐标选择，不能证明积分精度。合成固定配对，未
 按新历史或顶点顺序重平衡。
+
+#### Equal-count quadrature / 等点数求积
+
+At level zero set `duffy_order=n` (integer ≥2) in
+`contact_front.integrate` or `contact_replay.remesh` to average
+Gauss integration over the three apex choices. Each clipped triangle
+uses 3n² weighted points. The default subdivision rule is unchanged.
+
+`python -m benchmarks.shoe_strip_duffy` compares both rules on the
+same canonical replay with the n=2 endpoint frozen. At 12, 48 and
+192 points per piece, Duffy minus subdivision loss is −0.6844,
+−0.0066 and +0.0036 nJ. At 192 points the y force still differs by
+−0.221 mN. Equal point counts need not give equal runtime or accuracy.
+These are synthetic comparisons sharing a contact law and clipping.
+
+零级设 duffy_order 为至少 2 的整数 n，按三顶点轮换求平均，每片 3n²
+个带权点，默认细分规则不变。冻结 n=2 末态并统一顶点顺序，每片
+12、48、192 点时 Duffy 减细分耗散为 −0.6844、−0.0066、+0.0036 nJ。
+192 点时 y 力仍差 −0.221 mN。相同点数不保证同耗时或精度。
+合成对照共用接触定律与裁切。

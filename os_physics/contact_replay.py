@@ -42,13 +42,15 @@ def _mesh(nodes, faces, pairs, canonical):
 
 
 def remesh(old_m, old_faces, old_pairs, history, new_m, new_faces, new_pairs,
-           signed_Pa, trial_Pa, mu, kt_Pa_m, level=0, *, tolerance=1e-10, canonical=False):
+           signed_Pa, trial_Pa, mu, kt_Pa_m, level=0, *, tolerance=1e-10, canonical=False,
+           duffy_order=None):
     """One ramp step on a new triangulation of the same material chart.
 
     Supply chronological (signed_Pa, zero-anchor trial_Pa) nodal pairs
     on the old mesh. Axes, material partners and law must be unchanged.
     Set canonical=True to start every face and intersection triangle
     at its lexicographically first vertex before pressure clipping.
+    Set duffy_order as in contact_front.integrate for weighted quadrature.
     Return new nodal tangential force and current interval loss only.
     """
     if type(canonical) is not bool:
@@ -99,7 +101,7 @@ def remesh(old_m, old_faces, old_pairs, history, new_m, new_faces, new_pairs,
             row = integrate([[0., 0.], [1., 0.], [0., 1.]], [[0, 1, 2]],
                             N @ pressure[b[j]], N @ trial[b[j]], mu, kt_Pa_m, level,
                             history=[(cut @ p, cut @ t) for p, t in previous],
-                            release=True, entry=True, ramp=True)
+                            release=True, entry=True, ramp=True, duffy_order=duffy_order)
             nodal[b[j]] += scale*(N.T @ row["nodal_N"])
             loss[b[j]] += scale*(N.T @ row["nodal_loss_J"])
             release[b[j]] += scale*(N.T @ row["nodal_opening_loss_J"])
