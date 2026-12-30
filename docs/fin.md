@@ -572,3 +572,59 @@ modelled.
 分别约束部分和，剩余乘子在全部正波数上递减，故上式不要求首个
 遗漏波数超过散热尺度。512 项时 5 秒的截断半径约 0.021 微开尔文，
 输入误差仍在。未计横向变化、探头对杆的热负载及非均匀响应。
+
+### Two spatial averages / 两个轴向平均测区
+
+```sh
+os-physics examples/fin_pair.json --fields far_K,steady_gain,image_radius_K,radius_K
+```
+
+Use fin_pair for two unloaded, instantaneous, uniform axial sensors.
+The near centre is x=0, the far centre d=position_m and the insulated
+tip L=length_m. Specify full widths 2a and 2b. Require a<L and
+0<d−b<d+b<L. The entire rod from −a to L is initially at the fixed
+ambient temperature, with constant properties, distributed loss and
+no interior sources. The near average is supplied as a continuous
+piecewise linear temperature history. The calculation tests downstream
+compatibility. It does not guarantee an upstream drive could produce
+the given history. The synthetic example gives 301.06456 K at 5 s.
+A uniform near_error_K of 10 mK adds about 5.250 mK to the radius.
+
+For Laplace variable s write q=√((s+γ)/α). Excess temperature on this
+source-free region transforms to a multiple of cosh(q(L−x)). Averaging
+at x over half-width a multiplies it by sinh(qa)/(qa). Equal widths
+therefore give the same transfer as point sensors at the centres.
+Split the far span into ceil(b/a) equal pieces of half-width r≤a.
+At each piece centre c, the transfer is
+
+    H = cosh(q(L−c))/cosh(qL) · (a/r) sinh(qr)/sinh(qa).
+
+Both factors have nonnegative impulse response. The second is a
+scaled heat transfer from the driven end a to r with zero temperature
+at zero. Both have mass at most one. Average H at s=0 to obtain
+steady_gain. Multiply the ordinary signed tip image sum by the width
+expansion with distances (2j+1)a−r and (2j+1)a+r and weights ±a/r.
+When r=a use unity directly. Integrate each linear history segment
+as in the point kernel.
+
+Truncating at P tip pairs and J width pairs multiplies H by
+(1−(−1)ᴾ exp(−2PLq))(1−exp(−2Jaq)). The second factor is absent
+at r=a. Bound the three omitted terms using the total mass of H
+and erfc(x/√(αt)) for x=PL, Ja and PL+Ja, respectively. Multiply by
+the largest absolute nominal excess so far. The bound excludes
+roundoff and the small-loss series error. Very unequal widths may
+require many terms or suffer cancellation. Check sensitivity before
+using small differences.
+
+fin_pair 需要两个无热负载、瞬时均匀平均的轴向测区。近端中心为零，
+远端中心为 d，末端 L 绝热。两路全宽为 2a、2b。从 −a 到 L 无内部
+热源，初态等于恒定环境温度。给定近端均温折线，求远端均温，不保证
+上游存在实现该输入的驱动。合成例 5 秒为 301.06456 K，近端全程
+误差 10 毫开尔文另加约 5.250 毫开尔文。
+
+对拉普拉斯域的双曲余弦温场作空间平均。等宽时平均因子抵消。
+将远端等分为不宽于近端的若干段，每段传递按上式分为两个正响应，
+后者相当于一端固定零温的杆内传热乘以比例。宽度因子按两列指数
+展开，与末端镜像组合。按截断因子展开所得三项分别用互补误差函数
+与稳态增益给界。未计舍入及小散热级数误差。宽度相差过大时注意
+计算量与相消。
