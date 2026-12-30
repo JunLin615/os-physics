@@ -1597,3 +1597,29 @@ contact_trace_W 保存逐次节点差绝对值之和，末项 contact_mismatch_W
 压强判据会接受零试算热导。两次净热均约零，但初次节点失配为
 5/3 W。归一化宽度上线性温差乘两端帽函数积分各为 −5/6 和 +5/6 W，
 一次压强更新后恢复。
+
+### Seed and stopping criterion / 初压与迭代判据
+
+```sh
+python -m benchmarks.shoe_separatrix --screen | os-physics --analysis stop_starts - --fields complete,solved,trials/1,pairs/1
+```
+
+On a fixed clock, `stop_starts` accepts optional `tolerances_Pa` with at
+least two distinct positive pressure tolerances. Supply one or more
+distinct nonnegative starting pressures in `initial_Pa`. For each seed,
+run all tolerances in order, overriding only the feedback pressure
+criterion and seed. Preserve rejected trials. `complete` means every trial
+returned, independent of their agreement. Inspect each interval's first
+and final pressure mismatch and the pair flags `same_seed` and
+`same_tolerance`. Trial indices start at zero. Keep restart and halving
+studies separate to ensure the same physical clock. The synthetic
+[repelling root](reproduce.md#repelling-implicit-iterate--排斥型迭代不动点)
+can differ by 6.054 K even at one seed. No tolerance is recommended
+from this sensitivity check. Other roots can still be missed.
+
+在固定时钟上，stop_starts 可指定至少两个互异正压强容差 tolerances_Pa，
+配合一个或多个互异非负初压 initial_Pa。逐初压按输入顺序遍历全部
+容差，只覆盖迭代初压和压强判据。保留失败项，complete 表示全部完成，
+不表示各解一致。查看每段首末压强失配与配对标记 same_seed、
+same_tolerance。编号从零开始，重启和步长减半另行比较。合成排斥根
+示例中同一初压仍可能相差 6.054 K。此检查不推荐具体容差，也不能排除漏根。
