@@ -39,15 +39,16 @@ class TypeT(unittest.TestCase):
         # Exact Bernstein coefficients of the two derivatives on 100 °C panels.
         for coeff, start, stop in ((_NEG, -200, 0), (_POS, 0, 400)):
             d = list(map(Fraction, coeff))
-            for _ in range(2):
+            for lower, upper in ((15, 63), (0, .5)):
                 d = [i*c for i, c in enumerate(d) if i]
                 n = len(d)-1
                 for a in range(start, stop, 100):
                     power = [100**i*sum(comb(j, i)*d[j]*a**(j-i) for j in range(i, n+1))
                              for i in range(n+1)]
                     for k in range(n+1):
-                        self.assertGreater(sum(power[i]*comb(k, i)/comb(n, i)
-                                               for i in range(k+1)), 0)
+                        coeff = sum(power[i]*comb(k, i)/comb(n, i) for i in range(k+1))
+                        self.assertGreater(coeff, lower)
+                        self.assertLess(coeff, upper)
         self.assertEqual(_NEG[:2], _POS[:2])
 
     def test_common_terminal(self):
@@ -70,3 +71,25 @@ class TypeT(unittest.TestCase):
                        dict(indication_pair_C=[[1., 2.]]), dict(indication_pair_C=[[0., 1.], [2., 1.]])):
             with self.assertRaises(ValueError):
                 solve(dict(data, **update))
+
+    def test_limited_terminal_separation(self):
+        case = dict(kind="type_t", reference_C=[20., 30.], compensation_C=0.,
+                    indication_pair_C=[[11.995, 12.005], [12.195, 12.205]])
+        for d, key in [(0., "shared_difference_K"), (10., "separate_difference_K")]:
+            result = solve(dict(case, terminal_difference_K=d))
+            self.assertEqual(result["coupled"]["difference_K"], result[key])
+        for d in (7.6, 7.7):
+            row = solve(dict(case, terminal_difference_K=d))["coupled"]
+            self.assertEqual(row["difference_K"][0] > 0., d == 7.6)
+            low = row["lower_witness"]
+            a, b = low["terminals_C"]
+            self.assertLessEqual(b-a, d)
+            self.assertTrue(20 < a < b < 30)
+            self.assertEqual(low["difference_K"] < 0., d == 7.7)
+            fine = solve(dict(case, terminal_difference_K=d, panels=128))["coupled"]
+            self.assertGreaterEqual(fine["difference_K"][0], row["difference_K"][0])
+            self.assertLessEqual(fine["difference_K"][1], row["difference_K"][1])
+        with self.assertRaises(ValueError):
+            solve(dict(case, terminal_difference_K=-1.))
+        with self.assertRaises(ValueError):
+            solve(dict(case, panels=0))
