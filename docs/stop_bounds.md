@@ -777,3 +777,57 @@ only touches, giving zero impulse. The plus choice gives 2.448828 N s.
 合成例取 12 µm/s⁴ 时冲量为 0.1966–2.0779 N s，取 24 µm/s⁴ 时为
 0–3.1212 N s。原抛物线加减 t²(1−t)² µm 得两条节点位置及速度完全
 相同的四次曲线，减号仅擦触，冲量为零，加号冲量为 2.448828 N s。
+
+### Is bounded acceleration enough to force contact? / 加速度受限能保证接触吗？
+
+```python
+import json
+from pathlib import Path
+from os_physics import solve
+
+case = json.loads(Path("examples/stop_motion.json").read_text())
+for a in (2., 2.6, 8/3, 4.):
+    print(a, solve(dict(case, acceleration_m_s2=[[a*1e-6]*6]))["impulse_N_s"])
+```
+
+As a separate motion assumption, specify six nonnegative absolute
+acceleration limits per interval in m/s². Each nodal velocity is
+Lipschitz with the stated limit A. This permits acceleration jumps,
+but excludes velocity jumps. The solver drops the cubic assumption.
+Omit fourth_derivative_m_s4 in this mode.
+
+Between endpoints with upper velocities u and v, the upper velocity
+is bounded by min(u+A t, v+A(h−t)), with elapsed time t in [0,h].
+Apply the same construction to negative velocity. Integrate these
+piecewise lines forward and backward to bound position. Check the
+velocity zeros as well as panel endpoints for position extrema.
+Incompatible single-interval bands raise an error. A successful
+calculation does not prove a feasible joint history when knots have
+uncertainty. The area mean of P2 penetration equals the average
+at the three edge midpoints. Use this fact before applying convexity
+to strengthen lower bounds on compression and stored energy.
+
+In the uniform example, A below 2 µm/s² cannot match the two velocities.
+For A between 2 and 8/3 µm/s² (upper endpoint excluded), at t = 1/A
+in these numerical units, the penetration at every node is at least
+−3/16+1/(2A) µm. Its positive spatial mean guarantees positive impulse.
+At 2.6 the 64-panel interval is 0.0317–6.4693 N s. At 8/3 it includes
+zero. Indeed, brake to zero speed in 3/8 s, stay at zero penetration
+until 5/8 s and depart symmetrically. The original parabola is still
+allowed. These acceleration limits are synthetic.
+
+另一种运动假设是逐段给出六个节点的加速度绝对上限 A，单位 m/s²。
+节点速度满足利普希茨条件，允许加速度跳变，不含速度跳变。此模式不用
+三次插值，不同时填写 fourth_derivative_m_s4。
+
+两端速度上限为 u、v 时，以段内时间 t 计，速度不超过
+min(u+A t, v+A(h−t))。对负速度同理。正反向积分折线夹住位置，
+求极值时检查小段端点及速度零点。单段条件不相容会报错。节点带误差时，
+通过单段检查不能证明全程有共同可行解。P2 穿透量的面积平均值恰为
+三边中点值的算术平均，先用这条恒等式再由凸性加强合力与储能下界。
+
+均匀示例以 µm、s 计。A < 2 时两端速度不相容。2 ≤ A < 8/3 时，
+t = 1/A 处各节点穿透至少 −3/16+1/(2A) µm，正的空间均值保证冲量为正。
+A = 2.6 时 64 等分给出 0.0317–6.4693 N s。A = 8/3 时允许零冲量，
+例如前 3/8 秒匀减速至静止，零穿透停留至 5/8 秒，再对称离开。
+原抛物线仍满足条件。限值为合成假设。
