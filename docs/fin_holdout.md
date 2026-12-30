@@ -1632,3 +1632,41 @@ or a bounded rate may narrow them. Excludes arithmetic error.
 过零处分段。共同 1 K 对应 40.03731–40.09860 °C，各自独立 1 K
 则为 38.09480–42.03318 °C。若误差恒定或限速，范围可能更窄。
 不含舍入误差。
+
+### Repeatability of the drifting reference / 参考漂移的重复性
+
+Save the two ideal-timer fin_memory outputs above (loss .9–1 and
+1–1.1, point samples, independent far drift 1e−6 K/s, no reference
+charge yet) and run on each trusted JSON file.
+
+```sh
+python -Werror -m benchmarks.fin_reference ../low.json --rate .00001 --difference-K .004
+```
+
+Retain the same disjoint signed supports. Assume the same rod kernel
+and relative gain in both runs. Split D − G*D into (1−g)D and
+gD − G*D. The latter costs at most the first moment of G per unit
+slew. This moment is the integral of g minus cumulative G, bounded
+by the integral of R above, at most (1−g)/γ. Charge each observation
+this bound and the lag mismatch separately. For the first term move
+each sample to nominal time at its own maximum shift cost. Integrating
+the absolute signed suffix sum then prices one common drift history
+from zero. Replacing either run by the other costs at most the stated
+same-time difference times that run's absolute weights, all multiplied
+by 1−g. Use the cheaper direction or independent histories. Keep the
+separate far drift indexed by recorded ticks. Only the support arithmetic
+is rational after floating point assembly.
+
+On the already scored records the two lower bounds in K are .100899
+and .101187 for identical histories, .100146 and .100430 at 4 mK,
+.099769 and .100052 at 6 mK. Without a difference limit they are
+.098230 and .098505. These fixed supports can be weaker than solving
+again. No repeatability or actual bandwidth has been established.
+
+两份已评分实测按上文两档理想时钟输出复算，近端单位下共用漂移从零
+开始，限速每秒 10 微开。分离直流损失项与核的一阶矩，前者按时偏
+逐行计费，再按有符号后缀和积分。用两试验同一时刻最大差乘较小一组
+绝对权重，限制更换漂移历程的代价。滞后差逐行计，远端独立漂移仍按
+记录时标。假定两次传热核和相对增益相同。4 毫开时两档都排除 0.1 K，
+6 毫开时第一档未决。仅固定支持的条件下限，未证重复性或带宽，
+未更改原留出失败。
