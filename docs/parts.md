@@ -877,3 +877,26 @@ fit and cannot detect hidden pairs.
 重复或相切则不匹配。时窗被裁切的端点本身不能证明穿越。
 coupled_event_indices 从零起指向 coupled_events。仅说明采样证据，
 不计脱开拟合误差，仍可漏掉成对穿越。
+
+### Replace the corner point force / 将角点力分布到端面
+
+`python -m benchmarks.stop_footprint` applies a bilinear axial traction
+on the 10 mm square end. Normalize each in-plane coordinate to [0,1]
+and measure it from the edge opposite the selected corner. Multiply
+the two coordinates by four times the average traction. Cubic triangle
+moments give consistent P1 nodal loads with resultant 0.5 N and centre
+one third of a side from each selected edge. This is a different load
+from a point force. Use --shape NY NZ and --depth for independent mesh
+and stop quadrature changes.
+
+The largest impulse occurs for the high-y, low-z corner on 1×1,
+low-y, high-z on 1×2, and low-y, low-z on 2×2 and 4×4. The last two
+maxima are 0.32543645 and 0.32547339 N s. The axial mesh stays at one
+cell. Neither the ordering nor the values establish convergence.
+
+10 mm 方形端面采用双线性轴向面力。两坐标从所选角点对边起算并归一，
+相乘再乘四倍平均面力。按三角形三次矩一致分配，合力 0.5 N，中心
+距所选两边各三分之一边长，与角点集中力工况不同。--shape NY NZ
+调整体网格，--depth 调整限位积分。最大冲量在 1×1 时靠高 y、低 z，
+1×2 时靠低 y、高 z，2×2 与 4×4 时靠低 y、低 z，后两者约为
+0.32543645、0.32547339 N s。轴向仅一格，排序和数值仍待检验。
