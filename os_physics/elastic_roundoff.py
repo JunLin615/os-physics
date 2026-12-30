@@ -76,3 +76,46 @@ def decompose(reference_N_m, reference_N, stored_N_m, stored_N, displacement_m):
     return dict(force_terms_N={key: tuple(value) for key, value in terms.items()},
                 displacement_terms_m=dict(zip(terms,corrections)),
                 error_m=tuple(map(sum, zip(*corrections))))
+
+
+def split_upper_solve(reference_N_m, stored_N_m, upper, responses_m_N,
+                      weights_N, stored_N, displacement_m):
+    """Split R u - f for a Cholesky response bank using the upper triangle.
+
+    R is the complete stored matrix. H mirrors its upper triangle. U is
+    the stored upper factor, X the response columns, p their weights.
+    The unused lower half of U is ignored. All inputs are on free DOFs.
+    """
+    import numpy as np
+
+    def array(values, shape):
+        a = np.asarray(values, dtype=object)
+        if a.shape != shape:
+            raise ValueError("inconsistent free coordinates or response count")
+        return np.vectorize(_number, otypes=[object])(a)
+
+    n, m = len(displacement_m), len(weights_N)
+    if not n or not m:
+        raise ValueError("nonempty free coordinates and response weights required")
+    a, r = (array(v, (n, n)) for v in (reference_N_m, stored_N_m))
+    if not np.array_equal(a, a.T):
+        raise ValueError("reference stiffness must be symmetric")
+    raw = np.asarray(upper, dtype=object)
+    if raw.shape != (n,n):
+        raise ValueError("square factor required")
+    factor = array(np.triu(raw), (n,n))
+    if any(d <= 0 for d in factor.diagonal()):
+        raise ValueError("positive factor diagonal required")
+    x = array(responses_m_N, (n, m))
+    p = array(weights_N, (m,))
+    f, u = (array(v, (n,)) for v in (stored_N, displacement_m))
+    h = np.triu(r) + np.triu(r, 1).T
+    # Apply the factors in sequence to avoid forming a dense rational Gram.
+    product = x @ p
+    reconstructed = factor.T @ (factor @ u)
+    solved = factor.T @ (factor @ product)
+    terms = dict(triangle=(r-h) @ u, factor=h @ u-reconstructed,
+                 columns=solved-f, product=reconstructed-solved)
+    corrections = _solve(a, terms.values())
+    return dict(force_terms_N={k:tuple(v) for k,v in terms.items()},
+                displacement_terms_m=dict(zip(terms, corrections)))

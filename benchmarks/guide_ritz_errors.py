@@ -5,10 +5,11 @@ import json
 
 import numpy as np
 import scipy
+from scipy.linalg import cho_factor, cho_solve
 
 from os_physics._guide_ritz import Model, elasticity, responses, basis
 from os_physics._guide_stress import _cells, snapshot, space
-from os_physics.elastic_roundoff import decompose
+from os_physics.elastic_roundoff import decompose, split_upper_solve
 from os_physics.guide_face import face, probe as exact_probe, probe_changes
 
 
@@ -73,6 +74,17 @@ def check():
         raise ArithmeticError("uniform extension failed reference equilibrium")
     reduced = np.ix_(free,free)
     error = decompose(exact[reduced],b[free],matrix[reduced],applied[free],displacement[free])
+    # Reproduce the same RHS layout, including the zero drive column.
+    rhs = np.zeros((len(matrix),len(ids)+1))
+    rhs[ids,np.arange(1,len(ids)+1)] = 1.
+    factor = cho_factor(matrix[reduced], lower=False)
+    if not np.array_equal(cho_solve(factor,rhs[free]),cols[free]):
+        raise ArithmeticError("response columns changed on refactorization")
+    split = split_upper_solve(exact[reduced],matrix[reduced],factor[0],
+                              cols[free,1:],loads,applied[free],displacement[free])
+    for key, terms in split.items():
+        if tuple(map(sum,zip(*terms.values()))) != error[key]["solve"]:
+            raise ArithmeticError("upper factor terms do not reconstruct solve error")
     points,scale,remainder = space(3,model)
     result = {}
     for label,shift in (("tangent",Q(0)),("tilt",Q(1,2**80))):
@@ -86,6 +98,15 @@ def check():
             return probe(W,K,means)
         rows["exact"] = measure()
         for term,values in error["displacement_terms_m"].items():
+            if term == "solve":
+                detail = {}
+                trial = current.copy()
+                for key, increment in split["displacement_terms_m"].items():
+                    trial[free] += increment
+                    means = face(W,K,n,trial[ids].reshape(4,4),nx=1,ny=0,
+                                 free_m=-gap,axial_shift_m=[shift,0])[0]
+                    detail[key] = probe(W,K,means)
+                rows["solve_stages"] = detail
             current[free] += values
             rows[term] = measure()
         if not np.array_equal(current[free],list(map(Q,displacement[free]))):
@@ -121,7 +142,10 @@ def check():
                 raise ArithmeticError(f"{key} mismatch")
         rows["contributions"] = audit["contributions"]
         result[label] = rows
-    return dict(numpy=np.__version__,scipy=scipy.__version__,**result)
+    return dict(numpy=np.__version__,scipy=scipy.__version__,
+                asymmetry_N_m=float(abs(matrix[reduced]-matrix[reduced].T).max()),
+                solve_peak_N={k:float(max(map(abs,v))) for k,v in split["force_terms_N"].items()},
+                **result)
 
 
 if __name__ == "__main__":
