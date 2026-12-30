@@ -114,7 +114,20 @@ def _pair(paths, dt, depth, clip, maximum, margin):
             return dict(result, difference_m2=[lo, hi], sign=sign, final_depth=level)
 
 
-def study(run, depth=6, *, clip=False, max_depth=None, margin_m2=0.):
+def tail(path, dt, duration):
+    """Restrict the quadratic to the last duration seconds of one accepted step."""
+    if not 0 < duration <= dt < np.inf:
+        raise ValueError("terminal interval must fit within one step")
+    if duration == dt:
+        return path
+    start, end, rate = (np.asarray(path[k], float) for k in ("start_nm", "end_nm", "rate_nm_s"))
+    u = 1-duration/dt
+    curvature = end-start-dt*rate
+    return dict(start_nm=start+u*(dt*rate+u*curvature), end_nm=end,
+                rate_nm_s=rate+(2*u/dt)*curvature)
+
+
+def study(run, depth=6, *, clip=False, max_depth=None, margin_m2=0., terminal_s=None):
     if max_depth is None:
         max_depth = depth
     if (type(depth) is not int or type(max_depth) is not int or not 0 <= depth <= max_depth
@@ -128,6 +141,8 @@ def study(run, depth=6, *, clip=False, max_depth=None, margin_m2=0.):
         if [x["step"] for x in row["history"]] != list(range(1, steps+1)):
             raise ValueError("require complete pair of pulse phases")
         dt = row["duration_s"]/steps
+        if terminal_s is not None and not 0 < terminal_s <= dt:
+            raise ValueError("terminal interval must fit within each last step")
         paths = []
         previous = None
         for record in row["history"]:
@@ -137,11 +152,18 @@ def study(run, depth=6, *, clip=False, max_depth=None, margin_m2=0.):
             for i, field in enumerate(current):
                 if previous is not None and not np.array_equal(previous[i]["end_nm"], field["start_nm"]):
                     raise ValueError("discontinuous shoe history")
-            if not paths and not np.array_equal(current[0]["start_nm"], current[1]["start_nm"]):
+            if previous is None and not np.array_equal(current[0]["start_nm"], current[1]["start_nm"]):
                 raise ValueError("expected the same initial penetration")
             previous = current
-            paths.append(dict(_pair(current, dt, depth, clip, max_depth, margin_m2),
-                              step=record["step"]))
+            span = dt
+            if terminal_s is not None:
+                if record["step"] != steps:
+                    continue
+                current = [tail(field, dt, terminal_s) for field in current]
+                span = terminal_s
+            paths.append(dict(_pair(current, span, depth, clip, max_depth, margin_m2),
+                              step=record["step"], start_s=record["step"]*dt-span,
+                              end_s=record["step"]*dt))
         rows[key] = dict(step_s=dt, intervals=paths)
     return dict(axis=run["axis"], counts=run["counts"], front_depth=run["depth"],
                 area_depth=depth, max_depth=max_depth, margin_m2=margin_m2, rows=rows)
@@ -154,7 +176,9 @@ if __name__ == "__main__":
     p.add_argument("--clip", action="store_true")
     p.add_argument("--max-depth", type=int)
     p.add_argument("--margin-m2", type=float, default=0.)
+    p.add_argument("--terminal-s", type=float)
     a = p.parse_args()
     with a.file as stream:
-        result = study(json.load(stream), a.depth, clip=a.clip, max_depth=a.max_depth, margin_m2=a.margin_m2)
+        result = study(json.load(stream), a.depth, clip=a.clip, max_depth=a.max_depth,
+                       margin_m2=a.margin_m2, terminal_s=a.terminal_s)
         print(json.dumps(result, allow_nan=False))

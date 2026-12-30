@@ -91,3 +91,21 @@ class FrontMotion(unittest.TestCase):
             study({}, 2, max_depth=3)
         with self.assertRaises(ValueError):
             study({}, 2, clip=True, max_depth=1)
+
+    def test_terminal_restriction(self):
+        from benchmarks.fixture_front_motion import tail
+        one = np.ones((3, 5))
+        path = dict(start_nm=-one, end_nm=-one, rate_nm_s=3*one)
+        part = tail(path, 2., .5)
+        np.testing.assert_array_equal(part["start_nm"], .125*one)
+        np.testing.assert_array_equal(part["rate_nm_s"], -1.5*one)
+        self.assertAlmostEqual(swept(part, .5, 0)["lower_m2"], .002*.008)
+        row = dict(pulse_steps=1, duration_s=4.,
+                   history=[dict(step=i, front_paths=[path, path]) for i in (1, 2)])
+        run = dict(axis="thermal_layers", counts=[1, 1, 1, 1], depth=3, rows=dict(base=row))
+        result, = study(run, terminal_s=.5)["rows"]["base"]["intervals"]
+        self.assertEqual([result["step"], result["start_s"], result["end_s"]], [2, 3.5, 4.])
+        with self.assertRaises(ValueError):
+            study(run, terminal_s=3.)
+        with self.assertRaises(ValueError):
+            tail(path, 2., 0.)

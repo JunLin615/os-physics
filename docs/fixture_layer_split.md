@@ -349,3 +349,25 @@ Do not compare these two time grids as if the final intervals matched.
 末步 [−1.414,−0.107] µm²。同一 5.25–6 µs 区间改为双热层得到
 [+1.218,+2.541] µm²。单热层四步末步为 [+0.138,+0.220] µm²，
 覆盖 4.5–6 µs。两档时间网格的末步并不等时。
+
+### Match the final time span / 对齐末段时长
+
+```sh
+python -Werror -m benchmarks.fixture_front_motion ../front-paths.json --depth 12 --max-depth 14 --margin-m2 1e-13 --clip --terminal-s 7.5e-7
+```
+
+Choose a duration within the final step of every stored trajectory.
+Restrict the quadratic by evaluating its penetration and derivative
+at the new start, keeping the original endpoint. At 5.25–6 µs the
+four-step single-layer difference becomes [−1.539,−0.232] µm².
+With two thermal layers it is [+1.314,+2.636] µm². Both signs now
+match the eight-step results above. The sign reversal with thermal
+layer count persists on these stored interpolants. Changing only the
+duration on the same four-step trace reversed the single-layer sign.
+No causal link to earlier tilt windows has been inferred.
+
+指定所有轨迹最后一步都能容纳的时长。用二次插值求新起点的侵入量和
+导数，保留原终点。对齐到 5.25–6 µs 后，四步单热层面积差变为
+[−1.539,−0.232] µm²，双热层为 [+1.314,+2.636] µm²。两者均与
+上文八步同号。已存插值上的热层换号保留。同一四步单热层轨迹仅改变
+统计时长便换号。未推断其与更早倾角窗口的因果关系。
