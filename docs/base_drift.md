@@ -2388,3 +2388,40 @@ Frobenius 范数估计 dF、dr。上式约束截至 T 的误差驱动力模长�
 正滞后与曝光不放大统一估计。n=4 时增益漂移处理前增加 10.70 pm，
 六窗 256 段仍无保留。假定存储刚度正定、估计量计算、驱动施加及
 推进精确。未作向外舍入或连续体误差保证。
+
+### Q2 time cross-check / Q2 时间推进复核
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for d in 40 55; do
+  for e in 0 5e-7 -5e-7; do
+    python -Werror -m benchmarks.base_probe_brick_time --digits "$d" --endpoint="$e"
+  done
+done
+```
+
+At n=4 with 128 modes use both fixed-patch windows at common delay
+37.07 ms and again at ±20 ms from that delay. Keep binary64 eigenvalues,
+projected force and readout, static vectors and time arguments. Use
+high-precision confluent pole residues with damping 20+0.0001λ.
+Contract the static vectors with the readout again at high precision and
+integrate the filtered ramp and intercept analytically. Compare with
+direct matrix propagation and the nominal 10 µs grid recurrence. Positive
+endpoint e expands each end by e, negative e shortens it.
+
+Across the six nominal means the largest corrected discrepancies are
+2.45e−19 m (direct) and 7.81e−18 m (grid). With e=±0.5 µs the direct
+differences stay below 1.64e−19 m. The two reference precisions agree
+within 2e−43 m in these runs. These comparisons sample specific times.
+They give no uniform rounding allowance or continuum error estimate.
+
+n=4、128 模态，固定测区双窗共用 37.07 ms 延迟，再分别整体平移
+±20 ms。保留双精度特征值、投影驱动及读出、静态向量与时间参数。
+高精度重极点留数采用阻尼 20+0.0001λ，静态向量与读出重新高精度
+点乘，再解析积分滞后滤波的斜坡和截距。对照直接矩阵推进及标称
+10 µs 网格递推。e 为正则两端各向外扩 e，为负则向内收。
+
+六个标称修正均值的最大差异分别为 2.45e−19 m（直接）、7.81e−18 m
+（网格）。e=±0.5 µs 时直接差异低于 1.64e−19 m。两种参考精度
+在这些计算中相差小于 2e−43 m。离散时刻对照不提供统一舍入余量或
+连续体误差估计。

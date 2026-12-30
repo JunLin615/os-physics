@@ -83,7 +83,8 @@ def audit(K, M, square, modes, solve_mass):
                 nearest_upper_gap_ratio=float(dual[-1]/(square[-1]-shift)))
 
 
-def study(n, count=9, offsets=(0., .01531, .06162), *, check_cut=False, per_ms=None, defect=False):
+def study(n, count=9, offsets=(0., .01531, .06162), *, check_cut=False, per_ms=None, defect=False,
+          time_check=None, endpoint=0.):
     data = case([2, 1, 1], "")
     probe = data["relative_probes"]["side"]
     drive = acceleration_drive(data["times_s"], data["acceleration_logs"], 3)
@@ -97,6 +98,12 @@ def study(n, count=9, offsets=(0., .01531, .06162), *, check_cut=False, per_ms=N
         delays = np.arange(-ends.min(), ticks(times, dt)[-1]-ends.max()+1)
         offsets = dt*delays
     windows = np.asarray(probe["windows_s"])[None]+np.asarray(offsets)[:, None, None]
+    if endpoint:
+        if per_ms is not None:
+            raise ValueError("shifted endpoints need direct propagation")
+        windows += np.array([-endpoint, endpoint])
+        if np.any(np.diff(windows) <= 0):
+            raise ValueError("collapsed exposure")
     if per_ms is not None:
         windows = np.clip(windows, times[0], times[-1])  # rounded grid endpoints
     if not np.all((windows >= times[0]) & (windows <= times[-1])):
@@ -155,12 +162,16 @@ def study(n, count=9, offsets=(0., .01531, .06162), *, check_cut=False, per_ms=N
     local = window_bounds(windows, times[:-1], amplitudes, omitted,
                           data["mass_per_s"], data["stiffness_s"])
     extra_fields = {}
+    if time_check is not None:
+        extra_fields["time_check"] = time_check(
+            square, read @ modes, force, times, decay, tau, windows, means, correction,
+            read, static[:, 1:], lagged[:, 1:])
     if defect:
         from .base_probe_sparse_defect import estimate
         extra_fields["defect"] = estimate(
             M, K, mass_lu.solve, lu.solve, read, forcing, times, square, modes, force,
             static[:, 1:], lagged[:, 1:], data["mass_per_s"], data["stiffness_s"],
-            np.diff(np.asarray(probe["windows_s"]))[:, 0])
+            np.diff(np.asarray(probe["windows_s"]))[:, 0]+2*endpoint)
     if per_ms is not None:
         retained = allowances(square, read @ modes, force, np.diff(ends)[:, 0]*dt, dt)
         # The correction is a sum of filtered ramps and steps. Their second
