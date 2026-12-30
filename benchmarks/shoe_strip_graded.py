@@ -6,7 +6,7 @@ from scipy.sparse import diags
 
 from os_physics import _sparse, assembly, mesh
 from os_physics.contact_heat import interval, positivity, axial_conduction, operator, lumped_substeps
-from .shoe_strip_factor import _strip
+from .shoe_strip_factor import _strip, _strip_weights
 from .shoe_strip_pulse import pulse
 from .shoe_strip_sequence import path
 
@@ -41,10 +41,32 @@ def _lump(operator):
     return diags(np.asarray(operator.sum(axis=1)).ravel(), format="csr")
 
 
+def _timing(loads, steps, ids, measure, size, matrices):
+    """Discrete exposure extrema for unknown heat timing within each bin."""
+    if np.any(loads < 0):
+        raise ValueError("timing bounds require nonnegative nodal energies")
+    ticks = len(loads)*steps//3
+    carry = np.zeros(size)
+    weights = np.empty((len(loads), steps, len(ids)))
+    for i in reversed(range(3*ticks)):
+        lhs, rhs = matrices(i)
+        if i+1 >= 2*ticks:
+            endpoint = i+1 in (2*ticks, 3*ticks)
+            carry[ids] += (.5 if endpoint else 1.)*measure/ticks
+        z = _sparse.factor(lhs.T, "check thermal adjoint")(carry)
+        weights[divmod(i, steps)] = z[ids]
+        carry = rhs.T @ z
+    terms = weights*loads[:, None, :]
+    together = terms.sum(axis=2)
+    return dict(uniform_K=float(together.mean(axis=1).sum()),
+                common_K=[float(op(together, axis=1).sum()) for op in (np.min, np.max)],
+                independent_K=[float(op(terms, axis=1).sum()) for op in (np.min, np.max)])
+
+
 def compare(slide_first, travel_m=.2e-6, bins=4, level=0, divisions=1,
             depths=(8, 16, 32, 64), power=2., width_m=.001, *, refinement=1, fractions=None,
             thermal_quadrature=False, heat_substeps=1, theta=1., lump_bath=False,
-            axial=False):
+            axial=False, timing=False):
     if (type(bins) is not int or bins < 2 or bins % 2 or not 0 < width_m <= .01
             or not depths or any(type(d) is not int or d < 1 for d in depths)
             or not 0 < power < np.inf):
@@ -75,6 +97,8 @@ def compare(slide_first, travel_m=.2e-6, bins=4, level=0, divisions=1,
         raise ValueError("lump_bath must be boolean")
     if type(axial) is not bool:
         raise ValueError("axial must be boolean")
+    if type(timing) is not bool:
+        raise ValueError("timing must be boolean")
     rows = path(slide_first, travel_m, divisions)
     yz = rows[0]["yz_m"]
     n = divisions*refinement
@@ -144,13 +168,23 @@ def compare(slide_first, travel_m=.2e-6, bins=4, level=0, divisions=1,
         peak = -np.inf
         left = (1-theta)*H
         right = diags(cap)+dt*theta*H
-        for i in range(3*ticks):
+
+        def bath_operators(i):
             j, k = divmod(i, steps)
             t = np.array([[k], [k+1]])/steps
             p[:, ids] = (1-t)*pressure[j]+t*pressure[j+1]
             a, b = interval(x, faces, p[0], p[1], .01)
             if lump_bath:
                 a, b = _lump(a), _lump(b)
+            return a, b
+
+        def matrices(i):
+            a, b = bath_operators(i)
+            return right+dt*b, diags(cap)-dt*(left+a)
+
+        for i in range(3*ticks):
+            j = i//steps
+            a, b = bath_operators(i)
             lhs = right+dt*b
             signs = positivity(lhs, diags(cap)-dt*(left+a))
             if not signs["sufficient"] or np.any(loads[j] < 0):
@@ -177,7 +211,11 @@ def compare(slide_first, travel_m=.2e-6, bins=4, level=0, divisions=1,
             if i >= 2*ticks-1:
                 trace.append(_strip(dict(chart, nodes=ids, rise_K=rise), width_m))
         exposure = (.5*(trace[0]+trace[-1])+sum(trace[1:-1]))/ticks
-        return dict(depth=d, top_layer_m=.02/d**power, exposure_K=exposure, end_K=trace[-1],
+        dual = None
+        if timing:
+            dual = _timing(loads, steps, ids, _strip_weights(chart, width_m), len(x), matrices)
+            dual["uniform_defect_K"] = dual["uniform_K"]-exposure
+        return dict(timing=dual, depth=d, top_layer_m=.02/d**power, exposure_K=exposure, end_K=trace[-1],
                     sign_plan=plan, thermal_steps_per_ms=ticks,
                     max_conduction_change_W_K=difference,
                     failed_sign_steps=len(failures), first_failed_sign=failures[0] if failures else None,

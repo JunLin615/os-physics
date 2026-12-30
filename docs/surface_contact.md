@@ -3582,3 +3582,34 @@ checks. Exposure changes from 5.990 to 6.348 µK.
 先平移，每毫秒摩擦两段，16 层，面内按上述两份细分，力学面零级求积，
 θ = 0.5。每段一热步时最低温升虽为零，六步均未过。16 号节点控制，
 每段需两步，12 步均过，曝光由 5.990 变为 6.348 µK。
+
+#### Timing within a friction bin / 摩擦分段内的发热时序
+
+Set `timing=True` for an adjoint replay. Keep all operators and each
+bin's nodal energies fixed. In reverse order add the step-end gate
+weight to the running adjoint, solve with Lᵀ, read the resulting z on
+the heated nodes, then propagate Rᵀz. With zero initial rise, exposure
+is the sum of zᵀq over thermal steps. Uniform deposition checks the
+forward replay. For `independent_K`, assign each nodal energy to its
+lowest or highest coefficient in the bin. For `common_K`, sum the
+nodal contributions first and choose one substep per bin. Linearity
+also covers arbitrary convex mixtures of those placements.
+
+Use the two-bin case above with four substeps per bin. For translation
+first, uniform exposure is 6.374 µK and independent extrema are
+2.967–8.913 µK. Closure first gives 29.475 µK and 25.020–33.816 µK.
+Separation here is conditional on both frozen histories, the mesh,
+the sampled friction energies and this discrete timing uncertainty.
+There is no guarantee for unresolved source changes, mechanics or
+continuous time.
+
+设 `timing=True`。固定热算子和每段各节点热量。逆序加入步末测区
+权重，解 L 转置方程，读取热源节点处的 z，再传回 Rᵀz。初温升为零时，
+曝光为各步 zᵀq 之和。等分热量与正向回放核对。各节点独立时，每段
+在该节点系数最小或最大处放入热量。共同定时时，先加总节点贡献，
+每段再选一个热步。线性也覆盖这些分配的凸组合。
+
+上例每毫秒两段，每段改为四热步。先平移的均匀曝光为 6.374 µK，
+独立极值 2.967–8.913 µK，先闭合为 29.475 µK 和 25.020–33.816 µK。
+仅在两条冻结轨迹、网格、采样摩擦热量和该离散时序不确定集下分开，
+未覆盖其他热源变化、力学误差或连续时间。
