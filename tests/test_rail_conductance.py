@@ -39,3 +39,24 @@ class Conductance(unittest.TestCase):
         data["rail"]["heat_rule"] = "unknown"
         with self.assertRaisesRegex(ValueError, "heat_rule"):
             solve(data)
+
+
+class ContinuousTime(unittest.TestCase):
+    def test_reference(self):
+        from benchmarks.rail_exchange import reference
+        a, b = reference(), reference("Radau")
+        for key in ("exchanged_J", "min_final_K", "rail_stored_J"):
+            self.assertAlmostEqual(a[key], b[key], places=9)
+        for row in (a, b):
+            self.assertAlmostEqual(row["rail_stored_J"], .75*(.0075045+.0059955), places=13)
+            self.assertLess(abs(row["imbalance_J"]), 1.e-12)
+
+    def test_opposite_time_bias(self):
+        from benchmarks.rail_exchange import reference, compare
+        target = reference()
+        for rule, sign in [("affine", 1), ("endpoint", -1)]:
+            coarse, fine = (compare(n, rule) for n in (2, 4))
+            for key in ("exchanged_J", "min_final_K"):
+                error = sign*(fine[key]-target[key])
+                self.assertGreater(error, 0.)
+                self.assertLess(error, sign*(coarse[key]-target[key]))
