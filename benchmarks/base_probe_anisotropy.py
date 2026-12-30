@@ -13,13 +13,13 @@ from .base_probe_ritz_integrals import analytic, line
 from .base_sync import _propagate
 
 
-def directional(p, angle_deg):
+def directional(p, angle_deg, *, axial=None):
     """Gram matrix of n.epsilon.n, with n=(0,cos(theta),sin(theta))."""
     if not np.isfinite(angle_deg):
         raise ValueError("finite angle required")
     theta = np.deg2rad(angle_deg)
     c, s = np.cos(theta), np.sin(theta)
-    x = line(2*p, 2, True)[0][0]
+    x = line(2*p if axial is None else axial, 2, True)[0][0]
     (m, k, b), _ = line(p, 1, False)
     scalar = (c*c*product(x, k, m)+s*s*product(x, m, k)
               +c*s*(product(x, b, b.T)+product(x, b.T, b)))

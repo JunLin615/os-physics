@@ -3164,3 +3164,46 @@ These finite-space differences leave continuum accuracy unresolved.
 五阶完整模型对七阶也超过 10 nm。保留 56 个模态时较小的偏差含
 相消，所报激励第二窗沿 y 尾项 +3.195 nm，空间项 −12.468 nm
 （激励反向则同时反号）。有限空间差异不能确定连续体准确度。
+
+### Axial and section refinement / 梁长与截面独立加密
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for q in 6 7; do
+  python -Werror -m benchmarks.base_probe_cross_axes --p 5 --enriched "$q" --count 172
+done
+```
+
+Freeze 172 modes of the (10,5,5) model chosen against (12,6,6).
+Keep the same material, drive histories and measuring patch. Compare
+with full (2q,5,5), (10,q,q) and (2q,q,q) spaces in x,y,z order.
+Each spatial change is coarse full minus refined full. The interaction
+is the joint change minus both individual changes. Add the original
+truncation term once. The table fixes the pure y pulse, window two
+and y component in nm. Extract each matrix entry at [1,0,1] using
+zero-based indices. The separate worst drives can differ across cases.
+`joint_components_m` keeps the worst joint drive and window for all terms.
+
+固定按 (12,6,6) 选出的 (10,5,5) 模型前 172 阶，不改变材料、激励和测区。
+依 x,y,z 次序，分别与 (2q,5,5)、(10,q,q)、(2q,q,q) 完整模型比较。
+空间变化均为粗阶完整减加密完整。交互项为联合变化减去两个单独变化，
+原截断项只加一次。下表固定纯 y 脉冲、第二窗及 y 分量，单位 nm，
+各矩阵取从零起算的 [1,0,1]。各方案最坏激励可不同，
+`joint_components_m` 对各分量固定联合最坏激励及窗口。
+
+| q | Axial / 梁长 | Section / 截面 | Interaction / 交互 | Joint / 联合 | Tail / 尾项 | Total / 合计 |
+|---|---:|---:|---:|---:|---:|---:|
+| 6 | +0.881 | +4.024 | +2.544 | +7.449 | −2.192 | +5.257 |
+| 7 | +1.149 | +7.440 | +4.438 | +13.028 | −2.192 | +10.836 |
+
+At q=7 the worst two-pulse norms including the tail are 5.248 nm
+for axial refinement and 5.532 nm for section refinement, yet 10.885 nm
+together. Both single changes miss the crossing. Degree seven already
+served as the previous holdout. This decomposition reuses it. Low-order
+matrix checks against restricted quadrature test assembly only. There is
+no certified roundoff or continuum bound or experimental validation.
+
+q=7 时，含尾项的双脉冲最坏范数，单加密梁长为 5.248 nm，
+单加密截面为 5.532 nm，联合为 10.885 nm。只做单项都漏掉越限。
+七阶已用作上次留出，此处分解沿用该结果。低阶矩阵与高斯求积子块
+对比仅核查装配。尚无舍入或连续体误差保证，未经实测。
