@@ -2043,3 +2043,39 @@ does not validate the full temperature field or motion after contact.
 三项即排除 2.5 秒前接触，八项得均升 3.780385 K、余隙 0.487846 微米，
 首触约 3.812608 秒。前三档网格均误报，四格未检出且末力为零。
 未认证浮点误差、完整温场或接触后路径。
+
+### Where does false overlap enter? / 虚假穿透从哪一步出现？
+
+```sh
+for n in 1 2 3 4; do python -Werror -m benchmarks.shoe_face_space --divisions "$n"; done
+```
+
+Disable the spring and pressure heat throughout. Report maximum free
+travel in µm at 2.5 s, against 2 µm clearance and 1.512154 µm continuum
+travel. These are diagnostic counterfactuals even after numerical overlap.
+
+| Cells / 每向格数 | Integrated / 体均 | Interpolated / 插值 | Lumped / 集中 | Reversible / 加可逆项 |
+|---|---:|---:|---:|---:|
+|1|2.048318|3.558774|2.964913|2.964786|
+|2|1.913657|2.259498|2.377826|2.377457|
+|3|1.791047|1.941791|2.015988|2.015677|
+|4|1.713545|1.798021|1.837161|1.836951|
+
+Keep P1 mechanics fixed along each row. The first column of results
+integrates the detached cosine solution over each tetrahedron. With k
+of four vertices at the upper x plane, normalized depth has Beta(k,4−k)
+density by uniform barycentric measure. Use 12 Gauss–Jacobi points
+and 12 modes. Then interpolate the same solution at vertices. Next
+replace the thermal field with the lumped heat eigensolution without
+mechanical heat. Finally include the stress-rate term by DOP853.
+The first overlap in each of the first three rows enters at a different
+operation. Replacing the first field by its mean predicts the same
+uniform travel on every mesh and misses the corner effect. These
+differences depend on the order of replacement.
+
+始终去掉弹簧与压力换热，表为 2.5 秒最大自由行程（微米），间隙 2，
+连续体行程 1.512154。各行力学一阶网格不变。先以四面体内归一深度
+的 Beta 分布作 12 点求积，积分 12 模态温场。再改为同场节点插值、
+集中热容无力热反馈的特征解、最后计入应力率。前三行分别在力学离散、
+温度插值、热场求解时首次误报。整杆均温不能解释角点偏大。分解依赖
+替换次序，穿透后仍为去接触的假设对照。
