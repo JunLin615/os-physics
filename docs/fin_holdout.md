@@ -681,3 +681,37 @@ nonuniform starts, channel-specific dynamics or unobserved intersample motion.
 两次共用混合权。近路误差按最大核质量传播，各时刻可独立取有利值。
 上述三种格数下 15 档的下限估计都超过 .1 K，即使八档变换可以拟合。
 结果依赖插值、初场和探头假设，未认证舍入，不判断真实导热率。
+
+## Arbitrary initial profiles / 任意有界初场
+
+```sh
+python -Werror -m benchmarks.fin_memory ../50ss1.csv ../50ss2.csv --cells 16
+python -Werror -m benchmarks.fin_memory ../50ss1.csv ../50ss2.csv
+python -Werror -m benchmarks.fin_memory ../50ss1.csv ../50ss2.csv --initial-K 5
+```
+
+Keep the preceding spacing, gain, offsets and loss ratio. Replace both
+uniform starts by **any** downstream profiles within ±initial_K in near
+signal units. With a homogeneous TC2 boundary, positivity bounds their
+contributions by initial_K times exp(−γt) erf(d/√(4αt)), taking the
+upper cell distance and the limit at zero. This half-line unit solution
+is a supersolution on the finite rod because its outward tip derivative
+is nonnegative. The comparison includes sign-changing and unresolved modes.
+Drop initial compatibility and allow independent signs at each time.
+Only the boundary term now needs image and distance interpolation errors.
+Superpose steps and slope changes by FFT, checked against segment integration.
+Optional near_K bounds additional continuous deviations from the corrected
+linear trace, far_K additional errors at far sample times.
+
+For the **already scored** records at k=15 and initial_K=.5 the 16 and
+32 cell numerical floors are .13209 and .13809 K. As before these are
+necessary budgets under stated assumptions, without roundoff certification.
+Changing the relaxation can change the floor in either direction.
+
+沿用上节间距、增益、零点及损失比，把两次初场放宽至近端信号单位下
+任意有界分布。零近端边界时，半无限域单位初值解在绝热端外法向导数
+非负，故以比较原理控制有限杆任意变号初场，逐时允许独立符号。
+不要求初端相容。镜像及间距插值余项仅用于边界项，斜率跳变快速卷积
+与逐段积分对照。near_K 可放宽修正近路插值全过程，far_K 放宽远路
+样点。两次均为事后检查，15 档、初场 ±.5 K 下两档下限估计仍超过
+.1 K，未认证浮点误差。
