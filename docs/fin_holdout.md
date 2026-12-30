@@ -2206,3 +2206,45 @@ them can contradict the data.
 划分相位区间，逐区间最小化保留次数。两次记录两种周期的全部
 相位都可行，无单个更新必不可少，但不能同时全部漏掉。第一组
 82 毫秒时至少保留 4000 至 4002 次，具体取决于相位。
+
+### Calibrating a voltage chain / 电压链独立标定
+
+```sh
+os-physics examples/type_t_calibration.json --fields gain,reference_C,queries,holdouts,joint_compatible
+```
+
+For one unchanged terminal R and positive gain g, assume a measured
+voltage y = g(E(T)−E(R)) + b in µV before compensation. Supply closed
+ranges for R, g, b (offset_uV), and independently known hot junctions
+and voltages (standards). Use the [Type T reference function](#type-t-junction-pair--t-型热电偶双接点)
+above. The stored polynomial is evaluated in floating point and the
+resulting binary numbers are clipped using rational arithmetic. This
+does not bound polynomial, inversion or instrument errors.
+
+Write c=b−g E(R). The intercept lies between b_min−g E(R_max)
+and b_max−g E(R_min). Each observation adds two half-planes by
+overlapping its reading interval with [g E(T_min)+c,g E(T_max)+c].
+At each vertex report a feasible terminal and offset. They need not
+be unique. For a query signal the hot voltage is (y−c)/g. This ratio
+has its extrema at vertices since g is positive. Recover the possible
+terminal range similarly using (b−c)/g intersected with its prior.
+A null hot_C means the full voltage range cannot be inverted on the
+supported interval. Holdouts are tested individually and together
+without changing the training estimates. Errors across readings are
+independent within the supplied intervals.
+
+The synthetic 25 and 50 °C standards leave R in about [23.74,26.26]
+°C and give [37.074,37.193] °C rounded outward for a 499–501 µV query.
+The two synthetic checks at 0 and 75 °C each fit, but cannot both
+fit one calibration. The table-point test checks the published
+reference scale only. No independent voltage standards for the
+scored rods are supplied, and the excess columns are not voltages.
+
+假定各次共用端子温度、正增益和补偿前电压零偏，给出独立已知的
+热端温度与微伏读数区间。将零偏与端子热电势合并为截距，在增益和
+截距平面逐条裁剪。正增益下，反算热端电势的极值可在顶点取得。
+输出顶点处的一套端子与零偏，二者未必唯一。留出分别检查和联合
+检查，不回填训练结果。合成例 499–501 微伏对应约 37.074–37.193 °C。
+另两次 0 和 75 °C 留出分别相容，联合不相容。多项式与求逆为浮点
+计算，未含器件误差。公开固定点仅核对参考尺度，已评分数据没有
+这种独立电压标定，不能把温差列当电压。

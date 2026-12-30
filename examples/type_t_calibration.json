@@ -1,0 +1,16 @@
+{
+ "kind":"type_t_calibration",
+ "source":"Synthetic shared Type T voltage chain with a fixed terminal",
+ "reference_C":[20,30],
+ "gain":[0.99,1.01],
+ "offset_uV":[-50,50],
+ "standards":{
+    "bath":{"hot_C":[25,25],"reading_uV":[-1,1]},
+    "warm":{"hot_C":[50,50],"reading_uV":[1042,1046]}
+ },
+ "holdouts":{
+    "low":{"hot_C":[0,0],"reading_uV":[-996,-995]},
+    "high":{"hot_C":[75,75],"reading_uV":[2136,2137]}
+ },
+ "queries_uV":{"unknown":[499,501]}
+}
