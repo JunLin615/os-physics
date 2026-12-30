@@ -72,10 +72,20 @@ def _average(first, last, panels, depth):
     return [first["spring_N_m"]*x/panels for x in (low, high)]
 
 
-def impulse(stop, coordinates, fields, final, panels):
+def impulse(stop, coordinates, fields, final, panels, center=False):
     """Do not bridge missing thermal snapshots or infer unrecorded mechanics."""
     if type(panels) is not int or panels < 1 or "snapshots" not in fields:
         raise ValueError("use positive integer time_panels and request thermal snapshots")
+    if type(center) is not bool:
+        raise ValueError("impulse_center must be boolean")
+    if center:
+        from ._impulse_center import average_weights, centroid
+
+        def display(weights, force):
+            point = centroid(weights, force)
+            return None if point is None else [outward(pair) for pair in point]
+
+        weights = {}
     radii = {k: final[k] for k in ("node_error_m", "gap_error_m")}
     times = fields["times_s"]
     saved = {row["index"]: row["structure"] for row in fields["snapshots"]}
@@ -91,8 +101,21 @@ def impulse(stop, coordinates, fields, final, panels):
             bounds = [sum(column)*dt for column in zip(*forces)]
             total = [a+b for a, b in zip(total, bounds)]
             rows.append(dict(indices=[i-1, i], window_s=[times[i-1], time], impulse_N_s=outward(bounds)))
+            if center:
+                local = {}
+                for a, b in zip(previous, current, strict=True):
+                    pairs = average_weights(a, b, panels, final["depth"])
+                    for xyz, pair in zip(a["vertices_m"], pairs, strict=True):
+                        for table in (local, weights):
+                            target = table.setdefault(tuple(xyz), [Q(0), Q(0)])
+                            for side in range(2):
+                                target[side] += dt*pair[side]
+                rows[-1]["impulse_center_m"] = display(local, bounds)
         elif i:
             missing.append([i-1, i])
         previous = current
-    return dict(time_panels=panels, intervals=rows, missing_indices=missing,
-                impulse_N_s=None if missing else outward(total))
+    result = dict(time_panels=panels, intervals=rows, missing_indices=missing,
+                  impulse_N_s=None if missing else outward(total))
+    if center:
+        result["impulse_center_m"] = None if missing else display(weights, total)
+    return result

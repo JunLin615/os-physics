@@ -469,8 +469,9 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
             if isinstance(settings, dict) and "time_panels" in settings:
                 settings = settings.copy()
                 panels = settings.pop("time_panels")
+                center = settings.pop("impulse_center", False)
                 final = check(stop, coordinates, motion, settings)
-                final["history"] = impulse(stop, coordinates, fields, final, panels)
+                final["history"] = impulse(stop, coordinates, fields, final, panels, center)
                 anchor["pressure_check"] = final
             else:
                 anchor["pressure_check"] = check(stop, coordinates, motion, settings)
