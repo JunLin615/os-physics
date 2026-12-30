@@ -31,11 +31,11 @@ def average(cells, order, centre, radius, tent=False):
     return result
 
 
-def narrow(omega, acceleration):
+def narrow(omega, acceleration, gates_us=GATES_US):
     """Direct divided differences on gates after the final change of slope."""
     cut = np.array(TICKS)/10000
     jumps = np.diff(np.diff(acceleration)/10/np.diff(cut), prepend=0.)
-    gates = np.array(GATES_US)*1e-6
+    gates = np.array(gates_us)*1e-6
     h = np.diff(gates)
     centre = gates.mean(axis=1, keepdims=True)
     if gates.min() < cut[-2] or gates.max() > cut[-1]:
