@@ -5,7 +5,7 @@ from functools import lru_cache
 import json
 
 from os_physics.panel_partition import _range
-from .fixture_gate import _controls, _primitive
+from .fixture_gate import CONTRASTS, _controls, _primitive
 
 
 def _clip(points, width, sign):
@@ -60,12 +60,14 @@ def _split(triangle):
     return (a, mid, c), (mid, b, c)
 
 
-def bounds(traces, first_s, last_s, short_s, long_s, *, tolerance_nrad=1.e-10, budget=128):
+def bounds(traces, first_s, last_s, short_s, long_s, *, contrast="interaction", tolerance_nrad=1.e-10, budget=128):
     first, last, short, long, tol = map(F, (first_s, last_s, short_s, long_s, tolerance_nrad))
     if not (first < last and 0 < short < long and tol >= 0 and type(budget) is int and budget >= 0):
         raise ValueError("check increasing trigger and width ranges, tolerance and budget")
     cuts, terms = set(), []
-    for key, sign in (("both", 1), ("space", -1), ("time", -1), ("base", 1)):
+    if contrast not in CONTRASTS:
+        raise ValueError("unknown pulse contrast")
+    for key, sign in CONTRASTS[contrast]:
         knots, primitive = _primitive(traces[key])
         if first < knots[0] or last+long > knots[-1]:
             raise ValueError("incomplete coverage of joint trigger and width range")
@@ -97,6 +99,8 @@ def bounds(traces, first_s, last_s, short_s, long_s, *, tolerance_nrad=1.e-10, b
                budget=budget, tolerance_nrad=tolerance_nrad, triangles=len(cells),
                minimum_nrad=_range([lower, hits[a]]), maximum_nrad=_range([hits[b], upper]),
                sampled_min_endpoints_s=list(map(str, a)), sampled_max_endpoints_s=list(map(str, b)))
+    if contrast != "interaction":
+        out["contrast"] = contrast
     if max(gaps) > tol:
         out["unresolved"] = "joint subdivision budget exhausted"
     return out
@@ -108,6 +112,7 @@ if __name__ == "__main__":
     for key in ("first_s", "last_s", "short_s", "long_s"):
         parser.add_argument(key, type=float)
     parser.add_argument("--tolerance-nrad", type=float, default=1.e-10)
+    parser.add_argument("--contrast", choices=CONTRASTS, default="interaction")
     parser.add_argument("--budget", type=int, default=128)
     args = vars(parser.parse_args())
     with open(args.pop("file"), encoding="utf8") as source:

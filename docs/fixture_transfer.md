@@ -2866,3 +2866,42 @@ These bounds have the same stored-trajectory limitations as above.
 保持有理数系数。宽度从固定 1.5 µs 改为 1–1.9 µs，面内热网格交互可
 正可负。4 µs 触发、1.9 µs 宽度时达到 +0.00001002 nrad。力学层数
 交互仍为正，适用范围同上。
+
+### Isolating front and mesh effects / 分离前沿和网格效应
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for axis in thermal_plane front_depth mechanical_layers; do
+  python -m benchmarks.fixture_pulse_exposure "$axis" --substeps 4 --depth 2 > "../$axis-41.json"
+  for c in interaction space_at_coarse_time space_at_fine_time time_at_coarse_space time_at_fine_space; do
+    python -m benchmarks.fixture_gate "../$axis-41.json" 0 4e-6 1.5e-6 --contrast "$c"
+    python -m benchmarks.fixture_gate_width "../$axis-41.json" 0 4e-6 1e-6 1.9e-6 --contrast "$c"
+  done
+done
+```
+
+Four then eight steps per phase give eight then sixteen steps in
+total. The new front axis takes mixed-sign contact triangles one
+subdivision deeper (2 to 3) in the thermal Robin integral with both
+meshes fixed. Other axes keep that depth fixed and double the selected
+mesh count. Take fine minus coarse on one axis at the stated level of
+the other before optimizing over the common exposure. The default
+interaction subtracts the coarse-time spatial effect from the fine-time
+one at the same gate.
+
+For widths 1–1.9 µs, the thermal in-plane interaction spans both signs
+within [−5.292e−5, +3.341e−5] nrad. The mechanical layer change is
+negative throughout at eight steps (maximum below −3.60e−7 nrad) but
+reaches +7.47e−7 nrad at sixteen. The front interaction stays within
+±1.21e−11 nrad, far too small to infer its physical sign without
+bounding trajectory and subtraction errors. The 20 nrad question
+remains open.
+
+每阶段 4→8 步，全程 8→16 步。前沿轴只把热接触 Robin 积分中正负混合
+三角形的细分深度从 2 增至 3，固定两套网格。其他轴固定深度、加倍所选
+网格计数。指定另一轴的粗细档，在同一触发和窗宽下先求细减粗再寻极值。
+默认交互为细时间档空间变化减去粗时间档空间变化。1–1.9 µs 窗宽内，
+面内热交互有正有负，落在 [−5.292e−5,+3.341e−5] nrad。力学层数效应
+在 8 步全负，最大值低于 −3.60e−7 nrad，16 步可达 +7.47e−7 nrad。
+前沿交互在 ±1.21e−11 nrad 内，轨迹和相减误差未定，不能据此判断物理
+符号。20 nrad 仍未决。
