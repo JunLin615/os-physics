@@ -730,3 +730,39 @@ n=4 时从边缘移至半覆盖增加 0.04487 微弧度。固定半覆盖，n �
 减小 0.02304 微弧度。64 比特有效位，四个整面见证与 DOP853 之差均小于
 1e−18 rad，各样本两组泰勒设置差小于 8e−23 rad。固定双精度输入和时刻，
 空间误差未定界。
+
+### Does rotating one mode recover its partner? / 旋转单个振型能找回另一个吗？
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+for n in 3 4 5; do python -m benchmarks.base_spectrum --divisions "$n"; done
+```
+
+Same synthetic square section and precision requirements. Extract the
+lowest 12 sparse shift-invert eigenpairs in binary64. Recompute the
+Rayleigh quotient, mass Gram matrix and relative residual in the
+long-double line model. For A = M⁻¹K the residual uses
+‖Av−λv‖∞/(‖Av‖∞+‖λv‖∞), so its scale differs from the dense check.
+Rotate both positions and displacements by 90° around the centerline.
+Measure the relative mass norm left after projecting each rotated column
+back into the original span, reporting the largest column error.
+
+沿用合成方截面与精度要求。双精度稀疏移位求逆取最低 12 阶，用扩展
+精度一维因子重算瑞利商、质量内积和相对残差。上式先左乘质量逆，
+尺度与稠密检查不同。位置与位移一起绕中心线旋转 90°，逐列投影回原
+子空间，报告各列相对质量范数残差的最大值。
+
+| n | DOFs / 自由度 | First / 首频 Hz | Max residual / 最大残差 | Pair rotation / 双振型旋转 |
+|---:|---:|---:|---:|---:|
+| 3 | 1764 | 11.08573349 | 1.93e−11 | 1.19e−14 |
+| 4 | 3888 | 11.07368558 | 4.33e−11 | 9.33e−15 |
+| 5 | 7260 | 11.06781645 | 7.04e−11 | 1.78e−14 |
+
+Keeping only the first column gives rotation error 1 on all three meshes.
+The two-column span respects the symmetry. The Rayleigh frequency changes
+were below 1.6e−12 Hz with a 64-bit significand. Higher modes, response
+truncation and continuum error remain open.
+
+仅保留第一列时三档旋转误差均为 1，两列合用则恢复对称性。64 比特
+有效位下瑞利商复算频率差小于 1.6e−12 Hz。更高阶模态、响应截断和
+连续体误差仍未定界。
