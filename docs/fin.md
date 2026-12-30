@@ -1756,3 +1756,43 @@ including the 14.3 ms trial. Forcing insulation leaves no branch in
 the prescribed 13–16 ms search. No measured wire loss was supplied.
 独立合成例 H=0.5 mW/K。上述区间 16 格保留 14.3 ms 见证；若强制
 绝热则指定的 13–16 ms 内无解。尚无实测引线热漏。
+
+### Asynchronous calibration samples / 异步标定原始示值
+
+```sh
+os-physics examples/fin_tones.json --fields calibration
+```
+
+`fin_tones` takes separate single-frequency runs with span and bead
+rows [start s, end s, temperature mean K, error K, timing radius s].
+Use one clock per run before the relative phase correction. Each
+rectangle can shift in time without changing width. Equal endpoints
+denote point readings. Fit a constant plus Re(P exp(iωt)) through
+the exact rectangular means using a pseudoinverse. The two channels
+may have different schedules and gains from averaging.
+
+设每次为单频稳态，输入两组不同步的 [开始秒,结束秒,平均温度 K,
+误差 K,时移半径秒]。同次先按共同时间坐标，另由标定求相对相位。
+等端点表示瞬时读取。用常数项和正弦余弦项的矩形平均组成矩阵，
+伪逆求相量。允许整窗平移，宽度已知。
+
+Each gate shift adds at most its sinc gain magnitude times the
+rotation chord times the unknown phasor amplitude. Weight errors
+by the magnitudes of the complex pseudoinverse columns. For
+estimated P and actual P* this gives |P−P*| ≤ a+b|P*|, hence
+radius (a+b|P|)/(1−b) for b<1. Rank loss, b≥1 or a bead disk
+containing zero leaves the calibration unresolved. A positive
+residual excess flags disagreement with the assumed signal model.
+Ratio disks and optional fin_delay results are conditional outer
+bounds only. A trial matching disks need not fit every raw sample.
+Floating-point errors are excluded.
+
+时移按矩形频响模、旋转弦长及未知振幅乘积限界。以复伪逆列模
+加权并按上式消去未知振幅。秩不足、b≥1 或分母含零时未决。
+残差超量为正提示单频假设不符。比值及可选时偏结果均为条件外界，
+试值符合比值圆盘不能证明逐点符合。未计浮点误差。
+
+The synthetic example uses 20% and 8% cycle windows, independent
+1 µs shifts and 2 µK input errors. The retained delay lies within
+14.160–14.454 ms. 合成例两窗各占周期 20% 和 8%，时移和误差如上，
+不可视作实测时序。
