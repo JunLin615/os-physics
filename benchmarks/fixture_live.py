@@ -8,7 +8,7 @@ from scipy.sparse.linalg import splu
 
 from .fixture_cuts import quadrature
 from .fixture_events import consistent, exponential_samples
-from .fixture_dynamic import advance, exposure, rest
+from .fixture_dynamic import advance, balance, exposure, rest, vertical
 from .fixture_feedback import study
 from .fixture_flux import _tetra
 from .fixture_pressure import bracket, impulse
@@ -131,8 +131,11 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
             a, b = speed[initial["probe_dofs"]]
             details["tilt_rate_nrad_s"] = (a-b)*1e9/.008
             if impulse_depth is not None:
+                details["vertical"] = vertical(initial, previous, density, diagnostics.get("stop_N"))
                 if last_shoe is not None:
                     details["impulse"] = impulse(last_shoe, shoe, last_rate, dt, impulse_depth)
+                    details["balance"] = balance(rows[-1]["vertical"], details["vertical"], dt,
+                                                   alpha_per_s, details["impulse"])
                 field = speed.reshape(-1, 3)
                 velocity = dict(displacement_m=field[:len(coords)], mid_edges=edges,
                                 mid_displacement_m=field[len(coords):])
