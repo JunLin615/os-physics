@@ -17,3 +17,11 @@ class Coupon(unittest.TestCase):
         self.assertLess(iterate(1e-10, binary=False)["iterations"], iterate(1e-10)["iterations"])
         self.assertEqual(iterate(1e-8, offset=-.01)["final_K"], 300.)
         self.assertGreater(iterate(1e-8, offset=.01)["final_K"], 316.)
+
+    def test_signed_separation(self):
+        clipped = iterate(1e-8, round_at="lower_first")
+        signed = iterate(1e-8, round_at="lower_first", signed=True)
+        self.assertEqual(signed["iterations"], clipped["iterations"]+1)
+        self.assertEqual(signed["history"][-1]["updated_Pa"], -1.e7)
+        self.assertEqual(signed["final_K"], clipped["final_K"])
+        self.assertEqual(signed["first_Pa"], clipped["first_Pa"])

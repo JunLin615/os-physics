@@ -1696,3 +1696,25 @@ repelling solution cannot rank physical models.
 首差变为 2.026e−8 Pa，终至 316.517 K。A 原导热两步三种储热均至
 300 K。默认压力容差接受原单步首轮。排斥解附近的交互不能评判物理
 模型优劣。
+
+### Signed separation and the extra iteration / 开离负值与额外一轮
+
+```sh
+python -m benchmarks.shoe_quantization --signed --native --tolerance 1e-8
+```
+
+The earlier 25-iteration lower-first control in #1333 tracked only
+compressive pressure. The native clipped-face feedback uses a **signed**
+gap indicator for stopping and only its positive part for heating.
+For an open gap replace the scalar update by k(αLΔT−g) using the free
+expansion, since there is no reaction. The next thermal iterate still
+gets zero conductance. At 300 K the indicator is −10 MPa, whereas the
+contact pressure is zero. In this control the signed iteration needs
+26 updates, agreeing in count and final temperature with native A.
+This explains a possible extra iteration without equating the histories.
+
+#1333 的首轮下移标量对照只跟踪压紧压力，25 轮。原生裁切面用有符号的
+间隙指标判断停止，仅正部参与换热。开离时无反力，按自由热胀更新为
+k(αLΔT−g)。下一轮热导仍为零。300 K 时指标为 −10 MPa，实际接触
+压力为零。有符号对照用 26 轮，与原生 A 轮数和终温一致，未说明逐轮
+相同。
