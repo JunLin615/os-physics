@@ -1451,3 +1451,35 @@ b 为切向位移增量乘以负切向刚度。取首次向外穿越作为起滑
 合成 27 节点每段四步，各点末次闭合储能合计 0.182 µJ，开离步耗散
 0.288 µJ，相对切向运动也做功。每段 2、4、8 步含仍闭合步的撤离总耗散
 为 2.708、1.933、2.471 µJ。配对限值 2 µm 仅作示例，时间精度未决。
+
+## Withdrawal time error / 撤离时间误差
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_withdraw --steps 2 4 8 16 32 --substeps 1 8 64 256
+```
+
+Hold the first stroke at four steps and independently refine withdrawal from
+2.5 to 3.75 ms. On the resulting fixed-pair paths interpolate effective gap
+and relative tangent. Repeat radial returns on these substeps without feeding
+forces or heat back. Reject replay if the pair audit has failed. With shear s,
+relative tangent d and area A, right-end input −A s₁·Δd equals stored energy
+change plus endpoint slip loss plus A |Δs|²/(2 kt). The last term is a
+discrete work defect, excluded from the heat. The identity checks arithmetic
+and does not bound physical error.
+
+At 8, 16 and 32 withdrawal steps the coupled release model gives 2.471,
+3.011 and 3.283 µJ. With 256 substeps per interval the corresponding replay
+gives 3.547, 3.550 and 3.552 µJ. At 32 steps one radial return per interval
+gives 3.278 µJ. The opening-only change is small here relative to the
+remaining time sensitivity. These are synthetic comparisons on one mesh.
+
+先行程固定四步，仅加密 2.5 至 3.75 ms 的撤离段。保留相同配对，按已求
+路径线性插值有效间隙和切向相对位移，逐子步径向返回，不回传力或热。
+配对超限拒绝回放。面积 A、剪应力 s、切向相对位移 d 下，右端输入功
+−A s₁·Δd 等于储能变化、端点滑移功及 A |Δs|²/(2 kt) 三项之和。末项
+是离散功偏差，不返热。恒等式只核算算术，无法限定物理误差。
+
+撤离分 8、16、32 步，开离修正耦合解为 2.471、3.011、3.283 µJ，各段
+256 子步回放得 3.547、3.550、3.552 µJ。32 步各段单次径向返回为
+3.278 µJ。此例中仅修正开离的变化较小，仍有显著时间敏感性。
+以上均为单一网格上的合成对照。
