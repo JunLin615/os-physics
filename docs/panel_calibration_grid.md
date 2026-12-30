@@ -987,3 +987,30 @@ python -m benchmarks.panel_ramp_clock --preload --reset | python -m os_physics.p
 Synthetic initial fractions .4 and .1 admit a witness. Assuming zero
 on the same data is excluded. Fractions are prescribed, not inferred.
 合成初态 .4 和 .1 可行，强制清零被排除。初态由调用者指定，未辨识。
+
+### Cooling after a calibration pulse / 标定脉冲后降温
+
+Supply `pulse_s` to either window operation to start falling at that
+physical time after the trigger. It must be positive and at least as
+long as `rise_s`. The fall has the same duration as the rise. Omission
+keeps the final input constant. The delayed rise is subtracted from the
+original response without restarting either path. For uncertain windows
+the increasing and decreasing terms are enclosed separately.
+
+两个窗口入口都可用 pulse_s 指定触发至开始下降的物理秒数，须为正且
+不短于上升段。下降与上升等时，省略则输入保持终值。从原响应减去延迟
+升温项，不重置探头。窗口不确定时分别外包递增与递减部分。
+
+```sh
+python -m benchmarks.probe_trapezoid | python -m os_physics.probe_step
+python -m benchmarks.probe_trapezoid --off-s .016 | python -m os_physics.probe_step
+```
+
+An independent synthetic ODE integrates two paths and their weighted
+reading. At fixed clock the first five windows admit both 15.5 and 16 ms
+fall starts. All seven admit the true 15.5 ms and exclude 16 ms with
+100 µK allowance. This checks a prescribed input, without heat diffusion.
+
+独立合成常微分方程推进两路并积分加权读数。固定时钟下前五窗对
+15.5、16 ms 两个下降起点均可行，七窗在 100 µK 容差下保留真实的
+15.5 ms 并排除 16 ms。输入已指定，未计热扩散。
