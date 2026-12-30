@@ -1932,3 +1932,40 @@ mW/K at a fixed clock, with unresolved midpoints.
 测区名义约束按此界乘探头振幅上界与测区增益模扩大，时移增量
 已由测区投影控制。上例为合成输入，固定时钟，保留上述接触热导
 范围内四格，格中点未决。
+
+### Heat returning from a lead / 引线回热
+
+```sh
+os-physics examples/fin_storage.json --fields probes/0
+PYTHONPATH=tests python -m unittest test_fin_storage
+```
+
+In `fin_loaded`, use the same total lead capacity C, axial
+conductance b and total side loss H as in `fin_gate`. Supply
+`lead_cells` n for each C>0. Each centre carries C/n and H/n,
+with axial links nb and half steps 2nb at the bead and at the
+fixed ambient end. Both end links remain for n=1. With C=0
+omit n. The massless line uses the static admittance exactly,
+including side loss. Its tip flux per kelvin of bead excess is
+b z / sinh(z) with z²=H/b. The remaining loss is b z tanh(z/2).
+
+fin_loaded 可用与 fin_gate 相同的引线参数。热容大于零时另给
+正整数 lead_cells 分格数。每格中心分摊热容和侧热导，相邻格热导
+为 nb，两端半格为 2nb，单格也保留两端。零热容省去格数，按上式
+计算静态端部和侧向损失。
+
+Positive `lead_J` enters the lead from the bead. For distributed
+leads, subtract `lead_storage_J`, `lead_tip_J` and `lead_side_J`
+to obtain `lead_residual_J` each interval. Massive leads include
+`lead_mean_K` at the time knots. Refine lead and rod separately.
+In this synthetic full-span case the rod mean closes exactly.
+At 4–8 s the first probe gets 3.953 mJ back from its lead while
+5.782 mJ escapes at the tip (32 cells). Maximum absolute bead
+gate errors versus continuum inversion across six intervals are
+31.15, 7.98, 2.01 and 0.50 mK at 8, 16, 32 and 64 wire cells.
+
+lead_J 以从珠流入引线为正。分布引线每段扣除储热、端部和侧向散热
+得到残差。有热容时另报时点均温升。杆和引线要分别加密。全长接触
+合成例中杆均温方程闭合，32 格引线在 4–8 秒内向探头回送 3.953 mJ，
+同时端部散热 5.782 mJ。六段平均珠温相对连续体反演的最大绝对误差
+随引线加密如上。

@@ -1,0 +1,13 @@
+{
+  "kind": "fin_loaded",
+  "metadata": {"source": "synthetic"},
+  "length_m": 0.01, "axial_W_m_K": 0.00012,
+  "capacity_J_m_K": 2, "side_W_m_K": 1, "cells": 1,
+  "times_s": [0, 2, 4, 8, 12, 20, 40],
+  "power_W": [0.1, 0, 0, 0, 0, 0],
+  "probes": [
+    {"span_m": [0, 0.01], "capacity_J_K": 0.004,
+     "contact_W_K": 0.01, "lead_W_K": 0.001,
+     "lead_side_W_K": 0.0005, "lead_capacity_J_K": 0.03, "lead_cells": 32}
+  ]
+}
