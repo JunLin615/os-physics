@@ -1,5 +1,6 @@
 """Necessary sample error with arbitrary bounded initial profiles downstream of TC2."""
 import argparse
+from fractions import Fraction as F
 import json
 from pathlib import Path
 
@@ -68,9 +69,42 @@ def loss_remainder(low, high):
     return np.exp(-x)*x*(1+x)*((high-low)/low)**2/32
 
 
+def dual_floor(A, rhs, weights, fixed, runs):
+    """Lower bound for the binary LP, independent of reported solver optimality."""
+    prices = {i: F(x) for i, x in enumerate(weights) if x < 0}
+    # Each multiplier is nonpositive and every budget coefficient is nonpositive.
+    # Scale toward zero so the budget coefficient of the reduced cost is >= 0.
+    divisor = max(F(1), sum(x*F(A[i, -1]) for i, x in prices.items()))
+    prices = {i: x/divisor for i, x in prices.items()}
+    bound = sum((x*F(rhs[i]) for i, x in prices.items()), F(0))
+    # Each corner gain is bounded by the sum, each signed product by half that.
+    g = F(rhs[0])
+    bounds = [(0, g), (-g/2, g/2)]*((A.shape[1]-2)//2)+[(-F(1, 2), F(1, 2))]
+    for j, (low, high) in enumerate(bounds):
+        residual = -sum(x*F(A[i, j]) for i, x in prices.items())
+        bound += min(low*residual, high*residual)
+    support = []
+    for i, price in prices.items():
+        entry = dict(row=i, price=str(price))
+        local = i-fixed
+        if local >= 0:
+            for run, (t, _, _) in enumerate(runs):
+                if local < 2*len(t):
+                    entry.update(run=run+1, time_s=float(t[local % len(t)]),
+                                 sign=-1 if local < len(t) else 1)
+                    break
+                local -= 2*len(t)
+        support.append(entry)
+    bound = max(F(0), bound)
+    floor = float(bound)
+    if F(floor) > bound:
+        floor = float(np.nextafter(floor, -np.inf))
+    return dict(lower_K=floor, exact_K=str(bound), support=support)
+
+
 def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
           lag_s=0., mismatch_s=0., slew=1., skew_s=0., curvature=0., slew_only=False,
-          loss=(1., 1.), k_range=None):
+          loss=(1., 1.), k_range=None, dual=False):
     """Slew in indicated K/s for both channels, curvature in indicated K/s² for TC2."""
     if (len(runs) != 2 or type(cells) is not int or cells < 1 or not 0 < k < np.inf
             or not all(0 <= x < np.inf for x in
@@ -152,12 +186,19 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
                    violation_K=max(0., float(max(violations))))
         if kmin == k == kmax:
             row["spacing_mm"] = row["effective_mm"]
+        if dual:
+            weights = np.zeros(len(A))
+            weights[active] = fit.ineqlin.marginals
+            row["dual"] = dual_floor(A, rhs, weights, fixed, runs)
         rows.append(row)
         first = second
-    return dict(k_W_mK=k, k_range=[kmin, kmax], loss=loss, initial_K=initial_K, near_K=near_K, far_K=far_K,
+    result = dict(k_W_mK=k, k_range=[kmin, kmax], loss=loss, initial_K=initial_K, near_K=near_K, far_K=far_K,
                 lag_s=lag_s, mismatch_s=mismatch_s, slew_only=slew_only, slew_K_s=slew, skew_s=skew_s,
                 curvature_K_s2=curvature, interpolation_K=interpolation,
                 min_floor_K=min(r["floor_K"] for r in rows), rows=rows)
+    if dual:
+        result["min_dual_K"] = min(row["dual"]["lower_K"] for row in rows)
+    return result
 
 
 if __name__ == "__main__":
@@ -177,6 +218,7 @@ if __name__ == "__main__":
     p.add_argument("--curvature", type=float, default=0.)
     p.add_argument("--loss", type=float, nargs=2, default=[1., 1.])
     p.add_argument("--k-range", type=float, nargs=2)
+    p.add_argument("--dual", action="store_true")
     args = vars(p.parse_args())
     runs = records(args.pop("first"), args.pop("second"))
     print(json.dumps(cover(runs, **args), allow_nan=False))

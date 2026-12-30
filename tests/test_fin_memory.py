@@ -110,3 +110,29 @@ class InitialProfile(unittest.TestCase):
         self.assertAlmostEqual(row["floor_K"], 0.)
         with self.assertRaises(ValueError):
             cover([(t, a, b)]*2, loss=[1., .9])
+
+    def test_dual_bound_and_clock(self):
+        from fractions import Fraction as F
+        t = np.array([0., .2, .41, 1., 10., 50., 200.])
+        a = np.sin(t)
+        b = np.cos(t)
+        runs = [(t, a, b), (t, a, -b)]
+        out = cover(runs, cells=2, loss=(.9, 1.1), dual=True)
+        self.assertGreater(out["min_dual_K"], .2)
+        for row in out["rows"]:
+            dual = row["dual"]
+            self.assertLessEqual(F(dual["lower_K"]), F(dual["exact_K"]))
+            self.assertAlmostEqual(dual["lower_K"], row["floor_K"], places=8)
+            for entry in dual["support"]:
+                self.assertLess(F(entry["price"]), 0)
+                if "run" in entry:
+                    self.assertIn(entry["time_s"], t)
+
+    def test_inexact_multipliers(self):
+        from benchmarks.fin_memory import dual_floor
+        # One corner. Gain <= 1, |v| <= .5, v+e >= 1, hence e >= .5.
+        A = np.array([[1., 0., 0., 0.], [0., 0., -1., -1.]])
+        rhs = np.array([1., -1.])
+        for weights, expected in (([0., -2.], .5), ([1., -1.], .5), ([-.1, -.5], .15)):
+            out = dual_floor(A, rhs, weights, 2, [])
+            self.assertAlmostEqual(out["lower_K"], expected)
