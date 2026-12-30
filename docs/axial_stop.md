@@ -353,3 +353,35 @@ error. Release at 64 cells is 6.508813 s.
 内多次过零、分支唯一性、镜像或时间误差。表中仅变时间分辨率。
 安装版 16、32、64 格末力分别约 281.410、282.603、282.900 N。
 各自收紧时间积分变化不足 4e−8 N，未消除空间误差。
+
+## Coupled contact points / 多点联动
+
+```sh
+os-physics examples/axial_bank.json --fields compression_N,signed_slack_m,rotation_rad,residual_m
+```
+
+A rigid crosshead translates against support_N_m and rotates against
+torsion_Nm_rad. Its axial travel at signed lever arm x is u+xθ. Use
+small rotations and frictionless point springs in parallel. Each local
+stiffness k includes the rod and contact in series. For free overlap d
+(free expansion minus initial clearance), solve
+
+    H = diag(1/k) + 11ᵀ/K + xxᵀ/Kθ
+    F ≥ 0,  s = HF − d ≥ 0,  Fᵀs = 0.
+
+Cholesky reduction gives a nonnegative least squares problem. Positive
+local springs make H positive definite. Report the infinity norm of
+min(s,F/k) in metres and retain signed slack for numerical inspection.
+Check scaling and conditioning before interpreting tiny forces.
+At −10, 0 and 10 mm the synthetic free overlaps are 1000, 100 and
+−100 nm. Free overlap gets two of the three states wrong. Rotation
+of −44 µrad engages the last contact at 23 N. Translation of 225 nm
+leaves 125 nm at the centre. The first point carries 67 N. No spatial
+contact pressure distribution or friction is inferred.
+
+刚性横梁受平动弹簧及扭簧支承，正转角使正力臂处轴向位移增加。
+各点局部刚度含杆与接触串联。自由重叠量是自由热胀减初始间隙。
+按上述互补方程解非负力，保留有符号余隙和米制残差。合成三点中
+自由重叠误判两处。横梁转动使右点从自由间隙 100 纳米变为受力
+23 牛，平移使中点留隙 125 纳米，左点受力 67 牛。限小转角无摩擦
+点接触，不代表点内压力分布。

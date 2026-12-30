@@ -1,0 +1,9 @@
+{
+  "kind": "axial_bank",
+  "source": "Synthetic spring-guided crosshead at three axial stops",
+  "offset_m": [-0.01, 0, 0.01],
+  "local_N_m": [2e8, 2e8, 2e8],
+  "support_N_m": 4e8,
+  "torsion_Nm_rad": 10000,
+  "free_overlap_m": [1e-6, 1e-7, -1e-7]
+}

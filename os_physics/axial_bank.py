@@ -1,0 +1,59 @@
+"""Independent axial contacts pushing on one translating and rotating crosshead."""
+import math
+
+import numpy as np
+from scipy.optimize import nnls
+
+
+def _positive(x):
+    return type(x) in (int, float) and math.isfinite(x) and x > 0
+
+
+def _vector(values, name):
+    if not isinstance(values, list) or not values or not all(
+            type(x) in (int, float) and math.isfinite(x) for x in values):
+        raise ValueError(f"expected finite {name} list")
+    return np.array(values, float)
+
+
+class Crosshead:
+    """Linear compliance of a guided head with a torsion spring at the origin."""
+    def __init__(self, offset_m, local_N_m, support_N_m, torsion_Nm_rad):
+        self.x = _vector(offset_m, "offset_m")
+        self.k = _vector(local_N_m, "local_N_m")
+        if (len(self.k) != len(self.x) or min(self.k) <= 0 or not _positive(support_N_m)
+                or not _positive(torsion_Nm_rad)):
+            raise ValueError("require positive springs and matching offset and stiffness counts")
+        self.support = support_N_m
+        self.torsion = torsion_Nm_rad
+        self.H = np.diag(1/self.k)+1/self.support+np.outer(self.x, self.x)/self.torsion
+        self.factor = np.linalg.cholesky(self.H)
+
+    def balance(self, free):
+        """Minimize F.H.F/2 - free.F over nonnegative forces, with unit scaling."""
+        rhs = np.linalg.solve(self.factor, free)
+        scale = np.linalg.norm(rhs, np.inf)
+        if not scale:
+            return np.zeros_like(free)
+        return nnls(self.factor.T/np.max(self.factor), rhs/scale)[0]*(scale/np.max(self.factor))
+
+    def report(self, free, forces):
+        shift = float(forces.sum()/self.support)
+        tilt = float((forces@self.x)/self.torsion)
+        clearance = self.H@forces-free
+        return dict(compression_N=forces.tolist(), translation_m=shift, rotation_rad=tilt,
+                    head_travel_m=(shift+self.x*tilt).tolist(),
+                    signed_slack_m=clearance.tolist(), free_overlap_m=free.tolist(),
+                    residual_m=float(np.max(np.abs(np.minimum(clearance, forces/self.k)))),
+                    spring_energy_J=float(.5*(forces@(self.H@forces))))
+
+
+def solve(*, source, offset_m, local_N_m, support_N_m, torsion_Nm_rad, free_overlap_m):
+    """Positive overlap closes a stop. Local stiffness includes axial rod compliance."""
+    if not isinstance(source, str) or not source.strip():
+        raise ValueError("describe the support and free overlap source")
+    head = Crosshead(offset_m, local_N_m, support_N_m, torsion_Nm_rad)
+    free = _vector(free_overlap_m, "free_overlap_m")
+    if len(free) != len(head.x):
+        raise ValueError("give one free overlap per stop")
+    return dict(source=source, **head.report(free, head.balance(free)))
