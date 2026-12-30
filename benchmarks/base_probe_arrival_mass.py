@@ -13,7 +13,7 @@ from .base_probe_arrival import ACC, EDGES, INITIAL_NM, TAU, TICKS, analytic, re
 from .base_probe_wave import Pulse, filtered
 
 
-def study(n=12, check=False):
+def system(n):
     data = request(n)
     grid = mesh([n, 2, 2], [.2, .1, .1], "bench")
     probe = data["relative_probes"]["x"]
@@ -37,14 +37,19 @@ def study(n=12, check=False):
     root = lift.copy()
     root[free] = 0
     missing = -(mass @ root)[free]
+    return data, k.toarray(), m.toarray(), diagonal, read, force, missing
+
+
+def study(n=12, check=False):
+    data, k, m, diagonal, read, force, missing = system(n)
     pulses = [Pulse(tuple(t/10 for t in TICKS), a, tuple(t/10 for t in EDGES), TAU, 0.)
               for a in ACC]
     reference = np.array([analytic(j) for j in range(2)]).T
     memory = -TAU*np.diff(np.exp(-np.array(EDGES)/10000/TAU))*10000/np.diff(EDGES)
     rows = []
     for blend in (0., .5, 1.):
-        matrix = (1-blend)*m.toarray()+blend*np.diag(diagonal)
-        square, modes = eigh(k.toarray(), matrix)
+        matrix = (1-blend)*m+blend*np.diag(diagonal)
+        square, modes = eigh(k, matrix)
         local = read @ modes
         participation = modes.T @ force
         values = np.outer(memory, np.array(INITIAL_NM)*1e-9)

@@ -5140,3 +5140,50 @@ consumed data and leaves the registered failure intact.
 12 格时末窗仅 x 激励引起的 y 示值为 +11.955 nm，反向为 −5.137 nm，
 均不含初始示值。集中后为 +0.634、−0.340 nm。首窗极小差值易受相消
 影响。此为事后比较，原预登记失败保留。
+
+### Continuous timing before arrival / 波前到达前的连续时钟范围
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for e in 50 64 65; do python -Werror -m benchmarks.base_probe_arrival_clock --edge-us "$e"; done
+```
+
+Each common two-axis exposure edge can move independently by e µs
+within the history. Keep the seventh drive and lag initialization fixed.
+Evaluate the integrated error at 129 points per edge by adding the
+lagged base translation to the signed modal response. Identical initial
+sensor terms cancel. For each input axis integrate the chord of the
+absolute acceleration to obtain I. A bound on absolute velocity in
+output j is Iⱼ + Σₖᵢ |Cⱼₖᵢ| Iᵢ, since each mode k has a cosine velocity
+kernel and C is its read coefficient times its participation. The
+positive lag preserves this bound.
+
+Use the Euclidean length V of these bounds. Linear interpolation of
+the integrated error on opening and closing cells of lengths h and k
+costs at most V(h²+k²)/8 in area. Divide by the shortest allowed
+duration. Before this allowance the interpolated mean is a convex
+combination of the four corner means, with bilinear weights multiplied
+by the corner durations and renormalized. Use distance to the component
+box for the norm floor and maximum corner norm for the ceiling.
+The ranges cover timing interpolation at fixed modal inputs. Floating
+point and eigenpair errors are excluded.
+
+| 12 cells, final gate / 12 格末窗 | Consistent 一致 nm | Half 各半 nm | Diagonal 集中 nm |
+|---|---|---|---|
+| ±50 µs | 64.24–75.68 | 18.60–23.28 | 3.98–6.09 |
+| ±64 µs | 62.59–77.18 | 17.95–23.93 | 3.74–6.46 |
+
+The final closing edge has 64.35465 µs margin. At ±65 µs the
+stationary-tip check leaves the last gate unresolved. At ±64 µs the
+consistent fourth gate is also above 28 nm. No later timing choice
+in these ranges rescues the failed comparison.
+
+两轴共用边界，各边在记录内独立移动。保留第七次激励及滞后初态。
+每边取 129 点，对模态示值积分加上滞后基座位移积分，相同初值抵消。
+以加速度绝对值节点连线积分 I 界定各轴冲量，利用模态速度余弦核
+和正滞后得上列分量界及其二范数 V。开闭窗小格长 h、k 时，线性
+插值面积余量至多 V(h²+k²)/8，再除以最短窗宽。插值均值为四角均值
+按双线性权乘窗宽再归一的凸组合。以分量盒到原点距离和角点最大
+范数作上下界。仅覆盖固定模态下的计时插值，不计浮点与特征对误差。
+末窗余量约 64.35465 µs，±65 µs 时静止端面参照对末窗未决。±64 µs
+时一致质量第四窗仍超过 28 nm，原失败保留。
