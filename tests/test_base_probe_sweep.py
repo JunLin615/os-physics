@@ -118,3 +118,37 @@ class Sweep(unittest.TestCase):
             np.testing.assert_allclose(path["response_envelope"][key]["endpoint_change_m"],
                                        path["envelope"][key]["endpoint_change_m"],
                                        atol=1.e-18, rtol=0.)
+
+    def test_unknown_area_density_keeps_local_coordinates(self):
+        step = [3., -3.]
+        path = patch_probe(self.patch, 0., self.nodes, self.faces, sweep_uv=step,
+                           free_density=True)["candidates"][0]["sweep"]
+        density = path["density_controls"]
+        absolute = np.array([0., 1., 1., 0.])
+        # |x-y| is piecewise affine and fills [0,1] through translation.
+        readings = np.asarray(density["weights"]) @ absolute
+        np.testing.assert_allclose([readings.min(), readings.max()], [0., 1.])
+        delta = np.asarray(density["differences"]) @ absolute
+        local = np.asarray(density["local_uv"])
+        np.testing.assert_allclose(delta, .5*(local[:, 0]-local[:, 1]))
+        np.testing.assert_allclose([delta.min(), delta.max()], [-.5, .5])
+
+    def test_zero_area_boundary_cannot_mix_opposite_sides(self):
+        # Independent displacement jumps across a duplicated diagonal.
+        path = patch_probe(self.nodes[:3], 0., self.nodes*2, [[0, 1, 3], [4, 6, 7]],
+                           sweep_uv=[0., 0.], free_density=True)["candidates"][0]["sweep"]
+        np.testing.assert_array_equal(path["density_controls"]["differences"], np.zeros((1, 6)))
+
+    def test_supported_table_contained_in_free_density_range(self):
+        data = request(1, True)
+        probe = data["relative_probes"]["side"]
+        probe["free_density"] = True
+        table = probe["response_uv"]
+        table.update(lower=[[0., 0.]]*2, upper=[[4., 4.]]*2)
+        path = run(data, "base_history")["relative_probes"]["side"]["candidates"][0]["sweep"]
+        a, b = np.asarray(path["response_envelope"]["retained"]["endpoint_change_m"]).T
+        c, d = np.asarray(path["density_envelope"]["retained"]["endpoint_change_m"]).T
+        self.assertTrue(np.all((c < a) & (b < d)))
+        del probe["sweep_uv"]
+        with self.assertRaises(ValueError):
+            run(data, "base_history")

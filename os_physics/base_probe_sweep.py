@@ -50,7 +50,45 @@ def _inverse(n):
     return inverse
 
 
-def sweep(projected, faces, square, profile, sweep_uv, bounded):
+def _density(vertices, touched, pieces, square, step):
+    """P1 extrema for arbitrary integrable sensitivity shared by both positions."""
+    def weights(face, point):
+        nodes, triangle, twice = face
+        values = defaultdict(Fraction)
+        for i, node in enumerate(nodes):
+            values[node] = cross(triangle[i-2], triangle[i-1], point)/twice
+        return np.array([values[node] for node in vertices], dtype=object)
+
+    readings = {}
+    contrasts = {}
+    ends = []
+    for face, polygon in zip(touched, pieces, strict=True):
+        for point in polygon:
+            readings[tuple(weights(face, point))] = point
+        # Pull the final footprints into the initial local coordinates.
+        final = clip([tuple(v-step) for v in face[1]], square)
+        if any(_pieces(final)):
+            ends.append((face, final))
+    for face in touched:
+        initial = clip(face[1], square)
+        if not any(_pieces(initial)):
+            continue
+        for other, final in ends:
+            common = clip(initial, final)
+            if not any(_pieces(common)):
+                continue
+            for point in common:
+                delta = weights(other, point+step)-weights(face, point)
+                contrasts[tuple(delta)] = point
+    if not contrasts:
+        raise ArithmeticError("missing sweep endpoint contrasts")
+    return dict(weights=np.asarray(list(readings), float).tolist(),
+                swept_uv=np.asarray(list(readings.values()), float).tolist(),
+                differences=np.asarray(list(contrasts), float).tolist(),
+                local_uv=np.asarray(list(contrasts.values()), float).tolist())
+
+
+def sweep(projected, faces, square, profile, sweep_uv, bounded, free_density):
     """Clip the entire path first, retaining jumps across nonmatching faces."""
     step = _exact(_array(sweep_uv, (2,), "sweep_uv"))
     square = [tuple(map(Fraction, p)) for p in square]
@@ -117,6 +155,8 @@ def sweep(projected, faces, square, profile, sweep_uv, bounded):
         raise ArithmeticError("nonfinite sweep controls")
     result = dict(vertices=vertices, weight_controls=weights[:, :, :len(vertices)].tolist(),
                   sweep_uv=step.astype(float).tolist(), degree=n, cuts=[str(x) for x in cuts])
+    if free_density:
+        result["density_controls"] = _density(vertices, touched, pieces, square, step)
     if bounded:
         result["response_weight_controls"] = weights[:, :, len(vertices):].reshape(
             len(controls), n+1, profile[2].size, len(vertices)).tolist()
@@ -150,7 +190,7 @@ def functionals(path, profile=False):
     return points
 
 
-def envelope(delays, samples, curvature, extra, profile=None):
+def envelope(delays, samples, curvature, extra, profile=None, differences=1):
     from .base_probe_calibration import _mode_pair, extrema
 
     if profile is not None:
@@ -181,9 +221,11 @@ def envelope(delays, samples, curvature, extra, profile=None):
         if profile is not None:
             low, high = optimize(low, 0), optimize(high, 1)
         intervals = np.stack((low.min(1), high.max(1)), axis=-1)
-        return dict(status="bounded", endpoint_change_m=intervals[-1].tolist(),
-                    range_m=np.stack((intervals[:-1, :, 0].min(0),
-                                      intervals[:-1, :, 1].max(0)), axis=-1).tolist())
+        def hull(rows):
+            return np.stack((rows[:, :, 0].min(0), rows[:, :, 1].max(0)), axis=-1).tolist()
+
+        return dict(status="bounded", endpoint_change_m=hull(intervals[-differences:]),
+                    range_m=hull(intervals[:-differences]))
 
     result = dict(delay_knots_s=delays.tolist(),
                   retained=ranges([[p["predicted_m"]]*2 for p in samples], np.asarray(curvature)))

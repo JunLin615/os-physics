@@ -23,6 +23,7 @@ if __name__ == "__main__":
     parser.add_argument("--n", type=int, default=1)
     parser.add_argument("--graded", action="store_true")
     parser.add_argument("--uncertainty", type=float)
+    parser.add_argument("--free-density", action="store_true")
     parser.add_argument("--count", type=int)
     parser.add_argument("--delay-cells", type=int)
     args = parser.parse_args()
@@ -34,6 +35,8 @@ if __name__ == "__main__":
         table = probe["response_uv"]
         table["lower"] = ((1-args.uncertainty)*np.array(table["values"])).tolist()
         table["upper"] = (np.array(table["values"])+4*args.uncertainty).tolist()
+    if args.free_density:
+        probe["free_density"] = True
     if args.count is not None:
         data["count"] = args.count
         probe["tail_correction"] = True
