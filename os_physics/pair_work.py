@@ -5,6 +5,7 @@ from math import fsum
 import numpy as np
 
 from .contact_trace import trace
+from .slip_work import solve as check_work
 from .monitor_bracket import _round
 from .pair_impulse import _bounds, _controls
 
@@ -53,9 +54,12 @@ def solve(*, platen_reference_yz_m, faces, platen_xyz_m, point_xyz_m, point_refe
         work = piece["work_J_m2"]
         label = _classify(relative, ref, ids, Q(pair_limit_m), piece["fraction"], depth)
         mean = piece["mean"]
+        chord = piece["chord"]
+        check = check_work(**{k: chord[k] for k in ("initial_Pa", "change_Pa",
+                            "cap_Pa", "stiffness_Pa_m", "interval")}, work_J_m2=work)
         groups[piece["bin"]].append(dict(
             fraction=piece["fraction"], work_J_m2=work, loaded_offset=label,
-            nodes=piece["nodes"], centre=piece["centre"], radius=piece["radius"],
+            stroke_check=check, nodes=piece["nodes"], centre=piece["centre"], radius=piece["radius"],
             over_capacity=None if mean is None else mean["over_capacity"],
             full_span_over=_capacity(work, piece["chord"])))
 

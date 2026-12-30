@@ -4205,3 +4205,47 @@ pair_heat 输入单个滑块材料点、参考面积及 pair_work 路径，每�
 合成例往返各走 0.75 m，摩擦上限 1 Pa，各段的 1/6 和 1/3 后滑移，做功
 0.625 和 0.5 J。32 格下右减左末温由正转负。用移动形函数和矩阵指数
 独立积分核对。A 栈原上限及整片上限均在去程标记一片、回程标记两片。
+
+### Independent slip-work check / 独立核对滑移功
+
+```sh
+os-physics examples/slip_work.json
+```
+
+slip_work takes the initial two-component shear s, total trial increment
+v (Pa), affine cap endpoints a,b (Pa), positive tangential stiffness k
+(Pa/m), and subinterval within unit chord time. Optional work_J_m2
+is compared before display rounding. An initial vector outside the
+stored disk gives outside_initial_disk. A compatible interval is only
+a necessary check. pair_work retains this stroke_check alongside its
+existing capacity flags. Zero-mass pieces are absent from that ledger.
+
+The first outward crossing solves |s+tv|²−c(t)²=At²+2Bt+C=0, c=a+t(b−a).
+If the end is inside, convexity precludes an earlier outward exit.
+At exit the positive square root of B²−AC is the cap times the sliding
+flow z−(b−a), where z is v dotted into the rim normal. Relative to unit
+chord time, z′=(|v|²−z²)/c ≥ 0. Use the onset flow and |v|−(b−a) as
+lower and upper multipliers of the integrated sliding cap divided by k.
+Starting from zero cap, the normal aligns with v on exit. Integer square
+root brackets and rational arithmetic retain sub-ulp comparisons.
+
+Set panels above one to propagate enclosures of z after onset. Bound
+the step first by |v|²/min c, then bound z² throughout that step and
+integrate the derivative bounds. At a zero final cap use |v| for the
+upper endpoint. Round intermediate z ranges outward. The oblique
+example gives 0.36074–0.37327 J/m² at 128 panels, excluding the proposed
+0.6. This assumes one affine trial with its own stored initial state.
+It does not correct inherited rounding or certify the complete path.
+
+输入两分量初剪应力、总试增量、线性摩擦上限两端值（Pa）、正切向刚度
+（Pa/m）与单位弦时段内的积分区间。可给 work_J_m2，在显示舍入前比较。
+初态已在圆盘外则单独报告。pair_work 每个正功片保留原警告并另给
+stroke_check。通过区间只是必要条件。
+
+取上式外向根，判别量平方根为起滑上限乘流率。试增量沿圆周法向的
+投影 z 单调不减，以初始流率和最大流率分别乘线性上限积分再除刚度。
+零初始上限滑动时方向与试增量一致。用整数平方根和有理数核对。
+panels 大于一时逐步传播 z 区间，先用最小上限粗估段内投影范围，
+再由投影平方界积分导数；末端上限为零时投影上界取增量模。中间
+投影区间向外取整。斜滑例 128 格排除 0.6 J/m²。仅检查单条给定弦，
+未校正上游舍入或认证整条路径。

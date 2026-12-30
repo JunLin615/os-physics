@@ -21,6 +21,7 @@ _MODELS += ("monitor_change",)
 _MODELS += ("pair_impulse",)
 _MODELS += ("pair_work",)
 _MODELS += ("pair_heat",)
+_MODELS += ("slip_work",)
 _MODELS += ("axial_touch",)
 
 
