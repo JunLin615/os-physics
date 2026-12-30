@@ -1074,3 +1074,30 @@ At 3.4777366 W both warm restarts fail and only local predictions remain.
 贡献 +11.463、−12.029 mK，包含差分误差。末项最大范数小于 1 nK。
 事后分解不提供误差上界或分支一致保证。3.4777366 W 两暖态
 重启失败，只保留局部预测。
+
+### Independent prism cells / 各棱柱热格独立初值
+
+```sh
+for w in 3.95 3.995; do
+  OPENBLAS_NUM_THREADS=1 python -m benchmarks.feedback_solid_multistart --modes 1024 --watts $w
+done
+```
+
+Draw 32 independent fields (PCG64 seed 27, uniform 315–329 K) on the
+triangular half. Reflect across the insulated edge and also start from
+each inverted field. Solve at common power, keeping failed starts and
+matching inverted candidate fields within 1 µK in maximum norm.
+At 3.95 W, m=2 recovers six candidates including an inversion pair at
+321.023845 K mean with 0.525289 K maximum contrast. 34 of 64 starts fail.
+At m=4 and 8 the search finds three and two candidates, respectively,
+all inversion symmetric to 1 µK. At 3.995 W and m=8 only the hot field
+returns (60 successes, four failures), missing both known cooler fields.
+Hits cannot estimate physical probabilities, stability or completeness.
+
+在三角半域各格独立生成 32 组 315–329 K 均匀初值（PCG64 种子 27），
+沿绝热边反射，同时从每组中心反演场起算。固定功率，保留失败，按
+最大范数 1 µK 匹配反演候选。3.95 W、m=2 时 64 次中 34 次失败，
+恢复六个候选，包括均温 321.023845 K、最大差 0.525289 K 的反演对。
+m=4、8 分别恢复三、两个候选，均在 1 µK 内反演对称。3.995 W、m=8
+仅得热场（60 次成功、四次失败），漏掉两个已知较冷场。命中次数不能
+推断物理概率、稳定性或完备性。
