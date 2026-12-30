@@ -354,7 +354,9 @@ def _window_bounds(windows, times, force, square, decay, projection, gradients, 
 
 
 def _fit_delays(delays, table, basis, readings, windows, times, force, q, velocity,
-                square, decay, phi, axis, tau, initial, tail, correction, slide):
+                square, decay, phi, axis, tau, initial, tail, correction, slide, prediction):
+    if prediction is not None:
+        windows = np.vstack((windows, prediction["windows_s"]))
     shifted = (windows[None, :, :]+delays[:, None, None]).reshape(-1, 2)
     if not np.all(np.diff(shifted) > 0):
         raise ValueError("shifted exposure collapsed")
@@ -388,6 +390,20 @@ def _fit_delays(delays, table, basis, readings, windows, times, force, q, veloci
                                     2*motion["speed_m_s"]/np.diff(windows).ravel()))
             samples[-1]["truncation"] = {k: np.reshape(v, values.shape)
                                          for k, v in truncation.items() if k.endswith("_m")}
+    if prediction is not None:
+        # Keep the extra gates out of all fitting and support selection.
+        full_samples = samples
+        full_curve = np.asarray(curvature)
+        full_extra = np.asarray(extra)
+        count = len(readings)
+        samples = []
+        for point in full_samples:
+            sample = dict(point, predicted_m=point["predicted_m"][:, :count])
+            if tail is not None:
+                sample["truncation"] = {k: v[:, :count] for k, v in point["truncation"].items()}
+            samples.append(sample)
+        curvature = [x[:count] for x in curvature]
+        extra = [x[:count] for x in extra]
     if slide is not None:
         motion = samples.pop()
         bending = curvature.pop()
@@ -401,6 +417,17 @@ def _fit_delays(delays, table, basis, readings, windows, times, force, q, veloci
     if tail is not None:
         result["all_modes_delay_fit"] = delayed_modes(
             table, samples, readings, delays, np.add(curvature, extra))
+    if prediction is not None:
+        from .base_probe_forecast import forecast
+
+        target = result if slide is None else slide
+        params = (prediction["tolerance_m"], slide is not None)
+        target["forecast"] = dict(prediction, retained=forecast(
+            table, full_samples, readings, delays, full_curve, target["delay_fit"], *params, False))
+        if tail is not None:
+            target["forecast"]["all_modes"] = forecast(
+                table, full_samples, readings, delays, full_curve+full_extra,
+                target["all_modes_delay_fit"], *params, True)
     return result
 
 
@@ -418,7 +445,8 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
             raise ValueError(f"probe {name} must use the structure frame")
         if set(spec)-{"point_m", "line_m", "normal", "patch_m", "response_uv", "fit_response",
                       "axis", "windows_s", "tolerance_m", "frame", "log", "readout",
-                      "truncation_bound", "window_bounds", "tail_correction", "delay_knots_s", "slide_uv"}:
+                      "truncation_bound", "window_bounds", "tail_correction", "delay_knots_s", "slide_uv",
+                      "forecast"}:
             raise ValueError(f"unknown probe fields for {name}")
         fit = spec.get("fit_response", False)
         if type(fit) is not bool or (fit and ("log" not in spec or
@@ -446,6 +474,19 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
             if (not fit or delays.ndim != 1 or len(delays) < 2 or not np.all(np.diff(delays) > 0)
                     or windows.min()+delays[0] < times[0] or windows.max()+delays[-1] > times[-1]):
                 raise ValueError("delay_knots_s requires fit_response and increasing shifts within history")
+        prediction = None
+        if "forecast" in spec:
+            opts = spec["forecast"]
+            if ("delay_knots_s" not in spec or not isinstance(opts, dict)
+                    or set(opts) != {"windows_s", "tolerance_m"}):
+                raise ValueError("forecast requires delay_knots_s and forecast windows_s, tolerance_m")
+            gates = np.asarray(opts["windows_s"], float)
+            tolerance = float(_array(opts["tolerance_m"], (), "forecast tolerance_m"))
+            if (tolerance < 0 or gates.ndim != 2 or gates.shape[1] != 2 or not len(gates)
+                    or not np.all(np.diff(gates) > 0) or gates.min()+delays[0] < times[0]
+                    or gates.max()+delays[-1] > times[-1]):
+                raise ValueError("need nonnegative tolerance and valid shifted forecast windows")
+            prediction = dict(windows_s=gates.tolist(), tolerance_m=tolerance)
         if "response_uv" in spec and ("patch_m" not in spec or spec["response_uv"] is None):
             raise ValueError("response_uv requires patch_m and a response table")
         if "slide_uv" in spec and (not fit or spec["slide_uv"] is None):
@@ -528,7 +569,7 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
                                 row["log"]["readings_m"], windows, times, force, q, velocity,
                                 square, decay, phi, axis, tau, y0,
                                 tail if truncation or correction else None, correction,
-                                candidate.get("slide")))
+                                candidate.get("slide"), prediction))
                 if window_bounds:
                     candidate["window_bounds"] = _window_bounds(
                         windows, times, force, square, decay, projection, gradients, tau, y0)
