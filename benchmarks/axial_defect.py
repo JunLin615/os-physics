@@ -115,9 +115,91 @@ def bound(u, f, bath, dt, gap, error, limit):
     return updated, slope, source
 
 
-def study(cells=8, rtol=1e-8, limit=0.001, gap_nm=0.0, bath_K=0.0):
+def incoming(u, f, bath, gap, error):
+    """Classify the right rod. At any zero bound speed on the centre-only continuation."""
+    defect, slack, _ = mechanical(u, f, gap)
+    df = GAIN * (defect + TEMP * error)
+    lower = (
+        slack - np.linalg.norm(H, axis=1) * df - TEMP * error - 400 * 321 * BETA * df
+    )
+    if lower[2] > 0:
+        return "open", None
+    if f[:, 2].min() > df:
+        return "loaded", None
+    if lower[0] <= 0 or f[:, 1].min() <= df:
+        return "uncertain", None
+    n = u.shape[-1]
+    rho = 0.02 / n / 20
+    # At a right zero the right pressure vanishes and the middle remains loaded.
+    right = 4000 / (1 + rho * 4000) * (bath[2] - 300 - u[:, 2, -1].max() - n * error)
+    top = f[:, 1].max() + df
+    bottom = f[:, 1].min() - df
+    h = 4000 + 100 * top
+    centre = (
+        h
+        / (1 + rho * h)
+        * max(
+            0.0, bath[1] * np.exp(-BETA * bottom) - 300 - u[:, 1, -1].min() + n * error
+        )
+    )
+    coupling = H[2, 1] * np.exp(BETA * top) / (H[1, 1] - 400 * 321 * BETA)
+    return "uncertain", 400 / 20000 * (right - coupling * centre)
+
+
+def trace_step(trace, a, b, u, f, bath, gap, error, resolution):
+    from os_physics._axial_intervals import _split
+
+    stack = [(a, b, u, f)]
+    splits = 0
+    while stack:
+        lo, hi, x, y = stack.pop()
+        state, speed = incoming(x, y, bath, gap, error)
+        mid = 0.5 * (lo + hi)
+        if (
+            state == "uncertain"
+            and hi - lo > resolution
+            and lo < mid < hi
+            and splits < 2048
+        ):
+            xl, xr = _split(x)
+            yl, yr = _split(y)
+            stack.extend([(mid, hi, xr, yr), (lo, mid, xl, yl)])
+            splits += 1
+            continue
+        if trace and trace[-1]["state"] == state:
+            last = trace[-1]
+            last["end_s"] = hi
+            old = last["at_zero_lower_nm_s"]
+            last["at_zero_lower_nm_s"] = (
+                min(speed, old) if old is not None and speed is not None else None
+            )
+        else:
+            trace.append(
+                dict(start_s=lo, end_s=hi, state=state, at_zero_lower_nm_s=speed)
+            )
+
+
+def classify(trace):
+    # A positive speed on every possible zero forces a unique entry,
+    # provided a strictly loaded state has been reached.
+    start = next((r["start_s"] for r in trace if r["state"] != "open"), None)
+    end = next((r["start_s"] for r in trace if r["state"] == "loaded"), None)
+    unique = end is not None and all(
+        r["at_zero_lower_nm_s"] is not None and r["at_zero_lower_nm_s"] > 0
+        for r in trace
+        if r["state"] == "uncertain"
+    )
+    return dict(
+        right_trace=trace,
+        first_right_bracket_s=[start, end] if end is not None else None,
+        unique_entry_on_checked_prefix=unique,
+    )
+
+
+def study(cells=8, rtol=1e-8, limit=0.001, gap_nm=0.0, bath_K=0.0, resolution=None):
     if (
-        type(cells) is not int
+        (resolution is not None and not 0 < resolution <= 1)
+        or type(cells) is not int
         or cells < 2
         or not 1e-12 <= rtol <= 1e-3
         or not 0 < limit <= 1
@@ -157,6 +239,7 @@ def study(cells=8, rtol=1e-8, limit=0.001, gap_nm=0.0, bath_K=0.0):
     state = np.zeros(3 * cells)
     out = []
     steps = 0
+    trace = []
     for start, end in ((0, 6), (6, 7), (7, 10)):
         bath = (
             np.array([320.0, 315.0, 312.0] if start == 0 else [290.0, 315.0, 320.0])
@@ -185,7 +268,12 @@ def study(cells=8, rtol=1e-8, limit=0.001, gap_nm=0.0, bath_K=0.0):
             source += r * dt
             state = u[-1].ravel()
             if error > limit:
-                return dict(unresolved_step_s=[a, b], previous=out)
+                report = dict(unresolved_step_s=[a, b], previous=out)
+                if resolution is not None:
+                    report.update(classify(trace))
+                return report
+            if resolution is not None:
+                trace_step(trace, a, b, u, f, bath, gap, error, resolution)
         # Single endpoint, excluding the rest of this last step.
         d, slack, _ = mechanical(
             np.repeat(u[-1:], 4, axis=0), np.repeat(f[-1:], 4, axis=0), gap
@@ -206,7 +294,10 @@ def study(cells=8, rtol=1e-8, limit=0.001, gap_nm=0.0, bath_K=0.0):
                 - 400 * 321 * BETA * radius,
             )
         )
-    return dict(history=out)
+    report = dict(history=out)
+    if resolution is not None:
+        report.update(classify(trace))
+    return report
 
 
 if __name__ == "__main__":
@@ -216,4 +307,5 @@ if __name__ == "__main__":
     p.add_argument("--limit", type=float, default=0.001)
     p.add_argument("--gap-nm", type=float, default=0.0)
     p.add_argument("--bath-K", type=float, default=0.0)
+    p.add_argument("--resolution", type=float)
     print(json.dumps(study(**vars(p.parse_args())), allow_nan=False))
