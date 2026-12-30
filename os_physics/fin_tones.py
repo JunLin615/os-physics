@@ -71,15 +71,19 @@ def _arc(z, angle):
             abs(z)*np.cos(np.maximum(0., a-angle)))
 
 
-def _raw(run, report, trial, extra=0., spread=0.):
+def _trial_ratio(f,trial):
+    b = trial["lead_W_K"]
+    return _transfer(2*pi*f,b,trial["contact_W_K"],trial["bead_capacity_J_K"],
+                      trial["lead_capacity_J_K"],trial.get("lead_side_W_K",0.)/b,
+                      trial["delay_s"])
+
+
+def _raw(run, report, ratio, extra=0., spread=0., gain_radius=0.):
     from scipy.optimize import linprog
 
     f = report["frequency_Hz"]
-    b = trial["lead_W_K"]
-    ratio = _transfer(2*pi*f,b,trial["contact_W_K"],trial["bead_capacity_J_K"],
-                      trial["lead_capacity_J_K"],trial.get("lead_side_W_K",0.)/b,
-                      trial["delay_s"])
     parts = []
+    p,q,s = report["bead"]["phasor_K"]
     for key, scale in (("span",ratio),("bead",1.)):
         phase,y,error,timing,_ = _samples(f,run[key])
         angle = np.minimum(pi,2*pi*f*timing)
@@ -90,8 +94,8 @@ def _raw(run, report, trial, extra=0., spread=0.):
         d = error+2*abs(phase)*np.sin(angle/2)*r
         if key=="bead":
             d += extra*(abs(complex(x,v))+r)
-        elif spread:
-            p,q,s = report["bead"]["phasor_K"]
+        else:
+            d += gain_radius*abs(phase*ratio)*s
             d += abs(phase)*spread*(abs(complex(p,q))+s)
         parts.append((phase*scale,y,error,angle,y-d-high+z.real,y+d-low+z.real))
     phase,y,error,angle,lower,upper = map(np.concatenate,zip(*parts))
@@ -100,11 +104,20 @@ def _raw(run, report, trial, extra=0., spread=0.):
     # Minimize uniform excess over the outer strips, with two independent DCs.
     M = np.vstack([A,-A])
     rhs = np.r_[upper,-lower]
-    fit = linprog([0.,0.,0.,0.,1.],np.column_stack([M,-np.ones(len(rhs))]),rhs,
-                  bounds=(None,None),method="highs")
+    design = np.column_stack([M,-np.ones(len(rhs))])
+    bounds = [(None,None)]*5
+    if gain_radius:
+        # Linearize only the gain times phasor correction. The strip
+        # includes the omitted product of the two error radii.
+        gain = np.where(span,(phase*complex(p,q)).real,0.)
+        column = np.r_[gain,-gain]
+        design = np.column_stack([design,column])
+        bounds.append((-gain_radius,gain_radius))
+    fit = linprog([0.,0.,0.,0.,1.]+([0.] if gain_radius else []),design,rhs,
+                  bounds=bounds,method="highs")
     if not fit.success:
         return dict(status="unresolved_solver")
-    dc1,dc2,x,v,gap = fit.x.tolist()
+    dc1,dc2,x,v,gap = fit.x[:5].tolist()
     low,high = _arc(phase*complex(x,v),angle)
     diff = y-np.where(span,dc1,dc2)
     slack = error-np.maximum(diff-high,low-diff)
@@ -119,6 +132,8 @@ def _raw(run, report, trial, extra=0., spread=0.):
     p,q,r = c["phasor_K"]
     floor = (u*a["dc_K"]+vv*c["dc_K"]+h*p+k*q-w@rhs
              -abs(u)*a["dc_radius_K"]-abs(vv)*c["dc_radius_K"]-np.hypot(h,k)*r)
+    if gain_radius:
+        floor -= abs(w@column)*gain_radius
     # Leave cancellation at the scale of the input DCs undecided.
     guard = len(rhs)*np.finfo(float).eps*max(abs(rhs))
     status = "witness" if min(slack)>guard else ("excluded" if floor>guard else "unresolved")
@@ -175,12 +190,64 @@ def _clock(runs, *, delay_s, rate_ppm, resolution_s, resolution_ppm,
         end = _properties(**dict(base,**material_path["end"]))
         limit,ds = 1.,_positive(material_path["resolution"])
     slope = {k:end[k]-x for k,x in base.items()}
+
+    def disk(index,f,mid,radii,box):
+        s = mid[2]
+        trial = {k:(1-s)*x+s*end[k] for k,x in base.items()}
+        trial["delay_s"] = mid[0]
+        min_g = min((1-h)*base["contact_W_K"]+h*end["contact_W_K"] for h in box[2])
+        return _trial_ratio(f,trial),_spread(2*pi*f,trial,slope,radii[2],min_g)
+
+    return _cover(runs,disk,delay_s,rate_ppm,resolution_s,resolution_ppm,
+                  "fraction" if material_path is not None else None,(0.,limit),ds)
+
+
+def _loaded(runs, *, rod, channels, gain_ratio, resolution_gain, delay_s, rate_ppm,
+            resolution_s, resolution_ppm):
+    """Left-driven fin with matched steady tones, independent channel DCs."""
+    from .fin_impedance import solve as impedance
+
+    if (not isinstance(channels,list) or len(channels)!=2 or channels[0]==channels[1]
+            or any(type(i) is not int or not 0<=i<len(rod["probes"]) for i in channels)):
+        raise ValueError("choose two distinct zero-based bead indices for span and bead rows")
+    lo,hi = _array(gain_ratio).tolist()
+    if not 0<lo<=hi:
+        raise ValueError("need a positive ordered gain ratio")
+    data = impedance(**rod,frequency_Hz=[run["frequency_Hz"] for run in runs])
+    disks = []
+    for i in range(len(runs)):
+        def port(j):
+            z = complex(data["real_K_W"][i][j+2][0],data["imag_K_W"][i][j+2][0])
+            r = data["radius_K_W"][i][j+2][0] if "radius_K_W" in data else 0.
+            return z,r
+        a,r = port(channels[0])
+        b,s = port(channels[1])
+        if abs(b)<=s:
+            disks.append(None)
+        else:
+            z = a/b
+            disks.append((z,(r+s*abs(z))/(abs(b)-s)))
+
+    def disk(index,f,mid,radii,box):
+        if disks[index] is None:
+            return None
+        z,r = disks[index]
+        return z*mid[2]*np.exp(2j*pi*f*mid[0]),r*box[2][1],radii[2]/mid[2]
+
+    result = _cover(runs,disk,delay_s,rate_ppm,resolution_s,resolution_ppm,
+                    "gain_ratio",(lo,hi),_positive(resolution_gain))
+    result["transfer_ratio"] = [None if d is None else [d[0].real,d[0].imag,d[1]]
+                                for d in disks]
+    return result
+
+
+def _cover(runs,disk,delay_s,rate_ppm,resolution_s,resolution_ppm,key,domain,ds):
     a,b = _array(delay_s).tolist()
     u,v = _array(rate_ppm).tolist()
     if a>b or u>v or u<=-1e6:
         raise ValueError("use ordered clock intervals with positive rate")
     dt,dr = map(_positive,(resolution_s,resolution_ppm))
-    pending = [((a,b),(u,v),(0.,limit))]
+    pending = [((a,b),(u,v),domain)]
     cells = []
     visited = 0
     while pending:
@@ -188,18 +255,17 @@ def _clock(runs, *, delay_s, rate_ppm, resolution_s, resolution_ppm,
         visited += 1
         mid = [(x+y)/2 for x,y in box]
         radii = [max(m-x,y-m) for (x,y),m in zip(box,mid)]
-        delay_mid,ppm,s = mid
-        trial = {k:(1-s)*x+s*end[k] for k,x in base.items()}
-        trial["delay_s"] = delay_mid
-        min_g = min((1-h)*base["contact_W_K"]+h*end["contact_W_K"] for h in box[2])
         status = "witness"
-        for run in runs:
-            data,row,extra = _clock_run(run,1+ppm*1e-6,radii[1]*1e-6,radii[0])
+        for index,run in enumerate(runs):
+            bound = disk(index,run["frequency_Hz"],mid,radii,box)
+            if bound is None:
+                status = "unresolved"
+                continue
+            data,row,extra = _clock_run(run,1+mid[1]*1e-6,radii[1]*1e-6,radii[0])
             if any(row[k]["status"]!="outer_bound" for k in ("span","bead")):
                 status = "unresolved"
                 continue
-            spread = _spread(2*pi*row["frequency_Hz"],trial,slope,radii[2],min_g)
-            result = _raw(data,row,trial,extra,spread)
+            result = _raw(data,row,bound[0],extra,*bound[1:])
             if result["status"]=="excluded":
                 status = "excluded"
                 break
@@ -210,8 +276,8 @@ def _clock(runs, *, delay_s, rate_ppm, resolution_s, resolution_ppm,
         sizes = [(y-x)/step for (x,y),step in zip(box,(dt,dr,ds))]
         if max(sizes)<=1:
             cell = dict(delay_s=list(box[0]),rate_ppm=list(box[1]),midpoint=status)
-            if material_path is not None:
-                cell["fraction"] = list(box[2])
+            if key is not None:
+                cell[key] = list(box[2])
             cells.append(cell)
             continue
         i = sizes.index(max(sizes))
@@ -224,7 +290,7 @@ def _clock(runs, *, delay_s, rate_ppm, resolution_s, resolution_ppm,
     return dict(cells=cells,visited=visited)
 
 
-def solve(*, runs, calibration=None, check_raw=False, clock_cover=None):
+def solve(*, runs, calibration=None, check_raw=False, clock_cover=None, loaded_cover=None):
     """Use [start_s,end_s,mean_K,error_K,timing_s] per exposure."""
     if not isinstance(runs,list) or not runs:
         raise ValueError("supply at least one single-tone run")
@@ -232,6 +298,8 @@ def solve(*, runs, calibration=None, check_raw=False, clock_cover=None):
         raise ValueError("check_raw needs a trial calibration")
     reports = [_ratio(**run) for run in runs]
     result = dict(runs=reports)
+    if loaded_cover is not None:
+        result["loaded_cover"] = _loaded(runs,**loaded_cover)
     if clock_cover is not None:
         result["clock_cover"] = _clock(runs,**clock_cover)
     if calibration is not None:
@@ -242,6 +310,6 @@ def solve(*, runs, calibration=None, check_raw=False, clock_cover=None):
                      for row in reports]
             result["calibration"] = delay(**calibration,tones=tones)
             if check_raw:
-                result["raw_trial"] = [_raw(run,row,calibration["trial"])
+                result["raw_trial"] = [_raw(run,row,_trial_ratio(row["frequency_Hz"],calibration["trial"]))
                                        for run,row in zip(runs,reports)]
     return result
