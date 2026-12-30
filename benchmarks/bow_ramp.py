@@ -9,12 +9,12 @@ from scipy.linalg import solve
 from .bow_transient import matrices, transient
 
 
-def ramp(case, duration_us, *, feedback=True, thermal_degree=6, rtol=1e-9):
+def ramp(case, duration_us, *, feedback=True, thermal_degree=6, lateral_degree=0, rtol=1e-9):
     """Integrate in microseconds relative to the initial equilibrium."""
     if not np.isfinite(duration_us) or duration_us < 0:
         raise ValueError("nonnegative finite switch duration in microseconds required")
-    M, old, new, B, C, G, sensor = matrices(case, thermal_degree)
-    initial = np.r_[case["delta_K"], np.zeros(thermal_degree-1)]
+    M, old, new, B, C, G, sensor = matrices(case, thermal_degree, lateral_degree)
+    initial = np.r_[case["delta_K"], np.zeros(len(C)-2)]
     start = solve(old, B @ initial, assume_a="pos")
     change = new-old
     reference = 293.15
@@ -70,6 +70,10 @@ def ramp(case, duration_us, *, feedback=True, thermal_degree=6, rtol=1e-9):
         windows.append(dict(window_us=[left, right], mean_change_rad=state[-3]*1e-6/(right-left),
                             work_J=work, dissipation_J=loss, stored_change_J=energy,
                             balance_J=energy+loss-work, end_delta_K=(state[t][:2]*.001).tolist()))
+        if lateral_degree:
+            center = np.polynomial.legendre.legvander([0.], lateral_degree)[0, ::2]
+            coeff = state[t].reshape(-1, thermal_degree+1)[:, :2]
+            windows[-1]["end_center_delta_K"] = (.001*np.kron(center, center) @ coeff).tolist()
         left = right
     return windows
 
