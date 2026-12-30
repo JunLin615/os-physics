@@ -1698,3 +1698,50 @@ model mismatch or calibration error beyond the stated observations.
 方法均排除 16 格中的 13 格。按零起始编号，[2,0]、[3,0]、[3,1]
 未排除，其中 [3,0] 已有重叠见证。未计热离散、反演、采样钟差、
 模型失配或给定观测以外的标定误差。
+
+### Independently timed heater shutoff / 独立计时的停热观测
+
+Use both [fixed-reading refits](#refit-on-an-independent-mesh--固定示值后换网格重拟合).
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for k in modes volume; do
+  python -m benchmarks.panel_clock "../$k.json" --clock .00001 > "../$k-clock.json"
+done
+```
+
+The same ten synthetic readings now include a separate timestamp of
+actual shutoff. Its unknown reading may differ by 10 µs from each model's
+cutoff. Each cutoff still ranges over 50 ms ±50 µs. Each filter lag may
+move by ±10 µs after calibration. Allow a single gain jump anywhere
+in 4–20 ms, using the seven original bins. Use `--relative` for the gain
+radius, `--cap` for the absolute jump limit and `--allowance` for the
+error in K per thermometer reading (defaults 5%, 1% and 0.25 mK).
+
+For each bin pair, combine all cutoff cells in one hull. Add the cutoff
+time itself to every temperature vertex. A contrast with clock coefficient
+q K/s must pay 2|q| times the timestamp uncertainty before division by
+the sum of absolute temperature weights. The timestamp interpolates
+exactly. Apply the previous thermal interpolation remainder and recompute
+the support using rational arithmetic. Check `failed`, `excluded`,
+`competing` and `remaining`. An empty set of checks gives no evidence.
+
+同一组合成十示值另加停热时标，读数未知，各假设实际停热与该读数可差
+10 µs。各自停热仍取 50 ms ±50 µs，标定后滞后可漂移 ±10 µs。增益在
+原七格覆盖的 4–20 ms 内跳变一次。增益半宽、跳变上限和单次示值允许差
+由 `--relative`、`--cap`、`--allowance` 指定，默认 5%、1%、0.25 mK。
+
+每对跳变格涵盖全部停热格，凸包各顶点附上实际停热时刻。时标系数为
+q K/s 时，先扣除 2|q| 倍时标不确定度，再按示值权重绝对值之和归一。
+时标插值精确。沿用前述热插值余项，用有理数复核投影最小值。检查
+failed、excluded、competing 和 remaining，空检查集不能证明分离。
+
+On the 64×32 modal table, five of 36 models survive. All 490 bin pairs
+separate, with the smallest margin 161.05 µK for models 32 and 35, both
+jumps in 5–7.5 ms. At ±50 µs timestamp error 84 pairs remain undecided.
+These figures retain the exact step sample assumption. Thermometer sample
+times remain fixed. No actual hardware or continuous contact profile is tested.
+
+64×32 模态标定后 36 个模型保留 5 个。490 对跳变格全部分离，最小余量
+161.05 µK，模型 32 和 35 同在 5–7.5 ms 跳变。若时标允许误差为 ±50 µs，
+84 对未决。仍假定阶跃采样值精确且测温时刻固定，未检验实物或连续接触分布。
