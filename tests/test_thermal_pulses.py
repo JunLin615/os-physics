@@ -42,3 +42,37 @@ class Pulses(unittest.TestCase):
                 advance([[c]], [[k]], [0], 1, [t], [[2]])
         with self.assertRaises(ValueError):
             advance(np.eye(2), [[1, 1], [0, 1]], [0, 0], 1, [], [])
+
+    def test_mean_time_and_exposure(self):
+        def case(g):
+            return dict(kind="thermal_pulses", initial_rise_K=[0.], capacity_J_K=[[1.]],
+                        segments=[dict(duration_s=1., conductance_W_K=[[g]], offsets_s=[.25],
+                                       support_s=[[0., 1.]], impulses_J=[[1.]])])
+        for rate in [0., 1e-9, .4, 3., 2000.]:
+            r = os_physics.solve(case(rate))["history"][0]
+            mean = np.exp(-.75*rate)
+            high = .75*np.exp(-rate)+.25
+            np.testing.assert_allclose(r["end_range_K"][0], [mean, high], atol=1e-15)
+            def area(t):
+                return -np.expm1(-rate*t)/rate if rate else t
+            np.testing.assert_allclose(r["integral_range_K_s"][0], [.75*area(1.), area(.75)],
+                                       atol=3e-15, rtol=0.)
+        data = case(1.)
+        data["segments"][0]["support_s"] = [[.3, .5]]
+        with self.assertRaises(ValueError):
+            os_physics.solve(data)
+
+    def test_switched_spread(self):
+        case = json.loads((Path(__file__).parents[1]/"examples/thermal_pulses.json").read_text())
+        first, last = case["segments"]
+        first.update(support_s=[[0., 1.], [.5, .875]])
+        last.update(conductance_W_K=[[2., -1.], [-1., 1.]])
+        ranges = os_physics.solve(case)["history"]
+        first.pop("support_s")
+        first.update(offsets_s=[0., 1., .5, .875],
+                     impulses_J=[[1.5, 0.], [.5, 0.], [0., 2/3], [0., 4/3]])
+        for outer, r in zip(ranges, os_physics.solve(case)["history"]):
+            for key, field in (("end_range_K", "end_rise_K"), ("integral_range_K_s", "integral_K_s")):
+                lo, hi = np.asarray(outer[key]).T
+                value = np.array(r[field])
+                self.assertTrue(np.all((lo-1e-14 <= value) & (value <= hi+1e-14)))
