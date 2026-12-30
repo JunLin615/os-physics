@@ -261,3 +261,44 @@ An additional solve or mesh refinement can change the estimates.
 0.17779–0.24263 mm²，法向力 −5.450 至 −3.382 mN。细分三次的
 面积区间更宽，为 0.15823–0.22242 mm²。重新求解或加密网格均可能
 改变估计。
+
+## Tangent along a displacement segment / 位移线段上的切线
+
+```python
+from pathlib import Path
+import json
+from os_physics import solve
+case = json.loads(Path("examples/stop_bounds.json").read_text())
+for n in (2, 8, 32):
+    result = solve(dict(case, end_m=[1e-8]*6, depth=3, segments=n))
+    print(n, result["secant"]["force_change_dot_motion_J"])
+```
+
+Supply a nominal final penetration vector `end_m` in the same order.
+The straight interpolation in nodal penetration has a mean tangent
+whose product with the nodal change equals the change in the **positive
+compression** load vector. Use `stop_bounds.secant` directly or inspect
+`secant` in the model result. Its lower and upper matrices again order
+quadratic forms. The scalar range in joules is the force change dotted
+with the displacement change. It is neither stored energy nor work
+integrated along the path. The optional metrology errors apply only to
+the initial scalar results.
+
+Divide the interpolation into `segments` equal parts (default eight).
+Each spatial Bernstein coefficient is affine in path fraction, so its
+two endpoint values bound it throughout each part. Integrate the
+enclosing active sets then average. In the example the initial disk
+grows to full contact. At depth three the two- and eight-part lower
+bounds vanish. With 32 parts the interval is 14.119–94.373 nJ,
+containing the radial and polynomial reference of about 56.614 nJ.
+
+按同一顺序提供名义末态穿透 `end_m`。节点穿透直线插值的平均切线
+乘节点变化量，得到正压缩载荷向量的变化。可直接调用
+`stop_bounds.secant` 或读取模型结果的 `secant`。上下矩阵仍按二次型
+排序。焦耳量是力变化与位移变化的点积，不代表储能或路径积分功。
+可选测量误差仅用于初态标量结果。
+
+将路径等分为 `segments` 段（默认八段）。空间伯恩斯坦系数沿路径
+仿射变化，每段两端值界定整段。对包围活动区积分后取平均。示例中
+初始圆盘扩展到全闭。深度三，二段和八段的下界均为零。32 段区间为
+14.119–94.373 nJ，包含径向及多项式积分参考约 56.614 nJ。
