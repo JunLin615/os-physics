@@ -2571,3 +2571,62 @@ not include timing intervals, material uncertainty, switching of
 thermal loads or a rigorous error bound. The steady cover is unchanged.
 此处仅以 1 µK 作数值对照，未考虑时刻区间、材料不确定性或热载荷
 切换，未给出严格误差界。原稳态区间检验不变。
+
+### Continuous drift and lead feedback / 连续漂移与引线反馈
+
+```py
+from os_physics.fin_switch import ramp_response
+response = ramp_response(.01, [(3.,15.), (31.,43.)], [7.,11.,35.,39.],
+                         [(1.02,1.2), (1.035,1.425), (1.035,1.425), (1.005,.975)], 512)
+```
+
+Supply increasing physical times in seconds and positive (gain, τ in s)
+pairs. Interpolate both linearly between knots and hold the ends fixed.
+Approximate each changing interval by the requested number of equal steps
+with midpoint parameters. The preceding analytic filter retains its state
+across steps even outside exposures. Return complex means for unit harmonic
+input as above. Refine the step count for each application.
+
+按物理秒递增输入各节点时刻与正的增益、时间常数（秒）。两参数分别
+线性插值，两端外保持常值。变化段按指定份数等分，各片取中点参数。
+沿用上节解析滤波并在曝光外继续传递状态。返回单位谐波输入的复均值，
+使用时应独立加密。
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.fin_ramps
+PYTHONPATH=tests python -Werror -m unittest test_fin_ramps test_fin_switch test_fin_drift test_fin_filters
+```
+
+Use the same synthetic drive, clocks, windows, 293.15 K reference and
+fit as above. Replace both jumps by four-second ramps centred at the old
+switches. Independent real DOP853 integration starts in the initial periodic
+state and splits at knots and window edges. For 8, 32, 128, 512 steps per
+ramp the maximum absolute discrepancy in µK at fixed drive is respectively
+0.01439, 0.000898, 0.0000561, 0.00000351 at 0.01 Hz and
+0.11006, 0.006785, 0.000424, 0.0000265 at 0.02 Hz.
+
+沿用上节合成驱动、校时、曝光窗、293.15 K 参考及拟合方法。将两次跳变
+各改为以原切换点为中心的四秒线性过渡。独立实数 DOP853 积分从初始
+周期态出发，在节点及窗端点分段。上列两频固定驱动最大绝对窗差（µK）
+分别对应每坡 8、32、128、512 片。下表各次只改变一项，连续坡用 512 片。
+
+| Max µK, fixed → fitted / 最大偏差，固定 → 拟合 | 0.01 Hz | 0.02 Hz |
+|---|---:|---:|
+| Both ramps 0.5 s early / 同时提前 | 12.57 → 5.47 | 14.68 → 6.47 |
+| Both ramps 0.5 s late / 同时推迟 | 12.65 → 5.51 | 13.61 → 5.90 |
+| Instant changes / 瞬切 | 3.55 → 1.56 | 9.74 → 5.84 |
+| Zero lead capacity / 引线无热容 | 969.43 → 258.80 | 918.54 → 233.09 |
+| Remove lead / 去引线 | 2159.89 → 545.53 | 1520.83 → 349.92 |
+
+Vary one assumption at a time using 512 steps for ramps. Recompute both
+bead temperatures after changing the near lead from 0.03 J/K to zero
+at 0.001 W/K, or removing it. Even the far channel changes by 145.47
+and 75.89 µK at fixed drive for the capacity change alone. Filter drift
+does not heat the rod. These discrete contrasts share a thermal solver
+and give neither timing bounds nor a calibration of measured data.
+
+近测点引线热容由 0.03 J/K 改为零并保留 0.001 W/K 热导，或移除该
+引线后，都重新求解两测点温度。仅消去热容时，固定驱动下远路两频
+最大变化也达 145.47、75.89 µK。滤波漂移不反向加热。各离散对照共用
+热求解器，不给出时刻误差界，未用于标定实测数据。
