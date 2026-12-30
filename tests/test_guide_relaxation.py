@@ -36,3 +36,28 @@ class Relaxation(unittest.TestCase):
         expected = F*np.outer(2*gram[1], gram[0]+gram[1])
         np.testing.assert_array_equal(data["load_N"], expected.ravel())
         self.assertTrue(study(2, 1, 1, 3, 0)["verified"])
+
+    def test_quartic_gram(self):
+        from benchmarks.guide_ritz_errors import _grams
+        import numpy as np
+        old, new = _grams(Q(1)), _grams(Q(1), 4)
+        for i in range(2):
+            for j in range(2):
+                np.testing.assert_array_equal(old[i][j], new[i][j][:4, :4])
+        # P4-P2 has zero moment against linear polynomials and
+        # squared norm 1/9+1/5 on the unit interval.
+        self.assertEqual(new[0][0][4, 4], Q(14, 45))
+        self.assertEqual(new[0][0][4, 0], 0)
+        self.assertEqual(new[0][0][4, 1], 0)
+        self.assertEqual(new[1][1][4, 4], 28)
+
+    def test_quartic_trace(self):
+        from benchmarks.guide_relaxation import system
+        from os_physics.guide_face import face
+        count, data = system(3, 1, 1, 4, 0)
+        self.assertEqual(count, 100)
+        end = [[Q(0)]*5 for _ in range(5)]
+        end[4][4] = Q(1)
+        means = face(1, 1, 3, end, nx=1, ny=0)[0]
+        self.assertEqual([x for row in means for x in row],
+                         [row[-1] for row in data["normals"][:9]])

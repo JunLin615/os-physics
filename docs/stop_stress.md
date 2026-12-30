@@ -2105,3 +2105,25 @@ The independent uniform solution still gives zero force.
 unloaded_boundary 可排除正压入，但不保证严格开离。unresolved_yz
 列出其余从零计数的子面索引，fraction 约束受力面积比例。相切时仅凭采样
 候选可能全部未决，独立均匀解析解仍为零力。
+
+### Raise the solid order with the pixel law fixed / 固定格均律提高体阶次
+
+```sh
+python -Werror -m benchmarks.guide_relaxation --quartic --pixels 8 16
+```
+
+This optional comparison selects cubic and quartic tensor products
+for all displacement components. Add the hierarchical function P4−P2
+on each mapped axis. It has zero mean and zero first moment, so the
+linear applied traction has no new direct trace load. Its coupling
+to the other coordinates and the contact pressures still changes
+the solution. Condensation keeps 25 of 300 free coordinates in the
+quartic solve. The rational elimination can take longer than the
+default study. Compare pixel means here. The earlier distributed
+traction bounds are specific to their own cubic displacement space.
+
+此选项对三个位移分量都比较三次与四次张量积。各轴新增映射后的 P4−P2，
+均值和一阶矩均为零，所以线性外载不直接激励这些端面分量，但通过其他
+坐标和接触压力仍会影响平衡。四次模型 300 个自由坐标凝聚到 25 个。
+有理消元可能比默认比较慢。这里固定格均律，前述分布力范围只适用于其
+各自的三次位移空间。
