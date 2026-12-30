@@ -9,6 +9,7 @@ A beam monitor reports a change in pointing after warm-up. How much of that read
 OS Physics aims to predict how heat, loads, mounting conditions and vibration change the performance of an instrument. The goal is a local, headless engine that can solve a mechanical or thermal problem on its own and pass temperatures, motion and surface deformation to other engineering tools.
 
 [Reproduction guide · 安装与验证](docs/reproduce.md)
+[Link models in an offline workflow · 离线串联模型与测点](docs/workflow.md)
 
 Install locally with Python 3.10+ and `python -m pip install .`. Build metadata uses the setuptools default placeholder pending owner release. Run `os-physics --list` for installed signatures, or `python -m os_physics examples/film.json`. Supply multiple paths for JSON lines, `-` for stdin and `--fields sag_m,curvature_per_m` for selected outputs. Errors go to stderr with exit 2. In Python call `os_physics.solve(json.load(file))`. Optional metadata travels with each result. Run `python -m unittest discover -s tests` from checkout.
 

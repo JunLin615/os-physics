@@ -11,6 +11,7 @@ def main():
     parser.add_argument("cases", nargs="*", help="JSON paths or - for stdin")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--list-analyses", action="store_true", help="show named analysis inputs")
+    mode.add_argument("--workflow", action="store_true", help="run ordered models linked by JSON paths")
     mode.add_argument("--analysis", help="run this analysis for each JSON input")
     mode.add_argument("--list", action="store_true", help="show model inputs")
     parser.add_argument("--fields", help="comma-separated output paths, e.g. history/0/pointing_rad")
@@ -30,7 +31,11 @@ def main():
                 from .photonics import with_beam
                 beam = sys.stdin.read() if args.beam == "-" else Path(args.beam).read_text(encoding="utf8")
                 case = with_beam(case, loads(beam))
-            result = run(case, args.analysis)
+            if args.workflow:
+                from .workflow import solve
+                result = solve(**case)
+            else:
+                result = run(case, args.analysis)
             if args.fields:
                 from .study import read
                 result = {k: read(result, k) for k in args.fields.split(",")}

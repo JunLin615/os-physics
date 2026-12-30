@@ -1,0 +1,166 @@
+{
+  "source": "Synthetic illuminated tetrahedron at two power levels",
+  "inputs": {
+    "part": {
+      "kind": "assembly",
+      "structure": {
+        "frame": "bench",
+        "nodes_m": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0.001,
+            0,
+            0
+          ],
+          [
+            0,
+            0.001,
+            0
+          ],
+          [
+            0,
+            0,
+            0.001
+          ]
+        ],
+        "tetrahedra": [
+          [
+            0,
+            1,
+            2,
+            3
+          ]
+        ],
+        "material_ids": [
+          0
+        ],
+        "materials": [
+          {
+            "E_Pa": 70000000000.0,
+            "nu": 0.25,
+            "alpha_per_K": 2e-05
+          }
+        ],
+        "fixed": [
+          0,
+          1,
+          2,
+          4,
+          5,
+          8
+        ]
+      },
+      "absorption": {
+        "frame": "bench",
+        "source": "synthetic",
+        "points_m": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0.001,
+            0,
+            0
+          ]
+        ],
+        "power_W": [
+          0.25,
+          0.75
+        ],
+        "total_W": 1
+      },
+      "triangles": [
+        [
+          0,
+          1,
+          2
+        ]
+      ],
+      "conductivity_W_mK": [
+        100
+      ],
+      "fixed_K": {
+        "3": 300
+      },
+      "reference_K": 300,
+      "observe": [
+        0,
+        1,
+        2
+      ]
+    },
+    "half": [
+      0.125,
+      0.375
+    ],
+    "half_W": 0.5
+  },
+  "steps": [
+    {
+      "name": "full",
+      "case": "inputs/part"
+    },
+    {
+      "name": "half",
+      "case": "steps/full/case",
+      "bind": {
+        "absorption/power_W": "inputs/half",
+        "absorption/total_W": "inputs/half_W"
+      }
+    },
+    {
+      "name": "surface",
+      "case": {
+        "kind": "transfer",
+        "operation": "surface",
+        "frame": "bench",
+        "source": "Half-power assembly",
+        "mesh_frame": null,
+        "nodes_m": null,
+        "triangles": null,
+        "temperature_K": null,
+        "displacement_m": null,
+        "points_m": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0.001,
+            0,
+            0
+          ],
+          [
+            0,
+            0.001,
+            0
+          ],
+          [
+            0.00025,
+            0.00025,
+            0
+          ],
+          [
+            0.001,
+            0.001,
+            0
+          ]
+        ]
+      },
+      "bind": {
+        "mesh_frame": "steps/half/case/structure/frame",
+        "nodes_m": "steps/half/case/structure/nodes_m",
+        "triangles": "steps/half/case/triangles",
+        "temperature_K": "steps/half/fields/temperature_K",
+        "displacement_m": "steps/half/fields/structure/displacement_m"
+      }
+    }
+  ]
+}
