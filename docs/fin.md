@@ -2031,3 +2031,46 @@ give disjoint count ranges [7,8] and [14,14].
 合成例首珠加热 1 mW，第二次记录可在约 200 或 400 ms。
 相邻两段 100 ms 之差的外界为 6–15 码。两条时序按名义物性
 重放，码差区间互不相交。
+
+### Lead material order / 串接引线的物性顺序
+
+```sh
+os-physics examples/fin_sections.json
+PYTHONPATH=tests python -m unittest test_fin_sections
+```
+
+For `fin_impedance`, `fin_gate` and the timed and coded models,
+replace all scalar lead fields by `lead_sections` in order from
+bead to fixed ambient. Each section has positive axial conductance
+b and optional nonnegative heat capacity C and side loss H, using
+the same field names and SI units as the uniform lead. Temperature
+and axial heat flux are continuous at each join. A pure contact
+resistance can be represented by a massless insulated section.
+
+上述连续体入口可将单根参数替换为 lead_sections，从珠到恒温端
+顺序填写，每段有正轴向热导 b，可另给非负总热容 C 和侧热导 H，
+沿用单段字段和单位。连接处温度和轴向热流连续。无热容、无侧漏
+的一段可表示纯接触热阻。
+
+Starting from the terminal admittance above, fold each preceding
+section into load Y. With d=H+sC and u=tanh(√(d/b))/√(d/b)
+(use u=1 when d=0), the input admittance is
+
+    (Y + d u) / (1 + Y u / b).
+
+To vary section properties, give `probe_ranges[j].lead_sections`
+as one range dictionary per section, using {} for fixed sections.
+Use the largest fractional change per property across the entire
+wire in the energy estimate. The largest possible variation may
+therefore be overestimated for a short uncertain section.
+
+从末段向珠逐段递推上式。分段区间按相同顺序逐段给字典，固定段填
+空字典。引线能量估计对各物性分别取全线最大相对偏差，不确定段
+很短时外界可能偏宽。
+
+Both orders of the synthetic example have 1 mW/K static conductance
+and 30 mJ/K total storage. Reversing the two sections raises the
+other bead's 20–20.2 s mean from 1.027436 to 1.046347 K and lowers
+its 120–480 s mean from 0.425738 to 0.418441 K.
+合成例两种顺序直流热导和总热容均相同。交换前后两段，另一珠早窗
+温升增加约 18.9 mK，晚窗减少约 7.3 mK。

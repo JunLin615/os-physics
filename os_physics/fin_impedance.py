@@ -4,6 +4,11 @@ import numpy as np
 from .fin_loaded import _array, _positive, _probe
 
 
+def _section(*, lead_W_K, lead_capacity_J_K=0., lead_side_W_K=0.):
+    return (_positive(lead_W_K),_positive(lead_capacity_J_K,zero=True),
+            _positive(lead_side_W_K,zero=True))
+
+
 def _geometry(length_m, axial_W_m_K, capacity_J_m_K, side_W_m_K, probes):
     length, k, c, h = map(_positive, (length_m, axial_W_m_K, capacity_J_m_K, side_W_m_K))
     if not isinstance(probes, list):
@@ -12,13 +17,21 @@ def _geometry(length_m, axial_W_m_K, capacity_J_m_K, side_W_m_K, probes):
     contacts, wires = [], []
     for p in probes:
         contact = dict(p)
+        tail = ()
+        if "lead_sections" in contact:
+            sections = contact.pop("lead_sections")
+            if not isinstance(sections,list) or not sections or any(
+                    key in contact for key in ("lead_W_K","lead_capacity_J_K","lead_side_W_K")):
+                raise ValueError("replace scalar lead properties with a nonempty section list")
+            (first,*tail) = [_section(**row) for row in sections]
+            contact.update(zip(("lead_W_K","lead_capacity_J_K","lead_side_W_K"),first))
         mass = _positive(contact.pop("lead_capacity_J_K", 0.), zero=True)
         side = _positive(contact.pop("lead_side_W_K", 0.), zero=True)
         b = _probe(length, ends, **contact)[-1]
         if b == 0 and (mass or side):
             raise ValueError("distributed lead needs positive axial conductance")
         contacts.append(contact)
-        wires.append((b, mass, side))
+        wires.append((b, mass, side, tail))
     edges = np.unique([0., length, *(x for p in probes for x in p["span_m"])])
     dx = np.diff(edges)
     capacities = np.array([p["capacity_J_K"] for p in probes])
@@ -27,8 +40,16 @@ def _geometry(length_m, axial_W_m_K, capacity_J_m_K, side_W_m_K, probes):
     return k, c, h, dx, capacities, wires, conductance.T
 
 
-def _wire(s, b, mass, side):
-    """Uniform distributed line, far end fixed at ambient."""
+def _wire(s, b, mass, side, tail=()):
+    """Condense sections from the fixed far end towards the bead."""
+    if tail:
+        load = _wire(s,*tail[-1])
+        for k,c,h in reversed([(b,mass,side),*tail[:-1]]):
+            shunt = h+s*c
+            z = np.sqrt(shunt/k)
+            ratio = 1. if not shunt else np.tanh(z)/z
+            load = (load+shunt*ratio)/(1+load*ratio/k)
+        return load
     if b == 0 or (mass*s + side) == 0:
         return b
     z = np.sqrt((side+mass*s)/b)
@@ -77,21 +98,46 @@ def _impedance(s, k, c, h, dx, capacities, wires, links, *, report=False, tilt=0
     return fields[ports], losses
 
 
+def _intervals(probe, bounds):
+    """Yield individual parameter bounds, including repeated wire keys."""
+    lead = {"lead_W_K", "lead_capacity_J_K", "lead_side_W_K"}
+    keys = {"contact_W_K", "capacity_J_K"}
+    if "lead_sections" in probe:
+        keys.add("lead_sections")
+    else:
+        keys.update(lead)
+    if not isinstance(bounds,dict) or set(bounds)-keys:
+        raise ValueError("unknown probe uncertainty")
+    for key,pair in bounds.items():
+        if key!="lead_sections":
+            yield key,probe.get(key,0.),pair
+            continue
+        if not isinstance(pair,list) or len(pair)!=len(probe[key]):
+            raise ValueError("supply one range dictionary per lead section")
+        for section,sub in zip(probe[key],pair):
+            if not isinstance(sub,dict) or set(sub)-lead:
+                raise ValueError("unknown lead section uncertainty")
+            for k,interval in sub.items():
+                yield k,section.get(k,0.),interval
+
+
+def _floor(probes, ranges):
+    return min([1.] + [lo/x for p,r in zip(probes,ranges)
+                       for key,x,(lo,_) in _intervals(p,r) if key.endswith("_W_K")])
+
+
 def _uncertainty(probes, ranges):
     if not isinstance(ranges, list) or len(ranges) != len(probes):
         raise ValueError("supply one range dictionary per probe")
     keys = {"contact_W_K", "capacity_J_K", "lead_W_K", "lead_capacity_J_K", "lead_side_W_K"}
     result = []
     for probe, bounds in zip(probes, ranges):
-        if not isinstance(bounds, dict) or set(bounds)-keys:
-            raise ValueError("unknown probe uncertainty")
         rates = dict.fromkeys(keys, 0.)
-        for key, interval in bounds.items():
+        for key,nominal,interval in _intervals(probe,bounds):
             lo, hi = _array(interval)
-            nominal = probe.get(key,0.)
             if not 0 < lo <= nominal <= hi:
                 raise ValueError("ranges must be positive and contain nominal parameters")
-            rates[key] = max(nominal-lo, hi-nominal)/nominal
+            rates[key] = max(rates[key],max(nominal-lo, hi-nominal)/nominal)
         result.append(rates)
     return result
 
@@ -106,9 +152,9 @@ def _radius(s, z, losses, geometry, rates, probes, ranges, *, tilt=None):
         energy += weight*loss
     eta = 0.
     for i, (wire,r) in enumerate(zip(wires, rates)):
-        for key, (lo, hi) in ranges[i].items():
+        for key,x,(lo,hi) in _intervals(probes[i],ranges[i]):
             if omega or key not in {"capacity_J_K","lead_capacity_J_K"}:
-                eta = max(eta, r[key]*probes[i][key]/lo)
+                eta = max(eta, r[key]*x/lo)
         y = _wire(s, *wire)
         axial = max(r["lead_W_K"],r["lead_side_W_K"])
         if tilt is None:
