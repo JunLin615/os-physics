@@ -91,6 +91,8 @@ def segment_snapshots(bank, pieces, settings, saves, steps, summary):
 
     states = [np.zeros(len(C))]
     out = residual = shoe = 0.
+    deposits = []
+    history = []
     for G, offsets, energies in zip(bank["contact"], times, sources, strict=True):
         K = bank["K"].copy()
         K[np.ix_(ids, ids)] += G
@@ -98,7 +100,21 @@ def segment_snapshots(bank, pieces, settings, saves, steps, summary):
         states.append(state)
         residual = max(residual, float(abs(error).max()))
         out += float((G @ integral[ids])[ids < n].sum())
-        shoe += sum(float(e[:n].sum()) for e in energies)
+        delivered = sum(float(e[:n].sum()) for e in energies)
+        shoe += delivered
+        deposits.append((delivered, sum(float(e[n:].sum()) for e in energies)))
+        if len(deposits) == stride:
+            a, b = np.sum(deposits, axis=0)
+            sample = dict(shoe_source_J=float(a), platen_source_J=float(b),
+                          storage_J=float(C.sum(axis=0) @ state))
+            for name, side in (("shoe", ids[ids < n]), ("platen", ids[ids >= n])):
+                edge = int(np.sqrt(len(side)))
+                corners = state[side[[0, edge-1, -edge, -1]]]
+                sample[name+"_mean_K"] = float(corners.mean())
+                sample[name+"_change_y_K"] = float(corners @ [-.5, .5, -.5, .5])
+            history.append(sample)
+            deposits.clear()
+    summary["pulse_history"] = history
     summary["shoe_balance_J"] = float(shoe-(C[:n] @ states[-1]).sum())
     return np.array(states[::stride]), C, out, residual, n, None, summary
 
@@ -177,7 +193,8 @@ def study(rows, *, depth=(8, 8), plane=2, plate_plane=2, consistent=True,
                                    segment_pulses=segment_pulses)
                 if weighted else snapshots(path, settings))
         T, metric, out, residual, n, _, case = data
-        keys = ("reallocation_J", "bin_defect_J", "pieces", "missing", "over_capacity")
+        keys = ("reallocation_J", "bin_defect_J", "pieces", "missing", "over_capacity",
+                "pulse_history")
         means = np.column_stack([T[:, :n] @ shoe.T, T[:, n:] @ plate.T])
         return T, means, dict(work_J=case["work_J"], out_J=out, residual_J=residual,
                               **{k: case[k] for k in keys if k in case},
