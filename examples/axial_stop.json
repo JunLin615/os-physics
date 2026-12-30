@@ -7,5 +7,5 @@
   "gap_m": 2e-6, "stiffness_N_m3": 5e12,
   "background_W_m2K": 4000, "slope_W_m2K_Pa": 0.01,
   "initial_K": 300, "bath_K": 320,
-  "times_s": [0, 2.5, 4, 5, 6], "cells": 64
+  "times_s": [0, 2.5, 4, 5, 6], "cells": 64, "reference_modes": 8
 }

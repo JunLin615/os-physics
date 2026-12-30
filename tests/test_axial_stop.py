@@ -56,3 +56,34 @@ class AxialStop(unittest.TestCase):
                 solve(dict(self.case, **opts))
         with self.assertRaisesRegex(ArithmeticError, "capacity"):
             solve(dict(self.case, gap_m=0., alpha_per_K=.01))
+
+    def test_series_brackets(self):
+        def interval(n):
+            return solve(dict(self.case, reference_modes=n, times_s=[0, 1]))["detached"]
+        left, right = interval(1)["interval_s"]
+        check = interval(3)
+        lo, hi = check["interval_s"]
+        self.assertLess(left, lo)
+        self.assertLess(hi, right)
+        self.assertLess(lo, study(12)["onset_s"][0])
+        self.assertGreater(hi, study(12)["onset_s"][1])
+        self.assertNotIn("computed_minus_reference_s", check)
+        result = solve(self.case)
+        self.assertGreater(result["detached"]["computed_minus_reference_s"][0], .001)
+
+    def test_early_slow_and_unreachable(self):
+        def check(**kwargs):
+            return solve(dict(self.case, **kwargs))["detached"]
+        self.assertEqual(check(gap_m=0.)["status"], "initial_touch")
+        self.assertEqual(check(gap_m=1e-4)["status"], "no_finite_touch")
+        self.assertEqual(check(background_W_m2K=0.)["status"], "no_finite_touch")
+        early = check(gap_m=8e-8, reference_modes=1)
+        self.assertAlmostEqual(early["interval_s"][0], .05)
+        # Weak convection approaches the uniform-capacity heating law.
+        import math
+        a, b = check(background_W_m2K=.001)["interval_s"]
+        uniform = -math.log(.75)*2e7
+        self.assertAlmostEqual(a/uniform, 1., places=5)
+        self.assertAlmostEqual(b/uniform, 1., places=5)
+        with self.assertRaises(ValueError):
+            check(reference_modes=False)
