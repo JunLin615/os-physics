@@ -1383,3 +1383,43 @@ stop_motion 启用 joint_knots，等分数须整除 panels。逐积分格取原�
 冲量 1/32 N s。二等分得中点范围 [−1/16,1/16] m。同为 32 积分格时冲量
 上估计由 0.062775 降至 0.054127 N s（向上取整），零仍可能。此例不代表
 实际设备尺度。
+
+### Position limits from both ends / 用两端数据约束位移
+
+In the preceding example add parabolic_bounds=True. At 32 panels,
+subdivisions=1 or 2, the upper estimate is 0.045655 N s (rounded up).
+The six nodes can move independently. The uniform pulse is still
+allowed, and the gap to its impulse is not a numerical error estimate.
+
+To bound one node from above, let x be the fraction of a step h and
+J = Ah². Launch from the left with upper position and velocity, second
+derivative +J in x. Launch backwards from the right with upper position
+and **lower** velocity, also with +J. Both parabolas bound position.
+Choose 0 ≤ r < s ≤ 1. From r to s connect the left and right heights
+by the chord plus J(x−r)(s−x)/2. The true position minus this arc is
+convex and nonpositive at both ends. Outside the arc use the respective
+launch bounds. Maximize the three pieces on each panel and intersect
+with the velocity-based enclosure. Apply the same rule to negated motion.
+
+For exact endpoint values p₀, p₁, u = hv₀ and v = hv₁, an acceleration
+history +J, −J, +J requires duration d = (1 − (v−u)/J)/2 for its
+middle portion and midpoint 1/2 + (p₁−p₀−(u+v)/2)/(2Jd). This follows
+by integrating velocity and displacement. When feasible and nondegenerate
+these switches make the upper path attainable. With uncertain endpoint
+extremes use clipped or fallback switches. The convexity argument still
+holds even when the pieces do not meet with continuous velocity.
+Only bound position this way. The derivative of a position bound need
+not bound velocity.
+
+在前例加入 parabolic_bounds=True，32 格、subdivisions=1 或 2 得冲量
+上估计 0.045655 N s（向上取整）。六节点可独立运动，仍允许均匀脉冲，
+与其冲量之差不能用作数值误差估计。
+
+设步长 h，归一化时间 x，J = Ah²。从左端位置与速度上界按二阶导数 +J
+出发，从右端位置上界与速度**下界**按 +J 倒推，均得位置上界。任选
+0 ≤ r < s ≤ 1，用两侧抛物线在 r 与 s 处的高度作弦，加 J(x−r)(s−x)/2。
+真实位置减此弧为凸函数，两端非正，故弧内也非正。弧外各用相应端的
+抛物线。逐积分格取三段最大值，与速度积分范围相交，负运动同理。
+对精确端值，积分 +J、−J、+J 得上式中的中段时长和中点，可行且非退化
+时上界可达。端值不确定时可截断切换时间或换用其他内段，纵使拼接
+速度不连续仍满足凸性证明。仅用于位置，不能直接求导当作速度界。

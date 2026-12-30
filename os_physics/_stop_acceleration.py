@@ -26,35 +26,70 @@ def _roof(left, right, jump, h):
     return total, panel
 
 
-def envelopes(h, p, v, dp, dv, acceleration, shapes, gap, windows=None, positions=None):
+def _ceiling(start, end, speed, arrival, h, acceleration):
+    """Bound position using two launch parabolas and a connecting upper arc."""
+    j = h*h*acceleration
+    u, v = h*speed, h*arrival
+    # Aim for continuous slopes at the two switches. For incompatible
+    # endpoint extrema, any clipped subinterval still gives an upper arc.
+    length = .5*(1.-np.divide(v-u, j, out=np.zeros_like(j), where=j > 0.))
+    length = np.where((length > 0.) & (length <= 1.), length, .5)
+    offset = end-start-.5*(u+v)
+    center = .5+np.divide(offset, 2*j*length, out=np.zeros_like(j), where=j*length > 0.)
+    left = np.clip(center-.5*length, 0., 1.-length)
+    right = left+length
+
+    def launch(t):
+        return start+t*(u+.5*j*t)
+
+    def return_path(t):
+        return end+(t-1.)*(v+.5*j*(t-1.))
+
+    # Use local coordinates on the arc. It has second derivative -j.
+    a, b = launch(left), return_path(right)
+    bow = .5*j*length**2
+    vertex = .5+np.divide(b-a, 2*bow, out=np.zeros_like(j), where=bow > 0.)
+
+    def maximum(first, last):
+        # Both exterior pieces are convex. The inner maximum is at its
+        # stationary point or one of its clipped endpoints.
+        lo, hi = np.clip((np.array([[first], [last]])-left)/length, 0., 1.)
+        x = np.clip(vertex, lo, hi)
+        middle = np.maximum.reduce([(1-r)*a+r*b+r*(1-r)*bow for r in (lo, hi, x)])
+        front = np.maximum(launch(first), launch(np.minimum(last, left)))
+        back = np.maximum(return_path(last), return_path(np.maximum(first, right)))
+        return np.maximum.reduce([np.where(first <= left, front, -np.inf),
+                                  np.where(last >= right, back, -np.inf),
+                                  np.where((last >= left) & (first <= right), middle, -np.inf)])
+    return maximum
+
+
+def envelopes(h, p, v, dp, dv, acceleration, shapes, gap, windows=None, positions=None, parabolic=False):
     """Return a panel evaluator after checking each node on this interval."""
-    if windows is not None and positions is not None:
-        return from_windows(h, acceleration, shapes, gap, windows, positions)
-    jump = acceleration*h
     if windows is None:
-        if np.any(abs(v[1]-v[0]) > jump+dv[0]+dv[1]):
+        if np.any(abs(v[1]-v[0]) > acceleration*h+dv[0]+dv[1]):
             raise ValueError("velocity bands incompatible with acceleration limit")
-        low, high = v-dv, v+dv
-    else:
-        low, high = windows[:, :, 0], windows[:, :, 1]
-    plus, upper = _roof(*high, jump, h)
-    minus, negative = _roof(*(-low), jump, h)
-    difference = p[1]-p[0]
-    if windows is None and np.any((difference > plus+dp.sum(axis=0)) | (-difference > minus+dp.sum(axis=0))):
-        raise ValueError("position bands incompatible with integrated velocity limits")
-
-    lower, upper_p = (p-dp, p+dp) if positions is None else (positions[..., 0], positions[..., 1])
-    return _panel_bounds(shapes, gap, lower, upper_p, plus, upper, minus, negative)
+        plus = _roof(*(v+dv), acceleration*h, h)[0]
+        minus = _roof(*(-v+dv), acceleration*h, h)[0]
+        difference = p[1]-p[0]
+        if np.any((difference > plus+dp.sum(axis=0)) | (-difference > minus+dp.sum(axis=0))):
+            raise ValueError("position bands incompatible with integrated velocity limits")
+        windows = np.stack((v-dv, v+dv), axis=-1)
+    if positions is None:
+        positions = np.stack((p-dp, p+dp), axis=-1)
+    return from_windows(h, acceleration, shapes, gap, windows, positions, parabolic)
 
 
-def from_windows(h, acceleration, shapes, gap, windows, positions):
+def from_windows(h, acceleration, shapes, gap, windows, positions, parabolic=False):
     """Velocity and position bands already projected with the joint reach solver."""
-    plus, upper = _roof(*windows[..., 1], acceleration*h, h)
-    minus, negative = _roof(*(-windows[..., 0]), acceleration*h, h)
-    return _panel_bounds(shapes, gap, positions[..., 0], positions[..., 1], plus, upper, minus, negative)
+    low, high_v = windows[..., 0], windows[..., 1]
+    lower, upper_p = positions[..., 0], positions[..., 1]
+    plus, upper = _roof(*high_v, acceleration*h, h)
+    minus, negative = _roof(*(-low), acceleration*h, h)
+    if parabolic:
+        above = _ceiling(*upper_p, high_v[0], low[1], h, acceleration)
+        below = _ceiling(*(-lower), -low[0], -high_v[1], h, acceleration)
 
-
-def _panel_bounds(shapes, gap, lower, upper_p, plus, upper, minus, negative):
     def spatial(lo, hi, error):
         if np.any(lo > hi):
             raise ArithmeticError("inconsistent nodal bounds, check precision and input bands")
@@ -68,6 +103,9 @@ def _panel_bounds(shapes, gap, lower, upper_p, plus, upper, minus, negative):
         # Integrate both from the first knot and backward from the second.
         lo = np.maximum(lower[0]-max_neg, lower[1]-plus+min_up)
         hi = np.minimum(upper_p[0]+max_up, upper_p[1]+minus-min_neg)
+        if parabolic:
+            lo = np.maximum(lo, -below(a, b))
+            hi = np.minimum(hi, above(a, b))
         # Every P2 vertex shape integrates to zero, every edge shape
         # averages to 1/3. This avoids independent spatial worst cases.
         return spatial(lo, hi, gap), spatial(-neg, high, 0.), max(0., lo[3:].mean()-gap)
