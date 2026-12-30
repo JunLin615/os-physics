@@ -8607,3 +8607,41 @@ Neither trial changes the historical holdout failures.
 26×2×2 时有利位置 [9.8192,9.8770] nm，同一拟合覆盖全区间
 [10.0683,10.1315] nm。先前 (+1,+0.2) mm 试探仅得上界
 10.0802 nm，可行性未决。两次历史留出失败保持不变。
+
+### Delay curvature from modal motion / 用模态运动界收紧时偏弦差
+
+```sh
+for flag in '' '--delay-motion-bounds'; do
+  python -m benchmarks.base_probe_sweep --delay-cells 1 --count 6 $flag |
+    os-physics --analysis base_history - --fields relative_probes/side/candidates/0/sweep/envelope
+done
+```
+
+Set delay_motion_bounds to true on a swept probe with delay_knots_s.
+Use displacement, speed and acceleration bounds D,V,A for each mode,
+from the force impulse, total variation and slope jumps. For zero
+memory and a lag τ, replace V by U=min(V,2D/τ) and A by
+min(A,(V+U)/τ). This follows from τy′=q−y and contraction of the
+first two derivatives for a mode starting at rest. Without a filter
+use U=V and the original A. For gate width h take the lesser of
+acceleration and 2U/h before summing with absolute modal weights.
+Include initial memory once via |y₀|(1−exp(−h/τ))/(τh) for absolute
+means. Apply the calculation separately to retained and omitted modes,
+keeping the smaller of the previous and new curvature bounds. The
+default calculation is unchanged.
+
+On the six-mode synthetic sweep the first endpoint change has retained
+interval width 7.966 nm before and 5.308 nm after. With all-mode
+correction its width changes from 18.408 to 15.744 nm. Interpolation
+uncertainty decreases but the truncated prediction still differs from
+the full response.
+
+有 delay_knots_s 的扫掠探头可启用 delay_motion_bounds。由载荷冲量、
+总变差和斜率跳跃得各模态的位移、速度、加速度界 D、V、A。零记忆、
+滞后 τ 时用 U=min(V,2D/τ) 及 min(A,(V+U)/τ)，依据 τy′=q−y
+及静止起步时前两阶导数经滤波不放大。无滤波则 U=V，沿用 A。
+窗宽 h 时逐模态取加速度界与 2U/h 的较小者，再按投影绝对值求和。
+绝对均值另计初始记忆 |y₀|(1−exp(−h/τ))/(τh)。保留和遗漏模态分开
+计算，各自与原曲率界取小，默认行为不变。六模态合成例的首窗两端
+示值差区间宽度从 7.966 降到 5.308 nm，含全模态修正时从 18.408
+降至 15.744 nm。插值不确定性减小，截断预测与完整响应仍有区别。

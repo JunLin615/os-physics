@@ -73,8 +73,8 @@ def _forcing(times, force, b):
     return impulse, values.max(axis=0)
 
 
-def _tail_motion(windows, times, force, square, decay, projection):
-    """Control motion lost to discarded modes, before or after a common lag."""
+def _mode_motion(times, force, square, decay):
+    """Uniform bounds for initially resting modes with piecewise linear forcing."""
     # Differentiating the modal ODE gives the same oscillator driven by
     # F', with initial velocity F(0). Bound the energy of that oscillator.
     omega = np.sqrt(square)
@@ -93,6 +93,12 @@ def _tail_motion(windows, times, force, square, decay, projection):
     pair = np.minimum(jerk+decay*acceleration, jerk*np.hypot(1., decay/omega))
     speed = np.minimum(speed, (abs(slopes).max(axis=0)+pair)/square)
     displacement = np.minimum(impulse/omega, (peak+acceleration+decay*speed)/square)
+    return displacement, speed, acceleration
+
+
+def _tail_motion(windows, times, force, square, decay, projection):
+    """Control motion lost to discarded modes, before or after a common lag."""
+    displacement, speed, acceleration = _mode_motion(times, force, square, decay)
     # Either integrate the velocity against a linear gate weight or
     # divide the difference of a gate mean and endpoint by the width.
     edge = np.minimum(speed/2, 2*displacement/np.diff(windows)) @ projection
@@ -378,8 +384,26 @@ def _window_bounds(windows, times, force, square, decay, projection, gradients, 
                 acceleration_m_s2=float(acceleration), raw_acceleration_m_s2=float(raw_acceleration))
 
 
+def _gate_motion(motion, projection, windows, tau, initial):
+    """Uniform second derivative of a gate mean under a common time translation."""
+    displacement, speed, acceleration = motion
+    if tau is not None:
+        # tau*y' = q-y, tau*y'' = q'-y'. The zero-memory lag also
+        # contracts the derivative suprema since q(0)=q'(0)=0.
+        filtered = np.minimum(speed, 2*displacement/tau)
+        acceleration = np.minimum(acceleration, (speed+filtered)/tau)
+        speed = filtered
+    widths = np.diff(windows)
+    bound = np.minimum(acceleration, 2*speed/widths) @ abs(projection)
+    if tau is not None and initial:
+        bound += abs(initial)*(-np.expm1(-widths[:, 0]/tau))/(tau*widths[:, 0])
+    if not np.isfinite(bound).all():
+        raise ArithmeticError("nonfinite delay motion bound")
+    return bound
+
+
 def _delay_samples(delays, points, windows, times, force, q, velocity, square, decay,
-                   phi, axis, tau, initial, tail, correction):
+                   phi, axis, tau, initial, tail, correction, *, motion_bounds=False):
     shifted = (windows[None, :, :]+delays[:, None, None]).reshape(-1, 2)
     if not np.all(np.diff(shifted) > 0):
         raise ValueError("shifted exposure collapsed")
@@ -389,6 +413,11 @@ def _delay_samples(delays, points, windows, times, force, q, velocity, square, d
         width = np.diff(shifted)[:, 0]/tau
         memory = initial*np.exp(-shifted[:, 0]/tau)*(-np.expm1(-width)/width)
     impulse, peak = _forcing(times, force, times[-1])
+    if motion_bounds:
+        retained = _mode_motion(times, force, square, decay)
+        if tail is not None:
+            w2, damping, forcing, free, vectors = tail()
+            omitted = _mode_motion(times, forcing, w2, damping)
     samples, curvature, extra = [], [], []
     for point in points:
         # The common initial indication cancels in a translated difference.
@@ -402,12 +431,20 @@ def _delay_samples(delays, points, windows, times, force, q, velocity, square, d
         speed, acceleration, _ = _rates(impulse, peak, square, decay, projection, tau,
                                          0. if change else initial)
         curvature.append(np.minimum(acceleration, 2*speed/np.diff(windows).ravel()))
+        if motion_bounds:
+            curve = _gate_motion(retained, projection, windows, tau, 0. if change else initial)
+            curvature[-1] = np.minimum(curvature[-1], curve)
         if tail is not None:
             truncation = _truncation(shifted, times, point, axis, len(phi)//3, tail,
                                      True, False, correction, tau)
             motion = truncation.pop("window_bounds")
             extra.append(np.minimum(motion["acceleration_m_s2"],
                                     2*motion["speed_m_s"]/np.diff(windows).ravel()))
+            if motion_bounds:
+                weights = np.zeros((len(phi)//3, 3))
+                weights[point["vertices"]] = np.outer(point["weights"], axis)
+                curve = _gate_motion(omitted, weights.ravel()[free] @ vectors, windows, tau, 0.)
+                extra[-1] = np.minimum(extra[-1], curve)
             samples[-1]["truncation"] = {k: np.reshape(v, values.shape)
                                          for k, v in truncation.items() if k.endswith("_m")}
     return samples, curvature, extra
@@ -479,7 +516,7 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
         if set(spec)-{"point_m", "line_m", "normal", "patch_m", "response_uv", "fit_response",
                       "axis", "windows_s", "tolerance_m", "frame", "log", "readout",
                       "truncation_bound", "window_bounds", "tail_correction", "delay_knots_s", "slide_uv",
-                      "forecast", "sweep_uv", "free_density", "observed_change_m",
+                      "forecast", "sweep_uv", "delay_motion_bounds", "free_density", "observed_change_m",
                       "observed_ends_m", "end_logs", "density_cap", "density_subdivisions"}:
             raise ValueError(f"unknown probe fields for {name}")
         fit = spec.get("fit_response", False)
@@ -509,6 +546,9 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
                     or not np.all(np.diff(delays) > 0)
                     or windows.min()+delays[0] < times[0] or windows.max()+delays[-1] > times[-1]):
                 raise ValueError("need fit_response or sweep_uv and increasing shifts within history")
+        motion_bounds = spec.get("delay_motion_bounds", False)
+        if type(motion_bounds) is not bool or (motion_bounds and not {"sweep_uv", "delay_knots_s"} <= spec.keys()):
+            raise ValueError("delay_motion_bounds requires a boolean, sweep and delay knots")
         prediction = None
         if "forecast" in spec:
             opts = spec["forecast"]
@@ -640,7 +680,8 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
                         samples = _delay_samples(
                             shifts, points, windows, times, force, q, velocity,
                             square, decay, phi, axis, tau, y0,
-                            tail if truncation or correction else None, correction)
+                            tail if truncation or correction else None, correction,
+                            motion_bounds=motion_bounds)
                         path["envelope"] = envelope(shifts, *(x[:nominal] for x in samples))
                         if profiled > nominal:
                             path["response_envelope"] = envelope(
@@ -672,7 +713,7 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
                                             _delay_samples, shifts, rows, windows, times, force, q, velocity,
                                             square, decay, phi, tau=tau, initial=y0,
                                             tail=tail if truncation or correction else None,
-                                            correction=correction)
+                                            correction=correction, motion_bounds=motion_bounds)
                                         selected = basis(axis) if endpoints else tuple(x[-count:] for x in samples)
                                         group_data[name] = (path, *selected, basis, ends)
                 if "response_basis" in candidate:
