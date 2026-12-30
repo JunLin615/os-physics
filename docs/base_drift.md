@@ -4650,3 +4650,68 @@ independent experiment.
 两档均支持固定矩阵标称超限。A 档后续根的方程残差每轴分别至多
 .00580、.02604 pm，截断泄漏不足 .00019 pm。提前后仍未决。未覆盖
 矩阵相对理想积分的组装舍入、连续体误差或独立实验。
+
+### Rational assembly and both gates / 有理组装与两种窗位
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+"$A" -Werror -m benchmarks.base_probe_assembly_box ../basis-a.npz
+"$A" -Werror -m benchmarks.base_probe_rest ../basis-a.npz --assembly
+"$A" -Werror -m benchmarks.base_probe_rest ../basis-c.npz --assembly
+"$A" -Werror -m unittest test_base_probe_assembly_box test_base_probe_rest test_base_probe_pair_time test_base_probe_gap
+```
+
+Rebuild the same finite spaces using shifted Legendre polynomials in
+monomial coordinates on [0,1]. For degree n the coefficient of uʲ is
+(−1)ⁿ⁻ʲ C(n,j) C(n+j,j). Sum adjacent degrees along x for the clamp.
+Integrate products exactly with ∫uᵏ = 1/(k+1) and include a length
+factor for volume and inverse lengths for derivatives. Clear denominators
+on each axis before tensor assembly. Use lengths 1/5, 1/10, 1/10 m,
+density 1200 kg/m³, Lamé parameters 480000 Pa, added zz stiffness
+480 Pa along exact +z, and patch means on normalized transverse intervals
+[7/10,9/10] and [1/2,7/10]. The load coefficient per driven axis is
+12/5 kg. The first command holds trial vectors fixed and evaluates
+both Rayleigh quotients as rational numbers before differencing.
+
+With `--assembly`, include absolute entrywise differences between these
+integrals and the assembled binary64 arrays, even at ideal zeros. Add
+|ΔK||V|+|ΔM||V|Λ to the residual allowance, propagate the mass and
+body-load changes through the load defect, and include the read changes
+both in compliance and in the trial projection. The mass perturbation
+row sum is below 5×10⁻¹⁵ kg, covered by the shifted pivot and LLᵀ
+margins above. Its Gram contribution is below 1.6×10⁻⁸ by the same
+Frobenius estimate. The resulting intervals cover both assemblies under
+the previous arithmetic assumptions. Timing, drive and lag stay fixed.
+
+在 [0,1] 上按上列单项式系数重建平移勒让德基，轴向相邻阶相加满足
+夹持。单项式乘积以有理数积分，按长度与导数缩放。逐轴清分母再作张量
+组装。尺寸、密度、拉梅参数和测区如上，附加 480 Pa 沿精确 +z，
+各驱动轴的载荷系数为 12/5 kg。首条命令固定试探向量，精确计算两种
+组装的有理瑞利商再求差。
+
+加 `--assembly` 后逐项计入有理积分与双精度输入的绝对差，含理想零项。
+模态残差加入上述矩阵扰动项。载荷缺失计入质量及体力变化，柔度和试探
+投影均计入读出变化。质量扰动行和小于 5×10⁻¹⁵ kg，落在移位主元和
+因子误差余量内。对 Gram 的影响小于 1.6×10⁻⁸。仍用上节运算假设，
+固定时钟、驱动和滞后，区间覆盖两套组装。
+
+For A's first p7 column, rational minus stored-matrix Rayleigh quotient
+is +2.557×10⁻¹³ s⁻². The stored-matrix quotient minus the originally
+reported value is +3.004×10⁻⁹ s⁻². The first difference holds the
+vector fixed, so it cannot stand in for a full response change.
+
+A 的 p7 首列固定时，有理积分减原组装的瑞利商为 +2.557×10⁻¹³ s⁻²，
+原组装瑞利商减求解器原报值为 +3.004×10⁻⁹ s⁻²。首项固定向量的差不能
+替代完整响应变化。
+
+| Trial 试探 | Per axis p5 / p7 每轴上界 pm | Nominal norm 标称范数 nm | 398.3 ns early 提前 nm |
+|---|---:|---:|---:|
+| A | .02621 / .10302 | [10.0011180, 10.0014777] | [9.9998201, 10.0001797] |
+| C | .05209 / .21131 | [10.0009316, 10.0016646] | [9.9996337, 10.0003667] |
+
+Thus both finite assemblies still fail at nominal timing. The shifted
+decision and continuum error remain open. The small change in interval
+width measures the allowance, not the true displacement change.
+
+两种有限维组装在标称时钟下仍超限。提前后的判定及连续体误差仍未决。
+区间宽度的小幅变化反映误差余量，无法据此推断真实位移变化。
