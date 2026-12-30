@@ -4,6 +4,7 @@ from scipy.sparse import diags
 
 from ._sparse import factor
 from ._stops import _samples
+from .stop_bounds import solve as face_bounds
 
 
 def _row(terms, size):
@@ -19,7 +20,7 @@ def _row(terms, size):
     return row
 
 
-def estimate(x, cells, edges, stiffness, load, u, tangent, stops, faces, observations):
+def estimate(x, cells, edges, stiffness, load, u, tangent, stops, faces, observations, depth):
     """Use the coercive elastic part and monotonicity of the exact contact force."""
     h = tangent.T @ stiffness @ tangent
     residual = tangent.T @ (stiffness @ u-load)
@@ -43,20 +44,27 @@ def estimate(x, cells, edges, stiffness, load, u, tangent, stops, faces, observa
         return np.sqrt(value)
 
     mids = {tuple(pair): i for i, pair in enumerate(edges or (), len(x))}
-    allowance = 0.
-    for face, normal, values, missed in faces:
+    def trace(face, normal):
         ids = list(face)
         if mids:
             ids.extend(mids[tuple(sorted((a, b)))] for a, b in zip(face, face[1:]+face[:1]))
         rows = np.array([normal @ tangent[3*i:3*i+3] for i in ids])
         if not mids:
             rows = np.vstack((rows, .5*(rows+np.roll(rows, -1, axis=0))))
+        return rows
+
+    def bernstein(rows):
+        vertices = rows[:3]
+        controls = 2*rows[3:]-.5*(vertices+np.roll(vertices, -1, axis=0))
+        return np.vstack((vertices, controls))
+
+    allowance = 0.
+    for face, normal, values, missed, _, _ in faces:
+        rows = trace(face, normal)
         residual += values @ rows
         if missed:
             # Quadratic Bernstein rows bound the dual norm at every point.
-            vertices = rows[:3]
-            controls = 2*rows[3:]-.5*(vertices+np.roll(vertices, -1, axis=0))
-            allowance += missed*max(map(dual, np.vstack((vertices, controls))))
+            allowance += missed*max(map(dual, bernstein(rows)))
     size = dual(residual)
     # A full face needs only degree-four quadrature, even for a moving P2 cut.
     groups = [{key: stop[key] for key in ("faces", "normal", "gap_m", "stiffness_N_m3")}
@@ -96,5 +104,26 @@ def estimate(x, cells, edges, stiffness, load, u, tangent, stops, faces, observa
         readings[name] = dict(computed_m=float(value), radius_m=float(radius),
                               interval_m=[float(value-radius), float(value+radius)],
                               secant_m=[float(center-half), float(center+half)])
-    return dict(residual_sqrtJ=float(size), strip_allowance_sqrtJ=float(allowance),
+    # Propagate simultaneous Bernstein coefficient ranges, whose basis
+    # functions are nonnegative, then recover the midpoint samples.
+    source = iter(faces)
+    equilibrium = []
+    for index, stop in enumerate(stops):
+        if "gap_m" not in stop:
+            continue
+        sums = np.zeros((3, 2))
+        for _ in stop["faces"]:
+            face, normal, _, _, p, area_m2 = next(source)
+            rows = trace(face, normal)
+            center = p-rows @ correction
+            limits = np.array([.5*spread*compliance(g)[1]+dual(g)*allowance
+                               for g in bernstein(rows)])
+            limits[3:] = .5*limits[3:]+.25*(limits[:3]+np.roll(limits[:3], -1))
+            for j, field in enumerate((center-limits, center+limits)):
+                estimate_face = face_bounds(area_m2, field, stop["stiffness_N_m3"], depth)
+                sums[:, j] += [estimate_face[key][j] for key in
+                               ("active_area_m2", "compression_N", "energy_J")]
+        equilibrium.append(dict(stop=index, active_area_m2=sums[0].tolist(),
+                                normal_force_N=(-sums[1, ::-1]).tolist(), energy_J=sums[2].tolist()))
+    return dict(equilibrium=equilibrium, residual_sqrtJ=float(size), strip_allowance_sqrtJ=float(allowance),
                 bound_sqrtJ=float(size+allowance), readings=readings)

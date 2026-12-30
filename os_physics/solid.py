@@ -424,7 +424,7 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
                 from ._stop_shift import estimate
 
                 fields["stop_shift"] = estimate(x, tetrahedra, edges, K, f, u, tangent,
-                                                stops, faces, stop_observations)
+                                                stops, faces, stop_observations, stop_bounds_depth)
     if rollers:
         coords = x if edges is None else np.vstack((x,x[np.asarray(edges)].mean(axis=1)))
         fields["roller_resultants"],cartesian = guide_forces(rollers,recovery,coords,reaction)
