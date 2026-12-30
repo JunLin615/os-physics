@@ -1152,3 +1152,37 @@ only the lag mismatch term. The old part still uses actual speed.
 成立。近期段分部积分的内部项至多 AD。切点核值 v 要求更老部分至少
 具有 v²/(2D) 的面积，据此另加切点项，并与旧上界取小。只改变滞后差
 项，旧段仍按真实限速控制。属于原记录的事后分析。
+
+## Unequal sampling intervals / 不等采样间隔
+
+```sh
+python -Werror -m benchmarks.fin_memory ../50ss1.csv ../50ss2.csv --k-range 12 18 --cells 96 --lag-s 2 --mismatch-s .1 --skew-s .01 --loss .9 1 --far-outliers 2 --missing-near --far-drift-K-s 1e-6 --averaged-slew --slew 1 --kernel-skew --recent --spike-area --centred
+```
+
+Repeat with `--loss 1 1.1`. Each signed tent of width w has height
+b ≤ Sw/2 and mean b/2. Subtract its mean. The positive and negative
+parts now each have area wb/8, regardless of the apex location.
+Against any one nonnegative image, the centred integral therefore costs
+at most Sw²/16 times the oscillation of that density on the interval.
+Sum oscillations using total variation 2P, with P the sum of image peaks.
+For the mean term cap widths at h and charge excess at peak density.
+The combined bound with maximum width W and absolute gain G is
+
+    S/4 [ h G + P Σ w max(w−h,0) ] + S W² P/8.
+
+Minimize over h=0 and the observed widths, keeping the preceding cap.
+This only changes the direct propagation of departure from the chord.
+For each run just three intervals span 0.21 s, all others 0.20 s.
+For independent drift the two 96-cell floors with the isolated area
+correction alone are .099417 and .099620 K. Including centred tents
+gives .101002 and .101269 K (rounded). Under the assumed speed this
+excludes .1 K even with the specified bad samples. The true speed,
+environment and calibration remain unknown. No new holdout was used.
+
+再算另一散热档。每段三角上界减均值后正负面积均为底乘高的八分之一，
+所以与核配对只需该段核的极差，再按各镜像总变差求和。均值项按 h
+截取宽度，超出部分用峰值计费，遍历零与实际段宽取小。两份记录各仅
+三段为 0.21 秒，其余均为 0.20 秒。在两次独立零漂、合计两个远路坏点、
+每次一个近路坏点下，仅改坏点项时两档仍未决。再计入分段面积后，
+96 格下限分别为 .101002 和 .101269 K。排除 .1 K 依赖假定的近端限速
+及上述模型，并沿用浮点组装的限制。没有新留出验证。

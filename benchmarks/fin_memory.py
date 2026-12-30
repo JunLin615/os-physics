@@ -110,6 +110,22 @@ def integrated_slew(width, slew, gain, peaks):
     return min(gain*slew*width/2, slew*width/4*(gain+2*width*peaks))
 
 
+def centred_slew(widths, slew, gain, peaks):
+    """Price centred signed tents and keep the excess area of wider intervals."""
+    w = np.asarray(widths, dtype=float)
+    if w.ndim != 1 or not len(w) or not np.all((w > 0) & np.isfinite(w)):
+        raise ValueError("positive finite interval widths required")
+    cap = integrated_slew(max(w), slew, gain, peaks)
+    # For threshold h the mean term costs h*gain + peaks*sum(w*(w-h)+).
+    # Its piecewise-linear minimum lies at a knot (or zero).
+    ordered = np.sort(w)[::-1]
+    h = np.r_[ordered, 0.]
+    # Accumulate nonnegative differences to avoid cancellation near uniform grids.
+    extra = np.r_[0., np.cumsum(np.cumsum(ordered)*(-np.diff(h)))]
+    mean = min(h*gain+peaks*extra)
+    return min(cap, slew*(mean/4+max(w)**2*peaks/8))
+
+
 def missing_knot(t, a, slew):
     """Excess height and area over the ordinary error band for one bad near sample."""
     dt = np.diff(t)
@@ -259,7 +275,7 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
           lag_s=0., mismatch_s=0., slew=1., skew_s=0., curvature=0., slew_only=False,
           loss=(1., 1.), k_range=None, dual=False, far_outliers=0, missing_near=False,
           continuous_near=False, kernel_skew=False, spatial_modes=None, averaged_slew=False,
-          recent=False, spike_area=False):
+          recent=False, spike_area=False, centred=False):
     """Slew in K/s (TC3 only under continuous_near), curvature in K/s² for TC2."""
     if (len(runs) != 2 or type(cells) is not int or cells < 1 or not 0 < k < np.inf
             or not all(0 <= x < np.inf for x in
@@ -270,6 +286,8 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
         raise ValueError("nonnegative integer far outlier count required")
     if continuous_near and (missing_near or curvature or slew_only):
         raise ValueError("continuous near band replaces knot, curvature and near slew assumptions")
+    if centred and not averaged_slew:
+        raise ValueError("centred tents require averaged slew")
     if spike_area and not (recent and missing_near):
         raise ValueError("spike area requires recent history and a missing near sample")
     if recent and not (averaged_slew and kernel_skew and not slew_only):
@@ -401,7 +419,9 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
             transmitted = propagated*boundary
             if averaged_slew:
                 peaks = peak_sum(alpha, lo, hi, (L-.008)*scale)
-                transmitted = (gain*near_K + integrated_slew(interval, slew, gain, peaks)
+                chord = (centred_slew(np.diff(t), slew, gain, peaks) if centred else
+                         integrated_slew(interval, slew, gain, peaks))
+                transmitted = (gain*near_K + chord
                                + mismatch_s*coeff*boundary)
             # A finite spectral corner also differs from its half-line counterpart.
             geometry = (2*tail if space else tail)+remainder
@@ -424,6 +444,8 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
                 min_floor_K=min(r["floor_K"] for r in rows), rows=rows)
     if space:
         result.update(spatial_modes=spatial_modes, series_tail_K=omitted.tolist())
+    if centred:
+        result["centred"] = True
     if spike_area:
         result["spike_area"] = True
     if recent:
@@ -472,6 +494,7 @@ if __name__ == "__main__":
     p.add_argument("--missing-near", action="store_true")
     p.add_argument("--far-drift-K-s", type=float)
     p.add_argument("--continuous-near", action="store_true")
+    p.add_argument("--centred", action="store_true")
     p.add_argument("--spike-area", action="store_true")
     p.add_argument("--recent", action="store_true")
     p.add_argument("--averaged-slew", action="store_true")
