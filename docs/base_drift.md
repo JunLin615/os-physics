@@ -2981,3 +2981,26 @@ The directional limits disagree, leaving the isotropic cut unresolved.
 E 从正侧趋零时保留较低分支。第二窗截断误差极限依次为 +280.823、
 +135.109、−3.568 nm。以正 E 独立解析装配对照。近零时微小频差
 的舍入误差可能主导方向。单侧极限随方向变化，各向同性截断仍未决。
+
+### Coupled stress potentials / 耦合应力势
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.base_probe_exact_residual --p 2 --steps 1 --average --airy 2
+python -Werror -m benchmarks.base_probe_exact_residual --p 2 --steps 1 --average --airy 2 --coupled
+```
+
+Add the double curl of each symmetric off-diagonal polynomial potential
+to the Airy space. Curling both indices makes the stress divergence free.
+On faces normal to either potential index, only tangential derivatives
+enter the traction. Use a single vanishing factor there and a double
+factor on the remaining free faces to kill normal derivatives too.
+Exact zero pivots identify redundant stresses. With the same degree-two
+motion, averaged allowances decrease from 22.595 and 401.343 µm to
+22.574 and 397.674 µm. Both signs and 10 nm remain unresolved.
+
+在 Airy 空间中加入对称非对角多项式势的双旋度。两指标各取一次旋度，
+应力散度为零。法向对应任一势指标的自由面上，牵引只含切向导数，
+势取单零因子即可。其余自由面取双零因子，同时消去法向导数。
+用精确零主元识别冗余应力。保持二阶运动不变，平均允许量从 22.595、
+401.343 µm 降为 22.574、397.674 µm。两窗符号与 10 nm 仍未决。

@@ -51,21 +51,50 @@ def dual(field):
     return {k: v for k, v in result.items() if v}
 
 
-def reduction(order, time_modes=3):
+def mixed(i, j, index):
+    """Double curl of an off-diagonal symmetric stress potential."""
+    phi = {index: Q(1)}
+    for axis in range(3):
+        for side in ((1,) if axis == 0 else (-1, 1)):
+            phi = factor(phi, axis, side)
+            if axis not in (i, j):
+                phi = factor(phi, axis, side)
+    field = defaultdict(int)
+    for a, b in product(range(3), repeat=2):
+        if a == i or b == j:
+            continue
+        sign = (1 if (a-i)%3 == 1 else -1)*(1 if (b-j)%3 == 1 else -1)
+        for key, value in gradient(phi, 3-i-a):
+            for k, v in gradient({key: value}, 3-j-b):
+                field[a, b, k] += sign*v
+                field[b, a, k] += sign*v
+    return {k: v for k, v in field.items() if v}
+
+
+def reduction(order, time_modes=3, *, coupled=False):
     if type(order) is not int or order < 1:
         raise ValueError("positive trial order required")
     vectors = [airy(i, j, index) for i, j in ((0, 1), (0, 2), (1, 2))
                for index in product(range(order), repeat=3)]
-    functionals = list(map(dual, vectors))
+    if coupled:
+        vectors.extend(mixed(i, j, index) for i, j in ((0, 1), (0, 2), (1, 2))
+                       for index in product(range(order), repeat=3))
+    functionals, independent = [], []
     # Rational LDL^T. Reuse the same spatial factor for each local time mode.
     gram = []
-    for i, form in enumerate(functionals):
+    for vector in vectors:
+        form = dual(vector)
+        i = len(gram)
         row = []
         for j in range(i+1):
-            value = sum((v*vectors[j].get(k, 0) for k, v in form.items()), Q(0))
+            value = sum((v*(vector if i == j else independent[j]).get(k, 0) for k, v in form.items()), Q(0))
             other = row if i == j else gram[j]
             value -= sum(row[k]*gram[k][k]*other[k] for k in range(j))
             row.append(value if i == j else value/gram[j][j])
+        if coupled and row[-1] == 0:
+            continue  # Exact zero Schur complement of a redundant stress.
+        independent.append(vector)
+        functionals.append(form)
         if row[-1] <= 0:
             raise ArithmeticError("dependent Airy stresses")
         gram.append(row)
