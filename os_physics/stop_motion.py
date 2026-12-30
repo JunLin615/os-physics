@@ -1,0 +1,96 @@
+"""Bound contact over a cubic Hermite history of a quadratic stop face."""
+from math import fsum
+
+import numpy as np
+
+from ._stop_integrals import areas, integrate
+from .stop_bounds import _basis, _children, _validate
+
+
+def _hermite(t, h):
+    """Map two endpoint positions and velocities to value and physical rate."""
+    s = 1.-t
+    return (np.array([s*s*(1.+2*t), h*t*s*s, t*t*(1.+2*s), -h*t*t*s]),
+            np.array([-6*t*s/h, s*(1.-3*t), 6*t*s/h, t*(3*t-2.)]))
+
+
+def _panel(a, b, h):
+    """Bernstein maps on [a,b] as fractions of a single input interval."""
+    p, u = _hermite(a, h)
+    q, v = _hermite(b, h)
+    w = _hermite(.5*(a+b), h)[1]
+    third = (b-a)*h/3.
+    return np.stack((p, p+third*u, q-third*v, q)), np.stack((u, 2*w-.5*(u+v), v))
+
+
+def _band(matrix, data, errors, shapes, gap, offset):
+    values = (matrix @ data) @ shapes.T+offset
+    spread = (abs(matrix) @ errors) @ abs(shapes.T)+gap
+    return np.stack(((values-spread).min(axis=0), (values+spread).max(axis=0))).reshape(2, -1, 3, 3)
+
+
+def _table(data, shape, name, nonnegative=False):
+    table = np.asarray(data)
+    if (table.shape != shape or table.dtype.kind not in "fiu" or not np.isfinite(table).all()
+            or (nonnegative and (table < 0.).any())):
+        raise ValueError(f"invalid {name}, expected finite {shape} values"
+                         + (" with no negative entries" if nonnegative else ""))
+    return table.astype(float)
+
+
+def solve(area_m2, stiffness_N_m3, times_s, penetration_m, velocity_m_s,
+          *, depth=3, panels=16, node_error_m=None, velocity_error_m_s=None, gap_error_m=0.):
+    """Use six P2 nodes per time in order 0,1,2,01,12,20. Positive rates close the gap."""
+    if type(panels) is not int or panels < 1:
+        raise ValueError("positive integer panels required")
+    if type(gap_error_m) not in (int, float) or not 0 <= gap_error_m < np.inf:
+        raise ValueError("nonnegative finite gap_error_m required")
+    t = np.asarray(times_s)
+    if t.ndim != 1 or len(t) < 2:
+        raise ValueError("two or more times required")
+    t = _table(t, t.shape, "times_s")
+    if np.any(np.diff(t) <= 0.) or not np.isfinite(t[-1]-t[0]):
+        raise ValueError("strictly increasing times with finite duration required")
+    shape = (len(t), 6)
+    p = _table(penetration_m, shape, "penetration_m")
+    v = _table(velocity_m_s, shape, "velocity_m_s")
+    dp = np.zeros(shape) if node_error_m is None else _table(node_error_m, shape, "node_error_m", True)
+    dv = np.zeros(shape) if velocity_error_m_s is None else _table(velocity_error_m_s, shape, "velocity_error_m_s", True)
+    scale = _validate(area_m2, p[0], stiffness_N_m3, depth)
+    children = _children()
+    mapped = children[:, None] @ _basis().transpose(0, 3, 1, 2) @ children[:, None].transpose(0, 1, 3, 2)
+    shapes = mapped.transpose(0, 2, 3, 1).reshape(-1, 6)
+
+    def snapshot(i):
+        band = _band(np.eye(1), p[i:i+1], dp[i:i+1], shapes, gap_error_m, 0.)
+        return integrate(band, np.zeros_like(band), depth, scale)[:2]
+
+    def report(total, duration):
+        active, advancing, impulse, stored, rate, work = total
+        return dict(duration_s=float(duration), mean_active_m2=(active/duration).tolist(),
+                    mean_advancing_m2=(advancing/duration).tolist(), impulse_N_s=impulse.tolist(),
+                    mean_energy_J=(stored/duration).tolist(), integrated_rate_N=rate.tolist(),
+                    integrated_power_J=work.tolist())
+
+    def accumulate(values):
+        data = np.stack(values)
+        return np.array([[fsum(data[:, i, j]) for j in range(2)] for i in range(6)])
+
+    rows, totals = [], []
+    for i, h in enumerate(np.diff(t)):
+        # Center the nominal position before differentiating. The common gap
+        # cancels in velocity. Independent input errors use the original map.
+        data = np.stack((np.zeros(6), v[i], p[i+1]-p[i], v[i+1]))
+        errors = np.stack((dp[i], dv[i], dp[i+1], dv[i+1]))
+        contributions = []
+        for j in range(panels):
+            position, speed = _panel(j/panels, (j+1)/panels, h)
+            x = _band(position, data, errors, shapes, gap_error_m, p[i] @ shapes.T)
+            y = _band(speed, data, errors, shapes, 0., 0.)
+            contributions.append(np.vstack((*areas(x, y, depth, area_m2), integrate(x, y, depth, scale))))
+        row = accumulate(contributions)*(h/panels)
+        totals.append(row)
+        rows.append(dict(start_s=float(t[i]), end_s=float(t[i+1]), **report(row, h)))
+    change = snapshot(len(t)-1)-snapshot(0)[:, ::-1]
+    return dict(intervals=rows, depth=depth, panels=panels, force_change_N=change[0].tolist(),
+                stored_change_J=change[1].tolist(), **report(accumulate(totals), t[-1]-t[0]))

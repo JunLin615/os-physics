@@ -1,0 +1,17 @@
+{
+  "kind": "stop_motion",
+  "metadata": {"source": "Synthetic uniform face with open endpoints and a closed interior time interval"},
+  "area_m2": 0.00005,
+  "stiffness_N_m3": 1e12,
+  "times_s": [0, 1],
+  "penetration_m": [
+    [-1.875e-7, -1.875e-7, -1.875e-7, -1.875e-7, -1.875e-7, -1.875e-7],
+    [-1.875e-7, -1.875e-7, -1.875e-7, -1.875e-7, -1.875e-7, -1.875e-7]
+  ],
+  "velocity_m_s": [
+    [1e-6, 1e-6, 1e-6, 1e-6, 1e-6, 1e-6],
+    [-1e-6, -1e-6, -1e-6, -1e-6, -1e-6, -1e-6]
+  ],
+  "panels": 64,
+  "depth": 2
+}
