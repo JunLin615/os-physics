@@ -1373,3 +1373,58 @@ leave the spatial error, the original P1 reversal and probe signs open.
 各组矩阵相对差低于 2.0e−15，瞬切 DOP853 与矩阵指数均值差低于
 3.1e−16 rad，反馈能量平衡残差绝对值低于 9.5e−16 J。仅合成计算，
 空间误差、原 P1 反例及原探头符号仍未解决。
+
+### Piecewise mechanical space / 分片力学空间
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.bow_piecewise
+PYTHONPATH=.:tests python -Werror -m unittest test_bow_piecewise
+```
+
+Keep the preceding synthetic spring swap, thermal orders (6 through the
+thickness, 4 laterally) and DOP853 time integration. In
+`benchmarks.bow_piecewise.study(space, duration_us)` an integer selects
+the previous global displacement degree. A tuple gives the numbers of
+uniform cells along x, y, z with continuous triquadratic displacement.
+Reflection pairs share one unknown, with opposite signs for the vector
+component normal to a symmetry plane. The two faces retain distinct
+tangential and normal springs. The measurement still integrates the
+quadratic weighting over the whole upper face.
+
+保持上述合成切换、厚向六阶及面内四阶热场和 DOP853 时间积分。
+`space` 为整数时取原全局位移阶数，为三元组时按 x、y、z 给出
+等分格数，采用连续三向二次位移。对称点共享自由度，对称面法向分量
+异号。两面各自的切向、法向弹簧保留，读数仍按原二次权重积分整个上表面。
+
+The element calculation forms products of one-dimensional Gaussian
+integrals on each cell. For test direction i and trial direction j the
+elastic block combines λ∂ᵢv ∂ⱼu, μ∂ⱼv ∂ᵢu and δᵢⱼ μ∇v·∇u. The heat
+capacity and conductivity still use the global polynomial identities
+above. Embedding the global quadratic displacement by nodal evaluation
+on 1×1×1 and 2×1×3 cells checks the mass, two stiffnesses, coupling and
+sensor against the independent global assembly at thickness 0.7 mm.
+
+逐格用一维高斯积分的乘积组装，位移分量 i、j 的弹性块见上式。
+热容及导热仍按原正交关系求得。厚度取 0.7 mm，将全局二次位移按
+节点取值嵌入 1×1×1 和 2×1×3 网格，对照原全局组装的质量、两组刚度、
+耦合和测量行。
+
+With 2×2×2 cells, the same number of mechanical unknowns as p=4 gives
+the following coupled minus frozen readings. Both axes and thickness
+have five nodes. The largest absolute balance residual over both
+histories and all swaps is below 1.39e−15 J. At the instantaneous swap,
+window 1 changes sign relative to the global p=4 value above. The
+finite swaps keep a positive first window for both spaces. Neither
+the balance check nor matching signs bound the continuum error.
+
+2×2×2 网格各轴五个节点，力学未知数个数与全局四阶相同。
+下列为反馈减冻结。两路历程所有切换的最大绝对能量残差小于
+1.39e−15 J。瞬切首窗相对上表全局四阶反号，有限切换的首窗两者均正。
+闭合及同号均不能界定连续体误差，原 P1 及探头仍未决。
+
+| Switch / 切换 (µs) | 0–0.25 µs (µrad) | 0.25–1 µs (µrad) | 1–4 µs (µrad) |
+|---|---:|---:|---:|
+| 0 | +0.19104 | +0.22919 | +0.21820 |
+| 0.5 | +0.22710 | +0.29585 | +0.17947 |
+| 2 | +0.22434 | +0.26012 | +0.21151 |

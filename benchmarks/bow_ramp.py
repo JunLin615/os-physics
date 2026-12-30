@@ -9,11 +9,12 @@ from scipy.linalg import solve
 from .bow_transient import matrices, transient
 
 
-def ramp(case, duration_us, *, feedback=True, thermal_degree=6, lateral_degree=0, rtol=1e-9):
+def ramp(case, duration_us, *, feedback=True, thermal_degree=6, lateral_degree=0, rtol=1e-9,
+         assembly=matrices):
     """Integrate in microseconds relative to the initial equilibrium."""
     if not np.isfinite(duration_us) or duration_us < 0:
         raise ValueError("nonnegative finite switch duration in microseconds required")
-    M, old, new, B, C, G, sensor = matrices(case, thermal_degree, lateral_degree)
+    M, old, new, B, C, G, sensor = assembly(case, thermal_degree, lateral_degree)
     initial = np.r_[case["delta_K"], np.zeros(len(C)-2)]
     start = solve(old, B @ initial, assume_a="pos")
     change = new-old
