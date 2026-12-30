@@ -115,8 +115,8 @@ def reverse_layers(counts):
 
 
 def _mechanical(target, field, settings, depth, *, trace=None, reverse_z=False, trilinear=False,
-                linearization=None, step=None):
-    if (linearization is not None or step is not None) and (not trilinear or target != "P1"):
+                linearization=None, step=None, cut_order=None, tolerance_N=1.e-11):
+    if (linearization is not None or step is not None or cut_order is not None) and (not trilinear or target != "P1"):
         raise ValueError("dynamic steps require Q1 temperature with P2 tetrahedra")
     if target == "Q2":
         fixture = Fixture(settings["plane"], settings["layers"], 12,
@@ -138,7 +138,8 @@ def _mechanical(target, field, settings, depth, *, trace=None, reverse_z=False, 
     if trilinear:
         from .fixture_trilinear import solve
         counts = (10*settings["plane"], 2*settings["plane"], settings["layers"])
-        result = solve(body, field, counts, linearization=linearization, step=step)
+        result = solve(body, field, counts, linearization=linearization, step=step,
+                       cut_order=cut_order, tolerance_N=tolerance_N)
     else:
         result = solid.solve(**body, delta_K=field.tolist())
     if trace is not None:
