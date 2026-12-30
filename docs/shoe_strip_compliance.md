@@ -4481,3 +4481,42 @@ original balance and pairing flags even if the temperatures agree.
 计步，默认各半分热。原各半算例单列。读取器核对设置及帧数，要求两体
 同网格计数、一致热容和原条带切分，不校验运动文件来源。仍需分别检查
 原功、代表脉冲、独立分布热史与配对，温度一致也不能消除既有警告。
+
+### Compare actual pulse deposits by leg / 逐段核对实际注入热量
+
+Run with one BLAS thread. Use a new output path for each solve.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.shoe_partner_rebalance benchmarks/data/shoe_partner_reset.json \
+  --weighted --segment-pulses --bins 4 --allocation 2 --contact-steps 1 \
+  --passes 4 --save ../motion59.json >../balance59.json
+python -Werror -m benchmarks.shoe_partner_comparison ../motion59.json ../balance59.json
+```
+
+The comparison checks saved forces, rotations, pairing flags and reentry
+against the last iteration. These checks cannot prove file identity.
+It reconstructs the representative pulses on the supplied motion even
+for older reports without pulse_history. Compare replay_minus_recorded_J
+before using the result. The history sums the actual source vectors by
+body over each leg, before interbody exchange. The four corner averages
+and positive-y minus negative-y corner differences in K and cumulative
+storage in J come from the forward state at each leg end.
+
+The separate stroke replay gives intervals on the same motion. Scale its
+work interval by each heat share for comparison with the deposited joules.
+In comparison, outside is negative below, positive above and zero inside
+the closed interval. No tolerance is added. The corner average is not an
+area integral. Inspect converged, distributed.pair_flags and
+pulses.over_capacity separately. Agreement does not validate a pairing,
+bound feedback error or establish spatial convergence.
+
+两条命令使用同一次保存的运动及末次迭代报告。比较前核对五帧的力、转角、
+配对标志及再次进入规则，这些量不能唯一确定文件。即使旧报告缺少
+pulse_history，也在给定运动上重建代表脉冲，先核对 replay_minus_recorded_J。
+按段对两体实际注入向量分别求和，尚未扣除接触换热。段末前向温场给出
+四角均值、正 y 侧减负 y 侧角点平均温差（K）及累计储能（J）。四角均值
+不等于面积平均。独立配对重放的功区间按分热比例分别换算到两体。
+outside 低于闭区间取负差，高于取正差，区间内为零，不加容差。
+仍须检查迭代收敛、配对标志与容量超限。局部一致不能认证配对、反馈误差
+或网格收敛。
