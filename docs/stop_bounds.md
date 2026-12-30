@@ -445,3 +445,35 @@ comparison, without floating-point certification, mesh or calibration errors.
 仍无法判定的段均保留在 possible_m。计算量可能随深度指数增长。合成读数
 9.59–9.62 µm 在六层后仅能把可能间隙缩至 8.9375–9.03125 µm，尚无整段确认。
 本例只针对离散模型，未认证舍入、网格或标定误差。
+
+### Uncertain stiffness at equilibrium / 平衡时的刚度误差
+
+```python
+import json
+from pathlib import Path
+from os_physics import solve
+
+case = json.loads(Path("examples/stop_shift.json").read_text())
+case["stops"][0]["clip_P1"] = True
+result = solve(dict(case, stop_stiffness_relative_errors=[.1],
+                    stop_gap_errors_m=[1e-8], stop_secant_segments=8))
+print(result["stop_shift"]["shared"]["readings"]["extension"]["secant_m"])
+```
+
+Use one relative half-width in [0,1) per stop, zero for bilateral supports.
+Each unilateral stop has a uniform stiffness multiplier over its faces.
+First rescale its integrated load at the computed penetration. Bound that
+extra residual with the elastic dual norm or the secant compliance range.
+Scale the missed strip by the largest multiplier. Then change penetration
+including the gap shift, scaling the lower and upper path matrices with
+the respective stiffness limits. The equilibrium force and energy also
+use the stiffness limits. The computed field remains nominal. For this
+synthetic patch ±10% and ±10 nm give 9.5824–9.6329 µm after rebalancing.
+No mesh or roundoff allowance is included.
+
+按止挡输入顺序指定 [0,1) 内的相对误差限，双边支承填零。同一单边
+止挡各面共用刚度倍率。先在计算穿透量处缩放积分载荷，用弹性对偶范数
+或割线柔度范围约束新增残差，遗漏窄带采用最大倍率。再考虑包括间隙变化在内
+的穿透量变化，路径矩阵上下界分别采用刚度上下限。平衡力与能量也计入
+刚度变化。原计算场保持标称值。合成示例在 ±10% 和 ±10 nm 下重平衡后
+伸长范围为 9.5824–9.6329 µm，未计网格及舍入误差。
