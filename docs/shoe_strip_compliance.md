@@ -2088,3 +2088,49 @@ Neither control verifies surface accuracy or positivity.
 约 4.73 nJ 的变化远大于在该粗基底上关闭垫块面内扩散的影响。尽管
 额外输入非负，集中计算仍有一个垫块节点的末温差为负。表面精度和
 非负性尚未验证。
+
+### Transverse modes on both bodies / 两侧面内余弦模态
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_partner_cosine test_partner_normal test_partner_square_time
+for m in 1 2 4 8 16 32 64 128; do
+    python -Werror -m benchmarks.shoe_partner_cosine --count "$m" --bins 512
+done
+```
+
+For this uniform-pressure translation the continuum solution is uniform
+in z. Expand both surfaces along y using the constant and normalized
+insulated cosines. Integrate their products over the moving overlap
+analytically, shifting the sheet basis by u. Integrate the extra sliding
+strip against each basis. Keep the preceding half-space and thin sheet
+kernels with decay 1e−5(jπ/L)² per second. Use one interval during the
+0.1 µs startup ramp and the requested count afterward. This model requires
+stroke length above twice the yield distance.
+
+本均压平移问题沿 z 均匀。两侧表面沿 y 展开为常数与归一化绝热余弦模态。
+平板坐标平移 u 后解析积分重叠区的模态乘积，窄条额外热量也逐模态积分。
+沿用前节半空间和薄板核，衰减率为 1e−5(jπ/L)² 每秒。0.1 µs 起滑过渡用
+一段，其后使用指定段数。行程须大于两倍屈服距离。
+
+| Modes per body 各侧模态数 | 32 bins 段 | 128 bins 段 | 512 bins 段 |
+|---:|---:|---:|---:|
+| 1 | 44.90957 | 44.89677 | 44.89508 |
+| 4 | 32.43545 | 32.44377 | 32.44436 |
+| 16 | 39.39570 | 39.46808 | 39.47581 |
+| 32 | 41.81858 | 41.98278 | 42.00050 |
+| 64 | 43.37471 | 43.73824 | 43.77688 |
+| 128 | 44.11531 | 44.91796 | 45.00078 |
+
+Reset minus carried outgoing nJ. Agreement between 32 modes and four
+lumped nodes at about 42 nJ disappears under refinement. At 128 modes
+and 512 bins the sheet mean storage defect is below 1e−20 J. Yet 1001
+uniform samples of the terminal difference include −15.54 µK on the
+shoe and −0.182 µK on the sheet. These are sampled extrema, with no
+positivity guarantee. The slip strip is only 0.2 µm wide. Neither modal
+truncation nor time error has been bounded.
+
+表为清零减继承的垫块净流出，单位 nJ。32 模态与集中四节点均约 42 nJ，
+进一步加密后不再一致。128 模态、512 段时平板均温储能缺口小于 1e−20 J，
+但末温差沿 1001 个等距点采样仍出现垫块 −15.54 µK、平板 −0.182 µK。
+仅为采样极值，不保证非负。滑移窄条仅宽 0.2 µm。模态与时间误差均未定界。
