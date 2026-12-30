@@ -61,6 +61,7 @@ def _density(vertices, touched, pieces, square, step):
 
     readings = {}
     contrasts = {}
+    triangles = []
     ends = []
     for face, polygon in zip(touched, pieces, strict=True):
         for point in polygon:
@@ -77,15 +78,27 @@ def _density(vertices, touched, pieces, square, step):
             common = clip(initial, final)
             if not any(_pieces(common)):
                 continue
+            vertices_here = []
             for point in common:
-                delta = weights(other, point+step)-weights(face, point)
-                contrasts[tuple(delta)] = point
+                delta = tuple(weights(other, point+step)-weights(face, point))
+                index, _ = contrasts.setdefault(delta, (len(contrasts), point))
+                vertices_here.append(index)
+            for j in range(2, len(common)):
+                area = cross(common[0], common[j-1], common[j])/2
+                if area > 0:
+                    triangles.append(dict(area=str(area),
+                                          indices=[vertices_here[0], *vertices_here[j-1:j+1]],
+                                          uv=[[str(x) for x in p] for p in
+                                              (common[0], common[j-1], common[j])]))
+    if sum(Fraction(row["area"]) for row in triangles) != 1:
+        raise ArithmeticError("incomplete density partition")
     if not contrasts:
         raise ArithmeticError("missing sweep endpoint contrasts")
     return dict(weights=np.asarray(list(readings), float).tolist(),
                 swept_uv=np.asarray(list(readings.values()), float).tolist(),
                 differences=np.asarray(list(contrasts), float).tolist(),
-                local_uv=np.asarray(list(contrasts.values()), float).tolist())
+                local_uv=np.asarray([v[1] for v in contrasts.values()], float).tolist(),
+                triangles=triangles)
 
 
 def sweep(projected, faces, square, profile, sweep_uv, bounded, free_density):
