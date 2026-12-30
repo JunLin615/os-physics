@@ -431,3 +431,59 @@ despite a local nodal span exceeding 2 K at n=6.
 恒为 300 K。门槛 300.03 K 时普通剖分 n=1 集中与一致热容分别报
 0 / 145.145 ms，n=4 变为 61.967 / 36.751 ms，n=6 均为零。
 镜像剖分 n=2、4、6 均为零，n=6 关断时局部节点温差仍超过 2 K。
+
+### A thermometer crossing element boundaries / 跨单元的条带温度计
+
+```sh
+python -m benchmarks.panel_strip --divisions 1 2 4 6 --modes 256
+```
+
+Supply pulse.sensor with nodes_m in the registered frame and outward
+triangles in faces. With compare_capacity enabled, the thermal observation
+uses exact P1 area weights over this footprint. Inspect sensor_weights in
+rebuilt node order. A sensor extending beyond the observe group fails its
+coverage check even when clipped loads are allowed. The mechanical pose
+still uses the observe group.
+
+Independent continuum control for the 10 mm cube of side L, conductivity
+k=10 W/(m K), capacity c=1 MJ/(m³ K). The x=0 thermostat stays at 300 K.
+Apply inward flux g(y−L/2), g=2e6 W/m³ at x=L. Other sides are insulated.
+For a step, expand the flux in cos(mπy/L). Only odd m contribute, with
+coefficient −4gL/(mπ)². Multiply by the strip mean of the cosine and the
+steady surface impedance L tanh(mπ)/(kmπ), subtracting the transient
+impedance
+
+```text
+2L/(kπ²) Σ[n≥0] exp(−βD)/D,   D=(n+1/2)²+m²,   β=π²kt/(cL²).
+```
+
+The sine modes in x vanish at the thermostat and have zero derivative at
+the loaded face. The axial tail from n=N is bounded by the steady impedance
+times exp(−β(N+1/2)²), since the full positive series equals that impedance
+at zero time. For fractional strip width w the cosine average is at most
+2/(mπw) in magnitude. Summing the m⁻⁴ bound past N gives
+8|g|L²/(3kπ⁴wN³). Add both step allowances after switch-off.
+
+On the warm half the step derivative is positive and decreasing. It factors
+into a positive decreasing axial exponential sum and the transverse heat
+evolution of the flux. The latter is nonnegative by reflection and the
+maximum principle. The initial linear profile is a supersolution with zero
+midpoint value and positive outward derivative at the insulated end.
+Order preservation therefore makes its evolution decreasing. A rectangular
+pulse rises then falls on this half. Bisect each crossing, keeping the
+remaining bracket if a series allowance straddles the requested level.
+These tail estimates assume exact arithmetic.
+
+pulse.sensor 给出公共坐标系下的 nodes_m 和外向三角形 faces。在
+compare_capacity 模式下按交集积分温度，sensor_weights 按重建网格节点
+排序。即使载荷允许裁剪，测区仍须完整覆盖。机械位姿继续使用 observe。
+独立对照在横向作余弦展开，轴向用半整数正弦模态。按上式分别约束
+两方向截断，关断后叠加两步误差。反对称热流在暖半侧的横向热演化
+非负且递减，轴向阶跃导数为正指数和，故脉冲开启时升温、关闭后降温。
+二分若被级数余量阻挡则保留括区，不含浮点误差。
+
+条带覆盖 y=5.5–9.5 mm 及整个 z 宽度。100 ms 时解析温升
+.55619285 K，截断余量小于 8.16e−8 K。200 ms 内超过 300.5 K 的
+时长在 [20.92094,20.92171] ms。n=6 普通和镜像网格一致热容只报
+9.527 和 9.421 ms，集中热容均为零。整面平均恢复对称后，局部读数
+仍可能漏报。

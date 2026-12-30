@@ -21,7 +21,7 @@ def _advance(rate, state, forcing, dt):
     return np.exp(-h)*state + first*(dt*forcing), first*state + second*(dt*forcing)
 
 
-def compare(case, triangles, alarm=None):
+def compare(case, triangles, alarm=None, sensor=None, **limits):
     """Called after assembly validation for uniform start and constant thermostat."""
     s = case["structure"]
     x = np.asarray(s["nodes_m"])
@@ -41,7 +41,10 @@ def compare(case, triangles, alarm=None):
     loads = np.zeros((len(times)-1, len(x)))
     for source in case["additional_sources"].values():
         loads += np.outer(source["power_scale"], source["integrated_surface"]["nodal_power_W"])
-    weights = _area_weights(x, triangles)
+    if sensor is None:
+        weights = _area_weights(x, triangles)
+    else:
+        weights = _sensor(x, triangles, s["frame"], **sensor, **limits)
     stiffness = H[free][:, free].toarray()
 
     def history(capacity):
@@ -72,7 +75,7 @@ def compare(case, triangles, alarm=None):
         return dict(observation=gauge, history_K=end, interval_mean_K=means, rate_per_s=rate.tolist())
 
     return dict(lumped=history(np.diag(lumped[free])),
-                consistent=history(consistent[free][:, free].toarray()))
+                consistent=history(consistent[free][:, free].toarray())), weights.tolist()
 
 
 def _coverage(rate, derivative, initial, width, threshold_K, resolution_s,
@@ -113,3 +116,19 @@ def _area_weights(x, triangles):
     weights = np.zeros(len(x))
     np.add.at(weights, triangles, area[:, None]/3)
     return weights/area.sum()
+
+
+def _sensor(x, triangles, frame, *, nodes_m, faces, tolerance_m, coverage_tolerance):
+    """Clip uniform detector sensitivity to a registered face, rejecting holes."""
+    from .overlap import solve
+    ids = np.unique(triangles)
+    patch = dict(nodes_m=x[ids], triangles=np.searchsorted(ids, triangles)[:, ::-1])
+    sensor = dict(nodes_m=nodes_m, triangles=faces)
+    audit = solve(frame, sensor, patch, flux_W_m2=np.ones(len(nodes_m)),
+                  require_full=False, tolerance_m=tolerance_m,
+                  coverage_tolerance=coverage_tolerance)
+    if audit["a"]["uncovered_faces"] or audit["area_m2"] <= 0:
+        raise ValueError("sensor not covered by observation surface")
+    weights = np.zeros(len(x))
+    weights[ids] = np.asarray(audit["b"]["power_W"])/audit["area_m2"]
+    return weights
