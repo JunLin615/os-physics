@@ -556,3 +556,36 @@ constant and no continuum error estimate.
 64 × 32 网格上 n = 1 给出 −1.017 µK，未决。n = 4 时标定与脉冲
 加权代价分别为 0.242 和 0.519 µK，余 +1.437 µK。在此网格和合成假设下
 整个参数区间可排除共同读数。没有测得时间常数范围，也没有连续体误差界。
+
+### One record across grids / 跨网格共用一组读数
+
+```sh
+python -Werror -m benchmarks.panel_parallel_probe "$d"/{a,ma}.json --shared --both --fast-weight .75
+```
+
+Compare `individual` in file order with `joint`. The latter imposes all
+calibration and pulse rows simultaneously. One heater split applies
+throughout. Each hypothesis retains its own offset and two gains,
+shared over grids and inversion methods. Each pulse time has a single
+reading across both hypotheses and all grids. In a joint witness the
+order of predictions and calibration errors is that of `models`;
+`grid_index` starts at zero. A missing fit does not certify separation.
+
+按文件顺序查看 `individual` 的分网格拟合，再对照 `joint` 同时满足全部
+标定与补测约束的结果。各组共用一个加热功率分配，每个假设各有一个
+零偏及两个增益，跨网格和反演方法共用。每个时刻的读数也在所有网格
+和两假设间共用。联合解中预测及标定误差按 `models` 排列，`grid_index`
+自零开始。缺少已核实的最优解时仍未决。
+
+At half spacing 1 ms and fast weight 0.75, the two modal grids separately
+give −7.201 and −7.639 µK. Their joint optimum is **+6.847 µK**. The
+pulse rows of one verified dual use 20, 60 and 100 ms, each comparing a
+prediction on 80 × 40 with one on 64 × 32. Thus the individual synthetic
+witnesses fail to transfer under the same fixed clocks and zero spill.
+This conflict between discrete models leaves the continuum unresolved.
+
+半间距 1 ms、快路权重 0.75 时，两张模态网格各自得到 −7.201 和
+−7.639 µK，联合最优值却为 **+6.847 µK**。一份已核实的对偶解中，
+脉冲约束用 20、60 和 100 ms，每项均比较 80 × 40 与 64 × 32 上的预测。
+在同样的固定时钟及零功率转移假设下，不存在可跨网格共用的合成解。
+离散模型间的冲突仍无法判定连续体结论。

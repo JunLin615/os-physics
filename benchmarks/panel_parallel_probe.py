@@ -68,6 +68,48 @@ def study(record, spread_s=.001, both=False, fast_weight=.5):
         return dict(unresolved=str(exc), spread_s=spread_s, fast_weight=fast_weight)
 
 
+def shared(records, spread_s=.001, both=False, fast_weight=.5):
+    """Require one calibration and one pulse witness across multiple grids."""
+    if len(records) < 2:
+        raise ValueError("compare at least two grids")
+    if any("pulse" not in r for r in records):
+        return dict(unresolved="missing calibrated pulse")
+    first = records[0]
+    times = first["pulse"]["times_s"]
+    if sorted(set(times)) != times:
+        raise ValueError("expected ordered distinct pulse times")
+    for r in records[1:]:
+        if any(r[k] != first[k] for k in (
+                "observations_K", "allowance_K", "timestamp_s", "clock_s", "jitter_s")):
+            raise ValueError("different calibration observations or clocks")
+        if any(r["pulse"][k] != first["pulse"][k] for k in (
+                "times_s", "models", "jump_s", "off_s", "jitter_s", "lag_drift_s",
+                "cap", "relative", "allowance_K")):
+            raise ValueError("different pulse schedules or gains")
+        if any(a[k] != b[k] for a, b in zip(r["fits"], first["fits"], strict=True)
+               for k in ("wire_J_K", "depth_contrast", "lag_s")):
+            raise ValueError("different probe or contact hypotheses")
+    grids, rows, individual = [], [], []
+    result = dict(spread_s=spread_s, fast_weight=fast_weight, grids=grids, individual=individual)
+    for i, r in enumerate(records):
+        try:
+            grid, block = parallel(r, spread_s, both, fast_weight)
+            if grid in grids:
+                raise ValueError("duplicate grid")
+            grids.append(grid)
+            rows.extend(dict(row, grid_index=i) for row in block)
+            individual.append(fit_samples(r, block, times))
+        except ArithmeticError as exc:
+            return dict(result, unresolved=str(exc), failed_index=i)
+    result["models"] = [{k: v for k, v in row.items() if k not in ("table", "terms")}
+                        for row in rows]
+    try:
+        result["joint"] = fit_samples(first, rows, times)
+    except ArithmeticError as exc:
+        result["joint"] = dict(unresolved=str(exc))
+    return result
+
+
 def envelope(record, max_spread_s=9.8e-6):
     """Enclose every equal-weight pair from a single lag to the given spacing."""
     if "pulse" not in record:
@@ -108,20 +150,28 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("files", nargs="+")
     p.add_argument("--both", action="store_true", help="one witness across both inverse contours")
+    p.add_argument("--shared", action="store_true", help="fit all input grids simultaneously")
     p.add_argument("--fast-weight", type=float, nargs="+",
                    help="fast fractions to test at fixed mean delay and path spacing")
     group = p.add_mutually_exclusive_group()
     group.add_argument("--spread-s", type=float, nargs="+")
     group.add_argument("--envelope-s", type=float, help="bound all half spacings up to this limit")
     args = p.parse_args()
-    if args.envelope_s is not None and (args.both or args.fast_weight):
-        p.error("the continuous envelope requires equal weights and the primary inverse")
+    if args.envelope_s is not None and (args.both or args.fast_weight or args.shared):
+        p.error("the continuous envelope requires separate grids, equal weights and the primary inverse")
+    records = []
     for path in args.files:
         with open(path, encoding="utf8") as source:
             record = json.load(source)
-        if args.envelope_s is not None:
+        if args.shared:
+            records.append(record)
+        elif args.envelope_s is not None:
             print(json.dumps(envelope(record, args.envelope_s), allow_nan=False), flush=True)
         else:
             for d in args.spread_s or [.001]:
                 for w in args.fast_weight or [.5]:
                     print(json.dumps(study(record, d, args.both, w), allow_nan=False), flush=True)
+    if args.shared:
+        for d in args.spread_s or [.001]:
+            for w in args.fast_weight or [.5]:
+                print(json.dumps(shared(records, d, args.both, w), allow_nan=False), flush=True)
