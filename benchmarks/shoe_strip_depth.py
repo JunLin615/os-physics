@@ -10,11 +10,13 @@ from os_physics import _sparse, assembly, mesh
 from .shoe_strip_balance import compare as balance
 
 
-def compare(depth=8, power=2., divisions=2, level=2, duration_s=.001, tensor_mass=False):
+def compare(depth=8, power=2., divisions=2, level=2, duration_s=.001, tensor_mass=False, *, width_m=.001):
     """Insulated solid under constant first-stroke power. Compare whole-face means."""
     if (type(depth) is not int or depth < 1 or not 0 < power < math.inf
             or not 0 < duration_s < math.inf):
         raise ValueError("positive depth count, grading exponent and duration required")
+    if not 0 < width_m <= .01:
+        raise ValueError("strip width in (0, 0.01] m required")
     source = balance(divisions, level)
     shear = source["shear"]
     size = [.02, .01, .01]
@@ -45,12 +47,20 @@ def compare(depth=8, power=2., divisions=2, level=2, duration_s=.001, tensor_mas
     generator = bmat([[-duration_s*diags(1/mass) @ H, csr_matrix((energy/mass)[:, None])],
                       [None, csr_matrix((1, 1))]], format="csr")
     continuous = expm_multiply(generator, np.r_[np.zeros(len(x)), 1.])[:-1]
+    from os_physics.contact_heat import _positive
+    strip = np.zeros(len(x))
+    for face in faces:
+        for tri in _positive(width_m-x[face, 1]):
+            strip[face] += abs(np.linalg.det(tri))*tri.mean(axis=0)
+    strip /= strip.sum()
     averages = [float(field[faces].mean()) for field in (implicit, continuous)]
     # Integrating over insulated lateral walls kills lateral diffusion.
     # At the heated face the BE resolvent has an insulated rear coth.
     length = math.sqrt(1e-5*duration_s)
     scale = energy.sum()/(size[1]*size[2]*duration_s)*length/10.
-    return dict(tensor_mass=tensor_mass, depth=depth, power=power, divisions=divisions, level=level, duration_s=duration_s,
+    return dict(tensor_mass=tensor_mass, depth=depth, power=power, divisions=divisions,
+                level=level, duration_s=duration_s, width_m=width_m,
+                strip_implicit_K=float(strip @ implicit), strip_continuous_K=float(strip @ continuous),
                 load_J=float(energy.sum()), pair_exceeded=source["pair_exceeded"],
                 surface_element_m=float(size[0]/depth**power),
                 implicit_K=averages[0], continuous_K=averages[1],
