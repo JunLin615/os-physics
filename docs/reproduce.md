@@ -833,3 +833,18 @@ spaces cannot establish agreement throughout the solid.
 误差。中心布局秩不足。#814 的九个频率和投影逐项相同，其余三种布局目标
 子空间主角均低于 8 × 10⁻¹⁶ rad。泄漏差异出现在投影之后。测点子空间一致
 不能推出整个实体场一致。
+
+### Interpreting runtime metadata / 解释复算环境
+
+New project records include mpmath, Python implementation, system and machine
+alongside Python, NumPy and SciPy versions. The `thread_requests` object
+records selected BLAS and OpenMP environment settings. Missing means unset,
+null means the setting was outside the recorded decimal format. These are
+requests only. Actual thread counts, linked libraries and CPU dispatch can
+differ. Older records keep their original metadata. Neither missing nor
+different environment metadata changes numerical tolerances.
+
+新记录补充 mpmath 版本、Python 实现、系统及机器架构。thread_requests
+仅记录选定 BLAS 与 OpenMP 线程数设置，缺项表示未设置，null 表示不符合
+所记录的十进制格式。实际并发数、链接库与处理器指令分派仍可能不同。
+旧记录保留原环境字段，不因缺项或差异改变容差。

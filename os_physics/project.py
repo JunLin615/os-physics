@@ -4,6 +4,7 @@ import json
 import math
 from pathlib import Path
 import platform
+import os
 from importlib.metadata import version
 from . import solve
 from .study import read
@@ -26,7 +27,18 @@ def loads(raw):
 
 
 def _environment():
-    return dict(python=platform.python_version(), numpy=version("numpy"), scipy=version("scipy"))
+    # Keep host names, installation paths and arbitrary environment values
+    # out of records. A request is not proof of the active thread count.
+    threads = {}
+    for key in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS",
+                "BLIS_NUM_THREADS", "VECLIB_MAXIMUM_THREADS"):
+        value = os.getenv(key)
+        if value is not None:
+            valid = value.isascii() and value.isdecimal() and len(value) <= 9
+            threads[key] = int(value) if valid else None
+    return dict(python=platform.python_version(), implementation=platform.python_implementation(),
+                system=platform.system(), machine=platform.machine(), thread_requests=threads,
+                numpy=version("numpy"), scipy=version("scipy"), mpmath=version("mpmath"))
 
 
 def _methods():
