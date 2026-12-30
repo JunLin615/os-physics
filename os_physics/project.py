@@ -1,4 +1,5 @@
 """Round-trip SI engineering cases and check stored readings on replay."""
+from fractions import Fraction
 import inspect
 import json
 import math
@@ -121,11 +122,18 @@ def _compare(data, fields):
         stored,current = read(data["fields"],key),read(fields,key)
         tolerance = spec["absolute"]
         if (not isinstance(spec["unit"], str) or not spec["unit"].strip()
-                or not all(isinstance(v,(int,float)) and not isinstance(v,bool) and math.isfinite(v)
+                or not all((isinstance(v, int) and not isinstance(v, bool))
+                           or (isinstance(v, float) and math.isfinite(v))
                            for v in (stored,current,tolerance)) or tolerance<0):
             raise ValueError(f"{key} requires finite scalar readings, units and absolute tolerance")
-        rows[key] = dict(stored=stored, current=current, difference=current-stored,
-                         unit=spec["unit"], absolute=tolerance, within=bool(abs(current-stored)<=tolerance))
+        # Subtract the represented numbers before rounding for display.
+        delta = Fraction(current) - Fraction(stored)
+        try:
+            display = int(delta) if type(current) is type(stored) is int else float(delta)
+        except OverflowError:
+            display = None
+        rows[key] = dict(stored=stored, current=current, difference=display,
+                         unit=spec["unit"], absolute=tolerance, within=abs(delta) <= Fraction(tolerance))
     if not rows:
         raise ValueError("specify at least one reading")
     return rows
