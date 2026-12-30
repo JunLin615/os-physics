@@ -10,6 +10,7 @@ from .base_probe_airy import gradient, reduction, shifted
 from .base_probe_continuum_clock import pulse, sqrt_up
 from .base_probe_continuum_residual import trial
 from .base_probe_tiles import solve
+from .base_probe_weighted import compare
 from .base_probe_rectangular import Average
 from .base_probe_ritz_integrals import patch_rational
 
@@ -156,7 +157,7 @@ def study(p=2, steps=1, tiles=2, count=4, scale=10**14, *, airy=0, average=False
     if average:
         for end, width in ((9, 7), (30, 21)):
             windows[end*steps] = dict(filters=[Average(width*steps) for _ in range(6)],
-                                      energy=Q(0), state=(Q(0), Q(0)))
+                                      energy=Q(0), state=(Q(0), Q(0)), history=[])
     upper = Q(solve(tiles, count)["upper_m_N"])
     h = Q(1, 1000*steps)
     u = [Q(0)]*len(velocity)
@@ -183,7 +184,8 @@ def study(p=2, steps=1, tiles=2, count=4, scale=10**14, *, airy=0, average=False
             if i >= end:
                 continue
             averaged = [f.push(x) for f, x in zip(record["filters"], body+elastic, strict=True)]
-            record["energy"] += work(averaged[:3], averaged[3:], h, subtract)
+            record["history"].append(work(averaged[:3], averaged[3:], h, subtract))
+            record["energy"] += record["history"][-1]
             limit = sqrt_up(upper*record["energy"]*5000)
             record["state"], _ = lag(h, record["state"], limit, Q(0), Q(0))
         # The cumulative work envelope is nondecreasing. Each right value
@@ -212,8 +214,11 @@ def study(p=2, steps=1, tiles=2, count=4, scale=10**14, *, airy=0, average=False
                 record = windows[i+1]
                 averaged_bound = record["state"][1]
                 impulse = lag_radius(upper, record["energy"], mixed=bool(mass_order))
-                best = min(filtered, averaged_bound, impulse)
-                rows[-1].update(averaged_work_J_s=str(record["energy"]),
+                weighted = compare([upper], record["history"], h, mixed=bool(mass_order))
+                winner = min(weighted, key=lambda r: Q(r["weighted_work_J_s"])*r["gain_per_s"])
+                best = min(filtered, averaged_bound, impulse, Q(winner["radius_m"][0]))
+                rows[-1].update(weighted=weighted, selected_rate_per_s=winner["rate_per_s"],
+                                averaged_work_J_s=str(record["energy"]),
                                 impulse_radius_m=str(impulse), approximate_impulse_m=float(impulse),
                                 averaged_bound_m=str(averaged_bound),
                                 approximate_averaged_m=float(averaged_bound),
