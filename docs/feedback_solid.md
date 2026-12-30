@@ -879,3 +879,40 @@ m=8、N=256 找到均温 317.48498、317.59096、324.18356 K。N=1024 时
 317.59226 K。N=1024、m=10、12、16 时仅恢复热候选，均温 324.15515、
 324.15230、324.15375 K。已恢复场的中心反演偏差均未超过 1 µK。
 保留失败，初值传递不确定分支连续性、完备性、热稳定性或空间收敛。
+
+## Film variation inside one source cell / 单个热源格内的膜吸收变化
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.feedback_solid_subcell --m 4 6 8 10 12
+```
+
+Keep each parent heat source uniform. Let P replicate its density onto
+s×s children and A average back. Compute H = G_child P and check
+A H against the parent kernel at the same cosine cutoff. Evaluate the
+nonlinear film law on child mean temperatures **before** averaging
+absorptance back. Re-solve the parent absorptance equations and separately
+find a local zero of power slope at prescribed mean rises from 17.4 to
+17.7 K. The tangent differentiates both child heating and the mean
+constraint. The child heat residual checks the parent-averaged source,
+excluding power variations within a parent.
+
+For m=8, N=1024, s=1,2,4 the local turns are at 3.997410, 3.991120,
+3.989662 W. At 3.995 W freezing the two original sources and using s=4
+raises absorbed power by 0.880 and 0.933 mW. Each parent mean is preserved
+to numerical precision but a child differs from its parent by up to
+1.28 K. Both split levels fail to recover either original candidate from
+those starts. This is a change in the discrete film model, outside the
+preceding thermal tail allowance. Other solutions and full spatial
+convergence remain open.
+
+保持每个母格的热源均匀，用 P 将密度复制到 s×s 子格，A 为反向平均。
+算 H = G_child P，同一余弦截断下比较 A H 与母格核。在各子格均温
+先求非线性膜吸收率，再平均回母格。重求母格吸收率方程，另在指定
+平均温升 17.4 到 17.7 K 内寻找局部功率斜率零点。切线同时微分子格
+加热和均值约束。子格热残差核查母格平均后的热源，未反馈格内功率变化。
+
+m=8、N=1024、s=1、2、4 的局部转折为 3.997410、3.991120、
+3.989662 W。3.995 W 下冻结原两个热源，s=4 时吸收功率增加
+0.880、0.933 mW。各母格均值在数值精度内保持，子格与母格温差最高
+达 1.28 K。两档细分均未从这些初值恢复原候选。此离散膜模型变化超出
+前述热核尾项余量，其他解与整体空间收敛未决。
