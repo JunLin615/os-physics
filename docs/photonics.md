@@ -1211,3 +1211,48 @@ model estimate excluding roundoff, optical errors and measured data.
 上界按上式控制。保留项用三轴线性插值的二阶导数界，网格最大值减谱余项
 得到下界，加上三项误差得到上界。n=96 时最坏峰值向外取整为
 [5.4373, 5.4571] mK，仅针对上述数学模型，不含舍入和光学误差，非实测。
+
+### Can a second volume reading settle 5 mK? / 再测一个体积够吗？
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.cube_ambiguity
+python -m benchmarks.cube_ambiguity --n 192 --cells 384
+```
+
+Retain the original detector interval. Consider one extra reading with
+independent ±0.2 mK error, either repeating the detector or averaging
+over a 10 nm cube adjacent to a top corner. Coordinates in the output
+are in nm relative to the block's lower corner. The quantity below is
+the greatest peak difference between two shares fitting the original
+interval and a common extra reading. These are separate experiments.
+
+| Extra box / 补测区域 | Corner in bench nm / 台架角点 | Ambiguity mK / 峰值差范围 |
+|---|---|---|
+| original | repeat / 重复 | [0.6108, 0.6196] |
+| first | (−20,20,20) | [0.4059, 0.4183] |
+| second | (60,−60,20) | [0.3930, 0.4053] |
+
+The second corner has less worst-case ambiguity in the finer computation.
+At 320 cells the two corner bounds still overlap. Even at 384 cells, for
+the second corner, shares near 0.615695 and 0.559957 admit the same
+3.7827464 mK reading while their peaks lie on opposite sides of 5 mK.
+Use the unrounded witnesses in the output. This is synthetic, with the
+same exclusions as above and no instrument resolution claim.
+
+A lower bound on the absolute extra probe slope limits share separation
+to twice the error divided by that bound. On the outer interval, use
+the peak secant above and the temperature at a common witness point
+below. The latter is affine, so it suffices to check vertices of the
+pair square cut by the separation strip. For a lower witness, choose
+an inner pair and explicitly check a common reading against both
+series radii. Failure to find such a pair leaves only a zero lower
+bound. Different outer witness points leave the comparison unresolved.
+
+固定原观测区间，另一次观测独立误差 ±0.2 mK。三种补测各自单独进行。
+表中为能同时满足原观测和同一补测读数的两个分流之间最大峰值差的包络。
+用补测斜率绝对值下界限制分流间距。外集上以峰值割线为上界，共同空间
+见证点温升为仿射下界，在分流对可行多边形顶点求差。内集上显式核验
+同一读数及两个级数余项。网格 320 格时两角结果仍重叠，384 格时第二角
+最坏歧义较小，但仍有共同读数对应 5 mK 两侧。见证请用输出完整精度。
+仅合成对照，未证明实际探头可达此空间分辨率。
