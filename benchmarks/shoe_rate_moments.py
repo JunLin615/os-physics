@@ -91,6 +91,10 @@ def check(row, area, pulse, *, rounded_shear=False, cells=None):
 
 
 def audit(report, motion, rounded_shear=False, inherit=False):
+    return _evaluate(report, motion, replay(report, motion), rounded_shear, inherit)
+
+
+def _evaluate(report, motion, capture, rounded_shear=False, inherit=False):
     settings = report["inputs"]
     if len(motion) != 5 or settings["bins"] != 2 or settings.get("contact_steps", 1) != 1:
         raise ValueError("one contact step per leg on four legs required")
@@ -98,7 +102,6 @@ def audit(report, motion, rounded_shear=False, inherit=False):
     areas = {tuple(N @ yz[face]): float(area) for face, N, area in
              stripes(motion[0], settings["strip_order"], settings["cuts_m"])}
     records = report["history"][-1]["capacity_audit"]["records"]
-    capture = replay(report, motion)
     _, original = moments(records, capture, 4)
     extra = {}
     if inherit:
