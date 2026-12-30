@@ -233,3 +233,26 @@ class InitialProfile(unittest.TestCase):
         for extra in (dict(missing_near=True), dict(curvature=1.), dict(slew_only=True)):
             with self.assertRaises(ValueError):
                 cover(runs, **opts, **extra)
+
+    def test_unknown_far_times(self):
+        t = np.arange(11.)/5
+        # Synthetic far observations at different physical times.
+        dense = np.arange(201.)/100
+        a = np.minimum(t, 1.)*100
+        physical = transfer(dense, np.interp(dense, t, a), .0051, 15/(RHO*C))[0]
+        b = physical[np.clip(np.arange(11)*20+np.where(np.arange(11)%2, 9, -9), 0, 200)]
+        b[0], b[-1] = 1000., -1000.
+        runs = [(t, a, b), (t, a, b)]
+        out = cover(runs, cells=10, initial_K=0., kernel_skew=True, continuous_near=True,
+                    skew_s=.1, dual=True, slew=0.)
+        self.assertEqual(out["omitted_far_times_s"], [[0., 2.]]*2)
+        self.assertEqual(out["min_dual_K"], 0.)
+        self.assertNotIn("far_slew_K_s", out)
+        for row in out["rows"]:
+            for entry in row["dual"]["support"]:
+                if "run" in entry:
+                    self.assertIn(entry["time_s"], t[1:-1])
+        with self.assertRaises(ValueError):
+            cover(runs, skew_s=2., kernel_skew=True, continuous_near=True)
+        with self.assertRaises(ValueError):
+            cover(runs, kernel_skew=True)

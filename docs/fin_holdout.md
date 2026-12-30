@@ -972,3 +972,28 @@ used for the auxiliary polygon need not bound the unknown true slope.
 积分，按距离平方倒数求峰值之和并用积分估计余项。近路不限斜率
 和曲率，辅助折线斜率仅供构造界。远路仍限速以处理错钟。此处不再
 另放宽近路坏点，与上节假设不同。
+
+## Unknown TC3 times without a slope limit / 远路不限速的错钟界
+
+Add `--kernel-skew` to both preceding commands. Keep the entire near
+input. Omit only far rows whose time uncertainty extends outside the
+near record and report their nominal times. This avoids extrapolation.
+The same two arbitrary TC3 faults may occur among the remaining rows.
+
+At the actual far time use the same uniform boundary and differential
+lag allowances. Evaluate the decreasing startup envelope at the earliest
+possible time. It remains to move the convolution of the **nominal**
+near polygon minus the unknown zero from recorded to actual time.
+Its derivative is G acting on the known polygon slopes plus the initial
+step times G(t). Bound these by the steady gain times maximum absolute
+polygon slope and the peak sum times |a(0)|+.5 K respectively. Multiply
+by skew_s and the maximum gain ratio. This reasoning permits independent
+time errors at each TC3 reading. The TC2 clock is still the reference
+and logger drift is still indexed by nominal TC3 time.
+
+上节命令追加 `--kernel-skew`，不再限制 TC3 示值斜率。保留全部近路
+输入，远路仅省去可能越出记录的约束并列出时刻，避免外推。实际
+采样时刻仍适用统一误差界，启动项取最早可能时刻。仅需移动名义近路
+折线扣零点后的卷积，其导数由已知折线斜率的卷积及首值阶跃项组成。
+分别用稳态增益和全部镜像峰值之和控制，再乘错钟和增益上界。允许
+远路逐点独立错钟，仍以近路为参考钟，记录器零漂按远路名义时刻计。
