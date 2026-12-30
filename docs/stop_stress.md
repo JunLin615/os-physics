@@ -1990,3 +1990,42 @@ axial 是轴向位移的张量积阶次，transverse 是两个横向位移的阶
 均抑制。x=0 固定 x 位移，x=L 固定 y 位移，z=0 固定 z 位移。精确静力
 凝聚至轴向端面，solution_m 为张量顺序的端面系数。逐像素积分形函数，
 用独立勒让德递推核对。分别检查格数和总力。改变阶次或格数后离散问题不同。
+
+### From pixel means to distributed springs / 从格均到分布弹簧
+
+```sh
+python -Werror -m benchmarks.guide_front --pixels 8 16 --depth 0 3
+```
+
+Keep the cubic displacement space and both gaps. At the verified pixel
+solution, os_physics.guide_front.evaluate substitutes each cell's local
+coordinates and converts the tensor polynomial to degree-three Bernstein
+form. A cell with nonnegative controls and a positive maximum is active
+almost everywhere. Integrate its square with the Bernstein Gram matrix.
+Split mixed cells into four equal children. On remaining mixed cells
+apply the positive part or its square to the mean for a lower bound,
+and average that function of the controls for an upper bound. These
+are rational intervals on the supplied trace.
+
+For the same finite displacement space, write D for total potential
+with mean springs and C for distributed springs. Let u minimize D
+and v minimize C. Jensen gives D ≤ C. Thus C(u)−C(v) ≤ C(u)−D(u).
+For penalty k max(x,0)²/2 the tangent remainder from y to x is at least
+the squared pressure change divided by 2k, including changes of sign.
+Linear load terms cancel by stationarity at v, and the elastic remainder
+is nonnegative. Integrating and using Cauchy–Schwarz on either face of
+area A gives a force change at most sqrt(2kA [C(u)−D(u)]).
+rebalanced_N expands the fixed-trace force interval by this amount
+using both faces' energy differences. It does not bound the response
+of a higher order solid or provide an active set after rebalancing.
+
+固定三次位移空间与两侧间隙。在已验证的格均解上，把每格端面多项式
+换为三次 Bernstein 形式。非负且非零的控制值对应几乎处处受力，平方
+用 Gram 阵积分。异号格四分，末层以平均值的正部及其平方下估，以各控制
+值对应函数的平均上估。均为给定端面上的有理区间。
+
+同一有限位移空间，格均与分布弹簧的总势能分别为 D、C，极小点分别为
+u、v。由凸性得到上式能量差界。罚能相对 v 处切线的余量至少为压力变化
+平方除以两倍刚度，包括跨零情形。由平衡消去一次项，弹性余量非负，
+再对单面使用柯西不等式，按上式用两面能差扩展单面反力区间。所得
+rebalanced_N 不约束更高阶实体，也不能确定重平衡后的活动集。
