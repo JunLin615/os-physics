@@ -630,3 +630,51 @@ assumed preparation. They do not bound all clocks or meshes.
 −76.699/−27.091 变为 −48.479/+18.417 毫开。DOP853 与 Radau
 均在改时后再次超温，总超温约 3.849618 毫秒。可达样本只针对所设
 预热方案，未覆盖全部时序和网格。
+
+### A frozen pressure stroke / 冻结压力下的滑移前沿
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.shoe_front --divisions 2 --levels 0 2 4 6
+python -m benchmarks.shoe_front --divisions 3 --levels 0 2 4 6
+```
+
+Repeat the positive heater study above. At preparation and each completed
+hold end, solve the normal contact problem again with the solid solver.
+Compare contact area to the thermal path and normal force to the assembled
+reaction. Each snapshot starts a **separate** uniform 0.3 µm tangential
+ramp from zero shear at frozen pressure and fixed pairing. With tangential
+stiffness k = 10¹² Pa/m and friction μ = 0.2, the sliding band at the end
+is 0 < p < kD/μ = 1.5 MPa for travel D. Clip each signed P1 pressure
+triangle on both lines. Integrate μp(D−μp/k) on the band for dissipation
+and min(μp,kD)²/(2k) on the contact for stored energy. For constant speed,
+`mean_sliding_m2` integrates the sliding fraction 1−μp/(kD) over the band.
+Each centroid level quarters each triangle once more, keeping the same
+pressure field. No tangential feedback, re-pairing or heating by friction
+is included. Do not sum these independent strokes as a cycle.
+
+对上节正热源可达路径，在预热和各已完成换浴段末用实体求解器重算
+法向接触，分别复核路径接触面积与装配反力。每个时刻**独立**从零剪力
+出发，冻结压力和配对，匀速切向移动 0.3 µm。切向刚度 10¹² Pa/m，
+摩擦系数 0.2。按带符号一次压力的零线与 1.5 MPa 等值线裁剪三角形，
+在两线间积分摩擦耗散，另算接触区弹性储能和行程内平均滑移面积。
+重心法每级将三角形一分为四，压力场不变。未反馈切向力和摩擦热，
+不能把这些独立行程相加当作循环耗散。
+
+First nominal warm exit, 27 nodes, synthetic inputs, 1 MJ/(m³ K).
+第一段标称暖浴结束，27 节点合成输入，体积热容 1 MJ/(m³ K)。
+
+| f | Centroids 0 / 2 / 4 / 6 重心滑移面积 mm² | Clipped 裁剪 mm² | Dissipated 耗散 µJ |
+|---:|---:|---:|---:|
+| 0 | 50 / 52.344 / 52.197 / 51.904 | 51.869 | 0.82488 |
+| 0.5 | 75 / 60.156 / 57.813 / 57.574 | 57.586 | 0.90614 |
+| 1 | 75 / 60.938 / 60.693 / 60.864 | 60.913 | 0.95069 |
+
+For f = 0.5 the nominal five holds give [3.92182216, 3.92182261] ms
+above 320 K on the dense interpolants. Unresolved intervals and failed
+holds remain in the output. Clipping resolves the spatial integral only
+for each supplied pressure field. It cannot bound mesh or trajectory error.
+
+半一致热容时，标称五段插值历程超过 320 K 共 [3.92182216, 3.92182261] ms。
+保留各段未决区间与失败。裁剪只核对给定压力场的空间积分，无法界定
+网格和轨迹误差。
