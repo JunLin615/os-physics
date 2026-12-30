@@ -2042,3 +2042,24 @@ one timing pair only. Failure to recover an optimum leaves it unresolved.
 滞后与停热组合，在每个网格上重算全部三个阶跃，包括起始升温，并用
 实际浮点停热时刻核对独立时间戳允许差。结果仅限指定组合，未能恢复
 最优基的行保留未决。
+
+### When the joint fit fails / 联合拟合失败时
+
+Run the original `panel_joint_readout` example above. For each missing
+optimum, retain `unresolved` and attempt a second LP. Remove the bounds
+involving the quantity being minimized. Keep both absolute offset bounds,
+the calibration and gain constraints and any specified offset difference.
+Minimize half the maximum prediction spread over pulse samples. Check both
+primal and dual feasibility using rational arithmetic on the input tables.
+`pulse_deficit_K` is that minimum minus the remaining pulse radius.
+A positive value proves incompatibility for this fixed timing and budget
+model. Missing `budget_incompatible` means no verified second basis.
+A nonpositive deficit does not recover the original optimum.
+
+运行上文原始 `panel_joint_readout` 示例。若未得最优基，保留 `unresolved`，
+另作线性规划，去掉与原目标变量相关的约束，保留两个绝对零偏界、标定、
+增益约束及已指定的零偏差限。最小化所有补测时刻最大预测极差的一半，
+用输入表对应有理数复核原始与对偶可行性。`pulse_deficit_K` 为该最小值
+减去剩余脉冲允许半径。正值仅证明指定时序和余量模型下不相容。
+缺少 `budget_incompatible` 表示第二次亦未获可验证基。非正缺口不能
+代替原目标最优值。

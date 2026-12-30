@@ -112,6 +112,7 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
     # |a|+|b-a|+|b| = 2 max(a,b) for nonnegative gains.
     kernel = 2*(1+rel)*F(step_K)
     radius = F(p["allowance_K"])-penalty-kernel
+    fixed_count = len(rows)
     for left, right in permutations(predictions, 2):
         for a, b in zip(left, right, strict=True):
             rows.append(([l-r for l, r in zip(a, b, strict=True)], 2*radius))
@@ -120,6 +121,18 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                   sample_penalty_K=_range([penalty]), selected=selected,
                   step_K=step_K, kernel_penalty_K=_range([kernel]))
     if solution is None:
+        # Drop only constraints involving the old objective: either the
+        # offset difference (both offsets still individually bounded), or
+        # measured fraction differences (the given offset limit remains).
+        # Minimize half the maximum spread at any pulse sample instead.
+        fixed = [(v, rhs) for v, rhs in rows[:fixed_count] if not v[-1]]
+        widths = [(v[:-1]+[-2], 0) for v, _ in rows[fixed_count:]]
+        phase = optimize(fixed+widths, 128)
+        if phase is not None:
+            cost = phase[-1]
+            result.update(minimum_pulse_radius_K=_range([cost]),
+                          pulse_deficit_K=_range([cost-radius]),
+                          budget_incompatible=cost > radius)
         return dict(result, unresolved="no verified joint optimum")
     x, y, b, u, v, c, *gains, cost = solution
     values = [[dot(r, solution) for r in m] for m in predictions]
