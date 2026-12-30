@@ -10691,3 +10691,35 @@ Bernstein interpolation now use 60 digits before rounding. The same
 test passes. 单位斜率跳跃对照初次双精度误差达 4.99e−14，
 超过 1e−14 判据。竖向辛普森积分与 Bernstein 插值改用 60 位后
 再舍入，原判据通过。
+
+### Change the trial space at the join / 改变格界试解空间
+
+`OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.base_probe_aperture_splines`
+keeps the Q3 n=2 mesh and the previous vertical translation. With
+z normalized to [−1,1], use the four global cubics' monomials and
+positive-part powers (z₊)ᵏ with c < k ≤ 3. Orthonormalize their nodal
+values and embed this basis at every x,y station of each component.
+Transform mass, stiffness, base drive and both sensor rows consistently
+and solve all modes anew. C0 spans the original nodal space. Its clock
+estimates may vary slightly because the modal basis and the absolute
+sums in the interpolation allowance can change.
+
+固定 Q3 n=2 网格和前述竖向平移。z 归一化到 [−1,1]，使用零至三次
+单项式和 (z₊)ᵏ，c < k ≤ 3。节点值正交化后，将这组基嵌入各位移
+分量的每个 x,y 位置。同变换质量、刚度、基座激励和两个观测行，
+重新求解全部模态。C0 张成原空间，模态基及插值余项中的绝对值和
+可能改变，时钟范围会有微小变化。
+
+| z continuity / 连续性 | Modes / 模态 | Gate 5 zeros / 第五窗零点数 | At z shift +12 mm / 终点 (pm) |
+|---|---:|---:|---|
+| C0 | 1764 | 5 | [5.94,7.91] |
+| C1 | 1512 | 1 | [10.26,12.07] |
+| C2 | 1260 | 0 | [−3.28,−1.55] |
+| C3 | 1008 | 0 | [−16.29,−15.16] |
+
+The C1 crossing lies within [6.883,7.472] mm. Enforcing continuity
+removes degrees of freedom and changes the displacement field.
+The counts describe fixed synthetic modal estimates. Continuum root
+count, rounding and space errors remain open. C1 零点位于
+[6.883,7.472] mm。提高连续性同时减少了自由度并改变位移场，
+根数仅描述固定合成模态估计，连续体根数、舍入和空间误差仍未定。

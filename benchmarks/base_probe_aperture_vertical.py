@@ -41,6 +41,10 @@ def study(space, resolution, divisions=2):
     else:
         raise ValueError("use Q3 n=1,2 or Ritz p=3,4")
     modes, = aperture(data, forms, partial(controls, measure, p, segments))
+    return check(data, probe, modes, segments, p, divisions, space, resolution)
+
+
+def check(data, probe, modes, segments, p, divisions, space, resolution):
     rows = envelope(*modes, data["times_s"], probe["readout"]["tau_s"],
                     probe["windows_s"][-1:], divisions=divisions)
     cells = []
