@@ -65,7 +65,7 @@ def dense_coupon(*, nodal=False, divisions=1, tolerance_N=1e-10):
 
     face_area = 5e-5/divisions**2
 
-    def mechanics(t, *, nodal_tangent=False, flux_weight=None):
+    def mechanics(t, *, nodal_tangent=False, flux_weight=None, return_gap=False):
         # Two tied planes or separate nodal rises.
         u = np.zeros(3*n)
         for _ in range(20):
@@ -81,6 +81,8 @@ def dense_coupon(*, nodal=False, divisions=1, tolerance_N=1e-10):
             u[free] -= np.linalg.solve(tangent, residual[free])
         else:
             raise RuntimeError("contact equilibrium unresolved")
+        if return_gap:
+            return float(-np.max(d[right == 1.]))
         stress = E*(G@u-alpha*(projection@t))
         if not nodal or nodal_tangent:
             # The pressure vanishes on the moving cut, so the tangent uses
