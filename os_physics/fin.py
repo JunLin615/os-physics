@@ -284,6 +284,9 @@ def solve(times_s, boundary_K, length_m, position_m, diffusivity_m2_s, loss_per_
     if thermometer is not None:
         thermometer = dict(thermometer)
         windows = thermometer.pop("windows_s", None)
+        trigger = thermometer.pop("window_shift_s", 0.)
+        if not 0 <= trigger < math.inf or (trigger and windows is None):
+            raise ValueError("window_shift_s requires windows and a finite nonnegative shift")
 
     def observe(result, t, a, room, error, slopes=None):
         if thermometer is not None:
@@ -329,6 +332,21 @@ def solve(times_s, boundary_K, length_m, position_m, diffusivity_m2_s, loss_per_
                 or not np.all((0 <= spans) & (spans <= t[-1]))
                 or not np.all(spans[:, 0] < spans[:, 1])):
             raise ValueError("need increasing [start, end] windows inside the fin history")
+        if trigger:
+            if np.any(spans[:, 0] < trigger) or np.any(spans[:, 1]+trigger > t[-1]):
+                raise ValueError("shifted windows must stay inside the history")
+            # Bound the entire material and sensor histories, including
+            # off-grid physical boundary jumps and inverse-lag deviations.
+            physical = np.r_[a[:-1]+correction, a[1:]+correction]
+            initial_band = sum(abs(modes))+initial_error_K
+            base = room-ambient_K
+            indicated = result.get("indication_radius_K", [0.])[-1]
+            low = min(min(physical)-boundary_error_K, u-initial_band, np.min(base-error))-indicated
+            high = max(max(physical)+boundary_error_K, u+initial_band, np.max(base+error))+indicated
+            sensor_start = thermometer["initial_K"]-ambient_K
+            sensor_error = thermometer.get("initial_error_K", 0.)
+            span = max(high, sensor_start+sensor_error)-min(low, sensor_start-sensor_error)
+            speed = span/thermometer["lag_s"]
         grid = np.unique(np.r_[t, spans.ravel()])
         if len(grid) == len(t):
             sensor = result["thermometer"]
@@ -349,5 +367,15 @@ def solve(times_s, boundary_K, length_m, position_m, diffusivity_m2_s, loss_per_
             exposures.append(dict(start_s=float(left), end_s=float(right),
                                   mean_K=float(weights@sensor["interval_mean_K"][i:j]),
                                   radius_K=float(weights@sensor["interval_radius_K"][i:j])))
+            if trigger:
+                y, r = sensor["indicated_K"], sensor["radius_K"]
+                # Integrate the endpoint difference along a common time
+                # shift. Its change is bounded by twice the speed.
+                difference = abs(y[j]-y[i])+r[i]+r[j]
+                cost = trigger*min(speed, span/(right-left),
+                                   (difference+speed*trigger)/(right-left))
+                row = exposures[-1]
+                row.update(shift_radius_K=float(cost), window_shift_s=trigger,
+                           radius_K=float(row["radius_K"]+cost))
         result["thermometer"]["windows"] = exposures
     return result
