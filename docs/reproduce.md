@@ -1908,3 +1908,33 @@ receive the first-step flag. No general contact solver settings change.
 残差继续增大。最小值严格为正即可排除所有压紧根，不能由此约束浮点
 装配误差。整步下限仅约 4.118 nJ，二分和四分后为 8.75 和 10 J。
 未决历程另报，标志只用于完整结果的第一步。未改通用求解设置。
+
+### Root existence versus reaching a branch / 有根与可达
+
+```sh
+python -Werror -m benchmarks.shoe_fold_initial
+python -Werror -m benchmarks.shoe_fold_initial --relaxation .5
+python -Werror -m benchmarks.shoe_fold_initial --cold
+```
+
+For the same synthetic coupon, change only the initial temperature T₀.
+The cold energy defect becomes 2(T−T₀) J. The compressed quadratic
+above shifts by −2(T₀−300) J, so half its former minimum gives the
+critical initial rise. At the original duration it takes about
+2.058824 nK. Compare the actual binary T₀ to the rational critical
+temperature before rounding the two root locations for display.
+
+At +2.0 and +2.1 nK the first step has zero and two warm roots
+respectively. A, B and C accept near 310 K in one warm-seeded update
+in both cases. At +2.1 nK the nearest root remains about 14.35 µK
+away. Throughout T₀<305 K the exact continuous trajectory stays
+detached at T₀, since the heat source vanishes in this open region.
+Halving the step recovers T₀ in these tests. The unperturbed failure
+on C with half relaxation remains unresolved. These nanokelvin inputs
+stress the numerical decision, without implying instrument precision.
+
+仅改变初温，压紧支热账整体减去两倍初温增量，按有理数先判断根数。
+临界增量约 2.058824 nK。+2.0 和 +2.1 nK 时分别无暖根和有两个
+暖根，三栈暖初猜却都一步接受约 310 K，后者离最近根仍约 14.35 µK。
+低于 305 K 时无接触热源，连续历程恒为初温。步长二分恢复此结果。
+保留 C 栈零扰动、半松弛未决。此为数值压力测试，不代表仪器精度。
