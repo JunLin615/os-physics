@@ -4730,3 +4730,36 @@ This does not settle the stress error.
 2.5 mm 方区在局部对角线两角无法同时保持面积、零外泄及重心。
 以测区宽度为单位，从角向内量得 y+z/3 至少 2/5，目标仅 1/3。
 各八格时四角均可行，仍未确定应力误差。
+
+### Which loads share the calibration error? / 哪些载荷共同影响标定？
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.layer_load_modes
+python -m benchmarks.layer_load_modes --emit | os-physics - --fields mechanics/section_meter
+```
+
+For a few known error patterns use section_meter.shared_modes_N in
+place of shared_mode_N. Map each mode name to a complete table of
+signed force coefficients in N. Each amplitude independently ranges
+from −1 to +1 and stays fixed across all observations and predictions.
+The amplitude result contains marginal ranges by name. Inspect witness
+for jointly feasible values. Exact vertex enumeration in reciprocal
+gain, scaled zero, amplitudes and extra error grows combinatorially.
+
+On the synthetic cold rod with zero Poisson ratios, a relative change
+in right-end traction contributes 7 MPa times the change times section
+area. The same relative change in axial acceleration contributes the
+opposite amount scaled by the remaining length fraction. At ±1% each,
+the 4 and 83.5 N observations still require about 2.202 N extra error.
+At ±5% they allow a held-out full-section reading of 308.006–317.550 N.
+This excludes load redistribution by lateral restraint or thermal gradients.
+
+在 section_meter 中用 shared_modes_N 代替 shared_mode_N。每个名称对应
+所有截面的有符号力系数（N）。每个幅度独立取 [−1,1]，跨观测和留出
+保持一致。amplitude 给出各自范围，联合可行值见 witness。按增益倒数、
+缩放零位、幅度及额外误差做有理顶点枚举，组合数增长快，宜用于少数模式。
+零泊松比合成冷杆上，右端面力相对变化乘 7 MPa 和面积；轴向加速度
+同幅相对变化取反号，再乘剩余长度占比。两项各 ±1% 时，4 与 83.5 N
+仍需约 2.202 N 额外误差。各 ±5% 时整截面留出约 308.006–317.550 N。
+未计侧限和温度梯度引起的重分布。
