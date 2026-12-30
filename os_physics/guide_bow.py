@@ -1,4 +1,6 @@
 """Complementary-work bounds on the thermal bow of a supported square."""
+from itertools import product
+
 import numpy as np
 from numpy.polynomial import legendre
 from scipy.linalg import lstsq
@@ -65,7 +67,7 @@ def _project(matrix,rhs):
     return matrix @ coef
 
 
-def _fields(p,h,nu,normal,shear,thermal):
+def _fields(p,h,nu,normal,shear,thermal,free=None):
     x,w = legendre.leggauss(p+2)
     n = len(x)
     w /= 2
@@ -82,10 +84,13 @@ def _fields(p,h,nu,normal,shear,thermal):
         return np.vstack([v.reshape(-1,v.shape[-1]) for v in (volume,surface)])
 
     # Both right sides are represented by work against compatible modes.
-    eigen = np.zeros((6,n**3,2))
-    eigen[:3,:,0] = np.tile(thermal[0]+(thermal[1]-thermal[0])*(x+1)/2,n*n)
-    traction = np.zeros((3,2,n*n,2))
-    traction[2,1,:,1] = -30*np.repeat((3*x*x-1)/2,n)
+    thermal = np.atleast_2d(thermal)
+    columns = len(thermal)+1
+    eigen = np.zeros((6,n**3,columns))
+    for col,(low,high) in enumerate(thermal):
+        eigen[:3,:,col] = np.tile(low+(high-low)*(x+1)/2,n*n)
+    traction = np.zeros((3,2,n*n,columns))
+    traction[2,1,:,-1] = -30*np.repeat((3*x*x-1)/2,n)
     rhs = vector(scale*metric(eigen,nu,inverse=True),face[None,None,:,None]*traction/
                  np.where(springs>0,springs,1.))
     modes = np.hstack([vector(scale*metric(e,nu,inverse=True),springs*ends(u))
@@ -96,14 +101,17 @@ def _fields(p,h,nu,normal,shear,thermal):
     def equilibrium(stress):
         # Foundation reactions in the generalized stress oppose sigma.n.
         reaction = ends(stress[[4,5,2]])*np.array([1.,-1.])[None,:,None,None]
+        if free is not None:
+            reaction[:2,free] = 0.
         return vector(scale*metric(stress,nu),
                       np.divide(reaction,springs,out=np.zeros_like(reaction),where=springs>0))
-    static = np.hstack([equilibrium(s) for s in _static(x,p,h,shear)])
+    constrained = shear if free is None else np.where(free,0.,shear)
+    static = np.hstack([equilibrium(s) for s in _static(x,p,h,constrained)])
     defect = rhs+_project(static,trial-rhs)-trial
     return rhs,trial,defect
 
 
-def solve(width_m,thickness_m,E_Pa,nu,alpha_per_K,delta_K,normal_N_m3,tangent_N_m3,*,degree=4):
+def solve(width_m,thickness_m,E_Pa,nu,alpha_per_K,delta_K,normal_N_m3,tangent_N_m3,*,degree=4,uncertainty=None):
     """Bound a P2-weighted mean of the upper face's normal displacement."""
     if not all(_number(v) and v>0 for v in (width_m,thickness_m,E_Pa)):
         raise ValueError("positive width, thickness and Young modulus required")
@@ -122,7 +130,88 @@ def solve(width_m,thickness_m,E_Pa,nu,alpha_per_K,delta_K,normal_N_m3,tangent_N_
     center = direct+(rhs[:,0]-u[:,0]) @ u[:,1]+.5*(r[:,0] @ r[:,1])
     gaps = np.linalg.norm(r,axis=0)
     radius = .5*gaps[0]*gaps[1]
-    return dict(degree=degree,trial_rad=float(direct),center_rad=float(center),
+    extra = {}
+    if uncertainty is not None:
+        extra["uncertainty"] = _range(uncertainty,degree,thickness_m/width_m,nu,scale,
+                                      alpha_per_K,delta_K,normal,shear)
+    return dict(**extra,degree=degree,trial_rad=float(direct),center_rad=float(center),
                 radius_rad=float(radius),bow_rad=[float(center-radius),float(center+radius)],
                 thermal_gap_J=float(gaps[0]**2*E_Pa*width_m**3),
                 observation_gap_per_J=float(gaps[1]**2/(E_Pa*width_m**3)))
+
+
+def _excess(x,z,lo,hi,spatial):
+    """Upper bound added spring terms relative to unit stiffness ratio."""
+    xx = np.sum(x*x)
+    if lo==0.:
+        # Static reaction was constrained to zero for this entire face.
+        return (hi-1)*xx
+    zz = np.sum(z*z)
+    a = (lo-1)*xx+(1/lo-1)*zz
+    b = (hi-1)*xx+(1/hi-1)*zz
+    if not spatial or lo==hi:
+        return max(a,b)
+    scaled = z/np.sqrt(lo*hi)
+    product_bound = np.linalg.norm(x-scaled)*np.linalg.norm(x+scaled)
+    simple = (hi-1)*xx+(1/lo-1)*zz
+    return min(simple,(a+b+(hi-lo)*product_bound)/2)
+
+
+def _envelope(rhs,u,r,n,intervals,spatial):
+    """Use one Young scale for both volume and all supports."""
+    if not np.any(rhs[:,0]):
+        return [0.,0.]
+    center = rhs[:,1] @ u[:,0]+(rhs[:,0]-u[:,0]) @ u[:,1]+.5*(r[:,0] @ r[:,1])
+    gaps = np.linalg.norm(r,axis=0)
+    x = u[-6*n*n:].reshape(3,2,-1,2)
+    z = x+r[-6*n*n:].reshape(x.shape)
+    terms = []
+    for sl,side,lo,hi in intervals:
+        terms.append((x[sl,side],z[sl,side],lo,hi))
+    # Any positive multiplier suffices. Include the best nominal one.
+    ref = np.sqrt(gaps[1]/gaps[0]) if min(gaps)>0 else 1.
+    result = []
+    for sign in (-1.,1.):
+        best = np.inf
+        for scale in ref*np.exp2(np.arange(-16,17)/2):
+            bound = (scale*gaps[0])**2+(gaps[1]/scale)**2
+            for a,b,lo,hi in terms:
+                v = scale*a[...,0]-sign*a[...,1]/scale
+                t = scale*b[...,0]+sign*b[...,1]/scale
+                bound += _excess(v,t,lo,hi,spatial)
+            best = min(best,bound)
+        result.append(float(center+sign*best/4))
+    return result
+
+
+def _range(spec,p,h,nu,scale,alpha,delta,normal,shear):
+    keys = {"normal_N_m3","tangent_N_m3","delta_K","spatial"}
+    if not isinstance(spec,dict) or not spec or set(spec)-keys:
+        raise ValueError("uncertainty expects spring or temperature intervals and optional spatial")
+    spatial = spec.get("spatial",False)
+    if type(spatial) is not bool:
+        raise ValueError("spatial must be boolean")
+
+    def box(key,nominal):
+        rows = _table(spec.get(key,np.column_stack([nominal,nominal])),(2,2),key)
+        if np.any(rows[:,0]>nominal) or np.any(rows[:,1]<nominal):
+            raise ValueError(f"{key} intervals must contain nominal values")
+        return rows
+    temperatures = box("delta_K",delta)
+    normal_box = box("normal_N_m3",normal)
+    tangent_box = box("tangent_N_m3",shear)
+    if np.any(normal_box<=0) or np.any(tangent_box<0):
+        raise ValueError("need positive normal and nonnegative tangent stiffnesses")
+    # A positive reference retains the slip trial even for a zero lower end.
+    tangent = np.where(shear>0,shear,tangent_box[:,1]/2)
+    intervals = []
+    for sl,ref,values in ((slice(0,2),tangent,tangent_box),(slice(2,3),normal,normal_box)):
+        for side,(value,(lo,hi)) in enumerate(zip(ref,values)):
+            if lo<hi:
+                intervals.append((sl,side,lo/value,hi/value))
+    corners = np.unique(list(product(*temperatures)),axis=0)
+    fields = _fields(p,h,nu,normal*scale,tangent*scale,alpha*corners,free=tangent_box[:,0]==0.)
+    results = [_envelope(*(a[:,[i,-1]] for a in fields),p+2,intervals,spatial)
+               for i in range(len(corners))]
+    return dict(bow_rad=[min(row[0] for row in results),max(row[1] for row in results)],
+                spatial=spatial,delta_K=corners.tolist(),corner_bow_rad=results)
