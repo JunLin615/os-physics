@@ -47,7 +47,7 @@ def summary(result):
     for name in ("0.12", "0.18"):
         held = [row["experiments"][name] for row in result["holdouts"]]
         if held and all("readings" in row for row in held):
-            pairs = [row["readings"]["extension"]["predicted_m"] for row in held]
+            pairs = [next(iter(row["readings"].values()))["predicted_m"] for row in held]
             data["prediction_m_at_"+name] = [min(a for a, b in pairs), max(b for a, b in pairs)]
     return data
 

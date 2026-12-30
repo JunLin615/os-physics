@@ -619,3 +619,51 @@ shared 中先将带符号响应与直接位移相加再取绝对值。此时 bou
 
 合成支座 ±10 nm 平移时，绝对位移 9.6038–9.6115 µm，相对伸长
 9.6004–9.6150 µm。止挡抵抗平移。单改仪表零偏不会改变实际压缩量。
+
+### Which datum identifies a shifted support? / 哪种基准能识别支座移动？
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.stop_datum
+python -m benchmarks.stop_datum --shifted
+python -m benchmarks.stop_datum --shifted --relative
+python -m benchmarks.stop_datum --shifted --relative --neighborhood --depth 3
+python -m benchmarks.stop_datum --shifted --relative --emit | os-physics - --fields possible_support_m,holdouts/0/status
+```
+
+In stop_gap_range, `support_m` adds one physical support displacement
+coordinate to the cyclic subdivision. Give `support_weights` in each job
+as unique [fixed vertex DOF, dimensionless signed weight] pairs. Prescribe
+the midpoint displacement times each weight and propagate the remaining
+half-width with stop_support_error_m. This requires fixed coordinates
+without separate prescriptions and excludes rollers. The one amplitude
+is common across all experiments. Readout zero still acts after equilibrium.
+
+In the [synthetic study](https://github.com/JunLin615/os-physics/issues/67#issuecomment-8222544581),
+translating the supports and the gap by s translates the solution by s.
+Strain and penetration stay unchanged. Reducing the instrument zero by s
+then preserves **every** absolute reading, including both new loads.
+But the relative extension is unchanged mechanically, so its indication
+decreases by s. This assumes the same instrument zero in both setups.
+
+The original and shifted (s = 40 nm) centers fit all absolute bands.
+With independent pressure integration and 5 nm half-widths, the relative
+holdout excludes the shifted center and its whole ±2 nm neighborhood
+in support, gap and instrument zero with ±1% stiffness. The unsubdivided
+neighborhood remains unresolved on training alone. This distinguishes
+these alternatives without establishing uniqueness.
+
+stop_gap_range 用 support_m 增加一维共同支座位移，参与轮换切分。每个工况
+提供 support_weights，即不重复的 [固定顶点自由度、无量纲带符号权重]。
+将中点位移乘权重作为指定位移，余下半宽经 stop_support_error_m 传播。
+所选坐标必须固定且无其他指定位移，不支持滚动约束。仪表零偏在求平衡后
+才加入读数。
+
+合成例中支座和间隙都增加 s，平衡解整体平移 s，应变和穿透不变。再将
+仪表零偏减小 s，则所有对台架绝对读数均不变，包括两个新载荷。相对伸长
+在力学上不变，其示值则减小 s。两种设置假设仪表零偏相同。
+
+原始中心和 s = 40 nm 的平移中心均满足所有绝对读数。以独立压力积分、
+5 nm 半宽的相对读数留出，可排除平移中心及其支座、间隙、零偏均 ±2 nm，
+刚度 ±1% 的整个邻域。仅训练时未经切分的邻域仍未决。区分这两组不代表
+唯一辨识。

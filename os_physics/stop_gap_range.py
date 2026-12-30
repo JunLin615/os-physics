@@ -12,7 +12,20 @@ def _limits(pair):
     return pair
 
 
-def _trial(model, index, observations, lo, hi, stiffness=None):
+def _move_support(model, weights, support):
+    lo, hi = support
+    center = .5*lo+.5*hi
+    radius = max(center-lo, hi-center)
+    fixed = [i for i in model["fixed"] if i not in weights]
+    imposed = list(model.get("prescribed_m", ()))
+    imposed.extend([i, center*w] for i, w in weights.items())
+    errors = [[i, radius*w] for i, w in weights.items()]
+    return dict(model, fixed=fixed, prescribed_m=imposed, stop_support_error_m=errors)
+
+
+def _trial(model, index, observations, weights, lo, hi, stiffness=None, support=None):
+    if support is not None:
+        model = _move_support(model, weights, support)
     center = lo+.5*(hi-lo)
     if hi-center > center:
         center = math.nextafter(center, hi)
@@ -33,7 +46,8 @@ def _trial(model, index, observations, lo, hi, stiffness=None):
     try:
         data = solid.solve(**dict(model, stops=stops, stop_gap_errors_m=errors))["stop_shift"]
     except ValueError as exc:
-        if "stop equilibrium did not converge" not in str(exc) and "line search failed" not in str(exc):
+        if not any(msg in str(exc) for msg in ("stop equilibrium did not converge", "line search failed",
+                                                  "clip_P1 equilibrium did not converge")):
             raise
         return dict(unresolved=str(exc))
     except (ArithmeticError, RuntimeError) as exc:
@@ -71,14 +85,17 @@ def _union(rows, states):
     return result
 
 
-def _jobs(experiments):
+def _jobs(experiments, moving=False):
     if not isinstance(experiments, dict) or not experiments:
         raise ValueError("named experiments required")
+    required = {"structure", "stop", "observed_m"}
+    if moving:
+        required.add("support_weights")
     jobs = {}
     for name, spec in experiments.items():
         if (not isinstance(name, str) or not name or not isinstance(spec, dict)
-                or set(spec) != {"structure", "stop", "observed_m"}):
-            raise ValueError("name each experiment and specify structure, stop and observed_m")
+                or set(spec) != required):
+            raise ValueError(f"name each experiment and specify {sorted(required)}")
         model, index, observations = spec["structure"], spec["stop"], spec["observed_m"]
         if (not isinstance(model, dict) or "stop_gap_errors_m" in model
                 or "stop_stiffness_relative_errors" in model or type(index) is not int
@@ -89,28 +106,42 @@ def _jobs(experiments):
             raise ValueError("observed_m must select named stop observations")
         for pair in observations.values():
             _limits(pair)
-        jobs[name] = model, index, observations
+        weights = {}
+        if moving:
+            terms = spec["support_weights"]
+            if not isinstance(terms, list) or not terms or "stop_support_error_m" in model:
+                raise ValueError("specify one support mode per experiment")
+            prescribed = {i for i, _ in model.get("prescribed_m", ())}
+            for term in terms:
+                if (not isinstance(term, list) or len(term) != 2 or type(term[0]) is not int
+                        or term[0] not in model.get("fixed", ()) or term[0] in prescribed
+                        or term[0] in weights or type(term[1]) not in (float, int)
+                        or not math.isfinite(term[1])):
+                    raise ValueError("give unique [fixed vertex DOF, finite weight] terms")
+                weights[term[0]] = term[1]
+        jobs[name] = model, index, observations, weights
 
     return jobs
 
 
-def solve(source, gap_m, experiments, depth, stiffness_N_m3=None, zero_m=None, holdouts=None):
+def solve(source, gap_m, experiments, depth, stiffness_N_m3=None, zero_m=None, holdouts=None, support_m=None):
     """Bound shared clearance, optional stiffness and a common additive reading zero."""
     lo, hi = _limits(gap_m)
     if lo < 0. or type(depth) is not int or depth < 0:
         raise ValueError("nonnegative gap and nonnegative integer depth required")
     if not isinstance(source, str) or not source.strip():
         raise ValueError("source and named experiments required")
-    jobs = _jobs(experiments)
-    if any(arg is not None for arg in (stiffness_N_m3, zero_m, holdouts)):
+    support = None if support_m is None else _limits(support_m)
+    jobs = _jobs(experiments, support is not None)
+    if any(arg is not None for arg in (stiffness_N_m3, zero_m, holdouts, support)):
         stiffness = None if stiffness_N_m3 is None else _limits(stiffness_N_m3)
         if stiffness is not None and stiffness[0] <= 0:
             raise ValueError("positive stiffness required")
         zero = [0., 0.] if zero_m is None else _limits(zero_m)
-        withheld = {} if holdouts is None else _jobs(holdouts)
+        withheld = {} if holdouts is None else _jobs(holdouts, support is not None)
         if jobs.keys() & withheld.keys():
             raise ValueError("distinct training and holdout names required")
-        return _joint(source, jobs, withheld, depth, [lo, hi], stiffness, zero)
+        return _joint(source, jobs, withheld, depth, [lo, hi], stiffness, zero, support)
 
     stack = [(lo, hi, 0)]
     rows = []
@@ -171,14 +202,14 @@ def _projection(rows, key):
     return out
 
 
-def _children(gap, stiffness, level):
+def _children(gap, stiffness, support, level):
     # Alternate nondegenerate coordinates, never bisect the zero.
-    for axis in (level % 2, 1-level % 2):
-        box = [gap, stiffness]
-        if box[axis] is None:
-            continue
+    box = [gap, stiffness, support]
+    axes = [i for i, pair in enumerate(box) if pair is not None and pair[0] < pair[1]]
+    for offset in range(len(axes)):
+        axis = axes[(level+offset) % len(axes)]
         lo, hi = box[axis]
-        mid = lo+.5*(hi-lo)
+        mid = .5*lo+.5*hi
         if lo < mid < hi:
             for interval in ([mid, hi], [lo, mid]):
                 box[axis] = interval
@@ -186,24 +217,26 @@ def _children(gap, stiffness, level):
             return
 
 
-def _joint(source, jobs, withheld, depth, gap, stiffness, zero):
-    stack = [(gap, stiffness, 0)]
+def _joint(source, jobs, withheld, depth, gap, stiffness, zero, support):
+    stack = [(gap, stiffness, support, 0)]
     rows = []
     solves = 0
     checks = []
     while stack:
-        gap, stiffness, level = stack.pop()
-        results = {name: _trial(*job, *gap, stiffness) for name, job in jobs.items()}
+        gap, stiffness, support, level = stack.pop()
+        results = {name: _trial(*job, *gap, stiffness, support) for name, job in jobs.items()}
         solves += len(jobs)
         row = _window(results, jobs, zero)
         if row["status"] == "unresolved" and level < depth:
-            children = list(_children(gap, stiffness, level))
+            children = list(_children(gap, stiffness, support, level))
             if children:
                 stack.extend(children)
                 continue
         rows.append(dict(row, gap_m=gap, stiffness_N_m3=stiffness, experiments=results))
+        if support is not None:
+            rows[-1]["support_m"] = support
         if withheld and row["status"] != "excluded":
-            held = {name: _trial(*job, *gap, stiffness) for name, job in withheld.items()}
+            held = {name: _trial(*job, *gap, stiffness, support) for name, job in withheld.items()}
             solves += len(held)
             # An outer zero interval suffices for exclusion. For guaranteed
             # agreement require the same zero to fit *all* training readings.
@@ -219,7 +252,8 @@ def _joint(source, jobs, withheld, depth, gap, stiffness, zero):
                 for reading in result.get("readings", {}).values():
                     reading["predicted_m"] = [x+y for x, y in zip(reading["interval_m"], row["possible_zero_m"])]
             checks.append(dict(joint, box=len(rows)-1, experiments=held))
-    return dict(source=source, solves=solves, boxes=rows, holdouts=checks,
+    extra = {} if support is None else {"possible_support_m": _projection(rows, "support_m")}
+    return dict(source=source, solves=solves, boxes=rows, holdouts=checks, **extra,
                 possible_m=_projection(rows, "gap_m"),
                 possible_stiffness_N_m3=_projection(rows, "stiffness_N_m3"),
                 possible_zero_m=_projection(rows, "possible_zero_m"))
