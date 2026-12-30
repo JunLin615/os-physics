@@ -109,6 +109,16 @@ def ambient_time(hi, alpha, decay, lag, mismatch, upper_decay=None):
     return lost/decay + lag*worst + mismatch*(1-worst)
 
 
+def reference_time(t, hi, alpha, decay, upper_decay, mismatch):
+    """Common additive drift in both excess indications, zero at startup."""
+    t = np.asarray(t, float)
+    if not np.isfinite(t).all() or np.any(t < 0):
+        raise ValueError("nonnegative finite time required")
+    transient = ambient_time(hi, alpha, decay, mismatch, mismatch, upper_decay)
+    lost = -np.expm1(-hi*np.sqrt(upper_decay/alpha))
+    return np.minimum(t+mismatch, transient+lost*t)
+
+
 def old_mass(age, hi, alpha, decay, lag, gain):
     """Half-line diffusion and exponential delay, probability mass older than age."""
     if not (hi > 0 and alpha > 0 and decay > 0 and lag >= 0 and gain >= 0):
@@ -296,11 +306,13 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
           loss=(1., 1.), k_range=None, dual=False, far_outliers=0, missing_near=False,
           continuous_near=False, kernel_skew=False, spatial_modes=None, averaged_slew=False,
           recent=False, spike_area=False, centred=False, ambient_K_s=0.,
-          near_width_s=0., far_width_s=0., paired_widths=False, lag_area=False):
+          near_width_s=0., far_width_s=0., paired_widths=False, lag_area=False,
+          reference_K_s=0.):
     """Slew in K/s (TC3 only under continuous_near), curvature in K/s² for TC2."""
     if (len(runs) != 2 or type(cells) is not int or cells < 1 or not 0 < k < np.inf
             or not all(0 <= x < np.inf for x in
-                       (initial_K, near_K, far_K, lag_s, mismatch_s, slew, skew_s, curvature, ambient_K_s))
+                       (initial_K, near_K, far_K, lag_s, mismatch_s, slew, skew_s, curvature, ambient_K_s,
+                        reference_K_s))
             or mismatch_s > lag_s):
         raise ValueError("check runs, cells, conductivity and error allowances")
     if type(far_outliers) is not int or far_outliers < 0:
@@ -413,6 +425,11 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
             model = np.column_stack([*[np.c_[c[j][0], -c[j][1]] for c in corners], np.ones_like(t)])
             earliest = np.maximum(0., t-reach) if kernel_skew else t
             initial = initial_K*startup(earliest, hi*np.sqrt(low), alpha*low, lag_s, gain)
+            reference = 0.
+            if reference_K_s:
+                reference = reference_K_s*reference_time(
+                    t+reach if kernel_skew else t, hi, alpha, alpha*M*M*low,
+                    alpha*M*M*high, mismatch_s)
             timing = 0.
             if kernel_skew:
                 # Nominal boundary ramp plus its step from zero at startup.
@@ -470,7 +487,7 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
                                + mismatch_s*coeff*lag_band)
             # A finite spectral corner also differs from its half-line counterpart.
             geometry = (2*tail if space else tail)+remainder
-            extra = readout + 1.05*(timing + ambient + spike + transmitted + mismatch_s*intercept
+            extra = readout + 1.05*(timing + ambient + reference + spike + transmitted + mismatch_s*intercept
                                      + initial + omitted[j] + geometry*(max(abs(a))+.5))
             for sign in (-1, 1):
                 mask = masks[j]
@@ -494,6 +511,8 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
                       near_band_K=near_band, mean_shift_s=timing_shift, reach_s=reach)
     if paired_widths:
         result.update(paired_widths=True, initial_bounds_on_window_means=True)
+    if reference_K_s:
+        result["reference_K_s"] = reference_K_s
     if ambient_K_s:
         result["ambient_K_s"] = ambient_K_s
     if lag_area:
@@ -552,6 +571,7 @@ if __name__ == "__main__":
     p.add_argument("--paired-widths", action="store_true")
     p.add_argument("--near-width-s", type=float, default=0.)
     p.add_argument("--far-width-s", type=float, default=0.)
+    p.add_argument("--reference-K-s", type=float, default=0.)
     p.add_argument("--ambient-K-s", type=float, default=0.)
     p.add_argument("--lag-area", action="store_true")
     p.add_argument("--centred", action="store_true")
