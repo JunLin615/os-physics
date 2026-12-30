@@ -338,6 +338,51 @@ def _chord_slip(previous, law, anchors, params):
     return slip
 
 
+def _release(shear, trial_change, cap, stiffness):
+    """Slip (m) and loss (J/m²) through affine unloading to zero cap."""
+    from scipy.integrate import quad
+
+    if cap == 0:
+        return float(np.linalg.norm(trial_change)/stiffness), 0.
+    # With time u scaled to reach separation at one, the elastic trial
+    # divided by (1-u) follows a ray s + v*(s+b), v=u/(1-u).
+    # Intersect with the initial disk, taking the *exit* on reversal.
+    ray = shear + trial_change
+    length = np.linalg.norm(ray)
+    if not length:
+        return 0., 0.
+    axis = ray/length
+    proj = shear @ axis
+    margin = max(0., cap**2 - shear @ shear)
+    root = np.sqrt(proj**2 + margin)
+    travel = margin/(root+proj) if proj > 0 else root-proj
+    remaining = length/(length+travel)
+    direction = (shear+travel*axis)/cap
+
+    # On the shrinking disk n=s/|s| turns towards b. In logarithmic
+    # time x=-log((1-u)/remaining), c=n.b/|b| obeys c'=r*(1-c²).
+    # The magnitude of plastic motion per unit u is (cap+|b|*c)/kt.
+    r = np.linalg.norm(trial_change)/cap
+    scale = remaining*cap/stiffness
+    if not r:
+        return scale, .5*scale*remaining*cap
+    cosine = (direction @ trial_change)/(r*cap)
+    if cosine >= 1 or cosine <= -1:
+        slip = scale*max(0., 1+r*np.sign(cosine))
+        return slip, .5*slip*remaining*cap
+    offset = np.arctanh(cosine)
+
+    def integral(order):
+        value, _, info, *failure = quad(
+            lambda x: np.exp(-order*x)*max(0., 1+r*np.tanh(offset+r*x)),
+            0., np.inf, full_output=True, epsabs=1e-12, epsrel=1e-11)
+        if failure:
+            raise RuntimeError("opening quadrature unresolved, refine contact steps")
+        return value
+
+    return scale*integral(1), scale*remaining*cap*integral(2)
+
+
 def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterations=50,
           tolerance_K=1e-7, max_coupling=80, relaxation=0.5, friction_heat_to_faces=None,
           report_fill=False, slip_rule="endpoint", pair_limit_m=None, rail=None, checkpoint=None):
@@ -347,8 +392,8 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
     if (any(type(v) is not int or v < 1 for v in [max_iterations, max_coupling])
             or not 0 < relaxation <= 1 or min(tolerance_K, tolerance_N) <= 0):
         raise ValueError("positive tolerances and iteration budgets, relaxation in (0,1] required")
-    if slip_rule not in ("endpoint", "linear", "chord"):
-        raise ValueError("slip_rule must be endpoint, linear or chord")
+    if slip_rule not in ("endpoint", "linear", "chord", "release"):
+        raise ValueError("slip_rule must be endpoint, linear, chord or release")
     if type(report_fill) is not bool:
         raise ValueError("report_fill requires a boolean")
     materials = [dict(m) for m in structure["materials"]]
@@ -366,6 +411,8 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
     if slip_rule == "chord" and B[:, free].nnz:
         raise ValueError("chord slip_rule requires fixed contact nodes")
     if rail is not None:
+        if slip_rule == "release":
+            raise ValueError("release requires fixed material pairs without rail")
         from ._rail import Rail
         if (len(patches) != 1 or patches[0].get("other") is not None or B[:, free].nnz
                 or np.any(params[4] <= params[0]*params[3])):
@@ -493,6 +540,15 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
             else:
                 slip = np.where(law[3] == "slip", np.linalg.norm(law[4]-anchors, axis=1), 0.)
                 work = area*params[2]*law[0]*slip
+                if step_id and slip_rule == "release":
+                    for j in np.flatnonzero((pressure > 0) & (law[0] == 0)):
+                        fraction = -opening[j]/(law[5][j]-opening[j])
+                        kt = params[1, j]
+                        # At an open endpoint the new anchor is the tangent
+                        # itself. Discard all motion after separation.
+                        change = fraction*(kt*(anchors[j]-law[4][j])-shear[j])
+                        slip[j], loss = _release(shear[j], change, params[2, j]*pressure[j], kt)
+                        work[j] = area[j]*loss
             if thermal is None:
                 break
             source = extra
