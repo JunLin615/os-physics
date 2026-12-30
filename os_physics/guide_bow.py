@@ -155,7 +155,8 @@ def solve(width_m,thickness_m,E_Pa,nu,alpha_per_K,delta_K,normal_N_m3,tangent_N_
         extra["patches_m"] = list(patches_m)
     if uncertainty is not None:
         extra["uncertainty"] = _range(uncertainty,degree,thickness_m/width_m,nu,scale,
-                                      alpha_per_K,delta_K,normal,shear,patches)
+                                      alpha_per_K,delta_K,normal,shear,patches,
+                                      (width_m,width_m,thickness_m))
     return dict(**extra,degree=degree,trial_rad=float(direct),center_rad=float(center),
                 radius_rad=float(radius),bow_rad=[float(center-radius),float(center+radius)],
                 thermal_gap_J=float(gaps[0]**2*E_Pa*width_m**3),
@@ -206,8 +207,8 @@ def _envelope(rhs,u,r,n,intervals,spatial):
     return result
 
 
-def _range(spec,p,h,nu,scale,alpha,delta,normal,shear,patches):
-    keys = {"normal_N_m3","tangent_N_m3","delta_K","spatial","residual_rms_K","residual_mean_K"}
+def _range(spec,p,h,nu,scale,alpha,delta,normal,shear,patches,size):
+    keys = {"normal_N_m3","tangent_N_m3","delta_K","spatial","residual_rms_K","residual_mean_K","residual_grid"}
     if not isinstance(spec,dict) or not spec or set(spec)-keys:
         raise ValueError("uncertainty expects spring or temperature intervals and optional spatial")
     spatial = spec.get("spatial",False)
@@ -242,17 +243,26 @@ def _range(spec,p,h,nu,scale,alpha,delta,normal,shear,patches):
     results = [_envelope(*(a[:,[i,-1]] for a in fields),p+2,intervals,spatial)
                for i in range(len(corners))]
     extra = {}
-    error = 0.
-    if "residual_rms_K" in spec:
-        budget = _rms_gain(p,h,nu,alpha,fields,intervals,rms,mean,spatial)
-        extra["temperature_residual"] = budget
-        error = budget["error_rad"]
-    return dict(**extra,bow_rad=[min(row[0] for row in results)-error,max(row[1] for row in results)+error],
+    error = shift = 0.
+    if "residual_rms_K" in spec or "residual_grid" in spec:
+        sphere,tail,reflection,gain = _sensor(p,h,nu,alpha,fields,intervals,spatial)
+        if "residual_rms_K" in spec:
+            budget = _rms_gain(sphere,tail,reflection,abs(gain),rms,mean)
+            extra["temperature_residual"] = budget
+            error += budget["error_rad"]
+        if "residual_grid" in spec:
+            from ._bow_grid import transfer
+            grid = transfer(spec["residual_grid"],size,sphere,tail,reflection,gain)
+            extra["residual_grid"] = grid
+            shift = grid["increment_rad"]
+            error += grid["error_rad"]
+    return dict(**extra,bow_rad=[min(row[0] for row in results)+shift-error,
+                                 max(row[1] for row in results)+shift+error],
                 spatial=spatial,delta_K=corners.tolist(),corner_bow_rad=results)
 
 
-def _rms_gain(p,h,nu,alpha,fields,intervals,rms,mean,spatial):
-    """Maximum indicated bow error over a 3-D residual temperature field."""
+def _sensor(p,h,nu,alpha,fields,intervals,spatial):
+    """Thermal response from the reciprocal sensor problem."""
     _,trial,residual = fields
     n = p+2
     u,r = trial[:,-1],residual[:,-1]
@@ -269,12 +279,17 @@ def _rms_gain(p,h,nu,alpha,fields,intervals,rms,mean,spatial):
     start = len(u)-6*n*n-6*n**3
     c = (u+.5*r)[:-6*n*n]
     sphere = c[start:].reshape(6,-1)[:3].sum(axis=0)/np.sqrt(3)
-    w = legendre.leggauss(n)[1]/2
+    return (sphere.reshape(n,n,n),np.linalg.norm(c[:start]),.5*np.sqrt(gap2),
+            alpha*np.sqrt(3*h/(1-2*nu)))
+
+
+def _rms_gain(sphere,tail,reflection,scale,rms,mean):
+    w = legendre.leggauss(len(sphere))[1]/2
+    sphere = sphere.ravel()
     unit = np.sqrt(tensor(w,w,w))
     constant = unit @ sphere
-    oscillation = np.hypot(np.linalg.norm(sphere-constant*unit),np.linalg.norm(c[:start]))
-    scale = abs(alpha)*np.sqrt(3*h/(1-2*nu))
-    return _temperature_budget(constant,oscillation,.5*np.sqrt(gap2),scale,rms,mean)
+    oscillation = np.hypot(np.linalg.norm(sphere-constant*unit),tail)
+    return _temperature_budget(constant,oscillation,reflection,scale,rms,mean)
 
 
 def _temperature_budget(constant,oscillation,radius,scale,rms,mean):
