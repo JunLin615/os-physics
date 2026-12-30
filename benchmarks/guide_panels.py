@@ -114,7 +114,7 @@ def propose(data, strain, end, dual, bias, slope, width):
     return kinematic(p, width, *uv), static(p, width, bubbles)
 
 
-def study(p, depth=10, cuts=(Q(1, 2),), *, shared=False, area_depth=None):
+def study(p, depth=10, cuts=(Q(1, 2),), *, shared=False, area_depth=None, strips=None):
     if type(p) is not int or p < 2 or type(depth) is not int or depth < 0:
         raise ValueError("order >=2 and nonnegative depth required")
     data = basis(p)
@@ -167,7 +167,12 @@ def study(p, depth=10, cuts=(Q(1, 2),), *, shared=False, area_depth=None):
         if area_depth is not None:
             from .guide_area import contact_area
             cases[-1]["area"] = contact_area(panels, gap, area_depth)
+        if strips is not None:
+            from .guide_stripes import stripes
+            cases[-1]["strips"] = stripes(panels, gap, **strips)
     report = dict(order=p, depth=depth, cuts=edges[1:-1], cases=cases)
+    if strips is not None:
+        report["strips"] = strips
     if shared:
         report["shared"] = True
     if area_depth is not None:
