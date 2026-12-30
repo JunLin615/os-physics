@@ -1787,3 +1787,22 @@ does not certify other reversal geometries.
 10 mm 直角等腰三角形初剪应力 0.5 MPa，切向刚度 10¹² Pa/m，沿剪应力
 移动 (x/10 mm) µm，仅 x 超过 5 mm 时反向。分段积分为 2.70494155 µJ，
 0/1/3 级分别为 2.87698413/2.70432692/2.70493865 µJ。未认证其他反向分布。
+
+#### Rapid turning in release / 快速转向开离
+
+For r = |b|/C ≥ 2, directly integrating the slip rate in logarithmic
+time can skip the initial rotation over a width of order 1/r. Integrate
+the saturated rate analytically and subtract the deficit in t = r x.
+For transverse motion from the cap the dimensionless correction is
+∫₀¹ y^(q/(2r))/(1+y) dy with q = 1 for slip and q = 2 for loss.
+At r = 10⁴ both corrections previously rounded to zero in a direct
+adaptive integral. The scaled calculation gives 0.69310606 and
+0.69306494 respectively. Compare with the independent digamma sum in
+`python -m unittest discover -s tests -p test_rapid_release.py`.
+The prescribed motion still needs a valid contact pair.
+
+当 r = |b|/C ≥ 2 时，对数时间内直接积分可能漏掉宽度约 1/r 的初始转向。
+先解析积分饱和速率，再用 t = r x 积分差额。从上限开始垂直转向时，
+滑移与耗散的无量纲修正分别取上式 q = 1、2。r = 10⁴ 时原直接自适应积分
+给出两个零，缩放后分别为 0.69310606 和 0.69306494。上述测试另用双伽马
+函数求和对照。给定运动仍需满足配对假设。
