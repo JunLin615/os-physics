@@ -11,7 +11,7 @@ from .shoe_strip_balance import stroke
 from .shoe_strip_ramp import _pieces, _point
 
 
-def pulse(rows, bins, level, *, sample=None, track=None, contact=None, slip=False):
+def pulse(rows, bins, level, *, sample=None, track=None, contact=None, slip=False, fronts=None):
     """Equal-duration final bins. Reuse material points for the unsplit control."""
     if (type(bins) is not int or bins < 1 or type(level) is not int or level < 0
             or len(rows) < 2 or any(r["yz_m"] != rows[0]["yz_m"] or not r["ramp"]
@@ -20,6 +20,10 @@ def pulse(rows, bins, level, *, sample=None, track=None, contact=None, slip=Fals
         raise ValueError("positive bins and nonnegative level on one ramp history required")
     yz = np.array(rows[0]["yz_m"])
     p = np.array([r["signed_Pa"] for r in rows])
+    cuts = p if fronts is None else np.asarray(fronts)
+    if (cuts.ndim != 2 or not len(cuts) or cuts.shape[1] != len(yz)
+            or not np.isfinite(cuts).all()):
+        raise ValueError("partition requires finite signed pressure rows on this face mesh")
     trial = np.array([r["trial_Pa"] for r in rows])
     mu = rows[0]["mu"]
     rule = _interior(level)
@@ -28,7 +32,7 @@ def pulse(rows, bins, level, *, sample=None, track=None, contact=None, slip=Fals
     events = np.zeros((bins, 3))
     for face in np.array(rows[0]["local_faces"]):
         area = abs(np.linalg.det(yz[face[1:]]-yz[face[0]]))/2
-        for tri in _pieces(p[:, face]):
+        for tri in _pieces(cuts[:, face]):
             weight = area*abs(np.linalg.det(tri))/len(rule)
             if not weight:
                 continue
