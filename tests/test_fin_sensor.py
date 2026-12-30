@@ -173,3 +173,30 @@ class FinSensor(unittest.TestCase):
         for bad in ([], [[0., 4.]], [[1., 1.]], [[-1., 0.]], [0., 1.]):
             with self.assertRaises(ValueError):
                 run(bad)
+
+    def test_trigger_on_uniform_decay(self):
+        # Constant rod, freely decaying sensor. Check both directions
+        # against the exact mean, including a large shift.
+        lag = .125
+        for shift in (.0001, .1, .5):
+            probe = dict(lag_s=lag, initial_K=304., windows_s=[[.5, 1.5]], window_shift_s=shift)
+            r = solve([0., 2.], [300.]*2, 1., .5, .1, .1, 300., 300., thermometer=probe)
+            row, = r["thermometer"]["windows"]
+            for z in (-shift, shift):
+                exact = 300+4*lag*np.exp(-(.5+z)/lag)*(-np.expm1(-1/lag))
+                self.assertLessEqual(abs(row["mean_K"]-exact), row["radius_K"]+1e-12)
+            if shift < .001:
+                self.assertLess(row["shift_radius_K"], 8e-6)
+
+    def test_trigger_coverage(self):
+        def run(shift):
+            probe = dict(lag_s=.2, initial_K=300., windows_s=[[.25, 1.75]], window_shift_s=shift)
+            return solve([0., 1., 2.], [300., 305., 299.], 1., .5, .1, .3, [302., 304., 310.],
+                         300., boundary_lag_s=.1, indication_error_K=.2, ambient_error_K=.1,
+                         thermometer=probe)["thermometer"]["windows"][0]
+        a, b = run(0.), run(.25)
+        self.assertEqual(a["mean_K"], b["mean_K"])
+        self.assertAlmostEqual(b["radius_K"], a["radius_K"]+b["shift_radius_K"])
+        for shift in (.251, -.1, np.inf):
+            with self.assertRaises(ValueError):
+                run(shift)

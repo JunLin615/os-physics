@@ -443,3 +443,31 @@ The windows use exact times and rectangular weights.
 计数时刻。连续探头计算插入各窗边界，反算滞后时保留原分段斜率，
 再按时长加权各段均值和误差半径。分段可影响界的松紧度。原杆温、
 探头示值和原区间均值保持不变。仅计确定时刻的矩形曝光。
+
+### Shifting a whole window / 整窗触发偏移
+
+```sh
+python -c 'import json; x=json.load(open("examples/fin.json")); x["thermometer"].update(windows_s=[[1.23,4.56],[3,6]],window_shift_s=.01); print(json.dumps(x))' | os-physics - --fields thermometer/windows
+```
+
+Optional `window_shift_s` bounds the absolute shift of both edges
+together. Every shifted window must remain inside the record. Keep the
+nominal mean and add `shift_radius_K` to its radius. The example adds
+about 2.739 and 2.960 mK respectively. Each window is bounded separately.
+
+By comparison bound the material temperatures using the extrema of
+the reconstructed boundary, ambient and initial profile including
+their allowances. Add the uniform downstream bound for near indication
+errors. Include the possible internal sensor starts in this range.
+For span R and lag b the indicated speed is at most V=R/b.
+For a window of width W the derivative of the shifted average is
+the endpoint difference divided by W. Bound the initial absolute
+difference D using both endpoint radii. Its increase at displacement
+s is at most 2V|s|. Integrating gives an additional radius at most
+δ min(V, R/W, (D+Vδ)/W) for shift budget δ. This covers the entire
+shift interval. Independent edge errors and rate drift are excluded.
+
+两端同移，所有可能的窗都需在记录内。取含误差的杆温和探头初温总
+跨度 R，示值限速可取跨度除以滞后时间。移动平均的导数为两端示值
+差除以窗宽，按两端误差和限速覆盖连续偏移。示例两窗总半径分别增加
+约 2.739 和 2.960 mK。逐窗给界，不含独立边缘误差或时钟速率漂移。
