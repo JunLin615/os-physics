@@ -8,7 +8,7 @@ from scipy.sparse.linalg import splu
 
 from .fixture_cuts import quadrature
 from .fixture_events import consistent, exponential_samples
-from .fixture_impulse_heat import heat, moving_robin, temporal_robin
+from .fixture_impulse_heat import frozen_temperature, heat, moving_robin, temporal_robin
 from .fixture_dynamic import advance, balance, defect, exposure, rest, vertical
 from .fixture_feedback import study
 from .fixture_flux import _tetra
@@ -196,6 +196,8 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
                 loads = {"endpoint": dt*(H.T @ watts)[ids]}
                 if "moving_heat_J" in details:
                     loads["moving"] = details.pop("moving_nodal")[ids]
+                    local["frozen_pressure_error"] = frozen_temperature(
+                        local, details.pop("required_J"), capacity, free, observe, mass)
                 for name, load in loads.items():
                     local[name+"_nodal_J"] = load.tolist()
                     local[name+"_outside_ids"] = ids[(load < lo) | (load > hi)].tolist()
@@ -284,6 +286,7 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
                     exchange["moving_heat_J"] = energy.sum()
                     if local_heat:
                         exchange["moving_nodal"] = energy
+                        exchange["required_J"] = dt*(rhs-system @ new)
                     if heat_moments:
                         exchange["moving_moment_Jm"] = (energy @ (xyz[:, :2]-[.018, 0.])).tolist()
                 t = new
