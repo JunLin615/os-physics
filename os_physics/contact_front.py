@@ -5,15 +5,15 @@ from .contact_heat import _positive
 from .surface_contact import _interior
 
 
-def _fraction(margins):
-    """Fraction of a triangle where every affine margin is nonnegative."""
+def _safe(margins, pressure):
+    """Area fraction and pressure integral per unit parent area in affine halfspaces."""
     polygon = np.eye(3)
     for margin in margins:
         values = polygon @ margin
         if np.all(values >= 0):
             continue
         if np.max(values) <= 0:
-            return 0.
+            return np.zeros(2)
         cut = []
         for i, v in enumerate(values):
             w = values[i-1]
@@ -23,7 +23,16 @@ def _fraction(margins):
             if v >= 0:
                 cut.append(polygon[i])
         polygon = np.asarray(cut)
-    return sum(abs(np.linalg.det(polygon[[0, j-1, j]])) for j in range(2, len(polygon)))
+    result = np.zeros(2)
+    for j in range(2, len(polygon)):
+        tri = polygon[[0, j-1, j]]
+        result += abs(np.linalg.det(tri))*np.array([1., tri.mean(axis=0) @ pressure])
+    return result
+
+
+def _fraction(margins):
+    """Fraction of a triangle where every affine margin is nonnegative."""
+    return _safe(margins, np.zeros(3))[0]
 
 
 def _stick(trial, cap, axes, radius):
@@ -116,3 +125,56 @@ def integrate(nodes_m, faces, signed_Pa, trial_Pa, mu, kt_Pa_m, level=0, *, dire
         if not 0 <= stick_lo <= stick_hi <= active:
             row["unresolved"] = "check roundoff in polygon areas"
     return row
+
+
+def pair_exposure(nodes_m, faces, signed_Pa, offsets_m, limit_m, directions=32):
+    """Audit all sampled offsets on the current positive-pressure region.
+
+    Supply time × node × 2 tangential offsets in a common material chart,
+    including open samples and the present offset. Preserve any whole-patch
+    violation separately. The polygon bounds exclude floating-point error.
+    """
+    from .overlap import _surface
+    x, ids = np.asarray(nodes_m, float), np.asarray(faces)
+    p, paths = np.asarray(signed_Pa, float), np.asarray(offsets_m, float)
+    if (x.ndim != 2 or x.shape[1] != 2 or paths.ndim != 3 or paths.shape[1:] != x.shape
+            or not len(paths) or p.shape != (len(x),) or not 0 < limit_m < np.inf
+            or not all(np.isfinite(v).all() for v in (x, p, paths))
+            or type(directions) is not int or directions < 3
+            or ids.ndim != 2 or ids.shape[1] != 3 or ids.dtype.kind not in "iu"
+            or not len(ids) or ids.min() < 0 or ids.max() >= len(x)):
+        raise ValueError("check faces, finite offsets, pressure, limit and directions")
+    _, _, areas = _surface(x, ids, 1)
+    angle = 2*np.pi*np.arange(directions)/directions
+    axes = np.column_stack((np.cos(angle), np.sin(angle)))
+    radius = np.cos(np.pi/directions)
+    total, lower, upper = np.zeros((3, 2))
+    peak = None
+    for face, area in zip(ids, areas):
+        for tri in _positive(p[face]):
+            patch = abs(np.linalg.det(tri))*area
+            pressure = np.maximum(0., tri @ p[face])
+            whole = patch*np.array([1., pressure.mean()])
+            total += whole
+            history = tri @ paths[:, face]
+            norms = np.linalg.norm(history, axis=2)
+            time, corner = np.unravel_index(norms.argmax(), norms.shape)
+            if peak is None or norms[time, corner] > peak["offset_m"]:
+                peak = dict(offset_m=float(norms[time, corner]), step=int(time),
+                            location_m=(tri[corner] @ x[face]).tolist())
+            # A convex disk contains an affine image iff it contains all
+            # three vertices. Skip fully safe times before clipping.
+            unsafe = history[norms.max(axis=1) > limit_m]
+            if not len(unsafe):
+                continue
+            projections = (axes @ unsafe.transpose(0, 2, 1)).reshape(-1, 3)
+            lower += whole-patch*_safe(limit_m-projections, pressure)
+            upper += whole-patch*_safe(radius*limit_m-projections, pressure)
+    maximum = float(np.linalg.norm(paths[:, np.unique(ids)], axis=2).max())
+    result = dict(max_offset_m=maximum, exceeded=maximum > limit_m, closed_peak=peak,
+                  closed_m2=float(total[0]), compression_N=float(total[1]),
+                  exposed_m2=[float(lower[0]), float(upper[0])],
+                  exposed_N=[float(lower[1]), float(upper[1])])
+    if not np.all((0 <= lower) & (lower <= upper) & (upper <= total)):
+        result["unresolved"] = "check roundoff in polygon integrals"
+    return result
