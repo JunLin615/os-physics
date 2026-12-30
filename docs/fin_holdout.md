@@ -1422,3 +1422,25 @@ excludes .1 K or constructs a feasible record.
 含漂移，真实环境变化另计。共同项先作差再按单位变化率计费，核的
 阶跃余量积分不超过时长，也不超过上式给出的初场与损失两项之和，
 另加滞后差。各行按最晚可能时刻计。两档均转为未决，不能据此确认可行。
+
+### Triangular sampling / 三角采样窗
+
+Add `--near-triangle --far-triangle --paired-widths --near-width-s .2 --far-width-s .19 --ambient-K-s .0001 --lag-area`
+to the two ideal timer commands, omitting reference drift. The two
+independent far drift floors are .100131 and .100525 K. The shapes
+are synthetic assumptions. No MAX31856 response has been identified.
+
+Each flag replaces just that rectangular aperture by a symmetric
+unit-area triangle over the same full width W. Without pairing, mean
+absolute displacement at skew s≥0 is s + W max(1−2s/W,0)³/6 by
+integrating both sides of the vertex (s alone for zero width).
+With the fixed-window assumptions above, match equal quantiles.
+Two triangles cost |A−B|/6 seconds. For triangle A and rectangle B,
+substitute v=√(2−2p) on the upper half of quantiles p. Both halves
+together give the integral of v(1−v)|A−B(1+v)| over [0,1]. Split at
+A/B−1 if internal. Equal widths now cost W/12 when shapes differ.
+
+两档理想时钟命令加上所列参数，不加参考漂移。近远路可分别选同全宽、
+单位面积、对称三角窗。固定配对假设下按同分位比较，同形三角窗按
+宽差的六分之一收费，等宽异形仍须计窗宽的十二分之一。远路独立漂移
+两档下限为 .100131 和 .100525 K。形状是假设，未辨识转换器响应。

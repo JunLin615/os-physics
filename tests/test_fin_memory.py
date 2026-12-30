@@ -503,3 +503,28 @@ class InitialProfile(unittest.TestCase):
         self.assertEqual(moved["reference_K_s"], .001)
         with self.assertRaises(ValueError):
             cover(runs, reference_K_s=float("nan"))
+
+    def test_triangular_quantiles(self):
+        from benchmarks.fin_memory import paired_shift, triangular_shift
+        u = (np.arange(100000)+.5)/100000
+        box = .5*u
+        triangle = .5*(1-np.sqrt(1-u))
+        for width in (0., .05, .1, .145, .2, .25):
+            for skew in (0., .02, .05, .2):
+                expected = np.mean(np.maximum(width*triangle, skew))
+                self.assertAlmostEqual(triangular_shift(skew, width), expected, places=8)
+            for a, b in ((False, False), (False, True), (True, False), (True, True)):
+                expected = np.mean(abs(width*(triangle if a else box)-.1*(triangle if b else box)))
+                self.assertAlmostEqual(paired_shift(width, .1, a, b), expected, places=8)
+        with self.assertRaises(ValueError):
+            triangular_shift(-.01, 1.)
+        with self.assertRaises(ValueError):
+            paired_shift(1., np.inf, True, True)
+
+    def test_equal_width_different_shape(self):
+        t = np.arange(51.)/5
+        runs = [(t, t, t)]*2
+        opts = dict(cells=1, kernel_skew=True, averaged_slew=True, near_width_s=.12,
+                    far_width_s=.12, paired_widths=True, far_triangle=True)
+        self.assertAlmostEqual(cover(runs, **opts)["near_band_K"], .01)
+        self.assertEqual(cover(runs, near_triangle=True, **opts)["near_band_K"], 0.)
