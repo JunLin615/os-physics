@@ -23,7 +23,7 @@ class Overlay:
         self.count = 0
         self.minimum = None
 
-    def cut(self, i, j, source, target):
+    def cut(self, i, j, source, target, *, exact=False):
         from .thermal_overlap import _pieces
 
         bary = np.array([_bary(target, tuple(map(Q, p))) for p in source])
@@ -39,6 +39,9 @@ class Overlay:
             self.count += 1
             if self.minimum is None or volume < self.minimum:
                 self.minimum = volume
+            if exact:
+                yield u, v, fraction
+                continue
             share = float(fraction)
             if not float(volume) or not share or not float(volume/self.target[j]):
                 raise ArithmeticError("nonzero rational overlap underflows floating weights")

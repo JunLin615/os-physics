@@ -4358,3 +4358,34 @@ from os_physics import solve
 row = solve(dict(source(1), rational_clip=True))["thermal_regions"]["inner"]
 print(row["rise_K"], row["variance_K2"])  # 14.75 K, about 0.9375 K²
 ```
+
+### Exact mixed masses / 精确交叉矩
+
+`OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.layer_products`
+accumulates each target/source basis product as an exact rational.
+For each clipped tetrahedron with volume V and local basis values U,Vt
+at its four vertices use V/20 times the vertex product sum plus
+V/20 times the product of vertex sums. Check the total volume and
+repeat with the two meshes exchanged. Exact transpose agreement holds
+in all five synthetic cases. This shares the clipping kernel. It
+checks assembly and direction, not an independent geometry algorithm.
+
+按子四面体体积的 1/20 乘两组基函数的顶点乘积和与各自顶点和之积的
+总和，逐项有理累加。核总体积及交换网格后的转置恒等。五例一致，
+裁切内核共用，不能视为独立几何算法。下表为一次复算，比较默认浮点
+及有理裁切后浮点积分。different 只数精确非零位置中与一次舍入不同
+的项，spurious 单列理论为零的非零项。两路线均无遗漏。
+
+| grid | exact nonzeros | different float / rational cuts | spurious float / rational cuts |
+|---|---|---|---|
+| 3 | 120 | 89 / 84 | 0 / 0 |
+| 6 | 190 | 117 / 109 | 0 / 0 |
+| cross | 280 | 222 / 244 | 0 / 0 |
+| mirror | 285 | 207 / 201 | 2 / 0 |
+| ulp | 187 | 159 / 128 | 14 / 0 |
+
+Here different counts only exact nonzero positions differing from the
+once-rounded value. Spurious counts nonzeros outside that support.
+Neither path missed any exact nonzero. Maximum absolute differences
+from exact values were below 4.963e−23 and 2.252e−23 m³ respectively.
+两路径最大绝对误差依次小于 4.963e−23、2.252e−23 m³。仅限上述输入。
