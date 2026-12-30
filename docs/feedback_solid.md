@@ -1188,3 +1188,25 @@ change can move equilibria and does not imply uniqueness.
 17 K 初值得到 317.62321 K，镜像导热缺陷小于 1e−12 W。裁切与求积
 仍贡献 62.83 µW，五、七、九阶降至 155.1、0.706、0.0129 nW。
 九阶峰值 317.62469 K。连接改变可移动平衡，未证明唯一。
+
+### Paired moving quadrature / 成对随动求积
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for k in 3 5 7; do python -m benchmarks.feedback_solid_dual_clip --rises 17 --order $k; done
+```
+
+Use half the incident power for each of two integrations. Reflect the
+nodal temperatures and motion for the second pass, then reflect sample
+positions back. The resulting load [q(d,u)+Pq(Pd,Pu)]/2 commutes with
+reflection for this centered square on the paired facets, even for
+asymmetric input fields. At n=6 depth=4, from a 17 K start, all three
+reflected equilibrium residuals fall below 1e−12 W. The peaks still
+change from 317.623209 to 317.624709 to 317.624685 K. Symmetry recovery
+does not establish quadrature accuracy or exclude asymmetric roots.
+
+两次积分各取一半入射功率，第二次反射节点温度和运动，再反射采样位置
+回原参考系。居中方形光斑和成对面片下，载荷 [q(d,u)+Pq(Pd,Pu)]/2
+与反射可交换，即使输入不对称也成立。n=6、四层、17 K 初值下三个
+镜像平衡残差均小于 1e−12 W。峰值仍从 317.623209 变到 317.624709
+再到 317.624685 K。恢复对称性不保证求积准确，也不排除非对称根。

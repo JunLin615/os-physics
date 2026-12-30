@@ -11,7 +11,7 @@ from .feedback_solid_branches import setup
 from .feedback_solid_modes import compliance
 
 
-def moving_system(n, depth, order, watts, *, case=None):
+def moving_system(n, depth, order, watts, *, case=None, lighting=illuminate):
     if not 0 < watts < np.inf:
         raise ValueError("positive finite incident power required")
     case, _, weights, _, _, active, response, H, _, free = setup(n, depth, order, case=case)
@@ -29,7 +29,7 @@ def moving_system(n, depth, order, watts, *, case=None):
         T = np.full(size, 300.)
         T[free] += extend @ d
         u = R @ d
-        info, points, w, angles, samples = illuminate(case, u, T, watts, order=order)
+        info, points, w, angles, samples = lighting(case, u, T, watts, order=order)
         if not points:
             raise ValueError("beam missed")
         ids, b, report = transfer._project(points, body["nodes_m"], case["triangles"], 1e-9)
@@ -46,10 +46,11 @@ def moving_system(n, depth, order, watts, *, case=None):
     return case, free, active, H, profile, source, residual
 
 
-def search(n, depth, order, watts, rises, separation=1e-6, *, nodal_seeds=(), bounded=False, case=None):
+def search(n, depth, order, watts, rises, separation=1e-6, *, nodal_seeds=(), bounded=False, case=None,
+           lighting=illuminate):
     if not 0 < separation < np.inf:
         raise ValueError("positive finite separation required")
-    case, free, active, H, profile, source, residual = moving_system(n, depth, order, watts, case=case)
+    case, free, active, H, profile, source, residual = moving_system(n, depth, order, watts, case=case, lighting=lighting)
     size = len(case["structure"]["nodes_m"])
     trials, candidates = [], []
     starts = [dict(seed_peak_rise_K=rise) for rise in rises]

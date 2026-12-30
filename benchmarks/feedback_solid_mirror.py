@@ -12,7 +12,7 @@ from .feedback_solid_modes import compliance
 from .feedback_solid_moving_search import search
 
 
-def audit(result, *, case=None):
+def audit(result, *, case=None, lighting=illuminate):
     n, depth, order = result["n"], result["depth"], result["order"]
     case, _, _, _, _, _, _, H, _, free = setup(n, depth, order, case=case)
     body = case["structure"]
@@ -26,7 +26,7 @@ def audit(result, *, case=None):
         raise ValueError("reflection changes the clamp")
 
     def heat(T, u):
-        _, points, w, a, samples = illuminate(case, u, T, result["incident_W"], order=order)
+        _, points, w, a, samples = lighting(case, u, T, result["incident_W"], order=order)
         if not points:
             raise ValueError("beam missed")
         ids, b, report = transfer._project(points, x, case["triangles"], 1e-9)
