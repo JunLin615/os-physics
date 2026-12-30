@@ -1,0 +1,102 @@
+"""Replay a complete preparation and return on independent thermal layers."""
+import json
+
+import numpy as np
+from scipy.sparse import diags
+
+from os_physics import _sparse, assembly, mesh
+from os_physics.contact_heat import interval
+from .shoe_strip_factor import _strip
+from .shoe_strip_pulse import pulse
+from .shoe_strip_sequence import path
+
+
+def _weights(yz, n):
+    """Vertex indices and P1 weights on the uniform x+ triangulation."""
+    scaled = np.clip(yz*(n/.01), 0., n)
+    base = np.minimum(scaled.astype(int), n-1)
+    y, z = scaled-base
+    corner = base[0]+(n+1)*base[1]
+    return ([corner, corner+(1 if y >= z else n+1), corner+n+2],
+            [1-max(y, z), abs(y-z), min(y, z)])
+
+
+def compare(slide_first, travel_m=.2e-6, bins=4, level=0, divisions=1,
+            depths=(8, 16, 32, 64), power=2., width_m=.001, *, refinement=1):
+    if (type(bins) is not int or bins < 2 or bins % 2 or not 0 < width_m <= .01
+            or not depths or any(type(d) is not int or d < 1 for d in depths)
+            or not 0 < power < np.inf):
+        raise ValueError("even bins per ms, positive depths, grading and covered width required")
+    if type(refinement) is not int or refinement < 1:
+        raise ValueError("positive lateral refinement required")
+    rows = path(slide_first, travel_m, divisions)
+    yz = rows[0]["yz_m"]
+    n = divisions*refinement
+    trace = mesh.solve([1, n, n], [.02, .01, .01], "shoe")
+    face_ids = trace["node_sets"]["x+"]
+    chart = dict(yz_m=np.array(trace["nodes_m"])[face_ids, 1:],
+                 local_faces=np.searchsorted(face_ids, trace["faces"]["x+"]))
+    loads = np.zeros((3*bins, len(face_ids)))
+    pressure = np.zeros((3*bins+1, len(yz)))
+    index = 0
+    for i, count in enumerate((bins//2, bins//2, bins, bins)):
+        def deposit(point, energy):
+            ids, weights = _weights(point, n)
+            loads[index:index+count, ids] += np.outer(energy, weights)
+
+        original = pulse(rows[:i+2], count, level, sample=deposit)[0]
+        if not np.allclose(original.sum(axis=1), loads[index:index+count].sum(axis=1),
+                           atol=0., rtol=1e-12):
+            raise RuntimeError("heat mapping mismatch")
+        pressure[index:index+count+1] = np.linspace(rows[i]["signed_Pa"],
+                                                    rows[i+1]["signed_Pa"], count+1)
+        index += count
+    source = mesh.solve([1, divisions, divisions], [.02, .01, .01], "shoe")
+    old = source["node_sets"]["x+"]
+    if not np.array_equal(np.array(source["nodes_m"])[old, 1:], yz):
+        raise RuntimeError("mechanical chart mismatch")
+    pressure = np.column_stack([pressure[:, ids] @ weights
+                                for ids, weights in (_weights(point, divisions)
+                                                     for point in chart["yz_m"])])
+    dt = .001/bins
+
+    def solve(d):
+        grid = mesh.solve([d, n, n], [.02, .01, .01], "shoe",
+                          axis_fractions={"x": 1-np.linspace(1., 0., d+1)**power})
+        x, cells = np.array(grid["nodes_m"]), np.array(grid["tetrahedra"])
+        ids = grid["node_sets"]["x+"]
+        faces = grid["faces"]["x+"]
+        if (not np.array_equal(x[ids, 1:], chart["yz_m"])
+                or not np.array_equal(np.searchsorted(ids, faces), chart["local_faces"])):
+            raise RuntimeError("mismatched contact chart")
+        H, _, cap = assembly._conduction(x, cells, [0]*len(cells), np.array([10.]),
+                                          [0., 1.], [1e6])
+        rise = np.zeros(len(x))
+        bath = 0.
+        trace = []
+        p = np.zeros((2, len(x)))
+        for i, energy in enumerate(loads):
+            p[:, ids] = pressure[i:i+2]
+            a, b = interval(x, faces, p[0], p[1], .01)
+            prior = a @ rise
+            rhs = cap*rise-dt*prior
+            rhs[ids] += energy
+            rise = _sparse.factor(diags(cap)+dt*(H+b), "check thermal storage")(rhs)
+            bath += float(dt*(prior+b @ rise).sum())
+            if i >= 2*bins-1:
+                trace.append(_strip(dict(chart, nodes=ids, rise_K=rise), width_m))
+        exposure = (.5*(trace[0]+trace[-1])+sum(trace[1:-1]))/bins
+        return dict(depth=d, top_layer_m=.02/d**power, exposure_K=exposure, end_K=trace[-1],
+                    bath_J=bath, stored_J=float(cap @ rise),
+                    balance_defect_J=float(loads.sum()-bath-cap @ rise))
+
+    return dict(slide_first=slide_first, travel_m=travel_m, bins=bins, level=level,
+                divisions=divisions, refinement=refinement, power=power, width_m=width_m,
+                pair_exceeded=any(r["pair_exceeded"] for r in rows),
+                stage_J=loads.reshape(3, -1).sum(axis=1).tolist(),
+                cases=[solve(d) for d in depths])
+
+
+if __name__ == "__main__":
+    for first in (True, False):
+        print(json.dumps(compare(first), allow_nan=False))
