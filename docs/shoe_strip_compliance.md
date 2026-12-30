@@ -5729,3 +5729,51 @@ free_offset 中保留坐标闭盒，允许任选连续时刻。
 都必须通过原来两项半正定检查。例如单点质量可能通过原矩检查却不满足
 有限流率。仅报首项排除，秩亏与余项均未决。针对指定联合表示，不估算
 温度误差，也不证明力学历程可行。
+
+### Can shear rounding change the moment check? / 剪应力舍入会改变矩判断吗？
+
+```sh
+python -Werror -m benchmarks.shoe_rate_moments ../insulated.json ../shifted.json ../insulated-motion.json ../shifted-motion.json --rounded-shear
+```
+
+Give both incoming shear and the trial increment independent closed
+binary64 midpoint cells componentwise. Keep the affine radius C,
+stiffness k, chart and interval [l,h] fixed. Release the stored direction
+interval in this mode. Use nominal initial shear when admissible and
+otherwise the point of its box closest to zero. If even that point lies
+outside the disk, report outside_initial_cell.
+
+Let e and r bound distances from the reference shear and trial increment
+v to their respective boxes, in Pa. For solutions with these same moving
+disks, the difference of normal reactions dotted into the difference of
+shears is nonnegative. Differentiating the squared distance therefore
+bounds the shear discrepancy through h by R = e + hr, even across a
+change of slip onset. Apply integration by parts to the work identity
+k dW = σ·v dt − d(|σ|²/2), where t is whole-stroke fraction.
+For any smooth weight F the error of its work integral is bounded by
+
+```
+[ (h−l)(R|v| + r(C(l)+C(h))/2) + R(C(l)+C(h)) ] sup|F| / k
++ R max(C(l),C(h)) variation(F) / k.
+```
+
+Apply this to unit weight and local time s, then to sʲ/D, j = 0…3.
+With d the smallest cubic denominator control, variation is bounded
+by 1/d + max|D′|/d², using three times the largest absolute adjacent
+control difference for the derivative. Divide both reference and
+perturbed measures by the **perturbed** work. Enlarge the moments
+only for comparisons with reference rate envelopes. This is a local
+necessity check. Independent incoming boxes do not enforce inheritance
+from the preceding stroke.
+
+初始剪应力和试增量各分量取独立的双精度末次舍入闭盒。固定仿射限值 C、
+刚度 k、坐标和整弦时间段 [l,h]，不再要求原方向区间。若标称初态盘外，
+取盒中最靠近原点的向量作参照。若仍在盘外，报 outside_initial_cell。
+
+设初态与试增量 v 各自相对参照的偏差上限为 e、r，单位 Pa。相同移动盘上，
+两法向反力之差与剪应力之差的内积非负，对距离平方求导可得 h 以前剪应力
+偏差不超过 R = e + hr，允许滑移起点改变。按上式将功恒等式分部积分，
+分别取常数、片内时间 s、sʲ/D（j 为零至三）作权重。分母最小三次控制值
+为 d，后三次幂及零次幂的比值总变差都不超过 1/d + max|D′|/d²，导数以
+相邻分母控制值最大绝对差的三倍为界。两套测度均除以扰动后的总功，
+只在对照参照流率包络时放宽矩。各弦初态独立放宽，未强制上弦末态继承。
