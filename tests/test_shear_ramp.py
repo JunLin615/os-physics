@@ -4,7 +4,7 @@ import unittest
 import numpy as np
 from scipy.integrate import solve_ivp
 
-from os_physics.shear_ramp import advance
+from os_physics.shear_ramp import advance, loss
 from os_physics.surface_contact import _release
 
 
@@ -52,6 +52,16 @@ class ShearRamp(unittest.TestCase):
         half = advance([1.-h, 0.], [1.5*h, 0.], 1., 1., 1.)
         self.assertAlmostEqual(half["onset"], 2/3)
         self.assertAlmostEqual(half["slip_m"], .5*h, delta=1e-31)
+
+    def test_scalar_work_and_vector_rule(self):
+        for start, direction, end in (([1., 0.], [.5, -1.], 1.2), ([.4, .2], [0., 0.], .1),
+                                      ([.3, .4], [.2, .2], 1.), ([1., 0.], [0., 1.], 1e-9),
+                                      ([1., 0.], [-2., 1e-8], .25), ([1., 0.], [0., 1000.], .3)):
+            args = start, direction, 1., end, 2.
+            expected = advance(*args)["loss_J_m2"]
+            self.assertAlmostEqual(loss(*args), expected, delta=max(1e-15, expected*1e-10))
+        with self.assertRaises(ValueError):
+            loss([0., 0.], [1., 0.], 1., 0., 1.)
 
     def test_release_limit(self):
         slip, work = _release(np.array([1., 0.]), np.array([0., 1.]), 1., 1.)

@@ -4,7 +4,7 @@ import math
 import numpy as np
 
 from .contact_partner import _partition
-from .shear_ramp import advance, _on_disk
+from .shear_ramp import advance, _on_disk, loss as ramp_loss
 from .surface_contact import _release
 
 
@@ -23,7 +23,7 @@ def _split_loss(t0, t1, total, bins, shear, a, b, change, k):
             value = total*z*z
         else:
             c = a*(1-z)+b*z
-            value = advance(shear, change*z, a, c, k)["loss_J_m2"]
+            value = ramp_loss(shear, change*z, a, c, k)
         if value < past-1e-9*total or value > total*(1+1e-9):
             raise ArithmeticError("nonmonotone cumulative sliding work")
         value = min(total, max(past, value))

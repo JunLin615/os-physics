@@ -2,7 +2,7 @@
 import math
 
 import numpy as np
-from scipy.integrate import quad_vec
+from scipy.integrate import quad, quad_vec
 from scipy.optimize import brentq
 
 
@@ -37,6 +37,16 @@ def advance(initial_Pa, change_Pa, start_Pa, end_Pa, stiffness_Pa_m, *, work=Tru
     be positive. Initial shear must lie in the starting disk. Set work=False
     in equilibrium iterations to return only the end stress and slip onset.
     """
+    return _advance(initial_Pa, change_Pa, start_Pa, end_Pa, stiffness_Pa_m, work=work)
+
+
+def loss(initial_Pa, change_Pa, start_Pa, end_Pa, stiffness_Pa_m):
+    """Dissipated J/m² for the same affine stroke, without slip quadrature."""
+    return _advance(initial_Pa, change_Pa, start_Pa, end_Pa, stiffness_Pa_m,
+                    work=True, loss_only=True)["loss_J_m2"]
+
+
+def _advance(initial_Pa, change_Pa, start_Pa, end_Pa, stiffness_Pa_m, *, work, loss_only=False):
     if type(work) is not bool:
         raise ValueError("work must be boolean")
     s, b = np.asarray(initial_Pa, float), np.asarray(change_Pa, float)
@@ -126,6 +136,17 @@ def advance(initial_Pa, change_Pa, start_Pa, end_Pa, stiffness_Pa_m, *, work=Tru
     angles = (offset+1, offset+8, offset+24, -24., -8., 0., 8., 24.)
     points = [brentq(lambda t: angle(t)-target, 0., 1.)
               for target in angles if offset < target < angle(1.)]
+    if loss_only:
+        # Scalar integration of the weighted flow avoids repeatedly
+        # estimating a slip integral that the heat bins do not use.
+        def power(t):
+            cap = radius*(1-t)+end_Pa*t
+            return max(0., length*math.tanh(angle(t))-slope)*(cap/max(radius, end_Pa))
+
+        result = quad(power, 0., 1., points=points, epsabs=0., epsrel=1e-10, full_output=True)
+        if len(result) == 3 and math.isfinite(result[0]):
+            return dict(loss_J_m2=left*result[0]/stiffness_Pa_m*max(radius, end_Pa))
+        # Retry a failed scalar quadrature with the full vector rule.
     integral, _, info = quad_vec(rates, 0., 1., points=points, epsrel=1e-10, full_output=True)
     if not info.success:
         raise RuntimeError("unresolved slip integral")

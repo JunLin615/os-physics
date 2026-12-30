@@ -934,3 +934,32 @@ their formal sign separation as verified beyond floating arithmetic.
 末温改变量为 +17.95 ± 10.93、−36.03 ± 21.50 nK。最热节点 1 为
 −25.07 ± 117.28 nK，仍跨零。此处编号按热网格重排后计。垫块节点
 4、6 中心改变量绝对值低于 3e−15 K，形式上的换号区分未经舍入界验证。
+
+## Cumulative work at many cuts · 密集时刻的累计耗散
+
+`os_physics.shear_ramp.loss` takes the same five positional arguments
+as `advance` and returns J/m². Use it at interior bin boundaries,
+where no slip distance is required. For changing positive caps it
+integrates only the weighted sliding rate on the same angular segments.
+If scalar quadrature reports failure it retries the joint slip and
+work rule. Full chord totals still come from the original joint
+calculation. Their difference from the last interior cut gives the
+last bin share.
+
+在各段内部切点用与 advance 相同的五个位置参数调用 loss，返回 J/m²。
+变正值上限时只对耗散率作标量积分，沿用相同角度分段，失败后回到滑移
+与耗散联合求积。完整弦耗散仍由联合求积给出。末段直接由总耗散减去
+最后切点的累计耗散得到。
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_contact_trace test_partner_work test_shear_ramp test_partner_temperature test_partner_adjoint
+```
+
+On the saved cold carried trajectory, terminal outputs from the two
+quadrature paths differ by less than 1e−18 K across the 8- and
+64-bin cases (base, centre change and both radii). This compares
+numerical implementations on identical motion.
+
+固定冷态继承路径，八段和 64 段的末温、中心偏移、两种半径在两条积分
+路径间最大差低于 1e−18 K。仅核对同一运动下的数值实现。

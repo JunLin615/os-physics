@@ -54,6 +54,10 @@ def terminal(rows, bins=8, order=4, share=.5):
 
 
 if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--bins", nargs="+", type=int, default=[8, 64])
+    args = parser.parse_args()
     data = crossing(0, reentry="carried")
-    for n in (8, 64):
+    for n in args.bins:
         print(json.dumps(terminal(data, n), allow_nan=False), flush=True)
