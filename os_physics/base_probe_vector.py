@@ -99,7 +99,7 @@ def group_inputs(groups, probes):
     data = {}
     for group in groups.values():
         if (not isinstance(group, dict) or set(group)-{"probes", "centroid_radius_m", "zero_radius_m",
-                                                    "standards", "sample_standards"}
+                                                    "standards", "sample_standards", "rotation_knots_rad"}
                 or not isinstance(group.get("probes"), list) or len(group["probes"]) not in (2, 3)):
             raise ValueError("each group needs two or three named probes")
         for name in group["probes"]:
@@ -200,7 +200,18 @@ def group_results(groups, data, specs):
             if ends is None or np.any(zero < 0) or not np.isfinite(zero).all():
                 raise ValueError("nonnegative zero radii require absolute readings")
         standards = _standards(group, labels, specs, ends, zero)
-        results[name] = _fit([data[p][:-1] for p in labels], first, radius, ends, zero, standards)
+        angles = None
+        if "rotation_knots_rad" in group:
+            angles = np.asarray(group["rotation_knots_rad"], float)
+            lag = [specs[p].get("readout", {}) for p in labels]
+            if (len(labels) != 2 or lag[0].get("tau_s") != lag[1].get("tau_s")
+                    or (ends is not None and any(item.get("initial_m") for item in lag))):
+                raise ValueError("rotation needs two equal lags and zero memory for absolute readings")
+            if (angles.ndim != 1 or len(angles) < 2 or not np.all(np.isfinite(angles))
+                    or np.any(np.diff(angles) <= 0)):
+                raise ValueError("provide increasing finite rotation knots")
+        results[name] = _fit([data[p][:-1] for p in labels], first, radius, ends, zero, standards,
+                             angles)
         if "sample_standards" in group:
             results[name]["standard_weights"] = standards[0].tolist()
         if ends is not None:
@@ -209,7 +220,7 @@ def group_results(groups, data, specs):
     return results
 
 
-def _fit(rows, spec, radius, endpoints, zero, standards):
+def _fit(rows, spec, radius, endpoints, zero, standards, angles):
     paths, samples, curvature, extra = zip(*rows, strict=True)
     controls = paths[0]["density_controls"]
     fits = [path["bounded_density_fit"] for path in paths]
@@ -251,7 +262,18 @@ def _fit(rows, spec, radius, endpoints, zero, standards):
         return np.einsum("si,tigd->tsgd", means, values[indices]).reshape(
             -1, *observed.shape)
 
-    def fit(complete):
+    # In nominal coordinates observations and calibration effects rotate
+    # together. The unknown mechanical trace keeps its original axes.
+    rotations = []
+    if angles is not None:
+        for theta in angles:
+            c, s = np.cos(theta), np.sin(theta)
+            R = np.array([[c, -s], [s, c]])
+            rotations.append((observed @ R.T, effects @ R.T))
+        scale = np.linalg.norm(observed, axis=1)*1.e9+np.linalg.norm(effects, axis=2).sum(0)
+
+    def fit(complete, orientation=None):
+        target, response = (observed, effects) if orientation is None else rotations[orientation]
         key = "all_modes" if complete else "retained"
         pairs = [[_mode_pair(p) if complete else (p["predicted_m"],)*2 for p in row]
                  for row in samples]
@@ -260,7 +282,7 @@ def _fit(rows, spec, radius, endpoints, zero, standards):
         bounds = np.asarray(pairs).transpose(2, 3, 1, 4, 0)
         if endpoints is not None:
             bounds = bounds.reshape(2, len(shifts), indices.size, *observed.shape)
-        low, high = (bounds-observed)*1.e9
+        low, high = (bounds-target)*1.e9
         bending = np.asarray(curvature)
         if complete:
             bending = bending+extra
@@ -273,38 +295,72 @@ def _fit(rows, spec, radius, endpoints, zero, standards):
         for a, b in zip(low, high, strict=True):
             left, right = average(a), average(b)
             _, weights, _, dual, tilt, bias = _calibrate(
-                .5*left+.5*right, masses, Fraction(cap), 20, centers, radius_mm, effects)
+                .5*left+.5*right, masses, Fraction(cap), 20, centers, radius_mm, response)
             interval = np.einsum("s,ksgi->gik", np.asarray(weights, float), [left, right])
-            interval += np.einsum("n,ngi->gi", bias, effects)[:, :, None]
+            interval += np.einsum("n,ngi->gi", bias, response)[:, :, None]
             peak = np.linalg.norm(abs(interval).max(2), axis=1).max()
             trials.append((peak, weights, interval, bias, dual, tilt))
         index = int(np.argmin([trial[0] for trial in trials]))
-        peak, weights, interval, bias, _, _ = trials[index]
         floors = []
+        adjacent = ([None] if orientation is None else
+                    [j for j in (orientation-1, orientation+1) if 0 <= j < len(rotations)])
         for i, step in enumerate(np.diff(shifts)):
             floor = max(f[key]["interval_lower_m"][i] for f in fits)*1.e9
             if endpoints is not None:
                 # A change is the difference of two residuals.
                 floor *= .5
-            if standards is not None:
-                # Scalar fits still refer to the nominal change and
-                # therefore cannot lower-bound a gain-adjusted fit.
+            if standards is not None or angles is not None:
+                # A nominal change does not bound a recalibrated or rotated fit.
                 floor = 0.
+            local = [floor]*len(adjacent)
             for *_, dual, tilt in trials[i:i+2]:
                 ends = np.where(dual < 0, high[i:i+2], low[i:i+2])
                 scalar = np.einsum("dvgi,gi->dv", ends, dual)
                 scalar -= np.einsum("vgi,gi->v", bending, abs(dual))*step**2/8
-                scalar -= abs(np.einsum("gi,ngi->n", dual, effects)).sum()
                 fields = scalar[:, indices]
                 if radius_mm is not None:
                     fields += vertices @ tilt-radius_mm*np.linalg.norm(tilt)
                 # Equal contrast weights can occur at distinct coordinates.
                 ids = np.arange(indices.size).reshape(indices.shape)
-                floor = max(floor, min(_support(v.ravel(), ids, areas, cap) for v in fields))
-            floors.append(floor)
+                base = min(_support(v.ravel(), ids, areas, cap) for v in fields)
+                here = -abs(np.einsum("gi,ngi->n", dual, response)).sum()
+                for j, neighbor in enumerate(adjacent):
+                    allowance = here
+                    if neighbor is not None:
+                        other, rotated = rotations[neighbor]
+                        there = np.sum(dual*(target-other))*1.e9
+                        there -= abs(np.einsum("gi,ngi->n", dual, rotated)).sum()
+                        bend = np.linalg.norm(dual, axis=1) @ scale
+                        allowance = min(here, there)-bend*(angles[neighbor]-angles[orientation])**2/8
+                    local[j] = max(local[j], base+allowance)
+            floors.append(local)
+        floors = np.array(floors)
+        if orientation is not None:
+            return trials[index], index, floors
+        return trials[index], index, floors[:, 0]
+
+    def combine(complete):
+        if angles is None:
+            item = fit(complete)
+            if isinstance(item, dict):
+                return item
+            trial, index, floors = item
+        else:
+            items = [fit(complete, j) for j in range(len(angles))]
+            if isinstance(items[0], dict):
+                return items[0]
+            best = min(range(len(items)), key=lambda j: items[j][0][0])
+            trial, index, _ = items[best]
+            boxes = np.array([np.maximum(a[2][:, -1], b[2][:, 0])
+                              for a, b in zip(items[:-1], items[1:], strict=True)])
+            floors = boxes.min(0)
+        peak, weights, interval, bias, _, _ = trial
         if min(floors) > peak:
             raise ArithmeticError("inconsistent vector density bracket")
         calibration = {}
+        if angles is not None:
+            calibration.update(rotation_rad=float(angles[best]),
+                               rotation_delay_lower_m=(boxes*1.e-9).tolist())
         if len(zero):
             calibration["zero_shift_m"] = (bias*zero/1.e9).tolist()
         if standards is not None:
@@ -317,7 +373,7 @@ def _fit(rows, spec, radius, endpoints, zero, standards):
                     **calibration,
                     centroid_offset_m=[float(x/1000) for x in _center(weights, centers)])
 
-    result = dict(retained=fit(False))
+    result = dict(retained=combine(False))
     if extra[0]:
-        result["all_modes"] = fit(True)
+        result["all_modes"] = combine(True)
     return result
