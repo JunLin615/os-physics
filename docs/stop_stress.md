@@ -1099,3 +1099,52 @@ Intermediate splits depend on order. Display floats are rounded.
 以解析解为恰好擦触，沿 +z 和 +x 闭合，力臂分别为 x−5 mm 和 z−5 mm。
 按刚度、载荷、求解顺序累加位移差，再求非线性读数。中间结果依赖顺序，
 仅末行对应计算场，浮点显示有舍入。
+
+### Joint thermal strain error / 时空联合热应变误差
+
+```python
+import json
+from pathlib import Path
+from os_physics import solve
+case = json.loads(Path("examples/guide_profile.json").read_text())
+for p in (4,5,6):
+    out = solve(dict(case, degree=p, joint=True))
+    print(p, out["thermal"]["joint_rms"], out["offset_m"][1])
+```
+
+Set joint=True on guide_slab or projection to integrate the retained
+strain error over depth and time together. The default retains the
+separate estimates above. Let x be fractional depth, u be fractional
+time over one step, and a,b the endpoint slopes in x. For each mode
+write B for its starting strain amplitude, r for its decay rate times
+step duration and w for the integral of (x−1/2) cos(nπx), equal to
+−2/(nπ)² for odd n and zero otherwise. Define E(r) and J(r) as integrals
+of exp(−ru) and u exp(−ru) on [0,1]. The squared error joint_rms² is
+
+    (a²+ab+b²)/36 + ∑ [ B² E(2r)/2 − 2wB (a E(r)+(b−a) J(r)) ].
+
+This expression retains cross terms with the surrogate. The cosine modes
+are mutually orthogonal in depth. Use 50 decimal digits in the integral
+to limit cancellation, with binary64 input amplitudes, slopes and rates.
+This is not a floating-point certificate. Add any profile, diffusivity
+and omitted-mode allowances to joint_rms before passing to contact.
+
+For this nominal synthetic spline, full-record z offsets in µm at degrees
+4,5,6 are about [−31.72,208.43], [4.55,174.33], [21.41,157.12].
+The original split estimate at five still straddles zero. With 20 µK
+nodal uncertainty, the above curvature bounds and ±5% diffusivity, even
+the joint estimate at five gives [−21.71,202.51] µm.
+
+guide_slab 或 projection 设 joint=True 可对保留模态作时空联合积分。
+默认仍用上文分开估计。x、u 为深度和步内时间的归一化坐标，a,b 为
+两端按 x 的斜率。B 为单模态步初应变幅值，r 为衰减率乘步长。
+(x−1/2) cos(nπx) 积分 w 对奇次为 −2/(nπ)²，偶次为零。
+E(r)、J(r) 分别为 exp(−ru)、u exp(−ru) 在单位区间的积分。
+利用余弦正交及与替代场的交叉项得到上式。积分用 50 位十进制精度
+减少消减，幅值、斜率和衰减率仍为双精度，未认证浮点。另加初温、
+扩散率和遗漏模态误差后传给接触求解。
+
+合成样条标称全程 z 偏移（微米），四、五、六次依次约
+[−31.72,208.43]、[4.55,174.33]、[21.41,157.12]。
+原五次分开估计仍跨零。加入 20 微开节点误差、上文曲率界与 ±5%
+扩散率后，五次联合估计也跨零，约 [−21.71,202.51] 微米。
