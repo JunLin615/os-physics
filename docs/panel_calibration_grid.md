@@ -1103,3 +1103,36 @@ cover_lags 沿用 cover_shift 参数，须提供 lag_scales，另有 lag_levels
 上例八格排除、四格可行、四格未决。慢路倍率约 0.9990625–1.0009375
 有可行覆盖，未决带外缘约 0.9984375、1.0015625。边界以输出值为准，
 未赋概率。
+
+### Transfer to a thin heated layer / 迁移至薄层热脉冲
+
+```sh
+python -Werror -m benchmarks.probe_lag_transfer --axial 2048 --transverse 192
+```
+
+Carry every retained lag rectangle above into the continuous linear-flux
+[strip problem](panel_layer_strip.md). Both source and detector occupy
+the outer 156.25 µm. Assign the outer half 75% spatial sensitivity.
+Separately the fast path has 75% temporal weight. Assume unchanged lags,
+equilibrium initial indications, the same fixed clock, unit gain and
+zero excess baseline. Average 90–110 ms across switch-off at 100 ms.
+
+Enclose each modal step before subtracting the delayed step. Each step
+decreases with lag, so group amplitudes by sign and reverse the endpoints
+for negative terms. Add the absolute series tail once because the
+normalized filtered pulse stays in [0,1]. The nominal mean is 0.47726649 K
+with 0.222 µK truncation allowance. Including all retained boxes gives
+about 0.47726396–0.47726903 K. Here even the verified boxes alone have
+the same outer hull. Wide boxes can dominate because the turn-on and
+turn-off extrema use different lags. Neither endpoint is claimed attained.
+Floating roundoff, remaining calibration assumptions and model mismatch
+are outside these numerical bounds.
+
+将上例全部未排除格传入连续线性载荷的条带算例。源和探头都在外侧
+156.25 µm 层内，外半层空间权重 75%，另有快路时间权重 75%。假定
+时间常数保持、起始平衡、固定时钟、单位增益、零超温基线。100 ms
+关断，90–110 ms 曝光。各模态按符号分组，分别包围开启和延迟关断的
+阶跃再相减。归一化脉冲响应在 [0,1] 内，截断尾项只加一次。标称温升
+0.47726649 K，截断半径约 0.222 µK。未排除格外包约 0.47726396 至
+0.47726903 K，此例仅取可行格外包也相同。开关项分别取极值可能放宽，
+不能断言端点可达。未包浮点舍入、其他标定假设或模型失配。
