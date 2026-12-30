@@ -2264,3 +2264,39 @@ not demonstrate a feasible perturbed thermal model.
 0、400、450 ppm 三例标称缺口为 +20.229、+1.240、−0.977 µK。
 即使分流精确，计入重拟合及时序、阶跃、路径不确定性后也只余
 −0.412 µK。邻域内能否区分仍未决，未构造可行的扰动热模型。
+
+### Causal sample budgets / 逐采样因果预算
+
+```sh
+for e in 9.7e-6 9.8e-6 9.9e-6 1e-5; do
+  python -m benchmarks.panel_joint_readout ../shared.json ../a-pulse.json ../b-pulse.json --jumps .009 .008 --offset .00015 --fraction 0 --neighborhood 5e-8 5e-8 1e-5 5e-8 1e-6 --spread-radius-s "$e" --causal
+done
+```
+
+Keep the uniform estimate. Separately refit after adding the two
+predictions' individual allowances to each pairwise spread constraint.
+A delayed step contributes neither timing nor step error if even the
+latest sample precedes or meets its earliest onset. For positive maximum
+age a and minimum path lag τ > 0 set z=a/τ. For unit exponential X only
+X ≤ z can affect a reading. Multiply the time-shift bound by an upper
+estimate of 1−exp(−z), the lag-shift bound by one of 1−(1+z)exp(−z).
+Use age since pulse start for a common shift and the appropriate delayed
+age for jump or cutoff. For z < 32, replace exp(−z) by its lower bound
+(1−z/32)³² and round the cost factors upward. Use full factors beyond
+that range or at zero minimum lag. Path separation uncertainty is still
+debited uniformly.
+
+With exact split observations and 9.8 µs half-separation uncertainty,
+the uniform and causal remaining gaps are −0.175 and +0.021 µK.
+At 9.9 µs both remain unresolved. Such small margins are conditional on
+the supplied step accuracy and the assumed thermal model.
+
+保留统一估计，另将每对预测各自的允许变化计入对应极差约束后重拟合。
+最晚采样不晚于最早触发时，延时阶跃不贡献时序或阶跃误差。最大有效
+时长 a 和最短路径滞后 τ 均为正时令 z=a/τ。只计单位指数变量 X≤z
+的部分，时间移动乘 1−exp(−z) 的上估计，滞后变化乘 1−(1+z)exp(−z)
+的上估计。共同移动按脉冲起点计算，跳变和停热按各自触发点计算。
+z<32 时以 (1−z/32)³² 作指数下界并向上取整代价因子，超出范围或
+最短滞后为零时用全额。路径间距仍统一扣除。分流精确且半间距变化
+9.8 µs 时，统一和因果余量分别为 −0.175 和 +0.021 µK，9.9 µs 时
+均未决。微小余量依赖给定阶跃精度及热模型。
