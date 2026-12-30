@@ -1291,3 +1291,31 @@ sampled sign disagreement remain. No claim about physical contact follows.
 另一环境约 3.75153 pN、几乎全片受压。轴向自由热胀参照均为开离。
 不同环境装配得到不同存储方程。+23 原生未收敛及 +25 采样判定差异
 均保留，不能据此裁定实物接触。
+
+### Last pressure / 最后开离
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.replay_gap_threshold
+```
+
+A uniform gap at or above the maximum detached normal approach permits
+zero pressure. Below it the unique detached displacement would penetrate,
+so equilibrium must carry pressure. Use two retained corrections, a
+coercivity bound and exact P2 extrema. Offsets are in binary64 spacings
+above 2.4 µm. One stored system gives a full-face threshold 32.28852.
+At 24 and 384 samples the thresholds are 31.57276 and 32.12606 when
+the third barycentric coordinate is reconstructed exactly from the
+first two and the rational normal is used. With the stored projection
+rows the corresponding values are 31.23197 and 33.45644. Thus offset
+32 can miss contact and offset 33 can invent it. This isolates projection
+and coverage effects before any rounding of the final displacement.
+The native iteration may still fail. Another stack gives a full-face
+threshold 58.71790, leaving bulk assembly differences in place.
+
+均匀间隙不小于脱开解的最大法向接近量时可全开。反之若总压力为零，
+唯一脱开解将穿透，矛盾。用两次保留修正、刚度下界与二次迹极值计算
+临界值，单位是 2.4 µm 处双精度间距。某环境整面临界值 32.28852，
+24 和 384 点使用前两个重心坐标精确补足第三项及有理法向时分别为
+31.57276、32.12606，存储投影则为 31.23197、33.45644。+32 可漏检，
++33 可误报。另一环境整面为 58.71790。这里只分离采样覆盖与投影，
+未消除体装配差异或原生迭代失败。
