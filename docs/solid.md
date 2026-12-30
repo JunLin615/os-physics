@@ -957,3 +957,22 @@ box 允许标量间隙增量 a + b(2y/W−1) + c(2z/W−1)，W 为 0.01 m，弹�
 逐点将重平衡后三个偏导的绝对值相加，再比较采样点，夹住能首次到零的
 最小共同半径，即 |a|、|b|、|c| 各自的上限。未旋转法向，不含概率假设。
 +25 合成例远小于一个双精度间距，仅作数值灵敏度研究。
+
+### Does the wedge change the total force? / 楔形间隙会改变总力吗？
+
+`OPENBLAS_NUM_THREADS=1 python -m benchmarks.replay_gap_force --gap-m 2.3e-6 --radii-m 1e-8 2e-8 5e-8`
+
+For the same shared box, sum signed force derivatives over the active
+samples before taking absolute values. At 2.3 µm the synthetic bar has
+33.019 N compression. The two linear gradients nearly cancel in total
+force but can release a point. A 20 nm radius encloses 26.415–39.623 N,
+while the first possible switch is near 33.477 nm. The 50 nm case stays
+unresolved. These are stored sampled equations with no material or
+assembly rounding uncertainty included. The axial reference gives
+−330.189 MN/m for a uniform gap shift in full contact.
+
+对同一个间隙误差盒，按各参数先累加活动点有符号力导数，再取绝对值。
+合成杆 2.3 µm 间隙对应约 33.019 N。两个梯度对总压紧力的影响接近抵消，
+仍能使局部开离。20 nm 半径时约 26.415–39.623 N，首次可能切换约
+33.477 nm，50 nm 未决。仅限已存采样方程，未计材料或装配舍入误差。
+全接触轴向参照的统一间隙导数为 −330.189 MN/m。
