@@ -2,7 +2,7 @@
 import numpy as np
 
 
-def _series(grid, geometry, limits, counts):
+def _series(grid, geometry, limits, counts, result, extra_power_W):
     """Mixed-boundary box means for uniform k and constant generation per cell."""
     faces = grid.get("faces", {})
     if (not isinstance(counts, (list, tuple)) or len(counts) != 3
@@ -18,13 +18,15 @@ def _series(grid, geometry, limits, counts):
     if not np.all(k == k[0]):
         raise ValueError("series needs constant conductivity")
     source = np.broadcast_to(np.asarray(grid.get("generation_W_m3", 0.), float), k.shape)
-    rhs = source.reshape(shape, order="F")
+    bath = faces[face]["temperature_K"]
+    if not np.isscalar(bath):
+        raise ValueError("series needs a constant face temperature")
+    matrices = []
     waves, omitted, fraction = [], [], 1.
     for axis, (n, d, m, (lo, hi)) in enumerate(zip(shape, geometry["spacing_m"], counts, limits)):
         # Probe endpoints are in cell units from the lower corner.
         if axis == fixed and face[1] == "+":
             lo, hi = n-hi, n-lo
-            rhs = np.flip(rhs, axis=axis)
         wave = np.pi*(np.arange(m+1)+(.5 if axis == fixed else 0.))/n
         omitted.append((wave[-1]/d)**2)
         wave = wave[:-1]
@@ -36,17 +38,51 @@ def _series(grid, geometry, limits, counts):
             factors[0] = 1.
         mat = trig(np.outer(wave, np.arange(n)+.5))
         mat *= (factors*np.sinc(wave/(2*np.pi))/n)[:, None]
-        rhs = np.moveaxis(np.tensordot(mat, rhs, axes=(1, axis)), 0, axis)
+        matrices.append(mat)
         fraction *= (hi-lo)/n
     x, y, z = waves
-    rise = np.sum(rhs/(x[:, None, None]+y[:, None]+z))/k[0]
-    tail = np.linalg.norm(source)/np.sqrt(source.size*fraction)/k[0]/min(omitted)
-    return dict(modes_xyz=list(counts), fixed_face=face, rise_K=float(rise),
-                temperature_K=float(faces[face]["temperature_K"]+rise),
-                truncation_radius_K=float(tail))
+    stiffness = k[0]*(x[:, None, None]+y[:, None]+z)
+    cutoff = k[0]*min(omitted)
+
+    def project(power):
+        rhs = power.reshape(shape, order="F")
+        if face[1] == "+":
+            rhs = np.flip(rhs, axis=fixed)
+        for axis, mat in enumerate(matrices):
+            rhs = np.moveaxis(np.tensordot(mat, rhs, axes=(1, axis)), 0, axis)
+        tail = np.linalg.norm(power)/np.sqrt(source.size*fraction)/cutoff
+        return rhs/stiffness, float(tail)
+
+    row = dict(modes_xyz=list(counts), fixed_face=face)
+    if "times_s" not in result:
+        modes, tail = project(source)
+    else:
+        cap = np.asarray(grid.get("capacity_J_m3K"), float)
+        if (not np.all(np.asarray(result["history_K"][0]) == bath)
+                or not np.all(cap == cap.flat[0]) or not cap.flat[0] > 0):
+            raise ValueError("transient series needs uniform grid capacity and initial face temperature throughout")
+        volume = np.prod(geometry["spacing_m"])
+        modes = np.zeros_like(stiffness)
+        tail = 0.
+        rises, radii = [0.], [0.]
+        if extra_power_W is None:
+            target, radius = project(source)
+        for i, dt in enumerate(np.diff(result["times_s"])):
+            if extra_power_W is not None:
+                target, radius = project(source+np.asarray(extra_power_W[i], float)/volume)
+            # Exponential propagation on each constant-source interval.
+            # Each earlier omitted contribution decays at least at cutoff/c.
+            phase = -dt/cap.flat[0]
+            modes = np.exp(phase*stiffness)*modes-np.expm1(phase*stiffness)*target
+            tail = float(np.exp(max(-500., phase*cutoff))*tail-np.expm1(phase*cutoff)*radius)
+            rises.append(float(modes.sum()))
+            radii.append(tail)
+        row.update(history_rise_K=rises, history_radius_K=radii)
+    rise = float(modes.sum())
+    return dict(row, rise_K=rise, temperature_K=float(bath+rise), truncation_radius_K=tail)
 
 
-def observe(grid, result, probes, series_allowed):
+def observe(grid, result, probes, series_allowed, extra_power_W):
     if not isinstance(probes, dict) or not probes:
         raise ValueError("grid_probes needs named rectangular volumes")
     geometry = result["grid"]
@@ -83,7 +119,7 @@ def observe(grid, result, probes, series_allowed):
             row["history_K"] = [float(w @ np.asarray(t)[ids]) for t in result["history_K"]]
         if "modes_xyz" in box:
             if not series_allowed:
-                raise ValueError("series requires a steady grid with only volume generation and face data")
-            row["series"] = _series(grid, geometry, limits.T, box["modes_xyz"])
+                raise ValueError("series requires only grid generation, interval powers and face data")
+            row["series"] = _series(grid, geometry, limits.T, box["modes_xyz"], result, extra_power_W)
         output[name] = row
     return output

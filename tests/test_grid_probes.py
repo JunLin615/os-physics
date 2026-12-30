@@ -41,7 +41,7 @@ class GridProbes(unittest.TestCase):
         np.testing.assert_allclose(row["weights"], [1/3, 2/3])
         np.testing.assert_allclose(row["history_K"], [320., 315+5/3])
         box["modes_xyz"] = [2]*3
-        with self.assertRaisesRegex(ValueError, "steady"):
+        with self.assertRaisesRegex(ValueError, "one fixed-temperature face"):
             solve(data)
 
     def test_reject_unsupported(self):
@@ -57,3 +57,34 @@ class GridProbes(unittest.TestCase):
                        dict(grid=dict(grid, contacts=[[0, 1, .01]]))):
             with self.assertRaisesRegex(ValueError, "series"):
                 solve(dict(data, **change))
+
+    def test_uniform_pulse(self):
+        # Mixed-boundary slab, uniform 6 W/m³ with k=2 and c=4.
+        # Integrate the 1D sine eigenfunctions over the entire slab.
+        grid = dict(shape=[2, 1, 1], spacing_m=[.5, 1., 1.], k_W_mK=2.,
+                    capacity_J_m3K=4., faces={"x+": dict(temperature_K=300.)})
+        box = dict(frame="local", low_m=[0.]*3, high_m=[1.]*3, modes_xyz=[48]*3)
+        data = dict(kind="thermal", grid=grid, grid_probes=dict(all=box),
+                    initial_K=[300., 300.], times_s=[0., .03, .1],
+                    extra_power_W=[[3., 3.], [0., 0.]])
+        row = solve(data)["grid_probes"]["all"]["series"]
+        wave = np.pi*(np.arange(2048)+.5)
+        hot = 6/wave**4*(-np.expm1(-.015*wave**2))
+        expected = [0., hot.sum(), hot @ np.exp(-.035*wave**2)]
+        for actual, target, radius in zip(row["history_rise_K"], expected, row["history_radius_K"]):
+            self.assertLessEqual(abs(actual-target), radius+1e-14)
+        self.assertGreater(row["truncation_radius_K"], 0.)
+        for change in (dict(initial_K=[301., 300.]),
+                       dict(grid=dict(grid, capacity_J_m3K=[4., 5.])),
+                       dict(grid=dict(grid, faces={"x+": dict(temperature_K=[300., 301.])}))):
+            with self.assertRaisesRegex(ValueError, "series"):
+                solve(dict(data, **change))
+
+    def test_pulse_invariance(self):
+        from benchmarks.cube_pulse import case
+        ref = solve(case())["grid_probes"]["sensor"]["series"]
+        for method in ("backward_euler", "exponential"):
+            other = solve(case(2, method, 2))["grid_probes"]["sensor"]["series"]
+            for key in ("history_rise_K", "history_radius_K"):
+                np.testing.assert_allclose(ref[key], other[key][::2], atol=1e-15, rtol=0.)
+        self.assertGreater(ref["truncation_radius_K"], 0.)
