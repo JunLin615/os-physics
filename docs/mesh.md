@@ -4557,3 +4557,32 @@ Bernstein 上界，乘以两端位置热本征应变能量系数较大者（体�
 | 1000 | 10 | [−29.007,3.770] | [−14.286,7.539] |
 
 An interval spanning zero leaves the sign open. 跨零未证明会换号。
+
+### How much heat is in the returned vector? / 返回节点值实际携带多少热量？
+
+Run `OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.layer_residual`.
+With both rational options enabled, solve returns projection_audit.
+For the stored binary64 temperatures, evaluate r = b − Gx exactly
+from the rational mixed right-hand side b and consistent mass G.
+Write D = diag(G1). Each P1 tetrahedron has G ≥ D/5 as quadratic
+forms, so the error in the D norm is bounded by 5 times the inverse-D
+norm of r. Divide by the square root of the smallest D entry to bound
+every nodal error in K. For lumping use D in the residual and take
+the largest absolute component of D⁻¹r. The reference is the same
+discrete projection with exact arithmetic, excluding interpolation,
+mesh, material and measurement errors.
+
+The enclosure returned_heat_change_J uses −capacity × sum(r).
+The two account errors bound the discrepancies between the old
+floating ledgers and exact integration of their respective fields.
+In synthetic case 6 with fit enabled the ledgers subtract to zero,
+yet the returned field carries about 9.418e−16 J extra on this stack.
+
+两项有理选项同开时，projection_audit 用未舍入矩阵和右端回代实际
+返回的节点值。每个四面体的一致质量矩阵 G 至少为行和对角阵 D 的
+五分之一（按二次型比较）。残差的 D 逆范数乘五再除以最小对角元
+平方根，即得各节点误差上界。集中质量时直接取 D 逆乘残差的最大
+绝对分量。参照为同一离散投影的精确算术解，不含插值、网格、材料
+或测量误差。残差和乘负体积热容给出实际热量变化，另分列两端浮点
+热账各自的误差上界。合成例 6 开拟合，本环境两账相减为零，返回场
+实际多约 9.418e−16 J。
