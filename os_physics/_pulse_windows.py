@@ -158,12 +158,15 @@ def _budget(rows, index, gate):
     return min(ramp, Q(row["integral_error_upper_J_s"]))
 
 
-def _adjoint(capacity, initial, segments, groups, gates, gains, *, reuse=True, counts=None):
+def _adjoint(capacity, initial, segments, groups, gates, gains, *, reuse=True, counts=None, envelope=None):
     """Prefix radii for a common temperature driving all trial residuals."""
     from ._mode_residual import _dual, _factor, _root
+    from ._pulse_envelope import panels
 
     active = [(k, w) for k, w in groups.items() if any(w)]
     if not active:
+        if envelope is not None:
+            envelope.extend([Q()]*len(segments))
         return [Q()]*len(segments)
 
     def dot(a, b):
@@ -171,8 +174,18 @@ def _adjoint(capacity, initial, segments, groups, gates, gains, *, reuse=True, c
 
     factor = _factor(capacity, len(initial), strict=True)
     size = _root(sum(_number(t)*dot(row, initial) for t, row in zip(initial, capacity, strict=True)))
+
+    def grid(duration, gate):
+        return sorted(set(gate) | {duration*j/16 for j in range(17)})
+
     sizes = []
-    for segment in segments:
+    bounds = []
+    current = size
+    for segment, gate in zip(segments, gates, strict=True):
+        if envelope is not None:
+            nodes = grid(_number(segment["duration_s"]), gate)
+            values, current = panels(capacity, factor, current, segment, nodes)
+            bounds.append(values)
         size += sum(_dual(factor, tuple(map(_number, q))) for q in segment["impulses_J"])
         sizes.append(size)
 
@@ -184,7 +197,7 @@ def _adjoint(capacity, initial, segments, groups, gates, gains, *, reuse=True, c
     @lru_cache(maxsize=limit)
     def prepare(key):
         duration, (start, stop), gain, K, rates = key
-        nodes = sorted({start, stop} | {duration*j/16 for j in range(17)})
+        nodes = grid(duration, (start, stop))
         kernels = []
         for k, (_, weights) in zip(rates, active, strict=True):
             row = [dot(weights, v)-k*dot(weights, c)
@@ -208,7 +221,7 @@ def _adjoint(capacity, initial, segments, groups, gates, gains, *, reuse=True, c
 
         # Between gate edges every weight is affine in exp(k*t)
         # (linear in t at k=0). Its range follows from both ends.
-        unit = Q()
+        units = []
         for p, (a, b) in enumerate(zip(nodes, nodes[1:])):
             center = [Q()]*len(initial)
             spread = Q()
@@ -217,8 +230,8 @@ def _adjoint(capacity, initial, segments, groups, gates, gains, *, reuse=True, c
                 hi = max(values[p][1], values[p+1][1])
                 center = [x+(lo+hi)*y/2 for x, y in zip(center, row, strict=True)]
                 spread += norm*(hi-lo)/2
-            unit += (b-a)*(_dual(factor, center)+spread)
-        return tuple(values[0] for _, _, values in fields), unit
+            units.append((b-a)*(_dual(factor, center)+spread))
+        return tuple(values[0] for _, _, values in fields), units
 
     keys = [(_number(s["duration_s"]), tuple(gates[i]), gains[i],
              tuple(tuple(map(_number, row)) for row in s["conductance_W_K"]),
@@ -230,12 +243,18 @@ def _adjoint(capacity, initial, segments, groups, gates, gains, *, reuse=True, c
         # segment in the backward sweep for every subsequent nonzero gate.
         if reuse and not gains[end]:
             budgets.append(budgets[-1] if budgets else Q())
+            if envelope is not None:
+                envelope.append(envelope[-1] if envelope else Q())
             continue
-        total = Q()
+        total = refined = Q()
         future = (_point(Q()),)*len(active)
         for i in range(end, -1, -1):
-            future, unit = propagate(keys[i], future)
-            total += sizes[i]*unit
+            future, units = propagate(keys[i], future)
+            total += sizes[i]*sum(units)
+            if envelope is not None:
+                refined += sum(x*y for x, y in zip(bounds[i], units, strict=True))
+        if envelope is not None:
+            envelope.append(refined)
         budgets.append(total)
     if counts is not None:
         counts.update(prepared=prepare.cache_info().misses, propagated=propagate.cache_info().misses,
@@ -280,7 +299,8 @@ def exposures(capacity, initial, segments, spec, controls, output):
                              dict(weights=w, rates_per_s=k, shared_history=True))
                 for k, w in groups.items() if any(w)]
     gains = list(map(_number, spec.get("window_gains", [1]*len(segments))))
-    adjoint = _adjoint(capacity, initial, segments, groups, parsed, gains)
+    envelope = []
+    adjoint = _adjoint(capacity, initial, segments, groups, parsed, gains, envelope=envelope)
     terms = []
     independent = _point(Q())
     grouped = Q()
@@ -296,11 +316,16 @@ def exposures(capacity, initial, segments, spec, controls, output):
         panel, dual = _range(terms, shape, centroid=True)
         lo, hi = _add(panel, (-radius, radius))
         old = max(lo, independent[0]), min(hi, independent[1])
-        joint = max(old[0], dual[0]-radius), min(old[1], dual[1]+radius)
+        uniform = max(old[0], dual[0]-radius), min(old[1], dual[1]+radius)
+        radius = min(radius, envelope[i])
+        joint = (max(uniform[0], panel[0]-radius, dual[0]-radius),
+                 min(uniform[1], panel[1]+radius, dual[1]+radius))
         if joint[0] > joint[1]:
             raise ArithmeticError("inconsistent partial window ranges")
         output[i]["window_J_s"] = dict(joint=list(_outward(joint)), separate=list(_outward(independent)),
                                        panel_joint=list(_outward(old)),
+                                       uniform_joint=list(_outward(uniform)),
+                                       envelope_upper=_outward((0, envelope[i]))[1],
                                        grouped_upper=_outward((0, grouped))[1],
                                        adjoint_upper=_outward((0, adjoint[i]))[1],
                                        residual_upper=_outward((0, radius))[1])

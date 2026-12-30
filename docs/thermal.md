@@ -1459,3 +1459,69 @@ remain quadratic. Times vary and exclude forward projection and solver I/O.
 与禁用复用的路径核对，42 项完全一致。表为八段单次进程 CPU 计时，
 每次清空衰减缓存，仅含反向残差计算。逐段变时反向缓存无命中，本次
 略慢。最坏前缀访问次数仍为平方量级。未计正向投影及求解器读写。
+
+### Can an early window see the sign? / 早窗能确定符号吗？
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.pulse_envelope
+PYTHONPATH=.:tests python -Werror -m unittest test_pulse_envelope test_pulse_centroid test_pulse_projection
+```
+
+Keep the same partial gates, 32 pulse panels and centroid dual. In the
+leak case raise only the first diagonal entry of the first conductance
+matrix from 1+2⁻¹⁵ to 1+1/16 W/K. The first window [0.125,0.625] s
+measures the integral of the first nodal energy minus the second.
+With one unknown normalized pulse density the old interval crosses zero,
+[−0.002010,0.053710] J s. The time-dependent error allowance gives
+[0.006063,0.045637] J s. Separate pulse choices still span zero.
+These are synthetic bounds on the specified network, with no sensor or
+material uncertainty.
+
+沿用局部窗、32 格脉冲剖分和重心对偶。漏热例只将第一段热导矩阵首对角元
+从 1+2⁻¹⁵ 增至 1+1/16 W/K。首窗 [0.125,0.625] 秒累计节点一减节点二
+的能量差。共用未知归一化脉冲密度时，原区间 [−0.002010,0.053710] J s
+跨零，按时刻约束误差后为 [0.006063,0.045637] J s，分开选取仍跨零。
+仅合成离散热网，不含材料或传感器误差。
+
+For partial windows, `window_J_s.uniform_joint` retains the previous
+centroid result. `envelope_upper` is the new residual radius in J s.
+`residual_upper` takes the smallest of this, `adjoint_upper` and
+`grouped_upper`. `joint` intersects the updated panel and centroid bounds
+with the previous result. Values below are final prefix radii in J s.
+
+| Synthetic input / 合成输入 | Grouped / 分组 | Adjoint / 原伴随 | Envelope / 分时 |
+|---|---:|---:|---:|
+| Leak / 漏热 | 1.989e−5 | 7.643e−6 | 4.508e−6 |
+| Coupled / 耦合 | 1.256e−4 | 1.553e−5 | 1.058e−5 |
+| Off-diagonal capacity / 非对角热容 | 3.980e−4 | 1.112e−4 | 7.875e−5 |
+| Larger leak / 增大漏热 | 4.073e−2 | 1.566e−2 | 9.172e−3 |
+
+For each segment find λ ≥ 0 with K−λC positive semidefinite. Use 12
+rational bisections from zero to the smallest diagonal ratio, checking
+each trial by exact LDL. A zero floor is valid for an insulated system.
+The homogeneous solution contracts in the C norm by at least the decay
+rate λ. On each adjoint panel [l,r] take the incoming norm times exp(−λl)
+and add the inverse-C norms of the signed input vectors multiplied by
+their attenuated masses. Combine vectors only with identical timing and
+shared densities. For support [a,b], centroid m and rate ceiling R, a
+bound on the mass when r ≥ a, with d = min(r,b)−a, is
+
+    exp(−λ max(0,l−b)) min(1, Rd, (b−m)/(b−r), R(1−exp(−λd))/λ).
+
+Use the centroid term only for r < m and omit the last term at zero
+rate. The latter integrates the rate ceiling against the decay. Before
+a the mass is zero. Instantaneous pulses use only the decay after arrival.
+Re-evaluate at l = r = segment duration for propagation to the next
+segment. Round norm upper bounds up on a 2⁻¹²⁰ grid. Multiply the cached
+adjoint contributions panel by panel after lookup. Worst-case prefix
+work remains quadratic and this adds a matrix check per distinct pair.
+
+局部窗保留原重心结果 uniform_joint，分时半径 envelope_upper 与原伴随、
+分组半径取小，再交原区间得到 joint。每段用 12 次有理二分和精确 LDL
+检查 K−λC 半正定，绝热允许 λ=0。按 C 范数衰减段初温升，在每个伴随格
+加已到脉冲的逆 C 范数贡献。同钟同密度的同刻输入先合并有符号向量。
+上式对支撑 [a,b]、重心 m、限速 R 使用已到质量、重心和衰减积分约束。
+早于 a 取零，仅 r<m 用重心项，零衰减省略最后一项，瞬时脉冲到达后只计
+衰减。段末单独复算再向后传递，范数按 2⁻¹²⁰ 向上取整。缓存取出后
+按格相乘。不同矩阵对增加检查成本，全部前缀最坏仍为平方量级。
