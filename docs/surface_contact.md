@@ -2470,3 +2470,36 @@ history, correct pairing, return heat or bound spatial error.
 从 0.91880 变为 0.81006 µJ。切向合力低于积分上限，角点偏移仍均超
 3.05 µm。保留原采样失败。独立平衡不传历史、不修正配对、未返热，
 未定界空间误差。
+
+#### Replaying the strip / 裁切条带上的历史重放
+
+Pass `history=[(signed_Pa, trial_Pa), ...]` to
+`contact_front.integrate` in time order, excluding the current step.
+Use the same material chart, stiffness and friction throughout. Supply
+−kt times tangential relative displacement for **all** trials, starting
+with zero anchors. At every new clipped quadrature point interpolate
+each nodal trial increment, add the prior returned stress and project
+onto the corresponding Coulomb disk. Opening resets the returned stress
+to zero. Only the current endpoint contributes loss to the returned
+record. Replaying all steps at each endpoint costs quadratic time over
+the path. Pair changes and between-step release are outside this rule.
+
+Run `python -m benchmarks.shoe_strip_reverse`. After the initial stroke
+translate the platen +0.12 µm along y then return. With one solid
+division and one step per leg, increasing quadrature level 0 → 4
+moves the turning y force from 0.28936 to 0.30182 N and round-trip
+loss from 12.597 to 11.924 nJ excluding preparation. At level 4
+increasing to four steps moves the turning z force from 5.971 to
+5.758 mN. The pair limit is exceeded throughout this study.
+These synthetic endpoint balances do not resolve path accuracy.
+
+按时间将此前各步（不含当前）的有符号压力和试剪数组传入 history。
+全程同一材料坐标、刚度及摩擦系数，零初锚点，各步试剪均取 −kt 乘
+相对切向位移。在新裁切求积点逐步插值节点试剪增量，加上一步返回
+剪应力再投影至相应库仑盘。开离时剪应力清零。输出耗散仅含当前端点。
+整条路径重放时间代价平方增长，不支持换对或步内开离。
+
+首步后沿 y 正向移动 0.12 µm 再返回。实体一等分，每程一步，求积
+零至四级使折返 y 力从 0.28936 变为 0.30182 N，扣除准备的往返耗散
+从 12.597 变为 11.924 nJ。四级下增至每程四步，折返 z 力从 5.971
+变为 5.758 mN。全部算例仍有配对超限，合成端点平衡未确定路径精度。

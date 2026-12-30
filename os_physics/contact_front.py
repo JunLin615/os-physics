@@ -35,11 +35,13 @@ def _stick(trial, cap, axes, radius):
     return _fraction(radius*cap-projection), _fraction(cap-projection)
 
 
-def integrate(nodes_m, faces, signed_Pa, trial_Pa, mu, kt_Pa_m, level=0, *, directions=None):
+def integrate(nodes_m, faces, signed_Pa, trial_Pa, mu, kt_Pa_m, level=0, *, directions=None, history=()):
     """P1 signed pressure and two-component trial shear in one planar chart.
 
     The endpoint loss is the cap times the irreversible increment. The
-    trial field must be supplied, not inferred from past sample histories.
+    trial field must be supplied. With history, supply zero-anchor trial
+    fields throughout. Each earlier (signed_Pa, trial_Pa) pair is replayed
+    at this step's material coordinates in chronological order.
     """
     x = np.asarray(nodes_m, float)
     ids = np.asarray(faces)
@@ -50,6 +52,13 @@ def integrate(nodes_m, faces, signed_Pa, trial_Pa, mu, kt_Pa_m, level=0, *, dire
             or not 0 <= mu < np.inf or not 0 < kt_Pa_m < np.inf
             or type(level) is not int or level < 0):
         raise ValueError("check planar nodes, affine pressure, trial shear, mu, stiffness and level")
+    previous = []
+    for pressure, stress in history:
+        pressure, stress = np.asarray(pressure, float), np.asarray(stress, float)
+        if (pressure.shape != p.shape or stress.shape != trial.shape
+                or not np.isfinite(pressure).all() or not np.isfinite(stress).all()):
+            raise ValueError("history requires finite pressure and trial fields on the same nodes")
+        previous.append((pressure, stress))
     from .overlap import _surface
     if (ids.ndim != 2 or ids.shape[1] != 3 or ids.dtype.kind not in "iu"
             or not len(ids) or ids.min() < 0 or ids.max() >= len(x)):
@@ -76,7 +85,17 @@ def integrate(nodes_m, faces, signed_Pa, trial_Pa, mu, kt_Pa_m, level=0, *, dire
                 stick_hi += patch*high
             weight = patch/len(N)
             cap = mu*np.maximum(0., N @ p[face])
-            stress = N @ trial[face]
+            # Rebuild the anchor at the current quadrature coordinates.
+            # Open points reset to the earlier relative displacement.
+            returned = last = 0.
+            for pressure, field in previous:
+                bound = mu*np.maximum(0., N @ pressure[face])
+                old = returned+N @ (field[face]-last)
+                last = field[face]
+                size = np.linalg.norm(old, axis=1)
+                scale = np.minimum(size, bound)/np.where(size > 0, size, 1.)
+                returned = old*scale[:, None]
+            stress = returned+N @ (trial[face]-last)
             radius = np.linalg.norm(stress, axis=1)
             applied = np.minimum(radius, cap)
             stress *= (applied/np.where(radius > 0, radius, 1.))[:, None]
