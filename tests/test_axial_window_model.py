@@ -68,3 +68,30 @@ class SensorBounds(unittest.TestCase):
         self.case["probes"][0]["late_weights"] = [0, 0]
         with self.assertRaises(ValueError):
             solve(self.case)
+
+    def test_terminal_drift(self):
+        self.case["lag_max_s"] = 0.
+        self.case["probes"][1]["windows"][0]["indicated_C"] = 28.90
+        independent = solve(self.case)
+        self.assertTrue(independent["compatible"])
+        case = dict(self.case, shared_terminal_panels=16)
+        self.assertFalse(solve(case)["compatible"])
+        slow = solve(dict(case, terminal_drift_K_s=.1))
+        self.assertTrue(0 < len(slow["panels"]) < 16)
+        fast = solve(dict(case, terminal_drift_K_s=1.))
+        self.assertEqual(len(fast["panels"]), 16)
+        self.assertEqual(independent["free_travel_m"], fast["free_travel_m"])
+        for opts in (dict(terminal_drift_K_s=.1), dict(shared_terminal_panels=True),
+                     dict(shared_terminal_panels=1, terminal_drift_K_s=-1)):
+            with self.assertRaises(ValueError):
+                solve(dict(self.case, **opts))
+
+    def test_common_offset_inclusion(self):
+        shared = solve(dict(self.case, shared_terminal_panels=8))
+        for probe in self.case["probes"]:
+            for window in probe["windows"]:
+                window["terminal_C"] = [25.017]*2
+        fixed = solve(dict(self.case, terminal_error_K=0.))
+        row, = [r for r in shared["panels"] if r["target_bias_K"][0] <= .017 <= r["target_bias_K"][1]]
+        self.assertLessEqual(row["free_travel_m"][0], fixed["free_travel_m"][0])
+        self.assertGreaterEqual(row["free_travel_m"][1], fixed["free_travel_m"][1])
