@@ -655,3 +655,49 @@ blocks equilibrium. This budget does not bound work errors.
 149.91274 µJ，平均滑移 8.22196 和 8.22131 µm。继承时带入切向储能
 12.055 nJ。结果依赖积分规则。若裁切承压样点按时间重建在终点出界，
 单列其末态剪力额度，平衡计算仍拒绝此类冲突。该额度不能约束功误差。
+
+## Contact exchange from moving pairs · 移动配对下的接触换热
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_partner_temperature test_partner_work test_partner_full test_contact_trace
+python -Werror -m benchmarks.shoe_partner_temperature
+```
+
+Compare two pressure-weighted temperature jump forms. With `exchange`,
+follow the work samples in time, using three Gauss times per active
+segment. With `clipped`, integrate on the current positive footprint at
+each of twelve Gauss times per leg. The pressure times two P1 shapes
+is cubic, integrated with a degree-four spatial rule. On the translating
+square, the mean normal load is 90 N and the shoe first moment about
+y=0 is 0.493333 N m. On the rocking example, the material samples
+give 39.42615 and 39.04905 N. Clipping gives 39.84052 and 39.83993 N.
+At 24 times these become 39.84047 and 39.83988 N. Neither fixes the
+friction quadrature.
+
+按压强加权温差组装换热。第一种在功积分点上按承压段各取三个高斯时刻。
+第二种每程取十二个高斯时刻，各时刻现裁切正压区，用四次精度面积规则
+积分压强与两个形函数的乘积。平移方块的平均压紧力和一阶矩有解析对照。
+合成摇摆两程的数值见上。两法都未消除摩擦耗散求积误差。
+
+The insulated shoe (20×10×10 mm) and 1 mm sheet both use
+10 W/(m K) and 1 MJ/(m³ K). Map the face nodes by position,
+including the different ordering. Start at zero rise. Split friction
+equally and take one backward Euler step per 1 ms leg, using the mean
+conductance at 0.01 W/(K N). Each array lists shoe nodes then sheet
+nodes in their own reported order. Outward heat is positive.
+Temperatures do not feed back to mechanics here.
+
+绝热垫块及薄板的导热率与体热容见上。按位置匹配异序节点。从零温升
+开始，摩擦热等分，每程 1 ms 取一个后向欧拉步，使用平均接触热导。
+局部热账先列垫块再列平板，各自对应所报坐标。向外为正。温升未反馈
+到本例力学求解。
+
+After reset, the return transfer into the shoe is 0.78421 versus
+0.79540 µJ. The final sheet peak changes from 3.225273 to 3.225065 mK.
+Both local balances close within 1e−18 J at each node. Closure is
+compatible with a 0.79 N difference in mean load.
+
+清零时回程流入垫块 0.78421 和 0.79540 µJ。平板末态节点最高温升从
+3.225273 变为 3.225065 mK。两者逐点热账残差均在 1e−18 J 以内，
+平均力仍差约 0.79 N。
