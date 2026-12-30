@@ -2621,3 +2621,43 @@ f，梯形步产生连续分段线性试值 y。因果核 L¹ 范数为一，输
 末尾接精确衰减并加 τ‖y(end)‖。独立端点 ±0.5 µs，每段 32、128 等分
 分别得两窗上界约 (47.14, 32.83)、(46.21, 32.40) nm。10 nm 仍未决，
 未包含空间离散和求解器误差。
+
+### Dynamic continuum residual / 连续体动力残差
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+for p in 2 3; do for s in 1 4; do
+  python -Werror -m benchmarks.base_probe_continuum_residual --p "$p" --steps "$s"
+done; done
+```
+
+Integrate the midpoint velocities of a Legendre trial with linear velocity
+between knots. The C¹ displacement u starts from rest. Use the body force
+b=−ρ(a+u″+αu′). For each transverse component i redistribute its mean in
+direction i onto 1−P₂. Integrate the zero-mean remainder from the lower
+face with a minus sign into Sᵢᵢ. Integrate the redistributed part from x
+to the tip into symmetric shear Sₓᵢ. Finally integrate bₓ plus transverse
+shear divergence from x to the tip into Sₓₓ. Thus −div S=b, with zero
+traction on every free face. Compute D² as the complementary work of
+S−Cε(u+βu′) by Legendre orthogonality and three Gauss nodes per time step.
+
+Testing the error equation by error velocity gives energy growth at most
+D²/(4β) by completing the square against stiffness damping. Thus for patch
+compliance upper limit H use √(H∫D²dt/(2β)), integrating up to each exposure
+end. Positive normalized lag and averaging preserve this maximum. Propagate
+the trial lag and its integral with a local matrix exponential. At p=3 and
+four steps/ms the two trial exposures are about −1.485 and −72.200 µm,
+with error estimates 135 and 665 µm. This very loose estimate cannot
+resolve 10 nm. The identity assumes exact arithmetic. The numerical
+evaluation lacks floating-point enclosures.
+
+勒让德试场从静止出发，用隐式中点法求节点速度，节点间线性插值再积分得
+C¹ 位移 u。取体力 b=−ρ(a+u″+αu′)。各横向分量 i 沿 i 方向取均值乘
+1−P₂，余项均值为零，从下表面负向积分得 Sᵢᵢ。重分配项从 x 积到末端得
+对称剪应力 Sₓᵢ。将 bₓ 加上剪应力横向散度从 x 积到末端得 Sₓₓ。因此
+−div S=b，各自由面牵引为零。以勒让德正交性及每步三点高斯求积计算
+S−Cε(u+βu′) 的余功 D²。误差速度试乘误差方程，对刚度阻尼配方，能量
+增长率至多 D²/(4β)。用测区柔度上界 H，积分至各窗末得 √(H∫D²dt/(2β))。
+正归一化滞后与曝光平均不放大此最大值。局部矩阵指数推进试值滞后与积分。
+p=3、每毫秒四步，两窗约 −1.485、−72.200 µm，误差估计约 135、665 µm。
+估计过宽，10 nm 未决。推导假定精确算术，数值计算未包络浮点误差。
