@@ -1454,3 +1454,34 @@ do not bound allocation, motion between saves, or mesh error.
 收紧温度容差后多算一轮，两项均通过，此时节点 1、5 分别变化
 +2.932600、−1.717482 pJ。以上各情形节点热残差均小于 3e−20 J。
 合成差值不界定热量分配、存点间运动或网格误差。
+
+### Continue until both checks pass / 同时满足两个判据
+
+```sh
+python -Werror -m benchmarks.shoe_partner_recouple --reentry reset --require-balance
+```
+
+Use `cycle(require_balance=True)` or the flag above to continue
+when the force test fails after a temperature update. Each extra
+pass solves the mechanics again, rebuilding shear from the start
+of the new path. The temperature criterion is still available as
+`temperature_converged`. If the pass budget runs out, `converged`
+then stays false whenever either criterion fails. Preserve the
+entire history to inspect the first failed stop. This changes
+neither the mechanical correction tolerance nor the two limits.
+
+上述选项要求在同一轮同时满足温升改变量和更新后力残差判据。任一项
+未通过则继续，每轮重新求力学平衡，从新路径起点重建切向历史。用
+temperature_converged 单独查看温度判据。预算耗尽时如仍有一项未通过，
+converged 为假。保留完整历程以复核首次提前停止。力学校正容差和
+两项判据的阈值均未调整。
+
+In the synthetic reset case the first three histories and replayed
+ledgers agree with the temperature-only run. Pass four reduces the
+temperature update to 2.51e−16 K and the updated force defect to
+7.64e−11 N. Net outgoing exchange changes by about +3.64e−9 pJ to
++1.178175 pJ. The failed force test alone does not quantify heat error.
+
+清零合成算例前三轮历史与复算热账均与只按温度停止的计算一致。第四轮
+温度改变量和更新后力残差分别降至 2.51e−16 K 和 7.64e−11 N，净流出
+仅增加约 3.64e−9 pJ 至 +1.178175 pJ。力残差未通过本身不能量化热误差。
