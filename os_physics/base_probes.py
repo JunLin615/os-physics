@@ -455,7 +455,7 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
                       "axis", "windows_s", "tolerance_m", "frame", "log", "readout",
                       "truncation_bound", "window_bounds", "tail_correction", "delay_knots_s", "slide_uv",
                       "forecast", "sweep_uv", "free_density", "observed_change_m",
-                      "observed_ends_m", "density_cap", "density_subdivisions"}:
+                      "observed_ends_m", "end_logs", "density_cap", "density_subdivisions"}:
             raise ValueError(f"unknown probe fields for {name}")
         fit = spec.get("fit_response", False)
         if type(fit) is not bool or (fit and ("log" not in spec or
@@ -503,12 +503,20 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
             raise ValueError("slide_uv requires fit_response and a displacement in patch coordinates")
         if "free_density" in spec and ("sweep_uv" not in spec or type(spec["free_density"]) is not bool):
             raise ValueError("free_density requires a boolean and sweep_uv")
-        endpoints = "observed_ends_m" in spec
+        endpoints = "observed_ends_m" in spec or "end_logs" in spec
+        logs = ends = None
         if endpoints:
             if (group_data is None or name not in group_data or "observed_change_m" in spec
                     or not spec.get("free_density") or "delay_knots_s" not in spec):
                 raise ValueError("observed_ends_m replaces observed_change_m in a density group")
-            ends = _array(spec["observed_ends_m"], (2, len(windows)), "observed_ends_m")
+            if "end_logs" in spec:
+                if ("observed_ends_m" in spec or not isinstance(spec["end_logs"], dict)
+                        or set(spec["end_logs"]) != {"start", "end"}):
+                    raise ValueError("end_logs replaces observed_ends_m with start and end traces")
+                logs = reduce_logs(windows, spec["end_logs"])
+                ends = np.array([logs[key]["readings_m"] for key in ("start", "end")])
+            else:
+                ends = _array(spec["observed_ends_m"], (2, len(windows)), "observed_ends_m")
             observed = ends[1]-ends[0]
         if "observed_change_m" in spec:
             if not spec.get("free_density") or "delay_knots_s" not in spec:
@@ -548,6 +556,8 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
                                       candidates=candidates)
             row = dict(frame=structure["frame"], point_m=point.tolist(), axis=axis.tolist(),
                        windows_s=windows.tolist(), coverage=coverage, candidates=candidates)
+        if logs is not None:
+            row["end_logs"] = logs
         if "log" in spec:
             row["log"] = reduce_logs(windows, {name: spec["log"]})[name]
         tau, initial, lag_bounds, y0 = None, 0., False, 0.
@@ -635,7 +645,7 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
                                                 shifts, rows, windows, times, force, q, velocity,
                                                 square, decay, phi, axis, tau, y0,
                                                 tail if truncation or correction else None, correction)
-                                        group_data[name] = (path, *selected)
+                                        group_data[name] = (path, *selected, ends)
                 if "response_basis" in candidate:
                     candidate["response_range_m"] = sensitivity_range(
                         row["response_uv"], candidate["response_basis"], phi, axis, means, initial)
