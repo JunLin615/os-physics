@@ -1015,3 +1015,70 @@ curvature bounds are synthetic and floating-point errors are excluded.
 
 线性幅值均值差为 0.25，附加半径分别为 56.79 与 56.80 微弧度的
 四分之一。均未定号。曲率范围为合成假设，未计浮点误差。
+
+### Several thermal patterns on one clock / 多种温场共用时钟
+
+Use history.patterns in place of history.residual_grid and its amplitude.
+Each entry supplies a residual_grid and a nonempty list of traces. Each
+trace has its own increasing times_s, signed amplitude and optional
+amplitude_acceleration_s2 as above. All traces and the face temperatures
+must cover both windows for every delay. Output history.patterns follows
+input order and gives the summed amplitude interval and unit budget per
+pattern. Keep the same spring field throughout.
+
+Group traces only if they drive the **same physical pattern**, including
+its spatial errors. Sum their linear interpolants on their combined knots
+before taking absolute amplitudes. Keep each acceleration allowance on
+its original intervals. An extra knot from a different sensor provides
+no new sample of that trace. Different pattern entries allow independent
+errors even with identical grids. The solver splits delay at alignments
+for all traces and takes each pattern's extreme at each joint control
+before summing. It need not enumerate all amplitude sign combinations.
+Separate pattern budgets may overestimate shared mechanical errors.
+
+把 history.residual_grid 和幅值改为 history.patterns 列表。每项给
+residual_grid 与非空 traces，各历程自带递增 times_s、有符号 amplitude
+和可选 amplitude_acceleration_s2。所有历程及两面温度均须覆盖全偏移
+下的曝光。输出 history.patterns 按原顺序给出各项合计幅值范围和单位
+预算。弹簧场全程固定。
+
+只有驱动**同一实际温场**且空间误差也共用的历程才放在同一项内。
+按节点并集先加分段线性幅值，再取绝对值。加速度误差仍按各自原始
+时间段计算，另一测点多采一次并未细化这里的时程。不同项即使网格
+相同也允许误差独立变化。偏移按全部历程的对齐事件切段，在每个联合
+控制点上逐项取极值相加，无需枚举所有幅值符号组合。分项估计可能
+放大共用力学误差。
+
+```python
+import json
+from pathlib import Path
+import numpy as np
+from os_physics import solve
+
+case = json.loads(Path("examples/guide_bow.json").read_text())
+case.update(degree=4,patches_m=[.0004,.0002,.0002])
+t = [0.,.1,.35,.65,1.]
+axis = [0.,.0005,.001]
+grid = dict(x_m=axis,y_m=axis,z_m=axis,increment_K=np.zeros((3,3,3)).tolist(),
+            curvature_K_m2=np.broadcast_to([-1e6,1e6],(2,2,2,3,2)).tolist())
+springs = {key:[[.9*k,1.1*k] for k in case[key]] for key in ("normal_N_m3","tangent_N_m3")}
+s = [0.,.125,.375,.875,1.]
+p = dict(times_s=t,amplitude=t)
+q = dict(times_s=s,amplitude=[-v for v in s])
+for groups in ([[p,q]],[[p],[q]]):
+    h = dict(times_s=t,delta_K=[[u,-u] for u in t],delay_s=[-.2,.2],
+             shutter=[[.5,1.],[.75,1.]],reference=[[.25,1.],[.5,1.]],
+             supports=dict(spatial=True,**springs),
+             patterns=[dict(residual_grid=grid,traces=g) for g in groups])
+    out = solve(dict(case,history=h))["history"]
+    print([g["amplitude"] for g in out["patterns"]],np.array(out["bow_rad"])*1e6)
+```
+
+Here the opposite ramps on one synthetic pattern cancel, giving
+[−11.36,+4.58] µrad. Two separate patterns have mean differences
++0.25 and −0.25. Together they add 28.40 µrad to the radius and give
+[−39.76,+32.98] µrad. Neither case establishes a sign.
+
+合成反向斜坡作用于同一场时抵消，得到 [−11.36,+4.58] 微弧度。
+不同场的幅值均值差分别为 +0.25、−0.25，共增加 28.40 微弧度半径，
+得到 [−39.76,+32.98] 微弧度。两种情况均未定号。
