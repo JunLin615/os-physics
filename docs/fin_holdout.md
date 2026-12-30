@@ -509,3 +509,39 @@ TC2、TC3 至少 .125、.145 K 的误差要求。即使不单列首值条件，�
 最宽且最靠热源的一对为下界，最窄且最靠末端的一对为上界。逐格求解
 后取最小误差下限估计（K）。表中末列另用同组零点约束首值。未联用
 上节逐点约束，格内位置与尾项仍放宽，数值变化不能当作误差界。
+
+### Uniform initial excess in each run / 分次均匀初温
+
+```sh
+for b in 0 .25 .5 1; do
+  OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.fin_initial ../50ss1.csv ../50ss2.csv --budget-K "$b"
+done
+```
+
+For instantaneous sensors and a uniform initial field, split off the
+homogeneous Neumann mode. With the same side loss throughout the rod,
+its rate is γ=4h/(Dρc). Let U be the initial signal in near-channel
+units, a separate unknown for each run. Subtract w p/(p+γ) from both
+the near moment scaled by relative gain g and the unscaled far moment,
+where w=gU. The first predicted readings are u+U and v+w. Bound
+|w|≤gB and impose the first-sample error budget. In the fast limit take
+the initial value before the vanishing transient and zero contribution
+to each integral. Keep the earlier position, gain, offset and tail
+assumptions with 32 common spacing cells.
+
+| k W/(m K) | B=0 K | .25 K | .5 K | 1 K |
+|---|---:|---:|---:|---:|
+| 3.74382 | .17752 | .08940 | .08643 | .08433 |
+| 15 | .14500 | .03671 | .03636 | .03636 |
+| Fast 快速 | .17962 | .11102 | .11061 | .11061 |
+
+These lower estimates in K are sensitive to the start assumption.
+No inference of actual initial field, lag or conductivity follows.
+The relaxation lets errors at different rates vary separately.
+
+假设探头瞬时响应，初温均匀。分离齐次绝热端的均匀模态，侧面换热
+使其按 γ 衰减。每次初始信号 U 用近路单位表示，远路为 w=gU。
+按上式同时修正两路变换和首值约束，快速极限保留跳变前首读数，
+积分中的初温贡献趋零。其余假设沿用前节，间距 32 格。表中逐点
+误差下限估计（K）对初态敏感。各变换参数的误差仍独立放宽，
+未辨识真实初场、探头滞后或材料物性。
