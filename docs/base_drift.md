@@ -9853,3 +9853,51 @@ objectives do not bound other vertices or establish an optimal design.
 1.98–2.24 × 10⁻⁶ s⁻²，累计机械误差界各缩小不到 10⁻¹³ pm，
 远小于冻结时钟余量 0.02334、0.02438 pm。固定目标不覆盖其他顶点，
 不能据此宣称最优。原有留出失败和 p=4 记录保留。
+
+### Subdivide one common clock / 细分共同钟域
+
+Call `modal_reduction.scan_clock_cells` with the inputs to
+`scan_histories`, explicit offset and rate ranges, and
+`divisions=(offset_count, rate_count)`. The iterator yields exact
+`offset_s`, `rate` pairs and `reports` for each closed rectangle.
+Affine output is on by default here. The mechanical estimates apply
+over the whole drive and are reused. Each cell gets a fresh expansion
+at its center. Combine histories on the **same cell** using the local
+normalized coordinates. For a fixed gain vector, sum signed affine
+coefficients and weight the radii by absolute gains. For variable
+gains use `clock_drive_envelope` within each cell. Take the maximum
+of the lower bounds and the maximum of the upper bounds separately
+over all cells. Never omit an unresolved choice from a claimed bound.
+
+使用 `scan_histories` 的输入，指定时偏、钟率范围和两个方向的等分数
+`divisions`，调用 `modal_reduction.scan_clock_cells`。每次返回精确端点
+`offset_s`、`rate` 和本格 `reports`。这里默认输出仿射形式。全时段
+机械误差可复用，时钟项在各格中心重新展开。同格各路共用局部归一化
+坐标。固定增益时有符号合并系数，余量按增益绝对值相加。可变增益时
+逐格用 `clock_drive_envelope`。峰值下界、上界分别在所有格上取最大。
+未决选阶不能丢弃后再声称覆盖。
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for c in A B; do
+  for n in 1 2; do
+    python -Werror -m benchmarks.base_probe_cells "$c" --divisions "$n"
+  done
+done
+```
+
+For the fixed A witness, splitting both axes in two reduces the peak
+interval to [29.2746, 29.2863] pm. The largest frozen radius falls
+from 0.02334 to 0.00303 pm (rounded up). The mechanical allowance
+remains below 0.00277 pm. The independent 60-digit residue checks
+cover five clocks per cell per drive, counting shared corners again.
+Only the fourth gate is bounded here. In a separate unit-step test,
+the one-second gate centered at 2+offset s peaks **inside** [0,2] s
+at offset π−2 s with mean 1+2 sin(0.5) for response 1−cos(t).
+
+固定 A 见证的两轴各二等分后，峰值在 [29.2746, 29.2863] pm 内，
+最大冻结余量从 0.02334 降到 0.00303 pm（向上取整），机械项仍低于
+0.00277 pm。每格每路取五个钟设置独立复算 60 位极点留数，共享角点
+重复计数。这里只约束第四窗。另以单位阶跃响应 1−cos(t) 检验，窗长
+一秒，中心在 2 秒加时偏，最大均值 1+2 sin(0.5) 出现在 [0,2] 秒内部
+的 π−2 秒时偏处。

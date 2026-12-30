@@ -38,6 +38,35 @@ def scan_histories(mass, stiffness, square, modes, counts, times, loads, readout
     history axis. The same sensors, times, clock and modal basis apply
     to all histories. Each retains its own forcing and readout errors.
     """
+    return next(scan_clock_cells(
+        mass, stiffness, square, modes, counts, times, loads, readout, force, projection,
+        decay, windows, tau, mass_per_s=mass_per_s, stiffness_s=stiffness_s,
+        offset_s=offset_s, rate=rate, contrasts=contrasts, bits=bits, affine=affine,
+        divisions=(1, 1)))["reports"]
+
+
+def _partition(pair, count):
+    if type(count) is not int or count <= 0:
+        raise ValueError("positive integer clock divisions required")
+    a, b = map(_exact, pair)
+    if b < a:
+        raise ValueError("ordered clock endpoints required")
+    step = (b-a)/count
+    for i in range(count):
+        yield a+i*step, a+(i+1)*step
+
+
+def scan_clock_cells(mass, stiffness, square, modes, counts, times, loads, readout,
+                     force, projection, decay, windows, tau=None, *, mass_per_s, stiffness_s,
+                     offset_s, rate, divisions, contrasts=None, bits=160, affine=True):
+    """Yield common clock subrectangles and scan_histories reports.
+
+    divisions=(offset_count, rate_count) gives uniform splits. Each
+    affine row uses coordinates local to the returned offset_s and rate
+    pairs. Combine drives within a cell before taking extrema over all
+    cells. The complete pencil and mechanical estimates are reused.
+    """
+    no, nr = divisions
     loads, force = list(loads), list(force)
     if not loads or len(loads) != len(force):
         raise ValueError("provide matched nonempty load and force histories")
@@ -65,19 +94,24 @@ def scan_histories(mass, stiffness, square, modes, counts, times, loads, readout
             boundaries[c] = _cut(bounds, square, c, gram, energy)
         except ArithmeticError as exc:
             boundaries[c] = str(exc)
-    reports = []
+    histories = []
     for load, frozen in zip(loads, force, strict=True):
         inputs = _prepare(modes, times, load, readout, frozen, projection, decay,
                           n, n, mass_per_s, stiffness_s)
-        reports.append(_history(boundaries, square, patterns, inputs, windows, tau,
-                                offset_s, rate, contrasts, bits, affine))
-    return reports
+        histories.append((inputs, {}))
+    for offset in _partition(offset_s, no):
+        for scale in _partition(rate, nr):
+            reports = [_history(boundaries, square, patterns, inputs, windows, tau,
+                                offset, scale, contrasts, bits, affine, cache)
+                       for inputs, cache in histories]
+            yield dict(offset_s=offset, rate=scale, reports=reports)
 
 
-def _history(boundaries, square, patterns, inputs, windows, tau, offset_s, rate, contrasts, bits, affine):
+def _history(boundaries, square, patterns, inputs, windows, tau, offset_s, rate,
+             contrasts, bits, affine, cache):
     n = len(square)
     times, load, reads, f, projections, d, alpha, beta, _ = inputs
-    reports, rows, cuts, cache = {}, [], {}, {}
+    reports, rows, cuts = {}, [], {}
     for key, edges in patterns.items():
         bounds_at = [boundaries[c] for c in edges]
         failure = next((b for b in bounds_at if isinstance(b, str)), None)
