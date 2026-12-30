@@ -147,7 +147,7 @@ def solve(area_m2, penetration_m, stiffness_N_m3, depth=4, *, node_error_m=None,
     return result
 
 
-def _audit(x, fields, stop, depth):
+def _audit(x, fields, stop, depth, faces=None):
     """Reintegrate the validated computed solid trace on its original faces."""
     displacement = np.asarray(fields["displacement_m"])
     mids = {tuple(sorted(edge)): u for edge, u in
@@ -173,6 +173,8 @@ def _audit(x, fields, stop, depth):
         area += np.array([low.sum(), high.sum()])/stiffness
         energy += .5*np.array([p @ low @ p, p @ high @ p])
         load = low @ p
+        if faces is not None:
+            faces.append((face, normal, load, missed))
         force += [load.sum(), load.sum()+missed]
         # Moment per unit pressure is affine on each reference triangle.
         arms = np.cross(xyz, -normal)

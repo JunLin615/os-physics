@@ -1,0 +1,79 @@
+from itertools import combinations
+import json
+from pathlib import Path
+import unittest
+
+import numpy as np
+from scipy.integrate import quad
+from scipy.optimize import brentq
+
+from os_physics import solve
+
+
+class StopShift(unittest.TestCase):
+    def setUp(self):
+        self.case = json.loads((Path(__file__).parents[1]/"examples/stop_shift.json").read_text())
+
+    def test_one_free_vertex(self):
+        def balance(u):
+            a = min(9.e-6/u, 1.)
+            return 1.e4*u+5.e6*u*(1.-a)**3*(1.+a)/6-.1
+
+        target = brentq(balance, 8.e-6, 11.e-6, xtol=1.e-18)
+        for subdivisions in range(4):
+            self.case["stops"][0]["subdivisions"] = subdivisions
+            out = solve(self.case)
+            row = out["stop_shift"]["readings"]["extension"]
+            self.assertLess(abs(row["computed_m"]-target), row["radius_m"])
+            self.assertAlmostEqual(abs(balance(row["computed_m"]))/1.e4, row["radius_m"], places=16)
+        self.case["stops"][0].update(clip_P1=True, subdivisions=0)
+        clipped = solve(self.case)["stop_shift"]["readings"]["extension"]
+        self.assertAlmostEqual(target, clipped["computed_m"], places=16)
+
+    def test_quadratic_edge(self):
+        # phi=4*t*s at barycentric t,s. Integrate the pressure times
+        # phi analytically in s then adaptively in t.
+        def balance(u):
+            gap = 9.e-6
+            half = .5*np.sqrt(1.-gap/u)
+
+            def force(t):
+                a, b = gap/(4*t*u), 1.-t
+                return 4*t*(4*u*t*(b**3-a**3)/3-gap*(b**2-a**2)/2)
+            return 3.2e4*u+1.e7*quad(force, .5-half, .5+half, epsabs=1.e-18)[0]-.4
+
+        target = brentq(balance, 9.e-6, 13.e-6, xtol=1.e-18)
+        fixed = [[i, j, k] for i, j in combinations(range(4), 2) for k in range(3)
+                 if (i, j, k) != (0, 1, 0)]
+        self.case.update(order=2, fixed=list(range(12)), loads_N=None, midpoint_axes=fixed,
+                         midpoint_loads_N=[[[0, 1], [.4, 0, 0]]], stop_observations=dict(edge=[[12, 1]]))
+        for depth in (1, 6):
+            row = solve(dict(self.case, stop_bounds_depth=depth))["stop_shift"]
+            edge = row["readings"]["edge"]
+            self.assertGreater(row["strip_allowance_sqrtJ"], 0.)
+            self.assertLess(abs(edge["computed_m"]-target), edge["radius_m"])
+        # Refining only the diagnostic cannot cure a coarse equilibrium.
+        self.assertGreater(edge["radius_m"], 6.e-6)
+        self.case["stops"][0]["subdivisions"] = 1
+        refined = solve(dict(self.case, stop_bounds_depth=6))["stop_shift"]["readings"]["edge"]
+        self.assertLess(abs(refined["computed_m"]-target), refined["radius_m"])
+        self.assertLess(refined["radius_m"], 6.e-6)
+
+    def test_no_motion_and_bad_terms(self):
+        self.case["fixed"] = list(range(12))
+        row = solve(self.case)["stop_shift"]
+        self.assertEqual(row["bound_sqrtJ"], 0.)
+        for terms in ([], [[12, 1]], [[1, True]], [[1, 2, 3]]):
+            with self.assertRaises(ValueError):
+                solve(dict(self.case, stop_observations=dict(x=terms)))
+        with self.assertRaises(ValueError):
+            solve(dict(self.case, stop_bounds_depth=None))
+
+    def test_bilateral_stiffness_and_rest(self):
+        # Double both detached stiffness and drive, leaving nominal travel fixed.
+        original = solve(self.case)["stop_shift"]["readings"]["extension"]
+        self.case["stops"].append(dict(faces=[[1, 2, 3]], normal=[1, 0, 0], rest_m=5.e-6,
+                                       stiffness_N_m3=float(6.e4/(np.sqrt(3)*5.e-5))))
+        updated = solve(self.case)["stop_shift"]["readings"]["extension"]
+        self.assertAlmostEqual(original["computed_m"], updated["computed_m"], places=16)
+        self.assertAlmostEqual(original["radius_m"]/2, updated["radius_m"], places=16)
