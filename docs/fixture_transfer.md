@@ -3195,3 +3195,23 @@ last verified bracket. The bracket only concerns stored trajectories.
 通过档须有整盒见证，排除档须在全部合法中心上排除中心与角点
 必要条件。已有见证对更小半径仍成立。未决档停止二分，不收窄
 已经核实的区间。仅适用于所存轨迹。
+
+### Joint corner inequalities / 角点不等式联立
+
+The corner search also checks pairs of signed margin inequalities.
+On each triangle a required positive cubic is signed integrated
+angle minus margin times exposure duration. Multiply the ratio
+controls back by their respective degree-elevated durations before
+combining inequalities, since the shifted widths can differ.
+Intersect the linear constraints on a common blend weight in [0,1].
+If every control of some convex combination is nonpositive then
+the two strict inequalities cannot hold simultaneously. Failure
+to find a blend gives no evidence of feasibility. The screen never
+replaces full jitter-box verification.
+
+角点搜索还检查成对的有向余量不等式。各三角形上要求有向倾角积分
+减余量乘曝光时长严格为正。平移后的窗宽不同，先用各自升阶后的
+时长控制量乘回比值控制量，恢复三次多项式。求共同凸组合权重在
+[0,1] 内的线性约束交集。若某一凸组合的全部控制量均非正，则两条
+严格不等式不可能同时成立。找不到这种组合不能说明可行，整盒验证
+仍须保留。
