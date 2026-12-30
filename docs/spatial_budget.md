@@ -433,3 +433,123 @@ to a curvature. Agreement at these points gives no general error bound.
 表中为差角 µrad，平均角绝对值均小于 1e−16 rad。常曲率时半跨差角
 应为全跨的一半，强切向支承下末行两种结果均约 31.5%。由差角推断
 曲率前须核对实际跨度，点位吻合不代表一般误差上界。
+
+## Area bow under full-face supports / 双面支承下的面平均弯曲
+
+```sh
+os-physics examples/guide_bow.json
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.guide_bow --n 4 --layers 4
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.guide_bow --n 6 --layers 4
+```
+
+guide_bow models a square of width W and thickness H with free sides.
+Specify bottom then top temperature rise relative to the stress-free
+state (K), interpolated linearly through thickness, and constant
+isotropic material parameters. Each horizontal face has distributed
+bilateral normal and tangential springs to ground, in N/m³. Both normal
+densities must be positive. Either tangential density may vanish.
+Assume infinitesimal static elasticity and no mechanical loads.
+
+The measured quantity bow_rad is a weighted area average on z=H,
+
+    B = −30/W × mean[P₂(2x/W−1) u_z],    P₂(r) = (3r²−1)/2 .
+
+It rejects piston and rigid tilt. A quadratic profile with curvature
+κ gives −κW/2, equal to the full-span slope difference in that case.
+The weight samples the whole square, so it generally differs from
+the three-point probe. For the tetrahedra integrate the same sensor
+by a polynomial-exact 3×3 Duffy rule on each top triangle.
+
+### Error calculation / 误差计算
+
+Divide lengths and displacements by W, stresses by E and spring
+densities by E/W. Form the generalized strain G(v) by stacking
+C^(1/2) ε(v) in the volume and √k v on the supports. Use the
+symmetric tensor norm counting shears twice. The two load vectors f
+are thermal eigenstrain times C^(1/2), and the B sensor interpreted
+as a top traction divided by √k. In either problem the exact generalized
+strain is the orthogonal projection of f onto compatible fields.
+
+For a polynomial trial g and any symmetric divergence-free stress S
+with free sides, form
+
+    r = f − g + ( C^(−1/2) S, −S n / √k ).
+
+On a zero-stiffness component enforce zero traction and omit its
+spring term. The parenthesized field is orthogonal to every compatible
+field by integration by parts. The projection of r is the trial error.
+Fit g by least squares on displacement polynomials and minimize the
+remaining norm independently over admissible stresses. Only the quality
+of these trials depends on the two solves.
+
+Reflection parity allows odd x displacement in x and odd y displacement
+in y, each even in the other in-plane coordinate. Vertical displacement
+is even in both. For xy stress take odd side-vanishing bubbles in both
+axes. For xz and yz use an odd bubble in the corresponding horizontal
+direction and even polynomials in the other, enforcing the free shear
+conditions in z. Integrate the negative divergence of these shears to
+form the diagonal entries. Odd bubbles have zero integral so the other
+lateral tractions also vanish. Include z-independent zz fields. Use
+p+2 Gauss points per axis to integrate all squared polynomials through
+degree 2p+2 exactly.
+
+Use subscripts T and B for thermal and sensor problems. With projection
+P, the unknown product of the two errors is ⟨r_T,P r_B⟩. Since 2P−I
+is an isometry, the output interval has center and radius
+
+    ⟨f_B,g_T⟩ + ⟨f_T−g_T,g_B⟩ + ⟨r_T,r_B⟩/2 ,
+    ‖r_T‖ ‖r_B‖/2 .
+
+trial_rad is the first term. The squared norms in physical units are
+thermal_gap_J and observation_gap_per_J. The continuum estimate
+assumes the prescribed temperature and supports and excludes floating
+point errors.
+
+正方形板宽 W、厚 H，侧面自由。下、上两面分别给相对无应力状态的
+温升（开），厚度内线性插值。均匀各向同性、小应变静力，无机械外载。
+双面各以分布式法向和切向弹簧接地（牛每立方米），法向须正，切向
+允许为零。输出 bow_rad 为顶面竖位移按上式二次权重取面积平均，
+剔除平移和刚体倾斜。恒曲率 κ 时等于原全跨差角 −κW/2，一般不能
+替代三点传感器。各四面体顶面三角形按同一权重作 3×3 Duffy 求积。
+
+以 W 归一化位移和坐标，以 E 和 E/W 归一化应力和弹簧密度。广义
+应变 G 由体内应变乘弹性张量平方根及面位移乘弹簧密度平方根组成，
+剪切项在张量范数平方中计两次。两组载荷 f 分别取热应变乘弹性张量
+平方根，以及观测权重等效牵引除以弹簧密度平方根。精确广义应变是
+载荷到相容场的正交投影。
+
+以多项式位移给出相容试场 g，用对称、无散度、侧面自由的应力 S 按
+上式构造余项 r。零刚度方向强制零牵引，省略对应面项。分部积分
+表明应力修正与所有相容场正交，故 r 投影后就是试场误差。分别在
+位移与平衡应力空间作最小二乘，求解精度只影响范围宽度。
+
+按镜像对称，水平位移沿本轴奇、另一水平轴偶，竖向位移两轴均偶。
+xy 剪应力沿两轴均取端点为零的奇函数，xz、yz 沿对应水平轴取同样
+奇函数，另一轴取偶函数，并施加上下表面自由剪力条件。对剪应力
+散度取负积分得到正应力，奇函数均值为零保证两侧牵引均为零。另加
+沿厚度恒定的 zz 项。各轴 p+2 个高斯点精确积分最高 2p+2 次平方项。
+
+两组误差内积为 ⟨r_T,P r_B⟩，其中 P 为相容投影。由 2P−I 保范得到
+上式中心与半径。trial_rad 为中心首项，两组余项范数平方换回物理
+单位即 thermal_gap_J 和 observation_gap_per_J。限指定温度和支承，
+未计浮点舍入。
+
+### Synthetic comparison / 合成对照
+
+Use the supplied stiffnesses and vary degree with the same square.
+In µrad the continuum interval at p=3 is [−75.20,+39.52], at p=6
+[−24.77,−21.58], at p=8 [−23.94,−22.49]. With lower tangential density
+zero the last becomes [−34.86,−34.68]. These estimates separate the
+two supports for this sensor. At 4×4×4 the mirrored linear tetrahedra
+give +0.132 for area and +0.393 for points. The area sign is wrong.
+Mirrored quadratic tetrahedra give −24.270 for area, still beyond the
+p=8 continuum interval, and −26.408 for points. At 6×6×4 the mirrored
+linear area reading changes to −5.408. The point sign is still a
+separate question.
+
+保持输入支承不变，仅改次数。单位微弧度，三次连续体范围
+[−75.20,+39.52]，六次 [−24.77,−21.58]，八次 [−23.94,−22.49]。
+下表面切向刚度为零时八次为 [−34.86,−34.68]。该传感器能区分两种
+支承。4×4×4 镜像一阶四面体面平均 +0.132，三点 +0.393，面平均
+反号。镜像二阶面平均 −24.270 仍超出八次范围，三点 −26.408。
+6×6×4 镜像一阶面平均变为 −5.408。三点符号问题仍需独立判断。

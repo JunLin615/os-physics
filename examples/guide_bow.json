@@ -1,0 +1,9 @@
+{
+  "kind": "guide_bow",
+  "metadata": {"source": "Synthetic square with full-face springs and a quadratic area sensor"},
+  "width_m": 0.001, "thickness_m": 0.001,
+  "E_Pa": 70000000000, "nu": 0.25, "alpha_per_K": 0.00002,
+  "delta_K": [6.142857142857143, 2.7142857142857144],
+  "normal_N_m3": [2e12, 5e12], "tangent_N_m3": [2e15, 2e12],
+  "degree": 6
+}
