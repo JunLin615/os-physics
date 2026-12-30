@@ -27,3 +27,15 @@ class DelayRoot(unittest.TestCase):
         self.assertEqual(np.sum(tables[0]*tables[1]), 0.)
         for t in tables:
             self.assertEqual(t.sum(), 1.)
+
+    def test_lag_interval_including_nominal_root(self):
+        from benchmarks.base_probe_calibration_lag import band, MPIntervalContext
+
+        ctx = MPIntervalContext()
+        ctx.dps = 32
+        result = band(ctx, ctx.mpf([90, 110])/1000000, 32)
+        self.assertTrue(result["resolved"])
+        low, high = result["delay_s"]
+        self.assertLess(low, -.000233293)
+        self.assertGreater(high, -.000233293)
+        self.assertGreater(result["third_residual_um"][0], 4.)

@@ -9,9 +9,10 @@ from os_physics.project import run
 from .base_probe_calibration import calibrated
 
 
-def response(ctx, shift):
+def response(ctx, shift, tau=None):
     """Return three residual slopes per unit shape value, offsets, and delay derivatives in µm."""
-    tau = ctx.mpf(1)/10000
+    if tau is None:
+        tau = ctx.mpf(1)/10000
     w = ctx.sqrt(12000)
     steps = [(0, ctx.mpf(1000)/7), (7, -ctx.mpf(20000)/91), (20, ctx.mpf(1000)/13)]
 
@@ -26,10 +27,14 @@ def response(ctx, shift):
             sine, cosine = ctx.sin(w*age), ctx.cos(w*age)
             factor = -ctx.mpf(2500000)*slope/12000
             lag = 1+(w*tau)**2
-            harmonic = ((1-cosine)/12000-tau*sine/w+tau**2*(1-decay))/lag
-            total += factor*(age**2/2-tau*age+tau**2*(1-decay)-harmonic)
-            filtered = (sine/w-tau*cosine+tau*decay)/lag
-            derivative += factor*(age-tau*(1-decay)-filtered)
+            # Collect powers of lag before interval evaluation. Otherwise
+            # subtracting two O(tau*t) terms defeats broad lag intervals.
+            zero = age**2/2-(1-cosine)/12000
+            first = age-sine/w
+            total += factor*(zero-tau*first+12000*tau**2*(
+                age**2/2-tau*age+tau**2*(1-decay)))/lag
+            derivative += factor*(first+tau*(cosine-1)+12000*tau**2*(
+                age-tau*(1-decay)))/lag
         memory = ctx.exp(-t/tau)/10
         return total, -tau*memory, derivative, memory
 
@@ -68,9 +73,9 @@ def bracket(ctx, divisions):
     for _ in range(40):
         mid = (left+right)/2
         value = sign*determinant(response(ctx, mid))[0]
-        if value > 0:
+        if value.a > 0:
             right = mid
-        elif value < 0:
+        elif value.b < 0:
             left = mid
         else:
             break
