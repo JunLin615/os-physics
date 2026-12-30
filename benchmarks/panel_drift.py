@@ -1,4 +1,4 @@
-"""Resolve heater gain changes at the first of two synthetic readings."""
+"""Resolve heater gain changes around two synthetic readings."""
 import argparse
 from fractions import Fraction as F
 from itertools import combinations
@@ -13,7 +13,8 @@ from .panel_transform import invert
 def threshold(x, y, bias_x, bias_y, relative, allowance):
     """Return first admissible absolute gain jump at which readings overlap.
 
-    Each triple is the step response at t1, t2, and t2-t1. The two
+    Each row holds the two step responses then both delayed responses.
+    A triple omits the zero first delayed response for a jump at t1. The two
     predictions may have different unknown scales and offsets.
     """
     if not (0 <= relative <= 1 and 0 <= allowance < float("inf")):
@@ -24,8 +25,8 @@ def threshold(x, y, bias_x, bias_y, relative, allowance):
         raise ValueError("expected ordered bias intervals")
 
     def split(row):
-        first, second, late = row
-        return ((first, second), (first, second-late), (0, late))
+        first, second, left, right = (*row[:2], 0, row[2]) if len(row) == 3 else row
+        return ((first, second), (first-left, second-right), (left, right))
 
     A, B = split(a), split(b)
     limit = F(0)
@@ -51,36 +52,52 @@ def threshold(x, y, bias_x, bias_y, relative, allowance):
     return dict(always_separate=False, first_overlap=_range([limit]))
 
 
-def study(times, nz=16, relative=.05, allowance=.00025):
+def study(times, nz=16, relative=.05, allowance=.00025, *,
+          jumps=None, ny=32, volume=(16, 40, 16)):
+    if jumps is not None and (not jumps or not all(0 <= j < float("inf") for j in jumps)):
+        raise ValueError("specify finite nonnegative jump times")
     if len(set(times)) != len(times) or len(times) < 2:
         raise ValueError("use distinct positive times")
     contrasts = [-.5, 0., .5]
-    data, rows = design(sorted(times), .1, relative, allowance, nz=nz)
+    data, rows = design(sorted(times), .1, relative, allowance, nz=nz, ny=ny, volume=volume,
+                        require_pair=False)
     fits = solve(**data)["models"]
     offsets = {k: v["bias_K"] for k, v in fits.items() if v["feasible"]}
-    cache = {}
+    cache = {(k, p["time_s"]): v for p in rows for k, v in p["rise_K"].items()}
     def delayed(name, c, dt):
+        if dt <= 0:
+            return 0.
         if (name, dt) not in cache:
             def build(a, b):
-                f = response(32, nz, (0., .5), to_bead=a, rejected=b, depth_contrast=c)
+                f = response(ny, nz, (0., .5), to_bead=a, rejected=b, depth_contrast=c)
                 return lambda t: invert(f, t)
             cache[name, dt] = direct(build, dt, .1)
         return cache[name, dt]
     for p, q in combinations(rows, 2):
         t, end = p["time_s"], q["time_s"]
-        values = {k: [p["rise_K"][k], q["rise_K"][k], delayed(k, c, end-t)]
-                  for k, c in zip(fits, contrasts, strict=True) if k in offsets}
-        limits = [dict(models=[i, j], **threshold(values[i], values[j], offsets[i], offsets[j],
-                                                  relative, allowance))
-                  for i, j in combinations(values, 2)]
-        yield dict(times_s=[t, end], relative=relative, nz=nz, allowance_K=allowance,
-                   bias_K=offsets, steps_K=values, pairs=limits)
+        for jump in ([t] if jumps is None else jumps):
+            values = {}
+            for k, c in zip(fits, contrasts, strict=True):
+                if k in offsets:
+                    steps = [p["rise_K"][k], q["rise_K"][k]]
+                    if jumps is not None:
+                        steps.append(delayed(k, c, t-jump))
+                    values[k] = steps+[delayed(k, c, end-jump)]
+            limits = [dict(models=[i, j], **threshold(values[i], values[j], offsets[i], offsets[j],
+                                                      relative, allowance))
+                      for i, j in combinations(values, 2)]
+            yield dict(jump_s=jump, ny=ny, volume=volume, excluded=sorted(set(fits)-set(offsets)),
+                       times_s=[t, end], relative=relative, nz=nz, allowance_K=allowance,
+                       bias_K=offsets, steps_K=values, pairs=limits)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--times", type=float, nargs="+", default=[.001, .005, .02, .05, .1, .2])
     parser.add_argument("--nz", type=int, default=16)
+    parser.add_argument("--jumps", type=float, nargs="+")
+    parser.add_argument("--ny", type=int, default=32)
+    parser.add_argument("--volume", type=int, nargs=3, default=[16, 40, 16])
     args = parser.parse_args()
-    for row in study(args.times, args.nz):
+    for row in study(**vars(args)):
         print(json.dumps(row, allow_nan=False))

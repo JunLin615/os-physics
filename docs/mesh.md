@@ -1247,3 +1247,30 @@ This excludes unknown switch times, time jitter and thermal model error.
 重叠约 0.561%、0.576%。15 组中 5/100 ms 最耐跳变，16、32 个深度项
 分别为 1.011%、0.972%，1% 判定未决。各方案的切换时刻随首读改变，
 未计未知切换时间、触发偏差或热模型误差。
+
+### Move the jump independently / 独立移动功率跳变时刻
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.panel_drift --times .005 .1 --jumps 0 .001 .002 .003 .004 .005 .01 .02 .05 .09 .1 --ny 32 --nz 64 --volume 16 40 16
+```
+
+Use the same specified change time j in seconds for both hypotheses.
+For each reading t the later gain multiplies R(t−j), zero for t≤j.
+The earlier gain multiplies R(t)−R(t−j). With explicit jumps, steps_K
+lists the two nominal steps followed by the two delayed steps.
+At j = 4, 5 and 20 ms the first overlap moves from 1.264% to
+0.962% to 1.008%. The endpoints allow only constant power over the
+observed interval and all three synthetic profiles remain separate.
+Repeat with different y and z cosine counts and vary one Q2 reference
+count (x, y, z) at a time. Each reference regenerates all four
+calibration observations. Check excluded before comparing pairs.
+No claim covers unsampled times or independently unknown switch times.
+
+两个假设采用同一个指定跳变时刻 j（秒）。每个读数 t 的后段系数为
+R(t−j)，t≤j 时取零，前段为 R(t)−R(t−j)。显式指定跳变时，steps_K
+先列两个原阶跃再列两个延迟阶跃。4、5、20 毫秒跳变的首次重叠分别约
+1.264%、0.962%、1.008%。两端点相当于观测期间恒功率，三种合成分布
+仍可区分。可分别改变 y、z 余弦项数和 Q2 参照三个方向之一的单元数。
+每组参照重新生成四次标定观测，先核对 excluded 再比较剩余配对。
+未覆盖未采样时刻或各假设独立未知的切换时间。

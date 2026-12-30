@@ -26,13 +26,14 @@ def margin(a, b):
     return max(a[0]-b[1], b[0]-a[1])
 
 
-def design(seconds, watts=.1, relative=.01, allowance=.00025, *, nz=16):
+def design(seconds, watts=.1, relative=.01, allowance=.00025, *, nz=16, ny=32, volume=(16, 40, 16),
+           require_pair=True):
     if not (seconds and all(0 < t < float("inf") for t in seconds)
             and 0 < watts < float("inf") and 0 <= relative <= 1
             and 0 <= allowance < float("inf")):
         raise ValueError("check times, watts, relative tolerance and thermometer allowance")
     contrasts = [-.5, 0., .5]
-    data = case([nz], [10000.], 32, [16, 40, 16], contrasts, .5)
+    data = case([nz], [10000.], ny, list(volume), contrasts, .5)
     data["observations_K"].update(data.pop("holdouts_K"))
     fits = solve(**data)["models"]
     rows = []
@@ -42,14 +43,14 @@ def design(seconds, watts=.1, relative=.01, allowance=.00025, *, nz=16):
             if not fit["feasible"]:
                 continue
             def build(a, b):
-                f = response(32, nz, (0., .5), to_bead=a, rejected=b, depth_contrast=c)
+                f = response(ny, nz, (0., .5), to_bead=a, rejected=b, depth_contrast=c)
                 return lambda time: invert(f, time)
             rises[name] = direct(build, t, watts)
             intervals[name] = predicted(fit, rises[name], relative, allowance)
         pairs = [margin(a, b) for a, b in combinations(intervals.values(), 2)]
-        if not pairs:
+        if require_pair and not pairs:
             raise ValueError("need at least two compatible models")
-        rows.append(dict(time_s=t, rise_K=rises, indicated_K=intervals, worst_gap_K=min(pairs)))
+        rows.append(dict(time_s=t, rise_K=rises, indicated_K=intervals, worst_gap_K=min(pairs, default=None)))
     return data, rows
 
 
