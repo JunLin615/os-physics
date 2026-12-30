@@ -1577,3 +1577,32 @@ terminals. A common ambient has not been established.
 极值。默认各分 64 段，按上式二阶导数界限插值误差，另报可行样点。
 合成例限 7.6 K 时下界仍大于 +1.45 mK，限 7.7 K 时可得 −0.693 mK。
 仅指各自相对端子的温升差，未确认共同环境，未计浮点误差。
+
+### Voltage averaging / 电压平均
+
+```sh
+os-physics examples/type_t_window.json
+```
+
+Supply matching lists of times in seconds, hot and reference junction
+temperatures in °C, and nonnegative relative weights. Each varies
+linearly between knots. Normalize the aperture by its time integral.
+Average E(hot)−E(reference) first, then add the fixed compensation
+voltage and invert for indicated_C. Compare static_C from the two
+weighted mean temperatures. Their difference nonlinear_change_K is
+positive 67.94 mK in the triangular synthetic example. The actual
+mean temperature difference is 15 K.
+
+Split at either temperature crossing zero. On each part the weighted
+voltage has degree at most 15, so eight Gauss points suffice in exact
+arithmetic. This assumes the supplied junction histories and the
+specified order of operations. It excludes converter lag, clipping,
+finite precision and unknown sampling. It cannot establish what the
+rod logger averaged.
+
+按秒给严格递增时刻，两端温度用摄氏度，非负相对权重按时间积分归一。
+三条曲线在结点间线性。先平均电压差，再加固定补偿电压后反解。
+与先平均两端温度所得示值相比，三角窗合成例高约 67.94 毫开尔文，
+实际平均温差 15 K。两端过零处分段，加权被积式最高 15 次，每段八点
+高斯积分。未计转换器滞后、削顶、数值舍入和未知采样，不能确定原记录
+采用何种平均次序。
