@@ -99,7 +99,26 @@ def piece_range(pieces, plane, sensitivity):
     return total
 
 
-def evaluate(rows, case, loads, bins, order, depth, plane, consistent, plate_plane, pieces, piece_bounds, mixed):
+def average_bins(values, group):
+    """Replace equal-width bins by their group mean, retaining the fine clock."""
+    data = np.asarray(values)
+    if type(group) is not int or group < 1 or len(data)%group:
+        raise ValueError("group must divide the clock")
+    means = data.reshape((-1, group, *data.shape[1:])).mean(axis=1)
+    return np.repeat(means, group, axis=0)
+
+
+def time_changes(group, fixed_contact, fine):
+    """Separate power and contact timing on one common source history."""
+    # Averaging sources is self-adjoint on equal bins. Use the original
+    # deposits for all contrasts by averaging the sensitivities instead.
+    base = average_bins(fixed_contact, group)
+    uniform = average_bins(fine, group)
+    return dict(time_total=fine-base, time_power=fixed_contact-base,
+                time_contact=uniform-base, time_interaction=fine-fixed_contact-uniform+base)
+
+
+def evaluate(rows, case, loads, bins, order, depth, plane, consistent, plate_plane, pieces, piece_bounds, mixed, time_group):
     yz = np.asarray(rows[0]["yz_m"])
     if not np.array_equal(rows[0]["local_faces"], [[0, 1, 3], [0, 3, 2]]):
         raise ValueError("expected original diagonal")
@@ -168,6 +187,11 @@ def evaluate(rows, case, loads, bins, order, depth, plane, consistent, plate_pla
         base = coarse @ P.T
         changes = dict(shoe=left-base, plate=right-base, shoe_after_plate=fine-right,
                        plate_after_shoe=fine-left, interaction=fine-left-right+base)
+    if time_group is not None:
+        fixed = response(ref[0]["yz_m"], plane, plate_yz, plate_plane,
+                         average_bins(refined, time_group))
+        changes.update(time_changes(time_group, fixed, fine))
+    if changes:
         extra["effects"] = {
             name: dict(value_J=float((g*source).sum()), radius_J=radius(g[:, -m:]))
             for name, g in changes.items()}
@@ -190,7 +214,7 @@ def evaluate(rows, case, loads, bins, order, depth, plane, consistent, plate_pla
 
 
 def study(paths, depth=(2, 2), plane=2, consistent=False, plate_plane=1, piece_bounds=False,
-          mixed=False, **kwargs):
+          mixed=False, time_group=None, **kwargs):
     if type(mixed) is not bool:
         raise ValueError("boolean mixed control required")
     if (type(piece_bounds) is not bool or type(plate_plane) is not int or plate_plane < 1
@@ -198,12 +222,18 @@ def study(paths, depth=(2, 2), plane=2, consistent=False, plate_plane=1, piece_b
             or any(type(k) is not int or k < 1 for k in depth)
             or type(consistent) is not bool or kwargs.get("contrast")):
         raise ValueError("positive mesh counts, boolean capacity choice and one contact law required")
+    if time_group is not None:
+        bins = kwargs.get("bins", 4)
+        if (type(time_group) is not int or time_group < 2 or type(bins) is not int
+                or bins%time_group or any(len(rows)<3 or 2*bins%((len(rows)-1)*time_group)
+                                           for rows in paths.values())):
+            raise ValueError("group of at least two bins must fit evenly in each motion leg")
     capture = {}
     records = {} if plate_plane > 1 or piece_bounds else None
     data = compare(paths, capture=capture, plate_capture=records, **kwargs)
     cases = {name: evaluate(paths[name], case, capture[name], data["bins"], data["order"],
                             depth, plane, consistent, plate_plane, records[name] if records else None,
-                            piece_bounds, mixed)
+                            piece_bounds, mixed, time_group)
              for name, case in data.pop("cases").items()}
     pairs = []
     for pair in data.pop("pairs"):
@@ -217,7 +247,7 @@ def study(paths, depth=(2, 2), plane=2, consistent=False, plate_plane=1, piece_b
         if piece_bounds:
             for field in ("piece_refined_J", "piece_change_J"):
                 row[field] = np.subtract(a[field], b[field][::-1]).tolist()
-        if mixed:
+        if mixed or time_group is not None:
             row["effects"] = {}
             for name, u in a["effects"].items():
                 v = b["effects"][name]
@@ -227,6 +257,8 @@ def study(paths, depth=(2, 2), plane=2, consistent=False, plate_plane=1, piece_b
                     delta["piece_J"] = np.subtract(u["piece_J"], v["piece_J"][::-1]).tolist()
                 row["effects"][name] = delta
         pairs.append(row)
+    if time_group is not None:
+        data["time_group"] = time_group
     if plate_plane > 1:
         data["plate_plane"] = plate_plane
     return dict(**data, plane=plane, depth=depth, consistent=consistent, cases=cases, pairs=pairs)
@@ -238,6 +270,7 @@ if __name__ == "__main__":
     parser.add_argument("--depth", type=int, nargs=2, default=(2, 2))
     parser.add_argument("--plane", type=int, default=2)
     parser.add_argument("--plate-plane", type=int, default=1)
+    parser.add_argument("--time-group", type=int)
     parser.add_argument("--mixed", action="store_true")
     parser.add_argument("--piece-bounds", action="store_true")
     parser.add_argument("--consistent", action="store_true")

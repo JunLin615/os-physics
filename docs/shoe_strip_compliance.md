@@ -2895,3 +2895,51 @@ though the total shift at four splits still spans zero.
 These changes describe discretization of a prescribed synthetic motion
 with fixed input work. Only the allocation uncertainty is included.
 以上为给定合成运动和固定耗散下的离散影响，仅计分配误差。
+
+### Which thermal clock changes the reading? / 单独加密功率与热导的时钟
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_partner_heat_bins test_contact_trace test_partner_face test_partner_depth test_partner_stripes test_partner_common_heat test_partner_square test_partner_temperature test_partner_adjoint
+for n in 8 16; do
+    python -Werror -m benchmarks.shoe_partner_face ../paired52.json --strip-order 6 --cuts-m 1e-5 2e-5 3e-5 --depth 8 8 --plane 2 --plate-plane 2 --consistent --piece-bounds --time-group 2 --bins "$n" --allocation "$((16/n))"
+done
+```
+
+Use 16 allocation intervals per stroke in both runs. For each fine
+thermal clock, group equal bins within each motion leg. Denote group
+averaging with repetition by P. For fine contact matrices G, let
+g(G) give the sensitivity to the fine joule inputs. P is symmetric.
+Hence with both power and contact coarse, the sensitivity is P g(P G).
+Changing power timing only gives g(P G). Changing contact timing only
+gives P g(G). Changing both gives g(G). The test checks these four
+combinations by separate forward augmented exponentials including a
+direct long step. The grouped contact uses the mean of the same fine
+integrals. A fresh four-point quadrature over a longer bin can differ.
+These comparisons neither bound quadrature error nor extrapolate
+the continuous-time result.
+
+两次均固定每程 16 个移动分配区间。在每条运动段内给等长细格分组，
+P 为取组均值并复制回各细格的对称算子。细热导矩阵为 G，热量灵敏度
+为 g(G)。功率与热导都取粗格时得 P g(P G)，仅功率加密得 g(P G)，
+仅热导加密得 P g(G)，两者都加密得 g(G)。测试分四路用正向增广矩阵
+指数核对，包含直接长步。粗热导沿用细格裁切积分的组均值，另在长格
+上四点求积可能不同。未约束求积误差，也未外推连续时间。
+
+Read pairs → 0 → effects → time_* → piece_J. These are changes in
+corrected minus split heat on 2/2 thermal faces, in **pJ**. The total
+uses one shared allocation within each path. The separate endpoints
+need not add because they can use different assignments.
+读取上述字段。下表为 2/2 热面上校正减插点的变化，单位 **pJ**。
+总量在路径内共用同一分配，分项端点可能取自不同分配，不能直接相加。
+
+| Heat bins per stroke 每程热格 | Power 功率 | Contact 热导 | Interaction 交互 | Total 总量 |
+|---|---:|---:|---:|---:|
+| 4 → 8 | −345.49 to −261.97 | +493.92 to +495.77 | −8.006 to −5.280 | +142.79 to +226.14 |
+| 8 → 16 | −99.98 to −56.85 | +122.40 to +122.90 | −2.595 to −1.731 | +20.53 to +63.62 |
+
+The finer power history alone moves the result opposite to the finer
+conductance. These signs concern supplied motions, mesh, quadrature and
+a fixed source rule with only the moving allocation allowed to vary.
+仅加密功率与仅加密热导方向相反。限给定运动、网格、求积和固定材料
+采样规则，误差仅计移动分配。
