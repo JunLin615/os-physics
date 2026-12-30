@@ -11,6 +11,7 @@ from scipy.sparse.linalg import splu
 
 from . import _sparse
 from ._base_stress import CellStress
+from ._nodal_history import NodalLoads
 from .frame import _array, _indices
 from .solid_modes import _check_count, _harmonic_drive, _sparse_system, _system
 
@@ -148,8 +149,10 @@ def sweep(structure, source, drive_Hz, base_m_s2, mass_per_s, stiffness_s, count
                 direct=_fields(direct, base, w), truncations=runs)
 
 
-def _history_drive(times_s, base_m_s2, acceleration_logs):
+def _history_drive(times_s, base_m_s2, acceleration_logs, nodal_loads):
     """Merge all calibrated breakpoints before either dynamics integrator."""
+    if nodal_loads is not None and base_m_s2 is None and acceleration_logs is None:
+        base_m_s2 = np.zeros((np.size(times_s), 3))
     if (acceleration_logs is None) == (base_m_s2 is None):
         raise ValueError("choose exactly one of acceleration_logs and base_m_s2")
     extra = {}
@@ -171,10 +174,10 @@ def _history_drive(times_s, base_m_s2, acceleration_logs):
 
 def history(structure, source, times_s, base_m_s2=None, mass_per_s=None, stiffness_s=None,
             count=None, *, acceleration_logs=None, relative_probes=None, density_groups=None,
-            stress_cells=None):
-    """Relative motion from rest under linearly interpolated xyz base acceleration."""
+            stress_cells=None, nodal_loads=None):
+    """Modal response from rest to linear nodal force and base acceleration ramps."""
     a, b = _settings(source, mass_per_s, stiffness_s)
-    t, base, extra = _history_drive(times_s, base_m_s2, acceleration_logs)
+    t, base, extra = _history_drive(times_s, base_m_s2, acceleration_logs, nodal_loads)
     free, k, m, mass, total = _system(**structure)
     stress = CellStress(structure, stress_cells) if stress_cells is not None else None
     w2, modes = eigh(k, m)
@@ -189,6 +192,10 @@ def history(structure, source, times_s, base_m_s2=None, mass_per_s=None, stiffne
     phi[free] = modes[:, :count]
     participation = phi.T @ mass @ np.tile(np.eye(3), (len(mass)//3, 1))
     force = -base @ participation.T
+    if nodal_loads is not None:
+        loads = NodalLoads(nodal_loads, times_s, t, len(mass)//3, free)
+        force += loads.project(modes[:, :count])
+        extra["nodal_loads"] = loads.record()
     decay = a + b*w2
     q = np.zeros_like(force)
     v = np.zeros_like(force)
@@ -219,6 +226,8 @@ def history(structure, source, times_s, base_m_s2=None, mass_per_s=None, stiffne
             vectors = modes[:, count:]
             rigid = np.tile(np.eye(3), (len(mass)//3, 1))
             forcing = -base @ (vectors.T @ (mass[free] @ rigid)).T
+            if nodal_loads is not None:
+                forcing += loads.project(vectors)
             return omitted, a+b*omitted, forcing, free, vectors
 
         extra["relative_probes"] = evaluate(relative_probes, structure, t, force, q, v,
@@ -245,10 +254,10 @@ def history(structure, source, times_s, base_m_s2=None, mass_per_s=None, stiffne
 
 
 def sparse_history(structure, source, times_s, base_m_s2=None, mass_per_s=None, stiffness_s=None,
-                   observe=None, *, acceleration_logs=None, stress_cells=None):
+                   observe=None, *, acceleration_logs=None, stress_cells=None, nodal_loads=None):
     """Average-acceleration Newmark in relative coordinates, starting at rest."""
     a, b = _settings(source, mass_per_s, stiffness_s)
-    t, base, extra = _history_drive(times_s, base_m_s2, acceleration_logs)
+    t, base, extra = _history_drive(times_s, base_m_s2, acceleration_logs, nodal_loads)
     n = len(structure["nodes_m"])
     ids = _indices(observe, n, "observe")
     if not len(ids) or len(np.unique(ids)) != len(ids):
@@ -259,6 +268,10 @@ def sparse_history(structure, source, times_s, base_m_s2=None, mass_per_s=None, 
     c = a*m + b*k
     influence = -(mass @ np.tile(np.eye(3), (n, 1)))[free]
     force = influence @ base[0]
+    if nodal_loads is not None:
+        loads = NodalLoads(nodal_loads, times_s, t, n, free)
+        loads.add(0, force)
+        extra["nodal_loads"] = loads.record()
     u = np.zeros(len(free))
     v = np.zeros_like(u)
     acc = _sparse.factor(m, "check mass conditioning")(force)
@@ -286,6 +299,8 @@ def sparse_history(structure, source, times_s, base_m_s2=None, mass_per_s=None, 
             trial_v = v + .5*dt*acc
             trial_u = u + dt*v + .25*dt**2*acc
             new_force = influence @ excitation
+            if nodal_loads is not None:
+                loads.add(i, new_force)
             acc = step(new_force - c @ trial_v - k @ trial_u)
             new_v = trial_v + .5*dt*acc
             mean_v = .5*(v + new_v)
