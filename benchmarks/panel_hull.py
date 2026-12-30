@@ -12,7 +12,7 @@ from os_physics.panel_partition import _range
 from .panel_followup import direct_rise
 
 
-def table(fit, times, jumps, cuts, lags):
+def table(fit, times, jumps, cuts, lags, *, rise=None):
     if any(len(axis) < 2 or not all(0 <= a < b < np.inf for a, b in zip(axis, axis[1:]))
            for axis in (jumps, cuts, lags)) or lags[0] == 0 or jumps[-1] > cuts[0]:
         raise ValueError("check jump, cutoff and lag grids")
@@ -22,7 +22,7 @@ def table(fit, times, jumps, cuts, lags):
     for tau in lags:
         @lru_cache(None)
         def step(t):
-            return direct_rise(dict(fit, lag_s=tau), t) if t > 0 else 0.
+            return (rise or direct_rise)(dict(fit, lag_s=tau), t) if t > 0 else 0.
 
         def samples(delay):
             return [step(t-delay) for t in times]
