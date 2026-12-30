@@ -1423,3 +1423,43 @@ not bound velocity.
 对精确端值，积分 +J、−J、+J 得上式中的中段时长和中点，可行且非退化
 时上界可达。端值不确定时可截断切换时间或换用其他内段，纵使拼接
 速度不连续仍满足凸性证明。仅用于位置，不能直接求导当作速度界。
+
+### Can support coverage mimic mesh error? / 支承覆盖会与网格误差混淆吗？
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for n in 1 2; do python -m benchmarks.stop_line_time --shape 2 1 "$n" --guide 5e14; done
+python -m benchmarks.stop_line_time --shape 4 2 4 --guide 5e14
+for b in lower upper; do python -m benchmarks.stop_line_time --shape 2 1 2 --guide 5e14 --band "$b"; done
+```
+
+Use --guide in N/m³ to replace the prescribed right y displacement by a
+[single-axis spring](solid.md#a-one-axis-spring-with-a-backing-offset--有基准偏移的单轴弹簧)
+to the same skewed datum. Retain the whole stop. For even z layers
+--band lower or upper applies the backing only below or above z = 5 mm.
+Use the same patch in the detached clearance and optional skew sensitivity
+solves. Include the spring tangent in the inverse stiffness estimate.
+With no load or skew, the affine full-guide solution recovers the
+[uniform pressure formula](stop_stress.md#finite-guide-stiffness--有限导向刚度).
+
+| P1 mesh / 网格 | Guide / 支承 | z offset at 32 panels (µm) / 32 格偏移 |
+|---|---|---:|
+| 2 × 1 × 1 | full / 全 | [−48.86, −34.89] |
+| 2 × 1 × 2 | full / 全 | [+6.57, +19.96] |
+| 4 × 2 × 4 | full / 全 | [+123.47, +144.50] |
+| 2 × 1 × 2 | lower / 下 | [−119.95, −104.83] |
+| 2 × 1 × 2 | upper / 上 | [+287.28, +303.98] |
+
+Both mesh refinement and a physical change of guide coverage can
+reverse the synthetic prediction. These conditional P1 time bounds do
+not include spatial error. The first full-guide result misses the positive
+continuum enclosure. No such continuum enclosure was established here
+for a half patch. The earlier prescribed-guide reversal remains recorded.
+
+--guide 以 N/m³ 给出连接原偏斜基准的 y 向弹簧刚度，替代右端 y 指定位移。
+限位面保持完整。z 层数为偶数时可用 --band lower 或 upper 仅在 z = 5 mm
+以下或以上设置导向。脱离余隙与可选偏斜灵敏度求解沿用同一支承片，
+逆刚度估计计入支承切线。无载、无偏斜时全片仿射解恢复均匀压力公式。
+合成例中网格加密、实际支承片变更均可导致计算方向反转。表中固定网格
+时间误差范围不含空间误差，第一行与正的连续体范围不交。半片尚无相应
+连续体范围。原指定位移工况的反号记录保留。
