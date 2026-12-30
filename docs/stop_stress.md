@@ -483,3 +483,31 @@ physical inputs. They are conditional on the model and exclude roundoff.
 z 偏移 [+50.46,+546.01] µm，−12×10⁻⁶/m 时仍未决。同单位下 −24 至
 −20 得 [−532.95,−158.24] µm。这一反号来自物理输入变化，限给定模型，
 未计舍入。
+
+### Unequal warming and return times / 升温与回程时间不等
+
+```sh
+os-physics examples/stop_guide_path.json --fields impulse_N_s,offset_m,intervals
+```
+
+For stop_guide_path supply increasing times_s and one or more histories.
+Each has nodal arrays load_N, skew_m and free_m (uniform signed normal
+motion including the gap), optionally two axial_strain_gradient_per_m
+components per time. Take the convex hull of complete histories. Within
+each input step interpolate all quantities with the same fraction
+x + β x(x−1) in linear time fraction x. Give one time_curvature β in
+[−1,1] per step, default zero. Subdivision into panels per step preserves
+this quadratic. The solver uses actual durations and integrates only
+the specified record. The same elastic, spring and reference-frame
+assumptions apply. Mechanical equilibrium remains quasistatic.
+The synthetic z offset is positive in the first interval and negative
+in the last. The full 0.44698–0.48876 N s impulse has unresolved z offset.
+
+stop_guide_path 输入递增 times_s 和一条或多条 histories，每条按时刻给
+load_N、skew_m 和 free_m（已扣间隙的均匀法向自由运动），可选逐时刻
+两个 axial_strain_gradient_per_m 分量。取整条历程的凸包。每个输入段
+按线性时间比例 x 共用插值比例 x + β x(x−1)，逐段给 time_curvature
+系数 β，范围 [−1,1]，默认零。每段按 panels 等分时保留二次曲线。
+只积给定历程，按实际时长加权，沿用弹性、弹簧和坐标假设，逐时准静力
+平衡。合成例首段 z 偏移为正，末段为负，全程冲量 0.44698–0.48876 N s
+的 z 偏移方向未决。
