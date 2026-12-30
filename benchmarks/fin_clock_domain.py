@@ -15,7 +15,7 @@ from os_physics import solve
 class Filter:
     """Unit harmonic response in the coordinate of the unshifted ramps."""
 
-    def __init__(self, run, index, span, port):
+    def __init__(self, run, index, span, port, *, integrator=None, port_error=0.):
         windows, knots, settings = channel(run, index, span, 0., 0., 0.)
         self.windows = np.array(windows).T
         self.span = span
@@ -37,6 +37,16 @@ class Filter:
         start = min(windows[0][0]-2, knots[0])
         state = [gain[0]*np.exp(self.s*start)/(1+self.s*tau[0]), 0j]
         self.edges = [start, *knots, max(windows[-1][1]+2, knots[-1]+1)]
+        if not np.isfinite(port_error) or port_error < 0:
+            raise ValueError("use a nonnegative port error")
+        self.scale_bound = abs(self.scale)+500*port_error
+        self.radius = 500*port_error*max(gain)
+        if integrator is not None:
+            self.pieces, residual = integrator(self.s, self.edges, gain, tau, state)
+            if not np.isfinite(residual) or residual < 0:
+                raise ValueError("use a nonnegative filter residual")
+            self.radius += abs(self.scale)*residual
+            return
         self.pieces = []
         for a, b in zip(self.edges, self.edges[1:]):
             sol = solve_ivp(rhs, (a, b), state, method="DOP853", dense_output=True,
@@ -84,6 +94,12 @@ class Filter:
         error = (.5*d*(abs(self.s)+2/w)*dh**2 + 4*d*dh*clock/w
                  + 2*self.speed*clock**2/w)
         factor = self.scale*np.exp(self.s*h)
+        if self.radius:
+            # The same complex error bounds both ends and the average.
+            # Clock derivative uses the two endpoint-minus-mean terms.
+            extra = self.radius*(1+dh*(abs(self.s)+2/w)+4*clock/w)
+            return (factor*z, factor*jac, self.scale_bound*change+self.radius,
+                    self.scale_bound*error+extra)
         return factor*z, factor*jac, abs(factor)*change, abs(factor)*error
 
 
@@ -128,8 +144,12 @@ def witness(filters, data, point):
         z = np.concatenate([ch.evaluate(point, np.zeros(3))[0] for ch in pair])
         span = np.repeat([1., 0.], [ch.windows.shape[1] for ch in pair])
         fits.append(fit(z/500, readings, span))
+        radius = max(ch.radius for ch in pair)
+        if radius:
+            fits[-1]["with_error_uK"] = (fits[-1]["fitted_max_uK"]
+                                          + 2*radius*np.linalg.norm(fits[-1]["drive_mW"]))
     return dict(delay_s_ppm_shift_s=point.tolist(), runs=fits,
-                residual_uK=max(r["fitted_max_uK"] for r in fits))
+                residual_uK=max(r.get("with_error_uK", r["fitted_max_uK"]) for r in fits))
 
 
 def compare(n=4800, m=800, clocks=((.11, 0), (.13, 40)), limit=1., budget=512):
@@ -147,6 +167,11 @@ def compare(n=4800, m=800, clocks=((.11, 0), (.13, 40)), limit=1., budget=512):
     for i, run in enumerate(runs):
         cells = network(rod, frequencies[i], n, m)
         filters.append([Filter(run, i, j, cells[j]) for j in (1, 0)])
+    return dict(rod_cells=n, lead_cells=m, clocks=clocks, **search(filters, data, limit, budget))
+
+
+def search(filters, data, limit, budget):
+    """Check the prescribed two-run clock domain for supplied channel responses."""
     centre = np.array([.12, 20., 0.])
     half = np.array([.02, 20., .5])
     best = witness(filters, data, centre)
@@ -170,7 +195,7 @@ def compare(n=4800, m=800, clocks=((.11, 0), (.13, 40)), limit=1., budget=512):
         step = np.zeros(3)
         step[axis] = r[axis]/2
         stack.extend([(c-step, r-step), (c+step, r-step)])
-    return dict(rod_cells=n, lead_cells=m, clocks=clocks, limit_uK=limit,
+    return dict(limit_uK=limit,
                 centre=centre.tolist(), half_width=half.tolist(), best=best,
                 visited=visited, excluded=len(excluded), pending=len(stack),
                 leaves=excluded, remaining=[(c.tolist(), r.tolist()) for c, r in stack],

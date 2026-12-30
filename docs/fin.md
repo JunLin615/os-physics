@@ -2745,3 +2745,81 @@ spatial errors are outside the bounds. The best trial need not be optimal.
 试值对应 0.11363465 秒、0 ppm、0.01004158 秒。试值未证明最优。
 预算耗尽且仍有未查盒、无可行点时保留未决。浮点排除未包住积分、
 舍入、空间及材料误差。仅合成 293.15 K 参考，不作实测推断。
+
+### Does spatial error explain the split clocks? / 空间误差能解释异钟吗？
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.fin_clock_residual
+PYTHONPATH=.:tests python -Werror -m unittest test_fin_clock_residual test_fin_clock_domain
+```
+
+Keep the preceding generated AC readings fixed, including their numerical
+error. Fit the same two drives and four offsets with independent Galerkin
+rod and lead fields and polynomial filter integration. Use the 293.15 K
+synthetic fixture in examples/fin_channels.json. The frequencies, windows
+and clock domain are unchanged. The stored thermometer readings in that
+file do not enter the fit.
+
+`benchmarks.fin_galerkin.ports(rod, frequency, degree)` returns complex bead
+temperatures per watt at the left end and absolute radii in K/W. Split at
+every contact edge and at most every 5 mm. Use four elements on each
+unit-length wire, grounded at its far end, linear endpoint shapes and
+integrated Legendre bubbles. The real part of the harmonic weak form is
+the conductive energy, including the side loss h and distributed contact
+penalties. Bound the error in this energy norm by the dual residual.
+
+* On the rod use the strong residual L² norm divided by √h. At each node
+  multiply the absolute flux imbalance by √(1/(Lh)+L/k), from the mean
+  and the integral of the derivative. L and k are length and axial coefficient.
+* A bead with uniform contact conductance G over width b has trace factor
+  √(1/G+1/(bh)) by separating mean temperature and contact jump. Apply
+  this to the bead balance and again to convert energy error to bead error.
+* The wire trace factor is 1/√W by the grounded end, W the axial conductance.
+  Multiply each element residual L² norm by √(element length/W).
+  Sum these contributions and internal flux jumps with the rod terms.
+  Degree p+1 Gauss integration is exact for the squared polynomial residual.
+
+For an affine filter, subdivide each ramp or plateau into steps at most
+half its smallest time constant. On each step match powers 0 through 15
+in τy′+y = g exp(st) with a degree 16 polynomial. The residual is bounded
+by the unmatched degree 16 coefficient against g times the degree 15
+exponential polynomial, plus max(g)|sΔt|¹⁶/16! for the exponential tail.
+The same maximum residual bounds the state error by positive relaxation
+from an exact periodic start. Integrate the polynomial for the mean.
+
+For port z with radius r and filter error δ, use E = 500(r max(g)+|z|δ)
+in µK for both endpoints and the mean. Replace the port modulus by |z|+r
+in the clock variation and remainder above. Add E to variation relative
+to the computed centre, and E(1+H(|s|+2/w)+4C/w) to the remainder for
+the computed centre and derivatives. This includes both endpoint-minus-mean
+terms in the rate derivative. The drive correction multiplies the enlarged
+variation. For each trial add max(E) times the fitted drive magnitude
+relative to 0.5 mW to its maximum residual.
+
+固定上节连续杆及 DOP853 生成的交流读数，保留生成端数值误差。只取示例的
+几何、材料、频率和窗，不取其中的温度观测。独立有限元沿接触边缘分段，
+杆段最长 5 mm，接地引线四段。以导热能量约束杆内强残差、界面通量跳跃、
+引线和珠体热账，按上式由接触宽度和热导转换为珠温误差。滤波每步不超过
+最小时间常数的一半，16 次多项式逐阶匹配，利用正时间常数下的衰减，
+用最大方程残差控制温度及窗均值。把两种误差同时传给盒中心、导数、
+驱动交叉项和实际试值。以下取两测点中较大者。
+
+| Hz | p4 / p8 / p12 radius K/W · 半径 | p12 vs continuum K/W · 与连续解差 | 1200/200 and 4800/800 vs p12 K/W · 两档有限体积差 |
+|---|---|---|---|
+| 0.01 | 0.4353 / 2.77e−7 / 2.61e−10 | 1.78e−14 | 4.56e−4 / 2.85e−5 |
+| 0.02 | 1.0852 / 2.69e−6 / 2.28e−10 | 2.52e−15 | 4.91e−4 / 3.07e−5 |
+
+Using p12, the shared input trial at the centre gives 1.35e−7 µK including
+the allowance. Split inputs give a trial at 1.05696 µK. Of 23 visited
+boxes all 12 leaves exclude 1 µK, smallest conditional LP 1.01189 µK.
+The time truncation estimate alone is at most 4.80e−13 µK. The largest
+complex difference from DOP853 at the centre and two opposite corners is
+1.41e−10 µK. The truncation estimate excludes floating point, LP error,
+target generation and material uncertainty. This numerical comparison
+does not establish an optimum or validate a measured instrument.
+
+p12 加计误差后，同钟中心试值 1.35e−7 µK，异钟试值 1.05696 µK，
+23 盒中 12 叶全排除 1 µK，最小条件放松值 1.01189 µK。单计滤波截断
+至多 4.80e−13 µK，中心与相对两角对 DOP853 的最大复数差为 1.41e−10 µK。
+截断估计不含浮点、线性规划、目标生成和材料误差。未证最优，未作实测判断。
