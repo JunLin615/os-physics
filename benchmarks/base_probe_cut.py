@@ -18,6 +18,30 @@ def interval(read, response, rank):
     return np.array([values[:rank].sum(), values[-rank:].sum()])
 
 
+def joint_doublet(read, response, offset):
+    """Minimize the largest absolute error with one common doublet orientation."""
+    a, b = read
+    u, v = response
+    # e_j(theta) = c_j + x_j cos(2 theta) + y_j sin(2 theta).
+    coeff = np.column_stack((offset+(a*u+b*v)/2, (a*u-b*v)/2, (a*v+b*u)/2))
+    signed = np.vstack((coeff, -coeff))
+    angles = [0.]
+    for i, row in enumerate(signed):
+        angles.append(np.arctan2(row[2], row[1])+np.pi)
+        for earlier in signed[:i]:
+            c, x, y = row-earlier
+            radius = np.hypot(x, y)
+            if radius > 0 and abs(c) <= radius:
+                shift = np.arccos(-c/radius)
+                phase = np.arctan2(y, x)
+                angles.extend([phase-shift, phase+shift])
+    errors = coeff @ np.vstack((np.ones(len(angles)), np.cos(angles), np.sin(angles)))
+    worst = np.abs(errors).max(axis=0)
+    k = int(worst.argmin())
+    return dict(min_max_abs_m=float(worst[k]), errors_m=errors[:, k].tolist(),
+                coefficients_m=coeff.tolist(), basis_angle_rad=float(angles[k]/2))
+
+
 def study(p=3, count=8):
     if type(p) is not int or p < 1:
         raise ValueError("positive degree required")
@@ -53,7 +77,9 @@ def study(p=3, count=8):
     response = np.array([means(np.array([cluster.mean()]), np.ones(1), force[:, j:j+1],
                                np.array([decay[left:right].mean()])) for j in range(left, right)])
     band = np.array([interval(read[left:right], v, count-left) for v in response.T])
-    return dict(p=p, count=count, unresolved="split cluster", before=left, through=right,
+    joint = (joint_doublet(read[left:right], response[:, :2], (prior-full)[:2])
+             if right-left == 2 else None)
+    return dict(p=p, count=count, joint_windows=joint, unresolved="split cluster", before=left, through=right,
                 square_per_s2=cluster.tolist(), observables=["first", "second", "second_minus_first"],
                 before_minus_full_m=(prior-full).tolist(),
                 through_minus_full_m=(prior+read[left:right] @ response-full).tolist(),
