@@ -33,3 +33,28 @@ class ResponseFractions(unittest.TestCase):
             projected_lower(bins, [(0, 1)]*3+[(Q(3, 4), 1)], 2)
         with self.assertRaisesRegex(ValueError, "partition"):
             projected_lower(bins[:-1], [(0, 1)]*3, 2)
+
+
+class ConstrainedTrial(unittest.TestCase):
+    def test_bin_repair(self):
+        from os_physics.base_probe_bins import _bin_constraints
+        areas = [Q(1, 4)]*4
+        bins = [([0, 2], Q(2, 5), Q(3, 5)), ([1, 3], Q(2, 5), Q(3, 5))]
+        _, _, repair = _bin_constraints(bins, areas, [Q(1, 2)]*4)
+        weights = repair(np.array([.6, .01, .7, -.1]))
+        self.assertEqual(sum(weights), 1)
+        self.assertEqual(weights[0]+weights[2], Q(3, 5))
+        self.assertTrue(all(0 <= w <= Q(1, 2) for w in weights))
+        with self.assertRaises(ValueError):
+            _bin_constraints([bins[0], bins[0]], areas, areas)
+
+    def test_two_bins_compete_for_centroid(self):
+        from os_physics.base_probe_vector import _trial
+        x = np.array([0., .25, .5, .75])
+        areas = [Q(1, 4)]*4
+        bins = [([0, 1], Q(2, 5), Q(3, 5)), ([2, 3], Q(2, 5), Q(3, 5))]
+        # Optimal mass .5, .1, .4, 0. Mean .225, inside the radius.
+        result = _trial(x[:, None, None], areas, Q(2), 20, (x-.375)[:, None], .2, bins=bins)
+        self.assertAlmostEqual(result[0], .225)
+        self.assertEqual(sum(result[1]), 1)
+        self.assertLessEqual(sum(result[1][:2]), Q(3, 5))
