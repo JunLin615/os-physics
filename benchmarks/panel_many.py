@@ -32,7 +32,8 @@ def dot(a, b):
 def optimize(rows, budget):
     """Use HiGHS only to suggest a basis. Require primal and dual feasibility."""
     matrix, rhs = zip(*rows)
-    objective = [0]*5+[1]
+    n = len(matrix[0])
+    objective = [0]*(n-1)+[1]
     lp = linprog(objective, np.array(matrix, float), np.array(rhs, float),
                  bounds=(None, None), options=dict(primal_feasibility_tolerance=1.e-9,
                                                    dual_feasibility_tolerance=1.e-9))
@@ -51,12 +52,12 @@ def optimize(rows, budget):
         if k is not None:
             chosen.append(i)
             pivots.append((k, [x/row[k] for x in row]))
-        if len(chosen) == 6:
+        if len(chosen) == n:
             break
     active = chosen+[i for i in active if i not in chosen]
-    for ids in islice(combinations(active, 6), budget):
+    for ids in islice(combinations(active, n), budget):
         a = [matrix[i] for i in ids]
-        dual = linear(zip(*a), [0]*5+[-1])
+        dual = linear(zip(*a), [0]*(n-1)+[-1])
         if dual is None or min(dual) < 0:
             continue
         x = linear(a, [rhs[i] for i in ids])
