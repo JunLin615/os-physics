@@ -5,6 +5,7 @@ import json
 import numpy as np
 
 from .feedback_solid_bdf import advance
+from .feedback_solid_bdf_coupled import advance as coupled
 from .feedback_solid_dual_clip import paired
 from .feedback_solid_intersections import basis
 from .feedback_solid_paired_turn import graded_prism, study
@@ -24,7 +25,7 @@ def passages(times, data, threshold):
 
 
 def track(turn, duration, counts, method="exponential"):
-    stepper = {"exponential": integrate, "bdf2": advance}[method]
+    stepper = {"exponential": integrate, "bdf2": advance, "coupled": coupled}[method]
     if not 0 < duration < np.inf:
         raise ValueError("positive duration required")
     if "unresolved" in turn:
@@ -77,7 +78,7 @@ if __name__ == "__main__":
     for key, default in (("n", 6), ("depth", 4), ("order", 3), ("rise", 11.),
                          ("offset", .01), ("horizontal", 1.), ("vertical", 2.)):
         p.add_argument("--"+key, type=type(default), default=default)
-    p.add_argument("--method", choices=("exponential", "bdf2"), default="exponential")
+    p.add_argument("--method", choices=("exponential", "bdf2", "coupled"), default="exponential")
     p.add_argument("--duration", type=float, default=.001)
     p.add_argument("--counts", type=int, nargs="+", default=[16, 32])
     args = vars(p.parse_args())
