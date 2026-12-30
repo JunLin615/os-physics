@@ -67,23 +67,26 @@ def study(divisions=2, mass_per_s=216.83874299135, offset_s=.001, ppm=2000.,
                 windows=windows, time_bound_rad=allowance, **report)
 
 
-def account_time(report, knots, times, signal, modal, time_guard_rad):
+def account_time(report, knots, times, signal, modal, time_guard_rad, *, second=None):
     """Expand both clock extrema in place for the window-wise discrepancies."""
     vertices = np.array(report["vertices_s"])
     windows = []
-    for start, end in zip(vertices.min(axis=0), vertices.max(axis=0)):
+    channels = [(signal, modal), (signal, modal) if second is None else second]
+    for start, end, (trace_fn, reference_fn) in zip(vertices.min(axis=0), vertices.max(axis=0), channels):
         cuts = np.unique(np.r_[knots, times, start, end])
         cuts = cuts[(cuts >= start) & (cuts <= end)]
 
         def reference(samples):
-            values, bounds = modal(samples)
+            values, bounds = reference_fn(samples)
             return values, bounds[np.searchsorted(times[1:], cuts[1:])]
 
-        windows.append(discrepancy(cuts, signal, reference, time_guard_rad))
+        windows.append(discrepancy(cuts, trace_fn, reference, time_guard_rad))
     allowance = sum(row["bound_rad"] for row in windows)
     for key in ("minimum", "maximum"):
-        a, b = report[key]["range_rad"]
-        report[key]["time_adjusted_rad"] = [a-allowance, b+allowance]
+        for prefix in ("", "independent_"):
+            if prefix+"range_rad" in report[key]:
+                a, b = report[key][prefix+"range_rad"]
+                report[key][prefix+"time_adjusted_rad"] = [a-allowance, b+allowance]
     return windows, allowance
 
 

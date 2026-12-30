@@ -863,3 +863,46 @@ an extremum can change with the grid.
 先仅加密一轴，再联合加密。4×2×2 到 6×2×2 的标称读数变化约
 −71.39 nrad。两档泰勒结果先转成双精度再相减，差值为零可能源于舍入。
 合成对照固定时钟，未重新搜索每张网格的极值。
+
+### Re-optimize both triggers / 逐网格重求双触发时钟
+
+Use the same asymmetric sensors, loading and clocks. The longitudinal
+count is twice `--divisions`. The two `--transverse` counts are independent
+y and z cell counts. Rebuild both local histories and optimize again on
+each mesh. The optional `--time-guard-rad` enables an all-mode comparison
+on **both full trigger intervals**, using the appropriate clipped chord
+on each. For each DOP853 panel compare at eight Chebyshev roots and add
+the modal eighth derivative remainder and the assumed numerical guard.
+Expand both shared and independent extrema by the sum of the two window
+bounds. Tensor Taylor readings check the chosen times separately.
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+for x in 2 3; do
+  for y in 2 3; do
+    for z in 2 3; do
+      python -m benchmarks.base_asymmetric --divisions "$x" --transverse "$y" "$z" --time-guard-rad 1e-14
+    done
+  done
+done
+```
+
+沿用非对称测区、载荷与时钟。x 轴单元数为 divisions 的两倍，y 和 z
+单独指定。对每张网格重求共钟和独立时钟极值。给定每窗数值余量时，
+在两个完整触发区间内分别用相应有效测区投影全部模态，在每个插值段
+的八个切比雪夫根上比较，并计入八阶导数余项。两窗误差上界相加，
+扩展两种时钟各自的极值区间。另在见证时刻用张量泰勒推进复核。
+
+| Cells / 单元 | Shared high / 共钟高点 (µrad) | Fixed n=4 times / 固定时刻 (µrad) |
+|---|---:|---:|
+| 4×2×2 | 45.974933 | 45.969919 |
+| 6×2×2 | 45.948533 | 45.947518 |
+
+The shared peak changes by −26.40 nrad under x refinement, versus
+−22.40 nrad at fixed times. The time allowance is below 2.001e−14 rad
+on these two meshes, conditional on floating modal data and assumed
+guards. No spatial or measurement uncertainty is included.
+
+仅加密 x 轴，共钟高点变化 −26.40 nrad，固定时刻则为 −22.40 nrad。
+两张网格的时间余量均小于 2.001e−14 rad，以浮点模态数据和给定数值
+余量为条件。合成计算未涵盖空间误差和实测不确定度。
