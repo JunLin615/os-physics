@@ -88,8 +88,8 @@ def study(axial=2, steps=1, gap_m=430e-9, tolerance_s=1e-6):
     return replay(s, times, temperatures, tolerance_s)
 
 
-def replay(s, times, temperatures, tolerance_s):
-    """Same coupon mechanics, externally supplied nodal temperature rises."""
+def replay(s, times, temperatures, tolerance_s, *, thermal_force=None):
+    """Use nodal rises or a thermal-only force callback on sampled rises."""
     x = np.asarray(s["nodes_m"])
     axial = len(np.unique(x[:, 0]))-1
     steps = len(times)-1
@@ -107,13 +107,23 @@ def replay(s, times, temperatures, tolerance_s):
             loads_N=loads, delta_K=delta, alpha_laws=[law])
         return k, f, free
 
-    k, f, free = assemble(temperatures[0])
+    if thermal_force is None:
+        k, f, free = assemble(temperatures[0])
+
+        def force(delta):
+            return assemble(delta)[1]
+    else:
+        k, f, free = assemble(np.zeros(len(x)))
+
+        def force(delta):
+            return f + thermal_force(delta)
+
     b, area, _, _ = _stops._samples([stop], x, s["tetrahedra"], None, len(f))
     normal = b[:, free].toarray()
     projection = np.linalg.solve(k[free][:, free].toarray().T, normal.T).T
     rows, peaks = [], []
     for i, (start, end) in enumerate(zip(temperatures, temperatures[1:])):
-        projected = np.array([projection @ assemble(t)[1][free]
+        projected = np.array([projection @ force(t)[free]
                               for t in (start, (start+end)/2, end)])
         peak = _peak(*projected)
         a, m, c = projected-gap_m
