@@ -329,3 +329,4 @@ def exposures(capacity, initial, segments, spec, controls, output):
                                        grouped_upper=_outward((0, grouped))[1],
                                        adjoint_upper=_outward((0, adjoint[i]))[1],
                                        residual_upper=_outward((0, radius))[1])
+    return terms, shape, radius
