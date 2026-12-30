@@ -393,3 +393,41 @@ A consistent capacity need not preserve positivity of a temperature rise.
 加热和停热各 0.1 秒。每段取 1、4、16 步，节点索引 1 的关断温升
 分别为 .092612、.095200、.095879 K。集中热容连续时间参考 .096109 K，
 一致热容 .284875 K。不能用缩步差替代热容离散或空间误差。
+
+### Panel alarms / 面域超温
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python benchmarks/import_loads.py --steps 1 | os-physics --analysis import_loads - --fields continuous/lumped/observation,continuous/consistent/observation
+python -m benchmarks.panel_alarm --divisions 1 2 3 4 6
+```
+
+With compare_capacity enabled, observation reports the area average over
+the registered observe triangles, giving each corner one third of its
+triangle area. An optional pulse.alarm sets threshold_K, resolution_s,
+allowance_K (default zero) and max_panels (default 4096 per forcing interval).
+For fixed forcing each modal derivative is a constant times exp(−λt).
+Sum the minima and maxima of individual increments over each time panel,
+then widen by the supplied temperature allowance. Bisect undecided panels.
+duration_s encloses time strictly above threshold. unresolved_local_s uses
+seconds from each interval start. Resolution limits individual subdivisions,
+not the total ambiguity. Conditional on the discrete model in exact arithmetic.
+The example assumes 1e−10 K margin without proving a roundoff bound.
+
+面平均按每个三角形面积的三分之一分配给各顶点。每段恒定热流下，
+各模态增量单调，逐项取两端最小和最大值，再求和并向两侧加 allowance_K。
+未能判断的时间段二分至分辨率或预算限制，保留相对该段起点的未决时段，
+累计严格超过门槛的时长上下限。只在离散模型精确算术下成立，不保证总宽度
+小于单格分辨率。示例假设温度余量 1e−10 K，未证明舍入界。
+
+For the signed linear pulse, reflection about y=5 mm reverses the temperature
+rise by uniqueness, so the exact whole-face average stays at 300 K.
+At 300.03 K the unmirrored n=1 mesh reports 0 / 145.145 ms hot with
+lumped / consistent capacity. At n=4 this changes to 61.967 / 36.751 ms.
+At n=6 both give zero. Mirroring at n=2,4,6 gives zero in every case,
+despite a local nodal span exceeding 2 K at n=6.
+
+有符号热流关于 y=5 mm 反对称，反射后温升反号，由唯一性可知整面均温
+恒为 300 K。门槛 300.03 K 时普通剖分 n=1 集中与一致热容分别报
+0 / 145.145 ms，n=4 变为 61.967 / 36.751 ms，n=6 均为零。
+镜像剖分 n=2、4、6 均为零，n=6 关断时局部节点温差仍超过 2 K。

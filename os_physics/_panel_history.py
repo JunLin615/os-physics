@@ -1,4 +1,6 @@
 """Continuous in time, piecewise constant heat on an imported linear solid."""
+from math import fsum
+
 import numpy as np
 from scipy.linalg import eigh
 from scipy.special import exprel
@@ -19,7 +21,7 @@ def _advance(rate, state, forcing, dt):
     return np.exp(-h)*state + first*(dt*forcing), first*state + second*(dt*forcing)
 
 
-def compare(case):
+def compare(case, triangles, alarm=None):
     """Called after assembly validation for uniform start and constant thermostat."""
     s = case["structure"]
     x = np.asarray(s["nodes_m"])
@@ -39,6 +41,7 @@ def compare(case):
     loads = np.zeros((len(times)-1, len(x)))
     for source in case["additional_sources"].values():
         loads += np.outer(source["power_scale"], source["integrated_surface"]["nodal_power_W"])
+    weights = _area_weights(x, triangles)
     stiffness = H[free][:, free].toarray()
 
     def history(capacity):
@@ -47,15 +50,66 @@ def compare(case):
         base = np.full(len(x), case["reference_K"], float)
         end = [base.tolist()]
         means = []
+        observation = weights[free] @ modes
+        gauge = []
         for dt, load in zip(np.diff(times), loads):
-            state, average = _advance(rate, state, modes.T @ load[free], dt)
+            forcing = modes.T @ load[free]
+            start = float(base[0]+observation @ state)
+            row = dict(start_K=start)
+            if alarm is not None:
+                row["alarm"] = _coverage(rate, observation*(forcing-rate*state),
+                                         start, dt, **alarm)
+            state, average = _advance(rate, state, forcing, dt)
+            row.update(mean_K=float(base[0]+observation @ average),
+                       end_K=float(base[0]+observation @ state))
+            gauge.append(row)
             for coeff, records in ((state, end), (average, means)):
                 row = base.copy()
                 row[free] += modes @ coeff
                 if not np.isfinite(row).all() or min(row) <= 0:
                     raise ValueError("nonphysical modal temperature, check mesh and forcing")
                 records.append(row.tolist())
-        return dict(history_K=end, interval_mean_K=means, rate_per_s=rate.tolist())
+        return dict(observation=gauge, history_K=end, interval_mean_K=means, rate_per_s=rate.tolist())
 
     return dict(lumped=history(np.diag(lumped[free])),
                 consistent=history(consistent[free][:, free].toarray()))
+
+
+def _coverage(rate, derivative, initial, width, threshold_K, resolution_s,
+              allowance_K=0., max_panels=4096):
+    """Enclose time above threshold by summing monotone modal increments."""
+    if (not 0 < threshold_K < np.inf or not 0 < resolution_s < np.inf
+            or not 0 <= allowance_K < np.inf or type(max_panels) is not int or max_panels < 1):
+        raise ValueError("need positive threshold, time resolution and budget, nonnegative allowance")
+    # derivative_i(t) = derivative_i(0) exp(-rate_i t) never changes sign.
+    # Sum per-mode endpoint minima/maxima before deciding any subinterval.
+    stack = [(0., width)]
+    count = 0
+    hot, unresolved = [], []
+    while stack:
+        a, b = stack.pop()
+        count += 1
+        left = derivative*(a*exprel(-rate*a))
+        right = derivative*(b*exprel(-rate*b))
+        lo = initial+np.minimum(left, right).sum()-allowance_K
+        hi = initial+np.maximum(left, right).sum()+allowance_K
+        m = (a+b)/2
+        if lo > threshold_K:
+            hot.append(b-a)
+        elif hi <= threshold_K:
+            continue
+        elif b-a <= resolution_s or not a < m < b or count+len(stack)+2 > max_panels:
+            unresolved.append([float(a), float(b)])
+        else:
+            stack.extend(((m, b), (a, m)))
+    lower = fsum(hot)
+    upper = fsum([lower]+[b-a for a, b in unresolved])
+    return dict(duration_s=[lower, upper], unresolved_local_s=unresolved, panels=count)
+
+
+def _area_weights(x, triangles):
+    a, b, c = x[triangles].transpose(1, 0, 2)
+    area = np.linalg.norm(np.cross(b-a, c-a), axis=1)/2
+    weights = np.zeros(len(x))
+    np.add.at(weights, triangles, area[:, None]/3)
+    return weights/area.sum()
