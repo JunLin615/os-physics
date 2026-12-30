@@ -923,3 +923,66 @@ displacement_terms_m，带符号和 error_m 为计算减参考。刚度项按计
 表示参考刚度、力与位移。逐项核对带符号和与仿射解析位移误差完全相等，
 最后将各最大值转为浮点。两套环境最大位移误差约为 2.80 和 4.62
 × 10⁻²¹ m。第一套的求解贡献最大幅值 3.29 × 10⁻²¹ m，大于总误差。
+
+### From a depth profile to impulse / 从厚度温度曲线到冲量
+
+```sh
+os-physics examples/guide_profile.json --fields thermal,intervals,offset_m
+```
+
+```python
+import json
+from pathlib import Path
+from os_physics import solve
+case = json.loads(Path("examples/guide_profile.json").read_text())
+for n in (3,6,12,24):
+    case["initial_profile"]["modes"] = n
+    result = solve(case)
+    print(n, result["thermal"]["tail_rms"][0], result["intervals"][0]["offset_m"][1])
+```
+
+For guide_slab choose either cosine_K or initial_profile. In the latter
+case give increasing depths z_m from 0 to W, temperature changes delta_K
+from the stress-free state and a positive mode count. Take the continuous
+linear spline as the **exact** initial condition. Its mean is conserved.
+The solver adds α L n_x times the mean to free_m, so exclude that shift
+from free_m. The remaining drive may still include an independent gap
+or translation. Insulation applies for positive elapsed times. The initial
+spline need not have zero end slopes.
+
+In z/W coordinates let V be the total variation of the slope including
+jumps from and to zero at the ends. Integrate by parts once to compute
+the cosine coefficients segment by segment. A second integration gives
+|Aₙ| ≤ 2 V/(nπ)². Orthogonality and the integral bound on ∑_{n>N} n⁻⁴
+give initial tail RMS ≤ V √(2/3)/(π² N^(3/2)). Over an interval [a,a+h]
+from startup multiply by
+
+    |α| exp(−λ a) √[(1 − exp(−2λh))/(2λh)]
+
+using the slowest omitted decay rate λ = D ((N+1)π/W)². Add this strain
+allowance to the retained space and time errors. spectrum in
+os_physics.guide_slab also returns the mean and coefficients separately.
+
+The synthetic mean adds 1.212 nm. At three modes the first interval
+z offset [−390.49,+8.68] μm remains unresolved. At six it is
+[−348.97,−25.50] μm. At twelve the last interval gives [+101.22,+239.25]
+μm and the full record [−3.06,+182.70] μm still straddles zero.
+This includes omitted diffusion modes but no sensor, profile or material
+uncertainty and no roundoff allowance.
+
+guide_slab 可选 cosine_K 或 initial_profile。后者给出从 0 递增到 W 的
+深度 z_m、相对无应力状态的温差 delta_K 及正整数模态数 modes。
+以连续分段线性曲线为精确初值，均温守恒。程序将均温乘 α L n_x 加到
+free_m，勿重复计入，可另含间隙或独立平移。起始后绝热，初值端部
+斜率可非零。
+
+按 z/W 坐标取斜率总变差 V，含两端与零斜率间的跳跃。分部积分一次
+逐段计算余弦系数，再一次得 |Aₙ| ≤ 2 V/(nπ)²。由正交性和四次倒数
+尾和的积分上界，初温尾部均方根不超过 V √(2/3)/(π² N^(3/2))。
+起始后 [a,a+h] 段按最慢遗漏衰减率 λ = D ((N+1)π/W)² 乘上式因子，
+加到保留项的时空应变误差限。可单独调用 spectrum 取得均温与系数。
+
+合成例均温增加法向自由运动 1.212 nm。三模态首段 z 偏移
+[−390.49,+8.68] μm 未决，六模态得 [−348.97,−25.50] μm。十二模态
+末段得 [+101.22,+239.25] μm，全程 [−3.06,+182.70] μm 仍跨零。
+计入热扩散遗漏模态，未计传感器、初始曲线、材料不确定性与浮点误差。
