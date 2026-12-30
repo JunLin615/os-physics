@@ -78,6 +78,20 @@ def rough_variation(t, a, peaks, gain):
             for s in (0., .01, .025, .05, .1, .2, .4, .8, 1.)]
 
 
+def old_mass(age, hi, alpha, decay, lag, gain):
+    """Half-line diffusion and exponential delay, probability mass older than age."""
+    if not (hi > 0 and alpha > 0 and decay > 0 and lag >= 0 and gain >= 0):
+        raise ValueError("invalid old response parameters")
+    best = np.full_like(age, gain, dtype=float)
+    for split in (.4, .6, .75, .9, 1.):
+        x = np.maximum(age*split, 1e-12)
+        tail = hi*np.exp(-decay*x)/(decay*np.sqrt(4*np.pi*alpha*x**3))
+        if lag:
+            tail += gain*np.exp(-np.maximum(age, 0)*(1-split)/lag)
+        best = np.where(age > 1e-12/split, np.minimum(best, tail), best)
+    return best
+
+
 def integrated_slew(width, slew, gain, peaks):
     """Bound filtered chord error using the area of each signed Lipschitz tent."""
     if not all(0 <= x < np.inf for x in (width, slew, gain, peaks)):
@@ -233,7 +247,7 @@ def _check_cell(A, rhs, fixed, runs, dual, far_outliers):
 def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
           lag_s=0., mismatch_s=0., slew=1., skew_s=0., curvature=0., slew_only=False,
           loss=(1., 1.), k_range=None, dual=False, far_outliers=0, missing_near=False,
-          continuous_near=False, kernel_skew=False, spatial_modes=None, averaged_slew=False):
+          continuous_near=False, kernel_skew=False, spatial_modes=None, averaged_slew=False, recent=False):
     """Slew in K/s (TC3 only under continuous_near), curvature in K/s² for TC2."""
     if (len(runs) != 2 or type(cells) is not int or cells < 1 or not 0 < k < np.inf
             or not all(0 <= x < np.inf for x in
@@ -244,6 +258,8 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
         raise ValueError("nonnegative integer far outlier count required")
     if continuous_near and (missing_near or curvature or slew_only):
         raise ValueError("continuous near band replaces knot, curvature and near slew assumptions")
+    if recent and not (averaged_slew and kernel_skew and not slew_only):
+        raise ValueError("recent history needs averaged slew, kernel skew and variation bounds")
     if averaged_slew and (continuous_near or curvature):
         raise ValueError("averaged slew replaces continuous band or curvature")
     if kernel_skew and not (continuous_near or averaged_slew):
@@ -294,6 +310,14 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
         return [[transfer(t, a, edges[index]*np.sqrt(h), alpha*h) for t, a, b in runs]
                 for h in losses]
 
+    suffixes = []
+    if recent:
+        for t, a, b in runs:
+            cuts = sorted({int(t.searchsorted(x)) for x in (0., 20., 40., 60., 100., 200., 400.)})
+            suffixes.append([(t[i], [(s, envelope(t[i:], a[i:], s))
+                                    for s in (0., .01, .025, .05, .1, .2, .4)])
+                             for i in cuts if i < len(t)])
+
     first = endpoint(0)
     for index, (lo, hi) in enumerate(zip(edges, edges[1:]), 1):
         second = endpoint(index)
@@ -336,6 +360,21 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
             # Any line is valid at every error level. Select for the 0.1 K question.
             intercept, coeff = min(lines, key=lambda line: line[0]+line[1]*(boundary+height+.1))
             intercept += coeff*height
+            if recent:
+                # A smooth approximation of the nominal polygon tightens timing.
+                speed = min(v for v, c in rough_variation(t, a, peaks, gain))
+                timing = skew_s*(speed+peaks*(abs(a[0])+.5))
+                if mismatch_s:
+                    # Candidate lines all have the same slope 2*peak. Use the
+                    # actual slew for the old part and for all reflected images.
+                    cost = np.full_like(t, np.inf, dtype=float)
+                    for cut, errors in suffixes[j]:
+                        past = old_mass(earliest-cut, hi, alpha, alpha*M*M*low, lag_s, gain)
+                        value = min(gain*s+2*peak*err for s, err in errors)
+                        cost = np.minimum(cost, value+slew*(tail+past)+2*peak*height)
+                    use = cost+2*peak*(boundary+.1) < intercept+coeff*(boundary+.1)
+                    intercept = np.where(use, cost, intercept)
+                    coeff = np.where(use, 2*peak, coeff)
             propagated = gain + mismatch_s*coeff
             transmitted = propagated*boundary
             if averaged_slew:
@@ -348,7 +387,7 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
                                      + initial + omitted[j] + geometry*(max(abs(a))+.5))
             for sign in (-1, 1):
                 mask = masks[j]
-                blocks.append(np.c_[sign*model[mask], np.full(mask.sum(), -1.-1.05*propagated)])
+                blocks.append(np.c_[sign*model[mask], np.broadcast_to(-1.-1.05*propagated, t.shape)[mask]])
                 limits.append((sign*b+extra)[mask])
         A, rhs = np.vstack(blocks), np.concatenate(limits)
         row = _check_cell(A, rhs, fixed, observed, dual, far_outliers)
@@ -363,6 +402,8 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
                 min_floor_K=min(r["floor_K"] for r in rows), rows=rows)
     if space:
         result.update(spatial_modes=spatial_modes, series_tail_K=omitted.tolist())
+    if recent:
+        result["recent"] = True
     if averaged_slew:
         result["averaged_slew"] = True
     if continuous_near:
@@ -407,6 +448,7 @@ if __name__ == "__main__":
     p.add_argument("--missing-near", action="store_true")
     p.add_argument("--far-drift-K-s", type=float)
     p.add_argument("--continuous-near", action="store_true")
+    p.add_argument("--recent", action="store_true")
     p.add_argument("--averaged-slew", action="store_true")
     p.add_argument("--kernel-skew", action="store_true")
     p.add_argument("--spatial-modes", type=int)

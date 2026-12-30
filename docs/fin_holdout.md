@@ -1077,3 +1077,48 @@ Opposite tents distinguish that interpolation from a speed bound.
 两次合计容许两条远路坏点，零漂分别独立且限于 1 µK/s。上表为误差
 下限，取最近小数。1 K/s 时 0.1 K 问题未决。原始近路示值斜率达到约
 0.8 K/s。限速针对读数误差之前的潜在示值，不能由本表推断仪器规格。
+
+## Local history and old heat / 近期历程与旧热量
+
+Add `--recent` to the preceding commands with `--slew 1`. Keep the same
+assumptions. The following refinement applies to the derivative term
+multiplied by the lag difference. Split the near derivative at the
+first knot at or after 0, 20, 40, 60, 100, 200 or 400 s, skipping absent
+cuts. On each suffix apply the preceding slope-approximation argument
+to the suffix alone. Integration by parts includes the residual at
+the cut. The variation through age t plus the kernel at t is bounded
+by twice its peak. All reflected derivatives still use the true speed.
+
+For older derivatives let T be the earliest possible far time minus
+the cut. If T ≤ 0 use the full direct gain bound G. Otherwise, for
+0 < q ≤ 1, diffusion age plus exponential delay ≥ T requires diffusion
+age ≥ qT or delay ≥ (1−q)T. With x=qT, bounding the half-line kernel
+by dropping its spatial exponential and freezing the denominator gives
+
+    d_max exp(−γ_min x) / (γ_min √(4πα x³)) + G exp(−(1−q)T/τ_max).
+
+Here distances and diffusivity are in the same transformed coordinate.
+With instantaneous response use the diffusion term alone. Cap by G
+and multiply by the true speed. Minimize over q and choose among
+valid affine error bounds at e=0.1 for each row, retaining their full
+budget coefficients. For timing use the full nominal polygon with the
+slope-approximation argument and the sum of all image peaks. Add its
+initial step separately. Neither change removes early heat or permits
+time extrapolation.
+
+对于滞后差所乘的导数项，在多个记录结点分段。近期部分用该段的限速
+近似和分部积分，包括切点余项。旧段按扩散时间与探头延迟之和的尾部
+概率控制，再乘真实限速。各行按 0.1 K 选取有效仿射界，仍保留预算变量。
+错钟项用全段名义折线的限速近似和全部镜像的峰值和，另计初始阶跃。
+
+At 96 cells per loss range with all TC2 readings retained, 1 K/s,
+two arbitrary far outliers and independent 1 µK/s drift, the lower
+bounds increase from .094646/.094847 K to .103168/.103749 K. This
+excludes a 0.1 K budget under these assumptions, subject to the same
+numerical qualifications. Allowing one bad TC2 knot per run with
+`--missing-near` reopens the question (first range .096469 K).
+The weaker result does not exhibit an input explaining the data.
+
+96 格、1 K/s、保留所有近路样点、允许合计两个远路坏点和独立零漂时，
+两档下限均超过 0.1 K。再允许每次一个近路坏点，第一档又回到未决。
+仍是原两次记录的事后条件分析，未验证整体舍入。
