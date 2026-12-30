@@ -5187,3 +5187,61 @@ in these ranges rescues the failed comparison.
 范数作上下界。仅覆盖固定模态下的计时插值，不计浮点与特征对误差。
 末窗余量约 64.35465 µs，±65 µs 时静止端面参照对末窗未决。±64 µs
 时一致质量第四窗仍超过 28 nm，原失败保留。
+
+### First reflected front / 首次反射波前
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for e in 65 105 106; do python -Werror -m benchmarks.base_probe_arrival_clock --front --edge-us "$e"; done
+for n in 6 12 24; do python -Werror -m benchmarks.base_probe_arrival_clock --front --post --edge-us 5 --n "$n"; done
+```
+
+Extend the used seventh pulse comparison through normal incidence.
+First solve in a laterally infinite slab. The longitudinal and transverse
+displacements propagate separately at cₚ = √1920 and cₛ = √640 m/s.
+At the traction-free end the reflected displacement has the same sign,
+so the x displacement is twice the retarded x base translation. The
+direct y front has yet to arrive. On the initial ramp, at age h after
+arrival the absolute x displacement is 2 × 3250 h³/6 m. Apply the same
+lag and subtract this integrated contribution from the preceding
+error primitive. Add 3250 h² to the speed allowance at maximum age.
+
+Why does this work on a finite section? The slab solution can violate
+lateral traction only after x/cₚ at axial coordinate x. The correction
+has homogeneous initial and end data. Across any plane with normal n,
+the elastic energy flux satisfies |v·σn| ≤ cₚ times the sum of strain
+and kinetic energy densities. Indeed the elastic quadratic form of
+sym(v⊗n) is at most (λ+2μ)|v|², so elastic Cauchy–Schwarz followed by
+2ab ≤ a²+b² gives this inequality. Integrating over a shrinking ball
+at speed cₚ excludes influences outside the backward cone. The nearest
+side is 27 mm away. By the triangle inequality no lateral correction
+can reach the probe before √(.2²+.027²)/cₚ ≈ 4.605760 ms. Stop there,
+even if cancellation might delay the actual signal.
+
+With independent ±105 µs edges the original last 12-cell consistent
+error spans approximately 57.71–81.37 nm. At ±106 µs the last gate
+remains unresolved. In a separate 4.57–4.60 ms gate, the nominal
+lagged absolute x contribution is only 0.559 pm. Error norm ranges for
+±5 µs shifts follow, at fixed modal inputs with the same numerical
+limits as above. The diagonal 12-cell result now exceeds 10 nm.
+
+| Axial cells 轴向格 | Consistent 一致 nm | Half 各半 nm | Diagonal 集中 nm |
+|---|---|---|---|
+| 6 | 143.45–145.05 | 48.14–48.35 | 26.04–26.69 |
+| 12 | 91.88–92.26 | 31.06–31.39 | 11.71–12.17 |
+| 24 | 45.44–46.09 | 17.65–18.07 | 4.17–4.44 |
+
+复用第七次脉冲。先取横向无限平板，纵波和剪切波分别以 √1920、
+√640 m/s 传播。自由端正入射的反射位移同号，剪切波尚未到达，故
+纵波到达 h 秒后的绝对 x 位移为 2 × 3250 h³/6 m。按原滞后积分并从
+前节误差原函数扣除，速度界增加最大波龄对应的 3250 h²。
+
+平板解在轴向位置 x 处最早于 x/cₚ 后不满足侧面牵引条件。修正场
+初始及两端条件齐次。由 sym(v⊗n) 的弹性二次型至多 (λ+2μ)|v|²，
+弹性内积柯西不等式和 2ab ≤ a²+b² 得能流模不超过纵波速乘总能量
+密度。对以纵波速收缩的球积分可排除反向锥外影响。最近侧面距离
+27 mm，三角不等式给出侧面扰动最早到达界约 4.605760 ms，此后未决。
+原末窗 ±105 µs 时 12 格一致质量误差约 57.71–81.37 nm，±106 µs
+时未决。另取 4.57–4.60 ms 窗，标称滞后绝对 x 项仅 0.559 pm。表列
+各边 ±5 µs 的误差范围，沿用前节数值限制。此窗 12 格集中质量也超过
+10 nm。此为事后分析，未增加留出或实测。
