@@ -3151,3 +3151,66 @@ before making an equilibrium claim.
 坐标、力、各时刻末次残差和接触参数，省去 split 路径和迭代记录。
 参考环境按固定五时刻位移重算，两面坐标和各时刻接触合力均完全相同。
 原残差仅对应旧热模型，新热载须重新核对平衡。
+
+### Irreducible sheet load error / 薄片热载不可消除的误差
+
+```sh
+seed=benchmarks/data/shoe_partner_reset.json
+python -Werror -m benchmarks.shoe_partner_return "$seed" --strip-order 6 --transfer overlap > /tmp/full-depth.json
+python -Werror -m benchmarks.shoe_partner_sheet_limit /tmp/full-depth.json
+python -Werror -m benchmarks.shoe_partner_rebalance "$seed" --passes 4
+```
+
+For the other capacity add --lumped to the first Python command. At
+fixed corrected motion, let m denote the six full-depth platen means in
+K, P the sheet-to-cell average and H the eight distinct signed free-load
+components in the script, scaled by 7/30 N/K. The remaining four lateral
+components duplicate these up to sign. The vector W = (0,1,−1,0,0,0,20,−20)
+satisfies WHP = 0. Any sheet misses at least (7/30)|WHm|/42 N in peak
+component error. For nonnegative rises with equal heat, row zero of HP plus
+2.5 times the column sums of P gives (−5,0,0,0). This adds a lower estimate
+(7/30)[(Hm)₀ + 2.5 Σm] N. Test the identities and columns against full
+assembly. A linear program minimizes the maximum absolute component subject
+to equal heat, then the script recomputes each candidate's error and heat.
+
+对照热容在第一条 Python 命令加 --lumped。固定修正位移，m 为平板六个
+全深度单元均温（K），P 为薄片节点到单元均值的矩阵，H 为脚本中八个
+独立列出的自由热载分量，乘 7/30 N/K 得实际单位。另四个横向分量仅
+符号相反。向量 W = (0,1,−1,0,0,0,20,−20) 满足 WHP = 0，故任何薄片
+的最大分量误差均不小于 (7/30)|WHm|/42 N。若温升非负且守热，HP 首行
+加 P 各列和的 2.5 倍为 (−5,0,0,0)，另有下限 (7/30)[(Hm)₀ + 2.5 Σm] N。
+测试按完整组装核对矩阵与恒等式。用线性规划最小化守热条件下的最大
+绝对分量误差，再复算候选误差与储热。
+
+| Final snapshot 末时刻 | Signed 可负 mN | Nonnegative 非负 mN |
+|---|---:|---:|
+| Consistent 一致 | 0.0951935 | 1.314804 |
+| Lumped 集中 | 0.105199 | 1.519818 |
+
+Lower estimates and candidates agree to the shown digits at this save,
+with heat defects below 2e−20 J. The signed candidates have negative nodes.
+The formulas apply to fixed input moments and this specific platen, with no
+floating-point certification. At earlier saves the nonnegative bound need
+not be sharp. No inference about motion error follows from these load bounds.
+
+末时刻下限与候选复算在表中精度一致，热差低于 2e−20 J，可负候选均有
+负节点。公式限本平板和指定温度矩，未认证舍入。较早时刻非负下限
+未必可达，也不能由热载下限推断位移误差。
+
+### Rebalanced reset history / 重置路径重平衡
+
+On the consistent run with direct cell loads, the initial 3.640315 mN
+peak free residual falls to 9.3522e−11 N or less in the first mechanical
+solve. Rebuilding heat raises it to 1.56959e−8 N with a 6.68110e−7 K
+update. The first pass fails. The second pass meets both original 1e−10
+limits at 8.67182e−11 N and 5.67614e−12 K. Final work 306.541326 µJ and
+net shoe outflow 20.475061 µJ refer to the updated path. The three
+intermediate saves still exceed the old 3.05 µm pairing diagnostic. This
+is convergence of the discrete feedback only, with moving partners.
+
+一致热容配直接热载，初始最大自由残差 3.640315 mN，首轮力学求解降至
+9.3522e−11 N 以内，重建热源后却升至 1.56959e−8 N，温差 6.68110e−7 K，
+首轮失败。第二轮为 8.67182e−11 N 和 5.67614e−12 K，满足原两项 1e−10
+限值。最终更新路径做功 306.541326 µJ，靴体净流出 20.475061 µJ。
+三个中间时刻仍超过旧 3.05 µm 配对偏移诊断。只表明移动配对下离散
+反馈收敛。
