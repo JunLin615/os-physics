@@ -702,3 +702,33 @@ change, moving normals, root uniqueness or continuum accuracy is assumed.
 354.2321 K。六例同温反射、透射和吸收逐光线差小于 3e−16 W，温度差
 小于 8e−9 K。仅数值核对，固定入射位置、角度和膜厚，未证明根唯一，
 未定界连续体误差，未经实测。
+
+### Follow the local normal / 跟随变形面法向
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=../os-photonics OPENBLAS_NUM_THREADS=1 python -m benchmarks.feedback_normal --angles 0 45 70
+```
+
+At each outer iteration, converge the two-layer thermal feedback before
+differentiating the displaced quadratic face. Keep the lab direction in
+the xz plane and track the same material points, prescribing s or p in
+each new local incidence plane. No ray walk, polarization transport or
+film expansion. Compare vertex restraints alone (`free`) with the default
+additional edge restraints. In the first case a compatible free expansion
+at linear temperature rise d(X) is α[d(X)X − ∇d |X|²/2] plus translation.
+Thus the second incidence angle increases by atan(α d₀/(1+α d₁)).
+Use this relation in the independent thermal root. At 45° the second
+vertex warms by another 2.548 mK (3.602 mK with edge restraints).
+Trace and angle mismatch refer to sampled positions only.
+
+每次先收敛双层热反馈，再从变形二阶面切向量重算法向。实验室方向
+固定在 xz 平面，跟踪同一材料点，每次按局部入射面指定 s 或 p，
+不含光斑走动、偏振输运和膜厚变化。仅约束顶点时，用线性温升的
+相容自由膨胀解析式独立求平衡。45° 下第二点额外升温 2.548 mK，
+加入默认边中点约束后为 3.602 mK。仅合成离散点对照。
+
+At 70° this reverses to −19.871 / −28.252 mK. All three free cases
+agree with the separate root within 7e−10 K. At 70° the second vertex
+is cooler even though the incidence angle increased.
+70° 时温差反号至 −19.871 / −28.252 mK。三组仅约束顶点的结果与
+独立平衡根相差均小于 7e−10 K。
