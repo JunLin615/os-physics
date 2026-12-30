@@ -1212,3 +1212,24 @@ a unique contact area or affect the separate clipped P1 integrator.
 整步位移，活动点集改变则继续迭代。A 原温场 +16 需 39 步，C +35 需
 14 步。A 均匀 +28 和 +31 现在达到原有 64 步失败上限。只核对末步集合
 自洽性，不消除 +25 歧义，不保证面积唯一，未改另行裁切的一阶积分器。
+
+### Linear clipping control / 一阶裁切对照
+
+`python -m benchmarks.replay_gap_clip --offsets -10 25` reruns the
+coupon with linear displacement and clipped triangles. On a triangle
+with one positive vertex, multiply the positive area fraction by one
+third of that vertex compression to obtain the face mean positive part.
+For two positive vertices subtract the negative triangle integral.
+Use exact rational arithmetic on the stored field with the 3:4:5 normal
+and separately on the rounded nodal projections. At +25 on C these give
+15.292% and 10.667% contact and 22.318 and 11.058 fN respectively.
+The solver agrees with the latter, but the reference bar is open.
+At −10 A reports open despite a 1.516 pN reference compression.
+This is a floating-point stress test, not a measurable clearance.
+
+一阶位移配合三角形裁切重算。单个顶点受压时，正区面积占比乘该点
+压入量的三分之一即整面正部均值。两点受压则扣除负区积分。对存储位移
+按精确 3:4:5 法向投影、另对已舍入节点投影分别作有理数积分。C 在 +25
+分别得面积占比 15.292%、10.667%，力 22.318、11.058 fN。求解器符合
+后者，但参照杆开离。−10 时 A 报开离，参照压力为 1.516 pN。仅为浮点
+压力测试，间隙变化无实测依据。
