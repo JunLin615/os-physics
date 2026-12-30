@@ -11,8 +11,8 @@ from .base_probe_ritz_clock import histories, ticks
 from .base_sync import _propagate
 
 
-def ramp(ctx, square, decay, tau, *, step=False):
-    """Integrated filtered unit ramp or step, allowing coincident oscillator and lag poles."""
+def ramp(ctx, square, decay, tau, *, step=False, integrated=True):
+    """Optionally integrated filtered unit ramp or step, allowing coincident oscillator and lag poles."""
     if square <= 0 or decay < 0 or tau <= 0:
         raise ValueError("require positive square and lag, nonnegative decay")
     disc = decay**2-4*square
@@ -23,7 +23,7 @@ def ramp(ctx, square, decay, tau, *, step=False):
         roots = [lag, -decay-lag]
     else:
         roots = [fast, fast if disc == 0 else square/fast]
-    poles = [ctx.zero]*(2 if step else 3)+[lag]+roots
+    poles = [ctx.zero]*(1+int(integrated)+int(not step))+[lag]+roots
     terms = []
     for pole in dict.fromkeys(poles):
         # Remove all copies of this pole, then expand each remaining
@@ -51,7 +51,7 @@ def ramp(ctx, square, decay, tau, *, step=False):
     return evaluate
 
 
-def reference(square, projection, force, times, tau, samples, digits, *, decay=None):
+def reference(square, projection, force, times, tau, samples, digits, *, decay=None, instantaneous=False):
     ctx = mp.clone()
     ctx.dps = digits
     knots = list(map(ctx.mpf, times))
@@ -61,9 +61,9 @@ def reference(square, projection, force, times, tau, samples, digits, *, decay=N
     for j, (lam, weight, f) in enumerate(zip(square, projection, force.T, strict=True)):
         s = ctx.mpf(lam)
         damping = 20+ctx.mpf(".0001")*s if decay is None else ctx.mpf(decay[j])
-        response = ramp(ctx, s, damping, ctx.mpf(tau))
+        response = ramp(ctx, s, damping, ctx.mpf(tau), integrated=not instantaneous)
         if f[0]:
-            step = ramp(ctx, s, damping, ctx.mpf(tau), step=True)
+            step = ramp(ctx, s, damping, ctx.mpf(tau), step=True, integrated=not instantaneous)
             for i, row in enumerate(lags):
                 areas[i] += ctx.mpf(weight)*ctx.mpf(f[0])*step(row[0])
         values = {t: response(t) for t in unique}
@@ -72,6 +72,8 @@ def reference(square, projection, force, times, tau, samples, digits, *, decay=N
         jumps = [b-a for a, b in zip([ctx.zero]+slopes[:-1], slopes, strict=True)]
         for i, row in enumerate(lags):
             areas[i] += ctx.mpf(weight)*ctx.fsum(values[t]*j for t, j in zip(row, jumps, strict=True))
+    if instantaneous:
+        return areas
     return [(b-a)/(ctx.mpf(end)-ctx.mpf(start)) for a, b, start, end in
             zip(areas[::2], areas[1::2], samples[::2], samples[1::2], strict=True)]
 

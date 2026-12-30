@@ -9966,3 +9966,88 @@ the supplied discrete mechanical system during its drive only.
 加 0.5 秒滞后后，48 段得 [0.42663,0.42859] m。由滤波闭式解独立求根
 约为 0.426772 m。另核对仅保留最低阶和保留首末阶两例。密采样和数值
 求根仅作检查，范围限给定离散机械系统及驱动时段。
+
+### Signed omissions on one clock / 共钟有符号截断差
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.base_probe_signed_wave --subdivisions 8
+python -Werror -m benchmarks.base_probe_signed_wave --subdivisions 32
+python -Werror -m benchmarks.base_probe_signed_wave --subdivisions 32 --local
+```
+
+Use `modal_reduction.waveform_range(waves, weights, interval_s)` with
+resolved `scan_waveforms` outputs to bound a signed sum at the same
+unknown physical instant. Its closed interval may be a single point.
+All traces must cover that interval. For fractional position u in one
+piece, the chord remainder is at most 4u(1−u) times `interpolation_m`.
+Use the original scan output since a generic uniform error budget need
+not have this shape. On the union grid the upper envelope for each sign
+is a sum of concave quadratics. Maximize each over each clipped piece,
+including an interior vertex when present. `range_m` encloses the signed
+sum. `peak_abs_m` encloses its absolute peak, witnessed from below at
+`witness_s`. A shared time preserves cancellation even across different
+grids. Mechanical and interpolation uncertainties are added absolutely.
+
+For lagged scans, `local=True` also uses the left state of each piece.
+For modal velocity v, forcing slope s, squared frequency k and damping d,
+v−s/k solves the free oscillator. Energy bounds the unit-displacement
+response by one and the unit-velocity response by 1/√k. For d² ≥ 4k the
+latter is also bounded by 2/d by convolving the two decaying exponentials,
+including repeated roots. Thus |v−s/k| ≤ R from the starting velocity
+and acceleration bounds. With indication y and lag τ, y′ is a convex
+average of the starting y′ and intervening v. This gives
+|y″| ≤ (R+max(R,|y′(start)−s/k|))/τ. Use the smaller of this and the
+original global bound per mode and piece. No derivative of the mechanical
+error is required.
+
+The synthetic A and B cases retain the two vertices, signed drive gains,
+modal bands and 3.5 ms lag in `base_probe_witness.CASES` and its panel
+problem. The two base components are combined exactly before propagation.
+A−B compares two different omissions. It is not the response difference
+of two mounts under identical loading. The first interval spans the full
+0–40 ms drive. The other two map the **start** of gate 4 or 5 separately
+through rates [0.9999,1.0001] and offsets [0,20] µs. These are instant
+readings. Different starts need not attain their bounds under one clock.
+The 60-digit pole check sums the two drive responses separately and
+compares against the frozen envelopes without the mechanical allowance.
+
+用 `modal_reduction.waveform_range(waves, weights, interval_s)` 对
+`scan_waveforms` 已解析的波形在同一未知物理时刻做带符号求和。
+闭区间可以是单点，各波形都须覆盖。各段内相对位置 u 处，弦线余量
+至多为 `interpolation_m` 的 4u(1−u) 倍。须用扫描原始输出，普通
+一致误差界未必满足该形状。合并时间节点后，两种符号的上界均为
+凹二次式之和，逐段截取并计入内部顶点。`range_m` 包围有符号值，
+`peak_abs_m` 包围绝对峰值，`witness_s` 是下界见证时刻。共用时刻
+保留不同网格间的相消，机械及插值余量仍按绝对值相加。
+
+滞后读数可选 `local=True`，用各段起始状态收紧。给定模态速度 v、
+力斜率 s、平方角频率 k、阻尼 d，v−s/k 满足自由振子方程。由能量
+得单位初位移及单位初速度的位移界分别为 1 与 1/√k。若 d² ≥ 4k，
+两个衰减指数的卷积另给出后者上界 2/d，重根也适用。由起点速度及
+加速度可得 |v−s/k| ≤ R。示值导数 y′ 为段初值与随后 v 的凸平均，
+故 |y″| ≤ (R+max(R,|y′(段初)−s/k|))/τ。逐模态逐段取它与全程界
+的较小值，无需控制机械偏差导数。
+
+合成 A、B 沿用 `base_probe_witness.CASES` 与面板例的顶点、带符号
+增益、模态切分及 3.5 毫秒滞后，两路基座驱动先精确合成。A−B 比较
+两种截断误差，不能解释为相同载荷下的支架响应差。首行覆盖 0–40
+毫秒驱动，后两行分别对第四、五窗起点施加速率 [0.9999,1.0001]
+与偏移 [0,20] 微秒，计算瞬时值，两个起点的极值未必能在同一钟下
+同时达到。独立 60 位留数计算先分别求两路响应再相加，扣除机械余量
+后核对冻结波形。
+
+| P1 peak magnitude, pm / 截断绝对峰值（皮米） | A | B | shared A−B / 共钟差 |
+|---|---|---|---|
+| 8 | [46.84,61322.00] | [32.80,47953.79] | [35.82,109256.93] |
+| 32 | [47.23,3863.33] | [33.29,3008.23] | [37.19,6848.15] |
+| 32 local / 局部 | [47.23,112.97] | [33.29,55.48] | [37.19,144.93] |
+
+With local curvature and 32 pieces per load interval the signed A−B
+range at the fourth start is [−1.222,3.010] pm. At the fifth it is
+[−1.621,−0.371] pm, also negative with separate clocks. The full peak
+bounds remain wide. No mesh or held-out prediction is certified here.
+
+每段 32 等分并用局部曲率，第四窗起点的 A−B 有符号范围为
+[−1.222,3.010] 皮米，符号未决。第五窗起点为 [−1.621,−0.371]
+皮米，独立钟下也为负。全程峰值仍宽，未验证网格或留出预测。
