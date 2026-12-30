@@ -72,7 +72,7 @@ def _round(x, direction=1):
 
 
 def solve(baseline_m, shutters, readings_m, acceleration_m_s2, speed_m_s,
-          jitter_s, local_error_m, differential_bias_m, depth=12, speed_panels=None):
+          jitter_s, local_error_m, differential_bias_m, depth=12, speed_panels=None, fit_motion=False):
     """Near, far, near readings in +y. Infer (near minus far)/baseline."""
     length = _number(baseline_m)
     if not length or type(depth) is not int or not 0 <= depth <= 48:
@@ -104,6 +104,13 @@ def solve(baseline_m, shutters, readings_m, acceleration_m_s2, speed_m_s,
         from ._monitor_speed import tighten
         extra, radius = tighten(pieces, speed_panels, _number(speed_m_s),
                                 _number(acceleration_m_s2), depth, bounds, length, radius)
+    if type(fit_motion) is not bool:
+        raise ValueError("fit_motion requires a boolean")
+    if fit_motion:
+        from ._monitor_fit import fit
+        extra["motion_fit"] = fit(gates, readings_m, local_error_m, shifts, length,
+                                  _number(speed_m_s), _number(acceleration_m_s2),
+                                  _number(differential_bias_m), latest)
     return dict(**extra, centroids_s=list(map(float, times)), weights=list(map(float, weights)),
                 kernel_area_s2=[_round(lo, -1), _round(hi)],
                 latest_available_s=_round(latest), indicated_rad=float(reading/length),
