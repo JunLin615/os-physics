@@ -45,7 +45,7 @@ def on_ticks(run, tick_us, phase_s, lost_ticks, spacing_us):
     return (t,a,b), info
 
 
-def compare(runs, rows, tick_us, spacing_us, loss, cells):
+def compare(runs, rows, tick_us, spacing_us, loss, cells, layer_tents=False, lag_area=False):
     if len(rows) != 2 or any(row["period_us"] != tick_us for row in rows):
         raise ValueError("provide one schedule per run at the selected period")
     moved, info = zip(*(on_ticks(run, tick_us, row["phase_s"], row["lost_ticks"], spacing_us)
@@ -53,7 +53,8 @@ def compare(runs, rows, tick_us, spacing_us, loss, cells):
     result = cover(moved, cells=cells, k_range=(12,18), lag_s=2., mismatch_s=.1, skew_s=.01,
                    loss=loss, far_outliers=2, missing_near=True, averaged_slew=True, slew=1.,
                    kernel_skew=True, recent=True, spike_area=True, centred=True,
-                   local_loss=True, tick_us=tick_us, dual=True)
+                   local_loss=True, tick_us=tick_us, dual=True, layer_tents=layer_tents,
+                   lag_area=lag_area)
     result.update(schedules=info, spacing_us=spacing_us, tick_us=tick_us,
                   far_drift_K_s=1e-6)
     result["reference"] = study(result, rate=1e-5, difference_K=.004)
@@ -68,6 +69,8 @@ if __name__ == "__main__":
     parser.add_argument("--spacing-us", type=int, default=100)
     parser.add_argument("--loss", type=float, nargs=2, default=[.9,1])
     parser.add_argument("--cells", type=int, default=32)
+    parser.add_argument("--layer-tents", action="store_true")
+    parser.add_argument("--lag-area", action="store_true")
     args = parser.parse_args()
     rows = [json.loads(line) for line in args.schedules.read_text().splitlines()]
     selected = [row for row in rows if row["period_us"] == args.period_us]
@@ -75,5 +78,5 @@ if __name__ == "__main__":
             row["feasible"] for row in selected):
         parser.error("expected one feasible schedule per file in record order")
     data = compare(records(*args.files), selected, args.period_us, args.spacing_us,
-                   args.loss, args.cells)
+                   args.loss, args.cells, args.layer_tents, args.lag_area)
     print(json.dumps(data, allow_nan=False))

@@ -342,7 +342,7 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
           recent=False, spike_area=False, centred=False, ambient_K_s=0.,
           near_width_s=0., far_width_s=0., paired_widths=False, lag_area=False,
           reference_K_s=0., near_triangle=False, far_triangle=False, local_loss=False,
-          tick_us=10000):
+          tick_us=10000, layer_tents=False):
     """Slew in K/s (TC3 only under continuous_near), curvature in K/s² for TC2."""
     if (len(runs) != 2 or type(cells) is not int or cells < 1 or not 0 < k < np.inf
             or not all(0 <= x < np.inf for x in
@@ -356,6 +356,8 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
         raise ValueError("continuous near band replaces knot, curvature and near slew assumptions")
     if lag_area and not (recent and centred and mismatch_s):
         raise ValueError("lag area needs recent centred tents and positive lag mismatch")
+    if layer_tents and not centred:
+        raise ValueError("layer tents require centred tents")
     if centred and not averaged_slew:
         raise ValueError("centred tents require averaged slew")
     if spike_area and not (recent and missing_near):
@@ -425,6 +427,9 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
         return [[transfer(t, a, edges[index]*np.sqrt(h), alpha*h, tick_us) for t, a, b in runs]
                 for h in losses]
 
+    if layer_tents:
+        from .fin_layers import layers, bound
+        profiles = [layers(np.diff(t)) for t, _, _ in runs]
     suffixes = []
     if recent:
         for t, a, b in runs:
@@ -479,6 +484,8 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
                 # have mass <= 2P, sum of maxima <= 2D and variation <= 4D.
                 slope = kernel_slope(alpha, lo, alpha*M*M*high)
                 lag_chord = centred_slew(np.diff(t), slew, 2*peak, 2*slope)
+                if layer_tents:
+                    lag_chord = min(lag_chord, bound(profiles[j], slew, 2*peak, 2*slope))
                 lag_band = near_band+lag_chord/(2*peak)
             lines = [(gain*slew, 0.)]
             if mismatch_s and continuous_near:
@@ -518,6 +525,8 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
                 peaks = peak_sum(alpha, lo, hi, (L-.008)*scale)
                 chord = (centred_slew(np.diff(t), slew, gain, peaks) if centred else
                          integrated_slew(interval, slew, gain, peaks))
+                if layer_tents:
+                    chord = min(chord, bound(profiles[j], slew, gain, peaks))
                 transmitted = (gain*near_band + chord
                                + mismatch_s*coeff*lag_band)
             # A finite spectral corner also differs from its half-line counterpart.
@@ -554,6 +563,8 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
         result["reference_K_s"] = reference_K_s
     if ambient_K_s:
         result["ambient_K_s"] = ambient_K_s
+    if layer_tents:
+        result["layer_tents"] = True
     if lag_area:
         result["lag_area"] = True
     if centred:
@@ -669,6 +680,7 @@ if __name__ == "__main__":
     p.add_argument("--reference-K-s", type=float, default=0.)
     p.add_argument("--ambient-K-s", type=float, default=0.)
     p.add_argument("--lag-area", action="store_true")
+    p.add_argument("--layer-tents", action="store_true")
     p.add_argument("--centred", action="store_true")
     p.add_argument("--spike-area", action="store_true")
     p.add_argument("--recent", action="store_true")
