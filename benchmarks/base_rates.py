@@ -9,7 +9,8 @@ from .base_critical import support
 from .base_sync import filtered_modes
 
 
-def bound(knots, signal, offset_s=.001, ppm=2000., depth=10, guard_rad=1e-14, *, second=None):
+def bound(knots, signal, offset_s=.001, ppm=2000., depth=10, guard_rad=1e-14, *,
+          second=None, include_edges=False):
     """Project the clock polytope to two sample times and trace its boundary."""
     if not 0 < ppm < 1e6 or not 0 < offset_s < np.inf:
         raise ValueError("need positive shift and rate ranges and monotone clock")
@@ -44,14 +45,17 @@ def bound(knots, signal, offset_s=.001, ppm=2000., depth=10, guard_rad=1e-14, *,
         clock = (1-f)*clocks[i-1]+f*clocks[i]
         samples = (1-f)*times[i-1]+f*times[i]
         side = int(sense == 1)
+        boundary = sense*max(sense*edge[key]["range_rad"][side] for edge in edges)
         if tight:
-            outer = sense*max(sense*edge[key]["range_rad"][side] for edge in edges)
+            outer = boundary
         else:
             outer = (axes[0][key]["range_rad"][side]
                      - axes[1][opposite]["range_rad"][1-side])
         report[key] = dict(range_rad=sorted([row["range_rad"][1-side], outer]),
                            witness_rad=row["witness_rad"], offset_s=clock[0],
                            rates_ppm=clock[1:].tolist(), samples_s=samples.tolist())
+        if include_edges:
+            report[key]["edge_outer_rad"] = boundary
         if second is not None:
             independent = np.subtract(axes[0][key]["range_rad"],
                                       axes[1][opposite]["range_rad"][::-1])
