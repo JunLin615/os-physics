@@ -1265,3 +1265,29 @@ surface errors outside the profiles and proof of solver convergence.
 再用压力和间隙的空间标准差得上述二次上界。范围为 16.45377–50.94335 N，
 平间隙可达约 49.58965 N，超出固定几何最大值。仅为假设公差，
 未包括材料变化、任意表面误差或求解器收敛证明。
+
+### Full-face lift-off / 全片临界开离
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m benchmarks.replay_gap_liftoff --depth 9
+```
+
+Apply a spatially uniform gap of 2.4 µm plus 23 or 25 binary64 spacings.
+Keep rational displacement corrections after solving for the midpoints
+of the signed, integrated nodal residual intervals. Use the floating
+contact tangent only to propose corrections. Bound remaining displacement,
+force and area with the full-face residual, stored free stiffness and
+rational 3:4:5 normal. Four corrections at +25 on one stack give
+0.166570–0.166574 pN and 29.18–29.31% active area. Another gives
+3.75153 pN with essentially full coverage. The axial free expansion
+reference predicts separation in both cases. These are different stored
+systems. The original native iteration failure at +23 and the +25
+sampled sign disagreement remain. No claim about physical contact follows.
+
+均匀间隙在 2.4 µm 基础上增加 23 或 25 个双精度间距。以有符号节点
+积分残差区间中点求修正，位移更新保留有理数，浮点接触切线仅用于
+提出修正。再用全片残差、存储自由刚度及有理法向约束剩余误差。
++25 时某环境得到 0.166570–0.166574 pN、29.18–29.31% 受压，
+另一环境约 3.75153 pN、几乎全片受压。轴向自由热胀参照均为开离。
+不同环境装配得到不同存储方程。+23 原生未收敛及 +25 采样判定差异
+均保留，不能据此裁定实物接触。
