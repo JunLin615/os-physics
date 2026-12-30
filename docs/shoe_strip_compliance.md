@@ -3214,3 +3214,34 @@ is convergence of the discrete feedback only, with moving partners.
 限值。最终更新路径做功 306.541326 µJ，靴体净流出 20.475061 µJ。
 三个中间时刻仍超过旧 3.05 µm 配对偏移诊断。只表明移动配对下离散
 反馈收敛。
+
+### Allocation ranges for the sheet bounds / 薄片下限的分配区间
+
+```sh
+seed=benchmarks/data/shoe_partner_reset.json
+python -Werror -m benchmarks.shoe_partner_sheet_bounds "$seed"
+python -Werror -m benchmarks.shoe_partner_sheet_bounds "$seed" --lumped
+```
+
+For each contrast above, propagate its linear functional backward through
+the binned heat operators. Combine force components before ranging each
+common work piece over its moving allocation envelope. Compare the centre
+against a forward augmented exponential (difference below 1.61e−17 N).
+Taking the distance of the first interval from zero and the lower end of
+the second gives conservative floors at the final save, in mN.
+
+将上文两个线性对照分别沿热格算子反向传播。先合并力分量，再对每段
+共同做功的移动分配包络取范围。中心值与正向增广指数相差低于
+1.61e−17 N。取首区间到零的距离和第二区间下端，得到末时刻保守下限，
+单位 mN。
+
+| Capacity 热容 | Signed 可负 | Nonnegative and equal heat 非负守热 |
+|---|---:|---:|
+| Consistent 一致 | 0.0950685 | 1.31451 |
+| Lumped 集中 | 0.1051339 | 1.51970 |
+
+Only allocation varies. Motion, work amounts, thermal discretization,
+contact quadrature and material constants stay fixed. No directed
+rounding or propagation through re-equilibration.
+仅改变分配。固定位移、各段做功、热离散、接触求积和材料常数。
+未做定向舍入，未传播到重新平衡后的位移。

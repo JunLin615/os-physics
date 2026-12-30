@@ -229,7 +229,7 @@ def evaluate(rows, case, loads, bins, order, depth, plane, consistent, plate_pla
 
 
 def study(paths, depth=(2, 2), plane=2, consistent=False, plate_plane=1, piece_bounds=False,
-          mixed=False, time_group=None, thermal_capture=None, **kwargs):
+          mixed=False, time_group=None, thermal_capture=None, piece_capture=None, **kwargs):
     if type(mixed) is not bool:
         raise ValueError("boolean mixed control required")
     if (type(piece_bounds) is not bool or type(plate_plane) is not int or plate_plane < 1
@@ -244,8 +244,10 @@ def study(paths, depth=(2, 2), plane=2, consistent=False, plate_plane=1, piece_b
                                            for rows in paths.values())):
             raise ValueError("group of at least two bins must fit evenly in each motion leg")
     capture = {}
-    records = {} if plate_plane > 1 or piece_bounds else None
+    records = {} if plate_plane > 1 or piece_bounds or piece_capture is not None else None
     data = compare(paths, capture=capture, plate_capture=records, **kwargs)
+    if piece_capture is not None:
+        piece_capture.update(records)
     cases = {name: evaluate(paths[name], case, capture[name], data["bins"], data["order"],
                             depth, plane, consistent, plate_plane, records[name] if records else None,
                             piece_bounds, mixed, time_group,
