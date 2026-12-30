@@ -56,3 +56,50 @@ class Slide(unittest.TestCase):
         slide = fit["candidates"][0]["slide"]
         self.assertEqual(dict(zip(slide["vertices"], slide["weight_change"], strict=True)),
                          {0: -.75, 1: .5, 2: .25})
+
+    def test_common_time_and_position_replay(self):
+        data = calibrated()
+        probe = data["relative_probes"]["side"]
+        table = probe["response_uv"]
+        table["lower"] = table["upper"] = table["values"]
+        probe.update(slide_uv=[0., -.2], fit_response=True, truncation_bound=True,
+                     delay_knots_s=[-.001, -.00025, 0., .001])
+        probe["readout"].update(initial_m=1.e-5, tau_s=.001)
+
+        def read():
+            return run(data, "base_history")["relative_probes"]["side"]["candidates"][0]
+
+        row = read()
+        best = row["slide"]["delay_fit"]
+        self.assertEqual(best["minimum_peak_m"], row["slide"]["all_modes_delay_fit"]["minimum_peak_m"])
+        self.assertLess(best["minimum_peak_m"][1], row["delay_fit"]["minimum_peak_m"][1])
+        witness = best["witness"]
+        self.assertGreater(witness["slide_fraction"], 0.)
+        del probe["slide_uv"], probe["delay_knots_s"], probe["log"]
+        probe.update(fit_response=False, windows_s=(np.array(probe["windows_s"])+best["delay_s"]).tolist(),
+                     patch_m=(np.array(probe["patch_m"])-[0, 0, .08*witness["slide_fraction"]]).tolist())
+        np.testing.assert_allclose(read()["predicted_m"], witness["predicted_m"], atol=1.e-18, rtol=0.)
+
+    def test_omitted_motion_affects_both_position_and_profile(self):
+        data = calibrated()
+        probe = data["relative_probes"]["side"]
+        probe.update(slide_uv=[0., -.2], fit_response=True, tail_correction=True,
+                     delay_knots_s=[-.001, 0., .001], axis=[.8, 0, .6])
+        data["count"] = 2
+
+        def read():
+            return run(data, "base_history")["relative_probes"]["side"]["candidates"][0]
+
+        joint = read()["slide"]["all_modes_delay_fit"]
+        del data["count"]
+        direct = read()["slide"]["delay_fit"]
+        self.assertLessEqual(joint["minimum_peak_m"][0], direct["minimum_peak_m"][1])
+        self.assertGreaterEqual(joint["minimum_peak_m"][1], direct["minimum_peak_m"][0])
+        witness = joint["witness"]
+        del probe["slide_uv"], probe["delay_knots_s"], probe["log"]
+        probe.update(fit_response=False, windows_s=(np.array(probe["windows_s"])+joint["delay_s"]).tolist(),
+                     patch_m=(np.array(probe["patch_m"])-[0, 0, .08*witness["slide_fraction"]]).tolist())
+        probe["response_uv"]["values"] = witness["values"]
+        actual = np.asarray(read()["predicted_m"])
+        lo, hi = np.asarray(witness["predicted_intervals_m"]).T
+        self.assertTrue(np.all((lo <= actual) & (actual <= hi)))

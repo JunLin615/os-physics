@@ -172,15 +172,20 @@ def mode_intervals(table, basis, readings_m=None):
     return result
 
 
-def _interval_fit(table, centers, readings_m, intervals, masses, lower, upper):
+def _interval_fit(table, centers, readings_m, intervals, masses, lower, upper, motion=None):
     # Fit interval centers for a trial table and a signed support only.
     # Recheck both against the full knot intervals, including endpoint signs.
-    seed = common_response(table, centers, readings_m)
+    center = None if motion is None else .5*motion[:, 0]+.5*motion[:, 1]
+    seed = common_response(table, centers, readings_m, center)
     weights = [m*Fraction(x) for m, x in zip(
         masses, np.ravel(seed["values"]), strict=True)]
     total = sum(weights)
     predictions = [[sum(w*Fraction(x) for w, x in zip(weights, side, strict=True))/total
                     for side in pair] for pair in intervals.transpose(0, 2, 1)]
+    if motion is not None:
+        fraction = Fraction(seed["slide_fraction"])
+        predictions = [[value+fraction*Fraction(dx) for value, dx in zip(pair, delta, strict=True)]
+                       for pair, delta in zip(predictions, motion, strict=True)]
     observations = list(map(Fraction, readings_m))
     maximum = max(abs(value-y) for pair, y in zip(predictions, observations, strict=True)
                   for value in pair)
@@ -189,29 +194,36 @@ def _interval_fit(table, centers, readings_m, intervals, masses, lower, upper):
     support = [sum(d*(Fraction(x[int(d < 0)])-y)
                    for d, x, y in zip(signed, row, observations, strict=True))/divisor
                for row in intervals.transpose(1, 0, 2)]
-    minimum = max(0, _extrema(support, lower, upper)[0])
+    shift = 0
+    if motion is not None:
+        shift = min(0, sum(d*Fraction(x[int(d < 0)])
+                           for d, x in zip(signed, motion, strict=True))/divisor)
+    minimum = max(0, _extrema(support, lower, upper)[0]+shift)
     if minimum > maximum:
         raise ArithmeticError("inconsistent response interval bracket")
     return dict(values=seed["values"], support=seed["support"],
                 center_lp_success=seed["lp_success"],
+                **({} if motion is None else dict(slide_fraction=seed["slide_fraction"])),
                 predicted_intervals_m=np.asarray(predictions, float).tolist(),
                 minimum_peak_m=[float(minimum), float(maximum)])
 
 
-def delayed_response(table, basis, readings_m, delays, curvature):
+def delayed_response(table, basis, readings_m, delays, curvature, slide=None):
     """One table and one delay. Each basis point carries a knot by gate array."""
     observed = np.asarray(readings_m)
     samples = np.stack([p["predicted_m"] for p in basis], axis=1)
     masses = [Fraction(p["fraction"]) for p in basis]
     lower, upper = [[m*Fraction(x) for m, x in zip(
         masses, np.asarray(table[field], float).ravel(), strict=True)] for field in ("lower", "upper")]
+    changes = [None]*len(delays) if slide is None else slide["predicted_m"]
+    motion = None if slide is None else np.stack((changes, changes), axis=-1)
     fits = [common_response(table, [dict(p, predicted_m=values)
-                                    for p, values in zip(basis, row, strict=True)], readings_m)
-            for row in samples]
-    return _delay_cells(delays, curvature, fits, samples, samples, observed, lower, upper)
+                                    for p, values in zip(basis, row, strict=True)], readings_m, change)
+            for row, change in zip(samples, changes, strict=True)]
+    return _delay_cells(delays, curvature, fits, samples, samples, observed, lower, upper, motion)
 
 
-def delayed_modes(table, basis, readings_m, delays, curvature):
+def delayed_modes(table, basis, readings_m, delays, curvature, slide=None):
     """Fit a witness at each delay using interval-valued mode sums."""
     pairs = [_mode_pair(p) for p in basis]
     if any(pair is None for pair in pairs):
@@ -221,18 +233,25 @@ def delayed_modes(table, basis, readings_m, delays, curvature):
     lower, upper = [[m*Fraction(x) for m, x in zip(
         masses, np.asarray(table[field], float).ravel(), strict=True)] for field in ("lower", "upper")]
     fits = []
-    for lo, hi in zip(low, high, strict=True):
+    motion = None
+    if slide is not None:
+        pair = _mode_pair(slide)
+        if pair is None:
+            return dict(status="inconsistent tail bounds")
+        motion = np.stack(pair, axis=-1)
+    for i, (lo, hi) in enumerate(zip(low, high, strict=True)):
         # The LP proposes a witness and a support. Recheck against
         # both interval endpoints before trusting either.
         centers = [dict(fraction=p["fraction"], predicted_m=row)
                    for p, row in zip(basis, .5*lo+.5*hi, strict=True)]
         intervals = np.stack((lo.T, hi.T), axis=-1)
-        fits.append(_interval_fit(table, centers, readings_m, intervals, masses, lower, upper))
+        fits.append(_interval_fit(table, centers, readings_m, intervals, masses, lower, upper,
+                                  None if motion is None else motion[i]))
     return dict(status="bounded", **_delay_cells(
-        delays, curvature, fits, low, high, np.asarray(readings_m), lower, upper))
+        delays, curvature, fits, low, high, np.asarray(readings_m), lower, upper, motion))
 
 
-def _delay_cells(delays, curvature, fits, low, high, observed, lower, upper):
+def _delay_cells(delays, curvature, fits, low, high, observed, lower, upper, motion):
     limits = [fit["minimum_peak_m"][1]
               for fit in fits]
     index = int(np.argmin(limits))
@@ -250,6 +269,11 @@ def _delay_cells(delays, curvature, fits, low, high, observed, lower, upper):
             d = d/(np.linalg.norm(d, 1) or 1.)
             endpoints = np.where(d < 0, high[i:i+2], low[i:i+2])
             projected = (endpoints-observed) @ d-margin @ abs(d)
+            if motion is not None:
+                # At a fixed table each gate changes affinely in position.
+                # Both endpoint supports hold throughout the delay cell.
+                step = np.where(d < 0, motion[i:i+2, :, 1], motion[i:i+2, :, 0])
+                projected += np.minimum(0., step @ d)[:, None]
             floor = max(floor, min(extrema(row, lower, upper)[0] for row in projected))
         floors.append(floor)
     if min(floors) > limit:
