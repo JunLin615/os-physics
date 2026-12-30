@@ -2,7 +2,7 @@
 from mpmath import mp
 import numpy as np
 
-from .guide_slab import _decay, projection
+from .guide_slab import _decay, _joint, projection
 from .stop_guide import _model, _number
 from .stop_guide_path import solve as contact
 from .stop_motion import _table
@@ -76,7 +76,55 @@ def spectrum(width_m, y_m, z_m, delta_K, modes):
     return dict(cosine_K=np.asarray(coeff.tolist(),float).tolist(),initial_tail_rms_K=tails)
 
 
-def thermal(width_m,times_s,diffusivity_m2_s,axial_cte_per_K,initial_section):
+def _initial_error(section,errors):
+    """Bilinear node envelope plus one curvature remainder per direction."""
+    if (not isinstance(errors,dict)
+            or set(errors)-{"mean_K"} != {"node_K","yy_K_m2","zz_K_m2"}):
+        raise ValueError("section_error needs node_K, yy_K_m2, zz_K_m2 and optionally mean_K")
+    dy,dz = [np.diff(np.asarray(section[key],float)) for key in ("y_m","z_m")]
+    shape = (len(dy),len(dz))
+    node = _table(errors["node_K"],(len(dy)+1,len(dz)+1),"node_K",True)
+    yy = _table(errors["yy_K_m2"],shape,"yy_K_m2",True)*dy[:,None]**2
+    zz = _table(errors["zz_K_m2"],shape,"zz_K_m2",True)*dz**2
+    weights = np.outer(dy,dz)/(dy.sum()*dz.sum())
+    x,w = np.polynomial.legendre.leggauss(3)
+    mean = square = 0.
+    for a,u in zip((1+x)/2,w/2):
+        row = (1-a)*node[:-1]+a*node[1:]
+        for b,v in zip((1+x)/2,w/2):
+            value = (1-b)*row[:,:-1]+b*row[:,1:]+(a*(1-a)*yy+b*(1-b)*zz)/2
+            mean += u*v*np.sum(weights*value)
+            square += u*v*np.sum(weights*value**2)
+    if "mean_K" in errors:
+        if not _number(errors["mean_K"]) or errors["mean_K"] < 0:
+            raise ValueError("mean_K must be nonnegative")
+        mean = min(mean,errors["mean_K"])
+    return mean,square
+
+
+def _ramp_box(width,t,d_range,amplitudes,slopes,panels):
+    """Enclose a pure-axis RMS against fixed nominal slopes for a D interval."""
+    k2 = (np.pi*np.arange(1,len(amplitudes)+1)/width)**2
+    x = np.outer(t-t[0],k2)
+    def endpoint(d):
+        return np.array(_joint(amplitudes*np.exp(-d*x),slopes,np.outer(np.diff(t),d*k2)))
+
+    grid = np.linspace(*d_range,panels+1)
+    previous = endpoint(grid[0])
+    upper = previous
+    for a,b in zip(grid,grid[1:]):
+        # Second derivative in D is amplitude times x² exp(-D x).
+        peak = np.clip(2/a,x[:-1],x[1:])
+        curve = amplitudes*(peak*(b-a))**2*np.exp(-a*peak)
+        extra = np.hypot.reduce(curve,axis=1)/(8*np.sqrt(2))
+        current = endpoint(b)
+        upper = np.maximum(upper,np.maximum(previous,current)+extra)
+        previous = current
+    return upper
+
+
+def thermal(width_m,times_s,diffusivity_m2_s,axial_cte_per_K,initial_section,*,
+            section_error=None,diffusivity_range_m2_s=None,diffusivity_panels=4):
     """RMS error against the joint affine-in-section and linear-in-time field."""
     if not isinstance(initial_section,dict) or set(initial_section)!={"y_m","z_m","delta_K","modes"}:
         raise ValueError("initial_section needs y_m, z_m, delta_K and modes")
@@ -88,6 +136,18 @@ def thermal(width_m,times_s,diffusivity_m2_s,axial_cte_per_K,initial_section):
     projections = [projection(width_m,times_s,float(d),axial_cte_per_K,row,joint=True)
                    for d,row in zip(diffusivity,(c[1:,0],c[0,1:]))]
     t = np.asarray(times_s,float)
+    if type(diffusivity_panels) is not int or diffusivity_panels < 1:
+        raise ValueError("positive integer diffusivity_panels required")
+    ramp_errors = [row["joint_rms"] for row in projections]
+    if diffusivity_range_m2_s is not None:
+        box = _table(diffusivity_range_m2_s,(2,2),"diffusivity_range_m2_s")
+        if not np.all((0<box[:,0]) & (box[:,0]<=diffusivity) & (diffusivity<=box[:,1])):
+            raise ValueError("two positive intervals containing nominal diffusivities required")
+        for i,row in enumerate((c[1:,0],c[0,1:])):
+            if box[i,0] != box[i,1]:
+                slopes = width_m*np.array(projections[i]["axial_gradient_z_per_m"])
+                ramp_errors[i] = _ramp_box(width_m,t,box[i],axial_cte_per_K*row,slopes,diffusivity_panels)
+        diffusivity = box[:,0]
     rates = diffusivity*(np.pi/width_m)**2
     y,z = [r*np.arange(1,n)**2 for r,n in zip(rates,c.shape)]
     mixed = y[:,None]+z
@@ -101,9 +161,15 @@ def thermal(width_m,times_s,diffusivity_m2_s,axial_cte_per_K,initial_section):
     omitted = np.array([v*_decay(r,t) for v,r in
                         zip(data["initial_tail_rms_K"],(*slow,slow.sum()))])
     tails = abs(axial_cte_per_K)*np.hypot.reduce(omitted,axis=0)
-    ramps = np.hypot.reduce([row["joint_rms"] for row in projections],axis=0)
+    ramps = np.hypot.reduce(ramp_errors,axis=0)
     mixed_rms *= abs(axial_cte_per_K)
     errors = np.hypot(ramps+tails,mixed_rms)
+    if section_error is not None:
+        mean,square = _initial_error(initial_section,section_error)
+        factor = _decay(min(rates),t)
+        added = abs(axial_cte_per_K)*np.sqrt(mean**2+max(0.,square-mean**2)*factor**2)
+        data["section_error_rms"] = added.tolist()
+        errors += added
     gradient = np.array([row["axial_gradient_z_per_m"] for row in projections]).T
     return dict(**data,axial_strain_gradient_per_m=gradient.tolist(),
                 ramp_rms=ramps.tolist(),tail_rms=tails.tolist(),mixed_rms=mixed_rms.tolist(),
@@ -112,11 +178,14 @@ def thermal(width_m,times_s,diffusivity_m2_s,axial_cte_per_K,initial_section):
 
 def solve(length_m,width_m,E_Pa,stiffness_N_m3,normal,times_s,load_N,skew_m,free_m,
           diffusivity_m2_s,axial_cte_per_K,initial_section,*,nu=0.,elastic_range=None,
-          stiffness_range_N_m3=None,degree=4,pixels=32,panels=8,guide_min_N_m3=None):
+          stiffness_range_N_m3=None,degree=4,pixels=32,panels=8,guide_min_N_m3=None,
+          section_error=None,diffusivity_range_m2_s=None,diffusivity_panels=4):
     """Bilinear initial section, constant diffusion axes y,z and axial CTE."""
     model,_ = _model(length_m,width_m,E_Pa,stiffness_N_m3,normal,nu,
                      elastic_range,stiffness_range_N_m3,guide_min_N_m3)
-    data = thermal(width_m,times_s,diffusivity_m2_s,axial_cte_per_K,initial_section)
+    data = thermal(width_m,times_s,diffusivity_m2_s,axial_cte_per_K,initial_section,
+                   section_error=section_error,diffusivity_range_m2_s=diffusivity_range_m2_s,
+                   diffusivity_panels=diffusivity_panels)
     motion = model.nx*length_m*axial_cte_per_K*data["cosine_K"][0][0]
     free = _table(free_m,(len(times_s),),"free_m")+motion
     history = dict(load_N=load_N,skew_m=skew_m,free_m=free,
