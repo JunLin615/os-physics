@@ -73,6 +73,7 @@ def _reconstruct(channels, readings, ids, lower, noise, time, projection, train,
                 jac = sensitivity[:, j]
                 additional += jac.T @ log_cov[names[idx]] @ jac
         fit["log_covariance_m2_kg"] = additional.tolist()
+    white_u = local_u
     if temporal is not None:
         # Cross covariance of raw observations with the whitened design rows.
         local_u = (temporal @ local_u.reshape(len(time), -1)).reshape(local_u.shape)
@@ -97,8 +98,18 @@ def _reconstruct(channels, readings, ids, lower, noise, time, projection, train,
                 if len(coeff) == 2:
                     row["drift_m_s"] = float(coeff[1])
             shared = np.einsum("ti,tji,j->t", gain, local_u, local_noise @ noise[i])
-            error2 = variance + noise[i] @ noise[i] - 2*shared
-            row["error_std_m"] = np.sqrt(np.maximum(error2, 0.)).tolist()
+            scale = variance + noise[i] @ noise[i]
+            error2 = scale - 2*shared
+            # Only revisit cancellation-prone rows. Subtract maps on common
+            # white innovations before squaring, without forming a Kronecker matrix.
+            for t in np.flatnonzero(error2 <= np.sqrt(np.finfo(float).eps)*scale):
+                delta = (white_u @ gain[t]) @ local_noise
+                if temporal is None:
+                    delta[t] -= noise[i]
+                else:
+                    delta -= temporal[t, :, None]*noise[i]
+                error2[t] = np.sum(delta**2)
+            row["error_std_m"] = np.sqrt(error2).tolist()
             if log_cov:
                 total = error2 + log_variance
                 if name in log_cov:
