@@ -52,7 +52,7 @@ def rebalance(K, top, background, H, G, conductance, heater):
                 upper_WK=float(residual @ _responses(base, top, residual)))
 
 
-def frozen(run, ratios=(1, 2, 4), *, resolve=False):
+def frozen(run, ratios=(1, 2, 4), *, resolve=False, variance=False):
     """Hold both P1 and the corresponding shoe pressure fixed through refinement."""
     if not ratios or any(type(m) is not int or m < 1 for m in ratios):
         raise ValueError("expected positive integer refinement ratios")
@@ -70,7 +70,7 @@ def frozen(run, ratios=(1, 2, 4), *, resolve=False):
                        dict(plane=mechanical_plane, layers=solid[2], gap_nm=GAP),
                        run["depth"], trace=motion, reverse_z=run["reverse_z"], trilinear=True)
     grid = _shoe(xyz, motion, mechanical_plane)
-    if resolve:
+    if resolve or variance:
         from .fixture_flux import _tetra, L, W, D
         thermal_xyz, K = _tetra(counts, 3)[:2]
         top = np.flatnonzero(thermal_xyz[:, 2] == D)
@@ -87,11 +87,17 @@ def frozen(run, ratios=(1, 2, 4), *, resolve=False):
         rows.append(dict(ratio=m, exact=formula, mean_K=w @ e, rms_K=np.sqrt(w @ (e*e)),
                          extra_change_W=.4*(force @ patch),
                          bound_W=.4*force.sum()*formula["max_abs_K"]))
-        if resolve:
+        if resolve or variance:
             background = basis(base, counts, "P1")
             heater = background.T @ (area*(2*run.get("heater_W", 0.)/(L*W))*(base[:, 0]/L))
-            rows[-1]["resolved"] = rebalance(K, top, background, basis(shoe, counts, "P1"),
-                                              G[len(w):], np.r_[2500*area, .4*force], heater)
+            H = basis(shoe, counts, "P1")
+            if resolve:
+                rows[-1]["resolved"] = rebalance(K, top, background, H, G[len(w):],
+                                                  np.r_[2500*area, .4*force], heater)
+            if variance:
+                from .fixture_variance import rebalance as weighted_balance
+                rows[-1]["weighted"] = weighted_balance(K, top, background, area, heater,
+                                                        H, shoe, force, plane*m)
     return dict(rows=rows, tilt_change_nrad=tilt-run["history"][-1]["tilt_nrad"])
 
 

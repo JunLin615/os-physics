@@ -1346,3 +1346,43 @@ h/3，h=1/n，内点精确。n ≥ 2 时积分两端线性差，绝对重分配�
 19.971338 nrad。各自末步固定压力与温度，净差不足 1e−16 W，
 局部重分配绝对值之和却达 23.066 / 5.851 / 2.036 µW。未约束连续体
 耦合误差，20 nrad 判断仍未决。
+
+## Thermal error at fixed pressure / 固定压力下的温度误差
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.fixture_trace_holdout --weighted --trace-planes 0 1 4 8 --no-reverse-z
+python -m benchmarks.fixture_variance --ratios 1 2 4
+```
+
+The standard orientation gives 20.004954 nrad direct and 20.010621 /
+20.007219 / 20.005694 nrad with loaded averages. To isolate one error,
+freeze the pressure from a direct run, then solve the thermal problem
+twice on each common partition. Let A be the smoothed free matrix,
+A+L the direct one, T the direct temperature relative to 300 K and δ
+the smoothed minus direct temperature. L annihilates constants and acts
+only at the free shoe, so Aδ = L T. With E selecting contact rows and
+R Rᵀ = E A⁻¹ Eᵀ, let ρ be the largest eigenvalue of Rᵀ E L Eᵀ R.
+Since L is a variance form, δᵀ A δ ≤ ρ Tᵀ L T. This follows by bounding
+the squared norm of Rᵀ E L T using the operator Rᵀ E L¹ᐟ². The two-bar
+difference mode in the test attains equality.
+
+正向直接取温为 20.004954 nrad，按受力平均为 20.010621 / 20.007219 /
+20.005694 nrad。为单独考察一项误差，冻结直接解所得压力，在每档公共
+分区重求两次温度。自由节点平滑矩阵为 A，直接矩阵为 A+L。T 为直接解
+相对 300 K 的温差，δ 为平滑解减直接解。L 消去常数且仅作用于自由鞋面，
+故 Aδ = L T。E 选取接触节点，R Rᵀ = E A⁻¹ Eᵀ，ρ 是 Rᵀ E L Eᵀ R
+最大特征值。L 是方差型，由 Rᵀ E L¹ᐟ² 算子范数限制 Rᵀ E L T 的平方范数，
+得 δᵀ A δ ≤ ρ Tᵀ L T。测试中双杆差分模态取等。
+
+For n=4/8/16 (ratios 1/2/4) the maximum nodal differences are
+19.528 / 5.883 / 1.615 µK. At n=4 the quadratic form is 3.206e−11
+W K versus an estimate of 6.545e−11 W K. Use the `weighted` object
+for each ratio. Adjacent fields describe the separate point-sampled
+control. Floating-point estimates exclude pressure feedback, mechanical
+error and continuum uncertainty.
+
+n=4/8/16（倍率 1/2/4）最大节点温差 19.528 / 5.883 / 1.615 µK。
+n=4 时二次型为 3.206e−11 W K，估计上限 6.545e−11 W K。每档读取
+`weighted`，相邻字段为独立点采样对照。浮点估算不含压力反馈、力学
+误差和连续体不确定性。
