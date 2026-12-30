@@ -2383,3 +2383,36 @@ models. No moving load is outside at depths 5 and 6.
 1 s 内上述合成脉冲配以横向反对称温差，两点时间求积与参考总量均为零，
 六个节点却全部漏算。上述动态算例两种热容在前沿深度 3 时两步都在
 9、10、21、31、32 号节点越界，深度 5、6 时移动积分均未越界。
+
+### Full tangent and fixed areas · 全阶切线与固定面积
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for option in "" "--patches"; do
+  python -m benchmarks.fixture_sensors --full $option --frequencies 5000 10000 20000 --alpha 635.18 --beta 1.02558e-6
+done
+```
+
+`--full` solves the sparse harmonic system and both sensitivity equations
+on the same loaded tangent (942 or 5532 free DOFs). Compare absolute
+complex differences on each mesh. Point self-compliance is mesh sensitive.
+`--patches` changes the observable and loading together. Read top-face
+average +z over each (xmin,xmax,ymin,ymax) rectangle in metres and drive
+the first with uniform traction of unit resultant. Each P2 triangle gives
+one third of its area to each edge midpoint and zero to vertices.
+
+全阶选项在同一受载切线上直接解复频响及两列导数，逐网格比较复差的模。
+点力自柔度对网格敏感。面积选项同时改变加载和读数，按米给出顶面矩形
+(xmin,xmax,ymin,ymax)，首区均匀施加单位合力，各区测 +z 平均位移。
+二次三角形各边中点权重为面积的三分之一，顶点权重为零。
+
+| 20 kHz, first channel / 首通道 (nm/N) | Direct real coarse → fine / 全阶实部粗→细 | Fine absolute error 6 → 12 modes / 细网格绝对误差 |
+|---|---:|---:|
+| Point / 点 | 487.42 → 713.22 | 260.50 → 129.37 |
+| Area / 面 | 327.24 → 441.82 | 99.02 → 12.02 |
+
+The synthetic area response still changes substantially across grids
+near the third mode. These solves test modal truncation at fixed contact,
+without proving spatial convergence or a measured loss model.
+合成面积响应在第三阶附近仍有明显网格差异。这里只检验固定接触切线的
+模态截断，空间收敛与阻尼实测辨识仍未决。
