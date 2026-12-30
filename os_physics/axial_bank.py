@@ -49,16 +49,21 @@ class Crosshead:
 
 
 def solve(*, source, offset_m, local_N_m, support_N_m, torsion_Nm_rad, free_overlap_m, overlap_modes_m=None, overlap_sweep_m=None,
-          overlap_plane_m=None, branch_limit=4096):
+          overlap_plane_m=None, branch_limit=4096, audit_balance=False):
     """Positive overlap closes a stop. Local stiffness includes axial rod compliance."""
     if not isinstance(source, str) or not source.strip():
         raise ValueError("describe the support and free overlap source")
+    if type(audit_balance) is not bool:
+        raise ValueError("audit_balance requires a boolean")
     head = Crosshead(offset_m, local_N_m, support_N_m, torsion_Nm_rad)
     free = _vector(free_overlap_m, "free_overlap_m")
     if len(free) != len(head.x):
         raise ValueError("give one free overlap per stop")
     forces = head.balance(free)
     result = dict(source=source, **head.report(free, forces))
+    if audit_balance:
+        from ._crosshead_exact import audit
+        result["frozen_balance"] = audit(head, result)
     if overlap_modes_m is not None:
         from ._crosshead_margin import margin
         result["contact_margin"] = margin(head, free, forces, overlap_modes_m)

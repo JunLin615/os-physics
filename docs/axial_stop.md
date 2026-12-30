@@ -1353,3 +1353,38 @@ axial_touch 只取一段给定标量 Hermite 历程，输入两端压入量（�
 历程的受力时长与冲量。根数仅适用于报告的三条曲线。合成标称 0.5 秒处
 二重根不贡献冲量，上边界承压 0.25 秒，冲量 1/96 N s。未估计拟合对
 连续体的误差，三杆耦合擦触窗口仍未决。
+
+### Is a near-zero slack an open stop? / 近零余隙表示脱开吗？
+
+```sh
+python -c 'import json,sys;print(json.dumps(dict(json.load(sys.stdin),audit_balance=True)))' < examples/axial_bank_cycle.json |
+  os-physics - --fields history/2/signed_slack_m,history/2/frozen_balance
+```
+
+Set audit_balance on axial_bank or axial_bank_cycle. At each output,
+freeze the reported free overlaps and stored local spring constants.
+Solve the two translation and rotation equilibrium equations as rationals
+on the proposed active set. If infeasible, restart at zero force. Add a
+negative-slack contact, minimize on the free face, and stop at intervening
+zero loads to remove them. Positive spring stiffness makes the energy
+strictly convex. This check leaves the thermal trajectory and raw loads
+unchanged. Exact sign tests distinguish positive force (loaded), positive
+clearance (open) and both zero (touch). Scalars are displayed as floats.
+
+From frozen_balance clearance to signed_slack_m the three additive
+contributions are the reported force error evaluated through exact springs,
+rounding in the stored compliance matrix at that force, and evaluation of
+the matrix product and subtraction. force_error_bound_N rounds the largest
+absolute load discrepancy upward. In the example at 6 s, the left slack
+changed sign between builds near 10⁻²⁰ m. Both frozen balances give zero
+clearance and about 43.49 N. The underlying free overlaps can still differ.
+This check excludes time integration, thermal feedback and material errors.
+
+两种模型设 audit_balance 后，在各输出时刻冻结已报自由重叠量与储存局部
+刚度，按建议活动集有理求解平移与转动平衡。建议不可行时从零力起步，
+加入负余隙点，在自由面极小化严格凸能量，途中若有力降至零则移除。
+保留原载荷与温程。按精确符号区分受压、脱开或恰好接触，数值以浮点显示。
+冻结余隙加上按精确弹簧计算的力误差贡献、储存柔度矩阵装配误差贡献和
+乘减求值误差即原有符号余隙。最大力差向上取整。例中 6 秒左杆余隙
+约 10⁻²⁰ m 且跨栈变号，两个冻结解均为零余隙、承压约 43.49 N。
+不含两栈自由重叠量之差、时间积分、热反馈或材料误差。
