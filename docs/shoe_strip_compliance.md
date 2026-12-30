@@ -416,3 +416,42 @@ mechanical rebalancing unresolved.
 
 以端点功 174.262、173.963 µJ 为基准。回程剪力合量仍超限 0.475 N。
 单独加密时间未解空间失效与力学重平衡。
+
+## What leaves at the edge? · 移出边缘时的储能
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m benchmarks.shoe_partner_edge
+python -Werror -m unittest test_contact_edge
+```
+
+Call os_physics.contact_edge.storage with the two current xyz states
+and shoe reference yz. Assume affine vertex motion and injective yz
+charts. At each time use the directed platen boundary, with interior
+to the left. The signed swept area rate is the 2D cross product of
+the edge vector with platen velocity minus interpolated shoe velocity,
+times reference/current shoe area. A positive sign marks exit.
+Split by projected shoe triangle, sign and penetration. Two Gauss
+points integrate the linear rate times squared positive penetration
+along each piece. Time quadrature remains approximate. Count repeat
+events anew. On the covered side integrate p²/(2kₙ) and the shear
+storage ceiling (µp)²/(2kₜ) separately.
+
+输入两态现时 xyz 和垫块参考 yz，假定顶点线性运动、投影一一对应。
+按平板边界内侧在左的方向，边向量叉乘平板速度减垫块插值速度，
+乘垫块参考与现态面积比即有符号扫面积速率，正号表示离开。按垫块投影
+三角形、速率符号及压入分段，沿边两点高斯积分线性速率乘正压入平方。
+时间方向仍为数值求积，重复进出逐次计数。分别积分覆盖侧法向储能
+p²/(2kₙ) 和切向储能上限 (µp)²/(2kₜ)。
+
+In the frozen 12-point failure, order eight gives 0.174204 mm² of
+loaded exit outward and 0.174172 mm² of loaded entry on return.
+The outgoing normal storage and shear ceiling are 60.522 and 12.104 nJ.
+Each leg's signed swept area matches the change in uncovered area
+within 2e−20 m². This does not establish an energy error bound.
+Edge storage is unassigned. The fraction converted to heat is unknown.
+
+冻结 12 点失败解，八阶时间规则下去程承压离开 0.174204 mm²，回程承压
+进入 0.174172 mm²。去程移出法向储能与切向上限为 60.522、12.104 nJ。
+每程有符号扫面积与未覆盖面积变化相差小于 2e−20 m²，不能据此推断
+能量误差界。边缘储能未分配，转热比例未知。
