@@ -2017,3 +2017,35 @@ the window start and φ+slot·P. Slot indices can be negative.
 左开右闭的精确秒数区间，零相位用周期表示。示例允许 (40,190] 毫秒。
 按窗口开始与相位加槽号乘周期的较晚者回放。未计格点、热模型、漂移
 及漏刷新。请在 source 写明时间原点和假设。
+
+### Read timing versus refresh timing / 读取时序与刷新时序
+
+```sh
+for opts in '' '--labels' '--labels --separate' '--labels --separate --fixed'; do
+  python -Werror -m benchmarks.fin_jitter ../50ss1.csv ../50ss2.csv $opts
+done
+```
+
+Find the smallest integer µs half-width of identical-radius windows
+that admits a common refresh phase within each scored run. Moving
+every lower endpoint back by r moves every earliest x back by r.
+Upper endpoints advance by r. Bisect this monotone test while windows
+remain strictly disjoint. The phase and held edges describe one
+witness. Nominal centres are 200 ms apart or the CSV times with
+--labels. Use ±0.005 K closed bins or exact printed values with --fixed.
+
+At period 200100 µs, nominal synchronous scans need 2301 and 23351 µs.
+Using labels gives 151 and 8351 µs. Allowing six independent read
+times per label (--separate) gives 1 µs in both runs. At 200245 µs
+this last model needs 443 and 508 µs. A tiny nonzero radius permits
+reads either side of the same clock edge. No read order, minimum bus
+delay or link between timing errors at different rows is imposed.
+These are post-score conditional comparisons, without independent
+instrument calibration.
+
+逐次试验共用一个刷新相位，二分搜索最小整数微秒半窗宽，限窗间
+严格分离。默认等距同步，--labels 改用时间标签，--separate 再允许
+每行各路独立选时，--fixed 将闭区间半格误差改为零。200100 微秒
+周期下，两次最小半窗宽从 2301 和 23351 微秒变为 151 和 8351 微秒，
+再降至各 1 微秒。极小错位就允许各路分处同一次刷新前后。未规定
+总线次序、最短延迟及跨行相关性。仅作已评分记录的条件分析。
