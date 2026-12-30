@@ -331,3 +331,33 @@ modal values. Stopping both trains breaks the identity at the next sample.
 两路端点示值相同。八窗名义计算中均值差从 2.094 增至 2.774 mK，
 共同停激后下一采样差约 0.437 mK。此例没有限制折角加速度、热功率或
 实际采样带宽，也没有说明能隐藏 0.1 K 偏差。
+
+## Measured or prescribed ambient history / 给定环境温度历程
+
+```sh
+python -c 'import json; print(json.dumps(dict(json.load(open("examples/fin.json")),ambient_K=[300,300,301,302,303,302,300])))' | os-physics - --fields temperature_K,ambient_rise_K,thermometer/interval_mean_K
+```
+
+Alternatively supply one absolute ambient temperature per knot. Interpolate
+linearly, uniformly in space. Boundary temperatures and thermometer states
+remain absolute. Use the first ambient value as a fixed reference and add
+the distributed source γ(ambient(t)−ambient(0)). At 5 s in this synthetic
+example the additional contribution is 0.308511 K and the total temperature
+is 301.429328 K. A scalar ambient keeps the original outputs.
+
+With q=(j+½)π/L and r=γ+αq², filter the ambient change by r/(s+r)
+and weight by 2γ sin(qd)/(Lqr). Filter those modes continuously for a
+thermometer, including its interval means. The absolute omitted weights
+after N=`ambient_modes` (default 256) sum to at most γL²/(απ³N²)
+by the midpoint bound for the convex inverse cube. Multiply by the
+running maximum absolute ambient change for `ambient_truncation_K`.
+The returned field and sensor radii include this term. Thermometer
+truncation factors in seconds still describe the boundary calculation
+alone. No uncertainty in the ambient samples or interpolation is included.
+
+环境也可按时间结点逐一给出绝对温度，空间均匀、段内线性。边界和
+探头仍用绝对温度。以首个环境值为固定基准，另算分布热源的模态响应。
+合成例在第 5 秒增加约 0.308511 K，合计 301.429328 K。默认保留 256
+个环境模态，和探头边界模态数分别控制。按三次倒数凸函数的中点界，
+将遗漏权重上界乘以历来最大环境温差，计入温度、示值和曝光半径。
+不含环境测量与插值误差。标量输入保持原输出。
