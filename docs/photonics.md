@@ -933,3 +933,25 @@ this scalar model. It excludes material uncertainty and spatial error.
 14 时 312.4 K 附近仍有未决区间，深度 24 时仅分离一根。0.88 W 与
 1 W 各分离三根。结果依赖区间运算与十进制输入假设，未核定分支转折点、
 连续场误差或实物参数。
+
+### A shared thermal path / 双点共用热路
+
+```sh
+PYTHONPATH=../ph34 PYTHONDONTWRITEBYTECODE=1 python -m benchmarks.feedback_pair
+```
+
+Split 1 W between the origin and the x vertex of the same right tetrahedron.
+At x temperature t, the origin temperature is u = t − 60 Qx(t), in K for
+absorbed watts. Scan the remaining balance u − 300 = 60 (Qx + Q0) with
+0.1 K spacing. Report excluded grid points outside the 300–360 K law.
+Check each sign change with independent layer matrices and live feedback.
+For instantaneous optics, 1 MJ/(m³ K) and consistent capacity, compute
+the largest eigenvalue of the linearized heat rate with two derivative
+steps. An increasing thermal perturbation has positive growth in s⁻¹.
+This local test omits transport delay, motion and nonlinear excursions.
+
+1 W 分给原点与 x 轴顶点。先用顶点热平衡消去原点温度，再搜索另一式的
+变号点。x 顶点分得 25%、50%、75% 时分别检出 3、1、3 个平衡候选。
+25% 时三支最大线性增长率约 −74.57、+73.44、−275.97 s⁻¹。给定合成热容
+和瞬时光学响应，仅表示该离散模型的小扰动行为。超出材料范围的采样点单列。
+粗扫描可漏根，未核定根数、光学时延或大扰动稳定性。
