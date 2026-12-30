@@ -1167,3 +1167,63 @@ thermal feedback and roundoff.
 
 仅交换一次时，第二状态权重为 1−4|偏移秒数|。合成准静态算例在
 切换后仍未定号。未计切换动力学、切换时刻误差、热反馈和舍入误差。
+
+### Inertia after a spring swap / 支承互换后的惯性响应
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.bow_transient
+PYTHONPATH=.:tests python -Werror -m unittest test_bow_transient test_bow_history test_guide_bow
+```
+
+Start at static equilibrium with zero velocity in examples/guide_bow.json.
+Use the quadratic area sensor and the supplied linear temperature rise
+through the thickness. Swap the two tangential springs at zero, keeping
+displacement u, velocity and the two face temperature rises θ continuous.
+The actuator supplies ½uᵀ(Knew−Kold)u, about 0.565 µJ at degree four.
+
+Use density 2700 kg/m³, volumetric heat capacity 2.4 MJ/(m³ K),
+conductivity 150 W/(m K), both face conductances 10⁴ W/(m² K) and
+T₀ = 293.15 K. In SI units with consistent mass and capacity,
+
+    M u″ + 10⁶ M u′ + Knew u = B θ
+    C θ′ + G (θ−θinitial) = −T₀ Bᵀ u′
+
+B integrates Eα/(1−2ν) times displacement divergence against the two
+linear thermal functions. A constant applied load G θinitial maintains
+the original profile at rest. The frozen control omits the reciprocal
+heat term. The matrix exponential integrates each exposure relative to
+final equilibrium. For deviations x and y of displacement and temperature
+from that equilibrium, the reported energy is
+½(xᵀKnew x + u′ᵀM u′ + yᵀC y/T₀). Its rate after the switch is
+−10⁶u′ᵀM u′ − yᵀG y/T₀. Damping heat is discarded.
+
+从示例的静平衡、零速度出发，沿厚度取线性温升，使用整面二次弓形
+观测。零时互换切向刚度，位移、速度和两面温升连续。驱动器按上式
+做功，四次空间约 0.565 µJ。材料及边界参数如上，使用一致质量及热容。
+B 由体应变与两温度基函数积分得到，恒定热源维持静止时的初始温升。
+冻结对照去掉可逆反馈项。矩阵指数在末平衡点的偏差坐标中积分曝光。
+输出的偏差能量及变化率见上式。未将阻尼耗散转为热源。
+
+Mean change from initial bow in µrad, frozen → coupled / 相对初始弓形的
+均值变化，微弧度，冻结 → 反馈
+
+| µs | Degree 3 / 三次 | Degree 4 / 四次 |
+|---|---:|---:|
+| 0–0.25 | −77.48986 → −77.55431 | −75.64856 → −75.74107 |
+| 0.25–1 | −75.88225 → −75.91671 | −75.72591 → −75.67808 |
+| 1–4 | −78.44936 → −78.47351 | −75.87650 → −75.91824 |
+
+At 4 µs the degree-four coupled face changes are −21.16 and +15.48 mK.
+With unchanged supports all changes vanish. The static trials agree
+within 10⁻¹⁴ rad. A separate DOP853 integration in absolute SI coordinates
+checks the first degree-three exposure within 10⁻¹⁰ rad using the same
+matrices. The second window's feedback contribution reverses sign across
+degrees. These synthetic calculations leave spatial convergence, richer
+thermal modes, switch duration and the earlier probe signs unresolved.
+
+四次反馈解在 4 µs 两面温度变化为 −21.16 和 +15.48 mK。保持原支承
+则变化全零。静态试解相差小于 10⁻¹⁴ rad。共用矩阵，在绝对 SI 坐标
+中另用 DOP853 复核三次首窗，差小于 10⁻¹⁰ rad。第二窗反馈贡献随
+阶次反号。合成对照未解决空间收敛、高阶热模态、切换耗时和原探头
+符号问题。
