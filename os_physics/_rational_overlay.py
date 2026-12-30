@@ -92,3 +92,77 @@ def region(vertices, target, candidates, source, cells, temperatures):
     return dict(volume_m3=float(total), centroid_m=[float(v/4) for v in xyz.sum(axis=0)],
                 rise_K=float(mean), variance_K2=float(variance), coverage_error=0.,
                 rational_pieces=count)
+
+
+def _sparse(entries, shape):
+    from scipy.sparse import coo_matrix
+
+    keys, values = [], []
+    for key, value in entries.items():
+        if value:
+            if not float(value):
+                raise ArithmeticError("nonzero assembled moment underflows")
+            keys.append(key)
+            values.append(float(value))
+    rows, cols = zip(*keys) if keys else ([], [])
+    return coo_matrix((values, (rows, cols)), shape=shape).tocsr()
+
+
+def assembled(sx, sc, tx, tc, axes, grid_shape, shape, temperature, pieces):
+    """Accumulate all integrals as rationals before exporting sparse float matrices."""
+    from collections import defaultdict
+    from .thermal_overlap import _candidates
+
+    overlay = Overlay(sx, tx)
+    cross, gram, average, covariance = [defaultdict(Q) for _ in range(4)]
+    source = np.full(shape[1], Q())
+    rule = (np.eye(4, dtype=int)+1)*Q(1, 20)
+    if temperature is not None:
+        temp = np.array(list(map(Q, temperature)))
+        means, squares = np.full((2, len(tc)), Q())
+        centered = np.full((len(tc), 4), Q())
+    for j, ids in enumerate(tc):
+        for (r, c), value in np.ndenumerate(rule):
+            gram[ids[r], ids[c]] += value*overlay.target[j]
+    for i, xyz in enumerate(sx):
+        source[sc[i]] += overlay.source[i]/4
+        for j in _candidates(xyz, axes, grid_shape):
+            block = np.full((4, 4), Q())
+            for u, v, fraction in overlay.cut(i, j, xyz, tx[j], exact=True):
+                volume = fraction*overlay.source[i]
+                block += volume*(v.T @ rule @ u)
+                if temperature is not None:
+                    weight = volume/overlay.target[j]
+                    f = u @ temp[sc[i]]
+                    means[j] += weight*sum(f)/4
+                    squares[j] += weight*(f @ rule @ f)
+                    if pieces is not None:
+                        if not float(weight):
+                            raise ArithmeticError("nonzero stress weight underflows")
+                        pieces[j].append((float(weight), np.asarray(v, float), np.asarray(f, float)))
+            if not block.any():
+                continue
+            row = block.sum(axis=0)/overlay.target[j]
+            local = block/overlay.target[j]-row/4
+            for (r, c), value in np.ndenumerate(block):
+                cross[tc[j, r], sc[i, c]] += value
+                covariance[4*j+r, sc[i, c]] += local[r, c]
+            for c, value in enumerate(row):
+                average[j, sc[i, c]] += value
+            if temperature is not None:
+                centered[j] += local @ temp[sc[i]]
+    audit = overlay.check()
+    if not audit["min_piece_m3"] or any(not float(x) for x in source):
+        raise ArithmeticError("nonzero volume underflows")
+    result = dict(cross_m3=_sparse(cross, shape), gram_m3=_sparse(gram, (shape[0], shape[0])),
+                  cell_mean=_sparse(average, (len(tc), shape[1])),
+                  cell_covariance=_sparse(covariance, (4*len(tc), shape[1])),
+                  source_m3=np.asarray(source, float), rational_coverage=dict(audit, exact_moments=True),
+                  source_coverage_error=np.zeros(len(sc)), target_coverage_error=np.zeros(len(tc)))
+    if temperature is not None:
+        variance = squares-means**2
+        if any(x < 0 or (x and not float(x)) for x in variance):
+            raise ArithmeticError("unrepresentable thermal cell variance")
+        result.update(cell_mean_K=np.asarray(means, float), cell_variance_K2=np.asarray(variance, float),
+                      cell_covariance_K=np.asarray(centered, float))
+    return result

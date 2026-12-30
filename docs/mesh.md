@@ -4389,3 +4389,35 @@ once-rounded value. Spurious counts nonzeros outside that support.
 Neither path missed any exact nonzero. Maximum absolute differences
 from exact values were below 4.963e−23 and 2.252e−23 m³ respectively.
 两路径最大绝对误差依次小于 4.963e−23、2.252e−23 m³。仅限上述输入。
+
+### Round once after assembly / 整体组装后一次舍入
+
+For a small grid enable both rational_clip and exact_moments in
+thermal_overlap.operators or solve. Use the stored binary inputs. The
+source nodal integrals, target Gram matrix, mixed masses, mean and
+centered barycentric operators are accumulated as rational numbers.
+Nonzero matrix entries rounding to zero raise ArithmeticError. For solve,
+cell_mean_K, cell_covariance_K and cell_variance_K2 are also integrated
+before conversion to floats. Coverage errors refer to exact geometry,
+not row sums after rounding. The sparse products, nodal fit, heat
+accounting and downstream mechanics still use floating point.
+The default and rational_clip alone keep their previous assembly.
+
+小网格同时启用 rational_clip、exact_moments。对已存储二进制输入，
+源节点积分、目标质量矩阵、交叉矩、均值和中心重心矩算子按有理数
+整体累加，非零矩阵项转为零时报错。solve 的单元均温、协方差及
+方差也在积分后才转为浮点。覆盖误差指精确几何，舍入后行和可能
+有差。稀疏乘法、节点拟合、热账和后续力学仍有浮点误差。默认及
+仅开 rational_clip 的组装方式保留。
+
+```python
+from benchmarks.layer_rational import grids, affine
+from os_physics import thermal_overlap as t
+options = dict(rational_clip=True, exact_moments=True)
+for label, a, b in grids():
+    m = t.operators(a, b, **options)["cross_m3"]
+    n = t.operators(b, a, **options)["cross_m3"]
+    assert (m != n.T).nnz == 0
+    d = t.solve(a, b, affine(a), 1e6, fit=True, **options)
+    print(label, m.nnz, max(abs(d["rise_K"]-affine(b))), d["difference_J"])
+```
