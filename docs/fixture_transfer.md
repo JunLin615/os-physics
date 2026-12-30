@@ -1759,3 +1759,24 @@ a substep. A separate unit oscillator closes and opens its stop.
 保留已完成记录。同一 6 µs 算例每热段分 2、4 步，均未发现端点切换，
 四组与冻结切线均值之差均小于 4e−11 nrad。另有单自由度闭合及开离
 对照。两算法共享热输入，未向散热回传动态压力，不能排除步内事件。
+
+### Dynamic trials and damping / 动力试算与阻尼
+
+In `benchmarks.fixture_dynamic`, `advance(state, previous, frame, density, dt,
+alpha_per_s=0., beta_s=0.)` returns a candidate state, full displacement
+and diagnostics without committing a step. Start with `rest(state)`.
+Apply Rayleigh damping αM + βK to endpoint velocity with current bulk
+stiffness only. Report instantaneous loss in W without heating the body.
+`switched` compares consecutive endpoints. `interior_excursions` counts
+unilateral samples with matching endpoint status and opposite status at
+the interior extremum of the quadratic penetration obtained by integrating
+linearly interpolated velocity. Zero counts as open. Refine flagged steps.
+This diagnostic cannot exclude additional crossings of the actual solution.
+
+用 `rest(state)` 从静平衡起步，`advance` 返回候选状态、完整位移及诊断，
+可从原状态重复试算。瑞利阻尼采用端点速度和当前实体刚度，不含接触弹簧。
+α 单位为每秒，β 单位为秒，均默认零。报告瞬时耗散功率，不返热。
+`switched` 比较相邻端点。线性插值速度并积分得到二次压入量，
+两端状态一致但内部极值处状态改变的单向接触点记入
+`interior_excursions`，零压入算开离。此时宜细分时间步。
+零计数也无法排除真实解在步内开闭。
