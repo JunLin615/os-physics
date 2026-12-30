@@ -2981,3 +2981,61 @@ a physical rod.
 10 和 100 ppm 两组本次最大区间宽分别低于 6.3e−13 和 5.8e−13 µK，
 上表计数和结论不变。仅覆盖已表示的线性规划，不包系数组装、时钟分盒、
 热学界与试值拟合的浮点误差。放松问题上界未必对应实际杆体。
+
+### Recover one admissible rod / 复算一个可行的杆体
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.fin_clock_trial
+PYTHONPATH=.:tests python -Werror -m unittest test_fin_clock_trial
+```
+
+Use the tangent LP only to propose a common clock and material. Average
+its corner signs with normalized nonnegative weights. Convert those
+three relative changes to rod coefficients and check their represented
+values against the requested box using rational arithmetic. Move an
+outward-rounded coefficient one float toward nominal when needed.
+Clip the clock to its domain. Solve this one rod afresh at both
+frequencies by p12 and polynomial filter integration. Refit each drive
+and both channel offsets, keeping all 24 windows and the shared clock.
+Add both the actual fitted drive times the model allowance and the
+nominal target budget. Cross-check each window by independent continuum
+transfer and DOP853 using the same drive and offsets.
+
+用切线放松问题建议共用时钟和角点权重。取非负归一化权重下的平均角点
+符号，求同一杆体的三个系数。用有理数核对表示后的系数确在指定范围内，
+向外舍入时朝标称值移动一个浮点数间距。时钟限制在原域内，按候选杆体
+重新计算两频率 p12 及多项式滤波。保留全部 24 个窗及同一时钟，每频率
+重新拟合驱动与两个零位。按实际拟合驱动计入模型余量，并加上标称目标
+预算。另以独立连续模型、DOP853、相同驱动与零位逐窗交叉核对。
+
+| ε (ppm) | Delay / 延迟 s | Shift / 平移 s | Trial upper / 试值上界 µK |
+|---|---|---|---|
+| 10 | 0.113764 | 0.008962 | 1.048480 |
+| 70 | 0.114473 | 0.001885 | 0.997597 |
+| 100 | 0.114800 | 0.004773 | 0.975843 |
+| 1000 | 0.117361 | −0.003411 | 0.831017 |
+
+All four rate corrections are zero. The 70 ppm trial decreases axial
+conduction and side loss by about 70 ppm and increases capacity by
+about 70 ppm. Use the full precision outputs for replay. The previous
+100 and 1000 ppm unresolved searches are retained. Here `budget=0`
+runs no subdivision. Inspect `material_trial.upper_uK` separately
+from `generated`. The latter still describes the conservative box-wide
+trial and exclusion search. These are synthetic witnesses under the
+same arithmetic assumptions. No material tolerance or minimum change
+is inferred for an actual instrument.
+
+四组速率修正均为零。70 ppm 组轴向导热和侧向散热各减约 70 ppm，热容
+增约 70 ppm。复算用完整精度输出。前述 100 和 1000 ppm 未决搜索保留，
+本命令 budget=0 不分盒，单独查看 material_trial.upper_uK。generated 仍为
+全材料盒统一误差的试值与排除搜索。以上为相同浮点假设下的合成见证，
+不推断实际仪器的材料公差或最小改变。
+
+With the default 128 visits, run
+`benchmarks.fin_clock_material.compare(e, coherent=True, check_lp=True, trial=True)`
+for e in (5e−5, 6e−5, 6.5e−5). At 50 ppm all 36 leaves (71 visits)
+exclude 1 µK conditionally, smallest checked LP 1.00005877 µK. At 60
+and 65 ppm, 17 and 19 boxes remain pending, trial upper values 1.006072
+and 1.001835 µK. 默认 128 盒预算，50 ppm 时 71 盒 36 叶均条件排除
+1 µK。60 和 65 ppm 分别剩 17 和 19 盒待判，两组试值也未过门槛。

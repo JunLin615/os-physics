@@ -49,8 +49,10 @@ def material_box(rod, frequency, relative, degree=12, *, return_hull=False):
     return centre, nominal, edge, rest
 
 
-def compare(relative=1e-7, budget=128, *, coherent=False, check_lp=False):
+def compare(relative=1e-7, budget=128, *, coherent=False, check_lp=False, trial=False):
     """Keep the generated targets nominal, vary material on the fitted side."""
+    if type(trial) is not bool or (trial and not coherent):
+        raise ValueError("trial requires coherent material corners")
     if type(coherent) is not bool:
         raise ValueError("coherent must be boolean")
     if type(budget) is not int or budget < 0:
@@ -93,7 +95,11 @@ def compare(relative=1e-7, budget=128, *, coherent=False, check_lp=False):
     # With exact targets any 1 uK fit must fit generated data within
     # 1+allowance. For a trial in the other direction add the same budget.
     result = search(filters, data, 1.+allowance, budget, hulls=hulls or None, check_lp=check_lp)
-    return dict(coherent=coherent, relative=relative, fields=FIELDS, clocks=clocks, controls=controls,
+    extra = {}
+    if trial:
+        from benchmarks.fin_clock_trial import recover
+        extra["material_trial"] = recover(rod, runs, relative, filters, data, hulls, allowance, FIELDS)
+    return dict(**extra, coherent=coherent, relative=relative, fields=FIELDS, clocks=clocks, controls=controls,
                 target_allowance_uK=allowance, generated=result,
                 trial_upper_uK=result["best"]["residual_uK"]+allowance)
 
