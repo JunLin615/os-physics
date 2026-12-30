@@ -115,9 +115,7 @@ def _uncertain(area, p, stiffness, depth, errors, gap):
     return result
 
 
-def solve(area_m2, penetration_m, stiffness_N_m3, depth=4, *, node_error_m=None, gap_error_m=0.):
-    """Positive penetration closes the stop. Input order 0, 1, 2, 01, 12, 20."""
-    p = np.asarray(penetration_m, float)
+def _validate(area_m2, p, stiffness_N_m3, depth):
     if p.shape != (6,) or not np.isfinite(p).all():
         raise ValueError("finite signed penetrations in metres at vertices 0,1,2 then midpoints 01,12,20 required")
     if (any(isinstance(x, bool) or not np.isscalar(x) or not 0 < x < np.inf
@@ -126,6 +124,14 @@ def solve(area_m2, penetration_m, stiffness_N_m3, depth=4, *, node_error_m=None,
     scale = area_m2*stiffness_N_m3
     if not 0 < scale < np.inf:
         raise ValueError("unrepresentable integrated stiffness")
+    return scale
+
+
+def solve(area_m2, penetration_m, stiffness_N_m3, depth=4, *, node_error_m=None, gap_error_m=0.,
+          end_m=None, segments=None):
+    """Positive penetration closes the stop. Input order 0, 1, 2, 01, 12, 20."""
+    p = np.asarray(penetration_m, float)
+    scale = _validate(area_m2, p, stiffness_N_m3, depth)
     low, high, missed = matrix_bounds(_basis(), p, scale, depth)
     area = [float(x.sum()/stiffness_N_m3) for x in (low, high)]
     energy = [float(.5*p @ x @ p) for x in (low, high)]
@@ -144,6 +150,11 @@ def solve(area_m2, penetration_m, stiffness_N_m3, depth=4, *, node_error_m=None,
         result["tangent_N_m"] = dict(lower=low.tolist(), upper=high.tolist())
     else:
         result["tangent_unresolved"] = "zero penetration over entire face, no unique tangent"
+    if end_m is not None:
+        result["secant"] = secant(area_m2, p, end_m, stiffness_N_m3, depth,
+                                   8 if segments is None else segments)
+    elif segments is not None:
+        raise ValueError("segments requires an end_m field")
     return result
 
 
@@ -184,3 +195,44 @@ def _audit(x, fields, stop, depth, faces=None):
     return dict(depth=depth, active_area_m2=area.tolist(), energy_J=energy.tolist(),
                 normal_force_N=(-force[::-1]).tolist(), moment_Nm=moment.tolist(),
                 force_N=np.sort(-force[:, None]*normal, axis=0).tolist())
+
+
+def _bernstein(values):
+    vertices = values[:3]
+    controls = 2*values[3:]-.5*(vertices+np.roll(vertices, -1, axis=0))
+    return np.vstack((vertices, controls)) if values.ndim > 1 else np.r_[vertices, controls]
+
+
+def _midpoints(controls):
+    v = controls[:3]
+    return np.r_[v, .5*controls[3:]+.25*(v+np.roll(v, -1))]
+
+
+def _path_matrices(start, end, radius, scale, depth, segments):
+    """The radius is on the six endpoint Bernstein controls, not nodal samples."""
+    initial = _bernstein(start)
+    change = _bernstein(end-start)
+    result = np.zeros((2, 6, 6))
+    for i in range(segments):
+        a, b = i/segments, (i+1)/segments
+        # Enclose every intermediate active set in the segment.
+        bottom = initial+np.minimum(a*(change-radius), b*(change-radius))
+        top = initial+np.maximum(a*(change+radius), b*(change+radius))
+        for j, field in enumerate((bottom, top)):
+            result[j] += matrix_bounds(_basis(), _midpoints(field), scale/segments, depth)[j]
+    return result
+
+
+def secant(area_m2, start_m, end_m, stiffness_N_m3, depth=4, segments=8):
+    """Bracket the average tangent on the straight path between two P2 fields."""
+    if type(segments) is not int or segments < 1:
+        raise ValueError("positive number of path segments required")
+    start, end = (np.asarray(v, float) for v in (start_m, end_m))
+    for p in (start, end):
+        _validate(area_m2, p, stiffness_N_m3, depth)
+    if not (np.any(start) or np.any(end)):
+        raise ValueError("identically zero path has no unique tangent")
+    low, high = _path_matrices(start, end, np.zeros(6), area_m2*stiffness_N_m3, depth, segments)
+    delta = end-start
+    return dict(lower_N_m=low.tolist(), upper_N_m=high.tolist(),
+                force_change_dot_motion_J=[float(delta @ matrix @ delta) for matrix in (low, high)])

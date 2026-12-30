@@ -4,7 +4,7 @@ from scipy.sparse import diags
 
 from ._sparse import factor
 from ._stops import _samples
-from .stop_bounds import solve as face_bounds
+from .stop_bounds import _bernstein, _midpoints, solve as face_bounds
 
 
 def _row(terms, size):
@@ -53,18 +53,13 @@ def estimate(x, cells, edges, stiffness, load, u, tangent, stops, faces, observa
             rows = np.vstack((rows, .5*(rows+np.roll(rows, -1, axis=0))))
         return rows
 
-    def bernstein(rows):
-        vertices = rows[:3]
-        controls = 2*rows[3:]-.5*(vertices+np.roll(vertices, -1, axis=0))
-        return np.vstack((vertices, controls))
-
     allowance = 0.
     for face, normal, values, missed, _, _ in faces:
         rows = trace(face, normal)
         residual += values @ rows
         if missed:
             # Quadratic Bernstein rows bound the dual norm at every point.
-            allowance += missed*max(map(dual, bernstein(rows)))
+            allowance += missed*max(map(dual, _bernstein(rows)))
     size = dual(residual)
     # A full face needs only degree-four quadrature, even for a moving P2 cut.
     groups = [{key: stop[key] for key in ("faces", "normal", "gap_m", "stiffness_N_m3")}
@@ -117,8 +112,8 @@ def estimate(x, cells, edges, stiffness, load, u, tangent, stops, faces, observa
             rows = trace(face, normal)
             center = p-rows @ correction
             limits = np.array([.5*spread*compliance(g)[1]+dual(g)*allowance
-                               for g in bernstein(rows)])
-            limits[3:] = .5*limits[3:]+.25*(limits[:3]+np.roll(limits[:3], -1))
+                               for g in _bernstein(rows)])
+            limits = _midpoints(limits)
             for j, field in enumerate((center-limits, center+limits)):
                 estimate_face = face_bounds(area_m2, field, stop["stiffness_N_m3"], depth)
                 sums[:, j] += [estimate_face[key][j] for key in
