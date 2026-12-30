@@ -848,3 +848,23 @@ different environment metadata changes numerical tolerances.
 仅记录选定 BLAS 与 OpenMP 线程数设置，缺项表示未设置，null 表示不符合
 所记录的十进制格式。实际并发数、链接库与处理器指令分派仍可能不同。
 旧记录保留原环境字段，不因缺项或差异改变容差。
+
+### Check leakage independently / 独立核查泄漏增益
+
+Run `python -m benchmarks.replay_leakage ../records/modal_design.json --digits 60`
+in each environment. For static layouts with full target rank, compare
+whitened SVD against high precision generalized least squares in sensor
+coordinates. Given target and omitted projections A and B and covariance
+C, form X = C⁻¹A and L = (XᵀA)⁻¹XᵀB. The gain is the square root of the
+largest eigenvalue of LLᵀ. Increase precision for ill-conditioned inputs.
+This check takes the binary projection and covariance as given.
+
+In #814 the Cholesky factors and whitened matrices agreed exactly.
+The singular values differed. Both environments gave high precision
+gains of about 2.003863845 (tip), 2.003862641 (split) and 1.844878142
+(all). The center layout lacks rank. This leaves model error open.
+
+对满秩静态布局，用高精度传感器坐标广义最小二乘独立复核白化后的奇异值
+分解。输入为已有浮点投影和协方差，病态时应增加精度。#814 中两环境的
+Cholesky 因子和白化矩阵完全一致，奇异值出现差异。高精度增益确认全通道
+最低、分散布局次之、端部最高。中心布局秩不足。未检验模型误差。
