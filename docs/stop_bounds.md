@@ -572,3 +572,50 @@ velocity_m_s 按穿透量顺序给出六个带符号穿透速率，计入平面�
 合成例以顶点 1 重心坐标 x 定义 p = (x−0.25) µm、v = 10(0.56−x) µm/s。
 活动三角形上 x 均值 0.5，压力加权均值却是 0.625，因此合力以
 16.875 N/s 增加，储能功率为 −4.5703125 µW。
+
+### A moving support datum / 支座零位移动
+
+```python
+import json
+from pathlib import Path
+from os_physics import solve
+
+case = json.loads(Path("examples/stop_shift.json").read_text())
+case["stop_observations"]["absolute"] = [[3, 1]]
+case["stops"][0]["clip_P1"] = True
+out = solve(dict(case, stop_support_error_m=[[i, 1e-8] for i in (0, 6, 9)],
+                 stop_secant_segments=8))
+print(out["stop_shift"]["shared"]["readings"])
+```
+
+Each [vertex DOF, signed metres] entry in `stop_support_error_m` adds to
+one shared mode of fixed or prescribed coordinates. A single unknown
+factor in [−1,1] multiplies the mode. Constrained edge midpoints inherit
+the average of their endpoints. Rollers are unsupported. Stops retain
+their original reference planes. The sampled solution is nominal.
+
+Extend the mode to free coordinates by detached elastic equilibrium,
+including foundations and bilateral guides. Its penetration trace then
+acts like a spatially varying **negative** gap increment. Bound the free
+correction as for gap errors, keeping this mode independent of other
+stop errors. In shared, add the direct displacement to the signed
+response before taking absolute values. When this input is used,
+bound_sqrtJ bounds only the correction after subtracting the detached
+extension. The displacement and area intervals include both terms.
+
+A synthetic ±10 nm shift gives 9.6038–9.6115 µm absolute and
+9.6004–9.6150 µm relative travel. The stop opposes the translation.
+Changing a gauge zero alone would leave actual compression unchanged.
+
+stop_support_error_m 的每项为顶点自由度编号及带符号米数，累加到一个
+共用模式。所有固定或指定分量的该模式同乘一个 [−1,1] 未知系数。受限
+边中点沿用端点平均值。暂不支持滚动约束。止挡基准面固定，采样解仍为
+名义值。
+
+先按脱开时弹性平衡将模式延拓至自由坐标，计入地基和双边支承。延拓的
+穿透迹等效为空间变化的负间隙增量。与其他止挡误差独立估计自由修正，
+shared 中先将带符号响应与直接位移相加再取绝对值。此时 bound_sqrtJ
+仅约束扣除脱开延拓后的修正，位移和面积区间包含两者。
+
+合成支座 ±10 nm 平移时，绝对位移 9.6038–9.6115 µm，相对伸长
+9.6004–9.6150 µm。止挡抵抗平移。单改仪表零偏不会改变实际压缩量。
