@@ -5242,3 +5242,53 @@ in inherited stresses or establish valid face pairing.
 一次后按有理数核对最大流与割。显示前先算相对正长交的收紧量。
 即使容量检验不合也保留原功，仅约束在给定上限内可匹配的部分。
 未构造可行轨迹，未传递继承应力误差，亦不能确认面配对。
+
+### Is the same platen material involved? / 压板材料位置是否吻合？
+
+```sh
+python -Werror -m benchmarks.shoe_work_locations ../insulated.json ../shifted.json ../insulated-motion.json ../shifted-motion.json
+```
+
+Replay the final four legs on the original 10 mm square platen to recover
+the saved face charts. Compare same_nodes (identical ordered node lists)
+with tolerances on both absolute differences in y and z, measured at
+the same leg fraction. Both use the eight-panel upper rates above.
+A different face can pass the position test, while the same face can
+fail it. Coordinates describe undeformed platen material.
+
+For a coordinate N/D on one face and M/E on the other, require
+τDE ± (NE − MD) ≥ 0. Check positive quadratic denominator controls
+and use degree-four Bernstein products of the stored polynomials in
+exact rational arithmetic. A nonpositive control vector with any
+negative entry excludes the open interval. Nonnegative controls for
+all four inequalities admit the interval. Bisect mixed cases to depth
+zero or six. Include unresolved spans in upper_J (rounded up), with
+their summed edge capacities before flow constraints shown separately.
+At zero tolerance a nonzero difference polynomial has at most isolated
+zeros and admits no finite-rate mass. This test can distinguish tiny
+arithmetic changes at zero tolerance. It cannot select a physical
+tolerance, eliminate the recorded pair_exceeded flags or prove contact.
+
+复放原 10 毫米方压板末四段，取所存面的材料坐标轨迹。对比有序面
+节点一致与同时刻 y、z 两个方向的位置差绝对值均不超过给定容差。
+两者都用上节八段上界。同一面上位置可能不合，跨面位置也可能吻合。
+比较的是压板未变形材料坐标。
+
+每个坐标按上式消去分母。先检查二次分母控制值为正，再按所存系数
+有理计算四次 Bernstein 乘积。某组控制值非正且至少一个为负时排除
+开区间，四组均非负时保留。其余二分到深度零或六。向上舍入的
+upper_J 包括未决段，另列其施加网络约束前的边容量和。零容差下非零
+差多项式只有孤立零点，不能承载有限流率下的功。此时极小算术差异
+也会影响结果。不能据此选物理容差、撤销配对超限或认定接触成立。
+
+For each comparison, within_upper_J repeats the flow with the same
+capacities using only edges with two within flags. At any optimum of
+the original relaxed flow, its restriction to these edges cannot exceed
+that second maximum. The difference, rounded down, gives
+flagged_at_optimum_lower_J. It concerns that graph optimum only.
+Passing a stroke check is a necessary condition under the model.
+
+每项另以相同边容量，仅保留两端均为 within 的边求最大流。原放松
+最优流在这些边上的部分不超过第二个最大值。两者之差向下舍入，
+给出原图达到最优时至少一端异常的功下界。仅针对图上最优值，
+通过单片检验只表示满足模型的必要条件。
