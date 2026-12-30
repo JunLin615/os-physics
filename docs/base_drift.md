@@ -1546,3 +1546,40 @@ mesh, clock, calibration and floating-point errors.
 模态激励绝对值。逐窗积至闭窗时刻，按梯形上界累积，再按模态方程约束
 加速度。结合投影权重绝对值及前述滤波级联关系求界。仅对零初态保留模态
 成立，未计舍弃模态、网格、时钟、校准及浮点误差。
+
+### Discarded modes / 舍弃模态
+
+```sh
+python -m benchmarks.base_probe_tail
+```
+
+Set `truncation_bound=true` on a relative probe. Each projection's
+`truncation.bound_m` covers both mechanical and lagged means against
+all modes of the **same** discrete model, with unchanged sensor initial
+state. Compute omitted modal forces from the existing eigensystem
+without propagating the omitted states. For angular frequency w,
+decay d and absolute modal force impulse B through closure, use B/w
+for displacement and B for velocity. Integrating the modal equation
+over the gate gives a second bound (3 + 2d/w)B divided by w² and
+duration. A causal positive unit-gain lag preserves these bounds:
+it averages earlier responses, extended by zero before excitation.
+Take the smaller per mode, then sum with absolute probe weights.
+
+At the synthetic support tip (0.2, 0.08, 0.06) m, with 8 of 24 modes,
+the second indicated mean differs by about +0.028 µm from all modes.
+Its truncation allowance is about 0.195 µm. These results leave mesh
+and eigensystem errors open. A zero allowance at full count addresses
+only truncation.
+
+在相对位移测点设置 `truncation_bound=true`。各投影的
+`truncation.bound_m` 给出机械与滤后窗均值相对同网格全模态解的
+截断余量，传感器初态不变。利用已有特征系计算舍弃模态激励，无需推进
+这些模态。角频率 w、衰减系数 d、闭窗前模态力绝对值积分上界 B 给出
+位移界 B/w 和速度界 B。对模态方程作窗内积分，另得
+(3 + 2d/w)B 除以 w² 与窗长的界。单位增益、正核、因果滞后相当于
+对更早的响应取加权平均，激励前按零延拓，故这些界仍适用。每阶取小后
+按测点投影权重绝对值求和。
+
+合成支座端点 (0.2, 0.08, 0.06) m 处，24 阶中保留 8 阶，第二窗示值
+相对全模态约 +0.028 µm，截断余量约 0.195 µm。全阶时余量为零仅指
+模态截断，未界定网格与特征系误差。

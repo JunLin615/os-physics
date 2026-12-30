@@ -41,22 +41,45 @@ def _means(windows, times, force, q, velocity, square, decay, tau):
     return means/np.diff(windows), filtered/np.diff(windows)
 
 
+def _forcing(times, force, b):
+    j = np.searchsorted(times, b)
+    fraction = (b-times[j-1])/(times[j]-times[j-1])
+    final = (1-fraction)*force[j-1]+fraction*force[j]
+    values = np.abs(np.vstack((force[:j], final)))
+    # For a damped oscillator, d||(q', omega*q)||/dt <= |force|.
+    # Trapezoids overestimate absolute values of linear ramps.
+    impulse = np.diff(np.r_[times[:j], b]) @ (.5*values[1:]+.5*values[:-1])
+    return impulse, values.max(axis=0)
+
+
+def _truncation(windows, times, candidate, axis, nodes, tail):
+    square, decay, force, free, vectors = tail()
+    weights = np.zeros((nodes, 3))
+    weights[candidate["vertices"]] = np.outer(candidate["weights"], axis)
+    projection = np.abs(weights.ravel()[free] @ vectors)
+    omega = np.sqrt(square)
+    bounds = []
+    for a, b in windows:
+        impulse, _ = _forcing(times, force, b)
+        # Integrate q'' + d q' + omega² q = F over the gate. The
+        # same bounds hold after a unit-gain positive causal lag.
+        integral = impulse*(3+2*decay/omega)/square
+        bounds.append(float(projection @ np.minimum(impulse/omega, integral/(b-a))))
+    if not np.isfinite(bounds).all():
+        raise ArithmeticError("nonfinite modal truncation bound")
+    return dict(omitted_count=len(square), bound_m=bounds)
+
+
 def _lag_bounds(windows, times, force, square, decay, projection):
     """Bound first and second derivatives of zero-state gate means w.r.t. lag."""
     omega = np.sqrt(square)
     speed, curvature = [], []
     weights = np.abs(projection)
     for a, b in windows:
-        j = np.searchsorted(times, b)
-        fraction = (b-times[j-1])/(times[j]-times[j-1])
-        final = (1-fraction)*force[j-1]+fraction*force[j]
-        values = np.abs(np.vstack((force[:j], final)))
-        # For a damped oscillator, d||(q', omega*q)||/dt <= |force|.
-        # Trapezoids overestimate absolute values of linear ramps.
-        impulse = np.diff(np.r_[times[:j], b]) @ (.5*values[1:]+.5*values[:-1])
+        impulse, peak = _forcing(times, force, b)
         velocity = weights @ impulse
         displacement = weights @ (impulse/omega)
-        acceleration = weights @ (values.max(axis=0)+(decay+omega)*impulse)
+        acceleration = weights @ (peak+(decay+omega)*impulse)
         # The first lag derivative is minus velocity after two lags.
         # The second is twice acceleration after three. Each cascade
         # has unit L1 norm; an interval mean also admits endpoint bounds.
@@ -67,7 +90,7 @@ def _lag_bounds(windows, times, force, square, decay, projection):
     return dict(first_m_s=list(map(float, speed)), second_m_s2=list(map(float, curvature)))
 
 
-def evaluate(probes, structure, times, force, q, velocity, square, decay, phi):
+def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, tail):
     """Preserve every admissible exterior projection, including empty and tied sets."""
     if not isinstance(probes, dict) or not probes:
         raise ValueError("name relative_probes")
@@ -78,8 +101,12 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi):
     for name, spec in probes.items():
         if not isinstance(spec, dict) or spec.get("frame") != structure["frame"]:
             raise ValueError(f"probe {name} must use the structure frame")
-        if set(spec)-{"point_m", "axis", "windows_s", "tolerance_m", "frame", "log", "readout"}:
+        if set(spec)-{"point_m", "axis", "windows_s", "tolerance_m", "frame", "log", "readout",
+                      "truncation_bound"}:
             raise ValueError(f"unknown probe fields for {name}")
+        truncation = spec.get("truncation_bound", False)
+        if type(truncation) is not bool:
+            raise ValueError("truncation_bound must be boolean")
         axis = _array(spec["axis"], (3,), "axis")
         if not np.isclose(np.linalg.norm(axis), 1., rtol=0., atol=1e-12):
             raise ValueError("use a unit probe axis")
@@ -127,6 +154,9 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi):
                 if lag_bounds:
                     candidate["lag_bounds"] = _lag_bounds(windows, times, force, square,
                                                           decay, projection)
+                if truncation:
+                    candidate["truncation"] = _truncation(windows, times, candidate, axis,
+                                                          len(phi)//3, tail)
                 if "log" in row:
                     candidate["predicted_minus_log_m"] = (predicted-row["log"]["readings_m"]).tolist()
         results[name] = row

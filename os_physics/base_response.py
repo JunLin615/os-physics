@@ -169,6 +169,7 @@ def history(structure, source, times_s, base_m_s2=None, mass_per_s=None, stiffne
     if count is None:
         count = len(free)
     _check_count(count, w2)
+    omitted = w2[count:]
     w2 = w2[:count]
     phi = np.zeros((len(mass), count))
     phi[free] = modes[:, :count]
@@ -190,9 +191,20 @@ def history(structure, source, times_s, base_m_s2=None, mass_per_s=None, stiffne
             q[i+1, j], v[i+1, j] = step @ [q[i, j], v[i, j], force[i, j], slope]
     acc = force - decay*v - w2*q
     if relative_probes is not None:
+        from functools import cache
         from .base_probes import evaluate
+
+        @cache
+        def tail():
+            # Eigensystem is already available. Only form discarded
+            # modal forces if a covered probe requests an error bound.
+            vectors = modes[:, count:]
+            rigid = np.tile(np.eye(3), (len(mass)//3, 1))
+            forcing = -base @ (vectors.T @ (mass[free] @ rigid)).T
+            return omitted, a+b*omitted, forcing, free, vectors
+
         extra["relative_probes"] = evaluate(relative_probes, structure, t, force, q, v,
-                                             w2, decay, phi)
+                                             w2, decay, phi, tail)
 
     def xyz(values):
         return (values @ phi.T).reshape(len(t), -1, 3)
