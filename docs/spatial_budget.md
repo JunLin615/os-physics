@@ -629,3 +629,68 @@ This still concerns the quadratic area sensor.
 常量约 [−25.52,−20.34]，逐点变化约 [−25.69,−20.18]。允许
 [0,4×10¹⁵] 牛每立方米的空间变化后约 [−42.88,−14.16]。
 仍只适用于上述二次权重传感器。
+
+### Three finite patches / 三个有限测区
+
+```python
+from pathlib import Path
+import json
+from os_physics import solve
+case = json.loads(Path("examples/guide_bow.json").read_text())
+for a,b,c in ((.4,.2,1.),(.4,.2,.2),(.25,.2,.2),(.49,.02,.02)):
+    patch = [a*.001,b*.001,c*.001]
+    out = solve(dict(case,patches_m=patch))
+    print(patch,out["trial_rad"],out["bow_rad"])
+```
+
+Set patches_m to the center spacing, full x width and full y width
+in metres. Average the upper-face vertical displacement on three
+rectangles with equal dimensions. Their y centers are on the midline,
+their x centers at W/2 plus −spacing, 0 and +spacing. Form twice
+the middle reading minus the outer readings, divided by spacing.
+For a quadratic surface this equals the point difference at those
+centers. Widths must be positive. Overlapping patches are allowed.
+
+With all lengths divided by W write the signed sensor as G(x) H(y).
+H is the normalized y box. G is the signed combination of the three
+normalized x boxes divided by spacing. Its zeroth and first moments
+vanish. Thus the first and second primitives F,J starting at x=0
+vanish at both sides. For a depth polynomial v rising from zero to
+one with zero endpoint slopes take
+
+    S_zz = v G H ,   S_xz = −v′ F H ,   S_xx = v″ J H .
+
+This symmetric stress is divergence free, including traction continuity
+at each jump. It supplies the sensor as an exact top normal traction,
+zero on all other faces. Therefore its compliance-scaled volume field
+can represent the sensor functional in the work calculation above.
+Use cubic smoothstep through thickness and add corrections vanishing
+with their slopes at both ends. Integrate on the actual box pieces.
+Project to global polynomials and keep the complementary energy in
+orthogonal y and x residuals, including all depth cross terms via QR.
+The force discontinuities need no pixel approximation.
+
+patches_m 依次给中心间距、沿 x 和 y 全宽（米）。三个等尺寸矩形
+均位于上表面，y 中心在中线，x 中心为中点及向左、右各移一倍间距。
+每片取竖位移均值，中间两倍减左右再除间距。二次曲面时等于对应
+三个中心点的差角。宽度须正，允许重叠。
+
+长度除以 W 后，把权重写成 G(x)H(y)，H 为归一化 y 窗，G 为三个归一化
+x 窗的有符号组合除以间距。G 的零、一阶矩消失，从左起的一、二重
+积分 F、J 两端均为零。沿厚度取两端斜率为零、从零升到一的多项式 v。
+上式应力对称且无散度，跳跃处牵引连续，顶面仅有观测权重对应的法向
+牵引，其余表面无牵引。因此可用相应体内应力表示观测功。厚度用三次
+平滑过渡，加两端值和斜率均为零的修正。沿测区边界分段积分，投影到
+整体多项式后分别保留 y、x 正交余项，以 QR 计入各厚度模式交叉项。
+无需把牵引跳跃转成像格近似。
+
+For synthetic centers 0.4 mm apart and 0.2 mm x width, degree six
+gives [−31.14,−3.30] µrad over the entire y width. Narrowing y to
+0.2 mm yields [−99.50,+63.40] µrad. Degree eight gives about
+[−24.03,−10.37] and [−60.96,+25.00] µrad respectively. The narrow
+case remains unresolved even though the two trial readings are close.
+
+合成中心间距 0.4 毫米、x 宽 0.2 毫米，六次时沿 y 全宽约为
+[−31.14,−3.30] 微弧度，沿 y 缩至 0.2 毫米后约 [−99.50,+63.40]。
+八次分别约 [−24.03,−10.37]、[−60.96,+25.00]。试值彼此接近
+仍不能据此确定窄窗符号。
