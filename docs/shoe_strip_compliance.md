@@ -2388,3 +2388,106 @@ and floating limitations as above.
 512 段全空间减 128 项为 +1.493 至 +1.868 nJ，全空间连续减中点为
 −0.551 至 +0.860 nJ。时间项仍未定号。两差额共用中间结果，总差额
 应直接比较两端。限同一合成模型，未作浮点外向舍入。
+
+### Localize missing heat near the edge / 限制边缘损失的影响
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_partner_kernel test_partner_clock test_partner_continuous test_partner_cosine test_partner_tail test_partner_normal
+for n in 128 512 1024 2048 4096; do
+    python -Werror -m benchmarks.shoe_partner_kernel --bins "$n" --panels 32768 --strips 128
+done
+```
+
+Use all transverse modes. The preceding bounds allowed the worst
+exchange location everywhere. Separate a scalar calculation covering
+both entire surfaces, then bound its residual with distance from the
+moving edge. Work after the startup ramp first. The backward weights
+are independent of earlier deposition. Bound the omitted ramp using
+its actual energy and both full gains, including the unequal first
+row on the midpoint clock.
+
+**Full weight.** Write K for the two overlap kernels added together,
+K₀ for the full kernels acting on time alone and M = K₀−K on time-only
+functions. F = 1−K₀F lies in [0,1]. For equal bins solve the scalar
+triangular system including the current half bin. In continuous time
+K₀ is the sum of half and first integrals with coefficients
+A = h/√(k Cᵥ), B = h/1000. For duration t the integral of F has terms
+
+    (−1)ⁱ binom(i,j) Aʲ Bⁱ⁻ʲ t^(1+i−j/2) / Γ(2+i−j/2),    0 ≤ j ≤ i.
+
+Keep i through 12, allowing t η¹³/(1−η) for the tail where η = g(span)
+and span excludes both startup intervals. The primitive increases,
+so its lag-panel endpoint values bound the source-time integral.
+
+在起滑斜坡后求解，未来权重不依赖先前输入。起滑贡献另按实际能量及
+整面增益包围，中点法首行计入不等格宽。K 为两体重叠响应之和，K₀ 为
+整面响应，仅作用于时间函数。F = 1−K₀F 取值在 [0,1]。等格时解含当格
+半步的三角系统。连续时用半阶和一阶积分的二项式展开求 F 的原函数，
+取至 12 阶并计上述余项，按滞后格端点约束其积分。
+
+**Deposition with F.** The extra strip spans distances q in [Y,2Y].
+With geometric retreat l and thermal lag r the free shoe loss is
+½ erfc((q+l)/√(4Dr)). In continuous time bound the two lag occurrences
+separately on each panel and integrate q analytically. For fixed bin
+positions subdivide q monotonically and integrate in z = √r. An
+antiderivative of erfc(c/z) is z erfc(c/z) − c E₁(c²/z²)/√π.
+Reflection returns at most the mass below −u. Integrate
+½ erfc((l+2u)/σ) over u ≥ 0 and divide by v, with σ = √(4Dr).
+Dropping a negative term gives σ exp(−l²/σ²)/(4v√π).
+This also dominates the midpoint sum by convexity. For the far shoe
+edge allow a one-sided tail at distance L−d. For the sheet use a
+two-sided tail at max(0,L−d−2Y).
+
+新增热带离边缘 q 介于 Y 和 2Y，几何后退 l，热滞后 r。垫块直接漏出
+的高斯质量见上式。连续时对滞后格分别包围分子与分母，解析积 q。
+中点时固定位置，按 q 单调分格并用上述原函数积滞后平方根。反射补回
+至多为落在 −u 以下的质量，其时间积分上界也因凸性约束中点和。
+远端和薄板损失另按一侧与两侧高斯尾控制。
+
+**Feedback.** Put δ = W−F, so δ = MF−Kδ. Bound M1 by
+m ≤ η and locally by mₛ exp(−γx)+c, x the shoe distance to the moving
+edge, γ = v/(4D). For positive geometric lag the free loss at x is
+at most the edge loss times exp(−γx) by shifting the Gaussian integral
+(l ≥ vr/2). For the same bin use ½ exp(Dγ²r−γx). Integrating these
+coefficients gives mₛ. Charge the far shoe tail and both sheet tails
+to c, since the sheet has at least l clearance at its moving edge.
+Thus m = min(η,mₛ+c) works. The map preserves [−ηm,m], so
+
+    δ ≤ mₛ exp(−γx) + c + η²m.
+
+For a subsequent shoe impulse, bound the expected exponential on
+overlap by integrating over the free coordinate y and its reflection
+2L−y. On [−L,3L] their exponentials sum to at least the folded weight.
+Other images cost at most erfc(L/σ). The free Gaussian moment gives
+
+    min(1, exp(−γl+Dγ²r) (1+exp(−γ(L−d))) + erfc(L/σ)).
+
+Denote its integral against the shoe response by R. Use the whole
+sheet gain P and shoe gain S. Then Kδ ≤ mₛ(R+P)+η(c+η²m).
+This bounds the negative correction via δ ≥ −Kδ. Apply the same
+weighted estimate to shoe deposition and m to the sheet for the
+positive correction. Keep the separate scalar caps ηm and m.
+
+令 δ = W−F，满足 δ = MF−Kδ。用距移动边缘 x 的指数权重限制垫块
+漏出，正几何滞后时平移高斯积分，当格另用指数界。余项 c 含垫块远端
+及平板两端。映射保持 [−ηm,m]，代回两次得上述局部上界。再传播时，
+自由坐标与镜像的指数和覆盖 [−L,3L] 内的折叠值，其余计高斯尾。
+积分得 R，平板用整面增益。通过 δ ≥ −Kδ 限制负修正。初始输入同样
+对垫块用指数权重、平板用 m。全程保留标量界。
+
+| Bins 分段 | Continuous minus midpoint 连续减中点 nJ |
+|---:|---:|
+| 128 | +0.58449 to +0.72454 |
+| 512 | +0.08967 to +0.20745 |
+| 1024 | +0.01339 to +0.12707 |
+| 2048 | −0.02259 to +0.08881 |
+| 4096 | −0.03965 to +0.07046 |
+
+Continuous heat lies between 46.74260 and 46.79951 nJ in this
+calculation. The earlier unresolved 512-bin interval is retained above.
+The final two signs remain unresolved. The ramp still uses one midpoint
+for every clock. No interval rounding, rocking or measured data.
+此计算连续值在 46.74260 至 46.79951 nJ 之间。上节保留原 512 段
+未决结果。末两档仍未定号，起滑斜坡始终只用一个中点。未作外向
+舍入，未覆盖摇摆或实测。
