@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from benchmarks.base_probe_wave_side import POINT, SIZE, bound, mesh, strip, study
+from benchmarks.base_probe_wave_side import POINT, SIZE, bound, mesh, split_bound, strip, study
 
 
 class SidePulse(unittest.TestCase):
@@ -24,6 +24,15 @@ class SidePulse(unittest.TestCase):
         for r, ref in [(.001, .008), (.001, .006), (.002, .001)]:
             with self.assertRaises(ValueError):
                 bound(r, ref)
+
+    def test_split_scaling_and_resolved_last_window(self):
+        first, _, _ = bound(.001, .004)
+        gates = first+np.array([[0., 1.e-6], [0., 2.e-6]])
+        small, large = split_bound(.001, .004, gates)
+        self.assertAlmostEqual(large/small, 2**3.75)
+        result = study(12, 3)
+        self.assertEqual(result["error_floor_m"][1][-1], 0.)
+        self.assertGreater(result["split_floor_m"][1][-1], 1.8e-10)
 
     def test_signed_contrast(self):
         result = study(6)
