@@ -8562,3 +8562,48 @@ rotation_knots_rad。正角度令第一测轴转向第二轴，保持测区不�
 1 ms 滤波，生成均匀测区均值。仅用 ±4 mrad 时采样试探最小值仍超
 10 nm，区间下界在数值精度内允许零。加入 2 mrad 后误差低于
 1e−17 m。
+
+### Two translations and a drifting clock / 二维放置与共同漂移时钟
+
+```sh
+python -m benchmarks.base_probe_registration
+```
+
+Allow ±1 mm in y, ±0.2 mm in z, 0–20 µs offset and ±100 ppm rate
+in the same eighth synthetic comparison. At a clock corner project
+onto a fixed combination of gate vectors with sum of norms at most
+one. Include the centroid multiplier. Recompute the capped support
+for this direction at every clock and placement knot. A linear
+combination of corner lower bounds remains valid for one density.
+Subtract local clock chords and both translation chords. For each
+translation clip edges against the full swept rectangle, so its bound
+is uniform in the other coordinate. The fixed-fit lower bound can also
+use a single adverse placement and omit both translation allowances.
+
+At zero delay and the negative rate limit, construct two rational
+witnesses. single_witness applies at (−1,+0.2) mm relative to nominal.
+common_witness applies to the full rectangle using one overlaid face
+partition. Recheck every triangle, take the largest sampled error for
+the common trial and add both translation chords. No assumption of
+monotonicity or optimality at the corners is needed.
+
+第八次合成对照同时允许 y ±1 mm、z ±0.2 mm、时偏 0–20 µs 和钟率
+±100 ppm。在一个钟差角点求各窗矢量投影方向，范数和不超过一。
+计入重心乘子，在全部钟差和放置节点重新计算限峰支持值。同一密度
+下可用角点下界的凸组合，扣局部钟差弦差和两个平移弦差。两轴分别
+在完整扫过矩形裁边，对另一轴一致有效。固定拟合的下界也可只选一个
+不利位置，无需扣平移弦差。
+
+取零时偏及负钟率极限构造两份有理见证。single_witness 用于相对
+标称位置 (−1,+0.2) mm，common_witness 则在公共面片剖分上覆盖
+整个矩形。逐片复核，后一项取采样最大误差并加两个平移弦差。
+不假设单调性或角点最优。
+
+At 26×2×2 the favorable bracket is [9.8192,9.8770] nm and the
+fixed-fit bracket [10.0683,10.1315] nm. An earlier trial at (+1,+0.2)
+mm gave an upper bound of 10.0802 nm and left feasibility unresolved.
+Neither trial changes the historical holdout failures.
+
+26×2×2 时有利位置 [9.8192,9.8770] nm，同一拟合覆盖全区间
+[10.0683,10.1315] nm。先前 (+1,+0.2) mm 试探仅得上界
+10.0802 nm，可行性未决。两次历史留出失败保持不变。
