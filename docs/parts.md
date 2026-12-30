@@ -718,3 +718,31 @@ and both half-height crossings but overestimate impulse by 87.5%.
 每升高 1 K 下降 4 ppm/K。10 秒内八等分漏掉全部压力，十六等分
 命中峰值和两次半高穿越，冲量却高估 87.5%。32 和 80 等分都给出
 约 0.154776 N s，仍低估 6.25%。两档一致不能证明收敛。
+
+### Probe detached overtravel / 探测脱开解峰值
+
+```sh
+python -c 'import json; from benchmarks.stop_hidden import setup; c,_=setup(8); c["thermal"]["stop_crossings"]["readout"]["free_peak"]=True; print(json.dumps(c))' | python -m os_physics - --fields fields/stop_crossings/readout
+```
+
+For one sampled unilateral stop and temperature-independent stiffness,
+`free_peak` adds a mechanical evaluation at the largest detached normal
+excess in each thermal interval. With linearly interpolated temperatures
+and constant or linear tangent expansion, free displacement is quadratic
+in time. Fit each contact sample using the two endpoints and midpoint.
+Reapply the stop at the selected time before searching for crossings.
+Read the extra time in `intervals/*/detached_peak`. Interval and substep
+indices refer to the thermal interval and its augmented sampling grid.
+
+The eight-step example recovers both half-height crossings by probing
+4.375 s. The augmented trapezoid still gives 0.309552 N s. Detached
+peak time need not maximize the coupled load. Other excursions and
+contact between spatial samples can still be missed. This floating
+probe provides no exclusion test for absent contact.
+
+单个采样单边限位、刚度不随温度变化时，可开启 free_peak。线性插值温度且
+切线膨胀系数至多线性时，脱开位移至多为时间二次式。按每个接触采样点
+的两端及中点拟合，选取热区间内最大脱开超程时刻，恢复限位后重算。
+substep 以增补后的时间网格为准。八步例在 4.375 s 补算，找回两次半高穿越，
+梯形冲量仍为 0.309552 N s。脱开峰值未必对应最大合力，也可能遗漏其他
+时间段和空间采样点之间的接触。不能据浮点探测排除接触。

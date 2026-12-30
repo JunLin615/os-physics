@@ -4,7 +4,40 @@ from math import fsum
 import numpy as np
 
 
-def locate(requests, structure, times, temperatures, snapshots, resolve):
+def _peak(left, middle, right):
+    """Largest sampled free overtravel over quadratic time on [0,1]."""
+    best = max((float(x), t, i) for t, row in ((0., left), (1., right))
+               for i, x in enumerate(row))
+    for i, (a, b, c) in enumerate(zip(left, middle, right)):
+        quadratic = 2*((a-b)+(c-b))
+        linear = c-a-quadratic
+        if quadratic < 0 and 0 < linear < -2*quadratic:
+            t = float(-linear/(2*quadratic))
+            best = max(best, (float(a+t*linear/2), t, i))
+    return dict(excess_m=best[0], fraction=best[1], sample=best[2])
+
+
+def _detached_projection(structure, stop, detached):
+    from ._stops import _samples
+
+    if (len(structure["stops"]) != 1 or "gap_m" not in stop or "clip_P1" in stop
+            or any("stiffness_law" in m for m in structure["materials"])):
+        raise ValueError("free_peak requires a single sampled unilateral stop and fixed stiffness")
+    matrix = None
+
+    def projection(temperature):
+        nonlocal matrix
+        state = detached(temperature)
+        displacement = np.asarray(state["displacement_m"]+state.get("mid_displacement_m", [])).ravel()
+        if matrix is None:
+            matrix = _samples([stop], np.asarray(structure["nodes_m"]), structure["tetrahedra"],
+                              state.get("mid_edges"), len(displacement))[0]
+        return matrix @ displacement-stop["gap_m"]
+
+    return projection
+
+
+def locate(requests, structure, times, temperatures, snapshots, resolve, detached=None):
     if times is None or not isinstance(requests,dict) or not requests:
         raise ValueError("stop_crossings requires a transient and named requests")
     stops = structure.get("stops",[])
@@ -13,7 +46,7 @@ def locate(requests, structure, times, temperatures, snapshots, resolve):
     output = {}
     for label,spec in requests.items():
         if (not isinstance(label,str) or not label or not isinstance(spec,dict)
-                or set(spec)-{"substeps"}!={"stop","compression_N","tolerance_s"}):
+                or set(spec)-{"substeps", "free_peak"}!={"stop","compression_N","tolerance_s"}):
             raise ValueError("give stop, compression_N and tolerance_s per stop_crossings request")
         index,limit,tol = spec["stop"],spec["compression_N"],spec["tolerance_s"]
         if (type(index) is not int or not 0<=index<len(stops)
@@ -22,6 +55,15 @@ def locate(requests, structure, times, temperatures, snapshots, resolve):
         count = spec.get("substeps", 1)
         if type(count) is not int or count < 1:
             raise ValueError("substeps must be a positive integer")
+        if type(spec.get("free_peak", False)) is not bool:
+            raise ValueError("free_peak must be boolean")
+        probe = None
+        if spec.get("free_peak"):
+            if detached is None:
+                raise ValueError("missing detached mechanics")
+            probe = _detached_projection(structure, stops[index], detached)
+            left = probe(np.asarray(temperatures[0]))
+
         def compression(resultants):
             return -resultants[index]["normal_force_N"]
         for i,temp in enumerate(temperatures):
@@ -41,11 +83,27 @@ def locate(requests, structure, times, temperatures, snapshots, resolve):
             grid = [start]+[start+(end-start)*(j/count) for j in range(1, count)]+[end]
             if any(a >= b for a, b in zip(grid, grid[1:])):
                 raise ValueError("stop substeps below time resolution")
+            peak = {}
+            if probe is not None:
+                right = probe(np.asarray(temperatures[i+1]))
+                mid = probe((np.asarray(temperatures[i])+np.asarray(temperatures[i+1]))/2)
+                peak = _peak(left, mid, right)
+                left = right
+                time = end if peak["fraction"] == 1 else start+(end-start)*peak["fraction"]
+                if 0 < peak["fraction"] < 1:
+                    if not start < time < end:
+                        raise ValueError("free peak below time resolution")
+                    if time not in grid:
+                        grid.append(time)
+                        grid.sort()
+                peak["time_s"] = time
             loads = [first]+[evaluate(t) for t in grid[1:-1]]+[last]
-            if "substeps" in spec:
+            if "substeps" in spec or probe is not None:
                 impulse = fsum((b-a)*(x+y)/2 for a, b, x, y in
                                zip(grid, grid[1:], loads, loads[1:]))
                 intervals.append(dict(times_s=grid, compression_N=loads, trapezoid_N_s=impulse))
+                if probe is not None:
+                    intervals[-1]["detached_peak"] = peak
             for j, (low, high) in enumerate(zip(loads, loads[1:])):
                 if (low >= limit) == (high >= limit):
                     continue
@@ -64,7 +122,7 @@ def locate(requests, structure, times, temperatures, snapshots, resolve):
                     steps += 1
                 row = dict(interval=i, entering=high >= limit, bracket_s=[a, b],
                            bracket_N=[low, high], linear_force_time_s=linear, steps=steps)
-                if "substeps" in spec:
+                if "substeps" in spec or probe is not None:
                     row["substep"] = j
                 crossings.append(row)
         output[label] = dict(**spec, sample_compression_N=forces, crossings=crossings)

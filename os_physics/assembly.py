@@ -735,7 +735,8 @@ def solve(structure, absorption, triangles, conductivity_W_mK, fixed_K,
         from ._crossings import locate
         history["stop_crossings"] = locate(
             stop_crossings,structure,history.get("times_s"),history.get("history_K"),
-            history.get("snapshots",[]),lambda temp: solid.solve(**structure,delta_K=temp-reference_K))
+            history.get("snapshots",[]),lambda temp: solid.solve(**structure,delta_K=temp-reference_K),
+            detached=lambda temp: solid.solve(**dict(structure, stops=[]), delta_K=temp-reference_K))
     if thermal_straps is not None:
         history["strap_W"] = strap_rates(T)
     if P is not None:
