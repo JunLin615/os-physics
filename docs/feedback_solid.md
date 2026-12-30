@@ -571,3 +571,38 @@ the offsets, and no branch count or long-term behavior is certified.
 0.01503、0.01401 K。下转折附近 3.4777366 W 双解低于冻结下转折功率，
 较冷解主增长率约 +4.69 s⁻¹，较热解约 −4.63 s⁻¹。仅为局部离散增长率，
 网格造成的转折变化更大，未认证分支总数或长期行为。
+
+## Omitted odd modes at fixed slopes / 固定斜率下的奇模态截断
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.feedback_solid_odd_tail --m 2 4 6 8 --modes 128
+```
+
+Hold each sampled temperature field, power and finite-difference film
+slope D fixed. For odd x and even y, the parity-extended cell averages
+have disjoint supports. Parseval gives their full unweighted Gram matrix
+(m/width)² I. Subtract the retained Gram matrix and multiply by the kernel
+scale 1/(100 L m²) and maximum omitted impedance bound 1/[π(2N+1)].
+Adding this positive semidefinite remainder bound to the truncated G
+gives an upper matrix. For positive gain the maximum of xᵀDx/(xᵀG⁻¹x)
+increases monotonically with G in matrix order even for mixed signs of D.
+Clip negative maxima to zero.
+
+For N=128, across 92 samples per grid the largest clipped gains lie
+approximately in [1.3029,1.3059], [0.8286,0.8331], [0.7378,0.7401] and
+[0.7447,0.7463] for m=2,4,6,8. Omitted odd modes alone cannot lift the
+latter three sampled maxima to unity under these assumptions. The estimate
+excludes numerical roundoff, changes in equilibrium or slope, intermediate
+temperatures, other symmetry sectors and cell discretization.
+
+固定每个采样温场、功率与差分膜层斜率 D。x 奇 y 偶延拓的热格平均函数
+支集互不重叠，帕塞瓦尔恒等式给出完整无权格拉姆矩阵 (m/width)² I。
+扣除保留部分，乘核系数 1/(100 L m²) 与遗漏阻抗上界 1/[π(2N+1)]，
+得到半正定余项上界。加到截断核 G 得上界矩阵。即使 D 正负混合，
+正增益时 xᵀDx/(xᵀG⁻¹x) 最大值随 G 在矩阵序下单调不减。负最大值取零。
+
+N=128 时每格 92 次采样，m=2、4、6、8 的截零后最大增益分别约在
+[1.3029,1.3059]、[0.8286,0.8331]、[0.7378,0.7401]、[0.7447,0.7463]。
+在上述假设下，仅补齐奇模态不能让后三组采样最大值达到一。未计舍入、
+平衡态或膜斜率变化、中间温度、其他对称子空间及热格离散误差。
