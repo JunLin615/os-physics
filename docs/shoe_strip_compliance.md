@@ -380,3 +380,39 @@ interpolation errors. Tests include a variable area giving log(2).
 2n+1 次，精确算术下 n+1 点高斯求积足够。本例四项半径小于
 2e−23 N·s，比普通舍入误差还小。未计舍入、事件位置、空间及运动插值
 误差。测试含变面积对数积分 log(2)。
+
+## Work between partner changes · 换面间摩擦功
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m benchmarks.shoe_partner_motion
+python -Werror -m unittest test_shoe_partner_motion
+```
+
+Use the same failed 12-point states. Keep the saved trials and pressures.
+Within each step move all vertices linearly, split at partner changes
+and opening or closure events and sample each piece in 2k equal intervals.
+Reproject each new point, then replay affine pressure and trial increments
+on those intervals. An interior exit rejects work reconstruction because
+the release law at an edge is unspecified. An independent flat stroke
+crosses the diagonal and gives cap times travel beyond the elastic limit.
+
+沿用失败的 12 点状态，保留保存点的试应力和压力。在步内线性移动各顶点，
+按换面与开闭时刻分段，各段等分为 2k 个小区间。在新增点重新投影，
+按区间线性压力与试应力增量回放。步内越界因缺少边缘释放律而拒绝重算功。
+平面跨对角线解析对照得摩擦上限乘超出弹性限的行程。
+
+| k | Outward change 去程变化 (nJ) | Return change 回程变化 (nJ) |
+| --- | --- | --- |
+| 1 | −3.0330 | −3.0409 |
+| 2 | −3.7908 | −3.8008 |
+| 4 | −3.9797 | −3.9903 |
+| 8 | −4.0267 | −4.0375 |
+
+Changes are relative to the endpoint work of 174.262 and 173.963 µJ.
+The return shear resultant still exceeds the limit by 0.475 N.
+Temporal refinement alone leaves the spatial failure and the need for
+mechanical rebalancing unresolved.
+
+以端点功 174.262、173.963 µJ 为基准。回程剪力合量仍超限 0.475 N。
+单独加密时间未解空间失效与力学重平衡。
