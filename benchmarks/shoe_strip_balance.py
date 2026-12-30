@@ -252,6 +252,7 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
         if repartner:
             row["partner"] = {name: v.tolist() for name, v in partner.items()}
             row["partner"]["area_m2"] = traction.weight.tolist()
+            row["partner"]["shoe_shape"] = traction.N.tolist()
         if force_fronts is not None:
             exact = operator(x[nodes], local, pressure, 1.) @ np.ones(len(nodes))
             row.update(sample_normal=sample_normal, samples=len(traction.weight),

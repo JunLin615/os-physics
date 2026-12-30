@@ -172,3 +172,38 @@ balance, with spatial and time errors unresolved.
 附加压入则没有两端均承压的跨面点。原 168 点分区横移 6 µm 时 6 点
 越界，拒绝计算。合成对照保留原配对警示，仅核对历史传递与力平衡，
 时空误差未决。
+
+## Reuse partner samples for heating · 沿用配对积分点传热
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m benchmarks.shoe_strip_partner_heat
+python -Werror -m unittest test_shoe_partner_heat
+```
+
+Pass `repartner=True` to path with the same fronts and level for both
+integrations. Replay checks every stored shoe interpolation row and
+area against the requested rule. Use the sampled pressure and trial
+history throughout, including entry and release. In the platen material
+chart the projected position is NY−trial/kₜ, with Y the original yz.
+Add returned shear divided by kₜ to obtain the slip anchor used for heat.
+Between bin endpoints the active anchor path is still approximated by
+chords. Both bodies expand and each node has a [local heat balance](shoe_strip_transfer.md).
+
+在 path 中传 repartner=True，两种积分使用相同分区与层级。复算时逐步核对
+保存的垫块插值行和面积，进入与开离也按采样压力及试应力历程计算。以 Y
+表示原始 yz，平板材料坐标中的投影位置为 NY−试应力/kₜ，再加返回剪应力
+除以 kₜ 得到传热滑移锚点。热格端点间的活动轨迹仍按弦段近似。两体均
+热胀并核对各节点[局部热账](shoe_strip_transfer.md)。
+
+With sampled normals in both runs and platen expansion 1 µ/K, refreshing
+the partner changes compression from 3.07452 to 3.06574 N and work from
+13.1421 to 13.1557 nJ. The coldest platen node warms by 71.38 µK relative
+to the fixed pairing run. All sampled paths have thermal coverage and
+maximum nodal residual below 4e−17 J. Neither result bounds errors from
+unsampled contact, time stepping, or the thin sheet approximation.
+
+两例均采样法向，平板热胀系数 1 µ/K。更新配对后压紧力由 3.07452 降至
+3.06574 N，摩擦功由 13.1421 增至 13.1557 nJ，平板最低温节点比固定
+配对高 71.38 µK。热轨迹采样均获覆盖，各节点残差小于 4e−17 J。
+未界定漏采接触、时间步与薄板近似误差。
