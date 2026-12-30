@@ -18,17 +18,27 @@ COUNT = 172
 LIMIT = 1e-8
 
 
-def patch_modes(p, count=None):
+def patch_system(p):
     m, k, load, read = analytic(p)
     k += 480.*directional(p, 90.)
-    square, modes = eigh(np.asarray(k, float), np.asarray(m, float))
+    side = read.reshape(3, -1)[[0, 2, 1]].ravel()
+    return dict(stiffness=np.asarray(k, float), mass=np.asarray(m, float),
+                read=np.asarray([side, read], float),
+                loads=np.array([np.asarray(load[:, j], float) for j in (1, 2)]))
+
+
+def patch_project(system, square, modes, count):
     if square[0] <= 0:
         raise ArithmeticError("nonpositive eigenvalue")
     if count is not None:
         _check_count(count, square)
-    side = read.reshape(3, -1)[[0, 2, 1]].ravel()
-    projection = np.asarray([side, read], float) @ modes
-    return square, projection, np.array([np.asarray(load[:, j], float) @ modes for j in (1, 2)])
+    return square, system["read"] @ modes, np.array([row @ modes for row in system["loads"]])
+
+
+def patch_modes(p, count=None):
+    system = patch_system(p)
+    square, modes = eigh(system["stiffness"], system["mass"])
+    return patch_project(system, square, modes, count)
 
 
 def ritz(p, count=None):
