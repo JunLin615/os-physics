@@ -3839,3 +3839,33 @@ returns 24 centre traces. Cell numbers are local to each grid.
 平均。约束、材料分配及面力仍需另行重建。合成热杆中心四份读数，向左或右
 移动一个浮点间隔只取对应材料两份。角点八份，仅第二材料内轴向应力差已超
 4 MPa。改 2×2×2 网格中心取 24 份。单元号只在各自网格有效。
+
+### Hold the stress threshold fixed / 固定应力门槛
+
+For thermal_overlap with mechanics, pass `stress_thresholds` such as
+`{"hot":{"criterion":"von_mises_max","at_least_Pa":14000000}}`.
+Choose von_mises_max, principal_max or negative_principal_min.
+The latter compares minus the smallest eigenvalue with the specified
+signed threshold. Read `mechanics.stress_extrema.thresholds.hot`.
+This closed comparison includes a constant field at equality. The
+older stress_limits comparison for linear components remains strict.
+Use peak_bisections to refine either absolute or relative volumes.
+
+`OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.layer_levels`
+gives the following hot equivalent stress volumes in mm³ after six
+bisections. Changing the mesh still matters with thresholds held fixed.
+At 14 MPa on 4×1×1, the initial interval is about 0.670–63.464 mm³.
+
+| Grid / 网格 | ≥14 MPa | ≥16 MPa |
+|---|---:|---:|
+| 2×1×1 | 0.00025–0.00037 | 0 |
+| 4×1×1 | 1.295–1.933 | 0.00229–0.00326 |
+| 2×2×2 | 0 | 0 |
+| 4×2×2 | 0.549–0.681 | 0.00018–0.00026 |
+| 6×2×2 | 2.883–3.585 | 0.13698–0.17851 |
+
+上述 stress_thresholds 按给定应力直接比较，可选等效应力、最大主应力或
+最小主应力的相反数，含等号。原线性分量 stress_limits 仍严格大于。
+绝对门槛或相对峰带均可用 peak_bisections 细分。表为同一热杆细分六层
+的等效应力体积（mm³）。4×1×1 的 14 MPa 原区间约 0.670–63.464 mm³。
+固定门槛后网格影响依然明显，不能直接选型。
