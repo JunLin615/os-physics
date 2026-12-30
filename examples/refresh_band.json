@@ -1,0 +1,7 @@
+{
+  "kind":"refresh_band",
+  "source":"Synthetic synchronous probes with bounded clock intervals",
+  "times_s":[0,0.01,0.1,0.11,0.23,0.24],
+  "channels_K":{"a":[300,301,301,302,302,303]},
+  "min_period_s":0.10, "max_period_s":0.13
+}

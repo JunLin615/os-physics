@@ -2129,3 +2129,46 @@ or extrema over all phases and read times.
 按右端点排序，每次遇到尚未覆盖的区间就选其末点，触发选择的区间
 两两不交，故总保留数最少。示例 200100 微秒时两次最多漏掉 4007
 次中的 6 次、4209 次中的 1 次。仅限返回的时序，不能确认实际漏读。
+
+### Variable refresh intervals / 刷新间隔可变
+
+```sh
+os-physics examples/refresh_band.json
+for opts in '' '--labels' '--labels --fixed' '--labels --upper-us 200245'; do
+  python -Werror -m benchmarks.fin_refresh_band ../50ss1.csv ../50ss2.csv $opts
+done
+```
+
+Use fixed simultaneous read times and arbitrary refreshed vectors
+with independent closed error bins. Each interval between bank updates
+may change within [L,H]. At time t the most recent update must lie in
+(t−H,t], as a tie uses the new state. Start from this full interval.
+Across each gap retain the old times and generate successive new times
+by adding [L,H] and intersecting with the gap, excluding its left end.
+At the next read restrict the union by age and by the earliest possible
+start of the constant suffix. The last update must follow the read
+immediately preceding this suffix. Intervals remain left-open and
+right-closed. Backtrack through intermediate updates for a witness.
+The work limit counts propagated intervals. Exhaustion raises an error.
+
+The installed example requires three updates in (0,10], (100,110]
+and (230,240] ms. With L=100 ms extra updates cannot fit between
+these three. Their successive spacings must be below 110 ms then
+above 120 ms, excluding any fixed period in the supplied band.
+
+The benchmark uses integer µs and bisects L with H fixed at 210000.
+Nominal 200 ms reads give largest feasible L of 200183 and 200081
+µs. Using printed labels gives 200201 and 200093 µs. With labels
+and H reduced to 200245, the first falls to 200175. With labels,
+H=210000 and zero reading error, the pair is 200057 and 200093.
+Each trial allows different clocks within the band. A feasible
+schedule places no bound on physical bandwidth.
+
+安装例固定同步读取，允许整组更新间隔逐次改变。最近更新时刻应在
+(t−H,t] 内。跨读数间隙保留旧时刻，并反复加上允许的间隔范围，
+裁剪到间隙内，再按最大年龄和相容保持段剔除。回溯输出一条刷新
+历程。算例前三个必须更新的窗要求前后间隔分别小于 110 毫秒和
+大于 120 毫秒，且不能插入额外更新，故范围内恒定周期无解。实测
+记录仅用于评分后分析。按时间标签、允许 210000 微秒上限时，两次
+允许的最大整微秒下限为 200201、200093。将上限压低至 200245 微秒，
+第一次降至 200175。未识别实际时钟或热带宽。
