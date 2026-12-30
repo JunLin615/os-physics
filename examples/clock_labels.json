@@ -1,0 +1,10 @@
+{
+ "kind":"clock_checks",
+ "source":"Synthetic exact end checks on printed label spans, not observed timing marks",
+ "scale":[0.999,1.001],
+ "rate":0.000001,
+ "runs":{
+   "first":{"end_s":801.63,"checks_s":[[801.63,801.63,801.63]]},
+   "second":{"end_s":842.03,"checks_s":[[842.03,842.03,842.03]]}
+ }
+}
