@@ -1959,3 +1959,26 @@ alone gives no physical branch or time-error guarantee.
 的残差，空列表表示同时通过。合成最高温首猜二分后首步八轮，前四轮
 三项均超限，接着三轮压力与可逆功率仍超限。次步一次通过。四分后为
 6、1、1、1 轮。各网格初场相同，接受不能保证物理分支或时间精度。
+
+### Subdivide the contact face / 细分接触面
+
+```sh
+python -Werror -m benchmarks.shoe_face_checks --background 4000 --halvings 4
+python -Werror -m benchmarks.shoe_face_checks --background 4000 --halvings 4 --emit | os-physics --analysis stop_starts - --fields levels/1/trials/0/accepted_iterations/1
+```
+
+Interpolate the three coarse first guesses to 27 nodes. Keep the cold
+initial state and the 320 K bath. Use 4000 W/(m² K) background conductance
+on the entire stop in addition to the local pressure term. For clipped
+faces the accepted trace includes the mechanically active area in m².
+With the cold guess at 2.5 s, 1, 2, 4, 8 and 16 steps report 1.217 µN,
+3.132, 8.892, 12.354 and 14.364 N respectively. Active area grows
+from 0.000573 to 27.062 mm². The summary counts first passes from one
+in interval zero. A first pass can be lost on the next iteration.
+These synthetic results leave spatial and temporal errors open.
+
+粗网格三组首猜插至 27 点，初场仍冷，热浴 320 K。接触面全域加背景热导
+4000 W/(m² K)，局部压力项另计。裁切面接受记录包含力学接触面积。
+冷首猜在 2.5 秒末由一步至十六步，力从约 1.217 微牛增至 14.364 牛，
+面积从 0.000573 增至 27.062 平方毫米。摘要首步各项首次通过从一计，
+后续仍可能超限。合成时空误差未决。
