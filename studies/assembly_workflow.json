@@ -152,14 +152,18 @@
             0.001,
             0
           ]
-        ]
+        ],
+        "tetrahedra": null,
+        "cell_stress_Pa": null
       },
       "bind": {
         "mesh_frame": "steps/half/case/structure/frame",
         "nodes_m": "steps/half/case/structure/nodes_m",
         "triangles": "steps/half/case/triangles",
         "temperature_K": "steps/half/fields/temperature_K",
-        "displacement_m": "steps/half/fields/structure/displacement_m"
+        "displacement_m": "steps/half/fields/structure/displacement_m",
+        "tetrahedra": "steps/half/case/structure/tetrahedra",
+        "cell_stress_Pa": "steps/half/fields/structure/stress_Pa"
       }
     }
   ]

@@ -254,16 +254,70 @@ def _edge_correction(triangles, ids, weights, d, mid_edges, mid_displacement_m):
     return correction
 
 
+def _cell_samples(nodes, triangles, tetrahedra, cell_stress_Pa, candidates):
+    """Export every adjacent cell value, including both sides of an internal face."""
+    from itertools import combinations
+
+    cells = np.asarray(tetrahedra)
+    stress = np.asarray(cell_stress_Pa, dtype=float)
+    if (cells.ndim != 2 or cells.shape[1] != 4 or not len(cells)
+            or cells.dtype.kind not in "iu" or cells.min() < 0 or cells.max() >= len(nodes)):
+        raise ValueError("provide tetrahedra as four valid mesh indices per cell")
+    if stress.shape != (len(cells), 6) or not np.isfinite(stress).all():
+        raise ValueError("cell_stress_Pa requires six finite components per tetrahedron")
+    faces = [tuple(sorted(ids)) for ids in triangles]
+    owners = {face: [] for face in faces}
+    seen = set()
+    for index, ids in enumerate(cells):
+        key = tuple(sorted(ids))
+        if len(set(key)) != 4 or key in seen:
+            raise ValueError("duplicate tetrahedron or repeated vertex")
+        seen.add(key)
+        for face in combinations(key, 3):
+            if face in owners:
+                opposite = next(v for v in key if v not in face)
+                owners[face].append((index, opposite))
+    if any(len(rows) not in (1, 2) for rows in owners.values()):
+        raise ValueError("each surface triangle must have one or two adjacent tetrahedra")
+    sides = []
+    for face, indices in zip(faces, triangles):
+        a, b, c = nodes[indices]
+        normal = np.cross(b-a, c-a)
+        normal /= np.linalg.norm(normal)
+        records = []
+        signs = set()
+        for cell, vertex in owners[face]:
+            dot = normal @ (nodes[vertex]-a)
+            if not np.isfinite(dot) or dot == 0 or np.sign(dot) in signs:
+                raise ValueError("degenerate or overlapping cells at a sampled face")
+            signs.add(np.sign(dot))
+            outward = -np.sign(dot)*normal
+            xx, yy, zz, xy, yz, zx = stress[cell]
+            tensor = np.array([[xx, xy, zx], [xy, yy, yz], [zx, yz, zz]])
+            records.append(dict(cell=cell, mean_stress_Pa=stress[cell].tolist(),
+                                outward=outward.tolist(),
+                                mean_stress_times_normal_Pa=(tensor @ outward).tolist()))
+        sides.append(records)
+    return [dict(**hit, adjacent=sides[hit["triangle_index"]]) for hit in candidates]
+
+
 def _surface(points_m, nodes_m, triangles, displacement_m=None, temperature_K=None,
              normals=None, datum=None, tolerance_m=1e-9,
-             mid_edges=None, mid_displacement_m=None, target_normals=None, max_angle_deg=None):
+             mid_edges=None, mid_displacement_m=None, target_normals=None, max_angle_deg=None,
+             tetrahedra=None, cell_stress_Pa=None):
+    if (tetrahedra is None) != (cell_stress_Pa is None):
+        raise ValueError("pair tetrahedra and cell_stress_Pa")
+    candidates = [] if tetrahedra is not None else None
     quadratic = mid_edges is not None or mid_displacement_m is not None
     if quadratic and (mid_edges is None or mid_displacement_m is None or displacement_m is None):
         raise ValueError("quadratic sampling needs displacement_m, mid_edges and mid_displacement_m")
-    if displacement_m is None and (temperature_K is None or datum is not None):
+    if displacement_m is None and ((temperature_K is None and candidates is None) or datum is not None):
         raise ValueError("provide displacement_m for pose or temperature_K for sampling")
     ids, weights, out = _project(points_m, nodes_m, triangles, tolerance_m,
-                                        target_normals, max_angle_deg)
+                                        target_normals, max_angle_deg, candidates=candidates)
+    if candidates is not None:
+        out["cell_samples"] = _cell_samples(np.asarray(nodes_m, dtype=float), np.asarray(triangles),
+                                            tetrahedra, cell_stress_Pa, candidates)
     vertices = np.asarray(nodes_m, dtype=float)[ids]
     points = np.einsum("ij,ijk->ik", weights, vertices)
     out["projected_m"] = points.tolist()
