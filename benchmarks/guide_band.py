@@ -4,16 +4,10 @@ import json
 
 import numpy as np
 from numpy.polynomial.legendre import leggauss
-from scipy.linalg import cho_factor, cho_solve
 
 from benchmarks.stop_ritz import MODEL, W, K
-from os_physics._guide_ritz import basis, elasticity
-
-
-def _gram(p, left, right):
-    x, w = leggauss(p+1)
-    phi = basis(left+(x+1)*(right-left)/2, p)[0]
-    return phi.T @ (phi*(w*W*(right-left)/4)[:, None])
+from os_physics._guide_ritz import basis
+from os_physics.guide_strip import response as _response
 
 
 def response(p, guide, band, skew_m):
@@ -21,19 +15,7 @@ def response(p, guide, band, skew_m):
     bounds = {"full": (-1., 1.), "lower": (-1., 0.), "upper": (0., 1.)}
     if band not in bounds or not 0. < guide < np.inf:
         raise ValueError("positive guide stiffness and full, lower or upper band required")
-    bulk, (ix, iy, iz) = elasticity(p, MODEL)
-    x, y = ix[1].ravel(), iy[1].ravel()
-    free = np.setdiff1d(np.arange(len(bulk)), np.r_[ix[0].ravel(), iz[:, :, 0].ravel()])
-    spring = guide*np.kron(_gram(p, -1., 1.), _gram(p, *bounds[band]))
-    bulk[np.ix_(y, y)] += spring
-    backing = np.zeros((p+1, p+1))
-    backing[:2, :2] = [-skew_m/2, skew_m/2]
-    end = np.r_[x, y]
-    rhs = np.zeros((len(bulk), 1+len(end)))
-    rhs[y, 0] = spring @ backing.ravel()
-    rhs[end, 1:] = np.eye(len(end))
-    solution = cho_solve(cho_factor(bulk[np.ix_(free, free)]), rhs[free])
-    return solution[np.searchsorted(free, end)]
+    return _response(p, MODEL, guide, bounds[band], skew_m)
 
 
 def study(degree=4, guide=5e14, band="full", skew_nm=-.25, load_N=.5,

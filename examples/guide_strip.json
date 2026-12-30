@@ -1,0 +1,8 @@
+{
+  "kind": "guide_strip",
+  "metadata": {"source": "Synthetic finite lower guide, fixed displacement degree"},
+  "length_m": 0.02, "width_m": 0.01, "E_Pa": 7e10, "normal": [3,4,0],
+  "stiffness_N_m3": 5e12, "peak_m": 1.5e-9, "fall_m_s2": 2.4e-8,
+  "half_window_s": 0.5, "load_N": 0.5, "skew_m": -2.5e-10,
+  "guide_N_m3": 5e14, "guide_z_m": [0, 0.005]
+}
