@@ -1293,3 +1293,35 @@ print(endpoint(1)-endpoint(2))
 
 首段无漏热且两端各四分之一秒密度为 2 时，上式双精度相减比区间下界
 低一个浮点间距。保留该差异，高精度端点另行检查。
+
+### Window edges inside pulses / 窗边界穿过脉冲
+
+For a signed projection, add windows_s with one local [start, stop] in
+seconds per segment. Only window_J_s changes. Zero gain still skips a
+segment without resetting temperature. The common relative density has
+zero mean, so subtracting a linear term through the origin leaves the
+expected kernel unchanged. Split 32 equal panels further at each causal
+cutoff. Between cuts, bound the secant error by max |f″| times width
+squared over eight. Fill panels in order of their extreme bounds up to
+the density cap and total mass one. This relaxes the remaining centroid
+constraint. Group residual rows with identical trial rate histories
+before taking their dual norm. Different histories retain separate
+budgets, including inherited errors. Use small networks and short histories.
+
+给有符号投影增加 windows_s，每段指定一个以秒计的段内起止时刻。
+仅改变 window_J_s。跳过某段仍用零增益，温度继续传播。相对密度均值
+为零，可从核减去过原点的线性项。把 32 等分格再按因果截点切开，
+逐格用二阶导绝对值上界乘格宽平方除八包围割线误差，按上下界分别排序，
+在密度上限内填满单位总量，放松余下的重心约束。试算衰减率全历程相同
+的残差行先相加再取对偶范数，其他项分别计入含继承误差的预算。
+只宜用于小网络短历程。
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror - <<'PY'
+from benchmarks.pulse_projection import case, solve
+for leak in (0, 2**-15):
+    data = case(leak)
+    data["mode_references"]["difference"]["windows_s"] = [[.125,.625],[.375,.875]]
+    print(solve(data)["mode_references"]["difference"][-1]["window_J_s"])
+PY
+```

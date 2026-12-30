@@ -46,3 +46,52 @@ class Projection(unittest.TestCase):
                      dict(terms=[dict(weights=[1, 0])], window_gains=[1])):
             with self.assertRaises(ValueError):
                 mode_history(data["capacity_J_K"], data["initial_rise_K"], data["segments"], spec)
+
+    def test_partial_gates(self):
+        ctx = mpmath.mp.clone()
+        ctx.dps = 70
+        gates = [[.125, .625], [.375, .875]]
+        for leak in (0, 2**-15):
+            data = case(leak)
+            data["mode_references"]["difference"]["windows_s"] = gates
+            rows = solve(data)["mode_references"]["difference"]
+            for spans in ([(0, 1, 1)], [(.25, .75, 2)], [(0, .25, 2), (.75, 1, 2)]):
+                state = [0, 0]
+                total = 0
+                for i, (a, b) in enumerate(gates):
+                    for j, old in enumerate(state):
+                        k = ctx.mpf(data["segments"][i]["conductance_W_K"][j][j])
+
+                        def at(t):
+                            return old*ctx.exp(-k*t)+sum(
+                                r*(ctx.exp(-k*(t-min(t,v)))-ctx.exp(-k*(t-u)))/k
+                                for u,v,r in spans if t > u)
+
+                        heat = sum(r*max(0, min(b,v)-max(a,u)) for u,v,r in spans)
+                        total += (-1)**(i+j)*(heat+at(a)-at(b))/k
+                        state[j] = at(1)
+                    box = rows[i]["window_J_s"]
+                    lo, hi = box["joint"]
+                    x, y = box["separate"]
+                    self.assertTrue(x < 0 < lo <= total <= hi < y)
+                    self.assertEqual(box["residual_upper"] > 0, bool(leak))
+
+    def test_common_residual(self):
+        data = case(2**-15)
+        spec = data["mode_references"]["difference"]
+        spec.update(windows_s=[[.125, .625], [.375, .875]])
+        spec["terms"][1] = dict(weights=[-1, 0], rates_per_s=[1, 2])
+        row = solve(data)["mode_references"]["difference"][-1]["window_J_s"]
+        self.assertEqual(row["residual_upper"], 0)
+        self.assertLess(row["separate"][0], 0)
+        self.assertLessEqual(row["joint"][0], 0)
+        self.assertGreaterEqual(row["joint"][1], 0)
+
+    def test_instantaneous_and_zero_rate(self):
+        s = dict(duration_s=1, offsets_s=[.5], impulses_J=[[4]], conductance_W_K=[[0]])
+        spec = dict(terms=[dict(weights=[1])], windows_s=[[.25, .75]])
+        row, = mode_history([[2]], [1], [s], spec)
+        self.assertEqual(row["window_J_s"]["joint"], [2, 2])
+        for gates in ([], [[0]], [[.5, .5]], [[0, 1.5]]):
+            with self.assertRaises(ValueError):
+                mode_history([[2]], [1], [s], dict(spec, windows_s=gates))

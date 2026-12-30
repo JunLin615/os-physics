@@ -121,7 +121,7 @@ def projection(capacity, initial, segments, spec):
 
     terms = spec["terms"]
     gains = spec.get("window_gains", [1]*len(segments))
-    if (set(spec)-{"terms", "window_gains"} or not isinstance(terms, list) or not terms
+    if (set(spec)-{"terms", "window_gains", "windows_s"} or not isinstance(terms, list) or not terms
             or not isinstance(gains, list) or len(gains) != len(segments)):
         raise ValueError("provide mode terms and optional gain per segment")
     controls = []
@@ -169,4 +169,7 @@ def projection(capacity, initial, segments, spec):
         output.append(dict(end_J=enclose(end, end_error, end_box, shape),
                            integral_J_s=enclose(area, area_error, area_box, shape),
                            window_J_s=enclose(window, inherited, separate, shape)))
+    if "windows_s" in spec:
+        from ._pulse_windows import exposures
+        exposures(capacity, initial, segments, spec, controls, output)
     return output
