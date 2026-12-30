@@ -3339,3 +3339,27 @@ changes the y force by +90.6 µN relative to the uncompressed restart.
 均低于 0.077 nN。投影最低温升仍有 −1.2450 µK，y 力较原场增加
 90.6 µN。此处仅重平衡离散末步，未重算压缩后的准备步，与上节
 曝光计算采用不同时空求积，不能据此认定冻结场偏差已消失。
+
+Vary `benchmarks.shoe_strip_rebalance.compare(depth=d)` at fixed 2×2
+contact cells. Through the 20 mm thickness use d uniform bricks, and
+d/2 for the intermediate coarse field. The ratio fine/coarse on the
+face must divide d so that both grids share the same P1 refinement.
+Both mechanical and thermal volume meshes change, including preparation.
+
+固定接触面 2×2 单元，在 20 mm 厚度上均分 d 层，中间粗场 d/2 层。
+为保持 P1 嵌套，面内细粗比例须整除 d。准备和重启的热学、力学
+体网格一起改变。表中列出末点测区温升和投影相对原场的 y 力差。
+
+| d | Original 原场 µK | Averaged 平均 µK | Projected 投影 µK | ΔFy µN |
+|---|---:|---:|---:|---:|
+| 2 | 11.9072 | 3.4553 | 5.8341 | +90.6 |
+| 4 | 21.5832 | 6.2615 | 10.4215 | −73.8 |
+| 8 | 40.8432 | 11.8978 | 19.7925 | −135.9 |
+
+The force shift changes sign. Even 2.5 mm bricks are thick compared
+with √(αΔt) = 0.1 mm at α = 10⁻⁵ m²/s. The minimum projected endpoint
+at d=8 is −3.0700 µK. Neither the temperature nor force shift is resolved.
+
+力差出现换号。热扩散率 10⁻⁵ m²/s、步长 1 ms 时扩散长度仅 0.1 mm，
+八层时每层仍厚达 2.5 mm，投影末点最低温升为 −3.0700 µK。温升与
+力差均未收敛。

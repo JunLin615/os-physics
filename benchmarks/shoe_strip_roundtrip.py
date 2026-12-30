@@ -9,11 +9,13 @@ from .shoe_strip_gate import _solve
 
 
 def _compress(rows, grid, coarse, projection=False):
-    n = grid["shape"][0]
+    depth, n, nz = grid["shape"]
     if type(coarse) is not int or coarse < 1 or n % coarse:
         raise ValueError("coarse count must divide fine count")
     factor = n//coarse
-    shape = [coarse]*3
+    if nz != n or depth % factor:
+        raise ValueError("square contact mesh and compatible depth required")
+    shape = [depth//factor, coarse, coarse]
     P = mesh.refinement(shape, factor)
     cells = np.array(grid["tetrahedra"])
     # Default equal-volume tetrahedra, total capacity 2 J/K.
@@ -24,7 +26,8 @@ def _compress(rows, grid, coarse, projection=False):
         R, mass = mesh.restriction(shape, factor, cap)
         project = R.dot
     nodes = grid["node_sets"]["x+"]
-    ids = np.arange((n+1)**3).reshape((n+1,)*3, order="F")[::factor, ::factor, ::factor]
+    dims = (depth+1, n+1, n+1)
+    ids = np.arange(np.prod(dims)).reshape(dims, order="F")[::factor, ::factor, ::factor]
     injection = np.searchsorted(nodes, ids[-1].ravel(order="F"))
     old = mesh.solve(shape, grid["size_m"], grid["frame"])
     trace = P[nodes][:, old["node_sets"]["x+"]]
