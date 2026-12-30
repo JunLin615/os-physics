@@ -649,3 +649,44 @@ pass all four corners and fail inside.
 合成中点力在四角最高 120 牛，内部两侧刚触时约 142.857 牛，
 故仅查四角会漏报 130 牛限值。变化量由外部指定，未计算加热功率
 或热反馈。
+
+### Can another branch remain at positive capacity? / 正热容支路能否多解？
+
+```sh
+python -c 'import json,sys; print(json.dumps(dict(json.load(sys.stdin),branch_ceiling_K=321)))' <examples/axial_bank_cycle.json | os-physics - --fields branch_check
+```
+
+For the exact cell ODE, U=T exp(−βF) in each rod stays positive and
+below or at the larger of the initial and hottest bath temperatures
+for that rod. Internal conductances are positive. At the boundary the
+effective bath in U is the prescribed temperature times exp(−βF),
+with nonnegative conductance. This maximum principle also holds
+through the bath changes.
+
+Supply a candidate true temperature ceiling C. With local springs k,
+expansion per kelvin a and gaps g, let d=max(0,a(C−T₀)−g).
+Static balance gives ‖F/√k‖² ≤ FᵀHF = Fᵀfree ≤ ‖F/√k‖ ‖√k d‖.
+On the nonnegative ball of radius ‖√k d‖, bound each F by √k times
+the radius. If every upper U times exp(β times its force cap) is
+strictly below C, static rebalance maps this ball into itself.
+If max(k a β C)<1, the map contracts in that norm. The fixed point
+depends Lipschitz continuously on U, so the finite cell evolution
+is unique across contact changes. Even a second root outside this
+ball at the same U cannot have k a β Tmean<1 in every rod. Along
+the force segment between roots each exponential derivative is
+bounded by its larger endpoint value, again giving strict contraction.
+
+The 321 K trial gives slope ≤0.005288 and temperature caps about
+320.1461, 315.1439 and 320.1461 K (rounded up). The 320 K trial
+is inconclusive. These sufficient inequalities use ordinary floating
+point. They do not enclose integration, spatial or roundoff error,
+exclude roots with lost local capacity, or count event times.
+
+变换温度 U 服从离散最大值原理，上界逐杆取初温与各浴温最大值。
+假定真温上限 C，先由静力功等式得到加权力球，再用球内最大压力
+检查还原真温是否仍低于 C。若还满足最大局部反馈斜率小于一，
+则球内收缩，固定点随 U 利普希茨连续，精确半离散历程唯一。即使
+另一根在球外，只要两根各杆均满足上述局部正热容条件，沿连线的
+指数导数不超过两端较大值，也会导出收缩矛盾。321 K 通过，320 K
+未决。未排除失去正热容的根。普通浮点检查，不含时空误差、舍入
+保证或事件计数。
