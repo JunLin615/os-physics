@@ -2556,3 +2556,45 @@ No measured interface, rocking feedback or floating-point enclosure.
 均分时原半空间与 1 mm 厚度平均模型为 +25.175 至 +25.224 nJ，两体
 厚度求解后反号。原份额 0.8723134332533325 下 1 mm 绝热平板仍为
 +37.686 至 +38.212 nJ。分热为输入假设，无界面实测、摇摆反馈或浮点包络。
+
+### Pressure-independent material strips / 独立于压力的材料条带
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_partner_stripes test_partner_common_heat test_partner_square
+python -Werror - <<'PY'
+import json
+from benchmarks.shoe_partner_square import motion
+with open('../strip52.json','x') as f:
+    json.dump({'model':motion(.002,'reset')},f,default=lambda x:x.tolist())
+PY
+python -Werror -m benchmarks.shoe_partner_common_heat ../strip52.json --strip-order 2 --bins 1 --contrast
+python -Werror -m benchmarks.shoe_partner_common_heat ../strip52.json --strip-order 2 --bins 1 --contrast --cuts-m 2e-7 4e-7 .002
+```
+
+On the original 10 mm square choose physical cuts along y (axis 0)
+or z (axis 1). Place Gauss points on each strip, then split the other
+coordinate at the material diagonal and integrate both pieces by Gauss.
+The weights include both interval widths. The same rule is used on every
+path, independently of the deformed mesh, pressure map or saved times.
+This option excludes the end-partition and interior-level options.
+All thermal and conductance settings remain available.
+
+For the 2 mm synthetic motion without cuts none of the eight points
+returns from outside. The apparent reset-minus-carried work is zero.
+Cutting at yield, twice yield and stroke gives 32 points. The sampled
+return area becomes 20 mm² and work becomes 799.88 nJ, agreeing with
+the independent moving strip integral. This agreement does not verify
+the moving nodal heat allocation. The paired outgoing estimate is
+−82.0 pJ with an allocation radius over 24 nJ. Test an independent
+axis or partition before interpreting narrow fronts.
+
+在原 10 mm 方块上按 y（轴 0）或 z（轴 1）给出材料切点，沿另一坐标
+在三角形对角线上分段，两个方向均作高斯求积，计入区间宽度。全程、
+各路径共用材料点，独立于变形、压力图和保存时刻。不可同时指定末态
+分区或内点加密。热步和热导设置保留。
+
+2 mm 合成运动不切分时八点全未再入，清零减继承的耗散显示为零。按
+屈服位移、两倍屈服位移和行程切分后，32 点得到再入面积 20 mm²、
+耗散差 799.88 nJ，与独立移动条带积分一致。配对净流出估计 −82.0 pJ，
+仅分配半径已超过 24 nJ，不能据总量验证节点分配或判定符号。
