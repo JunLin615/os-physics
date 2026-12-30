@@ -5,7 +5,7 @@ from .pulse_reference import _decay, _number, _outward, _single_rate
 
 
 def asymmetric_pair(capacity_J_K, bath_W_K, link_W_K, duration_s, offsets_s,
-                    impulses_J, support_s, max_rate_per_s, *, shared=False):
+                    impulses_J, support_s, max_rate_per_s, *, shared=False, exposure_s=None):
     """Enclose the end temperature difference T1−T2 for bounded positive pulses."""
     c, d = map(_number, capacity_J_K)
     b, e = map(_number, bath_W_K)
@@ -44,8 +44,32 @@ def asymmetric_pair(capacity_J_K, bath_W_K, link_W_K, duration_s, offsets_s,
     base = ref["minimum"][0], ref["maximum"][1]
     storage = _outward([x+y for x, y in zip(base, correction)])
     combined = _modal_bounds(c, d, p, q, h, t, pulses, shared, storage) if gamma else storage
-    return dict(uncorrected_K=_outward(base), correction_K=_outward(correction),
-                end_difference_K=storage, modal_difference_K=combined)
+    result = dict(uncorrected_K=_outward(base), correction_K=_outward(correction),
+                  end_difference_K=storage, modal_difference_K=combined)
+    if exposure_s is not None:
+        from ._shared_pulse import _mul
+
+        if not isinstance(exposure_s, (list, tuple)) or len(exposure_s) != 2:
+            raise ValueError("exposure_s needs start and stop after the segment")
+        start, stop = map(_number, exposure_s)
+        if not 0 <= start < stop:
+            raise ValueError("exposure_s needs 0 <= start < stop")
+        if not gamma:
+            mean = _outward(_mul(base, _gate(k, start, stop)))
+        else:
+            # Nonnegative states and non-increasing total stored heat.
+            total = sum(x+y for _, _, _, x, y in pulses)
+            energy = _outward((-total/d, total/c))
+            mean = _modal_bounds(c, d, p, q, h, t, pulses, shared, energy, (start, stop))
+        result["exposure_difference_K"] = mean
+    return result
+
+
+def _gate(rate, start, stop):
+    """Mean of exp(-rate*s) over one source-free exposure."""
+    from ._shared_pulse import _mul
+
+    return _mul(_decay(rate*start), _kernel(rate, Q(), stop-start))
 
 
 def _kernel(k, loss, age):
@@ -57,7 +81,7 @@ def _kernel(k, loss, age):
     return max(y[0], (x[0]-y[1])/(b-a)), min(x[1], (x[1]-y[0])/(b-a))
 
 
-def _modal_bounds(c, d, p, q, h, t, pulses, shared, independent):
+def _modal_bounds(c, d, p, q, h, t, pulses, shared, independent, exposure=None):
     """Use pointwise exponential envelopes to preserve a common waveform."""
     from math import isqrt
     from ._shared_pulse import _bounds, _mul, _point, _put
@@ -90,6 +114,10 @@ def _modal_bounds(c, d, p, q, h, t, pulses, shared, independent):
             # factor on the whole support before selecting either envelope.
             weight = (_decay(rate*(t-stop)+(upper-rate)*(t-start))[0],
                       _decay(rate*(t-stop))[1])
+            if exposure is not None:
+                # The mean decay decreases with rate for all s >= 0.
+                weight = _mul(weight, (_gate(upper, *exposure)[0],
+                                       _gate(rate, *exposure)[1]))
             _put(field, rate, _mul(amplitude, weight))
 
     limits = list(independent)
@@ -107,8 +135,10 @@ def _modal_bounds(c, d, p, q, h, t, pulses, shared, independent):
 
 def from_segment(capacity, initial, segments, spec):
     """Use the actual stored matrices after thermal_pulses input validation."""
-    if not isinstance(spec, dict) or set(spec) != {"shared"}:
+    if not isinstance(spec, dict) or set(spec) not in ({"shared"}, {"shared", "exposure_s"}):
         raise ValueError("pair_reference requires a shared flag")
+    if "exposure_s" in spec and spec["exposure_s"] is None:
+        raise ValueError("exposure_s needs two times")
     if len(initial) != 2 or any(initial) or len(segments) != 1:
         raise ValueError("pair_reference requires two initially cold nodes and one segment")
     s, = segments
@@ -121,4 +151,4 @@ def from_segment(capacity, initial, segments, spec):
         raise ValueError("pair_reference requires exactly symmetric conductance")
     return asymmetric_pair([capacity[0][0], capacity[1][1]], [a+b, d+c], -b,
                            s["duration_s"], s["offsets_s"], s["impulses_J"],
-                           s["support_s"], s["max_rate_per_s"], shared=spec["shared"])
+                           s["support_s"], s["max_rate_per_s"], **spec)
