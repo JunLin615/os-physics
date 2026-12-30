@@ -31,7 +31,7 @@ def sample_events(history):
 
 
 def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
-              frozen=False, exponential=False, max_iterations=12, tolerance_K=1.e-9):
+              frozen=False, exponential=False, snapshots=None, max_iterations=12, tolerance_K=1.e-9):
     """Iterate pressure with implicit Euler or use frozen cooling and exponential samples."""
     if (mass not in ("lumped", "consistent") or type(frozen) is not bool
             or any(type(k) is not int or k < 1 for k in (steps, max_iterations))
@@ -80,6 +80,8 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
                   tolerance_K=tolerance_K, stations_m=stations().tolist(), history=rows)
 
     def record(step, reaction, **details):
+        if snapshots is not None:
+            snapshots.append(transfer @ (t-offset))
         H, force, _ = law
         theta = H @ t
         watts = .4*force*theta

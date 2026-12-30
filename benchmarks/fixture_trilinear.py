@@ -48,7 +48,7 @@ def element(grad, volume, D, material, offsets, temperatures):
     return block, load
 
 
-def solve(body, field, counts):
+def solve(body, field, counts, *, linearization=None):
     """Synthetic fixture only. No applied forces apart from thermal strain and stops."""
     material, = body["materials"]
     for law in ("alpha_law", "stiffness_law"):
@@ -63,7 +63,7 @@ def solve(body, field, counts):
     fixed = set(body["fixed"])
     fixed.update(3*i+j for (a,b), i in mapping.items() for j in range(3)
                  if 3*a+j in fixed and 3*b+j in fixed)
-    indices, blocks = [], []
+    indices, blocks, volumes = [], [], []
     for cell in cells:
         x = xyz[cell]
         matrix = x[1:]-x[0]
@@ -81,12 +81,28 @@ def solve(body, field, counts):
         load[dofs] += force
         indices.append(dofs)
         blocks.append(block)
+        volumes.append(volume)
     stiffness = _sparse.matrix(indices, blocks, load.size)
     u = np.zeros_like(load)
     free = np.setdiff1d(np.arange(u.size), list(fixed))
     tangent, _ = _rollers.project((), len(xyz), edges, free, u)
     _stops.equilibrium(body["stops"], xyz, cells, edges, stiffness, load, u, tangent,
                        "check fixture restraints and conditioning")
+    if linearization is not None:
+        from scipy.sparse import diags
+        from os_physics.solid_modes import _quadratic_mass
+        B, area, _, patches = _stops._samples(body["stops"], xyz, cells, edges, len(u))
+        gaps = np.zeros_like(area)
+        bilateral = np.zeros(len(area), bool)
+        for s, _, k, gap, one_way in patches:
+            area[s] *= k
+            gaps[s] = gap
+            bilateral[s] = not one_way
+        active = bilateral | (B @ u > gaps)
+        mass = _sparse.matrix(indices, np.asarray(volumes)[:, None, None]*_quadratic_mass(), len(u))
+        linearization.update(stiffness=stiffness+B.T @ diags(area*active) @ B,
+                             volume=mass, free=free, B=B, gaps=gaps, active=active,
+                             bilateral=bilateral, initial=u)
     motion = u.reshape(-1, 3)
     return dict(displacement_m=motion[:len(xyz)], mid_edges=np.asarray(edges),
                 mid_displacement_m=motion[len(xyz):])
