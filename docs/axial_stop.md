@@ -318,3 +318,38 @@ reaching 281.41 N at 15 s. These are discrete predictions.
 插值的简单根。切触、步边和极近根无保证。合成 16 格时约 3.830 秒
 接触、6.520 秒脱开、12.040 秒再接触。需分开细化时间和空间，仍为
 均压轴向模型，未含横向失稳与独立多点。
+
+### Face integral through both switches / 两次换浴的端面积分
+
+```sh
+python -Werror -m benchmarks.axial_cycle_flux --hz 256
+python -Werror -m benchmarks.axial_cycle_flux --hz 512 --cells 16 32 64
+```
+
+Multiply **absolute** temperature and flux by exp(−αp/C). The transformed
+temperature solves the linear heat equation. Convolve the transformed
+flux with the insulated slab face kernel using three reflected image
+pairs and piecewise linear flux. Store separate values on either side
+of each switch. At each endpoint solve the scalar pressure law using
+the transformed mean, which reaches 305 K at zero-pressure touch.
+Locate sign changes by integrating the linear flux. The check can miss
+multiple crossings within an interval. It assumes the low-pressure
+branch, with no proof of uniqueness or image and time error enclosure.
+
+| Steps/s | First contact s | Release s | Return s | Final N |
+|---|---|---|---|---|
+| 128 | 3.812402 | 6.506539 | 12.025139 | 282.92180 |
+| 256 | 3.812536 | 6.507568 | 12.024641 | 282.97284 |
+| 512 | 3.812582 | 6.507918 | 12.024473 | 282.99013 |
+
+At 16, 32 and 64 cells the installed model gives 281.41046, 282.60315
+and 282.90029 N. Changing rtol from 1e−8 to 1e−10 and limiting steps
+to 50 ms changes each by less than 4e−8 N. This does not bound spatial
+error. Release at 64 cells is 6.508813 s.
+
+绝对温度与热流同乘指数因子，按线性热方程绝热板核做端面卷积。
+取三对镜像，热流分段线性，换浴左右分别保存。变换后均温在无压
+接触点为 305 K。据均温解压力，积分步内热流定位变号。未保证一步
+内多次过零、分支唯一性、镜像或时间误差。表中仅变时间分辨率。
+安装版 16、32、64 格末力分别约 281.410、282.603、282.900 N。
+各自收紧时间积分变化不足 4e−8 N，未消除空间误差。
