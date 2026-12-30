@@ -158,7 +158,7 @@ def _history_drive(times_s, base_m_s2, acceleration_logs):
 
 
 def history(structure, source, times_s, base_m_s2=None, mass_per_s=None, stiffness_s=None,
-            count=None, *, acceleration_logs=None):
+            count=None, *, acceleration_logs=None, relative_probes=None):
     """Relative motion from rest under linearly interpolated xyz base acceleration."""
     a, b = _settings(source, mass_per_s, stiffness_s)
     t, base, extra = _history_drive(times_s, base_m_s2, acceleration_logs)
@@ -189,6 +189,10 @@ def history(structure, source, times_s, base_m_s2=None, mass_per_s=None, stiffne
             slope = (force[i+1, j] - force[i, j])/dt
             q[i+1, j], v[i+1, j] = step @ [q[i, j], v[i, j], force[i, j], slope]
     acc = force - decay*v - w2*q
+    if relative_probes is not None:
+        from .base_probes import evaluate
+        extra["relative_probes"] = evaluate(relative_probes, structure, t, force, q, v,
+                                             w2, decay, phi)
 
     def xyz(values):
         return (values @ phi.T).reshape(len(t), -1, 3)

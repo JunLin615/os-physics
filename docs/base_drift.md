@@ -1322,3 +1322,40 @@ is a reproducibility example without calibration evidence.
 `response/acquisition`。测区采样不改变动力学网格。另行加密 `times_s`
 检查 Newmark 和测区应变插值误差，另核模态截断。八步示例差约
 11.321 微应变，仅用于复算，未实测。
+
+### Relative displacement probes / 基座相对位移测点
+
+```sh
+python -m benchmarks.base_probes | python -m os_physics --analysis base_history - --fields relative_probes/side
+```
+
+In modal `base_history`, add named `relative_probes` with `frame`,
+`point_m`, unit `axis`, normal projection limit `tolerance_m`, and
+physical `windows_s` start/stop pairs. Use the structure frame. Report
+every admissible exterior triangle in `candidates`, including ties,
+with the projected location and nodal weights. An empty list records
+missing coverage. Check these associations after remeshing.
+
+The predicted quantity is local displacement relative to the translating
+base along a fixed direction. On every piece of the acceleration drive
+augment each retained oscillator with its displacement integral. Split
+at the window limits and add local integrals before dividing by duration.
+Windows can overlap and do not change the original output grid. An optional
+calibrated displacement `log` supplies a separate, piecewise-linear mean
+for the same windows. `predicted_minus_log_m` is signed. Compare like
+references, axis, bandwidth and clocks. No lag, gravity or baseline fit
+is inferred. In this synthetic example the two discrepancies are about
+−1.981 and −17.281 µm. Neither is an acceptance limit.
+
+模态 `base_history` 可加入具名 `relative_probes`。在结构坐标系给出
+`frame`、位置 `point_m`、单位方向 `axis`、法向投影距离上限
+`tolerance_m` 和物理曝光起止时刻 `windows_s`。所有合格外表面三角形
+均列在 `candidates`，包括并列候选、投影位置和节点权重。空列表表示
+未覆盖。重新划分网格后需复查这些对应关系。
+
+预测量为相对平移基座沿固定方向的局部位移。在每个分段线性加速度区间
+给保留的模态振子增加位移积分状态，按窗端切分，累加各段面积再除以
+窗长。允许重叠，保持原输出时间网格。可选校准位移 `log` 独立按分段
+线性插值计算同窗均值。`predicted_minus_log_m` 为预测减日志。应保证
+参考系、轴向、带宽和时钟一致，未拟合滞后、重力或基线。合成例中差值
+约 −1.981、−17.281 µm，均不能用作验收门槛。
