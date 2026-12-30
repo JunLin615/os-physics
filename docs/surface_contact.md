@@ -2065,3 +2065,25 @@ cases by independent Laplace inversion in test_release_resistance.py.
 1e−5 m² K/W，1 ms 同能量恒功率与递减功率的 A 侧份额为 0.478803、
 0.509410，受热较多一侧反转，理想接触则为 0.75。用独立拉普拉斯
 反演核对。求积估计仅针对核积分，无温变热阻、后续交换、实测或反馈。
+
+The last two rows from `python -m benchmarks.release_resistance`
+use `collinear` for signed initial shear s, stiffness k, affine relative
+motion d and cap C declining linearly to zero. With b = −kd and
+σ = sign(s+b), solve s+bu = σC(1−u) at slip onset u. The remaining
+fraction is |s+b|/(C+σb). Evaluate the falling-power kernel only over
+that duration. For s+b = 0 the path has no loss and no share is defined.
+Assume all dissipation converts to heat and ignore heat-spot movement.
+
+For s = C = 0.5 MPa, k = 10¹² Pa/m, the above 1 ms case with d = 1 µm
+slips in reverse only in the final third. A takes 43.68% of 0.041667 J/m²
+versus 50.94% of 0.125 J/m² at rest. Compare totals to the vector law
+with test_release_reversal_heat.py. This prescribes motion without solving
+the contact equilibrium.
+
+末两行按给定共线仿射位移 d 计算。设试剪增量 b = −kd，末试剪符号
+σ = sign(s+b)，初剪 s、初上限 C。起滑后剩余比例 |s+b|/(C+σb)，
+只在此时段积分递减功率核。末试剪为零则无耗散，不定义份额。
+假定全部转热且忽略热斑移动。初剪与上限同为 0.5 MPa、刚度 10¹² Pa/m，
+上述 1 ms 工况给定 1 µm 位移仅末三分之一反向滑动，A 分得 0.041667 J/m²
+的 43.68%，位移固定则分得 0.125 J/m² 的 50.94%。总量与向量本构核对，
+未求接触平衡。
