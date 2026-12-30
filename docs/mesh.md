@@ -1916,3 +1916,41 @@ assumption. An independent offset observation cannot by itself impose it.
 25.055 µK 才可能同时匹配。若为 0、10 和 50 µK，最小最大标定残差为
 274.630、264.732 和 244.226 µK，只有最后一项满足。仅核对原四个标定
 示值。相同分流是额外条件，独立零偏观测本身无法保证。
+
+### Finite fraction readout resolution / 有限精度的分流观测
+
+```sh
+python -m benchmarks.panel_fraction_readout ../shared.json
+python -m benchmarks.panel_fraction_readout ../shared.json --reserve .00002
+for k in solid bead rejected; do
+  python -m benchmarks.panel_fraction_readout ../shared.json --channels "$k"
+done
+```
+
+Allow separate nonnegative splits summing to one, fixed across grids per
+hypothesis. Minimize the largest half difference across selected fractions.
+This is the smallest uniform absolute error radius permitting a common
+reading per channel. The channels are independently measured. Their noisy
+readings need not sum to one. Test an independent offset reading at the
+same time. Use exact rational checks on the suggested LP basis.
+
+With no kernel reserve, any one fraction alone can coincide even at
+identical offsets. Observing all three gives minimum radii 60.7684,
+36.5141, 0.1328 and 0 parts per million of total power at 0, 10, 25
+and 50 µK offset allowance. At 10 µK, reserving 20 µK for independent
+calibration kernel errors raises this to 134.7929 parts per million.
+This last test requires the **same** split to fit every allowed kernel
+perturbation. It cannot rule out a fit to one particular kernel. No pulse
+or actual sensor performance is inferred from these four-readout tests.
+
+允许不同假设分别使用非负且和为一的分流比例，各自在两网格上固定。
+最小化所选分流通道中最大的半差，得到允许各通道共同读数的最小统一
+绝对误差半径。各通道独立观测，含误差的读数不必和为一。同时约束独立
+零偏观测。对候选线性规划基作有理数复核。
+
+不预留热核误差时，即使零偏相同，任意单通道单独观测都可能完全重合。
+三通道同测时，零偏允许差为 0、10、25、50 µK，最小半径分别为总功率的
+60.7684、36.5141、0.1328、0 ppm。零偏允许差 10 µK 且标定热核预留
+20 µK 时为 134.7929 ppm。此时要求同一比例对全部允许扰动均能拟合，
+不能据此排除某一特定热核下的拟合。仅核对原四示值，未判断后续脉冲或
+实际传感器性能。
