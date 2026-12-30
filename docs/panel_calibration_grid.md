@@ -1191,3 +1191,32 @@ in `endpoint_order_reversals`. This does not certify floating accuracy.
 0.7499436–0.7500577。仅凭该界不能判定 0.75。256×64 的定值滞后
 对照曾因相邻浮点端点顺序颠倒而报不一致，现逐项取两个端点外包并
 报告逆序（含标称计算）。没有浮点精度保证。
+
+### Two feasible outcomes at the same depth / 同一深度的两个可行结论
+
+```sh
+python -Werror -m benchmarks.probe_depth_witness
+```
+
+Fix both spatial and temporal fast-side weights at .75 (outer half
+for depth), clock rate one and shift zero. Verify both calibration
+records again at each parameter point with independent fitted gains
+and baselines. Keep the 2.5 ms fast path fixed. Integrate the modal
+pulse independently with exponential primitives and 4096×256 counts.
+The spatial model and its tail estimate are shared.
+
+| Slow path 慢路 ms | Rise 温升 K | Margin above 0.4772665 K 余量 µK |
+|---:|---:|---:|
+| 4.49578125 | .47726674908 | +.24908 |
+| 4.50421875 | .47726624225 | −.25775 |
+
+Each truncation radius is 0.08510 µK or less. Both signs survive.
+With 64×16 neither is resolved. This demonstrates a conditional
+ambiguity on synthetic data. No allowance for floating point or
+model discrepancy. No transfer of measured rod parameters.
+
+外半层权重与快路权重各 .75，单位速率、零偏移。固定快路 2.5 ms，
+分别在两个参数点重新核实两次标定，幅值与基线按次独立拟合。
+用指数原函数独立积分模态脉冲，共用空间模型和尾界。4096×256
+计数下各截断半径不超过 0.08510 µK，两侧符号保留。64×16 时
+均未决。为条件性合成歧义，未包浮点或模型误差，未迁移实测杆参数。
