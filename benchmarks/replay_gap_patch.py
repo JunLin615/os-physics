@@ -13,7 +13,7 @@ from os_physics import _sparse, _stops
 from os_physics.contact_range import contact_moments
 
 
-def audit(subdivisions, depth=10):
+def audit(subdivisions, depth=10, *, update=None):
     model = coupon()
     model["anchors"]["right"]["stop"].update(gap_m=2.3e-6, subdivisions=subdivisions)
     original = _stops.equilibrium
@@ -49,11 +49,17 @@ def audit(subdivisions, depth=10):
         values = [(3*Q(a)+4*Q(b))/5 for a, b, _ in field.reshape(-1, 3).tolist()]
         coords = [list(map(Q, p)) for p in x.tolist()]
         coords.extend([(a+b)/2 for a, b in zip(coords[i], coords[j])] for i, j in edges)
-        rows = []
+        faces = []
         for tri in groups[0]["faces"]:
             ids = list(sorted(tri))
             nodes = ids+[mids[p] for p in combinations(ids, 2)]
-            rows.append(contact_moments([values[i]-gap(coords[i]) for i in nodes], 0, depth=depth))
+            faces.append(nodes)
+        if update is not None:
+            field, details = update(k, f, t, field, faces, [gap(p) for p in coords], spring)
+            result["rebalanced"] = details
+            values = [(3*Q(a)+4*Q(b))/5 for a, b, _ in field.reshape(-1, 3).tolist()]
+        rows = [contact_moments([values[i]-gap(coords[i]) for i in nodes], 0, depth=depth)
+                for nodes in faces]
         # Nominal equal-area triangles. Display endpoints rounded to nearest.
         def mean(key, factor):
             return [float(sum(column)*factor/len(rows)) for column in zip(*(r[key] for r in rows))]
