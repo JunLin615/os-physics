@@ -4,7 +4,7 @@ from functools import reduce
 
 import numpy as np
 from numpy.polynomial import legendre
-from scipy.linalg import solve_triangular
+from scipy.linalg import qr, solve_triangular
 
 from ._guide_ritz import responses, basis
 
@@ -163,6 +163,46 @@ def _cells(x, count):
     return np.diff(matrix, axis=0)*count/2
 
 
+def _pixel_energy(x,w,avg,width):
+    """Integrate squared residuals directly for polynomial and pixel fields.
+
+    w integrates the mean on [-1,1]. Both closures accept leading batch axes.
+    """
+    count = len(avg)
+    local = (2*np.arange(count)[:,None]+1+x)/count-1
+    transform = np.linalg.inv(legendre.legvander(x,len(x)-1))
+    evaluate = legendre.legvander(local,len(x)-1) @ transform
+    difference = (evaluate-avg[:,None,:])*np.sqrt(w/count)[None,:,None]
+    # Preserve the full norm, without truncating any small diagonal.
+    root = qr(difference.reshape(-1,len(x)),mode="economic")[1]
+    back = avg.T/(count*w[:,None])
+
+    def variance(field):
+        # I-Py Pz = (I-Py) + Py(I-Pz), with orthogonal summands.
+        centered = field-field[...,:1,:1]
+        first = (root @ centered)*np.sqrt(w)
+        second = (avg @ centered @ root.T)/np.sqrt(count)
+        return width**2*(np.sum(first**2,axis=(-2,-1))+np.sum(second**2,axis=(-2,-1)))
+
+    def tail(pressure):
+        # Split the pressure projection error into its pixel mean and
+        # the within-pixel variation of the polynomial projection.
+        jump = pressure-pressure[...,:1,:1]
+        projected = back @ jump @ back.T
+        error = jump-avg @ projected @ avg.T
+        return width**2*np.mean(error**2,axis=(-2,-1))+variance(projected)
+
+    return variance,tail
+
+
+def _without_translation(coefficients):
+    # The first two 1D basis functions sum to one. Subtract a rigid
+    # offset before evaluating the tensor polynomial, keeping all bubbles.
+    result = coefficients.copy()
+    result[...,:2,:2] -= coefficients[...,:1,:1]
+    return result
+
+
 def snapshot(p, x, scale, remainder, pixels, skew, load, time, u, end, gap, model, materials=()):
     L, W, E, K = model.length, model.width, model.modulus, model.stiffness
     # d is a polynomial, but the trial pressure is constant in each
@@ -178,7 +218,8 @@ def snapshot(p, x, scale, remainder, pixels, skew, load, time, u, end, gap, mode
     mean = a @ d @ a.T
     pressure = K*np.maximum(0., mean)
     projection = back @ pressure @ back.T
-    tail = W**2*np.mean(pressure**2)-np.sum(area*projection**2)
+    pixel_variance,pressure_tail = _pixel_energy(x,w,a,W)
+    tail = pressure_tail(pressure)
     traction = load/W**2*np.outer(1+x, 1+x)
     strain = _strain(x, p, u, model)
     trial = _stress(strain, model)
@@ -187,7 +228,7 @@ def snapshot(p, x, scale, remainder, pixels, skew, load, time, u, end, gap, mode
     residual = (scale*metric(stress, model.nu)).ravel()
     defect = remainder(residual)
     # The orthogonal remainder is pure xx, with compliance 1/E at any nu.
-    compliance = defect @ defect+model.nx**2*L/E*max(0., tail)
+    compliance = defect @ defect+model.nx**2*L/E*tail
     if materials or model.guide_min is not None:
         equilibrium = trial-metric(defect.reshape(scale.shape)/scale, model.nu, inverse=True)
     if materials:
@@ -198,9 +239,12 @@ def snapshot(p, x, scale, remainder, pixels, skew, load, time, u, end, gap, mode
         for candidate in materials:
             mismatch = _stress(strain, candidate)-equilibrium
             square = np.sum((scale*metric(mismatch, candidate.nu))**2)
-            value = (square*E+model.nx**2*L*max(0., tail))/candidate.modulus
+            value = (square*E+model.nx**2*L*tail)/candidate.modulus
             compliance = max(compliance, value)
-    variance = max(0., np.sum(area*d**2)-W**2*np.mean(mean**2))
+    varying = model.nx*phi @ _without_translation(end.reshape(p+1,p+1)) @ phi.T
+    varying += .5*model.ny*skew*x[None,:]
+    varying += model.free_gradient((1+x[:,None])/2,(1+x[None,:])/2)
+    variance = pixel_variance(varying)
     corrected = projection+.5*K*(d-back @ mean @ back.T)
     load_map = area*corrected
     moments = np.array([load_map.sum(), .5*W*np.sum(load_map*x[:, None]), .5*W*np.sum(load_map*x)])
@@ -210,7 +254,7 @@ def snapshot(p, x, scale, remainder, pixels, skew, load, time, u, end, gap, mode
         # the Legendre coefficients. The rigid trial has zero guide slip.
         shear = (inv.sum(axis=0) @ equilibrium[3].reshape(len(x), -1)).reshape(area.shape)
         reaction = shear+model.ny*projection
-        square = np.sum(area*reaction**2)+model.ny**2*max(0., tail)
+        square = np.sum(area*reaction**2)+model.ny**2*tail
         compliance += square/model.guide_min
     coeff = inv @ d @ inv.T
     upper = coeff[0, 0]+abs(coeff).sum()-abs(coeff[0, 0])
