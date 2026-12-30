@@ -1399,3 +1399,29 @@ location for the nominally separated bar.
 利用增加均值以下权重使均值下降的性质。总力可能为零则不报中心。
 +25 合成例的存储方程在两环境下分别给出约 (8.903, 3.899) 和
 (5.284, 4.515) mm 的 (y,z) 压力中心，均不能解释为实物接触位置。
+
+### Named pressure checks / 按名称复核压力
+
+```sh
+python -c 'import json; c=json.load(open("examples/stop.json")); c["pressure_checks"]={"right":{"depth":3,"gap_error_m":1e-9}}; print(json.dumps(c))' | python -m os_physics - --fields anchors/right/pressure_check
+```
+
+In a parts case request a final-field check per unilateral stop.
+Supply integer `depth` and optionally nonnegative scalar radii
+`node_error_m` (normal approach) and `gap_error_m` (common gap).
+The check uses the stored final P1 or P2 field, binary64 triangle
+areas and normalized direction, with exact products and outward
+display rounding. P1 is elevated to P2, with the same radius allowed
+at edge midpoints. Read the positive compression interval in N and
+the pressure center intervals in m in the original frame. The example
+gives about 461.764–462.764 N. The original sampled stop result and
+convergence requirements are unchanged. The check excludes changes
+of displacement due to a perturbed gap unless covered by the supplied
+node radius. It does not estimate that radius or verify earlier snapshots.
+
+在 parts 模型内指定单边限位名称和整数深度，可另给非负标量法向位移
+误差半径与共同间隙误差半径。采用末态存储场、双精度三角形面积和
+归一化方向，精确计算乘积并向外舍入。一次场升至二次，边中点也允许
+相同误差半径。读取正压力合力区间（N）和原坐标系压力中心区间（m）。
+示例约为 461.764–462.764 N。保留采样结果和收敛要求，不复核早期
+快照。间隙变化导致的位移反馈须由调用方给出的节点误差覆盖。
