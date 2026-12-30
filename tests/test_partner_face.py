@@ -127,3 +127,24 @@ class Face(unittest.TestCase):
             self.assertTrue(np.all((lo-1e-10 <= exact) & (exact <= hi+1e-10)))
             self.assertLess(max(hi-lo), last)
             last = max(hi-lo)
+
+    def test_interaction_restriction(self):
+        a, b, _ = motion(.002, "reset")
+        paths = {"still": [a]*3, "move": [a, b, a]}
+        def pair(n, m, mixed=False):
+            return study(paths, bins=1, plane=n, plate_plane=m, mixed=mixed,
+                         piece_bounds=True, consistent=True)["pairs"][0]
+        left = pair(2, 1)
+        right = pair(1, 3)
+        both = pair(2, 3, True)
+        effects = both["effects"]
+        for name, direct in (("shoe", left), ("plate", right)):
+            self.assertAlmostEqual(effects[name]["value_J"], direct["change"]["value_J"],
+                                   delta=1e-15)
+            interaction = effects[name+"_after_"+("shoe" if name == "plate" else "plate")]
+            self.assertAlmostEqual(interaction["value_J"]-effects[name]["value_J"],
+                                   effects["interaction"]["value_J"], delta=1e-15)
+        change = sum(effects[key]["value_J"] for key in ("shoe", "plate", "interaction"))
+        self.assertAlmostEqual(change, both["change"]["value_J"], delta=1e-15)
+        control = pair(1, 2, True)["effects"]["interaction"]
+        self.assertLess(max(abs(x) for x in control["piece_J"]), 1e-15)

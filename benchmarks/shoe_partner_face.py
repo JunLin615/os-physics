@@ -99,7 +99,7 @@ def piece_range(pieces, plane, sensitivity):
     return total
 
 
-def evaluate(rows, case, loads, bins, order, depth, plane, consistent, plate_plane, pieces, piece_bounds):
+def evaluate(rows, case, loads, bins, order, depth, plane, consistent, plate_plane, pieces, piece_bounds, mixed):
     yz = np.asarray(rows[0]["yz_m"])
     if not np.array_equal(rows[0]["local_faces"], [[0, 1, 3], [0, 3, 2]]):
         raise ValueError("expected original diagonal")
@@ -157,13 +157,31 @@ def evaluate(rows, case, loads, bins, order, depth, plane, consistent, plate_pla
     before, after = float((coarse*q).sum()), float((fine*source).sum())
     shared = radius(fine[:, -m:]-coarse[:, -4:] @ B.T)
     extra = {}
+    changes = {}
+    if mixed:
+        # Extend either single-side sensitivity to the common fine
+        # trace before forming any combinations or applying radii.
+        U = block_diag(np.eye(len(P)-m), B)
+        V = block_diag(P[:-m, :-4], np.eye(m))
+        left = response(ref[0]["yz_m"], plane, yz, 1, [U.T @ H @ U for H in refined]) @ U.T
+        right = response(yz, 1, plate_yz, plate_plane, [V.T @ H @ V for H in refined]) @ V.T
+        base = coarse @ P.T
+        changes = dict(shoe=left-base, plate=right-base, shoe_after_plate=fine-right,
+                       plate_after_shoe=fine-left, interaction=fine-left-right+base)
+        extra["effects"] = {
+            name: dict(value_J=float((g*source).sum()), radius_J=radius(g[:, -m:]))
+            for name, g in changes.items()}
     if piece_bounds:
-        functions = np.array([fine[:, -m:], fine[:, -m:]-coarse[:, -4:] @ B.T])
+        functions = np.array([fine[:, -m:], fine[:, -m:]-coarse[:, -4:] @ B.T,
+                              *(g[:, -m:] for g in changes.values())])
         plate = piece_range(pieces, plate_plane, functions)
         shoe = float((fine[:, :-m]*source[:, :-m]).sum())
         old = float((coarse[:, :-4]*q[:, :-4]).sum())
-        extra = dict(piece_refined_J=(plate[0]+shoe).tolist(),
+        extra.update(piece_refined_J=(plate[0]+shoe).tolist(),
                      piece_change_J=(plate[1]+(shoe-old)).tolist())
+        for i, (name, g) in enumerate(changes.items(), 2):
+            term = (g[:, :-m]*source[:, :-m]).sum()
+            extra["effects"][name]["piece_J"] = (plate[i]+term).tolist()
     return dict(**extra, work_J=case["work_J"], coarse_J=before, refined_J=after,
                 coarse_radius_J=sum(support(v, w) for v, w in zip(coarse, r, strict=True)),
                 refined_radius_J=radius(fine[:, -m:]), change_J=after-before,
@@ -171,7 +189,10 @@ def evaluate(rows, case, loads, bins, order, depth, plane, consistent, plate_pla
                 restriction_J=float(abs(source @ P-q).max()), restriction_W_K=defect)
 
 
-def study(paths, depth=(2, 2), plane=2, consistent=False, plate_plane=1, piece_bounds=False, **kwargs):
+def study(paths, depth=(2, 2), plane=2, consistent=False, plate_plane=1, piece_bounds=False,
+          mixed=False, **kwargs):
+    if type(mixed) is not bool:
+        raise ValueError("boolean mixed control required")
     if (type(piece_bounds) is not bool or type(plate_plane) is not int or plate_plane < 1
             or type(plane) is not int or plane < 1 or len(depth) != 2
             or any(type(k) is not int or k < 1 for k in depth)
@@ -182,7 +203,7 @@ def study(paths, depth=(2, 2), plane=2, consistent=False, plate_plane=1, piece_b
     data = compare(paths, capture=capture, plate_capture=records, **kwargs)
     cases = {name: evaluate(paths[name], case, capture[name], data["bins"], data["order"],
                             depth, plane, consistent, plate_plane, records[name] if records else None,
-                            piece_bounds)
+                            piece_bounds, mixed)
              for name, case in data.pop("cases").items()}
     pairs = []
     for pair in data.pop("pairs"):
@@ -196,6 +217,15 @@ def study(paths, depth=(2, 2), plane=2, consistent=False, plate_plane=1, piece_b
         if piece_bounds:
             for field in ("piece_refined_J", "piece_change_J"):
                 row[field] = np.subtract(a[field], b[field][::-1]).tolist()
+        if mixed:
+            row["effects"] = {}
+            for name, u in a["effects"].items():
+                v = b["effects"][name]
+                delta = dict(value_J=u["value_J"]-v["value_J"],
+                             radius_J=u["radius_J"]+v["radius_J"])
+                if piece_bounds:
+                    delta["piece_J"] = np.subtract(u["piece_J"], v["piece_J"][::-1]).tolist()
+                row["effects"][name] = delta
         pairs.append(row)
     if plate_plane > 1:
         data["plate_plane"] = plate_plane
@@ -208,6 +238,7 @@ if __name__ == "__main__":
     parser.add_argument("--depth", type=int, nargs=2, default=(2, 2))
     parser.add_argument("--plane", type=int, default=2)
     parser.add_argument("--plate-plane", type=int, default=1)
+    parser.add_argument("--mixed", action="store_true")
     parser.add_argument("--piece-bounds", action="store_true")
     parser.add_argument("--consistent", action="store_true")
     parser.add_argument("--rule")

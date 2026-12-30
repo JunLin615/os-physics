@@ -2850,3 +2850,48 @@ bin or equilibrium error is bounded.
 仅对分配误差排除零。按给定逐片耗散的实数模型推导。浮点评估时
 接纳交点留有少量余量，无外向舍入。未约束空间、剪切弦、热格或
 平衡误差。
+
+### Do the two face refinements add? / 两侧面内加密的影响可以相加吗？
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_contact_trace test_partner_face test_partner_depth test_partner_stripes test_partner_common_heat test_partner_square test_partner_temperature test_partner_adjoint
+for n in 2 3; do
+    python -Werror -m benchmarks.shoe_partner_face ../paired52.json --strip-order 6 --cuts-m 1e-5 2e-5 3e-5 --depth 8 8 --plane "$n" --plate-plane 2 --consistent --piece-bounds --mixed
+done
+```
+
+Read pairs → 0 → effects. For the same material points use grids
+(1,1), (n,1), (1,m) and (n,m). Build the two intermediate contact
+operators by restricting the finest clipped operator to the relevant
+trace. Interpolate each source sensitivity to the common (n,m) grid.
+For each path form the interaction g(n,m)−g(n,1)−g(1,m)+g(1,1) **before**
+applying the piece envelopes. This gives the change in the shoe
+refinement effect when the plate is refined, and equally the change
+in the plate effect when the shoe is refined. Path intervals remain
+independent. The test compares both first changes with separate clipping
+and solves, including different division counts.
+
+读取 pairs → 0 → effects。共用材料点，取 (1,1)、(n,1)、(1,m)、(n,m)
+四组热网格。中间两组换热矩阵由最细的裁切矩阵回投。各组灵敏度都插值
+到 (n,m)，逐路径先求交互项 g(n,m)−g(n,1)−g(1,m)+g(1,1)，再应用逐片
+包络。它表示平板加密前后垫块加密效果的变化，反序也相同。路径之间
+仍独立。测试另用两侧分别裁切和独立求解核对首项，并覆盖不同格数。
+
+Repeat with `--allocation 4` added. At (2,2) this gives a shoe effect
+of +1.23227 to +1.25450 nJ on the original plate and +1.24927 to
++1.30547 nJ after refining the plate. The separate intervals overlap.
+Using one allocation for both resolves a positive interaction even
+though the total shift at four splits still spans zero.
+重复时加 `--allocation 4`。在 (2,2) 下，垫块加密引起的变化在原平板上
+为 +1.23227 至 +1.25450 nJ，在加密平板上为 +1.24927 至 +1.30547 nJ。
+两个区间重叠。共用同一分配后交互项为正，但四分配的总变化仍跨零。
+
+| Grids 网格 | One split interaction 单段交互 nJ | Four splits 四段交互 nJ |
+|---|---:|---:|
+| 2 / 2 | −0.03370 to +0.10163 | +0.01699 to +0.05098 |
+| 3 / 2 | −0.05344 to +0.12758 | +0.01438 to +0.05982 |
+
+These changes describe discretization of a prescribed synthetic motion
+with fixed input work. Only the allocation uncertainty is included.
+以上为给定合成运动和固定耗散下的离散影响，仅计分配误差。
