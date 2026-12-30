@@ -3405,8 +3405,17 @@ bounds from mechanical rest. For raw speed bound B the lag equation
 also bounds the zero-state filtered acceleration by 2B/τ. Add |Y|/τ
 and |Y|/τ² for the initial indication Y. These are retained-model
 predictions at fixed lag, drive and projection. They exclude log
-coverage, missing modes, mesh and roundoff. Subtraction in the endpoint
-derivatives can lose precision for very short windows.
+coverage, missing modes, mesh and roundoff.
+
+For narrow windows, direct subtraction of M and f(a) loses digits.
+The optional calculation uses one additional matrix exponential per
+mode and intersected drive piece. On each piece [l,l+h] integrate
+z′(s)=f′(l+sh), r′(s)=z(s) from zero for 0≤s≤1. Then z(1) and r(1)
+give the velocity moments with weights 1 and 1−s. Combine them with
+the linear weights of the whole gate. With no drive, Y=40 nm, τ=5 ms
+and endpoints at 20 ms and the next binary64 time, the old subtraction
+gave −59.60 and −119.21 nm/s. Both moments now yield −73.26 nm/s,
+the half-speed limit to the displayed precision.
 
 The synthetic 4–11 ms exposure shortened by 0.1 ms on each side changes
 by +51.36 nm (linear +52.02 nm, allowance 3.50 nm). Delaying both edges
@@ -3423,7 +3432,13 @@ acceleration_m_s2 和 speed_m_s。
 全程速度、加速度上界来自前述模态冲量估计；结构从静止起步时正滞后保界，
 原速度界 B 也给出零初值滤后加速度界 2B/τ。初始示值 Y 再贡献 |Y|/τ、
 |Y|/τ²。仅约束固定滞后、驱动和投影的保留模态预测，不含记录覆盖、
-遗漏模态、网格和舍入误差。极窄窗的端点相减可能损失精度。
+遗漏模态、网格和舍入误差。极窄窗直接用均值减端值会丢失精度。
+开启该选项后，各模态在与曝光相交的每段驱动上多算一次矩阵指数。
+在 [l,l+h] 上以局部坐标 s 从零到一推进 z′(s)=f′(l+sh)、r′(s)=z(s)，
+初值为零。z(1)、r(1) 分别给出权为 1、1−s 的速度积分，再按整窗线性
+权组合。零驱动、初值 40 nm、滞后 5 ms、两端为 20 ms 与下一个双精度
+时刻时，原相减得 −59.60、−119.21 nm/s，积分法两者均为 −73.26 nm/s，
+在所示精度下符合瞬时速度一半的极限。
 
 合成 4–11 ms 窗两端各收缩 0.1 ms，变化 +51.36 nm（线性 +52.02，
 余量 3.50 nm）；两端同延迟 0.1 ms，变化 −153.83 nm（线性 −151.67，

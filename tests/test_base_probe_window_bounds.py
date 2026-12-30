@@ -30,6 +30,21 @@ class WindowBounds(unittest.TestCase):
         self.assertAlmostEqual(bounds["speed_m_s"], abs(y0)/tau)
         self.assertAlmostEqual(bounds["acceleration_m_s2"], abs(y0)/tau**2)
 
+    def test_adjacent_times(self):
+        del self.data["acceleration_logs"]
+        a = .02
+        windows = np.array([[a, np.nextafter(a, 1.)]])
+        self.data["base_m_s2"] = [[0., 0., 0.], [0., 0., .1]]
+        _, bounds = self.read(windows)
+        # As width vanishes each endpoint derivative tends to half the speed.
+        half_speed = (np.cos(np.sqrt(12000.)*a)-1)/24000.
+        np.testing.assert_allclose(bounds["endpoint_derivatives_m_s"], half_speed, rtol=1e-12)
+        self.data["base_m_s2"][1][2] = 0.
+        self.probe["readout"] = dict(tau_s=.005, initial_m=40e-9)
+        _, bounds = self.read(windows)
+        half_speed = -40e-9*np.exp(-a/.005)/.01
+        np.testing.assert_allclose(bounds["endpoint_derivatives_m_s"], half_speed, rtol=1e-12)
+
     def test_taylor_across_drive_knots(self):
         self.data.update(mass_per_s=7., stiffness_s=.0001)
         self.probe.update(axis=[.6, 0., .8])

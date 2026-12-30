@@ -10,7 +10,21 @@ from .sensor_log import reduce_logs
 from .transfer import _project
 
 
-def _means(windows, times, force, q, velocity, square, decay, tau, endpoints=None):
+def _edge_terms(operator, index, state, a, b, left, right):
+    """Integrate f' with the two linear endpoint weights on one drive piece."""
+    # On local s in [0,1] add z'=f'(left+s*h), r'=z with zero initial
+    # values. The moments z(1) and r(1) integrate f' and (1-s)*f'.
+    h = right-left
+    system = np.pad(operator*h, ((0, 2), (0, 2)))
+    system[-2, :-2] = operator[index]
+    system[-1, -2] = 1.
+    total, opening = expm(system)[-2:, :-2] @ state
+    fraction = h/(b-a)
+    return fraction*np.array([(b-right)/(b-a)*total+fraction*opening,
+                              (left-a)/(b-a)*total+fraction*(total-opening)])
+
+
+def _means(windows, times, force, q, velocity, square, decay, tau, gradients=None):
     """Integrate each modal displacement locally, restarting the area at a gate edge."""
     means = np.zeros((len(windows), len(square)))
     filtered = np.zeros_like(means)
@@ -34,12 +48,9 @@ def _means(windows, times, force, q, velocity, square, decay, tau, endpoints=Non
                     state = expm(operator*(left-times[i])) @ state
                     state[4::2] = 0.
                 end = expm(operator*(right-left)) @ state
-                if endpoints is not None:
-                    index = 0 if tau is None else 5
-                    if left == a:
-                        endpoints[row, 0, j] = state[index]
-                    if right == b:
-                        endpoints[row, 1, j] = end[index]
+                if gradients is not None:
+                    gradients[row, :, j] += _edge_terms(
+                        operator, 0 if tau is None else 5, state, a, b, left, right)
                 means[row, j] += end[4]
                 filtered[row, j] += end[-1]
     if not np.isfinite([means, filtered]).all():
@@ -116,19 +127,21 @@ def _lag_bounds(windows, times, force, square, decay, projection, initial):
     return dict(first_m_s=list(map(float, speed)), second_m_s2=list(map(float, curvature)))
 
 
-def _window_bounds(windows, times, force, square, decay, projection, predicted,
-                   endpoints, tau, initial):
+def _window_bounds(windows, times, force, square, decay, projection, gradients, tau, initial):
     """Linearize a variable-width mean, bounding curvature throughout the history."""
-    edges = endpoints @ projection
+    derivatives = gradients @ projection
     impulse, peak = _forcing(times, force, times[-1])
     weights = np.abs(projection)
     speed = weights @ impulse
     acceleration = weights @ (peak+(decay+np.sqrt(square))*impulse)
     if tau is not None:
-        edges += initial*np.exp(-windows/tau)
+        if initial:
+            operator = np.array([[-1/tau]])
+            for j, (a, b) in enumerate(windows):
+                state = np.array([initial*np.exp(-a/tau)])
+                derivatives[j] += _edge_terms(operator, 0, state, a, b, a, b)
         acceleration = min(acceleration, 2*speed/tau)+abs(initial)/tau/tau
         speed += abs(initial)/tau
-    derivatives = (edges-predicted[:, None])*[-1., 1.]/np.diff(windows)
     if not np.isfinite([speed, acceleration]).all() or not np.isfinite(derivatives).all():
         raise ArithmeticError("nonfinite window sensitivity")
     return dict(endpoint_derivatives_m_s=derivatives.tolist(), speed_m_s=float(speed),
@@ -189,8 +202,8 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
             initial = y0*np.exp(-windows[:, 0]/tau)*(-np.expm1(-width)/width)
             row["readout"] = dict(tau_s=tau, initial_m=y0)
         if candidates:
-            endpoints = np.empty((*windows.shape, len(square))) if window_bounds else None
-            raw, means = _means(windows, times, force, q, velocity, square, decay, tau, endpoints)
+            gradients = np.zeros((*windows.shape, len(square))) if window_bounds else None
+            raw, means = _means(windows, times, force, q, velocity, square, decay, tau, gradients)
             for candidate in candidates:
                 shape = phi.reshape(-1, 3, len(square))[candidate["vertices"]]
                 projection = np.einsum("i,j,ijk->k", candidate["weights"], axis, shape)
@@ -202,8 +215,7 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
                 candidate["predicted_m"] = predicted.tolist()
                 if window_bounds:
                     candidate["window_bounds"] = _window_bounds(
-                        windows, times, force, square, decay, projection, predicted,
-                        endpoints, tau, y0)
+                        windows, times, force, square, decay, projection, gradients, tau, y0)
                 if lag_bounds:
                     candidate["lag_bounds"] = _lag_bounds(windows, times, force, square,
                                                           decay, projection, y0)
