@@ -15,6 +15,19 @@ def _invariants(stress):
     return principal[:, 0], principal[:, 2], vm
 
 
+def _isotropic_vm(coords, strain, rise, alpha, mu):
+    """Subtract before interpolation and before adding hydrostatic stress."""
+    def differences(a):
+        normal = a[..., :3]
+        return normal-np.roll(normal, 1, axis=-1)
+
+    delta = coords @ differences(strain)-rise[:, None]*differences(alpha)
+    shear = coords @ strain[:, 3:]-rise[:, None]*alpha[3:]
+    # Engineering shear, so off-diagonal stresses are mu * gamma.
+    return np.hypot.reduce(np.column_stack((np.sqrt(2.)*mu*delta,
+                                            np.sqrt(3.)*mu*shear)), axis=1)
+
+
 def _limits(specs):
     if not isinstance(specs, dict) or not specs:
         raise ValueError("expected named stress limits")
@@ -103,6 +116,10 @@ def resolve(mesh, options, fields, pieces, limits=None, peak_band_Pa=None):
         mean = np.average(stress.reshape(-1, 4, 6).mean(axis=1), axis=0, weights=weights)
         gap = max(gap, float(abs(mean-fields["stress_Pa"][j]).max()))
         lo, hi, vm = _invariants(stress)
+        tensor_vm = vm
+        isotropic = material.get("elasticity") is None
+        if isotropic:
+            vm = _isotropic_vm(coords, strain, np.concatenate(rise), alpha, D[3, 3])
         where = coords @ nodes
 
         volumes = fields["volume_m3"][j]*np.asarray(weights)
@@ -117,6 +134,12 @@ def resolve(mesh, options, fields, pieces, limits=None, peak_band_Pa=None):
         results.append(dict(min_Pa=stress.min(axis=0).tolist(), max_Pa=stress.max(axis=0).tolist(),
                             principal_min=witness(lo, lo.argmin()), principal_max=witness(hi, hi.argmax()),
                             von_mises_max=witness(vm, vm.argmax())))
+        peak = results[-1]["von_mises_max"]
+        peak.update(method="strain_differences" if isotropic else "stress_tensor",
+                    tied_vertices=_near_peak(where, stress, vm, 0.))
+        if isotropic:
+            peak["tensor_peak"] = witness(tensor_vm, tensor_vm.argmax())
+            peak["max_method_difference_Pa"] = float(abs(vm-tensor_vm).max())
         if peak_band_Pa is not None:
             for name, score in (("principal_min", -lo), ("principal_max", hi), ("von_mises_max", vm)):
                 results[-1][name]["near_peak"] = _near_peak(where, stress, score, peak_band_Pa)

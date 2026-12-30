@@ -109,3 +109,32 @@ class StressExtrema(unittest.TestCase):
             result = _near_peak(x, s, s[:, 0], gap)
             self.assertEqual(result["point_outer_m"], [[1-gap/2, 1], [0, gap/2], [0, gap/2]])
             self.assertEqual(result["stress_outer_Pa"][0], [2-gap, 2])
+
+    def test_exact_tie_preserves_tensor_witness(self):
+        cells = solve(self.data)["mechanics"]["stress_extrema"]["cells"]
+        for cell in cells:
+            peak = cell["von_mises_max"]
+            self.assertEqual(peak["value_Pa"], 0.)
+            self.assertEqual(peak["method"], "strain_differences")
+            self.assertEqual(peak["tensor_peak"]["value_Pa"], peak["max_method_difference_Pa"])
+            ties = peak["tied_vertices"]
+            np.testing.assert_allclose(ties["point_outer_m"][0], [0., .02], atol=1e-16)
+            np.testing.assert_allclose(ties["stress_outer_Pa"][0], [-22400000, -8400000],
+                                       atol=1e-6, rtol=0)
+            # Independent piecewise-linear temperature at the original witness.
+            w = peak["tensor_peak"]
+            T = np.interp(w["point_m"][0], np.linspace(0., .02, 7), self.data["rise_K"][:7])
+            np.testing.assert_allclose(w["stress_Pa"][:3], -1400000*T, atol=1e-6, rtol=0)
+
+    def test_sub_ulp_deviator_and_engineering_shear(self):
+        from os_physics._thermal_extrema import _isotropic_vm
+        strain = np.zeros((4, 6))
+        strain[0, 0] = 1e-21
+        strain[1, 4] = -1e-21
+        alpha = np.array([1., 1., 1., 0., 0., 0.])*1e-5
+        vm = _isotropic_vm(np.eye(4), strain, np.full(4, 16.), alpha, 28e9)
+        np.testing.assert_allclose(vm, [56e-12, np.sqrt(3)*28e-12, 0., 0.], rtol=1e-14)
+        alpha[2] *= 2
+        alpha[5] = 1e-5
+        vm = _isotropic_vm(np.eye(4), strain*0, np.full(4, 16.), alpha, 28e9)
+        np.testing.assert_allclose(vm, np.sqrt(7)*28e9*16e-5)

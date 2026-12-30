@@ -3364,3 +3364,27 @@ Coordinates need not be jointly attainable. In this synthetic test the
 顶点与边交点，含孤立点。输出位置、应力分量外包和候选片数，各分量
 未必同时可达。例中 1 微帕范围下等效应力候选横跨全长，最大压应力
 仍在 10 毫米附近。此范围由用户给出，未认证浮点误差。
+
+### Stress value and display point / 应力值与显示点
+
+For isotropic elasticity, von_mises_max now uses normal strain differences
+before interpolation, minus the corresponding free strain differences.
+Multiply these by 2μ and engineering shear strains after thermal correction
+by μ. This cancels common pressure algebraically without a small-value cutoff.
+General stiffness still uses the full tensor. The displayed point is one
+maximizing vertex. tied_vertices gives the coordinate and stress ranges of
+vertices tied in computed score, including duplicate representations.
+A single computed location cannot establish physical uniqueness.
+For isotropic elasticity tensor_peak retains the former witness computed
+from rounded stresses. max_method_difference_Pa compares the methods at
+matching vertices before maximizing the absolute difference. It excludes
+displacement and mesh errors. In thermal_solid all six cells give exactly
+zero by strain differences. The normal stress still varies with position.
+
+各向同性弹性先在顶点取正应变差，再插值并扣除自由应变差，乘 2μ。
+扣除自由剪应变后的工程剪应变乘 μ。公共静水项代数抵消，无小量门限。
+一般刚度仍用应力张量。显示点只是一个极大顶点，tied_vertices 给出计算值
+完全并列的顶点坐标与应力范围，含重复表示。单一显示点不能证明物理唯一性。
+各向同性下 tensor_peak 保留原舍入张量见证，max_method_difference_Pa 先逐点
+相减再取最大绝对差，未计位移和网格误差。thermal_solid 六格新算法均为零，
+正应力仍随位置变化。
