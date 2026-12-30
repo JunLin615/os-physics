@@ -1,0 +1,48 @@
+{
+  "kind": "guide_bow",
+  "metadata": {
+    "source": "Synthetic supported square with instantaneous tangential spring swap"
+  },
+  "width_m": 0.001,
+  "thickness_m": 0.001,
+  "E_Pa": 70000000000,
+  "nu": 0.25,
+  "alpha_per_K": 2e-05,
+  "delta_K": [
+    6.142857142857143,
+    2.7142857142857144
+  ],
+  "normal_N_m3": [
+    2000000000000.0,
+    5000000000000.0
+  ],
+  "tangent_N_m3": [
+    2000000000000000.0,
+    2000000000000.0
+  ],
+  "degree": 4,
+  "patches_m": [
+    0.00025,
+    0.0002,
+    0.0002
+  ],
+  "switch": {
+    "density_kg_m3": 2700.0,
+    "capacity_J_m3_K": 2400000.0,
+    "conductivity_W_m_K": 150.0,
+    "reference_K": 293.15,
+    "film_W_m2_K": 10000.0,
+    "mass_per_s": 1000000.0,
+    "tangent_N_m3": [
+      2000000000000.0,
+      2000000000000000.0
+    ],
+    "thermal_degree": 6,
+    "lateral_degree": 4,
+    "ends_us": [
+      0.25,
+      1.0,
+      4.0
+    ]
+  }
+}
