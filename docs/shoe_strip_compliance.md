@@ -2652,3 +2652,51 @@ errors. No measured data. Check units before comparing with pJ contrasts.
 仅计分配误差，粗网格反号与后续大幅变化均保留。每程只用一个热步。
 半径未含时间、弦、空间求积、网格、平衡或舍入误差。非实测。与 pJ
 差值对照前需核对单位与比较对象。
+
+### Which body's capacity changes a path contrast? / 哪一侧热容改变路径差值？
+
+Reuse the [three reset paths](https://github.com/JunLin615/os-physics/issues/78#issuecomment-8220027358).
+Use the same order of paths (original, split, corrected). The cuts are
+on the material y axis, independent of end pressures. For each volume
+the consistent capacity per tetrahedron is Cᵥ V (I + 11ᵀ)/20. Its row
+sums give the lumped capacity. Plate count zero keeps the original sheet.
+The reverse propagation uses the full capacity matrix to convert the
+initial temperature functional from modal to physical coordinates.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_partner_depth test_partner_stripes test_partner_common_heat test_partner_square
+python -Werror -m benchmarks.shoe_partner_depth ../shoe51.json --strip-order 6 --cuts-m 1e-5 2e-5 3e-5 --capacities --depth 1 0 --depth 2 0 --depth 2 2 --depth 8 8 --depth 16 16 --depth 32 32
+```
+
+Read cases → corrected → depths → contrasts → split → capacity_changes.
+Each path_difference_J uses the indicated consistent capacities.
+change_J subtracts the lumped path difference. The interaction subtracts
+the two single-body changes from the joint change. Within a path use
+the same deposition error for every capacity choice. Between paths add
+the two allocation radii. All table values are **nJ**.
+
+沿用上面的三条清零路径，按原始、插点、校正排列。材料 y 切点独立
+于末态压力。四面体一致热容按上式，行和为集中热容，平板层数零时
+保留原薄板。反传时用完整热容矩阵将初始温度泛函转回物理坐标。
+path_difference_J 为校正减插点；change_J 再减去集中热容时的路径差。
+交互项为同时改变两侧的变化量减去各自单改的变化量。同一路径在各
+热容方案间共用分配误差，两条路径之间半径相加。下表单位 **nJ**。
+
+| Layers 层数 | Lumped 集中 | Consistent shoe 仅垫块一致 | Both consistent ± radius 两侧一致与半径 | Interaction ± radius 交互项与半径 |
+|---|---:|---:|---:|---:|
+| 2 / 2 | −1.716 | +1.504 | −1.581 ± 1.631 | +0.00141 ± 0.00284 |
+| 8 / 8 | +30.347 | +57.097 | +54.864 ± 1.927 | −0.36028 ± 0.02068 |
+| 16 / 16 | +54.677 | +68.112 | +65.633 ± 1.941 | −0.13408 ± 0.01232 |
+| 32 / 32 | +57.941 | +68.340 | +65.928 ± 1.948 | −0.14888 ± 0.01081 |
+
+At 2/2 the two-body result still includes zero. At 32/32 the change
+from lumping both to consistent storage is +7.987 ± 0.744 nJ for
+allocation alone. The 16/16 to 32/32 difference is smaller than the
+change in capacity treatment. Keep the coarse in-plane mesh, 288
+material samples, one-way prescribed motion and eight heat bins in mind.
+No spatial, temporal, equilibrium or floating-point certificate.
+2/2 时两侧一致的区间仍跨零。32/32 时两侧由集中改为一致，差值变化
++7.987 ± 0.744 nJ，仅含分配误差。16/16 到 32/32 的变化小于更换热容
+处理的影响。仍用粗面网格、288 个材料点、给定运动单向回放和八个热格，
+未约束空间、时间、平衡或浮点误差。

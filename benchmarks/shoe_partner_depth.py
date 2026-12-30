@@ -12,7 +12,7 @@ from .shoe_partner_common_heat import compare
 from .shoe_partner_temperature import clipped, layout
 
 
-def body(yz, depth, shoe):
+def body(yz, depth, shoe, consistent=False):
     if type(depth) is not int or depth < 1:
         raise ValueError("positive layer count required")
     # Concentrate the layers toward contact. The four surface corners
@@ -27,6 +27,11 @@ def body(yz, depth, shoe):
         raise ValueError("incompatible surface coordinates")
     cells = np.asarray(grid["tetrahedra"])
     K, _, C = assembly._conduction(x, cells, [0]*len(cells), np.array([10.]), [0., 1.], [1e6])
+    if consistent:
+        C = np.zeros((len(x), len(x)))
+        for cell in cells:
+            volume = abs(np.linalg.det(x[cell[1:]]-x[cell[0]]))/6
+            C[np.ix_(cell, cell)] += (1+np.eye(4))*(1e6*volume/20)
     return C, K.toarray(), nodes
 
 
@@ -35,23 +40,24 @@ def spectral(C, K, ids, contact, dt):
     # Reverse the bin dynamics from a zero terminal functional. The
     # time-integrated flow row and the end-state functional act on the
     # same modal source, with kernels phi2 and phi1 respectively.
+    metric = np.diag(C) if C.ndim == 1 else C
     future = np.zeros(len(C))
     gains = []
     for G in contact[::-1]:
         A = K.copy()
         A[np.ix_(ids, ids)] += G
-        rates, U = eigh(A, np.diag(C))
+        rates, U = eigh(A, metric)
         z = -dt*rates
         phi1 = hyp1f1(1., 2., z)
         phi2 = .5*hyp1f1(1., 3., z)
         out = dt*G[:4].sum(axis=0) @ U[ids]
         terminal = future @ U
         gains.append(U[ids] @ (phi1*terminal+phi2*out))
-        future = C*(U @ (np.exp(z)*terminal+phi1*out))
+        future = metric @ (U @ (np.exp(z)*terminal+phi1*out))
     return np.array(gains[::-1])
 
 
-def evaluate(rows, case, bins, order, depths):
+def evaluate(rows, case, bins, order, depths, capacities=False):
     x, y, c, k, old = layout(rows)
     yz = np.asarray(rows[0]["yz_m"])
     if not np.array_equal(rows[0]["local_faces"], [[0, 1, 3], [0, 3, 2]]):
@@ -82,16 +88,36 @@ def evaluate(rows, case, bins, order, depths):
                             from_previous_J=float(((gains-previous)*q).sum()),
                             previous_radius_J=radius(gains-previous),
                             max_gain_change=float(abs(gains-ref).max())))
+        if capacities:
+            full_s = body(yz, shoe, True, True)[0]
+            variants = {"shoe": (full_s, np.diag(cp))}
+            if plate:
+                full_p = body(yz, plate, False, True)[0]
+                variants.update(plate=(np.diag(cs), full_p), both=(full_s, full_p))
+            sensitivity = {}
+            for key, blocks in variants.items():
+                sensitivity[key] = spectral(block_diag(*blocks), block_diag(ks, kp),
+                                            np.r_[ns, len(cs)+plate_nodes], contact, .001/bins)-gains
+            if plate:
+                sensitivity["interaction"] = (sensitivity["both"]-sensitivity["shoe"]
+                                              -sensitivity["plate"])
+            results[-1]["capacity_changes"] = {
+                key: dict(change_J=float((v*q).sum()), shared_radius_J=radius(v))
+                for key, v in sensitivity.items()}
+            for key in variants:
+                total = gains+sensitivity[key]
+                results[-1]["capacity_changes"][key].update(
+                    shoe_out_J=float((total*q).sum()), allocation_radius_J=radius(total))
         previous = gains
     return dict(work_J=case["work_J"], original_J=case["shoe_out_J"], depths=results)
 
 
-def study(paths, depths, **kwargs):
+def study(paths, depths, capacities=False, **kwargs):
     depths = list(depths)
-    if not depths or kwargs.get("contrast"):
+    if not depths or kwargs.get("contrast") or type(capacities) is not bool:
         raise ValueError("require depth pairs and one contact law")
     row = compare(paths, **kwargs)
-    result = {name: evaluate(paths[name], case, row["bins"], row["order"], depths)
+    result = {name: evaluate(paths[name], case, row["bins"], row["order"], depths, capacities)
               for name, case in row.pop("cases").items()}
     for pair in row.pop("pairs"):
         base = result[pair["reference"]]
@@ -100,6 +126,16 @@ def study(paths, depths, **kwargs):
             b.setdefault("contrasts", {})[pair["reference"]] = dict(
                 change_J=b["shoe_out_J"]-a["shoe_out_J"],
                 independent_radius_J=b["allocation_radius_J"]+a["allocation_radius_J"])
+            if capacities:
+                effects = {}
+                for key, v in b["capacity_changes"].items():
+                    u = a["capacity_changes"][key]
+                    effects[key] = dict(change_J=v["change_J"]-u["change_J"],
+                                        independent_radius_J=v["shared_radius_J"]+u["shared_radius_J"])
+                    if "shoe_out_J" in v:
+                        effects[key].update(path_difference_J=v["shoe_out_J"]-u["shoe_out_J"],
+                                             path_radius_J=v["allocation_radius_J"]+u["allocation_radius_J"])
+                b["contrasts"][pair["reference"]]["capacity_changes"] = effects
     row["cases"] = result
     return row
 
@@ -108,6 +144,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("paths")
     parser.add_argument("--depth", dest="depths", type=int, nargs=2, action="append", required=True)
+    parser.add_argument("--capacities", action="store_true")
     parser.add_argument("--rule")
     parser.add_argument("--strip-order", type=int)
     parser.add_argument("--cuts-m", type=float, nargs="+", default=[])
