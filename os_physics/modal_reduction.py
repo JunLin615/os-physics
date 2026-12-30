@@ -56,23 +56,23 @@ def scan_histories(mass, stiffness, square, modes, counts, times, loads, readout
         patterns[key] = edges
     if not counts or len(patterns) != len(counts):
         raise ValueError("supply distinct nonempty truncation choices")
-    bounds, _, _ = _certificate(mass, stiffness, square, modes, 0)
+    bounds, gram, energy = _certificate(mass, stiffness, square, modes, 0)
     reports = []
     for load, frozen in zip(loads, force, strict=True):
         inputs = _prepare(modes, times, load, readout, frozen, projection, decay,
                           n, n, mass_per_s, stiffness_s)
-        reports.append(_history(bounds, square, patterns, inputs, windows, tau,
+        reports.append(_history(bounds, gram, energy, square, patterns, inputs, windows, tau,
                                 offset_s, rate, contrasts, bits, affine))
     return reports
 
 
-def _history(bounds, square, patterns, inputs, windows, tau, offset_s, rate, contrasts, bits, affine):
+def _history(bounds, gram, energy, square, patterns, inputs, windows, tau, offset_s, rate, contrasts, bits, affine):
     n = len(square)
     times, load, reads, f, projections, d, alpha, beta, _ = inputs
     reports, rows, cuts, cache = {}, [], {}, {}
     for key, edges in patterns.items():
         try:
-            bounds_at = [_cut(bounds, square, c) for c in edges]
+            bounds_at = [_cut(bounds, square, c, gram, energy) for c in edges]
         except ArithmeticError as exc:
             reports[key] = dict(unresolved=str(exc))
             continue

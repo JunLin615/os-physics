@@ -9731,3 +9731,44 @@ and −100 ppm. Other choices remain unranked on the full clock domain.
 镜像网格 (77,54) mm、增益 (−1,+1)、时偏 20 µs 且 +100 ppm，后者为
 原网格 (77,58) mm、增益 (+1,−1)、时偏 0 且 −100 ppm。未在全钟域
 排除其他方案。
+
+### Bound coupling at a modal cut / 用跨界耦合估计子空间误差
+
+The same `modal_pencil.certify`, `tail_error` and reduction scans
+now also use a block residual. In the notation above let G = VᵀMV,
+H = VᵀKV, D be the candidate diagonal, g and h the defects from I and
+D, and L = 1−g. Let Q select the first c coordinate columns and use
+subscripts 1,2 for the low and high blocks. Use the previous full
+spectrum error ε and still require δ = D[c+1]−D[c]−2ε > 0 (one-based).
+Set B = G₁₁⁻¹ᐟ² H₁₁ G₁₁⁻¹ᐟ² and W = G¹ᐟ² Q G₁₁⁻¹ᐟ².
+
+For A = G⁻¹ᐟ² H G⁻¹ᐟ², the residual AW−WB is the product of G⁻¹ᐟ²,
+the stacked blocks 0 and H₂₁−G₂₁ G₁₁⁻¹ H₁₁, and G₁₁⁻¹ᐟ². Hence
+its norm is at most (‖H₂₁‖ + ‖G₂₁‖ (D[c]+h)/L)/L. Bound block norms
+by the square root of the product of maximum absolute row and column
+sums. The top eigenvalue of B is at most D[c]+ε. The high spectrum
+of A lies at least δ above it. Project the residual onto those high
+eigenvectors and divide the bound by δ using the separated Sylvester
+equation. This controls the sine of the angle to W.
+
+To compare W to Q, write C = G¹ᐟ². The equation
+C₂₂ C₂₁ + C₂₁ C₁₁ = G₂₁ gives ‖C₂₁‖ ≤ ‖G₂₁‖/(2√L) since both
+diagonal blocks are at least √L I. Thus the high coordinate block
+of W has norm at most ‖G₂₁‖/(2L). Add this to the previous angle
+bound by the projector triangle inequality. Use the smaller result
+between this and the earlier global estimate. In particular a block
+diagonal defect contributes zero angle even when it changes frequencies.
+
+沿用原接口。G、H 是候选基中的质量和刚度矩阵，D 为候选频率平方
+对角阵。g、h 是 G 对单位阵、H 对 D 的误差界，L = 1−g。Q 取前
+c 个坐标，低高块下标为 1 和 2。仍要求扣两倍全谱误差 ε 后间隔
+δ 为正。归一化后低阶 Ritz 基 W 和小矩阵 B 如上。残差 AW−WB
+的中间因子低块为零，高块为 H₂₁−G₂₁ G₁₁⁻¹ H₁₁。用绝对行和、
+列和最大值乘积的平方根界定块范数。B 的最大特征值不超过
+D[c]+ε，距真实高谱至少 δ。投影到高谱并用分离谱 Sylvester
+方程，得到残差界除以 δ 的夹角正弦界。
+
+还需从 W 回到坐标基 Q。质量矩阵平方根两个对角块的最小特征值
+均不小于 √L，由上述平方关系可得 W 的高坐标块范数至多
+‖G₂₁‖/(2L)。用投影三角不等式加上此项，再与原全局界取小值。
+块内误差仍影响频率，质量与刚度均无跨界耦合时不会引入子空间转角。
