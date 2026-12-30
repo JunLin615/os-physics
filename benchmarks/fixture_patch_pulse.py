@@ -4,9 +4,12 @@ import json
 
 import numpy as np
 
-from .fixture_dynamic_cross import AXES
+from .fixture_dynamic_cross import AXES as MESH_AXES
 from .fixture_live import stations
 from .fixture_perturbation import compare, study
+
+
+AXES = (*MESH_AXES, "front_depth")
 
 
 def redistribute(counts, energy):
@@ -45,7 +48,7 @@ def interaction(rows):
 
 def cross(axis, *, counts=(1, 1, 1, 1), substeps=1, energy=1.e-7, mass="consistent", depth=2,
           angle_traces=None):
-    if (axis not in AXES or len(counts) != 4
+    if (axis not in AXES or len(counts) != 4 or type(depth) is not int or depth < 0
             or any(type(n) is not int or n < 1 for n in (*counts, substeps))):
         raise ValueError("check mesh axis, counts and steps per pulse")
     rows = {}
@@ -53,7 +56,12 @@ def cross(axis, *, counts=(1, 1, 1, 1), substeps=1, energy=1.e-7, mass="consiste
                substeps=substeps, stations_m=stations().tolist(), rows=rows)
     for factor, names in ((1, ("base", "time")), (2, ("space", "both"))):
         size = list(counts)
-        size[AXES.index(axis)] *= factor
+        local_depth = depth
+        if axis == "front_depth":
+            # Bisect only the temporal Robin operator's active front.
+            local_depth += factor-1
+        else:
+            size[MESH_AXES.index(axis)] *= factor
         p, n = size[:2]
         pulse = redistribute((10*p, 2*p, n), energy)
         run = study("P1", *size, trilinear=True, include_temperature=True, heater_W=1.e-5,
@@ -64,7 +72,7 @@ def cross(axis, *, counts=(1, 1, 1, 1), substeps=1, energy=1.e-7, mass="consiste
                 continue
             rows[name] = compare(run, pulse, 2*steps, 6.e-6, pulse_steps=steps,
                                  angle_trace=None if angle_traces is None else angle_traces.setdefault(name, []),
-                                 mass=mass, density=2700., heat_space_order=4, front_depth=depth)
+                                 mass=mass, density=2700., heat_space_order=4, front_depth=local_depth)
     if any("unresolved" in v for v in rows.values()):
         return dict(out, unresolved="incomplete coupled histories")
     return dict(out, interaction=interaction(rows))

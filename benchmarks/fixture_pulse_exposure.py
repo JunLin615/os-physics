@@ -54,7 +54,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("axis", choices=AXES)
     parser.add_argument("--substeps", type=int, default=1)
+    parser.add_argument("--depth", type=int, default=2)
+    parser.add_argument("--counts", type=int, nargs=4, default=(1, 1, 1, 1))
     parser.add_argument("--window", action="append", type=float, nargs=2)
     args = parser.parse_args()
     gates = args.window or [(0., 3.e-6), (3.e-6, 6.e-6), (2.e-6, 4.e-6)]
-    print(json.dumps(study(args.axis, gates, substeps=args.substeps), allow_nan=False))
+    print(json.dumps(study(args.axis, gates, substeps=args.substeps,
+                           depth=args.depth, counts=args.counts), allow_nan=False))

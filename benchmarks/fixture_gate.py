@@ -7,6 +7,15 @@ import json
 from os_physics.panel_partition import _range
 
 
+CONTRASTS = {
+    "interaction": (("both", 1), ("space", -1), ("time", -1), ("base", 1)),
+    "space_at_coarse_time": (("space", 1), ("base", -1)),
+    "space_at_fine_time": (("both", 1), ("time", -1)),
+    "time_at_coarse_space": (("time", 1), ("base", -1)),
+    "time_at_fine_space": (("both", 1), ("space", -1)),
+}
+
+
 def _primitive(rows):
     """Exact integral of the supplied linear-velocity segments from the first knot."""
     t, y, v = zip(*((F(r["time_s"]), F(r["tilt_nrad"]), F(r["tilt_rate_nrad_s"]))
@@ -34,14 +43,16 @@ def _controls(a, b, mean):
     return u, (18*x-9*y-5*u+2*v)/6, (18*y-9*x-5*v+2*u)/6, v
 
 
-def slide(traces, first_s, last_s, width_s, *, tolerance_nrad=1.e-10, budget=64):
+def slide(traces, first_s, last_s, width_s, *, contrast="interaction", tolerance_nrad=1.e-10, budget=64):
     """Enclose minimum and maximum signed space-time means for stored traces."""
     first, last, width, tol = map(F, (first_s, last_s, width_s, tolerance_nrad))
     if not first < last or width <= 0 or tol < 0 or type(budget) is not int or budget < 0:
         raise ValueError("check trigger range, gate width, tolerance and budget")
     cuts = {first, last}
     terms = []
-    for key, sign in (("both", 1), ("space", -1), ("time", -1), ("base", 1)):
+    if contrast not in CONTRASTS:
+        raise ValueError("unknown pulse contrast")
+    for key, sign in CONTRASTS[contrast]:
         knots, primitive = _primitive(traces[key])
         if first < knots[0] or last+width > knots[-1]:
             raise ValueError("trajectory does not cover every trigger and gate end")
@@ -71,6 +82,8 @@ def slide(traces, first_s, last_s, width_s, *, tolerance_nrad=1.e-10, budget=64)
                tolerance_nrad=tolerance_nrad, budget=budget, splits=n,
                minimum_nrad=_range([lower, hits[x]]), maximum_nrad=_range([hits[y], upper]),
                sampled_min_start_s=str(x), sampled_max_start_s=str(y))
+    if contrast != "interaction":
+        out["contrast"] = contrast
     if max(low_gap, high_gap) > tol:
         out["unresolved"] = "trigger subdivision budget exhausted"
     return out
@@ -83,6 +96,7 @@ if __name__ == "__main__":
     parser.add_argument("last_s", type=float)
     parser.add_argument("width_s", type=float)
     parser.add_argument("--tolerance-nrad", type=float, default=1.e-10)
+    parser.add_argument("--contrast", choices=CONTRASTS, default="interaction")
     parser.add_argument("--budget", type=int, default=64)
     args = vars(parser.parse_args())
     with open(args.pop("file"), encoding="utf8") as source:
