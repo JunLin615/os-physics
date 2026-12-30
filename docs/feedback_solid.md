@@ -1210,3 +1210,34 @@ does not establish quadrature accuracy or exclude asymmetric roots.
 与反射可交换，即使输入不对称也成立。n=6、四层、17 K 初值下三个
 镜像平衡残差均小于 1e−12 W。峰值仍从 317.623209 变到 317.624709
 再到 317.624685 K。恢复对称性不保证求积准确，也不排除非对称根。
+
+### Static odd directions / 静态反对称方向
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for n in 4 6 8; do python -m benchmarks.feedback_solid_moving_odd --n $n; done
+```
+
+Use the paired rule and split active nodes into orthonormal even and odd
+coordinates under x/y interchange. For unit-power static temperature
+response f(d), fix the midpoint rise r and solve d = r f(d)/f(d)ₘᵢd in
+even coordinates. Check the full balance. At recovered power P, reclip
+with ±0.1 mK along each odd basis vector to project I−P f′ onto the odd
+space. Report determinant sign, least singular value and leakage into
+even coordinates.
+
+For 5–25 K rises sampled every kelvin with four layers, the minimum
+sampled singular values for n=4,6,8 are 0.965, 0.951, 0.922. The two
+odd directions show no sampled determinant sign change. This local
+static check cannot exclude unsampled singularities, disconnected
+asymmetric states or dynamic instabilities.
+
+成对求积下按 x/y 交换将受照节点分为正交归一的对称和反对称坐标。
+单位功率静态温升响应 f(d)，固定中点温升 r，在对称空间求解
+d = r f(d)/f(d)ₘᵢd，核查全部平衡。恢复功率 P 后沿各反对称基向量
+±0.1 mK 重裁切，将 I−P f′ 投影到反对称空间，记录行列式符号、
+最小奇异值和向对称空间的泄漏。
+
+四层、5–25 K 每隔 1 K 采样，n=4、6、8 的采样最小奇异值为
+0.965、0.951、0.922。两个反对称方向组成的子空间未见采样行列式
+变号。局部静态检查不能排除漏采奇异点、孤立非对称态或动力失稳。
