@@ -900,3 +900,33 @@ wire_mean_K。逐段 lead_J 从探头进入引线，wire_bath_J 从引线至浴�
 两者之差减 wire_stored_J 为 wire_residual_J。n=4/8 一致热容的
 300.45 K 超温为 1.830/15.539 ms，仍明显低于 12×40 二阶中点模型。
 能量余差很小仍可漏报。
+
+### Partial depth / 局部深度覆盖
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.panel_patch --ny 32 64 --nz 1 8 16 32 --registered 4 --depth 1 2 4
+python -m benchmarks.panel_patch --ny 64 --nz 1 32 --span .25 .75
+```
+
+Hold the bead capacity, contact coefficient, midpoint wire, rear film
+and flux fixed. Cover only half the depth. Orthogonal y,z cosines give
+a diagonal axial response. Apply the rectangular footprint by left and
+right moment matrices and eliminate the bead before each iteration.
+Stop at a transformed equation residual norm below 1e−13 or report
+failure. With 64 y modes a depth-constant field predicts 0.445819 K
+rise at switch for both placements. With 32 z modes it gives 0.437095
+for the edge half and 0.438533 K for the central half. The edge case
+at 200 ms changes in the opposite direction, 0.184189→0.191376 K.
+At n=4 consistent P1, increasing depth layers from one to four moves
+the edge switch rise from 0.422914 to 0.408286 K. Neither the iteration
+residual nor depth refinement alone bounds the spatial or time error.
+
+探头热容、接触系数、引线中点模型、背面散热和热流均固定，只覆盖
+一半深度。横向和深度正交余弦使轴向响应对角化，左右乘测区矩阵，
+消去探头后迭代，变换域残差范数低于 1e−13 才接受，耗尽预算报错。
+64 项横向、仅保留深度常数时，两种位置关断温升均为 0.445819 K。
+深度 32 项时，边缘半幅和居中半幅分别为 0.437095 和 0.438533 K。
+边缘工况 200 ms 温升却由 0.184189 增至 0.191376 K。n=4 一致
+热容一次场加密深度 1→4 层，边缘关断值 0.422914→0.408286 K。
+迭代余差和单独深度加密均无法定界时空误差。
