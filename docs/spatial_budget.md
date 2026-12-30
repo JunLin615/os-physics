@@ -1227,3 +1227,36 @@ thermal modes, switch duration and the earlier probe signs unresolved.
 中另用 DOP853 复核三次首窗，差小于 10⁻¹⁰ rad。第二窗反馈贡献随
 阶次反号。合成对照未解决空间收敛、高阶热模态、切换耗时和原探头
 符号问题。
+
+### Independent thickness order / 独立厚向阶次
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.bow_thickness
+```
+
+Retain the linear temperature hats and add Pj−P(j−2) for j=2…q on
+the mapped thickness interval [−1,1]. They vanish at both faces.
+Their derivatives (2j−1)P(j−1) give diagonal conduction entries
+4(2j−1)kL²/H. Retain the full capacity and coupling. Bubble coefficients
+start at zero. Read end_delta_K for the two faces and end_bubbles_K
+for the additional coefficients. The initial linear profile and its
+steady driving remain fixed as q changes.
+
+Second window mean, coupled minus frozen, µrad / 第二窗反馈减冻结均值，微弧度
+
+| Displacement p / 位移阶次 | q=1 | q=2 | q=4 | q=6 |
+|---|---:|---:|---:|---:|
+| 3 | −0.03446 | −0.11240 | +0.03578 | +0.03579 |
+| 4 | +0.04783 | +0.02191 | +0.07755 | +0.07755 |
+| 5 | +0.09384 | +0.05058 | +0.09102 | +0.09009 |
+
+At p=3 only changing the temperature order can reverse the sign.
+At q=6 the third window still has opposite signs for p=3 and p=4.
+The temperature field is laterally uniform. This check cannot
+settle a local probe response or the effect of a finite switch time.
+
+在原线性温度基上增加两端为零的上述多项式，保留完整热容与耦合矩阵。
+初始附加系数为零，线性温升和维持该温升的热驱动不变。end_delta_K
+仍为两面温升变化，end_bubbles_K 为附加系数。位移三次时只改温度阶次
+就能使第二窗反号。温度六次时第三窗在位移三次与四次下仍异号。面内
+温度仍均匀，不能确定局部探头响应或有限切换时长的影响。

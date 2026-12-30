@@ -10,12 +10,14 @@ from os_physics import solve as static
 from os_physics.guide_bow import _kinematic, tensor
 
 
-def matrices(case):
-    """SI Galerkin matrices for the square and two linear thermal shape functions."""
+def matrices(case, thermal_degree=1):
+    """SI Galerkin matrices for the square and through-thickness temperature."""
+    if type(thermal_degree) is not int or thermal_degree < 1:
+        raise ValueError("positive integer thermal degree required")
     p = case["degree"]
     L, H = case["width_m"], case["thickness_m"]
     E, nu = case["E_Pa"], case["nu"]
-    x, w = np.polynomial.legendre.leggauss(p+1)
+    x, w = np.polynomial.legendre.leggauss(max(p, thermal_degree)+1)
     w /= 2
     volume = L**2*H*tensor(w, w, w)
     e, u = (np.concatenate(group, axis=2) for group in zip(*_kinematic(x, p, H/L)))
@@ -29,7 +31,7 @@ def matrices(case):
     # Evaluate displacement traces on the two sprung faces.
     n = len(x)
     V = np.polynomial.legendre.legvander
-    trace = V([-1., 1.], p) @ np.linalg.inv(V(x, p))
+    trace = V([-1., 1.], n-1) @ np.linalg.inv(V(x, n-1))
     faces = np.einsum("ij,kljm->kilm", trace, u.reshape(3, n*n, n, -1))
     area = L**2*tensor(w, w)
 
@@ -41,20 +43,27 @@ def matrices(case):
         return total
 
     sensor = (-15./L*tensor(w, w)*np.repeat(3*x*x-1, n)) @ faces[2, 1]
-    shapes = np.tile(np.column_stack((1-x, 1+x))/2, (n*n, 1))
+    # Pj-P(j-2) vanishes on both faces, with derivative (2j-1) P(j-1).
+    hats = np.column_stack((1-x, 1+x))/2
+    values = V(x, thermal_degree)
+    shapes = np.tile(np.column_stack((hats, values[:, 2:]-values[:, :-2])), (n*n, 1))
     coupling = E*case["alpha_per_K"]/(1-2*nu)*(div.T @ (volume[:, None]*shapes))
     capacity = 2.4e6*(shapes.T @ (volume[:, None]*shapes))
-    conductance = L**2*(150./H*np.array([[1., -1.], [-1., 1.]])+1e4*np.eye(2))
+    conductance = np.zeros_like(capacity)
+    conductance[:2, :2] = L**2*(150./H*np.array([[1., -1.], [-1., 1.]])+1e4*np.eye(2))
+    j = np.arange(2, thermal_degree+1)
+    conductance[j, j] = L**2*150./H*4*(2*j-1)
     shear = case["tangent_N_m3"]
     return mass, stiffness(shear), stiffness(shear[::-1]), coupling, capacity, conductance, sensor
 
 
-def transient(case, feedback=True, swap=True, check=False):
+def transient(case, feedback=True, swap=True, check=False, thermal_degree=1):
     """Propagate deviations from the final equilibrium in microseconds."""
-    M, old, new, B, C, G, sensor = matrices(case)
+    M, old, new, B, C, G, sensor = matrices(case, thermal_degree)
+    initial_K = np.r_[case["delta_K"], np.zeros(thermal_degree-1)]
     if not swap:
         new = old
-    force = B @ case["delta_K"]
+    force = B @ initial_K
     start = solve(old, force, assume_a="pos")
     final = solve(new, force, assume_a="pos")
     reference = 293.15
@@ -63,8 +72,8 @@ def transient(case, feedback=True, swap=True, check=False):
     # Last coordinate integrates the deviation in microradians over microseconds.
     x = slice(0, n)
     v = slice(n, 2*n)
-    t = slice(2*n, 2*n+2)
-    A = np.zeros((2*n+3, 2*n+3))
+    t = slice(2*n, 2*n+len(C))
+    A = np.zeros((2*n+len(C)+1, 2*n+len(C)+1))
     A[x, v] = np.eye(n)
     A[v, x] = -1e-12*solve(M, new, assume_a="pos")
     A[v, v] = -np.eye(n)
@@ -90,7 +99,9 @@ def transient(case, feedback=True, swap=True, check=False):
         propagated = expm(A*h) @ state
         change = float(sensor @ (final-start))
         row = dict(window_us=[left, right], mean_change_rad=change+float(propagated[-1])*1e-6/h,
-                   end_delta_K=(propagated[t]*.001).tolist(), end_deviation_J=energy(propagated))
+                   end_delta_K=(propagated[t][:2]*.001).tolist(), end_deviation_J=energy(propagated))
+        if thermal_degree > 1:
+            row["end_bubbles_K"] = (propagated[t][2:]*.001).tolist()
         if check and not left:
             # Absolute SI coordinates and applied loads, no equilibrium shift.
             mass, capacity = cho_factor(M), cho_factor(C)
@@ -98,15 +109,15 @@ def transient(case, feedback=True, swap=True, check=False):
             def rates(_, y):
                 rhs = B @ y[t] - new @ y[x]
                 acceleration = cho_solve(mass, rhs) - 1e6*y[v]
-                heat = G @ (case["delta_K"] - y[t])
+                heat = G @ (initial_K - y[t])
                 if feedback:
                     heat -= reference*B.T @ y[v]
                 return np.r_[y[v], acceleration, cho_solve(capacity, heat),
                              sensor @ (y[x]-start)]
 
-            initial = np.r_[start, np.zeros(n), case["delta_K"], 0.]
+            initial = np.r_[start, np.zeros(n), initial_K, 0.]
             ivp = solve_ivp(rates, (0., h*1e-6), initial, method="DOP853", rtol=1e-10,
-                            atol=np.r_[np.full(n, 1e-19), np.full(n, 1e-12), 1e-12, 1e-12, 1e-21])
+                            atol=np.r_[np.full(n, 1e-19), np.full(n, 1e-12), np.full(len(C), 1e-12), 1e-21])
             if not ivp.success:
                 raise ArithmeticError(ivp.message)
             row["integrated_change_rad"] = float(ivp.y[-1, -1])*1e6/h
