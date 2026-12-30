@@ -14,6 +14,8 @@ class PressureReplay(unittest.TestCase):
     def test_recover_full(self):
         result = measure(self.source, self.pulse, 1, 0, (0., 3.e-6), 635.18, 1.02558e-6, (1, 2))
         traces = result["traces"]
+        self.assertLessEqual(result["stopping"]["max_update_K"], 1.e-9)
+        self.assertGreaterEqual(result["stopping"]["iterations"], 8)
         self.assertEqual(traces["full"], traces["mechanical_x1"])
         self.assertEqual(len(traces["mechanical_x2"]), 5)
         for key in ("tilt_nrad", "tilt_rate_nrad_s"):

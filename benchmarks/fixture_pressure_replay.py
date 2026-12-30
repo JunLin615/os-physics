@@ -58,16 +58,18 @@ def subdivide(initial, fields, count):
         left = right
 
 
-def measure(run, pulse, substeps, depth, gate, alpha, beta, subdivisions=()):
+def measure(run, pulse, substeps, depth, gate, alpha, beta, subdivisions=(), tolerance_K=1.e-9):
     if type(substeps) is not int or substeps < 1:
         raise ValueError("require positive steps per pulse")
     if any(type(n) is not int or n < 1 for n in subdivisions) or len(set(subdivisions)) != len(subdivisions):
         raise ValueError("use distinct positive subdivision counts")
+    if "unresolved" in run:
+        return dict(unresolved=run["unresolved"], stage="initial")
     control = {}
     steps, dt = 2*substeps, 6.e-6/(2*substeps)
     row = compare(run, pulse, steps, 6.e-6, pulse_steps=substeps, control=control,
                   mass="consistent", density=2700., heat_space_order=4, front_depth=depth,
-                  alpha_per_s=alpha, beta_s=beta)
+                  alpha_per_s=alpha, beta_s=beta, tolerance_K=tolerance_K)
     if "unresolved" in row:
         return row
     try:
@@ -85,7 +87,13 @@ def measure(run, pulse, substeps, depth, gate, alpha, beta, subdivisions=()):
         except ArithmeticError as exc:
             return dict(unresolved=str(exc), failed_subdivision=count)
         traces[f"mechanical_x{count}"] = delta(changed, base)
-    return dict(traces=traces, window={k: exposure(v, *gate) for k, v in traces.items()},
+    accepted = [r for key in ("baseline", "perturbed") for r in control[key][1:]]
+    stopping = dict(max_update_K=max(r["last_update_K"] for r in accepted),
+                    max_residual_W=max(r["residual_W"] for r in accepted),
+                    max_residual_N=max(r["dynamic"]["residual_N"] for r in accepted),
+                    iterations=sum(r["iterations"] for r in accepted),
+                    updates=sum(r["dynamic"]["updates"] for r in accepted))
+    return dict(traces=traces, stopping=stopping, window={k: exposure(v, *gate) for k, v in traces.items()},
                 max_thermal_closure_K=max(r["closure_K"] for r in row["history"]))
 
 
@@ -100,15 +108,18 @@ def envelopes(report, gate, error_nrad=0.):
                          gate, error_nrad) for key in a}
 
 
-def check(substeps=2, depth=3, gate=(5e-7, 1.5e-6), alpha=635.18, beta=1.02558e-6, subdivisions=()):
+def check(substeps=2, depth=3, gate=(5e-7, 1.5e-6), alpha=635.18, beta=1.02558e-6, subdivisions=(),
+          tolerance_N=1.e-11, tolerance_K=1.e-9):
     rows = []
     for layers in (1, 2):
         pulse = redistribute((20, 4, layers), 1e-7)
         run = study("P1", 2, layers, 1, 2, trilinear=True, heater_W=1.e-5,
-                    include_temperature=True, initial_delta_K=np.full(len(pulse), .1), cut_order=12)
-        row = measure(run, pulse, substeps, depth, gate, alpha, beta, subdivisions)
+                    include_temperature=True, initial_delta_K=np.full(len(pulse), .1), cut_order=12,
+                    tolerance_N=tolerance_N)
+        row = measure(run, pulse, substeps, depth, gate, alpha, beta, subdivisions, tolerance_K)
         rows.append(dict(thermal_layers=layers, **row))
-    out = dict(substeps=substeps, depth=depth, gate_s=gate, alpha_per_s=alpha, beta_s=beta, rows=rows)
+    out = dict(substeps=substeps, depth=depth, gate_s=gate, alpha_per_s=alpha, beta_s=beta, rows=rows,
+               tolerance_N=tolerance_N, tolerance_K=tolerance_K)
     if any("unresolved" in r for r in rows):
         return dict(out, unresolved="incomplete layer comparison")
     a, b = (r["traces"] for r in rows)
@@ -119,6 +130,8 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--substeps", type=int, default=2)
     p.add_argument("--subdivisions", type=int, nargs="+", default=[])
+    p.add_argument("--tolerance-N", type=float, default=1.e-11)
+    p.add_argument("--tolerance-K", type=float, default=1.e-9)
     p.add_argument("--depth", type=int, default=3)
     p.add_argument("--gate", nargs=2, type=float, default=[5e-7, 1.5e-6])
     p.add_argument("--alpha", type=float, default=635.18)

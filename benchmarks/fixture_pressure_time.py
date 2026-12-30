@@ -10,6 +10,10 @@ def _pairs(coarse, fine):
     if (2*coarse["substeps"] != fine["substeps"] or
             any(coarse[k] != fine[k] for k in ("alpha_per_s", "beta_s", "depth"))):
         raise ValueError("double only the temperature update count")
+    for key, default in (("tolerance_N", 1.e-11), ("tolerance_K", 1.e-9)):
+        value = coarse.get(key, default)
+        if not isfinite(value) or value <= 0 or value != fine.get(key, default):
+            raise ValueError("require matching positive stopping tolerances")
     steps = 2*coarse["substeps"]
 
     def pair(report, label, n):
