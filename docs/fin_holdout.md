@@ -313,3 +313,52 @@ signed prediction errors. Values below are in K for the last 500 rows.
 
 Fits are independent across runs. Position budgets are hypothetical.
 Agreement cannot identify actual placement, channel bias or transient error.
+
+### Two Laplace rates / 两个拉普拉斯参数
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.fin_ratio ../50ss1.csv
+```
+
+Post-score TC2 and TC3 (7 and 14 mm), p₁=.02, p₂=.05 /s.
+For H(p)=∫₀^∞ exp(−pt)y(t)dt, form the far channel's H(p₂)/H(p₁)
+divided by the near channel's. In the uniform zero-initial-state rod,
+q²=4h/(kD)+ρcp/k and the insulated-tip solution is proportional to
+cosh(q(L−x)). The double ratio cancels common linear time-invariant
+heater and sensor transfer functions and constant gains. Individual
+lags, clock errors, additive offsets and initial fields need separate
+treatment. With h/k=39.1085/3.74382 per metre the predictions are
+.601698, .828118 and 1 for k=3.74382, 15 W/(m K) and the fast limit.
+
+For the raw piecewise linear data to 801.63 s the near and far
+transform pairs in K s are (285.68221,57.25416) and (79.09390,9.01346).
+Subtracting each first value (−.11,−.36 K) gives (291.18221,59.45416)
+and (97.09390,16.21346). Assume |y|≤50 K **after** the record in
+each scenario for illustration only. Tail allowance 50 exp(−pT)/p
+is .00027232 and 3.916e−15 K s rounded up. No measured future bound.
+Left/linear/right interpolation gives approximately .56669/.56862/.57054
+raw and .81784 for all three after subtraction. The spread does not
+bound unsampled motion.
+
+| Linear data assumption 线性插值假设 | Raw 原记录 | Subtract first 减首值 |
+|---|---:|---:|
+| Tail only 仅尾项 | .56862–.56863 | .81783–.81784 |
+| ±.1 K per sample 逐点 | .45347–.68281 | .72509–.91219 |
+| ±.1 K constant per channel 各路常数 | .46435–.66530 | .74383–.88862 |
+| ±.1 K samples and ±.4 K constants 两者 | unresolved 未决 | .38346–1.18518 |
+
+For nodal weights w evaluate the extrema of H₂−rH₁ by adding or
+subtracting ε∑|w₂−rw₁| for independent sample errors and
+δ|∑(w₂−rw₁)| for a channel offset. Bound tails independently.
+Bisect in r only when both transforms stay positive. Numerical
+intervals exclude roundoff. These are hypothetical budgets on the
+processed series. Subtraction treats the first value as a fixed
+instrument zero and cannot correct an unknown initial temperature field.
+
+第一次已用记录只取 TC2、TC3，按上式用远、近两路各自的变换比相除。
+零初态下消去共同线性时不变传递及常数增益，不能消去各路滞后、错钟、
+零点或初温场。原记录与减首值在 ±.1 K 逐点假设下分别容许不同候选，
+无法判断真物性。把首值当固定零点仅是假设。表中误差加在处理后数据上，
+同一测点误差在两参数下共用，常数偏差还在全时段共用。未来绝对温升
+50 K 界未经证实，两尾项独立放宽，任一变换不能保证为正则保留未决。
+未包括舍入和插值之外的未知变化。
