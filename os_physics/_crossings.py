@@ -46,7 +46,7 @@ def locate(requests, structure, times, temperatures, snapshots, resolve, detache
     output = {}
     for label,spec in requests.items():
         if (not isinstance(label,str) or not label or not isinstance(spec,dict)
-                or set(spec)-{"substeps", "free_peak"}!={"stop","compression_N","tolerance_s"}):
+                or set(spec)-{"substeps", "free_peak", "window_panels"}!={"stop","compression_N","tolerance_s"}):
             raise ValueError("give stop, compression_N and tolerance_s per stop_crossings request")
         index,limit,tol = spec["stop"],spec["compression_N"],spec["tolerance_s"]
         if (type(index) is not int or not 0<=index<len(stops)
@@ -57,6 +57,10 @@ def locate(requests, structure, times, temperatures, snapshots, resolve, detache
             raise ValueError("substeps must be a positive integer")
         if type(spec.get("free_peak", False)) is not bool:
             raise ValueError("free_peak must be boolean")
+        panels = spec.get("window_panels")
+        if "window_panels" in spec and (type(panels) is not int or panels < 1
+                                        or not spec.get("free_peak")):
+            raise ValueError("window_panels requires a positive integer and free_peak")
         probe = None
         if spec.get("free_peak"):
             if detached is None:
@@ -88,6 +92,9 @@ def locate(requests, structure, times, temperatures, snapshots, resolve, detache
                 right = probe(np.asarray(temperatures[i+1]))
                 mid = probe((np.asarray(temperatures[i])+np.asarray(temperatures[i+1]))/2)
                 peak = _peak(left, mid, right)
+                if panels:
+                    from ._pressure_windows import integrate, windows
+                    runs = integrate(windows(left, mid, right), start, end, evaluate, panels)
                 left = right
                 time = end if peak["fraction"] == 1 else start+(end-start)*peak["fraction"]
                 if 0 < peak["fraction"] < 1:
@@ -104,6 +111,8 @@ def locate(requests, structure, times, temperatures, snapshots, resolve, detache
                 intervals.append(dict(times_s=grid, compression_N=loads, trapezoid_N_s=impulse))
                 if probe is not None:
                     intervals[-1]["detached_peak"] = peak
+                    if panels:
+                        intervals[-1]["candidate_windows"] = runs
             for j, (low, high) in enumerate(zip(loads, loads[1:])):
                 if (low >= limit) == (high >= limit):
                     continue
@@ -129,4 +138,7 @@ def locate(requests, structure, times, temperatures, snapshots, resolve, detache
         if intervals:
             output[label].update(intervals=intervals,
                                  trapezoid_N_s=fsum(row["trapezoid_N_s"] for row in intervals))
+            if panels:
+                output[label]["gauss_N_s"] = fsum(window["gauss_N_s"] for row in intervals
+                                                  for window in row["candidate_windows"])
     return output
