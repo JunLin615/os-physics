@@ -4059,3 +4059,48 @@ than 2e−17 m/N here. Only the rational work supplies the bound.
 用 8×8×8 高斯点作交叉积分，以单一归一化稠密 Gram 矩阵做最小二乘，
 相对截断 1e−12，数值秩为 276。两项柔度估计与有理投影的差均小于
 2e−17 m/N。仅有理余功用于确定上界。
+
+### Moving edges on the continuum / 连续体开闭窗偏移
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.base_probe_staggered_bound --p 3 --steps 2 --average --fan-order 4 |
+  python -Werror -m benchmarks.base_probe_staggered_clock --edge-us 0 50 55 60
+```
+
+The second command trusts a matching --average report on stdin.
+It accepts independent opening and closing errors of at most e seconds,
+restricted to the 0–40 ms history. The drive, lag initialization and
+clock time scale stay fixed. For stiffness norm displacement, the
+energy inequality bounds the response by the integrated mass norm
+of the base acceleration. A patch of compliance H thus has magnitude
+at most √(2.4H) times the integrated acceleration norm, using the full
+mass in kg. Bound this integral by connecting the vector norms at the
+drive knots with chords. Apply the positive lag to that nondecreasing
+piecewise quadratic primitive and add the absolute initial indication.
+Also retain the larger of the initial magnitude and the unfiltered
+envelope as a separate bound. Evaluate the smaller bound at each
+latest allowed edge.
+
+Let these two limits be A and B. The change in area is at most
+e(A+B). Expand the nominal area interval first, then divide by the
+range of positive durations. At e=50 µs the last z limits are about
+253.82 and 403.25 µm. The resulting interval is about [0.174,56.163]
+µm. Without filtering the envelope the lower endpoint would be negative.
+At 55 µs the lower endpoint is still positive at about 0.0248 µm.
+At 60 µs the interval reaches −0.126 µm. This loss of a sign guarantee
+does not demonstrate a reversal. All five other intervals include zero.
+
+第二条命令从标准输入读取可信的同模型 --average 输出。允许开闭窗
+时刻各自偏移至多 e 秒，限于 0–40 ms 内，固定激励、滤波初态和时间
+尺度。能量不等式给出位移刚度范数上界为基座加速度质量范数的时间
+积分。取总质量 2.4 kg，柔度 H 的测区幅值受加速度模长积分乘 √(2.4H)
+约束。以相邻节点的模长连线作上界，积分为单调分段二次式，经过正
+滞后后加初始示值绝对值。另取未滤波包络和初始幅值中的较大者作界。
+在各边最晚允许时刻取两种界中较小者 A、B。
+
+先将原面积区间向两侧各扩展 e(A+B)，再除以正窗宽范围。e=50 µs
+时，末窗 z 的 A、B 约为 253.82、403.25 µm，所得区间约
+[0.174,56.163] µm。仅用未滤波包络则下端为负。55 µs 时下端仍约
++0.0248 µm，60 µs 时下端约 −0.126 µm，此时不能保证正号，未证明
+实际翻转。其余五个区间仍含零。
