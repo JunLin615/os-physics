@@ -498,3 +498,32 @@ absolute coefficients. Multiply this derivative bound by δ and add
 算差，按绝对权重计误差。对共同偏移再合并各边的导数系数，同时
 检查全程限速界。例中延迟 0.1 秒后，温差约 +19.464 mK，半径约
 7.199 mK。独立触发的两次采集不能套用此结果。
+
+### A common rate error / 共用时钟速率误差
+
+```sh
+python -c 'import json; x=json.load(open("examples/fin.json")); x["thermometer"].update(windows_s=[[1,4],[1.1,4.1]],window_shift_s=.01,window_rate_ppm=100,window_pairs=[[1,0]]); print(json.dumps(x))' | os-physics - --fields thermometer/contrasts
+```
+
+Optionally map every nominal aperture edge x to (1+r)x+s, with
+|r|≤ρ=`window_rate_ppm`/10⁶ below one and |s|≤δ=`window_shift_s`.
+The underlying heat history keeps its own physical clock. Require all
+possible exposures inside it. With nonzero rate budget the combined
+timing contribution is `clock_radius_K`. The example still gives
++19.464 mK, with total radius 7.2494 mK rounded up.
+
+Let J be negative jumps of the signed nominal shutter density w, and
+F its integral against the indicated history y. Multiply the shifted
+mean by 1+r to remove the width normalization. Its difference from
+the nominal integral is the sum of J times integrals from x to
+x+s+rx. Hence the mean change times 1+r has linear terms
+s Σ Jy(x) + r(Σ Jxy(x)−F). Include the endpoint and nominal errors.
+The remainder costs at most V/2 Σ |J|(δ+ρx)² for speed bound V.
+Divide the bound by 1−ρ and intersect with the direct allowance
+V∫|w(t)|(δ+ρt) dt from transporting each time. Independent edge
+jitter and nonuniform rates are outside this calculation.
+
+同一速率和偏移作用于各曝光边界，热历程时钟固定。将变化后的均值
+乘以 1+r 消去窗宽变化，再合并各边缘的积分。计入端点和原均值误差，
+余项由示值限速控制，再与逐时刻位移界取小。示例在 ±100 ppm、±10 ms
+下温差仍为正。未计独立边缘抖动和非均匀速率。

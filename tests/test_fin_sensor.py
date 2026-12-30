@@ -224,3 +224,27 @@ class FinSensor(unittest.TestCase):
         for bad in ([], [[0, 4]], [[True, 2]], [[0]]):
             with self.assertRaises(ValueError):
                 run(bad)
+
+    def test_rate_and_phase_on_one_clock(self):
+        spans = [[.1, .7], [.35, .7], [.1, .7]]
+        def run(ppm):
+            sensor = dict(lag_s=.125, initial_K=305., windows_s=spans, window_pairs=[[0, 1], [0, 2]],
+                          window_shift_s=.01, window_rate_ppm=ppm)
+            return solve([0., 1.], [300.]*2, 1., .5, .1, .3, 300., 300.,
+                         thermometer=sensor)["thermometer"]
+        for rho in (.0001, .02, .25):
+            out = run(rho*1e6)
+            pair, same = out["contrasts"]
+            self.assertEqual(same["clock_radius_K"], 0.)
+            for r in np.linspace(-rho, rho, 11):
+                for offset in (-.01, 0., .01):
+                    exact = []
+                    for w, (a, b) in zip(out["windows"], spans):
+                        l, h = (1+r)*np.array([a, b])+offset
+                        value = 5*(np.exp(-8*l)-np.exp(-8*h))/(8*(h-l))
+                        exact.append(value)
+                        self.assertLessEqual(abs(value+300-w["mean_K"]), w["radius_K"])
+                    self.assertLessEqual(abs(exact[0]-exact[1]-pair["difference_K"]), pair["radius_K"])
+        for bad in (-1., 1e6, 500000.):
+            with self.assertRaises(ValueError):
+                run(bad)

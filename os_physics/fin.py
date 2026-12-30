@@ -226,7 +226,20 @@ def _indication_error(result, t, L, d, alpha, gamma, a, thermometer, error, star
         charge(result["thermometer"], "interval_radius_K", bound[1:])
 
 
-def _contrasts(pairs, spans, grid, sensor, trigger, speed):
+def _clock_cost(edges, density, values, errors, mean, radius, trigger, rate, speed):
+    """Common affine clock, with endpoint and transport bounds."""
+    jumps = -np.diff(density, prepend=0., append=0.)
+    reach = trigger+rate*edges
+    transport = speed*(abs(density)*np.diff(edges))@(.5*(reach[:-1]+reach[1:]))
+    # Multiply the shifted average by (1+r) before integrating the
+    # moving boundaries. Subtract the r times unshifted average term.
+    offset = abs(jumps@values)+abs(jumps)@errors
+    dilation = abs((jumps*edges)@values-mean)+abs(jumps*edges)@errors+radius
+    remainder = .5*speed*(abs(jumps)@(reach**2))
+    return min(transport, (trigger*offset+rate*dilation+remainder)/(1-rate))
+
+
+def _contrasts(pairs, spans, grid, sensor, trigger, speed, rate):
     """Difference of two rectangular means on the same shifted history."""
     y = np.asarray(sensor["indicated_K"])
     errors = np.asarray(sensor["radius_K"])
@@ -250,13 +263,11 @@ def _contrasts(pairs, spans, grid, sensor, trigger, speed):
                 weights = weight*np.diff(grid[i:j+1])
                 mean += weights@(means[i:j]-y[ids[0]])
                 radius += abs(weights)@radii[i:j]
-        # Combine coincident edge coefficients before taking absolute values.
-        jumps = -np.diff(density, prepend=0., append=0.)
-        derivative = abs(jumps@(y[ids]-y[ids[0]]))+abs(jumps)@errors[ids]
-        drift = trigger*min(speed*(abs(density)@np.diff(edges)),
-                            derivative+.5*trigger*speed*sum(abs(jumps)))
+        drift = _clock_cost(edges, density, y[ids]-y[ids[0]], errors[ids],
+                            mean, radius, trigger, rate, speed)
+        key = "clock_radius_K" if rate else "shift_radius_K"
         out.append(dict(windows=pair.copy(), difference_K=float(mean),
-                        shift_radius_K=float(drift), radius_K=float(radius+drift)))
+                        radius_K=float(radius+drift), **{key: float(drift)}))
     return out
 
 
@@ -322,6 +333,10 @@ def solve(times_s, boundary_K, length_m, position_m, diffusivity_m2_s, loss_per_
         if pairs is not None and (windows is None or not isinstance(pairs, list) or not pairs):
             raise ValueError("window_pairs requires windows_s and a nonempty pair list")
         trigger = thermometer.pop("window_shift_s", 0.)
+        ppm = thermometer.pop("window_rate_ppm", 0.)
+        if not 0 <= ppm < 1e6 or (ppm and windows is None):
+            raise ValueError("window_rate_ppm needs windows and a rate in [0, 1000000)")
+        rate = ppm*1e-6
         if not 0 <= trigger < math.inf or (trigger and windows is None):
             raise ValueError("window_shift_s requires windows and a finite nonnegative shift")
 
@@ -370,8 +385,9 @@ def solve(times_s, boundary_K, length_m, position_m, diffusivity_m2_s, loss_per_
                 or not np.all(spans[:, 0] < spans[:, 1])):
             raise ValueError("need increasing [start, end] windows inside the fin history")
         speed = 0.
-        if trigger:
-            if np.any(spans[:, 0] < trigger) or np.any(spans[:, 1]+trigger > t[-1]):
+        if trigger or rate:
+            if (np.any(spans[:, 0]*(1-rate) < trigger)
+                    or np.any(spans[:, 1]*(1+rate)+trigger > t[-1])):
                 raise ValueError("shifted windows must stay inside the history")
             # Bound the entire material and sensor histories, including
             # off-grid physical boundary jumps and inverse-lag deviations.
@@ -405,7 +421,15 @@ def solve(times_s, boundary_K, length_m, position_m, diffusivity_m2_s, loss_per_
             exposures.append(dict(start_s=float(left), end_s=float(right),
                                   mean_K=float(weights@sensor["interval_mean_K"][i:j]),
                                   radius_K=float(weights@sensor["interval_radius_K"][i:j])))
-            if trigger:
+            if rate:
+                row = exposures[-1]
+                y = np.asarray(sensor["indicated_K"])[[i, j]]
+                r = np.asarray(sensor["radius_K"])[[i, j]]
+                cost = _clock_cost(np.array([left, right]), np.array([1/(right-left)]),
+                                   y-y[0], r, row["mean_K"]-y[0], row["radius_K"], trigger, rate, speed)
+                row.update(clock_radius_K=float(cost), window_shift_s=trigger, window_rate_ppm=ppm,
+                           radius_K=float(row["radius_K"]+cost))
+            elif trigger:
                 y, r = sensor["indicated_K"], sensor["radius_K"]
                 # Integrate the endpoint difference along a common time
                 # shift. Its change is bounded by twice the speed.
@@ -417,5 +441,5 @@ def solve(times_s, boundary_K, length_m, position_m, diffusivity_m2_s, loss_per_
                            radius_K=float(row["radius_K"]+cost))
         result["thermometer"]["windows"] = exposures
         if pairs is not None:
-            result["thermometer"]["contrasts"] = _contrasts(pairs, spans, grid, sensor, trigger, speed)
+            result["thermometer"]["contrasts"] = _contrasts(pairs, spans, grid, sensor, trigger, speed, rate)
     return result
