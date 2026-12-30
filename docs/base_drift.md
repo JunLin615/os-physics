@@ -2294,3 +2294,31 @@ E(‖Rⱼ‖_{K⁻¹}+β‖Rⱼ‖_{M⁻¹})。以冲量加初始振子能量范
 n=4、128 模态，两窗估计为 5.817、1.939 nm，齐次余项占主导。统一
 估计不依赖精确频谱截断，假定估计量、读出与时间积分精确，未计装配、
 舍入与连续体误差。
+
+### Combining modal defects with independent endpoints / 模态缺陷与独立曝光端点
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.base_probe_patch_lag --gain-drift .0001 --endpoint 5e-7 --defect --parts 4 --slices 64
+```
+
+Use the sparse defect estimate for Q2 and evaluate the analytic-integral
+Ritz defect on the actual projected modes used for lag propagation.
+Add this uniform Ritz allowance once at unit gain. Match equal fractional
+positions of nominal and perturbed rectangular exposures. Each position
+moves by at most the larger endpoint error, so the unfiltered velocity
+bound times that error covers the change of mean even when the width
+changes. Require positive widths and covered windows.
+
+Independent ±0.5 µs endpoint errors contribute 24.58 nm at unit gain.
+With ±100 ppm relative gain drift, the six-window test leaves no surviving
+lag slices from 4.9 to 5.1 ms. This estimate still assumes exact propagation
+and estimator evaluation, and omits Q2 assembly and continuum errors.
+
+Q2 使用稀疏缺陷估计，Ritz 在实际推进采用的投影模态上用解析积分
+核查缺陷，单位增益下仅加一次统一余量。将标称和扰动矩形曝光按
+相同相对位置配对，每点移动不超过两端误差的较大值。即使窗宽改变，
+未滤波速度界乘该误差仍约束均值变化。要求窗宽为正且窗口有覆盖。
+
+各端点独立 ±0.5 µs 在单位增益下贡献 24.58 nm 余量。相对增益漂移
+±100 ppm 时，六窗检验在 4.9 至 5.1 ms 无保留段。仍假设推进和估计
+运算精确，未计 Q2 装配与连续体误差。
