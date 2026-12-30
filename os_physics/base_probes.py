@@ -5,6 +5,7 @@ from itertools import combinations
 import numpy as np
 from scipy.linalg import expm
 
+from .base_probe_line import line_probe
 from .frame import _array
 from .sensor_log import reduce_logs
 from .transfer import _project
@@ -355,7 +356,7 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
     for name, spec in probes.items():
         if not isinstance(spec, dict) or spec.get("frame") != structure["frame"]:
             raise ValueError(f"probe {name} must use the structure frame")
-        if set(spec)-{"point_m", "axis", "windows_s", "tolerance_m", "frame", "log", "readout",
+        if set(spec)-{"point_m", "line_m", "normal", "axis", "windows_s", "tolerance_m", "frame", "log", "readout",
                       "truncation_bound", "window_bounds", "tail_correction"}:
             raise ValueError(f"unknown probe fields for {name}")
         window_bounds = spec.get("window_bounds", False)
@@ -370,17 +371,25 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
         axis = _array(spec["axis"], (3,), "axis")
         if not np.isclose(np.linalg.norm(axis), 1., rtol=0., atol=1e-12):
             raise ValueError("use a unit probe axis")
-        point = _array(spec["point_m"], (3,), "point_m")
         windows = np.asarray(spec["windows_s"], float)
         if (windows.ndim != 2 or windows.shape[1] != 2 or not len(windows)
                 or not np.all((times[0] <= windows) & (windows <= times[-1]))
                 or not np.all(np.diff(windows) > 0)):
             raise ValueError("need positive probe windows inside base history")
-        candidates = []
-        _, _, coverage = _project([point], structure["nodes_m"], faces, spec["tolerance_m"],
-                                  candidates=candidates)
-        row = dict(frame=structure["frame"], point_m=point.tolist(), axis=axis.tolist(),
-                   windows_s=windows.tolist(), coverage=coverage, candidates=candidates)
+        if "line_m" in spec or "normal" in spec:
+            if "point_m" in spec or not {"line_m", "normal"} <= spec.keys():
+                raise ValueError("supply point_m or line_m with a plane normal")
+            row = line_probe(spec["line_m"], spec["normal"], spec["tolerance_m"],
+                             structure["nodes_m"], faces)
+            candidates = row["candidates"]
+            row.update(frame=structure["frame"], axis=axis.tolist(), windows_s=windows.tolist())
+        else:
+            point = _array(spec["point_m"], (3,), "point_m")
+            candidates = []
+            _, _, coverage = _project([point], structure["nodes_m"], faces, spec["tolerance_m"],
+                                      candidates=candidates)
+            row = dict(frame=structure["frame"], point_m=point.tolist(), axis=axis.tolist(),
+                       windows_s=windows.tolist(), coverage=coverage, candidates=candidates)
         if "log" in spec:
             row["log"] = reduce_logs(windows, {name: spec["log"]})[name]
         tau, initial, lag_bounds, y0 = None, 0., False, 0.
