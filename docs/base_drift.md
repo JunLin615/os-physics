@@ -6537,3 +6537,50 @@ the used synthetic case, with the same omissions as above.
 24、26 格初算均未达到 .01 µs 分辨率，补点后分别约需 3135、387 ppm，
 见证点移动约 12.86、16.32 mm。将范围缩至 8×8 mm 后 26 格也无解。
 仅作合成事后误差分析，数值限制同上。
+
+### Damped side arrival / 阻尼下的侧面到达
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for k in 2 3 4; do python -Werror -m benchmarks.base_probe_wave_side --k "$k"; done
+python -Werror -m benchmarks.base_probe_wave_side --n 24
+```
+
+Use the eighth drive and x lag, extending observation past the original
+gates. At y=103 mm take the axial mean over z=81±1 mm minus the mean
+over z=90±4 mm or 90±1 mm. No y-side signal reaches either strip
+through 3350 µs. Thus use plane strain in xz for the continuum axial
+component, with decoupled y motion. The first possible z-side arrival
+is 3291.402943 µs. Both references retain the same slab reading through
+the gates (earliest possible arrival 3369.285285 µs). The lag initial
+states cancel.
+
+Apply the preceding axial strip velocity estimate with area .12×.18 m²,
+jerk hypot(1.6,1.1)/.00045 m/s³ and lag 110 µs. Mass damping dissipates
+energy also for the differentiated equation. The broad reference gives
+the stronger bound on both true differences. The discrete calculation
+uses the full three-dimensional direct recurrence and exact piecewise
+linear strip averages by splitting at every mesh edge. Half the absolute
+change between references, after time allowances, also bounds the
+larger absolute error from below. Same numerical exclusions as above.
+
+| Gate 窗 µs | Absolute ceiling 真值模上限 nm | 12×2×2 | 24×2×2 | 12×3×3 | 12×4×4 |
+| --- | --- | --- | --- | --- | --- |
+| 3290–3291 | 0 | 7.855 | 5.978 | 1.284 | −6.417 |
+| 3291.5–3292 | 1.582e−7 | 7.854 | 5.984 | 1.283 | −6.427 |
+| 3300–3310 | .04026 | 7.847 | 6.046 | 1.275 | −6.539 |
+| 3340–3350 | 4.137 | 7.856 | 6.253 | 1.259 | −6.855 |
+
+Broad-reference predictions in nm. At 12×3×3 the last gate remains
+undecided. The early signal changes sign with transverse refinement.
+These synthetic contrasts do not revise the registered gates.
+
+沿用第八次驱动和 x 滞后，在原窗之后取 y=103 mm，z=81±1 mm 轴向均值
+减 z=90±4 或 90±1 mm 均值。观察期内 y 侧面尚未到达，连续体轴向
+分量可按 xz 平面应变处理，y 分量解耦。主带 z 侧面影响最早约
+3291.403 µs，两参考带至 3369.285 µs 前仍同值。初始示值相消。
+沿用条带速度界，面积、初始加加速度、滞后见上。质量阻尼在微分后
+仍耗能，宽参考界适用于两者。离散用三维直接递推，沿网格边切开
+线性积分。两参考差扣时间余量后的一半也是较大绝对误差的下界。
+表中为宽参考结果，横向加密可使提前信号反号，12×3×3 最末窗未决。
+不改动原合成留出。
