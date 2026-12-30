@@ -1607,3 +1607,46 @@ No bound on moving contact, spatial resolution or roundoff follows.
 32 到 64 步，低于 1 MHz 的正项抵消减弱，1–2 MHz 负误差仍在。
 即使绝对值和下降，总值也更偏离矩阵指数的 +7.495247。这只解释
 冻结合成模型的非单调性，不约束演化接触、空间分辨率和舍入误差。
+
+### Pair the two time errors / 两种时间误差的配对
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.fixture_mass_pair
+python -Werror -m benchmarks.fixture_mass_pair --beta 1.8e-8
+```
+
+Take the mass-damping contrast on the evolving fixture and subtract
+the same contrast on the initial tangent at **the same time step**.
+The two adjoints use the same initial stiffness and their own damping.
+At each endpoint contract their difference with the initial imbalance,
+the linearized ramp and the remaining thermal load. The latter two
+sum to Δf − ΔK u₀ for bulk stiffness change ΔK. For each path contract
+its own adjoint with −ΔK(u−u₀), −β ΔK v and the initial minus current
+active pressure matrix acting on current penetration. Subtract the
+two paths after these contractions. This contact term measures the
+departure from the frozen tangent on both paths. It differs from the
+contact return between two evolving tangents in fixture_mass_return.
+
+用演化模型的质量阻尼差减去初始切线模型**相同步长**下的质量阻尼差。
+两个伴随共用初始刚度，分别使用各自的阻尼。逐端点将伴随之差与
+初始不平衡、线性化升温及剩余热载配对。后两项之和为 Δf − ΔK u₀，
+ΔK 是实体刚度变化。每条轨迹各自将伴随与 −ΔK(u−u₀)、−β ΔK v
+以及初始减当前活动压力矩阵作用于当前穿透量的结果配对，再相减。
+此处接触项衡量两条轨迹各自偏离冻结切线的影响。fixture_mass_return
+则在两种演化切线之间计算接触返回量。
+
+At β=0 the paired differences are +3.9202, +3.7226 and +3.5980 ×
+10⁻¹⁰ nrad at 32, 64 and 128 steps. Compare +3.5264 × 10⁻¹⁰ nrad
+from subtracting the two DOP853 contrasts at tolerance 10⁻⁸.
+The individual Newmark errors were of order 10⁻⁶ nrad. At 128 steps
+the elastic and remaining thermal terms are +5.2873 and −1.7001 ×
+10⁻¹⁰ nrad. The contact term is smaller in magnitude than the
+unreconstructed difference at all three resolutions. Cancellation
+in this synthetic example supplies no error bound.
+
+β=0 时 32、64、128 步配对差为 +3.9202、+3.7226、+3.5980 × 10⁻¹⁰ nrad。
+DOP853 容差 10⁻⁸ 的两种差值相减得 +3.5264 × 10⁻¹⁰ nrad。
+单独的 Newmark 误差为 10⁻⁶ nrad 量级。128 步的弹性项和剩余热载项
+分别为 +5.2873 和 −1.7001 × 10⁻¹⁰ nrad。三档接触项的绝对值均小于
+重建偏差。本合成例的相消不能给出误差界。

@@ -103,8 +103,9 @@ def check(steps=(8, 16, 32, 64, 128), orders=(12, 20), shift=12., lower_shift=No
     return dict(gate_s=gate, shift=shift, contour=contour, newmark=history)
 
 
-def initial_problem():
-    run = prepare()
+def initial_problem(run=None):
+    if run is None:
+        run = prepare()
     if "unresolved" in run:
         return run
     duration, gate = 6.e-6, (5.e-7, 1.5e-6)
