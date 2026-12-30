@@ -1388,3 +1388,34 @@ bandwidth. This exercise supplies no independent calibration.
 与已有示值日志比较。机械位移均值保留在 `unfiltered_m`。时间常数分别
 为 1、5、10 ms 时，合成第二窗的预测减日志约为 −14.699、−1.667、
 +10.391 µm。方向受假设带宽影响，仍需独立校准。
+
+### Common acceleration gain / 基座共用增益
+
+```sh
+python -m benchmarks.base_probe_gain
+python - <<'PY'
+from benchmarks.base_probe_gain import study
+rows = study([i*.0005 for i in range(2,21)], [i*.0005 for i in range(-2,7)],
+             [.95, 1.05], [.5e-6, 3e-6])["rows"]
+print([(r["tau_s"], r["offset_s"]) for r in rows
+       for c in r.get("candidates", []) if c.get("joint_gain")])
+PY
+```
+
+Scale both synthetic acceleration channels by one unknown positive
+factor. With zero initial states both predictions scale linearly.
+For each displacement-log clock offset and probe time constant, retain
+the entire gain interval consistent with the first window. Report the
+second residual over that interval before intersecting with the second
+tolerance. The defaults use ±5% gain and illustrative 0.5 and 3 µm
+tolerances. Of 20 combinations, four lack time coverage, four fit the
+first window and one fits both (5 ms lag, +2 ms clock, gain 0.95 to
+about 0.958389). At 0.5 ms spacing, 13 combinations fit both. This
+finite grid cannot identify a unique calibration.
+
+两路合成加速度共用一个正比例增益。初态为零时，两窗示值随增益线性
+变化。按位移日志时钟偏移及测点时间常数分组，保留满足首窗的整个增益
+区间，先计算该区间的第二窗残差范围，再与第二窗容差相交。默认增益
+±5%，示例容差分别为 0.5、3 µm。20 组中四组缺时间覆盖，四组可拟合首窗，
+仅一组同时满足两窗（滞后 5 ms，时钟 +2 ms，增益 0.95 至约 0.958389）。
+两参数间距均改为 0.5 ms 后有 13 组同时满足，不能据有限网格认定唯一标定。
