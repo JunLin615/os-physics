@@ -2250,3 +2250,43 @@ heat and a nonzero y moment.
 六层一致热容的移动换热矩为 0.831487、1.783018 pJ·m，均落在对应区间。
 端点换热矩均高于各自上端。均匀压力、温差 (y/W−½) K 的变号对照中，
 总热量为零，y 向一阶矩非零。
+
+### Choosing a bulk damping model / 选择实体阻尼参数
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.fixture_damping --modes 1 4 --ratios .01 .02 --steps 2 4
+```
+
+At the synthetic heated equilibrium, find mass-normalized modes Φ of
+the full active tangent. For two one-based mode indices, match prescribed
+diagonal loss projections using 2ωᵢζᵢ = α + β(ΦᵀKbulkΦ)ᵢᵢ. Using ωᵢ²
+in place of the bulk projection would also damp the stops. Report the
+scaled condition, modal residuals, bulk fractions, all projected ratios
+and the largest off-diagonal entry of the reduced damping matrix divided
+elementwise by 2√(ωᵢωⱼ). A dependent pair or negative fitted parameter
+leaves the fit unresolved. Report all poles of the retained damped block
+because the damping matrix generally couples modes. The projections
+are neither measured damping ratios nor an identification of poles.
+Clustered modes can change basis. Check mode shapes before comparing
+across different meshes. The dynamic runs reuse the fitted parameters,
+recomputing the bulk matrix as temperature changes.
+
+在合成预热平衡点，对含活动接触的完整切线求质量归一化模态 Φ。
+按从 1 开始的两个模态号，使用 2ωᵢζᵢ = α + β(ΦᵀKbulkΦ)ᵢᵢ
+匹配指定对角损耗投影。若改用 ωᵢ²，将同时计入接触弹簧刚度。
+报告缩放条件数、模态残差、实体刚度占比、全部对角投影及阻尼
+矩阵逐项除以 2√(ωᵢωⱼ) 后的最大非对角项。两约束相关或系数负值时
+保留未决。阻尼通常耦合模态，保留截断系统的全部极点。损耗投影
+不是实测阻尼比或极点辨识。密集模态的基可改变，跨网格比较前应
+核对振型。动态计算复用拟合参数，并随温度更新实体刚度。
+
+For the default coarse mesh, synthetic targets of 1% and 2% on
+modes 1 and 4 give α ≈ 635.18 s⁻¹, β ≈ 1.02558 µs. Their bulk fractions
+are 0.1454 and 0.1980. The sixth projection is about 13.0% and maximum
+normalized coupling 0.0181. Four-step exposure changes from 13.233049
+to 13.233030 nrad. These values depend on the assumed loss model.
+
+默认粗网格第 1、4 模态取 1%、2% 合成目标，得到 α 约 635.18 s⁻¹，
+β 约 1.02558 µs。两者实体刚度占比分别为 0.1454、0.1980。
+第六模态投影约 13.0%，最大归一化耦合为 0.0181。四步曝光均值
+由 13.233049 变为 13.233030 nrad，结果依赖损耗假设。
