@@ -65,7 +65,8 @@ def operators(source, target):
     """Return sparse volume integrals and coverage errors on two mesh.solve grids.
 
     cross_m3 has target rows and source columns. cell_mean maps source
-    nodal values to target tetrahedral volume averages. Both grids must
+    nodal values to target tetrahedral volume averages. cell_covariance
+    gives four centred barycentric moments per target cell. Both grids must
     use the same box and frame. Capacities are assumed spatially uniform.
     """
     return _integrals(source, target, None)
@@ -120,6 +121,12 @@ def _integrals(source, target, T):
                 blocks.append(sv[i]*block)
                 means.append(sv[i]/tv[j]*block.sum(axis=0))
     left, right = tc[a], sc[b]
+    local = np.asarray(blocks)/tv[a, None, None]
+    local -= local.mean(axis=1, keepdims=True)
+    row = 4*np.array(a)[:, None]+np.arange(4)
+    covariance = coo_matrix((local.ravel(), (row.repeat(4, axis=1).ravel(),
+                                             np.tile(right, (1, 4)).ravel())),
+                            shape=(4*len(tc), shape[1])).tocsr()
     cross = coo_matrix((np.ravel(blocks), (left.repeat(4, axis=1).ravel(),
                                          np.tile(right, (1, 4)).ravel())), shape=shape).tocsr()
     average = coo_matrix((np.ravel(means), (np.repeat(a, 4), right.ravel())),
@@ -129,12 +136,18 @@ def _integrals(source, target, T):
                       shape=(shape[0], shape[0])).tocsr()
     source_m3 = np.bincount(sc.ravel(), weights=np.repeat(sv/4, 4), minlength=shape[1])
     result = dict(cross_m3=cross, gram_m3=gram, cell_mean=average, source_m3=source_m3,
+                  cell_covariance=covariance,
                   source_coverage_error=coverage-1,
                   target_coverage_error=np.asarray(average.sum(axis=1)).ravel()-1)
     if T is not None:
         if np.any(total <= 0.) or not np.isfinite(variance).all():
             raise ArithmeticError("unresolved cell variance")
         result["cell_variance_K2"] = variance/total
+        # Shift by a local reference to avoid coupling a large common
+        # offset to numerical coverage errors in the first moments.
+        mixed = np.zeros((len(tc), 4))
+        np.add.at(mixed, a, np.einsum("ijk,ik->ij", local, T[right]-offset[a, None]))
+        result["cell_covariance_K"] = mixed-mixed.mean(axis=1, keepdims=True)
     return result
 
 
@@ -167,6 +180,7 @@ def solve(source, target, rise_K, capacity_J_m3K, *, fit=False):
     return dict(frame=target["frame"], rise_K=result.tolist(), fit=fit,
                 cell_mean_K=(data["cell_mean"] @ T).tolist(),
                 cell_variance_K2=data["cell_variance_K2"].tolist(),
+                cell_covariance_K=data["cell_covariance_K"].tolist(),
                 source_J=float(before), target_J=float(after), difference_J=float(after-before),
                 source_coverage_error=float(abs(data["source_coverage_error"]).max()),
                 target_coverage_error=float(abs(data["target_coverage_error"]).max()))
