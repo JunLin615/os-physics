@@ -1727,3 +1727,39 @@ Local linear decay gives no global selection or space error bound.
 求积差绝对值均小于 0.00004 微开。四段时各找到一个候选，两档导数
 步长下主增长率实部约 −459.10 每秒。两方向末场都未匹配候选，局部
 线性衰减不能证明全局选支或限定空间误差。
+
+### Lateral, depth and time contrasts / 面内、厚度与时间交叉对照
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.feedback_solid_axes --blocks 8
+python -m benchmarks.feedback_solid_axes --blocks 16
+```
+
+For each reflected start, inspect `paths[i].contrasts` at the illuminated
+face centre. The three characters select lateral count (2 or 4), depth
+(1 or 2), and time blocks (base or double). A 0 fixes coarse, 1 fixes
+fine, and a dash takes fine minus coarse on that axis. Repeated dashes
+give successive differences. Compare only nested accepted clocks,
+without interpolation or local retries. Each run retains its own search,
+rejection and selection evidence. The same film and order-2 quadrature
+are used throughout.
+
+At 8 blocks run 110 fails at the first interval for both starts. At
+16 blocks, comparing 64 and 128 steps, positive skew gives final
+changes of +3.507 K (-11), +2.454 K (1-1) and +0.0172 mK (11-).
+The last peaks at +1.747 mK at 17.1875 µs. The two spatial changes
+interact by +1.583 K at the end (--1). Their interaction changes
+by +1.869 mK at 17.1875 µs under time refinement (---).
+These synthetic sampled differences give neither a continuum error
+bound nor a unique steady branch.
+
+分别查看两个反射初场的受光面中心。三位依次表示面内格数（2、4）、
+厚度格数（1、2）和时间分段数（原值、加倍）。0 固定粗档，1 固定细档，
+横线表示该轴细减粗，多个横线表示逐轴求差。仅比较实际接受且嵌套
+的时刻，不插值或局部重试。各自保留求根、拒步与选支记录。固定膜层
+和二阶求积。八段时两初场的 110 均在首段失败。十六段起步比较 64 和
+128 步，正偏初场末态面内、厚度、时间差分别约 +3.507 K、+2.454 K、
++0.0172 mK。时间差在 17.1875 微秒达 +1.747 mK。两空间轴末态交互项
+约 +1.583 K，时间加密使该交互项在 17.1875 微秒改变 +1.869 mK。
+合成采样差不能限定连续域误差或确定稳态支路。
