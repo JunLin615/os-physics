@@ -87,3 +87,11 @@ def spill_cost(contrast, seconds, gain, fraction, peak_W_m2=None, rms_W_m2=None,
         # integral u² dt <= peak * integral u dt <= peak * E / 0.1 W.
         integral = min(integral, 10*peak*F(energy_J))
     return _root_upper(energy*integral/F(41, 10000))
+
+
+def energy_lines(contrast, seconds, gain, fraction, *shape):
+    """Affine upper bounds (K, K/sqrt(J)) for the rounded relocation cost."""
+    plateau = spill_cost(contrast, seconds, gain, fraction, *shape)
+    square = spill_energy(contrast, *shape)*10*F(gain)*F(fraction)/F(41, 10000)
+    # Cover spill_cost's final ceiling even between exact root multiples.
+    return ((plateau, F(0)), (F(1, 10**18), _root_upper(square)))

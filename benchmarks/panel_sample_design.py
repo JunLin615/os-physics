@@ -132,3 +132,28 @@ def observed_holdout(fixed, prediction_rows, times, models, radii, observations_
     return dict(observed_change_K=[dict(time_s=t, value_K=x) for t, x in observations_K.items()],
                 by_hypothesis=[evaluate(rows) for rows in groups],
                 together=evaluate([row for group in groups for row in group]))
+
+
+def energy_boundary(fixed, predictions, lines, times, omit=()):
+    """Least sqrt(J) satisfying all pairwise affine error envelopes."""
+    from itertools import permutations, product
+
+    if (not times or not set(omit) <= set(times) or len(set(times)) != len(times)
+            or len(predictions) < 2 or any(v[-1] for v, _ in fixed)):
+        raise ValueError("need distinct times, matching omitted samples and a free objective")
+    rows = list(fixed)
+    rows.append(([0]*(len(predictions[0][0])-1)+[-1], 0))
+    for (a, left), (b, right) in permutations(zip(predictions, lines, strict=True), 2):
+        for t, x, y, u, v in zip(times, a, b, left, right, strict=True):
+            if t in omit:
+                continue
+            if x[-1] or y[-1] or not u or not v:
+                raise ValueError("need unused objective and nonempty envelopes")
+            delta = [i-j for i, j in zip(x[:-1], y[:-1], strict=True)]
+            # min(u1,u2) + min(v1,v2) = min over all four sums.
+            for (c, m), (d, n) in product(u, v):
+                rows.append((delta+[-m-n], c+d))
+    fit = optimize(rows, 128)
+    if fit is None:
+        return dict(unresolved="plateau incompatible or no verified energy optimum")
+    return dict(minimum_J=_range([fit[-1]**2]), exact_J=str(fit[-1]**2))

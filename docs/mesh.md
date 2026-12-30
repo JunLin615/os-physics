@@ -2894,3 +2894,28 @@ All are conditional on the stated synthetic energy and shape bounds.
 0、5、6、7 nJ 时仅保留样本就分别还需 2283.95、348.80、168.20、
 2.11 nK。8 nJ 时保留集已有共同拟合，20 ms 留出读数还需 18.42 µK。
 均以给定合成能量与空间形状约束为条件。
+
+### Energy boundary in one fit / 一次优化求转移能量边界
+
+Add `--energy-limit` to the 30 mW imbalance, free 20 ms holdout
+example. Keep the fixed split resolution. With q = √E (√J), bound
+each relocation error by the lesser of its time-limited plateau and
+a line in q. Round the slope upward and add 10⁻¹⁸ K on the line to
+cover the pointwise root ceiling. Each pair of predictions then needs
+four linear inequalities, one for each combination of limits. Minimize
+nonnegative q, verify the primal and dual with rational coefficients
+and square the optimum. `energy_boundary` uses the full schedule,
+`retained_boundary` omits held-out times. Both use free readings,
+regardless of any supplied observations or fixed energy for separate
+tests. Below the boundary, no common fit exists under these assumptions.
+Reaching it permits overlap of the enlarged error envelopes only.
+An incompatible plateau or unverified basis remains unresolved.
+
+在半区差 30 mW、自由留出 20 ms 的算例中加上该选项，固定分流精度。
+用 q = √E，把每项转移误差界写成时长平台值和 q 的一次函数两者较小
+者。斜率向上取整，直线另加 10⁻¹⁸ K 覆盖逐点开方进位。每对预测
+对应四条线性不等式。最小化非负 q，用有理数核实原始和对偶解，再
+平方。两项结果分别使用完整时序与保留时序，均为自由读数，与单独
+指定的能量、读数检验分开。低于边界则在给定假设下不存在共同拟合，
+达到边界仅意味着放大的误差外包允许重叠。平台仍不相容或最优基
+无法核实时保留未决。
