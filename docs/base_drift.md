@@ -6180,3 +6180,49 @@ one used case. Exact integration leaves spatial approximation error.
 共同变化减去两个单项变化，最大交互范数分别为 18.920 和
 15.696 nm。二阶两项均精确时第五窗超 10 nm，其余低于门槛。
 精确求积仍有空间近似误差，保留第八次原失败。
+
+### One location across six gates / 六窗共用同一测点
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.base_probe_wave_location --y-mm 24 --z-mm 4 --tolerance-nm .002
+```
+
+Move the eighth pulse probe on the free tip by at most 24 mm in y
+and 4 mm in z, an illustrative rectangular region. The lateral distance
+stays at least 77 mm. A side effect could reach the final gate only
+within about 76.6812 mm of a side. Thus all locations have the same
+continuum reference. Use the modal sum and its tail. Compute all
+filtered tip nodes before interpolation, changing the previous nominal
+Green differences by less than 1.5×10⁻²¹ m in the recorded run.
+
+At each fixed point take the maximum three-axis error norm over all
+six gates. Find both extrema of that maximum. Split at element edges,
+convert each biquadratic vector field to Bernstein form from nine
+values, and use the convex hull property. The maximum control norm
+bounds a gate above. Distance from zero to the component box bounds it
+below. Maximize each over gates. Subdivide where the best sampled
+minimum or maximum could change most. Include the modal tail norm on
+both sides. Return sampled witnesses and keep unresolved intervals if
+the split budget runs out. Exclude rounding and eigensolver error.
+
+| p | Inertia 惯性 | Strain 应变 | Minimum 最小 nm | Maximum 最大 nm |
+|---|---|---|---|---|
+| 1 | Lobatto | Lobatto | 17.514–17.516 | 17.829–17.830 |
+| 1 | Exact | Exact | 24.081–24.084 | 24.735–24.736 |
+| 2 | Lobatto | Lobatto | 3.905–3.907 | 4.215–4.216 |
+| 2 | Exact | Exact | 10.622–10.625 | 10.656–10.657 |
+
+With quadratic exact integration even the best placement in this
+box remains above 10 nm. The quadratic Lobatto result stays below
+throughout. This is a post hoc tensor comparison on synthetic data.
+
+在自由端面把第八次测点沿 y、z 分别移动至多 24、4 mm。各点离侧面
+至少 77 mm，终窗时受侧面影响要求约 76.6812 mm 以内，故连续体
+参照相同。先滤波端面节点再插值，原标称误差在此次计算中变化小于
+1.5×10⁻²¹ m。固定同一位置取六窗三轴误差范数峰值，再求该峰值的
+最小和最大。按单元切开，每区九点值转为双二次伯恩斯坦控制向量。
+最大控制范数给上界，原点到分量盒距离给下界，分别跨窗取最大。
+优先细分最可能改变极值的区域，保留实际采样位置及未决区间。两端
+计入模态尾项，不含舍入与特征求解误差。二阶精确积分在全域超出
+10 nm，二阶洛巴托在全域低于该值。仅合成事后比较。
