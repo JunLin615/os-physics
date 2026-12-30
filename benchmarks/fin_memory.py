@@ -226,7 +226,7 @@ def _check_cell(A, rhs, fixed, runs, dual, far_outliers):
 def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
           lag_s=0., mismatch_s=0., slew=1., skew_s=0., curvature=0., slew_only=False,
           loss=(1., 1.), k_range=None, dual=False, far_outliers=0, missing_near=False,
-          continuous_near=False):
+          continuous_near=False, kernel_skew=False):
     """Slew in K/s (TC3 only under continuous_near), curvature in K/s² for TC2."""
     if (len(runs) != 2 or type(cells) is not int or cells < 1 or not 0 < k < np.inf
             or not all(0 <= x < np.inf for x in
@@ -237,6 +237,8 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
         raise ValueError("nonnegative integer far outlier count required")
     if continuous_near and (missing_near or curvature or slew_only):
         raise ValueError("continuous near band replaces knot, curvature and near slew assumptions")
+    if kernel_skew and not continuous_near:
+        raise ValueError("kernel skew requires a continuous near band")
     low, high = loss
     kmin, kmax = k_range if k_range is not None else (k, k)
     if not (0 < low <= high < np.inf and 0 < kmin <= kmax < np.inf
@@ -247,7 +249,14 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
     interval = max(np.max(np.diff(t)) for t, a, b in runs)
     interpolation = min(curvature*interval**2/8, slew*interval/2)
     boundary = near_K + interpolation
-    readout = far_K + skew_s*slew
+    readout = far_K if kernel_skew else far_K+skew_s*slew
+    # Keep the entire near input but omit any TC3 row that could leave its time range.
+    masks = [(t >= skew_s) & (t <= t[-1]-skew_s) if kernel_skew else np.ones(len(t), bool)
+             for t, a, b in runs]
+    observed = [(t[mask], a[mask], b[mask]) for (t, a, b), mask in zip(runs, masks)]
+    if not any(np.any(mask) for mask in masks):
+        raise ValueError("no complete far observation interval")
+
 
     spikes = [missing_knot(t, a, slew) if missing_near else (0., 0.) for t, a, b in runs]
 
@@ -282,7 +291,13 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
         blocks, limits = [np.array(A)], [np.array(rhs)]
         for j, (t, a, b) in enumerate(runs):
             model = np.column_stack([*[np.c_[c[j][0], -c[j][1]] for c in corners], np.ones_like(t)])
-            initial = initial_K*startup(t, hi*np.sqrt(low), alpha*low, lag_s, gain)
+            earliest = np.maximum(0., t-skew_s) if kernel_skew else t
+            initial = initial_K*startup(earliest, hi*np.sqrt(low), alpha*low, lag_s, gain)
+            timing = 0.
+            if kernel_skew:
+                # Nominal boundary ramp plus its step from zero at startup.
+                peaks = peak_sum(alpha, lo, hi, (L-.008)*scale)
+                timing = skew_s*(gain*max(abs(np.diff(a)/np.diff(t)))+peaks*(abs(a[0])+.5))
             height, area = spikes[j]
             peak = 6**1.5*np.exp(-1.5)/np.sqrt(4*np.pi)*alpha/lo**2
             spike = peak*area+tail*height
@@ -296,13 +311,14 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
             intercept, coeff = min(lines, key=lambda line: line[0]+line[1]*(boundary+height+.1))
             intercept += coeff*height
             propagated = gain + mismatch_s*coeff
-            extra = readout + 1.05*(spike + propagated*boundary + mismatch_s*intercept + initial
+            extra = readout + 1.05*(timing + spike + propagated*boundary + mismatch_s*intercept + initial
                                      + (tail+remainder)*(max(abs(a))+.5))
             for sign in (-1, 1):
-                blocks.append(np.c_[sign*model, np.full(len(t), -1.-1.05*propagated)])
-                limits.append(sign*b+extra)
+                mask = masks[j]
+                blocks.append(np.c_[sign*model[mask], np.full(mask.sum(), -1.-1.05*propagated)])
+                limits.append((sign*b+extra)[mask])
         A, rhs = np.vstack(blocks), np.concatenate(limits)
-        row = _check_cell(A, rhs, fixed, runs, dual, far_outliers)
+        row = _check_cell(A, rhs, fixed, observed, dual, far_outliers)
         row["effective_mm"] = [lo*1000, hi*1000]
         if kmin == k == kmax:
             row["spacing_mm"] = row["effective_mm"]
@@ -315,6 +331,10 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
     if continuous_near:
         result["continuous_near"] = True
         result["far_slew_K_s"] = result.pop("slew_K_s")
+    if kernel_skew:
+        result.pop("far_slew_K_s")
+        result["kernel_skew"] = True
+        result["omitted_far_times_s"] = [t[~m].tolist() for (t, a, b), m in zip(runs, masks)]
     if missing_near:
         result["near_excess"] = [dict(height_K=h, area_K_s=w) for h, w in spikes]
     if far_outliers:
@@ -347,6 +367,7 @@ if __name__ == "__main__":
     p.add_argument("--missing-near", action="store_true")
     p.add_argument("--far-drift-K-s", type=float)
     p.add_argument("--continuous-near", action="store_true")
+    p.add_argument("--kernel-skew", action="store_true")
     args = vars(p.parse_args())
     runs = records(args.pop("first"), args.pop("second"))
     rate = args.pop("far_drift_K_s")
