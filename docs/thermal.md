@@ -1783,3 +1783,13 @@ the passive total-energy bound. No probe lag or uncertainty in the gate.
 各衰减模态按上式取窗平均，零速率因子为一。先按速率两端包围，再合并共用波形。
 对浴衰减率相等时仅用差模，非零模态间隔过小时退回无源总能量界。
 未计探头滞后及曝光计时误差。
+
+`exposure_minus_end_K` encloses the exposure mean of T1−T2 minus
+its value at segment end for **one** heating history. Subtract one
+from each modal gate factor before bounding uncertain pulse times.
+The unequal-rate calculation also intersects with the separate
+interval subtraction. See [beam comparison](photonics.md#shutter-change-on-one-heating-history--同一加热历程上的曝光变化).
+
+exposure_minus_end_K 给出同一加热历程的曝光平均温差减段末温差。
+先从各模态窗因子减一，再对不确定的脉冲时序取界。对浴衰减率
+不同时还与两边分别取界再相减的结果求交。

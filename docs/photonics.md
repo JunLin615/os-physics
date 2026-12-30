@@ -1523,3 +1523,19 @@ was below 3.63e−16 K. This numerical comparison does not certify expm.
 指数逐段传播。本环境 54 个浮点结果有 36 个严格在界内，8 个等于
 端点，10 个在界外。70 位独立计算均在闭区间内。两算法最大绝对差
 小于 3.63e−16 K，无矩阵指数舍入误差保证。
+
+### Shutter change on one heating history / 同一加热历程上的曝光变化
+
+With the bounded beam events above, run
+`python -Werror -m benchmarks.beam_asymmetric --exposure-s 0 .001 < ../events.json`.
+Use the first millisecond after heating. For shared pulses at bath
+conductances (4,4) mW/K the end and exposure intervals overlap, yet
+the mean minus the end is positive, [43.302,48.608] µK. For (4,12)
+mW/K it is [55.761,73.117] µK. These use the recorded synthetic ray
+energies 7.786156213541542e−5 and 3.069786870616359e−4 J.
+The thermal schedule and time constants are downstream assumptions.
+
+用上文有限密度的合成光束事件，在停热后首毫秒取平均。对浴热导
+(4,4) mW/K、共享波形时，末值与曝光温差范围相交，但曝光均值减末值
+在 [43.302,48.608] µK 内。换成 (4,12) mW/K 后为 [55.761,73.117] µK。
+光束等效能量见上，热输入时序与时间常数均由下游假设。
