@@ -2132,3 +2132,44 @@ The maximum free-row thermal residual is below 1.14×10⁻¹³ W.
 
 该合成两步一致热容算例，两点高斯求积为 515.08497 pJ，
 落在 515.07812–515.09886 pJ 内，最大自由行热残差低于 1.14×10⁻¹³ W。
+
+### A pulse between time samples / 时间采样点之间的接触脉冲
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for n in 4 24; do
+  python -m benchmarks.fixture_live --density 2700 --steps 2 --plane 1 --layers 1 \
+    --mechanical-layers 1 --duration-s 6e-6 --heat-depth 7 --cut-order 12 --heat-space-order "$n"
+done
+```
+
+`--heat-space-order` reverses the integration order. Sample both
+triangles of every common cell using the given Gauss order on each
+collapsed coordinate. Split the quadratic penetration at its time
+roots at each site, then integrate the two affine temperature weights
+on the positive intervals. For penetration 1−16(s−½)² nm the normalized
+integral is 1/3 nm and the two weights each give 1/6 nm. Two time
+Gauss points miss this pulse completely. Conversely, full-face spatial
+samples can miss a thin active patch. Check the independent `shoe_heat`
+bounds on the resulting trajectory before using either rule.
+
+指定 `--heat-space-order` 可交换积分顺序。对每个共用单元的两个
+三角形沿两个折叠坐标按给定阶次取高斯点，在每点按时间二次压入
+的实根切分，再对受压时段分别积分两个线性温度权重。以
+1−16(s−½)² nm 为例，正部归一化积分为 1/3 nm，两项权重各得
+1/6 nm，时间两点高斯会完全漏掉该脉冲。反过来，全域空间采样
+可能漏掉狭窄受压斑。两种求积均需对所得轨迹核对独立换热区间。
+
+For the consistent two-step example, spatial orders 4 and 24 give
+503.32631 and 514.98979 pJ. Both fall below their respective lower
+estimates near 515.07813 pJ despite free-row residuals below
+1.14×10⁻¹³ W. With both diagnostics enabled, `heat_difference_J`
+subtracts the independent interval from the moving heat per step.
+`outside_heat_steps` lists 1-based steps with differences excluding
+zero. Overlap provides no guarantee of accuracy.
+
+一致热容两步算例中，空间 4、24 阶得 503.32631、514.98979 pJ，
+均低于相应下端约 515.07813 pJ，尽管自由行残差均低于 1.14×10⁻¹³ W。
+同时启用两项检查时，`heat_difference_J` 为各步移动换热量减去独立
+区间。`outside_heat_steps` 列出差值不包含零的步号，从 1 开始。
+区间重叠也不能保证精度。

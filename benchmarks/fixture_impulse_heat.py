@@ -129,3 +129,36 @@ def moving_robin(start_nm, end_nm, rate_nm_s, dt, counts, order):
         earlier = earlier+(1-s)*block
         later = later+s*block
     return earlier, later
+
+
+def temporal_robin(start_nm, end_nm, rate_nm_s, dt, counts, order):
+    """Split the pressure polynomial in time at each full-face spatial Gauss site."""
+    from scipy.sparse import diags
+
+    grids = np.asarray([start_nm, end_nm, rate_nm_s], float)
+    p = (grids.shape[1]-1)//2 if grids.ndim == 3 else 0
+    if (not p or grids.shape != (3, 2*p+1, 4*p+1) or not np.isfinite(grids).all()
+            or type(order) is not int or order < 2 or not 0 < dt < np.inf
+            or len(counts) != 3 or counts[0] != 5*counts[1] or counts[0] % 10 or min(counts) <= 0):
+        raise ValueError("expected a registered fixture, positive step and order >= 2")
+    n = lcm(p, counts[0]//10)
+    x, w = np.polynomial.legendre.leggauss(order)
+    u, v = (a.ravel() for a in np.meshgrid(.5*(1+x), .5*(1+x), indexing="ij"))
+    bary = np.stack([u, (1-u)*v, (1-u)*(1-v)], axis=1)
+    # Normalized reference weights, then physical area per triangle.
+    area = .5*(1-u)*np.kron(w, w)*SIZE[0]*SIZE[1]/(40*n*n)
+    a, end, b = [np.einsum("ki,lij,kj->lk", bary, _controls(_refine(g, n)), bary)
+                 for g in grids]
+    b *= dt
+    c = end-a-b
+    origin = np.indices((n, 2*n)).reshape(2, -1).T
+    local = np.vstack([bary @ [[0, 0], [1, 1], pos] for pos in ([1, 0], [0, 1])])
+    sites = np.vstack([origin[:, None]+side for side in np.split(local, 2)]).reshape(-1, 2)
+    xy = sites*[.002/n, SIZE[1]/(2*n)]+[.018, 0.]
+    H = basis(np.column_stack([xy, np.zeros(len(xy))]), counts, "P1")
+
+    def matrix(start, finish):
+        moment = _weighted(a, b, c, np.full_like(a, start), np.full_like(a, finish))
+        return H.T @ diags((.4e3*area*moment).ravel()) @ H
+
+    return matrix(1., 0.), matrix(0., 1.)
