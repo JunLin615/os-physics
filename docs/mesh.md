@@ -4984,3 +4984,18 @@ terms depend on the extension and comparison order.
 按第一套转置方程求自由分量。夹持位移差为零。另加读数求值误差变化，
 以冻结二进制数据的有理数逐项核平。分项取决于顺序和延拓。
 此处不估计连续体误差，也未对生产稀疏组装作同样分解。
+
+For the production sparse version of this same case, replace the
+snapshot command with `python -Werror -m benchmarks.layer_sparse_ledger`.
+Run it in a separate serial process. The diagnostic temporarily wraps
+the assembly call to observe the final in-place thermal loads and verifies
+that K u − f reproduces every returned reaction before export. Use the
+same ledger comparison. For the system packages versus the A wheels
+the observed change was +1.528e−12 N, including +1.421e−12 N from
+free residuals. This identity does not isolate the internal solver step
+responsible for a residual.
+
+同例生产稀疏路径用上条命令替换快照命令，独立进程串行执行。临时包装组装
+调用以观察原位更新后的热载荷，导出前核对全部反力，再沿用同一分账。
+系统包 C 相对 A 轮子变化 +1.528e−12 N，其中自由残差项 +1.421e−12 N。
+恒等式无法定位产生残差的具体求解步骤。
