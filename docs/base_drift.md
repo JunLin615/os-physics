@@ -2931,3 +2931,30 @@ the 10 nm training choice justify accepting split modes.
 范围为空。延时 37.07 ms 时第二窗为 −0.084 至 +0.049 nm，70 ms 时为
 +0.075 至 +0.107 nm。留出窗口与训练窗口分离，仍共用合成激励与模型。
 条件范围和 10 nm 训练限值均不足以认可截重根。
+
+### Directional stiffness splits a doublet / 方向刚度引起的双根分裂
+
+```sh
+for E in 4.8 480; do
+  OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.base_probe_anisotropy --p 4 --modulus-Pa "$E"
+done
+```
+
+Add strain energy density E(nᵀεn)²/2 with n rotating from y toward z.
+Reassemble and solve all modes, retaining proportional damping on the
+updated stiffness. Use the original count check. At 4.8 Pa the eighth
+and ninth frequencies are separated by about 4.57 µHz along either
+axis. From 0° to 90° the full second window changes by only 0.00086 nm,
+yet eight modes minus full changes from +280.823 to −3.567 nm. At
+480 Pa these errors are +280.821 and −3.567 nm. Passing a numerical
+gap test alone gives no robustness to material uncertainty. This is a
+synthetic constitutive perturbation with fixed geometry and patch.
+The isotropic cut remains unresolved.
+
+从 y 轴向 z 轴转动 n，增加应变能密度 E(nᵀεn)²/2，重新装配并求全部
+模态。比例阻尼采用更新后的刚度，保留原模态数检查。4.8 Pa 时沿两轴
+第八、九阶频差均约 4.57 µHz。从 0° 转到 90°，第二窗全模态仅变化
+0.00086 nm，八阶减全模态却从 +280.823 变为 −3.567 nm。480 Pa 时
+两误差为 +280.821 和 −3.567 nm。通过数值频差检查无法保证对材料
+不确定性的稳健性。此处仅合成本构扰动，几何和测区不变，各向同性
+截重根仍未决。
