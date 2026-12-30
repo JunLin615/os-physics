@@ -19,9 +19,15 @@ def meter(axial=2, transverse=1, heated=False, center=83.5):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--emit", type=float)
+    parser.add_argument("--shared", action="store_true")
     args = parser.parse_args()
+    if args.shared and args.emit is None:
+        parser.error("--shared requires --emit")
     if args.emit is not None:
-        print(json.dumps(meter(center=args.emit), allow_nan=False))
+        data = meter(center=args.emit)
+        if args.shared:
+            data["section_meter"]["shared_mode_N"] = {"clamp+": 4, "center-": -4, "full-": 0}
+        print(json.dumps(data, allow_nan=False))
     else:
         for hot in (False, True):
             for a, t in ((2, 1), (4, 1), (2, 2), (4, 2), (6, 2)):
