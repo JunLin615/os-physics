@@ -1648,3 +1648,76 @@ share 0.8723134332533325 throughout. Divide each 1 ms stroke into
   历史。沿新运动从零温升重算两面热历程。
 * 其后采用上一轮更新的温升。最大温升改变量及更新后力残差须同时
   满足原判据。使用末轮前先检查 converged。
+
+### Compare losses on one material rule / 同一材料求积下比较耗散
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_partner_common
+python -Werror -m benchmarks.shoe_partner_common
+```
+
+Use the synthetic reset trajectory above. Replay original, split
+and corrected motions at **the same** shoe material points for all
+times, including those ending open or off the platen. Repeat with
+the final partition of each motion in turn. The returned per-stroke
+radii sum the material chord bounds with positive spatial weights.
+They assume the given piecewise affine vertex motions, correct event
+partitions and the same contact law. The summed radius excludes spatial
+quadrature, mechanical equilibrium and rounding errors. The area with
+a loaded entry counts a material point at most once. No spatial rule
+is treated as an exact reference.
+
+采用前述清零合成路径。原路径、只插点及校正路径全程在相同垫块材料点
+上回放，包括末态开离或移出平板的点。依次用每条路径的末态空间分区
+进行同点对照。每程半径是材料弦误差界按正空间权重求和，假设给定分段
+仿射顶点运动、事件分区正确及相同接触定律，未计空间求积、力平衡与
+舍入误差。有载再入面积对每个材料点最多计一次。各空间规则均有误差。
+
+To skip a mechanical solve use `--reentry carried --paths ../chords50.json`
+with the [two saved motions](https://github.com/JunLin615/os-physics/issues/78#issuecomment-8217153078).
+A JSON object from `study(paths=...)` with all three histories also works.
+Check convergence before exporting. The replay takes the supplied geometry
+as given. It does not recheck equilibrium or generate temperatures.
+
+可用 `--reentry carried --paths ../chords50.json` 读取上述两条已存路径，
+也可用 study 的 paths 字典保存三条轨迹。导出前先核对收敛。回放仅采用
+给定几何，不重查平衡或生成温度。
+
+As a control, unload a unit square at fixed 0.1 m lateral offset,
+normal penetration falling from 1 m to zero and then recovering.
+Both stiffnesses are 1 Pa/m, friction coefficient 0.2. Over 0.9 m²
+the initial spring energy dissipates during unloading and no further
+work occurs on reload. Both two and four legs give 0.0045 J with
+either final partition.
+
+单位正方形横向偏移固定 0.1 m，法向压入从 1 m 降至零再恢复，两刚度
+均为 1 Pa/m，摩擦系数 0.2。覆盖的 0.9 m² 在卸载时耗散初始切向储能，
+再压入不继续耗散。往返共两段或四段，两套末态分区均得到 0.0045 J。
+
+For the carried cut-only case keep the original vertex motion.
+With a separate end partition for each leg, inserting midpoints
+changes total work from 301.708127 to 304.763542 µJ and net
+outgoing shoe exchange from +1.587883 to −203.779534 pJ.
+The heat clock is unchanged. Compare whole-cycle work in µJ
+using one material rule throughout.
+
+对于只插点的继承算例，保留原顶点运动。各区间按自身末态分区时，
+插入中点使总耗散由 301.708127 变为 304.763542 µJ，垫块净流出由
++1.587883 变为 −203.779534 pJ，热步长不变。以下全程采用同一材料
+求积规则，单位 µJ。
+
+| Final partition 末态分区 | Points 点数 | Original 原路径 | Radius 半径 | Split 插点 | Radius 半径 |
+|---|---:|---:|---:|---:|---:|
+| original | 393 | 300.195162 | 1.337426 | 300.193262 | 0.343396 |
+| split | 987 | 300.195032 | 1.337430 | 300.193132 | 0.343410 |
+
+With either common partition, cutting changes the computed work by
+about −1.90 nJ. This is inside the chord uncertainty. Neither common
+partition reproduces the large positive change above. These two
+partitions share the same final pressure map. Agreement does not
+establish spatial accuracy or the direction of heat exchange.
+
+同一分区下插点引起的计算变化均约 −1.90 nJ，处于弦误差范围内。
+两种全程共用的分区均未重现前述大幅增加。二者共用末态压力图，
+接近不能确认空间精度或换热方向。
