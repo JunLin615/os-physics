@@ -2178,3 +2178,39 @@ the sign of either error relative to the continuum.
 
 收紧至 10⁻⁸，两个面读数半径之和为 0.01269，小于约 +0.06344 的变化。
 能区分两网格结果仍不能确定各自相对连续体的误差方向。
+
+### Evolving material with frozen contact / 温变材料与冻结接触
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.fixture_mass_coupled --tolerances 1e-10 1e-11
+python -Werror -m benchmarks.fixture_mass_coupled --varying --tolerances 1e-10 1e-11
+```
+
+The second command restores the affine change in bulk stiffness,
+its contribution to damping and the quadratic and cubic thermal
+load terms. Both use the initial contact tangent and take the static
+reference as exact. The residual estimate now assumes nonincreasing
+stiffness in the energy sense. The prescribed ramp is nonnegative
+and the modulus slope negative, so in exact assembly the extra
+term from the derivative of stiffness in the energy equation is
+nonpositive. For the seven-degree reconstruction the force residual
+has degree at most eight. Use nine Gauss points for its squared norm.
+
+At 18 ns in the original two-layer case the point change moves from
++174.41235 to +174.75849 in 10⁻⁹ nrad. The material effect +0.34614
+is smaller than the combined time radius 0.75819 at tolerance 10⁻¹⁰.
+At 10⁻¹¹ the radius falls to 0.09942. The pitch effect +0.000428
+is still smaller than its 0.00227 radius. The estimate does not
+include moving contact, assembly or rounding errors.
+
+第二条命令恢复实体刚度的仿射变化、相应阻尼变化以及二、三次热载项。
+两者都冻结初始接触切线，视初始静力参考为精确。残差估计另假定刚度
+在能量意义下不增。指定升温斜坡非负，模量斜率为负，在精确组装下
+能量方程中的刚度导数项非正。七次重建的力残差最高八次，平方范数用
+九点高斯积分。
+
+原向二层、18 ns，点差从 +174.41235 变为 +174.75849，单位 10⁻⁹ nrad。
+材料影响 +0.34614，在容差 10⁻¹⁰ 下小于合计时间半径 0.75819，
+10⁻¹¹ 时半径降至 0.09942。刚体俯仰影响 +0.000428 仍小于其半径
+0.00227。未计接触演化、组装与舍入误差。
