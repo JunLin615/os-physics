@@ -34,7 +34,7 @@ def covered_flux(ny, nz, span):
     return np.outer(y, z)
 
 
-def response(ny, nz, span, limit=128, *, to_bead=0., rejected=0.):
+def response(ny, nz, span, limit=128, *, to_bead=0., rejected=0., projector=None):
     """Laplace step, eliminating the bead and retaining tensor factors."""
     if ny < 2:
         raise ValueError("retain at least two y modes")
@@ -48,6 +48,7 @@ def response(ny, nz, span, limit=128, *, to_bead=0., rejected=0.):
     if not (0 <= to_bead <= 1 and 0 <= rejected <= 1 and to_bead+rejected <= 1):
         raise ValueError("give nonnegative fractions with sum at most one")
     patch = covered_flux(ny, nz, span)
+    bare_flux = flux.copy()
     flux -= (to_bead+rejected)*patch
     direct = to_bead*patch[0, 0]
 
@@ -61,6 +62,8 @@ def response(ny, nz, span, limit=128, *, to_bead=0., rejected=0.):
             p = (direct+np.sum(w*field))/bead
             residual = flux-plate*field-.9*(Y @ field @ Z)+p*w
             if np.linalg.norm(residual) < 1e-13:
+                if projector is not None:
+                    return projector(u, field-bare_flux/plate)/s
                 return p/s
             field += residual/plate
         raise ArithmeticError(f"unresolved patch iteration at s={s}")

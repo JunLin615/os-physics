@@ -8,9 +8,9 @@ from .panel_bending import divergence
 from .panel_depth import dual_model, temperatures
 
 
-def rule():
-    """Normalized tetrahedral Duffy rule exact through total degree five."""
-    x, w = np.polynomial.legendre.leggauss(4)
+def rule(count=4):
+    """Normalized tetrahedral Duffy rule exact through degree 2*count-3."""
+    x, w = np.polynomial.legendre.leggauss(count)
     a, b, c = (s.ravel() for s in np.meshgrid(*[(1+x)/2]*3, indexing="ij"))
     weight = np.einsum("i,j,k->ijk", w, w, w).ravel()*6/8*(1-a)**2*(1-b)
     return np.column_stack((a, (1-a)*b, (1-a)*(1-b)*c, (1-a)*(1-b)*(1-c))), weight
