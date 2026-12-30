@@ -559,3 +559,26 @@ fraction or prediction fields. Check feasible before selecting fields.
 输入需使用相同基准。先查 feasible，无解时不给分配或预测。此范围仅适用
 给定线性响应。第二条命令可在检出中重新生成输入。旧的 36 项分析归档
 仍能逐项复算，按当前目录检查时将报告缺少 panel_partition。
+
+### Vary pure responses / 纯响应误差
+
+```sh
+python -m benchmarks.panel_uncertainty --radii-K 0 .0002 .0003
+```
+
+Optionally add `response_errors_K` to the panel_partition input. Each named
+triple supplies independent nonnegative absolute radii for the pure
+responses, ordered as above. Omitted rows have zero error. By default
+a split is feasible if some realization fits all observed intervals.
+With `require_all: true` the same split must fit for every realization.
+Nonnegative weights put each extreme at a corner. The reported predictions
+include the allowed response variation and respect the observed intervals.
+Errors shared between readings would require additional constraints.
+Omit both new inputs to reproduce earlier fields exactly.
+
+给每个纯响应指定独立的绝对误差半径，缺省行取零。默认保留至少有一组
+响应能匹配全部观测的分配，require_all 为真时要求每组允许响应都能匹配。
+以 0.2 mK 假设半径为例，直接入探头比例两种范围分别约为
+9.46–10.25% 和 9.81–9.90%。半径改为 0.3 mK 后前者仍可行，后者为空。
+结果包含响应变化对留出读数的影响。独立误差假设不描述共同偏差，
+示例半径没有经过网格误差标定。
