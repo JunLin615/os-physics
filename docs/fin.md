@@ -3705,3 +3705,70 @@ These are necessary ranges only. The material interval remains
 58 叶，13 盒待判。两种投影遍历共访的 50 盒记录全部相同。广度优先
 未决盒按延迟秒、速率修正 ppm、平移秒依次给出上列向外范围。
 只表示必要范围。相同模型和判据下材料半径界仍为 (66, 67.2] ppm。
+
+### Refit the two shared drives / 重拟合两次试验的共用驱动
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.fin_clock_polish 66.5
+python -Werror -m benchmarks.fin_clock_polish 66.8
+python -Werror -m benchmarks.fin_clock_polish 67.065
+python -Werror - <<'PY'
+import json
+from benchmarks.fin_clock_witness import check
+with open("benchmarks/data/fin_clock_polished.json") as f:
+    print(check(json.load(f)))
+PY
+```
+
+Start with the timing, drives and offsets of the 67.2 ppm trial.
+Place one physical rod near the (−,+,−) corner for axial conductivity
+times area, capacity per length and side loss per length. Round
+coefficients inward. Fit all 24 synthetic readings in µK at once.
+Each frequency has one complex drive shared across channels and two
+independent offsets. With z for 0.5 mW and relative complex drive d,
+the clock columns are Re(d ∂z/∂t), including the current phase.
+Each of three linear minimax corrections can change both drives and
+all three timing parameters. Retain the lowest actual maximum residual
+including the initial point. The continuum impedance and adaptive ODE
+integration only propose settings. Check the saved settings separately
+with Galerkin port errors, filter residuals and rational products as above.
+
+从 67.2 ppm 试值的时钟、驱动和零位开始。轴向导热率乘截面积、
+单位长度热容和单位长度侧向散热系数按（−、+、−）角点向内舍入，
+两次试验共用同一根杆。联合拟合全部 24 条合成读数（µK），
+每个频率两通道共用一个复驱动，各有独立零位。以 0.5 mW
+响应 z 和相对复驱动 d 构造时钟列 Re(d ∂z/∂t)，保留当前相位。
+三次线性极小极大修正同时调整驱动和时钟三参量。含起点在内，
+按重算最大绝对误差择优。连续阻抗与自适应积分只用于提议试值，
+另用上文的伽辽金端口误差、滤波残差和有理乘积核对保存的设置。
+
+At 66.5 and 66.8 ppm the best floating trials give 1.00047576 and
+1.00022163 µK. Neither excludes other settings. The 66.5 ppm clock
+(0.11443109 s, 0 ppm, 0.00234150 s) lies inside the enclosing ranges
+of the 13 pending boxes. Membership of that envelope does not
+establish membership of the union or a feasible fit.
+66.5 与 66.8 ppm 浮点试值分别约为 1.00047576、1.00022163 µK，
+均不能排除其他设置。上述 66.5 ppm 时钟位于 13 个未决盒的外包围内，
+不能据此判定属于其并集或存在可行拟合。
+
+At 67.065 ppm the maximum falls from 1.00189948 to 0.999997154 µK.
+The independent check of the saved candidate gives a maximum in
+[0.99999693465, 0.99999741715] µK. With the previous conditional
+66 ppm exclusion the bracket becomes (66, 67.065] ppm. This refines
+the upper end only. The earlier 67.2 ppm fit remains valid.
+67.065 ppm 最大残差从 1.00189948 降到 0.999997154 µK。
+独立核对保存的试值得最大绝对误差位于上述区间内。
+结合已有 66 ppm 条件排除，材料半径夹在 (66, 67.065] ppm，
+只收紧上端。保留原 67.2 ppm 试值。
+
+The synthetic slope control in test_fin_clock_polish first gave
+0.12778254 µK against a guessed 0.125. That four-reading lower
+bound omits the delay floor and cannot be attained. Including the
+delay sample gives R ≥ 0.48557/3.8 µK. Freezing the response at the
+original timing instead gives R ≥ 1/7 µK from the rate sample,
+attained in this control. Local corrections need not attain a bound.
+合成斜率对照初算 0.12778254 µK，未达到原猜测的 0.125。
+四读数下界遗漏时延下限，加入时延样本后至少为 0.48557/3.8 µK。
+若把响应固定在原时钟，另由速率样本得至少 1/7 µK，本例达到。
+局部迭代不保证达到下界。
