@@ -42,7 +42,17 @@ def _cascade_mean(x, y):
     return exprel(-y), (y/b)*scaled, target
 
 
-def _series(grid, geometry, limits, counts, result, extra_power_W, lag, initial):
+def _window_weights(rate, lag, offset, width):
+    """Average a cascade over part of a constant-input segment."""
+    a, b, c = _cascade_mean(width*rate, width/lag)
+    if offset == 0:
+        return a, b, c
+    x = offset*rate
+    u, v, w = _cascade(x, offset/lag)
+    return a*u, a*v+b*np.exp(-x), a*w-b*np.expm1(-x)+c
+
+
+def _series(grid, geometry, limits, counts, result, extra_power_W, lag, initial, windows):
     """Mixed-boundary box means for uniform k and constant generation per cell."""
     faces = grid.get("faces", {})
     if (not isinstance(counts, (list, tuple)) or len(counts) != 3
@@ -145,6 +155,9 @@ def _series(grid, geometry, limits, counts, result, extra_power_W, lag, initial)
         if lag is not None:
             indicated = np.zeros_like(stiffness)
             lag_tail = 0.
+            if windows:
+                row["windows"] = [dict(start_s=l, end_s=r, mean_rise_K=0., radius_K=0.)
+                                  for l, r in windows]
             memory = (bath if initial is None else initial)-bath
             row.update(indicated_rise_K=[memory], indicated_radius_K=[0.],
                        interval_mean_rise_K=[], interval_mean_radius_K=[])
@@ -163,6 +176,18 @@ def _series(grid, geometry, limits, counts, result, extra_power_W, lag, initial)
                 row["interval_mean_rise_K"].append(float(mean))
                 a, b, c = _cascade_mean(-phase*cutoff, y)
                 row["interval_mean_radius_K"].append(float(a*lag_tail+b*tail+c*radius))
+                for window in row.get("windows", []):
+                    start, end = window["start_s"], window["end_s"]
+                    left, right = result["times_s"][i:i+2]
+                    lo, hi = max(left, start), min(right, end)
+                    if lo >= hi:
+                        continue
+                    weight = (hi-lo)/(end-start)
+                    a, b, c = _window_weights(stiffness/cap.flat[0], lag, lo-left, hi-lo)
+                    value = a*(indicated.sum()+memory)+(b*modes+c*target).sum()
+                    window["mean_rise_K"] += float(weight*value)
+                    a, b, c = _window_weights(cutoff/cap.flat[0], lag, lo-left, hi-lo)
+                    window["radius_K"] += float(weight*(a*lag_tail+b*tail+c*radius))
                 memory *= np.exp(-y)
                 a, b, c = _cascade(-phase*stiffness, y)
                 indicated = a*indicated+b*modes+c*target
@@ -189,7 +214,7 @@ def observe(grid, result, probes, series_allowed, extra_power_W):
     output = {}
     for name, box in probes.items():
         if (not isinstance(name, str) or not name.strip() or not isinstance(box, dict)
-                or set(box)-{"modes_xyz", "lag_s", "initial_indicated_K"} != {"frame", "low_m", "high_m"}
+                or set(box)-{"modes_xyz", "lag_s", "initial_indicated_K", "windows_s"} != {"frame", "low_m", "high_m"}
                 or box["frame"] != geometry["frame"]):
             raise ValueError("specify named grid_probes with low_m, high_m and matching frame")
         ends = np.asarray([box["low_m"], box["high_m"]], float)
@@ -216,6 +241,11 @@ def observe(grid, result, probes, series_allowed, extra_power_W):
                    temperature_K=float(w @ np.asarray(result["temperature_K"])[ids]))
         if "history_K" in result:
             row["history_K"] = [float(w @ np.asarray(t)[ids]) for t in result["history_K"]]
+        windows = box.get("windows_s")
+        if "windows_s" in box and ("lag_s" not in box or not isinstance(windows, list)
+                or not windows or any(not isinstance(pair, list) or len(pair) != 2
+                    or any(type(v) not in (float, int) for v in pair) for pair in windows)):
+            raise ValueError("windows_s requires lag_s and pairs of times")
         lag = box.get("lag_s")
         initial = box.get("initial_indicated_K")
         if "initial_indicated_K" in box and ("lag_s" not in box or
@@ -227,22 +257,23 @@ def observe(grid, result, probes, series_allowed, extra_power_W):
             history = row["history_K"]
             if initial is None:
                 initial = history[0]
-            signals = [initial]
-            means = []
-            for i, dt in enumerate(np.diff(result["times_s"])):
-                y = dt/lag
-                # Integral of the lagged response to a linear ramp.
-                slope = (.5-_ramp(y)/y if y >= .01 else
-                         y*(1/6-y*(1/24-y*(1/120-y*(1/720-y/5040)))))
-                means.append(float(signals[-1]+_ramp(y)*(history[i]-signals[-1])
-                                   +slope*(history[i+1]-history[i])))
-                signal = (signals[-1]-np.expm1(-y)*(history[i]-signals[-1])
-                          +_ramp(y)*(history[i+1]-history[i]))
-                signals.append(float(signal))
+            from .thermometer import _integrate, _segment
+            times = np.asarray(result["times_s"])
+            signals, means = [initial], []
+            for i, dt in enumerate(np.diff(times)):
+                end, mean = _segment(signals[-1], history[i], history[i+1], dt, lag)
+                signals.append(float(end))
+                means.append(float(mean))
             row.update(lag_s=lag, indicated_K=signals, interval_mean_K=means)
+            if windows:
+                if any(not times[0] <= l < r <= times[-1] for l, r in windows):
+                    raise ValueError("windows_s must lie within the history and have positive width")
+                row["windows"] = _integrate(times, np.asarray(history), lag, windows,
+                                            initial, "grid")["windows"]
         if "modes_xyz" in box:
             if not series_allowed:
                 raise ValueError("series requires only grid generation, interval powers and face data")
-            row["series"] = _series(grid, geometry, limits.T, box["modes_xyz"], result, extra_power_W, lag, box.get("initial_indicated_K"))
+            row["series"] = _series(grid, geometry, limits.T, box["modes_xyz"], result,
+                                    extra_power_W, lag, box.get("initial_indicated_K"), windows)
         output[name] = row
     return output

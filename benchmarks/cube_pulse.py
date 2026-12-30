@@ -32,6 +32,7 @@ if __name__ == "__main__":
     p.add_argument("--exact-grid", action="store_true")
     p.add_argument("--lag-s", type=float)
     p.add_argument("--initial-indicated-k", type=float)
+    p.add_argument("--window-s", type=float, nargs=2, action="append")
     args = p.parse_args()
     data = case(args.steps, "exponential" if args.exact_grid else "backward_euler",
                 args.scale, args.lag_s)
@@ -39,4 +40,8 @@ if __name__ == "__main__":
         if args.lag_s is None:
             p.error("--initial-indicated-k requires --lag-s")
         data["grid_probes"]["sensor"]["initial_indicated_K"] = args.initial_indicated_k
+    if args.window_s:
+        if args.lag_s is None:
+            p.error("--window-s requires --lag-s")
+        data["grid_probes"]["sensor"]["windows_s"] = args.window_s
     print(json.dumps(data, allow_nan=False))
