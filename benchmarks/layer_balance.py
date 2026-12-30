@@ -50,7 +50,9 @@ def thermal_weights(x, profile):
     return answer
 
 
-def assemble(grid, options, profile):
+def assemble(grid, options, profile, *, nodal=False):
+    if nodal and np.shape(profile) != (len(grid["nodes_m"]),):
+        raise ValueError("expected one temperature per target vertex")
     xyz = np.array(grid["nodes_m"])
     edges = sorted({tuple(sorted(p)) for cell in grid["tetrahedra"]
                     for p in combinations(cell, 2)})
@@ -81,7 +83,9 @@ def assemble(grid, options, profile):
         body = law["rho_kg_m3"]*np.asarray(options["gravity_m_s2"])
         force = np.kron([-.05]*4+[.2]*6, body)
         beta = (twice_mu+3*lam)*law["alpha_per_K"]
-        force += beta*(thermal_weights(corners[:, 0], profile) @ trace)
+        weights = (moments @ np.asarray(profile)[cell] if nodal
+                   else thermal_weights(corners[:, 0], profile))
+        force += beta*(weights @ trace)
         loads[side, dofs] += volume*force
         records.append((dofs, sigma, beta, corners))
     for face, pressure in options["tractions"]:
@@ -96,7 +100,8 @@ def assemble(grid, options, profile):
     stresses = {}
     for i, (dofs, sigma, beta, corners) in enumerate(records):
         for j, point in enumerate(corners):
-            rise = np.interp(point[0], np.linspace(0., .02, len(profile)), profile)
+            rise = (profile[grid["tetrahedra"][i][j]] if nodal else
+                    np.interp(point[0], np.linspace(0., .02, len(profile)), profile))
             s = np.einsum("a,aij->ij", u[dofs], sigma[j])-beta*rise*np.eye(3)
             stresses[f"{i}-{j}"] = s[[0, 1, 2, 0, 1, 2], [0, 1, 2, 1, 2, 0]]
     return nodes, edges, stiffness, loads, u, stresses
