@@ -120,12 +120,12 @@ def segment_snapshots(bank, pieces, settings, saves, steps, summary, *, insulate
     return np.array(states[::stride]), C, out, residual, n, None, summary
 
 
-def weighted_snapshots(rows, settings, *, cap_chord=False, power_ratios=None, contact_steps=1, segment_pulses=False, insulated=False, midpoint=False):
-    if (insulated or midpoint) and not segment_pulses:
-        raise ValueError("insulation and midpoint options require segment pulses")
+def weighted_snapshots(rows, settings, *, cap_chord=False, power_ratios=None, contact_steps=1, segment_pulses=False, insulated=False, midpoint=False, capacity_audit=False):
+    if (insulated or midpoint or capacity_audit) and not segment_pulses:
+        raise ValueError("insulation, midpoint and capacity audit options require segment pulses")
     thermal, pieces = {}, {}
     case = faces({"path": rows}, thermal_capture=thermal, piece_capture=pieces,
-                 work_moments=True, **settings)["cases"]["path"]
+                 work_moments=True, chord_inputs=capacity_audit, **settings)["cases"]["path"]
     bank = thermal["path"]
     bank.pop("history")
     q = bank["source"]
@@ -137,6 +137,9 @@ def weighted_snapshots(rows, settings, *, cap_chord=False, power_ratios=None, co
         active = [p["mean"] for _, _, p in pieces["path"]]
         summary = dict(work_J=case["work_J"], pieces=len(active), missing=active.count(None),
                        over_capacity=sum(a["over_capacity"] for a in active if a is not None))
+        if capacity_audit:
+            from .shoe_segment_capacity import summarize
+            summary["capacity_audit"] = summarize(pieces["path"],details=True)
         return segment_snapshots(bank, pieces["path"], settings, len(rows), contact_steps, summary,
                                  insulated=insulated, midpoint=midpoint)
     plate = assign(pieces["path"], settings["plate_plane"], len(q), cap_chord=cap_chord)
@@ -166,11 +169,11 @@ def weighted_snapshots(rows, settings, *, cap_chord=False, power_ratios=None, co
 def study(rows, *, depth=(8, 8), plane=2, plate_plane=2, consistent=True,
           bins=4, allocation=1, strip_order=6, cuts_m=(1e-5, 2e-5, 3e-5),
           passes=1, tolerance_N=1e-10, tolerance_K=1e-10, capture=None, weighted=False,
-          cap_chord=False, power_ratios=None, contact_steps=1, segment_pulses=False, insulated=False, midpoint=False):
+          cap_chord=False, power_ratios=None, contact_steps=1, segment_pulses=False, insulated=False, midpoint=False, capacity_audit=False):
     if type(contact_steps) is not int or contact_steps < 1:
         raise ValueError("positive integer contact steps required")
-    if (insulated or midpoint) and not segment_pulses:
-        raise ValueError("insulation and midpoint options require segment pulses")
+    if (insulated or midpoint or capacity_audit) and not segment_pulses:
+        raise ValueError("insulation, midpoint and capacity audit options require segment pulses")
     if segment_pulses and (not weighted or allocation % contact_steps):
         raise ValueError("weighted replay and contact steps dividing allocation required")
     if type(cap_chord) is not bool or (cap_chord and not weighted):
@@ -196,11 +199,12 @@ def study(rows, *, depth=(8, 8), plane=2, plate_plane=2, consistent=True,
     def heat(path):
         data = (weighted_snapshots(path, settings, cap_chord=cap_chord,
                                    power_ratios=power_ratios, contact_steps=contact_steps,
-                                   segment_pulses=segment_pulses, insulated=insulated, midpoint=midpoint)
+                                   segment_pulses=segment_pulses, insulated=insulated, midpoint=midpoint,
+                                   capacity_audit=capacity_audit)
                 if weighted else snapshots(path, settings))
         T, metric, out, residual, n, _, case = data
         keys = ("reallocation_J", "bin_defect_J", "pieces", "missing", "over_capacity",
-                "pulse_history")
+                "pulse_history", "capacity_audit")
         means = np.column_stack([T[:, :n] @ shoe.T, T[:, n:] @ plate.T])
         return T, means, dict(work_J=case["work_J"], out_J=out, residual_J=residual,
                               **{k: case[k] for k in keys if k in case},
@@ -264,6 +268,7 @@ if __name__ == "__main__":
     parser.add_argument("--lumped", dest="consistent", action="store_false")
     parser.add_argument("--cap-chord", action="store_true")
     parser.add_argument("--segment-pulses", action="store_true")
+    parser.add_argument("--capacity-audit", action="store_true")
     parser.add_argument("--insulated", action="store_true")
     parser.add_argument("--midpoint", action="store_true")
     parser.add_argument("--weighted", action="store_true")
