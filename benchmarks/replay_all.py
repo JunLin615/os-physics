@@ -29,6 +29,7 @@ def fixtures(generate):
         probe_resets=(study("probe_resets"), "covered_pairs/0", "1"),
         probe_events=(study("probe_events"), "scenarios/0/prediction/covered_pairs/0", "1"),
         area_history=(study("area_history"), "sensors/1/mean_m", "m"),
+        angle_stability=(study("angle_stability"), "averages/0/differential_deviation_rad/0/1", "rad"),
         temperature_duration=(study("temperature_duration"), "union/duration_s/0", "s"),
         thermal_slopes=(study("thermal_slopes"), "maximum/duration_s/1", "s"),
         patch_motion=(study("patch_motion"), "relative/mean_m/2", "m"),

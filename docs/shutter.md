@@ -920,3 +920,35 @@ acceleration_m_s2 和显式 integration_band_Hz。逐段按设置去均值、加
 常偏置和 1 Hz 扰动，换算 4–24 Hz 时位移均方根为 70.71 nm，低限降到
 1 Hz 时升至 365.14 nm。请检查标定、频谱泄漏和截止频率敏感性，不能
 由此恢复静态位置或漂移。
+
+### Synchronous angle records / 同步角度记录
+
+```sh
+os-physics --analysis angle_stability studies/angle_stability.json --fields averages
+```
+
+For each block length m, slide by one tick. Take the channel vector d
+of the second m-sample mean minus the preceding m-sample mean.
+Report the average of d dᵀ/2 and the square root of each diagonal.
+Entry i,j in differential_deviation_rad uses the square root of the
+mean of (dᵢ−dⱼ)²/2. Products and differences use exact rational arithmetic
+on stored samples before conversion. The differential output can retain
+signal lost by subtracting rounded covariance entries.
+
+Use equally timed records in radians with the same axes and clock.
+Keep missing ticks as null. Drop a pair if any channel lacks any of its
+2m samples. With no usable pair omit the statistics. The synthetic
+10 Hz example retains 5, 1 and 0 pairs at m=1,2,3 with differential
+deviations 0.7071 and 1.4142 µrad for the first two. Counts overlap
+and give no independent sample size. Drift is retained. Gaps correlated
+with motion can bias comparisons to the stationary spectral prediction.
+Exact accumulation is intended for short diagnostic records.
+
+等间隔同步同轴记录以弧度输入，缺测处用 null 保留时钟位置。
+每次前进一拍，取相邻两个 m 点块的通道均值差向量 d。
+输出 d dᵀ/2 的平均与对角项平方根，差分标准差按 (dᵢ−dⱼ)²/2 的
+平均开根。对存入的样本用有理数累积后转换，可保留相减已舍入协方差时
+丢失的信号，适合短记录诊断。任一通道在 2m 点内缺测则整对剔除。
+合成 10 Hz 例在 m=1、2、3 时剩 5、1、0 对，前两项分别为
+0.7071 和 1.4142 µrad，第三项不报统计量。重叠对数不能当作独立样本数。
+保留漂移，运动相关的缺测会影响与平稳谱预测的比较。

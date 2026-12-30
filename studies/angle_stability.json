@@ -1,0 +1,9 @@
+{
+  "source": "Synthetic pointing ramps with one missed reference tick",
+  "sample_rate_Hz": 10,
+  "angles_rad": {
+    "monitor": [0, 2e-6, 4e-6, 6e-6, 8e-6, 10e-6, 12e-6, 14e-6],
+    "reference": [0, 1e-6, 2e-6, 3e-6, null, 5e-6, 6e-6, 7e-6]
+  },
+  "average_counts": [1, 2, 3]
+}
