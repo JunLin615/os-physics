@@ -86,3 +86,33 @@ def solve(shape, size_m, frame, origin_m=(0, 0, 0), mirror_axes="", axis_fractio
                 size_m=size.tolist(), origin_m=origin.tolist(),
                 **({"axis_fractions": custom} if custom else {}),
                 **({"mirror_axes": mirror_axes} if mirror_axes else {}))
+
+
+def refinement(shape, factor):
+    """CSR P1 prolongation for uniformly nested default cuboid tetrahedra.
+
+    Map node values from shape to factor*shape with identical origin,
+    extents and orientation. Excludes mirrored or graded meshes.
+    """
+    from scipy.sparse import csr_matrix
+
+    if (len(shape) != 3 or any(type(n) is not int or n < 1 for n in shape)
+            or type(factor) is not int or factor < 1):
+        raise ValueError("positive integer brick counts and refinement factor required")
+    n = np.array(shape)
+    size = n*factor+1
+    points = np.indices(size).reshape(3, -1, order="F").T
+    base = np.minimum(points//factor, n-1)
+    fractions = points-base*factor
+    # Sort fractional coordinates to follow the containing tetrahedron's
+    # monotone vertex path along the three axes from the brick origin.
+    order = np.argsort(-fractions, axis=1)
+    sorted_values = np.take_along_axis(fractions, order, axis=1)
+    bary = -np.diff(sorted_values, axis=1, prepend=factor, append=0)/factor
+    strides = np.array([1, n[0]+1, (n[0]+1)*(n[1]+1)])
+    corners = (base @ strides)[:, None]+np.column_stack(
+        (np.zeros(len(base), int), np.cumsum(strides[order], axis=1)))
+    matrix = csr_matrix((bary.ravel(), corners.ravel(), 4*np.arange(len(base)+1)),
+                        shape=(len(base), int(np.prod(n+1))))
+    matrix.eliminate_zeros()
+    return matrix

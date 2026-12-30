@@ -44,12 +44,13 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
         raise ValueError("one finite y rotation per endpoint required")
     if restart is not None:
         from os_physics.contact_replay import remesh
-        if (not restart or not ramp or not entry or len(shifts_m) != 1 or durations_s is not None
-                or any(not r.get("ramp") or r["restarted"] or "rise_K" in r
+        if (not restart or not ramp or not entry or len(shifts_m) != 1
+                or any(not r.get("ramp") or r["restarted"]
+                       or ("rise_K" in r) != (durations_s is not None)
                        or r["mu"] != mu or r["pair_limit_m"] != pair_limit_m
                        or r["yz_m"] != restart[0]["yz_m"]
                        or r["local_faces"] != restart[0]["local_faces"] for r in restart)):
-            raise ValueError("restart one mechanical ramp from one strip mesh and law")
+            raise ValueError("restart one matching ramp from one strip mesh and law")
         source = restart[0]
         prior = [(r["signed_Pa"], r["trial_Pa"]) for r in restart]
     if shape is None:
@@ -90,6 +91,20 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
                                          np.array([10.]), [0., 1.], [1e6])
         expand = _expansion(body, records, len(base))
         rise = np.zeros(len(x))
+        if restart is not None:
+            saved = restart[-1]
+            old_shape = saved["shape"]
+            factor = shape[0]//old_shape[0]
+            if (axis_fractions is not None or not saved.get("uniform")
+                    or [n*factor for n in old_shape] != list(shape)):
+                raise ValueError("thermal restart requires uniform nested refinement")
+            P = mesh.refinement(old_shape, factor)
+            rise = P @ saved["rise_K"]
+            remap_error = float(cap @ rise-saved["energy_J"])
+            # The old trace is P1 on the nested refined contact faces.
+            old_p = np.zeros(P.shape[1])
+            old_p[saved["nodes"]] = saved["signed_Pa"]
+            mapped_p = P @ old_p
     for index, shift in enumerate(shifts_m):
         if durations_s is not None:
             dt = durations_s[index]
@@ -128,9 +143,9 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
                 signed = np.zeros(len(x))
                 signed[nodes] = pressure
                 prior_W = np.zeros(len(x))
-                if history and exchange_order is not None:
+                if (history or restart is not None) and exchange_order is not None:
                     start = np.zeros(len(x))
-                    start[nodes] = history[-1][0]
+                    start[nodes] = mapped_p[nodes] if restart is not None else history[-1][0]
                     earlier, exchange = interval(x, faces, start, signed, slope_W_KN,
                                                  order=exchange_order)
                     prior_W = earlier @ previous
@@ -138,7 +153,7 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
                     exchange = operator(x, faces, signed, slope_W_KN)
                 deposited = np.zeros(len(x))
                 deposited[nodes] = fraction*np.array(shear["nodal_loss_J"])
-                if ramp and history:
+                if ramp and (history or restart is not None):
                     deposited[nodes] += fraction*np.array(shear["nodal_opening_loss_J"])
                 A = diags(cap)+dt*(H+exchange)
                 target = _sparse.factor(A, "check thermal storage")(cap*previous+deposited-dt*prior_W)
@@ -174,7 +189,10 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
         if durations_s is not None:
             stored = float(cap @ (rise-previous))
             outgoing = float(dt*(prior_W+exchange @ rise).sum())
-            row.update(rise_K=rise.tolist(), heat_error_K=heat_error,
+            if restart is not None:
+                row["remap_defect_J"] = remap_error
+            row.update(uniform=axis_fractions is None, energy_J=float(cap @ rise),
+                       rise_K=rise.tolist(), heat_error_K=heat_error,
                        input_J=float(deposited.sum()), storage_J=stored, bath_J=outgoing,
                        heat_defect_J=float(deposited.sum()-stored-outgoing))
         history.append((pressure, trial))
