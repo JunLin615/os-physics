@@ -1563,3 +1563,27 @@ the discrete update only.
 耗散从 2.468 增至 3.278、3.481 µJ。末条路径以 128 子步回放得
 3.543 µJ，而四外步、16 耦合子步为 3.235 µJ。同子步数回放一致
 仅核对离散更新。
+
+### Continuous time on the rail cube · 导轨立方体的连续时间对照
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.rail_exchange --reference --steps 8 16 32
+```
+
+Independently assemble the six unit-axis paths from vertex 0 to 7 of
+this 10 mm cube. Each edge difference contributes 0.1/6 W/K along its
+path, each tetrahedron contributes 1/24 J/K per incident vertex. Integrate
+the seven free temperatures, bath and fixed-node outflows and friction
+work. Split at 1, 1.5 and 2.5 s. Slip speeds during release and re-entry
+are 10.006 and 7.994 mm/s from the shrinking and growing shear radii.
+DOP853 and Radau give 0.3068574102 J bath exchange and 299.50468342 K
+minimum final temperature. At 32 steps per stroke the endpoint and affine
+exchange errors are −0.376 and +0.131 mJ. Both still use implicit Euler
+for the bulk. The spatial discretization is shared.
+
+独立按 10 mm 立方体从 0 到 7 号顶点的六条坐标轴路径装配，每条路径各边
+贡献 0.1/6 W/K，每个四面体向各关联顶点贡献 1/24 J/K。对七个自由温度、
+热浴与固定节点流出和摩擦功积分，在 1、1.5、2.5 s 分段。按剪切弹性半径
+变化求得开离、重入滑速 10.006、7.994 mm/s。两种积分器均得热浴交换
+0.3068574102 J，最终最低温度 299.50468342 K。每段 32 步时端点、仿射法
+交换误差分别为 −0.376、+0.131 mJ。实体均用后向欧拉，空间离散仍相同。
