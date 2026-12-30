@@ -3595,3 +3595,36 @@ still apply.
 按上式复算，四面体两顶点轴应力 +1 Pa、另两点 −1 Pa，等效应力不小于
 0.5 Pa 的体积分数从单侧内界 5/32 提高到解析值 10/32。上节双材料冷热
 各组均未进一步收紧，仍有浮点限制。
+
+### Trace a changed support volume / 定位主方向投影差异
+
+Use four installations of the same code with the stacks from
+[the replay](https://github.com/JunLin615/os-physics/issues/814#issuecomment-8232403528).
+Run from the checkout. This synthetic diagnostic temporarily intercepts
+one internal function. Run it in its own process.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for s in A B W C; do
+  /tmp/check63$s/bin/python -Werror -m benchmarks.layer_axes > ../axes$s.json
+done
+for s in B W C; do
+  /tmp/check63A/bin/python -Werror -m benchmarks.layer_axes --compare ../axesA.json ../axes$s.json
+done
+```
+
+Read delta_m3 in order. On A, replace the input fields, scores, volumes
+and old bounds together. Then substitute the other principal directions,
+then the projected values, finally the other runtime's clipped result.
+The increments depend on this order. They are diagnostic, excluding
+roundoff certification. The three hot cells changing for B and W at
+three slabs and the one at six slabs changed only at the direction step.
+With C, one cell in the three-slab run had different piece masks.
+The A list for cell 3 includes a piece of about 3.08e−25 m³ at index 10.
+Do not assume matching positions or discard it as zero.
+
+按上述顺序，在 A 依次替换另一栈的场、分数、体积与原界，再替换主轴、
+投影值、最后的截取结果。分项依赖顺序，仅用于定位。B、W 三格热态各
+三处和六格各一处内界变化均发生在替换方向时。C 三格第 3 单元（从零计）
+的分片掩码不同，A 第 10 片约 3.08e−25 m³，保留未决，不按序号强配或
+把小体积当作零。脚本临时拦截内部函数，请独立进程运行。
