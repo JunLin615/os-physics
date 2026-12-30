@@ -26,15 +26,19 @@ def _roof(left, right, jump, h):
     return total, panel
 
 
-def envelopes(h, p, v, dp, dv, acceleration, shapes, gap):
+def envelopes(h, p, v, dp, dv, acceleration, shapes, gap, windows=None):
     """Return a panel evaluator after checking each node on this interval."""
     jump = acceleration*h
-    if np.any(abs(v[1]-v[0]) > jump+dv[0]+dv[1]):
-        raise ValueError("velocity bands incompatible with acceleration limit")
-    plus, upper = _roof(*(v+dv), jump, h)
-    minus, negative = _roof(*(-v+dv), jump, h)
+    if windows is None:
+        if np.any(abs(v[1]-v[0]) > jump+dv[0]+dv[1]):
+            raise ValueError("velocity bands incompatible with acceleration limit")
+        low, high = v-dv, v+dv
+    else:
+        low, high = windows[:, :, 0], windows[:, :, 1]
+    plus, upper = _roof(*high, jump, h)
+    minus, negative = _roof(*(-low), jump, h)
     difference = p[1]-p[0]
-    if np.any((difference > plus+dp.sum(axis=0)) | (-difference > minus+dp.sum(axis=0))):
+    if windows is None and np.any((difference > plus+dp.sum(axis=0)) | (-difference > minus+dp.sum(axis=0))):
         raise ValueError("position bands incompatible with integrated velocity limits")
 
     def spatial(lo, hi, error):
@@ -54,3 +58,57 @@ def envelopes(h, p, v, dp, dv, acceleration, shapes, gap):
         # averages to 1/3. This avoids independent spatial worst cases.
         return spatial(lo, hi, gap), spatial(-neg, high, 0.), max(0., lo[3:].mean()-gap)
     return panel
+
+
+def _min_velocity(mean, other, jump):
+    """Minimum endpoint velocity attaining a mean at least mean, other end ≤ other."""
+    from fractions import Fraction
+    from math import isqrt
+
+    if mean > other+jump/2:
+        raise ValueError("incompatible common knot velocity")
+    if mean <= other-jump/2:
+        return mean-jump/2
+    # On the curved branch of the integrated roof, invert
+    # mean = other + jump/2 - (other+jump-velocity)^2/(4*jump).
+    # Round the root upward on a dyadic grid with at least 64 bits.
+    square = 4*jump*(other+jump/2-mean)
+    shift = max(0, 65+(square.denominator.bit_length()-square.numerator.bit_length())//2)
+    numerator = square.numerator << (2*shift)
+    root = isqrt(numerator//square.denominator)
+    if root*root*square.denominator < numerator:
+        root += 1
+    return other+jump-Fraction(root, 1 << shift)
+
+
+def knot_velocity(t, p, v, dp, dv, acceleration):
+    """Forward/backward outer projection of the common nodal velocities."""
+    from fractions import Fraction as Q
+    from math import inf, nextafter
+
+    def down(value):
+        rounded = float(value)
+        return nextafter(rounded, -inf) if Q(rounded) > value else rounded
+
+    windows = np.empty((*p.shape, 2))
+    for node in range(p.shape[1]):
+        low = [Q(value)-Q(error) for value, error in zip(v[:, node], dv[:, node])]
+        high = [Q(value)+Q(error) for value, error in zip(v[:, node], dv[:, node])]
+        for forward in (True, False):
+            sweep = range(len(t)-1) if forward else range(len(t)-2, -1, -1)
+            for i in sweep:
+                source, target = (i, i+1) if forward else (i+1, i)
+                h = Q(t[i+1])-Q(t[i])
+                jump = Q(acceleration[i, node])*h
+                step = Q(p[i+1, node])-Q(p[i, node])
+                spread = Q(dp[i, node])+Q(dp[i+1, node])
+                # The velocity integral is symmetric in its two endpoint
+                # velocities. The displacement always uses chronological order.
+                left = _min_velocity((step-spread)/h, high[source], jump)
+                right = -_min_velocity((-step-spread)/h, -low[source], jump)
+                low[target] = max(low[target], low[source]-jump, left)
+                high[target] = min(high[target], high[source]+jump, right)
+                if low[target] > high[target]:
+                    raise ValueError(f"incompatible common knot velocity at node {node}, knot {target}")
+        windows[:, node] = [[down(a), -down(-b)] for a, b in zip(low, high)]
+    return windows

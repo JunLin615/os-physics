@@ -831,3 +831,50 @@ t = 1/A 处各节点穿透至少 −3/16+1/(2A) µm，正的空间均值保证�
 A = 2.6 时 64 等分给出 0.0317–6.4693 N s。A = 8/3 时允许零冲量，
 例如前 3/8 秒匀减速至静止，零穿透停留至 5/8 秒，再对称离开。
 原抛物线仍满足条件。限值为合成假设。
+
+### Do adjacent intervals require opposite velocities? / 相邻两段要求相反速度吗？
+
+```python
+from os_physics.stop_motion import solve
+d = 2.**-18
+for common in (False, True):
+    report = solve(5e-5, 1e12, [0., 1., 2.],
+                   [[-d/8]*6, [d/8]*6, [-d/8]*6], [[0.]*6]*3,
+                   velocity_error_m_s=[[0.]*6, [d]*6, [0.]*6],
+                   acceleration_m_s2=[[d]*6]*2, shared_velocity=common, panels=32)
+    print(report["impulse_N_s"], report.get("shared_velocity_m_s"))
+```
+
+Enable shared_velocity with acceleration limits to contract the velocity
+bands in both directions before integrating. The output lists [low,high]
+per node at each knot. With jump limit J = A h and a candidate velocity
+u at one end, the largest mean velocity under upper bound w at the
+other end is u + J/2 if u ≤ w−J. For w−J < u ≤ w+J it is
+w+J/2−(w+J−u)²/(4J). This follows by integrating the two straight
+velocity limits up to their intersection. Invert against the required
+mean from the displacement bands. Repeat for negative speeds and
+intersect with the direct velocity limits. The projection uses rational
+input arithmetic, rounding square roots outward. Subsequent integration
+still uses floating point. Independent use of uncertain **positions** on
+two adjacent intervals can still leave infeasible histories unresolved.
+
+At the stated synthetic inputs the middle velocity must be zero.
+Each one-second interval uses the maximum possible signed travel
+between rest states. The velocity is triangular. Exact impulse is
+5×10⁷ d/12 ≈ 15.895 N s. The separate estimate is 2.4097–37.4303 N s,
+the contracted one 15.1339–16.9374 N s. Change only the middle position
+to d/4. Each segment separately permits this. Together they require a
+positive and a negative middle velocity, so shared_velocity raises an error.
+
+设置加速度限值并启用 shared_velocity 后，先正反向收紧节点速度区间，
+再积分。输出按时刻、节点列出上下限。令 J = A h，给定一端速度 u，
+另一端速度至多 w。积分两端速度限折线，得最大平均速度。u ≤ w−J 时为
+u+J/2；w−J < u ≤ w+J 时为 w+J/2−(w+J−u)²/(4J)。通过位移带要求的
+平均速度反解 u 的范围。负速度同理，再与速度直接约束取交。投影用有理数
+处理输入，平方根向外取整，后续积分仍为浮点。若位置也有误差，相邻段仍
+可能采用不相容的位置，通过检查不能证明存在全程可行轨迹。
+
+本例中间速度必须为零，各一秒段都在两端静止条件下达到最大单向行程，
+速度呈三角形。解析冲量为 5×10⁷ d/12 ≈ 15.895 N s。分别估计给出
+2.4097–37.4303 N s，收紧后为 15.1339–16.9374 N s。若仅把中间位置
+改为 d/4，两段单独均可行，但要求中间速度同时为正和负，共用速度时会报错。
