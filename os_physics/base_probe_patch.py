@@ -31,20 +31,63 @@ def clip(poly, boundary):
     return poly
 
 
-def _pieces(poly):
+def _pieces(poly, cubic=False):
     for j in range(2, len(poly)):
         a, b, c = poly[0], poly[j-1], poly[j]
         area = cross(a, b, c)/2
         if area:
-            yield area, tuple((x+y+z)/3 for x, y, z in zip(a, b, c, strict=True))
+            centre = tuple((x+y+z)/3 for x, y, z in zip(a, b, c, strict=True))
+            if not cubic:
+                yield area, centre
+                continue
+            # Exact through degree three at the centroid and permutations
+            # of barycentric (3/5,1/5,1/5). All cancellation stays rational.
+            yield -area*27/48, centre
+            for vertex in (a, b, c):
+                yield area*25/48, tuple((2*x+3*y)/5 for x, y in zip(vertex, centre, strict=True))
 
 
 def _exact(point):
     return np.array([Fraction(float(x)) for x in point], dtype=object)
 
 
-def patch_probe(patch_m, tolerance_m, nodes_m, faces):
-    """The origin and its two adjacent corners define a uniform parallelogram."""
+def _profile(data):
+    if not isinstance(data, dict) or set(data) != {"u", "v", "values"}:
+        raise ValueError("response_uv requires u, v and values")
+    axes = []
+    for key in ("u", "v"):
+        axis = np.asarray(data[key], float)
+        if (axis.ndim != 1 or len(axis) < 2 or axis[0] != 0 or axis[-1] != 1
+                or not np.all(np.diff(axis) > 0)):
+            raise ValueError("response_uv knots must increase from zero to one")
+        axes.append(_exact(axis))
+    u, v = axes
+    values = _array(data["values"], (len(u), len(v)), "response_uv values")
+    if values.min() < 0 or values.max() <= 0:
+        raise ValueError("require nonnegative response with positive integral")
+    return u, v, np.array([_exact(row) for row in values])
+
+
+def _weighted(poly, profile):
+    if profile is None:
+        yield from _pieces(poly)
+        return
+    u, v, values = profile
+    for i, b in enumerate(u[1:]):
+        a = u[i]
+        for j, d in enumerate(v[1:]):
+            c = v[j]
+            cell = clip(poly, [(a, c), (b, c), (b, d), (a, d)])
+            for measure, (x, y) in _pieces(cell, cubic=True):
+                t, s = (x-a)/(b-a), (y-c)/(d-c)
+                left = (1-s)*values[i, j]+s*values[i, j+1]
+                right = (1-s)*values[i+1, j]+s*values[i+1, j+1]
+                yield measure*((1-t)*left+t*right), (x, y)
+
+
+def patch_probe(patch_m, tolerance_m, nodes_m, faces, *, response_uv=None):
+    """The origin and its two adjacent corners define a parallelogram."""
+    profile = _profile(response_uv) if response_uv is not None else None
     patch = _array(patch_m, (3, 3), "patch_m")
     tolerance = Fraction(float(_array(tolerance_m, (), "tolerance_m")))
     origin, b, c = map(_exact, patch)
@@ -75,14 +118,12 @@ def patch_probe(patch_m, tolerance_m, nodes_m, faces):
         if not twice:
             continue
         poly = clip(triangle if twice > 0 else triangle[::-1], square)
-        # Integrate affine barycentric coordinates by triangle centroids.
-        area = Fraction()
-        for measure, centre in _pieces(poly):
-            area += measure
-            for i, node in enumerate(face):
-                weights[node] += measure*cross(triangle[i-2], triangle[i-1], centre)/twice
+        area = sum(part for part, _ in _pieces(poly))
         if not area:
             continue
+        for measure, centre in _weighted(poly, profile):
+            for i, node in enumerate(face):
+                weights[node] += measure*cross(triangle[i-2], triangle[i-1], centre)/twice
         for prior, other, _ in pieces:
             if any(_pieces(clip(poly, other))):
                 overlaps.append([prior, index])
@@ -90,9 +131,16 @@ def patch_probe(patch_m, tolerance_m, nodes_m, faces):
         covered += area
     candidates = []
     if covered == 1 and not overlaps:
-        ids = sorted(weights)
-        candidates.append(dict(vertices=ids, weights=[float(weights[i]) for i in ids]))
+        total = sum(weights.values())
+        if total <= 0 or min(weights.values()) < 0:
+            raise ArithmeticError("invalid integrated probe response")
+        ids = sorted(i for i in weights if weights[i])
+        candidates.append(dict(vertices=ids, weights=[float(weights[i]/total) for i in ids]))
     coverage = dict(area_m2=area_m2, summed_fraction=float(covered), overlapping_faces=overlaps,
                     complete=bool(candidates),
                     pieces=[dict(triangle=i, fraction=float(a)) for i, _, a in pieces])
-    return dict(patch_m=patch.tolist(), coverage=coverage, candidates=candidates)
+    row = dict(patch_m=patch.tolist(), coverage=coverage, candidates=candidates)
+    if profile is not None:
+        row["response_uv"] = {key: np.asarray(value, float).tolist()
+                              for key, value in response_uv.items()}
+    return row
