@@ -15,3 +15,12 @@ class WindowBias(unittest.TestCase):
         row = study(1e-6)
         self.assertEqual(row["unresolved"], "rank loss")
         self.assertNotIn("computed_gain", row)
+
+    def test_transient_and_changed_centers(self):
+        for cutoff, varying in ((25., False), (None, True), (1.e6, True)):
+            with self.subTest(cutoff=cutoff, varying=varying):
+                row = study(.0001, cutoff=cutoff, varying=varying)
+                self.assertEqual(row["rank"], 4)
+                self.assertLess(max(map(abs, row["relative_error"].values())), 1e-9)
+                if varying:
+                    self.assertGreater(row["reference_gain"]["mixed"], 1.e6)

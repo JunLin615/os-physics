@@ -28,7 +28,9 @@ def reference(data, ctx, *, bias=False):
             clock = params["sample_times_s"]
             t = list(map(ctx.mpf, clock[axis] if isinstance(clock, dict) else clock))
             average = ctx.matrix(len(windows), len(t))
-            for i, (a, b) in enumerate(windows):
+            exposures = params.get("exposure_windows_s", windows)
+            for i, pair in enumerate(exposures):
+                a, b = map(ctx.mpf, pair)
                 for j, (l, r) in enumerate(zip(t, t[1:])):
                     lo, hi = max(l, a), min(r, b)
                     if lo < hi:
@@ -41,8 +43,19 @@ def reference(data, ctx, *, bias=False):
                 # affects covariance, not the first moment of this linear fit.
                 shift = ctx.mpf(params["sample_skew_s"][axis])
                 jitter = ctx.mpf(params["channel_jitter_s"][axis])
-                start = (ctx.expm(gen*(shift-jitter))+ctx.expm(gen*(shift+jitter)))/2
-                values = ctx.matrix([(start*ctx.expm(gen*v))[0, :].tolist()[0] for v in t])
+                if "lowpass_Hz" in params:
+                    rate = 2*ctx.pi*params["lowpass_Hz"]
+                    # Third state starts at the initial displacement.
+                    system = ctx.matrix(3)
+                    system[:2, :2] = gen
+                    system[2, 0], system[2, 2] = rate, -rate
+                    initial = ctx.matrix([[1, 0], [0, 1], [1, 0]])
+                    output = 2
+                else:
+                    system, initial, output = gen, ctx.eye(2), 0
+                start = (ctx.expm(system*(shift-jitter))+ctx.expm(system*(shift+jitter)))/2
+                values = ctx.matrix([(start*ctx.expm(system*v)*initial)[output, :].tolist()[0]
+                                     for v in t])
                 fitted = estimator*(average*values-x[:, :2])/ctx.sqrt(20)
                 gains.append(float(ctx.svd(fitted, compute_uv=False)[0]))
             else:

@@ -1011,17 +1011,44 @@ constant and linear Taylor terms of the mean sampled motion are affine
 in nominal time even with skew and drift. Remove them before subtracting
 the nominal mean if both angular spans are at most 0.125. This changes
 the bias calculation only. Timing covariance and rank screens stay in
-place. Changed windows and filter transients retain the direct subtraction.
+place. See below for changed windows and filter transients.
 
 用单线程运行上述命令。合成双剪切通道的独立对照使用 80 位矩阵指数、
 两种抖动符号、线性采样帽函数，同时拟合位移、缩放速度、截距和斜率。
 偏差增益是初态误差映射的最大奇异值，无量纲，不含随机方差。
 固定曝光窗、无滤波且拟合线性基线时，时钟偏移与漂移下均值的常数和
 一次项仍可被基线吸收。两种角跨度均不超过 0.125 时，先去掉这两项
-再作差。改变窗或带滤波时保留原相减路径。计时协方差与秩判据不变。
+再作差。变窗和滤波见下。计时协方差与秩判据不变。
 
 At 1/10000 duration the mixed-clock reference is about 2.582936e−6.
 On stack A the relative discrepancy fell from about 41.7 to 1.2e−6.
 At 1/1000000 the rank screen still rejects the fit.
 万分之一时长的异步参考增益约 2.582936e−6，A 环境的相对偏差绝对值
 从约 41.7 降至 1.2e−6，百万分之一时长仍因秩不足拒绝拟合。
+
+### Filter startup and unequal shutters / 滤波初态与变窗
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.window_bias --scale .0001 --cutoff 25
+python -m benchmarks.window_bias --scale .0001 --varying
+python -m benchmarks.window_bias --scale .0001 --varying --cutoff 1e6
+```
+
+For the same short-record test, a first-order low-pass starts at the
+release displacement. Filter the oscillator's terms of degree 1 through 13
+before interpolating samples. The constant survives unchanged and the
+linear term has a transient that cannot be discarded. Without a filter,
+retain the linear response to the change of each midpoint. The synthetic
+varying case shortens alternate shutters by 1/8 and 1/4 at the closing edge.
+An independent 80-digit three-state exponential gives mixed-clock bias
+gains about 6.44009, 1.74641e6 and 5.22112e6 respectively (two states
+without the filter). These are conditional fit sensitivities on this mesh,
+excluding jitter variance and omitted modes. No new rank acceptance.
+
+沿用上述短窗条件，一阶低通初值等于释放时位移。先滤波振子的 1 至
+13 次项，再对采样插值。常数保持不变，一次项有不可丢弃的瞬态。
+无滤波时保留各窗中点变化对应的一次响应。变窗合成例交替提前
+原窗宽的 1/8 和 1/4 关窗。独立的 80 位三状态矩阵指数（无滤波为
+两状态）给出的异步偏差增益依次约为 6.44009、1.74641e6、5.22112e6。
+只表示此网格上拟合的条件敏感性，不含抖动方差和遗漏模态，秩判据不变。
