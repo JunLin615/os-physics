@@ -206,3 +206,42 @@ Continuum separation remains unresolved.
 仅把 Q2 的 z 向增至 24 单元，两端判定均反转。64 × 32 和 80 × 40 模态分别为
 +2.344 和 −19.284 µK。导线 512 单元时后两者为 +2.284 和 −19.272 µK。
 均用 16 条切线。连续体能否分离仍未决。
+
+### Which predictions conflict? / 哪两种预测冲突？
+
+```sh
+python -Werror -m benchmarks.panel_calibration_grid "$d"/{a,ma,b,wb}.json --pair-controls > "$d/pairs.json"
+python -Werror -m benchmarks.panel_calibration_grid "$d"/{a,ma,z256,z512}.json --pair-controls > "$d/pairs24.json"
+```
+
+In `readout.neighborhood.causal.pair_controls` compare the original eight
+retained times. The four predictions are numbered 0, 1, 2, 3 in order
+(0.51 modal, 0.51 Q2, 0.49 modal, 0.49 Q2). Each `pair_support` entry
+identifies a left minus right reading and its nonzero rational dual weight
+at a verified tangent optimum. Row indices refer to each filtered problem.
+Keep all calibration and energy constraints. `same_grid` keeps comparisons
+between hypotheses on each grid. `same_hypothesis` keeps comparisons
+between grids within each hypothesis. `either` uses their union in one
+fit. Only `all` requires one common pulse reading across all four predictions.
+
+比较原八个保留时刻。预测 0、1、2、3 依次代表 0.51 模态、0.51 Q2、
+0.49 模态、0.49 Q2。`pair_support` 标出一组切线最优解中左减右的读数对、
+时刻和非零有理对偶权重。行号对应各自筛选后的问题。标定和能量约束
+全部保留。`same_grid` 比较同网格不同假设，`same_hypothesis` 比较同假设
+不同网格，`either` 在同一次拟合中用这两类行的并集。仅 `all` 要求四种预测
+共用同一脉冲读数。
+
+With 256 wire cells, 80 × 40 modes and Q2 16 × 40 × 16, the radius
+changes from +6.556 µK for all pairs to −18.784 µK for their restricted
+union. The full dual uses 2−1 at 10 and 55 ms and 0−3 at 100 ms.
+With 64 × 32 modes and Q2 16 × 40 × 24, the corresponding change is
++2.344 to −17.839 µK, using 3−0 and 1−2 respectively. Each positive
+result needs comparisons changing both hypothesis and grid. The relaxed
+controls cannot establish compatibility of the full predictions.
+
+导线 256 单元、80 × 40 模态、Q2 16 × 40 × 16，全部读数对的半径
++6.556 µK，限为上述两类并集后为 −18.784 µK。完整对偶在 10 和 55 ms
+用 2−1，在 100 ms 用 0−3。64 × 32 模态、Q2 16 × 40 × 24 时，
+对应半径从 +2.344 变为 −17.839 µK，读数对分别换为 3−0 和 1−2。
+两处正值均依赖同时改变假设和网格的读数对。放宽后的结果无法证明
+完整预测相容。
