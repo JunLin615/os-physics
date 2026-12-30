@@ -8,10 +8,30 @@ from benchmarks.stop_line import peak_case
 from os_physics import solve, solid
 
 
-def history(axial=2, width=1, layers=1, skew_nm=-.25, panels=32, load_N=.5, skew_error_nm=None):
+def guided_case(axial, width, layers, skew_nm, load_N, guide_N_m3=None, band="full"):
+    """Replace prescribed transverse motion with a spring to the same backing."""
+    s = peak_case(axial, width, layers, skew_nm, load_N, (1, 1), None)
+    if band not in ("full", "lower", "upper") or (band != "full" and (layers % 2 or guide_N_m3 is None)):
+        raise ValueError("a half guide requires spring stiffness and an even layer count")
+    if guide_N_m3 is not None:
+        xyz = np.asarray(s["nodes_m"])
+        faces = s["stops"][0]["faces"]
+        if band != "full":
+            sign = 1 if band == "upper" else -1
+            faces = [f for f in faces if sign*(xyz[f, 2].mean()-.005) > 0.]
+        nodes = set(np.ravel(faces))
+        offsets = [[i//3, x] for i, x in s.pop("prescribed_m") if i//3 in nodes]
+        s["foundations"] = [dict(faces=faces, stiffness_N_m3=guide_N_m3,
+                                 direction=[0,1,0], travel_m=offsets)]
+        s["metadata"].update(guide_N_m3=guide_N_m3, band=band)
+    return s
+
+
+def history(axial=2, width=1, layers=1, skew_nm=-.25, panels=32, load_N=.5, skew_error_nm=None,
+            guide_N_m3=None, band="full"):
     if type(panels) is not int or panels < 1:
         raise ValueError("positive integer panels required")
-    s = peak_case(axial, width, layers, skew_nm, load_N, (1, 1), None)
+    s = guided_case(axial, width, layers, skew_nm, load_N, guide_N_m3, band)
     stop, = s["stops"]
     normal = np.array(stop["normal"])/np.linalg.norm(stop["normal"])
     xyz = np.asarray(s["nodes_m"])
@@ -26,7 +46,7 @@ def history(axial=2, width=1, layers=1, skew_nm=-.25, panels=32, load_N=.5, skew
     if skew_error_nm is not None:
         if not np.isfinite(skew_error_nm) or skew_error_nm < 0:
             raise ValueError("nonnegative finite skew error required")
-        perturbation = peak_case(axial, width, layers, skew_error_nm, 0., (1, 1), None)
+        perturbation = guided_case(axial, width, layers, skew_error_nm, 0., guide_N_m3, band)
         del perturbation["stops"]
         perturbation["delta_K"] = [0.]*len(xyz)
         change = np.array(solve(perturbation)["displacement_m"])[ids] @ normal
@@ -38,9 +58,13 @@ def history(axial=2, width=1, layers=1, skew_nm=-.25, panels=32, load_N=.5, skew
 
     material = dict(s["materials"][0])
     solid._expansion(material)
-    constrained = s["fixed"]+list(dict(s["prescribed_m"]))
+    constrained = s["fixed"]+list(dict(s.get("prescribed_m", ())))
     _, k, _, free, _, _ = solid._assemble(
         xyz, s["tetrahedra"], [material], s["material_ids"], constrained, s["frame"])
+    if guide_N_m3 is not None:
+        spring = dict(s["foundations"][0])
+        del spring["travel_m"]  # the backing load does not enter the tangent
+        k = k + solid._foundation(xyz, s["tetrahedra"], None, [spring], k.shape[0])
     compliance = abs(np.linalg.inv(k[free][:, free].toarray())).sum()
     times = np.linspace(0., .5, panels+1)
     history, residuals = [], []
@@ -56,7 +80,7 @@ def history(axial=2, width=1, layers=1, skew_nm=-.25, panels=32, load_N=.5, skew
                 time_curvature=[1/(2*i+1) for i in range(panels)],
                 **extra, metadata=dict(source="Synthetic positive half pulse, times relative to crest",
                               shape=[axial, width, layers], skew_nm=skew_nm, load_N=load_N,
-                              skew_error_nm=skew_error_nm))
+                              skew_error_nm=skew_error_nm, guide_N_m3=guide_N_m3, band=band))
 
 
 def study(*args, **kwargs):
@@ -76,7 +100,10 @@ if __name__ == "__main__":
     parser.add_argument("--skew-nm", type=float, default=-.25)
     parser.add_argument("--panels", type=int, default=32)
     parser.add_argument("--skew-error-nm", type=float)
+    parser.add_argument("--guide", type=float, help="guide stiffness per area in N/m³")
+    parser.add_argument("--band", choices=["lower", "upper", "full"], default="full")
     parser.add_argument("--emit", action="store_true")
     args = parser.parse_args()
     run = history if args.emit else study
-    print(json.dumps(run(*args.shape, args.skew_nm, args.panels, skew_error_nm=args.skew_error_nm), allow_nan=False))
+    print(json.dumps(run(*args.shape, args.skew_nm, args.panels, skew_error_nm=args.skew_error_nm,
+                         guide_N_m3=args.guide, band=args.band), allow_nan=False))
