@@ -76,3 +76,29 @@ class Bounds(unittest.TestCase):
         self.assertIsNone(solve(**case)["centroid"])
         with self.assertRaises(ValueError):
             solve(**dict(case, timing=1))
+
+    def test_fixed_mass(self):
+        case = dict(initial_Pa=[0, 1], change_Pa=[2, 0], cap_Pa=[1, 1],
+                    stiffness_Pa_m=2, interval=[0, 1], timing=True)
+        for w in (.25, .5, .75, 1.):
+            r = solve(**case, work_J_m2=w)
+            self.assertEqual(r["fixed_work_centroid"], [w/2, 1-w/2])
+        for w in (0., None, 1.1):
+            self.assertNotIn("fixed_work_centroid", solve(**case, work_J_m2=w))
+        case.update(initial_Pa=[1, 0])
+        self.assertEqual(solve(**case, work_J_m2=1.)["fixed_work_centroid"], [.5, .5])
+        self.assertNotIn("fixed_work_centroid", solve(**case, work_J_m2=.99))
+
+    def test_fixed_oblique(self):
+        work = quad(lambda t: math.tanh(2*t), .25, .75)[0]
+        mean = quad(lambda t: t*math.tanh(2*t), .25, .75)[0]/work
+        for panels in (1, 16, 128):
+            r = solve(initial_Pa=[0, 1], change_Pa=[2, 0], cap_Pa=[1, 1],
+                      stiffness_Pa_m=2, interval=[.25, .75], timing=True,
+                      panels=panels, work_J_m2=work)
+            a, b = r["fixed_work_centroid"]
+            self.assertLess(a, mean)
+            self.assertLess(mean, b)
+            self.assertLessEqual(r["centroid"][0], a)
+            self.assertLessEqual(b, r["centroid"][1])
+            self.assertLess(b-a, np.ptp(r["centroid"]))

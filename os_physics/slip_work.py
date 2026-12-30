@@ -91,7 +91,7 @@ def _interval(pair):
     return [_round(pair[0], -1), _round(pair[1])]
 
 
-def _timing(profile, a, b, k, bounds):
+def _timing(profile, a, b, k, bounds, work=None):
     """First moment and normalized centroid without dividing by uncertain work."""
     if not bounds[1]:
         return dict(first_moment_J_m2=[0., 0.], centroid=None)
@@ -113,16 +113,20 @@ def _timing(profile, a, b, k, bounds):
         table.append(tuple(x+y for x, y in zip(table[-1], integrals(*row))))
     total = table[-1]
 
+    def extreme(x, upper):
+        i = bisect_right(edges, x)
+        left, _, small, large = profile[i]
+        prefix = tuple(u+v for u, v in zip(table[i], integrals(left, x, small, large)))
+        j = int(upper)
+        mass = prefix[1-j]+total[j]-prefix[j]
+        first = prefix[3-j]+total[2+j]-prefix[2+j]
+        return mass, first
+
     def locate(upper):
         lo, hi = profile[0][0], profile[-1][1]
         for _ in range(54):
             x = (lo+hi)/2
-            i = bisect_right(edges, x)
-            left, _, small, large = profile[i]
-            prefix = tuple(u+v for u, v in zip(table[i], integrals(left, x, small, large)))
-            j = int(upper)
-            mass = prefix[1-j]+total[j]-prefix[j]
-            first = prefix[3-j]+total[2+j]-prefix[2+j]
+            mass, first = extreme(x, upper)
             # A zero residual might come from the identically zero measure.
             if first > x*mass or (upper and first == x*mass):
                 lo = x
@@ -130,8 +134,43 @@ def _timing(profile, a, b, k, bounds):
                 hi = x
         return hi if upper else lo
 
-    return dict(first_moment_J_m2=_interval((total[2]/k, total[3]/k)),
-                centroid=_interval((locate(False), locate(True))))
+    centroid = locate(False), locate(True)
+    result = dict(first_moment_J_m2=_interval((total[2]/k, total[3]/k)),
+                  centroid=_interval(centroid))
+    if work is None:
+        return result
+
+    target = work*k
+    if not 0 < target or not total[0] <= target <= total[1]:
+        raise ArithmeticError("inconsistent work and panel capacities")
+
+    # At either capacity endpoint the density is fixed almost everywhere.
+    if target in total[:2]:
+        mean = total[2+total[:2].index(target)]/target
+        result["fixed_work_centroid"] = _interval((mean, mean))
+        return result
+
+    def constrained(upper):
+        # At every x, x*target + extremum integral(t-x) dW is a
+        # valid dual bound on the first moment (here scaled by k).
+        # Its derivative is target - mass. Never round a partial fill.
+        lo, hi = profile[0][0], profile[-1][1]
+        best = centroid[upper]
+        for _ in range(54):
+            x = (lo+hi)/2
+            mass, first = extreme(x, upper)
+            value = x+(first-x*mass)/target
+            best = (min if upper else max)(best, value)
+            if mass == target:
+                break
+            if (mass < target) != upper:
+                lo = x
+            else:
+                hi = x
+        return best
+
+    result["fixed_work_centroid"] = _interval((constrained(False), constrained(True)))
+    return result
 
 
 def solve(*, initial_Pa, change_Pa, cap_Pa, stiffness_Pa_m, interval, work_J_m2=None, panels=1, timing=False):
@@ -165,4 +204,5 @@ def solve(*, initial_Pa, change_Pa, cap_Pa, stiffness_Pa_m, interval, work_J_m2=
               else "above" if work > bounds[1] else "within")
     return dict(status=status, onset=None if onset is None else _interval(onset),
                 work_range_J_m2=_interval(bounds),
-                **(_timing(profile, a, b, k, bounds) if timing else {}))
+                **(_timing(profile, a, b, k, bounds, work if status == "within" and work else None)
+                   if timing else {}))
