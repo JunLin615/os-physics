@@ -3787,3 +3787,16 @@ The coverage check rejects missing area above roundoff tolerance.
 面积二次，乘两形函数与两时间基函数后至多六次。每段四点高斯与三角形
 二次矩积分，覆盖检查超容差即中断。8 格 16 步末峰 0.481131 K，
 比 7 阶张量对照低约 2.71 mK。32 步为 0.480631 K，空间误差仍未决。
+
+`python -m benchmarks.platen_window` integrates the P1 field on a fixed
+1 mm square centred at (9, 3.7) mm. Average the linear temperature
+interpolant over the 25 ms before reversal and separately over the next
+25 ms on a return stroke. With 16 steps per stroke and 4, 8, 12 cells
+per side, outward readings are 85.25, 109.64, 107.98 mK. The grid trend
+changes direction. At 12 cells, halving the step from 12.5 to 6.25 ms
+still shifts the result by −6.34 mK.
+
+固定测区中心 (9, 3.7) mm，边长 1 mm，逐面裁切积分。按步内线性温度
+分别平均反向前后 25 ms。每行程 16 步、每边 4、8、12 格时去程读数
+85.25、109.64、107.98 mK，空间趋势换向。12 格将步长从 12.5 减至
+6.25 ms 仍变 −6.34 mK。8 格 16 步回程 422.67 mK，未确认联合收敛。
