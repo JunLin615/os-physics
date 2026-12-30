@@ -1017,3 +1017,54 @@ the rounds limit, leaves the node unresolved.
 常数项减去各线性系数绝对值之和即严格正的 normalized_margin。
 对双精度输入用有理数核验，分数字符串保存证据。达到 rounds 上限仍无
 证据则未决。
+
+### How strongly do joint knots constrain impulse? / 共用位置速度能把冲量收紧多少？
+
+```python
+from os_physics.stop_motion import solve
+d = 2.**-18
+for joint in (False, True):
+    out = solve(5.e-5, 1.e12, [0, 1, 2], [[-d/4]*6, [0]*6, [d/4]*6],
+                [[0]*6, [-d/8]*6, [0]*6], node_error_m=[[0]*6, [d/4]*6, [0]*6],
+                velocity_error_m_s=[[0]*6, [d/8]*6, [0]*6], acceleration_m_s2=[[d]*6]*2,
+                panels=32, shared_velocity=True, joint_knots=joint, impulse_center=True)
+    print(out["impulse_N_s"], out["impulse_center_barycentric"])
+```
+
+Enable project in stop_reach for outer knot ranges. For each uncertain
+coordinate and its negative, add a nonnegative combination of the
+normalized constraint residuals to that objective. Minimizing this sum
+over the unit box gives a lower bound on the objective for every feasible
+history. Choose the weights by linear programming, re-evaluate exactly,
+then convert the ranges outward to floats. A failed optimization can
+leave the original bounds. The rounds limit applies separately to each
+objective. Tight ranges alone do not prove feasibility.
+
+Set joint_knots in stop_motion to use these ranges with acceleration
+limits. With shared_velocity, intersect the two velocity projections.
+Read joint_status before using the integrals. Infeasibility raises an
+error, unresolved results are conditional. The force and energy endpoint
+checks still use the original position boxes. Spatial and temporal
+integration uses floating point and may combine incompatible extrema.
+
+In the synthetic example the middle velocity is nonpositive. Each step
+can travel at most d/4 m, so both must attain it and share zero velocity
+and zero penetration in the middle. Only the second interval contributes.
+By symmetry the impulse is 5×10⁷ d/8 ≈ 23.842 N s. With 32 time panels the
+velocity-only estimate is 23.096–64.761 N s, the joint one 23.096–24.867 N s.
+Each barycentric coordinate is 1/3, enclosed by 0.3145–0.3528.
+
+在 stop_reach 启用 project 可得共同节点范围。对每个有误差的变量及其负值，
+在目标中加入归一化约束残差的非负组合，再在单位箱内求最小值，得到所有可行
+轨迹的目标下界。用线性规划选权重、有理数复核、向外取整为浮点。优化失败
+时可能只得原范围。rounds 对每个目标分别生效，范围窄本身不能保证可行。
+
+在 stop_motion 加速度模式下启用 joint_knots 会使用这些范围，同时启用
+shared_velocity 时取两种速度投影的交集。先看 joint_status，不相容时报错，
+未决时积分仅为条件结论。端点力与储能核对仍用原位置箱。时空积分采用
+浮点数，可能组合不相容的极值。
+
+合成例中间速度非正，每段最多走 d/4 m，故都须走满，中点速度和穿透都为零。
+只有后段贡献冲量，由对称性得 5×10⁷ d/8 ≈ 23.842 N s。32 等分时，
+仅共用速度得 23.096–64.761 N s，联合得 23.096–24.867 N s。三个重心
+坐标均为 1/3，落在 0.3145–0.3528 内。
