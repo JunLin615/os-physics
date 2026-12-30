@@ -6683,3 +6683,47 @@ floor. Assembly and arithmetic error are excluded. Both holdouts stand.
 32×4×4 首窗轴向、切向界降至 .09144、.33007 fm。次窗轴向界收紧到
 19.02 fm，原 12.692 fm 仍未决，宽参考 71.463 fm 已超界 52.44 fm
 以上。偏差下限含多项式传播余量，未计装配和浮点误差。保留两次留出失败。
+
+### A silent continuation / 不改变观测的载荷延拓
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.base_probe_arrival_reference --axial 32
+python -Werror -m benchmarks.base_probe_arrival_reference --axial 32 --tangent
+```
+
+At each instant t and h=t−d>0 in the seventh mixed-velocity proof,
+continue the drive after h by the negative time reflection of its
+first ramp until 2h, then put it to zero. The added motion cannot
+reach the signed mixed reading at t. This is an estimation device
+at each instant, with no change to the numerical input. The extended
+acceleration has zero integral, L¹ norm Jh² and variation 4Jh.
+Its primitive has L¹ norm Jh³/3.
+
+This pulse is undamped. In the smooth spatial part f integrate the
+velocity convolution by parts. The derivative of each modal cosine
+has magnitude at most its frequency. The primitive vanishes at both
+ends of the convolution. Bound the remaining g part by the acceleration
+L¹ norm. This gives the volume velocity estimate
+
+    J √(V/L) [h³c/(3√(2b)) + h²√(b/2)].
+
+Use b=ch/3. For the form norm use the preceding split with the new
+L¹ norm and variation, choosing b=ch/4 independently. The resulting
+U and B are √V J h² √(2ch/(3L)) and √V J h √(8ch/L). Apply the same
+axial and tangential depth inequalities and integrate each time power.
+
+At 32×4×4 the second gate ceilings fall to 3.428 and 5.878 fm.
+The original axial value exceeds the new bound by over 9.26 fm.
+The original tangential value remains unresolved, while the wide
+reference misses by over 14.70 fm. All original estimates remain
+available. Same numerical caveats apply.
+
+第七次无阻尼混合读数的证明中，每个时刻分别将原斜坡在因果截断点 h
+之后反向取负延至 2h，再置零。延拓部分不可能影响当前混合读数。
+新加速度积分为零，绝对积分 Jh²、总变差 4Jh，原函数绝对积分 Jh³/3。
+对空间平滑部分的速度卷积分部积分，各模态余弦导数模不超过角频率，
+故可用原函数积分和弹性范数，余项沿用加速度积分。速度与应变分别
+选 b=ch/3 和 ch/4，得上列 U、B。逐时刻估计，不改变数值输入。
+次窗轴向和切向上界分别 3.428、5.878 fm，原轴向已超界，切向仍未决，
+宽参考切向至少偏 14.70 fm。保留原界与数值限制。

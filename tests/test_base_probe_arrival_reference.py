@@ -51,3 +51,19 @@ class Reference(unittest.TestCase):
             self.assertTrue(np.all(improved > 0.))
             self.assertEqual(rates is not None, tangent)
             self.assertLess(improved[0], 3.31e-16 if tangent else 9.15e-17)
+
+    def test_compensating_continuation(self):
+        from scipy.integrate import quad
+
+        # h=1, unit jerk. Integrated absolute force, primitive and cancellation.
+        force = lambda t: t if t < 1. else t-2.
+        self.assertAlmostEqual(quad(force, 0., 2.)[0], 0.)
+        self.assertAlmostEqual(quad(lambda t: abs(force(t)), 0., 2.)[0], 1.)
+        primitive = lambda t: .5*min(t, 2.-t)**2
+        self.assertAlmostEqual(quad(primitive, 0., 2.)[0], 1./3)
+        for tangent in (True, False):
+            old, _ = split_bounds(1.e-5, .01, .001, tangent)
+            improved, _ = split_bounds(1.e-5, .01, .001, tangent, balanced=True)
+            self.assertTrue(np.all(improved < old))
+            self.assertTrue(np.all(improved > 0.))
+            self.assertLess(improved[1], 5.88e-15 if tangent else 3.43e-15)
