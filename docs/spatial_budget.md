@@ -1849,3 +1849,41 @@ and 3 it decreases it. These synthetic changes depend on the other
 field's resolution and leave in-plane discretization untested.
 当 n=1，增加第三个温度格使差值增大，而 n=2 和 3 时减小。
 单场加密的影响依赖另一场分辨率，本组合成对照未加密面内网格。
+
+### Temperature on the displacement rectangles / 位移测区上的温度
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python - <<'PY' | os-physics - --fields switch/coupled/windows/0,switch/feedback_rad
+import json
+from pathlib import Path
+case = json.loads(Path("examples/bow_switch.json").read_text())
+s = case["switch"]
+del s["thermal_degree"], s["lateral_degree"]
+s.update(grid=dict(cells=[1,1,2], order=3, heat_cells=[1,1,3], heat_order=2),
+         duration_us=.5, ends_us=[.25], patch_temperature=True)
+print(json.dumps(case))
+PY
+```
+
+For cases with `patches_m`, enable `switch.patch_temperature` to
+read `end_patch_delta_K` at each exposure end. Each entry is an
+area-mean change from the initial temperature in K on the bottom and
+top faces, in that order. `center` uses the central rectangle and
+`outer` applies to either lateral rectangle by symmetry. Both grids
+and global polynomial modes support instantaneous and linear switches.
+There is no sensor lag or loading in this diagnostic.
+
+给定 `patches_m` 后可启用 `switch.patch_temperature`，在每个窗末
+读出 `end_patch_delta_K`。各项按下、上表面顺序给出相对初温的面均变化，
+单位 K。`center` 对应中央矩形，`outer` 对应镜像相同的任一外侧矩形。
+独立网格及全局多项式均可用，支持瞬切和线性切换，诊断不计测温滞后
+或传感器热负载。
+
+In the synthetic example the top mean rises by 19.85 mK, the central
+rectangle by 25.89 mK and either outer rectangle by 23.49 mK.
+The 0.11403 µrad feedback shift averages over the preceding window.
+These temperature changes are end values on one discretization.
+上例顶面平均升高 19.85 mK，中央矩形升高 25.89 mK，外侧升高
+23.49 mK。反馈差 0.11403 µrad 为窗均值，合成温升为单一离散空间
+上的窗末值。

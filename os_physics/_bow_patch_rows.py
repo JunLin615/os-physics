@@ -58,3 +58,39 @@ def top_xyz(cells, orders, length, patches_m):
     y = _mean(ny, py, L, Q(), height)
     difference = (2*(center-outer)/d).astype(float)
     return np.kron(difference, np.kron(y.astype(float), np.eye(nz*pz+1)[-1]))
+
+
+def temperature(grid, length, patches_m, thickness_degree, lateral_degree):
+    """Return a face-mean operator for the two distinct rectangle locations."""
+    L, d, width, height = [Q(str(x)) for x in (length, *patches_m)]
+    if grid is None:
+        x, w = np.polynomial.legendre.leggauss(lateral_degree+1)
+        depth = thickness_degree+1
+
+        def axis(i, center, span):
+            points = float(2*center/L)+float(span/L)*x
+            return w @ np.polynomial.legendre.legvander(points, lateral_degree)[:, ::2]/2
+
+    else:
+        from ._bow_elements import triple
+        cells = triple(grid["heat_cells"])
+        orders = triple(grid["heat_order"], order=True)
+        depth = cells[2]*orders[2]+1
+
+        def axis(i, center, span):
+            # The first lateral mode is unity. The other even modes
+            # omit the central pair and have zero whole-face mean.
+            args = cells[i], orders[i], L
+            local = _mean(*args, center, span)
+            whole = _mean(*args, Q(), L)
+            return np.r_[1., (local-whole)[:-1].astype(float)]
+
+    y = axis(1, Q(), height)
+    plane = np.stack([np.kron(axis(0, center, width), y) for center in (Q(), d)])
+
+    def observe(delta_K):
+        # Only the first two vertical functions survive on the faces.
+        center, outer = plane @ delta_K.reshape(-1, depth)[:, :2]
+        return dict(center=center.tolist(), outer=outer.tolist())
+
+    return observe
