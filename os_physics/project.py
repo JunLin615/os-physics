@@ -154,10 +154,12 @@ def replay_analyses(directory, *, field_changes=False):
             revisions.add(revision)
             row.update(recorded_revision=revision, recorded_environment=data["environment"])
             fields = run(data["case"], name)
-            row["fields_equal"] = fields == data["fields"]
+            # Python container equality silently equates True and 1.
+            from .field_changes import compare
+            changes = compare(data["fields"], fields)
+            row["fields_equal"] = not changes
             if field_changes:
-                from .field_changes import compare
-                row["changes"] = compare(data["fields"], fields)
+                row["changes"] = changes
             row["readings"] = _compare(data, fields)
             row["within"] = all(r["within"] for r in row["readings"].values())
         except (KeyError, ValueError, IndexError, RuntimeError, OSError, ArithmeticError,
