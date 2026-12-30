@@ -3092,3 +3092,26 @@ replay omits deformation feedback and earlier heat.
 11.925、12.940、13.267 nJ。1 mm 曝光均温 6.536、6.979、7.236 µK。
 差异同时包含移动求积与力学分步。无偏置路径仍超限，热重放未反馈
 位移，也未计入此前热量。
+
+#### Common points across schedules / 跨步数公共材料点
+
+`python -m benchmarks.shoe_strip_common` cuts the same faces on
+the union of both mechanical schedules' endpoint pressure fronts.
+Replay both paths on these points at eight thermal bins. Cross each
+source with each bath. In `by_bath_source` rows select bath, columns
+select source, coarse before fine. Off-diagonal entries are synthetic
+controls. Subtract the coarse result separately for each replacement
+and report the mixed difference and total.
+
+At +160 nm the 1→2 step exposure change is +168.94 nK on 147 points.
+On 588 points it is +212.74 nK, comprising +214.96 from the source,
+−2.28 from the bath and +0.068 nK interaction. The 2→4 change on
+its own 591 points is +30.99 nK. Common replay leaves equilibrium
+quadrature, physical pairing and omitted thermal feedback unresolved.
+
+取两种力学步数各端点零压线并集裁切，在同一批材料点上按八个热分段
+重放。矩阵按行取热浴，按列取热源，先粗后细，非对角项是合成对照。
+分别计算单项替换相对粗解的差、交互项和总差。+160 nm 时 1→2 步曝光
+在 147 点变化 +168.94 nK，588 点变化 +212.74 nK，其中热源 +214.96、
+换热 −2.28、交互 +0.068 nK。2→4 步另取 591 点变化 +30.99 nK。
+公共重放仍未解决平衡求积、实际配对和热反馈。
