@@ -1405,3 +1405,37 @@ and exact input tables, without a bound on discretization error.
 42 种分离，48 种可重叠。最小上限仍约 0.46779%，32 和 35 号模型
 预测差依次约 −0.41735、+0.12010、+0.45285、+0.5、−0.5、−0.5 mK。
 新增三次读数也符合这组解。仅检验列举时刻与给定数表，离散误差未定界。
+
+### Sample the early cooldown / 停热初段补测
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.panel_mismatch --cells 256 --lags 0 .0029 .003 .0031 > ../cal.json
+python -m benchmarks.panel_cooling ../cal.json --cuts .02 .05 .1
+python -m benchmarks.panel_cooling ../cal.json --cuts .05 --times .005 .01 .02 .052 .055 .1
+```
+
+Use one saved calibration row. At switch-off c, subtract R(t−c)
+from the nominal and delayed columns, taking R as zero at nonpositive
+arguments. This removes the late power while keeping both histories.
+The final columns in step_table are the cut steps, not additional gain
+changes. Verify calibration coverage, distinct hypotheses and empty
+unresolved lists or zero unresolved counts before interpreting reports.
+
+With the original six times and switch-off at 20, 50 and 100 ms,
+first overlap occurs near 0.397%, 0.604% and 0.468%. Keep 50 ms
+switch-off and move the first two readings to 52 and 55 ms. Now
+all 90 model and jump-time combinations remain separated even over
+the full ±5% gain box. The smallest residual gap after both 0.25 mK
+allowances is about 104 µK. This is conditional on the five fitted
+models, nominal switch-off and listed gain change times. Check timing,
+bandwidth and mesh error before relying on the difference.
+
+输入一行已保存的标定结果。第 c 秒停热，标称和延迟两列同时减去
+R(t−c)，非正时间取零，保留两段历史。step_table 末列对应停热，
+不参与增益切换枚举。先检查标定覆盖、候选数和各层未决项。
+原六次读数在 20、50、100 毫秒停热时分别约在 0.397%、0.604%、
+0.468% 跳变处首次重叠。保持 50 毫秒停热，把最早两次读数移至
+52、55 毫秒，全部 90 个配对在 ±5% 增益范围内仍分离。扣除双方各
+0.25 mK 后最小余量约 104 µK。仅针对五种相容模型、指定停热时刻
+和列举的跳变时间，仍需检查计时、带宽及网格误差。
