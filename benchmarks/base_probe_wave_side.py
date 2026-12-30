@@ -32,6 +32,24 @@ def bound(radius, reference, gates=GATES_US*1.e-6):
     return first, limit, ceiling
 
 
+def split_bound(radius, reference, gates=GATES_US*1.e-6):
+    """Split the spatial drive at a length chosen per causal cut, never per mesh."""
+    first, _, original = bound(radius, reference, gates)
+    x = POINT[0]
+    norm = sqrt(.5/radius+.5/reference)
+    trace_speed = sqrt((3-1/3)*SPEED[1]**2)
+    acceleration = ACCEL[[0, 2], 1]
+    magnitude = np.linalg.norm(acceleration)
+    jerk = magnitude/TIMES[1]
+    effective = np.linalg.norm(acceleration*SPEED[:2])/magnitude
+    # At age h use 1-exp(-x/b) and exp(-x/b), b=effective*h/4.
+    # The gradient estimate gains sqrt(effective*h/(2*x)).
+    factor = sqrt(x*SIZE[2])*jerk*sqrt(2/trace_speed)*norm*(effective/(2*x))**.25
+    age = np.maximum(gates-first, 0.)
+    split = factor*(np.diff(age**4.75)/np.diff(gates)).ravel()/(2.75*3.75*4.75*TAU[0])
+    return np.minimum(original, split)
+
+
 def strip(grid, centre, radius):
     """Exact mean for linear triangular interpolation, splitting at all crossed edges."""
     x, y, _ = POINT
@@ -61,6 +79,7 @@ def strip(grid, centre, radius):
 def study(n=12, k=2, radius_mm=1., reference_mm=4., order=20):
     r, ref = radius_mm*.001, reference_mm*.001
     first, limit, ceiling = bound(r, ref)
+    tightened = split_bound(r, ref)
     grid = mesh([n, k, k], list(SIZE), "bench")
     active = strip(grid, POINT[2], r)
     weights = np.array([active-strip(grid, SIZE[2]/2, width) for width in (r, ref)])
@@ -73,7 +92,9 @@ def study(n=12, k=2, radius_mm=1., reference_mm=4., order=20):
                 gates_us=GATES_US.tolist(), earliest_s=first, limit_s=limit,
                 continuum_abs_upper_m=ceiling.tolist(), narrow_m=contrast[0].tolist(),
                 broad_m=contrast[1].tolist(), time_truncation_m=truncation.tolist(),
-                error_floor_m=floor.tolist(), pair_error_floor_m=mismatch.tolist())
+                error_floor_m=floor.tolist(), pair_error_floor_m=mismatch.tolist(),
+                split_upper_m=tightened.tolist(),
+                split_floor_m=np.maximum(abs(contrast)-truncation[:, None]-tightened, 0.).tolist())
 
 
 if __name__ == "__main__":

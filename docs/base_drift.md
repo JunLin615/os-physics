@@ -6584,3 +6584,50 @@ These synthetic contrasts do not revise the registered gates.
 线性积分。两参考差扣时间余量后的一半也是较大绝对误差的下界。
 表中为宽参考结果，横向加密可使提前信号反号，12×3×3 最末窗未决。
 不改动原合成留出。
+
+### A root-compatible load split / 满足根部约束的载荷分解
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.base_probe_wave_side --k 3
+```
+
+Retain the previous estimate. For an independent improvement, take
+the same causal cut at age h, then split the **truncated** acceleration
+profile in space. Let A be the plane elastic operator per density with
+clamped root and free remaining edges. Let d be the unit xz drive
+direction, L the length and H the height. For b>0 write d=f+g with
+
+    g = d exp(−x/b),    f = d(1−exp(−x/b)).
+    ‖g‖ ≤ √(Hb/2),    ‖A^(1/2) f‖ ≤ c √(H/(2b)),
+    c² = 1920 dₓ² + 640 d_z².
+
+The second bound follows by integrating the strain energy. Only
+the essential root constraint applies to the form domain. For f,
+each mass-damped scalar mode excited by a unit velocity impulse
+retains speed at most one by energy decay. Thus the velocity propagator
+also contracts in the elastic form norm, by summing squares weighted by
+eigenvalues. For g differentiate in time as before. At each observation
+time these two contributions bound the velocity form norm by
+
+    J h² c √(H/(2b))/2 + 2 J h √(Hb/2).
+
+Choose b=ch/4 for h>0. Relative to 2Jh√(LH) this gains √(ch/(2L)).
+Keep the old velocity L² estimate, so the trace bound gains its square
+root. At h=0 take zero. The gate formula now uses exponent 4.75 with
+denominator factors 2.75, 3.75, 4.75 and an extra (c/(2L))^.25.
+Both estimates concern the same continuum solution. No truncation in
+space or alteration of the numerical forcing is involved.
+
+The last gate ceiling drops from 4.137 to 1.074 nm or less. The
+12×3×3 reading of 1.259 nm therefore has at least .185 nm discrepancy
+under the same numerical assumptions. The previous unresolved entry
+is preserved under its original bound.
+
+保留旧界。对每一时刻先作相同的因果时间截断，再沿长度分解空间载荷。
+L 为长度、H 为高度、d 为 xz 单位驱动方向。上式 f 在固定根部为零，
+满足能量空间约束，其弹性能量范数按应变积分估计。质量阻尼下各模态
+单位初速度响应的速度模至多为一，按特征值加权求和，速度传播在弹性
+能量范数下也不扩张。余项 g 沿用时间微分法。取 b=ch/4 得梯度界
+相对因子 √(ch/(2L))，不改速度体积分界，故端面迹界再开平方。
+只改变证明，数值模型载荷不变。末窗上限从 4.137 收紧至 1.074 nm
+以内，原未决 12×3×3 结果按新界至少偏差 .185 nm。数值限制同前。
