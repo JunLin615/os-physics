@@ -1177,3 +1177,43 @@ P1 取温和回传，正整数表示独立 Q1 网格及转置回传。逐行保�
 变化小于 1e−8 nrad。取温网也加倍后降至 19.978065336 nrad，跨过
 门槛。P1 为 19.970596593 nrad。这里只分离了固定体网格下的取温
 敏感性，剩余 P1 差异无法约束连续体误差。
+
+## Does refinement act the same on both diagonals? / 两个方向的加密效果相同吗？
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.fixture_trace_holdout --no-reverse-z --trace-planes 8 4 0
+python -m benchmarks.fixture_orientation
+```
+
+On the standard mesh the P1 control gives 20.004954 nrad. The second
+command compares the 40×8 and 80×16 Q1 traces on both diagonals.
+The partition is their common refinement with both volume grids.
+Use `--gradient` for the second start, `--mechanical-plane` to change
+in-plane resolution and `--mechanical-layers` for thickness. Coprime
+factors can make the common partition expensive. Samples remain at
+the 56 bench stations above, even if the new elements cut the path
+differently. An unresolved station or solve marks dependent results.
+
+正向 P1 为 20.004954 nrad。第二条命令交叉比较 40×8 及 80×16 Q1
+取温网和两个力学剖分方向，积分分区同时细分两体网及两取温网。
+`--gradient` 切换梯度初值，`--mechanical-plane` 和
+`--mechanical-layers` 分别改变力学面内及厚度分辨率。互质因子会使
+公共分区开销增大。即便新单元与路径交点变化，仍取前述 56 个基准点。
+未决测点或求解会标记相应的未决结果。
+
+| Uniform start / 均温初值 | Tilt / 倾角 (nrad) | Path mean normal stress / 路径平均正应力 (Pa) |
+|---|---:|---:|
+| 40×8 standard / 正 | 20.031305 | 605.19 |
+| 80×16 standard / 正 | 20.011502 | 613.01 |
+| 40×8 reflected / 反 | 20.000645 | 737.46 |
+| 80×16 reflected / 反 | 19.978065 | 692.31 |
+
+The reflected refinement change minus the standard change is
+−0.002777 nrad and −52.96 Pa. Its stress tensor RMS at fixed stations
+is 214.51 Pa, using discrete weights after differencing. The fine
+readouts straddle 20 nrad. This synthetic comparison remains unresolved.
+
+反向加密变化减去正向加密变化得 −0.002777 nrad、−52.96 Pa。
+应力张量在固定测点先作差再按离散权重取均方根，得 214.51 Pa。
+细取温网两方向分处 20 nrad 两侧，此合成判断仍未决。
