@@ -719,7 +719,7 @@ Changing the relaxation can change the floor in either direction.
 ## Unequal first-order sensors / 不等时间常数
 
 ```sh
-python -Werror -m benchmarks.fin_memory ../50ss1.csv ../50ss2.csv --lag-s 2 --mismatch-s .02 --slew 1 --curvature 2 --skew-s .01
+python -Werror -m benchmarks.fin_memory ../50ss1.csv ../50ss2.csv --lag-s 2 --mismatch-s .02 --slew-only --slew 1 --curvature 2 --skew-s .01
 ```
 
 Allow both constant time constants in [0,lag_s], their difference within
@@ -760,3 +760,36 @@ give .13416 K with linear interpolation and no skew. The command above
 gives .11743 K including .011025 K near interpolation allowance.
 同一已用数据下，共同滞后不超过两秒、同步线性插值时下限约 .13416 K。
 允许相差 20 ms、错钟 10 ms 并放宽近端插值 .011025 K 后仍约 .11743 K。
+
+## Variation of the boundary kernel / 边界核的总变差
+
+```sh
+python -Werror -m benchmarks.fin_memory ../50ss1.csv ../50ss2.csv --lag-s 2 --mismatch-s .1 --curvature 2 --skew-s .01
+```
+
+Default differential-lag bound. Approximate the observed TC2 polygon
+by a trace of slope magnitude ≤s. The least uniform error is
+c = maxᵢⱼ(|aᵢ−aⱼ|−s|tᵢ−tⱼ|)/2. Necessity follows from the triangle
+inequality. For sufficiency take the maximum of aᵢ−c−s|t−tᵢ| at the
+knots and join linearly. Compute c with two running minima.
+The true near trace differs from this approximation by ≤c+e+boundary,
+where e is the sample budget and boundary includes interpolation.
+The smooth part contributes at most steady gain times s to G*E*A′.
+For the remainder on the half-line integrate by parts. K starts at
+zero and is unimodal, so its variation up to t plus K(t) for the
+initial term is at most twice its peak. Dropping loss gives peak
+≤6^(3/2) exp(−1.5) α/(√(4π) d²). The exponential filter cannot
+increase that norm. Bound images directly by image mass times slew
+on the original derivative. Pick one valid affine bound per cell
+and run at e=.1 K, retaining the variable e throughout the LP.
+
+At 100 ms mismatch the slew-only estimate .09184 K was unresolved.
+Including diffusion smoothing raises the numerical floor to .11434 K
+under identical assumptions. This does not establish the actual lag.
+
+对实测近路折线取限速近似，最小一致误差由上式逐对差给出，两次前缀
+最小值即可计算。平滑部分用斜率控制；对余量分部积分，半无限核从零
+单峰变化，计入初值项的总变差至多为两倍峰值。镜像另用原始限速。
+按 .1 K 选择有效仿射界，规划中仍保留误差变量。时间常数相差至多
+100 ms 时，仅用限速为 .09184 K，未决；计入扩散平滑后下限估计
+升至 .11434 K。实际滞后仍未知。

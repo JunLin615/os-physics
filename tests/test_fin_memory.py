@@ -61,3 +61,25 @@ class InitialProfile(unittest.TestCase):
         self.assertLess(max(row["violation_K"] for row in relaxed["rows"]), 2e-9)
         with self.assertRaises(ValueError):
             cover(runs, mismatch_s=.01)
+
+    def test_lipschitz_distance(self):
+        from benchmarks.fin_memory import envelope
+        t = np.array([0., .1, .8, 1., 4.])
+        a = np.array([1., 0., .9, -1., 1.])
+        for s in (0., .1, 1., 10.):
+            ref = max(abs(x-y)-s*abs(i-j) for i, x in zip(t, a) for j, y in zip(t, a))
+            self.assertAlmostEqual(envelope(t, a, s), .5*ref)
+
+    def test_kernel_variation(self):
+        from benchmarks.fin_memory import variation, integrals
+        t = np.arange(501)/10
+        a = .05*t+.03*np.sin(t*5)
+        perturbed = a+.02*np.sin(t*10)
+        d, alpha = .007, 15/(RHO*C)
+        mass = integrals(t, d, alpha)[0]
+        slope = np.diff(perturbed)/np.diff(t)
+        exact = np.convolve(slope, np.diff(mass))[:len(slope)]
+        lines = variation(t, a, alpha, d, np.exp(-M*d), 0., 1.)
+        bound = min(b+.02*m for b, m in lines)
+        self.assertGreaterEqual(bound, max(abs(exact)))
+        self.assertLess(bound, .15)

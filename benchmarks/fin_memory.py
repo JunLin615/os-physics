@@ -43,8 +43,26 @@ def startup(t, d, alpha, tau, gain):
     return np.minimum(1., r+old) + r*r + np.minimum(gain, gain*r+old)
 
 
+def envelope(t, a, slope):
+    """Smallest sup distance of a piecewise linear trace to a slope-limited one."""
+    excess = 0.
+    for sign in (-1., 1.):
+        z = sign*a-slope*t
+        excess = max(excess, np.max(z-np.minimum.accumulate(z)))
+    return .5*excess
+
+
+def variation(t, a, alpha, lo, gain, tail, slew):
+    """Affine bounds (constant, coefficient of near uncertainty) on G*E*A'."""
+    peak = 6**1.5*np.exp(-1.5)/np.sqrt(4*np.pi)*alpha/lo**2
+    lines = [(gain*slew, 0.)]
+    for slope in (0., .01, .025, .05, .1, .2, .4):
+        lines.append((gain*slope+tail*slew+2*peak*envelope(t, a, slope), 2*peak))
+    return lines
+
+
 def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
-          lag_s=0., mismatch_s=0., slew=1., skew_s=0., curvature=0.):
+          lag_s=0., mismatch_s=0., slew=1., skew_s=0., curvature=0., slew_only=False):
     """Slew in indicated K/s for both channels, curvature in indicated K/s² for TC2."""
     if (len(runs) != 2 or type(cells) is not int or cells < 1 or not 0 < k < np.inf
             or not all(0 <= x < np.inf for x in
@@ -54,7 +72,7 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
     alpha = k/(RHO*C)
     interval = max(np.max(np.diff(t)) for t, a, b in runs)
     interpolation = min(curvature*interval**2/8, slew*interval/2)
-    boundary = near_K + interpolation + mismatch_s*slew
+    boundary = near_K + interpolation
     readout = far_K + skew_s*slew
 
     def endpoint(d):
@@ -81,9 +99,16 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
         for (t, a, b), (y, m), (z, n) in zip(runs, first, second):
             model = np.c_[y, -m, z, -n, np.ones_like(t)]
             initial = initial_K*startup(t, hi, alpha, lag_s, gain)
-            extra = readout + 1.05*(gain*boundary + initial + (tail+remainder)*(max(abs(a))+.5))
+            lines = [(gain*slew, 0.)]
+            if mismatch_s and not slew_only:
+                lines = variation(t, a, alpha, lo, gain, tail, slew)
+            # Any line is valid at every error level. Select for the 0.1 K question.
+            intercept, coeff = min(lines, key=lambda line: line[0]+line[1]*(boundary+.1))
+            propagated = gain + mismatch_s*coeff
+            extra = readout + 1.05*(propagated*boundary + mismatch_s*intercept + initial
+                                     + (tail+remainder)*(max(abs(a))+.5))
             for sign in (-1, 1):
-                blocks.append(np.c_[sign*model, np.full_like(t, -1.-1.05*gain, dtype=float)])
+                blocks.append(np.c_[sign*model, np.full(len(t), -1.-1.05*propagated)])
                 limits.append(sign*b+extra)
         A, rhs = np.vstack(blocks), np.concatenate(limits)
         # Solve on a subset, then add the most violated rows until all pass.
@@ -105,7 +130,7 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
                          violation_K=max(0., float(max(A@fit.x-rhs)))))
         first = second
     return dict(k_W_mK=k, initial_K=initial_K, near_K=near_K, far_K=far_K,
-                lag_s=lag_s, mismatch_s=mismatch_s, slew_K_s=slew, skew_s=skew_s,
+                lag_s=lag_s, mismatch_s=mismatch_s, slew_only=slew_only, slew_K_s=slew, skew_s=skew_s,
                 curvature_K_s2=curvature, interpolation_K=interpolation,
                 min_floor_K=min(r["floor_K"] for r in rows), rows=rows)
 
@@ -123,6 +148,7 @@ if __name__ == "__main__":
     p.add_argument("--mismatch-s", type=float, default=0.)
     p.add_argument("--skew-s", type=float, default=0.)
     p.add_argument("--slew", type=float, default=1.)
+    p.add_argument("--slew-only", action="store_true")
     p.add_argument("--curvature", type=float, default=0.)
     args = vars(p.parse_args())
     runs = records(args.pop("first"), args.pop("second"))
