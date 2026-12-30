@@ -1382,10 +1382,28 @@ print(result["direct"]["relative_imag_m"][0][3])
 
 For this synthetic circular drive the two shear modes share the transfer
 function −2.5 / (4000 − ω² + 2.8iω) s². The y displacement phasor is
-−i times the x phasor. Retain the pair together. With `solid_modes`
-requesting just one of the two shear modes can discard an arbitrary
-direction. The direct Rayleigh sweep rejects this split in `counts`.
+−i times the x phasor. Retain the pair together. In earlier
+`solid_modes` runs, keeping only one shear mode could discard an
+arbitrary direction. For example, in `examples/solid_modes.json`
+with A = [1,1,0] at 0 Hz a one-mode run gave [0,−0.625,0] mm
+at the tip. Both modes give [−0.625,−0.625,0] mm.
+
+For harmonic response, `solid_modes` now computes one extra frequency
+when available and rejects a split if the last retained and first
+omitted squared frequencies agree within the same relative 1e−10
+threshold as `base_sweep`. Increase `modes` to include the cluster.
+This checks computed eigenvalues only. It cannot certify that a sparse
+eigensolver found every repeated mode. Extra eigenpairs can change
+roundoff and basis choices. Without a drive, individual mode shapes
+remain available and their basis within a cluster is arbitrary.
 
 此合成圆周激励下，两剪切模态共用上述传递函数，y 位移相量等于 x 位移
-相量乘 −i。需一起保留两阶。`solid_modes` 仅取一阶可能丢失任意方向，
-瑞利扫频的 `counts` 拒绝拆分该重根。
+相量乘 −i。需一起保留两阶。旧版 `solid_modes` 仅取一阶可能丢失任意
+方向。例如把 `examples/solid_modes.json` 的 A 改为 [1,1,0]，0 Hz
+顶点单阶曾给出 [0,−0.625,0] mm，双阶为 [−0.625,−0.625,0] mm。
+
+现有谐响应计算在有省略模态时多求一阶，与 `base_sweep` 共用判据。
+若末保留阶与首省略阶的频率平方相对差不超过 1e−10，需提高
+`modes` 以包含完整重根。仅检查已算出的特征值，无法证明稀疏求解器
+未漏掉重根。多求一阶可能影响舍入与基选择。无激励时仍可单独提取
+振型，重根空间内的基底可变。

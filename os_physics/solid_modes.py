@@ -37,6 +37,13 @@ def _assemble(x, cells, materials, material_ids):
     return K, M, float(total)
 
 
+def _check_count(count, w2):
+    if type(count) is not int or not 1 <= count <= len(w2):
+        raise ValueError("use a positive mode count up to the free DOF count")
+    if count < len(w2) and np.isclose(w2[count-1], w2[count], rtol=1e-10, atol=0):
+        raise ValueError(f"{count} splits a repeated mode, include the full cluster")
+
+
 def _harmonic_drive(drive_Hz, base_m_s2, base_imag_m_s2=None):
     """A uniform xyz acceleration with exp(+iωt) convention."""
     frequencies = np.asarray(drive_Hz, float)
@@ -159,16 +166,22 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
     n = M.shape[0]//3
     if type(modes) is not int or not 1 <= modes <= free.size:
         raise ValueError("modes must be positive and no greater than free DOF count")
+    # A harmonic response depends on the retained subspace. Look one mode
+    # beyond the cut, leaving eigenvector-only requests unchanged.
+    requested = min(modes + int(drive_Hz is not None), free.size)
     if dense:
-        w2, v = eigh(k, m, subset_by_index=(0, modes-1))
+        w2, v = eigh(k, m, subset_by_index=(0, requested-1))
     elif modes+1 < free.size:
         from scipy.sparse.linalg import eigsh
         start = np.random.default_rng(0).standard_normal(free.size)
-        w2, v = eigsh(k, M=m, k=modes, sigma=0., which="LM", v0=start)
+        w2, v = eigsh(k, M=m, k=requested, sigma=0., which="LM", v0=start)
     else:
-        w2, v = eigh(k.toarray(), m.toarray(), subset_by_index=(0, modes-1))
+        w2, v = eigh(k.toarray(), m.toarray(), subset_by_index=(0, requested-1))
     if (w2 <= 0).any():
         raise ValueError("nonpositive eigenvalue, check supports and material properties")
+    if requested > modes:
+        _check_count(modes, w2)
+        w2, v = w2[:modes], v[:, :modes]
     lhs, rhs = k @ v, (m @ v)*w2
     residual = np.linalg.norm(lhs - rhs, axis=0) / (
         np.linalg.norm(lhs, axis=0) + np.linalg.norm(rhs, axis=0))
