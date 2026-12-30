@@ -286,3 +286,36 @@ class InitialProfile(unittest.TestCase):
         for extra in (dict(curvature=1.), dict(continuous_near=True)):
             with self.assertRaises(ValueError):
                 cover(runs, averaged_slew=True, **extra)
+
+    def test_old_derivative_mass(self):
+        from scipy.integrate import quad
+        from benchmarks.fin_memory import old_mass
+        alpha, d, loss = 4e-6, .007, .06
+        gain = np.exp(-d*np.sqrt(loss/alpha))
+        ages = np.array([-1., 0., 1., 10., 100., 300.])
+        for tau in (0., 2.):
+            bound = old_mass(ages, d, alpha, loss, tau, gain)
+            self.assertEqual(bound[0], gain)
+            self.assertEqual(bound[1], gain)
+            self.assertLess(bound[-1], 1e-5)
+            for t, upper in zip(ages[2:], bound[2:]):
+                def kernel(x):
+                    return d*np.exp(-d*d/(4*alpha*x)-loss*x)/np.sqrt(4*np.pi*alpha*x**3)
+                actual = quad(kernel, t, np.inf, epsabs=1e-15)[0]
+                if tau:
+                    actual += quad(lambda x: kernel(x)*np.exp((x-t)/tau), 0, t)[0]
+                self.assertLessEqual(actual, upper+1e-12)
+        with self.assertRaises(ValueError):
+            old_mass(ages, d, alpha, 0., 2., gain)
+
+    def test_recent_history(self):
+        t = np.arange(301.)/5
+        a = np.minimum(5., .5*t)
+        runs = [(t, a, np.sin(t)), (t, a, -np.sin(t))]
+        opts = dict(cells=3, averaged_slew=True, kernel_skew=True,
+                    skew_s=.01, mismatch_s=.1, lag_s=2., dual=True)
+        base = cover(runs, **opts)
+        tight = cover(runs, recent=True, **opts)
+        self.assertGreater(tight["min_dual_K"], base["min_dual_K"])
+        with self.assertRaises(ValueError):
+            cover(runs, recent=True)
