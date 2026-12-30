@@ -8,7 +8,7 @@ import numpy as np
 from os_physics import solve
 
 
-def case(steps=1, integrator="backward_euler", scale=1):
+def case(steps=1, integrator="backward_euler", scale=1, lag_s=None):
     path = Path(__file__).resolve().parents[1]/"examples/cube_probe.json"
     data = json.loads(path.read_text())
     grid = data["grid"]
@@ -20,6 +20,8 @@ def case(steps=1, integrator="backward_euler", scale=1):
     data.update(times_s=np.linspace(0., 2e-9, 2*steps+1).tolist(),
                 extra_power_W=[power]*steps+[[0.]*q.size]*steps,
                 initial_K=[300.]*q.size, integrator=integrator)
+    if lag_s is not None:
+        data["grid_probes"]["sensor"]["lag_s"] = lag_s
     return data
 
 
@@ -28,6 +30,7 @@ if __name__ == "__main__":
     p.add_argument("--steps", type=int, default=1)
     p.add_argument("--scale", type=int, default=1)
     p.add_argument("--exact-grid", action="store_true")
+    p.add_argument("--lag-s", type=float)
     args = p.parse_args()
     print(json.dumps(case(args.steps, "exponential" if args.exact_grid else "backward_euler",
-                          args.scale), allow_nan=False))
+                          args.scale, args.lag_s), allow_nan=False))

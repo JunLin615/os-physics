@@ -1,8 +1,26 @@
 """Rectangular volume probes on cell-centred Cartesian thermal grids."""
 import numpy as np
+from scipy.special import exprel, gammainc
 
 
-def _series(grid, geometry, limits, counts, result, extra_power_W):
+def _ramp(x):
+    """One minus mean decay over a step, including very short records."""
+    small = np.minimum(x, .001)
+    series = small*(.5-small*(1/6-small*(1/24-small*(1/120-small/720))))
+    return np.where(x < .001, series, 1-exprel(-x))
+
+
+def _cascade(x, y):
+    """Weights for lagged state, thermal state and new steady target."""
+    # x and y are thermal and probe decay rates times dt. Use symmetry
+    # of the step response and avoid differencing nearly equal rates.
+    a, d = np.minimum(x, y), abs(x-y)
+    old = np.exp(-a)
+    return (np.exp(-y), old*(y*exprel(-d)),
+            gammainc(2, a)+a*old*_ramp(d))
+
+
+def _series(grid, geometry, limits, counts, result, extra_power_W, lag):
     """Mixed-boundary box means for uniform k and constant generation per cell."""
     faces = grid.get("faces", {})
     if (not isinstance(counts, (list, tuple)) or len(counts) != 3
@@ -65,6 +83,10 @@ def _series(grid, geometry, limits, counts, result, extra_power_W):
         modes = np.zeros_like(stiffness)
         tail = 0.
         rises, radii = [0.], [0.]
+        if lag is not None:
+            indicated = np.zeros_like(stiffness)
+            lag_tail = 0.
+            row.update(indicated_rise_K=[0.], indicated_radius_K=[0.])
         if extra_power_W is None:
             target, radius = project(source)
         for i, dt in enumerate(np.diff(result["times_s"])):
@@ -73,6 +95,16 @@ def _series(grid, geometry, limits, counts, result, extra_power_W):
             # Exponential propagation on each constant-source interval.
             # Each earlier omitted contribution decays at least at cutoff/c.
             phase = -dt/cap.flat[0]
+            if lag is not None:
+                y = dt/lag
+                a, b, c = _cascade(-phase*stiffness, y)
+                indicated = a*indicated+b*modes+c*target
+                # Convolution with the nonnegative probe kernel preserves
+                # monotonicity of the decay and source bounds in eigenvalue.
+                a, b, c = _cascade(-phase*cutoff, y)
+                lag_tail = max(a, np.exp(-500.))*lag_tail+max(b, np.exp(-500.))*tail+c*radius
+                row["indicated_rise_K"].append(float(indicated.sum()))
+                row["indicated_radius_K"].append(float(lag_tail))
             modes = np.exp(phase*stiffness)*modes-np.expm1(phase*stiffness)*target
             tail = float(np.exp(max(-500., phase*cutoff))*tail-np.expm1(phase*cutoff)*radius)
             rises.append(float(modes.sum()))
@@ -90,7 +122,7 @@ def observe(grid, result, probes, series_allowed, extra_power_W):
     output = {}
     for name, box in probes.items():
         if (not isinstance(name, str) or not name.strip() or not isinstance(box, dict)
-                or set(box)-{"modes_xyz"} != {"frame", "low_m", "high_m"}
+                or set(box)-{"modes_xyz", "lag_s"} != {"frame", "low_m", "high_m"}
                 or box["frame"] != geometry["frame"]):
             raise ValueError("specify named grid_probes with low_m, high_m and matching frame")
         ends = np.asarray([box["low_m"], box["high_m"]], float)
@@ -117,9 +149,21 @@ def observe(grid, result, probes, series_allowed, extra_power_W):
                    temperature_K=float(w @ np.asarray(result["temperature_K"])[ids]))
         if "history_K" in result:
             row["history_K"] = [float(w @ np.asarray(t)[ids]) for t in result["history_K"]]
+        lag = box.get("lag_s")
+        if "lag_s" in box:
+            if ("history_K" not in row or type(lag) not in (float, int) or not 0 < lag < np.inf):
+                raise ValueError("lag_s requires a transient and positive finite time constant")
+            history = row["history_K"]
+            signals = [history[0]]
+            for i, dt in enumerate(np.diff(result["times_s"])):
+                y = dt/lag
+                signal = (signals[-1]-np.expm1(-y)*(history[i]-signals[-1])
+                          +_ramp(y)*(history[i+1]-history[i]))
+                signals.append(float(signal))
+            row.update(lag_s=lag, indicated_K=signals)
         if "modes_xyz" in box:
             if not series_allowed:
                 raise ValueError("series requires only grid generation, interval powers and face data")
-            row["series"] = _series(grid, geometry, limits.T, box["modes_xyz"], result, extra_power_W)
+            row["series"] = _series(grid, geometry, limits.T, box["modes_xyz"], result, extra_power_W, lag)
         output[name] = row
     return output
