@@ -1982,3 +1982,64 @@ These synthetic results leave spatial and temporal errors open.
 冷首猜在 2.5 秒末由一步至十六步，力从约 1.217 微牛增至 14.364 牛，
 面积从 0.000573 增至 27.062 平方毫米。摘要首步各项首次通过从一计，
 后续仍可能超限。合成时空误差未决。
+
+### Continuous time on a fixed coupon / 固定试件网格的连续时间
+
+```sh
+for n in 1 2 3; do python -Werror -m benchmarks.shoe_face_clock --divisions "$n"; done
+for method in Radau DOP853; do python -Werror -m benchmarks.shoe_face_clock --method "$method" --rtol 1e-9 --max-step .05; done
+```
+
+Keep the same synthetic model and lumped sensible heat. Integrate the
+dense mechanical tangent contribution to effective heat capacity with
+the full face background mass and the clipped pressure operator. Sum
+the pressure operator entries and divide by the pressure slope for
+force. Locate sign changes of the smallest nodal gap. Tangencies or
+multiple crossings within a step may be missed. Both fine time runs
+at two cells per direction give 1.69527266 s and 16.548548 N at 2.5 s.
+One and three cells give 206.64 and 0.003130 N. Some coarse nodal
+temperatures exceed the bath. Agreement in time leaves large spatial
+uncertainty. The reference shares constitutive assumptions with the
+implicit step, using separate dense mechanics and adaptive integration.
+
+合成输入与集中显热不变。稠密力学切线计入有效热容，全接触面背景矩阵
+叠加裁切压力矩阵，后者总和除以压力斜率得力。按最小节点间隙变号
+定位，可能漏切触及一步内多次变化。每向两格时两种细时间积分都给出
+1.69527266 秒、末力 16.548548 牛；每向一格和三格末力分别约 206.64、
+0.003130 牛。粗网格有节点超过热浴温度。独立时间算法共用本构假设，
+空间误差仍大。
+
+### Is the contact physical? / 连续体是否接触？
+
+```sh
+python -Werror -m benchmarks.shoe_free_bath --modes 3
+python -Werror -m benchmarks.shoe_free_bath --modes 8
+python -Werror -m benchmarks.shoe_face_clock --divisions 4
+```
+
+Before engagement, uniform heating across the face permits purely
+axial expansion at zero stress (axial expansion coefficient only,
+zero Poisson ratio). The constraints allow it. Hence reversible heat
+vanishes and end travel equals 0.4 µm per kelvin of mean rise. For
+insulated left and Robin right ends on length L = 20 mm, write the
+20 K deficit relative to the bath in cosines of μx/L. The positive
+roots satisfy μ tan μ = 8. Projection of a constant and averaging
+over the rod give the normalized weights
+2 sin²μ / [μ(μ + sin μ cos μ)]. They sum to one by completeness.
+Each decays as exp(−μ² Fo), Fo = 10⁻⁵ t/L². After N terms the
+omitted deficit is at most 20 exp(−N²π² Fo) K. The mean increases
+strictly, so its first crossing of 5 K determines first touch.
+Root finding and arithmetic remain floating point.
+
+Three terms suffice to exclude contact at 2.5 s. Eight give a mean
+rise of 3.780385 K, 0.487846 µm remaining gap and onset at 3.812608 s.
+Thus the contacts on the one through three cell meshes are spurious.
+Four cells give zero final force and no detected crossing. This
+does not validate the full temperature field or motion after contact.
+
+接触前仅轴向热膨胀、泊松比为零，约束允许无应力自由伸长，可逆热项
+为零。左绝热、右对流，余弦投影再取均值给出上式正权重，总和为一。
+首个遗漏根大于 Nπ，故可按上式限尾。均温单调，升温 5 K 时首次触碰。
+三项即排除 2.5 秒前接触，八项得均升 3.780385 K、余隙 0.487846 微米，
+首触约 3.812608 秒。前三档网格均误报，四格未检出且末力为零。
+未认证浮点误差、完整温场或接触后路径。
