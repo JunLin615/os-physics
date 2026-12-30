@@ -2029,3 +2029,31 @@ u、v。由凸性得到上式能量差界。罚能相对 v 处切线的余量至
 平方除以两倍刚度，包括跨零情形。由平衡消去一次项，弹性余量非负，
 再对单面使用柯西不等式，按上式用两面能差扩展单面反力区间。所得
 rebalanced_N 不约束更高阶实体，也不能确定重平衡后的活动集。
+
+### Bound the residual of the distributed law / 分布力残差
+
+```sh
+python -Werror -m benchmarks.guide_traction --pixels 8 16 --depth 3
+```
+
+At the same pixel equilibrium compute signed internal forces against
+each axial trace function. Use the Gram matrix on positive leaves.
+On mixed leaves bound each test function by the hull of its Bernstein
+coefficients and multiply by the nonnegative pressure integral interval.
+Subtract both vectors and the elastic force from the applied load to
+obtain a residual box. Its dual squared norm uses the inverse condensed
+stiffness and interval radii on the linear and quadratic terms.
+
+For displacement correction e, residual r and condensed stiffness H,
+sum the squared pressure changes integrated over both faces and divide
+by k. Monotonicity of the positive part bounds the result by
+eᵀr−eᵀHe ≤ rᵀH⁻¹r/4. Cauchy–Schwarz on one face then gives radius_N.
+The report keeps both the energy and residual bounds and their
+intersection. The distributed solution is still in the same Ritz space.
+
+仍在格均平衡解上，对每个轴向迹函数计算分布弹簧的有符号内力。正值叶格
+用 Gram 阵积分，异号叶格以 Bernstein 系数包住试函数，再乘非负压力积分
+区间。外力扣除两面内力及弹性力得到残差盒。用凝聚刚度逆阵展开对偶范数
+平方，分别约束一次与二次项。由正部函数的单调性，两面压力变化平方积分
+之和除以 k 不超过上式，单面再用柯西不等式得到反力半径。保留能量界、
+残差界及交集，限相同 Ritz 空间。
