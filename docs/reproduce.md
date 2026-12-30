@@ -1547,3 +1547,40 @@ No physical branch or continuum accuracy follows.
 即使各分量都舍入到最近值，力残差仍从 8.90e−15 增至 1.30e−14 N。
 只有替换首增量会改变 C 在人为 3e−8 Pa 处的判定，默认 0.01 Pa
 全部通过。不能据此判断物理支路或连续体精度。
+
+### Direct full-contact equilibrium / 直接求全接触平衡
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.shoe_first_update > ../bulk48.json
+python -m benchmarks.shoe_exact_stop --bulk ../bulk48.json
+/usr/bin/python3 -m benchmarks.shoe_exact_stop --bulk ../bulk48.json
+```
+
+On the same frozen A bulk and load, assemble the two x-normal face
+triangles directly. The contact mass has diagonal area/6 and off-diagonal
+area/12. Add kM to stiffness and kM times the constant gap to load.
+Solve on the twelve free coordinates with exact fractions of stored
+binary values. Require zero residual and strictly positive compression
+at all four corners, sufficient throughout each linear triangle.
+Separately sum the two native Newton increments as fractions. Check
+the rounded sum reproduces each recorded pressure after ordinary
+gap subtraction and stiffness multiplication.
+
+固定 A 体刚度及载荷。两个 x 法向三角形的接触质量阵对角为面积的
+1/6、非对角为 1/12。刚度加 kM，载荷加 kM 乘统一间隙。在十二个自由
+坐标上用已存双精度的精确分数求解。核实零残差和四角均压紧，线性面
+内也压紧。另将原生牛顿两次增量按分数相加，核对舍入后经通常减间隙、
+乘刚度运算确实还原逐点压力。
+
+| Max mismatch 最大压力差 (10⁻⁸ Pa) | Exact 精确 | Round displacement 位移舍入 | Native pressure 压力舍入 |
+|---|---:|---:|---:|
+| Direct 直接 A/C | 2.83396 | 2.83978 | 2.84053 |
+| Increments 增量 A | 2.86625 | 2.83978 | 2.84053 |
+| Increments 增量 C | 3.05154 | 3.05154 | 3.05008 |
+
+The C increment sum already fails 3e−8 Pa before rounding the displacement.
+The exact result here is conditional on the assembled bulk, load and
+one thermal iterate. It does not identify the physically correct branch.
+C 增量和在位移舍入前已超人为门槛。精确结果只针对固定组装量和该次
+热迭代，不能确定物理支路。
