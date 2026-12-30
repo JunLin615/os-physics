@@ -124,3 +124,63 @@ def front(nodes_m, stop, displacement_m, temperature_K, bath_K, slope_W_m2K_Pa,
                 force_N=load.sum(axis=0).tolist(), moment_Nm=np.cross(x, load).sum(axis=0).tolist(),
                 energy_J=float(.5*(P @ travel).sum()), conductance_W_K=float(B.sum()),
                 heat_W=float((B @ (temp-bath_K)).sum()))
+
+
+def positivity(left_J_K, right_J_K):
+    """Sufficient discrete sign test for L u_new = R u_old + heat.
+
+    Require L to have nonpositive off-diagonals and strictly positive
+    row sums, and R to be entrywise nonnegative. For nonnegative heat
+    and initial rises this implies a nonnegative solution in exact
+    arithmetic. Report violations, retaining the sign of the least row sum.
+    """
+    import math
+    from scipy.sparse import csr_matrix
+
+    left = csr_matrix(left_J_K, copy=True)
+    right = csr_matrix(right_J_K, copy=True)
+    if left.dtype.kind not in "fiu" or right.dtype.kind not in "fiu":
+        raise ValueError("real thermal matrices required")
+    left, right = left.astype(float), right.astype(float)
+    left.sum_duplicates()
+    right.sum_duplicates()
+    if (not left.shape[0] or left.shape[0] != left.shape[1] or left.shape != right.shape
+            or not np.isfinite(left.data).all() or not np.isfinite(right.data).all()):
+        raise ValueError("matching finite nonempty square thermal operators required")
+    minimum = min(math.fsum(left.data[i:j]) for i, j in zip(left.indptr, left.indptr[1:]))
+    left.setdiag(0.)
+    excess = float(np.max(left.data, initial=0.))
+    deficit = max(0., float(-np.min(right.data, initial=0.)))
+    return dict(sufficient=minimum > 0 and excess == 0 and deficit == 0,
+                min_row_sum_J_K=minimum, offdiagonal_excess_J_K=excess,
+                negative_entry_magnitude_J_K=deficit)
+
+
+def axial_conduction(nodes_m, cells, conductivity_W_mK):
+    """Isotropic P1 conduction on tetrahedra with three axial edges.
+
+    Return CSR in W/K. Use edge differences to retain exact structural
+    zeros, including on graded cuboid grids. No geometric tolerance.
+    """
+    from . import _sparse
+
+    x = np.asarray(nodes_m, float)
+    c = np.asarray(cells)
+    k = conductivity_W_mK
+    if (x.ndim != 2 or x.shape[1] != 3 or not np.isfinite(x).all()
+            or c.ndim != 2 or c.shape[1] != 4 or not len(c) or c.dtype.kind not in "iu"
+            or c.min() < 0 or c.max() >= len(x) or not 0 < k < np.inf):
+        raise ValueError("finite xyz, valid tetrahedra and positive conductivity required")
+    a, b = np.triu_indices(4, 1)
+    delta = abs(x[c[:, a]]-x[c[:, b]])
+    axial = (delta != 0).sum(axis=2) == 1
+    if not np.all(((delta != 0) & axial[:, :, None]).sum(axis=1) == 1):
+        raise ValueError("one edge parallel to each coordinate axis required")
+    row, edge = np.nonzero(axial)
+    pairs = np.column_stack([c[row, a[edge]], c[row, b[edge]]])
+    length = delta[row, edge].sum(axis=1).reshape(-1, 3)
+    volume = np.prod(length, axis=1)/6
+    weights = k*volume[:, None]/length**2
+    if not np.isfinite(weights).all() or np.any(weights <= 0):
+        raise ValueError("invalid edge conductance")
+    return _sparse.matrix(pairs, weights.reshape(-1, 1, 1)*np.array([[1., -1.], [-1., 1.]]), len(x))
