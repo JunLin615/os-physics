@@ -296,7 +296,7 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
           loss=(1., 1.), k_range=None, dual=False, far_outliers=0, missing_near=False,
           continuous_near=False, kernel_skew=False, spatial_modes=None, averaged_slew=False,
           recent=False, spike_area=False, centred=False, ambient_K_s=0.,
-          near_width_s=0., far_width_s=0.):
+          near_width_s=0., far_width_s=0., paired_widths=False):
     """Slew in K/s (TC3 only under continuous_near), curvature in K/s² for TC2."""
     if (len(runs) != 2 or type(cells) is not int or cells < 1 or not 0 < k < np.inf
             or not all(0 <= x < np.inf for x in
@@ -330,9 +330,17 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
         interpolation = slew*interval/2
     if (near_width_s or far_width_s) and not (averaged_slew and kernel_skew):
         raise ValueError("sample windows require averaged slew and kernel skew")
-    near_band = near_K+slew*mean_shift(0., near_width_s)
+    if paired_widths and not (near_width_s or far_width_s):
+        raise ValueError("provide at least one nonzero acquisition width")
+    # A fixed far window can be applied to the whole linear system.
+    # This assumes a history covering the window and averaged initial bounds.
+    near_shift = mean_shift(0., near_width_s)
     timing_shift = mean_shift(skew_s, far_width_s)
     reach = skew_s+far_width_s/2
+    if paired_widths:
+        near_shift = abs(near_width_s-far_width_s)/4
+        timing_shift = reach = skew_s
+    near_band = near_K+slew*near_shift
     boundary = near_band + interpolation
     readout = far_K if kernel_skew else far_K+skew_s*slew
     # Keep the entire near input but omit any TC3 row that could leave its time range.
@@ -475,6 +483,8 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
     if near_width_s or far_width_s:
         result.update(near_width_s=near_width_s, far_width_s=far_width_s,
                       near_band_K=near_band, mean_shift_s=timing_shift, reach_s=reach)
+    if paired_widths:
+        result.update(paired_widths=True, initial_bounds_on_window_means=True)
     if ambient_K_s:
         result["ambient_K_s"] = ambient_K_s
     if centred:
@@ -527,6 +537,7 @@ if __name__ == "__main__":
     p.add_argument("--missing-near", action="store_true")
     p.add_argument("--far-drift-K-s", type=float)
     p.add_argument("--continuous-near", action="store_true")
+    p.add_argument("--paired-widths", action="store_true")
     p.add_argument("--near-width-s", type=float, default=0.)
     p.add_argument("--far-width-s", type=float, default=0.)
     p.add_argument("--ambient-K-s", type=float, default=0.)
