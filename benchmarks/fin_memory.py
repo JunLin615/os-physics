@@ -102,15 +102,65 @@ def dual_floor(A, rhs, weights, fixed, runs):
     return dict(lower_K=floor, exact_K=str(bound), support=support)
 
 
+def _check_cell(A, rhs, fixed, runs, dual, far_outliers):
+    """Solve once, then seek disjoint subsets of the far observations."""
+    size = A.shape[1]
+    # Opposite inequalities at one time refer to the same observation.
+    groups = np.concatenate([np.arange(fixed)-fixed]+[
+        np.tile(np.arange(len(t))+sum(len(r[0]) for r in runs[:j]), 2)
+        for j, (t, _, _) in enumerate(runs)])
+    enabled = np.ones(len(A), dtype=bool)
+    checks = []
+    for attempt in range(far_outliers+1):
+        active = np.zeros(len(A), dtype=bool)
+        active[:fixed] = active[fixed::64] = True
+        active &= enabled
+        for _ in range(64):
+            fit = linprog([0]*(size-1)+[1], A[active], rhs[active],
+                          bounds=[(0, None), (None, None)]*((size-2)//2)+[(-.5, .5), (0, None)],
+                          options=dict(primal_feasibility_tolerance=1e-9))
+            if not fit.success:
+                raise ArithmeticError(fit.message)
+            violations = A@fit.x-rhs
+            violations[~enabled] = -np.inf
+            if np.max(violations) <= 2e-9:
+                break
+            active[np.argpartition(violations, -min(16, len(A)))[-16:]] = True
+            active &= enabled
+        else:
+            raise ArithmeticError("row generation stalled")
+        if attempt == 0:
+            original = fit.fun
+            violation = max(0., float(np.max(violations)))
+        if dual or far_outliers:
+            weights = np.zeros(len(A))
+            weights[active] = fit.ineqlin.marginals
+            checks.append(dual_floor(A, rhs, weights, fixed, runs))
+            used = groups[(weights < 0) & (groups >= 0)]
+            if not len(used) or checks[-1]["lower_K"] == 0:
+                break
+            enabled &= ~np.isin(groups, used)
+    row = dict(floor_K=original, violation_K=violation)
+    if dual or far_outliers:
+        row["dual"] = checks[0]
+    if far_outliers:
+        row["additional_checks"] = checks[1:]
+        row["robust_K"] = (min(check["lower_K"] for check in checks)
+                           if len(checks) == far_outliers+1 else 0.)
+    return row
+
+
 def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
           lag_s=0., mismatch_s=0., slew=1., skew_s=0., curvature=0., slew_only=False,
-          loss=(1., 1.), k_range=None, dual=False):
+          loss=(1., 1.), k_range=None, dual=False, far_outliers=0):
     """Slew in indicated K/s for both channels, curvature in indicated K/s² for TC2."""
     if (len(runs) != 2 or type(cells) is not int or cells < 1 or not 0 < k < np.inf
             or not all(0 <= x < np.inf for x in
                        (initial_K, near_K, far_K, lag_s, mismatch_s, slew, skew_s, curvature))
             or mismatch_s > lag_s):
         raise ValueError("check runs, cells, conductivity and error allowances")
+    if type(far_outliers) is not int or far_outliers < 0:
+        raise ValueError("nonnegative integer far outlier count required")
     low, high = loss
     kmin, kmax = k_range if k_range is not None else (k, k)
     if not (0 < low <= high < np.inf and 0 < kmin <= kmax < np.inf
@@ -167,36 +217,20 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
                 blocks.append(np.c_[sign*model, np.full(len(t), -1.-1.05*propagated)])
                 limits.append(sign*b+extra)
         A, rhs = np.vstack(blocks), np.concatenate(limits)
-        # Solve on a subset, then add the most violated rows until all pass.
-        active = np.zeros(len(A), dtype=bool)
-        active[:fixed] = active[fixed::64] = True
-        for _ in range(64):
-            fit = linprog([0]*(size-1)+[1], A[active], rhs[active],
-                          bounds=[(0, None), (None, None)]*len(corners)+[(-.5, .5), (0, None)],
-                          options=dict(primal_feasibility_tolerance=1e-9))
-            if not fit.success:
-                raise ArithmeticError(fit.message)
-            violations = A@fit.x-rhs
-            if max(violations) <= 2e-9:
-                break
-            active[np.argsort(violations)[-16:]] = True
-        else:
-            raise ArithmeticError("row generation stalled")
-        row = dict(effective_mm=[lo*1000, hi*1000], floor_K=fit.fun,
-                   violation_K=max(0., float(max(violations))))
+        row = _check_cell(A, rhs, fixed, runs, dual, far_outliers)
+        row["effective_mm"] = [lo*1000, hi*1000]
         if kmin == k == kmax:
             row["spacing_mm"] = row["effective_mm"]
-        if dual:
-            weights = np.zeros(len(A))
-            weights[active] = fit.ineqlin.marginals
-            row["dual"] = dual_floor(A, rhs, weights, fixed, runs)
         rows.append(row)
         first = second
     result = dict(k_W_mK=k, k_range=[kmin, kmax], loss=loss, initial_K=initial_K, near_K=near_K, far_K=far_K,
                 lag_s=lag_s, mismatch_s=mismatch_s, slew_only=slew_only, slew_K_s=slew, skew_s=skew_s,
                 curvature_K_s2=curvature, interpolation_K=interpolation,
                 min_floor_K=min(r["floor_K"] for r in rows), rows=rows)
-    if dual:
+    if far_outliers:
+        result["far_outliers"] = far_outliers
+        result["min_robust_K"] = min(row["robust_K"] for row in rows)
+    if dual or far_outliers:
         result["min_dual_K"] = min(row["dual"]["lower_K"] for row in rows)
     return result
 
@@ -219,6 +253,7 @@ if __name__ == "__main__":
     p.add_argument("--loss", type=float, nargs=2, default=[1., 1.])
     p.add_argument("--k-range", type=float, nargs=2)
     p.add_argument("--dual", action="store_true")
+    p.add_argument("--far-outliers", type=int, default=0)
     args = vars(p.parse_args())
     runs = records(args.pop("first"), args.pop("second"))
     print(json.dumps(cover(runs, **args), allow_nan=False))
