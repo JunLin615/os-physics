@@ -11,9 +11,9 @@ from .feedback_stack import power
 from .feedback_walk import L
 
 
-def prism(n, depth):
+def prism(n, depth, *, axis_fractions=None):
     # Freudenthal tetrahedra respect x=y. Reflect y to get x+y=L.
-    g = mesh.solve([n, n, depth], [L]*3, "bench")
+    g = mesh.solve([n, n, depth], [L]*3, "bench", axis_fractions=axis_fractions)
     x = np.asarray(g["nodes_m"])
     keep = x[:, 0] <= x[:, 1]
     x[:, 1] = L-x[:, 1]

@@ -11,8 +11,8 @@ from os_physics import assembly, solve, transfer
 from .feedback_solid import L, prism, illuminate, absorb
 
 
-def setup(n, depth, order, displacement=None):
-    case = prism(n, depth)
+def setup(n, depth, order, displacement=None, *, axis_fractions=None):
+    case = prism(n, depth, axis_fractions=axis_fractions)
     body = case["structure"]
     x = np.array(body["nodes_m"])
     cells = np.array(body["tetrahedra"])
