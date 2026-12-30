@@ -1209,3 +1209,53 @@ A negative reversed margin cannot exclude a better witness.
 初始间隙均未决。八阶时 500 微秒两份、100 微秒第二份均括住反转，
 最大温差半径小于 1.36 纳开尔文，十二阶小于 0.060 皮开尔文。未计
 浮点误差，含节点、权重及滤波递推。某个见证未反转不代表不存在。
+
+### Can one probe cool another? / 探头会影响另一支吗？
+
+```sh
+os-physics examples/fin_loaded.json --fields probes/1/exposure_K,probes/1/contact_J,rod_residual_J
+```
+
+`fin_loaded` takes left-end power in W on each time interval, an
+insulated tip and a constant ambient. Both rod and probes start at
+ambient. Temperatures are **excesses** in K. Use axial conductance
+times length kA in W m/K, capacity per length in J/(m K) and positive
+lateral conductance per length in W/(m K). Give each isothermal bead
+its total heat capacity C, total contact conductance g over an axial
+interval and a conductance b to ambient through its wires. The rod
+loses g(T(x)−B)/width W/m under this contact, where B is the bead
+temperature. Thus C B′ = g(mean(T)−B)−bB. Contacts may overlap and
+each draws its own heat. A bead can return heat as the rod cools.
+
+输入分段常数左端功率，远端绝热，环境恒定。杆和探头初始与环境等温，
+全部温度为超环境温度 K。给出 kA（W m/K）、单位长度热容（J/(m K)）、
+正的单位长度侧面热导（W/(m K)）。每个等温探头给出轴向区间、总热容
+C、均布接触总热导 g 和通向环境的引线热导 b。区间内杆每米损失
+g(T(x)−B)/区间宽度 W/m，探头温度 B 满足上式。允许区间重叠，独立
+计算各自换热。冷却时探头可向杆回热。
+
+Use equal cell-centred volumes, conductances kA/Δx, and apportion g
+by exact overlap length with each piecewise constant cell. Dense
+generalized eigensolution and exponential integration of every mode
+give knot values (rod mean, span mean `surface_K` and `bead_K`) and
+interval means of B (`exposure_K`). Split a power plateau to specify
+a read window. Energies are per interval. Positive contact heat enters
+the bead, positive side and lead heat leave for ambient. Each residual
+is net input minus storage change. Small residuals test bookkeeping,
+not spatial accuracy.
+
+均匀有限体积中心间热导为 kA/Δx，按各常值单元重叠长度分配接触热导。
+稠密广义特征分解后逐模态指数积分。节点输出杆均温、接触区平均杆温
+和探头温度，每段输出探头平均示值。细分同一功率平台即可指定测量窗。
+能量逐段给出，接触热以进入探头为正，侧面和引线散热以流向环境为正，
+残差为净输入减储热变化。收支相符不能判定空间误差。
+
+Synthetic 20–20.2 s far exposures for 150/300/600 cells are
+1.053433/1.053471/1.053482 K. Set only `probes[0].lead_W_K` to zero
+and obtain 1.073224/1.073358/1.073394 K. No radial spreading, lead
+storage, electronics, measured timing or fitted contact data here.
+This does not rescore the measured runs.
+
+合成例 150/300/600 格远端 20–20.2 s 平均示值如上。仅取消近端引线
+散热使远端也升温约 20 mK。未计径向扩散、引线储热和电路，未使用实测
+时序或标定接触数据，不重评实测留出。
