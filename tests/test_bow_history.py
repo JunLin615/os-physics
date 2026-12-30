@@ -71,3 +71,57 @@ class BowHistory(unittest.TestCase):
                     dict(subdivisions=True),dict(shutter=[])):
             with self.assertRaises(ValueError):
                 list(_controls(dict(self.spec,**bad)))
+
+    def pattern(self):
+        axis = [0.,.0005,.001]
+        return dict(x_m=axis,y_m=axis,z_m=axis,increment_K=np.zeros((3,3,3)).tolist(),
+                    curvature_K_m2=np.broadcast_to([-1e6,1e6],(2,2,2,3,2)).tolist())
+
+    def test_shared_pattern(self):
+        spec = dict(self.spec,residual_grid=self.pattern(),amplitude=[1.]*5)
+        out = solve(dict(self.case,history=spec))["history"]
+        self.assertEqual(out["amplitude"],[0.,0.])
+        base = solve(dict(self.case,history=self.spec))["history"]
+        np.testing.assert_allclose(out["bow_rad"],base["bow_rad"])
+        spec["amplitude"] = spec["times_s"]
+        out = solve(dict(self.case,history=spec))["history"]
+        np.testing.assert_allclose(out["amplitude"],[.25,.25])
+        radius = out["residual_grid"]["curvature"]["error_rad"]
+        self.assertGreater(radius,0.)
+        np.testing.assert_allclose(np.subtract(out["bow_rad"],base["bow_rad"]),
+                                   [-radius/4,radius/4])
+
+    def test_shared_support_and_negative_amplitude(self):
+        springs = {key:[[.9*k,1.1*k] for k in self.case[key]]
+                   for key in ("normal_N_m3","tangent_N_m3")}
+        grid = self.pattern()
+        grid["increment_K"][0][1][2] = 4.
+        # For a uniform shutter the trapezoid sum of the piecewise linear
+        # amplitude is independent of the shutter overlap implementation.
+        t = np.array(self.spec["times_s"])
+        amplitude = np.array([1.,-2.,-3.,-2.,1.])
+        a = np.diff(t) @ (amplitude[:-1]+amplitude[1:])/2
+        spec = dict(times_s=t.tolist(),delta_K=[[.5,-.5]]*5,shutter=[[0.,1.],[1.,1.]],
+                    supports=dict(spatial=True,**springs),residual_grid=grid,
+                    amplitude=amplitude.tolist())
+        out = solve(dict(self.case,history=spec))["history"]
+        np.testing.assert_allclose(out["amplitude"],[a,a])
+        grid = {key:(np.multiply(value,a).tolist() if key=="increment_K" else value)
+                for key,value in grid.items()}
+        grid["curvature_K_m2"] = np.multiply(grid["curvature_K_m2"],abs(a)).tolist()
+        point = solve(dict(self.case,delta_K=[.5,-.5],
+                           uncertainty=dict(**spec["supports"],residual_grid=grid)))
+        np.testing.assert_allclose(out["bow_rad"],point["uncertainty"]["bow_rad"],rtol=1e-12)
+
+    def test_amplitude_error(self):
+        spec = dict(times_s=[0.,1.],delta_K=[[0.,0.]]*2,shutter=[[0.,1.],[1.,1.]],
+                    amplitude=[0.,1.],amplitude_acceleration_s2=[2.],residual_grid=self.pattern())
+        out = solve(dict(self.case,history=spec))["history"]
+        np.testing.assert_allclose(out["amplitude"],[1/3,2/3])
+        for bad in (dict(amplitude=[1.]),dict(amplitude_acceleration_s2=[-1.]),
+                    dict(supports={"spatial":1}),dict(supports={"delta_K":[1.,1.]})):
+            with self.assertRaises(ValueError):
+                solve(dict(self.case,history=dict(spec,**bad)))
+        del spec["residual_grid"]
+        with self.assertRaises(ValueError):
+            solve(dict(self.case,history=spec))
