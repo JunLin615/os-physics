@@ -3130,7 +3130,9 @@ the temperature range to roundoff. Set fit=True for the consistent L² fit
 that reproduces affine fields but can overshoot. Both preserve total heat
 for constant volumetric capacity. For linear thermal loads on constant-strain
 tetrahedra, use cell_mean_K directly in target cell order. Averaging the
-returned nodal values on each tetrahedron can give different loads.
+returned nodal values on each tetrahedron can give different loads. The
+returned cell_variance_K2 combines centred volume moments of the clipped
+temperature pieces. Keep it alongside the mean for [elastic energy](solid.md).
 
 Check difference_J (target minus source) and both coverage errors, the largest
 absolute fractional volume defect per cell on each mesh. These diagnostics
@@ -3145,7 +3147,8 @@ first when the axes have very different resolutions.
 对 P1 基函数乘积积分，除浮点误差外精确。默认节点平均保持温度范围。
 fit=True 采用一致 L² 拟合，可再现仿射温场但可能越界。体积热容恒定时
 两者均守热。常应变四面体的线性热载可直接用按目标单元排列的
-cell_mean_K，若另取回传节点的单元均值，热载可能不同。
+cell_mean_K，若另取回传节点的单元均值，热载可能不同。cell_variance_K2
+由各切块的温升中心矩按体积合并，可配合均值计算[弹性能](solid.md)。
 
 核对 difference_J（目标减源）及两个覆盖误差（各自单元相对体积偏差
 绝对值的最大值）。这些诊断不构成误差界。重复使用时可调用 operators，

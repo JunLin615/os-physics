@@ -43,3 +43,28 @@ class SolidCellHeat(unittest.TestCase):
                                              alpha_law=dict(slope_per_K2=1e-8, range_delta_K=[0., 10.]))])):
             with self.assertRaises(ValueError):
                 solve(dict(case, **options))
+
+    def test_cell_energy_and_virtual_work(self):
+        field = lambda g: np.array(g["nodes_m"]) @ [300., 500., -120.]
+        r = thermal_overlap.solve(self.source, self.target, field(self.source), 1e6)
+        case = dict(self.case, energy_audit=True)
+        old = solve(dict(case, delta_K=field(self.target).tolist()))
+        direct = solve(dict(case, cell_mean_K=r["cell_mean_K"], cell_variance_K2=r["cell_variance_K2"]))
+        e = direct["elastic_energy"]
+        np.testing.assert_allclose(e["cell_J"], old["elastic_energy"]["cell_J"], atol=1e-16, rtol=0.)
+        self.assertLess(abs(e["virtual_work_J"]["imbalance"]), 1e-16)
+        for variance in ([-1.]*6, [np.inf]*6, [0.]*5):
+            with self.assertRaises(ValueError):
+                solve(dict(case, cell_mean_K=r["cell_mean_K"], cell_variance_K2=variance))
+        with self.assertRaises(ValueError):
+            solve(dict(case, cell_variance_K2=r["cell_variance_K2"]))
+
+    def test_constrained_kink_energy(self):
+        t = np.maximum(np.array(self.source["nodes_m"])[:, 0]/.02-.2, 0.)
+        r = thermal_overlap.solve(self.source, self.target, t, 1e6)
+        case = dict(self.case, fixed=list(range(24)), energy_audit=True, cell_mean_K=r["cell_mean_K"])
+        energy = solve(dict(case, cell_variance_K2=r["cell_variance_K2"]))["elastic_energy"]
+        lower = solve(dict(case, cell_variance_K2=[0.]*6))["elastic_energy"]
+        expected = .5*2e-6*3*70e9/.5*1e-10*.8**3/3
+        self.assertAlmostEqual(energy["solid_J"], expected, delta=1e-18)
+        self.assertLess(lower["solid_J"], expected)

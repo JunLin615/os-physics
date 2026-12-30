@@ -68,10 +68,20 @@ def operators(source, target):
     nodal values to target tetrahedral volume averages. Both grids must
     use the same box and frame. Capacities are assumed spatially uniform.
     """
+    return _integrals(source, target, None)
+
+
+def _integrals(source, target, T):
     sx, sc, sv, _, _ = _grid(source)
     tx, tc, tv, lo, size = _grid(target)
     if any(not np.array_equal(source[k], target[k]) for k in ("frame", "origin_m", "size_m")):
         raise ValueError("temperature transfer requires the same frame and extents")
+    if T is not None:
+        if (T.shape != (len(source["nodes_m"]),) or T.dtype.kind not in "iuf"
+                or not np.isfinite(T).all()):
+            raise ValueError("one finite real temperature rise per source node required")
+        T = T.astype(float)
+        total, offset, mean, variance = np.zeros((4, len(tc)))
     axes = [np.unique(tx[:, :, i]) for i in range(3)]
     unit = (tx-lo[:, None, :])/size[:, None, :]
     inverse = np.linalg.inv(np.concatenate((unit, np.ones((*unit.shape[:2], 1))), axis=2))
@@ -84,7 +94,24 @@ def operators(source, target):
             bary = np.column_stack(((xyz-lo[j])/size[j], np.ones(4))) @ inverse[j]
             block = np.zeros((4, 4))
             for u, v in _pieces(np.eye(4), bary):
-                block += abs(np.linalg.det(u))*(v.T @ rule @ u)
+                fraction = abs(np.linalg.det(u))
+                block += fraction*(v.T @ rule @ u)
+                if T is not None and fraction:
+                    # Combine centred moments, avoiding <T²> - <T>².
+                    # Relative to a target-local reference each linear
+                    # subfield has variance sum((vertex-mean)²)/20.
+                    weight = fraction*(sv[i]/tv[j])
+                    if weight == 0.:
+                        continue
+                    if total[j] == 0:
+                        offset[j] = T[sc[i, 0]]
+                    values = u @ (T[sc[i]]-offset[j])-mean[j]
+                    shift = values.mean()
+                    spread = values-shift
+                    combined = total[j]+weight
+                    variance[j] += weight*(spread @ spread/20+shift**2*(total[j]/combined))
+                    mean[j] += shift*(weight/combined)
+                    total[j] = combined
             share = block.sum()
             if share:
                 coverage[i] += share
@@ -101,9 +128,14 @@ def operators(source, target):
                        (tc.repeat(4, axis=1).ravel(), np.tile(tc, (1, 4)).ravel())),
                       shape=(shape[0], shape[0])).tocsr()
     source_m3 = np.bincount(sc.ravel(), weights=np.repeat(sv/4, 4), minlength=shape[1])
-    return dict(cross_m3=cross, gram_m3=gram, cell_mean=average, source_m3=source_m3,
-                source_coverage_error=coverage-1,
-                target_coverage_error=np.asarray(average.sum(axis=1)).ravel()-1)
+    result = dict(cross_m3=cross, gram_m3=gram, cell_mean=average, source_m3=source_m3,
+                  source_coverage_error=coverage-1,
+                  target_coverage_error=np.asarray(average.sum(axis=1)).ravel()-1)
+    if T is not None:
+        if np.any(total <= 0.) or not np.isfinite(variance).all():
+            raise ArithmeticError("unresolved cell variance")
+        result["cell_variance_K2"] = variance/total
+    return result
 
 
 def solve(source, target, rise_K, capacity_J_m3K, *, fit=False):
@@ -111,11 +143,8 @@ def solve(source, target, rise_K, capacity_J_m3K, *, fit=False):
     if (type(fit) is not bool or not np.isscalar(capacity_J_m3K)
             or np.asarray(capacity_J_m3K).dtype.kind not in "iuf" or not 0 < capacity_J_m3K < np.inf):
         raise ValueError("positive finite uniform volumetric heat capacity and boolean fit required")
-    data = operators(source, target)
     T = np.asarray(rise_K)
-    if (T.shape != (len(source["nodes_m"]),) or T.dtype.kind not in "iuf"
-            or not np.isfinite(T).all()):
-        raise ValueError("one finite real temperature rise per source node required")
+    data = _integrals(source, target, T)
     gram = data["gram_m3"]
     rhs = data["cross_m3"] @ T
     volume = np.asarray(gram.sum(axis=1)).ravel()
@@ -127,6 +156,7 @@ def solve(source, target, rise_K, capacity_J_m3K, *, fit=False):
         raise ArithmeticError("unresolved transfer or stored heat")
     return dict(frame=target["frame"], rise_K=result.tolist(), fit=fit,
                 cell_mean_K=(data["cell_mean"] @ T).tolist(),
+                cell_variance_K2=data["cell_variance_K2"].tolist(),
                 source_J=float(before), target_J=float(after), difference_J=float(after-before),
                 source_coverage_error=float(abs(data["source_coverage_error"]).max()),
                 target_coverage_error=float(abs(data["target_coverage_error"]).max()))

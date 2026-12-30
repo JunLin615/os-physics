@@ -48,3 +48,15 @@ class ThermalOverlap(unittest.TestCase):
         for x, capacity in (([0.]*7, 1.), ([np.nan]*8, 1.), ([0.]*8, -1.)):
             with self.assertRaises(ValueError):
                 thermal_overlap.solve(a, a, x, capacity)
+
+    def test_variance_kink_and_large_offset(self):
+        a = mesh.solve([2, 1, 1], [1.]*3, "bench", axis_fractions=dict(x=[0., .25, 1.]))
+        b = mesh.solve([1, 1, 1], [1.]*3, "bench")
+        t = np.maximum(np.array(a["nodes_m"])[:, 0]-.25, 0.)
+        r = thermal_overlap.solve(a, b, t, 1.)
+        actual = r["cell_variance_K2"]
+        square = np.mean(np.square(r["cell_mean_K"])+actual)
+        self.assertAlmostEqual(square, .75**3/3, delta=1e-15)
+        shifted = thermal_overlap.solve(a, b, t+2.**30, 1., fit=True)
+        np.testing.assert_allclose(shifted["cell_variance_K2"], actual, atol=1e-15, rtol=0.)
+        self.assertEqual(thermal_overlap.solve(a, b, np.ones(len(t)), 1.)["cell_variance_K2"], [0.]*6)
