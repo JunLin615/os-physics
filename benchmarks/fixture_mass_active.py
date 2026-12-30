@@ -2,7 +2,7 @@
 import numpy as np
 
 from .fixture_mass_front import pieces
-from .fixture_mass_power import endpoint, integrate
+from .fixture_mass_power import endpoint, integrate, paired, paired_edge
 from .fixture_pressure import _children
 from .fixture_transfer import SIZE
 
@@ -55,12 +55,18 @@ def exposure(history, gate, traces, velocities, basis, blocks, gain, depth):
                             velocity_m_s=np.array([np.inf, -np.inf]), speed_error_m_s=0.,
                             integrated=np.zeros((2, 2)))
     count = 0
+    mean = np.zeros((2, 2))
     for record, u, du, v, dv in zip(history, *traces, *velocities, strict=True):
         start, end, _, _, (p, e, q, z) = record
         overlap = min(gate[1], end)-max(gate[0], start)
         if overlap <= 0:
             continue
         count += 1
+        weight = overlap/(gate[1]-gate[0])
+        edge = (basis, blocks, u, du, gain*p, gain*q)
+        edge_fraction = (gate[1]-start)/(end-start)
+        if count == 1:
+            first = paired_edge(*edge, (gate[0]-start)/(end-start), depth)
         for row, motion, speed, displacement_error, velocity_error in (
                 (output["baseline"], u, v, p, e),
                 (output["damped"], u+du, v+dv, p+q, e+z)):
@@ -72,7 +78,8 @@ def exposure(history, gate, traces, velocities, basis, blocks, gain, depth):
                 row["first"] = endpoint(basis, blocks, motion, gain*displacement_error,
                                         (gate[0]-start)/(end-start), depth)
             row["edge"] = (motion, gain*displacement_error, (gate[1]-start)/(end-start))
-            weight = overlap/(gate[1]-gate[0])
+            if row is output["baseline"]:
+                mean += weight*paired(position, ranges(basis, du, gain*q), depth)
             row["mean_active_m2"] += weight*active
             row["mean_advancing_m2"] += weight*advancing
             lo, hi = row["velocity_m_s"]
@@ -88,4 +95,9 @@ def exposure(history, gate, traces, velocities, basis, blocks, gain, depth):
         for key, value in row.items():
             if isinstance(value, np.ndarray):
                 row[key] = value.tolist()
-    return dict(output, pieces=count)
+    difference = paired_edge(*edge, edge_fraction, depth)-first[:, ::-1]
+    return dict(output, pieces=count,
+                damped_minus_baseline=dict(mean_compression_N=mean[0].tolist(),
+                                           mean_stored_J=mean[1].tolist(),
+                                           force_change_N=difference[0].tolist(),
+                                           stored_change_J=difference[1].tolist()))

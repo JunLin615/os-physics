@@ -59,3 +59,35 @@ class StoredPower(unittest.TestCase):
             lo, hi = row["integrated_power_J"]
             self.assertLess(lo, .75*self.scale)
             self.assertGreater(hi, .75*self.scale)
+
+    def test_paired_crossing(self):
+        from benchmarks.fixture_mass_power import paired
+
+        p = self.field(self.x-.4)
+        for shift in (-.1, .1):
+            change = self.field(np.full_like(self.x, shift))
+            out = paired([p, p], [change, change], 4)/self.scale
+            force = ((.6+shift)**2-.6**2)/2
+            energy = ((.6+shift)**3-.6**3)/6
+            for (lo, hi), exact in zip(out, (force, energy)):
+                self.assertLess(lo, exact)
+                self.assertGreater(hi, exact)
+
+    def test_common_error_does_not_obscure_difference(self):
+        # Constant active displacement, positive linear increment. A
+        # shared baseline error exceeds the entire change.
+        history = [(0., 1., None, None, (.2, .1, .001, .01))]
+        du = np.tile(np.linspace(.05, .1, 8), (self.x.size, 1))
+        zero = np.zeros_like(du)
+        block = self.field(1.+0.*self.x)
+        out = exposure(history, (0., 1.), ([zero], [du]), ([zero], [zero+.05]), self.basis,
+                       block, np.ones(len(block)), 2)
+        pair = out["damped_minus_baseline"]
+        lo, hi = pair["force_change_N"]
+        np.testing.assert_allclose([lo, hi], np.array([.048, .052])*self.scale)
+        self.assertLess(out["damped"]["force_change_N"][0], 0.)
+        for key, value in (("mean_compression_N", .075), ("mean_stored_J", .075+.0175/6),
+                           ("stored_change_J", .05+.5*(.1**2-.05**2))):
+            a, b = pair[key]
+            self.assertLess(a, value*self.scale)
+            self.assertGreater(b, value*self.scale)
