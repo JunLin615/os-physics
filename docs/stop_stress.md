@@ -2459,3 +2459,58 @@ p16 两段反号每面 [0.859638,0.861324] N，改 3/8 和 5/8 切分后为
 0.00665。斜率 16 正面占比 [0.44055,0.45133]，错判至多 0.00903。
 相切虽有解析零，面积估计仍为 [0,1]。保留此前 12 轮未稳记录。
 以上未确定唯一根位置。
+
+### Instrument strips across panel seams / 跨接缝的仪器条带
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.guide_stripes
+python -Werror -m benchmarks.guide_stripes --work
+```
+
+For the synthetic ideal guide call benchmarks.guide_panels.study with
+shared=True, cuts=("3/8","5/8") and
+`strips=dict(cuts=["1/2","11/20","3/5"], weights=[0,-1,1,0], depth=5, include_work=True)`.
+Panel seams and observation boundaries are independent fractions of the
+end width. Keep the order at least 2 times the panel count minus 1. The
+registered order 4 was rejected for three panels. Order 5 is the minimum.
+
+The two sides are reported separately (positive first). For area, weights
+multiply **within-strip fractions**. Split Bernstein polynomials at strip
+edges, then bisect locally. For a misclassified subarea with cost density
+c and signed response density r, its objective change costs at least
+c/|r| per unit. Sort increases and decreases separately and spend the
+same global gap once per extremum. Unknown bins cost zero. Independent
+endpoints may spend the budget twice.
+
+For work, weights instead multiply **strip forces** in N. They are virtual
+motion per unit amplitude. Integrate the optimized dual positive pressure
+with Bernstein convex bounds. Positive part is nonexpansive, so the
+normalized squared L² error is at most twice the energy gap D (here
+`twice_gap` = 2D). The force error is at most
+F √(2D Σ widthᵢ weightᵢ²), rounded outward. Intersect with the independent
+nonnegative force intervals after signed summation. Multiply by amplitude
+in metres for virtual work in joules.
+
+合成理想导轨沿端面宽度以 3/8、5/8 分区，观测边界独立取 1/2、11/20、
+3/5，比较中间两窄带右减左。三分区需要至少五阶，原登记四阶被拒。
+正侧在前，负侧在后。面积权乘各条带内部受力占比，按误判代价除以
+响应密度绝对值排序，每个极值仅耗用一次总预算。功的权则乘条带实际
+积分力，按单位幅值虚位移计。对偶正压力用 Bernstein 凸界积分，正部
+不扩大误差，按上式计算联合半径并与独立端点相交。乘以米为单位的
+幅值可得虚功（J）。
+
+Positive side / 正侧（区间向外取整）
+
+| slope | p | independent area | joint area | joint force mN |
+|---|---|---|---|---|
+| 1 | 5 | [−0.18207,1] | [0.00924,1] | [−0.49755,0.77125] |
+| 1 | 8 | [0.37455,0.72319] | [0.38377,0.72319] | [0.12240,0.32340] |
+| 16 | 8 | [0.53972,1] | [0.62819,1] | [6.53398,10.61359] |
+| 16 | 12 | [0.73977,1] | [0.77919,1] | not run / 未跑 |
+
+The order-five ramp determines an area ordering but leaves force ordering
+open. At tangency both local fractions remain [0,1] in this estimate.
+No unique front position or measured performance follows.
+五阶斜坡例能区分面积，不能区分力。相切例两个局部占比仍为 [0,1]。
+没有确定唯一前沿位置，无实测结论。
