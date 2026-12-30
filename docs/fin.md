@@ -1536,3 +1536,52 @@ outer calculation. Separating the two trigger branches gives
 7.774 to 7.932 mK. Both branches still fit the last timestamp.
 合成例比较第 1 行读取前最后两个 100 ms 窗。单区间外界跨零，
 分开两种触发后为正。两种仍均符合末行校时。
+
+### Uncertain contact and wire properties / 接触与引线参数区间
+
+```sh
+os-physics examples/fin_phasor_range.json --fields real_K_W/2/3/0,imag_K_W/2/3/0,radius_K_W/2/3/0
+```
+
+Give `fin_impedance` one `probe_ranges` dictionary per bead.
+Replace selected positive conductances and capacities by [low,high]
+intervals containing the nominal specification. Omitted parameters
+are fixed. The example rounds the preceding calibration bounds
+outward, mapping bead heat capacity to `capacity_J_K`. For each
+matrix entry the extra output gives a complex disk radius in K/W.
+At 0.1 Hz the second bead's response to left heating is
+0.0547404+0.3163913i K/W with radius 0.002069 K/W rounded up.
+Both components remain positive under these variations.
+
+每个探头提供一个区间字典，指定含名义值的正热导和热容上下限，
+其余参数固定。例子将前述合成标定外界向外舍入，探头热容对应
+capacity_J_K。每个复热阻元素给出一个圆盘半径。0.1 Hz 左端激励下
+第二探头的实部、虚部在给定范围内均保持为正。
+
+Work before spatial condensation. Write A=K+iωC and A′=A+D
+for nominal and perturbed forms. In H′=K′+ωC′ energy units,
+the inverse of A′ has norm at most √2 by rotating through −π/4.
+Let E include each changed form with its largest absolute parameter
+change (capacities multiplied by ω). Then |vᵀDu| ≤ √(E[v] E[u])
+and E ≤ η H′, with η the largest change divided by the corresponding
+lower limit. Apply the identity
+
+    A′⁻¹ − A⁻¹ = −A⁻¹ D A⁻¹ + A⁻¹ D A′⁻¹ D A⁻¹.
+
+For nominal unit port solutions u,v the impedance difference is
+therefore bounded by (1+√2η)√(E[v] E[u]). To bound E, weight the
+entire dissipation of each contacted interval by its largest contact
+fractional change. Obtain that dissipation from the real part of
+the endpoint and bead heat fluxes paired with conjugate temperatures.
+Wire dissipative and storage energies follow from the real and
+imaginary parts of its admittance times squared bead amplitude.
+This includes the nonlinear remainder. No floating-point guarantee
+or uncertainty in geometry, rod properties, timing or power.
+
+空间消元前取热导与频率乘热容之和作为能量形式。相位旋转 −π/4
+后可得扰动逆算子范数上界 √2。各变化项按参数最大绝对变化组成
+E，η 为最大变化与对应下限之比的最大值。由上式和柯西不等式得到
+包含余项的界。每个接触段按最大相对接触热导变化乘整段耗散，
+由两端与探头处的热流和共轭温度内积实部求得。引线耗散与储热项
+用输入热导实虚部和探头温度幅值平方求得。未计浮点、几何、杆材、
+时序和热源误差。

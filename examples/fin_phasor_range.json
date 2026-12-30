@@ -1,0 +1,57 @@
+{
+  "kind": "fin_impedance",
+  "metadata": {
+    "source": "synthetic"
+  },
+  "length_m": 0.15,
+  "axial_W_m_K": 0.00012,
+  "capacity_J_m_K": 32,
+  "side_W_m_K": 0.4,
+  "probes": [
+    {
+      "span_m": [
+        0.006,
+        0.008
+      ],
+      "capacity_J_K": 0.004,
+      "contact_W_K": 0.01,
+      "lead_W_K": 0.001,
+      "lead_capacity_J_K": 0.03
+    },
+    {
+      "span_m": [
+        0.013,
+        0.015
+      ],
+      "capacity_J_K": 0.002,
+      "contact_W_K": 0.01,
+      "lead_W_K": 0.0
+    }
+  ],
+  "frequency_Hz": [
+    0,
+    0.005,
+    0.1
+  ],
+  "probe_ranges": [
+    {
+      "capacity_J_K": [
+        0.003873,
+        0.004129
+      ],
+      "lead_capacity_J_K": [
+        0.029492,
+        0.030513
+      ],
+      "contact_W_K": [
+        0.00989,
+        0.010111
+      ],
+      "lead_W_K": [
+        0.00099,
+        0.00101
+      ]
+    },
+    {}
+  ]
+}
