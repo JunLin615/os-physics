@@ -784,3 +784,30 @@ are numerical, with no outward rounding guarantee or spatial error bound.
 m=8、N=2048 时 315 K 候选的均温余量约 65 µK。317.5 与 320 K
 仍未决，失败不排除有解。仅限对称、固定光斑、格内均温的合成模型。
 矩阵范数、核装配与端点为浮点计算，未保证向外舍入，未约束空间误差。
+
+### Two local solutions with the same thermal tail / 相同热核尾项下的两局部解
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.feedback_solid_rebalance --m 2 4 6 8 --modes 1024 2048 --curvature
+python -m benchmarks.feedback_solid_pair_tail
+```
+
+Tighten each slope change by the smaller of its interval estimate and
+radius times the interval supremum of absolute film curvature. At m=8,
+N=2048 the 317.5 K test above now gives about 233 µK mean allowance.
+320 K remains unresolved. Separately, hold both local candidates at
+3.995 W. At m=8, N=512 the contraction search fails. At N=1024 and
+2048 the two local mean ranges have gaps of 0.10729 and 0.10845 K.
+The same PSD tail can be applied in both balls. At m=10 the bracket
+does not yield both candidates. This numerical check concerns only
+the stationary cell model, with the same arithmetic limitations as
+above. It does not count roots globally or settle spatial resolution.
+
+对每格斜率变化，取区间估计与半径乘膜吸收率二阶导数绝对值区间上界
+中较小者。m=8、N=2048 时上述 317.5 K 的均值余量约 233 µK，
+320 K 仍未决。另将两个局部候选同时固定在 3.995 W。m=8、N=512
+时收缩搜索失败，N=1024、2048 时两个局部均温范围间隔分别为
+0.10729、0.10845 K，可在两球使用同一半正定尾项。m=10 夹区未找到
+两候选。仅为静止热格模型的数值核查，运算限制同上，未核实全域根数
+及空间分辨率。
