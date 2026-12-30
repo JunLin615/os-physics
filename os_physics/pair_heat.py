@@ -17,6 +17,29 @@ def _extreme(values, lower, upper):
     return lower @ values+(added*np.take_along_axis(values, order, axis=0)).sum(axis=0)
 
 
+def _timed(piece, values, factor, exponent):
+    """Secant enclosure of the joint moving shape and thermal decay."""
+    a, b = piece["fraction"]
+    bary = piece["bary"]
+    p = bary @ [1., a, a*a]
+    q = p+.5*(b-a)*(bary[:, 1]+2*a*bary[:, 2])
+    r = bary @ [1., b, b*b]
+    A, B, C = p.sum(), q.sum(), r.sum()
+    if min(A, B, C) <= 0:
+        return None
+    v0, v1 = (p/A) @ values, (r/C) @ values
+    # Elevate the numerator and subtract the denominator times the
+    # straight path. The two endpoint Bernstein residuals vanish.
+    e1 = (p+2*q) @ values-A*v1-2*B*v0
+    e2 = (r+2*q) @ values-C*v0-2*B*v1
+    shape = np.maximum(abs(e1), abs(e2))/(3*min(A, B, C))
+    curvature = abs(exponent)*(2*abs(v1-v0)+abs(exponent)*np.maximum(abs(v0), abs(v1)))
+    margin = factor.max(axis=0)*(shape+curvature/8)
+    t = np.array(piece["mean_fraction"])[:, None]
+    means = (1-t)*factor[0]*v0+t*factor[1]*v1
+    return means.min(axis=0)-margin, means.max(axis=0)+margin
+
+
 def _leg(report, duration, area, share, modes, rates):
     lower = np.zeros_like(rates)
     upper = np.zeros_like(rates)
@@ -41,8 +64,18 @@ def _leg(report, duration, area, share, modes, rates):
                 high *= np.where(high > 0, mass[1], mass[0])
             start, end = piece["fraction"]
             factor = np.exp((np.array([start, end])[:, None]-1)*duration*rates)
-            lower += (factor*low).min(axis=0)
-            upper += (factor*high).max(axis=0)
+            bottom, top = (factor*low).min(axis=0), (factor*high).max(axis=0)
+            if "mean_fraction" in piece:
+                pair = _timed(piece, values, factor, (end-start)*duration*rates)
+                if pair is not None:
+                    l, h = pair
+                    new_low = np.maximum(bottom, l*np.where(l < 0, mass[1], mass[0]))
+                    new_high = np.minimum(top, h*np.where(h > 0, mass[1], mass[0]))
+                    # Keep the original enclosure on disagreement at roundoff.
+                    ok = new_low <= new_high
+                    bottom, top = np.where(ok, new_low, bottom), np.where(ok, new_high, top)
+            lower += bottom
+            upper += top
             deposited[0] += mass*share
             deposited[ids] += mass*(1-share)*np.column_stack((lo, hi))
     return np.column_stack((lower, upper)), deposited
@@ -53,7 +86,7 @@ def _linear(matrix, bounds):
 
 
 def solve(*, path, duration_s, area_m2, shoe_share, capacity_J_K, conductance_W_K,
-          initial_rise_K, probes=None, stroke_divisions=None, stroke_panels=1):
+          initial_rise_K, probes=None, stroke_divisions=None, stroke_panels=1, stroke_timing=False):
     """One shoe point (node zero), followed by platen nodes in reference order."""
     if (not isinstance(path, dict) or not {"platen_xyz_m", "point_xyz_m",
                                            "platen_reference_yz_m"} <= path.keys()
@@ -79,6 +112,8 @@ def solve(*, path, duration_s, area_m2, shoe_share, capacity_J_K, conductance_W_
         raise ValueError("supply named probe rows")
     rows = {k: _array(v, (n,), "probe") @ U for k,v in (probes or {}).items()}
     state = np.repeat((U.T @ C @ initial)[:, None], 2, axis=1)
+    if type(stroke_timing) is not bool or stroke_timing and stroke_divisions is None:
+        raise ValueError("boolean stroke_timing requires stroke_divisions when enabled")
     if stroke_divisions is not None:
         alternate = state.copy()
     elif stroke_panels != 1 or type(stroke_panels) is not int:
@@ -101,7 +136,7 @@ def solve(*, path, duration_s, area_m2, shoe_share, capacity_J_K, conductance_W_
         if stroke_divisions is not None:
             if j == 0:
                 from ._stroke_heat import independent
-                replay = independent(path, stroke_divisions, stroke_panels, area_m2)
+                replay = independent(path, stroke_divisions, stroke_panels, area_m2, stroke_timing)
             leg = replay[j]
             heat, inputs = _leg({"bins": [leg]}, dt, area_m2, shoe_share, U, rates)
             alternate = alternate*np.exp(-rates*dt)[:, None]+heat

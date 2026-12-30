@@ -4418,3 +4418,44 @@ separately to convert to seconds.
 用有理数分别二分 54 次。功上界为零则重心为空，其余范围以正功为条件，
 未用输入功记录收紧。合成斜滑例的 0.6 焦每平方米仍然超限，预测重心
 在 0.52231 至 0.52665 之间，换算到秒须另给起点和时长。
+
+### Keep travel and cooling together / 联合移动与冷却
+
+```sh
+python -c 'import json,sys; print(json.dumps(dict(json.load(sys.stdin),stroke_divisions=4,stroke_timing=True)))' < examples/pair_heat.json | os-physics - --fields history/0/stroke_replay/probes_K,history/1/stroke_replay/probes_K
+```
+
+For pair_heat with stroke_divisions, enable stroke_timing to keep the
+work centroid and partner motion on the same clock. On each piece let
+v₀ and v₁ be the paired modal weights at the two ends, z the decay rate
+times piece duration. Replace the moving weight by its secant. Bound the
+error using the two interior cubic Bernstein coefficients of the shape
+numerator minus the secant times its denominator, divided by the minimum
+quadratic denominator coefficient when positive. Multiply this error by
+the largest thermal factor. The product of the secant with the exponential
+has second derivative bounded in normalized time by
+
+```text
+max(decay) × (2 |z| |v₁−v₀| + z² max(|v₀|,|v₁|)).
+```
+
+Allow one eighth of this for linear interpolation, then average the line
+at both limits of the heat centroid. Intersect with the original range,
+keeping that original range if the denominator test fails or numerical
+intervals disagree. This refines only the independent stroke temperatures.
+Thermal arithmetic, chart reconstruction, the mechanical path and the
+discretization remain conditional. Recorded work warnings are unchanged.
+
+在 pair_heat 中同时给出 stroke_divisions 和 stroke_timing=true 可共用功
+重心和配对位置的时间坐标。逐片用两端直线代替配对模态权重。形函数
+分子减去直线乘分母，取三次 Bernstein 中间两项的绝对最大值除以分母
+二次系数正下界，再乘最大衰减因子。直线乘指数的二阶导数上界见上式，
+z 为衰减率乘片时长。取八分之一作为插值误差，在线性插值上代入发热
+重心两端。与原范围取交集，分母检验失败或数值区间冲突则保留原范围。
+只改独立弦重算的温度；未认证热学舍入、几何重建、运动及离散误差。
+保留原功记录的警告。
+
+For four divisions the synthetic first right-minus-left range changes
+from [−12.98,48.63] to [17.33,20.71] mK. The return gives [−74.35,−70.21]
+mK with timing enabled. 四分弦合成例中首次右减左由 [−12.98,48.63] 收窄到
+[17.33,20.71] 毫开，回程为 [−74.35,−70.21] 毫开。

@@ -4,10 +4,10 @@ from fractions import Fraction as Q
 import numpy as np
 
 from .contact_trace import trace, _envelope
-from .slip_work import _bounds, _interval
+from .slip_work import _bounds, _interval, _timing
 
 
-def _segments(stroke, divisions, panels):
+def _segments(stroke, divisions, panels, timing=False):
     a, b = map(Q, stroke["cap_Pa"])
     s, v = (tuple(map(Q, stroke[key])) for key in ("initial_Pa", "change_Pa"))
     k = Q(stroke["stiffness_Pa_m"])
@@ -15,7 +15,8 @@ def _segments(stroke, divisions, panels):
     bary = np.asarray(stroke["bary"])
     for j in range(divisions):
         lo, hi = Q(j, divisions), Q(j+1, divisions)
-        result = _bounds(s, v, a, b, k, lo, hi, panels)
+        profile = [] if timing else None
+        result = _bounds(s, v, a, b, k, lo, hi, panels, profile)
         if result is None:
             raise ValueError("outside initial disk in independent replay, check disk_storage")
         bounds, onset = result
@@ -26,11 +27,19 @@ def _segments(stroke, divisions, panels):
         right = start+(end-start)*hi
         window = _interval((left, right))
         centre, radius = _envelope(bary, *window)
-        yield bounds, dict(work_range_J_m2=_interval(bounds), nodes=stroke["nodes"],
-                           fraction=window, centre=centre, radius=radius)
+        piece = dict(work_range_J_m2=_interval(bounds), nodes=stroke["nodes"],
+                     fraction=window, centre=centre, radius=radius)
+        if timing and window[1] > window[0]:
+            centroid = _timing(profile, a, b, k, bounds)["centroid"]
+            # Map into local support coordinates before converting to floats.
+            x, y = map(Q, window)
+            means = [(start+(end-start)*Q(t)-x)/(y-x) for t in centroid]
+            piece.update(mean_fraction=_interval((max(Q(0), means[0]), min(Q(1), means[1]))),
+                         bary=bary)
+        yield bounds, piece
 
 
-def independent(path, divisions, panels, area):
+def independent(path, divisions, panels, area, timing=False):
     if any(type(i) is not int or i < 1 for i in (divisions, panels)):
         raise ValueError("positive integer stroke divisions and integration panels required")
     r = trace(path["platen_reference_yz_m"], path["faces"], path["platen_xyz_m"],
@@ -42,7 +51,7 @@ def independent(path, divisions, panels, area):
     for stroke in r["strokes"]:
         j = stroke["leg"]
         rows[j]["strokes"] += 1
-        for bounds, piece in _segments(stroke, divisions, panels):
+        for bounds, piece in _segments(stroke, divisions, panels, timing):
             sums[j] = [x+y for x,y in zip(sums[j], bounds)]
             rows[j]["pieces"].append(piece)
     for row, pair in zip(rows, sums):

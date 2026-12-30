@@ -89,3 +89,24 @@ class PairHeat(unittest.TestCase):
         a, b = first["stroke_replay"]["work_range_J"]
         self.assertAlmostEqual(a, .625-1/16)
         self.assertAlmostEqual(b, .625-1/16)
+
+    def test_timed_reversal(self):
+        case = dict(self.data, stroke_divisions=4)
+        for matrix in (np.eye(4), np.eye(4)-.25*np.ones((4, 4))):
+            case["conductance_W_K"] = matrix.tolist()
+            prior = solve(case)["history"]
+            current = solve(dict(case, stroke_timing=True))["history"]
+            old = np.zeros(4)
+            for j, row in enumerate(current):
+                def rate(t):
+                    y = .75*(1-t if j else t)
+                    return expm(matrix*(t-1)) @ (.375*np.array([1., .875-y, y, .125]))
+                old = expm(-matrix) @ old+quad_vec(rate, (1+j)/6, 1.)[0]
+                low, high = np.array(row["stroke_replay"]["end_range_K"]).T
+                x, y = np.array(prior[j]["stroke_replay"]["end_range_K"]).T
+                self.assertTrue(np.all((x <= low) & (high <= y)))
+                self.assertTrue(np.all((low <= old+1e-14) & (high >= old-1e-14)))
+                self.assertLess(sum(high-low), .3*sum(y-x))
+                self.assertEqual(row["over_capacity"], prior[j]["over_capacity"])
+        with self.assertRaises(ValueError):
+            solve(dict(self.data, stroke_timing=True))
