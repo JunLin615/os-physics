@@ -1169,3 +1169,57 @@ refinement. Agreement here is not a spatial error bound.
 
 空间三角形各四分后，1572 点中 431 点可能不同。两弦差值
 24.04879 ± 0.740 nJ。两档接近不构成空间误差界。
+
+## Rebalance with time-resolved heat · 分段热输入下的再平衡
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_partner_feedback test_partner_temperature test_partner_steps test_partner_adjoint test_contact_trace
+python -Werror -m benchmarks.shoe_partner_feedback --bins 1 --order 12
+python -Werror -m benchmarks.shoe_partner_feedback --bins 4 --order 4 --projected
+```
+
+Each thermal bin now receives its integrated friction work with a
+constant rate and its own clipped mean conductance. Use the augmented
+exponential to compute both terminal storage and integrated conduction
+and exchange. In Python pass `capture={}` as a retained dictionary
+to `cycle` and inspect `legs[j]["bins"][k]` for nodal energy terms
+in joules. `end_K` lists temperature rises in shoe then sheet order.
+`shoe_out_J` is positive out of the shoe. Mechanical motion still uses
+one affine path per leg between rebalanced endpoints. The projected
+case uses the centre of the allocation intervals. The coupled solve
+does not propagate the radii.
+
+各热时段按分得的耗散匀速发热，使用本段裁切平均热导。增广指数同时
+得到末态储能、累计导热与界面换热。调用 cycle 时传入留存的空字典
+capture，可按程和段索引查看节点热账（焦耳）。end_K 先列垫块再列平板
+温升，shoe_out_J 向垫块外为正。力学仍在每程端点重平衡，程内顶点按直线
+运动。投影方案取分配区间中心，未向耦合解传递半径。
+
+```sh
+python -Werror -m benchmarks.shoe_partner_feedback --bins 4 --order 4 --projected --reentry reset
+```
+
+With four projected bins per leg and four Gauss times per bin, both
+reentry models reach the requested temperature update tolerance in
+three passes. With carry and reset, final compression is 38.99713509
+and 38.99713564 N. Return losses are 149.932067 and 149.956112 µJ.
+The difference is 24.0445 nJ after independent rebalancing. The
+fixed-motion radius does not transfer to this comparison. Final sheet
+peaks are 3.235442 and 3.235782 mK.
+
+每程四段，每段四个高斯时刻，用投影分配中心，两种假设均在第三轮达到
+温升改变量容差。继承和清零的末态压紧力分别为 38.99713509 和
+38.99713564 N，回程耗散 149.932067 和 149.956112 µJ。独立重平衡
+后的差值 24.0445 nJ 不能沿用固定运动下的半径。末态平板最高温升
+分别为 3.235442 和 3.235782 mK。
+
+With carry and a single exponential step using the twelve-time
+mean conductance, transfer into the shoe is 801.809 nJ versus
+791.940 nJ with four projected bins. Compression decreases by
+0.0262 µN between these two calculations. Changing the bin count
+also changes the release weights and conductance quadrature here.
+
+继承时，采用十二时刻平均热导的单步矩阵指数累计流入垫块 801.809 nJ，
+四段投影计算为 791.940 nJ。后者压紧力降低 0.0262 µN。本次对比也改变
+了放热分配和热导求积。
