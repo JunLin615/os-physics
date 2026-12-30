@@ -3963,3 +3963,78 @@ differences include changes in both work and gain estimation.
 
 不分给体力时两窗半径为 10.165 和 134.184 µm。混合算例仅首窗变窄。
 纯应力计算沿用 x/b≤1 的二次式简化，差异同时包含余功及增益估计变化。
+
+### Equilibrated patch work / 自平衡测区余功
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.base_probe_fan_relax --order 2
+python -Werror -m benchmarks.base_probe_fan_relax --order 3
+python -Werror -m benchmarks.base_probe_staggered_bound --p 3 --steps 2 --average --fan-order 3
+```
+
+Keep the rational fan weights and the 20 mm square patch. Subtract
+the projection of its stress on the planar and mixed potential fields
+used for the dynamic residual, here with one constant time coefficient.
+Each subtracted field is symmetric, divergence free and has zero
+traction on each free face, including the patch. Thus the applied
+traction is unchanged. The exact squared projection in the isotropic
+complementary norm can be subtracted from the original work. This
+still bounds the compliance with positive zz reinforcement.
+
+Use distance from tip divided by length t∈[0,1]. For a ray (1,a,b)
+the normalized Legendre coordinates are 1−2t, η−4at and ζ−4bt, with
+η∈[0.4,0.8] and ζ∈[0,0.4]. Integrate the two transverse polynomials
+exactly by their primitives. The prism volume fraction is 1/25, so a
+unit ray weight gives mean axial stress 2500/25=100 Pa. For potential
+order m the index degrees start at most m−1 per axis. Boundary factors
+add at most eight total degrees and two differentiations remove two.
+The degree in any axis is at most m+3, total at most 3m+3. Integrating
+the Lagrange basis through that total degree in t recovers all required
+moments in rational arithmetic. Only these cross terms use polynomial
+moments. The original fan norm retains the exact overlapping volumes.
+
+保持原有有理扇形权重和 20 mm 方形测区。将应力投影到动态余功已用
+的平面和混合应力势空间，时间只保留常量。扣去的每个场均对称、无散、
+自由面零牵引，故测区牵引不变。自原余功中减去各向同性余功范数下
+投影模方，仍可约束 zz 正增强模型的柔度。
+
+取距自由端的距离除以长度为 t，沿斜棱柱用上述归一化坐标。横向两维
+用原函数积分。棱柱占总体积 1/25，单位射线权重的平均轴向应力为
+100 Pa。m 阶应力势的各向初始次数不高于 m−1，边界因子至多增加八次，
+再求两次导数，故各向次数至多 m+3，总次数至多 3m+3。对 t 的拉格朗日
+基函数求有理积分即可得到所需交叉矩。扇形场原余功仍按精确交叠体积算。
+
+| Order / 阶数 | y upper / 上界 m/N | z upper / 上界 m/N |
+|---|---:|---:|
+| 0 | 0.00216548 | 0.00215542 |
+| 2 | 0.00183536 | 0.00177586 |
+| 3 | 0.00145706 | 0.00153712 |
+| 4 | 0.00117851 | 0.00128314 |
+
+Repeat the last command with --fan-order 4. Read the rational
+best_lower_m and best_upper_m in rows[2], component 1 (z). For
+11–33 ms the interval in µm moves from approximately [−0.82441,
+56.90647] at order three to [1.66792,54.41414] at order four. The
+degree-three displacement trial, averaged work and all 17 weighted
+work histories are unchanged. Only the static stress space for
+compliance changes. The selected decay rate is 20 per second. At
+zero rate the fourth-order radius is 30.866 µm, still exceeding
+the trial reading of 28.041 µm.
+
+This establishes a positive final z reading conditional on the fixed
+synthetic continuum, drive, mounting, sensor and timing assumptions.
+The other five axis-window intervals include zero. The large enclosure
+does not establish 10 nm accuracy, reverse the 12.931 nm discrete
+failure or constitute another independent holdout.
+
+末条命令将 --fan-order 改成 4，读取 rows[2] 中 best_lower_m 和
+best_upper_m 的分量 1 (z)，均为有理数字符串。11–33 ms 区间从三阶的
+约 [−0.82441,56.90647] µm 变为四阶的 [1.66792,54.41414] µm。
+位移试场仍为三阶，平均余功和 17 档加权余功逐项不变，变化只来自
+静态柔度的应力空间。选中速率为 20 每秒。若取零速率，四阶半径
+30.866 µm 仍大于试值 28.041 µm。
+
+在给定合成连续体、激励、夹持、传感器与计时假设下，末窗 z 读数为正。
+其余五个分量窗口仍含零。区间宽度不足以支持 10 nm 精度，保留
+12.931 nm 离散失败。此处复用旧记录。
