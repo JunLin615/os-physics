@@ -1,0 +1,9 @@
+{
+  "kind": "force_gates",
+  "source": "Synthetic triangular load with two overlapping rectangular exposures",
+  "times_s": [0, 1, 2],
+  "force_N": [0, 4, 0],
+  "error_N": [0.25, 0.25],
+  "gates": [[0.5, 1.25, 1], [0.75, 1.5, -1]],
+  "shift_s": [-0.5, 0.5]
+}

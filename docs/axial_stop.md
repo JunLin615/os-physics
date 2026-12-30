@@ -1421,3 +1421,39 @@ synthetic unit springs have 48 positive-area regions. The spring at x=0
 peaks at 20/43 N with a witness at (1, 251/4300).
 此例 24 根单位弹簧有 48 个正面积区域，x=0 处弹簧峰值 20/43 N，
 一组见证为 (1, 251/4300)。
+
+### Common trigger and force error / 共用触发与力误差
+
+```sh
+os-physics examples/force_gates.json
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.axial_force_gates | os-physics -
+```
+
+Give force_gates nonnegative force_N at increasing times_s, an absolute
+error_N for each linear span, and rectangular gates [start_s, end_s,
+signed weight]. Add one shift from shift_s to every gate. Sum the
+weighted means in N. Combine overlapping densities before choosing
+pointwise force limits, clipping the lower curve at zero. Split shifts
+when a gate edge crosses a knot or clipping point. Each integral is
+quadratic on a piece, so endpoints and an interior stationary point
+suffice. The calculation uses rational input values and rounds range_N
+outward. envelope_shift_s gives approximate optimizers of the envelopes,
+which can allow errors inconsistent with the coupled physical path.
+
+The second command uses the checked continuum prefix with a 4 nm gap
+increment and a 0.01 K bath increment at 256 Hz. For the left rod,
+5.75–6 s minus 5.875–6.125 s with a shared ±0.25 s shift gives about
+[−2.5064, 12.2717] N. The upper envelope peaks near +0.18985 s.
+The upstream tube excludes floating-point error. This synthetic result
+does not settle the sign or bound errors in the instrumentation.
+
+按递增时刻给出非负力、每段线性插值的绝对误差，以及各矩形窗的起止秒数
+和有符号权重。所有窗共用同一时偏，输出加权均力之和。时间重叠处先合并
+密度，再选逐点上下界，力下限截到零。窗边越过节点或截断点时分段，
+每段二次积分只需比较端点与内部驻点。按输入值作有理运算，范围向外
+舍入。返回的时偏近似给出包络极值，逐点误差未必能同时在耦合历程实现。
+
+第二条命令用 256 Hz、间隙增量 4 纳米、浴温增量 0.01 K 的连续体已核验
+前缀。左杆两窗均力相减，共用 ±0.25 秒时偏，范围约为 [−2.5064,12.2717]
+牛，上界约在 +0.18985 秒达到。上游未计浮点误差。合成结果未能确定符号，
+也不包含仪器误差。

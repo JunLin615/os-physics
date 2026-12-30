@@ -27,6 +27,7 @@ _MODELS += ("pair_work",)
 _MODELS += ("pair_heat",)
 _MODELS += ("slip_work",)
 _MODELS += ("axial_touch",)
+_MODELS += ("force_gates",)
 
 
 def capabilities():
