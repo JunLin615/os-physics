@@ -40,7 +40,8 @@ def remap(old_m, new_m, old_axes, new_axes, old_pairs, new_pairs, state, kt_Pa_m
             or min(slip.min(), loss.min()) < 0):
         raise ValueError("need finite local shear and nonnegative slip and loss per old cell")
     source, target, cells, areas, rejected = [], [], [], [], []
-    for i, j in overlap._pairs(old, new):
+    # _pairs treats identical objects as an intra-mesh duplicate search.
+    for i, j in overlap._pairs(old, new.view()):
         for area, triangle in overlap._clip(old[i], new[j]):
             if old_pairs[i] != new_pairs[j]:
                 rejected.append(dict(source=i, target=j, area_m2=float(area),
@@ -108,11 +109,13 @@ def unload(state, kt_Pa_m, cap_Pa, relative_change_m):
 
 
 def replace_after_release(old_m, new_m, old_axes, new_axes, old_pairs, new_pairs,
-                          state, kt_Pa_m, cap_Pa, relative_change_m, tolerance=1e-10):
+                          state, kt_Pa_m, cap_Pa, relative_change_m, tolerance=1e-10,
+                          *, release_level=0):
     """Replace changed planar partners after prescribed unloading, leaving matches fixed.
 
     The changed part of each old triangle follows its own affine path to
-    separation. New partners start relaxed, with no prior contact history.
+    separation. Supply constant or three nodal displacement increments
+    per old face in old local axes. New partners start relaxed.
     """
     row = remap(old_m, new_m, old_axes, new_axes, old_pairs, new_pairs,
                 state, kt_Pa_m, tolerance)
@@ -135,24 +138,35 @@ def replace_after_release(old_m, new_m, old_axes, new_axes, old_pairs, new_pairs
     # cannot erase a small heat pulse through subtraction.
     cap = np.asarray(cap_Pa, float)
     motion = np.asarray(relative_change_m, float)
-    if cap.shape != (len(old),) or motion.shape != (len(old), 2):
-        raise ValueError("provide one release path per old triangle")
+    if (cap.shape != (len(old),) or motion.shape not in ((len(old), 2), (len(old), 3, 2))
+            or type(release_level) is not int or release_level < 0):
+        raise ValueError("provide constant or nodal paths per old triangle and nonnegative release_level")
     changed = src[len(row["source"]):]
     archive = []
     if changed:
-        initial = dict(shear_Pa=np.asarray(state["shear_Pa"])[changed],
-                       slip_m=np.zeros(len(changed)), dissipated_J_m2=np.zeros(len(changed)))
-        released = unload(initial, kt_Pa_m, cap[changed], motion[changed])
-        for j, part in enumerate(row["rejected"]):
-            i = part["source"]
-            archive.append(dict(**part, old_pair=old_pairs[i], new_pair=new_pairs[part["target"]],
+        from .surface_contact import _interior
+        rule = _interior(release_level) if motion.ndim == 3 else np.full((1, 3), 1./3)
+        for part in row["rejected"]:
+            i, j = part["source"], part["target"]
+            points = rule @ np.asarray(part["triangle_m"])
+            left = overlap._shape(old[i], np.linalg.inv(old[i, 1:]-old[i, 0]), points)
+            right = overlap._shape(new[j], np.linalg.inv(new[j, 1:]-new[j, 0]), points)
+            shear = np.asarray(state["shear_Pa"][i], float)
+            initial = dict(shear_Pa=np.tile(shear, (len(rule), 1)),
+                           slip_m=np.zeros(len(rule)), dissipated_J_m2=np.zeros(len(rule)))
+            path = left @ motion[i] if motion.ndim == 3 else np.tile(motion[i], (len(rule), 1))
+            released = unload(initial, kt_Pa_m, np.full(len(rule), cap[i]), path)
+            loss = np.asarray(released["dissipated_J_m2"])*(part["area_m2"]/len(rule))
+            archive.append(dict(**part, old_pair=old_pairs[i], new_pair=new_pairs[j],
                                 old_axes=np.asarray(old_axes[i], float).tolist(),
-                                old_shear_Pa=np.asarray(state["shear_Pa"][i], float).tolist(),
+                                old_shear_Pa=shear.tolist(),
                                 cap_Pa=float(cap[i]), relative_change_m=motion[i].tolist(),
                                 prior_slip_m=float(state["slip_m"][i]),
                                 prior_J=float(state["dissipated_J_m2"][i])*part["area_m2"],
-                                release_slip_m=released["slip_m"][j],
-                                release_J=released["dissipated_J_m2"][j]*part["area_m2"]))
+                                release_slip_m=float(np.mean(released["slip_m"])),
+                                source_nodal_J=(loss @ left).tolist(),
+                                target_nodal_J=(loss @ right).tolist(),
+                                release_J=float(loss.sum())))
     zero = [0.]*len(changed)
     refreshed = dict(shear_Pa=row["state"]["shear_Pa"]+[[0., 0.] for _ in changed],
                      slip_m=row["state"]["slip_m"]+zero,
@@ -161,7 +175,7 @@ def replace_after_release(old_m, new_m, old_axes, new_axes, old_pairs, new_pairs
     restart = dict(source=src, target=dst, triangles_m=cells, areas_m2=weights,
                    axes=np.asarray(new_axes, float)[dst].tolist(),
                    pairs=[new_pairs[j] for j in dst], state=refreshed)
-    return dict(result, archive=archive, restart=restart,
+    return dict(result, archive=archive, restart=restart, release_level=release_level,
                 release_J=sum(a["release_J"] for a in archive))
 
 
