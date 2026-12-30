@@ -2920,3 +2920,30 @@ partner replacement or convergence claim.
 末态闭合耗散 4.526、9.282 nJ，一级变为 4.650、10.156 nJ。全程
 n=2 零级为 3.479、7.503 nJ。合成配对仍超限，未重启热场，未换
 伙伴，不能判定收敛。
+
+#### Timing of returned heat / 返热时刻
+
+`python -m benchmarks.shoe_strip_pulse` freezes the rocking path
+without remeshing or thermal feedback. Isolate the last 1 ms at
+zero initial temperature rise. Replay affine pressure and motion at
+common material points. Split loss into equal time bins and count
+opening, entry and persistence **within each bin**. A point can thus
+contribute to different categories across bins. Compare the full heat
+return against the same nodal totals spread uniformly. Each pair of
+outputs lists binned then uniform results. Both use moving exchange
+and backward Euler bulk conduction.
+
+On one brick with eight bins and level 1, 13.116 nJ gives bath heat
+0.234 and 0.394 pJ. Midpoint nodal maxima are 9.30 and 23.51 nK
+although the final maxima differ by under 0.004 nK. Level 0 gives
+12.279 nJ, so spatial integration remains material. Synthetic fixed
+pairing exceeds the offset limit. No continuous time bound.
+
+冻结不换网格、无热反馈的摇摆路径。单独计算最后 1 ms 从零温升开始的
+响应，在共同材料点重放线性压力和运动。按等长时段分配耗散，每段内
+区分开离、进入和持续接触，同一点在不同段可归入不同类。各输出对依次
+为分时返热和相同节点总能量均摊，两者都用移动换热与体内后向欧拉。
+
+单砖八段一级求积，13.116 nJ 使热浴获得 0.234 和 0.394 pJ。中点节点
+最大温升 9.30 和 23.51 nK，末态最大值之差却小于 0.004 nK。零级
+耗散为 12.279 nJ，仍受空间积分影响。合成配对超限，无连续时间界。
