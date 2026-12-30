@@ -90,15 +90,13 @@ def exposures(h, tau, windows, disp, velocity, acceleration):
     return (np.diff(np.asarray(area)[indices])/np.diff(windows))[:, 0]
 
 
-def study(p=2, steps=2, tiles=2, count=4):
+def trial(p, steps):
     if type(steps) is not int or steps < 1 or type(p) is not int or p < 2:
         raise ValueError("positive steps per ms and degree >= 2 required")
-    compliance = solve(tiles, count)["approximate_m_N"]
     data = case([2, 1, 1], "")
     drive = acceleration_drive(data["times_s"], data["acceleration_logs"], 3)
     alpha, beta = data["mass_per_s"], data["stiffness_s"]
     M, K, load = assemble(p)
-    read = np.asarray(analytic(p)[3], dtype=float)
     h = .001/steps
     times = np.arange(100*steps+1)*h
     acc = np.array([np.interp(times, drive["times_s"], x)
@@ -112,9 +110,17 @@ def study(p=2, steps=2, tiles=2, count=4):
             K @ u[:, k]+load @ (acc[:, k]+acc[:, k+1])/2))
         u[:, k+1] = u[:, k]+h*mid
         v[:, k+1] = 2*mid-v[:, k]
+    return data, h, acc, u, v
+
+
+def study(p=2, steps=2, tiles=2, count=4):
+    data, h, acc, u, v = trial(p, steps)
+    compliance = solve(tiles, count)["approximate_m_N"]
+    read = np.asarray(analytic(p)[3], dtype=float)
+    alpha, beta = data["mass_per_s"], data["stiffness_s"]
     # Midpoint knots imply a quadratic Hermite interpolant.
     dv = np.diff(v)/h
-    integral = np.zeros(len(times)-1)
+    integral = np.zeros(v.shape[1]-1)
     nodes, weights = leggauss(3)
     for node, weight in zip((nodes+1)/2, weights/2):
         vel = v[:, :-1]+node*h*dv

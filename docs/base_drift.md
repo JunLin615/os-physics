@@ -2661,3 +2661,35 @@ S−Cε(u+βu′) 的余功 D²。误差速度试乘误差方程，对刚度阻�
 正归一化滞后与曝光平均不放大此最大值。局部矩阵指数推进试值滞后与积分。
 p=3、每毫秒四步，两窗约 −1.485、−72.200 µm，误差估计约 135、665 µm。
 估计过宽，10 nm 未决。推导假定精确算术，数值计算未包络浮点误差。
+
+### Rational residual replay / 有理残差复算
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.base_probe_exact_residual --p 3 --steps 4
+```
+
+Use the floating midpoint solve only to propose knot velocities. Round
+the coefficients to multiples of 10⁻¹⁴ m/s and integrate linear velocity
+exactly from rest. Reconstruct the stress above in rational Legendre
+coefficients in space and local time. Integrate its squared discrepancy
+by orthogonality in all four coordinates. Use the exact synthetic decimal
+drive, the rational tiled compliance and an upward square root.
+
+For the quadratic trial trace f the lag equation has a particular solution
+f−τf′+τ²f″. Enclose the remaining exponential by alternating Taylor sums
+through degrees 17 and 18, round the lag outward and integrate via the
+lag equation. The fractional trial intervals are widened by the energy
+allowance for the stated linear model. At degree 3 and four steps/ms the
+allowances remain about 135.20 and 665.06 µm. Neither exposure sign nor
+a 10 nm decision follows. This is conditional on the assumed geometry,
+damping, pulse and exact nominal windows. It does not validate another
+solver's arithmetic, certify a device or cover clock uncertainty.
+
+浮点中点求解只提供节点速度建议。系数取 10⁻¹⁴ m/s 的整数倍，从静止
+精确积分分段线性速度。用空间和局部时间有理勒让德系数重建上述应力，
+四维正交积分残差平方，采用精确合成十进制驱动、有理分区柔度及向上
+取整平方根。二次试值 f 对应滞后特解 f−τf′+τ²f″。用 17、18 阶交错
+泰勒和包住剩余指数，滞后向外取整，再按滞后方程积分。对所设线性模型，
+试值分数区间两侧加能量允许量。三阶、每毫秒四步仍约为 135.20 和
+665.06 µm，无法确定符号或作 10 nm 判断。仅适用于指定几何、阻尼、
+脉冲和准确名义窗，未验证其他求解器的算术，未认证设备或覆盖时钟误差。

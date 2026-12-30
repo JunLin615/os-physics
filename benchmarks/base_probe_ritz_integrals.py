@@ -26,7 +26,7 @@ def line(degree, tenths, clamp):
     return [basis.T @ a @ basis for a in (m, s, b)], m[0] @ basis
 
 
-def patch(p, left, right):
+def patch_rational(p, left, right):
     # Exact rational Legendre means for rational endpoints on [-1, 1].
     def values(x):
         P = [Fraction(1), x]
@@ -37,7 +37,11 @@ def patch(p, left, right):
     a, b = values(left), values(right)
     averages = [Fraction(1)]+[(b[j+1]-b[j-1]-a[j+1]+a[j-1])/((2*j+1)*(right-left))
                             for j in range(1, p+1)]
-    return np.array([np.longdouble(x.numerator)/x.denominator for x in averages])
+    return averages
+
+
+def patch(p, left, right):
+    return np.array([np.longdouble(x.numerator)/x.denominator for x in patch_rational(p, left, right)])
 
 
 def analytic(p):
