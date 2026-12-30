@@ -12,7 +12,7 @@ from .shoe_tolerance import hot_time
 from .shoe_tree import FAILURES
 
 
-def history(signed_Pa, areas_m2, positions_m, times_s, *, mu=.2, kt_Pa_m=1e12):
+def history(signed_Pa, areas_m2, positions_m, times_s, *, mu=.2, kt_Pa_m=1e12, deposit=None):
     """Exact collinear return on each affine path, starting with zero shear."""
     p, area, x, t = [np.asarray(a, float) for a in
                      (signed_Pa, areas_m2, positions_m, times_s)]
@@ -49,30 +49,48 @@ def history(signed_Pa, areas_m2, positions_m, times_s, *, mu=.2, kt_Pa_m=1e12):
                          stored_J=float(stored), residual_J=float(work-loss-change),
                          reaction_N=float(-area@updated),
                          sliding_m2_s=float(dt*area@(active*sliding))))
+        if deposit is not None:
+            rows[-1]["nodal_J"] = deposit(area*abs(excess)*(onset+end)/(2*kt_Pa_m)).tolist()
         shear = updated
     return dict(steps=rows, dissipated_J=sum(r["dissipated_J"] for r in rows),
                 sliding_m2_s=sum(r["sliding_m2_s"] for r in rows),
                 max_abs_residual_J=max(abs(r["residual_J"]) for r in rows))
 
 
-def centroids(xyz, faces, p, level):
-    """Use the same material quadrature points at every time."""
+def weights(level):
     if type(level) is not int or level < 0:
         raise ValueError("nonnegative integer levels required")
-    a, b, c = xyz[faces].transpose(1, 0, 2)
-    area = np.linalg.norm(np.cross(b-a, c-a), axis=1)/2
     points = np.eye(3)[None]
     for _ in range(level):
         a, b, c = points.transpose(1, 0, 2)
         u, v, w = (a+b)/2, (b+c)/2, (c+a)/2
         points = np.concatenate([np.stack(tri, axis=1) for tri in
                                  ((a, u, w), (u, b, v), (w, v, c), (u, v, w))])
-    values = p[:, faces]@points.mean(axis=1).T
+    return points.mean(axis=1)
+
+
+def centroids(xyz, faces, p, level):
+    """Use the same material quadrature points at every time."""
+    a, b, c = xyz[faces].transpose(1, 0, 2)
+    area = np.linalg.norm(np.cross(b-a, c-a), axis=1)/2
+    points = weights(level)
+    values = p[:, faces]@points.T
     return values.reshape(len(p), -1), np.repeat(area/len(points), len(points))
 
 
+def projection(nodes, faces, level):
+    """Transpose of P1 interpolation, acting on integrated sample losses."""
+    shape = weights(level)
+
+    def deposit(loss):
+        local = loss.reshape(len(faces), len(shape))@shape
+        return np.bincount(faces.ravel(), weights=local.ravel(), minlength=nodes)
+
+    return deposit
+
+
 def compare(divisions=2, fraction=.5, levels=(0, 2, 4), samples=(1, 2, 4),
-            travel_m=3e-7, capacity=1e6, method="DOP853"):
+            travel_m=3e-7, capacity=1e6, method="DOP853", nodal=False):
     """Refine pressure sampling in time independently of face quadrature."""
     if (not samples or any(type(n) is not int or n < 1 for n in samples)
             or method not in ("DOP853", "Radau") or not 0 < travel_m < np.inf):
@@ -129,7 +147,8 @@ def compare(divisions=2, fraction=.5, levels=(0, 2, 4), samples=(1, 2, 4),
             trial["rules"].append(rule)
             try:
                 sampled, area = centroids(xyz, faces, p, level)
-                rule.update(history(sampled, area, x, duration*u))
+                deposit = projection(len(xyz), faces, level) if nodal else None
+                rule.update(history(sampled, area, x, duration*u, deposit=deposit))
             except FAILURES as exc:
                 rule["unresolved"] = str(exc)
     return result
