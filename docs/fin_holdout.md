@@ -1606,3 +1606,29 @@ rod logger averaged.
 实际平均温差 15 K。两端过零处分段，加权被积式最高 15 次，每段八点
 高斯积分。未计转换器滞后、削顶、数值舍入和未知采样，不能确定原记录
 采用何种平均次序。
+
+### Shared errors during an exposure / 曝光内共同误差
+
+```sh
+python -c 'from pathlib import Path;import json; d=json.loads(Path("examples/type_t_window.json").read_text());print(json.dumps(dict(d,common_error_K=1)))' | os-physics - --fields indicated_range_C
+```
+
+Optional hot_error_K and reference_error_K are independent nonnegative
+bounds, scalar or one per knot with linear interpolation. Add a common
+error of either sign up to common_error_K (scalar) simultaneously to
+both junctions, keeping compensation fixed. The error may vary freely
+within the exposure. With positive aperture and increasing E, take
+opposite independent extremes. Since E′ increases, the derivative
+of E(h+d)−E(r+d) in d has the sign of h−r. Split again where the
+junctions exchange order and at shifted zero crossings. A common
+error of 1 K gives 40.03731–40.09860 °C, versus 38.09480–42.03318 °C
+for independent 1 K errors without a common term. These ideal
+pointwise extremes allow switching at a crossing. A constant drift
+or a bounded rate may narrow them. Excludes arithmetic error.
+
+两路独立误差限可用标量或逐结点线性插值，另加同时作用于两接点的
+共同误差标量限幅。补偿固定，误差可在窗内自由变化。独立误差取
+相反端点，共同误差按两路温度高低选符号，另在次序互换及偏移后
+过零处分段。共同 1 K 对应 40.03731–40.09860 °C，各自独立 1 K
+则为 38.09480–42.03318 °C。若误差恒定或限速，范围可能更窄。
+不含舍入误差。
