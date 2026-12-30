@@ -916,3 +916,37 @@ m=8、N=1024、s=1、2、4 的局部转折为 3.997410、3.991120、
 0.880、0.933 mW。各母格均值在数值精度内保持，子格与母格温差最高
 达 1.28 K。两档细分均未从这些初值恢复原候选。此离散膜模型变化超出
 前述热核尾项余量，其他解与整体空间收敛未决。
+
+## Restoring nonuniform heat / 恢复非均匀热源
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.feedback_solid_source --fractions 0 .25 .5 .75 1
+```
+
+At child absorptance q, apply the child kernel to (1−x) P A q + x q.
+This preserves every parent integral at fixed q. The fraction x interpolates
+between two discretizations, with no material interpretation. Differentiate
+the normalized heating equation at fixed mean rise to find a local turn
+within 17.3–17.8 K. Search each side and separately 24–24.5 K, then check
+each child balance at the requested watts with the reconstructed source.
+
+At 3.995 W, N=1024, s=2, m=4, the turn rises from 3.993308 W at x=0
+to 3.995920 W halfway and 3.997410 W at x=1. The last case recovers
+317.48360, 317.59226 and 324.18534 K mean temperatures. For m=8 the
+turn stays below target at all five samples (3.991120, 3.991140,
+3.991135, 3.991105, 3.991051 W). The hotter bracket still yields
+324.15375 K at x=1. Retain missing brackets. Reflection restrictions,
+finite cutoffs and local solves leave other branches, stability and
+spatial convergence open.
+
+以子格吸收率 q 生成热源 (1−x) P A q + x q，作用于子格热核。
+固定 q 时各母格积分不变。x 只在两种离散间插值，没有材料含义。
+对指定均温升的归一化加热方程求导，在 17.3–17.8 K 内求局部转折。
+分两侧及另一区间 24–24.5 K 搜索，再按目标功率重建热源核对子格平衡。
+
+3.995 W、N=1024、s=2、m=4 时，x=0、0.5、1 的转折功率依次为
+3.993308、3.995920、3.997410 W，末档恢复均温 317.48360、317.59226、
+324.18534 K。m=8 时五个样点的转折均低于目标（3.991120、3.991140、
+3.991135、3.991105、3.991051 W），x=1 仍在高温区间得到 324.15375 K。
+保留未括住的区间。受反射限制、有限截断和局部求解影响，其他分支、
+稳定性和空间收敛未决。
