@@ -26,7 +26,7 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
            shape=None, axis_fractions=None, lifts_m=None, entry=False, ramp=False, exchange_order=None,
            rock_rad=None, restart=None, final_rise_K=None, path_rise_K=None,
            force_fronts=None, sample_normal=False, platen=None, sheet_path_K=None, repartner=False, clip_partner=False,
-           resident_level=None):
+           resident_level=None, reentry=None, trace_steps=1):
     """Extra y-shift of the platen at each endpoint, starting from zero anchors."""
     if not len(shifts_m) or not np.isfinite(shifts_m).all() or np.ndim(shifts_m) != 1:
         raise ValueError("supply one finite scalar shift per endpoint")
@@ -96,6 +96,9 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
     if resident_level is not None and (not clip_partner or type(resident_level) is not int
                                        or resident_level < 0 or mu <= 0.):
         raise ValueError("resident shear needs clipped partners, positive friction and a valid level")
+    if reentry is not None and (resident_level is None or reentry not in ("reset", "carried")
+                                or type(trace_steps) is not int or trace_steps <= 0):
+        raise ValueError("reentry requires a resident level, reset or carried and positive steps")
     if clip_partner and not repartner:
         raise ValueError("current overlap requires moving partners")
     if repartner and (not sample_normal or platen is None):
@@ -209,9 +212,15 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
                     partner["reaction_N"][:, 0] = check["platen_N"]
             if resident_level is not None:
                 from .shoe_partner_resident import loads
-                left, right, count, omitted = loads(
-                    [r["partner"] for r in rows]+[partner], yz, local, patch["kn_Pa_m"],
-                    patch["kt_Pa_m"], mu, resident_level, check["compression_N"])
+                args = ([r["partner"] for r in rows]+[partner], yz, local, patch["kn_Pa_m"],
+                        patch["kt_Pa_m"], mu, resident_level, check["compression_N"])
+                details = {}
+                if reentry is None or not rows:
+                    left, right, count, omitted = loads(*args)
+                else:
+                    from .shoe_partner_full import loads as full_loads
+                    left, right, count, details = full_loads(*args, reentry, trace_steps)
+                    omitted = 0.
                 shear.update(nodal_N=left.tolist(), force_N=left.sum(axis=0).tolist(),
                              closed_m2=check["active_m2"])
                 partner["reaction_N"][:, 1:] = right
@@ -295,7 +304,7 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
             row["partner"]["clipped"] = check
             if resident_level is not None:
                 row["partner"]["resident"] = dict(level=resident_level, points=count,
-                                                  omitted_cap_N=omitted)
+                                                  omitted_cap_N=omitted, **details)
         if force_fronts is not None:
             exact = operator(x[nodes], local, pressure, 1.) @ np.ones(len(nodes))
             row.update(sample_normal=sample_normal, samples=len(traction.weight),
