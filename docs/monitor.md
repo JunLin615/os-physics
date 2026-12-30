@@ -241,3 +241,42 @@ local_error_m 按每次读数覆盖偏移后的局部变形与噪声，
 differential_bias_m 限制近远固定偏置之差的绝对值。三次共用的
 常偏置抵消。按最坏情形相加，无统计独立假设。未计增益、间距和核形误差。
 合成例约 −0.63636 ± 0.87516 微弧度（半径向上取整），符号未决。
+
+### A change with grouped clock offsets / 分组钟差下的变化
+
+Run `os-physics examples/monitor_change.json`. Supply two near/far/near
+triples on one continuous common translation. The near−far signal is
+constant within each triple. Subtract the first angle from the second
+using a common baseline. A persistent differential zero cancels, so
+bound only its change in bias_change_m. Retain errors per observation,
+including any reuse. Each clock has one unknown additive shift for
+all its exposures. Speeds, accelerations and local budgets must hold
+over the full shifted history.
+
+Apply the preceding hinge area to the signed combination of all six
+gates. For each zero-total clock group the derivative with respect to
+its shift integrates common velocity against signed shutter mass.
+Integration by parts bounds it by acceleration times the absolute
+area under the signed cumulative mass. Integrate each linear span
+exactly, splitting at zeros. Take the smaller of this timing cost
+and separate speed costs. Nonzero groups use only the latter. One
+clock translates the entire hinge kernel without changing its area.
+All input numbers are treated as parsed, with rational arithmetic
+and outward conversion of interval endpoints.
+
+The synthetic 1.5 µrad change has 0.2 µrad timing allowance versus
+0.8 µrad for independent shifts. The two-clock interval still reaches
+−0.06584 µrad rounded down. For one shared clock set all six IDs to
+`one` and clock_jitter_s to `{"one":0.01}`. The lower endpoint then
+exceeds 0.134 µrad. The one-clock assumption needs separate evidence.
+
+两组三次近远近读数共用一条连续平移历程，组内近减远信号恒定。
+第二组角度减第一组，近远固定零差抵消，只计零差的变化和逐次局部误差。
+每个钟名对应一个全程固定时移，全部误差界须覆盖移窗后的历程。
+按六窗带符号组合计算曲率面积。每组有符号质量和为零时，对时移
+求导再分部积分，用加速度乘累计质量绝对面积限制导数，逐段线性
+过零处分割，与逐次速度界择小。质量和非零只用速度界。全共钟时
+核整体平移，面积不变。按解析输入做有理运算，区间端点向外舍入。
+合成变化 1.5 微弧度，分近远两钟后时移误差由 0.8 降至 0.2 微弧度，
+下端仍约 −0.06583，符号未决。全共钟下端超过 0.134 微弧度，该条件
+需另有依据。
