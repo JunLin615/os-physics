@@ -8,7 +8,8 @@ from .fixture_gate_loss import _jitter, compare
 
 
 def bracket(original, changed, first_s, last_s, short_s, long_s, small_s, large_s, *,
-            signs=(-1, 1, -1, -1), margin_nrad=0., iterations=12, budget=128, width_scale=1.):
+            signs=(-1, 1, -1, -1), margin_nrad=0., iterations=12, budget=128, width_scale=1.,
+            errors_nrad=None):
     """Verify a lower witness and an upper exclusion on the stored interpolants."""
     if (len(signs) != 4 or any(s not in (-1, 1) for s in signs)
             or type(iterations) is not int or iterations < 0
@@ -16,6 +17,9 @@ def bracket(original, changed, first_s, last_s, short_s, long_s, small_s, large_
         raise ValueError("need four signs, increasing radii and nonnegative margin and iteration count")
     if not 0 < width_scale < float("inf"):
         raise ValueError("width scale must be positive and finite")
+    if errors_nrad is not None and (len(errors_nrad) != 4
+                                   or not all(0 <= x < float("inf") for x in errors_nrad)):
+        raise ValueError("need four finite nonnegative spatial change error bounds")
     # Check damping, geometry, pulse and time compatibility once.
     shared = compare(original, changed, first_s, last_s, short_s, short_s, long_s)
     if "unresolved" in shared:
@@ -27,12 +31,20 @@ def bracket(original, changed, first_s, last_s, short_s, long_s, small_s, large_
                total_steps=[2*shared["substeps"], 4*shared["substeps"]], budget=budget, trials=[])
 
     out["width_scale"] = width_scale
+    if errors_nrad is not None:
+        # For a fixed sign, the adverse pointwise error is constant.
+        # Integrating over any duration gives the same signed loss.
+        out["errors_nrad"] = errors_nrad
+        pairs = [(coarse, [dict(row, tilt_nrad=F(row["tilt_nrad"])-s*F(e)) for row in fine])
+                 for (coarse, fine), s, e in zip(pairs, signs, errors_nrad, strict=True)]
 
     def check(r):
         w = r*F(width_scale)
         table = _jitter(pairs, (first_s, last_s, short_s, long_s), (r, w),
                         margin_nrad, budget, True, target=signs)
         row = next(x for x in table["patterns"] if x["signs"] == tuple(signs))
+        if errors_nrad is not None and "changes_nrad" in row:
+            row["adverse_changes_nrad"] = row.pop("changes_nrad")
         out["trials"].append(dict(radius_s=str(r), width_radius_s=str(w), **row))
         return row["status"]
 
@@ -64,6 +76,8 @@ if __name__ == "__main__":
     p.add_argument("--signs", nargs=4, type=int, default=(-1, 1, -1, -1))
     p.add_argument("--margin-nrad", type=float, default=0.)
     p.add_argument("--iterations", type=int, default=12)
+    p.add_argument("--errors-nrad", nargs=4, type=float,
+                   help="independent absolute spatial change errors in sign order")
     p.add_argument("--width-scale", type=float, default=1.,
                    help="ratio of width error radius to trigger error radius")
     p.add_argument("--budget", type=int, default=128)
