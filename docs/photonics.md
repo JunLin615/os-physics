@@ -637,3 +637,38 @@ but gives no uniform roundoff guarantee or field-solution uncertainty.
 规则的精确算术条件区间均落在 [−265.166,265.025] µrad 内。
 按原节点场和浮点求积坐标、权重用 50 位重算两端，平均复场差小于
 3e−16。该抽查不保证全区间舍入误差，也不涵盖物理场求解误差。
+
+### Rebuild the pupil / 重建光瞳权重
+
+```sh
+for flag in '' --fan; do
+  python -m benchmarks.feedback_pupil ../g32.json studies/gauge_motion.json --orders 12 24 36 $flag
+  python -m benchmarks.feedback_pupil ../g32.json studies/gauge_motion.json --orders 96 128 --bound-only $flag
+done
+```
+
+For the same off-center Gaussian, rebuild Legendre nodes and weights,
+triangle coordinates, taper, illumination, P2 tangents, normalization and
+complex film response at 50 digits from floating input data. At orders
+12, 24 and 36 the endpoint means with fixed nominal area differ from
+the double calculation by less than 2.6e−16. Recomputing area at each
+endpoint changes that comparison to about 6.7e−12 at order 36.
+The latter includes a change of physical assumptions.
+
+For an axial perturbation the tangent cross product N changes by u D
+with D_z=0. Bound the lateral lengths of N and D by the largest lengths
+of their degree-two Bernstein controls. Divide both by a positive lower
+bound on |N_z| from controls of one sign to obtain s,d. The relative
+change in |N| is at most ε=d(2s+d)/2 by differencing squared lengths.
+For ε<1, renormalization adds at most 2ε max|1+iug|/(1−ε) to the
+complex mean radius since the lossless film has |r|≤1. The nominal
+reference is unchanged. This bound also covers the continuous surface.
+
+相同离轴高斯照明下用 50 位从浮点输入重新生成节点、权重、三角形坐标、
+光照、变形面积和归一化复场。固定标称面积，12、24、36 阶两种规则
+端点差均小于 2.6e−16。若端点改用实际变形面积，36 阶差约 6.7e−12，
+含模型变化。轴向扰动不改变面积向量的 z 分量。用二次伯恩斯坦控制值
+界定横向分量和变化量，再用同号 z 分量下界归一化，按上式把面积变化
+加入复场半径。本例增加约 1.13e−9。96 阶未决，128 阶两种规则的相移
+均在 [−265.172,265.031] µrad 内。限精确算术及指定场，仍为正入射，
+未计入角度变化或求解场误差。端点核验不保证其余参数处的舍入误差。

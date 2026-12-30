@@ -66,7 +66,7 @@ def sweep(mass, bary, shift, dt, layer, wavelength_nm, temperature_K, gain_imag,
     return result
 
 
-def spatial_range(row, allowance):
+def spatial_range(row, allowance, *, area_allowance=0.):
     """Enclose continuous calibration and spatial integration together."""
     if "unresolved" in row:
         return dict(unresolved=row["unresolved"])
@@ -74,7 +74,9 @@ def spatial_range(row, allowance):
         raise ValueError("expected finite nonnegative spatial allowance")
     # Bound each normalized mean and vertex moment uniformly over real u.
     # The chord estimate covers only the quadrature curve between u samples.
-    error = row["chord_error"]+allowance*(1+sum(abs(x) for x in row["gain_imag"]))
+    if not 0 <= area_allowance < np.inf:
+        raise ValueError("need finite nonnegative area allowance")
+    error = area_allowance+row["chord_error"]+allowance*(1+sum(abs(x) for x in row["gain_imag"]))
     nominal = complex(*row["nominal_r"])
     values = np.array([complex(*z) for z in row["mean_r"]])
     rotated = values*(nominal.conjugate()/abs(nominal))
