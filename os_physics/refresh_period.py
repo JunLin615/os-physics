@@ -12,8 +12,21 @@ def _data(edges, optional):
     return edges, allowed, sum(1 << j for j in allowed)
 
 
-def _paths(edges, allowed, bits, p, charge=lambda amount: None):
-    if p >= edges or len(allowed) == edges:
+def _compatible(bands, start, end):
+    """Existence of one held value plus bounded drift through inclusive rows."""
+    values, error, step = bands
+    lo, hi = values[start]-error, values[start]+error
+    for j in range(start+1,end+1):
+        lo = max(lo-step, values[j]-error)
+        hi = min(hi+step, values[j]+error)
+        if lo > hi:
+            return False
+    return True
+
+
+def _paths(edges, allowed, bits, p, charge=lambda amount: None, bands=None):
+    if p >= edges or (len(allowed) == edges and
+                      (p >= 2 or bands is None or _compatible(bands, 0, edges))):
         yield F(p), F(p+1), None
         return
     # Misses have spacing q in [p,p+1) before taking integer bins.
@@ -41,6 +54,14 @@ def _paths(edges, allowed, bits, p, charge=lambda amount: None):
         for j in (last+p, last+p+1):
             if j not in allowed:
                 continue
+            if bands is not None and j == last+1:
+                start = last-1
+                for edge in reversed(history[:-1]):
+                    if edge != start:
+                        break
+                    start -= 1
+                if not _compatible(bands, start, j):
+                    continue
             # j-1 <= d+nq < j. Pair both bounds with all previous
             # bounds on d and with 0 <= d < q.
             lower = max(lo, F(j-1, n+1))
@@ -54,7 +75,7 @@ def _paths(edges, allowed, bits, p, charge=lambda amount: None):
                 stack.append(([*history, j], lower, upper))
 
 
-def shared(channels, interval=F(1, 5), work_limit=None):
+def shared(channels, interval=F(1, 5), work_limit=None, bands=None):
     """One common period. Retain a feasible open interval and missed edges for each phase."""
     data = [_data(n, opts) for n, opts in channels]
     if not data:
@@ -70,8 +91,8 @@ def shared(channels, interval=F(1, 5), work_limit=None):
     for p in range(1, max(row[0] for row in data)+1):
         bounds = [(F(p), F(p+1))]
         choices = []
-        for row in data:
-            paths = list(_paths(*row, p, charge))
+        for index, row in enumerate(data):
+            paths = list(_paths(*row, p, charge, None if bands is None else bands[index]))
             choices.append(paths)
             intervals = sorted(set((lo, hi) for lo, hi, _ in paths))
             common = []
@@ -107,7 +128,8 @@ def shared(channels, interval=F(1, 5), work_limit=None):
     raise ArithmeticError("no shared interval found")
 
 
-def solve(*, source, channels_K, interval_s, error_K=0., correction_K_s=0., work_limit=2000000):
+def solve(*, source, channels_K, interval_s, error_K=0., correction_K_s=0., work_limit=2000000,
+          whole_holds=False):
     """Bound one periodic refresh interval with independent phases and exact read intervals."""
     def decimal(x):
         if type(x) not in (float, int) or not math.isfinite(x):
@@ -123,7 +145,9 @@ def solve(*, source, channels_K, interval_s, error_K=0., correction_K_s=0., work
     if (interval <= 0 or min(error, rate) < 0 or type(work_limit) is not int or work_limit < 1):
         raise ValueError("check interval, error, correction rate and work limit")
     threshold = 2*error+interval*rate
-    channels, required = [], {}
+    if type(whole_holds) is not bool:
+        raise ValueError("whole_holds must be boolean")
+    channels, required, bands = [], {}, []
     for name, record in channels_K.items():
         if not isinstance(record, list) or len(record) < 2:
             raise ValueError("need at least two temperature readings per channel")
@@ -132,14 +156,19 @@ def solve(*, source, channels_K, interval_s, error_K=0., correction_K_s=0., work
             raise ValueError("supply temperatures in kelvin")
         allowed = [j for j in range(1,len(t)) if abs(t[j]-t[j-1]) <= threshold]
         channels.append((len(t)-1, allowed))
+        bands.append((t, error, interval*rate))
         required[name] = len(t)-1-len(allowed)
-    result = shared(channels, interval, work_limit)
+    result = shared(channels, interval, work_limit, bands if whole_holds else None)
     lo = F(result["spacing_inf"])
     q = F(result["example_spacing"])
-    return dict(source=source, required_edges=required, change_threshold_K=float(threshold),
+    output = dict(source=source, required_edges=required, change_threshold_K=float(threshold),
                 period_sup_s=result["period_sup_s"],
                 exact_sup_s=str(interval*lo/(lo-1)) if lo > 1 else None,
                 example_period_s=str(interval*q/(q-1)), example_spacing_ticks=str(q),
                 schedules={name: dict(first_skip_ticks=start, skipped_edges=edges)
                            for name,start,edges in zip(channels_K, result["example_first"],
                                                       result["example_misses"])})
+
+    if whole_holds:
+        output["whole_holds"] = True
+    return output

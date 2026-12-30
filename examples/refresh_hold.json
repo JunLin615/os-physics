@@ -1,0 +1,8 @@
+{
+  "kind": "refresh_period",
+  "source": "Synthetic staircase with adjacent but not global bin overlap",
+  "interval_s": 0.2,
+  "error_K": 0.005,
+  "channels_K": {"slow": [300, 300.01, 300.02, 300.03, 300.04]},
+  "whole_holds": true
+}

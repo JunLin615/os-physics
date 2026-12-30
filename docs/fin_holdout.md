@@ -1863,3 +1863,27 @@ one-unit edge test. With --fixed, zero error reproduces exact equality.
 示范周期三分之一秒。未要求整段保持对应同一真值。超过计算工作量
 限值不作排除。两份实测超温仅为比较差值而平移 273.15 K，不能解释
 为真实绝对温度。默认半格误差与固定模式分别对应上述两种边条件。
+
+### Whole holds / 整段保持
+
+```sh
+os-physics examples/refresh_hold.json --fields exact_sup_s,schedules
+```
+
+Set whole_holds to true to require one value plus a channel-specific
+bounded-rate correction throughout each hold. Start from the first
+reading interval, expand by one step of drift and intersect with
+the next interval. An empty intersection rules out this sequence
+of skipped updates. At a refresh the unconstrained new value can
+absorb any existing correction. There is no common drift across
+channels in this model. The synthetic five-reading staircase has
+overlapping adjacent bins but no three consecutive bins intersect.
+Its unbounded adjacent-only result becomes a 0.6 s supremum.
+For the scored examples the earlier spacing limits exceed two ticks.
+Skips are isolated there, so these hold constraints add nothing.
+
+启用 whole_holds 后，同次保持期间要求同一个值加分路限速修正。
+示值区间按单步漂移放宽后再与下一示值区间求交，空集排除整段。
+刷新后新值不受约束，可吸收已有修正。合成五级台阶逐对相交、
+连续三点不相交，周期从无上界收紧至 0.6 秒。已评分例中漏更新
+间距下限大于两步，没有连续漏更新，故不再收紧。
