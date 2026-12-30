@@ -271,3 +271,36 @@ def pair_exposure(nodes_m, faces, signed_Pa, offsets_m, limit_m, directions=32):
     if not np.all((0 <= lower) & (lower <= upper) & (upper <= total)):
         result["unresolved"] = "check roundoff in polygon integrals"
     return result
+
+
+def shift_interval(offsets_m, limit_m, direction):
+    """Feasible constant platen shift along an in-plane axis for frozen offsets.
+
+    Supply time × material node × 2 body-minus-platen offsets. Use all
+    patch vertices, including open points. Convexity covers affine spatial
+    and temporal interpolation. Rebalance separately after changing loads.
+    """
+    paths, axis = np.asarray(offsets_m, float), np.asarray(direction, float)
+    if (paths.ndim != 3 or not paths.size or paths.shape[-1] != 2
+            or not np.isfinite(paths).all() or not 0 < limit_m < math.inf
+            or axis.shape != (2,) or not 0 < math.hypot(*axis) < math.inf):
+        raise ValueError("finite offsets, positive limit and nonzero in-plane direction required")
+    axis = axis/math.hypot(*axis)
+    along = paths @ axis
+    across = abs(paths @ [-axis[1], axis[0]])
+
+    def witness(values, index):
+        t, node = np.unravel_index(index, values.shape)
+        return dict(step=int(t), node=int(node), value_m=float(values[t, node]))
+
+    peak = np.hypot(paths[..., 0], paths[..., 1])
+    result = dict(axis=axis.tolist(), limit_m=limit_m, peak=witness(peak, peak.argmax()),
+                  exceeded=bool(peak.max() > limit_m), interval_m=None)
+    if across.max() > limit_m:
+        return dict(result, transverse=witness(across, across.argmax()))
+    span = limit_m*np.sqrt(((limit_m-across)/limit_m)*(1+across/limit_m))
+    lower, upper = along-span, along+span
+    result.update(lower=witness(lower, lower.argmax()), upper=witness(upper, upper.argmin()))
+    if lower.max() <= upper.min():
+        result["interval_m"] = [float(lower.max()), float(upper.min())]
+    return result
