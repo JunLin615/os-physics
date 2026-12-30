@@ -2741,3 +2741,28 @@ p₁/(p₁−p₀) 的切向行程。试剪与摩擦限从零同比增长，取�
 1.713、3.212、3.108 nJ。单步若不修正得到 58.71 nJ，虽末态力
 在显示精度内相同。先横向返回再闭合，修正后采样闭合耗散为零。
 配对超限、时空误差均保留。
+
+#### Positive affine cap / 正值仿射上限
+
+`os_physics.shear_ramp.advance([1.,0.], [0.,1.], 1., .5, 1.)`
+takes initial shear and the straight trial increment in Pa, start
+and end caps in Pa, and tangential stiffness in Pa/m. Both caps must
+be strictly positive. For normalized time t solve for the exit in
+w = t/(1−t) using the positive root of
+|s₀ + w(s₀ + b)|² = (C₀ + w C₁)². During sliding let c be the cosine
+between shear and increment b. Integrate d(atanh c)/dt = |b|/C(t)
+and use adaptive quadrature for slip rate (|b| c − C′)/k and its
+product with C. The example ends at (0.235294, 0.441176) Pa and
+dissipates 0.705839 J/m². Checks include a direct ODE, subdivision,
+rapid rotation and a vanishing end-cap limit. Boundary outputs rounded
+outside the disk are scaled inward to remain valid restart inputs.
+Near tangency and extreme scales remain sensitive to roundoff. This
+point reference does not change the strip solver.
+
+初始剪力与直线试剪增量 b、始末摩擦限用 Pa，切向刚度用 Pa/m，
+两端上限均须严格为正。以 w = t/(1−t) 解上式正根求离开弹性盘的时刻。
+滑移时剪力与 b 的夹角余弦 c 满足 d(atanh c)/dt = |b|/C(t)，自适应
+积分滑移率和耗散率。上例末剪力 (0.235294, 0.441176) Pa，耗散
+0.705839 J/m²。核对直接微分方程、分步、快速转向与末限趋零。
+边界输出若舍入越界则向内缩以便重启。近相切和尺度极差时仍对舍入敏感。
+独立点对照未更改条带求解器。

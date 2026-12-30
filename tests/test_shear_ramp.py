@@ -1,0 +1,58 @@
+import math
+import unittest
+
+import numpy as np
+from scipy.integrate import solve_ivp
+
+from os_physics.shear_ramp import advance
+from os_physics.surface_contact import _release
+
+
+class ShearRamp(unittest.TestCase):
+    def test_collinear(self):
+        reverse = advance([1, 0], [-2, 0], 1, .5, 1)
+        self.assertAlmostEqual(reverse["onset"], .8)
+        self.assertAlmostEqual(reverse["loss_J_m2"], .275)
+        self.assertAlmostEqual(advance([1, 0], [0, 0], 1, .5, 1)["loss_J_m2"], .375)
+        self.assertIsNone(advance([1, 0], [-1, 0], 1, .5, 1)["onset"])
+        with self.assertRaises(ValueError):
+            advance([1, 0], [0, 1], 1, 0, 1)
+
+    def test_transverse_constant_cap_and_fast_rotation(self):
+        for turn in (.2, 10., 1e4):
+            r = advance([1., 0.], [0., turn], 1., 1., 1.)
+            self.assertAlmostEqual(r["loss_J_m2"], turn+math.log1p(math.exp(-2*turn))-math.log(2))
+            self.assertAlmostEqual(r["shear_Pa"][1], math.tanh(turn))
+
+    def test_release_limit(self):
+        slip, work = _release(np.array([1., 0.]), np.array([0., 1.]), 1., 1.)
+        r = advance([1., 0.], [0., 1.], 1., 1e-10, 1.)
+        self.assertAlmostEqual(r["slip_m"], slip, delta=1e-8)
+        self.assertAlmostEqual(r["loss_J_m2"], work, delta=1e-8)
+
+    def test_direct_ode(self):
+        # Start on the boundary with positive outward velocity.
+        for slope in (.2, -.8):
+            b = np.array([.5, -1.])
+
+            def rhs(t, y):
+                cap = 1+slope*t
+                unit = y[:2]/cap
+                rate = b @ unit-slope
+                return [*(b-rate*unit), rate, cap*rate]
+
+            ref = solve_ivp(rhs, (0., 1.), [1., 0., 0., 0.], rtol=1e-12, atol=1e-14)
+            self.assertTrue(ref.success)
+            r = advance([1., 0.], b, 1., 1+slope, 1.)
+            np.testing.assert_allclose([*r["shear_Pa"], r["slip_m"], r["loss_J_m2"]],
+                                       ref.y[:, -1], atol=1e-10, rtol=0.)
+
+    def test_split_oblique_stroke(self):
+        s, b = [.3, -.2], np.array([1.1, .71])
+        full = advance(s, b, 1., .3, 1.)
+        first = advance(s, .5*b, 1., .65, 1.)
+        last = advance(first["shear_Pa"], .5*b, .65, .3, 1.)
+        self.assertTrue(0 < full["onset"] < .5)
+        self.assertLessEqual(math.hypot(*last["shear_Pa"]), .3)
+        self.assertAlmostEqual(full["loss_J_m2"], first["loss_J_m2"]+last["loss_J_m2"])
+        np.testing.assert_allclose(full["shear_Pa"], last["shear_Pa"], rtol=1e-13)
