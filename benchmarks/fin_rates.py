@@ -14,16 +14,20 @@ from .fin_transfer import SECOND
 RATES = np.array([.015, .02, .03, .04, .05, .075, .1, .15])
 
 
-def moments(path, expected, bound):
+def transform(path, expected, bound):
     if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
         raise ValueError("expected unchanged 50ss1 and 50ss2 v1 in order")
     t, a, b = np.loadtxt(path, delimiter=",", skiprows=1, usecols=(0, 2, 3), unpack=True)
     decay = np.exp(-RATES*t[-1])
     w = RATES[:, None]*weights(t, "linear", RATES)
-    return np.column_stack((RATES, w@a, w@b, bound*decay, 1-decay))
+    return np.column_stack((RATES, w@a, w@b, bound*decay, 1-decay)), w
 
 
-def floor(records, k, shift_mm=0., gain_radius=.05, offset_K=.5):
+def moments(path, expected, bound):
+    return transform(path, expected, bound)[0]
+
+
+def constraints_for(records, k, shift_mm, gain_radius, offset_K):
     """Relax shared location, tails and sample errors across frequencies."""
     if not (0 <= shift_mm < 3.5 and 0 <= gain_radius < 1 and 0 <= offset_K < np.inf
             and k > 0 and records.ndim == 2 and records.shape[1] == 5 and len(records)
@@ -53,6 +57,13 @@ def floor(records, k, shift_mm=0., gain_radius=.05, offset_K=.5):
         np.c_[zero, zero, one, -mass],
         [[-offset_K, 1, 0, 0], [-offset_K, -1, 0, 0]]))
     rhs = np.r_[b+tail, tail-b, zero, b+tail, 0., 0.]
+    return constraints, rhs, lo, hi
+
+
+def floor(records, k, shift_mm=0., gain_radius=.05, offset_K=.5):
+    """Relax shared location, tails and sample errors across frequencies."""
+    constraints, rhs, _, _ = constraints_for(records, k, shift_mm, gain_radius, offset_K)
+    gmax = 1+gain_radius
     result = linprog([0., 0., 0., 1.], constraints, rhs,
                      bounds=[(1-gain_radius, gmax), (None, None), (-offset_K, offset_K), (0, None)],
                      options=dict(primal_feasibility_tolerance=1e-10, dual_feasibility_tolerance=1e-10))
