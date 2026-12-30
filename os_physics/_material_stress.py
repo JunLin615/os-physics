@@ -23,6 +23,20 @@ def _bary(nodes, point):
     return (1-sum(rest), *rest)
 
 
+def _evaluate(nodes, ids, options, j, u, mids, weights, temperature):
+    material = dict(options["materials"][options["material_ids"][j]])
+    alpha, _ = solid._expansion(material)
+    _, B, D, _, _ = solid._element(nodes, **material)
+    disp = u[ids]
+    if mids:
+        grad = B[:3].reshape(3, 4, 3).diagonal(axis1=0, axis2=2)
+        B = solid._quadratic_B(grad, np.asarray(weights, float))
+        disp = np.vstack((disp, [mids[tuple(sorted(pair))] for pair in combinations(ids, 2)]))
+    strain = B @ disp.ravel()
+    stress = D @ (strain-temperature*alpha)
+    return stress, strain, D, alpha, material
+
+
 def sample(source, target, rise, options, fields, specs):
     if not isinstance(specs, dict) or not specs:
         raise ValueError("expected named stress points")
@@ -58,16 +72,8 @@ def sample(source, target, rise, options, fields, specs):
         if len(set(values.values())) != 1:
             raise ArithmeticError("missing or inconsistent source temperature at material point")
         temperature = float(next(iter(values.values())))
-        material = dict(options["materials"][options["material_ids"][j]])
-        alpha, _ = solid._expansion(material)
-        _, B, D, _, _ = solid._element(nodes, **material)
-        disp = u[ids]
-        if mids:
-            grad = B[:3].reshape(3, 4, 3).diagonal(axis1=0, axis2=2)
-            B = solid._quadratic_B(grad, np.asarray(weights, float))
-            disp = np.vstack((disp, [mids[tuple(sorted(pair))] for pair in combinations(ids, 2)]))
-        strain = B @ disp.ravel()
-        stress = D @ (strain-temperature*alpha)
+        stress, strain, D, alpha, material = _evaluate(
+            nodes, ids, options, j, u, mids, weights, temperature)
         minimum, maximum, tensor = _invariants(stress[None, :])
         vm = tensor
         if material.get("elasticity") is None:
