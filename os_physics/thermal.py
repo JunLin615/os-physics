@@ -187,7 +187,7 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
     if grid_probes is not None:
         if grid is None:
             raise ValueError("grid_probes requires a grid")
-        series_allowed = (times_s is None and power_W is None and not fixed_K
+        series_allowed = (power_W is None and not fixed_K
                           and not any(len(v) for v in (links, bars, convection, radiation,
                                                        enclosures, coolant_streams)))
     geometry = {}
@@ -672,7 +672,7 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
         result.update(grid=geometry, power_W=power.tolist())
         if grid_probes is not None:
             from ._grid_probes import observe
-            result["grid_probes"] = observe(grid, result, grid_probes, series_allowed)
+            result["grid_probes"] = observe(grid, result, grid_probes, series_allowed, extra_power_W)
     if conductors or geometry:
         result["link_nodes"] = ([[i, j] for i, j, *_ in edges]
                                 + [[bar.i, bar.j] for bar in conductors])

@@ -555,3 +555,40 @@ x 最快排列，权重为各格占探头的体积分数。temperature_K 是分�
 定温面，截断半径仅限级数，不含浮点、热源与建模误差，也不限制有限
 体积解。内存开销含三轴模态数乘积。合成例有限体积温升 4.658 mK，
 独立级数温升 4.129 ± 0.003 mK。
+
+### Pulse check on a physical box / 固定体积脉冲核对
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.cube_pulse | os-physics - --fields grid_probes/sensor
+python -m benchmarks.cube_pulse --scale 2 --steps 8 | os-physics - --fields grid_probes/sensor
+python -m benchmarks.cube_pulse --scale 2 --exact-grid | os-physics - --fields grid_probes/sensor
+```
+
+For transient `modes_xyz`, keep the same boundary and material restrictions,
+set a uniform `grid.capacity_J_m3K` and start every cell at the fixed face
+temperature. Optionally add `extra_power_W` per cell per interval. The
+reference distributes each wattage uniformly over its cell in addition
+to grid generation. `history_rise_K` and `history_radius_K` include time
+zero. For each interval propagate each mode exactly for constant power.
+With wave number squared λ the previous contribution decays by
+exp(−kλΔt/c) and the steady contribution has weight one minus that.
+For omitted modes bound both the previous decay and the new response
+(1−exp(−kλΔt/c))/(kλ) at the first omitted lower bound on λ. For the
+old tail only, floor the decay factor at exp(−500) to reduce underflow.
+The radii exclude roundoff and are independent of the grid integrator.
+
+At the end of the synthetic 1 ns pulse, the 10 nm grid with eight
+backward Euler steps gives 3.463 mK. Exponential integration on that
+same grid gives 3.581 mK. The independent series gives 3.476 ± 0.003 mK.
+The closer backward Euler result contains opposing space and time errors.
+The assumed capacity of 1 MJ/(m³ K) and continuum transport are synthetic.
+
+瞬态级数沿用定温面与材料限制。网格体热容须均匀，初温处处等于该面温度。
+可用 extra_power_W 给出每段每格附加瓦数，级数按在该格内均匀分布处理。
+history_rise_K 和 history_radius_K 含零时刻。逐段按恒功率精确推进各
+保留模态。前段余项衰减和新源响应随波数平方单调减小，均以遗漏项波数
+平方下界估计；旧余项衰减因子下限取 exp(−500) 以减少下溢，不计浮点误差。
+示例体热容 1 MJ/(m³ K)，合成 1 ns 脉冲结束时，10 nm 热网格八步后向
+欧拉得 3.463 mK，同网格指数推进得 3.581 mK，独立级数为
+3.476 ± 0.003 mK。后向欧拉较接近的结果包含时空误差相消。
