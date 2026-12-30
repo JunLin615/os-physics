@@ -63,7 +63,7 @@ def _edge_residual(p, model, guide, span, skew, inner, outer, residual, slip):
 def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, peak_m, fall_m_s2,
           half_window_s, load_N, skew_m, guide_N_m3, guide_z_m, *,
           nu=0., degree=4, pixels=32, panels=32, iterations=40, guide_edge_error_m=None, continuum=False,
-          readouts=None):
+          readouts=None, backing_error=None):
     """Parabolic normal drive centered at zero. Covers only the stated window."""
     W, K, H, p = width_m, stiffness_N_m3, half_window_s, degree
     model, _ = _model(length_m, W, E_Pa, K, normal, nu, None, None)
@@ -97,6 +97,10 @@ def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, peak_m, fall_m_s2,
         raise ValueError("readouts requires continuum=True")
     if type(continuum) is not bool or (continuum and p < 3):
         raise ValueError("continuum must be boolean and needs degree >= 3 when enabled")
+    if backing_error is not None:
+        if not continuum:
+            raise ValueError("backing_error requires continuum=True")
+        _validate_backing(backing_error, guide_N_m3)
     result = response(p, model, guide_N_m3, span, skew_m, volume=continuum)
     if continuum:
         result, volume = result
@@ -160,7 +164,7 @@ def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, peak_m, fall_m_s2,
         slip = slip.reshape(-1,p+1,p+1)
         slip[:, :2, :2] -= [-skew_m/2, skew_m/2]
         extra["continuum"] = _continuum(
-            p, model, guide_N_m3, core, outer, load_N, H, u, slip, d, moments, variance, readouts, field)
+            p, model, guide_N_m3, core, outer, load_N, H, u, slip, d, moments, variance, readouts, field, backing_error)
     inv = np.linalg.inv(legvander(x,p))
     detached = inv @ (phi @ base.reshape(p+1,p+1) @ phi.T) @ inv.T
     detached[0,0] += pulse[-1]
@@ -178,7 +182,7 @@ def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, peak_m, fall_m_s2,
                 **_summary(2*H*values, radius, W))
 
 
-def _continuum(p, model, guide, core, outer, load, H, u, slip, d, moments, variance, readouts, field):
+def _continuum(p, model, guide, core, outer, load, H, u, slip, d, moments, variance, readouts, field, backing_error):
     """Choose an equilibrated field with zero transverse end shear."""
     from ._guide_stress import elastic, metric, space
 
@@ -224,10 +228,18 @@ def _continuum(p, model, guide, core, outer, load, H, u, slip, d, moments, varia
     mismatch = np.sum((flat @ spring)*flat,axis=1)+area*np.sum(
         transverse*(transverse/guide+2*(means @ slip @ means.T)),axis=(1,2))
     mismatch = np.maximum(0., mismatch)
+    if backing_error is not None:
+        ss = np.sum((flat @ spring)*flat,axis=1)/guide
+        rr = area*np.sum(transverse**2,axis=(1,2))
+        sr = area*np.sum(transverse*(means @ slip @ means.T),axis=(1,2))
+        covered = W**2*(outer[1]-outer[0])/2
+        mismatch = np.maximum(mismatch,_backing(ss,rr,sr,covered,guide,backing_error))
     values, square = _pressure_ranges(active[None], centered[None],
                                      (bulk+mismatch)[None], variance[None], W, K, None)
     radius = 2*H*np.sqrt(square).mean()*W*np.array([1., W/np.sqrt(12), W/np.sqrt(12)])
     report = _summary(2*H*values, radius, W)
+    if backing_error is not None:
+        report["backing_error"] = dict(backing_error)
     if report["offset_m"] is not None:
         # The same pressure error drives force and moment. Test against
         # arm - c, whose squared mean is W²/12 + c², and solve for c.
@@ -246,3 +258,35 @@ def _continuum(p, model, guide, core, outer, load, H, u, slip, d, moments, varia
                                                smooth=(K*field/2, K*d/2))
     return dict(covered_columns=int(inside.sum()), max_bulk_J=float(max(bulk)),
                 max_guide_J=float(mismatch.max()), **report)
+
+
+def _validate_backing(spec, guide):
+    if not isinstance(spec,dict) or not spec or set(spec)-{"range_N_m3","spatial","motion_rms_m"}:
+        raise ValueError("backing_error accepts range_N_m3, spatial and motion_rms_m")
+    interval = spec.get("range_N_m3",[guide,guide])
+    if (not isinstance(interval,(list,tuple)) or len(interval)!=2 or not all(map(_number,interval))
+            or not 0 < interval[0] <= guide <= interval[1]):
+        raise ValueError("positive guide range containing nominal value required")
+    if type(spec.get("spatial",False)) is not bool:
+        raise ValueError("spatial must be boolean")
+    rms = spec.get("motion_rms_m",0.)
+    if not _number(rms) or rms < 0:
+        raise ValueError("nonnegative backing motion RMS required")
+
+
+def _backing(ss,rr,sr,covered,guide,spec):
+    """Bound integral of G s² + 2sr + r²/G for slip s and static reaction r."""
+    lo,hi = spec.get("range_N_m3",(guide,guide))
+    if spec.get("spatial",False):
+        # Endpoint maximum inside the integral. Bound the absolute
+        # difference by factoring s²-r²/(lo*hi) before Cauchy-Schwarz.
+        scale = np.sqrt(lo)*np.sqrt(hi)
+        norm = ss+rr/scale/scale
+        cross = 2*sr/scale
+        product = np.sqrt(np.maximum(0.,norm-cross))*np.sqrt(np.maximum(0.,norm+cross))
+        upper = (lo+hi)*norm/2+2*sr+(hi-lo)*product/2
+        upper = np.minimum(upper,hi*ss+2*sr+rr/lo)
+    else:
+        upper = np.maximum(lo*ss+rr/lo,hi*ss+rr/hi)+2*sr
+    radius = np.sqrt(hi*covered)*spec.get("motion_rms_m",0.)
+    return (np.sqrt(np.maximum(0.,upper))+radius)**2
