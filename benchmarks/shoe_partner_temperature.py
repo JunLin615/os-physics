@@ -51,14 +51,16 @@ def exchange(rows, order=3, level=None):
     return H
 
 
-def clipped(rows, order=12, *, interval=(0., 1.)):
+def clipped(rows, order=12, *, interval=(0., 1.), plate_faces=None):
     """Reverse the order of integration. Clip contact at each Gauss time."""
     if type(order) is not int or order < 1 or len(rows) < 2:
         raise ValueError("positive time quadrature order and a leg required")
     a, b = [r["partner"] for r in rows[-2:]]
     yz = np.asarray(rows[-1]["yz_m"])
     faces = np.asarray(rows[-1]["local_faces"])
-    H = np.zeros((2*len(yz), 2*len(yz)))
+    plate_faces = faces if plate_faces is None else np.asarray(plate_faces)
+    n = len(yz)+len(a["platen_xyz_m"])
+    H = np.zeros((n, n))
     rule, weight = map(np.array, zip(*_rule()))
     xi, weights = np.polynomial.legendre.leggauss(order)
     lo, hi = interval
@@ -69,7 +71,7 @@ def clipped(rows, order=12, *, interval=(0., 1.)):
                         for k in ("shoe_xyz_m", "platen_xyz_m")]
         for face in faces:
             area = .5*abs(np.linalg.det(yz[face[1:]]-yz[face[0]]))
-            for tri, history in _regions(face, faces, [shoe], [platen]):
+            for tri, history in _regions(face, plate_faces, [shoe], [platen]):
                 ids, M = history[0]
                 base = platen[ids[0], 0]
                 p = b["kn_Pa_m"]*((shoe[face, 0]-base)-M @ (platen[ids, 0]-base))

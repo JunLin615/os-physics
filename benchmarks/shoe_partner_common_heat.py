@@ -68,7 +68,7 @@ def _first_return(edges):
     return None
 
 
-def replay(rows, points, bins, share, order, allocation=1, contrast=False):
+def replay(rows, points, bins, share, order, allocation=1, contrast=False, material_heat=None):
     """Paired strokes of one ms each. Hold both displacement paths fixed."""
     if type(allocation) is not int or allocation < 1:
         raise ValueError("positive allocation count required")
@@ -103,6 +103,8 @@ def replay(rows, points, bins, share, order, allocation=1, contrast=False):
                 return data, loss.sum(axis=1), radius
 
             data, loss, spread = deposits(reentry)
+            if material_heat is not None:
+                material_heat.append(((j-1)*per_leg, N @ yz[face], w*share*loss.sum(axis=1)))
             Q[:, ids[face]] += w*share*loss.sum(axis=1)[:, None]*N
             Q[:, ids[-len(y):]] += w*(1-share)*loss
             R += w*(1-share)*spread.sum(axis=1)
@@ -184,7 +186,7 @@ def _exchange_change(ref, case):
 
 
 def compare(paths, rule=None, level=0, bins=4, share=.8723134332533325, order=4, allocation=1,
-            contrast=False, strip_order=None, cuts_m=(), axis=0):
+            contrast=False, strip_order=None, cuts_m=(), axis=0, capture=None):
     if strip_order is None and (len(cuts_m) or axis != 0):
         raise ValueError("material cuts and axis require a strip order")
     if strip_order is not None and (rule is not None or level != 0):
@@ -207,7 +209,12 @@ def compare(paths, rule=None, level=0, bins=4, share=.8723134332533325, order=4,
               else list(stripes(first, strip_order, cuts_m, axis)))
     if not np.isclose(sum(p[2] for p in points), 1e-4, atol=0., rtol=1e-10):
         raise ArithmeticError("incomplete shoe rule")
-    cases = {k: replay(v, points, bins, share, order, allocation, contrast) for k, v in paths.items()}
+    cases = {}
+    for name, rows in paths.items():
+        heat = [] if capture is not None else None
+        cases[name] = replay(rows, points, bins, share, order, allocation, contrast, heat)
+        if capture is not None:
+            capture[name] = heat
     pairs = []
     for i, (name, case) in enumerate(cases.items()):
         for other, ref in list(cases.items())[:i]:
