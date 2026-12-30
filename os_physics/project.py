@@ -32,7 +32,7 @@ def _environment():
 def _methods():
     from .study import compare
     from . import solid_gauges
-    from . import import_loads, panel_partition
+    from . import import_loads, panel_partition, panel_jump
     from .polynomial_exposure import temperature_duration
     from . import thermal_slopes
     from . import stop_bath, stop_patch, stop_starts
@@ -61,6 +61,7 @@ def _methods():
                "import_contact": import_contact.solve,
                "import_loads": import_loads.solve,
                "panel_partition": panel_partition.solve,
+               "panel_jump": panel_jump.solve,
                "sliding_refinement": sliding_study.compare,
                "modal_design": modal_design.solve,
                "window_survey": window_survey.solve,

@@ -603,3 +603,49 @@ only needs pairs.
 可能包含投影内部点。require_all 要求固定同一个分配与零偏，再遍历允许的响应。
 在 0.2 mK 独立误差与 ±0.5 mK 共用零偏假设下，探头分配可行范围约
 9.27–10.44%，对全部响应都适用的范围约 9.62–10.09%。仅适用小规模线性问题。
+
+## Can a heater change hide a difference? / 功率跳变能掩盖差异吗？
+
+```sh
+os-physics --analysis panel_jump studies/panel_jump.json --fields first_overlap
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.panel_history --times .005 .1 | os-physics --analysis panel_jump - --fields first_overlap
+```
+
+Use os_physics.panel_jump.solve with two or three increasing times_s
+after a cold start. Supply nominal rises step_K and delayed_K, one
+row per jump_s, in the same order. For jump j and reading t, the
+delayed entry is the step at t−j or zero for t≤j. Use one linear
+time-invariant model per table. Keep the same offset within bias_K
+for all its readings. allowance_K is independent per reading.
+Each hypothesis may fit different gains before and after j within
+1 ± relative. With shared_time true compare the same jump time,
+otherwise check every ordered combination of listed times.
+
+first_overlap brackets the smallest absolute gain change cap allowing
+a common reading vector, including touching. Null means no overlap
+within the allowed gain range. Inspect checks for each pair and timing.
+At cap d the gain box is the sum of a common segment of radius
+relative−d/2 and two segments of radius d/2. Project onto perpendiculars
+to every generator in 2D or cross products of generator pairs in 3D.
+The support inequalities are affine in d. Rational arithmetic treats
+the supplied numbers as exact, without bounding their physical errors.
+
+The synthetic 100 mW study uses a Q2 reference, a 32×16 cosine model
+and jump times 4, 5 and 20 ms. Adding a 20 ms reading to 5 and 100 ms
+moves first overlap from 1.011% to 1.058%. Recheck discretization
+before using a 1% limit. See [sensor assumptions](mesh.md#move-the-jump-independently--独立移动功率跳变时刻).
+Earlier archives remain replayable and may omit panel_jump in coverage.
+
+冷启动后给两或三个递增时刻（秒）。每个线性时不变模型输入标称阶跃温升
+step_K 和按 jump_s 排列的 delayed_K。第 j 秒跳变时，t 秒的延迟项取
+t−j 秒阶跃，t≤j 时为零。各模型可分别选取 bias_K 内固定零偏和
+1 ± relative 内前后增益，各读数另有独立 allowance_K 误差。
+shared_time 为真时两个模型采用同一跳变时刻，否则遍历给定时刻的笛卡尔积。
+
+first_overlap 包围首次能给出相同读数向量的绝对增益跳变上限，包含相切。
+无交集返回 null，逐对逐时刻见 checks。把增益范围分解为共用和两个独立
+线段，二维取生成方向的法向，三维取两两叉积，在各方向求对跳变上限的
+线性约束。仅对输入数值作有理运算，未计物理误差。合成 100 mW 算例用
+Q2 参照和 32×16 模态，跳变可在 4、5、20 毫秒。5、100 毫秒两次读数
+间补测 20 毫秒使首次重叠从 1.011% 升至 1.058%。1% 判定仍需复核离散。
+旧归档可逐项复算，按新目录检查可能缺少 panel_jump。
