@@ -51,7 +51,7 @@ def projected(omega, bulk, modes, ratios):
     return out
 
 
-def fit(run, modes, ratios, count=6, density=2700.):
+def fit(run, modes, ratios, count=6, density=2700., *, shapes=None):
     if "unresolved" in run:
         return dict(unresolved=run["unresolved"])
     if (not 0 < density < np.inf or type(count) is not int or count < 2
@@ -62,8 +62,9 @@ def fit(run, modes, ratios, count=6, density=2700.):
     field = basis(xyz, run["thermal"], "P1") @ run["thermal_delta_K"]
     settings = dict(plane=solid[0]//10, layers=solid[2], gap_nm=GAP)
     state = {}
+    trace = {} if shapes is not None else None
     tilt = _mechanical("P1", field, settings, run["depth"], reverse_z=run["reverse_z"],
-                       trilinear=True, linearization=state, cut_order=run.get("cut_order"),
+                       trilinear=True, trace=trace, linearization=state, cut_order=run.get("cut_order"),
                        tolerance_N=run.get("tolerance_N", 1.e-11))
     free = state["free"]
     if count >= len(free):
@@ -76,6 +77,13 @@ def fit(run, modes, ratios, count=6, density=2700.):
     if min(w2) <= 0.:
         return dict(unresolved="nonpositive tangent frequency", omega_squared=w2.tolist())
     result = projected(np.sqrt(w2), phi.T @ (bulk @ phi), modes, ratios)
+    if shapes is not None:
+        vectors = np.zeros((len(state["initial"]), count))
+        vectors[free] = phi
+        shapes.update(counts=solid, reverse_z=run["reverse_z"], nodes=xyz,
+                      edges=trace["mid_edges"], vectors=vectors, density=density,
+                      mass=density*state["volume"], omega=np.sqrt(w2),
+                      bulk_modal=phi.T @ (bulk @ phi))
     force = M @ phi*w2
     residual = np.linalg.norm(K @ phi-force, axis=0)/np.linalg.norm(force, axis=0)
     result.update(relative_modal_residual=residual.tolist(), initial_nrad=tilt,
