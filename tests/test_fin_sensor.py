@@ -200,3 +200,27 @@ class FinSensor(unittest.TestCase):
         for shift in (.251, -.1, np.inf):
             with self.assertRaises(ValueError):
                 run(shift)
+
+    def test_common_window_shift(self):
+        windows = [[.1, .8], [.2, .9], [.1, .8], [.1, .6]]
+        def run(pairs):
+            probe = dict(lag_s=.25, initial_K=302., windows_s=windows,
+                         window_pairs=pairs, window_shift_s=.05, initial_error_K=.1)
+            return solve([0., 1.], [300.]*2, 1., .5, .1, 0., 300., 300., thermometer=probe)["thermometer"]
+        result = run([[0, 1], [1, 0], [0, 2], [0, 3]])
+        a, b, same, nested = result["contrasts"]
+        self.assertEqual(same["radius_K"], 0.)
+        self.assertEqual(same["difference_K"], 0.)
+        self.assertAlmostEqual(a["difference_K"], -b["difference_K"])
+        self.assertLess(a["radius_K"], sum(w["radius_K"] for w in result["windows"][:2]))
+        for row in (a, b, nested):
+            for shift in np.linspace(-.05, .05, 11):
+                for start in (1.9, 2.1):
+                    def exact(i):
+                        l, r = windows[i]
+                        return start*(np.exp(-4*(l+shift))-np.exp(-4*(r+shift)))/(4*(r-l))
+                    i, j = row["windows"]
+                    self.assertLessEqual(abs(exact(i)-exact(j)-row["difference_K"]), row["radius_K"])
+        for bad in ([], [[0, 4]], [[True, 2]], [[0]]):
+            with self.assertRaises(ValueError):
+                run(bad)

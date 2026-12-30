@@ -226,6 +226,40 @@ def _indication_error(result, t, L, d, alpha, gamma, a, thermometer, error, star
         charge(result["thermometer"], "interval_radius_K", bound[1:])
 
 
+def _contrasts(pairs, spans, grid, sensor, trigger, speed):
+    """Difference of two rectangular means on the same shifted history."""
+    y = np.asarray(sensor["indicated_K"])
+    errors = np.asarray(sensor["radius_K"])
+    means = np.asarray(sensor["interval_mean_K"])
+    radii = np.asarray(sensor["interval_radius_K"])
+    out = []
+    for pair in pairs:
+        if (not isinstance(pair, list) or len(pair) != 2
+                or any(type(i) is not int or not 0 <= i < len(spans) for i in pair)):
+            raise ValueError("window_pairs entries must contain two valid zero-based indices")
+        edges = np.unique(spans[pair])
+        density = np.zeros(len(edges)-1)
+        for index, sign in zip(pair, (1., -1.)):
+            start, end = spans[index]
+            i, j = np.searchsorted(edges, [start, end])
+            density[i:j] += sign/(end-start)
+        ids = np.searchsorted(grid, edges)
+        mean = radius = 0.
+        for weight, i, j in zip(density, ids[:-1], ids[1:]):
+            if weight:
+                weights = weight*np.diff(grid[i:j+1])
+                mean += weights@(means[i:j]-y[ids[0]])
+                radius += abs(weights)@radii[i:j]
+        # Combine coincident edge coefficients before taking absolute values.
+        jumps = -np.diff(density, prepend=0., append=0.)
+        derivative = abs(jumps@(y[ids]-y[ids[0]]))+abs(jumps)@errors[ids]
+        drift = trigger*min(speed*(abs(density)@np.diff(edges)),
+                            derivative+.5*trigger*speed*sum(abs(jumps)))
+        out.append(dict(windows=pair.copy(), difference_K=float(mean),
+                        shift_radius_K=float(drift), radius_K=float(radius+drift)))
+    return out
+
+
 def solve(times_s, boundary_K, length_m, position_m, diffusivity_m2_s, loss_per_s,
           ambient_K, initial_K, initial_modes_K=(), initial_error_K=0.,
           boundary_error_K=0., image_pairs=4, clock_Hz=None, thermometer=None,
@@ -284,6 +318,9 @@ def solve(times_s, boundary_K, length_m, position_m, diffusivity_m2_s, loss_per_
     if thermometer is not None:
         thermometer = dict(thermometer)
         windows = thermometer.pop("windows_s", None)
+        pairs = thermometer.pop("window_pairs", None)
+        if pairs is not None and (windows is None or not isinstance(pairs, list) or not pairs):
+            raise ValueError("window_pairs requires windows_s and a nonempty pair list")
         trigger = thermometer.pop("window_shift_s", 0.)
         if not 0 <= trigger < math.inf or (trigger and windows is None):
             raise ValueError("window_shift_s requires windows and a finite nonnegative shift")
@@ -332,6 +369,7 @@ def solve(times_s, boundary_K, length_m, position_m, diffusivity_m2_s, loss_per_
                 or not np.all((0 <= spans) & (spans <= t[-1]))
                 or not np.all(spans[:, 0] < spans[:, 1])):
             raise ValueError("need increasing [start, end] windows inside the fin history")
+        speed = 0.
         if trigger:
             if np.any(spans[:, 0] < trigger) or np.any(spans[:, 1]+trigger > t[-1]):
                 raise ValueError("shifted windows must stay inside the history")
@@ -378,4 +416,6 @@ def solve(times_s, boundary_K, length_m, position_m, diffusivity_m2_s, loss_per_
                 row.update(shift_radius_K=float(cost), window_shift_s=trigger,
                            radius_K=float(row["radius_K"]+cost))
         result["thermometer"]["windows"] = exposures
+        if pairs is not None:
+            result["thermometer"]["contrasts"] = _contrasts(pairs, spans, grid, sensor, trigger, speed)
     return result

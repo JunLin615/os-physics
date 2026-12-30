@@ -471,3 +471,30 @@ shift interval. Independent edge errors and rate drift are excluded.
 跨度 R，示值限速可取跨度除以滞后时间。移动平均的导数为两端示值
 差除以窗宽，按两端误差和限速覆盖连续偏移。示例两窗总半径分别增加
 约 2.739 和 2.960 mK。逐窗给界，不含独立边缘误差或时钟速率漂移。
+
+### Can a delayed window resolve a rise? / 延迟曝光能分辨温升吗？
+
+```sh
+python -c 'import json; x=json.load(open("examples/fin.json")); x["thermometer"].update(windows_s=[[1,4],[1.1,4.1]],window_shift_s=.01,window_pairs=[[1,0]]); print(json.dumps(x))' | os-physics - --fields thermometer/contrasts,thermometer/windows
+```
+
+Give pairs of zero-based window indices, first minus second. Each pair
+uses **one** sensor history and **one** common trigger offset. The
+synthetic delay of 0.1 s gives +19.464 mK with a total radius of 7.199 mK.
+Adding individual radii would give about 194 mK. Separate acquisitions
+with independent offsets cannot use this comparison.
+
+For signed density w equal to the difference of the two normalized
+rectangles, integrate subinterval means against w and their radii
+against |w|. Identical windows cancel. For a shared shift of magnitude
+at most δ the additional error is bounded by δV∫|w| with V as above.
+Also take the derivative of the pair at zero by summing endpoint
+values against negative jumps in w. Include endpoint errors with
+absolute coefficients. Multiply this derivative bound by δ and add
+δ²V/2 times the sum of absolute jumps. Use the smaller shift allowance.
+
+下标从零起，每对按前窗减后窗计算，指列表中给出的次序。两窗共用
+同一示值历程和同一触发偏移。先合并两窗归一化权重，按带符号权重
+算差，按绝对权重计误差。对共同偏移再合并各边的导数系数，同时
+检查全程限速界。例中延迟 0.1 秒后，温差约 +19.464 mK，半径约
+7.199 mK。独立触发的两次采集不能套用此结果。
