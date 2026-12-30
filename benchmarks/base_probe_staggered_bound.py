@@ -15,11 +15,12 @@ from .base_probe_fan_relax import both
 from .base_probe_rectangular import Average
 from .base_probe_ritz_integrals import analytic
 from .base_probe_weighted import compare
-from .base_probe_staggered import DRIVE, TIMES, INITIAL_NM, WINDOWS
+from .base_probe_staggered import ORIGINAL
 
 
-def drive(t):
-    for a, b, start, end in zip(DRIVE, DRIVE[1:], TIMES, TIMES[1:]):
+def drive(t, pulse=ORIGINAL):
+    times, drive_values = pulse.times, pulse.drive
+    for a, b, start, end in zip(drive_values, drive_values[1:], times, times[1:]):
         x, y = Q(str(start)), Q(str(end))
         if x <= t <= y:
             return tuple(((y-t)*Q(str(u))+(t-x)*Q(str(v)))/(y-x) for u, v in zip(a, b))
@@ -45,20 +46,25 @@ class Window:
             self.errors[j], _ = lag(h, self.errors[j], limit, Q(0), Q(0))
 
 
-def study(p=2, steps=1, count=4, *, average=False, fan_order=0):
+def study(p=2, steps=1, count=4, *, average=False, fan_order=0, pulse=ORIGINAL):
+    times, _, windows, initial_nm = pulse
+
+    def acceleration(t):
+        return drive(t, pulse)
+
     if type(steps) is not int or steps < 1 or type(p) is not int or p < 2:
         raise ValueError("positive integral steps per ms and degree >= 2 required")
     h = Q(1, 1000*steps)
-    ends = [int(Q(str(t))/h) for t in WINDOWS[:, 1]]
-    if not np.array_equal(WINDOWS[:, 0], [0., *WINDOWS[:-1, 1]]) or any(
-            end*h != Q(str(t)) for end, t in zip(ends, WINDOWS[:, 1])):
+    ends = [int(Q(str(t))/h) for t in windows[:, 1]]
+    if not np.array_equal(windows[:, 0], [0., *windows[:-1, 1]]) or any(
+            end*h != Q(str(t)) for end, t in zip(ends, windows[:, 1])):
         raise ValueError("need contiguous aligned windows")
-    if any((Q(str(t))/h).denominator != 1 for t in TIMES):
+    if any((Q(str(t))/h).denominator != 1 for t in times):
         raise ValueError("step crosses a drive knot")
 
     mass, k, load, _ = analytic(p)
     k += 480*directional(p, 90.)
-    acc = np.array([drive(i*h) for i in range(ends[-1]+1)], float).T
+    acc = np.array([acceleration(i*h) for i in range(ends[-1]+1)], float).T
     _, velocity = midpoint(np.asarray(mass, float), np.asarray(k, float),
                            np.asarray(load[:, 1:], float), acc, 20., .0001, float(h))
     patch = readout(p)
@@ -79,7 +85,7 @@ def study(p=2, steps=1, count=4, *, average=False, fan_order=0):
     u = [Q(0)]*len(velocity)
     left = u.copy()
     accumulated = Q(0)
-    states = [(Q(x, 10**9),)*2 for x in INITIAL_NM]
+    states = [(Q(x, 10**9),)*2 for x in initial_nm]
     errors = [(Q(0),)*2 for _ in states]
     rows = []
     start = 0
@@ -92,7 +98,7 @@ def study(p=2, steps=1, count=4, *, average=False, fan_order=0):
                 v = project(left, j)
                 states[j], area = lag(h, states[j], project(u, j), v, (project(right, j)-v)/h)
                 areas[j] = tuple(x+y for x, y in zip(areas[j], area))
-            body, elastic = build(p, h, i, u, left, right, drive=drive, axes=(1, 2))
+            body, elastic = build(p, h, i, u, left, right, drive=acceleration, axes=(1, 2))
             accumulated += work(body, elastic, h, subtract, extra_z_Pa=480)
             for j, upper in enumerate(compliance):
                 limit = sqrt_up(upper*accumulated*5000)
