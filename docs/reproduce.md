@@ -1625,3 +1625,37 @@ repelling implicit root.
 A 原生首轮温度恰与较低邻点相同，首差绝对值 2.841e−8 Pa，26 轮至
 300 K。相符不足以断定成因。默认 0.01 Pa 下五种标量对照都首轮接受。
 该人为压力检验从排斥型隐式根出发。
+
+### Where the thermal neighbour changes / 热迭代在哪一步改变邻点
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.shoe_reduced_heat
+/usr/bin/python3 -Werror -m benchmarks.shoe_reduced_heat
+```
+
+Capture the first eight-node equation and its one-coordinate reduction.
+For each, sum the stored entries as exact fractions and solve the scalar
+balance. Relative to the binary-input scalar rise R above, the difference
+is (δrhs−R δlhs)/lhs with the captured denominator. The additive
+contributions are verified before conversion to floats. The bulk RHS
+includes the actual matrix-vector product on 300 K. The contact RHS
+includes the corresponding product on −20 K. Assembly and reduction
+terms retain subsequent rounding, separately from the final linear solve.
+
+截取首轮八节点方程及单坐标降维方程。各自按精确分数累加存储值并求商。
+相对上文双精度输入的标量温升 R，按上式用实际分母分解差值，转浮点前
+核对逐项和。体导热和接触右端分别包含作用于 300 K、−20 K 的实际
+矩阵向量乘积。组装、降维及最终线性求解分开看。
+
+On A/C, even the assembled quotient rounds to the lower neighbour at
+306 K. The reduced quotient differs from R by −17.966 fK on both.
+Storage contributes −9.227 fK and the bulk RHS −4.645 fK. Contact RHS
+contributes −5.864/−5.709 fK. Other terms partly cancel. The native solve
+ends at −18.837 fK relative to R. This is arithmetic sensitivity in an
+artificial test, far below physical temperature resolution.
+
+A、C 两栈在组装后精确求商再加基温就已舍入至较低邻点。降维后两者
+温升差同为 −17.966 fK，其中储热 −9.227 fK，体导热右端 −4.645 fK，
+接触右端 −5.864/−5.709 fK，其他项部分抵消。原生求解后相对 R 差
+−18.837 fK。此为人为测试的算术敏感性，远低于物理测温分辨率。
