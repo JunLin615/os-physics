@@ -23,6 +23,20 @@ def _panel(a, b, h):
     return np.stack((p, p+third*u, q-third*v, q)), np.stack((u, 2*w-.5*(u+v), v))
 
 
+def _remainder(a, b, h):
+    """Hermite remainder factors for bounded fourth derivative on one time panel."""
+    # Reflect the panel toward the nearest endpoint. For x in [0,1/2]
+    # the derivative error kernel is negative only before the root r.
+    left = min(a, 1.-b)
+    right = .5 if a <= .5 <= b else min(b, 1.-a)
+    position = (right*(1.-right))**2/24.
+    peak = min(right, max(left, (3.-np.sqrt(3.))/6.))
+    signed = peak*(1.-peak)*(1.-2.*peak)/12.
+    r = max(0., (3.*right-1.)/(2.*right)) if right else 0.
+    correction = right*(1.-right)*r**4/6.
+    return h**4*position, h**3*(signed+correction)
+
+
 def _band(matrix, data, errors, shapes, gap, offset):
     values = (matrix @ data) @ shapes.T+offset
     spread = (abs(matrix) @ errors) @ abs(shapes.T)+gap
@@ -39,7 +53,8 @@ def _table(data, shape, name, nonnegative=False):
 
 
 def solve(area_m2, stiffness_N_m3, times_s, penetration_m, velocity_m_s,
-          *, depth=3, panels=16, node_error_m=None, velocity_error_m_s=None, gap_error_m=0.):
+          *, depth=3, panels=16, node_error_m=None, velocity_error_m_s=None, gap_error_m=0.,
+          fourth_derivative_m_s4=None):
     """Use six P2 nodes per time in order 0,1,2,01,12,20. Positive rates close the gap."""
     if type(panels) is not int or panels < 1:
         raise ValueError("positive integer panels required")
@@ -56,6 +71,8 @@ def solve(area_m2, stiffness_N_m3, times_s, penetration_m, velocity_m_s,
     v = _table(velocity_m_s, shape, "velocity_m_s")
     dp = np.zeros(shape) if node_error_m is None else _table(node_error_m, shape, "node_error_m", True)
     dv = np.zeros(shape) if velocity_error_m_s is None else _table(velocity_error_m_s, shape, "velocity_error_m_s", True)
+    limit = None if fourth_derivative_m_s4 is None else _table(
+        fourth_derivative_m_s4, (len(t)-1, 6), "fourth_derivative_m_s4", True)
     scale = _validate(area_m2, p[0], stiffness_N_m3, depth)
     children = _children()
     mapped = children[:, None] @ _basis().transpose(0, 3, 1, 2) @ children[:, None].transpose(0, 1, 3, 2)
@@ -82,15 +99,23 @@ def solve(area_m2, stiffness_N_m3, times_s, penetration_m, velocity_m_s,
         # cancels in velocity. Independent input errors use the original map.
         data = np.stack((np.zeros(6), v[i], p[i+1]-p[i], v[i+1]))
         errors = np.stack((dp[i], dv[i], dp[i+1], dv[i+1]))
+        remainder = None if limit is None else limit[i] @ abs(shapes.T)
         contributions = []
         for j in range(panels):
-            position, speed = _panel(j/panels, (j+1)/panels, h)
+            a, b = j/panels, (j+1)/panels
+            position, speed = _panel(a, b, h)
             x = _band(position, data, errors, shapes, gap_error_m, p[i] @ shapes.T)
             y = _band(speed, data, errors, shapes, 0., 0.)
+            if remainder is not None:
+                pos, vel = _remainder(a, b, h)
+                signed = np.array([-1., 1.])[:, None, None, None]*remainder.reshape(1, -1, 3, 3)
+                x += signed*pos
+                y += signed*vel
             contributions.append(np.vstack((*areas(x, y, depth, area_m2), integrate(x, y, depth, scale))))
         row = accumulate(contributions)*(h/panels)
         totals.append(row)
         rows.append(dict(start_s=float(t[i]), end_s=float(t[i+1]), **report(row, h)))
     change = snapshot(len(t)-1)-snapshot(0)[:, ::-1]
-    return dict(intervals=rows, depth=depth, panels=panels, force_change_N=change[0].tolist(),
+    assumption = {} if limit is None else {"fourth_derivative_m_s4": limit.tolist()}
+    return dict(intervals=rows, depth=depth, panels=panels, force_change_N=change[0].tolist(), **assumption,
                 stored_change_J=change[1].tolist(), **report(accumulate(totals), t[-1]-t[0]))

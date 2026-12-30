@@ -728,3 +728,52 @@ stop_motion 用于单个平直 P2 面。times_s 严格递增，每个时刻按 s
 接触 0.5 秒，继续压入 0.25 秒，平均面积分别为 25 和 12.5 mm²。
 64 等分的冲量区间 0.9918–1.0895 N s 包含解析值 25/24 N s。
 保持位置不变，两端速度改为零则冲量为零。
+
+### How much can motion between knots change the answer? / 节点间运动能改变结论吗？
+
+```python
+import json
+from pathlib import Path
+from os_physics import solve
+
+case = json.loads(Path("examples/stop_motion.json").read_text())
+for limit in (0., 6e-6, 12e-6, 24e-6):
+    out = solve(dict(case, fourth_derivative_m_s4=[[limit]*6]))
+    print(limit, out["impulse_N_s"], out["mean_advancing_m2"])
+```
+
+For an interpolation error allowance, give six absolute fourth time
+derivative limits **per interval** in m/s⁴. Require C⁴ penetration
+histories on each interval and P2 variation in space. The limits
+refer to the underlying nodal histories. They need independent support.
+A discontinuity inside an interval can invalidate this assumption.
+Omission keeps the cubic-only calculation.
+
+For duration h and normalized time t, divide position error by the
+derivative limit. Its bound is h⁴ t²(1−t)²/24. For velocity, reflect
+to x = min(t,1−t). Differentiate the error of interpolating the truncated
+power (x−r)₊³/6. This derivative kernel is negative only for
+0 < r < R = max(0,(3x−1)/(2x)), with R = 0 at x = 0. The integral of
+its absolute value is x(1−x)(1−2x)/12 + x(1−x)R⁴/6. Maximize the two
+terms separately on each panel and multiply by h³. Apply these error
+limits in addition to the measured knot error limits.
+
+With 12 µm/s⁴ the synthetic impulse is 0.1966–2.0779 N s. With
+24 µm/s⁴ it is 0–3.1212 N s. There is a physical ambiguity within
+the assumed trajectory class. Add ±t²(1−t)² µm to the original
+parabola. Both quartics have identical knot data. The minus choice
+only touches, giving zero impulse. The plus choice gives 2.448828 N s.
+
+若需插值误差额度，按每个时间区间提供六个节点的穿透量四阶时间导数绝对上限，
+单位 m/s⁴。假设各段内节点历程四次连续可微，空间仍为 P2。限值须另有依据，
+段内不光滑时可能失效。省略后仍仅算三次插值。
+
+段长 h，归一化时间 t。位移误差除以导数上限后不超过 h⁴ t²(1−t)²/24。
+速度用对称性取 x = min(t,1−t)，对截断幂 (x−r)₊³/6 的插值误差求导。
+该核仅在 0 < r < R = max(0,(3x−1)/(2x)) 为负，x 为零时 R 取零。
+其绝对值积分为 x(1−x)(1−2x)/12 + x(1−x)R⁴/6。每个小段分别取两项
+最大值后乘 h³，再叠加原节点数据误差。
+
+合成例取 12 µm/s⁴ 时冲量为 0.1966–2.0779 N s，取 24 µm/s⁴ 时为
+0–3.1212 N s。原抛物线加减 t²(1−t)² µm 得两条节点位置及速度完全
+相同的四次曲线，减号仅擦触，冲量为零，加号冲量为 2.448828 N s。
