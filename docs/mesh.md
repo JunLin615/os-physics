@@ -3330,3 +3330,37 @@ xy、yz、zx 顺序）与门限 above_Pa，同时启用应力极值。在每个�
 改变整片分类。合成例用 (−1,0,0,0,0,0) 检查轴向压缩 19.6 MPa 门限。
 温升超过 14 K 的尖峰占六层中相邻两层各五分之一，体积分数 1/15，
 形心 (10,5,5) mm，平均超出 1.4 MPa。
+
+### Where can a stress peak occur? / 应力峰可能在哪里？
+
+```sh
+python -c 'import json,sys; print(json.dumps(dict(json.load(sys.stdin),peak_band_Pa=1e-6)))' < examples/thermal_solid.json |
+  os-physics - --fields mechanics/stress_extrema/cells/5
+```
+
+In the clamped isotropic example the analytic stress is hydrostatic,
+−E α ΔT/(1−2ν) on each diagonal. Von Mises stress vanishes everywhere.
+Different numerical builds picked different maximizing vertices with
+normal stresses −22.4 and −14 MPa while reporting less than 4 nPa
+von Mises stress. The original witness is still returned.
+
+Set peak_band_Pa to a nonnegative allowance for points within that many
+pascals of each **cell** extremum. For von Mises stress, maximum principal
+stress and negated minimum principal stress the score is convex in the
+affine stress field on each overlap tetrahedron. Its vertex interpolant
+bounds it above. Keep all vertices and edge cuts of the interpolant
+superlevel set, including isolated points. near_peak gives outer boxes
+of coordinates and stress components, and counts surviving pieces.
+Coordinates need not be jointly attainable. In this synthetic test the
+1 µPa allowance recovers x from 0 to 20 mm and normal stress from
+−22.4 to −8.4 MPa for von Mises, while peak compression remains near
+10 mm. The allowance is a user input, with no certified rounding budget.
+
+上述各向同性夹紧例的解析应力为静水应力，三个对角分量均为
+−E α ΔT/(1−2ν)，处处等效应力为零。不同数值构建选出的峰值顶点
+正应力分别为 −22.4、−14 MPa，等效应力却均不足 4 纳帕。原见证保留。
+按单元指定距峰值的非负帕数，分别对等效应力、最大主应力和最小主应力
+的相反数，利用凸性以叠合四面体顶点线性插值作上界。保留超水平集
+顶点与边交点，含孤立点。输出位置、应力分量外包和候选片数，各分量
+未必同时可达。例中 1 微帕范围下等效应力候选横跨全长，最大压应力
+仍在 10 毫米附近。此范围由用户给出，未认证浮点误差。

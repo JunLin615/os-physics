@@ -230,14 +230,17 @@ def _mechanics(target, data, regions, local, options):
 
 
 def solve(source, target, rise_K, capacity_J_m3K, *, fit=False, thermal_regions=None, mechanics=None,
-          stress_extrema=False, stress_limits=None):
+          stress_extrema=False, stress_limits=None, peak_band_Pa=None):
     """Transfer one nodal rise field and report integrated heat in joules."""
     if (type(fit) is not bool or not np.isscalar(capacity_J_m3K)
             or np.asarray(capacity_J_m3K).dtype.kind not in "iuf" or not 0 < capacity_J_m3K < np.inf):
         raise ValueError("positive finite uniform volumetric heat capacity and boolean fit required")
     T = np.asarray(rise_K)
     source, target = _resolve(source), _resolve(target)
-    peaks = stress_extrema or stress_limits is not None
+    if peak_band_Pa is not None and (type(peak_band_Pa) not in (int, float)
+                                     or not 0 <= peak_band_Pa < np.inf):
+        raise ValueError("peak_band_Pa requires a finite nonnegative stress interval")
+    peaks = stress_extrema or stress_limits is not None or peak_band_Pa is not None
     if type(stress_extrema) is not bool or (peaks and mechanics is None):
         raise ValueError("stress_extrema requires mechanics and a boolean flag")
     from collections import defaultdict
@@ -262,7 +265,7 @@ def solve(source, target, rise_K, capacity_J_m3K, *, fit=False, thermal_regions=
         if peaks:
             from ._thermal_extrema import resolve
             solid = extra["mechanics"]
-            solid["stress_extrema"] = resolve(target, mechanics, solid, pieces, stress_limits)
+            solid["stress_extrema"] = resolve(target, mechanics, solid, pieces, stress_limits, peak_band_Pa)
     return dict(**extra, frame=target["frame"], rise_K=result.tolist(), fit=fit,
                 cell_mean_K=means,
                 cell_variance_K2=data["cell_variance_K2"].tolist(),
