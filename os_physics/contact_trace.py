@@ -188,6 +188,7 @@ def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
             record("entry", t[0])
         for l, (a, b, change) in enumerate(zip(cap, cap[1:], np.diff(trial, axis=0))):
             start = shear
+            onset = 0.
             if b == 0.:
                 if work:
                     travel, heat = _release(shear, change, a, kt_Pa_m)
@@ -201,6 +202,8 @@ def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
                 shear = np.asarray(r["shear_Pa"])
                 if work:
                     travel, heat = r["slip_m"], r["loss_J_m2"]
+                    if heat > 0.:
+                        onset = r["onset"]
             if work:
                 slip[j] += travel
                 weight = .5*(shape[l]+shape[l+1])
@@ -221,10 +224,19 @@ def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
                                                     work_J_m2=float(part), centre=centre.tolist(),
                                                     radius=spread.tolist()))
                                 if work_moments:
-                                    records[-1]["mean"] = _weighted_envelope(
-                                        bary, t[l]+lo*dt, t[l]+hi*dt,
-                                        a*(1-lo)+b*lo, a*(1-hi)+b*hi, hi-lo,
-                                        math.hypot(*change)-(b-a), kt_Pa_m, part)
+                                    active = max(lo, onset)
+                                    mean = None
+                                    if active < hi:
+                                        mean = _weighted_envelope(
+                                            bary, t[l]+active*dt, t[l]+hi*dt,
+                                            a*(1-active)+b*active, a*(1-hi)+b*hi, hi-active,
+                                            math.hypot(*change)-(b-a), kt_Pa_m, part)
+                                    if mean is not None:
+                                        # Coordinates use the active subinterval, but
+                                        # report time on the original allocation piece.
+                                        f = (active-lo)/(hi-lo)
+                                        mean["time"] = [float(f+(1-f)*z) for z in mean["time"]]
+                                    records[-1]["mean"] = mean
                         else:
                             mid = (lo+hi)/2
                             centre = (1-mid)*shape[l]+mid*shape[l+1]

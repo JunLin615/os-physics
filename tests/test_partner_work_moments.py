@@ -59,3 +59,17 @@ class WorkMoments(unittest.TestCase):
         for p in r["allocation_pieces"]:
             self.assertIn("time", p.pop("mean"))
         self.assertEqual(old, r)
+
+    def test_delayed_yield_excludes_elastic_interval(self):
+        yz = np.array([[0., 0.], [1., 0.], [0., 1.]])
+        x = np.column_stack([np.zeros(3), yz])
+        # Constant unit pressure, cap .25, and stiffness 8. Sliding
+        # starts after .03125 m, halfway through the first chord.
+        r = trace(yz, [[0, 1, 2]], [x, x+[0., .125, 0.]], [[1., .5, .25]]*2,
+                  [.5, .25], 1., 8., .25, reentry="reset", last_bins=1,
+                  projected=True, allocation_pieces=True, work_moments=True)
+        a, b = r["allocation_pieces"]
+        np.testing.assert_allclose(a["mean"]["time"], [.75, .75])
+        np.testing.assert_allclose(b["mean"]["time"], [.5, .5])
+        self.assertAlmostEqual(a["mean"]["centre"][1], .5-.75*.0625)
+        self.assertLess(max(a["mean"]["radius"]), 1e-14)

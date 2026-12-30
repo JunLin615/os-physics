@@ -3335,3 +3335,23 @@ At four allocations per thermal bin this reduces the terminal force
 envelope from 0–486.25 nN to 0–70.49 nN. The 0.1 nN question remains open.
 每热格四次分配时，末态力包络由 0–486.25 nN 收紧至 0–70.49 nN，
 仍不能判定是否满足 0.1 nN。
+
+When both cap endpoints are positive, exclude the elastic prefix found
+by the affine shear solver before bounding the work centroid. Continue
+reporting time on the original allocation interval. Zero-cap release
+still uses the full interval. A constant-cap stroke with onset at the
+midpoint of the first chord puts that chord's work centroid at 0.75.
+At revision 3f8d005, before excluding the prefix, sixteen allocations
+already place the terminal residual in 4.11287–22.6701 nN under the
+specified chord and heat model. This excludes 0.1 nN even though the
+original moving boxes alone are inconclusive.
+
+当摩擦上限两端均为正，在约束功重心时先剔除仿射剪切求解器得到的
+粘着前段。仍按原分配区间报告归一化时刻。卸载到零上限时继续使用
+整个区间。恒上限、首弦中点起滑时，该弦功重心为 0.75。在剔除前段
+之前，3f8d005 版每格十六次分配已在指定弦段和热模型下给出末态残差
+4.11287–22.6701 nN，排除 0.1 nN，原移动包络单独使用仍未决。
+
+With the elastic prefix removed at four allocations, the revised
+0–66.99 nN range is still inconclusive.
+每格四次分配剔除粘着前段后为 0–66.99 nN，仍未决。
