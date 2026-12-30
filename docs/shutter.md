@@ -952,3 +952,38 @@ Exact accumulation is intended for short diagnostic records.
 合成 10 Hz 例在 m=1、2、3 时剩 5、1、0 对，前两项分别为
 0.7071 和 1.4142 µrad，第三项不报统计量。重叠对数不能当作独立样本数。
 保留漂移，运动相关的缺测会影响与平稳谱预测的比较。
+
+### Finite record scatter / 有限记录的离散程度
+
+Optionally add `"stationary": {"monitor": {"white_rad2": 1e-14,
+"lines": [[1, 5e-13]]}, "reference": {"white_rad2": 0, "lines": []}}`
+to the angle study. Supply one marginal spectrum per channel after shutter
+averaging. Lines give frequency in Hz and **integrated** variance in rad².
+White variance is per tick. The mask must be fixed independently of the
+motion. The model assumes a constant mean and stationary Gaussian angles.
+
+For each channel fixed_mask_gaussian reports the expected Allan variance
+and the standard deviation of its estimator, both in rad². For the
+second-minus-first mean divided by √2, let C(h) be its covariance at
+lag h. The expectation is C(0). For n retained starts the variance of
+the estimator is 2 Σᵢⱼ C(i−j)²/n², summing over actual starts, including
+overlap. Each line contributes its power times the squared rectangular
+mean gain times 2 sin²(πmf/rate) to C(0). At lag h multiply that term
+by cos(2πhf/rate). White noise uses signed sample overlap. Cost is
+quadratic in retained starts. No cross-channel model or confidence
+interval is inferred.
+
+Run `python -m benchmarks.angle_selection`. Across eight phases of a
+1 µrad cosine at 1 Hz sampled at 8 Hz, pooling m=1 pairs gives
+0.146447 µrad² with full records or a fixed periodic gap. Omitting
+samples above 0.9 µrad in magnitude gives 0.25 µrad². The fixed-amplitude
+ensemble checks second moments only. Its fourth moments are not Gaussian.
+
+可在角度算例中加入上面的 stationary 对象。每通道分别给出曝光后每拍
+白噪声方差以及各谱线的频率（Hz）与积分方差（rad²）。假设均值恒定、
+平稳高斯、缺测与运动无关。输出按通道列出 Allan 方差期望和该估计量的
+标准差，均为 rad²。用相邻均值差除以 √2 的协方差 C，按上式遍历实际
+保留起点对。白噪声按带符号重叠计入。计算量随起点数平方增长。
+不推断通道间关系或置信区间。上述八相位合成对照中，完整和固定周期
+缺测均得 0.146447 µrad²，按绝对值超过 0.9 µrad 剔除后得 0.25 µrad²。
+定幅相位组只核对二阶矩，不能检验高斯四阶矩。
