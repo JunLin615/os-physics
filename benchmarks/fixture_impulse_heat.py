@@ -101,3 +101,31 @@ def heat(start_nm, end_nm, rate_nm_s, start_K, end_K, counts, dt, depth):
     scale = .4*1.e3*dt*SIZE[0]*SIZE[1]/(10*pressure.shape[1])
     lo, hi = scale*bounds(pressure, theta, 0)
     return dict(lower_J=lo, upper_J=hi, depth=depth)
+
+
+def moving_robin(start_nm, end_nm, rate_nm_s, dt, counts, order):
+    """Return earlier and later nodal W/K blocks in the time-average contact load."""
+    from scipy.sparse import csr_matrix, diags
+
+    from .fixture_cuts import quadrature
+
+    if type(order) is not int or order < 1 or not 0 < dt < np.inf:
+        raise ValueError("positive Gauss count and step required")
+    start, end, rate = np.asarray([start_nm, end_nm, rate_nm_s], dtype=float)
+    if (start.ndim != 2 or len(start) < 3 or len(start) % 2 != 1
+            or start.shape[1] != 2*len(start)-1 or not np.isfinite([start, end, rate]).all()
+            or len(counts) != 3 or counts[0] != 5*counts[1] or counts[0] % 10 or min(counts) <= 0):
+        raise ValueError("expected a finite P2 trace and registered thermal counts")
+    size = np.prod(np.asarray(counts)+1)
+    earlier = later = csr_matrix((size, size))
+    x, w = np.polynomial.legendre.leggauss(order)
+    for s, weight in zip(.5*(1+x), .5*w):
+        grid = start+s*((1-s)*dt*rate+s*(end-start))
+        _, _, points, force = quadrature(grid, "P1", counts[0]//10, 12)
+        if not len(force):
+            continue
+        H = basis(points, counts, "P1")
+        block = H.T @ diags(.4*weight*force) @ H
+        earlier = earlier+(1-s)*block
+        later = later+s*block
+    return earlier, later

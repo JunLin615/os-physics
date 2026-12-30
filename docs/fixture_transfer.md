@@ -2097,3 +2097,38 @@ The small difference is specific to this synthetic coarse mesh.
 
 两步一致热容端点总热量 515.12264 pJ，轨迹区间为
 515.07812–515.09886 pJ。微小差值仅针对该合成粗网格。
+
+### Integrating moving conductance in the thermal solve / 步内热导回传
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.fixture_live --density 2700 --steps 2 \
+  --plane 1 --layers 1 --mechanical-layers 1 --duration-s 6e-6 --heat-depth 7 \
+  --cut-order 12 --heat-order 2
+```
+
+`--heat-order` applies Gauss integration in time to the moving contact
+term of the thermal equation. At normalized time s rebuild the cut
+pressure matrix on the quadratic penetration trace. Weight this matrix
+by 1−s for the previous nodal temperature excess and s for the unknown
+endpoint. Reassemble on each coupled trial. Start iteration with the
+previous endpoint pressure and require at least one corrected solve.
+Bulk conduction and background cooling still use backward Euler.
+`moving_heat_J` integrates the recomputed trial flux at the accepted
+state. Compare it with the independent `shoe_heat` bounds and inspect
+the residual. A finite Gauss rule can miss a short pulse. No claim of
+second-order accuracy for the coupled solution.
+
+指定 `--heat-order` 后，热方程的移动接触项在时间上作高斯积分。
+在归一化时刻 s，按二次压入轨迹切分重建法压矩阵。步初温差项取
+权重 1−s，步末未知温差项取 s。每次耦合试算均重组，先用前一
+步末法压起猜，再至少做一次修正求解。实体导热和背景散热仍用
+后向欧拉。`moving_heat_J` 对已接受状态重算换热积分，需核查
+残差及独立的 `shoe_heat` 区间。有限高斯点仍可漏掉短脉冲，
+不能据此宣称耦合解二阶精度。
+
+On this two-step synthetic case with consistent thermal capacity,
+two Gauss points give 515.08497 pJ, within 515.07812–515.09886 pJ.
+The maximum free-row thermal residual is below 1.14×10⁻¹³ W.
+
+该合成两步一致热容算例，两点高斯求积为 515.08497 pJ，
+落在 515.07812–515.09886 pJ 内，最大自由行热残差低于 1.14×10⁻¹³ W。
