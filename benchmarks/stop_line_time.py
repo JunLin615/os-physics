@@ -8,7 +8,7 @@ from benchmarks.stop_line import peak_case
 from os_physics import solve, solid
 
 
-def history(axial=2, width=1, layers=1, skew_nm=-.25, panels=32, load_N=.5):
+def history(axial=2, width=1, layers=1, skew_nm=-.25, panels=32, load_N=.5, skew_error_nm=None):
     if type(panels) is not int or panels < 1:
         raise ValueError("positive integer panels required")
     s = peak_case(axial, width, layers, skew_nm, load_N, (1, 1), None)
@@ -22,7 +22,18 @@ def history(axial=2, width=1, layers=1, skew_nm=-.25, panels=32, load_N=.5):
     free_case = dict(s, delta_K=[4.875]*len(xyz))
     del free_case["stops"]
     u = np.array(solve(free_case)["displacement_m"])
-    if (u[ids] @ normal).max() > stop["gap_m"]:
+    extra = {}
+    if skew_error_nm is not None:
+        if not np.isfinite(skew_error_nm) or skew_error_nm < 0:
+            raise ValueError("nonnegative finite skew error required")
+        perturbation = peak_case(axial, width, layers, skew_error_nm, 0., (1, 1), None)
+        del perturbation["stops"]
+        perturbation["delta_K"] = [0.]*len(xyz)
+        change = np.array(solve(perturbation)["displacement_m"])[ids] @ normal
+        extra.update(detached_change_m=change.tolist(), change_range=[-1., 1.])
+    else:
+        change = 0.
+    if (u[ids] @ normal+abs(change)).max() > stop["gap_m"]:
         raise ValueError("pulse extends outside the half-second window")
 
     material = dict(s["materials"][0])
@@ -43,8 +54,9 @@ def history(axial=2, width=1, layers=1, skew_nm=-.25, panels=32, load_N=.5):
                 stiffness_N_m3=stop["stiffness_N_m3"], times_s=times.tolist(),
                 penetration_m=history, residual_compliance_J=residuals,
                 time_curvature=[1/(2*i+1) for i in range(panels)],
-                metadata=dict(source="Synthetic positive half pulse, times relative to crest",
-                              shape=[axial, width, layers], skew_nm=skew_nm, load_N=load_N))
+                **extra, metadata=dict(source="Synthetic positive half pulse, times relative to crest",
+                              shape=[axial, width, layers], skew_nm=skew_nm, load_N=load_N,
+                              skew_error_nm=skew_error_nm))
 
 
 def study(*args, **kwargs):
@@ -63,7 +75,8 @@ if __name__ == "__main__":
     parser.add_argument("--shape", nargs=3, type=int, default=[2, 1, 1])
     parser.add_argument("--skew-nm", type=float, default=-.25)
     parser.add_argument("--panels", type=int, default=32)
+    parser.add_argument("--skew-error-nm", type=float)
     parser.add_argument("--emit", action="store_true")
     args = parser.parse_args()
     run = history if args.emit else study
-    print(json.dumps(run(*args.shape, args.skew_nm, args.panels), allow_nan=False))
+    print(json.dumps(run(*args.shape, args.skew_nm, args.panels, skew_error_nm=args.skew_error_nm), allow_nan=False))
