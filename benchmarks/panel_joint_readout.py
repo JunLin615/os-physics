@@ -48,6 +48,17 @@ def _mixed_steps(fit_json, lag, spread, times, jump, cutoff):
     return dict(step_K=step(0.), delayed_K=[step(jump), step(cutoff)])
 
 
+def spread_cost(lag_floor, spread, radius):
+    """Equivalent delay bound for symmetric exponential pairs, in seconds."""
+    lag, d, e = map(F, (lag_floor, spread, radius))
+    if min(d, e) < 0:
+        raise ValueError("nonnegative half separation and uncertainty required")
+    # Direct coupling always costs at most e. Away from zero lag use
+    # cancellation between the two paths, |g''(tau)| <= (9/8) L/tau.
+    shortest = lag-d-e
+    return e if shortest <= 0 else min(e, F(9, 16)*e*(2*d+e)/shortest)
+
+
 def neighborhood(deficit, relative, cap, lag_s, off_s, jump_s, sample_s, step_K):
     """Spend a nominal minimax gap on possible shifts in both hypotheses."""
     lag, off, jump, sample, error = map(F, (lag_s, off_s, jump_s, sample_s, step_K))
@@ -68,7 +79,7 @@ def neighborhood(deficit, relative, cap, lag_s, off_s, jump_s, sample_s, step_K)
 def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
           channels=tuple(CHANNELS), jumps=None, step_K=0.,
           lag_position=(1., -1.), off_position=(1., -1.), neighborhood_radii=None,
-          calibration_step_K=0., spread_s=0.):
+          calibration_step_K=0., spread_s=0., spread_uncertainty=None):
     x, y = records
     if any("pulse" not in d for d in records):
         return dict(unresolved="missing follow-up")
@@ -101,6 +112,11 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
             raise ValueError("neighborhood needs a nominal fit without reserves")
         if len(neighborhood_radii) != 5 or not all(0 <= v < float("inf") for v in neighborhood_radii):
             raise ValueError("five finite nonnegative radii required")
+
+    if spread_uncertainty is not None:
+        if (neighborhood_radii is None or len(spread_uncertainty) != 2
+                or not all(0 <= v < float("inf") for v in spread_uncertainty)):
+            raise ValueError("spread uncertainty requires neighborhood, radius and calibration slope")
 
     def calibration_rows(data):
         return [(v[:-1]+[0]*4+v[-1:], rhs)
@@ -209,18 +225,31 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                 # Nonnegative split weights sum to one. Each pure column
                 # may move by e, so every possible calibration fit lies
                 # within the original reading interval expanded by e.
-                if calibration_step_K:
-                    enlarged = dict(cal, allowance_K=F(cal["allowance_K"])+F(calibration_step_K))
+                expansion = F(calibration_step_K)
+                pulse_cost = F(0)
+                details = {}
+                if spread_uncertainty is not None:
+                    width, slope = spread_uncertainty
+                    initial = min(F(f["lag_s"]) for f in x["fits"])
+                    floor = min(F(r["lag_s"]) for r in selected)-F(neighborhood_radii[0])
+                    extra = F(slope)*spread_cost(initial, spread_s, width)
+                    expansion += extra
+                    pulse_cost = F(2000, 41)*(1+rel)*spread_cost(floor, spread_s, width)
+                    details = dict(spread_radius_s=width, calibration_slope_K_s=slope,
+                                   calibration_spread_K=_range([extra]),
+                                   pulse_spread_K=_range([pulse_cost]))
+                if expansion:
+                    enlarged = dict(cal, allowance_K=F(cal["allowance_K"])+expansion)
                     relaxed = calibration_rows(enlarged)+rows[calibration_count:fixed_count]
                     phase = optimize([(v, rhs) for v, rhs in relaxed if not v[-1]]+widths, 128)
                 if phase is None:
                     result["neighborhood"] = dict(calibration_step_K=calibration_step_K,
-                                                  unresolved="no verified expanded basis")
+                                                  unresolved="no verified expanded basis", **details)
                 else:
                     gap = phase[-1]-radius
-                    bound = neighborhood(gap, rel, p["cap"], *neighborhood_radii)
+                    bound = neighborhood(gap-pulse_cost, rel, p["cap"], *neighborhood_radii)
                     result["neighborhood"] = dict(bound, calibration_step_K=calibration_step_K,
-                                                  expanded_deficit_K=_range([gap]))
+                                                  expanded_deficit_K=_range([gap]), **details)
         return dict(result, unresolved="no verified joint optimum")
     x, y, b, u, v, c, *gains, cost = solution
     values = [[dot(r, solution) for r in m] for m in predictions]
@@ -248,6 +277,8 @@ if __name__ == "__main__":
     p.add_argument("--neighborhood", type=float, nargs=5,
                    metavar=("LAG_S", "OFF_S", "JUMP_S", "SAMPLE_S", "STEP_K"),
                    help="allow possible disturbances around a failed nominal fit")
+    p.add_argument("--spread-uncertainty", type=float, nargs=2, metavar=("RADIUS_S", "SLOPE_K_S"),
+                   help="uncertainty in half separation and unfiltered calibration slope bound")
     p.add_argument("--calibration-step-K", type=float, default=0.,
                    help="possible absolute error of every pure calibration response")
     args = p.parse_args()
@@ -263,5 +294,6 @@ if __name__ == "__main__":
                                    jump=args.jump, jumps=args.jumps, step_K=args.step_K,
                                    lag_position=args.lag_position, off_position=args.off_position,
                                    neighborhood_radii=args.neighborhood,
-                                   calibration_step_K=args.calibration_step_K, spread_s=args.spread_s),
+                                   calibration_step_K=args.calibration_step_K, spread_s=args.spread_s,
+                                   spread_uncertainty=args.spread_uncertainty),
                              allow_nan=False))
