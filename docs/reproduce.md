@@ -1319,3 +1319,23 @@ loaded branch gives about 81.6922 N. Hot candidates include detachment,
 夹住二次根，保留切根。先在有理括区间复核各点符号，再向外舍入。
 0 至 1000 N 内冷浴全压支约 81.6922 N，热浴含脱开、4.91720 和
 671.49790 N。只检查全开、全压候选，不作动态选支。
+
+Add `--partial` to check for other sampled equilibria. For trial
+compression F, every excess on the two extreme masks has a linear
+numerator over the same positive denominator. Split at every numerator
+zero and test the points separately. Positive leading pivots of the
+symmetric integrated free stiffness imply uniqueness for each trial.
+Where neither extreme mask applies, write d_free = d + H D p, with
+sample compliance H positive semidefinite, spring diagonal D and
+p = max(d,0). Taking the D inner product with p bounds its D norm by
+that of positive free excess. Total force then cannot exceed the
+spring sum times the largest positive free excess on the interval.
+Compare to the trial interval before rounding. Inspect partial.unresolved
+and individual candidate status. This covers the fixed sampled coupon
+and axial bath law only.
+
+加 --partial 可查其余采样平衡。按全开、全压各点超程分子的零点切分，
+单查切点。对称自由刚度的顺序主元为正，每个试探力下平衡唯一。两种
+极端集合均不适用时，利用柔度半正定和弹簧加权内积，把总压力上界
+取为总弹簧刚度乘以段内最大正自由超程，与试探区间作有理比较。
+核对 partial.unresolved 和各候选状态。仅限该离散采样与轴向热浴定律。
