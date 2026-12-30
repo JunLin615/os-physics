@@ -2594,3 +2594,30 @@ The static gap remains wide.
 使静态上端从 0.00215542 降至 0.00200281 m/N。分别铺满整个夹面时
 试空间失去嵌套，反得 0.00304139 m/N。共用 7×7 方向得 0.00187455 m/N。
 静态间隙仍宽。
+
+### Filtered continuum clock / 滤波后的连续体端点
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.base_probe_filtered_clock --divisions 128
+```
+
+Combine the 2×2 tiles with 7×7 shared directions and the 5 ms lag. Commute
+the zero-state lag with translation and differentiation of the continuous
+pulse. Use the previous endpoint argument on the filtered pulse. For
+each input f (pulse derivative or width difference), propose a continuous
+piecewise linear y by trapezoidal steps. The L¹ norm of the lag output is
+bounded by the norm of y plus the norm of τy′+y−f because the causal kernel
+has unit L¹ norm. Bound both integrals by rational trapezoids on each affine
+piece, including one-sided values at jumps. Continue with exact decay,
+adding τ‖y(end)‖. At 32 and 128 subdivisions per piece the two upper
+limits are about (47.14, 32.83) and (46.21, 32.40) nm respectively for
+independent ±0.5 µs endpoints. The 10 nm comparison remains unresolved.
+These limits exclude spatial discretization and solver errors.
+
+2×2 分区共用 7×7 方向，计入 5 ms 滞后。零初态滤波与连续脉冲的平移、
+求导可交换，对滤波后脉冲沿用端点推导。取脉冲导数或窗宽平移差为输入
+f，梯形步产生连续分段线性试值 y。因果核 L¹ 范数为一，输出 L¹ 范数
+不超过 y 和 τy′+y−f 的 L¹ 范数之和。分段用有理梯形上界，跳点分左右，
+末尾接精确衰减并加 τ‖y(end)‖。独立端点 ±0.5 µs，每段 32、128 等分
+分别得两窗上界约 (47.14, 32.83)、(46.21, 32.40) nm。10 nm 仍未决，
+未包含空间离散和求解器误差。
