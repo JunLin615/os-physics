@@ -745,3 +745,52 @@ measurements.
 波动及余项增益 A、B、C（弧度每开）。均方根 s 及平均值绝对上界 m
 代入上式，极值点取 s A / hypot(A,B) 与 m 的较小值。温度误差上界
 仍需独立依据。
+
+### Signed grid transfer / 保留符号的温度网格传递
+
+```python
+from pathlib import Path
+import json
+from os_physics import solve
+case = json.loads(Path("examples/guide_bow.json").read_text())
+grid = dict(x_m=[0.,.0004,.001],y_m=[0.,.001],z_m=[0.,.001],
+            increment_K=[[[-.1,.1]]*2]*3,node_error_K=[[[.005,.005]]*2]*3)
+for spec in (dict(residual_grid=grid),dict(residual_rms_K=.1/3**.5+.005)):
+    print(solve(dict(case,degree=4,uncertainty=spec))["uncertainty"])
+```
+
+For a known departure from the prescribed linear temperature, put a
+rectilinear residual_grid in uncertainty. Each axis spans its full
+dimension from zero in metres. Supply signed **increments** in K,
+indexed x,y,z, trilinear in each cell. Optional node_error_K has the
+same shape and gives absolute nodal allowances. common_error_K is an
+additional absolute offset shared by all nodes. Add residual_rms_K
+separately only for further errors, such as between-node curvature.
+
+Integrate the spherical part of the reciprocal center against each
+tensor hat, splitting at the actual grid knots. This gives signed
+sensitivity_rad_K for the center. A common error multiplies the
+absolute sum of weights, while independent errors use the individual
+absolute weights. For the reflection remainder use the volume RMS
+of the field with the worse common offset endpoint plus the RMS
+of the trilinear nodal envelope. For the patch projection tail omit
+the constant offset by orthogonality. Two Gauss points per cell per
+axis integrate the squared trilinear fields. Use error_rad together
+with increment_rad. Individual sensitivities omit the remainder.
+The synthetic signed example shifts the center by +1.727 µrad with
+1.764 µrad allowance and retains a negative upper estimate of about
+−6.65 µrad. With only the indicated RMS allowance the sign is lost.
+
+若已知偏离标称线性温升的空间分布，在 uncertainty.residual_grid
+中给各轴从零至全长的米制网格及按 x,y,z 编号的有符号温差增量（开）。
+各格内三线性插值。可另给同形状节点绝对误差 node_error_K 和全体
+节点共用的偏置绝对值上界 common_error_K。另加 residual_rms_K 时只
+计额外误差，如格内曲率。
+
+按实际网格分段，将观测互易场中心的球形部分与各节点张量积帽函数
+积分，得带符号的中心灵敏度。共用偏置乘权重总和的绝对值，独立误差
+分别乘各权重绝对值。反射余项用共用偏置两端中较大的场均方根，再加
+节点误差包络的均方根。测区投影余项与常量正交，无需计入共用偏置。
+每格各轴两点高斯积分三线性场平方。须合用 increment_rad 和 error_rad，
+单个灵敏度未计余项。合成例中心增量 +1.727 微弧度，附加半径 1.764
+微弧度，上界约 −6.65 微弧度。仅给对应均方根时失去符号。
