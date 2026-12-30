@@ -393,3 +393,43 @@ from these fits.
 ±1 mm 无通道偏差时，等振幅与事后比值 1.005017 各达到 37.600、
 3.485 mK 下界。后者限 ±.5 mm 时需 89.128 mK，另容许 ±.1 K
 固定偏差则只需 3.234 mK。各窗长度分别拟合，不能反推真实偏差或功率比。
+
+### Common channel calibration at eight rates / 八个参数共用通道标定
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.fin_rates ../50ss1.csv ../50ss2.csv
+```
+
+Use only TC2/TC3 of both used records. Retain the insulated-tip,
+uniform rod, fixed h/k, zero initial state, synchronized common
+linear response assumptions above. Assume nonnegative true channel
+transforms after subtracting fixed offsets. For p=.015, .02, .03,
+.04, .05, .075, .1, .15 per second take the finite linear-interpolant
+moments a,b = pH. If the raw readings beyond each record have magnitude
+≤50 K and nodal errors are ≤e, each moment has allowance
+r=50 exp(−pT)+e(1−exp(−pT)). These are hypotheses.
+
+Let l,h bracket the far/near cosh ratio under independent location
+changes up to s. A single relative gain g and offsets u,v apply to
+both runs. The intervals [b−r−v,b+r−v], [lg(a−r−u),hg(a+r−u)]
+and [0,∞) must intersect. Use variables g, gu, v, e and relax ge to
+g_max e in the error allowances. Minimize e by linear programming.
+Locations, sample errors and tails may vary independently across rows
+in this relaxation. A small result cannot establish feasibility.
+The table reports numerical lower estimates in K for g within 5% of
+one and each offset within ±.5 K. No solver roundoff certification.
+
+| k W/(m K) | s=0 | .25 mm | .5 mm | 1 mm |
+|---|---:|---:|---:|---:|
+| 3.74382 | .18977 | .14489 | .11255 | .07139 |
+| 15 | .13167 | .09567 | .06110 | 0 |
+| Fast 快速 | .17840 | .12992 | .09088 | .02998 |
+
+两次已用记录各取 TC2、TC3。沿用等截面绝热端、固定换热比、零初态、
+同步共同线性响应假设，并要求去零点后的真实变换非负。假定原读数
+未来绝对值不超过 50 K。逐点误差与尾项按上式传播至 pH。两次八档共用
+相对增益和各通道零点。位置误差按各行独立放宽，样点和尾项误差也未
+强制跨参数一致。以上三段相交是必要条件。将增益乘误差放宽至增益上限
+乘误差，以线性规划求逐点误差下限估计。表中相对增益允许 ±5%，零点各
+±.5 K。标称位置时三种候选均不满足假设的 .1 K 预算。放宽位置后下限
+下降，零值也不代表有共同可行解。未认证舍入，实测物性仍未决。
