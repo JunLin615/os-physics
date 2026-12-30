@@ -1,10 +1,10 @@
 """Control equilibrium error due to unilateral stop integration on a fixed mesh."""
 import numpy as np
-from scipy.sparse import diags
+from scipy.sparse import block_diag, csr_matrix, diags, vstack
 
 from ._sparse import factor
 from ._stops import _samples
-from .stop_bounds import _bernstein, _midpoints, solve as face_bounds
+from .stop_bounds import _bernstein, _midpoints, _path_matrices, solve as face_bounds
 
 
 def _row(terms, size):
@@ -20,7 +20,7 @@ def _row(terms, size):
     return row
 
 
-def estimate(x, cells, edges, stiffness, load, u, tangent, stops, faces, observations, depth):
+def estimate(x, cells, edges, stiffness, load, u, tangent, stops, faces, observations, depth, segments):
     """Use the coercive elastic part and monotonicity of the exact contact force."""
     h = tangent.T @ stiffness @ tangent
     residual = tangent.T @ (stiffness @ u-load)
@@ -84,41 +84,84 @@ def estimate(x, cells, edges, stiffness, load, u, tangent, stops, faces, observa
             raise ArithmeticError("invalid compliance difference")
         return .5*(detached+seated), np.sqrt(norm2)
 
-    correction, spread = compliance(residual)
-    readings = {}
-    for name, terms in observations.items():
-        if not isinstance(name, str) or not name:
-            raise ValueError("stop observation names must be nonempty strings")
-        row = _row(terms, len(u))
-        value = row @ u
-        g = tangent.T @ row
-        gain = dual(g)
-        radius = gain*(size+allowance)
-        center = value-g @ correction
-        half = .5*spread*compliance(g)[1]+gain*allowance
-        readings[name] = dict(computed_m=float(value), radius_m=float(radius),
-                              interval_m=[float(value-radius), float(value+radius)],
-                              secant_m=[float(center-half), float(center+half)])
-    # Propagate simultaneous Bernstein coefficient ranges, whose basis
-    # functions are nonnegative, then recover the midpoint samples.
-    source = iter(faces)
-    equilibrium = []
-    for index, stop in enumerate(stops):
-        if "gap_m" not in stop:
-            continue
-        sums = np.zeros((3, 2))
-        for _ in stop["faces"]:
-            face, normal, _, _, p, area_m2 = next(source)
-            rows = trace(face, normal)
-            center = p-rows @ correction
-            limits = np.array([.5*spread*compliance(g)[1]+dual(g)*allowance
-                               for g in _bernstein(rows)])
-            limits = _midpoints(limits)
-            for j, field in enumerate((center-limits, center+limits)):
-                estimate_face = face_bounds(area_m2, field, stop["stiffness_N_m3"], depth)
-                sums[:, j] += [estimate_face[key][j] for key in
-                               ("active_area_m2", "compression_N", "energy_J")]
-        equilibrium.append(dict(stop=index, active_area_m2=sums[0].tolist(),
-                                normal_force_N=(-sums[1, ::-1]).tolist(), energy_J=sums[2].tolist()))
-    return dict(equilibrium=equilibrium, residual_sqrtJ=float(size), strip_allowance_sqrtJ=float(allowance),
-                bound_sqrtJ=float(size+allowance), readings=readings)
+    maps, lower, upper = [], [], []
+
+    def report(compliance, collect=False):
+        correction, spread = compliance(residual)
+        readings = {}
+        for name, terms in observations.items():
+            if not isinstance(name, str) or not name:
+                raise ValueError("stop observation names must be nonempty strings")
+            row = _row(terms, len(u))
+            value = row @ u
+            g = tangent.T @ row
+            gain = dual(g)
+            radius = gain*(size+allowance)
+            center = value-g @ correction
+            half = .5*spread*compliance(g)[1]+gain*allowance
+            readings[name] = dict(computed_m=float(value), radius_m=float(radius),
+                                  interval_m=[float(value-radius), float(value+radius)],
+                                  secant_m=[float(center-half), float(center+half)])
+        # Propagate simultaneous Bernstein coefficient ranges, whose basis
+        # functions are nonnegative, then recover the midpoint samples.
+        source = iter(faces)
+        equilibrium = []
+        for index, stop in enumerate(stops):
+            if "gap_m" not in stop:
+                continue
+            sums = np.zeros((3, 2))
+            for _ in stop["faces"]:
+                face, normal, _, _, p, area_m2 = next(source)
+                rows = trace(face, normal)
+                center = p-rows @ correction
+                limits = np.array([.5*spread*compliance(g)[1]+dual(g)*allowance
+                                   for g in _bernstein(rows)])
+                if collect:
+                    # The true equilibrium lies inside the first pass controls.
+                    scale = area_m2*stop["stiffness_N_m3"]
+                    low, high = _path_matrices(p, center, limits, scale, depth, segments)
+                    maps.append(csr_matrix(rows))
+                    lower.append(csr_matrix(low))
+                    upper.append(csr_matrix(high))
+                limits = _midpoints(limits)
+                for j, field in enumerate((center-limits, center+limits)):
+                    estimate_face = face_bounds(area_m2, field, stop["stiffness_N_m3"], depth)
+                    sums[:, j] += [estimate_face[key][j] for key in
+                                   ("active_area_m2", "compression_N", "energy_J")]
+            equilibrium.append(dict(stop=index, active_area_m2=sums[0].tolist(),
+                                    normal_force_N=(-sums[1, ::-1]).tolist(), energy_J=sums[2].tolist()))
+        return dict(readings=readings, equilibrium=equilibrium)
+
+    result = report(compliance, collect=segments is not None)
+    result.update(residual_sqrtJ=float(size), strip_allowance_sqrtJ=float(allowance),
+                  bound_sqrtJ=float(size+allowance))
+    if segments is not None:
+        result["segments"] = segments
+        try:
+            refined = _local_compliance(h, vstack(maps), lower, upper)
+            result["local"] = report(refined)
+        except (ArithmeticError, ValueError) as exc:
+            result["local"] = dict(unresolved=str(exc))
+    return result
+
+
+def _local_compliance(h, trace, lower, upper):
+    """Bound compliance by two integrated intermediate active-set stiffnesses."""
+    if not h.shape[0]:
+        return lambda v: (v.copy(), 0.)
+    bottom, top = (block_diag(blocks, format="csr") for blocks in (lower, upper))
+    low = h+trace.T @ bottom @ trace
+    high = h+trace.T @ top @ trace
+    solve = factor(.5*(low+low.T), "invalid lower secant stiffness")
+    invert = factor(.5*(high+high.T), "invalid upper secant stiffness")
+    strip = top-bottom
+
+    def compliance(v):
+        left, right = solve(v), invert(v)
+        difference = left-right
+        field = trace @ right
+        norm2 = difference @ (low @ difference)+field @ (strip @ field)
+        if not 0 <= norm2 < np.inf:
+            raise ArithmeticError("unresolved local compliance difference")
+        return .5*(left+right), np.sqrt(norm2)
+    return compliance

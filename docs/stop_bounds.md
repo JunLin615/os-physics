@@ -302,3 +302,43 @@ containing the radial and polynomial reference of about 56.614 nJ.
 仿射变化，每段两端值界定整段。对包围活动区积分后取平均。示例中
 初始圆盘扩展到全闭。深度三，二段和八段的下界均为零。32 段区间为
 14.119–94.373 nJ，包含径向及多项式积分参考约 56.614 nJ。
+
+### Local secant enclosure / 局部割线包围
+
+```python
+import json
+from pathlib import Path
+from os_physics import solve
+
+case = json.loads(Path("examples/stop_shift.json").read_text())
+for n in (1, 2, 4, 8, 16):
+    print(n, solve(dict(case, stop_secant_segments=n))["stop_shift"]["local"])
+```
+
+With `stop_observations`, request a second estimate by choosing
+`stop_secant_segments`. Use the first pass to bound every endpoint
+Bernstein coefficient. Now apply the segment construction above from
+the sampled position to **all** admissible equilibrium endpoints.
+Project each lower and upper matrix onto the allowed variations, sum
+and add H. Inverting these two matrices in reverse order bounds the
+actual secant compliance. Reuse the same strip allowance. This costs
+two more factorizations. Inspect `local` for the new `secant_m` and
+equilibrium intervals or an unresolved diagnostic. The symmetric radius
+and the first pass remain available.
+
+In the one-vertex example one, two and four segments leave the minimum
+active area at zero. Eight give extension 9.09129–9.70119 µm and area
+0.00504–0.26121 mm² despite zero sampled contact. The displacement field
+used by the underlying solver is unchanged. The conclusion concerns the
+continuous spring integral on that mesh only.
+
+设置 `stop_observations` 后可用 `stop_secant_segments` 请求第二次估计。
+第一遍给出平衡端点各伯恩斯坦系数范围。再沿采样位形至全部允许平衡
+端点的线段，按上文分段处理。将各面上下矩阵投影到允许变分上，求和
+加 H，逆序取逆即包围真实割线柔度。沿用遗漏窄带额度，另需两次分解。
+`local` 给出新的 `secant_m` 和平衡区间或未决诊断。原对称半径和
+第一遍结果保留。
+
+单顶点示例一、二、四段时活动面积下界仍为零。八段时伸长为
+9.09129–9.70119 µm，面积为 0.00504–0.26121 mm²，尽管采样接触为零。
+原求解器使用的位移场不变，结论只针对该网格上的连续弹簧积分。

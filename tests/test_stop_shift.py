@@ -69,11 +69,14 @@ class StopShift(unittest.TestCase):
         # Refining only the diagnostic cannot cure a coarse equilibrium.
         self.assertGreater(edge["radius_m"], 6.e-6)
         self.case["stops"][0]["subdivisions"] = 1
-        report = solve(dict(self.case, stop_bounds_depth=6))["stop_shift"]
+        report = solve(dict(self.case, stop_bounds_depth=6, stop_secant_segments=3))["stop_shift"]
         refined = report["readings"]["edge"]
         half = .5*np.sqrt(1.-9.e-6/target)
         area = 1.e-4*quad(lambda t: 1.-t-9.e-6/(4*t*target), .5-half, .5+half)[0]
         lo, hi = report["equilibrium"][0]["active_area_m2"]
+        self.assertLess(lo, area)
+        self.assertGreater(hi, area)
+        lo, hi = report["local"]["equilibrium"][0]["active_area_m2"]
         self.assertLess(lo, area)
         self.assertGreater(hi, area)
         self.assertLess(abs(refined["computed_m"]-target), refined["radius_m"])
@@ -110,3 +113,18 @@ class StopShift(unittest.TestCase):
             target = exact[name]["computed_m"]
             self.assertLess(row["secant_m"][0], target)
             self.assertGreater(row["secant_m"][1], target)
+
+    def test_local_contact_after_missed_sampling(self):
+        coarse = solve(dict(self.case, stop_secant_segments=4))["stop_shift"]
+        fine = solve(dict(self.case, stop_secant_segments=8))["stop_shift"]
+        self.assertEqual(coarse["equilibrium"], fine["equilibrium"])
+        self.assertEqual(coarse["local"]["equilibrium"][0]["active_area_m2"][0], 0.)
+        patch = fine["local"]["equilibrium"][0]
+        self.assertGreater(patch["active_area_m2"][0], 0.)
+        self.case["stops"][0]["clip_P1"] = True
+        target = solve(self.case)["stop_resultants"][0]
+        for key in ("active_area_m2", "normal_force_N", "energy_J"):
+            self.assertLess(patch[key][0], target[key])
+            self.assertGreater(patch[key][1], target[key])
+        with self.assertRaises(ValueError):
+            solve(dict(self.case, stop_secant_segments=0))
