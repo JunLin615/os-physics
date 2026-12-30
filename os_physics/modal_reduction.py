@@ -57,24 +57,32 @@ def scan_histories(mass, stiffness, square, modes, counts, times, loads, readout
     if not counts or len(patterns) != len(counts):
         raise ValueError("supply distinct nonempty truncation choices")
     bounds, gram, energy = _certificate(mass, stiffness, square, modes, 0)
+    # Compute each boundary once, even for overlapping band choices
+    # or multiple histories. Keep failures local to affected choices.
+    boundaries = {}
+    for c in sorted({c for edges in patterns.values() for c in edges}):
+        try:
+            boundaries[c] = _cut(bounds, square, c, gram, energy)
+        except ArithmeticError as exc:
+            boundaries[c] = str(exc)
     reports = []
     for load, frozen in zip(loads, force, strict=True):
         inputs = _prepare(modes, times, load, readout, frozen, projection, decay,
                           n, n, mass_per_s, stiffness_s)
-        reports.append(_history(bounds, gram, energy, square, patterns, inputs, windows, tau,
+        reports.append(_history(boundaries, square, patterns, inputs, windows, tau,
                                 offset_s, rate, contrasts, bits, affine))
     return reports
 
 
-def _history(bounds, gram, energy, square, patterns, inputs, windows, tau, offset_s, rate, contrasts, bits, affine):
+def _history(boundaries, square, patterns, inputs, windows, tau, offset_s, rate, contrasts, bits, affine):
     n = len(square)
     times, load, reads, f, projections, d, alpha, beta, _ = inputs
     reports, rows, cuts, cache = {}, [], {}, {}
     for key, edges in patterns.items():
-        try:
-            bounds_at = [_cut(bounds, square, c, gram, energy) for c in edges]
-        except ArithmeticError as exc:
-            reports[key] = dict(unresolved=str(exc))
+        bounds_at = [boundaries[c] for c in edges]
+        failure = next((b for b in bounds_at if isinstance(b, str)), None)
+        if failure is not None:
+            reports[key] = dict(unresolved=failure)
             continue
         # Alternate suffixes. Physical errors add by the triangle
         # inequality, but frozen signal cancellation is preserved.

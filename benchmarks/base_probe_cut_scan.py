@@ -25,14 +25,14 @@ def study(counts, bits=128, signed=False, exchange=False):
             terms[:, :, j] = np.outer(list(map(Q, projection[:, j])), means+[means[2]-means[1]])
         from os_physics.modal_pencil import _certificate, _cut, _estimate, _prepare
         exact = list(map(Q, square))
-        bounds, _, _ = _certificate(m, k, exact, modes, 0)
+        bounds, gram, energy = _certificate(m, k, exact, modes, 0)
         t, load, reads, f, p, d, alpha, beta, _ = _prepare(
             modes, times, loads, read, force, projection, decay, len(square), len(square),
             20, Q(1, 10000))
         width = 1 if exchange else 5
         allowances = []
         for c in range(80, len(square), width):
-            cut = _cut(bounds, exact, c)
+            cut = _cut(bounds, exact, c, gram, energy)
             estimates = _estimate(cut, exact, c, t, load, reads, f[:, c:],
                                   p[:, c:], d[c:], alpha, beta)
             allowances.append(2*max(x["readout_error_m"] for x in estimates))
