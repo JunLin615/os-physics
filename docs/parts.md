@@ -980,3 +980,18 @@ for the effect of doubling 128 odd modes. Zero can mean rounding.
 一阶力学与线性插温。440 nm 四步时，热有限元约 0.29163 N s，两种级数均
 未检出接触。mode_change_K 是奇模态数从 128 加倍的变化，可因舍入为零。
 未证明两节点间或连续时间无接触。
+
+Inspect detached_maxima in `python -m benchmarks.stop_ramp --steps 8`.
+With a common gap and positive springs the unloaded solution is admissible
+exactly when no detached projection exceeds the gap. Maximize each
+interval's free quadratics, retaining one maximizing sample per tied
+interval. The critical gaps are 440.306, 435.824 and 431.739 nm for thermal
+FEM, backward Euler modes and exponential modes. Each maximum occurs
+between saves. The values describe this sampled and interpolated model.
+They do not predict the loaded area once the gap is exceeded.
+
+查看 detached_maxima。统一间隙、正刚度时，脱开解可行当且仅当全部自由
+投影均不超过间隙。逐段求二次式最大值，并列区间各保留一个最大点。
+八步下热有限元、后向欧拉模态和指数衰减模态对应临界间隙分别约
+440.306、435.824、431.739 nm，峰值均在保存时刻之间。仅限采样及
+插值模型，不能推断接触后的受力面积。

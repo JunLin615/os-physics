@@ -8,6 +8,7 @@ import numpy as np
 from benchmarks.stop_hidden import setup
 from benchmarks.stop_footprint import traction
 from os_physics import solve, solid, _stops
+from os_physics._crossings import _peak
 
 
 def impulse_range(data, stiffness, dt, center_force=None):
@@ -110,9 +111,15 @@ def replay(s, times, temperatures, tolerance_s):
     b, area, _, _ = _stops._samples([stop], x, s["tetrahedra"], None, len(f))
     normal = b[:, free].toarray()
     projection = np.linalg.solve(k[free][:, free].toarray().T, normal.T).T
-    rows = []
+    rows, peaks = [], []
     for i, (start, end) in enumerate(zip(temperatures, temperatures[1:])):
-        a, m, c = [projection @ assemble(t)[1][free]-gap_m for t in (start, (start+end)/2, end)]
+        projected = np.array([projection @ assemble(t)[1][free]
+                              for t in (start, (start+end)/2, end)])
+        peak = _peak(*projected)
+        a, m, c = projected-gap_m
+        time = times[i]+peak["fraction"]*(times[i+1]-times[i])
+        peaks.append(dict(interval=i, sample=int(peak["sample"]), time_s=float(time),
+                          critical_gap_m=float(peak["excess_m"])))
         control = np.column_stack((a, 2*m-(a+c)/2, c))
         row = partition(control, projection @ normal.T, area*stop["stiffness_N_m3"],
                         float(times[i+1]-times[i]), tolerance_s)
@@ -121,7 +128,9 @@ def replay(s, times, temperatures, tolerance_s):
         rows.append(row)
     total = [fsum(r["covered_impulse_N_s"]+r["unresolved_impulse_range_N_s"][i]
                   for r in rows) for i in (0, 1)]
+    maximum = max(p["critical_gap_m"] for p in peaks)
     return dict(impulse_range_N_s=total, axial=axial, steps=steps, gap_m=gap_m, intervals=rows,
+                detached_maxima=[p for p in peaks if p["critical_gap_m"] == maximum],
                 covered_impulse_N_s=fsum(r["covered_impulse_N_s"] for r in rows),
                 unresolved_s=fsum(r["unresolved_s"] for r in rows))
 
