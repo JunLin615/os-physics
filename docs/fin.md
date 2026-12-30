@@ -3342,3 +3342,46 @@ budget still depend on floating arithmetic.
 向外半径 6.500000000000001e−5 下，两频率内部余量分别约 1.17826e−6
 和 9.62827e−7 K/W。67 次访问共 34 叶均条件排除 1 µK，最小值
 1.000180554 µK。滤波响应、时间导数及目标预算仍依赖浮点运算。
+
+### Filter state between saved windows / 测窗之间的滤波状态
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.fin_clock_filter
+```
+
+For the span channels, interpret the stored complex Taylor coefficients
+on exact equal subdivisions of each binary ramp or plateau. Bound the
+periodic initial mismatch using |1+iωτ| ≥ 1. Reduce initial cycles
+rationally to [−½,½], then enclose the initial phase by 64 terms.
+At each step expand the rotating phase to one degree below the trial,
+add the imaginary-axis Taylor tail, and propagate phase error using
+unit modulus. Include rounding back onto a 100-bit fractional grid
+and the discrepancy between the working angular frequency and 2πf.
+
+Reassemble every coefficient of τy′+y−g exp(iωt) rationally and sum
+absolute component errors on the unit interval. Include the tail and
+phase allowance. For positive τ, relaxation bounds the state error by
+the larger of the initial mismatch and maximum residual, plus all
+trial jumps. This also bounds errors in exact averages of the trial.
+The floating primitive evaluation and clock derivatives require
+additional checks. These diagnostics leave the previous searches intact.
+
+只看长测区通道。按二进制斜坡与平台端点精确等分，将浮点试解系数视作
+有理数。周期初态用 |1+iωτ| ≥ 1 核算偏差。先以有理周期约简到
+[−½,½]，再取 64 项包围初相。每步旋转相位展开至比试解低一阶，计入
+虚轴泰勒尾项，利用单位模传播相位误差，另计小数点后 100 个二进制位
+舍入和工作角频率与 2πf 的差异。
+
+逐阶有理重组方程残差，单位区间内求实虚分量绝对值和，计足尾项和相位
+余量。时间常数为正，状态误差由初始偏差与最大残差的较大者加试解跳跃
+总和控制，也适用于试解的精确窗均值。浮点原函数求值与时钟导数仍待
+复核。此诊断不改此前拟合。
+
+At 0.01/0.02 Hz the 186/118 steps gave dimensionless state bounds
+4.247e−14/2.310e−14 (rounded up). Earlier leading residual terms
+alone were 7.61e−19/1.36e−16. Without initial cycle reduction the
+second bound exceeded 10¹². This was a wide bound from expanding
+far from zero. 0.01/0.02 Hz 的 186/118 步给出无量纲状态界
+4.247e−14/2.310e−14（向上取整）。旧最高阶余量约为
+7.61e−19/1.36e−16。初相未经周期约简时，第二组因展开位置远离零而
+得到超过 10¹² 的宽界。
