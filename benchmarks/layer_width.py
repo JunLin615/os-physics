@@ -10,15 +10,16 @@ from os_physics import mesh
 from .layer_centers import moment_rows, feasible
 
 
-def solve3(matrix, rhs):
+def solve_basis(matrix, rhs):
     rows = [list(row)+[b] for row, b in zip(matrix, rhs)]
-    for i in range(3):
-        pivot = next((j for j in range(i, 3) if rows[j][i]), None)
+    n = len(rows)
+    for i in range(n):
+        pivot = next((j for j in range(i, n) if rows[j][i]), None)
         if pivot is None:
             return None
         rows[i], rows[pivot] = rows[pivot], rows[i]
         rows[i] = [v/rows[i][i] for v in rows[i]]
-        for j in range(3):
+        for j in range(n):
             if j != i:
                 rows[j] = [v-rows[j][i]*w for v, w in zip(rows[j], rows[i])]
     return np.array([row[-1] for row in rows])
@@ -31,21 +32,22 @@ def extreme(matrix, target, cost):
     if not trial.success:
         raise ArithmeticError("no trial for width")
     fixed = np.array([Q(int(x > .5)) for x in trial.x])
-    interior = set(np.flatnonzero((trial.x > 1e-8) & (trial.x < 1-1e-8)))
-    for indices in combinations(range(len(cost)), 3):
-        if not interior.issubset(indices):
-            continue
+    # A nearly tied cost can select the wrong box face. Try dual
+    # vertices in order of proposed slack, reconstructing the face
+    # from exact reduced costs instead of trusting the floating basis.
+    slack = abs(cost.astype(float)-trial.eqlin.marginals @ matrix.astype(float))
+    for indices in combinations(np.argsort(slack), len(target)):
         ids = list(indices)
         block = matrix[:, ids]
-        price = solve3(block.T, cost[ids])
+        price = solve_basis(block.T, cost[ids])
         if price is None:
             continue
-        x = fixed.copy()
+        reduced = cost-price @ matrix
+        x = np.array([Q(int(r < 0)) if r else v for r, v in zip(reduced, fixed)])
         x[ids] = Q()
-        x[ids] = solve3(block, target-matrix @ x)
+        x[ids] = solve_basis(block, target-matrix @ x)
         if min(x) < 0 or max(x) > 1:
             continue
-        reduced = cost-price @ matrix
         lower = price @ target+sum(min(Q(), r) for r in reduced)
         if lower == cost @ x and np.array_equal(matrix @ x, target):
             return lower, x
