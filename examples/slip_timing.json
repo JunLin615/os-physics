@@ -1,0 +1,12 @@
+{
+  "kind":"slip_work",
+  "metadata":{"source":"synthetic constant-cap oblique sliding"},
+  "initial_Pa":[0,1],
+  "change_Pa":[2,0],
+  "cap_Pa":[1,1],
+  "stiffness_Pa_m":2,
+  "interval":[0.25,0.75],
+  "panels":128,
+  "timing":true,
+  "work_J_m2":0.6
+}

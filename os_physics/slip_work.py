@@ -15,7 +15,7 @@ def _root(x):
     return Q(n, unit), Q(n+(n*n != x*unit**2), unit)
 
 
-def _refine(a, slope, dv, vmax, zlo, zhi, start, lo, hi, panels):
+def _refine(a, slope, dv, vmax, zlo, zhi, start, lo, hi, panels, profile=None):
     """Bracket z = trial increment dotted with the sliding normal."""
     small = large = Q(0)
     for i in range(panels):
@@ -34,11 +34,13 @@ def _refine(a, slope, dv, vmax, zlo, zhi, start, lo, hi, panels):
             mass = (y-left)*(a+slope*(left+y)/2)
             small += mass*max(Q(0), zlo-slope)
             large += mass*(high-slope)
+            if profile is not None:
+                profile.append((left, y, max(Q(0), zlo-slope), high-slope))
         zlo, zhi = Q(_round(low, -1)), min(vmax, Q(_round(high)))
     return small, large
 
 
-def _bounds(s, v, a, b, k, lo, hi, panels):
+def _bounds(s, v, a, b, k, lo, hi, panels, profile=None):
     c = sum(x*x for x in s)-a*a
     if c > 0:
         return None
@@ -72,12 +74,16 @@ def _bounds(s, v, a, b, k, lo, hi, panels):
     # The sliding direction's projection onto v cannot decrease,
     # since its derivative is the squared transverse speed / cap.
     bounds = max(Q(0), lower)*area(right)/k, (vmax-slope)*area(left)/k
-    if panels > 1 and a and right < hi:
+    if profile is not None and max(lo, left) < min(hi, right):
+        profile.append((max(lo, left), min(hi, right), Q(0), vmax-slope))
+    if (panels > 1 or profile is not None) and a and right < hi:
         least = min(a+slope*left, a+slope*right)
         zhi = min(vmax, slope+R/least+(right-left)*dv/least) if least else vmax
-        low, high = _refine(a, slope, dv, vmax, slope+lower, zhi, right, lo, hi, panels)
+        low, high = _refine(a, slope, dv, vmax, slope+lower, zhi, right, lo, hi, panels, profile)
         high += (vmax-slope)*(area(left)-area(right))
         bounds = max(bounds[0], low/k), min(bounds[1], high/k)
+    elif profile is not None and not a:
+        profile.append((lo, hi, max(Q(0), lower), vmax-slope))
     return bounds, (left, right)
 
 
@@ -85,7 +91,50 @@ def _interval(pair):
     return [_round(pair[0], -1), _round(pair[1])]
 
 
-def solve(*, initial_Pa, change_Pa, cap_Pa, stiffness_Pa_m, interval, work_J_m2=None, panels=1):
+def _timing(profile, a, b, k, bounds):
+    """First moment and normalized centroid without dividing by uncertain work."""
+    if not bounds[1]:
+        return dict(first_moment_J_m2=[0., 0.], centroid=None)
+    slope = b-a
+    # Bound integral (t-x) dW by selecting the flow endpoints separately
+    # on each side of x. Precompute prefix sums at all panel boundaries.
+    from bisect import bisect_right
+    edges = []
+    table = [(Q(0),)*4]
+
+    def integrals(l, r, low, high):
+        c, d = a+slope*l, a+slope*r
+        mass = (r-l)*(c+d)/2
+        first = l*mass+(r-l)**2*(c+2*d)/6
+        return mass*low, mass*high, first*low, first*high
+
+    for row in profile:
+        edges.append(row[1])
+        table.append(tuple(x+y for x, y in zip(table[-1], integrals(*row))))
+    total = table[-1]
+
+    def locate(upper):
+        lo, hi = profile[0][0], profile[-1][1]
+        for _ in range(54):
+            x = (lo+hi)/2
+            i = bisect_right(edges, x)
+            left, _, small, large = profile[i]
+            prefix = tuple(u+v for u, v in zip(table[i], integrals(left, x, small, large)))
+            j = int(upper)
+            mass = prefix[1-j]+total[j]-prefix[j]
+            first = prefix[3-j]+total[2+j]-prefix[2+j]
+            # A zero residual might come from the identically zero measure.
+            if first > x*mass or (upper and first == x*mass):
+                lo = x
+            else:
+                hi = x
+        return hi if upper else lo
+
+    return dict(first_moment_J_m2=_interval((total[2]/k, total[3]/k)),
+                centroid=_interval((locate(False), locate(True))))
+
+
+def solve(*, initial_Pa, change_Pa, cap_Pa, stiffness_Pa_m, interval, work_J_m2=None, panels=1, timing=False):
     """Check recorded work against a necessary interval for this stroke."""
     def number(x):
         if type(x) not in (float, int) or not math.isfinite(x):
@@ -105,11 +154,15 @@ def solve(*, initial_Pa, change_Pa, cap_Pa, stiffness_Pa_m, interval, work_J_m2=
     work = None if work_J_m2 is None else number(work_J_m2)
     if (min(a, b) < 0 or k <= 0 or not 0 <= lo < hi <= 1 or work is not None and work < 0):
         raise ValueError("nonnegative caps and work, positive stiffness and ordered fractions required")
-    result = _bounds(pair(initial_Pa), pair(change_Pa), a, b, k, lo, hi, panels)
+    if type(timing) is not bool:
+        raise ValueError("timing must be boolean")
+    profile = [] if timing else None
+    result = _bounds(pair(initial_Pa), pair(change_Pa), a, b, k, lo, hi, panels, profile)
     if result is None:
         return dict(status="outside_initial_disk")
     bounds, onset = result
     status = ("uncompared" if work is None else "below" if work < bounds[0]
               else "above" if work > bounds[1] else "within")
     return dict(status=status, onset=None if onset is None else _interval(onset),
-                work_range_J_m2=_interval(bounds))
+                work_range_J_m2=_interval(bounds),
+                **(_timing(profile, a, b, k, bounds) if timing else {}))

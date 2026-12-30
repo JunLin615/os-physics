@@ -4391,3 +4391,30 @@ python -m benchmarks.shoe_partner_local_history ../plane58.json --plane 3 --cont
 后两条命令先用代表脉冲更新运动，另在保存运动上重算功并允许分布发热。
 输出文件须为新路径。分别检查温升更新、力残差、配对及热源超限。即使
 迭代平衡也不证明所有热源物理可行。
+
+### Time centroid of heat / 发热时间重心
+
+```sh
+os-physics examples/slip_timing.json
+```
+
+Request timing on slip_work. Time here is the dimensionless fraction of
+the original stroke, including when interval selects a smaller window.
+Integrate t dW with the affine cap and the panel limits on flow.
+For the centroid, split each panel at a trial x and integrate (t−x) dW.
+Apply opposite flow limits on the two sides. Bisect both sign tests
+54 times using rational arithmetic. Report null for zero upper work.
+Otherwise centroid bounds apply conditional on positive work. They use
+the computed flow bounds and do not condition on the recorded work.
+
+For the synthetic oblique stroke the reported 0.6 J/m² remains above
+the work range. Predicted centroid is between 0.52231 and 0.52665.
+The time origin and duration of a physical stroke must be supplied
+separately to convert to seconds.
+
+在 slip_work 中启用 timing。时间取整条弦的无量纲进度，即使 interval
+只选其中一段也沿用原坐标。逐板用线性上限和流动率界积分 t dW。计算
+重心时在候选 x 处分板，两侧选相反流动率端点，对 (t−x) dW 积分。
+用有理数分别二分 54 次。功上界为零则重心为空，其余范围以正功为条件，
+未用输入功记录收紧。合成斜滑例的 0.6 焦每平方米仍然超限，预测重心
+在 0.52231 至 0.52665 之间，换算到秒须另给起点和时长。
