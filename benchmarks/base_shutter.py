@@ -84,6 +84,7 @@ def partition(histories, widths, guard_rad_s, bins, ppm, *, first_bins=1):
             for key in ("offset_s", "rates_ppm", "samples_s"):
                 row[name][key] = fixed[name][key]
         row["axes"] = fixed["axes"]
+        row["narrow_edges"] = fixed["narrow_edges"]
         for index, (axis, channel, (_, integral), width) in enumerate(zip(
                 row["axes"], row["channels"], histories, widths, strict=True)):
             axis["fixed_three_offsets_rad"] = axis.pop("three_offsets_rad")

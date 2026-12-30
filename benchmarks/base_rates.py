@@ -54,8 +54,12 @@ def bound(knots, signal, offset_s=.001, ppm=2000., depth=10, guard_rad=1e-14, *,
     edges = []
     for i, end in enumerate(times):
         start = times[i-1]
+        slopes = (end-start)/2
+        limit = (sum(abs(v)*axis["slope_bound"] for v, axis in zip(slopes, axes))
+                 if include_axes else None)
         edges.append(interval(knots, signal, (start+end)/2, [1., -1.], 1.,
-                              depth, guard_rad, slopes=(end-start)/2, channels=channels))
+                              depth, guard_rad, slopes=slopes, channels=channels,
+                              narrow_slope=limit))
     report = dict(first_decreasing=tight, vertices_s=times.tolist(), guard_rad=guard_rad,
                   offset_s=offset_s, ppm=ppm, depth=depth)
     for sense, key, opposite in ((1, "maximum", "minimum"), (-1, "minimum", "maximum")):
@@ -95,6 +99,9 @@ def bound(knots, signal, offset_s=.001, ppm=2000., depth=10, guard_rad=1e-14, *,
                 row.update(offset_s=clock[0], rates_ppm=clock[1:].tolist(),
                            sample_s=(1-f)*lo[j]+f*hi[j])
         report["axes"] = axes
+        report["narrow_edges"] = [dict(end_vertex=i, panels=edge["narrow_panels"],
+                                      allowance_rad=edge["narrow_allowance_rad"])
+                                  for i, edge in enumerate(edges) if "narrow_panels" in edge]
     return report
 
 
