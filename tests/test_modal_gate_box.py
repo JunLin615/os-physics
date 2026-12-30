@@ -5,7 +5,7 @@ import unittest
 import numpy as np
 
 from benchmarks.base_probe_ritz_time import reference
-from os_physics.modal_gate_box import averages
+from os_physics.modal_gate_box import averages, clock_averages
 
 
 class GateBox(unittest.TestCase):
@@ -37,3 +37,31 @@ class GateBox(unittest.TestCase):
         self.assertGreaterEqual(bounds[0][1], 0)
         with self.assertRaises(ValueError):
             averages([1], [1], [1], [0, 1], [[0], [1]], [[0, 2]])
+
+    def test_rate_and_delay_against_residues(self):
+        # Include negative labels, a crossing of a slope jump and a
+        # one-ulp gate. Build transformed times before any float rounding.
+        times = [-1., 0., 2.]
+        windows = [[-.5, .5], [1., np.nextafter(1., 2.)]]
+        k, d, p = [16., 4.], [0., 5.], [-1., .4]
+        force = np.array([[.1, -.3], [.9, .4], [-.3, 1.]])
+        u = Q(1, 1024)
+        box = clock_averages(k, d, p, times, force, windows, .5,
+                             rate=(1-u, 1+u), offset_s=(-2*u, u))
+        from mpmath import mp
+        with mp.workdps(90):
+            for offset in (-2*u, 0, u):
+                for rate in (1-u, 1, 1+u):
+                    edges = [mp.mpf(str(rate*Q(t)+offset)) for t in np.ravel(windows)]
+                    y = reference(k, p, force, times, .5, edges, 90, decay=d)
+                    for (a, b), x in zip(box, y, strict=True):
+                        self.assertLess(a, Q(str(x)))
+                        self.assertGreater(b, Q(str(x)))
+                        self.assertLess(b-a, Q(1, 500))
+
+    def test_fixed_clock_and_domain(self):
+        args = ([1], [1], [1], [-1, 2], [[0], [1]], [[-1, 1]])
+        self.assertEqual(averages(*args), clock_averages(*args, offset_s=(0, 0), rate=(1, 1)))
+        for offset, rate in [((0, 1), (1, 2)), ((1, 0), (1, 1)), ((0, 0), (0, 1))]:
+            with self.assertRaises(ValueError):
+                clock_averages(*args, offset_s=offset, rate=rate)

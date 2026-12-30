@@ -1,5 +1,6 @@
 """Dyadic interval propagation for a frozen set of mass-normalized modes."""
 from fractions import Fraction as Q
+from math import isqrt
 
 import numpy as np
 
@@ -78,7 +79,14 @@ def _mode(square, decay, tau, times, force, edges, scale):
         if b-a not in transitions:
             transitions[b-a] = _transition(op, b-a, scale)
         mid, radius = _product(transitions[b-a], (mid, radius), scale)
-        yield Q(mid[5], scale)/r, Q(radius[5], scale)/r
+        output = 0 if tau is None else 4
+        value, error = Q(mid[output], scale), Q(radius[output], scale)
+        if tau is None:
+            velocity, uncertainty = Q(mid[1], scale)*r, Q(radius[1], scale)*r
+        else:
+            velocity = (Q(mid[0], scale)-value)/tau
+            uncertainty = (Q(radius[0], scale)+error)/tau
+        yield Q(mid[5], scale)/r, Q(radius[5], scale)/r, value, error, velocity, uncertainty
 
 
 def averages(square, decay, projection, times, force, windows, tau=None, *, bits=160):
@@ -90,6 +98,34 @@ def averages(square, decay, projection, times, force, windows, tau=None, *, bits
     its piecewise affine drive are enclosed. Supply omitted modes alone
     to bound their contribution to a truncated result.
     """
+    return _bounds(square, decay, projection, times, force, windows, tau, bits, Q(), Q())
+
+
+def clock_averages(square, decay, projection, times, force, windows, tau=None, *,
+                   offset_s, rate, bits=160):
+    """Enclose gate means for every affine clock t -> rate*t + offset_s.
+
+    Supply ordered (minimum, maximum) pairs for offset in seconds and
+    positive dimensionless rate. Only gate times change. All other inputs
+    and the return format follow averages().
+    """
+    u, v = map(_exact, offset_s)
+    r, s = map(_exact, rate)
+    if u > v or not 0 < r <= s:
+        raise ValueError("ordered offsets and positive ordered rates required")
+    windows = [(_exact(a), _exact(b)) for a, b in windows]
+    times = list(map(_exact, times))
+    if len(times) < 2 or any(min(r*a, s*a)+u < times[0] or max(r*b, s*b)+v > times[-1]
+                             for a, b in windows):
+        raise ValueError("drive must cover every clock")
+    factor, shift = (r+s)/2, (u+v)/2
+    center = [(factor*a+shift, factor*b+shift) for a, b in windows]
+    return _bounds(square, decay, projection, times, force, center, tau, bits,
+                   (v-u)/2, (s-r)/2, windows)
+
+
+def _bounds(square, decay, projection, times, force, windows, tau, bits,
+            offset_radius, rate_radius, labels=None):
     if type(bits) is not int or bits < 32:
         raise ValueError("use at least 32 integer precision bits")
     times = list(map(_exact, times))
@@ -105,13 +141,28 @@ def averages(square, decay, projection, times, force, windows, tau=None, *, bits
         raise ValueError("one force per knot and mode required")
     edges = sorted(set(times).union(*windows))
     prefix = np.full((len(edges), 2), Q(0), object)
+    values = np.zeros_like(prefix)
+    velocities = np.zeros_like(prefix)
+    curvature = jerk = Q()
     for k, d, p, f in zip(square, decay, projection, np.asarray(force, object).T, strict=True):
         k, d, p = map(_exact, (k, d, p))
         if k <= 0 or d < 0:
             raise ValueError("positive squared frequencies and nonnegative damping required")
         if p:
-            pieces = _mode(k, d, tau, times, list(map(_exact, f)), edges, 2**bits)
-            for i, (mid, radius) in enumerate(pieces, start=1):
+            loads = list(map(_exact, f))
+            if labels is not None:
+                # Apply the oscillator energy inequality to q'. A passive
+                # lag preserves sup |q''| and also bounds |y''| by 2 sup |q'|/tau.
+                variation = abs(loads[0])+sum(abs(x-y) for x, y in zip(loads, loads[1:]))
+                if tau is not None:
+                    jerk += 2*abs(p)*variation/tau
+                    inv = Q(isqrt(2**(2*bits)//k)+1, 2**bits)
+                    variation *= min(1, 2*inv/tau)
+                curvature += abs(p)*variation
+            pieces = _mode(k, d, tau, times, loads, edges, 2**bits)
+            for i, (mid, radius, value, error, v, e) in enumerate(pieces, start=1):
+                velocities[i] += [v*p, e*abs(p)]
+                values[i] += [value*p, error*abs(p)]
                 prefix[i] += [mid*p, radius*abs(p)]
     # Prefix sums are exact. Difference the radii to charge only
     # increments in the requested gate, including for overlapping gates.
@@ -120,5 +171,40 @@ def averages(square, decay, projection, times, force, windows, tau=None, *, bits
     result = []
     for a, b in windows:
         mid, radius = (prefix[index[b]]-prefix[index[a]])/(b-a)
+        if labels is not None:
+            # Differentiate the normalized integral with respect to
+            # offset and scale, preserving the motion of both endpoints.
+            left, right = labels[len(result)]
+            ya, ea = values[index[a]]
+            yb, eb = values[index[b]]
+            du = abs(yb-ya)+ea+eb
+            dr = (abs(right*yb-left*ya-(right-left)*mid)
+                  + abs(left)*ea+abs(right)*eb+(right-left)*radius)
+            linear = (offset_radius*du+rate_radius*dr)/(b-a)
+            radius += linear
+            # Average squared time displacement is convex in each clock
+            # parameter. The two relative signs cover all four corners.
+            def mean_square(change):
+                x, y = offset_radius+left*change, offset_radius+right*change
+                return (x*x+x*y+y*y)/3
+            variance = max(mean_square(rate_radius), mean_square(-rate_radius))
+            remainder = curvature*variance/2
+            if tau is not None:
+                # Integrate y'' times the squared time displacement by
+                # parts once. The interior term reuses the linear bound.
+                va, ua = velocities[index[a]]
+                vb, ub = velocities[index[b]]
+                x = offset_radius+abs(left)*rate_radius
+                y = offset_radius+abs(right)*rate_radius
+                boundary = ((abs(va)+ua)*x*x+(abs(vb)+ub)*y*y)/(2*(b-a))
+                # For adjacent times factor the difference of squares.
+                change = rate_radius*(right-left)/(b-a)
+                nearby = ((abs(vb-va)+ua+ub)*y*y/(2*(b-a))
+                          + (abs(va)+ua)*(x+y)*change/2)
+                boundary = min(boundary, nearby)
+                quadratic = boundary+change*linear
+                cubic = jerk*max(x, y)*variance/6
+                remainder = min(remainder, quadratic+cubic)
+            radius += remainder
         result.append((mid-radius, mid+radius))
     return result

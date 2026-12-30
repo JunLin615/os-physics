@@ -8963,3 +8963,54 @@ q″ + decay q′ + square q = F。时间用秒，系数单位分别为 s⁻¹�
 其中第二和第四窗符号未决。固定输入后整数复算判明这两窗为正。
 160 位时含相邻浮点时刻的两窗在内，转为向外取整的双精度数之前
 最大区间宽度低于 1.65e−32 m。仅为事后数值复核。
+
+### Continuous clock uncertainty on a frozen tail / 固定尾项的连续时钟误差
+
+Use `python -Werror -m benchmarks.base_probe_modal_box --clock`. The installed
+`os_physics.modal_gate_box.clock_averages` takes the same data as `averages`
+plus `offset_s=(low, high)` and `rate=(low, high)`. Map both gate labels
+by t ↦ rate × t + offset, leaving drive times and lag fixed. Give positive
+dimensionless rates. Each rational interval covers all clocks separately
+for that gate. Its extremum need not occur at the same clock as another's.
+
+At the center clock let a,b be mapped endpoints, L,R their labels, y the
+projected signal and M its gate mean. Write h(t) for the change in time,
+affine in center time. With H = b−a, the mean linear term is
+(h(b)y(b)−h(a)y(a))/H − h′M. Bound offset and rate coefficients separately.
+For each oscillator set V = |F₀| + total variation of F. Applying the
+energy inequality to q′ gives |q″| ≤ V and |q′| ≤ V/√k, where k is squared
+frequency. For lag τ use min(V, 2V/(τ√k)) for filtered curvature and
+2V/τ for the third derivative. Sum bounds with absolute projection weights.
+The maximum mean h² follows from the four corners by convexity.
+
+For filtered gates also integrate the quadratic term by parts. It equals
+[h²y′] at the boundaries divided by 2H minus h′ times the linear term.
+For narrow gates expand the numerator as h(b)² times the velocity
+difference plus y′(a)h′H(h(a)+h(b)). This keeps adjacent times useful.
+Bound the cubic remainder with max |h| times mean h² times the third
+derivative bound divided by six. Take the tighter of both expansions.
+
+In the preceding synthetic example with 0–20 µs offset and ±100 ppm,
+the second derivative bound alone left four signs unresolved. The two
+expansions give positive intervals for all five gates, rounded outward
+in pm to [5.651,5.706], [1.707,1.780], [1.754,1.841], [0.771,1.022],
+[0.242,0.323]. This covers the stored omitted modes only. Assembly,
+eigenspace, discretization and physical errors remain separate.
+
+用上列命令及已安装的 clock_averages。参数同 averages，另给时偏秒数和
+正的无量纲钟率各自上下界。两窗端均按 t ↦ 钟率 × t + 时偏移动，
+激励和滞后不动。各窗分别覆盖所有时钟，极值未必同时达到。
+
+中心时钟下窗端为 a,b，宽 H，信号 y，均值 M，时刻变化 h 是中心时间的
+仿射函数。均值一阶项为 (h(b)y(b)−h(a)y(a))/H − h′M，分别界定时偏
+和钟率系数。对每模态取 V 为载荷初值绝对值加总变差，速度方程能量界
+给出加速度不超过 V，速度不超过 V/√k，k 为角频率平方。滤波后曲率界
+取 V 与 2V/(τ√k) 的较小者，三阶导数界取 2V/τ。按投影绝对值加权，
+由凸性在时钟矩形四角取 h² 的窗均值上界。
+
+有滞后时还对二阶项分部积分，得 h²y′ 的端差除以 2H 再减 h′ 乘一阶项。
+窄窗把端差写成 h(b)² 乘速度差再加 y′(a)h′H(h(a)+h(b))，保留相邻
+浮点时刻的相消。三阶余项用最大 |h|、h² 均值和三阶导数界之积除以六，
+与原展开取紧。上述合成例时偏 0–20 µs、钟率 ±100 ppm，单用二阶导数
+界仍有四窗符号未决，合用后五窗均为正，向外舍入的 pm 区间见上。
+仅含存储的遗漏模态，装配、特征子空间、离散及物理误差仍须另计。
