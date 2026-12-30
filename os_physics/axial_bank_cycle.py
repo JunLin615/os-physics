@@ -10,7 +10,8 @@ from .axial_bank import Crosshead, _positive, _vector
 def solve(*, source, offset_m, gap_m, area_m2, support_N_m, torsion_Nm_rad, length_m,
           E_Pa, alpha_per_K, conductivity_W_mK, capacity_J_m3K, stiffness_N_m3,
           background_W_m2K, slope_W_m2K_Pa, initial_K, bath_steps, times_s, cells,
-          rtol=1e-8, max_step_s=None, event_resolution_s=None, overlap_modes_m=None):
+          rtol=1e-8, max_step_s=None, event_resolution_s=None, overlap_modes_m=None,
+          branch_ceiling_K=None):
     """One column per contact. Bath steps are [start_s, [temperatures_K]]."""
     gap = _vector(gap_m, "gap_m")
     area = _vector(area_m2, "area_m2")
@@ -42,6 +43,12 @@ def solve(*, source, offset_m, gap_m, area_m2, support_N_m, torsion_Nm_rad, leng
     conduct = conductivity_W_mK/dx
     gamma = alpha_per_K/capacity_J_m3K
     stretch = length_m*alpha_per_K
+
+    if branch_ceiling_K is not None:
+        if not _positive(branch_ceiling_K):
+            raise ValueError("positive branch_ceiling_K required")
+        enclosure = _capacity(head.k, gap, stretch, gamma/area, initial_K,
+                              np.maximum(initial_K, np.max(baths, axis=0)), branch_ceiling_K)
 
     def recover(y, bath):
         # Cell state U = T exp(-γp) - T0. At fixed U invert the
@@ -107,4 +114,29 @@ def solve(*, source, offset_m, gap_m, area_m2, support_N_m, torsion_Nm_rad, leng
     output = dict(source=source, centres_m=((np.arange(cells)+.5)*dx).tolist(), history=history)
     if event_resolution_s is not None:
         output["contact_intervals"] = traces
+    if branch_ceiling_K is not None:
+        output["branch_check"] = enclosure
     return output
+
+
+def _capacity(k, gap, stretch, beta, initial, upper, ceiling):
+    """Sufficient invariant-box test for the exact semidiscrete ODE."""
+    # H >= diag(1/k). At static balance F.H.F = F.free, F nonnegative.
+    # A cap on true cell temperatures thus bounds the next force iterate.
+    root = np.sqrt(k)
+    drive = np.maximum(stretch*(ceiling-initial)-gap, 0.)
+    radius = np.linalg.norm(root*drive)
+    force = root*radius
+    exponent = beta*force
+    slope = np.max(k*stretch*beta*ceiling)
+    if not (np.all(np.isfinite(force)) and np.all(np.isfinite(exponent))
+            and math.isfinite(slope)):
+        raise ArithmeticError("branch check exceeds numerical range")
+    # Compare in log space to avoid overflow for unsuccessful proposals.
+    fits = bool(np.all(exponent < np.log(ceiling)-np.log(upper)))
+    result = dict(ceiling_K=ceiling, transformed_upper_K=upper.tolist(),
+                  force_cap_N=force.tolist(), slope_at_ceiling=float(slope),
+                  maps_inside=fits, sufficient=bool(fits and slope < 1))
+    if fits:
+        result["temperature_cap_K"] = np.exp(np.log(upper)+exponent).tolist()
+    return result
