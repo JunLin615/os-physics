@@ -39,7 +39,8 @@ def neighborhood(deficit, relative, cap, lag_s, off_s, jump_s, sample_s, step_K)
 
 def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
           channels=tuple(CHANNELS), jumps=None, step_K=0.,
-          lag_position=(1., -1.), off_position=(1., -1.), neighborhood_radii=None):
+          lag_position=(1., -1.), off_position=(1., -1.), neighborhood_radii=None,
+          calibration_step_K=0.):
     x, y = records
     if any("pulse" not in d for d in records):
         return dict(unresolved="missing follow-up")
@@ -65,14 +66,21 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
             raise ValueError("positions must lie in [-1, 1] for both hypotheses")
     if not 0 <= x["jitter_s"] < x["timestamp_s"] or not 0 <= p["lag_drift_s"]:
         raise ValueError("check timing ranges")
+    if not 0 <= calibration_step_K < float("inf") or (calibration_step_K and neighborhood_radii is None):
+        raise ValueError("calibration uncertainty needs nonnegative radius and neighborhood")
     if neighborhood_radii is not None:
         if reserve or sample_s or step_K:
             raise ValueError("neighborhood needs a nominal fit without reserves")
         if len(neighborhood_radii) != 5 or not all(0 <= v < float("inf") for v in neighborhood_radii):
             raise ValueError("five finite nonnegative radii required")
-    rows = [(v[:-1]+[0]*4+v[-1:], rhs)
-            for v, rhs in constraints(cal, 0 if offset is None else offset, channels, reserve,
-                                      .0005, minimize_offset=offset is None)]
+
+    def calibration_rows(data):
+        return [(v[:-1]+[0]*4+v[-1:], rhs)
+                for v, rhs in constraints(data, 0 if offset is None else offset, channels, reserve,
+                                          .0005, minimize_offset=offset is None)]
+
+    rows = calibration_rows(cal)
+    calibration_count = len(rows)
     rel = F(p["relative"])
     predictions, selected = [], []
     for i in range(2):
@@ -156,7 +164,21 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                           pulse_deficit_K=_range([cost-radius]),
                           budget_incompatible=cost > radius)
             if neighborhood_radii is not None:
-                result["neighborhood"] = neighborhood(cost-radius, rel, p["cap"], *neighborhood_radii)
+                # Nonnegative split weights sum to one. Each pure column
+                # may move by e, so every possible calibration fit lies
+                # within the original reading interval expanded by e.
+                if calibration_step_K:
+                    enlarged = dict(cal, allowance_K=F(cal["allowance_K"])+F(calibration_step_K))
+                    relaxed = calibration_rows(enlarged)+rows[calibration_count:fixed_count]
+                    phase = optimize([(v, rhs) for v, rhs in relaxed if not v[-1]]+widths, 128)
+                if phase is None:
+                    result["neighborhood"] = dict(calibration_step_K=calibration_step_K,
+                                                  unresolved="no verified expanded basis")
+                else:
+                    gap = phase[-1]-radius
+                    bound = neighborhood(gap, rel, p["cap"], *neighborhood_radii)
+                    result["neighborhood"] = dict(bound, calibration_step_K=calibration_step_K,
+                                                  expanded_deficit_K=_range([gap]))
         return dict(result, unresolved="no verified joint optimum")
     x, y, b, u, v, c, *gains, cost = solution
     values = [[dot(r, solution) for r in m] for m in predictions]
@@ -182,6 +204,8 @@ if __name__ == "__main__":
     p.add_argument("--neighborhood", type=float, nargs=5,
                    metavar=("LAG_S", "OFF_S", "JUMP_S", "SAMPLE_S", "STEP_K"),
                    help="allow possible disturbances around a failed nominal fit")
+    p.add_argument("--calibration-step-K", type=float, default=0.,
+                   help="possible absolute error of every pure calibration response")
     args = p.parse_args()
     if args.sample is None:
         args.sample = [0.] if args.neighborhood else [0., .0000001, .0000005]
@@ -194,5 +218,6 @@ if __name__ == "__main__":
             print(json.dumps(joint(files[0], files[1:], e, reserve=args.reserve, sample_s=t,
                                    jump=args.jump, jumps=args.jumps, step_K=args.step_K,
                                    lag_position=args.lag_position, off_position=args.off_position,
-                                   neighborhood_radii=args.neighborhood),
+                                   neighborhood_radii=args.neighborhood,
+                                   calibration_step_K=args.calibration_step_K),
                              allow_nan=False))
