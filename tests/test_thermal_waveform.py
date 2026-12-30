@@ -61,3 +61,37 @@ class Waveform(unittest.TestCase):
         self.assertLessEqual(a, lower)
         self.assertGreaterEqual(b, upper)
         self.assertLess(max(lower-a, b-upper), 1e-4)
+
+    def test_large_affine_background(self):
+        from os_physics._pulse_kernel import _profile
+        # The zero-rate area response is affine. Adding a very large
+        # multiple of it must not swallow the positive Jensen gap.
+        for rate in (1e-10, 1., 2000.):
+            def study(background):
+                term = (.5, np.array([0., rate]), np.ones(2),
+                        np.array([0., 1.]), np.array([background, 0.]))
+                return _profile(-.5, .5, None, [term], 128)
+            lower, upper = study(1e30)
+            np.testing.assert_array_equal(study(0.), [lower, upper])
+            exact = .5*np.expm1(-rate/2)**2
+            self.assertLessEqual(lower, 0.)
+            self.assertGreaterEqual(upper, exact)
+            if rate <= 1.:
+                self.assertLess(upper-exact, 2e-4*exact)
+
+    def test_area_remainder(self):
+        from os_physics._pulse_kernel import _profile
+        for rate in (1e-12, 1., 20.):
+            term = (.5, np.array([rate]), np.ones(1), np.zeros(1), np.ones(1))
+            lo, hi = _profile(-.5, .5, None, [term], 64)
+            exact = -.5*np.expm1(-rate/2)**2/rate
+            self.assertLessEqual(lo, exact)
+            self.assertGreaterEqual(hi, 0.)
+
+    def test_fast_pulse_at_last_knot(self):
+        from os_physics._pulse_kernel import _profile
+        # At mean zero on [-3/4,1/4], the latest atom can carry 3/4.
+        # Its response is one. All earlier atoms at the two other
+        # relevant times are negligible for this very fast decay.
+        term = (.25, np.array([4000.]), np.ones(1), np.ones(1), np.zeros(1))
+        np.testing.assert_allclose(_profile(-.75, .25, None, [term], 2), [0., .75], atol=1e-14)
