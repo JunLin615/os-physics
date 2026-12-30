@@ -13,12 +13,14 @@ from .base_probe_ritz_integrals import analytic
 from .base_probe_ritz_time import reference
 
 
-def contributions(p, angle_deg, modulus_Pa):
+def contributions(p, angle_deg, modulus_Pa, *, axial=None):
     """Return squared frequencies and [mode, window, axis (y,z), drive] means."""
     if type(p) is not int or p < 1 or not 0 <= modulus_Pa < np.inf:
         raise ValueError("positive degree and finite nonnegative modulus required")
-    m, k, load, read = analytic(p)
-    k += modulus_Pa*directional(p, angle_deg)
+    if axial is not None and (type(axial) is not int or axial < 1):
+        raise ValueError("positive axial degree required")
+    m, k, load, read = analytic(p, axial=axial)
+    k += modulus_Pa*directional(p, angle_deg, axial=axial)
     square, modes = eigh(np.asarray(k, float), np.asarray(m, float))
     if square[0] <= 0:
         raise ArithmeticError("nonpositive Ritz eigenvalue")

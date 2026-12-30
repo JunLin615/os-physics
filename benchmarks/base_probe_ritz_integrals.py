@@ -44,8 +44,9 @@ def patch(p, left, right):
     return np.array([np.longdouble(x.numerator)/x.denominator for x in patch_rational(p, left, right)])
 
 
-def analytic(p):
-    lines, loads = zip(line(2*p, 2, True), line(p, 1, False), line(p, 1, False))
+def analytic(p, *, axial=None):
+    axial = 2*p if axial is None else axial
+    lines, loads = zip(line(axial, 2, True), line(p, 1, False), line(p, 1, False))
 
     def gram(i, j):
         return product(*(g[1] if i == j == d else g[2] if i == d else
@@ -56,7 +57,7 @@ def analytic(p):
                           for j in range(3)] for i in range(3)])
     M = 1200*np.kron(np.eye(3), gram(None, None))
     load = 1200*np.kron(np.eye(3), product(*loads)[:, None])
-    read = np.kron([0., 0., 1.], product(np.full(2*p, 2.), patch(p, Fraction(2, 5), Fraction(4, 5)),
+    read = np.kron([0., 0., 1.], product(np.full(axial, 2.), patch(p, Fraction(2, 5), Fraction(4, 5)),
                                          patch(p, Fraction(0), Fraction(2, 5))))
     return M, K, load, read
 
