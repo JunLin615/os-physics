@@ -15,8 +15,8 @@ from .shoe_tree import FAILURES
 
 
 def history(signed_Pa, areas_m2, positions_m, times_s, *, mu=.2, kt_Pa_m=1e12, deposit=None,
-            drive_N_m=None):
-    """Exact collinear return on each affine path, starting with zero shear."""
+            drive_N_m=None, initial=None, save=False):
+    """Exact collinear return on each affine path, optionally continuing a saved state."""
     p, area, x, t = [np.asarray(a, float) for a in
                      (signed_Pa, areas_m2, positions_m, times_s)]
     if (t.ndim != 1 or area.ndim != 1 or len(t) < 2 or not len(area)
@@ -27,8 +27,16 @@ def history(signed_Pa, areas_m2, positions_m, times_s, *, mu=.2, kt_Pa_m=1e12, d
         raise ValueError("need ordered times, strokes, pressures and positive areas and properties")
     if drive_N_m is not None and not 0 < drive_N_m < np.inf:
         raise ValueError("positive finite drive stiffness required")
-    position = x[0]
-    shear = np.zeros_like(area)
+    if initial is None:
+        shear, slip, energy = np.zeros((3, len(area)))
+    else:
+        shear, slip, energy = [np.array(initial[k], float) for k in
+                               ("shear_Pa", "slip_m", "dissipated_J_m2")]
+        if (any(a.shape != area.shape or not np.isfinite(a).all() for a in (shear, slip, energy))
+                or np.any(abs(shear) > mu*np.maximum(0., p[0]))
+                or np.any(slip < 0.) or np.any(energy < 0.)):
+            raise ValueError("invalid shear, absolute slip or loss for starting pressure")
+    position = x[0] if drive_N_m is None else x[0]-area@shear/drive_N_m
     rows = []
     for i, (dx, dt) in enumerate(zip(np.diff(x), np.diff(t))):
         a, b = p[i:i+2]
@@ -72,8 +80,15 @@ def history(signed_Pa, areas_m2, positions_m, times_s, *, mu=.2, kt_Pa_m=1e12, d
                             force_residual_N=float(force-area@updated))
         if deposit is not None:
             rows[-1]["nodal_J"] = deposit(area*abs(excess)*(onset+end)/(2*kt_Pa_m)).tolist()
+        if save:
+            slip += abs(excess)/kt_Pa_m
+            energy += abs(excess)*(onset+end)/(2*kt_Pa_m)
         shear = updated
-    return dict(steps=rows, dissipated_J=sum(r["dissipated_J"] for r in rows),
+    state = {}
+    if save:
+        state["final"] = dict(shear_Pa=shear.tolist(), slip_m=slip.tolist(),
+                              dissipated_J_m2=energy.tolist())
+    return dict(**state, steps=rows, dissipated_J=sum(r["dissipated_J"] for r in rows),
                 sliding_m2_s=sum(r["sliding_m2_s"] for r in rows),
                 max_abs_residual_J=max(abs(r["residual_J"]) for r in rows))
 
