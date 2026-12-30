@@ -4817,3 +4817,58 @@ registered failures in place.
 沿 y、z 镜像剖分且轴向 12 格时，截面由 2×2 加密到 4×4，第二窗
 点误差从 −7.897 变为 −11.465 nm。精确解没有横向变化。截面均值
 接近不足以验证局部读数。此为事后对照，保留原预登记失败。
+
+### Why can an axial input excite section variation? / 轴向输入为何激起截面变化？
+
+Repeat the previous commands. Let P copy each line translation to a
+slice and D distribute its force using the end triangle area weights.
+With unchanged triangulation along x, PᵀD=I. A line displacement q
+has uniform axial stress on each layer and zero lateral traction, so
+KP=DK₁. Use lower index 1 for the line matrices. Write the signed
+relative forcing as f a(t). For the difference between full motion
+and Pq, the exact forcing on the 3D equations is
+
+    (f−Df₁)a − (MP−DM₁)q″.
+
+Use the same 3D matrices and sensor initialization with the diagnostic
+load Df₁a. Subtract its indicated response from the original to obtain
+the first contribution. Subtract the line response from the diagnostic
+response for the second. This split depends on D.
+
+Rebuild MP−DM₁ by counting paths in each extruded triangle. Rank its
+three corners in transverse path order, reversing the relevant coordinates
+on mirrored cells. A tetrahedron switches from lower x to upper x at
+rank k=0,1,2. It has k+1 lower and 3−k upper nodes. Its consistent
+mass row has unit entries plus one extra on the diagonal in units of
+prism mass/60. Summing by end gives lower rows (9,6), (7,3), (4,1)
+and upper rows (1,4), (3,7), (6,9). Subtract one third of each line
+element row by using units of prism mass/180. Before dropping the
+root column, the negative row sums give the load discrepancy. Adjacent
+layers cancel it at interior slices. Check both arrays against the
+assembled differences within 1e−12 kg in Euclidean or Frobenius norm.
+
+沿用上节命令。P 把一维平移复制到截面，D 按端面三角形面积分配截面力。
+每层轴向应力均匀，侧面无牵引，因此刚度满足上式。用同一三维矩阵和
+传感器初值，另算诊断载荷 Df₁a。原读数减诊断读数给出载荷项，诊断
+读数减一维读数给出相对质量项。该分解依赖 D。
+
+逐三棱柱按横向路径排序，镜像格相应反向。在第 k 个角从低 x 转到高 x
+的四面体含 k+1 个低端点、3−k 个高端点。质量矩阵以棱柱质量的 1/60
+为单位，对角二、其余一。按端求和得上列六行，改用 1/180 为单位扣除
+一维单元行的三分之一。删去根部列之前，负行和给出载荷差，在内部截面
+相邻层的载荷差相消。与独立三维组装对比，向量和矩阵分别按二范数和
+Frobenius 范数检查至 1e−12 kg。
+
+| 12×2×2, nm | Load 载荷 | Relative mass 相对质量 | Line − echo 一维减回波 | Total 合计 |
+|---|---:|---:|---:|---:|
+| 0–4 ms | −8.934 | +8.896 | −.018 | −.056 |
+| 4–8 ms | +21.896 | −33.860 | −1.296 | −13.260 |
+| 8–17 ms | +5.154 | +22.489 | +5.267 | +32.910 |
+| 17–31 ms | +5.410 | −15.955 | +7.204 | −3.341 |
+
+The load difference norm is 0.0102062 kg. Replacing the load alone
+would still leave +27.756 nm in the third gate. These comparisons
+diagnose the chosen approximation. They do not imply an assembly bug.
+
+载荷差范数为 0.0102062 kg。只替换载荷时第三窗仍有 +27.756 nm
+误差。此为离散近似诊断，不能据此认定组装有误。

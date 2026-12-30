@@ -24,6 +24,28 @@ def axial(n):
     return k, m, force, filtered(np.sqrt(square), modes[-1]*(force @ modes))
 
 
+def prism_defects(n, section, mirror, nodes, tip, free):
+    """Assemble signed inertia defects directly by counting triangular prism paths."""
+    if "x" in mirror:
+        raise ValueError("requires constant prism orientation along x")
+    yz = np.array(nodes)[:, 1:].copy()
+    for axis, name in enumerate("yz"):
+        if name in mirror:
+            yz[:, axis] = np.minimum(yz[:, axis], .1-yz[:, axis])
+    rank = np.argsort(yz[tip].sum(axis=2), axis=1)
+    corners = np.take_along_axis(np.asarray(tip), rank, axis=1)-n
+    # Rows within each end follow the local transverse path. Columns are
+    # the two slice values. Retain the root column until after row sums.
+    pattern = 3*np.array([[9, 6], [7, 3], [4, 1], [1, 4], [3, 7], [6, 9]])
+    pattern -= np.repeat([[20, 10], [10, 20]], 3, axis=0)
+    integers = np.zeros((3*len(nodes), n+1), dtype=np.int64)
+    for j in range(n):
+        indices = 3*(np.column_stack((corners, corners+1))+j)
+        np.add.at(integers[:, j:j+2], indices, pattern)
+    delta = integers[free]*(2.4/(n*len(tip)*180))
+    return -delta.sum(axis=1), delta[:, 1:]
+
+
 def split(n, section, mirror="", check=False):
     grid = mesh([n, section, section], [.2, .1, .1], "bench", mirror_axes=mirror)
     data = request(n)
@@ -45,6 +67,21 @@ def split(n, section, mirror="", check=False):
             raise ArithmeticError("axial restriction changed")
 
     tip = grid["faces"]["x+"]
+    # Distribute each slice resultant according to equal-area face integrals.
+    # Along x the generated node indices run fastest, with n+1 nodes per row.
+    tip_ids = np.asarray(tip).ravel()
+    trace = np.bincount(tip_ids//(n+1), minlength=(section+1)**2)/len(tip_ids)
+    spread = lift*trace[(free//3)//(n+1), None]
+    if (np.linalg.norm(k @ lift-spread @ ka) > 1e-12*np.linalg.norm(ka)
+            or not np.allclose(lift.T @ spread, np.eye(n), rtol=1e-12, atol=0.)):
+        raise ArithmeticError("slice traction does not reproduce axial stiffness")
+    load_defect = force-spread @ fa
+    mass_defect = m @ lift-spread @ ma
+    expected_load, expected_mass = prism_defects(n, section, mirror, nodes, tip, free)
+    if (np.linalg.norm(load_defect-expected_load) > 1e-12
+            or np.linalg.norm(mass_defect-expected_mass) > 1e-12):
+        raise ArithmeticError("prism inertia mismatch")
+    interior = np.asarray(nodes)[free//3, 0] < .2
     vertices, weights, report = _project([probe["point_m"]], nodes, tip, probe["tolerance_m"])
     if len(vertices) != 1 or report["multiple_indices"]:
         raise ArithmeticError("need unique tip projection")
@@ -57,10 +94,17 @@ def split(n, section, mirror="", check=False):
     part = force @ modes
     area = filtered(np.sqrt(square), part*mean)
     point = filtered(np.sqrt(square), part*local)
+    # Same sensor initialization. Subtract pairs of complete responses so
+    # the homogeneous lag term cancels once in each residual contribution.
+    matched = filtered(np.sqrt(square), ((spread @ fa) @ modes)*local)
     exact = echoes()
     row = dict(cells=[n, section, section], mirror_axes=mirror,
                line_minus_echo_m=(line-exact).tolist(), mean_minus_line_m=(area-line).tolist(),
                local_minus_mean_m=(point-area).tolist(), local_minus_echo_m=(point-exact).tolist())
+    row["inertia"] = dict(load_defect_norm_kg=float(np.linalg.norm(load_defect)),
+                          interior_load_norm_kg=float(np.linalg.norm(load_defect[interior])),
+                          mass_defect_frobenius_kg=float(np.linalg.norm(mass_defect)),
+                          load_m=(point-matched).tolist(), relative_mass_m=(matched-line).tolist())
     if check:
         if section != 2 or mirror:
             raise ValueError("CLI case uses the standard 2 by 2 section")
