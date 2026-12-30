@@ -8645,3 +8645,56 @@ the full response.
 计算，各自与原曲率界取小，默认行为不变。六模态合成例的首窗两端
 示值差区间宽度从 7.966 降到 5.308 nm，含全模态修正时从 18.408
 降至 15.744 nm。插值不确定性减小，截断预测与完整响应仍有区别。
+
+### Fit a shared clock rate with the measurement axes / 测轴与共同钟率联合拟合
+
+```sh
+python -m benchmarks.base_probe_channel_rotation --rate-ppm -1000 |
+  os-physics --analysis base_history - --fields density_groups/pair/retained
+```
+
+Add increasing rate_knots_ppm to a density group. A recorded gate
+coordinate t maps to mechanical time (1+r)t+d, with r in fractional
+units and d from delay_knots_s. The scale must be positive. All shifted
+windows, including the individual zero-rate calculations, must fit
+inside the drive record. Keep observed logs and calibration on the
+recorded clock. Readout time constants remain in physical seconds.
+One scale, offset, density, calibration and optional angle apply to the
+whole group.
+
+Use the same projection and centroid multiplier at every corner of each
+cell. In a gate [a,b] of recorded width h, rate curvature is the mean of
+t² times acceleration. Its absolute value is bounded by b²A for
+acceleration bound A. Integrating once by parts gives another bound
+2b²V/((1+r)h) for speed bound V. Thus b² times the delay curvature
+allowance at the shortest width suffices, also per mode with
+delay_motion_bounds. For a decaying initial indication, t² ≤ b²
+and the second derivative has fixed sign. Interpolate angle first,
+then delay and rate, adding the respective chord allowances. Keep
+calibration effects common when projecting at each corner.
+
+rate_ppm reports the trial rate. rate_delay_lower_m is indexed by rate
+interval then delay interval. With either rotation model,
+rate_rotation_delay_lower_m inserts the angle interval between them.
+Individual probes keep their zero-rate summaries. The synthetic
+generator explicitly stretches the gate endpoints before exposure and
+uses distinct filters on the projected axes. This tests registration,
+without validating a physical instrument.
+
+密度组可给递增的 rate_knots_ppm。记录时刻 t 映射到机械时间
+(1+r)t+d，r 以百万分率输入后换成小数，d 来自 delay_knots_s。
+比例必须为正，所有平移后的窗及单探头零钟率例都须在激励记录内。
+实测日志及标定用记录时钟，滤波常数以物理秒计。全组共用钟率、
+时偏、密度、标定和可选转角。
+
+每格所有角点使用同一投影和重心乘子。记录窗 [a,b] 宽 h，钟率
+二阶导数是 t² 乘加速度的均值，以 b²A 界定。分部积分另得
+2b²V/((1+r)h)，A、V 分别为加速度和速度上界。故可用最短窗的时偏
+曲率界乘 b²，启用 delay_motion_bounds 后对每个模态也成立。
+初始记忆指数项二阶导数符号固定，仍用 t² ≤ b²。依次对转角、
+时偏和钟率插值并累加弦差。角点投影时保留标定共用关系。
+
+rate_ppm 给试探钟率，rate_delay_lower_m 按钟率区间、时偏区间排列。
+使用任一种转角模型时，rate_rotation_delay_lower_m 在两者之间插入
+转角区间。单探头仍给出零钟率结果。合成生成器直接伸缩曝光窗端点，
+分别对旋转后的投影滤波，用于检验配准算法，未验证真实仪器。
