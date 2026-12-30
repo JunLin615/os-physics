@@ -1,11 +1,23 @@
 """Time brackets for nodal bath crossings in a fixed linear heat problem."""
 import numpy as np
-from scipy.sparse import diags
-from scipy.sparse.linalg import expm_multiply, splu
+from scipy.sparse import csr_matrix, diags
+from scipy.sparse.linalg import LinearOperator, expm_multiply, splu
 
 
-def crossings(matrix, load, capacity, top, initial, ids, duration, intervals):
-    """Symmetric positive conduction, fixed bath offset and diagonal capacity."""
+def consistent(cells, capacity):
+    """Consistent P1 matrix for tetrahedra of equal heat capacity."""
+    pattern = (np.eye(4)+1.)/20.
+    rows = np.repeat(cells, 4, axis=1)
+    cols = np.tile(cells, (1, 4))
+    data = np.tile(pattern.ravel(), len(cells))*sum(capacity)/len(cells)
+    matrix = csr_matrix((data, (rows.ravel(), cols.ravel())), shape=(len(capacity),)*2)
+    if not np.allclose(matrix @ np.ones(len(capacity)), capacity, rtol=1.e-11, atol=0.):
+        raise ValueError("lumped capacities inconsistent with equal heat per cell")
+    return matrix
+
+
+def crossings(matrix, load, capacity, top, initial, ids, duration, intervals, *, cells=None):
+    """Symmetric positive conduction, fixed bath offset and lumped or consistent capacity."""
     if (type(intervals) is not int or intervals < 1 or not 0. < duration < np.inf
             or np.any(capacity <= 0.) or not np.isfinite(capacity).all()):
         raise ValueError("expected positive duration, intervals and capacity")
@@ -16,15 +28,30 @@ def crossings(matrix, load, capacity, top, initial, ids, duration, intervals):
     A = matrix[free][:, free]
     c = capacity[free]
     steady = splu(A.tocsc()).solve(load[free]-matrix[free][:, top] @ initial[top])
-    generator = diags(-1./c) @ A
+    if cells is None:
+        mass = diags(c)
+        generator = diags(-1./c) @ A
+        scale = 1./np.sqrt(c[local])
+        shift = generator.diagonal().sum()
+    else:
+        mass = consistent(cells, capacity)[free][:, free]
+        solve = splu(mass.tocsc()).solve
+        rhs = np.zeros((len(free), len(local)))
+        rhs[local, np.arange(len(local))] = 1.
+        scale = np.sqrt(solve(rhs)[local, np.arange(len(local))])
+        generator = LinearOperator(A.shape, matvec=lambda x: -solve(A @ x),
+                                   rmatvec=lambda x: -A.T @ solve(x, "T"),
+                                   matmat=lambda x: -solve(A @ x), dtype=float)
+        # A zero shift avoids stochastic trace estimation.
+        shift = 0.
     deviations = expm_multiply(generator, initial[free]-steady, start=0.,
-                                stop=duration, num=intervals+1)
+                                stop=duration, num=intervals+1, traceA=shift)
     # The capacity norm of the acceleration cannot grow under the same
-    # homogeneous propagator. Divide by sqrt(C_i) to bound each component.
+    # homogeneous propagator. Use the dual norm of each nodal readout.
     acceleration = generator @ (generator @ deviations[:-1].T)
-    norm = np.sqrt(c @ (acceleration*acceleration))
+    norm = np.sqrt(np.sum(acceleration*(mass @ acceleration), axis=0))
     dt = duration/intervals
-    radius = norm[:, None]/np.sqrt(c[local])*dt**2
+    radius = norm[:, None]*scale*dt**2
     values = deviations[:, local]+steady[local]
     values[0] = initial[ids]
     left, right = values[:-1], values[1:]

@@ -1531,3 +1531,30 @@ roundoff bounds, smoothed feedback and continuum errors.
 前 4 ms 的 45 个顶点共检出四次向上过零。节点 80、81、39、40 分别在
 540–550、1110–1120、2120–2130、2420–2430 µs，无未决区间。
 这是直接离散模型的浮点矩阵指数估计，不含舍入界、平滑反馈和连续体误差。
+
+## Consistent capacity and event times / 一致热容与事件时刻
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.fixture_bathstep --intervals 400 --duration-s .004 --steps 4 --compare-mass
+```
+
+Only the additional `consistent_events` uses the P1 consistent capacity.
+For equal tetrahedral capacities Cₑ use local diagonal Cₑ/10 and
+off-diagonal Cₑ/20. Check row sums before eliminating the fixed top.
+Apply the free capacity inverse by sparse solve in the exponential.
+Multiply the acceleration norm by √(C⁻¹)ᵢᵢ for the curvature estimate.
+The two-free-node difference mode of a single tetrahedron decays five
+times faster than with lumped storage.
+
+仅新增的 `consistent_events` 采用 P1 一致热容。等热容四面体各为 Cₑ，
+局部对角元 Cₑ/10，非对角元 Cₑ/20，消去固定顶面前核对行和。矩阵指数
+中由稀疏求解施加自由节点热容逆矩阵。用加速度范数乘以逆热容矩阵的
+第 i 个对角元的平方根估算曲率。单四面体的两个自由节点差分模态衰减
+速率为集中热容的五倍。
+
+With consistent storage the same nodes cross at 320–330, 770–780,
+1400–1410, 1740–1750 µs. Neither discretization establishes the true
+time. Both use the same frozen pressure, heater and initial P1 field.
+
+一致热容下相同节点分别在 320–330、770–780、1400–1410、1740–1750 µs
+过零。两种离散均不能确定真实时刻，均使用相同冻结压力、热源和初始 P1 场。
