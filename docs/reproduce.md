@@ -1008,3 +1008,27 @@ Switching the whole matrix still left 329 differences from the archive.
 相加，也不代表误差大小。Debian 复算中，尽管 108 个争议位置积分恰为零，
 仅交换这些位置仍改变了含压紧力在内的 312 个字段。整矩阵交换后仍有
 329 项与归档不同。
+
+### Padding before sparse factorization / 稀疏分解前补零
+
+Capture solid_gauges with replay_stiffness on the first installation.
+On the other run
+`python -m benchmarks.replay_ordering ../records/solid_gauges.json ../bulk.json --digits 60`.
+At the final thermal load the test reproduces local free displacements
+before comparing the single-sided position exchange. Both scaled matrices
+are also solved with explicit zeros on the union of their patterns.
+Inspect row and column permutations. On Debian LAPACK 3.12.1, padding
+1669 to 1703 stored positions changed the MMD ordering and moved
+the solution by 7.84e−21 m in infinity norm. Under natural ordering
+padding moved it by zero in this run. A high precision dense solve of
+the two unscaled systems put the coefficient effect at 5.28e−23 m.
+These checks concern algebra on one fixed mesh and load. They give
+no global ordering recommendation or spatial error bound.
+
+第一环境用 replay_stiffness 保存 solid_gauges，第二环境运行上述命令。
+末态热载荷下先复现本地自由位移，再交换单边位置。缩放后在两种矩阵的
+存储位置并集上显式补零，核对行列置换。Debian LAPACK 3.12.1 下
+1669 项补至 1703 项改变 MMD 排序，解的无穷范数差为 7.84e−21 m。
+本次自然排序补零差为零。高精度稠密解按未缩放矩阵估计系数影响为
+5.28e−23 m。仅限固定网格与载荷的代数对照，不能据此推荐通用排序
+或界定空间误差。
