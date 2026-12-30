@@ -211,3 +211,25 @@ class InitialProfile(unittest.TestCase):
         self.assertLessEqual(lower["separate_lipschitz"], lower["shared_affine"])
         with self.assertRaises(ValueError):
             drift_floors(out["rows"], -1.)
+
+    def test_peak_sum_dominates_reflected_images(self):
+        from benchmarks.fin_memory import peak_sum
+        d, length, alpha = .008, .02, .001
+        j = np.arange(10000)
+        x = np.r_[2*j*length+d, (2*j+2)*length-d]
+        age = x*x/(6*alpha)
+        density = x*np.exp(-x*x/(4*alpha*age))/np.sqrt(4*np.pi*alpha*age**3)
+        self.assertGreater(peak_sum(alpha, d, d, length), sum(density))
+        with self.assertRaises(ValueError):
+            peak_sum(alpha, d, length, length)
+
+    def test_continuous_band_needs_no_near_slew(self):
+        t = np.array([0., .01, .03, .1, 5., 20., 50., 100.])
+        a = np.array([1., -1., 2., 0., 1., 5., 3., 0.])
+        runs = [(t, a, np.sin(t))]*2
+        opts = dict(cells=3, continuous_near=True, lag_s=1., mismatch_s=.1)
+        self.assertEqual(cover(runs, **opts, slew=0.)["min_floor_K"],
+                         cover(runs, **opts, slew=10.)["min_floor_K"])
+        for extra in (dict(missing_near=True), dict(curvature=1.), dict(slew_only=True)):
+            with self.assertRaises(ValueError):
+                cover(runs, **opts, **extra)
