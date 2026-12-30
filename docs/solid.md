@@ -892,3 +892,19 @@ the +25 gap. No term includes contact feedback.
 附近装配后作差相对直接小量响应的差异，含线性求解舍入。combined 包括原始
 力学载荷和刚度缺陷，未计最终位移求解舍入。+25 间隙要加上参照余量。
 均未恢复接触反馈。
+
+### Sub-ulp contact corrections / 小于浮点间距的接触修正
+
+`OPENBLAS_NUM_THREADS=1 python -m benchmarks.replay_gap_coupled` keeps
+the native solve including iteration failures. Starting from detached
+displacement it separately takes four undamped Newton corrections, forming
+exact rational residuals from stored stiffness, load, projection, gap and
+spring weights. Inspect each residual and active set, then compare rounding
+the displacement alone and also rounding the projection. This diagnostic
+does not override convergence or remove assembly and quadrature errors.
+The last iterate alone cannot certify the active set.
+
+保留原解与迭代失败。另从脱开位移起算，按存储刚度、载荷、投影、间隙和
+弹簧权重求精确有理残差，保留四次无阻尼牛顿修正。逐步检查残差及活动点，
+再比较只舍入位移和额外舍入投影。诊断不改收敛判据，仍含装配和求积误差，
+仅凭末次迭代不能认证活动集。
