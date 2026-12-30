@@ -5449,3 +5449,36 @@ They cannot be added to unmatched work in other audits.
 102.988 µJ（按固定比例鞋侧 89.837 µJ）。涉及各弦只计一次共 219.859 µJ，
 重放总量 363.489 µJ。仅说明需排查的记录涉及多少功，不界定热误差，
 不能定位哪条记录出错，也不能与别处的未匹配功相加。
+
+### Does a change in cap require projection? / 限值变化需要投影吗？
+
+```sh
+python -Werror -m benchmarks.shoe_cap_jump benchmarks/data/shoe_partner_reset.json
+```
+
+Check the 48 time-adjacent synthetic transitions with unequal saved
+radii b and c in Pa. All preceding strokes here end sliding under the
+all-input boxes. A common ideal cap requires the two closed cells to
+intersect. Fifteen are disjoint. The other 33 only touch at a tie.
+Recompute the endpoint with that common cap. Nineteen target radii
+are excluded, 14 remain unresolved. A deterministic tie rule cannot
+give both distinct reported values from one exact input.
+
+Separately, allow two physical caps and project the sliding end onto
+the new disk, keeping direction and using radius min(b,c). Four
+target radii remain excluded, 44 links unresolved. Sum the possible
+radial storage drop max(0,b²−c²)/(2k) times strip area over all
+preceding sliding exits before testing the next shear. This conditional
+sum is about [1.2867,4.5349] × 10⁻²² J. It includes inconsistent links.
+Neither a realizable history nor conversion to heat is implied. Other
+exit types are flagged and excluded from the sum.
+
+合成重放有 48 个时间相接但所存限值 b、c（Pa）不等的接点。按全部输入
+闭盒，前弦末均滑动。若共用一个理想限值，15 组盒分离，33 组仅在舍入
+中点相切。用交点重算末态后，19 组半径排除，14 组未决。若中点取舍
+规则一致，同一个精确输入无法产生两个不同的结果。
+
+另设两个物理限值，将滑动末态按原方向投到新盘，半径取 min(b,c)。
+4 组半径仍排除，44 组未决。核对后弦初态前，按上式对所有前弦滑动出口
+累加可能的径向储能下降，约 [1.2867,4.5349] × 10⁻²² J，含矛盾接点。
+未证明历程可行或储能转为热。其他出口单列，不计入该和。
