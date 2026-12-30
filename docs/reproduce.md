@@ -2154,3 +2154,39 @@ discretization. Neither refinement difference bounds the exact error.
 求解表面条件，仅跟随压力非减分支。6 秒时 64、256、2048 步分别得
 187.071385、187.074313、187.074505 牛。与分格法共用本构与接触时刻，
 演化和边界离散独立，未证误差上界。
+
+### Verify grouped ordinary tests / 按模块分片核验普通测试
+
+Use a clean checkout at a fixed commit and a fresh report directory
+outside it. The example runs shards sequentially. Separate workers
+can run different zero-based indices with the same settings. Each
+discovers the suite once and keeps each module together. Adjust the
+number of processes to the available CPU quota.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+mkdir ../ordinary-results
+python -Werror -m benchmarks.ordinary --parts 2 --plan
+for i in 0 1; do
+  python -Werror -m benchmarks.ordinary --parts 2 --index "$i" \
+    --write "../ordinary-results/$i.jsonl" 2>"../ordinary-results/$i.log"
+done
+python -Werror -m benchmarks.ordinary --parts 2 --check ../ordinary-results/*.jsonl
+```
+
+Use --pattern 'test_guide*.py' consistently for a focused check.
+Only --check can report verified=true. It compares fresh discovery
+against ordered success IDs and completion records. A failed test,
+skipped or expected failure, interrupted report, duplicate or missing
+shard prevents a positive result. Keep stderr logs for diagnosis and
+use a new path for any rerun. A plan is discovery only. The recorded
+revision, interpreter, selected package metadata, warning options and
+thread requests are consistency checks. They cannot attest to the
+actual BLAS backend or machine identity. Use trusted local reports.
+
+在固定提交的干净检出中执行，另建仓外目录。上例依次运行两片，也可
+按 CPU 配额分配不同编号。每个进程只发现一次，按模块整体轮转分派。
+所有命令使用相同 pattern 时可核验子集。plan 仅发现，只有 check 会
+核对本次发现的全部成功 ID、分片编号和完成标记。失败、跳过、预期失败、
+中断、重复或缺片均不能报全过。保留标准错误日志，复跑另用新文件。
+仅使用可信本地报告；版本和环境字段不能证明实际 BLAS 后端或机器身份。
