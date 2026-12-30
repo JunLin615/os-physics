@@ -16,7 +16,7 @@ def _normals(edges, n):
             yield b*z-c*y, c*x-a*z, a*y-b*x
 
 
-def _threshold(left, right, relative, error):
+def _threshold(left, right, relative, error, radii=None):
     (x, a, b), l = left
     (y, c, d), r = right
     n = len(x)
@@ -38,19 +38,35 @@ def _threshold(left, right, relative, error):
         # Each gain pair is a common segment of radius relative-jump/2
         # plus independent segments of radius jump/2.
         slope = (sum(abs(dot(w)) for w in (a, b, c, d))-abs(p)-abs(q))/2
+        if radii is not None:
+            # A gain change no larger than d multiplies the delayed
+            # response error. Relax it to an independent box of width
+            # ±d times the sum of the two model radii.
+            slope += sum(abs(z)*radius for z, radius in zip(v, radii))
         if gap > 2*relative*slope:
             return None
         limit = max(limit, gap/slope)
     return limit
 
 
-def solve(*, source, times_s, jump_s, relative, allowance_K, models, shared_time):
+def _midpoint(first, second):
+    (x, _, left), bias = first
+    right = second[0][-1]
+    mid = tuple((a+b)/2 for a, b in zip(left, right))
+    radius = tuple(abs(a-b)/2 for a, b in zip(left, right))
+    return ((x, tuple(v-w for v, w in zip(x, mid)), mid), bias), radius
+
+
+def solve(*, source, times_s, jump_s, relative, allowance_K, models, shared_time,
+          monotone_bins=False):
     """Find the earliest overlap in gain-jump magnitude for finite timing scenarios.
 
     For each model supply bias_K=[low,high], step_K at the readings for
     nominal power and delayed_K with one causal step vector per jump time.
     Gains before and after lie in 1 ± relative. Each hypothesis has its
     own gains and constant bias. Reading errors vary independently.
+    With monotone_bins, assume each true delayed entry remains between
+    its supplied endpoints. Bound the cap over adjacent time intervals.
     """
     if not isinstance(source, str) or not source.strip() or type(shared_time) is not bool:
         raise ValueError("describe source and specify shared_time as a boolean")
@@ -66,6 +82,9 @@ def solve(*, source, times_s, jump_s, relative, allowance_K, models, shared_time
     jumps = _numbers(jump_s, len(jump_s))
     if times[0] <= 0 or tuple(sorted(set(times))) != times or min(jumps) < 0:
         raise ValueError("use increasing positive readings and nonnegative jump times")
+    if type(monotone_bins) is not bool or (monotone_bins and (
+            len(jumps) < 2 or tuple(sorted(set(jumps))) != jumps)):
+        raise ValueError("monotone_bins needs increasing distinct jump times")
     if not isinstance(models, dict) or len(models) < 2:
         raise ValueError("supply at least two competing models")
     tables = {}
@@ -89,6 +108,11 @@ def solve(*, source, times_s, jump_s, relative, allowance_K, models, shared_time
             early = tuple(v-w for v, w in zip(steps, late))
             tables[name].append(((steps, early, late), bias))
 
+        if monotone_bins:
+            values = [0]+[known[t] for t in sorted(known)]
+            if any(a > b for a, b in zip(values, values[1:])):
+                raise ValueError("expected nondecreasing step rises for monotone_bins")
+
     indices = range(len(jumps))
     checks = []
     best = None
@@ -100,5 +124,23 @@ def solve(*, source, times_s, jump_s, relative, allowance_K, models, shared_time
                 best = cap
             checks.append(dict(models=[x, y], jump_s=[jump_s[i], jump_s[j]],
                                first_overlap=None if cap is None else _range([cap])))
-    return dict(source=source, shared_time=shared_time, times_s=times_s,
-                first_overlap=None if best is None else _range([best]), checks=checks)
+    result = dict(source=source, shared_time=shared_time, times_s=times_s,
+                  first_overlap=None if best is None else _range([best]), checks=checks)
+    if monotone_bins:
+        result["bins"] = []
+        lower = None
+        bins = range(len(jumps)-1)
+        for x, y in combinations(tables, 2):
+            scenarios = zip(bins, bins) if shared_time else product(bins, repeat=2)
+            for i, j in scenarios:
+                left, a = _midpoint(*tables[x][i:i+2])
+                right, b = _midpoint(*tables[y][j:j+2])
+                cap = _threshold(left, right, relative, error, tuple(u+v for u, v in zip(a, b)))
+                if cap is not None and (lower is None or cap < lower):
+                    lower = cap
+                result["bins"].append(dict(models=[x, y], jump_s=[jump_s[i:i+2], jump_s[j:j+2]],
+                                           relaxed_cap=None if cap is None else _range([cap])))
+        result["timing"] = dict(separate=lower is None,
+                                lower=None if lower is None else _range([lower])[0],
+                                upper=None if best is None else _range([best])[1])
+    return result
