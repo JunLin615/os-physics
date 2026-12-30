@@ -2327,3 +2327,49 @@ The single global-width failure remains part of the comparison.
 合计都须在同一试探宽度内。沿用上述假设，位移界为 0.09149 nm。单位
 10⁻⁶ nrad，面读数和俯仰差约 80.138 ± 14.977 与 2.695 ± 1.534。
 点差 0.175 ± 67.401 仍未决。保留全局单档验证失败。
+
+### Initial cut integration / 初始裁切积分
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.fixture_mass_cut --depths 10 --orders 12 24 48
+```
+
+Keep the order-12 static displacement fixed throughout. Shift each
+mixed triangle's vertex interpolant down and up by the quadratic guard.
+On each resulting positive region integrate the full P2 shape outer
+product times 10¹² N/m³. The affine cuts leave triangles or complements
+of triangles. The 3×3 transformed Gauss rule integrates degree four
+plus the linear Jacobian exactly. Since each outer product is positive
+semidefinite, the exact tangent lies between these matrices in quadratic
+form for **every** trial vector, even with signed P2 shapes.
+
+Subtract the candidate tangent from both and take congruences with
+the Cholesky factor of T M⁻¹ Tᵀ for nodal trace T. Extreme eigenvalues
+enclose the mass-normalized error on the trace subspace. The largest
+lower eigenvalue or negated smallest upper eigenvalue also bounds its
+norm from below. For force, apply the lower matrix to the initial
+penetration. On each omitted strip true pressure is at most twice
+the guard times stiffness. Multiply the integrated allowance by the
+trace gain and use both triangle inequalities in the inverse mass norm.
+
+At depth 10, order 12 gives a tangent error norm between 1.399 and
+2.135 million s⁻² and a force error between 1.476 and 1.562 in
+10⁻⁹ √kg m/s². Orders 24 and 48 give force upper bounds 0.081 and
+0.044 in the same units. Both force lower bounds vanish. Do not infer
+resolution of tiny eigenvalues near roundoff. These synthetic checks
+exclude rounding, mesh error and changes in the equilibrium position.
+
+固定 12 阶静力位移。将混合三角形的顶点插值上下移动二次偏差界，
+在对应正区积分 P2 形函数外积乘 10¹² N/m³。仿射裁切留下三角形或其
+补集，变换后的 3×3 高斯公式精确积分四次乘积及一次雅可比因子。
+外积半正定，即使 P2 形函数变号，真切线对任意试向量的二次型仍在
+两矩阵之间。分别减候选切线，用节点迹 T 的 T M⁻¹ Tᵀ 的 Cholesky
+因子作合同变换，以极端特征值夹逼迹子空间的质量归一化误差。下矩阵
+最大特征值、上矩阵最小特征值取负也给出范数下界。力用下矩阵作用于
+初始穿透，遗漏带内压力不超过两倍偏差界乘刚度。积分后乘迹增益，在
+逆质量范数下应用正反三角不等式。
+
+深度 10，12 阶切线误差范数 (1.399–2.135)×10⁶ s⁻²，反力误差
+(1.476–1.562)×10⁻⁹ √kg m/s²。24、48 阶反力上界同单位 0.081、
+0.044，下界均为零。舍入附近的微小特征值不作定论。合成检验未计
+舍入、网格误差和平衡位置变化。
