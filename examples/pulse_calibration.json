@@ -1,0 +1,21 @@
+{
+  "kind": "thermal_pulses",
+  "metadata": {"source": "Synthetic insulated calorimeter with shared gain and baseline"},
+  "capacity_J_K": [[1]],
+  "initial_rise_K": [0],
+  "segments": [
+    {"duration_s": 1, "conductance_W_K": [[0]], "offsets_s": [0.5],
+     "impulses_J": [[1]], "support_s": [[0, 1]], "max_rate_per_s": [1]}
+  ],
+  "mode_references": {
+    "early": {"terms": [{"weights": [1]}], "windows_s": [[0, 0.5]]},
+    "extended": {"terms": [{"weights": [1]}], "windows_s": [[0, 0.75]]},
+    "whole": {"terms": [{"weights": [1]}], "windows_s": [[0, 1]]}
+  },
+  "window_calibration": {"gain": [0.75, 1.25], "baseline_J": [-0.125, 0.125]},
+  "window_observations": {
+    "early": {"value_J_s": 0.109375, "error_J_s": 0},
+    "extended": {"value_J_s": 0.26953125, "error_J_s": 0},
+    "whole": {"value_J_s": 0.5, "error_J_s": 0}
+  }
+}
