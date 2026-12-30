@@ -65,3 +65,38 @@ def window_response(frequency_Hz, windows_s, switches_s, settings):
             i += 1
         result.append(mean)
     return result
+
+
+def ramp_response(frequency_Hz, windows_s, knots_s, settings, subdivisions):
+    """Approximate complex window means under linear gain and pole-time drift.
+
+    Hold endpoint settings outside the knots. Start in periodic steady state.
+    Use positive time constants and a midpoint staircase on each changing
+    interval. Refine subdivisions independently to check integration error.
+    """
+    if type(subdivisions) is not int or subdivisions < 1:
+        raise ValueError("need a positive integer subdivision count")
+    knots = list(map(_number, knots_s))
+    values = [(_number(g), _number(t)) for g, t in settings]
+    if not knots or len(knots) != len(values):
+        raise ValueError("need one gain and time constant per knot")
+    if any(g <= 0 or t <= 0 for g, t in values):
+        raise ValueError("continuous drift requires positive gain and time constant")
+    cuts = []
+    holds = [values[0]]
+    for i, (a, b) in enumerate(zip(knots, knots[1:])):
+        if a >= b or not isfinite(b-a):
+            raise ValueError("need increasing knots with finite spacing")
+        first, last = values[i:i+2]
+        # A preceding ramp ends exactly at a, even for a long plateau.
+        count = subdivisions if first != last else 1
+        for k in range(count):
+            left = a + (b-a)*(k/count)
+            if left >= b or (cuts and left <= cuts[-1]):
+                raise ValueError("ramp subdivision times are indistinguishable")
+            cuts.append(left)
+            u = (k+.5)/count
+            holds.append(tuple((1-u)*x + u*y for x, y in zip(first, last)))
+    cuts.append(knots[-1])
+    holds.append(values[-1])
+    return window_response(frequency_Hz, windows_s, cuts, holds)
