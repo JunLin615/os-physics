@@ -291,3 +291,35 @@ compared with the shift on depth refinement.
 上述四套网格的八个随动候选比冻结几何降低 1.25 至 2.00 mW。正面四段
 深度两层时上下转折变化 −1.887、−1.999 mW，深度四层时 −1.451、
 −1.549 mW，均小于深度加密带来的变化。
+
+## Redistributing the same nodes / 相同节点数下的网格重分布
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.feedback_solid_grade
+python -m benchmarks.feedback_solid_grade --n 8
+```
+
+For normalized coordinate s, grade both front axes with
+(1 + sign(t)|t|ᵖ)/2 where t = 2s−1. For depth use sᑫ. This places nodes
+near the optical center and near z=0 independently while preserving the
+diagonal edge. Use the same laboratory beam and frozen projection. Each
+record gives the actual axis fractions and intercepted fraction.
+
+With 432 tetrahedra (n=6, depth=4) the upper candidate powers for (p,q)
+= (1,1), (2,1), (1,2), (2,2) are 3.498, 3.545, 2.953 and 2.923 W.
+The effect of lateral redistribution changes sign. With n=8 and the
+same depth the powers are 3.376, 3.270, 2.724 and 2.552 W. This
+sensitivity persists despite half the beam being intercepted in every
+case. Grading changes element aspect ratios and quadrature partitions.
+Ray counts can include small clipping slivers. No error bound follows.
+
+归一坐标 s 在两条正面坐标轴按 (1 + sign(t)|t|ᵖ)/2 重分布，其中
+t = 2s−1，深度坐标按 sᑫ 重分布。两方向分别向光斑中心及 z=0 加密，
+保留斜边、实验室方斑和冻结投影。各行列出坐标比例和截获比例。
+
+432 个四面体（n=6、深度四层）下，(p,q) 为 (1,1)、(2,1)、(1,2)、
+(2,2) 时上转折候选分别为 3.498、3.545、2.953、2.923 W。横向重分布
+影响变号。n=8 同样四层则为 3.376、3.270、2.724、2.552 W。全部截获
+一半光功率仍有显著变化。单元长宽比、求积分区也随之变化，光线计数
+可能包含极小裁切片，不能据此确定误差界。
