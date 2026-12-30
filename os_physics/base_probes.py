@@ -5,6 +5,7 @@ from itertools import combinations
 import numpy as np
 from scipy.linalg import expm
 
+from .base_probe_calibration import sensitivity_range
 from .base_probe_line import line_probe
 from .base_probe_patch import patch_probe
 from .frame import _array
@@ -437,6 +438,9 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
                 if tau is not None:
                     candidate["unfiltered_m"] = (raw @ projection).tolist()
                 candidate["predicted_m"] = predicted.tolist()
+                if "response_basis" in candidate:
+                    candidate["response_range_m"] = sensitivity_range(
+                        row["response_uv"], candidate["response_basis"], phi, axis, means, initial)
                 if window_bounds:
                     candidate["window_bounds"] = _window_bounds(
                         windows, times, force, square, decay, projection, gradients, tau, y0)

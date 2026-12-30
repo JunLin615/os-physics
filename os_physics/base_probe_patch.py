@@ -52,8 +52,9 @@ def _exact(point):
 
 
 def _profile(data):
-    if not isinstance(data, dict) or set(data) != {"u", "v", "values"}:
-        raise ValueError("response_uv requires u, v and values")
+    required = {"u", "v", "values"}
+    if not isinstance(data, dict) or set(data) not in (required, required | {"lower", "upper"}):
+        raise ValueError("response_uv requires u, v, values and optionally lower and upper")
     axes = []
     for key in ("u", "v"):
         axis = np.asarray(data[key], float)
@@ -65,14 +66,20 @@ def _profile(data):
     values = _array(data["values"], (len(u), len(v)), "response_uv values")
     if values.min() < 0 or values.max() <= 0:
         raise ValueError("require nonnegative response with positive integral")
+    if "lower" in data:
+        low = _array(data["lower"], values.shape, "response_uv lower")
+        high = _array(data["upper"], values.shape, "response_uv upper")
+        if not np.all((0 <= low) & (low <= values) & (values <= high)):
+            raise ValueError("need 0 <= lower <= values <= upper")
     return u, v, np.array([_exact(row) for row in values])
 
 
 def _weighted(poly, profile):
     if profile is None:
-        yield from _pieces(poly)
+        for measure, centre in _pieces(poly):
+            yield measure, centre, {(0, 0): Fraction(1)}
         return
-    u, v, values = profile
+    u, v, _ = profile
     for i, b in enumerate(u[1:]):
         a = u[i]
         for j, d in enumerate(v[1:]):
@@ -80,9 +87,16 @@ def _weighted(poly, profile):
             cell = clip(poly, [(a, c), (b, c), (b, d), (a, d)])
             for measure, (x, y) in _pieces(cell, cubic=True):
                 t, s = (x-a)/(b-a), (y-c)/(d-c)
-                left = (1-s)*values[i, j]+s*values[i, j+1]
-                right = (1-s)*values[i+1, j]+s*values[i+1, j+1]
-                yield measure*((1-t)*left+t*right), (x, y)
+                yield measure, (x, y), {(i, j): (1-t)*(1-s), (i, j+1): (1-t)*s,
+                                        (i+1, j): t*(1-s), (i+1, j+1): t*s}
+
+
+def _functional(weights):
+    total = sum(weights.values())
+    if total <= 0 or min(weights.values()) < 0:
+        raise ArithmeticError("invalid integrated probe response")
+    ids = sorted(i for i in weights if weights[i])
+    return dict(vertices=ids, weights=[float(weights[i]/total) for i in ids])
 
 
 def patch_probe(patch_m, tolerance_m, nodes_m, faces, *, response_uv=None):
@@ -108,6 +122,7 @@ def patch_probe(patch_m, tolerance_m, nodes_m, faces, *, response_uv=None):
             projected[node] = ((vv*du-uv*dv)/det, (uu*dv-uv*du)/det)
     square = [(0, 0), (1, 0), (1, 1), (0, 1)]
     weights = defaultdict(Fraction)
+    basis = defaultdict(lambda: defaultdict(Fraction))
     covered = Fraction()
     pieces, overlaps = [], []
     for index, face in enumerate(faces):
@@ -121,9 +136,11 @@ def patch_probe(patch_m, tolerance_m, nodes_m, faces, *, response_uv=None):
         area = sum(part for part, _ in _pieces(poly))
         if not area:
             continue
-        for measure, centre in _weighted(poly, profile):
+        for measure, centre, density in _weighted(poly, profile):
             for i, node in enumerate(face):
-                weights[node] += measure*cross(triangle[i-2], triangle[i-1], centre)/twice
+                coefficient = measure*cross(triangle[i-2], triangle[i-1], centre)/twice
+                for key, value in density.items():
+                    basis[key][node] += coefficient*value
         for prior, other, _ in pieces:
             if any(_pieces(clip(poly, other))):
                 overlaps.append([prior, index])
@@ -131,11 +148,15 @@ def patch_probe(patch_m, tolerance_m, nodes_m, faces, *, response_uv=None):
         covered += area
     candidates = []
     if covered == 1 and not overlaps:
-        total = sum(weights.values())
-        if total <= 0 or min(weights.values()) < 0:
-            raise ArithmeticError("invalid integrated probe response")
-        ids = sorted(i for i in weights if weights[i])
-        candidates.append(dict(vertices=ids, weights=[float(weights[i]/total) for i in ids]))
+        for key, table in basis.items():
+            for node, value in table.items():
+                weights[node] += value if profile is None else profile[2][key]*value
+        candidate = _functional(weights)
+        if profile is not None and "lower" in response_uv:
+            candidate["response_basis"] = [
+                dict(_functional(basis[key]), uv_index=list(key),
+                     fraction=float(sum(basis[key].values()))) for key in sorted(basis)]
+        candidates.append(candidate)
     coverage = dict(area_m2=area_m2, summed_fraction=float(covered), overlapping_faces=overlaps,
                     complete=bool(candidates),
                     pieces=[dict(triangle=i, fraction=float(a)) for i, _, a in pieces])

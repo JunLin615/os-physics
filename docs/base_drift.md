@@ -7003,3 +7003,42 @@ the actual magnitude or sign of a damping effect. Same exclusions apply.
 加权能量仍不增，含实极点及重根。用轴向迹界后两项分别积分。
 1024 格末窗上限为 .462 nm 以内，含阻尼余量约 .09956 nm，该余量
 不能确定实际阻尼影响的大小或符号。数值限制同前。
+
+### Uncertain response knots / 响应节点误差
+
+Optionally give response_uv both lower and upper arrays of the same
+shape as values. Require 0 ≤ lower ≤ values ≤ upper componentwise.
+The model allows independent knot intervals with positive total response.
+For a covered patch, response_basis lists the unit knot readings and
+their integrated sensitivity fractions, indexed by uv_index.
+response_range_m gives a separate [low,high] prediction per gate.
+For example, adapting the preceding table,
+
+```json
+{
+  "u":[0,0.5,1], "v":[0,1],
+  "values":[[0,0],[1,1],[0,0]],
+  "lower":[[0,0],[0.8,0.8],[0,0]],
+  "upper":[[0.1,0.1],[1.2,1.2],[0.1,0.1]]
+}
+```
+
+The normalized result averages knot readings with weights equal to
+sensitivity times fraction. For a minimum, any reading below the
+optimal mean can use its largest weight and any reading above the
+mean can use its smallest. Thus sorting and checking each prefix
+suffices. Reverse for the maximum. The ratios use exact arithmetic
+on rounded fractions and readings. Nominal predictions, tail and
+time bounds still refer to the supplied values. Sensitivity ranges
+use retained modes and fixed geometry, lag and clock. The individual
+gate extremes may require different tables. They do not show that
+one common calibration can fit an entire log.
+
+response_uv 可同时给出与 values 同形的 lower 和 upper，逐项满足
+0 ≤ lower ≤ values ≤ upper。允许节点独立变化但总响应须正。
+response_basis 列出各单位节点示值、积分占比及 uv_index。
+response_range_m 为各窗单独的最小、最大预测。归一化权重为节点
+灵敏度乘积分占比。求最小时低于最优均值者可取权重上限，高者取下限，
+故排序后枚举前缀即可，最大值反向处理。对舍入后的占比和读数以有理数
+计算比值。原预测和时间、尾项界仍按标称表。区间仅含保留模态，几何、
+滞后和时钟固定。各窗极值所需响应表可能不同，不能据此认定整段日志可拟合。
