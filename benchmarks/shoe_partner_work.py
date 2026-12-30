@@ -8,7 +8,7 @@ from os_physics.surface_contact import _interior
 from .shoe_partner_full import _samples, crossing
 
 
-def sources(rows, share=.5, *, level=None, steps=None, bins=None):
+def sources(rows, share=.5, *, level=None, steps=None, bins=None, projected=False):
     """Reconstruct one leg on the final rule extended to all shoe material."""
     if len(rows) < 2 or not 0. <= share <= 1.:
         raise ValueError("need a leg and shoe heat share in [0,1]")
@@ -42,7 +42,7 @@ def sources(rows, share=.5, *, level=None, steps=None, bins=None):
     count = active_count = 0
     for face, ids, N, _, w, p, active in _samples(yz, faces, shoe, platen, kn, _interior(level), True):
         r = trace(yz, faces, platen, N @ shoe[:, face], N @ yz[face], kn, kt, rows[-1]["mu"],
-                  steps=steps, reentry=reentry, last_bins=bins)
+                  steps=steps, reentry=reentry, last_bins=bins, projected=projected)
         if bins is not None:
             released = w*np.asarray(r["last_platen_bins_J_m2"])
             L[:, face] += share*released.sum(axis=1)[:, None]*N

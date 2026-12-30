@@ -20,7 +20,7 @@ def support(coeff, radius):
     return float(abs(v-median) @ r)
 
 
-def terminal(rows, bins=8, order=4, share=.5):
+def terminal(rows, bins=8, order=4, share=.5, projected=False):
     """Reverse propagation with prescribed motion and binned power."""
     if type(bins) is not int or bins < 1 or len(rows) < 2:
         raise ValueError("positive bin count and at least one leg required")
@@ -29,7 +29,7 @@ def terminal(rows, bins=8, order=4, share=.5):
     transfer = np.eye(n)
     base, delta, bound, independent = np.zeros((4, n))
     for j in range(len(rows), 1, -1):
-        r = sources(rows[:j], share, bins=bins)
+        r = sources(rows[:j], share, bins=bins, projected=projected)
         for k in reversed(range(bins)):
             Q = np.r_[r["shoe_bins_J"][k], r["platen_bins_J"][k]]
             offset = np.subtract(r["moving_platen_bins_J"][k], r["platen_bins_J"][k])
@@ -47,7 +47,7 @@ def terminal(rows, bins=8, order=4, share=.5):
             independent += abs(g) @ radial
             bound += [support(row, radial) for row in g]
             transfer = transfer @ E[:n, :n]
-    return dict(bins=bins, order=order, share=share, shoe_nodes=len(x),
+    return dict(bins=bins, order=order, share=share, projected=projected, shoe_nodes=len(x),
                 base_K=base.tolist(), centre_change_K=delta.tolist(), radius_K=bound.tolist(),
                 independent_radius_K=independent.tolist(),
                 excluded_nodes=np.flatnonzero(abs(delta)>bound).tolist())
@@ -57,7 +57,8 @@ if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bins", nargs="+", type=int, default=[8, 64])
+    parser.add_argument("--projected", action="store_true")
     args = parser.parse_args()
     data = crossing(0, reentry="carried")
     for n in args.bins:
-        print(json.dumps(terminal(data, n), allow_nan=False), flush=True)
+        print(json.dumps(terminal(data, n, projected=args.projected), allow_nan=False), flush=True)

@@ -54,6 +54,41 @@ class MaterialTrace(unittest.TestCase):
             previous = radius.max()
         self.assertGreater(abs(r["platen_weights_J_m2"][-1][3]-centre[3]), radius[3])
 
+    def test_rational_weights(self):
+        from os_physics.contact_trace import _envelope
+        # Fixed point y=.3,z=.2 on a triangle whose y axis stretches
+        # from one metre to two. Exact second weight .3/(1+t).
+        bary = np.array([[.5, .8, 0.], [.3, 0., 0.], [.2, .2, 0.]])
+        q, r = _envelope(bary, .4, .6)
+        self.assertAlmostEqual(q.sum(), 1.)
+        self.assertAlmostEqual(q[1]-r[1], .3/1.6)
+        self.assertAlmostEqual(q[1]+r[1], .3/1.4)
+        self.assertLess(q[1]+r[1], .225)  # whole-chord midpoint
+        # Area is (t-.5)^2+.01. Negative middle Bernstein coefficient
+        # requires subdivision before using a convex hull.
+        bary = np.outer([.2, .3, .5], [.26, -1., 1.])
+        q, r = _envelope(bary, 0., 1.)
+        np.testing.assert_allclose(q, [.2, .3, .5])
+        self.assertLess(max(r), 1e-13)
+
+    def test_stretching_face(self):
+        yz = np.array([[0., 0.], [1., 0.], [0., 1.]])
+        plate = np.column_stack([np.zeros(3), yz])
+        x = np.array([plate, plate*[1., 2., 1.]])
+        args = yz, [[0, 1, 2]], x, [[1., .3, .2]]*2, [.35, .2], 1., 10., .2
+        r = trace(*args, reentry="reset", last_bins=32, projected=True)
+        # Initial preload already saturates the cap. The first chord
+        # carries .02 J/m² over t=[0,.5] at uniform power. The second
+        # carries .01 J/m². The projected weight is .3/(1+t).
+        exact = .3*(.04*np.log(1.5)+.02*np.log(2./1.5))
+        centre = np.sum(r["moving_platen_bins_J_m2"], axis=0)
+        radius = np.sum(r["moving_radius_J_m2"], axis=0)
+        self.assertAlmostEqual(centre.sum(), .03)
+        self.assertLess(abs(centre[1]-exact), radius[1])
+        self.assertGreater(abs(r["platen_weights_J_m2"][0][1]-exact), radius[1])
+        with self.assertRaises(ValueError):
+            trace(*args, reentry="reset", projected=True)
+
     def test_inside_step(self):
         yz = np.array([[0., 0.], [1., 0.], [0., 1.]])
         x = np.array([np.column_stack([np.zeros(3), yz])]*2)
