@@ -95,8 +95,13 @@ def cap_threshold(points, pieces, local, steps=14):
                 trial_ceiling_m=upward(trial["minimum"][1]))
 
 
-def problem(count):
+def problem(count, *, drive=(1, 1), mirror=""):
     data = request(True)
+    if mirror:
+        from .base_probe_mesh import case
+        data["structure"] = case([5, 3, 2], mirror)["structure"]
+    y, z = drive
+    data["base_m_s2"] = [[a, b*y, c*z] for a, b, c in data["base_m_s2"]]
     probe = data["relative_probes"]["side"]
     free, k, m, mass, _ = _system(**data["structure"])
     square, modes = eigh(k, m)

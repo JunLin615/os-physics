@@ -179,3 +179,40 @@ def signed_bands(terms, *, keep, prefix, width, quantum, exchanges=None):
     return dict(boundaries=_boundaries(retained, starts), combinations=count,
                 rounded_peak=best*quantum, allowance=omitted*quantum/2,
                 second_peak=winners[1][0]*quantum if len(winners) == 2 else None)
+
+
+def drive_envelope(intervals, *, domain="ball"):
+    """Bound peak absolute omitted response for independent drive gains.
+
+    intervals[drive, objective] gives (low, high) for one load history,
+    e.g. flattened scan intervals_m. Each objective must use the same
+    observation across drives. Gains multiply whole histories. Use the
+    Euclidean unit ball or the unit box [-1, 1]^d. Return squared peak
+    bounds and a lower witness (objective index and gain ray, to normalize
+    in the chosen domain unless zero). Shared initial readings cancel.
+    """
+    boxes = np.asarray(intervals, object)
+    if (boxes.ndim != 3 or boxes.shape[2] != 2 or not boxes.size
+            or domain not in ("ball", "box")):
+        raise ValueError("require drive by objective interval pairs and ball or box")
+    boxes = np.vectorize(_exact, otypes=[object])(boxes)
+    if np.any(boxes[:, :, 0] > boxes[:, :, 1]):
+        raise ValueError("unordered response interval")
+
+    def square(v):
+        if domain == "ball":
+            return sum(x*x for x in v)
+        return sum(map(abs, v))**2
+
+    def closest(row):
+        return [max(a, min(Q(), b)) for a, b in row]
+
+    # A ray through the closest point separates this interval box from
+    # zero. For independent bounded gains use its componentwise signs.
+    nearest = [closest(row) for row in boxes.transpose(1, 0, 2)]
+    index = max(range(len(nearest)), key=lambda i: square(nearest[i]))
+    ray = nearest[index]
+    if domain == "box":
+        ray = [(x > 0)-(x < 0) for x in ray]
+    upper = max(square(abs(row).max(axis=1)) for row in boxes.transpose(1, 0, 2))
+    return dict(peak_m2=(square(nearest[index]), upper), objective=index, gain_ray=ray)

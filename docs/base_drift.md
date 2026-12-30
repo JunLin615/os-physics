@@ -9476,3 +9476,75 @@ replacement counts on this synthetic instrument and drive.
 峰值减去量化、积分和力学余量得到，入选方案覆盖时钟全域。量化余量
 0.000030 pm，积分余量低于 1.71e−10 pm，力学余量分别低于 0.08706 和
 0.12461 pm。两者均优于不替换，但仅限该合成仪器、激励和指定替换数。
+
+### Change the transverse drive independently / 分别改变横向激励
+
+Use `modal_reduction.drive_envelope(intervals, domain="ball")` for
+linear superposition of fixed histories. Flatten each scan's
+`intervals_m` in the same order and stack to shape (histories,
+objectives, 2). Match the sensor, time domain, physical model and
+retained subspace across histories. A gain multiplies a whole history.
+Use zero initial conditions for the omitted motion. Common initial
+sensor indications cancel.
+
+For each scalar objective the maximum absolute response over gains in
+the Euclidean unit ball is the Euclidean norm of its coefficient vector.
+For independent gains in [−1,1] (`domain="box"`) use its one-norm.
+Taking the closest and farthest absolute interval endpoints, with zero
+included when spanned, brackets each norm. Return the maximum lower
+and upper bounds squared in m². For the reported lower objective use
+the ray through the closest point, normalized to unit Euclidean length
+for the ball, or the returned signs for the box. This single choice
+guarantees the lower bound across the entire clock rectangle. A zero
+ray gives only the trivial bound. Upper box endpoints need not occur
+at the same clock.
+
+各次 scan 使用相同观测、时钟范围、物理模型与保留子空间。将每次
+intervals_m 按相同顺序展平并叠成（激励数，目标数，2）。每个增益
+乘整段时程，遗漏模态从静止开始，传感器共同初值相消。单位球内
+最大绝对读数等于系数的二范数，各增益独立在 [−1,1] 时等于一范数。
+逐分量取区间内最小和最大绝对值，返回峰值平方界，单位 m²。
+下界见证在整个时钟矩形有效，球内取最近点方向并归一化，方盒用
+返回的符号。全零方向仅给出零下界。上界各分量不一定能同时实现。
+
+Run both synthetic replays with `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1`.
+The two histories are the y and z columns of the mixed P1 drive above.
+Keep the five windows, gate 3 minus gate 2, both panels, unrestricted
+nonnegative static response, 0–20 µs offset and ±100 ppm rate. Replay
+the previous exchanges by index on the original 5×3×2 grid and with
+the tetrahedral partition reflected across the z midplane. The latter
+changes connectivity, so the same indices can represent different
+physical modes. Report the entire peak in pm. Gate indices start at
+zero, 5 denotes the contrast. The replay prints approximate rays for
+the ball. Use the returned fractions for the exact witness.
+
+```sh
+python -Werror -m benchmarks.base_probe_drives
+python -Werror -m benchmarks.base_probe_drives --mirror z
+```
+
+| Grid / 网格 | Exchanges / 替换数 | Unit ball / 单位球 | Unit box / 单位盒 |
+|---|---|---|---|
+| Original / 原 | 0 | [24.97,25.58] | [33.32,34.12] |
+| Original / 原 | 1 | [23.27,23.86] | [31.88,32.66] |
+| Original / 原 | 2 | [7.28,7.34] | [7.36,7.49] |
+| Mirror / 镜像 | 0 | [192.12,196.70] | [206.82,211.66] |
+| Mirror / 镜像 | 1 | [200.76,205.44] | [250.50,256.05] |
+| Mirror / 镜像 | 2 | [141.62,145.05] | [156.66,160.40] |
+
+One exchange improves the original grid but worsens the mirror on both
+domains. For the original prefix the fourth gate at (77,54) mm with
+gains (+1,−1) alone exceeds 33.32 pm, twice the mixed drive's peak.
+Two exchanges help both grids, with very different magnitudes. These
+are truncation comparisons on two discrete models, without continuum
+or measurement error, and do not establish optimality under new drives.
+
+把原合成混合脉冲按 y、z 两列分开。沿用五窗、第三减第二、两个
+测区、任意归一非负静态响应、时偏 0–20 µs 和钟率 ±100 ppm。
+在原 5×3×2 网格及 z 中面镜像剖分上按序号套用上节方案，连接关系
+改变后相同序号不保证同一物理模态。表为绝对峰值，单位 pm。
+窗编号从零起，5 为窗差。球内方向打印近似值，精确方向取函数返回分数。两域下单替换在原网格改善，在镜像网格
+反而变差。原网格连续前 120 阶取 (+1,−1)，仅 (77,54) mm 第四窗
+已超过 33.32 pm，比原混合峰值的两倍还高。双替换在两个网格都有
+改善，量级不同。仅比较离散模型内的截断误差，未涵盖连续体或
+测量误差，未证明独立激励下最优。
