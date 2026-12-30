@@ -12,7 +12,7 @@ from .feedback_solid_fold import turn
 from .feedback_solid_modes import compliance
 
 
-def moving(system, fixed, order, h=.001):
+def moving(system, fixed, order, h=.001, *, lighting=illuminate):
     case, _, _, _, _, active, _, H, _, free = system
     if not 0 < h < 1:
         raise ValueError("choose an increment between 0 and 1 K")
@@ -29,7 +29,7 @@ def moving(system, fixed, order, h=.001):
     def source(d):
         T = np.full(len(outside), 300.)
         T[free] += extend @ d
-        info, points, weights, angles, readings = illuminate(case, R @ d, T, 1., order=order)
+        info, points, weights, angles, readings = lighting(case, R @ d, T, 1., order=order)
         if not points:
             raise ValueError("beam missed")
         ids, b, report = transfer._project(points, body["nodes_m"], case["triangles"], 1e-9)

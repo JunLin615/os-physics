@@ -1391,3 +1391,38 @@ At n=8 with six layers and order five, four trials stall and four
 recover a single peak at 317.985 K. Both depth and order change here.
 n=8、六层、五阶时四次停滞，另四次恢复同一 317.985 K 峰温候选。
 此处同时改变厚度层数和求积阶次。
+
+### Thickness sensitivity of moving turns / 随动转折的厚度敏感性
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.feedback_solid_paired_turn
+python -Werror -m benchmarks.feedback_solid_paired_turn --depth 6 --order 5 --rise 11
+```
+
+Seed the singular tangent solve from a stationary footprint. Use paired
+moving illumination in the nonlinear residual, null vector equation and
+independent coordinate differences. Reassemble the full system at the
+turn. Start on both sides along the computed null vector at a shared
+1 mW power offset selected by projected curvature. Require two distinct
+released neighbors with the usual heat and assembly checks.
+
+At n=8 and order three, four layers give local extrema of about 2.939452
+and 2.467032 W. Six layers give 2.655351 and 2.276855 W. Each of the
+four neighboring pairs differs by at least 0.217 K. The upper turn moves
+across 2.8 W with depth refinement, consistent with the lost cold starts.
+This local calculation cannot exclude disconnected solutions or certify
+the continuum branch count.
+
+从固定光斑起算奇异切线方程，非线性残量、零空间向量方程和独立坐标
+差分均用配对随动照明。在转折点重装配全系统。按投影曲率选择偏移
+1 mW 的共同功率，沿零空间向量两侧起算，要求两个不同的自由邻解均
+满足原热平衡与装配核对。
+
+n=8、三阶，四层局部极值约 2.939452、2.467032 W，六层约 2.655351、
+2.276855 W。四组邻解各自相差至少 0.217 K。上转折随厚度加密跨过
+2.8 W，与冷态起算失败相符。局部计算未排除断开解，未认证连续体支数。
+
+At six layers, order five gives 2.655241 W for the upper turn, a change
+of about −0.110 mW from order three. 六层改为五阶，上转折为 2.655241 W，
+比三阶约低 0.110 mW。
