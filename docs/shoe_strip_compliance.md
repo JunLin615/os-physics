@@ -1890,3 +1890,46 @@ bins, spatial error and any mechanical change caused by the other law.
 垫块净流出变化在八段时为 −0.252 ± 8.093 nJ，384 段时为
 −0.252 ± 0.177 nJ。只计分配误差，未计热步内时序、空间误差及改变
 再入规则造成的力学响应。
+
+### Integrate the returning strip / 直接积分再入条带
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_partner_square test_partner_common_heat
+for n in 1 2 4 8 16 32; do python -Werror -m benchmarks.shoe_partner_square --bins "$n"; done
+```
+
+Repeat the 2 mm square translation with the same thermal mesh. For
+stroke length D, current offset u, shoe coordinate y and elastic yield
+distance a = 0.2 µm, sliding on the outward stroke requires u > a and
+y ≥ u. On return, resident points y ≥ D slide when D − u > 2a. Points
+y < D slide after y − u exceeds a for reset or 2a for carried. Integrate
+0.2 MPa times sliding distance and area against the two surfaces' P1
+shape functions at y and y − u. Integrating across z leaves quadratics
+in each coordinate. Two Gauss points each in y and u suffice on these
+affine strips. This independent source calculation still uses the same
+clipped exchange and piecewise constant thermal model.
+
+The edge sweeps 0.2 cm². Reset adds 0.79988 µJ over carried, compared
+with 1.333333 µJ from six samples representing 1/3 cm² of returned area.
+At two bins per stroke reset minus carried outgoing exchange is −65.52 pJ,
+outside the preceding six-point allocation interval (about −428 to −75 pJ).
+At 1, 4, 8, 16 and 32 bins the integrated strip gives −83.78, −60.91,
+−59.76, −59.47 and −59.40 pJ. The thermal mesh and time averaging still
+limit interpretation. The strip formula assumes uniform pressure,
+translation only and an initially unloaded shear spring.
+
+保持同一热网格，重算 2 mm 平移。行程 D，当前偏移 u，垫块坐标 y，
+屈服距离 a = 0.2 µm。去程在 u > a 且 y ≥ u 时滑动。回程常驻点
+y ≥ D 在 D − u > 2a 时滑动。再入点 y < D 在 y − u 超过 a（清零）
+或 2a（继承）后滑动。按 0.2 MPa 乘滑动距离和面积，分别用 y 与
+y − u 处的两面线性形函数分配热量。沿 z 积分后形函数是二次式，
+在直边条带上 y、u 各两点高斯积分已足够。热源独立计算，换热裁切与
+分段恒定热模型沿用原实现。
+
+实际扫过面积 0.2 cm²，清零多耗散 0.79988 µJ。六点积分的再入面积
+为 1/3 cm²，多耗散 1.333333 µJ。每程两热步时，直接积分得到清零减
+继承的垫块净流出差 −65.52 pJ，超出六点分配区间（约 −428 至
+−75 pJ）。每程 1、4、8、16、32 热步时分别 −83.78、−60.91、
+−59.76、−59.47、−59.40 pJ。热网格及时间平均仍待核对。条带公式
+只适用于均压、纯平移和切向初始无载的合成对照。
