@@ -78,6 +78,17 @@ def rough_variation(t, a, peaks, gain):
             for s in (0., .01, .025, .05, .1, .2, .4, .8, 1.)]
 
 
+def kernel_slope(alpha, lo, decay):
+    """Uniform derivative bound for the direct kernel with loss up to decay."""
+    if not (0 < alpha < np.inf and 0 < lo < np.inf and 0 <= decay < np.inf):
+        raise ValueError("check diffusivity, effective spacing and decay")
+    # x = d²/(4 alpha t). Extremize x^(5/2) (x-3/2) exp(-x).
+    x = (5+np.array([-1, 1])*np.sqrt(10))/2
+    scale = 4*alpha/lo**2
+    peak = 1.5**1.5*np.exp(-1.5)
+    return scale/np.sqrt(np.pi)*(scale*max(x**2.5*abs(x-1.5)*np.exp(-x))+decay*peak)
+
+
 def old_mass(age, hi, alpha, decay, lag, gain):
     """Half-line diffusion and exponential delay, probability mass older than age."""
     if not (hi > 0 and alpha > 0 and decay > 0 and lag >= 0 and gain >= 0):
@@ -247,7 +258,8 @@ def _check_cell(A, rhs, fixed, runs, dual, far_outliers):
 def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
           lag_s=0., mismatch_s=0., slew=1., skew_s=0., curvature=0., slew_only=False,
           loss=(1., 1.), k_range=None, dual=False, far_outliers=0, missing_near=False,
-          continuous_near=False, kernel_skew=False, spatial_modes=None, averaged_slew=False, recent=False):
+          continuous_near=False, kernel_skew=False, spatial_modes=None, averaged_slew=False,
+          recent=False, spike_area=False):
     """Slew in K/s (TC3 only under continuous_near), curvature in K/s² for TC2."""
     if (len(runs) != 2 or type(cells) is not int or cells < 1 or not 0 < k < np.inf
             or not all(0 <= x < np.inf for x in
@@ -258,6 +270,8 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
         raise ValueError("nonnegative integer far outlier count required")
     if continuous_near and (missing_near or curvature or slew_only):
         raise ValueError("continuous near band replaces knot, curvature and near slew assumptions")
+    if spike_area and not (recent and missing_near):
+        raise ValueError("spike area requires recent history and a missing near sample")
     if recent and not (averaged_slew and kernel_skew and not slew_only):
         raise ValueError("recent history needs averaged slew, kernel skew and variation bounds")
     if averaged_slew and (continuous_near or curvature):
@@ -371,7 +385,15 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
                     for cut, errors in suffixes[j]:
                         past = old_mass(earliest-cut, hi, alpha, alpha*M*M*low, lag_s, gain)
                         value = min(gain*s+2*peak*err for s, err in errors)
-                        cost = np.minimum(cost, value+slew*(tail+past)+2*peak*height)
+                        excess = 2*peak*height
+                        if spike_area:
+                            # Integrate the isolated excess against the delayed kernel
+                            # derivative. At the cut a one-sided triangle fits under
+                            # the older tail of that same nonnegative kernel.
+                            slope = kernel_slope(alpha, lo, alpha*M*M*high)
+                            edge = np.minimum(peak, np.sqrt(2*slope*past))
+                            excess = np.minimum(excess, area*slope+height*edge)
+                        cost = np.minimum(cost, value+slew*(tail+past)+excess)
                     use = cost+2*peak*(boundary+.1) < intercept+coeff*(boundary+.1)
                     intercept = np.where(use, cost, intercept)
                     coeff = np.where(use, 2*peak, coeff)
@@ -402,6 +424,8 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
                 min_floor_K=min(r["floor_K"] for r in rows), rows=rows)
     if space:
         result.update(spatial_modes=spatial_modes, series_tail_K=omitted.tolist())
+    if spike_area:
+        result["spike_area"] = True
     if recent:
         result["recent"] = True
     if averaged_slew:
@@ -448,6 +472,7 @@ if __name__ == "__main__":
     p.add_argument("--missing-near", action="store_true")
     p.add_argument("--far-drift-K-s", type=float)
     p.add_argument("--continuous-near", action="store_true")
+    p.add_argument("--spike-area", action="store_true")
     p.add_argument("--recent", action="store_true")
     p.add_argument("--averaged-slew", action="store_true")
     p.add_argument("--kernel-skew", action="store_true")
