@@ -3376,3 +3376,55 @@ establish convergence to 10 nm.
 与原区间逐分量求交，见 best_lower_m、best_upper_m。三窗 y,z 半径约为
 (5.438,5.425)、(37.828,37.741)、(101.608,101.372) µm。仍均含零，
 未证明收敛至 10 nm。
+
+### Separate gate edges / 分别改变开闭窗时刻
+
+```sh
+python -m benchmarks.base_probes | python -c 'import json,sys
+d=json.load(sys.stdin)
+p=d["relative_probes"]["side"]
+p["windows_s"]=[[.004,.011],[.0041,.0109],[.0041,.0111]]
+p["readout"]=dict(tau_s=.005,initial_m=4e-8)
+p["window_bounds"]=True
+print(json.dumps(d))' | os-physics --analysis base_history - --fields relative_probes/side/candidates/0
+```
+
+For a relative probe set window_bounds to true. Each candidate reports
+endpoint_derivatives_m_s in [opening, closing] order for each nominal
+window. For indication f, mean M on [a,b] and width w=b−a, these are
+(M−f(a))/w and (f(b)−M)/w. Shift the edges by u,v in seconds, preserving
+a positive window inside the base history. The dot product with [u,v]
+predicts the change in M. Its remainder magnitude is bounded by
+A(u²+uv+v²)/6 with A=acceleration_m_s2. The full change is also bounded
+by V(|u|+|v|)/2 with V=speed_m_s.
+
+Indeed M integrates f(a+sw) on 0≤s≤1. Integrate the Taylor remainder
+with shift (1−s)u+sv. V and A bound |f′| and |f″| over the whole history
+by the modal impulse argument above. A positive lag preserves both
+bounds from mechanical rest. For raw speed bound B the lag equation
+also bounds the zero-state filtered acceleration by 2B/τ. Add |Y|/τ
+and |Y|/τ² for the initial indication Y. These are retained-model
+predictions at fixed lag, drive and projection. They exclude log
+coverage, missing modes, mesh and roundoff. Subtraction in the endpoint
+derivatives can lose precision for very short windows.
+
+The synthetic 4–11 ms exposure shortened by 0.1 ms on each side changes
+by +51.36 nm (linear +52.02 nm, allowance 3.50 nm). Delaying both edges
+by 0.1 ms changes it by −153.83 nm (linear −151.67 nm, allowance 10.49 nm).
+
+在相对测点设 window_bounds 为真。各投影候选按窗序给出开、闭时刻
+导数 endpoint_derivatives_m_s。示值 f 在 [a,b] 的均值为 M，宽 w=b−a，
+两导数为 (M−f(a))/w 和 (f(b)−M)/w。两端移动 u,v 秒后仍须在基座历程内
+且宽度为正。导数与 [u,v] 点积预测均值变化，余项绝对值上界
+A(u²+uv+v²)/6，总变化另有上界 V(|u|+|v|)/2，A、V 分别取
+acceleration_m_s2 和 speed_m_s。
+
+将均值写成 f(a+sw) 在 0≤s≤1 上的积分，用位移 (1−s)u+sv 展开并积分。
+全程速度、加速度上界来自前述模态冲量估计；结构从静止起步时正滞后保界，
+原速度界 B 也给出零初值滤后加速度界 2B/τ。初始示值 Y 再贡献 |Y|/τ、
+|Y|/τ²。仅约束固定滞后、驱动和投影的保留模态预测，不含记录覆盖、
+遗漏模态、网格和舍入误差。极窄窗的端点相减可能损失精度。
+
+合成 4–11 ms 窗两端各收缩 0.1 ms，变化 +51.36 nm（线性 +52.02，
+余量 3.50 nm）；两端同延迟 0.1 ms，变化 −153.83 nm（线性 −151.67，
+余量 10.49 nm）。
