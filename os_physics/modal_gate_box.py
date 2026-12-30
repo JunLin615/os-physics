@@ -76,7 +76,7 @@ def _lag_curvature(square, decay, tau, load, slope, mid, radius, r, scale):
     return Q(-(-limit*scale//1), scale)
 
 
-def _mode(square, decay, tau, times, force, edges, scale, *, local=False):
+def _mode(square, decay, tau, times, force, edges, scale, *, local=False, checkpoints=None):
     """Local coordinates q, v/r, F/r², F'/r³, filtered q, r times area."""
     exponent = (square.numerator.bit_length()-square.denominator.bit_length())//2
     r = Q(2)**exponent
@@ -87,18 +87,31 @@ def _mode(square, decay, tau, times, force, edges, scale, *, local=False):
         op[5, 0] = r
     else:
         op[4, 0], op[4, 4], op[5, 4] = 1/tau, -1/tau, r
+    # A coarse integration from rest sees the same piecewise affine
+    # drive. Its state is valid at each parent boundary, without
+    # propagating interval wrapping across previous refined children.
+    anchors = {} if checkpoints is None else dict(zip(checkpoints, checkpoints[1:]))
+    restart = None
     transitions = {}
     mid, radius = np.zeros((2, 6), dtype=object)
     i = 0
     for a, b in zip(edges[:-1], edges[1:], strict=True):
         if a == times[i+1]:
             i += 1
+        if restart is not None and a == restart[0]:
+            _, mid, radius = restart
+            restart = None
         slope = (force[i+1]-force[i])/(times[i+1]-times[i])
         load = force[i]+(a-times[i])*slope
         curvature = (_lag_curvature(square, decay, tau, load, slope, mid, radius, r, scale)
                      if local else None)
         mid[2:4], radius[2:4] = _encode([load/r**2, slope/r**3], scale)
         mid[5] = radius[5] = 0
+        if a in anchors and anchors[a] != b:
+            width = anchors[a]-a
+            if width not in transitions:
+                transitions[width] = _transition(op, width, scale)
+            restart = (anchors[a], *_product(transitions[width], (mid, radius), scale))
         if b-a not in transitions:
             transitions[b-a] = _transition(op, b-a, scale)
         mid, radius = _product(transitions[b-a], (mid, radius), scale)
@@ -159,7 +172,7 @@ def clock_averages(square, decay, projection, times, force, windows, tau=None, *
 
 def _bounds(square, decay, projection, times, force, windows, tau, bits,
             offset_radius, rate_radius, labels=None, contrasts=None, initial=0, affine=False,
-            waveform=False, local=False):
+            waveform=False, local=False, checkpoints=None):
     if type(bits) is not int or bits < 32:
         raise ValueError("use at least 32 integer precision bits")
     times = list(map(_exact, times))
@@ -230,7 +243,7 @@ def _bounds(square, decay, projection, times, force, windows, tau, bits,
                 variation *= min(1, 2*inv/tau)
             if not local:
                 curvature += abs(p)*variation
-        pieces = _mode(k, d, tau, times, loads, edges, 2**bits, local=local)
+        pieces = _mode(k, d, tau, times, loads, edges, 2**bits, local=local, checkpoints=checkpoints)
         weights = np.column_stack((p, abs(p)))
         for i, (mid, radius, value, error, v, e, bound) in enumerate(pieces, start=1):
             if local:

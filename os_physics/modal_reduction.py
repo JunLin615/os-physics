@@ -172,7 +172,7 @@ def _history(boundaries, square, patterns, inputs, windows, tau, offset_s, rate,
 def scan_waveforms(mass, stiffness, square, modes, counts, times, loads, readout,
                    force, projection, decay, tau=None, *, mass_per_s, stiffness_s,
                    subdivisions, bits=160, local=False, knots_s=(),
-                   interpolation_target_m=None, max_split=64):
+                   interpolation_target_m=None, max_split=64, restart=False):
     """Enclose full minus retained response throughout the physical drive.
 
     Use the stacked histories and modal inputs of scan_histories. Split
@@ -189,6 +189,10 @@ def scan_waveforms(mass, stiffness, square, modes, counts, times, loads, readout
     across resolved traces, with at most max_split children. Inspect
     interpolation_m for capped pieces still exceeding the target. The
     target excludes mechanical and endpoint propagation errors.
+    With restart=True, propagate a parallel state on the original
+    grid and start each refined parent from this state. This limits
+    accumulation of endpoint wrapping across parents. It need not
+    reduce every individual radius.
     """
     if type(subdivisions) is not int or subdivisions <= 0:
         raise ValueError("positive integer subdivisions required")
@@ -215,15 +219,15 @@ def scan_waveforms(mass, stiffness, square, modes, counts, times, loads, readout
                 grid = sorted(knots.union(*pieces))
                 pieces = list(zip(grid, grid[1:]))
 
-            def propagate(grid):
+            def propagate(grid, checkpoints=None):
                 return _bounds(square, d, rows, times, f, grid, tau, bits,
-                               Q(), Q(), waveform=True, local=local)
+                               Q(), Q(), waveform=True, local=local, checkpoints=checkpoints)
 
             edges, values, curvature = propagate(pieces)
             if interpolation_target_m is not None:
                 refined, parents = _refine(pieces, curvature, target, max_split)
                 if len(refined) > len(pieces):
-                    edges, values, child = propagate(refined)
+                    edges, values, child = propagate(refined, edges if restart else None)
                     if curvature.ndim == 2:
                         # Both passes bound the same exact frozen response.
                         curvature = np.minimum(child, curvature[:, parents])

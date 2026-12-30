@@ -10241,3 +10241,53 @@ and leave the two failed holdouts and earlier p=4 failure in place.
 Ritz 三次到四次两窗差分别变化 +28.13 和 −4.54 nm，远超 P1 的模态
 截断差。仅为单钟设置的合成空间差异，不能界定连续体误差。原两留出
 及 p=4 失败保留。
+
+### Restarting a refined waveform / 细分波形的状态重启
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.base_probe_signed_gates --target-pm 1/4 --max-split 128 --restart
+python -Werror -m benchmarks.base_probe_signed_path
+```
+
+`scan_waveforms(..., restart=True)` carries a second enclosure from rest
+on the original grid, including drive knots and inserted times. Each split
+parent takes one direct transition to its right edge as well as the child
+steps. The next parent starts from the direct transition. This limits how
+far child interval widths propagate. It preserves displacement, velocity
+and filter memory through the drive. The recorded right endpoint still
+comes from the final child, so its radius need not shrink. Both enclosures
+contain the same physical state. The chord uses the recorded endpoints
+and a curvature bound valid for that state. No additional physical reset
+or tolerance is introduced.
+
+初始网格保留载荷折点及插入时刻。启用 `restart=True` 时，每个有细分的
+父区间同时走一大步和多小步，下一段从大步传来的位移、速度和滤波记忆
+继续。这样限制了子步区间宽度的累积。右端记录仍来自末子步，其半径
+未必减小。两路包络包含同一物理状态，弦线仍用记录端点及该状态适用的
+曲率界。没有物理清零，也没有放宽容差。
+
+For the full response, `base_probe_signed_path.trace(p, samples_s)` accepts
+physical times in [0, 0.04] s, with `p=None` for the two P1 meshes or a
+positive Ritz degree. It returns the filtered A−B series in metres and
+checks the five-state matrix exponential at each drive knot and 20 ms
+against independent 60-digit residues rounded to binary64. The command
+uses 161 equally spaced times. Peak reports retain the sign at the largest
+sampled magnitude. These samples give no bound between times.
+
+全响应可传入 [0, 0.04] 秒内的物理时刻，`p=None` 选两张 P1 网格，正整数
+选 Ritz 阶次。返回滤波后 A−B 的米制时序，在驱动各折点和 20 ms
+对照五状态矩阵指数与转为双精度的独立 60 位留数。命令均匀取 161 点，
+按绝对值选峰并保留符号，未界定采样之间的峰。
+
+On this grid the full P1 signal peaks at +25.00747 µm at 22.75 ms.
+Ritz 3 and 4 peak at +30.21733 and +30.25461 µm at 26.25 ms.
+Both largest sampled discrepancies occur at the final time of 40 ms.
+Ritz 4 exceeds P1 by 12.66749 µm and Ritz 3 by 123.69 nm there.
+The spot checks on identical modal inputs differ by less than 5.5e−8 pm.
+The common time model does not resolve the large spatial discrepancy.
+
+全模态 P1 在 22.75 ms 采得峰值 +25.00747 µm，Ritz 3 和 4 在
+26.25 ms 为 +30.21733 和 +30.25461 µm。两项最大采样差均在末时
+40 ms，Ritz 4 高于 P1 达 12.66749 µm，高于 Ritz 3 达 123.69 nm。
+同模态抽查的时间解相差小于 5.5e−8 pm，空间差异仍大。

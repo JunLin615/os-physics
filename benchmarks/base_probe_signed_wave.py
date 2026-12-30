@@ -63,7 +63,7 @@ def common_clock(a, b, labels, divisions=8):
                 independent_pm=bounds(evaluate(-1, -1, 2)[1]))
 
 
-def trace(name, subdivisions, local, target_pm=None, tail=False):
+def trace(name, subdivisions, local, target_pm=None, tail=False, *, max_split=64, restart=False):
     mirror, vertex, cuts, gains, _ = CASES[name]
     if tail:
         cuts = cuts[-1:]
@@ -82,7 +82,8 @@ def trace(name, subdivisions, local, target_pm=None, tail=False):
     out, = scan_waveforms(
         m, k, square, modes, [cuts], times, [load], read[row], [frozen], projection[row],
         decay, tau, mass_per_s=20, stiffness_s=Q(1, 10000), bits=128, subdivisions=subdivisions,
-        local=local, knots_s=knots, interpolation_target_m=target)
+        local=local, knots_s=knots, interpolation_target_m=target,
+        max_split=max_split, restart=restart)
     wave, = out[cuts]["waveforms"]
     mechanical, = out[cuts]["readout_error_m"]
     nodes = wave["times_s"]
