@@ -53,11 +53,15 @@ def limit(ticks, rows, period, separate=False, fixed=False, spacing=None, revers
     if spacing is not None:
         data = {str(i):[(27315+x)/100 for x in col] for i,col in enumerate(columns)}
         check = scan(source="post-score serial timing", period_s=period/1e6, windows_s=windows,
-                     channels_K=data, order=list(data), min_spacing_s=spacing/1e6,
+                     channels_K=data, order=list(data), loss_check=True, min_spacing_s=spacing/1e6,
                      error_K=0 if fixed else .005)
         if not check["feasible"]:
             raise ArithmeticError("failed fractional scan replay")
-        return dict(radius_us=hi, phase_s=check["phase_s"])
+        lost = check["witness_losses"]
+        return dict(radius_us=hi, phase_s=check["phase_s"],
+                    maximum_lost=lost["maximum_lost_count"],
+                    forced=len(lost["forced_ticks"]),
+                    scheduled=lost["final_slot"]-lost["initial_slot"])
     check = solve(source="post-score clock test",period_s=period/1e6,error_K=0 if fixed else .005,
                   groups={str(i):dict(windows_s=windows,channels_K={
                       str(j):[(27315+x)/100 for x in col] for j,col in enumerate(group)})
