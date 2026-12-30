@@ -76,7 +76,11 @@ def sensors(n):
     boxes = dict(full=(0., .1, 0., .1), center=(.04, .06, .04, .06),
                  y=(.075, .095, .04, .06), z=(.04, .06, .075, .095),
                  edge=(.08, .1, .04, .06), half=(.09, .11, .04, .06))
-    rows = {k: footprint(box, allow_partial=k == "half") for k, box in boxes.items()}
+    return _weights(n, boxes, {"half"})
+
+
+def _weights(n, boxes, partial):
+    rows = {k: footprint(box, allow_partial=k in partial) for k, box in boxes.items()}
     weights = np.zeros((len(rows), 3, 4*n, 2*n+1, 2*n+1), dtype=real)
     for w, row in zip(weights, rows.values()):
         a, b, c, d = row["active_m"]

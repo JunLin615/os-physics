@@ -766,3 +766,57 @@ truncation and continuum error remain open.
 仅保留第一列时三档旋转误差均为 1，两列合用则恢复对称性。64 比特
 有效位下瑞利商复算频率差小于 1.6e−12 Hz。更高阶模态、响应截断和
 连续体误差仍未定界。
+
+### Separating width from centroid / 区分有效宽度与形心
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+for n in 3 4; do python -m benchmarks.base_edge --divisions "$n"; done
+```
+
+At the two nominal sample times, use the long-double line model directly.
+Add a fully covered 85–95 mm sensor between the two edge cases above,
+all spanning 40–60 mm in z. The first change narrows the active width from
+20 to 10 mm at y = 90 mm. The second moves the active center to 95 mm
+at the same 10 mm width. This ordered decomposition stays on the face.
+The reverse order would require a 20 mm active width centered at 95 mm,
+which is impossible here. No signal is assigned to the uncovered part.
+
+固定标称采样时刻，直接用扩展精度一维因子推进。在以上两个边缘测区之间
+加入 y = 85–95 mm 的全覆盖测区，三者的 z 范围均为 40–60 mm。先固定
+形心 y = 90 mm，将有效宽度由 20 缩至 10 mm。再保持 10 mm 有效宽度，
+把形心移至 95 mm。逆序需要以 95 mm 为中心且有效宽度 20 mm，超出端面。
+未覆盖部分不提供信号。
+
+Mirror the three sensors about y = 50 mm. For each change, report half
+the sum and half the difference of positive and negative side changes.
+For this linear symmetric problem with a z readout, the even part comes
+from x,z excitation and the odd part from y excitation. The test checks
+the latter by driving y alone on the smallest mesh.
+
+另将三个测区关于 y = 50 mm 镜像，按正负两侧变化的半和、半差分解。
+本例为线性对称结构，读取 z 分量，偶部来自 x、z 激励，奇部来自 y 激励。
+最粗网格上另以单独 y 激励检查奇部。
+
+| +y side, nrad / 正侧纳弧度 | Width / 宽度 | Centroid / 形心 | Total / 合计 |
+|---|---:|---:|---:|
+| n=3 | 2.18277 | 44.01685 | 46.19962 |
+| n=4 | 5.21626 | 39.65166 | 44.86792 |
+
+The two changes partially cancel under refinement. For these meshes
+the 75–100 mm band fits in a single y cell. Averaging a quadratic adds
+its quadratic coefficient times width²/12 to its center value. Hence
+the width contribution also equals twice the edge reading minus the
++35 mm reading and the half-covered reading from `base_factor`. The
+weight identity fails at n=5 across a cell boundary. The symmetric z
+band cancels odd excitation. Run
+`python -m benchmarks.base_edge --divisions 1 --z-m .075 .095`
+for an off-center check with an odd contribution of −18.93 nrad to
+the total on this coarse mesh. Spatial error remains unresolved.
+
+加密时两项变化部分抵消。两档的 75–100 mm 均在同一个 y 单元中。二次
+函数区间平均等于中点值加二次项系数乘宽度平方的十二分之一。因此宽度
+贡献也等于 base_factor 边缘读数的两倍，减去 +35 mm 和半覆盖两项。
+n=5 时跨过单元边界，权重等式失效。z 对称测区抵消奇部。上式另将
+粗网格测区移至 z = 75–95 mm，合计变化中的奇部为 −18.93 nrad。
+空间误差仍未定界。
