@@ -1251,3 +1251,41 @@ m=1、2、4 时正向均方根 85.898、30.370、10.737 µK。面均偏差均负
 但压力加权功率变化为 +119.56、+31.25、+7.89 nW，反向 +120.88、
 +31.59、+7.97 nW。`bound_W` 为解析峰值乘以本档非负求积热导之和，
 不含压力积分误差、舍入和恢复耦合后的变化。
+
+## Rebalance at the same pressure / 同压重新求解
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+for side in '' --reverse-z; do python -m benchmarks.fixture_trace_exact --resolve $side; done
+```
+
+For each quadrature rule, solve again with the original P1 return Hᵀ
+and with the Q1 adjoint Gᵀ. Hold pressure fixed. Let T be the first
+temperature relative to the bath, C the diagonal shoe conductance and
+B the free conduction and background matrix. Change the readout first,
+r₁ = Hᵀ C (G−H) T, then redistribute those watts, r₂ = (G−H)ᵀ C G T.
+The change δ solves Aδ = −r with A = B + Gᵀ C G and r = r₁+r₂.
+Both terms use the **same** inverse A⁻¹. Their nodal sum is checked
+against the two direct solves before taking maxima. Since A ≥ B > 0,
+δᵀ A δ ≤ rᵀ B⁻¹ r in W K. This exact-arithmetic comparison concerns
+a discrete quadratic form, excluding feedback and continuum error.
+
+每个求积规则下固定压力，分别用 P1 回传 Hᵀ、Q1 伴随 Gᵀ 重求温度。
+设 T 为第一解相对浴温的温差，C 为鞋面热导对角阵，B 为自由节点
+导热与背景散热矩阵。先改取温 r₁ = Hᵀ C (G−H) T，再重分配这批
+瓦数 r₂ = (G−H)ᵀ C G T。温差 δ 满足 Aδ = −r，A = B + Gᵀ C G，
+r = r₁+r₂。分项共用 A⁻¹，在节点相加后对比两次直接求解。
+A ≥ B > 0 故 δᵀ A δ ≤ rᵀ B⁻¹ r（W K）。该精确算术比较仅适用
+离散二次型，不含反馈及连续体误差。
+
+For m=1, standard, redistribution sums to less than 1e−18 W in
+magnitude but its absolute nodal contributions sum to 548.61 µW.
+It contributes up to 2.215 mK versus 1.830 µK for readout. The
+quadratic form is 3.8874e−7 W K versus an upper estimate 3.8987e−7 W K.
+For m=2 and 4 the maximum combined changes are 555.33 and 138.90 µK.
+These synthetic results depend on the stated order of decomposition.
+
+正向 m=1 时重新分配的净值绝对值小于 1e−18 W，节点绝对值之和
+却为 548.61 µW，对温差贡献最大 2.215 mK，取温项最大 1.830 µK。
+二次型 3.8874e−7 W K，上估 3.8987e−7 W K。m=2、4 合计温差最大
+555.33、138.90 µK。此合成分项结果依赖上述拆分顺序。
