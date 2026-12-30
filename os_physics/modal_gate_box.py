@@ -106,7 +106,7 @@ def averages(square, decay, projection, times, force, windows, tau=None, *, bits
 
 
 def clock_averages(square, decay, projection, times, force, windows, tau=None, *,
-                   offset_s, rate, bits=160, contrasts=None, initial=0):
+                   offset_s, rate, bits=160, contrasts=None, initial=0, affine=False):
     """Enclose gate means for every affine clock t -> rate*t + offset_s.
 
     Supply ordered (minimum, maximum) pairs for offset in seconds and
@@ -114,6 +114,10 @@ def clock_averages(square, decay, projection, times, force, windows, tau=None, *
     and the return format follow averages(). Supply contrasts as rows of
     signed gate weights to return one pair per row instead, for a shared
     clock. Unweighted gate bounds remain available via identity rows.
+    With affine=True return (center, offset, rate, remainder) per
+    objective instead. Multiply offset and rate by their normalized
+    coordinates in [-1,1] and add to center, with error at most remainder.
+    Share both coordinates across drives on the same clock rectangle.
     """
     u, v = map(_exact, offset_s)
     r, s = map(_exact, rate)
@@ -127,11 +131,11 @@ def clock_averages(square, decay, projection, times, force, windows, tau=None, *
     factor, shift = (r+s)/2, (u+v)/2
     center = [(factor*a+shift, factor*b+shift) for a, b in windows]
     return _bounds(square, decay, projection, times, force, center, tau, bits,
-                   (v-u)/2, (s-r)/2, windows, contrasts, initial)
+                   (v-u)/2, (s-r)/2, windows, contrasts, initial, affine)
 
 
 def _bounds(square, decay, projection, times, force, windows, tau, bits,
-            offset_radius, rate_radius, labels=None, contrasts=None, initial=0):
+            offset_radius, rate_radius, labels=None, contrasts=None, initial=0, affine=False):
     if type(bits) is not int or bits < 32:
         raise ValueError("use at least 32 integer precision bits")
     times = list(map(_exact, times))
@@ -205,12 +209,12 @@ def _bounds(square, decay, projection, times, force, windows, tau, bits,
             values[:, i] += weights*[value, error]
             prefix[:, i] += weights*[mid, radius]
     result = [_gates(edges, windows, labels, tau, offset_radius, rate_radius, contrasts,
-                     *state) for state in zip(prefix, values, velocities, curvature, jerk, strict=True)]
+                     *state, affine=affine) for state in zip(prefix, values, velocities, curvature, jerk, strict=True)]
     return result[0] if single else result
 
 
 def _gates(edges, windows, labels, tau, offset_radius, rate_radius, contrasts,
-           prefix, values, velocities, curvature, jerk):
+           prefix, values, velocities, curvature, jerk, *, affine=False):
     # Prefix sums are exact. Difference the radii to charge only
     # increments in the requested gate, including for overlapping gates.
     prefix = prefix.cumsum(axis=0)
@@ -253,30 +257,39 @@ def _gates(edges, windows, labels, tau, offset_radius, rate_radius, contrasts,
                 cubic = jerk*max(x, y)*variance/6
                 remainder = min(remainder, quadratic+cubic)
             radius += remainder
-        result.append((mid-radius, mid+radius))
+        if affine:
+            offset = offset_radius*(yb-ya)/(b-a)
+            rate = rate_radius*(right*yb-left*ya-(right-left)*mid)/(b-a)
+            result.append((mid, offset, rate, radius-abs(offset)-abs(rate)))
+        else:
+            result.append((mid-radius, mid+radius))
     if contrasts is None:
         return result
     weights = np.asarray(contrasts, object)
     if weights.ndim != 2 or weights.shape[1] != len(windows) or not len(weights):
         raise ValueError("give a nonempty matrix with one column per gate")
     return [_contrast(list(map(_exact, row)), windows, labels, index, prefix, values,
-                      velocities, curvature, result, offset_radius, rate_radius)
+                      velocities, curvature, result, offset_radius, rate_radius, affine)
             for row in weights]
 
 
 def _contrast(row, windows, labels, index, prefix, values, velocities, curvature,
-              separate, offset_radius, rate_radius):
+              separate, offset_radius, rate_radius, affine):
     # Work with one area primitive. Collect signed coefficients before
     # bounding errors so adjacent and overlapping windows can cancel.
     edges = {}
     relative = (labels[0][1]-labels[0][0])/(windows[0][1]-windows[0][0])
     low = high = Q()
-    for weight, (a, b), (left, right), (lo, hi) in zip(row, windows, labels, separate, strict=True):
+    for weight, (a, b), (left, right), item in zip(row, windows, labels, separate, strict=True):
         span = b-a
         for time, label, sign in ((a, left, -1), (b, right, 1)):
             edges[index[time], label] = edges.get((index[time], label), Q())+sign*weight/span
-        low += min(weight*lo, weight*hi)
-        high += max(weight*lo, weight*hi)
+        if affine:
+            high += abs(weight)*item[3]
+        else:
+            lo, hi = item
+            low += min(weight*lo, weight*hi)
+            high += max(weight*lo, weight*hi)
     # A common relative duration change divides the whole numerator.
     # Center primitive increments have independent dyadic radii.
     center = error = du = dr = Q()
@@ -294,6 +307,15 @@ def _contrast(row, windows, labels, index, prefix, values, velocities, curvature
     for i in range(len(prefix)-1, 0, -1):
         suffix += coefficients[i]
         error += abs(suffix)*(prefix[i, 1]-prefix[i-1, 1])
+    if affine:
+        # Factor out the affine approximation to (center+du*u+dr*r)
+        # divided by (1+relative*r). Its residual includes the product
+        # of the duration change with both first-order terms.
+        offset = du*offset_radius
+        rate = (dr-relative*center)*rate_radius
+        change = rate_radius*relative
+        residual = (error+change*(abs(offset)+abs(rate)))/(1-change)
+        return center, offset, rate, min(high, residual)
     error += abs(du)*offset_radius+abs(dr-relative*center)*rate_radius
     radius = error/(1-rate_radius*relative)
     return max(low, center-radius), min(high, center+radius)

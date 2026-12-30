@@ -9627,3 +9627,55 @@ for mirror in ("", "z"):
     for row in study(mirror, counts=cuts):
         print(row)
 ```
+
+### Preserve one clock across drives / 让多路激励共用一个时钟
+
+Use `affine=True` in clock_averages or scan. Each result row now gives
+(C,U,R,E) with response C + Uu + Rr up to absolute error E. For scan
+read `affine_m` in place of `intervals_m`. Write offset and rate as
+their midpoints plus half-ranges times u and r in [−1,1]. Derivatives
+of the normalized gate supply the two signed terms. Keep all integration,
+Taylor and mechanical allowances. For signed contrasts the common
+primitive numerator divided by 1 + γr, where γ is the relative rate
+half-range, supplies an alternative remainder. After removing the
+affine response the numerator error grows by at most γ(|U|+|R|).
+Divide by 1−γ and take the tighter of this bound and the weighted
+sum of individual remainders.
+
+Pass (drive, objective, 4) to
+`modal_reduction.clock_drive_envelope(rows, domain="box")` or use
+the default ball. Use identical clock ranges across all histories.
+An interior vector is a convex combination of the four affine corner
+vectors plus a common remainder box. Convexity of each norm therefore
+bounds the peak by the largest corner upper bound. The lower gain
+witness applies at the specified corner only. The actual maximum may
+be interior. Compare `python -m benchmarks.base_probe_drives --affine`
+against the preceding interval replay, optionally with `--mirror z`.
+
+clock_averages 或 scan 指定 affine=True 后，各读数返回 (C,U,R,E)，
+scan 的字段为 affine_m。时偏和钟率分别为中点加半宽乘 u、r，
+两个归一坐标各在 [−1,1]。读数为 C + Uu + Rr，绝对误差至多 E。
+对归一曝光积分求导并保留两项符号。窗差共用原函数时，持续时间
+公因子为 1 + γr，γ 为钟率半宽除以钟率中点。扣除一次项后分子
+余量至多再增 γ(|U|+|R|)。除以 1−γ 后与逐窗余量加权和取小值。
+积分、泰勒和力学余量均保留。
+
+clock_drive_envelope 输入形状（激励数，目标数，4）。各路使用同一
+钟域。内点一次近似向量为四角的凸组合，再统一加余量盒，由范数凸性
+可用四角上界的最大值覆盖全域。下界增益见证只在返回的角点成立，
+真实最大值可能在内部。上列命令也可加 --mirror z。
+
+In `test_modal_shared_clock.CommonClock.test_opposing_step_and_triangle`
+an omitted undamped 1 rad/s oscillator from rest receives a 1 m/s²
+step and a triangular drive starting at 1.5 m/s² and falling to zero
+at 1 s. For t > 1 s the unit-gain displacement primitives in SI units
+are t−sin t and 1.5(−sin t−cos t+cos(t−1)). For the 2.3–2.5 s gate,
+±0.1 s offset and ±1% rate, the independent box-gain peak enclosure
+changes from [2.218,2.534] m to [2.385,2.448] m. A 101×101 clock grid
+using both exact primitives gives 2.40605 m, a sampled comparison.
+
+上列测试中，从静止开始的无阻尼 1 rad/s 振子承受 1 m/s² 阶跃和
+从 1.5 m/s² 线性降至 1 s 时为零的激励。1 s 以后两路位移原函数
+如上。2.3–2.5 s 窗、时偏 ±0.1 s 和钟率 ±1% 下，独立方盒增益
+峰值界由 [2.218,2.534] m 缩至 [2.385,2.448] m。用解析原函数在
+101×101 时钟网格上采样得 2.40605 m。
