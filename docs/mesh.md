@@ -1845,3 +1845,40 @@ a physical error bound.
 两网格任一阶跃再独立偏移至多 17.245 µK，原共同示值仍成立。7.5 ms 时两数
 分别为 33.286 和 17.294 µK，均向下取整。原标定分流比例可随离散而异，
 未扰动标定热核，未证明物理误差上界。
+
+### Require the same calibration split / 固定标定分流比例
+
+```sh
+python -m benchmarks.panel_common_calibration ../a-pulse.json ../b-pulse.json
+python -m benchmarks.panel_common_calibration ../a-pulse.json ../b-pulse.json --reserve .00003
+python -m benchmarks.panel_common_calibration ../a-pulse.json ../b-pulse.json --reserve .000037
+```
+
+Rebuild the pure responses in the same environment as the pulse files.
+Each contact hypothesis now uses one nonnegative split (solid, bead,
+rejected) summing to one and one offset across both grids. Intersect
+the eight calibration constraints using rational vertex enumeration.
+Restrict the follow-up fit to the resulting offset intervals. At each
+selected offset, interpolate between the extreme-offset vertices and
+recheck all calibration residuals. The requested reserve in K covers
+independent errors in each pure response because the split is convex.
+
+With 20 µK calibration reserve the shared pulse still tolerates independent
+17.245 µK step errors. At 30 µK this candidate gives 12.426 µK. At 37 µK
+one calibration intersection is empty. Even without a reserve, requiring
+both contact hypotheses to share the very same split **and** bias fails
+on the supplied tables. The ambiguity therefore depends on which physical
+quantities can vary between hypotheses. No actual error magnitude has
+been inferred from these budgets.
+
+在生成脉冲记录的相同环境中重算纯响应。每种接触假设在两网格上共用
+一组非负且和为一的分流比例（实体、探头、拒收）及一个零偏。用有理数
+枚举八个标定约束交集的顶点，把补测拟合限制到所得零偏范围。选定零偏后，
+在两个极端零偏顶点间插值恢复比例，逐项复核残差。因分流为凸组合，
+标定余量可覆盖每项纯响应各自独立的等幅误差。
+
+要求标定余量 20 µK 时，共同脉冲仍容许独立阶跃误差 17.245 µK。提高至
+30 µK，所得候选容许 12.426 µK。要求 37 µK 时至少一组标定交集为空。
+若两个接触假设之间也要求分流比例和零偏全部相同，即便不留余量，
+给定表也不可行。能否辨别取决于哪些物理量可以随假设改变。未用余量
+推断实际误差大小。
