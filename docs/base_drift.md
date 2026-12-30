@@ -7509,3 +7509,40 @@ p=4 第三窗却约 2.74e−18 m，时间界不含零。此界没有计入数值
 保持 4uv 在原方向则 z 项也有贡献。p=5 第一窗四个时偏格未决，
 32 格下两项相消，合计 [−23.22,−5.94] pm，p=6 则为 [78.07,90.80]
 pm。独立离散同样反号，不能据此判定连续体符号。
+
+### Separate longitudinal and transverse orders / 分离纵横向阶次
+
+```sh
+python -Werror -m benchmarks.base_probe_sweep_parity --degrees 5 6 7 8 9
+python -Werror -m benchmarks.base_probe_sweep_parity --axial 14 --degrees 5 6 7 8
+python -Werror -m benchmarks.base_probe_sweep_parity --axial 12 --degrees 5 7
+```
+
+A reflection in y or z preserves the centered square and the clamp.
+For component i and forcing j the polynomial parity in reflected
+coordinate k is odd exactly when one of i,j equals k. Assemble only
+the resulting block for each input using analytic Gram factors.
+Multiply each Legendre polynomial by the linear detector density
+using the three-term recurrence and difference the two resulting
+tensor products in rational arithmetic. Compare the two extreme
+clock samples against the unreduced quadrature assembly at p=2,3,4.
+
+At 32 delay cells and axial order 2p, the first-gate change for
+p=7,8,9 is enclosed in [−57.68,−39.01], [−93.78,−73.21] and
+[−98.34,−77.53] pm. The p=9 calculation uses 1350 coordinates
+per input instead of 5400 coupled coordinates. At fixed axial order
+14 with transverse order six, the −50 and +50 µs samples are
++3.233 and −12.441 pm. Orders (12,7,7) also yield opposite signs.
+Hence a timing change alone can reverse the sign in these spaces.
+This excludes assembly and arithmetic errors and gives no guarantee
+on the spatial limit.
+
+关于 y 或 z 中面反射保留方截面与夹持。分量 i、输入 j 在反射方向
+k 上的多项式为奇，当且仅当 i 和 j 中恰有一个等于 k。按解析内积
+仅组装各输入所在的块。用三项递推乘入线性灵敏度，有理数计算两端
+张量积之差。p=2,3,4 两端时偏采样与未约化求积组装核对。32 个
+时偏格，轴向阶次 2p，p=7,8,9 第一窗端点差均负，见上列区间。
+p=9 从 5400 个自由度改为每个输入 1350 个。阶次 (14,6,6) 时，
+−50 与 +50 µs 下分别为 +3.233 和 −12.441 pm，(12,7,7) 也反号。
+固定这些空间时仅时偏即可反转符号。未计组装和浮点误差，不保证
+空间极限。
