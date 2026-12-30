@@ -16,6 +16,7 @@ from .base_probe_rectangular import Average
 from .base_probe_ritz_integrals import analytic
 from .base_probe_weighted import compare
 from .base_probe_staggered import ORIGINAL
+from .base_probe_stress_fit import correction
 
 
 def drive(t, pulse=ORIGINAL):
@@ -46,7 +47,7 @@ class Window:
             self.errors[j], _ = lag(h, self.errors[j], limit, Q(0), Q(0))
 
 
-def study(p=2, steps=1, count=4, *, average=False, fan_order=0, pulse=ORIGINAL):
+def study(p=2, steps=1, count=4, *, average=False, fan_order=0, pulse=ORIGINAL, stress_order=None):
     times, _, windows, initial_nm = pulse
 
     def acceleration(t):
@@ -79,7 +80,9 @@ def study(p=2, steps=1, count=4, *, average=False, fan_order=0, pulse=ORIGINAL):
         compliance = [upper for _, upper in both(count, fan_order)]
     else:
         compliance = [fan(count, component=c)[0] for c in "yz"]
-    subtract = reduction(2, 4 if average else 3, coupled=True)
+    modes = 4 if average else 3
+    subtract = (reduction(2, modes, coupled=True) if stress_order is None
+                else correction(stress_order, modes))
     # Each width starts at time zero, including histories before the exposure.
     averages = {end: Window(end-a, compliance) for a, end in zip([0]+ends[:-1], ends)} if average else {}
     u = [Q(0)]*len(velocity)
@@ -132,7 +135,7 @@ def study(p=2, steps=1, count=4, *, average=False, fan_order=0, pulse=ORIGINAL):
                             best_lower_m=[str(a/width-r) for (a, _), r in zip(areas, best)],
                             best_upper_m=[str(b/width+r) for (_, b), r in zip(areas, best)])
         start = end
-    return dict(p=p, steps_per_ms=steps, count=count, fan_order=fan_order, axes=["y", "z"],
+    return dict(stress_order=stress_order, p=p, steps_per_ms=steps, count=count, fan_order=fan_order, axes=["y", "z"],
                 compliance_m_N=list(map(str, compliance)), rows=rows)
 
 
