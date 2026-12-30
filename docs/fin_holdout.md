@@ -2663,3 +2663,54 @@ control or independent instrument timing data.
 条件下限约 .054162 与 .054009 K，最多连续漏两次时约 .031844 与
 .031536 K。此传热模型下单靠 5 毫开尔文误差仍不足，0.1 K 未决。
 未认证舍入，校时仅为合成假设。
+
+### Independent terminal checks during calibration / 标定期间独立检查端子
+
+```sh
+os-physics examples/type_t_drift.json --fields gain,queries,holdouts,joint_compatible
+```
+
+Use optional terminal_history in type_t_calibration. Give times_s for
+every named standard, holdout and query. Independent checks_s_C rows
+contain seconds and two terminal temperature bounds in °C. The terminal
+reference EMF r(t) stays within the supplied reference_C range mapped
+through E and moves at most slew_uV_s in µV/s. This rate is on voltage.
+Gain g and offset b remain fixed. Intervals for different observations
+are independent. The same instrument and polynomial limitations as for
+the constant terminal apply.
+
+Write h=1/g and z=−b/g. A standard with true temperature bounds T₀,T₁
+and read bounds y₀,y₁ constrains r to [E(T₀)−y₁h−z, E(T₁)−y₀h−z].
+For each lower and upper endpoint pair require lower ≤ upper plus
+rate times absolute time separation. These half-planes and the prior
+clip the (h,z) polygon. The maximum of lower cones, clipped from below
+by the global minimum, realises a path whenever all inequalities hold.
+
+For a query use w=z+r(t). At fixed feasible h, the possible z interval
+plus the terminal interval from independent checks gives an interval
+of w. Shift each z half-plane by the corresponding terminal endpoint.
+Intersect with the cones from all standards, which constrain w directly.
+This is sufficient by adding the query time to the same pair test.
+The extrema of yh+w and of (E(T)−w)/h for held standards occur at
+vertices. The two returned terminal paths in seconds and µV witness
+the query extremes. Interpolate linearly in voltage. Holdouts do not
+constrain the query. The joint check uses a single drift history.
+
+The synthetic 499–501 µV case gives about 37.02617–37.24087 °C.
+With the given independent terminal checks, changing the rate from
+zero to 0.2 µV/s makes the two synthetic holdouts jointly compatible.
+This demonstrates sensitivity to the drift assumption. No new physical
+standard was measured or used on the scored datasets.
+
+给各标准、留出和查询命名并提供各自时刻。独立端子检查每行给秒数
+和摄氏温度上下限。假定端子参考电势限速，单位为微伏每秒，增益与
+零偏固定。以增益倒数和负零偏除增益为坐标，每个标准点给出端子
+电势的仿射上下限。每对下限和上限之差不得超过限速乘时差，得到
+标定多边形。下界锥面上包络可给出实际路径。查询时将负零偏除增益
+与当时端子电势合并，先按独立端子检查所得范围平移半平面，再交上
+标准点给出的限制。冷热端换算仍受原多项式及浮点误差限制。
+
+示例查询约为 37.02617 至 37.24087 °C。返回两条达到端点的电势轨迹，
+按电势线性插值。端子速率由零放到 0.2 微伏每秒时，两组合成留出由
+联合不相容变为相容。留出不回填查询。仅为灵敏度对照，没有为已评分
+记录取得独立实验标定。
