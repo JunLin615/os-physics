@@ -3,7 +3,7 @@ import argparse
 import json
 
 import numpy as np
-from scipy.optimize import root
+from scipy.optimize import least_squares, root
 
 from os_physics import solve, transfer
 from .feedback_solid import absorb, illuminate
@@ -46,7 +46,7 @@ def moving_system(n, depth, order, watts):
     return case, free, active, H, profile, source, residual
 
 
-def search(n, depth, order, watts, rises, separation=1e-6, *, nodal_seeds=()):
+def search(n, depth, order, watts, rises, separation=1e-6, *, nodal_seeds=(), bounded=False):
     if not 0 < separation < np.inf:
         raise ValueError("positive finite separation required")
     case, free, active, H, profile, source, residual = moving_system(n, depth, order, watts)
@@ -71,7 +71,11 @@ def search(n, depth, order, watts, rises, separation=1e-6, *, nodal_seeds=()):
                 if not 0 < rise < 60:
                     raise ValueError("peak rise must be between 0 and 60 K")
                 start = rise*profile/profile.max()
-            fit = root(residual, start, tol=1e-10)
+            if bounded:
+                fit = least_squares(residual, start, bounds=(0., 60.), gtol=1e-12,
+                                    xtol=1e-12, ftol=1e-12, max_nfev=50)
+            else:
+                fit = root(residual, start, tol=1e-10)
             row.update(calls=fit.nfev, residual_K=float(abs(fit.fun).max()))
             if not fit.success or row["residual_K"] > 1e-7:
                 raise RuntimeError(fit.message)

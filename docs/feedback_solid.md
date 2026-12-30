@@ -1101,3 +1101,35 @@ Hits cannot estimate physical probabilities, stability or completeness.
 m=4、8 分别恢复三、两个候选，均在 1 µK 内反演对称。3.995 W、m=8
 仅得热场（60 次成功、四次失败），漏掉两个已知较冷场。命中次数不能
 推断物理概率、稳定性或完备性。
+
+### Moving prism mesh transfer / 随动棱柱换网格
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.feedback_solid_moving_mesh
+python -m benchmarks.feedback_solid_moving_mesh --bounded
+```
+
+At 3.4777366 W interpolate only the material front of each n=4 depth=2
+candidate as a starting field. Extend illuminated values statically on
+the target and reclip. Report the change at the same material midpoint,
+including z displacement relative to the fixed back. No heat is transferred.
+The second run uses bounded least squares (active rises 0–60 K) on each
+target, with the same residual and assembly checks as direct root solving.
+
+Five of nine direct restarts leave the film range. Bounded restarts from
+the cold candidate change midpoint temperature by +0.4353 K for n=6,
++1.2067 K for depth=4 and +2.7775 K for both changes together. With both
+changes the warm starts reach 310.05621 and 310.87973 K, missing the known
+316.61177 K solution. Different starts can reach the same state. These
+differences cannot be used as same-branch mesh error bounds.
+
+3.4777366 W 下只插值 n=4、深度两层各候选的材料前表面作为初值，在
+目标网格静态延拓受照节点后重裁切。比较同一材料中点温度及相对固定
+背面的 z 位移，不传递热量。第二次运行在各目标上使用受照温升 0–60 K
+的有界最小二乘，保留直接求根的残差和装配检查。
+
+直接重启九次中五次越出膜温区。有界冷态重启仅改 n=6、仅改深度四层、
+同时更改时中点温度分别变化 +0.4353、+1.2067、+2.7775 K。两项均改时
+两个暖态初值到达 310.05621、310.87973 K，漏掉已知的 316.61177 K 解。
+不同初值可到达同一解，差异不能当作同支网格误差上界。
