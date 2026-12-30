@@ -1,4 +1,4 @@
-"""Small-motion contact of linear tetrahedral surfaces with vertex quadrature."""
+"""Small-motion contact of linear tetrahedral surfaces with material quadrature."""
 from itertools import combinations
 
 import numpy as np
@@ -13,6 +13,18 @@ def _array(values, shape, name):
     if data.shape != shape or not np.isfinite(data).all():
         raise ValueError(f"expected finite {name} with shape {shape}")
     return data
+
+
+def _interior(level):
+    """Degree-two rule on each of 4**level similar subtriangles."""
+    from .overlap import TRIANGLE_RULE
+    cells = np.eye(3)[None]
+    for _ in range(level):
+        a, b, c = cells.transpose(1, 0, 2)
+        u, v, w = (a+b)/2, (b+c)/2, (c+a)/2
+        cells = np.concatenate([np.stack(t, axis=1) for t in
+                                ((a, u, w), (u, b, v), (w, v, c), (u, v, w))])
+    return (TRIANGLE_RULE @ cells).reshape(-1, 3)
 
 
 def _interfaces(x, cells, patches, coupled, frame):
@@ -48,7 +60,7 @@ def _interfaces(x, cells, patches, coupled, frame):
 
     def patch(index, faces, kn_Pa_m, kt_Pa_m, mu, other=None, gap_m=0., preload_Pa=0.,
               bath_K=None, background_W_m2K=0., slope_W_KN=0., nonmatching=False,
-              overlap_m2=None):
+              overlap_m2=None, interior_level=None):
         params = _array([kn_Pa_m, kt_Pa_m, mu, gap_m, preload_Pa, background_W_m2K,
                          slope_W_KN], (7,), "patch properties")
         if not faces or min(params[:2]) <= 0 or min(params[2:]) < 0:
@@ -63,6 +75,10 @@ def _interfaces(x, cells, patches, coupled, frame):
             raise ValueError("conductance needs thermal model and other or bath_K")
         if overlap_m2 is not None and not nonmatching:
             raise ValueError("overlap_m2 requires nonmatching faces")
+        if interior_level is not None:
+            if other is not None or type(interior_level) is not int or interior_level < 0:
+                raise ValueError("interior_level needs a rigid patch and nonnegative integer")
+            rule = _interior(interior_level)
         if nonmatching:
             normal = exterior(faces[0])[1]
             for face in faces[1:] + other:
@@ -82,6 +98,11 @@ def _interfaces(x, cells, patches, coupled, frame):
         mapping = {}
         for j, face in enumerate(faces):
             area, normal = exterior(face)
+            if interior_level is not None:
+                for shape in rule:
+                    add(index, shape @ x[list(face)], area/len(rule), normal, params,
+                        bath_K or 0., face, shape)
+                continue
             partners = [None]*3
             if other is not None:
                 partners = other[j]
@@ -133,7 +154,7 @@ def _resultants(patches, index, positions, normals, area, nodal, signed):
         closed, force, moment = 0., np.zeros(3), np.zeros(3)
         for j in range(start, stop, 3):
             vertices, pressure = positions[j:j+3], signed[j:j+3]
-            if patch.get("nonmatching"):
+            if patch.get("nonmatching") or patch.get("interior_level") is not None:
                 # Inverse of the degree-two three-point barycentric rule.
                 vertices = 2*vertices - vertices.mean(axis=0)
                 pressure = 2*pressure - pressure.mean()
@@ -240,8 +261,7 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
 def _expansion(structure, records, size):
     """Linear tetrahedra give a constant force operator on cell-mean temperatures."""
     cells = np.asarray(structure["tetrahedra"])
-    alpha = [structure["materials"][i].get("alpha_per_K", 0.) for i in structure["material_ids"]]
-    strains = np.outer(alpha, [1., 1., 1., 0., 0., 0.])
+    strains = np.array([structure["alpha_laws"][i][0] for i in structure["material_ids"]])
     rows = np.concatenate([r[0] for r in records])
     values = np.concatenate([V * B.T @ D @ e for (_, B, D, _, V), e in zip(records, strains)])
     operator = coo_matrix((values, (rows, np.repeat(np.arange(len(records)), 12))),
@@ -331,6 +351,11 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
         raise ValueError("slip_rule must be endpoint, linear or chord")
     if type(report_fill) is not bool:
         raise ValueError("report_fill requires a boolean")
+    materials = [dict(m) for m in structure["materials"]]
+    laws = [solid._expansion(m) for m in materials]
+    if any(law is not None for _, law in laws):
+        raise ValueError("surface contact needs temperature-independent expansion coefficients")
+    structure = dict(structure, materials=materials, alpha_laws=laws)
     x, K, base, free, records, _ = solid._assemble(**structure)
     if len(free):
         _sparse.factor(K[free][:, free], "constrain each body even with all patches open")
