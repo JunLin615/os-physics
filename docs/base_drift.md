@@ -5089,3 +5089,54 @@ but increases four earlier ones. This synthetic observation is consumed.
 逐分量差小于 2e−21 m。表列双轴示值均值误差二范数。主检验 12×2×2
 格全阶四面体末两窗超过 10 nm，末窗有符号误差 (−68.917,+12.647) nm。
 轴向加倍仍失败。截断虽减小末窗偏差，却增大前四窗偏差。此留出已用。
+
+### Mass coupling before arrival / 波前到达前的质量耦合
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.base_probe_arrival_mass --check
+```
+
+Reuse the seventh synthetic pulse. Keep the stiffness, two loads, tip
+projection and filters. Blend consistent mass M with diagonal D from
+the **full** row sums before eliminating the moving root. Translation
+loads agree because both apply the same mass to rigid motion. With
+free and root indices f,c, translation lift R and lumped fraction b,
+the unfiltered absolute displacement at the free nodes starts with
+
+    −[(1−b) M_ff + b D_ff]⁻¹ (1−b) M_fc R_c jerk t³ / 6.
+
+This follows by adding rigid displacement to the relative solution
+and matching the acceleration coefficient of t. For b=1 that term
+vanishes. Stiffness forcing from root displacement then starts at
+order t³ in acceleration at the first slice. Each further slice costs
+at least two integrations since stiffness connects only neighbors and
+the inverse mass is diagonal. The nth slice thus has no displacement
+terms below degree 2n+3 on the first ramp. This does not imply zero
+response on a finite interval.
+
+| Axial cells 轴向格 | Consistent 一致 nm | Half 各半 nm | Diagonal 集中 nm |
+|---|---:|---:|---:|
+| 6 | 151.335 | 43.263 | 14.849 |
+| 12 | 70.068 | 20.936 | 4.942 |
+| 24 | 32.137 | 8.941 | 1.080 |
+
+Final gate error norms only. The consistent modal series agrees with
+base_history to within 1.2e−17 m over all gates. At 12 cells, x drive
+alone induces +11.955 nm on y and y drive alone −5.137 nm on x in
+the last gate, excluding sensor memory at initialization. With D these
+terms fall to +0.634 and −0.340 nm. Tiny differences near the first
+gate are sensitive to cancellation. This comparison uses already
+consumed data and leaves the registered failure intact.
+
+复用第七次脉冲，固定刚度、基座载荷、端面投影和滞后。消去根部前按
+完整行和构造集中质量 D，与一致质量 M 按比例 b 混合，两者刚体平动
+惯性载荷相同。将刚体位移加回，按加速度一次项匹配，得上式绝对
+位移三次项。f、c 为自由和根部指标，R 为平动矩阵，jerk 是初始加速度
+斜率。完全集中时三次项消失，第一层受根部刚度作用始于加速度三次项，
+且刚度仅连相邻层，逆质量对角。每向后传一层至少再积分两次。因此
+首段第 n 层位移在 2n+3 次以下系数均为零，仍不能保证一段时间内为零。
+
+表列末窗误差范数。一致质量级数与 base_history 各窗差小于 1.2e−17 m。
+12 格时末窗仅 x 激励引起的 y 示值为 +11.955 nm，反向为 −5.137 nm，
+均不含初始示值。集中后为 +0.634、−0.340 nm。首窗极小差值易受相消
+影响。此为事后比较，原预登记失败保留。
