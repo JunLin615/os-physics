@@ -1362,3 +1362,32 @@ and do not establish static hysteresis or uniqueness.
 末次为 309.242 和 313.787 K。16 步时热起步末次为 313.145 K，
 冷起步在 3.6 W 的峰温两档相差 0.896 K。时间步敏感性限制定量解释，
 瞬态返回不能确证静态滞回或唯一性。
+
+### Independent moving-field starts / 随动场独立初值
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for n in 6 8; do python -Werror -m benchmarks.feedback_solid_paired_starts --n "$n"; done
+python -Werror -m benchmarks.feedback_solid_paired_starts --n 8 --depth 6 --order 5
+```
+
+Stratify each illuminated nodal rise independently into four equal bins
+from 3 to 23 K. Store the actual starts and their reflected partners.
+Use the exact static extension for other nodes. Keep all failed trials,
+then check the full temperature field against its reflection and against
+the partner solve. At 2.8 W with four layers and order three, seed 41
+gives two candidates from eight starts on each mesh. Peaks are 308.939
+and 316.349 K at n=6, 309.714 and 317.007 K at n=8. The n=6 search
+misses the known middle candidate. This finite search
+cannot exclude other branches.
+
+每个受照节点温升独立在 3–23 K 间四等分分层抽样。记录实际初值及镜像，
+其他节点取静态延拓。保留失败，核对全温度场相对自身镜像和配对解的差。
+2.8 W、四层、三阶、种子 41，每网格八次起算各得两候选。n=6 峰温
+308.939 和 316.349 K，n=8 为 309.714 和 317.007 K。n=6 漏掉已知中支，
+未见非对称解不能排除其他分支。
+
+At n=8 with six layers and order five, four trials stall and four
+recover a single peak at 317.985 K. Both depth and order change here.
+n=8、六层、五阶时四次停滞，另四次恢复同一 317.985 K 峰温候选。
+此处同时改变厚度层数和求积阶次。
