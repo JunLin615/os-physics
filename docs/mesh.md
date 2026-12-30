@@ -3108,3 +3108,47 @@ wire refinement. A small tangent gap cannot certify spatial accuracy.
 遍历允许多边形的全部顶点。先扣除基准差再取极值，固定偏置相消。
 仅覆盖离散时序，未含重拟合、热量转移及额外时钟漂移。合成原始读数
 最大变化分别约 98.37 和 0.334 µK。切线间隙小不能证明空间精度。
+
+## Nonmatching temperature grids · 非匹配温度网格
+
+```python
+from os_physics import mesh, thermal_overlap
+box = dict(size_m=[.02, .01, .01], frame="shoe")
+fine = mesh.solve([2, 1, 1], **box, axis_fractions={"x": [0., .2, 1.]})
+other = mesh.solve([1, 2, 1], **box, mirror_axes="y")
+rise = [max(x/.02 - .2, 0.) for x, y, z in fine["nodes_m"]]
+r = thermal_overlap.solve(fine, other, rise, capacity_J_m3K=1e6)
+print(r["source_J"], r["target_J"])  # both 0.64 J within roundoff
+print(r["cell_mean_K"], r["target_coverage_error"])
+```
+
+Pass two unedited cuboid grids with identical frame, origin and size.
+This Python operation accepts grading and mirrored splits. It clips source
+tetrahedra against target barycentric half spaces, integrating P1 products
+exactly apart from floating-point errors. The default nodal average preserves
+the temperature range to roundoff. Set fit=True for the consistent L² fit
+that reproduces affine fields but can overshoot. Both preserve total heat
+for constant volumetric capacity. For linear thermal loads on constant-strain
+tetrahedra, use cell_mean_K directly in target cell order. Averaging the
+returned nodal values on each tetrahedron can give different loads.
+
+Check difference_J (target minus source) and both coverage errors, the largest
+absolute fractional volume defect per cell on each mesh. These diagnostics
+are not error bounds. For repeated snapshots, operators(fine, other) returns
+CSR cross_m3 (target by source), gram_m3 (target mass), cell_mean, independent
+source nodal volumes source_m3 and signed cell coverage errors. Work scales
+with the number of candidate cell pairs and cut pieces. Test smaller grids
+first when the axes have very different resolutions.
+
+输入同一坐标系、原点和尺寸下两个未经修改的长方体网格，允许分级间距
+和镜像剖分。此 Python 接口用目标四面体重心坐标半空间分割源单元，
+对 P1 基函数乘积积分，除浮点误差外精确。默认节点平均保持温度范围。
+fit=True 采用一致 L² 拟合，可再现仿射温场但可能越界。体积热容恒定时
+两者均守热。常应变四面体的线性热载可直接用按目标单元排列的
+cell_mean_K，若另取回传节点的单元均值，热载可能不同。
+
+核对 difference_J（目标减源）及两个覆盖误差（各自单元相对体积偏差
+绝对值的最大值）。这些诊断不构成误差界。重复使用时可调用 operators，
+取得交叉矩阵 cross_m3（目标行、源列）、目标质量矩阵 gram_m3、单元均值
+矩阵 cell_mean、独立计算的源节点体积 source_m3 及有符号单元覆盖误差。
+成本取决于候选单元对和切块数，轴向分辨率差异大时宜先试小网格。
