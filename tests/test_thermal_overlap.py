@@ -75,3 +75,26 @@ class ThermalOverlap(unittest.TestCase):
         for extra in (dict(nodes_m=[]), dict(tetrahedra=[]), dict(misspelled=1)):
             with self.assertRaises(ValueError):
                 solve(dict(case, source=dict(case["source"], **extra)))
+
+    def test_barycentric_temperature_covariance(self):
+        a = mesh.solve([2, 1, 1], [1.]*3, "bench", axis_fractions=dict(x=[0., .25, 1.]))
+        b = mesh.solve([1, 2, 1], [1.]*3, "bench", mirror_axes="y")
+        linear = np.array(a["nodes_m"]) @ [3., 5., -4.]
+        cov = thermal_overlap.operators(a, b)["cell_covariance"]
+        vertices = np.array(b["nodes_m"])[b["tetrahedra"]] @ [3., 5., -4.]
+        expected = (vertices-vertices.mean(axis=1, keepdims=True))/20
+        np.testing.assert_allclose((cov @ linear).reshape(-1, 4), expected, atol=1e-15)
+        r = thermal_overlap.solve(a, b, linear+2.**30, 1.)
+        np.testing.assert_allclose(r["cell_covariance_K"], expected, atol=1e-15)
+        np.testing.assert_allclose(20*(expected**2).sum(axis=1), r["cell_variance_K2"], atol=1e-14)
+
+    def test_first_moment_of_kink(self):
+        a = mesh.solve([2, 1, 1], [1.]*3, "bench", axis_fractions=dict(x=[0., .25, 1.]))
+        b = mesh.solve([1, 1, 1], [1.]*3, "bench")
+        t = np.maximum(np.array(a["nodes_m"])[:, 0]-.25, 0.)
+        r = thermal_overlap.solve(a, b, t, 1.)
+        x = np.array(b["nodes_m"])[b["tetrahedra"], 0]
+        cov = np.asarray(r["cell_covariance_K"])
+        mixed = np.mean((cov*x).sum(axis=1)+x.mean(axis=1)*r["cell_mean_K"])
+        self.assertAlmostEqual(mixed, .75**3/3+.25*.75**2/2, delta=1e-15)
+        self.assertTrue(np.all(20*(cov**2).sum(axis=1) < r["cell_variance_K2"]))

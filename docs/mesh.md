@@ -3168,3 +3168,22 @@ cell_mean_K，若另取回传节点的单元均值，热载可能不同。cell_v
 取得交叉矩阵 cross_m3（目标行、源列）、目标质量矩阵 gram_m3、单元均值
 矩阵 cell_mean、独立计算的源节点体积 source_m3 及有符号单元覆盖误差。
 成本取决于候选单元对和切块数，轴向分辨率差异大时宜先试小网格。
+
+### First moments of temperature / 温度一阶矩
+
+cell_covariance_K gives four values per target tetrahedron in local vertex
+order. With volume averages ⟨·⟩ and barycentric coordinates λᵢ these are
+cᵢ = ⟨(λᵢ−1/4)(ΔT−⟨ΔT⟩)⟩. They sum to zero. The best affine L² fit on
+that cell has vertex temperatures ⟨ΔT⟩ + 20cᵢ and variance 20 Σcᵢ², which
+can be smaller than cell_variance_K2. These are local moments and do not
+enforce continuity. Use them for thermal work against affine strain.
+For repeated fields the CSR operator cell_covariance has row 4j+i for
+vertex i of cell j. The single-field solver subtracts a cell-local
+reference before accumulating moments to reduce cancellation.
+
+cell_covariance_K 按目标四面体的局部顶点顺序给出四个数。以 ⟨·⟩
+表示体积平均，λᵢ 为重心坐标，cᵢ = ⟨(λᵢ−1/4)(ΔT−⟨ΔT⟩)⟩，四项
+之和为零。单元内仿射 L² 拟合的顶点温差为 ⟨ΔT⟩ + 20cᵢ，方差为
+20 Σcᵢ²，可小于 cell_variance_K2。局部矩不要求跨单元连续，可用来
+计算仿射应变下的热功。重复求解的稀疏算子 cell_covariance 第 4j+i 行
+对应单元 j 的顶点 i。单场接口先减局部参考再累计，以减小消减误差。
