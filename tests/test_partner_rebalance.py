@@ -118,3 +118,19 @@ class Rebalance(unittest.TestCase):
                 uniform = T
             else:
                 self.assertGreater(abs(T-uniform).max(), 1e-9)
+
+    def test_timed_segments(self):
+        from benchmarks.shoe_partner_rebalance import weighted_snapshots
+        settings = dict(depth=(2, 2), plane=1, plate_plane=2, bins=2,
+                        allocation=2, strip_order=2, cuts_m=())
+        rows = motion(.002, "reset")
+        for steps in (1, 2):
+            T, C, out, residual, _, _, info = weighted_snapshots(
+                rows, settings, contact_steps=steps, segment_pulses=True)
+            self.assertEqual(len(T), len(rows))
+            self.assertGreater(info["pieces"], 0)
+            self.assertLess(residual, 1e-15)
+            self.assertAlmostEqual(T[-1] @ C.sum(axis=0), info["work_J"], delta=1e-15)
+            self.assertAlmostEqual(out, info["shoe_balance_J"], delta=1e-15)
+        with self.assertRaises(ValueError):
+            study([], weighted=True, segment_pulses=True, contact_steps=3, allocation=4)
