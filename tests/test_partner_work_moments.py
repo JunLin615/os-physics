@@ -1,0 +1,61 @@
+import unittest
+
+import numpy as np
+
+from benchmarks.shoe_partner_face import piece_range
+from os_physics.contact_trace import _weighted_envelope, trace
+
+
+class WorkMoments(unittest.TestCase):
+    def test_early_late_and_saturated_rate(self):
+        # Shape [1-t,t,0]. The lower bound is attained by a constant
+        # slip rate, the upper by a constant rate after delayed yield.
+        bary = np.array([[1., -1., 0.], [0., 1., 0.], [0., 0., 0.]])
+        for a, b in ((0., 2.), (3., 0.), (1., 1.), (2., 5.)):
+            for start in (0., .25, .75):
+                x, w = np.polynomial.legendre.leggauss(2)
+                t = start+(1-start)*(1+x)/2
+                q = w*(a+(b-a)*t)*(1-start)/2
+                r = _weighted_envelope(bary, 0., 1., a, b, 1., 1., 1., q.sum())
+                self.assertAlmostEqual(r["time"][0], (a+2*b)/(3*(a+b)))
+                self.assertAlmostEqual(r["time"][1], (q @ t)/q.sum())
+                self.assertAlmostEqual(r["centre"][1]+r["radius"][1], (q @ t)/q.sum())
+
+    def test_projected_work_on_stretching_face(self):
+        yz = np.array([[0., 0.], [1., 0.], [0., 1.]])
+        plate = np.column_stack([np.zeros(3), yz])
+        x = np.array([plate, plate*[1., 2., 1.]])
+        args = yz, [[0, 1, 2]], x, [[1., .3, .2]]*2, [.35, .2], 1., 10., .2
+        r = trace(*args, reentry="reset", last_bins=8, projected=True, allocation_pieces=True,
+                  work_moments=True)
+        for p in r["allocation_pieces"]:
+            a, b = p["fraction"]
+            exact = .3*np.log((1+b)/(1+a))/(b-a)
+            self.assertLessEqual(abs(p["mean"]["centre"][1]-exact), p["mean"]["radius"][1]+1e-14)
+            self.assertLess(p["mean"]["radius"][1], p["radius"][1])
+        with self.assertRaises(ValueError):
+            trace(*args, reentry="reset", last_bins=8, projected=True, work_moments=True)
+
+    def test_crossing_a_refined_edge_keeps_full_range(self):
+        # Averages of physical coordinates alone cannot resolve a crease.
+        data = dict(nodes=[0, 1, 3], centre=[.5, .3, .2], radius=[.1, .1, 0.],
+                    mean=dict(centre=[.5, .3, .2], radius=[0., 0., 0.]))
+        vertex = np.zeros((1, 1, 9))
+        vertex[0, 0, 1] = 1.
+        pieces = [(0, 1., data)]
+        raw = piece_range(pieces, 2, vertex)
+        self.assertGreater(raw[0, 1], raw[0, 0])
+        np.testing.assert_array_equal(raw, piece_range(pieces, 2, vertex, weighted=True))
+
+    def test_unavailable_moment_and_unchanged_allocation(self):
+        no_lower = np.outer([.2, .3, .5], [.26, -1., 1.])
+        self.assertIsNone(_weighted_envelope(no_lower, 0., 1., 1., 1., 1., 1., 1., .5))
+        yz = np.array([[0., 0.], [1., 0.], [0., 1.]])
+        x = np.column_stack([np.zeros(3), yz])
+        args = yz, [[0, 1, 2]], [x, x+[0., .1, 0.]], [[1., .3, .2]]*2, [.3, .2], 1., 10., .2
+        opts = dict(reentry="reset", last_bins=2, projected=True, allocation_pieces=True)
+        old = trace(*args, **opts)
+        r = trace(*args, work_moments=True, **opts)
+        for p in r["allocation_pieces"]:
+            self.assertIn("time", p.pop("mean"))
+        self.assertEqual(old, r)

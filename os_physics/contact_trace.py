@@ -44,6 +44,44 @@ def _envelope(bary, left, right):
     return centre, np.maximum(abs(centre-lo), abs(hi-centre))
 
 
+def _weighted_envelope(bary, left, right, a, b, chord_width, max_flow, stiffness, work):
+    """Mean projected barycentrics under a Coulomb chord's slip-work measure."""
+    # In normalized piece time v in [0,1] work density is proportional
+    # to C(v) g(v), with affine cap C and nonnegative nondecreasing
+    # g = change.direction - cap_slope after slip, zero before.
+    scale = max(a, b)
+    if not scale or not work > 0 or not max_flow > 0:
+        return None
+    u, v = a/scale, b/scale
+    lo = (u+2*v)/(3*(u+v))
+    # For fixed mass, g <= max_flow packs work furthest to the right
+    # when it saturates on a terminal interval and vanishes elsewhere.
+    ratio = work*stiffness/(.5*(u+v)*scale*chord_width*max_flow)
+    if not 0 < ratio <= 1:
+        hi = 1.
+    else:
+        length = ratio*(u+v)/(v+math.sqrt((1-ratio)*v*v+ratio*u*u))
+        start = (1-length)*v+length*u
+        hi = max(lo, 1-length*(v+2*start)/(3*(v+start)))
+
+    # Bound the rational departure from the endpoint chord. Elevate
+    # N to degree three, subtract the product of linear L and quadratic
+    # D, then enclose the residual divided by the positive denominator.
+    N0 = bary @ [1., left, left*left]
+    N1 = N0+.5*(right-left)*(bary[:, 1]+2*left*bary[:, 2])
+    N2 = bary @ [1., right, right*right]
+    d0, d1, d2 = N0.sum(), N1.sum(), N2.sum()
+    if min(d0, d1, d2) <= 0.:
+        return None
+    L, R = N0/d0, N2/d2
+    E1 = N0+2*N1-R*d0-2*L*d1
+    E2 = 2*N1+N2-2*R*d1-L*d2
+    error = np.maximum(abs(E1), abs(E2))/(3*min(d0, d1, d2))
+    centre = L+(R-L)*(.5*(lo+hi))
+    width = abs(R-L)*(.5*(hi-lo))+error
+    return dict(time=[float(lo), float(hi)], centre=centre.tolist(), radius=width.tolist())
+
+
 def _split_loss(t0, t1, total, bins, shear, a, b, change, k):
     """Cumulative sliding work at interior bin cuts of one chord."""
     i = min(math.floor(t0*bins), bins-1)
@@ -66,7 +104,7 @@ def _split_loss(t0, t1, total, bins, shear, a, b, change, k):
 
 def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
           kn_Pa_m, kt_Pa_m, mu, *, reentry, steps=1, work=True, last_bins=None,
-          projected=False, allocation_pieces=False):
+          projected=False, allocation_pieces=False, work_moments=False):
     """Replay affine vertex steps, using the shoe reference area for stresses.
 
     The platen chart must be injective throughout. Start from the projected
@@ -75,7 +113,11 @@ def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
     storage changes to friction. Split each active span into 2*steps chords.
     With projected bins request allocation_pieces to keep the separate
     last-leg work measures and their barycentric envelopes before summing.
+    work_moments optionally bounds mean piece time (normalized within
+    the piece) and mean barycentrics, without changing the allocation.
     """
+    if type(work_moments) is not bool or (work_moments and not allocation_pieces):
+        raise ValueError("work moments require allocation pieces")
     if type(allocation_pieces) is not bool or (allocation_pieces and not projected):
         raise ValueError("allocation pieces require projected binning")
     if allocation_pieces:
@@ -178,6 +220,11 @@ def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
                                                     fraction=[float(t[l]+lo*dt), float(t[l]+hi*dt)],
                                                     work_J_m2=float(part), centre=centre.tolist(),
                                                     radius=spread.tolist()))
+                                if work_moments:
+                                    records[-1]["mean"] = _weighted_envelope(
+                                        bary, t[l]+lo*dt, t[l]+hi*dt,
+                                        a*(1-lo)+b*lo, a*(1-hi)+b*hi, hi-lo,
+                                        math.hypot(*change)-(b-a), kt_Pa_m, part)
                         else:
                             mid = (lo+hi)/2
                             centre = (1-mid)*shape[l]+mid*shape[l+1]
