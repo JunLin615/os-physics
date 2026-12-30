@@ -1845,3 +1845,41 @@ check. It does not certify the inertia or bound errors in the readings.
 324.967、313.606 Hz 处计数均为 128，最大相对残差均小于 3×10⁻¹²。
 较细网格缩放后最大主元绝对值约 1759。主元增长和有限精度限制此数值
 核查，未认证惯性计数，未给出读数误差界。
+
+### Common delay on two Q2 meshes / 两套 Q2 网格同钟延迟
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.base_probe_patch_clock --base 3 --fine 4 --count 128 --per-ms 100
+```
+
+Slide both fixed-patch exposures together from −2 to +70 ms relative to
+the drive. Subtract at each delay before searching for extrema. Integrate
+retained modes by repeated matrix exponentials on 10 µs ticks. Add the
+static correction as above. For a corrected displacement term A times a
+filtered ramp plus B times a filtered step, the speed is at most
+|A|+|B|/τ. Twice that divided by exposure bounds curvature of its window
+mean, even across drive knots. Use the retained-mode curvature allowance
+from the Ritz study and add both interpolation allowances (curvature
+times tick squared over eight). The causal window tail is nondecreasing,
+so use its right endpoint on each interval. Witnesses give the inner
+bounds on extrema, with modal uncertainty at that tick.
+
+For the second window the nominal corrected fine minus coarse is −8.53 nm.
+The minimum is between −413 and −404 nm (witness 37.07 ms), the maximum
+between +311 and +320 nm (70 ms). Thus even the sign of this mesh change
+depends on delay. The ranges assume exact arithmetic and eigenspaces on
+these two synthetic models. They exclude floating-point and continuum
+errors. The witness times need not locate the exact extrema.
+
+两个固定测区曝光窗一起相对驱动平移 −2 到 +70 ms。先在同一延迟求差，
+再找极值。每 10 µs 以矩阵指数递推保留模态，并加上静力修正。
+修正位移由系数 A 的滤波斜坡与系数 B 的滤波阶跃组成，各项速度界为
+|A|+|B|/τ。乘二除以曝光时长即得窗均值曲率界，跨越驱动节点仍适用。
+保留模态沿用 Ritz 算例曲率界。两项均按曲率乘钟格步长平方除八
+计入插值余量。因果窗尾项余量单调不减，各格取右端。极值内界用
+具体时刻的读数及其模态余量。
+
+第二窗标称修正值细减粗为 −8.53 nm，最小值在 −413 到 −404 nm
+之间（见证延迟 37.07 ms），最大值在 +311 到 +320 nm 之间（70 ms），
+网格变化的符号随延迟而变。假定两个合成离散模型的运算与特征子空间
+精确，未计浮点及连续体误差。见证时刻未必是准确极值时刻。
