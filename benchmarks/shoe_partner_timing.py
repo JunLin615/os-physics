@@ -3,6 +3,7 @@ import json
 
 import numpy as np
 
+from .shoe_partner_release import balance
 from .shoe_partner_steps import advance
 from .shoe_partner_temperature import clipped, crossing, layout, sources
 
@@ -51,7 +52,7 @@ def compare(rows, coarse=4, order=4):
             raise ArithmeticError("balance not bracketed by opposite endpoint signs")
         q = -a.sum()/(b-a).sum()
         return dict(share=float(q), per_node_J=((1-q)*a+q*b).tolist(),
-                    max_nodal_residual_J=residual)
+                    slope_J=(b-a).tolist(), max_nodal_residual_J=residual)
 
     A, B = bank(coarse)
     A = A.repeat(2, axis=0)/2
@@ -63,11 +64,18 @@ def compare(rows, coarse=4, order=4):
         return mid.repeat(2, axis=0)
 
     cases = dict(coarse=solve(A, B), heat=solve(F, B), contact=solve(A, G),
-                 fine=solve(F, G), paired=solve(paired(F), paired(G)))
+                 fine=solve(F, G), totals=solve(paired(F), B), paired=solve(paired(F), paired(G)))
     def values(key):
         return np.array(cases[key]["per_node_J"])
     interaction = values("fine")-values("heat")-values("contact")+values("coarse")
-    return dict(coarse=coarse, order=order, cases=cases, interaction_J=interaction.tolist())
+    # Fix the original coarse contact blocks and nodal totals from
+    # the fine pairs. Vary only the release times inside each pair.
+    limits = balance(C, K, B[::2], F[::2]+F[1::2], 2*dt,
+                     np.array(cases["totals"]["slope_J"]))
+    return dict(coarse=coarse, order=order, cases=cases, interaction_J=interaction.tolist(),
+                totals_change_J=(values("totals")-values("coarse")).tolist(),
+                release_change_J=(values("heat")-values("totals")).tolist(),
+                release=limits)
 
 
 if __name__ == "__main__":
