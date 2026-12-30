@@ -46,7 +46,32 @@ def _above(points, excess, volumes):
     return total
 
 
-def resolve(mesh, options, fields, pieces, limits=None):
+def _near_peak(points, stress, score, allowance):
+    """Outer boxes for continuous near-maximizers of a convex score.
+
+    Within each overlay tetrahedron the score is at most its vertex
+    interpolant. Intersect this linear upper bound with the peak band.
+    Linear coordinate and stress extrema occur at retained vertices
+    or cut edges, even when the surviving set has zero volume.
+    """
+    gap = (score.max()-score).reshape(-1, 4)
+    keep = gap <= allowance
+    data = np.column_stack((points, stress)).reshape(-1, 4, 9)
+    candidates = [data[keep]]
+    for i, j in combinations(range(4), 2):
+        cut = keep[:, i] != keep[:, j]
+        if cut.any():
+            a, b = gap[cut, i], gap[cut, j]
+            t = ((allowance-a)/(b-a))[:, None]
+            candidates.append((1-t)*data[cut, i]+t*data[cut, j])
+    values = np.vstack(candidates)
+    box = np.column_stack((values.min(axis=0), values.max(axis=0)))
+    return dict(allowance_Pa=allowance, point_outer_m=box[:3].tolist(),
+                stress_outer_Pa=box[3:].tolist(),
+                candidate_pieces=int(keep.any(axis=1).sum()))
+
+
+def resolve(mesh, options, fields, pieces, limits=None, peak_band_Pa=None):
     specs = {} if limits is None else dict(_limits(limits))
     totals = {name: np.zeros(5) for name in specs}
     covered = 0.
@@ -92,6 +117,9 @@ def resolve(mesh, options, fields, pieces, limits=None):
         results.append(dict(min_Pa=stress.min(axis=0).tolist(), max_Pa=stress.max(axis=0).tolist(),
                             principal_min=witness(lo, lo.argmin()), principal_max=witness(hi, hi.argmax()),
                             von_mises_max=witness(vm, vm.argmax())))
+        if peak_band_Pa is not None:
+            for name, score in (("principal_min", -lo), ("principal_max", hi), ("von_mises_max", vm)):
+                results[-1][name]["near_peak"] = _near_peak(where, stress, score, peak_band_Pa)
     report = dict(cells=results, mean_difference_Pa=gap)
     if specs:
         report["covered_m3"] = float(covered)

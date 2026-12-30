@@ -86,3 +86,26 @@ class StressExtrema(unittest.TestCase):
         for row in ([0.]*6, [1., 0., 0.], [True]*6):
             with self.assertRaises(ValueError):
                 solve(dict(self.data, stress_limits=dict(a=dict(components=row, above_Pa=0.))))
+
+    def test_hydrostatic_ties(self):
+        result = solve(dict(self.data, peak_band_Pa=1e-6))
+        for cell in result["mechanics"]["stress_extrema"]["cells"]:
+            vm = cell["von_mises_max"]["near_peak"]
+            np.testing.assert_allclose(vm["point_outer_m"][0], [0., .02], atol=1e-14)
+            np.testing.assert_allclose(vm["stress_outer_Pa"][0], [-22.4e6, -8.4e6], atol=1e-6)
+            compression = cell["principal_min"]["near_peak"]
+            np.testing.assert_allclose(compression["point_outer_m"][0], [.01, .01],
+                                       rtol=0, atol=1e-14)
+        for bad in (-1, np.nan, True):
+            with self.assertRaises(ValueError):
+                solve(dict(self.data, peak_band_Pa=bad))
+
+    def test_cut_edges_and_zero_volume(self):
+        from os_physics._thermal_extrema import _near_peak
+        x = np.vstack((np.zeros(3), np.eye(3)))
+        s = np.zeros((4, 6))
+        s[:, 0] = [0., 2., 0., 0.]
+        for gap in (0., .5, 2.):
+            result = _near_peak(x, s, s[:, 0], gap)
+            self.assertEqual(result["point_outer_m"], [[1-gap/2, 1], [0, gap/2], [0, gap/2]])
+            self.assertEqual(result["stress_outer_Pa"][0], [2-gap, 2])
