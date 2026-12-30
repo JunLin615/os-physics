@@ -2688,3 +2688,31 @@ change. Both synthetic paths remain outside the pairing limit.
 17.60 和 7.20 nJ。撤离端点耗散前两档为零，四步为 5.78 nJ。
 零端点值可能漏掉释放能量。未做步内搜索、返热或换对，两条合成路径
 均保留配对超限。
+
+#### Opening inside a step / 步内开离
+
+`contact_front.integrate(..., history=history, release=True)` reports
+`opening_loss_J` and its nodal partition separately from `loss_J`.
+Clip the previous positive-pressure area by current nonpositive signed
+pressure. At each integration point, replay the previous endpoint
+returns. Interpolate signed pressure and tangential displacement to
+the instant of separation, then integrate slip on the shrinking disk.
+The previous load path and the regions still closed retain the endpoint
+rule. Do not combine history with `directions` stick bounds, which
+require affine trial shear and can fail after an earlier projection.
+
+Run `python -m benchmarks.shoe_strip_release` at level 1. With one
+withdrawal step, endpoint loss is zero, opening adds 12.043 nJ and
+initial storage is 10.921 nJ. Tangential displacement changes as
+the elastic solid recovers. With 2, 4 and 8 steps the combined loss is
+13.338, 9.158 and 10.638 nJ. Path accuracy and partner validity remain
+unresolved. No thermal return or change in equilibrium in this replay.
+
+此前正压区再按当前非正有符号压力裁切。逐求积点重放此前端点返回，
+取仿射压力和切向运动至开离时刻，在缩小的库仑盘上积分。opening_loss_J
+及节点分配另列，未并入 loss_J。历史与仍闭合区沿用端点法。历史投影后
+试剪未必仿射，拒绝同时用 directions 估计粘着面积。
+
+一级求积，一步撤离端点耗散为零，开离增加 12.043 nJ，初始储能
+10.921 nJ，实体回弹时切向位移也改变。2、4、8 步合计 13.338、
+9.158、10.638 nJ。路径精度与配对仍未决。此回放未返热或改变平衡。
