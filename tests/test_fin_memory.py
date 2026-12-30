@@ -256,3 +256,33 @@ class InitialProfile(unittest.TestCase):
             cover(runs, skew_s=2., kernel_skew=True, continuous_near=True)
         with self.assertRaises(ValueError):
             cover(runs, kernel_skew=True)
+
+    def test_integrated_slew_tents(self):
+        from benchmarks.fin_memory import integrated_slew
+        # Flat endpoints saturate the area factor for a constant kernel.
+        self.assertEqual(integrated_slew(1., 2., 1., 0.), .5)
+        self.assertEqual(integrated_slew(1., 2., 1., 2.), 1.)
+        with self.assertRaises(ValueError):
+            integrated_slew(-1., 2., 1., 0.)
+        # A piecewise constant kernel with one jump inside a sampling interval.
+        x = (np.arange(2000)+.5)/2000
+        g = np.where(x < .321, 1., .5)
+        for m in np.linspace(-1., 1., 41):
+            tent = np.minimum(x, m+1-x)-m*x
+            self.assertLessEqual(np.mean(g*tent), integrated_slew(1., 1., g.mean(), .25))
+
+    def test_hidden_tents_without_curvature(self):
+        t = np.arange(101.)/5
+        dense = np.arange(2001.)/100
+        tents = np.minimum(np.arange(2001)%20, 20-np.arange(2001)%20)/100
+        b = transfer(dense, tents, .006, 15/(RHO*C))[0][::20]
+        runs = [(t, np.zeros_like(t), y) for y in (b, -b)]
+        opts = dict(cells=8, initial_K=0., slew=1.)
+        self.assertGreater(cover(runs, **opts)["min_floor_K"], .005)
+        out = cover(runs, **opts, averaged_slew=True, kernel_skew=True)
+        self.assertAlmostEqual(out["interpolation_K"], .1)
+        self.assertEqual(out["near_slew_K_s"], 1.)
+        self.assertEqual(out["min_floor_K"], 0.)
+        for extra in (dict(curvature=1.), dict(continuous_near=True)):
+            with self.assertRaises(ValueError):
+                cover(runs, averaged_slew=True, **extra)

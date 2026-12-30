@@ -78,6 +78,13 @@ def rough_variation(t, a, peaks, gain):
             for s in (0., .01, .025, .05, .1, .2, .4, .8, 1.)]
 
 
+def integrated_slew(width, slew, gain, peaks):
+    """Bound filtered chord error using the area of each signed Lipschitz tent."""
+    if not all(0 <= x < np.inf for x in (width, slew, gain, peaks)):
+        raise ValueError("check knot spacing, slew, absolute gain and peak sum")
+    return min(gain*slew*width/2, slew*width/4*(gain+2*width*peaks))
+
+
 def missing_knot(t, a, slew):
     """Excess height and area over the ordinary error band for one bad near sample."""
     dt = np.diff(t)
@@ -226,7 +233,7 @@ def _check_cell(A, rhs, fixed, runs, dual, far_outliers):
 def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
           lag_s=0., mismatch_s=0., slew=1., skew_s=0., curvature=0., slew_only=False,
           loss=(1., 1.), k_range=None, dual=False, far_outliers=0, missing_near=False,
-          continuous_near=False, kernel_skew=False, spatial_modes=None):
+          continuous_near=False, kernel_skew=False, spatial_modes=None, averaged_slew=False):
     """Slew in K/s (TC3 only under continuous_near), curvature in K/s² for TC2."""
     if (len(runs) != 2 or type(cells) is not int or cells < 1 or not 0 < k < np.inf
             or not all(0 <= x < np.inf for x in
@@ -237,8 +244,10 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
         raise ValueError("nonnegative integer far outlier count required")
     if continuous_near and (missing_near or curvature or slew_only):
         raise ValueError("continuous near band replaces knot, curvature and near slew assumptions")
-    if kernel_skew and not continuous_near:
-        raise ValueError("kernel skew requires a continuous near band")
+    if averaged_slew and (continuous_near or curvature):
+        raise ValueError("averaged slew replaces continuous band or curvature")
+    if kernel_skew and not (continuous_near or averaged_slew):
+        raise ValueError("kernel skew requires a continuous near band or averaged slew")
     low, high = loss
     kmin, kmax = k_range if k_range is not None else (k, k)
     if not (0 < low <= high < np.inf and 0 < kmin <= kmax < np.inf
@@ -248,6 +257,8 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
     alpha = k/(RHO*C)
     interval = max(np.max(np.diff(t)) for t, a, b in runs)
     interpolation = min(curvature*interval**2/8, slew*interval/2)
+    if averaged_slew:
+        interpolation = slew*interval/2
     boundary = near_K + interpolation
     readout = far_K if kernel_skew else far_K+skew_s*slew
     # Keep the entire near input but omit any TC3 row that could leave its time range.
@@ -326,9 +337,14 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
             intercept, coeff = min(lines, key=lambda line: line[0]+line[1]*(boundary+height+.1))
             intercept += coeff*height
             propagated = gain + mismatch_s*coeff
+            transmitted = propagated*boundary
+            if averaged_slew:
+                peaks = peak_sum(alpha, lo, hi, (L-.008)*scale)
+                transmitted = (gain*near_K + integrated_slew(interval, slew, gain, peaks)
+                               + mismatch_s*coeff*boundary)
             # A finite spectral corner also differs from its half-line counterpart.
             geometry = (2*tail if space else tail)+remainder
-            extra = readout + 1.05*(timing + spike + propagated*boundary + mismatch_s*intercept
+            extra = readout + 1.05*(timing + spike + transmitted + mismatch_s*intercept
                                      + initial + omitted[j] + geometry*(max(abs(a))+.5))
             for sign in (-1, 1):
                 mask = masks[j]
@@ -347,11 +363,16 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
                 min_floor_K=min(r["floor_K"] for r in rows), rows=rows)
     if space:
         result.update(spatial_modes=spatial_modes, series_tail_K=omitted.tolist())
+    if averaged_slew:
+        result["averaged_slew"] = True
     if continuous_near:
         result["continuous_near"] = True
         result["far_slew_K_s"] = result.pop("slew_K_s")
     if kernel_skew:
-        result.pop("far_slew_K_s")
+        if averaged_slew:
+            result["near_slew_K_s"] = result.pop("slew_K_s")
+        else:
+            result.pop("far_slew_K_s")
         result["kernel_skew"] = True
         result["omitted_far_times_s"] = [t[~m].tolist() for (t, a, b), m in zip(runs, masks)]
     if missing_near:
@@ -386,6 +407,7 @@ if __name__ == "__main__":
     p.add_argument("--missing-near", action="store_true")
     p.add_argument("--far-drift-K-s", type=float)
     p.add_argument("--continuous-near", action="store_true")
+    p.add_argument("--averaged-slew", action="store_true")
     p.add_argument("--kernel-skew", action="store_true")
     p.add_argument("--spatial-modes", type=int)
     args = vars(p.parse_args())

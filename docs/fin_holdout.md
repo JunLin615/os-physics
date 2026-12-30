@@ -1024,3 +1024,56 @@ covers floating-point evaluation of all coefficients.
 尾界之和。插值仍针对半无限域，镜像界需计两次，分别覆盖真实有限端
 及参考杆。独立零漂下两档下限估计为 .110279 和 .110672 K。仅边界
 响应算法独立，标定假设、放宽、求解器及已用数据均共用。未认证舍入。
+
+## Interpolation from a speed limit alone / 仅由限速约束插值
+
+```sh
+python -Werror -m benchmarks.fin_memory ../50ss1.csv ../50ss2.csv --k-range 12 18 --cells 96 --lag-s 2 --mismatch-s .1 --skew-s .01 --loss .9 1 --far-outliers 2 --far-drift-K-s 1e-6 --averaged-slew --slew .5 --kernel-skew
+```
+
+Repeat with `--loss 1 1.1`, and with speeds 1 and 0.3 K/s. These are
+conditional tests on the same used records. No curvature or independent
+continuous band is specified. Only the true TC2 indication must have a
+speed bound S. The unknown values at its knots still have their own
+measurement budget. The far times may shift as in the kernel test above.
+
+On an interval of width w and true chord slope m, each signed departure
+from this chord is bounded above by a nonnegative tent. For the positive
+sign the tent is min((S−m)x,(S+m)(w−x)). Its area is
+w²(S²−m²)/(4S) ≤ Sw²/4, with zero area for S=0. For a fixed kernel sign
+use the corresponding tent. More generally apply this argument to each
+positive image density separately, taking its image sign into account.
+Extend the density by zero for negative ages. The sum over intervals of
+width times supremum is at most the integral plus the maximum spacing H
+times total variation. Each density is unimodal. With absolute mass
+bound G and sum of peaks P this gives SH(G+2HP)/4, capped by GSH/2.
+Only the direct propagation of the chord error uses this bound. For
+the lag difference retain the pointwise SH/2 allowance. Timing,
+initial conditions, images and calibration follow the preceding test.
+
+只对真实 TC2 示值限速，不要求曲率或直接指定连续带。相对真实端点弦线，
+两种符号的偏差各有三角上界。分段面积不超过 Sw²/4。对每个正密度按
+镜像符号选取上界，将区间上和与积分的差用总变差控制。仅直接传播项
+使用面积界，滞后差项保留逐点 SH/2。远路不限速，仍保留时钟不确定性。
+
+With two arbitrary far outliers in total and 1 µK/s independent Lipschitz
+drift, the lower bounds in the two loss ranges are respectively
+
+| TC2 speed limit (K/s) | 0.9–1 (K) | 1–1.1 (K) |
+| ---: | ---: | ---: |
+| 0.3 | 0.108201 | 0.108849 |
+| 0.5 | 0.104328 | 0.104628 |
+| 1 | 0.094646 | 0.094847 |
+
+At 1 K/s the 0.1 K question remains open. Values rounded to nearest.
+The logged TC2 samples themselves reach about 0.8 K/s. The speed
+constraint is on the latent indication before readout error. For
+0.3 and 0.5 K/s the minimum sample adjustments to meet the speed limit
+alone are 0.05 and 0.03 K in each record (see `envelope`). No instrument
+speed has been established. A synthetic pair of identical tent records
+gave a zero floor even under chord interpolation with free offsets.
+Opposite tents distinguish that interpolation from a speed bound.
+
+两次合计容许两条远路坏点，零漂分别独立且限于 1 µK/s。上表为误差
+下限，取最近小数。1 K/s 时 0.1 K 问题未决。原始近路示值斜率达到约
+0.8 K/s。限速针对读数误差之前的潜在示值，不能由本表推断仪器规格。
