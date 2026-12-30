@@ -1914,3 +1914,42 @@ does not explain this sensitivity.
 原向 10 × 2 × 2 点差 +0.17441 包含刚体项 +2.69465 和残差 −2.52024，
 单位为 10⁻⁶ nrad。原向 20 × 4 × 2 时分别为 +18.22088、+2.55102、
 +15.66986。加密时残差反号，仅靠刚体项无法解释变化。
+
+### Check pitch by external moments / 由外力矩核对俯仰角
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.fixture_mass_torque
+python -Werror -m benchmarks.fixture_mass_torque --plane-factor 2
+```
+
+Without horizontal pins, rigid pitch θ obeys I(θ″+α θ′) equal to the
+sum of pad and stop moments about the centroid. Internal thermal
+forces, bulk stiffness and bulk damping do no work on rigid rotation.
+Use the initial tangent and motion relative to equilibrium. Integrate
+each moment divided by I against the exposure kernel from ramp start.
+For a gate [a,b], the kernel at time t is
+[J(max(b−t,0)) − J(max(a−t,0))]/(b−a), with
+J(h)=(αh + exp(−αh) − 1)/α² and J(h)=h²/2 for zero α.
+Expand through h⁸ at αh ≤ 0.01. Split both at the gate edges and at
+each step. Eight Gauss points integrate this polynomial times the
+degree-seven interpolant. The comparison reuses the trajectory.
+
+The frozen pitch contrast in 10⁻⁶ nrad is +2.33241 (+0.35717 pads
+and +1.97524 stop) and +2.34219 (+0.35917 and +1.98302) after
+in-plane refinement. The differences between moment and displacement
+contrasts are within 2 × 10⁻¹⁵ nrad. This checks a discrete balance
+and the readout, without certifying the support model.
+
+无水平点约束时，俯仰角 θ 满足 I(θ″+α θ′) 等于支垫和限位相对形心
+的力矩之和。内部热载、实体刚度和实体阻尼对刚体转动不做功。
+用初始切线及相对平衡态的运动，分别将两类力矩除以惯量后从升温
+起点按曝光核积分。窗 [a,b] 在时刻 t 的核为
+[J(max(b−t,0)) − J(max(a−t,0))]/(b−a)，其中
+J(h)=(αh + exp(−αh) − 1)/α²，α=0 时 J(h)=h²/2。
+αh ≤ 0.01 时展开至 h⁸，在窗边及每步分段，八点高斯积分该多项式
+与七次连续插值的乘积。此核对复用原轨迹。
+
+以 10⁻⁶ nrad 计，冻结俯仰差 +2.33241（支垫 +0.35717、限位 +1.97524），
+面内加密后 +2.34219（+0.35917、+1.98302）。力矩与位移所得差值的
+偏差均小于 2 × 10⁻¹⁵ nrad。仅复核离散平衡和读数，不能验证支承模型。

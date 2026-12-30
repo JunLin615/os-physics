@@ -93,6 +93,8 @@ def model(run, *, operators=None, geometry=None, unpin=False):
     initial = state["initial"][free]
     penetration = trace @ initial-gap
     stop, jac = tangent(penetration.reshape(shape), order)
+    if operators is not None:
+        operators.update(pads=support, stop=trace.T @ jac @ trace)
     residual = (state["force"][free]-bulk @ initial-trace.T @ stop
                 -b.T @ ((state["springs"]*state["bilateral"])*(b @ initial-state["gaps"])))
     probe = np.zeros_like(state["initial"])
