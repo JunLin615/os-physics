@@ -1,10 +1,11 @@
 """Outer pulse fit with one relocated heater energy history per hypothesis."""
 from fractions import Fraction as F
 from itertools import permutations
+from math import isqrt
 
 from os_physics.panel_partition import _range
 from .panel_heater_spill import spill_integral, spill_levels
-from .panel_many import optimize
+from .panel_many import dot, optimize
 
 
 def segments(ages, peak, windows):
@@ -40,7 +41,7 @@ def shared_margin(fixed, split_rows, times, ages, costs, peak, windows, energy_J
     # set of variables bounds the fraction of each independent error radius.
     size = width+sum(map(len, bins))+2*len(times)+1
     rows = [(v[:-1]+[0]*(size-width), rhs) for v, rhs in fixed]
-    indices = {}
+    indices, roots = {}, {}
     pos = width
     for i, intervals in enumerate(bins):
         budget = [0]*size
@@ -59,19 +60,21 @@ def shared_margin(fixed, split_rows, times, ages, costs, peak, windows, energy_J
             rows.append(([-x for x in vec], 0))
             total = spill_integral(spill_levels(age, peak, windows), energy)
             if total:
+                roots[idx] = [(pos+k, 10*energy*power/total)
+                              for k, (end, power, _) in enumerate(intervals) if end <= age]
                 # sqrt(x) <= (x/a+a)/2 where x is the allocated causal
                 # squared-load integral divided by its independent maximum.
                 for n in range(1, divisions+1):
                     a = F(n, divisions)
                     tangent = vec.copy()
-                    for k, (end, power, _) in enumerate(intervals):
-                        if end <= age:
-                            tangent[pos+k] = -5*energy*power/(a*total)
+                    for k, ratio in roots[idx]:
+                        tangent[k] = -ratio/(2*a)
                     rows.append((tangent, a/2))
         pos += len(intervals)+len(times)
     targets = set(times if holdout_s is None else holdout_s)
     if not targets or not targets <= set(times):
         raise ValueError("expected nonempty target times within the schedule")
+    training_start = len(rows)
     for r, (v, rhs) in enumerate(split_rows):
         q, j = divmod(r, len(times))
         if observed is not None and times[j] in targets:
@@ -88,7 +91,23 @@ def shared_margin(fixed, split_rows, times, ages, costs, peak, windows, energy_J
         fit = optimize(rows+extra, 128)
         if fit is None:
             return dict(unresolved="infeasible or no verified shared energy optimum")
-        return dict(extra_radius_K=_range([fit[-1]]), conditionally_separated=fit[-1] > 0)
+        answer = dict(extra_radius_K=_range([fit[-1]]), conditionally_separated=fit[-1] > 0)
+        # Keep the verified calibration and allocated energies. Shrink
+        # each radius to a feasible fraction of the square-root envelope.
+        feasible = fit.copy()
+        for idx, terms in roots.items():
+            square = sum(fit[k]*ratio for k, ratio in terms)
+            lower = F(isqrt(square*10**36//1), 10**18)
+            feasible[idx] = min(feasible[idx], lower)
+        gap = F(0)
+        for v, rhs in rows[training_start:]+extra:
+            excess = dot(v, feasible)-rhs
+            if excess > 0:
+                if not v[-1]:
+                    return dict(answer, root_upper_unresolved="retained fit lost on radius contraction")
+                gap = max(gap, excess/(-v[-1]))
+        return dict(answer, root_model_K=_range([fit[-1], fit[-1]+gap]),
+                    root_gap_upper_K=_range([gap])[1])
 
     if observed is None:
         return dict(result, **solve([]))

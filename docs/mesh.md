@@ -3043,3 +3043,22 @@ illustrative numbers are synthetic, and overlap cannot establish a fit.
 同一假设的保留读数和指定温差共用各段能量。分别及联合报告所需附加
 半径（K）。正下界在保留集约束下排除相应拟合。分开最小时校准及
 能量分配可能不同。仅为合成输入，外界重叠仍未决。
+
+### Tangent error / 切线误差
+
+`root_model_K` brackets the minimum extra radius with the square-root
+constraint restored, keeping the original rounded cost coefficients.
+At the verified LP solution, fix every segment energy and nuisance
+parameter, then cap each error fraction at √x rounded down to a
+multiple of 10⁻¹⁸. Add the largest remaining target violation divided
+by two for prediction pairs or one for a specified reading.
+`root_gap_upper_K` bounds the resulting relaxation gap. If any retained
+constraint fails this repair, keep the lower bound and report
+`root_upper_unresolved`. This bounds the tangent approximation only.
+No spatial or temporal discretization error is included.
+
+固定线性规划核实解的各段能量及干扰参数，将误差比例截到向下取整至
+10⁻¹⁸ 的 √x。对预测对取剩余违反量的一半，对指定读数取全部，最大
+非负值给出附加半径修补量及松弛间隙上界。若保留条件失效，仅保留下界
+并标记上界未决。区间针对恢复平方根条件且沿用原舍入系数的模型，仅
+评估切线近似，未计时空离散误差。
