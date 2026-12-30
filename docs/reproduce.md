@@ -727,3 +727,34 @@ Reading tolerances remain as recorded.
 变化及整数之间的变化。按具体路径核对原值与新值，整数也可能是物理量。
 即使关闭诊断也区分布尔状态与数字 0、1。近零变号不足以认定物理方向反转。
 读数沿用归档容差。
+
+### Do the same comparisons still hold? / 工程判据是否变化？
+
+After generating records with the installed package, run from the checkout
+with each environment. Keep the original archive unchanged.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m os_physics.project ../records --check-analyses --field-changes
+python -m benchmarks.replay_decisions ../records studies/replay_decisions.json
+```
+
+The second command checks only the named comparisons, independently of
+the archive verdict. Each rule compares a scalar path to another path
+or a numeric limit in the declared unit. Check units and array ordering
+before reusing rules. Exact ties count as a separate outcome. A changed
+relation or unresolved case returns 1. The synthetic study deliberately
+includes four zero tests sensitive to numerical dependencies.
+
+In the Python 3.12.14 Linux run recorded in #814, moving from NumPy 2.6.0,
+SciPy 1.18.1 and mpmath 1.4.1 to 2.3.5, 1.17.0 and 1.3.0 changed all
+four zero tests. The order of full-rank layouts stayed the same. All
+channels gave the lowest leakage and noise. Split had lower leakage
+than tip but higher noise. This comparison covers the returned modes
+and the assumed noise model only.
+
+用同一份归档在不同环境下执行以上两条命令。第二条独立检查规则文件中的
+标量路径与同单位路径或常数之间的关系，保留相等这一结果。复用时须核对单位
+与数组顺序。关系改变或未决均返回 1。#814 的合成对照刻意保留四项敏感的零值
+比较，换依赖后四项均变。满秩布局排序未变，全通道的泄漏和噪声最低，分散布置
+比端部布置泄漏低但噪声高。限于所返模态与指定噪声，不改变原归档检查结果。

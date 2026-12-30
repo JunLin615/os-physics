@@ -1,0 +1,54 @@
+{
+  "base_gauges": [
+    {"left": "pairs/axial/sampled/indicated_strain", "right": "pairs/axial/sampled/simultaneous_indicated_strain", "unit": "1"},
+    {"left": "gauges/yz/pose/rotation_rad/8/2", "right": 0, "unit": "rad"}
+  ],
+  "base_history": [
+    {"left": "strain_J/1", "right": 0, "unit": "J"}
+  ],
+  "electrothermal": [
+    {"left": "iterations/4/power_W", "right": "iterations/0/power_W", "unit": "W"}
+  ],
+  "identify": [
+    {"left": "estimates/0", "right": "estimates/1", "unit": "W/K"}
+  ],
+  "import_loads": [
+    {"left": "controls/mount/reference_only_m2", "right": 0, "unit": "m\u00b2"}
+  ],
+  "modal_design": [
+    {"left": "layouts/center/rank", "right": 3, "unit": "1"},
+    {"left": "layouts/tip/rank", "right": 3, "unit": "1"},
+    {"left": "layouts/split/rank", "right": 3, "unit": "1"},
+    {"left": "layouts/all/rank", "right": 3, "unit": "1"},
+    {"left": "layouts/all/leakage_gain", "right": "layouts/split/leakage_gain", "unit": "1"},
+    {"left": "layouts/all/leakage_gain", "right": "layouts/tip/leakage_gain", "unit": "1"},
+    {"left": "layouts/split/leakage_gain", "right": "layouts/tip/leakage_gain", "unit": "1"},
+    {"left": "layouts/all/noise_rms_m_sqrt_kg", "right": "layouts/split/noise_rms_m_sqrt_kg", "unit": "m sqrt(kg)"},
+    {"left": "layouts/all/noise_rms_m_sqrt_kg", "right": "layouts/tip/noise_rms_m_sqrt_kg", "unit": "m sqrt(kg)"},
+    {"left": "layouts/split/noise_rms_m_sqrt_kg", "right": "layouts/tip/noise_rms_m_sqrt_kg", "unit": "m sqrt(kg)"}
+  ],
+  "patch_array": [
+    {"left": "sensors/side/relative/mean_m/2", "right": "sensors/side/simultaneous/mean_m/2", "unit": "m"},
+    {"left": "sensors/side/rotation_rad/1/0", "right": 0, "unit": "rad"}
+  ],
+  "patch_motion": [
+    {"left": "relative/mean_m/2", "right": 0, "unit": "m"}
+  ],
+  "patch_placement": [
+    {"left": "drift/projections/opening/registration/mean_range_m/0", "right": 0, "unit": "m"}
+  ],
+  "solid_gauges": [
+    {"left": "gauges/top/mean_strain", "right": "gauges/side/mean_strain", "unit": "1"}
+  ],
+  "tank_scale": [
+    {"left": "anchors/mean/2", "right": "anchors/mean/3", "unit": "J"},
+    {"left": "holdout/heat/imbalance_J/14", "right": 0, "unit": "J"}
+  ],
+  "window_survey": [
+    {"left": "chi_square", "right": "raw_chi_square", "unit": "1"},
+    {"left": "datum/covariance/1/2", "right": 0, "unit": "1"}
+  ],
+  "stop_starts": [
+    {"left": "solved", "right": 2, "unit": "1"}
+  ]
+}
