@@ -10291,3 +10291,44 @@ The common time model does not resolve the large spatial discrepancy.
 26.25 ms 为 +30.21733 和 +30.25461 µm。两项最大采样差均在末时
 40 ms，Ritz 4 高于 P1 达 12.66749 µm，高于 Ritz 3 达 123.69 nm。
 同模态抽查的时间解相差小于 5.5e−8 pm，空间差异仍大。
+
+### A fixed square on the end face / 端面上的固定方形测区
+
+```sh
+python -m pip install scikit-fem
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.base_probe_brick_path
+```
+
+Keep the same synthetic A−B drive, filter and 161 physical times. At
+x = 200 mm, take the component along (0, 0.8, 0.6) at (y,z) = (77,54)
+and (77,58) mm, then repeat with uniform 4 mm squares centered there.
+Opposite drives give a **sum** of observation rows under A's drive.
+Use scikit-fem to assemble 2n × n × n Q2 bricks with consistent mass,
+including the moving clamp columns in the inertial load. The measurement
+integrates each intersected quadratic trace and returns metres. Width
+zero uses point interpolation. All 108 and 600 modes enter for n=1,2.
+
+仍取合成 A−B 驱动、滤波和 161 个物理时刻。在 x = 200 mm 端面，
+沿 (0, 0.8, 0.6) 测量 (y,z) 为 (77,54)、(77,58) mm 的两点，再换成
+分别以这两点为中心的 4 mm 边长均匀方形。两驱动相反，在 A 驱动下
+将两观测行**相加**。scikit-fem 组装 2n × n × n 三向二次六面体，
+惯性载荷保留一致质量的夹端列。逐格积分二次迹，输出米，零宽取点插值。
+n=1、2 分别使用全部 108、600 模态。
+
+| n | Sample peak time / 采样峰时 (ms) | Point / 点 (µm) | Square / 方形 (µm) | Largest signed square − point by magnitude / 面减点最大绝对差处带符号值 (pm) |
+|---:|---:|---:|---:|---:|
+| 1 | 25.25 | +29.348616 | +29.348535 | −130.63 at 13.50 ms |
+| 2 | 26.00 | +30.122263 | +30.122314 | −187.75 at 16.25 ms |
+
+The largest sampled n=2 minus n=1 differences occur at 28.75 ms,
++1.319994 µm for points and +1.319906 µm for squares. Both exceed the
+effect of switching to finite area. The residue checks at knots and
+20 ms differ from matrix exponentials by less than 5.8e−8 pm at the
+same modal inputs. These spot checks do not bound space or time errors.
+The original 64-step chain failure and unresolved fourth omission gate remain.
+
+两档网格的最大采样差均在 28.75 ms，点测 +1.319994 µm，面测
++1.319906 µm，均超过改用面积读数的影响。同模态下驱动折点及
+20 ms 的留数与矩阵指数相差小于 5.8e−8 pm。抽查不能界定时空误差，
+原 64 链失败和第四截断窗未决仍保留。
