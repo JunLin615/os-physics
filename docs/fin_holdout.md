@@ -2558,3 +2558,53 @@ transfer model. LP coefficients and kernel values are floating point.
 刷新时刻计独立远路漂移。两档条件数值下限在 82 毫秒下约 0.096646
 和 0.096664 K，98 毫秒下约 0.091283 和 0.091141 K，超过选时所用
 的 5 毫开尔文，但 0.1 K 仍未决。未涵盖其他时序、模型偏差或浮点舍入。
+
+### Kernel layers across irregular gaps / 不等间隔上的核分层
+
+In the recovered schedule command, add `--layer-tents`, then also
+`--lag-area`. The same switches work in fin_memory with centred tents.
+For one sign let f bound the departure from the true chord, normalised
+by S/4. Over a full interval of width w, its integral is at most w².
+On a prefix of length x, maximise the tent integral over the apex.
+The optimum apex fraction is x/w−(x/w)²/2, giving 4(x−x²/(2w))².
+A suffix has the same bound. On a subinterval of length x free to
+slide inside the tent, remove two similar end triangles whose bases
+sum to w−x. The best remaining area is 2wx−x².
+
+For any threshold h≥0 bound the integral of f−h over **any contiguous
+interval** by B(h). Within one gap the maximum is at most (w−h/2)₊².
+Otherwise combine a suffix and prefix with the intervening sum of
+w(w−h), keeping negative terms. Scan the best left cut by prefix sums.
+For each end maximise the prefix bound minus hx on a uniform grid of
+32 panels and add w²/(2·32²), since its second derivative is at least
+−4. Search 129 thresholds from zero to twice the largest gap plus the
+length-weighted mean gap. Every tested threshold gives a valid bound.
+
+Integrate over the superlevel intervals of each nonnegative unimodal
+kernel image. With total mass ≤G and sum of peaks ≤P, the allowance
+is at most S(hG+P B(h))/4. For the lag term split the derivative into
+positive and negative parts. The integral of the component count over
+all levels equals half the total variation for a continuous density
+vanishing at both ends, by counting the rising and falling crossings.
+Use the earlier mass and half-variation bounds 2P and 2D before delay
+averaging. A suffix cut at a knot simply clips each interval.
+
+在上一节命令中加 --layer-tents，再加 --lag-area。对单个符号的三角
+上界除以 S/4，宽 w 的完整段面积至多 w²，长 x 的前缀或后缀面积至多
+4(x−x²/(2w))²，任意同长子段至多 2wx−x²。扣除高度 h 后，对所有连续
+区间求积分上界。跨段时前后两端单独计，保留中间各段 w(w−h) 的
+负值，用前缀和扫描。端部用 32 格加二阶导数余项。再按卷积核各高度
+的超水平区间积分。滞后项将导数按正负分开，各高度区间数的积分
+等于总变差的一半，按原有总变差界计入。每个候选 h 都给出上界。
+
+| Period / 周期 | Layers only / 仅分层 K | With lag area / 合计滞后面积 K |
+|---|---|---|
+| 82 ms | .099559 / .099542 | .100168 / .100198 |
+| 98 ms | .098267 / .098047 | .099065 / .098904 |
+
+Pairs use the two loss ranges in the order above. The numerical
+exclusion of 0.1 K at 82 ms with lag area is narrow and only for
+these schedules and assumptions. At 98 ms it remains unresolved.
+No arithmetic enclosure. 两列分别给出两档损失的条件数值下限。
+计滞后面积后 82 毫秒仅在所选时序与假设下略超 0.1 K，98 毫秒
+仍未决。未认证舍入。
