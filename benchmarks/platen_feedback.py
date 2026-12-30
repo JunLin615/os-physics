@@ -25,7 +25,8 @@ def _plate(n):
     return x, faces, cap, H
 
 
-def run(n, steps, gain_N_K=2., *, return_stroke=False, limit_N=30., width_m=0., order=None, clipped=False):
+def run(n, steps, gain_N_K=2., *, return_stroke=False, limit_N=30., width_m=0., order=None, clipped=False,
+        sensor=None):
     """Fixed speed .08 m/s. Track local load roots on [0, limit_N]."""
     if (any(type(v) is not int or v < 1 for v in (n, steps))
             or not np.isfinite(gain_N_K) or not 0 < limit_N < np.inf):
@@ -40,6 +41,11 @@ def run(n, steps, gain_N_K=2., *, return_stroke=False, limit_N=30., width_m=0., 
     offsets = np.array(np.meshgrid(xi, xi)).reshape(2, -1).T*width_m/2
     shares = np.outer(weights, weights).ravel()/4
     x, faces, cap, H = _plate(n)
+    if sensor is not None:
+        weights = np.asarray(sensor(x, faces), float)
+        if (weights.shape != (len(x),) or not np.isfinite(weights).all()
+                or abs(weights.sum()-1.) > 1e-11 or weights.min() < -1e-13):
+            raise ValueError("normalized plate sensor weights required")
     dt = .1/steps
     path = np.column_stack((np.linspace(.001, .009, steps+1), np.full(steps+1, .0037)))
     if return_stroke:
@@ -98,6 +104,9 @@ def run(n, steps, gain_N_K=2., *, return_stroke=False, limit_N=30., width_m=0., 
                                       work_J=work, uncovered_J=missing, uncovered_J_K=missed_G,
                                       defect_J=float(work-missing-cap @ new),
                                       residual_N=float(residual(load))))
+        if sensor is not None:
+            record["history"][-1].update(sensor_K=float(weights @ new[1:]),
+                                         step_K_s=float(dt/2*(weights @ (old[1:]+new[1:]))))
         old, force = new, load
     return record
 
