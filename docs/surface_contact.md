@@ -2629,3 +2629,35 @@ These loads retain the pair-limit violation. No convergence bound.
 均温升由 937.01 分别变为 873.78、915.41、938.71 µK。全部加倍得
 841.25 µK，变化存在交互项。固定 4³ 格与一级力学求积，均分也给出
 不同的 913.87 µK。配对仍超限，未定界收敛误差。
+
+#### History on today's contact region / 当前接触区的超限历史
+
+`contact_front.pair_exposure` takes all sampled P1 tangential offsets
+(time × node × 2 in m), including open times, on one material chart.
+Clip the current pressure at zero. On each clipped triangle find the
+peak over all sample times and corners, including the boundary. The
+region always inside the offset disk is convex there. Intersect its
+inscribed and circumscribed polygon tests over time and subtract the
+two safe integrals from current area and normal force. Inspect
+`exposed_m2`, `exposed_N` and any roundoff warning. The geometric
+bounds exclude floating-point error and unsampled motion. Keep the
+whole-patch `exceeded` flag even if both exposed integrals vanish.
+
+`python -m benchmarks.shoe_strip_pair` holds the first 2×2 pressure
+fixed and adds a hypothetical earlier offset while withdrawn. At zero
+extra travel, the whole-patch peak is 3.162 µm but only 3.001 µm over
+the closed region against 3.05 µm. An extra −0.2 µm platen shift
+along y during withdrawal exposes 0.28186–0.28230 N of the present
+1.89719 N at 256 directions. No mechanical replay, partner change,
+contact acceptance or measurements are implied.
+
+同一材料坐标下输入历次一次切向偏移（时刻 × 节点 × 2，米），含开离。
+裁切当前正压区，逐片检查各时刻和角点（含边界）最大偏移。片内始终
+不超限的区域为凸集。对各时刻内外接多边形求交，从当前面积和压力
+合量扣除两组安全积分。检查 exposed_m2、exposed_N 及舍入警告。
+几何界未计浮点误差和采样间运动。即使两积分均零也保留整面超限标记。
+
+固定 2×2 首步压力，假设此前撤离时另有偏移。无附加位移时整面峰值
+3.162 µm，当前受压区仅 3.001 µm，限值 3.05 µm。若撤离时夹具沿 y
+多移 −0.2 µm，256 方向估计当前 1.89719 N 中有 0.28186–0.28230 N
+曾超偏移限。未按假设路径重算力学、换对、判定验收或实测。
