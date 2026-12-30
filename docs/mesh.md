@@ -2919,3 +2919,25 @@ An incompatible plateau or unverified basis remains unresolved.
 指定的能量、读数检验分开。低于边界则在给定假设下不存在共同拟合，
 达到边界仅意味着放大的误差外包允许重叠。平台仍不相容或最优基
 无法核实时保留未决。
+
+### Saturated energy limits / 能量增加至饱和
+
+If no energy optimum was verified, repeat the fit with just the
+constant ceilings on the relocation errors. A positive verified
+`plateau_extra_radius_K` proves the envelopes remain separate at
+arbitrarily large energy under the instantaneous limits. Otherwise
+keep the failure unresolved. Try 20 and 30 mW imbalance.
+
+`active` identifies exact equalities at one recovered solution.
+The ordered difference uses zero-based prediction indices in
+hypothesis-major, then grid order. Each energy flag indicates a
+positive slope in √E on that side. False denotes a constant cap.
+At the plateau the equalities include the extra reading radius.
+Ties need not identify a unique limiting sensor or experiment.
+
+若未核实能量最优值，只保留瞬时限制给出的转移误差常数上限，再求
+共同读数半径。若核实额外半径为正，能量限额任意增大外包仍分离。
+其余失败保留未决。可试 20、30 mW 半区功率差。等号行按一个已核实
+解列出，左右预测从零开始编号，先按假设再按网格排列。两侧能量标记
+为真表示该侧对能量平方根有正斜率，假表示常数上限。平台检验的等式
+包含额外半径。并列等号不代表唯一决定性传感器或实验。
