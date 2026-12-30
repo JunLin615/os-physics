@@ -195,3 +195,31 @@ one perturbation direction per state, with the same mesh and loading law.
 8 步下正负扰动增益在三支分别约为 0.94431、1.40040 至 1.40098 和
 0.92634。中间支线性预测为 1.40062。301 K 初值仍未决。短时程仅检验
 每支一个扰动方向，沿用相同网格与载荷定律。
+
+## Transferring candidate temperatures / 候选温度跨网格
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.feedback_solid_grid
+```
+
+Interpolate the material front temperature from each coarse fixed-geometry
+root by position onto four other discretizations. Only illuminated nodes
+seed the nonlinear equations. Recompute all heat loads and displacements.
+Keep failed starts and repeated candidates. A new solve can switch branches.
+This interpolation transfers neither internal energy nor equilibrium.
+
+At 4 W, refining the two front legs from 4 to 6 intervals at depth 2 gives
+308.648, 311.596 and 315.732 K at the same material midpoint. Refining depth
+to 4 makes both lower starts stall, for either front resolution. The upper
+start gives 316.361 and 317.344 K respectively. Raising only the optical
+order from 3 to 4 on the original mesh changes the midpoint by at most
+0.502 mK for these candidates. Failed iteration cannot establish absence.
+
+固定几何，将各粗网格根的正面温度按材料位置插值到另外四种离散配置。
+仅受光节点参与非线性方程初值，载荷、温度和位移全部重算。保留失败、
+重复和可能的跳支。插值不传递内能或平衡状态。
+
+4 W 下深度分两层，正面直角边由四段加至六段，中点温度 308.648、
+311.596、315.732 K。深度改为四层时，两种正面分辨率下的低、中两组
+初值均停滞，高温初值得 316.361 和 317.344 K。只在原网格把光学阶数
+从 3 提至 4，中点温度变化均不超过 0.502 mK。迭代失败无法证明无解。
