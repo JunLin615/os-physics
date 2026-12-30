@@ -1073,3 +1073,19 @@ and the reported patch law. No replay tolerance changes.
 换热律的偏差。按此顺序，1c9daa5 的 A 归档与 Debian C 复算相差
 +3.951 pN，四项依次约 +0.883、−2.054、0、+5.121 pN。两者在同一支。
 归因依赖替换顺序，不能锁定某个库函数，不改回放容差。
+
+The same command decomposes outward heat P(h) = area × h × (T(h)−B).
+It substitutes the reported patch integral, mean temperature, coefficient
+and trial load in that order. Trial-load effects include the entire
+coupled solution error. For C minus A these contributions are +2.393,
+−4.254, 0 and −7.826 fW. At the applied coefficient compare all six
+element fluxes and each fixed-end reaction with the nominal solution.
+The x=0 face diagonal gives corner weights (2,1,1,2)/6 in this mesh's
+node order. Swapping the first two fixed reactions in a copy leaves the
+total unchanged but moves 38 mW. Use only the original coupon ordering.
+
+同一命令还拆分外流功率。按面上积分、端温、换热系数、试算力依次替换，
+C 减 A 为 +2.393、−4.254、0、−7.826 fW。试算力项包括整个耦合求解偏差。
+固定实际换热系数，按标称解核对六个单元热流密度和定温端各反力。
+仅适用于该试件原节点顺序，定温端四角权重为 (2,1,1,2)/6。
+在副本中交换前两个定温点反力，总量不变，局部却移动约 38 mW。

@@ -57,13 +57,37 @@ def balance(data, row):
                  coefficient=force(end(h))-force(end(law)), iteration=gain*(trial-actual))
     terms = {k: v/(1-gain) for k, v in parts.items()}
     exact_h = background+slope*root
+    # Heat from the nominal area and uniform bath. Separate a change in
+    # trial load from a change in the applied coefficient at that load.
+    def patch(value):
+        return area*value*(end(value)-bath)
+
+    heat_terms = dict(integration=heat-area*h*(temp-bath),
+                      thermal=area*h*(temp-end(h)),
+                      coefficient=patch(h)-patch(law),
+                      iteration=patch(law)-patch(exact_h))
+    fields = row["result"]["fields"]
+    sinks = list(map(m, fields["sink_W"]))
+    fluxes = fields["flux_W_m2"]
+    if len(sinks) != 8 or len(fluxes) != 6:
+        raise ValueError("expected one six-tetrahedron coupon")
+    # On x=0 the two diagonal corners see both triangles. Positive heat
+    # leaving x=L has an opposite inward reaction at x=0.
+    reactions = [value+weight*patch(h)/6 for value, weight in
+                 zip(sinks, (2, 0, 1, 0, 1, 0, 2, 0))]
     return dict(roots_N=list(map(float, roots)), reference_N=ctx.nstr(root, 40),
                 compression_error_N=float(actual-root), secant_gain=float(gain),
                 contributions_N={k: float(v) for k, v in terms.items()},
                 closure_N=float(actual-root-sum(terms.values())),
                 end_error_at_applied_h_K=float(temp-end(h)),
                 patch_balance_W=float(heat-area*h*(temp-bath)),
-                heat_error_W=float(heat-area*exact_h*(end(exact_h)-bath)))
+                heat_error_W=float(heat-patch(exact_h)),
+                heat_contributions_W={k: float(v) for k, v in heat_terms.items()},
+                heat_closure_W=float(heat-patch(exact_h)-sum(heat_terms.values())),
+                boundary_sum_W=float(sum(sinks)+heat),
+                reaction_error_at_applied_h_W=list(map(float, reactions)),
+                axial_error_at_applied_h_W_m2=[float(m(v[0])-patch(h)/area) for v in fluxes],
+                transverse_peak_W_m2=float(max(ctx.hypot(y, z) for _, y, z in fluxes)))
 
 
 def compare(record):
@@ -71,6 +95,8 @@ def compare(record):
     stored = balance(data, record["fields"])
     current = balance(data, solve(**data))
     return dict(stored=stored, current=current,
+                change_W={k: v-stored["heat_contributions_W"][k]
+                          for k, v in current["heat_contributions_W"].items()},
                 change_N={k: v-stored["contributions_N"][k]
                           for k, v in current["contributions_N"].items()})
 
