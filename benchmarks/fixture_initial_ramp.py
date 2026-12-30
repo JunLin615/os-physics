@@ -14,18 +14,26 @@ from .fixture_pressure_replay import delta, replay
 from .fixture_transfer import SIZE, mesh
 
 
+def prepare():
+    return study("P1", 2, 1, 1, 2, trilinear=True, heater_W=1.e-5,
+                include_temperature=True, initial_delta_K=np.full(210, .1), cut_order=12)
+
+
+def temperatures(run, rise_K, steps):
+    xyz = np.asarray(mesh(run["thermal"], SIZE, "bench")["nodes_m"])
+    start = np.asarray(run["thermal_delta_K"])+(300.-299.98)
+    rise = rise_K*(xyz[:, 0]/SIZE[0])*(1-xyz[:, 2]/SIZE[2])
+    return [start+rise*(i/steps) for i in range(steps+1)]
+
+
 def check(rise_K=.01, steps=8, dynamic_N=1.e-14):
     if (type(steps) is not int or steps < 1 or not np.isfinite(rise_K)
             or not 0 < dynamic_N < np.inf):
         raise ValueError("finite ramp, positive steps and tolerance required")
-    run = study("P1", 2, 1, 1, 2, trilinear=True, heater_W=1.e-5,
-                include_temperature=True, initial_delta_K=np.full(210, .1), cut_order=12)
+    run = prepare()
     if "unresolved" in run:
         return dict(unresolved=run["unresolved"], stage="preparation")
-    xyz = np.asarray(mesh(run["thermal"], SIZE, "bench")["nodes_m"])
-    start = np.asarray(run["thermal_delta_K"])+(300.-299.98)
-    rise = rise_K*(xyz[:, 0]/SIZE[0])*(1-xyz[:, 2]/SIZE[2])
-    fields = [start+rise*(i/steps) for i in range(steps+1)]
+    fields = temperatures(run, rise_K, steps)
     alpha, beta, dt = 635.18, 1.02558e-6, 6.e-6/steps
     gate = 5.e-7, 1.5e-6
     initial, endpoints = [], []

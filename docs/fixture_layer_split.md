@@ -965,3 +965,56 @@ resolve contact effects.
 nrad，超过接触分项 +5.49 × 10⁻¹⁶ nrad。节点差减合计为 −3.39 × 10⁻²¹
 nrad。此处仅核对合成解的分项记账，平衡项含舍入与组装差异，
 物理精度和接触贡献仍未决。
+
+### Fix the initial fields / 固定初场
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.fixture_fixed_ramp
+python -Werror -m benchmarks.fixture_fixed_ramp --delta-K 1e-14
+```
+
+Hold the initial temperature and static displacement arrays equal,
+with zero initial velocity and acceleration. Keep the 10⁻¹¹ N static
+and 10⁻¹⁴ N dynamic tolerances. Perturb only the final ramp amplitude
+of 0.01 K by delta_K, default 10⁻¹² K. The eight saved endpoints span
+6 µs. For the two prescribed paths, balance gives the largest absolute
+nodal temperature change and free-force residuals. Recompute each path
+in longdouble from stored velocities and accelerations, assembled bulk
+and damping matrices, thermal force, bilateral springs and active shoe
+matrices. difference_N measures the maximum absolute component of the
+residual vector difference. Rounding and grouping differ from the
+solver's effective equation and from the incremental check in defects.
+
+With changed operators on the left, the source terms in sources_nrad
+are propagated separately to the 0.5–1.5 µs mean. For bulk stiffness
+H, damping D and thermal force f they are f₁ − f₀, (H₀ − H₁)u₀,
+(D₀ − D₁)v₀ and the previous contact return. Here u₀ and v₀ refer
+to the reference motion **at the current endpoint**. all_loads uses
+their sum. A small closure error tests the algebra with the same
+assembled data. It gives no bound on cancellation in assembling those
+loads, the discretization error or the true response.
+
+固定初始温度、静力位移，初速度和加速度均为零。静力、动力容差
+分别为 10⁻¹¹、10⁻¹⁴ N。只改变 0.01 K 温升终幅，默认增加 10⁻¹² K。
+八步共 6 µs。balance 给出节点温度最大绝对变化和自由节点平衡残差。
+用已有运动、组装的实体与阻尼矩阵、热载荷、双向支承和接触矩阵，
+逐条路径用 longdouble 复算。difference_N 是残差向量之差的最大
+绝对分量。运算分组及舍入与求解时的有效方程、defects 增量核对均有差别。
+
+以上四项为热载荷、弹性、阻尼和接触返回，按改变后的算子分别推进至
+0.5–1.5 µs 曝光均值。u₀、v₀ 是当前步末的基准位移和速度。
+all_loads 对载荷之和推进。闭合偏差只检查同一批组装数据的代数关系，
+不能约束载荷组装的相消、离散误差或真实响应。
+
+On the same NumPy 2.6.0 stack, changing delta_K from 10⁻¹² to 10⁻¹⁴ K
+moves the thermal term from −1.30707 × 10⁻¹¹ to −1.20212 × 10⁻¹³ nrad,
+the elastic term from +4.02070 × 10⁻¹³ to −1.81063 × 10⁻¹⁴ nrad and
+the balance term from +1.17297 × 10⁻¹² to +7.02009 × 10⁻¹⁴ nrad.
+The elastic sign change in this synthetic calculation remains unresolved.
+
+同一 NumPy 2.6.0 环境，增幅由 10⁻¹² 降至 10⁻¹⁴ K，热载荷项从
+−1.30707 × 10⁻¹¹ 变为 −1.20212 × 10⁻¹³ nrad，弹性项从
++4.02070 × 10⁻¹³ 变为 −1.81063 × 10⁻¹⁴ nrad，平衡项从
++1.17297 × 10⁻¹² 变为 +7.02009 × 10⁻¹⁴ nrad。此合成算例中
+弹性项变号仍未决。
