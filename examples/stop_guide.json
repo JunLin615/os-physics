@@ -1,0 +1,20 @@
+{
+  "kind": "stop_guide",
+  "metadata": {"source": "Synthetic reversing guide, common interpolated traction, skew and clearance"},
+  "length_m": 0.02,
+  "width_m": 0.01,
+  "E_Pa": 7e10,
+  "stiffness_N_m3": 5e12,
+  "normal": [3, 4, 0],
+  "peak_m": 1.5e-9,
+  "fall_m_s2": 2.4e-8,
+  "time_range_s": [-4.375, 5.625],
+  "half_window_s": 0.5,
+  "vertices": [
+    {"load_N": 0.4, "skew_m": -1.25e-10, "gap_change_m": -5e-11},
+    {"load_N": 0.6, "skew_m": -3.75e-10, "gap_change_m": 5e-11}
+  ],
+  "degree": 5,
+  "pixels": 48,
+  "panels": 48
+}
