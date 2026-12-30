@@ -647,3 +647,58 @@ still have definite signs on the saved data. Neither meets the requested
 上述环境、温度容差 10⁻⁹ K、两档力容差下，±10 ps 回放与完整解区间
 如上，单位 10⁻¹⁰ nrad。放宽至 ±20 ps 时存值仍可定号，但两者都未达
 10⁻¹⁰ nrad 的要求余量。该固定中心来自事后选择。
+
+### Separate initialization and motion / 分开初始静力和动力更新
+
+`--tolerance-N` supplies the force test in the steady preparation and
+the default for both subsequent stages. `--initial-tolerance-N`
+changes only the static solve on the prepared temperatures at t=0.
+`--dynamic-tolerance-N` changes only the acceleration solve after that
+state is saved. Use the same settings on live and replay paths. The
+starting velocity and acceleration remain zero, so a loose initial
+force residual can enter the next step. Each layer's
+`stopping.initial_contact` reports the baseline initial infinity norm
+of the force residual, Newton update count, integrated stop force and
+tilt. The pulse begins after this equilibrium.
+
+--tolerance-N 用于稳态准备，并作为后面两阶段的默认力容差。
+--initial-tolerance-N 只改变既定初温场下 t=0 的静力求解。
+--dynamic-tolerance-N 在保存初始状态后只改变加速度求解。完整更新和
+回放沿用相同设置。初速和初始加速度仍取零，初始不平衡可传到下步。
+每层的 stopping.initial_contact 报告基准起点力残差无穷范数、
+牛顿更新次数、积分限位力和倾角。脉冲从平衡求解之后开始。
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for pair in '11 11' '8 11' '11 14'; do
+  set -- $pair
+  python -Werror -m benchmarks.fixture_pressure_replay --substeps 1 --depth 0 --initial-tolerance-N "1e-$1" --dynamic-tolerance-N "1e-$2"
+done
+```
+
+Synthetic two-step check with front depth zero on the same stack.
+Relax only the initial equilibrium from 10⁻¹¹ to 10⁻⁸ N. Both layers
+take one Newton update instead of two. Residuals rise to 3.151 and
+3.436 × 10⁻¹⁰ N. Initial tilts change by +6.614 and +7.434 × 10⁻⁶
+nrad. The full layer contrast averaged over 0.5–1.5 µs changes by
++1.750 × 10⁻¹² nrad. The common initial tilt cancels from each pulse
+minus baseline at t=0, but subsequent pressure and temperature can
+depend on the initial field.
+
+同一环境的合成两步检查，前沿深度零。只将初始力容差从 10⁻¹¹ 放宽到
+10⁻⁸ N，两热层设置各执行一次牛顿更新，原为两次。残差升至 3.151、
+3.436 × 10⁻¹⁰ N，初始倾角变化 +6.614、+7.434 × 10⁻⁶ nrad。
+0.5–1.5 µs 完整更新热层差均值变化 +1.750 × 10⁻¹² nrad。
+零时刻各自脉冲减基准消去共同初始倾角，后续压力和温度仍受初场影响。
+
+Tightening **only** dynamics from 10⁻¹¹ to 10⁻¹⁴ N leaves both
+initial records identical. Accepted update totals go from 4 and 5
+to 8 each, the largest accepted dynamic residual is 6.072 × 10⁻¹⁸ N,
+and the same mean changes by −9.410 × 10⁻¹² nrad. This does not
+resolve the failure with a common 10⁻¹⁴ N tolerance or bound the
+error at eight steps.
+
+仅收紧动力求解至 10⁻¹⁴ N 时两份初始记录各自不变，已接受的更新总数
+由 4、5 变为各 8，最大动态残差 6.072 × 10⁻¹⁸ N，同一均值变化
+−9.410 × 10⁻¹² nrad。共用 10⁻¹⁴ N 容差的失败仍保留，不能据此
+限制八步误差。

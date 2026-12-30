@@ -6,7 +6,7 @@ import json
 from os_physics.panel_partition import _range
 from .fixture_gate import slide
 from .fixture_gate_zeros import locate
-from .fixture_pressure_time import _pairs
+from .fixture_pressure_time import _pairs, stopping
 
 
 def compare(coarse, fine, other_coarse, other_fine, first=0., last=1.e-6, width=1.e-6,
@@ -16,7 +16,7 @@ def compare(coarse, fine, other_coarse, other_fine, first=0., last=1.e-6, width=
     keys = ("substeps", "depth", "alpha_per_s", "beta_s")
     if any(coarse[k] != other_coarse[k] for k in keys):
         raise ValueError("change only stopping tolerances")
-    settings = [{k: r[k] for k in ("tolerance_N", "tolerance_K")} for r in cases]
+    settings = [stopping(r) for r in cases]
     out = dict(settings=settings)
     if any("unresolved" in r for r in cases):
         return dict(out, unresolved=[r.get("unresolved") for r in cases])

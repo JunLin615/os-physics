@@ -4,7 +4,8 @@ import json
 
 import numpy as np
 
-from benchmarks.fixture_dynamic import advance, exposure, rest
+from benchmarks.fixture_dynamic import advance, exposure
+from benchmarks.fixture_live import start_motion
 from benchmarks.fixture_layer_split import _effect
 from benchmarks.fixture_patch_pulse import compare, redistribute, study
 from benchmarks.fixture_transfer import GAP, SIZE, _mechanical, basis, mesh
@@ -31,7 +32,7 @@ def replay(run, fields, dt, density, alpha, beta, bath=299.98):
                             linearization=initial if i == 0 else None, step=trial if i else None,
                             cut_order=run.get("cut_order"), tolerance_N=run.get("tolerance_N", 1.e-11))
         if i == 0:
-            previous = rest(initial)
+            previous = start_motion(initial, run)
         speed = np.zeros_like(initial["initial"])
         speed[initial["free"]] = previous[1]
         a, b = speed[initial["probe_dofs"]]
@@ -93,6 +94,8 @@ def measure(run, pulse, substeps, depth, gate, alpha, beta, subdivisions=(), tol
                     max_residual_N=max(r["dynamic"]["residual_N"] for r in accepted),
                     iterations=sum(r["iterations"] for r in accepted),
                     updates=sum(r["dynamic"]["updates"] for r in accepted))
+    if "initial_contact" in control["baseline"][0]:
+        stopping["initial_contact"] = control["baseline"][0]["initial_contact"]
     return dict(traces=traces, stopping=stopping, window={k: exposure(v, *gate) for k, v in traces.items()},
                 max_thermal_closure_K=max(r["closure_K"] for r in row["history"]))
 
@@ -109,17 +112,25 @@ def envelopes(report, gate, error_nrad=0.):
 
 
 def check(substeps=2, depth=3, gate=(5e-7, 1.5e-6), alpha=635.18, beta=1.02558e-6, subdivisions=(),
-          tolerance_N=1.e-11, tolerance_K=1.e-9):
+          tolerance_N=1.e-11, tolerance_K=1.e-9, initial_tolerance_N=None, dynamic_tolerance_N=None):
+    if initial_tolerance_N is None:
+        initial_tolerance_N = tolerance_N
+    if dynamic_tolerance_N is None:
+        dynamic_tolerance_N = tolerance_N
+    if not all(0 < v < np.inf for v in (initial_tolerance_N, dynamic_tolerance_N)):
+        raise ValueError("positive finite static and dynamic force tolerances required")
     rows = []
     for layers in (1, 2):
         pulse = redistribute((20, 4, layers), 1e-7)
         run = study("P1", 2, layers, 1, 2, trilinear=True, heater_W=1.e-5,
                     include_temperature=True, initial_delta_K=np.full(len(pulse), .1), cut_order=12,
                     tolerance_N=tolerance_N)
+        run.update(tolerance_N=initial_tolerance_N, dynamic_tolerance_N=dynamic_tolerance_N)
         row = measure(run, pulse, substeps, depth, gate, alpha, beta, subdivisions, tolerance_K)
         rows.append(dict(thermal_layers=layers, **row))
     out = dict(substeps=substeps, depth=depth, gate_s=gate, alpha_per_s=alpha, beta_s=beta, rows=rows,
-               tolerance_N=tolerance_N, tolerance_K=tolerance_K)
+               tolerance_N=tolerance_N, tolerance_K=tolerance_K,
+               initial_tolerance_N=initial_tolerance_N, dynamic_tolerance_N=dynamic_tolerance_N)
     if any("unresolved" in r for r in rows):
         return dict(out, unresolved="incomplete layer comparison")
     a, b = (r["traces"] for r in rows)
@@ -131,6 +142,8 @@ if __name__ == "__main__":
     p.add_argument("--substeps", type=int, default=2)
     p.add_argument("--subdivisions", type=int, nargs="+", default=[])
     p.add_argument("--tolerance-N", type=float, default=1.e-11)
+    p.add_argument("--initial-tolerance-N", type=float)
+    p.add_argument("--dynamic-tolerance-N", type=float)
     p.add_argument("--tolerance-K", type=float, default=1.e-9)
     p.add_argument("--depth", type=int, default=3)
     p.add_argument("--gate", nargs=2, type=float, default=[5e-7, 1.5e-6])

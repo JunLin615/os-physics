@@ -6,14 +6,23 @@ from math import isfinite
 from .fixture_layer_split import _effect
 
 
+def stopping(report):
+    """Expand legacy settings where all force solves used the same tolerance."""
+    force = report.get("tolerance_N", 1.e-11)
+    settings = dict(tolerance_N=force, tolerance_K=report.get("tolerance_K", 1.e-9),
+                    initial_tolerance_N=report.get("initial_tolerance_N", force),
+                    dynamic_tolerance_N=report.get("dynamic_tolerance_N", force))
+    if not all(isfinite(v) and v > 0 for v in settings.values()):
+        raise ValueError("require positive stopping tolerances")
+    return settings
+
+
 def _pairs(coarse, fine):
     if (2*coarse["substeps"] != fine["substeps"] or
             any(coarse[k] != fine[k] for k in ("alpha_per_s", "beta_s", "depth"))):
         raise ValueError("double only the temperature update count")
-    for key, default in (("tolerance_N", 1.e-11), ("tolerance_K", 1.e-9)):
-        value = coarse.get(key, default)
-        if not isfinite(value) or value <= 0 or value != fine.get(key, default):
-            raise ValueError("require matching positive stopping tolerances")
+    if stopping(coarse) != stopping(fine):
+        raise ValueError("require matching positive stopping tolerances")
     steps = 2*coarse["substeps"]
 
     def pair(report, label, n):
