@@ -1304,3 +1304,36 @@ is disjoint. The change of discretization matters even at balance.
 同一扫描中节点 1、3、5、7 的符号分别稳定为正、正、负、负。上列
 节点 1 和 5 的四段与八段区间分别互不相交，说明即使总量平衡，
 时间离散的改变仍不可忽略。
+
+### Timing at balance / 净平衡时的分段影响
+
+```sh
+python -Werror -m benchmarks.shoe_partner_timing --coarse 4 8
+```
+
+Hold motion fixed. Split coarse energy equally over two steps
+with unchanged contact operator. Replace heat alone, contact alone
+or both with independently constructed fine bins. Also average
+each fine pair back onto the coarse clock (paired). Recompute
+the nominal net zero in every case. Interaction is the change
+when replacing both minus the sum of individual changes.
+
+固定运动，把粗段热量平分到两个细步并保持接触算子。分别替换热源、
+接触算子或两者为独立构造的细段数据，另将细段成对平均回粗段。
+每次重求名义净平衡点。交互项为同时改变的差值减两单项差值之和。
+
+Node 1 change (pJ) / 节点 1 变化（皮焦）
+
+| bins | heat | contact | both | paired | interaction |
+|---|---:|---:|---:|---:|---:|
+| 4 → 8 | −25.644 | +0.228 | −25.416 | +0.039 | −0.000247 |
+| 8 → 16 | −12.773 | +0.055 | −12.718 | +0.024 | −0.000043 |
+
+The nominal change here is mainly from resolving heat release
+within bins. The balance share itself changes by +7.62e−8 then
++3.39e−7, both small compared with the allocation brackets.
+These are finite differences on the synthetic path. They give
+no convergence order or error bound.
+
+此处名义变化主要来自分辨段内放热。平衡份额分别增加约 7.62e−8 和
+3.39e−7，均远小于分配界。合成路径上的差值不给出收敛阶或误差界。
