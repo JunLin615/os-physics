@@ -8,7 +8,7 @@ from scipy.sparse.linalg import splu
 from .fixture_live import study, transient
 
 
-def compare(run, pulse_J, steps, duration_s, *, pulse_steps=1, angle_trace=None, **settings):
+def compare(run, pulse_J, steps, duration_s, *, pulse_steps=1, angle_trace=None, control=None, **settings):
     """Repeat with a signed initial rectangular pulse, keeping the original contact path as control."""
     baseline, perturbed = [], []
     a = transient(run, steps, duration_s, thermal_trace=baseline, **settings)
@@ -22,6 +22,9 @@ def compare(run, pulse_J, steps, duration_s, *, pulse_steps=1, angle_trace=None,
                                     tilt_nrad=right["tilt_nrad"]-left["tilt_nrad"],
                                     tilt_rate_nrad_s=right["tilt_rate_nrad_s"]-left["tilt_rate_nrad_s"]))
     dt = duration_s/steps
+    if control is not None:
+        control.update(baseline=a["history"], perturbed=b["history"],
+                       initial=baseline[0]["start"], fixed=[], full=[])
     frozen = np.zeros_like(baseline[0]["start"])
     feedback = frozen.copy()
     rows = []
@@ -35,6 +38,9 @@ def compare(run, pulse_J, steps, duration_s, *, pulse_steps=1, angle_trace=None,
         source = np.asarray(pulse_J)/(dt*pulse_steps) if i <= pulse_steps else 0.
         frozen[ids] = solve((history @ frozen+source)[ids])
         feedback[ids] = solve((history @ feedback+returned)[ids])
+        if control is not None:
+            control["fixed"].append(x["end"]+frozen)
+            control["full"].append(y["end"])
         observed = x["observe"]
         computed_change = y["end"]-x["end"]
         left, right = a["history"][i], b["history"][i]

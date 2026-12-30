@@ -371,3 +371,58 @@ No causal link to earlier tilt windows has been inferred.
 [−1.539,−0.232] µm²，双热层为 [+1.314,+2.636] µm²。两者均与
 上文八步同号。已存插值上的热层换号保留。同一四步单热层轨迹仅改变
 统计时长便换号。未推断其与更早倾角窗口的因果关系。
+
+## Hold only the thermal return path fixed / 仅固定换热反馈路径
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for s in 2 4; do
+  python -Werror -m benchmarks.fixture_pressure_replay --substeps "$s" --clock 4.9e-7 5.1e-7 9.9e-7 1.01e-6 --margin-nrad 1e-10
+done
+```
+
+Use the 21 in-plane pair, two mechanical layers, damping and depth 3
+above. For each layer count retain the two Robin matrices from every
+accepted baseline step. Propagate the added 3 µs pulse through these
+operators, starting its temperature change at zero. Add this change
+to each baseline temperature snapshot. Replay live mechanical contact,
+including temperature-dependent bulk stiffness and damping, from the
+same initial equilibrium using the same time steps. The thermal return
+alone uses the prescribed baseline pressure history. Its time variation
+is retained.
+
+沿用面内 21、双力学层、上述阻尼及前沿深度 3。每档热层数保存基准
+接受步的两个 Robin 矩阵。用这些算子从零温差推进额外的 3 µs 脉冲，
+逐步加回基准温度。由同一初始平衡态、相同时步重新求力学接触，保留
+温度相关体刚度和阻尼。仅换热反馈使用指定基准压力历程，仍随时间变化。
+
+The fixed trace subtracts baseline tilt from this mechanical replay.
+Replay a second time using the actual perturbed snapshots. Feedback
+subtracts the fixed-path replay from that second replay. Replay error
+compares the original perturbed solve to this repeated calculation.
+Their signed sum recovers full perturbation minus baseline. Compute
+the two-layer minus one-layer difference on each trace before window
+integration. The sign margin is a study parameter. This intervention
+checks sensitivity within the synthetic discretization. It does not
+represent an independently measured pressure history.
+
+fixed 为上述力学回放减基准。另用实际扰动温度快照再回放一次，
+feedback 为此次回放减固定换热路径回放，replay_error 为原扰动解减
+此次回放。三项有符号之和恢复完整扰动解减基准。各项先取热层二减一，
+再对共同窗积分。符号余量由算例指定。此处仅在合成离散模型内检验
+路径影响，未使用独立实测压力。
+
+At 4 and 8 steps both live and fixed-return layer differences lie
+in [−8.058,−7.599] and [+0.095,+0.203] respectively, in units of
+10⁻⁶ nrad. The feedback contrast stays below 1e−13 nrad in magnitude,
+inside the 1e−10 nrad unresolved margin. Replay error was zero at
+all knots. Maximum temperature decomposition residual was below
+3e−16 K. The reversal in this exposure persists without changing
+the pressure-dependent thermal operators in response to the pulse.
+The mechanical contact law is active throughout the replay.
+
+四步、八步时，完整及固定换热路径两种热层差都分别落入
+[−8.058,−7.599] 和 [+0.095,+0.203]，单位 10⁻⁶ nrad。
+反馈项对热层差的贡献绝对值低于 1e−13 nrad，在 1e−10 nrad 未决余量
+之内。原扰动回放在所有节点差值为零，温差分解最大余差低于 3e−16 K。
+即便换热算子不随脉冲改变，曝光换号仍存在。力学接触定律始终参与计算。
