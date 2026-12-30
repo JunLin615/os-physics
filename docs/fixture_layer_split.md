@@ -2488,3 +2488,58 @@ initial errors and the size and timing of shoe forces.
 合成点读数的基准、差伴随重建在鞋面的绝对权重积分上界约为 0.003315、
 8.666 nrad/N。单看这两个量尚未计入伴随缺陷、初态误差及鞋面力大小
 和时序。
+
+### Pairing the two histories / 正反轨迹配对
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.fixture_mass_tube --local --width-nm .1 --levels 32 --cut-depth 10 --equilibrium --adjoint 1e-8
+```
+
+Subtract the exact frozen-contact solution from the exact moving one.
+The resulting linear error equation is driven by the moving solution's
+nonlinear remainder, tangent discrepancy and initial imbalance. It starts
+with the shared equilibrium shift on the baseline only. Multiply by the
+reconstructed backward covectors and integrate by parts. Bound each
+contribution independently.
+
+* Pair forward force bounds with backward B on every overlapping time
+  piece. Restrict the shoe weight polynomial to that overlap before
+  taking each triangle's maximum. Use the mass-minimal trace projections
+  for the tangent discrepancy, and the full mass norm for the algebraic
+  imbalance.
+* Pair the initial displacement covector with the elastic shift bound.
+  Charge adjoint residuals and jumps against the maximum state errors.
+  The forward comparison dominates the exact moving-minus-frozen error
+  as well as the reconstruction error against moving contact. Indeed the
+  exact pair is driven by the same bounded physical force differences
+  without reconstruction drift or jumps.
+* Add the frozen-contact time radius, including velocity transfer, to
+  reach the actual reported estimate. Keep the previous direct bound
+  in moving_radius_nrad for comparison.
+
+At β=18 ns on the original two-layer mesh the point difference is
++174.75849 ± 22.503 in 10⁻⁹ nrad. The frozen time term costs 21.924,
+the two nonlinear terms together 0.560 and the adjoint defects 0.017
+(rounded upward separately). The earlier direct radius 67404 remains
+unresolved. The positive result applies only on this mesh with the
+synthetic constitutive laws and passive operators above. It excludes
+rounding, other assembly errors and discretization in space.
+
+精确演化接触解减精确冻结接触解，所得线性误差方程由演化解的非线性
+余项、切线偏差和初始不平衡驱动。共同平衡位移变化只进基准初值。
+乘重建反向对偶向量，分部积分后分别估计各项。
+
+* 正向力界与反向 B 在每段交集配对。将鞋面权重多项式限制到该交集，
+  再取各三角形最大值。切线项用最小质量范数迹投影，代数残差用全质量
+  范数。
+* 初始位移对偶向量与弹性位移界配对，伴随残差及跳跃乘状态误差最大值。
+  正向比较同时控制精确演化减冻结的误差和演化解相对重建的误差。前者
+  由相同的有界物理力差驱动，无重建漂移和跳跃。
+* 再加含速度传递的冻结接触时间半径，得到相对所报数值的总界。
+  moving_radius_nrad 保留原直接界。
+
+β=18 ns，原向二层网格点差 +174.75849 ± 22.503，单位 10⁻⁹ nrad。
+冻结时间项 21.924，两个非线性项合计 0.560，伴随缺陷 0.017，分别
+向上取整。原直接半径 67404 仍未决。正号只针对该网格和上述合成
+本构与被动算子，未计舍入、其余组装误差和空间离散。
