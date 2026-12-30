@@ -37,7 +37,7 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
               frozen=False, exponential=False, snapshots=None, max_iterations=12, tolerance_K=1.e-9,
               density=None, alpha_per_s=0., beta_s=0., max_updates=16, pressure_depth=None,
               impulse_depth=None, defect_tolerance_N=None, heat_depth=None, heat_order=None,
-              heat_space_order=None, front_depth=0):
+              heat_space_order=None, front_depth=0, heat_moments=False):
     """Iterate pressure with implicit Euler or use frozen cooling and exponential samples."""
     if (mass not in ("lumped", "consistent") or type(frozen) is not bool
             or any(type(k) is not int or k < 1 for k in (steps, max_iterations))
@@ -45,6 +45,8 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
         raise ValueError("expected positive time, counts, tolerance and bath, and known mass")
     if type(exponential) is not bool or (exponential and not frozen):
         raise ValueError("matrix exponential requires frozen cooling pressure")
+    if type(heat_moments) is not bool or (heat_moments and heat_depth is None):
+        raise ValueError("heat moments require a heat integration depth")
     if type(front_depth) is not int or front_depth < 0 or (front_depth and heat_space_order is None):
         raise ValueError("front depth requires spatial heat integration")
     if heat_space_order is not None:
@@ -162,7 +164,7 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
             if heat_depth is not None:
                 if last_shoe is not None:
                     details["shoe_heat"] = heat(last_shoe, shoe, last_rate, last_t, t, counts,
-                                                dt, heat_depth)
+                                                dt, heat_depth, moments=heat_moments)
                 last_t = t
             if heat_depth is not None or impulse_depth is not None or order is not None:
                 field = speed.reshape(-1, 3)
@@ -179,6 +181,9 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
         watts = .4*force*theta
         if "shoe_heat" in details:
             details["shoe_heat"]["endpoint_J"] = dt*watts.sum()
+            if heat_moments:
+                moment = dt*((H.T @ watts) @ xyz[:, :2] - watts.sum()*np.array([.018, 0.]))
+                details["shoe_heat"]["endpoint_moment_Jm"] = moment.tolist()
             if "moving_heat_J" in details:
                 details["heat_difference_J"] = [details["moving_heat_J"]-details["shoe_heat"][key]
                                                 for key in ("upper_J", "lower_J")]
@@ -227,7 +232,10 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
             if frozen or (mismatch <= tolerance_K and (order is None or iteration >= 2)):
                 exchange = {}
                 if order is not None:
-                    exchange["moving_heat_J"] = dt*(robin @ new+history_load).sum()
+                    energy = dt*(robin @ new+history_load)
+                    exchange["moving_heat_J"] = energy.sum()
+                    if heat_moments:
+                        exchange["moving_moment_Jm"] = (energy @ (xyz[:, :2]-[.018, 0.])).tolist()
                 t = new
                 record(step, updated[1].sum(), iterations=iteration, last_update_K=mismatch,
                        residual_W=np.max(abs(residual)), **exchange)
@@ -250,6 +258,12 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
             if heat_depth is not None:
                 result["shoe_heat"] = {key: sum(r["shoe_heat"][key] for r in rows[1:])
                                        for key in ("lower_J", "upper_J", "endpoint_J")}
+            if heat_moments:
+                for key in ("moment_Jm", "endpoint_moment_Jm"):
+                    result["shoe_heat"][key] = np.sum([r["shoe_heat"][key] for r in rows[1:]], axis=0).tolist()
+                if order is not None:
+                    result["moving_moment_Jm"] = np.sum([r["moving_moment_Jm"] for r in rows[1:]],
+                                                        axis=0).tolist()
             if heat_depth is not None and order is not None:
                 result["outside_heat_steps"] = [i for i, row in enumerate(rows[1:], 1)
                                                 if not row["heat_difference_J"][0] <= 0.
@@ -275,6 +289,7 @@ if __name__ == "__main__":
     parser.add_argument("--pressure-depth", type=int)
     parser.add_argument("--impulse-depth", type=int)
     parser.add_argument("--heat-depth", type=int)
+    parser.add_argument("--heat-moments", action="store_true")
     parser.add_argument("--front-depth", type=int, default=0)
     rule = parser.add_mutually_exclusive_group()
     rule.add_argument("--heat-order", type=int)
@@ -308,5 +323,5 @@ if __name__ == "__main__":
                                 pressure_depth=args.pressure_depth, impulse_depth=args.impulse_depth,
                                 defect_tolerance_N=args.defect_tolerance_N, heat_depth=args.heat_depth,
                                 heat_order=args.heat_order, heat_space_order=args.heat_space_order,
-                                front_depth=args.front_depth)
+                                front_depth=args.front_depth, heat_moments=args.heat_moments)
                 print(json.dumps(row, allow_nan=False), flush=True)
