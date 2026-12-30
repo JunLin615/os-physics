@@ -18,18 +18,21 @@ TIMES = [.003, .005, .01, .02, .05, .052, .055, .06, .065, .1]
 JUMPS = [.004, .005, .0075, .01, .0125, .015, .0175, .02]
 
 
-def kernel(fit):
+def kernel(fit, *, inverse=None):
     """Cache only the unfiltered transfer functions, shared by several lags."""
     common = dict(depth_contrast=fit["depth_contrast"], wire_J_K=fit["wire_J_K"])
     if "q2" in fit:
         base = lru_cache(None)(model(*fit["q2"], cells=fit["cells"], direct_W=.1, **common))
-        return lambda f, t: step(lambda s: base(s)/(1+f["lag_s"]*s), t)
+        inverse = step if inverse is None else inverse
+        return lambda f, t: inverse(lambda s: base(s)/(1+f["lag_s"]*s), t)
     off, on = [lru_cache(None)(response(fit["ny"], fit["nz"], (0., .5),
                                         to_bead=a, rejected=1-a, **common)) for a in (0., 1.)]
 
+    inverse = invert if inverse is None else inverse
+
     def rise(f, t):
         def filtered(g):
-            return invert(lambda s: g(s)/(1+f["lag_s"]*s), t)
+            return inverse(lambda s: g(s)/(1+f["lag_s"]*s), t)
         return filtered(on)-filtered(off)
     return rise
 

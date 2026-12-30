@@ -4,7 +4,8 @@ from fractions import Fraction as F
 import json
 
 from os_physics.panel_partition import _range
-from .panel_joint_readout import calibration_slopes, joint
+from .panel_clock import kernel
+from .panel_joint_readout import calibration_slopes, joint, pulse_steps
 from .panel_patch import response
 from .panel_transform import invert
 from .panel_volume import model, step
@@ -46,6 +47,10 @@ def audit(calibration, records):
                     delta = F(value)-F(original)
                     rows.append(dict(row, reading=name, original_K=original, alternate_K=value,
                                      change_K=_range([delta])))
+    return _report(rows)
+
+
+def _report(rows):
     if not rows or any("unresolved" in row for row in rows):
         return dict(rows=rows, unresolved="incomplete contour comparison")
     def difference(row):
@@ -54,31 +59,76 @@ def audit(calibration, records):
     return dict(rows=rows, peak=peak, discrepancy_K=_range([difference(peak)]))
 
 
-def study(calibration, records, widths):
+def pulse_audit(records, selected):
+    """Swap contours on all three single-path step terms of a selected schedule."""
+    rows = []
+    for i, timing in enumerate(selected):
+        for j, record in enumerate(records):
+            fit = dict(record["fits"][i], lag_s=timing["lag_s"])
+            meta = dict(hypothesis=i, grid=j, alternate="Euler" if "q2" in fit else "parabolic")
+            try:
+                rise = kernel(fit, inverse=invert if "q2" in fit else step)
+                data, index = pulse_steps(record, i, timing)
+                terms = (("start", 0., data["step_K"]),
+                         ("jump", timing["jump_s"], data["delayed_K"][index]),
+                         ("cutoff", timing["cutoff_s"], data["delayed_K"][-1]))
+                for name, onset, values in terms:
+                    for t, value in zip(record["pulse"]["times_s"], values, strict=True):
+                        alternate = rise(fit, t-onset) if t > onset else 0.
+                        rows.append(dict(meta, term=name, onset_s=onset, sample_s=t,
+                                         original_K=value, alternate_K=alternate,
+                                         change_K=_range([F(alternate)-F(value)])))
+            except ArithmeticError as exc:
+                rows.append(dict(meta, unresolved=str(exc)))
+    return _report(rows)
+
+
+def study(calibration, records, widths, *, pulse=False):
+    widths = tuple(widths)
+    if not widths:
+        raise ValueError("specify at least one half separation radius")
     out = audit(calibration, records)
     if "unresolved" in out:
         return out
     slope = max(max(calibration_slopes(f["depth_contrast"]).values())
                 for record in records for f in record["fits"])
     out["fits"] = []
+
+    def refit(width, allowance, cost=1e-6):
+        return joint(calibration, records, .00015, jumps=(.009, .008), fraction_allowance=0.,
+                     neighborhood_radii=(5e-8, 5e-8, 1e-5, 5e-8, cost),
+                     spread_uncertainty=(width, slope), causal=True, calibration_step_K=allowance)
+
     for width in widths:
         for allowance in (0., out["discrepancy_K"][1]):
-            result = joint(calibration, records, .00015, jumps=(.009, .008), fraction_allowance=0.,
-                           neighborhood_radii=(5e-8, 5e-8, 1e-5, 5e-8, 1e-6),
-                           spread_uncertainty=(width, slope), causal=True,
-                           calibration_step_K=allowance)
             out["fits"].append(dict(spread_radius_s=width, calibration_step_K=allowance,
-                                    result=result))
+                                    result=refit(width, allowance)))
+    if pulse:
+        selected = out["fits"][0]["result"].get("selected", [])
+        if len(selected) != 2:
+            return dict(out, unresolved="no complete timing pair")
+        report = out["pulse"] = pulse_audit(records, selected)
+        if "unresolved" in report:
+            return dict(out, unresolved="incomplete pulse contour comparison")
+        # Keep the existing 1 µK assumption. Add the observed contour
+        # discrepancy as a separate sensitivity, rounding the sum up.
+        cost = _range([F(1e-6)+F(report["discrepancy_K"][1])])[1]
+        for width in widths:
+            allowance = out["discrepancy_K"][1]
+            result = refit(width, allowance, cost)
+            out["fits"].append(dict(spread_radius_s=width, calibration_step_K=allowance,
+                                    pulse_step_K=cost, result=result))
     return out
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("files", nargs=3, help="shared calibration and the two pulse files")
+    p.add_argument("--pulse", action="store_true")
     p.add_argument("--widths", type=float, nargs="+", default=[9.8e-6, 9.9e-6])
     args = p.parse_args()
     data = []
     for path in args.files:
         with open(path, encoding="utf8") as stream:
             data.append(json.load(stream))
-    print(json.dumps(study(data[0], data[1:], args.widths), allow_nan=False))
+    print(json.dumps(study(data[0], data[1:], args.widths, pulse=args.pulse), allow_nan=False))

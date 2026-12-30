@@ -80,6 +80,26 @@ def calibration_slopes(contrast):
                 rejected=ceiling(uncovered, 0))
 
 
+def pulse_steps(record, i, timing, spread_s=0.):
+    """Return the start, selected jump and cutoff terms actually used in a fit."""
+    lag, jump, cutoff = (timing[k] for k in ("lag_s", "jump_s", "cutoff_s"))
+    pulse = record["pulse"]
+    times, span = tuple(pulse["times_s"]), pulse["jump_s"][i]
+    fit = json.dumps(dict(record["fits"][i], lag_s=lag))
+    if spread_s:
+        return _mixed_steps(fit, lag, spread_s, times, jump, cutoff), 0
+    r = next((t for t in pulse["endpoints"][i]
+              if t["lag_s"] == lag and t["off_s"] == cutoff), None)
+    if r is None:
+        # An interior lag changes all three terms, even the cold start.
+        return dict(step_K=_delayed(fit, times, 0.),
+                    delayed_K=[_delayed(fit, times, jump), _delayed(fit, times, cutoff)]), 0
+    if jump in span:
+        return r, span.index(jump)
+    delayed = _delayed(fit, times, jump)
+    return dict(r, delayed_K=[delayed, r["delayed_K"][-1]]), 0
+
+
 def spread_cost(lag_floor, spread, radius):
     """Equivalent delay bound for symmetric exponential pairs, in seconds."""
     lag, d, e = map(F, (lag_floor, spread, radius))
@@ -231,25 +251,8 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                 raise ValueError("different hypotheses")
             if rebuild(f) != nominal[i][j]:
                 raise ValueError("regenerate calibration tables on the same grids")
-            r = next((t for t in record["pulse"]["endpoints"][i]
-                      if t["lag_s"] == lag and t["off_s"] == cutoff), None)
-            # An interior lag changes all three terms, even the cold start.
-            fit = json.dumps(dict(f, lag_s=lag))
-            times = tuple(p["times_s"])
             try:
-                if spread_s:
-                    r = _mixed_steps(fit, lag, spread_s, times, jump, cutoff)
-                    index = 0
-                elif r is None:
-                    r = dict(step_K=_delayed(fit, times, 0.),
-                             delayed_K=[_delayed(fit, times, jump), _delayed(fit, times, cutoff)])
-                    index = 0
-                elif jump in span:
-                    index = span.index(jump)
-                else:
-                    delayed = _delayed(fit, times, jump)
-                    r = dict(r, delayed_K=[delayed, r["delayed_K"][-1]])
-                    index = 0
+                r, index = pulse_steps(record, i, selected[-1], spread_s)
             except ArithmeticError as exc:
                 return dict(unresolved=str(exc), selected=selected)
             matrix = []
