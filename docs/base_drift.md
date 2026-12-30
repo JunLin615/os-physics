@@ -8021,3 +8021,37 @@ point score is unchanged and no continuum inference follows.
 镜像剖分 [47.077,47.121] nm。八种均超过 10 nm。默认方向 28×2×2
 已可低于 9.24 nm。各拟合允许不同灵敏度和时偏，不改变原点测评分，
 不能代表空间极限。
+
+### One instrument across meshes / 跨网格共用仪器
+
+```sh
+python -m benchmarks.base_probe_crossmesh --repeat
+python -m benchmarks.base_probe_crossmesh --transverse
+```
+
+On the same synthetic pulse, intersect the clipped tip triangles
+of all meshes with rational coordinates. Stack the six vector gates
+from each mesh before fitting one sensitivity and delay. Use the
+largest chord and reference allowances over meshes. The witness lists
+exact masses and offsets in mm of the subtriangle centroids. Because
+the response is piecewise constant and the trace is affine on each
+common subtriangle, its weighted centroid rule integrates the trial
+exactly. The repeat option evaluates those points with native modes
+and a 48-point Green comparison.
+
+With four delay intervals and four subdivisions the 28×2×2 default
+and 40×2×2 x-mirrored meshes separately admit peaks below 9.24 and
+9.47 nm. Their shared optimum lies in [10.230,10.271] nm. Replaying
+96 sites gives 10.27091121 nm on both. Replacing the second mesh by
+40×4×4 mirrored on y and z gives a shared [9.468,9.521] nm. These
+are selected consistency checks on discrete models. The 10 nm
+comparison is illustrative and the original score is unchanged.
+
+在同一合成脉冲上用有理坐标求各网格端面三角形的公共剖分，各网格
+六个矢量窗合并后拟合同一灵敏度和时偏。取各网格最大的弦差和余项。
+见证给出各小三角形的有理权和重心毫米偏移。试探密度分片常数，迹
+分片仿射，重心法可精确积分该试探。repeat 用原生模态和 48 点格林
+参照复算。四时段四等分，默认 28×2×2 和 x 镜像 40×2×2 各自可低于
+9.24 和 9.47 nm，共用后为 [10.230,10.271] nm，96 点复算两者均为
+10.27091121 nm。第二张改用 y、z 镜像 40×4×4，共用后为
+[9.468,9.521] nm。仅为挑选的离散模型相容性检查，不改变原评分。

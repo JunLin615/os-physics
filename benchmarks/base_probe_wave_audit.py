@@ -20,13 +20,11 @@ def norm_upper(v):
     return Q(1+isqrt(square.numerator//square.denominator), scale) if square else Q(0)
 
 
-def geometry(grid):
-    """Exact area fractions, mm offsets and interpolation at each triangle corner."""
+def faces(grid):
     nodes = grid["node_sets"]["x+"]
     coords = [tuple(Q(x)*1000-a for x, a in zip(grid["nodes_m"][i][1:], (103, 81), strict=True))
               for i in nodes]
     box = [(-24, -4), (24, -4), (24, 4), (-24, 4)]
-    areas, positions, interpolation = [], [], []
     for face in grid["faces"]["x+"]:
         ids = [nodes.index(i) for i in face]
         tri = [coords[i] for i in ids]
@@ -34,6 +32,19 @@ def geometry(grid):
         if area <= 0:
             raise ArithmeticError("expected positive face")
         poly = clip(tri, box)
+        if any(cross(poly[0], poly[j-1], poly[j]) > 0 for j in range(2, len(poly))):
+            yield poly, (tri, ids, area, len(nodes))
+
+
+def overlay(grids):
+    """Intersect all face partitions in exact aperture coordinates."""
+    polygons = [(poly, [basis]) for poly, basis in faces(grids[0])]
+    for grid in grids[1:]:
+        polygons = [(clip(poly, tri), bases+[basis])
+                    for tri, basis in faces(grid) for poly, bases in polygons if len(poly) >= 3]
+    areas, positions = [], []
+    interpolation = [[] for _ in grids]
+    for poly, bases in polygons:
         for j in range(2, len(poly)):
             piece = [poly[0], poly[j-1], poly[j]]
             fraction = cross(*piece)/(2*48*8)
@@ -41,16 +52,22 @@ def geometry(grid):
                 continue
             areas.append(fraction)
             positions.append(piece)
-            for point in piece:
-                weights = [Q(0)]*len(nodes)
-                for i, node in enumerate(ids):
-                    weights[node] = cross(tri[i-2], tri[i-1], point)/area
-                if min(weights) < 0 or sum(weights) != 1:
-                    raise ArithmeticError("outside face")
-                interpolation.append(weights)
+            for rows, (tri, ids, area, count) in zip(interpolation, bases, strict=True):
+                for point in piece:
+                    weights = [Q(0)]*count
+                    for i, node in enumerate(ids):
+                        weights[node] = cross(tri[i-2], tri[i-1], point)/area
+                    if min(weights) < 0 or sum(weights) != 1:
+                        raise ArithmeticError("outside face")
+                    rows.append(weights)
     if min(areas) <= 0 or sum(areas) != 1:
         raise ArithmeticError("incomplete face partition")
-    return areas, np.array(positions, object), np.array(interpolation, object)
+    return areas, np.array(positions, object), [np.array(w, object) for w in interpolation]
+
+
+def geometry(grid):
+    areas, points, (weights,) = overlay([grid])
+    return areas, points, weights
 
 
 def support(values, areas, cap):
@@ -79,22 +96,33 @@ def rational(a):
     return np.vectorize(Q, otypes=[object])(a)
 
 
-def study(n=26, cells=16, divisions=8, cap=12, radius_mm=10, mirror=""):
-    if any(type(x) is not int or x < 1 for x in (cells, divisions, cap, radius_mm)):
-        raise ValueError("positive counts, cap and radius required")
-    grid = mesh([n, 2, 2], list(SIZE), "bench", mirror_axes=mirror)
+def study(n=26, cells=16, divisions=8, cap=12, radius_mm=10, mirror="", *, k=2):
+    result = joint([(n, k, mirror)], cells, divisions, cap, radius_mm)
+    return dict(n=n, k=k, mirror=mirror, **result)
+
+
+def joint(meshes, cells=4, divisions=4, cap=12, radius_mm=10):
+    if not meshes or any(type(x) is not int or x < 1 for x in (cells, divisions, cap, radius_mm)):
+        raise ValueError("provide meshes and positive counts, cap and radius")
+    grids = [mesh([n, k, k], list(SIZE), "bench", mirror_axes=m) for n, k, m in meshes]
+    areas, points, maps = overlay(grids)
     shifts = np.linspace(0., 20.e-6, cells+1)
-    values, margins, tail = traces(n, 2, shifts, mirror=mirror)
-    areas, points, weights = geometry(grid)
+    fields, margins, tail = [], np.zeros(cells), 0.
+    for (n, k, mirror), weights in zip(meshes, maps, strict=True):
+        values, chord, error = traces(n, k, shifts, mirror=mirror)
+        # Freeze nodal traces before interpolation on the common partition.
+        nodes = rational(values.transpose(1, 0, 2, 3).reshape(len(shifts), len(weights.T), -1))
+        fields.append(weights @ nodes)
+        margins = np.maximum(margins, chord)
+        tail = max(tail, error)
+    exact = np.concatenate(fields, axis=-1)
     template = rational(_partition(divisions).sum(axis=1))/(3*divisions)
     centers = (template @ points).reshape(-1, 2)
-    sub = (template @ weights.reshape(len(areas), 3, -1)).reshape(len(centers), -1)
     masses = [a/divisions**2 for a in areas for _ in template]
-    readings = np.einsum("sn,ntgi->tsgi", sub.astype(float), values)
+    corners = exact.astype(float).reshape(len(shifts), len(areas), 3, -1)
+    readings = (template.astype(float) @ corners).reshape(len(shifts), len(masses), -1, 3)
     trials = [_trial(row, masses, Q(cap), 20, centers.astype(float), radius_mm)
               for row in readings]
-    # Freeze the floating nodal traces, tail and time margins as exact inputs.
-    exact = rational(values.transpose(1, 0, 2, 3).reshape(len(shifts), len(weights.T), -1))
     floors = []
     for j, margin in enumerate(margins):
         floor = Q(0)
@@ -103,7 +131,7 @@ def study(n=26, cells=16, divisions=8, cap=12, radius_mm=10, mirror=""):
             d /= max(Q(1), sum(map(norm_upper, d)))
             t = rational(tilt)
             offset = points.reshape(-1, 2) @ t-radius_mm*norm_upper(t)
-            for_end = [support(weights @ (v @ d.ravel())+offset, areas, cap)
+            for_end = [support(v @ d.ravel()+offset, areas, cap)
                        for v in exact[j:j+2]]
             floor = max(floor, min(for_end)-Q(margin)-Q(tail))
         floors.append(floor)
@@ -114,14 +142,19 @@ def study(n=26, cells=16, divisions=8, cap=12, radius_mm=10, mirror=""):
         centroid = w @ centers
         if sum(x*x for x in centroid) > radius_mm**2:
             continue
-        errors = ((w @ sub) @ exact[j]).reshape(-1, 3)
+        corner_mass = np.reshape(w, (len(areas), -1)) @ template
+        errors = (corner_mass.ravel() @ exact[j]).reshape(-1, 3)
         peak = max(map(norm_upper, errors))+Q(tail)
         if upper is None or peak < upper:
             upper, witness = peak, j
+            locations = [dict(mass=str(x), offset_mm=list(map(str, p)))
+                         for x, p in zip(w, centers, strict=True) if x]
+            peaks = [float(max(map(norm_upper, row))+Q(tail)) for row in np.split(errors, len(meshes))]
     lower = min(floors)
     if upper is None or upper < lower:
         raise ArithmeticError("no consistent exact witness")
-    return dict(n=n, cells=cells, divisions=divisions, cap=cap, radius_mm=radius_mm, mirror=mirror,
+    return dict(meshes=meshes, witness_peaks_nm=peaks, witness=locations, cells=cells, divisions=divisions,
+                cap=cap, radius_mm=radius_mm,
                 triangles=len(areas), minimum_peak_nm=[float(lower), float(upper)],
                 witness_us=float(shifts[witness]*1.e6), chord_nm=float(max(margins)), tail_nm=float(tail),
                 above_10_nm=bool(lower > 10), below_10_nm=bool(upper < 10))
@@ -134,5 +167,6 @@ if __name__ == "__main__":
     parser.add_argument("--divisions", type=int, default=8)
     parser.add_argument("--cap", type=int, default=12)
     parser.add_argument("--radius-mm", type=int, default=10)
+    parser.add_argument("--k", type=int, default=2)
     parser.add_argument("--mirror", default="")
     print(json.dumps(study(**vars(parser.parse_args())), allow_nan=False))
