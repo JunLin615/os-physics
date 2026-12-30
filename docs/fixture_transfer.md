@@ -3331,3 +3331,29 @@ in exact arithmetic, for each sampled frequency and frozen contact.
 √(1+γ²)。另解全阶复方程核对。细网格 20 kHz 十二模态受载区差值
 12.019 nm/N，估计界 141.54 nm/N，仍宽。只对满足矩阵假设的固定
 接触切线、所取频点和精确算术成立，不含空间或浮点误差。
+
+### Static corrections / 静力修正
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.fixture_modal_residual --factor 2 --enrich 2
+```
+
+At each frequency solve the real tangent against the real and imaginary
+residuals of all three patches. Remove the current span, retain independent
+left singular vectors and repeat the Galerkin solve. Each round adds at
+most six directions. The factorization is shared within that run for one
+frequency and starting count. At 20 kHz starting with six modes the
+18-dimensional driven difference falls from 99.025 to 4.18e−6 nm/N
+with radius 3.40e−5 nm/N. **Failed comparison** on the same fine mesh
+starting with twelve modes at dimension 24, the 10 and 20 kHz driven
+differences exceed the exact-arithmetic estimates by factors 7.58 and
+2.01. See `direct_outside_radius` for zero-based patch indices. Neither
+the direct reference nor the computed estimate includes a roundoff bound.
+
+每个频点将三个面域的复残差实虚部分别作静力求解，扣除已有子空间，
+取独立左奇异向量扩充基，再作伽辽金求解。每轮最多增加六维。细网格
+20 kHz 从六模态扩充至十八维，受载区差从 99.025 降至 4.18e−6 nm/N，
+估计界 3.40e−5 nm/N。保留失败：从十二模态扩至二十四维后，10 和
+20 kHz 受载区实算差约为精确算术估计值的 7.58 和 2.01 倍。
+direct_outside_radius 给出从零编号的越界测区。全阶参照和估计均未包入舍入误差。
