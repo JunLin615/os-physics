@@ -10,25 +10,31 @@ from .base_matrix import _inverse, _line, real, taylor
 from .base_rates import bound
 
 
+def axes(n, transverse):
+    counts = (n, n, n) if transverse is None else (n, *transverse)
+    if len(counts) != 3 or any(type(m) is not int or m < 1 for m in counts):
+        raise ValueError("need positive integer divisions on each axis")
+    return counts
+
+
 class Elastic:
     """Apply M^-1 K in component-major order, without forming 3D matrices."""
 
-    def __init__(self, n):
-        if type(n) is not int or n < 1:
-            raise ValueError("need positive integer divisions")
-        self.shape = (3, 4*n, 2*n+1, 2*n+1)
+    def __init__(self, n, *, transverse=None):
+        _, ny, nz = axes(n, transverse)
+        self.shape = (3, 4*n, 2*ny+1, 2*nz+1)
         self.factors = []
         self.grams = []
-        for d, cells in enumerate((2*n, n, n)):
+        for d, cells in enumerate((2*n, ny, nz)):
             start = int(d == 0)
-            m, k, b = _line(cells, real(1)/(10*n))
+            m, k, b = _line(cells, real(2 if d == 0 else 1)/(10*cells))
             self.grams.append(m[start:, start:])
             inv = _inverse(self.grams[-1])
             # Rigid inertial loads include the moving clamp columns.
             if d == 0:
                 x = inv @ m[1:].sum(axis=1)
                 self.base = np.kron(np.eye(3, dtype=real),
-                                    np.repeat(x, (2*n+1)**2)[:, None])
+                                    np.repeat(x, (2*ny+1)*(2*nz+1))[:, None])
             self.factors.append(tuple(inv @ a[start:, start:] for a in (k, b, b.T)))
 
     def mass(self, u):
@@ -79,12 +85,13 @@ def sensors(n):
     return _weights(n, boxes, {"half"})
 
 
-def _weights(n, boxes, partial):
+def _weights(n, boxes, partial, *, transverse=None):
+    _, ny, nz = axes(n, transverse)
     rows = {k: footprint(box, allow_partial=k in partial) for k, box in boxes.items()}
-    weights = np.zeros((len(rows), 3, 4*n, 2*n+1, 2*n+1), dtype=real)
+    weights = np.zeros((len(rows), 3, 4*n, 2*ny+1, 2*nz+1), dtype=real)
     for w, row in zip(weights, rows.values()):
         a, b, c, d = row["active_m"]
-        w[2, -1] = 5*np.outer(_mean(n, a, b), _mean(n, c, d))
+        w[2, -1] = 5*np.outer(_mean(ny, a, b), _mean(nz, c, d))
     return rows, weights.reshape(len(rows), -1)
 
 
