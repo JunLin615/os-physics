@@ -134,6 +134,8 @@ def study(p=2, steps=1, tiles=2, count=4, scale=10**14, *, airy=0):
         return sum(a*b for a, b in zip(patch, values[-len(patch):], strict=True))
 
     state = area = (Q(0), Q(0))
+    error_state = state
+    error_area = raw_area = Q(0)
     rows = []
     for i in range(30*steps):
         right = [Q(round(float(x)*scale), scale) for x in velocity[:, i+1]]
@@ -142,16 +144,30 @@ def study(p=2, steps=1, tiles=2, count=4, scale=10**14, *, airy=0):
         if i >= 2*steps:
             area = tuple(a+b for a, b in zip(area, interval))
         accumulated += work(*build(p, h, i, u, left, right), h, subtract)
+        # The cumulative work envelope is nondecreasing. Each right value
+        # dominates the exact displacement error through the whole step.
+        bound = sqrt_up(upper*accumulated*5000)
+        error_state, window = lag(h, error_state, bound, Q(0), Q(0))
+        if i >= 2*steps:
+            error_area += window[1]
+            raw_area += h*bound
         left = right
         if i+1 in (9*steps, 30*steps):
-            bound = sqrt_up(upper*accumulated*5000)
             duration = Q(7 if not rows else 21, 1000)
             exposure = [x/duration for x in area]
             enclosure = [exposure[0]-bound, exposure[1]+bound]
-            rows.append(dict(trial_m=list(map(str, exposure)), enclosure_m=list(map(str, enclosure)),
+            # Unit positive lag of a nondecreasing envelope never exceeds
+            # that envelope. Retain this independent fallback for roundoff.
+            filtered = min(error_area, raw_area)/duration
+            local = [exposure[0]-filtered, exposure[1]+filtered]
+            rows.append(dict(filtered_m=str(filtered), unfiltered_m=str(raw_area/duration),
+                             filtered_enclosure_m=list(map(str, local)),
+                             approximate_filtered_m=float(filtered),
+                             trial_m=list(map(str, exposure)), enclosure_m=list(map(str, enclosure)),
                              approximate_trial_m=float(exposure[0]), end_s=str((i+1)*h), work_J_s=str(accumulated),
                              bound_m=str(bound), approximate_m=float(bound)))
             area = (Q(0), Q(0))
+            error_area = raw_area = Q(0)
     return dict(p=p, steps=steps, airy=airy, tiles=tiles, count=count, scale=scale,
                 compliance_m_N=str(upper), rows=rows)
 
