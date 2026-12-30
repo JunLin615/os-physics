@@ -4773,3 +4773,47 @@ pulse or any measured instrument.
 按 n×2×2 分格，预登记 n=12 全阶主检验第二、三窗均超过 10 nm，
 **失败**。n=24 第二窗全阶通过，截至 48 阶后失败。输入已用，此轴向
 对照不能约束第四次横向脉冲或真实设备。
+
+### Section errors after the fifth pulse / 第五次脉冲的截面误差
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m benchmarks.base_probe_wave_space --check
+python -Werror -m unittest test_base_probe_wave test_base_probe_wave_space
+```
+
+Reuse the axial input. Restrict each transverse slice to a uniform x
+translation. Check that the projected stiffness, consistent mass and
+inertia loads agree with independently assembled line elements to
+relative norm 1e−12. Retain the moving root column in the inertia
+load. Release that restriction and average the free-end x displacement
+over the equal-area triangles. The signed differences below telescope
+to the point error. Use all modes with analytic filtered ramps. On
+the original three grids these local readings agree with the installed
+history calculation within 1e−18 m. This measures numerical agreement
+with the same matrices.
+
+沿用已读轴向输入。每一截面限为沿 x 整体平移后，对比投影刚度、
+一致质量和惯性载荷与独立一维单元组装，相对范数误差检查至 1e−12。
+惯性载荷保留运动根部列。解除限制后，在自由端按等面积三角形
+对 x 位移积分求均值。下表各项带符号相加。全模态解析积分滤波
+斜坡，三套原网格局部读数与同矩阵历程入口相差小于 1e−18 m。
+
+| 8–17 ms, nm | Line − echo 一维减回波 | Mean − line 面均减一维 | Point − mean 点减面均 | Point − echo 点减回波 |
+|---|---:|---:|---:|---:|
+| 6×2×2 | +19.210 | −7.134 | +58.114 | +70.190 |
+| 12×2×2 | +5.267 | −1.872 | +29.515 | +32.910 |
+| 24×2×2 | +1.353 | −.487 | +14.800 | +15.666 |
+| 12×2×2 mirrored yz 镜像 | +5.267 | −2.070 | +14.739 | +17.936 |
+| 12×4×4 | +5.267 | −.737 | +15.343 | +19.874 |
+| 12×4×4 mirrored yz 镜像 | +5.267 | −1.112 | +14.545 | +18.700 |
+
+With mirrored yz connectivity at 12 axial cells, refining the section
+from 2×2 to 4×4 moves the 4–8 ms point error from −7.897 to −11.465 nm.
+The exact solution has no transverse variation. A good section mean
+cannot validate a local reading. This post hoc comparison leaves the
+registered failures in place.
+
+沿 y、z 镜像剖分且轴向 12 格时，截面由 2×2 加密到 4×4，第二窗
+点误差从 −7.897 变为 −11.465 nm。精确解没有横向变化。截面均值
+接近不足以验证局部读数。此为事后对照，保留原预登记失败。

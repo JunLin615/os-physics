@@ -68,14 +68,20 @@ def series(count=8192):
     """Independent fixed-free sine expansion including its analytic displacement tail."""
     if type(count) is not int or count < 1:
         raise ValueError("positive mode count required")
-    times = np.array(TIMES_MS)/1000
-    edges = np.array(EDGES_MS)/1000
-    changes = np.diff(ACC_TENTHS)/10
-    jumps = np.diff(changes/np.diff(times), prepend=0.)
     index = np.arange(count)
     angle = np.pi*(index+.5)
     omega = angle/TRAVEL
     projection = -2*(-1.)**index/angle
+    tail = 2*(abs(np.diff(ACC_TENTHS)).sum()/10)*TRAVEL**2/(np.pi**3*count**2)
+    return filtered(omega, projection), float(tail)
+
+
+def filtered(omega, projection):
+    """Window means for signed modal coefficients under the registered drive."""
+    times = np.array(TIMES_MS)/1000
+    edges = np.array(EDGES_MS)/1000
+    changes = np.diff(ACC_TENTHS)/10
+    jumps = np.diff(changes/np.diff(times), prepend=0.)
     areas = INITIAL*TAU*(-np.expm1(-edges/TAU))
     for j, t in enumerate(edges):
         for start, jump in zip(times[:-1], jumps, strict=True):
@@ -86,8 +92,7 @@ def series(count=8192):
                 cosine = (np.cos(omega*s)+omega*TAU*np.sin(omega*s)-decay)/(1+(omega*TAU)**2)
                 ramp = s*s/2-TAU*s+TAU**2*(1-decay)
                 areas[j] += jump*(projection @ ((ramp-(1-decay-cosine)/omega**2)/omega**2))
-    tail = 2*abs(changes).sum()*TRAVEL**2/(np.pi**3*count**2)
-    return np.diff(areas)/np.diff(edges), float(tail)
+    return np.diff(areas)/np.diff(edges)
 
 
 def solve(n, reduced):
