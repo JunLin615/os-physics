@@ -167,3 +167,31 @@ discrete feedback is compared. Spatial, time and solver errors remain.
 两层力学网格下，热层二减一，八步累计各位置见上列，净值 −1.305 fJ，
 逐步逐点绝对值之和 1.722 fJ；四步分别为 −1.275、1.688 fJ。仅比较
 已存离散反馈，时空和求解误差未决。
+
+## Successive time changes / 相邻时步的热层差变化
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for s in 2 4; do
+  python -Werror -m benchmarks.fixture_pulse_exposure thermal_layers --counts 1 1 1 2 --depth 3 --substeps "$s" --window 5e-7 1.5e-6 --alpha-per-s 635.18 --beta-s 1.02558e-6 > "../layer-$s.json"
+done
+python -m benchmarks.fixture_layer_rate ../layer-2.json ../layer-4.json --factor .5
+```
+
+Require identical stored rows and tilt histories at the repeated eight
+steps. For layer differences L at 4,8,16 steps put A=L₈−L₄ and
+B=L₁₆−L₈. Bound B±rA over one shared gate, r positive. Strict opposite
+signs establish |B|<r|A|, equal strict signs establish |B|>r|A|.
+Leave contact with zero or the specified error margin unresolved.
+Use the same units and clock box as the plane study above. With damping
+and two mechanical layers all four in-plane combinations give
+|B|<½|A|. For the original pair A lies in [9.373,9.833] and B in
+[3.177,3.398] in units of 10⁻⁶ nrad. This compares three interpolants,
+without assuming contraction continues or estimating continuum error.
+
+要求重复八步的已存行和倾角历程一致。以 L 表示热层差，在同一窗内
+对 A=L₈−L₄、B=L₁₆−L₈ 求 B±rA 的包络，r 为正。严格异号则
+|B|<r|A|，严格同号则 |B|>r|A|，触零或落入指定误差余量则未决。
+沿用上文时钟盒。双力学层、有阻尼时，四种面内网格均有 |B|<½|A|。
+原面内组合的 A、B 分别在 [9.373,9.833]、[3.177,3.398] 内，
+单位 10⁻⁶ nrad。只比较三档插值，不假设继续收缩或给出连续体误差。
