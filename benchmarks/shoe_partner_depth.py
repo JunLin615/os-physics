@@ -12,15 +12,19 @@ from .shoe_partner_common_heat import compare
 from .shoe_partner_temperature import clipped, layout
 
 
-def body(yz, depth, shoe, consistent=False, plane=1):
+def slab_grid(depth, shoe, plane):
     if type(depth) is not int or depth < 1:
         raise ValueError("positive layer count required")
     # Concentrate the layers toward contact. The four surface corners
     # stay fixed, including the original diagonal.
     f = np.linspace(0., 1., depth+1)**2
     size = .02 if shoe else .001
-    grid = mesh.solve([depth, plane, plane], [size, .01, .01], "slab",
+    return mesh.solve([depth, plane, plane], [size, .01, .01], "slab",
                       axis_fractions={"x": 1-f[::-1] if shoe else f})
+
+
+def body(yz, depth, shoe, consistent=False, plane=1):
+    grid = slab_grid(depth, shoe, plane)
     x = np.array(grid["nodes_m"])
     nodes = np.unique(grid["faces"]["x+" if shoe else "x-"])
     if not np.array_equal(x[nodes, 1:], yz):

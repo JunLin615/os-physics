@@ -118,7 +118,8 @@ def time_changes(group, fixed_contact, fine):
                 time_contact=uniform-base, time_interaction=fine-fixed_contact-uniform+base)
 
 
-def evaluate(rows, case, loads, bins, order, depth, plane, consistent, plate_plane, pieces, piece_bounds, mixed, time_group):
+def evaluate(rows, case, loads, bins, order, depth, plane, consistent, plate_plane, pieces, piece_bounds, mixed,
+             time_group, thermal=None):
     yz = np.asarray(rows[0]["yz_m"])
     if not np.array_equal(rows[0]["local_faces"], [[0, 1, 3], [0, 3, 2]]):
         raise ValueError("expected original diagonal")
@@ -160,15 +161,19 @@ def evaluate(rows, case, loads, bins, order, depth, plane, consistent, plate_pla
     for start, point, heat in loads:
         source[start:start+len(heat), :-m] += np.outer(heat, hat(point, plane))
 
-    def response(points, n, opposite, k, contact, step=1):
+    def response(points, n, opposite, k, contact, step=1, save=None):
         cs, ks, left = body(points, depth[0], True, consistent, plane=n)
         cp, kp, right = body(opposite, depth[1], False, consistent, plane=k)
         C = block_diag(cs, cp) if consistent else np.r_[cs, cp]
-        return spectral(C, block_diag(ks, kp), np.r_[left, len(cs)+right], contact,
+        K, ids = block_diag(ks, kp), np.r_[left, len(cs)+right]
+        if save is not None:
+            save.update(C=C, K=K, ids=ids, source=source, contact=contact, ns=len(cs),
+                        dt=.001/bins, history=case["history"])
+        return spectral(C, K, ids, contact,
                         step*.001/bins, plate_size=len(right))
 
     coarse = response(yz, 1, yz, 1, matrices)
-    fine = response(ref[0]["yz_m"], plane, plate_yz, plate_plane, refined)
+    fine = response(ref[0]["yz_m"], plane, plate_yz, plate_plane, refined, save=thermal)
 
     def radius(gain):
         return sum(support(v, w) for v, w in zip(gain, spread, strict=True))
@@ -224,7 +229,7 @@ def evaluate(rows, case, loads, bins, order, depth, plane, consistent, plate_pla
 
 
 def study(paths, depth=(2, 2), plane=2, consistent=False, plate_plane=1, piece_bounds=False,
-          mixed=False, time_group=None, **kwargs):
+          mixed=False, time_group=None, thermal_capture=None, **kwargs):
     if type(mixed) is not bool:
         raise ValueError("boolean mixed control required")
     if (type(piece_bounds) is not bool or type(plate_plane) is not int or plate_plane < 1
@@ -243,7 +248,8 @@ def study(paths, depth=(2, 2), plane=2, consistent=False, plate_plane=1, piece_b
     data = compare(paths, capture=capture, plate_capture=records, **kwargs)
     cases = {name: evaluate(paths[name], case, capture[name], data["bins"], data["order"],
                             depth, plane, consistent, plate_plane, records[name] if records else None,
-                            piece_bounds, mixed, time_group)
+                            piece_bounds, mixed, time_group,
+                            None if thermal_capture is None else thermal_capture.setdefault(name, {}))
              for name, case in data.pop("cases").items()}
     pairs = []
     for pair in data.pop("pairs"):
