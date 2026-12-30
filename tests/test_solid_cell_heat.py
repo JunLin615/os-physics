@@ -68,3 +68,35 @@ class SolidCellHeat(unittest.TestCase):
         expected = .5*2e-6*3*70e9/.5*1e-10*.8**3/3
         self.assertAlmostEqual(energy["solid_J"], expected, delta=1e-18)
         self.assertLess(lower["solid_J"], expected)
+
+    def test_equal_cell_moments_do_not_fix_surface_stress(self):
+        # Four source layers straddle the neutral plane. Their odd
+        # perturbation is orthogonal to 1, z and z², hence also to
+        # each target tetrahedron's quadratic cross-section area.
+        box = dict(size_m=[.02, .01, .002], origin_m=[0., 0., -.001], frame="beam")
+        a = mesh.solve([1, 1, 4], **box)
+        b = mesh.solve([1, 1, 1], **box)
+        phi = np.repeat([-1., 5/6, 0., -5/6, 1.], 4)
+        fields = [thermal_overlap.solve(a, b, 10+s*5*phi, 1e6) for s in (1, -1)]
+        for r in fields:
+            np.testing.assert_allclose(r["cell_mean_K"], 10., atol=1e-13, rtol=0.)
+            self.assertAlmostEqual(np.mean(r["cell_variance_K2"]), 25*7/27)
+        np.testing.assert_allclose(fields[0]["cell_variance_K2"], fields[1]["cell_variance_K2"],
+                                   atol=1e-13, rtol=0.)
+        # Independent free beam reference, not a 3D end constraint.
+        q, w = np.polynomial.legendre.leggauss(2)
+        u = (np.arange(4)[:, None]+.5)*.5-1+q*.25
+        f = np.interp(u, np.linspace(-1., 1., 5), phi[::4])
+        mean = lambda values: float((values @ w).sum()/8)
+        z = u*.001
+        for s in (1, -1):
+            T = 10+s*5*f
+            kappa = 1e-5*mean(z*T)/mean(z*z)
+            self.assertAlmostEqual(kappa, 0., delta=1e-15)
+            stress = 70e9*(1e-5*(mean(T)-T)+kappa*z)
+            self.assertAlmostEqual(mean(stress**2)/(2*70e9), 22.685185185185187)
+            top = 70e9*(1e-5*(mean(T)-(10+s*5))+kappa*.001)
+            self.assertAlmostEqual(top, -s*3.5e6)
+        linear = 10+5*np.sqrt(7)/3*u
+        self.assertAlmostEqual(mean((linear-mean(linear))**2), 25*7/27)
+        self.assertAlmostEqual(1e-5*mean(z*linear)/mean(z*z), .04409585518440985)
