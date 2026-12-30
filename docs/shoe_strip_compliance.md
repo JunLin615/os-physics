@@ -4559,3 +4559,37 @@ on one frozen path, with no bound on feedback or discretization error.
 绝热两体的累计总储能差解析为零。storage_zero_included 逐段检查数值
 区间是否包含零，不加容差。漏零表示未包住模态运算和积分误差，保留
 原区间。此处仅对冻结运动作条件数值比较，未认证反馈或离散误差。
+
+### Check unit heat storage / 核对单位注热储能
+
+```sh
+python -Werror -m benchmarks.shoe_partner_local_history ../motion59.json \
+  --match-rebalance ../balance59.json --resolution 8 >../local59.json
+python -Werror -m benchmarks.shoe_partner_storage ../motion59.json ../local59.json --grid 8 2 2
+```
+
+Use the same path and stroke settings. Only pairing flags and counts
+are checked across files. Repeat with grids 8 3 2, 12 2 2 and 8 2 4.
+The model is insulated. For one joule at a surface node, every subsequent
+total storage should be one joule. Let c be the products of the stored
+surface and storage response coefficients, z the scaled modal exponents
+and t the fraction remaining in the source step. The gain is
+Σ c exp(t z). Later steps are already included in the coefficients.
+At t=0 its error is Σ c − 1. Bound the change from there by summing
+|c| times min(1,−z) for z≤0, or z/(1−z) for 0<z<1.
+
+The audit uses rational arithmetic on stored inputs and rounds upper
+bounds up to binary64. For each target it takes the worst node and
+substep per source leg and multiplies by that leg's work upper bound
+once. This assumes normalized nonnegative nodal deposits. It bounds
+only the represented modal map in exact arithmetic. It cannot certify
+subsequent floating evaluation, work bounds, temperatures or feedback.
+It leaves the original zero-inclusion failures unchanged.
+
+使用同一运动和功重放设置，跨文件仅检查配对标志和数量。绝热体系向
+任一表面节点注入一焦耳，以后各段末累计储能都应为一焦耳。按上述公式
+分开源子步剩余时间为零时的偏差与子步内漂移，后续各步已经计入响应系数。
+用有理数处理存储系数，上界向上舍入。对每个目标段先取各源段内节点和
+子步最坏值，再乘该段功上限一次。仅适用于非负且归一的节点分配和存储
+模态映射的精确运算，不认证后续浮点运算、功区间、温度和反馈，也不
+修改原储能差漏零记录。
