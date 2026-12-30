@@ -111,12 +111,50 @@ def sweep(head, free, direction):
     return result
 
 
-def plane(head, free, modes, limit):
-    """Two arbitrary loads. Check every contact set and exact coverage of the square."""
+def _portion(polygon):
+    return sum((x*v-u*y for (x,y),(u,v) in zip(polygon,polygon[1:]+polygon[:1])), F(0))/8
+
+
+def _discover(head, directions, square, limit):
+    """Partition uncovered fragments by the signs at their exact interior points."""
+    from ._crosshead_exact import _balance
+
+    pending = [square]
+    seen = set()
+    for attempt in range(limit):
+        polygon = pending.pop()
+        x, y = (sum(col)/len(polygon) for col in zip(*polygon))
+        point = [a+b*x+c*y for a,b,c in zip(*directions)]
+        (loads, _, _, _), _ = _balance(head, point, [False]*len(point))
+        mask = tuple(f > 0 for f in loads)
+        if mask not in seen:
+            seen.add(mask)
+            yield mask
+        # Each child violates the first failed inequality in its interior.
+        # Even a centroid exactly on a simultaneous touch is admissible.
+        _, response = _branch(head, mask)
+        for a,b,c in zip(*(response(d)[2] for d in directions)):
+            if not (a or b or c):
+                continue
+            outside = _clip(polygon, -a, -b, -c)
+            if _portion(outside):
+                pending.append(outside)
+            polygon = _clip(polygon, a, b, c)
+            if not _portion(polygon):
+                break
+        if not pending:
+            return
+    raise ValueError("branch_limit exhausted before exact plane coverage")
+
+
+def plane(head, free, modes, limit, search="enumerate"):
+    """Two arbitrary loads. Verify exact coverage of the square."""
     from itertools import product
     if not isinstance(modes, dict) or len(modes) != 2:
         raise ValueError("give exactly two named overlap directions")
-    if type(limit) is not int or limit < 1 or (1 << len(free)) > limit:
+    if search not in ("enumerate", "adaptive") or type(limit) is not int or limit < 1:
+        raise ValueError("choose enumerate or adaptive with positive integer branch_limit")
+    if search == "enumerate" and (1 << len(free)) > limit:
         raise ValueError("need branch_limit of at least 2 to the power of the number of stops")
     directions = [list(map(F, map(float, free)))]
     _validate_modes(modes, len(free))
@@ -125,7 +163,9 @@ def plane(head, free, modes, limit):
     peaks = [(F(-1), None) for _ in free]
     regions = []
     coverage = F(0)
-    for mask in product((False,True), repeat=len(free)):
+    masks = (_discover(head, directions, square, limit) if search == "adaptive"
+             else product((False,True), repeat=len(free)))
+    for mask in masks:
         k, response = _branch(head, mask)
         lines = list(zip(*(response(d)[2] for d in directions)))
         polygon = square
@@ -139,7 +179,7 @@ def plane(head, free, modes, limit):
                 break
         if len(polygon) < 3:
             continue
-        portion = sum(x*v-u*y for (x,y),(u,v) in zip(polygon,polygon[1:]+polygon[:1]))/8
+        portion = _portion(polygon)
         if not portion:
             continue
         coverage += portion
