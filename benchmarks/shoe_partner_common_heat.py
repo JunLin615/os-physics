@@ -46,8 +46,7 @@ def replay(rows, points, bins, share, order, allocation=1):
     shoe, plate = [np.array([r["partner"][key] for r in rows])
                    for key in ("shoe_xyz_m", "platen_xyz_m")]
     old = np.zeros(n)
-    influence = np.zeros((n, 2*bins*len(y)))
-    radii, history = [], []
+    operators, history = [], []
     for j in range(1, len(rows)):
         Q = np.zeros((per_leg, n))
         R = np.zeros((per_leg, len(y)))
@@ -73,25 +72,46 @@ def replay(rows, points, bins, share, order, allocation=1):
             residual = C*(T-old)+dt*(K @ mean)+flow-q
             history.append(dict(end_K=T.tolist(), source_J=q.tolist(), exchange_J=flow.tolist(),
                                 residual_J=float(abs(residual).max())))
-            # Map perturbations of each earlier sheet deposit to the
-            # current end state. Keep the same zero-sum constraint per bin.
-            A = np.zeros((n+len(y),)*2)
-            A[:n, :n] = -dt*(K+G)/C[:, None]
-            A[:n, n:] = np.diag(1/C)[:, ids[-len(y):]]
-            E = expm(A)
-            influence = E[:n, :n] @ influence
-            start = len(radii)*len(y)
-            influence[:, start:start+len(y)] = E[:n, n:]
-            radii.append(R[k])
+            # Store radii in thermal node order, including zero shoe radii.
+            r = np.zeros(n)
+            r[ids[-len(y):]] = R[k]
+            history[-1]["source_radius_J"] = r.tolist()
+            operators.append(G)
             old = T
-    # Shoe storage equals cumulative shoe injection minus outgoing exchange.
-    coeff = (C[:len(x)] @ influence[:len(x)]).reshape(-1, len(y))
-    radius = sum(support(v, r) for v, r in zip(coeff, radii, strict=True))
+    # Reverse through constant-source bins, integrating outgoing flow
+    # directly to avoid subtracting nearly equal input and stored energy.
+    future = np.zeros(n)
+    radius = 0.
+    for row, G in zip(reversed(history), reversed(operators), strict=True):
+        A = np.zeros((2*n+1,)*2)
+        A[:n, :n] = -dt*(K+G)/C[:, None]
+        A[:n, n:2*n] = np.diag(1/C)
+        A[-1, :n] = dt*G[:len(x)].sum(axis=0)
+        E = expm(A)
+        response = future @ E[:n]+E[-1]
+        gain = response[n:2*n]
+        row["shoe_out_per_input"] = gain.tolist()
+        radius += support(gain, row["source_radius_J"])
+        future = response[:n]
     sources = np.array([r["source_J"] for r in history])
     flow = sum(sum(r["exchange_J"][:len(x)]) for r in history)
     return dict(history=history, work_J=float(sources.sum()), shoe_out_J=flow,
                 allocation_radius_J=radius,
                 balance_J=float(sources[:, :len(x)].sum()-C[:len(x)] @ old[:len(x)]-flow))
+
+
+def _exchange_change(ref, case):
+    """Swap the exchange history on one and the same binned source."""
+    delta = radius = source = source_radius = 0.
+    for a, b in zip(ref["history"], case["history"], strict=True):
+        gain = np.subtract(b["shoe_out_per_input"], a["shoe_out_per_input"])
+        delta += float(gain @ a["source_J"])
+        radius += support(gain, a["source_radius_J"])
+        # Now vary the deposits on the new conductance history.
+        v = b["shoe_out_per_input"]
+        source += float(np.subtract(b["source_J"], a["source_J"]) @ v)
+        source_radius += support(v, a["source_radius_J"])+support(v, b["source_radius_J"])
+    return delta, radius, source, source_radius
 
 
 def compare(paths, rule=None, level=0, bins=4, share=.8723134332533325, order=4, allocation=1):
@@ -118,7 +138,14 @@ def compare(paths, rule=None, level=0, bins=4, share=.8723134332533325, order=4,
         for other, ref in list(cases.items())[:i]:
             delta = case["shoe_out_J"]-ref["shoe_out_J"]
             radius = case["allocation_radius_J"]+ref["allocation_radius_J"]
+            first, first_r, source_last, source_last_r = _exchange_change(ref, case)
+            reverse, last_r, back, source_first_r = _exchange_change(case, ref)
             pairs.append(dict(path=name, reference=other, shoe_out_change_J=delta,
+                              exchange_first_J=first, exchange_first_radius_J=first_r,
+                              exchange_last_J=-reverse, exchange_last_radius_J=last_r,
+                              source_last_J=source_last, source_last_radius_J=source_last_r,
+                              source_first_J=-back, source_first_radius_J=source_first_r,
+                              closure_J=max(abs(delta-first-source_last), abs(delta+reverse+back)),
                               independent_radius_J=radius, excludes_zero=abs(delta)>radius))
     return dict(rule=rule, level=level, points=len(points), bins=bins, share=share, order=order,
                 allocation=allocation, cases=cases, pairs=pairs)

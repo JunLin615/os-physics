@@ -1814,3 +1814,40 @@ errors unresolved.
 两路垫块净流出差约 −0.20814 µJ，独立分配半径依次为 12.4191、1.72514、
 0.44515、0.17917 µJ。仅末档在只计分配误差时排除零。空间、时间平均、
 弦近似及舍入误差仍未决。
+
+### Exchange or source? / 换热还是热源？
+
+Use the preceding commands and inspect `pairs`. Write cumulative shoe
+outflow as Dq. Here q collects nodal deposits over all bins, and D is
+the row of dimensionless sensitivities `shoe_out_per_input` obtained
+by integrating exchange and propagating the terminal response backward.
+Let A denote reference and B path. Changing conductance first gives
+
+    (D_B − D_A) q_A + D_B (q_B − q_A).
+
+Changing sources first gives D_A (q_B − q_A) + (D_B − D_A) q_B.
+The two paths stay prescribed. Each conductance swap sees the **same**
+uncertain deposit on both sides, so take the zero-sum support of the
+difference row. For source changes allow independent allocations. The
+component radii need not add to the direct pair radius. `closure_J`
+checks both sums against forward exchange. This is a controlled swap
+on matching thermal nodes and clocks, without mechanical feedback.
+
+沿用上一节命令查看 pairs。垫块累计净流出写作 Dq。q 为各热步节点
+输入，D 为积分换热并反向传播得到的无量纲灵敏度 shoe_out_per_input。
+A 是 reference，B 是 path。上式先换热导，再换热源。反序则先在 A
+热导下换热源，再保持 B 热源换热导。单换热导时共用同一份不确定分配，
+对灵敏度差取零和约束下的界。换热源时允许两次分配独立变化。分项半径
+之和未必等于直接差值半径。closure_J 核对两种顺序与正向净流出差。
+两条轨迹采用相同热节点与时钟，位移给定，未反馈校正。
+
+| Allocation cuts 分段 | Exchange first 换热先变 (nJ) | Source last 热源后变 (nJ) | Exchange last 换热后变 (nJ) |
+|---:|---:|---:|---:|
+| 1 | +32.607 ± 2.634 | −240.749 ± 12421.719 | +32.619 ± 2.635 |
+| 160 | +32.607 ± 0.038 | −240.749 ± 179.210 | +32.619 ± 0.038 |
+
+Rounded allocation radii only. Both orders close within 1e−18 J.
+Even the coarse conductance swap has a positive effect, while the
+source effect remains unresolved at one cut.
+仅列舍入后的分配半径。两种顺序闭合差均小于 1e−18 J。粗档已能看出
+换热项为正，单段的热源项仍未决。
