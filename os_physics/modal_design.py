@@ -66,6 +66,42 @@ def _lag_root(lags):
     return root
 
 
+def _dense_window_root(corr):
+    """Fraction-free symmetric elimination of a nonstationary window block."""
+    from mpmath import mp
+
+    ctx = mp.clone()
+    ctx.dps = 40
+    n = len(corr)
+    ratios = [[float(x).as_integer_ratio() for x in row] for row in corr]
+    unit = max(d for row in ratios for _, d in row)
+    # Retain the exact symmetric average even for near-symmetric input.
+    a = [[p*(unit//d) for p, d in row] for row in ratios]
+    for i in range(n):
+        for j in range(i+1):
+            a[i][j] += a[j][i]
+    unit *= 2
+    root = np.zeros((n, n))
+    previous = 1
+    for k in range(n):
+        pivot = a[k][k]
+        if pivot <= 0:
+            raise ValueError("nonpositive window pivot")
+        scale = ctx.sqrt(unit*previous*pivot)
+        for i in range(k, n):
+            row = a[i]
+            x = row[k]
+            root[i, k] = float(ctx.mpf(x)/scale)
+            # Each trailing entry is a bordered minor. Sylvester's
+            # identity makes division by the previous determinant exact.
+            for j in range(k+1, i+1):
+                row[j] = (pivot*row[j]-x*a[j][k])//previous
+        if not root[k, k]:
+            raise ValueError("unresolved window scale")
+        previous = pivot
+    return root
+
+
 def _window_root(corr):
     """Screen Cholesky with a reciprocal 1-norm condition estimate."""
     from scipy.linalg.lapack import dpocon
@@ -84,6 +120,8 @@ def _window_root(corr):
                 and np.array_equal(corr, corr.T)
                 and np.array_equal(corr[1:, 1:], corr[:-1, :-1])):
             return _lag_root(corr[0])
+        if len(corr) > 2 and not np.all(corr[~np.eye(len(corr), dtype=bool)] == corr[0, 1]):
+            return _dense_window_root(corr)
         return _contrast_root(corr, range(len(corr)))[0]
     except ValueError as exc:
         raise ValueError("window_correlation must be positive definite") from exc
