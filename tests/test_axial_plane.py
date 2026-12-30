@@ -35,3 +35,29 @@ class Plane(unittest.TestCase):
             solve(dict(case, branch_limit=7))
         with self.assertRaises(ValueError):
             solve(dict(case, overlap_plane_m={"x":[0]*3}))
+
+    def test_fragments_against_enumeration(self):
+        from random import Random
+        rng = Random(571)
+        for i in range(20):
+            def v():
+                return [rng.randint(-2, 2) for _ in range(5)]
+            case = dict(self.data, local_N_m=[1]*5, offset_m=[-2,-1,0,1,2],
+                        support_N_m=2, torsion_Nm_rad=3, free_overlap_m=v() if i else [0]*5,
+                        overlap_plane_m={"x":v(), "y":v()})
+            a = solve(case)["plane"]
+            b = solve(dict(case, plane_search="adaptive"))["plane"]
+            self.assertEqual(sorted(a["regions"], key=str), sorted(b["regions"], key=str))
+            self.assertEqual([r["exact_N"] for r in a["peaks"]], [r["exact_N"] for r in b["peaks"]])
+
+    def test_many_rods_and_ties(self):
+        n = 40
+        case = dict(self.data, local_N_m=[1]*n, offset_m=list(range(n)),
+                    support_N_m=1, torsion_Nm_rad=1, free_overlap_m=[0]+[-3]*(n-1),
+                    overlap_plane_m={"x":[1]+[0]*(n-1), "y":[0]*n},
+                    plane_search="adaptive", branch_limit=2)
+        p = solve(case)["plane"]
+        self.assertEqual([r["area_fraction"] for r in p["regions"]], ["1/2"]*2)
+        self.assertEqual(p["peaks"][0]["exact_N"], "1/2")
+        with self.assertRaisesRegex(ValueError, "exhausted"):
+            solve(dict(case, branch_limit=1))

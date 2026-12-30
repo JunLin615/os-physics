@@ -49,7 +49,7 @@ class Crosshead:
 
 
 def solve(*, source, offset_m, local_N_m, support_N_m, torsion_Nm_rad, free_overlap_m, overlap_modes_m=None, overlap_sweep_m=None,
-          overlap_plane_m=None, branch_limit=4096, audit_balance=False):
+          overlap_plane_m=None, branch_limit=4096, audit_balance=False, plane_search="enumerate"):
     """Positive overlap closes a stop. Local stiffness includes axial rod compliance."""
     if not isinstance(source, str) or not source.strip():
         raise ValueError("describe the support and free overlap source")
@@ -73,7 +73,9 @@ def solve(*, source, offset_m, local_N_m, support_N_m, torsion_Nm_rad, free_over
         if len(direction) != len(free):
             raise ValueError("give a signed sweep increment for each stop")
         result["sweep"] = sweep(head, free, direction)
+    if plane_search != "enumerate" and overlap_plane_m is None:
+        raise ValueError("plane_search requires overlap_plane_m")
     if overlap_plane_m is not None:
         from ._crosshead_margin import plane
-        result["plane"] = plane(head, free, overlap_plane_m, branch_limit)
+        result["plane"] = plane(head, free, overlap_plane_m, branch_limit, plane_search)
     return result

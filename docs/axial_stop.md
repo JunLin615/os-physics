@@ -1388,3 +1388,36 @@ This check excludes time integration, thermal feedback and material errors.
 乘减求值误差即原有符号余隙。最大力差向上取整。例中 6 秒左杆余隙
 约 10⁻²⁰ m 且跨栈变号，两个冻结解均为零余隙、承压约 43.49 N。
 不含两栈自由重叠量之差、时间积分、热反馈或材料误差。
+
+### Many stops under two loads / 多支点双载荷
+
+```sh
+python -c 'import json,sys;print(json.dumps(dict(json.load(sys.stdin),plane_search="adaptive")))' < examples/axial_plane.json |
+  os-physics - --fields plane/peaks
+```
+
+For overlap_plane_m the default search enumerates all masks. With
+plane_search set to adaptive, branch_limit instead budgets the number
+of convex fragments inspected. At the vertex average of each fragment,
+solve equilibrium exactly. Clip successively by that branch's linear
+inequalities, saving each rejected piece for later. A child interior
+violates at least one inequality of the parent branch, even if the
+sample itself lies at simultaneous touch. Skip zero-area fragments.
+Rebuild the full polygon of each distinct mask on the original square,
+verify unit total area, then use the vertices for peak forces. Lower
+dimensional boundaries are covered by continuity. Exhaustion raises an
+error. A large arrangement can still be expensive. Multiple equal peaks
+may return different witnesses.
+
+双载荷默认枚举活动集。选 adaptive 时 branch_limit 限制已检查的凸多边形
+片数。按各片顶点平均点精确求解，依次用活动集不等式裁剪，保存每个被切出
+的正面积部分。即使取样点恰逢多点同时接触，子片内部也至少违反父支路的
+一条不等式。对发现的每个不同活动集在原正方形上重建完整区域，精确核对
+总面积为全域后按顶点求峰值。连续性覆盖低维边界。预算用尽时报错。
+复杂划分仍可能耗时，并列峰的见证可以不同。
+
+In `os-physics examples/axial_array.json --fields plane/peaks/12` the 24
+synthetic unit springs have 48 positive-area regions. The spring at x=0
+peaks at 20/43 N with a witness at (1, 251/4300).
+此例 24 根单位弹簧有 48 个正面积区域，x=0 处弹簧峰值 20/43 N，
+一组见证为 (1, 251/4300)。
