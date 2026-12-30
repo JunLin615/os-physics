@@ -10332,3 +10332,41 @@ The original 64-step chain failure and unresolved fourth omission gate remain.
 +1.319906 µm，均超过改用面积读数的影响。同模态下驱动折点及
 20 ms 的留数与矩阵指数相差小于 5.8e−8 pm。抽查不能界定时空误差，
 原 64 链失败和第四截断窗未决仍保留。
+
+### Aperture shifts on individual gates / 各窗面测与点测之差
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.base_probe_brick_gates
+```
+
+With scikit-fem installed, compare the same squares and points on
+the Q2 meshes and on global Legendre spaces. Fix the central clock
+(+10 µs and nominal rate). Integrate the full modal responses by
+60-digit residues at rationally shifted labels, including gates 4
+and 5 with adjacent binary64 endpoints. Integrate each Ritz aperture
+by a product Gauss rule. The table gives the change in A−B when both
+points become squares, in pm.
+
+安装 scikit-fem 后运行。同一方形和点测分别用 Q2 网格与全局勒让德
+空间计算。固定共钟 +10 µs 和名义速率，用有理数平移窗标签，60 位留数
+积分全部模态，包括两端为相邻双精度数的第四、五窗。Ritz 方形读数用
+高斯乘积积分。下表为两点都换成方形后 A−B 的变化，单位 pm。
+
+| Space / 空间 | 1 | 2 | 3 | 4 | 5 |
+|---|---:|---:|---:|---:|---:|
+| Q2 n=1 | −1.985 | −9.732 | −13.464 | −0.670 | −80.699 |
+| Q2 n=2 | −0.033 | +1.101 | −8.909 | +0.140 | +82.010 |
+| Ritz p=3 | +3.702 | +8.720 | +8.277 | +6.263 | +137.691 |
+| Ritz p=4 | −2.182 | −10.769 | −23.635 | −7.818 | +80.975 |
+
+The fourth gate's aperture shift changes sign on **both** refinement
+paths. On gate 5 the two larger spaces differ by just 1.035 pm but
+the Q2 sign reverses with refinement. On gates 1–3 the area and point
+means checked against matrix exponentials differ by less than 2.8e−8 pm
+for fixed modal data. This synthetic calculation leaves spatial error
+and the earlier modal omission bounds separate.
+
+第四窗的面测改变量在两条加密路径上都反号。第五窗两较大空间只差
+约 1.035 pm，但 Q2 加密反号。前三窗面测和点测均值与同模态的矩阵
+指数对照相差小于 2.8e−8 pm。合成空间差异与原模态截断界仍分开看待。
