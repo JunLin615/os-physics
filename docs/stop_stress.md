@@ -2514,3 +2514,40 @@ open. At tangency both local fractions remain [0,1] in this estimate.
 No unique front position or measured performance follows.
 五阶斜坡例能区分面积，不能区分力。相切例两个局部占比仍为 [0,1]。
 没有确定唯一前沿位置，无实测结论。
+
+### Changing stiffness across the guide / 横向分区变刚度
+
+Run `OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.guide_graded`.
+Use the same observation strips as above. Supply one positive ratio k
+per panel to guide_panels.study with shared seams and strips. Both
+opposing stops on that panel have stiffness kK. Only the starting field
+uses unit stiffness. Neither the old force intersection nor the
+opposite-side symmetry reduction is used for the new problem.
+
+Writing a=k/(1+k), the optimal dual pressure magnitude on side s is
+b=a max(sS−1,0). The spring energy term becomes k max(su−1,0)² and
+the optimized subtraction is a max(sS−1,0)² in twice the gap.
+A lost active point costs at least (1+k)z²+b²/k. A gained point still
+costs at least z². The dual pressure error has weight 1/k, hence
+use the integral of k over each strip in place of its width in the
+work radius. Split at every seam even within a single observation.
+The exact arithmetic certificate only needs admissible trials.
+
+同前述观测窄带。每段两面弹簧刚度同取 kK，k 为正。仅起始场沿用单位
+刚度，不沿用旧力交集或反号两面等值。令 a=k/(1+k)，优化对偶压力
+为 b=a max(sS−1,0)。二倍间隙中弹簧项系数改为 k，优化扣减系数为 a。
+漏失活动点代价至少 (1+k)z²+b²/k，新增仍至少 z²。压力误差带 1/k
+权，故功半径按条带上 k 的积分计算，条带内部遇分区也要切开。
+
+Positive side, order 8 / 正侧八阶，右窄带减左窄带
+
+| k | slope | joint area | joint force mN |
+|---|---|---|---|
+| ½,1,2 | 1 | [−0.00344,0.07445] | [−0.11455,0.11455] |
+| 2,1,½ | 1 | [0.68892,1] | [1.00190,1.27528] |
+| ½,1,2 | 16 | [−0.00607,0.12309] | [−2.06459,2.06459] |
+| 2,1,½ | 16 | [−0.00331,0.27733] | [19.20126,25.04091] |
+
+The ramp distinguishes both designs even though both observation strips
+lie entirely on the unchanged middle panel. No front count is inferred.
+三角载荷下两测带虽在未改动的中段，仍能区分两种布置。未判断前沿数目。

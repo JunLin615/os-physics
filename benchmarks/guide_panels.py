@@ -114,7 +114,7 @@ def propose(data, strain, end, dual, bias, slope, width):
     return kinematic(p, width, *uv), static(p, width, bubbles)
 
 
-def study(p, depth=10, cuts=(Q(1, 2),), *, shared=False, area_depth=None, strips=None):
+def study(p, depth=10, cuts=(Q(1, 2),), *, shared=False, area_depth=None, strips=None, ratios=None):
     if type(p) is not int or p < 2 or type(depth) is not int or depth < 0:
         raise ValueError("order >=2 and nonnegative depth required")
     data = basis(p)
@@ -122,6 +122,12 @@ def study(p, depth=10, cuts=(Q(1, 2),), *, shared=False, area_depth=None, strips
     edges = [Q(), *map(Q, cuts), Q(1)]
     if any(a >= b for a, b in zip(edges, edges[1:])):
         raise ValueError("strictly increasing interior cuts required")
+    if ratios is not None:
+        ratios = tuple(map(Q, ratios))
+        if len(ratios) != len(edges)-1 or min(ratios) <= 0:
+            raise ValueError("one positive stiffness ratio per panel required")
+        if not shared or area_depth is not None or strips is None:
+            raise ValueError("graded springs require shared seams and strip observations only")
     patches = []
     systems = {}
     for left, right in zip(edges, edges[1:]):
@@ -136,7 +142,8 @@ def study(p, depth=10, cuts=(Q(1, 2),), *, shared=False, area_depth=None, strips
         trace = np.array(result["trace_m"])
         strain, end = strains(displacement(data, trace))
         dual = fit(p, data, h @ trace)
-        old = certify(strain, end, dual, bias, slope, depth)["combined_N"]
+        if ratios is None:
+            old = certify(strain, end, dual, bias, slope, depth)["combined_N"]
         gap = Q()
         panels = []
         rows = []
@@ -149,15 +156,21 @@ def study(p, depth=10, cuts=(Q(1, 2),), *, shared=False, area_depth=None, strips
             rows.append((systems[w], transform, w, e, u, t, b, m))
         if shared:
             from .guide_seams import coupled
-            updates = coupled(rows, p)
+            updates = coupled(rows, p, ratios)
         else:
             updates = (propose(system, e, u, t, b, m, w)
                        for system, _, w, e, u, t, b, m in rows)
         for (_, _, w, e, u, t, b, m), ((de, du), dt) in zip(rows, updates, strict=True):
             _, _, _, energy, total, sides = contributions(
-                [a+d for a, d in zip(e, de)], u+du, [a+d for a, d in zip(t, dt)], b, m, depth)
+                [a+d for a, d in zip(e, de)], u+du, [a+d for a, d in zip(t, dt)], b, m, depth,
+                ratio=ratios[len(panels)] if ratios else Q(1))
             panels.append((w, u+du, total, sides))
             gap += w*energy
+        if ratios is not None:
+            from .guide_stripes import stripes
+            cases.append(dict(bias=bias, slope=slope, unit_seed_converged=result["within_target"],
+                              twice_gap=gap, strips=stripes(panels, gap, ratios=ratios, **strips)))
+            continue
         local = localize_panels(panels, gap, bias == 0, depth)
         combined = [[max(a, c), min(b, d)] for (a, b), (c, d) in zip(old, local)]
         if any(a > b for a, b in combined):
@@ -173,6 +186,8 @@ def study(p, depth=10, cuts=(Q(1, 2),), *, shared=False, area_depth=None, strips
     report = dict(order=p, depth=depth, cuts=edges[1:-1], cases=cases)
     if strips is not None:
         report["strips"] = strips
+    if ratios is not None:
+        report["ratios"] = ratios
     if shared:
         report["shared"] = True
     if area_depth is not None:

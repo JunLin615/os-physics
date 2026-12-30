@@ -129,8 +129,12 @@ def localize_panels(panels, gap, symmetric, depth):
     return [interval(row, 1) for row in rows]
 
 
-def contributions(strain, end, dual, bias, slope, depth):
+def contributions(strain, end, dual, bias, slope, depth, *, ratio=Q(1)):
     """Evaluate a rational upper bound on twice the dimensionless duality gap."""
+    ratio = Q(ratio)
+    if ratio <= 0:
+        raise ValueError("positive stiffness ratio required")
+    factor = ratio/(1+ratio)
     p = len(end)-1
     bulk = Q()
     for e, t, weight in zip(strain, dual, (1, 1, 2), strict=True):
@@ -140,7 +144,7 @@ def contributions(strain, end, dual, bias, slope, depth):
     pressure = -dual[0].sum(axis=0)[:p+1]
     pressure[0] += bias
     pressure[1] += slope
-    spring = sum(q*(q-2*x)/(2*j+1) for j, (q, x) in enumerate(zip(pressure, end)))
+    spring = sum(q*(q/ratio-2*x)/(2*j+1) for j, (q, x) in enumerate(zip(pressure, end)))
     # Vary the X-independent part of xx stress freely, preserving the
     # total of the X-mean stress and signed contact pressure at every Y.
     mean = dual[0][0, :p+1]
@@ -155,12 +159,12 @@ def contributions(strain, end, dual, bias, slope, depth):
         low, high, _ = positive(sign*pressure, depth)
         sides.append((low, high))
         primal = positive(excess, depth)[2]
-        spring += 2*high+primal
+        spring += 2*high+ratio*primal
         threshold = sign*total
         threshold[0] -= 1
         a, b, lower_square = positive(threshold, depth, underestimate=True)
-        new_sides.append((a/2, b/2))
-        optimized += primal-lower_square/2
+        new_sides.append((factor*a, factor*b))
+        optimized += ratio*primal-factor*lower_square
     if min(bulk, spring) < 0:
         raise ArithmeticError("negative energy gap")
     return bulk, spring, sides, optimized, total, new_sides

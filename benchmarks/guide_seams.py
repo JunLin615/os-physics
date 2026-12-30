@@ -49,7 +49,7 @@ def restrict_design(global_design, transform):
     return (r[:size, :size] @ values).reshape(matrix.shape), r[:n, :n] @ change
 
 
-def solve_system(rows, p, dual):
+def solve_system(rows, p, dual, ratios=None):
     """Assemble a common block and one private block per panel."""
     shared = shared_designs(p, len(rows))[int(dual)]
     common = shared[0].shape[1]
@@ -79,12 +79,14 @@ def solve_system(rows, p, dual):
         boundary = np.zeros((len(g), size))
         boundary[:, indices] = v @ np.column_stack((trace, change))
         boundaries.append((boundary, float(width)*g, start, u if dual else load))
+    k = np.concatenate([np.full(len(entry[1]), float(ratios[i]) if ratios else 1.)
+                        for i, entry in enumerate(boundaries)])
     B, weights, start, target = map(np.concatenate, zip(*boundaries))
     trial = start
     for _ in range(8):
         sign = np.where(abs(trial) > 1, np.sign(trial), 0.)
-        curvature = 1-abs(sign)/2 if dual else abs(sign)
-        rhs = target-sign/2 if dual else target+sign
+        curvature = 1-abs(sign)*k/(1+k) if dual else abs(sign)*k
+        rhs = target-sign*k/(1+k) if dual else target+sign*k
         lhs = gram+B.T @ ((weights*curvature)[:, None]*B)
         coeff = np.linalg.solve(lhs, force+B.T @ (weights*(rhs-curvature*start)))
         trial = start+B @ coeff
@@ -94,13 +96,13 @@ def solve_system(rows, p, dual):
     return exact[:common], exact[common:].reshape(len(rows), local)
 
 
-def coupled(rows, p):
+def coupled(rows, p, ratios=None):
     """The same rational coefficients are restricted to both sides of each cut."""
     count = len(rows)
     if count < 2 or p < 2*count-1:
         raise ValueError("shared seams need at least two panels and order >= 2*panels-1")
-    uv, local = solve_system(rows, p, False)
-    airy, bubbles = solve_system(rows, p, True)
+    uv, local = solve_system(rows, p, False, ratios)
+    airy, bubbles = solve_system(rows, p, True, ratios)
     (strain, end), dual = shared_fields(p, *uv.reshape(2, p, count+1), airy.reshape(p-1, -1))
     for i, (_, transform, width, *_) in enumerate(rows):
         r = transform[:p+1, :p+1]
