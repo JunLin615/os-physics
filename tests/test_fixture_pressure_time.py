@@ -1,5 +1,6 @@
 import unittest
 
+from benchmarks.fixture_pressure_crossing import crossing
 from benchmarks.fixture_pressure_time import split
 
 
@@ -29,3 +30,21 @@ class PressureTime(unittest.TestCase):
             split(a, b, clock)
         b["unresolved"] = "history"
         self.assertEqual(split(a, b, clock)["unresolved"], [None, "history"])
+
+    def test_matched_crossings(self):
+        a, b = report(1, -4., 2.), report(2, 1., 3.)
+        self.assertIn("unresolved", crossing(a, b))
+        for r, key, start in ((a, "mechanical_x2", 1.1e-6), (b, "full", .9e-6)):
+            for point in r["rows"][1]["traces"][key]:
+                point.update(tilt_nrad=start-point["time_s"], tilt_rate_nrad_s=-1.)
+        out = crossing(a, b, jitter=1.e-8)
+        self.assertNotIn("unresolved", out)
+        self.assertEqual(out["effects"]["replay"]["sign"], 1)
+        self.assertEqual(out["effects"]["live"]["sign"], -1)
+        lo, hi = out["replay_minus_live_s"]
+        self.assertLess(lo, 2.e-7)
+        self.assertGreater(hi, 2.e-7)
+        self.assertIn("unresolved", crossing(a, b, jitter=1.e-7))
+        self.assertIn("unresolved", crossing(a, b, margin=1.))
+        with self.assertRaises(ValueError):
+            crossing(a, b, jitter=-1.)
