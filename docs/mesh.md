@@ -2732,3 +2732,30 @@ specified patch and thermal network assumptions only.
 峰值为 5000、6500、7000、9000 W/m² 时条件余量约为 +611、+20、
 −174、−945 nK。末两项未决。原线性分布峰值同为 9000 W/m²，仅计
 该固定形状时余量为 +342 nK。限于给定斑块与热网络假设。
+
+### Bounding the relocation shape / 转移热流的均方根和分区功率
+
+At the preceding peak of 9000 W/m² add `--spill-rms-W-m2 5510`
+and optionally `--spill-imbalance-W 0.02` or `0.03`. Both apply to
+the normalized 100 mW source at every instant. The imbalance is the
+absolute difference of powers in the two depth halves. For weak-side
+power p, the integrated squared flux in unit coordinates must be at
+least 10[p²+(0.1−p)²]. Use this to restrict p with outward rounding.
+The weak side carries the larger weight in the relaxed quadratic
+form. Assign it at most the total second moment budget less the
+strong side's minimum 10(0.1−p)², also respecting the peak. This
+bound and the magnitude of the residual bead load are nondecreasing
+in p. Use the weakest-side maximum power for the upper estimate.
+
+RMS alone with that peak gives −165 nK. Limiting the imbalance to
+20 or 30 mW gives +22 or −59 nK. Only the former condition separates
+the outer set. The profile constraints are synthetic assumptions.
+
+上节峰值取 9000 W/m²，加 `--spill-rms-W-m2 5510`，另可指定
+`--spill-imbalance-W 0.02` 或 `0.03`。每一时刻按 100 mW 归一化，
+限制斑块内空间均方根以及两个半区功率差的绝对值。弱接触侧功率 p
+按上述通量平方积分下界向外取整约束。弱侧在松弛二次型中权重较大，
+分配给它的平方积分上限还要扣除强侧至少需要的 10(0.1−p)²，
+并保留峰值限制。该上限与残余珠载荷绝对值均随 p 非减，故用弱侧
+功率最大值求上界。只加均方根时余量 −165 nK，再限功率差为
+20、30 mW 时分别 +22、−59 nK。仅 20 mW 情形可分离，条件均为合成。
