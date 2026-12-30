@@ -2271,3 +2271,24 @@ radii below 3.437 and 2.784 K/W at 0.01 and 0.02 Hz. These are
 scenario limits, without a specimen confidence statement.
 上述 ±5% 和 ±2% 为假设研究区间，远端热阻半径如上，不能当作
 样件的置信区间。
+
+### Relative port uncertainty / 相对端口误差
+
+Add `response_ratio=[3,2,0]` to the preceding fin_impedance case
+for bead 2 divided by bead 1 under left heating. In general give
+[numerator, denominator, drive] in matrix port numbering. Each
+frequency returns [real, imaginary, radius] or null for unresolved
+denominator. With nominal ratio r, take the difference of the
+two output port solutions with coefficients (1,−r) before computing
+perturbation energy. Symmetry gives the change in Zₐd−rZᵦd.
+Divide its bound by the denominator magnitude lower limit.
+Use the tighter of this and separate bounds. The example's two
+radii decrease from 0.2042/0.2898 to 0.1386/0.2181. Loaded clock
+fits also use these bounds.
+
+上例加 response_ratio=[3,2,0] 即左端激励下第二珠除以第一珠。
+端口按矩阵编号，依次指定分子、分母、激励。逐频率给实虚部和
+半径，分母未决返回空值。以名义比值 r 先将两观测端口解按
+(1,−r) 组合，再求扰动能量。由对称性得到分子扣除 r 倍分母
+的变化界，再除以分母模下界，与分开估计取较小者。加载时钟
+入口也采用此界。

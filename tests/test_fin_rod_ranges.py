@@ -62,3 +62,22 @@ class RodRanges(unittest.TestCase):
         for bad in (dict(length_m=[.1,.2]),dict(side_W_m_K=[0,1]),dict(capacity_J_m_K=[1,2])):
             with self.assertRaises(ValueError):
                 solve(dict(self.a,rod_ranges=bad))
+
+    def test_joint_ratio(self):
+        ref = solve(dict(self.a,rod_ranges=self.ranges,response_ratio=[3,2,0]))
+        for j,(x,y,r) in enumerate(ref["response_ratio"]):
+            z = matrix(ref)[j]
+            p,q = [row[0] for row in ref["radius_K_W"][j][2:]]
+            self.assertLess(r,(q+p*abs(complex(x,y)))/(abs(z[2,0])-p))
+        for vals in itertools.product(*self.ranges.values()):
+            z = matrix(solve(dict(self.a,**dict(zip(self.ranges,vals)))))
+            for m,(x,y,r) in zip(z,ref["response_ratio"]):
+                self.assertLess(abs(m[3,0]/m[2,0]-complex(x,y)),r)
+
+    def test_identity_and_zero(self):
+        r = solve(dict(self.a,rod_ranges=self.ranges,response_ratio=[2,2,0]))
+        for x,y,s in r["response_ratio"]:
+            self.assertAlmostEqual(x,1.)
+            self.assertAlmostEqual(s,0.)
+        with self.assertRaises(ValueError):
+            solve(dict(self.a,response_ratio=[1,2,8]))

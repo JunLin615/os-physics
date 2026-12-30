@@ -56,7 +56,8 @@ def _wire(s, b, mass, side, tail=()):
     return b*z/np.tanh(z)
 
 
-def _impedance(s, k, c, h, dx, capacities, wires, links, *, report=False, tilt=0., complex_work=False):
+def _impedance(s, k, c, h, dx, capacities, wires, links, *, report=False, tilt=0., complex_work=False,
+               ratio=None):
     """Condense each interval exactly, retaining both endpoints and all beads."""
     leads = np.array([_wire(s, *wire) for wire in wires])
     n = len(dx)+1
@@ -87,6 +88,13 @@ def _impedance(s, k, c, h, dx, capacities, wires, links, *, report=False, tilt=0
         raise ArithmeticError("unresolved port admittance") from error
     if not report:
         return fields[ports]
+    if ratio is not None:
+        a,b,d = ratio
+        numerator,denominator = fields[ports[a],d],fields[ports[b],d]
+        column = np.zeros(len(Y),dtype=complex)
+        if denominator:
+            column = fields[:,a]-(numerator/denominator)*fields[:,b]
+        fields = np.column_stack([fields,column])
     losses = []
     beads = fields[n:]
     for j, (ends, coupling, diagonal) in enumerate(segments):
@@ -172,7 +180,7 @@ def _radius(s, z, losses, geometry, rates, probes, ranges, box, *, tilt=None):
     conduction,storage,eta,eta_storage,_ = box
     if omega:
         eta = max(eta,eta_storage)
-    energy = np.zeros(len(z))
+    energy = np.zeros(z.shape[1])
     for link, loss in zip(geometry[-1],losses):
         weight = max((rates[i]["contact_W_K"] for i in np.flatnonzero(link)), default=0.)
         if tilt is None:
@@ -198,10 +206,15 @@ def _radius(s, z, losses, geometry, rates, probes, ranges, box, *, tilt=None):
 
 
 def solve(*, length_m, axial_W_m_K, capacity_J_m_K, side_W_m_K, probes, frequency_Hz,
-          probe_ranges=None, rod_ranges=None):
+          probe_ranges=None, rod_ranges=None, response_ratio=None):
     """Return real and imaginary impedance matrices, ports left, tip, then beads."""
     geometry = _geometry(length_m, axial_W_m_K, capacity_J_m_K, side_W_m_K, probes)
     box = _rod_box(geometry,rod_ranges)
+    ports = 2+len(probes)
+    if response_ratio is not None and (
+            not isinstance(response_ratio,list) or len(response_ratio)!=3 or
+            any(type(j) is not int or not 0<=j<ports for j in response_ratio)):
+        raise ValueError("use [numerator port, denominator port, drive port]")
     if rod_ranges is not None and probe_ranges is None:
         probe_ranges = [{} for _ in probes]
     freq = _array(frequency_Hz)
@@ -211,14 +224,32 @@ def solve(*, length_m, axial_W_m_K, capacity_J_m_K, side_W_m_K, probes, frequenc
         Z = np.array([_impedance(2j*np.pi*f, *geometry) for f in freq])
     else:
         rates = _uncertainty(probes, probe_ranges)
-        values, radii = [], []
+        values, radii, joint = [], [], []
         for f in freq:
             s = 2j*np.pi*f
-            z, losses = _impedance(s, *geometry, report=True,complex_work=True)
-            values.append(z)
-            radii.append(_radius(s,z,losses,geometry,rates,probes,probe_ranges,box).tolist())
+            z, losses = _impedance(s,*geometry,report=True,complex_work=True,ratio=response_ratio)
+            bounds = _radius(s,z,losses,geometry,rates,probes,probe_ranges,box)
+            values.append(z[:,:ports])
+            radii.append(bounds[:ports,:ports].tolist())
+            if response_ratio is not None:
+                joint.append(bounds[-1,response_ratio[2]])
         Z = np.array(values)
     result = dict(frequency_Hz=freq.tolist(), real_K_W=Z.real.tolist(), imag_K_W=Z.imag.tolist())
     if probe_ranges is not None:
         result["radius_K_W"] = radii
+    if response_ratio is not None:
+        a,b,d = response_ratio
+        rows = []
+        for j,z in enumerate(Z):
+            lower = abs(z[b,d])-(radii[j][b][d] if probe_ranges is not None else 0.)
+            if lower<=0:
+                rows.append(None)
+                continue
+            r = complex(z[a,d]/z[b,d])
+            radius = 0.
+            if probe_ranges is not None:
+                separate = radii[j][a][d]+abs(r)*radii[j][b][d]
+                radius = min(joint[j],separate)/lower
+            rows.append([r.real,r.imag,float(radius)])
+        result["response_ratio"] = rows
     return result
