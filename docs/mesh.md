@@ -659,3 +659,31 @@ lead_W_K。引线接参考热浴。独立 loaded 计算将探头温度附在各�
 改变接触系数和热容维持 5 ms 时间常数，16×16×1 一致热容下合成
 超温时长由 23.658 降到 16.189 ms，无负载为 24.493 ms。粗网格
 可完全漏报，尚未确定空间误差。
+
+### Cross-check a loaded strip / 带负载条带的独立复算
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.panel_bead_tensor --nx 4 8 16 --ny 8 10 16 20 24 32 40
+python -m benchmarks.panel_bead_tensor --nx 16 --ny 20 40 --lead .01
+```
+
+An independent z-invariant Q2 assembly cuts the trace at the sensor ends.
+Three Gauss nodes per clipped interval integrate all quartic products.
+The physical depth is 10 mm, including in the bead contact integral.
+At 10000 W/(m² K), no lead, 16 normal elements, and 16/20/24/32/40
+transverse elements, the alarm spans 16.766/16.755/16.762/16.763/16.762 ms.
+A 20-element grid puts both strip edges at element boundaries. That
+alignment alone does not ensure agreement with finer grids. At 40
+transverse elements the weaker 1000 W/(m² K) contact gives 24.133 ms,
+falling to zero with 0.01 W/K lead loss and the same 5 ms time constant.
+Capacity changes as above. A vanishing contact at fixed time constant
+recovers the nonloading probe without a lead. The temporal classifier
+is shared with the tetrahedral calculation. No spatial bound is inferred.
+
+独立二阶张量积模型假定深度方向均匀，接触面积计入 10 mm 厚度。
+按探头边界裁剪后每段用三点高斯积分。强接触无引线、法向 16 格时，
+横向 16/20/24/32/40 格分别为 16.766/16.755/16.762/16.763/16.762 ms。
+20 格恰好对齐探头边缘，仍有偏差。横向 40 格弱接触从 24.133 ms
+降到带 0.01 W/K 引线的零时长，热容同步调整。无引线时接触趋零且
+保持时间常数可恢复无负载探头。时长判定与四面体共用，无空间误差界。
