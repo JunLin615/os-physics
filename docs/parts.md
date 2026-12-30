@@ -917,3 +917,28 @@ python -m benchmarks.stop_footprint --axial 2 --shape 1 1 --corner 0 1 --emit 4.
 1 0，八格时为 0 1。--emit 按秒给出独立平衡输入。所有节点按
 1 K/s 同步升温，包含内部截面。只比较力学离散，未求解热传导。
 示例在 4.375 s 的法向力约 −0.778302 N。
+
+### Diffusion and missed pairs / 扩散与成对漏检
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for n in 1 2 4 8 16; do python -m benchmarks.stop_gradient --gap-nm 440 --steps "$n"; done
+```
+
+The synthetic 20 mm bar has two axial cells, the distributed upper corner
+load (0.5 N), and both ends ramping from 300 to 310 K over 10 s. Backward
+Euler supplies interior temperatures. Between saves interpolate nodal
+temperature linearly. For a fixed mask the condensed excess is quadratic.
+Subdivide its three Bernstein coefficients until each spring's controls
+agree in sign with its mask. Integrate by averaging the force controls
+times duration. Times in each piece are relative to start_s. Omit uncertain
+intervals from covered_impulse_N_s and report them even for equal end masks.
+Floating point signs are diagnostic only. There is no thermal feedback.
+
+合成杆长 20 mm，轴向两格，上角分布力 0.5 N，两端 10 秒内从 300 升至
+310 K。后向欧拉求内部温度，保存点之间按节点线性插温。固定活动集下
+凝聚过盈是二次式，递分至各弹簧的 Bernstein 系数均符合假定符号，
+按力系数均值乘时长积分。子段时间相对 start_s，未决段单列且不计入
+已覆盖冲量。一步时两端时刻都脱开，中间仍有接触。上述步数对应已覆盖
+冲量约 5.734、1.513、0.292、0.00142、0 N s。浮点符号仅作诊断，
+无热反馈，未证明连续体脱开。
