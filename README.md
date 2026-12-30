@@ -494,3 +494,34 @@ open. See [coupled contact events](docs/parts.md#coupled-contact-events--耦合�
 | Does restarting restore force balance? / 重启能恢复力平衡吗？ | [Mechanical history · 力学历史](docs/surface_contact.md#restart-after-compression--往返后重平衡) |
 | What changes when the filter is refined? / 细化滤波会改变什么？ | [Lag discretization · 滞后离散](docs/base_drift.md#isolating-the-lag-step--分离滞后离散效应) |
 | Do asymmetric starts select the same state? / 非对称初场是否选中同一状态？ | [Photothermal feedback · 光热反馈](docs/feedback_solid.md#shared-asymmetric-thermal-starts--共用非对称温度初场) |
+
+## Can the heat solver change whether a stop engages? / 热求解会改变接触判定吗？
+
+From the installed checkout run the following synthetic comparisons.
+The same two-cell bar and distributed traction are used for all three
+heat histories in the first command. Inspect cases → fem, backward and
+continuous → detached_maxima for the largest free projection and its time.
+With a 440 nm gap, only the thermal finite elements predict contact.
+The other two methods sample axial series at the same nodes. All three
+interpolate nodal temperatures between saves. The second command shows
+the active samples and the intervals that still have uncertain signs.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.stop_ramp --steps 8
+python -m benchmarks.stop_gradient --gap-nm 440 --steps 8
+```
+
+安装后从仓库运行。首条命令固定两格合成杆与分布面力，查看三种热历程
+的 detached_maxima。间隙 440 nm 时，只有热有限元预测接触。另两种
+方法在同节点采样轴向级数。三者均在保存点之间线性插温。第二条命令
+列出受力样点与符号未决的区间。见[独立温场](docs/parts.md#same-ramp-independent-temperatures--同步升温的独立温场)。
+
+| Question / 问题 | Reproduction guide / 复算说明 |
+|---|---|
+| How much noise does fitting drift amplify? / 拟合漂移放大多少噪声？ | [Short records · 短窗](docs/correlate.md#local-linear-baselines--各通道线性基线) |
+| How much does a different heat grid change a reading? / 热网格改变多少读数？ | [Fixed gains · 固定增益](docs/mesh.md) |
+| Is a clock effect stable under damping? / 阻尼会改变时钟影响吗？ | [Joint controls · 联合控制](docs/fixture_transfer.md) |
+| Is the returning plate hotter? / 平板回程更热吗？ | [Moving footprint · 移动热面](docs/surface_contact.md) |
+| Can a repeated mode be cut safely? / 截重根的读数可靠吗？ | [Beam exposures · 梁曝光](docs/base_drift.md) |
+| Can final values hide an interaction? / 末值会掩盖交互作用吗？ | [Common times · 共同采样](docs/feedback_solid.md#shared-times-on-the-illuminated-face--受光面共同时刻) |
