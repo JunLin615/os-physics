@@ -114,9 +114,14 @@ if __name__ == "__main__":
     parser.add_argument("--lags", nargs=2, type=Q, required=True)
     parser.add_argument("--divisions", type=int, default=1)
     parser.add_argument("--rounded-caps", action="store_true")
+    parser.add_argument("--rebuild-positions", action="store_true")
     args = parser.parse_args()
     inputs = [loads(getattr(args, k).read_text()) for k in ("reference", "trial", "before", "after")]
     runs, histories, flags = inherited_runs(*inputs, rounded_caps=args.rounded_caps)
+    if args.rebuild_positions:
+        from .shoe_chart_error import rebuild
+        runs, charts = zip(*(rebuild(rows, motion)
+                             for rows, motion in zip(runs, inputs[2:], strict=True)))
     marked = set().union(*flags.values())
     result_balance = [balance(report["history"][-1], {i for s, i in marked if s == side})
                       for side, report in enumerate(inputs[:2])]
@@ -124,4 +129,6 @@ if __name__ == "__main__":
                    divisions=args.divisions, shift=args.offset_fm/10**15)
     result.update(histories=histories, flags={k: sorted(v) for k, v in flags.items()},
                   rounded_caps=args.rounded_caps, balance=result_balance)
+    if args.rebuild_positions:
+        result["position_errors"] = charts
     print(json.dumps(result, allow_nan=False))

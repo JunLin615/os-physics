@@ -6256,3 +6256,54 @@ error or validate the physical friction law.
 对命中至少一个片标记的分配热量去重，未标片的未决链另见历程。
 合成 1 J 中即使标记 0.5 J，储热仍可精确闭合。不同段相反的
 2⁻⁵⁴ J 入热变化也会在末账相消。不能据此确定局部温差误差或验证摩擦定律。
+
+### Rounding along a moving face / 运动面内的位置舍入
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+PYTHONPATH=.:tests python -Werror -m unittest test_shoe_chart_error test_shoe_lag_interval test_shoe_clock_flow test_shoe_work_locations
+python -Werror -m benchmarks.shoe_lag_interval ../insulated.json ../shifted.json ../insulated-motion.json ../shifted-motion.json --rounded-caps --lags 0 0 --depth 24 --offset-fm 603/1024 --tolerance-fm 1 --rebuild-positions
+```
+
+Repeat without `--rebuild-positions` for the original floating chart.
+The option keeps the saved binary64 vertices and computed strip
+weights. It rebuilds the trajectory in two steps using exact ratios.
+First use the ordinary floating shoe point and recompute the three
+signed double areas from endpoint and mixed cross products. Then
+also compute the shoe point exactly from the same weighted vertices.
+Only the latter chart feeds the new matching graph. In
+`position_errors`, each side lists signed [lower, upper] bounds
+in metres for y and z per piece. `determinant_yz_m` gives first
+minus original, `interpolation_yz_m` gives second minus first and
+`total_yz_m` directly bounds second minus original. The quartic
+numerator of a difference and the product denominator share one
+Bernstein basis on the whole piece. Positive denominator controls
+make the ratio a convex combination of corresponding coefficient
+ratios. Round the extremes outward. This preserves cancellation.
+
+The original face and times are frozen. If any exact area weight
+goes negative, even between endpoints, `inside_exact_face` is false.
+Treat that result as a conditional extrapolation. Reassigning a
+partner requires revisiting contact, slip, power and heat histories.
+This experiment holds them fixed. It excludes errors in saved vertices,
+strip quadrature and material coordinates, and uses the original
+position tolerance. For a synthetic edge starting at 1 m, a point
+at 1 + 2⁻⁵³ m rounds to 1 m. In a 10 mm material chart on a 1 m
+edge this loses 0.01 × 2⁻⁵³ m. The two static paths with equal
+1 J capacity match 0 J at zero tolerance and 1 J at that distance.
+
+省略 `--rebuild-positions` 可复算原浮点轨迹。以保存的二进制顶点和
+条带权重为准，先保留鞋点浮点插值，用端点及交叉项的精确叉积重建
+三项有向二倍面积，再把鞋点插值也改为同一组输入的精确有理运算。
+后者用于匹配。输出 `position_errors` 分两侧逐片列 y、z 的有符号
+[下界, 上界]，单位 m。`determinant_yz_m` 为第一步减原值，
+`interpolation_yz_m` 为第二步减第一步，`total_yz_m` 直接算第二步
+减原值。差值的四次分子与分母积在整片上共用 Bernstein 基。分母控制值
+均正，差值即对应系数比的凸组合，取极值向外舍入，保留抵消。
+
+固定原面和时段。若精确面积权重在片内任一点为负，含端点之间的极小值，
+`inside_exact_face` 为假，匹配仅供原面条件外推。改配对需重解接触、
+滑移、功率与热史，本实验冻结这些量。不包保存顶点、条带求积和材料坐标
+的输入误差，不改变原位置判据。合成边长 1 m，起点 1 m，点坐标
+1 + 2⁻⁵³ m 舍入到 1 m，映至 10 mm 材料边时少了 0.01 × 2⁻⁵³ m。
+两条各 1 J 的静止路径在零容差匹配 0 J，容差等于上述偏差时匹配 1 J。
