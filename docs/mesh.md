@@ -4957,3 +4957,30 @@ neither discretization errors nor dependency sensitivity elsewhere.
 分别 100、1246 片。再输入时两种投影算术路径差小于 6e−13 N。
 独立笛卡尔二次组装分别用轴向积分和四面体二阶矩，反力分量差小于
 1.2e−12 N。仅为本环境观测，未排除离散误差或其他环境差异。
+
+### Separate assembly and reaction arithmetic / 分离组装与反力算术
+
+In two environments with the same checkout use one thread and run
+`python -Werror -m benchmarks.layer_ledger > ../a.json`, changing the
+filename to b.json on the second run. Then compare with
+`python -Werror -m benchmarks.layer_ledger ../a.json ../b.json`.
+Use only snapshots of the same synthetic 2×1×1 Cartesian reference.
+
+For weight w, displacement u, reaction residual r = Ku−f and an extension
+v agreeing with w on the clamp, write Δ for second minus first. The change
+in wᵀr is exactly
+
+    vᵀ(ΔK)u₂ − vᵀΔf + (vᵀK₁)Δu + (w−v)ᵀΔr.
+
+The first transpose solve aims to make the third term small because
+Δu vanishes on the clamp. The fourth uses only free residuals. Add the
+change in scalar evaluation error to recover the displayed reading
+difference. Exact fractions use the stored binary snapshots. Individual
+terms depend on the extension and comparison order.
+
+两环境相同检出、单线程各保存一次快照，按第二次减第一次比较。
+只用同一合成 2×1×1 笛卡尔独立组装参照。上式依次为刚度、载荷、
+伴随残差、自由残差项。权 w 在自由度为零，延拓 v 在夹持面与它相同，
+按第一套转置方程求自由分量。夹持位移差为零。另加读数求值误差变化，
+以冻结二进制数据的有理数逐项核平。分项取决于顺序和延拓。
+此处不估计连续体误差，也未对生产稀疏组装作同样分解。
