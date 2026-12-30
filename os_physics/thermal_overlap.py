@@ -53,10 +53,22 @@ def _pieces(local, target):
 
 
 def _fraction(local):
-    """A repeated vertex has zero volume even if LU leaves a spurious pivot."""
-    if len(set(map(tuple, local))) < 4:
-        return 0.
-    return abs(np.linalg.det(local))
+    """Absolute determinant of stored binary vertices, rounded only at the end."""
+    # Each denominator is a power of two. Clear them one row at a time
+    # to keep integer products small even on very thin clipped pieces.
+    rows = []
+    scale = 1
+    for row in local.tolist():
+        ratios = [x.as_integer_ratio() for x in row]
+        d = max(q for _, q in ratios)
+        rows.append([p*(d//q) for p, q in ratios])
+        scale *= d
+    (a, b, c, d), (e, f, g, h), (i, j, k, l), (m, n, o, p) = rows
+    # Laplace expansion by the first two rows.
+    det = ((a*f-b*e)*(k*p-l*o) - (a*g-c*e)*(j*p-l*n)
+           + (a*h-d*e)*(j*o-k*n) + (b*g-c*f)*(i*p-l*m)
+           - (b*h-d*f)*(i*o-k*m) + (c*h-d*g)*(i*n-j*m))
+    return abs(det)/scale
 
 
 def _candidates(points, axes, shape):

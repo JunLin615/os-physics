@@ -136,7 +136,7 @@ def _limits(specs):
 
 def _above(points, excess, volumes):
     """Volume, first moment and integrated excess in the open half-space."""
-    from .thermal_overlap import _pieces
+    from .thermal_overlap import _pieces, _fraction as leaf_fraction
 
     total = np.zeros(5)
     for x, e, volume in zip(points, excess, volumes, strict=True):
@@ -146,7 +146,7 @@ def _above(points, excess, volumes):
             total += volume*np.r_[1., x.mean(axis=0), e.mean()]
             continue
         for u, y in _pieces(np.eye(4), e[:, None]):
-            total += volume*abs(np.linalg.det(u))*np.r_[1., u.mean(axis=0) @ x, y.mean()]
+            total += volume*leaf_fraction(u)*np.r_[1., u.mean(axis=0) @ x, y.mean()]
     return total
 
 

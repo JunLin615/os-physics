@@ -43,3 +43,26 @@ class Overlay(unittest.TestCase):
     def test_surviving_overlay(self):
         from benchmarks.layer_axes import capture
         self.assertEqual(len(capture(3)[3]["active"]), 13)
+
+    def test_distinct_coplanar_and_thin(self):
+        from benchmarks.leaf_volume import rectangles
+        from os_physics.thermal_overlap import _fraction
+        cases = list(rectangles())
+        self.assertEqual(len(cases), 42)
+        for flat, thin in cases:
+            self.assertEqual(len(set(map(tuple, flat))), 4)
+            self.assertEqual(determinant(flat), 0)
+            self.assertEqual(_fraction(flat), 0)
+            exact = abs(determinant(thin))
+            self.assertGreater(exact, 0)
+            self.assertEqual(sum(map(Q, thin[3])), 1)
+            self.assertEqual(_fraction(thin), float(exact))
+
+    def test_dense_and_subnormal(self):
+        from os_physics.thermal_overlap import _fraction
+        rng = np.random.default_rng(814)
+        for local in rng.dirichlet(np.ones(4), size=(40, 4)):
+            self.assertEqual(_fraction(local), float(abs(determinant(local))))
+        thin = np.eye(4)
+        thin[0] = [2.**-1074, 0., 0., 1.]
+        self.assertEqual(_fraction(thin), 2.**-1074)

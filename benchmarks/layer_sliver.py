@@ -34,9 +34,9 @@ def leaves(bary, exact):
     return records
 
 
-def study(target=3):
+def study(target=3, *, slabs=3):
     model = case(True)[0]
-    source = mesh.solve(**dict(model["source"], shape=[3, 1, 1]))
+    source = mesh.solve(**dict(model["source"], shape=[slabs, 1, 1]))
     sx, _, sv, _, size = _grid(source)
     tx, _, _, lo, width = _grid(mesh.solve(**model["target"]))
     unit = (tx-lo[:, None, :])/width[:, None, :]
