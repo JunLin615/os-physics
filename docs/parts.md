@@ -655,6 +655,21 @@ would put the first crossing at 2.16327 s because of initial clearance.
 2.16327 s。容差只控制括区间宽度，多次穿越可能漏报，须独立加密热时程、
 网格和接触积分。限准静态，无撞击。
 
+Optionally add `"substeps":12` inside `readout` to solve mechanics at
+12 equal subintervals of each thermal interval before checking for
+crossings. Read `intervals` for the sampled loads and `trapezoid_N_s`
+for the total normal impulse estimate. The synthetic pulse gives
+2696.541 N s at 12 subdivisions and 4622.642 N s at one. The impulse
+uses the uniform sampling grid without bisection points. Refining the
+mechanical sampling cannot recover missing thermal history, and the
+trapezoidal estimate has no error bound. Compare the [displacement
+interpolant](solid.md#which-field-should-be-interpolated--插值对象与冲量).
+
+在 readout 中可加 `"substeps":12`，每个热区间先按 12 等分插值温度并
+重算力学，再搜索阈值。intervals 给出采样载荷，trapezoid_N_s 仅按均匀
+等分点作梯形求积，不含二分点。示例 12 等分为 2696.541 N s，一段则为
+4622.642 N s。仍可能遗漏段内变化，不能恢复缺失的热历程或给出求积误差界。
+
 ### Work during opening and closure / 开合过程做功
 
 ```sh
