@@ -2053,3 +2053,31 @@ Ritz 延迟与正驱动增益 g。每格仿射插值 y(t)，插值余量 m，Q2 
 37.11347 ms、g≈0.999782，未舍入见证点的两窗最坏偏差分别低于
 7.03、2.37 nm。空间模型变化可模拟约 43 µs 钟差。条件集合未计入
 运算和连续体误差，未用实测时钟。
+
+### Delayed holdouts / 延后曝光留出
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.base_probe_patch_holdout
+```
+
+Freeze the preceding witness and shift both models' exposures equally.
+Evaluate Ritz windows directly at the off-grid delay with 40-decimal
+pole integrals. For Q2 use direct matrix exponentials, static correction
+and the causal modal remainder. Positive differences mean scaled Ritz
+above corrected Q2. Keep uncovered shifts and inconclusive residuals.
+
+At the fit windows both absolute differences plus Q2 allowances lie
+below 10 nm. Shifts of 5 and 10 ms are unresolved. At 20 ms the second
+difference is +12.743 nm with 2.321 nm allowance, excluding this witness.
+Other gain and delay pairs may survive. This synthetic test keeps
+binary64 eigensystems and projections and assumes exact arithmetic for
+the comparisons. There is no spatial or rounding enclosure.
+
+冻结前述见证，两个模型的曝光同步后移。Ritz 用 40 位极点积分在
+非格点延迟直接求值，Q2 用直接矩阵指数、静态修正和因果模态余项。
+正差表示缩放后 Ritz 高于修正 Q2。保留未覆盖时移与未决残差。
+
+原拟合两窗的绝对差加 Q2 余量均小于 10 nm。后移 5、10 ms 未决。
+后移 20 ms，第二窗差 +12.743 nm，余量 2.321 nm，排除此见证。
+其他增益和延迟组合仍可能相容。合成核查固定双精度特征系和投影，
+比较假定精确运算，未包络空间与舍入误差。
