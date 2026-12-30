@@ -8901,3 +8901,65 @@ M = initial_m exp(−a/τ) (1−exp(−h/τ)) τ/h。其转角导数为零。
 模型的绝对示值仍要求初值为零。合成直接回放初值为 +20 和 −8 µm，
 固定钟率例若假设初值为零，误差超过 1 µm。按给定初值时，固定钟率
 和 −1000 ppm 两例的误差均低于 1e−17 m。
+
+### Enclose a frozen modal tail with integer arithmetic / 用整数运算复核固定模态尾项
+
+```sh
+python -m benchmarks.base_probe_modal_box
+python -m benchmarks.base_probe_modal_box --bits 128
+```
+
+For an independent gate check use
+`os_physics.modal_gate_box.averages(square, decay, projection, times, force, windows, tau=None, bits=160)`.
+Each mass-normalized mode obeys q″ + decay q′ + square q = F, starting
+at rest. Use seconds, coefficients in s⁻¹ and s⁻², force per unit modal
+mass at increasing times, and a signed projection coefficient per mode.
+The drive interpolates linearly. Pass overlapping or disjoint gates
+and optionally a first-order lag τ in seconds with zero memory. For a
+shared readout the same initial term cancels between full and retained
+predictions. The output gives rational pairs for mean projected motion.
+Freeze only the omitted modes to check truncation. This calculation
+does not enclose input rounding, eigenvectors, spatial errors or omitted
+physics.
+
+For each mode choose a power of two r near its angular frequency.
+Propagate (q, q′/r, F/r², F′/r³, filtered q, r times local area).
+Split at every knot and gate edge. Reset the local area and insert
+the exact drive and slope at each split. Scale the transition argument
+by powers of two until its infinity norm is at most 1/2. Evaluate the
+exponential polynomial by Horner steps. Stop at degree m when
+2/(2^(m+1)(m+1)!) fits in one dyadic unit and add that unit to each
+entry radius. Square back. For matrix centers A,B and radii U,V, use
+|A|V + U(|B|+V) and include the actual center division remainder
+before rounding radii upward. Sum area centers and radii exactly,
+including only the pieces inside each gate.
+
+In the earlier synthetic 120 of 180 mode example, the five omitted
+contributions are about +5.676, +1.752, +1.802, +0.9904 and +0.2835 pm.
+The earlier coherent bounds contain all five, with signs unresolved
+for the second and fourth. The integer calculation resolves those
+two for the frozen data. At 160 bits the largest interval width before
+outward binary64 conversion is below 1.65e−32 m, including the two
+adjacent-time gates. This is a retrospective numerical check.
+
+独立复算用上列 averages。质量归一模态从静止开始，满足
+q″ + decay q′ + square q = F。时间用秒，系数单位分别为 s⁻¹、s⁻²。
+给递增时刻的单位模态质量载荷、逐模态带符号投影系数和曝光窗。
+激励分段线性，窗可重叠。可加零记忆一阶滞后，τ 用秒。相同读出
+初值在完整与截断预测之差中相消。返回投影运动均值的有理区间。
+只输入遗漏模态即可核查截断，不包括输入舍入、特征向量、空间误差
+或遗漏物理效应。
+
+每模态取接近角频率的二次幂 r，推进状态为 q、q′/r、F/r²、F′/r³、
+滤波位移与局部积分乘 r。在激励节点和曝光边界切分，每段重新置入
+精确激励及斜率并清空局部积分。矩阵指数自变量按二的幂缩小到无穷
+范数不超过 1/2，以霍纳法求多项式。当 2/(2^(m+1)(m+1)!) 不超过
+一个二进制网格单位，取 m 阶并给各元素半径加该单位，再逐次平方。
+中心 A、B 及半径 U、V 的积用 |A|V + U(|B|+V) 界定，计中心除法
+余数后向上取整。精确累加各窗覆盖段的面积中心及半径。
+
+此前 180 模态保留 120 的合成例，五窗遗漏贡献依次约为
++5.676、+1.752、+1.802、+0.9904、+0.2835 pm。原相干界全部覆盖，
+其中第二和第四窗符号未决。固定输入后整数复算判明这两窗为正。
+160 位时含相邻浮点时刻的两窗在内，转为向外取整的双精度数之前
+最大区间宽度低于 1.65e−32 m。仅为事后数值复核。

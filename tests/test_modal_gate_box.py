@@ -1,0 +1,39 @@
+from fractions import Fraction as Q
+from math import factorial
+import unittest
+
+import numpy as np
+
+from benchmarks.base_probe_ritz_time import reference
+from os_physics.modal_gate_box import averages
+
+
+class GateBox(unittest.TestCase):
+    def test_triple_pole(self):
+        # y=1-(1+t+t²/2) exp(-t), integral to 1 is -2+11/(2e).
+        low, high = averages(np.array([1]), [np.float32(2)], [1], np.arange(2),
+                             [[1], [1]], [[0, 1]], 1)[0]
+        for n in (48, 49):
+            target = -2+Q(11, 2)*sum(Q((-1)**k, factorial(k)) for k in range(n))
+            self.assertLess(low, target)
+            self.assertGreater(high, target)
+        self.assertLess(high-low, Q(1, 10**42))
+
+    def test_signed_crossing_and_adjacent_times(self):
+        times = [0., .05, .2, 6.]
+        windows = [[.05, .5], [5., np.nextafter(5., 6.)], [.03, .1]]
+        force = np.array([[.2, .1], [-.9, 0.], [.1, -.5], [.3, .6]])
+        k, d, p = [4., 4.], [0., 5.], [-1., .4]
+        y = reference(k, p, force, times, .5, np.ravel(windows), 90, decay=d)
+        for (a, b), x in zip(averages(k, d, p, times, force, windows, .5), y, strict=True):
+            self.assertLess(a, Q(str(x)))
+            self.assertGreater(b, Q(str(x)))
+            self.assertLess(b-a, Q(1, 10**24))
+
+    def test_unfiltered_cancellation(self):
+        bounds = averages([100., 100.], [0., 0.], [1., -1.], [0, 1],
+                          [[1., 1.], [2., 2.]], [[0, 1]])
+        self.assertLessEqual(bounds[0][0], 0)
+        self.assertGreaterEqual(bounds[0][1], 0)
+        with self.assertRaises(ValueError):
+            averages([1], [1], [1], [0, 1], [[0], [1]], [[0, 2]])
