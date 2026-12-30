@@ -1782,3 +1782,46 @@ u = x²/(1 m) 的解析读数为 −2e−11 rad。一次旧浮点求积相减
 节点观测行现按输入可往返的十进制尺寸转为有理数，逐格积分
 拉格朗日基函数，合并镜像点、相减并除以 d 后才转双精度。
 后续场点积和求解仍有浮点误差，全局勒让德切换仍用独立泰勒式。
+
+### Installed independent grids / 安装版独立网格
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python - <<'PY' | os-physics - --fields switch/grid,switch/feedback_rad,switch/coupled/windows/0/balance_J
+import json
+from pathlib import Path
+case = json.loads(Path("examples/bow_switch.json").read_text())
+s = case["switch"]
+del s["thermal_degree"], s["lateral_degree"]
+s.update(grid=dict(cells=2, order=2, heat_cells=3, heat_order=1),
+         duration_us=.5, ends_us=[.25])
+print(json.dumps(case))
+PY
+```
+
+Replace both global thermal orders by `switch.grid`. Specify positive
+integer counts per axis for displacement and temperature (`cells`,
+`heat_cells`) and integer polynomial degrees 1–4 (`order`, `heat_order`).
+The same count and order apply on all three axes of each field.
+Integrate the coupling over common subcells and use its transpose
+for feedback. The top-level `degree` still determines the original
+static estimate. The switch has its own initial and final static trials.
+Compare the grids with the same sensor and material inputs.
+
+用 `switch.grid` 替换原两个全局温度阶次。位移和温度分别用
+`cells`、`heat_cells` 指定每轴正整数格数，用 `order`、`heat_order`
+指定 1 至 4 阶多项式。各场内三轴格数及阶次一致。在共同子格上
+积分耦合项，反馈使用其转置。顶层 `degree` 仍控制原静力估计，
+切换有自己的初末静力试解。网格比较时保持测区和材料输入相同。
+
+Use zero or omitted duration for the instantaneous switch. A positive
+duration interpolates to both specified target stiffnesses. The grid
+reports end face means in `end_delta_K`, omitting the global Legendre
+center and bubble diagnostics. Dense operators limit practical grid
+sizes. The synthetic command gives +0.13225 µrad and a balance residual
+near −1.2e−18 J on this grid. It gives no spatial error guarantee.
+
+省略历时或取零为瞬切，正历时按指定两面目标刚度线性切换。
+网格模式以 `end_delta_K` 输出窗末两面均温变化，不输出全局勒让德
+中心值或气泡系数。稠密算子限制实际规模。上述合成例在此网格
+得到 +0.13225 µrad，平衡残差约 −1.2e−18 J，未给出空间误差界。

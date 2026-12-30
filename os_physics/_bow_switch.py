@@ -168,7 +168,9 @@ def response(case, patches, spec):
     """Matched coupled and frozen temperature runs on one mechanical space."""
     positive = {"density_kg_m3", "capacity_J_m3_K", "conductivity_W_m_K", "reference_K"}
     nonnegative = {"film_W_m2_K", "mass_per_s"}
-    keys = positive | nonnegative | {"tangent_N_m3", "thermal_degree", "lateral_degree", "ends_us"}
+    nodal = isinstance(spec, dict) and "grid" in spec
+    spatial = {"grid"} if nodal else {"thermal_degree", "lateral_degree"}
+    keys = positive | nonnegative | {"tangent_N_m3", "ends_us"} | spatial
     if not isinstance(spec, dict) or set(spec)-{"duration_us", "rtol"} != keys:
         raise ValueError(f"switch requires {sorted(keys)} with optional duration_us, rtol")
     duration = spec.get("duration_us", 0.)
@@ -186,11 +188,18 @@ def response(case, patches, spec):
             or any(a >= b for a, b in zip([0., *ends[:-1]], ends))):
         raise ValueError("ends_us must contain strictly increasing positive times")
     after = _table(spec["tangent_N_m3"], (2,), "switch tangent_N_m3", True)
-    q, r = spec["thermal_degree"], spec["lateral_degree"]
-    forms = matrices(case, q, r, density=spec["density_kg_m3"], heat_capacity=spec["capacity_J_m3_K"],
-                     conductivity=spec["conductivity_W_m_K"], film=spec["film_W_m2_K"],
-                     after=after, patches=patches)
-    runs = {}
+    if nodal:
+        from ._bow_elements import matrices as elements
+        forms = elements(case, spec["grid"], after, spec)
+        # Keep face means only. Global Legendre center and bubble
+        # postprocessing does not apply to the nodal thermal basis.
+        q, r = 1, 0
+    else:
+        q, r = spec["thermal_degree"], spec["lateral_degree"]
+        forms = matrices(case, q, r, density=spec["density_kg_m3"], heat_capacity=spec["capacity_J_m3_K"],
+                         conductivity=spec["conductivity_W_m_K"], film=spec["film_W_m2_K"],
+                         after=after, patches=patches)
+    runs = dict(grid=dict(spec['grid'])) if nodal else {}
     for name in ("coupled", "frozen"):
         settings = dict(feedback=name=="coupled", thermal_degree=q, lateral_degree=r,
                         assembly=lambda *_: forms, reference=spec["reference_K"],

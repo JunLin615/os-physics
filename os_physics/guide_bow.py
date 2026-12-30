@@ -205,7 +205,7 @@ def solve(width_m,thickness_m,E_Pa,nu,alpha_per_K,delta_K,normal_N_m3,tangent_N_
         from ._bow_switch import response
         case = dict(width_m=width_m, thickness_m=thickness_m, E_Pa=E_Pa, nu=nu,
                     alpha_per_K=alpha_per_K, delta_K=delta_K, normal_N_m3=normal,
-                    tangent_N_m3=shear, degree=degree)
+                    tangent_N_m3=shear, degree=degree, patches_m=patches_m)
         extra["switch"] = response(case, patches, switch)
     if patches is not None:
         extra["patches_m"] = list(patches_m)
