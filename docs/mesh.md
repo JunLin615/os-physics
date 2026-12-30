@@ -4824,3 +4824,30 @@ the z coordinate accordingly. No snapping tolerance is used.
 严格零外泄会排除整项基函数，四格面积不可行、八格重心不可行。
 表中另列按两端点定义并重新归一的结果。两种读数仍不能调和，
 不据此断言连续体误差或点峰。
+
+### Clamp-normal refinement / 夹持面法向细化
+
+Run `OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.layer_axial`.
+Keep the 8×8 transverse grid and all four moment constraints above.
+Bisect only the first axial interval, starting from six normalized
+intervals. Even level zero uses normalized coordinates, so intermediate
+nodes can differ from the original physical linspace by a rounding unit.
+The 10 mm interface stays fixed. Regenerate cell IDs, probes, constraints
+and end loads. The table gives outer ranges for direct minus work in MPa.
+
+| Splits / 二分次数 | Low corner / 低角 | High z fitted / 高 z 端点适配 |
+|---|---|---|
+| 0 | [5.077,8.857] | [0.983,8.667] |
+| 1 | [4.956,8.087] | [−0.088,6.023] |
+| 2 | [5.263,8.437] | [−0.020,5.393] |
+| 3 | [5.508,8.859] | [0.387,5.620] |
+
+The high-z fitted ranges admit zero separately at levels one and two,
+then exclude it again. The strict fixed-width centroid still fails at
+every level. These finite-grid results give no convergence guarantee.
+
+固定横向八格及四个矩条件，从轴向归一六等分起仅二分首层。
+零级归一坐标与原物理等距坐标可相差一个舍入单位。10 mm 界面不动，
+重建单元编号、探针、约束与端力。表列直接应力减虚功的外包范围
+（MPa）。高 z 端点适配在一、二级各自可取零，第三级又排除零。
+严格给宽仍各级重心失败，尚不能判定收敛。
