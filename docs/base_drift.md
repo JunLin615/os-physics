@@ -6226,3 +6226,49 @@ throughout. This is a post hoc tensor comparison on synthetic data.
 优先细分最可能改变极值的区域，保留实际采样位置及未决区间。两端
 计入模态尾项，不含舍入与特征求解误差。二阶精确积分在全域超出
 10 nm，二阶洛巴托在全域低于该值。仅合成事后比较。
+
+### Tetrahedral position witnesses / 四面体位置见证
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for option in '' '--n 24' '--k 4'; do
+  python -Werror -m benchmarks.base_probe_wave_locus $option
+  python -Werror -m benchmarks.base_probe_wave_locus $option --mirror yz
+done
+```
+
+Clip each free-tip triangle by the same position box in barycentric
+coordinates. The six gate error vectors are affine within each
+clipped polygon using the modal reference. The peak norm is convex
+there, so its maximum occurs at a vertex. For the minimum, project
+the current largest error vector onto its unit direction. This is an
+affine lower support for the peak everywhere on that polygon. Seek a
+convex combination of vertices minimizing the largest support via a
+linear program. Evaluate the proposed point with the original norms.
+Also normalize the nonnegative dual weights on supports, then take
+the smallest weighted sum over vertices to obtain a lower bound.
+These checks need no exact LP optimum. Retain the bounds if iteration
+stops early. Include the modal tail but omit floating-point errors.
+
+| Grid 网格 | Mirror 镜像 | Best peak 最优峰值 nm | Worst peak 最差峰值 nm |
+|---|---|---|---|
+| 12×2×2 | none | 22.826–22.827 | 36.468–36.469 |
+| 24×2×2 | none | 11.102–11.104 | 22.182–22.183 |
+| 12×4×4 | none | 20.970–20.971 | 38.648–38.649 |
+| 12×2×2 | yz | 51.667–51.668 | 93.211–93.212 |
+| 24×2×2 | yz | 36.420–36.421 | 63.172–63.173 |
+| 12×4×4 | yz | 53.282–53.283 | 83.265–83.266 |
+
+Even allowing a fixed location anywhere in this box, all six meshes
+still exceed the eighth pulse's illustrative 10 nm limit. In
+base_history, at (y,z)=(85.360375,85) mm on the default 24×2×2
+mesh the largest error is 11.1031 nm in gate four.
+
+沿用前节位置盒，以重心坐标裁剪端面三角形。每个多边形内六窗误差
+向量均为仿射，峰值范数为凸函数，最大值可查顶点。最小值用当前
+最坏窗的单位误差方向构造仿射下支撑。在线性规划中寻找顶点凸组合
+以降低最大支撑值。候选点按原范数求值。另归一非负对偶权重后求各
+顶点加权支撑最小值作下界，无需假定线性规划精确最优。提早停止时
+保留区间。计模态尾项，未认证浮点误差。六档任取一个共用测点仍超
+10 nm。24×2×2 标准剖分在 (85.360375,85) mm 复算得第四窗最坏
+11.1031 nm。保留原留出失败。
