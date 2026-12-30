@@ -37,7 +37,7 @@ def integral(t, omega, coeff):
         ramp = h*h/2-tau*h+tau**2*(1-decay)
         line = (ramp[:, None]-((1-decay)[:, None]-cosine)/omega**2) @ (coeff/omega**2)
         difference = line+base(h)
-        for i in range(3):  # 5, 15, 25 ms, next echo at 35 ms
+        for i in range(4):  # 5, 15, 25, 35 ms through the end of the drive
             difference -= 2*(-1)**i*base(h-(2*i+1)*TRAVEL)
         total += jump*difference
     return total
@@ -55,25 +55,30 @@ def study(n=48, edge_us=50., cells=512, common=False):
     sizes = np.abs(SIXTH.acc_tenths)/10
     impulse = (sizes[1:]+sizes[:-1]) @ np.diff(SIXTH.times_ms)/2000
     speed = float(impulse*(np.sum(abs(coeff))+7))
+    return dict(n=n, edge_us=edge_us, cells=cells, common=common,
+                **margin(a, b, offsets, offsets, start, end, speed, common))
+
+
+def margin(a, b, opening, closing, start, end, speed, common):
     # Each primitive has interpolation error <= speed*spacing²/8.
-    radius = speed*float(np.max(np.diff(offsets)))**2/4
+    radius = speed*sum(float(np.max(np.diff(grid)))**2 for grid in (opening, closing))/8
     rows = []
     for sign in (1, -1):
-        left = sign*start-LIMIT*offsets
-        right = sign*end-LIMIT*offsets
+        left = sign*start-LIMIT*opening
+        right = sign*end-LIMIT*closing
         if common:
             i = j = int(np.argmax(right-left))
         else:
             i, j = int(np.argmin(left)), int(np.argmax(right))
-        duration = b-a+offsets[j]-offsets[i]
+        duration = b-a+closing[j]-opening[i]
         delta = end[j]-start[i]
         margin = float(sign*delta-LIMIT*duration)
-        rows.append(dict(sign=sign, opening_us=float(offsets[i]*1e6), closing_us=float(offsets[j]*1e6),
+        rows.append(dict(sign=sign, opening_us=float(opening[i]*1e6), closing_us=float(closing[j]*1e6),
                          error_m=float(delta/duration), sampled_margin_m_s=margin,
                          upper_margin_m_s=margin+radius))
     maximum = max(row["sampled_margin_m_s"] for row in rows)
     status = "exceeded" if maximum > 0 else "within" if maximum+radius <= 0 else "unresolved"
-    return dict(n=n, edge_us=edge_us, cells=cells, common=common, status=status,
+    return dict(status=status,
                 interpolation_m_s=radius, speed_m_s=speed, rows=rows)
 
 
