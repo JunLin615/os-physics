@@ -53,7 +53,8 @@ def rates(result, steps=(.001, .0001)):
         row = dict(candidate=i, peak_K=state["peak_K"], rates=[])
         rows.append(row)
         try:
-            row["residual_W"] = float(abs(H @ d-heat(d)).max())
+            load = heat(d)
+            row["residual_W"] = float(abs(H @ d-load).max())
             if row["residual_W"] > 1e-9:
                 raise ValueError("candidate heat imbalance")
             for h in steps:
@@ -76,6 +77,23 @@ def rates(result, steps=(.001, .0001)):
                 row["rates"].append(dict(step_K=h, real_per_s=float(rate.real),
                                          imag_per_s=float(rate.imag),
                                          direct_residual_W_K=float(residual)))
+                # At fixed geometry and temperature the optical load scales
+                # with incident power. Geometry feedback is already in A.
+                entry = row["rates"][-1]
+                try:
+                    rhs = load/result["incident_W"]
+                    tangent = np.linalg.solve(H-A, rhs)
+                    norm = np.linalg.norm(tangent)
+                    if not 0 < norm < np.inf:
+                        raise ValueError("unresolved power direction")
+                    check = H @ tangent-rhs-norm*action(tangent/norm)
+                    index = int(np.argmax(d))
+                    entry.update(peak_node=int(free[index]),
+                                 node_slope_K_W=float(tangent[index]),
+                                 tangent_residual_W_W=float(np.linalg.norm(check)),
+                                 condition_2=float(np.linalg.cond(H-A)))
+                except (ValueError, ArithmeticError, np.linalg.LinAlgError) as exc:
+                    entry["tangent_unresolved"] = str(exc)
         except (ValueError, RuntimeError, np.linalg.LinAlgError) as exc:
             row["unresolved"] = str(exc)
     return dict(free=len(free), directions=basis.shape[1], candidates=rows)
