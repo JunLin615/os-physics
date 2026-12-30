@@ -1216,3 +1216,34 @@ power drift between samples could invalidate it.
 功率 ±5% 下，15 组时刻中选 20 和 100 ms，16、32 个深度项最小间隔
 为 3.168、3.258 mK。Q2 温升 0.484292、0.846375 K，仅 c=+0.5 相容。
 限所列三种分布和容差，未考虑脉冲内功率漂移及模型误差。
+
+### How much can heater power change? / 脉冲内功率能变多少？
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.panel_drift
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.panel_drift --nz 32
+```
+
+Let power change once immediately after the first reading. Both levels
+are within ±5% of nominal. With nominal step response R and readings
+at a < b, the two vectors multiplying the gains are (R(a), R(b)−R(b−a))
+and (0, R(b−a)). For a gain jump cap d between 0 and 0.1, the admissible
+gain errors equal a common segment of radius 0.05−d/2 plus two independent
+segments of radius d/2. Each directed support gap is affine in d.
+Intersect the overlap inequalities to find first_overlap, relative to
+nominal power. It includes touching. The earliest pairwise overlap
+limits discrimination among the three profiles.
+
+At 20/100 ms the earliest overlap is near 0.561% and 0.576% for 16 and
+32 depth terms. Of these 15 choices, 5/100 ms tolerates the largest
+jump, but the estimates 1.011% and 0.972% straddle 1%. The decision is
+unresolved. The switch is tied to the first reading in each design.
+This excludes unknown switch times, time jitter and thermal model error.
+
+允许在首次示值后立即跳变一次，前后都在标称功率 ±5% 内。设阶跃为 R，
+第二次读数的后段贡献按 R(b−a) 计算，前段按差值保留记忆。跳变上限 d
+相对标称功率计，共用误差半径 0.05−d/2，另加各段独立半径 d/2，
+投影间隔随 d 线性变化。first_overlap 包含刚好接触。20/100 ms 的最早
+重叠约 0.561%、0.576%。15 组中 5/100 ms 最耐跳变，16、32 个深度项
+分别为 1.011%、0.972%，1% 判定未决。各方案的切换时刻随首读改变，
+未计未知切换时间、触发偏差或热模型误差。
