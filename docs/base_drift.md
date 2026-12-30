@@ -1274,3 +1274,13 @@ remain open, particularly on finer meshes.
 用扩展精度、至多 50 µs 步长、32 阶泰勒积分求两路滤波读数，第一窗
 均值减第二窗均值。第二测区仅半覆盖。比较单轴与共同加密后的变化。
 这里固定见证，未在细网格重新求极值，时间截断与空间误差仍待核对。
+
+Use `python -m benchmarks.base_gate_axes ../gates.json --fine 2 2 2 --modal`
+to check the same schedules by assembling consistent mass and stiffness
+with scikit-fem and integrating all filtered modes by matrix exponentials.
+Match rows by axis and schedule. Agreement only tests the two numerical
+paths at those endpoints. The dense eigenproblem can be costly.
+
+在固定窗端命令后添加 `--modal`，以 scikit-fem 独立组装一致质量和刚度，
+通过矩阵指数积分全部滤波模态。按轴和见证名称核对。两路吻合仅检验
+指定窗端下的数值路径。稠密特征问题的代价可能较高。
