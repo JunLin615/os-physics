@@ -78,3 +78,40 @@ def sample(source, target, rise, options, fields, specs):
                             principal_min_Pa=float(minimum[0]), principal_max_Pa=float(maximum[0]),
                             von_mises_Pa=float(vm[0]), tensor_von_mises_Pa=float(tensor[0]))
     return result
+
+
+def traces(source, target, rise, options, fields, specs):
+    """Bind each reference-frame point to every incident mechanical cell."""
+    if not isinstance(specs, dict) or not specs:
+        raise ValueError("expected named stress traces")
+    xyz = np.asarray(target["nodes_m"])[np.asarray(target["tetrahedra"])]
+    lo, hi = xyz.min(axis=1), xyz.max(axis=1)
+    requests = {}
+    groups = {}
+    for name, spec in specs.items():
+        if (not isinstance(name, str) or not name.strip() or not isinstance(spec, dict)
+                or set(spec) != {"frame", "point_m"} or spec["frame"] != target["frame"]):
+            raise ValueError("each stress trace needs point_m and the target frame")
+        point = np.asarray(spec["point_m"])
+        if point.shape != (3,) or point.dtype.kind not in "iuf" or not np.isfinite(point).all():
+            raise ValueError(f"{name}: expected finite three-vector")
+        p = tuple(map(Q, point.tolist()))
+        keys = []
+        for i in np.flatnonzero(((lo <= point) & (point <= hi)).all(axis=1)):
+            if min(_bary(xyz[i], p)) >= 0:
+                key = str(len(requests))
+                requests[key] = dict(cell=int(i), point_m=point.tolist())
+                keys.append(key)
+        if not keys:
+            raise ValueError(f"{name}: point outside target mesh")
+        groups[name] = keys
+    readings = sample(source, target, rise, options, fields, requests)
+    result = {}
+    for name, keys in groups.items():
+        sides = []
+        for key in keys:
+            row = readings[key]
+            material = int(options["material_ids"][row["cell"]])
+            sides.append(dict(row, material_id=material))
+        result[name] = dict(frame=target["frame"], sides=sides)
+    return result

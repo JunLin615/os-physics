@@ -250,7 +250,7 @@ def _mechanics(target, data, regions, local, options):
 
 def solve(source, target, rise_K, capacity_J_m3K, *, fit=False, thermal_regions=None, mechanics=None,
           stress_extrema=False, stress_limits=None, peak_band_Pa=None, stress_points=None,
-          peak_bisections=0):
+          peak_bisections=0, stress_traces=None):
     """Transfer one nodal rise field and report integrated heat in joules."""
     if (type(fit) is not bool or not np.isscalar(capacity_J_m3K)
             or np.asarray(capacity_J_m3K).dtype.kind not in "iuf" or not 0 < capacity_J_m3K < np.inf):
@@ -265,6 +265,8 @@ def solve(source, target, rise_K, capacity_J_m3K, *, fit=False, thermal_regions=
         raise ValueError("peak_bisections requires a nonnegative depth and peak_band_Pa")
     if stress_points is not None and mechanics is None:
         raise ValueError("stress_points requires mechanics")
+    if stress_traces is not None and mechanics is None:
+        raise ValueError("stress_traces requires mechanics")
     peaks = stress_extrema or stress_limits is not None or peak_band_Pa is not None
     if type(stress_extrema) is not bool or (peaks and mechanics is None):
         raise ValueError("stress_extrema requires mechanics and a boolean flag")
@@ -291,6 +293,10 @@ def solve(source, target, rise_K, capacity_J_m3K, *, fit=False, thermal_regions=
             from ._material_stress import sample
             solid = extra["mechanics"]
             solid["stress_points"] = sample(source, target, T, mechanics, solid, stress_points)
+        if stress_traces is not None:
+            from ._material_stress import traces
+            solid = extra["mechanics"]
+            solid["stress_traces"] = traces(source, target, T, mechanics, solid, stress_traces)
         if peaks:
             from ._thermal_extrema import resolve
             solid = extra["mechanics"]

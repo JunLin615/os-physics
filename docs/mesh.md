@@ -3810,3 +3810,32 @@ between mechanical meshes in the preceding table remain.
 上式九层后，原三、六格热态等效应力带缩至 0.01121–0.01297、
 0.01126–0.01283 mm³，访问 36、32 片。固定离散场的细分无法消除上表
 力学网格变化造成的差异。
+
+### Rebind stress probes / 网格重建后重新定位应力测点
+
+```sh
+python -m benchmarks.layer_traces --emit | os-physics - --fields mechanics/stress_traces/center
+```
+
+With mechanics, pass named stress_traces such as
+`{"center":{"frame":"plate","point_m":[0.01,0.005,0.005]}}`.
+Use the undeformed target frame. Each sides list contains all closed
+tetrahedra incident to that stored coordinate, ordered by cell number,
+with material_id and the same readings as stress_points. Containment
+uses exact rational tests on stored coordinates. A different frame
+or outside point is rejected. No snapping or material averaging occurs.
+Rebuild constraints, material assignments and tractions separately.
+Each probe scans cell boxes, then checks candidate tetrahedra.
+
+In the hot synthetic rod, the centre has four traces. Moving one float
+left or right selects just two, all in the corresponding material.
+The corner has eight. Within the second material there alone, axial
+stress varies by over 4 MPa among cells. Changing the grid to 2×2×2
+returns 24 centre traces. Cell numbers are local to each grid.
+
+指定 mechanics 和上述 stress_traces，使用未变形目标坐标系。sides 按单元号
+列出所有含该点的闭四面体，含 material_id 和原 stress_points 读数。先扫
+单元包围盒，再按存储坐标有理判别。异坐标系或域外点报错，不吸附或按材料
+平均。约束、材料分配及面力仍需另行重建。合成热杆中心四份读数，向左或右
+移动一个浮点间隔只取对应材料两份。角点八份，仅第二材料内轴向应力差已超
+4 MPa。改 2×2×2 网格中心取 24 份。单元号只在各自网格有效。
