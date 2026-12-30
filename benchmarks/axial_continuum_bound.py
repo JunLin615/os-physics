@@ -23,7 +23,7 @@ def defects(r):
     rem = (BETA*np.ptp(f, axis=0))**2/8
     mean = edge(300+r["mean"])
     slack = product(f@H, np.ones_like(f))
-    slack += 122000-400*product(mean, factor)
+    slack += 122000+r["gap_nm"]-400*product(mean, factor)
     err = 400*factor.max(axis=0)*(r["mean_error"]+rem*abs(mean).max(axis=0))
     minimum = slack.min(axis=0)-err
     off = f.max(axis=0) == 0
@@ -76,14 +76,42 @@ def unique(trace):
                         if r["state"] == "uncertain"))
 
 
-def study(hz=128, bath_K=.01, limit=.001, match=False):
-    if not (0 <= bath_K <= .1 and 0 < limit <= 1):
-        raise ValueError("expected bath increment 0 to 0.1 K and positive tube up to 1 K")
-    r = trial(hz, bath_K, match)
-    defect, slack, off, thermal = defects(r)
+def vertices(r, hz, match, bath, gap, band, slope, independent):
+    from .axial_continuum import rebuild
+
+    if not band and not independent:
+        return [r]
+    family = []
+    for db in ([-band, band] if band else [0.]):
+        v = rebuild(hz, bath+db, gap+slope*db, match, r["force"], r["left"], r["right"],
+                    r["tip"], r["tip_error"])
+        for dg in ([-independent, independent] if independent else [0.]):
+            family.append(dict(v, gap_nm=v["gap_nm"]+dg))
+    return family
+
+
+def study(hz=128, bath_K=.01, limit=.001, match=False, *, gap_nm=0., band_K=0.,
+          slope_nm_K=0., independent_nm=0.):
+    """One common bath error, a correlated gap change and a separate gap offset."""
+    if not (0 <= band_K and 0 <= bath_K-band_K and bath_K+band_K <= .1 and 0 < limit <= 1):
+        raise ValueError("bath increments from 0 through 0.1 K and positive tube up to 1 K required")
+    width = abs(slope_nm_K)*band_K+independent_nm
+    if not (0 <= independent_nm and width <= gap_nm <= 100-width):
+        raise ValueError("all common gap increments must stay between 0 and 100 nm")
+    r = trial(hz, bath_K, match, gap_nm)
+    family = vertices(r, hz, match, bath_K, gap_nm, band_K, slope_nm_K, independent_nm)
+    checks = [defects(v) for v in family]
+    defect = np.maximum.reduce([c[0] for c in checks])
+    slack = np.minimum.reduce([c[1] for c in checks])
+    off = checks[0][2]
+    thermal = np.maximum.reduce([c[3] for c in checks])
     margin = np.linalg.norm(H, axis=1)+400*321*BETA
-    tip = r["face"]+r["tip"]+300
-    tip_error = r["face_error"]+r["tip_error"]
+    tips = np.array([v["face"]+v["tip"]+300 for v in family])
+    edges = np.maximum.reduce([v["face_error"]+v["tip_error"] for v in family])
+    tip_min = tips.min(axis=0)
+    tip_max = tips.max(axis=0)
+    low_tip = np.minimum(tip_min[:-1], tip_min[1:])-edges
+    high_tip = np.maximum(tip_max[:-1], tip_max[1:])+edges
     error = 0.
     rows, trace = [], []
     sup = 0.
@@ -96,9 +124,9 @@ def study(hz=128, bath_K=.01, limit=.001, match=False):
         lo = np.maximum(0, f.min(axis=0)-df)
         hi = np.minimum(FMAX, f.max(axis=0)+df)
         bath = r["bath"][i]
-        drive = np.maximum(abs(bath*np.exp(-BETA*lo)-tip[i:i+2].min(axis=0)),
-                           abs(bath*np.exp(-BETA*hi)-tip[i:i+2].max(axis=0)))+tip_error[i]
-        derivative = 100*drive+BETA*bath*(4000+100*hi)
+        drive = np.maximum(abs((bath+band_K)*np.exp(-BETA*lo)-low_tip[i]),
+                           abs((bath-band_K)*np.exp(-BETA*hi)-high_tip[i]))
+        derivative = 100*drive+BETA*(bath+band_K)*(4000+100*hi)
         scale = np.where(inactive, 0., derivative).max()*gain/20000
         source = thermal[i]/20000+scale*d
         next_error = (error+source/hz)*np.exp(scale*TEMP/hz)
@@ -108,21 +136,23 @@ def study(hz=128, bath_K=.01, limit=.001, match=False):
         # Maximum principle with true Robin coefficient >= 4000.
         radius = gain*(d+TEMP*error)
         sup = max(sup, (thermal[i]+np.where(inactive, 0., derivative).max()*radius)/4000)
-        low = tip[i:i+2].min(axis=0)-tip_error[i]-sup
-        high = tip[i:i+2].max(axis=0)+tip_error[i]+sup
+        low = low_tip[i]-sup
+        high = high_tip[i]+sup
         lower = slack[i]-margin*radius-TEMP*error
-        state, speed = crossing(lower, f, radius, bath, low, high)
+        state, speed = crossing(lower, f, radius, bath+[0., band_K, -band_K], low, high)
         append_run(trace, state, speed, i, hz)
         if i+1 in (5*hz, 6*hz, 7*hz, 8*hz, 9*hz, 10*hz):
             # At a knot no chord errors are needed. Charge the Robin series tail.
             v = f[1]
-            g = H@v+122000-400*(300+r["mean"][i+1])*np.exp(BETA*v)
-            residual = np.linalg.norm(np.where(v == 0, np.maximum(0, -g), abs(g)))+1e-7
+            g = np.array([H@v+122000+x["gap_nm"]-400*(300+x["mean"][i+1])*np.exp(BETA*v)
+                          for x in family])
+            residual = np.linalg.norm(np.where(v == 0, np.maximum(0, -g), abs(g)), axis=1).max()+1e-7
             radius = gain*(residual+TEMP*error)
             rows.append(dict(time_s=(i+1)/hz, error_K=error, trial_N=v.tolist(),
-                             radius_N=radius, right_slack_lower_nm=g[2]-margin[2]*radius
+                             radius_N=radius, right_slack_lower_nm=g[:, 2].min()-margin[2]*radius
                              -TEMP*error-1e-7))
-    return dict(match=match, hz=hz, bath_K=bath_K, limit_K=limit, snapshots=rows,
+    return dict(gap_nm=gap_nm, band_K=band_K, slope_nm_K=slope_nm_K, independent_nm=independent_nm,
+                match=match, hz=hz, bath_K=bath_K, limit_K=limit, snapshots=rows,
                 right_trace=trace, unique_entry=unique(trace), max_field_error_K=sup,
                 checked_s=(i+int(next_error <= limit))/hz)
 
@@ -132,5 +162,9 @@ if __name__ == "__main__":
     p.add_argument("--hz", type=int, default=128)
     p.add_argument("--bath-K", type=float, default=.01)
     p.add_argument("--match", action="store_true")
+    p.add_argument("--band-K", type=float, default=0.)
+    p.add_argument("--gap-nm", type=float, default=0.)
+    p.add_argument("--slope-nm-K", type=float, default=0.)
+    p.add_argument("--independent-nm", type=float, default=0.)
     p.add_argument("--limit", type=float, default=.001)
     print(json.dumps(study(**vars(p.parse_args())), allow_nan=False))
