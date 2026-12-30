@@ -839,3 +839,26 @@ It cannot recover noise lost before input, or guarantee accurate fits.
 整数位数仍可能随记录变长。仅最后根因子经 40 位十进制精度转双精度。原条件
 筛查与严格正主元要求不变。相差一个浮点间距也可能改走通用分解。不能恢复
 输入前丢失的噪声，也不保证拟合精度。
+
+### Uneven windows / 非等距时间窗
+
+For a dense ill-conditioned correlation outside the common and stationary
+cases, the fallback now uses integer elimination on the exact symmetric
+average of stored entries. At step k the trailing block contains bordered
+minors scaled from the original binary inputs. Each new diagonal must be
+positive. Integer lengths grow and arithmetic counts remain cubic. The
+fast condition screen and the subsequent binary64 fit are unchanged.
+
+病态稠密相关矩阵不满足共模或平稳结构时，对存储项的精确对称平均进行
+整数消元。用加边子式避免每步约分，仍严格要求正主元。运算次数仍为
+立方量级，整数位数可能增长。前置条件数筛查和后续双精度拟合不变。
+
+For a rectangular moving average of width 2³⁵ sampled at ticks i²,
+successive differences have variance 2(2i+1)/2³⁵. Compare the factor
+against rational elimination on the same synthetic inputs.
+以 i² 为采样时刻、2³⁵ 为矩形滑动平均宽度，可按上述相邻差分方差
+核对合成序列，并与逐项有理消元比较。
+
+```sh
+PYTHONPATH=.:tests python -m unittest test_dense_window test_lag_root test_window_condition
+```
