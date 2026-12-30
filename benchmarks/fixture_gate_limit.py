@@ -1,0 +1,66 @@
+"""Bracket the common jitter radius with a freely chosen exposure center."""
+import argparse
+from fractions import Fraction as F
+import json
+
+from os_physics.panel_partition import _range
+from .fixture_gate_loss import _jitter, compare
+
+
+def bracket(original, changed, first_s, last_s, short_s, long_s, small_s, large_s, *,
+            signs=(-1, 1, -1, -1), margin_nrad=0., iterations=12, budget=128):
+    """Verify a lower witness and an upper exclusion on the stored interpolants."""
+    if (len(signs) != 4 or any(s not in (-1, 1) for s in signs)
+            or type(iterations) is not int or iterations < 0
+            or not 0 < small_s < large_s or not 0 <= margin_nrad < float("inf")):
+        raise ValueError("need four signs, increasing radii and nonnegative margin and iteration count")
+    # Check damping, geometry, pulse and time compatibility once.
+    shared = compare(original, changed, first_s, last_s, short_s, short_s, long_s)
+    if "unresolved" in shared:
+        return shared
+    pairs = [(r["angle_traces"][x], r["angle_traces"][y]) for r in (original, changed)
+             for x, y in (("base", "space"), ("time", "both"))]
+    out = dict(losses=shared["losses"], axis=shared["axis"], signs=signs,
+               margin_nrad=margin_nrad, trigger_s=[first_s, last_s], width_s=[short_s, long_s],
+               total_steps=[2*shared["substeps"], 4*shared["substeps"]], budget=budget, trials=[])
+
+    def check(r):
+        table = _jitter(pairs, (first_s, last_s, short_s, long_s), (r, r), margin_nrad, budget, True)
+        row = next(x for x in table["patterns"] if x["signs"] == tuple(signs))
+        out["trials"].append(dict(radius_s=str(r), **row))
+        return row["status"]
+
+    lo, hi = map(F, (small_s, large_s))
+    low, high = check(lo), check(hi)
+    if low != "witnessed" or high != "excluded":
+        return dict(out, unresolved="no verified initial bracket")
+    # A witness at a larger radius works unchanged at any smaller
+    # radius. Its box remains in range and every required sign persists.
+    for _ in range(iterations):
+        mid = (lo+hi)/2
+        result = check(mid)
+        if result == "witnessed":
+            lo = mid
+        elif result == "excluded":
+            hi = mid
+        else:
+            out["unresolved"] = "intermediate radius undecided"
+            break
+    return dict(out, radius_s=_range([lo, hi]))
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("files", nargs=2)
+    for k in ("first_s", "last_s", "short_s", "long_s", "small_s", "large_s"):
+        p.add_argument(k, type=float)
+    p.add_argument("--signs", nargs=4, type=int, default=(-1, 1, -1, -1))
+    p.add_argument("--margin-nrad", type=float, default=0.)
+    p.add_argument("--iterations", type=int, default=12)
+    p.add_argument("--budget", type=int, default=128)
+    args = vars(p.parse_args())
+    runs = []
+    for file in args.pop("files"):
+        with open(file, encoding="utf8") as stream:
+            runs.append(json.load(stream))
+    print(json.dumps(bracket(*runs, **args), allow_nan=False))
