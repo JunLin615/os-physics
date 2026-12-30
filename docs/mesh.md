@@ -4626,3 +4626,31 @@ rational_clip 时，浮点矩路径若在这种单元上得到零方差则报错
 例如单位立方体仅一角温升 1e−200 K，同网格旧路径给出六个零。
 有理测区均温和 exact_moments 下整格均温及协方差若非零却舍入
 为零也报错。未覆盖所有被吞掉的加数，也不保证次正规数的相对精度。
+
+### Resolve the clamp and move the joint / 夹持端加密与移动界面
+
+Run `OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.layer_refine`.
+Fit three axial Q2 cells to each material. Split the first interval
+of each axis in half at each level. These are tensor grid planes,
+so refinement also extends away from the low corner. Split thermal
+integration at the original temperature knots. The clamp weights
+remain nonnegative and exactly representable as Q2 traces. Compare
+the reaction work with integration of the one-sided constitutive stress.
+
+每种材料沿轴向各三格，界面随网格节点移动，温度折点固定并分段
+积分。每级二分各轴首格，张量网格的加密面贯穿截面。低角非负权
+可由 Q2 迹精确表示。下列 2.5 mm 方形合成结果按虚功与直接积分比较。
+
+| level / 级 | joint mm / 界面 | DOF | work MPa / 虚功 | direct MPa / 直接 |
+|---|---|---|---|---|
+| 0 | 10 | 3159 | −13.809 | −10.778 |
+| 1 | 10 | 5445 | −13.000 | −12.474 |
+| 2 | 10 | 8619 | −12.680 | −13.052 |
+| 2 | 9.9 | 8619 | −12.684 | −13.062 |
+| 2 | 10.1 | 8619 | −12.676 | −13.043 |
+
+Joint resultants balance within 2e−12 N here. The two readings change
+order under refinement. Their last discrepancy exceeds the variation
+over these three joint samples. This does not resolve the true joint
+sensitivity. 界面合力不平衡小于 2e−12 N，两种读数次序随加密翻转，
+末级差距大于三个界面样点间的变化，尚未分辨真实界面灵敏度。

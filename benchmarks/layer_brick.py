@@ -41,11 +41,11 @@ def tensor(factors):
     return kron(kron(csr_matrix(a), csr_matrix(b)), csr_matrix(c), format="csr")
 
 
-def assemble(grids, side, law, profile):
+def assemble(grids, side, law, profile, joint=.01):
     # Per-axis integrals of derivatives against values, and load vectors.
     maps, loads, thermal = [], [], []
     for k, grid in enumerate(grids):
-        start, end = (side*.01, (side+1)*.01) if not k else (0., .01)
+        start, end = ((joint, .02) if side else (0., joint)) if not k else (0., .01)
         rows = list(rule(grid, start, end, KNOTS if not k else ()))
         maps.append(sum(w*np.einsum("ai,bj->abij", v, v) for x, w, v in rows))
         loads.append(sum(w*v for x, w, v in rows))
@@ -95,17 +95,26 @@ def section(grids, U, spec, laws, profile):
 def solution(a, t, heated):
     if (a, t) not in GRIDS:
         raise ValueError("unregistered brick grid")
+    grids = [np.linspace(0, .02, a+1), *[np.linspace(0, .01, t+1) for _ in range(2)]]
+    return fitted(grids, heated, .01)
+
+
+def fitted(grids, heated, joint):
+    if (len(grids) != 3 or not 0 < joint < .02 or joint not in grids[0]
+            or any(g[0] != 0 or g[-1] != end or not np.all(np.diff(g) > 0)
+                   for g, end in zip(grids, (.02, .01, .01)))):
+        raise ValueError("expected increasing rod axes with fitted joint")
     data = case(heated=heated)
     laws = data["mechanics"]["materials"]
     profile = data["rise_K"][:4]
-    grids = [np.linspace(0, .02, a+1), *[np.linspace(0, .01, t+1) for _ in range(2)]]
-    left, right = [assemble(grids, i, law, profile) for i, law in enumerate(laws)]
+    left, right = [assemble(grids, i, law, profile, joint) for i, law in enumerate(laws)]
     K, f = (x+y for x, y in zip(left, right))
-    cross = (2*t+1)**2
+    cross = (2*len(grids[1])-1)*(2*len(grids[2])-1)
     free = np.arange(len(f)).reshape(3, -1)[:, cross:].ravel()
     u = np.zeros_like(f)
     u[free] = spsolve(K[free][:, free], f[free])
-    at_joint = slice(a*cross, (a+1)*cross)
+    index = 2*int(np.searchsorted(grids[0], joint))
+    at_joint = slice(index*cross, (index+1)*cross)
     weak = [(block @ u-load).reshape(3, -1)[:, at_joint].sum(axis=1).tolist()
             for block, load in (left, right)]
     residual = K @ u-f
