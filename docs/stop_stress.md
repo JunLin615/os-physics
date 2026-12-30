@@ -775,3 +775,58 @@ fall_m_s2 乘时间平方。只报告 ±half_window_s；若端点脱开穿透的
 插值。与高斯采样算例共用弹性响应，压力和时间离散不同。每边 32 格、
 半窗 32 段时，各支承二次与六次范围不交，位移空间变化的影响超出压力
 和时间积分误差。半片连续体方向仍未决，未计舍入。
+
+### Uncertain guide edges / 导向边界误差
+
+```python
+from pathlib import Path
+import json
+from os_physics import solve
+case = json.loads(Path("examples/guide_strip.json").read_text())
+for c, r in ((.005,.00025), (.004875,.000125001), (.005125,.000125001)):
+    out = solve(dict(case, guide_z_m=[0,c], guide_edge_error_m=[0,r]))
+    print(out["offset_m"][1], out["detached_end_upper_m"])
+```
+
+Give independent nonnegative errors in metres for the two edges,
+clipped to the end face. Require a common strip of positive width.
+Keep the affine datum in the original coordinates. At degree four,
+a single enclosure for the upper edge at 5 ± 0.25 mm gives
+[−489.84,+10.66] μm, unresolved. Two overlapping enclosures covering
+the same interval (1 nm extra on each half-width) give the combined
+[−369.86,−81.08] μm. All three detached end upper bounds are negative.
+This is a synthetic fixed-degree result. No machining tolerance is inferred.
+
+Let B and D be the positive semidefinite guide matrices on potentially
+added and removed strips. Integrate narrow strips directly. The change
+Δ from nominal satisfies −D ≤ Δ ≤ B in quadratic form order. Set
+M = B + D and J = (B − D)/2. On the range of M,
+
+    Δ = J + M^(1/2) U M^(1/2),    ‖U‖ ≤ 1/2.
+
+With trial y slip s relative to the backing and nominal residual r
+(internal minus applied), the actual residual is r + Δs. Embed the
+strip matrices in the y trace block. The end compliance of the common
+core C = LLᵀ bounds every admissible compliance from above, since
+adding springs increases stiffness. Thus an upper bound for √R is
+
+    ‖Lᵀ(r + Js)‖ + √[ λmax(Lᵀ M L) sᵀ M s ] / 2.
+
+The same estimate with zero contact force bounds detached displacement
+error in the energy norm. For the normal trace evaluation row T(y,z)
+use √R times the sum of Euclidean norms of the tensor Legendre coefficients
+of T(y,z)L. Add this allowance to the nominal detached upper bound.
+
+用 guide_edge_error_m 给出两边各自的非负米数误差，限在端面内且须
+保留正宽度的共同支承。仿射基准仍按原坐标定义。四次时，上边界
+5 ± 0.25 mm 单次计算得 [−489.84,+10.66] μm，未决。把区间分成两半，
+各半宽多取 1 nm 使其交叠，合并得 [−369.86,−81.08] μm。三次脱开端点
+上界均为负。仅为固定阶次合成计算，不能据此认定实际加工容差。
+
+直接对可能增减的窄带积分得半正定刚度 B 和 D，改变量 Δ 满足二次型
+顺序 −D ≤ Δ ≤ B。令 M = B + D，J = (B − D)/2，在 M 的值域内有
+上式分解。以 s 表示相对支承的 y 向试滑移，r 为标称内力减外力残差，
+实际残差 r + Δs。窄带矩阵嵌入 y 迹块。增加弹簧使刚度增加，故共同区
+端面柔度 C = LLᵀ 支配所有许可柔度，对残差取范数即得上式。再以零接触
+力估计脱开位移能量误差。以 T(y,z) 表示法向迹求值行，取 T(y,z)L 的
+张量勒让德系数逐行二范数之和乘 √R，补入标称脱开穿透上界。
