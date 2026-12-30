@@ -148,8 +148,8 @@ def study(method="Q2", plane=1, layers=1, mechanical_plane=1, mechanical_layers=
           path_m=(.018,.00271,.00041,.020,.00271,.00041), *, depth=2, reverse_z=False,
           trilinear=False, include_temperature=False, initial_delta_K=None,
           heater_W=0., probes=None, mechanical_cooling=False, adjoint=False,
-          project_shoe=False, trace_plane=None):
-    sizes = plane, layers, mechanical_plane, mechanical_layers, max_steps
+          project_shoe=False, trace_plane=None, cut_plane=1):
+    sizes = plane, layers, mechanical_plane, mechanical_layers, max_steps, cut_plane
     if any(type(n) is not int or n < 1 for n in sizes) or not 0 < tolerance_K < np.inf:
         raise ValueError("expected positive counts and finite positive tolerance")
     if method not in ("Q2", "P1"):
@@ -198,11 +198,13 @@ def study(method="Q2", plane=1, layers=1, mechanical_plane=1, mechanical_layers=
         temp[top] = .1
         result["restart"] = True
     trace_shape, trace_map = solid, transfer
-    target_plane = plane
+    target_plane = lcm(plane, cut_plane)
     if trace_plane is not None:
         trace_shape, trace_map = trace_basis(counts, trace_plane)
         result["trace_cells"] = trace_shape[:2]
-        target_plane = lcm(plane, trace_plane)
+        target_plane = lcm(target_plane, trace_plane)
+    if cut_plane != 1:
+        result["common_plane"] = lcm(target_plane, mechanical_plane)
     for step in range(max_steps):
         motion = dict(trilinear=trilinear)
         field = transfer @ temp
@@ -256,6 +258,7 @@ def study(method="Q2", plane=1, layers=1, mechanical_plane=1, mechanical_layers=
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cut-plane", type=int, default=1)
     parser.add_argument("--trace-plane", type=int)
     parser.add_argument("--project-shoe", action="store_true")
     parser.add_argument("--adjoint", action="store_true")
