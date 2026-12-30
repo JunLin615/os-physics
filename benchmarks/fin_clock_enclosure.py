@@ -1,4 +1,5 @@
 """Two-run necessary test using audited filter and material timing boxes."""
+from collections import deque
 from fractions import Fraction as Q
 import json
 from pathlib import Path
@@ -86,8 +87,10 @@ class Enclosure:
                    for x, y, v in zip(z, readings, change, strict=True))
 
 
-def exclude(ppm="65", budget=128, *, normalize_drive=False, project_drive=False):
+def exclude(ppm="65", budget=128, *, normalize_drive=False, project_drive=False, order="depth"):
     """Return checked leaves and every unfinished box. No trial search."""
+    if order not in ("depth", "breadth"):
+        raise ValueError("choose depth or breadth order")
     if type(project_drive) is not bool:
         raise ValueError('project_drive must be boolean')
     if type(normalize_drive) is not bool:
@@ -121,25 +124,33 @@ def exclude(ppm="65", budget=128, *, normalize_drive=False, project_drive=False)
             pair.append(ch)
         filters.append(pair)
     limit = _round(1+allowance, 1)
-    stack = [root()]
+
+    def check(c, r, row):
+        relax(filters, data, c, r, limit, hulls=hulls, audit=row, check_assembly=True,
+              project_drive=project_drive)
+
+    return dict(relative=relative, normalize_drive=normalize_drive, project_drive=project_drive,
+                target_uK=_round(allowance, 1), **_search(check, limit, budget, order))
+
+
+def _search(check, limit, budget, order):
+    boxes = deque([root()])
+    take = boxes.pop if order == "depth" else boxes.popleft
     leaves, audits = [], []
-    while stack and len(audits) < budget:
-        c, r = stack.pop()
+    while boxes and len(audits) < budget:
+        c, r = take()
         row = dict(centre=c.tolist(), half_width=r.tolist())
-        lower, _ = relax(filters, data, c, r, limit, hulls=hulls, audit=row, check_assembly=True,
-                         project_drive=project_drive)
+        check(c, r, row)
         audits.append(row)
-        if Q(lower) > Q(limit)+Q(1, 10**6):
+        if Q(row["lower_uK"]) > Q(limit)+Q(1, 10**6):
             leaves.append(row)
         else:
             axis = np.argmax(r*np.array([1., .00035, .15]))
-            stack.extend(children(c, r, axis))
-    return dict(relative=relative, normalize_drive=normalize_drive, project_drive=project_drive,
-                limit_uK=limit,
-                target_uK=_round(allowance, 1),
-                visited=len(audits), excluded=len(leaves), pending=len(stack), audits=audits,
+            boxes.extend(children(c, r, axis))
+    return dict(order=order, limit_uK=limit,
+                visited=len(audits), excluded=len(leaves), pending=len(boxes), audits=audits,
                 smallest_excluded_lp_uK=min((x["lower_uK"] for x in leaves), default=None),
-                remaining=[(c.tolist(), r.tolist()) for c, r in stack])
+                remaining=[(c.tolist(), r.tolist()) for c, r in boxes])
 
 
 if __name__ == "__main__":

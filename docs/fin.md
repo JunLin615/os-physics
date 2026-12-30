@@ -3652,3 +3652,56 @@ t 逐项包围单位驱动时的复窗值变化，R 为原 |D − 1| 上界。�
 两侧约束分别向外舍入。两次仍共用时钟和材料权重。每盒 drive_bounds
 按试验列出两个半径及相应的行交叉项最大值，余项和存储误差另计。
 设 project_drive=False 可复算旧方法。
+
+### Audit unfinished clock boxes / 核对未决时钟盒
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror - <<'PY'
+from benchmarks.fin_clock_enclosure import exclude
+from benchmarks.fin_clock_cover import audit_cover
+for order in ("depth", "breadth"):
+    row = exclude("66.5", normalize_drive=True, project_drive=True, order=order)
+    print(order, row["visited"], row["excluded"], audit_cover(row))
+    print(max(r[2] for _, r in row["remaining"]) if row["remaining"] else None)
+PY
+```
+
+Use `order="breadth"` to visit both sides before descending another level.
+Default depth-first traversal keeps the original stack order. For saved
+JSON from either order, `audit_cover` checks that the excluded leaves
+and the queued boxes together cover the entire timing domain. It starts
+from decimal and binary limits, verifies exact rational endpoint inclusion
+and splits each visited parent about its recorded center without calling
+the box generator. Axis choice uses the same binary weights. Audit rows
+without an order key default to depth-first. The check assumes the stated
+tolerance and LP bounds, validates their use and the counts, and raises
+on a gap. Only `all_excluded=True` indicates complete exclusion.
+
+广度优先在进入下一层之前先访问两侧。默认保留原深度优先栈序。
+audit_cover 可读取两种顺序的 JSON 结果，缺少顺序字段时按旧深度优先处理。
+从十进制和二进制边界出发，按原浮点权重选轴，绕已记录中心拆分父盒，
+以有理端点独立复核覆盖，不调用生成子盒的代码。检验以记录的容差和
+线性规划界为前提，复核判据和计数，发现缺口即报错。covered 指已排除叶盒
+与待判盒合计覆盖全域，只有 all_excluded 为真才表示全域排除。
+
+For the projected 66.5 ppm synthetic run, 128 visits in depth order
+exclude 51 leaves with 27 boxes pending. The last visited box has
+maximum product allowances of 0.00008540 and 0.00009075 µK rounded up,
+compared with 0.00018629 and 0.00017606 µK around the unit drive.
+The earlier unprojected depth run also left 27 boxes, at different
+locations. Breadth order with projection excludes 58 leaves with 13
+pending in 128 visits. All 50 common box records match between the
+two projected traversals. The outward coordinate ranges of those
+13 boxes are [0.11437499999999998, 0.11445312499999999] s delay,
+[0, 0.3125] ppm rate correction and [0, 0.0029296875] s shift.
+These are necessary ranges only. The material interval remains
+(66, 67.2] ppm under the same model and tolerance.
+
+合成 66.5 ppm 投影后深度优先访问 128 盒，排除 51 叶，27 盒待判。
+末访盒的两次试验最大乘积余量从单位驱动下的 0.00018629 和
+0.00017606 µK 降为 0.00008540 和 0.00009075 µK（均向上取整）。
+先前未投影时也有 27 盒待判，位置不同。投影后广度优先同预算排除
+58 叶，13 盒待判。两种投影遍历共访的 50 盒记录全部相同。广度优先
+未决盒按延迟秒、速率修正 ppm、平移秒依次给出上列向外范围。
+只表示必要范围。相同模型和判据下材料半径界仍为 (66, 67.2] ppm。
