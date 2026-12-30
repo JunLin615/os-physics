@@ -3081,3 +3081,47 @@ fit within 1 µK while a specific 67.2 ppm rod fits. The 65 ppm case
 remains unresolved. Minimum LP values refer only to excluded leaves.
 沿用前述数值假设，64 ppm 盒条件排除 1 µK，67.2 ppm 已有具体合成见证。
 65 ppm 仍未决。最小排除值仅指被排除的叶盒。
+
+### Rechecking the floating trial field / 复核浮点试解
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.fin_clock_space
+```
+
+For the synthetic rod in fin_channels.json, each line gives frequency
+(Hz), polynomial degree, the original floating residual radii and the
+new radii for both probes (K/W). At p12 the 0.01 Hz pair changed from
+about 2.608e−10 to 2.612e−10 K/W and the 0.02 Hz pair from 2.279e−10
+to 2.271e−10 K/W on one stack. The original estimate omitted roundoff.
+The new check can be smaller because it re-evaluates a cancelling
+residual. It also works with a deliberately perturbed trial in
+test_fin_clock_space.
+
+Use `audited_ports(rod, frequency, degree)` for positive rod coefficients,
+uniform contacts and scalar grounded leads as in fin_galerkin. Rebuild
+the conforming trial on exact subdivisions of the binary input spans.
+Treat the endpoint values and bubble coefficients as exact binary
+numbers. This accounts for errors in assembling and solving the spatial
+system without requiring a discrete condition number. In Legendre
+coefficients rᵢ the squared L² norm of a cell residual is
+Δx Σ |rᵢ|²/(2i+1). Include flux jumps and bead equations. Apply the
+same real energy estimate as above, bounding square roots upward by
+integer arithmetic. At a fixed trial the residual is affine in π, so
+the larger dual bound at the two ends of a 40-decimal bracket suffices.
+This check alone leaves material interpolation, target generation,
+filter integration and clock LP assembly subject to their previous
+assumptions.
+
+每行依次列出合成频率（Hz）、阶数、旧浮点残差半径及新半径（两测点，
+K/W）。p12 在 0.01 Hz 下约从 2.608e−10 增至 2.612e−10，0.02 Hz
+下约从 2.279e−10 降至 2.271e−10。旧值未计舍入，重新计算有相消的
+残差也可能变小。另用故意改坏的系数和全杆接触带引线解析解检验。
+
+audited_ports 沿用正杆参数、均匀接触、标量接地引线模型。按二进制
+输入端点精确等分，在连续试函数上将端值和内部系数作为精确有理数。
+因此空间组装和求解误差都进入余量，无需估算矩阵条件数。单元残差的
+勒让德系数 rᵢ 给出平方积分 Δx Σ |rᵢ|²/(2i+1)，另计通量跳跃和测珠
+平衡式。用整数运算向上包围平方根，沿用实部能量界。固定试解后残差
+对 π 为仿射，覆盖 π 的小数点后 40 位区间两端取较大对偶界即可。
+材料插值、目标生成、滤波积分及钟差线性规划组装仍保留此前假设。

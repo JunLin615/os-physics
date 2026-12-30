@@ -3,11 +3,13 @@ import numpy as np
 from numpy.polynomial import legendre as leg
 
 
-def ports(rod, frequency, degree, *, max_length=.005, wire_cells=4):
+def ports(rod, frequency, degree, *, max_length=.005, wire_cells=4, return_trial=False):
     """Bead K/W under unit left excitation, and absolute error excluding roundoff.
 
     Supports positive uniform contact spans, scalar leads to a fixed bath,
     positive side loss and unforced right tip. Dense, for small controls.
+    With return_trial, return the assembled trial coefficients instead
+    for an independent continuum residual check.
     """
     if (type(degree) is not int or degree < 1 or type(wire_cells) is not int
             or wire_cells < 1 or not np.isfinite(max_length) or max_length <= 0):
@@ -95,6 +97,8 @@ def ports(rod, frequency, degree, *, max_length=.005, wire_cells=4):
     power[n] = 1.
     temp = np.zeros_like(power, complex)
     temp[free] = np.linalg.solve(matrix[np.ix_(free, free)], power[free])
+    if return_trial:
+        return temp
     point = np.sqrt(1/(length*h)+length/k)
     trace = np.sqrt(1/g+1/(width*h))
     factor = np.full(ground+1, point)
