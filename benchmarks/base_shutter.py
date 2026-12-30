@@ -59,18 +59,43 @@ def partition(histories, widths, guard_rad_s, bins, ppm):
         (a, first), (b, second) = [average(*history, w)
                                     for history, w in zip(histories, mid, strict=True)]
         knots = np.r_[a[a < .0105], .0105, b[b > .0105]]
-        fixed = bound(knots, first, second=second, ppm=ppm, middle_ppm=(low, high))
+        fixed = bound(knots, first, second=second, ppm=ppm, middle_ppm=(low, high),
+                      include_axes=True)
         row = follow_rate(fixed, histories, widths, guard_rad_s, rate_interval=(low, high))
         row["middle_ppm"] = [low, high]
         for name in ("minimum", "maximum"):
             for key in ("offset_s", "rates_ppm", "samples_s"):
                 row[name][key] = fixed[name][key]
+        row["axes"] = fixed["axes"]
+        for axis, channel, (_, integral), width in zip(
+                row["axes"], row["channels"], histories, widths, strict=True):
+            axis["fixed_three_offsets_rad"] = axis.pop("three_offsets_rad")
+            dw = channel["allowance_rad"]
+            for key in ("minimum", "maximum"):
+                point = axis[key]
+                t = point["sample_s"]
+                w = width*(1+point["rates_ppm"][1]*1e-6)
+                a, b = integral(np.array([t-w/2, t+w/2]))
+                lo, hi = point["range_rad"]
+                point.update(range_rad=[lo-dw, hi+dw], witness_rad=float((b-a)/w), width_s=w)
         rows.append(row)
     result = dict(rows=rows)
     for key, op in (("minimum", min), ("maximum", max)):
         ends = [op(r[key]["range_rad"][i] for r in rows) for i in (0, 1)]
         witness = op(range(bins), key=lambda i: rows[i][key]["witness_rad"])
         result[key] = dict(range_rad=ends, witness_index=witness)
+        # Independent clocks can realize any pair of per-axis schedules.
+        # Optimize separately to cover the Cartesian product in linear work.
+        opposite = "minimum" if key == "maximum" else "maximum"
+        other = min if op is max else max
+        first = [r["axes"][0][key] for r in rows]
+        second = [r["axes"][1][opposite] for r in rows]
+        bounds = [op(a["range_rad"][i] for a in first)
+                  - other(b["range_rad"][1-i] for b in second) for i in (0, 1)]
+        i = op(range(bins), key=lambda j: first[j]["witness_rad"])
+        j = other(range(bins), key=lambda j: second[j]["witness_rad"])
+        result[key].update(independent_range_rad=bounds, independent_witness_indices=[i, j],
+                           independent_witness_rad=first[i]["witness_rad"]-second[j]["witness_rad"])
     return result
 
 

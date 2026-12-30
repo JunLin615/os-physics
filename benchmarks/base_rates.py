@@ -10,7 +10,7 @@ from .base_sync import filtered_modes
 
 
 def bound(knots, signal, offset_s=.001, ppm=2000., depth=10, guard_rad=1e-14, *,
-          second=None, include_edges=False, middle_ppm=None):
+          second=None, include_edges=False, middle_ppm=None, include_axes=False):
     """Project the clock polytope to two sample times and trace its boundary."""
     if not 0 < ppm < 1e6 or not 0 < offset_s < np.inf:
         raise ValueError("need positive shift and rate ranges and monotone clock")
@@ -75,6 +75,18 @@ def bound(knots, signal, offset_s=.001, ppm=2000., depth=10, guard_rad=1e-14, *,
             report[key]["independent_samples_s"] = [
                 float((lo[j]+hi[j])/2+axes[j][kind]["offset_s"])
                 for j, kind in enumerate((key, opposite))]
+    if include_axes:
+        # Each projected center interval is covered by one chord of the
+        # convex clock domain. Its endpoints need not be adjacent vertices.
+        for j, axis in enumerate(axes):
+            left, right = clocks[times[:, j].argmin()], clocks[times[:, j].argmax()]
+            for key in ("minimum", "maximum"):
+                row = axis[key]
+                f = .5+row.pop("offset_s")/(hi[j]-lo[j])
+                clock = (1-f)*left+f*right
+                row.update(offset_s=clock[0], rates_ppm=clock[1:].tolist(),
+                           sample_s=(1-f)*lo[j]+f*hi[j])
+        report["axes"] = axes
     return report
 
 
