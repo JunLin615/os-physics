@@ -7337,3 +7337,47 @@ without assembly or floating-point error.
 合成均匀探头在 −250 µs、比例 .09920945 时峰差 .021499 µm，只有
 [−250,−125] µs 一格下界为零。此例已含三模态，改用 --count 2
 不可忽略缺失的轴向贡献。未计组装与浮点误差。
+
+### Predict a separate gate / 单独预测另一窗
+
+```sh
+python -Werror -m benchmarks.base_probe_calibration --count 3 --fixed-profile --slide-uv 0 -.2 --delay-cells 16 --forecast-um .025 |
+  os-physics --analysis base_history - --fields relative_probes/side/candidates/0/slide/forecast
+```
+
+With delay_knots_s, supply forecast.windows_s and forecast.tolerance_m.
+The tolerance here caps each absolute **calibration** residual in metres.
+Keep the new windows out of the log reduction and the fit. They need
+only lie in the drive history after every shift. Output is under slide
+when enabled, otherwise directly on the candidate. Compare retained
+and, with a requested truncation estimate, all_modes. Each interval
+is marginal. Conditional means an outer bound if a compatible fit
+exists. Excluded means no delay cell remains under the numerical
+assumptions. Neither is a probability.
+
+Drop cells whose calibration lower bound exceeds the cap. For each
+remaining cell and either sign of the new reading, add a linear
+combination of calibration residuals. Subtract the cap times the sum
+of absolute coefficients. This lower bound holds for any coefficients.
+An LP proposes them using arbitrary sensitivity mixtures. Recheck
+against the actual bounded profile over the endpoint combinations of
+position and time, allowing for chord and requested tail errors.
+Keep the unconditioned support if stronger or the LP fails.
+
+The synthetic example uses an illustrative 25 nm cap on the two
+calibration residuals. The 30–40 ms prediction lies in
+[−18.408,−18.069] µm rounded outward. This misses the same log's
+−25 µm, including for the independent root calculation above.
+This is retrospective and does not change any prior holdout test.
+
+在 delay_knots_s 下给出 forecast.windows_s 与 forecast.tolerance_m。
+后者限制各标定窗的绝对偏差，单位米。新窗不参与日志归约和拟合，
+所有移窗后须在驱动历史内。启用平移时在 slide 下查看，否则在候选上
+查看。retained 只含保留模态，启用截断估计后另有 all_modes。
+conditional 给出存在相容解时的各窗外界，不能证明存在，excluded
+表示数值假设下无剩余时段。按峰差下界排除不相容时段。给带符号
+目标读数加上标定残差线性组合，扣除偏差帽乘系数绝对值之和。线性
+规划放宽响应约束以试选系数，再按实际响应范围、位置和时偏端点、
+弦误差及所选尾模态界复核。保留无条件下界作对照。合成例假设前两窗
+容许各偏差 25 nm，30–40 ms 预测为 [−18.408,−18.069] µm，不能解释
+同日志的 −25 µm。仅回溯分析，原留出结果不变。
