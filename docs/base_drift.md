@@ -2459,3 +2459,48 @@ Q2 n=4 和 5 的两曝光窗共同平移 −2 至 70 ms。各时钟格按 10 nm
 194 模态联合内集约 [−2, 0.344] ms，外集约 [−2, 1.610] ms。
 假定存储刚度正定、推进与估计运算精确、窗口不变。离散模型对比
 未给出距连续体解的误差界。
+
+### Continuum static compliance / 连续体静态柔度
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.base_probe_compliance
+```
+
+Apply a unit vertical force spread uniformly over the same 20 mm square.
+For the clamped isotropic box, the average vertical displacement per
+newton is also the squared dual norm of the readout under elastic energy.
+Use a conforming Q2 solution only to propose nodal values. Round them to
+integer picometres and evaluate 2rᵀu−uᵀKu with rational coefficients.
+This lower bound holds for any trial values vanishing at the clamp.
+
+For an upper bound use directions v=(1,0,a) and unit-weight stress
+2500 vvᵀ Pa in the prism swept from the patch backwards along v.
+The lateral faces have zero traction since v is tangent. At x=0
+the shifted strip stays inside the clamp for −3/20≤a≤1/4. These
+piecewise constant stresses are divergence free. Weights c satisfying
+Σc=0, Σac=1 reproduce the prescribed traction. For directions v,w
+multiply overlap volume by 2500²[(v·w)²−|v|²|w|²/5]/960000 to form
+the isotropic complementary work matrix. Minimize the quadratic form
+under those two constraints in rational arithmetic. Complementary work
+bounds compliance from above by the elastic energy inequality.
+
+At n=4 with 17 strips the bounds are approximately 0.00036176 and
+0.00494296 m/N. Fraction strings give the actual endpoints. The gap
+is wide. This controls a static readout functional, leaving dynamic
+residuals and window-specific spatial errors unresolved.
+
+在同一 20 mm 方形测区均布 1 N 竖向力。夹持各向同性长方体的单位力
+竖向平均位移也是读出关于弹性能量的对偶范数平方。取相容 Q2 解作为
+试值，舍入到整数皮米，用有理系数计算 2rᵀu−uᵀKu。任意满足夹持零
+位移的试值均给出下界。
+
+上界取方向 v=(1,0,a)，从测区沿其反向扫成棱柱，内部单位权重应力
+为 2500 vvᵀ Pa。v 与侧面相切，侧面牵引为零。−3/20≤a≤1/4 保证
+x=0 端完全位于夹持面。分片常应力无散度，权重 c 满足 Σc=0、
+Σac=1 即复现指定牵引。方向 v,w 的交叠体积乘
+2500²[(v·w)²−|v|²|w|²/5]/960000 构成各向同性余功矩阵。
+用有理数最小化这两个约束下的二次型，由弹性能量不等式得到柔度上界。
+
+n=4、17 条带时约为 0.00036176 至 0.00494296 m/N，精确端点见
+分数字符串。间隙仍大，仅约束静态读出泛函，动态残差和各曝光窗的
+空间误差尚未解决。
