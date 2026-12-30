@@ -30,6 +30,33 @@ def material(rows, level, partition):
                 yield face, N, area/len(rule)
 
 
+def stripes(row, order, cuts_m=(), axis=0):
+    """Fixed material Gauss strips independent of pressures, paths and saves."""
+    side = .01
+    yz = np.asarray(row["yz_m"])
+    faces = np.asarray(row["local_faces"])
+    if (not np.array_equal(yz, [[0., 0.], [side, 0.], [0., side], [side, side]])
+            or not np.array_equal(faces, [[0, 1, 3], [0, 3, 2]])):
+        raise ValueError("expected canonical shoe square and diagonal")
+    if type(order) is not int or order < 1 or type(axis) is not int or axis not in (0, 1):
+        raise ValueError("positive strip order and axis 0 or 1 required")
+    edges = np.array([0., *cuts_m, side])/side
+    if edges.ndim != 1 or not np.all(np.diff(edges)>0.):
+        raise ValueError("increasing interior material cuts in metres required")
+    nodes, weights = np.polynomial.legendre.leggauss(order)
+    nodes = (nodes+1)/2
+    weights = weights/2
+    for a, b in zip(edges[:-1], edges[1:]):
+        for outer, wo in zip(a+(b-a)*nodes, weights):
+            for inner, wi in zip(nodes, weights):
+                for i, width in enumerate((outer, 1-outer)):
+                    other = width*inner+(outer if i else 0.)
+                    y, z = (other, outer) if axis else (outer, other)
+                    j = i^axis
+                    N = np.array([1-y, y-z, z] if not j else [1-z, y, z-y])
+                    yield faces[j], N, side**2*(b-a)*width*wo*wi
+
+
 def _first_return(edges):
     """Earliest covered entry after a loaded exit, including possible resets."""
     exited = False
@@ -157,7 +184,11 @@ def _exchange_change(ref, case):
 
 
 def compare(paths, rule=None, level=0, bins=4, share=.8723134332533325, order=4, allocation=1,
-            contrast=False):
+            contrast=False, strip_order=None, cuts_m=(), axis=0):
+    if strip_order is None and (len(cuts_m) or axis != 0):
+        raise ValueError("material cuts and axis require a strip order")
+    if strip_order is not None and (rule is not None or level != 0):
+        raise ValueError("use strips independently of end partitions and interior levels")
     if (type(contrast) is not bool or not paths or (rule is not None and rule not in paths) or type(level) is not int
             or level < 0 or type(bins) is not int or bins < 1 or not 0. <= share <= 1.
             or type(order) is not int or order < 1
@@ -172,7 +203,8 @@ def compare(paths, rule=None, level=0, bins=4, share=.8723134332533325, order=4,
                for r in rows) or any(r["partner"]["resident"]["reentry"] !=
                                      source[-1]["partner"]["resident"]["reentry"] for r in rows[1:]):
             raise ValueError("use one material chart, mesh and contact law")
-    points = list(material(source, level, rule is not None))
+    points = (list(material(source, level, rule is not None)) if strip_order is None
+              else list(stripes(first, strip_order, cuts_m, axis)))
     if not np.isclose(sum(p[2] for p in points), 1e-4, atol=0., rtol=1e-10):
         raise ArithmeticError("incomplete shoe rule")
     cases = {k: replay(v, points, bins, share, order, allocation, contrast) for k, v in paths.items()}
@@ -190,7 +222,9 @@ def compare(paths, rule=None, level=0, bins=4, share=.8723134332533325, order=4,
                               source_first_J=-back, source_first_radius_J=source_first_r,
                               closure_J=max(abs(delta-first-source_last), abs(delta+reverse+back)),
                               independent_radius_J=radius, excludes_zero=abs(delta)>radius))
-    return dict(rule=rule, level=level, points=len(points), bins=bins, share=share, order=order,
+    options = ({} if strip_order is None else
+               dict(strip_order=strip_order, cuts_m=list(cuts_m), axis=axis))
+    return dict(**options, rule=rule, level=level, points=len(points), bins=bins, share=share, order=order,
                 allocation=allocation, cases=cases, pairs=pairs)
 
 
@@ -198,6 +232,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("paths")
     parser.add_argument("--rule")
+    parser.add_argument("--strip-order", type=int)
+    parser.add_argument("--cuts-m", type=float, nargs="+", default=[])
+    parser.add_argument("--axis", type=int, choices=(0, 1), default=0)
     parser.add_argument("--level", type=int, default=0)
     parser.add_argument("--bins", type=int, default=4)
     parser.add_argument("--allocation", type=int, default=1,
