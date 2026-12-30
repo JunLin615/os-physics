@@ -3694,3 +3694,21 @@ heat distributions and from the material pairing check.
 每段四步时，两路径分别保留 216 个节点与热步组合中的 142、166 个。
 首次重叠由 25.90565% 变为 25.90593%，平均距离仍为 293.73 µm。
 两种松弛都未验证实际摩擦发热或材料配对。
+
+### Heat on a moving triangular patch / 三角面上的移动热源
+
+`os_physics.contact_track.trace(nodes_m, faces, path_m, power_W, duration_s)`
+takes a conforming, nonoverlapping P1 triangulation in planar material
+coordinates, two endpoint positions and two endpoint powers. For uniform
+travel and linear power it splits at edge crossings and integrates the
+quadratic power × shape function by two-point Gauss quadrature. A shared
+edge uses one incident face. Inspect `segments` (null face off mesh),
+`nodal_J` and `uncovered_J`. Supply the power allocated to this side.
+Use well-conditioned triangles. Near-edge classifications are floating
+point. No friction law, feedback or unique partner history is inferred.
+
+平面材料坐标下输入无重叠共形三角网格、两端点和分给该侧的两端功率。
+按匀速直线和线性功率在跨边处分段，用两点高斯积分联动同一点的形函数，
+共边仅计一次。检查分段面号、节点焦耳与未覆盖焦耳，越界面号为空。
+三角形应良态，近边判定受浮点影响。未推断摩擦本构、热反馈或唯一配对历史。
+复算 / Reproduce with `PYTHONPATH=.:tests python -m unittest test_contact_track`.
