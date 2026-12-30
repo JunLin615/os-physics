@@ -458,6 +458,7 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                     details["calibration_clock_K"] = [
                         {k: [_range([v]) for v in values] for k, values in table.items()}
                         for table in errors]
+                relaxed = rows[:fixed_count]
                 if expansion or shared_clock:
                     enlarged = dict(cal, allowance_K=F(cal["allowance_K"])+expansion)
                     relaxed = calibration_rows(enlarged, errors)+rows[calibration_count:fixed_count]
@@ -519,6 +520,20 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                         remaining = trial[-1]-radius-pulse_cost
                         local.update(remaining_K=_range([remaining]),
                                      conditionally_separated=remaining > 0)
+                    if fraction_allowance is not None:
+                        # Restore the split objective. Each nominal prediction
+                        # gets the original reading allowance plus its own
+                        # causal perturbation and the common spread cost.
+                        split_rows = [(v[:-1]+[0], rhs+2*(radius+pulse_cost))
+                                      for v, rhs in adjusted]
+                        boundary = optimize(relaxed+split_rows, 128)
+                        if boundary is None:
+                            local["split_boundary"] = dict(unresolved="no verified split optimum")
+                        else:
+                            local["split_boundary"] = dict(
+                                minimum_outer_radius=_range([boundary[-1]]),
+                                exact_radius=str(boundary[-1]),
+                                below_boundary=F(fraction_allowance) < boundary[-1])
                     result["neighborhood"]["causal"] = local
         if fraction_allowance is not None:
             if "minimum_pulse_radius_K" not in result:
