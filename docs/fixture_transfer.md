@@ -1953,3 +1953,29 @@ without bounding the remaining spatial or time errors.
 两条命令的一致热容曝光均值分别为 13.233025455 与 13.233025450 nrad，
 末端合力均落在独立十层区间内。该对照同时改变阶次与初值，尚未限定
 时空离散误差。
+
+### Contact inside a step / 步内接触
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.fixture_live --density 2700 --steps 2 \
+  --plane 1 --layers 1 --mechanical-layers 1 --duration-s 6e-6 --impulse-depth 8 --cut-order 12
+```
+
+With `--impulse-depth`, reconstruct P2 penetration throughout each
+accepted step from the initial value, initial rate and end value. This
+is quadratic in time under linear velocity. Apply the spatial convexity
+bounds at each instant, splitting the mean polynomial and each Bernstein
+coefficient at its own real zeros before integrating the positive parts.
+Return lower and upper normal impulse in N·s per step and over the complete
+run. A step can have zero pressure at both ends and nonzero impulse.
+A sweeping front can require work proportional to four to the power of
+the subdivision depth. This diagnostic neither corrects the endpoint
+time step nor certifies the continuous solution. Floating-point roots
+and summation have no outward rounding.
+
+指定 `--impulse-depth` 后，用步初压入量、初速和步末压入量重建
+线性速度对应的时间二次、空间 P2 轨迹。每一时刻应用空间凸性界，
+对平均多项式和每个 Bernstein 系数分别在实根处分段，积分正部，
+报告每步及完整时段法向冲量上下限（N·s）。两端零压仍可有非零冲量。
+扫过全域的前沿可能需要与 4 的细分深度次方成正比的工作量。
+该诊断不修正端点积分器，也不认证连续解。浮点求根与求和未外向舍入。

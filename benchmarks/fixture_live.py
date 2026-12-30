@@ -11,7 +11,7 @@ from .fixture_events import consistent, exponential_samples
 from .fixture_dynamic import advance, exposure, rest
 from .fixture_feedback import study
 from .fixture_flux import _tetra
-from .fixture_pressure import bracket
+from .fixture_pressure import bracket, impulse
 from .fixture_transfer import BATH, GAP, SIZE, _mechanical, _shoe, basis, mesh
 
 
@@ -34,7 +34,8 @@ def sample_events(history):
 
 def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
               frozen=False, exponential=False, snapshots=None, max_iterations=12, tolerance_K=1.e-9,
-              density=None, alpha_per_s=0., beta_s=0., max_updates=16, pressure_depth=None):
+              density=None, alpha_per_s=0., beta_s=0., max_updates=16, pressure_depth=None,
+              impulse_depth=None):
     """Iterate pressure with implicit Euler or use frozen cooling and exponential samples."""
     if (mass not in ("lumped", "consistent") or type(frozen) is not bool
             or any(type(k) is not int or k < 1 for k in (steps, max_iterations))
@@ -42,6 +43,8 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
         raise ValueError("expected positive time, counts, tolerance and bath, and known mass")
     if type(exponential) is not bool or (exponential and not frozen):
         raise ValueError("matrix exponential requires frozen cooling pressure")
+    if impulse_depth is not None and (type(impulse_depth) is not int or impulse_depth < 0 or density is None):
+        raise ValueError("impulse requires nonnegative depth and dynamic mechanics")
     if density is None and (alpha_per_s or beta_s):
         raise ValueError("damping requires dynamic mechanics")
     if density is not None and (not 0 < density < np.inf or not 0 <= alpha_per_s < np.inf
@@ -78,16 +81,17 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
                                             max_updates=max_updates)
         return u
 
-    shoe = None
+    shoe = edges = last_shoe = last_rate = None
 
     def contact(state):
-        nonlocal shoe
+        nonlocal shoe, edges
         motion = {}
         tilt = _mechanical("P1", transfer @ (state-offset), settings, run["depth"],
                            trace=motion, reverse_z=run["reverse_z"], trilinear=True,
                            linearization=initial if previous is None else None,
                            step=trial if previous is not None else None,
                            cut_order=run.get("cut_order"), tolerance_N=run.get("tolerance_N", 1.e-11))
+        edges = motion["mid_edges"]
         shoe = _shoe(coords, motion, settings["plane"])
         base, area, points, force = quadrature(shoe, "P1", counts[0]//10, 12)
         H = basis(points, counts, "P1")
@@ -117,7 +121,7 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
                       max_updates=max_updates)
 
     def record(step, reaction, **details):
-        nonlocal previous
+        nonlocal previous, last_shoe, last_rate
         if candidate is not None:
             previous = candidate
             details["dynamic"] = diagnostics
@@ -126,6 +130,14 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
             speed[initial["free"]] = previous[1]
             a, b = speed[initial["probe_dofs"]]
             details["tilt_rate_nrad_s"] = (a-b)*1e9/.008
+            if impulse_depth is not None:
+                if last_shoe is not None:
+                    details["impulse"] = impulse(last_shoe, shoe, last_rate, dt, impulse_depth)
+                field = speed.reshape(-1, 3)
+                velocity = dict(displacement_m=field[:len(coords)], mid_edges=edges,
+                                mid_displacement_m=field[len(coords):])
+                last_shoe = shoe
+                last_rate = _shoe(coords, velocity, settings["plane"], gap_nm=0.)
         if pressure_depth is not None:
             details["pressure"] = bracket(shoe, pressure_depth)
         if snapshots is not None:
@@ -186,6 +198,9 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
                                   for a, b in zip(rows, rows[1:]))/(2*steps)
         if density is not None:
             result["dynamic_exposure"] = exposure(rows, 0., rows[-1]["time_s"])
+            if impulse_depth is not None:
+                result["impulse"] = {key: sum(r["impulse"][key] for r in rows[1:])
+                                     for key in ("lower_Ns", "upper_Ns")}
         if steps % 2 == 0:
             result["coarse_mean_nrad"] = sum(a["tilt_nrad"]+b["tilt_nrad"]
                                              for a, b in zip(rows[::2], rows[2::2]))/steps
@@ -201,6 +216,7 @@ if __name__ == "__main__":
     parser.add_argument("--mechanical-layers", type=int, default=4)
     parser.add_argument("--duration-s", type=float, default=.004)
     parser.add_argument("--pressure-depth", type=int)
+    parser.add_argument("--impulse-depth", type=int)
     parser.add_argument("--cut-order", type=int)
     parser.add_argument("--tolerance-N", type=float, default=1.e-11)
     parser.add_argument("--stop-depth", type=int, default=2)
@@ -223,5 +239,5 @@ if __name__ == "__main__":
                 row = transient(source, n, args.duration_s, mass=name, frozen=fixed,
                                 exponential=args.exponential, density=args.density,
                                 alpha_per_s=args.alpha_per_s, beta_s=args.beta_s,
-                                pressure_depth=args.pressure_depth)
+                                pressure_depth=args.pressure_depth, impulse_depth=args.impulse_depth)
                 print(json.dumps(row, allow_nan=False), flush=True)
