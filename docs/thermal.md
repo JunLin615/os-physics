@@ -1203,3 +1203,40 @@ checked. Matrix and model errors are excluded.
 对上述两个凸函数用居中与两端加热界，再与各段独立范围求交。即使曲率
 换号也逐读数包围，未保证最紧。合成例末能量范围收窄，第二段积分不变。
 只检查指定投影，未计矩阵与模型误差。
+
+### Nearly closed energy modes / 近闭合能量模态
+
+Supply rates_per_s in one mode reference to request a residual budget.
+Give one nonnegative trial decay rate per segment. Omitting the array
+retains the exact closure requirement. Use small matrices. Exact rational
+LDL checks symmetric positive definite C and symmetric positive
+semidefinite K in every segment.
+
+For y = aᵀCT, the scalar surrogate drops −rT with r = aᵀ(K−kC).
+The homogeneous evolution contracts the C norm. Bound the temperature
+norm by its initial value plus the sum of the C inverse norms of all
+impulses through the current segment. This includes finite pulses
+with nonnegative normalized density and signed energy vectors.
+Multiply by the C inverse norm of r to bound residual power. Convolve
+this constant bound with exp(−kt), carrying the previous endpoint error.
+The reported integral is local to the segment. No guarantee extends
+to other projections, mesh error or material uncertainty.
+
+给一个模态增加 rates_per_s，逐段指定非负试算衰减率。省略仍要求严格
+闭合。适用于小矩阵，用有理 LDL 检验热容对称正定和热导对称半正定。
+标量替代方程忽略上式残差项。齐次演化在热容范数下不增，初始范数加上截至
+本段所有脉冲的逆热容范数之和包住温升范数，包括非负归一密度与有符号能量。
+再乘残差行的逆热容范数得功率上界。按指数核卷积，保留上段末误差。积分只计
+本段。不覆盖其他投影、网格或材料误差。
+
+```sh
+python - <<'PY'
+import json
+from pathlib import Path
+from os_physics import solve
+case = json.loads(Path("examples/thermal_modes.json").read_text())
+case["segments"][0]["conductance_W_K"][0][0] += 2**-15
+case["mode_references"] = {"storage": dict(weights=[1]*3, rates_per_s=[0]*3)}
+print(solve(case)["mode_references"])
+PY
+```
