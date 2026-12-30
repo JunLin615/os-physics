@@ -1882,3 +1882,37 @@ been inferred from these budgets.
 若两个接触假设之间也要求分流比例和零偏全部相同，即便不留余量，
 给定表也不可行。能否辨别取决于哪些物理量可以随假设改变。未用余量
 推断实际误差大小。
+
+### Observe the offset independently / 独立约束零偏
+
+```sh
+python -m benchmarks.panel_common_calibration ../a-pulse.json ../b-pulse.json > ../shared.json
+python -m benchmarks.panel_split_readout ../shared.json --offset 0 .00001 .00005
+```
+
+Re-use the rebuilt calibration tables, **without** reserving any kernel
+error. Impose one identical power split across contacts and meshes.
+Allow a distinct offset per contact, constant across meshes. Minimize
+their absolute difference under the original 0.25 mK reading allowance.
+Then bound the difference by twice an independent offset observation's
+allowance and minimize the largest absolute calibration residual. Both
+linear programs verify primal and dual feasibility by rational arithmetic.
+Failure to recover a basis stays unresolved.
+
+A shared split needs at least 50.109 µK offset difference. An independent
+offset observation can be common to both only with at least about 25.055 µK
+allowance. At 0, 10 and 50 µK allowance, the minimum worst calibration
+residuals are 274.630, 264.732 and 244.226 µK. Only the last fits. This
+checks four calibration readings alone. A shared split is an additional
+assumption. An independent offset observation cannot by itself impose it.
+
+取重建的标定表，不预留热核误差。两种接触和两网格共用同一分流比例，
+每种接触各有一个跨网格固定的零偏。先在原示值允许差 0.25 mK 下最小化
+零偏绝对差，再把该差限制在独立零偏观测允许差的两倍以内，最小化标定
+最大绝对残差。用有理数复核线性规划原问题与对偶可行性，未能恢复基时
+保留未决。
+
+相同分流至少需要 50.109 µK 零偏差。独立零偏观测的单侧允许差须达到约
+25.055 µK 才可能同时匹配。若为 0、10 和 50 µK，最小最大标定残差为
+274.630、264.732 和 244.226 µK，只有最后一项满足。仅核对原四个标定
+示值。相同分流是额外条件，独立零偏观测本身无法保证。

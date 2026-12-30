@@ -55,7 +55,8 @@ def study(records, reserve=.00002, jump=.01):
         return dict(unresolved=str(exc))
     identical = feasible(tables[0]+tables[1], y, allowance)
     sets = [feasible(pair, y, allowance, reserve=reserve) for pair in tables]
-    result = dict(tables_K=tables, identical_split_and_bias_feasible=bool(identical),
+    result = dict(observations_K=y, allowance_K=allowance, tables_K=tables,
+                  identical_split_and_bias_feasible=bool(identical),
                   requested_reserve_K=reserve, vertex_counts=list(map(len, sets)))
     if not all(sets):
         return dict(result, unresolved="no common calibration at requested reserve")
