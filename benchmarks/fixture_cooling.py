@@ -7,11 +7,11 @@ from .fixture_source import stations
 
 
 def study(thermal_plane=4, thermal_layers=8, mechanical_plane=2, mechanical_layers=4,
-          reverse_z=False, mechanical_cooling=False, max_steps=16):
+          reverse_z=False, mechanical_cooling=False, max_steps=16, adjoint=False):
     points, weights = stations()
     row = pair(mechanical_plane, mechanical_layers, reverse_z,
                thermal_plane=thermal_plane, thermal_layers=thermal_layers,
-               heater_W=1.e-5, probes=points, mechanical_cooling=mechanical_cooling,
+               heater_W=1.e-5, probes=points, mechanical_cooling=mechanical_cooling, adjoint=adjoint,
                max_steps=max_steps)
     row.update(requested_W=1.e-5, points_m=points.tolist(),
                normalized_weights=weights.tolist())
@@ -23,6 +23,7 @@ if __name__ == "__main__":
     for name in ("thermal-plane", "thermal-layers", "mechanical-plane",
                  "mechanical-layers", "max-steps"):
         parser.add_argument("--"+name, type=int, default=argparse.SUPPRESS)
+    parser.add_argument("--adjoint", action="store_true")
     parser.add_argument("--mechanical-cooling", action="store_true")
     parser.add_argument("--reverse-z", action="store_true")
     print(json.dumps(study(**vars(parser.parse_args())), allow_nan=False))
