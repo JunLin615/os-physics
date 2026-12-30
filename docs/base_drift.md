@@ -2841,3 +2841,29 @@ and the 10 nm question open.
 中点项得到交互量。3→4 阶，每毫秒八步，第二窗四阶读数变化 −0.282 nm，
 但空间修正仅变化 +0.865 pm（每毫秒四步时 +3.510 pm）。阶次间相消可
 掩盖绝对读数误差。合成比较未解决机械时间误差、连续体符号或 10 nm 问题。
+
+### Endpoint motion versus interpolation / 端点运动和插值
+
+```sh
+for s in 4 8; do
+  OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.base_probe_motion_split --p 3 --enriched 4 --steps "$s"
+done
+```
+
+Start with the fully integrated modal response. Sample modal displacement
+using a separate oscillator exponential and linearly interpolate these
+endpoints through the lag. Next replace the endpoints by midpoint motion.
+Finally replace the filter by midpoint integration. Each change is signed,
+later minus earlier. Motion includes roundoff from comparing quadrature
+modes with analytic matrix assembly. At eight steps/ms the degree-four
+second-window changes are −0.084, +1.213 and +0.282 nm. Together they
+alter the 3→4 spatial increment by just −0.006 nm relative to its
++6.330 nm modal value. This decomposition depends on the substitution
+order. All modes are included. Continuum accuracy remains unresolved.
+
+以完整积分模态响应为起点。用独立振子指数取得位移端点并线性插值送入
+滞后，再将端点换成中点法运动，最后将滤波换成中点法。各步取后减前，
+运动项含数值求积模态与解析装配相比较的舍入误差。每毫秒八步，四阶
+第二窗依次变化 −0.084、+1.213、+0.282 nm，而 3→4 阶空间增量相比
+模态值 +6.330 nm 合计只变 −0.006 nm。分解依赖替换顺序。保留全部
+模态，连续体精度未决。
