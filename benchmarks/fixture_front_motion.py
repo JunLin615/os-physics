@@ -98,7 +98,28 @@ def swept(path, dt, depth, *, clip=False):
         scale *= .25
 
 
-def study(run, depth=6, *, clip=False):
+def _pair(paths, dt, depth, clip, maximum, margin):
+    for level in range(depth, maximum+1):
+        base, pulse = (swept(path, dt, level, clip=clip) for path in paths)
+        result = dict(baseline=base, perturbed=pulse)
+        if not clip:
+            return result
+        lo = pulse["clipped_lower_m2"]-base["clipped_upper_m2"]
+        hi = pulse["clipped_upper_m2"]-base["clipped_lower_m2"]
+        if any(not 0 <= area["clipped_lower_m2"] <= area["clipped_upper_m2"]
+               for area in (base, pulse)):
+            return dict(result, unresolved="invalid swept-area interval")
+        sign = 1 if lo > margin else -1 if hi < -margin else None
+        if sign is not None or level == maximum:
+            return dict(result, difference_m2=[lo, hi], sign=sign, final_depth=level)
+
+
+def study(run, depth=6, *, clip=False, max_depth=None, margin_m2=0.):
+    if max_depth is None:
+        max_depth = depth
+    if (type(depth) is not int or type(max_depth) is not int or not 0 <= depth <= max_depth
+            or not 0 <= margin_m2 < np.inf or not clip and (margin_m2 or max_depth > depth)):
+        raise ValueError("paired refinement needs clipping, ordered depths and nonnegative margin")
     if "unresolved" in run:
         return dict(unresolved=run["unresolved"])
     rows = {}
@@ -119,12 +140,11 @@ def study(run, depth=6, *, clip=False):
             if not paths and not np.array_equal(current[0]["start_nm"], current[1]["start_nm"]):
                 raise ValueError("expected the same initial penetration")
             previous = current
-            paths.append(dict(step=record["step"], **{
-                label: swept(path, dt, depth, clip=clip)
-                for label, path in zip(("baseline", "perturbed"), record["front_paths"])}))
+            paths.append(dict(_pair(current, dt, depth, clip, max_depth, margin_m2),
+                              step=record["step"]))
         rows[key] = dict(step_s=dt, intervals=paths)
     return dict(axis=run["axis"], counts=run["counts"], front_depth=run["depth"],
-                area_depth=depth, rows=rows)
+                area_depth=depth, max_depth=max_depth, margin_m2=margin_m2, rows=rows)
 
 
 if __name__ == "__main__":
@@ -132,6 +152,9 @@ if __name__ == "__main__":
     p.add_argument("file", type=argparse.FileType())
     p.add_argument("--depth", type=int, default=6)
     p.add_argument("--clip", action="store_true")
+    p.add_argument("--max-depth", type=int)
+    p.add_argument("--margin-m2", type=float, default=0.)
     a = p.parse_args()
     with a.file as stream:
-        print(json.dumps(study(json.load(stream), a.depth, clip=a.clip), allow_nan=False))
+        result = study(json.load(stream), a.depth, clip=a.clip, max_depth=a.max_depth, margin_m2=a.margin_m2)
+        print(json.dumps(result, allow_nan=False))
