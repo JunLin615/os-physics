@@ -1966,3 +1966,27 @@ transverse relaxation. Pixel refinement alone cannot recover them.
 压入和反向压入产生弹力，反馈到平衡方程。保留迭代及失败，检查 verified。
 合力为零时两侧仍可同时受力。该子空间压制高阶及横向松弛，细化像素无法
 恢复这些自由度。
+
+### Relax transverse constraints / 放开横向运动
+
+```sh
+python -Werror -m benchmarks.guide_relaxation --pixels 8 16
+```
+
+Keep the same traction, two-sided springs and gap. Select nested
+coordinate subspaces of the cubic rational matrix. axial is the
+tensor-product order of axial displacement, transverse the order of
+each transverse displacement (zero suppresses both). Prescribe zero
+x displacement on x=0, zero y displacement on x=L and zero z
+displacement on z=0. Eliminate all retained coordinates except the
+axial end trace by exact static condensation. The reported solution_m
+is the trace coefficient vector in tensor order, not nodal positions.
+Integrate each trace function over the pixels and check against the
+independent Legendre recurrence. Count pixels and total forces
+separately. Each order and pixel count defines a different problem.
+
+沿用相同面力、双侧弹簧和间隙。逐次从三次有理刚度阵选取嵌套坐标子空间。
+axial 是轴向位移的张量积阶次，transverse 是两个横向位移的阶次，零表示
+均抑制。x=0 固定 x 位移，x=L 固定 y 位移，z=0 固定 z 位移。精确静力
+凝聚至轴向端面，solution_m 为张量顺序的端面系数。逐像素积分形函数，
+用独立勒让德递推核对。分别检查格数和总力。改变阶次或格数后离散问题不同。
