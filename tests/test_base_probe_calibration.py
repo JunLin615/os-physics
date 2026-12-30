@@ -104,3 +104,31 @@ class Calibration(unittest.TestCase):
         np.testing.assert_allclose(result["fit"]["minimum_peak_m"], [.75, 1.25])
         basis[0]["truncation"].update(correction_m=[.5, .5], remainder_m=[.1, .1])
         self.assertEqual(mode_intervals(table, basis)["status"], "inconsistent tail bounds")
+
+    def test_one_clock_across_separate_gates(self):
+        data = calibrated()
+        probe = data["relative_probes"]["side"]
+        probe.update(fit_response=True, delay_knots_s=[-.001, -.0005, 0., .0005, .001])
+        probe["windows_s"].append([.03, .04])
+        row = run(data, "base_history")["relative_probes"]["side"]
+        outcome = row["candidates"][0]["delay_fit"]
+        lo, hi = outcome["minimum_peak_m"]
+        self.assertGreater(lo, .97e-6)
+        self.assertLess(hi, 1.025e-6)
+        self.assertEqual(outcome["delay_s"], -.001)
+        # Keep measured log means fixed while shifting prediction gates.
+        del probe["log"], probe["delay_knots_s"]
+        probe["fit_response"] = False
+        probe["windows_s"] = (np.array(probe["windows_s"])+outcome["delay_s"]).tolist()
+        probe["response_uv"]["values"] = outcome["witness"]["values"]
+        replay = run(data, "base_history")["relative_probes"]["side"]["candidates"][0]
+        actual = np.subtract(replay["predicted_m"], row["log"]["readings_m"])
+        self.assertAlmostEqual(max(abs(actual))/hi, 1.)
+
+    def test_shift_domain(self):
+        data = calibrated()
+        probe = data["relative_probes"]["side"]
+        for delays in ([0.], [0., 0.], [-.003, .001], [0., .08]):
+            probe.update(fit_response=True, delay_knots_s=delays)
+            with self.assertRaises(ValueError):
+                run(data, "base_history")
