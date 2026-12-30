@@ -7,7 +7,8 @@ from .photonics import with_beam
 
 def iterate(case, beam, optical_solve, *, dn_per_K, dk_per_K, range_K, source,
             tolerance_K=1e-7, relaxation=.8, max_iterations=40,
-            target_normals=None, incident_directions=None, max_angle_deg=None):
+            target_normals=None, incident_directions=None, max_angle_deg=None,
+            thickness_expansion_per_K=None):
     """Optical callback accepts a list of beam cases and returns ordered calculations."""
     if (case["kind"]!="assembly" or case.get("times_s") is not None or beam["task"]!="beam"
             or not source or not 0 < relaxation <= 1 or tolerance_K <= 0
@@ -16,6 +17,13 @@ def iterate(case, beam, optical_solve, *, dn_per_K, dk_per_K, range_K, source,
     layers = beam["stack"]["layers"]
     if len(layers)!=len(dn_per_K) or len(layers)!=len(dk_per_K):
         raise ValueError("provide one n and k slope per film layer")
+    if thickness_expansion_per_K is not None:
+        alpha = np.asarray(thickness_expansion_per_K, float)
+        if alpha.shape != (len(layers),) or not np.isfinite(alpha).all():
+            raise ValueError("provide one finite thickness expansion coefficient per film")
+        for layer in layers:
+            if not 0 < layer.get("thickness_nm", 0) < np.inf:
+                raise ValueError("expansion requires positive reference thickness_nm")
     rays = beam["rays"]
     orientation = {}
     if any(v is not None for v in (target_normals, incident_directions, max_angle_deg)):
@@ -40,12 +48,18 @@ def iterate(case, beam, optical_solve, *, dn_per_K, dk_per_K, range_K, source,
                 raise ValueError("outside optical material temperature range")
             delta = T-case["reference_K"]
             films = []
-            for layer,dn,dk in zip(layers,dn_per_K,dk_per_K):
+            for i, (layer,dn,dk) in enumerate(zip(layers,dn_per_K,dk_per_K)):
                 n,k = layer["n"]
                 index = [n+delta*dn,k+delta*dk]
                 if index[0]<=0 or index[1]<0:
                     raise ValueError("expected positive real index and passive extinction")
-                films.append(dict(layer,n=index))
+                film = dict(layer, n=index)
+                if thickness_expansion_per_K is not None:
+                    thickness = layer["thickness_nm"]*(1+delta*alpha[i])
+                    if not 0 < thickness < np.inf:
+                        raise ValueError("nonpositive or nonfinite expanded film thickness")
+                    film["thickness_nm"] = float(thickness)
+                films.append(film)
             requests.append(dict(beam,rays=[ray],stack=dict(beam["stack"],layers=films)))
         calculations = optical_solve(requests)
         if len(calculations)!=len(rays):
