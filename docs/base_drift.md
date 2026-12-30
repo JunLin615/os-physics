@@ -1010,3 +1010,38 @@ still apply.
 六边范围共同约束极值。保留的组合未必可行，见证仍取自边界。
 仅加密 x 时第一通道有一个候选，第二通道没有，共钟低点缩至约
 −83.680382 至 −83.680361 nrad。插值及舍入假设同上。
+
+### Finite exposure after filtering / 滤波后的有限曝光
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.base_shutter --divisions 2 --transverse 2 2 --widths-s .00025 .00025
+python -m benchmarks.base_shutter --divisions 2 --transverse 2 2 --widths-s .00025 .002
+```
+
+Keep the same asymmetric sensors. The clock controls the **center** of
+each gate. Separate physical timers hold the two widths fixed in seconds.
+Integrate the filtered chord as another DOP853 state. Take its endpoint
+difference divided by gate width. Split the center timeline whenever
+either endpoint crosses a dense step or drive corner. The difference
+of the two translated degree-seven pieces retains degree at most seven.
+Optimize again and check witness averages by accumulating the filtered
+Taylor series directly, including any drive reversals inside the gate.
+
+On the 4×2×2 synthetic grid two 250 µs gates give a shared maximum of
+45.969497 µrad, about 5.44 nrad below the instantaneous maximum.
+Extending only the second gate to 2 ms gives 45.849144 µrad. These
+conditional interpolation ranges omit time propagation, spatial and
+floating error beyond the coefficient guard. Very short gates can lose
+precision by subtraction. Rate-dependent gate lengths require a
+different model.
+
+两测区位置不变，时钟控制曝光中心，独立的物理计时器固定各自的曝光
+时长。将滤波弦角的积分作为附加状态，两端相减后除以时长。任一端点
+跨越积分步或激励转折时均分段。两个平移后的七次插值多项式相减，
+次数至多为七。重新求时钟极值，在见证时刻另用泰勒级数累计积分。
+
+合成 4×2×2 网格双窗各 250 µs 时共钟高点约 45.969497 µrad，
+比瞬时峰值低 5.44 nrad。仅延长第二窗至 2 ms 后为 45.849144 µrad。
+区间只针对插值及给定系数余量，不含时间推进、空间及其余舍入误差。
+短曝光端点相减可能损失精度。尚未模拟随时钟速率改变的曝光时长。

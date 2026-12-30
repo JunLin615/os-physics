@@ -83,7 +83,7 @@ def residuals(m, k, square, vectors):
                 first_relative=float(error[0]), mass_gram_max=float(_max(v.T @ mv-np.eye(len(v)))))
 
 
-def taylor(elastic, base, weights, times, drive, damping, tau, samples, step_s, degree):
+def taylor(elastic, base, weights, times, drive, damping, tau, samples, step_s, degree, *, integrate=False):
     """Direct physical-coordinate polynomial propagation, restarting at every ramp."""
     times, drive, samples = (np.asarray(a, dtype=real) for a in (times, drive, samples))
     if (not 0 < step_s < np.inf or type(degree) is not int or degree < 2
@@ -91,6 +91,7 @@ def taylor(elastic, base, weights, times, drive, damping, tau, samples, step_s, 
         raise ValueError("need in-range samples, positive step and degree >= 2")
     u, v = np.zeros((2, weights.shape[-1]), dtype=real)
     y = np.zeros(weights.shape[:-1], dtype=real)
+    area = np.zeros_like(y)
     values = {times[0]: y.copy()}
     grid = np.unique(np.r_[times[times <= max(samples)], samples])
     for a, b in zip(grid, grid[1:]):
@@ -103,6 +104,8 @@ def taylor(elastic, base, weights, times, drive, damping, tau, samples, step_s, 
             du, dv, dy = u.copy(), v.copy(), y
             for r in range(degree):
                 factor = dt/(r+1)
+                if integrate:
+                    area += factor*dy
                 acc = -(elastic @ du)-damping*dv
                 if r < 2:
                     acc -= loads[r]
@@ -110,7 +113,7 @@ def taylor(elastic, base, weights, times, drive, damping, tau, samples, step_s, 
                 u += du
                 v += dv
                 y += dy
-        values[b] = y.copy()
+        values[b] = (area if integrate else y).copy()
     return np.array([values[t] for t in samples])
 
 
