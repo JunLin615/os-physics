@@ -2,7 +2,7 @@
 from fractions import Fraction as F
 
 from os_physics.panel_partition import _range
-from .panel_many import optimize
+from .panel_many import dot, optimize
 
 
 def indispensable(calibration, predictions, times, allowance):
@@ -143,17 +143,40 @@ def energy_boundary(fixed, predictions, lines, times, omit=()):
         raise ValueError("need distinct times, matching omitted samples and a free objective")
     rows = list(fixed)
     rows.append(([0]*(len(predictions[0][0])-1)+[-1], 0))
-    for (a, left), (b, right) in permutations(zip(predictions, lines, strict=True), 2):
+    groups = list(zip(predictions, lines, strict=True))
+    sources = []
+    for i, j in permutations(range(len(groups)), 2):
+        a, left = groups[i]
+        b, right = groups[j]
         for t, x, y, u, v in zip(times, a, b, left, right, strict=True):
             if t in omit:
                 continue
             if x[-1] or y[-1] or not u or not v:
                 raise ValueError("need unused objective and nonempty envelopes")
-            delta = [i-j for i, j in zip(x[:-1], y[:-1], strict=True)]
+            delta = [p-q for p, q in zip(x[:-1], y[:-1], strict=True)]
             # min(u1,u2) + min(v1,v2) = min over all four sums.
             for (c, m), (d, n) in product(u, v):
+                if min(m, n) < 0:
+                    raise ValueError("energy slopes must be nonnegative")
                 rows.append((delta+[-m-n], c+d))
+                sources.append((t, i, j, bool(m), bool(n)))
+
+    def active(solution, constraints):
+        return [dict(time_s=t, left=i, right=j, left_energy=a, right_energy=b)
+                for (t, i, j, a, b), (v, rhs) in constraints if dot(v, solution) == rhs]
+
+    constraints = list(zip(sources, rows[len(fixed)+1:], strict=True))
     fit = optimize(rows, 128)
     if fit is None:
-        return dict(unresolved="plateau incompatible or no verified energy optimum")
-    return dict(minimum_J=_range([fit[-1]**2]), exact_J=str(fit[-1]**2))
+        # At arbitrarily large energy only zero-slope rows remain.
+        # Test those separately with one extra K radius per reading.
+        plateau = [(source, (v[:-1]+[-2], rhs))
+                   for source, (v, rhs) in constraints if not v[-1]]
+        trial = optimize(list(fixed)+[row for _, row in plateau], 128) if plateau else None
+        if trial is not None and trial[-1] > 0:
+            return dict(unresolved="no finite energy can restore outer overlap",
+                        plateau_separated=True, plateau_extra_radius_K=_range([trial[-1]]),
+                        active=active(trial, plateau))
+        return dict(unresolved="no verified energy optimum")
+    return dict(minimum_J=_range([fit[-1]**2]), exact_J=str(fit[-1]**2),
+                active=active(fit, constraints))
