@@ -92,7 +92,7 @@ def matrices(case, thermal_degree=1, lateral_degree=0, *, density=2700., heat_ca
 
 
 def transient(case, feedback=True, swap=True, check=False, thermal_degree=1, lateral_degree=0,
-              *, assembly=matrices, reference=293.15, damping=1e6, ends_us=(.25, 1., 4.)):
+              *, assembly=matrices, reference=293.15, damping=1e6, ends_us=(.25, 1., 4.), observe=None):
     """Propagate deviations from the initial equilibrium in microseconds."""
     M, old, new, B, C, G, sensor = assembly(case, thermal_degree, lateral_degree)
     initial_K = np.r_[case["delta_K"], np.zeros(len(C)-2)]
@@ -137,6 +137,8 @@ def transient(case, feedback=True, swap=True, check=False, thermal_degree=1, lat
         propagated = expm(A*h) @ state
         row = dict(window_us=[left, right], mean_change_rad=float(propagated[-1])*1e-6/h,
                    end_delta_K=(propagated[t][:2]*.001).tolist(), end_deviation_J=energy(propagated))
+        if observe is not None:
+            row["end_patch_delta_K"] = observe(propagated[t]*.001)
         if thermal_degree > 1:
             row["end_bubbles_K"] = (propagated[t][2:thermal_degree+1]*.001).tolist()
         if check and not left:
@@ -171,8 +173,11 @@ def response(case, patches, spec):
     nodal = isinstance(spec, dict) and "grid" in spec
     spatial = {"grid"} if nodal else {"thermal_degree", "lateral_degree"}
     keys = positive | nonnegative | {"tangent_N_m3", "ends_us"} | spatial
-    if not isinstance(spec, dict) or set(spec)-{"duration_us", "rtol"} != keys:
-        raise ValueError(f"switch requires {sorted(keys)} with optional duration_us, rtol")
+    if not isinstance(spec, dict) or set(spec)-{"duration_us", "rtol", "patch_temperature"} != keys:
+        raise ValueError(f"switch requires {sorted(keys)} with optional duration_us, rtol, patch_temperature")
+    read = spec.get("patch_temperature", False)
+    if type(read) is not bool or (read and patches is None):
+        raise ValueError("patch_temperature must be boolean and needs patches_m when enabled")
     duration = spec.get("duration_us", 0.)
     if not _number(duration) or duration < 0:
         raise ValueError("nonnegative finite duration_us required")
@@ -200,10 +205,14 @@ def response(case, patches, spec):
                          conductivity=spec["conductivity_W_m_K"], film=spec["film_W_m2_K"],
                          after=after, patches=patches)
     runs = dict(grid=dict(spec['grid'])) if nodal else {}
+    observe = None
+    if read:
+        from ._bow_patch_rows import temperature
+        observe = temperature(spec.get("grid"), case["width_m"], case["patches_m"], q, r)
     for name in ("coupled", "frozen"):
         settings = dict(feedback=name=="coupled", thermal_degree=q, lateral_degree=r,
                         assembly=lambda *_: forms, reference=spec["reference_K"],
-                        damping=spec["mass_per_s"], ends_us=ends)
+                        damping=spec["mass_per_s"], ends_us=ends, observe=observe)
         if duration:
             from ._bow_ramp import integrate
             runs[name] = integrate(case, duration, rtol=rtol, **settings)

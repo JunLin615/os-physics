@@ -5,7 +5,7 @@ from scipy.linalg import solve
 
 
 def integrate(case, duration_us, *, feedback, thermal_degree, lateral_degree, rtol,
-              assembly, reference, damping, ends_us):
+              assembly, reference, damping, ends_us, observe=None):
     """Integrate in microseconds relative to the initial equilibrium."""
     if not np.isfinite(duration_us) or duration_us < 0:
         raise ValueError("nonnegative finite switch duration in microseconds required")
@@ -65,6 +65,8 @@ def integrate(case, duration_us, *, feedback, thermal_degree, lateral_degree, rt
         windows.append(dict(window_us=[left, right], mean_change_rad=state[-3]*1e-6/(right-left),
                             work_J=work, dissipation_J=loss, stored_change_J=energy,
                             balance_J=energy+loss-work, end_delta_K=(state[t][:2]*.001).tolist()))
+        if observe is not None:
+            windows[-1]["end_patch_delta_K"] = observe(state[t]*.001)
         if lateral_degree:
             center = np.polynomial.legendre.legvander([0.], lateral_degree)[0, ::2]
             coeff = state[t].reshape(-1, thermal_degree+1)[:, :2]
