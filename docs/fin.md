@@ -2630,3 +2630,48 @@ and give neither timing bounds nor a calibration of measured data.
 引线后，都重新求解两测点温度。仅消去热容时，固定驱动下远路两频
 最大变化也达 145.47、75.89 µK。滤波漂移不反向加热。各离散对照共用
 热求解器，不给出时刻误差界，未用于标定实测数据。
+
+### Two frequencies on one clock / 两频共用校时
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.fin_joint_clock
+PYTHONPATH=.:tests python -Werror -m unittest test_fin_joint_clock test_fin_ramps test_fin_drift test_fin_switch
+```
+
+Use the preceding synthetic ramps, 293.15 K reference, continuous rod
+and DOP853 for the targets. Invert with a separate finite-volume rod
+and lead, using 512 midpoint steps per ramp. Transform bead window
+edges to (1 + rate_ppm × 10⁻⁶)t − delay_s. Keep span times fixed and
+move both ramps together by shift_s on both channels. Share these three
+parameters across frequencies. Try delays 0.10 to 0.14 s every 0.01 s,
+rates 0 to 40 ppm every 10 ppm and shifts −0.5, 0, +0.5 s. At each point
+fit a separate complex drive and two offsets per frequency as above.
+Use the larger of the two fitted maximum absolute residuals. Indices
+into grid start at zero. Each row contains both fitted drives and offsets.
+
+沿用上节合成连续漂移、293.15 K 参考、连续杆和 DOP853 生成目标。
+反算采用独立有限体积杆和引线，每坡 512 片。按上式换算近路窗边界，
+远路时刻固定，两路两坡同步平移。两频共用延迟、速率和坡偏移，按
+上述网格共试 75 组。每组逐频独立拟合复驱动和两零位，取两频最大
+绝对残差的较大者。grid 从零编号，各行保留两频拟合参数。
+
+| Generating clocks (s, ppm) / 输入时钟 | Cells rod/lead / 杆与引线格数 | Separate minima µK / 分频最小值 | Joint minimum µK / 联合最小值 |
+|---|---:|---:|---:|
+| Both / 共用 (0.12, 20) | 1200/200 | 0.04789, 0.06063 | 0.06063 |
+| Both / 共用 (0.12, 20) | 4800/800 | 0.00299, 0.00378 | 0.00378 |
+| (0.11, 0), (0.13, 40) | 1200/200 | 0.04788, 0.06063 | 2.06272 |
+| (0.11, 0), (0.13, 40) | 4800/800 | 0.00299, 0.00378 | 2.11562 |
+
+With a common generating clock both meshes give three joint fits within
+1 µK at delay 0.12 s, shift zero and 10, 20 or 30 ppm. On the fine mesh,
+shifting by −0.5 or +0.5 s leaves at least 5.84 or 5.57 µK on this grid.
+With distinct generating clocks no grid point meets 1 µK jointly.
+The best joint fit then uses (0.11, 0) and zero shift. These finite
+comparisons cannot exclude clocks between samples or validate measured data.
+
+共用输入时钟时，两档网格各有三组联合残差在 1 µK 内，均为 0.12 秒
+延迟、零坡偏移、10、20 或 30 ppm。细网格提前或推迟半秒，网格内
+最小残差分别仍有 5.84 和 5.57 µK。输入时钟不同时，联合最优取
+(0.11, 0) 和零坡偏移，无一组达到 1 µK。不能排除采样之间的时钟，
+也未据此验证实测数据。
