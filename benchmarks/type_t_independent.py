@@ -56,10 +56,21 @@ def study(rows):
     return result
 
 
+def conversion(rows):
+    pairs = {str(i+1):dict(indicated_C=interval(calculated,Decimal(".0005")),
+                           compensated_uV=interval(mv*1000,Decimal(".05")))
+             for i,(_,calculated,mv) in enumerate(rows)}
+    return solve(dict(kind="type_t_conversion",source="Independent wire comparison",pairs=pairs))
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("pdf",type=Path)
     p.add_argument("table",type=Path)
+    p.add_argument("--conversion",action="store_true")
     args = p.parse_args()
     rows = read(args.pdf,args.table)
-    print(json.dumps([study(rows[i:i+5]) for i in (0,5,10)],allow_nan=False))
+    if args.conversion:
+        print(json.dumps(conversion(rows),allow_nan=False))
+    else:
+        print(json.dumps([study(rows[i:i+5]) for i in (0,5,10)],allow_nan=False))
