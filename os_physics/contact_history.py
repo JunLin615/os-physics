@@ -69,9 +69,41 @@ def remap(old_m, new_m, old_axes, new_axes, old_pairs, new_pairs, state, kt_Pa_m
                retained=totals(np.asarray(areas), restored, slip[source], loss[source]),
                state=dict(shear_Pa=local.tolist(), slip_m=slip[source].tolist(),
                           dissipated_J_m2=loss[source].tolist()))
+    # Rejected intersections still occupy physical area, so do not count
+    # them a second time as missing old material. Retain source-cell weights
+    # for subsequent audit without assigning loss or stored shear to a new pair.
+    changed = np.zeros_like(left)
+    for item in rejected:
+        changed[item["source"]] += item["area_m2"]
+    overlap._coverage(left, ca+changed, tolerance)
+    missing = np.maximum(left-ca-changed, 0.)
+    for name, weights in (("changed_pair", changed), ("outside", missing)):
+        row[name] = dict(totals(weights, plane, slip, loss), area_m2=float(weights.sum()),
+                         source_area_m2=weights.tolist())
+    row["area_residual_m2"] = (left-ca-changed-missing).tolist()
     if rejected or before["uncovered_faces"] or after["uncovered_faces"]:
         row["unresolved"] = "changed pair or incomplete material coverage"
     return row
+
+
+def unload(state, kt_Pa_m, cap_Pa, relative_change_m):
+    """Advance each old cell to separation under affine unloading in its local axes."""
+    from .surface_contact import _release
+
+    shear, slip, loss = [np.asarray(state[k], float) for k in
+                         ("shear_Pa", "slip_m", "dissipated_J_m2")]
+    cap = np.asarray(cap_Pa, float)
+    motion = np.asarray(relative_change_m, float)
+    if (not 0 < kt_Pa_m < np.inf or cap.ndim != 1 or not cap.size
+            or shear.shape != (cap.size, 2) or motion.shape != shear.shape
+            or slip.shape != cap.shape or loss.shape != cap.shape
+            or not all(np.isfinite(x).all() for x in (shear, slip, loss, cap, motion))
+            or min(slip.min(), loss.min()) < 0 or np.any(np.linalg.norm(shear, axis=1) > cap)):
+        raise ValueError("expected nonnegative history, local motion and shear within the starting cap")
+    distance, work = np.array([_release(s, -kt_Pa_m*d, limit, kt_Pa_m)
+                               for s, d, limit in zip(shear, motion, cap)]).T
+    return dict(shear_Pa=np.zeros_like(shear).tolist(), slip_m=(slip+distance).tolist(),
+                dissipated_J_m2=(loss+work).tolist())
 
 
 def _tangents(axes, normals):
