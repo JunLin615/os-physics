@@ -996,3 +996,32 @@ separate subtractions.
 振子展开，前两项由基线吸收，白化前按幂函数差商求窗均值。秩判据尺度
 仍取原矩阵。万分之一时长的异步例中，一套数值环境下 ADC 均方根相对
 偏差绝对值由约 3.1e−7 降至 4.1e−13。物理信号差和时钟偏差仍有独立相消。
+
+### Clock bias in a short linear fit / 短窗线性拟合的时钟偏差
+
+Run `python -m benchmarks.window_bias` with one BLAS thread.
+For two synthetic shear channels the reference uses 80 decimal digits,
+matrix exponentials at both jitter signs, piecewise linear sampling hats
+and a simultaneous fit of displacement, scaled velocity, intercept and
+slope. The gain is the largest singular value of the initial-state error
+map, dimensionless. It excludes random variance.
+
+With unchanged windows, no filter and a fitted linear baseline, the
+constant and linear Taylor terms of the mean sampled motion are affine
+in nominal time even with skew and drift. Remove them before subtracting
+the nominal mean if both angular spans are at most 0.125. This changes
+the bias calculation only. Timing covariance and rank screens stay in
+place. Changed windows and filter transients retain the direct subtraction.
+
+用单线程运行上述命令。合成双剪切通道的独立对照使用 80 位矩阵指数、
+两种抖动符号、线性采样帽函数，同时拟合位移、缩放速度、截距和斜率。
+偏差增益是初态误差映射的最大奇异值，无量纲，不含随机方差。
+固定曝光窗、无滤波且拟合线性基线时，时钟偏移与漂移下均值的常数和
+一次项仍可被基线吸收。两种角跨度均不超过 0.125 时，先去掉这两项
+再作差。改变窗或带滤波时保留原相减路径。计时协方差与秩判据不变。
+
+At 1/10000 duration the mixed-clock reference is about 2.582936e−6.
+On stack A the relative discrepancy fell from about 41.7 to 1.2e−6.
+At 1/1000000 the rank screen still rejects the fit.
+万分之一时长的异步参考增益约 2.582936e−6，A 环境的相对偏差绝对值
+从约 41.7 降至 1.2e−6，百万分之一时长仍因秩不足拒绝拟合。

@@ -408,6 +408,20 @@ def _changes(cases, ringdown, hz, time, temporal, baseline, channels):
     return changes
 
 
+def _sample_remainder(hz, scale, damping, grid, skew, ppm, shared, independent):
+    """Average short oscillator tails after removing the affine clock response."""
+    t, weights, _ = grid
+    center = t*(1.+ppm*1.e-6)+skew
+    result = np.zeros((len(t), len(hz), 2))
+    # Correlation changes covariance, but only the marginal signs enter the mean.
+    for common in (-shared, shared):
+        for local in (-independent, independent):
+            actual = center+(common+local)
+            result += .25*_drift_remainder(hz*scale, np.column_stack((actual, actual)), damping)
+    result[:, :, 1] /= scale
+    return (weights @ result.reshape(len(t), -1)).reshape(weights.shape[0], len(hz), 2)
+
+
 def _conditional_change(params, ringdown, hz, time, temporal, baseline, channels):
     optional = {"sample_times_s", "lowpass_Hz", "sample_skew_s", "sample_drift_ppm",
                 "sample_std_m", "shared_jitter_s", "channel_jitter_s", "jitter_correlation",
@@ -499,6 +513,18 @@ def _conditional_change(params, ringdown, hz, time, temporal, baseline, channels
                                               cutoff, skew, ppm, shared, independent)
             residuals[skew, ppm, independent, key] = terms
             weighted = measured-time
+            # Linear interpolation reproduces affine time exactly. With nominal
+            # exposure windows its mean lies in the two fitted baseline columns.
+            # A filter transient or changed windows need a different treatment.
+            if (baseline is not None and baseline[0].shape[1] == 2 and cutoff is None
+                    and np.array_equal(windows, ringdown["windows_s"])):
+                end = grid[0][-1]*(1.+ppm*1.e-6)+skew+shared+independent
+                span = max(windows[-1][1], scale*end)
+                short = 2*np.pi*hz*span <= .125
+                if short.any():
+                    sampled = _sample_remainder(hz[short], scale, params["damping_ratio"],
+                                                grid, skew, ppm, shared, independent)
+                    weighted[:, short] = sampled-_drift_remainder(hz[short], **ringdown)
         if temporal is not None:
             raw = solve_triangular(temporal, weighted.reshape(len(time), -1), lower=True)
             weighted = raw.reshape(delta.shape)
