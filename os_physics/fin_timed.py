@@ -47,10 +47,13 @@ def solve(*, timer, rod, times_us, power_W, terms, partitions=1, nodes=18,
             raise ValueError("check row and bead indices, offset, positive width and weight")
     rod = dict(rod)
     ranges = rod.pop("probe_ranges",None)
+    material = rod.pop("rod_ranges",None)
+    if material is not None and ranges is None:
+        ranges = [{} for _ in range(beads)]
     if ranges is not None:
         geometry = _geometry(**rod)
         dc = _impedance(0., *geometry).real.diagonal()
-        calibration = {port:_calibration(geometry,rod["probes"],ranges,dc,port)
+        calibration = {port:_calibration(geometry,rod["probes"],ranges,dc,port,material)
                        for port in sources}
     # A unit step remains on through every requested gate.
     @lru_cache(None)

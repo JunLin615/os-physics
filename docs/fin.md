@@ -2228,3 +2228,46 @@ instead excludes this point. At the generating clock, substituting
 the earlier effective properties excludes even gains in [0.5,3].
 合成例参数如上，生成点可行，固定零钟漂时该点被排除。在生成时钟
 下代入旧有效物性，增益比放宽到 [0.5,3] 仍排除。未据实测做判断。
+
+### Rod parameter ranges / 杆参数区间
+
+For the continuum models above, `rod_ranges` goes next to
+`probe_ranges` and accepts intervals containing nominal
+`axial_W_m_K`, `capacity_J_m_K` and `side_W_m_K`. All lower
+limits must be positive. Omit any fixed property. Keep geometry
+and drive fixed. The bounds also reach `fin_tones.loaded_cover.rod`,
+`fin_timed.rod` and `fin_codes.rod`.
+
+在上述连续体入口与 probe_ranges 同级输入 rod_ranges。轴向、
+单位长度热容和侧向参数可分别给出含名义值的正区间，固定量省略。
+几何与驱动固定。加载采样、时序和码值入口也可在 rod 内给出。
+
+For each interval's harmonic thermal work the real part is rod
+and contact dissipation, while the imaginary part is ω times rod
+capacity energy. Apply the largest relative change among axial,
+side and local contact terms to the first and the rod storage
+change to the second. At DC drop storage. On the tilted inversion
+contour, weight the whole interval energy by the largest of all
+these changes. Include each new interval in η and each conductance
+in the DC floor from the earlier estimate.
+
+谐波下分段复热功实部为杆与接触耗散，按轴向、侧向和局部接触
+热导相对变化的最大值加权。虚部为角频率乘杆的热容量能量项，
+按杆热容的相对变化加权。直流不计储热。反演轮廓上整段能量按
+上述变化最大值加权。同步更新扰动余项和直流热导下限。
+
+```py
+from benchmarks.fin_304 import case, reference
+from os_physics import solve
+model = case(*reference(293.15))
+model["rod_ranges"] = {k:[model[k]*(1-u),model[k]*(1+u)]
+                       for k,u in (("capacity_J_m_K",.05),("axial_W_m_K",.02))}
+for matrix in solve(model)["radius_K_W"]:
+    print([row[0] for row in matrix[2:]])
+```
+
+Assuming hypothetical ±5% and ±2% intervals gives remote response
+radii below 3.437 and 2.784 K/W at 0.01 and 0.02 Hz. These are
+scenario limits, without a specimen confidence statement.
+上述 ±5% 和 ±2% 为假设研究区间，远端热阻半径如上，不能当作
+样件的置信区间。

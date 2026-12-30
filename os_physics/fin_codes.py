@@ -3,7 +3,7 @@ from math import ceil, exp, floor, log1p, sqrt
 
 from .fin_flag import solve as schedule
 from .fin_gate import solve as gate
-from .fin_impedance import _floor, _geometry, _impedance
+from .fin_impedance import _rod_box, _floor, _geometry, _impedance
 from .fin_loaded import _positive
 from .fin_timed import _sources, solve as timed
 from .type_t import emf
@@ -38,8 +38,10 @@ def solve(*, timer, rod, times_us, power_W, terms, ambient_C, quantum_K,
         raise ValueError("supply integer contrast weights summing to zero")
     nominal = dict(rod)
     ranges = nominal.pop("probe_ranges",None) or [{} for p in rod["probes"]]
-    ratio = _floor(rod["probes"],ranges)
-    dc = _impedance(0., *_geometry(**nominal)).real.diagonal()
+    material = nominal.pop("rod_ranges",None)
+    geometry = _geometry(**nominal)
+    ratio = min(_floor(rod["probes"],ranges),_rod_box(geometry,material)[-1])
+    dc = _impedance(0., *geometry).real.diagonal()
     if min(dc)<=0:
         raise ArithmeticError("unresolved DC scale")
     low, high = result["outer_K"]

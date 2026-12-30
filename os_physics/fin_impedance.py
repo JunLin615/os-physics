@@ -56,7 +56,7 @@ def _wire(s, b, mass, side, tail=()):
     return b*z/np.tanh(z)
 
 
-def _impedance(s, k, c, h, dx, capacities, wires, links, *, report=False, tilt=0.):
+def _impedance(s, k, c, h, dx, capacities, wires, links, *, report=False, tilt=0., complex_work=False):
     """Condense each interval exactly, retaining both endpoints and all beads."""
     leads = np.array([_wire(s, *wire) for wire in wires])
     n = len(dx)+1
@@ -94,7 +94,7 @@ def _impedance(s, k, c, h, dx, capacities, wires, links, *, report=False, tilt=0
         flux = ends@temp - coupling@beads
         heat = diagonal@beads - np.outer(coupling,temp.sum(axis=0))
         work = (temp.conj()*flux).sum(axis=0)+(beads.conj()*heat).sum(axis=0)
-        losses.append(work.real + tilt*work.imag)
+        losses.append(work if complex_work else work.real + tilt*work.imag)
     return fields[ports], losses
 
 
@@ -142,15 +142,43 @@ def _uncertainty(probes, ranges):
     return result
 
 
-def _radius(s, z, losses, geometry, rates, probes, ranges, *, tilt=None):
+def _rod_box(geometry, ranges):
+    """Conductive, storage perturbations relative to nominal and lower limits."""
+    nominal = dict(zip(("axial_W_m_K","capacity_J_m_K","side_W_m_K"),geometry[:3]))
+    if ranges is None:
+        ranges = {}
+    if not isinstance(ranges,dict) or set(ranges)-set(nominal):
+        raise ValueError("unknown rod uncertainty")
+    relative,lower = [0.,0.],[0.,0.]
+    floor = 1.
+    for key,interval in ranges.items():
+        x = nominal[key]
+        lo,hi = _array(interval).tolist()
+        if not 0<lo<=x<=hi:
+            raise ValueError("positive rod ranges must contain nominal values")
+        i = int(key=="capacity_J_m_K")
+        gap = max(x-lo,hi-x)
+        relative[i] = max(relative[i],gap/x)
+        lower[i] = max(lower[i],gap/lo)
+        if not i:
+            floor = min(floor,lo/x)
+    return (*relative,*lower,floor)
+
+
+def _radius(s, z, losses, geometry, rates, probes, ranges, box, *, tilt=None):
     """Energy estimate for the first variation and exact resolvent remainder."""
     omega = abs(s)
     capacity, wires = geometry[4:6]
+    conduction,storage,eta,eta_storage,_ = box
+    if omega:
+        eta = max(eta,eta_storage)
     energy = np.zeros(len(z))
     for link, loss in zip(geometry[-1],losses):
         weight = max((rates[i]["contact_W_K"] for i in np.flatnonzero(link)), default=0.)
-        energy += weight*loss
-    eta = 0.
+        if tilt is None:
+            energy += max(conduction,weight)*loss.real+storage*loss.imag
+        else:
+            energy += max(conduction,storage,weight)*loss
     for i, (wire,r) in enumerate(zip(wires, rates)):
         for key,x,(lo,hi) in _intervals(probes[i],ranges[i]):
             if omega or key not in {"capacity_J_K","lead_capacity_J_K"}:
@@ -169,9 +197,13 @@ def _radius(s, z, losses, geometry, rates, probes, ranges, *, tilt=None):
     return np.sqrt(np.outer(energy, energy))*(1+inverse*eta)
 
 
-def solve(*, length_m, axial_W_m_K, capacity_J_m_K, side_W_m_K, probes, frequency_Hz, probe_ranges=None):
+def solve(*, length_m, axial_W_m_K, capacity_J_m_K, side_W_m_K, probes, frequency_Hz,
+          probe_ranges=None, rod_ranges=None):
     """Return real and imaginary impedance matrices, ports left, tip, then beads."""
     geometry = _geometry(length_m, axial_W_m_K, capacity_J_m_K, side_W_m_K, probes)
+    box = _rod_box(geometry,rod_ranges)
+    if rod_ranges is not None and probe_ranges is None:
+        probe_ranges = [{} for _ in probes]
     freq = _array(frequency_Hz)
     if not len(freq) or min(freq) < 0:
         raise ValueError("supply one or more nonnegative frequencies in Hz")
@@ -182,9 +214,9 @@ def solve(*, length_m, axial_W_m_K, capacity_J_m_K, side_W_m_K, probes, frequenc
         values, radii = [], []
         for f in freq:
             s = 2j*np.pi*f
-            z, losses = _impedance(s, *geometry, report=True)
+            z, losses = _impedance(s, *geometry, report=True,complex_work=True)
             values.append(z)
-            radii.append(_radius(s,z,losses,geometry,rates,probes,probe_ranges).tolist())
+            radii.append(_radius(s,z,losses,geometry,rates,probes,probe_ranges,box).tolist())
         Z = np.array(values)
     result = dict(frequency_Hz=freq.tolist(), real_K_W=Z.real.tolist(), imag_K_W=Z.imag.tolist())
     if probe_ranges is not None:
