@@ -70,3 +70,30 @@ before interpreting very small signals.
 原相邻记录线性插值。由首值阶跃和斜率跳变叠加响应，按完整计数长度
 分配内存。稀疏或非整数时钟宜用默认逐段方法。快速卷积舍入可能影响
 早期极小信号，未计入半径。
+
+## Independent spatial check / 独立空间级数复核
+
+```sh
+python -Werror -m benchmarks.fin_spatial ../50ss1.csv ../50ss2.csv --modes 384
+```
+
+Use the [same two previously scored files](fin_holdout.md), **only**
+TC2 as boundary. Start at ambient and fix d=7.8 mm, L=143 mm,
+k=15 W/(m K) and the preceding nominal h/k. This compares two
+calculations of a prediction, without scoring any far sensor.
+
+For a linear boundary excess a with slope b, lift the solution by
+a S + b ∂S/∂γ where S=cosh(μ(L−d))/cosh(μL), μ=√(γ/α).
+At positive γ this exactly solves the forced segment. In the residual
+sine series q=(n+½)π/L, λ=γ+αq², factor out 2αq/(Lλ) sin(qd).
+The remaining coefficient starts at −a(0), receives Δb/λ at every
+slope jump including the first, and decays by exp(−λΔt) per segment.
+Read just before the next slope change. Each contribution has decayed
+for at least the shortest segment. Bound the omitted series by absolute
+initial amplitude and total slope variation, using the first omitted
+exponential ratio as a geometric majorant. This tail excludes roundoff.
+
+仅以两次已用近路记录作边界，初态取环境温度。每段用稳态解及其对
+散热率的导数消去线性边界，再逐个正弦模态推进。斜率变化引入的
+系数在下一读数前至少衰减一个最短步长，以斜率总变差及首项指数比
+控制尾和。这里只比较两种预测计算，不对远路评分，也未认证浮点误差。
