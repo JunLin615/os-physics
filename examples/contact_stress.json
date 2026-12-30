@@ -1,0 +1,18 @@
+{
+  "kind": "contact",
+  "metadata": {"source": "synthetic bracket with a preloaded stop", "frame": "bench"},
+  "nodes_m": [[0, 0], [1, 0]],
+  "elements": [{
+    "nodes": [0, 1], "area_m2": 0.001, "I_m4": 2.0833333333333333e-7,
+    "E_Pa": 1.6e9, "rho_kg_m3": 1000, "fibre_y_m": [-0.025, 0.025], "stations": [0.5]
+  }],
+  "anchors": {
+    "clamp": {"point_m": [0, 0], "tolerance_m": 1e-6, "fixed_axes": [0, 1, 2]},
+    "tip": {"point_m": [1, 0], "tolerance_m": 1e-6}
+  },
+  "contacts": [{
+    "node": "tip", "normal": [0, 1], "preload_N": 10,
+    "kn_N_m": 9000, "kt_N_m": 1.6e6, "mu": 0.5
+  }],
+  "load_steps": [{}, {"tip": [2, 0, 0]}, {"tip": [0, 2, 0]}]
+}
