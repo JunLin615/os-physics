@@ -55,7 +55,12 @@ def tip(n, p, axis, vertex, width):
 
 
 def shift(n, data, probe, *, order):
-    mass, stiffness, load = assemble(n, order)
+    measure = partial(tip, n, order, probe["axis"])
+    yield from aperture(data, assemble(n, order), measure)
+
+
+def aperture(data, forms, measure):
+    mass, stiffness, load = forms
     square, modes = eigh(stiffness, mass)
     if square[0] <= 0:
         raise ArithmeticError("nonpositive eigenvalue")
@@ -63,7 +68,6 @@ def shift(n, data, probe, *, order):
     _, b, _, opposite, _ = CASES["B"]
     if not np.array_equal(gains, np.negative(opposite)):
         raise ValueError("opposite drives required")
-    measure = partial(tip, n, order, probe["axis"])
     row = sum(measure(vertex, 4)-measure(vertex, 0) for vertex in (a, b))
     drive = np.asarray(data["base_m_s2"])*[0., *gains]
     force = -drive @ load.T @ modes

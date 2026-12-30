@@ -10404,3 +10404,32 @@ remains unresolved even with this small integration discrepancy.
 
 第三、四窗反号，第五窗保持正值但变化约 49.5 pm。同一有符号观测行下，
 前三窗矩阵指数与留数差小于 1.6e−13 pm。空间误差仍未确定。
+
+### Aperture change throughout the pulse / 整个脉冲中的测区改变量
+
+`OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.base_probe_aperture_path`
+samples filtered A−B for a 4 mm square minus the point every 0.25 ms
+from 0 to 40 ms. The Ritz calculation uses analytic Legendre integrals
+for the mass, stiffness and drive, with rational aperture endpoints.
+Both methods use all modes, the same signed projection and lag.
+The table reports signed changes at the largest sampled magnitude.
+The independent 60-digit residues at drive knots and 20 ms agree with
+the matrix exponential within 6.8e−13 pm for these modal data.
+
+对滤波 A−B 的 4 mm 方形减点读数，自 0 至 40 ms 每 0.25 ms 采样。
+Ritz 质量、刚度和驱动采用勒让德解析积分，测区端点用有理数。
+两种方法均保留全部模态、相同投影符号和滞后。表中取采样绝对值最大
+时的有符号变化。驱动折点与 20 ms 处同模态 60 位留数和矩阵指数
+相差小于 6.8e−13 pm。
+
+| Space / 空间 | Time / 时刻 (ms) | Change / 变化 (pm) |
+|---|---:|---:|
+| Q3 n=1 | 12.25 | +171.00 |
+| Q3 n=2 | 16.50 | −520.04 |
+| Ritz p=3 | 12.50 | +168.68 |
+| Ritz p=4 | 16.25 | −366.10 |
+
+Q3 n=2 minus Ritz p=4 reaches −166.09 pm at 16.75 ms.
+These sampled extrema leave continuous peaks and spatial error open.
+两较大空间在 16.75 ms 相差 −166.09 pm。以上为合成采样极值，
+连续峰值及空间误差仍待定。
