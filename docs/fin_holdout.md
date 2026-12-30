@@ -1122,3 +1122,33 @@ The weaker result does not exhibit an input explaining the data.
 96 格、1 K/s、保留所有近路样点、允许合计两个远路坏点和独立零漂时，
 两档下限均超过 0.1 K。再允许每次一个近路坏点，第一档又回到未决。
 仍是原两次记录的事后条件分析，未验证整体舍入。
+
+## An isolated excess at a history cut / 分段处的孤立坏点
+
+Add both `--missing-near --spike-area` to the 1 K/s recent-history
+experiment. Keep the single unknown bad knot in each run, including
+possible endpoints. Clip its true chord error at the knot to the same
+sample budget as its neighbours. The remainder is a signed hat of
+height at most H and absolute area at most A from `missing_knot`.
+
+For diffusivity α, transformed lower distance d and maximum loss rate γ,
+put c=4α/d². A uniform bound D on the absolute direct kernel derivative is
+
+    c/√π [ c max x^(5/2) |x−3/2| exp(−x) + γ (3/2)^(3/2) exp(−3/2) ].
+
+For the maximum evaluate x=(5±√10)/2. This follows by differentiating
+the lossless density with x=distance²/(4α age), then applying the product
+rule. Zero extension and convolution by any unit exponential preserve
+this bound. Integration by parts on the suffix charges AD for the
+interior. At its cut, a kernel value v forces at least v²/(2D) mass
+at older ages by nonnegativity and the derivative bound. Thus add
+H min(peak, √(2D past)), where past includes delay and uncertain
+timing. Cap the sum by the previous twice-peak charge. This changes
+only the lag mismatch term. The old part still uses actual speed.
+
+在近期历程命令中同时加入上述两项。每次允许一个近端坏点，可能落在
+首尾。将超出正常误差带的结点偏差单独线性插值，得到高度至多 H、
+绝对面积至多 A 的三角形。直接扩散核导数上界 D 经指数延迟滤波后仍
+成立。近期段分部积分的内部项至多 AD。切点核值 v 要求更老部分至少
+具有 v²/(2D) 的面积，据此另加切点项，并与旧上界取小。只改变滞后差
+项，旧段仍按真实限速控制。属于原记录的事后分析。

@@ -319,3 +319,33 @@ class InitialProfile(unittest.TestCase):
         self.assertGreater(tight["min_dual_K"], base["min_dual_K"])
         with self.assertRaises(ValueError):
             cover(runs, recent=True)
+
+    def test_spike_kernel_derivative(self):
+        from benchmarks.fin_memory import kernel_slope
+        alpha, lo, decay = 4e-6, .006, .06
+        bound = kernel_slope(alpha, lo, decay)
+        t = np.geomspace(.01, 100., 20000)
+        for d in (lo, .007, .009):
+            for loss in (0., decay):
+                g = d*np.exp(-d*d/(4*alpha*t)-loss*t)/np.sqrt(4*np.pi*alpha*t**3)
+                self.assertLessEqual(max(abs(np.diff(g)/np.diff(t))), bound)
+        with self.assertRaises(ValueError):
+            kernel_slope(alpha, 0., decay)
+
+    def test_isolated_excess_with_cuts(self):
+        t = np.arange(1001.)/5
+        a = np.zeros_like(t)
+        opts = dict(cells=3, averaged_slew=True, kernel_skew=True, recent=True,
+                    missing_near=True, mismatch_s=.1, lag_s=2., dual=True)
+        b = np.sin(t)
+        runs = [(t, a, b), (t, a, -b)]
+        baseline = cover(runs, **opts)
+        tight = cover(runs, spike_area=True, **opts)
+        self.assertGreater(tight["min_dual_K"], baseline["min_dual_K"])
+        for i in (0, 100, 201, 999, 1000):
+            bad = a.copy()
+            bad[i] = 5.
+            out = cover([(t, bad, a), (t, -bad, a)], spike_area=True, **opts)
+            self.assertEqual(out["min_floor_K"], 0.)
+        with self.assertRaises(ValueError):
+            cover(runs, spike_area=True)
