@@ -34,7 +34,7 @@ def material(rod, relative, weights, fields):
     return result
 
 
-def recover(rod, runs, relative, filters, data, hulls, allowance, fields):
+def recover(rod, runs, relative, filters, data, hulls, allowance, fields, *, audit_space=False):
     centre, half = np.array([.12, 20., 0.]), np.array([.02, 20., .5])
     proposal = {}
     tangent, point = relax(filters, data, centre, half, 1.+allowance, tangent_only=True,
@@ -42,9 +42,13 @@ def recover(rod, runs, relative, filters, data, hulls, allowance, fields):
     point = np.clip(point, [.10, 0., -.5], [.14, 40., .5])
     coefficients = material(rod, relative, proposal["weights"], fields)
     changed = dict(rod, **coefficients)
+    evaluate = ports
+    if audit_space:
+        from benchmarks.fin_clock_space import audited_ports
+        evaluate = audited_ports
     trial = []
     for i, run in enumerate(runs):
-        z, radius = ports(changed, run["frequency_Hz"], 12)
+        z, radius = evaluate(changed, run["frequency_Hz"], 12)
         trial.append([Filter(run, i, j, z[j], integrator=integrate, port_error=radius[j])
                       for j in (1, 0)])
     fit = witness(trial, data, point)

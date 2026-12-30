@@ -76,3 +76,33 @@ class FinMaterial(unittest.TestCase):
         self.assertGreater(box["smallest_excluded_lp_uK"], box["limit_uK"])
         volume = sum(np.prod(leaf["half_width"]) for leaf in box["leaves"])
         self.assertAlmostEqual(volume, np.prod(box["half_width"]))
+
+    def test_variance_hull_with_audited_vertices(self):
+        from fractions import Fraction as Q
+        from unittest.mock import patch
+
+        from benchmarks.fin_clock_material import FIELDS
+        from benchmarks.fin_clock_space import audited_ports
+
+        probe = dict(span_m=[0., .01], capacity_J_K=.1, contact_W_K=.4, lead_W_K=.2)
+        rod = dict(length_m=.01, axial_W_m_K=.003, side_W_m_K=2.,
+                   capacity_J_m_K=3., probes=[probe])
+        e = 1e-4
+        base = material_box(rod, .5, e, 8, sharp=True)
+        with patch("benchmarks.fin_clock_space.audited_ports", wraps=audited_ports) as check:
+            z, _, _, rest, shifts, tail = material_box(
+                rod, .5, e, 8, sharp=True, return_hull=True, variance=True, audit_space=True)
+        self.assertAlmostEqual(rest[0]/base[3][0], 1/3)
+        signs = list(product((-1, 1), repeat=3))
+        for call, sign in zip(check.call_args_list[1:], signs, strict=True):
+            for k, direction in zip(FIELDS, sign):
+                self.assertEqual(call.args[0][k], Q(rod[k])*(1+direction*Q(e)))
+        for coords in product((-1., -.3, 0., .2, 1.), repeat=3):
+            weights = [np.prod((1+np.array(v)*coords)/2) for v in signs]
+            _, c, h = coords
+            s = 1j*np.pi
+            loss = .02*(1+h*e)+.03*s*(1+c*e)
+            exact = .4/((.4+loss)*(.6+.1*s)-.16)
+            self.assertLess(abs(exact/z[0]-1-shifts[0]@weights), tail[0])
+        with self.assertRaises(ValueError):
+            material_box(rod, .5, e, variance=1)
