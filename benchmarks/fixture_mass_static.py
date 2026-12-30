@@ -8,7 +8,7 @@ from .fixture_mass_cut import enclosure, force_interval
 def shift(op, basis, bounds):
     """Bound the common initial displacement change to the exact cut equilibrium."""
     trace, grid = op["trace"], op["penetration_m"]
-    elastic = op["bulk"]+op["pads"]
+    elastic = op["bulk"]+op["pads"]+op.get("horizontal", 0)
     factor = cho_factor(.5*(elastic+elastic.T).toarray())
     gram = trace @ cho_solve(factor, trace.T.toarray())
     gain = np.sqrt(np.max(np.sum((basis @ gram)*basis, axis=-1)))

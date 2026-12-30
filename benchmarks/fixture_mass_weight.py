@@ -52,7 +52,7 @@ def weigh(op, basis, probe, duration, gate, alpha, beta, tolerance, history, cut
     start = 0.
     if cut is not None and "equilibrium" in cut:
         load = m @ adj["initial"][0]
-        elastic = op["bulk"]+op["pads"]
+        elastic = op["bulk"]+op["pads"]+op.get("horizontal", 0)
         solve = splu((.5*(elastic+elastic.T)).tocsc()).solve
         start = np.sqrt(load @ solve(load))*cut["equilibrium"]["elastic_sqrtJ"][1]
     # Exact moving minus exact frozen has no reconstruction jumps or drift.

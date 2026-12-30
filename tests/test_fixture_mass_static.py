@@ -35,3 +35,17 @@ class EquilibriumShift(unittest.TestCase):
         self.assertAlmostEqual(out["required_m"], .205)
         with self.assertRaises(ValueError):
             check(equilibrium=True)
+
+    def test_shear_pads_supply_missing_stiffness(self):
+        grid = np.full((3, 5), -1.e-9)
+        bounds = enclosure(grid, 0)
+        k = 2.e6*eye(15, format="csr")
+        op = dict(trace=eye(15, format="csr"), penetration_m=grid, bulk=0.*k, pads=0.*k,
+                  horizontal=k, mass=1.e-6*eye(15), residual_N=np.full(15, 1.e-6),
+                  cut_jacobian=csr_matrix(bounds[0]))
+        row = shift(op, controls(grid.shape), bounds)
+        self.assertAlmostEqual(row["energy_sqrtJ"], 1.e-6*np.sqrt(15/2.e6), places=18)
+        for args in (dict(pad_ratio=1.), dict(unpin=True, pad_ratio=-1.),
+                     dict(unpin=True, equilibrium=True, cut_depth=1)):
+            with self.assertRaises(ValueError):
+                check(**args)
