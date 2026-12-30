@@ -349,3 +349,31 @@ class InitialProfile(unittest.TestCase):
             self.assertEqual(out["min_floor_K"], 0.)
         with self.assertRaises(ValueError):
             cover(runs, spike_area=True)
+
+    def test_centred_signed_tents(self):
+        from benchmarks.fin_memory import centred_slew
+        # A unit kernel on the middle half and zero elsewhere reaches
+        # the local oscillation bound. Total variation counts two jumps.
+        self.assertEqual(centred_slew([1.], 1., .5, 1.), .25)
+        for m in np.linspace(-1., 1., 21):
+            x = (np.arange(1000)+.5)/1000
+            tent = np.minimum((1-m)*x, (1+m)*(1-x))
+            for left in (.1, .25, .35):
+                self.assertLessEqual(np.mean(tent*((x > left) & (x < left+.5))), .1875+1e-12)
+        with self.assertRaises(ValueError):
+            centred_slew([0.], 1., 1., 1.)
+
+    def test_nonuniform_tent_threshold(self):
+        from benchmarks.fin_memory import centred_slew, integrated_slew
+        w = np.array([.2, .21, .05, .2, .4, .3])
+        for gain in (.03, .1, .2, .31, 1.):
+            best = min(h*gain+.2*sum(w*np.maximum(w-h, 0.)) for h in [0., *w])
+            self.assertAlmostEqual(centred_slew(w, 1., gain, .2),
+                                   min(integrated_slew(.4, 1., gain, .2), best/4+.004))
+        t = np.arange(501.)/5
+        runs = [(t, np.zeros_like(t), y) for y in (np.sin(t), -np.sin(t))]
+        opts = dict(cells=2, averaged_slew=True)
+        self.assertGreater(cover(runs, centred=True, **opts)["min_floor_K"],
+                           cover(runs, **opts)["min_floor_K"])
+        with self.assertRaises(ValueError):
+            cover(runs, centred=True)
