@@ -1506,3 +1506,45 @@ still changes the sign. Agreement at 0.40 mm gives no continuum bound.
 三格二次网格两个间距反号。对该网格 d = 0.25 mm 的两路历程用 DOP853
 复算，三窗差均小于 1.76e−15 rad。换网格仍变号，0.40 mm 的同号结果
 也不足以界定连续体误差。
+
+### From static patches to dynamic readings / 原静力测区的动态读数
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.bow_three
+```
+
+`benchmarks.bow_three.compare(case, spaces)` accepts a nominal
+`guide_bow` case with `patches_m` and pairs (uniform cell count, order).
+Use the same three physical rectangles through the instantaneous swap
+and at both static equilibria. Divide twice the central reading minus
+both outer readings by d. For square gauges and the symmetric displacement
+here, multiply the preceding pair result by 2d/L to recover this
+normalization. The synthetic transient retains the fixed density, damping,
+thermal properties and heat orders 6/4 above. Neither a support schedule
+nor uncertainty inputs are accepted here.
+
+传入带 `patches_m` 的标称 `guide_bow` 算例及（各轴等分格数，阶次）对。
+瞬切和前后静平衡均取相同物理矩形。中间读数的两倍减去左右读数再除以
+中心距 d。对方形测区和本例对称位移，可将上节双测区读数乘 2d/L 换算。
+合成瞬态沿用前文固定密度、阻尼、热物性和热阶 6/4，不接收支承时程和
+不确定性输入。
+
+First-window coupled minus frozen in µrad, dimensions in mm /
+首窗反馈减冻结（µrad），尺寸单位 mm
+
+| d | x width / 宽 | y width / 宽 | 1×Q4 | 2×Q2 | 3×Q2 | 2×Q3 |
+|---:|---:|---:|---:|---:|---:|---:|
+| .40 | .20 | .20 | +.02060 | +.27508 | +.11010 | +.12691 |
+| .25 | .20 | .20 | +.00910 | +.19974 | −.01448 | +.07685 |
+| .40 | .20 | 1.0 | +.00451 | +.13306 | +.08750 | +.08155 |
+
+The single-cell quartic equilibrium readings agree with the installed
+degree-four static trials within 5.1e−19 rad. The static error intervals
+still include zero for the first two rows before and after the swap.
+The full-width final interval is [−93.56, −53.68] µrad rounded outward.
+These intervals apply to static equilibrium only. The second row changes
+sign with the mechanical space during the first exposure.
+
+单格四阶前后平衡读数与安装版静力四阶试解相差小于 5.1e−19 rad。
+前两行的切换前后静力区间仍含零，末行全宽的切换后区间向外取整为
+[−93.56, −53.68] µrad。区间只适用于静平衡。第二行首窗随力学空间反号。
