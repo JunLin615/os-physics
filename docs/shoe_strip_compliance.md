@@ -5946,3 +5946,44 @@ All eight ways to mark its three pairs give equal minimum costs.
 存在竞争则保留原弧。整片预算及按片编号的费用不变。要求恢复时间明细
 时不压缩下界图。混合合成例压缩前后均匹配 7/4 J，三个配对的八种标记
 方式各自最小费用相同。
+
+### Is the remaining gap due to position or time? / 剩余间隙来自位置还是时间？
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.shoe_disjoint_flow ../insulated.json ../shifted.json ../insulated-motion.json ../shifted-motion.json --tolerance-fm 1 --depths 6 12 18
+python -Werror -m benchmarks.shoe_disjoint_flow ../insulated.json ../shifted.json ../insulated-motion.json ../shifted-motion.json --tolerance-fm 1 --depths 30 42
+```
+
+For each shoe point and leg, verify that the interiors of all piece
+supports on the same side are disjoint. Even a narrow overlap requires
+the general transport calculation. Shared endpoints carry no work at
+finite rates. Each piece then has at most one partner at a time.
+Integrate the pointwise minimum of both affine rate ceilings, splitting
+exactly at their crossings. For an inner edge capacity keep only certain
+chart intervals. For an outer capacity also include unresolved ones.
+Use whole-piece budgets in each bipartite flow. Any inner flow can be
+realized in the relaxed model by scaling the pointwise minimum on each
+edge by its assigned amount divided by its capacity. No slot interpolation
+error remains. This argument assumes arbitrary partial matching without
+additional constraints on the unmatched work.
+
+In the synthetic four files there are 99 groups. At a 1 fm tolerance
+per coordinate, 47 intervals with positive rate capacity remain uncertain
+at all five depths. At depth 6 the gap is about 1.003 µJ. Depth 42 gives
+[250.88906766316,250.88906766319] µJ and a pre-display gap below
+1.46 × 10⁻¹⁷ J. This reflects chart subdivision alone at fixed binary64
+inputs, nominal ceilings and pooled deposits. Retain earlier shear,
+timing and pairing conflicts. No physical accuracy at this scale follows.
+
+每个鞋侧材料点和时间段内，精确检查同一侧各片时间支持的内部互不相交。
+哪怕极窄重叠也须改用通用运输图。有限流率下公共端点不携带功，故每片每时刻
+至多一个搭档。对双方仿射流率上限的逐点最小值按交点精确分段积分。内图
+只计位置确定相容的时段，外图另计位置未决时段。保留整片预算。每条内图
+边按分配量与容量之比缩放该最小值，即可实现其放松流量，消除时段插值误差。
+假定可任意部分匹配，不另约束剩余功。
+
+合成四文件共有 99 组。每坐标容差 1 fm，五种深度均有 47 段正容量的位置
+未决时段。深度 6 的间隙约 1.003 µJ，深度 42 为上列范围，显示舍入前间隙
+小于 1.46 × 10⁻¹⁷ J。仅反映固定双精度输入、标称上限、两侧合计下的坐标
+分段误差。保留原剪应力、时刻和配对冲突，不能据此推断物理精度。
