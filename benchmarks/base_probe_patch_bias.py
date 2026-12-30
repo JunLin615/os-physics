@@ -31,9 +31,7 @@ def durations(offsets, values, tail, margin, threshold):
     return [float(lower), float(upper)]
 
 
-def compare(n, p, count=128, per_ms=100, threshold_m=1e-7):
-    if not 0 <= threshold_m < np.inf:
-        raise ValueError("finite nonnegative threshold required")
+def traces(n, p, count, per_ms):
     q = study(n, count, check_cut=True, per_ms=per_ms)
     meta, square, projection, force, times, decay, tau = problem(p, (.07, .09, .05, .07), (0., 0.))
     dt = .001/per_ms
@@ -46,9 +44,17 @@ def compare(n, p, count=128, per_ms=100, threshold_m=1e-7):
     widths = np.diff(windows)[:, 0]*dt
     samples = area[windows+delay[:, None, None]]
     ritz = np.diff(samples, axis=2)[:, :, 0]/widths
+    error = allowances(square, projection, force, widths, dt).sum(axis=1)
+    return q, offsets, ritz, error
+
+
+def compare(n, p, count=128, per_ms=100, threshold_m=1e-7):
+    if not 0 <= threshold_m < np.inf:
+        raise ValueError("finite nonnegative threshold required")
+    q, offsets, ritz, error = traces(n, p, count, per_ms)
     delta = ritz-np.array(q["corrected_m"])
     bound = np.array(q["window_bound_m"])
-    margin = allowances(square, projection, force, widths, dt).sum(axis=1)+q["interpolation_m"]
+    margin = error+q["interpolation_m"]
     result = dict(n=n, p=p, count=count, per_ms=per_ms, threshold_m=threshold_m,
                   offsets_s=offsets[[0, -1]].tolist(), cut_check=q["cut_check"])
     for name, pair in (("first", [1, 0]), ("second", [0, 1]), ("second_minus_first", [-1, 1])):
