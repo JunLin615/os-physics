@@ -4025,3 +4025,61 @@ cross integrals and up to 6.78e−15 J imbalance for the synthetic affine rise.
 划分不同，末组反向保留 6.83e−134 m³ 子片，不能解释成物理特征尺度。
 有理运算较慢。覆盖误差读数、矩、力学解、应力分数及独立 thermal_regions
 路径仍用浮点，交叉矩转置差和热账差最高约 3.98e−23 m³ 与 6.78e−15 J。
+
+### Can one meter explain both sections? / 两个测区能共用一套标定吗？
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.layer_meter --emit 91.5 | os-physics - --fields mechanics/section_meter
+python -Werror -m benchmarks.layer_meter
+```
+
+Use section_meter in a thermal_overlap model with stress_sections.
+Record the reading provenance in source. Select a global component axis
+(x, y or z) of **positive-normal force** for all sections. Give closed
+gain and zero_N intervals, a nonnegative model_error_N for every named
+section, and observations keyed by measured section. Each observation
+has value_N and nonnegative error_N. Leave unmeasured sections out of
+observations to predict them. The indicated reading is
+
+    gain × (computed component + model deviation) + zero_N + reading error.
+
+One positive gain and zero apply to all readings. The deviations and
+reading errors range independently within their respective absolute
+limits. This assumes an equivalent calibrated measurement without added
+sensor stiffness. Internal cuts may require an indirect observation
+model. Correlated model errors, overlapping footprints and sensor
+perturbations need separate checks.
+
+At fixed gain every reading bounds zero by two affine lines. Compare
+every lower line with every upper line to restrict gain. Project at the
+endpoints and all envelope kinks, using exact ratios of the supplied
+numbers and computed floating forces. Compatible reports include an
+exact rational calibration witness and outward-rounded held_out_N
+intervals for each predicted indication **before** new reading error.
+They are marginal ranges. The witness strings are fractions. For a
+conflict each pair names a lower and an upper zero constraint, with
+null for a prior range. Parallel bounds report a positive gap in N.
+The calculation can take cubic time in the number of observations.
+
+在 thermal_overlap 的 stress_sections 上加 section_meter。source 记录来源，
+axis 统一选择正法向积分力的全局 x、y 或 z 分量。gain、zero_N 给共用正增益
+和零位的闭区间，model_error_N 对每个测区给非负模型偏差半宽。observations
+按已观测测区名给 value_N、error_N，分别为示值和读数误差半宽。示值为
+增益乘（计算力加模型偏差）再加零位与读数误差。各区误差独立取值。
+假定仪器等效测力且不扰动刚度，内部切面如何观测需另建模型，相关误差、
+重叠区域和测量扰动需另核。
+
+给定增益后每条观测产生零位上下直线，逐对消元得到增益范围。在端点和
+包络折点投影，以输入及计算力的精确有理表示判定。witness 为分数字符串，
+held_out_N 为未观测示值各自向外取整的范围，未加新读数噪声。冲突对依次
+指零位下、上界来源，null 为先验，平行冲突给差额 N。最坏耗时随观测数立方增长。
+
+In the synthetic cold rod, 4 and 83.5 N each fit separately, but their
+common gain would have to fall below 0.98. Replacing 83.5 by 91.5 N
+allows a full-section indication of 353.2202–354.7803 N. In the hot
+rod the original pair fits only on 4×2×2 among the five grids. The
+assumed 0.01 N deviations have no spatial error guarantee.
+合成冷杆 4 与 83.5 N 分别可行，联合要求增益低于 0.98。改为 91.5 N 后
+留出全截面示值为 [353.2202,354.7803] N。热杆原读数仅在五网格中的
+4×2×2 联合可行。0.01 N 是假设半宽，不能据此排除真实设计。

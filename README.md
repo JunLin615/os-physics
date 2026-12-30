@@ -563,3 +563,6 @@ before using the load. 合成杆长 20 毫米，初始间隙 2 微米。64 格�
 
 [Check a thermometer refresh period · 复核测温刷新周期](docs/fin_holdout.md#installed-period-check--安装版周期检查)
 `os-physics examples/refresh_period.json --fields exact_sup_s,schedules`
+
+[Recheck two force readings with one gain and zero · 两个测区共用标定](docs/mesh.md#can-one-meter-explain-both-sections--两个测区能共用一套标定吗)
+`python -m benchmarks.layer_meter --emit 91.5 | os-physics - --fields mechanics/section_meter`

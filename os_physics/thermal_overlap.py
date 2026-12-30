@@ -271,7 +271,7 @@ def _mechanics(target, data, regions, local, options):
 def solve(source, target, rise_K, capacity_J_m3K, *, fit=False, thermal_regions=None, mechanics=None,
           stress_extrema=False, stress_limits=None, peak_band_Pa=None, stress_points=None,
           peak_bisections=0, stress_traces=None, stress_thresholds=None, stress_sections=None,
-          rational_clip=False):
+          rational_clip=False, section_meter=None):
     """Transfer one nodal rise field and report integrated heat in joules."""
     if (type(fit) is not bool or not np.isscalar(capacity_J_m3K)
             or np.asarray(capacity_J_m3K).dtype.kind not in "iuf" or not 0 < capacity_J_m3K < np.inf):
@@ -288,6 +288,8 @@ def solve(source, target, rise_K, capacity_J_m3K, *, fit=False, thermal_regions=
         raise ValueError("stress_points requires mechanics")
     if stress_traces is not None and mechanics is None:
         raise ValueError("stress_traces requires mechanics")
+    if section_meter is not None and stress_sections is None:
+        raise ValueError("section_meter requires stress_sections")
     if stress_sections is not None and mechanics is None:
         raise ValueError("stress_sections requires mechanics")
     peaks = stress_extrema or any(x is not None for x in (stress_limits, peak_band_Pa, stress_thresholds))
@@ -326,6 +328,9 @@ def solve(source, target, rise_K, capacity_J_m3K, *, fit=False, thermal_regions=
             from ._stress_sections import sections
             solid = extra["mechanics"]
             solid["stress_sections"] = sections(source, target, T, mechanics, solid, stress_sections)
+            if section_meter is not None:
+                from ._section_meter import compare
+                solid["section_meter"] = compare(solid["stress_sections"], section_meter)
         if peaks:
             from ._thermal_extrema import resolve
             solid = extra["mechanics"]
