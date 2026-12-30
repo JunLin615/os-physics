@@ -3043,3 +3043,31 @@ modal truncation, frozen mechanics and excess offset unresolved.
 八段一级、指标 0–16 与 0–4、空间 16 阶，分时返热中点法传热 125.741 pJ。
 时间 2、4、8 阶得 125.665、125.598、125.598 pJ。四段四阶为 129.415 pJ。
 求积阶次接近仍未解决分段、模态截断、冻结力学和配对超限。
+
+#### Constant shift feasibility / 固定偏置区间
+
+`contact_front.shift_interval` takes body-minus-platen offsets
+(time × patch node × 2, m), a positive radius and an axis. Intersect
+all axial chords of the offset disk. A transverse excess or disjoint
+chords give an empty interval. The witnesses identify limiting samples.
+On fixed P1 faces with linear time interpolation, convexity covers
+intermediate offsets under **frozen displacements**. No rounding bound.
+
+`python -m benchmarks.shoe_strip_offset` retains the original rocking
+path. At n=1 and 2 the peak offsets are 3.1943 and 3.1858 µm, above
+3.05 µm despite zero exposed force at sampled closures. Frozen lower
+y biases are 152.35 and 143.49 nm. Independently rebalance a different
+synthetic path shifted +160 nm from preparation onward. Peaks become
+3.0428 and 3.0344 µm. At n=1 preparation loss changes from 1.464 to
+1.376 µJ. This control does not validate the original pair or resolve
+the actual partner motion.
+
+输入体相对压板的切向偏移（时间 × 面节点 × 2，米）、半径和方向。
+求各点允许的轴向弦段交集。横向超限或弦段不交则无解，返回限制样本。
+冻结位移时，由凸性覆盖固定一次面和线性时间插值，不含舍入界。
+
+原摇摆轨迹 n=1、2 峰值为 3.1943、3.1858 µm，超出 3.05 µm，虽然
+各采样闭合区超限力均为零。冻结时 y 偏置下端为 152.35、143.49 nm。
+从准备起加 160 nm 后独立重平衡另一合成轨迹，峰值为 3.0428、
+3.0344 µm。n=1 准备耗散从 1.464 变为 1.376 µJ。原配对仍超限，
+真实伙伴运动未决。
