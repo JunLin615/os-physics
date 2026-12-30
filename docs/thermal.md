@@ -872,3 +872,35 @@ does not resolve within-pulse peaks or nonlinear heat transfer.
 只输入一次，段末脉冲计入末态但不计入本段积分。输出末温升、段积分
 及逐节点热账残差。稠密模态叠加要求矩阵条件良好，被动性检查留有
 特征值舍入余量，不能分辨脉冲内峰值或非线性传热。
+
+### Finite deposition intervals / 有限沉积时段
+
+```sh
+python -c 'import json,sys; d=json.load(sys.stdin); d["segments"][0]["support_s"]=[[0,1],[.5,.875]]; print(json.dumps(d))' < examples/thermal_pulses.json |
+  os-physics - --fields history/1/end_range_K,history/1/integral_range_K_s
+```
+
+Add support_s to a segment with one [earliest, latest] pair per pulse
+in segment seconds. offsets_s now gives each pulse's exact mean time.
+Each signed spatial vector is distributed with one nonnegative unit
+mass profile, independently across pulses. The old fields retain the
+instantaneous-at-mean calculation, including its balance error.
+Inspect end_range_K and integral_range_K_s for outer bounds under
+arbitrary shapes. Propagate them across later switches.
+
+At fixed decay rate λ, exp(−λ(duration−t)) is convex in deposition time.
+Its mean lies between evaluation at the given mean and the mixture
+of endpoints at that same mean. For the integrated response the
+difference from the nominal kernel is the negative of that difference
+divided by λ, with zero difference for the constant mode. Use a
+second-order exponential remainder for small arguments. Enclosing
+modal corrections independently loses correlation. These bounds omit
+floating errors and do not bound instantaneous peaks within a segment.
+
+每段可按脉冲顺序给出起止秒数，此时 offsets_s 为确切平均沉积时刻。
+每个有符号空间向量用一个非负、单位质量的时间分布，各脉冲独立。
+原字段仍为均值时刻瞬时沉积的计算及其热账。另报段末温升和段内
+积分外包，跨后续热导切换传播。模态指数核对时刻为凸函数，期望
+夹在均值处取值与同均值端点混合之间。积分核偏差等于末态核偏差
+除以负衰减率，常数模态偏差为零。小参数用二阶余项。逐模态包络会
+丢失相关性，未包舍入或段内瞬时峰值。
