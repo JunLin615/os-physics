@@ -13,7 +13,7 @@ from .base_probe_arrival_mixed import GATES, YS, ZS
 from .base_probe_arrival_plane import line, readout
 
 
-def operator(cells, order, axial=None):
+def operator(cells, order, axial=None, lengths=(.2, .1, .1)):
     """Physical coordinates, clamped root, natural free faces, diagonal quadrature."""
     if type(order) is not int or order < 1 or type(cells) is not int or cells < 1:
         raise ValueError("positive cell count and degree required")
@@ -21,10 +21,12 @@ def operator(cells, order, axial=None):
         axial = 2*cells
     if type(axial) is not int or axial < 1:
         raise ValueError("positive axial count required")
+    if np.shape(lengths) != (3,) or not np.all(np.isfinite(lengths)) or min(lengths) <= 0:
+        raise ValueError("positive box dimensions required")
     mass, stiffness, skew, edges = [], [], [], []
     bound = 0.
     for i, count in enumerate((axial, cells, cells)):
-        _, m, g, k = line(.1*(2 if i == 0 else 1), count, order)
+        _, m, g, k = line(lengths[i], count, order)
         if i == 0:
             m, g, k = m[1:], g[1:, 1:], k[1:, 1:]
         bound += eigvalsh(k, np.diag(m))[-1]
@@ -91,8 +93,8 @@ def controls(observe, cells, order):
     return weights
 
 
-def propagate(system, observe, duration, modal_means, extra, drives=ACC):
-    """Apply gate-mean modal responses to given tip functionals on one system."""
+def polynomial(system, observe, duration, extra, inputs, outputs):
+    """Negative uniform drives to tip readouts in a Chebyshev basis."""
     apply, mass, upper = system
     phase = upper*duration
     contraction = "ijk,ljk->li" if mass.ndim == 3 else "ij,lj->li"
@@ -100,24 +102,34 @@ def propagate(system, observe, duration, modal_means, extra, drives=ACC):
         raise ValueError("extra polynomial nodes must be nonnegative")
     count = ceil(.65*phase)+40+extra
     omega = upper*np.sin((np.arange(count)+.5)*pi/(2*count))
-    pieces = []
-    for axis, drive in enumerate(drives):
-        coef = dct(modal_means(omega, drive), type=2)/count
-        coef[:, 0] *= .5
+    series = []
+    for axis in range(inputs):
         old = np.zeros((mass.ndim, *mass.shape))
         current = old.copy()
         current[axis] = -1.
         moments = []
         for i in range(count):
-            moments.append(np.einsum(contraction, current[:2, -1], observe))
+            moments.append(np.einsum(contraction, current[:outputs, -1], observe))
             if i+1 < count:
                 new = current-(2/upper**2)*apply(current)
                 old, current = current, new if not i else 2*new-old
-        pieces.append(np.einsum("gi,ijk->jgk", coef, moments))
+        series.append(moments)
     alpha = acosh(2*count/phase)
     tail = 4*exp(phase*sinh(alpha)-2*count*alpha)/(1-exp(-2*alpha))
     norm = np.sqrt((observe**2/mass[-1]).sum(axis=tuple(range(1, mass.ndim)))*mass.sum())
-    error = norm*tail*(duration**2/2)*sum(max(map(abs, d))/10 for d in drives)
+    return omega, np.asarray(series), norm*tail*(duration**2/2)
+
+
+def propagate(system, observe, duration, modal_means, extra, drives=ACC):
+    """Apply gate-mean modal responses to given tip functionals on one system."""
+    omega, series, bound = polynomial(system, observe, duration, extra, len(drives), 2)
+    count = len(omega)
+    pieces = []
+    for drive, moments in zip(drives, series, strict=True):
+        coef = dct(modal_means(omega, drive), type=2)/count
+        coef[:, 0] *= .5
+        pieces.append(np.einsum("gi,ijk->jgk", coef, moments))
+    error = bound*sum(max(map(abs, d))/10 for d in drives)
     error = np.maximum(error, np.finfo(float).tiny)
     return np.array(pieces), error, count
 

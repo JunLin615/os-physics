@@ -6082,3 +6082,59 @@ averaging reflected meshes does not resolve the 10 nm failure.
 四点则不乘方向符号。局部 yz 镜像使网格反射对称，此时平均测点消去
 交叉项，平均网格保持原值。表列各窗误差范数最大值，单位 nm。
 去交叉项借用了平面解先验。强制对称或平均剖分仍未解决原失败。
+
+### Damped tensor volume / 带阻尼的张量体
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for spec in '12 2 1' '6 1 2' '4 2 3' '6 2 3' '6 3 3' '6 4 3' '6 6 3' '12 6 3' '12 8 4'; do
+  set -- $spec
+  python -Werror -m benchmarks.base_probe_wave_volume --axial "$1" --cells "$2" --order "$3"
+done
+```
+
+Repeat the eighth calculation with the earlier diagonal-mass Lobatto
+operator on the new physical box. Carry all three uniform drives
+through the polynomial recurrence and apply each of the three sensor
+filters to its own component. At interpolation frequencies ω ≤ α,
+use a six-state exponential, including possible critical and overdamped
+frequencies. Above that use the analytic ramp. A test projects the
+small full tensor eigensystem and propagates every mode by exponentials.
+
+The previous polynomial error allowance still applies. The Fourier
+transform of the velocity-impulse Green kernel in the travel-time
+coordinate gives the damped impulse response at angular frequency ω:
+
+    exp(−βt) ∫[0,t] I₀(β√(t²−q²)) cos(ωq) dq.
+
+The positive weight integrates to (1−exp(−αt))/α ≤ t. The same cosine
+interpolation bound therefore holds after integration, including
+nonoscillating modes. This allowance covers the time polynomial only.
+
+| Cells 单元 | Degree 阶次 | Peak gate error 最大窗误差 nm |
+|---|---|---|
+| 12×2×2 | 1 | 17.619 |
+| 6×1×1 | 2 | 4.015 |
+| 4×2×2 | 3 | 4.741 |
+| 6×2×2 | 3 | 2.075 |
+| 6×3×3 | 3 | .746 |
+| 6×4×4 | 3 | .266 |
+| 6×6×6 | 3 | .501 |
+| 12×6×6 | 3 | .0319 |
+| 12×8×8 | 4 | .00483 |
+
+The first two rows have the same 324 free coordinates and node
+locations as the primary tetrahedral grid. Connectivity, quadrature
+and basis matter. The quadratic tensor result is below the illustrative
+threshold here. Increasing transverse counts alone from four to six
+at fixed cubic order and six axial cells increases the error. These
+post hoc results leave the eighth primary failure unchanged.
+
+第八次已用输入改用三维对角质量洛巴托元，三个方向独立驱动，按读数轴
+分别滤波。多项式插值角频率不超过 α 时直接用六状态矩阵指数，覆盖
+临界与过阻尼，较高时采用解析斜坡。另以小型全阶张量特征解逐模态
+矩阵指数核查。对传播时长坐标作傅里叶变换得到上式，正权积分不超过
+t，沿用原余弦插值界，仅控制时间多项式。表前两行与原四面体均有
+324 个自由度且节点位置相同，连接、求积与基函数仍影响结果。二阶
+在此例低于示例门槛。三阶轴向六格时，横向仅从四格增至六格反而增大
+误差。均为事后对照，不改变原主检验失败。
