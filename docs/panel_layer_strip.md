@@ -304,3 +304,45 @@ These compare estimates, not actual signed differences.
 两窗 90–110 和 115–150 ms。共 64 段的误差上界为 59.81、54.79 µK，
 等距上界为 989.90、477.10 µK。共 256 段时规划上界降至 3.45、
 3.08 µK。此处比较上界，实际有符号差需另算。
+
+## Apply the same lag witnesses on different grids / 同一滞后见证跨网格
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.panel_lag_grid --nx 128 256 512 1024 --ny 20 40 80
+python -m benchmarks.panel_lag_grid --nx 64 --ny 20 --emit 0 | os-physics - --fields grid_probes/fast_inner/grid_modal/windows,grid_probes/slow_inner/grid_modal/windows,grid_probes/fast_outer/grid_modal/windows,grid_probes/slow_outer/grid_modal/windows
+```
+
+Use the two verified synthetic calibration points from
+`benchmarks.probe_depth_witness`. Each time path reads the same depth
+profile. Apply the outer-half weight (default ¾) to each path, then
+combine fast and slow indications with separate fixed weights ¾ and ¼.
+Start each indication at the bath, use the [90,110] ms window and
+156.25 µm layer. Compare the smooth ramp to the full cell spectrum
+including the lateral staircase load. The grid calculation uses
+tridiagonal modes and continuous filtering. The smaller CLI case
+returns four uncombined modal readings.
+
+沿用上述脚本核实的两个合成标定点。两条时间路径使用相同的深度响应。
+先在各路径上使用外半层权重（默认 ¾），再按独立的快慢权重 ¾、¼ 组合。
+示值从浴温开始，窗口 [90,110] ms，厚度 156.25 µm。光滑斜坡与横向
+阶梯载荷下的分格全谱比较。分格计算用三对角模态和连续滤波。较小的
+命令行算例返回尚未组合的四个分格模态读数。
+
+The table gives rise minus 0.4772665 K in µK. The smooth series
+truncation radius is below 0.086 µK. Both calibration points fall on
+the same side on each of the twelve grids, hiding the opposite smooth
+decisions. The side changes with both mesh counts. This checks two
+admissible responses only. No floating-point or calibration-error bound.
+
+| Grid / 网格 | Slow scale / 慢路倍率 0.9990625 | 1.0009375 |
+|---|---:|---:|
+| Smooth / 光滑 | +0.249 | −0.258 |
+| 512×20 | −19.768 | −20.267 |
+| 512×40 | +104.134 | +103.634 |
+| 1024×40 | −6.440 | −6.945 |
+| 1024×80 | +26.097 | +25.592 |
+
+表中为温升减 0.4772665 K，单位 µK。光滑级数截断半径低于 0.086 µK。
+十二种网格各自均把两标定点判在同侧，掩盖了光滑参照的异号。两个网格
+方向均可改变判定。这里只检验两组可行响应，未包络浮点或标定误差。
