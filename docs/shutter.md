@@ -1018,3 +1018,26 @@ They do not fit the sources to data or predict joint confidence regions.
 系数已含曝光响应。按存储值精确相减再平方，三角函数与标准差用浮点。
 上例共模白噪声抵消，m=2 的差分 Allan 方差期望为 2 µrad²，只剩一对，
 估计量标准差为 √8 µrad²。假设外生缺测，未从记录拟合或推断联合置信域。
+
+### Are the two variance estimates independent? / 两路方差估计是否独立？
+
+Inspect `averages/0/joint_gaussian` on the same shared-source study.
+Let Cᵢⱼ(h) be the lagged cross covariance after adjacent-block differencing
+and division by √2. Entry i,j reports the expected Allan covariance
+Cᵢⱼ(0) in rad² and the covariance of the **two Allan variance estimates**
+in rad⁴. For n retained starts the latter is 2 Σₐᵦ Cᵢⱼ(a−b)²/n² under
+the fixed-mask Gaussian assumptions above. Keep both signs of lag and
+the phase of each line, including frequencies above Nyquist.
+
+For two unit RMS channels in quadrature at 2 Hz, 8 Hz sampling, six
+complete ticks and m=1, the expected Allan covariance is zero. Twelve
+ordered pairs of starts have odd lag and squared cross covariance one.
+The variance estimates therefore have covariance 24/25 rad⁴. This
+synthetic unit-scale check excludes the white noise of the JSON study.
+
+同一算例查看上述字段。Cᵢⱼ(h) 表示相邻块均值差除以 √2 后的滞后互协方差。
+每项给出 Allan 协方差期望（rad²）与两路 Allan 方差估计量之间的协方差
+（rad⁴）。按上式遍历 n 个有效起点的有序对，保留正负滞后及折叠谱线相位。
+单独取 2 Hz 正交两路，均方根各 1 rad，8 Hz 采样六拍，m=1，无白噪声，
+Allan 协方差期望为零，但 12 个奇数滞后有序对使方差估计协方差达
+24/25 rad⁴。仅为合成量纲对照。

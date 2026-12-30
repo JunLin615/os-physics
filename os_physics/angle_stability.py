@@ -37,7 +37,7 @@ def solve(*, source, sample_rate_Hz, angles_rad, average_counts, stationary=None
     if shared_sources is not None:
         if stationary is not None:
             raise ValueError("choose marginal spectra or shared sources")
-        spectra, differences = _project(shared_sources, names)
+        spectra, differences, cross = _project(shared_sources, names)
     prefix = [[Q()] for _ in names]
     gaps = [0]
     for row in zip(*angles_rad.values()):
@@ -68,6 +68,8 @@ def solve(*, source, sample_rate_Hz, angles_rad, average_counts, stationary=None
                 row["fixed_mask_gaussian"] = [predict(s) for s in spectra]
                 if shared_sources is not None:
                     row["differential_gaussian"] = [[predict(s) for s in line] for line in differences]
+                    row["joint_gaussian"] = [[_joint(s, rate, count, pairs, m) for s in line]
+                                              for line in cross]
             scale = 2*count*m*m
             cov = [[gram[max(j, k)][min(j, k)]/scale for k in range(len(names))]
                    for j in range(len(names))]
@@ -102,35 +104,66 @@ def _spectrum(spec):
     return white, lines
 
 
-def _prediction(spectrum, rate, n, pairs, m):
-    """Scalar Gaussian quadratic-form moments conditional on a fixed mask."""
+def _line(f, rate, m):
+    q = f/rate % 1
+    if (m*q) % 1 == 0:
+        return q, 0.
+    phase = m*q % 1
+    s = sin(pi*float(min(phase, 1-phase)))
+    gain = s/(m*sin(pi*float(min(q, 1-q))))
+    return q, 2*(gain*s)**2
+
+
+def _moments(spectrum, rate, n, pairs, m):
+    """Lag-zero covariance and square root of covariance of variance estimates."""
     white, lines = spectrum
     powers = []
-    for f, variance in lines:
-        q = f/rate % 1
+    for f, real, imag in lines:
+        q, weight = _line(f, rate, m)
         if (m*q) % 1 == 0:
             continue
-        q = min(q, 1-q)
-        phase = m*q % 1
-        s = sin(pi*float(min(phase, 1-phase)))
-        gain = s/(m*sin(pi*float(q)))
-        power = float(variance)*2*(gain*s)**2
-        if variance and not power:
+        a, b = float(real)*weight, float(imag)*weight
+        if (real and not a) or (imag and not b):
             raise ArithmeticError("filtered line below binary64 range")
-        powers.append((q, power))
+        powers.append((q, a, b))
 
-    def covariance(h):
-        # Covariance of mean differences divided by sqrt(2).
+    def components(h):
         overlap = 2*max(m-h, 0)-max(m-abs(h-m), 0)
-        return fsum([float(white*overlap/(2*m*m))] +
-                    [p*cos(2*pi*float(h*q % 1)) for q, p in powers])
+        even = [float(white*overlap/(2*m*m))]
+        odd = []
+        for q, a, b in powers:
+            x = h*q % 1
+            # Keep signed folding and exact quarter-cycle cancellations.
+            if (4*x).denominator == 1:
+                c, s = ((1, 0), (0, 1), (-1, 0), (0, -1))[int(4*x)]
+            else:
+                phase = 2*pi*float(x if x <= Q(1, 2) else x-1)
+                c, s = cos(phase), sin(phase)
+            even.append(a*c)
+            odd.append(b*s)
+        return fsum(even), fsum(odd)
 
-    mean = covariance(0)
     if white and not float(white/m):
-        raise ArithmeticError("white variance below binary64 range")
-    scatter = hypot(*(sqrt(2*count*(1 if h == 0 else 2))*covariance(h)/n
-                      for h, count in pairs.items()))
+        raise ArithmeticError("white covariance below binary64 range")
+    # Cij(h)^2 + Cij(-h)^2 = 2*(even^2 + odd^2).
+    root = hypot(*(sqrt(2*count*(1 if h == 0 else 2))*v/n
+                   for h, count in pairs.items() for v in components(h)))
+    return components(0)[0], root
+
+
+def _prediction(spectrum, rate, n, pairs, m):
+    white, lines = spectrum
+    spec = white, [(f, p, 0) for f, p in lines]
+    mean, scatter = _moments(spec, rate, n, pairs, m)
     return dict(expected_variance_rad2=mean, variance_std_rad2=scatter)
+
+
+def _joint(spectrum, rate, n, pairs, m):
+    mean, root = _moments(spectrum, rate, n, pairs, m)
+    covariance = root*root
+    if not isfinite(covariance) or (root and not covariance):
+        raise ArithmeticError("estimator covariance outside binary64 range")
+    return dict(expected_allan_covariance_rad2=mean, variance_estimator_covariance_rad4=covariance)
 
 
 def _project(sources, names):
@@ -161,5 +194,16 @@ def _project(sources, names):
         tones = [(f, sum(map(power, zip(*values)))) for f, values in lines]
         return noise, tones
 
+    def cross(i, j):
+        noise = sum((v[i]*v[j] for v in white), Q())
+        tones = []
+        for f, values in lines:
+            a, b = values[i]
+            c, d = values[j]
+            tones.append((f, a*c+b*d, b*c-a*d))
+        return noise, tones
+
     indices = range(len(names))
-    return [project(i) for i in indices], [[project(i, j) for j in indices] for i in indices]
+    return ([project(i) for i in indices],
+            [[project(i, j) for j in indices] for i in indices],
+            [[cross(i, j) for j in indices] for i in indices])
