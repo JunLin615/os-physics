@@ -6,6 +6,7 @@ import numpy as np
 from scipy.fft import dct, dst
 
 from .panel_layer_null import _weights
+from .panel_layer_strip import _radius, _strip_weights
 from .probe_depth_witness import study
 from .probe_lag_transfer import exposure
 
@@ -61,6 +62,29 @@ def patch(witness, nx, ny, denominator):
     return dict(witness=witness, grids=grids, changes=changes)
 
 
+def refine(nx, ny, denominator, outer, limit, levels, axial, transverse):
+    w = study(limit, outer, denominator, axial, transverse, levels)
+    if "unresolved" in w:
+        return w
+    data = patch(w, nx, ny, denominator)
+    depth = 1/denominator
+    _, weights = _strip_weights(transverse)
+    def tail(f):
+        return _radius(depth, depth*f, axial, transverse, weights, parseval=True)
+    radius = 2*(1-outer)*tail(1.)+abs(2*outer-1)*tail(.5)
+    for grid in data["grids"]:
+        for row in grid["trials"]:
+            delta = row["difference_K"]
+            row["error_K"] = [delta-radius, delta+radius]
+    # The same unknown continuum value enters both errors. Subtract
+    # magnitudes at the two ends of its interval (piecewise monotone).
+    for a, b, change in zip(data["grids"][0]["trials"], data["grids"][-1]["trials"],
+                            data["changes"], strict=True):
+        change["absolute_error_change_K"] = sorted(abs(y)-abs(x) for x, y in
+                                                   zip(a["error_K"], b["error_K"], strict=True))
+    return dict(data, parseval_radius_K=radius, axial=axial, transverse=transverse)
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--nx", type=int, default=1408)
@@ -69,6 +93,6 @@ if __name__ == "__main__":
     p.add_argument("--outer", type=float, default=.75)
     p.add_argument("--limit", type=float, default=.4772665)
     p.add_argument("--levels", type=int, default=6)
-    a = p.parse_args()
-    w = study(a.limit, a.outer, a.denominator, levels=a.levels)
-    print(json.dumps(patch(w, a.nx, a.ny, a.denominator), allow_nan=False))
+    p.add_argument("--axial", type=int, default=4096)
+    p.add_argument("--transverse", type=int, default=256)
+    print(json.dumps(refine(**vars(p.parse_args())), allow_nan=False))
