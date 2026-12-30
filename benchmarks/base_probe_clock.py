@@ -48,9 +48,10 @@ def log_panels(windows, log, offsets):
 def refine(low, high, coeff, nominal, gain, tolerances, depth, guard):
     """Retain both a necessary gain interval and a sufficient common-gain interval."""
     possible = common = gain
-    for controls, prediction, tolerance in zip(coeff, nominal, tolerances, strict=True):
+    guards = np.broadcast_to(guard, (len(coeff),))
+    for controls, prediction, tolerance, error in zip(coeff, nominal, tolerances, guards, strict=True):
         center = (controls.max()+controls.min())/2
-        radius = (controls.max()-controls.min())/2+guard
+        radius = (controls.max()-controls.min())/2+error
         possible = intersect(possible, prediction, center, tolerance+radius)
         if common is not None:
             common = (intersect(common, prediction, center, tolerance-radius)

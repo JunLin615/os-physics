@@ -1448,3 +1448,39 @@ errors, finite lag list and synthetic linear records limit the result.
 默认 5 ms 滞后行中，约 1.20533 至 2 ms 的各格均有共同增益，1.204 ms
 附近两格未决，超过 2 ms 缺时间覆盖。仍依赖误差假设、有限滞后列表
 和合成分段线性日志。
+
+### Between lag samples / 滞后取值之间
+
+```sh
+python -m benchmarks.base_probe_band --bins 128 --depth 7 --guard-m 1e-14
+```
+
+Only for this undamped tetrahedron and probe, the z displacement u
+obeys u″ + 12000 u = −az. The 0.4 tip weight cancels the participation
+factor 2.5. For absolute acceleration impulse B up to gate closure,
+|u′| ≤ B and |u| ≤ B/√12000 by the oscillator impulse response.
+The derivative with respect to the lag time constant is minus u′
+filtered by **two** consecutive unit-gain lags with zero initial state.
+This follows by differentiating the first-order state equation. Each
+kernel is positive and has integral one. The sensitivity of a gate
+mean is therefore bounded by B, and integrating the filtered velocity
+also bounds it by 2B/(width √12000). Multiply the smaller bound by the
+lag half-bin and maximum gain. Add the result to the error guard used
+for the clock panels.
+
+This example gives 142 compatible, 1372 unresolved and 373 excluded
+rectangles of unequal area. Counts are not probabilities. Each compatible
+rectangle admits a gain common to all its points under the numerical
+assumptions. There is no claim for other dynamics, unobserved offsets,
+actual hardware or certified arithmetic.
+
+仅在本无阻尼单四面体测点算例，顶点权重 0.4 与参与因子 2.5 抵消，
+有 u″ + 12000 u = −az。记闭窗前加速度绝对值积分为 B，由振子脉冲响应
+得 |u′| ≤ B、|u| ≤ B/√12000。对一阶滞后状态方程按时间常数求导，
+结果等于负速度依次经过两个相同的零初态一阶滤波器。核非负且积分为一，
+故窗均值灵敏度不超过 B。另将滤后速度积分得到界 2B/(窗宽 √12000)。
+取较小值乘滞后半格与最大增益，加入时钟分段余量。
+
+本例有 142 个相容矩形、1372 个未决、373 个排除。面积不等，计数不能
+表示概率。每个相容矩形在给定数值假设下有覆盖全格的共同增益。不能
+外推到其他动力学、缺时域覆盖的偏移、真实硬件或认证计算。
