@@ -8516,3 +8516,49 @@ holdout failures unchanged.
 六次细分后该固定位置与时偏下为 [9.99776,9.99799] nm，仅上端适用
 于自由选位置和时偏。有利位置可低于 10 nm，同一拟合覆盖整个 z
 区间仍超过 10 nm。事后分析保留两次原留出失败。
+
+### Rotate before channel filtering / 在通道滤波前旋转
+
+```sh
+python -m benchmarks.base_probe_channel_rotation | os-physics --analysis base_history - --fields density_groups/pair/retained/minimum_peak_m
+```
+
+For two different response times use channel_rotation_knots_rad in
+place of rotation_knots_rad. At positive angle θ the first axis turns
+toward the second. Keep the aperture fixed. Each channel filters its own
+nominal and quarter-turn projections with its own time constant (or no
+filter). Combine the results as A cos θ + B sin θ. This order matters
+because filtering the two nominal axes separately and then rotating
+those readings would mix different impulse responses. Absolute readings
+require zero initial memory. Changes cancel the common initial state of
+each channel. Residuals, zero shifts and standards use channel axes.
+
+For a fixed projected direction, bound the angle chord at each delay
+endpoint using hypot(max |A|, max |B|). Over the delay interval use the
+hypotenuse of the two delay curvature bounds. Apply the same procedure
+to omitted-mode intervals, swapping endpoints for negative coefficients.
+One density, angle, delay and calibration apply to all windows. These
+are floating-point bounds conditional on the modal model. Individual
+probes still report nominal-axis fits.
+
+The synthetic example generates uniform aperture means by explicit axis
+projection at 2 mrad with 5 ms and 1 ms filters. A grid with only
+−4 and +4 mrad leaves over 10 nm in its best sampled trial, while
+its interval lower bound admits zero to numerical precision. Including
+2 mrad recovers the readings to within 1e−17 m.
+
+不同响应时间的双轴组用 channel_rotation_knots_rad 代替
+rotation_knots_rad。正角度令第一测轴转向第二轴，保持测区不动。
+在每个通道分别对标称投影和正向四分之一圈投影用本通道的时间常数
+滤波或均不滤波，再合成 A cos θ + B sin θ。先按各自时间常数
+滤波再直接混合两通道会混淆脉冲响应。绝对示值要求初始记忆为零，
+差值则各通道共同初值相消。残差、零偏和标定均在通道坐标中表示。
+
+对固定投影方向，在时偏两端以 hypot(max |A|, max |B|) 界定角度
+弦差的二阶导数。时偏弦差按两项时偏曲率界的平方和开根计算。
+遗漏模态区间同理，遇负系数交换上下端。全部时间窗共用同一份
+密度、角度、时偏和标定。界限基于所选模态模型与浮点计算。
+单探头仍给出标称轴结果。合成例按 2 mrad 直接投影，以 5 ms 和
+1 ms 滤波，生成均匀测区均值。仅用 ±4 mrad 时采样试探最小值仍超
+10 nm，区间下界在数值精度内允许零。加入 2 mrad 后误差低于
+1e−17 m。

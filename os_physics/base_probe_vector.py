@@ -99,7 +99,8 @@ def group_inputs(groups, probes):
     data = {}
     for group in groups.values():
         if (not isinstance(group, dict) or set(group)-{"probes", "centroid_radius_m", "zero_radius_m",
-                                                    "standards", "sample_standards", "rotation_knots_rad"}
+                                                    "standards", "sample_standards", "rotation_knots_rad",
+                                                    "channel_rotation_knots_rad"}
                 or not isinstance(group.get("probes"), list) or len(group["probes"]) not in (2, 3)):
             raise ValueError("each group needs two or three named probes")
         for name in group["probes"]:
@@ -200,18 +201,26 @@ def group_results(groups, data, specs):
             if ends is None or np.any(zero < 0) or not np.isfinite(zero).all():
                 raise ValueError("nonnegative zero radii require absolute readings")
         standards = _standards(group, labels, specs, ends, zero)
-        angles = None
-        if "rotation_knots_rad" in group:
-            angles = np.asarray(group["rotation_knots_rad"], float)
+        angles = cross = None
+        options = group.keys() & {"rotation_knots_rad", "channel_rotation_knots_rad"}
+        if options:
+            if len(options) != 1:
+                raise ValueError("choose one rotation model")
+            key, = options
+            angles = np.asarray(group[key], float)
             lag = [specs[p].get("readout", {}) for p in labels]
-            if (len(labels) != 2 or lag[0].get("tau_s") != lag[1].get("tau_s")
+            channel = key == "channel_rotation_knots_rad"
+            if (len(labels) != 2 or (not channel and lag[0].get("tau_s") != lag[1].get("tau_s"))
                     or (ends is not None and any(item.get("initial_m") for item in lag))):
-                raise ValueError("rotation needs two equal lags and zero memory for absolute readings")
+                raise ValueError("rotation needs two axes, compatible lags and zero memory for absolute readings")
             if (angles.ndim != 1 or len(angles) < 2 or not np.all(np.isfinite(angles))
                     or np.any(np.diff(angles) <= 0)):
                 raise ValueError("provide increasing finite rotation knots")
-        results[name] = _fit([data[p][:-1] for p in labels], first, radius, ends, zero, standards,
-                             angles)
+            if channel:
+                # Keep the readout of each channel and rotate only its projection.
+                cross = [data[labels[0]][-2](axes[1]), data[labels[1]][-2](-axes[0])]
+        results[name] = _fit([data[p][:-2] for p in labels], first, radius, ends, zero, standards,
+                             angles, cross)
         if "sample_standards" in group:
             results[name]["standard_weights"] = standards[0].tolist()
         if ends is not None:
@@ -220,7 +229,7 @@ def group_results(groups, data, specs):
     return results
 
 
-def _fit(rows, spec, radius, endpoints, zero, standards, angles):
+def _fit(rows, spec, radius, endpoints, zero, standards, angles, cross):
     paths, samples, curvature, extra = zip(*rows, strict=True)
     controls = paths[0]["density_controls"]
     fits = [path["bounded_density_fit"] for path in paths]
@@ -265,30 +274,54 @@ def _fit(rows, spec, radius, endpoints, zero, standards, angles):
     # In nominal coordinates observations and calibration effects rotate
     # together. The unknown mechanical trace keeps its original axes.
     rotations = []
-    if angles is not None:
+    if angles is not None and cross is None:
         for theta in angles:
             c, s = np.cos(theta), np.sin(theta)
             R = np.array([[c, -s], [s, c]])
             rotations.append((observed @ R.T, effects @ R.T))
         scale = np.linalg.norm(observed, axis=1)*1.e9+np.linalg.norm(effects, axis=2).sum(0)
 
-    def fit(complete, orientation=None):
-        target, response = (observed, effects) if orientation is None else rotations[orientation]
-        key = "all_modes" if complete else "retained"
+    def traces(samples, curvature, extra, complete):
         pairs = [[_mode_pair(p) if complete else (p["predicted_m"],)*2 for p in row]
                  for row in samples]
         if any(pair is None for row in pairs for pair in row):
-            return dict(status="inconsistent tail bounds")
+            return None
         bounds = np.asarray(pairs).transpose(2, 3, 1, 4, 0)
         if endpoints is not None:
             bounds = bounds.reshape(2, len(shifts), indices.size, *observed.shape)
-        low, high = (bounds-target)*1.e9
         bending = np.asarray(curvature)
         if complete:
             bending = bending+extra
         bending = bending.transpose(1, 2, 0)*1.e9
         if endpoints is not None:
             bending = bending.reshape(indices.size, *observed.shape)
+        return bounds, bending
+
+    def fit(complete, orientation=None):
+        key = "all_modes" if complete else "retained"
+        nominal = traces(samples, curvature, extra, complete)
+        if nominal is None:
+            return dict(status="inconsistent tail bounds")
+        bounds, bending = nominal
+        if cross is not None:
+            other = traces(*zip(*cross, strict=True), complete)
+            if other is None:
+                return dict(status="inconsistent tail bounds")
+            transverse, bend = other
+            bending = np.hypot(bending, bend)
+            angle_bend = np.hypot(abs(bounds).max(0), abs(transverse).max(0))*1.e9
+
+            def channel_bounds(j):
+                cosine, sine = np.cos(angles[j]), np.sin(angles[j])
+                a = bounds if cosine >= 0 else bounds[::-1]
+                b = transverse if sine >= 0 else transverse[::-1]
+                return (cosine*a+sine*b-observed)*1.e9
+
+            low, high = channel_bounds(orientation)
+            response = effects
+        else:
+            target, response = (observed, effects) if orientation is None else rotations[orientation]
+            low, high = (bounds-target)*1.e9
         if not np.isfinite((low, high)).all() or not np.isfinite(bending).all():
             raise ArithmeticError("nonfinite vector residual or curvature")
         trials = []
@@ -303,7 +336,7 @@ def _fit(rows, spec, radius, endpoints, zero, standards, angles):
         index = int(np.argmin([trial[0] for trial in trials]))
         floors = []
         adjacent = ([None] if orientation is None else
-                    [j for j in (orientation-1, orientation+1) if 0 <= j < len(rotations)])
+                    [j for j in (orientation-1, orientation+1) if 0 <= j < len(angles)])
         for i, step in enumerate(np.diff(shifts)):
             floor = max(f[key]["interval_lower_m"][i] for f in fits)*1.e9
             if endpoints is not None:
@@ -326,6 +359,21 @@ def _fit(rows, spec, radius, endpoints, zero, standards, angles):
                 here = -abs(np.einsum("gi,ngi->n", dual, response)).sum()
                 for j, neighbor in enumerate(adjacent):
                     allowance = here
+                    if neighbor is not None and cross is not None:
+                        # Interpolate rotation at the two delay ends, then delay.
+                        # Use one dual direction over both angle endpoints.
+                        a, b = channel_bounds(neighbor)
+                        side = np.where(dual < 0, b[i:i+2], a[i:i+2])
+                        level = np.einsum("dvgi,gi->dv", side, dual)
+                        level -= np.einsum("vgi,gi->v", bending, abs(dual))*step**2/8
+                        chord = np.einsum("dvgi,gi->dv", angle_bend[i:i+2], abs(dual))
+                        chord *= (angles[neighbor]-angles[orientation])**2/8
+                        values = np.minimum(scalar, level)[:, indices]-chord[:, indices]
+                        if radius_mm is not None:
+                            values += vertices @ tilt-radius_mm*np.linalg.norm(tilt)
+                        limit = min(_support(v.ravel(), ids, areas, cap) for v in values)
+                        local[j] = max(local[j], limit+here)
+                        continue
                     if neighbor is not None:
                         other, rotated = rotations[neighbor]
                         there = np.sum(dual*(target-other))*1.e9
@@ -359,6 +407,8 @@ def _fit(rows, spec, radius, endpoints, zero, standards, angles):
             raise ArithmeticError("inconsistent vector density bracket")
         calibration = {}
         if angles is not None:
+            if cross is not None:
+                calibration["residual_frame"] = "channels"
             calibration.update(rotation_rad=float(angles[best]),
                                rotation_delay_lower_m=(boxes*1.e-9).tolist())
         if len(zero):

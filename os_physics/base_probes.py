@@ -662,15 +662,19 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
                                         density["triangles"], cap, divisions,
                                         path["density_fit"])
                                     if group_data is not None and name in group_data:
-                                        selected = tuple(x[-count:] for x in samples)
+                                        from functools import partial
+
+                                        rows = points[-count:]
                                         if endpoints:
                                             rows = [dict(vertices=path["vertices"], weights=w)
                                                     for pair in density["endpoint_weights"] for w in pair]
-                                            selected = _delay_samples(
-                                                shifts, rows, windows, times, force, q, velocity,
-                                                square, decay, phi, axis, tau, y0,
-                                                tail if truncation or correction else None, correction)
-                                        group_data[name] = (path, *selected, ends)
+                                        basis = partial(
+                                            _delay_samples, shifts, rows, windows, times, force, q, velocity,
+                                            square, decay, phi, tau=tau, initial=y0,
+                                            tail=tail if truncation or correction else None,
+                                            correction=correction)
+                                        selected = basis(axis) if endpoints else tuple(x[-count:] for x in samples)
+                                        group_data[name] = (path, *selected, basis, ends)
                 if "response_basis" in candidate:
                     candidate["response_range_m"] = sensitivity_range(
                         row["response_uv"], candidate["response_basis"], phi, axis, means, initial)
