@@ -73,7 +73,7 @@ def _witness(point, t, constraints, rows, ref, rate):
 
 def fit(source, ref, gain, offsets, train, checks, queries, history):
     if (not isinstance(history, dict)
-            or history.keys()-{"contrast"} != {"times_s","checks_s_C","slew_uV_s"}
+            or history.keys()-{"contrast","shift_s"} != {"times_s","checks_s_C","slew_uV_s"}
             or not isinstance(history["times_s"], dict)
             or not isinstance(history["checks_s_C"], list)):
         raise ValueError("terminal_history requires times_s, checks_s_C and slew_uV_s")
@@ -95,6 +95,13 @@ def fit(source, ref, gain, offsets, train, checks, queries, history):
             raise ValueError("give time and two terminal temperatures in each check")
         lo, hi = _voltage(check[1:])
         rows.append((_number(check[0]), (lo,0,0), (hi,0,0)))
+    if "shift_s" in history:
+        from ._type_t_clock import fit as clock_fit
+        from .type_t_calibration import _interval
+        if contrast is not None:
+            raise ValueError("contrast requires fixed alignment")
+        return clock_fit(source,ref,gain,offsets,rows,checks,queries,times,rate,
+                         _interval(history["shift_s"]))
     constraints = list(_constraints(rows, ref, rate, offsets))
     h0,h1 = 1/gain[1], 1/gain[0]
     b0,b1 = offsets
