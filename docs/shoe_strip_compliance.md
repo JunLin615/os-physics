@@ -2033,3 +2033,58 @@ leave the two in-plane directions and the sheet unchanged.
 16 层、细区 1 mm 时，表层步距同为 125 µm，结果仍为 40.27758 nJ。
 本例单独延深细区影响很小。64 层时仅改连接仍差 1.67 nJ。两面内方向
 及平板均未加密。
+
+### Independent normal conduction / 独立法向导热
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_partner_normal test_partner_square_time test_partner_square
+for n in 32 128 512 1024; do
+    python -Werror -m benchmarks.shoe_partner_normal --bins "$n"
+    python -Werror -m benchmarks.shoe_partner_normal --bins "$n" --normal-only
+    python -Werror -m benchmarks.shoe_partner_normal --bins "$n" --consistent
+done
+```
+
+Keep the four surface nodes and sheet. Replace the 20 mm shoe by
+a half space with a tensor product of continuous depth and surface P1
+functions. Diagonalize surface diffusion against the area matrix.
+For decay λ, the shoe surface transform per flux is
+1/√(k C (s+λ)), from the decaying exponential in depth. Its impulse
+response is exp(−λt)/√(π k C t), k = 10 W/(m K), C = 1 MJ/(m³ K).
+For the 1 mm sheet it is exp(−λt)/(1000 J/(m² K)). Integrate each kernel
+analytically over constant-flux intervals. Enforce the moving contact
+law at midpoints including the current half interval and insert both
+changes of slip regime. Only the normal kernel is analytic. The surface
+and time discretizations remain approximations. At 1 ms the first
+insulated back-face image has factor exp(−40000) relative to the direct
+kernel. This is a kernel comparison, without a coupled error bound.
+
+保留表面四节点和平板。将 20 mm 垫块换成半空间，法向连续，面内用
+线性三角形。在面积矩阵下分解面内扩散，衰减率为 λ。由法向衰减指数解
+得到单位热流的表面拉普拉斯响应 1/√(k C (s+λ))。垫块脉冲核为
+exp(−λt)/√(π k C t)，平板为 exp(−λt)/(1000 J/(m² K))。各段净热流
+取常值，核逐段解析积分，在中点隐式满足移动换热条件，两个滑动切换
+时刻额外分段。解析部分仅为法向核，面内与时间仍离散。1 ms 时原垫块
+背面绝热第一镜像相对直接核的因子为 exp(−40000)，并非耦合误差上界。
+
+| Nominal bins 名义分段 | Lumped 集中 (nJ) | No shoe lateral diffusion 关闭垫块面内扩散 (nJ) | Consistent shoe area 一致面积 (nJ) |
+|---:|---:|---:|---:|
+| 32 | 42.01454 | 42.01434 | 37.27488 |
+| 128 | 42.00590 | 42.00569 | 37.27275 |
+| 512 | 42.00468 | 42.00448 | 37.27225 |
+| 1024 | 42.00457 | 42.00437 | 37.27220 |
+
+Reset minus carried outgoing heat. At 1024 bins the lumped result
+lies between the preceding 64-layer values. The sheet stays lumped.
+Changing the shoe area matrix affects both normal conduction and storage.
+The 4.73 nJ change exceeds the effect of disabling shoe lateral diffusion
+on this coarse basis. Even the lumped calculation gives a negative
+terminal difference at one shoe node despite nonnegative extra input.
+Neither control verifies surface accuracy or positivity.
+
+表中为清零减继承的垫块净流出。1024 段集中结果介于上一节两种 64 层
+结果之间。平板始终集中。更换垫块面积矩阵同时改变法向导热和储热，
+约 4.73 nJ 的变化远大于在该粗基底上关闭垫块面内扩散的影响。尽管
+额外输入非负，集中计算仍有一个垫块节点的末温差为负。表面精度和
+非负性尚未验证。
