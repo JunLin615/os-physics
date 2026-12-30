@@ -43,12 +43,18 @@ def top(cells, order, length, patches_m):
     """Interpret dimensions as round-trip decimals and round after differencing."""
     if type(cells) is not int or cells < 1 or type(order) is not int or order not in (1, 2, 3, 4):
         raise ValueError("positive cell count and degree 1 through 4 required")
+    return top_xyz((cells,)*3, (order,)*3, length, patches_m)
+
+
+def top_xyz(cells, orders, length, patches_m):
+    nx, ny, nz = cells
+    px, py, pz = orders
     L, d, width, height = [Q(str(x)) for x in (length, *patches_m)]
     if d <= 0:
         raise ValueError("positive separation required")
-    center = _mean(cells, order, L, Q(), width)
+    center = _mean(nx, px, L, Q(), width)
     # Reflection symmetry makes the two outer means identical.
-    outer = _mean(cells, order, L, d, width)
-    y = _mean(cells, order, L, Q(), height)
+    outer = _mean(nx, px, L, d, width)
+    y = _mean(ny, py, L, Q(), height)
     difference = (2*(center-outer)/d).astype(float)
-    return np.kron(difference, np.kron(y.astype(float), np.eye(cells*order+1)[-1]))
+    return np.kron(difference, np.kron(y.astype(float), np.eye(nz*pz+1)[-1]))

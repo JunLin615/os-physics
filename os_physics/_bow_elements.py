@@ -6,7 +6,7 @@ import numpy as np
 from numpy.polynomial.legendre import legder, leggauss, legvander
 from scipy.linalg import block_diag
 
-from ._bow_patch_rows import top
+from ._bow_patch_rows import top_xyz
 
 
 def line(cells, length, degree, order=2):
@@ -152,21 +152,27 @@ def overlap(n, p, m, q, length, vertical):
     return f.T @ weighted, g.T @ (w[:, None]*g), u.T @ weighted, d.T @ weighted
 
 
+def triple(value, *, order=False):
+    values = tuple(value) if isinstance(value, (tuple, list)) else (value,)*3
+    if len(values) != 3 or any(type(i) is not int or i < 1 or (order and i > 4) for i in values):
+        raise ValueError("positive integer counts and orders 1 through 4 required, scalar or xyz")
+    return values
+
+
 def thermal(case, n, p, m, q, *, heat_capacity=2.4e6, conductivity=150., film=1e4):
-    if type(m) is not int or m < 1 or type(q) is not int or q not in (1, 2, 3, 4):
-        raise ValueError("positive heat cell count and order 1 through 4 required")
+    n, m = triple(n), triple(m)
+    p, q = triple(p, order=True), triple(q, order=True)
     L, H = case["width_m"], case["thickness_m"]
-    xy = overlap(n, p, m, q, L, False)
-    z = overlap(n, p, m, q, H, True)
-    axes = xy, xy, z
+    axes = [overlap(n[i], p[i], m[i], q[i], length, i == 2)
+            for i, length in enumerate((L, L, H))]
 
     def product(i, start):
         return reduce(np.kron, (axis[start+int(i == j)] for j, axis in enumerate(axes)))
 
     capacity = heat_capacity*product(None, 0)
     conductance = conductivity*sum(product(i, 0) for i in range(3))
-    faces = np.eye(m*q+1)[:2]
-    conductance += film*reduce(np.kron, (xy[0], xy[0], faces.T @ faces))
+    faces = np.eye(m[2]*q[2]+1)[:2]
+    conductance += film*reduce(np.kron, (axes[0][0], axes[1][0], faces.T @ faces))
     scale = case["E_Pa"]*case["alpha_per_K"]/(1-2*case["nu"])
     coupling = scale*np.vstack([product(i, 2) for i in range(3)])
     return coupling, capacity, conductance
@@ -176,13 +182,12 @@ def matrices(case, grid, after, spec):
     """Independent nodal heat and displacement on one supported square."""
     if not isinstance(grid, dict) or set(grid) != {"cells", "order", "heat_cells", "heat_order"}:
         raise ValueError("grid requires cells, order, heat_cells and heat_order")
-    n, p, m, q = (grid[k] for k in ("cells", "order", "heat_cells", "heat_order"))
-    if any(type(i) is not int or i < 1 for i in (n, p, m, q)) or max(p, q) > 4:
-        raise ValueError("positive integer cell counts and orders 1 through 4 required")
-    mass, old, new, _, row = mechanics(case, 1, 0, cells=(n,)*3, orders=(p,)*3,
+    n, m = triple(grid["cells"]), triple(grid["heat_cells"])
+    p, q = triple(grid["order"], order=True), triple(grid["heat_order"], order=True)
+    mass, old, new, _, row = mechanics(case, 1, 0, cells=n, orders=p,
                                      density=spec["density_kg_m3"], after=after)
     if case["patches_m"] is not None:
-        weights = top(n, p, case["width_m"], case["patches_m"])
+        weights = top_xyz(n, p, case["width_m"], case["patches_m"])
         row[:] = 0.
         row[-len(weights):] = weights
     heat = thermal(case, n, p, m, q, heat_capacity=spec["capacity_J_m3_K"],

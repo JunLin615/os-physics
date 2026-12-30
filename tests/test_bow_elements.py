@@ -57,3 +57,39 @@ class Elements(unittest.TestCase):
             self.grid = grid
             with self.assertRaises(ValueError):
                 self.nodal()
+
+    def test_unequal_axes(self):
+        # Same thickness Q3 and lateral Q2 heat spaces on one cell.
+        # Use 1, 2 and 3 mechanical cells with different directional orders.
+        from benchmarks.bow_piecewise import matrices
+        from os_physics._bow_elements import thermal
+        from os_physics._bow_patch_rows import top_xyz
+        n, p = (1, 2, 3), (4, 3, 2)
+        B, C, G = thermal(self.case, n, p, 1, [2, 2, 3])
+        # Change global heat coordinates to nodal coordinates.
+        # In x,y, P2 at either end exceeds the central value by 3/2.
+        plane = np.diag([1., 1.5])
+        z = np.eye(4)
+        v = np.polynomial.legendre.legvander([-1/3, 1/3], 3)
+        z[2:, 2:] = v[:, 2:]-v[:, :2]
+        R = np.kron(plane, np.kron(plane, z))
+        for a, b in zip((B @ R, R.T @ C @ R, R.T @ G @ R),
+                        matrices(self.case, 3, 2, cells=n, orders=p)[3:6], strict=True):
+            self.assertLess(abs(a-b).max(), 3e-13*abs(b).max())
+        row = top_xyz(n, p, 1., [.25, .2, .3]).reshape(3, 4, 7)
+        self.assertFalse(row[:, :, :-1].any())
+        x = np.linspace(-.5, 0., 3)
+        y = np.linspace(-.5, 0., 4)
+        value = x**2 @ row[:, :, -1] @ y**2
+        self.assertAlmostEqual(value, -2*.25*.3**2/12, places=15)
+
+    def test_mixed_counts(self):
+        self.grid.update(cells=[1, 2, 2], order=[3, 2, 1], heat_cells=[3, 2, 1], heat_order=[2, 1, 3])
+        self.spec["duration_us"] = .05
+        row = self.nodal()["switch"]["coupled"]["windows"][-1]
+        self.assertLess(abs(row["balance_J"]), 1e-15)
+        self.assertNotEqual(row["mean_change_rad"], 0.)
+        for bad in ([1, 2], [3, True, 3], [1, 1, 5], [1, 0, 1]):
+            self.grid.update(order=bad)
+            with self.assertRaises(ValueError):
+                self.nodal()
