@@ -6944,3 +6944,13 @@ above, replacing x with y. No measured response is implied.
 后除以灵敏度积分。零响应格也要求几何全覆盖。未估计响应标定、插值
 及真实测区误差。示例为第一方向帐篷、第二方向均匀的合成权重，
 沿用上节四斑符号，改读 y 分量。
+
+For large arrays of relative probes, list those sharing windows,
+lag time and window_bounds together. Consecutive covered probes with
+these identical inputs reuse the last integrated modal response within
+one base_history evaluation. Geometry, axis, initial indication, logs
+and tail projections still apply separately to each channel.
+
+大量探头共用窗口、滞后时间和 window_bounds 时可相邻列出。
+同一次 base_history 内连续覆盖探头的三项参数相同即可复用上次
+模态积分。几何、方向、初始示值、日志和尾模态投影仍逐通道处理。
