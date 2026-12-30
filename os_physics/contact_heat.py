@@ -209,12 +209,14 @@ def lumped_substeps(capacity_J_K, conduction_diagonal_W_K, bath_peak_W_K, durati
                 max_rate_s_inv=rate, step_s=float(duration_s/count))
 
 
-def relocation_profile(loads_J, weights_K_J, *, maximize):
+def relocation_profile(loads_J, weights_K_J, *, maximize, positions_m=None):
     """Exposure extrema at every global heat relocation budget breakpoint.
 
     Supply nonnegative (bin, node) energies and (bin, substep, node)
     adjoint coefficients. Time placement in the bin is free. Relocation
-    within that bin to any other node costs the amount of energy moved.
+    within that bin costs the amount of energy moved. With distinct
+    planar positions, charge joules times Euclidean displacement
+    instead. Divide cost by total energy to give a mean distance.
     """
     q, z = np.asarray(loads_J, float), np.asarray(weights_K_J, float)
     if (q.ndim != 2 or z.ndim != 3 or z.shape[::2] != q.shape or not z.size
@@ -224,6 +226,8 @@ def relocation_profile(loads_J, weights_K_J, *, maximize):
     direction = 1. if maximize else -1.
     best = np.max(direction*z, axis=1)
     initial = float(np.sum(q*best))
+    if positions_m is not None:
+        return _distance_profile(q, best, initial, direction, positions_m)
     gain = best.max(axis=1, keepdims=True)-best
     useful = (q > 0) & (gain > 0)
     order = np.argsort(-gain[useful])
@@ -234,3 +238,41 @@ def relocation_profile(loads_J, weights_K_J, *, maximize):
     value = initial+np.cumsum(mass*slope)
     return dict(total_J=total, fraction=np.r_[0., np.minimum(fraction, 1.), 1.].tolist(),
                 exposure_K=(direction*np.r_[initial, value, value[-1] if len(mass) else initial]).tolist())
+
+
+def _distance_profile(q, best, initial, direction, positions_m):
+    x = np.asarray(positions_m, float)
+    if (x.shape != (q.shape[1], 2) or not np.isfinite(x).all()
+            or len(np.unique(x, axis=0)) != len(x)):
+        raise ValueError("distinct finite planar coordinates per node required")
+    pieces = []
+    for node in np.flatnonzero(q.max(axis=0)):
+        distances = np.hypot(*(x-x[node]).T)
+        radii, ids = np.unique(distances, return_inverse=True)
+        for i in np.flatnonzero(q[:, node]):
+            # Equal costs retain only the largest achievable objective.
+            z = np.full(len(radii), -np.inf)
+            np.maximum.at(z, ids, best[i])
+            # Upper concave envelope up to the first maximum.
+            hull = [0]
+            for j in range(1, len(radii)):
+                if z[j] <= z[hull[-1]]:
+                    continue
+                while len(hull) >= 2:
+                    a, b = hull[-2:]
+                    if (z[b]-z[a])*(radii[j]-radii[b]) > (z[j]-z[b])*(radii[b]-radii[a]):
+                        break
+                    hull.pop()
+                hull.append(j)
+            for a, b in zip(hull, hull[1:]):
+                cost = radii[b]-radii[a]
+                gain = z[b]-z[a]
+                pieces.append((gain/cost, q[i, node]*cost, q[i, node]*gain))
+    # Marginal gains decrease within each origin. Sorting globally thus
+    # respects the local order, including partial use of one segment.
+    pieces.sort(key=lambda p: p[0], reverse=True)
+    total = float(q.sum())
+    cost = np.cumsum([p[1] for p in pieces])
+    value = initial+np.cumsum([p[2] for p in pieces])
+    return dict(total_J=total, mean_distance_m=(np.r_[0., cost]/total if total else np.zeros(1)).tolist(),
+                exposure_K=(direction*np.r_[initial, value]).tolist())

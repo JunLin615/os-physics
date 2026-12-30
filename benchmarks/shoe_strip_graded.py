@@ -42,7 +42,7 @@ def _lump(operator):
     return diags(np.asarray(operator.sum(axis=1)).ravel(), format="csr")
 
 
-def _timing(loads, steps, ids, measure, size, matrices):
+def _timing(loads, steps, ids, measure, size, matrices, positions_m=None):
     """Discrete exposure extrema for unknown heat timing within each bin."""
     if np.any(loads < 0):
         raise ValueError("timing bounds require nonnegative nodal energies")
@@ -59,8 +59,8 @@ def _timing(loads, steps, ids, measure, size, matrices):
         carry = rhs.T @ z
     terms = weights*loads[:, None, :]
     together = terms.sum(axis=2)
-    return dict(lower=relocation_profile(loads, weights, maximize=False),
-                upper=relocation_profile(loads, weights, maximize=True),
+    return dict(lower=relocation_profile(loads, weights, maximize=False, positions_m=positions_m),
+                upper=relocation_profile(loads, weights, maximize=True, positions_m=positions_m),
                 uniform_K=float(together.mean(axis=1).sum()),
                 common_K=[float(op(together, axis=1).sum()) for op in (np.min, np.max)],
                 independent_K=[float(op(terms, axis=1).sum()) for op in (np.min, np.max)])
@@ -69,7 +69,7 @@ def _timing(loads, steps, ids, measure, size, matrices):
 def compare(slide_first, travel_m=.2e-6, bins=4, level=0, divisions=1,
             depths=(8, 16, 32, 64), power=2., width_m=.001, *, refinement=1, fractions=None,
             thermal_quadrature=False, heat_substeps=1, theta=1., lump_bath=False,
-            axial=False, timing=False):
+            axial=False, timing=False, distance=False):
     if (type(bins) is not int or bins < 2 or bins % 2 or not 0 < width_m <= .01
             or not depths or any(type(d) is not int or d < 1 for d in depths)
             or not 0 < power < np.inf):
@@ -102,6 +102,8 @@ def compare(slide_first, travel_m=.2e-6, bins=4, level=0, divisions=1,
         raise ValueError("axial must be boolean")
     if type(timing) is not bool:
         raise ValueError("timing must be boolean")
+    if type(distance) is not bool or (distance and not timing):
+        raise ValueError("distance budgets require timing replay")
     rows = path(slide_first, travel_m, divisions)
     yz = rows[0]["yz_m"]
     n = divisions*refinement
@@ -216,7 +218,8 @@ def compare(slide_first, travel_m=.2e-6, bins=4, level=0, divisions=1,
         exposure = (.5*(trace[0]+trace[-1])+sum(trace[1:-1]))/ticks
         dual = None
         if timing:
-            dual = _timing(loads, steps, ids, _strip_weights(chart, width_m), len(x), matrices)
+            dual = _timing(loads, steps, ids, _strip_weights(chart, width_m), len(x), matrices,
+                           chart["yz_m"] if distance else None)
             dual["uniform_defect_K"] = dual["uniform_K"]-exposure
         return dict(timing=dual, depth=d, top_layer_m=.02/d**power, exposure_K=exposure, end_K=trace[-1],
                     sign_plan=plan, thermal_steps_per_ms=ticks,
