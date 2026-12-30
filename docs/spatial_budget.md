@@ -553,3 +553,79 @@ separate question.
 支承。4×4×4 镜像一阶四面体面平均 +0.132，三点 +0.393，面平均
 反号。镜像二阶面平均 −24.270 仍超出八次范围，三点 −26.408。
 6×6×4 镜像一阶面平均变为 −5.408。三点符号问题仍需独立判断。
+
+### Varying face support / 面内支承变化
+
+```python
+from pathlib import Path
+import json
+from os_physics import solve
+case = json.loads(Path("examples/guide_bow.json").read_text())
+for spread in (.05,.2,1.):
+    for spatial in (False,True):
+        shear = [[2e15*(1-spread),2e15*(1+spread)],[2e12,2e12]]
+        box = dict(tangent_N_m3=shear,delta_K=[[6.1,6.2],[2.7,2.8]],spatial=spatial)
+        print(spread, spatial, solve(dict(case,uncertainty=box))["uncertainty"])
+```
+
+In uncertainty give bottom and top intervals containing the nominal
+values for any of normal_N_m3, tangent_N_m3 and delta_K. Each face's
+temperature is uniform, with linear interpolation through thickness.
+Each spring density is independently constant per face by default.
+With spatial=True allow arbitrary variation within its interval at each
+point. The two tangential directions still share one local density.
+Use the returned uncertainty.bow_rad for the full family. Top-level
+results continue to refer to the nominal inputs.
+
+Linearity in temperature at any fixed support reduces the thermal box
+to its corners. Keep the same compatible fields and static stresses
+at varying stiffness. These trials need no symmetry of the exact solution.
+For output sign s=±1 bound the signed center plus radius by replacing
+the radius with
+
+    [ c² ‖r_T‖² + ‖r_B‖²/c² ] / 4 .
+
+Any c>0 suffices. Try the nominal optimum and geometric variations.
+On one face and spring type write g for density divided by its reference,
+X for trial displacement times the square root of reference density
+and Z for static reaction divided by that root. Four times the change
+in this signed upper bound is the integral of
+
+    (g−1)|v|² + (1/g−1)|t|² ,
+    v = c X_T − s X_B/c ,   t = c Z_T + s Z_B/c .
+
+Convexity gives the larger endpoint at a,b for a constant g. For a
+spatial g take the pointwise maximum. Its integral is bounded by the
+mean of the endpoint integrals plus
+
+    (b−a) ‖v−t/√(ab)‖ ‖v+t/√(ab)‖ / 2 .
+
+This follows by factoring the difference before Cauchy-Schwarz.
+If a=0 impose zero static shear on that face and keep only the first
+term evaluated at b. At zero nominal shear with a positive upper end,
+use half that upper end as the reference for this estimate.
+
+uncertainty 允许分别给出下、上表面法向刚度密度、切向刚度密度和温升
+的区间，须包含标称值。温升仍为各面均匀、厚度线性。刚度默认各面
+常量，spatial=True 允许面内逐点变化，两切向分量共用当地密度。
+完整范围看 uncertainty.bow_rad，顶层仍为标称结果。
+
+支承固定时读数对温升线性，故只需温升区间各角点。支承变化时固定
+位移和静力试场，无需真实解对称。对正负两个方向，以上式任意正 c
+给出半径上界，尝试标称最优值及等比变化。g 为密度相对参考比，
+X 为位移乘参考密度平方根，Z 为静力反力除以同一平方根。代入得上式
+有向上界增量。常量 g 由凸性取两端较大值，空间变化时在积分内取大，
+端点差先因式分解再用柯西不等式。若下限为零，约束该面静力剪力为零，
+仅保留位移项并取上限。若标称切向密度为零而上限非零，区间估计用
+上限一半为参考。
+
+For ±20% lower shear variation and the indicated temperature intervals
+the synthetic degree-six estimate in µrad is about [−25.52,−20.34]
+for constant density and [−25.69,−20.18] for spatial variation.
+Over [0,4×10¹⁵] N/m³ the spatial estimate widens to [−42.88,−14.16].
+This still concerns the quadratic area sensor.
+
+在上述温升范围和下表面切向密度 ±20% 时，合成六次结果（微弧度）
+常量约 [−25.52,−20.34]，逐点变化约 [−25.69,−20.18]。允许
+[0,4×10¹⁵] 牛每立方米的空间变化后约 [−42.88,−14.16]。
+仍只适用于上述二次权重传感器。
