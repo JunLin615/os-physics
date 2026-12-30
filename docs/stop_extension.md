@@ -68,3 +68,42 @@ a global peak, interior stress or thermal feedback.
 4×4 格，轴向 3、6、12 格的裁切压力合力为 18.93、32.52、37.80 毫牛。
 合成算例仅分离固定端移下的采样影响，不能判定连续域接触、全局峰、
 内部应力或热反馈。
+
+### Duration without sampling time / 连续时间接触时长
+
+```sh
+python -m benchmarks.stop_duration
+python -m benchmarks.stop_duration --transverse 2
+```
+
+Restrict attention to 6–8 s, the 128-mode temperature and the same end
+equivalence. A detached solution with no positive excess satisfies the
+unilateral law. Otherwise zero force is impossible, since it would
+recover that same detached solution. For clipping, strict excess at
+one P1 vertex implies positive area by continuity. For sampling, test
+only the integration points. Neither argument locates the loaded patch
+after rebalancing.
+
+Let S_j be the sum of the positive sine coefficients at 6 s times
+their decay rates to power j. For rise T in K, 1−S₀ ≤ T ≤ 8+S₀,
+T′ ≥ 1−S₁ > 0 and |T″| ≤ S₂. The strain curvature in microstrain/s²
+is (17.5−4T)T″−4(T′)². Bounding this expression above gives negative
+axial acceleration throughout. Bracket the unique maximum and solve
+on its two sides. These floating calculations exclude series truncation
+error and roundoff near tangency. Endpoints refer only to the stated
+window. No finite force threshold is applied.
+
+At 425.08 nm, clipping predicts positive force from 6.995929 to
+7.066676 s (70.747 ms). Sample depths 0, 1 and 2 give 0, 0 and
+32.101 ms. With two cells per transverse axis the clipped duration
+becomes 253.009 ms. Mechanical convergence remains open.
+
+仅考察 6 至 8 秒、128 模态温场及上述端面等效。自由解无正超量时
+满足单边条件。若有正超量，零力将使位移恢复为同一自由解，自相矛盾。
+一次面顶点严格为正时，连续性保证受压面积非零。采样模型只检查积分点。
+这不提供重平衡后的受力区域。用 6 秒各正弦系数乘衰减率的 j 次幂再
+求和得 S_j，按上式限制温升和前两阶导数，得到全段严格负的轴向加速度
+上界，分别在唯一峰两侧求根。浮点结果不含级数截断及近切舍入误差。
+仅判定正力，未施加测力门槛。间隙 425.08 nm 时裁切得 70.747 毫秒，
+采样细分 0、1、2 级分别得零、零、32.101 毫秒。横向各两格时裁切
+变为 253.009 毫秒，力学网格仍未收敛。
