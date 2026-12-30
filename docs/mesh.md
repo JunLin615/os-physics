@@ -1057,3 +1057,40 @@ Sign may depend on transfer. No error bound follows from agreement.
 力学误差。64×16 项、四层，n=4/8 停热变化顶点法 −0.685/+1.474 nrad，
 p=4 时 +2.214/+2.135 nrad。n=4 的 p=1/2/3 为 +2.400/+1.857/+2.064
 nrad。传递方法可改变符号，仍无误差界。
+
+### One contact per experiment set / 多次实验共享同一接触
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.panel_scenarios --emit | os-physics --analysis panel_partition - --fields models
+```
+
+Supply models_K instead of responses_K for a finite set of complete tables.
+Each uses the same reading names and [solid, bead, rejected] column order.
+The top-level feasible means at least one calibration fit. Keep the individual
+sets, including empty ones. The fit predictions precede any holdouts_K.
+Each joint_check intersects calibration and **all** held intervals at one
+split and bias. Independent entry radii and require_all are unavailable in
+this mode. An unlisted coefficient or depth has no coverage.
+
+Synthetic half-depth patch as above, fixed bead capacity. Scale both
+contact flows by h times the full face area before applying patch moments.
+Train on 100 and 200 ms. Restart cold and switch off at 20 ms, reading at
+20 and 40 ms. Same ±0.25 mK intervals and shared ±0.5 mK offset throughout.
+Against 64×16 synthetic data, 11 of 12 tables fit training. Only h=10000
+W/(m² K) with 4, 8 or 16 depth terms passes the joint check. At four
+terms the training range 9.090–9.909% even misses the generating 10%.
+The second pulse shares the numerical method. No measurement or bound
+on discretization error follows.
+
+用 models_K 给出多张完整纯响应表，每张保持同一接触系数和深度项数，
+按固体、探头、未吸收排列。顶层 feasible 仅表示至少一张表可拟合标定；
+分表保留预测与空集。joint_check 再要求同一分配和零偏同时满足所有留出
+和标定区间。此模式不用独立半径和 require_all，不覆盖未列工况。
+
+合成半深度探头固定热容，接触双向均用 h 乘全面积再施加覆盖矩。
+100、200 ms 标定后，从冷态另做 20 ms 脉冲，20、40 ms 读数。
+各读数 ±0.25 mK、共用零偏 ±0.5 mK。32 项横向、1/4/8/16 项深度、
+h=9000/10000/11000 W/(m² K)，相对 64×16 合成参照，12 组中 11 组可拟合，
+仅中间热导的 4/8/16 项联合相容。四项标定范围甚至遗漏生成值 10%。
+第二次实验使用同一数值方法，无实测和离散误差认证。
