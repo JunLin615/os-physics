@@ -4,7 +4,7 @@ from fractions import Fraction as Q
 import json
 import numpy as np
 
-from os_physics.modal_reduction import clock_drive_envelope, drive_envelope, scan
+from os_physics.modal_reduction import clock_drive_envelope, drive_envelope, scan_histories
 from .base_probe_gap import upward, root_upper
 from .base_probe_panel import problem
 
@@ -12,15 +12,14 @@ CUTS = [120, (91, 92, 120, 168, 169), (115, 117, 120, 127, 128, 167, 168)]
 
 
 def study(mirror="", bits=128, counts=CUTS, affine=False):
-    results = []
-    for drive in ((1, 0), (0, 1)):
-        (probe, _, _, regions, m, k, square, modes, times,
-         loads, read, force, projection, decay) = problem(0, drive=drive, mirror=mirror)
-        results.append(scan(m, k, square, modes, counts, times, loads, read, force,
-                            projection, decay, probe["windows_s"], probe["readout"]["tau_s"],
-                            mass_per_s=20, stiffness_s=Q(1, 10000),
-                            offset_s=(0, Q(1, 50000)), rate=(Q(9999, 10000), Q(10001, 10000)),
-                            contrasts=np.vstack((np.eye(5), [0, -1, 1, 0, 0])), bits=bits, affine=affine))
+    (probe, _, _, regions, m, k, square, modes, times,
+     loads, read, force, projection, decay) = problem(0, drive=None, mirror=mirror)
+    results = scan_histories(
+        m, k, square, modes, counts, times, loads, read, force,
+        projection, decay, probe["windows_s"], probe["readout"]["tau_s"],
+        mass_per_s=20, stiffness_s=Q(1, 10000),
+        offset_s=(0, Q(1, 50000)), rate=(Q(9999, 10000), Q(10001, 10000)),
+        contrasts=np.vstack((np.eye(5), [0, -1, 1, 0, 0])), bits=bits, affine=affine)
     points = [p for _, vertices, _ in regions for p in [None, *vertices]]
     for count in counts:
         if any("unresolved" in r[count] for r in results):

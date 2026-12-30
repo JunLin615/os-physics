@@ -100,8 +100,10 @@ def problem(count, *, drive=(1, 1), mirror=""):
     if mirror:
         from .base_probe_mesh import case
         data["structure"] = case([5, 3, 2], mirror)["structure"]
-    y, z = drive
-    data["base_m_s2"] = [[a, b*y, c*z] for a, b, c in data["base_m_s2"]]
+    def scale(y, z):
+        return [[a, b*y, c*z] for a, b, c in data["base_m_s2"]]
+
+    data["base_m_s2"] = [scale(1, 0), scale(0, 1)] if drive is None else scale(*drive)
     probe = data["relative_probes"]["side"]
     free, k, m, mass, _ = _system(**data["structure"])
     square, modes = eigh(k, m)
