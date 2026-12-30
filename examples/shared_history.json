@@ -1,0 +1,16 @@
+{
+  "kind": "thermal_pulses",
+  "metadata": {"source": "Synthetic calorimeter with switched leakage and repeated drive"},
+  "capacity_J_K": [[1]],
+  "initial_rise_K": [0],
+  "segments": [
+    {"duration_s": 1, "conductance_W_K": [[1]], "offsets_s": [0.5],
+     "impulses_J": [[1]], "support_s": [[0, 1]], "max_rate_per_s": [2]},
+    {"duration_s": 1, "conductance_W_K": [[2]], "offsets_s": [0.5],
+     "impulses_J": [[-0.0625]], "support_s": [[0, 1]], "max_rate_per_s": [2]}
+  ],
+  "mode_references": {
+    "joint": {"weights": [1], "shared_history": true},
+    "separate": {"weights": [1], "shared": true}
+  }
+}
