@@ -1612,3 +1612,40 @@ thermal plane and depth separately with `--steps`, `--plane` and
 两种热容均在 1–2 ms 采样变号；上文冻压一致热容矩阵指数在 1 ms 前
 已过零。采样不能隔离根或排除漏检。分别用 `--steps`、`--plane`、
 `--layers` 加密时间、热面内和热厚度。20 nrad 初值判定仍未决。
+
+### Exposure integration / 曝光积分
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.fixture_live --exponential --steps 8
+python -m benchmarks.fixture_live --exponential --steps 8 --reverse-z
+```
+
+Hold the cooling pressure fixed. Advance the thermal deviations from
+steady state by matrix exponential and solve for displacement at each
+sample. For even step counts compare trapezoids on every other sample
+(`coarse_mean_nrad`) and on all samples (`mean_nrad`) with composite
+Simpson integration (`simpson_nrad`). Subsampling keeps the same thermal
+solution. In an Euler run it does not double the thermal time step.
+
+固定散热用压力，用矩阵指数推进相对新稳态的热偏差，每次采样重求位移。
+偶数步可用隔点梯形、全点梯形及复合辛普森求积。隔点仅改变曝光积分，
+在欧拉计算中也不改变热时间步。以下仍为合成 4 ms 均值，单位 nrad。
+
+| P2 | Capacity / 热容 | 4 trapezoids / 梯形 | 8 trapezoids / 梯形 | Simpson / 辛普森 |
+|---|---|---:|---:|---:|
+| +z | lumped / 集中 | 18.955823 | 18.943137 | 18.938908 |
+| +z | consistent / 一致 | 18.872836 | 18.846620 | 18.837881 |
+| −z | lumped / 集中 | 18.932591 | 18.920126 | 18.915971 |
+| −z | consistent / 一致 | 18.851329 | 18.825484 | 18.816869 |
+
+At 1 ms, +z consistent station 9 changes from +679.54 µK above the new
+bath with exponential propagation to −212.10 µK with one implicit Euler
+step at the same frozen pressure. Restoring pressure feedback in Euler
+changes it by only −0.0052 µK. Time stepping alone can reverse this
+reading. Neither the sampled means nor the pressure comparison bounds
+continuum error.
+
+正向一致热容 9 号点 1 ms 时，冻压矩阵指数相对新浴 +679.54 µK，
+同样冻压后向欧拉一步 −212.10 µK，恢复压力仅再改变 −0.0052 µK。
+单是时间推进就能改变温差符号，均值和反馈对照均不能限定连续体误差。

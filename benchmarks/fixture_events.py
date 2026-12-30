@@ -25,27 +25,14 @@ def crossings(matrix, load, capacity, top, initial, ids, duration, intervals, *,
     if not np.isin(ids, free).all():
         raise ValueError("expected free nodes")
     local = np.searchsorted(free, ids)
-    A = matrix[free][:, free]
-    c = capacity[free]
-    steady = splu(A.tocsc()).solve(load[free]-matrix[free][:, top] @ initial[top])
-    if cells is None:
-        mass = diags(c)
-        generator = diags(-1./c) @ A
-        scale = 1./np.sqrt(c[local])
-        shift = generator.diagonal().sum()
+    steady, deviations, generator, mass, solve = _propagate(
+        matrix, load, capacity, top, initial, duration, intervals, cells, free)
+    if solve is None:
+        scale = 1./np.sqrt(capacity[free][local])
     else:
-        mass = consistent(cells, capacity)[free][:, free]
-        solve = splu(mass.tocsc()).solve
         rhs = np.zeros((len(free), len(local)))
         rhs[local, np.arange(len(local))] = 1.
         scale = np.sqrt(solve(rhs)[local, np.arange(len(local))])
-        generator = LinearOperator(A.shape, matvec=lambda x: -solve(A @ x),
-                                   rmatvec=lambda x: -A.T @ solve(x, "T"),
-                                   matmat=lambda x: -solve(A @ x), dtype=float)
-        # A zero shift avoids stochastic trace estimation.
-        shift = 0.
-    deviations = expm_multiply(generator, initial[free]-steady, start=0.,
-                                stop=duration, num=intervals+1, traceA=shift)
     # The capacity norm of the acceleration cannot grow under the same
     # homogeneous propagator. Use the dual norm of each nodal readout.
     acceleration = generator @ (generator @ deviations[:-1].T)
@@ -66,3 +53,38 @@ def crossings(matrix, load, capacity, top, initial, ids, duration, intervals, *,
                 for i, j in zip(*np.nonzero(mask))]
     return dict(intervals=intervals, nodes=len(ids), isolated=rows(bracket),
                 unresolved=rows(~(clear | bracket)))
+
+
+def _propagate(matrix, load, capacity, top, initial, duration, intervals, cells, free):
+    A = matrix[free][:, free]
+    c = capacity[free]
+    steady = splu(A.tocsc()).solve(load[free]-matrix[free][:, top] @ initial[top])
+    if cells is None:
+        mass = diags(c)
+        generator = diags(-1./c) @ A
+        solve = None
+        shift = generator.diagonal().sum()
+    else:
+        mass = consistent(cells, capacity)[free][:, free]
+        solve = splu(mass.tocsc()).solve
+        generator = LinearOperator(A.shape, matvec=lambda x: -solve(A @ x),
+                                   rmatvec=lambda x: -A.T @ solve(x, "T"),
+                                   matmat=lambda x: -solve(A @ x), dtype=float)
+        # A zero shift avoids stochastic trace estimation.
+        shift = 0.
+    deviations = expm_multiply(generator, initial[free]-steady, start=0.,
+                                stop=duration, num=intervals+1, traceA=shift)
+    return steady, deviations, generator, mass, solve
+
+
+def exponential_samples(matrix, load, capacity, top, initial, duration, intervals, *, cells=None):
+    """Frozen Robin heat history including fixed nodes, at positive sample times."""
+    if (type(intervals) is not int or intervals < 1 or not 0. < duration < np.inf
+            or np.any(capacity <= 0.) or not np.isfinite(capacity).all()):
+        raise ValueError("expected positive duration, intervals and capacity")
+    free = np.setdiff1d(np.arange(len(initial)), top)
+    steady, deviations, *_ = _propagate(
+        matrix, load, capacity, top, initial, duration, intervals, cells, free)
+    values = np.tile(np.asarray(initial, float), (intervals, 1))
+    values[:, free] = deviations[1:]+steady
+    return values

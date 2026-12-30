@@ -7,7 +7,7 @@ from scipy.sparse import diags
 from scipy.sparse.linalg import splu
 
 from .fixture_cuts import quadrature
-from .fixture_events import consistent
+from .fixture_events import consistent, exponential_samples
 from .fixture_feedback import study
 from .fixture_flux import _tetra
 from .fixture_transfer import BATH, GAP, SIZE, _mechanical, _shoe, basis, mesh
@@ -31,12 +31,14 @@ def sample_events(history):
 
 
 def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
-              frozen=False, max_iterations=12, tolerance_K=1.e-9):
-    """Implicit Euler with pressure iteration. Frozen runs still recompute motion."""
+              frozen=False, exponential=False, max_iterations=12, tolerance_K=1.e-9):
+    """Iterate pressure with implicit Euler or use frozen cooling and exponential samples."""
     if (mass not in ("lumped", "consistent") or type(frozen) is not bool
             or any(type(k) is not int or k < 1 for k in (steps, max_iterations))
             or not all(0 < v < np.inf for v in (duration_s, bath_K, tolerance_K))):
         raise ValueError("expected positive time, counts, tolerance and bath, and known mass")
+    if type(exponential) is not bool or (exponential and not frozen):
+        raise ValueError("matrix exponential requires frozen cooling pressure")
     if "unresolved" in run:
         return dict(unresolved=run["unresolved"])
     if (run["method"] != "P1" or run["mechanical_temperature"] != "Q1"
@@ -87,7 +89,16 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
                          dissipation_WK=watts @ theta, **details))
 
     record(0, law[1].sum())
+    if exponential:
+        result["integrator"] = "matrix exponential"
+        samples = exponential_samples(background+law[2], load, capacity, top, t, duration_s,
+                                      steps, cells=cells if mass == "consistent" else None)
     for step in range(1, steps+1):
+        if exponential:
+            t = samples[step-1]
+            tilt, _, _, updated = contact(t)
+            record(step, updated[1].sum())
+            continue
         rhs = load+C @ t/dt
         guess = t
         for iteration in range(1, max_iterations+1):
@@ -113,6 +124,10 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
     if "unresolved" not in result:
         result["mean_nrad"] = sum(a["tilt_nrad"]+b["tilt_nrad"]
                                   for a, b in zip(rows, rows[1:]))/(2*steps)
+        if steps % 2 == 0:
+            result["coarse_mean_nrad"] = sum(a["tilt_nrad"]+b["tilt_nrad"]
+                                             for a, b in zip(rows[::2], rows[2::2]))/steps
+            result["simpson_nrad"] = (4*result["mean_nrad"]-result["coarse_mean_nrad"])/3
     return result
 
 
@@ -124,7 +139,9 @@ if __name__ == "__main__":
     parser.add_argument("--mechanical-layers", type=int, default=4)
     parser.add_argument("--duration-s", type=float, default=.004)
     parser.add_argument("--reverse-z", action="store_true")
-    parser.add_argument("--compare-frozen", action="store_true")
+    control = parser.add_mutually_exclusive_group()
+    control.add_argument("--compare-frozen", action="store_true")
+    control.add_argument("--exponential", action="store_true")
     args = parser.parse_args()
     size = (10*args.plane+1)*(2*args.plane+1)*(args.layers+1)
     source = study("P1", args.plane, args.layers, 1, args.mechanical_layers,
@@ -132,6 +149,7 @@ if __name__ == "__main__":
                    heater_W=1.e-5, initial_delta_K=np.full(size, .1))
     for n in args.steps:
         for name in ("lumped", "consistent"):
-            for fixed in ([False, True] if args.compare_frozen else [False]):
-                row = transient(source, n, args.duration_s, mass=name, frozen=fixed)
+            for fixed in ([False, True] if args.compare_frozen else [args.exponential]):
+                row = transient(source, n, args.duration_s, mass=name, frozen=fixed,
+                                exponential=args.exponential)
                 print(json.dumps(row, allow_nan=False), flush=True)
