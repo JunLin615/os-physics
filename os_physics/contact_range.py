@@ -318,3 +318,49 @@ def contact_centroid(vertices_m, approach_m, gap_m, *, depth, node_error_m=0, ga
         return max(a, a+left[0], b-right[1]), min(b, a+left[1], b-right[0])
 
     return dict(report, centroid_m=[interval(i) for i in range(3)])
+
+
+def contact_resultant(patches, *, depth):
+    """Combine parallel compressive loads across triangles in the same frame.
+
+    Each mapping supplies contact_centroid arguments except depth and adds
+    spring_N_m (triangle area times uniform spring stiffness per area).
+    Assume each triangle occurs once and all pressure directions agree.
+    """
+    rows = []
+    for patch in patches:
+        data = dict(patch)
+        spring = _ratio(data.pop("spring_N_m"))
+        if spring <= 0:
+            raise ValueError("expected positive integrated stiffness in N/m")
+        points = list(data["vertices_m"])
+        data["vertices_m"] = [tuple(map(_ratio, p)) for p in points]
+        row = contact_centroid(**data, depth=depth)
+        force = tuple(spring*v for v in row["mean_m"])
+        # A vanishing local lower force cannot justify dropping a patch
+        # with nonzero upper force. Use its entire coordinate range.
+        center = row["centroid_m"] or [(min(c), max(c)) for c in zip(*data["vertices_m"])]
+        if force[1]:
+            rows.append((force, center))
+    if not rows:
+        return dict(compression_N=(Q(0), Q(0)), centroid_m=None)
+    total = tuple(sum(f[i] for f, _ in rows) for i in range(2))
+    if not total[0]:
+        return dict(compression_N=total, centroid_m=None)
+
+    def endpoint(axis, side):
+        # A positive weighted mean of fixed endpoint coordinates is
+        # minimized by using upper weights below its value, lower above.
+        # Visit each possible split in sorted order, reversing for max.
+        pairs = sorted(((c[axis][side], f) for f, c in rows), reverse=bool(side))
+        moment = sum(x*f[0] for x, f in pairs)
+        weight = total[0]
+        best = moment/weight
+        for x, (lo, hi) in pairs:
+            moment += x*(hi-lo)
+            weight += hi-lo
+            best = (max if side else min)(best, moment/weight)
+        return best
+
+    return dict(compression_N=total,
+                centroid_m=[(endpoint(i, 0), endpoint(i, 1)) for i in range(3)])

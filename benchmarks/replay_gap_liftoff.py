@@ -13,10 +13,10 @@ from benchmarks.replay_gap_energy import bounds
 from benchmarks.replay_gap_patch import area_band, audit
 from benchmarks.replay_gap_residual import imbalance
 from os_physics import _sparse
-from os_physics.contact_range import contact_matrix, contact_moments
+from os_physics.contact_range import contact_matrix, contact_moments, contact_resultant
 
 
-def refine(k, f, t, faces, spring, gap, depth, steps):
+def refine(k, f, t, faces, spring, gap, depth, steps, vertices=None):
     selected = _rows(t.T)
     if not all(len(row) == 1 and row[0][1] == 1 for row in selected):
         raise ValueError("expected Cartesian free coordinates")
@@ -53,17 +53,25 @@ def refine(k, f, t, faces, spring, gap, depth, steps):
         result.update(compression_N=[max(0., nextafter(float(a-radius), -inf)),
                                      nextafter(float(b+radius), inf)],
                       active_share=area_band(traces, error["displacement_l2_m"], depth))
+        if vertices is not None:
+            patches = [dict(vertices_m=vertices[face[:3]], approach_m=trace, gap_m=0,
+                            spring_N_m=scale, node_error_m=error["displacement_l2_m"])
+                       for face, trace in zip(faces, traces)]
+            center = contact_resultant(patches, depth=depth)["centroid_m"]
+            result["pressure_center_m"] = None if center is None else [
+                [nextafter(float(low), -inf), nextafter(float(high), inf)] for low, high in center]
     return result
 
 
-def study(offset, depth=7, steps=4):
+def study(offset, depth=7, steps=4, centroid=False):
     if type(offset) is not int or abs(offset) > 1000 or type(steps) is not int or steps < 0:
         raise ValueError("choose an integer within 1000 spacings and nonnegative steps")
     gap = 2.4e-6+offset*ulp(2.4e-6)
     result = dict(offset=offset, gap_hex=gap.hex(), axial=reference(gap, True))
 
     def capture(k, f, t, x, cells, edges, faces, spring):
-        result["stored"] = refine(k, f, t, faces, spring, gap, depth, steps)
+        result["stored"] = refine(k, f, t, faces, spring, gap, depth, steps,
+                                  vertices=x if centroid else None)
 
     # Only use the assembly of the coupon. The gap is imposed inside refine.
     audit(0, 0, geometry=capture)
@@ -77,6 +85,7 @@ if __name__ == "__main__":
     parser.add_argument("--offsets", type=int, nargs="+", default=[23, 25])
     parser.add_argument("--depth", type=int, default=7)
     parser.add_argument("--steps", type=int, default=4)
+    parser.add_argument("--centroid", action="store_true")
     args = parser.parse_args()
     for offset in args.offsets:
-        print(json.dumps(study(offset, args.depth, args.steps), allow_nan=False))
+        print(json.dumps(study(offset, args.depth, args.steps, args.centroid), allow_nan=False))

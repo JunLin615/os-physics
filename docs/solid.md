@@ -1371,3 +1371,31 @@ coordinate intervals need not be jointly attainable.
 误差参数同上。各轴分别从两端量取非负距离，对压力包络积分后取交，
 避免总力误差乘上大坐标原点。平均压入量下界为零时不返回作用点。
 各坐标区间端点未必能同时取到。
+
+### Combining pressure patches / 跨片压力中心
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.replay_gap_liftoff --centroid --depth 8
+```
+
+Pass a list of mappings to `contact_resultant(patches, depth=...)`.
+Each mapping supplies the arguments of `contact_centroid` except depth,
+plus `spring_N_m` (area times spring density). Use a common frame, parallel
+pressure directions and no duplicate triangles. A possibly loaded triangle
+whose local force lower bound is zero keeps its full coordinate range.
+At each coordinate endpoint, sort the local endpoints and check successive
+splits between high and low force weights. A weighted mean decreases
+as weights below the mean increase, and increases as weights above it
+increase. No centroid is given if total force can vanish.
+
+In the synthetic +25 example the stored equations on one stack place the
+pressure center at y = 8.900–8.907 mm, z = 3.891–3.908 mm. Another places
+it near y = 5.284 mm, z = 4.515 mm. Neither predicts a physical load
+location for the nominally separated bar.
+
+各片按上节参数另给面积乘弹簧密度 `spring_N_m`，共用 depth。所有三角形
+采用同一坐标系且压力方向相同，每片只计一次。局部下界为零但可能承载
+的片保留整片坐标范围。各轴按位置排序，顺次检查高低权重分界点，
+利用增加均值以下权重使均值下降的性质。总力可能为零则不报中心。
++25 合成例的存储方程在两环境下分别给出约 (8.903, 3.899) 和
+(5.284, 4.515) mm 的 (y,z) 压力中心，均不能解释为实物接触位置。
