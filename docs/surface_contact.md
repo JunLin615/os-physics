@@ -1642,7 +1642,7 @@ at both ends implies agreement along their shared segment. The keyword
 `seam_tolerance_m` (default 1e−12 m) sets both the chart proximity for
 this test and the maximum permitted xyz gap. Choose it below distinct
 material separations. Inspect `seams` for counts and maximum gaps. This
-does not check self-intersection or paths between snapshots. Run
+does not check paths between snapshots. Run
 `python -m unittest discover -s tests -p test_contact_seams.py` for a
 fold with no matching endpoints and a rejected 1 µm tear.
 
@@ -1657,7 +1657,7 @@ an in-plane spin and a normal reversal. A 1% stretch is rejected.
 沿用 remap 的等距平面材料坐标、局部二维基和历史，另给两端逐片对应的三个
 实验台顶点（m）。解上式并检查逐片等距，局部牵引经材料基再乘 B 变到三维。
 材料方向决定自转，法向不变或反向也可用。仅按给定运动共转，不推断滑移、
-卸载、拉伸或新配对。调用方须保证嵌入相容和材料身份，不检验自交和快照间的路径。
+卸载、拉伸或新配对。调用方须保证嵌入相容和材料身份，不检验快照间的路径。
 新旧材料网格均检查顶点与其他片边的连续性，包括悬挂节点。仿射映射在共享段
 两端一致即可保证段内一致。seam_tolerance_m 默认 1e−12 m，兼作材料坐标
 邻近判据及三维间隙上限，应小于不同材料点的实际分隔。seams 返回检查次数与
@@ -1704,3 +1704,27 @@ pair validity beyond the assumed 2 µm limit and time accuracy remain open.
 采样和裁切法热导为 0.07525 与 0.06723 W/K。撤离起点至结束，0/1/2 级最大
 节点温差为 753/120/11 µK，样点最大压差为 96/21/1.3 Pa。裁切撤离耗散为
 0.595/0.607/0.603 µJ。实体网格和时间精度未决，2 µm 配对限值为示例。
+
+### Multiple material points at one location / 同一位置的多处材料
+
+`transport` reports `self_intersections.old` and `.new`. For each pair of
+overlapping closed xyz boxes, intersect each edge with the opposite triangle
+in both directions. At the vertices of the intersection, check the distance
+between the two material preimages. Its square is convex, so checking these
+vertices includes the maximum. A distance above `seam_tolerance_m` flags
+`unresolved` and records a witness with face indices, location and distance.
+Even isolated touches count. Keep the resulting transport for diagnostics
+only until self-contact has been resolved. A changed pair remains flagged.
+
+The intersection test uses rational arithmetic on the supplied binary
+coordinates after float conversion. It can be expensive for dense folds.
+It does not allow for coordinate uncertainty or physical thickness.
+See `python -m unittest discover -s tests -p test_embedding_intersections.py`
+for folds, one-point contacts, one-ulp offsets and a nearly coplanar crossing.
+
+transport 分别记录新旧快照的自交。对包围盒相交的三角形双向求各边与对方
+的交点，检查交集顶点的两处材料坐标距离。距离平方为凸函数，最大值可在顶点
+取得。超出 seam_tolerance_m 即标记未决，记录两片编号、位置和距离。单点触碰
+也计入，换对标志保留。解决自接触前这些历史仅供诊断。对转为浮点后的二进制
+坐标按有理数求交，密集折叠成本可能较高。未考虑坐标不确定度和实体厚度。
+测试覆盖折叠、触点、一个浮点间距偏移和近共面穿越。

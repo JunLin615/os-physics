@@ -207,6 +207,12 @@ def transport(old_m, new_m, old_xyz_m, new_xyz_m, old_axes, new_axes, old_pairs,
     row["seams"] = dict(tolerance_m=seam_tolerance_m,
                         old=_seams(old, origin, seam_tolerance_m, "old"),
                         new=_seams(new, destination, seam_tolerance_m, "new"))
+    from ._embedding import intersections
+    row["self_intersections"] = dict(old=intersections(old, origin, seam_tolerance_m),
+                                     new=intersections(new, destination, seam_tolerance_m))
+    if any(row["self_intersections"].values()):
+        prior = row.get("unresolved")
+        row["unresolved"] = (prior + ", " if prior else "") + "embedding self-intersection"
     src, dst = row["source"], row["target"]
     cells = np.asarray(row["triangles_m"]).reshape(-1, 3, 2)
     lifted = destination[dst, :1]+(cells-new[dst, :1]) @ v[dst]
