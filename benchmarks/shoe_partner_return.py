@@ -95,8 +95,9 @@ def study(rows, depth=(8, 8), plane=2, plate_plane=2, bins=4, strip_order=2,
     T = T[::stride]
     rule = rows[-1]["partner"]["resident"]["reentry"]
 
-    def errors(field):
-        check = _motion(phase, field[:, :8], field[:, 8:], rows, np.finfo(float).max, rule, 1e-5)
+    def errors(field, vectors=None):
+        check = _motion(phase, field[:, :8], field[:, 8:], rows, np.finfo(float).max, rule, 1e-5,
+                        free_residuals=vectors)
         return _fixed_residuals(rows, check)
 
     old = np.array([[0.]*12]+[r["end_K"] for r in history])[::stride]
@@ -118,6 +119,11 @@ def study(rows, depth=(8, 8), plane=2, plate_plane=2, bins=4, strip_order=2,
             zip(depth, [plane, plate_plane], strict=True))]
         result["cell_means_K"] = np.column_stack(
             (T[:, :n] @ overlap[0][0].T, T[:, n:] @ overlap[1][0].T)).tolist()
+        direct = []
+        check = _motion(phase, None, None, rows, np.finfo(float).max, rule, 1e-5,
+                        cell_path_K=result["cell_means_K"], free_residuals=direct)
+        result["direct_residual_N"] = _fixed_residuals(rows, check)
+        result["direct_components_N"] = np.array(direct).tolist()
     for label, fit in (("average", False), ("fit", True)):
         blocks = []
         diagnostics = []
@@ -141,7 +147,12 @@ def study(rows, depth=(8, 8), plane=2, plate_plane=2, bins=4, strip_order=2,
                                     fine_min_K=float(fine.min()), fine_max_K=float(fine.max()),
                                     min_K=float(field.min()), max_K=float(field.max())))
         merged = np.column_stack(blocks)
-        result[label] = dict(residual_N=errors(merged), bodies=diagnostics, rises_K=merged.tolist())
+        vectors = []
+        result[label] = dict(residual_N=errors(merged, vectors), bodies=diagnostics, rises_K=merged.tolist())
+        if transfer == "overlap":
+            difference = np.subtract(direct, vectors)
+            result[label]["load_minus_direct_N"] = difference.tolist()
+            result[label]["load_error_N"] = abs(difference).max(axis=1).tolist()
     return result
 
 
