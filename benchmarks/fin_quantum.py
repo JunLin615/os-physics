@@ -31,11 +31,17 @@ if __name__ == "__main__":
     p.add_argument("--lags-s",type=float,nargs=2,default=[0.,0.])
     p.add_argument("--lag-radius-s",type=float)
     p.add_argument("--lag-cells",type=int,default=2)
+    p.add_argument("--jitter-us",type=float)
+    p.add_argument("--prefix",action="store_true")
     p.add_argument("--emit",action="store_true")
     args = p.parse_args()
     for run in ideal_timer(records(*args.files)):
+        if args.prefix:
+            run = tuple(column[:args.indices[1]+1] for column in run)
         data = case(run,*args.indices)
         data.update(near_lag_s=args.lags_s[0],far_lag_s=args.lags_s[1])
+        if args.jitter_us is not None:
+            data["clock_uncertainty"] = dict(jitter_s=args.jitter_us*1e-6,modes_s=[])
         if args.lag_radius_s is not None:
             h = args.lag_radius_s
             near,far = args.lags_s

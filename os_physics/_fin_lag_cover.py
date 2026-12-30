@@ -12,7 +12,7 @@ def _range(pair):
     return pair
 
 
-def _price(weights,t,peak,gain):
+def _price(weights,t,peak,gain,gaps):
     # Pair zero-sum shifts against the total variation of the impulse.
     # Leave any net mass on the final sample.
     total = running = transport = F(0)
@@ -20,7 +20,7 @@ def _price(weights,t,peak,gain):
         running += _number(w)
         total += abs(_number(w))
         if i+1<len(weights):
-            transport += abs(running)*(_number(t[i+1])-_number(t[i]))
+            transport += abs(running)*(_number(t[i+1])-_number(t[i])+F(gaps[i]))
     return min(gain*float(total),gain*float(abs(running))+2*peak*float(transport))
 
 
@@ -45,8 +45,12 @@ def cover(near,far,cells,**case):
         mu = sqrt(case["loss_per_s"]/alpha)
         gain = (exp(-mu*left)+exp(-mu*(2*case["length_m"]-left)))/(
             1+exp(-2*case["length_m"]*mu))
-        prices = [_price(c,t,peak,gain) for c in case["contrasts"]]
-        slope = max((abs(y[i+1]-y[i])+case["quantum_K"])/(t[i+1]-t[i])
+        gaps = [0.]*(len(t)-1)
+        if case["clock_uncertainty"] is not None:
+            from ._fin_timing import timing
+            gaps = timing(case["clock_uncertainty"],t)[2]
+        prices = [_price(c,t,peak,gain,gaps) for c in case["contrasts"]]
+        slope = max((abs(y[i+1]-y[i])+case["quantum_K"])/(t[i+1]-t[i]-gaps[i])
                     for i in range(len(t)-1))
         for u,v in zip(grid,grid[1:]):
             following = solve(**case,near_lag_s=n,far_lag_s=v)["contrasts"]

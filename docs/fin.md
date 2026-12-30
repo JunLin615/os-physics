@@ -968,3 +968,93 @@ rounding and ideal timing assumptions.
 [15.436,15.630] 毫开尔文。交换中心后为 [15.750,16.007] /
 [15.476,15.720] 毫开尔文。两档最大插值余项约 0.496 和 1.560 微开尔文。
 上述舍入与理想时序假设下第一份仍分离。
+
+### One moving clock across the thermal convolution / 全热卷积共用时钟扰动
+
+```sh
+os-physics examples/fin_timing.json --fields contrasts/2
+for j in 100 500; do
+  for lags in '.8 1.2' '1.2 .8'; do
+    python -Werror -m benchmarks.fin_quantum ../50ss1.csv ../50ss2.csv --prefix --lags-s $lags --lag-radius-s .01 --lag-cells 2 --jitter-us "$j"
+  done
+done
+```
+
+For fin_sensor give clock_uncertainty with jitter_s ≥ 0 and modes_s,
+a list of vectors in seconds with one entry per knot. Each vector
+has its own unknown scalar coefficient in [−1,1], fixed throughout
+the record. Add independent jitter at each knot within ±jitter_s.
+Move the input and output times **together** and use elapsed time
+from the moved start. A rigid time offset cancels. All allowed clocks
+must preserve strict ordering. Keep the first indication at ambient,
+using subtract_initial for quantised histories. clock_Hz applies to the
+nominal grid only. With lag_cells also enlarge gaps in the translation
+cost and reduce them in the slope bound.
+
+Write the nominal input x, its knot shift δ extended by linear
+interpolation, and S and K for the spatial and receiver step and
+impulse responses. For a sample at t the perturbed output rise is
+
+    ∫₀ᵗ S(t−u+δ(t)−δ(u)) x′(u) du.
+
+This follows by changing variables from actual to nominal time in
+the convolution with the slope. The Jacobian cancels the rescaling
+of each slope. Linearisation therefore integrates K times x′(u)
+times the relative shift. Use image masses and first moments for
+both endpoint weights. fin_pair with knot_weights and
+timing_derivatives=true returns these signed time sensitivities in
+K/s. Apply contrasts and timing modes before taking absolute values.
+
+For each prefix let D bound the shift span by the sum of the mode
+ranges plus twice the jitter. Let ρ<1 bound the absolute shift slope,
+L bound the input slope including rounding and V bound ∫|K′| by twice
+the image peak sum times the lag factor. The second-order remainder is
+bounded by V L D² min(1, 1/(2(1−ρ))). At fractional shift θ the
+change of variables on ages costs at most 1/(1−θρ), integrated
+against 1−θ on [0,1]. For the linear timing term add the image tail
+fraction times D times the largest nominal slope.
+
+For the mixed term between knot rounding and time shift, write Q for
+the full quantum and B for Q over the smallest gap. Per reading a
+direct bound is B D times the kernel mass bound. Alternatively centre
+the shifts so |δ|≤D/2. The target part integrates the rounding derivative
+by parts and costs at most V Q D/2 per unit absolute weight since the
+initial perturbation vanishes. Group all input parts as one signed
+sum of kernel translates acting on δ times the rounding derivative,
+then charge the preceding translation norm times B D/2. Use the smaller
+bound. clock_remainder_K includes this mixed term, the Taylor allowance
+and timing image tails. Extra continuous near error is covered by its
+uniform gain at any times. None of this bounds floating point error.
+
+在 fin_sensor 中以秒给出时钟向量，各乘全程固定的 [−1,1] 系数，
+再逐点加独立抖动。近端折线节点和远端观测共同移动，从移动后的
+起点计时，固定平移完全抵消。任一允许时钟须严格保序。初值等于环境，
+量化时用首差。clock_Hz 只作用于标称网格。联合时间常数区间时同时
+放宽平移界中的间隔、缩小斜率界中的间隔。
+
+对斜率卷积从真实时刻换回标称时刻，雅可比与斜率缩放抵消，
+得到上式。冲激响应乘标称斜率和相对时移，按质量和一阶矩积分，
+在温差组合及模式内先合并再取绝对值。二阶余项由核总变差、折线
+最大斜率和时移跨度平方控制。对分数位移 θ 的换元代价用
+1/(1−θρ) 限制，其中 ρ 是时移斜率绝对值上限。
+
+时间与量化的混合项可逐点按斜率误差乘时移跨度计算，或将时移居中后
+对目标时移分部积分，对输入时移保留多时刻有符号的核平移组合，
+两种界取小。clock_remainder_K 含混合项、二阶余项及时移的镜像
+截断误差。未计浮点误差。
+
+The commands verify both file hashes and keep only the causal prefix
+through 20.2 s. The earlier per-reading mixed bound alone gave overlapping
+first-run intervals at 100 µs, [15.4810,15.7291] and [15.7181,16.0400]
+mK. Using the smaller bound gives [15.4889,15.7212] and [15.7335,16.0236]
+mK, a gap near 12.45 µK. At 500 µs they overlap again, [15.4233,15.7868]
+and [15.6649,16.0925] mK. Both jitter budgets give overlapping enclosures
+on the second record. Overlap alone does not demonstrate attainable
+equality. No jitter level was measured.
+
+命令核验两文件后仅取至 20.2 秒的因果前缀。首份在 100 微秒抖动下
+只用逐点混合界时区间仍重叠，约 [15.4810,15.7291] 与
+[15.7181,16.0400] 毫开尔文。取两种界中较小者后约为
+[15.4889,15.7212] 与 [15.7335,16.0236] 毫开尔文，间隙约 12.45
+微开尔文。500 微秒时再次重叠，第二份两档均重叠。外包重叠本身
+不证明存在相同温差，抖动值均为假设。
