@@ -10,10 +10,12 @@ from .feedback_solid_intersections import basis, release, scan
 from .feedback_solid_trace_growth import transient_model
 
 
-def integrate(initial, H, C, heat, duration, count):
+def integrate(initial, H, C, heat, duration, count, *, scales=(1., 1.)):
     """Exponential predictor and affine-source corrector with consistent capacity."""
     if not 0 < duration < np.inf or type(count) is not int or count < 1:
         raise ValueError("positive duration and count required")
+    if len(scales) != 2 or not all(0 <= s < np.inf for s in scales):
+        raise ValueError("two finite nonnegative power scales required")
     values, modes = eigh(H, C)
     if values[0] <= 0:
         raise ValueError("positive decay required")
@@ -28,12 +30,13 @@ def integrate(initial, H, C, heat, duration, count):
     current = initial.copy()
     inputs = np.zeros_like(initial)
     integral = np.zeros_like(initial)
-    for _ in range(count):
-        left = heat(current)
+    factors = np.linspace(*scales, count+1)
+    for i in range(count):
+        left = factors[i]*heat(current)
         modal = modes.T @ (C @ current)
         first = modes.T @ left
         predicted = decay*modal+h*phi*first
-        right = heat(modes @ predicted)
+        right = factors[i+1]*heat(modes @ predicted)
         last = modes.T @ right
         updated = predicted+h*psi*(last-first)
         inputs += h*(left+right)/2
