@@ -6631,3 +6631,55 @@ L 为长度、H 为高度、d 为 xz 单位驱动方向。上式 f 在固定根�
 相对因子 √(ch/(2L))，不改速度体积分界，故端面迹界再开平方。
 只改变证明，数值模型载荷不变。末窗上限从 4.137 收紧至 1.074 nm
 以内，原未决 12×3×3 结果按新界至少偏差 .185 nm。数值限制同前。
+
+### A depth test for the seventh mixed contrast / 第七次混合读数的深度检验
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.base_probe_arrival_reference --axial 32
+python -Werror -m benchmarks.base_probe_arrival_reference --axial 32 --tangent
+```
+
+Apply the root-compatible split to the three-dimensional seventh pulse
+with L=.2, V=.002, J=hypot(3250,2000) and the x,y jerk direction.
+For truncated relative velocity use
+
+    U = √V J h²/2,  B = 2√V J h √(ch/(2L))
+
+as upper bounds on the volume norm and elastic form norm, respectively.
+For axial velocity this gives the trace bound W√(2UB/40). For the
+tangential tent let depth s=L−x. For any positive inverse length a use
+
+    g = (1−as) exp(−as),  G = −s exp(−as),  ∂ₓG = g.
+
+Integrate ∂ₓ(g w vᵧ) from the fixed root. Replace ∂ₓvᵧ by
+2εₓᵧ−∂ᵧvₓ. Integrating the latter term by parts first in y, then in
+x using G, gives −G(∂ᵧw)∂ₓvₓ under the integral. Boundary terms vanish
+because the tent vanishes on its edges, G=0 at the tip and v=0 at
+the root. The elastic form controls the **sum** of 640 times squared
+engineering shear and 1600 times squared axial strain, integrated over
+volume. Using squared depth norms of ∂ₓg, g, G on the half-line gives
+
+    W U √(5a/4) + B √(W²/(4a×640) + D²/(4a³×1600)).
+
+Integrate each age power separately as above. Take the smallest bound
+across 241 rates from 10 to 10⁷ m⁻¹ and the previous bounds. All rates
+are valid, and no claim of a continuous optimum is needed.
+
+At 32×4×4 the first gate ceilings fall to .09144 and .33007 fm
+(axial and tangential). In the second gate the axial ceiling falls
+from 230.23 to 19.02 fm. The original 12.692 fm remains unresolved,
+but the wide-reference 71.463 fm now exceeds the ceiling by over
+52.44 fm. Polynomial propagation error is included in the discrepancy
+floor. Assembly and arithmetic error are excluded. Both holdouts stand.
+
+将根部指数分解用于第七次三维混合对比，U、B 分别为速度体范数和弹性
+能量范数界。轴向沿用迹不等式。切向用深度函数 g，积分 ∂ₓ(g w vᵧ)，
+将 ∂ₓvᵧ 换成工程剪应变减 ∂ᵧvₓ。后项先沿 y、再用 G 沿 x 分部积分，
+帐篷边缘为零、端部 G 为零、根部速度为零。弹性能量同时控制剪切与
+轴向应变平方加权和。深度范数用半无限积分上界，得上式。分别积分
+各时间幂次，逐窗取 241 档正衰减率和原界中的最小值。
+
+32×4×4 首窗轴向、切向界降至 .09144、.33007 fm。次窗轴向界收紧到
+19.02 fm，原 12.692 fm 仍未决，宽参考 71.463 fm 已超界 52.44 fm
+以上。偏差下限含多项式传播余量，未计装配和浮点误差。保留两次留出失败。

@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from benchmarks.base_probe_arrival_reference import bounds, study
+from benchmarks.base_probe_arrival_reference import bounds, split_bounds, study
 from benchmarks.base_probe_arrival_patch import study as patch
 
 
@@ -35,3 +35,19 @@ class Reference(unittest.TestCase):
                                    atol=1e-18)
         self.assertLess(out["centred_upper_m"][0], .51*out["original_upper_m"][0])
         self.assertGreater(abs(out["first_minus_second_m"][0]), 1e-15)
+
+
+    def test_local_trace_and_analytic_depth_norms(self):
+        from scipy.integrate import quad
+
+        funcs = (lambda x: (1-x)**2, lambda x: x**2, lambda x: (2-x)**2)
+        for f, norm2 in zip(funcs, (.25, .25, 1.25), strict=True):
+            value = quad(lambda x: f(x)*np.exp(-2*x), 0., np.inf)[0]
+            self.assertAlmostEqual(value, norm2)
+        for tangent in (True, False):
+            improved, rates = split_bounds(1.e-5, .01, .001, tangent)
+            _, _, _, centred = bounds(1.e-5, .01, .001, tangent)
+            self.assertTrue(np.all(improved < centred))
+            self.assertTrue(np.all(improved > 0.))
+            self.assertEqual(rates is not None, tangent)
+            self.assertLess(improved[0], 3.31e-16 if tangent else 9.15e-17)
