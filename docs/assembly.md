@@ -1560,3 +1560,40 @@ transfer and approximation. It gives no bound for contact problems.
 含边节点最大位移误差小于 2e−19 米。等体积单元重心应力张量误差均方根
 二次小于 1.3e−7 帕，一次约 1.13 至 1.77 兆帕。多项式对照仅检验传递与
 近似，不约束接触算例的误差。
+
+### Local contact power residual / 接触局部功率残差
+
+For transient pressure feedback (`slope_W_m2K_Pa`), optionally set
+`stop_feedback.contact_tolerance_W` to a positive absolute limit. At each
+trial temperature T compare nodal bath loads from the current mechanical
+pressure and the pressure used in the heat solve. Report the sum of
+absolute nodal differences in watts in `contact_trace_W`, including
+thermostat nodes. The final `contact_mismatch_W` must meet this limit
+alongside pressure and any reversible heat requirement. A failed iteration
+limit raises an error. The ledger keeps the heat solve's actual loads.
+Sampling or P1 clipping follows the mechanical rule. This diagnostic can
+miss subelement cancellation and cannot bound temperature or branch error.
+
+```sh
+python -m benchmarks.stop_flux --pressure-only | os-physics - --fields fields/intervals/0/stop_feedback
+python -m benchmarks.stop_flux | os-physics - --fields fields/intervals/0/stop_feedback
+python -m benchmarks.stop_flux --sampled | os-physics - --fields fields/intervals/0/stop_feedback/contact_trace_W
+```
+
+At 25 MPa uniform pressure the synthetic face has conductance 1 W/K.
+Its linear temperature varies from 300 to 310 K against a 305 K bath.
+The deliberately loose 30 MPa limit admits zero trial conductance.
+Both net heats are zero up to rounding, but the initial load mismatch
+is 5/3 W. Integrating 10y−5 against the two endpoint hats over normalized
+width gives −5/6 and +5/6 W. One pressure update recovers those loads.
+
+瞬态局部压强反馈可增设正的 contact_tolerance_W。在同一迭代温度下，
+分别用力学新压强和热求解所用压强计算热浴节点功率，含恒温节点。
+contact_trace_W 保存逐次节点差绝对值之和，末项 contact_mismatch_W
+必须与压强及可选的可逆热判据同时满足，迭代耗尽报错。热账仍用实际
+热求解载荷。与力学采用相同采样或一次面裁切，仍可能遗漏单元内部
+相消，不能限定温度或选支误差。合成均压 25 MPa 对应热导 1 W/K，
+面温从 300 到 310 K 线性变化，热浴 305 K。故意放宽至 30 MPa 的
+压强判据会接受零试算热导。两次净热均约零，但初次节点失配为
+5/3 W。归一化宽度上线性温差乘两端帽函数积分各为 −5/6 和 +5/6 W，
+一次压强更新后恢复。
