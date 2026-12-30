@@ -25,7 +25,7 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
            fraction=1., slope_W_KN=.01, tolerance_K=1e-14,
            shape=None, axis_fractions=None, lifts_m=None, entry=False, ramp=False, exchange_order=None,
            rock_rad=None, restart=None, final_rise_K=None, path_rise_K=None,
-           force_fronts=None, sample_normal=False, platen=None, sheet_path_K=None, repartner=False):
+           force_fronts=None, sample_normal=False, platen=None, sheet_path_K=None, repartner=False, clip_partner=False):
     """Extra y-shift of the platen at each endpoint, starting from zero anchors."""
     if not len(shifts_m) or not np.isfinite(shifts_m).all() or np.ndim(shifts_m) != 1:
         raise ValueError("supply one finite scalar shift per endpoint")
@@ -92,6 +92,8 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
         if (platen is None or not plate.sheet or sheet_path_K is None
                 or len(sheet_path_K) != len(shifts_m)):
             raise ValueError("provide one sheet field per step for an expanding platen")
+    if clip_partner and not repartner:
+        raise ValueError("current overlap requires moving partners")
     if repartner and (not sample_normal or platen is None):
         raise ValueError("re-pairing requires sampled normals and an elastic platen")
     if sample_normal and force_fronts is None:
@@ -101,6 +103,15 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
         if not ramp or not entry or durations_s is not None or restart is not None:
             raise ValueError("fixed force points require a mechanical entry ramp")
         traction = Traction(yz, local, force_fronts, level, mu, patch["kt_Pa_m"])
+    if repartner:
+        def clipped_load():
+            from os_physics.contact_partner import normal as integrate_normal
+            shoe_xyz = u.reshape(-1, 3)[nodes].copy()
+            shoe_xyz[:, 1:] += yz
+            platen_xyz = moving.copy()
+            platen_xyz[:, 1:] += yz
+            platen_xyz[:, 0] += patch["gap_m"]
+            return integrate_normal(yz, local, shoe_xyz, local, platen_xyz, patch["kn_Pa_m"])
     if final_rise_K is not None or path_rise_K is not None:
         if (durations_s is not None or restart is not None
                 or (final_rise_K is not None and path_rise_K is not None)):
@@ -184,6 +195,12 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
             normal = operator(x[nodes], local, pressure, 1.) @ np.ones(len(nodes))
             if sample_normal:
                 normal = sampled
+            if repartner:
+                sample_reaction = partner["reaction_N"][:, 0].copy()
+                if clip_partner:
+                    check = clipped_load()
+                    normal = np.asarray(check["shoe_N"])
+                    partner["reaction_N"][:, 0] = check["platen_N"]
             forces = np.zeros_like(x)
             forces[nodes, 0] = -normal
             forces[nodes, 1:] = shear["nodal_N"]
@@ -253,16 +270,12 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
             row["partner"] = {name: v.tolist() for name, v in partner.items()}
             row["partner"]["area_m2"] = traction.weight.tolist()
             row["partner"]["shoe_shape"] = traction.N.tolist()
-            from os_physics.contact_partner import normal as clip_normal
-            shoe_xyz = u.reshape(-1, 3)[nodes].copy()
-            shoe_xyz[:, 1:] += yz
-            platen_xyz = moving.copy()
-            platen_xyz[:, 1:] += yz
-            platen_xyz[:, 0] += patch["gap_m"]
-            check = clip_normal(yz, local, shoe_xyz, local, platen_xyz, patch["kn_Pa_m"])
-            check.update(sample_error_N=float(normal.sum()-check["compression_N"]),
-                         shoe_L1_N=float(abs(normal-check["shoe_N"]).sum()),
-                         platen_L1_N=float(abs(partner["reaction_N"][:, 0]-check["platen_N"]).sum()))
+            if not clip_partner:
+                check = clipped_load()
+            check.update(sample_error_N=float(sampled.sum()-check["compression_N"]),
+                         shoe_L1_N=float(abs(sampled-check["shoe_N"]).sum()),
+                         platen_L1_N=float(abs(sample_reaction-check["platen_N"]).sum()))
+            row["partner"]["clip_partner"] = clip_partner
             row["partner"]["clipped"] = check
         if force_fronts is not None:
             exact = operator(x[nodes], local, pressure, 1.) @ np.ones(len(nodes))

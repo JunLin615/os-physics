@@ -44,3 +44,12 @@ class PartnerTests(unittest.TestCase):
         self.assertLess(a["max_force_defect_N"], 1e-11)
         self.assertLess(a["max_shear_replay_Pa"], 1e-7)
         self.assertGreater(abs(a["fixed_N"][1][0]-a["updated_N"][1][0]), .1)
+
+    def test_clipped_force_violates_resultant_cap_at_sparse_rule(self):
+        a = compare(0, (0., 20e-6, 0.), True, clip_partner=True)
+        self.assertTrue(a["resultant_cap_exceeded"])
+        self.assertLess(min(a["cap_margin_N"]), -1.)
+        self.assertLess(a["max_force_defect_N"], 1e-11)
+        for check, force in zip(a["clipped"], a["updated_N"]):
+            self.assertAlmostEqual(check["compression_N"], -force[0], delta=1e-12)
+            self.assertGreater(check["uncovered_m2"], 0.)
