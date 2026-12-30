@@ -29,12 +29,25 @@ def relaxation(x, y, i, j, cut, relative, allowance, budget=128, *, cap=None):
             box.extend([([s, -s, 0, 0, 0, 0], limit), ([0, 0, s, -s, 0, 0], limit)])
 
     def columns(model, index):
-        rows = model["delayed_K"]
-        for full, high, low, off in zip(model["step_K"], rows[index], rows[index+1],
-                                        rows[cut], strict=True):
-            if not 0 <= off <= low <= high <= full:
+        upper = model.get("upper_K", model)
+        rows, top = model["delayed_K"], upper["delayed_K"]
+        def samples(full, delayed):
+            return zip(full, delayed[index], delayed[index+1], delayed[cut], strict=True)
+
+        for low, high in zip(samples(model["step_K"], rows),
+                             samples(upper["step_K"], top), strict=True):
+            if (any(not 0 <= off <= last <= first <= full
+                    for full, first, last, off in (low, high))
+                    or any(a > b for a, b in zip(low, high))):
                 raise ValueError("need ordered causal step samples")
-            yield F(full)-F(off), F(low)-F(off), F(high)-F(off)
+            yield tuple(map(F, (low[0], high[0], low[2], high[1], low[3], high[3])))
+
+    def directed(values, sign, slope):
+        # g0*full + (g1-g0)*delayed - g1*off, with both gains nonnegative.
+        low, high, left, right, off_low, off_high = values
+        full, off = (low, off_high) if sign > 0 else (high, off_low)
+        jump = left if sign*slope > 0 else right
+        return [sign*(full-jump), sign*(jump-off)]
 
     pairs = list(zip(columns(x, i), columns(y, j), strict=True))
     if not pairs:
@@ -42,13 +55,12 @@ def relaxation(x, y, i, j, cut, relative, allowance, budget=128, *, cap=None):
     margins = []
     for sx, sy in product((-1, 1), repeat=2):
         rows = box+[([sx, -sx, 0, 0, 0, 0], 0), ([0, 0, sy, -sy, 0, 0], 0)]
-        for (a, lo, hi), (b, left, right) in pairs:
+        for a, b in pairs:
             for sign in (-1, 1):
                 # Minimize this signed mismatch separately at every
                 # reading, ignoring correlations induced by a common time.
-                p = lo if sign*sx > 0 else hi
-                q = right if sign*sy > 0 else left
-                rows.append(([sign*(a-p), sign*p, sign*(q-b), -sign*q, sign, -1], 0))
+                coeff = directed(a, sign, sx)+directed(b, -sign, sy)
+                rows.append((coeff+[sign, -1], 0))
         result = optimize(rows, budget)
         if result is None:
             return dict(unresolved="basis recovery failed")

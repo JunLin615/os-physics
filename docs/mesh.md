@@ -1522,3 +1522,46 @@ a consistency check since the synthetic observations used that grid.
 用三轴单元数替代模态数，标定各列及后续所有阶跃均用指定体网格及引线
 网格。100 mW 直达阶跃把面源清零，保留接触、探头、引线和拟合的一阶
 读出。同网格生成的合成示值只能用来核对该网格自洽性。
+
+### Drift after calibration / 标定后的带宽和时序漂移
+
+```sh
+for record in ../modes.json ../volume.json; do
+  python -m benchmarks.panel_jitter "$record"
+  python -m benchmarks.panel_jitter "$record" --jitter .00005
+  python -m benchmarks.panel_jitter "$record" --lag .00001
+done
+```
+
+Check the weakest original leaf, models 32 and 35, with independent
+cutoff drift or a change in the first-order time constant after calibration.
+For gains a,b the rise is a R(t) + (b−a) R(t−jump) − b R(t−off).
+Assume an increasing unfiltered step. Slower first-order filtering then
+reduces each step sample. Bound the three terms separately using their
+signs, retaining gains and bias across readings. A nonpositive relaxed
+gap is inconclusive. The separate endpoint checks seek common readings
+with a single timing and filter per model. They use exact differences
+of supplied binary steps and move each outward-rounded calibration bias
+bound one float inward for witnesses. Check unresolved entries too.
+
+Without drift the 64×32 modal and 16×40×16 Q2 margins are 1.050 and
+1.039 µK. A 12.5 versus 7.5 ms gain change with cutoff at 50.05 versus
+49.95 ms allows overlap at about 0.537% jump on both grids. Holding
+cutoff fixed but changing 3.0/3.1 ms to 3.01/3.09 ms gives overlap by
+0.670%. Inspect rational gains, offsets and differences in endpoint_checks.
+These synthetic counterexamples concern the six listed readings,
+independent nuisance parameters and tabulated models. They establish
+neither a minimum drift nor a bound on heat-model or hardware error.
+
+取原最弱末格，模型 32 和 35 在标定后各自允许停热时刻偏移或一阶读出
+时间常数改变。假定滤波前阶跃单调，时间常数越大则各阶跃示值越小。
+按上述三项各自的符号放松端点，保留跨读数的增益和零偏。非正间隔仅为
+未决。另查端点，每个模型统一时序和滤波，用输入二进制数精确相减，
+向外取整的标定偏置范围各内移一浮点格以构造见证，仍须查看未决项。
+
+无漂移时两种离散的余量为 1.050 和 1.039 µK。增益分别在 12.5 和
+7.5 毫秒改变，若分别在 50.05 和 49.95 毫秒停热，两种离散均在约
+0.537% 跳变时允许重叠。固定停热，仅把 3.0/3.1 毫秒读出常数改为
+3.01/3.09 毫秒，跳变 0.670% 以内也能重叠。可查看 endpoint_checks
+中的有理数增益、零偏及示值差。仅为给定六次合成示值、各假设独立参数
+及数值表下的反例，未求最小漂移，未界定热模型或设备误差。
