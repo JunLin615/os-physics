@@ -1347,3 +1347,27 @@ the face. This bounds supplied traces without mechanical feedback.
 先在四片上积分逐点包络。正部对顶点值凸、对边中点单调，平均上界另取
 最小间隙和最大边中点值，至多枚举八个顶点组合。下界再用有符号均值。
 单顶点示例为 0 至 0.0625 nm，逐点任意变号则上界加倍。未重算力学平衡。
+
+### Line of action / 压力作用线
+
+```python
+from os_physics.contact_range import contact_centroid
+face = [(-1, 0, 2), (1, 0, 2), (-1, 2, 2)]
+print(contact_centroid(face, [0, 2, 0, 1, 0, 1], 1, depth=1)["centroid_m"])
+```
+
+Use three straight triangle vertices in one Cartesian frame in metres.
+For a fixed normal and uniform positive spring density the example
+pressure is proportional to positive x. The pressure centroid is
+(1/2, 1/4, 2) m. Use the same error arguments as `contact_envelope`.
+Integrate nonnegative distance to both ends of each coordinate range
+against pressure envelopes, then intersect the two centroid bounds.
+This avoids scaling a large coordinate origin by the uncertainty in
+total force. If the lower mean is zero, `centroid_m` is `None`. The
+coordinate intervals need not be jointly attainable.
+
+三顶点在同一笛卡尔坐标系下以米给出。法向固定，单位面积弹簧刚度
+恒正且均匀。示例压力与 x 正部成正比，压力中心为 (1/2, 1/4, 2) m。
+误差参数同上。各轴分别从两端量取非负距离，对压力包络积分后取交，
+避免总力误差乘上大坐标原点。平均压入量下界为零时不返回作用点。
+各坐标区间端点未必能同时取到。

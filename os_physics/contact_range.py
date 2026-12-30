@@ -49,6 +49,9 @@ def contact_range(approach_m, gap_m, *, node_error_m=0, gap_error_m=0):
     return min(a for a, b in bounds), max(b for a, b in bounds)
 
 
+_PIECES = ((0, 3, 4), (1, 3, 5), (2, 4, 5), (3, 4, 5))
+
+
 def _envelopes(approach_m, gap_m, node_error_m, gap_error_m):
     values = tuple(map(_ratio, approach_m))
     if isinstance(node_error_m, Number):
@@ -70,7 +73,7 @@ def _envelopes(approach_m, gap_m, node_error_m, gap_error_m):
         shape.extend(2*i*j for i, j in combinations(point, 2))
         return sum(w*v+sign*abs(w)*e for w, v, e in zip(shape, values, errors))/8
 
-    for ids in ((0, 3, 4), (1, 3, 5), (2, 4, 5), (3, 4, 5)):
+    for ids in _PIECES:
         corners = [points[i] for i in ids]
         mids = [tuple((x+y)//2 for x, y in zip(a, b))
                 for a, b in combinations(corners, 2)]
@@ -261,3 +264,57 @@ def contact_weights(excess_m, *, depth):
             denominator = 360*scale*64**level
             return [(Q(a, denominator), Q(b, denominator)) for a, b in zip(low, high)]
         pending = children
+
+
+def contact_centroid(vertices_m, approach_m, gap_m, *, depth, node_error_m=0, gap_error_m=0):
+    """Enclose the pressure centroid of a straight triangle at fixed displacement.
+
+    Give three Cartesian vertices in one frame and six normal approaches
+    in contact_range order. Requires a spatially constant positive spring
+    density. Returns rational intervals or None when load can vanish or
+    its lower bound is zero. Geometry and normal are fixed.
+    """
+    points = [tuple(map(_ratio, p)) for p in vertices_m]
+    if len(points) != 3 or any(len(p) != 3 for p in points):
+        raise ValueError("expected three Cartesian vertices")
+    u, v = [tuple(x-y for x, y in zip(p, points[0])) for p in points[1:]]
+    if not any(u[i]*v[j] != u[j]*v[i] for i, j in combinations(range(3), 2)):
+        raise ValueError("collinear triangle")
+    values = tuple(map(_ratio, approach_m))
+    if not isinstance(node_error_m, Number):
+        node_error_m = tuple(node_error_m)
+    options = dict(node_error_m=node_error_m, gap_error_m=gap_error_m)
+    report = contact_envelope(values, gap_m, depth=depth, **options)
+    minimum, maximum = report["mean_m"]
+    if minimum <= 0:
+        return dict(report, centroid_m=None)
+
+    def nodes(vertices):
+        return list(vertices)+[tuple((a+b)/2 for a, b in zip(x, y))
+                               for x, y in combinations(vertices, 2)]
+
+    pairs = list(_envelopes(values, gap_m, node_error_m, gap_error_m))
+    faces = [(0, 1, 2)] if len(pairs) == 1 else _PIECES
+    points = nodes(points)
+    # For each axis use the distance from either end of its range.
+    # Both distances are nonnegative, so we can integrate the same
+    # lower and upper pressure envelopes even for signed coordinates.
+    moments = []
+    for (low, high), ids in zip(pairs, faces):
+        lower = contact_weights(low, depth=depth)
+        upper = lower if low == high else contact_weights(high, depth=depth)
+        coords = nodes([points[i] for i in ids])
+        moments.extend(zip(coords, lower, upper))
+
+    def interval(axis):
+        a, b = min(p[axis] for p in points), max(p[axis] for p in points)
+
+        def distance(origin):
+            lo = sum(abs(p[axis]-origin)*l[0] for p, l, h in moments)
+            hi = sum(abs(p[axis]-origin)*h[1] for p, l, h in moments)
+            return lo/(len(faces)*maximum), hi/(len(faces)*minimum)
+
+        left, right = distance(a), distance(b)
+        return max(a, a+left[0], b-right[1]), min(b, a+left[1], b-right[0])
+
+    return dict(report, centroid_m=[interval(i) for i in range(3)])
