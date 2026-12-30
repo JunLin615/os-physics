@@ -145,3 +145,66 @@ centered moment. A zero impulse lower bound leaves the center undefined.
 系数绝对值之和给出上限，须有严格间隙 m。取 q = 0、h = −d，不用方格
 近似。保留不等式中 ∫ P h 项得 ∫ P ≤ R/(4m)。乘九秒并用最大力臂
 W/2 界定两个中心矩。冲量下界为零则中心未定。
+
+## Does guide uncertainty reverse the continuum result? / 导向不确定性会让连续体反号吗？
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.stop_stress_hull --degree 6 --pixels 64 --panels 64
+python -m benchmarks.stop_stress_hull --load-N .4 .6 --skew-nm -.125 -.375 --gap-nm -.05 .05 --paired
+for p in 5 6; do
+ python -m benchmarks.stop_stress_hull --load-N .4 .6 --skew-nm -.125 -.375 --gap-nm -.05 .05 --degree "$p"
+done
+```
+
+Each vertex contains total load (N), guide skew (nm) and **change**
+of gap from nominal (nm). All three are constant through the experiment.
+Default operation forms the full box. With --paired use just the line
+between the two stated triples. The Python study accepts a finite list
+of vertices and covers their convex hull.
+
+With 0.48–0.52 N, skew −0.27 to −0.23 nm and gap change ±0.02 nm,
+degree six and 64 divisions give z offset [+210.731,+392.014] µm.
+This includes both inputs that produced opposite offsets on the two-layer
+P1 approximation. The discrete reversal does not establish a physical
+reversal. All intervals remain conditional on the model and arithmetic
+limitations above.
+
+The wider example at 48 divisions gives [+132.986,+469.258] µm on
+the paired line at degree five. The full box at degree five is unresolved
+[−47.339,+623.428] µm. Degree six over that same box gives
+[+13.479,+568.938] µm. No measured tolerances are inferred.
+
+Use the same convex weights at every time for the trial fields and
+statically admissible stresses. The energy error and squared penetration
+error are convex. The product of pressure and slack needs cross terms.
+On each time panel form the symmetric matrix M of mean integrals of
+(qᵢ hⱼ + qⱼ hᵢ)/(2k). Integrate in time using the means of s and s(1−s).
+With n vertices the sum of squared weights is at least 1/n. Bound the
+mean complementary product divided by k by
+
+    max(diagonal M)/n + (1 − 1/n) max(M).
+
+For instance two vertices with D = +1 and −1 have zero diagonal terms.
+Their half mixture has positive product. Ignoring this term could
+underestimate the range. After bounding the radius uniformly, the
+moment and impulse ends are affine in the weights. Each ratio with
+positive denominator takes its extrema at vertices.
+
+每个顶点给总载荷 (N)、导向偏斜 (nm) 和相对标称的间隙变化 (nm)，
+全程恒定。默认覆盖整个参数箱，--paired 仅覆盖两组三元组间的线段。
+Python 接口可给有限个顶点，覆盖其凸包。
+
+0.48–0.52 N、偏斜 −0.27 至 −0.23 nm、间隙变化 ±0.02 nm 时，六次、
+64 等分得 z 偏移 [+210.731,+392.014] µm。包含两层 P1 近似中得到反号
+的两个输入，因此原离散反号不足以说明物理反号。仍受上述模型及舍入
+局限。较宽示例 48 等分、五次时，配对线段得 [+132.986,+469.258] µm，
+全箱 [−47.339,+623.428] µm 未决。六次全箱得 [+13.479,+568.938] µm。
+这些范围均为合成假设。
+
+各时刻试场与静力许可应力采用相同凸权重。能量误差和穿透偏差平方具凸性，
+压力与余隙乘积须保留交叉项。每个时间段以 (qᵢ hⱼ + qⱼ hᵢ)/(2k)
+的面积积分时间均值构造对称矩阵 M，按 s 和 s(1−s) 的均值积分。n 个
+顶点权重平方和至少为 1/n，故互补乘积均值除 k 的上界可取上式。例如
+D = +1 与 −1 两端对角项均为零，各半混合时乘积却为正。统一给出半径
+后，矩和冲量端点对权重为仿射，正分母的比值可在顶点取得极值。
