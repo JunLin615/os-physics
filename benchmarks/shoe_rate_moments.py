@@ -61,14 +61,14 @@ def classify(columns, times, positions, band, error=Q()):
     return "unresolved"
 
 
-def check(row, area, pulse, *, rounded_shear=False):
+def check(row, area, pulse, *, rounded_shear=False, cells=None):
     nodes = ((0., 0.), (.01, 0.), (0., .01), (.01, .01))
     a, b = map(Q, row["fraction"])
     columns = _controls(pulse["bary"], [nodes[i] for i in row["nodes"]], (a, b))
     weights = [c[3] for c in columns]
     if rounded_shear:
         from .shoe_stress_moments import conditioned as perturbed
-        status, data = perturbed(row, area, weights)
+        status, data = perturbed(row, area, weights, cells)
         start, end = Q(), Q(1)
     else:
         status, data = conditioned(row, area)
@@ -90,7 +90,7 @@ def check(row, area, pulse, *, rounded_shear=False):
     return result
 
 
-def audit(report, motion, rounded_shear=False):
+def audit(report, motion, rounded_shear=False, inherit=False):
     settings = report["inputs"]
     if len(motion) != 5 or settings["bins"] != 2 or settings.get("contact_steps", 1) != 1:
         raise ValueError("one contact step per leg on four legs required")
@@ -100,20 +100,40 @@ def audit(report, motion, rounded_shear=False):
     records = report["history"][-1]["capacity_audit"]["records"]
     capture = replay(report, motion)
     _, original = moments(records, capture, 4)
+    extra = {}
+    if inherit:
+        from .shoe_inherited import key, links
+        if settings["strip_order"] != 2 or settings["cuts_m"] != [1e-5, 2e-5, 3e-5]:
+            raise ValueError("expected order-two default strips")
+        lookup, extra["inheritance"] = links(motion)
     rows = []
     for row, pulse in zip(records, capture, strict=True):
         if pulse["steps"] != 4 or row["source_bin"] != pulse["step"]:
             raise ValueError("mismatched source step")
         area = areas[tuple(row["shoe_yz_m"])]
-        rows.append(dict(piece=row["piece"], **check(row, area, pulse, rounded_shear=rounded_shear)))
-    return dict(original=original, records=rows, pair_exceeded=report["history"][-1]["pair_exceeded"],
+        cells = None
+        detail = dict(piece=row["piece"])
+        if inherit:
+            index = key(row["shoe_yz_m"], row["source_bin"], row["nodes"], row["chord"])
+            matches = lookup.get(index, [])
+            if len(matches) != 1:
+                raise ValueError("ambiguous stroke assignment")
+            link, cells = matches[0]
+            detail.update(shoe_yz_m=row["shoe_yz_m"], link=link)
+            if cells is None:
+                flags = dict.fromkeys(("exact", "rounded", "free_offset"), "chain_"+link["status"])
+                rows.append(dict(**detail, **flags))
+                continue
+        result = check(row, area, pulse, rounded_shear=rounded_shear or inherit, cells=cells)
+        rows.append(dict(**detail, **result))
+    return dict(**extra, original=original, records=rows, pair_exceeded=report["history"][-1]["pair_exceeded"],
                 **{name: Counter(r[name] for r in rows) for name in ("exact", "rounded", "free_offset")})
 
 
-def study(reference, trial, before, after, *, rounded_shear=False):
+def study(reference, trial, before, after, *, rounded_shear=False, inherit=False):
     compare(reference, trial)
-    return dict(reference=audit(reference, before, rounded_shear),
-                trial=audit(trial, after, rounded_shear))
+    return dict(reference=audit(reference, before, rounded_shear, inherit),
+                trial=audit(trial, after, rounded_shear, inherit))
 
 
 if __name__ == "__main__":
@@ -121,7 +141,10 @@ if __name__ == "__main__":
     for name in ("reference", "trial", "before", "after"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--rounded-shear", action="store_true")
+    parser.add_argument("--inherit", action="store_true")
     args = vars(parser.parse_args())
+    inherit = args.pop("inherit")
     rounded = args.pop("rounded_shear")
-    print(json.dumps(study(**{k: loads(p.read_text()) for k, p in args.items()}, rounded_shear=rounded),
+    print(json.dumps(study(**{k: loads(p.read_text()) for k, p in args.items()},
+                           rounded_shear=rounded, inherit=inherit),
                      allow_nan=False))
