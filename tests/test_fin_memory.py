@@ -425,3 +425,24 @@ class InitialProfile(unittest.TestCase):
         self.assertLess(widened["min_floor_K"], base["min_floor_K"])
         with self.assertRaises(ValueError):
             cover(runs, far_width_s=.1)
+
+    def test_paired_window_difference(self):
+        t = np.arange(101.)/5
+        runs = [(t, np.zeros_like(t), y) for y in (np.sin(t), -np.sin(t))]
+        opts = dict(cells=2, kernel_skew=True, averaged_slew=True, skew_s=.01, lag_s=.2,
+                    mismatch_s=.1, recent=True, missing_near=True, spike_area=True, dual=True)
+        for width in (.02, .04, .06):
+            result = cover(runs, paired_widths=True, near_width_s=width, far_width_s=.04, **opts)
+            point = cover(runs, near_K=abs(width-.04)/4, **opts)
+            self.assertEqual(result["rows"], point["rows"])
+            self.assertEqual(result["reach_s"], .01)
+            self.assertTrue(result["initial_bounds_on_window_means"])
+        with self.assertRaises(ValueError):
+            cover(runs, paired_widths=True, far_width_s=-1., **opts)
+
+    def test_paired_coupling_is_sharp(self):
+        # A unit-speed absolute-value history reaches equality at its kink.
+        u = (np.arange(2000)+.5)/2000-.5
+        for width in (0., .05, .2):
+            delta = np.mean(abs(width*u)-abs(.1*u))
+            self.assertAlmostEqual(delta, (width-.1)/4)

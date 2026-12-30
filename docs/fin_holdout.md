@@ -1285,3 +1285,35 @@ would require different allowances.
 点值预算增加限速乘窗宽的四分之一。远路中心允许错钟，折线计时项
 取平均绝对偏移，启动、旧历程和时间覆盖取最大偏移。可能越界的远路
 窗仍略去。未假设近端曲率或远端限速，零漂仍按记录时刻计。
+
+### Fixed widths and averaged starts / 固定窗宽与平均初态
+
+Use `--paired-widths` only if the stated widths are fixed and the
+system follows the same equations across every full window, including
+the portion before the first centre. The initial field and sensor
+bounds now apply to averages over the first **far** window, at nominal
+time zero. Extend ambient and near speed bounds over the required
+history. This assumption differs from bounding the instantaneous start.
+
+Apply the centred far window of width B to every equation. Time
+translation commutes with the constant-coefficient rod and both
+thermometer equations. The filtered states therefore satisfy the
+original dynamics and the far samples see those states directly,
+with just the original skew. For a near width A and uniform U on
+[−½,½], compare near indications at t+AU and t+BU using the same U.
+Their mean difference costs at most S|A−B|/4 by the speed limit.
+A V-shaped history attains the bound at its vertex. Equal windows
+cancel the aperture charge entirely. This argument preserves any
+ambient derivative bound under averaging. It does not apply to
+varying widths or arbitrary changes in the initial history.
+
+For a sensitivity test add `--paired-widths --near-width-s .2 --far-width-s .19 --ambient-K-s .0001`
+to the two 96-cell centred commands. The widths are hypothetical.
+These calculations reuse the scored data.
+
+仅当两路分别保持固定窗宽、且整个窗内包括首个中心之前都满足同一
+方程时使用。此时初场和探头初态的界限针对名义零时刻、按远路窗宽
+计算的均值。对全系统套用远路窗，常系数方程不变，远路只需考虑
+错钟。将两个窗按相同相对位置配对，近路差值上界为限速乘窗宽差
+绝对值的四分之一，同宽时此项消失。时变环境导数界在平均后仍成立。
+以上窗宽是假设，不能将瞬时初态界直接移作平均初态界。
