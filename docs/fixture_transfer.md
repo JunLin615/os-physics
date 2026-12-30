@@ -3215,3 +3215,18 @@ replaces full jitter-box verification.
 [0,1] 内的线性约束交集。若某一凸组合的全部控制量均非正，则两条
 严格不等式不可能同时成立。找不到这种组合不能说明可行，整盒验证
 仍须保留。
+
+### Unequal trigger and duration radii / 触发与时长误差不等
+
+Use the free-center command with `--width-scale .5 --iterations 7`
+and initial trigger brackets 1e−7 and 4e−7 s. For each trigger radius
+r, apply independent width errors of up to 0.5r in either direction.
+Choose any finite positive scale leaving a nonempty center search
+interior. The reported `radius_s` brackets the trigger tolerance,
+`width_radius_s` the corresponding duration tolerance. Only the
+requested sign pattern is tested during bisection.
+
+自由选窗命令增加上述选项，初始触发半径区间改为 1e−7 到 4e−7 秒。
+触发半径 r 对应独立的时长误差 ±0.5r。比例可指定为有限正数，
+须留有中心搜索内域。两个输出区间分别对应触发和时长容差。二分
+仅检验指定的符号组合。

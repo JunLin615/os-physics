@@ -39,7 +39,7 @@ def patterns(pairs, first_s, last_s, short_s, long_s, *, budget=128):
     return _patterns(pairs, first_s, last_s, short_s, long_s, budget, 0)
 
 
-def _patterns(pairs, first_s, last_s, short_s, long_s, budget, margin_nrad, offsets=((0, 0),)):
+def _patterns(pairs, first_s, last_s, short_s, long_s, budget, margin_nrad, offsets=((0, 0),), target=None):
     first, last, short, long, margin = map(F, (first_s, last_s, short_s, long_s, margin_nrad))
     if not (first < last and 0 < short < long and type(budget) is int and budget >= 0 and margin >= 0):
         raise ValueError("need increasing ranges and nonnegative margin and budget")
@@ -69,7 +69,8 @@ def _patterns(pairs, first_s, last_s, short_s, long_s, budget, margin_nrad, offs
 
     initial = list(_triangles(starts, ends, short, long))
     results = []
-    for signs in product((-1, 1), repeat=len(pairs)):
+    choices = product((-1, 1), repeat=len(pairs)) if target is None else [tuple(target)]
+    for signs in choices:
         # Maximize the smallest signed mean. Any sample over the margin
         # witnesses this pattern. An upper bound at or below the margin rules it out.
         repeated = signs*len(offsets)
