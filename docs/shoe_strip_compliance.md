@@ -5035,3 +5035,49 @@ The 35 pieces without a representable offset in each run remain.
 方向与中点两组越界片数依次如上。每片都有可表示的 y，最短有符号改变量
 绝对值最大约 4.34e−19 m。不修改原脉冲，也不保证 y、z 与时间能联合
 实现。每组仍有 35 片没有可表示的步内时刻。
+
+### Can one distribution give all three means? / 三个均值能否共用分布？
+
+```sh
+python -Werror -m benchmarks.shoe_joint_hull ../insulated.json ../insulated-motion.json
+python -Werror -m benchmarks.shoe_joint_hull ../shifted.json ../shifted-motion.json
+```
+
+Use the preceding four-leg histories. Let s run from 0 to 1 on each
+piece, with platen coordinates Ny/D, Nz/D given by the stored quadratic
+barycentric chart. The cubic Bernstein controls of (sD, Ny, Nz, D)
+have positive last entries. Divide through by those entries. The
+resulting hull contains every joint mean. Slice it at the saved y,z
+by enumerating mixtures of at most three vertices, sufficient at a
+linear extremum with three equalities. Classify by first exclusion
+in the order position, direction-time interval, saved offset.
+The counts including unresolved were 93/56/79/10 for direction
+and 98/55/85/0 for midpoint.
+
+Independently solve the four homogeneous equations for the cubic
+Bernstein moments of dμ/D, where μ is a probability measure. For
+monomial moments m, the two matrices with entries m(i+j+1) and
+m(i+j)−m(i+j+1), i,j=0,1, must be positive semidefinite since
+they integrate squares against s and 1−s. Check the time interval
+first. Keep deficient systems unresolved. For rounded, allow each
+stored y,z and step offset its own closed half-spacing interval,
+keeping the chart, duration and direction bounds fixed. Take extrema
+of the linear entries on the corners, then test the determinant by
+intervals. This only assesses a final rounding of the triple.
+
+For direction, exact excludes 38 by time and 194 by moments, leaving
+6. With final rounding the counts are 9, 83 and 146. Midpoint still
+excludes all 238 by time. These tests concern representative triples,
+without any inference of actual slip history from an exclusion.
+
+片内参数 s 从 0 到 1。把二次分式坐标与时间写成上式齐次三次 Bernstein
+形式，除以正的末分量得联合均值外包。在所存 y,z 处固定位置，按三个
+等式的线性极值至多需三个顶点。依次排除位置、方向时刻范围、所存时刻，
+两组计数含末项未决如上。
+
+另解四个齐次矩方程，检查一次多项式平方分别乘 s 与 1−s 后积分非负。
+先验时刻，秩亏保留未决。rounded 给 y,z 和步内时刻各自相邻浮点中点
+组成的闭区间，其他输入不变，按角点求矩阵元素范围再验行列式。方向组
+精确存储值按时刻与矩分别排除 38 和 194 片，余 6。仅计末次舍入后
+分别排除 9 与 83 片，余 146。中点组仍全部 238 片时刻越界。这里仅查
+代表点，不能据此反推真实滑移历程。
