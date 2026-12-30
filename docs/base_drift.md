@@ -1229,3 +1229,24 @@ indices address surviving rows, with explicit x and y intervals.
 再转浮点求信号。固定 y 时，x 和共用偏移同向移动两个中心。参考时钟在
 裁剪后的 y 区间中点处，选距首段格中点最近的可行 x。条带余量改用参考 x
 到该格两端的最大距离。见证从零起按保留行编号，各行列出 x 和 y 的范围。
+
+### Unresolved edge panels / 极窄边界分段
+
+A projected clock edge may align knots from different channels so
+closely that eight distinct sample times cannot be represented. In
+the rate partition only, bound such a panel using its left endpoint
+and a slope bound times the full panel length. On each resolved
+single-channel projection, seven times the guarded adjacent Bernstein
+coefficient differences divided by panel length bounds the absolute
+slope. Weight by the two trigger speeds along the edge and sum. The
+`narrow_edges` entries identify the ending vertex, number of unresolved
+panels and largest added allowance per edge. An unresolved single-channel
+projection still fails explicitly. This requires continuous traces
+and the same coefficient and evaluation guards as the resolved panels.
+
+时钟多边形边上，两通道的分段点可能过近，浮点数无法表示八个不同采样时刻。
+速率分格遇到这种情形时，以左端值加减斜率界乘整段长度覆盖。单通道完整
+投影的相邻伯恩斯坦系数差绝对值加两倍系数余量，乘七再除以段长，给出
+斜率界。按边上两个触发时刻的变化率绝对值加权求和。`narrow_edges` 列出
+对应终点编号、未能插值的段数及该边最大附加余量。若单通道投影本身
+无法解析则仍报错。假设信号连续且给定的系数与求值余量成立。

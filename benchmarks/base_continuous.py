@@ -8,7 +8,8 @@ from os_physics.polynomial_exposure import _basis
 from .base_critical import audit
 
 
-def interval(knots, signal, nominal, weights, offset_s, depth, guard_rad, *, slopes=None, channels=None):
+def interval(knots, signal, nominal, weights, offset_s, depth, guard_rad, *, slopes=None, channels=None,
+             narrow_slope=None):
     """Enclose extrema of the degree-seven dense interpolant on each shifted step."""
     t, w = np.asarray(nominal, float), np.asarray(weights, float)
     knots = np.asarray(knots, float)
@@ -29,7 +30,8 @@ def interval(knots, signal, nominal, weights, offset_s, depth, guard_rad, *, slo
     grid = cuts[:-1, None]+np.diff(cuts)[:, None]*nodes
     grid[:, -1] = cuts[1:]
     times = grid[:, :, None]*slopes+t
-    if np.any(np.diff(times, axis=1)*np.sign(slopes) <= 0):
+    narrow = np.any(np.diff(times, axis=1)*np.sign(slopes) <= 0, axis=(1, 2))
+    if narrow.any() and (narrow_slope is None or not 0 <= narrow_slope < np.inf):
         raise ValueError("offset panels too narrow for degree-seven evaluation")
     def project(grid):
         if channels is None:
@@ -41,6 +43,12 @@ def interval(knots, signal, nominal, weights, offset_s, depth, guard_rad, *, slo
     values = project(times)
     if not np.isfinite(values).all():
         raise ValueError("nonfinite trigger projection")
+    # On a collapsed offset panel use only its left endpoint. A bound
+    # on |d(signal)/d(offset)| from the full channel projections covers
+    # the entire panel. Keep the interpolation failure visible.
+    if narrow.any():
+        values[narrow] = values[narrow, :1]
+        grid[narrow] = grid[narrow, :1]
     coeff = values @ np.linalg.inv(_basis(nodes, 7)).T
     if not np.isfinite(coeff).all():
         raise ValueError("nonfinite Bernstein coefficients")
@@ -51,11 +59,19 @@ def interval(knots, signal, nominal, weights, offset_s, depth, guard_rad, *, slo
     report = dict(panels=len(coeff), depth=depth, guard_rad=guard_rad)
     # On each panel the derivative is a positive combination of adjacent
     # differences. Continuity across panel boundaries is assumed.
-    report["decreasing"] = bool(np.all(np.diff(coeff, axis=1) < -2*guard_rad))
+    report["decreasing"] = bool(not narrow.any() and np.all(np.diff(coeff, axis=1) < -2*guard_rad))
+    if narrow.any():
+        report["narrow_panels"] = int(narrow.sum())
+        report["narrow_allowance_rad"] = float(narrow_slope*np.diff(cuts)[narrow].max())
+    else:
+        report["slope_bound"] = float(np.max(7*(abs(np.diff(coeff, axis=1))+2*guard_rad)
+                                               /np.diff(cuts)[:, None]))
     for sign, key in ((1, "maximum"), (-1, "minimum")):
         i = np.unravel_index(np.argmax(sign*values), values.shape)
         best, at = sign*values[i], grid[i]
         bound = best
+        if narrow.any():
+            bound = max(bound, np.max(sign*values[narrow, 0]+narrow_slope*np.diff(cuts)[narrow]))
         stack = [(a, b, c, depth) for a, b, c in zip(cuts, cuts[1:], sign*coeff)]
         while stack:
             a, b, c, n = stack.pop()
