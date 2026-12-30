@@ -50,3 +50,30 @@ class FinPair(unittest.TestCase):
                         dict(width_pairs=0),dict(tip_pairs=True),dict(near_width_m=0)]:
             with self.assertRaises(ValueError):
                 solve(dict(self.case,**options))
+
+    def test_tick_convolution(self):
+        # Sparse off-step ramps and a nonzero initial step.
+        data = dict(self.case, times_s=[0., .5, 2., 10., 80.],
+                    near_K=[301.,303.,302.,307.,300.], width_pairs=8, tip_pairs=2)
+        for width in [.001, .002, .003]:
+            data.update(far_width_m=width)
+            direct = solve(data)
+            sampled = solve(dict(data,clock_Hz=4))
+            np.testing.assert_allclose(sampled["rise_K"],direct["rise_K"],atol=1e-11,rtol=0)
+            self.assertEqual(sampled["radius_K"],direct["radius_K"])
+        for clock in [True,0,3]:
+            with self.assertRaises(ValueError):
+                solve(dict(data,clock_Hz=clock))
+
+    def test_delayed_mass(self):
+        # Compare the steady attenuation cap to a much longer image sum.
+        data = dict(self.case,times_s=[0.,100.,200.], near_K=[300.,302.,304.],
+                    clock_Hz=1,tip_pairs=1,width_pairs=24)
+        a = solve(data)
+        b = solve(dict(data,tip_pairs=4,width_pairs=128))
+        # Here mu=100/m. The three omitted delays have distances
+        # 40, 48 and 88 mm. Their steady bounds beat erfc at 200 s.
+        cap = 4*a["steady_gain"]*sum(np.exp(-np.array([4.,4.8,8.8])))
+        self.assertAlmostEqual(a["image_radius_K"][-1],cap)
+        for x,y,s,t in zip(a["rise_K"],b["rise_K"],a["image_radius_K"],b["image_radius_K"]):
+            self.assertLessEqual(abs(x-y),s+t+1e-11)

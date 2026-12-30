@@ -32,7 +32,7 @@ def _steady(length, centres, a, r, mu):
 
 def solve(*, times_s, near_K, ambient_K, length_m, position_m, near_width_m,
           far_width_m, diffusivity_m2_s, loss_per_s, near_error_K=0.,
-          tip_pairs=4, width_pairs=32):
+          tip_pairs=4, width_pairs=32, clock_Hz=None):
     """Linear near mean history, rod initially at ambient, no downstream forcing."""
     t, near = np.asarray(times_s,float), np.asarray(near_K,float)
     if (t.ndim != 1 or len(t)<2 or t[0] != 0 or not np.all(np.diff(t)>0)
@@ -55,24 +55,49 @@ def solve(*, times_s, near_K, ambient_K, length_m, position_m, near_width_m,
     centres = [d+(2*i+1-count)*r for i in range(count)]
     source = near-ambient_K
     slope = np.diff(source)/np.diff(t)
-    output = np.zeros_like(t)
-    for i, end in enumerate(t[1:],1):
-        age = end-t[:i+1]
+
+    def kernel(age):
         mass, moment = np.zeros_like(age), np.zeros_like(age)
         for x, scale in _paths(L, centres, a, r, tip_pairs, width_pairs):
             m,p = _moments(age,x,alpha,gamma)
             mass += scale*m
             moment += scale*p
-        dm = -np.diff(mass)
-        output[i] = (source[1:i+1]@dm + slope[:i]@(age[1:]*dm+np.diff(moment)))/count
-    gain = _steady(L,centres,a,r,math.sqrt(gamma/alpha))
+        return mass/count, moment/count
+
+    if clock_Hz is None:
+        output = np.zeros_like(t)
+        for i, end in enumerate(t[1:],1):
+            age = end-t[:i+1]
+            mass, moment = kernel(age)
+            dm = -np.diff(mass)
+            output[i] = source[1:i+1]@dm + slope[:i]@(age[1:]*dm+np.diff(moment))
+    else:
+        from scipy.signal import fftconvolve
+
+        if type(clock_Hz) is not int or clock_Hz <= 0:
+            raise ValueError("clock_Hz must be a positive integer")
+        ticks = np.rint(t*clock_Hz).astype(np.int64)
+        if not np.array_equal(ticks/clock_Hz,t) or np.any(np.diff(ticks)<=0):
+            raise ValueError("supply increasing integer ticks divided by clock_Hz")
+        grid = np.arange(int(ticks[-1])+1)/clock_Hz
+        mass, moment = kernel(grid)
+        jumps = np.zeros_like(grid)
+        jumps[ticks[:-1]] = np.diff(np.diff(source)*clock_Hz/np.diff(ticks),prepend=0.)
+        output = source[0]*mass[ticks]+fftconvolve(jumps,grid*mass-moment)[ticks]
+        output[0] = 0.
+    mu = math.sqrt(gamma/alpha)
+    gain = _steady(L,centres,a,r,mu)
     # Omitted factors are delayed by loss kernels of distance 2*shift.
     root = np.sqrt(alpha*t[1:])
     tip = tip_pairs*L
-    factor = erfc(tip/root)
+    def delay(distance):
+        # Both the finite-time lossless mass and infinite-time lossy
+        # mass bound the omitted factor at every positive sample.
+        return np.minimum(erfc(distance/root),math.exp(-2*distance*mu))
+    factor = delay(tip)
     if a != r:
         shift = width_pairs*a
-        factor += erfc(shift/root)+erfc((tip+shift)/root)
+        factor += delay(shift)+delay(tip+shift)
     tail = np.r_[0., gain*factor*np.maximum.accumulate(abs(source))[1:]]
     radius = tail.copy()
     radius[1:] += gain*near_error_K

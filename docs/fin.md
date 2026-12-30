@@ -628,3 +628,44 @@ fin_pair 需要两个无热负载、瞬时均匀平均的轴向测区。近端�
 展开，与末端镜像组合。按截断因子展开所得三项分别用互补误差函数
 与稳态增益给界。未计舍入及小散热级数误差。宽度相差过大时注意
 计算量与相消。
+
+### Footprint sensitivity on long histories / 长历程的测区宽度敏感性
+
+```sh
+python -Werror -m benchmarks.fin_footprints ../50ss1.csv ../50ss2.csv --pairs 128
+python -Werror -m benchmarks.fin_footprints ../50ss1.csv ../50ss2.csv --emit .003 | os-physics - --fields far_K/3634,radius_K/3634
+```
+
+Use clock_Hz in fin_pair for integer ticks as in the point calculation.
+Evaluate the signed image responses to a step and a ramp once on the
+whole grid, then convolve the ramp response with changes in slope.
+This costs storage proportional to the last tick number. For either
+method, cap each omitted delay factor of distance 2x by its infinite
+time mass exp(−2x√(γ/α)). Floating point errors remain separate.
+
+Use the [two scored runs](fin_holdout.md), taking only TC2 changes
+from its first value as near input. Add 300 K and use a hypothetical
+ideal 5 Hz clock, 143 mm remaining rod, 7.8 mm spacing, 2 mm near
+width, 15 W/(m K) conductivity, and the same nominal h/k as in the
+independent spatial check. No downstream observations enter the
+comparison. This is a counterfactual under the prescribed interpolation,
+ambient start and sensor model, without an instrument calibration.
+
+| Far width / 远端全宽 | Change from 2 mm at largest absolute difference / 相对 2 毫米的最大绝对变化处，保留符号 |
+|---|---|
+| 1 mm | −8.657 / −8.403 mK |
+| 3 mm | +14.447 / +14.024 mK |
+| 4 mm | +34.714 / +33.698 mK |
+
+At 128 width pairs, the largest differences occur at 726.8 and 409.2 s
+respectively. Reducing to 64 pairs changes the 3 mm first result by
+about 2.19 µK, within the 2.22 µK combined image allowance. In the
+4 mm case the far sensor splits into two equal-width transfers.
+
+fin_pair 可按整数时钟一次计算全网格的阶跃及斜坡响应，再卷积斜率
+增量。内存随末次计数增长。两种方法均以含损失的无穷时间质量进一步
+限制每个遗漏延迟因子。按已评分两条记录中第二路相对初值的变化，
+叠加 300 K，假定 5 Hz 等间隔、近端全宽 2 毫米，比较不同远端测区。
+未使用远端观测评分。128 组宽度镜像下，两次最大绝对变化分别在
+726.8 与 409.2 秒。首组 3 毫米例减到 64 组镜像变化约 2.19 微开尔文，
+在镜像半径内。未计浮点舍入，未据此识别真实测区。
