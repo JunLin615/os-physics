@@ -69,7 +69,7 @@ def controls(records):
     return dict(modes=[a, ma], q2=b[0], wire_cells=[b[1], wb[1]])
 
 
-def study(records, divisions=16, *, exclusions=None):
+def study(records, divisions=16, *, exclusions=None, pair_controls=False):
     if type(divisions) is not int or divisions < 1:
         raise ValueError("expected positive tangent count")
     grids = controls(records)
@@ -83,6 +83,8 @@ def study(records, divisions=16, *, exclusions=None):
                    spill_peak_W_m2=9000., spill_rms_W_m2=5510., spill_imbalance_W=.03,
                    observations_K={.02: .391, .06: .453}, spill_energy_J=10e-9,
                    spill_windows=((0., .025, .5), (.025, .05, 1.)), shared_spill=divisions)
+    if pair_controls:
+        options["pair_controls"] = True
     if exclusions is not None:
         times = next((r["pulse"]["times_s"] for r in records if "pulse" in r), [])
         retained = set(times)-set(options["observations_K"])
@@ -126,9 +128,12 @@ if __name__ == "__main__":
     parser.add_argument("--divisions", type=int, default=16)
     parser.add_argument("--exclude-s", type=float, nargs="+",
                         help="repeat retained fits dropping these times singly and together")
+    parser.add_argument("--pair-controls", action="store_true",
+                        help="isolate retained comparisons sharing a grid or a hypothesis")
     args = parser.parse_args()
     inputs = []
     for path in args.files:
         with open(path, encoding="utf8") as source:
             inputs.append(json.load(source))
-    print(json.dumps(study(inputs, args.divisions, exclusions=args.exclude_s), allow_nan=False))
+    output = study(inputs, args.divisions, exclusions=args.exclude_s, pair_controls=args.pair_controls)
+    print(json.dumps(output, allow_nan=False))

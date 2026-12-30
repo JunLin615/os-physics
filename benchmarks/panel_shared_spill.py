@@ -25,14 +25,19 @@ def segments(ages, peak, windows):
 
 
 def shared_margin(fixed, split_rows, times, ages, costs, peak, windows, energy_J, divisions,
-                  holdout_s=None, *, observed=None, retained_only=False):
+                  holdout_s=None, *, observed=None, retained_only=False, pairs="all"):
     """Lower bound extra K per reading. Input rows include independent spill costs."""
     energy = F(energy_J)
     if energy <= 0 or type(divisions) is not int or divisions < 1:
         raise ValueError("need positive energy and tangent divisions")
     windows = tuple(windows)
     bins = [list(segments(row, peak, windows)) for row in ages]
-    groups = list(permutations((0, 0, 1, 1), 2))
+    # Predictions are ordered by hypothesis and then by grid.
+    groups = list(permutations(range(4), 2))
+    if pairs not in ("all", "same_grid", "same_hypothesis", "either"):
+        raise ValueError("unknown prediction pair selection")
+    if pairs != "all" and not retained_only:
+        raise ValueError("pair selection applies only to retained comparisons")
     if (len(bins) != 2 or len(split_rows) != len(groups)*len(times)
             or any(v[-1] for v, _ in [*fixed, *split_rows])):
         raise ValueError("expected two hypotheses on two grids and a free final coefficient")
@@ -77,19 +82,28 @@ def shared_margin(fixed, split_rows, times, ages, costs, peak, windows, energy_J
     if retained_only and (observed is not None or targets == set(times)):
         raise ValueError("need nonempty retained times without specified observations")
     training_start = len(rows)
-    retained_times = []
+    retained_times, retained_pairs = [], []
     for r, (v, rhs) in enumerate(split_rows):
         q, j = divmod(r, len(times))
         if (observed is not None or retained_only) and times[j] in targets:
             continue
+        left, right = groups[q]
+        same_grid = left % 2 == right % 2
+        same_hypothesis = left//2 == right//2
+        if ((pairs == "same_grid" and not same_grid)
+                or (pairs == "same_hypothesis" and not same_hypothesis)
+                or (pairs == "either" and not (same_grid or same_hypothesis))):
+            continue
         vec = v[:-1]+[0]*(size-width)
         vec[-1] = -2 if retained_only or times[j] in targets else 0
-        for i in groups[q]:
+        for prediction in groups[q]:
+            i = prediction//2
             vec[indices[i, j]] -= costs[i][j]
             rhs -= costs[i][j]
         rows.append((vec, rhs))
         if retained_only or not vec[-1]:
             retained_times.append(times[j])
+            retained_pairs.append((left, right))
     result = dict(tangent_divisions=divisions, bins_per_model=list(map(len, bins)))
 
     diagnostic = None
@@ -126,7 +140,14 @@ def shared_margin(fixed, split_rows, times, ages, costs, peak, windows, energy_J
             return dict(unresolved="infeasible or no verified shared energy optimum", **diagnostic)
         answer = dict(extra_radius_K=_range([fit[-1]]), conditionally_separated=fit[-1] > 0)
         if retained_only:
-            answer.update(retained_s=sorted(set(retained_times)),
+            support = []
+            for i, weight in sorted(weights.items()):
+                if i >= training_start:
+                    k = i-training_start
+                    left, right = retained_pairs[k]
+                    support.append(dict(time_s=retained_times[k], left=left, right=right,
+                                        row=i, weight=str(weight)))
+            answer.update(pair_support=support, retained_s=sorted(set(retained_times)),
                           support_s=sorted({retained_times[i-training_start]
                                             for i in weights if i >= training_start}),
                           dual=[(i, str(w)) for i, w in sorted(weights.items())])

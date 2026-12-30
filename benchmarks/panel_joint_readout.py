@@ -283,7 +283,8 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
           causal=False, clock_rate=0., shared_clock=False, log_time=False, clock_drift=0.,
           direct_decay=False, spill_fraction=0., spill_peak_W_m2=None, sample_design=False,
           spill_rms_W_m2=None, spill_imbalance_W=None, holdout_s=None, observations_K=None,
-          spill_energy_J=None, energy_limit=False, spill_windows=None, shared_spill=None, retained_sets=None):
+          spill_energy_J=None, energy_limit=False, spill_windows=None, shared_spill=None,
+          retained_sets=None, pair_controls=False):
     x, y = records
     if any("pulse" not in d for d in records):
         return dict(unresolved="missing follow-up")
@@ -358,6 +359,8 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
         if holdout_s is not None:
             raise ValueError("observed times already specify the holdout")
         holdout_s = tuple(observations_K)
+    if pair_controls and (shared_spill is None or holdout_s is None):
+        raise ValueError("pair controls need shared energy and a holdout")
     if (sample_design or holdout_s is not None) and (fraction_allowance is None or not causal):
         raise ValueError("sample design requires fixed split radius and causal costs")
     if direct_decay and not causal:
@@ -589,6 +592,10 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                                       (1+rel)*F(spill_fraction), spill_windows,
                                       spill_energy_J, shared_spill)
                             local["shared_spill"] = shared_margin(*inputs)
+                            if pair_controls:
+                                local["pair_controls"] = {
+                                    key: shared_margin(*inputs, holdout_s, retained_only=True, pairs=key)
+                                    for key in ("all", "same_grid", "same_hypothesis", "either")}
                             if retained_sets is not None:
                                 times = set(p["times_s"])
                                 local["retained_comparisons"] = []
