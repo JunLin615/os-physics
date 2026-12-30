@@ -73,3 +73,28 @@ class WorkMoments(unittest.TestCase):
         np.testing.assert_allclose(b["mean"]["time"], [.5, .5])
         self.assertAlmostEqual(a["mean"]["centre"][1], .5-.75*.0625)
         self.assertLess(max(a["mean"]["radius"]), 1e-14)
+
+    def test_cap_chord_removes_mass_switch_from_representative(self):
+        bary = np.array([[1., -1., 0.], [0., 1., 0.], [0., 0., 0.]])
+        for work in [1., np.nextafter(1., 2.)]:
+            r = _weighted_envelope(bary, 0., 1., .5, 1.5, 1., 1., 1., work)
+            self.assertEqual(r["over_capacity"], work > 1.)
+            self.assertAlmostEqual(r["time"][1], 1. if work > 1. else 7/12)
+            self.assertAlmostEqual(r["cap_chord"][1], 7/12)
+
+    def test_multiplicity_bias_and_cap_representative(self):
+        from benchmarks.shoe_partner_face import vertices
+        from benchmarks.shoe_partner_rebalance import assign
+
+        c = [.625, .25, .125]
+        p = dict(nodes=[0, 1, 3], centre=c, radius=[.125]*3,
+                 mean=dict(centre=c, radius=[.125]*3, cap_chord=c))
+        points = vertices(p, 2)
+        np.testing.assert_allclose(points.mean(axis=0), [.775, .225])
+        np.testing.assert_allclose(np.unique(points, axis=0).mean(axis=0), [.75, .25])
+        parts = [(0, 1., p)]
+        q = assign(parts, 2, 1, cap_chord=True)
+        np.testing.assert_array_equal(q, [[.25, .5, 0., 0., .25, 0., 0., 0., 0.]])
+        self.assertGreater(abs(q-assign(parts, 2, 1)).max(), .01)
+        p["mean"] = None
+        np.testing.assert_array_equal(q, assign(parts, 2, 1, cap_chord=True))
