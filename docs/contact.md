@@ -75,3 +75,47 @@ geometry matches. Friction's `anchor_m` remains a history variable.
 合成示例末端常驻载荷为 −1 N，第二步叠加 +2 N 使接触分离。
 `spring_N_Nm` 单列接地弹簧力，接触力与固定支承反力分别输出，自由分量为残差。
 `anchors` 记录几何匹配结果，`anchor_m` 仍表示摩擦历史变量。
+
+## Moving a clamped support / 夹持支座位移加载
+
+To impose assembly motion alongside forces, give `support_steps_m_rad`
+with one entry per load step. Use either a row [ux, uy, rz] for every
+node (global m, m, rad) or a map from frame anchor names to these rows.
+Use only one name per node in each motion map. Prescribe only axes fixed
+by `fixed` or `fixed_axes`. Free entries must be zero. Values are
+absolute and omitted names return to zero at that step. An omitted
+motion history leaves all supports fixed at zero.
+
+```python
+import json
+from pathlib import Path
+from os_physics import solve
+
+case = json.loads(Path("examples/contact.json").read_text())
+case["anchors"] = {"root": {"point_m": [0, 0], "tolerance_m": 1e-8}}
+case["load_steps"] = [{}, {}, {}, {}]
+case["support_steps_m_rad"] = [
+    {}, {"root": [2e-6, 0, 0]}, {"root": [1.2e-6, 0, 0]}, {}
+]
+for state in solve(case)["history"]:
+    print(state["reaction_N_Nm"][0][0], state["displacement_m_rad"][1][0])
+```
+
+The synthetic 2 µm drive saturates friction at 0.5 N. The tip trails
+the clamp by 0.5 N / (1 MN/m) = 0.5 µm. Returning the clamp to zero
+leaves the tip at +0.5 µm with a −0.5 N root reaction. Output already
+includes support motion. The opposite point of a paired contact follows
+its own node. Ground contacts and ground springs stay at the bench.
+Motion is quasi-static with fixed normal directions and the same
+endpoint slip law. Refine steps at closure and reversal.
+
+装配时可同时给力和位移。可选 `support_steps_m_rad` 与载荷步一一对应，
+每步给全部节点的 [ux, uy, rz]（全局 m、m、rad），或按框架锚点名给行。
+同一步中每个节点仅用一个名称指定位移。仅可驱动 `fixed` 或 `fixed_axes`
+已约束的轴，自由轴必须填零。每步给相对初始位置的有符号位移，当步省略的
+名称回零。省略整个序列时支座始终为零位移。
+
+上例合成支座移动 2 µm，摩擦达 0.5 N，梁端落后支座 0.5 µm。
+支座回零后梁端仍在 +0.5 µm，根部反力 −0.5 N。输出已含支座运动。
+配对接触取两节点相对位移，接地接触和接地弹簧仍以实验台为基准。
+沿用准静态固定法向、步末滑移更新，闭合与反向附近需细化步长。
