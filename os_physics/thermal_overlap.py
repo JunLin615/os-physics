@@ -284,11 +284,14 @@ def _mechanics(target, data, regions, local, options):
 def solve(source, target, rise_K, capacity_J_m3K, *, fit=False, thermal_regions=None, mechanics=None,
           stress_extrema=False, stress_limits=None, peak_band_Pa=None, stress_points=None,
           peak_bisections=0, stress_traces=None, stress_thresholds=None, stress_sections=None,
-          rational_clip=False, section_meter=None, exact_moments=False):
+          rational_clip=False, section_meter=None, exact_moments=False,
+          exact_projection=False):
     """Transfer one nodal rise field and report integrated heat in joules."""
     if (type(fit) is not bool or not np.isscalar(capacity_J_m3K)
             or np.asarray(capacity_J_m3K).dtype.kind not in "iuf" or not 0 < capacity_J_m3K < np.inf):
         raise ValueError("positive finite uniform volumetric heat capacity and boolean fit required")
+    if type(exact_projection) is not bool or (exact_projection and exact_moments is not True):
+        raise ValueError("exact_projection is boolean and requires exact_moments")
     T = np.asarray(rise_K)
     source, target = _resolve(source), _resolve(target)
     if peak_band_Pa is not None and (type(peak_band_Pa) not in (int, float)
@@ -311,13 +314,17 @@ def solve(source, target, rise_K, capacity_J_m3K, *, fit=False, thermal_regions=
     from collections import defaultdict
     pieces = defaultdict(list) if peaks else None
     data = _integrals(source, target, T, pieces, rational_clip, exact_moments)
-    gram = data["gram_m3"]
-    rhs = data["cross_m3"] @ T
-    volume = np.asarray(gram.sum(axis=1)).ravel()
-    result = spsolve(gram, rhs) if fit else rhs/volume
-    # Integrate the source independently of the clipping operation.
-    before = capacity_J_m3K*(data["source_m3"] @ T)
-    after = capacity_J_m3K*(volume @ result)
+    if exact_projection:
+        from ._rational_overlay import project
+        result, before, after = project(data["_projection"], capacity_J_m3K, fit)
+    else:
+        gram = data["gram_m3"]
+        rhs = data["cross_m3"] @ T
+        volume = np.asarray(gram.sum(axis=1)).ravel()
+        result = spsolve(gram, rhs) if fit else rhs/volume
+        # Integrate the source independently of the clipping operation.
+        before = capacity_J_m3K*(data["source_m3"] @ T)
+        after = capacity_J_m3K*(volume @ result)
     if not np.isfinite(result).all() or not np.isfinite([before, after]).all():
         raise ArithmeticError("unresolved transfer or stored heat")
     extra = {}
@@ -327,6 +334,8 @@ def solve(source, target, rise_K, capacity_J_m3K, *, fit=False, thermal_regions=
         from ._rational_overlay import projection_audit
         extra["projection_audit"] = projection_audit(
             data.pop("_projection"), result, capacity_J_m3K, fit, before, after)
+        if exact_projection:
+            extra["projection_audit"]["exact_projection"] = True
     means = (data["cell_mean_K"] if exact_moments else data["cell_mean"] @ T).tolist()
     if thermal_regions is not None:
         extra["thermal_regions"] = _regions(source, target, T.astype(float), thermal_regions, rational_clip)
