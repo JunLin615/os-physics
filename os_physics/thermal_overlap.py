@@ -138,12 +138,22 @@ def _integrals(source, target, T):
     return result
 
 
+def _resolve(grid):
+    if isinstance(grid, dict) and not {"nodes_m", "tetrahedra"}.intersection(grid):
+        required = {"shape", "size_m", "frame"}
+        if not required <= grid.keys() <= required | {"origin_m", "axis_fractions", "mirror_axes"}:
+            raise ValueError("use mesh parameters or a complete cuboid grid")
+        return mesh.solve(**grid)
+    return grid
+
+
 def solve(source, target, rise_K, capacity_J_m3K, *, fit=False):
     """Transfer one nodal rise field and report integrated heat in joules."""
     if (type(fit) is not bool or not np.isscalar(capacity_J_m3K)
             or np.asarray(capacity_J_m3K).dtype.kind not in "iuf" or not 0 < capacity_J_m3K < np.inf):
         raise ValueError("positive finite uniform volumetric heat capacity and boolean fit required")
     T = np.asarray(rise_K)
+    source, target = _resolve(source), _resolve(target)
     data = _integrals(source, target, T)
     gram = data["gram_m3"]
     rhs = data["cross_m3"] @ T

@@ -60,3 +60,18 @@ class ThermalOverlap(unittest.TestCase):
         shifted = thermal_overlap.solve(a, b, t+2.**30, 1., fit=True)
         np.testing.assert_allclose(shifted["cell_variance_K2"], actual, atol=1e-15, rtol=0.)
         self.assertEqual(thermal_overlap.solve(a, b, np.ones(len(t)), 1.)["cell_variance_K2"], [0.]*6)
+
+    def test_compact_case(self):
+        import json
+        from pathlib import Path
+        from os_physics import solve
+        case = json.loads((Path(__file__).resolve().parents[1]/"examples"/"thermal_overlap.json").read_text())
+        r = solve(case)
+        self.assertAlmostEqual(r["source_J"], .64)
+        self.assertAlmostEqual(r["target_J"], .64)
+        self.assertEqual(len(r["cell_variance_K2"]), 12)
+        full = solve(dict(case, source=mesh.solve(**case["source"]), target=mesh.solve(**case["target"])))
+        self.assertEqual(full, r)
+        for extra in (dict(nodes_m=[]), dict(tetrahedra=[]), dict(misspelled=1)):
+            with self.assertRaises(ValueError):
+                solve(dict(case, source=dict(case["source"], **extra)))
