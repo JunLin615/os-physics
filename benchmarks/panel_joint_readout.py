@@ -21,7 +21,8 @@ def _delayed(fit_json, times, jump):
 
 
 def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
-          channels=tuple(CHANNELS), jumps=None, step_K=0.):
+          channels=tuple(CHANNELS), jumps=None, step_K=0.,
+          lag_position=(1., -1.), off_position=(1., -1.)):
     x, y = records
     if any("pulse" not in d for d in records):
         return dict(unresolved="missing follow-up")
@@ -42,14 +43,21 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
         jumps = (jump, jump)
     if len(jumps) != 2:
         raise ValueError("specify one jump per hypothesis")
+    for pair in (lag_position, off_position):
+        if len(pair) != 2 or not all(-1 <= v <= 1 for v in pair):
+            raise ValueError("positions must lie in [-1, 1] for both hypotheses")
+    if not 0 <= x["jitter_s"] < x["timestamp_s"] or not 0 <= p["lag_drift_s"]:
+        raise ValueError("check timing ranges")
     rows = [(v[:-1]+[0]*4+v[-1:], rhs)
             for v, rhs in constraints(cal, 0 if offset is None else offset, channels, reserve,
                                       .0005, minimize_offset=offset is None)]
     rel = F(p["relative"])
     predictions, selected = [], []
-    for i, sign in enumerate((1, -1)):
-        lag = x["fits"][i]["lag_s"]+sign*p["lag_drift_s"]
-        cutoff = x["timestamp_s"]+sign*x["jitter_s"]
+    for i in range(2):
+        lag = x["fits"][i]["lag_s"]+lag_position[i]*p["lag_drift_s"]
+        cutoff = x["timestamp_s"]+off_position[i]*x["jitter_s"]
+        if not 0 <= lag < float("inf"):
+            raise ValueError("invalid sensor lag")
         if abs(F(cutoff)-F(x["timestamp_s"])) > F(x["clock_s"]):
             return dict(unresolved="clock incompatible")
         jump = jumps[i]
@@ -72,20 +80,24 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                 raise ValueError("different hypotheses")
             if rebuild(f) != cal["tables_K"][i][j]:
                 raise ValueError("regenerate calibration tables on the same grids")
-            r = next(t for t in record["pulse"]["endpoints"][i]
-                     if t["lag_s"] == lag and t["off_s"] == cutoff)
-            if jump in span:
-                index = span.index(jump)
-            else:
-                # The interior delayed step must come from the same physical
-                # model at its perturbed lag. Endpoint interpolation is unsafe.
-                fit = dict(f, lag_s=lag)
-                try:
-                    delayed = _delayed(json.dumps(fit), tuple(p["times_s"]), jump)
-                except ArithmeticError as exc:
-                    return dict(unresolved=str(exc), selected=selected)
-                r = dict(r, delayed_K=[delayed, r["delayed_K"][-1]])
-                index = 0
+            r = next((t for t in record["pulse"]["endpoints"][i]
+                      if t["lag_s"] == lag and t["off_s"] == cutoff), None)
+            # An interior lag changes all three terms, even the cold start.
+            fit = json.dumps(dict(f, lag_s=lag))
+            times = tuple(p["times_s"])
+            try:
+                if r is None:
+                    r = dict(step_K=_delayed(fit, times, 0.),
+                             delayed_K=[_delayed(fit, times, jump), _delayed(fit, times, cutoff)])
+                    index = 0
+                elif jump in span:
+                    index = span.index(jump)
+                else:
+                    delayed = _delayed(fit, times, jump)
+                    r = dict(r, delayed_K=[delayed, r["delayed_K"][-1]])
+                    index = 0
+            except ArithmeticError as exc:
+                return dict(unresolved=str(exc), selected=selected)
             matrix = []
             for (a, b), _ in zip(columns(r, index), p["times_s"], strict=True):
                 v = [0]*11
@@ -127,6 +139,9 @@ if __name__ == "__main__":
     p.add_argument("--jump", type=float, default=.01)
     p.add_argument("--jumps", type=float, nargs=2, help="independent jump times (s), overrides --jump")
     p.add_argument("--step-K", type=float, default=0., help="reserve per follow-up step")
+    for name in ("lag", "off"):
+        p.add_argument("--"+name+"-position", type=float, nargs=2, default=[1., -1.],
+                       help="signed fractions of the two drift half-widths")
     args = p.parse_args()
     files = []
     for path in args.files:
@@ -135,5 +150,6 @@ if __name__ == "__main__":
     for e in [None, *args.offset]:
         for t in args.sample:
             print(json.dumps(joint(files[0], files[1:], e, reserve=args.reserve, sample_s=t,
-                                   jump=args.jump, jumps=args.jumps, step_K=args.step_K),
+                                   jump=args.jump, jumps=args.jumps, step_K=args.step_K,
+                                   lag_position=args.lag_position, off_position=args.off_position),
                              allow_nan=False))
