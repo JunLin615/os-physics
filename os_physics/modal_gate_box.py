@@ -55,7 +55,28 @@ def _transition(operator, dt, scale):
     return result
 
 
-def _mode(square, decay, tau, times, force, edges, scale):
+def _lag_curvature(square, decay, tau, load, slope, mid, radius, r, scale):
+    """Local filtered acceleration bound for an affine force, from left state."""
+    q, v, y = (Q(mid[i], scale) for i in (0, 1, 4))
+    eq, ev, ey = (Q(radius[i], scale) for i in (0, 1, 4))
+    v, ev = v*r, ev*r
+    accel = abs(load-square*q-decay*v)+square*eq+decay*ev
+    # z = q' - slope/square obeys the unforced oscillator. Its
+    # displacement impulse response is bounded by 1/sqrt(square).
+    inv = Q(isqrt(scale**2//square)+1, scale)
+    if decay**2 >= 4*square:
+        # Difference of two decays, or its repeated-root limit:
+        # convolve exp(-fast*t) with exp(-slow*t) <= 1.
+        inv = min(inv, 2/decay)
+    drift = slope/square
+    bound = abs(v-drift)+ev+accel*inv
+    # y' is a convex average of y'(0) and the velocity history.
+    initial = abs((q-y)/tau-drift)+(eq+ey)/tau
+    limit = (bound+max(bound, initial))/tau
+    return Q(-(-limit*scale//1), scale)
+
+
+def _mode(square, decay, tau, times, force, edges, scale, *, local=False):
     """Local coordinates q, v/r, F/r², F'/r³, filtered q, r times area."""
     exponent = (square.numerator.bit_length()-square.denominator.bit_length())//2
     r = Q(2)**exponent
@@ -74,6 +95,8 @@ def _mode(square, decay, tau, times, force, edges, scale):
             i += 1
         slope = (force[i+1]-force[i])/(times[i+1]-times[i])
         load = force[i]+(a-times[i])*slope
+        curvature = (_lag_curvature(square, decay, tau, load, slope, mid, radius, r, scale)
+                     if local else None)
         mid[2:4], radius[2:4] = _encode([load/r**2, slope/r**3], scale)
         mid[5] = radius[5] = 0
         if b-a not in transitions:
@@ -86,7 +109,7 @@ def _mode(square, decay, tau, times, force, edges, scale):
         else:
             velocity = (Q(mid[0], scale)-value)/tau
             uncertainty = (Q(radius[0], scale)+error)/tau
-        yield Q(mid[5], scale)/r, Q(radius[5], scale)/r, value, error, velocity, uncertainty
+        yield Q(mid[5], scale)/r, Q(radius[5], scale)/r, value, error, velocity, uncertainty, curvature
 
 
 def averages(square, decay, projection, times, force, windows, tau=None, *, bits=160, initial=0):
@@ -136,7 +159,7 @@ def clock_averages(square, decay, projection, times, force, windows, tau=None, *
 
 def _bounds(square, decay, projection, times, force, windows, tau, bits,
             offset_radius, rate_radius, labels=None, contrasts=None, initial=0, affine=False,
-            waveform=False):
+            waveform=False, local=False):
     if type(bits) is not int or bits < 32:
         raise ValueError("use at least 32 integer precision bits")
     times = list(map(_exact, times))
@@ -162,6 +185,9 @@ def _bounds(square, decay, projection, times, force, windows, tau, bits,
     values = np.zeros_like(prefix)
     velocities = np.zeros_like(prefix)
     curvature = np.full(len(rows), Q(0), object)
+    local = local and waveform and tau is not None
+    if local:
+        curvature = np.full((len(rows), len(edges)-1), Q(0), object)
     jerk = np.full(len(rows), Q(0), object)
     memory = np.asarray(initial, object)
     if memory.ndim == 0:
@@ -178,7 +204,7 @@ def _bounds(square, decay, projection, times, force, windows, tau, bits,
         mid, radius = np.array([scale, 0], object), np.zeros(2, object)
         values[:, 0, 0] = memory
         velocities[:, 0, 0] = -memory/tau
-        curvature += abs(memory)/tau**2
+        curvature += (abs(memory)[:, None] if local else abs(memory))/tau**2
         jerk += abs(memory)/tau**3
         for i, (a, b) in enumerate(zip(edges, edges[1:]), start=1):
             mid[1] = radius[1] = 0
@@ -202,10 +228,13 @@ def _bounds(square, decay, projection, times, force, windows, tau, bits,
                 jerk += 2*abs(p)*variation/tau
                 inv = Q(isqrt(2**(2*bits)//k)+1, 2**bits)
                 variation *= min(1, 2*inv/tau)
-            curvature += abs(p)*variation
-        pieces = _mode(k, d, tau, times, loads, edges, 2**bits)
+            if not local:
+                curvature += abs(p)*variation
+        pieces = _mode(k, d, tau, times, loads, edges, 2**bits, local=local)
         weights = np.column_stack((p, abs(p)))
-        for i, (mid, radius, value, error, v, e) in enumerate(pieces, start=1):
+        for i, (mid, radius, value, error, v, e, bound) in enumerate(pieces, start=1):
+            if local:
+                curvature[:, i-1] += abs(p)*min(variation, bound)
             velocities[:, i] += weights*[v, e]
             values[:, i] += weights*[value, error]
             prefix[:, i] += weights*[mid, radius]

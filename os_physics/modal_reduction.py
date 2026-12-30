@@ -170,7 +170,7 @@ def _history(boundaries, square, patterns, inputs, windows, tau, offset_s, rate,
 
 def scan_waveforms(mass, stiffness, square, modes, counts, times, loads, readout,
                    force, projection, decay, tau=None, *, mass_per_s, stiffness_s,
-                   subdivisions, bits=160):
+                   subdivisions, bits=160, local=False):
     """Enclose full minus retained response throughout the physical drive.
 
     Use the stacked histories and modal inputs of scan_histories. Split
@@ -179,7 +179,8 @@ def scan_waveforms(mass, stiffness, square, modes, counts, times, loads, readout
     report per readout. Interpolate both endpoints of samples_m linearly
     in times_s and widen by the piece's interpolation_m on either side.
     peak_abs_m encloses the supremum of the absolute error over all
-    pieces. Its lower bound is witnessed at witness_s.
+    pieces. Its lower bound is witnessed at witness_s. Set local=True
+    to also use piecewise velocity estimates for lagged readouts.
     """
     if type(subdivisions) is not int or subdivisions <= 0:
         raise ValueError("positive integer subdivisions required")
@@ -194,7 +195,7 @@ def scan_waveforms(mass, stiffness, square, modes, counts, times, loads, readout
             pieces = [piece for pair in zip(times, times[1:])
                       for piece in _partition(pair, subdivisions)]
             edges, values, curvature = _bounds(square, d, rows, times, f, pieces,
-                                                tau, bits, Q(), Q(), waveform=True)
+                                                tau, bits, Q(), Q(), waveform=True, local=local)
             traces = iter(zip(values, curvature, strict=True))
             for c, (gap, errors) in cuts.items():
                 waves = [_wave(edges, *next(traces), error) for error in errors]
@@ -207,12 +208,72 @@ def _wave(edges, values, curvature, mechanical):
     # The mechanical allowance is uniform. Interpolating it unchanged
     # leaves just the frozen waveform to charge for curvature.
     samples = [(y-e-mechanical, y+e+mechanical) for y, e in values]
-    extra = [curvature*(b-a)**2/8 for a, b in zip(edges, edges[1:])]
+    if np.ndim(curvature) == 0:
+        curvature = [curvature]*(len(edges)-1)
+    extra = [c*(b-a)**2/8 for a, b, c in zip(edges[:-1], edges[1:], curvature, strict=True)]
     low, at = max((max(Q(), a, -b), t) for t, (a, b) in zip(edges, samples, strict=True))
     high = max(max(map(abs, left+right))+e
                for left, right, e in zip(samples[:-1], samples[1:], extra, strict=True))
     return dict(times_s=list(edges), samples_m=samples, interpolation_m=extra,
                 peak_abs_m=(low, high), witness_s=at)
+
+
+def waveform_range(waves, weights, interval_s):
+    """Enclose a signed sum of scan_waveforms traces at one common time.
+
+    Supply one constant weight per trace and a closed physical time
+    interval, possibly a single instant. Different grids are allowed.
+    Uses the parabolic chord allowance implied by scan_waveforms.
+    The lower absolute peak is witnessed at witness_s.
+    """
+    from bisect import bisect_right
+
+    start, end = map(_exact, interval_s)
+    edges = {start, end}
+    sources = []
+    for wave, weight in zip(waves, weights, strict=True):
+        times = list(map(_exact, wave["times_s"]))
+        samples = [tuple(map(_exact, pair)) for pair in wave["samples_m"]]
+        errors = list(map(_exact, wave["interpolation_m"]))
+        if (len(times) < 2 or len(times) != len(samples) or len(times) != len(errors)+1
+                or any(x >= y for x, y in zip(times, times[1:]))
+                or any(a > b for a, b in samples) or any(e < 0 for e in errors)
+                or not times[0] <= start <= end <= times[-1]):
+            raise ValueError("require ordered enclosing waveforms covering the interval")
+        edges.update(t for t in times if start < t < end)
+        sources.append((times, samples, errors, _exact(weight)))
+    if not sources:
+        raise ValueError("at least one waveform required")
+    edges = sorted(edges)
+    if start == end:
+        edges.append(end)
+
+    def maximum(a, b, c):
+        # Maximize a*(1-u)+b*u+c*u*(1-u) on [0,1].
+        if abs(b-a) >= c:
+            return max(a, b)
+        return a+(b-a+c)**2/(4*c)
+
+    maxima, witnessed = [], []
+    for left, right in zip(edges, edges[1:]):
+        # Each side bounds sign*sum from above on this common piece.
+        for sign in (-1, 1):
+            a = b = c = Q()
+            for times, samples, errors, w in sources:
+                j = min(bisect_right(times, left)-1, len(times)-2)
+                h = times[j+1]-times[j]
+                x, y = (left-times[j])/h, (right-times[j])/h
+                k = sign*w
+                p, q = k*samples[j][k > 0], k*samples[j+1][k > 0]
+                e = 4*abs(k)*errors[j]
+                a += p+(q-p)*x+e*x*(1-x)
+                b += p+(q-p)*y+e*y*(1-y)
+                c += e*(y-x)**2
+            maxima.append(maximum(a, b, c))
+            witnessed.extend([(max(Q(), -a), left), (max(Q(), -b), right)])
+    low, at = max(witnessed)
+    return dict(range_m=(-max(maxima[::2]), max(maxima[1::2])),
+                peak_abs_m=(low, max(maxima)), witness_s=at)
 
 
 def _layout(n, keep, prefix, width):
