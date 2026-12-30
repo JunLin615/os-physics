@@ -2598,3 +2598,57 @@ axis or partition before interpreting narrow fronts.
 屈服位移、两倍屈服位移和行程切分后，32 点得到再入面积 20 mm²、
 耗散差 799.88 nJ，与独立移动条带积分一致。配对净流出估计 −82.0 pJ，
 仅分配半径已超过 24 nJ，不能据总量验证节点分配或判定符号。
+
+### Replay the same deposits across depths / 同一热源逐侧改变厚度离散
+
+Use strip52.json above. This comparison uses the **whole reset cycle**
+and reports µJ. It differs from the return-only contrast between laws.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_partner_depth test_partner_stripes test_partner_common_heat test_partner_square
+python -Werror -m benchmarks.shoe_partner_depth ../strip52.json --strip-order 2 --cuts-m 2e-7 4e-7 .002 --bins 1 --depth 1 0 --depth 2 0 --depth 2 2 --depth 8 2 --depth 8 8 --depth 16 8 --depth 16 16 --depth 32 16 --depth 32 32
+```
+
+Keep the same surface triangles, total 0.07198880008 J, moving heat
+allocation and mean contact matrices. The shoe is 20 mm thick and
+the plate 1 mm, insulated away from contact. Each pair gives layer
+counts with spacing graded quadratically from the interface. Plate
+count zero uses the averaged sheet. Volumes use linear tetrahedra with
+lumped heat capacity. Diagonalize each bin in the capacity metric.
+For rate λ and duration Δ, set z = −λΔ. A modal source contributes
+φ₁(z) to the end and φ₂(z) to the time mean per projected joule,
+where φ₁ and φ₂ integrate exp(zu) and (1−u) exp(zu) on [0,1].
+Use confluent hypergeometric functions to keep their zero-rate limits.
+Propagate sensitivities backwards. The tests compare a separate
+augmented matrix exponential. With identical deposits the sensitivity
+**difference** acts on the same allocation error. For distinct paths
+allow independent allocation errors.
+
+采用上述 strip52.json **清零全周期**，单位 µJ。固定两面三角形、总热量
+0.07198880008 J、移动热源分配和各格平均接触矩阵。垫块厚 20 mm，
+平板厚 1 mm，非接触边界绝热。从接触面起按二次规律布层，平板层数为
+零时沿用平均薄板。实体用一次四面体和集中热容。每格按热容度量分解，
+通过合流超几何函数求末态和均值对模态热源的响应，保留零率极限。
+反传灵敏度并与另一路增广矩阵指数比较。同一热源改厚度时，灵敏度之差
+作用于同一分配误差。不同路径则允许分配误差各自变化。
+
+| Shoe / plate layers 垫块 / 平板 | Out 流出 µJ | Change from previous ± shared radius 相对上行变化与共用半径 µJ |
+|---|---:|---:|
+| 1 / 0 | −17.033 | — |
+| 2 / 0 | +180.580 | +197.613 ± 0.002 |
+| 2 / 2 | −316.063 | −496.643 ± 12.165 |
+| 8 / 2 | +2721.691 | +3037.754 ± 0.333 |
+| 8 / 8 | +2427.264 | −294.428 ± 8.943 |
+| 16 / 8 | +3873.151 | +1445.888 ± 0.146 |
+| 16 / 16 | +3847.360 | −25.791 ± 1.963 |
+| 32 / 16 | +4230.083 | +382.723 ± 0.066 |
+| 32 / 32 | +4221.687 | −8.396 ± 1.014 |
+
+Both coarse reversals and large later shifts persist under allocation
+uncertainty alone. This uses just one heat bin per stroke. The radii
+exclude time, chord, spatial quadrature, mesh, equilibrium and rounding
+errors. No measured data. Check units before comparing with pJ contrasts.
+仅计分配误差，粗网格反号与后续大幅变化均保留。每程只用一个热步。
+半径未含时间、弦、空间求积、网格、平衡或舍入误差。非实测。与 pJ
+差值对照前需核对单位与比较对象。
