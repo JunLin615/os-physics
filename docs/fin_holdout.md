@@ -1887,3 +1887,43 @@ Skips are isolated there, so these hold constraints add nothing.
 刷新后新值不受约束，可吸收已有修正。合成五级台阶逐对相交、
 连续三点不相交，周期从无上界收紧至 0.6 秒。已评分例中漏更新
 间距下限大于两步，没有连续漏更新，故不再收紧。
+
+### A continuous correction on each code lattice / 原码格点上的连续修正
+
+```sh
+python -Werror -m benchmarks.fin_code_phase ../50ss1.csv ../50ss2.csv --rate 1e-5
+```
+
+Assume independent correction histories within a shared refresh period,
+exact 200 ms read spacing, 1/128 K code spacing, then an additive
+correction and nearest-centikelvin printing. Allow both ties. Use
+1/3200 K units. Half a printed bin is 16 and the raw spacing is 25.
+An isolated hold with identical readings can always fit a correction
+step ≤7 because two bins translated by this amount still overlap by
+at least 25. Consecutive mandatory updates in each record force the
+miss spacing above two ticks. A single refreshed reading fits any
+correction by choosing a fresh code. No restriction is put on code
+increments or the starting correction.
+
+When a held reading moves by one centikelvin, the correction must
+cross the shared bin boundary modulo 25 in the observed direction.
+Expand the last reachable correction interval by the allowed drift
+until the first read of the new pair. Measure the distance from the
+incoming side to the closest translated boundary. Any unused part of
+the step can extend beyond that boundary, giving the next interval.
+Test these conditions for every candidate schedule before intersecting
+periods.
+
+For correction slew 0, 1, 10 and 100 µK/s the two scored records give
+joint period suprema 200.26103, 200.26103, 200.27829 and 200.30558 ms.
+At zero slew the result differs from deterministic fixed printing
+because a tied code can be printed differently on successive reads.
+This is a deliberate relaxation. Physical converter phases, starting
+references, bandwidth and actual drift remain unknown.
+
+假设每路独立连续修正，共用刷新周期，允许舍入中点两种输出。保持
+同一码而示值相差一格时，修正必须沿变化方向穿过相邻显示格的公共
+边界。用 1/3200 K 为单位，按模 25 的格点计算到下个边界的最短有向
+距离，并保留该步剩余可达区间。限速每秒 0、1、10、100 微开时，
+周期上确界如上。零速也允许正好卡在边界时打印不同值，因此与固定
+确定性打印结果不同。未证实际固件、带宽及漂移。
