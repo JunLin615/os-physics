@@ -255,3 +255,52 @@ in the saved temperatures.
 重排后 [−0.727,−0.715] µK，但分段绝对和上界仍超过 1 µK，向上取整
 为 1.106 µK。144 步后降至 0.873 µK 以下，等距有符号区间仍高于
 +22.53 µK。未判断其他窗口、最优性、空间误差或保存温度的推进误差。
+
+## One schedule for several windows / 多窗共用保存时刻
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.panel_save_plan --intervals 64
+python -Werror -m benchmarks.panel_save_plan --intervals 256
+python -m benchmarks.panel_save_plan --nx 12 --ny 7 --denominator 4 --intervals 19 --emit-lag .0097 | os-physics - --fields grid_probes/half/grid_modal/sampling_audit/windows
+```
+
+Start with one interval on each side of the switch. For a segment
+and a window, the largest filter kernel over time occurs at the
+point nearest opening. With p the wait to the window and h the
+remaining window span at that point, maximize
+exp(−p/τ)(1−exp(−h/τ)) over the allowed lag range. For p>0 clamp
+h/log(1+h/p) to the range. Otherwise use its lower endpoint. Divide
+by the full window duration, multiply by segment length and cap at
+one. This bounds the segment kernel mass for **every** allowed lag.
+
+从关断两侧各一个区间开始。区间中最靠近开窗的点使滤波核最大。
+该点到窗口的等待时间为 p，剩余有效窗宽为 h。若 p>0，将
+h/log(1+h/p) 限制在滞后时间范围内，否则取最短滞后。上式最大值
+除以完整窗宽，再乘区间长度并与 1 取小，即可覆盖全部允许滞后。
+
+Multiply by the absolute modal chord bound from the grid audit.
+At each outer sensitivity endpoint sum over intervals, then take the
+larger result. Bisect the segment with the largest contribution over
+any window and endpoint. This greedy schedule assumes exact grid
+saves. It can overestimate by allowing different lags per segment.
+No optimality, floating-point or spatial guarantee. The emitted
+request checks one lag and returns whole and outer half traces for
+the mixture above. The last command uses a smaller grid.
+
+乘以上述分格模态弦差绝对界，在每个外层权重端点分别跨段求和，再取
+较大者。每次二分在各窗口及权重端点中贡献最大的区间。假设分格保存
+温度精确，允许各段独立取最坏滞后可能放宽界。不保证最优，也未包络
+浮点和空间误差。导出单一滞后供求解器复核，整层和外半层按上文
+组合。最后一条命令用较小网格。
+
+On the synthetic 128×20 grid at 156.25 µm, w in [½,¾], lag 8–12 ms,
+windows 90–110 and 115–150 ms, 64 total intervals give upper bounds
+of 59.81 and 54.79 µK against uniform bounds 989.90 and 477.10 µK.
+At 256 intervals the planned bounds fall to 3.45 and 3.08 µK.
+These compare estimates, not actual signed differences.
+
+合成 128×20 格、156.25 µm、外层权重 [½,¾]、滞后 8–12 ms，
+两窗 90–110 和 115–150 ms。共 64 段的误差上界为 59.81、54.79 µK，
+等距上界为 989.90、477.10 µK。共 256 段时规划上界降至 3.45、
+3.08 µK。此处比较上界，实际有符号差需另算。
