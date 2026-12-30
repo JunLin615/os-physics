@@ -129,3 +129,55 @@ def _bin_constraints(bins, areas, limits):
         return weights
 
     return np.vstack((matrix, -matrix)), np.r_[np.array(maxima, float), -np.array(minima, float)], repair
+
+
+def _partition_grid(triangles, grid, subdivisions):
+    """Intersect detector response cells with a common P1 aperture triangulation."""
+    import numpy as np
+    from .base_probe_patch import clip, cross
+
+    if not isinstance(grid, dict) or set(grid) != {"u", "v", "mass_bounds"}:
+        raise ValueError("response_cells needs u, v and mass_bounds")
+    def rational(x):
+        try:
+            return Q(x)
+        except (ZeroDivisionError, TypeError, OverflowError) as exc:
+            raise ValueError("expected finite cell coordinates and masses") from exc
+
+    if any(np.ndim(grid[k]) != 1 for k in ("u", "v")):
+        raise ValueError("expected two one-dimensional cell axes")
+    u, v = [list(map(rational, grid[k])) for k in ("u", "v")]
+    for axis in (u, v):
+        if not axis or axis[0] != 0 or axis[-1] != 1 or any(a >= b for a, b in zip(axis, axis[1:])):
+            raise ValueError("cell coordinates must increase from 0 to 1")
+    if np.shape(grid["mass_bounds"]) != (len(u)-1, len(v)-1, 2):
+        raise ValueError("give response mass bounds for each u,v cell")
+    polygons = [[tuple(map(Q, p)) for p in row["uv"]] for row in triangles]
+    sources, weights, pieces, bins, groups = [], [], [], [], []
+    for i, right in enumerate(u[1:]):
+        for j, top in enumerate(v[1:]):
+            left, bottom = u[i], v[j]
+            low, high = map(rational, grid["mass_bounds"][i][j])
+            area = (right-left)*(top-bottom)
+            if not 0 <= low <= area <= high <= 1:
+                raise ValueError("cell mass bounds must include the uniform response")
+            start = len(pieces)
+            cell = [(left, bottom), (right, bottom), (right, top), (left, top)]
+            for k, tri in enumerate(polygons):
+                poly = clip(tri, cell)
+                for m in range(2, len(poly)):
+                    points = [poly[0], poly[m-1], poly[m]]
+                    fraction = cross(*points)/2
+                    if fraction <= 0:
+                        continue
+                    pieces.append(dict(area=str(fraction), cell=[i, j], source=k,
+                                       uv=[list(map(str, p)) for p in points]))
+                    for p in points:
+                        sources.append(k)
+                        weights.append([float(cross(tri[l-2], tri[l-1], p)/cross(*tri))
+                                        for l in range(3)])
+            if sum(Q(piece["area"]) for piece in pieces[start:]) != area:
+                raise ArithmeticError("inconsistent response cell coverage")
+            groups.append((range(start, len(pieces)), low, high))
+            bins.append((range(start*subdivisions**2, len(pieces)*subdivisions**2), low, high))
+    return pieces, bins, groups, np.array(sources), np.array(weights)

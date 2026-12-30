@@ -8792,3 +8792,43 @@ scan case remains separate.
 在这些假设的扫描约束下，新投影判明后两种情况均超过 10 nm。
 40% 试探的条带质量恰为 0.35、0.35、0.15、0.15。原无条带约束
 结果继续单列。
+
+### Use a calibration grid on a density group / 密度组使用二维标定网格
+
+```sh
+python -m benchmarks.base_probe_cell_mass |
+  os-physics --analysis base_history - --fields density_groups/pair/retained/minimum_peak_m,density_groups/pair/retained/cell_mass
+```
+
+Optional response_cells uses increasing detector coordinate arrays
+u and v from 0 to 1. Each mass_bounds[i][j] gives lower and upper
+fractions of the total response over u interval i and v interval j.
+Use exact fractions as strings for nonbinary rationals. The grid moves
+with the aperture. This trial constructor needs each interval to include
+its cell area fraction, so it can repair centroids toward uniform.
+Each triangle in response_partition gives the source triangle index,
+cell indices and exact vertices in aperture coordinates. triangle_mass
+lists its subdivisions² trial masses in the order used for the original
+cap fit. cell_mass gives exact totals with v changing fastest.
+
+Clip the shared face partition before fitting. Transfer residual and
+motion bounds by nonnegative barycentric weights. For every lower
+projection enforce both the peak cap and the cell integrals over
+continuous densities. Calibration, clock and angle still apply to all
+the same gates. Single-axis results keep their original partition and
+do not impose the group grid. The witness is piecewise constant on the
+refined triangles. Floating modal traces and interpolation weights are
+not outward rounded.
+
+密度组可选 response_cells。u、v 为从 0 到 1 的递增探头坐标，
+mass_bounds[i][j] 是第 i 个 u 区间、第 j 个 v 区间内响应占总量
+的上下限。非二进制有理数可用精确分数字符串。网格随探头移动。
+此试探算法要求各区间包含本格面积分数，以便向均匀密度修复重心。
+response_partition 逐三角形给出源片编号、网格索引与精确局部顶点。
+triangle_mass 逐片列出 subdivisions² 个试探质量，次序同原限峰拟合。
+cell_mass 为各格精确合计，v 变化最快。
+
+先裁公共面片分区，按非负重心坐标转移残差和运动界。下界对每个投影
+同时考虑峰均比和连续面密度的各格积分。各窗仍共用标定、时钟与转角。
+单轴结果保留原剖分，不施加组标定网格。试探密度在细分三角形上分片
+为常数。浮点模态历程与插值权重未做向外舍入。

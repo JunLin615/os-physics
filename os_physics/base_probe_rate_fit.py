@@ -3,11 +3,9 @@ from itertools import product
 
 import numpy as np
 
-from .base_probe_cap import _support
-
 
 def rate_fit(rates, models, complete, traces, candidates, angles, rotations,
-             observed, effects, shifts, times, indices, vertices, areas, cap, radius_mm):
+             observed, effects, shifts, times, indices, vertices, support, radius_mm):
     """Bound one dual projection over every corner of a clock and angle cell."""
     theta = np.array([0.]) if angles is None else angles
     channels = models[0][1] is not None
@@ -37,7 +35,6 @@ def rate_fit(rates, models, complete, traces, candidates, angles, rotations,
                 raise ArithmeticError("nonfinite rate residual or curvature")
             rows[i, j] = low, high, response, bending, angle_curve, candidates(low, high, response)
 
-    ids = np.arange(indices.size).reshape(indices.shape)
     boxes = np.zeros((len(rates)-1, max(1, len(theta)-1), len(shifts)-1))
     for i, j, k in np.ndindex(boxes.shape):
         orientations = (j,) if angles is None else (j, j+1)
@@ -65,7 +62,7 @@ def rate_fit(rates, models, complete, traces, candidates, angles, rotations,
                 if radius_mm is not None:
                     field += vertices @ tilt-radius_mm*np.linalg.norm(tilt)
                 penalty = abs(np.einsum("gi,ngi->n", dual, response)).sum()
-                floor = min(floor, _support(field.ravel(), ids, areas, cap)-penalty)
+                floor = min(floor, support(field)-penalty)
             boxes[i, j, k] = max(boxes[i, j, k], floor)
     trial, i, j, k = min(((trial, i, j, k) for (i, j), row in rows.items()
                           for k, trial in enumerate(row[-1])), key=lambda item: item[0][0])
