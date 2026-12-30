@@ -7879,3 +7879,33 @@ endpoint_weights 按同序保留两套线性形函数权重，差值相等时仍
 合成取整数据无偏时可低于 1 nm。各窗两端 z 均加 200 nm 后，各标量
 差值误差仍可小于 1 nm，原始示值联合峰差为 196.75 至 199.14 nm。
 只核对固定网格相容性，不能判定偏移来源。
+
+### Common channel zero / 各轴共用零位
+
+```sh
+python -m benchmarks.base_probe_end_logs --radius-nm 100 |
+  os-physics --analysis base_history - --fields density_groups/pair/retained/minimum_peak_m,relative_probes/z/end_logs
+```
+
+Alternatively supply end_logs with start and end displacement log records
+per probe. Integrate calibrated piecewise linear samples over the nominal
+windows, then shift the predictions only. Inspect per-trace coverage and
+gaps. Any log covariance is descriptive and does not constrain this fit.
+Optional group zero_radius_m gives symmetric bounds in probe order on
+a constant added to the prediction at both positions and all windows.
+The witness reports zero_shift_m. The projected lower bound subtracts
+each radius times the absolute sum of that axis's projection coefficients.
+Taking absolute values before summing would let the zero change by gate.
+
+The synthetic reversed-gain traces reproduce the preceding biased means.
+They constrain the gate averages only. With z zero radius 100 nm and
+fixed x zero the joint peak lies between 97.32 and 99.39 nm. With
+200 nm a peak below 1 nm becomes possible. These radii are assumptions.
+
+各轴也可用 end_logs 中 start、end 两份位移记录。校准后按分段线性插值
+求标称窗均值，时偏仅平移预测。逐份检查覆盖和样本间隔。日志协方差仅供
+参考。组 zero_radius_m 按探头顺序给预测附加常数的对称界，跨窗跨位置
+共用，见证返回 zero_shift_m。投影下界减去各轴投影系数和的绝对值乘半径，
+先取绝对值会允许逐窗改零。合成负增益记录复现上例有偏均值，仅约束窗均。
+假定 x 零位固定，z 半径 100 nm 时峰差为 97.32 至 99.39 nm，200 nm
+时可低于 1 nm。
