@@ -121,6 +121,62 @@ link_W 内这些杆排在网格与普通热连接之后。初温和恒温须落�
 温区内，迭代限制在表内，禁止外推。停滞时应复核载荷、温区和数值尺度。瞬态
 仅在节点储热，杆按准稳态处理。
 
+## Solid heat storage from a table / 固体比热表与储能
+
+```sh
+os-physics examples/thermal-solid-storage.json --fields history_K,intervals
+```
+
+The synthetic two-cell plate receives 4 W for three seconds, then
+cools across a resistive contact. The second cell has a convective
+end face and a separate radiating area. The first cell passes the
+305 K table knot during heating. Inspect `history_K` and compare
+`intervals[].solid_J` with the input minus heat rejected. The
+example uses a coarse time grid to illustrate the data flow.
+
+For `kind="thermal"` use `solid_storage` with backward Euler. Each
+group lists distinct `nodes` (grid cells use the same x-fast order),
+a positive `mass_kg` **per node** or a vector in that order, a
+`source` string, and inline `csv_text`. Use exactly two columns,
+`T_K` or `T_C` and `cp_J_kgK`. Supply at least two increasing
+temperatures, positive in kelvin, and positive specific heats.
+For a grid, multiply density by cell volume to obtain each mass.
+The result echoes the groups with temperatures converted to kelvin.
+
+Each step stores m ∫ cp(T) dT between the previous and new temperatures,
+integrating the linear pieces across all intervening knots. Newton uses
+the endpoint heat capacity and can shorten steps near steep transitions.
+All temperatures must remain inside the table and any applicable
+conductivity range. This model covers sensible heat at fixed mass.
+Latent heat, hysteresis and changes of state are outside its scope.
+
+Omit constant heat capacities when tables cover all free solid nodes.
+In mixed networks set `capacity_J_K` (or grid `capacity_J_m3K`) to
+zero at each table node and positive on ordinary free nodes. Each
+node can have only one solid or fluid inventory. The signed joules in
+`solid_J` follow input group order and already count toward `stored_J`.
+Enable `path_energy` for per-node values. Passive sliding feedback uses
+the minimum tabulated heat capacity for its positivity check.
+
+示例为合成双单元板，首单元加热 4 W 共 3 秒后停热，经接触热阻向另一
+单元传热。后者端面对流，另有辐射面积。首单元升温跨过 305 K 表结点。
+读取 history_K，逐段比较输入减去散热与 solid_J。粗时间步仅演示流程。
+
+在 thermal 后向欧拉瞬态中添加 solid_storage。每组指定互异节点 nodes
+（网格以 x 最快），mass_kg 是**每个节点**的质量或按节点排列的质量向量，
+网格单元质量取密度乘体积。另给来源 source 和内嵌 csv_text，仅含 T_K 或
+T_C 与 cp_J_kgK 两列。至少两行，绝对温度为正且严格递增，比热为正。
+结果按组回传换成开尔文的表格。逐段储能为质量乘起止温度之间的比热
+积分，跨表结点分段线性积分，牛顿迭代用末温热容，陡变处可缩短迭代步。
+温度需落在比热与适用导热率表的共同范围，仅支持恒质量显热，不含潜热、
+相变或滞回。
+
+全部自由固体节点查表时可省略常热容。混合网络的查表节点将
+capacity_J_K 或网格 capacity_J_m3K 置零，普通自由节点给正值。
+同一节点只允许一份固体或流体储热模型。solid_J 按输入组顺序给出
+有符号储能变化，单位 J，已计入 stored_J。开启 path_energy 可查各节点。
+滑移被动反馈用表内最小热容检查正定性。
+
 ## Sparse direct solver · 稀疏直接求解
 
 Run `os-physics examples/thermal-sparse.json --fields factorizations,residual_W`.

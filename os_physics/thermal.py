@@ -175,7 +175,7 @@ def _enclosure(*, nodes, emissivity, source, area_m2=None, view_factors=None, ge
 
 def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convection=(), radiation=(), enclosures=(),
           times_s=None, initial_K=None, capacity_J_K=None, extra_power_W=None, integrator="backward_euler",
-          path_energy=False, coolant_streams=(), grid_probes=None):
+          path_energy=False, coolant_streams=(), grid_probes=None, solid_storage=()):
     """Steady balance, backward Euler or linear exponential propagation."""
     if type(path_energy) is not bool or (path_energy and times_s is None):
         raise ValueError("path_energy must be boolean and needs a transient network when enabled")
@@ -184,10 +184,14 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
     exponential = integrator != "backward_euler"
     if exponential and times_s is None:
         raise ValueError("exponential propagation requires times_s")
+    if not isinstance(solid_storage, (list, tuple)):
+        raise ValueError("solid_storage needs a list of solid node groups")
+    if solid_storage and (times_s is None or exponential):
+        raise ValueError("solid_storage requires a backward_euler transient")
     if grid_probes is not None:
         if grid is None:
             raise ValueError("grid_probes requires a grid")
-        series_allowed = (power_W is None and not fixed_K
+        series_allowed = (power_W is None and not fixed_K and not solid_storage
                           and not any(len(v) for v in (links, bars, convection, radiation,
                                                        enclosures, coolant_streams)))
     geometry = {}
@@ -369,6 +373,23 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
         for end in (i, j):
             lower[end] = max(lower[end], bar.t[0])
             upper[end] = min(upper[end], bar.t[-1])
+    solids = []
+    if solid_storage:
+        from ._solid_storage import SolidStorage
+        solid_nodes = np.zeros(n, bool)
+        solid_change = np.zeros(n)
+        solid_capacity = np.zeros(n)
+        for spec in solid_storage:
+            group = SolidStorage(spec, node)
+            ids = group.ids
+            if solid_nodes[ids].any() or fluid_nodes[ids].any():
+                raise ValueError("only one solid or fluid inventory per node")
+            solid_nodes[ids] = True
+            lower[ids] = np.maximum(lower[ids], group.t[0])
+            upper[ids] = np.minimum(upper[ids], group.t[-1])
+            solids.append(group)
+        if np.any(lower > upper):
+            raise ValueError("solid storage and conductivity tables do not overlap")
     if np.any(lower > upper):
         raise ValueError("bar conductivity intervals do not overlap at shared node")
 
@@ -388,11 +409,17 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
         times = _vector(times_s, len(times_s), "times_s")
         if len(times) < 2 or times[0] != 0 or np.any(np.diff(times) <= 0):
             raise ValueError("times_s must start at zero and increase strictly")
-        cap = _vector(capacity_J_K, n, "capacity_J_K")
+        cap = (np.zeros(n) if solids and capacity_J_K is None
+               else _vector(capacity_J_K, n, "capacity_J_K"))
         initial = _vector(initial_K, n, "initial_K")
         if np.any(cap[fluid_nodes]):
             raise ValueError("use zero capacity_J_K at inventory nodes")
-        if np.any(cap < 0) or np.any(cap[free & ~fluid_nodes] == 0):
+        constant = free & ~fluid_nodes
+        if solids:
+            if np.any(cap[solid_nodes]):
+                raise ValueError("use zero capacity_J_K at solid storage nodes")
+            constant &= ~solid_nodes
+        if np.any(cap < 0) or np.any(cap[constant] == 0):
             raise ValueError("capacity_J_K must be positive at every free node and nonnegative elsewhere")
         if np.any(initial <= 0) or np.any(initial[fixed] != temp[fixed]):
             raise ValueError("initial_K must be positive and match fixed_K")
@@ -419,13 +446,14 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
         steps = [1.]
 
     if np.any((temp < lower) | (temp > upper)):
-        raise ValueError("initial or fixed temperature outside bar conductivity range or fluid table")
+        raise ValueError("initial or fixed temperature outside bar conductivity range or fluid table"
+                         + (" or solid storage table" if solids else ""))
 
     # Topology and COO indices are shared by all steps and Newton updates.
     left = np.array([e[0] for e in edges] + [b.i for b in conductors] + [e[0] for e in exchanges], dtype=int)
     right = np.array([e[1] for e in edges] + [b.j for b in conductors] + [e[1] for e in exchanges], dtype=int)
     g0, slopes, refs = np.asarray([e[2:] for e in edges], float).reshape(-1, 3).T
-    nonlinear = bool(exchanges or conductors or fluids) or np.any(slopes) or np.any(rad)
+    nonlinear = bool(exchanges or conductors or fluids or solids) or np.any(slopes) or np.any(rad)
     rows = np.concatenate((np.arange(n), left, right, left, right, np.asarray(downstream, int)))
     cols = np.concatenate((np.arange(n), left, left, right, right, np.asarray(upstream, int)))
     if fluids:
@@ -459,6 +487,10 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
         residual = loss + storage * (t - previous) - power
         if fluids:
             residual += fluid_change/dt
+        if solids:
+            for group in solids:
+                solid_change[group.ids], solid_capacity[group.ids] = group.evaluate(t, previous)
+            residual += solid_change/dt
         ti, tj = t[left[regular]], t[right[regular]]
         g = g0 + slopes * ((ti + tj) / 2 - refs)
         if np.any(g <= 0):
@@ -491,6 +523,8 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
 
     def factorize(t, storage):
         entries = np.concatenate((h + 4 * rad * t**3 + storage, a, -a, b, -b, -transport))
+        if solids:
+            entries[:n] += solid_capacity/dt
         if fluids:
             entries[:n] += fluid_diagonal
             entries = np.concatenate([entries, *fluid_cross])
@@ -592,10 +626,24 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
                         and np.all(np.abs(change) <= 1e-9)):
                     break
                 candidate = temp[free] + change
-                if conductors or fluids:
+                if conductors or fluids or solids:
                     candidate = np.clip(candidate, lower[free], upper[free])
                     if np.array_equal(candidate, temp[free]) and np.any(change):
-                        raise ValueError("thermal solution stalled at bar conductivity range or fluid table")
+                        raise ValueError("thermal solution stalled at bar conductivity range or fluid table"
+                                         + (" or solid storage table" if solids else ""))
+                if solids:
+                    # A steep cp peak can send successive Newton updates
+                    # between opposite table limits. Shorten such steps.
+                    trial = temp.copy()
+                    for _ in range(20):
+                        trial[free] = candidate
+                        if np.min(candidate) > 0:
+                            test, _ = evaluate(trial, previous, storage)
+                            if np.max(abs(test[free])) < error:
+                                break
+                        candidate = (temp[free]+candidate)/2
+                    else:
+                        raise ValueError("solid storage iteration stalled, check table range and time step")
                 temp[free] = candidate
                 if not np.isfinite(temp).all() or np.any(temp <= 0):
                     raise ValueError("invalid temperature during iteration, check loads and material data")
@@ -614,9 +662,13 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
             stored = float(cap @ (temp - previous))
             if fluids:
                 stored += float(fluid_change.sum())
+            if solids:
+                stored += float(solid_change.sum())
             energy.append(dict(input_J=supplied, environment_J=environment,
                                sink_J=thermostat, stored_J=stored,
                                imbalance_J=supplied - environment - thermostat - stored))
+            if solids:
+                energy[-1]["solid_J"] = [float(solid_change[g.ids].sum()) for g in solids]
             if streams:
                 energy[-1]["coolant_J"] = coolant(average if exponential else temp, index, dt)
             if mixers:
@@ -631,6 +683,8 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
                 change = cap*(temp-previous)
                 if fluids:
                     change += fluid_change
+                if solids:
+                    change += solid_change
                 mismatch = supplied_node-exported-removed-sunk-change
 
                 def sample(value):
@@ -676,6 +730,8 @@ def solve(*, power_W=None, grid=None, links=(), bars=(), fixed_K=None, convectio
     if conductors or geometry:
         result["link_nodes"] = ([[i, j] for i, j, *_ in edges]
                                 + [[bar.i, bar.j] for bar in conductors])
+    if solids:
+        result["solid_storage"] = [g.summary for g in solids]
     if conductors:
         result["bar_sources"] = [bar.source for bar in conductors]
     return result
