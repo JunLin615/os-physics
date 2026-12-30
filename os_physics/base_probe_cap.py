@@ -45,6 +45,20 @@ def _support(values, indices, areas, cap):
     return float(level-Fraction(cap)*loss)
 
 
+def _repair(proposal, limits):
+    weights = [min(bound, max(0, Fraction(x))) for bound, x in zip(limits, proposal, strict=True)]
+    missing = 1-sum(weights)
+    for j, bound in enumerate(limits):
+        change = min(bound-weights[j], max(-weights[j], missing))
+        weights[j] += change
+        missing -= change
+        if not missing:
+            break
+    if sum(weights) != 1 or any(not 0 <= w <= b for w, b in zip(weights, limits, strict=True)):
+        raise ArithmeticError("density trial infeasible")
+    return weights
+
+
 def _trial(low, high, areas, cap):
     """Reconstruct a feasible piecewise constant density on the overlap triangles."""
     size, gates = low.shape
@@ -57,18 +71,9 @@ def _trial(low, high, areas, cap):
                      [1.], bounds=[(0., float(x)) for x in limits]+[(0., None)], method="highs")
     weights, dual = areas, np.zeros(gates)
     if result.success:
-        weights = [min(bound, max(0, Fraction(x))) for bound, x in zip(limits, result.x[:-1], strict=True)]
-        missing = 1-sum(weights)
-        for j, bound in enumerate(limits):
-            change = min(bound-weights[j], max(-weights[j], missing))
-            weights[j] += change
-            missing -= change
-            if not missing:
-                break
+        weights = _repair(result.x[:-1], limits)
         first, second = np.split(result.ineqlin.marginals, 2)
         dual = second-first
-    if sum(weights) != 1 or any(not 0 <= w <= b for w, b in zip(weights, limits, strict=True)):
-        raise ArithmeticError("density trial infeasible")
     interval = np.stack([np.asarray(weights, float) @ values for values in (low, high)], axis=1)
     return dict(peak_upper_m=float(abs(interval).max()), residuals_m=interval.tolist(),
                 triangle_mass=[str(x) for x in weights], support=dual.tolist(),
