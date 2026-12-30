@@ -11,7 +11,7 @@ from scipy.sparse import diags
 
 from benchmarks.replay_gap import coupon, solve
 from os_physics import _sparse, _stops
-from os_physics.contact_range import contact_moments
+from os_physics.contact_range import contact_moments, contact_range
 
 
 def area_band(traces, displacement_l2_m, depth):
@@ -27,7 +27,7 @@ def area_band(traces, displacement_l2_m, depth):
     return [max(0., endpoint(1, 0)), min(1., endpoint(-1, 1))]
 
 
-def audit(subdivisions, depth=10, *, update=None, signs=(1, 1, 1), shape=(4, 2, 1)):
+def audit(subdivisions, depth=10, *, update=None, signs=(1, 1, 1), shape=(4, 2, 1), verify=None):
     if len(signs) != 3 or any(type(x) is not int or abs(x) > 1 for x in signs):
         raise ValueError("expected three profile coefficients in {-1,0,1}")
     model = coupon()
@@ -72,6 +72,8 @@ def audit(subdivisions, depth=10, *, update=None, signs=(1, 1, 1), shape=(4, 2, 
             ids = list(sorted(tri))
             nodes = ids+[mids[p] for p in combinations(ids, 2)]
             faces.append(nodes)
+        if verify is not None:
+            verify(k, f, t, faces, coords, spring)
         if update is not None:
             field, details = update(k, f, t, field, faces, [gap(p) for p in coords], spring)
             result["rebalanced"] = details
@@ -80,6 +82,8 @@ def audit(subdivisions, depth=10, *, update=None, signs=(1, 1, 1), shape=(4, 2, 
         rows = [contact_moments(trace, 0, depth=depth) for trace in traces]
         error = result.get("rebalanced", {}).get("error", {}).get("displacement_l2_m")
         if error is not None:
+            minimum = min(contact_range(row, 0, node_error_m=error)[0] for row in traces)
+            result["minimum_excess_m"] = nextafter(float(minimum), -inf)
             result["equilibrium_share"] = area_band(traces, error, depth)
         # Nominal equal-area triangles. Display endpoints rounded to nearest.
         def mean(key, factor):
