@@ -227,3 +227,35 @@ def temporal_robin(start_nm, end_nm, rate_nm_s, dt, counts, order, *, depth=0):
             else:
                 later = later+block
     return earlier, later
+
+
+def frozen_temperature(local, required_J, capacity_J_K, free, observe, mass):
+    """One-step endpoint error from an exchange interval on a frozen pressure path.
+
+    required_J is dt*(rhs - system @ candidate) before moving Robin exchange.
+    All other loads and the preceding temperature are fixed. The exact moving
+    Robin endpoint derivative is positive semidefinite for affine temperature.
+    """
+    if mass not in ("consistent", "lumped"):
+        raise ValueError("unknown heat capacity")
+    capacity = np.asarray(capacity_J_K, float)
+    required = np.asarray(required_J, float)
+    ids = np.asarray(local["node_ids"])
+    limits = np.asarray(local["nodal_J"], float)
+    if (capacity.ndim != 1 or required.shape != capacity.shape or min(capacity) <= 0
+            or not np.isfinite(capacity).all() or not np.isfinite(required).all()
+            or limits.shape != (len(ids), 2) or not np.isfinite(limits).all()
+            or ids.dtype.kind not in "iu" or len(np.unique(ids)) != len(ids)
+            or np.any(ids < 0) or np.any(ids >= len(capacity))):
+        raise ValueError("expected positive capacities and finite nodal energy limits")
+    if np.any(limits[:, 0] > limits[:, 1]):
+        return dict(unresolved="inverted nodal intervals")
+    magnitude = abs(required)
+    magnitude[ids] = np.max(abs(required[ids, None]-limits), axis=1)
+    # P1 consistent element capacity = (I + 11ᵀ) / 5 times
+    # its diagonal lumped counterpart. Drop the nonnegative rank-one part.
+    diagonal = capacity[free]*(.2 if mass == "consistent" else 1.)
+    dual = np.linalg.norm(magnitude[free]/np.sqrt(diagonal))
+    station = dual*np.sqrt(observe[:, free].power(2) @ (1/diagonal))
+    return dict(max_free_K=float(dual/np.sqrt(min(diagonal))), station_K=station.tolist(),
+                max_station_K=float(max(station)))

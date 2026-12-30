@@ -2464,3 +2464,29 @@ interpolated path intervals. Loose intervals can miss errors.
 区间倒置或迭代失败均为未决。上例两种热容各两步均从 3 加到 4。
 test_fixture_retry 单步对照在深度 2 总量入界，但 21 号节点越界。
 仅核对插值轨迹区间的一致性，区间过宽仍可能漏检。
+
+### From nodal exchange to temperature / 从节点换热到温度
+
+With local moving heat enabled, inspect `shoe_heat.frozen_pressure_error`.
+Hold the previous temperature, mechanical path, step size and other
+discrete loads fixed. Compare the trial endpoint with the endpoint using
+exact exchange along that pressure path and affine temperature history.
+For the trial temperature subtract the nodal energy interval from the
+energy required by the other discrete equations. Let q bound the component
+magnitudes of this residual on free nodes. The endpoint operator dominates
+D, the diagonal lumped capacity (one fifth of it for consistent P1), since
+conduction, background exchange and the endpoint part of the moving Robin
+operator are positive semidefinite. For station row l, the temperature
+error is bounded in exact arithmetic by
+`norm(q/sqrt(D)) * norm(l/sqrt(D))`. The two-step example above gives
+maximum station estimates about 0.46 pK lumped and 2.29 pK consistent.
+These are conditional estimates without outward rounding. They omit
+previous-step, pressure feedback, spatial and time discretization errors.
+
+开启局部移动换热后，固定上步温度、力学轨迹、步长及其余离散载荷。
+用其余方程要求的能量减去试算温度对应的节点能量区间，取自由节点
+残差绝对值上限 q。导热、背景换热与仿射温度下移动 Robin 项的末态
+导数均半正定，故末态算子下界 D 可取集中热容对角阵，一致 P1 时取其
+五分之一。测点行 l 的温差界为上述两个范数之积。前述两步算例测点
+最大估计约为 0.46 和 2.29 pK。仅比较固定压力轨迹下换热积分及方程
+残差，未作定向舍入，不含前步、压力反馈及空间和时间离散误差。
