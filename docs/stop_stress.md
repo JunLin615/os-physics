@@ -986,3 +986,65 @@ free_m，勿重复计入，可另含间隙或独立平移。起始后绝热，�
 [−390.49,+8.68] μm 未决，六模态得 [−348.97,−25.50] μm。十二模态
 末段得 [+101.22,+239.25] μm，全程 [−3.06,+182.70] μm 仍跨零。
 计入热扩散遗漏模态，未计传感器、初始曲线、材料不确定性与浮点误差。
+
+### What must be known between depths? / 深度采样点之间需要哪些依据？
+
+```python
+from pathlib import Path
+import json
+from os_physics import solve
+case = json.loads(Path("examples/guide_profile.json").read_text())
+for e in (2.e-5,1.e-4):
+    uncertainty = dict(node_K=[e]*3, curvature_K_m2=[2.,20.])
+    for mean in (None,1.e-5):
+        if mean is not None:
+            uncertainty["mean_K"] = mean
+        result = solve(dict(case, profile_error=uncertainty,
+                            diffusivity_range_m2_s=[.95e-5,1.05e-5]))
+        print(e, mean, result["intervals"][0]["offset_m"][1], result["offset_m"][1])
+```
+
+For an initial_profile spline, profile_error can cover different true
+initial temperatures. Give absolute errors node_K at each depth and
+bounds curvature_K_m2 on the magnitude of the second spatial derivative
+between adjacent depths. All bounds must come from outside this calculation.
+On a gap of length h with nodal bounds a,b and curvature bound M, use
+the local error envelope (1−x)a + xb + M h² x(1−x)/2, 0 ≤ x ≤ 1.
+Integrate it and its square to bound the absolute mean error m and
+initial RMS error r. Optionally limit m further with mean_K from an
+independent estimate relative to the initial spline mean. If c is the
+RMS decay factor for the first nonconstant mode on a time step,
+the temperature RMS error is at most √(m² + c²(r²−m²)).
+Thus diffusion does not erase a possible uniform bias.
+
+For either input form, diffusivity_range_m2_s can specify a positive
+interval containing the nominal constant diffusivity. Use the lowest
+diffusivity for unknown modes. For the retained modes, on each side
+of nominal the absolute exponential difference is largest at the range
+endpoint. For rates a < b it peaks at log(b/a)/(b−a), clipped to the
+time step. Combine by spatial orthogonality, take the larger endpoint
+bound and convert to axial strain with |α|. All RMS fields in thermal
+except initial_tail_rms_K are strain quantities.
+
+In the synthetic run at ±5% diffusivity, the first z offset remains
+negative [−365.56,−12.23] μm at 20 μK nodal uncertainty. At 100 μK
+it spans [−399.99,+16.69] μm. Adding the separate 10 μK mean bound in
+that case reduces the full record to [−29.80,+211.10] μm, still unresolved.
+
+对 initial_profile 样条可加 profile_error，按深度给出各点绝对误差
+node_K 和相邻点间二阶空间导数绝对上界 curvature_K_m2。上界均须
+另有依据。间距 h、端点误差 a,b 和曲率界 M 时，局部误差包络为
+(1−x)a + xb + M h² x(1−x)/2，0 ≤ x ≤ 1。积分该式及其平方，得平均
+偏差绝对上界 m 和初始均方根上界 r。可用相对初始样条均值的独立估计
+mean_K 进一步限制 m。设 c 为第一非常数模态在时间段的均方根衰减因子，
+则温度误差均方根不超过 √(m² + c²(r²−m²))，扩散无法消除均匀偏差。
+
+两种输入均可用 diffusivity_range_m2_s 指定包含标称常扩散率的正区间。
+未知模态用最低扩散率。保留模态的指数差绝对值在标称值两侧分别取区间
+端点，按两衰减率 a < b 的峰值时刻 log(b/a)/(b−a) 截至本时段。
+空间正交合并后取两端上界较大者，乘 |α| 转成应变。thermal 中除
+initial_tail_rms_K 外的均方根均为应变量。
+
+合成例扩散率 ±5% 时，节点误差 20 μK 得首段 z 偏移 [−365.56,−12.23] μm，
+100 μK 时为 [−399.99,+16.69] μm。后者再加独立 10 μK 平均偏差界，
+全程收窄至 [−29.80,+211.10] μm，仍未决。

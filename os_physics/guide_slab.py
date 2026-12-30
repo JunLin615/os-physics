@@ -64,9 +64,52 @@ def spectrum(width_m, z_m, delta_K, modes):
     return dict(mean_K=float(mean), cosine_K=coefficients.tolist(), initial_tail_rms_K=float(bound))
 
 
+def _decay(rate, t):
+    exponent = 2*rate*np.diff(t)
+    mean = np.divide(-np.expm1(-exponent), exponent, out=np.ones_like(exponent), where=exponent > 0.)
+    return np.exp(-rate*(t[:-1]-t[0]))*np.sqrt(mean)
+
+
+def _profile_error(profile, errors, slow, t):
+    """Bound whole-profile uncertainty, separating the conserved mean."""
+    if not isinstance(errors, dict) or set(errors)-{"mean_K"} != {"node_K", "curvature_K_m2"}:
+        raise ValueError("profile_error requires node_K and curvature_K_m2 and optionally mean_K")
+    z = np.asarray(profile["z_m"], float)
+    h = np.diff(z)
+    node = _table(errors["node_K"], z.shape, "node_K", True)
+    curve = _table(errors["curvature_K_m2"], h.shape, "curvature_K_m2", True)*h**2
+    a, b = node[:-1], node[1:]
+    # Integral of ((1-x)a + xb + curve*x*(1-x)/2)^2 on [0,1].
+    square = h @ ((a*a+a*b+b*b)/3+curve*(a+b)/12+curve**2/120)/z[-1]
+    mean = h @ ((a+b)/2+curve/12)/z[-1]
+    if "mean_K" in errors:
+        if not _number(errors["mean_K"]) or errors["mean_K"] < 0.:
+            raise ValueError("nonnegative mean_K required")
+        mean = min(mean, errors["mean_K"])
+    return np.sqrt(mean**2+max(0., square-mean**2)*_decay(slow, t)**2)
+
+
+def _diffusivity_error(width, values, nominal, ends, t):
+    """Spatial RMS from the largest per-mode decay change at either endpoint."""
+    k2 = (np.arange(1, len(values)+1)*np.pi/width)**2
+    elapsed = t-t[0]
+    envelope = np.zeros(len(t)-1)
+    for diffusivity in ends:
+        if diffusivity == nominal:
+            continue
+        low = min(diffusivity, nominal)
+        diff = abs(diffusivity-nominal)
+        peak = np.log1p(diff/low)/diff
+        arg = np.clip(peak, np.outer(elapsed[:-1], k2), np.outer(elapsed[1:], k2))
+        change = np.exp(-low*arg)*(-np.expm1(-diff*arg))
+        envelope = np.maximum(envelope, np.linalg.norm(change*values, axis=1)/np.sqrt(2.))
+    return envelope
+
+
 def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, times_s, load_N, skew_m, free_m,
           diffusivity_m2_s, axial_cte_per_K, cosine_K=None, *, initial_profile=None, nu=0., elastic_range=None,
-          stiffness_range_N_m3=None, degree=4, pixels=32, panels=8, guide_min_N_m3=None):
+          stiffness_range_N_m3=None, degree=4, pixels=32, panels=8, guide_min_N_m3=None,
+          profile_error=None, diffusivity_range_m2_s=None):
     """One-way heat to quasistatic contact, with piecewise linear external driving."""
     if (initial_profile is None) == (cosine_K is None):
         raise ValueError("choose cosine_K or initial_profile")
@@ -76,16 +119,29 @@ def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, times_s, load_N, skew
         profile = spectrum(width_m, **initial_profile)
         cosine_K = profile["cosine_K"]
     data = projection(width_m, times_s, diffusivity_m2_s, axial_cte_per_K, cosine_K)
+    t = np.asarray(times_s, float)
+    slow = diffusivity_m2_s
+    if diffusivity_range_m2_s is not None:
+        limits = _table(diffusivity_range_m2_s, (2,), "diffusivity_range_m2_s")
+        if not 0. < limits[0] <= diffusivity_m2_s <= limits[1]:
+            raise ValueError("diffusivity range must be positive and contain nominal value")
+        slow = limits[0]
+        change = abs(axial_cte_per_K)*_diffusivity_error(width_m, cosine_K, diffusivity_m2_s, limits, t)
+        data.update(diffusivity_rms=change.tolist(),
+                    axial_strain_error_rms=(change+data["axial_strain_error_rms"]).tolist())
+    if profile_error is not None:
+        if initial_profile is None:
+            raise ValueError("profile_error requires initial_profile")
+        error = abs(axial_cte_per_K)*_profile_error(initial_profile, profile_error, slow*(np.pi/width_m)**2, t)
+        data.update(profile_error_rms=error.tolist(),
+                    axial_strain_error_rms=(error+data["axial_strain_error_rms"]).tolist())
     if initial_profile is not None:
         model, _ = _model(length_m, width_m, E_Pa, stiffness_N_m3, normal, nu,
                           elastic_range, stiffness_range_N_m3, guide_min_N_m3)
-        t = np.asarray(times_s, float)
         motion = model.nx*length_m*axial_cte_per_K*profile["mean_K"]
         free_m = _table(free_m, t.shape, "free_m")+motion
-        rate = diffusivity_m2_s*(np.pi*(len(cosine_K)+1)/width_m)**2
-        decay = 2*rate*np.diff(t)
-        factor = np.sqrt(np.divide(-np.expm1(-decay), decay, out=np.ones_like(decay), where=decay>0.))
-        tail = abs(axial_cte_per_K)*profile["initial_tail_rms_K"]*np.exp(-rate*(t[:-1]-t[0]))*factor
+        rate = slow*(np.pi*(len(cosine_K)+1)/width_m)**2
+        tail = abs(axial_cte_per_K)*profile["initial_tail_rms_K"]*_decay(rate, t)
         data.update(profile=profile, mean_motion_m=motion, tail_rms=tail.tolist(),
                     axial_strain_error_rms=(tail+data["axial_strain_error_rms"]).tolist())
     history = dict(load_N=load_N, skew_m=skew_m, free_m=free_m,
