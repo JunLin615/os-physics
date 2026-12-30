@@ -305,8 +305,16 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
           loads_N=None, gravity_m_s2=(0,0,0), delta_K=None, tractions=(), order=1, foundations=(), prescribed_m=(),
           traction_jump_count=0, force_sections=None, strain_gauges=None, rollers=(), stops=(), midpoint_axes=None, energy_audit=False,
           midpoint_loads_N=(), cell_mean_K=None, cell_variance_K2=None, stop_bounds_depth=None,
-          stop_observations=None, stop_secant_segments=None, stop_gap_errors_m=None, cell_covariance_K=None):
+          stop_observations=None, stop_secant_segments=None, stop_gap_errors_m=None, cell_covariance_K=None,
+          stop_stiffness_relative_errors=None):
     """Stress at centroid or cell average with cell_mean_K. DOFs xyz per node."""
+    if stop_stiffness_relative_errors is not None and (
+            stop_observations is None or not isinstance(stop_stiffness_relative_errors, list)
+            or len(stop_stiffness_relative_errors) != len(stops)
+            or any(type(e) not in (int, float) or not 0 <= e < 1 or (e and "gap_m" not in spec)
+                   for e, spec in zip(stop_stiffness_relative_errors, stops))):
+        raise ValueError("stop_stiffness_relative_errors needs observations and one limit in [0,1) "
+                         "per stop, zero for bilateral guides")
     if stop_gap_errors_m is not None and (
             stop_observations is None or not isinstance(stop_gap_errors_m, list)
             or len(stop_gap_errors_m) != len(stops)
@@ -458,7 +466,8 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
 
                 fields["stop_shift"] = estimate(x, tetrahedra, edges, K, f, u, tangent,
                                                 stops, faces, stop_observations, stop_bounds_depth,
-                                                stop_secant_segments, stop_gap_errors_m)
+                                                stop_secant_segments, stop_gap_errors_m,
+                                                stop_stiffness_relative_errors)
     if rollers:
         coords = x if edges is None else np.vstack((x,x[np.asarray(edges)].mean(axis=1)))
         fields["roller_resultants"],cartesian = guide_forces(rollers,recovery,coords,reaction)

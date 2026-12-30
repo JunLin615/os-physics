@@ -20,7 +20,8 @@ def _row(terms, size):
     return row
 
 
-def estimate(x, cells, edges, stiffness, load, u, tangent, stops, faces, observations, depth, segments, gap_errors):
+def estimate(x, cells, edges, stiffness, load, u, tangent, stops, faces, observations, depth, segments, gap_errors,
+             stiffness_errors=None):
     """Use the coercive elastic part and monotonicity of the exact contact force."""
     h = tangent.T @ stiffness @ tangent
     residual = tangent.T @ (stiffness @ u-load)
@@ -54,19 +55,34 @@ def estimate(x, cells, edges, stiffness, load, u, tangent, stops, faces, observa
         return rows
 
     allowance = 0.
-    for face, normal, values, missed, _, _ in faces:
-        rows = trace(face, normal)
-        residual += values @ rows
-        if missed:
-            # Quadratic Bernstein rows bound the dual norm at every point.
-            allowance += missed*max(map(dual, _bernstein(rows)))
+    errors = stiffness_errors or [0.]*len(stops)
+    variations = []
+    source = iter(faces)
+    for stop, error in zip(stops, errors):
+        if "gap_m" not in stop:
+            continue
+        variation = np.zeros_like(residual)
+        for _ in stop["faces"]:
+            face, normal, values, missed, _, _ = next(source)
+            rows = trace(face, normal)
+            force = values @ rows
+            residual += force
+            if error:
+                variation += error*force
+            if missed:
+                # Quadratic Bernstein rows bound the dual norm at every point.
+                allowance += (1+error)*missed*max(map(dual, _bernstein(rows)))
+        if error:
+            variations.append(variation)
+    stiffness_bound = sum(map(dual, variations), 0.)
     size = dual(residual)
     # A full face needs only degree-four quadrature, even for a moving P2 cut.
     groups = [{key: stop[key] for key in ("faces", "normal", "gap_m", "stiffness_N_m3")}
               for stop in stops if "gap_m" in stop]
     b, area, _, patches = _samples(groups, x, cells, edges, len(u))
-    for section, _, k, _, _ in patches:
-        area[section] *= k
+    unilateral = [e for stop, e in zip(stops, errors) if "gap_m" in stop]
+    for (section, _, k, _, _), error in zip(patches, unilateral, strict=True):
+        area[section] *= k*(1+error)
     z = b @ tangent
     if h.shape[0]:
         closed = h+z.T @ diags(area) @ z
@@ -90,25 +106,28 @@ def estimate(x, cells, edges, stiffness, load, u, tangent, stops, faces, observa
     # Completing the square in the contact seminorm gives one half of
     # the square root of the gap quadratic form as an elastic allowance.
     full_gap = 0.
-    for spec, error in zip(stops, gap_errors):
+    for spec, error, relative in zip(stops, gap_errors, errors):
         if error:
             for face in spec["faces"]:
                 a, b, c = x[face]
-                full_gap += .5*np.linalg.norm(np.cross(b-a, c-a))*spec["stiffness_N_m3"]*error**2
+                full_gap += .5*np.linalg.norm(np.cross(b-a, c-a))*spec["stiffness_N_m3"]*error**2*(1+relative)
     gap_bound = .5*np.sqrt(full_gap)
     partial_gap = []
     indices = []
 
     def report(compliance, gap, collect=False, response=None):
         correction, spread = compliance(residual)
-        extra = allowance+gap
+        extra = allowance+gap+stiffness_bound
+        # Scale each stop's nominal contact load before changing penetration.
+        responses = [compliance(v) for v in variations]
         def half_width(g, index=None):
             gain = dual(g)
             deviation = compliance(g)[1]
             shift = gain*gap+(gap_errors[index] if index is not None else 0.)
             if response is not None:
                 shift = min(shift, response(g, deviation, index))
-            return .5*spread*deviation+gain*allowance+shift
+            stiffness_shift = sum(abs(g @ midpoint)+.5*width*deviation for midpoint, width in responses)
+            return .5*spread*deviation+gain*allowance+shift+min(gain*stiffness_bound, stiffness_shift)
 
         readings = {}
         for name, terms in observations.items():
@@ -141,6 +160,8 @@ def estimate(x, cells, edges, stiffness, load, u, tangent, stops, faces, observa
                     # The true equilibrium lies inside the first pass controls.
                     scale = area_m2*stop["stiffness_N_m3"]
                     low, high = _path_matrices(p, center, limits, scale, depth, segments)
+                    low *= 1-errors[index]
+                    high *= 1+errors[index]
                     partial_gap.append(gap_errors[index]**2*high.sum())
                     indices.append(index)
                     maps.append(csr_matrix(rows))
@@ -148,7 +169,8 @@ def estimate(x, cells, edges, stiffness, load, u, tangent, stops, faces, observa
                     upper.append(csr_matrix(high))
                 limits = _midpoints(limits)
                 for j, field in enumerate((center-limits, center+limits)):
-                    estimate_face = face_bounds(area_m2, field, stop["stiffness_N_m3"], depth)
+                    k = stop["stiffness_N_m3"]*(1+(2*j-1)*errors[index])
+                    estimate_face = face_bounds(area_m2, field, k, depth)
                     sums[:, j] += [estimate_face[key][j] for key in
                                    ("active_area_m2", "compression_N", "energy_J")]
             equilibrium.append(dict(stop=index, active_area_m2=sums[0].tolist(),
@@ -157,7 +179,9 @@ def estimate(x, cells, edges, stiffness, load, u, tangent, stops, faces, observa
 
     result = report(compliance, gap_bound, collect=segments is not None)
     result.update(residual_sqrtJ=float(size), strip_allowance_sqrtJ=float(allowance),
-                  bound_sqrtJ=float(size+allowance+gap_bound))
+                  bound_sqrtJ=float(size+allowance+gap_bound+stiffness_bound))
+    if stiffness_errors is not None:
+        result["stiffness_allowance_sqrtJ"] = float(stiffness_bound)
     if segments is not None:
         result["segments"] = segments
         try:
