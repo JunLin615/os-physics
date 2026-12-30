@@ -3115,3 +3115,26 @@ quadrature, physical pairing and omitted thermal feedback unresolved.
 在 147 点变化 +168.94 nK，588 点变化 +212.74 nK，其中热源 +214.96、
 换热 −2.28、交互 +0.068 nK。2→4 步另取 591 点变化 +30.99 nK。
 公共重放仍未解决平衡求积、实际配对和热反馈。
+
+#### Earlier heat in the return window / 返回窗口中的余热
+
+`python -m benchmarks.shoe_strip_preheat` assumes 1 ms each for
+preparation, outward motion and return on the +160 nm path. During
+preparation hold the first pressure and spread its endpoint loss
+uniformly in time. The last two legs use interpolated pressure and
+motion. Separately propagate each stage's heat and the full sequence
+with the same bath. Each input is integrated over the source stage,
+while bath heat and mean temperature refer to the final 1 ms only.
+
+With eight bins per stage and level 1, preparation, outward motion and
+return contribute 452.715, 16.608 and 7.286 µK to 476.609 µK in the
+1 mm strip. Superposition assumes frozen mechanics and a linear thermal
+model. The dominant term depends on the assumed initial loading.
+The original unshifted pairing failure remains.
+
++160 nm 轨迹的准备、去程、返回各 1 ms。准备段保持初始压力，将首步
+端点耗散均匀铺开。其余两段按压力和运动线性插值。在同一换热历史上
+分别推进三段热源及总热源。输入按发热阶段计，热浴收热与曝光均温仅
+计末 1 ms。每段八格一级积分，1 mm 测区准备、去程和返回分别贡献
+452.715、16.608、7.286 µK，总计 476.609 µK。叠加依赖冻结力学和线性
+传热，主项依赖准备假设。原无偏置配对失败保留。
