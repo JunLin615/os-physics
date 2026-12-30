@@ -4248,3 +4248,55 @@ brackets can be sensitive to the dependency stack.
 运算假设下，整个独立偏移方框内仍超过 10 nm。同时提前 399 ns 的
 直接计算结果为 9.999997618 nm。未计 Ritz 组装、矩阵指数及特征向量
 误差。继续缩小范围时需检查依赖变化。
+
+### Separate the modal solve from propagation / 分离模态求解和时间推进
+
+Use new NPZ paths. A here is Python 3.12.14, NumPy 2.6.0, SciPy
+1.18.1 and mpmath 1.4.1. C is Python 3.13.5, NumPy 2.2.4, SciPy
+1.15.3 and mpmath 1.3.0. Run from the same source directory.
+Set A and C to paths to the respective interpreters.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.
+"$A" -Werror -m benchmarks.base_probe_cross_replay --write ../modal-a.npz
+"$A" -Werror -m benchmarks.base_probe_cross_replay --read ../modal-a.npz
+"$C" -Werror -m benchmarks.base_probe_cross_replay --read ../modal-a.npz
+"$C" -Werror -m benchmarks.base_probe_cross_margin --radii-ns 398 398.2 398.3 398.4 399
+```
+
+Use a trusted archive from this calculation. It stores squared frequencies,
+patch projections, modal force histories, damping, knots and lag. The
+input_sha256 covers array names, shapes, data types and C-order bytes.
+The edge times remain visible in each result. A positive advance moves
+both edges earlier. The archive bypasses spatial assembly, the eigensolve,
+load and observation projections and damping construction.
+
+A、C 环境如上，令两个变量分别为解释器路径。在同一源码目录运行，
+写入新文件，只读取可信的本算例档案。归档角频率平方、测区投影、
+模态力、阻尼、时间节点和滞后。input_sha256 包含各数组名、形状、
+类型及按 C 顺序排列的字节。各结果另列实际窗时刻，正值表示两端
+同时提前。回放时跳过空间组装、本征求解、载荷和观测投影及阻尼构造。
+
+For a 398.3 ns advance, on this machine the comparison changes side.
+
+| Modal input / 模态输入 | Propagation / 推进 | Norm / 范数 nm | ≤10 nm |
+|---|---|---:|---|
+| A | A | 9.999999898954341 | yes / 是 |
+| C | C | 10.000000196071683 | no / 否 |
+| A | C | 9.999999898825395 | yes / 是 |
+
+The A input hash was
+`e72dfd0c6c6bc6dab044c5d2358ec24f85593b599ef130d43e7c755ecdb7b5ab`.
+Replaying A on A reproduced the JSON byte for byte. For frozen A
+input the C−A norm difference was −1.29e−19 m, compared with
++2.97e−16 m for the two independent stacks. Changing the input to
+the time solver matters here. This comparison alone cannot separate
+assembly, eigensolver and projection effects. Both stacks miss at
+398 ns and meet at 399 ns. The nominal registered failure stands.
+
+本机在同时提前 398.3 ns 时出现判定变化。A 的输入摘要如上，
+A 回放 A 的 JSON 逐字节相同。冻结 A 的输入只换 C 推进时，
+范数差 C−A 为 −1.29e−19 m，两套环境各自完整计算时约为
++2.97e−16 m。可确认时间推进之前的输入变化影响判断，未单独区分
+组装、特征求解及投影误差。两栈在 398 ns 时均越限，399 ns 时均
+达标。保留标称预登记失败。
