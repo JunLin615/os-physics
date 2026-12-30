@@ -98,3 +98,47 @@ class MeanBound(unittest.TestCase):
         for changes in [dict(near=[[2.5,1]]),dict(minimum_near_K=1)]:
             with self.assertRaises(ValueError):
                 compare([run,run],checks,98000,1,100,5000,(1.,1.),2,dict(spec,**changes))
+
+
+class Offset(unittest.TestCase):
+    def test_translation(self):
+        from benchmarks.fin_apertures import centred_profile, spatial_price
+        p = centred_profile([[1,1]], [[-.7,.3,2],[.3,1.3,2]])
+        self.assertEqual(F(p["shift_mm"]),F(3,10))
+        self.assertEqual(p["curvature_bins_mm_mm2"],[])
+        self.assertEqual(spatial_price(dict(p,near_radius_mm=1),.006),0)
+
+    def test_quadratic(self):
+        from benchmarks.fin_apertures import centred_profile
+        p = centred_profile([[1,1]], [[-1,3,1]])
+        # 1/2 of the difference of central second moments.
+        self.assertEqual(sum(F(w) for x,w in p["curvature_bins_mm_mm2"]),F(1,2))
+
+    def test_complex_temperature(self):
+        from benchmarks.fin_apertures import centred_profile, spatial_price
+        bins = [[-1,0,1.1],[0,1,.9]]
+        p = dict(centred_profile([[1,1]], bins), near_radius_mm=1.)
+        self.assertEqual(F(p["shift_mm"]),F(-1,20))
+        x,w = np.polynomial.legendre.leggauss(32)
+        for d in [5.,7.,9.]:
+            for omega in [.01,1,20,100]:
+                q = np.sqrt((.1+1j*omega)/4)
+                def field(z):
+                    return np.exp(-q*z)+np.exp(-q*(284-z))
+                near = w @ abs(field(x))/2
+                approx = w @ field(d-.05+x)/2
+                actual = sum(h*(w @ field(d+(l+r+x*(r-l))/2))/4 for l,r,h in bins)
+                self.assertLess(abs(actual-approx), near*spatial_price(p,(d-.05)/1000))
+
+    def test_transfer(self):
+        run = (np.arange(5)/5,np.arange(5)*.1,np.zeros(5))
+        mark = dict(end_s=.8, checks_s=[])
+        checks = dict(kind="clock_checks",source="synthetic",scale=[1,1],rate=0,
+                      runs=dict(first=mark,second=mark))
+        spec = dict(near=[[1,1]],far_bins=[[-1,0,1.1],[0,1,.9]],minimum_near_K=-.5)
+        row = compare([run,run],checks,98000,1,100,5000,(1.,1.),2,spec)
+        self.assertAlmostEqual(row["rows"][0]["effective_mm"][0],4.95*np.sqrt(15/18))
+        self.assertAlmostEqual(row["rows"][-1]["effective_mm"][1],8.95*np.sqrt(15/12))
+        for invalid in [[], [[0,1]], [[1,0,1]], [[0,1,0]], [[0,2,1],[1,3,1]], [[-4,-3,1]]]:
+            with self.assertRaises(ValueError):
+                compare([run,run],checks,98000,1,100,5000,(1.,1.),2,dict(spec,far_bins=invalid))

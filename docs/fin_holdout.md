@@ -2887,3 +2887,38 @@ to inspect B for each run.
 相同两档损失下，最多连续漏一次的 96 格条件数值下限约为
 .038937/.037388 K，漏两次约为 .016570/.014888 K。0.1 K 仍未决，
 未认证舍入及真实测区参数。
+
+### Off-centre far sensitivity / 远端灵敏度偏心
+
+Use `benchmarks/fin_asymmetric.json` in place of the near-bound file.
+Keep the symmetric near sensor and the same lower bound. Each far bin
+lists left and right offsets in mm from the fixture mark, positive
+toward the tip, and a constant nonnegative density. Gaps are insensitive.
+The example weights the upstream and downstream halves by 1.1 and 0.9.
+The centroid moves −0.05 mm. Shift the entire physical spacing range
+from [5,9] to [4.95,8.95] mm **before** the conductivity scaling.
+The new point model averages using the near profile at this shifted site.
+
+In coordinates relative to the centroid subtract the near density from
+the normalised far density. Its second primitive P starting from zero
+vanishes beyond both profiles because mass and first moment cancel.
+Twice integrating by parts gives the remaining response difference as
+the integral of P times field curvature. Split each bin at eighths.
+On an interval of length w, the three quadratic Bernstein coefficients
+are P(left), P(left)+wP′(left)/2 and P(right). The integral of |P|
+is at most w/3 times their absolute sum. Compute these areas rationally.
+Use the previous 2.63/m² bound with the left edge for each direct path
+and the maximum absolute centred radius for reflections. Pure translations
+have no residual. Keep both centred spans downstream of the near span.
+This is a synthetic sensitivity hypothesis, with the same initial-state
+and floating-point limitations as above.
+
+改用 benchmarks/fin_asymmetric.json。近端仍对称，远端各行给出
+相对安装标记的左右偏移（毫米，朝绝热端为正）和常灵敏度，间隙为零。
+上、下游半区密度 1.1 和 0.9 使重心移动 −0.05 毫米。先平移整个实际
+间距范围再折算导热率。以此重心为原点，归一化远端密度减去近端密度，
+质量差和一阶矩差均为零。二次原函数 P 在测区外为零。分部积分两次，
+余差为 P 与温场曲率乘积的积分。各段八等分，以二次 Bernstein 系数
+绝对值之和乘段宽的三分之一控制 |P| 的积分。直达路径按每段左端计
+最短距离，反射按最大半径。仅平移时余差为零。两测区均须完全位于
+近端下游。保持上述初场限制，未认证舍入，未测得该分布。

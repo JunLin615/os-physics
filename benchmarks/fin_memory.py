@@ -370,9 +370,10 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
         raise ValueError("kernel skew requires a continuous near band or averaged slew")
     low, high = loss
     kmin, kmax = k_range if k_range is not None else (k, k)
-    if not (0 < low <= high < np.inf and 0 < kmin <= kmax < np.inf
-            and .009*np.sqrt(k*high/kmin) < L
-            and .009*np.sqrt(kmax/kmin) < L-.008):
+    shift = .001*float(F((spatial_mismatch or {}).get("shift_mm",0)))
+    if not (0 < low <= high < np.inf and 0 < kmin <= kmax < np.inf and shift > -.005
+            and (.009+shift)*np.sqrt(k*high/kmin) < L
+            and (.009+shift)*np.sqrt(kmax/kmin) < L-.008):
         raise ValueError("check relative loss range and conductivity scaling")
     alpha = k/(RHO*C)
     interval = max(np.max(np.diff(t)) for t, a, b in runs)
@@ -406,7 +407,7 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
     rows = []
     # Scale lengths by sqrt(reference k / actual conductivity), preserving d²/alpha.
     scale = np.sqrt(k/kmax)
-    edges = np.linspace(.005*scale, .009*np.sqrt(k/kmin), cells+1)
+    edges = np.linspace((.005+shift)*scale, (.009+shift)*np.sqrt(k/kmin), cells+1)
     losses = sorted({low, high})
     space = {}
     omitted = np.zeros(len(runs))
