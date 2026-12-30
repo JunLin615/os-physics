@@ -4679,3 +4679,28 @@ the represented weight inside the original rectangle separately.
 Even the largest-magnitude 2.5 mm square reading misses the nominal
 continuum interval. The represented footprint differs from the requested
 one. 最小方区的虚功读数全在标称连续体界外，实际测区已改变。
+
+### Is leakage unavoidable? / 测区外泄能否消除？
+
+Run `OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.layer_leakage`.
+Keep only the effective area, continuity and Bernstein coefficients
+between zero and one. Integrate each quadratic basis function on the
+ideal full face and clipped rectangle using rational barycentric moments.
+An increment in coefficient buys local mass per unit area equal to
+the ratio of those two integrals (local divided by full). Fill in
+decreasing order of this ratio. Exchanging any available higher ratio
+for a lower one cannot improve containment.
+
+For two cells per transverse axis the 2.5 mm square necessarily loses
+5/16 of its effective area at corners on the local diagonal and 1/8
+at the other corners. The 2.5×5 mm footprint loses at least 1/16.
+The 5 mm square permits zero loss. Four cells per axis permit zero for
+all three footprints. These minima ignore shape error inside the
+rectangle. They apply only to this coefficient constraint.
+
+仅保持有效面积、连续性和 Bernstein 系数在零到一之间。对理想网格
+用有理重心矩精确积分每个基函数，按区内与全域积分之比从高到低填充，
+最后一个可部分填充。任何以低比值替换高比值的交换都不能减少外泄。
+横向各两格，2.5 mm 方区在局部对角线上的角至少外泄 5/16，另两角
+至少 1/8。2.5×5 mm 至少 1/16，5 mm 方区可零外泄。各四格时三种
+均可零外泄。未约束区内形状，不能外推到所有非负二次迹。
