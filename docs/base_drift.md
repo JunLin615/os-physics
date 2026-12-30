@@ -3528,3 +3528,31 @@ truncation.window_bounds 中的加速度界。零初值滤后速度对 τ 求导
 
 上述收窗在 4.5 ms 滞后下复算，全模态变化由 +51.36 增至 +54.40 nm。
 取前两阶，R=0、T=2 m/s²，交互余量 100.10 nm，仅凭界仍无法定符号。
+
+### Force slope jumps / 激励斜率跳变
+
+```sh
+python -m benchmarks.base_probe_reversal --emit reduced | python -c 'import json,sys
+d=json.load(sys.stdin)
+for p in d["relative_probes"].values():
+    p["window_bounds"]=True
+print(json.dumps(d))' | os-physics --analysis base_history - --fields relative_probes/y/candidates/0/truncation,relative_probes/z/candidates/0/truncation
+```
+
+For each discarded oscillator, q″ is a free oscillator between knots.
+The norm of (q‴,ωq″) cannot grow there. Initially the vector is
+(F′(0+)−dF(0),ωF(0)) with modal damping coefficient d.
+At knots q″ is continuous and q‴ jumps by ΔF′. Denote the initial norm
+plus Σ|ΔF′| by J. Intersect the preceding acceleration bound with J/ω.
+In the velocity equation bound |q‴+dq″| also by J√(1+(d/ω)²).
+All modes still use the same piecewise linear forcing. In this synthetic
+172 of 288 mode control, the y,z velocity allowances decrease from
+(32.44,56.50) to (4.91,8.46) µm/s. The nominal mean allowances are
+unchanged. No spatial error is included.
+
+各遗漏模态的 q″ 在节点间自由振动，(q‴,ωq″) 范数不增。初值为
+(F′(0+)−dF(0),ωF(0))，d 为模态阻尼系数。节点处 q″ 连续、q‴ 跳变 ΔF′，
+记初始范数加 Σ|ΔF′| 为 J。加速度界再与 J/ω 取小。速度方程中的
+|q‴+dq″| 另有界 J√(1+(d/ω)²)。激励保持分段线性。合成对照 288 阶
+保留 172 阶，y,z 遗漏速度余量从 (32.44,56.50) 降至 (4.91,8.46) µm/s。
+标称均值余量不变，不含空间误差。
