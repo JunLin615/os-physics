@@ -280,3 +280,48 @@ all original fields matched the earlier depth-3 pulse file.
 合成算例基准与扰动共 48 个区间，面积深度 8 的下界均为零。16 mm²
 支承面上的上界在 0.07067–0.07105 mm² 之间。前沿是否移动仍未决。
 去除 front_paths 后，本次复算与此前前沿深度 3 的脉冲文件全字段一致。
+
+### Clip only the remaining triangles / 仅裁切未决三角形
+
+```sh
+for d in 8 10 11; do
+  python -Werror -m benchmarks.fixture_front_motion ../front-paths.json --depth "$d" --clip
+done
+```
+
+Let D be the largest absolute difference between a spatial edge
+Bernstein coefficient and the average of its endpoint coefficients,
+over the three temporal control nets. The quadratic field differs
+from the affine vertex interpolant by at most 2D/3 since the sum of
+off-diagonal barycentric products is at most 2/3. This holds for the
+whole interval by convexity in time. Interpolate each vertex's
+temporal maximum and add this guard to cover possible positive area.
+Subtract the area guaranteed positive by the corresponding minimum
+minus the guard. For a lower bound, at the witness times above,
+subtract the smallest upper active area from the largest lower
+active area and clip at zero. Any two active sets differ in area by
+at most their symmetric difference. Apply locally before summing to
+avoid cancellation between triangles.
+
+对三个时间控制网，空间边 Bernstein 系数与两端系数平均值之差的最大
+绝对值记为 D。二次场与顶点仿射插值差不超过 2D/3，因为非对角重心
+坐标乘积之和不超过 2/3，时间基函数非负且和为一。逐顶点取时间最大
+值，插值后加该余量，求可能为正的面积，再减去由时间最小值插值减
+余量保证始终为正的面积，得到上界。下界取上述见证时刻中活动面积
+下界最大值减活动面积上界最小值，与零取大。两集合的面积差绝对值
+不超过对称差面积。各三角形分别处理后相加，避免相互抵消。
+
+On the stored synthetic pulse the clipped lower bound is positive in
+1, 47 and 48 of 48 intervals at area depths 8, 10 and 11. At depth
+11 every swept area lies between 2.24 and 73.12 µm². In 20 of 24
+matched intervals the perturbed lower bound exceeds the baseline
+upper bound. The other four differences are unresolved. This
+establishes changes of contact state on the stored interpolants
+subject to arithmetic error. It does not attribute the tilt reversal
+to contact or bound the trajectory error.
+
+合成脉冲已存的 48 个区间中，面积深度 8、10、11 的裁切下界分别有
+1、47、48 个为正。深度 11 的扫过面积均在 2.24–73.12 µm² 之间。
+24 对区间中 20 对的扰动下界超过基准上界，另四对差值未决。
+在算术误差限制下，可辨认插值上的接触状态改变，尚不能据此把倾角
+换号归因于接触，也未限制轨迹误差。

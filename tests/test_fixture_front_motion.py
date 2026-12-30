@@ -50,3 +50,24 @@ class FrontMotion(unittest.TestCase):
         del history[0]["front_paths"]
         with self.assertRaisesRegex(ValueError, "rerun"):
             study(run)
+
+    def test_linear_area_fractions(self):
+        from benchmarks.fixture_front_motion import _positive
+        values = np.array([[0., 0., 0.], [0., 0., 1.], [-1., 0., 1.], [-1., -1., 1.], [-1., 1., 1.]])
+        np.testing.assert_allclose(_positive(values), [0., 1., .5, .25, .75])
+        start = np.tile(np.linspace(-.25, .75, 3)[:, None], (1, 5))
+        path = dict(start_nm=start, end_nm=start-.5, rate_nm_s=np.full_like(start, -.25))
+        r = swept(path, 2., 0, clip=True)
+        for end in ("lower", "upper"):
+            self.assertAlmostEqual(r["clipped_"+end+"_m2"], .5*.002*.008, 18)
+
+    def test_curved_moving_boundary(self):
+        # x^2 > threshold, threshold changes from 0.04 to 0.36
+        start = np.tile(np.linspace(0., 1., 3)[:, None]**2-.04, (1, 5))
+        path = dict(start_nm=start, end_nm=start-.32, rate_nm_s=np.full_like(start, -.32))
+        exact = .4*.002*.008
+        row = swept(path, 1., 5, clip=True)
+        self.assertLess(row["clipped_lower_m2"], exact)
+        self.assertGreater(row["clipped_upper_m2"], exact)
+        self.assertLess(row["clipped_upper_m2"]-row["clipped_lower_m2"],
+                        .1*(row["upper_m2"]-row["lower_m2"]))

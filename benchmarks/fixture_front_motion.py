@@ -8,7 +8,45 @@ from benchmarks.fixture_pressure import _children, _controls
 from benchmarks.fixture_transfer import SIZE
 
 
-def swept(path, dt, depth):
+def _positive(values):
+    """Area fraction of a triangle where a linear interpolant is strictly positive."""
+    a, b, c = np.sort(values, axis=-1).T
+    fraction = np.zeros_like(c, float)
+    fraction[a >= 0] = 1.
+    fraction[c <= 0] = 0.
+    small = (a < 0) & (b <= 0) & (c > 0)
+    x, y, z = a[small], b[small], c[small]
+    fraction[small] = z/(z-x)*(z/(z-y))
+    large = (a < 0) & (b > 0)
+    x, y, z = a[large], b[large], c[large]
+    fraction[large] = 1.-x/(x-y)*(x/(x-z))
+    return fraction
+
+
+def _clip(controls, extreme, midpoint, witness):
+    """Sandwich a quadratic by parallel linear functions on each remaining triangle."""
+    vertices = controls.diagonal(axis1=-2, axis2=-1)
+    # The six off-diagonal barycentric products sum to at most 2/3.
+    defect = controls-.5*(vertices[..., None]+vertices[..., None, :])
+    guard = (2/3)*abs(defect).max(axis=(0, 2, 3))[:, None]
+    a, _, c = vertices
+    v = extreme.diagonal(axis1=-2, axis2=-1)
+    # Possible positive area minus always positive area.
+    maximum = np.maximum(np.maximum(a, c), v)
+    minimum = np.minimum(np.minimum(a, c), v)
+    upper = _positive(maximum+guard)-_positive(minimum-guard)
+    # Active sets at any two times differ in area by at most their
+    # symmetric difference, which itself lies in the swept region.
+    high = np.zeros(len(a))
+    low = np.ones(len(a))
+    for values in (a, c, midpoint.diagonal(axis1=-2, axis2=-1),
+                   witness.diagonal(axis1=-2, axis2=-1)):
+        high = np.maximum(high, _positive(values-guard))
+        low = np.minimum(low, _positive(values+guard))
+    return np.maximum(high-low, 0.), upper
+
+
+def swept(path, dt, depth, *, clip=False):
     """Measure points with both positive and nonpositive penetration, counting each once."""
     start, end, rate = (np.asarray(path[k], float) for k in ("start_nm", "end_nm", "rate_nm_s"))
     p = (len(start)-1)//2 if start.ndim == 2 else 0
@@ -50,13 +88,17 @@ def swept(path, dt, depth):
         lower += scale*proven.sum()
         mixed = possible & ~proven
         if level == depth or not mixed.any():
-            return dict(lower_m2=lower, upper_m2=lower+scale*mixed.sum(),
-                        unresolved_triangles=int(mixed.sum()), depth=level)
+            result = dict(lower_m2=lower, upper_m2=lower+scale*mixed.sum(),
+                          unresolved_triangles=int(mixed.sum()), depth=level)
+            if clip:
+                lo, hi = _clip(controls[:, mixed], extreme[mixed], midpoint[mixed], witness[mixed])
+                result.update(clipped_lower_m2=lower+scale*lo.sum(), clipped_upper_m2=lower+scale*hi.sum())
+            return result
         controls = (children @ controls[:, mixed, None] @ children.transpose(0, 2, 1)).reshape(3, -1, 3, 3)
         scale *= .25
 
 
-def study(run, depth=6):
+def study(run, depth=6, *, clip=False):
     if "unresolved" in run:
         return dict(unresolved=run["unresolved"])
     rows = {}
@@ -78,7 +120,7 @@ def study(run, depth=6):
                 raise ValueError("expected the same initial penetration")
             previous = current
             paths.append(dict(step=record["step"], **{
-                label: swept(path, dt, depth)
+                label: swept(path, dt, depth, clip=clip)
                 for label, path in zip(("baseline", "perturbed"), record["front_paths"])}))
         rows[key] = dict(step_s=dt, intervals=paths)
     return dict(axis=run["axis"], counts=run["counts"], front_depth=run["depth"],
@@ -89,6 +131,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("file", type=argparse.FileType())
     p.add_argument("--depth", type=int, default=6)
+    p.add_argument("--clip", action="store_true")
     a = p.parse_args()
     with a.file as stream:
-        print(json.dumps(study(json.load(stream), a.depth), allow_nan=False))
+        print(json.dumps(study(json.load(stream), a.depth, clip=a.clip), allow_nan=False))
