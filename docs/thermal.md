@@ -624,3 +624,5 @@ indicated_K 按保存时刻间线性插值积分，即使网格用指数推进�
 indicated_radius_K，仅限级数截断。在 1 ns，10 nm 热网格每段一步与
 四步的示值分别约 2.033、2.462 mK，合成级数示值保持在
 2.41467 ± 0.00223 mK。
+
+[Strip depth benchmark / 条带深度核对](panel_layer_strip.md)
