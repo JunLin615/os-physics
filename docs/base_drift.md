@@ -3004,3 +3004,30 @@ motion, averaged allowances decrease from 22.595 and 401.343 µm to
 势取单零因子即可。其余自由面取双零因子，同时消去法向导数。
 用精确零主元识别冗余应力。保持二阶运动不变，平均允许量从 22.595、
 401.343 µm 降为 22.574、397.674 µm。两窗符号与 10 nm 仍未决。
+
+### Reflection blocks / 反射分块
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for q in 2 3 4; do
+  python -Werror -m benchmarks.base_probe_exact_residual --p 2 --steps 1 --average --airy "$q" --coupled
+done
+```
+
+Partition the rational projection by reflections in y and z. Under each
+reflection the sign exponent is the Legendre degree plus the number of
+stress indices along that axis. Opposite parities have zero work by
+isotropy and symmetry of the box. Retain every block, including those
+excited only by an asymmetric trial. Accumulate loads from nonzero stress
+coefficients before the triangular solves.
+
+按 y、z 反射对有理数投影分块。每次反射的符号指数是该轴勒让德次数
+加上沿此轴的应力指标数。各向同性与长方体对称性使异奇偶块之间余功
+为零。保留全部分块，包括只有非对称试值才会激发的块。在三角求解前
+从非零应力系数累加右端项。
+
+At orders 3 and 4 the two allowances are (20.623, 373.750) and
+(19.398, 355.412) µm. The trial stays fixed. Neither sign is resolved.
+
+应力阶次 3、4 的两窗允许量分别为 (20.623, 373.750)、
+(19.398, 355.412) µm。运动试值保持固定，两窗符号均未决。

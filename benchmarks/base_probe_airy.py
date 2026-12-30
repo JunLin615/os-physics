@@ -79,6 +79,23 @@ def reduction(order, time_modes=3, *, coupled=False):
     if coupled:
         vectors.extend(mixed(i, j, index) for i, j in ((0, 1), (0, 2), (1, 2))
                        for index in product(range(order), repeat=3))
+    groups = defaultdict(list)
+    for vector in vectors:
+        # Reflection of a tensor also changes the sign of components
+        # carrying exactly one index along the reflected axis.
+        keys = {tuple((k[d]+(i == d)+(j == d)) % 2 for d in (1, 2))
+                for i, j, k in vector}
+        if len(keys) != 1:
+            raise ArithmeticError("mixed reflection parity in a stress basis vector")
+        groups[keys.pop()].append(vector)
+    blocks = [_project(group, time_modes, coupled) for group in groups.values()]
+
+    def subtract(stress):
+        return sum(block(stress) for block in blocks)
+    return subtract
+
+
+def _project(vectors, time_modes, coupled):
     functionals, independent = [], []
     # Rational LDL^T. Reuse the same spatial factor for each local time mode.
     gram = []
@@ -99,12 +116,24 @@ def reduction(order, time_modes=3, *, coupled=False):
             raise ArithmeticError("dependent Airy stresses")
         gram.append(row)
 
+    columns = defaultdict(list)
+    for a, form in enumerate(functionals):
+        for k, v in form.items():
+            columns[k].append((a, v))
+
     def subtract(stress):
+        loads = [[Q(0)]*len(gram) for _ in range(time_modes)]
+        for i, j in product(range(3), repeat=2):
+            for k, v in stress[i][j].items():
+                if v and k[-1] < time_modes:
+                    for a, weight in columns.get((i, j, k[:-1]), ()):
+                        loads[k[-1]][a] += weight*v
         energy = Q(0)
         for t in range(time_modes):
+            if not any(loads[t]):
+                continue
             rhs = []
-            for form, row in zip(functionals, gram, strict=True):
-                load = sum(v*stress[i][j].get(k+(t,), 0) for (i, j, k), v in form.items())
+            for load, row in zip(loads[t], gram, strict=True):
                 rhs.append(load-sum(a*b for a, b in zip(row[:-1], rhs, strict=True)))
                 energy += rhs[-1]**2/row[-1]/(2*t+1)
         return energy
