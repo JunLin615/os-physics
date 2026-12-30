@@ -7979,3 +7979,45 @@ values each, including adjacent floating point gate times.
 120/180 首窗由包络半径 13.04452 pm 改至 5.80546 ± 5.12847 pm，
 能判正。80/144 混合阻尼例仍全部无法定号。两例各五个全阶与降阶差
 均覆盖，包含相邻浮点时刻。
+
+### Recheck clipping and reflected diagonals / 复核裁剪和镜像剖分
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for m in '' x y z xy xz yz xyz; do
+  python -m benchmarks.base_probe_wave_audit --mirror "$m"
+done
+for n in 24 28 32 40 52; do
+  python -m benchmarks.base_probe_wave_audit --n "$n" --cells 4 --divisions 4
+done
+```
+
+On the consumed eighth pulse, freeze the tip nodal errors, chord
+allowances and time and reference bounds at their computed binary
+values. Take the rectangular aperture at (103,81) mm with half widths
+24 and 4 mm exactly. Clip the binary mesh coordinates as rationals.
+Recheck the trial mass, centroid, projected directions and integrated
+positive parts as rationals. Round Euclidean norms up by integer square
+root on a 10⁻²⁴ grid. Floating point optimization only proposes
+witnesses, directions and levels. The threshold flags use fractions
+before conversion to display values. This excludes arithmetic error
+in the frozen inputs, including matrix assembly and time integration.
+
+At 26×2×2 with cap 12, centroid radius 10 mm, 16 delay intervals
+over 0–20 µs and eight subdivisions, the default mesh gives
+[10.00173,10.01462] nm. Reflecting upper-half bricks on y gives
+[47.077,47.121] nm. All eight diagonal choices exceed 10 nm. With
+the default orientation, 28×2×2 already admits less than 9.24 nm.
+These fits can use different sensitivities and clocks. The original
+point score is unchanged and no continuum inference follows.
+
+复用第八次合成输入，冻结端面节点误差、时偏弦差、时间及参照余项为
+已算出的二进制值。测区中心 (103,81) mm，半宽 24、4 mm。对二进制
+网格坐标做有理裁剪，质量、重心、投影方向和正部积分均有理复核。
+范数用整数平方根在 10⁻²⁴ 网格上向上取整。浮点优化仅提议见证、
+方向和分位水平，门槛用分数比较。未覆盖冻结输入的浮点误差，包括
+组装和时间推进。26×2×2、峰均比上限 12、重心半径 10 mm，0–20 µs
+分 16 段且面积八等分时，默认 [10.00173,10.01462] nm，沿 y 在上半部
+镜像剖分 [47.077,47.121] nm。八种均超过 10 nm。默认方向 28×2×2
+已可低于 9.24 nm。各拟合允许不同灵敏度和时偏，不改变原点测评分，
+不能代表空间极限。

@@ -11,7 +11,7 @@ from .base_probe_wave_drag import EDGES, POINT, SIZE, SPEED, modes, request
 from .base_probe_wave_locus import clip, minimum
 
 
-def traces(n, k, offsets, stretch=False):
+def traces(n, k, offsets, stretch=False, *, mirror=""):
     """Shift prediction gates, keeping the original synthetic target and lag history."""
     # In stretch mode offsets are the displacements of the last clock tick.
     speed = EDGES/EDGES[-1] if stretch else np.ones_like(EDGES)
@@ -19,7 +19,7 @@ def traces(n, k, offsets, stretch=False):
     edges, indices = np.unique(times.ravel(), return_inverse=True)
     indices = indices.reshape(times.shape)
     slopes = []
-    means, bound, _ = direct(n, k, edges=edges, slope_bounds=slopes)
+    means, bound, _ = direct(n, k, edges=edges, slope_bounds=slopes, mirror=mirror)
     area = np.cumsum(means*np.diff(edges)[None, :, None], axis=1)
     area = np.pad(area, ((0, 0), (1, 0), (0, 0)))
     readings = np.diff(area[:, indices], axis=2)/np.diff(times, axis=1)[None, :, :, None]
