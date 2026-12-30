@@ -4609,3 +4609,20 @@ exact_projection。集中质量直接有理相除，fit=true 采用正主元对�
 各自舍入一次，非零节点值或热量舍入为零则报错。difference_J 仍是
 两账之差，实际热差见 projection_audit.returned_heat_change_J。
 合成例 3 开拟合，两账相减为零，实际约 +3.13e−16 J。力学仍用浮点。
+
+### When zero variance is impossible / 不可能是零方差的情形
+
+On any positive-volume intersection a nonconstant source P1 field
+cannot be constant. With rational_clip the floating moment path now
+rejects a zero cell variance in that case. For example a unit cube
+with one corner at 1e−200 K rise and all others at zero previously
+returned six zeros on the same mesh. The rational region mean and,
+with exact_moments, cell means and covariances also reject nonzero
+values that would round to zero. These checks do not bound relative
+errors of surviving subnormal numbers or detect all lost addends.
+
+源 P1 温场非常数时，任意正体积交集上的方差必为正。启用
+rational_clip 时，浮点矩路径若在这种单元上得到零方差则报错。
+例如单位立方体仅一角温升 1e−200 K，同网格旧路径给出六个零。
+有理测区均温和 exact_moments 下整格均温及协方差若非零却舍入
+为零也报错。未覆盖所有被吞掉的加数，也不保证次正规数的相对精度。

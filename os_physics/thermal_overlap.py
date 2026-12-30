@@ -117,6 +117,8 @@ def _integrals(source, target, T, pieces=None, rational_clip=False, exact_moment
     if rational_clip:
         from ._rational_overlay import Overlay
         overlay = Overlay(sx, tx)
+        if T is not None:
+            nonconstant = np.zeros(len(tc), dtype=bool)
     else:
         unit = (tx-lo[:, None, :])/size[:, None, :]
         inverse = np.linalg.inv(np.concatenate((unit, np.ones((*unit.shape[:2], 1))), axis=2))
@@ -138,6 +140,10 @@ def _integrals(source, target, T, pieces=None, rational_clip=False, exact_moment
                     raise ArithmeticError("nonzero rational cross moment underflows")
                 block += term
                 if T is not None and fraction:
+                    if rational_clip:
+                        # A nonconstant P1 field stays nonconstant on every
+                        # positive-volume intersection. Test before rounding.
+                        nonconstant[j] |= np.any(T[sc[i]] != T[sc[i, 0]])
                     # Combine centred moments, avoiding <T²> - <T>².
                     # Relative to a target-local reference each linear
                     # subfield has variance sum((vertex-mean)²)/20.
@@ -191,6 +197,8 @@ def _integrals(source, target, T, pieces=None, rational_clip=False, exact_moment
         if np.any(total <= 0.) or not np.isfinite(variance).all():
             raise ArithmeticError("unresolved cell variance")
         result["cell_variance_K2"] = variance/total
+        if rational_clip and np.any(nonconstant & (result["cell_variance_K2"] == 0)):
+            raise ArithmeticError("nonconstant thermal cell variance lost in floating transfer")
         # Shift by a local reference to avoid coupling a large common
         # offset to numerical coverage errors in the first moments.
         mixed = np.zeros((len(tc), 4))
