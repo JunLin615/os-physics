@@ -445,3 +445,17 @@ os-physics --analysis thermal_slopes studies/thermal_zones.json --fields maximum
 | How much can quadrature change the phase? / 积分误差怎样影响相位？ | [Fixed-field bound · 固定场截断界](docs/photonics.md#gauss-truncation-at-fixed-fields--固定场上的高斯积分截断) |
 
 [Archive the installed analyses · 归档安装版分析](docs/reproduce.md#archive-all-installed-analyses--归档全部安装版分析)
+
+## Can remeshing trigger an alarm? / 重新剖分会触发报警吗？
+
+```sh
+python benchmarks/import_loads.py --steps 1 | os-physics --analysis import_loads - --fields controls/mount/within,continuous/consistent/observation
+```
+
+The synthetic pad has opposite heating and cooling on one face. Its exact
+mean is 300 K. A coarse mesh predicts 145 ms above 300.03 K. Inspect the
+[registered loads, thermal capacity and mirror check](docs/mesh.md#panel-alarms--面域超温)
+before interpreting the alarm.
+
+合成垫块同一面一半受热、一半冷却，解析均温恒为 300 K。粗网格却报出
+约 145 ms 超过 300.03 K。可复核[面载荷、热容及镜像剖分](docs/mesh.md#panel-alarms--面域超温)。

@@ -26,6 +26,7 @@ def pulse(steps):
         raise ValueError("give positive steps per segment")
     series = dict(times_s=[.1*i/steps for i in range(2*steps+1)],
                   capacity_J_m3K=dict(pad=1e6), compare_capacity=True,
+                  alarm=dict(threshold_K=300.03, resolution_s=1e-8, allowance_K=1e-10),
                   power_scale=dict(joint=[1]*steps+[0]*steps))
     return dict(request(), pulse=series)
 

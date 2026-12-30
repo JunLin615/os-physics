@@ -52,11 +52,14 @@ def solve(frame, reference, rebuilt, panels, materials, conductivity_W_mK,
     output["result"] = model(case)
     if pulse is not None and pulse.get("compare_capacity", False):
         from ._panel_history import compare
-        output["continuous"] = compare(case)
+        output["continuous"] = compare(case, after["faces"][observe], pulse.get("alarm"))
     return output
 
 
-def _pulse(case, names, times_s, capacity_J_m3K, power_scale, compare_capacity=False):
+def _pulse(case, names, times_s, capacity_J_m3K, power_scale, compare_capacity=False,
+           alarm=None):
+    if alarm is not None and (not isinstance(alarm, dict) or not compare_capacity):
+        raise ValueError("alarm requires an object and compare_capacity=true")
     sources = case["additional_sources"]
     if (set(capacity_J_m3K) != set(names) or not sources or set(power_scale) != set(sources)
             or type(compare_capacity) is not bool):
