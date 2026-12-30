@@ -34,7 +34,8 @@ def covered_flux(ny, nz, span):
     return np.outer(y, z)
 
 
-def response(ny, nz, span, limit=128, *, to_bead=0., rejected=0., projector=None, contact_W_m2K=10000.):
+def response(ny, nz, span, limit=128, *, to_bead=0., rejected=0., projector=None,
+             contact_W_m2K=10000., depth_contrast=0.):
     """Laplace step, eliminating the bead and retaining tensor factors."""
     if ny < 2:
         raise ValueError("retain at least two y modes")
@@ -42,7 +43,15 @@ def response(ny, nz, span, limit=128, *, to_bead=0., rejected=0., projector=None
         raise ValueError("give finite nonnegative contact coefficient")
     g = contact_W_m2K*1.e-4  # full 10 mm square, before patch restriction
     Y, Z = cut(ny, STRIP), cut(nz, span)
-    w = np.outer(Y[:, 0], Z[:, 0])
+    if not -1 <= depth_contrast <= 1:
+        raise ValueError("depth contrast outside [-1,1]")
+    # Keep the integrated contact fixed. Convection is blocked on both halves.
+    weighted = g*Z
+    if depth_contrast:
+        lower = cut(nz, (span[0], .5*sum(span)))
+        weighted += g*depth_contrast*(2*lower-Z)
+    w = np.outer(Y[:, 0], weighted[:, 0])
+    exchange = weighted-.1*Z
     j = np.arange(ny)
     square = np.pi**2*(j[:, None]**2+np.arange(nz)**2)
     flux = np.zeros_like(square)
@@ -59,11 +68,11 @@ def response(ny, nz, span, limit=128, *, to_bead=0., rejected=0., projector=None
         u = np.sqrt(square+10*s)
         t = np.tanh(u)
         plate = .1+.1*u*(u*t+1)/(u+t)
-        bead = g*w[0, 0]+.00205*s+.02-.02**2/(.04+.002*s)
+        bead = w[0, 0]+.00205*s+.02-.02**2/(.04+.002*s)
         field = flux/plate
         for _ in range(limit):
-            p = (direct+g*np.sum(w*field))/bead
-            residual = flux-plate*field-(g-.1)*(Y @ field @ Z)+g*p*w
+            p = (direct+np.sum(w*field))/bead
+            residual = flux-plate*field-Y @ field @ exchange+p*w
             if np.linalg.norm(residual) < 1e-13:
                 if projector is not None:
                     return projector(u, field-bare_flux/plate)/s
