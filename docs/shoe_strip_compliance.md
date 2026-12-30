@@ -5987,3 +5987,29 @@ timing and pairing conflicts. No physical accuracy at this scale follows.
 未决时段。深度 6 的间隙约 1.003 µJ，深度 42 为上列范围，显示舍入前间隙
 小于 1.46 × 10⁻¹⁷ J。仅反映固定双精度输入、标称上限、两侧合计下的坐标
 分段误差。保留原剪应力、时刻和配对冲突，不能据此推断物理精度。
+
+### Which matches involve an earlier conflicting stroke? / 哪些匹配涉及先前的冲突弦？
+
+```sh
+python -Werror -m benchmarks.shoe_prefix_flow ../insulated.json ../shifted.json ../insulated-motion.json ../shifted-motion.json --tolerance-fm 1000 1 --direct-depth 42
+```
+
+Use the direct integral graph with the preceding three markings. For
+each material group let L and U be the inner and outer flow optima.
+Every optimal relaxed flow can be reduced to an outer flow of size L.
+The minimum marked cost at L bounds marked work from below. Subtract
+the corresponding minimum unmarked cost from U for the upper bound.
+Disjointness is still required. The direct branch reports involved_J
+by marking alongside the single matched_J interval.
+
+At 1 fm the matched work of about 250.889068 µJ includes about
+145.716096 µJ touching the original flags and 250.887426 µJ touching
+a free-offset conflict prefix. These two tallies overlap. The fact that
+a prefix is marked cannot identify the faulty stroke or the heat error.
+
+直接积分图采用前述三组标记。每组内外图最优值为 L、U，任一最优放松流
+都能减为流量 L 的外图可行流。以 L 下最小带标费用为下界，用 U 减去 L 下
+最小无标费用为上界。仍须同侧内部不相交。direct 中每个容差给一个
+matched_J 区间及各标记的 involved_J。1 fm 下匹配约 250.889068 µJ，
+涉及原标记约 145.716096 µJ，涉及任选时刻冲突前缀约 250.887426 µJ。
+两者有重叠，不能定位错误弦或估计热误差。

@@ -29,10 +29,12 @@ def selected(side, rows, summary, policy):
     return flags
 
 
-def study(reference, trial, before, after, *, tolerance_fm=(1000, 1)):
+def study(reference, trial, before, after, *, tolerance_fm=(1000, 1), direct_depth=None):
     compare(reference, trial)
     if not tolerance_fm or any(type(t) is not int or t < 0 for t in tolerance_fm):
         raise ValueError("nonnegative integer tolerances in fm required")
+    if direct_depth is not None and (type(direct_depth) is not int or direct_depth < 0):
+        raise ValueError("nonnegative integer depth required")
     runs = []
     summaries = []
     flags = {"rounded": set(), "free_offset": set()}
@@ -48,6 +50,13 @@ def study(reference, trial, before, after, *, tolerance_fm=(1000, 1)):
         runs.append(rows)
         for policy, ids in flags.items():
             ids.update(selected(side, rows, summary, policy))
+    if direct_depth is not None:
+        from .shoe_disjoint_flow import bounds
+        flags["original"] = {(i, r["piece"]) for i, rows in enumerate(runs)
+                             for r in rows if r["status"] != "within"}
+        direct = [dict(tolerance_fm=t, **bounds(*runs, Q(t, 10**15), direct_depth, markings=flags))
+                  for t in tolerance_fm]
+        return dict(reference=summaries[0], trial=summaries[1], direct=direct)
     cases = []
     for t in tolerance_fm:
         modes = {name: audit(*runs, Q(t, 10**15), 6, subdivisions=2, flagged_ids=ids)
@@ -63,7 +72,9 @@ if __name__ == "__main__":
     for name in ("reference", "trial", "before", "after"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--tolerance-fm", type=int, nargs="+", default=[1000, 1])
+    parser.add_argument("--direct-depth", type=int)
     args = vars(parser.parse_args())
+    depth = args.pop("direct_depth")
     tolerances = args.pop("tolerance_fm")
     print(json.dumps(study(**{k: loads(p.read_text()) for k, p in args.items()},
-                           tolerance_fm=tolerances), allow_nan=False))
+                           tolerance_fm=tolerances, direct_depth=depth), allow_nan=False))
