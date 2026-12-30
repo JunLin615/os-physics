@@ -8482,3 +8482,37 @@ unresolved.
 [9.888,9.958] nm，上文 10.117 nm 下界仍有效。沿 z 初算分别为
 [10.002,10.056] 和 [9.987,10.041] nm，16 时段十等分后为
 [10.009,10.022] 和 [9.994,10.006] nm。有利位置仍未决。
+
+### Replaying a favorable placement / 复核有利位置
+
+```sh
+python -m benchmarks.base_probe_local_fit
+```
+
+Fix z at +0.2 mm and delay at zero for the same synthetic eighth pulse.
+Approximate the lower 1/12 quantile of the projected field with centroid
+scores. Quarter triangles spanning that level. This heuristic only
+allocates cells. Each round checks a dual bound on the original faces
+and a rational piecewise constant density with cap 12 and centroid
+radius 10 mm. The witness lists positive masses and triangle vertices
+in mm relative to the translated center. Replay checks containment,
+nonoverlap, mass, cap and centroid, and integrates the original affine
+fields using barycentric coordinates. Include the time and reference
+error on both sides.
+
+After six refinements the fixed-position, fixed-delay bracket is
+[9.99776,9.99799] nm. Only its upper endpoint applies to minimization
+over placement and clock. This resolves feasibility for one favorable
+placement, while a single fit over the full z interval still requires
+more than 10 nm. This post hoc calculation leaves both historical
+holdout failures unchanged.
+
+仍用第八次合成脉冲，固定 z 偏移 +0.2 mm、时偏为零。用投影场在
+各片重心的分数估计下侧 1/12 分位，把跨此值的三角形四等分。这一
+启发式仅用于分配网格。逐轮在原始面片核对对偶下界，并检查峰均比
+上限 12、重心半径 10 mm 的有理分片常密度。见证给出正质量及相对
+移动后中心的三角形顶点（毫米）。回放检查包含、无重叠、质量、上限
+及重心，按重心坐标在原始仿射场积分。上下界均计时间与参照误差。
+六次细分后该固定位置与时偏下为 [9.99776,9.99799] nm，仅上端适用
+于自由选位置和时偏。有利位置可低于 10 nm，同一拟合覆盖整个 z
+区间仍超过 10 nm。事后分析保留两次原留出失败。
