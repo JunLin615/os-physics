@@ -2866,3 +2866,35 @@ x²/2。一般前沿仍需检查求积阶次。单砖合成算例准备步及体
 端点处理。法向每程 1、2、4 步，四阶撤离换热 9.559、10.037、
 10.393 pJ，端点对应为零、低于 0.001、4.159 pJ。未解析发热时刻，
 线性温差大步可能过冲，3.05 µm 配对超限。
+
+#### Replay across one remesh / 跨一次换网格重放
+
+`contact_replay.remesh` advances one interval from chronological pairs
+of old nodal signed pressure and zero-anchor trial shear (Pa) to a new
+P1 field. Both meshes use counterclockwise triangles in the same metric
+chart with fixed axes. Identify both partners and their unchanged law
+on each face. Incomplete coverage beyond tolerance or a changed pair
+returns an unresolved report without loads. Intersect triangles, split
+on earlier zero sets and replay the ramp law at material points. The
+transpose of the new shape map transfers force and both disjoint loss
+fields to new nodes. Add opening and closed losses for this interval.
+Prior dissipation stays in the earlier records.
+
+`python -m benchmarks.shoe_strip_replay` partially lifts and reverses
+the shoe. Freeze the n=2 endpoint. At level 2, inserting n=1 history
+changes closed loss from 17.835 to 18.436 nJ and z shear by −808.09 µN.
+Splitting the n=2 control on earlier fronts itself changes z shear by
+−20.53 µN relative to the original equilibrium. These synthetic changes
+include field and quadrature differences. No rebalancing or partner
+replacement. The pairing limit remains exceeded.
+
+在相同材料坐标系、切向基和接触定律下，输入旧网格按时序的节点有符号
+压力、零锚点试剪力及新网格末态场。三角形均逆时针。逐面标明配对，
+覆盖缺口超过容差或配对改变则保留未决，不返回载荷。两网格求交后按
+历史零压线分片，在材料点重放，按新网格形函数分配力与两类耗散。
+只将本步开离和闭合耗散相加，旧耗散留在原记录。
+
+部分撤离再反向，冻结 n=2 末态。二级求积换入 n=1 历史后闭合耗散从
+17.835 变为 18.436 nJ，z 剪力变化 −808.09 µN。n=2 对照按旧前沿
+分片本身相对原平衡变化 −20.53 µN。含场及求积差异，未重平衡，
+未更换接触伙伴，合成配对仍超限。
