@@ -1275,3 +1275,32 @@ this fixed-motion calculation.
 平衡下节点 1、5 仍有 +13.453 与 −14.032 nJ，各节点各段的绝对值
 共 29.413 nJ。以同一份额重新平衡运动，第三轮净值为 +1.588 pJ，
 固定运动的界不覆盖此情形。
+
+### Local signs at the uncertain balance / 过零份额不确定时的局部方向
+
+For each node let sᵢ be the nominal slope versus share, S the sum
+of slopes and F the total flow. When endpoint signs are separated,
+replace each output Fᵢ by Fᵢ − (sᵢ/S) F. This leaves its value at
+any actual zero of F unchanged and removes its nominal slope.
+Add rows integrating these weighted fluxes to the exponential
+and propagate their sensitivity backwards through bin boundaries.
+Apply the zero-sum support per bin at q=0 and multiply its sum
+by 1 minus the lower share bound. This accounts for common errors
+in the local exchange and the location of the balance. It does
+not bound a pointwise flux or an uncertain contact path.
+
+设节点名义斜率为 sᵢ，斜率和为 S，总换热为 F。端点符号分离时，以
+Fᵢ − (sᵢ/S) F 为输出，在任一实际总量过零点保持原节点值，又消除了
+名义斜率。矩阵指数加入对应积分行，跨段反传灵敏度。在 q=0 逐段求
+零和支撑值并加总，再乘以 1 减份额下界。这样共同处理局部换热与
+过零份额中的同一分配误差。此界不覆盖点值通量或接触路径误差。
+
+In the same scan, all four active signs survive (+,+,−,− at
+nodes 1,3,5,7). In nJ, node 1 lies in [13.440,13.467] at four
+bins and [13.421,13.435] at eight. Node 5 lies in
+[−14.047,−14.016] and [−14.013,−13.997] respectively. Each pair
+is disjoint. The change of discretization matters even at balance.
+
+同一扫描中节点 1、3、5、7 的符号分别稳定为正、正、负、负。上列
+节点 1 和 5 的四段与八段区间分别互不相交，说明即使总量平衡，
+时间离散的改变仍不可忽略。

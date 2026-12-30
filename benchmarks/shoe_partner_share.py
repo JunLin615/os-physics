@@ -34,14 +34,27 @@ def split(rows, bins=4, order=4):
     # Thus only the terminal shoe response to platen allocation enters
     # the uncertainty. At unit shoe share this uncertainty vanishes.
     _, _, C, _, _ = layout(rows)
-    sensitivity = terminal(rows, bins, order, share=0., projected=True)
+    # At the actual net root, subtracting any multiple of total flow
+    # leaves each output unchanged. Remove the nominal slope so the
+    # only remaining share dependence scales the allocation error.
+    slope = (b-a).sum(axis=0)
+    weights = None
+    if a.sum() < 0. < b.sum():
+        weights = np.eye(n)-slope[:, None]/slope.sum()
+    sensitivity = terminal(rows, bins, order, share=0., projected=True,
+                           exchange_weights=weights)
     result["sum_of_radii_J"] = float(C[:n] @ sensitivity["radius_K"][:n])
     radius = sensitivity["shoe_storage_radius_J"]
     result["platen_only_radius_J"] = radius
     if a.sum()+radius < 0. < b.sum():
         result["zero_share_bounds"] = [_root(a.sum()+radius, b.sum())[0],
                                        _root(a.sum()-radius, b.sum())[0]]
+        lo = result["zero_share_bounds"][0]
+        local = np.asarray(sensitivity["weighted_exchange_J"])
+        widths = (1-lo)*np.asarray(sensitivity["exchange_radius_J"])
+        result["balanced_node_bounds_J"] = np.column_stack([local-widths, local+widths]).tolist()
     else:
+        result["balanced_node_bounds_J"] = None
         result["zero_share_bounds"] = None
     if root:
         q = root[0]
