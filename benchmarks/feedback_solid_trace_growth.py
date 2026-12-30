@@ -22,7 +22,7 @@ def trace_basis(active, R):
     return np.linalg.qr(scaled.T, mode="reduced")[0]
 
 
-def rates(result, steps=(.001, .0001), *, case=None, lighting=illuminate, sectors=None):
+def transient_model(result, *, case=None, lighting=illuminate):
     order = result["order"]
     case, _, _, _, _, active, _, H, C, free = setup(result["n"], result["depth"], order, case=case)
     body = case["structure"]
@@ -47,6 +47,11 @@ def rates(result, steps=(.001, .0001), *, case=None, lighting=illuminate, sector
         np.add.at(load, ids, absorb(w, a, samples)[:, None]*b)
         return load[free]
 
+    return H, C, free, heat, basis
+
+
+def rates(result, steps=(.001, .0001), *, case=None, lighting=illuminate, sectors=None):
+    H, C, free, heat, basis = transient_model(result, case=case, lighting=lighting)
     rows = []
     for i, state in enumerate(result["candidates"]):
         d = np.array(state["temperature_K"])[free]-300.
