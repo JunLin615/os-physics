@@ -159,3 +159,27 @@ class InitialProfile(unittest.TestCase):
         out = cover([(t, a, a), (t, a, np.array([0., 1., 0.]))], cells=2, far_outliers=1)
         self.assertGreater(out["min_dual_K"], .2)
         self.assertEqual(out["min_robust_K"], 0.)
+
+    def test_missing_boundary_knot(self):
+        from benchmarks.fin_memory import missing_knot
+        t = np.array([0., .2, .41, .61])
+        for i in range(len(t)):
+            a = np.zeros_like(t)
+            a[i] = 2.
+            height, area = missing_knot(t, a, 0.)
+            self.assertEqual(height, 2.)
+            self.assertAlmostEqual(area, t[min(i+1, 3)]-t[max(i-1, 0)])
+        a = np.array([0., .2, .41, .61])
+        height, area = missing_knot(t, a, 1.)
+        self.assertAlmostEqual(height, .4)
+        self.assertAlmostEqual(area, .04)
+
+    def test_spike_transferred_to_later_readings(self):
+        t = np.arange(101.)/5
+        a = np.zeros_like(t)
+        a[15] = -80.
+        runs = [(t, a, np.zeros_like(t)), (t, -a, np.zeros_like(t))]
+        self.assertGreater(cover(runs, cells=24, initial_K=0.)["min_floor_K"], .05)
+        relaxed = cover(runs, cells=24, initial_K=0., missing_near=True, lag_s=1., mismatch_s=.02)
+        self.assertEqual(relaxed["min_floor_K"], 0.)
+        self.assertGreater(relaxed["near_excess"][0]["area_K_s"], 16.)

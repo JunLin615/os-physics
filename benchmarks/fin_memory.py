@@ -62,6 +62,19 @@ def variation(t, a, alpha, lo, gain, tail, slew):
     return lines
 
 
+def missing_knot(t, a, slew):
+    """Excess height and area over the ordinary error band for one bad near sample."""
+    dt = np.diff(t)
+    width = .5*(np.r_[0., dt]+np.r_[dt, 0.])
+    height = np.zeros(len(t))
+    for sign in (-1, 1):
+        delta = sign*np.diff(a)
+        left = np.r_[np.inf, slew*dt-delta]
+        right = np.r_[slew*dt+delta, np.inf]
+        height = np.maximum(height, np.minimum(left, right))
+    return float(max(height)), float(max(width*height))
+
+
 def loss_remainder(low, high):
     """L1 error of linear interpolation in the decay rate."""
     # max exp(-x) x(1+x) at the golden ratio.
@@ -152,7 +165,7 @@ def _check_cell(A, rhs, fixed, runs, dual, far_outliers):
 
 def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
           lag_s=0., mismatch_s=0., slew=1., skew_s=0., curvature=0., slew_only=False,
-          loss=(1., 1.), k_range=None, dual=False, far_outliers=0):
+          loss=(1., 1.), k_range=None, dual=False, far_outliers=0, missing_near=False):
     """Slew in indicated K/s for both channels, curvature in indicated K/s² for TC2."""
     if (len(runs) != 2 or type(cells) is not int or cells < 1 or not 0 < k < np.inf
             or not all(0 <= x < np.inf for x in
@@ -172,6 +185,8 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
     interpolation = min(curvature*interval**2/8, slew*interval/2)
     boundary = near_K + interpolation
     readout = far_K + skew_s*slew
+
+    spikes = [missing_knot(t, a, slew) if missing_near else (0., 0.) for t, a, b in runs]
 
     def endpoint(d):
         return [[transfer(t, a, d*np.sqrt(h), alpha*h) for t, a, b in runs]
@@ -205,13 +220,17 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
         for j, (t, a, b) in enumerate(runs):
             model = np.column_stack([*[np.c_[c[j][0], -c[j][1]] for c in corners], np.ones_like(t)])
             initial = initial_K*startup(t, hi*np.sqrt(low), alpha*low, lag_s, gain)
+            height, area = spikes[j]
+            peak = 6**1.5*np.exp(-1.5)/np.sqrt(4*np.pi)*alpha/lo**2
+            spike = peak*area+tail*height
             lines = [(gain*slew, 0.)]
             if mismatch_s and not slew_only:
                 lines = variation(t, a, alpha, lo, gain, tail, slew)
             # Any line is valid at every error level. Select for the 0.1 K question.
-            intercept, coeff = min(lines, key=lambda line: line[0]+line[1]*(boundary+.1))
+            intercept, coeff = min(lines, key=lambda line: line[0]+line[1]*(boundary+height+.1))
+            intercept += coeff*height
             propagated = gain + mismatch_s*coeff
-            extra = readout + 1.05*(propagated*boundary + mismatch_s*intercept + initial
+            extra = readout + 1.05*(spike + propagated*boundary + mismatch_s*intercept + initial
                                      + (tail+remainder)*(max(abs(a))+.5))
             for sign in (-1, 1):
                 blocks.append(np.c_[sign*model, np.full(len(t), -1.-1.05*propagated)])
@@ -227,6 +246,8 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
                 lag_s=lag_s, mismatch_s=mismatch_s, slew_only=slew_only, slew_K_s=slew, skew_s=skew_s,
                 curvature_K_s2=curvature, interpolation_K=interpolation,
                 min_floor_K=min(r["floor_K"] for r in rows), rows=rows)
+    if missing_near:
+        result["near_excess"] = [dict(height_K=h, area_K_s=w) for h, w in spikes]
     if far_outliers:
         result["far_outliers"] = far_outliers
         result["min_robust_K"] = min(row["robust_K"] for row in rows)
@@ -254,6 +275,7 @@ if __name__ == "__main__":
     p.add_argument("--k-range", type=float, nargs=2)
     p.add_argument("--dual", action="store_true")
     p.add_argument("--far-outliers", type=int, default=0)
+    p.add_argument("--missing-near", action="store_true")
     args = vars(p.parse_args())
     runs = records(args.pop("first"), args.pop("second"))
     print(json.dumps(cover(runs, **args), allow_nan=False))
