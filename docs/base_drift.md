@@ -5317,3 +5317,51 @@ y=.1 面施加平板牵引的相反数，除以密度后为 −640(∂ₓv,∂�
 三维全阶减 40×20、5 µs 修正载荷参照为 (−90.832,+19.189) nm。较早
 4.61–4.64 ms 窗即使 60×30 两路 x 修正仍异号。4.57–4.60 ms 应为零，
 仍得到 −0.012、−0.116 pm。保留差异，不据此宣称连续体误差上界。
+
+### Two sides before mixed scattering / 两侧扰动相互作用前
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.base_probe_arrival_corner --cells 10
+python -Werror -m benchmarks.base_probe_arrival_corner --cells 20 --check
+python -Werror -m benchmarks.base_probe_arrival_corner --cells 20 --step-us 2
+python -Werror -m benchmarks.base_probe_arrival_corner --cells 30
+```
+
+Add the xy and xz corrections to the slab **once**. The xz correction
+uses axial excitation alone because the slab y wave has no traction
+on a z face. It samples z=.056 m. The xy correction samples y=.073 m.
+Each plane correction may itself load the other face. For example, at
+(x,y,.1) the xy correction cannot act before √(x²+(.1−y)²)/cₚ.
+From there another √((.2−x)²+(y−.073)²+.044²)/cₚ is required to reach
+the probe. The vector triangle inequality bounds the sum below by
+√(.2²+.027²+.044²)/cₚ ≈ 4.713953 ms, also for reversed order.
+The omitted opposite faces are farther away in travel time. This
+gives a continuum decomposition before that time. The two numerical
+plane solutions still require resolution checks.
+
+| Grid 网格 | Step 步长 µs | xy → x pm | xz → x pm | xz → z pm |
+|---|---:|---:|---:|---:|
+| 20×10 | 5 | −19.693 | +1.045 | −.357 |
+| 40×20 | 5 | −19.605 | +.027 | −.023 |
+| 40×20 | 2 | −19.555 | +.029 | −.023 |
+| 60×30 | 5 | −19.466 | −.041 | +.007 |
+
+For 4.69–4.71 ms the normal contribution is +445.684 pm. The small
+xz signs remain unresolved. The 12-cell full tetrahedral reading
+minus the 40×20, 5 µs estimate is (−89.038,+20.747) nm. In the
+4.64–4.67 ms control, keep raw xz estimates in xz_side_m but omit
+them from the combined absolute response by causality. Absolute terms
+are induced responses with zero initial lag. The relative comparison
+includes the base translation and original sensor memory once.
+
+在平板解上分别叠加 xy 与 xz 修正。平板的 y 剪切波在 z 面无牵引，
+故 xz 仅用轴向激励。读出位置分别为 y=.073、z=.056 m。xy 修正
+在 (x,y,.1) 可能引入新的 z 面牵引，最早时间及传到探头的耗时如上。
+由三角不等式，两种顺序的合计时间均不短于约 4.713953 ms。另两侧
+最早影响更晚。此时限内连续体可分解，平面数值误差仍需另验。
+
+表列 4.69–4.71 ms 修正，另有法向 +445.684 pm。xz 两项符号未决。
+12 格三维全阶减 40×20、5 µs 估计为 (−89.038,+20.747) nm。对照窗
+4.64–4.67 ms 保留 xz 原始计算值，依因果性不计入合成。绝对响应
+从零示值起算，相对比较仅计一次基座平动和原示值初态。
