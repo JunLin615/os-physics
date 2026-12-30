@@ -1187,3 +1187,32 @@ readings under a shared unknown power.
 16、32 个深度项分别给 5.263、6.188 mK 最小间隔。独立 Q2 为 1.009622 K，
 仅保留 c=+0.5。功率 ±5% 时各时刻均有重叠，所选 1 ms 三组都保留。
 未计模型误差，不能直接用于共用未知功率的多读数设计。
+
+### Two readings from one pulse / 同次脉冲的两次示值
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.panel_pair
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.panel_pair --nz 32
+```
+
+Keep the unknown power scale fixed between readings. For each model,
+the possible pair equals the scaled response vector plus a common
+offset along (1,1) and a box of independent readout errors. The difference
+of two such sets is a sum of segments. Test normals perpendicular to
+each generator, including both coordinate axes, using rational arithmetic
+on supplied binary numbers. A strictly positive support gap separates
+the pair. Bias intervals are outward bounds from the previous calibration.
+Negative gaps are overlap indicators, not distances between sets.
+
+At ±5% power the best of 15 pairs is 20 and 100 ms. The minimum signed
+gap with unit 1-norm normals is 3.168 mK for 16 depth modes, 3.258 mK
+for 32. Q2 rises 0.484292 and 0.846375 K leave only c=+0.5 compatible.
+This holds for the three specified profiles and tolerances. Unmodeled
+power drift between samples could invalidate it.
+
+同一脉冲两示值共用功率比例和零偏，另各有独立误差。两模型示值集合之差
+为线段之和，对各生成方向的法向及两坐标轴做有理数投影。法向一范数
+归一化，严格正间隔表示可分，负值只作重叠指示。零偏沿用标定外包区间。
+功率 ±5% 下，15 组时刻中选 20 和 100 ms，16、32 个深度项最小间隔
+为 3.168、3.258 mK。Q2 温升 0.484292、0.846375 K，仅 c=+0.5 相容。
+限所列三种分布和容差，未考虑脉冲内功率漂移及模型误差。
