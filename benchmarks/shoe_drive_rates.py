@@ -6,7 +6,7 @@ from scipy.optimize import brentq
 
 
 def segment(pressure_Pa, areas_m2, command_step_m, duration_s, drive_N_m, *,
-            mu=.2, kt_Pa_m=1e12, initial_Pa=None, limit=1000):
+            mu=.2, kt_Pa_m=1e12, initial_Pa=None, limit=1000, detail=True):
     """Resolve a linear signed pressure ramp and linear imposed motion."""
     p, area = np.asarray(pressure_Pa, float), np.asarray(areas_m2, float)
     shear = np.zeros_like(area) if initial_Pa is None else np.array(initial_Pa, float)
@@ -65,13 +65,15 @@ def segment(pressure_Pa, areas_m2, command_step_m, duration_s, drive_N_m, *,
             loss += heat
             work += command_step_m*du*(area@(shear+updated))/2
             rows.append(dict(end_s=float(end*duration_s), contact_step_m=float(v*du),
-                             patch_J=heat.tolist(), residual_N=float(balance(v)*drive_N_m)))
+                             residual_N=float(balance(v)*drive_N_m)))
+            if detail:
+                rows[-1]["patch_J"] = heat.tolist()
             shear, u = updated, end
 
     def storage(q):
         return (area@q)**2/(2*drive_N_m)+area@(q**2)/(2*kt_Pa_m)
 
-    return dict(intervals=rows, shear_Pa=shear.tolist(), dissipated_J=float(loss.sum()),
+    return dict(intervals=rows, patch_J=loss.tolist(), shear_Pa=shear.tolist(), dissipated_J=float(loss.sum()),
                 drive_work_J=float(work), residual_J=float(work-loss.sum()-storage(shear)+storage(initial)))
 
 
