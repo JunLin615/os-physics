@@ -353,11 +353,33 @@ by the midpoint bound for the convex inverse cube. Multiply by the
 running maximum absolute ambient change for `ambient_truncation_K`.
 The returned field and sensor radii include this term. Thermometer
 truncation factors in seconds still describe the boundary calculation
-alone. No uncertainty in the ambient samples or interpolation is included.
+alone. By default the ambient history is treated as exact.
 
 环境也可按时间结点逐一给出绝对温度，空间均匀、段内线性。边界和
 探头仍用绝对温度。以首个环境值为固定基准，另算分布热源的模态响应。
 合成例在第 5 秒增加约 0.308511 K，合计 301.429328 K。默认保留 256
 个环境模态，和探头边界模态数分别控制。按三次倒数凸函数的中点界，
 将遗漏权重上界乘以历来最大环境温差，计入温度、示值和曝光半径。
-不含环境测量与插值误差。标量输入保持原输出。
+默认环境历程无误差。标量环境且无误差时保持原输出。
+
+### A band around the ambient / 环境误差带
+
+```sh
+python -c 'import json; print(json.dumps(dict(json.load(open("examples/fin.json")),ambient_error_K=.2)))' | os-physics - --fields ambient_radius_K,thermometer/ambient_interval_radius_K
+```
+
+Give a nonnegative constant or one magnitude per knot. The linearly
+interpolated bound must cover **all** times, including any interpolation
+error. The actual deviation may change sign between knots. Keep the
+absolute boundary and initial states fixed when varying ambient.
+The heat equation and sensor have positive responses, so drive the
+zero-state system by the upper envelope. Add its modal tail and cap
+the result by the running maximum bound times 1−exp(−γt), the insulated
+uniform-body comparison. Apply the cap at the right endpoint for an
+interval mean. The additional allowances are listed separately and
+already included in the total radii.
+
+输入非负常数或各结点的误差幅度，按段线性插值形成的包络需覆盖整段
+误差。真实偏差可在段内变号。固定绝对边界与初态，按热方程和探头的
+正响应，用上包络驱动零初态，计入模态尾界，再用绝热均温体的响应
+限制上界。区间均值取右端上界。单列的环境误差项已包括在总半径中。
