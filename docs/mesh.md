@@ -3084,3 +3084,27 @@ error or the inverse-transform error.
 每对先重算共用校准，再做联合读数研究。模态路径默认 64×32 项并用分布
 导纳，Q2 板路径默认导线 256 格。保留跳过的拟合。差值不能作为连续体
 或逆变换误差上界。
+
+To isolate the follow-up pulse from refitting, pair these files with
+the default modal and Q2 runs respectively. Use 3 ms as the reference.
+
+```sh
+python -m benchmarks.panel_grid_change .003 a.json modal80.json
+python -m benchmarks.panel_grid_change .003 b.json wire512.json
+```
+
+At each recorded lag, cutoff and gain jump time, subtract the original
+response from the refined response. Hold both gains fixed across grids
+and times and evaluate every vertex of the admissible gain polygon.
+`contrast_change_K` subtracts the reference difference **before**
+taking extrema. A fixed bias cancels. Reported intervals span sampled
+timings only, excluding any refitting, relocation and clock drift
+beyond the stored samples. In the synthetic example the largest raw
+changes are about 98.37 µK for modal refinement and 0.334 µK for
+wire refinement. A small tangent gap cannot certify spatial accuracy.
+
+将默认模态及 Q2 结果分别与上述文件配对，以 3 ms 为基准。按存档滞后、
+关断和增益跳变时刻，计算细档减原档。每对增益在两网格及各时刻固定，
+遍历允许多边形的全部顶点。先扣除基准差再取极值，固定偏置相消。
+仅覆盖离散时序，未含重拟合、热量转移及额外时钟漂移。合成原始读数
+最大变化分别约 98.37 和 0.334 µK。切线间隙小不能证明空间精度。
