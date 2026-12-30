@@ -862,3 +862,30 @@ against rational elimination on the same synthetic inputs.
 ```sh
 PYTHONPATH=.:tests python -m unittest test_dense_window test_lag_root test_window_condition
 ```
+
+### Fitting large zeros / 大零偏拟合
+
+```sh
+python -m benchmarks.window_fit_precision --offset-m 1
+```
+
+Use an intentionally large synthetic x-channel zero. Eight shear ringdown
+windows use a noise covariance generated separately by rectangular
+averaging at ticks i² with width 2^bits. Fit independent intercepts and
+predict (x+y)/√2 without its readings. For constant or linear baselines,
+subtract each channel's first reading before whitening when all values
+have matching signs and are within a factor of two. Restore intercepts
+after fitting. This preserves the nuisance space while avoiding loss
+during scaling. The reference solves a two-state oscillator with stiffness
+to mass ratio 4000 s⁻² and a joint intercept at 60 decimal digits on the
+same stored readings. At 53 bits one run gave squared whitened residual
+5.382178 against 5.382173 (previously 5.218016). Rounding at input, the
+condition screen and fitted motion still require independent checks.
+
+合成 x 通道故意加入 1 m 零偏。八个剪切振铃窗的噪声另按 i² 时刻、
+宽度 2^bits 的矩形平均生成。各自拟合截距，留出 (x+y)/√2。
+常数或线性基线下，若通道各值同号且均在首值的半倍至两倍之间，
+白化前先减首值，拟合后恢复截距。独立参照按刚度质量比 4000 s⁻²
+和相同存储读数，用 60 位十进制精度联立求解。53 位算例白化残差
+平方和由 5.218016 变为 5.382178，参照约 5.382173。仍需核对输入
+舍入、条件数筛查和运动估计，不能据此认证其他工况。

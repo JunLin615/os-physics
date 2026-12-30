@@ -137,6 +137,16 @@ def _reconstruct(channels, readings, ids, lower, noise, time, projection, train,
     """Estimate initial coordinates and every channel, using only layout readings."""
     names = list(channels)
     data = np.stack([readings[names[i]] for i in ids], axis=0)
+    if baseline is not None:
+        # Both nuisance spaces include an independent constant per channel.
+        # Cancel large zeros before either whitening solve. Same-sign values
+        # within a factor of two subtract exactly (Sterbenz).
+        first = data[:, :1]
+        magnitude = abs(data)
+        close = ((np.signbit(data) == np.signbit(first)) &
+                 (magnitude/2 <= abs(first)) & (abs(first)/2 <= magnitude))
+        zeros = np.where(close.all(axis=1), first[:, 0], 0.)
+        data = data-zeros[:, None]
     transformed = np.linalg.solve(lower, data).T
     if temporal is not None:
         transformed = solve_triangular(temporal, transformed, lower=True)
@@ -185,11 +195,12 @@ def _reconstruct(channels, readings, ids, lower, noise, time, projection, train,
         if name in readings:
             row["error_m"] = (prediction-readings[name]).tolist()
             if baseline is not None and i in ids:
-                difference = readings[name]-prediction
+                origin = zeros[ids.index(i)]
+                difference = (readings[name]-origin)-prediction
                 if temporal is not None:
                     difference = solve_triangular(temporal, difference, lower=True)
                 coeff = solve_triangular(r, q.T @ difference)
-                row["zero_at_release_m"] = float(coeff[0])
+                row["zero_at_release_m"] = float(coeff[0]+origin)
                 if len(coeff) == 2:
                     row["drift_m_s"] = float(coeff[1])
             shared = np.einsum("ti,tji,j->t", gain, local_u, local_noise @ noise[i])
