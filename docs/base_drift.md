@@ -10051,3 +10051,35 @@ bounds remain wide. No mesh or held-out prediction is certified here.
 每段 32 等分并用局部曲率，第四窗起点的 A−B 有符号范围为
 [−1.222,3.010] 皮米，符号未决。第五窗起点为 [−1.621,−0.371]
 皮米，独立钟下也为负。全程峰值仍宽，未验证网格或留出预测。
+
+### Adapt the omission grid / 自适应细分截断差波形
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.base_probe_signed_wave --subdivisions 8 --local --target-pm 1
+python -Werror -m benchmarks.base_probe_signed_wave --subdivisions 8 --local --target-pm 1 --tail
+```
+
+In `scan_waveforms`, add the physical times `knots_s` to the initial
+grid. Here these are both extremes of each gate start under the clock
+uncertainty above. With `interpolation_target_m` set to ε, take the
+largest curvature bound C across resolved readouts and cuts on each
+piece of duration h within a drive history. Choose the least positive
+integer n satisfying Ch²/(8n²) ≤ ε, capped by `max_split` (default 64).
+Propagate again on the resulting grid, retaining the smaller of parent
+and child curvature bounds for each trace. Both cover the same frozen
+waveform on that child. Inspect `interpolation_m` even after refinement.
+The benchmark counts remaining excesses in `over_target`. Mechanical
+and endpoint arithmetic allowances are separate. The second run omits
+only the suffix above mode 144 for A and 130 for B. Subtracting two
+absolute peaks cannot isolate an interior band's signed contribution.
+
+在 `scan_waveforms` 初始网格插入 `knots_s` 指定的物理时刻，此处为上述
+时钟下各窗起点的最早和最晚时刻。以 `interpolation_target_m` 为 ε，
+每路驱动历程每片取已解析读数及切分中的最大曲率界 C。片长 h，取满足
+Ch²/(8n²) ≤ ε 的最小正整数 n，再用 `max_split` 限制（默认 64）。
+新网格重新推进，每条波形取原片及子片曲率界中较小者，两界均适用于
+子片上的同一冻结波形。仍应检查 `interpolation_m`，脚本的
+`over_target` 报告超标片数。机械和端点算术余量另计。第二次仅遗漏
+A 第 144 阶及 B 第 130 阶之后的尾部。绝对峰值相减不能分离中间频带
+的有符号贡献。
