@@ -108,3 +108,21 @@ class Continuum(unittest.TestCase):
         related = bound(64, gap_nm=4, band_K=.0001, slope_nm_K=400., match=True)
         box = bound(64, gap_nm=4, band_K=.0001, independent_nm=.04, match=True)
         self.assertLess(related["snapshots"][0]["radius_N"], box["snapshots"][0]["radius_N"])
+
+    def test_impulse_prefix(self):
+        from benchmarks.axial_continuum_bound import increment, study as bound
+        f = np.array([[0., 2., 0.], [2., 0., 0.]])
+        np.testing.assert_array_equal(increment(f, np.array([1., 1., 0.])),
+                                      [[.25, 2.], [.25, 2.], [0., 0.]])
+        fixed = bound(32, match=True, limit=.05)
+        local = bound(32, match=True, limit=.05, adaptive=True)
+        self.assertGreater(local["retries"], 0)
+        self.assertLessEqual(local["largest_tube_K"], .05)
+        self.assertLess(fixed["checked_s"], local["checked_s"])
+        self.assertLess(local["checked_s"], 10.)
+        last = local["snapshots"][-1]
+        self.assertLess(last["error_K"], fixed["snapshots"][-1]["error_K"])
+        pulse = np.array(local["checked_impulse_N_s"])
+        self.assertTrue(np.all(pulse >= last["impulse_N_s"]))
+        self.assertTrue(np.all(pulse[:, 1] >= pulse[:, 0]))
+        self.assertEqual(pulse[2, 1], 0.)

@@ -1173,3 +1173,22 @@ and take the union hull. The example gives positive rotation between
 得到平移，关于原点的力矩除扭转刚度得到转角。各处行程为平移加
 偏心距乘转角。与非负力的独立包络取交再跨组合取外包，示例转角
 范围为正的 17.28 至 47.15 纳弧度。仅为所给条件下的外界。
+
+### Impulse over the checked prefix / 有效前缀上的冲量
+
+`python -m benchmarks.axial_continuum_bound --match --hz 1024 --limit .02 --adaptive`
+recomputes each step on a local trial tube. If its propagated mean error exceeds
+that tube, enlarge it and recompute all active-set and thermal bounds, finally
+trying the supplied cap. Stop before the first failed step. Integrate the linear
+force trial plus and minus the accepted force radius over each accepted step,
+clipping the lower line at zero (a triangle on a crossing), with exact zero on
+proved inactive contacts. The synthetic +10 mK case gives 81.532 to 81.916 N s
+on the right over 10 s, conditional on the regular branch and ignoring rounding.
+The fixed 1 mK tube still stops near 8.548 s. The cap controls the proof attempt,
+without changing any physical decision threshold.
+
+上述命令逐步试用局部传播半径。若均温误差越界，则扩大半径并重新计算接触集合
+和热界，最后试用给定上限。首次失败的步不计入前缀。对每个已通过步的线性试力
+加减力误差积分，下界在零处截断，跨零时取三角形面积。已证脱离的接触贡献为零。
+在正则支路假设下忽略舍入，合成升温 10 mK 时右杆十秒冲量在 81.532 至 81.916 N s。
+固定 1 mK 半径仍在约 8.548 s 停止。传播上限仅用于尝试证明，物理判定门限不变。
