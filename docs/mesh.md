@@ -1497,3 +1497,28 @@ calibration, timing of the cutoff or the physical probe.
 68 个可分子格，合计 541 个末格，最小放松余量仅 1.16 µK。仅限给定
 32×16 模态表和精确采样间单调的假设。未界定阶跃计算、标定、停热
 时间及真实探头误差。
+
+### Refit on an independent mesh / 固定示值后换网格重拟合
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.panel_mismatch --cells 256 --lags 0 .0029 .003 .0031 > ../cal.json
+python -m benchmarks.panel_mismatch --fixed ../cal.json --ny 64 --nz 32 --lags 0 .0029 .003 .0031 > ../modes.json
+python -m benchmarks.panel_mismatch --fixed ../cal.json --fit-q2 16 40 16 --fit-cells 256 --lags 0 .0029 .003 .0031 > ../volume.json
+```
+
+Repeat the cooling and refinement commands above with each output as
+the calibration input. Keep the original four synthetic readings,
+allowance (unless overridden) and reference metadata. Specify the lag
+list again to reproduce the same hypotheses. With --fit-q2 the three
+element counts replace modal counts. Both the calibration columns and
+all later steps use this volume mesh and the specified wire mesh. The
+100 mW direct step sets the face source to zero while retaining contact,
+bead, lead and the fitted first-order readout. The matched Q2 grid is
+a consistency check since the synthetic observations used that grid.
+
+将两份结果分别代入前述停热和细分命令。固定四个合成示值、原允许误差
+（可显式修改）和参照信息。需再次给出滞后列表以保持假设集。--fit-q2
+用三轴单元数替代模态数，标定各列及后续所有阶跃均用指定体网格及引线
+网格。100 mW 直达阶跃把面源清零，保留接触、探头、引线和拟合的一阶
+读出。同网格生成的合成示值只能用来核对该网格自洽性。

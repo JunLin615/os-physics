@@ -39,7 +39,7 @@ def transverse(n, lo, hi):
 
 
 def model(nx, ny, nz, h=10000., bead=.1, rejected=.05, depth_contrast=0., *,
-          wire_J_K=None, lag_s=0., cells=64):
+          wire_J_K=None, lag_s=0., cells=64, direct_W=None):
     check(wire_J_K, lag_s)
     if not all(type(n) is int and n >= 1 for n in (nx, ny, nz)):
         raise ValueError("positive element counts required")
@@ -69,6 +69,11 @@ def model(nx, ny, nz, h=10000., bead=.1, rejected=.05, depth_contrast=0., *,
     w = np.outer(vy.T @ py.sum(axis=1), vz.T @ weighted.sum(axis=1))
     Y, Z = vy.T @ py @ vy, vz.T @ (weighted-.1*pz) @ vz
     direct = bead*covered.sum()
+    if direct_W is not None:
+        if not 0 <= direct_W < np.inf:
+            raise ValueError("use a finite nonnegative bead power")
+        incoming.fill(0.)
+        direct = direct_W
     area = py.sum()*pz.sum()
 
     tolerance = {"rtol" if "rtol" in signature(gmres).parameters else "tol": 1e-12}

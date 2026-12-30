@@ -8,10 +8,16 @@ from .panel_excitation import direct
 from .panel_mismatch import compare, reference
 from .panel_patch import response
 from .panel_transform import invert
+from .panel_volume import model, step
 
 
 def direct_rise(fit, t):
     """Nominal cold-start step response at t for one calibrated sensor."""
+    if "q2" in fit:
+        transform = model(*fit["q2"], direct_W=.1, cells=fit["cells"],
+                          depth_contrast=fit["depth_contrast"],
+                          wire_J_K=fit["wire_J_K"], lag_s=fit["lag_s"])
+        return step(transform, t)
     def build(a, b):
         transform = response(fit["ny"], fit["nz"], (0., .5), to_bead=a, rejected=b,
                              depth_contrast=fit["depth_contrast"],
