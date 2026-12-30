@@ -37,7 +37,7 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
               frozen=False, exponential=False, snapshots=None, max_iterations=12, tolerance_K=1.e-9,
               density=None, alpha_per_s=0., beta_s=0., max_updates=16, pressure_depth=None,
               impulse_depth=None, defect_tolerance_N=None, heat_depth=None, heat_order=None,
-              heat_space_order=None, front_depth=0, heat_moments=False):
+              heat_space_order=None, front_depth=0, heat_moments=False, local_heat=False):
     """Iterate pressure with implicit Euler or use frozen cooling and exponential samples."""
     if (mass not in ("lumped", "consistent") or type(frozen) is not bool
             or any(type(k) is not int or k < 1 for k in (steps, max_iterations))
@@ -45,6 +45,8 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
         raise ValueError("expected positive time, counts, tolerance and bath, and known mass")
     if type(exponential) is not bool or (exponential and not frozen):
         raise ValueError("matrix exponential requires frozen cooling pressure")
+    if type(local_heat) is not bool or (local_heat and heat_depth is None):
+        raise ValueError("local heat requires a heat integration depth")
     if type(heat_moments) is not bool or (heat_moments and heat_depth is None):
         raise ValueError("heat moments require a heat integration depth")
     if type(front_depth) is not int or front_depth < 0 or (front_depth and heat_space_order is None):
@@ -164,7 +166,7 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
             if heat_depth is not None:
                 if last_shoe is not None:
                     details["shoe_heat"] = heat(last_shoe, shoe, last_rate, last_t, t, counts,
-                                                dt, heat_depth, moments=heat_moments)
+                                                dt, heat_depth, moments=heat_moments, local=local_heat)
                 last_t = t
             if heat_depth is not None or impulse_depth is not None or order is not None:
                 field = speed.reshape(-1, 3)
@@ -181,6 +183,16 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
         watts = .4*force*theta
         if "shoe_heat" in details:
             details["shoe_heat"]["endpoint_J"] = dt*watts.sum()
+            if local_heat:
+                local = details["shoe_heat"]
+                ids = np.array(local["node_ids"])
+                lo, hi = np.asarray(local["nodal_J"]).T
+                loads = {"endpoint": dt*(H.T @ watts)[ids]}
+                if "moving_heat_J" in details:
+                    loads["moving"] = details.pop("moving_nodal")[ids]
+                for name, load in loads.items():
+                    local[name+"_nodal_J"] = load.tolist()
+                    local[name+"_outside_ids"] = ids[(load < lo) | (load > hi)].tolist()
             if heat_moments:
                 moment = dt*((H.T @ watts) @ xyz[:, :2] - watts.sum()*np.array([.018, 0.]))
                 details["shoe_heat"]["endpoint_moment_Jm"] = moment.tolist()
@@ -234,6 +246,8 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
                 if order is not None:
                     energy = dt*(robin @ new+history_load)
                     exchange["moving_heat_J"] = energy.sum()
+                    if local_heat:
+                        exchange["moving_nodal"] = energy
                     if heat_moments:
                         exchange["moving_moment_Jm"] = (energy @ (xyz[:, :2]-[.018, 0.])).tolist()
                 t = new
@@ -289,6 +303,7 @@ if __name__ == "__main__":
     parser.add_argument("--pressure-depth", type=int)
     parser.add_argument("--impulse-depth", type=int)
     parser.add_argument("--heat-depth", type=int)
+    parser.add_argument("--local-heat", action="store_true")
     parser.add_argument("--heat-moments", action="store_true")
     parser.add_argument("--front-depth", type=int, default=0)
     rule = parser.add_mutually_exclusive_group()
@@ -323,5 +338,6 @@ if __name__ == "__main__":
                                 pressure_depth=args.pressure_depth, impulse_depth=args.impulse_depth,
                                 defect_tolerance_N=args.defect_tolerance_N, heat_depth=args.heat_depth,
                                 heat_order=args.heat_order, heat_space_order=args.heat_space_order,
-                                front_depth=args.front_depth, heat_moments=args.heat_moments)
+                                front_depth=args.front_depth, heat_moments=args.heat_moments,
+                                local_heat=args.local_heat)
                 print(json.dumps(row, allow_nan=False), flush=True)
