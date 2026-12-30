@@ -81,7 +81,7 @@ def _lagged_mean(filtered, old, left, change, z):
 
 
 def _thermometer(t, a, L, d, alpha, gamma, u, initial_modes, ambient, field_error, boundary_error,
-                 near_lag, *, lag_s, initial_K, modes=256, initial_error_K=0.):
+                 near_lag, slopes, *, lag_s, initial_K, modes=256, initial_error_K=0.):
     """Filter a continuous modal solution, lifting the steady boundary response."""
     from scipy.special import exprel
     from ._grid_probes import _cascade, _cascade_mean, _ramp
@@ -119,8 +119,14 @@ def _thermometer(t, a, L, d, alpha, gamma, u, initial_modes, ambient, field_erro
         factor = min(factor, 2*alpha*first/(L*rate0**2*math.sin(math.pi*d/(2*L))))
     previous = slew = 0.
     for i, dt in enumerate(widths):
-        change = a[i+1]-a[i]
-        slope = change/dt
+        if slopes is None:
+            change = a[i+1]-a[i]
+            slope = change/dt
+        else:
+            # Preserve the original derivative across exposure cuts even
+            # when the interpolated endpoints round to the same float.
+            slope = slopes[i]
+            change = slope*dt
         # Inverse first-order response adds a constant to each open segment.
         # Its jumps change the lifting, never the material or sensor state.
         x -= near_lag*(slope-previous)
@@ -274,39 +280,74 @@ def solve(times_s, boundary_K, length_m, position_m, diffusivity_m2_s, loss_per_
     result = dict(temperature_K=(ambient_K+boundary+start).tolist(),
                   boundary_rise_K=boundary.tolist(), initial_rise_K=start.tolist(),
                   radius_K=radius.tolist())
+    windows = None
     if thermometer is not None:
-        result["thermometer"] = _thermometer(t, a, L, d, alpha, gamma, u, modes, ambient_K,
-                                             initial_error_K, boundary_error_K, boundary_lag_s,
-                                             **thermometer)
-    if room.ndim:
-        field, signal, means, extra = _ambient(t, room-ambient_K, L, d, alpha, gamma,
-                                               ambient_modes, thermometer)
-        result.update(ambient_rise_K=field.tolist(), ambient_truncation_K=extra.tolist(),
-                      temperature_K=(np.asarray(result["temperature_K"])+field).tolist(),
-                      radius_K=(radius+extra).tolist())
+        thermometer = dict(thermometer)
+        windows = thermometer.pop("windows_s", None)
+
+    def observe(result, t, a, room, error, slopes=None):
         if thermometer is not None:
+            result["thermometer"] = _thermometer(t, a, L, d, alpha, gamma, u, modes, ambient_K,
+                                                 initial_error_K, boundary_error_K, boundary_lag_s,
+                                                 slopes, **thermometer)
+        if room.ndim:
+            field, signal, means, extra = _ambient(t, room-ambient_K, L, d, alpha, gamma,
+                                                   ambient_modes, thermometer)
+            result.update(ambient_rise_K=field.tolist(), ambient_truncation_K=extra.tolist(),
+                          temperature_K=(np.asarray(result["temperature_K"])+field).tolist(),
+                          radius_K=(np.asarray(result["radius_K"])+extra).tolist())
+            if thermometer is not None:
+                sensor = result["thermometer"]
+                for key, increment in (("indicated_K", signal), ("interval_mean_K", means),
+                                       ("truncation_K", extra), ("radius_K", extra),
+                                       ("interval_radius_K", extra[1:])):
+                    sensor[key] = (np.asarray(sensor[key])+increment).tolist()
+        if np.any(error):
+            # Positivity bounds any time-varying perturbation under the
+            # interpolated envelope. The initial rod and sensor stay fixed.
+            envelope = np.broadcast_to(error, t.shape)
+            field, signal, means, extra = _ambient(t, envelope, L, d, alpha, gamma,
+                                                   ambient_modes, thermometer)
+            cap = np.maximum.accumulate(envelope)*(-np.expm1(-gamma*t))
+            def add(target, key, values, end):
+                allowance = np.clip(values+extra[end:], 0., cap[end:])
+                target[key] = (np.asarray(target[key])+allowance).tolist()
+                target["ambient_"+key] = allowance.tolist()
+            add(result, "radius_K", field, 0)
+            if thermometer is not None:
+                sensor = result["thermometer"]
+                add(sensor, "radius_K", signal, 0)
+                add(sensor, "interval_radius_K", means, 1)
+        if indication_error_K:
+            _indication_error(result, t, L, d, alpha, gamma, boundary_lag_s, thermometer,
+                              indication_error_K, indication_start_error_K)
+
+    observe(result, t, a, room, error)
+    if windows is not None:
+        spans = np.asarray(windows, float)
+        if (spans.ndim != 2 or spans.shape[1] != 2 or not len(spans)
+                or not np.all((0 <= spans) & (spans <= t[-1]))
+                or not np.all(spans[:, 0] < spans[:, 1])):
+            raise ValueError("need increasing [start, end] windows inside the fin history")
+        grid = np.unique(np.r_[t, spans.ravel()])
+        if len(grid) == len(t):
             sensor = result["thermometer"]
-            for key, increment in (("indicated_K", signal), ("interval_mean_K", means),
-                                   ("truncation_K", extra), ("radius_K", extra),
-                                   ("interval_radius_K", extra[1:])):
-                sensor[key] = (np.asarray(sensor[key])+increment).tolist()
-    if np.any(error):
-        # Positivity bounds any time-varying perturbation under the
-        # interpolated envelope. The initial rod and sensor stay fixed.
-        envelope = np.broadcast_to(error, t.shape)
-        field, signal, means, extra = _ambient(t, envelope, L, d, alpha, gamma,
-                                               ambient_modes, thermometer)
-        cap = np.maximum.accumulate(envelope)*(-np.expm1(-gamma*t))
-        def add(target, key, values, end):
-            allowance = np.clip(values+extra[end:], 0., cap[end:])
-            target[key] = (np.asarray(target[key])+allowance).tolist()
-            target["ambient_"+key] = allowance.tolist()
-        add(result, "radius_K", field, 0)
-        if thermometer is not None:
-            sensor = result["thermometer"]
-            add(sensor, "radius_K", signal, 0)
-            add(sensor, "interval_radius_K", means, 1)
-    if indication_error_K:
-        _indication_error(result, t, L, d, alpha, gamma, boundary_lag_s, thermometer,
-                          indication_error_K, indication_start_error_K)
+        else:
+            # Only the continuous sensor requires extra cuts. Preserve both
+            # the material FFT grid and the original interval outputs.
+            extra = dict(temperature_K=np.zeros_like(grid), radius_K=np.zeros_like(grid))
+            indices = np.searchsorted(t, grid[:-1], side="right")-1
+            slopes = (np.diff(a)/np.diff(t))[indices]
+            observe(extra, grid, np.interp(grid, t, a),
+                    np.interp(grid, t, room) if room.ndim else room,
+                    np.interp(grid, t, error) if error.ndim else error, slopes)
+            sensor = extra["thermometer"]
+        exposures = []
+        for left, right in spans:
+            i, j = np.searchsorted(grid, [left, right])
+            weights = np.diff(grid[i:j+1])/(right-left)
+            exposures.append(dict(start_s=float(left), end_s=float(right),
+                                  mean_K=float(weights@sensor["interval_mean_K"][i:j]),
+                                  radius_K=float(weights@sensor["interval_radius_K"][i:j])))
+        result["thermometer"]["windows"] = exposures
     return result
