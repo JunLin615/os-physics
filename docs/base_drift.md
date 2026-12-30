@@ -6907,3 +6907,40 @@ the old small-square result without requiring a single covering face.
 summed_fraction 含重复面积并经过舍入，还须看 complete 与
 overlapping_faces。大测区逐对检验可能较慢。最终权重及动力学
 用浮点。上述四斑示例复现原混合读数，首两窗仍超界。
+
+### Spatial response tables / 空间响应表
+
+```sh
+python -Werror -m benchmarks.base_probe_arrival_aperture --emit --tangent |
+  os-physics --analysis base_history - --fields relative_probes
+```
+
+For a patch probe supply optional response_uv with strictly increasing
+unit coordinates along the first and second edges, each covering [0,1].
+The entry values[i][j] is the relative sensitivity at u[i], v[j].
+Use a nonnegative table with some positive response. Example for a
+tent along the first direction and uniform second direction,
+
+```json
+{"response_uv":{"u":[0,0.5,1],"v":[0,1],"values":[[0,0],[1,1],[0,0]]}}
+```
+
+Clip each face fragment again at the response grid lines. The bilinear
+interpolant times a linear displacement has degree at most three.
+Integrate it with rational triangle weights −27/48 at the centroid
+and 25/48 at each permutation of (3/5,1/5,1/5). Normalize by integrated
+sensitivity. Full geometric coverage is required even in dark cells.
+Uniform rescaling leaves the reading invariant in exact arithmetic.
+Grid calibration, interpolation error and true spatial support remain
+the caller's responsibility.
+
+The synthetic tent example gives mixed y readings of −3.184187,
+−3.184179 and −3.195361 nm for the three gates. Use the same signs as
+above, replacing x with y. No measured response is implied.
+
+可选 response_uv 用平行四边形两条边的归一化坐标，u 和 v 均从 0 严格
+增至 1，values[i][j] 是相应点非负灵敏度，至少一项为正。按响应网格
+再次裁剪面片，双线性插值乘线性位移最高三次，用上列有理权重精确积分
+后除以灵敏度积分。零响应格也要求几何全覆盖。未估计响应标定、插值
+及真实测区误差。示例为第一方向帐篷、第二方向均匀的合成权重，
+沿用上节四斑符号，改读 y 分量。

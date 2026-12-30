@@ -39,3 +39,28 @@ class Patch(unittest.TestCase):
         area["patch_m"] = [corners[0]]*3
         with self.assertRaises(ValueError):
             run(data, "base_history")
+
+    def test_bilinear_profile_crossing_diagonal(self):
+        nodes = [[0., 0., 0.], [1., 0., 0.], [0., 1., 0.], [1., 1., 0.]]
+        faces = [[0, 1, 3], [0, 3, 2]]
+        for knots in ([0., 1.], [0., .25, .5, 1.]):
+            profile = dict(u=knots, v=knots, values=12*np.outer(knots, knots))
+            row = patch_probe(nodes[:3], 0., nodes, faces, response_uv=profile)
+            w = np.asarray(row["candidates"][0]["weights"])
+            self.assertAlmostEqual(w.sum(), 1.)
+            self.assertAlmostEqual(w[1]+w[2], 4/15)  # weighted mean of |u-v|
+            np.testing.assert_allclose(w @ nodes, [2/3, 2/3, 0.])
+
+    def test_invalid_response(self):
+        data = request()
+        p = data["relative_probes"]["side"]
+        p["response_uv"] = dict(u=[0, 1], v=[0, 1], values=[[1, 1], [0, 1]])
+        with self.assertRaises(ValueError):
+            run(data, "base_history")
+        del p["point_m"]
+        p["patch_m"] = [[0., 0., 0.], [.4, 0., 0.], [0., 0., .4]]
+        for change in (dict(u=[1, 0]), dict(v=[0, .5]), dict(values=[[1]]),
+                       dict(values=[[0, 1], [0, -1]]), dict(values=[[0, 0], [0, 0]])):
+            with self.assertRaises(ValueError):
+                run(dict(data, relative_probes={"bad": dict(
+                    p, response_uv=dict(p["response_uv"], **change))}), "base_history")
