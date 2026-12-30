@@ -11,7 +11,7 @@ def solve(*, source, offset_m, gap_m, area_m2, support_N_m, torsion_Nm_rad, leng
           E_Pa, alpha_per_K, conductivity_W_mK, capacity_J_m3K, stiffness_N_m3,
           background_W_m2K, slope_W_m2K_Pa, initial_K, bath_steps, times_s, cells,
           rtol=1e-8, max_step_s=None, event_resolution_s=None, overlap_modes_m=None,
-          branch_ceiling_K=None):
+          branch_ceiling_K=None, audit_balance=False):
     """One column per contact. Bath steps are [start_s, [temperatures_K]]."""
     gap = _vector(gap_m, "gap_m")
     area = _vector(area_m2, "area_m2")
@@ -38,6 +38,8 @@ def solve(*, source, offset_m, gap_m, area_m2, support_N_m, torsion_Nm_rad, leng
         raise ValueError("one positive bath per rod, increasing starts from zero before final output")
 
     stiffness = 1/(1/stiffness_N_m3+length_m/E_Pa)
+    if type(audit_balance) is not bool:
+        raise ValueError("audit_balance requires a boolean")
     head = Crosshead(offset_m, (area*stiffness).tolist(), support_N_m, torsion_Nm_rad)
     dx = length_m/cells
     conduct = conductivity_W_mK/dx
@@ -107,6 +109,9 @@ def solve(*, source, offset_m, gap_m, area_m2, support_N_m, torsion_Nm_rad, leng
             history.append(dict(time_s=t, temperature_K=temp.tolist(), bath_K=bath.tolist(),
                                 inward_J=state[-n:].tolist(), inward_W=(area*flux).tolist(),
                                 pressure_Pa=(force/area).tolist(), **head.report(free, force)))
+            if audit_balance:
+                from ._crosshead_exact import audit
+                history[-1]["frozen_balance"] = audit(head, history[-1])
             if overlap_modes_m is not None:
                 from ._crosshead_margin import margin
                 history[-1]["contact_margin"] = margin(head, free, force, overlap_modes_m)
