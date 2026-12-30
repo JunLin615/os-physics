@@ -286,8 +286,8 @@ def adjustable(data, error, inside, outer):
 
 
 def fit_windows(record, mean_s, spread_s, weight, rise_s=0., initial_fractions=(0., 0.),
-                pulse_s=None):
-    """Check fixed paths and a known linear input rise in physical seconds."""
+                pulse_s=None, lag_scales=None):
+    """Check nominal paths with optional separate lag multipliers and a known linear input rise in physical seconds."""
     if pulse_s is not None and not (0 < pulse_s < math.inf and pulse_s >= rise_s):
         raise ValueError("pulse must be positive and at least as long as rise")
     if len(initial_fractions) != 2 or not all(0 <= c <= 1 for c in initial_fractions):
@@ -302,6 +302,21 @@ def fit_windows(record, mean_s, spread_s, weight, rise_s=0., initial_fractions=(
     fast, slow = mean_s-2*(1-w)*d, mean_s+2*w*d
     if fast.a <= 0:
         raise ValueError("need positive path lags")
+    if lag_scales is not None:
+        if len(lag_scales) != 2 or any(len(z) != 2 or not 0 < z[0] <= z[1] < math.inf
+                                       for z in lag_scales):
+            raise ValueError("expected two ordered positive lag scale intervals")
+        fast *= ctx.mpf(list(lag_scales[0]))
+        slow *= ctx.mpf(list(lag_scales[1]))
+
+    def path(tau, t, h, ramp):
+        if lag_scales is None:
+            return _ramp(ctx, tau, t, h, ramp)
+        # Each causal step decreases with tau. Both rectangular integrations
+        # preserve this order. Evaluate before subtracting any delayed term.
+        return ctx.mpf([_ramp(ctx, tau.b, t, h, ramp).a,
+                        _ramp(ctx, tau.a, t, h, ramp).b])
+
     windows = record["windows_s"]
     if len(windows) < 5 or len(windows) != len(record["samples_K"]):
         raise ValueError("match at least five windows and readings")
@@ -311,7 +326,7 @@ def fit_windows(record, mean_s, spread_s, weight, rise_s=0., initial_fractions=(
             raise ValueError("check window start and duration limits")
 
         def read(t, h):
-            return w*_ramp(ctx, fast, t, h, rise_s)+(1-w)*_ramp(ctx, slow, t, h, rise_s)
+            return w*path(fast, t, h, rise_s)+(1-w)*path(slow, t, h, rise_s)
 
         if any(initial_fractions) or pulse_s is not None:
             # The initial contribution decreases even while the input rises.
@@ -320,8 +335,8 @@ def fit_windows(record, mean_s, spread_s, weight, rise_s=0., initial_fractions=(
             cf, cs = initial_fractions
 
             def tail(t, h):
-                decay = (w*cf*(1-rise(ctx, fast, t, h))
-                         +(1-w)*cs*(1-rise(ctx, slow, t, h)))
+                decay = (w*cf*(1-path(fast, t, h, 0.))
+                         +(1-w)*cs*(1-path(slow, t, h, 0.)))
                 if pulse_s is None:
                     return decay
                 # Subtract the delayed copy. Enclose t - pulse_s before
@@ -354,6 +369,7 @@ def fit_windows(record, mean_s, spread_s, weight, rise_s=0., initial_fractions=(
                 **({"rise_s": rise_s} if rise_s else {}),
                 **({"initial_fractions": initial_fractions} if any(initial_fractions) else {}),
                 **({"pulse_s": pulse_s} if pulse_s is not None else {}),
+                **({"lag_scales": lag_scales} if lag_scales is not None else {}),
                 first_five=compare(5), full=compare(len(data)))
 
 
@@ -370,7 +386,7 @@ def shifted(record, lo, hi, rates=(1, 1)):
 
 def cover_shift(record, mean_s, spread_s, weight, shifts=(-.0002, .0002), levels=10,
                 rates=(1, 1), rise_s=0., initial_fractions=(0., 0.),
-                pulse_s=None, companions=()):
+                pulse_s=None, companions=(), lag_scales=None):
     """Cover one affine clock across runs with independent offsets and gains."""
     runs = [(record, rise_s, initial_fractions, pulse_s)]
     if not isinstance(companions, (list, tuple)):
@@ -398,7 +414,7 @@ def cover_shift(record, mean_s, spread_s, weight, shifts=(-.0002, .0002), levels
 
     def check(a, b, x, y):
         rows = [fit_windows(shifted(run, a, b, (x, y)), mean_s, spread_s, weight,
-                            ramp, initial, pulse)["full"]
+                            ramp, initial, pulse, lag_scales)["full"]
                 for run, ramp, initial, pulse in runs]
         if len(rows) == 1:
             return rows[0]
@@ -441,6 +457,8 @@ def cover_shift(record, mean_s, spread_s, weight, shifts=(-.0002, .0002), levels
     output = dict(mean_s=mean_s, spread_s=spread_s, fast_weight=weight, shifts_s=shifts,
                   excluded_by_depth=excluded, excluded=not retained, retained=retained,
                   feasible_witness=any("uniform" in r or r.get("points") for r in retained))
+    if lag_scales is not None:
+        output["lag_scales"] = lag_scales
     if pulse_s is not None:
         output["pulse_s"] = pulse_s
     if any(initial_fractions):

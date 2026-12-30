@@ -1043,3 +1043,35 @@ cover_shift 的 options.companions 各项含独立 record，可选升温时间�
 仍可有未决格。合成升温与脉冲零点和幅值不同。第一例零偏移可行。
 仅将脉冲标签提前 50 µs 后，分开可取 0 和 +50 µs，共同偏移在单位
 速率、±100 µs 内全部排除。结论只对指定路径和输入成立。
+
+### Independent lag intervals / 两路独立时间常数区间
+
+```sh
+python -m benchmarks.probe_lag_box | python -m os_physics.probe_step
+python -m benchmarks.probe_lag_box --fast 1.01 1.02 | python -m os_physics.probe_step
+python -m benchmarks.probe_lag_box --slow 1.01 1.02 | python -m os_physics.probe_step
+python -m benchmarks.probe_lag_box --slow .99 1.01 | python -m os_physics.probe_step
+```
+
+In either window operation, `lag_scales` gives two positive multiplier
+intervals for the nominal fast and slow constants, in that order. Keep
+path identities and weights even if the constants cross. For each step
+the slower response is lower. Averaging over the rise and exposure
+preserves that order. Apply this to each component before subtracting
+delayed or initial-state terms. Enclosures relax shared parameters.
+A uniform witness works for the full lag box, even at a clock point.
+Only clock coordinates are subdivided.
+
+At zero shift and unit clock rate, both nominal constants (2.5 and
+4.5 ms) can vary by ±10 ppm with one fit per run throughout. Increasing
+either by 1–2% while keeping the other within ±10 ppm is excluded.
+A ±1% slow interval is unresolved even though it includes the good box.
+Synthetic only, conditional on the 0.75 fast weight and prescribed inputs.
+
+两个窗口入口都支持 lag_scales，按标称快慢顺序传两个正倍率区间。
+即使时间常数交叉也保留原路径和权重。阶跃响应随时间常数增大而降低，
+对升温段和曝光取平均保持此序，先分项包围再减延迟及初态项，外包放宽
+共用参数。即使时钟为单点，统一见证仍需在整个时间常数矩形上成立。
+只细分时钟坐标。合成零偏移、单位速率、快权重 .75 下，2.5 和 4.5 ms
+各 ±10 ppm 时每次标定都有同一组参数覆盖全格。其一增加 1–2%，另一
+保持 ±10 ppm 时排除。慢路 ±1% 虽包含可行小格，整格仍未决。
