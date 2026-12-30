@@ -1401,3 +1401,36 @@ reference does not certify a coupled network, optical inputs or timing.
 参考区间完全落在原范围之外，部分相交为未决。舍入后的中点可能掩盖
 差异，应查看余量。固定合成例两束的居中末温升及两端波形积分都略微
 漏界。outward 给标量参照向外舍入的端点，未认证耦合热网、光学或时序。
+
+### Do the rays share a waveform? / 两束光共用波形吗？
+
+Run `python -Werror -m benchmarks.beam_pair < ../events.json` on the
+bounded input above. Only the two heated nodes are used, in ray order.
+This changes the thermal model, keeping the recorded joules and timing.
+Compare the first minus second end rise (K), its time integral (K s)
+and total final storage (J). The floating readout coefficients encode
+one second or one J/K where needed. A true miss means the entire
+extremum bracket lies beyond that floating endpoint. Compare before
+rounding the reported fractions to JSON numbers.
+
+`os_physics.pulse_reference.pair_reference` takes identical per-node
+capacity C, identical bath conductance b, link conductance h and one
+cold segment. The difference obeys C D′+(b+2h)D=P₁−P₂. Stored energy
+obeys S′+(b/C)S=P₁+P₂, so b=0 preserves the injected energy exactly.
+Use shared=True for one density translated to all centroids. Within
+one channel the kernels in relative time are multiples of the same
+exponential plus constants (affine at zero rate). Their sum therefore
+still has its extrema at the center and edge schedules. Sum each
+schedule before ordering. Independent pulses order before summation.
+These marginal bounds do not imply that separate channels attain
+their limits together. Unequal capacities or bath rates can mix modes
+and require another argument.
+
+对上文有界输入运行同一命令。按射线顺序取两个受热节点，保持焦耳数
+和时序，另设相同节点热容 C、相同对浴热导 b、互导 h。报首减次末温差、
+温差积分和最终总储能。原浮点读数按一秒或一焦耳每开尔文换算，输出前
+若整个有理极值区间越过对应浮点端点，记为 miss。初温升零，单段。
+按上式分离差模与储能，绝热时储能精确等于输入。shared=True 把同一
+波形平移到各重心。每个通道相对时间核是同率指数加常数，零率时为
+仿射函数。共用波形先按居中和两端分别求和再排序，独立波形先排序
+再求和。各通道极值未必同时实现，不能直接推广到热容或浴速率不同的情形。
