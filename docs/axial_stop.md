@@ -1192,3 +1192,62 @@ without changing any physical decision threshold.
 加减力误差积分，下界在零处截断，跨零时取三角形面积。已证脱离的接触贡献为零。
 在正则支路假设下忽略舍入，合成升温 10 mK 时右杆十秒冲量在 81.532 至 81.916 N s。
 固定 1 mK 半径仍在约 8.548 s 停止。传播上限仅用于尝试证明，物理判定门限不变。
+
+### Does a continuous branch exist? / 连续支路存在吗？
+
+Run `python -m benchmarks.axial_branch` and repeat with `--rate-s 10`.
+For the three-rod continuum study above, take any **fixed** admissible
+gap vector and bath increments in the stated range. Start at 300 K.
+The following argument covers a mild solution with continuous forces,
+including switches. It does not require a classical time derivative of
+the force at contact.
+
+1. Given bounded inward flux q, solve the insulated Neumann heat problem
+   for U and clip its means and tips to [0,M], M = 320.1 K, only when
+   evaluating the boundary law. For a force iterate of norm at most
+   R = √3 K₀ 400 (321−305) with K₀ the inverse minimum eigenvalue of H,
+   the true temperature reconstructed from clipped U is at most
+   M exp(βR) = 320.24615 K rounded up. The static contact map solves the
+   positive-orthant quadratic problem with Hessian H and drive
+   400(U exp(βF)−305) minus nonnegative gap increments. Testing against
+   zero bounds the force norm by K₀ times the norm of positive drive,
+   hence by R. Strong monotonicity gives contraction factor
+   K₀ 400 β 321 < 0.00529 and mean-to-force gain G A as above.
+2. Use sup over time of exp(−s t) times Euclidean flux norm, on any
+   finite horizon. With zero initial difference the mean gain is
+   1/(20000 s). The tip gain is at most the Laplace integral of the
+   positive image kernel, coth(√(40 s))/√(10⁷ s). Each image contributes
+   exp(−2 n √(40 s)) times the direct term, doubled for n ≥ 1.
+   The boundary map is (4000+100 F)(B exp(−βF)−U_tip).
+   With h = 4000+100 R its flux contraction factor is at most
+
+   ```text
+   h coth(√(40 s))/√(10⁷ s) + (100+h β) M G A/(20000 s).
+   ```
+
+   At s = 10000 per second this is below 0.748. The slow norm fails
+   this sufficient test. No exponentially weighted values need numerical
+   evaluation along the trajectory.
+3. The fixed point stays in [0,M]. Test the heat equation with the
+   positive excess over M and the negative part below zero. Diffusion
+   dissipates each squared excess and the clipped flux points inward
+   at both barriers. Thus clipping is inactive. Bounded flux gives
+   continuous means and tips (the singular kernel is locally integrable),
+   hence continuous force. The strict temperature margin blocks a first
+   exit from the regular branch by continuity. The preceding heat error
+   inequality also holds by weak testing with smoothed sign.
+
+This does not exclude disconnected, extremely hot algebraic roots or
+instantaneous jumps to them. No precision certificate or material
+validation follows from the contraction.
+
+上述三杆固定可行间隙和热浴范围内，从 300 K 出发，在连续力支路上
+可构造唯一温和解。仅计算边界律时把变换均温与端温截到 [0,320.1] K。
+由静力变分不等式与零力比较得到半径 R 内的自映射，强单调性给出
+静力收缩及均温到力的增益。对热流向量取指数加权时间上确界，
+端温增益由正镜像核的拉普拉斯积分控制，均温增益来自能量守恒。
+按上式取每秒一万的权重率，热流映射收缩因子小于 0.748。
+低权重率未通过充分检验。用超出上下限的部分作弱试函数，
+扩散与边界均抑制越界，因此截断不生效。端温、均温和力连续，
+严格温度余量排除首次离开正则支路。接触切换无需力的经典时间导数。
+不排除孤立高温代数根或跳变，未认证舍入或材料适用性。
