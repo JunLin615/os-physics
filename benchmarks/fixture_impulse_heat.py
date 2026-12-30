@@ -257,5 +257,27 @@ def frozen_temperature(local, required_J, capacity_J_K, free, observe, mass):
     diagonal = capacity[free]*(.2 if mass == "consistent" else 1.)
     dual = np.linalg.norm(magnitude[free]/np.sqrt(diagonal))
     station = dual*np.sqrt(observe[:, free].power(2) @ (1/diagonal))
-    return dict(max_free_K=float(dual/np.sqrt(min(diagonal))), station_K=station.tolist(),
+    return dict(dual_sqrt_JK=float(dual), max_free_K=float(dual/np.sqrt(min(diagonal))), station_K=station.tolist(),
                 max_station_K=float(max(station)))
+
+
+def frozen_history(local, previous, start_nm, end_nm, rate_nm_s, dt, capacity_J_K,
+                   free, observe, mass):
+    """Propagate capacity norm from zero initial error along prescribed shoe traces."""
+    if "unresolved" in local or (previous and "unresolved" in previous):
+        return dict(unresolved="missing local or earlier exchange bound")
+    diagonal = np.asarray(capacity_J_K)[free]*(.2 if mass == "consistent" else 1.)
+    controls = (start_nm, start_nm+.5*dt*rate_nm_s, end_nm)
+    peak = max(0., *(float(_controls(grid).max()) for grid in controls))
+    # Earlier-temperature block F is PSD. P1 interpolation rows have norm
+    # at most one. Integrate (1-s) over normalized time and bound by area.
+    area = SIZE[0]*SIZE[1]/10
+    rho = .5*dt*.4e3*peak*area/min(diagonal)
+    # In capacity coordinates ||I-C^(-1/2) F C^(-1/2)|| <= max(1,rho-1).
+    factor = max(1., rho-1.)
+    prior = 0. if previous is None else previous["capacity_norm_sqrt_JK"]
+    norm = factor*prior+local["dual_sqrt_JK"]
+    stations = norm*np.sqrt(observe[:, free].power(2) @ (1/diagonal))
+    return dict(peak_upper_nm=peak, earlier_ratio_upper=rho, propagation=factor,
+                capacity_norm_sqrt_JK=norm, station_K=stations.tolist(),
+                max_station_K=float(max(stations)), max_free_K=float(norm/np.sqrt(min(diagonal))))
