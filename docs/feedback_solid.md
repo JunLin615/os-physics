@@ -1503,3 +1503,36 @@ describes one discrete trajectory only.
 3 ms 升功率再保持 3 ms，每段 32、64 步的冷路径均未检出越过。改为
 每段 8 ms、64 步，功率在 4 ms 经过静态转折，中点在 11.500 至
 11.625 ms 的采样间越过转折温度。区间仅描述这一离散时程。
+
+### Independent time integration / 独立时间积分
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.feedback_solid_turn_delay --duration .008 --counts 64 128
+python -Werror -m benchmarks.feedback_solid_turn_delay --duration .008 --counts 64 128 256 --method bdf2
+```
+
+For each leg use a backward Euler conduction predictor and a trapezoidal
+corrector to restart from the carried temperature. Then use BDF2 on the
+consistent capacity and conduction matrices, extrapolating optical load
+as twice the latest value minus the preceding one. Report negative
+extrapolation without clipping. Recover the discrete input and conduction
+increments from 3ΔEₖ−ΔEₖ₋₁=2hPₖ for each term separately. Nodal balance
+checks that recurrence but cannot detect temporal oscillations.
+
+各段从上段传来的温度重新起步。后向欧拉导热预测、梯形校正，然后用
+一致热容和导热矩阵推进 BDF2，光热载荷取最近值的两倍减前一次值。
+负外推保留并报告。分别按 3ΔEₖ−ΔEₖ₋₁=2hPₖ 恢复离散输入与导热增量。
+节点平衡核对该递推，不能检出时间振荡。
+
+On the cooler trajectory at 128 steps per leg, the exponential scheme
+brackets the crossing at 11.375–11.4375 ms and BDF2 at 11.250–11.3125 ms.
+BDF2 at 256 steps gives 11.28125–11.3125 ms. On the warmer trajectory,
+the BDF2 final samples at 256 steps alternate between about 318.44 and
+315.68 K despite nonnegative extrapolations. Keep this numerical failure.
+Neither scheme resolves a physical crossing time or a warm oscillation.
+
+较冷路径每段 128 步时，指数法越过区间 11.375–11.4375 ms，BDF2 为
+11.250–11.3125 ms。BDF2 每段 256 步时为 11.28125–11.3125 ms。较热
+路径在 256 步时 BDF2 末端交替约 318.44 和 315.68 K，外推均非负仍
+出现振荡。保留此数值失败。两法均未确定物理越过时刻或热支振荡。
