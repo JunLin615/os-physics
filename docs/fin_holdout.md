@@ -101,3 +101,59 @@ a high-speed shutter or a new instrument.
 体热容、几何、输入起始及测量响应。对数参数雅可比局部满秩不保证
 材料物性唯一。该次同一试验的空间留出已使用，可能存在共同漂移。
 不能据此验证另一场实验、微秒快门或新硬件。
+
+## Refit on the training channels / 训练通道重新标定
+
+Use the same 50ss1 file and environment as above. The original spatial
+holdout has already been used. Only TC1–3 enter this follow-up.
+仍用上面的文件和环境，空间留出已经使用。下列探索只读取前三路温度。
+
+```sh
+python -Werror -m benchmarks.fin_refit ../50ss1.csv
+python -Werror -m benchmarks.fin_refit ../50ss1.csv --cells 300 --fast-limit --lag-s 0 .2 1 2 5 7.5 10 20 35 40 42 45 50
+```
+
+For the original step, 150/300/600/1200 cells give k = 3.74382,
+3.74230, 3.74193, 3.74183 W/(m K) and pooled RMSE = 0.67834,
+0.68115, 0.68185, 0.68202 K. The zero-lag calculation drops
+transient factors below exp(−45) in time blocks. Grid refinement alone
+does little for these residuals.
+
+阶跃下四档网格的等效导热率与合并均方根误差见上。无滞后时按时间分块
+略去小于 exp(−45) 的瞬态衰减因子。加密不能明显改善残差。
+
+For a mode of rate r, a first-order input rise or a common output lag of
+rate b gives the same normalized step response by convolution, assuming
+zero initial state. With s=min(r,b), d=|r−b| it is
+1−exp(−st)[1+s(1−exp(−dt))/d], using t for the quotient at d=0.
+Independent augmented matrix exponentials test both placements.
+At 300 cells, refitting P,h,k at fixed lag gives these selected results.
+The last column is the smallest singular value of the three log-parameter
+residual derivatives, conditional on that lag.
+
+零初态线性卷积可交换。热端一阶起始和所有探头同一阶滞后给出相同读数，
+上式在重合极点取极限。另以增广矩阵指数分别验证两种接法。
+以下固定 300 格，逐个指定时间常数重新拟合，末列是条件于该滞后
+的三个对数参数残差雅可比最小奇异值。
+
+| Lag 滞后 s | P W | h W/(m² K) | k W/(m K) | RMSE K | σmin K |
+|---:|---:|---:|---:|---:|---:|
+| 0 | .09274 | 39.05 | 3.742 | .68115 | 111.48 |
+| 7.5 | .11229 | 47.77 | 4.505 | .59307 | 101.30 |
+| 20 | .17793 | 76.91 | 7.064 | .66084 | 75.87 |
+| 40 | 1.1826 | 517.88 | 46.01 | .59275 | 14.96 |
+| 45 | 4.4799 | 1958.1 | 173.41 | .56739 | 4.02 |
+
+At 50 s the fit runs to k around 8×10⁷ and σmin around 2×10⁻⁵ K
+(machine sensitive). Scale P,h,k together to infinity and only the
+steady spatial profile times 1−exp(−bt) remains. Solving the discrete
+steady recurrence and fitting P/k, h/k and lag gives 0.025881 m K,
+11.3038 /m and 46.788 s with RMSE 0.56638 K. This limiting control
+beats the listed finite fits. It provides neither a global optimality
+proof nor a physical estimate. Independent heater or sensor information
+would help constrain the interpretation.
+
+50 秒拟合跑到极大参数，结果受数值影响。将 P、h、k 同比放大到无穷，
+仅余离散稳态剖面乘一阶响应。直接用稳态差分递推解拟合两个比值和滞后，
+误差甚至小于表中各项。此极限只用于检验辨识歧义，不能推出全局最优
+或材料真值。需要独立的加热端或探头信息来约束解释。
