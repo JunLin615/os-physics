@@ -1,0 +1,12 @@
+{
+  "kind": "thermal_pulses",
+  "metadata": {"source": "synthetic"},
+  "capacity_J_K": [[2, 0], [0, 2]],
+  "initial_rise_K": [0, 0],
+  "segments": [
+    {"duration_s": 1, "conductance_W_K": [[1, -1], [-1, 1]],
+     "offsets_s": [0.25, 0.75], "impulses_J": [[2, 0], [0, 2]]},
+    {"duration_s": 1, "conductance_W_K": [[0, 0], [0, 0]],
+     "offsets_s": [], "impulses_J": []}
+  ]
+}
