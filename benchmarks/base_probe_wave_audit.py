@@ -36,12 +36,14 @@ def faces(grid, center=(103, 81)):
             yield poly, (tri, ids, area, len(nodes))
 
 
-def overlay(grids, center=(103, 81)):
+def overlay(grids, center=(103, 81), *, centers=None):
     """Intersect all face partitions in exact aperture coordinates."""
-    polygons = [(poly, [basis]) for poly, basis in faces(grids[0], center)]
-    for grid in grids[1:]:
+    if centers is None:
+        centers = [center]*len(grids)
+    polygons = [(poly, [basis]) for poly, basis in faces(grids[0], centers[0])]
+    for grid, location in zip(grids[1:], centers[1:], strict=True):
         polygons = [(clip(poly, tri), bases+[basis])
-                    for tri, basis in faces(grid, center) for poly, bases in polygons if len(poly) >= 3]
+                    for tri, basis in faces(grid, location) for poly, bases in polygons if len(poly) >= 3]
     areas, positions = [], []
     interpolation = [[] for _ in grids]
     for poly, bases in polygons:
