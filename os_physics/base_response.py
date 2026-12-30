@@ -11,7 +11,7 @@ from scipy.sparse.linalg import splu
 
 from . import _sparse
 from .frame import _array, _indices
-from .solid_modes import _harmonic_drive, _sparse_system, _system
+from .solid_modes import _check_count, _harmonic_drive, _sparse_system, _system
 
 
 def _fields(u, base, w):
@@ -29,13 +29,6 @@ def _settings(source, mass_per_s, stiffness_s):
     if min(a, b) < 0:
         raise ValueError("Rayleigh coefficients must be nonnegative")
     return a, b
-
-
-def _check_count(count, w2):
-    if type(count) is not int or not 1 <= count <= len(w2):
-        raise ValueError("use a positive mode count up to the free DOF count")
-    if count < len(w2) and np.isclose(w2[count-1], w2[count], rtol=1e-10, atol=0):
-        raise ValueError(f"{count} splits a repeated mode, include the full cluster")
 
 
 def _base_fields(base, base_imag_m_s2):
