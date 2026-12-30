@@ -1,0 +1,11 @@
+{
+  "kind": "stop_chord",
+  "metadata": {"source": "Synthetic rigid platen with exact prescribed penetration (t^2-1/4) micrometres"},
+  "nodes_m": [[0,0,0], [1,0,0], [0,1,0]],
+  "faces": [[0,1,2]],
+  "stiffness_N_m3": 2000000,
+  "times_s": [0, 0.5, 1],
+  "penetration_m": [[-2.5e-7,-2.5e-7,-2.5e-7], [0,0,0], [7.5e-7,7.5e-7,7.5e-7]],
+  "residual_compliance_J": [0,0,0],
+  "time_curvature": [1,0.3333333333333333]
+}
