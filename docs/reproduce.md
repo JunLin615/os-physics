@@ -1842,3 +1842,40 @@ to the iteration seed despite consistent mesh results.
 +280 Pa。三种等温网格在 0.01 Pa 均只接受中间三档，0.0001 Pa 全部
 未决。接受的变化均负。接受温度最大差 655.714 µK，在解析带宽
 666.74 µK 内。网格结果一致仍有初压敏感性。
+
+### A stable continuation after a spurious first step / 虚假首步后的稳定延续
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.shoe_fold_history --emit | python -m os_physics - --fields history_K
+for opt in '' '--limit 1' '--relaxation .5' '--cold' '--tolerance .01'; do
+  python -Werror -m benchmarks.shoe_fold_history $opt
+done
+```
+
+Repeat the same synthetic no-warm-root duration twice. With the cold
+initial temperature and no compression, the only exact decimal-design
+history is 300 K throughout. Given an already accepted first temperature
+T₁>305 K, however, the second implicit step has a positive pressure p
+satisfying p²+(q−15β)p−βq(T₁−305)=0, q=2×10⁶/Δt and β=14×10⁶/17.
+Its pressure update derivative is βq(320−T₁)/(q+p)². For T₁ near 310 K
+the derivative is .17157 and the second temperature is about 317.07107 K.
+Small conditional errors at step two do not repair the first step.
+
+两次使用相同的合成无暖根步长。冷态精确历程始终为 300 K。若首步
+已接受约 310 K，上式正压根在下一步稳定，给出约 317.07107 K。
+次步条件误差很小仍不能验证首步。这个基准不改变求解器默认值。
+
+On AMD EPYC 9V74 the first mismatch was .000847763848 Pa on A/B
+and .000847768039 Pa on C. A retrospective stress tolerance of
+.000847766 Pa gives counts (1,15) versus (6,15). With relaxation .5,
+A/B accept (1,44) while C exhausts 80 updates at the first interval.
+A one-update cap at full relaxation fails at interval 1 versus 0
+(zero based). All three accept (1,13) at the ordinary .01 Pa tolerance
+and follow the cold branch with the zero seed. These stack-dependent
+results are observations, not expected test constants.
+
+同机 A/B 和 C 首次残差见上。事后夹在两者之间的压力容差下，松弛
+系数 .5 时 A/B 各步迭代 1、44 次，C 首步 80 次耗尽。全松弛限制
+一次更新时分别在第二、第一步失败。默认 .01 Pa 下三栈均为 1、13 次，
+改用零压初猜均保持冷态。以上跨栈差异只记录本次观察。
