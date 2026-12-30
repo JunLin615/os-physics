@@ -545,3 +545,37 @@ The relaxation lets errors at different rates vary separately.
 积分中的初温贡献趋零。其余假设沿用前节，间距 32 格。表中逐点
 误差下限估计（K）对初态敏感。各变换参数的误差仍独立放宽，
 未辨识真实初场、探头滞后或材料物性。
+
+### Couple initial and later sample errors / 首值与变换共用采样误差
+
+```sh
+for n in 8 32; do
+  OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.fin_joint_errors ../50ss1.csv ../50ss2.csv --cells "$n"
+done
+```
+
+With B=.5 K, append each first reading as a selector of the **same**
+sample vector used for that run's eight moments. Use the nonnegative
+combination search above in every spacing cell. The calibration corners
+now include both independent uniform starts scaled by g. Re-evaluate
+the support of each proposed combination after summing coefficients.
+A small independent primal LP perturbs the samples directly to test
+the signs and scaling, including the shared first value.
+
+| k W/(m K) | 8 cells 格 | 32 cells 格 |
+|---|---:|---:|
+| 3.74382 | .11042 | .19575 |
+| 15 | .02635 | .03788 |
+| Fast 快速 | .13322 | .16933 |
+
+Values are the minimum over cells of the best numerical lower estimate
+found in each (K). With 16 cuts, 20/24 and 95/96 searches hit the limit.
+The remaining searches met the support tolerance. No convergence claim.
+Only the 15 case escapes exclusion at .1 K under these assumptions.
+This does not provide a compatible history or identify conductivity.
+
+各次首值与八个变换使用同一采样向量。各间距格分别搜索非负组合，
+两次近路初始信号各容许 ±.5 K，乘相对增益后纳入角点。小规模原问题
+直接扰动采样值核对符号和缩放。表为各格所得下限估计的最小值（K）。
+两档分别有 20/24、95/96 次到 16 轮上限，其余满足支持函数容差。
+未证明收敛。仅 15 档尚未被 .1 K 预算排除，仍没有相容历程或物性结论。
