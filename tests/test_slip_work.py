@@ -50,3 +50,29 @@ class Bounds(unittest.TestCase):
         for kw in (dict(panels=True), dict(interval=[1,0]), dict(cap_Pa=[-1,1])):
             with self.assertRaises(ValueError):
                 solve(**dict(args, **kw))
+
+    def test_timing(self):
+        case = dict(initial_Pa=[0, 1], change_Pa=[2, 0], cap_Pa=[1, 1],
+                    stiffness_Pa_m=2, interval=[.25, .75], timing=True)
+        work = quad(lambda t: math.tanh(2*t), .25, .75)[0]
+        first = quad(lambda t: t*math.tanh(2*t), .25, .75)[0]
+        for panels in (1, 16, 128):
+            r = solve(**case, panels=panels)
+            for field, value in (("centroid", first/work), ("first_moment_J_m2", first)):
+                lo, hi = r[field]
+                self.assertLess(lo, value)
+                self.assertGreater(hi, value)
+        self.assertLess(np.ptp(r["centroid"]), .01)
+
+    def test_timing_extremes(self):
+        case = dict(initial_Pa=[0, 0], change_Pa=[3, 4], cap_Pa=[0, 1],
+                    stiffness_Pa_m=2, interval=[0, 1], timing=True)
+        r = solve(**case)
+        for key in ("centroid", "first_moment_J_m2"):
+            np.testing.assert_allclose(r[key], [2/3]*2, atol=2e-16, rtol=0)
+        case.update(cap_Pa=[1, 1], change_Pa=[2, 0])
+        np.testing.assert_allclose(solve(**case)["centroid"], [.75]*2)
+        case.update(interval=[0, .4])
+        self.assertIsNone(solve(**case)["centroid"])
+        with self.assertRaises(ValueError):
+            solve(**dict(case, timing=1))
