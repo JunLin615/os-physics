@@ -5407,3 +5407,45 @@ multiple links are outside this test. No heat accounting is changed.
 all 下 152 个同限值相接点中，35 个半径不合，另有 1 个分量不合；
 其中后弦初应力盘外的 46 个均未排除。相交仍未决，未覆盖更早算术、
 图面误差、释放、重置及多次继承一致性。未修改热账。
+
+### How much work is attached to conflicting records? / 矛盾记录涉及多少功？
+
+```sh
+python -Werror -m benchmarks.shoe_chain_heat benchmarks/data/shoe_partner_reset.json
+```
+
+Use the same replay and all-input rounding model. Intersect each
+stroke's final shear box with the next initial box. Propagate this
+intersection and constrain the shared cap by the norm interval
+(equality on the rim, upper envelope for stick). Stop each search at a
+gap, changed cap, indeterminate step or contradiction. Keep minimal
+detected conflict intervals per material point, with inclusive stroke
+indices. Two sticking increments of 0.75 ulp at a recorded 1 Pa can
+each preserve this reading under midpoint rounding, yet cannot do so
+in succession. The corrected replay adds no longer exclusions to
+the 36 adjacent ones. Other links remain unresolved.
+
+Charge each stroke its recorded-law loss density times strip area.
+For each interval require at least one selected record. For the
+earliest ending interval, try every member i and add the optimal cost
+over intervals starting after i. Nonnegative weights allow omitting
+earlier selections. Use rational arithmetic on binary64 inputs and
+outward rounding for reporting. Solve separately for fewest records
+(34) and least attached work (102.988 µJ, including 89.837 µJ assigned
+to the shoe by the fixed share). Counting each involved stroke once
+gives 219.859 µJ out of 363.489 µJ. These are diagnostic exposure
+totals. They do not bound heat error or identify which record is wrong.
+They cannot be added to unmatched work in other audits.
+
+沿用全部输入末次舍入模型。将弦末剪应力区间与下弦初态盒相交，结合模长
+约束共用限值（盘缘取等，粘着取不等），继续向前传播。遇断时、变限值、
+无法判定步骤或矛盾即停。逐材点保留检出的最小矛盾区间，弦号含两端。
+记录 1 Pa 时两次各 0.75 个浮点间距的粘着增量，单次都可能仍报 1 Pa，
+连续两次则不行。合成 corrected 位移仍只排除 36 对相邻弦，其他未决。
+
+每弦按原算法耗散密度乘条带面积计价，每个矛盾区间至少选一弦。从最早
+结束的区间逐个试选 i，再求起点晚于 i 的区间最小代价。按二进制浮点值
+做有理计算，输出向外舍入。分别优化记录数和涉及的功，最少 34 条，最小
+102.988 µJ（按固定比例鞋侧 89.837 µJ）。涉及各弦只计一次共 219.859 µJ，
+重放总量 363.489 µJ。仅说明需排查的记录涉及多少功，不界定热误差，
+不能定位哪条记录出错，也不能与别处的未匹配功相加。
