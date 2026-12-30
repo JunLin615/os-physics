@@ -133,7 +133,7 @@ def replay(data):
                 recorded_environment=data["environment"], environment=_environment())
 
 
-def replay_analyses(directory):
+def replay_analyses(directory, *, field_changes=False):
     """Recompute every installed analysis from an exported project directory."""
     root = Path(directory)
     expected = set(analyses())
@@ -155,6 +155,9 @@ def replay_analyses(directory):
             row.update(recorded_revision=revision, recorded_environment=data["environment"])
             fields = run(data["case"], name)
             row["fields_equal"] = fields == data["fields"]
+            if field_changes:
+                from .field_changes import compare
+                row["changes"] = compare(data["fields"], fields)
             row["readings"] = _compare(data, fields)
             row["within"] = all(r["within"] for r in row["readings"].values())
         except (KeyError, ValueError, IndexError, RuntimeError, OSError, ArithmeticError,
@@ -176,12 +179,16 @@ def main():
     parser.add_argument("--revision",help="record the actual source revision")
     parser.add_argument("--check-analyses", action="store_true",
                         help="check a directory exported by benchmarks/replay_all.py")
+    parser.add_argument("--field-changes", action="store_true",
+                        help="show changed paths in --check-analyses without relaxing criteria")
     args = parser.parse_args()
+    if args.field_changes and not args.check_analyses:
+        parser.error("--field-changes requires --check-analyses")
     try:
         if args.check_analyses:
             if args.record or args.settings or args.revision is not None:
                 parser.error("--check-analyses takes only the input directory")
-            result = replay_analyses(args.input)
+            result = replay_analyses(args.input, field_changes=args.field_changes)
             print(json.dumps(result, allow_nan=False))
             if not result["complete"]:
                 raise SystemExit(1)

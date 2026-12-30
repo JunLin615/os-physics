@@ -681,3 +681,34 @@ samples over 4–20 ms. It excludes physical and inversion errors.
 timing 中 separate 表示全部放松集合仍分离，仅 upper 为空时内部可能
 未决。first_overlap 仍只针对列出的时刻。示例 4–20 毫秒约为
 1.011–1.058%，假定输入准确，未计物理和反演误差。
+
+### Locate archive differences / 定位归档字段差异
+
+```sh
+python -m os_physics.project ../records --check-analyses --field-changes
+```
+
+Use the directory produced by benchmarks/replay_all.py. The optional
+changes list compares arrays by index. In pattern a null marks an array
+index. Each numeric group reports the count and two actual paths with
+their saved and recomputed values. absolute is the largest absolute
+change, scaled the largest absolute change divided by the larger of
+the two magnitudes at that entry. The paths may differ. For opposite
+nonzero values of equal magnitude the scaled result is 2, even for
+a rotation near 10⁻²⁰ rad. Check units and physical scale. A null
+absolute magnitude indicates overflow in conversion to float.
+
+A key example records presence on each side. A length change compares
+only common indices and records both lengths. Type and nonnumeric
+value changes keep the first example. No mode rematching, tolerance
+adjustment or aggregation across key paths is performed. Original
+fields_equal, within, complete and exit status still apply.
+
+目录由 benchmarks/replay_all.py 生成。可选 changes 按下标对齐数组，
+pattern 中 null 代表下标。每组数值差异给出次数及实际位置、原值和
+复算值。absolute 取差的绝对值最大处，scaled 取绝对差除以该位置
+两数最大绝对值的最大处。两处可以不同。等大反号时后者为 2，即便
+转角仅约 10⁻²⁰ rad，也要结合单位和物理量级判断。绝对差转浮点
+溢出时 magnitude 为空。key 记录键是否存在，长度变化记录双方长度
+且仅比较共同下标，类型或非数值变化保留首例。未重配模态、修改
+容差或合并不同键路径。原有字段相等、读数判据、完整性和退出码不变。
