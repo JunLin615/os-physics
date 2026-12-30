@@ -15,7 +15,7 @@ def asymmetric_pair(capacity_J_K, bath_W_K, link_W_K, duration_s, offsets_s,
     p, q = b/c, e/d
     k = (p*d+q*c)/(c+d)+h*(1/c+1/d)
     gamma = (q-p)/(c+d)
-    records = []
+    records, pulses = [], []
     shape = None
     low = high = Q()
     for m, energy, span, r in zip(offsets_s, impulses_J, support_s, max_rate_per_s, strict=True):
@@ -28,6 +28,7 @@ def asymmetric_pair(capacity_J_K, bath_W_K, link_W_K, duration_s, offsets_s,
         if shared and shape is not None and relative != shape:
             raise ValueError("shared pulses need matching relative supports and ceilings")
         shape = relative
+        pulses.append((m, (a, z), r, x, y))
         records.append((m, (a, z), r, x/c-y/d))
         # Storage from a unit impulse is bracketed by the slowest and
         # fastest bath decays. Convolve with exp(-k age), then use the
@@ -41,8 +42,10 @@ def asymmetric_pair(capacity_J_K, bath_W_K, link_W_K, duration_s, offsets_s,
     ref, _ = _single_rate(Q(1), k, t, records, shared)
     correction = sorted([gamma*low, gamma*high])
     base = ref["minimum"][0], ref["maximum"][1]
+    storage = _outward([x+y for x, y in zip(base, correction)])
+    combined = _modal_bounds(c, d, p, q, h, t, pulses, shared, storage) if gamma else storage
     return dict(uncorrected_K=_outward(base), correction_K=_outward(correction),
-                end_difference_K=_outward([x+y for x, y in zip(base, correction)]))
+                end_difference_K=storage, modal_difference_K=combined)
 
 
 def _kernel(k, loss, age):
@@ -52,3 +55,51 @@ def _kernel(k, loss, age):
         return _decay(a)
     x, y = _decay(a), _decay(b)
     return max(y[0], (x[0]-y[1])/(b-a)), min(x[1], (x[1]-y[0])/(b-a))
+
+
+def _modal_bounds(c, d, p, q, h, t, pulses, shared, independent):
+    """Use pointwise exponential envelopes to preserve a common waveform."""
+    from math import isqrt
+    from ._shared_pulse import _bounds, _mul, _point, _put
+
+    a, b = p+h/c, q+h/d
+    # Eigenvalues are (a+b ± gap)/2. All rates are nonnegative.
+    square = (a-b)**2+4*h*h/(c*d)
+    scale = 1 << 80
+    floor = isqrt(int(square*scale**2))
+    if not floor:
+        return independent
+    lo = Q(floor, scale)
+    hi = lo+Q(lo*lo < square, scale)
+    slow = max(Q(), (a+b-hi)/2), (a+b-lo)/2
+    fast = (a+b+lo)/2, (a+b+hi)/2
+    k = (p*d+q*c)/(c+d)+h*(1/c+1/d)
+    groups = {}
+    for i, (m, span, r, x, y) in enumerate(pulses):
+        start, stop = span
+        shape = start-m, stop-m, r
+        field = groups.setdefault((None if shared else i, shape), {})
+        value = x/c-y/d
+        derivative = -k*value+(q-p)*(x+y)/(c+d)
+        # A+B=value, -slow*A-fast*B=derivative.
+        numerator = sorted(derivative+v*value for v in fast)
+        coef = _mul(numerator, (1/hi, 1/lo))
+        for rates, amplitude in ((slow, coef), (fast, (value-coef[1], value-coef[0]))):
+            rate, upper = rates
+            # Factor out exp(rate*(s-stop)). Bound the remaining positive
+            # factor on the whole support before selecting either envelope.
+            weight = (_decay(rate*(t-stop)+(upper-rate)*(t-start))[0],
+                      _decay(rate*(t-stop))[1])
+            _put(field, rate, _mul(amplitude, weight))
+
+    limits = list(independent)
+    for j in (0, 1):
+        total = Q()
+        for (_, shape), field in groups.items():
+            envelope = {rate: _point(pair[j]) for rate, pair in field.items()}
+            bound = _bounds(envelope, shape, (-float("inf"), float("inf")))
+            total += Q(bound[j])
+        limits[j] = (max if j == 0 else min)(limits[j], _outward((total, total))[j])
+    if limits[0] > limits[1]:
+        raise ArithmeticError("disjoint two-node enclosures")
+    return tuple(limits)
