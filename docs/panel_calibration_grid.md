@@ -469,3 +469,36 @@ inverse on each grid.
 These synthetic controls do not identify an actual probe's path spacing,
 cover arbitrary response kernels or bound continuum error.
 合成对照未确定实物探头的半间距，未覆盖任意响应核，也未约束连续体误差。
+
+### Unequal weights at fixed mean delay / 固定平均延迟下的不等权
+
+```sh
+python -Werror -m benchmarks.panel_parallel_probe "$d/a.json" --both --spread-s .001 \
+  --fast-weight .25 .5 .75 .375 .625 > "$d/weights.jsonl"
+```
+
+For a fast fraction w use time constants τ−2(1−w)d and τ+2wd, with
+weights w and 1−w. The separation is 2d and the first moment remains
+τ. Changing w therefore changes **both** time constants. Both must stay
+positive across the lag drift interval. The same w applies to both
+hypotheses, all calibration columns, both inversions and all ten sample
+times. The solver combines the represented coefficients with rational
+weights before refitting the shared heater split, offsets and gains.
+Each line is a separate fit at the stated w and fixed clock settings.
+The equal-weight envelope above does not apply to this sweep.
+
+快路权重 w、慢路权重 1−w，时间常数分别为 τ−2(1−w)d、τ+2wd。
+两路间距保持 2d，一阶矩保持 τ，改变权重时两路时间常数都变。
+整个漂移区间要求两者均为正。两假设、标定各列、双反演和十个时刻共用
+一个 w。用有理权重混合浮点计算的系数后，重拟合共同分流、零偏和增益。
+每行是固定时钟下对应权重的一次独立拟合。上节等权外包不适用于这组扫描。
+
+In the first three 64 × 32 modal fits the triple and the ten samples
+give the same extra radii, +7.837, −2.057 and −7.201 µK respectively.
+The first and third pairs have the same variance of path time constants
+(0.75 ms²) yet only the third admits a common record. These synthetic
+controls do not locate a boundary or measure the probe.
+
+64 × 32 模态前三组的三时刻与十时刻附加半径一致，依次约为
++7.837、−2.057、−7.201 µK。第一、三组的时间常数方差均为
+0.75 ms²，其中仅第三组允许共同读数。没有据此定位边界或实测探头。
