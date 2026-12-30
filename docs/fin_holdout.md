@@ -472,3 +472,40 @@ floating calculations, with no certificate of optimality or roundoff.
 首行 .25 mm 均到 32 轮上限，第二行 1 mm 未找到归一化组合，其余达到
 支持函数容差。每套乘子另行回代。未找到组合不能证明可行，位置与尾项
 仍逐行放宽，未证明舍入或全局最优。
+
+### A single separation across rates / 共用间距与首值约束
+
+```sh
+for n in 1 8 32 128; do
+  OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.fin_spacing ../50ss1.csv ../50ss2.csv --cells "$n"
+done
+```
+
+At zero initial signal and fixed channel zeros the first readings alone
+require at least .125 K for TC2 (−.11 and .14 K) and .145 K for TC3
+(−.36 and −.07 K). Thus a .1 K budget already fails **if** these initial
+conditions apply. Keep the no-first-constraint calculation to expose
+the distinct information in the moments. Its zero-state transfer law
+still cannot represent an arbitrary nonzero initial field.
+
+Partition the possible shared TC2–TC3 spacing from 5 to 9 mm for ±1 mm
+site budgets. At fixed separation the cosh ratio increases toward the tip
+because tanh is increasing. Use the widest allowed pair nearest the source
+for the minimum and the closest pair nearest the tip for the maximum.
+Minimize over cells using the eight-rate LP, optionally adding first-sample
+inequalities with the same offset variables. This uses separate moment
+allowances, without the shared-sample cuts above.
+
+| k W/(m K) | 1 cell 格 | 8 | 32 | 128 | 128 with starts 加首值 |
+|---|---:|---:|---:|---:|---:|
+| 3.74382 | .07139 | .13208 | .15317 | .16006 | .18134 |
+| 15 | 0 | .10515 | .11043 | .11121 | .14500 |
+| Fast 快速 | .02998 | .09544 | .11061 | .11471 | .17962 |
+
+两次首读数仅在真实起始信号为零且各通道零点共用时，才直接给出
+TC2、TC3 至少 .125、.145 K 的误差要求。即使不单列首值条件，变换
+传递公式仍按零初态。位置各 ±1 mm，可能间距 5–9 mm 等分为若干格，
+两次所有参数共用同一格。固定间距时越向绝热端移动变换比越大，故取
+最宽且最靠热源的一对为下界，最窄且最靠末端的一对为上界。逐格求解
+后取最小误差下限估计（K）。表中末列另用同组零点约束首值。未联用
+上节逐点约束，格内位置与尾项仍放宽，数值变化不能当作误差界。

@@ -27,7 +27,7 @@ def moments(path, expected, bound):
     return transform(path, expected, bound)[0]
 
 
-def constraints_for(records, k, shift_mm, gain_radius, offset_K):
+def constraints_for(records, k, shift_mm, gain_radius, offset_K, spacing_change_mm=None):
     """Relax shared location, tails and sample errors across frequencies."""
     if not (0 <= shift_mm < 3.5 and 0 <= gain_radius < 1 and 0 <= offset_K < np.inf
             and k > 0 and records.ndim == 2 and records.shape[1] == 5 and len(records)
@@ -37,13 +37,20 @@ def constraints_for(records, k, shift_mm, gain_radius, offset_K):
     if np.any((p <= 0) | (tail < 0) | (mass <= 0) | (mass > 1)):
         raise ValueError("check transform rates, tails and weights")
     q = np.sqrt(4*(39.1085/3.74382)/D+RHO*C*p/k)
-    def response(dx):
-        # TC2 moves toward TC3 and TC3 toward TC2 for positive dx.
-        near, far = X[1]+dx, X[2]-dx
+    def response(near, far):
         return (np.exp(q*(near-far))*(1+np.exp(-2*q*(L-far)))/
                 (1+np.exp(-2*q*(L-near))))
 
-    lo, hi = response(-shift_mm*.001), response(shift_mm*.001)
+    if spacing_change_mm is None:
+        spacing_change_mm = (-2*shift_mm, 2*shift_mm)
+    a_mm, b_mm = spacing_change_mm
+    if not -2*shift_mm <= a_mm <= b_mm <= 2*shift_mm:
+        raise ValueError("spacing change incompatible with position budgets")
+    s, low, high = .001*shift_mm, .001*a_mm, .001*b_mm
+    # At fixed spacing the ratio increases toward the insulated end.
+    # Widest pair at earliest positions and closest pair at latest positions.
+    lo = response(X[1]-s+max(0., -high), X[2]-s+max(0., high))
+    hi = response(X[1]+s-max(0., low), X[2]+s-max(0., -low))
     # Variables g, g*zero_near, zero_far, common per-sample radius e.
     # Intersect [b±r-zero_far] with [lo*g*(a-r-zero_near), hi*g*(a+r-zero_near)]
     # and [0,infinity), r=tail+mass*e. Relax g*e upwards to g_max*e.
@@ -60,10 +67,20 @@ def constraints_for(records, k, shift_mm, gain_radius, offset_K):
     return constraints, rhs, lo, hi
 
 
-def floor(records, k, shift_mm=0., gain_radius=.05, offset_K=.5):
+def floor(records, k, shift_mm=0., gain_radius=.05, offset_K=.5, *,
+          spacing_change_mm=None, initial=None):
     """Relax shared location, tails and sample errors across frequencies."""
-    constraints, rhs, _, _ = constraints_for(records, k, shift_mm, gain_radius, offset_K)
+    constraints, rhs, _, _ = constraints_for(
+        records, k, shift_mm, gain_radius, offset_K, spacing_change_mm)
     gmax = 1+gain_radius
+    if initial is not None:
+        starts = np.asarray(initial, float)
+        if starts.ndim != 2 or starts.shape[1] != 2 or not len(starts) or not np.isfinite(starts).all():
+            raise ValueError("expected initial TC2 and TC3 for each record")
+        for near, far in starts:
+            constraints = np.vstack((constraints, [[near, -1, 0, -gmax], [-near, 1, 0, -gmax],
+                                                   [0, 0, -1, -1], [0, 0, 1, -1]]))
+            rhs = np.r_[rhs, 0., 0., -far, far]
     result = linprog([0., 0., 0., 1.], constraints, rhs,
                      bounds=[(1-gain_radius, gmax), (None, None), (-offset_K, offset_K), (0, None)],
                      options=dict(primal_feasibility_tolerance=1e-10, dual_feasibility_tolerance=1e-10))
