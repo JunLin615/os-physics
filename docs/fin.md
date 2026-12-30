@@ -3605,3 +3605,50 @@ witness, this narrows the smallest admissible material radius to
 小于 2.26e−11 µK。保留前述未归一时 17 及 19 盒待判的记录。结合
 67.2 ppm 试值，给定模型的最小可行材料半径收紧到 (66, 67.2] ppm。
 下一项 66.5 ppm 尚未运行。
+
+### Project the free drive before bounding products / 先投影自由驱动再界定乘积
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror - <<'PY'
+from benchmarks.fin_clock_enclosure import exclude
+row = exclude("66.5", budget=128, normalize_drive=True, project_drive=True)
+print({k: v for k, v in row.items() if k not in ("audits", "remaining")})
+print(row["audits"][-1], max(a["upper_uK"]-a["lower_uK"] for a in row["audits"]))
+PY
+```
+
+For one run, let z be the complex nominal windows in µK at unit
+normalized drive. Center each channel separately to remove its offset.
+Let L be the left inverse of the centered [Re z, −Im z] columns composed
+with that centering. Interpret each pair of outputs as a complex number.
+Set D₀ = 1 + L(target − Re z). For any admissible drive D, the projected
+fit gives
+
+    |D − D₀| ≤ ‖L‖₂ (√n limit + ‖t‖₂ (1 + R)).
+
+Here n counts readings in that run, t bounds each complex window change
+at unit drive, and R is the previous bound on |D − 1|. No change is
+made to the free drive columns. If the window change is A + e with
+A the timing and material columns applied to their respective variables,
+keep Re(D₀ A) in the fit. Charge |D₀| |e| plus the displayed bound times
+the corresponding t. Compute D₀ and the new columns as rationals,
+charging storage error by timing half widths and the largest absolute
+corner error before rounding both signed constraints outwards.
+The two runs retain shared material weights and timing. In each audit
+`drive_bounds` lists the two radii and largest per-row cross terms
+per run. These terms omit the separately charged remainder and storage
+error. The old calculation remains available with `project_drive=False`.
+
+逐次试验记归一驱动为一时名义复窗值为 z（µK），两通道分别去均值以
+消去各自零位。将去均值后 [Re z, −Im z] 的左逆与去均值操作复合为
+L，输出两分量组成复数。取 D₀ = 1 + L(目标 − Re z)。n 为该次读数个数，
+t 逐项包围单位驱动时的复窗值变化，R 为原 |D − 1| 上界。由投影后的
+拟合方程得上式。
+
+驱动自由列不变。将复窗值变化写作 A + e，A 含时钟与材料的线性项，
+在拟合中保留 Re(D₀ A)，另计 |D₀| |e| 和上式右端乘该行的 t。用有理数
+计算 D₀ 和更新列，按时钟半宽与同一行角点最大绝对误差补入存储误差，
+两侧约束分别向外舍入。两次仍共用时钟和材料权重。每盒 drive_bounds
+按试验列出两个半径及相应的行交叉项最大值，余项和存储误差另计。
+设 project_drive=False 可复算旧方法。
