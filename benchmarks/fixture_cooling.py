@@ -11,7 +11,8 @@ def study(thermal_plane=4, thermal_layers=8, mechanical_plane=2, mechanical_laye
     points, weights = stations()
     row = pair(mechanical_plane, mechanical_layers, reverse_z,
                thermal_plane=thermal_plane, thermal_layers=thermal_layers,
-               heater_W=1.e-5, probes=points, mechanical_cooling=mechanical_cooling, adjoint=adjoint, project_shoe=project_shoe,
+               heater_W=1.e-5, probes=points, mechanical_cooling=mechanical_cooling,
+               adjoint=adjoint, project_shoe=project_shoe,
                max_steps=max_steps)
     row.update(requested_W=1.e-5, points_m=points.tolist(),
                normalized_weights=weights.tolist())
