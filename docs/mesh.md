@@ -4867,3 +4867,24 @@ are relaxed.
 直接应力减虚功等于零，二级差为 [7.763,135.672] kPa。
 交换两级，一级差为 [−76.343,−24.763] kPa。对这两组已存场，
 逐级可调和但没有共用零差权重。若两级均容许偏差，需另算。
+
+### Joint absolute tolerance / 共同绝对容差
+
+Run `OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.layer_minimax`.
+Minimize the maximum absolute difference over one fitted trace.
+Scale the epigraph variable by the larger of one pascal and the largest
+absolute row sum. This bounds the scaled optimum by one. Each signed
+inequality then has slack at most two, so dividing the slacks by two
+gives the same box constraints as the coefficients. Check primal and
+dual values exactly for the stored inputs. For levels 1–2 the optimum
+is [5910.66775,5910.66776] Pa with opposite residuals. Including
+level 3 gives [387877.04469,387877.04470] Pa, attained at the minimum
+of the third difference. This diagnoses inconsistency, without changing
+any acceptance rule.
+
+同一高 z 端点适配权下最小化各级差值绝对值的最大值。
+用各行绝对值和的最大值与 1 Pa 中较大者归一，最优量不超过一，
+正负约束的松弛量除二也落在单位区间。对冻结数据精确核验原对偶。
+一级与二级取相反残差，最优 [5910.66775,5910.66776] Pa。
+加入第三级后由第三级下界主导，最优 [387877.04469,387877.04470] Pa。
+仅诊断不一致程度，原判据不变。
