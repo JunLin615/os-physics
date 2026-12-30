@@ -37,6 +37,20 @@ def chart(rows, plane):
     return refined, block_diag(basis, np.eye(4))
 
 
+def split_contact(rows, bank, plane, plate_plane, group):
+    """Refine contact quadrature while preserving coarse bin energy vectors."""
+    ref, _ = chart(rows, plane)
+    opposite, basis = chart(rows, plate_plane)
+    for r in ref:
+        r["partner"]["platen_xyz_m"] = basis[:-4, :-4] @ r["partner"]["platen_xyz_m"]
+    stride = len(bank["source"])*group//(len(rows)-1)
+    contact = [.01*clipped(ref[:j+1], 4, interval=(k/stride, (k+1)/stride),
+                           plate_faces=opposite[0]["local_faces"])
+               for j in range(1, len(rows)) for k in range(stride)]
+    return dict(bank, contact=np.array(contact), dt=bank["dt"]/group,
+                source=np.repeat(bank["source"]/group, group, axis=0))
+
+
 def remap(yz, piece, plane, nodes):
     """Enclose each refined P1 weight on one original material triangle."""
     point = np.asarray(piece["centre"]) @ yz[piece["nodes"]]

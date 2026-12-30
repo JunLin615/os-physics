@@ -3826,3 +3826,24 @@ without an error bound for continuously changing contact.
 整格只用一个功率归一化与门槛。热容、脉冲向量均不变，界面增益
 连续，切换点共用同一数值。末次最大热载变化见上，均由后半格双倍
 达到，后两档相差约 0.074 纳牛。未界定连续接触时序的离散误差。
+
+### Update motion with varying contact / 接触变化下更新运动
+
+```sh
+for n in 2 4; do
+  python -Werror -m benchmarks.shoe_partner_power /tmp/cap855.json --contact-steps "$n" > "/tmp/steps55$n.json"
+  python -Werror -m benchmarks.shoe_partner_rebalance /tmp/cap855.json --weighted --cap-chord --bins 8 --allocation 2 --passes 4 --power-witness "/tmp/steps55$n.json" --save "/tmp/move${n}55.json"
+done
+```
+
+The last-save profile fixes both relative powers and contact subdivision
+count. After every motion update recompute the clipped contact operators
+on the new path. The mean power is constrained only over each energy
+bin. A contact subinterval can receive no heat or the entire bin's
+energy. Run with --contact-steps and omit --power-witness for a uniform
+control. The calculation does not enforce when slip can produce heat.
+
+末次保存的见证指定相对功率和接触细分数，每次运动更新后沿新路径
+重算分段接触算子。只按整格限制功率均值，接触子段可不受热或接受
+整格热量。指定 --contact-steps 而省去 --power-witness 可作匀功率
+对照。仍未按滑移发热条件限制功率时序。
