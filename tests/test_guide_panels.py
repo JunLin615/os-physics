@@ -55,3 +55,16 @@ class Panels(unittest.TestCase):
             left, right = case["old_N"][0]
             lo, hi = case["combined_N"][0]
             self.assertTrue(left <= lo <= hi <= right)
+
+    def test_uneven_panels(self):
+        for cuts in ((0,), (1,), (.5, .5), (.7, .3)):
+            with self.assertRaises(ValueError):
+                study(2, cuts=cuts)
+        report = study(3, 4, cuts=["3/8", "5/8"])
+        self.assertEqual(report["cuts"], [Q(3, 8), Q(5, 8)])
+        tangent, ramp, a, b = report["cases"]
+        self.assertEqual(tangent["patch_N"][0][0], 0)
+        self.assertEqual(a["patch_N"], b["patch_N"][::-1])
+        for case in (ramp, a):
+            left, right = case["combined_N"][0]
+            self.assertLess(left, right)

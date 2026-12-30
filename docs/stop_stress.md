@@ -2375,3 +2375,26 @@ includes zero. No front or stress locations are certified.
 16 次、深度 10 反号每面 [0.85940,0.86176] N，已与四次分布 Ritz 界
 [0.8586572,0.8592983] N 分离，仍包含格均与根分片 Q2。三角正面
 [0.06237,0.06255] N 仍与四次界交叠。相切含零。未确定前沿与应力位置。
+
+### Seam placement / 接缝位置
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.guide_panels --orders 12
+python -Werror -m benchmarks.guide_panels --orders 12 --cuts 1/4 1/2 3/4
+python -Werror -m benchmarks.guide_panels --orders 12 --cuts 3/8 5/8
+```
+
+Pass ordered interior fractions of the width. The p12 candidate roots
+near 0.445, 0.555 (opposed) and 0.574 (ramp) all lie inside the short
+central panel of the third run. Each correction has zero displacement
+on every seam. Adding a seam can therefore remove useful corrections.
+For the opposed case the three per-face interval widths are about
+5.764, 7.235 and 4.155 mN. For positive ramp loading the widths are
+318, 309 and 380 µN. A better placement for one load can be worse
+for another. The p16 two-panel result above is still tighter.
+
+输入沿宽度严格递增的内部接缝分数。第三组中央短段包含 p12 试解反号
+两根及三角载荷的根。接缝处位移修正必须为零，新增接缝可能排除有用修正。
+三组反号每面区间宽约 5.764、7.235、4.155 mN，三角正面约 318、309、
+380 µN。接缝位置对两种载荷的影响不同。上节 p16 二段结果仍更窄。
