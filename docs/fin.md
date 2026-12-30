@@ -227,3 +227,42 @@ floating-point evaluation errors.
 取新旧系数较小值，靠近边界或未进入单调区仍可用原界。算例中
 512 项的截断半径从 410.1 µK 收紧至约 3.057 µK，仍需另加输入和
 初始误差。该界覆盖整段曝光，不含舍入。
+
+## Equal endpoint readings, different exposures / 两端读数相同，曝光不同
+
+```sh
+python -Werror -m benchmarks.fin_hidden --quadrature
+python -Werror -m benchmarks.fin_hidden --quadrature --position-m .0078
+python -m benchmarks.fin_hidden --emit early | os-physics - --fields thermometer
+python -m benchmarks.fin_hidden --emit late | os-physics - --fields thermometer
+```
+
+Assume only 0 and 200 ms are sampled. A synthetic instantaneous boundary
+sensor sees 300 K at both times. Between them the boundary rises in a
+nonnegative triangular pulse, peaking at 50 or 150 ms with 100 ms base.
+An internal sensor 0.5 mm away starts at 300 K with 20 ms time constant.
+For each unit pulse compute intervals for the final indicated rise and
+the duration-weighted mean. Set a common target to 90% of the smaller
+lower endpoint response. By linearity, dividing by each positive unit
+response gives a matching pulse height in the reported interval.
+The emitted cases use central response estimates.
+
+Both end at about 300.066493 K but the early-minus-late mean lies
+between .12320 and .12322 K allowing for series truncation. No future
+samples are constrained. This shows why a near continuous band requires
+evidence beyond the endpoint data. It is not a result on the rod records.
+
+At 7.8 mm, 1024 modes leave both endpoint signs unresolved. A separate
+half-line integral filters the triangular input first and then integrates
+the heat kernel, also using the integrated filtered triangle for the mean.
+For unit pulses the endpoint estimates are 3.96e−11 and 1.44e−20 K.
+The omitted-image bound uses unit input and filter mass. Quadrature
+error estimates are not certificates. Keep the unresolved output.
+
+仅在 0 和 200 ms 采样。近端瞬时温度计两次均读 300 K，区间内有
+底宽 100 ms、峰值时刻 50 或 150 ms 的非负三角脉冲。内侧 0.5 mm
+处探头时间常数 20 ms。按单位响应的正下限确定共同目标，由线性性
+反求幅值区间。两例末值同约 300.066493 K，曝光均温差约 .12321 K。
+不约束后续时刻。说明仅有端点读数不足以确定连续偏差带。
+7.8 mm 时保留 1024 模态未决，另按先滤波再卷积的次序积分，得到
+上述极小估计。求积误差未认证。全部为合成算例。
