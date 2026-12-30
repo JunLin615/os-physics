@@ -70,10 +70,7 @@ def crossings(pieces):
     return result
 
 
-def study(knots, divisions=2):
-    data = request(False)
-    probe = data["relative_probes"]["side"]
-    spline = basis(knots)
+def paths(knots):
     cuts = {-12., 12.}
     for knot in knots:
         for name in ("A", "B"):
@@ -82,7 +79,14 @@ def study(knots, divisions=2):
                 if -12 < z < 12:
                     cuts.add(z)
     bounds = sorted(cuts)
-    segments = list(zip(bounds, bounds[1:]))
+    return list(zip(bounds, bounds[1:]))
+
+
+def study(knots, divisions=2):
+    data = request(False)
+    probe = data["relative_probes"]["side"]
+    spline = basis(knots)
+    segments = paths(knots)
     measure = partial(tip, spline, probe["axis"])
     modes, = aperture(data, assemble(spline), partial(controls, measure, 4, segments))
     out = check(data, probe, modes, segments, 4, divisions, "cubic spline", 2)
