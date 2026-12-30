@@ -909,3 +909,27 @@ range_K 内。材料基准温度不变，默认仍从该基准开始。合成单
 求根后送入实时联算复核。半松弛时从 300 K 到低支，从 311 K 到高支，
 中支局部迭代斜率约 1.69。单区间求根漏掉两支，单轮预算对三个普通初值均
 报告未决。变号搜索可能遗漏相切或密集的根，迭代斜率不能判定物理动态稳定性。
+
+### Check for missed roots / 检查漏根
+
+```sh
+python -m benchmarks.feedback_isolate --depth 14 --watts .87
+python -m benchmarks.feedback_isolate --watts .87 .88 1
+```
+
+For the preceding single-film example, independently sum internal reflections.
+Write z = exp(2πi n d/λ), s = 1.5, D = (1+n)(n+s)+(1−n)(n−s)z²,
+R = (1−n)(n+s)+(1+n)(n−s)z² and T = 4nz. Evaluate the balance
+60 P (|D|² − |R|² − s|T|²) − ΔT |D|² and its derivative on temperature
+intervals using mpmath.iv arithmetic with 35 decimal digits. Require |D|²
+strictly positive. A monotone interval with strict opposite endpoint signs
+isolates a root. Retain every inconclusive interval at the depth limit.
+The result assumes valid interval operations and exact decimal inputs for
+this scalar model. It excludes material uncertainty and spatial error.
+
+固定单膜、正入射、单热单元。按上式独立求和多次反射，用温度区间
+计算去分母后的热平衡和导数。分母模方须为正，单调且两端严格异号时
+分离一根，预算内无法排除或分离的区间留在 unresolved。0.87 W、深度
+14 时 312.4 K 附近仍有未决区间，深度 24 时仅分离一根。0.88 W 与
+1 W 各分离三根。结果依赖区间运算与十进制输入假设，未核定分支转折点、
+连续场误差或实物参数。

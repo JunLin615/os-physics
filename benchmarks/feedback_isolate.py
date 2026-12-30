@@ -1,0 +1,79 @@
+"""Check sign-scan omissions using interval Fresnel amplitudes on one film."""
+import argparse
+import json
+
+from mpmath.ctx_iv import MPIntervalContext
+
+
+def equation(iv, temperature, watts):
+    """Return denominator-cleared balance and its temperature derivative."""
+    rise = temperature-300
+    dn = iv.mpf(".005")
+    n = iv.mpc(iv.mpf("3.5")+rise*dn, iv.mpf(".002"))
+    exit_n = iv.mpf("1.5")
+    phase = 2*iv.pi*iv.j*5000/532
+    z = iv.exp(phase*n)
+    dz = phase*dn*z
+
+    # Sum repeated internal reflections. Keep the common denominator
+    # to avoid interval division through a spurious zero.
+    def term(sign, side):
+        return (1+sign*n)*(n+side), dn*(sign*(n+side)+(1+sign*n))
+
+    def pair(sign):
+        a, da = term(sign, exit_n)
+        b, db = term(-sign, -exit_n)
+        return norm(a+b*z*z, da+db*z*z+2*b*z*dz)
+
+    def norm(a, da):
+        return a.real**2+a.imag**2, 2*(a.real*da.real+a.imag*da.imag)
+
+    d, dd = pair(1)
+    r, dr = pair(-1)
+    t, dt = norm(4*n*z, 4*(dn*z+n*dz))
+    scale = 60*watts
+    value = scale*(d-r-exit_n*t)-rise*d
+    derivative = scale*(dd-dr-exit_n*dt)-d-rise*dd
+    return value, derivative, d
+
+
+def isolate(watts="1", depth=24):
+    """Bisect the 300–360 K law domain. Never discard ambiguous leaves."""
+    iv = MPIntervalContext()
+    iv.dps = 35
+    p = iv.mpf(watts)
+    if not 0 < p <= 1 or type(depth) is not int or not 0 <= depth <= 45:
+        raise ValueError("use 0 < watts <= 1 and depth 0..45")
+    stack = [(300., 360., 0)]
+    roots, unresolved = [], []
+    excluded = 0
+    while stack:
+        a, b, level = stack.pop()
+        value, slope, denom = equation(iv, iv.mpf([a, b]), p)
+        if denom > 0:
+            if value > 0 or value < 0:
+                excluded += 1
+                continue
+            if slope > 0 or slope < 0:
+                left, right = [equation(iv, iv.mpf(t), p)[0] for t in (a, b)]
+                if (left > 0 and right > 0) or (left < 0 and right < 0):
+                    excluded += 1
+                    continue
+                if left*right < 0 and level == depth:
+                    roots.append(dict(bracket_K=[a, b], rising=bool(slope > 0)))
+                    continue
+        if level == depth:
+            unresolved.append([a, b])
+        else:
+            mid = (a+b)/2
+            stack.extend([(mid, b, level+1), (a, mid, level+1)])
+    return dict(watts=str(watts), depth=depth, excluded=excluded, roots=roots, unresolved=unresolved)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--watts", nargs="+", default=["0.9", "1"])
+    parser.add_argument("--depth", type=int, default=24)
+    args = parser.parse_args()
+    for watts in args.watts:
+        print(json.dumps(isolate(watts, args.depth), allow_nan=False), flush=True)
