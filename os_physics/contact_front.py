@@ -44,13 +44,16 @@ def _stick(trial, cap, axes, radius):
     return _fraction(radius*cap-projection), _fraction(cap-projection)
 
 
-def integrate(nodes_m, faces, signed_Pa, trial_Pa, mu, kt_Pa_m, level=0, *, directions=None, history=()):
+def integrate(nodes_m, faces, signed_Pa, trial_Pa, mu, kt_Pa_m, level=0, *, directions=None, history=(),
+              release=False):
     """P1 signed pressure and two-component trial shear in one planar chart.
 
     The endpoint loss is the cap times the irreversible increment. The
     trial field must be supplied. With history, supply zero-anchor trial
     fields throughout. Each earlier (signed_Pa, trial_Pa) pair is replayed
-    at this step's material coordinates in chronological order.
+    at this step's material coordinates in chronological order. With
+    release=True also integrate the last interval's opening loss under
+    affine signed pressure and motion, reported separately.
     """
     x = np.asarray(nodes_m, float)
     ids = np.asarray(faces)
@@ -73,13 +76,31 @@ def integrate(nodes_m, faces, signed_Pa, trial_Pa, mu, kt_Pa_m, level=0, *, dire
             or not len(ids) or ids.min() < 0 or ids.max() >= len(x)):
         raise ValueError("supply valid counterclockwise faces")
     _, _, areas = _surface(x, ids, 1)
+    if type(release) is not bool or (release and not previous):
+        raise ValueError("release requires previous pressure and trial fields")
     if directions is not None:
+        if previous:
+            raise ValueError("stick bounds require an affine trial without history")
         if type(directions) is not int or directions < 3:
             raise ValueError("directions must be an integer of at least three")
         angle = (2*np.pi/directions)*np.arange(directions)
         axes = np.column_stack((np.cos(angle), np.sin(angle)))
         inner = np.cos(np.pi/directions)
         stick_lo = stick_hi = 0.
+
+    def replay(face, N):
+        # Rebuild the anchor at the current quadrature coordinates.
+        # Open points reset to the earlier relative displacement.
+        returned = last = 0.
+        for pressure, field in previous:
+            bound = mu*np.maximum(0., N @ pressure[face])
+            old = returned+N @ (field[face]-last)
+            last = field[face]
+            size = np.linalg.norm(old, axis=1)
+            scale = np.minimum(size, bound)/np.where(size > 0, size, 1.)
+            returned = old*scale[:, None]
+        return returned, last
+
     rule = _interior(level)
     force = np.zeros_like(x)
     loss = np.zeros_like(p)
@@ -94,16 +115,7 @@ def integrate(nodes_m, faces, signed_Pa, trial_Pa, mu, kt_Pa_m, level=0, *, dire
                 stick_hi += patch*high
             weight = patch/len(N)
             cap = mu*np.maximum(0., N @ p[face])
-            # Rebuild the anchor at the current quadrature coordinates.
-            # Open points reset to the earlier relative displacement.
-            returned = last = 0.
-            for pressure, field in previous:
-                bound = mu*np.maximum(0., N @ pressure[face])
-                old = returned+N @ (field[face]-last)
-                last = field[face]
-                size = np.linalg.norm(old, axis=1)
-                scale = np.minimum(size, bound)/np.where(size > 0, size, 1.)
-                returned = old*scale[:, None]
+            returned, last = replay(face, N)
             stress = returned+N @ (trial[face]-last)
             radius = np.linalg.norm(stress, axis=1)
             applied = np.minimum(radius, cap)
@@ -124,6 +136,32 @@ def integrate(nodes_m, faces, signed_Pa, trial_Pa, mu, kt_Pa_m, level=0, *, dire
                    sliding_interval_m2=[float(active-stick_hi), float(active-stick_lo)])
         if not 0 <= stick_lo <= stick_hi <= active:
             row["unresolved"] = "check roundoff in polygon areas"
+    if release:
+        from .surface_contact import _release
+        opening = np.zeros_like(p)
+        opened = 0.
+        start = previous[-1][0]
+        for face, area in zip(ids, areas):
+            for tri in _positive(start[face]):
+                end = tri @ p[face]
+                # Include the case of an entire cell ending at zero.
+                pieces = [np.eye(3)] if np.all(end <= 0) else _positive(-end)
+                for cut in pieces:
+                    sub = cut @ tri
+                    N = rule @ sub
+                    patch = area*abs(np.linalg.det(sub))
+                    opened += patch
+                    returned, last = replay(face, N)
+                    before = np.maximum(0., N @ start[face])
+                    after = np.minimum(0., N @ p[face])
+                    mask = before > 0
+                    part = np.divide(before, before-after, out=np.zeros_like(before), where=mask)
+                    delta = part[:, None]*(N @ (trial[face]-last))
+                    losses = [_release(s, b, mu*h, kt_Pa_m)[1]
+                              for s, b, h in zip(returned, delta, before)]
+                    opening[face] += patch/len(N)*(N.T @ losses)
+        row.update(opened_m2=float(opened), opening_loss_J=float(opening.sum()),
+                   nodal_opening_loss_J=opening.tolist())
     return row
 
 
