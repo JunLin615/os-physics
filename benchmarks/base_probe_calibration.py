@@ -1,4 +1,5 @@
 """Synthetic local log on a patch with unknown common response."""
+import argparse
 import json
 
 from .base_probes import request
@@ -16,6 +17,12 @@ def calibrated():
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--count", type=int)
+    args = parser.parse_args()
     data = calibrated()
+    if args.count is not None:
+        data["count"] = args.count
+        data["relative_probes"]["side"]["tail_correction"] = True
     data["relative_probes"]["side"]["fit_response"] = True
     print(json.dumps(data, allow_nan=False))

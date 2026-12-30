@@ -75,3 +75,32 @@ class Calibration(unittest.TestCase):
         spec["fit_response"] = True
         with self.assertRaises(ValueError):
             read()
+
+    def test_truncated_profile_and_full_fit(self):
+        data = calibrated()
+        spec = data["relative_probes"]["side"]
+        spec.update(fit_response=True, tail_correction=True)
+        full = run(data, "base_history")["relative_probes"]["side"]["candidates"][0]
+        self.assertEqual(full["all_modes_response"]["fit"]["minimum_peak_m"],
+                         full["response_fit"]["minimum_peak_m"])
+        data["count"] = 2
+        row = run(data, "base_history")["relative_probes"]["side"]["candidates"][0]
+        envelope = row["all_modes_response"]
+        self.assertEqual(envelope["status"], "bounded")
+        a, b = np.asarray(envelope["range_m"]).T
+        c, d = np.asarray(full["response_range_m"]).T
+        self.assertTrue(np.all((a <= c) & (b >= d)))
+        low, high = envelope["fit"]["minimum_peak_m"]
+        self.assertEqual(low, 0.)
+        self.assertGreater(high, full["response_fit"]["minimum_peak_m"][1])
+
+    def test_shared_signs_and_inconsistent_tail(self):
+        from os_physics.base_probe_calibration import mode_intervals
+
+        table = dict(values=[[1., 1.]], lower=[[0., 0.]], upper=[[1., 1.]])
+        basis = [dict(fraction=.5, predicted_m=[x, x],
+                      truncation=dict(bound_m=[.25, .25])) for x in (0., 2.)]
+        result = mode_intervals(table, basis, [0., 2.])
+        np.testing.assert_allclose(result["fit"]["minimum_peak_m"], [.75, 1.25])
+        basis[0]["truncation"].update(correction_m=[.5, .5], remainder_m=[.1, .1])
+        self.assertEqual(mode_intervals(table, basis)["status"], "inconsistent tail bounds")

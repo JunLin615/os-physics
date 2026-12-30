@@ -5,7 +5,7 @@ from itertools import combinations
 import numpy as np
 from scipy.linalg import expm
 
-from .base_probe_calibration import common_response, sensitivity_range
+from .base_probe_calibration import common_response, mode_intervals, sensitivity_range
 from .base_probe_line import line_probe
 from .base_probe_patch import patch_probe
 from .frame import _array
@@ -459,6 +459,14 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
                     candidate["truncation"] = _truncation(
                         windows, times, candidate, axis, len(phi)//3, tail,
                         window_bounds, lag_bounds, correction, tau)
+                    if "response_basis" in candidate:
+                        for point in candidate["response_basis"]:
+                            point["truncation"] = _truncation(
+                                windows, times, point, axis, len(phi)//3, tail,
+                                False, False, correction, tau)
+                        candidate["all_modes_response"] = mode_intervals(
+                            row["response_uv"], candidate["response_basis"],
+                            row["log"]["readings_m"] if fit else None)
                 if "log" in row:
                     candidate["predicted_minus_log_m"] = (predicted-row["log"]["readings_m"]).tolist()
         results[name] = row

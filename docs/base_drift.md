@@ -7083,3 +7083,37 @@ validation status.
 共用一表仍至少偏 .30852 µm。可换用返回表并关闭拟合复算。
 每个具名探头分别拟合，固定几何、时钟和保留模态。拟合不证明唯一性
 或独立验证。
+
+### Full modal basis with uncertain response / 响应误差与完整模态基
+
+```sh
+for n in 2 3; do
+  python -Werror -m benchmarks.base_probe_calibration --count "$n" |
+    os-physics --analysis base_history - --fields relative_probes/side/candidates/0/all_modes_response
+done
+```
+
+With response bounds, request truncation_bound or tail_correction to
+obtain all_modes_response. For each knot combine its retained prediction
+with the intersection of available omitted-mode intervals. Inconsistent
+intervals give a diagnostic. Optimize the lower and upper endpoints
+separately for range_m. For fit_response use the midpoint LP only
+to select a table and signed support. Recheck the witness at both
+ends of every gate interval. For the lower bound, choose the more
+favorable endpoint for every signed coefficient before minimizing
+over knot sensitivities. The resulting fit.minimum_peak_m concerns
+the full basis of the same mesh, at fixed timing. The original
+response_fit remains a retained-mode diagnostic.
+
+On the synthetic example two modes give [0,97.82] µm even with
+corrections. Three modes give about .30852 µm. Rounding and mesh
+error are outside this bracket. No agreement can be inferred from
+the lower endpoint alone.
+
+响应上下限与 truncation_bound 或 tail_correction 同时使用时，新增
+all_modes_response。对每个响应节点取可用的尾项区间交集并加到保留
+模态示值，交集为空时给出诊断。各窗取两端分别优化。共同拟合只用
+区间中心选择见证和带符号支撑。见证复核两端，支撑按符号取有利
+端点再优化。结果针对相同网格、固定时钟的完整模态基。原拟合保留。
+合成两模态即使加校正仍仅得 [0,97.82] µm，三模态约 .30852 µm。
+不含浮点和网格误差，下界为零不能证明一致。
