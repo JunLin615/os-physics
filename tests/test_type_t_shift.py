@@ -83,3 +83,35 @@ class Shift(unittest.TestCase):
                 solve(dict(data,terminal_history=dict(h,shift_s=v)))
         h["shift_s"] = [-1,1]
         self.assertFalse(solve(data)["feasible"])
+
+
+class Trigger(unittest.TestCase):
+    def test_fixed_projection(self):
+        data = case("type_t_change")
+        original = solve(data)["contrast"]
+        data["terminal_history"]["shift_s"] = [0,0]
+        aligned = solve(data)["contrast"]
+        self.assertEqual(len(aligned["pieces"]),1)
+        # Collinear points need not be retained in the same order.
+        for theta in np.linspace(0,2*np.pi,33):
+            d = [np.cos(theta),np.sin(theta)]
+            self.assertAlmostEqual(max(np.array(original["polygon_uV"])@d),
+                                   max(np.array(aligned["pieces"][0]["polygon_uV"])@d))
+
+    def test_two_directions(self):
+        data = case("type_t_trigger")
+        change = solve(data)["contrast"]
+        self.assertLess(change["difference_K"][0],0)
+        self.assertGreater(change["difference_K"][1],0)
+        # With fixed voltage and calibration, the EMF change is
+        # exactly the terminal change. Compare the independently
+        # determined attainable range on each clock branch.
+        rate = 4
+        slack = rate*4.1-(emf(25.2)-emf(24.8))
+        self.assertEqual(len(change["pieces"]),2)
+        for sign,piece in zip([1,-1],change["pieces"]):
+            self.assertTrue(all(sign*F(t)<0 for t in piece["shift_s"][0]))
+            values = [sign*(b-a) for a,b in piece["polygon_uV"]]
+            self.assertAlmostEqual(min(values),1-slack)
+            self.assertAlmostEqual(max(values),1)
+            self.assertTrue(all(sign*x>0 for x in piece["difference_K"]))

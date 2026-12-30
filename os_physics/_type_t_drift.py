@@ -98,10 +98,8 @@ def fit(source, ref, gain, offsets, train, checks, queries, history):
     if "shift_s" in history:
         from ._type_t_clock import fit as clock_fit
         from .type_t_calibration import _interval
-        if contrast is not None:
-            raise ValueError("contrast requires fixed alignment")
         return clock_fit(source,ref,gain,offsets,rows,checks,queries,times,rate,
-                         _interval(history["shift_s"]))
+                         _interval(history["shift_s"]),contrast)
     constraints = list(_constraints(rows, ref, rate, offsets))
     h0,h1 = 1/gain[1], 1/gain[0]
     b0,b1 = offsets
