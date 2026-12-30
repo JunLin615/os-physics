@@ -55,7 +55,7 @@ def _table(data, shape, name, nonnegative=False):
 def solve(area_m2, stiffness_N_m3, times_s, penetration_m, velocity_m_s,
           *, depth=3, panels=16, node_error_m=None, velocity_error_m_s=None, gap_error_m=0.,
           fourth_derivative_m_s4=None, acceleration_m_s2=None, shared_velocity=False,
-          impulse_center=False):
+          impulse_center=False, joint_knots=False):
     """Use six P2 nodes per time in order 0,1,2,01,12,20. Positive rates close the gap."""
     if type(impulse_center) is not bool:
         raise ValueError("impulse_center must be boolean")
@@ -87,6 +87,21 @@ def solve(area_m2, stiffness_N_m3, times_s, penetration_m, velocity_m_s,
         from ._stop_acceleration import knot_velocity
 
         windows = knot_velocity(t, p, v, dp, dv, acceleration)
+    if type(joint_knots) is not bool or (joint_knots and acceleration is None):
+        raise ValueError("joint_knots requires a boolean and acceleration limits when enabled")
+    positions = None
+    if joint_knots:
+        from .stop_reach import solve as reach
+
+        check = reach(t, p, v, acceleration, node_error_m=dp, velocity_error_m_s=dv, project=True)
+        if check["status"] == "infeasible":
+            raise ValueError("incompatible joint knots, use stop_reach with project for evidence")
+        positions = np.stack([node["penetration_range_m"] for node in check["nodes"]], axis=1)
+        projected = np.stack([node["velocity_range_m_s"] for node in check["nodes"]], axis=1)
+        if windows is not None:
+            projected[..., 0] = np.maximum(projected[..., 0], windows[..., 0])
+            projected[..., 1] = np.minimum(projected[..., 1], windows[..., 1])
+        windows = projected
     scale = _validate(area_m2, p[0], stiffness_N_m3, depth)
     children = _children()
     mapped = children[:, None] @ _basis().transpose(0, 3, 1, 2) @ children[:, None].transpose(0, 1, 3, 2)
@@ -132,7 +147,8 @@ def solve(area_m2, stiffness_N_m3, times_s, penetration_m, velocity_m_s,
 
             knots = slice(i, i+2)
             cone = envelopes(h, p[knots], v[knots], dp[knots], dv[knots], acceleration[i], shapes, gap_error_m,
-                             None if windows is None else windows[knots])
+                             None if windows is None else windows[knots],
+                             None if positions is None else positions[knots])
         contributions = []
         for j in range(panels):
             a, b = j/panels, (j+1)/panels
@@ -166,5 +182,7 @@ def solve(area_m2, stiffness_N_m3, times_s, penetration_m, velocity_m_s,
         assumption["acceleration_m_s2"] = acceleration.tolist()
     if windows is not None:
         assumption["shared_velocity_m_s"] = windows.tolist()
+    if positions is not None:
+        assumption.update(shared_penetration_m=positions.tolist(), joint_status=check["status"])
     return dict(intervals=rows, depth=depth, panels=panels, force_change_N=change[0].tolist(), **assumption,
                 stored_change_J=change[1].tolist(), **report(accumulate(totals), t[-1]-t[0]))

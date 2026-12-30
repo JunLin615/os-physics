@@ -8,7 +8,7 @@ from scipy.sparse import coo_matrix
 from .stop_motion import _table
 
 
-def _node(t, p, v, dp, dv, acceleration, rounds):
+def _node(t, p, v, dp, dv, acceleration, rounds, project):
     # LP coordinates z lie in [-1,1], ordered x0,v0,x1,v1,...
     center = [value for pair in zip(p, v) for value in pair]
     radius = [value for pair in zip(dp, dv) for value in pair]
@@ -52,54 +52,119 @@ def _node(t, p, v, dp, dv, acceleration, rounds):
             return dict(status="feasible", penetration_m=list(map(str, x[::2])),
                         velocity_m_s=list(map(str, x[1::2])))
 
-    def contradiction(weights):
-        # A nonnegative combination must have minimum <= 0 over the box.
+    def lower_bound(weights, objective=None):
+        # A nonnegative combination is <= 0 at every feasible point.
+        # Adding it to a linear objective gives a global minorant.
         linear = [Q(0)]*len(center)
+        if objective:
+            j, sign = objective
+            linear[j] = sign
         constant = Q(0)
         evidence = []
         for (i, kind, sign, slope), (a, c), w in zip(rows, rows.values(), weights):
             if w <= 0:
                 continue
-            weight = Q(float(w))
+            weight = Q(w)
             constant += c*weight
             for j, value in enumerate(a):
                 linear[2*i+j] += value*weight
             evidence.append(dict(interval=i, kind=kind, sign=sign, slope=str(slope), weight=str(weight)))
-        margin = constant-sum(map(abs, linear))
-        if margin > 0:
-            return dict(status="infeasible", normalized_margin=str(margin), combination=evidence)
+        return constant-sum(map(abs, linear)), evidence
 
-    found = witness([Q(0)]*len(center))
-    if found:
-        return dict(found, solves=0)
-    for count in range(1, rounds+1):
+    def optimize(objective=None):
         n = len(center)
         entries, rhs = [], []
         for j, ((i, *_), (a, c)) in enumerate(rows.items()):
             entries.extend((j, 2*i+k, float(value)) for k, value in enumerate(a) if value)
-            entries.append((j, n, -1.))
+            if not objective:
+                entries.append((j, n, -1.))
             rhs.append(-float(c))
         r, col, values = zip(*entries)
+        if objective:
+            axis, sign = objective
+            target = [0.]*n
+            target[axis] = sign
+            matrix = coo_matrix((values, (r, col)), shape=(len(rows), n))
+            return linprog(target, matrix, rhs, bounds=(-1., 1.))
         matrix = coo_matrix((values, (r, col)), shape=(len(rows), n+1))
-        fit = linprog([0.]*n+[1.], matrix, rhs, bounds=[(-1., 1.)]*n+[(None, None)])
-        if not fit.success:
-            return dict(status="unresolved", solves=count, optimizer_status=int(fit.status))
-        previous = len(rows)
-        proof = contradiction(-fit.ineqlin.marginals)
-        if proof:
-            return dict(proof, solves=count)
-        z = [Q(float(x)) for x in np.clip(fit.x[:-1], -1., 1.)]
-        found = witness(z) or witness([x.limit_denominator() for x in z])
+        return linprog([0.]*n+[1.], matrix, rhs, bounds=[(-1., 1.)]*n+[(None, None)])
+
+    def check():
+        found = witness([Q(0)]*len(center))
         if found:
-            return dict(found, solves=count)
-        if len(rows) == previous:
-            break
-    return dict(status="unresolved", solves=count)
+            return dict(found, solves=0)
+        for count in range(1, rounds+1):
+            fit = optimize()
+            if not fit.success:
+                return dict(status="unresolved", solves=count, optimizer_status=int(fit.status))
+            previous = len(rows)
+            margin, evidence = lower_bound(-fit.ineqlin.marginals)
+            if margin > 0:
+                return dict(status="infeasible", normalized_margin=str(margin),
+                            combination=evidence, solves=count)
+            z = [Q(float(x)) for x in np.clip(fit.x[:-1], -1., 1.)]
+            found = witness(z) or witness([x.limit_denominator() for x in z])
+            if found:
+                return dict(found, solves=count)
+            if len(rows) == previous:
+                break
+        return dict(status="unresolved", solves=count)
+
+    result = check()
+    if project and result["status"] != "infeasible":
+        bounds = []
+        proposals = 0
+        for axis, (c, r) in enumerate(zip(center, radius)):
+            pair, duals = [], []
+            for sign in (1, -1):
+                bound, best = Q(-1), []
+                if r:
+                    for _ in range(rounds):
+                        proposals += 1
+                        fit = optimize((axis, sign))
+                        if not fit.success:
+                            break
+                        value, _ = lower_bound(-fit.ineqlin.marginals, (axis, sign))
+                        if value > bound:
+                            bound = value
+                            best = list(map(Q, -fit.ineqlin.marginals))
+                        previous = len(rows)
+                        witness(list(map(Q, np.clip(fit.x, -1., 1.))))
+                        if len(rows) == previous:
+                            break
+                pair.append(c+sign*r*bound)
+                duals.append(best)
+            if pair[0] > pair[1]:
+                # Adding the two minorants cancels their objectives.
+                # New cuts append rows, so pad earlier proposals by zeros.
+                weights = [Q(0)]*len(rows)
+                for dual in duals:
+                    for j, w in enumerate(dual):
+                        weights[j] += max(0, w)
+                margin, evidence = lower_bound(weights)
+                if margin <= 0:
+                    raise ArithmeticError("contradictory knot projections without certificate")
+                return dict(status="infeasible", solves=result["solves"], projection_solves=proposals,
+                            normalized_margin=str(margin), combination=evidence)
+            pair = [_down(pair[0]), -_down(-pair[1])]
+            bounds.append(pair)
+        result.update(penetration_range_m=bounds[::2], velocity_range_m_s=bounds[1::2],
+                      projection_solves=proposals)
+    return result
+
+
+def _down(value):
+    from math import inf, nextafter
+
+    rounded = float(value)
+    return nextafter(rounded, -inf) if Q(rounded) > value else rounded
 
 
 def solve(times_s, penetration_m, velocity_m_s, acceleration_m_s2, *,
-          node_error_m=None, velocity_error_m_s=None, rounds=12):
+          node_error_m=None, velocity_error_m_s=None, rounds=12, project=False):
     """Test joint histories at six independent P2 nodes. Return exact evidence as fractions."""
+    if type(project) is not bool:
+        raise ValueError("project must be boolean")
     if type(rounds) is not int or rounds < 1:
         raise ValueError("positive integer rounds required")
     t = np.asarray(times_s)
@@ -114,7 +179,7 @@ def solve(times_s, penetration_m, velocity_m_s, acceleration_m_s2, *,
     dp = np.zeros(shape) if node_error_m is None else _table(node_error_m, shape, "node_error_m", True)
     dv = np.zeros(shape) if velocity_error_m_s is None else _table(velocity_error_m_s, shape, "velocity_error_m_s", True)
     a = _table(acceleration_m_s2, (len(t)-1, 6), "acceleration_m_s2", True)
-    nodes = [_node(t, *(list(map(Q, x)) for x in columns), rounds) for columns in zip(p.T, v.T, dp.T, dv.T, a.T)]
+    nodes = [_node(t, *(list(map(Q, x)) for x in columns), rounds, project) for columns in zip(p.T, v.T, dp.T, dv.T, a.T)]
     states = {row["status"] for row in nodes}
     status = next(s for s in ("infeasible", "unresolved", "feasible") if s in states)
     return dict(status=status, nodes=nodes)

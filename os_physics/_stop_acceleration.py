@@ -26,7 +26,7 @@ def _roof(left, right, jump, h):
     return total, panel
 
 
-def envelopes(h, p, v, dp, dv, acceleration, shapes, gap, windows=None):
+def envelopes(h, p, v, dp, dv, acceleration, shapes, gap, windows=None, positions=None):
     """Return a panel evaluator after checking each node on this interval."""
     jump = acceleration*h
     if windows is None:
@@ -48,12 +48,14 @@ def envelopes(h, p, v, dp, dv, acceleration, shapes, gap, windows=None):
         return np.stack([positive @ lo+negative @ hi-error,
                          positive @ hi+negative @ lo+error]).reshape(2, -1, 3, 3)
 
+    lower, upper_p = (p-dp, p+dp) if positions is None else (positions[..., 0], positions[..., 1])
+
     def panel(a, b):
         high, min_up, max_up = upper(a, b)
         neg, min_neg, max_neg = negative(a, b)
         # Integrate both from the first knot and backward from the second.
-        lo = np.maximum(p[0]-dp[0]-max_neg, p[1]-dp[1]-plus+min_up)
-        hi = np.minimum(p[0]+dp[0]+max_up, p[1]+dp[1]+minus-min_neg)
+        lo = np.maximum(lower[0]-max_neg, lower[1]-plus+min_up)
+        hi = np.minimum(upper_p[0]+max_up, upper_p[1]+minus-min_neg)
         # Every P2 vertex shape integrates to zero, every edge shape
         # averages to 1/3. This avoids independent spatial worst cases.
         return spatial(lo, hi, gap), spatial(-neg, high, 0.), max(0., lo[3:].mean()-gap)
