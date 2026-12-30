@@ -2242,3 +2242,55 @@ and fixed exposure widths. The wider 4–6 ms result above used no drift.
 六个读数取 ±100 ppm 与 ±0.5 µs 时，4.909375 至 4.928125 ms 保留六段
 外集。加密 4.9–4.95 ms，在上述假设下排除这六段。仅覆盖 4.9–5.1 ms
 滞后与固定曝光宽度；前述 4–6 ms 结果未计漂移。
+
+### Sparse patch residual without exact modes / 不依赖精确模态的稀疏测区残差
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.base_probe_sparse_defect --n 2 3 4 --count 128
+```
+
+Take the assembled positive definite M, K, damping C=αM+βK and exact
+integration from rest. For retained columns B, diagonal Λ and modal
+forcing g define R=KB−MBΛ. Include each computed static ramp x t−y
+after its knot, with homogeneous correction h starting at (y,−x).
+The physical force defect apart from −R(q+βq′) is piecewise affine:
+F−MBg minus the sum of Kx t + Cx−Ky over started ramps, using time t
+since each knot. Integrate endpoint inverse-mass norms by trapezoids
+on each open interval, add the preceding Ritz modal estimate and use
+patch compliance. This includes static ramp coefficient errors.
+
+The omitted h terms need their own estimate. Each has energy norm at
+most E=√(xᵀMx+yᵀKy). Write c=Bᵀr and w=r−MBc for patch r. Even for
+imperfect B, z=BᵀMh follows diagonal oscillators driven by
+−Rᵀ(h+βh′). For column j the drive magnitude is bounded by
+E(‖Rⱼ‖_{K⁻¹}+β‖Rⱼ‖_{M⁻¹}). Add its impulse to the initial oscillator
+energy norm, divide by √λⱼ and sum with |cⱼ|. For w set u=K⁻¹w.
+The integral of wᵀh is the endpoint change of −uᵀ(Mh′+Ch), bounded
+by 2E√(uᵀMu+(Cu)ᵀK⁻¹Cu). Divide by window width or use the smaller
+instantaneous compliance estimate. Shifted partial windows under a
+positive lag obey the same allowance.
+
+At n=4 with 128 modes, the two estimates are 5.817 and 1.939 nm,
+dominated by the homogeneous remainder. This uniform comparison needs
+no exact spectral cut. It assumes exact evaluation of the estimator,
+readout and temporal integration. Assembly, roundoff and continuum
+errors remain outside it.
+
+取装配后正定矩阵 M、K，阻尼 C=αM+βK，静止初态精确推进。保留列
+B、对角阵 Λ、模态载荷 g，令 R=KB−MBΛ。每个节点后加入计算得到的
+静态斜坡 x t−y 以及初值 (y,−x) 的齐次修正 h。除 −R(q+βq′) 外，
+物理力缺陷为 F−MBg 减已启动各斜坡的 Kx t + Cx−Ky 之和，t 从各自
+节点计起。每段内按单侧端点逆质量范数作梯形积分上界，加前述 Ritz
+模态估计并乘测区柔度因子。静态斜坡系数误差已计入。
+
+另估各个省略的 h。能量范数不超过 E=√(xᵀMx+yᵀKy)。对测区 r 取
+c=Bᵀr、w=r−MBc。即使 B 不精确，z=BᵀMh 仍满足受 −Rᵀ(h+βh′)
+驱动的对角振子方程。第 j 分量载荷上界为
+E(‖Rⱼ‖_{K⁻¹}+β‖Rⱼ‖_{M⁻¹})。以冲量加初始振子能量范数，除以 √λⱼ，
+按 |cⱼ| 加权求和。令 u=K⁻¹w，wᵀh 的积分等于 −uᵀ(Mh′+Ch) 端点差，
+上界 2E√(uᵀMu+(Cu)ᵀK⁻¹Cu)。除以窗宽，与瞬时柔度估计取小。
+正滞后引起的平移及部分覆盖窗仍满足这一余量。
+
+n=4、128 模态，两窗估计为 5.817、1.939 nm，齐次余项占主导。统一
+估计不依赖精确频谱截断，假定估计量、读出与时间积分精确，未计装配、
+舍入与连续体误差。
