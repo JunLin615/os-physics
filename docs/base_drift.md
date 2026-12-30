@@ -2766,3 +2766,38 @@ the tighter allowance. Here the two new allowances are about 11.96 and
 应力修正项。所得能量包络通过正核滞后后取曝光结束值，矩形平均只算
 一次。与此前区间相交，保留更紧允许量。两窗新允许量约 11.96、
 245.45 µm，符号和 10 nm 仍未决。
+
+### Discrete observation adjoint / 离散观测伴随
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for s in 4 8; do
+  python -Werror -m benchmarks.base_probe_dual --p 3 --enriched 4 --steps "$s"
+done
+```
+
+Use the same midpoint rule for motion, the 5 ms lag and exposures. Solve
+the two nested spaces separately on this clock. With midpoint velocity
+w, the step equation is (M+hD/2+h²K/4)w = Mv+h(f−Ku)/2.
+Propagate both window weights backward through these solves, the lag and
+the state updates. Pair each transposed solve with the lifted coarse
+equation defect. Group by omitted axial degrees, section degrees or both.
+These signed terms sum to the fine minus coarse exposure up to roundoff.
+They depend on the basis and do not represent separate physical loads.
+
+运动、5 ms 滞后与曝光共用中点法。在同一时钟上分别求两个嵌套空间。
+以中点速度 w 为未知量，步方程见上。对两个窗口分别将权重反向通过
+状态更新、滞后及转置方程，逐步与粗解嵌入高阶空间后的方程缺陷配对。
+按新增轴向、截面或二者同时新增的基函数分组。各有符号项相加应在
+舍入误差内等于高阶减低阶的曝光读数。此分解依赖基底，不能当作独立载荷。
+
+At eight steps per ms, second-window contributions of −5.147, +15.625
+and −4.154 nm combine to +6.324 nm (+6.306 nm at four steps). The first
+window changes by −0.364 nm. All degrees are retained within each space.
+This finite comparison cannot settle continuum signs or 10 nm accuracy.
+The earlier unresolved split eigenvalue clusters remain unresolved.
+
+每毫秒八步时，第二窗三项 −5.147、+15.625、−4.154 nm 相抵后为
++6.324 nm（四步时 +6.306 nm）。第一窗变化 −0.364 nm。各空间内
+保留全部自由度。此有限比较无法判定连续体符号或 10 nm 精度。先前
+截断重根的情形仍未决。
