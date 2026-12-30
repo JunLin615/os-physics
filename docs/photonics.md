@@ -1324,3 +1324,31 @@ of 8.68663 and 93.09599 mK. Both projection distances and lost watts are zero.
 不沿用装配材料与边界。输出可回放的热脉冲输入及逐点投影和能量账。
 假定线性吸收、瞬时热化。合成例两点各等效 1 ms，映射约 0.38484 mJ，
 距离和丢失功率均为零。独立节点分时受热，1 秒时温升约 8.69、93.10 mK。
+
+### Finite illumination histories / 有限照明时程
+
+```sh
+rev=de45f3fbeec056cd155564edd5ad4cc2ea44c973
+test "$(git -C ../photo57 rev-parse HEAD)" = "$rev" &&
+python -c 'import json,sys;print(json.dumps(dict(json.load(sys.stdin),summary=False)))' < studies/beam.json |
+  node ../photo57/os_photonics/cli.cjs |
+  python -m benchmarks.beam_events "JunLin615/os-photonics@$rev" --bounded |
+  os-physics - --fields metadata/beam_events,history/0/end_range_K
+```
+
+Optional support_s gives one [start,end] in seconds per ray. offsets_s
+then specifies the energy centroids. The normalized power density
+integrates to one. Multiply it by equivalent_s and the audited absorbed
+watts for instantaneous heating power. Set max_rate_per_s per ray to
+cap that density. No incident waveform or timing evidence comes from
+the optical report. With the same projected energies as above, synthetic
+half-second supports and 4/s ceilings give end rises of 8.7774–9.3289
+and 94.0687–99.9788 mK (rounded out). The centroid impulse remains a
+reference and need not be feasible under a finite ceiling.
+
+每条光线可给秒计的 support_s 起止窗，offsets_s 此时是能量重心。
+归一功率密度积分为一，乘 equivalent_s 和已核对的吸收瓦数得到瞬时
+入热功率。max_rate_per_s 可限制该密度。光学报告不提供时序证据。
+同样投影能量下，合成半秒窗、每秒 4 的密度上限给出末温升约
+8.7774 至 9.3289、94.0687 至 99.9788 mK。重心瞬时脉冲仍作参考，
+未必满足有限功率约束。

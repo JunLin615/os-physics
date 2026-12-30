@@ -29,15 +29,26 @@ def advance(capacity_J_K, conductance_W_K, initial_rise_K, duration_s,
                    offsets_s, impulses_J)[0]
 
 
+def _rate_mix(lo, hi, offsets, ceiling):
+    """Check the stored binary inputs before rounding reciprocal widths."""
+    from fractions import Fraction
+
+    widths, fractions = [], []
+    for values in zip(lo, hi, offsets, ceiling, strict=True):
+        a, b, t, rate = (Fraction(float(x)) for x in values)
+        d = 1/rate
+        if d/2 > min(t-a, b-t):
+            raise ValueError("pulse mean cannot be attained under the rate ceiling")
+        free = b-a-d
+        widths.append(float(d))
+        fractions.append(float((t-a-d/2)/free) if free else 0.)
+    return np.array(widths), np.array(fractions)
+
+
 def _limited_gap(lo, hi, offsets, rates, age, ceiling):
     """Extremal modal shifts for normalized power densities bounded by ceiling."""
     from scipy.special import hyp1f1
-    width = 1/ceiling
-    if np.any(width/2 > np.minimum(offsets-lo, hi-offsets)):
-        raise ValueError("pulse mean cannot be attained under the rate ceiling")
-    free = hi-lo-width
-    late = np.divide(offsets-lo-width/2, free, out=np.zeros_like(lo), where=free > 0)
-    late = np.clip(late, 0., 1.)
+    width, late = _rate_mix(lo, hi, offsets, ceiling)
     instant = np.exp(-age[1:]*rates)
     slow = np.nonzero(abs((hi-lo)[:, None]*rates) < .5)
 

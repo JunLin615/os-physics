@@ -154,10 +154,13 @@ def with_pulse(case, calculation, *, width_m, counts, layer_nodes, source, toler
 
 def beam_events(case, calculation, *, offsets_s, equivalent_s, duration_s,
                 capacity_J_K, conductance_W_K, initial_rise_K, source,
+                support_s=None, max_rate_per_s=None,
                 tolerance_W=1e-10, tolerance_m=1e-9):
     """Turn audited surface absorption into one thermal impulse per sample.
 
     equivalent_s is the integral of relative incident power per sample.
+    With per-ray supports, offsets are mean times. Optional ceilings
+    bound the normalized power density, independent of equivalent_s.
     The user supplies the linear system on all assembly nodes in order.
     """
     from .assembly import _project
@@ -190,6 +193,21 @@ def beam_events(case, calculation, *, offsets_s, equivalent_s, duration_s,
         raise ValueError("check mapped beam energy")
     segment = dict(offsets_s=t.tolist(), duration_s=duration_s, impulses_J=q,
                    conductance_W_K=conductance_W_K)
+    if support_s is not None:
+        from .thermal_pulses import _array, _rate_mix
+        support = _array(support_s, (len(t), 2), "beam time supports")
+        lo, hi = support.T
+        if np.any((lo < 0) | (lo > t) | (hi < t) | (hi > duration_s)):
+            raise ValueError("each ray support must contain its mean within the segment")
+        segment["support_s"] = support.tolist()
+        if max_rate_per_s is not None:
+            rate = _array(max_rate_per_s, (len(t),), "beam rate ceilings")
+            if np.any(rate <= 0):
+                raise ValueError("expected positive normalized rate ceilings")
+            _rate_mix(lo, hi, t, rate)
+            segment["max_rate_per_s"] = rate.tolist()
+    elif max_rate_per_s is not None:
+        raise ValueError("rate ceilings require ray supports")
     metadata = dict(audited["metadata"], beam_events=dict(
         source=source, equivalent_s=widths.tolist(), projections=reports,
         absorbed_J=incident_heat, balance_error_J=error))

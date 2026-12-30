@@ -100,3 +100,11 @@ class Pulses(unittest.TestCase):
         s.update(offsets_s=[.5])
         lo, hi = os_physics.solve(case)["history"][0]["end_range_K"][0]
         self.assertEqual(lo, hi)
+
+    def test_rounded_reciprocal(self):
+        from os_physics.thermal_pulses import _rate_mix
+        # Stored 1/6 lies strictly below the minimum mean for density <= 3.
+        with self.assertRaisesRegex(ValueError, "cannot be attained"):
+            _rate_mix([0], [1], [1/6], [3])
+        _, mix = _rate_mix([0], [1], [np.nextafter(1/6, 1.)], [3])
+        self.assertGreater(mix[0], 0.)

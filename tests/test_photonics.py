@@ -96,3 +96,23 @@ class Exchange(TestCase):
                 beam_events(self.case, self.beam, **dict(settings, **kw))
         with self.assertRaisesRegex(ValueError, "uncovered"):
             beam_events(dict(self.case, triangles=[[0, 2, 3]]), self.beam, **settings)
+
+    def test_finite_ray_history(self):
+        from math import exp
+        from os_physics.photonics import beam_events
+        eye = [[int(i == j) for j in range(4)] for i in range(4)]
+        settings = dict(equivalent_s=[2., 1.], offsets_s=[.25, .75], duration_s=1.,
+                        capacity_J_K=eye, conductance_W_K=eye, initial_rise_K=[0.]*4,
+                        support_s=[[0., .5], [.5, 1.]], max_rate_per_s=[4., 4.],
+                        source="synthetic")
+        data = beam_events(self.case, self.beam, **settings)
+        ranges = solve(data)["history"][0]["end_range_K"]
+        for (lo, hi), t, q in zip(ranges[:2], [.25, .75], [.5, .75]):
+            def heat(a, b):
+                return 4*q*(exp(t+b-1)-exp(t+a-1))
+            self.assertAlmostEqual(lo, heat(-.125, .125))
+            self.assertAlmostEqual(hi, heat(-.25, -.125)+heat(.125, .25))
+        for kw in (dict(max_rate_per_s=[0, 1]), dict(max_rate_per_s=[1, 4]),
+                   dict(support_s=None), dict(support_s=[[0, .2], [.5, 1]])):
+            with self.assertRaises(ValueError):
+                beam_events(self.case, self.beam, **dict(settings, **kw))

@@ -956,3 +956,13 @@ range. This does not enclose floating point error.
 在各段的相关性。末温升加散热量除以热容恒为 1 K，分开取界却给出
 约 0.9615 至 1.0385 K。两段末温差约 0.52993 至 0.56322 K。
 跨模态仍可能保守，未包络浮点误差。
+
+For max_rate_per_s = r the mean must be at least 1/(2r) from
+each support edge. Check this on the stored binary inputs as rationals
+before converting the extremal widths and mixing fraction to floats.
+For example, binary64 1/6 lies below the allowed mean for a [0,1] s
+support with r = 3/s. This check does not certify modal rounding.
+
+密度上限 r 要求重心距支撑窗两端均至少 1/(2r)。用储存二进制输入的
+有理值先判可行性，再把极端窗宽与分配比例转回浮点。例如 [0,1] 秒、
+每秒 3 的上限下，双精度 1/6 略小于允许的最早重心。未认证模态舍入。
