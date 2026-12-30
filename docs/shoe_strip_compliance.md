@@ -4870,3 +4870,35 @@ fixed_K and feedback_K sum to final_K before conversion to floats.
 
 另在原方向运动上只改中点注热，再切至中点重平衡运动。转浮点前两项有符号
 温差之和等于总温差。
+
+### Signed modal time sensitivity / 有符号模态时刻灵敏度
+
+```sh
+for name in insulated shifted; do
+  python -Werror -m benchmarks.shoe_signed_timing "../$name.json" "../$name-motion.json"
+done
+```
+
+Compare any in normalized_worst_node with local_change_K. The latter
+holds each actual represented nodal deposit fixed and moves its pulse
+from the recorded step offset to an arbitrary time in its direction
+interval. It uses the same four columns as above. Combine equal rates
+before bounding the signed derivative over each pulse's own age range.
+For relative offset x, the derivative of exp(z(1−x)) is −z exp(z(1−x)).
+Enclose exponentials with 96 squarings from 1−y and 1/(1+y), where
+y is the nonnegative exponent magnitude divided by 2^96. Round fixed
+point products outwards at 224 fractional bits. For magnitudes at least
+224 use [0,2^−224]. Sum per-pulse mean-value bounds.
+
+For the midpoint report independently switch back to direction times
+on the same motion. outside lists (leg,column) differences beyond
+the calculated interval. The comparison includes floating arithmetic
+and may use offsets just outside the direction range. The bounds refer
+only to the stored modal maps, without those effects or rebalancing.
+
+比较 normalized_worst_node 下的 any 与 local_change_K。后者固定每片
+实际浮点节点注热向量，将脉冲从记录时刻移到方向区间任意时刻。四列同前。
+先合并重复衰减率，再按各片时龄区间包围有符号导数。按上式缩放指数，
+用 224 位小数向外舍入并平方 96 次，逐片按中值定理累加。中点报告另在
+同一运动上换回方向时刻，outside 列出超界的段与列。重放含浮点评估和可能
+略出方向区间的时刻。界只针对所存模态映射，不计这些影响及重平衡。
