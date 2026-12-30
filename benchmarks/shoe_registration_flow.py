@@ -41,9 +41,44 @@ def sweep(left, right, tolerance, depth, offset_m, divisions):
                            max(r["matched_J"][1] for r in intervals)])
 
 
-def study(reference, trial, before, after, *, tolerance_fm=1, depth=6, offset_fm=(-1, 1), divisions=2):
+def maximize(left, right, tolerance, depth, offset_m, splits):
+    """Bisect the most promising interval, keeping all sibling bounds."""
+    a, b = map(Q, offset_m)
+    eps = Q(tolerance)
+    if a > b or eps < 0 or type(splits) is not int or splits < 0:
+        raise ValueError("ordered offsets and nonnegative tolerance and split count required")
+
+    def evaluate(lo, hi):
+        return bounds(left, right, eps, depth, y_window=(lo-eps, hi+eps))["matched_J"]
+
+    independent = evaluate(a, b)
+    samples = {x: evaluate(x, x) for x in {a, b}}
+    live = {(a, b): independent[1]}
+    for _ in range(splits):
+        l, r = max(live, key=lambda pair: (live[pair], pair[1]-pair[0]))
+        if l == r or live[l, r] <= max(row[0] for row in samples.values()):
+            break
+        ceiling = live.pop((l, r))
+        mid = (l+r)/2
+        samples[mid] = evaluate(mid, mid)
+        for interval in ((l, mid), (mid, r)):
+            live[interval] = min(ceiling, evaluate(*interval)[1])
+    best = max(sorted(samples), key=lambda x: samples[x][0])
+    lower, upper = samples[best][0], max(live.values())
+    if lower > upper:
+        raise ArithmeticError("point bound exceeds interval cover")
+    return dict(independent_J=independent, maximum_J=[lower, upper],
+                witness_m=str(best), witness_J=samples[best],
+                cover=[dict(offset_m=[str(l), str(r)], upper_J=v)
+                       for (l, r), v in sorted(live.items())])
+
+
+def study(reference, trial, before, after, *, tolerance_fm=1, depth=6, offset_fm=(-1, 1), divisions=2,
+          splits=None):
     compare(reference, trial)
     runs = paths(reference, trial, before, after)
+    if splits is not None:
+        return maximize(*runs, Q(tolerance_fm, 10**15), depth, [Q(x, 10**15) for x in offset_fm], splits)
     return sweep(*runs, Q(tolerance_fm, 10**15), depth, [Q(x, 10**15) for x in offset_fm], divisions)
 
 
@@ -54,7 +89,9 @@ if __name__ == "__main__":
     parser.add_argument("--tolerance-fm", type=int, default=1)
     parser.add_argument("--offset-fm", type=int, nargs=2, default=[-1, 1])
     parser.add_argument("--depth", type=int, default=6)
-    parser.add_argument("--divisions", type=int, default=2)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--divisions", type=int, default=2)
+    mode.add_argument("--splits", type=int, help="adaptively bound the maximum only")
     args = vars(parser.parse_args())
     inputs = {k: loads(args.pop(k).read_text()) for k in ("reference", "trial", "before", "after")}
     print(json.dumps(study(**inputs, **args), allow_nan=False))
