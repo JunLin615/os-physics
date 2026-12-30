@@ -1883,3 +1883,46 @@ errors. The witness times need not locate the exact extrema.
 之间（见证延迟 37.07 ms），最大值在 +311 到 +320 nm 之间（70 ms），
 网格变化的符号随延迟而变。假定两个合成离散模型的运算与特征子空间
 精确，未计浮点及连续体误差。见证时刻未必是准确极值时刻。
+
+### From Ritz residuals to metres / 从 Ritz 残差到测区位移
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.base_probe_ritz_defect --degrees 2 3 4 5
+```
+
+Take the symmetric lower-triangle completions used by the dense eigensolver
+as the reference. For computed modes B, diagonal squared frequencies Λ and
+projected forcing g, the physical equation defect of Bq is
+F − MBg − (KB − MBΛ)(q + βq′). Assume exact integration, nonnegative
+Rayleigh coefficients and rest initial conditions. For each scalar oscillator
+let V be the absolute initial forcing plus total variation. A unit step is
+a static shift plus an unforced response with nonincreasing energy, giving
+|q| ≤ 2V/λ and |q′| ≤ V/√λ. No individual mode matching is needed.
+
+Integrate the inverse-mass norm of the defect, using trapezoids for the
+piecewise linear load mismatch (convex norm) and column norms for the
+modal residual. This bounds the error energy norm by work balance.
+Multiply by √(rᵀK⁻¹r) for patch vector r, then add the computed projection
+mismatch weighted by the q bounds. The positive lag and averaging window
+preserve the uniform allowance. A difference of windows can use twice this.
+
+For the fixed synthetic patch at p=2,3,4,5 the estimates are approximately
+0.013, 0.039, 0.118 and 0.197 pm with 64 significant bits in long double.
+These numerical estimates isolate modal and projection defects. Matrix
+assembly, damping arithmetic, time integration, estimator rounding and
+continuum errors are outside this comparison.
+
+以稠密特征求解器实际使用的下三角对称补全为参照。计算振型 B、角频率
+平方对角阵 Λ、投影载荷 g 下，Bq 的物理方程缺陷为
+F − MBg − (KB − MBΛ)(q + βq′)。假定精确积分、非负瑞利系数及静止初态。
+每阶载荷初值绝对值加总变差记 V。单位阶跃响应为静态平移加能量不增的
+自由响应，故 |q| ≤ 2V/λ，|q′| ≤ V/√λ。无需逐阶配对。
+
+按功平衡，缺陷的逆质量范数积分约束误差能量范数。分段线性载荷差
+利用范数凸性作梯形上界，模态残差逐列取范数。乘测区向量 r 对应的
+√(rᵀK⁻¹r)，再加按 q 界加权的投影差。正滞后核及曝光平均保留此统一
+余量，两窗作差可用两倍。
+
+合成固定测区 p=2、3、4、5 时估计约 0.013、0.039、0.118、0.197 pm，
+long double 有效位数为 64 位。仅隔离模态和投影缺陷，未计矩阵装配、
+阻尼算术、时间积分、估计量自身舍入与连续体误差。
