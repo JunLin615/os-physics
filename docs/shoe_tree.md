@@ -509,8 +509,7 @@ zero initial pressure and omit the model's single first trial.
 Only the first iteration changes. All trials start from the same
 physical state. Supply two or more fields, or one or more with
 `tolerances_Pa`. Failed solves remain in trials. Pairs cover solved
-histories only. Neither adaptive restart nor its halving settings
-apply here. In the synthetic example all three trials solve on
+histories only. Adaptive pressure restart remains separate. In the synthetic example all three trials solve on
 both grids. The largest pair difference changes from 20.822 K and
 341.740 N to below 3e−11 K and zero force difference. Agreement
 after one refinement does not establish uniqueness.
@@ -518,6 +517,35 @@ after one refinement does not establish uniqueness.
 在固定装配网格上用 first_trials_K 取代压力列表，按装配节点顺序给出
 不同的正绝对温度场。使用切分一阶接触面，初压为零，模型内省去
 单个首步初猜。只改迭代初猜，物理初态相同。至少两组场，联合压力
-容差扫描时允许一组。失败仍记录，仅配对已解历程。不与自适应重启
-及其折半参数合用。示例的一步最大差为 20.822 K 和 341.740 N，
+容差扫描时允许一组。失败仍记录，仅配对已解历程。不与自适应压力重启合用。示例的一步最大差为 20.822 K 和 341.740 N，
 两步时小于 3e−11 K 且力差为零，不能由此证明唯一性。
+
+### Follow the same first guess through refinement / 同一首步初猜逐级加密
+
+```sh
+python -m benchmarks.shoe_face_replay --emit 1 | python -c 'import json,sys; print(json.dumps(dict(json.load(sys.stdin),halvings=2)))' | os-physics --analysis stop_starts - --fields complete,changes
+```
+
+With first_trials_K and positive integer halvings, solve each grid
+from the original initial state. Reuse each field as a guess for the
+first endpoint, whose time changes. Bisect every interval, repeat its
+bath temperatures and source factors, and linearly interpolate fixed
+temperature histories. Each level reports its own failures. Changes
+use only guesses solved on both adjacent levels. Complete means all
+trials solved, without implying convergence or uniqueness.
+
+Compare temperatures and compressive forces at common endpoints.
+The reported time, node and signed difference locate the largest
+absolute temperature change. All changes are fine minus coarse.
+For stop heat, add both child energies before subtracting the parent.
+Positive heat leaves the body. In the example the two warm guesses
+change by −19.657 and −20.822 K on the first refinement and their
+outward energies increase by 12.400 and 18.258 J as heating disappears.
+Neither comparison checks between-grid peaks.
+
+以相同的物理初态在各档独立求解。同一初猜用于各档首步末端，该时刻
+随网格改变。间隔内保持热浴和热源系数，固定温度历程按线性插值。
+保留各档失败，只对相邻两档都解出的初猜比较。complete 仅表示全部
+试算成功。温度和压力合力用共同时刻，限位流出热量先合并两个子步。
+细减粗，一次折半后两个暖初猜的最大温差分别为 −19.657 和 −20.822 K，
+加热消失，流出热量增加 12.400 和 18.258 J。不检查保存点间峰值。
