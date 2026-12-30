@@ -68,25 +68,35 @@ def study(p=2, enriched=3, steps=4, tau=.005):
 
     reference, _, high_affine = forward(False)
     trial, residual, low_affine = forward(True)
-    du, dv = np.zeros((2, len(M), 2))
-    dl = np.zeros(2)
-    parts = np.zeros((4, 2))
+    # Reverse the two end/mean lag maps together. Columns act on the
+    # left displacement, its increment and the incoming lag respectively.
+    maps = np.array([[[b, b/2, 1-b], [b/2, b/4, 1-b/2]], filter_step])
+    du, dv = np.zeros((2, len(M), 4))
+    dl = np.zeros((2, 2))
+    parts = np.zeros((4, 2, 2))
     for weight, defect in zip(weights[::-1], residual[::-1], strict=True):
-        dl += weight/2
-        patch = np.outer(read, b*dl)
-        dual = cho_solve(full, h*du+2*dv+h/2*patch)
+        weights_back = np.stack((dl, np.broadcast_to(weight, dl.shape)), axis=1)
+        left, change, dl = np.einsum("frc,frw->cfw", maps, weights_back)
+        dual = cho_solve(full, h*du+2*dv+h*np.outer(read, change))
         for j in range(4):
-            parts[j] += defect[group == j] @ dual[group == j]
-        du, dv = du+patch-h/2*(K.T @ dual), M.T @ dual-dv
-        dl = (1-b)*dl+weight/2
+            parts[j] += (defect[group == j] @ dual[group == j]).reshape(2, 2)
+        du, dv = du+np.outer(read, left)-h/2*(K.T @ dual), M.T @ dual-dv
+
+    def grouped(values):
+        return dict(zip(("retained", "axial", "section", "mixed"), values.tolist()))
+
+    midpoint, affine = parts.transpose(1, 0, 2)
     return dict(p=p, enriched=enriched, steps_per_ms=steps, tau_s=tau,
                 trial_m=trial.tolist(), enriched_m=reference.tolist(),
                 trial_lag_shift_m=(low_affine-trial).tolist(),
                 enriched_lag_shift_m=(high_affine-reference).tolist(),
                 affine_correction_m=(high_affine-low_affine).tolist(),
                 correction_m=(reference-trial).tolist(),
-                contributions_m=dict(zip(("retained", "axial", "section", "mixed"), parts.tolist())),
-                closure_m=(reference-trial-parts.sum(axis=0)).tolist())
+                contributions_m=grouped(midpoint),
+                affine_contributions_m=grouped(affine),
+                lag_interaction_m=grouped(affine-midpoint),
+                affine_closure_m=(high_affine-low_affine-affine.sum(axis=0)).tolist(),
+                closure_m=(reference-trial-midpoint.sum(axis=0)).tolist())
 
 
 if __name__ == "__main__":

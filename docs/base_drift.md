@@ -2822,3 +2822,22 @@ time integration errors remain.
 减去中点法曝光即得滞后离散变化。p=2 时两窗从 (+4.118, −4.693) nm
 变为 (+0.258, −0.294) nm。伴随分解仍对应中点法曝光，仿射修正项
 比较替换滤波方法后的两个空间阶次。运动插值与时间积分误差仍在。
+
+### Filter and space interaction / 滤波与空间交互
+
+Repeat the discrete observation adjoint commands above. The original
+`contributions_m` use midpoint filtering. For `affine_contributions_m`,
+transpose the end and mean lag map for each step, sending separate weights
+to the left displacement and to the increment h w. Subtract midpoint terms
+group by group to obtain `lag_interaction_m`. At 3→4 and eight steps/ms,
+the second exposure shifts by −0.282 nm at degree four, yet the spatial
+correction changes by only +0.865 pm (+3.510 pm at four steps/ms).
+Cancellation across orders can obscure an absolute readout error.
+This synthetic comparison leaves mechanical time error, continuum signs
+and the 10 nm question open.
+
+复算上文离散观测伴随命令。保留中点滤波原分解，另将仿射位移下的
+步末、步均滞后映射转置，左端位移与增量 h w 分别接收权重。逐组减去
+中点项得到交互量。3→4 阶，每毫秒八步，第二窗四阶读数变化 −0.282 nm，
+但空间修正仅变化 +0.865 pm（每毫秒四步时 +3.510 pm）。阶次间相消可
+掩盖绝对读数误差。合成比较未解决机械时间误差、连续体符号或 10 nm 问题。
