@@ -49,11 +49,16 @@ class Rail:
             reactions[i:i+2] -= np.array([b-x[j], x[j]-a])[:, None]/(b-a)*forces[j]
             if work[j] == 0:
                 continue
+            end = x[j]
+            lag = 0.
             if ramp is not None:
                 # Travel and plastic slip differ during a pressure ramp.
                 # Parameter t runs from yield onset to the end of sliding.
-                duration, p0, p1 = ramp
-                start = x[j]+duration[j]*(self.previous[j]-x[j])
+                duration, p0, p1, entry, exit_time = ramp
+                lag = 1.-exit_time[j]
+                active = duration[j]*(exit_time[j]-entry[j])
+                end += lag*(self.previous[j]-x[j])
+                start = end+active*(self.previous[j]-x[j])
                 first = p1[j]+duration[j]*(p0[j]-p1[j])
                 last = p1[j]
             else:
@@ -61,22 +66,25 @@ class Rail:
                 first = last = 1.
             if self.rod is not None:
                 distance = abs(x[j]-self.previous[j])
-                active = duration[j] if ramp is not None else slip[j]/max(distance, slip[j])
-                self.rod.deposit(start, x[j], first, last, dt*active, fraction*work[j])
-            if start == x[j]:
+                if ramp is None:
+                    active = slip[j]/max(distance, slip[j])
+                self.rod.deposit(start, end, first, last, dt*active, fraction*work[j], dt*lag)
+            if start == end:
                 # At fixed travel a shrinking friction cap releases energy
                 # at the current material coordinate.
-                heat[i:i+2] += work[j]*np.array([b-x[j], x[j]-a])/(b-a)
+                k = self.segment(np.array([end]))[0]
+                left, right = self.nodes[k:k+2]
+                heat[k:k+2] += work[j]*np.array([right-end, end-left])/(right-left)
                 continue
             # Split at every knot. Linear pressure times a linear hat is
             # quadratic on each subinterval, so two Gauss points suffice.
-            lo, hi = sorted((start, x[j]))
+            lo, hi = sorted((start, end))
             knots = self.nodes[(self.nodes > lo) & (self.nodes < hi)]
-            t = np.sort(np.r_[0., (knots-start)/(x[j]-start), 1.])
+            t = np.sort(np.r_[0., (knots-start)/(end-start), 1.])
             half = np.diff(t)/2
             for sign in (-1, 1):
                 u = t[:-1]+half*(1+sign/np.sqrt(3))
-                position = (1-u)*start+u*x[j]
+                position = (1-u)*start+u*end
                 k = self.segment(position)
                 f = (position-self.nodes[k])/(self.nodes[k+1]-self.nodes[k])
                 energy = work[j]*half*((1-u)*first+u*last)/(.5*(first+last))
@@ -117,7 +125,7 @@ class _Rod:
     def diffuse(self, dt):
         self.rise *= np.exp(-self.rate*dt)
 
-    def deposit(self, start, end, first, last, seconds, joules):
+    def deposit(self, start, end, first, last, seconds, joules, lag=0.):
         # u = fraction of active interval before its end. Integrate
         # exp(z*u) times pressure last+(first-last)*u, 0 <= u <= 1.
         z = -self.rate*seconds + 1j*self.k*(start-end)
@@ -130,7 +138,7 @@ class _Rod:
         a[~small] = np.expm1(w)/w
         b[~small] = (np.exp(w)-a[~small])/w
         integral = (last*a+(first-last)*b)/(.5*(first+last))
-        wave = self.shape*np.exp(1j*self.k*(end-self.left))
+        wave = self.shape*np.exp(1j*self.k*(end-self.left)-self.rate*lag)
         self.rise[1:] += 2*joules/self.capacity*(wave[1:]*integral[1:]).real
         self.rise[0] += joules/self.capacity
 
