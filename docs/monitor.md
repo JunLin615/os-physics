@@ -186,3 +186,58 @@ unequal shutter kernels or unbounded acceleration need separate checks.
 越过零时，这里固定首窗，另计 0.03 微弧度，合计 0.93 微弧度。
 结果标称 0.7 秒才可用，最迟 0.701 秒。仅约束共模平移，异窗核、
 独立形变、增益、零偏与未知加速度仍须另查。
+
+### Unequal shutters and detector errors / 异曝光核与探测器误差
+
+```sh
+os-physics examples/monitor_bracket.json --fields weights,indicated_rad,bounds_rad,interval_rad
+```
+
+Take three +y displacement readings in metres (near, far, near). Estimate
+the constant near minus far displacement divided by positive axial
+separation, in the small-angle limit. Each shutter is a mixture of
+[start_s, end_s, positive mass] on a common clock starting at zero.
+Mass is integrated weight, normalized per reading. A zero width is a
+point, otherwise the weight is uniform inside the interval. Overlaps
+are allowed. Interpolate the two near values at the far time centroid,
+strictly between their centroids. Subtract the far reading. This cancels
+any affine common translation at nominal times.
+
+For signed normalized shutter measure μ the residual of common motion z
+is ∫ z″(u) K(u) du with K(u) = ∫ (t−u)₊ dμ(t), by integrating twice.
+The two cancelled moments remove both initial conditions. Multiply
+∫ |K| by the supplied absolute acceleration bound. Between shutter edges
+K is quadratic. Integrate exactly where its Bernstein controls share a
+sign. Else bisect to depth (0–48 per span, default 12), bounding the
+area between the absolute signed integral and the integral with absolute
+controls. The area pair and final interval round outward from rational
+calculations on the parsed numbers. Increase depth if that pair is wide.
+
+Each entire gate may shift by ±jitter_s. Bound this additional common
+motion by absolute speed times shift. Supply speed over the entire
+possible history, local_error_m per reading covering local deformation
+and noise even after shifts, and differential_bias_m bounding the
+absolute near minus far bias. One constant additive offset shared by
+all three cancels. Add worst cases, without assuming statistical
+independence. Gain, baseline and shutter shape errors are excluded.
+The example gives −0.63636 µrad with ±0.87516 µrad (rounded up).
+The sign is unresolved. The assumed error budgets are synthetic.
+
+使用同一时钟下近、远、近三次 +y 位移（米），估计恒定近减远位移
+除以正轴向间距的小角度。每窗为若干 [开始秒,结束秒,正质量]，
+按窗归一化，质量为积分权重。等端点取瞬时值，否则区间内均匀，
+允许重叠。远窗时间重心须严格位于两近窗重心之间。在该处线性插值
+近端再减远端，标称时刻下消去共同平移的常数与匀速分量。
+
+对带符号曝光测度 μ，二次积分得共同平移残差 ∫ z″(u) K(u) du，
+其中 K(u) = ∫ (t−u)₊ dμ(t)。以加速度绝对上界乘核绝对积分。
+各端点间核为二次式，伯恩斯坦系数同号则精确积分，否则二分到
+depth（0 至 48，默认 12），以积分绝对值和系数取绝对后的积分
+夹住面积。按解析后的输入数值做有理运算，面积和最终区间向外舍入。
+面积上下界相距较远可加深细分。
+
+每次曝光整体可偏移 ±jitter_s，另按全时段速度绝对上界计入共同运动。
+local_error_m 按每次读数覆盖偏移后的局部变形与噪声，
+differential_bias_m 限制近远固定偏置之差的绝对值。三次共用的
+常偏置抵消。按最坏情形相加，无统计独立假设。未计增益、间距和核形误差。
+合成例约 −0.63636 ± 0.87516 微弧度（半径向上取整），符号未决。
