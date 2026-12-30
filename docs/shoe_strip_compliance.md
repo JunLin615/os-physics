@@ -3683,3 +3683,55 @@ source_gap_J 记录独立粗格组装的差异。F 表示细格热载，H 为细
 分项最大值不能直接相加。centre_N 用上限弦代表值，forward_gap_N
 将其总变化与矩阵指数直接传播对照。两种离散时钟都不能当作连续时间
 真值。改时钟后另做重平衡，保留全部配对警告。
+
+### Can a power pulse move the saved load? / 格内功率峰能改变保存点热载吗？
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -m benchmarks.shoe_partner_rebalance benchmarks/data/shoe_partner_reset.json --passes 4 --save /tmp/live55.json
+python -m benchmarks.shoe_partner_rebalance /tmp/live55.json --weighted --cap-chord --allocation 4 --passes 4 --save /tmp/cap55.json
+python -m benchmarks.shoe_partner_rebalance /tmp/cap55.json --weighted --cap-chord --bins 8 --allocation 2 --passes 4 --save /tmp/cap855.json
+python -Werror -m benchmarks.shoe_partner_power /tmp/cap855.json --cap 2 --panels 32
+```
+
+Keep the saved motion, bin conductance and nodal joules fixed, using
+the cap-weighted chord placement. Inside each bin multiply **all**
+nodal powers by the same nonnegative function, with unit mean and
+upper bound cap. Different bins can use different functions. A cap of
+one recovers uniform power. This is a sensitivity study. A cap of two
+has no assumed experimental or friction-law basis.
+
+For each signed load component at each save propagate its adjoint
+backwards. Contract each bin's source vector before optimizing. In
+remaining bin fraction x the resulting impulse gain relative to uniform
+power is a sum of exponentials minus their means. On equal panels,
+fill the highest exact mean gains up to the cap until the total
+integral is one. This feasible history gives the lower bound. For
+any threshold t an upper bound is t plus cap times the integral of
+the positive part of gain minus t. Bound the gain by each panel chord
+plus its squared width times a second derivative bound divided by
+eight, then integrate the clipped line. This covers off-grid extrema.
+
+maximum_N encloses the largest possible infinity norm of the load
+change relative to uniform power at that save, ignoring rounding.
+power_ratios lists one lower-bound witness in forward time, from the
+first bin to that save. component is zero-based in free DOF order,
+sign chooses its direction. forward_N independently replays this
+component using augmented matrix exponentials. Witnesses for different
+saves need not coincide. The calculation excludes changes to motion,
+contact timing, spatial allocation and the bin totals. Prior capacity
+and pairing warnings still apply.
+
+固定保存的运动、每格热导和节点热量，按上限加权弦分配。格内各节点
+功率同乘一个非负函数，均值为一、上限 cap，各格可不同。cap 为一
+恢复匀功率。二倍仅为灵敏度假设，未据实测或摩擦律确定。
+逐保存点和有符号载荷分量反传，先与整格热源向量相乘。冲量增益按
+格内剩余时间表示为指数之和，再扣除均值。按等分小段精确均值从高
+到低分配给出可行下界。上界取门槛加 cap 乘超出门槛部分的积分，
+逐段用弦加二阶导数余项包围，再积分截断直线，覆盖格点间极值。
+
+maximum_N 夹住该保存点相对匀功率的最大热载变化无穷范数，未计舍入。
+power_ratios 从首格到该点按正向时间给出一组下界见证，各保存点
+可能不同。component 从零计，按自由度顺序，sign 为方向。forward_N
+用增广矩阵指数独立重放。未计运动、接触时序、空间分配与分格热量
+变化。原功量比与配对警告保留。
