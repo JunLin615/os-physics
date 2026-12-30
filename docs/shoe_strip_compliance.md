@@ -572,6 +572,45 @@ Reset and carry give 0.0158385 and 0.0159612 J/m². Both obey work =
 该合成算例两端均承压，中间却出界。取 steps=4 时清零和继承所得单位
 面积耗散见上，两者均满足恒定剪力限值乘滑移。重入规律未经实测。
 
+### Check the last chart interval / 核对末段配对覆盖
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_partner_grazing test_partner_work test_partner_crossings
+python -Werror -m benchmarks.shoe_partner_grazing
+python -Werror -m benchmarks.shoe_partner_grazing --phases 0 1
+```
+
+Freeze both elastic displacements at zero. Build the synthetic charts
+separately at 0, 10 and 20 µm prescribed shift. The force replay would
+raise `current interior sample outside moving chart` on the first
+disagreement. The diagnostic checks **all** final active quadrature
+points against the last interval of the moving chart. It retains each
+shoe reference position, spatial platen shape, area, Coulomb cap and
+fraction of the last step spent in the final uncovered interval.
+
+两面弹性位移固定为零，在规定平移 0、10、20 µm 处独立建立合成坐标图。
+力学回放遇到首个覆盖冲突即报错。此处对末态全部受压积分点检查运动配对
+最后一段，保留冲突点的垫块参考坐标、平板形函数、面积、库仑上限及最后
+一个未覆盖区间占末步的比例。
+
+For three saves with Python 3.12.14 and NumPy 2.6.0 or 2.3.5,
+21 of 84 active points disagree. They carry about 7.848e−24 m²
+out of 5.999875e−5 m² and 5.492e−18 N of sampled shear capacity.
+The first spatial shape has minimum −2.03e−17. With Python 3.13.5
+and NumPy 2.2.4 there are 63 active points and no such disagreement.
+These are different numerical stacks. The count depends on clipping
+and the time partition near an edge. The cap estimates only those
+sampled contributions. It does not validate dropping an area, certify
+event times or constrain the response after mechanical correction.
+
+三存点在 Python 3.12.14、NumPy 2.6.0 或 2.3.5 下均有 84 点中 21 点
+冲突。总受压面积 5.999875e−5 m²，其中冲突点约占 7.848e−24 m²，
+采样剪力上限合计 5.492e−18 N。首个冲突点形函数最小值 −2.03e−17。
+Python 3.13.5、NumPy 2.2.4 则为 63 点且无此冲突。数值栈同时变化。
+边缘处的裁切和时间分段影响计数。该上限仅针对这些采样贡献，不能据此
+舍弃区域、确认事件时刻或限定重平衡后的响应。
+
 ## Include returning shear in equilibrium · 重入剪力参与平衡
 
 ```sh
