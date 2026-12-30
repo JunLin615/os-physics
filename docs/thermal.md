@@ -1415,3 +1415,47 @@ still grows quadratically in the number of segments.
 1.5 秒，窗为 0.375 至 1.25 秒，两脉冲仍限于各段首秒。以节点能量
 为状态、−K C⁻¹ 为生成矩阵，70 位矩阵指数核对三种密度。只核验给定
 合成矩阵。全部前缀残差的计算量仍随段数平方增长。
+
+### Cost of prefix residuals / 前缀残差成本
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.pulse_prefix
+PYTHONPATH=.:tests python -Werror -m unittest test_pulse_prefix test_pulse_centroid test_pulse_projection
+```
+
+Within one projection, reuse the residual rows, inverse capacity norms
+and local multipliers for identical segment duration, gate, gain,
+conductance and trial rates. Reuse a backward result only with identical
+future multiplier intervals as well. Apply the temperature norm bound
+after lookup because it depends on the heat history. Both caches hold
+at most 128 entries each. A zero final gain copies the preceding prefix
+radius. The skipped segment still propagates later observations.
+
+同一次投影内，段长、窗、增益、热导矩阵及试算率都相同时，复用残差行、
+逆热容范数及段内乘子。后续乘子区间也完全相同时才复用反向传播结果。
+温度范数界依赖输入历史，在查表之后相乘。两处缓存各最多 128 项。
+前缀末段增益为零时沿用上一半径，计算更晚的窗仍经过该段。
+
+Repeat the preceding two-segment capacity example for 1, 2 and 4 cycles.
+Compare every rational radius with uncached propagation. Vary multiplies
+each gain by 1+i/16 for zero-based segment i. Skip retains only gains
+at i divisible by four. Below are eight-segment counts and one run of
+process CPU time on Linux x86-64 CPython 3.12.14. Each run starts with
+empty decay caches and times only the backward residual calculation.
+
+| Pattern / 增益 | Preparations / 构建 | Propagations / 传播 | CPU s / 秒 |
+|---|---:|---:|---:|
+| Repeat / 周期 | 36 → 2 | 36 → 15 | 0.499 → 0.193 |
+| Vary / 逐段变 | 36 → 8 | 36 → 36 | 0.450 → 0.460 |
+| Skip / 稀疏 | 36 → 3 | 36 → 5 | 0.350 → 0.063 |
+
+All 42 prefix radii agreed exactly. Changing gains left no backward
+hits and took slightly longer in this run. Worst-case prefix visits
+remain quadratic. Times vary and exclude forward projection and solver I/O.
+
+重复上节非对角热容两段输入 1、2、4 周期。逐段变时增益乘 1+i/16，
+稀疏时只保留编号 i 为四的倍数的增益，均从零编号。逐个有理数半径
+与禁用复用的路径核对，42 项完全一致。表为八段单次进程 CPU 计时，
+每次清空衰减缓存，仅含反向残差计算。逐段变时反向缓存无命中，本次
+略慢。最坏前缀访问次数仍为平方量级。未计正向投影及求解器读写。

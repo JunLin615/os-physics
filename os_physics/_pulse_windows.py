@@ -158,7 +158,7 @@ def _budget(rows, index, gate):
     return min(ramp, Q(row["integral_error_upper_J_s"]))
 
 
-def _adjoint(capacity, initial, segments, groups, gates, gains):
+def _adjoint(capacity, initial, segments, groups, gates, gains, *, reuse=True, counts=None):
     """Prefix radii for a common temperature driving all trial residuals."""
     from ._mode_residual import _dual, _factor, _root
 
@@ -176,41 +176,70 @@ def _adjoint(capacity, initial, segments, groups, gates, gains):
         size += sum(_dual(factor, tuple(map(_number, q))) for q in segment["impulses_J"])
         sizes.append(size)
 
+    # These caches belong to this projection only. Capacity and active
+    # weights are fixed. Histories of heat inputs affect sizes, which must
+    # be applied *after* reusing the unit-temperature response.
+    limit = 128 if reuse else 0
+
+    @lru_cache(maxsize=limit)
+    def prepare(key):
+        duration, (start, stop), gain, K, rates = key
+        nodes = sorted({start, stop} | {duration*j/16 for j in range(17)})
+        kernels = []
+        for k, (_, weights) in zip(rates, active, strict=True):
+            row = [dot(weights, v)-k*dot(weights, c)
+                   for v, c in zip(zip(*K), zip(*capacity), strict=True)]
+            multipliers = []
+            for t in nodes:
+                tail = _exponential(k*(duration-t))
+                local = _mul(_exponential(k*max(0, start-t)),
+                             _primitive(k, stop-max(t, start)))
+                multipliers.append((tail, _mul(_point(gain), local)))
+            kernels.append((row, _dual(factor, row), multipliers))
+        return nodes, kernels
+
+    @lru_cache(maxsize=limit)
+    def propagate(key, future):
+        nodes, kernels = prepare(key)
+        fields = []
+        for value, (row, norm, multipliers) in zip(future, kernels, strict=True):
+            values = [_add(_mul(value, tail), local) for tail, local in multipliers]
+            fields.append((row, norm, values))
+
+        # Between gate edges every weight is affine in exp(k*t)
+        # (linear in t at k=0). Its range follows from both ends.
+        unit = Q()
+        for p, (a, b) in enumerate(zip(nodes, nodes[1:])):
+            center = [Q()]*len(initial)
+            spread = Q()
+            for row, norm, values in fields:
+                lo = min(values[p][0], values[p+1][0])
+                hi = max(values[p][1], values[p+1][1])
+                center = [x+(lo+hi)*y/2 for x, y in zip(center, row, strict=True)]
+                spread += norm*(hi-lo)/2
+            unit += (b-a)*(_dual(factor, center)+spread)
+        return tuple(values[0] for _, _, values in fields), unit
+
+    keys = [(_number(s["duration_s"]), tuple(gates[i]), gains[i],
+             tuple(tuple(map(_number, row)) for row in s["conductance_W_K"]),
+             tuple(rates[i] for rates, _ in active))
+            for i, s in enumerate(segments)]
     budgets = []
     for end in range(len(segments)):
+        # A zero terminal gain leaves this prefix unchanged. Keep the
+        # segment in the backward sweep for every subsequent nonzero gate.
+        if reuse and not gains[end]:
+            budgets.append(budgets[-1] if budgets else Q())
+            continue
         total = Q()
-        future = [_point(Q())]*len(active)
+        future = (_point(Q()),)*len(active)
         for i in range(end, -1, -1):
-            duration = _number(segments[i]["duration_s"])
-            start, stop = gates[i]
-            nodes = sorted({start, stop} | {duration*j/16 for j in range(17)})
-            K = segments[i]["conductance_W_K"]
-            kernels = []
-            for j, (rates, weights) in enumerate(active):
-                k = rates[i]
-                row = [dot(weights, v)-k*dot(weights, c)
-                       for v, c in zip(zip(*K), zip(*capacity), strict=True)]
-                values = []
-                for t in nodes:
-                    tail = _mul(future[j], _exponential(k*(duration-t)))
-                    local = _mul(_exponential(k*max(0, start-t)),
-                                 _primitive(k, stop-max(t, start)))
-                    values.append(_add(tail, _mul(_point(gains[i]), local)))
-                future[j] = values[0]
-                kernels.append((row, _dual(factor, row), values))
-
-            # Between gate edges every weight is affine in exp(k*t)
-            # (linear in t at k=0). Its range follows from both ends.
-            for p, (a, b) in enumerate(zip(nodes, nodes[1:])):
-                center = [Q()]*len(initial)
-                spread = Q()
-                for row, norm, values in kernels:
-                    lo = min(values[p][0], values[p+1][0])
-                    hi = max(values[p][1], values[p+1][1])
-                    center = [x+(lo+hi)*y/2 for x, y in zip(center, row, strict=True)]
-                    spread += norm*(hi-lo)/2
-                total += (b-a)*sizes[i]*(_dual(factor, center)+spread)
+            future, unit = propagate(keys[i], future)
+            total += sizes[i]*unit
         budgets.append(total)
+    if counts is not None:
+        counts.update(prepared=prepare.cache_info().misses, propagated=propagate.cache_info().misses,
+                      hits=propagate.cache_info().hits)
     return budgets
 
 
