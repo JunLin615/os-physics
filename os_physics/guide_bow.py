@@ -207,12 +207,18 @@ def _envelope(rhs,u,r,n,intervals,spatial):
 
 
 def _range(spec,p,h,nu,scale,alpha,delta,normal,shear,patches):
-    keys = {"normal_N_m3","tangent_N_m3","delta_K","spatial"}
+    keys = {"normal_N_m3","tangent_N_m3","delta_K","spatial","residual_rms_K","residual_mean_K"}
     if not isinstance(spec,dict) or not spec or set(spec)-keys:
         raise ValueError("uncertainty expects spring or temperature intervals and optional spatial")
     spatial = spec.get("spatial",False)
     if type(spatial) is not bool:
         raise ValueError("spatial must be boolean")
+
+    rms = spec.get("residual_rms_K",0.)
+    mean = spec.get("residual_mean_K",rms)
+    if ("residual_mean_K" in spec and "residual_rms_K" not in spec
+            or not all(_number(v) and v>=0 for v in (mean,rms))):
+        raise ValueError("need nonnegative residual_rms_K and optional residual_mean_K")
 
     def box(key,nominal):
         rows = _table(spec.get(key,np.column_stack([nominal,nominal])),(2,2),key)
@@ -235,5 +241,47 @@ def _range(spec,p,h,nu,scale,alpha,delta,normal,shear,patches):
     fields = _fields(p,h,nu,normal*scale,tangent*scale,alpha*corners,free=tangent_box[:,0]==0.,patches=patches)
     results = [_envelope(*(a[:,[i,-1]] for a in fields),p+2,intervals,spatial)
                for i in range(len(corners))]
-    return dict(bow_rad=[min(row[0] for row in results),max(row[1] for row in results)],
+    extra = {}
+    error = 0.
+    if "residual_rms_K" in spec:
+        budget = _rms_gain(p,h,nu,alpha,fields,intervals,rms,mean,spatial)
+        extra["temperature_residual"] = budget
+        error = budget["error_rad"]
+    return dict(**extra,bow_rad=[min(row[0] for row in results)-error,max(row[1] for row in results)+error],
                 spatial=spatial,delta_K=corners.tolist(),corner_bow_rad=results)
+
+
+def _rms_gain(p,h,nu,alpha,fields,intervals,rms,mean,spatial):
+    """Maximum indicated bow error over a 3-D residual temperature field."""
+    _,trial,residual = fields
+    n = p+2
+    u,r = trial[:,-1],residual[:,-1]
+    x = u[-6*n*n:].reshape(3,2,-1)
+    z = x+r[-6*n*n:].reshape(x.shape)
+    gap2 = r @ r
+    # Integrating arbitrary local spring maxima also covers the case
+    # of a constant uncertain spring. Retain the requested distinction.
+    for sl,side,lo,hi in intervals:
+        gap2 += _excess(x[sl,side],z[sl,side],lo,hi,spatial)
+
+    # The unknown exact generalized strain is u+r/2 plus a reflection
+    # of r/2. Only its spherical volume component does thermal work.
+    start = len(u)-6*n*n-6*n**3
+    c = (u+.5*r)[:-6*n*n]
+    sphere = c[start:].reshape(6,-1)[:3].sum(axis=0)/np.sqrt(3)
+    w = legendre.leggauss(n)[1]/2
+    unit = np.sqrt(tensor(w,w,w))
+    constant = unit @ sphere
+    oscillation = np.hypot(np.linalg.norm(sphere-constant*unit),np.linalg.norm(c[:start]))
+    scale = abs(alpha)*np.sqrt(3*h/(1-2*nu))
+    return _temperature_budget(constant,oscillation,.5*np.sqrt(gap2),scale,rms,mean)
+
+
+def _temperature_budget(constant,oscillation,radius,scale,rms,mean):
+    length = np.hypot(constant,oscillation)
+    optimum = min(mean,rms*abs(constant)/length) if length else 0.
+    other = np.sqrt(max(0.,(rms-optimum)*(rms+optimum)))
+    bound = abs(constant)*optimum+oscillation*other+rms*radius
+    return dict(mean_rad_K=float(scale*abs(constant)),
+                fluctuation_rad_K=float(scale*oscillation),
+                remainder_rad_K=float(scale*radius),error_rad=float(scale*bound))
