@@ -122,7 +122,7 @@ def audit(strokes):
                    outside=Q(u)**2+Q(v)**2 > Q(q["cap_Pa"][0])**2, **flags)
 
 
-def study(rows):
+def replay(rows):
     if (len(rows) != 5 or any(any(row[k] != rows[0][k] for k in ("yz_m", "local_faces", "mu"))
             or any(row["partner"][k] != rows[0]["partner"][k] for k in ("kn_Pa_m", "kt_Pa_m"))
             for row in rows)):
@@ -131,14 +131,19 @@ def study(rows):
     platen, shoe = [np.array([r["partner"][k] for r in rows])
                     for k in ("platen_xyz_m", "shoe_xyz_m")]
     state = rows[-1]["partner"]
-    records = []
-    count = 0
-    for face, N, _ in stripes(rows[0], 2, (1e-5, 2e-5, 3e-5)):
+    for face, N, area in stripes(rows[0], 2, (1e-5, 2e-5, 3e-5)):
         data = trace(yz, rows[0]["local_faces"], platen, N @ shoe[:, face], N @ yz[face],
                      state["kn_Pa_m"], state["kt_Pa_m"], rows[0]["mu"],
                      reentry=state["resident"]["reentry"], record_strokes=True)
+        yield (N @ yz[face]).tolist(), float(area), data
+
+
+def study(rows):
+    records = []
+    count = 0
+    for position, _, data in replay(rows):
         count += len(data["strokes"])
-        records.extend(dict(shoe_yz_m=(N @ yz[face]).tolist(), **link)
+        records.extend(dict(shoe_yz_m=position, **link)
                        for link in audit(data["strokes"]))
 
     def totals(outside):
