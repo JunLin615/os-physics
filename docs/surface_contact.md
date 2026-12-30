@@ -2193,3 +2193,28 @@ remain unresolved.
 25 周期、10 mm 时余弦仍为 −5.36e−6 K/(J/m²)。厚 10 µm、24 项时
 正弦为定温 −5.26e−6、绝热 +6.06e−4，另用 1000 个厚度模态积分核对。
 原反演失败和非对称层多周期仍未决。
+
+#### Unequal layers in depth modes / 异材层的厚度模态
+
+Run `python -m benchmarks.release_modes` for the 100 µm fixed-back pair.
+Use continuous linear elements in depth with consistent capacity and
+the lateral kq² term. Eliminate the massless source between the two
+resistances. A receives RB/(RA+RB) of the power plus (TB−TA)/(RA+RB)
+per area. Require a positive resistance sum. Diagonalize the two layers
+together. With λ the mode decay rate, integrate 2x exp(−zx) on the unit
+lag interval, z = (λ+iqv)T, then restore the phase exp(iqvT).
+The real and imaginary parts give cosine and sine rise coefficients.
+
+For 25 cycles, B's cosine at 8, 32, 128 divisions per layer is
+−12.65, −6.87, −7.23 µK per J/m². The approach is nonmonotone.
+test_release_modes.py compares one cycle against transform inversion
+and identical layers at 25 cycles against images. Unequal-layer error
+at 25 cycles remains unresolved. This is a fixed interface and the
+forcing translates, with no thermal advection of either solid.
+
+对 100 µm 背面恒温异材层，沿厚度用一次元、一致热容及横向 kq² 项。
+消去无热容源点后 A 侧流入为 RB/(RA+RB) 倍发热功率密度加
+(TB−TA)/(RA+RB)，热阻和须正。联合对角化后逐模态积分线性功率
+和移动相位。25 周期时每层剖分 8、32、128 份，B 侧余弦系数
+−12.65、−6.87、−7.23 µK/(J/m²)，变化非单调。1 周期对照变换反演，
+同材 25 周期对照镜像法。异材 25 周期误差未决。只移动热源，无实体平流。
