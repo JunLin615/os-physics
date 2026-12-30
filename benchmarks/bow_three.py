@@ -3,11 +3,9 @@ from functools import partial
 import json
 from pathlib import Path
 
-import numpy as np
-
 from os_physics import solve
 from os_physics._bow_patches import geometry
-from .bow_patches import mean
+from os_physics._bow_patch_rows import top
 from .bow_piecewise import matrices
 from .bow_transient import transient
 
@@ -15,15 +13,11 @@ from .bow_transient import transient
 def assembly(case, thermal_degree, lateral_degree, *, n, p, density=2700.):
     length = case["width_m"]
     geometry(case["patches_m"], length)
-    d, width, height = case["patches_m"]
     *forms, row = matrices(case, thermal_degree, lateral_degree, cells=(n,)*3, orders=(p,)*3,
                             density=density)
-    center = mean(n, p, length, 0., width)
-    outer = [mean(n, p, length, x, width) for x in (-d, d)]
-    y = mean(n, p, length, 0., height)
-    top = np.kron((2*center-sum(outer))/d, np.kron(y, np.eye(n*p+1)[-1]))
+    weights = top(n, p, length, case["patches_m"])
     row[:] = 0.
-    row[-len(top):] = top
+    row[-len(weights):] = weights
     return (*forms, row)
 
 
