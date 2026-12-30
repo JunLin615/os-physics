@@ -100,10 +100,10 @@ def assemble(divisions, *, bounds_m=None, allow_partial=False, return_permutatio
     return result
 
 
-def _trace(m, k, load, weights, times, drive, damping, tau):
+def _trace(m, k, load, weights, times, drive, damping, tau, *, integrate=False):
     solve = splu(m.tocsc()).solve
     n = len(weights)
-    state = np.zeros(2*n+1)
+    state = np.zeros(2*n+1+int(integrate))
     pieces = []
     for i, (a, b) in enumerate(zip(times, times[1:])):
         slope = (drive[i+1]-drive[i])/(b-a)
@@ -111,7 +111,9 @@ def _trace(m, k, load, weights, times, drive, damping, tau):
         def rhs(t, x):
             u, v = x[:n], x[n:2*n]
             acc = -solve(k @ u + load @ (drive[i]+(t-a)*slope))-damping*v
-            return np.r_[v, acc, (weights @ u-x[-1])/tau]
+            lagged = x[2*n]
+            response = np.r_[v, acc, (weights @ u-lagged)/tau]
+            return np.r_[response, lagged] if integrate else response
 
         out = solve_ivp(rhs, (a, b), state, method="DOP853", dense_output=True,
                         atol=1e-15, rtol=1e-11)
