@@ -48,8 +48,40 @@ def _materials(model, elastic_range):
                                      elastic_range.get("nu", [model.nu])))
 
 
+def _pressure_ranges(d, moments, bulk, variance, W, K, stiffnesses):
+    """Pressure ball for an interval of positive spring densities."""
+    count, times, pixels, _ = d.shape
+    beta = 1/(2*np.arange(times-1)+1)
+    m = .5-beta/6
+
+    def blend(values):
+        return (1-m)*values[:, :-1]+m*values[:, 1:]
+
+    product_bound = _switch(d.reshape(count, times, -1), beta, W)
+    nominal = np.stack([blend(moments[:, :, i]).mean(axis=1) for i in range(3)], axis=1)
+    if stiffnesses is None:
+        square = blend(K*bulk+K**2*variance).max(axis=0)/4+K**2*product_bound
+        return nominal, square
+    # Pixel pressure q=K*positive and the subpixel discrepancy e are
+    # orthogonal, including after interpolation. At stiffness k use
+    # e' = e+(1/K-1/k)q in the pressure ball centered on q+k*e'/2.
+    positive = np.maximum(d, 0.)
+    mean_square = W**2*np.mean(positive**2, axis=(2, 3))
+    arm = W*((np.arange(pixels)+.5)/pixels-.5)
+    pixel = np.stack([K*W**2*blend(np.mean(positive*g, axis=(2, 3))).mean(axis=1)
+                      for g in (1., arm[:, None], arm)], axis=1)
+    centers, squares = [], []
+    for k in stiffnesses:
+        centers.append(k/K*nominal+.5*(1.-k/K)*pixel)
+        error = k*bulk+k**2*variance+(k-K)**2*mean_square
+        squares.append(blend(error).max(axis=0)/4+k*K*product_bound)
+    # Centers are affine and the squared radius is convex in stiffness.
+    return np.vstack(centers), np.maximum(*squares)
+
+
 def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, peak_m, fall_m_s2,
-          time_range_s, half_window_s, vertices, *, nu=0., elastic_range=None, degree=4, pixels=32, panels=32):
+          time_range_s, half_window_s, vertices, *, nu=0., elastic_range=None, stiffness_range_N_m3=None,
+          degree=4, pixels=32, panels=32):
     """Bound a quasistatic pulse centered at t=0. Vertex keys are load_N, skew_m, gap_change_m."""
     if not _number(nu) or not -1 < nu < .5:
         raise ValueError("Poisson ratio nu must lie strictly between -1 and 0.5")
@@ -71,6 +103,10 @@ def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, peak_m, fall_m_s2,
             or any(not isinstance(v, dict) or set(v) != set(keys)
                    or not all(map(_number, v.values())) for v in vertices)):
         raise ValueError("give vertices with finite load_N, skew_m and gap_change_m")
+    springs = stiffness_range_N_m3
+    if springs is not None and (not isinstance(springs, (list, tuple)) or len(springs) != 2
+                                or not all(map(_number, springs)) or not 0 < springs[0] <= springs[1]):
+        raise ValueError("stiffness_range_N_m3 requires an ordered positive interval")
     W, K = width_m, stiffness_N_m3
     nx, ny = [float(x/hypot(*normal)) for x in normal[:2]]
     model = Model(length_m, W, E_Pa, K, nx, ny, peak_m, fall_m_s2, nu)
@@ -91,14 +127,8 @@ def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, peak_m, fall_m_s2,
     # R is convex. A ratio of positive affine functions is bounded
     # by its vertex ratios, so this covers every tail.
     tails = np.max(tail_duration*bulk[:, -1]/(-4*upper[:, -1])) if tail_duration else 0.
-    beta = 1/(2*np.arange(panels)+1)
-    m = .5-beta/6
-    def blend(values):
-        return (1-m)*values[:, :-1]+m*values[:, 1:]
-    product_bound = _switch(d.reshape(len(vertices), panels+1, -1), beta, W)
-    square = blend(K*bulk+K**2*variance).max(axis=0)/4+K**2*product_bound
+    values, square = _pressure_ranges(d, moments, bulk, variance, W, K, springs)
     radius = np.sqrt(square).mean()*W*np.array([1., W/np.sqrt(12), W/np.sqrt(12)])
-    values = np.stack([blend(moments[:, :, i]).mean(axis=1) for i in range(3)], axis=1)
     radius *= 2*half_window_s
     values *= 2*half_window_s
     low = values-radius-tails*np.array([0., W/2, W/2])
@@ -112,6 +142,8 @@ def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, peak_m, fall_m_s2,
         axes = (0, 2, 3)
         offset = np.column_stack((ratios.min(axis=axes), ratios.max(axis=axes))).tolist()
     extra = {"elastic_range": elastic_range} if materials else {}
+    if springs is not None:
+        extra["stiffness_range_N_m3"] = list(springs)
     return dict(**extra, vertices=list(vertices), normal=[nx, ny, 0.], degree=degree, pixels=pixels, panels=panels,
                 impulse_N_s=[max(0., float(low[:, 0].min())), float(high[:, 0].max())],
                 centered_moment_N_m_s=np.column_stack([low[:, 1:].min(axis=0), high[:, 1:].max(axis=0)]).tolist(),
