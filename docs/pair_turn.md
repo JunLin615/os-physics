@@ -58,3 +58,33 @@ parameter domain or stability.
 记录单根区间。恰落在切点或分格端点时仍可未决。分别查看达到深度
 的 unresolved 和预算用尽时的 unvisited_K。上述两比例分别得到三个和
 一个区间，无剩余格。只核对合成稳态固定比例，未认证连续参数域或稳定性。
+
+## Search both coordinates / 双坐标查漏
+
+```sh
+python -m benchmarks.feedback_pair_boxes --levels 24 --budget 10000
+```
+
+Start with t in 300–360 K and share f in [0,1]. Write P for 60
+times the absorbed watts at 1 W. Then u=t−f P(t) and
+F=t−300−2f P(t)−(1−f)P(u). A smooth interior turn in f requires
+F=0 and ∂F/∂t=0. Exclude cells by the law domain, balance and slope.
+When the whole cell stays in the law, use the center value plus both
+partial derivative intervals times the coordinate offsets. Bisect
+both axes together. retained and unvisited use [t_low, t_high,
+f_low, f_high]. The latter are pending, even if retained is empty.
+
+At 24 levels, 3645 boxes were checked and 14 leaves remain in four
+touching groups of 2, 5, 6 and 1 cells. None were unvisited. Each
+group spans about 5.96e−8 in share. These are candidate regions in
+the synthetic model. Adjacency and a zero-containing interval do
+not establish root count, existence, or a global branch diagram.
+Check law boundaries separately.
+
+从 300–360 K 和分配比例 [0,1] 出发，P 为 1 W 入射时吸收瓦数乘 60。
+光滑内部转折需同时满足热平衡 F 和温度偏导为零。按物性域、平衡和
+偏导排除；整格在域内才用中心值和两方向偏导区间约束。两轴同时二分。
+retained 和 unvisited 依次列温度下上端和比例下上端，未访问格仍待查。
+24 层检查 3645 格，保留 14 格，按触边或共角聚成 2、5、6、1 格的四组，
+无未访问格。每组比例跨度约 5.96e−8。只给合成候选区域，邻接和含零
+不能证明根的存在、唯一或分支完整性。物性域边界还需另查。
