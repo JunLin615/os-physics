@@ -1447,3 +1447,35 @@ identifying a particular backend operation or a physical branch.
 A 与 C 首温和载荷一致。只交换刚度后，第一次约束矩阵和右端均相同，
 增量仍不同，判定保持本地结果。再交换首次增量则两个方向均反转。
 尚未确定具体后端运算或物理支路。
+
+### Common scaled system / 同一缩放方程
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.shoe_first_update > ../first.json
+python -m benchmarks.shoe_factor ../first.json > ../factors.json
+/usr/bin/python3 -m benchmarks.shoe_factor ../first.json --reference ../factors.json
+```
+
+Keep the first file fixed across serial runs. Require the same scaled
+CSC data, indices, column pointers, RHS and diagonal scaling before
+comparing. The 80-digit calculations solve both the stored scaled
+matrix and the matrix reconstructed from the permuted stored L,U
+factors. Compare the latter solution with the returned increment too.
+Report infinity norms in physical metres. These contributions can
+cancel. They do not account for error before scaling. Replay with
+the locally computed, exchanged and rounded high-precision first
+increment to check the pressure criterion.
+
+With frozen A bulk, A and C have identical scaled systems and permutation
+vectors, but different L,U factors. Combined shifts versus the 80-digit
+solution are about 5.06e−22 and 7.06e−22 m respectively. With the rounded
+80-digit increment both first residuals become 2.841e−8 Pa. This does
+not validate a physical solution or identify a specific library change.
+
+单进程运行并固定首份文件。先要求缩放 CSC 系数、索引、列指针、右端及
+缩放完全一致，再以 80 位分别求解原缩放矩阵与置换还原的存储 LU 乘积，
+并与实际增量比较。报告物理位移无穷范数，各项可能相消，不含缩放前误差。
+固定 A 体刚度，A 与 C 缩放方程和置换相同，LU 因子不同。相比 80 位解
+分别相差约 5.06e−22、7.06e−22 m。换入舍入到双精度的 80 位首增量后
+两边残差均为 2.841e−8 Pa。不能由此判定物理支路或归因具体库版本。
