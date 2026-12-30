@@ -916,3 +916,52 @@ The contact contribution remains numerically unresolved.
 同一环境下取 10⁻¹⁴ N，合成均值相差 2.54 × 10⁻²¹ nrad，但直接回放
 减第一种重建为 −8.99 × 10⁻¹⁴ nrad。两个单独接触分项 +5.84 和
 +6.20 × 10⁻¹⁶ nrad 均小于该偏差，接触贡献仍属数值未决。
+
+### Trace the replay discrepancy / 追踪回放偏差
+
+The same fixture_initial_ramp command now saves both motions. For the
+changed matrix convention above, let u, v and a denote changed minus
+reference displacement, velocity and acceleration on the free degrees
+of freedom. At each new endpoint recompute
+
+```
+r = M a + D v + K₁ u − Bᵀ(J₀ − J₁)p₀
+q = u − u_old − h v_old − (h/2)² (a_old + a)
+s = v − v_old − (h/2) (a_old + a)
+```
+
+The common applied load cancels before evaluating r. K₁ includes the
+bilateral supports and changed stop. defects.records reports spatial
+maximum absolute values in N, m and m/s. Use longdouble for these
+differences (see mantissa_bits), then solve in binary64. Add r to
+the load and q and s to the displacement and velocity predictors
+respectively, each in its own column. defects.means_nrad gives their
+signed exposure contributions and the combined prediction including
+the original two columns. Compare it to nodal_nrad obtained by
+subtracting states before applying the probe. replay_minus_nodal_nrad
+isolates the change from subtracting separately evaluated readings.
+
+上节同一命令保存两条运动历程。u、v、a 分别为自由节点位移、速度和
+加速度的改变后减基准差。按上式计算每步平衡和两项运动学偏差。
+共同热载荷先消去，K₁ 含双向支承和改变后的限位刚度。
+defects.records 给出绝对值空间最大值，单位依次为 N、m、m/s。
+差值用 longdouble（有效位数见 mantissa_bits），求解用双精度。
+把 r 加到载荷，q、s 分别加到位移和速度预测，各自单列推进。
+defects.means_nrad 给出有符号曝光贡献及连同原两项的合计。
+nodal_nrad 先减节点再算读数，replay_minus_nodal_nrad 给出
+改为分别取读数后相减带来的差异。
+
+On Linux x86_64, Python 3.12.14, NumPy 2.6.0 and SciPy 1.18.1,
+eight steps at 10⁻¹⁴ N give +2.72031 × 10⁻¹², −2.54465 × 10⁻¹⁴ and
++8.27 × 10⁻¹⁸ nrad from r, q and s. Replay minus nodal is
++1.37 × 10⁻¹⁵ nrad, larger than the +5.49 × 10⁻¹⁶ nrad contact term.
+Nodal minus combined is −3.39 × 10⁻²¹ nrad. This checks bookkeeping
+on the stored synthetic solutions. The balance term includes rounding
+and assembly differences. It cannot establish physical accuracy or
+resolve contact effects.
+
+上述 Linux 环境八步、10⁻¹⁴ N 下，r、q、s 分别贡献 +2.72031 × 10⁻¹²、
+−2.54465 × 10⁻¹⁴、+8.27 × 10⁻¹⁸ nrad。回放减节点差 +1.37 × 10⁻¹⁵
+nrad，超过接触分项 +5.49 × 10⁻¹⁶ nrad。节点差减合计为 −3.39 × 10⁻²¹
+nrad。此处仅核对合成解的分项记账，平衡项含舍入与组装差异，
+物理精度和接触贡献仍未决。
