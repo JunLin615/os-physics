@@ -959,3 +959,39 @@ at the footprint need independent refinement. No measured partition.
 未吸收则为 0.400185 K。单个关断值无法判定整个区间。全深度、
 遮挡区热源全排除时，6×10/10×20 二阶关断温升 0.056615/0.052774 K，
 64/128 项余弦给出 0.052482/0.052364 K。间断处仍需加密，无实测分配。
+
+### Infer the covered source split / 反推覆盖区热源分配
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.panel_inverse --allowance .00025
+```
+
+`os_physics.panel_partition.solve(source=..., responses_K=..., observations_K=...)`
+uses a fixed linear model. For each reading name provide three pure
+responses in order [solid, bead, rejected]. Give [low, high] only for
+observed names in the same temperature reference. Every name shares
+one split. The routine intersects the simplex and reading intervals
+using rational arithmetic on supplied numbers, returns rounded vertices
+in that order and outward-rounded ranges for fractions and readings,
+including holdouts. The ranges are correlated. For small sets of
+readings only, with cubic worst-case work. Incompatible data give
+`feasible=false`. Forward errors must be assessed separately.
+
+Synthetic 64×16 edge-half rises use 10% direct, 5% rejected.
+With ±0.25 mK and a 32×8 model the switch alone allows roughly
+5.60–49.25% direct. Adding 200 ms cooling gives 9.64–10.07%.
+With depth held constant no split fits both. The 50 ms reading
+is withheld until the third fit. These are model-conditional
+intervals, without a measurement or a truncation guarantee.
+
+固定线性模型。按读数名给出三种纯响应，顺序为全部送固体、全部
+送探头、全部未吸收。只对已观测名称给同温标的上下限。所有读数
+共享同一分配。程序按输入数值用有理数求约束交点，返回上述顺序
+的舍入顶点以及向外舍入的各比例和读数范围，含留出。各范围相关，
+最坏计算量为读数个数的三次方，适合少量读数。无解返回
+feasible=false。正向误差另计。
+
+边缘半幅 64×16 合成数据取直接 10%、未吸收 5%。±0.25 mK、
+32×8 模型，关断值允许约 5.60–49.25% 直接加热，加 200 ms 读数后
+为 9.64–10.07%。若深度只取常数项，则无共同解。50 ms 读数到
+第三次拟合才使用。上述范围以指定模型为条件，无实测或截断保证。
