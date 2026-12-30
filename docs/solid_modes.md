@@ -208,6 +208,59 @@ m/s²。顶点剩余自由度刚度 240000 N/m、质量 20.4 kg，在上述解�
 原主元判据保留。此估计未计舍入，也未搜索全谱，激励未覆盖的共振
 仍可能漏检。复算可用 `PYTHONPATH=.:tests python -Werror -m unittest test_sparse_sweep_pole`。
 
+### Which tetrahedra carry the largest transient stress? / 哪些单元的瞬态应力最大？
+
+Select tetrahedra by zero-based row number in `structure.tetrahedra`.
+Both `base_history` and `sparse_history` accept `stress_cells`, a nonempty
+list without duplicates. Omit it to skip recovery. In the sparse solver
+`observe` still selects the nodes to save. Stress uses all four vertices
+of each requested cell even when those nodes are absent from `observe`.
+
+在 `base_history` 和 `sparse_history` 中，用 `stress_cells` 指定
+`structure.tetrahedra` 从零起算的行号，列表非空且不重复。省略时
+不计算应力。稀疏时程中 `observe` 仍用于选择保存哪些节点，计算应力时
+始终使用所选单元的四个顶点，无需逐一列入 `observe`。
+
+```sh
+python -c 'import json,pathlib; case=json.loads(pathlib.Path("studies/base_pulse.json").read_text()); print(json.dumps(dict(case,stress_cells=[0])))' |
+  os-physics --analysis base_history - --fields cell_stress/sampled_peak_Pa,cell_stress/sampled_peak_time_s
+```
+
+```python
+import json
+from pathlib import Path
+from os_physics.base_response import history, sparse_history
+
+case = json.loads(Path("studies/base_pulse.json").read_text())
+case["stress_cells"] = list(range(len(case["structure"]["tetrahedra"])))
+for result in (history(**case), sparse_history(**case, observe=[0])):
+    fields = result["cell_stress"]
+    peaks = fields["sampled_peak_Pa"]
+    i = peaks.index(max(peaks))
+    print(fields["cells"][i], peaks[i], fields["sampled_peak_time_s"][i])
+    for t, values in zip(result["times_s"], fields["stress_Pa"]):
+        print(t, dict(zip(fields["components"], values[i])))
+```
+
+`cell_stress.stress_Pa` is indexed by time, selected cell and component
+(xx, yy, zz, xy, yz, zx) in the structure frame. Each linear tetrahedron
+uses its own elastic law and relative displacement. These are signed,
+constant element stresses without smoothing, thermal preload or damping
+stress. `von_mises_Pa` gives one scalar per time and cell. The sampled
+peak and its first time refer to this scalar on the returned `times_s`.
+The synthetic pulse gives 17.19 Pa at 20 ms with all modes and 14.95 Pa
+at 100 ms with the coarse Newmark steps. Refine the time grid and mesh,
+and check modal truncation before interpreting the largest sampled value.
+The sampled maximum can miss an intervening peak.
+
+`cell_stress.stress_Pa` 按时间、所选单元、分量 (xx, yy, zz, xy, yz, zx)
+排列，沿用结构坐标系。按各线性四面体的弹性本构和相对位移计算单元常值
+有符号应力，不平滑，不含热预载或阻尼应力。`von_mises_Pa` 给出各时刻
+各单元的等效应力。峰值与首次达到时间只针对返回的 `times_s` 采样点。
+合成脉冲中，全模态结果为 20 ms 时 17.19 Pa，粗步长 Newmark 结果为
+100 ms 时 14.95 Pa。需加密时间与空间网格并检查截断，采样之间仍可能
+出现更高峰值。
+
 ## Sparse base history · 稀疏基座时程
 
 Add `"observe":[3,0]` to studies/base_pulse.json and run the base_response
