@@ -802,3 +802,38 @@ a transition threshold or compatibility under a common trigger shift.
 读数误差 100 µK、半间距 1 ms、快路权重 0.75，起点误差 100 µs 时
 排除 3.1 ms；200 µs 时 3 和 3.1 ms 均存在调窗见证。未确定临界值，
 也未证明共用触发偏差时可行。
+
+### One shift for seven windows / 七窗共用一个偏移
+
+```sh
+python -Werror -m benchmarks.panel_shared_start --levels 16
+python -Werror -m benchmarks.panel_shared_start --mean-s .0031 --levels 0
+```
+
+Use fixed nominal windows as in the preceding example. Add a single
+common shift in [−200,200] µs. Set `--shifts-s` for another range.
+At each bisection round the shifted starts outward. Independent start
+ranges enclose all common shifts in that interval. An exclusion applies
+throughout. A uniform baseline and amplitude also apply throughout.
+A solution requiring independent start adjustments cannot be carried
+over. At the depth limit, check each endpoint and midpoint separately.
+A point witness proves existence without resolving its whole interval.
+
+沿用前例的固定标称窗口，加一个共同偏移，默认 [−200,200] µs。
+用 `--shifts-s` 改范围。每次二分后起点向外舍入。独立起点范围
+覆盖该段所有共同偏移，所以排除和整段统一见证都可沿用。需要独立
+调窗的解不能直接沿用。到最大深度时另查端点和中点。点见证只证明
+存在，不能确定整段。
+
+For the 3.1 ms mean, no subdivision leaves the question open. Bisecting
+once excludes both halves, despite the independent adjustable witness.
+For 3 ms, after 16 levels all surviving shifts lie between −3.321 and
++3.345 µs. The union of intervals with uniform witnesses includes
+[−3.302,+3.326] µs. Different intervals can use different calibrations.
+Six boundary cells remain unresolved. These are synthetic fixed-path
+comparisons with no rate drift.
+
+3.1 ms 均值在零层未决，一次二分即排除两半，尽管独立调窗时可行。
+3 ms 均值细分到 16 层，余下偏移全在 [−3.321,+3.345] µs 内。
+具有整段统一见证的区间并集覆盖 [−3.302,+3.326] µs，各段可用不同
+标定。边界六格仍未决。合成对照固定路径，未考虑速率漂移。
