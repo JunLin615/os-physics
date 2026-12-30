@@ -1256,3 +1256,36 @@ bound. Different outer witness points leave the comparison unresolved.
 同一读数及两个级数余项。网格 320 格时两角结果仍重叠，384 格时第二角
 最坏歧义较小，但仍有共同读数对应 5 mK 两侧。见证请用输出完整精度。
 仅合成对照，未证明实际探头可达此空间分辨率。
+
+### Check film samples before projection / 投影前逐光线核对
+
+With the read-only [Photonics checkout](https://github.com/JunLin615/os-photonics/tree/d923b4db4a2ad3efc85ff4fd85db709d5a736c7b)
+at ../os-photonics, request detail and inspect the installed CLI:
+
+```sh
+python -c 'import json,sys; print(json.dumps(dict(json.load(sys.stdin),summary=False)))' < studies/beam.json |
+  node ../os-photonics/os_photonics/cli.cjs |
+  os-physics --beam - examples/assembly.json --fields metadata/optical_audit,projection
+```
+
+For non-null samples supply one R,T,A triplet of film fractions per
+ordered incident ray. Multiply by the incident watts. Check nonnegative
+exit powers, energy closure, absorption against each heat point, then
+reflection and transmission totals for each band, all with the existing
+absolute watt tolerance. film_samples reports the count and worst local
+discrepancy. The synthetic 532 nm input gives 0.3848402492 W mapped,
+zero uncovered watts and zero projection distance. The largest local
+discrepancy is about 4.44e−16 W on Node 24.22.3 and CPython 3.12.14.
+This checks consistency only. Without detailed samples the previous
+aggregate or incident-ray checks still apply. For three collinear
+equally spaced rays, changing heat powers [0.25,0.5,0.25] W to
+[0.375,0.25,0.375] W preserves total and centroid but changes the
+local heat and fails the detailed check.
+
+使用上方固定只读 Photonics 版本。samples 非空值时按入射光线顺序
+逐条给出膜层 R、T、A 份额，乘入射瓦数后核对出射功率非负、能量
+闭合、各点吸收与热源一致，再按波段核对反射和透射总量，沿用原瓦数
+绝对容差。film_samples 报条数与最大局部差。合成例映射约
+0.3848402492 瓦，未覆盖功率与投影距离均为零。仅核对一致性。
+无明细时保留原汇总或入射光线检查。三个等距共线点按上例重分配
+热量，总量和质心都不变，仍会被明细检查识别。

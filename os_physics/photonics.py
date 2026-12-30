@@ -1,4 +1,6 @@
 """Import a beam calculation from OS Photonics without runtime dependencies."""
+import math
+
 import numpy as np
 
 
@@ -33,6 +35,35 @@ def _audit_rays(rays, bands, points, watts, tolerance_W, tolerance_m):
     return dict(scope="rays", count=len(rays), max_position_error_m=error)
 
 
+def _samples(rays, samples, bands, watts, tolerance):
+    """Check detailed film outputs against each point and both exit channels."""
+    if not isinstance(samples, list) or rays is None or len(samples) != len(rays):
+        raise ValueError("expected one film sample per incident ray")
+    exits = {name: ([], []) for name in bands}
+    errors = []
+    for i, (ray, row, absorbed) in enumerate(zip(rays, samples, watts, strict=True)):
+        if not isinstance(row, dict) or any(
+                type(row.get(k)) not in (int, float) or not math.isfinite(row[k])
+                for k in ("R", "T", "A")):
+            raise ValueError(f"expected finite film fractions at sample {i}")
+        p = ray["power_W"]
+        r, t, a = (p*row[k] for k in ("R", "T", "A"))
+        # Beam heat clips tiny negative absorption to zero. Retain the
+        # signed fraction in balance and check the clipping error in watts.
+        err = max(-r, -t, abs(a-absorbed), abs(p-r-t-a))
+        if not math.isfinite(err) or err > tolerance:
+            raise ValueError(f"film power mismatch at sample {i}")
+        errors.append(float(err))
+        label = ray.get("band", next(iter(bands)))
+        exits[label][0].append(r)
+        exits[label][1].append(t)
+    for name, (reflected, transmitted) in exits.items():
+        if max(abs(math.fsum(values)-bands[name][key]) for values, key in
+               ((reflected, "reflected_W"), (transmitted, "transmitted_W"))) > tolerance:
+            raise ValueError(f"film exit powers disagree for band {name}")
+    return dict(count=len(samples), max_error_W=max(errors))
+
+
 def with_beam(case, calculation, *, tolerance_W=1e-10, tolerance_m=1e-9):
     """Replace the absorption input after verifying the optical energy ledger."""
     if case["kind"] != "assembly" or calculation["input"]["task"] != "beam":
@@ -61,6 +92,9 @@ def with_beam(case, calculation, *, tolerance_W=1e-10, tolerance_m=1e-9):
         raise ValueError("check point powers")
     audit = _audit_rays(calculation["input"].get("rays"), result["bands"], points, watts,
                         tolerance_W, tolerance_m)
+    if result.get("samples") is not None:
+        audit["film_samples"] = _samples(calculation["input"].get("rays"), result["samples"],
+                                         result["bands"], watts, tolerance_W)
     if watts.sum() > 0:
         centroid = np.asarray(result["centroid_m"], float)
         if (centroid.shape != (3,) or not np.isfinite(centroid).all()
