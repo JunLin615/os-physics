@@ -58,14 +58,43 @@ def estimate(x, cells, edges, stiffness, load, u, tangent, stops, faces, observa
             controls = 2*rows[3:]-.5*(vertices+np.roll(vertices, -1, axis=0))
             allowance += missed*max(map(dual, np.vstack((vertices, controls))))
     size = dual(residual)
+    # A full face needs only degree-four quadrature, even for a moving P2 cut.
+    groups = [{key: stop[key] for key in ("faces", "normal", "gap_m", "stiffness_N_m3")}
+              for stop in stops if "gap_m" in stop]
+    b, area, _, patches = _samples(groups, x, cells, edges, len(u))
+    for section, _, k, _, _ in patches:
+        area[section] *= k
+    z = b @ tangent
+    if h.shape[0]:
+        closed = h+z.T @ diags(area) @ z
+        invert = factor(.5*(closed+closed.T), "ill-conditioned fully closed stiffness")
+    else:
+        solve = invert = lambda v: v.copy()
+
+    def compliance(v):
+        detached = solve(v)
+        seated = invert(v)
+        difference = detached-seated
+        # Evaluate v'*(H^-1 - (H+F)^-1)*v without subtracting two large energies.
+        norm2 = difference @ (h @ difference)+area @ ((z @ seated)**2)
+        if not 0 <= norm2 < np.inf:
+            raise ArithmeticError("invalid compliance difference")
+        return .5*(detached+seated), np.sqrt(norm2)
+
+    correction, spread = compliance(residual)
     readings = {}
     for name, terms in observations.items():
         if not isinstance(name, str) or not name:
             raise ValueError("stop observation names must be nonempty strings")
         row = _row(terms, len(u))
         value = row @ u
-        radius = dual(tangent.T @ row)*(size+allowance)
+        g = tangent.T @ row
+        gain = dual(g)
+        radius = gain*(size+allowance)
+        center = value-g @ correction
+        half = .5*spread*compliance(g)[1]+gain*allowance
         readings[name] = dict(computed_m=float(value), radius_m=float(radius),
-                              interval_m=[float(value-radius), float(value+radius)])
+                              interval_m=[float(value-radius), float(value+radius)],
+                              secant_m=[float(center-half), float(center+half)])
     return dict(residual_sqrtJ=float(size), strip_allowance_sqrtJ=float(allowance),
                 bound_sqrtJ=float(size+allowance), readings=readings)

@@ -163,7 +163,7 @@ of the face's normal Bernstein rows. Add these allowances to the
 residual norm. Monotonicity of the exact unilateral force then bounds
 the H norm of the equilibrium change by that sum (√J). Multiply by
 the dual H norm of the projected observation to get `radius_m`.
-Extra solves reuse one detached factorization. This does not bound
+The two estimates reuse detached and fully closed factorizations. This does not bound
 mesh, constitutive, measurement or floating-point errors.
 
 In the [synthetic example](../examples/stop_shift.json) one free
@@ -184,10 +184,37 @@ six. With one subdivision during equilibrium the radius falls to
 在计算位形上用各单边面下裁切组装残差。遗漏载荷的 H 对偶范数至多
 为遗漏合力乘面上法向伯恩斯坦行的最大 H 对偶范数。将各面额度加到
 残差范数，由精确单边力的单调性可知该和界定静平衡变化的 H 范数
-（√J）。乘投影读数的 H 对偶范数得到 `radius_m`。额外求解复用
-一次脱开刚度分解。未计网格、本构、测量或浮点误差。
+（√J）。乘投影读数的 H 对偶范数得到 `radius_m`。两项估计复用
+脱开及全闭刚度分解。未计网格、本构、测量或浮点误差。
 
 合成示例仅一自由顶点，计算伸长 10 µm，半径向上取整 1.584 µm。
 连续裁切结果 9.607667 µm 满足上式。独立二次边检验中，复算深度六时
 半径仍为 7.653 µm，超过 6 µm 检验值。求平衡时细分一次则降至
 0.675 µm。再增加采样不保证单调改善。
+
+### Direction of the equilibrium change / 平衡位移变化方向
+
+For the same command, `secant_m` includes the sign of the residual.
+The extension is enclosed by 8.41666–9.98123 µm, entirely below
+the sampled 10 µm. The original symmetric interval is retained.
+
+Write F for the fully closed unilateral stiffness. The true equilibrium
+correction is −C(r+δ) with lower-cut gradient r and omitted strip term δ.
+The secant spring stiffness lies between zero and F in quadratic form,
+so C is between A = (H+F)⁻¹ and B = H⁻¹. For projected observation g,
+center the interval on the computed reading minus gᵀ(A+B)r/2.
+The half-width is
+
+    √(gᵀ D g) √(rᵀ D r) / 2 + ‖g‖_B strip_allowance_sqrtJ,    D = B − A.
+
+Indeed −D ≤ 2C−A−B ≤ D, so on the range of D the normalized
+symmetric operator has norm at most one. No inverse of D is needed.
+This controls the correction for the specified discretization only.
+
+同一命令的 `secant_m` 利用残差方向，伸长范围为 8.41666–9.98123 µm，
+整体低于采样值 10 µm。原对称区间保留。设单边限位全闭刚度为 F，
+下裁切梯度为 r，遗漏窄带项为 δ。真实平衡修正为 −C(r+δ)，其中割线
+弹簧刚度的二次型介于零和 F 之间，故 C 介于 A = (H+F)⁻¹ 与 B = H⁻¹
+之间。对投影读数 g，中心取计算值减 gᵀ(A+B)r/2，半宽见上式。
+由 −D ≤ 2C−A−B ≤ D，在 D 的值域上归一化对称算子范数至多为一，
+实际计算无需对 D 求逆。此界仅针对给定离散。
