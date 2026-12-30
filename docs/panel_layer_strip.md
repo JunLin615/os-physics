@@ -37,3 +37,37 @@ physical layers as the mesh changes. No sensor inertia or calibration data.
 0.384056 ± 0.000303 K。网格值 0.414151、0.391955、0.386249 K
 逐渐接近该区间，三次均高于级数区间。若始终只占一格，两层实际厚度
 均随网格改变。未计探头惯性，无实测标定。
+
+## Depth sensitivity / 深度响应
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for d in 16 64; do
+  for w in .5 .75; do
+    python -m benchmarks.panel_depth_weight --nx 64 128 256 --ny 20 40 --modes 1024 --denominator "$d" --outer "$w"
+  done
+done
+```
+
+Fix source and probe depth L/d. Give the outer half sensitivity w
+and the inner half 1−w, each uniform within its zone. Combine the full
+box and the outer half-box with coefficients 2(1−w) and 2w−1. For
+½≤w≤1 the same convex combination bounds the radii. A single cell
+through the layer gives identical grid readings for both boxes.
+
+固定热源和探头厚度 L/d。外半层权重 w，内半层 1−w，各自均匀。
+以 2(1−w)、2w−1 组合整层和外半层读数。½≤w≤1 时同一凸组合也能
+控制截断半径。一格覆盖全层时两探头在分格解中读数完全相同。
+
+At 55 ms on 256×20 cells with d=16, raising w from ½ to ¾ changes
+grid minus smooth from +1.877 to −4.939 µK. On 256×40 cells both
+are positive (+73.484, +69.568 µK). With d=64 even w=½ gives
++566.256 and +659.395 µK. Smooth-series radii here are below
+0.086 µK. Compare load and grid terms separately. Only the former
+uses both series radii. No bound on grid integration or floating point.
+
+55 ms 时，d=16、256×20 格，w 从 ½ 增至 ¾，网格减光滑级数从
++1.877 变为 −4.939 µK。256×40 格则同为正（+73.484、+69.568 µK）。
+d=64 时即使 w=½ 也有 +566.256 和 +659.395 µK。光滑级数半径小于
+0.086 µK。应分别看载荷差和网格差，前者需合计两种级数半径。
+不含网格推进和浮点误差。
