@@ -146,3 +146,55 @@ def diagonal_history(capacity, initial, segments):
             exposure.append(integral)
         yield dict(end_range_K=[list(_outward(x)) for x in states],
                    integral_range_K_s=[list(_outward(x)) for x in exposure])
+
+
+def pair_reference(capacity_J_K, bath_W_K, link_W_K, duration_s, offsets_s,
+                   impulses_J, support_s, max_rate_per_s, *, shared=False):
+    """Cold symmetric two-node network. Differences are first minus second.
+
+    A common relative density is translated to each pulse centroid when
+    shared=True. Otherwise the pulse densities are independent. Return
+    rational brackets for each marginal extremum and directed float ranges.
+    """
+    c,b,h,t = map(_number,(capacity_J_K,bath_W_K,link_W_K,duration_s))
+    if c <= 0 or min(b,h) < 0 or t <= 0 or type(shared) is not bool:
+        raise ValueError("positive capacity and time, passive links and boolean shared required")
+    records = []
+    shape = None
+    for m,q,span,r in zip(offsets_s,impulses_J,support_s,max_rate_per_s,strict=True):
+        m,r = map(_number,(m,r))
+        x,y = map(_number,q)
+        a,d = map(_number,span)
+        relative = a-m,d-m,r
+        if shared and shape is not None and relative != shape:
+            raise ValueError("shared pulses need identical relative supports and rate ceilings")
+        shape = relative
+        records.append((m,(a,d),r,x-y,x+y))
+    if not records:
+        raise ValueError("at least one pulse required")
+
+    def extrema(storage,field):
+        groups = []
+        for m,span,r,difference,total in records:
+            q = total if storage else difference
+            # For S=C(T1+T2), S' + (b/C) S = P1+P2.
+            # For D=T1-T2, C D' + (b+2h) D = P1-P2.
+            controls = scalar_pulse(c,b if storage else b+2*h,abs(q),t,span,m,r)
+            weight = (c if storage else Q(1))*(1 if q >= 0 else -1)
+            pair = [tuple(sorted(weight*v for v in controls[key][field]))
+                    for key in ("center","edges")]
+            if not shared or not groups:
+                groups.append(pair)
+            else:
+                for i,row in enumerate(pair):
+                    groups[0][i] = tuple(a+b for a,b in zip(groups[0][i],row))
+        # Within a group all kernels have the same exponential rate.
+        # Sum witnesses before ordering, even if their brackets overlap.
+        def bound(op):
+            return tuple(sum(op(a[i],b[i]) for a,b in groups) for i in (0,1))
+        low,high = bound(min),bound(max)
+        return dict(minimum=low,maximum=high,outward=_outward((low[0],high[1])))
+
+    return dict(end_difference_K=extrema(False,"end_K"),
+                integral_difference_K_s=extrema(False,"integral_K_s"),
+                stored_J=extrema(True,"end_K"))
