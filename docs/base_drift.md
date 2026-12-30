@@ -10552,3 +10552,36 @@ The prior spatial and rounding limitations still apply.
 (y,z) = (−12,−12) mm 处估为 [100.46,102.70] pm，在 (+12,−12) mm
 处为 [−105.15,−103.84] pm，两者反号。第四窗未定。第五窗全域估计
 [−105.15,424.91] pm 的端点未必可达，空间和浮点限制同上。
+
+### Where does gate 5 cross zero? / 第五窗的零点在哪里？
+
+`OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.base_probe_aperture_root`
+holds z translation at −12 mm and moves both sensors from −12 to
++12 mm in y. Neither square crosses a knot on this line. Differentiate
+the Bernstein observation rows before modal projection and bound
+the slope with the same two clock cells and secant rule. Subdivide
+the displacement reading's coefficients by de Casteljau averages,
+excluding intervals of strict sign. Retain unresolved intervals through
+depth 12 and report their hull. A strictly signed slope with opposite
+endpoint signs implies one crossing per clock for exact modal inputs.
+
+固定 z 平移 −12 mm，两个测区共同沿 y 从 −12 至 +12 mm 移动。
+此线上方形均未跨格。先求 Bernstein 观测行导数，再投影到模态，
+同样用两段共钟与割线法估计斜率。对位移读数的系数用 de Casteljau
+平均细分，排除严格同号的区间，深度 12 时保留未决区间并取凸包。
+固定模态精确算术下，若斜率严格同号且端点反号，则每个时钟有
+唯一零点。
+
+| Space / 空间 | Slope / 斜率 (pm/mm) | Possible y / 可能零点 (mm) |
+|---|---:|---|
+| Q3 n=1 | [−0.378,−0.185] | None / 无 |
+| Q3 n=2 | [−9.049,−8.314] | [−0.053,0.147] |
+| Ritz p=3 | [−0.240,0.114] | None / 无 |
+| Ritz p=4 | [−13.982,−5.719] | [4.089,4.184] |
+
+Both larger spaces suggest a unique zero across all clocks, separated
+by more than 3.94 mm. The smaller spaces predict no zero. This synthetic
+comparison excludes rounding and spatial error, so the physical crossing
+remains unresolved. 两较大空间均提示各时钟下零点唯一，位置范围相隔
+超过 3.94 mm。较小空间均无零点。合成对照未计浮点与空间误差，
+实际过零位置仍未确定。
