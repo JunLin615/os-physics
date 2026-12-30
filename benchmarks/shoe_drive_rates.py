@@ -60,14 +60,17 @@ def segment(pressure_Pa, areas_m2, command_step_m, duration_s, drive_N_m, *,
             end = min(u+du, stop)
             end_cap = np.maximum(0., c0+slope*end) if end < 1 else np.maximum(0., c1)
             updated = np.clip(shear+r*du, -end_cap, end_cap)
-            slip = np.where(closed, abs(v-r/kt_Pa_m)*du, 0.)
+            speed = np.where(closed, abs(v-r/kt_Pa_m), 0.)
+            slip = speed*du
             heat = area*slip*(cap+end_cap)/2
             loss += heat
             work += command_step_m*du*(area@(shear+updated))/2
             rows.append(dict(end_s=float(end*duration_s), contact_step_m=float(v*du),
                              residual_N=float(balance(v)*drive_N_m)))
             if detail:
-                rows[-1]["patch_J"] = heat.tolist()
+                rows[-1].update(patch_J=heat.tolist(),
+                                start_W=(area*speed*cap/duration_s).tolist(),
+                                end_W=(area*speed*end_cap/duration_s).tolist())
             shear, u = updated, end
 
     def storage(q):
