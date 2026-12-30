@@ -2211,3 +2211,34 @@ follows for clock drift, gain drift or a different lag kernel.
 在这一区间加密滞后节点后不再有保留段。两次运行合并，在上述
 假设下排除该合成检验的 4–6 ms 滞后范围。未覆盖时钟漂移、增益
 漂移或不同滞后核。
+
+### Window-specific changes / 逐窗变化
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.base_probe_patch_lag --gain-drift .0001 --clock-drift 5e-7
+python -m benchmarks.base_probe_patch_lag --gain-drift .0001 --clock-drift 5e-7 --band .0049 .00495 --parts 2 --slices 64
+```
+
+Allow independent gain multipliers and whole-window translations on top
+of one shared Ritz gain, delay and lag. Divide each signed Q2 target
+interval (including tail and tolerance) by the positive multiplier
+interval, retaining both signs. Use the unfiltered mean velocity bound
+times allowed translation for an extra Ritz margin, since a positive
+lag preserves this bound. Require the nominal and translated windows
+to remain covered. The outer test can admit translations near the record
+edge that would be unavailable.
+
+For ±100 ppm and ±0.5 µs on the six readings, six outer slices survive
+from 4.909375 to 4.928125 ms. Refining 4.9–4.95 ms excludes these slices
+under the same assumptions. This comparison covers only 4.9–5.1 ms lag
+and fixed exposure widths. The wider 4–6 ms result above used no drift.
+
+在共同的 Ritz 增益、延迟和滞后上叠加各窗独立的增益倍率与整窗时移。
+将有符号 Q2 目标区间（含尾项及容差）除以正倍率区间，保留正负号。
+正滞后核保留未滤波窗均速度界，乘允许时移作为额外 Ritz 余量。要求
+标称窗与平移窗均有覆盖，记录边缘的外集可能容许实际不可用的时移。
+
+六个读数取 ±100 ppm 与 ±0.5 µs 时，4.909375 至 4.928125 ms 保留六段
+外集。加密 4.9–4.95 ms，在上述假设下排除这六段。仅覆盖 4.9–5.1 ms
+滞后与固定曝光宽度；前述 4–6 ms 结果未计漂移。
