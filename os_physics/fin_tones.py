@@ -202,8 +202,34 @@ def _clock(runs, *, delay_s, rate_ppm, resolution_s, resolution_ppm,
                   "fraction" if material_path is not None else None,(0.,limit),ds)
 
 
+def _material_cell(rod, intervals=None):
+    """Walk validated inputs in the same order for extraction and replacement."""
+    pairs = iter(intervals) if intervals is not None else None
+    collected = []
+
+    def update(source, ranges):
+        target, bounds = dict(source), {}
+        for key, value in ranges.items():
+            if key=="lead_sections":
+                sections = [update(section,r) for section,r in zip(source[key],value)]
+                target[key],bounds[key] = map(list,zip(*sections))
+            else:
+                a,b = _array(value).tolist() if pairs is None else next(pairs)
+                collected.append((a,b))
+                target[key] = a+(b-a)/2
+                bounds[key] = [a,b]
+        return target,bounds
+
+    model,box = update(rod,rod.get("rod_ranges") or {})
+    model["rod_ranges"] = box
+    ranges = rod.get("probe_ranges") or [{} for _ in rod["probes"]]
+    rows = [update(probe,r) for probe,r in zip(rod["probes"],ranges)]
+    model["probes"],model["probe_ranges"] = map(list,zip(*rows))
+    return model,tuple(collected)
+
+
 def _loaded(runs, *, rod, channels, gain_ratio, resolution_gain, delay_s, rate_ppm,
-            resolution_s, resolution_ppm):
+            resolution_s, resolution_ppm, material_resolution=None):
     """Left-driven fin with matched steady tones, independent channel DCs."""
     from .fin_impedance import solve as impedance
 
@@ -214,23 +240,57 @@ def _loaded(runs, *, rod, channels, gain_ratio, resolution_gain, delay_s, rate_p
     if not 0<lo<=hi:
         raise ValueError("need a positive ordered gain ratio")
     ratio_ports = [channels[0]+2,channels[1]+2,0]
-    data = impedance(**rod,frequency_Hz=[run["frequency_Hz"] for run in runs],
-                     response_ratio=ratio_ports)
-    disks = data["response_ratio"]
+    frequencies = [run["frequency_Hz"] for run in runs]
 
-    def disk(index,f,mid,radii,box):
-        if disks[index] is None:
-            return None
-        x,y,r = disks[index]
-        return complex(x,y)*mid[2]*np.exp(2j*pi*f*mid[0]),r*box[2][1],radii[2]/mid[2]
+    def transfer(model):
+        return impedance(**model,frequency_Hz=frequencies,
+                         response_ratio=ratio_ports)["response_ratio"]
 
-    result = _cover(runs,disk,delay_s,rate_ppm,resolution_s,resolution_ppm,
-                    "gain_ratio",(lo,hi),_positive(resolution_gain))
-    result["transfer_ratio"] = disks
-    return result
+    def clocks(disks, coarse=False):
+        def disk(index,f,mid,radii,box):
+            if disks[index] is None:
+                return None
+            x,y,r = disks[index]
+            return complex(x,y)*mid[2]*np.exp(2j*pi*f*mid[0]),r*box[2][1],radii[2]/mid[2]
+
+        return _cover(runs,disk,delay_s,rate_ppm,resolution_s,resolution_ppm,
+                      "gain_ratio",(lo,hi),_positive(resolution_gain),coarse=coarse)
+
+    nominal = transfer(rod)
+    if material_resolution is None:
+        return dict(clocks(nominal),transfer_ratio=nominal)
+
+    resolution = _positive(material_resolution)
+    pending = [_material_cell(rod)[1]]
+    visited = 0
+    cells = []
+    while pending:
+        intervals = pending.pop()
+        model,_ = _material_cell(rod,intervals)
+        disks = transfer(model)
+        widths = [(b-a)/a for a,b in intervals]
+        split = max(widths,default=0.)>resolution
+        # First test the whole gain and clock domain against the shared box.
+        report = clocks(disks,coarse=split)
+        visited += report["visited"]
+        if not report["cells"]:
+            continue
+        if not split:
+            cells.extend(dict(cell,rod_ranges=model["rod_ranges"],
+                              probe_ranges=model["probe_ranges"],transfer_ratio=disks)
+                         for cell in report["cells"])
+            continue
+        i = widths.index(max(widths))
+        a,b = intervals[i]
+        m = a+(b-a)/2
+        if not a<m<b:
+            raise ArithmeticError("material resolution below machine spacing")
+        for pair in ((m,b),(a,m)):
+            pending.append(intervals[:i]+(pair,)+intervals[i+1:])
+    return dict(cells=cells,visited=visited,transfer_ratio=nominal)
 
 
-def _cover(runs,disk,delay_s,rate_ppm,resolution_s,resolution_ppm,key,domain,ds):
+def _cover(runs,disk,delay_s,rate_ppm,resolution_s,resolution_ppm,key,domain,ds,*,coarse=False):
     a,b = _array(delay_s).tolist()
     u,v = _array(rate_ppm).tolist()
     if a>b or u>v or u<=-1e6:
@@ -263,7 +323,7 @@ def _cover(runs,disk,delay_s,rate_ppm,resolution_s,resolution_ppm,key,domain,ds)
         if status=="excluded":
             continue
         sizes = [(y-x)/step for (x,y),step in zip(box,(dt,dr,ds))]
-        if max(sizes)<=1:
+        if coarse or max(sizes)<=1:
             cell = dict(delay_s=list(box[0]),rate_ppm=list(box[1]),midpoint=status)
             if key is not None:
                 cell[key] = list(box[2])

@@ -2292,3 +2292,66 @@ fits also use these bounds.
 (1,−r) 组合，再求扰动能量。由对称性得到分子扣除 r 倍分母
 的变化界，再除以分母模下界，与分开估计取较小者。加载时钟
 入口也采用此界。
+
+### One loaded rod for every tone / 跨频共用加载杆
+
+Set a positive `material_resolution` in `fin_tones.loaded_cover` to
+subdivide the rod and probe intervals above, including individual
+lead sections. For each box, evaluate all frequencies at the same
+parameter midpoint. Enclose each complex transfer ratio separately
+within this box and test the raw exposures over the whole clock
+and gain domain. Discard a box if any tone excludes it. Otherwise
+bisect the interval with largest (upper − lower)/lower until all
+such widths meet the requested resolution. Then refine the common
+clock and gain. Cost can grow rapidly with the number of intervals.
+
+在 fin_tones.loaded_cover 中设置正的 material_resolution，即可细分
+杆与探头参数，包括各段引线。所有频率共用一组物性中点，逐频率
+计算该格内的响应比圆盘，先在时钟和增益全范围检查原始曝光。
+任一频率排除即可去掉该格。否则二分相对宽度（宽度除以下限）
+最大的区间，直至均达到指定分辨率，再细分共同钟速、时偏与增益。
+同时改变多个参数可能显著增加开销。
+
+```py
+import json
+from pathlib import Path
+from os_physics import solve
+data = json.loads(Path("examples/fin_channels.json").read_text())
+cover = data["loaded_cover"]
+cover.update(delay_s=[.12]*2, rate_ppm=[20]*2, gain_ratio=[1.02]*2,
+             material_resolution=.01)
+c = cover["rod"]["capacity_J_m_K"]
+cover["rod"]["rod_ranges"] = {"capacity_J_m_K":[.9*c,1.1*c]}
+report = solve(data)["loaded_cover"]
+print(report["visited"], len(report["cells"]))
+for cell in report["cells"]:
+    print([x/c for x in cell["rod_ranges"]["capacity_J_m_K"]])
+```
+
+At fixed timing and gain, 31 box checks leave four candidate
+intervals spanning 0.9875–1.0125 times nominal heat capacity per
+length. Each cell reports its own parameter ranges and ratio disks.
+The outer report retains the original nominal disks. Only a
+`witness` verifies the midpoint against the windows. Surviving
+boxes can still contain incompatible parameters. Near zero the
+denominator may remain unresolved. This is a synthetic small-signal
+comparison at the frozen 293.15 K reference.
+
+固定时序和增益，检查 31 格，保留四格，覆盖名义单位长度热容的
+0.9875 至 1.0125 倍。每格给出局部参数区间和响应比圆盘，外层
+仍报告原始名义值的圆盘。只有 witness 表示中点满足各窗，保留格
+内仍可能存在不相容参数，分母近零仍可未决。仅限 293.15 K 固定
+参考物性的合成小信号对照。
+
+```sh
+PYTHONPATH=tests python -Werror -m unittest test_fin_material_cells test_fin_304
+```
+
+With synthetic readings regenerated at 0.9 and 1.1 times nominal
+capacity for the two tones respectively, each tone admits its own
+generating point. The unsplit disks retain the joint case but the
+shared subdivision excludes it. An independent 1200-cell rod and
+200-cell lead check both ratios inside the generating box.
+两频分别用 0.9 和 1.1 倍热容重新生成数据，逐频保留各自生成点。
+未细分时联合未决，共用参数细分后排除。另用独立 1200 格杆与
+200 格引线核对两频复比值均落入包含生成参数的格所给圆盘。

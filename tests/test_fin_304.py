@@ -1,5 +1,7 @@
 from decimal import Decimal, localcontext
+import json
 from math import pi
+from pathlib import Path
 import unittest
 
 import numpy as np
@@ -7,6 +9,7 @@ from scipy.sparse import lil_matrix
 from scipy.sparse.linalg import spsolve
 
 from benchmarks.fin_304 import CP, K, case, reference, response
+from os_physics import solve
 
 
 class Reference304(unittest.TestCase):
@@ -25,6 +28,17 @@ class Reference304(unittest.TestCase):
     def test_independent_network(self):
         # Cell-centre rod plus uniform lead cells, both 1-D. First bead wired.
         model = case(*reference(293.15))
+        data = json.loads((Path(__file__).parents[1]/"examples/fin_channels.json").read_text())
+        cover = data["loaded_cover"]
+        cover.update(delay_s=[.12]*2,rate_ppm=[20]*2,gain_ratio=[1.02]*2,
+                     material_resolution=.02)
+        c0 = model["capacity_J_m_K"]
+        cover["rod"]["rod_ranges"] = dict(capacity_J_m_K=[.97*c0,1.04*c0])
+        cover["rod"]["probe_ranges"] = [dict(lead_capacity_J_K=[.0298,.0302]),{}]
+        cells = solve(data)["loaded_cover"]["cells"]
+        disks = [cell["transfer_ratio"] for cell in cells
+                 if cell["rod_ranges"]["capacity_J_m_K"][0]<=c0<=cell["rod_ranges"]["capacity_J_m_K"][1]]
+        self.assertTrue(disks)
         n,m = 1200,200
         dx = .15/n
         ratios = []
@@ -55,6 +69,9 @@ class Reference304(unittest.TestCase):
             z = t[n+1]/t[n]
             self.assertLess(abs(abs(z)-row["loaded_gain"]),2e-5)
             self.assertLess(abs(-np.angle(z)/s.imag-row["loaded_delay_s"]),.001)
+            for pair in disks:
+                x,y,r = pair[len(ratios)]
+                self.assertLess(abs(z-complex(x,y)),r)
             ratios.append(z*np.exp(-s*1.7))
         phase = np.angle(ratios[1]/ratios[0]**2)
         self.assertLess(abs(phase-response(model)["clock_cancelled_rad"]),.0001)
