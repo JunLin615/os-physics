@@ -9014,3 +9014,56 @@ eigenspace, discretization and physical errors remain separate.
 与原展开取紧。上述合成例时偏 0–20 µs、钟率 ±100 ppm，单用二阶导数
 界仍有四窗符号未决，合用后五窗均为正，向外舍入的 pm 区间见上。
 仅含存储的遗漏模态，装配、特征子空间、离散及物理误差仍须另计。
+
+### Assembly and mode cuts / 装配与模态切分
+
+Run `python -Werror -m benchmarks.base_probe_pencil`. The replay uses
+the same 180 candidate columns and cut at 120. Independently integrate
+linear tetrahedra on the intended 1/300 m lattice. Each cell has volume
+1/90000 m³. With λ = μ = 480000 Pa use integer gradients scaled by six
+and multiply the elasticity contraction by 4/27. The consistent mass
+pattern has scale 1/1500 kg. Compare the ideal free matrices and the
+stored lower triangles reflected as in the symmetric eigenproblem.
+On one run max stored antisymmetric differences were 1.46e−11 N/m
+and 8.68e−19 kg or less. Max entry differences from ideal were below
+1.75e−10 N/m and 2.47e−17 kg. This comparison includes coordinate
+rounding. It does not test which mesh describes a real specimen.
+
+Installed `os_physics.modal_pencil.certify(M, K, square, modes, count)`
+takes exact rational or stored floating inputs. Use symmetric reference
+matrices and a *complete* dense basis V with candidate mass normalization,
+ascending squared angular frequencies D in s⁻², and a cut between clusters.
+Integer products form G = VᵀMV, H = VᵀKV. Let g,h be maximum absolute
+row sums of G−I,H−D. Symmetry makes them spectral norm bounds. For g < 1
+the normalized basis is VR with R = G^(−1/2), and
+‖R−I‖ ≤ (1−g)^(−1/2)−1 ≤ g/(1−g). Hence ‖RHR−D‖ ≤
+ε = (h+g max D)/(1−g). The min-max principle encloses every squared
+frequency to ε. An unresolved positive spectrum or cut raises ArithmeticError.
+
+For nominal cut gap δ > 2ε the true gap is at least δ−2ε.
+Projectors compare the exact high space in VR coordinates and the high
+coordinate axes. For exact high columns U and nominal low axes L,
+X = LᵀU solves XΛ − Dlow X = Lᵀ(RHR−D)U. Integrate the right side
+between exp(t Dlow) and exp(−t Λ) from zero to infinity to obtain
+‖X‖ ≤ ε/(δ−ε). This is the norm of the projector difference by equal
+ranks and principal angles. No individual mode matching is needed.
+For the ideal grid ε < 1.24e−6 s⁻², the gap exceeds 113312 s⁻² and
+the projector bound is below 1.094e−11 on the tested stack. These
+bounds still require propagation into the driven readout.
+
+用上列命令复算同一 180 列候选基在 120 阶的切分。目标节点在
+1/300 m 格点，每四面体体积 1/90000 m³，λ = μ = 480000 Pa。
+梯度乘六用整数计算，弹性收缩再乘 4/27，一致质量模板乘 1/1500 kg。
+分别用理想自由矩阵和求解所用的存储下三角镜像。存储反对称差值上限
+约 1.46e−11 N/m、8.68e−19 kg，与理想值逐项差含坐标舍入，小于
+1.75e−10 N/m、2.47e−17 kg。未判定实际试件的网格误差。
+
+已安装的 certify 接受有理或浮点对称参考矩阵、递增角频率平方、完整
+质量归一候选列及保留数。用整数积构造 G,H，以对称差矩阵最大绝对行和
+界定谱范数。按上式在 VR 正交归一基下界定算子误差 ε，由极小极大原理
+逐阶界定角频率平方。正性或切分间隔未决时报 ArithmeticError。
+名义间隔 δ 大于 2ε 时，真实间隔至少 δ−2ε。把真实高阶列投到名义
+低阶坐标轴，所得矩阵满足上列方程，两侧指数积分给出 ε/(δ−ε) 界。
+由等秩子空间主角关系，这也是投影差的界，无须配对簇内各列。
+本机理想格点 ε 小于 1.24e−6 s⁻²，间隔超过 113312 s⁻²，投影差
+小于 1.094e−11。仍须传播到受迫响应读数。
