@@ -93,7 +93,7 @@ def segment_snapshots(bank, pieces, settings, saves, steps, summary, *, insulate
         if deposit_capture is not None:
             deposit_capture.append(dict(step=i, steps=count, offset_s=float(times[i][-1]),
                                         step_s=float(dt), platen_yz_m=point.tolist(),
-                                        direction=box))
+                                        direction=box, bary=piece.get("bary")))
 
     states = [np.zeros(len(C))]
     out = residual = shoe = 0.

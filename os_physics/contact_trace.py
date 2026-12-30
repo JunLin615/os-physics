@@ -221,7 +221,8 @@ def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
     last-leg work measures and their barycentric envelopes before summing.
     work_moments optionally bounds mean piece time (normalized within
     the piece) and mean barycentrics, without changing the allocation.
-    Set chord_inputs to retain the raw affine trial for an independent work audit.
+    Set chord_inputs to retain the raw affine trial and barycentric
+    numerator coefficients in ascending powers of leg fraction.
     disk_storage checks the exact disk before passing each stress onward
     and records any inward rounding of a projected floating endpoint.
     record_strokes includes all active chords, even those with no reported loss.
@@ -356,6 +357,7 @@ def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
                                 if work_moments:
                                     active = max(lo, onset)
                                     if chord_inputs:
+                                        records[-1]["bary"] = bary.tolist()
                                         records[-1]["chord"] = dict(
                                             cap_Pa=[float(a), float(b)], change_Pa=change.tolist(),
                                             stiffness_Pa_m=float(kt_Pa_m), initial_Pa=start.tolist(),
