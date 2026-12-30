@@ -21,10 +21,14 @@ def path(steps=2, bins=1, chords=1, *, level=0, force_level=1, n=4,
     shifts = np.r_[0., np.linspace(-.04e-6, .12e-6, steps+1)]
     rocks = np.r_[-2e-5, np.linspace(2e-5, -2e-5, steps+1)]
     rises = np.zeros((steps+2, 8))
+    sheets = None
+    if platen is not None and platen.get("alpha_per_K"):
+        platen = dict(platen, sheet_n=n)
+        sheets = np.full((steps+2, (n+1)**2), platen_K, dtype=float)
     trace = []
     for _ in range(iterations):
         rows = stroke(shifts, level=force_level, entry=True, ramp=True, rock_rad=rocks,
-                      path_rise_K=rises, platen=platen, relaxation=relaxation,
+                      path_rise_K=rises, platen=platen, sheet_path_K=sheets, relaxation=relaxation,
                       iterations=mechanical_iterations,
                       force_fronts=force_fronts, sample_normal=sample_normal)
         if capture is not None:
@@ -32,6 +36,8 @@ def path(steps=2, bins=1, chords=1, *, level=0, force_level=1, n=4,
                 capture["cold"] = rows
             capture["live"] = rows
         target = np.zeros_like(rises)
+        if sheets is not None:
+            updated = sheets.copy()
         plate = platen_K
         segments = []
         for j in range(2, len(rows)):
@@ -42,6 +48,8 @@ def path(steps=2, bins=1, chords=1, *, level=0, force_level=1, n=4,
                           shoe_K=target[j-1], platen_K=plate)
             target[j] = heat["shoe_rise_K"]
             plate = heat["platen_rise_K"]
+            if sheets is not None:
+                updated[j] = plate
             segments.append(dict(time_s=(j-1)*.001/steps, force_N=rows[j]["force_N"],
                                  residual_N=rows[j]["residual_N"][-1], heat=heat))
         error = float(abs(target-rises).max())
@@ -49,6 +57,12 @@ def path(steps=2, bins=1, chords=1, *, level=0, force_level=1, n=4,
                           pair_exceeded=any(r["pair_exceeded"] for r in rows),
                           work_J=math.fsum(s["heat"]["work_J"] for s in segments),
                           shoe_out_J=math.fsum(s["heat"]["shoe_out_J"] for s in segments)))
+        if sheets is not None:
+            change = float(abs(updated-sheets).max())
+            error = max(error, change)
+            trace[-1].update(shoe_update_K=trace[-1]["update_K"], platen_update_K=change,
+                             update_K=error)
+            sheets = updated
         if report_slip:
             trace[-1]["face_mean_slip_chord_m"] = math.fsum(
                 s["heat"]["slip_chord_integral_m3"] for s in segments)/1e-4
@@ -57,7 +71,7 @@ def path(steps=2, bins=1, chords=1, *, level=0, force_level=1, n=4,
         rises = target
     return dict(steps=steps, bins=bins, chords=chords, level=level, force_level=force_level,
                 n=n, platen_K=platen_K, tolerance_K=tolerance_K, converged=error <= tolerance_K,
-                trace=trace, segments=segments,
+                trace=trace, segments=segments, platen=platen,
                 delta_force_N=np.subtract(trace[-1]["force_N"], trace[0]["force_N"]).tolist(),
                 delta_work_J=trace[-1]["work_J"]-trace[0]["work_J"])
 
