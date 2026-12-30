@@ -16,10 +16,10 @@ def split(row, t):
     return left, right[::-1]
 
 
-def intervals(panels, edges, sign):
+def intervals(panels, edges, sign, ratios):
     pos = Q()
     index = 0
-    for width, end, total, _ in panels:
+    for (width, end, total, _), k in zip(panels, ratios, strict=True):
         stop = pos+width
         z, t = sign*end, sign*total
         z[0] -= 1
@@ -30,17 +30,17 @@ def intervals(panels, edges, sign):
             fraction = (right-pos)/(stop-pos)
             u, z = split(z, fraction)
             v, t = split(t, fraction)
-            yield index, right-pos, u, v
+            yield index, right-pos, u, v, k
             pos = right
             if pos == edges[index+1]:
                 index += 1
 
 
-def pieces(panels, edges, sign, depth):
-    for index, width, u, v in intervals(panels, edges, sign):
+def pieces(panels, edges, sign, depth, ratios):
+    for index, width, u, v, k in intervals(panels, edges, sign, ratios):
         for lo, hi, q, w in bins(u, v, width, depth):
             if lo > 0:
-                yield index, w, True, 2*lo**2+(max(Q(), q)/2)**2
+                yield index, w, True, (1+k)*lo**2+k*(max(Q(), q)/(1+k))**2
             elif hi < 0:
                 yield index, w, False, hi**2
             else:
@@ -61,18 +61,19 @@ def radius(square):
     return F*Q(root+(root**2 < square*scale**2), scale)
 
 
-def work(panels, edges, sign, gap, weights, depth):
+def work(panels, edges, sign, gap, weights, depth, ratios):
     """Pair positive dual pressure with piecewise constant virtual motion."""
     trial = [[Q(), Q()] for _ in weights]
-    for k, width, _, t in intervals(panels, edges, sign):
+    integrated_ratios = [Q() for _ in weights]
+    for k, width, _, t, ratio in intervals(panels, edges, sign, ratios):
+        integrated_ratios[k] += width*ratio
         for j, bound in enumerate(positive_mean(t, depth)):
-            trial[k][j] += F*width*bound/2
-    widths = [b-a for a, b in zip(edges, edges[1:])]
-    joint_radius = radius(gap*sum(d*w*w for d, w in zip(widths, weights)))
+            trial[k][j] += F*width*bound*ratio/(1+ratio)
+    joint_radius = radius(gap*sum(d*w*w for d, w in zip(integrated_ratios, weights)))
     independent = [Q(), Q()]
     center = [Q(), Q()]
     forces = []
-    for (lo, hi), width, weight in zip(trial, widths, weights):
+    for (lo, hi), width, weight in zip(trial, integrated_ratios, weights):
         r = radius(gap*width)
         forces.append([max(Q(), lo-r), hi+r])
         for totals, values in ((independent, forces[-1]), (center, (lo, hi))):
@@ -82,7 +83,7 @@ def work(panels, edges, sign, gap, weights, depth):
              min(independent[1], center[1]+joint_radius)]
     return dict(forces_N=forces, independent_N=independent, joint_N=joint,
                 radius_N=joint_radius, separate_radius_N=sum(
-                    abs(w)*radius(gap*d) for w, d in zip(weights, widths)))
+                    abs(w)*radius(gap*d) for w, d in zip(weights, integrated_ratios)))
 
 
 def contrast(rows, gap, rates):
@@ -101,7 +102,7 @@ def contrast(rows, gap, rates):
     return [center-affordable(decrease, gap), center+affordable(increase, gap)]
 
 
-def stripes(panels, gap, cuts, weights, depth, *, include_work=False):
+def stripes(panels, gap, cuts, weights, depth, *, include_work=False, ratios=None):
     edges = [Q(), *map(Q, cuts), Q(1)]
     widths = [b-a for a, b in zip(edges, edges[1:])]
     weights = list(map(Q, weights))
@@ -110,9 +111,12 @@ def stripes(panels, gap, cuts, weights, depth, *, include_work=False):
         raise ValueError("increasing interior cuts, one weight per strip, nonnegative gap and depth")
     if any(w <= 0 for w, *_ in panels) or sum(w for w, *_ in panels) != 1:
         raise ValueError("positive panel widths must sum to one")
+    ratios = (Q(1),)*len(panels) if ratios is None else tuple(map(Q, ratios))
+    if len(ratios) != len(panels) or min(ratios) <= 0:
+        raise ValueError("one positive stiffness ratio per panel required")
     output = []
     for sign in (1, -1):
-        rows = list(pieces(panels, edges, sign, depth))
+        rows = list(pieces(panels, edges, sign, depth, ratios))
         rates = [w/d for w, d in zip(weights, widths)]
         joint = contrast(rows, gap, rates)
         bounds = []
@@ -126,7 +130,7 @@ def stripes(panels, gap, cuts, weights, depth, *, include_work=False):
                 separate[j] += value
         output.append(dict(fractions=bounds, independent=separate, joint=joint))
         if include_work:
-            output[-1]["work"] = work(panels, edges, sign, gap, weights, depth)
+            output[-1]["work"] = work(panels, edges, sign, gap, weights, depth, ratios)
     return output
 
 
