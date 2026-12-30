@@ -2608,3 +2608,58 @@ these schedules and assumptions. At 98 ms it remains unresolved.
 No arithmetic enclosure. 两列分别给出两档损失的条件数值下限。
 计滞后面积后 82 毫秒仅在所选时序与假设下略超 0.1 K，98 毫秒
 仍未决。未认证舍入。
+
+### All retained schedules with bounded age / 更新年龄受限的全部时序
+
+```sh
+os-physics examples/clock_labels.json
+python -Werror -m benchmarks.fin_held_cover ../50ss1.csv ../50ss2.csv examples/clock_labels.json \
+  --period-us 98000 --max-missed 1 --jitter-us 5000 --loss .9 1 --cells 96 > cover.json
+python -c 'import json,sys; print(json.load(sys.stdin)["reference"])' <cover.json
+```
+
+Repeat with loss 1 1.1 and max-missed 2. Unlike a single selected
+schedule, this relaxation covers all phases with nominal age at most
+2D=(max_missed+1)·period. Even the two channels can have different
+ages. The supplied period is an upper bound. Use printed labels t,
+serial spacing s=100 µs, independent read jitter ±J and exact start/end
+marks as synthetic assumptions. A retained nominal time for channel
+i=1,2 (TC2, TC3) is t+i s+j−u with |j|≤J and 0≤u≤2D. The physical
+clock is a t + e(t) with common scale a≤A, residual bound R over
+labels and residual rate bound r **also on the extensions outside**
+the checked range.
+
+Project to physical time a(t+s−D). The shift cost in seconds is at most
+
+    R + A [D + J + (i−1)s] + r [max(i s, |i s−2D|) + J].
+
+Use this times near slew for TC2, add the TC3 shift to the 10 ms
+skew allowance and charge the far drift at physical sample time.
+Use the existing affine clock and thermal relaxations, with lag area
+and layer tents. Set the initial profile and zero of drift at a(s−D)
+relative to the first label. The near indication must satisfy the slew
+limit throughout any extension before and after the projected history.
+Far rows reaching outside are omitted. Moving this origin changes the
+initial assumptions from the fixed-schedule calculation. Both 82 and
+98 ms fit the stated age bounds.
+
+With synthetic clock checks and 5 ms jitter, the two loss ranges give
+numerical floors of .054162 and .054009 K for at most one consecutive
+loss, .031844 and .031536 K for at most two. The 16-cell first check
+gave .033508 K. A 5 mK error allowance remains insufficient under
+this transfer model. The 0.1 K question is unresolved. These are
+conditional calculations on both scored records without full rounding
+control or independent instrument timing data.
+
+假定名义更新年龄在 0 和 2D 之间，2D 为周期上限乘最大连续漏更次数
+加一的因子。打印标签 t，串行间距 s，两路名义读取时间为 t+i s 加
+独立抖动，i 为 1、2。允许两路更新年龄任意不同。假设有精确起止校时，
+残差速率界延伸到记录之外。将更新时刻投影至 a(t+s−D)，按上式
+给近端示值增加限速乘时间偏差，远端增加偏移与实际采样时刻的零漂。
+相对首标签在 a(s−D) 施加初态与漂移起点，故与固定时序例的初态
+假设不同。近端限速需覆盖延长段，超出范围的远端时刻删去。
+
+周期上限 98 毫秒，读取抖动 5 毫秒，两档损失下最多连续漏一次时
+条件下限约 .054162 与 .054009 K，最多连续漏两次时约 .031844 与
+.031536 K。此传热模型下单靠 5 毫开尔文误差仍不足，0.1 K 未决。
+未认证舍入，校时仅为合成假设。
