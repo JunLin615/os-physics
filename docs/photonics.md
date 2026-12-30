@@ -1163,3 +1163,51 @@ uncertainty and any failure of continuum conduction at this scale.
 情形。归一化体积内积下，用首个遗漏波数平方的最小值、热源均方根和
 探头体积分数按上式限制余项。只计级数截断，不含浮点、光学空间离散、
 材料或纳米尺度连续传热假设误差，不是实测。
+
+### Worst feasible peak / 可行分流中的最高温升
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.cube_peak
+python -m benchmarks.cube_peak --n 64 --cells 128
+python -m benchmarks.cube_peak --n 96 --cells 160
+```
+
+Keep the preceding block, source templates, total and detector interval.
+Linearly mix both endpoint probe enclosures. Intersect the lower and
+upper lines with the detector limits. Full containment gives an inner
+share interval, possible overlap gives an outer one. The pointwise
+response is affine in share, so the maximum over space is convex.
+An upper bound at both outer endpoints covers every feasible share.
+Each inner endpoint supplies a feasible lower witness. A missing inner
+interval cannot establish infeasibility.
+
+For the positive Laplacian A with these mixed boundary conditions,
+integrate exp(−sA)q over s from zero to infinity (k=1, s in m²).
+Up to τ=12/L the maximum principle bounds the contribution between
+0 and τ max(q). L=(π n / 80 nm)² is a lower bound on omitted eigenvalues.
+For the rest the retained coefficients have factor exp(−τλ)/λ.
+By Cauchy–Schwarz, omitted terms at any point contribute at most
+
+```
+RMS(q) exp(−τL/2) sqrt(8 product_i(1 + length_i/(2 sqrt(π τ)))) / L .
+```
+
+Use squared basis amplitudes at most 8, split exp(−2τλ) into two
+factors and bound each 1D Gaussian sum by its zero mode plus its
+integral. For the retained coefficients c, trilinear interpolation
+from spacing h has error at most h² sqrt(8) sum(|c|λ)/8 by successive
+linear interpolation and the second derivative bound. Subtract the
+spectral radius from the largest grid sample for a lower bound. Add
+all three radii for an upper bound. With n=96 the worst peak lies in
+[5.4373, 5.4571] mK, rounded outward. As before this is a mathematical
+model estimate excluding roundoff, optical errors and measured data.
+
+沿用上节固定输入。把分流两端的探头包络线性组合，完全落入观测区间
+得到内集，可能相交得到外集。每点温升对分流为仿射，空间最大值为凸函数，
+故外集两端给出全部可行分流的上界，内集端点提供下界见证。内集空不能
+判定无解。对正拉普拉斯算子用热半群积分，前段由最大值原理限制在零与
+τ max(q) 之间，后段遗漏项用柯西不等式、基函数平方上界 8 和高斯和积分
+上界按上式控制。保留项用三轴线性插值的二阶导数界，网格最大值减谱余项
+得到下界，加上三项误差得到上界。n=96 时最坏峰值向外取整为
+[5.4373, 5.4571] mK，仅针对上述数学模型，不含舍入和光学误差，非实测。
