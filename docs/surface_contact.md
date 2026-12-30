@@ -3746,3 +3746,21 @@ positive temperatures for arbitrary steps.
 乘起末温度相加得到流出热量。分片三点高斯积分覆盖时间四次项。允许双向
 换热，轨迹给定，未更新热膨胀，任意步长不保证保正。
 `PYTHONPATH=.:tests python -m unittest test_track_exchange`
+
+`python -m benchmarks.platen_feedback` slides a lumped 0.01 J/K shoe
+at 80 mm/s over an insulated 10 × 10 × 1 mm thin P1 plate (10 W/m/K,
+1 MJ/m³/K). All temperatures are rises. A synthetic 10 N preload grows
+by 2 N/K of shoe rise. Kinetic friction 0.2, equal heat shares and
+conductance 0.001 W/K per N couple both temperatures to load during
+each step. Use `run(4, 8, 0., return_stroke=True)` for the constant
+load control (32 mJ). Only a bracketed positive load is sought, with
+no uniqueness guarantee. Retain unresolved steps. Normal elastic work,
+stick, wear and finite patch regularization are omitted.
+
+绝热薄板 10 × 10 × 1 mm，导热率 10 W/(m K)、体热容 1 MJ/(m³ K)，
+垫块热容 0.01 J/K。合成全滑移 80 mm/s，预紧 10 N 随垫块温升每 K
+加 2 N，摩擦系数 0.2，热平分，热导每 N 为 0.001 W/K。输出均为温升。
+仅取括区正载荷根，未证明唯一性。无正根括区保留未决。忽略法向弹性功、
+粘着、磨损及有限面积正则化。固定 16 步，面内 2、4、8 等分末载荷
+11.655、11.663、11.720 N，板峰升温 0.158、0.222、0.707 K。
+点源峰值对网格敏感，不能外推连续体。
