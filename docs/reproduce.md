@@ -1584,3 +1584,44 @@ The exact result here is conditional on the assembled bulk, load and
 one thermal iterate. It does not identify the physically correct branch.
 C 增量和在位移舍入前已超人为门槛。精确结果只针对固定组装量和该次
 热迭代，不能确定物理支路。
+
+### Temperature quantization / 温度舍入
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.shoe_quantization --tolerance 1e-8 --native
+```
+
+Use the same rounded middle seed. On this isothermal coupon with ν=0,
+one second, no reversible heat and full contact or separation, the scalar
+map is ΔT=20hp/(ρcL+hp), p′=max(0,(αLΔT−g)/(1/k+L/E)). Here h is the
+pressure slope, g the gap, k the stop stiffness per area. Compare exact
+fractions of binary inputs to decimal design values. Round only one stage
+to binary64 on each iteration. The lower-first control moves only the
+first rounded absolute temperature down one neighbour and then rounds
+absolute temperatures normally. Compare the synthetic native calculation
+separately. The scalar model drops spatial assembly and solver errors.
+
+同一舍入后中间初压，等温、泊松比零、一步一秒、无可逆热，接触全开
+或全闭。上式 h 是压力换热斜率，g 为间隙，k 为单位面积限位刚度。
+按双精度输入的精确分数复算，对照十进制设计值。每轮仅一个阶段舍入。
+lower_first 仅第一轮将绝对温度再降一个相邻浮点数，后续正常舍入绝对
+温度。另跑原生合成算例。标量对照不含空间组装和求解误差。
+
+| Rounded stage 舍入阶段 | First p′−p 首差 Pa | Iterations 轮数 | Final 末温 K |
+|---|---:|---:|---:|
+| None 无 | +7.219e−10 | 1 | 306.05433 |
+| Rise 温升 | +5.694e−10 | 1 | 306.05433 |
+| Pressure 压力 | +6.985e−10 | 1 | 306.05433 |
+| Absolute 绝对温度 | +1.812e−8 | 51 | 316.51710 |
+| Lower first 首轮下移 | −2.869e−8 | 25 | 300 |
+
+The A native solve ends at 300 K in 26 iterations with first **absolute**
+mismatch 2.841e−8 Pa. Its first temperature matches the lower neighbour.
+That agreement alone cannot isolate the cause. All five scalar controls
+accept immediately at the default 0.01 Pa. This stress case starts at a
+repelling implicit root.
+
+A 原生首轮温度恰与较低邻点相同，首差绝对值 2.841e−8 Pa，26 轮至
+300 K。相符不足以断定成因。默认 0.01 Pa 下五种标量对照都首轮接受。
+该人为压力检验从排斥型隐式根出发。
