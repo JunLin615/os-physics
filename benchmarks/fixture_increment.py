@@ -10,7 +10,7 @@ def contact_return(trace, penetration, reference, changed):
     return trace.T @ ((reference-changed) @ penetration)
 
 
-def propagate(mass, endpoints, change, probe, dt, gate, *, defects=None):
+def propagate(mass, endpoints, change, probe, dt, gate, *, defects=None, motion=None):
     """Propagate initial, contact and optional saved equation defects."""
     if not endpoints or not 0 < dt < np.inf:
         raise ValueError("positive time step and endpoint records required")
@@ -26,6 +26,8 @@ def propagate(mass, endpoints, change, probe, dt, gate, *, defects=None):
     v, a = np.zeros_like(u), np.zeros_like(u)
 
     def save(i):
+        if motion is not None:
+            motion.append((u.sum(axis=1), v.sum(axis=1)))
         tilt, rate = probe @ u, probe @ v
         for key, x, y in zip(rows, (*tilt, tilt.sum()), (*rate, rate.sum()), strict=True):
             rows[key].append(dict(time_s=i*dt, tilt_nrad=x, tilt_rate_nrad_s=y))
