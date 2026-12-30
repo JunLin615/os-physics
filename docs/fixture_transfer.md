@@ -2640,3 +2640,55 @@ undetected extra peak can still invalidate its interpretation.
 基准，阻尼倍数为 s 时先将局部频移导数除以 s。仅在相邻成功样本之间
 查找变号，要求仅发现一个内部极大值，强于区间两端且曲率为负。
 需检查失败区间及中间试算。斜率零点仅为转折候选，仍可能换支或漏峰。
+
+### Screen for missed compliance peaks / 筛查漏检柔度峰
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for s in 1 .5; do
+  for n in 1 2; do
+    python -m benchmarks.fixture_band_envelope --scale "$s" --factor "$n" --tolerance 1e-9 --budget 32
+  done
+done
+```
+
+For the same collocated unit load p, symmetrize the assembled matrices
+to remove small antisymmetric roundoff. Assume positive definite mass,
+positive mass damping and positive semidefinite bulk stiffness. Then
+C is positive definite. On each interval in angular frequency ω > 0,
+linearly interpolate the endpoint displacements X. The force residual
+r = p−DX gives the identity
+
+    h = pᵀ D⁻¹ p = Xᵀ(p+r) + rᵀ D⁻¹ r,
+    |rᵀ D⁻¹ r| ≤ (r* C⁻¹ r)/ω.
+
+The first line uses transpose without conjugation. For the inequality,
+scale D on both sides by C⁻¹ᐟ². The result has a real symmetric part
+plus iωI, so its inverse norm is at most 1/ω. Use cubic Bernstein
+controls for r and quartic controls for Xᵀ(p+r). By convexity the
+cubic controls of r individually evaluated in the damping energy,
+divided by the left angular frequency, bound the error as a Bernstein
+polynomial. Elevate this bound to degree four, add the magnitudes of
+the corresponding readout controls and take the largest coefficient.
+
+Bisect the interval with greatest upper estimate. Compare it with the
+best sampled lower estimate, retaining every interval that can still
+contain a global maximum. Only the amplitude gap drives termination.
+The frequency range may remain broad or disconnected. Exceeding the
+refinement budget with too large a gap leaves the result unresolved.
+This check is conditional on exact arithmetic for the symmetric
+discretization. Linear solves and rounding have no verified enclosure.
+Neither continuity of the peak branch nor continuum accuracy follows.
+
+在同一施力与观测测区，先对装配矩阵取对称部分以去除微小反对称舍入差。
+假设质量正定、质量阻尼系数为正、体刚度半正定，故 C 正定。在正角频率
+区间上线性插值两端位移得 X，按上式由力残差 r 修正柔度。等式使用
+普通转置。将 D 两侧同乘 C⁻¹ᐟ² 得实对称矩阵加 iωI，逆矩阵范数至多
+1/ω。以三次 Bernstein 系数表示 r，以四次系数表示修正值。由凸性，
+对各残差系数求阻尼逆矩阵二次型并除以左端角频率得到误差上界多项式。
+升至四次，与修正值各系数的模相加，取最大系数。
+
+每轮二分上估计最大的区间，与已采样下估计的最大值比较，保留所有仍
+可能含全局峰的区间。仅以幅值缺口判断，频率区间可能较宽或不连通，
+耗尽预算仍超限则未决。仅针对精确算术下的对称离散模型，未包围浮点和
+求解误差，不能据此认定峰支连续或连续体精度。
