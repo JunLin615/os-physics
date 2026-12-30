@@ -2439,3 +2439,34 @@ work, changing area and temperature feedback.
 分离时仅交换 B 侧配对，回程平均界面耗散从 0.10671 增至 0.43187 J/m²，
 黏性耗散从 0.32052 变为 0.40558 J/m²。标量、给定配对、分段恒速恒上限，
 未计惯性、法向功、面积变化与温度反馈。
+
+#### Strip equilibrium / 条带平衡
+
+Run `OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_strip_balance`.
+For one stroke from zero anchors, recompute both the positive-pressure
+mass and the Coulomb return on the clipped x+ patch after each elastic
+update. Apply both nodal fields to the solid. Relax by 1/2, stopping
+at a maximum free residual of 10⁻¹⁰ N or reporting failure after 80
+updates. The function returns the residual sequence, fields and
+endpoint losses. The fixed control matches the semi-analytic strip
+force within 2 nN at quadrature level 3. The frictionless elastic
+control checks against clipped Newton equilibrium.
+
+In the synthetic elastic case with one division, levels 0 → 3 move
+Fz from 5.02953 to 5.02608 mN. At level 2 with two and four divisions,
+compression changes from 1.89719 to 1.67842 N and endpoint loss from
+0.91880 to 0.81006 µJ. Tangential force stays below the integrated cap,
+but the corner offset still exceeds 3.05 µm in all these runs. Keep
+the original sampled failure. This separate balance does not carry
+history, correct pairing, return heat or bound spatial error.
+
+零锚点单步。每次弹性更新后在 x+ 面裁切正压区，重算法压质量矩阵及
+库仑返回，两者节点力同时回传实体。松弛 1/2，自由残差最大值达 10⁻¹⁰ N
+停止，80 次仍不达则报错。返回残差序列、场与端点损失。固定对照三级
+求积与半解析合力差小于 2 nN，无摩擦另以裁切牛顿平衡复核。
+
+合成可变形算例一等分，零至三级使 Fz 从 5.02953 变为 5.02608 mN。
+二级求积下二至四等分，压力合量从 1.89719 变为 1.67842 N，端点耗散
+从 0.91880 变为 0.81006 µJ。切向合力低于积分上限，角点偏移仍均超
+3.05 µm。保留原采样失败。独立平衡不传历史、不修正配对、未返热，
+未定界空间误差。

@@ -1,0 +1,72 @@
+"""Rebalance the tilted shoe under clipped normal and tangential loads."""
+import json
+import math
+
+import numpy as np
+
+from os_physics import _sparse, solid
+from os_physics.contact_front import integrate
+from os_physics.contact_heat import operator
+from .shoe_solid import case
+
+
+def compare(divisions=1, level=1, fixed=False, tolerance_N=1e-10, iterations=80,
+            relaxation=.5, pair_limit_m=3.05e-6, mu=.2):
+    """One endpoint step from zero anchors, with the x+ face against a rigid stop."""
+    if (type(iterations) is not int or iterations < 1 or not 0 < relaxation <= 1
+            or not 0 < tolerance_N < math.inf or not 0 < pair_limit_m < math.inf):
+        raise ValueError("positive iteration budget, tolerance, limit and relaxation <=1 required")
+    data = case(divisions, 0, 1, mu)
+    patch, = data["patches"]
+    body = data["structure"]
+    body["alpha_laws"] = [solid._expansion(m) for m in body["materials"]]
+    if fixed:
+        body["fixed"] = list(range(3*len(body["nodes_m"])))
+    x, K, base, free, records, _ = solid._assemble(**body)
+    faces = np.array(patch["faces"])
+    nodes = np.unique(faces)
+    local = np.searchsorted(nodes, faces)
+    yz = x[nodes, 1:]
+    # Ensure counterclockwise in (y,z).
+    for f in local:
+        if np.linalg.det(yz[f[1:]]-yz[f[0]]) < 0:
+            f[1], f[2] = f[2], f[1]
+    support = np.cross([1e-4, 0., -1e-4], x[nodes])+[-2.1e-6, 0., 0.]
+    solve = _sparse.factor(K[free][:, free], "fix the base") if len(free) else None
+    u = np.zeros_like(base)
+    errors = []
+    for step in range(iterations+1):
+        relative = u.reshape(-1, 3)[nodes]-support
+        pressure = patch["kn_Pa_m"]*(relative[:, 0]-patch["gap_m"])
+        tangent = relative[:, 1:]
+        trial = -patch["kt_Pa_m"]*tangent
+        shear = integrate(yz, local, pressure, trial, mu, patch["kt_Pa_m"], level)
+        normal = operator(x[nodes], local, pressure, 1.) @ np.ones(len(nodes))
+        forces = np.zeros_like(x)
+        forces[nodes, 0] = -normal
+        forces[nodes, 1:] = shear["nodal_N"]
+        residual = K @ u-base-forces.ravel()
+        error = float(np.max(abs(residual[free]), initial=0.))
+        errors.append(error)
+        if error <= tolerance_N:
+            break
+        if step == iterations:
+            raise RuntimeError(f"strip balance unresolved, residual {error} N")
+        u[free] -= relaxation*solve(residual[free])
+    offset = float(np.linalg.norm(tangent, axis=1).max())
+    return dict(divisions=divisions, level=level, fixed=fixed, mu=mu, iterations=step,
+                residual_N=errors, max_pair_offset_m=offset, pair_limit_m=pair_limit_m,
+                pair_exceeded=offset > pair_limit_m, force_N=forces.sum(axis=0).tolist(),
+                cap_margin_N=float(mu*normal.sum()-np.linalg.norm(shear["force_N"])),
+                nodes=nodes.tolist(), shear=shear,
+                structure=solid._fields(body["frame"], x, K, free, records, u, residual))
+
+
+if __name__ == "__main__":
+    for n, level, fixed in ((1, 0, True), (1, 3, True), (1, 0, False), (1, 3, False),
+                            (2, 2, False), (4, 2, False)):
+        row = compare(n, level, fixed)
+        print(json.dumps({k: v for k, v in row.items() if k not in
+                          ("structure", "nodes", "shear", "residual_N")} |
+                         dict(error_N=row["residual_N"][-1], loss_J=row["shear"]["loss_J"]),
+                         allow_nan=False))
