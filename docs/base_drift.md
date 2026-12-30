@@ -6272,3 +6272,58 @@ mesh the largest error is 11.1031 nm in gate four.
 保留区间。计模态尾项，未认证浮点误差。六档任取一个共用测点仍超
 10 nm。24×2×2 标准剖分在 (85.360375,85) mm 复算得第四窗最坏
 11.1031 nm。保留原留出失败。
+
+### Can a positive footprint hide a failure? / 正权测区会掩盖失败吗？
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.base_probe_wave_locus --n 26
+for n in 12 24 25 26 27 28; do
+  python -Werror -m benchmarks.base_probe_wave_weights --n "$n"
+done
+python -Werror -m benchmarks.base_probe_wave_weights --pair
+python -Werror -m benchmarks.base_probe_wave_weights --emit-pair | os-physics --analysis base_history - --fields count,relative_probes/0x/candidates/0/predicted_m
+```
+
+On the same position box allow **one** nonnegative, normalized spatial
+distribution shared by all gates and axes. Each interior point equals
+a convex combination of the clipped vertices in its own triangle,
+preserving position and all six vector readings. Thus allowing all
+vertices together covers every distribution including point masses.
+Apply the preceding support bounds to this combined set. For a fixed
+centroid at (103,81) mm use two additional equality constraints after
+mapping the box to [−1,1]². Subtracting any linear function of the
+normalized position leaves the objective's lower support unchanged
+in expectation. Use the equality multipliers for its slopes. Cancel a
+candidate centroid residual e by adding mass ‖e‖∞ at −e/‖e‖∞ via the
+four corners and renormalizing. As before, exclude rounding error.
+
+| Axial cells 轴向格 | Free centroid 自由中心 nm | Fixed centroid 固定中心 nm |
+|---|---|---|
+| 12 | 22.760–22.763 | 24.540–24.541 |
+| 24 | 10.536–10.537 | 11.642–11.643 |
+| 25 | 10.069–10.072 | 11.159–11.160 |
+| 26 | 9.640–9.641 | 10.790–10.791 |
+| 27 | 9.242–9.243 | 10.543–10.544 |
+| 28 | 8.872–8.873 | 10.339–10.340 |
+
+These are best achievable peak error norms at 2×2 transverse cells.
+At 26 axial cells even the best single location gives 10.183–10.184
+nm. But 2 mm squares at (80,84) and (126,78) mm weighted .707 and
+.293 give 9.88653 nm in the worst gate. Their means equal centre
+readings by checked affine coverage. Their joint centroid moves.
+With the nominal centroid fixed no nonnegative common weighting
+achieves 10 nm on this mesh. This example uses the scored pulse
+afterwards and does not revise any holdout.
+
+在同一位置盒允许全部轴、全部窗共用同一非负归一权重。各点可由
+所在裁剪多边形的顶点凸组合表示，同时保持位置与读数，故合并全部
+顶点即可覆盖含点质量的任意分布。固定中心时将坐标归一至
+[−1,1]²，增加两个均值等式。下支撑减去坐标线性项后均值不变，
+斜率取等式乘子。候选中心误差按上式由四角反向配重校正。未计舍入。
+
+表列横向 2×2 时可达最小峰值。轴向 26 格任意单点至少 10.183 nm，
+但中心在 (80,84)、(126,78) mm 的两个边长 2 mm 方斑按 .707、
+.293 加权后峰值仅 9.88653 nm。已核对各斑的仿射覆盖。此时联合
+中心移位。若中心固定在原测点，任意共同非负权重仍超 10 nm。
+本例为已用输入上的事后分析，保留原失败。

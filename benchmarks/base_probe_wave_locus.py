@@ -31,13 +31,29 @@ def clip(triangle, low, high):
     return np.array(poly).reshape(-1, 3)
 
 
-def minimum(values, tolerance, limit):
+def minimum(values, tolerance, limit, positions=None):
     """Peak over gates at a convex combination of vertices. Inputs in nm."""
     count = len(values)
     point = np.ones(count)/count
+    constraints, target = np.ones((1, count)), [1.]
+    if positions is not None:
+        # Positions are normalized to a box with centre zero and corners ±1.
+        signs = np.array([[-1., -1.], [1., -1.], [-1., 1.], [1., 1.]])
+        corners = np.argmin(np.linalg.norm(signs[:, None]-positions, axis=2), axis=1)
+        if not np.allclose(positions[corners], signs, rtol=0., atol=1e-12):
+            raise ValueError("require all four normalized corners")
+        constraints = np.vstack((constraints, positions.T))
+        target = [1., 0., 0.]
     upper, lower = np.inf, 0.
     supports = []
     for step in range(limit):
+        if positions is not None:
+            # Repair any residual centroid by mixing in the opposite boundary point.
+            residual = point @ positions
+            size = np.max(abs(residual))
+            if size:
+                point[corners] += size*np.prod(1-signs*residual/size, axis=1)/4
+                point /= point.sum()
         samples = np.einsum("v,vgi->gi", point, values)
         norms = np.linalg.norm(samples, axis=1)
         if norms.max() < upper:
@@ -48,7 +64,8 @@ def minimum(values, tolerance, limit):
         supports.append(values[:, j] @ (samples[j]/norms[j]))
         result = linprog(np.r_[np.zeros(count), 1.],
                          np.column_stack((supports, -np.ones(len(supports)))),
-                         np.zeros(len(supports)), np.r_[np.ones(count), 0.][None], [1.],
+                         np.zeros(len(supports)),
+                         np.column_stack((constraints, np.zeros(len(target)))), target,
                          bounds=[(0., None)]*count+[(None, None)], method="highs",
                          options={"dual_feasibility_tolerance": 1e-9,
                                   "primal_feasibility_tolerance": 1e-9})
@@ -58,7 +75,10 @@ def minimum(values, tolerance, limit):
         point /= point.sum()
         dual = np.maximum(0., -result.ineqlin.marginals)
         if dual.sum() > 0:
-            lower = max(lower, np.min((dual/dual.sum()) @ supports))
+            affine = (dual/dual.sum()) @ supports
+            if positions is not None:
+                affine -= positions @ result.eqlin.marginals[1:]
+            lower = max(lower, np.min(affine))
     return float(lower), float(upper), witness, step+1
 
 
@@ -82,29 +102,37 @@ def tip(n, k, mirror):
     return np.asarray(grid["nodes_m"])[nodes, 1:], ids[grid["faces"]["x+"]], readings
 
 
-def study(n=12, k=2, mirror="", y_mm=24., z_mm=4., tolerance_nm=.002, limit=80):
+def polygons(n, k, mirror, y_mm, z_mm):
     radius = np.array([y_mm, z_mm])*.001
     lo, hi = POINT[1:]-radius, POINT[1:]+radius
     distance = min(*lo, *np.subtract(SIZE[1:], hi))
     if (not np.all(radius > 0) or distance <= 0
             or hypot(SIZE[0], distance)/SPEED[0] <= EDGES[-1]):
         raise ValueError("probe region must lie entirely before the side arrival")
-    if not 0 < tolerance_nm < np.inf or type(limit) is not int or limit < 1:
-        raise ValueError("positive tolerance and integer budget required")
     field, triangles, readings = tip(n, k, mirror)
     reference, tail = modes()
     margin = np.linalg.norm(tail)*1e9
     error = (readings-reference)*1e9
-    lower, best, worst = np.inf, np.inf, -np.inf
-    faces = 0
+    pieces = []
     for indices in triangles:
         triangle = field[indices]
         bary = clip(triangle, lo, hi)
         if not len(bary):
             continue
-        faces += 1
         points = bary @ triangle
         values = np.einsum("ij,jgk->igk", bary, error[indices])
+        pieces.append((points, values))
+    if not pieces:
+        raise ArithmeticError("empty tip coverage")
+    return pieces, margin
+
+
+def study(n=12, k=2, mirror="", y_mm=24., z_mm=4., tolerance_nm=.002, limit=80):
+    if not 0 < tolerance_nm < np.inf or type(limit) is not int or limit < 1:
+        raise ValueError("positive tolerance and integer budget required")
+    pieces, margin = polygons(n, k, mirror, y_mm, z_mm)
+    lower, best, worst = np.inf, np.inf, -np.inf
+    for points, values in pieces:
         peaks = np.linalg.norm(values, axis=2).max(axis=1)
         if peaks.max() > worst:
             worst, maximum = peaks.max(), points[peaks.argmax()]
@@ -112,9 +140,7 @@ def study(n=12, k=2, mirror="", y_mm=24., z_mm=4., tolerance_nm=.002, limit=80):
         lower = min(lower, floor)
         if bound < best:
             best, location = bound, witness @ points
-    if not faces:
-        raise ArithmeticError("empty tip coverage")
-    return dict(cells=[n, k, k], mirror_axes=mirror, half_width_mm=[y_mm, z_mm], faces=faces,
+    return dict(cells=[n, k, k], mirror_axes=mirror, half_width_mm=[y_mm, z_mm], faces=len(pieces),
                 minimum_peak_nm=[float(max(0., lower-margin)), float(best+margin)],
                 maximum_peak_nm=[float(max(0., worst-margin)), float(worst+margin)],
                 minimum_witness_yz_m=location.tolist(), maximum_witness_yz_m=maximum.tolist(),
