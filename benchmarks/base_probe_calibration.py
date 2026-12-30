@@ -2,6 +2,8 @@
 import argparse
 import json
 
+import numpy as np
+
 from .base_probes import request
 
 
@@ -19,8 +21,15 @@ def calibrated():
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--count", type=int)
+    parser.add_argument("--delay-cells", type=int)
+    parser.add_argument("--third", action="store_true")
     args = parser.parse_args()
     data = calibrated()
+    probe = data["relative_probes"]["side"]
+    if args.third:
+        probe["windows_s"].append([.03, .04])
+    if args.delay_cells is not None:
+        probe["delay_knots_s"] = np.linspace(-.001, .001, args.delay_cells+1).tolist()
     if args.count is not None:
         data["count"] = args.count
         data["relative_probes"]["side"]["tail_correction"] = True

@@ -7117,3 +7117,48 @@ all_modes_response。对每个响应节点取可用的尾项区间交集并加�
 端点再优化。结果针对相同网格、固定时钟的完整模态基。原拟合保留。
 合成两模态即使加校正仍仅得 [0,97.82] µm，三模态约 .30852 µm。
 不含浮点和网格误差，下界为零不能证明一致。
+
+### Common prediction delay and response / 响应与共同预测延迟
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.base_probe_calibration --delay-cells 16 |
+  os-physics --analysis base_history - --fields relative_probes/side/candidates/0/delay_fit
+python -Werror -m benchmarks.base_probe_calibration --third --delay-cells 16 |
+  os-physics --analysis base_history - --fields relative_probes/side/candidates/0/delay_fit
+```
+
+With fit_response, supply delay_knots_s, a strictly increasing array of
+at least two shifts in seconds. Positive shifts move prediction gates
+later. Keep the measured log means fixed. The shifted exposures must
+stay inside the drive history. The lag starts at the original time.
+delay_fit uses the retained modes. Any all_modes_response still
+refers to unshifted gates.
+
+Fit a common table at each knot. Each of the two endpoint supports
+also applies throughout the cell. Bound the chord error for each
+sensitivity basis reading by interval length squared over eight times
+the smaller of the global acceleration cap and twice the speed cap
+divided by gate width. Subtract the corresponding allowance using
+absolute support weights. Minimize each projected chord over admissible
+response tables at each end, then take the smaller endpoint lower
+bound. The stronger of the two supports controls the cell. Take the
+lowest cell bound and the best actual knot witness over the search.
+Floating-point, model and spatial errors remain excluded.
+
+With ±1 ms and 16 intervals, the two-gate example allows 0 to
+.02150 µm minimum peak error. Adding the 30–40 ms log mean raises
+the bracket to [1.02115,1.02441] µm. The upper witness advances
+all three model gates by 1 ms. The third gate uses the same log.
+This is a sensitivity check with a hypothetical clock range.
+
+有 fit_response 时可给出严格递增的 delay_knots_s，单位秒。
+正值推迟预测窗，日志均值固定。移窗后须在驱动历史内，滞后初值时刻
+不变。delay_fit 使用保留模态，完整模态结果仍指未移窗情形。
+逐节点拟合共用表，各时段两端的支撑都可覆盖全段。各响应基函数
+示值的弦误差以时段长度平方除以八乘曲率界，曲率取全局加速度界
+和两倍速度界除窗宽的较小值。按支撑绝对值扣除余量，分别在两端
+对响应表最小化并取较小下界，再合用两个支撑。全域取最低下界和
+最佳实际节点见证。±1 ms、16 段时两窗为 [0,.02150] µm，加入同一
+日志 30–40 ms 窗后为 [1.02115,1.02441] µm，见证提前 1 ms。
+时钟范围为假设，不含浮点、模型与空间误差。
