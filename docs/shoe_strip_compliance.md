@@ -5924,3 +5924,25 @@ switches are 1/4, 1/2 and 3/4. Omitting the tie at 1/2 can loosen the
 bounds. 多割并列时，选中的直线可能仅在求值时刻最优。保留全部求值点
 到分段完成，再仅删共线点。上述四对在 1/4、1/2、3/4 切换，漏掉中间
 并列点可能使界偏宽。
+
+### Which time slots can be combined? / 哪些时段可合并计算？
+
+```sh
+PYTHONPATH=.:tests python -Werror -m unittest test_shoe_compact test_shoe_transport test_shoe_unmatched test_shoe_prefix_flow
+```
+
+When a slot on each side has just one possible partner, its path
+between two pieces has capacity equal to the smallest of the three
+arc capacities. Sum these capacities over private paths for the same
+pair. Any allowed sum can be split back by filling the paths in order.
+Keep the original arcs wherever either side competes. Whole-piece
+budgets and costs based on piece IDs therefore remain valid. When
+requesting a time-resolved witness the lower graph stays uncompressed.
+The synthetic mixed graph matches 7/4 J before and after compression.
+All eight ways to mark its three pairs give equal minimum costs.
+
+两侧时段都只有一个搭档时，两片之间该路径容量等于三段弧容量的最小值。
+同一配对的这类独占路径容量相加，容许总量可依次回填到原路径。任一侧
+存在竞争则保留原弧。整片预算及按片编号的费用不变。要求恢复时间明细
+时不压缩下界图。混合合成例压缩前后均匹配 7/4 J，三个配对的八种标记
+方式各自最小费用相同。

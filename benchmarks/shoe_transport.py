@@ -20,6 +20,28 @@ def _link(i, key):
     return ((i, key), i) if i[0] else (i, (i, key))
 
 
+def _compact(whole, graph, edges):
+    """Pool parallel paths whose slot capacities cannot be shared."""
+    degree = Counter(vertex for edge in edges for vertex in edge)
+    pooled = Counter()
+    result = dict(whole)
+    pairs = set()
+    for left, right in edges:
+        i, j = left[0], right[0]
+        path = ((i, left), (left, right), (right, j))
+        if degree[left] == degree[right] == 1:
+            pooled[i, j] += min(graph[link] for link in path)
+        else:
+            pairs.add((left, right))
+            for link in path:
+                result[link] = graph[link]
+    for (i, j), amount in pooled.items():
+        left, right = (i, (i, j, None)), (j, (i, j, None))
+        result[i, left] = result[left, right] = result[right, j] = amount
+        pairs.add((left, right))
+    return result, pairs
+
+
 def _group(rows, tolerance, depth, subdivisions, share, witness, *, audit=None, rate_cuts=False):
     whole = {}
     ends = set()
@@ -72,8 +94,7 @@ def _group(rows, tolerance, depth, subdivisions, share, witness, *, audit=None, 
                 if not value:
                     continue
                 upper[(i, slot), (j, slot)] = value
-                if audit is not None:
-                    pair_edges.add(((i, slot), (j, slot)))
+                pair_edges.add(((i, slot), (j, slot)))
                 if flag == "inside":
                     for side in (0, 1):
                         key = (slot, side)
@@ -81,6 +102,11 @@ def _group(rows, tolerance, depth, subdivisions, share, witness, *, audit=None, 
                         lower[edge] = min(lower[i, (i, key)], lower[(j, key), j])
                         rates[edge] = (i, j, x, y, side)
 
+    # All costs in the prefix and unmatched audits depend on piece IDs.
+    # Keep individual lower edges when recovering a witness in time.
+    upper, pair_edges = _compact(whole, upper, pair_edges)
+    if witness is None:
+        lower, _ = _compact(whole, lower, rates)
     low, residual = _flow(lower)
     high = _flow(upper)[0]
     if low > high:
