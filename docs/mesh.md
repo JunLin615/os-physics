@@ -2782,3 +2782,35 @@ fit can overshoot. Check extrema before using the returned field.
 热容为正且顶点共有，M½P 列满秩。能再现粗网格上全部分片线性场，
 包括线性梯度。残差与常数正交，故热量守恒。离散投影可能过冲，
 使用前应核对极值。
+
+### Held-out pulse margins / 留出补测的温度余量
+
+Use the unequal split command above with all three channels at unit
+scale (omit both channel options), `--fraction 0`, and replace
+`--sample-design` with
+
+```sh
+--spill-peak-W-m2 9000 --spill-rms-W-m2 5510 --spill-imbalance-W 0.02 --holdout-s .02
+```
+
+Try 0.03 W and hold out 60 or 100 ms separately or together. Use
+exact times from the pulse file. `neighborhood.causal.holdout` fixes
+the retained samples at their original outer allowances including
+timing, response and spatial heater costs. Minimize an extra signed
+radius in K applied only at the withheld times. Each pairwise
+difference gains twice that radius. One nuisance parameter vector
+must fit the entire schedule. A positive optimum excludes a common
+reading under these assumptions. Zero or negative leaves physical
+separation unresolved. Negative values describe algebraic slack
+and need not yield physical sensor radii. An impossible retained fit
+or an unverified optimum returns unresolved. This synthetic design
+test uses no independent measured data.
+
+沿用上文不同分流半径的命令，删除两项通道选项以使用三通道等比例，
+设 `--fraction 0`，将 `--sample-design` 换成上面的选项。另试 0.03 W
+以及单独或同时留出 60、100 ms。时刻须与补测文件一致。保留时刻固定
+原外包半径，包含时序、响应及加热分布代价。只对留出时刻最小化共同
+附加半径（K），每对读数差计两倍，全时序共用一组干扰参数。正值在
+给定条件下排除共同读数，非正值仍未决。负值表示代数松弛，未必对应
+物理可行的传感器半径。保留集不可行或未核实最优基均报未决。仅为
+合成设计比较，不含独立实测。
