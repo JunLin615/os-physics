@@ -12,7 +12,7 @@ from .panel_common_calibration import rebuild
 from .panel_common_pulse import columns
 from .panel_fraction_readout import CHANNELS, constraints
 from .panel_followup import direct_rise
-from .panel_heater_spill import bead_compliance, energy_lines, patch_limits, spill_cost
+from .panel_heater_spill import bead_compliance, energy_lines, patch_limits, spill_cost, spill_levels
 from .panel_many import dot, optimize
 from .panel_sample_design import energy_boundary, holdout_margin, indispensable, observed_holdout
 
@@ -282,7 +282,7 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
           causal=False, clock_rate=0., shared_clock=False, log_time=False, clock_drift=0.,
           direct_decay=False, spill_fraction=0., spill_peak_W_m2=None, sample_design=False,
           spill_rms_W_m2=None, spill_imbalance_W=None, holdout_s=None, observations_K=None,
-          spill_energy_J=None, energy_limit=False):
+          spill_energy_J=None, energy_limit=False, spill_windows=None):
     x, y = records
     if any("pulse" not in d for d in records):
         return dict(unresolved="missing follow-up")
@@ -338,6 +338,11 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
         raise ValueError("relocated energy requires a positive spill limit and finite nonnegative joules")
     if energy_limit and (not spill_fraction or fraction_allowance is None):
         raise ValueError("energy limit requires positive spill and a fixed split radius")
+    if spill_windows is not None:
+        if not spill_fraction:
+            raise ValueError("relocation windows require a positive spill limit")
+        spill_windows = tuple(map(tuple, spill_windows))
+        spill_levels(0, 0, spill_windows)
     shape = (spill_peak_W_m2, spill_rms_W_m2, spill_imbalance_W)
     if any(v is not None for v in shape[1:]):
         if spill_peak_W_m2 is None:
@@ -495,11 +500,13 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                     duration = cutoff+clock_displacement(0, cutoff, clock_rate, clock_drift)
                     duration += F(neighborhood_radii[1])
                     spill = max(spill_cost(f["depth_contrast"], duration, 1+rel, spill_fraction,
-                                           *shape, energy_J=spill_energy_J)
+                                           *shape, energy_J=spill_energy_J, windows=spill_windows)
                                 for f in x["fits"])
                     details.update(spill_fraction=spill_fraction, spill_cost_K=_range([spill]))
                     if spill_energy_J is not None:
                         details.update(spill_energy_J=spill_energy_J)
+                    if spill_windows is not None:
+                        details.update(spill_windows=spill_windows)
                     if spill_peak_W_m2 is not None:
                         details.update(spill_peak_W_m2=spill_peak_W_m2, spill_rms_W_m2=spill_rms_W_m2,
                                        spill_imbalance_W=spill_imbalance_W)
@@ -540,12 +547,13 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                                 age = max(0, min(duration, latest))
                                 if energy_limit:
                                     lines = energy_lines(x["fits"][i]["depth_contrast"], age,
-                                                         1+rel, spill_fraction, *shape)
+                                                         1+rel, spill_fraction, *shape,
+                                                         windows=spill_windows)
                                     base = costs[-1][j]+radius+pulse_cost
                                     envelopes[-1].append([(base+b, m) for b, m in lines])
                                 costs[-1][j] += spill_cost(x["fits"][i]["depth_contrast"], age,
                                                           1+rel, spill_fraction, *shape,
-                                                          energy_J=spill_energy_J)
+                                                          energy_J=spill_energy_J, windows=spill_windows)
                     # Match prediction order: two grids per hypothesis.
                     sums = [a+b for left, right in permutations([c for c in costs for _ in records], 2)
                             for a, b in zip(left, right, strict=True)]
@@ -634,6 +642,9 @@ if __name__ == "__main__":
                    help="maximum absolute power difference between halves at 100 mW relocation")
     p.add_argument("--spill-peak-W-m2", type=float,
                    help="alternative nonnegative patch shapes, peak flux at 100 mW relocation")
+    p.add_argument("--spill-window", nargs=3, action="append", type=float,
+                   metavar=("START_S", "END_S", "SCALE"),
+                   help="allowed relocation interval and relative peak, zero outside all windows")
     p.add_argument("--energy-limit", action="store_true",
                    help="minimum relocated joules for possible overlap of the affine envelopes")
     p.add_argument("--spill-energy-J", type=float,
@@ -696,6 +707,7 @@ if __name__ == "__main__":
                                    causal=args.causal, clock_rate=args.clock_rate,
                                    shared_clock=args.shared_clock, log_time=args.log_time,
                                    clock_drift=args.clock_drift, direct_decay=args.direct_decay,
+                                   spill_windows=args.spill_window,
                                    spill_energy_J=args.spill_energy_J, energy_limit=args.energy_limit,
                                    spill_fraction=args.spill_fraction, spill_peak_W_m2=args.spill_peak_W_m2,
                                    spill_rms_W_m2=args.spill_rms_W_m2,

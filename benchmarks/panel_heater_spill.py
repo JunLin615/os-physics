@@ -70,8 +70,42 @@ def spill_energy(contrast, peak_W_m2=None, rms_W_m2=None, imbalance_W=None):
     return face+compliance*residual**2
 
 
+def spill_levels(seconds, peak, windows):
+    """Causal (normalized peak, duration) pairs in decreasing peak order."""
+    if windows is None:
+        return [(F(peak), F(seconds))]
+    windows = tuple(windows)
+    if not windows:
+        raise ValueError("expected nonempty relocation windows")
+    previous, levels = 0, []
+    for start, end, scale in windows:
+        if not previous <= start < end < float("inf") or not 0 <= scale <= 1:
+            raise ValueError("ordered disjoint windows with peak scales in [0,1] required")
+        previous = end
+        duration = min(F(seconds), F(end))-F(start)
+        if duration > 0 and scale:
+            levels.append((F(peak)*F(scale), duration))
+    return sorted(levels, reverse=True)
+
+
+def spill_integral(levels, energy_J):
+    """Maximum integral of squared normalized power with a total energy budget."""
+    if energy_J is None:
+        return sum(peak**2*duration for peak, duration in levels)
+    if not 0 <= energy_J < float("inf"):
+        raise ValueError("nonnegative finite relocated energy required")
+    # u = actual relocated power / 0.1 W. Since u² <= peak*u,
+    # filling the largest caps first gives an attainable upper bound.
+    remaining, total = 10*F(energy_J), F(0)
+    for peak, duration in sorted(levels, reverse=True):
+        spent = min(remaining, peak*duration)
+        total += peak*spent
+        remaining -= spent
+    return total
+
+
 def spill_cost(contrast, seconds, gain, fraction, peak_W_m2=None, rms_W_m2=None, imbalance_W=None,
-               *, energy_J=None):
+               *, energy_J=None, windows=None):
     """Peak bead error in K, including a passive unit-gain readout filter."""
     if not (0 <= fraction <= 1 and 0 <= seconds < float("inf") and 0 <= gain < float("inf")):
         raise ValueError("check spill fraction, heater duration and gain")
@@ -79,19 +113,17 @@ def spill_cost(contrast, seconds, gain, fraction, peak_W_m2=None, rms_W_m2=None,
     # C >= 0.00205 e_bead e_bead'. Round the root upward in K.
     energy = spill_energy(contrast, peak_W_m2, rms_W_m2, imbalance_W)
     peak = F(gain)*F(fraction)
-    integral = F(seconds)*peak**2
-    if energy_J is not None:
-        if not 0 <= energy_J < float("inf"):
-            raise ValueError("nonnegative finite relocated energy required")
-        # u = actual relocated power / 0.1 W. Since 0 <= u <= peak,
-        # integral u² dt <= peak * integral u dt <= peak * E / 0.1 W.
-        integral = min(integral, 10*peak*F(energy_J))
+    integral = spill_integral(spill_levels(seconds, peak, windows), energy_J)
     return _root_upper(energy*integral/F(41, 10000))
 
 
-def energy_lines(contrast, seconds, gain, fraction, *shape):
+def energy_lines(contrast, seconds, gain, fraction, *shape, windows=None):
     """Affine upper bounds (K, K/sqrt(J)) for the rounded relocation cost."""
-    plateau = spill_cost(contrast, seconds, gain, fraction, *shape)
-    square = spill_energy(contrast, *shape)*10*F(gain)*F(fraction)/F(41, 10000)
+    if windows is not None:
+        windows = tuple(map(tuple, windows))
+    plateau = spill_cost(contrast, seconds, gain, fraction, *shape, windows=windows)
+    levels = spill_levels(seconds, F(gain)*F(fraction), windows)
+    peak = levels[0][0] if levels else F(0)
+    square = spill_energy(contrast, *shape)*10*peak/F(41, 10000)
     # Cover spill_cost's final ceiling even between exact root multiples.
     return ((plateau, F(0)), (F(1, 10**18), _root_upper(square)))

@@ -2965,3 +2965,40 @@ dᵢ K，其余条件不变，则新目标满足上式。每对读数差涉及�
 核实对偶解下权重为零。非负增量时用 z 下端点及权重上端点。能量
 目标的负下界先截为零再平方。并列约束可能有多组对偶解，换基后
 不等式可能严格成立。
+
+### Time-dependent relocation / 转移功率随时间变化
+
+Use the 30 mW, free 20 ms example at 10 nJ. Add
+`--spill-window 0 .025 .5 --spill-window .025 .05 1`
+or interchange the two scales. Each ordered disjoint interval is in
+physical seconds after the pulse start. Its scale multiplies the
+instantaneous fraction ceiling. Zero is assumed outside these windows
+and heating still ends at the uncertain physical cutoff. The optional
+schedule must already enclose any uncertainty in its edges.
+
+Clip each interval at the latest causal age. For normalized power u
+bounded by U on one interval, ∫u² dt ≤ U∫u dt. Spend the available
+energy first at the largest U, filling its duration before proceeding
+to smaller caps. Full-cap bursts attain this integral bound. Each
+observation can use its own worst placement, so the common-history
+uncertainty may still be smaller. The optional affine energy search
+uses the largest causal peak for its slope and the full schedule for
+the plateau. It can overestimate the direct integral at intermediate
+energies when several caps differ.
+
+30 mW、自由留出 20 ms、10 nJ 的例子中加上述选项，另试对调两个
+比例。按实际脉冲开始后的物理秒给出有序不重叠区间。比例乘以瞬时
+转移比例上限，其他时间按零处理，仍受实际关断时刻约束。窗口边沿
+的可能误差须预先纳入给定范围。逐观测以因果时长截断各区间，按
+归一化功率上限从高到低分配能量，优先填满较高区间的时长。满幅
+短脉冲可达到上式积分界。各观测分别取最坏布置，共同历程误差可能
+更小。可选仿射能量搜索用因果区间内最高峰值求斜率，用完整允许
+时序求平台；多档上限时，中间能量下可能高估直接积分。
+
+At scales (0.5, 1) and (1, 0.5), the full-schedule margins are
++805.30 and +752.65 nK, with 20 ms extra radii of 16.74 and
+15.65 µK. The same energy limit does not fix the causal envelope.
+
+比例依次为 (0.5, 1) 与 (1, 0.5) 时，全时序余量约 +805.30、
++752.65 nK，20 ms 附加半径约 16.74、15.65 µK。同一能量限额不能
+唯一确定因果包络。
