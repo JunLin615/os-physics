@@ -104,6 +104,23 @@ def readout(p):
     return [2*a*b for _, a, b in product(range(2*p), y, z)]
 
 
+def lag_gain_squared(z):
+    """Squared impulse norm (1/s) at squared frequency 200000 z for the fixed lag."""
+    if z <= 0:
+        raise ValueError("positive scaled squared frequency required")
+    return 5000*z*(11+z)/((1+z)*(11+51*z))
+
+
+def lag_radius(compliance, energy):
+    """Uniform gain bound for 20/s and 0.1 ms Rayleigh damping, 5 ms lag."""
+    # G(1+z)(11+51z)-5000 z(11+z) is positive for every z:
+    # positive leading coefficient and negative discriminant.
+    gain = 526
+    if gain*51 <= 5000 or (62*gain-55000)**2 >= 4*(51*gain-5000)*11*gain:
+        raise ArithmeticError("invalid impulse norm bound")
+    return sqrt_up(gain*compliance*energy)
+
+
 def lag(h, bounds, u, v, acceleration):
     tau = Q(1, 200)
     x = h/tau
@@ -192,8 +209,10 @@ def study(p=2, steps=1, tiles=2, count=4, scale=10**14, *, airy=0, average=False
             if average:
                 record = windows[i+1]
                 averaged_bound = record["state"][1]
-                best = min(filtered, averaged_bound)
+                impulse = lag_radius(upper, record["energy"])
+                best = min(filtered, averaged_bound, impulse)
                 rows[-1].update(averaged_work_J_s=str(record["energy"]),
+                                impulse_radius_m=str(impulse), approximate_impulse_m=float(impulse),
                                 averaged_bound_m=str(averaged_bound),
                                 approximate_averaged_m=float(averaged_bound),
                                 best_enclosure_m=[str(exposure[0]-best), str(exposure[1]+best)])
