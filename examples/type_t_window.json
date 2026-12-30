@@ -1,0 +1,7 @@
+{
+  "kind": "type_t_window",
+  "metadata": {"source": "Synthetic ramp with triangular voltage averaging"},
+  "times_s": [0, 2, 4], "weights": [0, 1, 0],
+  "hot_C": [20, 40, 60], "reference_C": [24, 25, 26],
+  "compensation_C": 25
+}
