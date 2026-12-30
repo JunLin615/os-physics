@@ -6954,3 +6954,52 @@ and tail projections still apply separately to each channel.
 大量探头共用窗口、滞后时间和 window_bounds 时可相邻列出。
 同一次 base_history 内连续覆盖探头的三项参数相同即可复用上次
 模态积分。几何、方向、初始示值、日志和尾模态投影仍逐通道处理。
+
+### Damping during a silent continuation / 延拓期间的阻尼
+
+```sh
+python -Werror -m benchmarks.base_probe_wave_damped_bound --count 32
+python -Werror -m benchmarks.base_probe_wave_damped_bound --count 1024
+```
+
+For the eighth side strips use the negative reflected ramp through
+2h. Consider the energy state (ωq,q′) in each mode. The undamped state
+at 2h has norm equal to the modulus of the acceleration transform at
+that frequency times its modal coefficient. For x=ωh the transform
+in units Jh² has modulus 2(1−sin(x)/x)/x. Use the preceding variational
+bound with r=1/3, s=3. Bound 2(1−sin(x)/x)M/x² by P using the cosine
+integral below .25, |sinc′| ≤ 1/2 between .25 and 32, and |sin| ≤ 1
+above 32. Here sinc(x)=sin(x)/x. This controls the state in the
+joint norm weighting each squared modal energy by 1+(rx)².
+
+The damped state minus the undamped one starts at zero and solves
+the damped equation forced by minus the drag α times undamped
+velocity. For scaled time u through 2 the absolute velocity per
+unit modal coefficient and Jh² is bounded by cumulative absolute
+ramp area. Its integral over u is one. For x times that velocity,
+integrate the cosine by parts. The sine vanishes at the current end,
+so cumulative variation suffices. This is u before 1 and u+2 after
+the jump, with integral four. By contraction and the triangle
+inequality the joint energy norm at 2h is therefore at most
+
+    J√V (P √(c/L) h^2.5 + α (1+4r) h³).
+
+After 2h the damped system contracts in the same norm, including real
+or repeated poles. Apply the axial trace inequality, dividing by
+√(r h × trace speed) and multiplying by the signed density norm.
+Integrate the two age powers separately through lag and gate.
+
+At 1024 intervals the 3340–3350 µs ceiling is .462 nm or less, including
+a .09956 nm damping allowance. The 32-interval ceiling is .711 nm.
+These are upper estimates on the true signed difference, with a
+separate term for estimating the damped evolution. They do not resolve
+the actual magnitude or sign of a damping effect. Same exclusions apply.
+
+第八次侧带采用反向斜坡补偿至 2h。无阻尼模态状态范数由加速度傅里叶
+变换模给出，用上节变分估计对全部频率控制加权能量。阻尼与无阻尼
+之差满足阻尼方程，右端为负阻尼系数乘无阻尼速度。归一化速度用
+斜坡累计绝对面积控制，乘频率后的速度由余弦分部积分用累计变差
+控制。两界在归一化时段积分分别为 1、4。由此得上式。延拓结束后
+加权能量仍不增，含实极点及重根。用轴向迹界后两项分别积分。
+1024 格末窗上限为 .462 nm 以内，含阻尼余量约 .09956 nm，该余量
+不能确定实际阻尼影响的大小或符号。数值限制同前。
