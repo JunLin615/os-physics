@@ -4303,3 +4303,35 @@ all intermediate positions, without proving the extremes attainable.
 At ±1 mm the corner sign remains unresolved. These synthetic intervals
 exclude the asymmetric heating perturbation above and imperfect bonding.
 ±1 mm 时角区符号未决。本合成算例未叠加上节温差扰动，未计不完美粘接。
+
+### One shared force error pattern / 共用截面力误差模式
+
+```sh
+python -m benchmarks.layer_meter --emit 83.5 --shared | os-physics - --fields mechanics/section_meter
+```
+
+Optionally supply section_meter.shared_mode_N, a signed coefficient M
+for each section, including holdouts. Add s M to the force **before**
+gain, with one unknown amplitude s in [−1,1]. Independent model and
+reading errors retain their original meaning. For a few readings,
+the solver enumerates exact vertices in reciprocal gain h, amplitude,
+scaled zero h × zero_N and extra independent model allowance e ≥ 0.
+Multiplying the reading intervals by h makes every constraint affine.
+The original feasible set is the e=0 face. Linear-fractional holdout
+extrema occur at its vertices since h stays positive. Incompatible
+data return the minimum extra allowance and a relaxed witness.
+Cost grows rapidly with observation count (up to four active planes
+chosen among 7 + twice the observation count, then feasibility checks).
+
+In the synthetic cold example, M is +4, −4 and 0 N on clamp+, center−
+and full−. The formerly conflicting pair becomes compatible at
+s in [0.76918,1], with full− in [343.75539,350.85773] N. This assumes
+a specified pattern. It does not identify its physical cause.
+
+可选 shared_mode_N 对每个截面（含留出）给出有符号系数 M，增益前
+在力上加 s M，共用幅值 s 在 [−1,1]。原独立模型误差和示值误差不变。
+按倒增益、幅值、缩放零位和非负额外独立误差枚举有理顶点，适合少量
+观测。额外误差为零的面给出原问题可行域。留出示值分母为正，极值在
+顶点取得。若冲突，报告最小附加误差及放宽后的见证。冷杆合成例依次
+假定 +4、−4、0 N 后，两读数可相容，s 在 [0.76918,1]，全面留出
+[343.75539,350.85773] N。该假设的物理来源仍待独立检验。
