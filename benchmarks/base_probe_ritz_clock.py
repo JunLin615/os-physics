@@ -35,9 +35,21 @@ def histories(square, projection, force, times, decay, tau, counts, dt):
     return area
 
 
-def extrema(values, offsets):
+def allowances(square, projection, force, widths, dt):
+    """Linear interpolation allowance for each window and mode at common delay."""
+    # The differentiated oscillator starts at (0, F(0)). Its energy norm
+    # never exceeds |F(0)| + integral |F'|. The zero-state lag preserves
+    # these derivative bounds, even where the drive slope jumps.
+    variation = abs(force[0])+abs(np.diff(force, axis=0)).sum(axis=0)
+    # Bound the second derivative by averaging acceleration or by
+    # subtracting velocities at the two endpoints and dividing by width.
+    factor = np.minimum(1., 2/(np.asarray(widths)[:, None]*np.sqrt(square)))
+    return abs(projection)*variation*factor*dt**2/8
+
+
+def extrema(values, offsets, allowance):
     low, high = int(values.argmin()), int(values.argmax())
-    return dict(min_m=float(values[low]), min_offset_s=float(offsets[low]),
+    return dict(interpolation_m=float(allowance.sum()), min_m=float(values[low]), min_offset_s=float(offsets[low]),
                 max_m=float(values[high]), max_offset_s=float(offsets[high]))
 
 
@@ -57,19 +69,21 @@ def study(p, counts=(8, 9), per_ms=10, slopes=(0., 0.)):
     windows = ticks(meta["windows_s"], dt)
     delay = np.arange(-windows.min(), len(area)-windows.max())
     offsets = dt*delay
-    def summarize(means):
+    margins = allowances(square, projection, force, np.diff(windows)[:, 0]*dt, dt)
+
+    def summarize(means, margin):
         full = means[:, 0]
         trials = []
         for count, values in zip(valid[1:], means.T[1:]):
-            trials.append(dict(count=count, predicted=extrema(values, offsets),
-                               reduced_minus_full=extrema(values-full, offsets)))
-        return dict(full=extrema(full, offsets), trials=trials,
+            trials.append(dict(count=count, predicted=extrema(values, offsets, margin[:count]),
+                               reduced_minus_full=extrema(values-full, offsets, margin[count:])))
+        return dict(full=extrema(full, offsets, margin), trials=trials,
                     nominal_m=float(full[windows.min()]))
 
     means = [(area[delay+b]-area[delay+a])/((b-a)*dt) for a, b in windows]
     return dict(meta, per_ms=per_ms, offsets_s=[float(offsets[0]), float(offsets[-1])],
-                unresolved=unresolved, windows=list(map(summarize, means)),
-                second_minus_first=summarize(means[1]-means[0]))
+                unresolved=unresolved, windows=list(map(summarize, means, margins)),
+                second_minus_first=summarize(means[1]-means[0], margins.sum(axis=0)))
 
 
 if __name__ == "__main__":

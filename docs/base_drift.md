@@ -1706,3 +1706,28 @@ These sampled extrema leave the continuous clock and spatial limits open.
 14.97、15.26、15.30、15.31 ms。p=5 第二窗减第一窗为 −98.762
 至 +110.956 µm，九阶截断对此差值的误差在 9.13 ms 附近达到
 +9.04 nm。仅为采样极值，连续时钟与空间极限未决。
+
+### Between sampled delays / 延迟采样点之间
+
+For the same command, subtract `interpolation_m` from each sampled minimum
+and add it to each maximum to allow for intermediate common delays.
+For modal force F and angular frequency ω, differentiating the damped
+oscillator from rest gives energy norm √(q″²+ω²q′²) ≤ V where
+V = |F(0)| + ∫|F′|dt. The zero-state first-order lag preserves both
+bounds on the derivatives because q and q′ start at zero. A window of
+width w therefore has second delay derivative bounded per mode by
+V min(1,2/(ωw)), using either average acceleration or the difference of
+endpoint velocities. Multiply by absolute projection and grid spacing
+squared over eight, then sum relevant modes and windows. At p=5 and
+10 µs, the two-window difference allows about 0.107 nm for all modes and
+0.00844 nm for the signed nine-mode error. This bounds delay interpolation
+alone in exact arithmetic, excluding eigenpair, propagation and spatial errors.
+
+同一命令输出的各采样最小值减、最大值加 `interpolation_m`，计入中间
+共用延迟。静止起步，对模态方程求导，能量范数 √(q″²+ω²q′²) 不超过
+V = |F(0)| + ∫|F′|dt，其中 F 为模态力，ω 为角频率。初始位移和速度
+均为零，零初态一阶滤波保持两项导数界。对窗宽 w，分别用平均加速度
+和端点速度差得到延迟二阶导数界 V min(1,2/(ωw))。乘投影绝对值和
+网格间距平方的八分之一，对相关模态与时间窗求和。p=5、10 µs 时，
+两窗差全模态余量约 0.107 nm，九阶截断有符号误差的插值余量约
+0.00844 nm。只约束精确算术下的延迟插值，未计特征对、推进与空间误差。
