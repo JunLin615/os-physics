@@ -111,14 +111,16 @@ def lag_gain_squared(z):
     return 5000*z*(11+z)/((1+z)*(11+51*z))
 
 
-def lag_radius(compliance, energy):
+def lag_radius(compliance, energy, *, mixed=False):
     """Uniform gain bound for 20/s and 0.1 ms Rayleigh damping, 5 ms lag."""
     # G(1+z)(11+51z)-5000 z(11+z) is positive for every z:
     # positive leading coefficient and negative discriminant.
     gain = 526
     if gain*51 <= 5000 or (62*gain-55000)**2 >= 4*(51*gain-5000)*11*gain:
         raise ArithmeticError("invalid impulse norm bound")
-    return sqrt_up(gain*compliance*energy)
+    # Body-force sharing replaces x by x+alpha/beta in the dual norm.
+    # The squared impulse norm then becomes 5000*(11+z)/(11+51*z).
+    return sqrt_up((5000 if mixed else gain)*compliance*energy)
 
 
 def lag(h, bounds, u, v, acceleration):
@@ -209,7 +211,7 @@ def study(p=2, steps=1, tiles=2, count=4, scale=10**14, *, airy=0, average=False
             if average:
                 record = windows[i+1]
                 averaged_bound = record["state"][1]
-                impulse = lag_radius(upper, record["energy"])
+                impulse = lag_radius(upper, record["energy"], mixed=bool(mass_order))
                 best = min(filtered, averaged_bound, impulse)
                 rows[-1].update(averaged_work_J_s=str(record["energy"]),
                                 impulse_radius_m=str(impulse), approximate_impulse_m=float(impulse),
