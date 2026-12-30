@@ -138,3 +138,22 @@ class StressExtrema(unittest.TestCase):
         alpha[5] = 1e-5
         vm = _isotropic_vm(np.eye(4), strain*0, np.full(4, 16.), alpha, 28e9)
         np.testing.assert_allclose(vm, np.sqrt(7)*28e9*16e-5)
+
+    def test_tensor_peak_box(self):
+        from benchmarks.thermal_peak_replay import compare, sample
+        result = sample(self.data)
+        original = solve(self.data)["mechanics"]["stress_extrema"]["cells"]
+        for cell,zero,wide in zip(original,result["ties"],result["band"],strict=True):
+            tensor = cell["von_mises_max"]["tensor_peak"]
+            self.assertNotIn("near_peak",tensor)
+            for row in (zero,wide):
+                peak = dict(row["tensor"])
+                bounds = peak.pop("near_peak")["point_outer_m"]
+                self.assertEqual(peak,tensor)
+                for x,(a,b) in zip(peak["point_m"],bounds,strict=True):
+                    self.assertTrue(a <= x <= b)
+            np.testing.assert_allclose(wide["tensor"]["near_peak"]["point_outer_m"][0],
+                                       [0.,.02],atol=1e-14,rtol=0.)
+        self.assertTrue(all(not any(row.values()) for row in compare(result,result).values()))
+        with self.assertRaises(ValueError):
+            compare(result,dict(result,case={}))
