@@ -806,3 +806,48 @@ pairing and conductance, and does not recouple expansion.
 3.234969 mK。累计流入垫块分别为 1.195862、0.801681 µJ。逐次加倍
 步数的末态最大节点差见上。逐点热账残差均小于 1e−18 J。未计程内热源、
 配对与热导变化，未重新耦合热胀。
+
+## Vary the heat rate and contact independently · 独立改变热源与接触时序
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_contact_trace test_partner_work test_partner_steps test_shear_ramp test_partner_temperature
+python -Werror -m benchmarks.shoe_partner_variable
+```
+
+Supply `last_bins` to trace or `bins` to sources. On the final leg,
+calculate cumulative friction work at bin boundaries along each trial
+chord. Subtract consecutive values. For entry from zero cap the
+cumulative fraction is the square of the chord fraction. Otherwise
+advance from the initial shear to the interior cut. Reject reversals
+in cumulative loss larger than 1e−9 of that chord's work, clipping
+smaller glitches. Keep each chord's mean platen shape fixed so the
+nodal heat totals stay the same. This does not resolve motion within
+each chord in the spatial source weights.
+
+指定末程等时分段数。各试剪弦上按分段边界求累计耗散再作差。零压进入时
+累计比例为弦时间比例的平方，否则从弦首剪力推进至切点。累计功逆转超过
+该弦总功的 1e−9 则拒绝，更小的回落作截断。保留弦均平板形函数，维持
+节点总热源。弦内移动尚未反映在热源空间权重上。
+
+Use four Gauss times per bin to integrate the clipped exchange form.
+For each bin count, compare four exponential advances with the same
+integrated matrices and heat vectors. Either quantity can be replaced
+by its mean over the leg. The friction limits and the
+mechanical trajectory stay fixed throughout the comparison.
+
+每个等时段取四个高斯时刻，裁切后计算换热。相同分段数下四种推进均用
+矩阵指数，热源和换热矩阵分别可换为全程均值，累计量不变。摩擦限历程
+与力学路径固定。
+
+At eight bins per leg, cumulative transfer into the shoe is 801.680 nJ
+for both means, 790.301 with varying friction power alone, 801.790
+with varying conductance alone and 790.351 with both varying.
+The last case changes from 794.799 to 791.810 to 790.351 nJ at
+2, 4 and 8 bins. The largest change in total heat per node is below
+3e−20 J. These are synthetic cold trajectories, without recoupling.
+
+每程八段时，两者均取平均、只改变摩擦功率、只改变热导、两者均变化，
+累计流入垫块分别为 801.680、790.301、801.790 和 790.351 nJ。
+末项随 2、4、8 段从 794.799 降至 791.810 再到 790.351 nJ。
+各节点累计热源改变量均低于 3e−20 J。使用合成冷态路径，未重新耦合。

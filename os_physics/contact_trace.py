@@ -13,8 +13,28 @@ def _project(s, cap):
     return np.asarray(_on_disk(s/norm, cap)) if norm > cap else s
 
 
+def _split_loss(t0, t1, total, bins, shear, a, b, change, k):
+    """Cumulative sliding work at interior bin cuts of one chord."""
+    i = min(math.floor(t0*bins), bins-1)
+    past = 0.
+    while (i+1)/bins < t1:
+        z = ((i+1)/bins-t0)/(t1-t0)
+        if a == 0.:
+            value = total*z*z
+        else:
+            c = a*(1-z)+b*z
+            value = advance(shear, change*z, a, c, k)["loss_J_m2"]
+        if value < past-1e-9*total or value > total*(1+1e-9):
+            raise ArithmeticError("nonmonotone cumulative sliding work")
+        value = min(total, max(past, value))
+        yield i, value-past
+        past = value
+        i += 1
+    yield i, total-past
+
+
 def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
-          kn_Pa_m, kt_Pa_m, mu, *, reentry, steps=1, work=True):
+          kn_Pa_m, kt_Pa_m, mu, *, reentry, steps=1, work=True, last_bins=None):
     """Replay affine vertex steps, using the shoe reference area for stresses.
 
     The platen chart must be injective throughout. Start from the projected
@@ -22,6 +42,8 @@ def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
     restore the last stress clipped to the current disk. Do not charge edge
     storage changes to friction. Split each active span into 2*steps chords.
     """
+    if last_bins is not None and (type(last_bins) is not int or last_bins < 1 or not work):
+        raise ValueError("positive bin count and work enabled required")
     yz, x, q, origin = [np.asarray(a, float) for a in
                         (reference_yz_m, platen_xyz_m, point_xyz_m, original_yz_m)]
     ids = np.asarray(faces)
@@ -42,6 +64,8 @@ def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
     loss = np.zeros((len(x)-1, len(yz)))
     slip = np.zeros(len(x)-1)
     edges = []
+    if last_bins is not None:
+        binned = np.zeros((last_bins, len(yz)))
     for index, (j, row, data) in enumerate(spans):
         if data is None:
             continue
@@ -79,6 +103,7 @@ def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
         if entering:
             record("entry", t[0])
         for l, (a, b, change) in enumerate(zip(cap, cap[1:], np.diff(trial, axis=0))):
+            start = shear
             if b == 0.:
                 if work:
                     travel, heat = _release(shear, change, a, kt_Pa_m)
@@ -94,11 +119,18 @@ def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
                     travel, heat = r["slip_m"], r["loss_J_m2"]
             if work:
                 slip[j] += travel
-                loss[j, face] += heat*.5*(shape[l]+shape[l+1])
+                weight = .5*(shape[l]+shape[l+1])
+                loss[j, face] += heat*weight
+                if last_bins is not None and j == len(x)-2 and heat > 0.:
+                    for i, part in _split_loss(t[l], t[l+1], heat, last_bins, start,
+                                               a, b, change, kt_Pa_m):
+                        binned[i, face] += part*weight
         if after and after["face"] is None:
             record("exit", t[-1])
     result = dict(edges=edges, shear_Pa=shear.tolist() if spans[-1][2] is not None else None)
     if work:
         result.update(slip_m=slip.tolist(), platen_weights_J_m2=loss.tolist(),
                       loss_J_m2=loss.sum(axis=1).tolist())
+    if last_bins is not None:
+        result["last_platen_bins_J_m2"] = binned.tolist()
     return result

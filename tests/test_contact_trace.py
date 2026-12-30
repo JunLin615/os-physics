@@ -22,6 +22,18 @@ class MaterialTrace(unittest.TestCase):
         end = trace(yz, f, x[:2], [[1., .1, .5]]*2, [.1, .5], 1., 10., .2, reentry="reset")
         self.assertIsNone(end["shear_Pa"])
 
+    def test_delayed_reentry_work(self):
+        yz = np.array([[0., 0.], [1., 0.], [0., 1.], [1., 1.]])
+        f = [[0, 1, 3], [0, 3, 2]]
+        plate = np.column_stack([np.zeros(4), yz])
+        x = np.array([plate, plate+[0., .2, 0.], plate])
+        for name, first in (("reset", .006), ("carried", .002)):
+            r = trace(yz, f, x, [[1., .1, .5]]*3, [.1, .5], 1., 10., .2,
+                      reentry=name, last_bins=4)
+            bins = np.asarray(r["last_platen_bins_J_m2"])
+            np.testing.assert_allclose(bins.sum(axis=1), [0., 0., first, .01], atol=1e-15)
+            np.testing.assert_allclose(bins.sum(axis=0), r["platen_weights_J_m2"][-1])
+
     def test_inside_step(self):
         yz = np.array([[0., 0.], [1., 0.], [0., 1.]])
         x = np.array([np.column_stack([np.zeros(3), yz])]*2)

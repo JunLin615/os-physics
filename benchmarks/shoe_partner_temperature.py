@@ -51,7 +51,7 @@ def exchange(rows, order=3, level=None):
     return H
 
 
-def clipped(rows, order=12):
+def clipped(rows, order=12, *, interval=(0., 1.)):
     """Reverse the order of integration. Clip contact at each Gauss time."""
     if type(order) is not int or order < 1 or len(rows) < 2:
         raise ValueError("positive time quadrature order and a leg required")
@@ -61,7 +61,10 @@ def clipped(rows, order=12):
     H = np.zeros((2*len(yz), 2*len(yz)))
     rule, weight = map(np.array, zip(*_rule()))
     xi, weights = np.polynomial.legendre.leggauss(order)
-    for t, dt in zip((1+xi)/2, weights/2):
+    lo, hi = interval
+    if not 0. <= lo < hi <= 1.:
+        raise ValueError("positive normalized interval inside [0,1] required")
+    for t, dt in zip(lo+(hi-lo)*(1+xi)/2, weights/2):
         shoe, platen = [(1-t)*np.asarray(a[k])+t*np.asarray(b[k])
                         for k in ("shoe_xyz_m", "platen_xyz_m")]
         for face in faces:
@@ -80,11 +83,7 @@ def clipped(rows, order=12):
     return H
 
 
-def thermal(rows, share=.5, slope_W_KN=.01, duration_s=.001, order=3, *, clip_order=None,
-            capture=None):
-    """Use one implicit conduction step per leg with mean contact conductance."""
-    if not 0. <= slope_W_KN < np.inf or not 0. < duration_s < np.inf or len(rows) < 2:
-        raise ValueError("nonnegative slope, positive duration and at least one leg required")
+def layout(rows):
     grid = mesh.solve(rows[0]["shape"], [.02, .01, .01], "shoe")
     x = np.asarray(grid["nodes_m"])
     cells = np.asarray(grid["tetrahedra"])
@@ -101,6 +100,15 @@ def thermal(rows, share=.5, slope_W_KN=.01, duration_s=.001, order=3, *, clip_or
     C = np.r_[cap, storage[1:]]
     K = block_diag(H.toarray(), plate[1:, 1:])
     ids = np.r_[nodes, len(x)+partner]
+    return x, y, C, K, ids
+
+
+def thermal(rows, share=.5, slope_W_KN=.01, duration_s=.001, order=3, *, clip_order=None,
+            capture=None):
+    """Use one implicit conduction step per leg with mean contact conductance."""
+    if not 0. <= slope_W_KN < np.inf or not 0. < duration_s < np.inf or len(rows) < 2:
+        raise ValueError("nonnegative slope, positive duration and at least one leg required")
+    x, y, C, K, ids = layout(rows)
     old = np.zeros(len(C))
     out = []
     for j in range(2, len(rows)+1):
