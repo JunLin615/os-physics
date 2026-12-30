@@ -1685,3 +1685,39 @@ or identification of a specific instrument.
 合成例未舍入温差为正。按名义参数回放两条热时序，显示码各自唯一，
 可得到一码或零码之差。low/high 指热时序见证，显示码次序可不同。
 一般区间只给外界，未计浮点，也不代表实际仪器。
+
+### One relative clock across calibration tones / 多频标定共用一个相对时偏
+
+```sh
+os-physics examples/fin_delay.json
+python -c 'import json; a=json.load(open("examples/fin_delay.json")); a["tones"].pop(); print(json.dumps(a))' | os-physics -
+```
+
+Use `fin_contact` assumptions with several independent harmonic disk
+observations of S/B and one delay d. The recorded ratio is the
+physical ratio multiplied by exp(+i 2πfd). For each delay subinterval
+rotate back at the midpoint and expand each disk by its maximum
+rotation chord. Take b=1 in the single-frequency inversion to
+intersect the two capacity-to-conductance ratios **before** applying
+the common lead range. Discard empty intersections. Bisect remaining
+cells until width ≤ resolution_s and join adjacent cells. Each
+branch gives an outer cover. Its extremes need not be attainable.
+The optional trial evaluates one parameter set and one delay directly
+against every original disk, reporting radius minus distance.
+This assumes pure relative timing without frequency-dependent phase
+distortion and omits floating-point errors.
+
+沿用单频接触标定假设，多频 S/B 示值共用相对时偏 d，符号如上。
+每个时偏区间按中点反向旋转，按最大弦长扩展。先以单位引线热导
+求两个热容与热导比，跨频取交后再乘共同热导区间。排除空交，二分至
+指定分辨率并合并相邻格。各支路只给外界。可另将一组参数和时偏直接
+代回每个原圆盘，输出半径减距离。假设无额外频率相关相位畸变，
+未计浮点误差。
+
+The synthetic 1 and 2 Hz readings retain four branches in ±2 s.
+The 14.3 ms trial and shifts by −2, −1 and +1 s all fit.
+Adding 0.1 Hz leaves one branch inside [14.160,14.466] ms.
+The original trial still fits. These are separate calibration
+observations and provide no clock estimate for the rod logs.
+合成例 1 和 2 Hz 留下四支，14.3 ms 及其三种整秒平移均可行。
+加入 0.1 Hz 后只余一支，包含原见证。不能据此推断实测杆件时钟。
