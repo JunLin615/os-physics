@@ -1998,3 +1998,36 @@ and measurement gives the same cross response by reciprocity
 even with different bead capacities and a distributed lead.
 合成例第一珠 1 mW 加热 2 秒，第二珠早、晚窗如上。即使两珠热容
 不同且有分布引线，交换输入输出后交叉响应仍互易。
+
+The same bead histories can be supplied next to `power_W` in
+`fin_timed` and `fin_codes`. Each positive unit step at any
+thermal port is monotone by heat equation positivity. Carry the
+sign of each jump into the common timing cover. Group parameter
+errors by drive port, then add bounds across ports. For Type T
+voltage averaging, add temperature spans across sources before
+applying the curvature bound. Use the combined extrema to check
+the temperature domain. Replay each candidate with all drives.
+
+fin_timed 和 fin_codes 的 bead_power_W 也与 power_W 并列。
+正单位阶跃响应按热方程正性单调，各次跳变按符号传入同一时序
+外界。物性误差按源分组再叠加。Type T 电压平均先加各源温度
+跨度再取曲率界，合并极值后检查温域，候选按全部驱动重放。
+
+```py
+import json
+from os_physics import solve
+with open("examples/fin_codes.json") as stream:
+    case = json.load(stream)
+case.update(power_W=[0.], bead_power_W=[[.001],[0.]],
+            times_us=[0,2000000], quantum_K=.001,
+            terms=[[1,0,-100000,100000,1],[1,0,-200000,100000,-1]])
+print(solve(case))
+```
+
+Synthetic example with a 1 mW drive on bead 1. The second logged
+read can fall near 200 or 400 ms. Adjacent 100 ms gate differences
+have an outer range of 6–15 counts. Two nominal timing histories
+give disjoint count ranges [7,8] and [14,14].
+合成例首珠加热 1 mW，第二次记录可在约 200 或 400 ms。
+相邻两段 100 ms 之差的外界为 6–15 码。两条时序按名义物性
+重放，码差区间互不相交。

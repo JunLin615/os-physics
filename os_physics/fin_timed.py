@@ -7,15 +7,24 @@ import numpy as np
 from .fin_flag import solve as schedule
 from .fin_gate import _calibration, _change, solve as gates
 from .fin_impedance import _geometry, _impedance
-from .fin_loaded import _array
+from .fin_loaded import _array, _powers
 
 
-def solve(*, timer, rod, times_us, power_W, terms, partitions=1, nodes=18):
+def _sources(power, bead_power, count):
+    sources = {0:power}
+    drives = _powers(bead_power,count,len(power))
+    if drives is not None:
+        sources.update({j+2:row.tolist() for j,row in enumerate(drives) if row.any()})
+    return sources
+
+
+def solve(*, timer, rod, times_us, power_W, terms, partitions=1, nodes=18,
+          bead_power_W=None):
     """Use [row, bead, start offset us, gate width us, weight] per contrast term."""
     if type(partitions) is not int or partitions < 1:
         raise ValueError("choose a positive number of time partitions")
     if "bead_power_W" in rod:
-        raise ValueError("use fin_gate directly for bead excitation")
+        raise ValueError("supply bead_power_W alongside power_W outside rod")
     history = schedule(**timer)
     if not history["feasible"]:
         return dict(feasible=False)
@@ -26,7 +35,9 @@ def solve(*, timer, rod, times_us, power_W, terms, partitions=1, nodes=18):
             or any(type(t) is not int for t in times_us)
             or any(l>=r for l,r in zip(times_us,times_us[1:]))):
         raise ValueError("supply increasing integer microseconds and one power per interval")
-    jumps = [(t,b-a) for t,a,b in zip(times_us,[0.]+power,power+[0.]) if a!=b]
+    sources = _sources(power,bead_power_W,beads)
+    jumps = [(port,t,b-a) for port,row in sources.items()
+             for t,a,b in zip(times_us,[0.]+row,row+[0.]) if a!=b]
     if not isinstance(terms,list) or not terms:
         raise ValueError("supply contrast terms")
     for i,j,offset,width,w in terms:
@@ -39,12 +50,14 @@ def solve(*, timer, rod, times_us, power_W, terms, partitions=1, nodes=18):
     if ranges is not None:
         geometry = _geometry(**rod)
         dc = _impedance(0., *geometry).real.diagonal()
-        calibration = _calibration(geometry, rod["probes"], ranges, dc)
+        calibration = {port:_calibration(geometry,rod["probes"],ranges,dc,port)
+                       for port in sources}
     # A unit step remains on through every requested gate.
     @lru_cache(None)
-    def step(age, width):
+    def step(age, width, port=0):
         l,r = age/1e6, (age+width)/1e6
-        return gates(**rod, times_s=[0.,max(1.,r)], power_W=[1.],
+        unit = [[float(j+2==port)] for j in range(beads)] if port else None
+        return gates(**rod, times_s=[0.,max(1.,r)], power_W=[float(port==0)],bead_power_W=unit,
                      windows_s=[[l,r]], nodes=nodes)["windows"][0]
 
     if not jumps:
@@ -54,9 +67,9 @@ def solve(*, timer, rod, times_us, power_W, terms, partitions=1, nodes=18):
         lo = hi = 0.
         lower, upper = {}, {}
         for i,j,offset,width,w in terms:
-            for t,change in jumps:
-                a = step(early[i]+offset-t,width)
-                b = step(late[i]+offset-t,width)
+            for port,t,change in jumps:
+                a = step(early[i]+offset-t,width,port)
+                b = step(late[i]+offset-t,width,port)
                 left = a["mean_K"][j]-a["inversion_bound_K"][j]
                 right = b["mean_K"][j]+b["inversion_bound_K"][j]
                 if left > right:
@@ -70,11 +83,12 @@ def solve(*, timer, rod, times_us, power_W, terms, partitions=1, nodes=18):
                         start = path[i]+offset-t
                         for age,sign in ((start,-1),(start+width,1)):
                             if age>0:
-                                value = edges.setdefault(age/1e6,np.zeros(beads))
+                                value = edges.setdefault(port,{}).setdefault(age/1e6,np.zeros(beads))
                                 value[j] += sign*factor*1e6/width
         if ranges is not None:
-            lo -= _change(lower,nodes,*calibration).sum()
-            hi += _change(upper,nodes,*calibration).sum()
+            for port,model in calibration.items():
+                lo -= _change(lower.get(port,{}),nodes,*model,port).sum()
+                hi += _change(upper.get(port,{}),nodes,*model,port).sum()
         return [float(lo),float(hi)]
 
     initial = timer.get("readings_us") or [None]*rows
