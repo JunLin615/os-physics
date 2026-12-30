@@ -4421,3 +4421,43 @@ for label, a, b in grids():
     d = t.solve(a, b, affine(a), 1e6, fit=True, **options)
     print(label, m.nnz, max(abs(d["rise_K"]-affine(b))), d["difference_J"])
 ```
+
+### Measure a smooth clamp footprint / 读取平滑夹持测区
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.layer_taper
+python -m benchmarks.layer_taper --emit | os-physics - --fields mechanics/stress_sections/d11-00
+```
+
+In a stress_sections entry set taper_peak_m to one corner of the
+rectangle in the same frame. In each transverse direction measure
+fractional distance r from that corner to its opposite edge. Multiply
+the two factors (1−r)². The geometric area_m2 stays unchanged,
+effective_area_m2 is one ninth of it, mean_stress_Pa is weighted
+and positive_normal_force_N is the integrated weighted traction used
+by the meter. Without taper_peak_m the original uniform reading applies.
+On each clipped triangle integrate the degree-four weight times each
+affine basis exactly before floating stress evaluation.
+
+在 stress_sections 的测区内用 taper_peak_m 指定同坐标系下的矩形顶点。
+沿两轴从该角到对边分别量取相对距离 r，权为两个 (1−r)² 之积。
+area_m2 保留几何面积，effective_area_m2 为其九分之一。应力为加权
+平均，表计采用加权面力积分。省略时仍为均匀读数。每个裁切三角形
+上精确积分四次权与一次基函数乘积，随后浮点评估应力。
+
+Hot synthetic rod, 6×2×2 P2 tetrahedral grid. Range across four
+corners vs the nominal ideal decimal continuum enclosure above, MPa.
+热态合成杆，四角范围与上文理想十进制连续体外界对照，单位 MPa。
+
+| y × z mm | P2 corners / 四角 | continuum / 连续体 |
+|---|---|---|
+| 2.5 × 2.5 | [−5.116,2.004] | [−17.477,−7.668] |
+| 2.5 × 5 | [−4.494,2.054] | [−11.591,−6.822] |
+| 5 × 5 | [−3.694,2.142] | [−6.662,−4.970] |
+
+Every sampled range misses the corresponding enclosure. The local
+stress trace still fails this comparison even when the sign agrees.
+This is no certified discretization error for the binary geometry.
+三种范围均与对应外界分离，即使同号也未通过局部应力对照。未对二进制
+几何给出严格离散误差界。
