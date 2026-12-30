@@ -3300,3 +3300,34 @@ assumed. This synthetic contrast is far below 20 nrad.
 超出可选的空间差误差。缺失历史或未定符号中断相邻比较。仅记录相邻
 阻尼采样或相邻时间档间的换号。未假定阻尼响应连续或已收敛到物理
 分支。该合成差值远小于 20 nrad。
+
+### Bound omitted harmonic response / 遗漏谐响应界
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for n in 1 2; do python -m benchmarks.fixture_modal_residual --factor "$n"; done
+```
+
+Use the loaded three-patch tangent above. Take positive frequency ω
+in rad/s and mass loss α, nonnegative bulk loss β, positive definite
+tangent K and mass M, and positive semidefinite bulk B. For the
+complex symmetric operator A=K−ω²M+iω(αM+βB), choose γ=ω/α.
+The Hermitian part of (1−iγ)A is H=K+γωβB. Testing Ax=r with x
+therefore gives ‖x‖H ≤ √(1+γ²) ‖r‖H⁻¹ by Cauchy–Schwarz.
+Solve real H systems for both parts of each residual rⱼ=fⱼ−Aqⱼ,
+where qⱼ approximates A⁻¹fⱼ. The transfer error from load 0 to j
+equals qⱼᵀr₀+rⱼᵀA⁻¹r₀ by transpose symmetry. Add the magnitude of
+the first term to the product of both dual norms times √(1+γ²).
+The full complex solve is a separate check. At 20 kHz with 12 modes
+on the finer mesh the driven error is 12.019 nm/N against a loose
+141.54 nm/N estimate. This is conditional on the matrix assumptions,
+in exact arithmetic, for each sampled frequency and frozen contact.
+
+沿用上文三块面域。角频率 ω、质量阻尼 α 为正，体刚度阻尼 β 非负。
+切线 K 和质量 M 正定，体刚度 B 半正定。取 γ=ω/α，复对称算子 A
+乘以 1−iγ 后的厄米部分为 H=K+γωβB。用解本身测试方程及柯西不等式
+得上式。分别对各载荷残差实虚部解实 H 方程。由转置对称，传递误差
+等于 qⱼᵀr₀+rⱼᵀA⁻¹r₀，故第一项取模，另加两个对偶范数乘积乘
+√(1+γ²)。另解全阶复方程核对。细网格 20 kHz 十二模态受载区差值
+12.019 nm/N，估计界 141.54 nm/N，仍宽。只对满足矩阵假设的固定
+接触切线、所取频点和精确算术成立，不含空间或浮点误差。
