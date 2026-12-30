@@ -53,14 +53,14 @@ def threshold(x, y, bias_x, bias_y, relative, allowance):
 
 
 def study(times, nz=16, relative=.05, allowance=.00025, *,
-          jumps=None, ny=32, volume=(16, 40, 16)):
+          jumps=None, ny=32, volume=(16, 40, 16), wire_J_K=None, lag_s=0.):
     if jumps is not None and (not jumps or not all(0 <= j < float("inf") for j in jumps)):
         raise ValueError("specify finite nonnegative jump times")
     if len(set(times)) != len(times) or len(times) < 2:
         raise ValueError("use distinct positive times")
     contrasts = [-.5, 0., .5]
     data, rows = design(sorted(times), .1, relative, allowance, nz=nz, ny=ny, volume=volume,
-                        require_pair=False)
+                        require_pair=False, wire_J_K=wire_J_K, lag_s=lag_s)
     fits = solve(**data)["models"]
     offsets = {k: v["bias_K"] for k, v in fits.items() if v["feasible"]}
     cache = {(k, p["time_s"]): v for p in rows for k, v in p["rise_K"].items()}
@@ -69,7 +69,8 @@ def study(times, nz=16, relative=.05, allowance=.00025, *,
             return 0.
         if (name, dt) not in cache:
             def build(a, b):
-                f = response(ny, nz, (0., .5), to_bead=a, rejected=b, depth_contrast=c)
+                f = response(ny, nz, (0., .5), to_bead=a, rejected=b, depth_contrast=c,
+                             wire_J_K=wire_J_K, lag_s=lag_s)
                 return lambda t: invert(f, t)
             cache[name, dt] = direct(build, dt, .1)
         return cache[name, dt]
@@ -86,7 +87,8 @@ def study(times, nz=16, relative=.05, allowance=.00025, *,
             limits = [dict(models=[i, j], **threshold(values[i], values[j], offsets[i], offsets[j],
                                                       relative, allowance))
                       for i, j in combinations(values, 2)]
-            yield dict(jump_s=jump, ny=ny, volume=volume, excluded=sorted(set(fits)-set(offsets)),
+            yield dict(wire_J_K=wire_J_K, lag_s=lag_s,
+                       jump_s=jump, ny=ny, volume=volume, excluded=sorted(set(fits)-set(offsets)),
                        times_s=[t, end], relative=relative, nz=nz, allowance_K=allowance,
                        bias_K=offsets, steps_K=values, pairs=limits)
 
@@ -98,6 +100,8 @@ if __name__ == "__main__":
     parser.add_argument("--jumps", type=float, nargs="+")
     parser.add_argument("--ny", type=int, default=32)
     parser.add_argument("--volume", type=int, nargs=3, default=[16, 40, 16])
+    parser.add_argument("--wire-J-K", type=float)
+    parser.add_argument("--lag-s", type=float, default=0.)
     args = parser.parse_args()
     for row in study(**vars(args)):
         print(json.dumps(row, allow_nan=False))

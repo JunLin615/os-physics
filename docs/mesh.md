@@ -1274,3 +1274,35 @@ R(t−j)，t≤j 时取零，前段为 R(t)−R(t−j)。显式指定跳变时�
 仍可区分。可分别改变 y、z 余弦项数和 Q2 参照三个方向之一的单元数。
 每组参照重新生成四次标定观测，先核对 excluded 再比较剩余配对。
 未覆盖未采样时刻或各假设独立未知的切换时间。
+
+### Wire storage and bandwidth / 引线储热和读出带宽
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.panel_drift --times .005 .1 --ny 32 --nz 16 --jumps .005 .02 --wire-J-K .002 --lag-s .003
+```
+
+Omit both flags for the original midpoint lead. Specifying capacity C
+replaces it by a uniform wire of conductance G = 0.01 W/K to a fixed
+bath. The modal solve uses G z coth(z), z² = s C/G. The reference
+uses 64 consistent linear wire elements with the Q2 solid. Zero C gives
+a static link. A nonloading readout multiplies the bead transform by
+1/(1+s τ), with τ in seconds. Each run starts cold and regenerates
+the four calibration readings under the same sensor assumptions.
+
+For contrast +0.5 the nominal 5 ms rise is 0.1950 K originally,
+0.1971 K with zero C, 0.1808 K with C = 0.002 J/K and zero lag,
+and 0.0986 K with the flags above. Both distributed 0.002 J/K runs
+retain only +0.5 at these resolutions. Empty pairs provide no jump
+threshold. Recheck spatial and wire errors before inferring contact.
+
+省略两项参数仍用原中点引线。指定热容 C 后改用远端恒温、热导
+G = 0.01 W/K 的均匀线。模态解用 G z coth(z)，z² = s C/G，
+Q2 实体参照连接 64 个一致热容一次线单元。C 为零时仅导热。
+读出不加载探头，传递函数为 1/(1+s τ)，τ 单位秒。每次从冷态
+开始，按同一传感器假设重新生成四个标定读数。
+
+对比度 +0.5 的 5 毫秒标称温升，原模型约 0.1950 K，无储热约
+0.1971 K，2 mJ/K 分布储热无滞后约 0.1808 K，再加 3 毫秒滞后约
+0.0986 K。后两次在当前离散下都只剩 +0.5 相容，配对为空，没有
+跳变门槛。推断接触前仍需复核空间和引线离散误差。均为合成输入。

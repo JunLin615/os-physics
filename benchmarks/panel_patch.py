@@ -5,6 +5,7 @@ import json
 import numpy as np
 
 from os_physics.project import run
+from .panel_readout import admittance, check
 from .panel_alarm import _target
 from .panel_bead import request
 from .panel_robin import STRIP
@@ -35,8 +36,9 @@ def covered_flux(ny, nz, span):
 
 
 def response(ny, nz, span, limit=128, *, to_bead=0., rejected=0., projector=None,
-             contact_W_m2K=10000., depth_contrast=0.):
+             contact_W_m2K=10000., depth_contrast=0., wire_J_K=None, lag_s=0.):
     """Laplace step, eliminating the bead and retaining tensor factors."""
+    check(wire_J_K, lag_s)
     if ny < 2:
         raise ValueError("retain at least two y modes")
     if not 0 <= contact_W_m2K < np.inf:
@@ -68,7 +70,9 @@ def response(ny, nz, span, limit=128, *, to_bead=0., rejected=0., projector=None
         u = np.sqrt(square+10*s)
         t = np.tanh(u)
         plate = .1+.1*u*(u*t+1)/(u+t)
-        bead = w[0, 0]+.00205*s+.02-.02**2/(.04+.002*s)
+        lead = (.02-.02**2/(.04+.002*s) if wire_J_K is None
+                else admittance(s, wire_J_K))
+        bead = w[0, 0]+.00205*s+lead
         field = flux/plate
         for _ in range(limit):
             p = (direct+np.sum(w*field))/bead
@@ -76,7 +80,7 @@ def response(ny, nz, span, limit=128, *, to_bead=0., rejected=0., projector=None
             if np.linalg.norm(residual) < 1e-13:
                 if projector is not None:
                     return projector(u, field-bare_flux/plate)/s
-                return p/s
+                return p/s/(1+lag_s*s)
             field += residual/plate
         raise ArithmeticError(f"unresolved patch iteration at s={s}")
 

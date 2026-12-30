@@ -7,6 +7,7 @@ import numpy as np
 from scipy.linalg import eigh
 from scipy.sparse.linalg import LinearOperator, gmres
 
+from .panel_readout import discrete, check
 from .panel_tensor import axis
 
 
@@ -37,7 +38,9 @@ def transverse(n, lo, hi):
     return x, mass, rates, modes, patch
 
 
-def model(nx, ny, nz, h=10000., bead=.1, rejected=.05, depth_contrast=0.):
+def model(nx, ny, nz, h=10000., bead=.1, rejected=.05, depth_contrast=0., *,
+          wire_J_K=None, lag_s=0., cells=64):
+    check(wire_J_K, lag_s)
     if not all(type(n) is int and n >= 1 for n in (nx, ny, nz)):
         raise ValueError("positive element counts required")
     if not (0 <= h < np.inf and 0 <= bead <= 1 and 0 <= rejected <= 1-bead):
@@ -74,20 +77,27 @@ def model(nx, ny, nz, h=10000., bead=.1, rejected=.05, depth_contrast=0.):
         # Solve for the face temperature modes, bead and wire together.
         impedance = np.sum(vx[-1, :, None, None]**2/(rates+s), axis=0)
 
+        # Default midpoint lead, or a condensed distributed wire with
+        # bead-end consistent capacity and prescribed bath temperature.
+        if wire_J_K is None:
+            diagonal, coupling, interior = .02, -.02, .002*s+.04
+        else:
+            diagonal, coupling, interior = discrete(s, wire_J_K, cells), 0., 1.
+
         def apply(v):
             t = v[:-2].reshape(w.shape)
             p, lead = v[-2:]
             flux = Y @ t @ Z-p*w
             return np.r_[(t+impedance*flux).ravel(),
-                         (.00205*s+.02+contact*area)*p-np.sum(w*t)-.02*lead,
-                         (.002*s+.04)*lead-.02*p]
+                         (.00205*s+diagonal+contact*area)*p-np.sum(w*t)+coupling*lead,
+                         interior*lead+coupling*p]
 
         rhs = np.r_[(impedance*incoming).ravel(), direct, 0.]
         A = LinearOperator((len(rhs), len(rhs)), matvec=apply, dtype=complex)
         result, info = gmres(A, rhs, atol=0., maxiter=10, **tolerance)
         if info or np.linalg.norm(apply(result)-rhs) > 2e-12*np.linalg.norm(rhs):
             raise ArithmeticError(f"unresolved boundary system at {s}")
-        return result[-2]/s
+        return result[-2]/s/(1+lag_s*s)
 
     return transform
 

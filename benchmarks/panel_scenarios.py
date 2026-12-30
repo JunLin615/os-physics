@@ -7,29 +7,32 @@ from .panel_transform import invert
 from os_physics.panel_partition import solve
 
 
-def experiment(ny, nz, h, bead, rejected, contrast=0.):
+def experiment(ny, nz, h, bead, rejected, contrast=0., *, wire_J_K=None, lag_s=0.):
     f = response(ny, nz, (0., .5), depth_contrast=contrast,
-                 contact_W_m2K=h, to_bead=bead, rejected=rejected)
+                 wire_J_K=wire_J_K, lag_s=lag_s, contact_W_m2K=h, to_bead=bead, rejected=rejected)
     switch = invert(f, .1)
     return dict(switch=switch, final=invert(f, .2)-switch,
                 short=invert(f, .02), cooling=invert(f, .04)-invert(f, .02))
 
 
-def case(depths, contacts, ny=32, volume=None, contrasts=None, reference_contrast=0.):
+def case(depths, contacts, ny=32, volume=None, contrasts=None, reference_contrast=0., *, wire_J_K=None, lag_s=0.):
+    sensor = dict(wire_J_K=wire_J_K, lag_s=lag_s)
     if volume is None:
-        reference = experiment(64, 16, 10000., .1, .05, reference_contrast)
+        reference = experiment(64, 16, 10000., .1, .05, reference_contrast, **sensor)
         source = "64x16"
     else:
         from .panel_volume import experiment as volume_readings
-        reference = volume_readings(*volume, depth_contrast=reference_contrast)
+        reference = volume_readings(*volume, depth_contrast=reference_contrast, **sensor)
         source = f"volume Q2 {volume}"
     if reference_contrast:
         source += f", contrast={reference_contrast}"
+    if wire_J_K is not None or lag_s:
+        source += f", {sensor}"
     models = {}
     for nz in depths:
         for h in contacts:
             for c in ([0.] if contrasts is None else contrasts):
-                columns = [experiment(ny, nz, h, *s, contrast=c)
+                columns = [experiment(ny, nz, h, *s, contrast=c, **sensor)
                            for s in ((0., 0.), (1., 0.), (0., 1.))]
                 name = f"nz={nz},h={h}" + ("" if contrasts is None else f",c={c}")
                 models[name] = {k: [p[k] for p in columns] for k in reference}
