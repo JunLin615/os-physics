@@ -10370,3 +10370,37 @@ and the earlier modal omission bounds separate.
 第四窗的面测改变量在两条加密路径上都反号。第五窗两较大空间只差
 约 1.035 pm，但 Q2 加密反号。前三窗面测和点测均值与同模态的矩阵
 指数对照相差小于 2.8e−8 pm。合成空间差异与原模态截断界仍分开看待。
+
+### Direct aperture differences / 直接计算测区差
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.base_probe_cubic
+```
+
+Form the square-minus-point observation row before projecting onto
+all modes. Use continuous quadratic and cubic nodal elements on the
+same 2n × n × n cells. Assemble by products of one-dimensional integrals,
+sharing the elastic block formulas with the global Ritz calculation.
+The base drive includes the consistent mass columns for the prescribed
+clamp. The five gates and clock stay fixed. This command requires no
+scikit-fem. The Q2 shifts differ from the preceding independent scikit-fem
+results by less than 1.1e−8 pm. The following Q3 shifts are in pm.
+
+先将方形与点的观测行相减，再投影到全部模态。相同 2n × n × n 网格上
+采用连续二次、三次节点元。以一维积分乘积组装，与全局 Ritz 共用弹性
+分块公式。基座驱动保留夹端一致质量列。五窗与时钟不变。此命令无需
+scikit-fem。二次元对前述独立 scikit-fem 的读数差小于 1.1e−8 pm。
+下表为三次元的面减点读数，单位 pm。
+
+| n | Modes / 模态数 | 1 | 2 | 3 | 4 | 5 |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 288 | +1.0147 | +5.5977 | +10.5836 | −0.7993 | +101.8073 |
+| 2 | 1764 | +0.0009 | +0.0506 | −38.1033 | +0.1186 | +52.3051 |
+
+Gates 3 and 4 change sign. The fifth gate remains positive but changes
+by about 49.5 pm. For gates 1–3 direct matrix exponentials agree with
+residues within 1.6e−13 pm for these fixed signed rows. Spatial accuracy
+remains unresolved even with this small integration discrepancy.
+
+第三、四窗反号，第五窗保持正值但变化约 49.5 pm。同一有符号观测行下，
+前三窗矩阵指数与留数差小于 1.6e−13 pm。空间误差仍未确定。
