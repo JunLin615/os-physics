@@ -71,12 +71,20 @@ def allowance(apertures, k_min, high_loss, k_reference=15.):
 
 def from_near(apertures, runs, options, reference_rate):
     """Use a lower bound on near material excess instead of local far rates."""
-    if set(apertures) != {"near","far","minimum_near_K"}:
+    signed = "far_bins" in apertures
+    if set(apertures) != {"near","far_bins" if signed else "far","minimum_near_K"}:
         raise ValueError("give near and far profiles and a lower bound on near excess")
-    near, far = apertures["near"], apertures["far"]
-    cost = distance(near,far)
-    a,b = _number(near[-1][0]),_number(far[-1][0])
-    if a+max(a,b) >= 5:
+    near = apertures["near"]
+    if signed:
+        profile = centred_profile(near,apertures["far_bins"])
+        b = F(profile["combined_radius_mm"])
+    else:
+        far = apertures["far"]
+        profile = dict(distance_mm2=str(distance(near,far)))
+        b = max(_number(near[-1][0]),_number(far[-1][0]))
+    a = _number(near[-1][0])
+    profile["combined_radius_mm"] = float(b)
+    if a+b >= 5+F(profile.get("shift_mm",0)):
         raise ValueError("combined far span must be downstream of the entire near span")
     lower = _number(apertures["minimum_near_K"])
     if lower > 0:
@@ -91,16 +99,67 @@ def from_near(apertures, runs, options, reference_rate):
         if not bound >= 0:
             raise ValueError("near amplitude bound must be nonnegative")
         bounds.append(float(bound))
-    return dict(distance_mm2=str(cost), near_radius_mm=float(a),
-                combined_radius_mm=float(max(a,b)), amplitude_K=bounds)
+    return dict(profile, near_radius_mm=float(a), amplitude_K=bounds)
 
 
 def spatial_price(spatial, distance_m):
     """Transfer of the near absolute mean into an error in far averaging."""
     from math import pi
-    a,b = spatial["near_radius_mm"],spatial["combined_radius_mm"]
+    a,b = spatial["near_radius_mm"],float(F(spatial["combined_radius_mm"]))
+    if "shift_mm" in spatial:
+        shift = float(F(spatial["shift_mm"]))
+        d = max(5.+shift,distance_m*1000)
+        reflected = pi**2/(3*(2*(142-a)-(9+shift+a+b))**2)
+        return 2.63*sum(float(F(area))*(1/(d-a+float(F(x)))**2+reflected)
+                        for x,area in spatial["curvature_bins_mm_mm2"])
     d = max(5.,distance_m*1000)
     direct = 1/((d-a)**2-b*b)
     # Both reflected sequences start at distance >= 2(142-a)-(9+a+b).
     reflected = pi**2/(3*(2*(142-a)-(9+a+b))**2)
     return 2.63*.5*float(F(spatial["distance_mm2"]))*(direct+reflected)
+
+
+def centred_profile(near, far):
+    """Symmetric near bins versus signed [left_mm, right_mm, sensitivity] far bins."""
+    if not isinstance(far,list) or not far:
+        raise ValueError("give far bins from upstream to downstream")
+    bins = []
+    for row in far:
+        if not isinstance(row,list) or len(row)!=3:
+            raise ValueError("expected [left_mm, right_mm, sensitivity]")
+        l,r,h = map(_number,row)
+        if not -5 < l < r < 5 or h < 0 or (bins and l<bins[-1][1]):
+            raise ValueError("use ordered disjoint bins within ±5 mm and nonnegative sensitivity")
+        bins.append((l,r,h))
+    mass = sum((r-l)*h for l,r,h in bins)
+    if not mass:
+        raise ValueError("zero far response")
+    shift = sum((r*r-l*l)*h for l,r,h in bins)/(2*mass)
+    changes = {}
+    def add(x,value):
+        changes[x] = changes.get(x,0)+value
+    for l,r,h in bins:
+        add(l-shift,h/mass)
+        add(r-shift,-h/mass)
+    for x,h in _density(near).items():
+        add(x,-h/2)
+        add(-x,h/2)
+    edges = sorted(changes)
+    # Integral of signed density twice. Each piece is quadratic.
+    # Bound the absolute integral by the Bernstein coefficient hull,
+    # subdividing where cancellation can occur.
+    pieces = []
+    p = v = g = F(0)
+    for left,right in zip(edges,edges[1:]):
+        g += changes[left]
+        w = (right-left)/8
+        for i in range(8):
+            mid = p+v*w/2
+            end = p+v*w+g*w*w/2
+            area = (abs(p)+abs(mid)+abs(end))*w/3
+            if area:
+                pieces.append([str(left+i*w),str(area)])
+            p,v = end,v+g*w
+    assert p == v == 0
+    return dict(shift_mm=str(shift), combined_radius_mm=str(max(map(abs,edges))),
+                curvature_bins_mm_mm2=pieces)
