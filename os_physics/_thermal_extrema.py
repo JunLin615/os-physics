@@ -15,7 +15,41 @@ def _invariants(stress):
     return principal[:, 0], principal[:, 2], vm
 
 
-def resolve(mesh, options, fields, pieces):
+def _limits(specs):
+    if not isinstance(specs, dict) or not specs:
+        raise ValueError("expected named stress limits")
+    for name, item in specs.items():
+        if (not isinstance(name, str) or not name or not isinstance(item, dict)
+                or set(item) != {"components", "above_Pa"}):
+            raise ValueError("give stress components and above_Pa per limit")
+        row = np.asarray(item["components"])
+        value = item["above_Pa"]
+        if (row.shape != (6,) or row.dtype.kind not in "iuf" or not np.isfinite(row).all()
+                or not row.any() or type(value) not in (int, float) or not np.isfinite(value)):
+            raise ValueError("expected six finite stress weights with nonzero norm and a finite limit")
+        yield name, (row.astype(float), float(value))
+
+
+def _above(points, excess, volumes):
+    """Volume, first moment and integrated excess in the open half-space."""
+    from .thermal_overlap import _pieces
+
+    total = np.zeros(5)
+    for x, e, volume in zip(points, excess, volumes, strict=True):
+        if e.max() <= 0.:
+            continue
+        if e.min() >= 0.:
+            total += volume*np.r_[1., x.mean(axis=0), e.mean()]
+            continue
+        for u, y in _pieces(np.eye(4), e[:, None]):
+            total += volume*abs(np.linalg.det(u))*np.r_[1., u.mean(axis=0) @ x, y.mean()]
+    return total
+
+
+def resolve(mesh, options, fields, pieces, limits=None):
+    specs = {} if limits is None else dict(_limits(limits))
+    totals = {name: np.zeros(5) for name in specs}
+    covered = 0.
     cells = mesh["tetrahedra"]
     xyz = np.asarray(mesh["nodes_m"], float)
     u = np.asarray(fields["displacement_m"])
@@ -46,10 +80,25 @@ def resolve(mesh, options, fields, pieces):
         lo, hi, vm = _invariants(stress)
         where = coords @ nodes
 
+        volumes = fields["volume_m3"][j]*np.asarray(weights)
+        covered += volumes.sum()
+        for name, (row, threshold) in specs.items():
+            excess = stress @ row-threshold
+            totals[name] += _above(where.reshape(-1, 4, 3), excess.reshape(-1, 4), volumes)
+
         def witness(values, k):
             return dict(value_Pa=float(values[k]), point_m=where[k].tolist(), stress_Pa=stress[k].tolist())
 
         results.append(dict(min_Pa=stress.min(axis=0).tolist(), max_Pa=stress.max(axis=0).tolist(),
                             principal_min=witness(lo, lo.argmin()), principal_max=witness(hi, hi.argmax()),
                             von_mises_max=witness(vm, vm.argmax())))
-    return dict(cells=results, mean_difference_Pa=gap)
+    report = dict(cells=results, mean_difference_Pa=gap)
+    if specs:
+        report["covered_m3"] = float(covered)
+        report["above"] = {}
+        for name, row in totals.items():
+            v = row[0]
+            report["above"][name] = dict(volume_m3=float(v), fraction=float(v/covered),
+                                          centroid_m=(row[1:4]/v).tolist() if v else None,
+                                          mean_excess_Pa=float(row[4]/v) if v else None)
+    return report

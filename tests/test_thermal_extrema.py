@@ -53,3 +53,36 @@ class StressExtrema(unittest.TestCase):
         self.assertAlmostEqual(lo[0], -1.)
         self.assertAlmostEqual(hi[0], 5.)
         self.assertAlmostEqual(vm[0], 3*np.sqrt(3))
+
+    def test_volume_and_centroid(self):
+        # Only the triangular tip from 14 to 16 K contributes.
+        # Each of its two sides occupies one fifth of a thermal layer.
+        self.data.pop("stress_extrema")
+        limits = self.data["stress_limits"]
+        limits["none"] = dict(components=[1., 0., 0., 0., 0., 0.], above_Pa=0.)
+        limits["all"] = dict(components=[-1., 0., 0., 0., 0., 0.], above_Pa=0.)
+        r = solve(self.data)["mechanics"]["stress_extrema"]
+        self.assertAlmostEqual(r["covered_m3"], 2e-6, delta=1e-19)
+        p = r["above"]["compression"]
+        self.assertAlmostEqual(p["fraction"], 1/15)
+        self.assertAlmostEqual(p["mean_excess_Pa"], 1.4e6)
+        np.testing.assert_allclose(p["centroid_m"], [.01, .005, .005], atol=1e-15)
+        self.assertIsNone(r["above"]["none"]["centroid_m"])
+        self.assertIsNone(r["above"]["none"]["mean_excess_Pa"])
+        self.assertAlmostEqual(r["above"]["all"]["fraction"], 1.)
+
+    def test_equality_and_two_positive_corners(self):
+        from os_physics._thermal_extrema import _above
+
+        x = np.array([[[0., 0., 0.], [1., 0., 0.], [0., 1., 0.], [0., 0., 1.]]])
+        np.testing.assert_array_equal(_above(x, np.zeros((1, 4)), [1.]), np.zeros(5))
+        # Uniform tetrahedron gives Beta(2,2) for lambda_0+lambda_1.
+        # Integral of (2u-1)+ against 6u(1-u) = 3/16.
+        a = _above(x, np.array([[1., 1., -1., -1.]]), [1.])
+        self.assertAlmostEqual(a[0], .5)
+        self.assertAlmostEqual(a[4], 3/16)
+
+    def test_invalid_limits(self):
+        for row in ([0.]*6, [1., 0., 0.], [True]*6):
+            with self.assertRaises(ValueError):
+                solve(dict(self.data, stress_limits=dict(a=dict(components=row, above_Pa=0.))))
