@@ -1157,3 +1157,43 @@ same exclusions as above. No bound over the whole input box follows.
 17.41576–17.43604 N 范围内。全正角点的平衡接触比例区间也不相交。
 按二次形函数绝对值之和上界及单位法向，以位移范数界的 5/3 倍双向
 平移压入场包络受压面积。上述存储方程的限制仍适用，不能界定整盒或体离散误差。
+
+### Force throughout the wedge box / 楔形误差盒总力
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for n in 1 2; do python -m benchmarks.replay_gap_box --shape 4 2 $n; done
+```
+
+Use the preceding profiles with all three coefficients varying continuously
+from −1 to 1. For each fixed stored problem the free equation is
+Ku + ∫Bᵀp = f, with normal trace Bu, gap g and pressure p = k(Bu−g)₊.
+The spring law gives (Δp)²/k ≤ Δp(BΔu−Δg). For a spatially constant
+change of gap, subtract the two equilibrium equations and test with Δu.
+Thus Δg ΔF ≤ −λ‖Δu‖² − ∫(Δp)²/k ≤ 0 for total compression F.
+The maximum occurs on the smallest-offset face of the box. Check strict
+closure at its four corners with displacement error included. Their convex
+combinations then solve the linear closed equations with positive pressure
+everywhere, so the largest corner upper bound suffices. If strict closure
+is unresolved, this procedure returns no box interval.
+
+For the lower end, solve Kᵀw = mean(B)ᵀ and enclose the adjoint error
+by the exact residual norm divided by λ. Since p/k ≥ Bu−g and p ≥ 0,
+
+    F (1/(k area) + max(Bw)) ≥ wᵀf − mean(g).
+
+Use a lower bound on the detached mean wᵀf, a P2 upper bound on Bw and
+the largest mean gap, attained at a largest-offset corner by affinity.
+All evaluations must use identical stored equations. This allows switching
+inside the box without assuming that a corner minimizes force. The two
+synthetic meshes both give 16.50943396–49.52830189 N rounded outward.
+The enclosure concerns the specified discrete problems only. Their
+agreement does not bound bulk discretization or assembly error.
+
+三项系数各在 [−1,1] 内连续变化。利用压力正部映射及自由刚度对称部分的
+正下界，均匀增大间隙时总压力不增。最小偏置面四角计入位移误差后若仍处处
+受压，其凸组合也满足闭合方程，故可取四角最大上界。不能确认全闭则留作
+未决。下界用平均接近量的转置伴随方程，按有理残差和 λ 限定伴随误差，
+用二次迹的峰值、自由接近量下界和最大平均间隙代入上式。允许盒内开闭变化。
+两套固定网格均得到 16.50943396–49.52830189 N，逐次核对存储方程一致。
+此结论不涵盖体离散、装配或真实几何误差。
