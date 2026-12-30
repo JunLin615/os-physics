@@ -1778,3 +1778,37 @@ minimum margins 59.29 and 59.27 µK for 32/35 in bins [1,1].
 模型 27、28、29、32 和 35 的半径依次为 110.94、32.73、24.23、
 24.23、24.22 µK。两个方向均分离 490 对，最小余量分别为 59.29 和
 59.27 µK，均在 32/35、格 [1,1]。
+
+### Redistribute contact at fixed conductance / 总热导不变的接触重分配
+
+```sh
+python -m benchmarks.panel_contact_clock ../cal.json
+python -m benchmarks.panel_contact_clock ../cal.json --q2 16 40 16
+```
+
+Refit two hypotheses to the original four readings. Change the contact
+coefficients on the two depth halves to 10000(1±c) W/(m² K), retaining the
+mean. Use c = 0.51 at 3 ms nominal lag and 0.49 at 3.1 ms. After calibration
+test both lag endpoints (±10 µs), jumps at 7.5 or 10 ms and cutoff at
+50 ms ±9 µs. A common timestamp of 50 ms with ±10 µs allowance admits
+both cutoffs. Inspect `pulse.endpoint_checks` for rational `common_K`,
+the ten shared synthetic rises, and inspect failures. Missing witnesses
+do not establish separation. This search assumes exact tabulated steps.
+It does not apply the preceding stress budget to these new contacts.
+
+用原四个示值重新拟合两个假设。探头接触区沿深度两半的系数取
+10000(1±c) W/(m² K)，保持均值不变。标称滞后 3 ms 和 3.1 ms 分别取
+c = 0.51 和 0.49。标定后检查滞后两端点（±10 µs）、7.5 或 10 ms
+跳变、50 ms ±9 µs 停热。共同停热时标 50 ms 允许 ±10 µs 误差，
+可容纳两个停热时刻。查看 pulse.endpoint_checks 中的有理数 common_K
+（十个共同合成温升）及失败项。未找到见证不能说明分离。假定阶跃表精确，
+此处未将前述差异余量用于新接触分布。
+
+Both grids yield four witnesses in 64 endpoint cases. At 3.01/3.09 ms
+lag, 50.009/49.991 ms cutoff and two 10 ms jumps, the required jump is
+about 0.09895% (modes) or 0.09898% (Q2). Thus discrimination of the five
+original models does not extend to even these two additional profiles.
+
+两种网格各 64 个组合中均有四个重叠见证。滞后 3.01/3.09 ms，停热
+50.009/49.991 ms，均在 10 ms 跳变，所需跳幅约为 0.09895%（模态）和
+0.09898%（Q2）。原五个候选的可分性不能推广到这两个新接触分布。
