@@ -70,8 +70,27 @@ def _truncation(windows, times, candidate, axis, nodes, tail):
     return dict(omitted_count=len(square), bound_m=bounds)
 
 
-def _lag_bounds(windows, times, force, square, decay, projection):
-    """Bound first and second derivatives of zero-state gate means w.r.t. lag."""
+def _memory_bounds(a, b, initial):
+    """Uniform derivative bounds for the gate mean of initial*exp(-t/tau)."""
+    if not initial:
+        return 0., 0.
+    # Endpoint derivatives of tau*exp(-t/tau) are (1+x) exp(-x)
+    # and x^3 exp(-x)/t for x=t/tau. The second vanishes at t=0.
+    # Subtracting two nonnegative terms costs at most their maximum.
+    scale = abs(initial)/(b-a)
+    second = 27*np.exp(-3.)*scale/(a if a else b)
+    if not a:
+        return scale, second
+    # For a late narrow gate bound the integrand derivatives directly.
+    # |x^3 (x-2) exp(-x)| has interior peaks at 3 ± sqrt(3).
+    peaks = (3-np.sqrt(3.), 3+np.sqrt(3.))
+    curvature = max(abs(x**3*(x-2))*np.exp(-x) for x in peaks)
+    return (min(scale, 4*np.exp(-2.)*abs(initial)/a),
+            min(second, curvature*abs(initial)/a/a))
+
+
+def _lag_bounds(windows, times, force, square, decay, projection, initial):
+    """Bound first and second derivatives of indicated gate means w.r.t. lag."""
     omega = np.sqrt(square)
     speed, curvature = [], []
     weights = np.abs(projection)
@@ -83,8 +102,9 @@ def _lag_bounds(windows, times, force, square, decay, projection):
         # The first lag derivative is minus velocity after two lags.
         # The second is twice acceleration after three. Each cascade
         # has unit L1 norm; an interval mean also admits endpoint bounds.
-        speed.append(min(velocity, 2*displacement/(b-a)))
-        curvature.append(min(2*acceleration, 4*velocity/(b-a)))
+        first0, second0 = _memory_bounds(a, b, initial)
+        speed.append(min(velocity, 2*displacement/(b-a))+first0)
+        curvature.append(min(2*acceleration, 4*velocity/(b-a))+second0)
     if not np.isfinite([speed, curvature]).all():
         raise ArithmeticError("nonfinite lag sensitivity bound")
     return dict(first_m_s=list(map(float, speed)), second_m_s2=list(map(float, curvature)))
@@ -135,8 +155,8 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
                 raise ValueError("need a positive finite lag and finite initial reading")
             tau, y0 = float(tau), float(y0)
             lag_bounds = options.get("lag_bounds", False)
-            if type(lag_bounds) is not bool or (lag_bounds and y0 != 0):
-                raise ValueError("lag_bounds requires a boolean and zero initial indication when enabled")
+            if type(lag_bounds) is not bool:
+                raise ValueError("lag_bounds requires a boolean")
             width = np.diff(windows)[:, 0]/tau
             initial = y0*np.exp(-windows[:, 0]/tau)*(-np.expm1(-width)/width)
             row["readout"] = dict(tau_s=tau, initial_m=y0)
@@ -153,7 +173,7 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
                 candidate["predicted_m"] = predicted.tolist()
                 if lag_bounds:
                     candidate["lag_bounds"] = _lag_bounds(windows, times, force, square,
-                                                          decay, projection)
+                                                          decay, projection, y0)
                 if truncation:
                     candidate["truncation"] = _truncation(windows, times, candidate, axis,
                                                           len(phi)//3, tail)
