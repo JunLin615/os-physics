@@ -170,3 +170,56 @@ and peaks between load steps require separate evaluation.
 应力分别为 −118.5 和 +121.5 kPa。末步向上施加 2 N，支承脱开，
 根部弯矩加倍。输出为梁的名义应力，接触压强、局部应力集中及步间峰值
 需另行评估。
+
+## Tightening and releasing clamps / 分步紧固与松开
+
+Compare two assembly sequences using the [synthetic clamp case](../examples/contact_preload.json).
+Inspect the loosened contact and then the unloaded tip.
+
+```sh
+os-physics examples/contact_preload.json --fields history/2/contacts/0,history/4/displacement_m_rad/1
+```
+
+```python
+import json
+from pathlib import Path
+from os_physics import solve
+
+case = json.loads(Path("examples/contact_preload.json").read_text())
+for bias in (5.9, 20.9):
+    case["contacts"][0]["preload_steps_N"][2] = bias
+    history = solve(case)["history"]
+    print(history[2]["contacts"][0]["state"], history[4]["displacement_m_rad"][1][0])
+```
+
+Give each adjustable contact its own `preload_steps_N` with one
+nonnegative spring bias in N per load step. Repeat a value to hold it.
+Each value replaces the bias in the gap equation for that step.
+Keep `preload_N` on constant contacts. The two fields are mutually
+exclusive on one contact. Prescribed support motion and external
+loads apply in the same step. The friction anchor carries over between
+equilibria until opening resets it. Zero bias still allows contact
+under compression. Use a separate seating step before a pull.
+
+Read the scheduled bias as `preload_N` in that step's contact record
+and the resulting force as `normal_N`. Here 0.9 N of bias takes up the
+0.1 mm gap. The 9 kN/m stop and 1 kN/m beam give a normal force of
+(20.9 − 0.9)/10 = 2 N. At a steady 1 N pull, reducing the bias to 5.9 N
+drops the normal force to 0.5 N and causes slip. Retightening and then
+removing the pull leaves a +0.25 µm tip offset. Holding 20.9 N throughout
+the pull leaves zero offset. The last step releases the clamp.
+This model prescribes elastic bias. A tool torque or target final force
+requires a separate relation or adjustment.
+
+上例比较两种装配顺序。每个可调接触单独给 `preload_steps_N`，每步一个
+非负弹簧偏置力（N），保持时重复该值。每一步直接用给定值代入间隙公式。
+恒定接触可继续用 `preload_N`，同一接触只能选一种输入。支座位移和外力
+在同一步施加，摩擦锚点在各平衡步间传递，分离时重置。零偏置时仍可受压
+接触。建议把预紧就位与施加拉力分成两步。
+
+在对应接触的结果中读取当步偏置 `preload_N` 和实际夹紧力 `normal_N`。
+0.1 mm 间隙占去 0.9 N 偏置。限位与梁的刚度分别为 9 和 1 kN/m，
+初始夹紧力为 (20.9 − 0.9)/10 = 2 N。保持 1 N 水平拉力，将偏置降至
+5.9 N，夹紧力降到 0.5 N 并出现滑移。重新紧固再卸去拉力，端部仍偏移
++0.25 µm。拉动期间始终保持 20.9 N 偏置则回零。最后一步松开夹具。
+该模型给定弹簧偏置，工具扭矩换算或指定最终夹紧力需另行标定或调节。
