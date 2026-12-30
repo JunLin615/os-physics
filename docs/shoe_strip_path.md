@@ -112,3 +112,51 @@ M=2、热零级，反馈使法向冲量增加 1.159 µN s，平均滑移减少 1
 垫块摩擦热份额从零到一，垫块末储能从 233.98454 增至 233.99889 µJ。
 单改热积分对功差的影响大于上述份额变化对功差的影响。原配对仍超限，
 合成对照未解决空间误差。
+
+## Does moving force quadrature change the decision? · 移动力学积分点会改变判断吗？
+
+Keep M=B=C=2, 50% friction heat per body and the above cold thermal
+partition generated at force level 1. Use that partition also for shear
+only, then for both shear and pressure. Each material point commits
+shear memory only after equilibrium. Open points reset their traction
+and re-entry uses only the post-entry increment. The dynamic control
+reconstructs memory on the current clipped triangles. All three share
+the continuous Coulomb return law. Where the normal rule is fixed,
+compare its positive resultant to exact clipping at the same displacement.
+
+固定 M=B=C=2、摩擦热各半、上述由力一级生成的冷态热积分分块。
+先只将切向力积分固定于同一分块，再固定法向力积分。材料点达到平衡后
+才更新剪切历史，开离清零，重入仅计接触后的增量。动态组在当前裁切三角形
+上重建历史。三者共用连续库仑返回律。固定法向积分后，用相同位移下的
+精确裁切对照正压合力。
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_shoe_strip_traction
+python -Werror -m benchmarks.shoe_strip_traction
+python -Werror -c 'import json; from benchmarks.shoe_strip_traction import audit; print(json.dumps(audit(force_level=1, level=1), allow_nan=False))'
+```
+
+Changes from thermal feedback / 温度反馈造成的变化
+
+| Force 力级 | Heat 热级 | Dynamic 动态 ΔW (pJ) | Fixed shear 固定切向 ΔW (pJ) | Fixed both 双固定 ΔW (pJ) | Fixed both 双固定 Δslip (pm) |
+| --- | --- | --- | --- | --- | --- |
+| 0 | 0 | −1.1502 | −0.6972 | −0.6971 | −1.651 |
+| 1 | 0 | −0.8835 | −0.7404 | −0.7403 | −1.666 |
+| 1 | 1 | −3.6110 | −3.4297 | −3.4296 | −1.792 |
+
+Use work_limit_J to compare absolute changes with a study input. At
+the illustrative 1 pJ limit the coarse decision depends on the shear
+rule. All three fall below it after force refinement and exceed it after
+additional thermal refinement. The fully fixed normal force error at
+the last endpoint is −0.44, −0.18 and −0.18 µN respectively, with 168,
+672 and 672 fixed points. These are sampled differences on a synthetic
+model with the original pairing violation. Slip chords change even at
+fixed points. The ranges exclude unresolved iterations and provide no
+continuum error bound or support choice.
+
+work_limit_J 可调整功差绝对值门槛。示例 1 pJ 下，粗档判定依赖切向积分法，
+加密力学后三者均低于门槛，再加密热学均高于门槛。双固定三组末态正压合力
+误差分别约 −0.44、−0.18、−0.18 µN，固定点数 168、672、672。
+合成模型仍有原配对超限，固定积分点后滑移弦长也有变化。范围仅含迭代
+收敛的采样结果，不能界定连续域误差或据此选型。
