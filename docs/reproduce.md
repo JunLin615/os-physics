@@ -918,3 +918,12 @@ spatial model fixed. The continuous result is not a continuum-solid test.
 时刻采样。示值差绝对值连续解约 3.867594 微应变，两环境 32 步均为
 3.909595，跨过示例门槛 3.9。64 和 128 步分别为 3.869384 和 3.870316，
 插值误差并不单调。只对固定空间离散核对时间误差。
+
+The historical #814 survey results above precede the
+[common reference correction](transmission.md#large-common-references--大共模偏移).
+Replaying those records after the correction can change the last digits
+of χ² even with identical dependencies. Preserve the old archive and its
+zero-tolerance failure. Use a separate directory for a new reference.
+
+上文 #814 的测量计算在共模修正之前。修正后即使依赖相同，χ² 末位也可能
+改变。应保留旧归档及其零容差失败，新基准另存。

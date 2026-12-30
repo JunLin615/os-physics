@@ -204,3 +204,25 @@ window 为 xy_m=null、无权重和光斑设置的透射工况。指定相同坐
 去平面也会丢掉对应物理误差，须核对原差。四点合成例恢复 50 nm 活塞和
 (2,−4)×10⁻⁶ 斜率，活塞方差 9.25 nm²，剩余 ±1 nm 鞍形，卡方 4、自由度 1。
 无实测，不补未知整周。
+
+### Large common references / 大共模偏移
+
+A shared mode with **exactly** the same signed response at every point
+adds variance only to the piston when fitting a piston or plane. The
+solver removes those modes before factoring the remaining covariance,
+then adds their variance to the fitted piston. For the raw statistic,
+only the whitened constant direction has increased variance. Without
+datum removal, the common variance remains in the point uncertainties.
+A nonuniform response still uses its full signed vector.
+
+In the four-point synthetic survey, even a 0.1 m common standard
+deviation should leave the 0.5 nm residual standard deviations and
+χ² ≈ 4 unchanged after plane removal. Forming the full covariance
+first previously gave spurious zeros on one installation. This
+stress test is not an instrument uncertainty specification.
+
+各点响应严格相等的共模只增加拟合常数项的方差。先去掉这些模式再分解
+其余协方差，最后把方差加回常数项。原始统计量中只需调整白化后的常数
+方向。不扣基准时各测点不确定度仍包含共模。非均匀模式保留有符号响应。
+四点算例把共模标准差放大到 0.1 m，扣平面后仍应得到 0.5 nm 的残差
+标准差和约 4 的 χ²。直接形成全协方差曾给出虚假零值。此为数值压力测试。
