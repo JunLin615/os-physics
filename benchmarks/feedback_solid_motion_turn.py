@@ -59,7 +59,8 @@ def moving(system, fixed, order, h=.001):
     for step in (.01, .005):
         curvature.append(float(-w*normal @ (source(d+step*v)-2*source(d)+source(d-step*v))/step**2))
     return dict(incident_W=w, shift_W=w-fixed["incident_W"], peak_K=float(300.+(extend @ d).max()),
-                singular=values.tolist(), power_projection_K_W=float(-normal @ source(d)),
+                rise_K=d.tolist(), direction=v.tolist(), singular=values.tolist(),
+                power_projection_K_W=float(-normal @ source(d)),
                 curvature_per_K=curvature, error=error, calls=fit.nfev, ray_counts=sorted(set(counts)))
 
 

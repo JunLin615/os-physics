@@ -543,3 +543,31 @@ N=128 四条路径折返至零，m=4、6 的混合系数采样最大值约 0.523
 从 3.95046 W 返回约 3.48205 W，从 3.48211 W 返回约 3.95036 W，
 各自投影不同。m=4 提高到 N=256 时采样最大值约 0.524。中间混合仅作
 数学诊断，细格端点仍未决。未检验其他路径与动力稳定性。
+
+## Moving pairs near the turns / 随动转折附近的双解
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.feedback_solid_motion_pair
+python -m benchmarks.feedback_solid_motion_pair --offset .00001
+```
+
+Use the moving tangent and projected curvature for two starts on the
+predicted pair side of each turn. Re-solve every free nodal heat balance
+with instantaneous static displacement and updated beam clipping. Rebuild
+the nonsymmetric thermal tangent at both 1 and 0.1 mK derivative steps.
+For the synthetic four-interval two-layer prism, 1 mW inward from the
+upper and lower turns the largest nodal separations are 0.15029 and
+0.14015 K. At 10 µW they fall to 0.01503 and 0.01401 K. The lower pair
+at 3.4777366 W lies below the frozen lower turn. The cooler candidate has
+leading real growth +4.69 per second and the hotter −4.63 per second.
+These are local discrete rates. The mesh shifts the turns by more than
+the offsets, and no branch count or long-term behavior is certified.
+
+按随动切线与投影曲率，在各转折预测双解侧给两个初值。每次更新静态
+位移和光斑裁切，重求全部自由节点热平衡。用 1 和 0.1 mK 两档差分步长
+重建非对称热切线。合成正面四段两层棱柱中，距上下转折向内 1 mW 时
+两解最大节点温差分别为 0.15029、0.14015 K。改为 10 µW 后降至
+0.01503、0.01401 K。下转折附近 3.4777366 W 双解低于冻结下转折功率，
+较冷解主增长率约 +4.69 s⁻¹，较热解约 −4.63 s⁻¹。仅为局部离散增长率，
+网格造成的转折变化更大，未认证分支总数或长期行为。
