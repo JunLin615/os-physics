@@ -27,15 +27,16 @@ def schedule(initial_K, hold_s=.025, offset_s=.001, *, method="DOP853", rtol=1e-
     return _contrasts(rows)
 
 
-def _run(initial_K, times, cap_s, method, rtol, divisions, fraction, **labels):
+def _run(initial_K, times, cap_s, method, rtol, divisions, fraction, *,
+         warm_K=320., volumetric_J_m3K=1e6, **labels):
     durations = np.diff(times).tolist()
     holds, dense = [], []
     row = dict(**labels, times_s=times, durations_s=durations, holds=holds)
-    baths = (290., 320.)*((len(times)-2)//2)+(290.,)
+    baths = (290., warm_K)*((len(times)-2)//2)+(290.,)
     try:
         integrate(initial_K, rtol, method=method, divisions=divisions, baths_K=baths,
                   consistent_fraction=fraction, hold_s=durations, max_step_s=cap_s,
-                  observe=dense.append, completed=holds.append)
+                  observe=dense.append, completed=holds.append, volumetric_J_m3K=volumetric_J_m3K)
     except FAILURES as exc:
         row["unresolved"] = str(exc)
     for h, sol in zip(holds, dense):
