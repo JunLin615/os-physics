@@ -1775,3 +1775,41 @@ at selected edges can make the previously limiting phase infeasible.
 消去共同相位。常规必更新段只需两端，21 个百分之一秒内允许两次。
 两次上确界分别为 200.12015、200.12522 毫秒；按格点则为 200.10024、
 200.09323 毫秒。局部多出的时间可能排除原相位，不能只按总时长缩放。
+
+### Independent refresh phases / 独立刷新相位
+
+```sh
+python -Werror -m benchmarks.fin_stagger ../50ss1.csv ../50ss2.csv
+python -Werror -m benchmarks.fin_stagger ../50ss1.csv ../50ss2.csv --fixed
+```
+
+Allow separate periodic refreshes with unknown phase and period.
+Each channel is read at exact 200 ms intervals, possibly at its own
+fixed offset. A post-hold correction changing by strictly less than
+0.01 K per interval, followed by nearest-centikelvin rounding, permits
+a stale value to move by one printed unit. With a fixed correction
+and deterministic printing it must stay unchanged. This test relaxes
+the actual correction history and repeated-value consistency across
+more than two rows.
+
+At period P above 200 ms the missed refreshes lie on a progression
+of spacing q = 1/(1−0.2/P) in tick units. With first miss at d in
+[0,q), miss i (from zero) occurs on edge j if j−1 ≤ d+iq < j.
+For integer p ≤ q < p+1, use bit sets to check possible paths with
+jumps p and p+1. On surviving paths eliminate d by pairing bounds
+including the first and last count. The smallest feasible spacing
+limit gives a period supremum. The sparse synchronous method above
+agrees for every subset of up to seven edges.
+
+Across twelve channel/run pairs the resulting upper limits span
+200.45819–200.63593 ms, or 200.33378–200.49423 ms with fixed
+corrections. These impose no lower limit on the period. A faster
+converter can deliver repeated codes. None of the testing establishes
+analog bandwidth or the actual sampling schedule.
+
+允许各路按不同相位和周期刷新，每路自身仍按固定 200 毫秒读取。
+保持后修正量每步变化严格小于 0.01 K 时，旧值最多改变一个显示单位；
+固定修正及确定性打印则须不变。只放宽检验相邻读数。漏更新的实际
+位置等间隔，离散行号增量至多两种，用位集合筛选路径后精确消去初相。
+十二组周期上确界为 200.45819 至 200.63593 毫秒，固定修正为
+200.33378 至 200.49423 毫秒。不限制更快刷新，不证明带宽或实际时序。
