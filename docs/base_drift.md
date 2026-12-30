@@ -844,3 +844,22 @@ both pairs of witnesses by direct tensor Taylor propagation.
 第一条曲线未能确认单调下降时，共钟外界退回独立时钟范围。见证时刻另用
 张量泰勒推进复算。仅合成历程，范围以插值和给定系数误差假设为条件，
 未定界网格、时间积分与舍入误差。
+
+### Refine one direction / 逐轴加密
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.base_axes --base 2 --fine 3
+```
+
+Hold all sample pairs from the n = 4 asymmetric study fixed. For each grid
+use separate Q2 mass, derivative and clipped sensor factors along x, y and z.
+Compare 100 µs degree 24 and 50 µs degree 32 Taylor propagation. Differences
+use binary64 reported readings, so a zero may reflect rounding. The
+4×2×2 nominal 45.323398 µrad becomes 45.252006 µrad at 6×2×2. These
+are fixed-time comparisons on a synthetic support. The clock that attains
+an extremum can change with the grid.
+
+沿用 n = 4 的非对称双测区见证时刻。三轴分别生成二次积分因子，
+先仅加密一轴，再联合加密。4×2×2 到 6×2×2 的标称读数变化约
+−71.39 nrad。两档泰勒结果先转成双精度再相减，差值为零可能源于舍入。
+合成对照固定时钟，未重新搜索每张网格的极值。
