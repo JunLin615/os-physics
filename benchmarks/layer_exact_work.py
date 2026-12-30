@@ -148,6 +148,34 @@ def exact_trials(hot, corner, spans, single):
 
 def study(hot, *, corner=False, spans=(1, 1), single=False):
     t, fields, coeff = exact_trials(hot, corner, spans, single)
+    result, lift = bound(t, fields, coeff, hot)
+    if corner:
+        area = Q(spans[0]*spans[1], 400**2*9)
+        if spans[0] == spans[1]:
+            result["corner_depth_m"] = spans[0]/400
+        result.update(single=single, spans_m=[n/400 for n in spans],
+                      trial_lift_N_m=str(lift), effective_area_m2=str(area),
+                      weighted_xx_Pa=scaled(result, 1/area))
+    return result
+
+
+def scaled(result, factor):
+    """Outward endpoints for a positive change of units."""
+    if factor <= 0:
+        raise ValueError("positive scale required")
+    center = Q(result["center_N"])
+    radius = root_upper(Q(result["radius_squared_N2"]))
+    return [_round((center-radius)*factor, -1), _round((center+radius)*factor)]
+
+
+def root_upper(square):
+    den = 1 << 100
+    root = isqrt(int(square*den**2))
+    return Q(root+(root**2 < square*den**2), den)
+
+
+def bound(t, fields, coeff, hot):
+    """Integrate an admissible trial and its specified virtual lift."""
     J = lift = Q()
     terms = np.zeros((2, 2), object)
     for cell, y, z in product(range(6), range(t), range(t)):
@@ -163,19 +191,10 @@ def study(hot, *, corner=False, spans=(1, 1), single=False):
         raise ArithmeticError("invalid complementary energies")
     center = J+terms[0, 1]/2
     square = terms[0, 0]*terms[1, 1]/4
-    den = 1 << 100
-    root = isqrt(int(square*den**2))
-    radius = Q(root+(root**2 < square*den**2), den)
+    radius = root_upper(square)
     result = dict(heated=hot, direct_N=str(J), center_N=str(center), radius_squared_N2=str(square),
                   limits_N=[_round(center-radius, -1), _round(center+radius)])
-    if corner:
-        area = Q(spans[0]*spans[1], 400**2*9)
-        if spans[0] == spans[1]:
-            result["corner_depth_m"] = spans[0]/400
-        result.update(single=single, spans_m=[n/400 for n in spans],
-                      trial_lift_N_m=str(lift), effective_area_m2=str(area),
-                      weighted_xx_Pa=[_round((center-radius)/area, -1), _round((center+radius)/area)])
-    return result
+    return result, lift
 
 
 if __name__ == "__main__":
