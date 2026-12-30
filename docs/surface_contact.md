@@ -3071,3 +3071,24 @@ the actual partner motion.
 从准备起加 160 nm 后独立重平衡另一合成轨迹，峰值为 3.0428、
 3.0344 µm。n=1 准备耗散从 1.464 变为 1.376 µJ。原配对仍超限，
 真实伙伴运动未决。
+
+#### Mechanical substeps / 力学分步
+
+`python -m benchmarks.shoe_strip_substep` rebalances the last leg
+at 1, 2 and 4 steps on one brick, retaining eight thermal bins,
+order 4 time integration, lateral indices through 16 and 4 and the
+same preparation. The first two mechanical states are fixed. Each
+step replays its own pressure history at level 0 for thermal loads.
+At +160 nm the final pulse deposits 12.279, 13.430 and 13.803 nJ.
+The original level 1 equilibrium rule reports 11.925, 12.940 and
+13.267 nJ. The 1 mm exposure gives 6.536, 6.979 and 7.236 µK.
+This change includes moving quadrature as well as mechanical timing.
+The unshifted path still exceeds the pairing limit. Frozen thermal
+replay omits deformation feedback and earlier heat.
+
+单砖末程重平衡 1、2、4 步，保持八个热分段、四阶时间求积、两个横向
+指标上限 16、4 和前两个力学状态。各步按自身压力历史零级重放。偏置
++160 nm 时末程返热 12.279、13.430、13.803 nJ，原一级平衡积分为
+11.925、12.940、13.267 nJ。1 mm 曝光均温 6.536、6.979、7.236 µK。
+差异同时包含移动求积与力学分步。无偏置路径仍超限，热重放未反馈
+位移，也未计入此前热量。
