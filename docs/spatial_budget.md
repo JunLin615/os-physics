@@ -1802,7 +1802,7 @@ PY
 Replace both global thermal orders by `switch.grid`. Specify positive
 integer counts per axis for displacement and temperature (`cells`,
 `heat_cells`) and integer polynomial degrees 1–4 (`order`, `heat_order`).
-The same count and order apply on all three axes of each field.
+Each scalar applies on all axes. An xyz triple sets individual axes.
 Integrate the coupling over common subcells and use its transpose
 for feedback. The top-level `degree` still determines the original
 static estimate. The switch has its own initial and final static trials.
@@ -1810,7 +1810,7 @@ Compare the grids with the same sensor and material inputs.
 
 用 `switch.grid` 替换原两个全局温度阶次。位移和温度分别用
 `cells`、`heat_cells` 指定每轴正整数格数，用 `order`、`heat_order`
-指定 1 至 4 阶多项式。各场内三轴格数及阶次一致。在共同子格上
+指定 1 至 4 阶多项式。每项标量用于三轴，也可按 xyz 顺序传入三个值。在共同子格上
 积分耦合项，反馈使用其转置。顶层 `degree` 仍控制原静力估计，
 切换有自己的初末静力试解。网格比较时保持测区和材料输入相同。
 
@@ -1825,3 +1825,27 @@ near −1.2e−18 J on this grid. It gives no spatial error guarantee.
 网格模式以 `end_delta_K` 输出窗末两面均温变化，不输出全局勒让德
 中心值或气泡系数。稠密算子限制实际规模。上述合成例在此网格
 得到 +0.13225 µrad，平衡残差约 −1.2e−18 J，未给出空间误差界。
+
+### Vary only thickness resolution / 只改变厚度分辨率
+
+`OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.bow_axis_switch`
+keeps one cell in x and y for each field. Use `cells=[1,1,n]`
+and `heat_cells=[1,1,m]`. Keep displacement Q3 and temperature Q2
+on each axis. Use the three rectangles, 0.5 µs ramp and first 0.25 µs
+exposure above. Values are coupled minus frozen, µrad.
+
+两场在 x、y 均保持单格。位移用 Q3 和 `cells=[1,1,n]`，
+温度用 Q2 和 `heat_cells=[1,1,m]`。固定上述三矩形、0.5 µs 切换
+和 0 至 0.25 µs 曝光。表内为反馈减冻结，单位 µrad。
+
+| n | m=1 | m=2 | m=3 |
+|---|---:|---:|---:|
+| 1 | +0.10904 | +0.12851 | +0.12899 |
+| 2 | +0.10836 | +0.11410 | +0.11403 |
+| 3 | +0.10760 | +0.11276 | +0.11250 |
+
+At n=1, adding the third thermal layer increases the shift. At n=2
+and 3 it decreases it. These synthetic changes depend on the other
+field's resolution and leave in-plane discretization untested.
+当 n=1，增加第三个温度格使差值增大，而 n=2 和 3 时减小。
+单场加密的影响依赖另一场分辨率，本组合成对照未加密面内网格。
