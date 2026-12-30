@@ -2100,3 +2100,25 @@ remainder leaves overlap unresolved. No continuum accuracy is certified.
 本例 17.915 µK 缺口扣除扰动后仍余 3.254 µK。仅在给定阶跃误差及斜率
 假设下，排除指定邻域与允许时序交集内的共同读数。标定热核误差未计入，
 非正余量仍未决，未认证连续体精度。
+
+### Uncertain calibration responses / 标定响应不确定性
+
+```sh
+python -m benchmarks.panel_joint_readout ../shared.json ../a-pulse.json ../b-pulse.json --offset .00005 --neighborhood 5e-8 5e-8 1e-5 5e-8 1e-6 --calibration-step-K .0001
+```
+
+Keep the nominal test and its failure. Recompute the neighborhood gap
+separately, allowing every pure calibration response to differ by up to
+e kelvin. Since the three weights are nonnegative and sum to one, the
+weighted error cannot exceed e. Enlarge only the calibration constraints
+by e to include all such fits. Sensor allowances, offset limits and the
+stored tables stay unchanged. This outer approximation ignores possible
+correlation between the response errors. In the example e = 100 µK and
+the remaining margin still equals 3.254 µK. No such invariance is assumed
+for other timings or offset bounds.
+
+保留原始检验和失败记录，另算邻域缺口。允许每个标定纯响应改变至多
+e K，三分流权重非负且和为一，故加权误差不超过 e。仅在辅助问题中
+将标定约束向外扩 e，包含所有可能拟合，原传感器允许差、零偏界和存档
+保持不变。该外包忽略误差间可能存在的相关性。示例取 e = 100 µK，
+所余缺口仍为 3.254 µK，其他时序及零偏限制需另算。
