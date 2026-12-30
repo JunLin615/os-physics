@@ -44,3 +44,25 @@ class PeakVolume(unittest.TestCase):
         # on either side of the hottest plane.
         np.testing.assert_allclose(volumes("principal_min"), 2e-6/3/1400, rtol=1e-10)
         np.testing.assert_allclose(volumes("von_mises_max"), 2e-6, rtol=1e-13)
+
+    def test_supporting_planes(self):
+        from os_physics._thermal_extrema import _support_volume
+        # Two orthogonal shears. At barycentric sum t their score is
+        # hypot(t,1-t), bounded below by t and by 1-t separately.
+        field = np.zeros((4, 6))
+        field[:2, 3] = field[2:, 4] = 1.
+        for kind in ("strain", "tensor"):
+            data = field if kind == "strain" else field/np.sqrt(3)
+            score = np.ones(4)
+            inner = _support_volume(score, data, np.ones(1), .25, kind)
+            self.assertAlmostEqual(inner, 5/32)
+            self.assertGreater(inner, _band_volume(score, data, np.ones(1), .25, kind)[0])
+            self.assertEqual(_support_volume(score*0, data*0, np.ones(1), 0., kind), 1.)
+
+    def test_principal_support(self):
+        from os_physics._thermal_extrema import _support_volume
+        data = np.zeros((4, 6))
+        data[:2, 0] = data[2:, 1] = 1.
+        for sign, kind in ((1, "tension"), (-1, "compression")):
+            inner = _support_volume(np.ones(4), sign*data, np.ones(1), .25, kind)
+            self.assertAlmostEqual(inner, 5/32)

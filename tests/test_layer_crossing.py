@@ -29,3 +29,9 @@ class Crossing(unittest.TestCase):
         for key, rows in coarse["bands_m3"].items():
             for a, b in zip(rows, aligned["bands_m3"][key], strict=True):
                 self.assertLessEqual(max(a[0], b[0]), min(a[1], b[1]))
+            for result in (coarse, aligned):
+                bounds = result["bands_m3"][key]
+                inner = result["supported_m3"][key]
+                self.assertGreater(sum(inner), sum(a for a, _ in bounds))
+                for (low, high), value in zip(bounds, inner, strict=True):
+                    self.assertTrue(low <= value <= high)

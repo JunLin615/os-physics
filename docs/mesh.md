@@ -3546,3 +3546,30 @@ agree with the previous analytic per-cell values within 3e−21 m³.
 沿用同一位移解，未独立检验平衡。分片改变后，各单元自身峰值以下 350 kPa
 的等效应力体积内外界之和分别约为 [9.397,92.285] 和 [10.182,90.724] mm³。
 冷态零泊松比三种逐单元体积与上述解析对照相差小于 3e−21 m³。
+
+### Supporting planes for peak volumes / 峰带体积的支撑平面
+
+With peak_band_Pa, compare near_peak.supported_inner_m3 with the
+unchanged volume_inner_outer_m3. On each clipped tetrahedron take a
+principal direction from each vertex and project the stress tensor
+(or its negative for compression) along that direction. The Rayleigh
+quotient is an affine lower estimate of the largest eigenvalue.
+For von Mises use the dot product with each vertex's normalized
+difference and shear vector, taking zero for a zero vector.
+Clip these four linear estimates separately at the same cell threshold.
+Retain the largest single volume per piece, since the regions can
+overlap. Use the better of this sum and the previous inner estimate.
+Floating point arithmetic and the solved field still affect the result.
+
+Repeat the preceding command. For three and six thermal slabs the
+new summed hot von Mises inner volumes are about 78.818 and 78.886 mm³.
+The corresponding tensile values are 55.440 and 55.428 mm³.
+The original outer estimates remain unchanged.
+
+设置 peak_band_Pa 后可比较新增的 near_peak.supported_inner_m3 与保留的
+volume_inner_outer_m3。逐交片用四个顶点的主方向分别投影应力张量，受压时
+先取反。等效应力用差分与剪切向量的单位方向作投影，零向量取零。
+每个仿射投影均给出下估计，分别切分后只取最大的一个体积，避免交叠重复。
+逐片相加后与原内界取大。复算上一节，三格、六格的热态等效应力内界之和
+约 78.818、78.886 mm³，拉伸主应力约 55.440、55.428 mm³。原外界不变。
+仍受浮点舍入和位移离散误差影响。

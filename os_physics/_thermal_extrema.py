@@ -73,6 +73,31 @@ def _band_volume(score, field, volumes, allowance, kind):
     return [float(lower), float(upper)]
 
 
+def _support_volume(score, field, volumes, allowance, kind):
+    """Largest single supporting half-space per piece, never their sum."""
+    peak = score.max()
+    active = peak-score.reshape(-1, 4).max(axis=1) <= allowance
+    data = field.reshape(-1, 4, 6)[active]
+    if kind in ("compression", "tension"):
+        tensor = data[..., [[0, 3, 5], [3, 1, 4], [5, 4, 2]]]
+        if kind == "compression":
+            tensor = -tensor
+        direction = np.linalg.eigh(tensor)[1][..., -1]
+        projected = np.einsum("nai,nbij,naj->nab", direction, tensor, direction)
+    else:
+        if kind == "tensor":
+            normals = data[..., :3]
+            data = np.concatenate(((normals-np.roll(normals, 1, axis=-1))/np.sqrt(2.),
+                                   np.sqrt(3.)*data[..., 3:]), axis=-1)
+        norm = np.hypot.reduce(data, axis=-1, keepdims=True)
+        direction = np.divide(data, norm, out=np.zeros_like(data), where=norm > 0)
+        projected = direction @ data.swapaxes(1, 2)
+    # Intersect with the vertex interpolant, as for the anchor estimate.
+    projected = np.minimum(projected, score.reshape(-1, 4)[active, None, :])
+    return float(sum(volume*max(_fraction(list(row)) for row in rows)
+                     for volume, rows in zip(volumes[active], allowance-(peak-projected), strict=True)))
+
+
 def _limits(specs):
     if not isinstance(specs, dict) or not specs:
         raise ValueError("expected named stress limits")
@@ -198,6 +223,9 @@ def resolve(mesh, options, fields, pieces, limits=None, peak_band_Pa=None):
                 box = _near_peak(where, stress, score, peak_band_Pa)
                 box["volume_inner_outer_m3"] = _band_volume(
                     score, field, volumes, peak_band_Pa, kind)
+                inner, outer = box["volume_inner_outer_m3"]
+                support = _support_volume(score, field, volumes, peak_band_Pa, kind)
+                box["supported_inner_m3"] = max(inner, min(outer, support))
                 record["near_peak"] = box
     report = dict(cells=results, mean_difference_Pa=gap)
     if specs:
