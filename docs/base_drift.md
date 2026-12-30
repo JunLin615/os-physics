@@ -820,3 +820,27 @@ the total on this coarse mesh. Spatial error remains unresolved.
 n=5 时跨过单元边界，权重等式失效。z 对称测区抵消奇部。上式另将
 粗网格测区移至 z = 75–95 mm，合计变化中的奇部为 −18.93 nrad。
 空间误差仍未定界。
+
+### Clocks for two different areas / 两个非对称测区的时钟
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+for n in 1 2 3; do python -m benchmarks.base_asymmetric --divisions $n; done
+```
+
+Use scikit-fem and extended precision as above. Both sensors span z = 75–95 mm.
+The 6.5 ms sensor covers y = 80–100 mm. The 14.5 ms sensor requests −10 to
+10 mm, of which 0–10 mm contributes. Each averages only its active area.
+Evaluate the first filtered chord minus the second with a shared offset
+(±1 ms) and three endpoint-matched rates (±2000 ppm). Optimize the two
+distinct DOP853 interpolants along the six clock edges. If the first
+trace cannot be shown decreasing, retain the wider independent outer
+bound. Independent triggers can each use their own allowed clock. Check
+both pairs of witnesses by direct tensor Taylor propagation.
+
+两个测区均偏离 z 中线，第二个只有一半覆盖。对两条不同插值曲线分别
+求值，重新寻找共钟和独立时钟下的极值。n = 2 时标称差为 45.3234 µrad，
+共钟约 42.7787–45.9749 µrad，独立时钟约 35.5936–53.0508 µrad。
+第一条曲线未能确认单调下降时，共钟外界退回独立时钟范围。见证时刻另用
+张量泰勒推进复算。仅合成历程，范围以插值和给定系数误差假设为条件，
+未定界网格、时间积分与舍入误差。
