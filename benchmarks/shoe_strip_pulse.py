@@ -11,7 +11,7 @@ from .shoe_strip_balance import stroke
 from .shoe_strip_ramp import _pieces, _point
 
 
-def pulse(rows, bins, level, *, sample=None, track=None, contact=None):
+def pulse(rows, bins, level, *, sample=None, track=None, contact=None, slip=False):
     """Equal-duration final bins. Reuse material points for the unsplit control."""
     if (type(bins) is not int or bins < 1 or type(level) is not int or level < 0
             or len(rows) < 2 or any(r["yz_m"] != rows[0]["yz_m"] or not r["ramp"]
@@ -43,7 +43,9 @@ def pulse(rows, bins, level, *, sample=None, track=None, contact=None):
                 def split(v):
                     return np.concatenate((v[:-2], np.linspace(v[-2], v[-1], bins+1)))
 
-                energy = weight*_point(split(pressure), split(shear), mu, 1e12)[0][-bins:]
+                states = [] if slip else None
+                energy = weight*_point(split(pressure), split(shear), mu, 1e12,
+                                       states=states)[0][-bins:]
                 if sample is not None:
                     sample(N @ yz[face], energy.sum(axis=1))
                 if track is not None or contact is not None:
@@ -53,7 +55,8 @@ def pulse(rows, bins, level, *, sample=None, track=None, contact=None):
                     if track is not None:
                         track(path, pressure[-2:], energy.sum(axis=1))
                     if contact is not None:
-                        contact(face, N, weight, path, pressure[-2:], energy.sum(axis=1))
+                        kwargs = {"correction": np.array(states[-bins-1:])/1e12} if slip else {}
+                        contact(face, N, weight, path, pressure[-2:], energy.sum(axis=1), **kwargs)
                 events += energy
                 deposited[:, face] += energy.sum(axis=1)[:, None]*N
     return deposited, events, reference

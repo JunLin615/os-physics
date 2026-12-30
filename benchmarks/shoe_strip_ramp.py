@@ -26,12 +26,14 @@ def _pieces(pressures):
     return pieces
 
 
-def _point(p, trial, mu, k):
+def _point(p, trial, mu, k, *, states=None):
     def project(vector, cap):
         size = math.hypot(*vector)
         return np.asarray(_on_disk(vector/size, cap)) if size > cap else vector
 
     shear = project(trial[0], mu*max(0., p[0]))
+    if states is not None:
+        states.append(shear)
     endpoint = shear.copy()
     energy = np.zeros((len(p)-1, 3))
     for j, (a, b, change) in enumerate(zip(p, p[1:], np.diff(trial, axis=0))):
@@ -50,6 +52,8 @@ def _point(p, trial, mu, k):
             row = advance(shear, change, mu*a, mu*b, k)
             shear = np.asarray(row["shear_Pa"])
             energy[j, 2] = row["loss_J_m2"]
+        if states is not None:
+            states.append(shear)
     return energy, shear, endpoint
 
 
