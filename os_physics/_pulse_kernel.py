@@ -55,25 +55,61 @@ def _profile(lo, hi, ceiling, terms, panels):
     if lo == 0 or hi == 0:
         return np.zeros(2)
     x = np.unique(np.r_[np.linspace(float(lo), float(hi), panels+1), 0.])
-    y = np.zeros_like(x)
+    from scipy.special import hyp1f1
+
+    # A waveform has unit mass and zero relative mean. Remove the constant
+    # and linear parts analytically, before combining modes. For each rate
+    # store the signed second derivative at the end of largest magnitude.
     second = {}
     for age, rates, weights, end, area in terms:
-        # Endpoint response and its integral for a unit pulse. Subtract
-        # the centroid response. No division by a vanishing decay rate.
-        t = np.maximum(age-x[:, None], 0.)
-        z = -t*rates
-        phi = np.divide(np.expm1(z), z, out=np.ones_like(z), where=z != 0)
-        values = np.exp(z) @ (weights*end)+(t*phi) @ (weights*area)
-        y += values-values[x == 0][0]
-        peak = np.maximum(np.exp(z[0]), np.exp(z[-1]))
-        # Equal decay rates share exactly the same exponential in x.
-        # Combine signed second derivatives before taking magnitudes.
-        coeff = weights*rates*(rates*end-area)*peak
+        peak = np.where(rates >= 0, x[-1], x[0])
+        coeff = weights*rates*(rates*end-area)*np.exp(-np.maximum(age-peak, 0.)*rates)
         for rate, c in zip(rates, coeff, strict=True):
             second.setdefault(rate, []).append(c)
-    curvature = fsum(abs(fsum(group)) for group in second.values())
+    rates = np.array(list(second))
+    amplitudes = np.array([fsum(group) for group in second.values()])
+    peak = np.where(rates >= 0, x[-1], x[0])
+    z = x[:, None]*rates
+    # exp(-r peak) * (exp(r x) - 1 - r x) / r². Avoid division by a
+    # small rate, and never form the exponential of a large positive z.
+    kernels = np.empty_like(z)
+    small = abs(z) <= .5
+    i, j = np.nonzero(small)
+    kernels[i, j] = (.5*x[i]**2*np.exp(-rates[j]*peak[j])*hyp1f1(1., 3., z[i, j]))
+    i, j = np.nonzero(~small)
+    kernels[i, j] = ((np.exp(rates[j]*(x[i]-peak[j]))-
+                      (1+z[i, j])*np.exp(-rates[j]*peak[j]))/rates[j]/rates[j])
+    y = kernels @ amplitudes
+    curvature = fsum(abs(c) for c in amplitudes)
     error = curvature*max(np.diff(x))**2/8
     result = np.array([-_limited(x, -y, ceiling)-error, _limited(x, y, ceiling)+error])
+    # Each mode after tangent removal is a signed convex remainder.
+    # Its mean lies between zero and the endpoint-mixture value, even
+    # with a rate limit. Preserve cancellations in the joint hull too.
+    pair = (x[-1]*kernels[0]-x[0]*kernels[-1])/(x[-1]-x[0])
+    if x[0] == -x[-1]:
+        # Symmetric endpoints: factor their Jensen gap as a square.
+        distance = abs(rates)*x[-1]
+        width = np.divide(-np.expm1(-distance), abs(rates), where=rates != 0,
+                          out=np.full_like(rates, x[-1], dtype=float))
+        pair = .5*width**2
+    extremes = pair*amplitudes
+    low = fsum(min(0., v) for v in extremes)
+    high = fsum(max(0., v) for v in extremes)
+    if not np.isfinite([low, high]).all():
+        raise ArithmeticError("nonfinite endpoint mixture")
+    # Round the final chord estimates outward. This does not certify
+    # the preceding floating-point modal transform.
+    if low:
+        low = np.nextafter(low, -np.inf)
+    if high:
+        high = np.nextafter(high, np.inf)
+    if ceiling is None and (low == 0. or high == 0.):
+        result = np.array([low, high])
+    else:
+        overlap = np.array([max(low, result[0]), min(high, result[1])])
+        if overlap[0] <= overlap[1]:
+            result = overlap
     if not np.isfinite(result).all():
         raise ArithmeticError("nonfinite pulse kernel")
     return result

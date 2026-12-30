@@ -1012,3 +1012,40 @@ lower bound. Modal, floating-point and input errors are excluded.
 有密度上限 r 时，以任意直线截距加 r 乘超出直线的正部积分限制上界。
 线性规划给出候选直线，按段含内部交点积分，再加插值误差。反号得下界。
 不含模态、浮点或输入误差。
+
+### A large linear background / 大线性背景
+
+The signed waveform calculation removes the centroid tangent before
+summing the modes. Its integral vanishes by the known first moment.
+A zero-rate integrated response therefore contributes no shape error,
+regardless of its weight. For decay rate r, relative time x and the
+endpoint p with the largest exponential, use
+
+```text
+exp(−r p) (exp(r x) − 1 − r x) / r²
+```
+
+times the signed second derivative at p. Near zero use the second
+exponential remainder function. Evaluate large arguments with shifted
+exponents. Sum the signed coefficients of identical rates first.
+A convex remainder has expectation between zero and the mean-preserving
+endpoint mixture. Reverse this for a negative coefficient. Intersect
+the sum of these limits with the joint hull. Without a density ceiling
+and with one curvature sign the endpoint mixture and centroid are sharp.
+At symmetric ends the mixture factors into half the squared exponential
+difference divided by r². This stabilizes waveform shifts only. The
+centroid reading and modal transform still have floating-point error.
+
+Run `PYTHONPATH=.:tests python -m unittest test_thermal_waveform`.
+For a unit exponential on [−0.5,0.5] with age 0.5 and r=1 the maximum
+shift is 0.07740906. Adding a zero-rate integral weighted by 10³⁰ leaves
+it unchanged. This numerical stress test uses synthetic kernel weights.
+
+已知相对时间均值为零，先减去重心切线再叠加各模态。零衰减率的积分
+响应无论权重多大均不引入形状误差。相同衰减率先合并有符号二阶导，
+乘以上式。接近零用指数二阶余项，大参数按峰端平移指数。每个凸余项
+的期望介于零与保均值的两端混合之间，负系数反向。将各项范围之和
+与联合包络取交。曲率同号且无密度上限时两端混合与重心分别达到极值。
+对称端点混合用指数差平方除以两倍衰减率平方。这里只改善波形差，
+标称读数与模态变换仍有舍入误差。上述合成单位指数例加入权重为
+10³⁰ 的零衰减率积分后，最大偏差仍为 0.07740906。
