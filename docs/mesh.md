@@ -4083,3 +4083,38 @@ assumed 0.01 N deviations have no spatial error guarantee.
 合成冷杆 4 与 83.5 N 分别可行，联合要求增益低于 0.98。改为 91.5 N 后
 留出全截面示值为 [353.2202,354.7803] N。热杆原读数仅在五网格中的
 4×2×2 联合可行。0.01 N 是假设半宽，不能据此排除真实设计。
+
+### Required model discrepancy / 判定改变所需的模型偏差
+
+`OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.layer_margin`
+checks the same twelve synthetic comparisons with an independent linear
+program. section_meter.minimum_extra gives the smallest additional force
+half-width that would make the observations compatible. Each section
+may deviate independently by this extra amount. Original model_error_N,
+reading errors, prior calibration and compatible remain unchanged.
+
+For each lower and upper zero pair c + mg ≤ d + ng, an additional
+half-width δ on each of the k observed rows in that pair gives
+δ ≥ [(c−d)/g + m−n]/k. The prior zero interval alone needs no widening.
+Minimize the upper envelope of these lines and zero over 1/g. The
+extra_N interval encloses the exact rational exact_N. The gain and
+zero_N strings witness the hypothetical enlarged model. A positive
+δ measures disagreement conditional on these assumptions. It does not
+estimate actual model uncertainty or establish a cause.
+
+上列命令以独立线性规划核验原十二组合成输入。minimum_extra 计算要使
+观测相容，各测区模型力半宽最少需额外增加多少，偏差方向可独立选择。
+原 model_error_N、测量误差、标定先验和 compatible 判定保持不变。
+对每对零位上下界按上式构造增益倒数的直线，k 为该对涉及的观测约束
+数。最小化这些直线与零的上包络，得到 exact_N（精确分数）、extra_N
+（外包区间）与假设扩展后的增益、零位见证。正值只量化条件冲突，
+不能推断误差来源或实际模型精度。
+
+| grid / 网格 | 83.5 N extra / 附加 N | 91.5 N extra / 附加 N |
+|---|---|---|
+| cold / 冷 2×1×1 | 3.076735 | 0 |
+| hot / 热 2×1×1 | 32.846513 | 24.683248 |
+| hot / 热 4×1×1 | 21.089587 | 21.089587 |
+| hot / 热 2×2×2 | 20.287745 | 12.124480 |
+| hot / 热 4×2×2 | 0 | 3.447620 |
+| hot / 热 6×2×2 | 2.373578 | 6.295146 |

@@ -1,4 +1,5 @@
 """One positive common gain and zero for sequential section readings."""
+from fractions import Fraction as Q
 from itertools import combinations
 
 from .monitor_bracket import _number, _round
@@ -19,6 +20,40 @@ def _out(lo, hi):
 
 def _line(row, gain):
     return row[0]+gain*row[1]
+
+
+def _margin(lower, upper, lo, hi):
+    """Minimize the required extra half-width over reciprocal gain."""
+    # Each lower-vs-upper comparison costs an extra g*delta on every
+    # observation involved. The prior zero bounds are never enlarged.
+    lines = {Q(): Q()}
+    for c, m, left in lower:
+        for d, n, right in upper:
+            k = int(left is not None)+int(right is not None)
+            if k:
+                slope, offset = (c-d)/k, Q(m-n)/k
+                lines[slope] = max(offset, lines.get(slope, offset))
+
+    # Upper envelope of affine functions in h=1/g, sorted by slope.
+    hull = []
+    for slope, offset in sorted(lines.items()):
+        while hull:
+            start, a, b = hull[-1]
+            cross = (b-offset)/(slope-a)
+            if start is None or cross > start:
+                break
+            hull.pop()
+        hull.append((cross if hull else None, slope, offset))
+    # Convex envelope decreases until its first nonnegative slope.
+    start = next(start for start, slope, _ in hull if slope >= 0)
+    h = 1/hi if start is None else min(1/lo, max(start, 1/hi))
+    gain = 1/h
+    extra = max(a*h+b for a, b in lines.items())
+    zero = max(_line(r, gain)-(gain*extra if r[2] is not None else 0) for r in lower)
+    if any(zero > _line(r, gain)+(gain*extra if r[2] is not None else 0) for r in upper):
+        raise ArithmeticError("invalid minimum-error calibration")
+    return dict(extra_N=_out(extra, extra), exact_N=str(extra),
+                gain=str(gain), zero_N=str(zero))
 
 
 def compare(sections, spec):
@@ -55,7 +90,7 @@ def compare(sections, spec):
                                     and zhi+max(lo*b, hi*b) >= value-e)
 
     result = dict(source=spec["source"], axis=spec["axis"], individual=individual,
-                  compatible=False)
+                  compatible=False, minimum_extra=_margin(lower, upper, lo, hi))
     # All lower zero bounds must be <= all upper bounds at one gain.
     # Keep the pair responsible for each tight scalar bound.
     causes = [None, None]

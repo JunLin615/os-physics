@@ -64,3 +64,37 @@ class Meter(unittest.TestCase):
         del model["stress_sections"]
         with self.assertRaisesRegex(ValueError, "stress_sections"):
             solve(model)
+
+    def test_margin_between_opposing_forces(self):
+        # h = reciprocal gain. With zero fixed, max(|2h−1|,|h−2|)
+        # has its minimum at h=1, inside the gain range.
+        data, spec = setup(dict(a=1, b=2), dict(a=2, b=1))
+        spec["zero_N"] = [0, 0]
+        row = compare(data, spec)
+        self.assertFalse(row["compatible"])
+        margin = row["minimum_extra"]
+        self.assertEqual(margin["extra_N"], [1, 1])
+        self.assertEqual(margin["gain"], "1")
+        self.assertEqual(margin["zero_N"], "0")
+
+    def test_margin_tied_forces(self):
+        data, spec = setup(dict(a=1, b=1), dict(a=-1, b=3))
+        row = compare(data, spec)
+        self.assertIn("parallel", row["conflict"])
+        self.assertEqual(row["minimum_extra"]["exact_N"], "1")
+        self.assertEqual(row["minimum_extra"]["gain"], "2")
+
+    def test_margin_against_lp(self):
+        import random
+        from benchmarks.layer_margin import reference
+        rng = random.Random(65)
+        for _ in range(12):
+            forces = {str(k): rng.randint(-10, 10) for k in range(5)}
+            data, spec = setup(forces, {k: rng.randint(-12, 12) for k in forces})
+            for key in forces:
+                spec["model_error_N"][key] = rng.random()
+                spec["observations"][key]["error_N"] = rng.random()
+            result = compare(data, spec)
+            extra = Q(result["minimum_extra"]["exact_N"])
+            self.assertEqual(extra == 0, result["compatible"])
+            self.assertAlmostEqual(float(extra), reference(data, spec), delta=1e-10)
