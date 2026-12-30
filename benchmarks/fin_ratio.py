@@ -20,13 +20,16 @@ def prediction(k, sites=X[1:3]):
     return float(ratio[1]/ratio[0])
 
 
-def weights(times, interpolation):
+def weights(times, interpolation, rates=P):
     """Positive nodal weights for each finite Laplace integral."""
     t = np.asarray(times, float)
     if (t.ndim != 1 or len(t) < 2 or t[0] != 0 or not np.isfinite(t).all()
             or np.any(np.diff(t) <= 0)):
         raise ValueError("expected increasing finite clock from zero")
-    p = P[:, None]
+    p = np.asarray(rates, float)
+    if p.ndim != 1 or not p.size or not np.all(np.isfinite(p) & (p > 0)):
+        raise ValueError("positive finite rates required")
+    p = p[:, None]
     h = np.diff(t)
     a = p*h
     area = -np.expm1(-a)/p
