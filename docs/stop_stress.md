@@ -2335,3 +2335,43 @@ averages remain possible. No pointwise stress or contact location follows.
 细分包住面积。反号载荷取绝对压力，利用镜像加反号的唯一性等分合力。
 16 次每面 [0.85547,0.86539] N，三角正面 [0.06206,0.06285] N。
 仍不能区分格均与细分 Q2，也不约束逐点应力和前沿位置。
+
+### Admissible width patches / 沿宽度的许可场
+
+`OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.guide_panels`
+uses the same ideal solid and partitions Y into halves of width w.
+Restrict the original polynomials by the Legendre recurrence in
+rational arithmetic. In each half use local y=(Y−Yleft)/w.
+Add displacement products of an X primitive anchored at the
+prescribed end and a y primitive of a positive-degree shifted
+Legendre polynomial. The latter vanishes at both seams. Transverse
+derivatives carry 1/w. Add the previous Airy stress in X,y scaled
+componentwise by 1,w²,w for xx,yy,xy. This preserves equilibrium.
+Both tractions on a Y cut vanish for each added field. The original
+traction passes through unchanged. The freely optimized axial mean
+also contributes no traction to that cut.
+
+Floating point piecewise quadratic updates select coefficients only.
+The displacement update minimizes bulk strain energy plus the spring
+potential minus external work. For the dual update remove the X mean
+from the xx mismatch and use (S−u)²−ψ(S) for the remaining variable
+part. On each half insert the rationalized corrections into the
+energy calculation above. Weight by width and sum **before** using
+the gap to bound either force. No separate half is in equilibrium
+under its external end load alone.
+
+At p=16 and depth 10, the opposed reaction per face is in
+[0.85940,0.86176] N. This excludes the earlier quartic distributed
+Ritz interval [0.8586572,0.8592983] N. The pixel average and the
+root-split Q2 estimate are still inside. The positive ramp interval
+[0.06237,0.06255] N still overlaps its quartic result. Tangency
+includes zero. No front or stress locations are certified.
+
+同一理想实体沿宽度平分，按 Legendre 递推有理限制原多项式。位移修正沿
+轴向在约束端锚定，横向原函数在两端为零，导数带 1/w。局部 Airy 应力
+按 xx、yy、xy 分别乘 1、w²、w，保持平衡，且横向切面新增面力为零。
+浮点分段二次更新只选系数。转有理后逐段计算能量，按宽度加权求和后
+再用总间隙限制合力，不能把每段当作独立试件。
+16 次、深度 10 反号每面 [0.85940,0.86176] N，已与四次分布 Ritz 界
+[0.8586572,0.8592983] N 分离，仍包含格均与根分片 Q2。三角正面
+[0.06237,0.06255] N 仍与四次界交叠。相切含零。未确定前沿与应力位置。

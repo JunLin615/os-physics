@@ -98,23 +98,24 @@ def support(row, depth, other=None):
     return sum(support(a, depth-1, b) for a, b in zip(bisect(row), bisect(other)))/2
 
 
-def localize(end, total, pairs, gap, symmetric, depth):
+def localize_panels(panels, gap, symmetric, depth):
     """Use the contact Bregman remainder to charge new active points."""
     if gap < 0:
         raise ArithmeticError("negative optimized gap")
     # A dyadic trial multiplier near sqrt(12 D). Its accuracy only affects width.
     scale = 1 << 100
     h = Q(max(1, isqrt(int(12*gap*scale**2))), scale)
-    rows = []
-    for sign, (lo, hi) in zip((1, -1), pairs):
-        e, t = sign*end, sign*total
-        e[0] -= 1
-        t[0] -= 1
-        a, b, _ = positive(e, depth)
-        lower = support(controls_of(e), depth, controls_of(t))
-        e[0] += h/2
-        upper = support(controls_of(e), depth)
-        rows.append(((2*a+lo)/3, (2*b+hi)/3, lower, upper))
+    rows = np.full((2, 4), Q())
+    for width, end, total, pairs in panels:
+        for k, (sign, (lo, hi)) in enumerate(zip((1, -1), pairs)):
+            e, t = sign*end, sign*total
+            e[0] -= 1
+            t[0] -= 1
+            a, b, _ = positive(e, depth)
+            lower = support(controls_of(e), depth, controls_of(t))
+            e[0] += h/2
+            upper = support(controls_of(e), depth)
+            rows[k] += width*np.array([(2*a+lo)/3, (2*b+hi)/3, lower, upper])
 
     def interval(row, divisor):
         lo, hi, lower, upper = row
@@ -128,7 +129,7 @@ def localize(end, total, pairs, gap, symmetric, depth):
     return [interval(row, 1) for row in rows]
 
 
-def certify(strain, end, dual, bias, slope, depth):
+def contributions(strain, end, dual, bias, slope, depth):
     """Evaluate a rational upper bound on twice the dimensionless duality gap."""
     p = len(end)-1
     bulk = Q()
@@ -162,6 +163,13 @@ def certify(strain, end, dual, bias, slope, depth):
         optimized += primal-lower_square/2
     if min(bulk, spring) < 0:
         raise ArithmeticError("negative energy gap")
+    return bulk, spring, sides, optimized, total, new_sides
+
+
+def certify(strain, end, dual, bias, slope, depth):
+    bulk, spring, sides, optimized, total, new_sides = contributions(
+        strain, end, dual, bias, slope, depth)
+
     def enclose(square, pairs):
         scale = 1 << 100
         square *= scale**2
@@ -178,7 +186,7 @@ def certify(strain, end, dual, bias, slope, depth):
         if low > high:
             raise ArithmeticError("disjoint dual reaction enclosures")
         intersection.append([low, high])
-    local = localize(end, total, new_sides, optimized, bias == 0, depth)
+    local = localize_panels([(Q(1), end, total, new_sides)], optimized, bias == 0, depth)
     combined = [[max(a, c), min(b, d)] for (a, b), (c, d) in zip(intersection, local)]
     if any(a > b for a, b in combined):
         raise ArithmeticError("disjoint local reaction enclosures")
