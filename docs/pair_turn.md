@@ -88,3 +88,42 @@ retained 和 unvisited 依次列温度下上端和比例下上端，未访问格
 24 层检查 3645 格，保留 14 格，按触边或共角聚成 2、5、6、1 格的四组，
 无未访问格。每组比例跨度约 5.96e−8。只给合成候选区域，邻接和含零
 不能证明根的存在、唯一或分支完整性。物性域边界还需另查。
+
+### Local contraction / 局部收缩核对
+
+```sh
+python -m benchmarks.feedback_pair_local --levels 24
+python -m benchmarks.feedback_pair_local --levels 32
+```
+
+Expand each surviving cluster hull by its own width on each side.
+For H=(F, ∂F/∂t), use the original incident-minus-outgoing flux
+formula through second derivatives. Choose a fixed nonsingular C
+near the inverse center Jacobian. Bound the image of z−C H(z) from
+its center value and I−C H′ over the enlarged box. contracted requires
+strict inclusion and a scaled infinity norm below one, using the
+box radii as coordinate scales. Together these test for a unique
+local zero in that box under the interval assumptions. simple checks
+that the share derivative and second temperature derivative both
+exclude zero. It is only meaningful for a located root.
+
+At level 24 the middle two boxes fail contraction (norm bounds 2.19
+and 1.85). At level 32 the scan checks 4089 boxes with 13 retained
+and none unvisited. The four disjoint enlarged boxes all pass both
+tests, with norm bounds below 0.009. The shares are near 0.2667258911,
+0.3725039221, 0.3820173661 and 0.6349204179. Inspect the original
+leaves and enlarged boxes for overlap before counting. This numerical
+check uses mpmath interval functions and the synthetic single-film
+law. It does not verify physical stability or branches entering
+through a boundary of the material law.
+
+每组外框两侧各扩一倍本方向宽度。对 H=(F, 温度一阶偏导) 改用入射减
+出射通量公式至二阶导数。取固定非奇异矩阵 C 近似中心雅可比逆，用中心
+像和全框 I−C H′ 约束 z−C H(z)。以各半宽为尺度，像严格落在框内且
+无穷范数界小于一时 contracted 为真，按所用区间假设检验局部唯一解。
+simple 只检查比例偏导与温度二阶偏导均不含零，需结合已定位的根解释。
+
+24 层中间两框未通过，范数界约 2.19、1.85。32 层检查 4089 格，保留
+13 格，无未访问格，四个不相交扩框均通过两项检查，范数界均低于
+0.009。计数前核对原格和扩框有无重叠。只核对 mpmath 区间函数和合成
+单膜模型，未验证物理稳定性及从物性域边界进入的分支。
