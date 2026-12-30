@@ -83,6 +83,7 @@ def fit(run, modes, ratios, count=6, density=2700., *, shapes=None):
         shapes.update(counts=solid, reverse_z=run["reverse_z"], nodes=xyz,
                       edges=trace["mid_edges"], vectors=vectors, density=density,
                       mass=density*state["volume"], omega=np.sqrt(w2),
+                      free=free, tangent_free=K, bulk_free=bulk, mass_free=M,
                       bulk_modal=phi.T @ (bulk @ phi))
     force = M @ phi*w2
     residual = np.linalg.norm(K @ phi-force, axis=0)/np.linalg.norm(force, axis=0)
