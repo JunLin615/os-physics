@@ -18,24 +18,34 @@ def active(grid, depth):
     if (not p or grid.shape != (2*p+1, 4*p+1) or not np.isfinite(grid).all()
             or type(depth) is not int or depth < 0):
         raise ValueError("finite shoe grid and nonnegative depth required")
-    blocks = _controls(grid)
-    scale = SIZE[0]*SIZE[1]/(10*len(blocks))
-    resolved = 0.
+    return pieces(_controls(grid), depth).sum(axis=0)
+
+
+def pieces(blocks, depth):
+    """Active areas for equal-area Bernstein triangles covering the shoe."""
+    count = len(blocks)
+    ids = np.arange(count)
+    scale = SIZE[0]*SIZE[1]/(10*count)
+    resolved = np.zeros((count, 2))
     children = _children()
     for level in range(depth+1):
         positive = blocks.min(axis=(1, 2)) >= 0.
         possible = blocks.max(axis=(1, 2)) > 0.
-        resolved += scale*np.count_nonzero(positive & possible)
+        resolved += scale*np.bincount(ids[positive & possible], minlength=count)[:, None]
+        ids = ids[possible & ~positive]
         mixed = blocks[possible & ~positive]
         if not len(mixed):
-            return np.array([resolved, resolved])
+            return resolved
         if level == depth:
             v = mixed.diagonal(axis1=1, axis2=2)
             # Barycentric products off the diagonal sum to at most 2/3.
             deviation = mixed-.5*(v[:, :, None]+v[:, None, :])
             guard = (2/3)*abs(deviation).max(axis=(1, 2))[:, None]
-            return resolved+scale*np.array([_positive(v-guard).sum(), _positive(v+guard).sum()])
+            for i, values in enumerate((v-guard, v+guard)):
+                resolved[:, i] += scale*np.bincount(ids, _positive(values), minlength=count)
+            return resolved
         blocks = (children @ mixed[:, None] @ children.transpose(0, 2, 1)).reshape(-1, 3, 3)
+        ids = ids.repeat(4)
         scale *= .25
 
 
