@@ -89,3 +89,41 @@ class Increment(unittest.TestCase):
         for path in (base[:1], trial):
             with self.assertRaises(ValueError):
                 audit(None, [None], base, path, np.ones(1), 2., (0., 2.), 4., 0.)
+
+    def test_tangent_return(self):
+        from benchmarks.fixture_ramp_direction import frozen_return
+
+        # h=2. Unit mass, bilateral spring one, zero mass damping.
+        # Bulk 2 to 4, stop 1 to 3. Effective mass 6 to 11.
+        unit = csr_matrix([[1.]])
+        frames = [(4*unit, 3*unit)]
+        force = np.array([11.])
+        probe = np.ones(1)
+        gate = (0., 2.)
+        motion = []
+        direct = propagate(unit, [(8*unit, 2*unit, force)], np.zeros(1), probe, 2., gate,
+                           motion=motion)
+        np.testing.assert_allclose(motion[1], np.ones((2, 1)))
+        terms = frozen_return(unit, unit, (2*unit, unit), frames, [force], motion,
+                              probe, 0., .5, 2., gate)
+        for key, value in dict(fixed=11, elastic=-2, damping=-1, contact=-2).items():
+            self.assertAlmostEqual(terms[key], value/18)
+        self.assertAlmostEqual(sum(terms.values()), direct["windows"]["combined"]["mean_nrad"])
+
+    def test_varying_contact_for_constant_bulk(self):
+        from benchmarks.fixture_ramp_direction import frozen_return
+
+        m = csr_matrix(np.diag([2., 1.]))
+        bulk = csr_matrix([[3., 1.], [1., 4.]])
+        frames = [(bulk, n*m) for n in [1., 2., 0.]]
+        forces = [np.array([n, -2.]) for n in range(3)]
+        probe = np.array([2., -1.])
+        direct = [(k+s, .2*m+.3*k, f) for (k, s), f in zip(frames, forces)]
+        motion = []
+        gate = (.1, .65)
+        run = propagate(m, direct, np.zeros(2), probe, .25, gate, motion=motion)
+        terms = frozen_return(m, 0*m, frames[0], frames, forces, motion, probe, .2, .3, .25, gate)
+        self.assertEqual(terms["elastic"], 0.)
+        self.assertEqual(terms["damping"], 0.)
+        self.assertNotEqual(terms["contact"], 0.)
+        self.assertAlmostEqual(sum(terms.values()), run["windows"]["combined"]["mean_nrad"])

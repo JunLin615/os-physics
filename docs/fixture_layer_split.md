@@ -1162,3 +1162,51 @@ remains unresolved even though sampling terms are relatively small.
 −1.52042 nrad/K。共同时刻项 −6.67474 和 −1.51828 nrad/K，
 采样项 −0.02361 和 −0.00214 nrad/K。对跳点后的历程改用左端积分，
 B 会变化 +1.70847 和 +0.35754 nrad/K。采样项较小，时间推进仍未决。
+
+### Replay with the initial tangent / 初始切线回放
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for n in 8 16; do
+  python -Werror -m benchmarks.fixture_ramp_direction --steps "$n" --checks --frozen
+done
+```
+
+Move operator changes to the right of the derivative equation.
+Factor the effective initial matrix once. Use four columns with the
+same zero initial change. fixed retains the time-dependent derivative
+load computed on the reference motion. For bulk stiffness H and
+contact stiffness S, the other three loads are
+
+```
+elastic    (H₀ − Hᵢ) xᵢ
+damping    β(H₀ − Hᵢ) yᵢ
+contact    (S₀ − Sᵢ) xᵢ
+```
+
+Here xᵢ and yᵢ are the displacement and velocity derivatives from
+the evolving tangent calculation at the current endpoint. In exact
+arithmetic the four means sum to that calculation's mean. This is
+an accounting identity that uses the full trajectory. It does not
+predict the response of a different physical support. The fixed term
+still contains the influence of step size on the reference motion
+through the load.
+
+把导数方程中算子随时间的变化移到右端。分解一次初始有效矩阵，
+四列从零变化起步。fixed 保留基准运动上的时变导数载荷。H 为实体
+刚度，S 为接触刚度，xᵢ、yᵢ 是逐步更新切线所算的步末位移、速度
+导数。精确运算下四项均值之和等于原导数。这一恒等式依赖整条
+已知轨迹，不能预测换支承后的真实响应。fixed 仍通过右端载荷包含
+基准运动对步长的依赖。
+
+On the same stack, fixed changes from −12.95295651 to −19.65129698
+nrad/K. The sum of the three operator terms changes by only
+−1.473 × 10⁻⁵ nrad/K. The contact contribution alone changes from
++1.80225 × 10⁻⁵ to +1.28040 × 10⁻⁵ nrad/K. Both reconstructions differ
+from the direct tangent by less than 4 × 10⁻¹³ nrad/K. Propagation
+and time-dependent forcing still need separate checks.
+
+同一环境下 fixed 从 −12.95295651 到 −19.65129698 nrad/K。
+三项算子贡献之和仅变化 −1.473 × 10⁻⁵ nrad/K。接触分项从
++1.80225 × 10⁻⁵ 到 +1.28040 × 10⁻⁵ nrad/K。两次重建与直接切线差
+均小于 4 × 10⁻¹³ nrad/K。传播和时变载荷仍待分别核对。
