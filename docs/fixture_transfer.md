@@ -2595,3 +2595,28 @@ is mesh sensitive. This comparison concerns synthetic fixed tangents.
 较细格由 20040.23 移到 20040.10 Hz。模分别由 797.82 增至 1322.65、
 由 1050.07 增至 1743.94 nm/N。小幅频移的符号随网格改变，仅合成
 固定切线对照。
+
+### Stationary frequency sensitivity / 驻点频率灵敏度
+
+The same command reports the second frequency derivative and the mixed
+derivative of F = |h|² with respect to frequency f and a scale b on the
+current bulk damping coefficient. At a simple stationary point, implicit
+differentiation gives df/db = −Ffb/Fff. The code differentiates the full
+forced system for both derivatives. Small curvature makes this ratio
+sensitive. Inspect both terms and the original slope.
+
+At nominal damping df/db is −86.23 Hz on the coarse mesh and +8.84 Hz
+on the finer mesh. Linear extrapolation to b = 0.5 gives shifts +43.12
+and −4.42 Hz, compared with +36.43 and −0.127 Hz from the separate
+solves. At the halved coefficient, rescaling that new coefficient gives
+−3.24 Hz on the finer mesh. The local slope changes sign. Peak identity
+between these two stationary solutions remains unverified.
+
+同一命令输出模平方 F 对频率 f 的二阶导数及其与当前体刚度阻尼倍数 b
+的混合导数。对完整受迫系统求导，简单驻点处由隐式微分得到
+df/db = −Ffb/Fff。曲率较小时该比值敏感，需同时核对分子、分母和原斜率。
+
+标称值处粗格、较细格 df/db 分别为 −86.23、+8.84 Hz。线性外推到
+b = 0.5 得 +43.12、−4.42 Hz，另行重算仅 +36.43、−0.127 Hz。
+在已经减半的系数处，以新系数为基准的较细格灵敏度为 −3.24 Hz。
+局部斜率反号，尚未核实两驻点属同一峰支。

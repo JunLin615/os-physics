@@ -13,7 +13,8 @@ from .fixture_sensors import fit, footprints, study
 def scan(field, drive, frequencies, alpha, beta):
     """Drive and observe the same real free-DOF row on a fixed tangent."""
     mass = field["mass_free"]
-    damping = alpha*mass+beta*field["bulk_free"]
+    bulk_drag = beta*field["bulk_free"]
+    damping = alpha*mass+bulk_drag
     drive, grid = np.asarray(drive, float), np.asarray(frequencies, float)
     if (grid.ndim != 1 or len(grid) < 2 or not np.isfinite(grid).all() or grid[0] < 0
             or not (np.diff(grid) > 0).all() or drive.shape != (mass.shape[0],)
@@ -28,12 +29,22 @@ def scan(field, drive, frequencies, alpha, beta):
         lu = splu(matrix.tocsc())
         q = lu.solve(drive)
         # Differentiate D q = drive with respect to frequency in Hz.
-        dq = lu.solve(2*np.pi*(2*w*(mass @ q)-1j*(damping @ q)))
+        def minus_df(x):
+            return 2*np.pi*(2*w*(mass @ x)-1j*(damping @ x))
+
+        dq = lu.solve(minus_df(q))
+        # b scales beta alone. Differentiate once more in f and b.
+        db = lu.solve(-1j*w*(bulk_drag @ q))
+        dff = lu.solve(2*minus_df(dq)+8*np.pi**2*(mass @ q))
+        dfb = lu.solve(minus_df(db)-1j*(bulk_drag @ (w*dq+2*np.pi*q)))
         h, dh = drive @ q, drive @ dq
         slope = 2*(h.conjugate()*dh).real
-        if not np.isfinite([h, dh, slope]).all():
+        curvature = 2*(abs(dh)**2+(h.conjugate()*(drive @ dff)).real)
+        mixed = 2*((drive @ db).conjugate()*dh+h.conjugate()*(drive @ dfb)).real
+        if not np.isfinite([h, dh, slope, curvature, mixed]).all():
             raise ArithmeticError("nonfinite response")
         return dict(frequency_Hz=f, real_m_N=h.real, imag_m_N=h.imag, magnitude_m_N=abs(h),
+                    squared_curvature_m2_N2_Hz2=curvature, mixed_m2_N2_Hz=mixed,
                     squared_slope_m2_N2_Hz=slope, residual_N=np.linalg.norm(matrix @ q-drive))
 
     def slope(f):
@@ -52,7 +63,15 @@ def scan(field, drive, frequencies, alpha, beta):
         if np.sign(slope(lo))*np.sign(slope(hi)) < 0:
             try:
                 f = brentq(slope, lo, hi, xtol=1.e-6)
-                extrema.append(dict(evaluate(f), bracket_Hz=[lo, hi]))
+                r = dict(evaluate(f), bracket_Hz=[lo, hi])
+                curvature = r["squared_curvature_m2_N2_Hz2"]
+                if curvature:
+                    shift = -r["mixed_m2_N2_Hz"]/curvature
+                    if np.isfinite(shift):
+                        r["stationary_shift_Hz_per_beta_scale"] = shift
+                if "stationary_shift_Hz_per_beta_scale" not in r:
+                    r["shift_unresolved"] = "degenerate stationary point"
+                extrema.append(r)
             except (ValueError, RuntimeError, ArithmeticError) as exc:
                 failures.append(dict(bracket_Hz=[lo, hi], unresolved=str(exc)))
     result = dict(alpha_per_s=alpha, beta_s=beta, samples=samples, extrema=extrema,
