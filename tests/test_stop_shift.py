@@ -128,3 +128,29 @@ class StopShift(unittest.TestCase):
             self.assertGreater(patch[key][1], target[key])
         with self.assertRaises(ValueError):
             solve(dict(self.case, stop_secant_segments=0))
+
+    def test_gap_uncertainty_rebalances(self):
+        nominal = solve(self.case)["stop_resultants"]
+        for error in (1.e-8, 5.e-8):
+            out = solve(dict(self.case, stop_gap_errors_m=[error], stop_secant_segments=8))
+            self.assertEqual(out["stop_resultants"], nominal)
+            report = out["stop_shift"]
+            local = report["local"]
+            self.assertLess(local["gap_allowance_sqrtJ"], report["gap_allowance_sqrtJ"])
+            self.assertEqual(local["equilibrium"][0]["active_area_m2"][0] > 0., error == 1.e-8)
+            for offset in np.linspace(-error, error, 5):
+                stop = dict(self.case["stops"][0], gap_m=float(9.e-6+offset), clip_P1=True)
+                ref = solve(dict(self.case, stops=[stop]))
+                value = ref["displacement_m"][1][0]
+                for limits in (report, local):
+                    lo, hi = limits["readings"]["extension"]["secant_m"]
+                    self.assertLess(lo, value)
+                    self.assertGreater(hi, value)
+                    for key in ("active_area_m2", "normal_force_N", "energy_J"):
+                        target = ref["stop_resultants"][0][key]
+                        lo, hi = limits["equilibrium"][0][key]
+                        self.assertLess(lo, target)
+                        self.assertGreater(hi, target)
+        for errors in ([], [1.e-5], [True], [-1.], [np.nan]):
+            with self.assertRaises(ValueError):
+                solve(dict(self.case, stop_gap_errors_m=errors))
