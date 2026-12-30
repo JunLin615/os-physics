@@ -11,7 +11,7 @@ from .base_probe_wave_drag import ACCEL, DRAG, EDGES, INITIAL, SIZE, TAU, TIMES,
 from .base_probe_wave_locus import tip
 
 
-def direct(n=12, k=2, order=20, step_us=25., edges=EDGES, *, slope_bounds=None):
+def direct(n=12, k=2, order=20, step_us=25., edges=EDGES, *, slope_bounds=None, mirror=""):
     """All tip nodes, three lag states per node. Bound assumes exact arithmetic."""
     edges = np.asarray(edges, float)
     if (edges.ndim != 1 or len(edges) < 2 or not np.all(np.diff(edges) > 0)
@@ -19,8 +19,11 @@ def direct(n=12, k=2, order=20, step_us=25., edges=EDGES, *, slope_bounds=None):
         raise ValueError("increasing gates inside forcing history required")
     if type(order) is not int or order < 2 or not 0 < step_us < np.inf:
         raise ValueError("order >= 2 and positive maximum step required")
-    free, K, M, full, _ = _sparse_system(**request(n, k)["structure"])
-    nodes = np.array(mesh([n, k, k], list(SIZE), "bench")["node_sets"]["x+"])
+    grid = mesh([n, k, k], list(SIZE), "bench", mirror_axes=mirror)
+    structure = request(n, k)["structure"]
+    structure["tetrahedra"] = grid["tetrahedra"]
+    free, K, M, full, _ = _sparse_system(**structure)
+    nodes = np.array(grid["node_sets"]["x+"])
     dofs = np.searchsorted(free, 3*nodes[:, None]+np.arange(3))
     solve = splu(M.tocsc()).solve
     loads = -solve(full[free] @ np.tile(np.eye(3), (full.shape[0]//3, 1)))
