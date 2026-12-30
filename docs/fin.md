@@ -3385,3 +3385,29 @@ far from zero. 0.01/0.02 Hz 的 186/118 步给出无量纲状态界
 4.247e−14/2.310e−14（向上取整）。旧最高阶余量约为
 7.61e−19/1.36e−16。初相未经周期约简时，第二组因展开位置远离零而
 得到超过 10¹² 的宽界。
+
+### Check exposure primitives / 核对测窗原函数
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.fin_clock_window
+```
+
+At zero ramp shift, compare the two synthetic span channels against
+rational integration of the same trial state. Rebuild each integration
+constant by accumulating exact cell integrals. Compare each floating
+endpoint value and the mean formed from the two stored primitive
+evaluations with the corresponding trial values. The maximum state
+error above also bounds the error of the exact trial average.
+Numbers below are upper bounds on dimensionless errors before multiplying
+by the complex rod response and drive. They exclude timing gradients
+and the short probe channels.
+
+零斜坡平移下，两个合成长测区通道对同一试解逐格有理重积分，按精确
+单元积分累加重建原函数常数。分别比较浮点端值及原函数作差所得均值
+和对应的试解值。试解的精确均值还需计入上节最大状态误差。下表为
+乘杆的复响应及驱动前的无量纲误差上界，未计时钟导数和另一类测珠通道。
+
+| Hz | Endpoint defect / 端值计算 | Mean defect / 均值计算 | Endpoint total / 端值总界 | Mean total / 均值总界 |
+|---|---|---|---|---|
+| 0.01 | 3.45e−16 | 6.27e−16 | 4.281e−14 | 4.309e−14 |
+| 0.02 | 2.26e−16 | 9.10e−16 | 2.333e−14 | 2.401e−14 |
