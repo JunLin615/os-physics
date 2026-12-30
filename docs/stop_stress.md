@@ -1912,3 +1912,34 @@ The JSON report rounds rational values for display.
 即使精确有符号结果受力，区间仍可能含零力。中心仅在正力条件下给出。
 只针对本离散数据的后验误差，不含网格、接触反馈和材料不确定性。
 JSON 展示数值已舍入。
+
+### Which stops are loaded after feedback? / 反馈后哪些限位受力？
+
+```sh
+python -Werror -m benchmarks.contact_posterior
+```
+
+This synthetic four-node chain has ten frictionless penalty springs.
+The two sides use opposite signs and each also samples a midpoint.
+For other small assembled systems call os_physics.contact_posterior.audit
+with free-coordinate stiffness K (N/m), force f (N), dimensionless
+normal rows B, gaps g (m), spring stiffnesses k (N/m) and trial u (m).
+Penetration is Bu−g. Use Fraction inputs for exact decimals. The script
+writes rational outputs as strings.
+
+With residual r = f−Ku−Bᵀ diag(k) max(Bu−g,0), monotonicity gives
+eᵀKe ≤ eᵀr for solution minus trial e. Thus e lies in the K ball about
+K⁻¹r/2 of squared radius rᵀK⁻¹r/4. Project onto each row and compare
+squared distances exactly. Zero penetration is unloaded. A separate
+solve assumes the trial loaded set. Accept that solution only if all
+sign decisions agree. Otherwise branch_changes identifies conflicting
+rows and the solution is absent. The ten-pass benchmark loop may end
+without a verified branch. Only the given discrete equations are checked,
+excluding continuum, matrix assembly, friction and evolving geometry.
+
+合成四节点链有十个无摩擦罚弹簧，正反两面各含一个中点。可直接调用上述
+函数，输入自由坐标刚度、力、无量纲法向插值行、间隙、弹簧刚度和试位移。
+正压入才受力。有理数输出在脚本中转为字符串。由单调性得上述误差椭球，
+投影后按距离平方精确判号。另解一次试活动集线性方程，若有符号判定变化
+则只给冲突编号，不交付该分支解。算例迭代十次仍可能未决。仅核对给定
+离散方程，不覆盖连续体、组装、摩擦或几何更新误差。
