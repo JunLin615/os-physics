@@ -3103,3 +3103,33 @@ extrema and the 20 nrad decision open.
 单独变化之和，再在同一触发与宽度范围内包围平均倾角差（nrad）。
 结果含所有空间混合项，未区分阶次。仅限所存插值。求解失败、未决
 极值和 20 nrad 判断继续保留。
+
+### Damped sign patterns / 阻尼与共同符号组合
+
+```sh
+python -m benchmarks.fixture_pulse_exposure coupled_layers --substeps 1 --window 5e-7 1.5e-6 --alpha-per-s 635.18 --beta-s 1.02558e-6 > ../damped-layers.json
+python -m benchmarks.fixture_gate_loss ../coupled_layers.json ../damped-layers.json 0 4e-6 1.5e-6 1e-6 1.9e-6 --sign-margin-nrad 0
+```
+
+The four signs refer to the spatial changes on coarse and fine
+time grids without damping, followed by those on coarse and fine
+time grids with damping. Each witness must use one shared gate
+and exceed the requested magnitude strictly in all four coordinates.
+The variable-width search covers only the supplied trajectories and
+two damping settings. It does not interpolate in damping. `--budget`
+limits subdivisions per sign pattern. Exhaustion without a witness
+or exclusion leaves the pattern unresolved.
+
+四个符号按无阻尼粗、细时间档及有阻尼粗、细时间档的空间变化排列。
+同一触发和曝光宽度下四个分量均须严格超过指定有向余量。变宽搜索
+仅覆盖输入轨迹及两套阻尼参数，未在阻尼方向插值。`--budget` 限定
+每种符号组合的细分次数，耗尽后既无见证又无法排除时保留未决。
+
+For 2 and 4 total steps only (−,−,−,−) and (−,+,−,−) occur at
+strictly positive margins. At `--sign-margin-nrad 4e-5` the latter
+has a witness after nine subdivisions, with minimum signed magnitude
+about 4.016e−5 nrad. This remains a coarse time comparison.
+
+总 2、4 步时，严格正余量仅见全负和（负正负负）。指定 4e−5 nrad
+时后者经九次细分得到见证，最小有向幅度约 4.016e−5 nrad。仍为粗
+时间档对照。

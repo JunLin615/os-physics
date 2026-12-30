@@ -4,6 +4,7 @@ from fractions import Fraction as F
 import json
 
 from .fixture_gate import slide
+from .fixture_gate_signs import _patterns
 from .fixture_gate_width import bounds
 from .fixture_gate_zeros import locate
 
@@ -19,7 +20,7 @@ def _subtract(left, right):
     return rows
 
 
-def compare(original, changed, first_s, last_s, width_s, short_s, long_s, *, components=None):
+def compare(original, changed, first_s, last_s, width_s, short_s, long_s, *, components=None, sign_margin_nrad=None, budget=128):
     """Keep one trigger and width in all terms of a damping-by-space contrast."""
     inputs = (original, changed)
     if components is not None:
@@ -64,12 +65,20 @@ def compare(original, changed, first_s, last_s, width_s, short_s, long_s, *, com
             result[name]["interaction"] = gates(dict(
                 both=_subtract(b[fine], m[fine]), time=_subtract(b[coarse], m[coarse]),
                 space=_subtract(k[fine], a[fine]), base=_subtract(k[coarse], a[coarse])))
+    if sign_margin_nrad is not None:
+        pairs = [(r["angle_traces"][x], r["angle_traces"][y]) for r in (original, changed)
+                 for x, y in (("base", "space"), ("time", "both"))]
+        result["signs"] = dict(_patterns(pairs, first_s, last_s, short_s, long_s,
+                                         budget, sign_margin_nrad), margin_nrad=sign_margin_nrad)
     return result
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("files", nargs=2, help="original and changed fixture_pulse_exposure JSON")
+    parser.add_argument("--sign-margin-nrad", type=float,
+                        help="check common gate sign patterns beyond this nonnegative magnitude")
+    parser.add_argument("--budget", type=int, default=128, help="splits per sign pattern")
     parser.add_argument("--components", nargs=2, metavar=("ALPHA", "BETA"),
                         help="paired JSON runs changing only alpha or only beta")
     for key in ("first_s", "last_s", "width_s", "short_s", "long_s"):
