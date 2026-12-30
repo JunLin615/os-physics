@@ -128,8 +128,8 @@ def match(left, right, tolerance=None, depth=0):
                 flagged_at_optimum_lower_J=_round(flagged, -1))
 
 
-def study(reference, trial, before, after):
-    check = compare(reference, trial)
+def paths(reference, trial, before, after):
+    """Rebuild the two sets of final charts and eight-panel rate envelopes."""
     runs = []
     for report, motion in ((reference, before), (trial, after)):
         records = report["history"][-1]["capacity_audit"]["records"]
@@ -140,6 +140,12 @@ def study(reference, trial, before, after):
             rate, status = profile(row, 8)
             rows.append(dict(row, bary=pulse["bary"], rate=rate, status=status))
         runs.append(rows)
+    return runs
+
+
+def study(reference, trial, before, after):
+    check = compare(reference, trial)
+    runs = paths(reference, trial, before, after)
     check["same_nodes"] = match(*runs)
     check["rate_flags"] = [Counter(r["status"] for r in rows) for rows in runs]
     check["location"] = [dict(tolerance_pm=t, depth=d, **match(*runs, Q(t, 10**12), d))

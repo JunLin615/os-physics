@@ -5292,3 +5292,52 @@ Passing a stroke check is a necessary condition under the model.
 最优流在这些边上的部分不超过第二个最大值。两者之差向下舍入，
 给出原图达到最优时至少一端异常的功下界。仅针对图上最优值，
 通过单片检验只表示满足模型的必要条件。
+
+### Can two partners use the same half of a stroke? / 两个配对能共用前半程吗？
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.shoe_work_shared ../insulated.json ../shifted.json ../insulated-motion.json ../shifted-motion.json
+```
+
+Use the four synthetic files above. Compare the final paths at 1000 and
+1 fm per coordinate, with six bisections and eight rate panels. At each
+shoe point and source bin split at every support, rate and retained
+position interval boundary. Keep unresolved position intervals. Each
+piece has a total energy cap and one additional cap per slot, the integral
+of its upper rate. All simultaneous partners share this latter cap.
+Limit each pair in the slot by the integral of the smaller rate, including
+interior crossings. Compare rational max flows with and without slot
+vertices, checking each against a cut. Both keep exact pair capacities
+until output, avoiding the earlier upward rounding per edge.
+A 1 J uniform stroke facing two 0.5 J first-half strokes can share at
+most 0.5 J even though pair limits alone admit 1 J. Complementary halves
+restore 1 J. The graph still relaxes variation within slots and imposes
+no inherited state continuity.
+
+Arrays list reference then trial. For piece energy E and integrated upper
+rate U over its support, let C count only times covered by any opposite
+support in the group. Sum U−C in missing_time_capacity_J. Sum the positive
+part of E−U in rate_deficit_lower_J. Restricting to covered times increases
+that deficit by max(0,E−C)−max(0,E−U), summed in extra_time_deficit_lower_J.
+These diagnostics ignore opposite rates and positions. unmatched_lower_J
+already includes their effect through the shared flow. Do not add these
+figures together. For off-disk starts, disk.excluded lists pieces whose
+smallest possible stress norm exceeds the largest initial limit in
+independent closed last-rounding cells. The rest remain unresolved.
+Neither case changes the fallback free rate or models earlier error.
+
+按上节四份合成文件，比较末态每坐标 1000 和 1 飞米容差、六次二分和八段
+流率。同鞋材点同源格，按所有时间支撑、流率和保留的位置区间端点分段，
+未决区间也保留。各片受总能量限制，另让同时配对共享该片每段流率上界
+积分。每条配对边按两流率较小者积分，含段内交点。有无分段共享约束都
+用有理数核对最大流与割，边容量不提前舍入。1 J 匀速整片对两个各
+0.5 J 的前半片，单独限边允许 1 J，共享后至多 0.5 J。互补两半恢复
+1 J。仍放松段内变化，未施加继承状态连续性。
+
+双侧数组依次为参照和试算。每片热量 E，全程流率上界积分 U，其中仅计
+同组对侧任一片覆盖时段为 C。上文三项依次累加缺时容量 U−C、原流率缺口
+max(0,E−U)、限制到共同时段后增加的缺口 max(0,E−C)−max(0,E−U)。
+这三项忽略对侧流率与位置，不能另加到共享图未匹配量下界。对盘外初态，
+用独立末次舍入闭盒检查最小应力模是否仍大于最大初限值，列出排除与未决
+片号。均沿用自由流率，未计更早算术误差。
