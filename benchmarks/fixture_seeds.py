@@ -13,7 +13,7 @@ from .fixture_transfer import SIZE
 
 def pair(plane, layers, reverse_z, *, thermal_plane=2, thermal_layers=4,
          max_steps=16, tolerance_K=1e-9, heater_W=0., probes=None,
-         mechanical_cooling=False, adjoint=False, project_shoe=False):
+         mechanical_cooling=False, adjoint=False, project_shoe=False, trace_plane=None):
     """Hold the thermal discretization, load and bath fixed across restarts."""
     sizes = (plane, layers, thermal_plane, thermal_layers, max_steps)
     if any(type(v) is not int or v < 1 for v in sizes):
@@ -30,7 +30,7 @@ def pair(plane, layers, reverse_z, *, thermal_plane=2, thermal_layers=4,
                            reverse_z=reverse_z, trilinear=True, path_m=PATH,
                            initial_delta_K=seed, include_temperature=True,
                            heater_W=heater_W, probes=probes, mechanical_cooling=mechanical_cooling,
-                           adjoint=adjoint, project_shoe=project_shoe,
+                           adjoint=adjoint, project_shoe=project_shoe, trace_plane=trace_plane,
                            max_steps=max_steps, tolerance_K=tolerance_K)
         except (ArithmeticError, RuntimeError, ValueError, np.linalg.LinAlgError) as exc:
             run = dict(unresolved=str(exc))

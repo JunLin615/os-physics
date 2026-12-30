@@ -1106,3 +1106,44 @@ The limit is unresolved.
 同一合成算例正反向各有 45 个受载节点，负项合计 −0.67081 / −0.67040 mW，
 鞋面净散热 7.92333 / 7.92175 mW。双初态均得 19.859012 / 19.824899 nrad，
 低于 20 nrad，与角点取温伴随回传的两项判断相反，仍未决。
+
+## Refine just the boundary readout / 单独细化边界取温
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+for n in 1 2 4; do
+    for side in '' --reverse-z; do
+        python -m benchmarks.fixture_cooling --mechanical-plane 1 --mechanical-cooling --adjoint --trace-plane "$n" $side
+    done
+done
+```
+
+Keep the 40×8×8 thermal mesh, 10×2×4 mechanics and 10 µW heater.
+Read P1 temperatures at corners of a separate 10n×2n boundary
+grid. Interpolate bilinearly at the shoe quadrature points and apply
+the transpose to the resulting watts. Both maps use nonnegative
+weights and reproduce affine data. Thus nonnegative cooling at the
+quadrature points cannot create negative nodal loads. The fixed
+pressure form remains positive semidefinite. Nested grids use exact
+node indices to avoid counting roundoff loads. The common subdivision
+uses the least common multiple of all three planar factors. It stays
+fixed here but can grow rapidly for coprime counts.
+
+热网 40×8×8、力学网格 10×2×4、热源 10 µW 不变。另设 10n×2n
+边界网，在角点取 P1 温度，再双线性插值到鞋面积分点，以转置回传
+各点瓦数。两步均用非负权重并再现仿射场，积分点散热均非负时不会
+产生负节点载荷，固定压力二次型仍半正定。嵌套网用精确节点编号，
+避免将舍入微量计入受载点数。公共积分剖分取三种面内因子的最小
+公倍数，本例保持不变，互质时可能迅速增大。
+
+With n=2 the two starts give 22.092660 / 22.047631 nrad, standard /
+reflected. For n=4 they give 20.031305 / 20.000645 nrad. Neither
+case has negative nodal returns. Even when the readout grid shares
+thermal nodes, Q1 and P1 differ within a cell. The reflected P1
+control above is below 20 nrad. This synthetic threshold remains
+unresolved.
+
+n=2 时双初态正反向均为 22.092660 / 22.047631 nrad。n=4 得
+20.031305 / 20.000645 nrad。两档均无负节点回传。即便取温网与
+热网节点重合，单元内部 Q1、P1 仍有差异。上文反向 P1 对照低于
+20 nrad，此合成门槛仍未决。
