@@ -27,7 +27,7 @@ def _line(x, h, p):
     return result
 
 
-def _shears(x, p, L, W):
+def _shears(x, p, L, W, *, free_end=False):
     """Columns in order xx, yy, zz, xy, xz, yz. Each is self-equilibrated."""
     a, da, ia = _line(x, L, p)
     b, db, ib = _line(x, W, p)
@@ -38,12 +38,14 @@ def _shears(x, p, L, W):
         exemplar = next(iter(items.values()))
         return np.stack([items.get(i, np.zeros_like(exemplar)) for i in range(6)])
 
+    # For a free tangential trace also require zero xy at x=L.
+    first = 2 if free_end else 1
     # xy and yz must give zero net divergence integrated over y.
     # First take independent zero-y-mean modes.
     # P_j - P_{j-2} has zero mean for j >= 3.
-    yield block({3: tensor(a[:, 1:], b[:, 3:], c),
-                 0: tensor(ia[:, 1:], db[:, 3:], c),
-                 1: tensor(da[:, 1:], ib[:, 3:], c)})
+    yield block({3: tensor(a[:, first:], b[:, 3:], c),
+                 0: tensor(ia[:, first:], db[:, 3:], c),
+                 1: tensor(da[:, first:], ib[:, 3:], c)})
     yield block({5: tensor(a, b[:, 3:], c[:, 2:]),
                  1: tensor(a, ib[:, 3:], dc[:, 2:]),
                  2: tensor(a, db[:, 3:], ic[:, 2:])})
@@ -52,10 +54,10 @@ def _shears(x, p, L, W):
                  2: tensor(da[:, 2:], b, ic[:, 2:])})
     # Nonzero mean from a common stream function. Its mixed derivatives
     # cancel in y equilibrium, so no yy correction is necessary.
-    yield block({3: tensor(a[:, 1:], b[:, 2:3], dc[:, 2:]),
-                 5: -tensor(da[:, 1:], b[:, 2:3], c[:, 2:]),
-                 0: tensor(ia[:, 1:], db[:, 2:3], dc[:, 2:]),
-                 2: -tensor(da[:, 1:], db[:, 2:3], ic[:, 2:])})
+    yield block({3: tensor(a[:, first:], b[:, 2:3], dc[:, 2:]),
+                 5: -tensor(da[:, first:], b[:, 2:3], c[:, 2:]),
+                 0: tensor(ia[:, first:], db[:, 2:3], dc[:, 2:]),
+                 2: -tensor(da[:, first:], db[:, 2:3], ic[:, 2:])})
 
 
 def metric(stress, nu, *, inverse=False):
@@ -71,12 +73,12 @@ def metric(stress, nu, *, inverse=False):
     return transformed
 
 
-def space(p, model):
+def space(p, model, *, free_end=False):
     L, W, E = model.length, model.width, model.modulus
     x, w = legendre.leggauss(p+2)
     weights = tensor(w, w, w)*L*W**2/8
     scale = np.sqrt(np.outer([1, 1, 1, 2, 2, 2], weights)/E)
-    modes = np.concatenate(list(_shears(x, p, L, W)), axis=2)
+    modes = np.concatenate(list(_shears(x, p, L, W, free_end=free_end)), axis=2)
     stress = (metric(modes, model.nu)*scale[:, :, None]).reshape(scale.size, -1)
     stress /= np.linalg.norm(stress, axis=0)
     q, r = np.linalg.qr(stress, mode="reduced")

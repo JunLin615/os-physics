@@ -1148,3 +1148,70 @@ E(r)、J(r) 分别为 exp(−ru)、u exp(−ru) 在单位区间的积分。
 [−31.72,208.43]、[4.55,174.33]、[21.41,157.12]。
 原五次分开估计仍跨零。加入 20 微开节点误差、上文曲率界与 ±5%
 扩散率后，五次联合估计也跨零，约 [−21.71,202.51] 微米。
+
+### Half-strip continuum estimate / 半片导向连续体估计
+
+```python
+import json
+from pathlib import Path
+from os_physics import solve
+case = json.loads(Path("examples/guide_strip.json").read_text())
+for band, edge in (([0,.005],[0,.00025]), ([.005,.01],[.00025,0])):
+    for error in (None, edge):
+        out = solve(dict(case, degree=5, continuum=True,
+                         guide_z_m=band, guide_edge_error_m=error))
+        print(out["offset_m"], out["continuum"])
+```
+
+For degree ≥ 3, continuum=True adds a separate continuum estimate inside
+the same time window. Top-level results, including the detached end test,
+remain fixed-degree diagnostics. No claim is made beyond the window.
+
+Use the actual finite strip displacement trial throughout the volume.
+For a pixel with mean penetration D choose a static pressure q=K max(D,0)
+only if the whole pixel lies inside the common guide core or n_y=0.
+Set q=0 elsewhere. Keep slack max(−D,0) everywhere. With A the retained
+value (D if allowed, min(D,0) elsewhere), e=d−A in the pressure inequality
+above, so the squared error includes pixel variance plus the integral of
+(D−A)². Chord interpolation in squared time preserves all trial constraints.
+
+Choose zero end shear. Require xy stress correction modes to vanish at
+x=L and balance transverse contact locally by guide reaction n_y q.
+The xx base stress remains applied traction minus n_x q, constant in x.
+Use the previous orthogonal correction and add to R
+
+    ∫cover (G slip + n_y q)²/G,    slip = u_y(L) − prescribed backing.
+
+G is guide stiffness density. Integration over the cover adds only
+nonnegative squares beyond the actual strip. covered_columns counts
+whole core columns. max_bulk_J and max_guide_J are separate knot maxima
+of the bulk and guide terms. For a positive impulse lower bound, let
+F,M be the center impulse and centered moment, and B the impulse radius.
+At the true offset c, testing against arm−c gives
+(M−cF)² ≤ B²(W²/12+c²). Intersect the roots' interval with the face.
+
+At degree five the synthetic lower strip gives 0.0790–0.3631 N s,
+with z sign unresolved. The upper strip gives about +49 to +3819 µm,
+but ±0.25 mm uncertainty at the inner edge gives −60 to +4276 µm.
+The nominal upper strip at degree four also straddles zero. The bounds
+exclude roundoff and assume the stated material and contact laws.
+
+取三次及以上、continuum=True 时，同一时窗另给连续体估计。顶层含端点
+脱开检查仍限固定位移次数。未推断窗外行为。
+
+取有限条带的全体积试位移。像格完全在公共支承核心内或 n_y=0 时，
+按平均穿透 D 取静力压力 q=K max(D,0)，其余取零。各格余隙仍为
+max(−D,0)。允许承压处 A=D，其余 A=min(D,0)。压力不等式中 e=d−A，
+故误差平方含格内方差与 (D−A)² 积分。按时间平方弦线插值保持试场条件。
+
+取端面剪力为零，xy 应力修正在 x=L 为零。导向反力 n_y q 就地平衡横向
+接触。xx 基准应力沿 x 不变，为外加牵引减 n_x q。用前述正交修正，
+另给 R 加上式。G 为导向刚度密度，slip 为试位移减背衬位移，积分覆盖
+所有可能条带，多计部分非负。covered_columns 为完全落在核心的列数。
+max_bulk_J、max_guide_J 分列实体及导向残差能量项的节点最大值。
+若冲量下界为正，按中心冲量 F、中心矩 M、冲量半径 B，对力臂减实际偏移 c
+作估计，解上述二次不等式，与面内范围相交。
+
+五次合成下半片冲量约 0.0790–0.3631 牛秒，z 方向未决。上半片约
++49 至 +3819 微米，内缘有 ±0.25 毫米误差时约 −60 至 +4276 微米。
+四次标称上半片也跨零。未计舍入，限所设材料和接触定律。

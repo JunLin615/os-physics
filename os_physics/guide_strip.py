@@ -17,7 +17,7 @@ def _spring(p, model, guide, span):
     return guide*np.kron(gram(-1., 1.), gram(*span))
 
 
-def response(p, model, guide, span, skew_m):
+def response(p, model, guide, span, skew_m, *, volume=False):
     """End x,y response to skew and trace loads. Span is on [-1,1]."""
     bulk, (ix, iy, iz) = elasticity(p, model)
     x, y = ix[1].ravel(), iy[1].ravel()
@@ -31,6 +31,10 @@ def response(p, model, guide, span, skew_m):
     rhs[y, 0] = spring @ backing.ravel()
     rhs[end, 1:] = np.eye(len(end))
     solution = cho_solve(cho_factor(bulk[np.ix_(free, free)]), rhs[free])
+    if volume:
+        coefficients = np.zeros_like(rhs)
+        coefficients[free] = solution
+        return solution[np.searchsorted(free, end)], coefficients
     return solution[np.searchsorted(free, end)]
 
 
@@ -58,7 +62,7 @@ def _edge_residual(p, model, guide, span, skew, inner, outer, residual, slip):
 
 def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, peak_m, fall_m_s2,
           half_window_s, load_N, skew_m, guide_N_m3, guide_z_m, *,
-          nu=0., degree=4, pixels=32, panels=32, iterations=40, guide_edge_error_m=None):
+          nu=0., degree=4, pixels=32, panels=32, iterations=40, guide_edge_error_m=None, continuum=False):
     """Parabolic normal drive centered at zero. Covers only the stated window."""
     W, K, H, p = width_m, stiffness_N_m3, half_window_s, degree
     model, _ = _model(length_m, W, E_Pa, K, normal, nu, None, None)
@@ -72,6 +76,8 @@ def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, peak_m, fall_m_s2,
         raise ValueError("guide_z_m must span a positive strip within the end")
     span = [2*z/W-1 for z in guide_z_m]
     extra = {}
+    core = guide_z_m
+    outer = span
     uncertain = False
     if guide_edge_error_m is not None:
         errors = guide_edge_error_m
@@ -86,7 +92,11 @@ def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, peak_m, fall_m_s2,
             raise ValueError("guide edge errors must leave a positive common strip")
         extra.update(guide_core_m=core, guide_cover_m=cover)
         uncertain = any(errors)
-    result = response(p, model, guide_N_m3, span, skew_m)
+    if type(continuum) is not bool or (continuum and p < 3):
+        raise ValueError("continuum must be boolean and needs degree >= 3 when enabled")
+    result = response(p, model, guide_N_m3, span, skew_m, volume=continuum)
+    if continuum:
+        result, volume = result
     x, w = leggauss(p+1)
     phi = basis(x, p)[0]
     traction = phi.T @ (w*(1+x)/2)
@@ -139,6 +149,15 @@ def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, peak_m, fall_m_s2,
     values, square = _pressure_ranges(d[None], np.stack(moments, axis=1)[None],
                                       bulk[None], variance[None], W, K, None)
     radius = 2*H*np.sqrt(square).mean()*W*np.array([1., W/np.sqrt(12), W/np.sqrt(12)])
+    if continuum:
+        actions = -loads(q) @ trace
+        actions[:, :m] += force
+        u = (volume[:, 0]+actions @ volume[:, 1:].T).reshape(len(q), 3, -1)
+        slip = result[m:, 0]+actions @ result[m:, 1:].T
+        slip = slip.reshape(-1,p+1,p+1)
+        slip[:, :2, :2] -= [-skew_m/2, skew_m/2]
+        extra["continuum"] = _continuum(
+            p, model, guide_N_m3, core, outer, load_N, H, u, slip, d, moments, variance)
     inv = np.linalg.inv(legvander(x,p))
     detached = inv @ (phi @ base.reshape(p+1,p+1) @ phi.T) @ inv.T
     detached[0,0] += pulse[-1]
@@ -154,3 +173,68 @@ def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, peak_m, fall_m_s2,
                 time_range_s=[-H,H], guide_z_m=list(guide_z_m),
                 detached_end_upper_m=float(upper), max_residual_compliance_J=float(bulk.max()),
                 **_summary(2*H*values, radius, W))
+
+
+def _continuum(p, model, guide, core, outer, load, H, u, slip, d, moments, variance):
+    """Choose an equilibrated field with zero transverse end shear."""
+    from ._guide_stress import elastic, metric, space
+
+    L, W, K = model.length, model.width, model.stiffness
+    count = d.shape[-1]
+    area = (W/count)**2
+    edges = np.linspace(0., W, count+1)
+    inside = (edges[:-1] >= core[0]) & (edges[1:] <= core[1])
+    # Cancel transverse pressure pointwise by a static guide reaction.
+    # If no transverse load is needed, every pixel is admissible.
+    keep = inside | (model.ny == 0.)
+    active = np.where(keep, d, np.minimum(d, 0.))
+    q = K*np.maximum(active, 0.)
+    missing = d-active
+    # Outside the common guide strip set q=0, retaining positive
+    # penetration in the pressure error e. The pixel slack is unchanged.
+    variance = variance+area*np.sum(missing**2, axis=(1,2))
+    arm = W*((np.arange(count)+.5)/count-.5)
+    centered = np.stack([v-K/2*area*np.sum(missing*r, axis=(1,2))
+                         for v,r in zip(moments,(1.,arm[:,None],arm))],axis=1)
+
+    x, scale, remainder = space(p, model, free_end=True)
+    w = leggauss(len(x))[1]/2
+    avg = _cells(x,count)
+    back = avg.T/(count*w[:,None])
+    projected = back @ q @ back.T
+    tail = np.maximum(0.,area*np.sum(q**2,axis=(1,2))
+                      -W**2*np.sum(projected**2*np.outer(w,w),axis=(1,2)))
+    traction = load/W**2*np.outer(1+x,1+x)
+    bulk = []
+    for coeff, pressure, error in zip(u, projected, tail):
+        residual = elastic(x,p,coeff,model)
+        residual[0] -= np.tile((traction-model.nx*pressure).ravel(), len(x))
+        defect = remainder((scale*metric(residual,model.nu)).ravel())
+        bulk.append(defect @ defect+model.nx**2*L/model.modulus*error)
+
+    # Squared difference of trial and static foundation tractions / guide.
+    # Integrating slip over the cover only adds nonnegative squares.
+    flat = slip.reshape(len(slip),-1)
+    spring = _spring(p, model, guide, outer)
+    transverse = model.ny*q
+    means = avg @ basis(x,p)[0]
+    mismatch = np.sum((flat @ spring)*flat,axis=1)+area*np.sum(
+        transverse*(transverse/guide+2*(means @ slip @ means.T)),axis=(1,2))
+    mismatch = np.maximum(0., mismatch)
+    values, square = _pressure_ranges(active[None], centered[None],
+                                     (bulk+mismatch)[None], variance[None], W, K, None)
+    radius = 2*H*np.sqrt(square).mean()*W*np.array([1., W/np.sqrt(12), W/np.sqrt(12)])
+    report = _summary(2*H*values, radius, W)
+    if report["offset_m"] is not None:
+        # The same pressure error drives force and moment. Test against
+        # arm - c, whose squared mean is W²/12 + c², and solve for c.
+        force, *first = 2*H*values[0]
+        delta = (force-radius[0])*(force+radius[0])
+        offsets = []
+        for moment in first:
+            center = force*moment/delta
+            spread = radius[0]*np.sqrt(moment**2+delta*W**2/12)/delta
+            offsets.append([max(-W/2, float(center-spread)), min(W/2, float(center+spread))])
+        report["offset_m"] = offsets
+    return dict(covered_columns=int(inside.sum()), max_bulk_J=float(max(bulk)),
+                max_guide_J=float(mismatch.max()), **report)
