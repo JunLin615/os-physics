@@ -137,3 +137,45 @@ class OmittedModes(unittest.TestCase):
                               np.array([omega**2]), np.zeros(1), np.ones(1))
         self.assertAlmostEqual(result["acceleration_m_s2"], 3/omega)
         self.assertAlmostEqual(result["speed_m_s"], 4/omega**2)
+
+    def test_affine_particular_with_initial_drive(self):
+        from os_physics.base_probes import _tail_correction
+        times = np.array([0., .01, .04])
+        windows = np.array([[.002, .011], [.011, .037]])
+        force = (1.+3*times)[:, None]
+        for tau in (None, .005):
+            result = _tail_correction(windows, times, force, np.array([40000.]),
+                                      np.array([10.]), np.array([-2.]), tau)
+            start = -2*(1.-30/40000)/40000
+            slope = -6/40000
+            expected = start+slope*windows.mean(axis=1)
+            if tau:
+                a, b = windows.T
+                expected -= tau*slope+(start-tau*slope)*tau*(np.exp(-a/tau)-np.exp(-b/tau))/(b-a)
+            np.testing.assert_allclose(result["correction_m"], expected, rtol=1e-12)
+
+    def test_signed_correction_and_remainder(self):
+        from benchmarks.base_critical import support
+        data = request()
+        data.update(structure=support(1)[0], mass_per_s=20., stiffness_s=.0001)
+        probe = data["relative_probes"]["side"]
+        del probe["log"]
+        probe.update(point_m=[.2, .08, .06], tail_correction=True)
+
+        def point(n):
+            result = run(dict(data, count=n), "base_history")
+            return result["relative_probes"]["side"]["candidates"][0]
+
+        for filtered in (False, True):
+            if filtered:
+                probe["readout"] = dict(tau_s=.005, initial_m=1e-6)
+            full = point(24)
+            self.assertEqual(full["truncation"]["correction_m"], [0., 0.])
+            for n in (2, 8, 16):
+                partial = point(n)
+                tail = partial["truncation"]
+                observed = np.subtract(full["predicted_m"], partial["predicted_m"])
+                self.assertTrue(np.all(abs(observed-tail["correction_m"]) <= tail["remainder_m"]))
+        probe["tail_correction"] = 1
+        with self.assertRaises(ValueError):
+            point(2)

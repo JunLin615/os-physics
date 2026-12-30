@@ -3556,3 +3556,54 @@ unchanged. No spatial error is included.
 |q‴+dq″| 另有界 J√(1+(d/ω)²)。激励保持分段线性。合成对照 288 阶
 保留 172 阶，y,z 遗漏速度余量从 (32.44,56.50) 降至 (4.91,8.46) µm/s。
 标称均值余量不变，不含空间误差。
+
+### Signed correction for omitted modes / 遗漏模态的带符号修正
+
+```sh
+for n in reduced full; do
+  python -m benchmarks.base_probe_reversal --emit "$n" | python -c 'import json,sys
+d=json.load(sys.stdin)
+for p in d["relative_probes"].values():
+    p["tail_correction"]=True
+print(json.dumps(d))' | os-physics --analysis base_history - --fields relative_probes
+done
+```
+
+Set tail_correction on a relative probe to request truncation fields
+including correction_m and remainder_m in gate order. Add correction_m
+once to predicted_m. The magnitude of full minus corrected indication
+is bounded by remainder_m on this mesh, under exact arithmetic. Keep
+the original bound_m around predicted_m too. The two intervals can be
+intersected. Neither correction nor remainder changes the stored readings,
+unfiltered output or log residuals.
+
+On a segment of constant force slope, the damped modal equation admits
+p=F/ω²−dF′/ω⁴. Sum these affine particular solutions with signed projection
+weights before integrating or filtering them from zero. At each knot add
+a free oscillator cancelling jumps Δp and Δp′, starting with zero prehistory.
+Its displacement is bounded by B=hypot(Δp,Δp′/ω). Integrating the free
+equation gives an area bound 2B hypot(ω,d)/ω² using endpoint energy.
+Also use B times the overlap with the interval after that knot. A causal
+unit-gain lag averages earlier windows, which can only reduce this overlap.
+Sum the smaller bounds with absolute projection weights and divide by width.
+This uses the computed full eigenbasis without propagating discarded modes.
+
+In the 172 of 288 synthetic control, first-window full minus retained z
+is −0.035984 nm. The correction is −0.035552 nm with allowance 0.067126 nm.
+The original allowance is 8.342654 nm. No continuum or device claim follows.
+
+相对测点设 tail_correction 为真，truncation 按窗返回 correction_m 和
+remainder_m。将修正加到 predicted_m 一次，精确运算下同网格全模态与
+修正值之差的绝对值受 remainder_m 约束。还可与原预测加减 bound_m 的
+区间求交。原读数、未滤波输出及记录残差保持不变。
+
+力斜率恒定段取阻尼模态特解 p=F/ω²−dF′/ω⁴，按投影带符号相加后才
+从零起积分或滤波。每个节点叠加自由振子抵消 Δp、Δp′，初始以前取零。
+其位移幅值不超过 B=hypot(Δp,Δp′/ω)。积分自由方程并按两端能量估界，
+面积不超过 2B hypot(ω,d)/ω²，另受 B 乘节点后与窗口重叠时长约束。
+单位增益因果滞后平均更早的窗口，不增加重叠。取较小界，按投影绝对值
+求和再除窗宽。使用已算出的完整特征基，不推进遗漏模态历程。
+
+合成 288 阶保留 172 阶，首窗 z 向全模态减保留值 −0.035984 nm，
+修正 −0.035552 nm，余量 0.067126 nm。原余量 8.342654 nm。
+未界定连续体或设备误差。

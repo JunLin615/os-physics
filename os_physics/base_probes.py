@@ -98,11 +98,59 @@ def _tail_motion(windows, times, force, square, decay, projection):
     return dict(each_endpoint_m_s=edge.tolist(), speed_m_s=v, acceleration_m_s2=a)
 
 
-def _truncation(windows, times, candidate, axis, nodes, tail, window_bounds, lag_bounds):
+def _tail_correction(windows, times, force, square, decay, signed, tau):
+    """Project the affine particular solution and bound each free transient."""
+    omega = np.sqrt(square)
+    rate = np.diff(force, axis=0)/np.diff(times)[:, None]/square
+    start = force[:-1]/square-decay*rate/square
+    # Cancel each jump of the particular displacement and velocity.
+    jumps = np.diff(rate, axis=0, prepend=np.zeros_like(rate[:1]))
+    displacement = decay*jumps/square
+    displacement[0] -= force[0]/square
+    amplitude = np.hypot(displacement, jumps/omega)*abs(signed)
+    duration = 2*np.hypot(omega, decay)/square
+    values, slopes = start @ signed, rate @ signed
+    # Filter the signed sum once. The common initial reading is already
+    # in the retained response. The particular value can jump at a knot.
+    operator = np.zeros((4, 4))
+    operator[1, 2] = 1.
+    if tau is None:
+        operator[3, 1] = 1.
+    else:
+        operator[0, :2] = [-1/tau, 1/tau]
+        operator[3, 0] = 1.
+    states = np.zeros((len(values), 4))
+    states[:, 1:3] = np.column_stack((values, slopes))
+    if tau is not None:
+        for i in range(len(states)-1):
+            states[i+1, 0] = expm(operator*(times[i+1]-times[i]))[0] @ states[i]
+    corrections, bounds = [], []
+    for a, b in windows:
+        area = 0.
+        for i in range(np.searchsorted(times, a, side="right")-1, np.searchsorted(times, b)):
+            left, right = max(a, times[i]), min(b, times[i+1])
+            state = states[i]
+            if left > times[i]:
+                state = expm(operator*(left-times[i])) @ state
+                state[3] = 0.
+            area += expm(operator*(right-left))[3] @ state
+        corrections.append(float(area/(b-a)))
+        # For a free term integrate omega² q = -(q'+d q)' and use the
+        # energy norm at both ends. Earlier gates cannot overlap more.
+        overlap = np.clip(b-times[:-1], 0., b-a)
+        bounds.append(float(np.sum(np.minimum(overlap[:, None], duration)*amplitude)/(b-a)))
+    if not np.isfinite([corrections, bounds]).all():
+        raise ArithmeticError("nonfinite tail correction")
+    return dict(correction_m=corrections, remainder_m=bounds)
+
+
+def _truncation(windows, times, candidate, axis, nodes, tail, window_bounds, lag_bounds,
+                correction, tau):
     square, decay, force, free, vectors = tail()
     weights = np.zeros((nodes, 3))
     weights[candidate["vertices"]] = np.outer(candidate["weights"], axis)
-    projection = np.abs(weights.ravel()[free] @ vectors)
+    signed = weights.ravel()[free] @ vectors
+    projection = np.abs(signed)
     omega = np.sqrt(square)
     bounds = []
     for a, b in windows:
@@ -114,6 +162,8 @@ def _truncation(windows, times, candidate, axis, nodes, tail, window_bounds, lag
     if not np.isfinite(bounds).all():
         raise ArithmeticError("nonfinite modal truncation bound")
     result = dict(omitted_count=len(square), bound_m=bounds)
+    if correction:
+        result.update(_tail_correction(windows, times, force, square, decay, signed, tau))
     if lag_bounds:
         # The initial indication is a shared additive term in both models.
         result["lag_bounds"] = _lag_bounds(windows, times, force, square, decay, projection, 0.)
@@ -196,11 +246,14 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
         if not isinstance(spec, dict) or spec.get("frame") != structure["frame"]:
             raise ValueError(f"probe {name} must use the structure frame")
         if set(spec)-{"point_m", "axis", "windows_s", "tolerance_m", "frame", "log", "readout",
-                      "truncation_bound", "window_bounds"}:
+                      "truncation_bound", "window_bounds", "tail_correction"}:
             raise ValueError(f"unknown probe fields for {name}")
         window_bounds = spec.get("window_bounds", False)
         if type(window_bounds) is not bool:
             raise ValueError("window_bounds must be boolean")
+        correction = spec.get("tail_correction", False)
+        if type(correction) is not bool:
+            raise ValueError("tail_correction must be boolean")
         truncation = spec.get("truncation_bound", False)
         if type(truncation) is not bool:
             raise ValueError("truncation_bound must be boolean")
@@ -255,9 +308,10 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
                 if lag_bounds:
                     candidate["lag_bounds"] = _lag_bounds(windows, times, force, square,
                                                           decay, projection, y0)
-                if truncation:
-                    candidate["truncation"] = _truncation(windows, times, candidate, axis,
-                                                          len(phi)//3, tail, window_bounds, lag_bounds)
+                if truncation or correction:
+                    candidate["truncation"] = _truncation(
+                        windows, times, candidate, axis, len(phi)//3, tail,
+                        window_bounds, lag_bounds, correction, tau)
                 if "log" in row:
                     candidate["predicted_minus_log_m"] = (predicted-row["log"]["readings_m"]).tolist()
         results[name] = row
