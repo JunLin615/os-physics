@@ -38,8 +38,21 @@ def fixed(rows, phase, means):
     return np.asarray(vectors)
 
 
-def study(rows, *, bins=4, allocation=4, depth=(8, 8), plane=2, plate_plane=2,
-          consistent=True, strip_order=6, cuts_m=(1e-5, 2e-5, 3e-5)):
+def prefix_gains(bank, weights, saves):
+    """Read each saved time using just the thermal steps up to it."""
+    q = bank["source"]
+    if saves < 2 or len(q)%(saves-1):
+        raise ValueError("thermal bins must partition each saved leg")
+    stride = len(q)//(saves-1)
+    gains = np.zeros((saves, len(weights), *q.shape))
+    args = {k: bank[k] for k in ("C", "K", "ids", "dt")}
+    for j in range(1, saves):
+        n = stride*j
+        gains[j, :, :n] = sensitivity(weights, contact=bank["contact"][:n], **args)
+    return gains
+
+
+def phases(rows):
     phase = 1-abs(np.linspace(-1., 1., len(rows)))
     if (len(rows) not in (3, 5) or any(
             r["rock_rad"] != (2*f-1)*2e-5 or r["platen"]["layers"] != 1
@@ -47,6 +60,12 @@ def study(rows, *, bins=4, allocation=4, depth=(8, 8), plane=2, plate_plane=2,
             or r["shape"] != [1, 1, 1] or np.shape(r.get("cell_means_K")) != (12,)
             for r, f in zip(rows, phase))):
         raise ValueError("expected a direct-load rocking path on two single bricks")
+    return phase
+
+
+def study(rows, *, bins=4, allocation=4, depth=(8, 8), plane=2, plate_plane=2,
+          consistent=True, strip_order=6, cuts_m=(1e-5, 2e-5, 3e-5)):
+    phase = phases(rows)
     thermal, pieces = {}, {}
     settings = dict(depth=depth, plane=plane, plate_plane=plate_plane, consistent=consistent,
                     bins=bins, strip_order=strip_order, cuts_m=cuts_m, allocation=allocation)
@@ -62,11 +81,7 @@ def study(rows, *, bins=4, allocation=4, depth=(8, 8), plane=2, plate_plane=2,
     old = fixed(rows, phase, saved)
     actual = fixed(rows, phase, means)
     matrix = full_load()
-    gains = np.zeros((len(rows), 24, *q.shape))
-    args = {k: bank[k] for k in ("C", "K", "ids", "dt")}
-    for j in range(1, len(rows)):
-        n = stride*j
-        gains[j, :, :n] = sensitivity(matrix @ project, contact=bank["contact"][:n], **args)
+    gains = prefix_gains(bank, matrix @ project, len(rows))
     centre = old+saved @ matrix.T-(gains*q).sum(axis=(2, 3))
     m = (plate_plane+1)**2
     base = old+saved @ matrix.T-(gains[:, :, :, :-m]*q[:, :-m]).sum(axis=(2, 3))

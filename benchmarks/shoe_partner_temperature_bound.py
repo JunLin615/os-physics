@@ -5,10 +5,9 @@ import json
 import numpy as np
 
 from .shoe_partner_face import piece_basis, study as faces
-from .shoe_partner_path_bound import force_range as norm_range
+from .shoe_partner_path_bound import force_range as norm_range, prefix_gains
 from .shoe_partner_rebalance import assign, weighted_snapshots
 from .shoe_partner_return import forward
-from .shoe_partner_sheet_bounds import sensitivity
 
 
 def node_ranges(pieces, plane, gain):
@@ -53,11 +52,7 @@ def study(rows, *, bins=4, allocation=4, reference=4, depth=(8, 8), plane=2, pla
     else:
         baseline = weighted_snapshots(rows, dict(settings, allocation=reference), cap_chord=True)[0]
     n = T.shape[1]
-    gain = np.zeros((len(rows), n, *q.shape))
-    args = {k: bank[k] for k in ("C", "K", "ids", "dt")}
-    for j in range(1, len(rows)):
-        end = stride*j
-        gain[j, :, :end] = sensitivity(np.eye(n), contact=bank["contact"][:end], **args)
+    gain = prefix_gains(bank, np.eye(n), len(rows))
     direct = (gain*q).sum(axis=(2, 3))
     plate = gain[:, :, :, -m:]
     bounds = node_ranges(pieces["path"], plate_plane, plate.reshape(-1, len(q), m))

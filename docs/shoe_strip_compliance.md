@@ -3630,3 +3630,42 @@ maximum_K 给所有保存节点最大绝对差范围。各时刻 node 标出上�
 forward_difference_K 比较同一代表值下的模态传播与矩阵指数结果。
 假定既定分段功量与线性热算子，温度矩一致不足以验证局部温度。
 未计舍入与网格误差。
+
+### Changing the thermal clock / 改变热时钟
+
+```sh
+python -Werror -m benchmarks.shoe_partner_clock_bound /tmp/cap54.json --bins 4 --group 2 --allocation 2
+python -Werror -m benchmarks.shoe_partner_rebalance /tmp/cap54.json --weighted --cap-chord --bins 8 --allocation 2 --passes 4 --save /tmp/cap8shoe54.json
+```
+
+Keep the same work pieces on a fixed path. Each coarse thermal bin
+contains group equal fine bins, each with allocation cuts. The study
+checks the pieces agree and sums fine energies into the coarse bins.
+source_gap_J measures disagreement with separate coarse assembly.
+Use F for the fine load, H for the fine load with coarse contact held
+through each group, C for the coarse load. A distributes each coarse
+energy equally across the fine bins at each node. Evaluate these four
+signed contrasts before ranging over the shared work locations.
+
+* power = H(q) − H(Aq)
+* contact = F(Aq) − H(Aq)
+* interaction = F(q) − H(q) − contact
+* consistency = H(Aq) − C(q), zero for exact constant-input propagation
+
+Together these give total = F(q) − C(q). Each maximum_N encloses
+the largest absolute component over all saves. Do not add the maxima.
+centre_N uses the cap chord. forward_gap_N compares its total with
+direct propagation by matrix exponential. These are two discrete
+clock choices. Neither is a continuous time reference. Rebalance
+separately after changing clocks and retain all pairing warnings.
+
+固定运动路径和分段功。每粗热格分成 group 个等长细热格，细格再做
+allocation 次功分配。核查片段一致后将细格热量求和用于粗格，
+source_gap_J 记录独立粗格组装的差异。F 表示细格热载，H 为细格中
+保持粗格接触的热载，C 为粗格热载。A 将各节点粗格总能量均分到
+对应细格。先按上式取有符号差，再对共同功位置求界。依次得到功率、
+接触、交互与恒定输入传播一致性四项，最后一项理论上为零。
+四项之和为总变化。maximum_N 包围所有保存时刻的最大绝对分量，
+分项最大值不能直接相加。centre_N 用上限弦代表值，forward_gap_N
+将其总变化与矩阵指数直接传播对照。两种离散时钟都不能当作连续时间
+真值。改时钟后另做重平衡，保留全部配对警告。
