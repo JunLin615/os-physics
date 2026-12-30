@@ -1087,3 +1087,41 @@ to 0.01865 mK. This is a one-way lumped check with no feedback to pressure.
 微分热平衡方程查找段内极大值。峰值温升 3.691 mK，出现在 406.662 µs。
 全程 1 ms 平均功率只给出末端 1.000 mK，此时分段模型已经降到
 0.01865 mK。该项仅为单向集中参数核验，无压力反馈。
+
+### Return timed heat to the solid / 分时返热至实体
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.shoe_ramps
+python -m benchmarks.shoe_ramps --method Radau
+```
+
+From the same preheat, start both trials with zero friction power.
+Iterate the pressure-step averages and the piecewise linear sources
+separately. Transfer both one-sided powers to nodes and restart the
+thermal integrator at each mechanical break in the timed trial. To
+compare consecutive sources on changing event grids, merge the knots
+and integrate absolute power differences per node, splitting at sign
+changes. Sum over time and nodes to test against 10⁻¹⁴ J. Inspect
+`status` and each `iterations` entry. The drive is 10⁷ N/m, returning
+all friction heat to the solid. Pressures still interpolate linearly
+between thermal samples. Bulk shear loading is omitted.
+
+从相同预热终态及零摩擦功率开始，分别迭代压力步平均功率和分段
+线性功率。分时算例将跳变两侧功率分别传给热节点，在每个力学
+分段重启热积分。前后两次事件网格可不同，取时间节点并集，逐点
+积分功率差绝对值，在变号处切分，全部时段与节点相加后与
+10⁻¹⁴ J 比较。查看 `status` 和各轮 `iterations`。驱动刚度 10⁷ N/m，
+摩擦热全部输入实体。压力仍在热采样间线性插值，未考虑实体剪切载荷。
+
+Eight synthetic nodes, one step per hold, level two. Both integrators
+took two iterations and gave about 0.521497 nJ. The largest absolute
+change at pressure endpoints from resolving power was 1.12×10⁻¹¹ K
+(DOP853) and 1.13×10⁻¹¹ K (Radau). Absolute states including preparation
+differed between integrators by up to 1.23×10⁻⁷ K. Even close agreement
+of the changes leaves their accuracy unresolved.
+
+合成八节点、每浴一步、面细分两级。两种积分器均迭代两次，入热约
+0.521497 nJ。分时返热相对平均返热的压力端点最大绝对温差分别为
+1.12×10⁻¹¹ K（DOP853）和 1.13×10⁻¹¹ K（Radau）。含预热的绝对温度
+在两种积分器之间差至 1.23×10⁻⁷ K。虽温差接近，其准确度仍未决。
