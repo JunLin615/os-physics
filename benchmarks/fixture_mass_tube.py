@@ -62,7 +62,10 @@ def advance(position, energy, step, gain, slope, drive=0., tangent=0.):
     return position, energy
 
 
-def propagate(paths, gain, bands, alpha, gate, *, force=0., tangent=0., initial=(0., 0.)):
+def propagate(paths, gain, bands, alpha, gate, *, force=0., tangent=0., initial=(0., 0.),
+              history=None):
+    if len(paths) != 2 or not paths[0]:
+        raise ValueError("expected two nonempty histories")
     p, e = initial
     q = z = mean = width = 0.
     for base, delta in zip(*paths, strict=True):
@@ -82,6 +85,10 @@ def propagate(paths, gain, bands, alpha, gate, *, force=0., tangent=0., initial=
             return dict(unresolved="insufficient displacement width", start_s=t,
                         trial_m=np.max(base[2]+delta[2]+gain*(p+q)))
         p, e, q, z = u, v, w, y
+        if history is not None:
+            shoe = np.stack([slope*(base[2]+gain*p), slope*(delta[2]+gain*q)])
+            assembly = tangent*np.array([base[5]+p, delta[5]+q]) if tangent else np.zeros(2)
+            history.append((t, t+h, shoe, assembly, np.array([p, e, q, z])))
         width = max(width, needed)
         mean += q*max(0., min(t+h, gate[1])-max(t, gate[0]))/(gate[1]-gate[0])
     return dict(required_m=width, baseline_speed_error_sqrtkg_m_s=e,
@@ -89,7 +96,9 @@ def propagate(paths, gain, bands, alpha, gate, *, force=0., tangent=0., initial=
 
 
 def check(width_nm=.15, depth=6, tolerance=1.e-8, beta=1.8e-8, levels=48, local=False,
-          cut_depth=None, equilibrium=False):
+          cut_depth=None, equilibrium=False, adjoint=None):
+    if adjoint is not None and (not local or not 1.e-13 <= adjoint < 1.):
+        raise ValueError("adjoint needs local areas and tolerance in [1e-13,1)")
     if equilibrium and cut_depth is None:
         raise ValueError("equilibrium shift requires a cut depth")
     if cut_depth is not None and (type(cut_depth) is not int or cut_depth < 0):
@@ -171,7 +180,8 @@ def check(width_nm=.15, depth=6, tolerance=1.e-8, beta=1.8e-8, levels=48, local=
     try:
         row = joint(m, k, beta*bulk, op["linear_force"][op["free"]], probes, duration, gate,
                     alpha, tolerance, material=material, observers=tuple(map(record, paths)))
-        test = propagate(paths, gain, bands, alpha, gate, **corrections)
+        history = [] if adjoint is not None else None
+        test = propagate(paths, gain, bands, alpha, gate, history=history, **corrections)
     except ArithmeticError as exc:
         return dict(unresolved=str(exc), stage="propagation")
     out = dict(beta_s=beta, tolerance=tolerance, depth=depth, gate_s=gate,
@@ -185,6 +195,15 @@ def check(width_nm=.15, depth=6, tolerance=1.e-8, beta=1.8e-8, levels=48, local=
     for key, g in probes.items():
         change = row["changes"][key]
         change["moving_radius_nrad"] = np.sqrt(g @ solve(g))*test["mean_error_sqrtkg_m"]
+    if adjoint is not None:
+        from .fixture_mass_weight import weigh
+
+        point = row["changes"]["point"]
+        try:
+            point["adjoint"] = weigh(op, basis, probes["point"], duration, gate, alpha, beta,
+                                     adjoint, history, cut, point["combined_radius_nrad"])
+        except ArithmeticError as exc:
+            point["adjoint"] = dict(unresolved=str(exc))
     return dict(out, changes=row["changes"])
 
 
@@ -198,4 +217,5 @@ if __name__ == "__main__":
     p.add_argument("--local", action="store_true")
     p.add_argument("--cut-depth", type=int)
     p.add_argument("--equilibrium", action="store_true")
+    p.add_argument("--adjoint", type=float)
     print(json.dumps(check(**vars(p.parse_args())), allow_nan=False))
