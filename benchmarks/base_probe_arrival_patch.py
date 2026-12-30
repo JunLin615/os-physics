@@ -6,25 +6,28 @@ import numpy as np
 from scipy.special import roots_legendre
 
 from .base_probe_arrival import TAU, TICKS
-from .base_probe_arrival_aperture import GATES_US, envelope
+from .base_probe_arrival_aperture import GATES_US, envelope, tent_envelope
 from .base_probe_arrival_mixed import YS, ZS
 from .base_probe_arrival_plane import readout
 from .base_probe_arrival_volume import operator, propagate, sensors
 
 
-def average(cells, order, centre, radius):
+def average(cells, order, centre, radius, tent=False):
     """Integrate a line interpolant, cutting the patch at all element edges."""
     a, b = centre-radius, centre+radius
     if not 0 <= a < b <= .1:
         raise ValueError("patch must fit the face")
     edges = np.linspace(0., .1, cells+1)
     cuts = np.r_[a, edges[(a < edges) & (edges < b)], b]
-    points, weights = roots_legendre(order//2+1)
+    if tent:
+        cuts = np.unique(np.r_[cuts, centre])
+    points, weights = roots_legendre((order+int(tent))//2+1)
     result = np.zeros(cells*order+1)
     for left, right in zip(cuts, cuts[1:]):
         for p, w in zip(points, weights, strict=True):
             r = (left+right+p*(right-left))/2
-            result += w*(right-left)/(2*(b-a))*readout(cells, order, r)
+            factor = 2*(1-abs(r-centre)/radius) if tent else 1.
+            result += factor*w*(right-left)/(2*(b-a))*readout(cells, order, r)
     return result
 
 
@@ -49,19 +52,20 @@ def narrow(omega, acceleration):
     return values
 
 
-def study(cells=4, order=4, axial=16, extra=0, radius_um=10.):
+def study(cells=4, order=4, axial=16, extra=0, radius_um=10., tangent=False):
     r = radius_um*1e-6
     gates = np.array(GATES_US)*1e-6
-    first, bound = envelope(r, gates)
+    first, bound = (tent_envelope if tangent else envelope)(r, gates)
     system = operator(cells, order, axial)
-    y, z = [np.subtract(*[average(cells, order, v/1000, r) for v in pair])
-            for pair in ((YS[0], YS[2]), ZS)]
+    y = average(cells, order, YS[0]/1000, r, tangent)-average(cells, order, YS[2]/1000, r, tangent)
+    z = np.subtract(*[average(cells, order, v/1000, r) for v in ZS])
     area = np.outer(y, z)
     centre = sensors(cells, order)[1]
     readings, error, count = propagate(system, np.array([area, area-centre]), gates.max(),
                                        narrow, extra)
-    values, changes = readings.sum(axis=0)[:, :, 0]
-    return dict(cells=[axial, cells, cells], order=order, nodes=count, half_width_um=radius_um,
+    values, changes = readings.sum(axis=0)[:, :, int(tangent)]
+    return dict(axis="y" if tangent else "x", tent_y=tangent, half_width_um=radius_um,
+                cells=[axial, cells, cells], order=order, nodes=count,
                 gates_us=GATES_US, earliest_s=first, continuum_abs_upper_m=bound.tolist(),
                 volume_m=values.tolist(), area_minus_centre_m=changes.tolist(),
                 polynomial_error_m=float(error[0]),
@@ -75,4 +79,5 @@ if __name__ == "__main__":
     parser.add_argument("--axial", type=int, default=16)
     parser.add_argument("--extra", type=int, default=0)
     parser.add_argument("--radius-um", type=float, default=10.)
+    parser.add_argument("--tangent", action="store_true")
     print(json.dumps(study(**vars(parser.parse_args())), allow_nan=False))
