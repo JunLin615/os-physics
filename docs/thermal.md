@@ -1049,3 +1049,36 @@ it unchanged. This numerical stress test uses synthetic kernel weights.
 对称端点混合用指数差平方除以两倍衰减率平方。这里只改善波形差，
 标称读数与模态变换仍有舍入误差。上述合成单位指数例加入权重为
 10³⁰ 的零衰减率积分后，最大偏差仍为 0.07740906。
+
+### Independent node reference / 独立节点参照
+
+Set `diagonal_reference: true` on a thermal_pulses case to add
+history/i/diagonal_reference with end_range_K and integral_range_K_s.
+The ordinary floating fields and readouts remain unchanged. Use a
+diagonal positive capacity and exactly diagonal nonnegative conductances.
+Impulses can have either sign. Give either fixed impulse times or
+supports with finite density ceilings. Use this for small checks, since
+rational propagation can be expensive for long histories.
+
+```sh
+# events.json comes from benchmarks.beam_events with --bounded
+python -c 'import json,sys;print(json.dumps(dict(json.load(sys.stdin),diagonal_reference=True)))' < ../events.json |
+  os-physics - --fields history/0/diagonal_reference
+```
+
+Use the [scalar limiting pulses](photonics.md#does-the-interval-include-its-limiting-pulses--区间包含极限脉冲吗)
+per nonzero entry, reversing bounds for cooling. Add the homogeneous
+response of the previous temperature interval, keeping rational
+endpoints until reporting. Each result encloses a single node and one
+segment's final or integrated rise for the recorded data. Timing choices
+are independent across events. The intervals do not encode correlations
+between nodes, outputs or repeated waveforms. Do not infer a joint
+schedule or a guarantee for a weighted readout.
+
+在 thermal_pulses 输入顶层加 diagonal_reference=true，可在每段历史下
+单独读取向外舍入的末温升与该段温升积分范围。原浮点场和读数保留。
+热容必须正对角，各段热导必须非负对角，非对角项严格为零。支持有符号
+瞬时脉冲，或给定支撑和有限密度上限的脉冲。制冷时交换上下界，加上
+初态自由响应并以有理数向后传递。长历程成本可能较高。各事件独立
+选择时序，单节点边界不包含跨节点、输出或重复波形的相关性，不能
+由此认证联合时序或加权读数。

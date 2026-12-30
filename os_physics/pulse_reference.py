@@ -67,15 +67,82 @@ def scalar_pulse(capacity_J_K, conductance_W_K, energy_J, duration_s,
 
 def outward_range(witnesses, field):
     """Return binary64 endpoints enclosing both witness brackets."""
-    import math
-
     low = min(witnesses[key][field][0] for key in ("center","edges"))
     high = max(witnesses[key][field][1] for key in ("center","edges"))
+    return _outward((low,high))
+
+
+def _outward(span):
+    import math
+
+    low,high = span
     a,b = float(low),float(high)
     if Q(a) > low:
         a = math.nextafter(a,-math.inf)
     if Q(b) < high:
         b = math.nextafter(b,math.inf)
-    if not math.isfinite(b):
-        raise OverflowError("upper endpoint exceeds finite binary64 range")
+    if not math.isfinite(a) or not math.isfinite(b):
+        raise OverflowError("endpoint exceeds finite binary64 range")
     return a,b
+
+
+def diagonal_history(capacity, initial, segments):
+    """Enclose marginal node readings after normal thermal_pulses validation.
+
+    Timed inputs have independent schedules, with finite rate limits and
+    supports. Instantaneous impulses have neither. Rational state intervals
+    propagate between segments without converting through binary64.
+    """
+    def diagonal(matrix):
+        if any(v for i,row in enumerate(matrix) for j,v in enumerate(row) if i != j):
+            raise ValueError("diagonal reference requires exactly diagonal matrices")
+        return [_number(row[i]) for i,row in enumerate(matrix)]
+
+    def product(x,y):
+        values = [a*b for a in x for b in y]
+        return min(values),max(values)
+
+    def add(x,y):
+        return x[0]+y[0],x[1]+y[1]
+
+    def free(c,k,duration):
+        decay = _decay(k*duration/c)
+        area = (duration,duration) if not k else tuple(c*(1-x)/k for x in reversed(decay))
+        return decay,area
+
+    heat = diagonal(capacity)
+    states = [(_number(x),)*2 for x in initial]
+    for segment in segments:
+        dt = _number(segment["duration_s"])
+        supports = segment.get("support_s")
+        ceilings = segment.get("max_rate_per_s")
+        if supports is not None and ceilings is None and len(supports):
+            raise ValueError("diagonal reference needs a rate ceiling for each time support")
+        exposure = []
+        for i,(c,k) in enumerate(zip(heat,diagonal(segment["conductance_W_K"]),strict=True)):
+            if c <= 0 or k < 0:
+                raise ValueError("expected positive capacity and nonnegative conductance")
+            decay,area = free(c,k,dt)
+            end,integral = product(states[i],decay),product(states[i],area)
+            for j,offset in enumerate(segment["offsets_s"]):
+                q = _number(segment["impulses_J"][j][i])
+                if not q:
+                    continue
+                m = _number(offset)
+                if not 0 <= m <= dt:
+                    raise ValueError("pulse outside the recorded segment")
+                if supports is None:
+                    decay,area = free(c,k,dt-m)
+                    end = add(end,product((q/c,)*2,decay))
+                    integral = add(integral,product((q/c,)*2,area))
+                else:
+                    w = scalar_pulse(c,k,abs(q),dt,supports[j],m,ceilings[j])
+                    sign = (1,1) if q>0 else (-1,-1)
+                    for_end = (w["center"]["end_K"][0],w["edges"]["end_K"][1])
+                    for_area = (w["edges"]["integral_K_s"][0],w["center"]["integral_K_s"][1])
+                    end = add(end,product(sign,for_end))
+                    integral = add(integral,product(sign,for_area))
+            states[i] = end
+            exposure.append(integral)
+        yield dict(end_range_K=[list(_outward(x)) for x in states],
+                   integral_range_K_s=[list(_outward(x)) for x in exposure])
