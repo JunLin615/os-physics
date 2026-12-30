@@ -116,3 +116,38 @@ def readings(path, phi, axis, means, initial):
         raise ArithmeticError("nonfinite sweep prediction")
     path["controls_m"] = controls.tolist()
     path["range_m"] = np.stack((controls.min((0, 1)), controls.max((0, 1))), axis=-1).tolist()
+
+
+def functionals(path):
+    """Enclose both readings and a direct endpoint contrast."""
+    starts = path["weight_controls"][0][0]
+    ends = path["weight_controls"][-1][-1]
+    unique = dict.fromkeys(tuple(w) for piece in path["weight_controls"] for w in piece)
+    points = [dict(vertices=path["vertices"], weights=w) for w in unique]
+    points.append(dict(vertices=path["vertices"], weights=np.subtract(ends, starts), difference=True))
+    return points
+
+
+def envelope(delays, samples, curvature, extra):
+    from .base_probe_calibration import _mode_pair
+
+    def ranges(pairs, bounds):
+        if any(p is None for p in pairs):
+            return dict(status="inconsistent tail bounds")
+        low, high = np.asarray(pairs).transpose(1, 0, 2, 3)
+        if len(delays) > 1:
+            margin = np.diff(delays)[None, :, None]**2*bounds[:, None, :]/8
+            low = np.minimum(low[:, :-1], low[:, 1:])-margin
+            high = np.maximum(high[:, :-1], high[:, 1:])+margin
+        if not np.isfinite((low, high)).all():
+            raise ArithmeticError("nonfinite sweep envelope")
+        intervals = np.stack((low.min(1), high.max(1)), axis=-1)
+        return dict(status="bounded", endpoint_change_m=intervals[-1].tolist(),
+                    range_m=np.stack((intervals[:-1, :, 0].min(0),
+                                      intervals[:-1, :, 1].max(0)), axis=-1).tolist())
+
+    result = dict(delay_knots_s=delays.tolist(),
+                  retained=ranges([[p["predicted_m"]]*2 for p in samples], np.asarray(curvature)))
+    if extra:
+        result["all_modes"] = ranges([_mode_pair(p) for p in samples], np.add(curvature, extra))
+    return result

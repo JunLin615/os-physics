@@ -54,3 +54,30 @@ class Sweep(unittest.TestCase):
             run(data, "base_history")
         with self.assertRaises(ValueError):
             patch_probe(self.patch, 0., self.nodes, self.faces+[self.faces[0]], sweep_uv=[3, -3])
+
+    def test_shared_shift_and_tail_against_full_gate(self):
+        data = request()
+        probe = data["relative_probes"]["side"]
+        probe.update(tail_correction=True, delay_knots_s=[-50.e-6, 0., 50.e-6])
+        limited = run(dict(data, count=8), "base_history")
+        full_interval = limited["relative_probes"]["side"]["candidates"][0]["sweep"]["envelope"]["all_modes"]
+        del probe["delay_knots_s"], probe["tail_correction"]
+        probe["windows_s"] = (np.asarray(probe["windows_s"])+11.e-6).tolist()
+        direct = run(data, "base_history")["relative_probes"]["side"]["candidates"][0]["sweep"]
+        controls = np.asarray(direct["controls_m"])
+        change = controls[-1, -1]-controls[0, 0]
+        lo, hi = np.asarray(full_interval["endpoint_change_m"]).T
+        self.assertTrue(np.all((lo <= change) & (change <= hi)))
+        self.assertLess(hi[0], 0.)
+        lo, hi = np.asarray(full_interval["range_m"]).T
+        self.assertTrue(np.all((lo <= controls) & (controls <= hi)))
+
+    def test_static_sweep_and_shared_initial_value(self):
+        data = request()
+        probe = data["relative_probes"]["side"]
+        probe.update(truncation_bound=True, sweep_uv=[0., 0.])
+        probe["readout"]["initial_m"] = .03
+        direct = run(dict(data, count=8), "base_history")
+        envelope = direct["relative_probes"]["side"]["candidates"][0]["sweep"]["envelope"]
+        for key in ("retained", "all_modes"):
+            np.testing.assert_array_equal(envelope[key]["endpoint_change_m"], np.zeros((3, 2)))

@@ -7435,3 +7435,42 @@ controls_m 依次为段、控制点、窗。段内可用 de Casteljau 算法求�
 −1.489673 µm。两档范围不相交，端点比较反号。几何对照取单位方形
 上的 |x−y|，边长 .25 的方形从左上移到右下，起终点均为 .75，
 中点的均匀与 4uv 加权均值分别为 1/12 和 1/15。
+
+### Swept detector with uncertain time / 扫掠测区与时偏
+
+```sh
+for n in 1 2; do
+  python -Werror -m benchmarks.base_probe_sweep --graded --n "$n" --delay-cells 4 |
+    os-physics --analysis base_history - --fields relative_probes/side/candidates/0/sweep/envelope
+done
+python -Werror -m benchmarks.base_probe_sweep --graded --count 8 --delay-cells 4 |
+  os-physics --analysis base_history - --fields relative_probes/side/candidates/0/sweep/envelope
+```
+
+For sweep_uv, delay_knots_s now also works without calibration.
+sweep.envelope reports per-gate bounds over fractional position and
+time shift together. With truncation_bound or tail_correction, also
+inspect all_modes. The default shift is zero. Bound the time chord
+and requested modal remainder separately on each Bernstein control
+functional before taking spatial extrema. For endpoint_change_m use
+the final minus starting weight vector directly. Both positions see
+the same clock and initial indication. The common additive memory
+cancels in this contrast. The interval need not contain differences
+computed using separate clocks.
+
+The first gate endpoint change stays negative on 2×1×1 cells
+[−30.91,−27.57] nm and positive on 4×2×2 cells [2.077,2.841] nm for
+a common ±50 µs clock range. On the coarse mesh eight retained modes
+give [−35.71,−32.45] nm. The complete-mode estimate from this reduced
+run is [−34.99,−23.05] nm, preserving the sign despite the omitted
+response. No bound here transfers to another mesh.
+
+sweep_uv 下无需标定也可给出 delay_knots_s。sweep.envelope 给出
+位置和时间联合变化下的逐窗外界。启用 truncation_bound 或
+tail_correction 后另有 all_modes，默认时偏零。先按各 Bernstein
+控制系数的节点泛函估计时间弦误差和所选尾模态界，再取空间极值。
+endpoint_change_m 直接使用终点减起点的权向量，同钟同初始示值，
+因此消去初始记忆。共用 ±50 µs 时偏时，第一窗端点差在两档网格
+分别为 [−30.91,−27.57] 与 [2.077,2.841] nm，反号仍在。粗网格
+保留八模态时为 [−35.71,−32.45] nm，计入遗漏项后估计完整响应为
+[−34.99,−23.05] nm。该界不能跨网格使用。
