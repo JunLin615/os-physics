@@ -54,7 +54,7 @@ def _arcs(period, rows):
     return free
 
 
-def solve(*, source, period_s, groups, error_K=0):
+def solve(*, source, period_s, groups, error_K=0, slew_K_s=None):
     """Synchronous columns within a group, shared refresh clock between groups."""
     period, error = map(_number, (period_s, error_K))
     if period <= 0 or error < 0 or not isinstance(source,str) or not source.strip():
@@ -62,6 +62,7 @@ def solve(*, source, period_s, groups, error_K=0):
     if not isinstance(groups,dict) or not groups:
         raise ValueError("supply named read groups")
     traces = {}
+    signals = {}
     for name,g in groups.items():
         if (not isinstance(name,str) or not name.strip() or not isinstance(g,dict)
                 or set(g) != {"windows_s","channels_K"}):
@@ -79,18 +80,26 @@ def solve(*, source, period_s, groups, error_K=0):
             if min(columns[-1]) <= 0:
                 raise ValueError("give positive temperatures in K")
         rows = []
+        times = []
         for w,start in zip(windows, _starts(columns,2*error)):
             if not isinstance(w,list) or len(w)!=2:
                 raise ValueError("expected closed read windows")
             a,b = map(_number,w)
             if a>b or (rows and a<=rows[-1][1]):
                 raise ValueError("read windows must be strictly separated within a group")
+            if slew_K_s is not None and a != b:
+                raise ValueError("slew constraints require exact read times")
+            times.append(a)
             # At phase phi the earliest allowed slot is floor((x-phi)/period).
             # A block starting before start is impossible, so advance by
             # at least one slot relative to row start-1.
             x = max(a,rows[start-1][0]+period) if start else a
             rows.append((max(x,rows[-1][0]) if rows else x,b))
         traces[name] = rows
+        signals.update({(name, k): (times, v) for k, v in zip(channels, columns)})
+    if slew_K_s is not None:
+        from ._refresh_slew import fit
+        return fit(source, signals, period, error, _number(slew_K_s))
     arcs = _arcs(period, (pair for rows in traces.values() for pair in rows))
     result = dict(source=source, phase_open_closed_s=arcs, feasible=bool(arcs))
     if arcs:
