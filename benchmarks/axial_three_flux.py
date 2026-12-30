@@ -38,18 +38,22 @@ def _onset(t, dt, delta, left, right):
     return None
 
 
-def study(hz=64, images=3, onset=False):
+def study(hz=64, images=3, onset=False, *, post=False, gap_nm=0., bath_K=0.):
     if type(hz) is not int or hz < 1:
         raise ValueError("positive integer steps per second required")
+    if (onset and post) or (not post and (gap_nm or bath_K)):
+        raise ValueError("use post alone for changed inputs")
+    if not (abs(gap_nm) <= 100 and abs(bath_K) <= 1):
+        raise ValueError("compare small changes around the original inputs")
     signs, tangents, poses = branches()
     dt = 1/hz
-    count = 7*hz+((hz+19)//20 if onset else 0)
+    count = 10*hz if post else 7*hz+((hz+19)//20 if onset else 0)
     t = np.arange(count+1)/hz
     m, f = kernels(t, images)
     old = (np.diff(f)-t[:-1]*np.diff(m))/dt
     new = np.diff(m)-old
     # Subtract a known constant-h solution including the bath step.
-    base = np.array([20., 15., 12.])
+    base = np.array([20., 15., 12.])+bath_K
     jump = np.array([-30., 0., 8.])
     start = unit(t)
     change = unit(np.maximum(t-6, 0.))
@@ -60,6 +64,8 @@ def study(hz=64, images=3, onset=False):
     snapshots = []
     maximum = 0.
     touch = None
+    crossings = []
+    last = -2000-gap_nm
     for i in range(count):
         bath = 300+base+(jump if i >= 6*hz else 0.)
         h = 4000+100*force
@@ -70,10 +76,10 @@ def study(hz=64, images=3, onset=False):
             factor = np.exp(2e-7*force)
             right[i] = (h*(bath/factor-face[i+1]-history)-4000*(bath-face[i+1]))/(1+h*new[0])
             trial = mean_delta+scale*(left[i]+right[i])
-            free = 400*((mean[i+1]+trial)*factor-300)-2000
+            free = 400*((mean[i+1]+trial)*factor-300)-2000-gap_nm
             choice = (signs@free).min(axis=1).argmax()
             update = tangents[choice]@free
-            if i >= 7*hz:
+            if onset and i >= 7*hz:
                 update = np.array([0., free[1]/(2.5+(1/5e12+.02/70e9)*1e13), 0.])
             if np.max(abs(update-force)) < 1e-9:
                 break
@@ -83,19 +89,26 @@ def study(hz=64, images=3, onset=False):
         maximum = max(maximum, iteration+1)
         force = update
         surface_delta = history+new[0]*right[i]
-        if i >= 7*hz:
+        if onset and i >= 7*hz:
             if force[1] <= 0 or free[0] >= 2.5*force[1] or np.any(right[:i+1,2]):
                 raise ArithmeticError("centre-only continuation unavailable")
             touch = _onset(t[i], dt, mean_delta[1], left[i,1], right[i,1])
             if touch is not None:
                 break
         mean_delta = trial
-        if i+1 in (5*hz, 6*hz, 7*hz):
-            pose = poses[choice]@free
+        pose = poses[choice]@free
+        if post:
+            overlap = free[2]-pose.sum()
+            if (overlap > 0) != (last > 0):
+                crossings.append(dict(enter=bool(overlap > 0), bracket_s=[t[i],t[i+1]]))
+            last = overlap
+        if i+1 in (5*hz, 6*hz, 7*hz, 8*hz, 9*hz, 10*hz):
             snapshots.append(dict(time_s=t[i+1], compression_N=force.tolist(),
                                   right_free_nm=free[2], right_overlap_nm=free[2]-pose.sum()))
     result = dict(hz=hz, images=images, snapshots=snapshots, max_iterations=maximum,
                 max_right_flux_correction_W_m2=float(np.max(np.abs([left[:, 2], right[:, 2]]))))
+    if post:
+        result.update(gap_change_nm=gap_nm, bath_change_K=bath_K, right_transitions=crossings)
     if onset:
         result["right_touch_s"] = touch
     return result
@@ -106,4 +119,7 @@ if __name__ == "__main__":
     p.add_argument("--hz", type=int, default=64)
     p.add_argument("--onset", action="store_true")
     p.add_argument("--images", type=int, default=3)
+    p.add_argument("--post", action="store_true")
+    p.add_argument("--gap-nm", type=float, default=0.)
+    p.add_argument("--bath-K", type=float, default=0.)
     print(json.dumps(study(**vars(p.parse_args())), allow_nan=False))
