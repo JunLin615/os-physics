@@ -5800,3 +5800,47 @@ floor(p/2)+1 个高斯点积分一维基函数后作张量积。末段驱动的�
 半宽对照至小数点后 13 位。九档首窗均超过 3.293 fm 上界。横向固定
 4×4 时，轴向 32 格比 64 格看似更近。仅改为方斑平均变化不到 .003 fm。
 另两宽窗仍未决。误差下界计入多项式项，未计浮点误差。
+
+### A tangential aperture / 切向测区
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for k in 2 4 6; do
+  python -Werror -m benchmarks.base_probe_arrival_aperture --tangent --transverse "$k"
+done
+for n in 16 32 48; do
+  python -Werror -m benchmarks.base_probe_arrival_patch --tangent --axial "$n"
+done
+```
+
+Read y displacement on the preceding squares. Change each density to
+(1−|Δy|/r)/(2r²) inside its square. The signed weight w has
+W=‖w‖=2/(√3 r) and D=‖∂ᵧw‖=2/r². Symmetry still gives the centre
+value on a linear triangle. Split tensor quadrature at each tent
+peak and integrate one extra degree.
+
+In the same causal truncation let f(x)=∫w vᵧ dy dz. Then
+f′=∫(2w εₓᵧ(v)+∂ᵧw vₓ) dy dz by integration by parts, with no
+boundary term since the tent vanishes at its y edges. With U=√V J h²/2,
+put s=‖vₓ‖/U for h>0. Energy gives ‖vᵧ‖ ≤ U√(1−s²) and
+‖2εₓᵧ(v)‖ ≤ 2√V J h/√640 from the shear energy. Apply
+|f(.2)|² ≤ 2‖f‖ ‖f′‖. For gate close b put S=2/√640 and
+G=√3 max(b−d,0)/(2r). The new C in the preceding formula is
+
+    C = √V J W sqrt(max_{0≤s≤1} √(1−s²) (S+Gs)).
+
+The maximizer is 2G/(S+√(S²+8G²)). Using S+G instead would allow both
+components to saturate the velocity norm. For r=10 µm and the shortest
+gate the bound falls from 5.338 to 4.848 fm. The three tetrahedral
+readings are −3.18419, −.65361, +1.20665 nm. The degree-four tensor
+readings are +77.089, −2.760, −5.179 fm. The 48-cell reading exceeds
+the shared bound. The 32-cell reading remains unresolved. No inference
+about the earlier axial point readings or actual sensor profiles follows.
+
+沿用方斑，改读 y 分量，在 y 方向用归一帐篷权重，z 方向仍均匀。对称
+权重下三角形均值仍等于中心值，张量积分在峰值切开并增加一次精度。
+对截断后的加权速度沿 x 求导，用剪应变及 y 分部积分表示，帐篷在
+两端为零。剪切能控制对称梯度。速度各分量共用同一能量界，按上式
+优化 x 分量所占范数比例。半宽 10 µm 首窗，两分量独立取满给出
+5.338 fm，共用后降至 4.848 fm。三档四面体均超界，四阶张量元
+轴向 16、48 格超界，32 格未决。仅为合成测区对照，保留原失败。

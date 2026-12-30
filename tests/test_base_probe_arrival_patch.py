@@ -56,3 +56,16 @@ class Patch(unittest.TestCase):
         high = study(2, 3, 6, extra=30)
         np.testing.assert_allclose(high["volume_m"], low["volume_m"], atol=1e-18)
         self.assertGreater(low["error_floor_m"][0], 0.)
+
+    def test_tent_moments_and_component(self):
+        x = line(.1, 5, 3)[0]
+        centre, r = .053, .018
+        w = average(5, 3, centre, r, tent=True)
+        self.assertAlmostEqual(w.sum(), 1.)
+        self.assertAlmostEqual(w @ (x-centre), 0.)
+        self.assertAlmostEqual(w @ ((x-centre)/r)**2, 1/6)
+        self.assertAlmostEqual(w @ ((x-centre)/r)**3, 0.)
+        out = study(2, 1, 4, tangent=True)
+        self.assertEqual(out["axis"], "y")
+        self.assertTrue(out["tent_y"])
+        np.testing.assert_allclose(out["area_minus_centre_m"], 0., atol=1e-17)

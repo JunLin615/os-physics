@@ -65,3 +65,32 @@ class Aperture(unittest.TestCase):
             areas[hi] = state[-5]
         expected = [(areas[b]-areas[a])*1e6/(b-a) for a, b in GATES_US]
         np.testing.assert_allclose(study(2)["tetra_m"], expected, atol=1e-16, rtol=1e-9)
+
+    def test_tangential_weighted_trace(self):
+        from benchmarks.base_probe_arrival_aperture import tent_envelope
+
+        gates = np.array(GATES_US)*1e-6
+        r = 1e-5
+        first, bound = tent_envelope(r, gates)
+        _, loose = tent_envelope(r, gates, separate=True)
+        # Directly integrate the four tent weights and their y derivatives.
+        y, q = np.polynomial.legendre.leggauss(3)
+        density = (1-y)/(4*r**2)
+        norm = np.sqrt(4*2*r**2*(q @ density**2))
+        derivative = np.sqrt(4*4*r**2/(2*r**3)**2)
+        for (a, b), upper, shared in zip(gates, loose, bound, strict=True):
+            h = b-first
+            force = np.sqrt(.002)*np.hypot(3250, 2000)
+            velocity = norm*force*h**2/2
+            slope = norm*force*2*h/np.sqrt(640)+derivative*force*h**2/2
+            trace = np.sqrt(2*velocity*slope)
+            expected = trace*h**3*(1-(max(0, a-first)/h)**4.5)/(2.5*3.5*4.5*TAU*(b-a))
+            self.assertAlmostEqual(expected/upper, 1., places=11)
+            theta = np.linspace(0, np.pi/2, 10001)
+            coupled = np.sqrt(np.cos(theta)*(2/np.sqrt(640)+np.sin(theta)*np.sqrt(3)*h/(2*r))
+                              /(2/np.sqrt(640)+np.sqrt(3)*h/(2*r)))
+            self.assertLessEqual(coupled.max(), shared/upper+1e-14)
+            self.assertAlmostEqual(coupled.max(), shared/upper, places=7)
+        out = study(2, tangent=True)
+        self.assertEqual(out["axis"], "y")
+        np.testing.assert_allclose(out["continuum_abs_upper_m"], bound, rtol=1e-11, atol=0.)

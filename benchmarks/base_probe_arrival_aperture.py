@@ -33,9 +33,24 @@ def envelope(radius_m, gates_s):
     return first, scale*divided*(np.diff(age)/np.diff(gates)).ravel()/(2.5*3.5*4.5*TAU)
 
 
-def axial_request(n, transverse, gates_s):
+def tent_envelope(radius_m, gates_s, *, separate=False):
+    """Tangential y trace with a normalized tent in y and constant density in z."""
+    first, axial = envelope(radius_m, gates_s)
+    h = np.maximum(np.asarray(gates_s)[:, 1]-first, 0.)
+    shear = 2/sqrt(640)
+    gradient = sqrt(3)*h/(2*radius_m)
+    factor = shear+gradient
+    if not separate:
+        # Share the kinetic norm across velocity components. Maximise
+        # sqrt(1-s²) (shear + gradient*s) over 0 <= s <= 1.
+        s = 2*gradient/(shear+np.hypot(shear, np.sqrt(8)*gradient))
+        factor = np.sqrt(1-s*s)*(shear+gradient*s)
+    return first, axial*(2/sqrt(3))*np.sqrt(factor/(2/40))
+
+
+def patch_request(n, transverse, gates_s, axis):
     data = inputs(n, transverse)
-    names = [f"x_{y}_{z}" for y in (YS[0], YS[2]) for z in ZS]
+    names = [f"{axis}_{y}_{z}" for y in (YS[0], YS[2]) for z in ZS]
     data["relative_probes"] = {
         name: dict(data["relative_probes"][name], windows_s=gates_s.tolist())
         for name in names}
@@ -51,23 +66,24 @@ def clearance(nodes, candidate):
     return min(candidate["weights"]/np.sum(abs(slopes), axis=0))
 
 
-def study(n=12, transverse=2, radius_um=10.):
+def study(n=12, transverse=2, radius_um=10., tangent=False):
     gates = np.array(GATES_US)*1e-6
-    first, bound = envelope(radius_um*1e-6, gates)
-    data = axial_request(n, transverse, gates)
+    axis = "y" if tangent else "x"
+    first, bound = (tent_envelope if tangent else envelope)(radius_um*1e-6, gates)
+    data = patch_request(n, transverse, gates, axis)
     result = run(data, "base_history")
     total = np.zeros(len(gates))
     margin = np.inf
     for y, sy in zip((YS[0], YS[2]), (1, -1), strict=True):
         for z, sz in zip(ZS, (1, -1), strict=True):
-            probe, = result["relative_probes"][f"x_{y}_{z}"]["candidates"]
+            probe, = result["relative_probes"][f"{axis}_{y}_{z}"]["candidates"]
             if probe["truncation"]["omitted_count"]:
                 raise ArithmeticError("full coordinates required")
             margin = min(margin, clearance(data["structure"]["nodes_m"], probe))
             total += sy*sz*np.array(probe["predicted_m"])
     if margin < radius_um*1e-6:
         raise ValueError("aperture crosses an element edge")
-    return dict(cells=[n, transverse, transverse], half_width_um=radius_um,
+    return dict(axis=axis, tent_y=tangent, cells=[n, transverse, transverse], half_width_um=radius_um,
                 available_half_width_m=float(margin), gates_us=GATES_US,
                 earliest_s=first, continuum_abs_upper_m=bound.tolist(),
                 tetra_m=total.tolist(), error_floor_m=np.maximum(abs(total)-bound, 0.).tolist())
@@ -78,5 +94,6 @@ if __name__ == "__main__":
     parser.add_argument("--n", type=int, default=12)
     parser.add_argument("--transverse", type=int, default=2)
     parser.add_argument("--radius-um", type=float, default=10.)
+    parser.add_argument("--tangent", action="store_true")
     args = parser.parse_args()
     print(json.dumps(study(**vars(args)), allow_nan=False))
