@@ -1219,3 +1219,39 @@ lower bound on g. The allowance applies at all admissible sample times.
 带来的变化，再对非负核按质量估计。分布源项取最小损失率，其余项用
 最大损失率给出边界增益下界。保留近端超温限速及远端独立零漂。
 未覆盖环境测温自身滞后、空间梯度或时变换热系数。
+
+## Blind phases on the recorded clocks / 记录时钟的漏采相位
+
+```sh
+python -Werror -m benchmarks.fin_band ../50ss1.csv ../50ss2.csv
+```
+
+Use **only timestamps** from the two scored files after checking their
+hashes. Treat the printed centiseconds as exact point-sample times.
+For a steady sinusoid of frequency f reduce 2ft modulo one in rational
+arithmetic. Remove the largest circular gap. The remaining shortest
+arc of width w can be centred at a zero crossing by a phase shift.
+Thus the smallest possible maximum absolute sample is sin(πw/2)
+times the amplitude. The reported phase is in units of π.
+This concerns one sinusoid at a time.
+
+For an illustrative indicated slew of 1 K/s the 2.5 Hz amplitude is
+63.662 mK. Both clocks give w=3/20, with minimum sampled peak 14.862 mK.
+At 50 Hz the amplitude is 3.183 mK and **all** samples can vanish.
+This exact null relies on the printed timestamp grid. It cannot establish
+the acquisition bandwidth, exposure or physical time accuracy.
+
+For comparison use a steady, unit relative gain, finite rod with
+nominal loss, k=15, downstream length L−8 mm and spacing d=7 mm.
+At s=2πif set q²=M²+s/α. The far-to-near indication ratio is
+cosh(q(length−d))/cosh(q length) times (1+s a)/(1+s b) for lags a,b.
+The default zero lags give a 2.401 µK far peak at 2.5 Hz. This is
+a synthetic transfer calculation with infinite prehistory, independent
+of the measured temperatures and the finite-start tests above.
+
+只使用两份已用记录的时间戳，假设百分之一秒网格准确、瞬时采样。
+将相位按半周取余，删除圆上最大空隙，把剩余最短弧的中点移到过零处，
+得到最大绝对样值的最小值。假设示值限速 1 K/s，2.5 Hz 单一正弦峰值
+63.662 mK，最不利相位下两套时钟都只采到最多 14.862 mK。50 Hz 可
+全部采零，依赖时间网格假设。名义杆模型、零滞后、无限前史时 2.5 Hz
+远路峰值约 2.401 µK。不能据此推断实际带宽、曝光或时戳精度。
