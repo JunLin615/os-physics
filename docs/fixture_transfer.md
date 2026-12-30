@@ -3052,3 +3052,24 @@ The same gate can reverse the initial trend. No physical sign or
 入任一符号。首档为负的四种组合均出现，其余在所存轨迹上被排除。
 约 0.5 µs 触发、1 µs 窗宽时分别为 −2.059e−6、+1.418e−7、
 −1.579e−6 nrad。同窗可再次换号，物理符号和 20 nrad 仍未决。
+
+### Timing tolerance of the double reversal / 二次反向的时序容差
+
+```sh
+python -m benchmarks.fixture_gate_radius ../mechanical_layers-41.json ../mechanical32.json 5e-7 1e-6 5e-9 1e-8
+```
+
+Allow the 0.5 µs start to move by ±r and the 1 µs width to increase
+by up to r. Enclose the worst signed layer change separately on each
+level over the same box. Require all lower bounds positive for
+preservation and at least one violating witness for failure. Nested
+boxes permit bisection. Retain the bracket on an undecided midpoint.
+The strict −,+,− pattern loses uniformity between 8.034286 and
+8.034363 ns, through the sixteen-step level. The precision is for
+stored interpolants only. This does not certify clock hardware.
+
+触发 0.5 µs 可移动 ±r，1 µs 宽度可增加至多 r。逐档在同一盒内
+包围乘目标符号后的层数效应最小值。三个下界全正才判保持，至少
+一个违规见证才判失效。利用嵌套性二分，中点未决时保留原括区。
+严格负、正、负模式在 8.034286 至 8.034363 ns 之间因 16 步档
+失去一致性。精度只对已存插值有效，不能据此认证时钟硬件。

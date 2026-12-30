@@ -74,15 +74,19 @@ def patterns(pairs, first_s, last_s, short_s, long_s, *, budget=128):
     return dict(trigger_s=[first_s, last_s], width_s=[short_s, long_s], budget=budget, patterns=results)
 
 
-def study(a, b, *args, **kwargs):
-    if any("unresolved" in r for r in (a, b)):
-        return dict(unresolved=[r.get("unresolved") for r in (a, b)])
+def check_overlap(a, b):
     fields = ("axis", "mass", "counts", "depth", "transfer_J", "stations_m", "alpha_per_s", "beta_s")
     if b["substeps"] != 2*a["substeps"] or any(a.get(k) != b.get(k) for k in fields):
         raise ValueError("need adjacent time refinements with the same physical settings")
     for x, y in (("time", "base"), ("both", "space")):
         if any(a[k][x] != b[k][y] for k in ("angle_traces", "rows")):
             raise ValueError("inconsistent overlap at the shared time resolution")
+
+
+def study(a, b, *args, **kwargs):
+    if any("unresolved" in r for r in (a, b)):
+        return dict(unresolved=[r.get("unresolved") for r in (a, b)])
+    check_overlap(a, b)
     pairs = [(r["angle_traces"][x], r["angle_traces"][y]) for r, x, y in
              ((a, "base", "space"), (a, "time", "both"), (b, "time", "both"))]
     return dict(patterns(pairs, *args, **kwargs), axis=a["axis"],
