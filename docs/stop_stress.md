@@ -1479,3 +1479,59 @@ d√(uA)，再平方。适用于像格内未分辨变化，无需空间统计假
 [guide_section](guide_section.md) transfers a bilinear initial temperature
 grid with two diffusivities to the continuum guide model. 双线性初温网格、
 两个方向的扩散率与混合模态误差可传给连续体导向模型。
+
+### Does integration explain the stack difference? / 积分能解释跨栈差异吗？
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+d=$(mktemp -d)
+"$W" -Werror -m benchmarks.guide_rounding examples/stop_guide_path.json --save "$d/w.npz"
+"$W" -Werror -m benchmarks.guide_path_integral
+for bits in 128 160; do
+  "$C" -Werror -m benchmarks.guide_path_integral --compare "$d/w.npz" --bits "$bits"
+done
+```
+
+Use wheel and system interpreters W and C at one source revision.
+os_physics.guide_integral.integrate accepts one path of snapshot tuples
+(pixel mean grid, force and two centered moments, residual compliance,
+integrated subpixel variance). It reconstructs interpolation weights from
+the supplied times and curvature. At each strict sign crossing, integrate
+the product of positive and negative parts of the **endpoint** fields
+after interpolation. For local curvature β the cross coefficient is
+1/6−β²/30. There is no same-knot contribution. One contact stiffness and
+no extra axial strain allowance apply.
+
+All stored inputs enter as rational values. Bound each square root by
+integer square root on the requested binary grid. Each reported endpoint
+of impulse, moment and offset gets its own pair of rational bounds.
+An offset requires a provably positive lower impulse. delta in the
+benchmark means native minus this reconstruction, rounded for display.
+It includes time and readout arithmetic but excludes errors in the
+snapshot inputs. For two corresponding paths attribute_impulse divides
+each change in squared panel radius by the sum of the two radii. Signed
+terms add to the change in total radius before clipping.
+
+With NumPy 2.2.4 and SciPy 1.15.3 the original synthetic path had 2048
+strict pixel crossings on each stack and no sign changes between stacks.
+C minus W in the reconstructed center was +1.1144×10⁻¹⁵ N s. Contributions
+to radius change in N s were −2.4162×10⁻¹⁵ from compliance, −1.0305×10⁻¹⁴
+from variance and +5.1586×10⁻¹⁸ from switching. Native impulse endpoint
+differences from their own reconstruction were below 6×10⁻¹⁷ N s.
+
+同一源码版本下 W、C 为 wheel 与系统解释器。integrate 接收单条路径，
+每个快照给像格穿透均值、合力和两中心矩、残差柔度项及格内方差积分。
+根据时刻和曲率重建插值。严格换号格的两端正负部先分别插值再积乘积，
+交叉系数为 1/6−β²/30，同一节点乘积为零。仅适用于单一接触刚度且
+没有额外轴向应变误差的情况。
+
+按实际存储值转有理数，逐项用整数平方根给指定二进制精度下的界。
+冲量、矩及偏移各端点分别给有理上下界。偏移要求冲量下界严格为正。
+基准中 delta 为原生结果减该复算，显示时舍入。只含时间与读出运算，
+不含快照本身误差。两次对应复算间，attribute_impulse 将各段半径平方
+分项之差除以两半径之和，带符号相加得截断前总半径变化。
+
+NumPy 2.2.4 和 SciPy 1.15.3 原合成路径两栈各有 2048 次像格严格换号，
+跨栈无换号。C 减 W 的重建中心差 +1.1144×10⁻¹⁵ 牛秒，半径变化分项为
+柔度 −2.4162×10⁻¹⁵、方差 −1.0305×10⁻¹⁴、换号 +5.1586×10⁻¹⁸ 牛秒。
+各栈原生冲量端点与自身重建值之差均低于 6×10⁻¹⁷ 牛秒。
