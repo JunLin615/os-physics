@@ -7,6 +7,50 @@ import numpy as np
 from . import solve as model
 
 
+def _contrast_fit(design, difference, sigma, modes):
+    """High dynamic range GLS with small dense systems in calibration space."""
+    from mpmath import mp
+
+    # Carry guard digits for covariance and residual variance subtraction.
+    ctx = mp.clone()
+    spread = np.log10(max(np.max(np.abs(modes)), max(sigma)))-np.log10(min(sigma))
+    ctx.dps = 50+int(4*spread)
+    a = ctx.matrix(design.tolist()) if design.shape[1] else None
+    y = ctx.matrix(difference.tolist())
+    u = ctx.matrix(np.array(modes).T.tolist())
+    scale = [ctx.mpf(float(v)) for v in sigma]
+    for i, s in enumerate(scale):
+        u[i,:] = u[i,:]/s
+        y[i] /= s
+        if a is not None:
+            a[i,:] = a[i,:]/s
+    # In independent-noise units, apply (I + U Uᵀ)⁻¹ via Woodbury.
+    inverse = (ctx.eye(u.cols)+u.T*u)**-1
+
+    def weight(x):
+        return x-u*(inverse*(u.T*x))
+
+    raw = (y.T*weight(y))[0]
+    residual = y
+    datum = {}
+    var = [s*s*(1+(u[i,:]*u[i,:].T)[0]) for i, s in enumerate(scale)]
+    if a is not None:
+        gram = a.T*weight(a)
+        eigen = ctx.eigsy(gram, eigvals_only=True)
+        if eigen[0] <= ctx.mpf("1e-24")*eigen[a.cols-1]:
+            raise ValueError("unresolved datum, check survey spread and collinearity")
+        cov = gram**-1
+        fitted = cov*(a.T*weight(y))
+        residual = y-a*fitted
+        for i, s in enumerate(scale):
+            var[i] -= s*s*(a[i,:]*cov*a[i,:].T)[0]
+        datum = dict(piston_m=float(fitted[0]), path_gradient=list(map(float, fitted))[1:],
+                     covariance=[[float(v) for v in row] for row in cov.tolist()])
+    return dict(raw_chi_square=float(raw), chi_square=float((residual.T*weight(residual))[0]),
+                datum=datum, residual_m=[float(r*s) for r,s in zip(residual, scale)],
+                residual_sigma_m=[float(ctx.sqrt(max(0,v))) for v in var])
+
+
 def solve(window, frame, wavelength_m, csv_text, source, kind, shared_m=None, remove="none"):
     """Fit an optional datum to measured-minus-predicted changes by generalized least squares."""
     if (window.get("kind") != "transmission" or window.get("frame") != frame
@@ -33,7 +77,7 @@ def solve(window, frame, wavelength_m, csv_text, source, kind, shared_m=None, re
     columns = {"none":0,"piston":1,"plane":3}[remove]
     if len(ids) <= columns:
         raise ValueError("need residual degrees of freedom after datum removal")
-    covariance = np.diag(sigma**2)
+    modes = []
     common_variance = 0.
     for label, term in (shared_m or {}).items():
         if not label.strip() or set(term) != set(ids):
@@ -41,6 +85,23 @@ def solve(window, frame, wavelength_m, csv_text, source, kind, shared_m=None, re
         vector = np.asarray([term[i] for i in ids],float)
         if vector.shape != sigma.shape or not np.isfinite(vector).all():
             raise ValueError("use finite signed shared shifts in m")
+        modes.append(vector)
+    prediction = model(dict(window, xy_m=xy.tolist()))
+    predicted = np.array([s["path_change_m"] for s in prediction["samples"]])
+    difference = values-predicted
+    design = np.column_stack((np.ones(len(ids)),xy-center))[:,:columns]
+    metadata = dict(source=source, kind=kind, frame=frame, wavelength_m=wavelength_m,
+                    ids=ids, xy_m=xy.tolist(), predicted_m=predicted.tolist(),
+                    raw_m=difference.tolist(), remove=remove, dof=len(ids)-columns)
+    # More than half of double precision at risk in covariance formation.
+    if any(np.any(v != v[0]) and np.max(abs(v)) > min(sigma)*np.finfo(float).eps**(-.25)
+           for v in modes):
+        result = _contrast_fit(design, difference, sigma, modes)
+        if columns:
+            result["datum"]["center_m"] = center.tolist()
+        return dict(metadata, **result, rms_m=float(np.sqrt(np.mean(np.square(result["residual_m"])))))
+    covariance = np.diag(sigma**2)
+    for vector in modes:
         # A uniform random piston lies exactly in the fitted design.
         # Keep it out of C so sigma² survives even when it is below
         # one ULP of the common variance. Never round near-uniform modes.
@@ -52,10 +113,6 @@ def solve(window, frame, wavelength_m, csv_text, source, kind, shared_m=None, re
         lower = np.linalg.cholesky(covariance)
     except np.linalg.LinAlgError as exc:
         raise ValueError("unresolved survey covariance, check uncertainty scales") from exc
-    prediction = model(dict(window, xy_m=xy.tolist()))
-    predicted = np.array([s["path_change_m"] for s in prediction["samples"]])
-    difference = values-predicted
-    design = np.column_stack((np.ones(len(ids)),xy-center))[:,:columns]
     whitened = np.linalg.solve(lower,difference)
     raw_chi_square = float(whitened @ whitened)
     if common_variance:
@@ -89,9 +146,8 @@ def solve(window, frame, wavelength_m, csv_text, source, kind, shared_m=None, re
         variance += common_variance
     residual = difference-correction
     scaled = np.linalg.solve(lower,residual)
-    return dict(source=source, kind=kind, frame=frame, wavelength_m=wavelength_m,
-                ids=ids, xy_m=xy.tolist(), predicted_m=predicted.tolist(), raw_m=difference.tolist(),
-                raw_chi_square=raw_chi_square, datum=datum, remove=remove,
+    return dict(metadata, datum=datum,
+                raw_chi_square=raw_chi_square,
                 residual_m=residual.tolist(), residual_sigma_m=np.sqrt(np.maximum(variance,0)).tolist(),
-                chi_square=float(scaled @ scaled) if columns else raw_chi_square, dof=len(ids)-columns,
+                chi_square=float(scaled @ scaled) if columns else raw_chi_square,
                 rms_m=float(np.sqrt(np.mean(residual**2))))
