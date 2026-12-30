@@ -96,6 +96,31 @@ def mean_shift(skew, width):
     return skew if skew >= width/2 else width/4+skew*(skew/width)
 
 
+def triangular_shift(skew, width):
+    """Mean absolute displacement for a symmetric triangular aperture."""
+    if not (0 <= skew < np.inf and 0 <= width < np.inf):
+        raise ValueError("finite nonnegative skew and width required")
+    if skew >= width/2:
+        return skew
+    return skew + width/6*(1-2*skew/width)**3
+
+
+def paired_shift(near, far, near_triangle, far_triangle):
+    """Mean separation under common quantiles for fixed centred apertures."""
+    if not (0 <= near < np.inf and 0 <= far < np.inf):
+        raise ValueError("finite nonnegative widths required")
+    if near_triangle == far_triangle:
+        return abs(near-far)/(6 if near_triangle else 4)
+    triangle, box = (near, far) if near_triangle else (far, near)
+    # On the positive half let v=sqrt(2*(1-p)). The integrand is
+    # v*(1-v)*abs(triangle-box*(1+v)), v in [0,1].
+    mean = triangle/6-box/4
+    if box < triangle < 2*box:
+        r = (triangle-box)/box
+        return box*r**3*(2-r)/6-mean
+    return abs(mean)
+
+
 def ambient_time(hi, alpha, decay, lag, mismatch, upper_decay=None):
     """Seconds of sensitivity to uniform ambient slew in near-channel units."""
     upper = decay if upper_decay is None else upper_decay
@@ -307,7 +332,7 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
           continuous_near=False, kernel_skew=False, spatial_modes=None, averaged_slew=False,
           recent=False, spike_area=False, centred=False, ambient_K_s=0.,
           near_width_s=0., far_width_s=0., paired_widths=False, lag_area=False,
-          reference_K_s=0.):
+          reference_K_s=0., near_triangle=False, far_triangle=False):
     """Slew in K/s (TC3 only under continuous_near), curvature in K/s² for TC2."""
     if (len(runs) != 2 or type(cells) is not int or cells < 1 or not 0 < k < np.inf
             or not all(0 <= x < np.inf for x in
@@ -348,11 +373,11 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
         raise ValueError("provide at least one nonzero acquisition width")
     # A fixed far window can be applied to the whole linear system.
     # This assumes a history covering the window and averaged initial bounds.
-    near_shift = mean_shift(0., near_width_s)
-    timing_shift = mean_shift(skew_s, far_width_s)
+    near_shift = (triangular_shift if near_triangle else mean_shift)(0., near_width_s)
+    timing_shift = (triangular_shift if far_triangle else mean_shift)(skew_s, far_width_s)
     reach = skew_s+far_width_s/2
     if paired_widths:
-        near_shift = abs(near_width_s-far_width_s)/4
+        near_shift = paired_shift(near_width_s, far_width_s, near_triangle, far_triangle)
         timing_shift = reach = skew_s
     near_band = near_K+slew*near_shift
     boundary = near_band + interpolation
@@ -511,6 +536,8 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
                       near_band_K=near_band, mean_shift_s=timing_shift, reach_s=reach)
     if paired_widths:
         result.update(paired_widths=True, initial_bounds_on_window_means=True)
+    if near_triangle or far_triangle:
+        result.update(near_triangle=near_triangle, far_triangle=far_triangle)
     if reference_K_s:
         result["reference_K_s"] = reference_K_s
     if ambient_K_s:
@@ -568,6 +595,8 @@ if __name__ == "__main__":
     p.add_argument("--far-drift-K-s", type=float)
     p.add_argument("--ideal-timer", action="store_true")
     p.add_argument("--continuous-near", action="store_true")
+    p.add_argument("--near-triangle", action="store_true")
+    p.add_argument("--far-triangle", action="store_true")
     p.add_argument("--paired-widths", action="store_true")
     p.add_argument("--near-width-s", type=float, default=0.)
     p.add_argument("--far-width-s", type=float, default=0.)
