@@ -46,3 +46,13 @@ class RateCuts(unittest.TestCase):
                     if a*(1-x)+b*x == min(u*(1-x)+v*x for u, v in lines):
                         expected.add(x)
             self.assertEqual(crossings(rates, edges), expected)
+
+    def test_simultaneous_opposite_switches(self):
+        # At t=1/2 both middle pairs tie. Selecting both constant supplies
+        # yields a line active at this one instant but on neither open side.
+        rates, pairs = {}, set()
+        for j, limit in enumerate((.25, .25, .5, .5)):
+            rates[0, j] = (limit, limit)
+            rates[1, j] = (j % 2, 1-j % 2)
+            pairs.add(((0, j), (1, j)))
+        self.assertEqual(crossings(rates, pairs), {Q(1, 4), Q(1, 2), Q(3, 4)})

@@ -5915,3 +5915,12 @@ spans can still leave a gap. The number of distinct cuts can be large.
 单位恒供给对三条随 t 上升的需求，在 [0,1] 两等分时仍有间隙。加入
 1/3 切点后显示舍入前为 5/6 J，供给整片预算降至 0.5 J 后由预算限流。
 其他约束和位置未决仍可留下间隙，切点数量可能很大。
+
+When several cuts tie, a sampled minimizing line can touch the minimum
+only at the queried time. Keep every queried value until the partition
+is complete and remove only collinear samples. With four independent
+pairs and rates min(c,t) and min(c,1−t) for c = 1/4 and 1/2, the three
+switches are 1/4, 1/2 and 3/4. Omitting the tie at 1/2 can loosen the
+bounds. 多割并列时，选中的直线可能仅在求值时刻最优。保留全部求值点
+到分段完成，再仅删共线点。上述四对在 1/4、1/2、3/4 切换，漏掉中间
+并列点可能使界偏宽。
