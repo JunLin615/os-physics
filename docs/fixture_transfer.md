@@ -1739,3 +1739,23 @@ and two-way thermoelastic coupling. Steps and meshes are finite.
 反向为 19.970614、19.970632。正向一致热容准静态为 19.998260 nrad。
 本例采样未发现切换，未控制步间接触、时变刚度、散热反馈、双向热弹耦合
 及离散误差，20 nrad 未决。
+
+### Endpoint contact forces / 端点动态接触力
+
+`python -m benchmarks.fixture_inertia --direct --substeps 2 4` also
+interpolates bulk stiffness and thermal force between each pair of
+thermal samples. Integrate absolute displacements with the same
+consistent mass. Solve the unilateral stop set at each dynamic endpoint,
+recording total shoe force, active changes and free force residual.
+Preserve the completed prefix on active-set failure. On the same 6 µs
+example, neither step count found an endpoint change. The direct and
+frozen-tangent means differed by under 4e−11 nrad on all four histories.
+This compares two calculations on shared inputs. It excludes the effect
+of feeding pressures back into cooling and does not cover events inside
+a substep. A separate unit oscillator closes and opens its stop.
+
+加 --direct 后分别插值实体刚度和热载荷，用绝对位移和一致质量逐端点
+重算法向接触，保留鞋面合力、状态变化数及自由行力残差。若迭代失败
+保留已完成记录。同一 6 µs 算例每热段分 2、4 步，均未发现端点切换，
+四组与冻结切线均值之差均小于 4e−11 nrad。另有单自由度闭合及开离
+对照。两算法共享热输入，未向散热回传动态压力，不能排除步内事件。

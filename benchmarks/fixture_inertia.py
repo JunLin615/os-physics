@@ -32,7 +32,7 @@ def follow(K, M, targets, duration, subdivisions):
             yield u
 
 
-def check(run, mass, duration, steps, subdivisions, density=2700.):
+def check(run, mass, duration, steps, subdivisions, density=2700., *, direct=False):
     if not 0 < density < np.inf:
         raise ValueError("positive density required")
     fields = []
@@ -58,11 +58,15 @@ def check(run, mass, duration, steps, subdivisions, density=2700.):
     def changes(u):
         active = state["bilateral"] | (state["B"] @ u > state["gaps"])
         return int(np.count_nonzero(active != state["active"]))
+    frames = []
     targets = [np.zeros(len(free))]
     changed = [0]
     angles = [tilt(initial)]
     for field in fields[1:]:
-        result = solve(body, field, counts)
+        frame = {} if direct else None
+        result = solve(body, field, counts, linearization=frame)
+        if direct:
+            frames.append({key: frame[key] for key in ("bulk", "force")})
         u = np.vstack((result["displacement_m"], result["mid_displacement_m"])).ravel()
         targets.append((u-initial)[free])
         angles.append(tilt(u))
@@ -82,6 +86,19 @@ def check(run, mass, duration, steps, subdivisions, density=2700.):
         mean = sum(a+b for a, b in zip(trace, trace[1:]))/(2*(len(trace)-1))
         out["refinements"].append(dict(substeps=n, mean_nrad=mean, final_nrad=trace[-1],
                                         changed=max(switches), unresolved=bool(max(switches+changed))))
+        if direct:
+            from .fixture_dynamic import history
+            samples = [angles[0]]
+            records = []
+            row = out["refinements"][-1]
+            try:
+                for u, item in history(state, frames, density, duration, n):
+                    samples.append(tilt(u))
+                    records.append(item)
+                row["dynamic"] = dict(mean_nrad=sum(a+b for a, b in zip(samples, samples[1:]))
+                                      /(2*len(records)), final_nrad=samples[-1], history=records)
+            except ArithmeticError as exc:
+                row["dynamic"] = dict(unresolved=str(exc), history=records)
     return out
 
 
@@ -91,10 +108,11 @@ if __name__ == "__main__":
     p.add_argument("--substeps", type=int, nargs="+", default=[4, 8, 16])
     p.add_argument("--duration", type=float, default=6e-6)
     p.add_argument("--density", type=float, default=2700.)
+    p.add_argument("--direct", action="store_true")
     args = p.parse_args()
     for reverse in (False, True):
         run = study("P1", 4, 8, 1, 4, trilinear=True, include_temperature=True,
                     reverse_z=reverse, heater_W=1e-5, initial_delta_K=np.full(41*9*9, .1))
         for mass in ("lumped", "consistent"):
             print(json.dumps(check(run, mass, args.duration, args.steps, args.substeps,
-                                   args.density), allow_nan=False), flush=True)
+                                   args.density, direct=args.direct), allow_nan=False), flush=True)
