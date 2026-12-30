@@ -10,7 +10,7 @@ from .axial_bank import Crosshead, _positive, _vector
 def solve(*, source, offset_m, gap_m, area_m2, support_N_m, torsion_Nm_rad, length_m,
           E_Pa, alpha_per_K, conductivity_W_mK, capacity_J_m3K, stiffness_N_m3,
           background_W_m2K, slope_W_m2K_Pa, initial_K, bath_steps, times_s, cells,
-          rtol=1e-8, max_step_s=None, event_resolution_s=None):
+          rtol=1e-8, max_step_s=None, event_resolution_s=None, overlap_modes_m=None):
     """One column per contact. Bath steps are [start_s, [temperatures_K]]."""
     gap = _vector(gap_m, "gap_m")
     area = _vector(area_m2, "area_m2")
@@ -100,6 +100,9 @@ def solve(*, source, offset_m, gap_m, area_m2, support_N_m, torsion_Nm_rad, leng
             history.append(dict(time_s=t, temperature_K=temp.tolist(), bath_K=bath.tolist(),
                                 inward_J=state[-n:].tolist(), inward_W=(area*flux).tolist(),
                                 pressure_Pa=(force/area).tolist(), **head.report(free, force)))
+            if overlap_modes_m is not None:
+                from ._crosshead_margin import margin
+                history[-1]["contact_margin"] = margin(head, free, force, overlap_modes_m)
             index += 1
     output = dict(source=source, centres_m=((np.arange(cells)+.5)*dx).tolist(), history=history)
     if event_resolution_s is not None:
