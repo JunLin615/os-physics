@@ -1,0 +1,7 @@
+{
+  "kind": "fin_reciprocity",
+  "metadata": {"source": "synthetic", "ports": ["A","B","C"], "unit":"K",
+               "change":"A reading during B heating multiplied by 1.4"},
+  "forward": [[0.7,0.014],[2,0.04],[0.75,0.015]],
+  "reverse": [[0.5,0.01],[1.5,0.03],[1,0.02]]
+}
