@@ -14,7 +14,7 @@ from .fixture_transfer import GAP, SIZE, basis, mesh, tetra_model
 from .fixture_trilinear import assemble
 
 
-def integrate(acceleration, probe, duration, gate, tolerance):
+def integrate(acceleration, probe, duration, gate, tolerance, *, observe=None):
     """Use elapsed ramp fraction as time and keep all state components in metres."""
     n = len(probe)
     start, end = gate
@@ -29,6 +29,8 @@ def integrate(acceleration, probe, duration, gate, tolerance):
                     rtol=tolerance, atol=tolerance*1.e-12, dense_output=True)
     if not sol.success:
         raise ArithmeticError(sol.message)
+    if observe is not None:
+        observe(sol)
     a, b = sol.sol(np.array(gate)/duration)[-1]
     return dict(mean_nrad=length*(b-a)*duration/(end-start), steps=len(sol.t)-1,
                 evaluations=sol.nfev)
@@ -44,7 +46,7 @@ def coefficients(body, field, rise, counts, state):
     return dk[free][:, free], first[free], (.5*(plus+minus))[free], (.5*(plus-minus)-linear)[free]
 
 
-def model(run, *, operators=None):
+def model(run, *, operators=None, geometry=None):
     start, end = temperatures(run, .01, 1)
     records = []
     replay(dict(run, tolerance_N=1.e-11), [start], 6.e-6, 2700., 0., 0.,
@@ -58,6 +60,8 @@ def model(run, *, operators=None):
     dk, first, second, third = coefficients(body, transfer @ (start-(300.-299.98)),
                                             transfer @ (end-start), solid, state)
     free = state["free"]
+    if geometry is not None:
+        geometry(body, free)
     mass = 2700.*state["volume"][free][:, free]
     solve = splu(mass.tocsc()).solve
     if operators is not None:

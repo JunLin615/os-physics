@@ -5,6 +5,7 @@ import json
 import numpy as np
 
 from .fixture_initial_ramp import prepare
+from .fixture_mass_aperture import aperture as weights, readout
 from .fixture_mass_rk import integrate, model
 
 
@@ -45,7 +46,7 @@ def in_plane(run, factor, resample=False):
 
 
 def check(layers=(1, 2, 4), betas=(0., 1.8e-8), tolerance=1.e-8, live=False,
-          plane_factor=1, resample=False):
+          plane_factor=1, resample=False, aperture=False):
     if (not layers or any(type(n) is not int or n < 1 for n in layers)
             or not betas or not all(0 <= beta < np.inf for beta in betas)
             or not 1.e-13 <= tolerance < 1.):
@@ -62,8 +63,13 @@ def check(layers=(1, 2, 4), betas=(0., 1.8e-8), tolerance=1.e-8, live=False,
             case = remesh(run, n, reverse)
             row = dict(mechanical=case["mechanical"], reverse_z=reverse, cases=[])
             rows.append(row)
+            patch = []
+
+            def register(body, free):
+                patch.append(weights(body)[free])
+
             try:
-                dynamics, probe, residual = model(case)
+                dynamics, probe, residual = model(case, geometry=register if aperture else None)
             except ArithmeticError as exc:
                 row.update(unresolved=str(exc))
                 continue
@@ -74,7 +80,20 @@ def check(layers=(1, 2, 4), betas=(0., 1.8e-8), tolerance=1.e-8, live=False,
                 try:
                     for name, alpha in (("baseline", 0.), ("damped", 635.18)):
                         acc = dynamics(alpha, beta, not live)
-                        pair[name] = integrate(acc, probe, duration, gate, tolerance)
+                        dense = {}
+
+                        def observe(sol):
+                            probes = np.stack((probe, patch[0]))
+                            point, area = readout(sol, probes, np.array(gate)/duration)
+                            dense.update(point_nrad=point, area_nrad=area)
+
+                        pair[name] = integrate(acc, probe, duration, gate, tolerance,
+                                               observe=observe if aperture else None)
+                        if aperture:
+                            pair[name]["dense"] = dense
+                    if aperture:
+                        for key in ("area_nrad", "point_nrad"):
+                            pair[key] = pair["damped"]["dense"][key]-pair["baseline"]["dense"][key]
                     pair["change_nrad"] = pair["damped"]["mean_nrad"]-pair["baseline"]["mean_nrad"]
                 except ArithmeticError as exc:
                     pair.update(unresolved=str(exc))
@@ -90,5 +109,6 @@ if __name__ == "__main__":
     p.add_argument("--tolerance", type=float, default=1.e-8)
     p.add_argument("--plane-factor", type=int, default=1)
     p.add_argument("--resample", action="store_true")
+    p.add_argument("--aperture", action="store_true")
     p.add_argument("--live", action="store_true")
     print(json.dumps(check(**vars(p.parse_args())), allow_nan=False))

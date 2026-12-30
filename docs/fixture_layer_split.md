@@ -1808,3 +1808,40 @@ and local readings.
 延拓后 +18.220884 / +18.001360，重采样后 +18.220894 / +18.001366。
 细网格静力残差可达 2.79 × 10⁻¹² N。微小的重采样影响没有单独误差界。
 力学加密也改变了点约束和局部读数的离散表达。
+
+### Do point and area readings agree? / 点和面读数是否一致？
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for p in 1 2; do
+    python -Werror -m benchmarks.fixture_mass_space --aperture --plane-factor "$p" --layers 2 4 --betas 1.8e-8 --tolerance 1e-6
+done
+```
+
+Keep the point-driven DOP853 time grid and integrate the dense
+displacement output over each clipped segment. Four Gauss points
+integrate the degree-seven interpolant. Compare point_nrad to
+change_nrad from the additional state in the ODE. On this same
+trajectory area_nrad replaces the point samples by rectangular
+means, x=2–6 and 10–14 mm, each across the entire 8 mm width on
+the top surface. Each P2 triangle contributes its area times the
+mean of its three edge midpoints. The order of subtraction and
+8 mm separation stay fixed. These are distinct synthetic sensors.
+
+保持由点读数参与控制的 DOP853 时间网格，逐段裁至曝光窗后用四点
+高斯积分计算七次连续插值的位移均值。将 point_nrad 与常微分方程中
+附加积分状态给出的 change_nrad 比较。area_nrad 在同一轨迹上把点
+替换为顶面 x=2–6 和 10–14 mm、均跨全宽 8 mm 的矩形均值。每个二次
+三角形贡献为面积乘三个边中点的均值。相减顺序与 8 mm 间距不变。
+两者代表不同合成传感器。
+
+For these eight frozen cases the point contrasts from the two time
+integrals differ by less than 6 × 10⁻¹³ nrad. Area contrasts range
+from +79.174 to +80.991 in 10⁻⁶ nrad, while the points range from
+−6.909 to +18.221. The smaller spread does not validate a chosen
+footprint or bound its continuum error.
+
+八个冻结算例的点读数变化用两种时间积分所得差异小于 6 × 10⁻¹³ nrad。
+以 10⁻⁶ nrad 计，面读数变化位于 +79.174 至 +80.991 之间，点读数变化
+位于 −6.909 至 +18.221 之间。较小的离散范围不能用来验证测区选择或
+给出连续体误差界。
