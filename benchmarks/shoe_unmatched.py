@@ -64,16 +64,21 @@ def minimum(graph, selected, target):
     return sum((residual[j][i][0] for i, j in selected), Q())
 
 
-def audit(left, right, tolerance, depth, *, subdivisions=1):
+def audit(left, right, tolerance, depth, *, subdivisions=1, flagged_ids=None):
     if type(subdivisions) is not int or subdivisions <= 0:
         raise ValueError("expected positive subdivisions")
     groups, _ = _prepare(left, right, tolerance, depth)
+    if flagged_ids is not None:
+        flagged_ids = set(flagged_ids)
+        if flagged_ids.difference(i for rows in groups.values() for i in rows):
+            raise ValueError("unknown side and piece ID")
     flagged = [Q(), Q()]
     lower = [Q()]*3
     upper = [Q()]*3
     total = [Q(), Q()]
     for rows in groups.values():
-        bad = {i for i, row in rows.items() if row["status"] != "within"}
+        bad = ({i for i, row in rows.items() if row["status"] != "within"}
+               if flagged_ids is None else flagged_ids.intersection(rows))
         for i in bad:
             flagged[i[0]] += rows[i]["energy"]
 

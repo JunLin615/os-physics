@@ -63,7 +63,10 @@ def ledger(records, local, linked, field):
 
 
 def audit(report, motion):
-    capture = replay(report, motion)
+    return _summary(report, motion, replay(report, motion))
+
+
+def _summary(report, motion, capture):
     fixed = _evaluate(report, motion, capture)
     local = _evaluate(report, motion, capture, rounded_shear=True)
     linked = _evaluate(report, motion, capture, inherit=True)
