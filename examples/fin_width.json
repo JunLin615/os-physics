@@ -1,0 +1,59 @@
+{
+  "kind": "fin",
+  "metadata": {
+    "source": "synthetic"
+  },
+  "times_s": [
+    0,
+    0.12,
+    1,
+    2.5,
+    5,
+    10,
+    50
+  ],
+  "boundary_K": [
+    300,
+    304,
+    305,
+    305,
+    302,
+    300,
+    300
+  ],
+  "ambient_K": 300,
+  "initial_K": 300,
+  "initial_modes_K": [
+    0.2,
+    -0.05
+  ],
+  "initial_error_K": 0.1,
+  "boundary_error_K": 0.02,
+  "length_m": 0.02,
+  "position_m": 0.007,
+  "diffusivity_m2_s": 4e-06,
+  "loss_per_s": 0.04,
+  "thermometer": {
+    "lag_s": 1.5,
+    "initial_K": 300,
+    "modes": 512,
+    "width_m": 0.004,
+    "windows_s": [
+      [
+        1,
+        4
+      ],
+      [
+        1.1,
+        4.1
+      ]
+    ],
+    "window_pairs": [
+      [
+        1,
+        0
+      ]
+    ]
+  },
+  "image_pairs": 4
+}

@@ -527,3 +527,48 @@ jitter and nonuniform rates are outside this calculation.
 乘以 1+r 消去窗宽变化，再合并各边缘的积分。计入端点和原均值误差，
 余项由示值限速控制，再与逐时刻位移界取小。示例在 ±100 ppm、±10 ms
 下温差仍为正。未计独立边缘抖动和非均匀速率。
+
+### A finite thermometer footprint / 有限宽度测温区
+
+```sh
+os-physics examples/fin_width.json --fields temperature_K/4,thermometer/indicated_K/4,thermometer/truncation_K/4,thermometer/contrasts
+```
+
+Set thermometer.width_m to the full axial width W of an unloaded
+uniform probe centred at position_m. The whole span must lie strictly
+inside the rod. Width zero keeps the point model. Only the sensor
+averages in space. The material temperature and its radius are still
+at the centre point. With a 4 mm footprint, the synthetic 5 s indication
+rises from the point value 300.83280 K to 300.86960 K while the centre
+material remains at 301.12082 K. The delayed mean exceeds the earlier
+one by about 20.755 mK with a 5.745 mK allowance.
+
+Each sine at wavenumber q picks up sin(qW/2)/(qW/2), including the
+initial and ambient modes. Average the two exponentials of the steady
+lifting analytically. Exposures and clock comparisons use the same
+averaged history. Use the nearest endpoint for the pointwise distance
+bound on inverse indication error and for the earlier signed tail
+bound. A second tail estimate uses
+
+    2α [csc(πa/(2L)) + csc(πb/(2L))] / (LW (γ+αQ²)²),
+
+where a,b are the spatial edges. Integrating the sine replaces q sin(qd)
+by (cos(qa)−cos(qb))/W. Bound each cosine partial sum separately as
+for the point case. The remaining exponential multiplier divided by
+γ+αq² decreases for all positive q. This estimate works even when Q is
+below √(γ/α). At 512 terms the example truncation allowance at 5 s is
+about 0.021 µK. Input uncertainties remain. No transverse variation,
+probe heat capacity in the rod equation or nonuniform weighting is
+modelled.
+
+用 thermometer.width_m 给出均匀探头的轴向全宽，中心为 position_m，
+两端严格在杆内。零宽恢复点模型。只对探头示值、曝光和相关读数作
+空间平均，材料温度仍取中心点。合成例全宽 4 毫米，5 秒示值由点模型
+300.83280 K 升到 300.86960 K，中心材料仍为 301.12082 K。延迟窗
+比前窗高约 20.755 毫开尔文，半径约 5.745 毫开尔文。
+
+各正弦模态乘上对应的正弦积分因子，稳态提升项对指数直接积分。
+反算示值误差及原有距离尾界用最近端点。另将正弦积分为两端余弦差，
+分别约束部分和，剩余乘子在全部正波数上递减，故上式不要求首个
+遗漏波数超过散热尺度。512 项时 5 秒的截断半径约 0.021 微开尔文，
+输入误差仍在。未计横向变化、探头对杆的热负载及非均匀响应。

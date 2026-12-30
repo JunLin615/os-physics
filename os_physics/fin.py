@@ -81,7 +81,7 @@ def _lagged_mean(filtered, old, left, change, z):
 
 
 def _thermometer(t, a, L, d, alpha, gamma, u, initial_modes, ambient, field_error, boundary_error,
-                 near_lag, slopes, *, lag_s, initial_K, modes=256, initial_error_K=0.):
+                 near_lag, slopes, *, lag_s, initial_K, modes=256, initial_error_K=0., width_m=0.):
     """Filter a continuous modal solution, lifting the steady boundary response."""
     from scipy.special import exprel
     from ._grid_probes import _cascade, _cascade_mean, _ramp
@@ -89,12 +89,21 @@ def _thermometer(t, a, L, d, alpha, gamma, u, initial_modes, ambient, field_erro
     if (not 0 < lag_s < math.inf or not math.isfinite(initial_K)
             or type(modes) is not int or modes < 1 or not 0 <= initial_error_K < math.inf):
         raise ValueError("check thermometer lag, initial temperature, error and mode count")
+    if type(width_m) not in (float,int) or not 0 <= width_m < 2*min(d,L-d):
+        raise ValueError("thermometer width_m needs a nonnegative span strictly inside the rod")
     beta = 1/lag_s
     mu = math.sqrt(gamma/alpha)
     steady = math.exp(-mu*d)*(1+math.exp(-2*mu*(L-d)))/(1+math.exp(-2*mu*L))
+    if width_m and mu:
+        # Integrate each decaying exponential starting at its nearest edge.
+        scaled = mu*width_m
+        steady = (math.exp(-mu*(d-width_m/2)) + math.exp(-mu*(2*L-d-width_m/2)))
+        steady *= (-math.expm1(-scaled)/scaled if scaled else 1.)/(1+math.exp(-2*mu*L))
     q = (np.arange(modes)+.5)*math.pi/L
     rate = gamma+alpha*q*q
     weights = 2*alpha*q*np.sin(q*d)/(L*rate)
+    if width_m:
+        weights *= np.sinc(q*width_m/(2*math.pi))
     # Each normalized thermal mode minus a, and its zero-start filtered value.
     x = u*rate/(alpha*q*q)-a[0]
     y = np.zeros_like(x)
@@ -106,6 +115,8 @@ def _thermometer(t, a, L, d, alpha, gamma, u, initial_modes, ambient, field_erro
     initial_q = (np.arange(len(initial_modes))+.5)*math.pi/L
     poles = gamma+alpha*initial_q**2
     amplitudes = initial_modes*np.sin(initial_q*d)
+    if width_m:
+        amplitudes *= np.sinc(initial_q*width_m/(2*math.pi))
     memory = np.zeros_like(initial_q)
     tail = np.zeros_like(t)
     first = (modes+.5)*math.pi/L
@@ -116,7 +127,14 @@ def _thermometer(t, a, L, d, alpha, gamma, u, initial_modes, ambient, field_erro
         # The positive prefactor q/(gamma+alpha*q²) decreases past mu.
         # Sum the spatial sines before bounding the temporal integral.
         rate0 = gamma+alpha*first**2
-        factor = min(factor, 2*alpha*first/(L*rate0**2*math.sin(math.pi*d/(2*L))))
+        nearest = d-width_m/2
+        factor = min(factor, 2*alpha*first/(L*rate0**2*math.sin(math.pi*nearest/(2*L))))
+    if width_m:
+        # Integrating the sine replaces q by 1/width in the modal
+        # prefactor and leaves a cosine difference at the two ends.
+        # The resulting multiplier now decreases even below mu.
+        edge_sum = sum(1/math.sin(math.pi*x/(2*L)) for x in (d-width_m/2,d+width_m/2))
+        factor = min(factor, 2*alpha*edge_sum/(L*width_m*(gamma+alpha*first**2)**2))
     previous = slew = 0.
     for i, dt in enumerate(widths):
         if slopes is None:
@@ -170,6 +188,9 @@ def _ambient(t, room, L, d, alpha, gamma, count, thermometer):
     q = (np.arange(count)+.5)*math.pi/L
     rate = gamma+alpha*q*q
     weight = 2*gamma*np.sin(q*d)/(L*q*rate)
+    sensor_weight = weight
+    if thermometer and thermometer.get("width_m"):
+        sensor_weight = weight*np.sinc(q*thermometer["width_m"]/(2*math.pi))
     field = np.zeros_like(t)
     signal = np.zeros_like(t)
     means = np.zeros(len(t)-1)
@@ -185,11 +206,11 @@ def _ambient(t, room, L, d, alpha, gamma, count, thermometer):
             slope = change/dt
             old, mixed, step = _cascade_mean(rate*dt, z)
             lifted = _lagged_mean(filtered, old, room[i], change, z)
-            means[i] = weight@(lifted+old*y+mixed*x-step*(slope/rate))
+            means[i] = sensor_weight@(lifted+old*y+mixed*x-step*(slope/rate))
             old, mixed, step = _cascade(rate*dt, z)
             y = old*y+mixed*x-step*(slope/rate)
             filtered += (room[i]-filtered)*(-math.expm1(-z))+change*_ramp(z)
-            signal[i+1] = weight@(filtered+y)
+            signal[i+1] = sensor_weight@(filtered+y)
         x = np.exp(-rate*dt)*x-change*exprel(-rate*dt)
         field[i+1] = weight@(room[i+1]+x)
     # The omitted unit-gain modes and their filters stay within the
@@ -200,14 +221,18 @@ def _ambient(t, room, L, d, alpha, gamma, count, thermometer):
 
 def _indication_error(result, t, L, d, alpha, gamma, a, thermometer, error, start_error):
     """Bound a continuous indicated-input error without bounding its derivative."""
-    mu = math.sqrt(gamma/alpha)
-    gain = math.exp(-mu*d)*(1+math.exp(-2*mu*(L-d)))/(1+math.exp(-2*mu*L))
-    # Lossless peak majorants summed over both image sequences.
-    k = math.pi/(2*L)
-    peak = 6**1.5*math.exp(-1.5)/math.sqrt(4*math.pi)*alpha*(k/math.sin(k*d))**2
-    mass = np.minimum(gain, peak*t)
-    direct = (mass+2*a*peak)*error
-    direct[0] = 0.
+    def bounds(position):
+        mu = math.sqrt(gamma/alpha)
+        gain = math.exp(-mu*position)*(1+math.exp(-2*mu*(L-position)))/(1+math.exp(-2*mu*L))
+        # Lossless peak majorants summed over both image sequences.
+        k = math.pi/(2*L)
+        peak = 6**1.5*math.exp(-1.5)/math.sqrt(4*math.pi)*alpha*(k/math.sin(k*position))**2
+        mass = np.minimum(gain, peak*t)
+        direct = (mass+2*a*peak)*error
+        direct[0] = 0.
+        return peak, mass, direct
+
+    peak, mass, direct = bounds(d)
 
     def charge(target, key, values):
         target["indication_"+key] = values.tolist()
@@ -215,6 +240,9 @@ def _indication_error(result, t, L, d, alpha, gamma, a, thermometer, error, star
 
     charge(result, "radius_K", direct)
     if thermometer is not None:
+        if thermometer.get("width_m"):
+            peak, mass, direct = bounds(d-thermometer["width_m"]/2)
+            result["thermometer"]["indication_field_radius_K"] = direct.tolist()
         b = thermometer["lag_s"]
         # Filter the material bound, or commute the lag through the rod
         # and charge only the mismatch plus the uncancelled initial reading.
@@ -394,7 +422,8 @@ def solve(times_s, boundary_K, length_m, position_m, diffusivity_m2_s, loss_per_
             physical = np.r_[a[:-1]+correction, a[1:]+correction]
             initial_band = sum(abs(modes))+initial_error_K
             base = room-ambient_K
-            indicated = result.get("indication_radius_K", [0.])[-1]
+            indicated = result["thermometer"].get(
+                "indication_field_radius_K", result.get("indication_radius_K", [0.]))[-1]
             low = min(min(physical)-boundary_error_K, u-initial_band, np.min(base-error))-indicated
             high = max(max(physical)+boundary_error_K, u+initial_band, np.max(base+error))+indicated
             sensor_start = thermometer["initial_K"]-ambient_K
