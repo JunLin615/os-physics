@@ -3290,3 +3290,55 @@ Material radii here are binary64 inputs. In particular `6.5e-5` is about
 合成 64 与 65 ppm 条件排除已覆盖时钟域。仍依赖滤波、材料凸包及目标
 舍入假设。此表材料半径按二进制输入，6.5e−5 比十进制值小约 5.7e−21。
 目标余量约 1.352e−7 µK。66 ppm 仍未决。
+
+### Enclose the material hull / 包围材料凸包
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror - <<'PY'
+from fractions import Fraction as Q
+from benchmarks.fin_clock_lp import _round
+from benchmarks.fin_clock_material import compare
+e = _round(Q(65, 10**6), 1)
+row = compare(e, coherent=True, check_lp=True, sharp=True,
+              audit_space=True, variance=True, check_assembly=True,
+              cover_time=True, audit_hull=True)
+b = row["generated"]
+print(e, b["visited"], b["excluded"], b["pending"], b["smallest_excluded_lp_uK"])
+for control in row["controls"]:
+    print(control["frequency_Hz"], control["remainder_K_W"])
+PY
+```
+
+For a necessary test round the specified decimal 65 ppm upward to
+binary64 before forming corners. For a physical witness use a radius
+rounded inward instead. `audit_hull=True` requires sharp traces, the
+variance bound, coherent corners and audited space.
+
+Use a lower bound on π and on the resulting effective loss H. In the
+trace factor, write coth(x) = 1 + 2/(exp(2x) − 1). Sum 24 positive
+Taylor terms for the denominator at a lower bound for 2x. Use rational
+products and outward square roots. For each computed nominal complex
+response z and corner response q, round the two components of
+(q−z)/z to obtain the stored relative column u. Include |q−z−zu|
+with the corner residual. Divide the largest such allowance plus the
+interior remainder by |z| with outward rounding. The simplex means
+that the largest column error covers the whole convex combination.
+
+必要条件检验将十进制 65 ppm 向上取成二进制浮点半径，验证实际试值时
+应另取向内半径。audit_hull=True 要求开启频率迹、方差界、共用角点
+和空间复核。取 π 与有效散热 H 的下界。用双曲余切的上述恒等式，在
+2x 的下界处取 24 个正项之和作为分母下界，乘积用有理数，平方根向外
+包围。标称复响应 z 与角点复响应 q 所得相对列 u 在两分量舍入后，复核
+|q−z−zu| 并计入该角点残差。取各列最大值即可覆盖凸组合，另加内部
+余量，再除以 |z| 向外包围。
+
+At ε = 6.500000000000001e−5 the two synthetic frequencies give
+interior allowances of 1.17826e−6 and 9.62827e−7 K/W respectively.
+All 34 leaves in 67 visits still exclude 1 µK conditionally, minimum
+1.000180554 µK. The filter response, its timing derivatives and target
+budget still depend on floating arithmetic.
+
+向外半径 6.500000000000001e−5 下，两频率内部余量分别约 1.17826e−6
+和 9.62827e−7 K/W。67 次访问共 34 叶均条件排除 1 µK，最小值
+1.000180554 µK。滤波响应、时间导数及目标预算仍依赖浮点运算。

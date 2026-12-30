@@ -76,8 +76,11 @@ def material_box(rod, frequency, relative, degree=12, *, return_hull=False, shar
 
 def compare(relative=1e-7, budget=128, *, coherent=False, check_lp=False, trial=False,
             sharp=False, audit_space=False, variance=False, check_assembly=False,
-            cover_time=False):
+            cover_time=False, audit_hull=False):
     """Keep the generated targets nominal, vary material on the fitted side."""
+    if type(audit_hull) is not bool or (audit_hull and not all(
+            flag is True for flag in (coherent, sharp, audit_space, variance))):
+        raise ValueError("audit_hull requires coherent, sharp, audit_space and variance")
     if type(cover_time) is not bool:
         raise ValueError("cover_time must be boolean")
     if type(check_assembly) is not bool or (check_assembly and not check_lp):
@@ -100,8 +103,12 @@ def compare(relative=1e-7, budget=128, *, coherent=False, check_lp=False, trial=
         f = frequencies[i]
         readings = target(run, i, ref[i], *clock)
         data.append(readings)
-        box = material_box(rod, f, relative, return_hull=coherent, sharp=sharp,
-                           audit_space=audit_space, variance=variance)
+        if audit_hull:
+            from benchmarks.fin_clock_hull import audited_hull
+            box = audited_hull(rod, f, relative)
+        else:
+            box = material_box(rod, f, relative, return_hull=coherent, sharp=sharp,
+                               audit_space=audit_space, variance=variance)
         z, nominal, edge, rest = box[:4]
         if coherent:
             hulls.append((box[4][[1, 0]], box[5][[1, 0]]))
@@ -119,7 +126,7 @@ def compare(relative=1e-7, budget=128, *, coherent=False, check_lp=False, trial=
             stop = start+len(result)
             actual.extend(abs(result-1e6*readings[start:stop])+ch.radius)
             start = stop
-        filters.append(pair(edge+rest))
+        filters.append(pair(np.nextafter(edge+rest, np.inf) if audit_hull else edge+rest))
         controls.append(dict(frequency_Hz=f, nominal_K_W=nominal.tolist(),
                              corner_K_W=edge.tolist(), remainder_K_W=rest.tolist(),
                              target_uK=actual, fit_uK=[ch.radius for ch in filters[-1]]))
@@ -129,6 +136,8 @@ def compare(relative=1e-7, budget=128, *, coherent=False, check_lp=False, trial=
     result = search(filters, data, 1.+allowance, budget, hulls=hulls or None,
                     check_lp=check_lp, check_assembly=check_assembly, cover_time=cover_time)
     extra = dict(check_assembly=True) if check_assembly else {}
+    if audit_hull:
+        extra["audit_hull"] = True
     if cover_time:
         extra["cover_time"] = True
     if trial:
