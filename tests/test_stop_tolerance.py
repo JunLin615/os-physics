@@ -41,3 +41,27 @@ class Tolerance(unittest.TestCase):
                 run(dict(data, tolerances_Pa=tolerances), "stop_starts")
         with self.assertRaisesRegex(ValueError, "fixed time"):
             run(dict(data, restart={}), "stop_starts")
+
+    def test_signed_window_difference(self):
+        from benchmarks.shoe_readout import case
+        from mpmath import mp
+        data = case()
+        # Avoid depending on which side of 3e-8 the current stack falls.
+        data["tolerances_Pa"] = [.01, 1.e-8]
+        out = run(data, "stop_starts")
+        self.assertTrue(out["complete"])
+        first, last = out["trials"]
+        left, right = [r["readouts"]["stop"]["windows"] for r in (first, last)]
+        delta = out["pairs"][0]["window_difference_K"]["stop"]
+        slope = last["mean_temperature_K"][0]-first["mean_temperature_K"][0]
+        ctx = mp.clone()
+        ctx.dps = 60
+        tau = ctx.mpf(.2)
+        def integral(t):
+            t = ctx.mpf(t)
+            return slope*(t*t/2-tau*t-tau*tau*ctx.expm1(-t/tau))
+        for a, b, diff in zip(left, right, delta):
+            lo, hi = a["start_s"], a["end_s"]
+            exact = float((integral(hi)-integral(lo))/(hi-lo))
+            self.assertAlmostEqual(diff, exact, delta=max(1.e-25, abs(exact)*1.e-12))
+            self.assertAlmostEqual(diff, b["mean_K"]-a["mean_K"], delta=2.e-12)
