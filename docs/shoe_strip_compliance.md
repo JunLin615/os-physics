@@ -1968,3 +1968,34 @@ u + a < y < min(D, u + 2a)，在两个起滑边界切换时分段积分。换热
 相对容差 1e−9 时 DOP853 与 Radau 均得清零减继承 −59.37041 pJ，
 垫块热账缺口绝对值小于 2e−21 J。每程两热步与此参照相差超过 6 pJ。
 两积分器共用热源、换热和热网格，结果接近不能限制连续体误差。
+
+### Refine the shoe depth / 单独加密垫块厚度
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_partner_square_time test_partner_square
+python -Werror -m benchmarks.shoe_partner_square_time --depth 2 --method Radau
+for n in 1 2 4 8 16 32 64 128 256; do
+    python -Werror -m benchmarks.shoe_partner_square_time --depth "$n"
+done
+```
+
+Keep the four surface nodes and the same continuous strip loads.
+Refine the 20 mm shoe along x only. With diffusivity 1e−5 m²/s the
+scale √(αt) over 1 ms is 0.1 mm. At one layer the deposited heat is
+shared with a large lumped surface capacity. Two layers reverse the
+exchange difference even though the extra work stays 0.79988 µJ.
+
+保持表面四节点和连续条带载荷，只沿 x 加密 20 mm 垫块。热扩散率为
+1e−5 m²/s，1 ms 内扩散尺度 √(αt) 为 0.1 mm。单层时表面节点分到
+较大集中热容。两层已经使换热差反号，额外耗散仍为 0.79988 µJ。
+
+| Layers 层数 | 1 | 2 | 4 | 8 | 16 | 32 | 64 | 128 | 256 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Reset minus carried 清零减继承 (nJ) | −0.05937 | +0.38715 | +1.27863 | +3.05333 | +6.55316 | +13.23225 | +24.55894 | +37.48555 | +43.02214 |
+
+Radau also gives +0.38715 nJ at two layers. The last two depths differ by
+5.54 nJ. Neither surface mesh nor sheet resolution changed. The sign for
+a continuous three-dimensional shoe remains open.
+两层 Radau 也得到 +0.38715 nJ。末两档仍差 5.54 nJ。接触面与平板未加密，
+三维连续体的符号仍未决。

@@ -5,6 +5,7 @@ import json
 import numpy as np
 from scipy.integrate import solve_ivp
 
+from os_physics import mesh
 from .shoe_partner_square import CAP, GAUSS, L, YIELD, _weights, motion
 from .shoe_partner_temperature import layout
 
@@ -31,11 +32,19 @@ def extra(distance, u):
     return CAP*L*width/2*sum(np.r_[_weights(y), _weights(y-u)] for y in a+width*GAUSS)
 
 
-def study(distance=.002, share=.8723134332533325, method="DOP853", rtol=1e-9):
+def study(distance=.002, share=.8723134332533325, method="DOP853", rtol=1e-9, depth=1):
     if (not 0. < distance <= L or not 0. <= share <= 1. or not 1e-12 <= rtol < 1.
             or method not in ("DOP853", "Radau")):
         raise ValueError("invalid distance, heat share, tolerance or method")
-    x, _, C, K, ids = layout(motion(distance, "reset"))
+    if type(depth) is not int or depth < 1:
+        raise ValueError("positive shoe depth count required")
+    rows = motion(distance, "reset")
+    shape = [depth, 1, 1]
+    grid = mesh.solve(shape, [.02, L, L], "shoe")
+    nodes = np.unique(grid["faces"]["x+"]).tolist()
+    for row in rows:
+        row.update(shape=shape, nodes=nodes)
+    x, _, C, K, ids = layout(rows)
     n = len(x)
     # Normalized return time, split at both changes of the extra strip.
     def rhs(t, state):
@@ -59,7 +68,7 @@ def study(distance=.002, share=.8723134332533325, method="DOP853", rtol=1e-9):
         state = sol.y[:, -1]
         evaluations += sol.nfev
     T, out, work = state[:-2], state[-2], state[-1]
-    return dict(distance_m=distance, share=share, method=method, rtol=rtol,
+    return dict(depth=depth, distance_m=distance, share=share, method=method, rtol=rtol,
                 evaluations=evaluations, reset_minus_carried=dict(
                     end_K=T.tolist(), work_J=float(work), shoe_out_J=float(out),
                     shoe_defect_J=float(C[:n] @ T[:n]+out-share*work),
@@ -68,6 +77,7 @@ def study(distance=.002, share=.8723134332533325, method="DOP853", rtol=1e-9):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--depth", type=int, default=1)
     parser.add_argument("--distance", type=float, default=.002)
     parser.add_argument("--share", type=float, default=.8723134332533325)
     parser.add_argument("--method", choices=["DOP853", "Radau"], default="DOP853")

@@ -42,3 +42,15 @@ class ReturnTime(unittest.TestCase):
         self.assertEqual(d["shoe_out_J"], 0.)
         with self.assertRaises(ValueError):
             study(rtol=0.)
+
+    def test_refine_depth_only(self):
+        a = study(depth=1)["reset_minus_carried"]
+        b = study(depth=2)["reset_minus_carried"]
+        self.assertAlmostEqual(a["work_J"], b["work_J"], delta=1e-19)
+        self.assertLess(a["shoe_out_J"], 0.)
+        self.assertGreater(b["shoe_out_J"], 0.)
+        self.assertLess(abs(b["total_defect_J"]), 1e-19)
+        self.assertEqual(len(b["end_K"]), 16)
+        for depth in (0, True, 1.5):
+            with self.assertRaises(ValueError):
+                study(depth=depth)
