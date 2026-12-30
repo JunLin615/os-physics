@@ -166,6 +166,8 @@ if __name__ == "__main__":
     if witness:
         with open(witness, encoding="utf-8") as stream:
             profile = json.load(stream)
+        if profile.get("contact_steps", 1) != 1:
+            parser.error("rebalancing requires a single contact operator per power bin")
         if (not args["cap_chord"] or profile["bins"] != args["bins"]
                 or profile["allocation"] != args["allocation"]):
             parser.error("match witness bins and allocation and request --weighted --cap-chord")

@@ -3797,3 +3797,32 @@ global_attained 还核对同一保存点全部其他方向的上界。未计舍�
 仍有 0.523 纳牛残差及 28.37 纳开温差，次轮分别不超过 0.0835 纳牛
 及 0.00017 纳开。该次保留三处配对警告与 1284 个功量比超限片段，
 跨机应复核计数。给定格内固定热导和假设功率族，未计实际滑移速率约束。
+
+### Change contact during a pulse / 功率脉冲内改变接触
+
+```sh
+for n in 1 2 4; do
+  python -Werror -m benchmarks.shoe_partner_power /tmp/cap855.json --contact-steps "$n"
+done
+```
+
+Keep eight energy bins per stroke and reuse their nodal energy vectors.
+Within one bin recompute the clipped conductance at contact_steps
+equal subintervals using four Gauss times each. Require a divisor of
+panels. Propagate each subinterval's adjoint through all later
+operators. Use a single threshold and one normalization for the entire
+energy bin. The impulse gain is continuous at a switch because the
+capacity and source vector are unchanged. Use one shared endpoint to
+avoid resolving roundoff differences as physical jumps.
+
+The final load maxima relative to corresponding uniform timing are
+52.924605, 52.912102 and 52.912028 µN. All three late-half profiles
+attain the optima under the given arithmetic assumptions. The last
+difference is about 0.074 nN. This is a discretization comparison,
+without an error bound for continuously changing contact.
+
+每程八格热量不变，在每格内按 contact_steps 等分重算裁切热导，
+每段四个高斯时刻，段数须整除 panels。伴随传过后续所有算子，
+整格只用一个功率归一化与门槛。热容、脉冲向量均不变，界面增益
+连续，切换点共用同一数值。末次最大热载变化见上，均由后半格双倍
+达到，后两档相差约 0.074 纳牛。未界定连续接触时序的离散误差。

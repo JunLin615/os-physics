@@ -67,3 +67,29 @@ class ContinuousPower(unittest.TestCase):
         audit = []
         support([[1.]], np.array([-3.]), 2.5, 16, audit=audit)
         self.assertFalse(np.any(audit))
+
+    def test_contact_substeps_share_one_energy(self):
+        from benchmarks.shoe_partner_power import grouped
+        # Equal halves. A first-half impulse sees exp(-2 x) in its own
+        # substep and exp(-1) in the second. Fill the entire second half.
+        pieces = [(np.array([[1.]]), np.array([-1.])),
+                  (np.array([[math.exp(-1)]]), np.array([-2.]))]
+        limits, shapes = grouped(pieces, 2., 16)
+        exact = .5*(1-math.exp(-1)-math.exp(-1)*(1-math.exp(-2))/2)
+        np.testing.assert_allclose(limits[:, 0], exact, rtol=1e-13)
+        np.testing.assert_array_equal(shapes[1, 0], [2.]*8+[0.]*8)
+        with self.assertRaises(ValueError):
+            grouped(pieces, 2., 7)
+
+    def test_two_contacts_per_bin(self):
+        path = Path(__file__).resolve().parents[1]/"benchmarks/data/shoe_partner_reset.json"
+        rows = json.loads(path.read_text())["corrected"]
+        for r in rows:
+            r["cell_means_K"] = [0.]*12
+            r["platen"]["nu"] = .25
+        result = study(rows, bins=2, allocation=1, depth=(1, 1), plane=1,
+                       plate_plane=1, strip_order=1, cap=2., contact_steps=2)
+        for row in result["saves"]:
+            self.assertAlmostEqual(row["maximum_N"][0], row["forward_N"], delta=1e-14)
+            self.assertGreater(row["forward_N"], 1e-10)
+            self.assertEqual(len(row["power_ratios"]), row["save"])
