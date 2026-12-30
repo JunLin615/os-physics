@@ -19,3 +19,24 @@ class Stagger(unittest.TestCase):
         self.assertEqual(result["limiting_misses"], [417,2514])
         with self.assertRaises(ValueError):
             slowest(3, [0])
+
+    def test_shared_period_different_phases(self):
+        from fractions import Fraction as F
+        from benchmarks.fin_stagger import shared
+        from benchmarks.fin_updates import phase_range
+        from itertools import product
+        for options in ([[1,4], [1,2,5]], [[1,3,5], [2,4]], [[], [1,2,3,4,5]]):
+            ranges = []
+            for allowed in options:
+                values = [phase_range(5, seq) for i in range(len(allowed)+1)
+                          for seq in combinations(allowed, i)]
+                ranges.append([x for x in values if x])
+            highest = max(min(a[1],b[1]) for a,b in product(*ranges)
+                          if max(a[0],b[0]) < min(a[1],b[1]))
+            out = shared([(5, opts) for opts in options])
+            self.assertEqual(F(out["spacing_inf"]), 1/highest)
+            q = F(out["example_spacing"])
+            for phase, allowed, skips in zip(out["example_first"], options, out["example_misses"]):
+                misses = [int(F(phase)+i*q)+1 for i in range(5) if F(phase)+i*q < 5]
+                self.assertEqual(misses, skips)
+                self.assertTrue(set(skips) <= set(allowed))
