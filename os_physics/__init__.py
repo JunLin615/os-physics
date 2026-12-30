@@ -9,6 +9,7 @@ _MODELS = ("parts", "joint", "film", "thermal", "frame", "transfer", "dynamic", 
 _MODELS += ("fin_sensor",)
 _MODELS += ("fin_loaded",)
 _MODELS += ("fin_impedance",)
+_MODELS += ("fin_wire",)
 _MODELS += ("guide_strip",)
 _MODELS += ("type_t_conversion",)
 _MODELS += ("thermal_pulses",)
