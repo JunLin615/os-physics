@@ -2562,3 +2562,36 @@ for n in 1 2 4; do
   OPENBLAS_NUM_THREADS=1 python -m benchmarks.fixture_perturbation --substeps "$n" --return-node 20 --energy 1e-7 --depth 2
 done
 ```
+
+### Patch compliance extrema / 测区柔度极值
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m benchmarks.fixture_band
+```
+
+Keep the first driven rectangle and loss settings of fixture_loss_grid.
+At each frequency solve Dq = p for unit normal load p with the full
+constrained tangent. For D = K−ω²M+iωC, reuse its factorization for
+D dq/df = 2π(2ωM−iC)q. With h = pᵀq, bracket sign changes of
+2 Re(conj(h) dh/df) between nine samples over 18–22 kHz. Compare the
+roots and samples including both boundaries. A failed solve leaves the
+scan incomplete. This sampling can miss multiple stationary points in
+one interval. The 1 µHz root solver setting gives no physical accuracy
+guarantee.
+
+Halving the bulk coefficient moves the largest candidate on the coarse
+mesh from 21086.68 to 21123.11 Hz and on the finer mesh from 20040.23 to
+20040.10 Hz. The corresponding magnitudes increase from 797.82 to 1322.65
+and from 1050.07 to 1743.94 nm/N. The sign of the small frequency shift
+is mesh sensitive. This comparison concerns synthetic fixed tangents.
+
+沿用 fixture_loss_grid 首个施力矩形和阻尼设定。在每个频率用完整约束
+切线求单位法向载荷响应，并按上式复用分解求频率导数。在 18–22 kHz
+九个采样之间搜索柔度模平方导数的变号根，与含边界的样本一起比较。
+求解失败保留未决。一个区间内多个驻点仍可能漏检，求根设置 1 µHz
+不能作为物理精度依据。
+
+体刚度阻尼系数减半后，粗格最大候选由 21086.68 移到 21123.11 Hz，
+较细格由 20040.23 移到 20040.10 Hz。模分别由 797.82 增至 1322.65、
+由 1050.07 增至 1743.94 nm/N。小幅频移的符号随网格改变，仅合成
+固定切线对照。
