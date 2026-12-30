@@ -2716,3 +2716,28 @@ unresolved. No thermal return or change in equilibrium in this replay.
 一级求积，一步撤离端点耗散为零，开离增加 12.043 nJ，初始储能
 10.921 nJ，实体回弹时切向位移也改变。2、4、8 步合计 13.338、
 9.158、10.638 nJ。路径精度与配对仍未决。此回放未返热或改变平衡。
+
+#### Recontact inside a step / 步内重接触
+
+`contact_front.integrate(..., history=history, entry=True)` uses only
+the fraction p₁/(p₁−p₀) of tangential travel when signed pressure goes
+from p₀ ≤ 0 to p₁ > 0. For affine motion and pressure, trial shear and
+cap then grow together from zero. Use the final returned shear to
+rebalance and the mean cap for slip work on these points. Apply the
+same entry rule during history replay. Initial loading without a prior
+sample and continuously closed segments keep the endpoint convention.
+
+Run `python -m benchmarks.shoe_strip_entry`. With simultaneous return
+at 1, 2, 4 and 8 steps per leg, closure losses are 0.814, 1.713,
+3.212 and 3.108 nJ. A single step with entry disabled gives 58.71 nJ
+despite the same final force at printed precision. Returning while
+open gives zero sampled closure loss with entry enabled. The original
+pair-limit failure, temporal and spatial uncertainty remain.
+
+有符号压力从 p₀ ≤ 0 增至 p₁ > 0 时，仿射压力及运动假设下只取
+p₁/(p₁−p₀) 的切向行程。试剪与摩擦限从零同比增长，取末态剪力
+重平衡、平均摩擦限计功，历史重放同样处理。无前样本的首步和始终
+闭合处仍用端点法。同步返回每程 1、2、4、8 步，闭合耗散 0.814、
+1.713、3.212、3.108 nJ。单步若不修正得到 58.71 nJ，虽末态力
+在显示精度内相同。先横向返回再闭合，修正后采样闭合耗散为零。
+配对超限、时空误差均保留。
