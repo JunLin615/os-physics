@@ -79,7 +79,11 @@ def _weighted_envelope(bary, left, right, a, b, chord_width, max_flow, stiffness
     error = np.maximum(abs(E1), abs(E2))/(3*min(d0, d1, d2))
     centre = L+(R-L)*(.5*(lo+hi))
     width = abs(R-L)*(.5*(hi-lo))+error
-    return dict(time=[float(lo), float(hi)], centre=centre.tolist(), radius=width.tolist())
+    # Cap weighting alone gives a feasible chord representative even
+    # if a computed mass above saturation forces the loose time bound.
+    chord = L+(R-L)*lo
+    return dict(time=[float(lo), float(hi)], centre=centre.tolist(), radius=width.tolist(),
+                cap_chord=chord.tolist(), over_capacity=bool(ratio > 1))
 
 
 def _split_loss(t0, t1, total, bins, shear, a, b, change, k):

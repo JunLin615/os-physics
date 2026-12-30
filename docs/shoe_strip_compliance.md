@@ -3380,3 +3380,39 @@ require a separate check against the full allocation uncertainty.
 真实做功加权分配。靴体热源与各热格总热量不变，报告最大格内热差
 及各格平板节点热量改变量绝对值之和的一半，单位 J。重新求力学平衡，
 正反算均用新分配。即使得到新离散不动点，也须另查分配不确定性。
+
+### A representative independent of vertex multiplicity / 不依赖顶点重复次数的代表分配
+
+```sh
+python -Werror -m benchmarks.shoe_partner_rebalance /tmp/live53.json --weighted --cap-chord --allocation 4 --passes 4
+```
+
+The previous mean counts every intersection. On triangle [0,1,3]
+with centre [.625,.25,.125], widths .125 and two subdivisions, the ten
+entries average to (.775,.225) in grid units. Distinct vertices average
+to (.75,.25). Even a one-ulp excess over unit work fraction makes the
+late time bound fall back to 1. For caps .5 to 1.5 it was 7/12 at
+saturation. Keep that conservative fallback and count such excesses
+as over_capacity. An excess signals incompatible computed inputs to
+the saturation formula. It does not establish a physical overload.
+
+With --cap-chord, evaluate the refined basis once at the endpoint
+chord interpolated at the early time bound (cap-weighted mean on the
+retained interval). This is inside the original box by convexity and
+inside the mean box by construction. A missing mean uses the original
+centre. This is exact for constant sliding flow on an affine chart
+inside one refined triangle. Curved paths, changing flow and creases
+still require the separate envelope check. This option leaves the
+computed work, force tolerance and temperature tolerance unchanged.
+
+原平均计入每次相交。三角形 [0,1,3] 上中心 [.625,.25,.125]、各半宽
+.125、二等分时，十个枚举项在格点单位下均值为 (.775,.225)，去重后
+为 (.75,.25)。功量比只比 1 高一个浮点间隔，最晚时刻界也会退回 1。
+例如上限从 .5 变至 1.5，饱和时该界为 7/12。保留退回规则，将超出
+次数记为 over_capacity。它提示饱和公式的计算输入不相容，不证明
+发生物理过载。
+
+--cap-chord 在最早时刻界（保留区间的上限加权均值）处按端点弦线插值，
+只求一次细网格基函数。由凸性该点属于原包络，按构造也在均值包络内。
+缺均值时用原中心。单个细三角形内仿射路径且滑动流率恒定时精确。
+曲线路径、变化流率和跨折线仍须另查包络。保留已算功量和力温容差。

@@ -7,14 +7,23 @@ import numpy as np
 from .shoe_partner_feedback import _motion, _fixed_residuals
 from .shoe_partner_moments import moments
 from .shoe_partner_return import snapshots, forward
-from .shoe_partner_face import piece_basis, study as faces
+from .shoe_partner_face import hat, piece_basis, study as faces
 from .shoe_partner_depth import spectral
 
 
-def assign(pieces, plane, bins):
+def assign(pieces, plane, bins, *, cap_chord=False):
     """One feasible nodal allocation in each work-weighted convex hull."""
     result = np.zeros((bins, (plane+1)**2))
+    yz = np.array([[0., 0.], [.01, 0.], [0., .01], [.01, .01]])
     for index, work, piece in pieces:
+        if cap_chord:
+            # Follow the cap-weighted endpoint chord, independent of
+            # the number of intersections used to describe a polygon.
+            mean = piece["mean"]
+            coord = np.maximum(0., piece["centre"] if mean is None else mean["cap_chord"])
+            point = (coord/coord.sum()) @ yz[piece["nodes"]]
+            result[index] += work*hat(point, plane)
+            continue
         nodes, weights = piece_basis(piece, plane, weighted=True)
         # Average the candidate basis vectors, not the chart locations.
         # This remains feasible when a crease crosses the box.
@@ -22,18 +31,22 @@ def assign(pieces, plane, bins):
     return result
 
 
-def weighted_snapshots(rows, settings):
+def weighted_snapshots(rows, settings, *, cap_chord=False):
     thermal, pieces = {}, {}
     case = faces({"path": rows}, thermal_capture=thermal, piece_capture=pieces,
                  work_moments=True, **settings)["cases"]["path"]
     bank = thermal["path"]
     bank.pop("history")
     q = bank["source"]
-    plate = assign(pieces["path"], settings["plate_plane"], len(q))
+    plate = assign(pieces["path"], settings["plate_plane"], len(q), cap_chord=cap_chord)
     m = plate.shape[1]
     delta = plate-q[:, -m:]
     summary = dict(work_J=case["work_J"], reallocation_J=float(abs(delta).sum()/2),
                    bin_defect_J=float(abs(delta.sum(axis=1)).max()))
+    if cap_chord:
+        active = [p["mean"] for _, _, p in pieces["path"]]
+        summary.update(pieces=len(active), missing=active.count(None),
+                       over_capacity=sum(a["over_capacity"] for a in active if a is not None))
     q[:, -m:] = plate
     gain = spectral(bank["C"], bank["K"], bank["ids"], bank["contact"], bank["dt"], plate_size=m)
     summary["refined_J"] = float((gain*q).sum())
@@ -44,7 +57,10 @@ def weighted_snapshots(rows, settings):
 
 def study(rows, *, depth=(8, 8), plane=2, plate_plane=2, consistent=True,
           bins=4, allocation=1, strip_order=6, cuts_m=(1e-5, 2e-5, 3e-5),
-          passes=1, tolerance_N=1e-10, tolerance_K=1e-10, capture=None, weighted=False):
+          passes=1, tolerance_N=1e-10, tolerance_K=1e-10, capture=None, weighted=False,
+          cap_chord=False):
+    if type(cap_chord) is not bool or (cap_chord and not weighted):
+        raise ValueError("cap chord requires weighted assignment")
     if type(weighted) is not bool:
         raise ValueError("weighted must be boolean")
     if (type(passes) is not int or passes < 1 or not 0 < tolerance_N < np.inf
@@ -62,11 +78,13 @@ def study(rows, *, depth=(8, 8), plane=2, plate_plane=2, consistent=True,
     plate = moments(depth[1], plate_plane, False)[0]
 
     def heat(path):
-        solve = weighted_snapshots if weighted else snapshots
-        T, metric, out, residual, n, _, case = solve(path, settings)
+        data = (weighted_snapshots(path, settings, cap_chord=cap_chord)
+                if weighted else snapshots(path, settings))
+        T, metric, out, residual, n, _, case = data
+        keys = ("reallocation_J", "bin_defect_J", "pieces", "missing", "over_capacity")
         means = np.column_stack([T[:, :n] @ shoe.T, T[:, n:] @ plate.T])
         return T, means, dict(work_J=case["work_J"], out_J=out, residual_J=residual,
-                              **{k: case[k] for k in ("reallocation_J", "bin_defect_J") if k in case},
+                              **{k: case[k] for k in keys if k in case},
                               storage_error_J=float(T[-1] @ metric.sum(axis=0)-case["work_J"]),
                               reverse_difference_J=out-case["refined_J"])
 
@@ -97,7 +115,8 @@ def study(rows, *, depth=(8, 8), plane=2, plate_plane=2, consistent=True,
         rows, T, means = live, new, updated
         if balanced:
             break
-    return dict(inputs=settings, weighted=weighted, reentry=rule, tolerance_K=tolerance_K, tolerance_N=tolerance_N,
+    return dict(inputs=settings, weighted=weighted, cap_chord=cap_chord, reentry=rule,
+                tolerance_K=tolerance_K, tolerance_N=tolerance_N,
                 baseline=baseline, history=history, converged=balanced)
 
 
@@ -113,6 +132,7 @@ if __name__ == "__main__":
     parser.add_argument("--passes", type=int, default=1)
     parser.add_argument("--allocation", type=int, default=1)
     parser.add_argument("--lumped", dest="consistent", action="store_false")
+    parser.add_argument("--cap-chord", action="store_true")
     parser.add_argument("--weighted", action="store_true")
     parser.add_argument("--save", help="new path for the final mechanical history")
     args = vars(parser.parse_args())
