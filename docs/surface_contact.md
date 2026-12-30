@@ -2087,3 +2087,31 @@ the contact equilibrium.
 上述 1 ms 工况给定 1 µm 位移仅末三分之一反向滑动，A 分得 0.041667 J/m²
 的 43.68%，位移固定则分得 0.125 J/m² 的 50.94%。总量与向量本构核对，
 未求接触平衡。
+
+#### Finite layers at separation / 分离时有限层储热
+
+Run `python -m benchmarks.release_slab` for the same falling pulse.
+Both solids start uniformly at the same temperature. For each layer use
+γ = √(sC/k), volumetric capacity C and depth L. Replace the half-space
+impedance 1/(kγ) by tanh(γL)/(kγ) for a rear fixed at initial temperature
+or coth(γL)/(kγ) for an insulated rear. The fixed rear transmits sech(γL)
+times the incident flux in Laplace space. Subtract cumulative rear loss
+from incoming heat to obtain storage. All fractions use total generated
+heat through separation. The exposure here ends at separation.
+
+For k = 9 and 1 W/(m K), C = 1 MJ/(m³ K), L = 100 µm and 1 ms,
+A receives 51.49% with fixed backs but retains just 20.44% against B's
+47.40%. Insulated backs give 50.39% stored in A. Compare 25-digit de Hoog
+and 35-digit Talbot inversion of the incoming fraction after conversion
+to float. Agreement cannot bound inversion, subtraction or model errors,
+especially for tiny rear terms. test_release_slab.py checks symmetric
+storage with independent cosine modes. No lateral diffusion or feedback.
+
+同一递减脉冲、相同均匀初温。背面恒初温或绝热时，半无限阻抗
+1/(kγ) 分别乘 tanh(γL) 或 coth(γL)。恒温背面流出与界面流入的
+拉普拉斯域比为 sech(γL)。累计流入减去背面流出得分离时储热，
+均按总生热归一。导热率 9 和 1 W/(m K)、体热容 1 MJ/(m³ K)、
+厚 100 µm、时长 1 ms，恒温背面时 A 虽流入 51.49%，仅储存 20.44%，
+低于 B 的 47.40%。绝热背面时 A 储存 50.39%。比较两种精度与反演法
+转浮点后的流入份额，另用余弦模态核对对称储热。极小背面项、相减
+和反演误差无界证，不含横向扩散与反馈。
