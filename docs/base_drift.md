@@ -2157,3 +2157,57 @@ Q2 参照与延迟范围。
 至 142.48 nm 之间，滞后敏感性估计低于 0.04859 m/s。即使重选增益
 与延迟，要满足 10 nm 也至少需偏离 5 ms 达 2.43 µs。更大变化需另查，
 运算与连续体误差仍未决。
+
+### Continuous lag band / 连续滞后区间
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.base_probe_patch_lag
+```
+
+Keep the same six synthetic readings and allow one unknown Ritz lag.
+For each unfiltered exposure let B bound its second delay derivative,
+as used for the clock allowance. At lag τ, average the exposure at
+delays shifted back by τX for unit-rate exponential X. The corresponding
+lag curvature is bounded by E[X²] B = 2 B, so interpolation across a
+lag interval h costs B h²/4. The zero extension from rest preserves
+the window derivative bounds.
+
+Evaluate five lag knots from 4.9 to 5.1 ms. Within each knot interval
+take 16 slices of the linear interpolant. At each clock interval use
+the slice midpoint prediction and add half the slice variation (maximum
+at either clock endpoint), clock and lag interpolation, and Q2 tail.
+Eliminate inverse gain jointly as above. The 50 µs lag interpolation
+allowances are below 3.09 and 2.26 nm. All 64 outer slices are empty at
+10 nm, conditional on these discrete models and arithmetic. Retained
+slices would indicate unresolved cases, since the envelopes can admit
+different effective lags per reading.
+
+固定同一组六个合成读数，允许未知共同 Ritz 滞后。记未滤波曝光
+对延迟的二阶导数界为 B，沿用时钟插值中的估计。一阶滞后 τ 对应
+向前回溯 τX 后取均值，X 为单位速率指数分布。滞后曲率不超过
+E[X²] B = 2 B，因此滞后间距 h 的插值余量为 B h²/4。静止初态
+向前补零仍满足窗口导数界。
+
+在 4.9 至 5.1 ms 取五个滞后节点，每个节点区间将线性插值分为 16
+段。每个时钟格用滞后小段的中点预测，计入小段变化量的一半（取时钟
+两端较大值）、时钟及滞后插值余量和 Q2 尾项，再联合消去逆增益。
+50 µs 滞后插值余量分别低于 3.09、2.26 nm。在指定离散模型和运算
+假设下，10 nm 时全部 64 段外集为空。若有保留段则仍属未决，包络
+可能容许各读数独立变化滞后。
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.base_probe_patch_lag --band .004 .006 --parts 10 --slices 32
+python -m benchmarks.base_probe_patch_lag --band .00488125 .00495 --parts 2 --slices 16
+```
+
+On a wider band, 11 of 320 slices remain unresolved, covering
+4.88125–4.95 ms. Resampling exactly this interval at finer knot spacing
+leaves no surviving slice. The two runs together exclude the 4–6 ms
+band for this synthetic test under the same assumptions. No conclusion
+follows for clock drift, gain drift or a different lag kernel.
+
+扩大范围后，320 段中仍有 11 段未决，覆盖 4.88125–4.95 ms。
+在这一区间加密滞后节点后不再有保留段。两次运行合并，在上述
+假设下排除该合成检验的 4–6 ms 滞后范围。未覆盖时钟漂移、增益
+漂移或不同滞后核。
