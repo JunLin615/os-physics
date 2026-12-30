@@ -4851,3 +4851,19 @@ every level. These finite-grid results give no convergence guarantee.
 重建单元编号、探针、约束与端力。表列直接应力减虚功的外包范围
 （MPa）。高 z 端点适配在一、二级各自可取零，第三级又排除零。
 严格给宽仍各级重心失败，尚不能判定收敛。
+
+### Sharing the fitted trace / 共用端点适配权重
+
+`OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.layer_shared_axial`
+pairs levels one and two by exact normalized endpoint coordinates.
+It checks equality of the moment matrices before adding the first
+grid's zero-difference equality. On that face the second difference
+lies in [7.763,135.672] kPa. Swapping the two arguments of
+`compare` gives [−76.343,−24.763] kPa. Both exclude a common zero
+for these stored fields. Neither bound applies if both equalities
+are relaxed.
+
+按有理归一端点坐标跨网格配对，先核验矩阵相同，再固定一级
+直接应力减虚功等于零，二级差为 [7.763,135.672] kPa。
+交换两级，一级差为 [−76.343,−24.763] kPa。对这两组已存场，
+逐级可调和但没有共用零差权重。若两级均容许偏差，需另算。
