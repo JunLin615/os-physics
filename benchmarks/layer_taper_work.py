@@ -97,22 +97,26 @@ def tetra(a, t, hot):
 
 
 def brick(a, t, hot):
-    grids, U, residual, laws, profile, *_ = solution(a, t, hot)
+    return readings(solution(a, t, hot))
+
+
+def readings(state):
+    grids, U, residual, laws, profile, *_ = state
     dx = basis(grids[0], 0, 0.)[1]
     slope = dx @ U[0].reshape(len(dx), -1)
     E, nu, alpha = (laws[0][key] for key in ("E_Pa", "nu", "alpha_per_K"))
     stress = E/(1-2*nu)*((1-nu)/(1+nu)*slope-alpha*profile[0])
-    axis = np.linspace(0., .01, 2*t+1)
+    axes = [np.sort(np.r_[g, (g[1:]+g[:-1])/2]) for g in grids[1:]]
     rows = {}
     for n, m in ((1, 1), (1, 2), (2, 2)):
         dy, dz = n/400, m/400
         area = dy*dz/9
-        moments = [sum(w*(1-r/d)**2*v[0] for r, w, v in rule(grids[1], 0., d))
-                   for d in (dy, dz)]
-        weights = taper(axis[:, None], axis, dy, dz).ravel()
+        moments = [sum(w*(1-r/d)**2*v[0] for r, w, v in rule(g, 0., d))
+                   for g, d in zip(grids[1:], (dy, dz))]
+        weights = taper(axes[0][:, None], axes[1], dy, dz).ravel()
         rows[f"d{n}{m}-00"] = dict(weak_Pa=float(-weights @ residual[0, :len(weights)]/area),
                                    direct_Pa=float(np.kron(*moments) @ stress/area),
-                                   exact_trace=all(k*t % 4 == 0 for k in (n, m)))
+                                   exact_trace=all(d in g for g, d in zip(grids[1:], (dy, dz))))
     return rows
 
 
