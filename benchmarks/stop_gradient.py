@@ -134,6 +134,7 @@ def replay(s, times, temperatures, tolerance_s, *, thermal_force=None):
         row = partition(control, projection @ normal.T, area*stop["stiffness_N_m3"],
                         float(times[i+1]-times[i]), tolerance_s)
         row.update(start_s=float(times[i]), end_s=float(times[i+1]),
+                   detached_peak=peaks[-1],
                    end_rise_K=[float(end.min()), float(end.max())])
         rows.append(row)
     total = [fsum(r["covered_impulse_N_s"]+r["unresolved_impulse_range_N_s"][i]

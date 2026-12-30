@@ -51,6 +51,29 @@ def sensitivity(s):
     return np.column_stack(columns), tangent, area*stop["stiffness_N_m3"]
 
 
+def local_ranges(intervals, gap_m):
+    """First exclude unloaded times, then integrate the remaining force errors."""
+    for row in intervals:
+        peak = row["detached_peak"]["critical_gap_m"]
+        radius = row["free_error_m"]
+        low, high = peak-radius, peak+radius
+        row["continuous_critical_gap_m"] = [low, high]
+        if high <= gap_m:
+            # Zero force is feasible for the entire interval. Uniqueness
+            # follows from positive spring stiffness and PSD compliance.
+            row["contact"] = "unloaded"
+            row["continuous_impulse_N_s"] = [0., 0.]
+            continue
+        row["contact"] = "engages" if low > gap_m else "unresolved"
+        change = (row["end_s"]-row["start_s"])*row["force_error_N"]
+        a, b = row["unresolved_impulse_range_N_s"]
+        known = row["covered_impulse_N_s"]
+        row["continuous_impulse_N_s"] = [max(0., known+a-change), known+b+change]
+    peak = [max(r["continuous_critical_gap_m"][i] for r in intervals) for i in (0, 1)]
+    impulse = [fsum(r["continuous_impulse_N_s"][i] for r in intervals) for i in (0, 1)]
+    return dict(continuous_critical_gap_m=peak, continuous_impulse_N_s=impulse)
+
+
 def study(axial=2, steps=16, order=8, modes=128, gap_m=440e-9, tolerance_s=1e-6):
     if any(type(n) is not int or n < 1 for n in (axial, steps)):
         raise ValueError("positive mesh and time counts required")
@@ -75,6 +98,7 @@ def study(axial=2, steps=16, order=8, modes=128, gap_m=440e-9, tolerance_s=1e-6)
     peak = row["detached_maxima"][0]["critical_gap_m"]
     radius = float(displacement.max())
     return dict(order=order, modes=modes, tolerance_s=tolerance_s, chord=row,
+                local=local_ranges(row["intervals"], gap_m),
                 impulse_error_N_s=impulse,
                 continuous_impulse_N_s=[max(0., low-impulse), high+impulse],
                 continuous_critical_gap_m=[peak-radius, peak+radius])
