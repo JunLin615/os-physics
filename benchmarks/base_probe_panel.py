@@ -95,12 +95,11 @@ def cap_threshold(points, pieces, local, steps=14):
                 trial_ceiling_m=upward(trial["minimum"][1]))
 
 
-def study(bits=160, total=False):
+def problem(count):
     data = request(True)
     probe = data["relative_probes"]["side"]
     free, k, m, mass, _ = _system(**data["structure"])
     square, modes = eigh(k, m)
-    count = 0 if total else COUNT
     vectors = modes[:, count:]
     exact_k, exact_m = ideal(data["structure"])
     grid = np.ix_(free, free)
@@ -117,11 +116,18 @@ def study(bits=160, total=False):
         rows.extend([mean, *vertices.values()])
     read = np.kron(np.array(rows), [0, Q(4, 5), Q(3, 5)])[:, free]
     projection = read.astype(float) @ vectors
-    reports = tail_error(exact_m[grid], exact_k[grid], square, modes, count,
-                         data["times_s"], loads, read, force, projection,
+    return (probe, sizes, rows, regions, exact_m[grid], exact_k[grid], square, modes,
+            data["times_s"], loads, read, force, projection, decay)
+
+
+def study(bits=160, total=False):
+    count = 0 if total else COUNT
+    (probe, sizes, rows, regions, m, k, square, modes, times,
+     loads, read, force, projection, decay) = problem(count)
+    reports = tail_error(m, k, square, modes, count, times, loads, read, force, projection,
                          decay, mass_per_s=20, stiffness_s=Q(1, 10000))
     contrasts = np.vstack((np.eye(5), [0, -1, 1, 0, 0]))
-    boxes = clock_averages(square[count:], decay, projection, data["times_s"], force,
+    boxes = clock_averages(square[count:], decay, projection, times, force,
                            probe["windows_s"], probe["readout"]["tau_s"], bits=bits,
                            offset_s=(0, Q(1, 50000)), rate=(Q(9999, 10000), Q(10001, 10000)),
                            contrasts=contrasts, initial=probe["readout"]["initial_m"] if total else 0)

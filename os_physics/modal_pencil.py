@@ -56,14 +56,20 @@ def _certificate(mass, stiffness, square, modes, count):
     # R=(V.T M V)^(-1/2), ||R-I|| <= (1-g)^(-1/2)-1.
     # Bound R H R - D by R(H-D)R + (R-I)D R + D(R-I).
     error = (h+square[-1]*g)/(1-g)
-    gap = square[count]-square[count-1] if count else None
-    if square[0] <= error or (count and gap <= 2*error):
-        raise ArithmeticError("positive spectrum or cut separation unresolved")
+    if square[0] <= error:
+        raise ArithmeticError("positive spectrum unresolved")
     bounds = dict(mass_defect=g, stiffness_defect_s2=h, square_error_s2=error,
-                  cut_gap_lower_s2=gap-2*error if count else None,
-                  projector_error=error/(gap-error) if count else Q(),
                   normalization_error=g/(1-g))
-    return bounds, (gram, mg), (energy, kh)
+    return _cut(bounds, square, count), (gram, mg), (energy, kh)
+
+
+def _cut(bounds, square, count):
+    error = bounds["square_error_s2"]
+    gap = square[count]-square[count-1] if count else None
+    if count and gap <= 2*error:
+        raise ArithmeticError("cut separation unresolved")
+    return dict(bounds, cut_gap_lower_s2=gap-2*error if count else None,
+                projector_error=error/(gap-error) if count else Q())
 
 
 def _root(q):
@@ -96,8 +102,17 @@ def tail_error(mass, stiffness, square, modes, count, times, loads, readout,
     """
     square = list(map(_exact, square))
     bounds, gram, energy = _certificate(mass, stiffness, square, modes, count)
+    inputs = _prepare(modes, times, loads, readout, force, projection, decay,
+                      len(square), len(square)-count, mass_per_s, stiffness_s)
+    times, load, reads, f, projections, d, alpha, beta, single = inputs
+    reports = _estimate(bounds, square, count, times, load, reads, f, projections, d, alpha, beta)
+    if not count:
+        _direct(reports, gram, energy, times, square, load, reads, f, projections, d, alpha, beta)
+    return reports[0] if single else reports
+
+
+def _prepare(modes, times, loads, readout, force, projection, decay, n, h, mass_per_s, stiffness_s):
     times = list(map(_exact, times))
-    n, h = len(square), len(square)-count
     if len(times) < 2 or any(b <= a for a, b in zip(times, times[1:])):
         raise ValueError("increasing drive times required")
 
@@ -121,6 +136,10 @@ def tail_error(mass, stiffness, square, modes, count, times, loads, readout,
     alpha, beta = _exact(mass_per_s), _exact(stiffness_s)
     if min(alpha, beta, min(d)) < 0:
         raise ValueError("nonnegative damping required")
+    return times, load, reads, f, projections, d, alpha, beta, single
+
+
+def _estimate(bounds, square, count, times, load, reads, f, projections, d, alpha, beta):
     eps = bounds["square_error_s2"]
     angle = bounds["projector_error"]
     normalization = bounds["normalization_error"]
@@ -145,9 +164,7 @@ def tail_error(mass, stiffness, square, modes, count, times, loads, readout,
         reports.append(dict(**bounds, load_error=load_error, read_error=read_error,
                             damping_error_per_s=damping_error, projected_error=projected,
                             readout_error_m=error))
-    if not count:
-        _direct(reports, gram, energy, times, square, load, reads, f, projections, d, alpha, beta)
-    return reports[0] if single else reports
+    return reports
 
 
 def _direct(reports, gram, energy, times, square, load, reads, f, projections, d, alpha, beta):
