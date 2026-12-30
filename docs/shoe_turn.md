@@ -974,3 +974,34 @@ appears. Changes in pressure or opening require separate checks.
 428.571 和 1114.286 µs 开始滑移。单步复现 11.52 µJ 耗散，但滑移
 面积的时间积分偏高 43.7%，32 步仍偏高 1.7%。恒压下能量一致无从
 确定热量出现时间，压力变化或开离还需独立检查。
+
+### Losing contact under a fixed command / 保持驱动端位置时开离
+
+```sh
+python -m benchmarks.shoe_unload
+```
+
+For a single uniform patch of area A the drive extends by Aτ/K under
+shear τ. Thus the command minus accumulated signed slip changes with
+shear at compliance 1/kₜ + A/K while closed. Apply the affine return law
+to the command using this compliance. Discard open travel and separate
+the two stored energies at each endpoint. This reduction assumes linear
+command and signed pressure per interval, with neither inertia nor
+bulk shear. It shares the local friction law with the endpoint solver.
+Multiple patches with different pressures generally cannot be reduced
+this way because the drive responds to their combined force.
+
+单块均匀接触面积 A、剪应力 τ 时，驱动弹簧伸长 Aτ/K。闭合期间
+驱动行程扣除有符号滑移后，随剪应力变化的柔度为 1/kₜ + A/K。
+用此柔度和驱动行程做仿射返回，略去开离时的行程，端点分别核算
+两处储能。假定每段驱动位置、有符号压力均线性变化，无惯性和实体
+剪切。此方法与端点法共用局部摩擦定律。多块压力不同时驱动响应
+合力，一般不能逐块等效。
+
+The synthetic hold dissipates the initial 12.5 µJ in each spring as
+pressure drops, then re-engages elastically. Endpoint equilibrium with
+1, 2 and 4 intervals per segment gives 22.5, 33.333 and 25 µJ despite
+closing each local work balance. Four happens to align with both yield
+and opening. / 合成算例保持驱动位置并降压，两处各 12.5 µJ 储能
+全部耗散，重新接触后保持弹性。端点平衡法每段 1、2、4 步耗散分别
+为 22.5、33.333 和 25 µJ，局部功均平衡。四步恰好对齐屈服和开离。
