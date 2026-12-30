@@ -1952,3 +1952,46 @@ below 9e−18 rad. This checks superposition only. Spatial error remains
 open. n=2 时热网格加密让 ΔT 反号，反馈总角仍为正。横向项改变
 −0.05708 µrad。未取整三项之和与 `feedback_rad` 的最大绝对差小于
 9e−18 rad，仅核验线性叠加，空间误差未定。
+
+### Which lateral axis reverses the thermometer contrast? / 哪一轴加密会改变温差方向？
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.bow_heat_axes
+python -m benchmarks.bow_heat_axes --emit 2 1 | os-physics - --fields switch/coupled/windows/2/mean_patch_delta_K
+```
+
+Keep the Q3 displacement grid at 2×2×2 and the Q2 thermal depth at
+three cells. Vary only the heat cell counts along the sensor baseline
+(x) and across it (y). Each run carries the state through the two halves
+of the ramp into a held-out 0.50–0.75 µs exposure at fixed stiffness.
+The first three rows of each numerical record refer to consecutive
+0.25 µs exposures. ΔT is the top center minus outer mean (mK), and
+F is coupled minus frozen (µrad). The last JSON line reports changes
+in SI units for x alone, y alone and the mixed difference
+f(2,2) − f(1,2) − f(2,1) + f(1,1), including the lateral angular term.
+
+位移固定为 Q3 2×2×2，温度 Q2 厚度三格，仅改变测区连线方向 x 和垂直于
+连线的面内方向 y 热网格。每次计算连续经过刚度切换的两个半程，保留状态
+进入刚度固定后的 0.50–0.75 µs 留出窗。ΔT 是顶面中央减外侧窗均温差
+(mK)，F 是耦合减冻结的窗均角 (µrad)。末行 JSON 以 SI 单位分别给出
+仅加密 x、仅加密 y 的变化与上述混合差分，也适用于横向角度项。
+
+| mx | my | ΔT 0–0.25 µs | ΔT 0.25–0.50 µs | ΔT 0.50–0.75 µs | F 0–0.25 µs | F 0.25–0.50 µs | F 0.50–0.75 µs |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 1 | 1 | +2.263 | +2.200 | +2.291 | +0.18028 | +0.24232 | +0.25794 |
+| 2 | 1 | -1.249 | -1.307 | -0.963 | +0.12377 | +0.17957 | +0.20026 |
+| 1 | 2 | +2.138 | +2.095 | +2.205 | +0.17789 | +0.23703 | +0.25058 |
+| 2 | 2 | -1.242 | -1.341 | -0.925 | +0.12322 | +0.17515 | +0.19387 |
+
+In all three exposures, x refinement alone reverses ΔT, while F remains
+positive on every grid. In the holdout the y effect on ΔT changes from
+−0.086 to +0.038 mK after x refinement. The +0.124 mK mixed difference
+matters even for its sign. Across the twelve readings, absolute angular
+closure and coupled energy residuals stay below 1.1e−16 rad and 6.1e−19 J.
+These synthetic checks leave spatial accuracy and the continuum sign open.
+
+三窗仅加密 x 即使温差反号，反馈角始终为正。留出窗中，加密 x 前后，
+加密 y 的温差效应从 −0.086 变为 +0.038 mK，混合项 +0.124 mK 足以
+改变其符号。十二组读数的角度叠加与耦合能量残差绝对值分别低于
+1.1e−16 rad 和 6.1e−19 J。合成对照，空间精度和连续体符号仍未确定。
