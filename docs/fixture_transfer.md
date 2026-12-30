@@ -1558,3 +1558,57 @@ time. Both use the same frozen pressure, heater and initial P1 field.
 
 一致热容下相同节点分别在 320–330、770–780、1400–1410、1740–1750 µs
 过零。两种离散均不能确定真实时刻，均使用相同冻结压力、热源和初始 P1 场。
+
+## Pressure during a bath switch / 换浴中重求压力
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.fixture_live --steps 4 --compare-frozen
+python -m benchmarks.fixture_live --steps 4 --compare-frozen --reverse-z
+```
+
+Start from the uniform-seeded 10 µW gradient heater solution above. Only
+the **additional** bath jumps from 299.02 to 299.98 K. Keep 2500 W/(m² K)
+background cooling at 299.02 K and the top at 300.1 K. At each backward
+Euler step solve the quasi-static P2 problem with Q1 temperature, rebuild
+pressure quadrature and iterate the P1 heat equation to a maximum update
+of 1 nK. Report the final free-node residual with the refreshed pressure.
+Frozen controls update displacement but use initial pressure for cooling.
+At quadrature point i the added outward power is
+0.4 Fᵢ (Tᵢ − T_b) for normal force Fᵢ in N. Incoming and outgoing
+magnitudes are summed separately. Their coexistence is physical when
+different regions straddle the bath. The sum of power times excess
+temperature in W K is a nonnegative quadratic form, not entropy production.
+
+热网格 40×8×8，力学网格 10×2×4，仅反转力学厚度方向剖分。按上文
+10 µW 梯度加热、均温初值的稳态解起步，仅附加浴升至 299.98 K。
+背景仍为 299.02 K、2500 W/(m² K)，顶面维持 300.1 K。体热容
+2.4 MJ/(m³ K)。后向欧拉每步重求准静态 P2 位移及接触积分，P1 热场
+最大更新不超过 1 nK 时记录刷新压力后的自由节点热残差。冻结对照仍
+重求位移，仅固定散热用压力。附加换热分别累加入热和出热，局部温差
+异号时可同时存在。功率乘温差之和是非负二次型，单位 W K。
+
+The following synthetic 4 ms trapezoidal means use four 1 ms steps.
+Values in nrad. / 以下为合成 4 ms 曝光的梯形均值，四步，每步 1 ms，单位 nrad。
+
+| P2 | Capacity / 热容 | Initial / 初值 | Live / 反馈 | Frozen / 冻压 |
+|---|---|---:|---:|---:|
+| +z | lumped / 集中 | 20.004954 | 19.037297 | 19.037290 |
+| +z | consistent / 一致 | 20.004954 | 18.944791 | 18.944787 |
+| −z | lumped / 集中 | 19.970597 | 19.012589 | 19.012584 |
+| −z | consistent / 一致 | 19.970597 | 18.921683 | 18.921683 |
+
+At 1 ms the +z live incoming power is 2.734 / 1.466 µW for lumped /
+consistent capacity. Inspect `excess_K` at the same 45 bench locations
+`stations_m`, indexed from zero with x fastest. Station 9 at (20,1,0) mm
+changes sign between 1 and 2 ms in **both** live histories. The earlier
+fixed-pressure consistent exponential crossed before 1 ms. Sampled sign
+changes cannot isolate roots or exclude missed events. Refine time,
+thermal plane and depth separately with `--steps`, `--plane` and
+`--layers`. These controls do not resolve the initial 20 nrad decision.
+
+正向且有反馈时 1 ms 附加入热为 2.734 / 1.466 µW（集中 / 一致）。
+45 点固定台架坐标按 x 最快排列，从零编号。9 号点 (20,1,0) mm
+两种热容均在 1–2 ms 采样变号；上文冻压一致热容矩阵指数在 1 ms 前
+已过零。采样不能隔离根或排除漏检。分别用 `--steps`、`--plane`、
+`--layers` 加密时间、热面内和热厚度。20 nrad 初值判定仍未决。
