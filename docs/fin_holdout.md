@@ -1255,3 +1255,33 @@ of the measured temperatures and the finite-start tests above.
 63.662 mK，最不利相位下两套时钟都只采到最多 14.862 mK。50 Hz 可
 全部采零，依赖时间网格假设。名义杆模型、零滞后、无限前史时 2.5 Hz
 远路峰值约 2.401 µK。不能据此推断实际带宽、曝光或时戳精度。
+
+## Unknown acquisition windows / 未知采样窗
+
+The [data paper](https://pmc.ncbi.nlm.nih.gov/articles/PMC8813594/)
+describes custom Arduino acquisition and thermocouple excess readings.
+We could not establish averaging widths, relative sampling times or
+analog bandwidth from the reported clocks and that description.
+To test a hypothetical aperture add `--near-width-s .01 --far-width-s .01`
+to the 96-cell centred commands. Each width is a maximum. Assume uniform
+rectangular averages centred at the logged near times and at far times
+within the skew budget. The near speed limit S must extend over the
+first and last windows, even outside the modelled time interval.
+Then the near point allowance increases by S times near width / 4.
+Far drift here is still attached to the recorded timestamp.
+
+For far width W and skew D, charge timing against the mean absolute
+displacement. Its maximum is D if D ≥ W/2, otherwise W/4 + D²/W,
+by integrating |D+x| over centred x. This factor applies to the
+nominal filtered polygon and its initial step. For support, startup
+and old-history mass use the full reach D+W/2. Drop any far window
+that could leave the near record. Neither near curvature nor far
+speed is required. Different kernels or unknown timestamp conventions
+would require different allowances.
+
+论文说明用定制 Arduino 采集热电偶超温，仍无法从这些信息确定实际
+平均窗、相对时刻或模拟带宽。上述选项假设矩形窗宽各至多 10 ms。
+近路以记录时刻为中心，限速需覆盖首尾窗向记录外延伸的部分。近端
+点值预算增加限速乘窗宽的四分之一。远路中心允许错钟，折线计时项
+取平均绝对偏移，启动、旧历程和时间覆盖取最大偏移。可能越界的远路
+窗仍略去。未假设近端曲率或远端限速，零漂仍按记录时刻计。

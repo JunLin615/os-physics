@@ -403,3 +403,25 @@ class InitialProfile(unittest.TestCase):
         self.assertEqual(varied["ambient_K_s"], .01)
         with self.assertRaises(ValueError):
             cover(runs, ambient_K_s=-.01)
+
+    def test_rectangular_mean_shift(self):
+        from benchmarks.fin_memory import mean_shift
+        for skew in (0., .01, .03):
+            for width in (0., .01, .02, .04, .1):
+                actual = np.mean(abs(skew+width*((np.arange(10000)+.5)/10000-.5)))
+                self.assertAlmostEqual(actual, mean_shift(skew, width))
+        with self.assertRaises(ValueError):
+            mean_shift(0., -.1)
+
+    def test_rectangular_support_and_slew(self):
+        t = np.arange(101.)/5
+        runs = [(t, np.zeros_like(t), y) for y in (np.sin(t), -np.sin(t))]
+        opts = dict(cells=2, kernel_skew=True, averaged_slew=True, skew_s=.01)
+        base = cover(runs, **opts)
+        widened = cover(runs, near_width_s=.04, far_width_s=.4, **opts)
+        self.assertEqual(widened["near_band_K"], .01)
+        self.assertAlmostEqual(widened["mean_shift_s"], .10025)
+        self.assertEqual(widened["omitted_far_times_s"], [[0., .2, 19.8, 20.]]*2)
+        self.assertLess(widened["min_floor_K"], base["min_floor_K"])
+        with self.assertRaises(ValueError):
+            cover(runs, far_width_s=.1)

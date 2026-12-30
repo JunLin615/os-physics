@@ -89,6 +89,13 @@ def kernel_slope(alpha, lo, decay):
     return scale/np.sqrt(np.pi)*(scale*max(x**2.5*abs(x-1.5)*np.exp(-x))+decay*peak)
 
 
+def mean_shift(skew, width):
+    """Maximum mean absolute displacement over a centred rectangular sample."""
+    if not (0 <= skew < np.inf and 0 <= width < np.inf):
+        raise ValueError("finite nonnegative skew and width required")
+    return skew if skew >= width/2 else width/4+skew*(skew/width)
+
+
 def ambient_time(hi, alpha, decay, lag, mismatch, upper_decay=None):
     """Seconds of sensitivity to uniform ambient slew in near-channel units."""
     upper = decay if upper_decay is None else upper_decay
@@ -288,7 +295,8 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
           lag_s=0., mismatch_s=0., slew=1., skew_s=0., curvature=0., slew_only=False,
           loss=(1., 1.), k_range=None, dual=False, far_outliers=0, missing_near=False,
           continuous_near=False, kernel_skew=False, spatial_modes=None, averaged_slew=False,
-          recent=False, spike_area=False, centred=False, ambient_K_s=0.):
+          recent=False, spike_area=False, centred=False, ambient_K_s=0.,
+          near_width_s=0., far_width_s=0.):
     """Slew in K/s (TC3 only under continuous_near), curvature in K/s² for TC2."""
     if (len(runs) != 2 or type(cells) is not int or cells < 1 or not 0 < k < np.inf
             or not all(0 <= x < np.inf for x in
@@ -320,10 +328,15 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
     interpolation = min(curvature*interval**2/8, slew*interval/2)
     if averaged_slew:
         interpolation = slew*interval/2
-    boundary = near_K + interpolation
+    if (near_width_s or far_width_s) and not (averaged_slew and kernel_skew):
+        raise ValueError("sample windows require averaged slew and kernel skew")
+    near_band = near_K+slew*mean_shift(0., near_width_s)
+    timing_shift = mean_shift(skew_s, far_width_s)
+    reach = skew_s+far_width_s/2
+    boundary = near_band + interpolation
     readout = far_K if kernel_skew else far_K+skew_s*slew
     # Keep the entire near input but omit any TC3 row that could leave its time range.
-    masks = [(t >= skew_s) & (t <= t[-1]-skew_s) if kernel_skew else np.ones(len(t), bool)
+    masks = [(t >= reach) & (t <= t[-1]-reach) if kernel_skew else np.ones(len(t), bool)
              for t, a, b in runs]
     observed = [(t[mask], a[mask], b[mask]) for (t, a, b), mask in zip(runs, masks)]
     if not any(np.any(mask) for mask in masks):
@@ -388,13 +401,13 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
         blocks, limits = [np.array(A)], [np.array(rhs)]
         for j, (t, a, b) in enumerate(runs):
             model = np.column_stack([*[np.c_[c[j][0], -c[j][1]] for c in corners], np.ones_like(t)])
-            earliest = np.maximum(0., t-skew_s) if kernel_skew else t
+            earliest = np.maximum(0., t-reach) if kernel_skew else t
             initial = initial_K*startup(earliest, hi*np.sqrt(low), alpha*low, lag_s, gain)
             timing = 0.
             if kernel_skew:
                 # Nominal boundary ramp plus its step from zero at startup.
                 peaks = peak_sum(alpha, lo, hi, (L-.008)*scale)
-                timing = skew_s*(gain*max(abs(np.diff(a)/np.diff(t)))+peaks*(abs(a[0])+.5))
+                timing = timing_shift*(gain*max(abs(np.diff(a)/np.diff(t)))+peaks*(abs(a[0])+.5))
             height, area = spikes[j]
             peak = 6**1.5*np.exp(-1.5)/np.sqrt(4*np.pi)*alpha/lo**2
             spike = peak*area+tail*height
@@ -410,7 +423,7 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
             if recent:
                 # A smooth approximation of the nominal polygon tightens timing.
                 speed = min(v for v, c in rough_variation(t, a, peaks, gain))
-                timing = skew_s*(speed+peaks*(abs(a[0])+.5))
+                timing = timing_shift*(speed+peaks*(abs(a[0])+.5))
                 if mismatch_s:
                     # Candidate lines all have the same slope 2*peak. Use the
                     # actual slew for the old part and for all reflected images.
@@ -436,7 +449,7 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
                 peaks = peak_sum(alpha, lo, hi, (L-.008)*scale)
                 chord = (centred_slew(np.diff(t), slew, gain, peaks) if centred else
                          integrated_slew(interval, slew, gain, peaks))
-                transmitted = (gain*near_K + chord
+                transmitted = (gain*near_band + chord
                                + mismatch_s*coeff*boundary)
             # A finite spectral corner also differs from its half-line counterpart.
             geometry = (2*tail if space else tail)+remainder
@@ -459,6 +472,9 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
                 min_floor_K=min(r["floor_K"] for r in rows), rows=rows)
     if space:
         result.update(spatial_modes=spatial_modes, series_tail_K=omitted.tolist())
+    if near_width_s or far_width_s:
+        result.update(near_width_s=near_width_s, far_width_s=far_width_s,
+                      near_band_K=near_band, mean_shift_s=timing_shift, reach_s=reach)
     if ambient_K_s:
         result["ambient_K_s"] = ambient_K_s
     if centred:
@@ -511,6 +527,8 @@ if __name__ == "__main__":
     p.add_argument("--missing-near", action="store_true")
     p.add_argument("--far-drift-K-s", type=float)
     p.add_argument("--continuous-near", action="store_true")
+    p.add_argument("--near-width-s", type=float, default=0.)
+    p.add_argument("--far-width-s", type=float, default=0.)
     p.add_argument("--ambient-K-s", type=float, default=0.)
     p.add_argument("--centred", action="store_true")
     p.add_argument("--spike-area", action="store_true")
