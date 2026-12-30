@@ -54,3 +54,31 @@ def indispensable(calibration, predictions, times, allowance):
     else:
         result["unresolved"] = "unverified minimum on required samples"
     return result
+
+
+def holdout_margin(fixed, prediction_rows, times, holdout_s):
+    """Minimize extra symmetric K radius only on withheld pulse samples.
+
+    The last variable is unused in both inputs. Each prediction row already
+    includes both models' complete outer allowances in its RHS. Keep every
+    other sample fixed while varying one common set of nuisance parameters.
+    """
+    times, withheld = tuple(times), tuple(holdout_s)
+    if (not withheld or len(set(withheld)) != len(withheld)
+            or len(set(times)) != len(times) or not set(withheld) <= set(times)
+            or not prediction_rows or len(prediction_rows) % len(times)):
+        raise ValueError("need distinct schedule and holdout times and complete row groups")
+    if any(v[-1] for rows in (fixed, prediction_rows) for v, _ in rows):
+        raise ValueError("reserve the last variable for the holdout radius")
+    training, test = list(fixed), []
+    for i, (v, rhs) in enumerate(prediction_rows):
+        if times[i % len(times)] in withheld:
+            test.append((v[:-1]+[-2], rhs))
+        else:
+            training.append((v, rhs))
+    result = dict(holdout_s=list(withheld), retained_s=[t for t in times if t not in withheld])
+    fit = optimize(training+test, 128)
+    if fit is None:
+        return dict(result, unresolved="retained set infeasible or no verified holdout optimum")
+    return dict(result, extra_radius_K=_range([fit[-1]]), exact_extra_radius_K=str(fit[-1]),
+                conditionally_separated=fit[-1] > 0)
