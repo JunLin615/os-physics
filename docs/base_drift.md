@@ -10481,3 +10481,37 @@ not establish the sign of a modal omission or a continuous-body response.
 偏移不细分时 Q3 n=2 第四窗估计为 −1.012 至 +1.249 pm。细分后
 与 Ritz p=4 符号相反。合成面减点读数仍依赖空间，也不能据此判定
 模态截断误差或连续体响应的符号。
+
+### Common sensor translation / 两测区共用平移
+
+`OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.base_probe_aperture_position`
+moves the two points and their 4 mm squares together in y and z,
+each within ±1 mm. The same translation and clock apply to both gates.
+The centers start at (77,54) and (77,58) mm on x = 200 mm.
+Each aperture stays within one element. Its integrated observation
+row is polynomial in the translation, through degree 3 per axis on Q3
+and through degree p on Ritz. Interpolate tensor Bernstein coefficients,
+propagate all their signed rows together, then enclose each clock
+cell by the convex hull of its control intervals. Keep common weights
+through subtraction. The bounds below include secant error as above
+and omit assembly, floating-point and continuum errors.
+
+两点及各自 4 mm 方形同时沿 y、z 平移，每轴 ±1 mm，两窗共用平移量
+和时钟。初始中心位于 x = 200 mm 端面的 (77,54)、(77,58) mm。
+测区保持在单格内，积分观测行对各平移分量为多项式，Q3 至三次，
+Ritz 至 p 次。插值得到张量 Bernstein 系数，共同推进其有符号响应。
+相减时保持共同权重，各时钟段取系数区间的凸包。下表含上述割线误差，
+不含组装、浮点及连续体误差。单位 pm。
+
+| Space / 空间 | Gate 4 / 第四窗 | Gate 5 / 第五窗 | Shared 5−4 / 共用差 |
+|---|---|---|---|
+| Q3 n=1 | [−1.021,−0.585] | [98.899,104.848] | [99.816,105.537] |
+| Q3 n=2 | [0.088,0.152] | [41.628,62.996] | [41.477,62.907] |
+| Ritz p=3 | [5.792,6.715] | [135.750,139.705] | [129.744,133.201] |
+| Ritz p=4 | [−8.773,−6.869] | [68.687,92.806] | [77.429,99.749] |
+
+The two finer spaces still disagree in sign at gate 4 and have
+disjoint estimates at gate 5. For the fixed meshes use `radius_mm`
+from 0 to 2. At 2 mm the lower square just touches z = 50 mm.
+两较细空间第四窗仍反号，第五窗范围仍分离。固定网格下可设
+`radius_mm` 为 0 至 2，取 2 时下方测区恰触 z = 50 mm。

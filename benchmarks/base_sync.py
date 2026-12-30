@@ -46,7 +46,7 @@ def _propagate(square, projection, force, times, samples, mass_per_s, tau_s, ret
     operator[:, 2, 2] = -1/tau_s
     state = np.zeros((len(square), size))
     grid, inverse = np.unique(samples, return_inverse=True)
-    result = np.zeros_like(grid)
+    result = np.zeros(grid.shape + np.shape(projection)[:-1])
     bounds = []
     for i, (start, end) in enumerate(zip(times, times[1:])):
         state[:, 3] = force[i]
