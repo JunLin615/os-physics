@@ -2425,3 +2425,37 @@ n=4、128 模态，固定测区双窗共用 37.07 ms 延迟，再分别整体平
 （网格）。e=±0.5 µs 时直接差异低于 1.64e−19 m。两种参考精度
 在这些计算中相差小于 2e−43 m。离散时刻对照不提供统一舍入余量或
 连续体误差估计。
+
+### Joint mesh agreement at a common delay / 同一延迟下网格联合一致性
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for k in 128 192 193 194; do
+  python -Werror -m benchmarks.base_probe_brick_joint --count "$k"
+done
+```
+
+Slide both exposures together from −2 to 70 ms on Q2 n=4 and 5. In
+each clock cell intersect both signed affine window constraints using
+10 nm minus or plus the summed modal defect, assembly and interpolation
+allowances. Retain isolated points. At 128 modes the second window
+alone has an outer interval at 58.043–60.130 ms that disappears in
+the joint test. The first-window allowance exceeds 10 nm, so the empty
+inner set is inconclusive. Cuts at 192 and 193 split repeated modes
+on n=5 and n=4 respectively and remain unresolved.
+
+At 194 modes the joint inner interval is approximately [−2, 0.344] ms,
+the outer [−2, 1.610] ms. The conclusion assumes positive definite
+stored stiffness, exact arithmetic in propagation and estimates, and
+unchanged windows. It compares discrete models without bounding their
+distance to the continuum.
+
+Q2 n=4 和 5 的两曝光窗共同平移 −2 至 70 ms。各时钟格按 10 nm
+减去或加上模态缺陷、装配和插值余量总和，求两窗有符号仿射约束
+的交集并保留孤立点。128 模态第二窗独有的 58.043–60.130 ms
+外集区间在联合检验中消失。第一窗余量超过 10 nm，内集为空仍
+未决。192、193 模态分别在 n=5、4 切开重根，保留未决。
+
+194 模态联合内集约 [−2, 0.344] ms，外集约 [−2, 1.610] ms。
+假定存储刚度正定、推进与估计运算精确、窗口不变。离散模型对比
+未给出距连续体解的误差界。
