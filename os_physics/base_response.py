@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 import numpy as np
-from scipy.linalg import eigh, expm
+from scipy.linalg import eigh, expm, norm as vector_norm
 
 from scipy.sparse import diags
 from scipy.sparse.linalg import splu
@@ -56,6 +56,22 @@ def _harmonic_solution(operator, k, m, wi, frequency, force):
     return u
 
 
+def _check_undamped_response(operator, m, u, wi, frequency):
+    """Test the response direction for a nearby pole without a modal solve."""
+    scale = max(np.max(abs(u.real)), np.max(abs(u.imag)))
+    if not scale or not wi:
+        return
+    x = u.real/scale + 1j*(u.imag/scale)
+    # In mass-normalized coordinates, the generalized residual divided by
+    # the mode norm bounds the distance to the nearest squared frequency.
+    # For each P1 tetrahedron M >= diag(M)/2, also after assembly and
+    # restriction. Thus we can bound the dual norm without solving with M.
+    residual = vector_norm((operator @ x)/np.sqrt(.5*m.diagonal()))
+    norm = np.sqrt(np.vdot(x, m @ x).real)
+    if residual <= 1e-12*wi*wi*norm:
+        raise ValueError(f"undamped resonance near {frequency} Hz, check damping")
+
+
 def sparse_sweep(structure, source, drive_Hz, base_m_s2, mass_per_s, stiffness_s, observe,
                  *, base_imag_m_s2=None):
     """Direct complex sparse sweep with only selected nodes retained."""
@@ -76,6 +92,8 @@ def sparse_sweep(structure, source, drive_Hz, base_m_s2, mass_per_s, stiffness_s
     for i, wi in enumerate(w):
         operator = (1 + 1j*wi*b)*k + (-wi*wi + 1j*wi*a)*m
         u = _harmonic_solution(operator, k, m, wi, frequencies[i], force)
+        if not (a or b):
+            _check_undamped_response(operator, m, u, wi, frequencies[i])
         displacement[free] = u
         selected[i] = displacement.reshape(n, 3)[ids]
         errors.append(float(np.max(abs(operator @ u - force))))

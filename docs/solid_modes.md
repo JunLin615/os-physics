@@ -171,6 +171,43 @@ stiffness_nnz、mass_nnz 分别为自由系统刚度与质量矩阵非零元数�
 自由度，三个频点最大力残差低于 3e−13 N，两个观测节点的零频相对位移
 与静力重力解相差小于 2e−20 m。仅为单网格数值对照，未使用实测。
 
+### A small force residual near an undamped pole / 无阻尼共振附近的微小力残差
+
+In `studies/base_sweep.json`, set ρ to 1224 kg/m³, fix DOFs 9 and 10
+in addition to 0–8 and set both damping coefficients to zero. Use
+A = (0,0,0), B = (0,0,1) m/s² as in the phasor convention below.
+The remaining tip coordinate has stiffness 240000 N/m and mass 20.4 kg.
+At √(14400000/1224)/(2π) Hz there is no bounded harmonic solution.
+With `observe=[3]` the earlier sparse solve gave +438086664192i m
+with zero computed force residual on one build. The dense sweep
+rejected that frequency.
+
+For positive frequency and zero damping, the sparse sweep now also
+tests the computed nonzero response direction x. With D = diag(M)
+and r = (K − ω²M)x, the distance from ω² to the nearest generalized
+eigenvalue satisfies, in exact arithmetic,
+
+    min_j |λ_j − ω²| ≤ √(r* M⁻¹ r / (x* M x)) ≤ √(2 r* D⁻¹ r / (x* M x)).
+
+The first bound follows by expanding x in mass-normalized modes.
+The second uses M ≥ D/2 for each linear tetrahedron, preserved under
+assembly and restriction. Reject if the final estimate is at most
+10⁻¹² ω². This supplements the pivot check. Other responses can miss
+a pole, especially when the load does not excite it. No rounding
+error bound or spectrum search is implied.
+
+在 `studies/base_sweep.json` 中设密度 1224 kg/m³，在 0–8 以外再固定
+9、10 自由度，两项阻尼清零。按下文约定取 A = (0,0,0)、B = (0,0,1)
+m/s²。顶点剩余自由度刚度 240000 N/m、质量 20.4 kg，在上述解析共振频率
+没有有界谐响应。旧稀疏路径设 `observe=[3]` 一次得到 +438086664192i m，
+计算力残差恰为零，稠密路径拒绝该频点。
+
+现对正频、无阻尼、非零响应方向 x 增加上式检查。第一步将响应按质量
+归一化振型展开，第二步利用线性四面体质量矩阵满足 M ≥ diag(M)/2，
+组装并限制到自由分量仍成立。末项不超过 10⁻¹² ω² 时拒绝该频点，
+原主元判据保留。此估计未计舍入，也未搜索全谱，激励未覆盖的共振
+仍可能漏检。复算可用 `PYTHONPATH=.:tests python -Werror -m unittest test_sparse_sweep_pole`。
+
 ## Sparse base history · 稀疏基座时程
 
 Add `"observe":[3,0]` to studies/base_pulse.json and run the base_response
