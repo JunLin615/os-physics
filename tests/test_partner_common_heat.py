@@ -104,12 +104,23 @@ class CommonHeat(unittest.TestCase):
         self.assertLess(errors[1], errors[0]/5)
 
     def test_exchange_at_identical_uncertain_deposits(self):
+        self.check_exchange(0., strict=False)
+
+    def test_strict_reduction_between_moving_paths(self):
+        self.check_exchange(.001, strict=True)
+
+    def check_exchange(self, reference_shift, strict):
+        from fractions import Fraction
         from itertools import product
         from unittest.mock import patch
 
         fixtures.PressureHeating.setUpClass()
         a, b = fixtures.PressureHeating.rows
         paths = {"static": [a, a, a], "moving": [a, b, a]}
+        if reference_shift:
+            ref = copy.deepcopy(a)
+            ref["partner"]["platen_xyz_m"][:, 1] += reference_shift
+            paths = {"reference": [a, ref, a], "moving": [a, b, a]}
 
         def evaluate(bias, radius):
             def heat(yz, faces, plate, *args, **kw):
@@ -117,16 +128,46 @@ class CommonHeat(unittest.TestCase):
                 return dict(moving_platen_bins_J_m2=[[1.+d, 1.-d, 0., 0.]],
                             moving_radius_J_m2=[[radius, radius, 0., 0.]])
             with patch("benchmarks.shoe_partner_common_heat.trace", side_effect=heat):
-                return compare(paths, bins=1, share=.3, order=2)["pairs"][0]
+                return compare(paths, bins=1, share=.3, order=2)
 
         # Perturb the same deposits on both histories. Forward replays at
         # the four vertices give the support of this two-bin rectangle.
-        pair = evaluate([0., 0.], .5)
+        result = evaluate([0., 0.], .5)
+        pair, = result["pairs"]
         out = pair["shoe_out_change_J"]
-        extreme = max(abs(evaluate(p, 0.)["shoe_out_change_J"]-out)
+        extreme = max(abs(evaluate(p, 0.)["pairs"][0]["shoe_out_change_J"]-out)
                       for p in product([-.5, .5], repeat=2))
         self.assertGreater(extreme, 1e-12)
-        self.assertLess(extreme, pair["independent_radius_J"])
+
+        # Enumerate exact vertices of the recorded rows independently of
+        # both the greedy primal and weighted-median dual. One free sign
+        # per bin since the two equal radii must sum to zero in error.
+        def vertices(case):
+            terms = []
+            for h in case["history"]:
+                r = h["source_radius_J"]
+                i, j = [k for k, v in enumerate(r) if v]
+                self.assertEqual(r[i], r[j])
+                g = h["shoe_out_per_input"]
+                terms.append(Fraction(r[i])*(Fraction(g[i])-Fraction(g[j])))
+            return [sum(x*y for x, y in zip(signs, terms, strict=True))
+                    for signs in product([-1, 1], repeat=2)]
+
+        u, v = map(vertices, result["cases"].values())
+        shared = max(y-x for x, y in zip(u, v, strict=True))
+        independent = max(v)-min(u)
+        audit = pair["shared_support"]
+        self.assertEqual(audit["shared_J"], float(shared))
+        self.assertEqual(audit["independent_J"], float(independent))
+        self.assertEqual(audit["strict_reduction"], strict)
+        self.assertAlmostEqual(pair["independent_radius_J"], float(independent), delta=1e-18)
+        self.assertAlmostEqual(extreme, float(shared), delta=1e-18)
+        if strict:
+            self.assertLess(shared, independent)
+            self.assertLess(extreme, pair["independent_radius_J"])
+        else:
+            self.assertEqual(shared, independent)
+            self.assertEqual(audit["reduction_J"], 0.)
         for when in ("first", "last"):
             self.assertAlmostEqual(pair[f"exchange_{when}_J"], out, delta=1e-18)
             self.assertAlmostEqual(pair[f"exchange_{when}_radius_J"], extreme, delta=1e-18)
