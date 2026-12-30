@@ -92,3 +92,34 @@ def history(state, frames, density, duration, subdivisions, *, max_updates=16,
                                            beta_s=beta_s)
             yield full, info
         start = end
+
+
+def exposure(rows, start_s, end_s):
+    """Integrate a clipped window of the linear-velocity Newmark interpolant.
+
+    Use sampled angles as segment anchors. Report the maximum mismatch
+    between predicted and sampled right endpoints separately.
+    """
+    t, angle, rate = np.array([[row[key] for key in ("time_s", "tilt_nrad", "tilt_rate_nrad_s")]
+                               for row in rows], dtype=float).reshape(-1, 3).T
+    if (len(rows) < 2 or not np.isfinite([t, angle, rate]).all()
+            or not (np.diff(t) > 0).all() or not t[0] <= start_s < end_s <= t[-1]):
+        raise ValueError("expected finite ordered samples covering the entire exposure")
+    area = mismatch = 0.
+    bounds = []
+    for i, h in enumerate(np.diff(t)):
+        a, b = max(start_s, t[i])-t[i], min(end_s, t[i+1])-t[i]
+        if b <= a:
+            continue
+        u, v = angle[i], rate[i]
+        half_acc = .5*(rate[i+1]-v)/h
+        mismatch = max(mismatch, abs((u-angle[i+1])+h*(v+h*half_acc)))
+        mid = .5*(a+b)
+        area += (b-a)*(u+mid*v+half_acc*(mid**2+(b-a)**2/12))
+        for x in (a, b):
+            bounds.append(u+x*(v+half_acc*x))
+        if half_acc and a < -v/(2*half_acc) < b:
+            bounds.append(u-.25*v*v/half_acc)
+    return dict(start_s=start_s, end_s=end_s, mean_nrad=area/(end_s-start_s),
+                min_nrad=min(bounds), max_nrad=max(bounds),
+                endpoint_mismatch_nrad=mismatch)

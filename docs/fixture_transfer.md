@@ -1818,3 +1818,24 @@ changes within each step remain unresolved.
 第二个合成命令（4 ms，一致热容）更新与冻结压力的梯形均值分别为
 12.22360049、12.22359000 nrad。粗网格仅用于区分路径。未计阻尼和
 热弹功返热，步内压力演化未决。
+
+### Integrating the dynamic trace / 动态轨迹曝光积分
+
+With density supplied, `fixture_live` now reports endpoint
+`tilt_rate_nrad_s` and a separate `dynamic_exposure`. For a shorter
+window use `benchmarks.fixture_dynamic.exposure(run["history"], start_s,
+end_s)`. The window must lie within the recorded samples. In each
+step start at its recorded angle and integrate the linear interpolant
+of probe velocity. Integrate the resulting quadratic angle exactly
+up to floating point error over the window intersection and include
+interior stationary points when reporting extrema. Check the maximum
+right-end mismatch against the recorded angles. The existing top-level
+`mean_nrad` still uses trapezoids. Their difference describes interpolation
+sensitivity for this discrete solution only. It excludes time stepping
+and spatial error.
+
+指定密度后，端点增加角速度，并另报 `dynamic_exposure`。窗口必须在已
+记录的时段内。由每步初始角度和线性插值的角速度重建二次轨迹，按与曝光
+窗的交集直接积分，极值包含内部驻点，另报重建右端与记录值的最大差。
+顶层 `mean_nrad` 仍用梯形公式。两者差异仅反映当前离散解的插值敏感性，
+不包含推进和空间误差。

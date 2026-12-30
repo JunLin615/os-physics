@@ -145,6 +145,8 @@ def _mechanical(target, field, settings, depth, *, trace=None, reverse_z=False, 
         trace.update({k: result[k] for k in ("displacement_m", "mid_edges", "mid_displacement_m")})
     u = result["displacement_m"]
     i, j = model["metadata"]["probes"]
+    if linearization is not None:
+        linearization["probe_dofs"] = [3*i+2, 3*j+2]
     return (u[i][2]-u[j][2])/.008*1e9
 
 
