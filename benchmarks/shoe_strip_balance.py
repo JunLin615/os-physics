@@ -25,7 +25,7 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
            fraction=1., slope_W_KN=.01, tolerance_K=1e-14,
            shape=None, axis_fractions=None, lifts_m=None, entry=False, ramp=False, exchange_order=None,
            rock_rad=None, restart=None, final_rise_K=None, path_rise_K=None,
-           force_fronts=None, sample_normal=False, platen=None):
+           force_fronts=None, sample_normal=False, platen=None, sheet_path_K=None):
     """Extra y-shift of the platen at each endpoint, starting from zero anchors."""
     if not len(shifts_m) or not np.isfinite(shifts_m).all() or np.ndim(shifts_m) != 1:
         raise ValueError("supply one finite scalar shift per endpoint")
@@ -88,6 +88,10 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
         if restart is not None or durations_s is not None:
             raise ValueError("elastic platen requires a mechanical path")
         plate = Platen(yz, local, shape[1:], **platen)
+    if sheet_path_K is not None or (platen is not None and plate.sheet):
+        if (platen is None or not plate.sheet or sheet_path_K is None
+                or len(sheet_path_K) != len(shifts_m)):
+            raise ValueError("provide one sheet field per step for an expanding platen")
     if sample_normal and force_fronts is None:
         raise ValueError("normal sampling requires fixed material points")
     if force_fronts is not None:
@@ -131,6 +135,8 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
         if durations_s is not None:
             dt = durations_s[index]
             previous = rise.copy()
+        if sheet_path_K is not None:
+            plate.thermal = plate.sheet.loads(sheet_path_K[index], plate.u)
         field_records = records
         applied = base
         if path_rise_K is not None or (final_rise_K is not None and index == len(shifts_m)-1):

@@ -64,3 +64,53 @@ not transfer history to a new mechanical partner.
 (1/k + 厚度/E)，k 为单位面积弹簧刚度。高刚度极限也与刚性解吻合。
 合成对照仍有配对超限，横向加密与平板温致运动待查。匹配小位移假设下，
 未向新的力学配对传递历史。
+
+## Both bodies expand · 双面热胀
+
+Run with the same environment as above. Use 7 GPa, one mechanical layer
+and a 4 × 4 sheet initially 10 K above the stress-free temperature even
+at the two preload states. During the final 1 ms, replay both bodies
+until the largest nodal update over both histories is at most 1e−12 K.
+The first iterate freezes the platen at its initial temperature.
+The earlier zero expansion case retains its original convergence test.
+
+延用上面的环境。平板取 7 GPa、一层力学网格、4 × 4 热格，预载两态也
+高于无应力温度 10 K。末 1 ms 的两体温场历程迭代至最大节点变化不超过
+1e−12 K。首轮固定平板温度为初值。平板不热胀的旧例仍沿用原判据。
+
+```sh
+python -Werror -m benchmarks.shoe_strip_expansion
+python -Werror -m unittest test_shoe_strip_expansion
+```
+
+Temperature is P1 on each fine sheet triangle and uniform through
+thickness. Each coarse tetrahedron projects onto one half-square. Its
+vertical section has length equal to the layer thickness times the
+barycentric coordinate of the twice-projected vertex. The common diagonal
+ensures each fine triangle lies in one half. Three degree-two points
+integrate this length times temperature exactly for the thermal load.
+For total elastic energy the squared temperature term has a common
+coefficient and the lengths sum to the full thickness at every point.
+This gives exact total energy for these discrete fields, without claiming
+exact individual cell energies. Tests compare an affine field with volume
+integration and a central hat function with its analytic square integral.
+
+细三角形内温升线性，厚向均温。每个力学四面体投影为半个正方形，其厚度
+等于层厚乘投影重合顶点的重心坐标。对角线一致使细三角形不跨界，三点二次
+积分可精确求厚度与温升乘积。总弹性能中的温升平方项系数相同，各单元厚度
+逐点求和为板厚，故总量对该离散场积分精确，不保证逐单元能量精确。
+以仿射场体积分及内部帽函数平方解析积分核对。
+
+| Platen α 平板 (µ/K) | Compression 压紧 (N) | Mean chord 面均弦长 (nm) | Work 摩擦功 (nJ) | Shoe out 垫块流出 (µJ) |
+| --- | --- | --- | --- | --- |
+| 0 | 2.50665 | 5.3747 | 13.0475 | −211.915 |
+| 1 | 3.08479 | 5.2784 | 13.1387 | −271.937 |
+| 10 | 10.79846 | 0.9302 | 2.5604 | −905.283 |
+
+The larger compression at 10 µ/K accompanies shorter slip and lower
+frictional work. All three synthetic paths exceed the pairing limit at
+some point. This remains a small-motion sensitivity study. It excludes
+through-thickness thermal gradients and reversible thermoelastic heating.
+
+10 µ/K 工况压紧力较大，滑移较短，摩擦功反而较小。三条合成历程均曾
+配对超限。仅供小位移敏感性对照，忽略厚向温差与可逆热弹性热源。
