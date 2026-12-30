@@ -28,7 +28,7 @@ def primitive(coefficients, axis, end):
     return result
 
 
-def work(body, elastic, h, reduction=None):
+def work(body, elastic, h, reduction=None, *, extra_z_Pa=0):
     """Four-dimensional Legendre expansion with time as the last axis."""
     stress = [[defaultdict(int) for _ in range(3)] for _ in range(3)]
     axial = body[0].copy()
@@ -55,6 +55,13 @@ def work(body, elastic, h, reduction=None):
             if i == j:
                 for k in range(3):
                     stress[k][k][key] -= value
+    # A positive zz addition increases stiffness. Keep the isotropic
+    # complementary norm as a majorant, but use the actual trial stress.
+    if type(extra_z_Pa) is not int or extra_z_Pa < 0:
+        raise ValueError("require nonnegative integer z reinforcement")
+    if extra_z_Pa:
+        for key, value in gradient(elastic[2], 2):
+            stress[2][2][key] -= extra_z_Pa*value
     trace = defaultdict(int)
     square = defaultdict(int)
     for i, j in product(range(3), repeat=2):
@@ -70,10 +77,10 @@ def work(body, elastic, h, reduction=None):
     return h*value/(500*5*960000)
 
 
-def build(p, h, step, displacement, left, right):
+def build(p, h, step, displacement, left, right, *, drive=pulse, axes=(0, 2)):
     body = [defaultdict(int) for _ in range(3)]
     elastic = [defaultdict(int) for _ in range(3)]
-    for i, a, b in zip((0, 2), pulse(step*h), pulse((step+1)*h)):
+    for i, a, b in zip(axes, drive(step*h), drive((step+1)*h), strict=True):
         body[i][0, 0, 0, 0] = -600*(a+b)
         body[i][0, 0, 0, 1] = -600*(b-a)
     indices = product(range(3), range(2*p), range(p+1), range(p+1))

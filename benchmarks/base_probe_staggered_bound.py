@@ -1,0 +1,90 @@
+"""Rational continuum enclosures of the staggered patch exposures."""
+import argparse
+from fractions import Fraction as Q
+import json
+
+import numpy as np
+
+from .base_probe_airy import reduction
+from .base_probe_anisotropy import directional
+from .base_probe_continuum_clock import sqrt_up
+from .base_probe_continuum_residual import midpoint
+from .base_probe_exact_residual import build, lag, readout, work
+from .base_probe_fan import fan
+from .base_probe_ritz_integrals import analytic
+from .base_probe_staggered import DRIVE, TIMES, INITIAL_NM, WINDOWS
+
+
+def drive(t):
+    for a, b, start, end in zip(DRIVE, DRIVE[1:], TIMES, TIMES[1:]):
+        x, y = Q(str(start)), Q(str(end))
+        if x <= t <= y:
+            return tuple(((y-t)*Q(str(u))+(t-x)*Q(str(v)))/(y-x) for u, v in zip(a, b))
+    raise ValueError("drive ends at 40 ms")
+
+
+def study(p=2, steps=1, count=4):
+    if type(steps) is not int or steps < 1 or type(p) is not int or p < 2:
+        raise ValueError("positive integral steps per ms and degree >= 2 required")
+    h = Q(1, 1000*steps)
+    ends = [int(Q(str(t))/h) for t in WINDOWS[:, 1]]
+    if not np.array_equal(WINDOWS[:, 0], [0., *WINDOWS[:-1, 1]]) or any(
+            end*h != Q(str(t)) for end, t in zip(ends, WINDOWS[:, 1])):
+        raise ValueError("need contiguous aligned windows")
+    if any((Q(str(t))/h).denominator != 1 for t in TIMES):
+        raise ValueError("step crosses a drive knot")
+
+    mass, k, load, _ = analytic(p)
+    k += 480*directional(p, 90.)
+    acc = np.array([drive(i*h) for i in range(ends[-1]+1)], float).T
+    _, velocity = midpoint(np.asarray(mass, float), np.asarray(k, float),
+                           np.asarray(load[:, 1:], float), acc, 20., .0001, float(h))
+    patch = readout(p)
+
+    def project(vector, axis):
+        start = (axis+1)*len(patch)
+        return sum(a*b for a, b in zip(patch, vector[start:start+len(patch)], strict=True))
+
+    compliance = [fan(count, component=c)[0] for c in "yz"]
+    subtract = reduction(2, coupled=True)
+    u = [Q(0)]*len(velocity)
+    left = u.copy()
+    accumulated = Q(0)
+    states = [(Q(x, 10**9),)*2 for x in INITIAL_NM]
+    errors = [(Q(0),)*2 for _ in states]
+    rows = []
+    start = 0
+    for end in ends:
+        areas = [(Q(0),)*2 for _ in states]
+        radii = [Q(0)]*2
+        for i in range(start, end):
+            right = [Q(round(float(x)*10**14), 10**14) for x in velocity[:, i+1]]
+            for j in range(2):
+                v = project(left, j)
+                states[j], area = lag(h, states[j], project(u, j), v, (project(right, j)-v)/h)
+                areas[j] = tuple(x+y for x, y in zip(areas[j], area))
+            body, elastic = build(p, h, i, u, left, right, drive=drive, axes=(1, 2))
+            accumulated += work(body, elastic, h, subtract, extra_z_Pa=480)
+            for j, upper in enumerate(compliance):
+                limit = sqrt_up(upper*accumulated*5000)
+                errors[j], area = lag(h, errors[j], limit, Q(0), Q(0))
+                radii[j] += area[1]
+            left = right
+        width = (end-start)*h
+        lower = [(a-r)/width for (a, b), r in zip(areas, radii)]
+        upper = [(b+r)/width for (a, b), r in zip(areas, radii)]
+        rows.append(dict(end_s=str(end*h), cumulative_work_J_s=str(accumulated),
+                         lower_m=list(map(str, lower)), upper_m=list(map(str, upper)),
+                         approximate_trial_m=[float(a/width) for a, _ in areas],
+                         approximate_radius_m=[float(r/width) for r in radii]))
+        start = end
+    return dict(p=p, steps_per_ms=steps, count=count, axes=["y", "z"],
+                compliance_m_N=list(map(str, compliance)), rows=rows)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--p", type=int, default=2)
+    parser.add_argument("--steps", type=int, default=1)
+    parser.add_argument("--count", type=int, default=4)
+    print(json.dumps(study(**vars(parser.parse_args())), allow_nan=False))

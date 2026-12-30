@@ -20,10 +20,13 @@ def work(v, w):
     return 2500**2*volume*(dot**2-trace/Q(5))/960000
 
 
-def fan(count=5, scale=10**9):
+def fan(count=5, scale=10**9, *, component="z"):
     """Propose weights in binary64, repair all three traction equations exactly."""
     if type(count) is not int or count < 2 or type(scale) is not int or scale < 1:
         raise ValueError("need at least two directions per axis and a positive integer scale")
+    if component not in ("y", "z"):
+        raise ValueError("require y or z traction")
+    target = (0, int(component == "y"), int(component == "z"))
     axis = [Q(2*i, 5*(count-1)) for i in range(count)]
     rays = [(a-Q(1, 20), b-Q(3, 20)) for a, b in product(axis, repeat=2)]
     gram = [[work(v, w) for w in rays] for v in rays]
@@ -31,13 +34,13 @@ def fan(count=5, scale=10**9):
     A = np.array(traction, dtype=float)
     K = np.block([[np.array(gram, dtype=float), A.T], [A, np.zeros((3, 3))]])
     rhs = np.zeros(len(K))
-    rhs[-1] = 1.
+    rhs[-3:] = target
     trial = np.linalg.solve(K, rhs)[:-3]
     c = [Q(round(float(t)*scale), scale) for t in trial]
 
     def defects():
         return [value-sum(a*b for a, b in zip(row, c, strict=True))
-                for value, row in zip((0, 0, 1), traction, strict=True)]
+                for value, row in zip(target, traction, strict=True)]
 
     dx, dy, dz = defects()
     # Use the lower corner and two neighboring corners of the slope rectangle.

@@ -11,7 +11,8 @@ from .base_sync import _propagate
 TIMES = np.array([0., .002, .005, .008, .013, .040])
 DRIVE = np.array([[0., 0.], [1., 0.], [0., -.8], [-.6, 0.], [0., 0.], [0., 0.]])
 WINDOWS = np.array([[0., .004], [.004, .011], [.011, .033]])
-INITIAL = np.array([40., -25.])*1e-9
+INITIAL_NM = (40, -25)
+INITIAL = np.array(INITIAL_NM)*1e-9
 TAU = .005
 
 

@@ -101,16 +101,21 @@ def trial(p, steps):
     times = np.arange(100*steps+1)*h
     acc = np.array([np.interp(times, drive["times_s"], x)
                     for x in np.asarray(drive["support_m_s2"]).T])
+    u, v = midpoint(M, K, load, acc, alpha, beta, h)
+    return data, h, acc, u, v
+
+
+def midpoint(M, K, load, acc, alpha, beta, h):
     # Implicit midpoint supplies knots only. Reconstruct a C1 polynomial trial.
     system = cho_factor((1+h*alpha/2)*M+(h*beta/2+h*h/4)*K)
-    u = np.zeros((len(M), len(times)))
+    u = np.zeros((len(M), acc.shape[1]))
     v = np.zeros_like(u)
-    for k in range(len(times)-1):
+    for k in range(acc.shape[1]-1):
         mid = cho_solve(system, M @ v[:, k]-h/2*(
             K @ u[:, k]+load @ (acc[:, k]+acc[:, k+1])/2))
         u[:, k+1] = u[:, k]+h*mid
         v[:, k+1] = 2*mid-v[:, k]
-    return data, h, acc, u, v
+    return u, v
 
 
 def study(p=2, steps=2, tiles=2, count=4):
