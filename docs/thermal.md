@@ -1754,3 +1754,32 @@ thermal_pulses 两节点初温升零、单段、热容对角、热导严格对�
 共用平移波形，为假时各自独立，浮点读数另设 waveform_ids。
 完整的首减次末温差界见 end_difference_K 和 modal_difference_K，
 后者取两种界的交集，本合成例为 [−43.412,−39.946] mK。
+
+### Delayed two-node exposure / 双节点延时曝光
+
+After installation run from the checkout
+
+```sh
+python -c 'import json; d=json.load(open("examples/pulse_pair.json")); d["pair_reference"]["exposure_s"]=[1,2]; print(json.dumps(d))' | os-physics - --fields pair_reference
+```
+
+Optional `exposure_s=[a,b]` in `asymmetric_pair` or the JSON pair reference
+averages T1−T2 over a rectangular gate from a to b seconds **after** the
+segment (0 ≤ a < b). Heat input stops, conductances and capacities stay
+fixed. In this synthetic example the end interval [−43.412,−39.946] mK
+becomes [−4.195,−4.071] mK in the delayed exposure. These are separate
+marginal enclosures. Subtracting endpoints need not give attainable changes.
+
+Each exponential mode at rate r gets the mean factor
+exp(−ra)(1−exp(−r(b−a)))/(r(b−a)), with limit one at zero.
+Bound it at both rate endpoints before combining common waveforms.
+For equal bath decay rates only the difference mode contributes. For a
+nonzero rate gap below the resolution of the modal decomposition, retain
+the passive total-energy bound. No probe lag or uncertainty in the gate.
+
+在段结束后 a 至 b 秒（0 ≤ a < b）对 T1−T2 做矩形窗平均。停止加热，
+热导和热容不变。上述合成例末值 [−43.412,−39.946] mK，延时曝光均值
+[−4.195,−4.071] mK。分别包围两个读数，端点之差未必可达。
+各衰减模态按上式取窗平均，零速率因子为一。先按速率两端包围，再合并共用波形。
+对浴衰减率相等时仅用差模，非零模态间隔过小时退回无源总能量界。
+未计探头滞后及曝光计时误差。
