@@ -33,6 +33,8 @@ def sources(rows, share=.5, *, level=None, steps=None, bins=None):
             raise ValueError("positive bin count required")
         L = np.zeros((bins, len(yz)))
         R = np.zeros_like(L)
+        moving = np.zeros_like(L)
+        radius = np.zeros_like(L)
     force = np.zeros(2)
     loss = dict(active=0., open=0., outside=0.)
     storage = dict(exit=0., entry=0.)
@@ -45,6 +47,8 @@ def sources(rows, share=.5, *, level=None, steps=None, bins=None):
             released = w*np.asarray(r["last_platen_bins_J_m2"])
             L[:, face] += share*released.sum(axis=1)[:, None]*N
             R += (1-share)*released
+            moving += (1-share)*w*np.asarray(r["moving_platen_bins_J_m2"])
+            radius += (1-share)*w*np.asarray(r["moving_radius_J_m2"])
         count += 1
         area += w
         work = w*r["loss_J_m2"][-1]
@@ -66,7 +70,9 @@ def sources(rows, share=.5, *, level=None, steps=None, bins=None):
     ref = states[-1]["clipped"]["reference_m2"]
     if abs(area-ref) > 1e-10*ref:
         raise ArithmeticError("incomplete reference area")
-    history = {} if bins is None else dict(shoe_bins_J=L.tolist(), platen_bins_J=R.tolist())
+    history = {} if bins is None else dict(
+        shoe_bins_J=L.tolist(), platen_bins_J=R.tolist(), moving_platen_bins_J=moving.tolist(),
+        moving_radius_J=radius.tolist())
     return dict(**history, unresolved_cap_N=unresolved, samples=count, active_samples=active_count, level=level, steps=steps,
                 share=share, reentry=reentry, work_J=sum(loss.values()), by_end_J=loss,
                 area_m2=area, mean_slip_m=slip/area, edge_storage_J=storage,

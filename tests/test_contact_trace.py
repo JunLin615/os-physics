@@ -34,6 +34,26 @@ class MaterialTrace(unittest.TestCase):
             np.testing.assert_allclose(bins.sum(axis=1), [0., 0., first, .01], atol=1e-15)
             np.testing.assert_allclose(bins.sum(axis=0), r["platen_weights_J_m2"][-1])
 
+    def test_material_allocation(self):
+        yz = np.array([[0., 0.], [1., 0.], [0., 1.], [1., 1.]])
+        f = [[0, 1, 3], [0, 3, 2]]
+        plate = np.column_stack([np.zeros(4), yz])
+        x = np.array([plate, plate+[0., .2, 0.], plate])
+        # During reverse sliding reference y runs uniformly from
+        # .04 to .1 on the platen, z=.5 and work=.012 J/m².
+        exact = .012*np.array([.5, 0., .43, .07])
+        previous = np.inf
+        for n in (4, 16, 64):
+            r = trace(yz, f, x, [[1., .1, .5]]*3, [.1, .5], 1., 10., .2,
+                      reentry="carried", last_bins=n)
+            centre = np.sum(r["moving_platen_bins_J_m2"], axis=0)
+            radius = np.sum(r["moving_radius_J_m2"], axis=0)
+            self.assertTrue((abs(centre-exact) <= radius+1e-16).all())
+            self.assertAlmostEqual(centre.sum(), exact.sum())
+            self.assertLess(radius.max(), previous)
+            previous = radius.max()
+        self.assertGreater(abs(r["platen_weights_J_m2"][-1][3]-centre[3]), radius[3])
+
     def test_inside_step(self):
         yz = np.array([[0., 0.], [1., 0.], [0., 1.]])
         x = np.array([np.column_stack([np.zeros(3), yz])]*2)
