@@ -77,3 +77,25 @@ class Residual(unittest.TestCase):
         row = estimate(field, loads, 2, w/(2*np.pi), .25, .5, reference=ref, refined=u)
         self.assertLess(max(row["refined_balance_m_N"]["difference"]["magnitude"]), 1.e-12)
         self.assertGreater(max(row["balance_m_N"]["difference"]["magnitude"]), .1)
+
+    def test_reapply_signed_correction(self):
+        from scipy.sparse.linalg import splu
+        from benchmarks.fixture_modal_residual import reapplied
+        # Deliberately inexact primal and receiver approximations.
+        mass = np.diag([1., 2.])
+        bulk = np.diag([4., 3.])
+        tangent = bulk+np.ones((2, 2))
+        field = dict(tangent_free=csc_matrix(tangent), bulk_free=csc_matrix(bulk),
+                     mass_free=csc_matrix(mass))
+        loads = np.array([[1., .25], [0., .75]])
+        w, alpha, beta = 2., .25, .125
+        a = tangent-w*w*mass+1j*w*(alpha*mass+beta*bulk)
+        metric = splu(csc_matrix(tangent+(w*w*beta/alpha)*bulk))
+        exact = np.linalg.solve(a, loads)
+        q = exact+np.array([[.01j, .02], [.02, .01j]])
+        row = reapplied(field, loads, q, w, alpha, beta, metric)
+        correction = np.array(row["real_m_N"])+1j*np.array(row["imag_m_N"])
+        np.testing.assert_allclose(correction, q.T@(loads[:, 0]-a@q[:, 0]))
+        difference = loads.T@(exact[:, 0]-q[:, 0])
+        self.assertTrue(np.all(abs(difference-correction) < row["remainder_m_N"]))
+        self.assertTrue(np.all(abs(difference) < row["radius_m_N"]))

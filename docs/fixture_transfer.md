@@ -3417,3 +3417,35 @@ does not account for rounding in the reduced residual or its bound.
 从 9.85e−11、1.30e−8 nm/N 降至 1.51e−11、5.49e−9 nm/N。
 两频点三面域仍均超出原估计。未经修正的差值相对前次也发生变化。
 尚未计入降阶残差及估计值计算中的舍入误差。
+
+### Reapply the reduced field / 对降阶位移重施算子
+
+Use the same command with three iterations. The original residual
+reuses AV and forms f−(AV)c for a basis V and coefficients c. Under
+reapplied, first store q=Vc, then form r=f₀−Aq₀ and sⱼ=fⱼ−Aᵀqⱼ in
+complex long double. The real and imaginary fields report the signed
+correction qⱼᵀr in m/N. The remainder estimate is
+√(1+γ²) ‖r‖H⁻¹ ‖sⱼ‖H⁻¹ under the assumptions above. The radius adds
+the magnitude of the correction. Metric solves use double precision.
+Compare the refined reference difference to the radius, then subtract
+the complex correction and compare the remaining magnitude to the
+remainder. These checks do not use the reference to set the estimates.
+
+仍用三次迭代的命令。原算法复用 AV，以基 V 和系数 c 计算 f−(AV)c。
+reapplied 先保存 q=Vc，再用复长双精度计算原方程和转置残差 r、sⱼ。
+实虚部给出带符号修正 qⱼᵀr（m/N）。在上文假设下，余项按上式估计，
+度量矩阵求解用双精度。半径再加修正的模。用修正后全阶参照的差值
+核对半径，减去复修正后再核对余项。估计不使用参照值。
+
+At dimension 24 the 10 and 20 kHz driven radii become 2.790e−11 and
+8.694e−9 nm/N. After subtracting the correction, differences are
+6.16e−13 and 2.34e−10 nm/N against 1.329e−11 and 3.083e−9 nm/N.
+All six comparisons now fit both estimates in this run. Original
+exceedances remain visible. The two calculations differ at roundoff
+scale. Neither provides a floating-point enclosure or a check of
+changes in the active contact set.
+
+维数 24 时 10、20 kHz 受载区半径变为 2.790e−11、8.694e−9 nm/N。
+扣除修正后差值为 6.16e−13、2.34e−10 nm/N，余项估计分别为
+1.329e−11、3.083e−9 nm/N。本次六项均落入两种估计。保留原越界，
+两种算法差别位于舍入量级。均未包络浮点误差或检验活动接触区改变。

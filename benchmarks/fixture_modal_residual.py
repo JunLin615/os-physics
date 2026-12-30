@@ -61,6 +61,32 @@ def discrepancy(field, loads, q, reference, w, alpha, beta):
                 direct=pack(direct_part), dual=pack(remainder), closure=pack(closure))
 
 
+def _norm(metric, residual):
+    squares = sum((part*metric.solve(part.astype(float))).sum(axis=0)
+                  for part in (residual.real, residual.imag))
+    if not np.all(np.isfinite(squares) & (squares >= 0)):
+        raise ValueError("invalid dual norm")
+    return np.sqrt(squares)
+
+
+def reapplied(field, loads, q, w, alpha, beta, metric):
+    """Reconstruct primal and transposed residuals from stored displacements."""
+    apply = _action(field, w, alpha, beta)
+    z = np.asarray(q, np.clongdouble)
+    primal = loads[:, 0]-apply(z[:, 0])
+    dual = loads-apply(z, True)
+    try:
+        product = np.hypot(1., w/alpha)*_norm(metric, primal)*_norm(metric, dual)
+    except ValueError as exc:
+        return dict(unresolved=str(exc))
+    centre = z.T@primal
+    return dict(mantissa_bits=int(np.finfo(np.longdouble).nmant+1),
+                real_m_N=centre.real.astype(float).tolist(),
+                imag_m_N=centre.imag.astype(float).tolist(),
+                remainder_m_N=product.astype(float).tolist(),
+                radius_m_N=(abs(centre)+product).astype(float).tolist())
+
+
 def estimate(field, loads, count, hz, alpha, beta, enrich=0, *, reference=None, refined=None):
     """Real load columns in free coordinates. Bound complex errors in exact arithmetic."""
     if not (0 < hz < np.inf and 0 < alpha < np.inf and 0 <= beta < np.inf
@@ -107,8 +133,19 @@ def estimate(field, loads, count, hz, alpha, beta, enrich=0, *, reference=None, 
     radius = abs(correction)+np.hypot(1., gamma)*np.sqrt(squares[0])*np.sqrt(squares)
     details = {} if reference is None else dict(
         balance_m_N=discrepancy(field, loads, q, reference, w, alpha, beta))
+    details["reapplied"] = reapplied(field, loads, q, w, alpha, beta, metric)
     if refined is not None:
         balance = discrepancy(field, loads, q, refined, w, alpha, beta)
+        audit = details["reapplied"]
+        if "unresolved" not in audit:
+            delta = balance["difference"]
+            corrected = np.hypot(np.subtract(delta["real"], audit["real_m_N"]),
+                                 np.subtract(delta["imag"], audit["imag_m_N"]))
+            audit.update(refined_after_correction_m_N=corrected.tolist(),
+                         outside_remainder=np.flatnonzero(
+                             np.greater(corrected, audit["remainder_m_N"])).tolist(),
+                         outside_radius=np.flatnonzero(
+                             np.greater(delta["magnitude"], audit["radius_m_N"])).tolist())
         details.update(refined_balance_m_N=balance, refined_outside_radius=np.flatnonzero(
             np.greater(balance["difference"]["magnitude"], radius)).tolist())
     return dict(**details, dimension=v.shape[1], real_m_N=response.real.tolist(), imag_m_N=response.imag.tolist(),
