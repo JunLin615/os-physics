@@ -6047,3 +6047,25 @@ with no change to mechanical pairing or loads.
 两个合成记录各 1 J，y 差为 ±d，d 为 10 mm 宽度的四分之一。容差 d/2，
 偏移范围 [−d,d]。各自选可匹配 2 J，共用偏移最多 1 J，零偏移两者均不配。
 只核验读数配准，不改变力学配对和载荷。
+
+### Adaptive maximum / 自适应最大匹配功
+
+Use `--splits 12 --depth 36` in place of the uniform division
+option for `benchmarks.shoe_registration_flow`. At each split,
+bisect the interval with the highest upper bound. Evaluate the
+midpoint as a feasible common shift and cap both child bounds by
+the parent's bound. Keep every sibling and return exact rational
+interval endpoints. This mode computes only the maximum.
+
+For the four synthetic files with ±1 fm y offset and 1 fm tolerance,
+the 13 intervals give [306.535324,306.546583] µJ. One sample
+at +603/1024 fm supplies the lower bound. Independent shifts
+can achieve at least 310.940914 µJ. This gap concerns matched
+work under nominal rates. It does not measure heat error.
+
+在原四文件命令中改用 `--splits 12 --depth 36`，每次二分上界最大的
+区间，用中点作可行见证，子区间上界再取父上界限制。保留所有兄弟区间
+并输出有理端点。此模式只求最大值。合成资料共用 y 平移 ±1 fm，
+容差 1 fm，13 个区间给出 [306.535324,306.546583] µJ，
+下界见证 +603/1024 fm。独立平移至少可匹配 310.940914 µJ。
+差值仅针对标称流率下的匹配功，不能当作热量误差。
