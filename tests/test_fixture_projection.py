@@ -1,48 +1,54 @@
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
-from benchmarks.fixture_cooling import study
-from benchmarks.fixture_cuts import quadrature
-from benchmarks.fixture_feedback import _shoe_readout, study as feedback, shoe_projection
-from benchmarks.fixture_transfer import SIZE, basis, mesh
+from benchmarks.fixture_hex import Fixture, _thermal_basis
+from benchmarks.fixture_projection import study
 
 
-class ShoeProjection(unittest.TestCase):
-    def test_hinge_and_virtual_work(self):
-        thermal, solid = (20, 4, 1), (10, 2, 1)
-        xyz, nodes = (np.array(mesh(shape, SIZE, "bench")["nodes_m"])
-                      for shape in (thermal, solid))
-        base, area, _, _ = quadrature(-np.ones((3, 5)), "P1", 2, 12)
-        P = shoe_projection(base, area, basis(base, thermal, "P1"), solid, nodes)
-        points = np.array([[.018, .001, 0], [.019, .002, 0], [.020, .008, 0]])
-        G = _shoe_readout(points, solid, P)
-        # On a single Q1 cell, projecting |u-1/2| gives its constant mean.
-        field = np.abs((xyz[:, 0]-.019)/.002)
-        np.testing.assert_allclose(G @ field, .25, atol=1e-14)
-        np.testing.assert_allclose(G @ xyz, points, atol=1e-15)
-        np.testing.assert_allclose(G @ np.ones(len(xyz)), 1.)
-        q = np.array([0., 0., 1.])
-        loads = G.T @ q
-        self.assertLess(min(loads), -1.e-3)
-        self.assertAlmostEqual(loads @ field, q @ (G @ field))
-        self.assertAlmostEqual(loads.sum(), 1.)
+class ThermalProjection(unittest.TestCase):
+    def test_face_load_and_moments(self):
+        # A unit load at a face center shares equally between its corners.
+        grid = np.arange(5*3*3).reshape(5, 3, 3)
+        load = np.zeros(grid.size)
+        load[grid[3, 1, 0]] = 1.
+        lift, top = _thermal_basis(grid.shape, (1, 1, 2))
+        projected = (lift.T @ load).reshape(3, 2, 3)
+        target = np.zeros_like(projected)
+        target[1:, :, 0] = .25
+        np.testing.assert_array_equal(projected, target)
+        np.testing.assert_array_equal(top, np.arange(2, 18, 3))
+        for coordinate in np.indices(grid.shape):
+            coarse = coordinate[::2, ::2, :]
+            np.testing.assert_array_equal(lift @ coarse.ravel(), coordinate.ravel())
 
-    def test_projected_pair(self):
-        args = dict(thermal_plane=2, thermal_layers=1, mechanical_plane=1,
-                    mechanical_layers=1, mechanical_cooling=True, adjoint=True,
-                    project_shoe=True)
-        result = study(**args)
-        self.assertLess(result["gradient_minus_uniform"]["max_abs_delta_K"], 2e-9)
-        for label in ("uniform", "gradient"):
-            run = result[label]
-            self.assertEqual(run["extra_temperature"], "projected Q1")
-            self.assertLess(abs(run["history"][-1]["balance_W"]), 1e-9)
-            frozen = run["frozen"]["adjoint"]
-            self.assertGreater(frozen["loaded_nodes"], 6)
-            self.assertLess(abs(frozen["power_error_W"]), 1.e-14)
-            np.testing.assert_allclose(frozen["moment_error_Wm"], 0., atol=1e-15)
+    def test_analytic_conduction_and_balance(self):
+        for degrees in ((1, 1, 1), (2, 2, 1), (1, 1, 2)):
+            model = Fixture(thermal_orders=degrees)
+            row = model.solve(gap_nm=1000., bath_K=299.)
+            self.assertAlmostEqual(row["total_W"], .4, places=10)
+            self.assertAlmostEqual(row["shoe_W"], .04, places=10)
+            self.assertLess(abs(row["balance_W"]), 1e-10)
+            coupled = model.solve(gap_nm=17.21, curve_order=12)
+            self.assertGreater(coupled["compression_N"], 0.)
+            self.assertLess(abs(coupled["balance_W"]), 1e-10)
 
-    def test_requires_adjoint(self):
+    def test_failed_runs_leave_partial_contrasts(self):
+        with patch("benchmarks.fixture_projection.brick", side_effect=[
+                dict(tilt_rad=2e-9), ArithmeticError("cut"), dict(tilt_rad=3e-9),
+                dict(tilt_rad=1e-9)]), patch(
+                    "benchmarks.fixture_projection.summarize", side_effect=ValueError("tet")):
+            result = study(tetra=True, limit_nrad=1.)
+        self.assertEqual(result["rows"][1]["unresolved"], "cut")
+        self.assertEqual(result["rows"][0]["margin_nrad"], -1.)
+        self.assertEqual(result["thermal_effects_nrad"],
+                         dict(base=2., p=1., z=None, pz=None))
+        self.assertIsNone(result["Q1_brick_minus_P1_tet_nrad"])
+
+    def test_invalid(self):
+        for orders in ((1, 2), (True, 1, 2), (3, 2, 2)):
+            with self.assertRaises(ValueError):
+                Fixture(thermal_orders=orders)
         with self.assertRaises(ValueError):
-            feedback(method="P1", trilinear=True, mechanical_cooling=True, project_shoe=True)
+            study(limit_nrad=float("nan"))
