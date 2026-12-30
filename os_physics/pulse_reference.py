@@ -261,6 +261,9 @@ def mode_history(capacity, initial, segments, spec):
     By default each segment has its own densities independent of prior segments.
     Positive scalar decay propagators preserve the ordering of initial energy.
     """
+    if isinstance(spec, dict) and "terms" in spec:
+        from ._shared_pulse import projection
+        return projection(capacity, initial, segments, spec)
     if isinstance(spec, dict) and "rates_per_s" in spec:
         from ._mode_residual import history as residual_history
         return residual_history(capacity, initial, segments, spec)

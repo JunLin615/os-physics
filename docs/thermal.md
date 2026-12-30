@@ -1240,3 +1240,56 @@ case["mode_references"] = {"storage": dict(weights=[1]*3, rates_per_s=[0]*3)}
 print(solve(case)["mode_references"])
 PY
 ```
+
+### Signed combinations across windows / 跨窗有符号组合
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.pulse_projection
+```
+
+In thermal_pulses use a named mode_references entry like
+
+```json
+{"terms":[{"weights":[1,0],"rates_per_s":[1,2]},{"weights":[0,-1]}],
+ "window_gains":[1,-1]}
+```
+
+All terms and segments share one normalized relative pulse density.
+Include signs in the dimensionless mode weights. Supply trial rates
+only for terms needing a residual budget. Sum the exponential kernels
+before bounding curvature. The end_J and integral_J_s entries describe
+the current endpoint and current segment integral of the sum of the
+energy projections. window_J_s accumulates segment integrals multiplied
+by dimensionless gains (default all ones). Use zero to skip a segment
+without resetting the state. Align window edges with segment boundaries.
+
+joint intersects the resulting enclosure with separate, the sum of the
+individual mode or segment intervals. residual_upper already enters joint
+as a radius in the enclosing field's units. Residual errors are added with
+absolute gains. A common density does not imply a common residual.
+These are marginal intervals, without a guarantee of simultaneous
+attainment, mesh accuracy or coverage of the floating solver's errors.
+
+所有项与各段共用同一相对脉冲密度。正负号写入无量纲模态权重，只有
+需要残差预算的项才指定逐段试算率。先合并指数核再约束曲率。end_J
+和 integral_J_s 分别给出各能量投影之和的本段末值及本段积分。
+window_J_s 按逐段增益累计积分，默认全一，填零可跳过一段且保留状态。
+窗边界须与段边界对齐。joint 与分项、分段独立相加的 separate 求交，
+已计入同单位的残差半径 residual_upper。残差按增益绝对值累加。
+各区间端点未必能同时达到，不覆盖网格与浮点求解器误差。
+
+For the first segment with no leak and density 2 on [0,¼] and [¾,1],
+summing the following contributions separately for k=1 and 2 in
+binary64 and subtracting gave 0.1701084397971513 J, below the lower
+bound 0.17010843979715132 J. Keep this floating discrepancy distinct
+from the high precision endpoint check in test_pulse_projection.
+
+```python
+from math import exp
+def endpoint(k):
+    return sum(2*(exp(-k*(1-b))-exp(-k*(1-a)))/k for a,b in [(0,.25),(.75,1)])
+print(endpoint(1)-endpoint(2))
+```
+
+首段无漏热且两端各四分之一秒密度为 2 时，上式双精度相减比区间下界
+低一个浮点间距。保留该差异，高精度端点另行检查。
