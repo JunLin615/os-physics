@@ -22,7 +22,48 @@ def _apply(rows, x):
     return [sum((v*x[j] for j, v in row), Q(0)) for row in rows]
 
 
-def refine(k, f, b, stiffness, gap, steps):
+def _defect(rows, inverse):
+    """Exact infinity norms of I-A R and R for dyadic sparse A and dense R."""
+    scale = max(float(v).as_integer_ratio()[1] for row in inverse for v in row)
+    dense = []
+    for row in inverse:
+        ratios = [float(v).as_integer_ratio() for v in row]
+        dense.append(np.array([p*(scale//q) for p, q in ratios], dtype=object))
+    norm = Q(max(sum(abs(row)) for row in dense), scale)
+    defect = Q(0)
+    for i, row in enumerate(rows):
+        unit = max((v.denominator for v in row.values()), default=1)
+        # All denominators divide the largest power of two. Products and
+        # sums stay Python integers even beyond the machine integer range.
+        product = np.zeros(len(rows), dtype=object)
+        for j, v in row.items():
+            product += (v.numerator*(unit//v.denominator))*dense[j]
+        product[i] -= unit*scale
+        defect = max(defect, Q(sum(abs(product)), unit*scale))
+    return defect, norm
+
+
+def _check(bulk, normal, springs, excess, residual, inverse):
+    """Prove strict signs at a nearby root of the represented sampled system."""
+    rows = [dict(row) for row in bulk]
+    for row, spring, d in zip(normal, springs, excess):
+        if d > 0:
+            for i, a in row:
+                for j, b in row:
+                    rows[i][j] = rows[i].get(j, Q(0))+a*spring*b
+    defect, norm = _defect(rows, inverse)
+    report = dict(defect_inf=float(defect), inverse_candidate_inf_m_N=float(norm),
+                  strict_signs=False)
+    if defect < 1:
+        radius = norm*max(map(abs, residual))/(1-defect)
+        margins = [abs(d)-radius*sum(abs(v) for _, v in row)
+                   for d, row in zip(excess, normal)]
+        report.update(displacement_radius_m=float(radius), margin_m=float(min(margins)),
+                      strict_signs=min(margins) > 0)
+    return report
+
+
+def refine(k, f, b, stiffness, gap, steps, *, check=False):
     """Undamped Newton corrections with exact residuals on stored operators."""
     if type(steps) is not int or steps < 0:
         raise ValueError("choose nonnegative correction count")
@@ -46,11 +87,17 @@ def refine(k, f, b, stiffness, gap, steps):
         x = [v+Q(float(d)) for v, d in zip(x, dx)]
     rounded = np.array(x, float)
     stored = [v-Q(gap) for v in _apply(normal, list(map(Q, rounded.tolist())))]
-    return dict(history=history, rounded_active=[i for i, d in enumerate(stored) if d > 0],
+    extra = {}
+    if check:
+        tangent = k+b.T @ diags(stiffness*np.array([d > 0 for d in excess])) @ b
+        direct = _sparse.factor(tangent, "final contact tangent")
+        inverse = np.column_stack([direct(e) for e in np.eye(len(f))])
+        extra["check"] = _check(bulk, normal, springs, excess, residual, inverse)
+    return dict(history=history, **extra, rounded_active=[i for i, d in enumerate(stored) if d > 0],
                 projected_active=np.flatnonzero(b @ rounded > gap).tolist())
 
 
-def audit(offset, steps=4):
+def audit(offset, steps=4, *, check=False):
     model = coupon()
     gap = 2.4e-6+offset*ulp(2.4e-6)
     model["anchors"]["right"]["stop"]["gap_m"] = gap
@@ -62,7 +109,7 @@ def audit(offset, steps=4):
             raise ValueError("expected homogeneous supports")
         b, area, _, patches = _stops._samples(groups, x, cells, edges, len(u))
         (_, _, spring, _, _), = patches
-        row.update(refine(t.T @ k @ t, t.T @ f, b @ t, area*spring, gap, steps))
+        row.update(refine(t.T @ k @ t, t.T @ f, b @ t, area*spring, gap, steps, check=check))
         result = original(groups, x, cells, edges, k, f, u, t, hint)
         row["native"] = dict(active=np.flatnonzero(b @ u > gap).tolist(),
                              compression_N=-result[1][0]["normal_force_N"])
@@ -82,5 +129,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--offsets", type=int, nargs="+", default=[16, 23, 25])
     parser.add_argument("--steps", type=int, default=4)
+    parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    print(json.dumps([audit(i, args.steps) for i in args.offsets], allow_nan=False))
+    print(json.dumps([audit(i, args.steps, check=args.check) for i in args.offsets], allow_nan=False))
