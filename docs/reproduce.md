@@ -812,3 +812,24 @@ about −3.46 × 10⁻¹⁰ J even though the balance residual was much smaller.
 限合成双入口算例。第 14 号区间热账残差的符号跟随七个拟合参数，双向固定后
 残差和总输出热量均复现。与独立温度坐标生成器相比，输出热量差约
 −3.46 × 10⁻¹⁰ J。局部热账闭合程度不能替代输出热量的误差估计。
+
+### Replay a cluster / 复算近频模态组
+
+```sh
+# Environment A, then B
+python -m benchmarks.replay_cluster ../records/modal_design.json > ../cluster.json
+python -m benchmarks.replay_cluster ../records/modal_design.json --reference ../cluster.json
+```
+
+Compare the channel projections before noise whitening. For each layout
+inspect principal angles after whitening, rank and normalized errors
+on omitted channels. The center layout lacks rank. In #814 all nine
+frequencies and channel projections were identical across environments.
+The tip, split and all-channel target spaces gave angles below 8 × 10⁻¹⁶ rad.
+The leakage changes arose downstream of projection. Equal sampled
+spaces cannot establish agreement throughout the solid.
+
+先比较噪声白化前的通道投影，再检查白化后各布局的主角、秩与留出通道归一化
+误差。中心布局秩不足。#814 的九个频率和投影逐项相同，其余三种布局目标
+子空间主角均低于 8 × 10⁻¹⁶ rad。泄漏差异出现在投影之后。测点子空间一致
+不能推出整个实体场一致。
