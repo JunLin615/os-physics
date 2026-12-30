@@ -5751,3 +5751,52 @@ from a fresh holdout or measurement.
 四档全模态均超出。4715–4735 µs 放宽至约 24.65 nm，误差下界为零，
 仍未决。用 45 位求积和小规模全坐标矩阵指数复核，未计浮点与特征解
 误差。仅事后诊断，保留原点测失败，未增预登记留出或实测。
+
+### Integrate the tensor patch / 张量元测区积分
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for triplet in '4 16 4' '4 32 4' '8 16 4' '8 24 4' '4 8 8' '6 12 6' '4 40 4' '4 48 4' '4 64 4'; do
+  set -- $triplet
+  python -Werror -m benchmarks.base_probe_arrival_patch --cells "$1" --axial "$2" --order "$3"
+done
+```
+
+Compare the same 10 µm half-width axial patches against the preceding
+continuum envelope. Integrate each line basis on every intersected
+cell with floor(p/2)+1 Gauss points and form products for area means.
+For these short gates in the final drive segment, evaluate differences
+of harmonic terms with the midpoint phase and sinc, and differences
+of decays with expm1. Keep the same spatial operator and polynomial
+propagation. Tests use 45-digit modal primitives. Across a cell boundary
+the normalized fourth moment test at r=10 µm gave .20000052 versus .2.
+The absolute sum of signed terms exceeds 2.59×10⁹. The test checks
+roundoff relative to that sum and separately checks a well-scaled
+20 mm moment to 13 decimal places.
+
+| Grid 网格 | p | 4713.9–4714.1 µs, fm | Area minus centre 面均减中心 fm |
+|---|---|---|---|
+| 16×4×4 | 4 | −343.445 | +.002607 |
+| 32×4×4 | 4 | +12.702 | +.000894 |
+| 16×8×8 | 4 | −362.819 | +.000239 |
+| 24×8×8 | 4 | −142.449 | +.000139 |
+| 8×4×4 | 8 | −137.597 | −.000499 |
+| 12×6×6 | 6 | −165.234 | +.000027 |
+| 40×4×4 | 4 | +20.975 | +.000877 |
+| 48×4×4 | 4 | +19.926 | +.000892 |
+| 64×4×4 | 4 | +16.870 | +.000913 |
+
+All nine grids exceed the 3.293 fm bound. At fixed 4×4 transverse
+spacing the 32-cell axial result looks closer than the 64-cell one.
+Aperture averaging alone changes these readings by less than .003 fm.
+The wider gates remain unresolved under this bound. The error floor
+includes the polynomial allowance but excludes floating-point errors.
+
+以同一组半宽 10 µm 方斑对照连续体界。在各单元交段上取
+floor(p/2)+1 个高斯点积分一维基函数后作张量积。末段驱动的短窗用
+中点相位与 sinc 求谐波差，用 expm1 求衰减差，另以 45 位原函数复核。
+跨单元的归一四次矩对照在半宽 10 µm 时得 .20000052，解析值 .2，
+带符号项的绝对值和超过 2.59×10⁹。按该和检查舍入量级，另以 20 mm
+半宽对照至小数点后 13 位。九档首窗均超过 3.293 fm 上界。横向固定
+4×4 时，轴向 32 格比 64 格看似更近。仅改为方斑平均变化不到 .003 fm。
+另两宽窗仍未决。误差下界计入多项式项，未计浮点误差。
