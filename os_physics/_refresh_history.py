@@ -10,7 +10,7 @@ from .refresh_clock import _number
 def _bands(times, values, reading, error, start, end):
     """Closed update intervals giving an acceptable indication."""
     bands = []
-    for i in range(bisect_right(times, start)-1, len(times)-1):
+    for i in range(min(bisect_right(times, start)-1, len(times)-2), len(times)-1):
         a, b = times[i:i+2]
         if a > end:
             break
@@ -83,7 +83,7 @@ def _phases(rows, period, step):
     return intervals
 
 
-def match(source, windows, columns, order, period, step, error, history):
+def _signals(history, order, start, end):
     if (not isinstance(history, dict) or history.keys() != {"times_s", "channels_K"}
             or not isinstance(history["times_s"], list)
             or not isinstance(history["channels_K"], dict)
@@ -91,16 +91,25 @@ def match(source, windows, columns, order, period, step, error, history):
         raise ValueError("history needs times_s and channels_K matching the scan")
     times = list(map(_number, history["times_s"]))
     if (len(times) < 2 or any(b <= a for a, b in zip(times, times[1:]))
-            or times[0] > windows[0][0]-period or times[-1] < windows[-1][1]):
-        raise ValueError("order history knots and include one full prior period")
-    rows = [(window, []) for window in windows]
-    for name, data in zip(order, columns):
+            or times[0] > start or times[-1] < end):
+        raise ValueError("order history knots and cover all possible update times")
+    signals = {}
+    for name in order:
         signal = history["channels_K"][name]
         if not isinstance(signal, list) or len(signal) != len(times):
             raise ValueError("supply one temperature per knot")
         values = list(map(_number, signal))
         if min(values) <= 0:
             raise ValueError("positive absolute history temperatures required")
+        signals[name] = values
+    return times, signals
+
+
+def match(source, windows, columns, order, period, step, error, history):
+    times, signals = _signals(history, order, windows[0][0]-period, windows[-1][1])
+    rows = [(window, []) for window in windows]
+    for name, data in zip(order, columns):
+        values = signals[name]
         for ((a, b), allowed), reading in zip(rows, data):
             allowed.append(_bands(times, values, reading, error, a-period, b))
 

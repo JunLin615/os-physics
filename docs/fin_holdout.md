@@ -2367,3 +2367,49 @@ A 0.125 K read error then permits exactly phase 5/8 s.
 并对所有窗求交。返回有理数秒及开闭标记。合成例唯一相位为半秒，
 第一路首次读数提高 0.25 K 后任意保持值仍能符合记录，给定历程却
 不再相容。误差设为 0.125 K 时只允许 5/8 秒。未计热史离散与校时误差。
+
+### Independent checks and held readings / 校时点与保持示值联合约束
+
+Run `os-physics examples/held_clock.json`. For each clock_checks run,
+optional held data specify a known nominal period and phase in seconds,
+a list of [nominal read seconds, kelvin] per channel, independent read
+error ±error_K and one piecewise linear indication history in **physical**
+seconds. A read uses the latest nominal update at or before it. All
+those updates must fall in the run, with full history coverage over
+their scale and rate ranges after the independent clock checks. Every
+tick is retained. This model allows asynchronous reads on the same
+clock but excludes read jitter, post-hold drift and thermal model error.
+
+At each used update intersect all inverse temperature bands with any
+independent clock mark there. Each resulting set is a union of closed
+intervals. First take their interval hulls. Use the pair constraints
+above on every run. To maximise (lower_j−upper_i)/(t_j−t_i) over i<j,
+keep the lower convex hull of earlier upper endpoints and find its
+tangent to the new lower endpoint by binary search. Negating physical
+times gives the opposite constraint. Thus n connected bands take
+O(n log n) rational operations. Split disconnected sets and take the
+union of the feasible scales, then intersect across runs. With fixed
+scale, propagate the reachable time intervals by adding the allowed
+physical increments, then intersect at the next observation. Backtrack
+one witness, linearly interpolating between the returned nominal and
+physical time pairs and extending at the witness scale after the last
+point. Exceeding branch_limit (total search nodes across runs, default
+10000) raises an error. Unrestricted branching can be exponential.
+
+The synthetic triangular signals allow scales [0.89,0.915] and
+[1.085,1.11]. A scale of one fits the independent mark but fails the
+joint test. These are compatibility results, not a calibration of the
+experimental logger.
+
+在 clock_checks 的 held 中逐次给出名义刷新周期、相位、各通道读取
+时刻和开尔文读数。假定不漏更，读到不晚于读取时刻的最近一次刷新。
+相位、刷新、读取均按名义时钟，分段线性指示温度按物理时间，需覆盖
+校时后时标和速率允许的全部相关刷新时刻。每个刷新点将反求的温度
+允许时段与独立校时点求交。先用各时段的区间包络检查时标，用先前
+上端点的下凸包求最大割线斜率，反号后同理。对不连通部分分支取并，
+再跨记录求交。固定时标下逐段累加允许时差，反推一条可行时钟，
+相邻点间线性插值，末点后按所报时标延续。超出分支预算报错。
+
+合成例可行时标为 [0.89,0.915] 与 [1.085,1.11]，时标 1 满足
+独立校时但不满足联合条件。未含读取抖动、保持后漂移与热模型误差，
+不代表已对实测记录仪标定。
