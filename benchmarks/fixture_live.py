@@ -8,7 +8,7 @@ from scipy.sparse.linalg import splu
 
 from .fixture_cuts import quadrature
 from .fixture_events import consistent, exponential_samples
-from .fixture_dynamic import advance, balance, exposure, rest, vertical
+from .fixture_dynamic import advance, balance, defect, exposure, rest, vertical
 from .fixture_feedback import study
 from .fixture_flux import _tetra
 from .fixture_pressure import bracket, impulse
@@ -35,7 +35,7 @@ def sample_events(history):
 def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
               frozen=False, exponential=False, snapshots=None, max_iterations=12, tolerance_K=1.e-9,
               density=None, alpha_per_s=0., beta_s=0., max_updates=16, pressure_depth=None,
-              impulse_depth=None):
+              impulse_depth=None, defect_tolerance_N=None):
     """Iterate pressure with implicit Euler or use frozen cooling and exponential samples."""
     if (mass not in ("lumped", "consistent") or type(frozen) is not bool
             or any(type(k) is not int or k < 1 for k in (steps, max_iterations))
@@ -43,6 +43,8 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
         raise ValueError("expected positive time, counts, tolerance and bath, and known mass")
     if type(exponential) is not bool or (exponential and not frozen):
         raise ValueError("matrix exponential requires frozen cooling pressure")
+    if defect_tolerance_N is not None and (impulse_depth is None or not 0 <= defect_tolerance_N < np.inf):
+        raise ValueError("expected impulse depth and nonnegative imbalance tolerance")
     if impulse_depth is not None and (type(impulse_depth) is not int or impulse_depth < 0 or density is None):
         raise ValueError("impulse requires nonnegative depth and dynamic mechanics")
     if density is None and (alpha_per_s or beta_s):
@@ -202,6 +204,7 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
         if density is not None:
             result["dynamic_exposure"] = exposure(rows, 0., rows[-1]["time_s"])
             if impulse_depth is not None:
+                result["defect"] = defect(rows, defect_tolerance_N)
                 result["impulse"] = {key: sum(r["impulse"][key] for r in rows[1:])
                                      for key in ("lower_Ns", "upper_Ns")}
         if steps % 2 == 0:
@@ -220,6 +223,7 @@ if __name__ == "__main__":
     parser.add_argument("--duration-s", type=float, default=.004)
     parser.add_argument("--pressure-depth", type=int)
     parser.add_argument("--impulse-depth", type=int)
+    parser.add_argument("--defect-tolerance-N", type=float)
     parser.add_argument("--cut-order", type=int)
     parser.add_argument("--tolerance-N", type=float, default=1.e-11)
     parser.add_argument("--stop-depth", type=int, default=2)
@@ -242,5 +246,6 @@ if __name__ == "__main__":
                 row = transient(source, n, args.duration_s, mass=name, frozen=fixed,
                                 exponential=args.exponential, density=args.density,
                                 alpha_per_s=args.alpha_per_s, beta_s=args.beta_s,
-                                pressure_depth=args.pressure_depth, impulse_depth=args.impulse_depth)
+                                pressure_depth=args.pressure_depth, impulse_depth=args.impulse_depth,
+                                defect_tolerance_N=args.defect_tolerance_N)
                 print(json.dumps(row, allow_nan=False), flush=True)

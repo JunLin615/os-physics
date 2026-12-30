@@ -173,3 +173,31 @@ def balance(start, end, dt, alpha_per_s, impulse):
     return dict(endpoint_residual_Ns=p1-p0+drag-samples, support_impulse_Ns=supports,
                 drag_loss_Ns=drag, interpolated_residual_Ns=[
                     deficit-impulse["upper_Ns"], deficit-impulse["lower_Ns"]])
+
+
+def defect(rows, tolerance_N=None):
+    """Bound the largest step-mean imbalance without cancellation across steps."""
+    if len(rows) < 2 or (tolerance_N is not None and not 0 <= tolerance_N < np.inf):
+        raise ValueError("expected a complete step and nonnegative force tolerance")
+    result = dict(absolute_sum_Ns=[0., 0.], net_Ns=[0., 0.], peak_step_mean_N=[0., 0.],
+                  peak_steps=[1, 1], max_endpoint_N=0.)
+    for i, (start, end) in enumerate(zip(rows, rows[1:]), 1):
+        dt = end["time_s"]-start["time_s"]
+        row = end["balance"]
+        lo, hi = row["interpolated_residual_Ns"]
+        value = abs(row["endpoint_residual_Ns"])
+        if not (0 < dt < np.inf and -np.inf < lo <= hi < np.inf and value < np.inf):
+            raise ValueError("expected increasing times and finite ordered impulses")
+        result["max_endpoint_N"] = max(result["max_endpoint_N"], value/dt)
+        bounds = max(lo, -hi, 0.), max(-lo, hi)
+        for j in (0, 1):
+            result["net_Ns"][j] += (lo, hi)[j]
+            result["absolute_sum_Ns"][j] += bounds[j]
+            if bounds[j]/dt > result["peak_step_mean_N"][j]:
+                result["peak_step_mean_N"][j] = bounds[j]/dt
+                result["peak_steps"][j] = i
+    if tolerance_N is not None:
+        lo, hi = result["peak_step_mean_N"]
+        result.update(tolerance_N=tolerance_N, status="within" if hi <= tolerance_N else
+                      "outside" if lo > tolerance_N else "unresolved")
+    return result

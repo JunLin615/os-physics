@@ -2001,3 +2001,28 @@ It does not bound the physical trajectory error.
 二次力轨迹并扣除鞋面冲量区间。两者使用相同的动量变化和线性速度
 插值下的质量阻尼冲量。即使端点方程平衡，插值轨迹仍可有非零的不平衡量。
 这不是物理轨迹误差界。
+
+### Avoiding cancellation / 防止步间抵消
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.fixture_live --density 2700 --steps 1 2 4 \
+  --plane 1 --layers 1 --mechanical-layers 1 --duration-s 6e-6 --impulse-depth 10 \
+  --cut-order 12 --defect-tolerance-N 4e-8
+```
+
+For completed histories compare the signed sum, sum of absolute step
+impulse residuals and maximum absolute step-average force residual.
+The last quantity uses each step's duration. Its lower and upper witnesses
+are 1-based and may differ. For the illustrative 40 nN tolerance the
+consistent-capacity peak intervals are 50.73–62.57, 36.99–48.83 and
+12.77–24.60 nN at one, two and four steps. They fall outside, straddle
+and lie within that tolerance. At two steps the net interval already
+contains zero. This assesses the specified discrete reconstruction,
+without bounding tilt error or establishing convergence.
+
+对完整历程比较有符号冲量残差之和、逐步绝对残差之和与最大步平均力
+残差绝对值。最后一项按各自步长折算，上下端见证步从 1 编号，可不同。
+示例容差 40 nN，一致热容一、二、四步的峰值区间分别为 50.73–62.57、
+36.99–48.83、12.77–24.60 nN，对应超出、未决、范围内。两步时净冲量
+残差区间已包含零。此检查仅针对指定离散重建，无法限定倾角误差或
+证明收敛。
