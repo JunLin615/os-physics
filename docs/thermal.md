@@ -1688,3 +1688,43 @@ prediction intervals. Search failure alone remains unresolved.
 重组，总和为一。分段部分单独复核归一化限速与重心。在此密度下把每个
 零位下界与上界配对消元，约束增益，再核对完整预测区间。仅搜索失败
 仍为未决。
+
+### Predict a held-out exposure / 预测留出窗
+
+```sh
+python - <<'PY' | os-physics - --fields window_fit/holdouts
+import json
+with open("examples/pulse_calibration.json") as f:
+    case = json.load(f)
+del case["window_observations"]["extended"]
+for row in case["window_observations"].values():
+    row["error_J_s"] = 1/1024
+case["window_holdouts"] = ["extended"]
+print(json.dumps(case))
+PY
+```
+
+List distinct unobserved window references in `window_holdouts`.
+After finding a compatible witness using only the observations, report
+each calibrated model reading before and after conditioning on those
+observations. Include a future instrument error separately. The intervals
+are outer bounds. Their endpoints need not be attainable together.
+An excluded or unresolved fit gives no holdout report.
+
+For a held-out reading H and observed model outputs Y, propose weights
+w from two histogram LPs. Enclose H + w·Y over continuous pulse densities
+with the same gain and baseline, then subtract the interval for w·Y
+from the observations. `contrast_weights` lists rational coefficients for
+each improved endpoint. Without improvement keep the prior bound.
+Here the uniform pulse implies H = ¾ Y₁ + ⅜ Y₂. The predicted reading
+is 0.26953125 ± 9/8192 J s up to outward numerical padding.
+
+将未参与拟合的窗名列入 window_holdouts，不可重复。仅用观测找到相容
+见证后，输出各留出窗标定读数的先验界和条件界。未来观测本身的读数
+误差需另计。各区间是外界，端点未必能同时达到。排除或未决时不输出预测。
+
+以两次分段密度线性规划建议权重 w。先在连续密度及共用标定下包围
+留出量 H 与观测模型量 Y 的组合 H + w·Y，再减去由观测区间得到的
+w·Y 范围。contrast_weights 给出收紧各端点的有理权重，未改善时保留
+先验界。此例均匀脉冲满足 H = ¾ Y₁ + ⅜ Y₂，解析预测为
+0.26953125 ± 9/8192 J s，数值界还含向外余量。

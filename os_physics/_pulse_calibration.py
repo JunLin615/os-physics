@@ -60,8 +60,7 @@ def _calibrate(model, intervals, gain, baseline, exposure):
     return g, (low+high)/2
 
 
-def propose(kernels, intervals, shape, gain, baseline, exposure):
-    """Absorb gain into masses. Recheck all reported witnesses rationally."""
+def _program(kernels, intervals, shape, gain, baseline, exposure):
     from ._pulse_fit import _predict
 
     a, b, ceiling = shape
@@ -76,6 +75,8 @@ def propose(kernels, intervals, shape, gain, baseline, exposure):
         values = [_predict(unit, [(j*width, (j+1)*width)]) for j in range(8)]
         values.extend(_predict(kernel, pair[key]["windows_s"]) for key in ("center", "edges"))
         responses[name] = values
+        if name not in intervals:
+            continue
         for i, sign in enumerate((-1, 1)):
             rows.append([float(sign*v[i]) for v in values]+[float(sign*exposure[name]), -1.])
             rhs.append(float(sign*intervals[name][i]))
@@ -88,9 +89,15 @@ def propose(kernels, intervals, shape, gain, baseline, exposure):
     for sign, bound in zip((-1, 1), gain):
         rows.append([sign]*10+[0., 0.])
         rhs.append(float(sign*bound))
-    opt = linprog([0.]*11+[1.], rows, rhs,
-                  [[float(t/(b-a)) for t in centers]+[0.]*4], [0.],
-                  bounds=[(0., None)]*10+[tuple(map(float, baseline)), (None, None)])
+    problem = dict(A_ub=rows, b_ub=rhs, A_eq=[[float(t/(b-a)) for t in centers]+[0.]*4],
+                   b_eq=[0.], bounds=[(0., None)]*10+[tuple(map(float, baseline)), (None, None)])
+    return problem, responses, cap, centers
+
+
+def propose(kernels, intervals, shape, gain, baseline, exposure):
+    """Absorb gain into masses. Recheck all reported witnesses rationally."""
+    problem, responses, cap, centers = _program(kernels, intervals, shape, gain, baseline, exposure)
+    opt = linprog([0.]*11+[1.], **problem)
     if not opt.success:
         return None, None
     multipliers = opt.ineqlin.marginals[:2*len(kernels)]
@@ -117,3 +124,40 @@ def propose(kernels, intervals, shape, gain, baseline, exposure):
     return dict(gain=str(g), baseline_J=str(zero), predictions_J_s=predictions,
                 equal_bin_masses=[str(m) for m in masses[:8]],
                 center_fraction=str(masses[8]), edge_fraction=str(masses[9])), None
+
+
+def predict(kernels, intervals, shape, gain, baseline, exposure, held, references):
+    """LP duals suggest contrasts. Only continuous support bounds decide."""
+    from ._pulse_fit import _combination
+    from ._shared_pulse import _add, _mul, _point
+
+    problem, responses, _, _ = _program(kernels | held, intervals, shape, gain, baseline, exposure)
+    problem["bounds"][-1] = (0., 0.)
+    report = {}
+    for name, kernel in held.items():
+        raw = tuple(map(Q, references[name][-1]["window_J_s"]["joint"]))
+        prior = _add(_mul(gain, raw), _mul(baseline, _point(exposure[name])))
+        limits = list(prior)
+        directions = {}
+        for i, sign in enumerate((1, -1)):
+            objective = [float(sign*sum(v)/2) for v in responses[name]]+[float(sign*exposure[name]), 0.]
+            opt = linprog(objective, **problem)
+            if not opt.success:
+                continue
+            dual = opt.ineqlin.marginals[:2*len(kernels)]
+            weights = {k: Q(float(sign*m)).limit_denominator(10**6)
+                       for k, m in zip(kernels, dual[::2]-dual[1::2], strict=True)}
+            # Enclose H + w.Y with the same density and calibration, then
+            # subtract w.Y using only the observation intervals.
+            bound = _combination(weights | {name: Q(1)}, kernels | {name: kernel},
+                                 shape, gain, baseline, exposure)
+            for key, w in weights.items():
+                bound = _add(bound, _mul(_point(-w), intervals[key]))
+            if sign*(bound[i]-limits[i]) > 0:
+                limits[i] = bound[i]
+                directions[("lower", "upper")[i]] = {k: str(w) for k, w in weights.items()}
+        if limits[0] > limits[1]:
+            raise ArithmeticError("inconsistent conditional window bounds")
+        report[name] = dict(prior_J_s=list(_outward(prior)), conditional_J_s=list(_outward(limits)),
+                            contrast_weights=directions)
+    return report

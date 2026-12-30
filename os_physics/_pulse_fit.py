@@ -132,13 +132,36 @@ def _direction(kernels, intervals, shape):
     return dict(zip(kernels, map(float, first-second)))
 
 
+def _combination(weights, kernels, shape, gain, baseline, exposure):
+    """Enclose a signed sum before applying one common calibration."""
+    combined = []
+    error = Q()
+    for name, (terms, _, radius) in kernels.items():
+        w = Q(weights[name])
+        error += abs(w)*radius
+        combined.extend((_mul(_point(w), c), k, cut) for c, k, cut in terms)
+    panel, dual = _range(combined, shape, centroid=True)
+    lo = max(panel[0], dual[0])-error
+    hi = min(panel[1], dual[1])+error
+    if lo > hi:
+        raise ArithmeticError("inconsistent combined response")
+    if exposure is not None:
+        duration = sum(Q(weights[name])*exposure[name] for name in kernels)
+        lo, hi = _add(_mul(gain, (lo, hi)), _mul(baseline, _point(duration)))
+    return lo, hi
+
+
 def fit(observations, kernels, references, calibration=None, specs=None):
     shape = next(iter(kernels.values()))[1]
     if not shape[2]:
         raise ValueError("supply at least one finite pulse with support and rate limit")
-    if calibration is not None:
+    held = {k: v for k, v in kernels.items() if k not in observations}
+    gain, baseline, exposure = None, None, None
+    if calibration is not None or held:
         from ._pulse_calibration import parse, propose
-        gain, baseline, exposure = parse(calibration, kernels, specs)
+        identity = dict(gain=[1, 1], baseline_J=[0, 0])
+        gain, baseline, exposure = parse(identity if calibration is None else calibration, kernels, specs)
+        kernels = {k: v for k, v in kernels.items() if k in observations}
     intervals = {}
     report = {}
     for name in kernels:
@@ -163,24 +186,17 @@ def fit(observations, kernels, references, calibration=None, specs=None):
     else:
         witness, weights = propose(kernels, intervals, shape, gain, baseline, exposure)
     if witness:
-        return dict(status="compatible", windows=report, witness=witness)
+        result = dict(status="compatible", windows=report, witness=witness)
+        if held:
+            from ._pulse_calibration import predict
+            result["holdouts"] = predict(kernels, intervals, shape, gain, baseline,
+                                         exposure, held, references)
+        return result
     if weights:
-        combined = []
-        error = Q()
         observed = _point(Q())
-        for name, (terms, _, radius) in kernels.items():
-            w = Q(weights[name])
-            error += abs(w)*radius
-            observed = _add(observed, _mul(_point(w), intervals[name]))
-            combined.extend((_mul(_point(w), c), k, cut) for c, k, cut in terms)
-        panel, dual = _range(combined, shape, centroid=True)
-        lo = max(panel[0], dual[0])-error
-        hi = min(panel[1], dual[1])+error
-        if lo > hi:
-            raise ArithmeticError("inconsistent combined response")
-        if calibration is not None:
-            duration = sum(Q(weights[name])*exposure[name] for name in kernels)
-            lo, hi = _add(_mul(gain, (lo, hi)), _mul(baseline, _point(duration)))
+        for name, interval in intervals.items():
+            observed = _add(observed, _mul(_point(Q(weights[name])), interval))
+        lo, hi = _combination(weights, kernels, shape, gain, baseline, exposure)
         gap = max(lo-observed[1], observed[0]-hi)
         if gap > 0:
             separator = dict(weights=weights, observed_J_s=list(_outward(observed)),
