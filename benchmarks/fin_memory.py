@@ -194,10 +194,17 @@ def missing_knot(t, a, slew):
     return float(max(height)), float(max(width*height))
 
 
-def loss_remainder(low, high):
+def loss_remainder(low, high, distance=None):
     """L1 error of linear interpolation in the decay rate."""
     # max exp(-x) x(1+x) at the golden ratio.
     x = (1+np.sqrt(5.))/2
+    if distance is not None:
+        lo, hi = distance
+        if not 0 < lo <= hi < np.inf or not 0 < low <= high < np.inf:
+            raise ValueError("positive ordered effective distances and losses required")
+        # The integral of t² times a decaying positive kernel is largest
+        # at the lowest loss. Only the corresponding x interval is needed.
+        x = min(max(x, M*lo*np.sqrt(low)), M*hi*np.sqrt(low))
     return np.exp(-x)*x*(1+x)*((high-low)/low)**2/32
 
 
@@ -332,7 +339,7 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
           continuous_near=False, kernel_skew=False, spatial_modes=None, averaged_slew=False,
           recent=False, spike_area=False, centred=False, ambient_K_s=0.,
           near_width_s=0., far_width_s=0., paired_widths=False, lag_area=False,
-          reference_K_s=0., near_triangle=False, far_triangle=False):
+          reference_K_s=0., near_triangle=False, far_triangle=False, local_loss=False):
     """Slew in K/s (TC3 only under continuous_near), curvature in K/s² for TC2."""
     if (len(runs) != 2 or type(cells) is not int or cells < 1 or not 0 < k < np.inf
             or not all(0 <= x < np.inf for x in
@@ -428,7 +435,7 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
         second = endpoint(index)
         corners = first+second
         tail = image_tail(hi*np.sqrt(low), (L-.008)*scale*np.sqrt(low))
-        remainder = .75*((hi-lo)/lo)**2 + loss_remainder(low, high)
+        remainder = .75*((hi-lo)/lo)**2 + loss_remainder(low, high, (lo, hi) if local_loss else None)
         gain = np.exp(-M*lo*np.sqrt(low))+tail
         ambient = ambient_K_s*ambient_time(hi, alpha, alpha*M*M*low, lag_s, mismatch_s,
                                             alpha*M*M*high)
@@ -529,6 +536,8 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
                 lag_s=lag_s, mismatch_s=mismatch_s, slew_only=slew_only, slew_K_s=slew, skew_s=skew_s,
                 curvature_K_s2=curvature, interpolation_K=interpolation,
                 min_floor_K=min(r["floor_K"] for r in rows), rows=rows)
+    if local_loss:
+        result["local_loss"] = True
     if space:
         result.update(spatial_modes=spatial_modes, series_tail_K=omitted.tolist())
     if near_width_s or far_width_s:
@@ -613,6 +622,7 @@ if __name__ == "__main__":
     p.add_argument("--slew", type=float, default=1.)
     p.add_argument("--slew-only", action="store_true")
     p.add_argument("--curvature", type=float, default=0.)
+    p.add_argument("--local-loss", action="store_true")
     p.add_argument("--loss", type=float, nargs=2, default=[1., 1.])
     p.add_argument("--k-range", type=float, nargs=2)
     p.add_argument("--dual", action="store_true")

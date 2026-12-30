@@ -1703,3 +1703,16 @@ second still excludes 0.1 K subject to assembly error and assumptions.
 
 两档独立远表漂移下限约 .101000 与 .101290 K，再含上述共同参考为
 .099985 与 .100279 K，第一档改为未决。未证真实时钟精度。
+
+Add `--local-loss` to the first clock command before repricing.
+The integral of the second derivative of the kernel with respect
+to loss decreases with loss, since the integrand is a fixed positive
+kernel times squared age and an exponential decay. At the lowest
+loss, restrict the golden-ratio maximum to the effective distance
+interval of each cell. The first bound improves to .100789 K without
+changing the observations or physical ranges. The global calculation
+above stays available and its unresolved result is retained.
+
+第一档另开局部损失插值界。对损失二阶导的积分随损失递减，因此在
+最低损失处按每格有效距离截取黄金分割点极值。计时及物理范围不变，
+下限 .100789 K。保留原全局界的未决结果和原留出失败。

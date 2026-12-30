@@ -35,3 +35,19 @@ class ClockScale(unittest.TestCase):
                 clock_box(args, scale, None)
         with self.assertRaises(ValueError):
             clock_box(dict(args, near_width_s=.1), [1,1], None)
+
+    def test_local_loss_integral(self):
+        from benchmarks.fin_memory import M, loss_remainder
+        # For each fixed distance, chord minus exact mass is positive,
+        # so its integral norm is just the difference in steady gains.
+        for a, b in ((.003,.004), (.007,.008), (.01,.02), (.04,.06)):
+            low, high = .8991, 1.001
+            local = loss_remainder(low, high, (a,b))
+            self.assertLessEqual(local, loss_remainder(low, high))
+            for d in np.linspace(a,b,7):
+                r = np.linspace(low,high,101)
+                mass = np.exp(-M*d*np.sqrt(r))
+                chord = np.linspace(mass[0],mass[-1],len(mass))
+                self.assertLess(max(chord-mass), local)
+        with self.assertRaises(ValueError):
+            loss_remainder(.9,1.,(.008,.007))
