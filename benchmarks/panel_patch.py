@@ -75,14 +75,14 @@ def compare(ny, nz, span, order=20):
                 switch_K=switch, final_K=invert(f, .2, order)-switch)
 
 
-def registered(n, depth, span):
+def registered(n, depth, span, *, mirror_depth=False):
     lo, hi = span
     if not 0 <= lo < hi <= 1:
         raise ValueError("check depth limits")
     data = request(n, 1e4, .01, True, 1000., .002)
     knots = 1-np.linspace(1., 0., n+1)**2
     data["rebuilt"]["text"] = _target(n, True, shape=[n, depth, n],
-                                       axis_fractions=dict(x=knots.tolist()))
+                                       axis_fractions=dict(x=knots.tolist()), mirror_depth=mirror_depth)
     for point in data["pulse"]["sensor"]["nodes_m"]:
         point[2] = .01*lo+point[2]*(hi-lo)
     return data

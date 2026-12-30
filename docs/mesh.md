@@ -995,3 +995,33 @@ feasible=false。正向误差另计。
 32×8 模型，关断值允许约 5.60–49.25% 直接加热，加 200 ms 读数后
 为 9.64–10.07%。若深度只取常数项，则无共同解。50 ms 读数到
 第三次拟合才使用。上述范围以指定模型为条件，无实测或截断保证。
+
+### Cross slope from probe placement / 探头位置引起的深度方向倾斜
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.panel_cross --n 2 --depth 2 --mirror --check
+python -m benchmarks.panel_cross --n 4 --depth 2 4 --mirror
+python -m benchmarks.panel_cross --n 4 --depth 2
+```
+
+Use the registered midpoint-wire case with all flux applied to the
+solid. Fit u_x against bench z over x=L after subtracting the bare
+response. This slope is positive for a rigid positive y rotation.
+Compare low and high half-depth placements via half difference
+(odd) and half sum (even). Mirror the depth connectivity to enforce
+reflection symmetry. The centered half and even term should vanish.
+With n=4, two layers and consistent capacity, cooling slopes are
++2.937 and +0.578 nrad without depth mirroring. Mirroring gives
+±4.266 nrad, decreasing in magnitude to ±2.882 with four layers.
+The two mirrored bead readings coincide despite opposite slopes.
+Direct P2 solutions check the virtual load on n=2. Direction on a
+coarse asymmetric mesh can be spurious. Magnitude remains unresolved.
+
+采用登记的引线中点模型，热流全加给固体。在 x=L 全面扣除裸板响应，
+拟合 u_x 对实验台 z 的斜率，正号对应绕 y 正向刚体旋转。低、高半深度
+两种位置的半差为奇部，半和为偶部。镜像深度连接后，居中半幅和偶部
+均应为零。n=4 两层一致热容，不镜像深度时停热段两斜率为 +2.937 与
++0.578 nrad。镜像后为 ±4.266，四层变为 ±2.882 nrad。镜像探头读数
+相同而斜率相反。n=2 用直接二阶位移核对虚功。非对称粗网格可能
+误判方向，幅值仍未定界。
