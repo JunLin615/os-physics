@@ -1064,3 +1064,26 @@ versus 0.804835 nJ with endpoint balance and the same zero seed.
 Both source residuals were below 5×10⁻¹⁸ J. / 合成 27 节点、每浴两步，
 末轮每步用 15 至 52 段。事件法入热 0.804807 nJ，同样零初值的端点法
 为 0.804835 nJ。两者热源残差均小于 5×10⁻¹⁸ J。
+
+### Power within a step / 步内功率
+
+```sh
+python -m benchmarks.shoe_power
+```
+
+Detailed rate intervals expose `start_W` and `end_W` per patch. Slip
+speed is constant and the pressure is affine on each piece. Keep the
+one-sided powers distinct at a jump. For the preceding two-patch example
+send all 10 µJ into one synthetic 1 mJ/K sensor with a 10 W/K link to a
+fixed bath. Integrate the exponential response to each linear power ramp
+and check interior maxima by differentiating the thermal equation. The
+peak rise is 3.691 mK at 406.662 µs. Averaging across 1 ms gives only
+1.000 mK at the end, yet the actual model rise there is already down
+to 0.01865 mK. This is a one-way lumped check with no feedback to pressure.
+
+详细力学分段给出各区 `start_W` 和 `end_W`。每段滑移速率恒定，压力
+线性变化，跳变处保留两侧功率。上例两区的 10 µJ 全部输入合成传感器，
+热容 1 mJ/K，至定温浴热导 10 W/K。逐段对线性功率积分指数响应，
+微分热平衡方程查找段内极大值。峰值温升 3.691 mK，出现在 406.662 µs。
+全程 1 ms 平均功率只给出末端 1.000 mK，此时分段模型已经降到
+0.01865 mK。该项仅为单向集中参数核验，无压力反馈。
