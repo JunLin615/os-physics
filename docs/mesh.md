@@ -4924,3 +4924,36 @@ positions or point peaks.
 二次节点的值计算。直接应力若改用该节点插值，系数差绝对值和给出改变量上界
 6.05e−9 Pa，未包围反力恢复或连续体误差。各例单独可取零，上表为冻结场共用
 同一权的结果，显示值已舍入。三个界面位置不能包围中间位置，也不代表点峰。
+
+### Reusing projected temperatures / 投影温度再输入
+
+Run `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.layer_reaction`.
+On the synthetic two-layer rod, keep the nonmatching three-cell thermal
+source and two-cell axial solid. Integrate exact overlap moments, then
+switch only the reported P1 projection from sparse arithmetic to rational
+solution rounded to binary. The original P2 mechanics use cell moments
+directly and stay identical. To measure what a downstream user loses,
+feed the projected nodal temperatures back on the mechanical grid and
+recompute. Weight the clamp x reactions, including midpoints, by
+(1−y/0.01 m)². The net force alone misses the redistribution because
++700 N face load and −700 N body load cancel.
+
+| Cells per transverse axis / 横向格数 | Source / 原场 (N) | Lumped replay change / 集中投影变化 (N) | Fitted replay change / 一致投影变化 (N) |
+|---|---|---|---|
+| 1 | 35.223844 | −4.139155 | −5.202598 |
+| 2 | 30.618065 | −3.863037 | −3.697478 |
+
+The overlap audits count 100 and 1246 pieces. Here the two projection
+arithmetic paths change replay readings by less than 6e−13 N.
+Independent Cartesian quadratic assembly, using axial integration on
+the original and tetrahedron second moments on replay, agrees within
+1.2e−12 N per reaction component. These observed differences exclude
+neither discretization errors nor dependency sensitivity elsewhere.
+
+三格温场、轴向两格力学网格，以精确交叠矩求解。只将输出节点投影从稀疏
+求解改为有理解后舍入，直接读取单元矩的原力学结果完全相同。再以返回的
+节点温度作为力学网格上的新温场，按 (1−y/0.01 m)² 加权夹持面 x 反力
+（含边中点）。端力与体力 ±700 N 相消，总力看不出上表变化。交叠审计
+分别 100、1246 片。再输入时两种投影算术路径差小于 6e−13 N。
+独立笛卡尔二次组装分别用轴向积分和四面体二阶矩，反力分量差小于
+1.2e−12 N。仅为本环境观测，未排除离散误差或其他环境差异。
