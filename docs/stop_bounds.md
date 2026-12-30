@@ -667,3 +667,64 @@ stop_gap_range 用 support_m 增加一维共同支座位移，参与轮换切分
 5 nm 半宽的相对读数留出，可排除平移中心及其支座、间隙、零偏均 ±2 nm，
 刚度 ±1% 的整个邻域。仅训练时未经切分的邻域仍未决。区分这两组不代表
 唯一辨识。
+
+### Two open snapshots, nonzero impulse / 两端开离仍有冲量
+
+```sh
+os-physics examples/stop_motion.json --fields mean_active_m2,mean_advancing_m2,impulse_N_s,integrated_power_J,stored_change_J
+```
+
+Use `kind: stop_motion` for a single flat P2 face. Give increasing
+`times_s` and one row of six signed penetrations and penetration
+velocities per time, in the stop_bounds order. Positive velocity closes
+the gap. Use fixed normal, area and stiffness. Between knots, interpolate
+each penetration by the cubic matching both values and velocities.
+Use the derivative of that cubic for power and force rate. This is a
+prescribed motion. It does not solve dynamics or estimate the error
+between the interpolant and the physical path.
+
+Optional `node_error_m` and `velocity_error_m_s` have the same row shapes
+as the corresponding data and supply nonnegative absolute error limits.
+A constant `gap_error_m` affects penetration only. Each interval uses
+`panels` equal time pieces. Convert restricted cubic values and quadratic
+velocities to Bernstein coefficients. Propagate the input limits through
+the absolute coefficients of the linear maps. Subdivide the spatial
+triangle once, then refine ambiguous regions by up to `depth` more levels.
+In the worst case the work grows as panels times 4^depth per interval.
+Increasing panels or depth can reduce integration uncertainty. Neither
+identifies the true motion. Roundoff is excluded.
+
+Active means positive penetration. Advancing also requires positive
+velocity at the same place and time. Read the time means, normal impulse
+and integrated rates for the whole history or individual intervals.
+Compare integrated force rate and power against the independently
+evaluated endpoint changes in force and stored energy. The bounds can
+be wider because each time piece allows different extreme input errors.
+
+The synthetic motion is p = t(1−t) − 3/16 in µm, with t in seconds.
+The 50 mm² patch is open at both ends, active for 0.5 s and advancing
+for 0.25 s. Exact mean areas are 25 and 12.5 mm². At 64 panels, impulse
+lies in 0.9918–1.0895 N s, containing the analytic 25/24 N s. Replacing
+both endpoint velocities by zero gives zero impulse at the same positions.
+
+stop_motion 用于单个平直 P2 面。times_s 严格递增，每个时刻按 stop_bounds
+的六点顺序给出一行带符号穿透量及一行穿透速率，正速率表示压入。固定法向、
+面积与刚度。每段用同时匹配两端穿透量与速度的三次多项式插值，求功率及
+合力变化率时取该多项式导数。此处给定运动，不解动力学，也不估计插值与
+真实轨迹的偏差。
+
+可选 node_error_m 和 velocity_error_m_s 与各自输入同形，逐项给出非负
+绝对误差限。恒定 gap_error_m 仅影响穿透量。每段时间等分为 panels 份，
+在各小段上转为三次穿透、二次速度 Bernstein 系数，按线性映射系数绝对值
+传递误差。空间三角形先细分一次，未决区域再细分至多 depth 层。每段最坏
+计算量随 panels × 4^depth 增长。增加分段或层数可降低积分误差，无法确认
+实际运动。未计舍入。
+
+接触要求穿透为正，继续压入还要求同一时空点速度为正。全程及分段均给出
+时间均值、法向冲量和速率积分。可与从端点另求的力和储能变化比对。
+各时间片允许不同极端误差，故结果可能偏宽。
+
+合成运动按秒取 t，穿透量为 t(1−t) − 3/16 µm。50 mm² 面两端开离，
+接触 0.5 秒，继续压入 0.25 秒，平均面积分别为 25 和 12.5 mm²。
+64 等分的冲量区间 0.9918–1.0895 N s 包含解析值 25/24 N s。
+保持位置不变，两端速度改为零则冲量为零。

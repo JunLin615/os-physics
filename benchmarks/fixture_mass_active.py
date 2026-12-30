@@ -1,9 +1,8 @@
 """Active area and normal velocity of the two evolving shoe contacts."""
 import numpy as np
 
-from .fixture_mass_front import pieces
+from os_physics import _stop_integrals
 from .fixture_mass_power import endpoint, integrate, paired, paired_edge
-from .fixture_pressure import _children
 from .fixture_transfer import SIZE
 
 
@@ -15,36 +14,11 @@ def ranges(basis, controls, error):
 
 
 def intersection(first, second, depth):
-    """Area of simultaneous strict positivity, retaining spatial registration."""
-    scale = SIZE[0]*SIZE[1]/(10*len(first))
-    children = _children()
-    total = 0.
-    for level in range(depth+1):
-        possible = (first.max(axis=(1, 2)) > 0.) & (second.max(axis=(1, 2)) > 0.)
-        inside = possible & (first.min(axis=(1, 2)) >= 0.) & (second.min(axis=(1, 2)) >= 0.)
-        total += scale*inside.sum()
-        mixed = possible & ~inside
-        if not mixed.any():
-            return np.array([total, total])
-        a, b = first[mixed], second[mixed]
-        if level == depth:
-            # Each call to pieces assumes a full shoe. Restore the actual
-            # area of this subset, then intersect per-triangle area bounds.
-            fraction = len(a)*scale/(SIZE[0]*SIZE[1]/10)
-            left, right = pieces(a, 0)*fraction, pieces(b, 0)*fraction
-            lower = np.maximum(0., left[:, 0]+right[:, 0]-scale)
-            upper = np.minimum(left[:, 1], right[:, 1])
-            return total+np.array([lower.sum(), upper.sum()])
-        first, second = ((children @ field[:, None] @ children.transpose(0, 2, 1)).reshape(-1, 3, 3)
-                         for field in (a, b))
-        scale *= .25
+    return _stop_integrals.intersection(first, second, depth, SIZE[0]*SIZE[1]/10)
 
 
 def areas(position, velocity, depth):
-    """Area of contact, and of contact advancing into the stop."""
-    active = np.array([pieces(field, depth)[:, i].sum() for i, field in enumerate(position)])
-    both = np.array([intersection(x, y, depth)[i] for i, (x, y) in enumerate(zip(position, velocity))])
-    return active, both
+    return _stop_integrals.areas(position, velocity, depth, SIZE[0]*SIZE[1]/10)
 
 
 def exposure(history, gate, traces, velocities, basis, blocks, gain, depth):
