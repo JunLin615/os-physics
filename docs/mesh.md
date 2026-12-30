@@ -3516,3 +3516,33 @@ j 个顶点的重心权重和服从上述 Beta 分布，据此核对本单元最
 温升，两段膨胀系数为 10 和 20 ppm/K。界面同一点温升均为 16 K，
 不同相邻单元的等效应力为 3.065 至 4.881 MPa。每个顶点按相邻单元
 分侧记录。单元峰带体积求和与全局峰带含义不同。
+
+### Thermal cells crossing a material interface / 热单元跨越材料界面
+
+Run `OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.layer_crossing`.
+Keep the previous mechanical mesh and loads. Use three equal thermal
+slabs along x with nodal rises 10,14,8,12 K, then bisect each slab
+by linear interpolation. Only the latter grid has a plane at the
+material interface. In the hot case take Poisson ratios 0.23 and 0.31.
+For each vertex differentiate the three outgoing quadratic edges as
+4u(mid)−3u(start)−u(end) in unit edge parameters. Solve for the
+gradient, split symmetric strain into mean and deviator and apply bulk
+and shear moduli. This checks stress recovery using the same solved
+displacements. It does not independently verify equilibrium.
+
+On the reference run the largest discrepancy in 48 six-component
+readings was below 1.7e−8 Pa against this check and 2.8e−8 Pa between
+grids. The 350 kPa local band volumes are much less resolved.
+Summing the hot von Mises inner and outer volumes gives approximately
+[9.397,92.285] and [10.182,90.724] mm³ respectively. The underlying
+piece subdivision changed. These are sums over cell-specific thresholds.
+With zero rise and zero Poisson ratios, all three volume comparisons
+agree with the previous analytic per-cell values within 3e−21 m³.
+
+保持上述力学网格与载荷。热网格沿 x 三等分，温升依次为 10、14、8、12 K，
+再线性插值平分各段，只有后者对齐材料界面。热态两段泊松比取 0.23、0.31。
+用顶点三条出边的二次方向导数独立重构位移梯度，分解体积与偏应变计算应力。
+48 个分侧点的六分量与重构相差小于 1.7e−8 Pa，两网格间小于 2.8e−8 Pa。
+沿用同一位移解，未独立检验平衡。分片改变后，各单元自身峰值以下 350 kPa
+的等效应力体积内外界之和分别约为 [9.397,92.285] 和 [10.182,90.724] mm³。
+冷态零泊松比三种逐单元体积与上述解析对照相差小于 3e−21 m³。
