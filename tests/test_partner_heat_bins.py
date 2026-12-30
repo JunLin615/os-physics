@@ -61,3 +61,16 @@ class HeatBins(unittest.TestCase):
         for k in ("time_power", "time_contact", "time_interaction"):
             self.assertLessEqual(e[k]["piece_J"][0], e[k]["value_J"]+1e-16)
             self.assertLessEqual(e[k]["value_J"], e[k]["piece_J"][1]+1e-16)
+
+    def test_direct_quadrature(self):
+        paths = {"cycle": motion(.002, "reset")}
+        settings = dict(plane=2, plate_plane=2, order=1, consistent=True)
+        coarse = study(paths, bins=1, allocation=2, **settings)["cases"]["cycle"]
+        fine = study(paths, bins=2, time_group=2, **settings)["cases"]["cycle"]
+        effects = fine["effects"]
+        direct = effects["time_direct_total"]["value_J"]
+        self.assertAlmostEqual(fine["refined_J"]-coarse["refined_J"], direct, delta=1e-15)
+        gap = effects["time_grouped_minus_direct"]["value_J"]
+        self.assertGreater(fine["contact_gap_W_K"], 1e-6)
+        self.assertGreater(abs(gap), 1e-10)
+        self.assertAlmostEqual(direct, gap+effects["time_total"]["value_J"], delta=1e-16)

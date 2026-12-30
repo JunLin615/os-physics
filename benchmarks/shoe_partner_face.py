@@ -160,12 +160,12 @@ def evaluate(rows, case, loads, bins, order, depth, plane, consistent, plate_pla
     for start, point, heat in loads:
         source[start:start+len(heat), :-m] += np.outer(heat, hat(point, plane))
 
-    def response(points, n, opposite, k, contact):
+    def response(points, n, opposite, k, contact, step=1):
         cs, ks, left = body(points, depth[0], True, consistent, plane=n)
         cp, kp, right = body(opposite, depth[1], False, consistent, plane=k)
         C = block_diag(cs, cp) if consistent else np.r_[cs, cp]
         return spectral(C, block_diag(ks, kp), np.r_[left, len(cs)+right], contact,
-                        .001/bins, plate_size=len(right))
+                        step*.001/bins, plate_size=len(right))
 
     coarse = response(yz, 1, yz, 1, matrices)
     fine = response(ref[0]["yz_m"], plane, plate_yz, plate_plane, refined)
@@ -188,9 +188,19 @@ def evaluate(rows, case, loads, bins, order, depth, plane, consistent, plate_pla
         changes = dict(shoe=left-base, plate=right-base, shoe_after_plate=fine-right,
                        plate_after_shoe=fine-left, interaction=fine-left-right+base)
     if time_group is not None:
-        fixed = response(ref[0]["yz_m"], plane, plate_yz, plate_plane,
-                         average_bins(refined, time_group))
+        averaged = average_bins(refined, time_group)
+        fixed = response(ref[0]["yz_m"], plane, plate_yz, plate_plane, averaged)
         changes.update(time_changes(time_group, fixed, fine))
+        # Independently clip each long bin and propagate in a single
+        # long step with the same total deposits and their uncertainties.
+        fresh = [0.01*clipped(ref[:j+1], order, interval=(i/stride, (i+time_group)/stride),
+                              plate_faces=plate_faces)
+                 for j in range(1, len(rows)) for i in range(0, stride, time_group)]
+        direct = response(ref[0]["yz_m"], plane, plate_yz, plate_plane, fresh, step=time_group)
+        long_gain = np.repeat(direct, time_group, axis=0)
+        changes["time_grouped_minus_direct"] = average_bins(fixed, time_group)-long_gain
+        changes["time_direct_total"] = fine-long_gain
+        extra["contact_gap_W_K"] = float(abs(averaged[::time_group]-fresh).max())
     if changes:
         extra["effects"] = {
             name: dict(value_J=float((g*source).sum()), radius_J=radius(g[:, -m:]))
@@ -279,6 +289,7 @@ if __name__ == "__main__":
     parser.add_argument("--cuts-m", type=float, nargs="+", default=[])
     parser.add_argument("--axis", type=int, choices=(0, 1), default=0)
     parser.add_argument("--bins", type=int, default=4)
+    parser.add_argument("--order", type=int, default=4)
     parser.add_argument("--allocation", type=int, default=1)
     parser.add_argument("--share", type=float, default=.8723134332533325)
     args = vars(parser.parse_args())
