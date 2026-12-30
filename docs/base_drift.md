@@ -7909,3 +7909,37 @@ fixed x zero the joint peak lies between 97.32 and 99.39 nm. With
 先取绝对值会允许逐窗改零。合成负增益记录复现上例有偏均值，仅约束窗均。
 假定 x 零位固定，z 半径 100 nm 时峰差为 97.32 至 99.39 nm，200 nm
 时可低于 1 nm。
+
+### Two displacement standards / 双位移基准
+
+```sh
+python -m benchmarks.base_probe_standards --radius-nm 1 |
+  os-physics --analysis base_history - --fields density_groups/pair/retained
+```
+
+In the absolute fit a group may replace zero_radius_m with standards.
+Supply indicated_m, reference_m and radius_m, each with a low row
+and a high row in probe order. Indications are fixed. The true values
+of the standards may vary independently in the given closed reference
+intervals. Require disjoint increasing intervals on each axis and
+all readings within the indicated span. Interpolate the true values
+linearly at every gate using one pair per axis. Each standard adds
+one bounded unknown to the trial. Project its coefficients jointly
+across gates before subtracting the support in the lower bound.
+The nominal scalar change fits use the original indications and no
+longer contribute a floor. For replay inspect fitted_reference_m
+and calibrated_m in residual row order.
+
+Synthetic 1.01 and 0.99 scales with +200 nm zero give a nominal joint
+peak above 310 nm. With the stated standards the fit admits less than
+1 nm. This assumes an affine instrument response over the span.
+The two synthetic standards supply no evidence for linearity.
+
+绝对示值组可用 standards 替换 zero_radius_m。indicated_m、reference_m
+和 radius_m 均给低、高两行，每行按测轴顺序。固定基准示值，各真值可
+在给定参考闭区间独立变化。每轴要求区间递增且分离，示值跨度覆盖全部
+读数。每轴跨窗共用一对真值，线性插值得到校正读数。每个标准点引入
+一个有界未知量，下界先跨窗合并投影系数再扣除支撑。单轴变化量仍用
+标称示值，不参与此下界。可复核 fitted_reference_m 和按残差行排列的
+calibrated_m。合成倍率 1.01 和 0.99、零位 +200 nm 产生超过 310 nm
+的标称联合峰差。按给定基准可低于 1 nm。两点不能验证量程内线性假设。
