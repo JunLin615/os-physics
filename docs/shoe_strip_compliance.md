@@ -732,3 +732,45 @@ at the edge where temporal and spatial classifications differ.
 粗规则回程分别低估 40 和 71.11 µJ。沿解析屈服线切分后，两者偏差
 均小于 1e−15 J。此例的路径和屈服直线已知，不能约束摇摆算例误差。
 边缘时空分类冲突对应的微小未决剪力额度仍保留。
+
+## Expand both bodies after reentry · 重入后的双面热胀
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_partner_feedback test_partner_temperature test_partner_work test_partner_full test_contact_trace test_shoe_strip_partner
+python -Werror -m benchmarks.shoe_partner_feedback
+```
+
+Repeat both legs with the previous temperature history imposed on
+the shoe and backing. The shoe expands along x at 20 µm/(m K).
+The platen expands isotropically at 10 µm/(m K) by default, with
+a single sheet through the thickness. Use `cycle(alpha_per_K=0.)`
+to suppress platen expansion while retaining the thermal contact.
+Use `share` for the fraction entering the shoe. Refine pressure
+exchange in time with clip_order, or supply None for moving samples.
+
+按上一轮的两侧温升历程重新求解两程。垫块沿 x 热胀系数为 20 µm/(m K)，
+默认平板各向同性为 10 µm/(m K)，厚度方向温升均匀。平板热胀系数置零
+可单独关闭平板热胀。share 为进入垫块的摩擦热比例。clip_order 调整逐时
+裁切的时间积分阶数，None 则采用移动样点。
+
+Only free displacements initialize each equilibrium iteration. The
+current preload and all friction states are recomputed. Compare both
+thermal updates with tolerance_K. The last force and work are evaluated
+at the input of the last pass. Deltas are relative to the cold pass.
+A small update tests iteration consistency on this discretization.
+
+仅将自由位移用于初猜，重新计算预载和摩擦状态。两侧最大温升改变量
+都要与 tolerance_K 比较。末次力和耗散对应末轮输入温升。差值相对于
+冷态首轮。小改变量只检验本离散下的迭代一致性。
+
+With carry, equal heat split and twelve Gauss times, the largest
+temperature update is 3.225 mK, 0.230 µK and 14.10 pK over three
+passes. Relative to the cold solve, final compression increases
+by 6.67677 mN and outward and return work increase by 6.73004 and
+19.32984 nJ. Spatial and thermal step errors remain open.
+
+继承历史、等分热量、十二个高斯时刻时，三轮最大温升改变量为
+3.225 mK、0.230 µK 和 14.10 pK。相比冷态，末端压紧力增加
+6.67677 mN，两程耗散增加 6.73004 和 19.32984 nJ。空间和热步长
+误差尚未解决。
