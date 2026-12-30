@@ -1192,3 +1192,20 @@ checks.
 单位 rad。真实分母不会更小，因此四项相加覆盖共钟和独立时钟的全部格。
 速率报告中的 `time_channels` 和 `*_time_adjusted_rad` 给出明细。模态
 输入、数值余量与空间误差仍需独立核实。
+
+### Correlated tail rates / 相邻速率相关性
+
+For a partitioned study the representative clock now uses first rate
+error x=0, middle error y at the bin midpoint m, and last error z=−m.
+Include each tail's resulting shift in the reference mean and translate
+the integration knots back to trigger time. First vary the centered
+duration by the nominal width times y−m. The remaining one-sided changes
+scale with x−(y−m) and −x/2−2(y−m), since x+2y+2z=0. Bound each with
+the first-rate limit and the middle half-bin. The unpartitioned
+`rate_gates` report retains the original global allowance.
+
+分格时选取首段误差 x=0、中段误差 y 为格中点 m、末段误差 z=−m 的
+参考时钟。参考均值包含窗端偏移，积分分段点相应平移回触发时间。
+先对称改变窗宽，变化量为标称时长乘 y−m。由 x+2y+2z=0，剩余单侧
+条带的变化分别正比于 x−(y−m) 与 −x/2−2(y−m)，用首段误差上限和
+中段半格宽度约束。未分格的 `rate_gates` 保留原全局余量。

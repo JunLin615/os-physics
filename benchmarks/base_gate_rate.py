@@ -57,23 +57,40 @@ def gate_ends(index, center, width, rates_ppm):
     return np.array([start, stop])
 
 
+def reference_gates(widths, ppm, interval):
+    """Represent a bin by x=0, y=midpoint, z=-y (endpoint synchronized)."""
+    low, high = interval
+    if not -ppm <= low < high <= ppm < 1.e6:
+        raise ValueError("invalid rate bin")
+    y, radius = (low+high)*.5e-6, (high-low)*.5e-6
+    tails = np.maximum(0., widths/2-[.0005, .0035])
+    correction = -tails*y*[1., 2.]
+    reference = widths*(1+y)+correction
+    shift = correction*[-.5, .5]
+    # Differences in x-y and z-y from the representative clock.
+    # z=-x/2-y, so the second tail involves only half the x error.
+    extra = tails*np.array([ppm*1e-6+radius, ppm*.5e-6+2*radius])
+    return reference, shift, widths*radius/reference, extra
+
+
 def follow_rate(report, histories, widths, guard_rad_s, *, rate_interval=None, cross=False):
     """Reuse feasible clock witnesses, bound missed extrema by width sensitivity."""
     if not cross and np.any(widths > [.001, .007]):
         raise ValueError("both nominal gates must lie inside the 6-18 ms rate segment")
     vertices = np.array(report["vertices_s"])
-    epsilon = report["ppm"]*1e-6
-    reference = widths
-    if rate_interval is not None:
-        low, high = rate_interval
-        factor = 1+(low+high)*.5e-6
-        reference = widths*factor
-        epsilon = (high-low)*.5e-6/factor
-    # Adjacent rate errors differ by at most twice the global limit.
-    extra = np.maximum(0., widths/2-[.0005, .0035])*2e-6*report["ppm"]
-    rows = [perturbation(*history, [t.min(), t.max()], w, epsilon, guard_rad_s,
-                         extra_end_s=extension)
-            for history, w, t, extension in zip(histories, reference, vertices.T, extra, strict=True)]
+    if rate_interval is None:
+        reference = widths
+        shift = np.zeros(2)
+        epsilon = np.full(2, report["ppm"]*1e-6)
+        extra = np.maximum(0., widths/2-[.0005, .0035])*2e-6*report["ppm"]
+    else:
+        reference, shift, epsilon, extra = reference_gates(widths, report["ppm"], rate_interval)
+    rows = []
+    for i, (history, t) in enumerate(zip(histories, vertices.T, strict=True)):
+        centers = np.array([t.min(), t.max()])+shift[i]
+        rows.append(perturbation(*history, centers, reference[i], epsilon[i], guard_rad_s,
+                                 extra_end_s=extra[i]))
+        rows[-1].update(reference_width_s=reference[i], reference_shift_s=shift[i])
     total = sum(r["allowance_rad"] for r in rows)
     result = dict(channels=rows, allowance_rad=total, guard_rad_s=guard_rad_s)
     for name in ("minimum", "maximum"):

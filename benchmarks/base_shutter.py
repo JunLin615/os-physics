@@ -7,7 +7,7 @@ from scipy.linalg import eigh
 
 from .base_critical import support
 from .base_factor import Elastic, _weights, real
-from .base_gate_rate import follow_rate, gate_ends
+from .base_gate_rate import follow_rate, gate_ends, reference_gates
 from .base_hex import _trace, assemble
 from .base_matrix import taylor
 from .base_rates import bound
@@ -15,7 +15,7 @@ from .base_sync import _propagate
 from .base_time_bound import account_time, discrepancy
 
 
-def average(knots, integral, width_s):
+def average(knots, integral, width_s, *, shift_s=0.):
     """Translate both ends of a fixed-duration physical gate with its center."""
     if not 0 < width_s < knots[-1]-knots[0]:
         raise ValueError("need a positive shutter width shorter than the history")
@@ -26,12 +26,12 @@ def average(knots, integral, width_s):
         raise ValueError("shutter too short for floating point endpoints")
 
     def trace(t):
-        t = np.asarray(t, float)
+        t = np.asarray(t, float)+shift_s
         if not np.all((a <= t) & (t <= b)):
             raise ValueError("shutter extends beyond history")
         return (integral(t+half)-integral(t-half))/width_s
 
-    return steps[(steps >= a) & (steps <= b)], trace
+    return steps[(steps >= a) & (steps <= b)]-shift_s, trace
 
 
 def gate_modes(square, projection, force, times, samples, damping, tau, width_s):
@@ -54,10 +54,9 @@ def partition(histories, widths, guard_rad_s, bins, ppm):
     cuts = np.linspace(-ppm, ppm, bins+1)
     rows = []
     for low, high in zip(cuts, cuts[1:]):
-        factor = 1+(low+high)*.5e-6
-        mid = widths*factor
-        (a, first), (b, second) = [average(*history, w)
-                                    for history, w in zip(histories, mid, strict=True)]
+        mid, shift, _, _ = reference_gates(widths, ppm, (low, high))
+        (a, first), (b, second) = [average(*history, w, shift_s=s)
+                                    for history, w, s in zip(histories, mid, shift, strict=True)]
         knots = np.r_[a[a < .0105], .0105, b[b > .0105]]
         fixed = bound(knots, first, second=second, ppm=ppm, middle_ppm=(low, high),
                       include_axes=True)
