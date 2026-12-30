@@ -45,7 +45,7 @@ def _stick(trial, cap, axes, radius):
 
 
 def integrate(nodes_m, faces, signed_Pa, trial_Pa, mu, kt_Pa_m, level=0, *, directions=None, history=(),
-              release=False):
+              release=False, entry=False):
     """P1 signed pressure and two-component trial shear in one planar chart.
 
     The endpoint loss is the cap times the irreversible increment. The
@@ -53,7 +53,9 @@ def integrate(nodes_m, faces, signed_Pa, trial_Pa, mu, kt_Pa_m, level=0, *, dire
     fields throughout. Each earlier (signed_Pa, trial_Pa) pair is replayed
     at this step's material coordinates in chronological order. With
     release=True also integrate the last interval's opening loss under
-    affine signed pressure and motion, reported separately.
+    affine signed pressure and motion, reported separately. With entry=True
+    discard pre-closure travel on every replayed segment and integrate the
+    growing cap on newly closed points during the final interval.
     """
     x = np.asarray(nodes_m, float)
     ids = np.asarray(faces)
@@ -76,6 +78,8 @@ def integrate(nodes_m, faces, signed_Pa, trial_Pa, mu, kt_Pa_m, level=0, *, dire
             or not len(ids) or ids.min() < 0 or ids.max() >= len(x)):
         raise ValueError("supply valid counterclockwise faces")
     _, _, areas = _surface(x, ids, 1)
+    if type(entry) is not bool:
+        raise ValueError("entry must be boolean")
     if type(release) is not bool or (release and not previous):
         raise ValueError("release requires previous pressure and trial fields")
     if directions is not None:
@@ -88,18 +92,34 @@ def integrate(nodes_m, faces, signed_Pa, trial_Pa, mu, kt_Pa_m, level=0, *, dire
         inner = np.cos(np.pi/directions)
         stick_lo = stick_hi = 0.
 
+    def increment(face, N, last, field, initial, final):
+        change = N @ (field[face]-last)
+        fresh = np.zeros(len(N), dtype=bool)
+        if entry and initial is not None:
+            before = N @ initial[face]
+            after = N @ final[face]
+            fresh = (before <= 0) & (after > 0)
+            # With affine signed pressure the travel after first touch
+            # is proportional to the positive part of this interval.
+            ratio = after[fresh]/(after[fresh]-before[fresh])
+            change[fresh] *= ratio[:, None]
+        return change, fresh
+
     def replay(face, N):
         # Rebuild the anchor at the current quadrature coordinates.
         # Open points reset to the earlier relative displacement.
+        initial = None
         returned = last = 0.
         for pressure, field in previous:
             bound = mu*np.maximum(0., N @ pressure[face])
-            old = returned+N @ (field[face]-last)
+            change, _ = increment(face, N, last, field, initial, pressure)
+            old = returned+change
+            initial = pressure
             last = field[face]
             size = np.linalg.norm(old, axis=1)
             scale = np.minimum(size, bound)/np.where(size > 0, size, 1.)
             returned = old*scale[:, None]
-        return returned, last
+        return returned, last, initial
 
     rule = _interior(level)
     force = np.zeros_like(x)
@@ -115,13 +135,18 @@ def integrate(nodes_m, faces, signed_Pa, trial_Pa, mu, kt_Pa_m, level=0, *, dire
                 stick_hi += patch*high
             weight = patch/len(N)
             cap = mu*np.maximum(0., N @ p[face])
-            returned, last = replay(face, N)
-            stress = returned+N @ (trial[face]-last)
+            returned, last, initial = replay(face, N)
+            change, fresh = increment(face, N, last, trial, initial, p)
+            stress = returned+change
             radius = np.linalg.norm(stress, axis=1)
             applied = np.minimum(radius, cap)
             stress *= (applied/np.where(radius > 0, radius, 1.))[:, None]
             force[face] += weight*(N.T @ stress)
-            loss[face] += weight*(N.T @ (cap*(radius-applied)))/kt_Pa_m
+            dissipation = cap*(radius-applied)
+            # From zero traction both the trial and cap grow linearly,
+            # so sliding work uses half the final cap.
+            dissipation[fresh] *= .5
+            loss[face] += weight*(N.T @ dissipation)/kt_Pa_m
             elastic += weight*(applied @ applied)/(2*kt_Pa_m)
             active += patch
             sliding += weight*np.count_nonzero(radius > cap)
@@ -151,7 +176,7 @@ def integrate(nodes_m, faces, signed_Pa, trial_Pa, mu, kt_Pa_m, level=0, *, dire
                     N = rule @ sub
                     patch = area*abs(np.linalg.det(sub))
                     opened += patch
-                    returned, last = replay(face, N)
+                    returned, last, _ = replay(face, N)
                     before = np.maximum(0., N @ start[face])
                     after = np.minimum(0., N @ p[face])
                     mask = before > 0

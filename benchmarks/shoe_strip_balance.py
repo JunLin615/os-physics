@@ -23,7 +23,7 @@ def compare(divisions=1, level=1, fixed=False, tolerance_N=1e-10, iterations=80,
 def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, iterations=80,
            relaxation=.5, pair_limit_m=3.05e-6, mu=.2, *, durations_s=None,
            fraction=1., slope_W_KN=.01, tolerance_K=1e-14,
-           shape=None, axis_fractions=None, lifts_m=None):
+           shape=None, axis_fractions=None, lifts_m=None, entry=False):
     """Extra y-shift of the platen at each endpoint, starting from zero anchors."""
     if not len(shifts_m) or not np.isfinite(shifts_m).all() or np.ndim(shifts_m) != 1:
         raise ValueError("supply one finite scalar shift per endpoint")
@@ -84,7 +84,8 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
             pressure = patch["kn_Pa_m"]*(relative[:, 0]-patch["gap_m"])
             tangent = relative[:, 1:]
             trial = -patch["kt_Pa_m"]*tangent
-            shear = integrate(yz, local, pressure, trial, mu, patch["kt_Pa_m"], level, history=history)
+            shear = integrate(yz, local, pressure, trial, mu, patch["kt_Pa_m"], level,
+                              history=history, entry=entry)
             normal = operator(x[nodes], local, pressure, 1.) @ np.ones(len(nodes))
             forces = np.zeros_like(x)
             forces[nodes, 0] = -normal
