@@ -1118,3 +1118,67 @@ x = 20 mm 端施加导向位移 u_y = skew × (z/10 mm − 1/2)，限位固定�
 表中偏差 −0.25 nm，半窗取 32 点，网格按 x、y、z 排列，偏移为中心 z
 减 5 mm。前两组冲量相近而偏移反号。16 点时两组分别为 −50.059、
 +7.313 µm。网格和时间差异均非误差界，连续体方向仍未决。
+
+### Can time integration explain a change of sign? / 时间积分能解释反号吗？
+
+```sh
+os-physics examples/stop_chord.json --fields impulse_N_s,impulse_center_m
+```
+
+Use stop_chord for rebalanced contact on a fixed P1 mesh. Give reference
+vertices, triangles, a common linear spring density k, and signed nodal
+penetrations d at each time, positive in compression. Pressure p = k d₊
+uses continuous face clipping. All triangles share a fixed normal. Use
+a linear elastic bulk with constant positive definite free stiffness K.
+Write d = B u + b for fixed trace B. On each interval loads and b must
+interpolate with the same fraction s = x + β x(x−1), where x runs linearly
+from zero to one. Supply one time_curvature β in [−1,1] per interval,
+default zero. This allows a quadratic load path on either side of a turn.
+Split at the turn. No inertia, sliding friction or changing stiffness.
+
+Supply an upper bound R on rᵀ K⁻¹ r in joules per saved state as
+residual_compliance_J, with free residual r = K u + Bᵀ p − f using
+area integration for the transpose. Zero assumes exact equilibrium.
+The caller must justify R and the load path. The result is conditional
+on these assumptions and excludes arithmetic and mesh errors.
+
+Interpolate the two endpoint displacements and **pressures** with s.
+The interpolated pressure and slack z = p/k − d are nonnegative.
+Their integrated product is k s(1−s) C, where C is the face integral of
+d₀₊(−d₁)₊ + d₁₊(−d₀)₊. Clip both triangles of positivity in barycentric
+coordinates to evaluate this product. Subtract the true equilibrium and
+denote differences by Δ. Complementarity gives
+
+    ‖Δp‖²/k + Δuᵀ K Δu − Δuᵀ r = ∫ Δp Δz ≤ k s(1−s) C.
+
+Complete the square to bound the pressure term by the right side plus
+rᵀ K⁻¹ r / 4. Average in time using mean s = 1/2 − β/6, mean s(1−s)
+= 1/6 − β²/30 and convexity for the residual term. Cauchy–Schwarz in
+space and time bounds errors in impulse and first moments about the
+area centroid. A zero lower impulse leaves the center undefined.
+
+The synthetic platen has prescribed d = (t²−1/4) µm for t in seconds.
+Splitting
+at 0.5 s gives 1/6 N s with zero temporal radius. Using only endpoints
+and β = 1 gives a chord estimate 1/4 N s with a range including 1/6.
+
+stop_chord 适用于固定 P1 网格上的重平衡接触。给定参考顶点、三角面、
+共同线性弹簧密度 k 和各时刻的节点穿透量 d，正值受压。各面法向相同，
+压力 p = k d₊ 按连续面裁切。要求线弹性体自由刚度 K 恒定正定。
+令 d = B u + b，迹算子 B 固定。每段外载与 b 按同一比例
+s = x + β x(x−1) 插值，x 从零线性增至一。time_curvature 逐段提供
+[−1,1] 内的 β，默认零。二次载荷在转折点分段。不含惯性、滑动摩擦
+和刚度变化。
+
+对每个保存状态，以焦耳提供 residual_compliance_J，即 rᵀ K⁻¹ r 上界，
+自由残差 r = K u + Bᵀ p − f，转置含面积积分。零表示假设精确平衡。
+使用者需另证上界和载荷路径。结果不计舍入和空间网格误差。
+
+按 s 插值两端位移和压力，所得压力与余隙 z = p/k − d 均非负。
+二者乘积面积积分为 k s(1−s) C，其中 C 为 d₀₊(−d₁)₊ + d₁₊(−d₀)₊
+在两次裁切面域的积分。减去真实平衡解，以 Δ 表示差，互补性给出上式。
+配方后压力误差项不超过右侧加 rᵀ K⁻¹ r / 4。由 s 和 s(1−s) 均值、
+残差项凸性及柯西不等式，求冲量及相对面积中心的一阶矩误差。
+冲量下界为零则中心未定。合成例穿透量 (t²−1/4) µm，按秒计时，在
+0.5 s 切段得 1/6 N s，时间半径为零。仅用两端并取 β = 1 时弦线估计
+为 1/4 N s，范围仍包含 1/6。
