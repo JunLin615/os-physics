@@ -3902,3 +3902,21 @@ error, continuous contact, motion feedback or mesh error is certified.
 保存点最大绝对分量范围。仍报告功量比超限数。结果依赖所算热量、
 几何、滑移与方向模型，不保证摩擦历程可实现性，也未包舍入、连续
 接触变化、运动反馈与网格误差。
+
+### Joint work moments / 联合功矩
+
+Append `--joint` to the chronology command. For each segment subtract
+the response at its middle time evaluated at the **moving** position.
+The subtracted term is constant in time for each vertex, so the same
+panel curvature bound applies to the residual. Restore its expectation
+using the direction-weighted mean position box only on a single P1
+triangle. Across a crease keep the entire spatial envelope. Intersect
+with the time-only control (`time_only_N`). Correlation remains possible
+even with exact mean time and position, as in the two-capacity test
+where swapping the order of heating changes both final temperatures.
+
+在时序命令附加 `--joint`。逐片从响应中减去同一移动位置在片段中点
+时刻的响应，固定顶点时减项为常数，余项仍适用原曲率界。在同一细
+三角形内用方向约束的平均位置范围加回减项的期望，跨折线则退回
+整个空间包络。与仅约束时间的 time_only_N 取交。即便两种均值均
+已知，时空仍可相关，如两热容单测中对调加热次序会改变末温。
