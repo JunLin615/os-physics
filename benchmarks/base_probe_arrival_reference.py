@@ -5,6 +5,7 @@ from math import hypot, sqrt
 
 import numpy as np
 
+from .base_probe_arrival import TAU
 from .base_probe_arrival_aperture import GATES_US, envelope, tent_envelope, tent_ratio
 from .base_probe_arrival_patch import average, narrow
 from .base_probe_arrival_volume import operator, propagate
@@ -35,9 +36,48 @@ def bounds(radius, y_ref, z_ref, tangent):
     return first, next_time, old, base*ratio*tent_ratio(dw*age/2)
 
 
+def gate_factor(age, gates, exponent):
+    """Twice integrate a causal velocity power then average, retaining the 1/tau cap."""
+    a, b = age.T
+    result = np.zeros_like(a)
+    live = b > 0
+    power = exponent+3
+    difference = np.ones_like(b)
+    both = a > 0
+    difference[both] = -np.expm1(power*np.log(a[both]/b[both]))
+    result[live] = b[live]**power*difference[live]
+    return result/np.diff(gates).ravel()/((power-2)*(power-1)*power*TAU)
+
+
+def split_bounds(radius, y_ref, z_ref, tangent):
+    """Form-domain estimate and a localized tangential trace with zero depth integral."""
+    first, _, old, centred = bounds(radius, y_ref, z_ref, tangent)
+    gates = np.array(GATES_US)*1e-6
+    age = np.maximum(gates-first, 0.)
+    j = hypot(3250, 2000)
+    speed = hypot(sqrt(1920)*3250, sqrt(640)*2000)/j
+    scale = sqrt(.002)*j
+    ratio = sqrt((1+radius/y_ref)*(1+radius/z_ref))/2
+    w = ratio/radius
+    strain = 2*scale*sqrt(speed/.4)
+    if not tangent:
+        estimate = w*sqrt(scale*strain/40)*gate_factor(age, gates, 1.75)
+        return np.minimum(np.minimum(old, centred), estimate), None
+    w *= 2/sqrt(3)
+    dw = sqrt(3*(1-radius/y_ref+(radius/y_ref)**2))/radius
+    # For each depth rate a>0 the same inequality holds at all ages.
+    rates = np.geomspace(10., 1.e7, 241)[:, None]
+    bulk = np.sqrt(5*rates/4)*scale/2*gate_factor(age, gates, 2.)
+    shear = np.sqrt(1/(4*rates*640)+dw**2/(4*rates**3*1600))
+    estimates = w*(bulk+shear*strain*gate_factor(age, gates, 1.5))
+    minimum = estimates.min(axis=0)
+    return np.minimum(np.minimum(old, centred), minimum), rates[estimates.argmin(axis=0), 0]
+
+
 def study(cells=4, order=4, axial=32, radius_um=10., y_mm=10., z_mm=1., tangent=False):
     r, ry, rz = radius_um*1e-6, y_mm/1000, z_mm/1000
     first, next_time, old, new = bounds(r, ry, rz, tangent)
+    split, rates = split_bounds(r, ry, rz, tangent)
     system = operator(cells, order, axial)
     ys = average(cells, order, .073, r, tangent)
     zs = average(cells, order, .056, r)
@@ -50,6 +90,8 @@ def study(cells=4, order=4, axial=32, radius_um=10., y_mm=10., z_mm=1., tangent=
     return dict(axis="y" if tangent else "x", tent_y=tangent, half_width_um=radius_um,
                 reference_half_width_mm=[y_mm, z_mm], first_s=first, reference_s=next_time,
                 cells=[axial, cells, cells], order=order, nodes=count, gates_us=GATES_US,
+                split_upper_m=split.tolist(), depth_rates_m_inv=None if rates is None else rates.tolist(),
+                split_floor_m=np.maximum(abs(readings)-split-error[:, None], 0.).tolist(),
                 original_upper_m=old.tolist(), centred_upper_m=new.tolist(),
                 original_m=readings[0].tolist(), centred_m=readings[1].tolist(),
                 first_minus_second_m=(readings[0]-readings[1]).tolist(),
