@@ -72,7 +72,7 @@ def operators(source, target):
     return _integrals(source, target, None)
 
 
-def _integrals(source, target, T):
+def _integrals(source, target, T, pieces=None):
     sx, sc, sv, _, _ = _grid(source)
     tx, tc, tv, lo, size = _grid(target)
     if any(not np.array_equal(source[k], target[k]) for k in ("frame", "origin_m", "size_m")):
@@ -104,6 +104,8 @@ def _integrals(source, target, T):
                     weight = fraction*(sv[i]/tv[j])
                     if weight == 0.:
                         continue
+                    if pieces is not None:
+                        pieces[j].append((weight, v, u @ T[sc[i]]))
                     if total[j] == 0:
                         offset[j] = T[sc[i, 0]]
                     values = u @ (T[sc[i]]-offset[j])-mean[j]
@@ -227,14 +229,19 @@ def _mechanics(target, data, regions, local, options):
     return result
 
 
-def solve(source, target, rise_K, capacity_J_m3K, *, fit=False, thermal_regions=None, mechanics=None):
+def solve(source, target, rise_K, capacity_J_m3K, *, fit=False, thermal_regions=None, mechanics=None,
+          stress_extrema=False):
     """Transfer one nodal rise field and report integrated heat in joules."""
     if (type(fit) is not bool or not np.isscalar(capacity_J_m3K)
             or np.asarray(capacity_J_m3K).dtype.kind not in "iuf" or not 0 < capacity_J_m3K < np.inf):
         raise ValueError("positive finite uniform volumetric heat capacity and boolean fit required")
     T = np.asarray(rise_K)
     source, target = _resolve(source), _resolve(target)
-    data = _integrals(source, target, T)
+    if type(stress_extrema) is not bool or (stress_extrema and mechanics is None):
+        raise ValueError("stress_extrema requires mechanics and a boolean flag")
+    from collections import defaultdict
+    pieces = defaultdict(list) if stress_extrema else None
+    data = _integrals(source, target, T, pieces)
     gram = data["gram_m3"]
     rhs = data["cross_m3"] @ T
     volume = np.asarray(gram.sum(axis=1)).ravel()
@@ -251,6 +258,10 @@ def solve(source, target, rise_K, capacity_J_m3K, *, fit=False, thermal_regions=
     if mechanics is not None:
         fields = dict(data, cell_mean_K=means)
         extra["mechanics"] = _mechanics(target, fields, thermal_regions, extra.get("thermal_regions"), mechanics)
+        if stress_extrema:
+            from ._thermal_extrema import resolve
+            solid = extra["mechanics"]
+            solid["stress_extrema"] = resolve(target, mechanics, solid, pieces)
     return dict(**extra, frame=target["frame"], rise_K=result.tolist(), fit=fit,
                 cell_mean_K=means,
                 cell_variance_K2=data["cell_variance_K2"].tolist(),
