@@ -8360,3 +8360,40 @@ standard_weights 按基准、合并窗、探头排列，可配 fitted_reference_
 复算 calibrated_m。日志协方差仍只涉及标称示值。假定滞后后采样。
 合成三点各 ±1 nm，联合峰差 [23.06,44.04] nm。若对 z 标称窗均直接
 应用拟合曲线，其中一窗相差约 76 nm。该数据为检验处理顺序构造。
+
+### Fit detector axis registration / 拟合测轴配准
+
+```sh
+python -m benchmarks.base_probe_rotation --radius-mrad 1 |
+  os-physics --analysis base_history - --fields density_groups/pair/retained
+```
+
+A two-axis group can supply increasing rotation_knots_rad. Rotate
+the first measurement direction toward the second in their plane.
+Hold the aperture geometry fixed and use the same angle across all
+gates and placements. Require equal lags, or neither channel filtered.
+For absolute readings require zero initial indications. In the change
+fit the initial memory cancels.
+
+Express residuals_m in the nominal basis by rotating both observations
+and their calibration effects into it. Each projected direction tests
+both ends of a rotation interval. Subtract the angular chord allowance
+using the norm of each observation plus the norms of all its uncertain
+contributions as a second derivative bound. rotation_delay_lower_m
+lists lower bounds by angle interval then delay interval. rotation_rad
+gives the trial angle. Zero shifts and fitted calibration values still
+refer to the channel coordinates.
+
+Rotating the synthetic indication axes by 2 mrad produces over 12 nm
+peak discrepancy if ignored. Allowing ±1 mrad gives [3.20,10.15] nm,
+while ±2 mrad admits less than 1 nm. This calculation does not move
+the detector footprint or include tilt out of the measurement plane.
+
+双轴组可给递增的 rotation_knots_rad。第一测轴在平面内向第二轴旋转，
+保持测区几何不动，跨窗跨位置共用角度。要求相同滞后或均不滤波，绝对
+示值要求初值为零，差值拟合中初值相消。将观测及标定误差转回标称坐标
+得 residuals_m。每个投影方向检查角区间两端，用观测范数加各不确定
+贡献范数之和界定二阶导数，扣除弦差。rotation_delay_lower_m 按角度区间、
+时偏区间排列，rotation_rad 给见证角。零位及标定值仍用通道坐标。
+合成测轴旋转 2 mrad，忽略时峰差超过 12 nm。允许 ±1 mrad 可得
+[3.20,10.15] nm，±2 mrad 时可低于 1 nm。未考虑测区移动或面外倾斜。
