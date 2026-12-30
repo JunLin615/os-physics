@@ -40,3 +40,35 @@ class Rebalance(unittest.TestCase):
         for options in (dict(passes=0), dict(tolerance_N=np.inf), dict(tolerance_K=-1.)):
             with self.assertRaises(ValueError):
                 study([], **options)
+
+    def test_weighted_assignment_stays_in_common_hull(self):
+        from benchmarks.shoe_partner_rebalance import assign
+        from benchmarks.shoe_partner_face import piece_range
+
+        pieces = []
+        for c, width in (([.5, .3, .2], [.1, .1, 0.]), ([.7, .2, .1], [.01]*3)):
+            pieces.append((1, 3., dict(nodes=[0, 1, 3], centre=c, radius=width,
+                                       mean=dict(centre=c, radius=[.001]*3))))
+        q = assign(pieces, 2, 3)
+        self.assertGreaterEqual(q.min(), 0.)
+        np.testing.assert_allclose(q.sum(axis=1), [0., 6., 0.])
+        weights = np.random.default_rng(17).normal(size=(12, 3, 9))
+        a, b = piece_range(pieces, 2, weights, weighted=True).T
+        values = (q*weights).sum(axis=(1, 2))
+        self.assertTrue(np.all(a-1e-14 <= values))
+        self.assertTrue(np.all(values <= b+1e-14))
+
+    def test_weighted_forward_and_reverse(self):
+        from benchmarks.shoe_partner_rebalance import weighted_snapshots
+        from benchmarks.shoe_partner_return import snapshots
+
+        settings = dict(depth=(2, 2), plane=1, plate_plane=2, bins=2, strip_order=2, cuts_m=())
+        rows = motion(.002, "reset")
+        old = snapshots(rows, settings)
+        T, metric, out, residual, _, _, r = weighted_snapshots(rows, settings)
+        self.assertGreater(r["reallocation_J"], 0.)
+        self.assertLess(r["bin_defect_J"], 1e-15)
+        self.assertLess(residual, 1e-15)
+        self.assertGreater(abs(old[0]-T).max(), 1e-10)
+        self.assertAlmostEqual(old[-1]["work_J"], T[-1] @ metric.sum(axis=0), delta=1e-15)
+        self.assertAlmostEqual(out, r["refined_J"], delta=1e-15)

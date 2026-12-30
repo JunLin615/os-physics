@@ -102,19 +102,25 @@ def _mean_points(points, piece, plane):
     return np.clip(vertices(box, plane), 0., plane)
 
 
+def piece_basis(piece, plane, weighted=False):
+    """Refined element indices and shape values at allocation vertices."""
+    points = np.clip(vertices(piece, plane), 0., plane)
+    if weighted:
+        points = _mean_points(points, piece, plane)
+    ij = np.minimum(points.astype(int), plane-1)
+    y, z = (points-ij).T
+    a = ij[:, 0]+(plane+1)*ij[:, 1]
+    ids = a[:, None]+np.array([0, 1, plane+1, plane+2])
+    weights = np.column_stack((1-np.maximum(y,z), np.maximum(y-z,0.),
+                               np.maximum(z-y,0.), np.minimum(y,z)))
+    return ids, weights
+
+
 def piece_range(pieces, plane, sensitivity, *, weighted=False):
     """Lower/upper plate contribution to each functional in joules."""
     total = np.zeros((len(sensitivity), 2))
     for index, work, piece in pieces:
-        points = np.clip(vertices(piece, plane), 0., plane)
-        if weighted:
-            points = _mean_points(points, piece, plane)
-        ij = np.minimum(points.astype(int), plane-1)
-        y, z = (points-ij).T
-        a = ij[:, 0]+(plane+1)*ij[:, 1]
-        ids = a[:, None]+np.array([0, 1, plane+1, plane+2])
-        weights = np.column_stack((1-np.maximum(y,z), np.maximum(y-z,0.),
-                                   np.maximum(z-y,0.), np.minimum(y,z)))
+        ids, weights = piece_basis(piece, plane, weighted)
         values = (sensitivity[:, index, ids]*weights).sum(axis=-1)
         total += work*np.column_stack((values.min(axis=1), values.max(axis=1)))
     return total
