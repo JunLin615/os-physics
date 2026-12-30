@@ -1839,3 +1839,38 @@ and spatial error.
 窗的交集直接积分，极值包含内部驻点，另报重建右端与记录值的最大差。
 顶层 `mean_nrad` 仍用梯形公式。两者差异仅反映当前离散解的插值敏感性，
 不包含推进和空间误差。
+
+### Space and time together / 时间与空间交叉
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.fixture_dynamic_cross thermal_layers
+python -m benchmarks.fixture_dynamic_cross mechanical_layers
+```
+
+Choose one axis from `thermal_plane thermal_layers mechanical_plane
+mechanical_layers`. Supply four `--counts` in that order (plane p means
+10p × 2p cells). Double the chosen count independently of doubling
+`--steps`. Recompute the initial equilibrium at both resolutions with
+the same 10 µW heater. Compare signed fine-minus-coarse differences in
+the initial tilt, velocity-integrated exposure, drift from the initial
+tilt and quadrature sensitivity. The interaction is the change of the
+time difference under spatial refinement. Retain failed histories and
+suppress incomplete differences. These are finite changes on the
+specified family of coupled models, without extrapolation.
+
+按上述四个参数的顺序传入 `--counts`，面内参数 p 对应 10p × 2p 个单元。
+任选一项独立加倍，同时交叉比较 `--steps` 加倍的影响。两种空间分辨率
+分别按相同 10 µW 热源重求初始平衡。报告细减粗的初始角、速度积分曝光、
+相对初值的漂移及求积变化。交互项为空间加密前后时间差分的变化。
+失败时保留历程并停报不完整差分。仅比较指定耦合模型的有限变化。
+
+At two steps, doubling the thermal layers from one to two increases
+the initial tilt by 3.26116445 nrad, yet changes the mean drift by
+only +0.00000213 nrad. The mixed difference from one to two time steps
+is +0.00005700 nrad. A small drift difference on one time grid therefore
+does not establish spatial convergence.
+
+两步时热网格由一层增至两层，初始倾角增加 3.26116445 nrad，平均漂移
+只改变 +0.00000213 nrad。但一步与两步的交互差达 +0.00005700 nrad，
+不能凭单一时间网格上的微小漂移差判定空间收敛。
