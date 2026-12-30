@@ -900,3 +900,20 @@ cell. Neither the ordering nor the values establish convergence.
 调整体网格，--depth 调整限位积分。最大冲量在 1×1 时靠高 y、低 z，
 1×2 时靠低 y、高 z，2×2 与 4×4 时靠低 y、低 z，后两者约为
 0.32543645、0.32547339 N s。轴向仅一格，排序和数值仍待检验。
+
+Vary --axial independently. At fixed --shape 2 2 the largest impulse
+moves from corner 0 0 with one axial cell to 1 0 with two and four,
+then 0 1 with eight. Use --emit for a standalone equilibrium snapshot
+at the given seconds after starting a uniform 1 K/s ramp. Prescribe
+temperature at every node, including interior planes. This isolates
+mechanics and does not solve a heat equation.
+
+```sh
+for n in 1 2 4 8; do python -m benchmarks.stop_footprint --axial "$n" --shape 2 2; done
+python -m benchmarks.stop_footprint --axial 2 --shape 1 1 --corner 0 1 --emit 4.375 | os-physics - --fields stop_resultants/0/normal_force_N
+```
+
+固定端面 2×2，轴向一格时角点 0 0 的冲量最大，两格、四格时为
+1 0，八格时为 0 1。--emit 按秒给出独立平衡输入。所有节点按
+1 K/s 同步升温，包含内部截面。只比较力学离散，未求解热传导。
+示例在 4.375 s 的法向力约 −0.778302 N。
