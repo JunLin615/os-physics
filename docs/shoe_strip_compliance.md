@@ -5341,3 +5341,31 @@ max(0,E−U)、限制到共同时段后增加的缺口 max(0,E−C)−max(0,E−
 这三项忽略对侧流率与位置，不能另加到共享图未匹配量下界。对盘外初态，
 用独立末次舍入闭盒检查最小应力模是否仍大于最大初限值，列出排除与未决
 片号。均沿用自由流率，未计更早算术误差。
+
+### How much rounding could account for an off-disk start? / 盘外初态需要多大舍入量？
+
+```sh
+python -Werror -m benchmarks.shoe_disk_margin ../insulated.json
+```
+
+Use the saved direction report directly. For each off-disk start write
+x,y for the absolute shear components and a for the initial cap in Pa.
+Take half the spacing toward zero for x,y and toward +∞ for a. Scale
+these widths by λ and test
+max(0,x−λdx)² + max(0,y−λdy)² ≤ (a+λda)².
+Set the omitted widths to zero for stress_only and cap_only. At λ=1
+an integer comparison determines excluded exactly. Bisection on a
+2⁻⁴⁸ grid encloses the least scale before outward conversion to floats.
+Closed midpoint cells include ties. Non-exclusion cannot identify which
+input changed or establish admissibility of the recorded start.
+excess_storage_J_m2 brackets (x²+y²−a²)/(2k) at recorded stiffness k.
+This radial excess is separate from frictional heat and the energy
+change from any particular storage correction.
+
+直接读取方向组报告。逐片取初剪应力绝对分量 x、y 和初限值 a（Pa）。
+应力向零，限值向正无穷取相邻浮点间隔的一半，乘 λ 代入上式。仅变应力
+或仅变限值时，其余半宽置零。λ=1 处用整数直接判别排除，在 2⁻⁴⁸
+网格二分夹住最小倍数，再向外转换为浮点数。闭盒包括中点相切。未排除
+不能确定误差来源，也不能认定所存初态合格。按所存刚度 k 报盘外径向
+超额储能密度 (x²+y²−a²)/(2k)，单位 J/m²，和滑移热、具体储存校正
+造成的能量变化分别记账。
