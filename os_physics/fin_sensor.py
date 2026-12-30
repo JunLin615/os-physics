@@ -63,7 +63,8 @@ def _support(bins, centroid, values):
 def solve(*, times_s, near_K, ambient_K, length_m, near_width_m, far_bins,
           diffusivity_m2_s, loss_per_s, contrasts, centroid_m=None,
           near_error_K=0., tip_pairs=4, width_pairs=32, clock_Hz=None, quantum_K=0.,
-          subtract_initial=False, near_lag_s=0., far_lag_s=0., lag_cells=None):
+          subtract_initial=False, near_lag_s=0., far_lag_s=0., lag_cells=None,
+          clock_uncertainty=None):
     """Use [left_m,right_m,min_mass,max_mass] bins and rows of signed sample weights."""
     if lag_cells is not None:
         from ._fin_lag_cover import cover
@@ -72,7 +73,8 @@ def solve(*, times_s, near_K, ambient_K, length_m, near_width_m, far_bins,
                      far_bins=far_bins,diffusivity_m2_s=diffusivity_m2_s,loss_per_s=loss_per_s,
                      contrasts=contrasts,centroid_m=centroid_m,near_error_K=near_error_K,
                      tip_pairs=tip_pairs,width_pairs=width_pairs,clock_Hz=clock_Hz,
-                     quantum_K=quantum_K,subtract_initial=subtract_initial)
+                     quantum_K=quantum_K,subtract_initial=subtract_initial,
+                     clock_uncertainty=clock_uncertainty)
     if not isinstance(far_bins,list) or not far_bins or not isinstance(contrasts,list) or not contrasts:
         raise ValueError("need at least one far sensor bin and one contrast")
     bins = []
@@ -108,15 +110,23 @@ def solve(*, times_s, near_K, ambient_K, length_m, near_width_m, far_bins,
     half_interval = 2*half if subtract_initial else half
     if half<0 or (half and any(_number(v)<=half_interval for v in near_K)):
         raise ValueError("need nonnegative quantum and strictly positive knot intervals")
+    timed = clock_uncertainty is not None
+    if timed and half and not subtract_initial:
+        raise ValueError("clock uncertainty requires an exact initial value under rounding")
     costs = [[] for c in rows]
+    residuals = [[] for c in rows]
     for (x,_,_),bin_ in zip(bins,far_bins):
         width = _number(bin_[1])-_number(bin_[0])
         data = uniform(times_s=times_s,near_K=near_K,ambient_K=ambient_K,length_m=length_m,
                        position_m=float(x),near_width_m=near_width_m,far_width_m=float(width),
                        diffusivity_m2_s=diffusivity_m2_s,loss_per_s=loss_per_s,
                        near_error_K=near_error_K,tip_pairs=tip_pairs,width_pairs=width_pairs,
-                       clock_Hz=clock_Hz,knot_weights=contrasts if half else None,
+                       clock_Hz=clock_Hz,knot_weights=contrasts if half or timed else None,
+                       timing_derivatives=timed,
                        near_lag_s=near_lag_s,far_lag_s=far_lag_s)
+        if timed:
+            from ._fin_timing import budget
+            grad,error = budget(times_s,near_K,contrasts,clock_uncertainty,quantum_K,data)
         signal = list(map(F,data["far_K"]))
         radius = list(map(F,data["radius_K"]))
         for i,(cost,c) in enumerate(zip(costs,rows)):
@@ -127,9 +137,13 @@ def solve(*, times_s, near_K, ambient_K, length_m, near_width_m, far_bins,
                 coefficients = [half*F(v) for v in data["knot_sensitivities"][i]]
                 if subtract_initial:
                     coefficients[0] -= sum(coefficients)
+            if timed:
+                residuals[i].append(F(error[i]))
+                bound += F(error[i])
+                coefficients.extend(map(F,grad[i]))
             cost.append((_dot(c,signal),bound,coefficients))
     result = []
-    for cost in costs:
+    for cost,residual in zip(costs,residuals):
         record = {}
         columns = list(zip(*(a for _,_,a in cost)))
         fixed = all(a==b for _,a,b in bins)
@@ -146,9 +160,13 @@ def solve(*, times_s, near_K, ambient_K, length_m, near_width_m, far_bins,
             price,mass = _support(bins,centroid,[sign*v+e for (v,_,_),e in zip(cost,radii)])
             record[key] = dict(value_K=float(sign*price),mass=list(map(str,mass)),
                                radius_K=float(_dot(mass,radii)))
-            if half:
-                common = sum(abs(_dot(col,mass)) for col in columns)
-                record[key].update(knot_radius_K=float(common),
-                                   profile_relaxation_K=float(_dot(mass,charges)-common))
+            if half or timed:
+                contributions = [abs(_dot(col,mass)) for col in columns]
+                split = len(times_s) if half else 0
+                record[key].update(knot_radius_K=float(sum(contributions[:split])),
+                                   profile_relaxation_K=float(_dot(mass,charges)-sum(contributions)))
+                if timed:
+                    record[key].update(clock_linear_K=float(sum(contributions[split:])),
+                                       clock_remainder_K=float(_dot(mass,residual)))
         result.append(record)
     return dict(contrasts=result)

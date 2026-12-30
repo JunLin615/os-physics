@@ -48,7 +48,7 @@ def _memory(age,d,alpha,gamma,beta):
 def solve(*, times_s, near_K, ambient_K, length_m, position_m, near_width_m,
           far_width_m, diffusivity_m2_s, loss_per_s, near_error_K=0.,
           tip_pairs=4, width_pairs=32, clock_Hz=None, compare_point=False, knot_weights=None,
-          near_lag_s=0., far_lag_s=0.):
+          near_lag_s=0., far_lag_s=0., timing_derivatives=False):
     """Linear near mean history, rod initially at ambient, no downstream forcing."""
     if type(compare_point) is not bool:
         raise ValueError("compare_point must be boolean")
@@ -98,6 +98,9 @@ def solve(*, times_s, near_K, ambient_K, length_m, position_m, near_width_m,
             moment += scale*p
         return mass/count, moment/count
 
+    if type(timing_derivatives) is not bool or (timing_derivatives and
+            (knot_weights is None or near[0]!=ambient_K)):
+        raise ValueError("timing derivatives need knot weights and ambient initial indication")
     if knot_weights is not None:
         queries = np.asarray(knot_weights,float)
         if (queries.ndim!=2 or not len(queries) or queries.shape[1]!=len(t)
@@ -171,6 +174,13 @@ def solve(*, times_s, near_K, ambient_K, length_m, position_m, near_width_m,
     if knot_weights is not None:
         result.update(knot_sensitivities=gradients.tolist(),
                       image_fraction=np.r_[0.,amplitude*gain*factor].tolist())
+    if timing_derivatives:
+        from ._fin_timing import derivatives
+        k = math.pi/(2*L)
+        peak = (6**1.5*math.exp(-1.5)/math.sqrt(4*math.pi)*alpha
+                *math.fsum((k/math.sin(k*x))**2 for x in centres)/count)
+        result.update(time_sensitivities_K_s=derivatives(t,slope,queries,kernel).tolist(),
+                      input_gain_bound=amplitude*gain,variation_half_s=amplitude*peak)
     if far_lag_s:
         result.update(near_lag_s=near_lag_s,far_lag_s=far_lag_s,
                       input_gain_bound=amplitude*gain)
