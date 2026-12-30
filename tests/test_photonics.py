@@ -76,3 +76,23 @@ class Exchange(TestCase):
         band.update(reflected_W=1, transmitted_W=1)
         with self.assertRaisesRegex(ValueError, "exit powers"):
             with_beam(self.case, self.beam)
+
+    def test_timed_heat(self):
+        import math
+        from os_physics.photonics import beam_events
+        eye = [[int(i == j) for j in range(4)] for i in range(4)]
+        settings = dict(equivalent_s=[2., 1.], offsets_s=[0., .5], duration_s=1.,
+                        capacity_J_K=eye, conductance_W_K=eye,
+                        initial_rise_K=[0.]*4, source="synthetic")
+        self.beam["result"]["heat"]["points_m"][0] = [.0005, 0., 0.]
+        self.beam["result"]["centroid_m"][0] = .000875
+        r = solve(beam_events(self.case, self.beam, **settings))
+        self.assertEqual(r["metadata"]["beam_events"]["absorbed_J"], 1.25)
+        y = r["history"][0]["end_rise_K"]
+        self.assertAlmostEqual(y[0], .25/math.e)
+        self.assertAlmostEqual(y[1], .25/math.e+.75*math.exp(-.5))
+        for kw in (dict(offsets_s=[0.]), dict(equivalent_s=[1., -1.]), dict(source="")):
+            with self.assertRaises(ValueError):
+                beam_events(self.case, self.beam, **dict(settings, **kw))
+        with self.assertRaisesRegex(ValueError, "uncovered"):
+            beam_events(dict(self.case, triangles=[[0, 2, 3]]), self.beam, **settings)

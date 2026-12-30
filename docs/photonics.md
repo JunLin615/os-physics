@@ -1289,3 +1289,38 @@ local heat and fails the detailed check.
 0.3848402492 瓦，未覆盖功率与投影距离均为零。仅核对一致性。
 无明细时保留原汇总或入射光线检查。三个等距共线点按上例重分配
 热量，总量和质心都不变，仍会被明细检查识别。
+
+### Same beam, different arrival times / 同束光各点分时吸收
+
+Use a clean read-only checkout at the revision below and installed Physics.
+
+```sh
+rev=cebabf54cf31d0c027f3bde8eefab2b121ea5a86
+test "$(git -C ../photo56 rev-parse HEAD)" = "$rev" &&
+python -c 'import json,sys; print(json.dumps(dict(json.load(sys.stdin),summary=False)))' < studies/beam.json |
+  node ../photo56/os_photonics/cli.cjs |
+  python -m benchmarks.beam_events "JunLin615/os-photonics@$rev" |
+  os-physics - --fields metadata/beam_events,history
+```
+
+`os_physics.photonics.beam_events` audits a beam as above and projects
+each sample separately to exterior triangles. Multiply its absorbed watts
+by the integral of its relative power (equivalent_s). Supply event times
+independently of the optical calculation. Use assembly geometry, frame
+and projection tolerance with **separate** dense thermal matrices on all
+nodes, including bath conductance to a common reference. The assembly
+boundary conditions and materials are unused. The returned thermal_pulses
+case retains projection reports and the energy ledger. This assumes
+linear absorption and instantaneous deposition for thermal purposes.
+
+The synthetic 1 W beam with 1 ms equivalent time per point maps
+0.3848402492 mJ. Independent nodes with C=0.002 J/K, G=0.004 W/K receive
+their pulses at 0.25 and 0.75 s. At 1 s, q exp(−G(1−t)/C)/C gives rises
+of 8.68663 and 93.09599 mK. Both projection distances and lost watts are zero.
+
+用上方只读固定版本。逐点核对并投影到外表面三角形，将吸收瓦数乘以
+各点相对功率的时间积分，时刻由调用方另给。沿用装配几何、坐标系和
+投影容差，按全节点顺序另给稠密热容、热导矩阵（含到共同基准的热导），
+不沿用装配材料与边界。输出可回放的热脉冲输入及逐点投影和能量账。
+假定线性吸收、瞬时热化。合成例两点各等效 1 ms，映射约 0.38484 mJ，
+距离和丢失功率均为零。独立节点分时受热，1 秒时温升约 8.69、93.10 mK。

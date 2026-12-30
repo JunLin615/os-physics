@@ -150,3 +150,48 @@ def with_pulse(case, calculation, *, width_m, counts, layer_nodes, source, toler
                  tolerance_J_m=tolerance_J_m, balance_error_J_m=errors[0],
                  warnings=result.get("warnings",[]))
     return dict(case,extra_power_W=watts.tolist(),metadata=dict(case.get("metadata",{}),pulse=audit))
+
+
+def beam_events(case, calculation, *, offsets_s, equivalent_s, duration_s,
+                capacity_J_K, conductance_W_K, initial_rise_K, source,
+                tolerance_W=1e-10, tolerance_m=1e-9):
+    """Turn audited surface absorption into one thermal impulse per sample.
+
+    equivalent_s is the integral of relative incident power per sample.
+    The user supplies the linear system on all assembly nodes in order.
+    """
+    from .assembly import _project
+
+    audited = with_beam(case, calculation, tolerance_W=tolerance_W, tolerance_m=tolerance_m)
+    model = audited["structure"]
+    heat = audited["absorption"]
+    points = heat["points_m"]
+    t, widths = np.asarray(offsets_s), np.asarray(equivalent_s)
+    if (not isinstance(source, str) or not source.strip()
+            or any(a.shape != (len(points),) or a.dtype.kind not in "fiu"
+                   or not np.isfinite(a).all() for a in (t, widths))
+            or not np.isfinite(duration_s) or duration_s <= 0
+            or np.any((t < 0) | (t > duration_s)) or np.any(widths < 0)):
+        raise ValueError("provide provenance, valid offsets and nonnegative equivalent seconds")
+    nodes = np.asarray(model["nodes_m"])
+    if len(initial_rise_K) != len(nodes):
+        raise ValueError("thermal state must follow assembly node order")
+    cells = np.asarray(model["tetrahedra"])
+    q, reports = [], []
+    for x, power, width in zip(points, heat["power_W"], widths, strict=True):
+        sample = dict(heat, points_m=[x], power_W=[power], total_W=power)
+        report = _project(nodes, cells, model["frame"], case.get("tolerance_m", 1e-9),
+                          sample, case["triangles"])
+        q.append((width*np.array(report["nodal_power_W"])).tolist())
+        reports.append(report)
+    incident_heat = float(widths @ heat["power_W"])
+    error = float(np.sum(q)-incident_heat)
+    if not np.isfinite([incident_heat, error]).all() or abs(error) > tolerance_W*widths.sum():
+        raise ValueError("check mapped beam energy")
+    segment = dict(offsets_s=t.tolist(), duration_s=duration_s, impulses_J=q,
+                   conductance_W_K=conductance_W_K)
+    metadata = dict(audited["metadata"], beam_events=dict(
+        source=source, equivalent_s=widths.tolist(), projections=reports,
+        absorbed_J=incident_heat, balance_error_J=error))
+    return dict(kind="thermal_pulses", initial_rise_K=initial_rise_K,
+                capacity_J_K=capacity_J_K, segments=[segment], metadata=metadata)
