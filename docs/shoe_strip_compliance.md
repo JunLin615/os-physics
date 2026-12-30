@@ -4378,8 +4378,8 @@ distributed heating, while the motion update uses representative pulses.
 Even a balanced iteration cannot certify that all heat sources are feasible.
 
 ```sh
-python -m benchmarks.shoe_partner_rebalance benchmarks/data/shoe_partner_reset.json --weighted --segment-pulses --bins 8 --allocation 4 --contact-steps 4 --plane 3 --plate-plane 3 --passes 4 --save ../plane58.json
-python -m benchmarks.shoe_partner_local_history ../plane58.json --plane 3 --contact-steps 4 --resolution 8
+python -m benchmarks.shoe_partner_rebalance benchmarks/data/shoe_partner_reset.json --weighted --segment-pulses --bins 8 --allocation 4 --contact-steps 4 --plane 3 --plate-plane 3 --passes 4 --save ../plane58.json > ../balance58.json
+python -m benchmarks.shoe_partner_local_history ../plane58.json --match-rebalance ../balance58.json --resolution 8
 ```
 
 两体热面各按 plane × plane 方格加密，保留原力学三角形与四角读数。
@@ -4459,3 +4459,25 @@ For four divisions the synthetic first right-minus-left range changes
 from [−12.98,48.63] to [17.33,20.71] mK. The return gives [−74.35,−70.21]
 mK with timing enabled. 四分弦合成例中首次右减左由 [−12.98,48.63] 收窄到
 [17.33,20.71] 毫开，回程为 [−74.35,−70.21] 毫开。
+
+### Compare under the same heat split / 核对相同分热与接触时钟
+
+Use --match-rebalance with the segment pulse report from the same
+five-frame path. It sets the plane, depth, strip order, share and contact
+steps from that model, overriding separate CLI values. The shoe fraction
+is 0.8723134332533325. The example uses eight bins per outward stroke
+of two legs and four contact steps per bin, hence **16 per leg**.
+The local command alone counts steps per leg and defaults to share 0.5.
+Keep that earlier control distinct. Compare the saved motion and report
+from the same run. The loader checks settings and frame count only.
+It accepts equal meshes, consistent capacity and the original strip cuts.
+A successful match of settings leaves the recorded work, representative
+pulse and independent distributed-heat estimates distinct. Check the
+original balance and pairing flags even if the temperatures agree.
+
+上例使用同一次五帧运动的代表脉冲报告，自动设置面内网格、深度、条带
+阶数、分热和接触步数，覆盖对应命令行值。鞋侧分热为 0.8723134332533325。
+去程两段共八格，每格四步，故每段十六步。独立运行局部命令时按每段
+计步，默认各半分热。原各半算例单列。读取器核对设置及帧数，要求两体
+同网格计数、一致热容和原条带切分，不校验运动文件来源。仍需分别检查
+原功、代表脉冲、独立分布热史与配对，温度一致也不能消除既有警告。
