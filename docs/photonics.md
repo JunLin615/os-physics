@@ -978,3 +978,24 @@ leaves the calculation unresolved even if a smaller step could succeed.
 高温支演化。热浴移热扣除固定节点对应的一致热容行贡献。最大步长
 1 ms 时两法五个时刻最大差约 0.135 µK，放宽到 250 ms 后显式试探越界，
 保留未决。只检查给定离散热容与瞬时光学模型，离散采样不约束全程误差。
+
+### How close can two roots be? / 两个根能有多近？
+
+```sh
+python -m benchmarks.feedback_fold --depth 32
+```
+
+Return to the single illuminated origin. Express the incident watts needed
+for equilibrium as P(T) = ΔT |D|² / (60 A), where A is the absorption
+numerator above. Search 300–360 K for stationary points with 0 < P ≤ 1 W.
+The derivative numerator and its derivative use interval first and second
+optical derivatives. Require positive denominators, monotonicity and a strict
+sign change in the numerator. The reported power uses a mean-value bound
+about the bracket midpoint. Retain any inconclusive intervals. This is a
+numerical check conditional on interval arithmetic and exact synthetic inputs.
+
+单点算例中把入射功率写成温度的函数，用区间一、二阶导数隔离驻点。
+深度 32 时约 312.445549 K 处有极小值 0.8701068971 W。改为 0.870107 W，
+独立膜矩阵在 312.444352 和 312.446746 K 附近找到两根，仅相隔
+2.394 mK。变号扫描可能同时漏掉两者。结果限于给定十进制参数、
+区间运算和单热单元，不表示实物具有相应精度。

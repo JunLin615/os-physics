@@ -5,8 +5,8 @@ import json
 from mpmath.ctx_iv import MPIntervalContext
 
 
-def equation(iv, temperature, watts):
-    """Return denominator-cleared balance and its temperature derivative."""
+def components(iv, temperature):
+    """Absorption numerator and optical denominator through second derivatives."""
     rise = temperature-300
     dn = iv.mpf(".005")
     n = iv.mpc(iv.mpf("3.5")+rise*dn, iv.mpf(".002"))
@@ -14,6 +14,7 @@ def equation(iv, temperature, watts):
     phase = 2*iv.pi*iv.j*5000/532
     z = iv.exp(phase*n)
     dz = phase*dn*z
+    ddz = phase*dn*dz
 
     # Sum repeated internal reflections. Keep the common denominator
     # to avoid interval division through a spurious zero.
@@ -23,17 +24,25 @@ def equation(iv, temperature, watts):
     def pair(sign):
         a, da = term(sign, exit_n)
         b, db = term(-sign, -exit_n)
-        return norm(a+b*z*z, da+db*z*z+2*b*z*dz)
+        dda = 2*sign*dn**2
+        return norm(a+b*z*z, da+db*z*z+2*b*z*dz,
+                    dda*(1-z*z)+4*db*z*dz+2*b*(dz*dz+z*ddz))
 
-    def norm(a, da):
-        return a.real**2+a.imag**2, 2*(a.real*da.real+a.imag*da.imag)
+    def norm(a, da, dda):
+        return (a.real**2+a.imag**2, 2*(a.real*da.real+a.imag*da.imag),
+                2*(da.real**2+da.imag**2+a.real*dda.real+a.imag*dda.imag))
 
-    d, dd = pair(1)
-    r, dr = pair(-1)
-    t, dt = norm(4*n*z, 4*(dn*z+n*dz))
-    scale = 60*watts
-    value = scale*(d-r-exit_n*t)-rise*d
-    derivative = scale*(dd-dr-exit_n*dt)-d-rise*dd
+    den, reflected = pair(1), pair(-1)
+    transmitted = norm(4*n*z, 4*(dn*z+n*dz), 4*(2*dn*dz+n*ddz))
+    return den, tuple(d-r-exit_n*t for d, r, t in zip(den, reflected, transmitted))
+
+
+def equation(iv, temperature, watts):
+    """Return denominator-cleared balance and its temperature derivative."""
+    (d, dd, _), (a, da, _) = components(iv, temperature)
+    rise = temperature-300
+    value = 60*watts*a-rise*d
+    derivative = 60*watts*da-d-rise*dd
     return value, derivative, d
 
 
