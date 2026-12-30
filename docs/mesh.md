@@ -3752,3 +3752,36 @@ cold. Weak equilibrium still permits a large local discrepancy.
 两解界面合力 ±350 N，自由残差小于 1.8e−12 N。但共用 +x 法向时，
 两界面三角形上 xx、xy、xz 最大绝对跳跃热态约 6.672、1.516、1.516 MPa，
 冷态小于 2e−8 Pa。弱平衡仍容许局部大偏差，尚需独立空间加密。
+
+### Which direction to refine? / 细化哪个方向？
+
+`OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.layer_spatial`
+uses the same three-slab thermal profile. Change only mechanical
+subdivisions. Integrate the squared normal traction jump by triangle
+moments, with a common +x normal. Keep every incident triangle at the
+same physical corner and centre. The last axial grid aligns with both
+thermal knots. Hot results on A follow. The last column uses the global
+350 kPa band below each mesh's own von Mises peak.
+
+| Grid / 网格 | Max jump / 最大跳跃 MPa | RMS / 均方根 MPa | Peak / 峰值 MPa | Volume / 体积 mm³ |
+|---|---:|---:|---:|---:|
+| 2×1×1 | 6.672 | 4.541 | 14.099 | 0.01121–0.39785 |
+| 4×1×1 | 1.059 | 0.385 | 16.360 | 0.00211–0.76015 |
+| 2×2×2 | 8.146 | 5.257 | 13.394 | 0.01026–0.04628 |
+| 4×2×2 | 1.523 | 0.768 | 16.170 | 0.00161–0.01605 |
+| 6×2×2 | 0.896 | 0.263 | 17.835 | 0.00038–0.00275 |
+
+Cold volumes reproduce 100 mm³ on all five grids. Independent and
+production interface stresses agree within 5.4e−7 Pa throughout.
+Transverse refinement alone increases the RMS jump on both axial
+grids. At the last grid centre the incident normal jumps still span
+0.297–0.882 MPa approximately. The first and last hot volumes are
+disjoint. Agreement of two assemblies on one mesh cannot settle the
+peak, especially near corners.
+
+固定三格热折线，只改力学网格，末档与两个热折点对齐。界面同取 +x 法向，
+用三角形矩积分法向跳跃平方，固定角点和中心保留每个入射三角形。表为 A
+栈热态，末列相对各网格自身等效应力全局峰值取 350 kPa 带。冷态五档
+均复现 100 mm³，两组装界面应力分量差始终小于 5.4e−7 Pa。只细分横截面
+反而增大两档轴向网格的均方根。末档中心法向跳跃仍约 0.297–0.882 MPa，
+首末热态体积区间不相交。同网格组装相符无法确定峰值，尤其是角点附近。
