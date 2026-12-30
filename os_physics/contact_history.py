@@ -1,0 +1,74 @@
+"""Piecewise constant tangential history on one fixed, oriented material plane."""
+import numpy as np
+
+from . import overlap
+
+
+def _patch(cells, bases, pairs):
+    triangles = np.asarray(cells, float)
+    n = len(triangles)
+    if triangles.shape != (n, 3, 2) or not n or not np.isfinite(triangles).all():
+        raise ValueError("finite counterclockwise material triangles required")
+    axes = np.asarray(bases, float)
+    if (axes.shape != (n, 2, 2) or not np.isfinite(axes).all()
+            or not np.allclose(axes @ axes.transpose(0, 2, 1), np.eye(2), rtol=0., atol=1e-12)
+            or np.any(np.linalg.det(axes) <= 0)):
+        raise ValueError("give two right-handed orthonormal row axes per triangle")
+    if len(pairs) != n or isinstance(pairs, str) or any(
+            not isinstance(p, str) or not p.strip() for p in pairs):
+        raise ValueError("one nonempty material pair identifier per triangle required")
+    ids = np.arange(3*n).reshape(-1, 3)
+    _, _, area = overlap._surface(triangles.reshape(-1, 2), ids, 1)
+    return triangles, axes, area
+
+
+def remap(old_m, new_m, old_axes, new_axes, old_pairs, new_pairs, state, kt_Pa_m,
+          tolerance=1e-10):
+    """Re-express local two-component shear on intersections with identical material pairs.
+
+    Axes are rows in the common material plane. Each pair ID labels both
+    partners and their unchanged contact law. Slip is accumulated length.
+    """
+    if not 0 < kt_Pa_m < np.inf or not 0 <= tolerance < 1:
+        raise ValueError("invalid tangential stiffness or relative coverage tolerance")
+    old, a, left = _patch(old_m, old_axes, old_pairs)
+    new, b, right = _patch(new_m, new_axes, new_pairs)
+    shear, slip, loss = [np.asarray(state[k], float) for k in
+                         ("shear_Pa", "slip_m", "dissipated_J_m2")]
+    if (shear.shape != (len(old), 2) or slip.shape != left.shape or loss.shape != left.shape
+            or not all(np.isfinite(v).all() for v in (shear, slip, loss))
+            or min(slip.min(), loss.min()) < 0):
+        raise ValueError("need finite local shear and nonnegative slip and loss per old cell")
+    source, target, cells, areas, rejected = [], [], [], [], []
+    for i, j in overlap._pairs(old, new):
+        for area, triangle in overlap._clip(old[i], new[j]):
+            if old_pairs[i] != new_pairs[j]:
+                rejected.append(dict(source=i, target=j, area_m2=float(area)))
+                continue
+            source.append(i)
+            target.append(j)
+            areas.append(area)
+            cells.append(triangle.tolist())
+    ca = np.bincount(source, weights=areas, minlength=len(old))
+    cb = np.bincount(target, weights=areas, minlength=len(new))
+    before = overlap._coverage(left, ca, tolerance)
+    after = overlap._coverage(right, cb, tolerance)
+    plane = np.einsum("ni,nij->nj", shear, a)
+    local = np.einsum("nij,nj->ni", b[target], plane[source])
+    restored = np.einsum("ni,nij->nj", local, b[target])
+
+    def totals(weights, stress, length, energy):
+        return dict(force_N=(weights @ stress).tolist(),
+                    stored_J=float(weights @ np.sum(stress**2, axis=1)/(2*kt_Pa_m)),
+                    slip_m3=float(weights @ length), dissipated_J=float(weights @ energy))
+
+    row = dict(old=before, new=after, source=source, target=target, rejected=rejected,
+               triangles_m=cells, areas_m2=areas, axes=b[target].tolist(),
+               pairs=[new_pairs[j] for j in target],
+               before=totals(left, plane, slip, loss),
+               retained=totals(np.asarray(areas), restored, slip[source], loss[source]),
+               state=dict(shear_Pa=local.tolist(), slip_m=slip[source].tolist(),
+                          dissipated_J_m2=loss[source].tolist()))
+    if rejected or before["uncovered_faces"] or after["uncovered_faces"]:
+        row["unresolved"] = "changed pair or incomplete material coverage"
+    return row

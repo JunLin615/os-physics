@@ -1351,3 +1351,31 @@ thermoelastic heat and do not establish converged dissipation.
 节点温差绝对值最大 12.95 mK，64 节点达 29.88 mK。极值依赖采样坐标。
 27 节点每段 2/4/8 步累计滑移功约 18.17/19.83/20.67 µJ。端点法可能
 漏掉步内事件，开离可能丢失弹性储能。未计可逆热，耗散未收敛。
+
+## Tangential basis changes / 切向基变换
+
+Run `python -m benchmarks.shoe_basis`. The standalone Python function
+`os_physics.contact_history.remap` accepts counterclockwise triangles
+in one material plane (m), two local orthonormal right-handed row axes
+per cell, and identifiers for the material pairs and their unchanged
+law. Give piecewise constant local shear (Pa), accumulated slip length
+(m), dissipation per area (J/m²) and a common isotropic stiffness (Pa/m).
+For every retained intersection, map shear to the common frame with
+the transpose of the old axes and then to the new components with the
+new axes. Inspect both coverage reports before continuing. Unmatched
+pairs are excluded and flagged. Caller-supplied identity is essential.
+No transport across changing normals, automatic restart of point samples
+or constitutive update on opening is implied.
+
+In the synthetic square, opposite forces cancel while 12.5 µJ remains
+stored. After a diagonal swap and oblique increment, radial returns
+agree to 1e−9 Pa. Replacing one partner leaves 50 mm² unresolved.
+
+在同一材料平面内，以米为单位逆时针给出三角形。每片输入两行右手正交
+单位基、代表材料配对及不变本构的标识、分片常量局部剪应力（Pa）、
+累计滑移长度（m）、单位面积耗散（J/m²），共用各向同性刚度（Pa/m）。
+旧基转置把分量转回公共平面，新基给出交片上的新分量。配对身份由调用者
+提供。换对区域排除并标记，接续前核对双侧覆盖。未处理变法向输运、点值
+历史自动重启或开离本构。合成方块合力相消仍储能 12.5 µJ。换对角线后
+施加斜向增量，径向返回与直接计算相差小于 1e−9 Pa。换一侧配对则有
+50 mm² 未决。
