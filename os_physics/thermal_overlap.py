@@ -80,7 +80,7 @@ def _candidates(points, axes, shape):
         yield from range(offset, offset+6)
 
 
-def operators(source, target, *, rational_clip=False):
+def operators(source, target, *, rational_clip=False, exact_moments=False):
     """Return sparse volume integrals and coverage errors on two mesh.solve grids.
 
     cross_m3 has target rows and source columns. cell_mean maps source
@@ -89,11 +89,12 @@ def operators(source, target, *, rational_clip=False):
     use the same box and frame. Capacities are assumed spatially uniform.
     rational_clip checks both meshes with exact stored-coordinate geometry
     before reporting floating moments and the rational_coverage audit.
+    Add exact_moments to round each matrix entry once after rational assembly.
     """
-    return _integrals(source, target, None, rational_clip=rational_clip)
+    return _integrals(source, target, None, rational_clip=rational_clip, exact_moments=exact_moments)
 
 
-def _integrals(source, target, T, pieces=None, rational_clip=False):
+def _integrals(source, target, T, pieces=None, rational_clip=False, exact_moments=False):
     sx, sc, sv, _, _ = _grid(source)
     tx, tc, tv, lo, size = _grid(target)
     if any(not np.array_equal(source[k], target[k]) for k in ("frame", "origin_m", "size_m")):
@@ -107,6 +108,12 @@ def _integrals(source, target, T, pieces=None, rational_clip=False):
     axes = [np.unique(tx[:, :, i]) for i in range(3)]
     if type(rational_clip) is not bool:
         raise ValueError("rational_clip must be boolean")
+    if type(exact_moments) is not bool or (exact_moments and not rational_clip):
+        raise ValueError("exact_moments is boolean and requires rational_clip")
+    if exact_moments:
+        from ._rational_overlay import assembled
+        shape = (len(target["nodes_m"]), len(source["nodes_m"]))
+        return assembled(sx, sc, tx, tc, axes, target["shape"], shape, T, pieces)
     if rational_clip:
         from ._rational_overlay import Overlay
         overlay = Overlay(sx, tx)
@@ -277,7 +284,7 @@ def _mechanics(target, data, regions, local, options):
 def solve(source, target, rise_K, capacity_J_m3K, *, fit=False, thermal_regions=None, mechanics=None,
           stress_extrema=False, stress_limits=None, peak_band_Pa=None, stress_points=None,
           peak_bisections=0, stress_traces=None, stress_thresholds=None, stress_sections=None,
-          rational_clip=False, section_meter=None):
+          rational_clip=False, section_meter=None, exact_moments=False):
     """Transfer one nodal rise field and report integrated heat in joules."""
     if (type(fit) is not bool or not np.isscalar(capacity_J_m3K)
             or np.asarray(capacity_J_m3K).dtype.kind not in "iuf" or not 0 < capacity_J_m3K < np.inf):
@@ -303,7 +310,7 @@ def solve(source, target, rise_K, capacity_J_m3K, *, fit=False, thermal_regions=
         raise ValueError("stress_extrema requires mechanics and a boolean flag")
     from collections import defaultdict
     pieces = defaultdict(list) if peaks else None
-    data = _integrals(source, target, T, pieces, rational_clip)
+    data = _integrals(source, target, T, pieces, rational_clip, exact_moments)
     gram = data["gram_m3"]
     rhs = data["cross_m3"] @ T
     volume = np.asarray(gram.sum(axis=1)).ravel()
@@ -316,7 +323,7 @@ def solve(source, target, rise_K, capacity_J_m3K, *, fit=False, thermal_regions=
     extra = {}
     if rational_clip:
         extra["rational_coverage"] = data["rational_coverage"]
-    means = (data["cell_mean"] @ T).tolist()
+    means = (data["cell_mean_K"] if exact_moments else data["cell_mean"] @ T).tolist()
     if thermal_regions is not None:
         extra["thermal_regions"] = _regions(source, target, T.astype(float), thermal_regions, rational_clip)
     if mechanics is not None:
