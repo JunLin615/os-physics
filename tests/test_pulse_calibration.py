@@ -132,3 +132,62 @@ class PulseHoldouts(unittest.TestCase):
         fit = solve(dict(data, window_holdouts=["early"]))["window_fit"]
         self.assertEqual(fit["status"], "excluded")
         self.assertNotIn("holdouts", fit)
+
+
+class HoldoutContrasts(unittest.TestCase):
+    def case(self):
+        data = fixture()
+        data["window_observations"] = dict(early=dict(value_J_s=7/64, error_J_s=1/1024))
+        data["window_holdouts"] = ["extended", "whole"]
+        data["window_holdout_contrasts"] = dict(check=dict(extended=1, whole=-3/8))
+        return data
+
+    def test_joint_prediction_and_inconsistent_pair(self):
+        data = self.case()
+        fit = solve(data)["window_fit"]
+        self.assertEqual(set(fit["witness"]["predictions_J_s"]), {"early"})
+        row = fit["holdout_contrasts"]["check"]
+        lo, hi = row["conditional_J_s"]
+        self.assertLessEqual(lo, 333/4096)
+        self.assertGreaterEqual(hi, 339/4096)
+        self.assertLess(hi-lo, 6/4096+1e-12)
+        # Each future value is separately admissible, using different
+        # calibrations at the same exact early reading.
+        for name, value in (("extended", .234375), ("whole", .5)):
+            low, high = fit["holdouts"][name]["conditional_J_s"]
+            self.assertLessEqual(low, value)
+            self.assertGreaterEqual(high, value)
+        trial = .234375-3/8*.5
+        self.assertLess(row["separate_J_s"][0], trial)
+        self.assertLess(trial, lo)
+        # Independent check by actually fitting all three observations.
+        del data["window_holdouts"], data["window_holdout_contrasts"]
+        data["window_observations"].update(extended=dict(value_J_s=.234375, error_J_s=0),
+                                           whole=dict(value_J_s=.5, error_J_s=0))
+        self.assertEqual(solve(data)["window_fit"]["status"], "excluded")
+
+    def test_variable_pulse_signed_exposure(self):
+        data = self.case()
+        del data["window_calibration"]
+        data["segments"][0]["max_rate_per_s"] = [4]
+        data["window_observations"]["early"]["value_J_s"] = .125
+        data["mode_references"]["extended"]["window_gains"] = [-1]
+        fit = solve(data)["window_fit"]
+        row = fit["holdout_contrasts"]["check"]
+        # Uniform density is feasible.
+        lo, hi = row["conditional_J_s"]
+        self.assertLessEqual(lo, -9/32-3/16)
+        self.assertGreaterEqual(hi, -9/32-3/16)
+        self.assertLessEqual(row["separate_J_s"][0], lo)
+        self.assertGreaterEqual(row["separate_J_s"][1], hi)
+
+    def test_contrast_inputs(self):
+        data = self.case()
+        for bad in ([], {}, {"": {}}, {"c": []}, {"c": {"early": 1, "whole": 1}},
+                    {"c": {"extended": 0, "whole": 1}}, {"c": {"extended": True, "whole": 1}},
+                    {"c": {"extended": 1, "whole": float("nan")}}):
+            with self.assertRaises(ValueError):
+                solve(dict(data, window_holdout_contrasts=bad))
+        del data["window_holdouts"]
+        with self.assertRaises(ValueError):
+            solve(data)

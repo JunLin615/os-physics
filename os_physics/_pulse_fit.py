@@ -151,7 +151,7 @@ def _combination(weights, kernels, shape, gain, baseline, exposure):
     return lo, hi
 
 
-def fit(observations, kernels, references, calibration=None, specs=None):
+def fit(observations, kernels, references, calibration=None, specs=None, contrasts=None):
     shape = next(iter(kernels.values()))[1]
     if not shape[2]:
         raise ValueError("supply at least one finite pulse with support and rate limit")
@@ -189,8 +189,10 @@ def fit(observations, kernels, references, calibration=None, specs=None):
         result = dict(status="compatible", windows=report, witness=witness)
         if held:
             from ._pulse_calibration import predict
-            result["holdouts"] = predict(kernels, intervals, shape, gain, baseline,
-                                         exposure, held, references)
+            result["holdouts"], combined = predict(kernels, intervals, shape, gain, baseline,
+                                                   exposure, held, references, contrasts)
+            if combined:
+                result["holdout_contrasts"] = combined
         return result
     if weights:
         observed = _point(Q())
