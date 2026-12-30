@@ -774,3 +774,35 @@ by 6.67677 mN and outward and return work increase by 6.73004 and
 3.225 mK、0.230 µK 和 14.10 pK。相比冷态，末端压紧力增加
 6.67677 mN，两程耗散增加 6.73004 和 19.32984 nJ。空间和热步长
 误差尚未解决。
+
+## Freeze the heat inputs · 固定热输入
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_partner_steps test_partner_temperature test_partner_work
+python -Werror -m benchmarks.shoe_partner_steps
+```
+
+Keep the cold carried path, one nodal heat vector per leg distributed
+uniformly over time and the twelve-time mean exchange matrix. Integrate
+temperatures and their time means together by an augmented matrix
+exponential. Including the mean gives the integrated exchange without
+inverting the insulated conduction operator. The two-node test checks
+the common and difference modes analytically.
+
+固定冷态继承路径，每程节点热量按时间均匀施加，使用十二时刻平均换热矩阵。
+用增广矩阵指数同时求温升与时间均值，可在绝热导热矩阵奇异时计算累计换热。
+双节点解析对照分别核对同相和差分模态。
+
+With one backward Euler step per leg the final sheet peak is
+3.224726 mK versus 3.234969 mK by exponential. Cumulative transfer
+into the shoe is 1.195862 versus 0.801681 µJ. With 1, 2, 4 and 8
+steps per leg the maximum final nodal discrepancies are 10.243,
+5.134, 2.570 and 1.286 µK. All local energy residuals stay below
+1e−18 J. This comparison excludes within-leg changes in heat release,
+pairing and conductance, and does not recouple expansion.
+
+每程一个后向欧拉步，平板末态最高温升 3.224726 mK，矩阵指数为
+3.234969 mK。累计流入垫块分别为 1.195862、0.801681 µJ。逐次加倍
+步数的末态最大节点差见上。逐点热账残差均小于 1e−18 J。未计程内热源、
+配对与热导变化，未重新耦合热胀。
