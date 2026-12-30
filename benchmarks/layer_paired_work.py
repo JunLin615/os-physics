@@ -13,8 +13,9 @@ from .layer_spatial import model_for
 from .layer_width import extreme
 
 
-def fields(a, t, hot=True, *, clamp_splits=None):
-    model, grid = model_for(a, t, hot, clamp_splits=clamp_splits)
+def fields(a, t, hot=True, *, clamp_splits=None, corner=False, interface_um=0):
+    model, grid = model_for(a, t, hot, clamp_splits=clamp_splits,
+                            corner=corner, interface_um=interface_um)
     del model["stress_extrema"], model["peak_band_Pa"]
     x = np.array(grid["nodes_m"])
     faces = {}
