@@ -541,3 +541,5 @@ and [fixed Photonics input](docs/photonics.md#fixed-detector-and-a-lower-bound-o
 [Measured rod temperatures and three held-out thermocouples · 公开实测杆温与三路留出](docs/fin_holdout.md)
 
 [Finite fin histories and initial modes · 有限杆温度历程与初态模态](docs/fin.md)
+
+[Type T thermocouple voltage and compensation · T 型热电偶电压与补偿](docs/fin_holdout.md#type-t-junction-pair--t-型热电偶双接点)
