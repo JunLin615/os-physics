@@ -922,3 +922,41 @@ sensitivity controls. No hardware clock drift was measured.
 排除 3.1 ms，放宽到 [0.96,1.04] 则在速率约 1.0328125、偏移
 18.75 µs 时出现见证。半间距仍为 1 ms。宽速率范围仅用于灵敏度对照，
 没有测量硬件漂移。
+
+### Independent ramp timing / 独立升温时基
+
+For `fit_windows` and `cover_shift`, supply optional `rise_s` in physical
+seconds. The uniform source rises linearly from equilibrium to its final
+value over that duration, then stays there. Zero preserves the ideal step.
+A ramp is a uniform average of delayed steps. With x=max(t,0), the first
+two primitives of a single path's normalized step are
+F=x+τ expm1(−x/τ) and G=x²/2−τF. Difference F over the rise for point
+readings. For exposures take both rise and window differences of G and
+divide by both durations. The response remains monotone, so the existing
+window extrema and common offset/amplitude checks apply. The affine clock
+acts on observation windows only.
+
+可在上述两种调用的 options 内指定物理秒数 rise_s，默认零保留阶跃。
+均匀输入从平衡态线性升至终值并保持，等价于对延迟阶跃取均值。
+点读数用上式 F 在升温段的差商，曝光再用 G 对升温时长和窗宽取双重
+差商。仍为单调响应，可沿用窗端点和共用基线、幅值检验。仿射时钟
+只作用于观测窗。
+
+```sh
+python -m benchmarks.panel_ramp_clock | python -m os_physics.probe_step
+python -m benchmarks.panel_ramp_clock --scale 1.04 | python -m os_physics.probe_step
+python -m benchmarks.panel_ramp_clock --scale 1.04 --rise-s .00208 | python -m os_physics.probe_step
+python -m benchmarks.panel_ramp_clock --rise-s 0 | python -m os_physics.probe_step
+```
+
+Adaptive quadrature generates seven synthetic exposures at 2.5/4.5 ms,
+fast weight .75, 2 ms rise, zero shift, 100 µK tolerance. The true case
+has a witness. Scaling both lags and clock by 1.04 is excluded at fixed
+rise but feasible if rise also scales. An ideal step with original lags
+is excluded. These checks do not establish uniqueness or panel accuracy.
+
+独立自适应积分生成七个合成窗口，快慢时间常数 2.5/4.5 ms，
+快权重 .75，升温 2 ms，零时移，容差 100 µK。原参数有可行解。
+两时间常数和时钟同时乘 1.04 在固定升温时间下被排除，若升温时间
+也同比放大则可行。原时间常数配瞬时阶跃被排除。尚不能确定唯一性
+或板上准确度。

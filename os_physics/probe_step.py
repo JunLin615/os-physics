@@ -247,6 +247,26 @@ def rise(ctx, tau, start, width):
     return 1+ctx.exp(-s/tau)*ctx.expm1(-h/tau)*tau/h
 
 
+def _ramp(ctx, tau, start, width, rise_s):
+    """Average a causal step over a uniform distribution of trigger delays."""
+    if not rise_s:
+        return rise(ctx, tau, start, width)
+    s, h, r = map(ctx.mpf, (start, width, rise_s))
+
+    def primitive(t):
+        # Integrate the causal step once for point reads and twice for windows.
+        if t.b <= 0:
+            return ctx.mpf(0)
+        if t.a < 0:
+            t = ctx.mpf([0, t.b])
+        first = t+tau*ctx.expm1(-t/tau)
+        return t*t/2-tau*first if width else first
+
+    if not width:
+        return (primitive(s)-primitive(s-r))/r
+    return (primitive(s+h)-primitive(s)-primitive(s+h-r)+primitive(s-r))/(h*r)
+
+
 def adjustable(data, error, inside, outer):
     """Verify attainable responses within independently variable windows."""
     if "witness" in outer or outer["excluded"] or any(a > b for a, b in inside):
@@ -265,8 +285,10 @@ def adjustable(data, error, inside, outer):
                                               baseline_K=str(baseline), targets=targets))
 
 
-def fit_windows(record, mean_s, spread_s, weight):
-    """Check fixed paths against independently variable rectangular exposures."""
+def fit_windows(record, mean_s, spread_s, weight, rise_s=0.):
+    """Check fixed paths and a known linear input rise in physical seconds."""
+    if not 0 <= rise_s < math.inf:
+        raise ValueError("expected nonnegative finite input rise")
     if not (0 < mean_s < math.inf and 0 <= spread_s < math.inf and 0 <= weight <= 1):
         raise ValueError("check mean, half spacing and fast fraction")
     ctx = MPIntervalContext()
@@ -284,7 +306,7 @@ def fit_windows(record, mean_s, spread_s, weight):
             raise ValueError("check window start and duration limits")
 
         def read(t, h):
-            return w*rise(ctx, fast, t, h)+(1-w)*rise(ctx, slow, t, h)
+            return w*_ramp(ctx, fast, t, h, rise_s)+(1-w)*_ramp(ctx, slow, t, h, rise_s)
 
         # Uniform exposure is an average of the monotone step at t+h*U.
         low = _bounds(read(a, u))
@@ -300,6 +322,7 @@ def fit_windows(record, mean_s, spread_s, weight):
         return adjustable(data[:n], record["error_K"], inside[:n], result)
 
     return dict(mean_s=mean_s, spread_s=spread_s, fast_weight=weight, responses=shapes,
+                **({"rise_s": rise_s} if rise_s else {}),
                 first_five=compare(5), full=compare(len(data)))
 
 
@@ -315,7 +338,7 @@ def shifted(record, lo, hi, rates=(1, 1)):
 
 
 def cover_shift(record, mean_s, spread_s, weight, shifts=(-.0002, .0002), levels=10,
-                rates=(1, 1)):
+                rates=(1, 1), rise_s=0.):
     """Cover one affine clock applying to every start and duration."""
     lo, hi = shifts
     if (type(levels) is not int or levels < 0 or not -math.inf < lo <= hi < math.inf):
@@ -331,7 +354,7 @@ def cover_shift(record, mean_s, spread_s, weight, shifts=(-.0002, .0002), levels
 
     def check(a, b, x, y):
         data = shifted(record, a, b, (x, y))
-        return fit_windows(data, mean_s, spread_s, weight)["full"]
+        return fit_windows(data, mean_s, spread_s, weight, rise_s)["full"]
 
     while pending:
         a, b, x, y, depth = pending.pop()
@@ -368,6 +391,8 @@ def cover_shift(record, mean_s, spread_s, weight, shifts=(-.0002, .0002), levels
     output = dict(mean_s=mean_s, spread_s=spread_s, fast_weight=weight, shifts_s=shifts,
                   excluded_by_depth=excluded, excluded=not retained, retained=retained,
                   feasible_witness=any("uniform" in r or r.get("points") for r in retained))
+    if rise_s:
+        output["rise_s"] = rise_s
     if affine:
         output["rates"] = rates
     return output
