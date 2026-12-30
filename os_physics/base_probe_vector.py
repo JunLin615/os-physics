@@ -108,9 +108,12 @@ def group_inputs(groups, probes):
     for group in groups.values():
         if (not isinstance(group, dict) or set(group)-{"probes", "centroid_radius_m", "zero_radius_m",
                                                     "standards", "sample_standards", "rotation_knots_rad",
-                                                    "channel_rotation_knots_rad", "rate_knots_ppm"}
+                                                    "channel_rotation_knots_rad", "rate_knots_ppm",
+                                                    "response_cells"}
                 or not isinstance(group.get("probes"), list) or len(group["probes"]) not in (2, 3)):
             raise ValueError("each group needs two or three named probes")
+        if "response_cells" in group and not isinstance(group["response_cells"], dict):
+            raise ValueError("response_cells requires a grid")
         for name in group["probes"]:
             if (not isinstance(name, str) or not isinstance(probes.get(name), dict)
                     or "density_cap" not in probes[name]):
@@ -251,7 +254,7 @@ def group_results(groups, data, specs):
         else:
             clock = None
         results[name] = _fit([data[p][:-2] for p in labels], first, radius, ends, zero, standards,
-                             angles, cross, clock)
+                             angles, cross, clock, group.get("response_cells"))
         if "sample_standards" in group:
             results[name]["standard_weights"] = standards[0].tolist()
         if ends is not None:
@@ -260,7 +263,7 @@ def group_results(groups, data, specs):
     return results
 
 
-def _fit(rows, spec, radius, endpoints, zero, standards, angles, cross, clock):
+def _fit(rows, spec, radius, endpoints, zero, standards, angles, cross, clock, cells):
     paths, samples, curvature, extra = zip(*rows, strict=True)
     controls = paths[0]["density_controls"]
     fits = [path["bounded_density_fit"] for path in paths]
@@ -271,7 +274,23 @@ def _fit(rows, spec, radius, endpoints, zero, standards, angles, cross, clock):
             raise ValueError("group members need identical coverage, cap, subdivisions and tail request")
     triangles = controls["triangles"]
     indices = np.array([row["indices"] for row in triangles])
+    if endpoints is not None:
+        indices = np.arange(indices.size).reshape(indices.shape)
+    original = indices
+    bins = None
+    if cells is not None:
+        from .base_probe_bins import _partition_grid, projected_lower
+        triangles, bins, groups, sources, matrix = _partition_grid(triangles, cells, n)
+        indices = np.arange(3*len(triangles)).reshape(-1, 3)
     areas = [Fraction(row["area"]) for row in triangles]
+
+    def support(field):
+        if bins is None:
+            ids = np.arange(indices.size).reshape(indices.shape)
+            return _support(field.ravel(), ids, areas, cap)
+        pieces = [[(areas[i], field[i]) for i in ids] for ids, _, _ in groups]
+        return float(projected_lower(pieces, [(a, b) for _, a, b in groups], cap))
+
     uv = np.array([[[float(Fraction(x)) for x in point] for point in row["uv"]]
                    for row in triangles])
     patch = np.asarray(spec["patch_m"], float)
@@ -284,7 +303,6 @@ def _fit(rows, spec, radius, endpoints, zero, standards, angles, cross, clock):
     observed = np.stack([f["observed_change_m"] for f in fits], axis=1)
     if endpoints is not None:
         # Even equal contrast weights can have different absolute values.
-        indices = np.arange(indices.size).reshape(indices.shape)
         observed = endpoints.reshape(-1, len(rows))
     effects = np.empty((0, *observed.shape))
     if len(zero):
@@ -319,13 +337,19 @@ def _fit(rows, spec, radius, endpoints, zero, standards, angles, cross, clock):
             return None
         bounds = np.asarray(pairs).transpose(2, 3, 1, 4, 0)
         if endpoints is not None:
-            bounds = bounds.reshape(2, len(shifts), indices.size, *observed.shape)
+            bounds = bounds.reshape(2, len(shifts), original.size, *observed.shape)
         bending = np.asarray(curvature)
         if complete:
             bending = bending+extra
         bending = bending.transpose(1, 2, 0)*1.e9
         if endpoints is not None:
-            bending = bending.reshape(indices.size, *observed.shape)
+            bending = bending.reshape(original.size, *observed.shape)
+        if bins is not None:
+            # Nonnegative barycentric weights preserve intervals and
+            # derivative bounds. A repeated contrast may have many locations.
+            ids = original[sources]
+            bounds = np.einsum("pi,kdpiga->kdpga", matrix, bounds[:, :, ids])
+            bending = np.einsum("pi,piga->pga", matrix, bending[ids])
         return bounds, bending
 
     def candidates(low, high, response):
@@ -333,7 +357,7 @@ def _fit(rows, spec, radius, endpoints, zero, standards, angles, cross, clock):
         for a, b in zip(low, high, strict=True):
             left, right = average(a), average(b)
             _, weights, _, dual, tilt, bias = _calibrate(
-                .5*left+.5*right, masses, Fraction(cap), 20, centers, radius_mm, response)
+                .5*left+.5*right, masses, Fraction(cap), 20, centers, radius_mm, response, bins=bins)
             interval = np.einsum("s,ksgi->gik", np.asarray(weights, float), [left, right])
             interval += np.einsum("n,ngi->gi", bias, response)[:, :, None]
             peak = np.linalg.norm(abs(interval).max(2), axis=1).max()
@@ -389,8 +413,7 @@ def _fit(rows, spec, radius, endpoints, zero, standards, angles, cross, clock):
                 if radius_mm is not None:
                     fields += vertices @ tilt-radius_mm*np.linalg.norm(tilt)
                 # Equal contrast weights can occur at distinct coordinates.
-                ids = np.arange(indices.size).reshape(indices.shape)
-                base = min(_support(v.ravel(), ids, areas, cap) for v in fields)
+                base = min(support(v) for v in fields)
                 here = -abs(np.einsum("gi,ngi->n", dual, response)).sum()
                 for j, neighbor in enumerate(adjacent):
                     allowance = here
@@ -406,7 +429,7 @@ def _fit(rows, spec, radius, endpoints, zero, standards, angles, cross, clock):
                         values = np.minimum(scalar, level)[:, indices]-chord[:, indices]
                         if radius_mm is not None:
                             values += vertices @ tilt-radius_mm*np.linalg.norm(tilt)
-                        limit = min(_support(v.ravel(), ids, areas, cap) for v in values)
+                        limit = min(support(v) for v in values)
                         local[j] = max(local[j], limit+here)
                         continue
                     if neighbor is not None:
@@ -429,7 +452,7 @@ def _fit(rows, spec, radius, endpoints, zero, standards, angles, cross, clock):
             gates = np.asarray(spec["windows_s"], float)
             times = np.tile(gates[:, 1], 2 if endpoints is not None else 1)
             item = rate_fit(rates, models, complete, traces, candidates, angles, rotations,
-                            observed, effects, shifts, times, indices, vertices, areas, cap, radius_mm)
+                            observed, effects, shifts, times, indices, vertices, support, radius_mm)
             if isinstance(item, dict):
                 return item
             trial, index, floors, calibration = item
@@ -455,6 +478,8 @@ def _fit(rows, spec, radius, endpoints, zero, standards, angles, cross, clock):
                 calibration["residual_frame"] = "channels"
             calibration.update(rotation_rad=float(angles[best]),
                                rotation_delay_lower_m=(boxes*1.e-9).tolist())
+        if bins is not None:
+            calibration["cell_mass"] = [str(sum(weights[i] for i in ids)) for ids, _, _ in bins]
         if len(zero):
             calibration["zero_shift_m"] = (bias*zero/1.e9).tolist()
         if standards is not None:
@@ -468,6 +493,8 @@ def _fit(rows, spec, radius, endpoints, zero, standards, angles, cross, clock):
                     centroid_offset_m=[float(x/1000) for x in _center(weights, centers)])
 
     result = dict(retained=combine(False))
+    if bins is not None:
+        result["response_partition"] = dict(triangles=triangles, subdivisions=n)
     if extra[0]:
         result["all_modes"] = combine(True)
     return result
