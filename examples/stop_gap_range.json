@@ -1,0 +1,131 @@
+{
+  "kind": "stop_gap_range",
+  "source": "Synthetic one-coordinate compliance with an assumed displacement band",
+  "gap_m": [
+    8e-06,
+    1.1e-05
+  ],
+  "depth": 6,
+  "experiments": {
+    "axial": {
+      "structure": {
+        "frame": "bench",
+        "nodes_m": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0.01,
+            0,
+            0
+          ],
+          [
+            0,
+            0.01,
+            0
+          ],
+          [
+            0,
+            0,
+            0.01
+          ]
+        ],
+        "tetrahedra": [
+          [
+            0,
+            1,
+            2,
+            3
+          ]
+        ],
+        "materials": [
+          {
+            "E_Pa": 6000000.0,
+            "nu": 0,
+            "alpha_per_K": 0
+          }
+        ],
+        "material_ids": [
+          0
+        ],
+        "fixed": [
+          0,
+          1,
+          2,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "loads_N": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0.1,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "stops": [
+          {
+            "faces": [
+              [
+                0,
+                1,
+                2
+              ]
+            ],
+            "normal": [
+              1,
+              0,
+              0
+            ],
+            "stiffness_N_m3": 100000000000.0,
+            "gap_m": 9e-06,
+            "clip_P1": true
+          }
+        ],
+        "stop_bounds_depth": 1,
+        "stop_observations": {
+          "extension": [
+            [
+              3,
+              1
+            ],
+            [
+              0,
+              -1
+            ]
+          ]
+        },
+        "stop_secant_segments": 1
+      },
+      "stop": 0,
+      "observed_m": {
+        "extension": [
+          9.59e-06,
+          9.62e-06
+        ]
+      }
+    }
+  }
+}
