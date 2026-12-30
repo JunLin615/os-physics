@@ -1333,3 +1333,32 @@ With order seven and 64 steps the peaks are 309.671 and 315.920 K.
 The terminal free heat imbalances are 1.29 and 1.75 mW. Neither is a
 steady solution. 七阶 64 步时峰温 309.671 和 315.920 K，末态自由节点
 热不平衡最大值为 1.29 和 1.75 mW，两者均未达到稳态。
+
+### Power history / 功率历史
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.feedback_solid_ramp
+```
+
+Start at the cold and hot 2.8 W equilibria. Ramp linearly to 3.6, 2.8,
+2.0 and 2.8 W over 1 ms per leg. Recompute heat at each stage and scale
+by the instantaneous power ratio, valid for this linear optical film at
+fixed temperature and geometry. Carry all free temperatures across knots.
+Report distances to the starting equilibria only upon returning to 2.8 W.
+
+At 32 steps per leg, cold and hot starts give first-return peaks of
+315.268 and 316.454 K and final peaks of 309.242 and 313.787 K. With 16
+steps the hot-start final peak is 313.145 K. The cold-start peak at
+3.6 W moves by 0.896 K between these step counts. This strong step
+sensitivity limits quantitative interpretation. The returns are transient
+and do not establish static hysteresis or uniqueness.
+
+分别从 2.8 W 冷、热平衡起步，每段 1 ms 线性升降到 3.6、2.8、2.0、
+2.8 W。每个阶段重算热源，按瞬时功率比缩放，利用固定温度和几何时
+此膜系的光学线性。跨段保留所有自由温度，只在回到 2.8 W 时报告相对
+起始平衡组的距离。
+
+每段 32 步，冷、热起步首次返回峰温分别为 315.268 和 316.454 K，
+末次为 309.242 和 313.787 K。16 步时热起步末次为 313.145 K，
+冷起步在 3.6 W 的峰温两档相差 0.896 K。时间步敏感性限制定量解释，
+瞬态返回不能确证静态滞回或唯一性。
