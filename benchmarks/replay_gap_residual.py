@@ -11,7 +11,7 @@ from benchmarks.replay_gap_coupled import _apply, _rows
 from os_physics.contact_range import contact_weights
 
 
-def assess(k, f, t, field, faces, gaps, spring, *, depth, level):
+def assess(k, f, t, field, faces, gaps, spring, *, depth, level, estimate=None):
     field, report = update(k, f, t, field, faces, gaps, spring, level=level, tolerance_N=1.e-9)
     xyz = list(map(Q, field.tolist()))
     excess = [(3*xyz[3*i]+4*xyz[3*i+1])/5-g for i, g in enumerate(gaps)]
@@ -34,6 +34,8 @@ def assess(k, f, t, field, faces, gaps, spring, *, depth, level):
         upper = max(upper, -lo[i], hi[i])
     report["integrated_residual_inf_N"] = [max(0., nextafter(float(lower), -inf)),
                                             nextafter(float(upper), inf)]
+    if estimate is not None:
+        report["error"] = estimate(k, [row[0][0] for row in select], lo, hi, scale*len(faces))
     return field, report
 
 

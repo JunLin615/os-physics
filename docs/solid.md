@@ -1102,3 +1102,31 @@ on one mesh. It does not bound displacement or stress errors by itself.
 单位面积刚度得到各标量力。上述命令以已存体刚度、标称等面积三角形和
 精确 3:4:5 法向复核自由坐标残差。求积深度 0、2、4 时采样残差均可低于
 2 pN，全片残差仍约 24.87 mN、0.786 mN、14.6 µN。只检查同一网格的固定位移。
+
+### Equilibrium on the stored mesh / 已存网格上的平衡
+
+`OPENBLAS_NUM_THREADS=1 python -m benchmarks.replay_gap_energy --level 8 --depth 12`
+uses the same (+,+,+) 50 nm wedge. The resulting total compression lies
+in 17.42971066–17.42971244 N in one run. This includes the remaining
+equilibrium error for exact face integration with nominal areas, rational
+normal and gap, stored bulk stiffness and load. It excludes their assembly
+error, volume discretization and uncertainty in the physical inputs.
+
+For the symmetric part of free stiffness, an exact inverse defect gives
+a lower bound λ on absolute eigenvalues. Check that its infinity distance
+to a positive semidefinite Cholesky Gram matrix is smaller than λ by
+integer dot products. This rules out negative eigenvalues even if stored
+stiffness is slightly nonsymmetric. Let x be the Euclidean displacement
+error, y the L² error in positive excess weighted by spring stiffness,
+and r the integrated residual norm. The positive part obeys
+(a₊−b₊)² ≤ (a₊−b₊)(a−b), hence λx²+y² ≤ rx. Thus x ≤ r/λ and total
+compression error ≤ r√(total spring stiffness / λ)/2. A failed stiffness
+check leaves the equilibrium bound unresolved. Dense inverse work limits
+this diagnostic to small problems.
+
+同一全正角点在一套环境下得到 17.42971066–17.42971244 N。用自由刚度对称
+部分的逆缺陷界定特征值绝对值下限 λ，再用整数点积检查它到半正定矩阵的
+无穷范数距离小于 λ，排除负特征值。利用正部映射的上述不等式，以节点位移
+误差二范数 x、刚度加权压入误差 y 和全片残差二范数上界 r 得 λx²+y² ≤ rx。
+给出位移与总力误差上界。只计已存体刚度和载荷、标称面积、有理法向及间隙
+的面上积分和平衡误差，不含装配、体离散或实物误差。稠密核查仅适合小问题。
