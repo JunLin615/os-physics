@@ -1576,3 +1576,65 @@ unresolved_variance_K2 报告 Var(ΔT) − 20 Σ cᵢ²，保留微小舍入余�
 上文约束折线例增加 order=2、cell_covariance_K=heat["cell_covariance_K"]。
 对轴向虚位移 uₓ=x²/(2L)、轴向应变 x/L，用顶点和中点全部反力核对上式
 中的解析热载功。总弹性能仍为 7.168 µJ。
+
+### Stress over a smaller volume / 子体积平均应力
+
+```sh
+python -m benchmarks.thermal_regions --emit 1 | os-physics - --fields thermal_regions/inner
+python -m benchmarks.thermal_regions
+```
+
+With cell moments including variance, request named thermal_regions.
+For each region give a zero-based cell index and barycentric, four rows
+of four nonnegative coordinates summing to one in local vertex order.
+The rows specify a positive-volume tetrahedron inside the cell. Read the
+mean temperature change as rise_K ± radius_K and the six mean stresses
+as stress_Pa ± radius_Pa in the usual order. All components share a
+single temperature deviation multiplied by stress_per_K_Pa in Pa/K.
+Do not combine different component extremes independently.
+
+Normalize the cell volume to one. Write f for the volume fraction and
+d for the barycentric centroid minus (¼,¼,¼,¼). The normalized region
+indicator has squared norm 1/f. Subtract its projection onto constants
+(P1 displacement), or all affine functions (P2 displacement). The
+remaining squared norm is 1/f − 1 for P1 and 1/f − 1 − 20 d·d for P2.
+Multiply its square root by the unresolved temperature standard deviation
+to bound the regional mean error by Cauchy–Schwarz. For P2 the centre
+includes 20 c·d and uses strain at the region centroid. Negative roundoff
+remainders are clipped to zero in radii only. The bounds assume exact
+moments and a fixed discrete displacement. They omit rounding, mesh
+error and any temperature constraints beyond the moments. They give
+no point or surface bound.
+
+The synthetic clamped brick compares 10 ± φ K. At seven equally spaced
+x positions, φ takes values (0,1,−4,6,−4,1,0) with linear interpolation.
+This fourth difference of translated hats integrates to zero against
+every cubic. Each target tetrahedron's slice integral of any affine
+function is at most cubic, so both fields give identical P2 loads,
+cell variances, reactions and energy (4.396 mJ). Region inner in cell
+0 spans x/L from 1/2 to 7/12. Its vertex mean of φ is 4.75 K, exact
+on that affine segment. With zero strain the xx stresses average
+−20.65 and −7.35 MPa, on different sides of a synthetic 15 MPa
+compression limit. The moments alone give −14 ± 18.247 MPa.
+
+给出含方差的单元矩后可在 thermal_regions 中按名称指定子四面体。
+cell 从零开始，barycentric 的四行分别为四顶点按单元局部顺序的
+非负重心坐标，每行和为一，体积须正。平均温升为 rise_K ± radius_K，
+六个平均应力分量为 stress_Pa ± radius_Pa。各分量共用同一个温度
+偏差乘以 stress_per_K_Pa（Pa/K），不可独立拼接极值。
+
+按单元体积归一化，f 为体积分数，d 为子域形心重心坐标各减 ¼。
+子域指示函数除以 f 后平方范数为 1/f。去掉常量投影（一次位移）
+或仿射投影（二次位移），余下平方范数分别为 1/f − 1 和
+1/f − 1 − 20 d·d。开方乘以未解析温升标准差，由柯西不等式给出
+均温误差界。二次位移下中心温升增加 20 c·d，应变取子域形心值。
+仅计算半径时将负舍入余量截为零。假定单元矩精确、离散位移固定，
+未计舍入、网格误差及矩以外的温度约束，不能用于点值或面值。
+
+合成全约束砖块温升为 10 ± φ K。沿 x 七个等距点取
+(0,1,−4,6,−4,1,0) 并线性插值。这是平移帽函数的四阶差分，与任意
+三次多项式积分为零。目标四面体仿射函数的切片积分至多三次，故两场
+的二次单元热载、单元方差、反力和能量（4.396 mJ）均相同。单元 0 的
+inner 子域横跨 x/L 从 1/2 到 7/12，处于同一仿射段，φ 均值为
+4.75 K。零应变下 xx 平均应力为 −20.65 和 −7.35 MPa，分处假设的
+15 MPa 压缩门限两侧。仅凭单元矩得 −14 ± 18.247 MPa。
