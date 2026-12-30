@@ -157,3 +157,35 @@ def mode_intervals(table, basis, readings_m=None):
                          predicted_intervals_m=np.asarray(predictions, float).tolist(),
                          minimum_peak_m=[float(minimum), float(maximum)])
     return result
+
+
+def delayed_response(table, basis, readings_m, delays, curvature):
+    """One table and one delay. Each basis point carries a knot by gate array."""
+    observed = np.asarray(readings_m)
+    samples = np.stack([p["predicted_m"] for p in basis], axis=1)
+    masses = [Fraction(p["fraction"]) for p in basis]
+    lower, upper = [[m*Fraction(x) for m, x in zip(
+        masses, np.asarray(table[field], float).ravel(), strict=True)] for field in ("lower", "upper")]
+    fits = [common_response(table, [dict(p, predicted_m=values)
+                                    for p, values in zip(basis, row, strict=True)], readings_m)
+            for row in samples]
+    index = int(np.argmin([fit["minimum_peak_m"][1] for fit in fits]))
+    limit = fits[index]["minimum_peak_m"][1]
+    margins = np.diff(delays)[:, None, None]**2*curvature/8
+    if not np.isfinite(margins).all():
+        raise ArithmeticError("nonfinite delay chord allowance")
+    floors = []
+    for i, margin in enumerate(margins):
+        floor = 0.
+        # Both supports hold throughout this delay cell. At either end
+        # minimize over tables, allowing different tables for the lower bound.
+        for fit in fits[i:i+2]:
+            d = np.asarray(fit["support"])
+            d = d/(np.linalg.norm(d, 1) or 1.)
+            projected = (samples[i:i+2]-observed) @ d-margin @ abs(d)
+            floor = max(floor, min(extrema(row, lower, upper)[0] for row in projected))
+        floors.append(floor)
+    if min(floors) > limit:
+        raise ArithmeticError("inconsistent delay fit bracket")
+    return dict(minimum_peak_m=[min(floors), limit], delay_s=float(delays[index]),
+                witness=fits[index], interval_lower_m=floors, max_chord_m=float(margins.max()))

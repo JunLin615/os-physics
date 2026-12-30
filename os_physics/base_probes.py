@@ -5,7 +5,7 @@ from itertools import combinations
 import numpy as np
 from scipy.linalg import expm
 
-from .base_probe_calibration import common_response, mode_intervals, sensitivity_range
+from .base_probe_calibration import common_response, delayed_response, mode_intervals, sensitivity_range
 from .base_probe_line import line_probe
 from .base_probe_patch import patch_probe
 from .frame import _array
@@ -325,26 +325,55 @@ def _lag_bounds(windows, times, force, square, decay, projection, initial):
     return dict(first_m_s=list(map(float, speed)), second_m_s2=list(map(float, curvature)))
 
 
-def _window_bounds(windows, times, force, square, decay, projection, gradients, tau, initial):
-    """Linearize a variable-width mean, bounding curvature throughout the history."""
-    derivatives = gradients @ projection
-    impulse, peak = _forcing(times, force, times[-1])
+def _rates(impulse, peak, square, decay, projection, tau, initial):
     weights = np.abs(projection)
     speed = weights @ impulse
     raw_acceleration = weights @ (peak+(decay+np.sqrt(square))*impulse)
     acceleration = raw_acceleration
     if tau is not None:
-        if initial:
-            operator = np.array([[-1/tau]])
-            for j, (a, b) in enumerate(windows):
-                state = np.array([initial*np.exp(-a/tau)])
-                derivatives[j] += _edge_terms(operator, 0, state, a, b, a, b)
         acceleration = min(acceleration, 2*speed/tau)+abs(initial)/tau/tau
         speed += abs(initial)/tau
+    return speed, acceleration, raw_acceleration
+
+
+def _window_bounds(windows, times, force, square, decay, projection, gradients, tau, initial):
+    """Linearize a variable-width mean, bounding curvature throughout the history."""
+    derivatives = gradients @ projection
+    impulse, peak = _forcing(times, force, times[-1])
+    speed, acceleration, raw_acceleration = _rates(impulse, peak, square, decay, projection, tau, initial)
+    if tau is not None and initial:
+        operator = np.array([[-1/tau]])
+        for j, (a, b) in enumerate(windows):
+            state = np.array([initial*np.exp(-a/tau)])
+            derivatives[j] += _edge_terms(operator, 0, state, a, b, a, b)
     if not np.isfinite([speed, acceleration, raw_acceleration]).all() or not np.isfinite(derivatives).all():
         raise ArithmeticError("nonfinite window sensitivity")
     return dict(endpoint_derivatives_m_s=derivatives.tolist(), speed_m_s=float(speed),
                 acceleration_m_s2=float(acceleration), raw_acceleration_m_s2=float(raw_acceleration))
+
+
+def _fit_delays(delays, table, basis, readings, windows, times, force, q, velocity,
+                square, decay, phi, axis, tau, initial):
+    shifted = (windows[None, :, :]+delays[:, None, None]).reshape(-1, 2)
+    if not np.all(np.diff(shifted) > 0):
+        raise ValueError("shifted exposure collapsed")
+    _, means = _means(shifted, times, force, q, velocity, square, decay, tau)
+    memory = 0.
+    if tau is not None:
+        width = np.diff(shifted)[:, 0]/tau
+        memory = initial*np.exp(-shifted[:, 0]/tau)*(-np.expm1(-width)/width)
+    impulse, peak = _forcing(times, force, times[-1])
+    samples, curvature = [], []
+    for point in basis:
+        local = phi.reshape(-1, 3, len(square))[point["vertices"]]
+        projection = np.einsum("i,j,ijk->k", point["weights"], axis, local)
+        values = (means @ projection+memory).reshape(len(delays), len(windows))
+        samples.append(dict(fraction=point["fraction"], predicted_m=values))
+        # For fixed width the second derivative is the average acceleration
+        # or, equivalently, a difference of speeds divided by the width.
+        speed, acceleration, _ = _rates(impulse, peak, square, decay, projection, tau, initial)
+        curvature.append(np.minimum(acceleration, 2*speed/np.diff(windows).ravel()))
+    return delayed_response(table, samples, readings, delays, np.array(curvature))
 
 
 def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, tail):
@@ -361,7 +390,7 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
             raise ValueError(f"probe {name} must use the structure frame")
         if set(spec)-{"point_m", "line_m", "normal", "patch_m", "response_uv", "fit_response",
                       "axis", "windows_s", "tolerance_m", "frame", "log", "readout",
-                      "truncation_bound", "window_bounds", "tail_correction"}:
+                      "truncation_bound", "window_bounds", "tail_correction", "delay_knots_s"}:
             raise ValueError(f"unknown probe fields for {name}")
         fit = spec.get("fit_response", False)
         if type(fit) is not bool or (fit and ("log" not in spec or
@@ -384,6 +413,11 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
                 or not np.all((times[0] <= windows) & (windows <= times[-1]))
                 or not np.all(np.diff(windows) > 0)):
             raise ValueError("need positive probe windows inside base history")
+        if "delay_knots_s" in spec:
+            delays = np.asarray(spec["delay_knots_s"], float)
+            if (not fit or delays.ndim != 1 or len(delays) < 2 or not np.all(np.diff(delays) > 0)
+                    or windows.min()+delays[0] < times[0] or windows.max()+delays[-1] > times[-1]):
+                raise ValueError("delay_knots_s requires fit_response and increasing shifts within history")
         if "response_uv" in spec and ("patch_m" not in spec or spec["response_uv"] is None):
             raise ValueError("response_uv requires patch_m and a response table")
         if "patch_m" in spec:
@@ -449,6 +483,12 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
                     if fit:
                         candidate["response_fit"] = common_response(
                             row["response_uv"], candidate["response_basis"], row["log"]["readings_m"])
+                        if "delay_knots_s" in spec:
+                            row["delay_knots_s"] = delays.tolist()
+                            candidate["delay_fit"] = _fit_delays(
+                                delays, row["response_uv"], candidate["response_basis"],
+                                row["log"]["readings_m"], windows, times, force, q, velocity,
+                                square, decay, phi, axis, tau, y0)
                 if window_bounds:
                     candidate["window_bounds"] = _window_bounds(
                         windows, times, force, square, decay, projection, gradients, tau, y0)

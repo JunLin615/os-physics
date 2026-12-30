@@ -1927,3 +1927,30 @@ references, bandwidth and actual drift remain unknown.
 距离，并保留该步剩余可达区间。限速每秒 0、1、10、100 微开时，
 周期上确界如上。零速也允许正好卡在边界时打印不同值，因此与固定
 确定性打印结果不同。未证实际固件、带宽及漂移。
+
+### One correction per read / 同次读取共用修正
+
+```sh
+python -Werror -m benchmarks.fin_code_common ../50ss1.csv ../50ss2.csv --rate 1e-5
+```
+
+Keep distinct refresh phases and one common period. Assume all six
+values are read at the same instant, then corrected with the same
+additive offset within each run. Split q at every projected interval
+endpoint. Within each open subinterval the possible skipped edges are
+constant. Try combinations of per-channel schedules, rejecting any
+prefix whose chronological union of code changes fails the correction
+arc test. Simultaneous opposite changes at the same boundary pin the
+correction there on both reads. Different residues at one edge cannot
+both occur. The two runs can have different correction histories.
+
+At 10 µK/s the shared-period upper limit decreases from 200.27829
+to 200.24588 ms. With zero drift and both ties allowed it decreases
+from 200.26103 to 200.23495 ms. These conditional exclusions assume
+the code grid and simultaneous reads. They do not identify the logger.
+
+每次试验共用修正，保持不同刷新相位但同时读取六路。按各路可行区间
+端点切分漏更新间距，逐路尝试并按时间合并边界约束。同一边的边界
+余数不同则排除。相同边界正反同时变化时，两端修正须恰好位于边界。
+每秒 10 微开限速下上确界收紧至 200.24588 毫秒，零漂移允许中点
+两种打印时为 200.23495 毫秒。仅比较假设。
