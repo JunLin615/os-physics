@@ -1,0 +1,75 @@
+# From absorbed power to instrument readings / 吸收功率到仪器读数
+
+After installing this checkout, run the synthetic example from the repository root.
+安装后从仓库根目录运行合成例。
+
+```sh
+os-physics --workflow studies/assembly_workflow.json --fields steps/full/fields/temperature_K,steps/half/fields/temperature_K,steps/surface/fields/temperature_K,steps/surface/fields/uncovered_indices
+```
+
+A 1 mm tetrahedron has one vertex held at 300 K. Two absorbed powers
+total 1 W. The second solve halves both rays and the declared total.
+The final step samples the second solution on the illuminated face.
+It passes the undeformed geometry, mesh frame, **total** displacement
+and temperature together. The last probe lies outside the mesh.
+
+| Check / 核对 | Expected / 预期 |
+|---|---|
+| Full input / 全功率 | 360, 405, 360, 300 K |
+| Half input / 半功率 | 330, 352.5, 330, 300 K |
+| Interior probe / 内部测点 | 335.625 K |
+| Uncovered index / 未覆盖序号 | 4 |
+
+The surface result includes covered_indices, projected_m, deformed_m
+and the fitted pose. Use deformed_m directly, or combine pose with
+residuals once. Applying the pose again to deformed_m double counts motion.
+Check projection.mapped_W and balance_W on each assembly result.
+
+合成四面体边长尺度 1 mm，顶点 3 固定 300 K。首步两束吸收功率合计
+1 W，第二步复用原模型，同时减半两束功率及声明总量。末步将未变形
+几何、网格坐标系、总位移和温度传给受光面。末点越界，按 covered_indices
+对应已覆盖结果。检查各装配的 projection 下 mapped_W 和 balance_W。
+直接使用 deformed_m 时不要再次施加拟合位姿。
+
+## Reuse the workflow / 复用流程
+
+```python
+import json
+from pathlib import Path
+from os_physics.workflow import solve
+from os_physics.export import write_vtk
+
+job = json.loads(Path("studies/assembly_workflow.json").read_text())
+job["inputs"].update(half=[0.05, 0.15], half_W=0.2)
+steps = solve(**job)["steps"]
+print(steps["surface"]["fields"]["temperature_K"])
+write_vtk("reduced.vtk", steps["half"]["case"], steps["half"]["fields"])
+```
+
+Use a fresh VTK path. Each ordered step has a unique name and a case.
+Use an inline object or an existing path such as inputs/part or
+steps/full/case. With an analysis name the case contains named analysis
+arguments. For example, a step with analysis=import_loads can feed a
+later model through steps/import/fields/case if that step is named import.
+Each bind entry replaces an existing input (left) with a copy of an
+earlier field or shared input (right). Use null placeholders for new slots.
+Numeric components index lists from zero. Slash characters cannot be
+escaped within keys. Only backward references are available.
+
+Supply several workflow paths or stdin (-). Each successful workflow
+produces one JSON line. Omit --fields for all resolved cases and results.
+An error stops that workflow, identifies the step when available and
+allows other files to run, with final exit code 2. All fields remain in
+memory during a workflow. Bindings perform no unit or frame conversion.
+Use explicit conversion and transfer steps. The example uses linear
+tetrahedra. Include the edge data for quadratic displacement sampling.
+
+使用新的 VTK 文件名。步骤名唯一，case 可内嵌对象或引用输入、已解析的
+早先工况。指定 analysis 后 case 为该分析的命名参数。例如名为 import
+的 import_loads 步骤可将 steps/import/fields/case 交给后续装配求解。
+bind 左侧为已有目标路径，可预留 null，右侧为共享输入或早先输出路径。
+列表从零编号，键内的斜杠无法转义。每次复制，不改原模型。支持多文件
+或标准输入，成功时每个流程输出一行，省略 --fields 可取每步完整输入
+和结果。某步失败时停止该流程，继续其他文件，最终退出码 2。
+流程保留各步完整场，需预留内存。绑定不换算单位或坐标系。例中为线性
+单元，二次位移采样还需提供中边数据。
