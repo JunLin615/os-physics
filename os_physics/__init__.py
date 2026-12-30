@@ -11,6 +11,7 @@ _MODELS += ("guide_strip",)
 _MODELS += ("type_t_conversion",)
 _MODELS += ("thermal_pulses",)
 _MODELS += ("monitor_change",)
+_MODELS += ("pair_impulse",)
 
 
 def capabilities():

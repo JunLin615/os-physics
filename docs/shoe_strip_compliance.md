@@ -4030,3 +4030,43 @@ states only. No error bound for friction transfer or roundoff follows.
 面积积分仿射压力。合成例中间三帧法向载荷约 40.82、41.53、38.96 N，
 全部在 3.05 微米限值外，首末两帧超限载荷为零。仅限保存时刻，
 不保证摩擦传递误差或舍入。
+
+### Continuous point tracks / 连续材料点轨迹
+
+```sh
+os-physics examples/pair_impulse.json
+python -m benchmarks.shoe_pair_time /tmp/cap55.json --depth 12
+```
+
+`pair_impulse` takes two endpoint arrays for current platen vertices
+and two positions of one shoe material point, all xyz in metres, with
+affine time interpolation. Use a conforming injective positively oriented
+platen chart in yz, fixed triangle indices and both undeformed material
+labels in one reference yz frame. Clearance is included in x. Count
+time and integrate normal pressure only on covered intervals with
+positive x penetration and material distance strictly above pair_limit_m.
+Multiply penetration by kn_Pa_m. The result is in Pa s, prior to area
+integration. The first example gives 1 s and 500 Pa s in two intervals.
+
+In normalized time, barycentric numerators and oriented double area D
+are quadratic. Penetration has cubic numerator P. The distance test uses
+the quartic squared norm of the material offset numerator less limit² D².
+Build Bernstein coefficients in rational arithmetic from parsed numbers.
+Bisect intervals of uncertain sign. On proved intervals integrate P
+exactly and divide by bounds on D. At depth (0–30) unresolved intervals
+add only to the upper bound using the maximum possible pressure.
+Unresolved orientation raises an error. Round the resulting endpoints
+outward. No event list, independent injectivity test, or accuracy claim
+for supplied coordinates follows. For the second rounded triangle centre
+in cap55 the four spans give 1.44030–1.44056 ms above the limit under
+compression and 510.54–510.66 Pa s. The first centre gives zero.
+
+输入对面三角网格和靴体单点的两端 xyz 坐标，按时间仿射插值，间隙
+计入 x。要求 yz 投影网格共形、正向、无重叠，双方参考材料坐标
+共基准。仅累计有覆盖、正压且材料距离严格超过限值的时长和压力
+积分，未乘面积。重心坐标分子与投影倍面积 D 为二次式，压入量分子
+P 为三次式，距离平方清分母后为四次式。按解析输入用有理 Bernstein
+系数二分，确定段精确积分 P 再按 D 上下界相除。未决段只计上界，
+定向未决报错。端点向外舍入，不检验全局单射或坐标来源。首例 1 秒、
+500 帕秒。第二条命令按保存轨迹的舍入重心复算，第一点为零，
+第二点约 1.44030 至 1.44056 毫秒、510.54 至 510.66 帕秒。
