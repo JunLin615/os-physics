@@ -1,0 +1,115 @@
+"""Refit the same pair of exponential probe paths in both experiments."""
+import argparse
+from fractions import Fraction as F
+import json
+
+from os_physics.panel_partition import _range
+from .panel_clock_envelope import study as clock
+from .panel_common_calibration import rebuild
+from .panel_joint_readout import _mixed_table, calibration_slopes, spread_cost
+from .panel_single_grid import fit_samples, models
+
+
+def average(a, b):
+    return [(F(x)+F(y))/2 for x, y in zip(a, b, strict=True)]
+
+
+def parallel(record, spread_s, both):
+    """Preserve a shared half spacing through calibration and the timed pulse."""
+    if not 0 <= spread_s < float("inf"):
+        raise ValueError("expected finite nonnegative lag half spacing")
+    for fit in record["fits"]:
+        if not fit["lag_s"]-record["pulse"]["lag_drift_s"] > spread_s:
+            raise ValueError("both paths need positive lag across the drift range")
+
+    def path(offset):
+        fits = [dict(fit, lag_s=fit["lag_s"]+offset) for fit in record["fits"]]
+        return models(dict(record, fits=fits), both)
+
+    grid, short = path(-spread_s)
+    long = path(spread_s)[1] if spread_s else short
+    rows = []
+    for a, b in zip(short, long, strict=True):
+        i = a["hypothesis"]
+        lag = record["fits"][i]["lag_s"]
+        table = {k: average(v, b["table"][k]) for k, v in a["table"].items()}
+        terms = [average(x, y) for x, y in zip(a["terms"], b["terms"], strict=True)]
+        rows.append(dict(hypothesis=i, method=a["method"], table=table, terms=terms,
+                         calibration_lags_s=[lag-spread_s, lag+spread_s],
+                         pulse_lags_s=[a["timing"]["lag_s"], b["timing"]["lag_s"]],
+                         jump_s=a["timing"]["jump_s"], cutoff_s=a["timing"]["cutoff_s"]))
+    return grid, rows
+
+
+def study(record, spread_s=.001, both=False):
+    if "pulse" not in record:
+        return dict(unresolved="missing calibrated pulse")
+    times = record["pulse"]["times_s"]
+    triple = [.02, .06, .1]
+    if sorted(set(times)) != times or not set(triple) <= set(times):
+        raise ValueError("need distinct ordered samples including 20, 60 and 100 ms")
+    try:
+        grid, rows = parallel(record, spread_s, both)
+        return dict(grid=grid, spread_s=spread_s,
+                    models=[{k: v for k, v in row.items() if k not in ("table", "terms")}
+                            for row in rows],
+                    triple=fit_samples(record, rows, triple),
+                    full=fit_samples(record, rows, times))
+    except ArithmeticError as exc:
+        return dict(unresolved=str(exc), spread_s=spread_s)
+
+
+def envelope(record, max_spread_s=9.8e-6):
+    """Enclose every equal-weight pair from a single lag to the given spacing."""
+    if "pulse" not in record:
+        return dict(unresolved="missing calibrated pulse")
+    p = record["pulse"]
+    shortest = min(F(fit["lag_s"])-F(p["lag_drift_s"]) for fit in record["fits"])
+    if not 0 <= max_spread_s < shortest:
+        raise ValueError("need positive lags throughout the spacing range")
+    base = clock(record, lag_cells=4, jump_cells=16)
+    if "remaining_K" not in base:
+        return base
+    d = F(max_spread_s)
+    costs = []
+    try:
+        for fit in record["fits"]:
+            center = rebuild(fit)
+            edge = _mixed_table(fit, max_spread_s)
+            change = max(abs(F(a)-b) for k in center
+                         for a, b in zip(center[k], edge[k], strict=True))
+            slope = max(calibration_slopes(fit["depth_contrast"]).values())
+            # Chord remainder of the symmetric mean as a function of d.
+            error = F(9, 64)*slope*d*d/(F(fit["lag_s"])-d)
+            costs.append((change, error))
+    except ArithmeticError as exc:
+        return dict(unresolved=str(exc), single=base)
+    mass = sum(F(w) for _, _, _, w in base["nominal"]["pulse_support"])
+    calibration = (1-2*mass)*max(x+y for x, y in costs)
+    # Whole unfiltered pulse slope is bounded by max(gain) * power / capacity.
+    pulse = 2*mass*(1+F(p["relative"]))*F(2000, 41)*spread_cost(shortest, 0, d)
+    remaining = F(base["remaining_K"][0])-calibration-pulse
+    return dict(single=base, maximum_spread_s=max_spread_s,
+                columns=[dict(endpoint_change_K=_range([x]), chord_K=_range([y])) for x, y in costs],
+                calibration_cost_K=_range([calibration]), pulse_cost_K=_range([pulse]),
+                remaining_K=_range([remaining]), conditionally_separated=remaining > 0)
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("files", nargs="+")
+    p.add_argument("--both", action="store_true", help="one witness across both inverse contours")
+    group = p.add_mutually_exclusive_group()
+    group.add_argument("--spread-s", type=float, nargs="+")
+    group.add_argument("--envelope-s", type=float, help="bound all half spacings up to this limit")
+    args = p.parse_args()
+    if args.envelope_s is not None and args.both:
+        p.error("the continuous envelope uses only the primary inverse")
+    for path in args.files:
+        with open(path, encoding="utf8") as source:
+            record = json.load(source)
+        if args.envelope_s is not None:
+            print(json.dumps(envelope(record, args.envelope_s), allow_nan=False), flush=True)
+        else:
+            for d in args.spread_s or [.001]:
+                print(json.dumps(study(record, d, args.both), allow_nan=False), flush=True)
