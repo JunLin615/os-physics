@@ -5427,3 +5427,51 @@ two eighth-degree grids at 5 µs. On the latter grid its control reaches
 窗的 x 项在八阶两网格、5 µs 步长下仍由 +2.393 变为 −0.023 fm，
 后者对照差可达 1.591 fm。对照不构成原误差上界，连续体符号未决，
 保留第七次原失败。
+
+### Fixed width versus independent edge errors / 固定宽度和独立边界误差
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.base_probe_wave_clock --edge-us 13.31 13.32 --cells 1024
+python -Werror -m benchmarks.base_probe_wave_clock --edge-us 1274 1275 --cells 4096 --common
+```
+
+Return to the **sixth** pulse, gate seven (24.5–26 ms). Keep all 48
+modes of the 48-cell line. The original 12-cell prism failure stands.
+Only assess this gate, even though shifting its edges changes the
+neighboring exposures. Let F be the integrated line indication minus
+the integrated continuum echo indication. For each sign s = ±1,
+compare s[F(b)−F(a)] with 10 nm times b−a. For independent edges
+maximize sF(t)−10 nm × t over closing times and subtract its minimum
+over opening times. For fixed width compare paired times at one offset.
+
+On the allowed timing domains all closing times precede 35 ms. Bound
+|F″| by the absolute acceleration chord integral times the sum of
+absolute discrete coefficients plus seven for the base and three
+doubled echoes. This follows from the cosine velocity kernels and the
+positive lag. Thus the piecewise linear margin needs at most
+max|F″| h²/4 additional area for grid spacing h across the two edges.
+A positive sampled margin exhibits failure, a nonpositive upper
+margin for both signs establishes agreement under these assumptions.
+Otherwise retain unresolved. The bounds cover interpolation, excluding
+floating-point and modal input errors. Tests check selected witnesses
+against dense eigenanalysis and 50-digit continuum echoes.
+
+| Shift domain 偏移域 | Within radius 满足半径 µs | Failing offsets 失败偏移 µs | Error 误差 nm |
+|---|---:|---:|---:|
+| Independent 各自 | 13.31 | +13.32, −13.32 | +10.000108 |
+| Common 共同 | 1274 | +1275, +1275 | −10.001219 |
+
+The smaller independent radius is unresolved on 16 cells per edge.
+The table brackets the first exceedance as the symmetric domain grows.
+It does not determine an exact tolerance for a device.
+
+回到**第六次**脉冲的第七窗，沿用 48 格一维全阶事后比较。即使相邻
+曝光也改变，此处仅判定 24.5–26 ms 窗。F 为线性元与连续回波的示值
+积分差。对两种符号分别求 sF(t)−10 nm × t 的关窗最大值减开窗最小值，
+固定宽度则共用偏移。35 ms 前最多三次双倍回波，加上基座及离散模态
+系数绝对值之和，乘加速度绝对值折线积分得二阶导数界。两端合计插值
+面积余量为 max|F″| h²/4。采样超限即有反例，两符号上界均不超限才
+通过，否则未决。不含浮点和模态输入误差，另用稠密特征解与 50 位
+回波核对所选反例。各边均分 16 格时 13.31 µs 仍未决。表列对称区间
+扩大时首次超限的范围，未确定实物公差，保留原 12 格棱柱失败。
