@@ -5,7 +5,7 @@ import numpy as np
 from scipy.sparse import diags
 
 from os_physics import _sparse, assembly, mesh
-from os_physics.contact_heat import interval, positivity, axial_conduction
+from os_physics.contact_heat import interval, positivity, axial_conduction, operator, lumped_substeps
 from .shoe_strip_factor import _strip
 from .shoe_strip_pulse import pulse
 from .shoe_strip_sequence import path
@@ -64,7 +64,12 @@ def compare(slide_first, travel_m=.2e-6, bins=4, level=0, divisions=1,
         axes = dict(y=knots, z=knots)
     if type(thermal_quadrature) is not bool:
         raise ValueError("thermal_quadrature must be boolean")
-    if type(heat_substeps) is not int or heat_substeps < 1 or not 0 <= theta <= 1:
+    if heat_substeps == "auto":
+        if not axial or not lump_bath:
+            raise ValueError("automatic sign planning requires axial conduction and lumped exchange")
+    elif type(heat_substeps) is not int or heat_substeps < 1:
+        raise ValueError("positive thermal substeps or auto required")
+    if not 0 <= theta <= 1:
         raise ValueError("positive thermal substeps and conduction weight in [0,1] required")
     if type(lump_bath) is not bool:
         raise ValueError("lump_bath must be boolean")
@@ -103,8 +108,6 @@ def compare(slide_first, travel_m=.2e-6, bins=4, level=0, divisions=1,
     pressure = np.column_stack([pressure[:, ids] @ weights
                                 for ids, weights in (_weights(point, divisions)
                                                      for point in chart["yz_m"])])
-    ticks = bins*heat_substeps
-    dt = .001/ticks
 
     def solve(d):
         grid = mesh.solve([d, n, n], [.02, .01, .01], "shoe",
@@ -122,6 +125,15 @@ def compare(slide_first, travel_m=.2e-6, bins=4, level=0, divisions=1,
             edge = axial_conduction(x, cells, 10.)
             difference = float(abs((H-edge).data).max(initial=0.))
             H = edge
+        plan = None
+        if axial and lump_bath:
+            envelope = np.zeros(len(x))
+            envelope[ids] = pressure.max(axis=0)
+            bound = np.asarray(operator(x, faces, envelope, .01).sum(axis=1)).ravel()
+            plan = lumped_substeps(cap, H.diagonal(), bound, .001/bins, theta)
+        steps = plan["substeps"] if heat_substeps == "auto" else heat_substeps
+        ticks = bins*steps
+        dt = .001/ticks
         rise = np.zeros(len(x))
         bath = 0.
         trace = []
@@ -133,8 +145,8 @@ def compare(slide_first, travel_m=.2e-6, bins=4, level=0, divisions=1,
         left = (1-theta)*H
         right = diags(cap)+dt*theta*H
         for i in range(3*ticks):
-            j, k = divmod(i, heat_substeps)
-            t = np.array([[k], [k+1]])/heat_substeps
+            j, k = divmod(i, steps)
+            t = np.array([[k], [k+1]])/steps
             p[:, ids] = (1-t)*pressure[j]+t*pressure[j+1]
             a, b = interval(x, faces, p[0], p[1], .01)
             if lump_bath:
@@ -146,7 +158,7 @@ def compare(slide_first, travel_m=.2e-6, bins=4, level=0, divisions=1,
             old = rise
             prior = a @ rise
             rhs = cap*rise-dt*(prior+left @ rise)
-            rhs[ids] += loads[j]/heat_substeps
+            rhs[ids] += loads[j]/steps
             rise = _sparse.factor(lhs, "check thermal storage")(rhs)
             if rise.min() < minimum:
                 node = int(np.argmin(rise))
@@ -154,7 +166,7 @@ def compare(slide_first, travel_m=.2e-6, bins=4, level=0, divisions=1,
                 storage = cap[node]*(minimum-old[node])
                 conduction = dt*(H @ ((1-theta)*old+theta*rise))[node]
                 exchange = dt*(prior+b @ rise)[node]
-                source_J = loads[j, ids.index(node)]/heat_substeps if node in ids else 0.
+                source_J = loads[j, ids.index(node)]/steps if node in ids else 0.
                 witness = dict(node=node, position_m=x[node].tolist(), time_s=(i+1)*dt,
                                previous_K=float(old[node]), source_J=float(source_J),
                                stored_J=float(storage), conducted_out_J=float(conduction),
@@ -166,6 +178,7 @@ def compare(slide_first, travel_m=.2e-6, bins=4, level=0, divisions=1,
                 trace.append(_strip(dict(chart, nodes=ids, rise_K=rise), width_m))
         exposure = (.5*(trace[0]+trace[-1])+sum(trace[1:-1]))/ticks
         return dict(depth=d, top_layer_m=.02/d**power, exposure_K=exposure, end_K=trace[-1],
+                    sign_plan=plan, thermal_steps_per_ms=ticks,
                     max_conduction_change_W_K=difference,
                     failed_sign_steps=len(failures), first_failed_sign=failures[0] if failures else None,
                     minimum_node=witness, min_K=minimum, peak_K=peak, bath_J=bath, stored_J=float(cap @ rise),

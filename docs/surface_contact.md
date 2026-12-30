@@ -3556,3 +3556,29 @@ and retains −22.47 nK. Lumped exchange passes all 12 here with either
 对角项。本次沿轴与常规导热装配逐项之差最大 1.07×10⁻¹⁴ W/K。
 沿轴装配时，一致换热 12 步中 10 步未过符号检查，仍有 −22.47 nK；
 行和集中换热取体导热权重 1 或 0.5 都过 12 步。仅限此网格与时步。
+
+For axial conduction and lumped exchange, `heat_substeps="auto"`
+uses `contact_heat.lumped_substeps` to plan each grid's clock.
+Bound pressure by interpolating each vertex's maximum over the path.
+P1 weights are nonnegative and each ramp is affine in time, so the
+positive part of this envelope bounds the active pressure. Use the
+resulting row sums g (W/K). The old temperature basis has mean 1/2.
+Thus the old diagonal stays nonnegative in exact arithmetic when
+Δt [(1−θ) Hᵢᵢ + gᵢ/2] ≤ Cᵢ. Round the required count up and still
+test the assembled signs. This does not target exposure accuracy.
+
+For translation first, two bins/ms, 16 layers, `refinement=2`,
+`fractions=[0,.1,1]`, level zero, θ = 0.5 and mechanical face
+quadrature, one step per bin fails all six checks despite zero minimum.
+Node 16 limits the estimate to two steps per bin, which pass all 12
+checks. Exposure changes from 5.990 to 6.348 µK.
+
+沿轴导热及行和集中换热可设 `heat_substeps="auto"`。各顶点取历程
+最大压力再插值。一次形函数非负、时间分段仿射，故其正部上界覆盖活动
+压力。取所得换热行和 g，旧端点时间基函数平均为 1/2，按上述不等式
+令旧端系数对角非负。步数向上取整，仍逐步检验实际矩阵。此准则不控制
+曝光误差。
+
+先平移，每毫秒摩擦两段，16 层，面内按上述两份细分，力学面零级求积，
+θ = 0.5。每段一热步时最低温升虽为零，六步均未过。16 号节点控制，
+每段需两步，12 步均过，曝光由 5.990 变为 6.348 µK。
