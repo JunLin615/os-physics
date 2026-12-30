@@ -33,6 +33,7 @@ def request(reduced):
 
 
 def residues(data, point, count, digits):
+    windows = data["relative_probes"]["side"]["windows_s"]
     # Freeze the installed modal inputs including binary64 damping.
     free, k, m, mass, _ = _system(**data["structure"])
     square, modes = eigh(k, m)
@@ -46,22 +47,22 @@ def residues(data, point, count, digits):
     shape = phi.reshape(-1, 3, count)[point["vertices"]]
     projection = np.einsum("i,j,ijk->k", point["weights"], probe["axis"], shape)
     tau = probe["readout"]["tau_s"]
-    result = reference(square, projection, force, TIMES, tau, np.ravel(WINDOWS), digits, decay=decay)
+    result = reference(square, projection, force, data["times_s"], tau, np.ravel(windows), digits, decay=decay)
     ctx = mp.clone()
     ctx.dps = digits
     initial = ctx.mpf(probe["readout"]["initial_m"])
-    for j, (a, b) in enumerate(WINDOWS):
+    for j, (a, b) in enumerate(windows):
         width = (ctx.mpf(b)-ctx.mpf(a))/tau
         result[j] += initial*ctx.exp(-ctx.mpf(a)/tau)*(-ctx.expm1(-width)/width)
     return np.asarray(result, float)
 
 
-def study(digits=60):
+def compare(request, retained, full, digits):
     if digits < 40:
         raise ValueError("use at least 40 digits for adjacent binary64 samples")
     predictions, discrepancies = [], []
     key = None
-    for reduced, count in ((True, COUNT), (False, 180)):
+    for reduced, count in ((True, retained), (False, full)):
         data = request(reduced)
         result = run(data, "base_history")
         points = result["relative_probes"]["side"]["candidates"]
@@ -85,9 +86,13 @@ def study(digits=60):
                              residual_m=(delta-center).tolist(),
                              covered=(abs(delta-center) <= bound).tolist(),
                              sign_resolved=(abs(center) > bound).tolist())
-    return dict(counts=[COUNT, 180], windows_s=WINDOWS, digits=digits,
+    return dict(counts=[retained, full], windows_s=data["relative_probes"]["side"]["windows_s"], digits=digits,
                 prediction_minus_residues_m=discrepancies,
                 full_minus_reduced_m=delta.tolist(), **reports)
+
+
+def study(digits=60):
+    return compare(request, COUNT, 180, digits)
 
 
 if __name__ == "__main__":
