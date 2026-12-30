@@ -31,7 +31,7 @@ def recover(grid, result, materials, heated):
     return out
 
 
-def run(n, heated):
+def crossing_case(n, heated):
     model, reference = case(heated)
     profile = {3: [10, 14, 8, 12], 6: [10, 12, 14, 11, 8, 10, 12]}[n]
     model["source"]["shape"] = [n, 1, 1]
@@ -39,6 +39,12 @@ def run(n, heated):
     materials = model["mechanics"]["materials"]
     if heated:
         materials[0]["nu"], materials[1]["nu"] = .23, .31
+    return model, reference
+
+
+def run(n, heated):
+    model, reference = crossing_case(n, heated)
+    materials = model["mechanics"]["materials"]
     fields = solve(model)["mechanics"]
     independent = recover(mesh.solve(**model["target"]), fields, materials, heated)
     points = fields["stress_points"]
