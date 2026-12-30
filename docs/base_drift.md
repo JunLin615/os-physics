@@ -944,3 +944,40 @@ about +1.541 nrad. These are changes across discrete models only.
 
 表内为近似值。共钟高点的 y,z 混合差约 −0.128 至 +0.114 prad，
 符号未决。x,z 混合差约 +1.541 nrad。仅比较给定离散模型。
+
+### Same clock on both grids / 两张网格用相同时钟
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.base_matched --base 2 2 2 --target 3 2 2 --slabs 32
+```
+
+Evaluate the target minus the base **at the same pair of physical times**
+before optimizing. Each input triplet gives half the x count and the full
+y and z counts. Use the asymmetric active areas above. Subtract the two
+DOP853 interpolants per channel on the union of their steps. A channel
+difference can turn inside a trigger window. Keep the six-edge witnesses,
+and cover the clock polygon by rectangles. In each first-time slab [a,b],
+bound the second time by [a+minimum skew, b+maximum skew] intersected
+with its allowed window. Combine the two one-dimensional Bernstein ranges
+conservatively and intersect with the earlier outer bound. Independent
+clocks still use the same first and second triggers across grids, but
+the two triggers may follow separate schedules.
+
+取相同物理时刻的目标网格读数减基准网格读数，再对时钟求极值。输入
+三元组依次为 x 单元数的一半以及 y、z 单元数。保持上文非对称有效测区，
+逐通道合并两网格时间节点，在各段相减。差值在触发窗内可能有转折。
+保留六条边的见证，将第一时刻分段。对每段，用最小及最大时差限制第二
+时刻，再与其允许窗求交。各矩形内组合一维伯恩斯坦范围，保守约束共钟
+极值。独立时钟允许两个测区各自计时，但每个测区跨网格保持同一时刻。
+
+With y=z=2 and x changing from 4 to 6 cells, the shared maximum change
+is about −5.523 nrad. Its minimum remains between −84.393 and −83.680
+nrad. Independent triggers permit +8.179 nrad. These are conditional
+interpolant comparisons with a 1e−14 rad coefficient guard. Tensor
+Taylor replay checks specific witnesses only. Time propagation, spatial
+and experimental errors are outside the intervals.
+
+固定 y=z=2，x 从 4 加密至 6。共钟下变化量最大约 −5.523 nrad，最小值
+仍在 −84.393 至 −83.680 nrad 之间。独立时钟可达 +8.179 nrad。仅对
+插值历程及 1e−14 rad 系数余量假设成立。张量泰勒只复核具体见证，
+区间未包含时间推进、空间与实测误差。
