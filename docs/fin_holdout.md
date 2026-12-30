@@ -2470,3 +2470,50 @@ S 乘刷新时差后最大正部的一半。以读数上端点为顶点的限速
 加 300 K 不改变差分。假设六路均限速 1 K/s，各最优相位均受首路限制，
 单靠打印半格 5 mK 不够。表中给出遍历相位的误差半径范围。未施加
 共同热方程，不能推断实际采集模式、环境补偿或单独第二路的速率。
+
+### Can a missed update permit a faster apparent rise? / 漏更会让读数看似升温更快吗？
+
+```sh
+os-physics examples/refresh_gaps.json
+python -Werror -m benchmarks.fin_held_slew ../50ss1.csv ../50ss2.csv --period-us 82000 98000 200000 --max-missed 1
+```
+
+Add integer max_missed to the exact-read slew model. At most this many
+consecutive ticks can be lost, jointly across the bank. For the supplied
+error return feasible phases and a history with the fewest lost ticks.
+The synthetic rise [300,300,302] K at 1 s intervals requires a lost
+update in the middle at 1 K/s. During the hold the underlying indication
+can rise through 301 K. The readout still displays 300 K.
+
+For each phase cell collect all readings at each occupied scheduled
+slot k. A retained slot q used there must lie in [k−max_missed,k].
+Either the previous retained slot continues, or q occurs after the
+previous occupied scheduled slot. In the latter case retain every
+unobserved tick before q to minimise the count. A first reading already
+stale by n ticks costs n. For each retained slot keep a union of products
+of reachable indication intervals. Widen by the elapsed time times the
+rate bound, then intersect each interval with all read bands on that
+channel. This is exact for independent continuous indications with no
+other dynamics. Discard a box only if another at the same retained slot
+contains it at no greater cost. Search can grow exponentially. The
+work_limit counts read assignments, interval allocations and search
+operations, with an exception on exhaustion. The script independently
+replays the selected held ticks, slopes and read errors.
+
+对准确读取的限速模型增加 max_missed，限制全组连续允许漏掉的更新次数。
+每个有读取的计划时隙要么沿用上一值，要么采用上一读取时隙之后的
+更新。首次读到的值若已过期 n 个时隙，也计漏掉 n 次。按实际刷新间隔
+和速率扩张各通道允许范围，再与各次读数区间求交。相同更新时刻下，
+只有被代价不更大者完全包含的盒子才可丢弃。逐相位求最少漏更次数，
+超出工作预算报错。合成升温例漏掉中间更新时，底层示值可以通过
+301 K，而显示仍为 300 K。复算脚本另查所选时序、变化率与读数误差。
+
+For the same six-channel assumptions and a closed 5 mK read radius,
+allow isolated common losses. For 82 ms, the two scored runs need
+at least 1 and 12 lost ticks respectively. At 98 ms the counts are
+2 and 3. Neither run fits at 200 ms. These are conditional minima,
+without proof of any actual missed update.
+
+沿用六路限速假设，读数半径 5 mK，允许全组漏更但不可连续漏两次。
+两条已评分记录在 82 毫秒下至少分别漏 1、12 次，98 毫秒下至少
+2、3 次。200 毫秒下均不相容。条件最少次数不能证明确有漏更。

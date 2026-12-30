@@ -1,0 +1,8 @@
+{
+  "kind":"refresh_clock",
+  "source":"Synthetic missed bank update, two channels read on integer seconds",
+  "period_s":1, "slew_K_s":1, "max_missed":1,
+  "groups":{
+    "bank":{"windows_s":[[0,0],[1,1],[2,2]],"channels_K":{"a":[300,300,302],"b":[304,304,303]}}
+  }
+}
