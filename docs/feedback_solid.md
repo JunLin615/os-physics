@@ -669,3 +669,40 @@ An empty list cannot exclude other roots or resolve cell error.
 m=20 时 N 从 512 增至 1024 仅增加约 29 µW。3.995 W 下 m=8 固定功率
 重求得 317.48360、317.59226 K。所测 m≥10 时两个子区间均未夹住交点。
 空列表不能排除其他根，也无法确定热格误差。
+
+## Moving candidates at common watts / 同一功率下的随动候选
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.feedback_solid_moving_search
+python -m benchmarks.feedback_solid_moving_search --n 10 12 --depth 4 --rises 7 10 13 16 19 22 26 30 35 40 45 50 55
+python -m benchmarks.feedback_solid_moving_search --n 4 6 8 --depth 4 --order 5 --rises 7 11 14 17 30 40
+```
+
+Scale the uniform-absorption initial profile by each peak rise. Solve for
+the illuminated nodal temperatures with static conduction and elastic
+extension to the whole prism. Update clipping and temperature-dependent
+absorption on every evaluation. Reject a changed load support, missed
+beam or ray temperature outside the synthetic law. Check every free
+heat balance. Group by maximum nodal temperature difference from the
+first representative (default 1 µK), retaining all trial outcomes and
+reassembling each representative with its final optical load.
+
+At 3.4777366 W and order three, n=4 with two layers gives peaks 307.27868,
+313.63441 and 313.64844 K. With four layers n=6 gives 310.05621, 310.87973
+and 316.61177 K. Only one candidate was recovered for each of n=8,10,12
+with four layers (316.95512, 316.96680 and 316.77468 K). Order five gives
+316.96158 K at n=8. Mesh and quadrature still matter. Failed starts and
+the restricted beam support leave other equilibria and stability open.
+
+将均匀吸收初始温场按峰值温升缩放。求受照节点温度，用静态导热和
+弹性方程延拓到整个棱柱，每次求值都更新光斑裁切与温变吸收。载荷
+超出原节点集、光斑错失或光线温度超出合成定律范围都保留失败。
+检查每个自由节点热平衡。按与首个代表解的最大节点温差分组（默认
+1 µK），保留全部尝试，用最终光载荷重新装配核查各代表解。
+
+3.4777366 W、三阶求积时，n=4 两层得到峰值 307.27868、313.63441、
+313.64844 K。n=6 四层得到 310.05621、310.87973、316.61177 K。
+四层 n=8、10、12 各只找到一个候选（316.95512、316.96680、
+316.77468 K），n=8 五阶求积改为 316.96158 K。仍有网格、求积影响。
+初值失败及受照节点集限制使其余解未决，未判定稳定性。
