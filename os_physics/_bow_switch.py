@@ -109,7 +109,10 @@ def transient(case, feedback=True, swap=True, check=False, thermal_degree=1, lat
     t = slice(2*n, 2*n+len(C))
     # Retain a constant forcing coordinate. Integrating relative to the
     # final state and adding a static offset loses short-window changes.
-    A = np.zeros((2*n+len(C)+2, 2*n+len(C)+2))
+    integrals = slice(t.stop, t.stop+(0 if observe is None else len(observe.rows)))
+    A = np.zeros((integrals.stop+2, integrals.stop+2))
+    if observe is not None:
+        A[integrals, t] = observe.rows
     A[x, v] = np.eye(n)
     A[v, x] = -1e-12*solve(M, new, assume_a="pos")
     A[v, v] = -1e-6*damping*np.eye(n)
@@ -133,12 +136,14 @@ def transient(case, feedback=True, swap=True, check=False, thermal_degree=1, lat
     left = 0.
     for right in ends_us:
         h = right-left
+        state[integrals] = 0.
         state[-1] = 0.
         propagated = expm(A*h) @ state
         row = dict(window_us=[left, right], mean_change_rad=float(propagated[-1])*1e-6/h,
                    end_delta_K=(propagated[t][:2]*.001).tolist(), end_deviation_J=energy(propagated))
         if observe is not None:
             row["end_patch_delta_K"] = observe(propagated[t]*.001)
+            row["mean_patch_delta_K"] = observe.pack(propagated[integrals]*.001/h)
         if thermal_degree > 1:
             row["end_bubbles_K"] = (propagated[t][2:thermal_degree+1]*.001).tolist()
         if check and not left:

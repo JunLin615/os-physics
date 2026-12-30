@@ -88,9 +88,18 @@ def temperature(grid, length, patches_m, thickness_degree, lateral_degree):
     y = axis(1, Q(), height)
     plane = np.stack([np.kron(axis(0, center, width), y) for center in (Q(), d)])
 
-    def observe(delta_K):
+    return _FaceMeans(plane, depth)
+
+
+class _FaceMeans:
+    def __init__(self, plane, depth):
         # Only the first two vertical functions survive on the faces.
-        center, outer = plane @ delta_K.reshape(-1, depth)[:, :2]
+        self.rows = np.kron(plane, np.eye(2, depth))
+
+    @staticmethod
+    def pack(values):
+        center, outer = values.reshape(2, 2)
         return dict(center=center.tolist(), outer=outer.tolist())
 
-    return observe
+    def __call__(self, delta_K):
+        return self.pack(self.rows @ delta_K)

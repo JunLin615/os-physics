@@ -16,7 +16,9 @@ def integrate(case, duration_us, *, feedback, thermal_degree, lateral_degree, rt
     n = len(start)
     x, v, t = slice(0, n), slice(n, 2*n), slice(2*n, 2*n+len(C))
     # 10 nm, 0.01 m/s, mK, microradian microseconds, microjoules.
-    state = np.zeros(2*n+len(C)+3)
+    # Optional patch temperature integrals in mK microseconds.
+    integrals = slice(t.stop, t.stop+(0 if observe is None else len(observe.rows)))
+    state = np.zeros(integrals.stop+3)
     if not duration_us:
         state[-2] = .5e6*start @ change @ start
     stiffness = 1e-12*solve(M, old, assume_a="pos")
@@ -42,6 +44,8 @@ def integrate(case, duration_us, *, feedback, thermal_degree, lateral_degree, rt
         rate[t] = -cooling @ y[t]
         if feedback:
             rate[t] -= pumping @ y[v]
+        if observe is not None:
+            rate[integrals] = observe.rows @ y[t]
         rate[-3] = .01*sensor @ y[x]
         rate[-2] = .5e6*u @ change @ u/duration_us if moving else 0.
         rate[-1] = (1e-4*damping)*y[v] @ M @ y[v] + 1e-6*y[t] @ G @ y[t]/reference
@@ -50,6 +54,7 @@ def integrate(case, duration_us, *, feedback, thermal_degree, lateral_degree, rt
     windows = []
     left = 0.
     for right in ends_us:
+        state[integrals] = 0.
         state[-3] = 0.
         a = left
         for b in ([duration_us, right] if left < duration_us < right else [right]):
@@ -67,6 +72,7 @@ def integrate(case, duration_us, *, feedback, thermal_degree, lateral_degree, rt
                             balance_J=energy+loss-work, end_delta_K=(state[t][:2]*.001).tolist()))
         if observe is not None:
             windows[-1]["end_patch_delta_K"] = observe(state[t]*.001)
+            windows[-1]["mean_patch_delta_K"] = observe.pack(state[integrals]*.001/(right-left))
         if lateral_degree:
             center = np.polynomial.legendre.legvander([0.], lateral_degree)[0, ::2]
             coeff = state[t].reshape(-1, thermal_degree+1)[:, :2]

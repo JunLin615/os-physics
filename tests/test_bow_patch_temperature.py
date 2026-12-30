@@ -51,3 +51,27 @@ class PatchTemperature(unittest.TestCase):
         self.spec["patch_temperature"] = 1
         with self.assertRaises(ValueError):
             solve(self.case)
+
+    def test_window_additivity(self):
+        self.spec.update(grid=dict(cells=[1, 1, 2], order=2, heat_cells=1, heat_order=2))
+        del self.spec["thermal_degree"], self.spec["lateral_degree"]
+        for duration in (0., .05):
+            self.spec.update(duration_us=duration, ends_us=[.02, .07])
+            a, b = solve(self.case)["switch"]["coupled"]["windows"]
+            self.spec.update(ends_us=[.07])
+            total, = solve(self.case)["switch"]["coupled"]["windows"]
+            for name in ("center", "outer"):
+                left, right, all_values = [np.array(row["mean_patch_delta_K"][name])
+                                           for row in (a, b, total)]
+                np.testing.assert_allclose((2*left+5*right)/7, all_values, rtol=0, atol=1e-11)
+                self.assertGreater(abs(all_values-total["end_patch_delta_K"][name]).max(), 1e-6)
+
+    def test_early_time(self):
+        # Velocity after a stiffness step grows linearly from rest.
+        # Pumped temperature starts in t² so its mean is one third the end value.
+        self.spec.update(ends_us=[1e-7])
+        row, = solve(self.case)["switch"]["coupled"]["windows"]
+        for name in ("center", "outer"):
+            mean = np.asarray(row["mean_patch_delta_K"][name])
+            end = np.asarray(row["end_patch_delta_K"][name])
+            np.testing.assert_allclose(mean/end, 1/3, rtol=1e-6, atol=0)
