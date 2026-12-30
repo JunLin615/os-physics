@@ -2694,3 +2694,32 @@ force_change_N、integrated_power_J 与 stored_change_J。前者用整个窗口
 46.33–239.08 µN。端点储能增加 38.55–448.55 fJ，仅由速度积分得
 −37.90 至 524.31 fJ，符号未决。只计指定鞋面弹簧，未含体内储能、阻尼功、
 空间离散及舍入。
+
+### Change in compression due to mass damping / 质量阻尼对合力的影响
+
+Read `contact/damped_minus_baseline` from the same command. At each
+physical time, connect the baseline penetration p to the damped one
+by p+s d with 0 ≤ s ≤ 1. Integrate the previous force rate and power
+formula along s, replacing velocity by the displacement difference d.
+Use the propagated **difference** error for d. The absolute baseline
+error only alters the swept penetration interval. This includes points
+switching on or off the stop. Average the difference over the gate or
+evaluate it at each edge and subtract.
+
+For the original two-layer mesh the mean compression increases by
+1.308–15.536 nN and the mean spring energy increases by 11.74–53.94 aJ.
+The change from opening to closing the shutter is 61.39–95.90 nN larger
+in compression and 192.12–293.91 aJ larger in energy. Subtracting
+the separate absolute endpoint changes would leave both signs open.
+The result is conditional on this discrete synthetic model.
+
+查看同一命令的 contact/damped_minus_baseline。对每个物理时刻，取穿透路径
+p+s d，其中 p 为基准，d 为加质量阻尼后与基准之差，0 ≤ s ≤ 1。以 d
+代替速度，沿 s 积分前述合力变化率和储能功率公式。d 用差量自身的误差界，
+基准绝对误差只影响扫过的穿透区间，包含开闭切换。对差量取窗均值，或在
+两窗端求差量后再相减。
+
+原向二层网格平均压缩合力增加 1.308–15.536 nN，平均储能增加 11.74–53.94 aJ。
+开窗到关窗之间的合力增量多出 61.39–95.90 nN，储能增量多出
+192.12–293.91 aJ。分别相减两条轨迹的绝对端点变化区间仍无法判定这两个符号。
+以上仅对该合成离散模型有条件成立。
