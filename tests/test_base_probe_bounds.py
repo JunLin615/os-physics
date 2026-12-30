@@ -28,7 +28,7 @@ class LagBounds(unittest.TestCase):
         probe.update(axis=[.6, 0., .8], windows_s=[[0., .1], [.005, .022], [.029, .035]])
         del probe["log"]
         def at(tau):
-            probe["readout"] = dict(tau_s=tau, initial_m=0., lag_bounds=True)
+            probe["readout"] = dict(tau_s=tau, initial_m=-1e-6, lag_bounds=True)
             point = run(data, "base_history")["relative_probes"]["side"]["candidates"][0]
             return np.array(point["predicted_m"]), point["lag_bounds"]
 
@@ -38,6 +38,31 @@ class LagBounds(unittest.TestCase):
             left, right = at(tau-h)[0], at(tau+h)[0]
             self.assertTrue(np.all(abs(right-left) <= 2*h*np.array(bounds["first_m_s"])))
             self.assertTrue(np.all(abs(right+left-2*center) <= h*h*np.array(bounds["second_m_s2"])))
-        probe["readout"]["initial_m"] = 1e-6
+        probe["readout"]["lag_bounds"] = 1
         with self.assertRaises(ValueError):
             run(data, "base_history")
+
+    def test_initial_indication_without_drive(self):
+        data = request()
+        del data["acceleration_logs"]
+        data["base_m_s2"] = np.zeros((len(data["times_s"]), 3)).tolist()
+        probe = data["relative_probes"]["side"]
+        del probe["log"]
+        windows = np.array([[0., .004], [.004, .011], [.011, .033], [.02, .020001]])
+        probe["windows_s"] = windows.tolist()
+        a, b = windows.T
+        for y0 in (-25e-9, 40e-9):
+            for tau in (.004/3, .005, .05):
+                probe["readout"] = dict(tau_s=tau, initial_m=y0, lag_bounds=True)
+                point = run(data, "base_history")["relative_probes"]["side"]["candidates"][0]
+                bound = point["lag_bounds"]
+                left, right = np.exp(-a/tau), np.exp(-b/tau)
+                expected = y0*tau*(left-right)/(b-a)
+                first = y0*((1+a/tau)*left-(1+b/tau)*right)/(b-a)
+                second = y0*(a*a*left-b*b*right)/(tau**3*(b-a))
+                np.testing.assert_allclose(point["predicted_m"], expected, rtol=1e-10)
+                self.assertTrue(np.all(abs(first) <= np.array(bound["first_m_s"])*(1+1e-12)))
+                self.assertTrue(np.all(abs(second) <= np.array(bound["second_m_s2"])*(1+1e-12)))
+                if tau == .004/3:
+                    self.assertAlmostEqual(abs(second[0])/bound["second_m_s2"][0], 1.)
+                self.assertLess(bound["first_m_s"][-1], abs(y0)/.02)

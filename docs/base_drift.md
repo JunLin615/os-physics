@@ -1534,18 +1534,45 @@ times displacement) grows at most at the absolute modal forcing rate.
 Integrate a trapezoidal upper bound up to each gate closure, then use
 the modal equation to bound acceleration. Combine with absolute
 projection weights and the cascade identities above. Bounds apply
-only to the retained, zero-state model. They omit discarded modes,
-mesh, clock, calibration and floating-point errors.
+to retained modes from mechanical rest with a fixed initial indication.
+They omit discarded modes, mesh, clock, calibration and floating-point
+errors.
 
-在相对测点的 `readout` 设置 `lag_bounds=true` 和 `initial_m=0`。
+For nonzero initial_m = Y, add the derivative bounds of
+Yτ(exp(−a/τ)−exp(−b/τ))/(b−a). At t=a,b set x=t/τ. The two
+derivatives of τ exp(−x) are (1+x) exp(−x) and x³ exp(−x)/t
+(the latter zero at t=0). Each is nonnegative and bounded by 1 and
+27 exp(−3)/t respectively. Bound each endpoint difference by the larger
+bound, using only b for the second derivative when a=0. For a>0 also
+take the smaller bounds from differentiating exp(−x) under the integral:
+maximize x² exp(−x) and |x³(x−2) exp(−x)| at 2 and 3±√3 respectively,
+then divide by a and a². Multiply these integrand bounds by |Y|.
+
+在相对测点的 `readout` 设置 `lag_bounds=true` 并给出固定 `initial_m`。
 每个投影候选按窗序报告 `lag_bounds.first_m_s`、`second_m_s2`，
 约束示值均值相对任意正时间常数的一阶、二阶导数绝对值。前者乘时间
 常数变化量可界定示值变化，后者乘区间宽度平方除八可界定线性插值误差。
 
 非负阻尼下，模态速度与角频率乘位移组成的向量，其范数增长率不超过
 模态激励绝对值。逐窗积至闭窗时刻，按梯形上界累积，再按模态方程约束
-加速度。结合投影权重绝对值及前述滤波级联关系求界。仅对零初态保留模态
-成立，未计舍弃模态、网格、时钟、校准及浮点误差。
+加速度。结合投影权重绝对值及前述滤波级联关系求界。适用于结构从静止
+起步、示值初值固定的保留模态，未计舍弃模态、网格、时钟、校准及浮点误差。
+
+非零初值 Y 的衰减项对窗均值的贡献为 Yτ(exp(−a/τ)−exp(−b/τ))/(b−a)。
+令 x=t/τ。τ exp(−x) 对 τ 的一、二阶导均非负，上界各为 1 与
+27 exp(−3)/t，t=0 时二阶导为零。故端点差取两上界中较大者，
+a=0 时二阶导仅需右端。a>0 时另对被积函数求导，在 2 与 3±√3 处
+分别取 x² exp(−x) 与 |x³(x−2) exp(−x)| 的最大值，分别除以 a 与 a²，
+乘 |Y| 后与端点界取小。
+
+```sh
+python -m benchmarks.base_probes | python -c 'import json,sys
+d=json.load(sys.stdin)
+p=d["relative_probes"]["side"]
+p["windows_s"]=[[0,.004],[.004,.011],[.011,.033]]
+p["readout"]=dict(tau_s=.005,initial_m=4e-8,lag_bounds=True)
+print(json.dumps(d))' | os-physics --analysis base_history - --fields relative_probes/side/candidates/0/lag_bounds
+```
 
 ### Discarded modes / 舍弃模态
 
