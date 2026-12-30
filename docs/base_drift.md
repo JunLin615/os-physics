@@ -4382,3 +4382,43 @@ accuracy, vector correspondence or continuum convergence.
 五阶、七阶相对频谱变化分别约达 5.18e−12 和 1.92e−11。任一环境
 各对相邻频谱间距都大于对应两项实际变化的绝对值之和。不能据此
 保证特征值精度、向量对应关系或连续体收敛。
+
+### First Ritz pair / 前两阶瑞利商
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=. "$A" -Werror -m benchmarks.base_probe_rayleigh ../basis-a.npz ../basis-c.npz
+```
+
+For the same archives swap just the first, second or both p7 squared
+frequencies in order. A fourth diagnostic uses exact Rayleigh quotients
+vᵀKv/vᵀMv of the first two vectors at **both** p5 and p7. The matrices
+and vectors are the stored binary64 values. Scale each by a common
+power of two to integers, sum the symmetric quadratic forms exactly,
+and round the final ratios back to binary64 for propagation. Recompute
+damping in each case. Keep the force and observation projections fixed.
+
+| Vectors / 向量 | Original / 原值 | Swap first / 换一 | Swap second / 换二 | Swap both / 同换 | Quotients / 瑞利商 |
+|---|---:|---:|---:|---:|---:|
+| A | 9.999999899 | 10.000000114 | 9.999999908 | 10.000000122 | 9.999999924 |
+| C | 10.000000196 | 9.999999981 | 10.000000187 | 9.999999972 | 9.999999941 |
+
+Values are in nm for a common 398.3 ns advance on the last gate.
+Only the first of the two p7 exchanges is needed to reverse each
+decision. For the first p7 mode the quotient minus stored squared
+frequency is +3.004e−9 and +9.540e−8 per second squared respectively.
+The two exact quotients differ by less than 2.1e−15 in those units.
+The quotient trials agree on the threshold side at this shift and
+both still fail at zero shift. Neither exact quadratic forms nor
+agreement bound the error in the eigenvectors or prove the true side
+of such a close comparison.
+
+沿用上述档案，只按顺序交换 p7 第一、第二或前两项角频率平方。另在
+p5 和 p7 均对前两个向量计算精确瑞利商 vᵀKv/vᵀMv。把各双精度矩阵
+和向量按二的整数次幂放大成整数，利用对称性精确求二次型，最终比值
+转回双精度推进。每次重算阻尼，固定载荷与读出投影。
+
+表中是末窗同时提前 398.3 ns 的范数，单位 nm。两个方向单换 p7 首项
+均足以改变判定。p7 首项瑞利商减原角频率平方分别为 +3.004e−9 和
++9.540e−8 s⁻²，两个精确商的差小于 2.1e−15 s⁻²。瑞利商方案在该偏移
+下均达标，标称原窗仍均失败。精确二次型与判定一致不能给出向量误差界，
+也不能证明近门槛比较的真实一侧。
