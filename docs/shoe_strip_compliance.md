@@ -1999,3 +1999,37 @@ Radau also gives +0.38715 nJ at two layers. The last two depths differ by
 a continuous three-dimensional shoe remains open.
 两层 Radau 也得到 +0.38715 nJ。末两档仍差 5.54 nJ。接触面与平板未加密，
 三维连续体的符号仍未决。
+
+### Depth spacing and connectivity / 法向步距与连接
+
+```sh
+for n in 8 16 32 64; do
+    python -Werror -m benchmarks.shoe_partner_square_time --depth "$n" --skin .0005
+    python -Werror -m benchmarks.shoe_partner_square_time --depth "$n" --skin .0005 --mirror
+done
+python -Werror -m benchmarks.shoe_partner_square_time --depth 16 --skin .001
+```
+
+Place half of an even layer count in the last 0.5 mm. Keep the same
+positions but change connectivity in the half facing contact by reflecting
+the x direction of the reference tetrahedra. The x+ face diagonal stays
+fixed. Values are reset minus carried outgoing heat in nJ.
+
+将偶数层的一半放在靠接触面的最后 0.5 mm。保持位置不变，将靠近接触面
+的一半参考四面体沿 x 反向连接。x+ 面对角线保持不变。数值为清零减继承
+的垫块净流出差，单位 nJ。
+
+| Layers 层数 | Surface spacing 表层步距 µm | Original 原连接 | Reflected 反向 |
+|---:|---:|---:|---:|
+| 8 | 125 | 40.27758 | 30.64127 |
+| 16 | 62.5 | 43.37384 | 37.15313 |
+| 32 | 31.25 | 43.21306 | 39.91665 |
+| 64 | 15.625 | 42.73013 | 41.05856 |
+
+With 16 layers and a 1 mm fine region, the 125 µm spacing gives
+40.27758 nJ again. Extending this region has little effect here. Changing
+connectivity still shifts the 64-layer result by 1.67 nJ. These tests
+leave the two in-plane directions and the sheet unchanged.
+16 层、细区 1 mm 时，表层步距同为 125 µm，结果仍为 40.27758 nJ。
+本例单独延深细区影响很小。64 层时仅改连接仍差 1.67 nJ。两面内方向
+及平板均未加密。

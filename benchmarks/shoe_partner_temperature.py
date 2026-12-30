@@ -83,8 +83,9 @@ def clipped(rows, order=12, *, interval=(0., 1.)):
     return H
 
 
-def layout(rows):
-    grid = mesh.solve(rows[0]["shape"], [.02, .01, .01], "shoe")
+def layout(rows, *, grid=None):
+    if grid is None:
+        grid = mesh.solve(rows[0]["shape"], [.02, .01, .01], "shoe")
     x = np.asarray(grid["nodes_m"])
     cells = np.asarray(grid["tetrahedra"])
     nodes = np.asarray(rows[0]["nodes"])

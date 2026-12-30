@@ -32,7 +32,8 @@ def extra(distance, u):
     return CAP*L*width/2*sum(np.r_[_weights(y), _weights(y-u)] for y in a+width*GAUSS)
 
 
-def study(distance=.002, share=.8723134332533325, method="DOP853", rtol=1e-9, depth=1):
+def study(distance=.002, share=.8723134332533325, method="DOP853", rtol=1e-9, depth=1,
+          skin=None, mirror=False):
     if (not 0. < distance <= L or not 0. <= share <= 1. or not 1e-12 <= rtol < 1.
             or method not in ("DOP853", "Radau")):
         raise ValueError("invalid distance, heat share, tolerance or method")
@@ -40,11 +41,24 @@ def study(distance=.002, share=.8723134332533325, method="DOP853", rtol=1e-9, de
         raise ValueError("positive shoe depth count required")
     rows = motion(distance, "reset")
     shape = [depth, 1, 1]
-    grid = mesh.solve(shape, [.02, L, L], "shoe")
+    if type(mirror) is not bool or (skin is not None and (depth%2 or not 0. < skin < .02)):
+        raise ValueError("boolean mirror and even depth with skin in (0, .02) m required")
+    fractions = None
+    if skin is not None:
+        edge = 1.-skin/.02
+        fractions = dict(x=np.r_[np.linspace(0., edge, depth//2+1),
+                                 np.linspace(edge, 1., depth//2+1)[1:]])
+    grid = mesh.solve(shape, [.02, L, L], "shoe", axis_fractions=fractions)
+    if mirror:
+        # Change only connectivity on the same monotonically stretched
+        # grid. No geometric symmetry of graded x coordinates is assumed.
+        reference = mesh.solve(shape, [.02, L, L], "shoe", mirror_axes="x")
+        for key in ("tetrahedra", "faces"):
+            grid[key] = reference[key]
     nodes = np.unique(grid["faces"]["x+"]).tolist()
     for row in rows:
         row.update(shape=shape, nodes=nodes)
-    x, _, C, K, ids = layout(rows)
+    x, _, C, K, ids = layout(rows, grid=grid)
     n = len(x)
     # Normalized return time, split at both changes of the extra strip.
     def rhs(t, state):
@@ -68,7 +82,9 @@ def study(distance=.002, share=.8723134332533325, method="DOP853", rtol=1e-9, de
         state = sol.y[:, -1]
         evaluations += sol.nfev
     T, out, work = state[:-2], state[-2], state[-1]
-    return dict(depth=depth, distance_m=distance, share=share, method=method, rtol=rtol,
+    return dict(depth=depth, skin_m=skin, mirror=mirror,
+                surface_spacing_m=float(x[nodes[0], 0]-x[nodes[0]-1, 0]),
+                distance_m=distance, share=share, method=method, rtol=rtol,
                 evaluations=evaluations, reset_minus_carried=dict(
                     end_K=T.tolist(), work_J=float(work), shoe_out_J=float(out),
                     shoe_defect_J=float(C[:n] @ T[:n]+out-share*work),
@@ -77,6 +93,8 @@ def study(distance=.002, share=.8723134332533325, method="DOP853", rtol=1e-9, de
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--skin", type=float, help="place half the layers in this surface depth (m)")
+    parser.add_argument("--mirror", action="store_true", help="reflect upper half x connectivity")
     parser.add_argument("--depth", type=int, default=1)
     parser.add_argument("--distance", type=float, default=.002)
     parser.add_argument("--share", type=float, default=.8723134332533325)
