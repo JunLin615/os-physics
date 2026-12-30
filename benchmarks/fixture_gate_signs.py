@@ -11,9 +11,15 @@ from .fixture_gate_width import _ratios, _split, _triangles
 
 
 def patterns(pairs, first_s, last_s, short_s, long_s, *, budget=128):
-    first, last, short, long = map(F, (first_s, last_s, short_s, long_s))
-    if not (len(pairs) == 3 and first < last and 0 < short < long and type(budget) is int and budget >= 0):
-        raise ValueError("need three spatial pairs, increasing gate ranges and nonnegative budget")
+    if len(pairs) != 3:
+        raise ValueError("need three spatial pairs")
+    return _patterns(pairs, first_s, last_s, short_s, long_s, budget, 0)
+
+
+def _patterns(pairs, first_s, last_s, short_s, long_s, budget, margin_nrad):
+    first, last, short, long, margin = map(F, (first_s, last_s, short_s, long_s, margin_nrad))
+    if not (first < last and 0 < short < long and type(budget) is int and budget >= 0 and margin >= 0):
+        raise ValueError("need increasing ranges and nonnegative margin and budget")
     cuts = set()
 
     def integrate(rows):
@@ -37,9 +43,9 @@ def patterns(pairs, first_s, last_s, short_s, long_s, *, budget=128):
 
     initial = list(_triangles(starts, ends, short, long))
     results = []
-    for signs in product((-1, 1), repeat=3):
-        # Maximize the smallest signed mean. Any positive sample
-        # witnesses this pattern. A nonpositive upper bound rules it out.
+    for signs in product((-1, 1), repeat=len(pairs)):
+        # Maximize the smallest signed mean. Any sample over the margin
+        # witnesses this pattern. An upper bound at or below the margin rules it out.
         def score(values):
             return min(s*v for s, v in zip(signs, values, strict=True))
 
@@ -57,16 +63,16 @@ def patterns(pairs, first_s, last_s, short_s, long_s, *, budget=128):
                         best, gate, witness = hit, pt, values
             parent = max(cells, key=cells.get)
             bound = cells[parent]
-            if best > 0 or bound <= 0 or n == budget:
+            if best > margin or bound <= margin or n == budget:
                 break
             del cells[parent]
             checked = _split(parent)
             cells.update((tri, upper(tri)) for tri in checked)
         row = dict(signs=signs, splits=n, best_margin_nrad=_range([best, bound]))
-        if best > 0:
+        if best > margin:
             row.update(status="witnessed", endpoints_s=list(map(str, gate)),
                        changes_nrad=[_range([v]) for v in witness])
-        elif bound <= 0:
+        elif bound <= margin:
             row.update(status="excluded")
         else:
             row.update(status="unresolved")
