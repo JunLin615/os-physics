@@ -936,3 +936,40 @@ Contact remains unresolved. Neither output is an experimental result.
 不含 FFT 等运算舍入误差。64 Hz 的 1 毫开上限只覆盖至 6 秒，
 1024 Hz 的 10 毫开上限可到 7 秒，但右力约 0.02214 牛、半径
 约 0.355 牛，接触仍未决。
+
+### Resolve the bath step separately / 单独解析换浴阶跃
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for bath in 0 .01; do
+  python -Werror -m benchmarks.axial_continuum_bound --match --hz 1024 --bath-K "$bath"
+done
+```
+
+Use 8524 W/(m² K) for the **reference step only** on the left rod.
+It approximates the trial conductance at 6 s (45.24 N). Keep 4000
+for initial heating and all other reference steps. The actual law
+remains 4000+100 F. This subtracts most of the square-root transient
+from w. With ΔB the bath change and J its reference face response,
+add 4524(ΔB−J) to the left flux residual above. Weight J chord error
+by |100 F−4524|. In the step formulas use Bi=17.048 and 8524 for
+the early flux cap, still within the stated series tail allowance.
+
+Under the same continuum and arithmetic assumptions the 7 s right
+slack is at least 0.226 nm at nominal inputs. The 0.5 nm question
+remains open. At +10 mK the right force is 22.145 ± 10.801 mN
+(rounded out to cover displayed centre rounding). Thus the 32-cell
+open prediction at +10 mK disagrees with the continuum result.
+At 512 Hz the matched 7 s force radius is still 41.1 mN. Retain
+the unresolved result. The 1 mK tube ends before 8.58 s in both
+1024 Hz runs. No claim about intermediate crossings or later loads.
+
+仅将左杆换浴阶跃的参考热导设为 8524 W/(m² K)，取自 6 秒约
+45.24 牛的试算力。初始加热及其他阶跃仍用 4000，实际热导律不变。
+解析扣除大部分平方根瞬变，左端残差增加 4524(ΔB−J)，其中 ΔB
+为浴温变化，J 为该阶跃的端面响应。其弦差乘 |100 F−4524|。
+早期通量上界改用 8524，级数尾界仍足够。按前述连续体和算术假设，
+1024 Hz 标称例 7 秒右间隙至少 0.226 纳米，是否达 0.5 纳米仍未决。
+共同升浴温 10 毫开后，右力至少 11.34 毫牛，与 32 格分离预测相反。
+512 Hz 仍未决，两种输入 1024 Hz 的 1 毫开误差范围均未覆盖到
+8.58 秒，尚不能判定中间过零次数与后续力。
