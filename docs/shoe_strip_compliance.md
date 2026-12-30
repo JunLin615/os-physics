@@ -1721,3 +1721,45 @@ establish spatial accuracy or the direction of heat exchange.
 同一分区下插点引起的计算变化均约 −1.90 nJ，处于弦误差范围内。
 两种全程共用的分区均未重现前述大幅增加。二者共用末态压力图，
 接近不能确认空间精度或换热方向。
+
+### Keep the heat source points fixed / 固定热源材料点
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_partner_common_heat
+python -Werror -m benchmarks.shoe_partner_common_heat ../chords50.json
+python -Werror -m benchmarks.shoe_partner_common_heat ../chords50.json --level 1
+```
+
+Use the same [two prescribed motions](https://github.com/JunLin615/os-physics/issues/78#issuecomment-8217153078).
+Keep eight thermal bins. Take friction sources at fixed interior points
+of the original two shoe triangles for **all** legs. Replay each prefix
+with moving platen weights. Pressure-dependent conductance still uses
+clipped geometry at four Gauss times per bin. The optional `--rule original`
+instead uses that path's final material partition throughout. Thermal
+replay here leaves mechanical motion unchanged.
+
+采用上述两条给定运动和八个热段。所有区间的摩擦热都在原垫块两三角形的
+固定内点上取样，逐段回放此前全部历史，平板分配权重随运动更新。压强
+热导仍每热段在四个高斯时刻裁切积分。可用 --rule original 改成全程
+采用原路径末态分区。本次热回放不再校正位移。
+
+| Points 点数 | Path 路径 | Work 耗散 µJ | Shoe out 垫块净流出 pJ | Allocation radius 分配半径 pJ |
+|---:|---|---:|---:|---:|
+| 6 | original | 348.347432 | −1860.324 | 73.574 |
+| 6 | split | 348.345782 | −1860.144 | 73.574 |
+| 24 | original | 300.901335 | −242.422 | 63.437 |
+| 24 | split | 300.899578 | −242.280 | 63.624 |
+
+The radius propagates the projected shape envelopes to final shoe
+storage by matrix exponential, enforcing zero net redistribution within
+each bin. At fixed shoe input this gives the same radius for cumulative
+outgoing exchange. It excludes source totals, between-bin timing, chord,
+space and rounding errors. Each coarse rule can miss narrow reentry
+strips. Changing the rule moves the net by far more than cutting each
+leg. These negative results cannot settle a continuum sign.
+
+矩阵指数把平板投影形函数包络传至垫块末态储能，每段要求分配变化之和为零。
+固定垫块输入后，累计净流出具有相同半径。未计热源总量、跨段时序、弦、
+空间与舍入误差。两档粗积分都可能漏掉再入窄条。更换规则对净流出的
+影响远大于同一规则下插点，不能由此断定连续体换热为负。

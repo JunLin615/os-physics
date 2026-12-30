@@ -1,0 +1,120 @@
+"""Replay two-body heat with a single shoe material rule across all bins."""
+import argparse
+import json
+
+import numpy as np
+from scipy.linalg import expm
+
+from os_physics.contact_trace import trace
+from os_physics.surface_contact import _interior
+from .shoe_partner_adjoint import support
+from .shoe_partner_full import _samples
+from .shoe_partner_steps import advance
+from .shoe_partner_temperature import clipped, layout
+
+
+def material(rows, level, partition):
+    yz = np.asarray(rows[0]["yz_m"])
+    faces = np.asarray(rows[0]["local_faces"])
+    rule = _interior(level)
+    if partition:
+        shoe, plate = [np.array([r["partner"][k] for r in rows])
+                       for k in ("shoe_xyz_m", "platen_xyz_m")]
+        kn = rows[0]["partner"]["kn_Pa_m"]
+        for face, _, N, _, w, _, _ in _samples(yz, faces, shoe, plate, kn, rule, True):
+            yield face, N, w
+    else:
+        for face in faces:
+            area = .5*abs(np.linalg.det(yz[face[1:]]-yz[face[0]]))
+            for N in rule:
+                yield face, N, area/len(rule)
+
+
+def replay(rows, points, bins, share, order):
+    """Paired strokes of one ms each. Hold both displacement paths fixed."""
+    x, y, C, K, ids = layout(rows)
+    n = len(C)
+    dt = .001/bins
+    per_leg = 2*bins//(len(rows)-1)
+    yz = np.asarray(rows[0]["yz_m"])
+    faces = np.asarray(rows[0]["local_faces"])
+    state = rows[-1]["partner"]
+    kn, kt = state["kn_Pa_m"], state["kt_Pa_m"]
+    reentry = state["resident"]["reentry"]
+    shoe, plate = [np.array([r["partner"][key] for r in rows])
+                   for key in ("shoe_xyz_m", "platen_xyz_m")]
+    old = np.zeros(n)
+    influence = np.zeros((n, 2*bins*len(y)))
+    radii, history = [], []
+    for j in range(1, len(rows)):
+        Q = np.zeros((per_leg, n))
+        R = np.zeros((per_leg, len(y)))
+        for face, N, w in points:
+            data = trace(yz, faces, plate[:j+1], N @ shoe[:j+1, face], N @ yz[face],
+                         kn, kt, rows[-1]["mu"], reentry=reentry, projected=True, last_bins=per_leg)
+            loss = np.array(data["moving_platen_bins_J_m2"])
+            Q[:, ids[face]] += w*share*loss.sum(axis=1)[:, None]*N
+            Q[:, ids[-len(y):]] += w*(1-share)*loss
+            R += w*(1-share)*np.array(data["moving_radius_J_m2"])
+        for k, q in enumerate(Q):
+            G = np.zeros_like(K)
+            G[np.ix_(ids, ids)] = .01*clipped(rows[:j+1], order,
+                                               interval=(k/per_leg, (k+1)/per_leg))
+            T, mean = advance(C, K, G, q, dt, old)
+            flow = dt*(G @ mean)
+            residual = C*(T-old)+dt*(K @ mean)+flow-q
+            history.append(dict(end_K=T.tolist(), source_J=q.tolist(), exchange_J=flow.tolist(),
+                                residual_J=float(abs(residual).max())))
+            # Map perturbations of each earlier sheet deposit to the
+            # current end state. Keep the same zero-sum constraint per bin.
+            A = np.zeros((n+len(y),)*2)
+            A[:n, :n] = -dt*(K+G)/C[:, None]
+            A[:n, n:] = np.diag(1/C)[:, ids[-len(y):]]
+            E = expm(A)
+            influence = E[:n, :n] @ influence
+            start = len(radii)*len(y)
+            influence[:, start:start+len(y)] = E[:n, n:]
+            radii.append(R[k])
+            old = T
+    # Shoe storage equals cumulative shoe injection minus outgoing exchange.
+    coeff = (C[:len(x)] @ influence[:len(x)]).reshape(-1, len(y))
+    radius = sum(support(v, r) for v, r in zip(coeff, radii, strict=True))
+    sources = np.array([r["source_J"] for r in history])
+    flow = sum(sum(r["exchange_J"][:len(x)]) for r in history)
+    return dict(history=history, work_J=float(sources.sum()), shoe_out_J=flow,
+                allocation_radius_J=radius,
+                balance_J=float(sources[:, :len(x)].sum()-C[:len(x)] @ old[:len(x)]-flow))
+
+
+def compare(paths, rule=None, level=0, bins=4, share=.8723134332533325, order=4):
+    if (not paths or (rule is not None and rule not in paths) or type(level) is not int
+            or level < 0 or type(bins) is not int or bins < 1 or not 0. <= share <= 1.
+            or type(order) is not int or order < 1
+            or any(len(rows) < 3 or len(rows)%2 == 0 or 2*bins%(len(rows)-1)
+                   for rows in paths.values())):
+        raise ValueError("require matching rule, two equal strokes and integral bins per interval")
+    source = next(iter(paths.values())) if rule is None else paths[rule]
+    first = source[0]
+    for rows in paths.values():
+        if any(any(not np.array_equal(r[k], first[k]) for k in ("shape", "yz_m", "local_faces", "nodes", "mu"))
+               or any(r["partner"][k] != first["partner"][k] for k in ("kn_Pa_m", "kt_Pa_m"))
+               for r in rows) or any(r["partner"]["resident"]["reentry"] !=
+                                     source[-1]["partner"]["resident"]["reentry"] for r in rows[1:]):
+            raise ValueError("use one material chart, mesh and contact law")
+    points = list(material(source, level, rule is not None))
+    if not np.isclose(sum(p[2] for p in points), 1e-4, atol=0., rtol=1e-10):
+        raise ArithmeticError("incomplete shoe rule")
+    return dict(rule=rule, level=level, points=len(points), bins=bins, share=share, order=order,
+                cases={k: replay(v, points, bins, share, order) for k, v in paths.items()})
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("paths")
+    parser.add_argument("--rule")
+    parser.add_argument("--level", type=int, default=0)
+    parser.add_argument("--bins", type=int, default=4)
+    parser.add_argument("--share", type=float, default=.8723134332533325)
+    args = vars(parser.parse_args())
+    with open(args.pop("paths"), encoding="utf-8") as stream:
+        print(json.dumps(compare(json.load(stream), **args), allow_nan=False))
