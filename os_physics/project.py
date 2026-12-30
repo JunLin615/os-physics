@@ -78,6 +78,7 @@ def _environment():
 def _methods():
     from .study import compare
     from . import solid_gauges
+    from . import angle_stability
     from . import import_loads, panel_partition, panel_jump
     from .polynomial_exposure import temperature_duration
     from . import thermal_slopes
@@ -93,6 +94,7 @@ def _methods():
                "temperature_duration": temperature_duration,
                "thermal_slopes": thermal_slopes.solve,
                "area_history": area_response.history,
+               "angle_stability": angle_stability.solve,
                "patch_motion": patch_motion.solve,
                "patch_array": patch_motion.array_history,
                "patch_placement": patch_motion.placement_study,
