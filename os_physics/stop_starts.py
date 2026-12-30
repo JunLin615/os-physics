@@ -220,6 +220,8 @@ def _history(interval, row, spec):
         [key for key, limit in out["limits"].items()
          if out[key][i] is None or out[key][i] > limit]
         for i in range(len(out["trace_Pa"]))]
+    if "active_area_m2" in row:
+        out["active_area_m2"] = row["active_area_m2"]
     if "trial_signed_pressure_Pa" in row:
         change = np.subtract(row["signed_pressure_Pa"], row["trial_signed_pressure_Pa"])
         if np.all(np.isfinite(change)):
