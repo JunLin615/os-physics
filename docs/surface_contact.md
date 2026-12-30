@@ -3515,3 +3515,44 @@ establishes general positivity.
 `lump_bath=True` 将各对称区间换热矩阵按行和集中到对角线。给定温度
 的总换热及常温场的各节点响应保持，但求解温度会改变。本例最低为零，
 曝光从 7.4501 变为 7.4472 µK。未裁掉负值，未证明一般非负性。
+
+#### Discrete temperature sign / 离散温升符号
+
+`os_physics.contact_heat.positivity(L,R)` checks the two matrices
+in L u₁ = R u₀ + q (J/K, rises in K and loads in J). Require nonpositive
+off-diagonals of L, strictly positive row sums of L and nonnegative R.
+For u₀,q ≥ 0, any negative minimum of u₁ would give a negative L u₁
+in that row. This is a sufficient condition in exact arithmetic. A
+failed check leaves the sign unresolved. The benchmark uses assembled
+coefficients with no sign tolerance and checks the bin loads separately.
+It does not bound roundoff or establish continuum behavior.
+
+`axial_conduction(nodes_m, cells, conductivity_W_mK)` assembles isotropic
+P1 tetrahedral conduction in W/K where every tetrahedron has an edge
+parallel to each axis. Each directional derivative is an edge difference
+divided by its length. The element quadratic form therefore sums
+k V (ΔT/length)² over those three edges. This avoids cancellation
+in structural zeros. `axial=True` compares against the usual assembly,
+then uses the axial matrix for the thermal solve.
+
+对 L u₁ = R u₀ + q，检查 L 非对角非正、行和严格为正、R 逐项非负。
+矩阵单位 J/K，温升 K，节点热量 J。旧温升与热源非负时，若新温升有
+负最小值，对应行左端必为负，矛盾。这只是精确算术充分条件。按装配
+数值直接检查，不设符号容差，另查热源。未过则未决，不含舍入或连续域
+误差保证。
+
+各四面体沿三个坐标轴各有一条边时，线性温度的方向导数即边温差除以
+边长。各向同性导热二次型是三项 k V (ΔT/边长)² 之和。沿轴装配直接
+保留结构零。`axial=True` 与常规装配比较后采用沿轴矩阵。
+
+On the translation-first (4,1,1) case the usual assembly can leave
+a 1.29×10⁻²⁰ J/K positive off-diagonal in step one. The axial matrix
+differs by at most 1.07×10⁻¹⁴ W/K per entry in this run. With that
+matrix, consistent exchange fails the sign test in 10 of 12 steps
+and retains −22.47 nK. Lumped exchange passes all 12 here with either
+1 or 0.5 bulk weight. These results concern this grid and clock only.
+
+先平移 (4,1,1) 算例，常规装配第一步可留 1.29×10⁻²⁰ J/K 的正非
+对角项。本次沿轴与常规导热装配逐项之差最大 1.07×10⁻¹⁴ W/K。
+沿轴装配时，一致换热 12 步中 10 步未过符号检查，仍有 −22.47 nK；
+行和集中换热取体导热权重 1 或 0.5 都过 12 步。仅限此网格与时步。
