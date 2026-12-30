@@ -24,7 +24,7 @@ def _round(value, sign):
     return result
 
 
-def bracket(system, slack, half, opt):
+def bracket(system, slack, half, opt, *, band=None):
     """Rebuild primal and dual candidates for two signed systems of rows."""
     widths = list(map(Q, half))
     point = list(map(Q, opt.x[:-1]))
@@ -33,6 +33,10 @@ def bracket(system, slack, half, opt):
         weights = [max(Q(), x) for x in point[11:]]
         total = sum(weights)
         point[11:] = [x/total if total else Q(1, len(weights)) for x in weights]
+
+    if band is not None:
+        from benchmarks.fin_clock_partition import restrict, minimum
+        point[11:] = restrict(point[11:], band)
 
     upper = cost = norm = Q()
     normal = [Q()]*len(point)
@@ -59,7 +63,7 @@ def bracket(system, slack, half, opt):
         raise ArithmeticError("nonzero coefficient on an unbounded variable")
     # Minimize the weighted inequality over the clock box and the simplex.
     cost -= _dot(widths, list(map(abs, normal[8:11])))
-    cost += min(normal[11:], default=Q())
+    cost += min(normal[11:], default=Q()) if band is None else minimum(normal[11:], band)
     lower = max(Q(), cost/norm) if norm else Q()
     if lower > upper:
         raise ArithmeticError("inconsistent rational clock bounds")

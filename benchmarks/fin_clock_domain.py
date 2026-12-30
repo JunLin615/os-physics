@@ -108,7 +108,7 @@ class Filter:
 
 
 def relax(filters, data, centre, half, limit, *, tangent_only=False, hulls=None, audit=None,
-          proposal=None, check_assembly=False, project_drive=False):
+          proposal=None, check_assembly=False, project_drive=False, band=None):
     """Necessary joint linear fit for any solution within the requested limit."""
     if project_drive and not check_assembly:
         raise ValueError('drive projection requires checked assembly')
@@ -171,17 +171,23 @@ def relax(filters, data, centre, half, limit, *, tangent_only=False, hulls=None,
         slack.extend([allowance+delta, allowance-delta])
     matrix = np.vstack(system)
     equality = {} if hulls is None else dict(A_eq=[[0.]*11+[1.]*8+[0.]], b_eq=[1.])
+    weights = [(0., 1.)]*(count-11)
+    if band is not None:
+        from benchmarks.fin_clock_partition import CORNER
+        if hulls is None or not 0 <= band[0] <= band[1] <= 1:
+            raise ValueError("require a material hull and valid weight band")
+        weights[CORNER] = tuple(band)
     opt = linprog([0.]*count+[1.], np.column_stack([matrix, -np.ones(len(matrix))]),
                   np.concatenate(slack),
                   bounds=[(None, None)]*8+[(-t, t) for t in half]
-                  + [(0., 1.)]*(count-11)+[(0, None)], **equality)
+                  + weights+[(0, None)], **equality)
     if not opt.success:
         raise ArithmeticError(opt.message)
     if proposal is not None:
         proposal["weights"] = opt.x[11:-1].tolist()
     if audit is not None:
         from benchmarks.fin_clock_lp import bracket
-        lower, upper = bracket(system, slack, half, opt)
+        lower, upper = bracket(system, slack, half, opt, band=band)
         audit.update(raw_uK=opt.fun, lower_uK=lower, upper_uK=upper)
         return lower, centre+opt.x[8:11]
     return opt.fun, centre+opt.x[8:11]

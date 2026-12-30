@@ -3772,3 +3772,69 @@ attained in this control. Local corrections need not attain a bound.
 四读数下界遗漏时延下限，加入时延样本后至少为 0.48557/3.8 µK。
 若把响应固定在原时钟，另由速率样本得至少 1/7 µK，本例达到。
 局部迭代不保证达到下界。
+
+### Partition the material variance / 分段约束材料方差
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror - <<'PY'
+from benchmarks.fin_clock_cover import audit_cover
+from benchmarks.fin_clock_enclosure import exclude
+run = exclude("66.5", budget=128, normalize_drive=True, project_drive=True,
+              order="breadth", partition=True)
+print(run["visited"], run["excluded"], audit_cover(run))
+for row in run["audits"]:
+    if "parts" in row:
+        print(row["centre"], row["full_simplex"]["lower_uK"],
+              [part["lower_uK"] for part in row["parts"]])
+PY
+```
+
+Use the same eight audited material vertices. In the independent
+corner construction above, let w be the product of the probabilities
+pᵢ of selecting each sign of the (−,+,−) trial corner in the order
+axial, capacity, side. If w ≥ a ≥ 1/2 then each pᵢ ≥ a, so
+4pᵢ(1−pᵢ) ≤ 4a(1−a). Thus the variance bound on the second-order
+remainder may use this factor for every coefficient. Keep all
+Galerkin radii and column rounding errors. Physical product weights
+satisfy the band constraints even though the LP allows additional
+non-product mixtures. The synthetic trial only selects which corner
+to partition.
+
+When the full-simplex lower bound is at or below the original
+exclusion threshold and within 0.001 µK of it, cover w from zero
+to one with cuts at 7/8 and 63/64. This extra-work trigger leaves the
+exclusion rule unchanged. The three variance factors are 1, 7/16
+and 63/1024. Repeat normalization and projected assembly if enabled.
+Both runs share the restricted simplex. For a rational dual vector
+with material coefficients c, minimize w c₂ + (1−w) min(j≠2) cⱼ
+at the two endpoints of each band (zero-based vertex index).
+For the primal bracket clamp w and redistribute remaining mass
+before evaluating residuals. Take the minimum across the three LP
+optima, retaining the original bracket in `full_simplex`.
+The coverage audit checks all bands, variance factors and summary
+bounds against the recorded component brackets. A low LP optimum
+still cannot prove a physical fit.
+
+仍使用八个已核验的角点。以轴向、热容、侧散热为序，分别选择
+（−、+、−）对应符号的概率为 pᵢ，独立构造下该角权重 w 为三者之积。
+若 w ≥ a ≥ 1/2，各 pᵢ 都不小于 a，二阶余项的方差因子可由 1 降至
+4a(1−a)。保留全部空间半径与列存储舍入。线性规划仍放宽至满足该段
+权重的任意凸组合。已有合成试值仅用来选定分段的角点。
+
+全单纯形下界未过原排除阈值且相差不超过 0.001 µK 时，以 7/8 和
+63/64 切分完整权重区间，三段方差因子为 1、7/16、63/1024。
+只调整何时增加计算，排除判据不变。各段按原选项重算归一与投影，
+两频共用权重。对偶式中固定 w 后其余质量给最小系数列，再比较两端点。
+原问题候选将 w 限在段内并重分配剩余质量。三段最优值取最小，
+另存未分段区间。覆盖复核根据所给分段界检查权重全覆盖、方差因子与
+汇总。下界过低仍不能判定实际可行。
+
+In the full-contact scalar control the degree-6 last-band tail was
+1.97634e−5 against 3.36676e−5 unpartitioned. The initial expectation
+of a tenfold drop failed because of the spatial floor. Degree 12
+passes that check. Both degrees retain independent average-response
+comparisons as capacity varies.
+全长接触解析对照中，六阶末段总余量由 3.36676e−5 降至
+1.97634e−5，空间误差使最初的十倍缩减预期失败。十二阶通过该检查。
+两阶均保留热容变化下的独立均值对照。
