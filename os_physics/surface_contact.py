@@ -217,6 +217,28 @@ def _law(relative, anchors, normals, params):
     return p, shear, jac, state, updated, opening
 
 
+def _front_exchange(patches, index, area, signed, params):
+    """P1 Robin mass in the existing three-sample trace coordinates."""
+    from .contact_heat import _positive
+
+    blocks = []
+    inverse = 2*np.eye(3)-1/3
+    mass = np.eye(3)+1
+    for j in range(0, len(index), 3):
+        patch = patches[index[j]]
+        R = inverse if patch.get("nonmatching") or patch.get("interior_level") is not None else np.eye(3)
+        pressure = R @ signed[j:j+3]
+        block = params[5, j]*mass/12
+        for tri in _positive(pressure):
+            p = tri @ pressure
+            # Integral of N_i N_j p on this subtriangle divided by its area.
+            local = mass*(p.sum()+p[:, None]+p[None, :])/60
+            block += params[6, j]*abs(np.linalg.det(tri))*(tri.T @ local @ tri)
+        blocks.append(3*area[j]*(R.T @ block @ R))
+    ids = np.arange(len(index)).reshape(-1, 3)
+    return _sparse.matrix(ids, np.asarray(blocks), len(index)), np.asarray(blocks)
+
+
 def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_K,
              times_s=None, initial_K=None, capacity_J_m3K=None):
     k = _array(conductivity_W_mK, (len(structure["materials"]),), "conductivity_W_mK")
@@ -235,18 +257,20 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
         if np.any(initial <= 0) or np.any(initial[~free] != T[~free]) or np.any(cap <= 0):
             raise ValueError("check positive capacities, initial_K and fixed_K agreement")
 
-    def balance(G, baths, conductance, extra, previous, dt, earlier=None):
+    def balance(G, baths, conductance, extra, previous, dt, earlier=None, exchange=None):
         q = baseline + extra
         prior_flow = 0. if earlier is None else earlier*(G @ previous-baths)
-        A = H + G.T @ diags(conductance) @ G
+        A = H + G.T @ (diags(conductance) if exchange is None else exchange) @ G
+        supply = conductance*baths if exchange is None else exchange @ baths
         storage = cap if dt is None else cap/dt
         temp = T.copy() if dt is None else previous.copy()
         if free.any():
             direct = _sparse.factor(A[free][:, free] + diags(storage[free]), "check thermal paths to baths or fixed_K")
-            temp[free] += direct((q + G.T @ (conductance*baths-prior_flow) - A @ temp)[free])
+            temp[free] += direct((q + G.T @ (supply-prior_flow) - A @ temp)[free])
         if not np.isfinite(temp).all() or np.any(temp <= 0):
             raise ValueError("check mesh, heat sources and temperature range")
-        flow = conductance*(G @ temp - baths) + prior_flow
+        jump = G @ temp - baths
+        flow = (conductance*jump if exchange is None else exchange @ jump) + prior_flow
         rate = storage*(temp-previous)
         sink = q - H @ temp - G.T @ flow - rate
         rejection = flow[baths > 0].sum() + sink[~free].sum()
@@ -453,8 +477,10 @@ def _substeps(previous, relative, anchors, normals, params, area, count):
 def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterations=50,
           tolerance_K=1e-7, max_coupling=80, relaxation=0.5, friction_heat_to_faces=None,
           report_fill=False, slip_rule="endpoint", pair_limit_m=None, rail=None, checkpoint=None,
-          slip_substeps=1):
+          slip_substeps=1, clip_heat=False):
     """Ordered quasi-static platen translations and loads, steady or transient heat feedback."""
+    if type(clip_heat) is not bool or (clip_heat and (thermal is None or rail is not None)):
+        raise ValueError("clip_heat needs thermal contact without a rail")
     if not patches or not steps or structure.get("order", 1) != 1:
         raise ValueError("provide patches and steps on a first-order solid")
     if (any(type(v) is not int or v < 1 for v in [max_iterations, max_coupling])
@@ -645,7 +671,13 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
                 friction = deposit @ (work/dt)
                 source = extra + friction
             conductance = area*(params[5]+params[6]*law[0])
-            if affine_heat:
+            if clip_heat:
+                exchange, blocks = _front_exchange(patches, index, area, -params[0]*law[5], params)
+                conductance = np.asarray(exchange.sum(axis=1)).ravel()
+                target, heat = balance(G, baths, conductance, source, previous, dt, exchange=exchange)
+                heat.update(exchange_blocks_W_K=blocks.tolist(),
+                            exchange_nodal_W=(G.T @ heat["heat_out_W"]).tolist())
+            elif affine_heat:
                 earlier, later = _rail_weights(area, params, law[0], ramp)
                 target, heat = balance(G, baths, later, source, previous, dt, earlier)
                 heat.update(endpoint_conductance_W_K=conductance.tolist(),
