@@ -11,6 +11,7 @@ from .base_probe_continuum_clock import sqrt_up
 from .base_probe_continuum_residual import midpoint
 from .base_probe_exact_residual import build, lag, lag_radius, readout, work
 from .base_probe_fan import fan
+from .base_probe_fan_relax import both
 from .base_probe_rectangular import Average
 from .base_probe_ritz_integrals import analytic
 from .base_probe_weighted import compare
@@ -44,7 +45,7 @@ class Window:
             self.errors[j], _ = lag(h, self.errors[j], limit, Q(0), Q(0))
 
 
-def study(p=2, steps=1, count=4, *, average=False):
+def study(p=2, steps=1, count=4, *, average=False, fan_order=0):
     if type(steps) is not int or steps < 1 or type(p) is not int or p < 2:
         raise ValueError("positive integral steps per ms and degree >= 2 required")
     h = Q(1, 1000*steps)
@@ -66,7 +67,12 @@ def study(p=2, steps=1, count=4, *, average=False):
         start = (axis+1)*len(patch)
         return sum(a*b for a, b in zip(patch, vector[start:start+len(patch)], strict=True))
 
-    compliance = [fan(count, component=c)[0] for c in "yz"]
+    if type(fan_order) is not int or fan_order < 0:
+        raise ValueError("nonnegative static projection order required")
+    if fan_order:
+        compliance = [upper for _, upper in both(count, fan_order)]
+    else:
+        compliance = [fan(count, component=c)[0] for c in "yz"]
     subtract = reduction(2, 4 if average else 3, coupled=True)
     # Each width starts at time zero, including histories before the exposure.
     averages = {end: Window(end-a, compliance) for a, end in zip([0]+ends[:-1], ends)} if average else {}
@@ -120,7 +126,7 @@ def study(p=2, steps=1, count=4, *, average=False):
                             best_lower_m=[str(a/width-r) for (a, _), r in zip(areas, best)],
                             best_upper_m=[str(b/width+r) for (_, b), r in zip(areas, best)])
         start = end
-    return dict(p=p, steps_per_ms=steps, count=count, axes=["y", "z"],
+    return dict(p=p, steps_per_ms=steps, count=count, fan_order=fan_order, axes=["y", "z"],
                 compliance_m_N=list(map(str, compliance)), rows=rows)
 
 
@@ -129,5 +135,6 @@ if __name__ == "__main__":
     parser.add_argument("--p", type=int, default=2)
     parser.add_argument("--steps", type=int, default=1)
     parser.add_argument("--count", type=int, default=4)
+    parser.add_argument("--fan-order", type=int, default=0)
     parser.add_argument("--average", action="store_true")
     print(json.dumps(study(**vars(parser.parse_args())), allow_nan=False))
