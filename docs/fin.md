@@ -3449,3 +3449,68 @@ Spatial uncertainty and variation across a timing box remain separate.
 误差用 2r/w，速率项用 2r(|a|+|b|)/(10⁶w)，a,b 为记录时刻。平移项
 再计 ωr 和频率误差。按周期约简并包围平移相位，乘固定端口，和实际
 浮点结果比较。仅适用于指定时钟点，空间不确定性和盒内变化另计。
+
+### Audit the complete timing search / 联合复核时钟搜索
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.fin_clock_enclosure > ../clock65.json
+python - <<'PY'
+import json
+with open("../clock65.json") as f:
+    row = json.load(f)
+print({k: v for k, v in row.items() if k not in ("audits", "remaining")})
+PY
+```
+
+`benchmarks.fin_clock_enclosure.exclude(ppm="65", budget=128)` tests
+a necessary condition. Use a decimal string for the relative material
+radius in ppm. Keep the rod, frequencies, four channels, knots, ramp
+settings, recorded times and generating clocks at their binary input
+values. The generating clocks are (.11 s, 0 ppm) and (.13 s, 40 ppm)
+with zero shift. The drive is 0.5 mW. Compare ideal nominal targets to
+one shared rod and one shared timing triple with free complex drive
+and channel offsets per run. Errors here are componentwise absolute
+errors in the real readings. The test does not establish a feasible fit
+when boxes remain.
+
+For each channel, bound the distance from the generated data to the
+ideal targets by the computed discrepancy, audited centre error and
+500 times nominal port radius times peak gain. Enlarge the 1 µK limit
+by the largest such distance. On the fitted side audit the reference
+port filter at each box centre and charge each Jacobian error times
+the corresponding half-width to the Taylor remainder. Use the timing
+variation bounds above with rational ramp slopes and an upper bound on
+plateau decay from a positive 24th-order exponential sum. Include the
+centre error in both variation and remainder. Apply the audited material
+hull once. Use the outward timing cover and the rational row and LP
+checks. Keep the additional 10⁻⁶ µK guard on the lower bound.
+`audits` includes every visited box. `remaining` lists unresolved boxes.
+
+On the two synthetic runs, 65 ppm rounded outward gave a target allowance
+of 1.35596e−7 µK and 34 excluded leaves in 67 visits, none pending.
+The smallest excluded lower bound was 1.0001805536 µK. The largest
+assembled LP bracket width was below 4.71e−12 µK on this stack. This
+excludes 1 µK under the stated rod, filter and clock model. It gives
+no measured material tolerance. Previous 66 ppm searches and 67.2 ppm
+trial readings are separate evidence.
+
+用十进制字符串指定材料半径（ppm）。杆参数、频率、四通道、斜坡节点
+及设定、记录时刻和生成时钟均按输入二进制值。以 (.11 秒, 0 ppm)、
+(.13 秒, 40 ppm)、零平移、0.5 mW 生成两组合成目标。比较理想标称目标
+与一根共用杆、一个共用时钟三元组，逐次试验允许自由复驱动和通道零位。
+检验各实部读数绝对误差均不超过 1 µK 的必要条件。仍有待判盒时不证明
+有可行拟合。
+
+各通道以生成数据与标称计算值之差加中心误差界及 500 倍标称端口半径
+乘最大增益，覆盖理想目标。按最大余量增大门槛。拟合侧逐盒复核参考
+端口滤波，三个导数误差分别乘半宽计入泰勒余项。整盒应用前述变化界，
+斜率用有理数，平台衰减用正项指数和取至 24 阶求上界。中心误差同时
+计入变化界和余项，材料凸包只计一次。时钟域向外包围，复核有理约束
+组装和线性规划，保留下界额外 10⁻⁶ µK 余量。audits 包含全部访问记录，
+remaining 列出待判盒。
+
+向外包围 65 ppm 后，目标余量约 1.35596e−7 µK。67 次访问得到 34 个
+排除叶盒，无待判，最小下界 1.0001805536 µK。本次数值栈的已组装
+线性规划区间最宽小于 4.71e−12 µK。仅在上述合成杆、滤波和时钟模型下
+排除 1 µK，不能推断实测材料公差。此前 66 ppm 搜索和 67.2 ppm 试值另列。

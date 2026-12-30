@@ -1,0 +1,136 @@
+"""Two-run necessary test using audited filter and material timing boxes."""
+from fractions import Fraction as Q
+import json
+from pathlib import Path
+
+import numpy as np
+
+from benchmarks.fin_clock_cover import children, root
+from benchmarks.fin_clock_domain import relax
+from benchmarks.fin_clock_hull import audited_hull
+from benchmarks.fin_clock_jacobian import Check
+from benchmarks.fin_clock_lp import _round
+from benchmarks.fin_clock_space import _sqrt
+from benchmarks.fin_joint_clock import channel, target
+from os_physics import solve
+
+
+def _decay(x):
+    """Upper bound for exp(-x) on x >= 0."""
+    term = total = Q(1)
+    for i in range(1, 25):
+        term *= x/i
+        total += term
+    return 1/total
+
+
+class Enclosure:
+    """All timing errors for the computed nominal reference port."""
+
+    def __init__(self, run, index, span, port):
+        self.check = Check(run, index, span, port)
+        self.windows = self.check.filt.windows
+        self.span = span
+        _, knots, settings = channel(run, index, span, 0., 0., 0.)
+        self.knots = list(map(Q, knots))
+        gain, tau = (list(map(Q, row)) for row in zip(*settings))
+        self.peak, self.tau = max(gain), max(tau)
+        self.scale = _sqrt(sum(x*x for x in self.check.port))
+        self.omega = 2*Q("3.1415926535897932384626433832795028841972")*self.check.frequency
+        self.d = Q()
+        for j, (a, b) in enumerate(zip(self.knots, self.knots[1:])):
+            dt = b-a
+            du, dg = abs(tau[j+1]-tau[j]), abs(gain[j+1]-gain[j])
+            if dt <= du:
+                raise ValueError("time constant slope must have modulus below one")
+            self.d = max(self.d, (du*self.omega*self.peak+dg)/(dt-du))
+        self.speed = self.omega*self.peak+self.d
+
+    def evaluate(self, centre, half, *, nominal=True):
+        if not nominal:
+            raise ValueError("use the shared material hull for spatial errors")
+        delay, ppm, shift = map(Q, centre)
+        dd, dp, dh = map(Q, half)
+        if min(dd, dp, dh) < 0 or ppm < dp:
+            raise ValueError("require nonnegative half widths and clock rate correction")
+        z, jac = self.check.filt.evaluate(centre, half)[:2]
+        errors = self.check.errors(centre)
+        change, remainder = [], []
+        k0, k1, k2, k3 = self.knots
+        for (a, b), row in zip(self.windows.T, errors, strict=True):
+            a, b = Q(a), Q(b)
+            width = b-a
+            clock = Q() if self.span else dd+max(abs(a), abs(b))*dp/10**6
+            lo, hi = a-shift-clock-dh, b-shift+clock+dh
+            if not self.span:
+                lo += a*ppm/10**6-delay
+                hi += b*ppm/10**6-delay
+            d = self.d
+            if hi <= k0:
+                d = Q()
+            elif k1 <= lo and hi <= k2:
+                d *= _decay((lo-k1)/self.tau)
+            elif lo >= k3:
+                d *= _decay((lo-k3)/self.tau)
+            v = d*dh+self.speed*clock
+            r = (d*(self.omega+2/width)*dh**2/2+4*d*dh*clock/width
+                 +2*self.speed*clock**2/width)
+            error = Q(row[0])+sum(Q(e)*Q(h) for e, h in zip(row[1:], half, strict=True))
+            change.append(_round(self.scale*v+Q(row[0]), 1))
+            remainder.append(_round(self.scale*r+error, 1))
+        return z, jac, np.array(change), np.array(remainder)
+
+    def target_error(self, clock, readings, nominal):
+        z, _, change, _ = self.evaluate([*clock, 0.], np.zeros(3))
+        return max(abs(Q(x.real)-Q(y)*10**6)+Q(v)+500*self.peak*Q(nominal)
+                   for x, y, v in zip(z, readings, change, strict=True))
+
+
+def exclude(ppm="65", budget=128):
+    """Return checked leaves and every unfinished box. No trial search."""
+    if type(budget) is not int or budget < 0:
+        raise ValueError("nonnegative integer box budget required")
+    relative = _round(Q(ppm)/10**6, 1)
+    model = json.loads((Path(__file__).parents[1]/"examples/fin_channels.json").read_text())
+    rod = model["loaded_cover"]["rod"]
+    runs = model["runs"]
+    frequencies = [run["frequency_Hz"] for run in runs]
+    response = solve(dict(rod, kind="fin_impedance", frequency_Hz=frequencies))
+    reference = (np.array(response["real_K_W"])+1j*np.array(response["imag_K_W"]))[:, 2:, 0]
+    filters, data, hulls = [], [], []
+    allowance = Q()
+    for i, (run, clock) in enumerate(zip(runs, ((.11, 0.), (.13, 40.)), strict=True)):
+        z, nominal, _, _, vertices, residual = audited_hull(rod, frequencies[i], relative)
+        hulls.append((vertices[[1, 0]], residual[[1, 0]]))
+        readings = target(run, i, reference[i], *clock)
+        data.append(readings)
+        pair = []
+        start = 0
+        for j in (1, 0):
+            ch = Enclosure(run, i, j, z[j])
+            stop = start+ch.windows.shape[1]
+            allowance = max(allowance, ch.target_error(clock, readings[start:stop], nominal[j]))
+            start = stop
+            pair.append(ch)
+        filters.append(pair)
+    limit = _round(1+allowance, 1)
+    stack = [root()]
+    leaves, audits = [], []
+    while stack and len(audits) < budget:
+        c, r = stack.pop()
+        row = dict(centre=c.tolist(), half_width=r.tolist())
+        lower, _ = relax(filters, data, c, r, limit, hulls=hulls, audit=row, check_assembly=True)
+        audits.append(row)
+        if Q(lower) > Q(limit)+Q(1, 10**6):
+            leaves.append(row)
+        else:
+            axis = np.argmax(r*np.array([1., .00035, .15]))
+            stack.extend(children(c, r, axis))
+    return dict(relative=relative, limit_uK=limit, target_uK=_round(allowance, 1),
+                visited=len(audits), excluded=len(leaves), pending=len(stack), audits=audits,
+                smallest_excluded_lp_uK=min((x["lower_uK"] for x in leaves), default=None),
+                remaining=[(c.tolist(), r.tolist()) for c, r in stack])
+
+
+if __name__ == "__main__":
+    print(json.dumps(exclude(), allow_nan=False))
