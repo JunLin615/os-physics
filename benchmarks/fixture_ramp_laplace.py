@@ -82,6 +82,28 @@ def check(steps=(8, 16, 32, 64, 128), orders=(12, 20), shift=12., lower_shift=No
         raise ValueError("positive time counts, inversion orders and shift required")
     if lower_shift is not None and not 0 < lower_shift < shift:
         raise ValueError("lower shift must be positive and below shift")
+    problem = initial_problem()
+    if "unresolved" in problem:
+        return problem
+    args, gate = problem["args"], problem["gate"]
+    _, k, _, load, probe, duration = args
+    transform = primitive(*args)
+    contour = []
+    if lower_shift is not None:
+        scale = alias_scale(k, load, probe, duration, gate)
+    for order in orders:
+        a, b = (invert(transform, t, order, shift) for t in gate)
+        contour.append(dict(order=order, mean_nrad_K=(b-a)/(gate[1]-gate[0])))
+        if lower_shift is not None:
+            x, y = (invert(transform, t, order, lower_shift) for t in gate)
+            low = (y-x)/(gate[1]-gate[0])
+            pair = extrapolate(scale, lower_shift, shift, low, contour[-1]["mean_nrad_K"])
+            contour[-1].update(lower_shift=lower_shift, lower_nrad_K=low, paired=pair)
+    history = [dict(steps=n, mean_nrad_K=ramp(*args, n, gate)) for n in steps]
+    return dict(gate_s=gate, shift=shift, contour=contour, newmark=history)
+
+
+def initial_problem():
     run = prepare()
     if "unresolved" in run:
         return run
@@ -109,20 +131,7 @@ def check(steps=(8, 16, 32, 64, 128), orders=(12, 20), shift=12., lower_shift=No
     probe[state["probe_dofs"]] = [1.e9/.008, -1.e9/.008]
     load = (df-dk @ state["initial"])[free]
     args = mass, k, d, load, probe[free], duration
-    transform = primitive(*args)
-    contour = []
-    if lower_shift is not None:
-        scale = alias_scale(k, load, probe[free], duration, gate)
-    for order in orders:
-        a, b = (invert(transform, t, order, shift) for t in gate)
-        contour.append(dict(order=order, mean_nrad_K=(b-a)/(gate[1]-gate[0])))
-        if lower_shift is not None:
-            x, y = (invert(transform, t, order, lower_shift) for t in gate)
-            low = (y-x)/(gate[1]-gate[0])
-            pair = extrapolate(scale, lower_shift, shift, low, contour[-1]["mean_nrad_K"])
-            contour[-1].update(lower_shift=lower_shift, lower_nrad_K=low, paired=pair)
-    history = [dict(steps=n, mean_nrad_K=ramp(*args, n, gate)) for n in steps]
-    return dict(gate_s=gate, shift=shift, contour=contour, newmark=history)
+    return dict(args=args, gate=gate, bulk=state["bulk"][free][:, free])
 
 
 if __name__ == "__main__":
