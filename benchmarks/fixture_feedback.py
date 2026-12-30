@@ -25,6 +25,28 @@ def _shoe_readout(points, solid, transfer):
     return Q @ transfer
 
 
+def shoe_projection(base, area, H, solid, nodes):
+    """Project the thermal trace onto Q1 on the whole shoe, including open regions."""
+    from scipy.sparse import eye
+
+    # The common mesh splits both the P1 diagonal and Q1 cell boundaries.
+    # All base nodes lie strictly inside the integration triangles.
+    keep = base[:, 0] > .9*L
+    Q = _shoe_readout(base[keep], solid, eye(len(nodes), format="csr"))
+    Q.eliminate_zeros()
+    active = np.unique(Q.indices)
+    if len(active) != (solid[0]//10+1)*(solid[1]+1):
+        raise ValueError("incomplete Q1 shoe support")
+    Q = Q[:, active]
+    test = Q.T @ diags(area[keep])
+    mass = (test @ Q).toarray()
+    cross = test @ H[keep]
+    # Solve only on the shoe. The resulting rows can have negative coefficients.
+    patch = np.linalg.solve(mass, cross.toarray())
+    return csr_matrix((np.ones(len(active)), (active, np.arange(len(active)))),
+                      shape=(len(nodes), len(active))) @ csr_matrix(patch)
+
+
 def _cool(K, top, H, conductance, heater=0., readout=None):
     """Return delta from 300 K for a fixed pressure-dependent Robin law."""
     # H distributes heat. A distinct readout can break symmetry.
@@ -61,6 +83,9 @@ def frozen_forms(K, top, H, G, conductance, nbase, xyz, shoe, watts):
         result[name] = dict(min_extra_W_per_K=float(np.linalg.eigvalsh(face)[0]) if len(ids) else 0.,
                             min_total_W_per_K=float(values[0]),
                             residual_W_per_K=np.linalg.norm(total @ vectors[:, 0]-values[0]*vectors[:, 0]),
+                            loaded_nodes=int(np.count_nonzero(loads)),
+                            negative_W=float(np.minimum(loads, 0.).sum()),
+                            peak_abs_W=float(np.max(np.abs(loads))),
                             power_error_W=loads.sum()-watts.sum(),
                             moment_error_Wm=(loads @ xyz-watts @ shoe).tolist())
     return result
@@ -106,7 +131,7 @@ def study(method="Q2", plane=1, layers=1, mechanical_plane=1, mechanical_layers=
           max_steps=16, tolerance_K=1e-9,
           path_m=(.018,.00271,.00041,.020,.00271,.00041), *, depth=2, reverse_z=False,
           trilinear=False, include_temperature=False, initial_delta_K=None,
-          heater_W=0., probes=None, mechanical_cooling=False, adjoint=False):
+          heater_W=0., probes=None, mechanical_cooling=False, adjoint=False, project_shoe=False):
     sizes = plane, layers, mechanical_plane, mechanical_layers, max_steps
     if any(type(n) is not int or n < 1 for n in sizes) or not 0 < tolerance_K < np.inf:
         raise ValueError("expected positive counts and finite positive tolerance")
@@ -124,6 +149,8 @@ def study(method="Q2", plane=1, layers=1, mechanical_plane=1, mechanical_layers=
         raise ValueError("mechanical cooling requires Q1 temperature and a boolean flag")
     if type(adjoint) is not bool or (adjoint and not mechanical_cooling):
         raise ValueError("adjoint heat return requires mechanical cooling")
+    if type(project_shoe) is not bool or (project_shoe and not adjoint):
+        raise ValueError("projected shoe requires adjoint return")
     if probes is not None and not trilinear:
         raise ValueError("probes require Q1 temperature and P2 displacement")
     mesh = _brick if method == "Q2" else _tetra
@@ -150,7 +177,8 @@ def study(method="Q2", plane=1, layers=1, mechanical_plane=1, mechanical_layers=
         temp = seed.copy()
         temp[top] = .1
         result["restart"] = True
-    for _ in range(max_steps):
+    trace_map = transfer
+    for step in range(max_steps):
         motion = dict(trilinear=trilinear)
         field = transfer @ temp
         tilt = _mechanical(method, field, settings, depth, trace=motion,
@@ -167,7 +195,10 @@ def study(method="Q2", plane=1, layers=1, mechanical_plane=1, mechanical_layers=
         readout = H
         if mechanical_cooling:
             result["extra_temperature"] = "Q1"
-            readout = vstack([H[:len(base)], _shoe_readout(shoe, solid, transfer)], format="csr")
+            if project_shoe and step == 0:
+                trace_map = shoe_projection(base, area, H[:len(base)], solid, sites)
+                result["extra_temperature"] = "projected Q1"
+            readout = vstack([H[:len(base)], _shoe_readout(shoe, solid, trace_map)], format="csr")
         distribution = readout if adjoint else H
         updated = _cool(K, top, distribution, conductance, heater, readout)
         mismatch = float(np.max(abs(updated-temp)))
@@ -199,6 +230,7 @@ def study(method="Q2", plane=1, layers=1, mechanical_plane=1, mechanical_layers=
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--project-shoe", action="store_true")
     parser.add_argument("--adjoint", action="store_true")
     parser.add_argument("--mechanical-cooling", action="store_true")
     parser.add_argument("--trilinear", action="store_true")
