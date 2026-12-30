@@ -196,3 +196,86 @@ class BowHistory(unittest.TestCase):
         for row in (solve(dict(self.case,history=single))["history"],
                     solve(dict(self.case,history=multi))["history"]["patterns"][0]):
             np.testing.assert_allclose(row["amplitude"],[.25,.25])
+
+    def test_switched_node_weights(self):
+        grid = self.pattern()
+        del grid["curvature_K_m2"]
+        grid["increment_K"][0][1][2] = 1.
+        grid["node_error_K"] = np.full((3,3,3),.1).tolist()
+        grid["common_error_K"] = .02
+        swap = dict(tangent_N_m3=self.case["tangent_N_m3"][::-1])
+        schedule = dict(states=[{},swap],switch_s=[.5],sequence=[0,1])
+        h = dict(self.spec,times_s=[0.,1.],delta_K=[[0.,0.]]*2,
+                 support_schedule=schedule,residual_grid=grid,amplitude=[1.,1.])
+        out = solve(dict(self.case,history=h))["history"]
+        # At delay d the signed weights are ±(1-4|d|). Each static
+        # calculation uses the original single-grid transfer path.
+        static = []
+        for state in schedule["states"]:
+            case = dict(self.case,delta_K=[0.,0.],uncertainty=dict(residual_grid=grid),**state)
+            static.append(solve(case)["uncertainty"]["residual_grid"])
+        a,b = static
+        w = np.subtract(b["sensitivity_rad_K"],a["sensitivity_rad_K"])
+        center = b["increment_rad"]-a["increment_rad"]
+        radius = .1*abs(w).sum()+.02*abs(w.sum())+a["remainder_rad"]+b["remainder_rad"]
+        separate = a["error_rad"]+b["error_rad"]
+        self.assertLess(radius,separate)
+        for key,r in (("bow_rad",radius),("separate_node_bow_rad",separate)):
+            ends = np.outer([.2,1.],[center-r,center+r])
+            np.testing.assert_allclose(out[key],[ends.min(),ends.max()],rtol=1e-12)
+        np.testing.assert_allclose([s["amplitude"] for s in out["states"]],[[-1.,-.2],[.2,1.]])
+
+        # A retained spring state must see exact constant-pattern cancellation.
+        h["support_schedule"] = dict(states=[{}],switch_s=[.5],sequence=[0,0])
+        self.assertEqual(solve(dict(self.case,history=h))["history"]["bow_rad"],[0.,0.])
+
+    def test_switch_inside_acceleration_span(self):
+        # Full rectangular exposure with B on [1/4,1/2]. The lower and
+        # upper envelopes are t² and 2t-t² over the ORIGINAL second.
+        schedule = dict(states=[{},dict(tangent_N_m3=[0.,0.])],
+                        switch_s=[.25,.5],sequence=[0,1,0])
+        p = dict(times_s=[0.,1.],amplitude=[0.,1.],amplitude_acceleration_s2=[2.])
+        h = dict(times_s=[0.,1.],delta_K=[[0.,0.],[1.,0.]],shutter=[[0.,1.],[1.,1.]],
+                 acceleration_K_s2=[[2.,0.]],support_schedule=schedule,
+                 patterns=[dict(residual_grid=self.pattern(),traces=[p])])
+        a,b = solve(dict(self.case,history=h))["history"]["states"]
+        lo = (.5**3-.25**3)/3
+        hi = .5**2-.25**2-lo
+        for state,expected in ((a,[1/3-lo,2/3-hi]),(b,[lo,hi])):
+            np.testing.assert_allclose(state["delta_K"][0],expected)
+            np.testing.assert_allclose(state["patterns"][0]["amplitude"],expected)
+
+    def test_shared_clock_across_supports(self):
+        # An extra state with identical stiffness does not change a
+        # single-window constant response. Separate delay hulls would.
+        schedule = dict(states=[{},{}],switch_s=[.5],sequence=[0,1])
+        h = dict(times_s=[0.,1.],delta_K=[[1.,-1.]]*2,delay_s=[-.3,.3],
+                 shutter=[[.4,1.],[.6,1.]],support_schedule=schedule)
+        out = solve(dict(self.case,history=h))["history"]
+        fixed = solve(dict(self.case,delta_K=[1.,-1.]))
+        np.testing.assert_allclose(out["bow_rad"],fixed["bow_rad"],atol=1e-15)
+        for state in out["states"]:
+            np.testing.assert_allclose(state["delta_K"][0],[0.,1.],atol=1e-14)
+
+    def test_invalid_schedule(self):
+        s = dict(states=[{},{}],switch_s=[.5],sequence=[0,1])
+        for change in (dict(states=[{},{"normal_N_m3":[0.,1.]}]),dict(sequence=[0,True]),
+                       dict(sequence=[1,1]),dict(switch_s=[1.]),dict(states=[{},{"bogus":1}]),
+                       dict(switch_s=[.5,.5],sequence=[0,1,0])):
+            with self.assertRaises(ValueError):
+                solve(dict(self.case,history=dict(self.spec,support_schedule=dict(s,**change))))
+        with self.assertRaises(ValueError):
+            solve(dict(self.case,history=dict(self.spec,support_schedule=s,supports={})))
+
+    def test_switched_spatial_uncertainty(self):
+        # With disjoint windows, the two static ranges enter with
+        # opposite signs, including the uncertain spring budget.
+        supports = dict(spatial=True,normal_N_m3=[[1.9e12,2.1e12],[4.9e12,5.1e12]])
+        swap = dict(tangent_N_m3=self.case["tangent_N_m3"][::-1])
+        schedule = dict(states=[dict(supports=supports),swap],switch_s=[.5],sequence=[0,1])
+        h = dict(self.spec,delta_K=[[1.,-1.]]*5,delay_s=[0.,0.],support_schedule=schedule)
+        case = dict(self.case,delta_K=[1.,-1.])
+        a = solve(dict(case,uncertainty=supports))["uncertainty"]["bow_rad"]
+        b = solve(dict(case,**swap))["bow_rad"]
+        out = solve(dict(case,history=h))["history"]
+        np.testing.assert_allclose(out["bow_rad"],np.subtract(b,a[::-1]),atol=1e-15)

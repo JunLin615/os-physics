@@ -151,32 +151,49 @@ def solve(width_m,thickness_m,E_Pa,nu,alpha_per_K,delta_K,normal_N_m3,tangent_N_
             raise ValueError("use history.supports instead of uncertainty")
         if not isinstance(history,dict):
             raise ValueError("invalid history")
-        if "supports" not in history:
+        if not {"supports","support_schedule"} & set(history):
             thermal = np.vstack([thermal,alpha_per_K*np.eye(2)])
     rhs,u,r = _fields(degree,thickness_m/width_m,nu,normal*scale,shear*scale,thermal,patches=patches)
     if history is not None:
-        from ._bow_history import expose, grids
-        if "supports" in history:
-            spec = history["supports"]
+        from ._bow_history import expose, grids, _schedule
+        patterns = grids(history)
+
+        def system(normal,shear,spec,fields=None):
             if not isinstance(spec,dict) or set(spec)-{"normal_N_m3","tangent_N_m3","spatial"}:
                 raise ValueError("invalid history supports")
             spatial = spec.get("spatial",False)
             if type(spatial) is not bool:
                 raise ValueError("spatial must be boolean")
             tangent,free,intervals = _supports(spec,normal,shear)
-            fields = _fields(degree,thickness_m/width_m,nu,normal*scale,tangent*scale,
-                             alpha_per_K*np.eye(2),free=free,patches=patches)
+            if fields is None:
+                fields = _fields(degree,thickness_m/width_m,nu,normal*scale,tangent*scale,
+                                 alpha_per_K*np.eye(2),free=free,patches=patches)
+            budgets = []
+            if patterns:
+                from ._bow_grid import transfer
+                sensor = _sensor(degree,thickness_m/width_m,nu,alpha_per_K,fields,intervals,spatial)
+                budgets = [transfer(g,(width_m,width_m,thickness_m),*sensor) for g in patterns]
+            return fields,budgets,intervals,spatial
+
+        schedule = None
+        if "support_schedule" in history:
+            if "supports" in history:
+                raise ValueError("use supports or support_schedule")
+            schedule = _schedule(history["support_schedule"],history.get("times_s"))
+            systems = []
+            for state in history["support_schedule"]["states"]:
+                if not isinstance(state,dict) or set(state)-{"normal_N_m3","tangent_N_m3","supports"}:
+                    raise ValueError("invalid support state")
+                k = _table(state.get("normal_N_m3",normal),(2,),"normal_N_m3")
+                g = _table(state.get("tangent_N_m3",shear),(2,),"tangent_N_m3",True)
+                systems.append(system(k,g,state.get("supports",{})))
+        elif "supports" in history:
+            systems = [system(normal,shear,history["supports"])]
         else:
-            intervals,spatial = [],False
             fields = tuple(v[:,1:] for v in (rhs,u,r))
             rhs,u,r = (v[:,[0,-1]] for v in (rhs,u,r))
-        budgets = []
-        patterns = grids(history)
-        if patterns:
-            from ._bow_grid import transfer
-            sensor = _sensor(degree,thickness_m/width_m,nu,alpha_per_K,fields,intervals,spatial)
-            budgets = [transfer(g,(width_m,width_m,thickness_m),*sensor) for g in patterns]
-        extra["history"] = expose(history,*fields,budgets,intervals,spatial,degree+2)
+            systems = [system(normal,shear,{},fields)]
+        extra["history"] = expose(history,systems,patterns,degree+2,schedule)
     direct = rhs[:,1] @ u[:,0]
     center = direct+(rhs[:,0]-u[:,0]) @ u[:,1]+.5*(r[:,0] @ r[:,1])
     gaps = np.linalg.norm(r,axis=0)

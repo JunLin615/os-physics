@@ -1082,3 +1082,88 @@ Here the opposite ramps on one synthetic pattern cancel, giving
 合成反向斜坡作用于同一场时抵消，得到 [−11.36,+4.58] 微弧度。
 不同场的幅值均值差分别为 +0.25、−0.25，共增加 28.40 微弧度半径，
 得到 [−39.76,+32.98] 微弧度。两种情况均未定号。
+
+### Changing supports during exposure / 曝光中切换支承
+
+Use history.support_schedule instead of history.supports for prescribed,
+piecewise constant springs. Each entry of states may override either
+nominal pair (normal_N_m3, tangent_N_m3) and give its own supports
+intervals and spatial flag inside supports. Increasing switch_s on the
+thermal clock must lie inside history.times_s. Sequence gives one
+zero-based state index per resulting interval and must use every state.
+Reusing an index means exactly the same spring field returns. The top
+level static check still uses its original nominal values.
+
+The shutters move together relative to the switches. Split the delay
+at switch alignments too. Clip the integration limits without resetting
+the temperature interpolation error at switches. Sum signed exposures
+for each state before applying its elastic bounds. At each joint
+Bernstein control, sum over states before taking the delay hull.
+In history.states, delta_K and amplitude are **contributions** with
+the original shutter normalization, in input state order.
+
+For a pattern with fixed amplitude at a control, form the sum of the
+state sensor weights times their signed amplitudes. Apply node_error_K
+to the absolute values of this sum and common_error_K to its absolute
+total. This uses the same node errors through every switch. Compare
+history.bow_rad with history.separate_node_bow_rad, which budgets those
+errors separately. Both separate curvature and mechanical remainder
+terms by state. When an amplitude has interpolation allowance at a
+control, both separate its node errors there too.
+
+在 history 中用 support_schedule 替代 supports，指定分段恒定的
+弹簧场。states 每项可覆盖名义 normal_N_m3 或 tangent_N_m3，并可在
+该项的 supports 内给相应区间与 spatial。switch_s 用温度时钟，
+在 times_s 首尾之间严格递增。sequence 每段填一个从零开始的状态
+索引，须用到全部状态。索引复用表示同一弹簧场恢复。顶层静态核对
+仍用原始名义值。
+
+两窗相对切换时刻共同移动，偏移也按切换对齐事件分段。只裁剪积分
+范围，保留温度原采样段的插值误差。每个状态先合并各段带符号的
+曝光，再应用弹性界。每个联合伯恩斯坦控制点先合计各状态，再对
+偏移取包络。history.states 按输入状态顺序列出 delta_K、amplitude，
+表示沿用原窗归一化的贡献量。
+
+模式在某控制点幅值已知时，先按带符号幅值合计各状态灵敏度。节点
+误差按合计后各项绝对值计算，公共偏差按总和的绝对值计算。这样
+history.bow_rad 保留了跨支承状态的节点误差相关性，可与按状态
+分算的 history.separate_node_bow_rad 对照。两者都按状态分算曲率和
+力学余项。某模式在控制点有幅值插值余量时，该点也分算其节点误差。
+
+```python
+import json
+from pathlib import Path
+import numpy as np
+from os_physics import solve
+
+case = json.loads(Path("examples/guide_bow.json").read_text())
+case.update(degree=4,patches_m=[.0004,.0002,.0002])
+axis = [0.,.0005,.001]
+grid = dict(x_m=axis,y_m=axis,z_m=axis,increment_K=np.zeros((3,3,3)).tolist(),
+            node_error_K=np.full((3,3,3),.1).tolist())
+grid["increment_K"][0][1][2] = 1.
+swap = dict(tangent_N_m3=case["tangent_N_m3"][::-1])
+for cuts in ([],[.5],[.5,.625]):
+    schedule = dict(states=[{},swap] if cuts else [{}],switch_s=cuts,
+                    sequence=[0,1,0][:1+len(cuts)])
+    h = dict(times_s=[0.,1.],delta_K=[[0.,0.]]*2,delay_s=[-.2,.2],
+             shutter=[[.5,1.],[.75,1.]],reference=[[.25,1.],[.5,1.]],
+             support_schedule=schedule,residual_grid=grid,amplitude=[1.,1.])
+    out = solve(dict(case,history=h))["history"]
+    print([s["amplitude"] for s in out["states"]],np.array(out["bow_rad"])*1e6,
+          np.array(out["separate_node_bow_rad"])*1e6)
+```
+
+| Switches (s) / 切换 | Signed contributions / 带符号幅值 | Shared (µrad) / 共用 | Separate (µrad) / 分算 |
+|---|---|---|---|
+| None / 无 | 0 | [0,0] | [0,0] |
+| 0.5 | [−1,−0.2], [0.2,1] | [−249.69,+248.54] | [−257.01,+255.85] |
+| 0.5, 0.625 | [−0.5,+0.5], [−0.5,+0.5] | [−124.85,+124.85] | [−128.50,+128.50] |
+
+At a single swap the second weight is 1−4|delay| for delay in seconds.
+These synthetic quasistatic ranges leave the switched sign unresolved.
+They exclude switching dynamics, clock error in the switches themselves,
+thermal feedback and roundoff.
+
+仅交换一次时，第二状态权重为 1−4|偏移秒数|。合成准静态算例在
+切换后仍未定号。未计切换动力学、切换时刻误差、热反馈和舍入误差。
