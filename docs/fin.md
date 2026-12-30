@@ -2470,3 +2470,46 @@ and exposure calculation is independently integrated here.
 杆单位长度热容和首条引线热导各允许 ±0.1%，材料分辨率 0.0011
 仍保留生成点。分别取 +0.75 和 −0.75 时，逐次可行，联合排除。
 本例仅滤波及曝光独立积分，生成数据和反算共用热响应求解器。
+
+### Can spatial error reject the calibration? / 空间误差会误排标定吗？
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.fin_drift
+PYTHONPATH=tests python -Werror -m unittest test_fin_drift
+```
+
+Repeat the drift experiment with a separate cell-centred finite
+volume network. Each bead draws heat from every covered rod cell.
+The first bead drives a distributed wire terminated at ambient.
+Integrate past sinusoidal temperatures against the exponential
+filter kernel by Gauss–Laguerre, then average by Gauss–Legendre.
+Keep the 293.15 K reference, 0.5 mW drive and +0.75 drift amount.
+The middle column compares all 24 windows with the continuous
+thermal solution at fixed drive, using the same readout quadrature.
+
+另用格心有限体积热网重做上述漂移实验。两珠各自从覆盖的杆格吸热，
+首珠连接末端恒温的分布引线。用高斯–拉盖尔积分卷积过去的谐波温度
+和指数滤波核，再用高斯–勒让德积分取窗均值。固定参考 293.15 K、
+驱动 0.5 mW、漂移系数 +0.75。中列为同一读出求积下，固定驱动与
+连续热解相比 24 窗中的最大绝对差。
+
+| Rod / lead cells 杆格 / 引线格 | Max difference 最大差 (µK) | Inferred +0.75 反算 |
+|---|---:|---|
+| 150 / 25 | 15.611 | excluded 排除 |
+| 1200 / 25 | 1.085 | witness 见证 |
+| 150 / 200 | 15.420 | excluded 排除 |
+| 1200 / 200 | 0.245 | witness 见证 |
+| 4800 / 800 | 0.0153 | witness 见证 |
+
+Even at 1.085 µK the ratio fit admits the generating calibration.
+It fits the unknown complex amplitude and channel offsets against
+the original 1 µK and 10 µs radii. Zero drift is excluded throughout.
+At 4800/800 cells, opposite amounts +0.75 and −0.75 each fit alone
+and are jointly excluded. These synthetic differences give no
+rigorous discretization bound.
+
+最大差为 1.085 µK 时仍有见证，因为响应比拟合容许调整未知复振幅及
+通道偏置，各窗仍用原 1 µK 和 10 µs 半径。全部排除零漂移。4800/800
+格时，两次分别取 +0.75 和 −0.75 各自可行，联合排除。这些合成差值
+不能作为严格离散误差界。
