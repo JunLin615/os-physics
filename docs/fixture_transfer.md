@@ -2490,3 +2490,25 @@ previous-step, pressure feedback, spatial and time discretization errors.
 五分之一。测点行 l 的温差界为上述两个范数之积。前述两步算例测点
 最大估计约为 0.46 和 2.29 pK。仅比较固定压力轨迹下换热积分及方程
 残差，未作定向舍入，不含前步、压力反馈及空间和时间离散误差。
+
+### Across accepted steps / 已接受时步间传递
+
+The same command reports `frozen_history_error` from identical initial
+temperatures. In capacity coordinates the previous state enters through
+I − C⁻¹ᐟ² F C⁻¹ᐟ², with C the free capacity and F the positive semidefinite
+earlier-temperature exchange block in J/K. A space-time Bernstein maximum
+bounds positive penetration by p nm. P1 interpolation rows have norm at
+most one. Integrating the weight 1−s gives
+ρ = dt × 400 × p × shoe area / (2 min D), bounding the largest eigenvalue
+of C⁻¹ᐟ² F C⁻¹ᐟ². Multiply the previous capacity norm bound by max(1,ρ−1)
+and add the local dual norm. The example gives final maximum station
+estimates of 0.914 and 4.571 pK. The comparison freezes the entire
+computed pressure sequence. Mechanical response to a changed temperature
+can still move the front.
+
+同一命令从相同初温逐步传播。自由热容 C 下，上步温度通过
+I − C⁻¹ᐟ² F C⁻¹ᐟ² 进入方程，F 是上步温度对应的半正定换热块（J/K）。
+用时空 Bernstein 系数最大值限制正压入量 p（nm），利用 P1 插值行范数
+至多为一及时间权重 1−s 的积分，得上式特征值上限 ρ。上步热容范数界乘
+max(1,ρ−1) 再加当步对偶范数。示例末态测点最大估计为 0.914 和
+4.571 pK。冻结整段已算压力历程，温度变化引起的力学前沿移动仍未计入。
