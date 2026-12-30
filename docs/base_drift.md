@@ -7162,3 +7162,48 @@ This is a sensitivity check with a hypothetical clock range.
 最佳实际节点见证。±1 ms、16 段时两窗为 [0,.02150] µm，加入同一
 日志 30–40 ms 窗后为 [1.02115,1.02441] µm，见证提前 1 ms。
 时钟范围为假设，不含浮点、模型与空间误差。
+
+### A unique delay with nonunique profiles / 唯一时偏与非唯一响应
+
+```sh
+python -Werror -m benchmarks.base_probe_calibration_root --divisions 1
+python -Werror -m benchmarks.base_probe_calibration_root --divisions 32 --check
+```
+
+For the preceding synthetic tetrahedron the apex z coordinate is
+uncoupled. Its stiffness and consistent mass are 240000 N/m and 20 kg,
+with base participation 2.5. The surface displacement is the apex
+value times z/(1 m). A response table therefore enters only through
+its weighted mean shape g. The other two apex coordinates make no
+contribution to this reading.
+
+Independently integrate each slope change of the acceleration ramp
+at 0, 7, 20 ms. Before the lag the unit ramp contribution at positive
+age t is −2.5(t−sin(ωt)/ω)/ω², ω²=12000. Integrate the first-order lag
+of this formula and the initial indication over each shifted gate.
+The three original log averages in µm are −237/70, −9359/210, −25.
+On the full ±1 ms delay interval no gate edge changes drive piece.
+Write residuals as aᵢ(delay) g + bᵢ(delay). Bracket a zero of
+a₁b₂−a₂b₁ by sign and bisect. For uniqueness check its derivative on
+all delay cells using 40-digit mpmath interval operations. One cell
+is inconclusive. With 32 the signed derivative exceeds 117639 µm²/s.
+These checks assume the stated model and interval library.
+
+The delay lies between −233.292796644 and −233.292796641 µs with
+g about .2917381724. Unit lower and upper v knots give g=7/30 and
+11/30. A high-knot fraction near .438036293 reproduces the solution
+with sensitivity restricted to the first or the last u knot. Those
+profiles are disjoint except at a zero edge. Native replay at the
+bracket midpoint gives absolute errors below 1e−9 µm for the first
+two readings. The third error is +6.764527 µm when the first two
+are matched. This differs from minimizing the three errors jointly.
+The third observation comes from the same synthetic log.
+
+合成四面体顶点 z 自由度独立，刚度 240000 N/m，一致质量 20 kg，基座
+参与因子 2.5。响应表只通过加权平均形函数 g 进入读数。独立积分上列
+斜坡、滞后及初始示值，将残差写为 g 的仿射函数。前两窗相容需要行列式
+为零。对 ±1 ms 内全部区间用 40 位 mpmath 区间运算检查导数，单格
+未决，32 格同号，按符号二分得到上列时偏区间。结论依赖该模型和
+区间库。仅用首行或末行灵敏度都能实现同一 g，支撑除零边外分离。
+两表原生回放前两窗绝对残差低于 1e−9 µm，第三窗均偏 +6.764527 µm。
+此处固定前两窗精确相容条件，区别于三窗联合最小化。仍为同一合成日志。
