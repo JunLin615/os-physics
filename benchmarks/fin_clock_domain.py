@@ -108,7 +108,7 @@ class Filter:
 
 
 def relax(filters, data, centre, half, limit, *, tangent_only=False, hulls=None, audit=None,
-          proposal=None):
+          proposal=None, check_assembly=False):
     """Necessary joint linear fit for any solution within the requested limit."""
     count = 19 if hulls is not None else 11
     system = []
@@ -119,11 +119,7 @@ def relax(filters, data, centre, half, limit, *, tangent_only=False, hulls=None,
         span = np.repeat([1., 0.], [ch.windows.shape[1] for ch in pair])
         design = np.column_stack([z.real, -z.imag, span, 1-span])
         delta = readings*1e6-z.real
-        # Eliminate offsets by orthogonal projection. Bound drive deviation
-        # from 0.5 mW (scaled to 1) before discarding bilinear products.
-        projected = design[:, :2].copy()
-        for group in (0, 1):
-            projected[span == group] -= projected[span == group].mean(axis=0)
+        shifts = tail = None
         if hulls is not None:
             # Relative port changes at the same eight material vertices.
             # Keep each column shared across all windows and both runs.
@@ -135,6 +131,24 @@ def relax(filters, data, centre, half, limit, *, tangent_only=False, hulls=None,
             widths = [ch.windows.shape[1] for ch in pair]
             shifts = np.repeat(vertices, widths, axis=0)
             tail = np.repeat(residual, widths)
+        rows = np.zeros((len(z), count))
+        rows[:, i*4:i*4+4] = design
+        rows[:, 8:11] = jac.real
+        if hulls is not None:
+            rows[:, 11:] = (z[:, None]*shifts).real
+        system.extend([rows, -rows])
+        if check_assembly:
+            if tangent_only:
+                raise ValueError("assembly checking requires full constraints")
+            from benchmarks.fin_clock_assembly import assemble
+            slack.extend(assemble(rows, z, span, readings, limit, change, error, shifts, tail))
+            continue
+        # Eliminate offsets by orthogonal projection. Bound drive deviation
+        # from 0.5 mW (scaled to 1) before discarding bilinear products.
+        projected = design[:, :2].copy()
+        for group in (0, 1):
+            projected[span == group] -= projected[span == group].mean(axis=0)
+        if hulls is not None:
             eta = np.max(abs(shifts), axis=1)+tail
             norm = np.linalg.norm(change+eta*(abs(z)+change))
         else:
@@ -143,16 +157,11 @@ def relax(filters, data, centre, half, limit, *, tangent_only=False, hulls=None,
         if divisor <= 0:
             raise ArithmeticError("box too large to constrain drive")
         radius = (np.linalg.norm(abs(delta)+limit)+norm)/divisor
-        rows = np.zeros((len(z), count))
-        rows[:, i*4:i*4+4] = design
-        rows[:, 8:11] = jac.real
         if hulls is not None:
-            rows[:, 11:] = (z[:, None]*shifts).real
             # For true drive D, port change u and nominal window z+d,
             # D*u*(z+d) = u*z + (D-1)*u*z + D*u*d. Only the first
             # term enters the matrix, up to the hull residual.
             error = error+(tail+radius*eta)*abs(z)+(1+radius)*eta*change
-        system.extend([rows, -rows])
         allowance = 0. if tangent_only else error+radius*change
         slack.extend([allowance+delta, allowance-delta])
     matrix = np.vstack(system)
@@ -205,7 +214,7 @@ def compare(n=4800, m=800, clocks=((.11, 0), (.13, 40)), limit=1., budget=512):
     return dict(rod_cells=n, lead_cells=m, clocks=clocks, **search(filters, data, limit, budget))
 
 
-def search(filters, data, limit, budget, *, hulls=None, check_lp=False):
+def search(filters, data, limit, budget, *, hulls=None, check_lp=False, check_assembly=False):
     """Check the prescribed two-run clock domain for supplied channel responses."""
     centre = np.array([.12, 20., 0.])
     half = np.array([.02, 20., .5])
@@ -221,7 +230,8 @@ def search(filters, data, limit, budget, *, hulls=None, check_lp=False):
         c, r = stack.pop()
         visited += 1
         audit = {} if check_lp else None
-        lower, point = relax(filters, data, c, r, limit, hulls=hulls, audit=audit)
+        lower, point = relax(filters, data, c, r, limit, hulls=hulls, audit=audit,
+                             check_assembly=check_assembly)
         if check_lp:
             audits.append(dict(centre=c.tolist(), half_width=r.tolist(), **audit))
         if lower > limit+1e-6:

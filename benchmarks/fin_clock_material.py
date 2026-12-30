@@ -75,8 +75,10 @@ def material_box(rod, frequency, relative, degree=12, *, return_hull=False, shar
 
 
 def compare(relative=1e-7, budget=128, *, coherent=False, check_lp=False, trial=False,
-            sharp=False, audit_space=False, variance=False):
+            sharp=False, audit_space=False, variance=False, check_assembly=False):
     """Keep the generated targets nominal, vary material on the fitted side."""
+    if type(check_assembly) is not bool or (check_assembly and not check_lp):
+        raise ValueError("assembly checking requires checked LP bounds")
     if type(trial) is not bool or (trial and not coherent):
         raise ValueError("trial requires coherent material corners")
     if type(coherent) is not bool:
@@ -121,8 +123,9 @@ def compare(relative=1e-7, budget=128, *, coherent=False, check_lp=False, trial=
     allowance = max(max(row["target_uK"]) for row in controls)
     # With exact targets any 1 uK fit must fit generated data within
     # 1+allowance. For a trial in the other direction add the same budget.
-    result = search(filters, data, 1.+allowance, budget, hulls=hulls or None, check_lp=check_lp)
-    extra = {}
+    result = search(filters, data, 1.+allowance, budget, hulls=hulls or None,
+                    check_lp=check_lp, check_assembly=check_assembly)
+    extra = dict(check_assembly=True) if check_assembly else {}
     if trial:
         from benchmarks.fin_clock_trial import recover
         extra["material_trial"] = recover(rod, runs, relative, filters, data, hulls, allowance, FIELDS,

@@ -3190,3 +3190,47 @@ comparison. Different search paths need not visit the same boxes.
 合成目标余量约 1.352e−7 µK。65 ppm 用新界可条件排除 1 µK，66 ppm
 两项均未决，67.2 ppm 虽未搜完仍有独立的相容试值。旧 65 ppm 的
 21 盒待判保留作对照，不同搜索路径的叶盒未必相同。
+
+### Check signed LP rows at fixed filter inputs / 固定滤波输入复核约束组装
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror - <<'PY'
+from benchmarks.fin_clock_material import compare
+row = compare(6.6e-5, budget=1, coherent=True, check_lp=True,
+              sharp=True, variance=True, check_assembly=True)
+print(row["generated"]["audits"][0])
+PY
+```
+
+The synthetic 66 ppm root LP gives approximately
+[0.39180919103409, 0.39180919103470] µK on one stack. One visit leaves
+the fit unresolved. This command checks assembly alone with floating
+spatial inputs. Add audit_space=True to check spatial trials as well.
+
+With check_assembly and check_lp, take the binary complex responses,
+Jacobians, variation and error bounds, material hull, targets, timing
+box and limit as supplied. For one run let P remove a separate constant
+per channel. Put X = P [Re z, −Im z], L = (XᵀX)⁻¹Xᵀ and δ = target − Re z
+in µK. Compute Lδ rationally. Bound ‖L‖ above from the two eigenvalues
+of the Gram matrix. For a unit-drive variation vector bounded componentwise
+by v including the material terms, write c = ‖L‖ ‖v‖. The departure r of
+the fitted complex drive from one satisfies
+
+    r ≤ ‖Lδ‖ + ‖L‖ √n limit + c(1+r).
+
+Require c < 1. Apply the resulting bound to the cross terms. For each
+row include the largest rounding discrepancy among its eight complex
+products after taking the real part. The weights are a convex combination.
+Convert both rational right sides upward, then check the LP as above.
+This still assumes upstream filter, hull and timing box bounds.
+
+66 ppm 合成根盒单次访问得到约 [0.39180919103409, 0.39180919103470]
+µK，未决。此例空间输入用浮点，另加 audit_space=True 可复核空间试解。
+开启 check_assembly 和 check_lp 后，固定二进制响应、导数、变化与误差界、
+材料凸包、目标、钟差盒及限值。P 按通道分别去均值，X 为投影后的两列
+驱动矩阵，L 为其左逆，δ 为目标减标称实部。精确计算 Lδ，用二阶格拉姆
+矩阵特征值包围左逆范数。v 包含材料影响，驱动偏离量 r 满足上式。
+要求 c 小于一，再将 r 上界用于交叉项。每行计入八个复乘积实部最大的
+舍入差，因为角点权重构成凸组合。两个有理右端均向上舍入，再检查
+已组装的线性规划。上游滤波、材料凸包和钟差分盒仍另计。
