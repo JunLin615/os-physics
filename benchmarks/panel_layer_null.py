@@ -29,10 +29,9 @@ def _smooth(denominator):
     return np.array([[row["rise_K"], row["radius_K"]] for row in rows])
 
 
-def compare(nx, ny, denominator=16, steps=(4, 16)):
-    if (min(nx, ny) < 2 or denominator < 1 or nx % denominator
-            or len(steps) != 2 or not 0 < steps[0] < steps[1]):
-        raise ValueError("align source, use at least two cells per axis and increasing step counts")
+def spectrum(nx, ny, denominator):
+    if min(nx, ny) < 2 or denominator < 1 or nx % denominator:
+        raise ValueError("align source and use at least two cells per axis")
     x, X = _axis(nx, True)
     y, Y = _axis(ny, False)
     rate = y[:, None]+x
@@ -45,6 +44,14 @@ def compare(nx, ny, denominator=16, steps=(4, 16)):
     steady = lateral[:, None]*axial/rate
     zones = np.array([steady*(X.T@_weights(nx, lo, hi))
                       for lo, hi in ((1-depth, 1-.5*depth), (1-.5*depth, 1.))])
+    return rate, zones
+
+
+def compare(nx, ny, denominator=16, steps=(4, 16)):
+    if len(steps) != 2 or not 0 < steps[0] < steps[1]:
+        raise ValueError("use increasing step counts")
+    rate, zones = spectrum(nx, ny, denominator)
+    depth = 1/denominator
     memory = .001*(np.exp(-9)-np.exp(-11))/2
     grid = (zones*_gain(rate)).sum(axis=(1, 2))+memory
 
