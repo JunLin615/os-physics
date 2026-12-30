@@ -1571,3 +1571,43 @@ comparisons exclude arithmetic error, manufacturing and timing tolerances.
 已分离的窗口剔除矛盾组合。窗口重叠不确定先后。核验峰力、释放时限
 及全域温度高于冷浴，此后自由冷却不再进入。默认顺序为左、中、右，
 同时镜像两组浴温则反转。合成精确间隙对照未包舍入、加工和触发误差。
+
+### Move the three gaps together / 三杆间隙一起移动
+
+```sh
+python -m benchmarks.axial_release_order --common-pm -.05 .05 --panels 4
+python -m benchmarks.axial_release_order --gap-vertices-pm .2 .2 .2
+```
+
+Add a fixed offset to the series gaps. Each repeated gap-vertices-pm is
+a vertex of one convex hull in picometres. Alternatively split one common
+offset across panels. Compare release order inside each panel before
+intersecting the lists of strictly ordered pairs. Entry times are relative
+to 6 s, releases relative to the later switch. Positive offsets delay
+free entry. For negative offsets start the comparison earlier, using
+the lower detached speed at 6 s to cover the entire negative shift.
+Bound the initial clearance by integrating between endpoint speeds.
+Use all paired offsets in the projected secant. At the switch require
+the all-active linear solution to be strictly positive for every allowed
+diagonal. This implies full contact by uniqueness of the linear
+complementarity solution for the actual secant diagonal. Test the
+bootstrap cap over all subsets. Failure of a sufficient test leaves
+the comparison open.
+
+With ±0.05 pm a single panel resolves no order. Four recover left before
+centre before right even though the separate release envelopes overlap.
+At fixed +0.2 pm the right releases before the centre, reversing that
+pair relative to zero correction. Picometre fractions here describe a
+synthetic sensitivity experiment, without evidence of such machining
+accuracy. This does not resolve the original unequal-bath trajectory.
+
+各间隙按皮米加固定偏差。重复给定三元顶点构成凸包，或将一个共同偏差
+区间分格，先逐格定序，再取严格先后关系的交集。进入时间相对 6 秒，
+释放相对换浴。负偏差用 6 秒自由速度下界回推至仍脱开的时刻，按两端速度
+积分包住初始余隙，投影割线保留偏差组合。换浴时要求所有允许对角下全
+活动线性解均严格为正，由实际割线对角下线性互补解唯一性知均受压。
+试力上限检查全部子集。充分条件失败仍未决。
+
+共同 ±0.05 皮米整格不能定序，四格虽有跨格时间范围交叠，仍得到左先于中、
+中先于右。固定 +0.2 皮米则右先于中，与零修正相反。这是合成灵敏度对照，
+无对应加工精度依据，也未确定原异浴轨迹。
