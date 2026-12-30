@@ -6165,3 +6165,48 @@ relaxed work matching only.
 两条合成轨迹同段匀速反向横跨 10 mm，各携带 1 J，单项均允许 1 J。
 零容差下联合判据只允许中点，匹配为 0 J。容差 5 mm 时允许半段，
 可匹配 0.5 J。仅适用于放松匹配模型。
+
+### One continuous delay for all shoe points / 所有鞋点共用一个连续时延
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+PYTHONPATH=.:tests python -Werror -m unittest test_shoe_lag_interval test_shoe_clock_flow
+python -Werror -m benchmarks.shoe_lag_interval ../insulated.json ../shifted.json ../insulated-motion.json ../shifted-motion.json --offset-fm 603/1024 --tolerance-fm 1 --depth 6 --lags -0.0009765625 1/1024 --divisions 2
+```
+
+The interval study uses the same fixed friction radii, inherited shear
+and conflict flags as the fixed delay study. Split the continuous delay
+range in leg durations into closed cells. Each endpoint and midpoint
+gives a lower witness for the maximum of the relaxed matching problem.
+For an upper bound, project each pair of rate panels onto reference
+time over the whole delay cell. Extend the trial rate line to its most
+favorable delay at each time and cap the integral by the panel energy
+capacity. After clearing positive chart denominators each position
+inequality has degree at most four in time and two in delay. Bound it
+above by taking the largest delay Bernstein control for each time
+coefficient. This allows different favorable delays within a cell.
+Keep unresolved time spans in the upper flow. Sum over all shoe
+points **before** maximizing across cells.
+
+Synthetic constant rates of 1 J per leg, with trajectories over
+successive legs, require +1 and −1 legs respectively for two shoe
+points to align at zero tolerance. Splitting [−1,1] at zero reduces
+the ceiling from 2 J to the attainable 1 J. For two same-leg paths
+with half-width travel and opposite quarter-width offsets the only
+delays allowing positive work are ±1/2. The exact maximum is 0.5 J
+and eight cells enclose it in [0.5,0.75] J. The gap remains open.
+This measures compatibility of work envelopes. It neither determines
+actual heat error nor accounts for unknown position rounding or clock drift.
+
+沿用定时延试验的固定摩擦半径、继承剪应力和冲突标记。以等长段为时间
+单位，将连续时延范围分成闭区间。在端点与中点求放松匹配最大值的下界
+见证。上界对每对流率片投影出所有可能基准时刻，按最有利时延延拓试验侧
+流率直线，并限制在该片流率积分容量内。坐标约束消去正分母后对时间至多
+四次，对时延至多二次。逐个时间系数取时延 Bernstein 控制值最大项，
+允许同区间内各用有利时延，保留时间未决段。先加总所有鞋点再取区间最大。
+
+合成恒流率每段 1 J，两点轨迹各跨邻段、零容差各需 +1 和 −1 段时延。
+将 [−1,1] 从零切开，上界从 2 J 降到可达的 1 J。同段半宽行程、
+相反四分之一宽偏置时，只有 ±1/2 段时延允许正匹配，精确最大值 0.5 J，
+八区间包络 [0.5,0.75] J，仍有未决差。仅检验功包络相容性，实际热误差、
+位置舍入与时钟漂移待查。

@@ -14,7 +14,7 @@ from .shoe_work_overlap import overlap
 from .shoe_work_rates import profile, minimum
 
 
-def controls(row, start, stop):
+def _polynomials(row, start, stop):
     """Quadratic Bernstein numerator and denominator controls on [start,stop]."""
     nodes = ((0., 0.), (.01, 0.), (0., .01), (.01, .01))
     values = [[Q()]*3 for _ in range(3)]
@@ -26,6 +26,12 @@ def controls(row, start, stop):
             w = c+l*(x+y)/2+q*x*y
             for out, coord in zip(values, (*nodes[node], 1)):
                 out[i] += Q(coord)*w
+    return values
+
+
+def controls(row, start, stop):
+    """Validate positivity before division or comparison on a physical interval."""
+    values = _polynomials(row, start, stop)
     if min(values[2]) <= 0:
         raise ValueError("positive chart denominator controls required")
     return values
@@ -42,8 +48,13 @@ def product(a, b):
 
 def constraints(left, right, start, stop, tolerance, y_window=None):
     """Require all four polynomials to be nonnegative."""
-    a, b, d = controls(left, start, stop)
-    u, v, e = controls(right, start, stop)
+    yield from _inequalities(controls(left, start, stop), controls(right, start, stop),
+                             tolerance, y_window)
+
+
+def _inequalities(first, second, tolerance, y_window):
+    a, b, d = first
+    u, v, e = second
     scale = product(d, e)
     symmetric = (-tolerance, tolerance)
     for x, y, interval in ((a, u, symmetric if y_window is None else y_window), (b, v, symmetric)):

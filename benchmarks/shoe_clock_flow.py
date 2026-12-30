@@ -93,7 +93,7 @@ def inherit(rows, lookup, side, flags):
         yield dict(row, rate=rate)
 
 
-def study(reference, trial, before, after, *, tolerance_fm=1, depth=6, offset_fm=0, lag=0):
+def inherited_runs(reference, trial, before, after):
     compare(reference, trial)
     settings = reference["inputs"]
     if settings["strip_order"] != 2 or settings["cuts_m"] != [1e-5, 2e-5, 3e-5]:
@@ -105,6 +105,11 @@ def study(reference, trial, before, after, *, tolerance_fm=1, depth=6, offset_fm
         lookup, history = links(motion)
         histories.append(history)
         runs.append(list(inherit(rows, lookup, side, flags)))
+    return runs, histories, flags
+
+
+def study(reference, trial, before, after, *, tolerance_fm=1, depth=6, offset_fm=0, lag=0):
+    runs, histories, flags = inherited_runs(reference, trial, before, after)
     result = evidence(*runs, Q(tolerance_fm, 10**15), depth,
                       shift=Q(offset_fm)/10**15, lag=lag, markings=flags)
     return dict(**result, histories=histories, flags={k: sorted(ids) for k, ids in flags.items()})
