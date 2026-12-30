@@ -3,6 +3,7 @@ from math import pi
 
 import numpy as np
 
+from .fin_contact import _line
 from .fin_delay import solve as delay, _transfer
 from .fin_loaded import _array, _positive
 
@@ -70,7 +71,7 @@ def _arc(z, angle):
             abs(z)*np.cos(np.maximum(0., a-angle)))
 
 
-def _raw(run, report, trial, extra=0.):
+def _raw(run, report, trial, extra=0., spread=0.):
     from scipy.optimize import linprog
 
     f = report["frequency_Hz"]
@@ -89,6 +90,9 @@ def _raw(run, report, trial, extra=0.):
         d = error+2*abs(phase)*np.sin(angle/2)*r
         if key=="bead":
             d += extra*(abs(complex(x,v))+r)
+        elif spread:
+            p,q,s = report["bead"]["phasor_K"]
+            d += abs(phase)*spread*(abs(complex(p,q))+s)
         parts.append((phase*scale,y,error,angle,y-d-high+z.real,y+d-low+z.real))
     phase,y,error,angle,lower,upper = map(np.concatenate,zip(*parts))
     span = np.arange(len(y))<len(run["span"])
@@ -139,34 +143,63 @@ def _clock_run(run, rate, width, offset):
     return adjusted,report,extra
 
 
-def _clock(runs, *, contact_W_K, lead_W_K, bead_capacity_J_K, lead_capacity_J_K,
-           delay_s, rate_ppm, resolution_s, resolution_ppm, lead_side_W_K=0.):
-    """Conditional AC cover for independently known material parameters."""
-    base = dict(contact_W_K=_positive(contact_W_K),lead_W_K=_positive(lead_W_K),
+def _properties(*, contact_W_K, lead_W_K, bead_capacity_J_K, lead_capacity_J_K,
+                lead_side_W_K=0.):
+    return dict(contact_W_K=_positive(contact_W_K),lead_W_K=_positive(lead_W_K),
                 bead_capacity_J_K=_positive(bead_capacity_J_K),
                 lead_capacity_J_K=_positive(lead_capacity_J_K,zero=True),
                 lead_side_W_K=_positive(lead_side_W_K,zero=True))
+
+
+def _spread(omega, centre, slope, width, min_contact):
+    """Bound S/B on one affine material segment, preserving common scale."""
+    if not width:
+        return 0.
+    b,g = centre["lead_W_K"],centre["contact_W_K"]
+    db,dg = slope["lead_W_K"],slope["contact_W_K"]
+    z = (centre["lead_side_W_K"]+1j*omega*centre["lead_capacity_J_K"])/b
+    dz = slope["lead_side_W_K"]+1j*omega*slope["lead_capacity_J_K"]-z*db
+    line = _line(z.imag,z.real)
+    value = (b*line+1j*omega*centre["bead_capacity_J_K"])/g
+    change = db*line+1j*omega*slope["bead_capacity_J_K"]-dg*value
+    # b_new |F(z_new)-F(z)| <= width |dz|/3 in the right half plane.
+    return width*(abs(change)+abs(dz)/3)/min_contact
+
+
+def _clock(runs, *, delay_s, rate_ppm, resolution_s, resolution_ppm,
+           material_path=None, **properties):
+    """Joint AC cover over a shared clock and an optional material segment."""
+    base = end = _properties(**properties)
+    limit,ds = 0.,1.
+    if material_path is not None:
+        end = _properties(**dict(base,**material_path["end"]))
+        limit,ds = 1.,_positive(material_path["resolution"])
+    slope = {k:end[k]-x for k,x in base.items()}
     a,b = _array(delay_s).tolist()
     u,v = _array(rate_ppm).tolist()
     if a>b or u>v or u<=-1e6:
         raise ValueError("use ordered clock intervals with positive rate")
     dt,dr = map(_positive,(resolution_s,resolution_ppm))
-    pending = [(a,b,u,v)]
+    pending = [((a,b),(u,v),(0.,limit))]
     cells = []
     visited = 0
     while pending:
-        a,b,u,v = pending.pop()
+        box = pending.pop()
         visited += 1
-        delay_mid,ppm = (a+b)/2,(u+v)/2
-        trial = dict(base,delay_s=delay_mid)
+        mid = [(x+y)/2 for x,y in box]
+        radii = [max(m-x,y-m) for (x,y),m in zip(box,mid)]
+        delay_mid,ppm,s = mid
+        trial = {k:(1-s)*x+s*end[k] for k,x in base.items()}
+        trial["delay_s"] = delay_mid
+        min_g = min((1-h)*base["contact_W_K"]+h*end["contact_W_K"] for h in box[2])
         status = "witness"
         for run in runs:
-            data,row,extra = _clock_run(run,1+ppm*1e-6,max(ppm-u,v-ppm)*1e-6,
-                                        max(delay_mid-a,b-delay_mid))
+            data,row,extra = _clock_run(run,1+ppm*1e-6,radii[1]*1e-6,radii[0])
             if any(row[k]["status"]!="outer_bound" for k in ("span","bead")):
                 status = "unresolved"
                 continue
-            result = _raw(data,row,trial,extra)
+            spread = _spread(2*pi*row["frequency_Hz"],trial,slope,radii[2],min_g)
+            result = _raw(data,row,trial,extra,spread)
             if result["status"]=="excluded":
                 status = "excluded"
                 break
@@ -174,16 +207,20 @@ def _clock(runs, *, contact_W_K, lead_W_K, bead_capacity_J_K, lead_capacity_J_K,
                 status = "unresolved"
         if status=="excluded":
             continue
-        if b-a<=dt and v-u<=dr:
-            cells.append(dict(delay_s=[a,b],rate_ppm=[u,v],midpoint=status))
-        elif (b-a)/dt >= (v-u)/dr:
-            if not a<delay_mid<b:
-                raise ArithmeticError("delay resolution below machine spacing")
-            pending.extend([(delay_mid,b,u,v),(a,delay_mid,u,v)])
-        else:
-            if not u<ppm<v:
-                raise ArithmeticError("rate resolution below machine spacing")
-            pending.extend([(a,b,ppm,v),(a,b,u,ppm)])
+        sizes = [(y-x)/step for (x,y),step in zip(box,(dt,dr,ds))]
+        if max(sizes)<=1:
+            cell = dict(delay_s=list(box[0]),rate_ppm=list(box[1]),midpoint=status)
+            if material_path is not None:
+                cell["fraction"] = list(box[2])
+            cells.append(cell)
+            continue
+        i = sizes.index(max(sizes))
+        x,y = box[i]
+        m = mid[i]
+        if not x<m<y:
+            raise ArithmeticError("clock or material resolution below machine spacing")
+        for child in ((m,y),(x,m)):
+            pending.append(box[:i]+(child,)+box[i+1:])
     return dict(cells=cells,visited=visited)
 
 
