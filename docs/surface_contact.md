@@ -2819,3 +2819,22 @@ release 另计开离耗散。此算例逐当前前沿平衡，未联算热反馈
 −27.82 µN。一级撤离及返回耗散 14.250 和 2.332 nJ。峰值自由残差
 低于 10⁻¹⁰ N。冻结公共剖分另有求积变化，两者差异不能单独归因于
 重平衡。合成结果仍对加密敏感，配对超限。
+
+#### Heat through withdrawal / 撤离返热
+
+`python -m benchmarks.shoe_strip_coupled` enables ramp heat feedback.
+Deposit the chosen fraction of the two disjoint loss fields on the
+shoe during each thermal iteration. Preparation, withdrawal, open
+translation and reclosure each take 1 ms. The backward Euler solve
+uses interval energy and endpoint exchange. It cannot resolve the
+time of generation or exchange before opening. On one brick with
+level 0 and full return, 1, 2 and 4 steps per normal leg give
+13.258, 13.890 and 14.342 nJ during withdrawal. Four steps give
+1.384 nJ on return. Step heat imbalance stays below 4×10⁻¹⁷ J.
+Mesh, timing and partner validity remain unresolved.
+
+每次热迭代按给定份额将开离与末态闭合两块不重叠耗散返给鞋块。准备、
+撤离、开离横移、重闭合各 1 ms。后向欧拉用区间能量和末端热交换，
+未分辨发热时刻和开离前换热。单砖零级全返热，法向每程 1、2、4 步
+撤离返热 13.258、13.890、14.342 nJ。四步重闭合返热 1.384 nJ。
+单步热账差小于 4×10⁻¹⁷ J。网格、时序及配对有效性仍未决。

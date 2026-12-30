@@ -64,8 +64,6 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
     u = np.zeros_like(base)
     history, rows = [], []
     if durations_s is not None:
-        if ramp:
-            raise ValueError("ramp equilibrium currently excludes thermal coupling")
         if (np.shape(durations_s) != np.shape(shifts_m) or not np.isfinite(durations_s).all()
                 or np.min(durations_s) <= 0 or not 0 <= fraction <= 1
                 or not 0 <= slope_W_KN < math.inf or not 0 < tolerance_K < math.inf):
@@ -87,7 +85,9 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
             tangent = relative[:, 1:]
             trial = -patch["kt_Pa_m"]*tangent
             shear = integrate(yz, local, pressure, trial, mu, patch["kt_Pa_m"], level,
-                              history=history, entry=entry, ramp=ramp, work=not ramp)
+                              history=history, entry=entry, ramp=ramp,
+                              work=not ramp or durations_s is not None,
+                              release=ramp and durations_s is not None and bool(history))
             normal = operator(x[nodes], local, pressure, 1.) @ np.ones(len(nodes))
             forces = np.zeros_like(x)
             forces[nodes, 0] = -normal
@@ -103,6 +103,8 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
                 exchange = operator(x, faces, signed, slope_W_KN)
                 deposited = np.zeros(len(x))
                 deposited[nodes] = fraction*np.array(shear["nodal_loss_J"])
+                if ramp and history:
+                    deposited[nodes] += fraction*np.array(shear["nodal_opening_loss_J"])
                 A = diags(cap)+dt*(H+exchange)
                 target = _sparse.factor(A, "check thermal storage")(cap*previous+deposited)
                 heat_error = float(np.max(abs(target-rise)))
@@ -116,7 +118,7 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
                 u[free] -= relaxation*solve(residual[free])
             if durations_s is not None:
                 rise += relaxation*(target-rise)
-        if ramp:
+        if ramp and durations_s is None:
             shear = integrate(yz, local, pressure, trial, mu, patch["kt_Pa_m"], level,
                               history=history, entry=entry, ramp=True, release=bool(history))
         if durations_s is not None:
