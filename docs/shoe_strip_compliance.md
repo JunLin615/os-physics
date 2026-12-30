@@ -4742,3 +4742,16 @@ capacity_audit 下查 records。逐正功片保存材料点、面节点、相对
 跨路径须另按几何与时间配对，重新配对或分片改变时可能无法对应。
 已有运动可用上文 --details 命令。两项舍入检查仅分别允许单次功或两端
 累计值各舍入一次，不包括更早运算误差。逐片记录可能较大。
+
+When both reports include capacity audits, shoe_partner_contrast also
+returns capacity_changes on the seed and final paths. Match only unique
+keys with exactly equal source and allocation bins, shoe material
+coordinates, face node order and normalized time endpoints. Report all
+unmatched piece numbers on each side, including ambiguous duplicates.
+Changes refer only to this matched subset. Matching a face does not
+prove equality of the moving partner's barycentric position.
+
+两份报告都有容量明细时，差分工具另给初始和末路径的 capacity_changes。
+只匹配两侧均唯一且源格、分配格、鞋材料坐标、面节点顺序、相对时间端点
+全部相等的片。分别列出其余编号，包括重复键。变化只针对已配对部分。
+面相同不保证运动配对点的重心坐标相同。
