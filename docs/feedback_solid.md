@@ -1654,3 +1654,28 @@ of attraction, stability or completeness of the candidate list.
 奇分量欧氏范数随节点数而变。每张网格独立搜索稳态。按已有全场
 1 µK 分离尺度与自由节点 1 nW 热平衡门槛共同匹配。即使所搜候选中
 恰有一个匹配，也未证明吸引域、稳定性或候选完整性。
+
+### Depth and time together / 厚度与时间联合变化
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.feedback_solid_joint --n 2 --depth 1
+python -Werror -m benchmarks.feedback_solid_joint --n 2 --depth 1 --blocks 4
+```
+
+Repeat both reflected starts on a rectangle of depth counts and initial
+time blocks, doubling each independently. Compare final rises on exactly
+coincident free coordinates only. The interaction is the time change on
+the finer mesh minus that on the coarser mesh. Inspect same_time_grid
+before interpreting zero differences. Adaptive retries can produce
+identical accepted grids. In the first synthetic run the finer mesh
+takes 12 steps both times, while the coarser one takes 4 and 8.
+The largest joint change is about 1.016 K at 0.1 ms. These differences
+are neither error bounds nor evidence of matching steady branches.
+Each run retains its own candidates, retries and unmatched paths.
+
+合成算例分别加倍厚度格数和初始时间分段数，四种组合均重算两个反射初场。
+仅在坐标完全一致的自由节点比较末态温升，交互项为细网格时间变化量减去
+粗网格对应变化量。首例细网格自适应重试后均走 12 步，粗网格分别走 4、
+8 步。零差先查 same_time_grid。0.1 ms 时联合变化最大约 1.016 K，
+不据此推断误差上界或稳态同支。各次候选、重试和未配对路径分别保留。
