@@ -131,13 +131,14 @@ def moving_robin(start_nm, end_nm, rate_nm_s, dt, counts, order):
     return earlier, later
 
 
-def temporal_robin(start_nm, end_nm, rate_nm_s, dt, counts, order):
+def temporal_robin(start_nm, end_nm, rate_nm_s, dt, counts, order, *, depth=0):
     """Split the pressure polynomial in time at each full-face spatial Gauss site."""
-    from scipy.sparse import diags
+    from scipy.sparse import csr_matrix, diags
 
     grids = np.asarray([start_nm, end_nm, rate_nm_s], float)
     p = (grids.shape[1]-1)//2 if grids.ndim == 3 else 0
     if (not p or grids.shape != (3, 2*p+1, 4*p+1) or not np.isfinite(grids).all()
+            or type(depth) is not int or depth < 0
             or type(order) is not int or order < 2 or not 0 < dt < np.inf
             or len(counts) != 3 or counts[0] != 5*counts[1] or counts[0] % 10 or min(counts) <= 0):
         raise ValueError("expected a registered fixture, positive step and order >= 2")
@@ -147,18 +148,45 @@ def temporal_robin(start_nm, end_nm, rate_nm_s, dt, counts, order):
     bary = np.stack([u, (1-u)*v, (1-u)*(1-v)], axis=1)
     # Normalized reference weights, then physical area per triangle.
     area = .5*(1-u)*np.kron(w, w)*SIZE[0]*SIZE[1]/(40*n*n)
-    a, end, b = [np.einsum("ki,lij,kj->lk", bary, _controls(_refine(g, n)), bary)
-                 for g in grids]
-    b *= dt
-    c = end-a-b
+    start, end, rate = [_controls(_refine(g, n)) for g in grids]
+    data = np.array([start, dt*rate, end-start-dt*rate])
     origin = np.indices((n, 2*n)).reshape(2, -1).T
-    local = np.vstack([bary @ [[0, 0], [1, 1], pos] for pos in ([1, 0], [0, 1])])
-    sites = np.vstack([origin[:, None]+side for side in np.split(local, 2)]).reshape(-1, 2)
-    xy = sites*[.002/n, SIZE[1]/(2*n)]+[.018, 0.]
-    H = basis(np.column_stack([xy, np.zeros(len(xy))]), counts, "P1")
+    triangles = np.vstack([origin[:, None]+[[0, 0], [1, 1], pos] for pos in ([1, 0], [0, 1])])
+    children = _children()
 
-    def matrix(start, finish):
-        moment = _weighted(a, b, c, np.full_like(a, start), np.full_like(a, finish))
-        return H.T @ diags((.4e3*area*moment).ravel()) @ H
+    def batches(blocks, corners, level):
+        # Bernstein coefficients in space and time. Strictly nonpositive
+        # blocks are open. Only mixed blocks need extra spatial subdivision.
+        a, b, c = blocks
+        controls = np.stack([a, a+.5*b, a+b+c])
+        possible = controls.max(axis=(0, 2, 3)) > 0
+        split = possible & (controls.min(axis=(0, 2, 3)) < 0) & (level < depth)
+        accepted = np.flatnonzero(possible & ~split)
+        batch_size = max(1, 65536//(order*order))
+        for k in range(0, len(accepted), batch_size):
+            ids = accepted[k:k+batch_size]
+            yield blocks[:, ids], corners[ids], level
+        mixed = np.flatnonzero(split)
+        for k in range(0, len(mixed), 512):
+            ids = mixed[k:k+512]
+            sub = children @ blocks[:, ids, None] @ children.transpose(0, 2, 1)
+            pts = children @ corners[ids, None]
+            yield from batches(sub.reshape(3, -1, 3, 3), pts.reshape(-1, 3, 2), level+1)
 
-    return matrix(1., 0.), matrix(0., 1.)
+    size = np.prod(np.asarray(counts)+1)
+    earlier = later = csr_matrix((size, size))
+    for blocks, corners, level in batches(data, triangles, 0):
+        a, b, c = np.einsum("ki,mlij,kj->mlk", bary, blocks, bary)
+        sites = (bary @ corners).reshape(-1, 2)
+        xy = sites*[.002/n, SIZE[1]/(2*n)]+[.018, 0.]
+        H = basis(np.column_stack([xy, np.zeros(len(xy))]), counts, "P1")
+        for previous in (True, False):
+            first = np.full_like(a, float(previous))
+            moment = _weighted(a, b, c, first, 1-first)
+            weight = (.4e3*area*moment/(4**level)).ravel()
+            block = H.T @ diags(weight) @ H
+            if previous:
+                earlier = earlier+block
+            else:
+                later = later+block
+    return earlier, later

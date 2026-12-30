@@ -2173,3 +2173,41 @@ zero. Overlap provides no guarantee of accuracy.
 同时启用两项检查时，`heat_difference_J` 为各步移动换热量减去独立
 区间。`outside_heat_steps` 列出差值不包含零的步号，从 1 开始。
 区间重叠也不能保证精度。
+
+### Refining a narrow pressure front / 细分狭窄受压前沿
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for d in 0 3 6; do
+  python -m benchmarks.fixture_live --density 2700 --steps 2 --plane 1 --layers 1 \
+    --mechanical-layers 1 --duration-s 6e-6 --heat-depth 7 --cut-order 12 \
+    --heat-space-order 4 --front-depth "$d"
+done
+```
+
+With `--heat-space-order`, `--front-depth` subdivides triangles
+whose space-time Bernstein coefficients include both signs. Retain
+the same P2 polynomial and P1 thermal mesh. Skip triangles with no
+positive coefficient. Split each mixed triangle into four, transferring
+its control values and physical coordinates together. At the selected
+depth integrate any remaining mixed triangles using the specified
+spatial order. The process can still miss narrow patches and can
+cost 4 to the depth for a front sweeping across the shoe. An analytic
+compressed disk invisible both at nodes and at the initial quadrature
+sites tests the subdivision.
+
+在 `--heat-space-order` 路径中，`--front-depth` 对时空 Bernstein
+系数含正负两种符号的三角形细分。保持原 P2 多项式与 P1 热网格。
+没有正系数的区域跳过。每个混合三角形分为四片，同步传递控制值和
+物理坐标。末层仍为混合时按指定空间阶次求积，仍可能漏掉窄斑。
+前沿扫过整个鞋面时计算量可随深度按 4 的幂增长。另以节点和初始
+求积点均未命中的受压圆盘作解析对照。
+
+At fixed order 4, consistent heat moves from 503.32631 to
+515.03820 to 515.08515 pJ. Both steps lie outside the independent
+bounds at depths 0 and 3. At depth 6 both overlap. The two-point
+time rule on cut triangles gives 515.08497 pJ.
+
+固定四阶，一致热容的换热量依次为 503.32631、515.03820、
+515.08515 pJ。零层与三层时两步均落在独立区间之外，六层时
+两步均重叠。按受压区切分后用时间两点高斯得到 515.08497 pJ。
