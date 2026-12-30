@@ -3879,3 +3879,47 @@ this correction. Pure stress calculations above are unchanged.
 在 z 趋零时趋于 5000 每秒。该组合改用 5000，仍与原时域界求交。
 弃用 #1311 至本更正前该组合的 impulse_radius_m 与 best_enclosure_m。
 上方纯应力数据不受影响。
+
+### Finite history weighting / 有限历程加权
+
+Repeat the two staggered commands above with --average. Multiply each
+modal impulse by exp(−σt) and the corresponding averaged residual by
+exp(σt), with t the age at closure. The output is unchanged. For
+nonnegative σ in 1/s, write k=200+σ, a=d+2σ and b=x+σ(d+σ).
+The shifted response now has denominator (s+k)(s²+as+b), with
+numerator 200x. The same energy identity bounds its squared norm by
+
+    20000 x² (k+a) / [k a b (b+k a+k²)]
+    ≤ 20000 x (k+a) / [k a (b+k a+k²)].
+
+For each sampled σ, use rational quadratic positivity for x>0 to choose
+an integer upper bound on the latter. Each step's nonnegative residual
+work uses the largest squared weight on that step. Multiply the running
+sum including that step by an upper bound on exp(2σh). For 2σh≤0.8,
+invert the degree-19 alternating lower polynomial for exp(−2σh) and
+round cumulative work upward to a multiple of 10⁻³⁶ J s.
+
+Inspect weighted for all 17 rates and selected_rate_per_s for the
+smallest product of gain and weighted work on this list. Intersect
+with earlier bounds. The degree-two z radii at 125, 75 and 20 per
+second respectively are 8.274, 27.940 and 55.310 µm. The largest
+rate, 400 per second, gives over 0.26 m in the last gate because it
+overweights the oldest residuals. No continuous optimum is claimed.
+
+复算上述两条带 --average 的错窗命令。以关窗时刻回看年龄 t，脉冲响应
+乘 exp(−σt)，残差乘 exp(σt)，乘积不变。按上式对每个非负 σ 用有理
+二次多项式正性确定平方积分整数上界。每步残差余功按该步最大权重
+平方累计。2σh 不超过 0.8 时，对负指数取 19 次交错级数下界的倒数，
+累积量向上舍入至 10⁻³⁶ J s 的整数倍。weighted 保留全部 17 个速率，
+selected_rate_per_s 仅为其中使增益与余功乘积最小的速率。与已有界
+求交。二阶 z 三窗取 125、75、20 每秒，半径为 8.274、27.940、
+55.310 µm。400 每秒过重强调早期残差，末窗半径超过 0.26 m。
+未求连续最优。
+
+At degree three and two steps/ms, the selected rates are 200, 100,
+20 per second. The z radii fall to 2.678, 14.777 and 34.1815 µm.
+The final z interval still spans −6.14 to +62.22 µm. These shifts
+apply to pure stress work only.
+
+三阶每毫秒两步，三窗选中 200、100、20 每秒。z 半径缩至 2.678、
+14.777、34.1815 µm，末窗仍跨 −6.14 至 +62.22 µm。此处只用纯应力余功。
