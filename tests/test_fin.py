@@ -56,3 +56,15 @@ class Fin(unittest.TestCase):
                     dict(image_pairs=True), dict(initial_modes_K=[[1.]])):
             with self.assertRaises(ValueError):
                 os_physics.solve(dict(data, **bad))
+
+    def test_clock_gaps_and_images(self):
+        t = np.array([0, 1, 11, 70, 71, 204, 450])/100
+        a = 300+np.cos(12*t)
+        args = (t, a, 1., .2, 1., .09, 300., 302., [.5, -.12], .1, .1, 8)
+        exact = solve(*args)
+        grid = solve(*args, clock_Hz=100)
+        for key in exact:
+            np.testing.assert_allclose(grid[key], exact[key], rtol=0., atol=2e-12)
+        for clock in (1, 0, True, 100.):
+            with self.assertRaises(ValueError):
+                solve(*args, clock_Hz=clock)

@@ -49,3 +49,24 @@ uses no measured data. See the [separate scored records](fin_holdout.md).
 遗漏镜像绝对质量几何界、含样点间的边界误差及随散热衰减的初场误差。
 长时间可增加镜像组数检查尾界。每组工作量随采样数平方增长。半径
 不含浮点舍入、小散热泰勒余项、物性与模型误差。实测对照另见上链。
+
+## Exact sample ticks / 整数采样时钟
+
+```sh
+python -c 'import json; print(json.dumps(dict(json.load(open("examples/fin.json")),clock_Hz=100)))' | os-physics - --fields temperature_K
+```
+
+Optional positive integer clock_Hz requests a dense convolution grid.
+Each time must equal an integer tick divided by this rate. Missing
+ticks require no additional measurements. Superpose the initial step
+and slope changes using the integrated ramp for each signed image.
+For N ticks and P image pairs, boundary work is O(PN + N log N)
+with O(N) storage. Use the default segment method for sparse or
+off-grid times. Both methods are causal mathematically. FFT roundoff
+can leak into earlier outputs and is outside radius_K. Compare methods
+before interpreting very small signals.
+
+可指定正整数采样频率，时间须恰为整数计数除以频率。缺失计数仍按
+原相邻记录线性插值。由首值阶跃和斜率跳变叠加响应，按完整计数长度
+分配内存。稀疏或非整数时钟宜用默认逐段方法。快速卷积舍入可能影响
+早期极小信号，未计入半径。

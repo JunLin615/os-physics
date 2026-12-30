@@ -33,9 +33,47 @@ def _moments(t, d, alpha, decay):
     return m, p
 
 
+def _images(L, d, pairs):
+    for j in range(pairs):
+        for x in (2*j*L+d, (2*j+2)*L-d):
+            yield x, (-1)**j
+
+
+def _sampled(t, a, L, d, alpha, gamma, pairs, clock):
+    from scipy.signal import fftconvolve
+    if type(clock) is not int or clock <= 0:
+        raise ValueError("clock_Hz must be a positive integer")
+    tick = np.rint(t*clock).astype(np.int64)
+    if not np.array_equal(tick/clock, t) or not np.all(np.diff(tick) > 0):
+        raise ValueError("times_s must be exact integer ticks divided by clock_Hz")
+    grid = np.arange(int(tick[-1])+1)/clock
+    mass, ramp = np.zeros_like(grid), np.zeros_like(grid)
+    for x, sign in _images(L, d, pairs):
+        m, p = _moments(grid, x, alpha, gamma)
+        mass += sign*m
+        ramp += sign*(grid*m-p)
+    jumps = np.zeros_like(grid)
+    jumps[tick[:-1]] = np.diff(np.diff(a)*clock/np.diff(tick), prepend=0.)
+    result = a[0]*mass[tick]+fftconvolve(jumps, ramp)[tick]
+    result[0] = 0.
+    return result
+
+
+def _direct(t, a, L, d, alpha, gamma, pairs):
+    slope = np.diff(a)/np.diff(t)
+    result = np.zeros_like(t)
+    for i, end in enumerate(t):
+        ages = end-t[:i+1]
+        for x, sign in _images(L, d, pairs):
+            m, p = _moments(ages, x, alpha, gamma)
+            dm = -np.diff(m)
+            result[i] += sign*(a[1:i+1]@dm-slope[:i]@(-np.diff(p)-ages[1:]*dm))
+    return result
+
+
 def solve(times_s, boundary_K, length_m, position_m, diffusivity_m2_s, loss_per_s,
           ambient_K, initial_K, initial_modes_K=(), initial_error_K=0.,
-          boundary_error_K=0., image_pairs=4):
+          boundary_error_K=0., image_pairs=4, clock_Hz=None):
     """Read a fixed internal point at the knots of a linear boundary history."""
     t, a, modes = [np.asarray(x, float) for x in (times_s, boundary_K, initial_modes_K)]
     if (t.ndim != 1 or len(t) < 2 or t[0] != 0 or not np.all(np.diff(t) > 0)
@@ -51,29 +89,23 @@ def solve(times_s, boundary_K, length_m, position_m, diffusivity_m2_s, loss_per_
     q = (np.arange(len(modes))+.5)*math.pi/L
     u = initial_K-ambient_K
     a = a-ambient_K
-    slope = np.diff(a)/np.diff(t)
-    boundary, start, radius = [], [], []
-    for i, end in enumerate(t):
-        ages = end-t[:i+1]
-        y, uniform = 0., 1.
-        for j in range(image_pairs):
-            sign = (-1)**j
-            for x in (2*j*L+d, (2*j+2)*L-d):
-                m, p = _moments(ages, x, alpha, gamma)
-                dm = -np.diff(m)
-                y += sign*(a[1:i+1]@dm-slope[:i]@(-np.diff(p)-ages[1:]*dm))
-                if end:
-                    uniform -= sign*erfc(x/(2*math.sqrt(alpha*end)))
-        # Bound absolute mass, not a signed series acting on changing data.
-        tail = 0.
-        if end:
-            for x in (2*image_pairs*L+d, (2*image_pairs+2)*L-d):
-                # erfc(x/sqrt(4 alpha t)) <= exp(-x²/(4 alpha t)).
-                tail += math.exp(-x*x/(4*alpha*end))/(-math.expm1(-L*(x+L)/(alpha*end)))
-        decay = math.exp(-gamma*end)
-        boundary.append(float(y))
-        start.append(float(decay*(u*uniform+(modes*np.sin(q*d))@np.exp(-alpha*q*q*end))))
-        radius.append(float(tail*(max(abs(a[:i+1]))+abs(u)*decay)
-                            + boundary_error_K + initial_error_K*decay))
-    return dict(temperature_K=(ambient_K+np.array(boundary)+start).tolist(),
-                boundary_rise_K=boundary, initial_rise_K=start, radius_K=radius)
+    args = t, a, L, d, alpha, gamma, image_pairs
+    boundary = _direct(*args) if clock_Hz is None else _sampled(*args, clock_Hz)
+    uniform = np.ones_like(t)
+    for x, sign in _images(L, d, image_pairs):
+        uniform[1:] -= sign*erfc(x/(2*np.sqrt(alpha*t[1:])))
+    # Bound absolute mass, not a signed series acting on changing data.
+    tail = np.zeros_like(t)
+    for x in (2*image_pairs*L+d, (2*image_pairs+2)*L-d):
+        age = alpha*t[1:]
+        tail[1:] += np.exp(-x*x/(4*age))/(-np.expm1(-L*(x+L)/age))
+    decay = np.exp(-gamma*t)
+    start = u*uniform
+    for frequency, amplitude in zip(q, modes):
+        start += amplitude*np.sin(frequency*d)*np.exp(-alpha*frequency**2*t)
+    start *= decay
+    radius = (tail*(np.maximum.accumulate(abs(a))+abs(u)*decay)
+              + boundary_error_K + initial_error_K*decay)
+    return dict(temperature_K=(ambient_K+boundary+start).tolist(),
+                boundary_rise_K=boundary.tolist(), initial_rise_K=start.tolist(),
+                radius_K=radius.tolist())
