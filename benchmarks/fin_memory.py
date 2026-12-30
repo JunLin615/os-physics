@@ -62,6 +62,22 @@ def variation(t, a, alpha, lo, gain, tail, slew):
     return lines
 
 
+def peak_sum(alpha, lo, hi, length):
+    """Bound the sum of individual peak densities, including all reflected images."""
+    if not 0 < lo <= hi < length or not 0 < alpha < np.inf:
+        raise ValueError("check effective spacing, length and diffusivity")
+    total = 1/lo**2
+    for x in (2*length-hi, 2*length+lo):
+        total += 1/x**2+1/(2*length*x)
+    return 6**1.5*np.exp(-1.5)/np.sqrt(4*np.pi)*alpha*total
+
+
+def rough_variation(t, a, peaks, gain):
+    """Bound G*E*A' without assuming a physical slope limit on the near indication."""
+    return [(gain*s+2*peaks*envelope(t, a, s), 2*peaks)
+            for s in (0., .01, .025, .05, .1, .2, .4, .8, 1.)]
+
+
 def missing_knot(t, a, slew):
     """Excess height and area over the ordinary error band for one bad near sample."""
     dt = np.diff(t)
@@ -209,8 +225,9 @@ def _check_cell(A, rhs, fixed, runs, dual, far_outliers):
 
 def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
           lag_s=0., mismatch_s=0., slew=1., skew_s=0., curvature=0., slew_only=False,
-          loss=(1., 1.), k_range=None, dual=False, far_outliers=0, missing_near=False):
-    """Slew in indicated K/s for both channels, curvature in indicated K/s² for TC2."""
+          loss=(1., 1.), k_range=None, dual=False, far_outliers=0, missing_near=False,
+          continuous_near=False):
+    """Slew in K/s (TC3 only under continuous_near), curvature in K/s² for TC2."""
     if (len(runs) != 2 or type(cells) is not int or cells < 1 or not 0 < k < np.inf
             or not all(0 <= x < np.inf for x in
                        (initial_K, near_K, far_K, lag_s, mismatch_s, slew, skew_s, curvature))
@@ -218,6 +235,8 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
         raise ValueError("check runs, cells, conductivity and error allowances")
     if type(far_outliers) is not int or far_outliers < 0:
         raise ValueError("nonnegative integer far outlier count required")
+    if continuous_near and (missing_near or curvature or slew_only):
+        raise ValueError("continuous near band replaces knot, curvature and near slew assumptions")
     low, high = loss
     kmin, kmax = k_range if k_range is not None else (k, k)
     if not (0 < low <= high < np.inf and 0 < kmin <= kmax < np.inf
@@ -268,7 +287,10 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
             peak = 6**1.5*np.exp(-1.5)/np.sqrt(4*np.pi)*alpha/lo**2
             spike = peak*area+tail*height
             lines = [(gain*slew, 0.)]
-            if mismatch_s and not slew_only:
+            if mismatch_s and continuous_near:
+                peaks = peak_sum(alpha, lo, hi, (L-.008)*scale)
+                lines = rough_variation(t, a, peaks, gain)
+            elif mismatch_s and not slew_only:
                 lines = variation(t, a, alpha, lo, gain, tail, slew)
             # Any line is valid at every error level. Select for the 0.1 K question.
             intercept, coeff = min(lines, key=lambda line: line[0]+line[1]*(boundary+height+.1))
@@ -290,6 +312,9 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
                 lag_s=lag_s, mismatch_s=mismatch_s, slew_only=slew_only, slew_K_s=slew, skew_s=skew_s,
                 curvature_K_s2=curvature, interpolation_K=interpolation,
                 min_floor_K=min(r["floor_K"] for r in rows), rows=rows)
+    if continuous_near:
+        result["continuous_near"] = True
+        result["far_slew_K_s"] = result.pop("slew_K_s")
     if missing_near:
         result["near_excess"] = [dict(height_K=h, area_K_s=w) for h, w in spikes]
     if far_outliers:
@@ -321,6 +346,7 @@ if __name__ == "__main__":
     p.add_argument("--far-outliers", type=int, default=0)
     p.add_argument("--missing-near", action="store_true")
     p.add_argument("--far-drift-K-s", type=float)
+    p.add_argument("--continuous-near", action="store_true")
     args = vars(p.parse_args())
     runs = records(args.pop("first"), args.pop("second"))
     rate = args.pop("far_drift_K_s")

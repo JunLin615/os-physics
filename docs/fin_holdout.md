@@ -942,3 +942,33 @@ variable rates agree at these displayed minima only. The latter
 case remains unresolved. The margin excludes assembly roundoff.
 两档中较弱下限，共用漂移 .100185 K，分次独立漂移 .099718 K，
 后者未决。恒速与变速仅在所示最小值上一致，未计组装舍入。
+
+## Release the near slew assumption / 取消近路限速
+
+```sh
+python -Werror -m benchmarks.fin_memory ../50ss1.csv ../50ss2.csv --k-range 12 18 --cells 96 --lag-s 2 --mismatch-s .1 --near-K .011025 --skew-s .01 --loss .9 1 --far-outliers 2 --continuous-near --far-drift-K-s 1e-6
+# Repeat with --loss 1 1.1
+```
+
+Instead of correcting isolated near knots, assume an absolutely
+continuous TC2 indication lying within e+near_K of the measured polygon
+at **every** time, after removing the common zero. No TC2 slope or
+curvature limit is needed. This band is an assumption, not a consequence
+of checking samples. The far slew remains for clock skew. The common
+budget e still limits ordinary TC3 sample errors. Compare with the
+missing-knot study only after noting the change of hypotheses.
+
+Use integration by parts on every finite-rod image. The lossless peak
+density is Cα/x² at distance x, C=6^(3/2)exp(−1.5)/√(4π).
+For each sequence beginning at x with spacing 2H, the sum of reciprocal
+squares is bounded by 1/x²+1/(2Hx) by integral comparison. Use the
+smallest transformed H and the nearest possible first image of each
+family. Replace the single peak in the variation argument by this
+absolute sum and drop the term using physical near slew. The slope
+used for the auxiliary polygon need not bound the unknown true slope.
+
+这里假设近路真实示值绝对连续，扣除零点后在整个时域内与实测折线
+的偏差不超过 e+near_K。仅凭样点无法推出该条件。对全部镜像分部
+积分，按距离平方倒数求峰值之和并用积分估计余项。近路不限斜率
+和曲率，辅助折线斜率仅供构造界。远路仍限速以处理错钟。此处不再
+另放宽近路坏点，与上节假设不同。
