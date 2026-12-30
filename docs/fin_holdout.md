@@ -1813,3 +1813,17 @@ analog bandwidth or the actual sampling schedule.
 位置等间隔，离散行号增量至多两种，用位集合筛选路径后精确消去初相。
 十二组周期上确界为 200.45819 至 200.63593 毫秒，固定修正为
 200.33378 至 200.49423 毫秒。不限制更快刷新，不证明带宽或实际时序。
+
+Add `--shared` for one period but independent phases across all twelve
+channel/run pairs. Intersect **unions** of open spacing intervals before
+selecting a period. The upper limits drop to 200.30558 ms and, with
+fixed corrections, 200.21383 ms. For the first calculation q must
+exceed 1311/2 ticks. At q=13111/20 the output lists first-miss phases
+and skipped edges for each channel. These are witnesses for the relaxed
+edge constraints only. They need not describe a single correction
+history or an actual clock.
+
+加上述选项只共用周期，十二组相位仍可不同。各组先取可行间隔的并集，
+再跨组求交。上确界分别为 200.30558 毫秒、固定修正 200.21383 毫秒。
+输出给出一组漏更新初相及行号，只满足放宽后的边约束，不能确认
+修正历程或实际时钟。
