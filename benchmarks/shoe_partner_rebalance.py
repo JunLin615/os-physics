@@ -53,7 +53,8 @@ def pulse(bank, ratios, group=1):
                 contact=np.repeat(bank["contact"], n, axis=0))
 
 
-def segment_snapshots(bank, pieces, settings, saves, steps, summary, *, insulated=False, midpoint=False):
+def segment_snapshots(bank, pieces, settings, saves, steps, summary, *, insulated=False, midpoint=False,
+                      deposit_capture=None):
     """One representative pulse per positive work segment, on both bodies."""
     from os_physics.thermal_pulses import advance, advance_insulated
     propagate = advance_insulated if insulated else advance
@@ -89,6 +90,10 @@ def segment_snapshots(bank, pieces, settings, saves, steps, summary, *, insulate
         q[ids] = np.r_[piece["shoe_J"]*hat(piece["shoe_yz_m"], settings["plane"]),
                        energy*hat(point, settings["plate_plane"])]
         sources[i].append(q)
+        if deposit_capture is not None:
+            deposit_capture.append(dict(step=i, steps=count, offset_s=float(times[i][-1]),
+                                        step_s=float(dt), platen_yz_m=point.tolist(),
+                                        direction=box))
 
     states = [np.zeros(len(C))]
     out = residual = shoe = 0.
@@ -120,8 +125,9 @@ def segment_snapshots(bank, pieces, settings, saves, steps, summary, *, insulate
     return np.array(states[::stride]), C, out, residual, n, None, summary
 
 
-def weighted_snapshots(rows, settings, *, cap_chord=False, power_ratios=None, contact_steps=1, segment_pulses=False, insulated=False, midpoint=False, capacity_audit=False):
-    if (insulated or midpoint or capacity_audit) and not segment_pulses:
+def weighted_snapshots(rows, settings, *, cap_chord=False, power_ratios=None, contact_steps=1, segment_pulses=False, insulated=False, midpoint=False, capacity_audit=False,
+                       deposit_capture=None):
+    if (insulated or midpoint or capacity_audit or deposit_capture is not None) and not segment_pulses:
         raise ValueError("insulation, midpoint and capacity audit options require segment pulses")
     thermal, pieces = {}, {}
     case = faces({"path": rows}, thermal_capture=thermal, piece_capture=pieces,
@@ -141,7 +147,7 @@ def weighted_snapshots(rows, settings, *, cap_chord=False, power_ratios=None, co
             from .shoe_segment_capacity import summarize
             summary["capacity_audit"] = summarize(pieces["path"],details=True)
         return segment_snapshots(bank, pieces["path"], settings, len(rows), contact_steps, summary,
-                                 insulated=insulated, midpoint=midpoint)
+                                 insulated=insulated, midpoint=midpoint, deposit_capture=deposit_capture)
     plate = assign(pieces["path"], settings["plate_plane"], len(q), cap_chord=cap_chord)
     m = plate.shape[1]
     delta = plate-q[:, -m:]

@@ -4797,3 +4797,41 @@ raw.json、insulated.json、shifted.json。固定初态、热源格和求积点�
 每片质量按符号取最不利端点，用所存数的有理值计算，区间向外舍入，标量取
 最近浮点。即使记录相同也允许独立非负分布，各切点极值未必同时达到。
 不保证滑移律、容量可行、实际功或注热时序正确，保留原告警。
+
+### Where did each representative pulse land? / 各代表脉冲落在哪里？
+
+Use the same report pairs, adding --save for each final motion.
+
+```sh
+python -Werror -m benchmarks.shoe_deposit_moments ../raw.json ../insulated.json ../raw-motion.json ../insulated-motion.json
+python -Werror -m benchmarks.shoe_deposit_moments ../insulated.json ../shifted.json ../insulated-motion.json ../shifted-motion.json
+```
+
+Rebuild the last path and require equality of the capacity audit,
+pulse observations and work with the report. capture follows record
+order. Use the actual step offset and normalized platen point before
+nodal interpolation. Weight time and both platen coordinates by the
+sum of the two stored heat shares, to follow where the work occurred
+on the pair. Compare signed totals and sums of absolute changes by
+source bin and shoe point. Time starts at zero using the stored step
+duration. Differences use rational arithmetic before float display.
+
+outside_time compares the offset with the stored direction interval
+mapped exactly from the piece to the step. no_float_offset lists pieces
+without a binary64 offset in that closed interval and step. max_distance_s
+and sum_distance_J_s use distances to the interval before intersecting
+with the step, the latter weighted by heat. time_defect_J_s encloses
+the signed representative moment minus any moment in those intervals.
+These diagnostics retain full_over pieces. They condition on floating
+inputs, without proving the direction model, work or pairing. They
+exclude nodal allocation rounding, thermal propagation and sensor errors.
+
+同一组报告生成时另加 --save 保存末路径。重算末路径，要求容量明细、
+脉冲观测和功与报告相同。按原顺序保存步内实际时刻和节点分配前归一化
+压板材料点。以两体所存热量之和加权，比较自零时起的时间和压板两坐标
+一阶矩。分别给出净差及按源格与鞋材料点分组的绝对差之和。
+
+把所存方向时间区间精确换到步内，列出代表时刻在区间外、以及区间与该步
+交集不含双精度数的片号。取与步求交前到区间的最大距离和热量加权距离和，
+另给代表时间矩减区间允许时间矩的有符号范围。保留容量超限片。仅以所存
+浮点数为条件，不证明方向模型、真实功、材料配对、节点分配或温度精度。
