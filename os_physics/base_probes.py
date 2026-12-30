@@ -5,7 +5,8 @@ from itertools import combinations
 import numpy as np
 from scipy.linalg import expm
 
-from .base_probe_calibration import common_response, delayed_response, mode_intervals, sensitivity_range
+from .base_probe_calibration import (common_response, delayed_modes, delayed_response,
+                                     mode_intervals, sensitivity_range)
 from .base_probe_line import line_probe
 from .base_probe_patch import patch_probe
 from .frame import _array
@@ -353,7 +354,7 @@ def _window_bounds(windows, times, force, square, decay, projection, gradients, 
 
 
 def _fit_delays(delays, table, basis, readings, windows, times, force, q, velocity,
-                square, decay, phi, axis, tau, initial):
+                square, decay, phi, axis, tau, initial, tail, correction):
     shifted = (windows[None, :, :]+delays[:, None, None]).reshape(-1, 2)
     if not np.all(np.diff(shifted) > 0):
         raise ValueError("shifted exposure collapsed")
@@ -363,7 +364,7 @@ def _fit_delays(delays, table, basis, readings, windows, times, force, q, veloci
         width = np.diff(shifted)[:, 0]/tau
         memory = initial*np.exp(-shifted[:, 0]/tau)*(-np.expm1(-width)/width)
     impulse, peak = _forcing(times, force, times[-1])
-    samples, curvature = [], []
+    samples, curvature, extra = [], [], []
     for point in basis:
         local = phi.reshape(-1, 3, len(square))[point["vertices"]]
         projection = np.einsum("i,j,ijk->k", point["weights"], axis, local)
@@ -373,7 +374,19 @@ def _fit_delays(delays, table, basis, readings, windows, times, force, q, veloci
         # or, equivalently, a difference of speeds divided by the width.
         speed, acceleration, _ = _rates(impulse, peak, square, decay, projection, tau, initial)
         curvature.append(np.minimum(acceleration, 2*speed/np.diff(windows).ravel()))
-    return delayed_response(table, samples, readings, delays, np.array(curvature))
+        if tail is not None:
+            truncation = _truncation(shifted, times, point, axis, len(phi)//3, tail,
+                                     True, False, correction, tau)
+            motion = truncation.pop("window_bounds")
+            extra.append(np.minimum(motion["acceleration_m_s2"],
+                                    2*motion["speed_m_s"]/np.diff(windows).ravel()))
+            samples[-1]["truncation"] = {k: np.reshape(v, values.shape)
+                                         for k, v in truncation.items() if k.endswith("_m")}
+    result = dict(delay_fit=delayed_response(table, samples, readings, delays, np.array(curvature)))
+    if tail is not None:
+        result["all_modes_delay_fit"] = delayed_modes(
+            table, samples, readings, delays, np.add(curvature, extra))
+    return result
 
 
 def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, tail):
@@ -485,10 +498,11 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
                             row["response_uv"], candidate["response_basis"], row["log"]["readings_m"])
                         if "delay_knots_s" in spec:
                             row["delay_knots_s"] = delays.tolist()
-                            candidate["delay_fit"] = _fit_delays(
+                            candidate.update(_fit_delays(
                                 delays, row["response_uv"], candidate["response_basis"],
                                 row["log"]["readings_m"], windows, times, force, q, velocity,
-                                square, decay, phi, axis, tau, y0)
+                                square, decay, phi, axis, tau, y0,
+                                tail if truncation or correction else None, correction))
                 if window_bounds:
                     candidate["window_bounds"] = _window_bounds(
                         windows, times, force, square, decay, projection, gradients, tau, y0)

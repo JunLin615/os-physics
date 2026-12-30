@@ -7154,7 +7154,7 @@ This is a sensitivity check with a hypothetical clock range.
 
 有 fit_response 时可给出严格递增的 delay_knots_s，单位秒。
 正值推迟预测窗，日志均值固定。移窗后须在驱动历史内，滞后初值时刻
-不变。delay_fit 使用保留模态，完整模态结果仍指未移窗情形。
+不变。delay_fit 使用保留模态，all_modes_response 仍指未移窗情形。
 逐节点拟合共用表，各时段两端的支撑都可覆盖全段。各响应基函数
 示值的弦误差以时段长度平方除以八乘曲率界，曲率取全局加速度界
 和两倍速度界除窗宽的较小值。按支撑绝对值扣除余量，分别在两端
@@ -7236,3 +7236,38 @@ Across all compatible pairs the third residual is in [4.6208,8.7696]
 每个滞后均有唯一时偏和可行响应匹配前两窗。两端时偏约 −281.97、
 −138.53 µs，未知滞后时不能唯一识别时偏。第三窗残差始终在
 [4.6208,8.7696] µm 内。沿用上述合成数据和区间运算假设。
+
+### Clock and missing modes together / 时偏和缺失模态联合计算
+
+```sh
+python -Werror -m benchmarks.base_probe_calibration --third --count 2 --delay-cells 16 |
+  os-physics --analysis base_history - --fields relative_probes/side/candidates/0/all_modes_delay_fit
+```
+
+Use truncation_bound or tail_correction with delay_knots_s for
+all_modes_delay_fit. At each delay knot intersect the requested omitted
+mode estimates for each basis reading. Fit the centers, then recheck
+the trial table against the prediction intervals. For the cell lower
+bound take the lower endpoint with positive support weight and the
+upper with negative weight. Add an omitted curvature allowance using
+the smaller of the omitted acceleration cap and twice the speed
+cap divided by gate width. The omitted coordinates start at rest
+and have zero initial indication. The filter cannot increase these
+derivative caps. The witness bounds the peak error from above and
+need not be optimal.
+
+The two retained shear modes miss the entire axial motion. Their
+three-window discrepancy exceeds 40 µm. The complete-basis bracket
+from the truncated run is [0,97.818] µm rounded outward, consistent
+with the much tighter direct calculation above. Subdividing delay
+alone cannot resolve a missing response. Same synthetic mesh,
+fixed patch geometry and lag. No allowance for roundoff.
+
+delay_knots_s 配合 truncation_bound 或 tail_correction 时另查
+all_modes_delay_fit。逐时偏节点相交各响应基的尾模态估计，按区间
+中心拟合，按完整区间复核见证表。分格下界对正权取下端、负权取
+上端。另加尾模态曲率界，取加速度界与两倍速度界除以窗宽的较小者。
+遗漏坐标初始静止且无初始示值，滤波不会放大上述导数界。见证仅给出
+峰差上界。两剪切模态漏掉整个轴向响应，三窗峰差超过 40 µm。
+联合估计完整模态得 [0,97.818] µm，仍未决，与上文直接全模态解相容。
+合成同网格，测区几何与滞后固定，未计舍入。

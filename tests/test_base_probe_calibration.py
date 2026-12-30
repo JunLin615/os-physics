@@ -132,3 +132,38 @@ class Calibration(unittest.TestCase):
             probe.update(fit_response=True, delay_knots_s=delays)
             with self.assertRaises(ValueError):
                 run(data, "base_history")
+
+    def test_joint_tail_and_continuous_delay(self):
+        data = calibrated()
+        probe = data["relative_probes"]["side"]
+        probe.update(fit_response=True, delay_knots_s=[-.001, 0., .001], tail_correction=True)
+        probe["windows_s"].append([.03, .04])
+
+        def read():
+            return run(data, "base_history")["relative_probes"]["side"]["candidates"][0]
+
+        full = read()
+        np.testing.assert_array_equal(full["delay_fit"]["minimum_peak_m"],
+                                      full["all_modes_delay_fit"]["minimum_peak_m"])
+        data["count"] = 2
+        limited = read()
+        outer = limited["all_modes_delay_fit"]
+        self.assertGreater(limited["delay_fit"]["minimum_peak_m"][0], 40.e-6)
+        self.assertLessEqual(outer["minimum_peak_m"][0], full["delay_fit"]["minimum_peak_m"][0])
+        self.assertGreater(outer["minimum_peak_m"][1], full["delay_fit"]["minimum_peak_m"][1])
+        del data["count"], probe["log"], probe["delay_knots_s"]
+        probe.update(fit_response=False, tail_correction=False)
+        probe["windows_s"] = (np.array(probe["windows_s"])+outer["delay_s"]).tolist()
+        probe["response_uv"]["values"] = outer["witness"]["values"]
+        actual = np.asarray(read()["predicted_m"])
+        lo, hi = np.asarray(outer["witness"]["predicted_intervals_m"]).T
+        self.assertTrue(np.all((lo <= actual) & (actual <= hi)))
+
+    def test_delay_support_both_signs(self):
+        from os_physics.base_probe_calibration import delayed_modes
+
+        table = dict(values=[[1., 1.]], lower=[[0., 0.]], upper=[[1., 1.]])
+        basis = [dict(fraction=.5, predicted_m=[[x, x], [x+1, x+1]],
+                      truncation=dict(bound_m=[[.25, .25], [.25, .25]])) for x in (0., 2.)]
+        result = delayed_modes(table, basis, [0., 2.], [0., 1.], np.full((2, 2), .8))
+        np.testing.assert_allclose(result["minimum_peak_m"], [.65, 1.25])
