@@ -963,3 +963,30 @@ whitening and input errors and has finite precision.
 合成 tip 布局在 0.47399060049666025 观察到秩 2 和 3，原门槛
 1e-8 下均一致。宽矩阵即使所有返回值通过也不满列秩。
 参考仍为有限精度，不含建模、白化或输入误差。
+
+### Why did stiffness counts change? / 刚度非零元数为何改变？
+
+```sh
+# First environment / 第一环境
+python -m benchmarks.replay_stiffness ../records/stop_bath.json > ../bulk.json
+# Second environment / 第二环境
+python -m benchmarks.replay_stiffness ../records/stop_bath.json --reference ../bulk.json
+```
+
+This serial benchmark intercepts bulk assembly before adding springs.
+It requires invariant matrices within each run and identical cell DOFs,
+coordinates, constitutive tensors and call counts across runs. At positions
+stored on just one side it integrates P1 or straight P2 tetrahedra using
+rational arithmetic on the represented inputs. For P2 the affine gradient
+uses the exact barycentric second moments (1+δᵢⱼ)/20. Each position retains
+both values and the exact fraction in N/m. On a synthetic stop bath,
+2543 versus 2439 entries concealed 108 changed positions, all exact zeros.
+This checks neither entries present on both sides nor solution accuracy.
+No matrix pruning or replay tolerance change.
+
+串行脚本截取加弹簧前的体刚度。要求单次运行内矩阵不变，两次单元自由度、
+坐标、本构和调用次数相同。对仅一侧存储的位置，按已表示的输入值进行
+有理数积分。直边二次四面体的梯度为仿射函数，使用重心坐标二阶矩
+(1+δᵢⱼ)/20。每项保留两次结果和精确分数，单位 N/m。合成 stop_bath
+从 2543 到 2439 个非零元，实际改变 108 个位置，精确值均为零。
+未检查两边都存储的位置或解精度，不删矩阵项，不改回放容差。
