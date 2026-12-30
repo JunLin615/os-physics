@@ -35,3 +35,23 @@ class Jitter(unittest.TestCase):
                                 for d in row["rational"]["difference_K"]))
         with self.assertRaises(ValueError):
             study(*args, jitter=3.)
+
+    @patch("benchmarks.panel_jitter.direct_rise", side_effect=lambda fit, t: t)
+    def test_interior_cutoffs_only(self, _):
+        # Unit power gives min(t, off). A 0.5 K offset cannot be
+        # masked by endpoint cutoff differences of zero or one second.
+        fits = [dict(joint=dict(feasible=True, bias_K=[b, b]), lag_s=0.) for b in (0., .5)]
+        args = fits, ["model_0", "model_1"], [3., 4., 5.], [[.1, .2], [.1, .2]], 2.
+        original = study(*args, jitter=.5, relative=0.)
+        result = study(*args, jitter=.5, relative=0., interior_s=[2.25, 1.75, 2.25])
+        for key in original:
+            self.assertEqual(original[key], result[key])
+        self.assertEqual(result["interior_s"], [1.75, 2.25])
+        self.assertEqual(len(result["interior_checks"]), 48)
+        self.assertFalse(any(r.get("overlap_at_cap") for r in result["endpoint_checks"]))
+        hits = [r for r in result["interior_checks"] if r.get("overlap_at_cap")]
+        self.assertEqual(len(hits), 4)
+        for row in hits:
+            self.assertEqual(row["off_s"], [2.25, 1.75])
+        with self.assertRaises(ValueError):
+            study(*args, jitter=.5, interior_s=[1.5])
