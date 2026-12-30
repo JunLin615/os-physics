@@ -1,0 +1,50 @@
+import unittest
+
+import numpy as np
+
+from benchmarks.shoe_partner_moments import moments, slab_grid
+from os_physics import mesh, thermal_overlap
+
+
+class ThermalOverlap(unittest.TestCase):
+    def test_kink_independent_ordered_coordinate_rule(self):
+        a = slab_grid(3, True, 2)
+        b = slab_grid(1, True, 1)
+        result = thermal_overlap.operators(a, b)
+        mean, cross, gram = moments(3, 2, True)
+        volume = .02*.01**2
+        np.testing.assert_allclose(result["cell_mean"].toarray(), mean, atol=1e-15)
+        np.testing.assert_allclose(result["cross_m3"].toarray()/volume, cross, atol=1e-15)
+        np.testing.assert_allclose(result["gram_m3"].toarray()/volume, gram, atol=1e-15)
+        T = np.maximum(0., np.array(a["nodes_m"])[:, 0]/.02-5/9)
+        r = thermal_overlap.solve(a, b, T, 1e6)
+        self.assertGreaterEqual(min(r["rise_K"]), 0.)
+        self.assertAlmostEqual(r["source_J"], (4/9)**2, delta=1e-15)
+        self.assertAlmostEqual(r["difference_J"], 0., delta=1e-15)
+
+    def test_reciprocity_and_affine_fit(self):
+        size = [.02, .01, .01]
+        origin = [-.001, .1, -.005]
+        a = mesh.solve([2, 1, 1], size, "bench", origin, axis_fractions=dict(x=[0., .2, 1.]))
+        b = mesh.solve([1, 2, 1], size, "bench", origin, mirror_axes="y")
+        lhs = thermal_overlap.operators(a, b)
+        rhs = thermal_overlap.operators(b, a)
+        np.testing.assert_allclose(lhs["cross_m3"].toarray(), rhs["cross_m3"].toarray().T, atol=1e-21)
+        field = lambda g: np.array(g["nodes_m"]) @ [40., 20., -80.]
+        for s, t in ((a, b), (b, a)):
+            r = thermal_overlap.solve(s, t, field(s), 1e6, fit=True)
+            np.testing.assert_allclose(r["rise_K"], field(t), atol=1e-13, rtol=0.)
+            np.testing.assert_allclose(r["cell_mean_K"], field(t)[t["tetrahedra"]].mean(axis=1),
+                                       atol=1e-13, rtol=0.)
+            for key in ("source_coverage_error", "target_coverage_error", "difference_J"):
+                self.assertLess(abs(r[key]), 1e-13)
+
+    def test_invalid_chart(self):
+        a = mesh.solve([1]*3, [1.]*3, "plate")
+        for b in (dict(a, frame="other"), dict(a, nodes_m=a["nodes_m"][::-1]),
+                  dict(a, tetrahedra=a["tetrahedra"][::-1]), mesh.solve([1]*3, [2.]*3, "plate")):
+            with self.assertRaises(ValueError):
+                thermal_overlap.operators(a, b)
+        for x, capacity in (([0.]*7, 1.), ([np.nan]*8, 1.), ([0.]*8, -1.)):
+            with self.assertRaises(ValueError):
+                thermal_overlap.solve(a, a, x, capacity)

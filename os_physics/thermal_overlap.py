@@ -1,0 +1,132 @@
+"""Conservative P1 temperature transfer between two meshes of one cuboid."""
+from itertools import product
+
+import numpy as np
+from scipy.sparse import coo_matrix
+from scipy.sparse.linalg import spsolve
+
+from . import mesh
+
+
+def _grid(g):
+    keys = ("shape", "origin_m", "size_m", "frame", "nodes_m", "tetrahedra")
+    if not isinstance(g, dict) or not all(k in g for k in keys):
+        raise ValueError("use complete cuboid mesh.solve outputs")
+    geometry = mesh.solve(**{k: g[k] for k in (*keys[:4], "axis_fractions", "mirror_axes") if k in g})
+    x = np.asarray(g["nodes_m"])
+    cells = np.asarray(g["tetrahedra"])
+    if (x.dtype.kind not in "iuf" or cells.dtype.kind not in "iu"
+            or not np.array_equal(x, geometry["nodes_m"])
+            or not np.array_equal(cells, geometry["tetrahedra"])):
+        raise ValueError("edited coordinates or tetrahedra require a new mesh")
+    points = x.astype(float)[cells]
+    lo = points.min(axis=1)
+    size = points.max(axis=1)-lo
+    volume = size.prod(axis=1)/6
+    if not np.isfinite(volume).all() or np.any(volume <= 0.):
+        raise ValueError("unrepresentable tetrahedron volume")
+    return points, cells, volume, lo, size
+
+
+def _pieces(local, target):
+    """Split source edges at a violated target barycentric half-space."""
+    # A fully exterior tetrahedron contributes no volume even when
+    # some vertices happen to lie on the plane.
+    if np.any(target.max(axis=0) <= 0):
+        return
+    cuts = np.flatnonzero(target.min(axis=0) < 0)
+    if not len(cuts):
+        yield local, target
+        return
+    k = cuts[0]
+    i, j = target[:, k].argmin(), target[:, k].argmax()
+    a = target[j, k]/(target[j, k]-target[i, k])
+    p = a*local[i]+(1-a)*local[j]
+    q = a*target[i]+(1-a)*target[j]
+    q[k] = 0.
+    # Both children inherit previous cuts. The number of strict signs
+    # on this plane decreases until all surviving vertices are inside.
+    for node in (i, j):
+        u, v = local.copy(), target.copy()
+        u[node], v[node] = p, q
+        yield from _pieces(u, v)
+
+
+def _candidates(points, axes, shape):
+    ranges = [range(int(np.searchsorted(axis, a, side="right"))-1,
+                    int(np.searchsorted(axis, b, side="left")))
+              for axis, a, b in zip(axes, points.min(axis=0), points.max(axis=0))]
+    for x, y, z in product(*ranges):
+        offset = 6*(x+shape[0]*(y+shape[1]*z))
+        yield from range(offset, offset+6)
+
+
+def operators(source, target):
+    """Return sparse volume integrals and coverage errors on two mesh.solve grids.
+
+    cross_m3 has target rows and source columns. cell_mean maps source
+    nodal values to target tetrahedral volume averages. Both grids must
+    use the same box and frame. Capacities are assumed spatially uniform.
+    """
+    sx, sc, sv, _, _ = _grid(source)
+    tx, tc, tv, lo, size = _grid(target)
+    if any(not np.array_equal(source[k], target[k]) for k in ("frame", "origin_m", "size_m")):
+        raise ValueError("temperature transfer requires the same frame and extents")
+    axes = [np.unique(tx[:, :, i]) for i in range(3)]
+    unit = (tx-lo[:, None, :])/size[:, None, :]
+    inverse = np.linalg.inv(np.concatenate((unit, np.ones((*unit.shape[:2], 1))), axis=2))
+    shape = (len(target["nodes_m"]), len(source["nodes_m"]))
+    rule = (np.eye(4)+1.)/20
+    a, b, blocks, means = [], [], [], []
+    coverage = np.zeros_like(sv)
+    for i, xyz in enumerate(sx):
+        for j in _candidates(xyz, axes, target["shape"]):
+            bary = np.column_stack(((xyz-lo[j])/size[j], np.ones(4))) @ inverse[j]
+            block = np.zeros((4, 4))
+            for u, v in _pieces(np.eye(4), bary):
+                block += abs(np.linalg.det(u))*(v.T @ rule @ u)
+            share = block.sum()
+            if share:
+                coverage[i] += share
+                a.append(j)
+                b.append(i)
+                blocks.append(sv[i]*block)
+                means.append(sv[i]/tv[j]*block.sum(axis=0))
+    left, right = tc[a], sc[b]
+    cross = coo_matrix((np.ravel(blocks), (left.repeat(4, axis=1).ravel(),
+                                         np.tile(right, (1, 4)).ravel())), shape=shape).tocsr()
+    average = coo_matrix((np.ravel(means), (np.repeat(a, 4), right.ravel())),
+                         shape=(len(tc), shape[1])).tocsr()
+    gram = coo_matrix(((tv[:, None, None]*rule).ravel(),
+                       (tc.repeat(4, axis=1).ravel(), np.tile(tc, (1, 4)).ravel())),
+                      shape=(shape[0], shape[0])).tocsr()
+    source_m3 = np.bincount(sc.ravel(), weights=np.repeat(sv/4, 4), minlength=shape[1])
+    return dict(cross_m3=cross, gram_m3=gram, cell_mean=average, source_m3=source_m3,
+                source_coverage_error=coverage-1,
+                target_coverage_error=np.asarray(average.sum(axis=1)).ravel()-1)
+
+
+def solve(source, target, rise_K, capacity_J_m3K, *, fit=False):
+    """Transfer one nodal rise field and report integrated heat in joules."""
+    if (type(fit) is not bool or not np.isscalar(capacity_J_m3K)
+            or np.asarray(capacity_J_m3K).dtype.kind not in "iuf" or not 0 < capacity_J_m3K < np.inf):
+        raise ValueError("positive finite uniform volumetric heat capacity and boolean fit required")
+    data = operators(source, target)
+    T = np.asarray(rise_K)
+    if (T.shape != (len(source["nodes_m"]),) or T.dtype.kind not in "iuf"
+            or not np.isfinite(T).all()):
+        raise ValueError("one finite real temperature rise per source node required")
+    gram = data["gram_m3"]
+    rhs = data["cross_m3"] @ T
+    volume = np.asarray(gram.sum(axis=1)).ravel()
+    result = spsolve(gram, rhs) if fit else rhs/volume
+    # Integrate the source independently of the clipping operation.
+    before = capacity_J_m3K*(data["source_m3"] @ T)
+    after = capacity_J_m3K*(volume @ result)
+    if not np.isfinite(result).all() or not np.isfinite([before, after]).all():
+        raise ArithmeticError("unresolved transfer or stored heat")
+    return dict(frame=target["frame"], rise_K=result.tolist(), fit=fit,
+                cell_mean_K=(data["cell_mean"] @ T).tolist(),
+                source_J=float(before), target_J=float(after), difference_J=float(after-before),
+                source_coverage_error=float(abs(data["source_coverage_error"]).max()),
+                target_coverage_error=float(abs(data["target_coverage_error"]).max()))
