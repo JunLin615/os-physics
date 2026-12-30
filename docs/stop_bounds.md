@@ -1068,3 +1068,53 @@ shared_velocity 时取两种速度投影的交集。先看 joint_status，不相
 只有后段贡献冲量，由对称性得 5×10⁷ d/8 ≈ 23.842 N s。32 等分时，
 仅共用速度得 23.096–64.761 N s，联合得 23.096–24.867 N s。三个重心
 坐标均为 1/3，落在 0.3145–0.3528 内。
+
+### Does the impulse land above the midplane? / 冲量作用点在中面上方吗？
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.stop_line --skew-nm -.25 --shape 2 1 1 --order 8 16 32
+python -m benchmarks.stop_line --skew-nm -.25 --shape 2 1 2 --order 8 16 32
+python -m benchmarks.stop_line --skew-nm -.25 --emit | os-physics - --fields stop_resultants/0/moment_Nm
+```
+
+The synthetic reversing coupon carries 0.5 N distributed as a bilinear
+traction rising toward y = z = 10 mm. At x = 20 mm prescribe transverse
+guide motion u_y = skew × (z/10 mm − 1/2). Keep the stop fixed in the bench
+frame. The detached projection at every end vertex has curvature −48 nm/s²
+and peaks at 4.375 s. The largest peak excess determines the symmetric
+interval outside which no affine face can contact. Integrate over half
+this interval with Gauss nodes and double. At each node solve mechanical
+equilibrium with clipped affine pressure, or use sampled springs with
+`--depth 0`. Intersect the line of action from the integrated force and
+moment with the undeformed end plane. The emit option gives the crest
+case alone. Omit the load with `--load-N 0` and set zero skew for the
+uniform analytic pulse.
+
+For −0.25 nm skew, 32 temporal points on the half interval give the
+following results. Shape counts are x, y, z. The offset is center z
+minus 5 mm. The total impulse barely changes between the first two
+meshes, yet its offset reverses sign. With 16 points these two offsets
+were −50.059 and +7.313 µm. Neither mesh nor time differences bound the
+error. The continuum sign remains unresolved.
+
+| Shape / 网格 | Impulse / 冲量 (N s) | Offset / 偏移 (µm) |
+|---|---:|---:|
+| 2 × 1 × 1 | 0.3255383 | −50.120 |
+| 2 × 1 × 2 | 0.3255517 | +7.298 |
+| 2 × 2 × 1 | 0.3259430 | −42.976 |
+| 2 × 2 × 2 | 0.3259495 | +5.279 |
+| 3 × 2 × 2 | 0.3265373 | +38.998 |
+| 4 × 3 × 3 | 0.3276279 | +113.377 |
+
+合成热反转试件受 0.5 N 双线性面载荷，向 y = z = 10 mm 处增大。在
+x = 20 mm 端施加导向位移 u_y = skew × (z/10 mm − 1/2)，限位固定在台架上。
+脱开时各端面顶点法向位移曲率均为 −48 nm/s²，峰值时刻为 4.375 s。
+按顶点最大超出量确定对称时间窗，窗外仿射面无接触。半窗高斯积分后加倍，
+各点重算力学平衡，默认按仿射压力裁切面域，可用 --depth 0 改成采样弹簧。
+由积分力和矩求作用线与未变形端面的交点。--emit 只导出峰值工况。
+零偏差配 --load-N 0 可复算均匀解析脉冲。
+
+表中偏差 −0.25 nm，半窗取 32 点，网格按 x、y、z 排列，偏移为中心 z
+减 5 mm。前两组冲量相近而偏移反号。16 点时两组分别为 −50.059、
++7.313 µm。网格和时间差异均非误差界，连续体方向仍未决。
