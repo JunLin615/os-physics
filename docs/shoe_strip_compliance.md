@@ -2974,3 +2974,41 @@ Only the moving allocation has an uncertainty interval. The quadrature
 differences are observed contrasts, with no bound on either rule.
 仅移动分配带有不确定区间。求积差异为观察到的对照值，不构成任一
 规则的误差上界。
+
+### Returning the thermal field to the saved motion / 热场回传到已存位移
+
+```
+python -Werror -m benchmarks.shoe_partner_return /tmp/paired52.json --strip-order 6 --reference
+python -Werror -m benchmarks.shoe_partner_return /tmp/paired52.json --strip-order 6 --lumped
+```
+
+Use the corrected reset path above, four bins per stroke, eight layers on
+each side and two subdivisions along each face axis. An augmented matrix
+exponential advances temperatures and their bin means on the same assembled
+operators as the reverse calculation. The largest exchange discrepancy is
+9e−20 J or less. At saved phases evaluate the original shoe tetrahedral
+and sheet basis P on each refined grid. Average divides each row of PᵀC by
+its sum. Fit solves with PᵀCP instead. Both add a uniform temperature per
+body to restore stored heat on the old capacities (error ≤1.1e−19 J).
+These are discrete transfers on nonnested grids. Rechecking the original
+endpoint partitions gives a peak fixed force residual of 8.14e−11 N or
+less. The common source on the original thermal model gives 2.2891e−5 N.
+
+采用上文 corrected 重置轨迹，每程四格，两侧各八层，面内各轴二分。
+对相同组装矩阵用增广指数独立推进温升和格内均值，与反向算法的交换量
+相差至多 9e−20 J。在已存相位上，将原靴体四面体和平板薄片基函数 P
+取值于细网格。平均法将 PᵀC 各行归一化，拟合法以 PᵀCP 为系数矩阵
+求解。两法均逐体加均匀温差恢复原热容下的储热，误差 ≤1.1e−19 J。
+这是非嵌套网格上的离散传递。复算原端点分区最大固定力残差 ≤8.14e−11 N，
+在原热模型换用共同热源后为 2.2891e−5 N。
+
+| Capacity 热容 | Fine min rise 细网格最小温升 K | Average 平均 N | Fit 拟合 N | Fit min rise 拟合最小温升 K |
+|---|---:|---:|---:|---:|
+| Consistent 一致 | −0.00373523 | 0.00203302 | 0.00679282 | −0.00093109 |
+| Lumped 集中 | 0 | 0.00167572 | 0.00516244 | −0.00038091 |
+
+The peaks show residuals at frozen displacements. Negative numerical
+rises survive fitting even with nonnegative lumped snapshots. No clipping,
+mechanical rebalance or measured validation.
+表中力为固定位移下的峰值残差。集中热容快照非负时拟合仍出现数值负温升。
+未截断、未重新求力平衡、无实测验证。
