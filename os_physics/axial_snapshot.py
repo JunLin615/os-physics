@@ -8,7 +8,7 @@ from .axial_bank import Crosshead, _positive, _vector
 from .axial_bank_cycle import _capacity
 
 
-def _ranges(H, force, means, gaps, error, initial, stretch, beta, ceiling):
+def _ranges(H, force, means, gaps, error, initial, stretch, beta, ceiling, pose=None):
     """Corner enclosures of all viable contact sets. Use consistent length units."""
     n = len(force)
     possible = []
@@ -26,33 +26,55 @@ def _ranges(H, force, means, gaps, error, initial, stretch, beta, ceiling):
                 D = np.diag(slopes*beta[active]*stretch*ceiling)
                 change[np.ix_(active, active)] = -np.linalg.inv(H[np.ix_(active, active)]-D)
             rows = np.where(active[:, None], change, np.eye(n)+H@change)
-            value = ref+slack@rows.T
+            origin = ref
+            if pose is not None:
+                rows = np.vstack((rows, pose@change))
+                origin = np.r_[ref, pose@ref]
+            value = origin+slack@rows.T
             spread = error*np.linalg.norm(rows*scale, axis=1)
             limits.append([value.min(axis=0)-spread, value.max(axis=0)+spread])
         low = np.min(np.array(limits)[:, 0], axis=0)
         high = np.max(np.array(limits)[:, 1], axis=0)
         if not np.isfinite([low, high]).all():
             raise ArithmeticError("nonfinite branch enclosure")
-        if np.any(high < 0):
+        if np.any(high[:n] < 0):
             continue
-        pair = np.column_stack((np.maximum(low, 0.), high))
-        possible.append((list(mask), pair*active[:, None], pair*(~active[:, None])))
+        pair = np.column_stack((np.maximum(low[:n], 0.), high[:n]))
+        motion = np.column_stack((low[n:], high[n:]))
+        force_pair = pair*active[:, None]
+        if pose is not None:
+            # Intersect with independent nonnegative load intervals. This
+            # can help when a candidate branch is only partly admissible.
+            pos, neg = np.maximum(0., pose), np.minimum(0., pose)
+            separate = pos@force_pair+neg@force_pair[:, ::-1]
+            motion[:, 0] = np.maximum(motion[:, 0], separate[:, 0])
+            motion[:, 1] = np.minimum(motion[:, 1], separate[:, 1])
+            if np.any(motion[:, 0] > motion[:, 1]):
+                continue
+        possible.append((list(mask), force_pair, pair*(~active[:, None]), motion))
     if not possible:
         raise ArithmeticError("no contact set consistent with temperature bounds")
     return possible
 
 
 def _report(sets, length_key):
-    def record(mask, force, slack):
-        return dict(active=mask, compression_N=force.tolist(), **{length_key: slack.tolist()})
+    def record(mask, force, slack, motion):
+        result = {"compression_N": force.tolist(), length_key: slack.tolist()}
+        if mask is not None:
+            result["active"] = mask
+        if len(motion):
+            result.update(translation_m=motion[0].tolist(), rotation_rad=motion[1].tolist(),
+                          head_travel_m=motion[2:].tolist())
+        return result
 
     def hull(pairs):
         bounds = np.array(pairs)
         return np.column_stack((bounds[:, :, 0].min(axis=0), bounds[:, :, 1].max(axis=0)))
 
-    _, forces, slacks = zip(*sets)
-    return {"compression_N": hull(forces).tolist(), length_key: hull(slacks).tolist(),
-            "sets": [record(*entry) for entry in sets]}
+    _, forces, slacks, motions = zip(*sets)
+    result = record(None, hull(forces), hull(slacks), hull(motions))
+    result["sets"] = [record(*entry) for entry in sets]
+    return result
 
 
 def solve(*, source, offset_m, area_m2, support_N_m, torsion_Nm_rad, length_m,
@@ -90,6 +112,9 @@ def solve(*, source, offset_m, area_m2, support_N_m, torsion_Nm_rad, length_m,
     # equilibrium convergence is needed for the subsequent enclosure.
     force = head.balance(stretch*(means.mean(axis=0)-initial_K)-gaps.mean(axis=0))
     force = np.minimum(force, box["force_cap_N"])
+    shift = np.ones(n)/support_N_m
+    tilt = head.x/torsion_Nm_rad
+    pose = np.vstack((shift, tilt, shift+np.outer(head.x, tilt)))
     sets = _ranges(head.H, force, means, gaps, mean_error_K, initial_K,
-                   stretch, beta, branch_ceiling_K)
+                   stretch, beta, branch_ceiling_K, pose)
     return dict(out, **_report(sets, "clearance_m"))

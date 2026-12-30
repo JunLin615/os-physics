@@ -1,0 +1,44 @@
+{
+  "kind": "axial_snapshot",
+  "source": "Synthetic two-rod head, shared warming and 2 mK transformed contrast",
+  "offset_m": [
+    -0.01,
+    0.01
+  ],
+  "area_m2": [
+    0.0001,
+    0.0001
+  ],
+  "support_N_m": 400000000.0,
+  "torsion_Nm_rad": 10000,
+  "length_m": 0.02,
+  "E_Pa": 70000000000.0,
+  "alpha_per_K": 2e-05,
+  "capacity_J_m3K": 1000000.0,
+  "stiffness_N_m3": 5000000000000.0,
+  "initial_K": 300,
+  "mean_error_K": 0.0001,
+  "branch_ceiling_K": 321,
+  "vertices": [
+    {
+      "mean_U_K": [
+        305.2,
+        305.202
+      ],
+      "gap_m": [
+        2e-06,
+        2e-06
+      ]
+    },
+    {
+      "mean_U_K": [
+        305.8,
+        305.802
+      ],
+      "gap_m": [
+        2e-06,
+        2e-06
+      ]
+    }
+  ]
+}
