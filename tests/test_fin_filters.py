@@ -31,15 +31,16 @@ class Filters(unittest.TestCase):
         self.cover.update(delay_s=[.12]*2,rate_ppm=[20]*2,gain_ratio=[1.02]*2,
                           filters=self.filters)
 
-    def generate(self,times):
+    def generate(self,times,shifts=(0.,0.)):
         runs = self.model["runs"]
         z = solve(dict(self.cover["rod"],kind="fin_impedance",
                        frequency_Hz=[run["frequency_Hz"] for run in runs]))
         for i,(run,tau) in enumerate(zip(runs,times)):
             def port(k):
                 return .0005*complex(z["real_K_W"][i][k][0],z["imag_K_W"][i][k][0])
-            averages(run["span"],run["frequency_Hz"],tau,1.02*port(3),1.,0.)
-            averages(run["bead"],run["frequency_Hz"],.3,port(2),1.00002,.12)
+            gain = 1.02+.04*shifts[i]
+            averages(run["span"],run["frequency_Hz"],tau,gain*port(3),1.,0.)
+            averages(run["bead"],run["frequency_Hz"],.3-.2*shifts[i],port(2),1.00002,.12)
 
     def cells(self):
         return solve(self.model)["loaded_cover"]["cells"]
@@ -88,5 +89,50 @@ class Filters(unittest.TestCase):
     def test_invalid(self):
         for change in (dict(span_s=[-1,2]),dict(bead_s=[1,.9]),dict(resolution_s=0)):
             self.cover["filters"] = dict(self.filters,**change)
+            with self.assertRaises(ValueError):
+                self.cells()
+
+    def drift(self, amounts):
+        progress = [.5,1.]
+        self.filters["drift"] = dict(progress=progress,changes=[.04,.6,-.2],
+                                     amount=[-1,1],resolution=.125)
+        shifts = [u*d for u,d in zip(progress,amounts)]
+        self.generate([1.2+.6*s for s in shifts],shifts)
+        return self.filters["drift"]
+
+    def test_drift_with_loading(self):
+        drift = self.drift([.75,.75])
+        drift["amount"] = [.75]*2
+        self.assertEqual(self.cells()[0]["midpoint"],"witness")
+        drift["amount"] = [0,0]
+        self.assertEqual(self.cells(),[])
+        drift["amount"] = [-1,1]
+        rod = self.cover["rod"]
+        c = rod["capacity_J_m_K"]
+        rod["rod_ranges"] = dict(capacity_J_m_K=[.999*c,1.001*c])
+        rod["probe_ranges"] = [dict(lead_W_K=[.000999,.001001]),{}]
+        self.cover["material_resolution"] = .0011
+        def contains(cell):
+            return all(a<=x<=b for (a,b),x in
+                       ((cell["filters"]["amount"],.75),
+                        (cell["rod_ranges"]["capacity_J_m_K"],c),
+                        (cell["probe_ranges"][0]["lead_W_K"],.001)))
+        self.assertTrue(any(map(contains,self.cells())))
+
+    def test_incompatible_drift(self):
+        amounts = [.75,-.75]
+        drift = self.drift(amounts)
+        self.assertEqual(self.cells(),[])
+        for run,u,d in zip(self.model["runs"],drift["progress"],amounts):
+            self.model["runs"] = [run]
+            drift.update(progress=[u],amount=[d,d])
+            self.assertEqual(self.cells()[0]["midpoint"],"witness")
+
+    def test_invalid_drift(self):
+        drift = dict(progress=[.5,1.],changes=[0,0,0],amount=[-1,1],resolution=.1)
+        for change in (dict(progress=[1]),dict(progress=[-.1,1]),dict(amount=[1,0]),
+                       dict(changes=[1.02,0,0]),dict(changes=[0,0,.4]),
+                       dict(changes=[0,1]),dict(resolution=0)):
+            self.filters["drift"] = dict(drift,**change)
             with self.assertRaises(ValueError):
                 self.cells()
