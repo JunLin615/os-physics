@@ -896,3 +896,41 @@ whole-chord allocation. On return the node 3 shift is +1.0892
 冷态继承、平分摩擦热，八段仍不能排除旧分配。64 段时去程平板力学节点
 0、1 和回程 2、3 的旧分配均落在区间外。128 段时两程各四个节点均在
 区间外，回程节点 3 改变 +1.0892 ± 0.4909 nJ。编号在热网格重排前。
+
+## From allocation to final temperatures · 分配误差传至末温
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_partner_adjoint test_partner_temperature test_partner_steps
+python -Werror -m benchmarks.shoe_partner_adjoint
+```
+
+For each terminal temperature, propagate the sensitivity to injected
+joules backwards across the same exponential steps. Let g be this
+sensitivity row on the platen and r the per-node allocation radii in
+one bin. Any feasible perturbation d has |dᵢ|≤rᵢ and sum dᵢ=0. Hence
+the change is bounded by Σrᵢ|gᵢ−m| for every m. A weighted median
+of g with weights r minimizes this expression. Summing over bins
+discards correlations across time and among material points. This
+bounds spatial redistribution at fixed work within each bin. Exclude
+intra-bin timing, computed work and conductance errors, roundoff,
+mesh changes and thermal expansion feedback.
+
+按相同矩阵指数步骤逆向传递末温对各段节点热源的灵敏度。每段各平板
+节点的热源偏差绝对值不超过对应半径，且偏差总和为零。故从该段灵敏度
+统一减去任意常数都不改变末温偏差。取以半径为权的中位数使上述界最小。
+跨段求和舍弃时间与材料点之间的相关性。只约束固定各段耗散下的空间
+重分配。未计段内时序、功与换热求积误差、舍入、网格和热胀反馈。
+
+On the same cold carried path the eight-bin bounds still include
+the older allocation's terminal temperatures. At 64 bins the changes
+at sheet nodes 0 and 2 are +17.95 ± 10.93 and −36.03 ± 21.50 nK.
+At the hottest sheet node 1, −25.07 ± 117.28 nK still spans zero.
+These are sheet indices after reordering. The changes at shoe nodes
+4 and 6 are below 3e−15 K in magnitude at the centre. Do not interpret
+their formal sign separation as verified beyond floating arithmetic.
+
+冷态继承路径八段仍覆盖旧分配的末温。64 段时，平板热网格节点 0 与 2
+末温改变量为 +17.95 ± 10.93、−36.03 ± 21.50 nK。最热节点 1 为
+−25.07 ± 117.28 nK，仍跨零。此处编号按热网格重排后计。垫块节点
+4、6 中心改变量绝对值低于 3e−15 K，形式上的换号区分未经舍入界验证。
