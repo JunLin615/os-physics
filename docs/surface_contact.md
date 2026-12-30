@@ -1666,3 +1666,41 @@ an in-plane spin and a normal reversal. A 1% stretch is rejected.
 的三维合力可以不同。excluded 保存未匹配旧状态和换对、范围外面积，来源三角形
 只供追溯，不能再累加完整母片。合成核对包括换对角线、直角折叠还原、面内自转
 和法向反向，拉伸 1% 被拒绝。
+
+### Active front heat feedback / 活动前沿换热反馈
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_front_heat --levels 0 1 2 --returns 4
+```
+
+Set `clip_heat=True` in surface_contact with thermal data and no rail.
+On every coupling iteration reconstruct signed P1 pressure from each
+triple of samples and clip its positive part. Integrate the pressure
+times two shape functions on each clipped triangle, keeping background
+exchange over the entire face. For clipped vertex pressures p, the local
+integral divided by area is (1+δij)(Σp+pᵢ+pⱼ)/60. Transform back into
+sample coordinates and assemble through the temperature jump. See
+`exchange_blocks_W_K` (one 3×3 matrix per triple), `conductance_W_K`
+(row sums) and `heat_out_W` (matrix times jump). In interior coordinates
+these entries can have either sign. Use `exchange_nodal_W` for the assembled
+outward loads on both sides. Mechanics and friction heat still use their
+material samples. This changes spatial integration only.
+
+Synthetic hot shoe at −50 µrad z rotation, four steps per leg and four
+coupled returns. At level zero, after one withdrawal step, sampled and
+clipped exchange give 0.07525 and 0.06723 W/K. From the start of
+withdrawal the peak absolute nodal temperature changes at levels 0/1/2
+are 753/120/11 µK and peak pressure changes at samples are 96/21/1.3 Pa.
+Clipped withdrawal losses are 0.595/0.607/0.603 µJ. Bulk mesh, material
+pair validity beyond the assumed 2 µm limit and time accuracy remain open.
+
+在 surface_contact 的非轨道热模型中设置 clip_heat=True。每轮耦合从每组三点
+恢复一次有符号压力，在正压分片上按上式积分压力与两个形函数之积。背景换热
+覆盖整面。变换回样本坐标后用温度跳量装配。依次输出每组三点的 3×3 热导块、
+行和与矩阵乘温差的结果。内部采样坐标下分量可正可负，使用 exchange_nodal_W
+检查两侧组装后的节点流出功率。力学和摩擦返热仍取材料样点，仅改变空间换热积分。
+
+合成热靴绕 z 轴转 −50 µrad，各段四步，每步四次耦合返回。零级撤离第一步后，
+采样和裁切法热导为 0.07525 与 0.06723 W/K。撤离起点至结束，0/1/2 级最大
+节点温差为 753/120/11 µK，样点最大压差为 96/21/1.3 Pa。裁切撤离耗散为
+0.595/0.607/0.603 µJ。实体网格和时间精度未决，2 µm 配对限值为示例。
