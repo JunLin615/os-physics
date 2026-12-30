@@ -3313,3 +3313,29 @@ does not recover the localized heating or guarantee positivity.
 改用上述热容加权投影后，曝光为 5.7615 µK，粗化热量差仅
 −6.35×10⁻²² J，但返回温升最低达 −1.2458 µK。保留此下冲。
 再现线性场不能恢复局部热斑，也不保证非负。
+
+#### Restart after compression / 往返后重平衡
+
+`python -m benchmarks.shoe_strip_rebalance` keeps the original first
+two 1 ms ramps on n=2 and restarts the last 1 ms on the same mesh.
+Compare the unchanged history with the two round trips above. Replay
+traction history on the material chart and iterate the final elastic,
+friction and thermal equations for each case. Report the **endpoint**
+mean rise over the 1 mm strip. This uses one implicit thermal step
+with order-four interval exchange and level-zero contact quadrature.
+The gate above uses a different time and space rule. The force residual
+here checks equilibrium only for this discrete restart. Earlier
+compressed states are not re-equilibrated.
+
+The original, averaged and projected endpoints are 11.9072, 3.4553
+and 5.8341 µK. All three residuals are below 0.077 nN per free
+component. The projected minimum is still −1.2450 µK. The projection
+changes the y force by +90.6 µN relative to the uncompressed restart.
+
+前两段各 1 ms，用同一 n=2 轨迹。原场、平均往返、投影往返分别在
+同一细网格重启末段 1 ms，按材料坐标回放摩擦历史，迭代弹性、接触
+与温度。隐式单热步，区间换热四阶，接触求积层级为零。1 mm 测区
+**末点**均温升分别为 11.9072、3.4553、5.8341 µK，三组自由分量残差
+均低于 0.077 nN。投影最低温升仍有 −1.2450 µK，y 力较原场增加
+90.6 µN。此处仅重平衡离散末步，未重算压缩后的准备步，与上节
+曝光计算采用不同时空求积，不能据此认定冻结场偏差已消失。
