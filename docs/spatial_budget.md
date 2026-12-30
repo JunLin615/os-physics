@@ -694,3 +694,54 @@ case remains unresolved even though the two trial readings are close.
 [−31.14,−3.30] 微弧度，沿 y 缩至 0.2 毫米后约 [−99.50,+63.40]。
 八次分别约 [−24.03,−10.37]、[−60.96,+25.00]。试值彼此接近
 仍不能据此确定窄窗符号。
+
+### Three-dimensional temperature residual / 三维温度余项
+
+```python
+from pathlib import Path
+import json
+from os_physics import solve
+case = json.loads(Path("examples/guide_bow.json").read_text())
+for mean in (0.,.1):
+    spec = dict(residual_rms_K=.1,residual_mean_K=mean)
+    print(solve(dict(case,degree=4,uncertainty=spec))["uncertainty"])
+```
+
+Allow an additional temperature field of arbitrary shape and sign on
+the entire volume. Supply residual_rms_K as its volume RMS upper bound
+and optionally residual_mean_K as an independent absolute mean bound.
+Both are in K relative to the interpolated temperature at each thermal
+corner. Use uncertainty.bow_rad for the enlarged range, corner_bow_rad
+for the original affine profiles. The extra field can break symmetry.
+No heat equation or constitutive change is inferred from it.
+
+By reciprocity, pair the thermal perturbation with the exact sensor
+strain. That strain is g_B+r_B/2 plus an unknown field of norm ‖r_B‖/2
+from the isometry above. Bound the latter for varying springs with the
+same endpoint and spatial estimates. In the volume only the spherical
+part of the known center couples to isotropic expansion. Separate the
+normalized constant and zero-mean parts by orthogonality. Include the
+full orthogonal stress tail of a patch sensor in the fluctuating bound.
+
+Multiply the three norms by |α|√(3H/[W(1−2ν)]) to obtain the reported
+mean, fluctuation and remainder gains A,B,C in rad/K. For RMS s and
+absolute mean cap m the added error is
+
+    max [ A t + B √(s²−t²) ] + C s,    0 ≤ t ≤ min(m,s).
+
+The maximizer is s A / hypot(A,B) clipped to m when either gain is
+positive. The residual budget itself does not certify the temperature
+measurements.
+
+可在每个仿射温升角点上附加任意形状和符号的三维温差场。给全体积
+均方根上界 residual_rms_K，可另给平均值绝对上界 residual_mean_K，
+单位均为开。附加场无需对称。各仿射场原范围见 corner_bow_rad，
+扩展范围见 uncertainty.bow_rad。未假定温差场的热传导方程或材料变化。
+
+由互易性，热应变扰动与观测问题的精确应变配对。后者等于 g_B+r_B/2
+加范数为 ‖r_B‖/2 的未知场，支承变化仍以上述端点和空间界计入。中心场
+仅体内球形部分与各向同性膨胀做功，按常量和零均值两部分正交分解。
+测区牵引正交余项范数全部计入波动项。三项范数乘上式系数得平均、
+波动及余项增益 A、B、C（弧度每开）。均方根 s 及平均值绝对上界 m
+代入上式，极值点取 s A / hypot(A,B) 与 m 的较小值。温度误差上界
+仍需独立依据。
