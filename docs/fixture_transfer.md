@@ -3133,3 +3133,26 @@ about 4.016e−5 nrad. This remains a coarse time comparison.
 总 2、4 步时，严格正余量仅见全负和（负正负负）。指定 4e−5 nrad
 时后者经九次细分得到见证，最小有向幅度约 4.016e−5 nrad。仍为粗
 时间档对照。
+
+### Trigger and width jitter / 触发与宽度抖动
+
+In the preceding command use `--sign-margin-nrad 2e-5 --jitter-s 1e-7 1e-7`.
+Both radii are independent and symmetric. Restrict the nominal gate
+so its whole jitter box fits inside the requested domain. Search for
+a nominal witness and then bound all four directed means over its
+box. The `jitter` output gives the exact center search ranges and
+candidate endpoints as rational seconds. Exclusion at the center
+search stage also excludes a robust gate. A failed box test at one
+candidate leaves other centers unresolved. This is a sufficient
+search on stored trajectories.
+
+For (−,+,−,−), 100 ns on both controls gives a witness with worst
+margin at least 2.9211e−5 nrad. At 300 ns the selected gate no longer
+clears the threshold and robust existence is unresolved.
+
+上条命令改用上述选项。触发与宽度允许独立对称偏差。先缩小中心搜索
+区域，保证整个抖动范围都在原域内。再对候选中心的整个范围包围
+四项有向均值。`jitter` 以有理秒给出中心搜索区间与候选端点。若连
+中心都排除，就不存在稳健窗。若单个候选未通过整盒检验，其他中心
+仍未决。仅针对已存轨迹。（负正负负）在两项均为 100 ns 时有见证，
+最差余量至少 2.9211e−5 nrad。均为 300 ns 时选中窗未过，仍未决。

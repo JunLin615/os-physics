@@ -20,7 +20,37 @@ def _subtract(left, right):
     return rows
 
 
-def compare(original, changed, first_s, last_s, width_s, short_s, long_s, *, components=None, sign_margin_nrad=None, budget=128):
+def _jitter(pairs, box, jitter_s, margin, budget):
+    """Locate candidate gates inside the eroded box, then check their whole neighborhoods."""
+    first, last, short, long = map(F, box)
+    shift, width = map(F, jitter_s)
+    if not (0 < 2*shift < last-first and 0 < 2*width < long-short):
+        raise ValueError("need positive jitter radii leaving an interior trigger and width range")
+    table = _patterns(pairs, first+shift, last-shift, short+width, long-width, budget, margin)
+    for k in ("trigger_s", "width_s"):
+        table[k] = list(map(str, table[k]))
+    for row in table["patterns"]:
+        row["center_status"] = row.pop("status")
+        if row["center_status"] != "witnessed":
+            row["status"] = row["center_status"]
+            continue
+        start, end = map(F, row["endpoints_s"])
+        worst = []
+        for sign, (a, b) in zip(row["signs"], pairs, strict=True):
+            data = bounds(dict(base=a, space=b), start-shift, start+shift,
+                          end-start-width, end-start+width, budget=budget,
+                          contrast="space_at_coarse_time")
+            interval = (data["minimum_nrad"] if sign > 0 else
+                        [-x for x in reversed(data["maximum_nrad"])])
+            worst.append(dict(margin_nrad=interval, unresolved=data.get("unresolved")))
+        row["worst"] = worst
+        row["status"] = ("witnessed" if all(x["margin_nrad"][0] > margin for x in worst)
+                         else "unresolved")
+    return dict(table, jitter_s=jitter_s, margin_nrad=margin)
+
+
+def compare(original, changed, first_s, last_s, width_s, short_s, long_s, *, components=None,
+            sign_margin_nrad=None, budget=128, jitter_s=None):
     """Keep one trigger and width in all terms of a damping-by-space contrast."""
     inputs = (original, changed)
     if components is not None:
@@ -65,11 +95,16 @@ def compare(original, changed, first_s, last_s, width_s, short_s, long_s, *, com
             result[name]["interaction"] = gates(dict(
                 both=_subtract(b[fine], m[fine]), time=_subtract(b[coarse], m[coarse]),
                 space=_subtract(k[fine], a[fine]), base=_subtract(k[coarse], a[coarse])))
+    if jitter_s is not None and sign_margin_nrad is None:
+        raise ValueError("jitter requires a sign margin")
     if sign_margin_nrad is not None:
         pairs = [(r["angle_traces"][x], r["angle_traces"][y]) for r in (original, changed)
                  for x, y in (("base", "space"), ("time", "both"))]
         result["signs"] = dict(_patterns(pairs, first_s, last_s, short_s, long_s,
                                          budget, sign_margin_nrad), margin_nrad=sign_margin_nrad)
+        if jitter_s is not None:
+            result["jitter"] = _jitter(pairs, (first_s, last_s, short_s, long_s),
+                                       jitter_s, sign_margin_nrad, budget)
     return result
 
 
@@ -78,6 +113,8 @@ if __name__ == "__main__":
     parser.add_argument("files", nargs=2, help="original and changed fixture_pulse_exposure JSON")
     parser.add_argument("--sign-margin-nrad", type=float,
                         help="check common gate sign patterns beyond this nonnegative magnitude")
+    parser.add_argument("--jitter-s", nargs=2, type=float, metavar=("TRIGGER", "WIDTH"),
+                        help="independent positive timing radii for a sign witness")
     parser.add_argument("--budget", type=int, default=128, help="splits per sign pattern")
     parser.add_argument("--components", nargs=2, metavar=("ALPHA", "BETA"),
                         help="paired JSON runs changing only alpha or only beta")
