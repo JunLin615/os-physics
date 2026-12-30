@@ -2136,3 +2136,32 @@ certified inversion accuracy.
 零局部发热的波谷处 A、B 温升从 55.32、45.19 µK 变为 442.61、
 990.29 µK，均值不变但局部排序反转。另用半无限体脉冲积分核对。
 无移动接触、有限斑边缘、压力依赖或反演精度认证。
+
+#### Translating source / 移动热源
+
+`python -m benchmarks.release_travel` translates the cosine on **fixed**
+solids at speed v. Replace qx by q(x−vt), keep the falling power envelope
+and mean energy. Shift the ramp transform by ±iqv to recover real cosine
+and sine coefficients separately. The reported peak is a temperature
+position modulo one wavelength at cutoff, when source power reaches zero.
+For 1 mm wavelength, 1 ms and 1 m/s, A and B peak at 384.04 and 339.80 µm.
+This prescribes heating without transporting material history or contact
+resistance. A small amplitude makes a peak position sensitive to error.
+
+`moving_surface` supports travel up to one wavelength in this benchmark.
+The final diagnostic deliberately probes the raw inversion beyond it.
+For 25 cycles and identical 10 mm slabs with k = 1 W/(m K), C = 1 MJ/(m³ K)
+and zero resistance, 25- and 50-digit de Hoog inversions give a cosine
+coefficient near +3.20e−7 K per J/m². Independent half-space convolution
+gives −5.36e−6. Multi-cycle inversion remains unresolved. Precision agreement
+does not check frequency sampling. No peak-position accuracy guarantee.
+
+在静止实体上令热源相位为 q(x−vt)，保持线性递减包络和平均能量。
+对功率拉普拉斯变换作 ±iqv 平移，分别求余弦和正弦系数。1 mm 波长、
+1 ms、1 m/s 时，关断瞬间 A、B 表面温升峰位按一个波长取模为 384.04、
+339.80 µm。未移动材料历史或热阻。小振幅时峰位敏感，无精度保证。
+
+当前基准只支持移动至多一个波长。末行刻意越界检查原始反演。
+25 周期、相同 10 mm 层、导热率 1 W/(m K)、体热容 1 MJ/(m³ K)、
+零热阻时，25 与 50 位反演余弦系数均约 +3.20e−7 K/(J/m²)，
+独立半无限卷积却为 −5.36e−6。精度一致未排除频域漏采，多周期未决。
