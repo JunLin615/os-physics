@@ -1082,3 +1082,23 @@ schedule or a guarantee for a weighted readout.
 初态自由响应并以有理数向后传递。长历程成本可能较高。各事件独立
 选择时序，单节点边界不包含跨节点、输出或重复波形的相关性，不能
 由此认证联合时序或加权读数。
+
+### Insulated pulse evolution / 绝热脉冲演化
+
+For a known closed linear thermal network, call
+`os_physics.thermal_pulses.advance_insulated(C,K,T,dt,offsets,energies)`
+with the same arguments and return units as advance. The dense solver
+evolves the nonuniform field in the kernel of 1ᵀC. The uniform part is
+the initial energy plus all impulses divided by 1ᵀC1. For its integral,
+weight each contribution by its remaining time. The returned nodal
+balance residual still uses the supplied C and K. A row-sum check
+rejects clear bath paths, but cannot distinguish a small physical leak
+from assembly roundoff. Specify insulation only from the physical
+boundary conditions. Floating field reconstruction can still lose bits.
+No timing uncertainty is propagated by this call.
+
+已知封闭线性热网可调用上式，输入输出单位同 advance。在容量加权零均值
+空间演化非均匀场。均温分量取初始储能加各次脉冲能量除以总热容，
+积分时分别乘以剩余时间。节点平衡残差仍用原矩阵。行和检查只能排除
+明显的对浴通路，微小漏热可能与组装舍入混淆。须由物理边界确认绝热。
+浮点重构仍有舍入误差，此调用不传播时序不确定性。
