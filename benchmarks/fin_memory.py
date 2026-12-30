@@ -607,6 +607,29 @@ def clock_box(options, seconds_per_nominal_second, far_rate):
     return result, far_rate
 
 
+def checked_clock(case, runs, options):
+    """Project physical point samples to an affine clock before clock_box."""
+    from os_physics import solve
+    if case.get("kind") != "clock_checks":
+        raise ValueError("expected independent clock checks")
+    audit = solve(case)
+    if not audit["feasible"]:
+        raise ValueError("inconsistent independent clock checks")
+    if (len(runs) != 2 or set(case["runs"]) != {"first", "second"} or
+            any(case["runs"][name]["end_s"] != times[-1]
+                for name, (times, _, _) in zip(("first", "second"), runs))):
+        raise ValueError("clock checks must match both run durations")
+    if not (options.get("averaged_slew") and options.get("kernel_skew")):
+        raise ValueError("need averaged slew and kernel skew")
+    if min(options["near_K"], options["skew_s"]) < 0:
+        raise ValueError("negative sample allowances")
+    radius = float(F(audit["radius_s"]))
+    moved = dict(options)
+    moved["near_K"] += options["slew"]*radius
+    moved["skew_s"] += radius
+    return moved, [float(F(x)) for x in audit["scale"]], audit
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("first", type=Path)
@@ -630,7 +653,9 @@ if __name__ == "__main__":
     p.add_argument("--missing-near", action="store_true")
     p.add_argument("--far-drift-K-s", type=float)
     p.add_argument("--terminal-C", type=float)
-    p.add_argument("--seconds-per-nominal-second", type=float, nargs=2)
+    clocks = p.add_mutually_exclusive_group()
+    clocks.add_argument("--clock-checks", type=Path)
+    clocks.add_argument("--seconds-per-nominal-second", type=float, nargs=2)
     p.add_argument("--ideal-timer", action="store_true")
     p.add_argument("--continuous-near", action="store_true")
     p.add_argument("--near-triangle", action="store_true")
@@ -661,11 +686,16 @@ if __name__ == "__main__":
         runs = ideal_timer(runs)
     rate = args.pop("far_drift_K_s")
     clock = args.pop("seconds_per_nominal_second")
+    checks = args.pop("clock_checks")
+    if checks is not None:
+        args, clock, audit = checked_clock(json.loads(checks.read_text()), runs, args)
     if clock is not None:
         args, rate = clock_box(args, clock, rate)
     if rate is not None:
         args["dual"] = True
     result = cover(runs, **args)
+    if checks is not None:
+        result["clock_checks"] = audit
     if clock is not None:
         result.update(seconds_per_nominal_second=clock, far_drift_at_physical_sample=True)
     if terminal is not None:

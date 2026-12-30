@@ -2282,3 +2282,49 @@ This excludes floating point errors and thermal gradients in the block.
 端子电势后用两条方向固定的直线裁剪。直线经过原顶点时分段，各段
 热端电势极值为仿射函数。由逆温度函数二阶导数界计入分格插值误差，
 另报取样见证。未计浮点误差或端子块内温差。
+
+### Independent clock checks / 独立校时
+
+Run `os-physics examples/clock_checks.json`. Each true time is
+a t + e(t), with one shared positive scale a and a separate residual
+per run, starting at zero and Lipschitz with constant r (`rate`).
+Each check supplies [nominal seconds, earliest true seconds, latest true
+seconds]. Include the exact origin. For every pair i<j the measured
+difference interval must intersect [(a−r)Δt,(a+r)Δt]. This also suffices.
+At fixed a the minimum of cones from the upper residual endpoints
+with slope r lies above every lower endpoint by those pair constraints.
+It is itself feasible and maximal. Sweep both ways and check the cone
+intersections and final tail. This envelope decreases with a, so take the
+lowest feasible scale for the upper extreme and reverse signs at the
+highest for the lower. The clock calculation uses rational arithmetic on
+decimal inputs. Opposite extrema may require different clocks.
+
+The synthetic end checks admit [0.999999,1.000001] and a worst residual
+of 842 µs. To stress the two already scored series, use the command
+below for loss pairs 0.9 1 and 1 1.1, setting lo and hi accordingly.
+
+```sh
+python -Werror -m benchmarks.fin_memory ../50ss1.csv ../50ss2.csv \
+  --ideal-timer --k-range 12 18 --cells 96 --lag-s 2 --mismatch-s .1 \
+  --skew-s .01 --loss "$lo" "$hi" --far-outliers 2 --missing-near \
+  --far-drift-K-s 1e-6 --averaged-slew --slew 1 --kernel-skew \
+  --recent --spike-area --centred --clock-checks examples/clock_checks.json \
+  --local-loss >cover.json
+python -Werror -m benchmarks.fin_reference cover.json --rate .000010000011 --difference-K .004
+```
+
+Move point samples back to the affine grid. Charge slew times the
+radius to the near indication and add the radius to the relative far
+skew before scaling, including drift at the physical far sample. Assume
+the final near slew bound holds throughout both real and projected
+histories including any endpoint extension. The rectangular relaxation
+and floating point thermal calculations give conditional numerical floors
+of 0.100534 and 0.100657 K. No independent logger marks were measured.
+
+合成起止校时按每条记录独立的残差和共同仿射时标建模。残差从零开始，
+变化率绝对值不超过 r。任意两点时差区间与模型相交即可，因各上界
+的斜率 r 锥面下包络满足所有下界。双向扫过后检查交点和末尾，取共同
+时标两端分别求正负极值。这两个极值不必同时达到。示例残差半径
+842 微秒。投到仿射网格时按最终近端读数变化率增加误差预算，远端
+加相应时偏，含物理采样时刻的漂移。仅限点采样，变化率界须覆盖投影
+延长段。两份已评分记录上得到的条件数值下界采用假设校时，未实测时标。
