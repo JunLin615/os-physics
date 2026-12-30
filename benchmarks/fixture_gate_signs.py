@@ -2,12 +2,35 @@
 import argparse
 from fractions import Fraction as F
 from functools import lru_cache
-from itertools import product
+from itertools import combinations, product
 import json
 
 from os_physics.panel_partition import _range
 from .fixture_gate import _primitive
 from .fixture_gate_width import _ratios, _split, _triangles
+
+
+def _conflict(a, b):
+    """A convex blend of two cubic residuals is nonpositive on the cell."""
+    low, high = F(0), F(1)
+    for x, y in zip(a, b, strict=True):
+        # Require lambda*x + (1-lambda)*y <= 0 at each Bernstein control.
+        if x > y:
+            high = min(high, F(-y)/(x-y))
+        elif x < y:
+            low = max(low, F(-y)/(x-y))
+        elif y > 0:
+            return False
+        if low > high:
+            return False
+    return True
+
+
+def _durations(tri):
+    """Degree-elevated linear durations in _ratios control order."""
+    widths = [y-x for x, y in tri]
+    edges = [((3-k)*widths[i]+k*widths[(i+1)%3])/3 for i in range(3) for k in (1, 2)]
+    return widths+edges+[sum(widths)/3]
 
 
 def patterns(pairs, first_s, last_s, short_s, long_s, *, budget=128):
@@ -55,7 +78,23 @@ def _patterns(pairs, first_s, last_s, short_s, long_s, budget, margin_nrad, offs
             return min(s*v for s, v in zip(repeated, values, strict=True))
 
         def upper(tri):
-            return min(max(s*v for v in row) for s, row in zip(repeated, controls(tri), strict=True))
+            rows = controls(tri)
+            bound = min(max(s*v for v in row) for s, row in zip(repeated, rows, strict=True))
+            if len(offsets) > 1 and bound > margin:
+                # The ratios at different width offsets do not share
+                # Bernstein weights. Restore the shifted denominators
+                # before combining any two threshold inequalities.
+                widths = _durations(tri)
+                residuals = []
+                for i, (sign, values) in enumerate(zip(repeated, rows, strict=True)):
+                    if min(sign*v for v in values) > margin:
+                        continue
+                    x, y = offsets[i//len(pairs)]
+                    residuals.append([(sign*v-margin)*(w+y-x)
+                                      for v, w in zip(values, widths, strict=True)])
+                if any(_conflict(a, b) for a, b in combinations(residuals, 2)):
+                    return margin
+            return bound
 
         cells = {tri: upper(tri) for tri in initial}
         checked = initial
