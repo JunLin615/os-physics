@@ -1650,3 +1650,33 @@ DOP853 容差 10⁻⁸ 的两种差值相减得 +3.5264 × 10⁻¹⁰ nrad。
 单独的 Newmark 误差为 10⁻⁶ nrad 量级。128 步的弹性项和剩余热载项
 分别为 +5.2873 和 −1.7001 × 10⁻¹⁰ nrad。三档接触项的绝对值均小于
 重建偏差。本合成例的相消不能给出误差界。
+
+### Paired balance defects / 配对平衡缺陷
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.fixture_mass_pair --audit
+python -Werror -m benchmarks.fixture_mass_pair --audit --beta 1.8e-8
+```
+
+At each endpoint evaluate force balance and both Newmark kinematic
+relations on stored paths relative to static rest. Use long double
+for the residuals (64 significand bits here), then propagate each
+defect in double precision under that path's frozen matrices. Subtract
+the undamped-in-mass contributions from the damped ones. At β=18 ns,
+128 steps, the discrepancy is +8.9282 × 10⁻¹² nrad. Balance contributes
++8.9076, displacement +0.02017 and velocity −0.000092 in the same
+units. After accounting for these terms the discrepancy is about
++5 × 10⁻¹⁶ nrad. The balance term still exceeds the magnitude of the
+contact return (−4.0297 × 10⁻¹² nrad). This is a reconstruction of
+the stored paths. All three evolving comparisons (32, 64, 128 steps)
+remain negative at 18 ns, opposite to the adaptive time result.
+
+在相对静止初场的已存轨迹上，逐端点复核力平衡和两条 Newmark 运动学
+关系。残差用长双精度（此处有效位 64 位），再用各自的冻结矩阵以
+双精度传播，最后按有质量阻尼减无质量阻尼取差。β=18 ns、128 步时，
+偏差为 +8.9282 × 10⁻¹² nrad。同一单位下，力平衡贡献 +8.9076，
+位移 +0.02017，速度 −0.000092。扣除后剩余约 +5 × 10⁻¹⁶ nrad。
+平衡项仍超过接触返回量（−4.0297 × 10⁻¹² nrad）的绝对值。这仅是
+已存轨迹的重建。18 ns 下 32、64、128 步演化对照仍均为负，与自适应
+时间积分反号。
