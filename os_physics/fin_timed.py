@@ -1,0 +1,84 @@
+"""Propagate feasible acquisition histories through loaded fin gate contrasts."""
+from functools import lru_cache
+from math import isfinite
+
+from .fin_flag import solve as schedule
+from .fin_gate import solve as gates
+from .fin_loaded import _array
+
+
+def solve(*, timer, rod, times_us, power_W, terms, partitions=1, nodes=18):
+    """Use [row, bead, start offset us, gate width us, weight] per contrast term."""
+    if type(partitions) is not int or partitions < 1:
+        raise ValueError("choose a positive number of time partitions")
+    history = schedule(**timer)
+    if not history["feasible"]:
+        return dict(feasible=False)
+    rows = len(history["earliest"]["ticks"])
+    beads = len(rod["probes"])
+    power = _array(power_W).tolist()
+    if (not power or not isinstance(times_us,list) or len(times_us) != len(power)+1
+            or any(type(t) is not int for t in times_us)
+            or any(l>=r for l,r in zip(times_us,times_us[1:]))):
+        raise ValueError("supply increasing integer microseconds and one power per interval")
+    jumps = [(t,b-a) for t,a,b in zip(times_us,[0.]+power,power+[0.]) if a!=b]
+    if not isinstance(terms,list) or not terms:
+        raise ValueError("supply contrast terms")
+    for i,j,offset,width,w in terms:
+        if (any(type(t) is not int for t in (i,j,offset,width)) or
+                not 0 <= i < rows or not 0 <= j < beads or width <= 0
+                or type(w) not in (int,float) or not isfinite(w)):
+            raise ValueError("check row and bead indices, offset, positive width and weight")
+    # A unit step remains on through every requested gate.
+    @lru_cache(None)
+    def step(age, width):
+        l,r = age/1e6, (age+width)/1e6
+        return gates(**rod, times_s=[0.,max(1.,r)], power_W=[1.],
+                     windows_s=[[l,r]], nodes=nodes)["windows"][0]
+
+    if not jumps:
+        step(0, 1)  # Validate the physical model even without excitation.
+
+    def bounds(early, late):
+        lo = hi = 0.
+        for i,j,offset,width,w in terms:
+            for t,change in jumps:
+                a = step(early[i]+offset-t,width)
+                b = step(late[i]+offset-t,width)
+                left = a["mean_K"][j]-a["inversion_bound_K"][j]
+                right = b["mean_K"][j]+b["inversion_bound_K"][j]
+                if left > right:
+                    raise ArithmeticError("step monotonicity unresolved at current precision")
+                factor = w*change
+                lo += factor*(left if factor>=0 else right)
+                hi += factor*(right if factor>=0 else left)
+        return [lo,hi]
+
+    initial = timer.get("readings_us") or [None]*rows
+    leaves = [(initial,history)]
+    for _ in range(partitions-1):
+        span, k, i = max((h["latest"]["read_us"][i]-h["earliest"]["read_us"][i], k, i)
+                         for k,(_,h) in enumerate(leaves) for i,*_ in terms)
+        if span == 0:
+            break
+        checks, h = leaves.pop(k)
+        start = h["earliest"]["read_us"][i]
+        cut = start+span//2
+        for restrict in ([start,cut], [cut+1,start+span]):
+            updated = checks.copy()
+            updated[i] = restrict
+            child = schedule(**dict(timer, readings_us=updated))
+            if not child["feasible"]:
+                raise ArithmeticError("lost a feasible endpoint while splitting a read")
+            leaves.append((updated,child))
+
+    cover, witnesses = [], []
+    for _, h in leaves:
+        first, last = h["earliest"], h["latest"]
+        cover.append(bounds(first["read_us"],last["read_us"]))
+        for path in (first,last):
+            witnesses.append(dict(path, contrast_K=bounds(path["read_us"],path["read_us"])))
+    return dict(feasible=True, partitions=len(leaves),
+                outer_K=[min(a for a,b in cover), max(b for a,b in cover)],
+                low=min(witnesses,key=lambda v:v["contrast_K"][1]),
+                high=max(witnesses,key=lambda v:v["contrast_K"][0]))
