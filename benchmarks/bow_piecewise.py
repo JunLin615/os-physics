@@ -33,7 +33,7 @@ def line(cells, length, degree, order=2):
     return x, w, shape, derivative
 
 
-def matrices(case, thermal_degree, lateral_degree, *, cells, orders=(2, 2, 2)):
+def matrices(case, thermal_degree, lateral_degree, *, cells, orders=(2, 2, 2), density=2700.):
     """Consistent mechanics with x/y reflection symmetry and tensor thermal coupling."""
     if type(thermal_degree) is not int or thermal_degree < 1:
         raise ValueError("positive thermal degree required")
@@ -82,7 +82,7 @@ def matrices(case, thermal_degree, lateral_degree, *, cells, orders=(2, 2, 2)):
                 factors.append(u.T @ (w[:, None]*v))
         return reduce(np.kron, factors)
 
-    mass = 2700*volume*block_diag(*(gram(i, i) for i in range(3)))
+    mass = density*volume*block_diag(*(gram(i, i) for i in range(3)))
     B = volume*case["alpha_per_K"]*(3*lam+2*mu)*np.vstack(
         [gram(i, None, i) for i in range(3)])
 

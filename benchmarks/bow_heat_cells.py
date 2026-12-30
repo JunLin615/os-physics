@@ -56,7 +56,7 @@ def line(n, p, m, q, length, vertical):
     return f.T @ weighted, g.T @ (w[:, None]*g), u.T @ weighted, d.T @ weighted
 
 
-def thermal(case, n, p, m, q):
+def thermal(case, n, p, m, q, *, heat_capacity=2.4e6, conductivity=150., film=1e4):
     if type(m) is not int or m < 1 or type(q) is not int or q not in (1, 2, 3, 4):
         raise ValueError("positive heat cell count and order 1 through 4 required")
     L, H = case["width_m"], case["thickness_m"]
@@ -67,18 +67,20 @@ def thermal(case, n, p, m, q):
     def product(i, start):
         return reduce(np.kron, (axis[start+int(i == j)] for j, axis in enumerate(axes)))
 
-    capacity = 2.4e6*product(None, 0)
-    conductance = 150*sum(product(i, 0) for i in range(3))
+    capacity = heat_capacity*product(None, 0)
+    conductance = conductivity*sum(product(i, 0) for i in range(3))
     faces = np.eye(m*q+1)[:2]
-    conductance += 1e4*reduce(np.kron, (xy[0], xy[0], faces.T @ faces))
+    conductance += film*reduce(np.kron, (xy[0], xy[0], faces.T @ faces))
     scale = case["E_Pa"]*case["alpha_per_K"]/(1-2*case["nu"])
     coupling = scale*np.vstack([product(i, 2) for i in range(3)])
     return coupling, capacity, conductance
 
 
-def assembly(case, thermal_degree, lateral_degree, *, n, p, m, q):
-    mass, old, new, *_, row = mechanics(case, 1, 0, n=n, p=p)
-    return mass, old, new, *thermal(case, n, p, m, q), row
+def assembly(case, thermal_degree, lateral_degree, *, n, p, m, q, density=2700.,
+             heat_capacity=2.4e6, conductivity=150., film=1e4):
+    mass, old, new, *_, row = mechanics(case, 1, 0, n=n, p=p, density=density)
+    heat = thermal(case, n, p, m, q, heat_capacity=heat_capacity, conductivity=conductivity, film=film)
+    return mass, old, new, *heat, row
 
 
 def study(case, n, p, m, q):

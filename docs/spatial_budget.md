@@ -1723,3 +1723,41 @@ leaves the continuum sign and the interval of shorter ramps open.
 八组均为正，三格 Q2 力学瞬切时为负。能量残差绝对值均小于
 2.75e−19 J。上文单格全局空间读数较小。连续体符号和更短历时
 范围仍待核验。
+
+### Material changes at fixed sensor locations / 测区固定时的材料变化
+
+`OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.bow_properties`
+uses two Q2 mechanical and three Q1 thermal cells per axis.
+Keep the three rectangles fixed, the 0.5 µs ramp and the 0–0.25 µs
+exposure. Change only one quantity at a time. These synthetic trials
+are sensitive to discretization. The two columns in µrad give the
+coupled change from rest and its difference from the frozen result.
+
+每轴力学两格 Q2、温度三格 Q1。固定上述三矩形、0.5 µs 切换历时
+和 0 至 0.25 µs 曝光。每次只改一项。以下合成试算仍依赖网格。
+两列分别为反馈下相对初态的变化和反馈减冻结，单位 µrad。
+
+| Change / 单项改变 | Coupled / 反馈 | Difference / 差值 |
+|---|---:|---:|
+| None / 原值 | −20.88563 | +0.13225 |
+| Thickness / 厚度 0.9 mm | −21.99975 | +0.14413 |
+| Young's modulus / 杨氏模量 77 GPa | −20.31365 | +0.13958 |
+| Density / 密度 2970 kg/m³ | −21.21477 | +0.14694 |
+| Heat capacity / 体积热容 2.64 MJ/(m³ K) | −20.89750 | +0.12038 |
+
+`benchmarks.bow_grid_ramp.study` accepts density, volumetric heat
+capacity, conductivity, film, mass damping and reference temperature
+with the SI keywords of `switch`. It takes a static case and reverses
+the two shear springs. A separate similarity check multiplies
+lengths, times, modulus, expansion coefficient, imposed temperature
+changes and absolute reference by s,t,e,b,c,d. Multiply spring density
+by e/s, density by e(t/s)² and damping rate by 1/t. With h = eb²d,
+multiply heat capacity by h, conductivity by hs²/t and film by hs/t.
+The angles scale by bc, thermal responses by c and energies by es³(bc)².
+
+该函数接收静态工况，交换上下切向刚度，密度、体积热容、热导率、
+换热系数、质量阻尼率与参考温度沿用 `switch` 的 SI 参数名。
+独立相似性核验将长度、时间、模量、膨胀系数、初始温差及绝对参考
+温度依次乘以 s,t,e,b,c,d。弹簧密度、密度和阻尼率依次乘以
+e/s、e(t/s)² 和 1/t。记 h = eb²d，热容、热导率和换热系数依次
+乘以 h、hs²/t 和 hs/t。角度、温升与能量的比例应为 bc、c 和 es³(bc)²。
