@@ -1515,3 +1515,34 @@ or a repair of either failed prediction.
 弦线可达残差极差之半，两路约 1.0812、0.3229 mK。两档理想时钟点采样
 命令加上述参数，所有误差和物理假设作用于换算后的温差，下限 .095170、
 .094874 K，仍未决。未更改原数据或两次失败，不支持据此认定仪器配置。
+
+### Two terminals or one? / 两路共用冷端吗？
+
+```sh
+os-physics examples/type_t_pair.json --fields shared_difference_K,separate_difference_K
+```
+
+Supply two ordered indication intervals, one compensation temperature
+and an interval of possible terminal temperatures. Both reported
+differences are second minus first **rise above the respective terminal**.
+The shared case uses one terminal temperature. The separate case lets
+each vary independently within the given range. Indications may vary
+independently in either case. The synthetic example gives +0.17892 to
++0.20177 K shared and −0.05475 to +0.43525 K separate.
+
+For fixed indication z, hot temperature H solves
+E(H) = E(z) − E(compensation) + E(R). Thus H′(R)=E′(R)/E′(H).
+The test checks strictly positive slope and curvature by rational
+Bernstein coefficients on 100 °C panels for the stored polynomials.
+They join in value and slope at zero. Hence H−R is monotone for
+fixed z, and H₂−H₁ is monotone for any fixed pair, since the order
+of H₂ and H₁ cannot change. Evaluate both terminal endpoints and
+opposite indication corners. The enclosures concern ideal inputs.
+The numerical inversion has no directed rounding certificate.
+
+给出两路示值区间、一个补偿温度与端子温度范围。取第二路相对自身端子
+的温升减第一路相对自身端子的温升。共用时端子同温，分开时独立变化。
+示值误差独立。合成例共用时为 +0.17892 至 +0.20177 K，分开则跨零。
+测试用有理数 Bernstein 系数检查斜率与曲率为正，由上式得固定示值的
+温升和固定示值对的差都随参考温度单调。只需两端点与相反示值角点。
+未计器件误差，求逆未作定向舍入认证。

@@ -1,0 +1,7 @@
+{
+  "kind": "type_t",
+  "metadata": {"source": "Synthetic two-channel reference comparison"},
+  "reference_C": [20,30],
+  "compensation_C": 0,
+  "indication_pair_C": [[11.995,12.005],[12.195,12.205]]
+}
