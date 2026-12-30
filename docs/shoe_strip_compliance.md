@@ -3071,3 +3071,30 @@ G 对应行和，拟合法取 G⁻¹B。因各套基函数之和恒为一，两�
 补偿即守热，仅平均法的构造保证权重非负。另按力学单元顺序保存靴体、
 平板各六个 P1 体平均值，除舍入外精确。用有内部折点的深度分布与
 排序坐标的一维积分核对。仅检验插值和积分，未证明热方程收敛。
+
+### Cell thermal loads / 单元热载荷
+
+Use the overlap commands above. With constant elasticity, thermal expansion
+and strain-displacement matrices inside each mechanical tetrahedron, the
+load is V Bᵀ D α times its volume-mean rise. The platen can now use the
+full depth field for this load, bypassing the uniform sheet. The direct
+path stores **cell-average** shoe stress and the platen energy of a field
+constant per cell (mean_field_energy_J). Actual energy needs the missing
+within-cell variance. For each save, direct_components_N lists the free
+residuals in equation order on the shoe then platen. At the same motion,
+subtract each projected residual from this vector before taking a peak.
+Thus load_minus_direct_N is the projected thermal load minus the direct
+one, and load_error_N is its infinity norm. This compares thermal loading
+within a fixed displacement space, without bounding mechanical mesh error.
+Check the affine load against the older nodal and sheet implementations
+with `python -Werror -m unittest discover -s tests -p test_partner_direct.py`.
+
+使用上文 overlap 命令。力学四面体内弹性、膨胀系数和应变位移矩阵
+恒定时，热载荷为 V Bᵀ D α 乘单元体平均温升。平板可直接用全深度场
+求热载荷。靴体报告单元平均应力，平板仅报告各单元取常值时的能量
+mean_field_energy_J，完整能量还需要单元内温升方差。每个时刻的
+direct_components_N 按自由方程顺序先列靴体再列平板。相同位移下，
+先将直接法残差逐分量减去投影法残差，再取峰值。load_minus_direct_N
+为投影热载减直接热载，load_error_N 为其无穷范数。只比较相同位移空间
+上的热载，不能据此界定力学网格误差。上述测试用仿射温场与原节点和
+薄片算法独立核对。

@@ -21,6 +21,7 @@ class Sheet:
         self.rule = rule
         self.records = records
         self.strain = np.array([alpha]*3+[0.]*3)
+        self.cell_means = None
         self.weights = []
         for tet in x[np.asarray(cells)]:
             p, counts = np.unique(tet[:, 1:], axis=0, return_counts=True)
@@ -34,13 +35,27 @@ class Sheet:
         rise = np.asarray(rise)
         if rise.shape != ((self.n+1)**2,) or not np.isfinite(rise).all():
             raise ValueError("one finite rise per sheet node required")
+        self.cell_means = None
         self.temperature = (rise[self.faces] @ self.rule.T).ravel()
         load = np.zeros(u.size)
         for (ids, B, D, _, volume), w in zip(self.records, self.weights):
             load[ids] += volume*(B.T @ D @ self.strain)*(w @ self.temperature)
         return load
 
+    def cell_loads(self, means, u):
+        self.cell_means = np.asarray(means)
+        load = np.zeros(u.size)
+        for (ids, B, D, _, V), mean in zip(self.records, self.cell_means, strict=True):
+            load[ids] += V*(B.T @ D @ self.strain)*mean
+        return load
+
     def energy(self, u):
+        if self.cell_means is not None:
+            total = 0.
+            for (ids, B, D, _, V), mean in zip(self.records, self.cell_means, strict=True):
+                d = B @ u.ravel()[ids]-mean*self.strain
+                total += .5*V*(d @ D @ d)
+            return float(total)
         total = 0.
         for (ids, B, D, _, volume), w in zip(self.records, self.weights):
             strain = B @ u.ravel()[ids]-self.temperature[:, None]*self.strain

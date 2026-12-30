@@ -26,7 +26,7 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
            shape=None, axis_fractions=None, lifts_m=None, entry=False, ramp=False, exchange_order=None,
            rock_rad=None, restart=None, final_rise_K=None, path_rise_K=None,
            force_fronts=None, sample_normal=False, platen=None, sheet_path_K=None, repartner=False, clip_partner=False,
-           resident_level=None, reentry=None, trace_steps=1, initial_motion=None):
+           resident_level=None, reentry=None, trace_steps=1, initial_motion=None, cell_path_K=None, free_residuals=None):
     """Extra y-shift of the platen at each endpoint, starting from zero anchors."""
     if not len(shifts_m) or not np.isfinite(shifts_m).all() or np.ndim(shifts_m) != 1:
         raise ValueError("supply one finite scalar shift per endpoint")
@@ -89,7 +89,16 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
         if restart is not None or durations_s is not None:
             raise ValueError("elastic platen requires a mechanical path")
         plate = Platen(yz, local, shape[1:], **platen)
-    if sheet_path_K is not None or (platen is not None and plate.sheet):
+    if cell_path_K is not None:
+        if (platen is None or not plate.sheet or sheet_path_K is not None or path_rise_K is not None
+                or final_rise_K is not None or durations_s is not None or restart is not None):
+            raise ValueError("paired cell means require only a mechanical path with an expanding platen")
+        means = np.asarray(cell_path_K)
+        if (means.shape != (len(shifts_m), len(records)+len(plate.sheet.records))
+                or not np.isfinite(means).all()):
+            raise ValueError("one finite temperature per shoe and platen tetrahedron and step required")
+        strains = np.array([body["alpha_laws"][i][0] for i in body["material_ids"]])
+    elif sheet_path_K is not None or (platen is not None and plate.sheet):
         if (platen is None or not plate.sheet or sheet_path_K is None
                 or len(sheet_path_K) != len(shifts_m)):
             raise ValueError("provide one sheet field per step for an expanding platen")
@@ -181,6 +190,15 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
             load, imposed = expand(field if path_rise_K is None else field[index])
             applied = base+load
             field_records = [(ids, B, D, e, V) for (ids, B, D, _, V), e in zip(records, imposed)]
+        if cell_path_K is not None:
+            # Constant strain-displacement matrices need only cell means.
+            # Retain cell-average stress in the shoe report.
+            applied = base.copy()
+            field_records = []
+            for (ids, B, D, _, V), strain in zip(records, strains*means[index, :len(records), None], strict=True):
+                applied[ids] += V*(B.T @ D @ strain)
+                field_records.append((ids, B, D, strain, V))
+            plate.thermal = plate.sheet.cell_loads(means[index, len(records):], plate.u)
         heat_error = 0.
         errors = []
         for step in range(iterations+1):
@@ -305,6 +323,11 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
                     structure=solid._fields(body["frame"], x, K, free, field_records, u, residual))
         if platen is not None:
             row["platen"] = plate.report(shoe_force)
+            if cell_path_K is not None:
+                row["cell_means_K"] = means[index].tolist()
+                # The missing within-cell temperature variance would
+                # contribute to energy even though it cancels in forces.
+                row["platen"]["mean_field_energy_J"] = row["platen"].pop("energy_J")
         if repartner:
             if not clip_partner:
                 check = clipped_load()
@@ -338,6 +361,11 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
                        input_J=float(deposited.sum()), storage_J=stored, bath_J=outgoing,
                        heat_defect_J=float(deposited.sum()-stored-outgoing))
         history.append((pressure, trial))
+        if free_residuals is not None:
+            vector = residual[free].copy()
+            if platen is not None:
+                vector = np.r_[vector, reaction.ravel()[plate.free]]
+            free_residuals.append(vector)
         rows.append(row)
     return rows
 

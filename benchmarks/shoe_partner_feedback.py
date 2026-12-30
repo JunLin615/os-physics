@@ -61,7 +61,7 @@ def _fixed_residuals(rows, check):
     return errors
 
 
-def _motion(fractions, shoe, sheet, seed, tolerance, reentry, alpha_per_K, level=0):
+def _motion(fractions, shoe, sheet, seed, tolerance, reentry, alpha_per_K, level=0, *, cell_path_K=None, free_residuals=None):
     """Position fractions along the coupled shift and rocking trajectory."""
     return stroke([20e-6*f for f in fractions], entry=True, ramp=True, level=0,
                   force_fronts=[[-.001, .999, -1.001, -.001]], sample_normal=True,
@@ -69,7 +69,8 @@ def _motion(fractions, shoe, sheet, seed, tolerance, reentry, alpha_per_K, level
                   rock_rad=[(2*f-1)*2e-5 for f in fractions], lifts_m=[-.5e-6]*len(fractions),
                   repartner=True, clip_partner=True, resident_level=level,
                   reentry=reentry, path_rise_K=shoe, initial_motion=seed, tolerance_N=tolerance,
-                  sheet_path_K=sheet if alpha_per_K else None)
+                  sheet_path_K=sheet if alpha_per_K else None, cell_path_K=cell_path_K,
+                  free_residuals=free_residuals)
 
 
 def cycle(reentry="carried", *, share=.5, iterations=5, tolerance_K=1e-10,
