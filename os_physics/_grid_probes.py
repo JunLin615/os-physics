@@ -95,7 +95,7 @@ def _discrete(shape, spacing, fixed, reverse, weights, conductivity):
 
 
 def _series(grid, geometry, limits, counts, result, extra_power_W, lag, initial, windows,
-            grid_weights=None):
+            grid_weights=None, forced_means=None):
     """Mixed-boundary box means for uniform k and constant generation per cell."""
     faces = grid.get("faces", {})
     if (not isinstance(counts, (list, tuple)) or len(counts) != 3
@@ -121,7 +121,7 @@ def _series(grid, geometry, limits, counts, result, extra_power_W, lag, initial,
         # All modes are retained, so the omitted contribution is identically
         # zero. Use the lowest decay rate for the shared zero-tail recurrence.
         return _evaluate(grid, geometry, result, extra_power_W, lag, initial, windows,
-                         bath, source, row, stiffness, project, stiffness.min())
+                         bath, source, row, stiffness, project, stiffness.min(), forced_means)
 
     # An insulated cosine direction contributes only its constant mode
     # when either the source history or the box spans it uniformly.
@@ -198,7 +198,7 @@ def _series(grid, geometry, limits, counts, result, extra_power_W, lag, initial,
 
 
 def _evaluate(grid, geometry, result, extra_power_W, lag, initial, windows,
-              bath, source, row, stiffness, project, cutoff):
+              bath, source, row, stiffness, project, cutoff, forced_means=None):
     if "times_s" not in result:
         modes, tail = project(source)
     else:
@@ -234,7 +234,7 @@ def _evaluate(grid, geometry, result, extra_power_W, lag, initial, windows,
                 row["interval_mean_rise_K"].append(float(mean))
                 a, b, c = _cascade_mean(-phase*cutoff, y)
                 row["interval_mean_radius_K"].append(_positive_mean(a, b, c, lag_tail, tail, radius))
-                for window in row.get("windows", []):
+                for j, window in enumerate(row.get("windows", [])):
                     start, end = window["start_s"], window["end_s"]
                     left, right = result["times_s"][i:i+2]
                     lo, hi = max(left, start), min(right, end)
@@ -242,7 +242,10 @@ def _evaluate(grid, geometry, result, extra_power_W, lag, initial, windows,
                         continue
                     weight = (hi-lo)/(end-start)
                     a, b, c = _window_weights(stiffness/cap.flat[0], lag, lo-left, hi-lo)
-                    value = a*(indicated.sum()+memory)+(b*modes+c*target).sum()
+                    driven = (b*modes+c*target).sum()
+                    value = a*(indicated.sum()+memory)+driven
+                    if forced_means is not None:
+                        forced_means[j] += weight*(a*indicated.sum()+driven)
                     window["mean_rise_K"] += float(weight*value)
                     a, b, c = _window_weights(cutoff/cap.flat[0], lag, lo-left, hi-lo)
                     window["radius_K"] += float(weight*_positive_mean(a, b, c, lag_tail, tail, radius))
@@ -265,15 +268,44 @@ def _evaluate(grid, geometry, result, extra_power_W, lag, initial, windows,
     return dict(row, rise_K=rise, temperature_K=float(bath+rise), truncation_radius_K=tail)
 
 
+def _sampling_audit(row, times, lag, windows, forced_means, bath):
+    """Separate error of the saved temperatures from interpolating exact grid saves."""
+    from .thermometer import _integrate
+
+    grid = row["grid_modal"]
+    exact = np.asarray(grid["history_rise_K"])
+    deviations = np.asarray(row["history_K"])-bath-exact
+
+    def filter_zero(history):
+        return np.array([w["mean_K"] for w in _integrate(
+            np.asarray(times), history, lag, windows, 0., "grid")["windows"]])
+
+    # Both readouts start at the same indication. Cancel its entire
+    # exponential contribution before any subtraction of window means.
+    interpolation = filter_zero(exact)-forced_means
+    saves = filter_zero(deviations)
+    absolute = filter_zero(abs(deviations))
+    rows = []
+    for i, (start, end) in enumerate(windows):
+        total = saves[i]+interpolation[i]
+        displayed = row["windows"][i]["mean_K"]-bath-grid["windows"][i]["mean_rise_K"]
+        rows.append(dict(start_s=start, end_s=end, save_error_K=float(saves[i]),
+                         save_absolute_bound_K=float(absolute[i]),
+                         interpolation_error_K=float(interpolation[i]),
+                         total_error_K=float(total), closure_K=float(displayed-total)))
+    return dict(save_deviations_K=deviations.tolist(), windows=rows)
+
+
 def observe(grid, result, probes, series_allowed, extra_power_W):
     if not isinstance(probes, dict) or not probes:
         raise ValueError("grid_probes needs named rectangular volumes")
     geometry = result["grid"]
     shape = geometry["shape"]
     output = {}
+    options = {"modes_xyz", "lag_s", "initial_indicated_K", "windows_s", "grid_modal", "sampling_audit"}
     for name, box in probes.items():
         if (not isinstance(name, str) or not name.strip() or not isinstance(box, dict)
-                or set(box)-{"modes_xyz", "lag_s", "initial_indicated_K", "windows_s", "grid_modal"} != {"frame", "low_m", "high_m"}
+                or set(box)-options != {"frame", "low_m", "high_m"}
                 or box["frame"] != geometry["frame"]):
             raise ValueError("specify named grid_probes with low_m, high_m and matching frame")
         ends = np.asarray([box["low_m"], box["high_m"]], float)
@@ -332,11 +364,19 @@ def observe(grid, result, probes, series_allowed, extra_power_W):
         modal = box.get("grid_modal", False)
         if type(modal) is not bool:
             raise ValueError("grid_modal must be boolean")
+        audit = box.get("sampling_audit", False)
+        if type(audit) is not bool or (audit and not (modal and windows)):
+            raise ValueError("sampling_audit requires boolean, grid_modal and windows_s")
         if (modal or "modes_xyz" in box) and not series_allowed:
             raise ValueError("series requires only grid generation, interval powers and face data")
         if modal:
+            forced_means = np.zeros(len(windows)) if audit else None
             row["grid_modal"] = _series(grid, geometry, limits.T, shape, result, extra_power_W,
-                                        lag, box.get("initial_indicated_K"), windows, weights)
+                                        lag, box.get("initial_indicated_K"), windows, weights, forced_means)
+            if audit:
+                bath = next(iter(grid["faces"].values()))["temperature_K"]
+                row["grid_modal"]["sampling_audit"] = _sampling_audit(
+                    row, result["times_s"], lag, windows, forced_means, bath)
         if "modes_xyz" in box:
             row["series"] = _series(grid, geometry, limits.T, box["modes_xyz"], result,
                                     extra_power_W, lag, box.get("initial_indicated_K"), windows)
