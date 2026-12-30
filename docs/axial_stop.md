@@ -620,3 +620,32 @@ earlier hidden pairs or numerical error certificate is assumed.
 加局部压缩等于中杆自由超程定位变号根，步内积分线性修正热流。
 每秒 128 至 1024 步的延迟从 1.64733 到 1.64067 毫秒，16 格 BDF
 插值约 15.89 毫秒。不预测接触后的载荷，未排除更早步内成对过零。
+
+### Two coupled heater changes / 两组联动加热变化
+
+```sh
+os-physics examples/axial_plane.json --fields plane/axes,plane/peaks/1
+```
+
+In axial_bank give overlap_plane_m with two named vectors of changes
+in free overlap. Each multiplier runs from −1 to 1. These externally
+prescribed sensitivities do not model heater power or thermal dynamics.
+For every proposed contact set, clip the square by the affine sign
+conditions. Retain regions of positive area. Permanent unloaded touch
+is assigned to the inactive set. The exact area fractions must sum
+to one. They describe parameter area, without a probability model.
+For n contacts this takes 2ⁿ proposals, subject to branch_limit
+(default 4096). Rational values refer to the supplied binary inputs.
+
+The synthetic centre spring carries at most 120 N at the four corners.
+It carries about 142.857 N at (5/14, 5/14), where both outer points
+just touch. This is the global peak because each polygon has affine
+force and its vertices have all been compared. A 130 N limit would
+pass all four corners and fail inside.
+
+给两组有名称的自由重叠变化量，系数各在正负一之间。按所有接触
+集合的仿射符号条件裁剪参数正方形。永久零力触点归非活动集，正面积
+区域占比须精确合为一，不作概率解释。需枚举 2ⁿ 组，默认上限 4096。
+合成中点力在四角最高 120 牛，内部两侧刚触时约 142.857 牛，
+故仅查四角会漏报 130 牛限值。变化量由外部指定，未计算加热功率
+或热反馈。
