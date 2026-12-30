@@ -1045,3 +1045,88 @@ does not rebalance and the analytic bound applies only to the triangle.
 另固定摇摆回程，耗散分别为 149.912742、149.911779 和 149.911539 µJ，
 平均滑移仍为 8.221309 µm。与原平衡相比 z 剪力改变达 −1.337 µN。
 仅回放，未重平衡。上述解析界仅适用于伸展三角形。
+
+## Bound curved trial error · 曲线试剪的误差界
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_contact_path_error test_partner_curve test_contact_trace
+python -Werror -m benchmarks.shoe_partner_bound
+```
+
+`os_physics.contact_path_error.bound` compares continuous Coulomb
+flow to its chord-input counterpart at a single fixed material point.
+Assume the same preload, event partition and edge hypothesis. The
+reference chart must stay injective. The comparison includes changes
+in both pressure and tangential input along the projected motion.
+It excludes rounding, numerical integration error in each chord,
+event-time uncertainty, equilibrium feedback and spatial quadrature.
+
+固定单个材料点、预载、事件划分和边缘假设，比较连续库仑流动在曲线
+与弦输入下的差别，含压强及切向输入变化。要求投影始终单射。未计舍入、
+逐弦数值积分误差、事件时刻误差、平衡反馈和空间求积。
+
+On [a,b], h=b−a, each component of trial B and cap C is cubic over
+positive quadratic D. Subtracting its chord leaves
+(t−a)(t−b)(P+Qt)/D. Let m=min D and A=max|P+Qt|/m. The maximum
+deviation is bounded by h²A/4. Integrating the absolute derivative
+gives the variation bound h²A/2 + h³(|Q|+A max|D′|)/(6m).
+Use g for the cap deviation bound and v,w for the variation bounds
+of the trial and cap differences, summing over trial components.
+
+每项均为三次式除以正二次式 D，扣除弦后分子可提出两个端点因子。
+上式取分母最小值，并对剩余一次式取端点最大绝对值，分别约束偏差和
+偏差的总变差。用 g 表示摩擦限偏差界，v 和 w 表示试剪与摩擦限的
+偏差总变差界，试剪按分量累加。
+
+Write stress rate as B′−f with outward plastic flow f normal to
+the disk. Its norm is at most |B′|+|C′|. Subscript h denotes the
+chord calculation. Put L=|ΔB|, R=|ΔC|. For stress difference e the
+normal inequalities give
+(e·e)′/2 ≤ |e| |B′−B′ₕ| + g (|f|+|fₕ|).
+The integrated flow sum is at most F=2(L+R)+v+w. Adding twice g
+times the *remaining* integrated flow to |e|² and differentiating
+its square root bounds the stress error by √(E²+2gF)+v, with E the
+incoming error.
+
+应力速率等于试剪速率减去沿圆盘外法线的塑性流动，应力误差的平方
+导数由法锥不等式约束。两条路径的流动模长积分之和不超过 F。将剩余
+流动积分乘以 2g 加到误差平方中，开方后求导，即得上述直接界。
+
+For the second comparison scale the chord stress by C/Cₕ. Both
+stresses now see the same disk, so the normal terms cannot enlarge
+their separation. The relative cap error is at most
+r=4g/(√C(a)+√C(b))² by maximizing the endpoint factor divided by
+the linear cap. If both caps vanish at the ends use the direct bound.
+Otherwise differentiation of the scaled stress gives an error at
+most E+v+w+r(L+R). At an interior point add g to undo scaling.
+Scaling agrees at the endpoints by continuity. Reentry projection
+cannot increase error. An open interval on the chart resets both.
+
+第二种比较将弦应力乘以 C/Cₕ，放到相同圆盘上。法向流动不会增大差距。
+将两个端点因子之积除以线性摩擦限并求极值得到相对偏差界 r。两端摩擦限
+均为零则用直接界。对缩放应力求导可得上式，弦内还需加 g 恢复原尺度。
+端点用连续极限，重入投影不增大误差，面内开离则两者均清零。
+
+Use kₜ W = ∫s·dB − Δ|s|²/2 with shear s and dissipated work per
+area W. A chord contributes at most its interior stress bound times
+L plus (max Cₕ + g)v to the integral discrepancy. Only the first
+and last storage terms of each active span remain, each bounded by
+endpoint cap times stress error. Sum absolute bounds with positive
+area weights, keeping unresolved area separate.
+
+由试剪输入功扣除切向储能变化得到耗散。弦内积分差由应力误差乘试剪
+弦长及最大应力乘输入偏差总变差控制。各承压段内储能项抵消，两端各以
+摩擦限乘应力误差约束。按正面积权重求和，未决面积单列。
+
+On 393 material samples of the frozen return, the two-chord direct
+work radius is 16.474 µJ. With both comparisons the radii at 2, 4,
+8 and 16 chords per active span are 953.61, 248.88, 70.31 and
+22.00 nJ. The last shear resultant radius is 1.429 mN (rounded
+upwards). All samples resolved under the event assumptions. The
+two-chord radius still exceeds the reported reset/carry difference.
+
+固定回程 393 个材料点，每承压段两弦直接功界 16.474 µJ。结合两法后
+2、4、8、16 条弦的半径为 953.61、248.88、70.31 和 22.00 nJ。
+最后剪力合量半径向上取整为 1.429 mN。给定事件假设下无未决样点。
+两弦的半径仍大于清零与继承的耗散差。
