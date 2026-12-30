@@ -10105,3 +10105,34 @@ No extra interpolation or sample thinning is used.
 每小格内仍允许两起点独立变化，界可能偏宽。`independent_pm`
 允许两个起点各用全域内不同的钟。点查用二分定位原片，无额外插值
 或采样删减。
+
+### Exact clock domain for the chord envelopes / 弦线包络的精确时钟域
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.base_probe_signed_wave --subdivisions 8 --local --target-pm 1
+```
+
+Read `clock.polygon` beside the original 8×8 cover. A common rate r
+and offset d map the two distinct labels x < y to (rx+d, ry+d), a
+parallelogram over the clock rectangle. Split it at all knots of either
+trace along each axis. On each resulting polygon the upper envelope
+for each sign of the fifth minus fourth contrast is a sum of two
+concave quadratics, one per physical time. Three exact point bounds
+per axis recover each quadratic. Test vertices, stationary points on
+edges and the interior stationary point. A flat direction permits a
+boundary maximum. The rational `rate_ppm` and `offset_us` strings in
+`lower_clock` and `upper_clock` invert the map at the two envelope
+extrema. Their `change_pm` intervals replay both signs there. The
+clocks are feasible. The error allowances need not attain their bounds
+simultaneously. These are instantaneous contrasts of two omission
+errors, not integrated gate readings.
+
+将 `clock.polygon` 和原 8×8 覆盖对读。速率 r、偏移 d 对两个不同
+标签 x < y 给出 (rx+d, ry+d)，整个钟域映为平行四边形。沿两轴
+按两条波形的全部节点切分。每个子多边形内，第五减第四起点截断差
+的正负两种上包络各为两个凹二次式之和，每个时间轴上用三个精确点界
+恢复二次式。逐一检查顶点、边内驻点与内部驻点，有平坦方向时边界
+也能取到最大值。对包络极值反解时钟，`lower_clock` 和 `upper_clock`
+以有理数字符串给出速率偏差 ppm 与偏移微秒，并在该钟下回算两侧界。
+时钟可行，误差余量未必同时取到。这里只比较两种截断误差的瞬时差，
+不对应窗积分。
