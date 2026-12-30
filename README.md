@@ -555,3 +555,6 @@ the end touches at 3.81368 s and carries 186.97 N at 6 s. Check
 [the axial assumptions and independent references](docs/axial_stop.md)
 before using the load. 合成杆长 20 毫米，初始间隙 2 微米。64 格时约
 3.81368 秒接触，6 秒承压 186.97 牛。见[轴向假设与独立对照](docs/axial_stop.md)。
+
+[Check a thermometer refresh period · 复核测温刷新周期](docs/fin_holdout.md#installed-period-check--安装版周期检查)
+`os-physics examples/refresh_period.json --fields exact_sup_s,schedules`

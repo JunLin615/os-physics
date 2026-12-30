@@ -1827,3 +1827,39 @@ history or an actual clock.
 再跨组求交。上确界分别为 200.30558 毫秒、固定修正 200.21383 毫秒。
 输出给出一组漏更新初相及行号，只满足放宽后的边约束，不能确认
 修正历程或实际时钟。
+
+### Installed period check / 安装版周期检查
+
+```sh
+os-physics examples/refresh_period.json --fields exact_sup_s,example_period_s,schedules
+python -Werror -m benchmarks.fin_stagger ../50ss1.csv ../50ss2.csv --emit | os-physics - --fields exact_sup_s,period_sup_s
+```
+
+Supply positive readings in K under channels_K. Each record uses the
+same exact interval_s and has its own phase. All share one periodic
+refresh interval. Between two reads holding the same value, an
+additive correction can move at most correction_K_s × interval_s,
+and each reading can have error_K absolute error. Larger differences
+than this drift plus twice the error require a refresh. Use decimal
+values as printed after JSON parsing. The search returns the exact
+rational supremum in seconds (null if unbounded), a floating version,
+and one feasible schedule for these **edge conditions**. Each first
+skip and spacing is in read ticks. A skip at x belongs to edge
+floor(x)+1. The example permits a period approaching 0.4 s and shows
+a 1/3 s schedule. It does not require one physical value that fits
+every reading in an uninterrupted hold. If the work_limit on path and
+interval processing is exceeded, increase it or shorten the record.
+No exclusion follows from a failed search.
+
+For the scored records the emitter adds a constant 273.15 K to the
+excesses solely to compare differences. These are not estimates of
+absolute temperature. Default half-bin 0.005 K reproduces the previous
+one-unit edge test. With --fixed, zero error reproduces exact equality.
+
+各路独立相位、共用刷新周期和固定读取间隔。保持同一码时，两次读数
+差不能超过修正限速乘时距加两倍绝对误差。用 JSON 读入后的十进制
+表示作有理计算。返回周期上确界（无界时 null）及一组满足相邻条件
+的时序。首次漏更新及间距按读取周期计。合成示例上确界 0.4 秒，
+示范周期三分之一秒。未要求整段保持对应同一真值。超过计算工作量
+限值不作排除。两份实测超温仅为比较差值而平移 273.15 K，不能解释
+为真实绝对温度。默认半格误差与固定模式分别对应上述两种边条件。
