@@ -3251,3 +3251,27 @@ this hypothetical example. No trajectory bounds are inferred.
 处处达到最坏情形。仅平移锚点角度，保留速率和原输入。输出所选
 中心处施加不利偏差后的变化。本假设例共同半径在 200 至 225 ns
 之间，未推断轨迹误差界。
+
+### Adjacent damping studies / 相邻时间档的阻尼比较
+
+Generate two `benchmarks.fixture_pulse_exposure coupled_layers` files
+at each of `--substeps 2` and `--substeps 4`. Use default damping
+for A, and `--alpha-per-s 635.18 --beta-s 1.02558e-6` for B.
+Test a proposed pattern at **one** common timing box, for example
+
+```sh
+python -m benchmarks.fixture_gate_limit A2.json B2.json 0 4e-6 1e-6 1.9e-6 1e-7 3e-7 \
+    --refined A4.json B4.json --signs -1 1 1 -1 -1 -1 --margin-nrad 2e-5 --iterations 3
+```
+
+Signs and optional absolute errors follow increasing total step counts
+4, 8, 16 for A, then B. The two 8-step solutions must match their
+repeated runs exactly, including the histories. A failed initial
+bracket retains both trial statuses. Even a verified reversal on
+these stored trajectories does not resolve the continuum sign.
+
+每档生成默认阻尼 A 和上述阻尼 B 的联合加密轨迹。指定符号及可选绝对误差
+依次为 A 的总步数 4、8、16，然后是 B 的同三档。八步重叠解及其历史
+必须逐项相同。全部符号在同一个触发和曝光宽度误差盒上核验。初始半径
+未能夹住边界时保留两端结果。上例仅指定待查符号，即使核实了离散换号，
+连续体方向仍未决。
