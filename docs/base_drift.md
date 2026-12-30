@@ -5245,3 +5245,75 @@ limits as above. The diagonal 12-cell result now exceeds 10 nm.
 时未决。另取 4.57–4.60 ms 窗，标称滞后绝对 x 项仅 0.559 pm。表列
 各边 ±5 µs 的误差范围，沿用前节数值限制。此窗 12 格集中质量也超过
 10 nm。此为事后分析，未增加留出或实测。
+
+### After the nearest side responds / 最近侧面产生影响后
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for n in 10 20 30; do
+  python -Werror -m benchmarks.base_probe_arrival_plane --cells "$n"
+  python -Werror -m benchmarks.base_probe_arrival_plane --cells "$n" --direct
+done
+python -Werror -m benchmarks.base_probe_arrival_plane --cells 20 --step-us 2
+python -Werror -m benchmarks.base_probe_arrival_plane --cells 20 --step-us 2 --direct
+python -Werror -m benchmarks.base_probe_arrival_plane --cells 20 --check
+```
+
+On the used seventh excitation, extend the preceding cone argument.
+The closest z face is 44 mm from the probe. Extend the xy plane-strain
+solution uniformly along z, with zero z displacement. It satisfies the
+bulk and end conditions. Any mismatch at either z boundary can begin
+only after x/cₚ there, so this reduction is exact at the probe until
+√(.2²+.044²)/cₚ ≈ 4.673507 ms. Similarly the y=0 face cannot affect
+the probe before 4.858894 ms. The numerical solve within that interval
+still has discretization error.
+
+Use tensor-product degree-four Lobatto elements in xy with nodal
+quadrature. In the default calculation clamp the correction at x=0 and
+apply the negative slab traction on y=.1 only. For slab displacement
+(u,v), this load per density is −640(∂ₓv,∂ₓu). The derivatives follow
+from incident and reflected base velocities at the two wave speeds.
+Leave other edges traction-free for this correction. The direct route
+instead prescribes root motion and frees both y edges, then subtracts
+the analytic slab at the probe. The two routes share the plane solver.
+The numerical reference is independent of the 3D tetrahedral modes.
+
+For acceleration a = A u + f, add h² a + h⁴ A a/12 + h² Δ²f/12 to
+the linear extrapolation at each step, using a centered second difference
+and zero prehistory. Require h² times an upper estimate of maximum
+squared frequency below 12. Bound each mixed gradient product by half
+the sum of squares, giving 4 × 640 times the sum of the two 1D largest
+stiffness-to-mass eigenvalues. Integrate the continuous lag on linear
+tip segments. No fourth-order accuracy is assumed at a wavefront.
+
+| xy grid 网格 | Step 步长 µs | Correction load 修正载荷 x,y pm | Direct 直接驱动 x,y pm |
+|---|---:|---:|---:|
+| 20×10 | 5 | +0.370, −0.461 | +2.888, −0.549 |
+| 40×20 | 5 | −1.440, +0.222 | −0.603, +0.216 |
+| 40×20 | 2 | −1.428, +0.219 | −0.812, +0.213 |
+| 60×30 | 5 | −1.481, +0.262 | −1.310, +0.261 |
+
+These are side contributions to the 4.64–4.67 ms indication, in addition
+to the normal x response of 96.896 pm. The 12-cell full tetrahedral
+result minus the 40×20 correction-load reference at 5 µs gives
+(−90.832,+19.189) nm. In 4.61–4.64 ms even the 60×30 x corrections
+disagree in sign (−0.027 versus +0.238 pm). In 4.57–4.60 ms they should
+be zero, yet reach −0.012 and −0.116 pm. Retain these discrepancies.
+Neither route supplies a continuum error bound.
+
+沿用第七次输入。最近 z 面距探头 44 mm，将 xy 平面应变解沿 z 延伸，
+z 位移为零，满足体内及端部条件。两 z 面的不平衡最早在各自 x/cₚ
+时开始，因此约 4.673507 ms 前探头处可精确降维。y=0 面最早约
+4.858894 ms 才有影响。降维后仍有离散误差。
+
+采用四阶勒让德–洛巴托张量积元和节点求积。默认根部固定，仅在
+y=.1 面施加平板牵引的相反数，除以密度后为 −640(∂ₓv,∂ₓu)，由
+入射及反射的基座速度求出。另一路直接施加根部位移，两侧自由，再
+扣除探头处解析平板解。两路共用平面求解器，独立于三维四面体模态。
+按上式中心差分推进，负时间为零，混合项以平方和控制，检查稳定数
+小于 12。对端点线性插值历程连续积分滞后，不假定波前处四阶精度。
+
+表列 4.64–4.67 ms 的侧面示值修正，另有法向 x 项 96.896 pm。12 格
+三维全阶减 40×20、5 µs 修正载荷参照为 (−90.832,+19.189) nm。较早
+4.61–4.64 ms 窗即使 60×30 两路 x 修正仍异号。4.57–4.60 ms 应为零，
+仍得到 −0.012、−0.116 pm。保留差异，不据此宣称连续体误差上界。
