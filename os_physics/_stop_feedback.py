@@ -79,6 +79,10 @@ class Feedback:
                          mean_temperature_K=float(np.average(T,weights=self.area_weights)),trace=trace)
 
 
+class IterationLimit(RuntimeError):
+    """Unresolved local stop interval. No state from this step was accepted."""
+
+
 class LocalFeedback:
     """Resolve pressure at the same quadrature points as the mechanical stop."""
     def __init__(self,structure,reference_K,x,patch,count,*,source,stop,bath_K,
@@ -304,4 +308,8 @@ class LocalFeedback:
         info = f", heat mismatch {heat_trace[-1]:g} W" if heat_trace else ""
         if contact_trace:
             info += f", contact power mismatch {contact_trace[-1]:g} W"
-        raise RuntimeError(f"local feedback interval {i}: mismatch {error:g} Pa{info}; check step and relaxation")
+        failure = IterationLimit(
+            f"local feedback interval {i}: mismatch {error:g} Pa{info}; check step and relaxation")
+        failure.interval = i
+        failure.history = dict(trace_Pa=trace, heat_trace_W=heat_trace, contact_trace_W=contact_trace)
+        raise failure

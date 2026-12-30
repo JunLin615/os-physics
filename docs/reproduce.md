@@ -1790,3 +1790,28 @@ the iteration cap.
 压力，另以精确分数直接迭代核实较小轮数。原生 A 在 0.0001 Pa、
 80 轮下四次均未决。表中轮数描述单个隐式时间步的迭代，不能解读为
 物理开离时间或增加迭代上限的建议。
+
+### Inspect a failed pressure iteration / 查看失败压力迭代
+
+```sh
+python -m benchmarks.shoe_failure_trace | python -m os_physics --analysis stop_starts - --fields complete,trials/0/accepted_iterations,trials/1/failed_iteration/trace_Pa/79
+```
+
+On fixed grids without restart or halvings, set `iteration_traces` to
+true to keep pressure mismatches in Pa and any enabled reversible and
+contact power mismatches in W. Complete trials list accepted intervals.
+An exhausted local iteration reports only the failed interval, indexed
+from zero. Nonfinite trace entries are null. Other errors may have no
+trace. Failed trials remain unresolved and supply no comparison field.
+The option is off by default.
+
+At the synthetic no-warm-root step above, the first tolerance accepts
+0.000847764 Pa. The tighter trial remains unresolved at 0.000847770 Pa
+on update 80. The scalar escape count belongs to a separate calculation.
+
+固定网格、不重启也不逐次减半时，可设 iteration_traces 为 true，
+保留压力差（Pa）和已启用的可逆功率、接触功率差（W）。成功试算列出
+各接受区间。局部迭代耗尽只报失败区间，从零编号。非有限项用 null，
+其他失败可能没有轨迹。失败仍为未决且不提供比较场，默认关闭。上文
+无暖根的合成步长，第一档接受 0.000847764 Pa，收紧后第 80 轮
+0.000847770 Pa 仍未决。标量退出轮数另算。
