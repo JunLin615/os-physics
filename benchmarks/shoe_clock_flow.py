@@ -76,7 +76,7 @@ def evidence(left, right, tolerance, depth, *, lag=0, shift=0, markings=None):
                 time_only_J=time, position_only_upper_J=space, joint=joint)
 
 
-def inherit(rows, lookup, side, flags):
+def inherit(rows, lookup, side, flags, *, rounded_caps=False):
     for row in rows:
         index = key(row["shoe_yz_m"], row["source_bin"], row["nodes"], row["chord"])
         matches = lookup.get(index, [])
@@ -85,7 +85,7 @@ def inherit(rows, lookup, side, flags):
         link, cells = matches[0]
         if cells is None:
             flags[link["status"]].add((side, row["piece"]))
-        rate, excluded = envelope(row, incoming=cells, fixed_caps=True)
+        rate, excluded = envelope(row, incoming=cells, fixed_caps=not rounded_caps)
         if excluded:
             flags["excluded_disk"].add((side, row["piece"]))
         if minimum(rate, rate) < Q(row["shoe_J"])+Q(row["platen_J"]):
@@ -93,7 +93,7 @@ def inherit(rows, lookup, side, flags):
         yield dict(row, rate=rate)
 
 
-def inherited_runs(reference, trial, before, after):
+def inherited_runs(reference, trial, before, after, *, rounded_caps=False):
     compare(reference, trial)
     settings = reference["inputs"]
     if settings["strip_order"] != 2 or settings["cuts_m"] != [1e-5, 2e-5, 3e-5]:
@@ -102,9 +102,9 @@ def inherited_runs(reference, trial, before, after):
     runs = []
     histories = []
     for side, (rows, motion) in enumerate(zip(paths(reference, trial, before, after), (before, after))):
-        lookup, history = links(motion)
+        lookup, history = links(motion, rounded_caps=rounded_caps)
         histories.append(history)
-        runs.append(list(inherit(rows, lookup, side, flags)))
+        runs.append(list(inherit(rows, lookup, side, flags, rounded_caps=rounded_caps)))
     return runs, histories, flags
 
 

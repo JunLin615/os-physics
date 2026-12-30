@@ -6210,3 +6210,49 @@ actual heat error nor accounts for unknown position rounding or clock drift.
 相反四分之一宽偏置时，只有 ±1/2 段时延允许正匹配，精确最大值 0.5 J，
 八区间包络 [0.5,0.75] J，仍有未决差。仅检验功包络相容性，实际热误差、
 位置舍入与时钟漂移待查。
+
+### Rounded friction limits and reported heat / 摩擦半径舍入与报告热账
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+PYTHONPATH=.:tests python -Werror -m unittest test_shoe_source_balance test_shoe_inherited test_shoe_lag_interval
+python -Werror -m benchmarks.shoe_lag_interval ../insulated.json ../shifted.json ../insulated-motion.json ../shifted-motion.json --offset-fm 603/1024 --tolerance-fm 1 --depth 6 --lags 0 0 --rounded-caps
+```
+
+Add `--rounded-caps` to either delay interval experiment to enclose
+one independent binary64 rounding per Coulomb radius endpoint in
+both the shear chain and the power envelopes. Trim negative radii.
+The projected sliding rim ranges over the minimum of the outgoing
+and incoming radii. Equal saved values need not mean equal true
+values. When a radius can be zero or positive, record
+`uncertain_zero` and restart locally. Histories retain unresolved
+links. A surviving interval gives a necessary condition only.
+In a synthetic slip along (1, 2⁻²⁶), the radius √(1 + 2⁻⁵²) rounds
+to 1 Pa. Fixed 1 Pa excludes the two recorded components even with
+their rounding cells. The rounded-radius chain retains the exact pair.
+
+For each final report `balance` compares assigned piece heat with
+the recorded shoe and platen pulse sources per leg, then the change
+of total stored heat with their sum. Initial excess storage is zero.
+It also compares the cumulative storage defect with the saved one.
+All differences use exact ratios of saved numbers and round outward.
+`marked_union_J` counts assignments touching one or more piece flags
+once. It omits uncertain links without a piece flag. In a synthetic
+1 J run, 0.5 J can be flagged while storage closes exactly. Opposite
+source changes of 2⁻⁵⁴ J in different legs also cancel in the final
+balance. These accounting checks cannot identify local temperature
+error or validate the physical friction law.
+
+加 `--rounded-caps` 后，跨弦继承与功率上界均对每个摩擦半径端点
+独立容许一次 binary64 舍入，裁去负半径。投影后滑动圆周半径取出弦
+与入弦半径之较小值的区间。记录值相等仍允许真值不同。零与正值无法
+区分时记录 `uncertain_zero`，局部重启，保留未决链。通过仅为必要
+条件。沿 (1, 2⁻²⁶) 的合成滑移，半径 √(1 + 2⁻⁵²) 舍入为 1 Pa，
+固定 1 Pa 时两分量计入舍入仍被排除，放开半径后保留精确分量。
+
+两份末次报告的 `balance` 分段比较分片分配与鞋侧、压板记录脉冲源，
+再对照总储热增量与两侧输入和。初始增量储热为零，另核累计储热差
+与原存值。按保存数值的精确有理数作差，向外舍入。`marked_union_J`
+对命中至少一个片标记的分配热量去重，未标片的未决链另见历程。
+合成 1 J 中即使标记 0.5 J，储热仍可精确闭合。不同段相反的
+2⁻⁵⁴ J 入热变化也会在末账相消。不能据此确定局部温差误差或验证摩擦定律。
