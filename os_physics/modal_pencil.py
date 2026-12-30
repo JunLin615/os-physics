@@ -60,16 +60,35 @@ def _certificate(mass, stiffness, square, modes, count):
         raise ArithmeticError("positive spectrum unresolved")
     bounds = dict(mass_defect=g, stiffness_defect_s2=h, square_error_s2=error,
                   normalization_error=g/(1-g))
-    return _cut(bounds, square, count), (gram, mg), (energy, kh)
+    matrices = (gram, mg), (energy, kh)
+    return _cut(bounds, square, count, *matrices), *matrices
 
 
-def _cut(bounds, square, count):
+def _off_block(matrix, count):
+    """Upper bound on the spectral norm of the high by low block."""
+    a, scale = matrix
+    block = abs(a[count:, :count])
+    return _root(Q(max(block.sum(axis=0))*max(block.sum(axis=1)), scale**2))
+
+
+def _cut(bounds, square, count, gram=None, energy=None):
     error = bounds["square_error_s2"]
     gap = square[count]-square[count-1] if count else None
     if count and gap <= 2*error:
         raise ArithmeticError("cut separation unresolved")
+    angle = error/(gap-error) if count else Q()
+    if count and gram is not None and energy is not None:
+        # Test the low block against the actual high invariant subspace.
+        # Its normalized Ritz residual sees only cross-block entries.
+        lower = 1-bounds["mass_defect"]
+        coupling = _off_block(gram, count)
+        edge = (square[count-1]+bounds["stiffness_defect_s2"])/lower
+        residual = (_off_block(energy, count)+coupling*edge)/lower
+        # The low block belongs to the original nonorthogonal basis.
+        # Transforming it by sqrt(G) contributes its own subspace angle.
+        angle = min(angle, residual/(gap-2*error)+coupling/(2*lower))
     return dict(bounds, cut_gap_lower_s2=gap-2*error if count else None,
-                projector_error=error/(gap-error) if count else Q())
+                projector_error=angle)
 
 
 def _root(q):
