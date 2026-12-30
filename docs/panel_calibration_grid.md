@@ -1465,3 +1465,48 @@ quadrature, omitted images, input uncertainty or roundoff.
 镜像，忽略远端定温面，等权平均全层、外半层。沿扩散时长平方根分段高斯
 求积。96 阶两值均落入模态区间，分处门槛两侧。48 到 96 阶变化小于
 0.1 pK，仅独立数值核对中心，未认证积分、镜像、输入或舍入误差。
+
+### Bound the independent integral / 独立积分的误差项
+
+```sh
+python -Werror -m benchmarks.probe_pulse_bounds --order 8
+python -Werror -m benchmarks.probe_pulse_bounds --order 16
+```
+
+For the same zero-start synthetic boxes, use age directly. The source
+magnitude is at most 64 K/s. Dropping the first picosecond costs at
+most 64 pK. At positive ages split at the two interior shutter knots.
+On a panel centred at c use complex radius r = min(c/2, τ). Extend
+the source evenly across insulated edges and oddly across the sink.
+The absolute integral of the 2D complex Gaussian at age z is
+|z|/Re(z) ≤ 2/√3 on this disk. Each nonzero shutter primitive continues
+analytically on that piece with modulus at most end + τ(2+e), since
+its real argument at the centre is nonnegative. Multiply by three
+and divide by shutter duration for the shutter factor. For the resulting
+integrand bound M and half width h, ρ=h/r ≤ 1/3. Taylor remainder
+after degree 2n−1 is ≤ Mρ^(2n)/(1−ρ). The positive Gauss rule integrates
+the polynomial exactly. Charge the remainder to both integral and rule,
+a factor 4h.
+
+At real nodes the omitted axial copies require displacement ≥2−2/64.
+The lateral continuation differs after displacement ≥3 by at most
+twice absolute displacement. Apply the two-sided Gaussian tail and
+tail first moment at maximum variance, respectively, to the separable
+factors. Charge them using total positive weights and shutter ≤1.
+The complete temperature rise is bounded by 64 × 0.1 K. The normalized
+exponential lag density has log-lag derivative of absolute integral 2/e
+(integrate |u−1| exp(−u)). This covers each path to both box endpoints
+and all intermediate lags, at the fixed witness clocks.
+
+Order 8 leaves the comparison unresolved. At 16, integration and image
+allowances total under 0.065 nK, lag variation under 47.11 nK. Relative
+to 0.4772665 K, the intervals are approximately [213,307] and
+[−315,−221] nK. These analytic allowances exclude floating arithmetic,
+clock changes, nonzero initial fields and physical input errors.
+
+同一合成零初场，舍弃首皮秒代价至多 64 pK。沿扩散时长分段，对完整
+镜像核用复圆盘内高斯绝对积分和泰勒余项，同时计积分及正权求积误差。
+实节点另按高斯尾概率和尾一阶矩计遗漏镜像。利用指数滞后核对数参数
+导数的绝对积分 2/e，把中心扩到整个盒，时钟固定。8 阶未决，16 阶
+积分与镜像项小于 0.065 nK，滞后项小于 47.11 nK，两盒仍异号。
+不含浮点、改钟、初场或实物误差。
