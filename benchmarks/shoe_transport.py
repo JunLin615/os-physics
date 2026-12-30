@@ -20,7 +20,7 @@ def _link(i, key):
     return ((i, key), i) if i[0] else (i, (i, key))
 
 
-def _group(rows, tolerance, depth, subdivisions, share, witness):
+def _group(rows, tolerance, depth, subdivisions, share, witness, *, audit=None):
     whole = {}
     ends = set()
     for i, row in rows.items():
@@ -43,6 +43,7 @@ def _group(rows, tolerance, depth, subdivisions, share, witness):
 
     lower, upper = dict(whole), dict(whole)
     rates = {}
+    pair_edges = set()
     for l, r in pairwise(sorted(ends)):
         pairs = [(i, j, flag) for i, j, a, b, flag in spans if a <= l and r <= b]
         if not pairs:
@@ -64,6 +65,8 @@ def _group(rows, tolerance, depth, subdivisions, share, witness):
                 if not value:
                     continue
                 upper[(i, slot), (j, slot)] = value
+                if audit is not None:
+                    pair_edges.add(((i, slot), (j, slot)))
                 if flag == "inside":
                     for side in (0, 1):
                         key = (slot, side)
@@ -75,6 +78,8 @@ def _group(rows, tolerance, depth, subdivisions, share, witness):
     high = _flow(upper)[0]
     if low > high:
         raise ArithmeticError("inconsistent interpolated transport")
+    if audit is not None:
+        audit(upper, pair_edges, low, high)
     if witness is not None:
         table = {}
         for (a, b), (i, j, x, y, side) in rates.items():

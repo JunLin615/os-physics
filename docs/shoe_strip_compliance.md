@@ -5574,3 +5574,38 @@ required by this relaxation. Keep all flagged records visible.
 unresolved_upper_J 是舍入前差距上界，unmatched_lower_J 分列两组缺口。
 可合并两体或按固定鞋侧比例 f 同时约束两体预算。未要求流率下限、
 实际滑移历史、余热分配或继承连续性，须保留各类异常片。
+
+### Must high matches involve suspect records? / 高匹配量必须涉及异常片吗？
+
+```sh
+PYTHONPATH=.:tests python -Werror -m unittest test_shoe_unmatched
+python -Werror -m benchmarks.shoe_unmatched ../insulated.json ../shifted.json ../insulated-motion.json ../shifted-motion.json
+```
+
+Use the same pooled transport problem at two subdivisions. A flag
+means an incoming-disk or work check did not return within. Give unit
+cost to any matched edge involving at least one flag. Compute the
+minimum cost on the outer graph at the interpolated lower match L.
+Every relaxed optimum has at least this much flow, so removing excess
+cannot raise its cost. For an upper bound subtract the analogous
+minimum on complementary edges from the outer match U. Use exact
+rational flow, reverse arcs and a final negative-cycle check. Repeat
+for each side's flags alone to bound unmatched flagged work by side.
+The separate extrema in these intervals need not occur together.
+
+In a synthetic example each side has two 1 J records. The two unflagged
+records can match each other or either can match the opposite flag.
+The flagged pair is incompatible. An unflagged-only maximum of 1 J
+suggests at least 1 J involving flags at the 2 J optimum. Both matches
+actually require a flag, giving 2 J. All limits concern relaxed
+assignments, retaining the historical discrepancies.
+
+沿用两等分、两体合并的放松问题。初态盘或功检查未报 within 的片打标。
+任一侧带标，配对边单位费用取一。在外图按插值下界 L 求最小费用。
+任一放松最优流均可减至 L，费用不会增加，故得下界。用外图上限 U
+减去补集的对应最小费用给上界。流量按有理数计算，可走反向边改配，
+末尾查负环。再按单侧标记分别求未匹配带标功范围。各极值不必同时出现。
+
+合成例两侧各两片，每片 1 J，各带一个标。仅两带标片彼此不能配。
+只配无标片可达 1 J，直接相减只得至少 1 J 涉标。要达到 2 J 则必须
+两次配对都涉标，所涉功为 2 J。仅对放松问题成立，保留历史差异。
