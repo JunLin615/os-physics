@@ -37,7 +37,7 @@ def transverse(n, lo, hi):
     return x, mass, rates, modes, patch
 
 
-def model(nx, ny, nz, h=10000., bead=.1, rejected=.05):
+def model(nx, ny, nz, h=10000., bead=.1, rejected=.05, depth_contrast=0.):
     if not all(type(n) is int and n >= 1 for n in (nx, ny, nz)):
         raise ValueError("positive element counts required")
     if not (0 <= h < np.inf and 0 <= bead <= 1 and 0 <= rejected <= 1-bead):
@@ -55,8 +55,16 @@ def model(nx, ny, nz, h=10000., bead=.1, rejected=.05):
     face = np.outer(my @ load, mz.sum(axis=1))-(bead+rejected)*covered
     incoming = vy.T @ face @ vz
     contact = h*1.e-4
-    w = np.outer(vy.T @ py.sum(axis=1), vz.T @ pz.sum(axis=1))
-    Y, Z = vy.T @ py @ vy, vz.T @ pz @ vz
+    if not -1 <= depth_contrast <= 1 or (depth_contrast and nz % 4):
+        raise ValueError("contrast in [-1,1] and a fitted quarter-depth knot required")
+    weighted = contact*pz
+    if depth_contrast:
+        low = np.zeros_like(pz)
+        n = nz//4
+        low[:2*n+1, :2*n+1] = .25*axis(np.linspace(0., 1., n+1), 2)[1]
+        weighted += contact*depth_contrast*(2*low-pz)
+    w = np.outer(vy.T @ py.sum(axis=1), vz.T @ weighted.sum(axis=1))
+    Y, Z = vy.T @ py @ vy, vz.T @ (weighted-.1*pz) @ vz
     direct = bead*covered.sum()
     area = py.sum()*pz.sum()
 
@@ -69,9 +77,9 @@ def model(nx, ny, nz, h=10000., bead=.1, rejected=.05):
         def apply(v):
             t = v[:-2].reshape(w.shape)
             p, lead = v[-2:]
-            flux = (contact-.1)*(Y @ t @ Z)-contact*p*w
+            flux = Y @ t @ Z-p*w
             return np.r_[(t+impedance*flux).ravel(),
-                         (.00205*s+.02+contact*area)*p-contact*np.sum(w*t)-.02*lead,
+                         (.00205*s+.02+contact*area)*p-np.sum(w*t)-.02*lead,
                          (.002*s+.04)*lead-.02*p]
 
         rhs = np.r_[(impedance*incoming).ravel(), direct, 0.]

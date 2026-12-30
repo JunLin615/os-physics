@@ -1125,3 +1125,32 @@ The mesh, contour and iterative errors are not bounded.
 小网格另用全矩阵模态核对。16×40×16 合成参照下，热导系数 10000 的
 4、8、16 项仍相容，联合直达比例约 9.500–9.713%、9.695–9.985%、
 9.797–10.087%。仅最后一组包含生成值。网格、反演和迭代误差未定界。
+
+### Equal integrated conductance / 总热导相同
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.panel_contact
+python -m benchmarks.panel_scenarios --volume 16 40 16 --reference-contrast .5 --depth 16 --contrasts -.5 0 .5
+```
+
+Use h(1+c) below the midpoint of the probe and h(1−c) above it, blocking
+background convection on both halves. At h=10000 W/(m² K) this preserves
+0.2 W/K. Fit the interface to a volume knot. With c=−0.5, 0 and +0.5 the
+20 ms Q2 rises are 0.164320, 0.165910 and 0.163579 K. The 64×32 cosine
+comparison differs by less than 8 µK across the four readings on these
+three cases. One depth mode cannot detect this redistribution.
+
+With c=+0.5 synthetic Q2 observations, all nine 32×16 tables fit both
+training readings. All three contrasts at the middle h also pass the
+two holdouts, yet the uniform model puts the bead fraction at just
+9.063–9.309%. Conditioning on a wrong contact profile can exclude the
+generating 10% even with four compatible indications. No continuum bound.
+
+覆盖区沿深度等分，下半用 h(1+c)，上半用 h(1−c)，两区都遮挡对流。
+h=10000 W/(m² K) 时总热导保持 0.2 W/K。体网格对齐分界。c 取 −0.5、
+0、+0.5，20 ms 温升分别为 0.164320、0.165910、0.163579 K。三组四次
+读数与 64×32 余弦对照差均小于 8 µK，单深度模态无法辨别分布。
+以 +0.5 体解为合成参照，九组均能拟合标定；中间热导的三个分布也
+能同时通过留出，但均匀模型直达比例仅 9.063–9.309%，遗漏生成值。
+无连续域误差界。
