@@ -8530,7 +8530,7 @@ nominal and quarter-turn projections with its own time constant (or no
 filter). Combine the results as A cos θ + B sin θ. This order matters
 because filtering the two nominal axes separately and then rotating
 those readings would mix different impulse responses. Absolute readings
-require zero initial memory. Changes cancel the common initial state of
+retain each channel’s initial memory. Changes cancel the common initial state of
 each channel. Residuals, zero shifts and standards use channel axes.
 
 For a fixed projected direction, bound the angle chord at each delay
@@ -8551,7 +8551,7 @@ its interval lower bound admits zero to numerical precision. Including
 rotation_knots_rad。正角度令第一测轴转向第二轴，保持测区不动。
 在每个通道分别对标称投影和正向四分之一圈投影用本通道的时间常数
 滤波或均不滤波，再合成 A cos θ + B sin θ。先按各自时间常数
-滤波再直接混合两通道会混淆脉冲响应。绝对示值要求初始记忆为零，
+滤波再直接混合两通道会混淆脉冲响应。绝对示值保留各通道初始记忆，
 差值则各通道共同初值相消。残差、零偏和标定均在通道坐标中表示。
 
 对固定投影方向，在时偏两端以 hypot(max |A|, max |B|) 界定角度
@@ -8868,3 +8868,36 @@ the right in the last 1 mm to attain this extremum.
 峰均比上限 5 时仍可找到重心在 1 mm 内的分布。90/10 且峰均比
 上限 2 时，最大 u 偏移仅 −3.1 mm。左半质量放在最靠近中心的
 9 mm，右半质量放在最外缘 1 mm 即达该极值。
+
+### Separate channel memory from orientation / 分开处理通道记忆和转角
+
+```sh
+python -m benchmarks.base_probe_channel_rotation --memory --rate-ppm -1000 |
+  os-physics --analysis base_history - --fields density_groups/pair/retained
+```
+
+For channel_rotation_knots_rad and absolute readings, initial_m is
+an indication already stored in the channel at mechanical time zero.
+Rotate the two zero-memory projections, then add the initial state
+once. For an opening a and width h after clock mapping this contributes
+M = initial_m exp(−a/τ) (1−exp(−h/τ)) τ/h. The angle derivative
+vanishes. Add |M|/τ² at the earliest shift to the delay curvature.
+M decreases in magnitude with increasing rate for nonnegative recorded
+times, so the lower rate supplies the larger allowance. In a difference
+this term cancels. The older rotation_knots_rad model still requires
+zero initial states for absolute readings.
+
+The synthetic direct replay uses +20 µm and −8 µm initially. A zero
+initialization assumption gives more than 1 µm discrepancy in the
+fixed-rate example. With the supplied states, both the fixed-rate
+and −1000 ppm replays fit within 1e−17 m.
+
+channel_rotation_knots_rad 的绝对示值把 initial_m 视作机械时刻零
+已存入本通道的读数。旋转两份零记忆投影后，仅加一次初始记忆。
+映射后开窗 a、窗宽 h 时，贡献为
+M = initial_m exp(−a/τ) (1−exp(−h/τ)) τ/h。其转角导数为零。
+在最早时偏处取 |M|/τ² 加到时偏曲率上。记录时刻非负，钟率增大时
+|M| 减小，故取较低钟率的界。差值中该项相消。旧 rotation_knots_rad
+模型的绝对示值仍要求初值为零。合成直接回放初值为 +20 和 −8 µm，
+固定钟率例若假设初值为零，误差超过 1 µm。按给定初值时，固定钟率
+和 −1000 ppm 两例的误差均低于 1e−17 m。

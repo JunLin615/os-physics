@@ -185,6 +185,24 @@ def _standards(group, labels, specs, ends, zero):
     return coefficients, y, r
 
 
+def _initial_history(specs, labels, rate_ppm):
+    """Channel memory at both translated ends, and a uniform curvature bound."""
+    first = specs[labels[0]]
+    windows = np.asarray(first["windows_s"], float)*(1+rate_ppm*1.e-6)
+    shifts = np.asarray(first["delay_knots_s"], float)
+    values = np.zeros((len(shifts), len(windows), len(labels)))
+    curve = np.zeros((len(windows), len(labels)))
+    for j, label in enumerate(labels):
+        lag = specs[label].get("readout", {})
+        if lag.get("initial_m"):
+            tau = lag["tau_s"]
+            width = (windows[:, 1]-windows[:, 0])/tau
+            age = (windows[None, :, 0]+shifts[:, None])/tau
+            values[:, :, j] = lag["initial_m"]*np.exp(-age)*(-np.expm1(-width)/width)
+            curve[:, j] = abs(values[0, :, j])/tau/tau
+    return np.tile(values[:, None], (1, 1, 2, 1)), np.tile(curve, (2, 1))*1.e9
+
+
 def group_results(groups, data, specs):
     from .frame import _array
 
@@ -216,6 +234,9 @@ def group_results(groups, data, specs):
                 raise ValueError("nonnegative zero radii require absolute readings")
         standards = _standards(group, labels, specs, ends, zero)
         angles = cross = None
+        rows = [data[p][:-2] for p in labels]
+        memory = (0., 0.)
+        separate = False
         options = group.keys() & {"rotation_knots_rad", "channel_rotation_knots_rad"}
         if options:
             if len(options) != 1:
@@ -225,14 +246,20 @@ def group_results(groups, data, specs):
             lag = [specs[p].get("readout", {}) for p in labels]
             channel = key == "channel_rotation_knots_rad"
             if (len(labels) != 2 or (not channel and lag[0].get("tau_s") != lag[1].get("tau_s"))
-                    or (ends is not None and any(item.get("initial_m") for item in lag))):
-                raise ValueError("rotation needs two axes, compatible lags and zero memory for absolute readings")
+                    or (not channel and ends is not None and any(item.get("initial_m") for item in lag))):
+                raise ValueError("rotation needs two axes, use channel rotation for unequal lags or absolute memory")
             if (angles.ndim != 1 or len(angles) < 2 or not np.all(np.isfinite(angles))
                     or np.any(np.diff(angles) <= 0)):
                 raise ValueError("provide increasing finite rotation knots")
             if channel:
                 # Keep the readout of each channel and rotate only its projection.
-                cross = [data[labels[0]][-2](axes[1]), data[labels[1]][-2](-axes[0])]
+                cross = [data[labels[0]][-2](axes[1], initial=0.),
+                         data[labels[1]][-2](-axes[0], initial=0.)]
+                separate = ends is not None and any(item.get("initial_m") for item in lag)
+                if separate:
+                    rows = [(data[p][0], *data[p][-2](axis, initial=0.))
+                            for p, axis in zip(labels, axes, strict=True)]
+                    memory = _initial_history(specs, labels, 0.)
         if "rate_knots_ppm" in group:
             from .base_probe_rate_fit import rate_fit
 
@@ -243,21 +270,22 @@ def group_results(groups, data, specs):
             models = []
             for rate in rates:
                 if rate == 0:
-                    native = [data[p][1:-2] for p in labels]
+                    native = [row[1:] for row in rows]
                     rotated = cross
                 else:
-                    native = [data[p][-2](axis, rate_ppm=rate)
+                    override = dict(initial=0.) if separate else {}
+                    native = [data[p][-2](axis, rate_ppm=rate, **override)
                               for p, axis in zip(labels, axes, strict=True)]
                     rotated = None
                     if cross is not None:
-                        rotated = [data[labels[0]][-2](axes[1], rate_ppm=rate),
-                                   data[labels[1]][-2](-axes[0], rate_ppm=rate)]
-                models.append((native, rotated))
+                        rotated = [data[labels[0]][-2](axes[1], rate_ppm=rate, initial=0.),
+                                   data[labels[1]][-2](-axes[0], rate_ppm=rate, initial=0.)]
+                models.append((native, rotated, _initial_history(specs, labels, rate) if separate else memory))
             clock = rate_fit, rates, models
         else:
             clock = None
-        results[name] = _fit([data[p][:-2] for p in labels], first, radius, ends, zero, standards,
-                             angles, cross, clock, group.get("response_cells"))
+        results[name] = _fit(rows, first, radius, ends, zero, standards, angles, cross, clock,
+                             group.get("response_cells"), memory)
         if "sample_standards" in group:
             results[name]["standard_weights"] = standards[0].tolist()
         if ends is not None:
@@ -266,7 +294,7 @@ def group_results(groups, data, specs):
     return results
 
 
-def _fit(rows, spec, radius, endpoints, zero, standards, angles, cross, clock, cells):
+def _fit(rows, spec, radius, endpoints, zero, standards, angles, cross, clock, cells, memory):
     paths, samples, curvature, extra = zip(*rows, strict=True)
     controls = paths[0]["density_controls"]
     fits = [path["bounded_density_fit"] for path in paths]
@@ -383,14 +411,14 @@ def _fit(rows, spec, radius, endpoints, zero, standards, angles, cross, clock, c
             if other is None:
                 return dict(status="inconsistent tail bounds")
             transverse, bend = other
-            bending = np.hypot(bending, bend)
+            bending = np.hypot(bending, bend)+memory[1]
             angle_bend = np.hypot(abs(bounds).max(0), abs(transverse).max(0))*1.e9
 
             def channel_bounds(j):
                 cosine, sine = np.cos(angles[j]), np.sin(angles[j])
                 a = bounds if cosine >= 0 else bounds[::-1]
                 b = transverse if sine >= 0 else transverse[::-1]
-                return (cosine*a+sine*b-observed)*1.e9
+                return (cosine*a+sine*b+memory[0]-observed)*1.e9
 
             low, high = channel_bounds(orientation)
             response = effects
