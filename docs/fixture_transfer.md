@@ -3275,3 +3275,28 @@ these stored trajectories does not resolve the continuum sign.
 必须逐项相同。全部符号在同一个触发和曝光宽度误差盒上核验。初始半径
 未能夹住边界时保留两端结果。上例仅指定待查符号，即使核实了离散换号，
 连续体方向仍未决。
+
+### Damping path / 阻尼路径
+
+Use the two 4/8-step runs A2 and B2 above. Supply intermediate
+Rayleigh settings as additional files in physical path order.
+
+```sh
+python -m benchmarks.fixture_damping_scan 4.9e-7 5.1e-7 9.9e-7 1.01e-6 A2.json B2.json
+```
+
+At 4 steps, the spatial change on the entire timing box goes from
+[15.63, 16.59] to [−2.79, −2.62] in units of 10⁻⁶ nrad. At 8 steps
+both are positive. Each sign uses an outer bound on the stored
+interpolant and must clear the optional `--error-nrad` on the spatial
+difference. Missing histories and ambiguous signs break the sequence.
+Reversals refer to adjacent sampled settings or adjacent time levels.
+Neither continuity in damping nor convergence to a physical branch is
+assumed. This synthetic contrast is far below 20 nrad.
+
+用上述 A2 和 B2，按实际路径顺序插入其他阻尼设置。整个时钟盒内，
+总步数 4 时空间变化从 [15.63, 16.59] 变为 [−2.79, −2.62]，
+单位为 10⁻⁶ nrad。8 步时均为正。使用存档插值的外界，符号须严格
+超出可选的空间差误差。缺失历史或未定符号中断相邻比较。仅记录相邻
+阻尼采样或相邻时间档间的换号。未假定阻尼响应连续或已收敛到物理
+分支。该合成差值远小于 20 nrad。
