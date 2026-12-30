@@ -4422,3 +4422,79 @@ p5 和 p7 均对前两个向量计算精确瑞利商 vᵀKv/vᵀMv。把各双�
 +9.540e−8 s⁻²，两个精确商的差小于 2.1e−15 s⁻²。瑞利商方案在该偏移
 下均达标，标称原窗仍均失败。精确二次型与判定一致不能给出向量误差界，
 也不能证明近门槛比较的真实一侧。
+
+### Is the first pair isolated? / 前两根能隔离吗？
+
+Use the A and C archives from the basis replay above. This is a post-score
+check of the **binary64 patch matrices assembled on A**, with the archived
+columns as trial vectors. It does not depend on the archived eigenvalues.
+
+沿用上方 A、C 特征基档案。此次事后检查固定 A 组装的双精度有限维矩阵，
+只用档案的向量，忽略原报特征值。
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+"$A" -Werror -m benchmarks.base_probe_gap ../basis-a.npz
+"$A" -Werror -m benchmarks.base_probe_gap ../basis-c.npz
+"$A" -Werror -m unittest test_base_probe_gap test_base_probe_rayleigh
+```
+
+1. Delete the first y and z coordinates and check a factor L of
+   K−6000 M−I on this subspace in SI units. Assume ordinary binary64
+   round-to-nearest dot products (at most 8192 roundings per path, no
+   overflow, gradual underflow). With n≤4096, γ₈₁₉₂<10⁻¹². The computed
+   LLᵀ diagonal ≤10⁸ implies each exact row squared norm <1.001×10⁸,
+   hence each product entry has error <1.01×10⁻⁴ by Cauchy. Under the
+   checked input scales, formation of the target and the final subtraction
+   cost <10⁻⁶ per entry combined. Require observed discrepancy ≤10⁻⁶.
+   Thus the spectral error is <4096×0.000104<1. Restoring I gives positive
+   definiteness, so λ₃>6000 s⁻² by min-max. Cholesky success alone would
+   not suffice.
+2. For each vector x compute the exact Rayleigh quotient q and bound
+   r=‖Kx−qMx‖_{M⁻¹}/‖x‖_M. Use rational tridiagonal elimination along
+   each axial mass chain with positive pivots. Round squared contributions
+   upward to multiples of 2⁻²⁶⁰ and roots upward to multiples of 2⁻¹³⁰.
+   Expansion in exact mass-normalized modes puts an eigenvalue within r.
+   Require two disjoint intervals below 6000. The interval separation g
+   bounds the first gap from below. The sine of each angle is at most
+   s=min(1,r/min(g,6000−q)). Since the Rayleigh residual is orthogonal
+   to x, removing the target eigenvector leaves an inner product of size
+   at most rs, giving |λ−q|≤rs/(1−s²) for s<1.
+3. For the pair, bound the squared sine of the largest principal angle
+   by Σ(r/(6000−q))² divided by 1−|c|, where c is the mass correlation
+   of the trial columns. The numerator bounds squared leakage outside the
+   exact pair, the denominator is the least normalized Gram eigenvalue.
+   In mass-scaled coordinates the sine equals the norm of the difference
+   of orthogonal projectors. Multiply by both dual norms for a bound on
+   each dimensionless read/load coefficient, with rows and columns y,z.
+   This uses an orthogonal projector on the trial span, including Gram
+   correction. It excludes errors in forming raw modal sums, unequal time
+   weights, other modes, and continuum approximation.
+
+1. 在 SI 单位下去掉 y、z 各自首坐标，对 K−6000 M−I 检查因子。假设
+   双精度最近舍入普通点积，每路径最多 8192 次舍入、无溢出、渐进下溢。
+   按上列规模与对角检查，乘积逐项误差小于 1.01×10⁻⁴，构造与相减
+   合计小于 10⁻⁶。实算差也限 10⁻⁶，故谱范数误差小于一。加回单位阵
+   得该余维二子空间正定，从而第三根大于 6000 s⁻²。
+2. 对每列精确求瑞利商，沿轴向质量链作有理三对角消元，逐主元检查
+   正性。平方贡献和开根按上列精度向上取整。以质量逆残差除质量范数
+   得半径 r。两个区间必须不交且低于第三根下界。精确模态展开给出
+   区间间距下界和单根夹角正弦界 s，残差正交再把根误差缩至 rs/(1−s²)。
+3. 双根整体只看泄漏到第三根及以上的部分，以归一化 Gram 最小特征值
+   1−|c| 控制列组合，最大主角正弦等于质量坐标下的正交投影差范数。
+   乘读出与载荷的质量逆范数给出无量纲投影系数绝对误差，行列均为
+   y、z。试探子空间采用含 Gram 校正的正交投影，未包括直接累加误差、
+   各根时间权重差、其余模态及连续体误差。
+
+| Trial 试探 | max r (s⁻²) ≤ | g (s⁻²) ≥ | max single sine 单根 ≤ | Pair sine 整组 ≤ | Pair coefficient error 整组系数误差 ≤ |
+|---|---:|---:|---:|---:|---:|
+| A p5 | 8.22e−8 | .0259235 | 3.17e−6 | 9.70e−11 | 3.91e−9 |
+| C p5 | 1.75e−7 | .0259233 | 6.73e−6 | 2.02e−10 | 8.13e−9 |
+| A p7 | 3.43e−7 | .0266446 | 1.29e−5 | 3.80e−10 | 2.40e−8 |
+| C p7 | 7.01e−7 | .0266439 | 2.63e−5 | 8.17e−10 | 5.15e−8 |
+
+At p7 the A first eigenvalue interval is [4827.281279387219,
+4827.281279387229] s⁻². This excludes both originally reported first
+values. The 398.3 ns comparison remains unresolved.
+
+p7 的 A 首根区间如上，已排除两档原报首值。398.3 ns 的近门槛判断仍未决。
