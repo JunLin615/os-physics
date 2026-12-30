@@ -2620,3 +2620,23 @@ df/db = −Ffb/Fff。曲率较小时该比值敏感，需同时核对分子、�
 b = 0.5 得 +43.12、−4.42 Hz，另行重算仅 +36.43、−0.127 Hz。
 在已经减半的系数处，以新系数为基准的较细格灵敏度为 −3.24 Hz。
 局部斜率反号，尚未核实两驻点属同一峰支。
+
+### Reversal of peak drift / 峰位漂移转折
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m benchmarks.fixture_band_turn
+```
+
+Reuse the previous 21–21.5 and 20–20.5 kHz brackets on the coarse and
+finer meshes respectively. At each multiplier s of 1.02558 µs, divide
+the local frequency derivative by s before comparing slopes. Search
+sign changes only across adjacent successful samples. Require one
+detected interior maximum, larger than the bracket endpoints, with
+negative curvature. Inspect failed brackets and intermediate evaluations.
+A zero of this slope is a candidate turning point. A branch swap or an
+undetected extra peak can still invalidate its interpretation.
+
+粗格和较细格分别复用 21–21.5、20–20.5 kHz 区间。以 1.02558 µs 为
+基准，阻尼倍数为 s 时先将局部频移导数除以 s。仅在相邻成功样本之间
+查找变号，要求仅发现一个内部极大值，强于区间两端且曲率为负。
+需检查失败区间及中间试算。斜率零点仅为转折候选，仍可能换支或漏峰。
