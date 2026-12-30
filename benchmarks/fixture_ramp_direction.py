@@ -20,7 +20,7 @@ def direction(counts, fraction):
     return fraction*(xyz[:, 0]/SIZE[0])*(1-xyz[:, 2]/SIZE[2])
 
 
-def check(steps=8, checks=(1.e-4, 1.e-6)):
+def check(steps=8, checks=(1.e-4, 1.e-6), *, trace=None):
     if (type(steps) is not int or steps < 1 or not all(0 < x < np.inf for x in checks)):
         raise ValueError("positive step count and finite positive perturbations required")
     run = prepare()
@@ -67,6 +67,8 @@ def check(steps=8, checks=(1.e-4, 1.e-6)):
         load = df[free]-dk[free][:, free] @ (u+beta*v)
         frames.append((bulk+bilateral+stop, alpha*mass+beta*bulk, load))
     result = propagate(mass, frames, np.zeros_like(probe[free]), probe[free], dt, gate)
+    if trace is not None:
+        trace.extend(result["traces"]["combined"])
     slope = result["windows"]["combined"]["mean_nrad"]
     rows = []
     for h in checks:
