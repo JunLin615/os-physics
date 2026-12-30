@@ -283,7 +283,7 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
           causal=False, clock_rate=0., shared_clock=False, log_time=False, clock_drift=0.,
           direct_decay=False, spill_fraction=0., spill_peak_W_m2=None, sample_design=False,
           spill_rms_W_m2=None, spill_imbalance_W=None, holdout_s=None, observations_K=None,
-          spill_energy_J=None, energy_limit=False, spill_windows=None, shared_spill=None):
+          spill_energy_J=None, energy_limit=False, spill_windows=None, shared_spill=None, retained_sets=None):
     x, y = records
     if any("pulse" not in d for d in records):
         return dict(unresolved="missing follow-up")
@@ -344,6 +344,8 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
             raise ValueError("relocation windows require a positive spill limit")
         spill_windows = tuple(map(tuple, spill_windows))
         spill_levels(0, 0, spill_windows)
+    if retained_sets is not None and shared_spill is None:
+        raise ValueError("retained comparisons need shared energy")
     if shared_spill is not None and (not spill_windows or not spill_energy_J
                                      or fraction_allowance is None):
         raise ValueError("shared spill requires windows, positive energy and fixed split radius")
@@ -587,6 +589,15 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                                       (1+rel)*F(spill_fraction), spill_windows,
                                       spill_energy_J, shared_spill)
                             local["shared_spill"] = shared_margin(*inputs)
+                            if retained_sets is not None:
+                                times = set(p["times_s"])
+                                local["retained_comparisons"] = []
+                                for subset in retained_sets:
+                                    keep = set(subset)
+                                    if not keep or not keep < times:
+                                        raise ValueError("expected a nonempty proper subset of times")
+                                    fit = shared_margin(*inputs, times-keep, retained_only=True)
+                                    local["retained_comparisons"].append(dict(fit, retained_s=sorted(keep)))
                             if holdout_s is not None:
                                 local["shared_holdout"] = shared_margin(*inputs, holdout_s)
                         boundary = optimize(relaxed+split_rows, 128)

@@ -88,3 +88,49 @@ use 10, 55 and 100 ms, independently of the 20 and 60 ms observations.
 以上述 4dd7e11 生成的四份输入复算，16 条切线下 modal 和 both 的保留半径
 分别为 6.556011、6.584779 µK。两份证书均用到 10、55 和 100 ms，
 与 20 和 60 ms 的留出观测值无关。
+
+### Do all three times matter? / 三个时刻是否都需要？
+
+After generating the four files above, run the following comparisons.
+按前文生成四份输入，在仓根运行。
+
+```sh
+for n in 16 32; do
+  python -Werror -m benchmarks.panel_calibration_grid "$d"/{a,ma,b,wb}.json \
+    --exclude-s .01 .055 .1 --divisions "$n" > "$d/retained$n.json"
+done
+```
+
+Inspect `runs.modal.readout.neighborhood.causal.retained_comparisons` and
+the other three runs. The first comparison omits only the original 20 and
+60 ms holdouts. The next three drop one additional reading at a time.
+The last drops all three. Keep the full time partition for shared energy,
+including cutoffs at omitted readings. Only the retained pair rows count
+toward the optimized extra radius. `support_s` identifies times carrying
+nonzero dual weight for one verified tangent optimum. `root_model_K`
+includes the cost of contracting the radii to the square-root model
+at the same energy allocation.
+
+查阅上述路径及其他三组的同名字段。首项仅排除原留出 20、60 ms，
+随后各多排除一个时刻，末项同时去掉三个。保留完整的共同能量分箱，
+包括被排除时刻的截止点。仅保留的成对读数参与附加半径的优化。
+`support_s` 给出一组已核实切线最优解中对偶权重非零的读数时刻。
+`root_model_K` 包含固定能量分配时将半径收缩到根式模型的代价。
+
+Synthetic 16-tangent radii in µK, rounded to 0.001 µK.
+合成 16 切线附加半径，单位 µK，显示到 0.001 µK。
+
+| run | retained 原保留集 | drop 去掉 10 ms | 55 ms | 100 ms | all three 三者 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| base | −17.490 | −42.536 | −50.272 | −111.207 | −167.513 |
+| modal | +6.556 | −19.348 | −26.162 | −72.485 | −131.062 |
+| wire | −17.464 | −42.513 | −50.231 | −111.357 | −167.458 |
+| both | +6.585 | −19.322 | −26.119 | −72.418 | −130.994 |
+
+In the two finer modal fits each of the three times is necessary for
+this conflict. The repaired negative upper endpoints allow overlap
+in the error envelope. A realizable common physical history remains
+unverified. These comparisons leave all original holdout results intact.
+
+在细模态两组中，三个时刻对该冲突均必需。修补后的上端点为负只表明
+误差外包允许重叠，物理上能否共用一条可实现历程仍未决。原留出结果保持不变。
