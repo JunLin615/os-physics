@@ -2162,3 +2162,33 @@ binary64 calculation excludes any guarantee on continuum error.
 高斯积分，凝聚至端面 2n+1 个轴向位移，双向弹簧作用在各端边指定数目的
 高斯点上。残差是凝聚后节点不平衡力绝对最大值。独立双精度解不提供
 连续体误差保证。
+
+### Split at quadratic gap roots / 沿二次间隙根分片
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.guide_plane --split
+```
+
+Read split.history from the original sampled displacement onwards.
+Find both signs of gap crossing in each reference edge. Between
+successive roots a midpoint selects the branch. Three Gauss points
+integrate the resulting polynomials of degree at most four. The
+moving integration limits add no force derivative at crossings
+because pressure vanishes there. Use the unloaded tangent on a
+whole coincident edge. Stop at a condensed residual of 1e−13 N
+or after 12 corrections. Root and sign decisions use binary64,
+so the loaded fraction near tangency can still be unreliable.
+
+For either opposed slope on the 32-cell transverse mesh, changing
+from 8 to 32 points reduces the initial split imbalance from about
+12.6 to 0.0433 µN. Both corrected runs give 0.86047411 N per face.
+The 16-cell result is slightly higher. This comparison controls
+face integration independently of the bulk refinement.
+
+查看 split.history，首项是原采样解上的分片复核。每条边同时定位正负
+间隙根，按片内中点判定分支，三点高斯可积至四次的被积多项式。根处
+压力为零，移动积分边界不贡献力导数。整边相切取开离切线。凝聚残差
+达到 1e−13 N 或修正 12 次即停。双精度根与符号判定在相切附近仍可能
+影响受力面积。反号坡度横向 32 格时，原每格 8 点与 32 点解的分片不平衡
+分别约 12.6 与 0.0433 µN，修正后均为每面 0.86047411 N。16 格值稍高，
+仍需区分体离散和端面积分误差。

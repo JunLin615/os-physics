@@ -50,7 +50,7 @@ def end_matrix(n):
     return h-cross.T @ solve.solve(cross.toarray())
 
 
-def response(h, bias, slope, points):
+def response(h, bias, slope, points, *, split=False):
     """Apply the linear traction and integrate both opposed pressure laws."""
     if type(points) is not int or points < 2:
         raise ValueError("at least two points for the applied traction")
@@ -77,17 +77,21 @@ def response(h, bias, slope, points):
     plus = spring*np.maximum(v-gap, 0)
     minus = spring*np.maximum(-v-gap, 0)
     defect = h @ u + a.T @ (plus-minus)-load
-    return dict(bias=bias, slope=slope, points=points, sign_changes=changes,
-                stable=not changes[-1], force_N=[float(plus.sum()), float(minus.sum())],
-                residual_N=float(max(abs(defect))))
+    result = dict(bias=bias, slope=slope, points=points, sign_changes=changes,
+                  stable=not changes[-1], force_N=[float(plus.sum()), float(minus.sum())],
+                  residual_N=float(max(abs(defect))))
+    if split:
+        from .guide_edge_roots import rebalance
+        result["split"] = rebalance(h, load, u, gap, float(K*W**2))
+    return result
 
 
-def study(n, counts):
+def study(n, counts, *, split=False):
     if type(n) is not int or n < 1:
         raise ValueError("positive transverse cell count required")
     h = end_matrix(n)
     return dict(n=n, free_coordinates=8*n*(2*n+1),
-                cases=[response(h, a, b, p) for p in counts
+                cases=[response(h, a, b, p, split=split) for p in counts
                        for a, b in ((1, 0), (1, 1), (0, 16), (0, -16))])
 
 
@@ -95,5 +99,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cells", nargs="+", type=int, default=[2, 4, 8, 16, 32])
     parser.add_argument("--points", nargs="+", type=int, default=[8, 32])
+    parser.add_argument("--split", action="store_true")
     args = parser.parse_args()
-    print(json.dumps([study(n, args.points) for n in args.cells], allow_nan=False))
+    print(json.dumps([study(n, args.points, split=args.split) for n in args.cells], allow_nan=False))
