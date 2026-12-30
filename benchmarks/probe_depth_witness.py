@@ -11,15 +11,27 @@ from .panel_layer_strip import _project
 from .probe_lag_box import request
 
 
+def pulse_gain(rate, tau):
+    """Integrate the two-stage step analytically, including a repeated pole."""
+    if not 0 < tau < math.inf or not np.all(np.isfinite(rate) & (rate > 0)):
+        raise ValueError("positive finite rates and lag required")
+    slow, fast = np.minimum(rate, 1/tau), np.maximum(rate, 1/tau)
+    delta = fast-slow
+    moment = 1/slow+1/fast
+
+    def primitive(t):
+        # Factor out exp(-slow*t) from the two transient terms.
+        quotient = np.divide(-np.expm1(-delta*t), delta,
+                             where=delta != 0, out=np.full_like(delta, t))
+        return t+moment*np.expm1(-slow*t)+(slow/fast)*np.exp(-slow*t)*quotient
+
+    return (primitive(.11)-primitive(.09)-primitive(.01))/.02
+
+
 def value(depth, outer, tau, axial, transverse):
-    """Direct integral of each pair of exponentials, away from coincident poles."""
+    """Direct integral of each pair of thermal and sensor exponentials."""
     def gain(lam):
-        r, b = .1*lam, 1/tau
-        if np.any(abs(r-b) < 1.e-6*np.maximum(r, b)):
-            raise ArithmeticError("unresolved nearby thermal and sensor rates")
-        def primitive(t):
-            return t+(b*np.expm1(-r*t)/r-r*np.expm1(-b*t)/b)/(b-r)
-        return (primitive(.11)-primitive(.09)-primitive(.01))/.02
+        return pulse_gain(.1*lam, tau)
 
     total = radius = 0.
     for fraction, weight in ((1., 2*(1-outer)), (.5, 2*outer-1)):
