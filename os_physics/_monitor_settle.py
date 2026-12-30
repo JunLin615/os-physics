@@ -5,7 +5,7 @@ import math
 import numpy as np
 
 
-def _spectrum(network, steady, response):
+def _spectrum(network, steady, response, detector=None):
     if network.get("grid") is not None or any(
         network.get(k) for k in ("bars", "enclosures", "radiation", "coolant_streams")
     ):
@@ -37,15 +37,48 @@ def _spectrum(network, steady, response):
     # The mechanical response is affine. Use unit thermal directions
     # independently of each mode's initial amplitude.
     sensitivity = []
+    translation = []
     for i in free:
         plus, minus = steady.copy(), steady.copy()
         plus[i] += 1
         minus[i] -= 1
-        sensitivity.append(
-            0.5 * (response(plus)["pointing_rad"] - response(minus)["pointing_rad"])
+        p, m = response(plus), response(minus)
+        sensitivity.append(0.5 * (p["pointing_rad"] - m["pointing_rad"]))
+        if detector is not None:
+            near, baseline = detector
+            translation.append(
+                0.5
+                * (
+                    p["structure"]["displacement_m_rad"][near][1]
+                    - m["structure"]["displacement_m_rad"][near][1]
+                )
+                / baseline
+            )
+
+    def coefficients(v):
+        return amplitudes * ((np.asarray(v) / scale) @ basis)
+
+    return (
+        rates,
+        coefficients(sensitivity),
+        (coefficients(translation) if detector is not None else None),
+    )
+
+
+def _window(rates, spec):
+    if (
+        not isinstance(spec, dict)
+        or spec.keys() != {"delay_s", "width_s"}
+        or any(
+            type(v) not in (int, float) or not math.isfinite(v) or v < 0
+            for v in spec.values()
         )
-    coefficients = amplitudes * ((np.asarray(sensitivity) / scale) @ basis)
-    return rates, coefficients
+    ):
+        raise ValueError("each detector needs nonnegative delay_s and width_s")
+    x = rates * spec["width_s"]
+    return np.exp(-rates * spec["delay_s"]) * np.divide(
+        -np.expm1(-x), x, out=np.ones_like(x), where=x != 0
+    )
 
 
 def _partition(rates, coefficients, limit, resolution, work=100000):
@@ -116,7 +149,9 @@ def _partition(rates, coefficients, limit, resolution, work=100000):
     )
 
 
-def continuous(network, steady, response, limit, resolution):
+def continuous(
+    network, steady, response, limit, resolution, windows=None, detector=None
+):
     if any(
         type(x) not in (int, float) or not math.isfinite(x) or x <= 0
         for x in (limit, resolution)
@@ -124,7 +159,23 @@ def continuous(network, steady, response, limit, resolution):
         raise ValueError(
             "continuous settling needs a positive limit and time resolution"
         )
-    rates, coeff = _spectrum(network, steady, response)
+    rates, coeff, translation = _spectrum(
+        network, steady, response, detector if windows is not None else None
+    )
     result = _partition(rates, coeff, limit, resolution)
     result.update(rates_per_s=rates.tolist(), coefficients_rad=coeff.tolist())
+    if windows is not None:
+        if not isinstance(windows, dict) or windows.keys() != {"near", "far"}:
+            raise ValueError("give both near and far detector windows")
+        near, far = (_window(rates, windows[k]) for k in ("near", "far"))
+        common = far * coeff
+        asynchronous = (near - far) * translation
+        measured = common + asynchronous
+        result["detectors"] = dict(
+            windows=windows,
+            common_far_rad=common.tolist(),
+            mismatch_rad=asynchronous.tolist(),
+            coefficients_rad=measured.tolist(),
+            **_partition(rates, measured, limit, resolution),
+        )
     return result

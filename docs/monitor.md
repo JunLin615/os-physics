@@ -120,3 +120,38 @@ and model errors.
 包围区间，用最慢衰减率控制无限尾段。最后确定超限至最后可能超限
 给出稳定时间范围，未证实超限时下界为零。相邻未决格会合并。
 见证值不保证为峰值。未计舍入、参数和建模误差。
+
+### Can two translating detectors appear to tilt? / 两感光面平移会被读成倾角吗？
+
+```sh
+os-physics examples/detector_settling.json --fields continuous/settling_bracket_s,continuous/detectors
+```
+
+Add detector_windows to continuous settling. Specify delay_s from
+the common trigger and width_s for each of near and far. Both are
+nonnegative. Zero width samples an instant. The bracket now refers
+to the trigger time, regardless of when acquisition ends. The original
+simultaneous result is still available. Each ideal rectangular shutter
+multiplies a decay mode of rate r by W=exp(−r delay) times
+(1−exp(−r width))/(r width), using a factor of one at zero width
+for the quotient.
+
+Let P denote the simultaneous angle coefficient and N the near
+detector translation coefficient divided by detector spacing. The
+measurement coefficient is W_far P + (W_near−W_far) N. The two terms
+common_far_rad and mismatch_rad use the far window as the common
+reference. Add them once. The beam remains fixed in the bench frame.
+
+Both sides of this synthetic mount follow 1−exp(−t) K. The two
+detectors translate together by 2(1−exp(−t)) µm. With 100 ms exposures
+and the far window 300 ms later, the first apparent deviation is
+−4.93288 µrad. The 1 µrad settling bracket is 1.5959231–1.5959237 s.
+No detector noise, clipping or timing uncertainty is included.
+
+连续计算可给近、远感光面分别设置相对共同触发的延迟和曝光时长。
+零宽为瞬时读取。按矩形曝光窗对每个指数模态积分，输出同用远窗
+时的角度和异窗带来的附加项，两项各计一次。原同步结果保留。合成
+支承两侧同步升温，两感光面一起平移，真实角度不变。曝光各 100
+毫秒，远窗晚 300 毫秒时，零时触发表观偏移 −4.93288 微弧度。
+以触发时刻计，约 1.595924 秒后稳定在 1 微弧度带内。未计噪声、
+截光和时序误差。
