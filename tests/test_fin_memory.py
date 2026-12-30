@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from benchmarks.fin_causal import history
+from benchmarks.fin_causal import history, integrals
 from benchmarks.fin_memory import C, M, RHO, cover, memory, transfer
 
 
@@ -478,3 +478,28 @@ class InitialProfile(unittest.TestCase):
         self.assertGreater(tightened["min_dual_K"], baseline["min_dual_K"])
         with self.assertRaises(ValueError):
             cover(runs, lag_area=True)
+
+    def test_common_reference_ramp(self):
+        from benchmarks.fin_memory import reference_time
+        # For equal sensor lags the error is the ramp minus its boundary
+        # response. A reflecting tip increases that response.
+        t = np.r_[0., np.geomspace(.001, 900., 100)]
+        alpha = 15/(RHO*C)
+        for d in (.005, .009):
+            mass, moment = integrals(t, d, alpha)
+            err = t*(1-mass)+moment
+            cost = reference_time(t, d, alpha, alpha*M*M, alpha*M*M, 0.)
+            self.assertTrue(np.all(err <= cost+1e-12))
+            self.assertLess(cost[-1], .8*t[-1])
+        with self.assertRaises(ValueError):
+            reference_time(-1., d, alpha, .05, .06, 0.)
+
+    def test_varying_reference(self):
+        t = np.arange(501.)/5
+        runs = [(t, np.zeros_like(t), y) for y in (np.sin(t), -np.sin(t))]
+        fixed = cover(runs, cells=2)
+        moved = cover(runs, cells=2, reference_K_s=.001)
+        self.assertLess(moved["min_floor_K"], fixed["min_floor_K"])
+        self.assertEqual(moved["reference_K_s"], .001)
+        with self.assertRaises(ValueError):
+            cover(runs, reference_K_s=float("nan"))

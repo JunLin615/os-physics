@@ -1392,3 +1392,33 @@ conditional inputs apply. Default runs retain the printed labels.
 全部标签，三处 0.21 s 未必是真实时差。理想等距时钟可完全漏掉
 2.5 Hz 正弦。第二行再换上述损失范围，两档独立漂移下限为
 .101160、.101441 K。仅事后条件分析，仍有组装误差，默认保留原时间。
+
+### Drifting reference / 变参考
+
+Add `--reference-K-s .00001` to both ideal-timer commands. This is
+a hypothetical additive drift D common to both indications in near
+units before relative gain, with D(0)=0 and bounded derivative.
+It may differ between runs. For paired windows these conditions apply
+to the far-window mean drift. Bound the slew of the near indication
+including drift. The separate ambient term describes physical forcing.
+
+Let G be the nonnegative finite-rod boundary kernel, g its integral,
+E the normalized far lag, a,b the lag times. Inserting a common offset
+into the near prediction leaves the far difference
+
+    D − G * D − (a−b) E * G * D′.
+
+Per unit slew, the first two terms together cost at most the time
+integral of 1 minus cumulative G, hence at most t. By the uniform-start
+identity above the integrand is R plus γ times cumulative R. Its integral
+is bounded by (1−g)/γ + t(1−g), using the lower decay for the first
+term and the upper for the second. Add at most the lag mismatch.
+Use the latest possible sample time and charge each row separately.
+Independent far-drift floors fall to .098737 and .098653 K. Neither
+excludes .1 K or constructs a feasible record.
+
+在两档理想时钟命令加入上述选项。假定近端单位下、相对增益之前两路
+同时加上从零开始的漂移，逐试验可异，配对窗下针对远窗均值。近端限速
+含漂移，真实环境变化另计。共同项先作差再按单位变化率计费，核的
+阶跃余量积分不超过时长，也不超过上式给出的初场与损失两项之和，
+另加滞后差。各行按最晚可能时刻计。两档均转为未决，不能据此确认可行。
