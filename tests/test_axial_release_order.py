@@ -39,3 +39,18 @@ class ReleaseOrder(unittest.TestCase):
         self.assertEqual(study(hot_K=[320]*3, cold_K=[290]*3)["before"], [])
         with self.assertRaises(ValueError):
             study(delay_s=-1e-6)
+
+    def test_gap_tolerance(self):
+        from benchmarks.axial_release_order import common
+        r = common([-.01, .01])
+        self.assertEqual(r["before"], [[0,1], [0,2], [1,2]])
+        for a, b in r["entry_relative_to_6s_s"]:
+            self.assertLess(a, 0)
+            self.assertGreater(b, 0)
+        reversed_pair = study(gap_vertices_pm=[[.2]*3])
+        self.assertIn([2,1], reversed_pair["before"])
+        self.assertNotIn([1,2], common([0., .2], 4)["before"])
+        with self.assertRaises(ArithmeticError):
+            study(gap_vertices_pm=[[1.]*3])
+        with self.assertRaises(ValueError):
+            common([.01, -.01])
