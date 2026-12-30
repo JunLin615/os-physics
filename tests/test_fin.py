@@ -98,3 +98,35 @@ class Fin(unittest.TestCase):
                 run(room)
         with self.assertRaises(ValueError):
             run([300.]*3, 0)
+
+    def test_room_envelope_against_all_knot_signs(self):
+        from itertools import product
+        error = np.array([.8, .2, .1, 0.])
+        def run(room, bound=0., count=256):
+            return solve([0., .2, 1., 4.], [300.]*4, 1., .75, 1., .7, room, 300.,
+                         thermometer=dict(lag_s=.25, initial_K=300., modes=256),
+                         ambient_modes=count, ambient_error_K=bound, image_pairs=16)
+        for count in (1, 64):
+            centre = run(300., error, count)
+            self.assertEqual(centre["ambient_radius_K"][0], 0.)
+            for signs in product((-1., 1.), repeat=4):
+                check = run(300+error*signs)
+                for x, y, value, radius in (
+                        (centre, check, "temperature_K", "ambient_radius_K"),
+                        (centre["thermometer"], check["thermometer"], "indicated_K", "ambient_radius_K"),
+                        (centre["thermometer"], check["thermometer"], "interval_mean_K",
+                         "ambient_interval_radius_K")):
+                    # Allow for the separate high-resolution reference's own tail.
+                    ref = y[radius.removeprefix("ambient_")]
+                    self.assertTrue(np.all(abs(np.subtract(x[value], y[value]))
+                                           <= np.add(x[radius], ref)+1e-12))
+        for bad in (-1., [0.], np.inf):
+            with self.assertRaises(ValueError):
+                run(300., bad)
+
+    def test_room_error_from_first_instant(self):
+        out = solve([0., 10.], [300., 300.], 1., .5, 1., 1., 300., 300.,
+                    ambient_error_K=.2, image_pairs=24)
+        steady = .2*(1-np.cosh(.5)/np.cosh(1.))
+        self.assertAlmostEqual(out["ambient_radius_K"][-1], steady, places=6)
+        self.assertEqual(out["temperature_K"], [300., 300.])

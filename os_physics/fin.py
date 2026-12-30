@@ -157,7 +157,7 @@ def _thermometer(t, a, L, d, alpha, gamma, u, initial_modes, ambient, field_erro
 
 
 def _ambient(t, room, L, d, alpha, gamma, count, thermometer):
-    """Zero-end response to distributed heating gamma * (room - room[0])."""
+    """Zero-end response to distributed heating gamma * room from zero state."""
     from scipy.special import exprel
     from ._grid_probes import _cascade, _cascade_mean, _ramp
 
@@ -169,7 +169,7 @@ def _ambient(t, room, L, d, alpha, gamma, count, thermometer):
     means = np.zeros(len(t)-1)
     # Subtract the instantaneous target from each unit-gain thermal mode.
     # Filter that residual separately from the common target.
-    x = np.zeros_like(q)
+    x = np.full_like(q, -room[0])
     y = np.zeros_like(q)
     filtered = 0.
     for i, dt in enumerate(np.diff(t)):
@@ -195,7 +195,7 @@ def _ambient(t, room, L, d, alpha, gamma, count, thermometer):
 def solve(times_s, boundary_K, length_m, position_m, diffusivity_m2_s, loss_per_s,
           ambient_K, initial_K, initial_modes_K=(), initial_error_K=0.,
           boundary_error_K=0., image_pairs=4, clock_Hz=None, thermometer=None,
-          boundary_lag_s=0., ambient_modes=256):
+          boundary_lag_s=0., ambient_modes=256, ambient_error_K=0.):
     """Read a fixed internal point at the knots of a linear boundary history."""
     t, a, modes = [np.asarray(x, float) for x in (times_s, boundary_K, initial_modes_K)]
     if (t.ndim != 1 or len(t) < 2 or t[0] != 0 or not np.all(np.diff(t) > 0)
@@ -206,6 +206,9 @@ def solve(times_s, boundary_K, length_m, position_m, diffusivity_m2_s, loss_per_
     if (room.ndim and room.shape != t.shape or not np.isfinite(room).all()
             or type(ambient_modes) is not int or ambient_modes < 1):
         raise ValueError("need scalar ambient or one value per knot and positive ambient mode count")
+    error = np.asarray(ambient_error_K, float)
+    if (error.ndim and error.shape != t.shape) or not np.all((error >= 0) & np.isfinite(error)):
+        raise ValueError("need nonnegative finite ambient error or one bound per knot")
     ambient_K = float(room.flat[0])
     L, d, alpha, gamma = length_m, position_m, diffusivity_m2_s, loss_per_s
     if (not 0 < d < L < math.inf or not 0 < alpha < math.inf or not 0 <= gamma < math.inf
@@ -254,4 +257,20 @@ def solve(times_s, boundary_K, length_m, position_m, diffusivity_m2_s, loss_per_
                                    ("truncation_K", extra), ("radius_K", extra),
                                    ("interval_radius_K", extra[1:])):
                 sensor[key] = (np.asarray(sensor[key])+increment).tolist()
+    if np.any(error):
+        # Positivity bounds any time-varying perturbation under the
+        # interpolated envelope. The initial rod and sensor stay fixed.
+        envelope = np.broadcast_to(error, t.shape)
+        field, signal, means, extra = _ambient(t, envelope, L, d, alpha, gamma,
+                                               ambient_modes, thermometer)
+        cap = np.maximum.accumulate(envelope)*(-np.expm1(-gamma*t))
+        def add(target, key, values, end):
+            allowance = np.clip(values+extra[end:], 0., cap[end:])
+            target[key] = (np.asarray(target[key])+allowance).tolist()
+            target["ambient_"+key] = allowance.tolist()
+        add(result, "radius_K", field, 0)
+        if thermometer is not None:
+            sensor = result["thermometer"]
+            add(sensor, "radius_K", signal, 0)
+            add(sensor, "interval_radius_K", means, 1)
     return result
