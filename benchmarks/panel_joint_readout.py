@@ -171,19 +171,54 @@ def causal_costs(times, timing, relative, cap, radii, shortest, clock_rate=0.):
     return out
 
 
-def calibration_clock_errors(fits, rate):
+def static_products(contrast):
+    """Whole K upper bounds for products of static load and output dual norms."""
+    c = F(contrast)
+    if abs(c) > 1:
+        raise ValueError("depth contrast must lie in [-1, 1]")
+    # Drop lateral gradients, bound the axial energy by the series
+    # conductance, then eliminate the face independently at each point.
+    g = (1-c, 1+c)
+    axial = F(1, 20)
+    compliance = 1/(F(1, 100)+sum(h*axial/(h+axial)/10 for h in g))
+    patch = F(91, 1500)
+    outside = (F(1, 3)-patch)/F(3, 20)
+    inside = sum(patch/2/(h+axial) for h in g)
+    transmitted = sum(h/(h+axial)/20 for h in g)
+    loads = dict(solid=outside+inside+compliance*transmitted**2,
+                 bead=outside+compliance/100, rejected=outside)
+
+    def ceiling(square):
+        floor = isqrt(square//1)
+        return floor+int(floor**2 < square)
+
+    return {key: ceiling(compliance*v) for key, v in loads.items()}
+
+
+def calibration_clock_errors(fits, rate, *, log_time=False):
     """Column radii for one rate error acting on both calibration pulses."""
     if not 0 <= rate < 1:
         raise ValueError("relative clock radius must lie in [0,1)")
     # Both the final and delayed ages scale on cooling. Step slopes
     # can have either sign for the mixed-sign spatial heater.
-    durations = dict(switch=F(.1), final=F(.2)+F(.1),
-                     short=F(.02), cooling=F(.04)+F(.02))
+    durations = dict(switch=(F(.1),), final=(F(.2), F(.1)),
+                     short=(F(.02),), cooling=(F(.04), F(.02)))
     errors = []
     for fit in fits:
         slopes = calibration_slopes(fit["depth_contrast"])
-        errors.append({k: [F(rate)*t*slopes[c] for c in ("solid", "bead", "rejected")]
-                       for k, t in durations.items()})
+        products = static_products(fit["depth_contrast"]) if log_time else None
+
+        def term(channel, t):
+            linear = F(rate)*t*slopes[channel]
+            if products is None:
+                return linear
+            # The scaled gamma(2) density peaks at 4/e². Use
+            # |log(1 +/- r)| <= r/(1-r) and e > 2.718.
+            bound = products[channel]*4/F(2718, 1000)**2*F(rate)/(1-F(rate))
+            return min(linear, bound)
+
+        errors.append({k: [sum(term(c, t) for t in times) for c in ("solid", "bead", "rejected")]
+                       for k, times in durations.items()})
     return errors
 
 
@@ -191,7 +226,7 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
           channels=tuple(CHANNELS), jumps=None, step_K=0.,
           lag_position=(1., -1.), off_position=(1., -1.), neighborhood_radii=None,
           calibration_step_K=0., spread_s=0., spread_uncertainty=None, fraction_allowance=None,
-          causal=False, clock_rate=0., shared_clock=False):
+          causal=False, clock_rate=0., shared_clock=False, log_time=False):
     x, y = records
     if any("pulse" not in d for d in records):
         return dict(unresolved="missing follow-up")
@@ -237,6 +272,8 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
     if fraction_allowance is not None and (offset is None or not 0 <= fraction_allowance < float("inf")):
         raise ValueError("a fixed fraction radius needs a given offset and nonnegative finite radius")
 
+    if log_time and not shared_clock:
+        raise ValueError("log-time bound requires shared calibration clock")
     if shared_clock and set(cal["observations_K"]) != {"switch", "final", "short", "cooling"}:
         raise ValueError("shared clock requires the two standard calibration pulses")
 
@@ -355,7 +392,9 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                                    pulse_spread_K=_range([pulse_cost]))
                 errors = None
                 if shared_clock:
-                    errors = calibration_clock_errors(x["fits"], clock_rate)
+                    errors = calibration_clock_errors(x["fits"], clock_rate, log_time=log_time)
+                    if log_time:
+                        details["log_time"] = True
                     details["calibration_clock_K"] = [
                         {k: [_range([v]) for v in values] for k, values in table.items()}
                         for table in errors]
@@ -419,6 +458,8 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("files", nargs=3, help="common calibration and its two pulse files")
     p.add_argument("--offset", nargs="+", type=float, default=[.00005, .0001, .00015])
+    p.add_argument("--log-time", action="store_true",
+                   help="also bound calibration changes by static energy and relative time")
     p.add_argument("--shared-clock", action="store_true",
                    help="also propagate the follow-up clock radius through calibration")
     p.add_argument("--clock-rate", type=float, default=0.,
@@ -465,5 +506,5 @@ if __name__ == "__main__":
                                    calibration_step_K=args.calibration_step_K, spread_s=args.spread_s,
                                    spread_uncertainty=args.spread_uncertainty, fraction_allowance=args.fraction,
                                    causal=args.causal, clock_rate=args.clock_rate,
-                                   shared_clock=args.shared_clock),
+                                   shared_clock=args.shared_clock, log_time=args.log_time),
                              allow_nan=False))
