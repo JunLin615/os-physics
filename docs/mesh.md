@@ -1094,3 +1094,34 @@ on discretization error follows.
 h=9000/10000/11000 W/(m² K)，相对 64×16 合成参照，12 组中 11 组可拟合，
 仅中间热导的 4/8/16 项联合相容。四项标定范围甚至遗漏生成值 10%。
 第二次实验使用同一数值方法，无实测和离散误差认证。
+
+### Independent volume check / 独立体离散
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.panel_volume --count 24 32
+python -m benchmarks.panel_volume --nx 16 --ny 40 --nz 8 16
+python -m benchmarks.panel_scenarios --volume 16 40 16
+```
+
+The reference for both pulses can instead use tensor Q2 elements on
+all axes, inserting patch knots in y and z and grading toward the front
+in x. Diagonalize each unpatched axis with consistent capacity, including
+both x films. Sum axial modes for the surface impedance. Replace the
+covered film with contact and solve for all face modes, bead and wire by
+GMRES. Invert each step on s=(2+iv)²/t with a trapezoid rule over
+−8 ≤ v ≤ 8, count intervals per half. Compare with a full symmetric
+generalized eigenproblem on a tiny mesh in test_panel_volume.
+
+At 16×40×16 the synthetic rises at 100/200 and 20/40 ms are
+0.461306/0.184833 and 0.165910/0.106563 K. With the same intervals
+as above, 4, 8 and 16 depth cosines at h=10000 remain compatible,
+but only the last joint bead interval contains the generating 10%.
+The mesh, contour and iterative errors are not bounded.
+
+也可用三轴二次单元生成两次脉冲的合成参照。横向和深度插入覆盖边缘，
+法向朝前表面加密。两面散热、各轴一致热容广义模态给出未覆盖时的面阻抗；
+覆盖区换为接触项，联立面模态、探头和引线。沿抛物线做梯形积分反演，
+小网格另用全矩阵模态核对。16×40×16 合成参照下，热导系数 10000 的
+4、8、16 项仍相容，联合直达比例约 9.500–9.713%、9.695–9.985%、
+9.797–10.087%。仅最后一组包含生成值。网格、反演和迭代误差未定界。
