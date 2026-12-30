@@ -966,3 +966,49 @@ support with r = 3/s. This check does not certify modal rounding.
 密度上限 r 要求重心距支撑窗两端均至少 1/(2r)。用储存二进制输入的
 有理值先判可行性，再把极端窗宽与分配比例转回浮点。例如 [0,1] 秒、
 每秒 3 的上限下，双精度 1/6 略小于允许的最早重心。未认证模态舍入。
+
+### Repeated pulse shapes / 重复热脉冲波形
+
+```sh
+os-physics examples/thermal_waveform.json --fields readouts
+```
+
+Set waveform_panels on a signed thermal_pulses readout to keep all modes
+of a pulse on one unknown power profile. By default pulses vary independently.
+To assert identical normalized histories relative to each pulse centroid,
+supply waveform_ids as one list per segment, one string per pulse. Shared
+IDs require matching relative time supports (exact stored differences)
+and density ceilings. Supply explicit supports for all labelled pulses.
+This assumption needs an independent basis. A shared trigger alone is
+insufficient. The original range_K ignores this added constraint and is
+retained alongside waveform_range_K.
+
+The synthetic second pulse repeats the first after 1 s. Subtract
+(1+exp(−1)) times the first endpoint reading from the second. Repeated
+waveforms give zero analytically. Independent waveforms allow about
+±0.07741 K. Treat last-bit residuals as numerical observations.
+
+The adjoint combines the endpoint and integrated responses of each mode
+at the same deposition time. Sum across occurrences before taking the
+upper and lower hulls at zero relative mean. Bound linear interpolation
+error on each panel of width h by h² times a second derivative bound
+divided by eight. Equal decay rates can cancel in that bound. For a
+density ceiling r, any affine function b+mt bounds the expectation of
+a kernel from above by b plus r times the integrated positive part of
+the kernel minus that line. A linear program proposes the line. Integrate
+the positive residual on each interpolated panel, including interior
+zero crossings, then add interpolation error. Reverse the sign for the
+lower bound. Modal, floating-point and input errors are excluded.
+
+在有符号读数设 waveform_panels，同一脉冲的所有模态共用一个未知功率
+波形。各脉冲默认独立。waveform_ids 每段一列，每脉冲一个字符串。
+同名表示相对各自重心的归一波形相同，要求显式支撑窗、相对端点差值
+精确一致且密度上限相同。仅共用触发器不能证明同波形。range_K 保留
+原估计，另看 waveform_range_K。合成例第二次脉冲重复第一次，第二末值
+减第一末值的 1+exp(−1) 倍解析为零，独立波形则约 ±0.07741 K。
+
+逐模态反传末值及积分，在同一相对时刻合并贡献，再在零均值处取上下包络。
+线性插值误差不超过段长平方乘二阶导上界的八分之一，等衰减率可先抵消。
+有密度上限 r 时，以任意直线截距加 r 乘超出直线的正部积分限制上界。
+线性规划给出候选直线，按段含内部交点积分，再加插值误差。反号得下界。
+不含模态、浮点或输入误差。
