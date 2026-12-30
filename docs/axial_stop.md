@@ -1515,3 +1515,59 @@ symmetric control leaves the asymmetric trajectory unchanged.
 的额外热流。结合自由端温两端值，换浴前后 X 分别严格增减。检查峰力
 小于假设且 3d 前已释放，再积分上下三角形求冲量界。释放时全域仍高于
 290 K，此后无再进入。未认证舍入与材料误差，未替代非对称原工况。
+
+### Release order after common entry / 同时进入后的释放顺序
+
+```sh
+python -m benchmarks.axial_release_order
+python -m benchmarks.axial_release_order --hot-K 316 318 320 --cold-K 298 294 280
+```
+
+Set each gap by its own detached expansion at 6 s. The default hot
+baths are 320, 318 and 316 K. All switch after one additional microsecond
+to 280, 294 and 298 K. Keep each force below a trial 0.02 N until three
+delays past entry. Apply the previous heat comparison separately to
+each rod. Bound both 400 Ū' and its product with exp(β F), including
+uncertainty in the Robin coefficient. The latter drive differentiates
+the loaded balance after the pressure derivative moves to the diagonal.
+
+For each possible nonempty active set A project the heating drive and
+the magnitude of cooling through (H_AA−D)⁻¹. Each diagonal of D ranges
+from zero to 400 β 321. Require every projected component to be strictly
+positive in both phases. Thus all three enter together, and under cooling
+each loaded force decreases. At a zero, eliminating the other loaded
+rods gives the same crossing sign by the positive Schur complement,
+including simultaneous changes. Reentry is excluded within the tube.
+
+At a release use the secant from the common entry. With time s measured
+from the switch in multiples of delay, the force vector divided by delay
+is the same inverse applied to average heating drive minus s times
+average cooling magnitude, using transformed drives. The vanishing
+component gives a ratio of projected drives. Use the **same** diagonal
+corner in both projections. Holding the other variables fixed the common
+determinant cancels, leaving a linear fraction with positive denominator.
+Thus corner tests suffice. Bound each ratio over all sets containing that
+rod. Repeat after dropping sets inconsistent with strictly separated
+release windows. Overlap gives no order. Check the peak cap, all releases
+before the horizon, and a temperature floor above every cold bath.
+Subsequent detached cooling then prevents any later entry.
+
+For the first command the left, centre and right release about 95–105,
+144–154 and 182–191 ns after the switch (see after_switch_s for values).
+Reversing both triples reverses the order. These synthetic exact-gap
+comparisons exclude arithmetic error, manufacturing and timing tolerances.
+
+各杆间隙按各自 6 秒自由伸长定义，默认热浴 320、318、316 K，同时进入
+一微秒后换为 280、294、298 K。沿用前节热比较，各杆先设力不超过
+0.02 牛，检查至进入后三倍延时。同时包住变换均温导数乘 400 及其再乘
+压力指数的值，后者用于求受力支路切线。对所有非空活动集，枚举对角
+斜率从零至 400 β 321 的端点，要求有效柔度逆矩阵投影后的升温驱动与
+冷却幅值各分量都严格为正。正舒尔补使零点延拓与力导数同号，故一起
+进入、冷却时逐一卸载，计入同时变化。
+
+释放时相对进入点取割线，以延时为单位，换浴后时长等于该杆投影平均
+升温驱动与冷却幅值之比。使用变换驱动，分子分母共用同一对角顶点，
+消去行列式后逐变量为正分母线性分式。先包住所有含该杆的活动集，再按
+已分离的窗口剔除矛盾组合。窗口重叠不确定先后。核验峰力、释放时限
+及全域温度高于冷浴，此后自由冷却不再进入。默认顺序为左、中、右，
+同时镜像两组浴温则反转。合成精确间隙对照未包舍入、加工和触发误差。
