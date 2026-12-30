@@ -1115,3 +1115,50 @@ Agreement on the coarse discretization leaves time error unresolved.
 中心差分减切线为 +4.44 × 10⁻⁹、+2.23 × 10⁻⁷ nrad/K。
 加 `--steps 16 --checks` 后为 −19.651327241 nrad/K。
 同一粗离散下的吻合仍未解决时间误差。
+
+### Compare sensitivities at common times / 在共同时刻比较灵敏度
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.fixture_ramp_gate
+```
+
+For the same amplitude derivative, double the number of steps on
+the full 6 µs ramp. Hold the physical exposure fixed. Compare three
+cubic Hermite means using both tilt and tilt rate at each retained
+time. Denote the coarse trajectory by A, the fine trajectory at
+only the coarse times by B and the full fine trajectory by C.
+endpoints_nrad_K is B−A and sampling_nrad_K is C−B. These terms
+depend on the interpolant. They partition the observed change,
+without bounding remaining errors.
+
+The original linear velocity rule integrates from the left tilt.
+It reaches the stored right tilt when the displacement increment
+equals the step times the mean endpoint velocity. In that case the
+Hermite cubic reduces to the same quadratic. Skipping fine points
+can break that identity, so inspect shared_endpoint_mismatch_nrad_K
+and the three anchor-minus-Hermite values. Use `--gate` with opening
+and closing times in seconds for a different window.
+
+同一温升幅值导数，在 6 µs 历程上逐档倍增步数，固定曝光窗口。
+三次 Hermite 插值同时使用所留时刻的倾角和角速度。A 为粗解均值，
+B 为细解只取粗时刻的均值，C 为细解均值。endpoints_nrad_K 为 B−A，
+sampling_nrad_K 为 C−B。两项依赖插值方法，只分解观测到的变化，
+不限定剩余误差。
+
+原线性速度插值从左端倾角积分。若位移增量等于步长乘两端速度均值，
+则达到右端存值，三次 Hermite 也退化成同一二次式。跳过细步后
+这一等式可能失效，可查 shared_endpoint_mismatch_nrad_K 和三种
+左端积分与 Hermite 的差。可用 `--gate` 指定开闭时刻，单位为秒。
+
+With the same stack and exposure, 8→16 and 16→32 steps change the
+mean derivative by −6.69836 and −1.52042 nrad/K. The endpoint terms
+are −6.67474 and −1.51828 nrad/K, the sampling terms −0.02361 and
+−0.00214 nrad/K. Applying the left anchor rule to decimated samples
+instead changes B by +1.70847 and +0.35754 nrad/K. Time propagation
+remains unresolved even though sampling terms are relatively small.
+
+同一环境和窗口，8→16 和 16→32 步均值导数变化 −6.69836 和
+−1.52042 nrad/K。共同时刻项 −6.67474 和 −1.51828 nrad/K，
+采样项 −0.02361 和 −0.00214 nrad/K。对跳点后的历程改用左端积分，
+B 会变化 +1.70847 和 +0.35754 nrad/K。采样项较小，时间推进仍未决。
