@@ -50,7 +50,7 @@ def _axis_mean(nodes, start, stop):
     return result
 
 
-def assemble(divisions, *, bounds_m=None, allow_partial=False):
+def assemble(divisions, *, bounds_m=None, allow_partial=False, return_permutation=False):
     """Consistent mass including moving clamp columns and integrated end chord."""
     import skfem as fem
     from skfem.helpers import dot
@@ -81,8 +81,16 @@ def assemble(divisions, *, bounds_m=None, allow_partial=False):
         iy, iz = np.rint(volume.doflocs[1:, tip]/(.1/(2*divisions))).astype(int)
         weights = np.zeros(volume.N)
         weights[tip] = wy[iy]*wz[iz]/.2
-    return (mass[free][:, free], stiffness[free][:, free], mass[free] @ rigid,
-            weights[free], float(end.dx.sum()))
+    result = (mass[free][:, free], stiffness[free][:, free], mass[free] @ rigid,
+              weights[free], float(end.dx.sum()))
+    if return_permutation:
+        # Component-major, then x, y, z with the last index varying fastest.
+        component = np.empty(volume.N, int)
+        for i, indices in enumerate(volume.split_indices()):
+            component[indices] = i
+        x, y, z = np.rint(volume.doflocs[:, free]*(20*divisions)).astype(int)
+        return (*result, np.lexsort((z, y, x, component[free])))
+    return result
 
 
 def _trace(m, k, load, weights, times, drive, damping, tau):

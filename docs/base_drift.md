@@ -626,3 +626,51 @@ They do not establish a spatial error bound or a sensor tolerance.
 n=3 时沿 +y 移动 35 毫米使峰值升高 0.21721 µrad，沿 +z 移动相同距离
 使峰值降低 0.31059 µrad。两变化都超过相应测区从 n=2 到 3 的峰值变化。
 尚不能据此界定空间误差或测区位置公差。
+
+### Matrix and eigenpair checks / 矩阵与特征对核验
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+for n in 1 2; do python -m benchmarks.base_matrix --divisions "$n"; done
+```
+
+Use scikit-fem as above and a platform with NumPy long double wider
+than binary64. For the synthetic full tip, independently assemble Q2
+mass, stiffness, inertial load and chord by tensor products of analytic
+one-dimensional integrals. Eliminate x=0 only after forming the inertial
+load. Solve the original binary64 generalized eigenproblem in its usual
+ordering before matching DOFs. Report max absolute entry error divided
+by the largest absolute reference entry of each array.
+
+沿用上述 scikit-fem，需 NumPy long double 精度高于双精度。在合成整端面
+算例上，将一维解析积分作张量积，独立组装 Q2 质量、刚度、惯性载荷和
+读数权重。惯性载荷先计入 x=0 端再消元。原双精度广义特征问题按原序
+求解后再对齐自由度。各数组的最大元素绝对差除以参考数组最大元素绝对值。
+
+For every eigenpair (λ,v), compute
+`‖Kv−λMv‖∞/(‖Kv‖∞+‖λMv‖∞)` on both matrix sets and check the largest
+entry of `VᵀMV−I`. At each of the two clock witnesses, solve the tensor
+system directly in physical coordinates, including the sensor lag.
+Invert the three one-dimensional mass factors separately. Restart Taylor
+expansion at drive corners and sample times, comparing degree 24 with
+steps ≤100 µs against degree 32 with steps ≤50 µs.
+
+按上式在两组矩阵上逐特征对计算相对残差，并查质量正交误差的最大绝对元素。
+在两个极值时钟见证处，对张量组装的系统直接按物理坐标求解，包含探头滞后。
+三个一维质量因子分别求逆。载荷转折和采样时刻重启泰勒展开，对比最大步长
+100 微秒的 24 阶解与最大步长 50 微秒的 32 阶解。
+
+With a 64-bit significand and 108 / 600 free DOFs, normalized assembly
+differences were below 7.5e−16. Maximum relative residuals on the original
+matrices were 1.46e−13 / 1.39e−12. At four witnesses, Taylor changes were
+below 6e−23 rad. Modal and DOP853 interpolant discrepancies against the
+finer Taylor result stayed below 7e−19 and 1.5e−18 rad respectively.
+This reuses binary64 excitation data and witness times. It provides
+sample checks only, leaving the clock search, larger meshes and uniform
+floating error assumptions open.
+
+有效位 64 比特、108 / 600 个自由度时，归一化组装差低于 7.5e−16。
+原矩阵相对残差最大约 1.46e−13 / 1.39e−12。四个见证的泰勒解变化均低于
+6e−23 rad。模态与 DOP853 插值相对较细泰勒解分别相差不到 7e−19 和
+1.5e−18 rad。沿用双精度激励和见证时刻。仅核验样本，尚未验证时钟搜索、
+更细网格与全域浮点余量假设。
