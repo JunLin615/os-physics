@@ -22,11 +22,11 @@ def _segment(path, correction, i, t):
 
 
 def replay(rows, bins=4, level=0, n=4, *, slope_W_KN=.01, shoe_K=0., platen_K=0.,
-           frozen=False, duration_s=.001, slip=False, fields=False):
-    """Equal friction split, uniform initial rises, insulated external boundaries."""
-    if (any(type(k) is not int or k < 1 for k in (bins, n))
+           frozen=False, duration_s=.001, slip=False, fields=False, chords=1):
+    """Equal friction split, uniform or nodal initial rises, insulated external boundaries."""
+    if (any(type(k) is not int or k < 1 for k in (bins, n, chords))
             or not 0 <= slope_W_KN < np.inf or not 0 < duration_s < np.inf
-            or not np.isfinite([shoe_K, platen_K]).all()):
+            or not np.isfinite(shoe_K).all() or not np.isfinite(platen_K).all()):
         raise ValueError("check storage mesh, bins, conductance, temperatures and duration")
     grid = mesh.solve(rows[0]["shape"], [.02, .01, .01], "shoe")
     x = np.asarray(grid["nodes_m"])
@@ -40,6 +40,9 @@ def replay(rows, bins=4, level=0, n=4, *, slope_W_KN=.01, shoe_K=0., platen_K=0.
     y, faces, storage, plate = _plate(n)
     C = np.r_[cap, storage[1:]]
     size = len(x)
+    count = bins*chords
+    if np.shape(shoe_K) not in ((), (size,)) or np.shape(platen_K) not in ((), (len(y),)):
+        raise ValueError("supply a scalar or one initial temperature per node for each body")
     dt = duration_s/bins
     A = np.zeros((bins, len(C), len(C)))
     B = np.zeros_like(A)
@@ -57,14 +60,15 @@ def replay(rows, bins=4, level=0, n=4, *, slope_W_KN=.01, shoe_K=0., platen_K=0.
         lo = -p/(q-p) if p < 0 < q else 0.
         hi = p/(p-q) if p > 0 > q else 1.
         expected += slope_W_KN*area*duration_s*(hi-lo)*(max(p, 0.)+max(q, 0.))/2
-        for i, heat in enumerate(energy):
-            a, b = max(lo, i/bins), min(hi, (i+1)/bins)
+        for j, heat in enumerate(energy):
+            i = j//chords
+            a, b = max(lo, j/count), min(hi, (j+1)/count)
             if b <= a:
                 if heat:
                     raise ArithmeticError("heat during separation")
                 continue
             t = np.array([a, b])
-            xy = _segment(path, correction, i, t)
+            xy = _segment(path, correction, j, t)
             if frozen:
                 xy[:] = path[0]+(correction[0] if slip else 0.)
             h = slope_W_KN*area*np.maximum(0., p+t*(q-p))
@@ -81,10 +85,10 @@ def replay(rows, bins=4, level=0, n=4, *, slope_W_KN=.01, shoe_K=0., platen_K=0.
                 Q[i, size:] += source["nodal_J"]
                 missing[i, 0] += source["uncovered_J"]
 
-    loads, _, reference = pulse(rows, bins, level, contact=contact, slip=slip)
-    Q[:, nodes] = .5*loads
+    loads, _, reference = pulse(rows, count, level, contact=contact, slip=slip)
+    Q[:, nodes] = .5*loads.reshape(bins, chords, len(nodes)).sum(axis=1)
     K = block_diag(H.toarray(), plate[1:, 1:])
-    T = np.r_[np.full(size, shoe_K), np.full(len(y), platen_K)]
+    T = np.r_[np.full(size, shoe_K, float), np.full(len(y), platen_K, float)]
     history = []
     for i in range(bins):
         old = T
@@ -99,13 +103,15 @@ def replay(rows, bins=4, level=0, n=4, *, slope_W_KN=.01, shoe_K=0., platen_K=0.
                             plate_peak_K=float(T[size:].max())))
     covered = float((A[:, :size, :size]+B[:, :size, :size]).sum())
     result = dict(bins=bins, level=level, n=n, frozen=frozen, slope_W_KN=slope_W_KN,
-                shoe_K=shoe_K, platen_K=platen_K, duration_s=duration_s,
+                shoe_K=np.asarray(shoe_K).tolist(), platen_K=np.asarray(platen_K).tolist(), duration_s=duration_s,
                 pair_exceeded=any(r["pair_exceeded"] for r in rows),
                 work_J=float(reference.sum()), uncovered_J=float(missing[:, 0].sum()),
                 uncovered_J_K=float(missing[:, 1].sum()),
                 target_J_K=float(expected), exchange_weight_defect_J_K=float(expected-covered-missing[:, 1].sum()),
                 source_defect_J=float(reference.sum()-Q.sum()-missing[:, 0].sum()),
                 shoe_out_J=sum(r["shoe_out_J"] for r in history), history=history)
+    if chords != 1:
+        result["chords"] = chords
     if slip:
         result["slip"] = True
     if fields:

@@ -1,0 +1,55 @@
+# Three clocks on a rocking shoe · 摇摆垫块的三种步长
+
+Use the [two-body problem](shoe_strip_transfer.md), with the platen
+initially 10 K warmer. Subdivide only the last 1 ms. Hold force level 1,
+heat level 0, one division per shoe axis and four per platen edge.
+Both shift and rotation vary linearly. The counts below are totals for
+the 1 ms, whereas the Python arguments are nested counts.
+
+沿用[双体问题](shoe_strip_transfer.md)，平板初温高 10 K。仅细分最后
+1 ms，力积分一级、热积分零级、垫块各方向一格、板每边四格。平移和转动
+均线性变化。下表列 1 ms 内总数，Python 参数则逐层给出。
+
+* M = steps. Rebalance every mechanical endpoint with its own thermal
+  strain and the full preceding friction history. Reconstruct the prefix
+  from the two cold states at each iteration.
+* B = M × bins. Pass both nodal temperature vectors between segments.
+  Solve storage and conduction once per thermal bin.
+* C = B × chords. Within each bin split the plastic path into chords.
+  Transfer each chord's friction loss at uniform active power. Interpolate
+  both temperature fields from bin endpoints for exchange.
+
+每轮从两个冷态重建历史，在 M 个力学末端分别用当地温升与完整摩擦历史
+求平衡。每力学段含 bins 个热格，两体节点温度均跨段传递，共 B 格。
+每热格再分 chords 条塑性路径弦段，共 C 条。各弦段按正压时长均匀
+分配本段耗散，换热使用热格两端温场插值。
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_shoe_strip_path test_shoe_strip_feedback test_shoe_strip_balance test_shoe_strip_transfer test_strip_pulse test_strip_ramp test_shoe_strip_track test_track_exchange test_contact_track
+python -Werror -m benchmarks.shoe_strip_path
+```
+
+| M | B | C | Shoe out 垫块流出 (µJ) | Work 摩擦功 (nJ) | ΔFx (mN) | ΔWork (pJ) |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 2 | 4 | −226.482561 | 12.265585 | −2.132568 | −13.035950 |
+| 2 | 2 | 4 | −233.929229 | 13.413805 | −2.202224 | −15.777166 |
+| 2 | 4 | 4 | −233.930107 | 13.413804 | −2.202263 | −15.778345 |
+| 2 | 4 | 8 | −233.930107 | 13.413804 | −2.202263 | −15.778345 |
+| 4 | 4 | 4 | −235.726621 | 13.785903 | −2.219061 | −16.949234 |
+
+Δ subtracts the first iteration without thermal strain on that same
+schedule. Inspect trace for the maximum shoe temperature update over
+all endpoints and segments for the final iterate's histories. The five
+synthetic runs reached 1e−12 K in four evaluations and all exceeded the
+original pairing limit. With four thermal bins and four chords, two extra
+mechanical equilibria change work by 0.3721 nJ. This also changes the
+spatial integration pieces split by the pressure history. Agreement at
+printed precision under chord subdivision does not settle that error.
+No uniqueness, continuous convergence or measured accuracy is implied.
+
+Δ 为同一时程末轮减不计热应变的首轮。trace 记录所有垫块末端中最大的
+温度更新，segments 保留末轮分段历程。五组合成计算均四轮达到 1e−12 K，
+均超原配对限制。固定四热格四弦段，增加两次力学平衡使功改变 0.3721 nJ。
+压力历史改变也会改变空间积分分块。弦段加密在表内精度下吻合仍不能消除
+此项误差。未确认唯一性、连续收敛或实测精度。
