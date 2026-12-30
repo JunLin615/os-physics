@@ -2996,3 +2996,29 @@ The source is synthetic and frozen with the offset limit exceeded.
 曝光均温随 32、64、128 层依次为 6.745、7.151、7.262 µK，半空间
 为 7.301 µK。128 层面上均匀热浴 5000 W/(m² K) 得 7.081 µK，等
 能量均匀发热得 9.163 µK。该热浴也覆盖开离区，合成热源冻结且配对超限。
+
+#### Spatially varying bath / 非均匀移动换热
+
+`python -m benchmarks.shoe_strip_mobile` retains both lateral cosine
+indices. At each bin midpoint clip the pressure on each triangle and
+integrate the product of basis functions times 0.01 W/(K N) times
+positive pressure by Duffy quadrature. The bath couples modes, including
+z dependence even for a full-z readout. Solve for constant net flux
+in each bin using that bath matrix times the bin-mean temperature.
+The previous bins enter by second differences of the half-space
+step primitive. Test against uniform Robin cooling and zero slope.
+
+Eight bins, level 1, indices 0–32 and 0–8 and order 32 give 122.94 pJ
+to the bath and 7.278 µK mean exposure. The uniform-in-time control
+gives 200.15 pJ and 9.390 µK. Reducing the z index limit to 4 gives
+122.40 pJ for binned heating. Midpoint pressure can miss short contacts.
+The synthetic frozen path exceeds the offset limit. No mechanical
+feedback or error bound.
+
+保留两个横向余弦指标，逐段中点按正压裁切，换热斜率 0.01 W/(K N)，
+用 Duffy 求积组装模态耦合。即使对整个 z 取均值也要保留 z 向耦合。
+用段均温求解分段常值净热流，历史项取半空间阶跃原函数二阶差分。
+对照均匀 Robin 换热及零斜率。八段一级、指标 0–32 与 0–8、32 阶
+求积，分时发热传给热浴 122.94 pJ，曝光均温 7.278 µK。均匀发热
+对应为 200.15 pJ 和 9.390 µK。z 截至 4 时分时传热 122.40 pJ。
+中点可能漏过短时接触。合成冻结路径配对超限，无力学反馈和误差界。
