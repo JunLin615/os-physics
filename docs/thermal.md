@@ -846,3 +846,29 @@ arithmetic on the grid and does not enclose save deviations.
 上例插值项 −0.408 mK 的界向外取整为 [−0.780,+0.167] mK。
 仅用界无法判定符号，各模态峰值未必同时出现。只按分格精确算术估计，
 不含保存温度偏差。
+
+### Local heat pulses / 局部热脉冲
+
+Run `os-physics examples/thermal_pulses.json`. Two 2 J pulses on opposite
+nodes leave rises of 0.846783 and 1.153217 K after one second. Detaching
+the nodes freezes the imbalance. Reversing pulse order swaps the rises.
+
+Use a symmetric positive definite heat capacity matrix C (J/K), including
+consistent mass, and symmetric positive semidefinite conductance K (W/K)
+per segment. State is rise above one constant datum. Between pulses
+C dT/dt = −K T. A signed nodal energy vector q changes T by C⁻¹q.
+Each segment gives duration_s, offsets_s relative to its start and one
+impulses_J row per offset. Include a boundary event only once. A pulse at
+the end contributes to the end state but has zero integral in that segment.
+The Python function `os_physics.thermal_pulses.advance` returns that state,
+the time integral and C ΔT + K ∫T dt − Σq. Dense modal superposition assumes
+well-conditioned matrices, tests passivity up to eigensolver roundoff and
+does not resolve within-pulse peaks or nonlinear heat transfer.
+
+上述合成例在相反节点各输入 2 J，1 秒后温升为 0.846783、1.153217 K，
+断开后保持不变。对调脉冲次序则温升互换。热容矩阵对称正定（J/K，
+可用一致质量），每段热导矩阵对称半正定（W/K），相对固定基准计温升。
+每段给定秒数、相对段首时刻及对应的逐节点有符号能量（J）。边界脉冲
+只输入一次，段末脉冲计入末态但不计入本段积分。输出末温升、段积分
+及逐节点热账残差。稠密模态叠加要求矩阵条件良好，被动性检查留有
+特征值舍入余量，不能分辨脉冲内峰值或非线性传热。
