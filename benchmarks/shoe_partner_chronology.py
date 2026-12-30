@@ -5,7 +5,7 @@ import json
 import numpy as np
 from scipy.linalg import block_diag, eigh
 
-from .shoe_partner_face import hat, piece_basis, study as faces
+from .shoe_partner_face import hat, piece_basis, split_contact, study as faces
 from .shoe_partner_moments import moments
 from .shoe_partner_path_bound import force_range, full_load, phases
 from .shoe_partner_rebalance import assign
@@ -140,9 +140,19 @@ def contrasts(bank, loads, records, saves, panels=1, *, time_only=None):
     return result-baseline[:, :, None], unconstrained-baseline[:, :, None]
 
 
-def study(rows, *, bins=8, allocation=2, plane=2, plate_plane=2, depth=(8, 8), strip_order=6, panels=1, joint=False):
+def substeps(pieces, allocation, steps):
+    """Use the original integer allocation clock, never a rounded time."""
+    if type(steps) is not int or steps < 1 or allocation % steps:
+        raise ValueError("contact steps must divide allocation")
+    return [(index*steps + (piece["bin"] % allocation)//(allocation//steps), energy, piece)
+            for index, energy, piece in pieces]
+
+
+def study(rows, *, bins=8, allocation=2, plane=2, plate_plane=2, depth=(8, 8), strip_order=6, panels=1,
+          joint=False, contact_steps=1):
     if type(panels) is not int or panels < 1:
         raise ValueError("positive integer panels required")
+    substeps([], allocation, contact_steps)
     phases(rows)
     thermal, capture = {}, {}
     faces({"path": rows}, thermal_capture=thermal, piece_capture=capture, work_moments=True,
@@ -158,10 +168,14 @@ def study(rows, *, bins=8, allocation=2, plane=2, plate_plane=2, depth=(8, 8), s
         mass[i] += energy+p["shoe_J"]
     loads = full_load() @ block_diag(moments(depth[0], plane, True)[0],
                                      moments(depth[1], plate_plane, False)[0])
-    records = impulses(pieces, len(q)//(len(rows)-1), plane, plate_plane, joint)
+    if contact_steps > 1:
+        bank = split_contact(rows, bank, plane, plate_plane, contact_steps)
+        pieces = substeps(pieces, allocation, contact_steps)
+    stride = len(bank["source"])//(len(rows)-1)
+    records = impulses(pieces, stride, plane, plate_plane, joint)
     temporal = []
     bounds, raw = contrasts(bank, loads, records, len(rows), panels, time_only=temporal)
-    return dict(joint=joint, time_only_N=[force_range(x) for x in temporal], panels=panels,
+    return dict(contact_steps=contact_steps, joint=joint, time_only_N=[force_range(x) for x in temporal], panels=panels,
                 bins=bins, allocation=allocation, pieces=len(pieces),
                 mass_gap_J=float(abs(q.sum(axis=1)-mass).max()),
                 missing=sum("direction_bound" not in (p["mean"] or {}) for _, _, p in pieces),
@@ -173,6 +187,7 @@ def study(rows, *, bins=8, allocation=2, plane=2, plate_plane=2, depth=(8, 8), s
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("history")
+    p.add_argument("--contact-steps", type=int, default=1)
     p.add_argument("--joint", action="store_true")
     p.add_argument("--panels", type=int, default=1)
     p.add_argument("--bins", type=int, default=8)

@@ -53,7 +53,7 @@ class Chronology(unittest.TestCase):
             r["cell_means_K"] = [0.]*12
             r["platen"]["nu"] = .25
         result = study(rows, bins=2, allocation=2, depth=(1, 1), plane=1, panels=4,
-                       plate_plane=1, strip_order=1, joint=True)
+                       plate_plane=1, strip_order=1, joint=True, contact_steps=2)
         self.assertLess(result["mass_gap_J"], 1e-16)
         self.assertGreater(result["pieces"], 0)
         self.assertEqual(result["norm_N"][0], [0., 0.])
@@ -73,3 +73,15 @@ class Chronology(unittest.TestCase):
             self.assertTrue(np.all((lo <= change) & (change <= hi)))
         self.assertTrue(np.all(hi-lo < np.diff(control[1], axis=1).ravel()))
         self.assertTrue(np.all(box[..., 0] <= box[..., 1]))
+
+    def test_integer_substeps(self):
+        from benchmarks.shoe_partner_chronology import substeps
+        # Second motion leg, two energy bins per leg, three contact
+        # intervals per bin and two allocation intervals per contact.
+        pieces = [(2+i//6, i+.25, {"bin": i}) for i in range(12)]
+        revised = substeps(pieces, 6, 3)
+        self.assertEqual([r[0] for r in revised], np.repeat(np.arange(6, 12), 2).tolist())
+        self.assertEqual([r[1:] for r in revised], [r[1:] for r in pieces])
+        for n in (0, True, 4):
+            with self.assertRaises(ValueError):
+                substeps(pieces, 6, n)

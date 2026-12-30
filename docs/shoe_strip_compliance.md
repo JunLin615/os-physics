@@ -3920,3 +3920,14 @@ where swapping the order of heating changes both final temperatures.
 三角形内用方向约束的平均位置范围加回减项的期望，跨折线则退回
 整个空间包络。与仅约束时间的 time_only_N 取交。即便两种均值均
 已知，时空仍可相关，如两热容单测中对调加热次序会改变末温。
+
+Use `--allocation 8 --joint --contact-steps 4 --panels 8` to integrate
+contact over four substeps per energy bin. The substep count must divide
+the allocation count so no work segment crosses an operator change.
+Route whole segments by integer index. The control still spreads the
+original cap-chord joules uniformly over the **whole** energy bin,
+with the same sequence of conductances as the moving impulses.
+
+以上选项每能量格更新四次热导。子步数须整除分配数，以免功片跨越
+算子切换，按整型序号整片归属。对照仍将原弦分配热量摊匀到整个
+能量格，热导序列与移动脉冲相同。
