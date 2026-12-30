@@ -10865,3 +10865,53 @@ The ranges cover both mirror runs. At 300 Hz the separate root
 intervals overlap but the common-clock shift is positive. At 1000 Hz
 its sign remains unresolved. 范围覆盖镜像前后两组结果。300 Hz 时两根各自
 的范围虽有重叠，共钟位移仍为正。1000 Hz 时方向未定。
+
+### Aperture correction across the drive / 全时段测区修正
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.base_probe_aperture_history
+```
+
+Use the original 25/50/50 mm knots, same signed drive, y shift +12 mm
+and common z shift −12 to +12 mm. Sum the two 4 mm square means minus
+their point values. Common initial readout offsets cancel. Search for
+the largest absolute filtered correction over physical time 0–40 ms,
+including all input ramps and free decay. Each tail uses exactly those
+modes above its cutoff. The search allows every fixed shift at every
+time. It does not model moving sensors or add clock uncertainty.
+
+沿用原 25/50/50 mm 节点、有符号激励、y 平移 +12 mm 和共同 z 平移
+−12 至 +12 mm。两处边长 4 mm 的方形测区均值分别减去中心点值再求和，
+共用的读出初值相消。物理时间 0–40 ms 含全部激励及自由衰减，求滤波后
+修正绝对值的峰值。尾项仅取高于截止频率的模态。每一时刻覆盖所有固定
+平移位置，未模拟运动传感器或附加时钟偏差。
+
+On each linear drive segment advance displacement, velocity, lagged
+displacement, force and force slope together by matrix exponential in
+steps up to 20 µs. For modal force variation V including the initial
+step, oscillator energy for the differentiated equation gives
+|q″| ≤ V and |q′| ≤ V/ω. Thus the lagged curvature is bounded by
+V min(1, 2/(τω)). Sum with absolute observation weights and multiply
+by h²/8 for the time interpolation allowance. Bisect each spatial
+quartic and its allowance three times. Subsegment endpoints give
+attained witnesses. The control hull plus the allowance gives the upper
+estimate, excluding arithmetic and spatial modelling errors.
+
+各线性激励段用矩阵指数同步推进位移、速度、滤波读数、力和力斜率，
+步长不超过 20 µs。V 为含初跳的模态力总变差，求导后的振子能量给出
+上述速度与加速度界。滤波后曲率界按观测权重绝对值求和，再乘 h²/8
+覆盖时间插值误差。各空间四次多项式和误差项一起对半细分三次。
+子段端点给出可取样值，控制系数凸包加插值误差给出上估计。
+不计舍入和空间建模误差。
+
+| Modes / 模态 | Absolute peak / 绝对峰值 pm | Witness / 样值 pm | t (ms) | z shift / 平移 mm |
+|---|---|---:|---:|---:|
+| All / 全部 | [698.622,700.481] | −698.6223 | 16.54 | −3.25 |
+| >300 Hz | [44.552,45.536] | −44.5528 | 7.60 | −3.25 |
+| >1000 Hz | [0.434,0.506] | −0.4347 | 4.50 | −9.75 |
+
+Even the 300 Hz tail witness exceeds the gate 5 absolute upper estimate
+by a factor of twenty. These synthetic results leave the fourth gate,
+the Ritz discrepancy and the continuum error open. 300 Hz 尾项样值绝对值
+已超过同一尾项第五窗上估计的二十倍。合成结果，第四窗、Ritz 差异与
+连续体误差仍未解决。
