@@ -19,7 +19,7 @@ def _norm2(x, y):
 
 
 def estimate(sol, mass, stiffness, damping, load, probes, duration, gate, *,
-             driver=None, transfer_rate=None, affine=None):
+             driver=None, transfer_rate=None, affine=None, observe=None):
     """Reconstruct degree-seven pieces and jumps against symmetric equations.
 
     An optional additional driver must have degree at most seven on each piece.
@@ -87,7 +87,12 @@ def estimate(sol, mass, stiffness, damping, load, probes, duration, gate, *,
             span = end-a*duration
             L = H*(span**2+span*tail+tail**2)/6
             transfer += transfer_rate*L*(jump_energy+h*np.sqrt(.5*(weights @ energy2)))
-        kinematics += H*h*np.sqrt(.5*(weights @ _norm2(d, mass @ d)))
+        drift = h*np.sqrt(.5*(weights @ _norm2(d, mass @ d)))
+        kinematics += H*drift
+        if observe is not None:
+            # Local L1 allowances, including jumps, for propagation by other laws.
+            observe(a*duration, h, nodes, u, drift+np.sqrt(_norm2(jump_u, mass @ jump_u)),
+                    jump_energy+h*np.sqrt(.5*(weights @ energy2)))
         if a >= start/duration:
             result += (g.T @ (u @ weights))*(h/(2*(end-start)))
     values = {name: dict(mean_nrad=mean, radius_nrad=scale*(balance+kinematics+jumps),
