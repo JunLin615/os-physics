@@ -1,6 +1,7 @@
 """Finite-duration shutter averages of filtered Q2 readings under clock errors."""
 import argparse
 import json
+from fractions import Fraction
 
 import numpy as np
 from scipy.linalg import eigh
@@ -49,19 +50,36 @@ def gate_modes(square, projection, force, times, samples, damping, tau, width_s)
     return (stop-start)/width_s, np.full_like(eighth, 2*eighth.max()/width_s)
 
 
-def partition(histories, widths, guard_rad_s, bins, ppm):
+def partition(histories, widths, guard_rad_s, bins, ppm, *, first_bins=1):
     """Refine a common rate without losing the feasible center polygon."""
-    cuts = np.linspace(-ppm, ppm, bins+1)
+    if not 0 < ppm < 1e6:
+        raise ValueError("need a positive ppm limit and monotone clock")
+    if any(type(n) is not int or n < 1 for n in (bins, first_bins)):
+        raise ValueError("need positive bin counts")
+    # Clip in exact rational arithmetic to avoid inventing slivers when
+    # a synchronization edge hits a grid vertex (e.g. six by six).
+    limit = Fraction(float(ppm))
     rows = []
-    for low, high in zip(cuts, cuts[1:]):
-        mid, shift, _, _ = reference_gates(widths, ppm, (low, high))
+    for i, j in np.ndindex(bins, first_bins):
+        left = limit*(2*j-first_bins)/first_bins
+        right = left+2*limit/first_bins
+        low = max(limit*(2*i-bins)/bins, -limit-right/2)
+        high = min(limit*(2*i+2-bins)/bins, limit-left/2)
+        # A cell touching only along its boundary is covered by its neighbor.
+        if high <= low:
+            continue
+        initial = float(left), float(right)
+        middle = float(low), float(high)
+        mid, shift, _, _ = reference_gates(widths, ppm, middle, initial)
         (a, first), (b, second) = [average(*history, w, shift_s=s)
                                     for history, w, s in zip(histories, mid, shift, strict=True)]
         knots = np.r_[a[a < .0105], .0105, b[b > .0105]]
-        fixed = bound(knots, first, second=second, ppm=ppm, middle_ppm=(low, high),
-                      include_axes=True)
-        row = follow_rate(fixed, histories, widths, guard_rad_s, rate_interval=(low, high), cross=True)
-        row["middle_ppm"] = [low, high]
+        fixed = bound(knots, first, second=second, ppm=limit, middle_ppm=(low, high),
+                      include_axes=True, first_ppm=(left, right))
+        row = follow_rate(fixed, histories, widths, guard_rad_s, rate_interval=middle,
+                          cross=True, first_ppm=initial)
+        row["first_ppm"] = list(initial)
+        row["middle_ppm"] = list(middle)
         for name in ("minimum", "maximum"):
             for key in ("offset_s", "rates_ppm", "samples_s"):
                 row[name][key] = fixed[name][key]
@@ -83,7 +101,7 @@ def partition(histories, widths, guard_rad_s, bins, ppm):
     result = dict(rows=rows)
     for key, op in (("minimum", min), ("maximum", max)):
         ends = [op(r[key]["range_rad"][i] for r in rows) for i in (0, 1)]
-        witness = op(range(bins), key=lambda i: rows[i][key]["witness_rad"])
+        witness = op(range(len(rows)), key=lambda i: rows[i][key]["witness_rad"])
         result[key] = dict(range_rad=ends, witness_index=witness)
         # Independent clocks can realize any pair of per-axis schedules.
         # Optimize separately to cover the Cartesian product in linear work.
@@ -93,8 +111,8 @@ def partition(histories, widths, guard_rad_s, bins, ppm):
         second = [r["axes"][1][opposite] for r in rows]
         bounds = [op(a["range_rad"][i] for a in first)
                   - other(b["range_rad"][1-i] for b in second) for i in (0, 1)]
-        i = op(range(bins), key=lambda j: first[j]["witness_rad"])
-        j = other(range(bins), key=lambda j: second[j]["witness_rad"])
+        i = op(range(len(rows)), key=lambda j: first[j]["witness_rad"])
+        j = other(range(len(rows)), key=lambda j: second[j]["witness_rad"])
         result[key].update(independent_range_rad=bounds, independent_witness_indices=[i, j],
                            independent_witness_rad=first[i]["witness_rad"]-second[j]["witness_rad"])
     return result
@@ -137,11 +155,12 @@ def adjust_rate_time(report, channels):
 
 
 def study(divisions=2, transverse=None, widths_s=(.00025, .00025), time_guard_rad=None,
-          rate_guard_rad_s=None, rate_bins=1):
+          rate_guard_rad_s=None, rate_bins=1, first_bins=1):
     widths = np.asarray(widths_s, float)
     if widths.shape != (2,) or not np.all((widths > 0) & (widths < .010)):
         raise ValueError("need two positive physical durations under 10 ms")
-    if type(rate_bins) is not int or rate_bins < 1 or (rate_bins > 1 and rate_guard_rad_s is None):
+    if (any(type(n) is not int or n < 1 for n in (rate_bins, first_bins))
+            or (max(rate_bins, first_bins) > 1 and rate_guard_rad_s is None)):
         raise ValueError("need positive rate bins and a guard for rate refinement")
     boxes = dict(first=(.08, .1, .075, .095), second=(-.01, .01, .075, .095))
     sensors, weights = _weights(divisions, boxes, {"second"}, transverse=transverse)
@@ -162,9 +181,9 @@ def study(divisions=2, transverse=None, widths_s=(.00025, .00025), time_guard_ra
     result = bound(knots, first, second=second)
     if rate_guard_rad_s is not None:
         result["rate_gates"] = follow_rate(result, histories, widths, rate_guard_rad_s, cross=True)
-        if rate_bins > 1:
+        if max(rate_bins, first_bins) > 1:
             result["rate_partition"] = partition(histories, widths, rate_guard_rad_s,
-                                                  rate_bins, result["ppm"])
+                                                  rate_bins, result["ppm"], first_bins=first_bins)
     if time_guard_rad is not None:
         square, modes = eigh(k.toarray(), m.toarray())
         if square[0] <= 0:
@@ -190,7 +209,7 @@ def study(divisions=2, transverse=None, widths_s=(.00025, .00025), time_guard_ra
                 channels.append(endpoint_time(histories[i], centers, widths[i], result["ppm"],
                                               times, modal, time_guard_rad))
             adjust_rate_time(result["rate_gates"], channels)
-            if rate_bins > 1:
+            if max(rate_bins, first_bins) > 1:
                 adjust_rate_time(result["rate_partition"], channels)
     keys = ("minimum", "maximum")
     pairs = np.array([[.0065, .0145]] + [result[k][p+"samples_s"]
@@ -216,6 +235,7 @@ if __name__ == "__main__":
     parser.add_argument("--divisions", type=int, default=2)
     parser.add_argument("--transverse", type=int, nargs=2)
     parser.add_argument("--time-guard-rad", type=float)
+    parser.add_argument("--first-bins", type=int, default=1)
     parser.add_argument("--rate-bins", type=int, default=1)
     parser.add_argument("--rate-guard-rad-s", type=float)
     parser.add_argument("--widths-s", type=float, nargs=2, default=[.00025, .00025])

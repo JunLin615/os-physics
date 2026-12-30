@@ -1209,3 +1209,23 @@ the first-rate limit and the middle half-bin. The unpartitioned
 先对称改变窗宽，变化量为标称时长乘 y−m。由 x+2y+2z=0，剩余单侧
 条带的变化分别正比于 x−(y−m) 与 −x/2−2(y−m)，用首段误差上限和
 中段半格宽度约束。未分格的 `rate_gates` 保留原全局余量。
+
+### Joint first and middle grid / 首段与中段联合分格
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.base_shutter --divisions 1 --widths-s .003 .009 --rate-guard-rad-s 1e-20 --rate-bins 4 --first-bins 4
+```
+
+Add `--first-bins` to restrict x. Clip each rectangle to |x/2+y| ≤ ppm
+using rational grid cuts, then convert the surviving polygon to floating
+point for signal evaluation. At fixed y, extremal x and common offset
+translate both centers in the same direction. The cell reference uses
+the nearest feasible x to the first-bin midpoint at the clipped middle
+bin's center. Replace the global x limit in the tail allowances with
+the maximum distance to the first-bin ends. The zero-based witness
+indices address surviving rows, with explicit x and y intervals.
+
+用 `--first-bins` 细分首段速率 x。按 |x/2+y| ≤ ppm 用有理数裁剪各格，
+再转浮点求信号。固定 y 时，x 和共用偏移同向移动两个中心。参考时钟在
+裁剪后的 y 区间中点处，选距首段格中点最近的可行 x。条带余量改用参考 x
+到该格两端的最大距离。见证从零起按保留行编号，各行列出 x 和 y 的范围。

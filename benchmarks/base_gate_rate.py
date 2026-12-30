@@ -57,23 +57,27 @@ def gate_ends(index, center, width, rates_ppm):
     return np.array([start, stop])
 
 
-def reference_gates(widths, ppm, interval):
-    """Represent a bin by x=0, y=midpoint, z=-y (endpoint synchronized)."""
+def reference_gates(widths, ppm, interval, first_ppm=None):
+    """Use midpoint y and the nearest feasible x to its bin center."""
     low, high = interval
     if not -ppm <= low < high <= ppm < 1.e6:
         raise ValueError("invalid rate bin")
     y, radius = (low+high)*.5e-6, (high-low)*.5e-6
     tails = np.maximum(0., widths/2-[.0005, .0035])
-    correction = -tails*y*[1., 2.]
+    left, right = (-ppm, ppm) if first_ppm is None else first_ppm
+    x = np.clip((left+right)*.5e-6, -2*(ppm*1e-6+y), 2*(ppm*1e-6-y))
+    dx = max(x-left*1e-6, right*1e-6-x)
+    correction = tails*[x-y, -x/2-2*y]
     reference = widths*(1+y)+correction
     shift = correction*[-.5, .5]
     # Differences in x-y and z-y from the representative clock.
     # z=-x/2-y, so the second tail involves only half the x error.
-    extra = tails*np.array([ppm*1e-6+radius, ppm*.5e-6+2*radius])
+    extra = tails*np.array([dx+radius, dx/2+2*radius])
     return reference, shift, widths*radius/reference, extra
 
 
-def follow_rate(report, histories, widths, guard_rad_s, *, rate_interval=None, cross=False):
+def follow_rate(report, histories, widths, guard_rad_s, *, rate_interval=None, cross=False,
+                first_ppm=None):
     """Reuse feasible clock witnesses, bound missed extrema by width sensitivity."""
     if not cross and np.any(widths > [.001, .007]):
         raise ValueError("both nominal gates must lie inside the 6-18 ms rate segment")
@@ -84,7 +88,7 @@ def follow_rate(report, histories, widths, guard_rad_s, *, rate_interval=None, c
         epsilon = np.full(2, report["ppm"]*1e-6)
         extra = np.maximum(0., widths/2-[.0005, .0035])*2e-6*report["ppm"]
     else:
-        reference, shift, epsilon, extra = reference_gates(widths, report["ppm"], rate_interval)
+        reference, shift, epsilon, extra = reference_gates(widths, report["ppm"], rate_interval, first_ppm)
     rows = []
     for i, (history, t) in enumerate(zip(histories, vertices.T, strict=True)):
         centers = np.array([t.min(), t.max()])+shift[i]

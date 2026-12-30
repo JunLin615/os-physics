@@ -10,7 +10,8 @@ from .base_sync import filtered_modes
 
 
 def bound(knots, signal, offset_s=.001, ppm=2000., depth=10, guard_rad=1e-14, *,
-          second=None, include_edges=False, middle_ppm=None, include_axes=False):
+          second=None, include_edges=False, middle_ppm=None, include_axes=False,
+          first_ppm=None):
     """Project the clock polytope to two sample times and trace its boundary."""
     if not 0 < ppm < 1e6 or not 0 < offset_s < np.inf:
         raise ValueError("need positive shift and rate ranges and monotone clock")
@@ -26,12 +27,19 @@ def bound(knots, signal, offset_s=.001, ppm=2000., depth=10, guard_rad=1e-14, *,
             raise ValueError("middle rate interval outside clock limits")
         # At fixed y the extreme shifts use the left and right endpoints
         # of the x interval from |x|<=1 and |x/2+y|<=1.
-        a, b = a/ppm, b/ppm
-        lower = [a]+([-.5] if a < -.5 < b else [])+[b]
-        upper = [b]+([.5] if a < .5 < b else [])+[a]
-        xy = np.array([(max(-1., -2*(1+y)), y) for y in lower]
-                      + [(min(1., 2*(1-y)), y) for y in upper])
+        left, right = (-ppm, ppm) if first_ppm is None else first_ppm
+        if not -ppm <= left < right <= ppm or a < -ppm-right/2 or b > ppm-left/2:
+            raise ValueError("need first-rate bounds and feasible middle-rate interval")
+        kink = -ppm-left/2
+        lower = [a]+([kink] if a < kink < b else [])+[b]
+        kink = ppm-right/2
+        upper = [b]+([kink] if a < kink < b else [])+[a]
+        xy = np.array([(max(left, -2*(ppm+y)), y) for y in lower]
+                      + [(min(right, 2*(ppm-y)), y) for y in upper], float)/float(ppm)
         shifts = np.repeat([-offset_s, offset_s], [len(lower), len(upper)])
+    elif first_ppm is not None:
+        raise ValueError("also specify feasible middle rates")
+    ppm = float(ppm)
     rates = np.column_stack((xy, -xy[:, 0]/2-xy[:, 1]))*ppm
     clocks = np.column_stack((shifts, rates))
     times = ([.0065, .0145] + shifts[:, None]
