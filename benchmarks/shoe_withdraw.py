@@ -39,7 +39,7 @@ def replay(history, weights, patch, subdivisions):
                 penalty_J=penalty, residual_J=work-change-loss-penalty)
 
 
-def compare(n, divisions=2, level=1, preload=4, limit_m=2e-6, substeps=(1, 8, 64)):
+def compare(n, divisions=2, level=1, preload=4, limit_m=2e-6, substeps=(1, 8, 64), returns=None):
     """Fix prehistory, vary only time resolution of the withdrawal."""
     data = case(divisions, level, preload)
     drive = case(divisions, level, n)
@@ -47,8 +47,10 @@ def compare(n, divisions=2, level=1, preload=4, limit_m=2e-6, substeps=(1, 8, 64
     times = data["thermal"]["times_s"][:preload+2]+drive["thermal"]["times_s"][n+2:2*n+2]
     data["thermal"]["times_s"] = times
     row = dict(n=n, divisions=divisions, level=level, preload=preload, limit_m=limit_m)
+    options = dict(slip_rule="release") if returns is None else dict(slip_substeps=returns)
+    row.update(options)
     try:
-        result = surface_contact.solve(**data, slip_rule="release", pair_limit_m=[limit_m])
+        result = surface_contact.solve(**data, **options, pair_limit_m=[limit_m])
     except RuntimeError as exc:
         return dict(row, unresolved=str(exc))
     history = result["history"][preload:]
@@ -69,6 +71,7 @@ if __name__ == "__main__":
     parser.add_argument("--preload", type=int, default=4)
     parser.add_argument("--steps", type=int, nargs="+", default=[2, 4, 8, 16])
     parser.add_argument("--substeps", type=int, nargs="+", default=[1, 8, 64])
+    parser.add_argument("--returns", type=int)
     parser.add_argument("--limit-m", type=float, default=2e-6)
     args = vars(parser.parse_args())
     for n in args.pop("steps"):

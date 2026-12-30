@@ -383,9 +383,33 @@ def _release(shear, trial_change, cap, stiffness):
     return scale*integral(1), scale*remaining*cap*integral(2)
 
 
+def _substeps(previous, relative, anchors, normals, params, area, count):
+    """Radial returns along a straight trace with endpoint displacement tangent."""
+    nn = normals[:, :, None]*normals[:, None, :]
+    plane = np.eye(3)-nn
+    derivative = np.zeros_like(plane)
+    slip = np.zeros(len(area))
+    work = np.zeros(len(area))
+    for j in range(1, count+1):
+        t = j/count
+        point = (1-t)*previous+t*relative
+        pressure, shear, local, state, updated, gap = _law(point, anchors, normals, params)
+        # local is minus d(traction)/d(point) at fixed anchor. A tangent
+        # anchor shift enters with the opposite sign to point motion.
+        jac = t*local-local @ plane @ derivative
+        # New anchor = tangential point + shear/kt, even during stick.
+        derivative = t*plane-(plane @ jac)/params[1, :, None, None]
+        distance = np.where(state == "slip", np.linalg.norm(updated-anchors, axis=1), 0.)
+        slip += distance
+        work += area*params[2]*pressure*distance
+        anchors = updated
+    return (pressure, shear, jac, state, updated, gap), slip, work
+
+
 def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterations=50,
           tolerance_K=1e-7, max_coupling=80, relaxation=0.5, friction_heat_to_faces=None,
-          report_fill=False, slip_rule="endpoint", pair_limit_m=None, rail=None, checkpoint=None):
+          report_fill=False, slip_rule="endpoint", pair_limit_m=None, rail=None, checkpoint=None,
+          slip_substeps=1):
     """Ordered quasi-static platen translations and loads, steady or transient heat feedback."""
     if not patches or not steps or structure.get("order", 1) != 1:
         raise ValueError("provide patches and steps on a first-order solid")
@@ -394,6 +418,10 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
         raise ValueError("positive tolerances and iteration budgets, relaxation in (0,1] required")
     if slip_rule not in ("endpoint", "linear", "chord", "release"):
         raise ValueError("slip_rule must be endpoint, linear, chord or release")
+    if type(slip_substeps) is not int or slip_substeps < 1:
+        raise ValueError("slip_substeps requires a positive integer")
+    if slip_substeps > 1 and (slip_rule != "endpoint" or rail is not None or checkpoint is not None):
+        raise ValueError("slip_substeps requires endpoint with fixed pairs, no rail or checkpoint")
     if type(report_fill) is not bool:
         raise ValueError("report_fill requires a boolean")
     materials = [dict(m) for m in structure["materials"]]
@@ -493,14 +521,19 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
 
             def evaluate(v):
                 relative = (B @ v).reshape(-1, 3)-motion
-                law = _law(relative, anchors, normals, params)
+                if step_id and slip_substeps > 1:
+                    law, distance, energy = _substeps(
+                        last_relative, relative, anchors, normals, params, area, slip_substeps)
+                else:
+                    law = _law(relative, anchors, normals, params)
+                    distance = energy = None
                 nodal = area[:, None]*(law[0][:, None]*normals + law[1])
                 residual = K @ v - force - B.T @ nodal.ravel()
-                return float(np.max(abs(residual[free]), initial=0.)), residual, law, nodal
+                return float(np.max(abs(residual[free]), initial=0.)), residual, law, nodal, distance, energy
 
             failure = f"contact equilibrium unresolved at step {step_id}, refine steps and check stiffness"
             for iteration in range(max_iterations+1):
-                error, reaction, law, nodal = evaluate(u)
+                error, reaction, law, nodal, slip, work = evaluate(u)
                 if error <= tolerance_N:
                     break
                 if iteration == max_iterations:
@@ -537,7 +570,7 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
             elif step_id and slip_rule == "linear":
                 slip, work, duration = _linear_work((pressure, shear, opening), law, anchors, area, params)
                 ramp = duration, pressure, law[0]
-            else:
+            elif slip is None:
                 slip = np.where(law[3] == "slip", np.linalg.norm(law[4]-anchors, axis=1), 0.)
                 work = area*params[2]*law[0]*slip
                 if step_id and slip_rule == "release":
@@ -570,6 +603,8 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
             temperature += relaxation*(target-temperature)
         else:
             raise RuntimeError(f"thermal contact unresolved at step {step_id}, check relaxation or paths")
+        if slip_substeps > 1:
+            last_relative = (B @ u).reshape(-1, 3)-motion
         pressure, shear, _, state, anchors, opening = law
         final = records if thermal is None else [
             (ids, B, D, e, V) for (ids, B, D, _, V), e in zip(records, strain)]

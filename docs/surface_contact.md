@@ -1483,3 +1483,39 @@ remaining time sensitivity. These are synthetic comparisons on one mesh.
 256 子步回放得 3.547、3.550、3.552 µJ。32 步各段单次径向返回为
 3.278 µJ。此例中仅修正开离的变化较小，仍有显著时间敏感性。
 以上均为单一网格上的合成对照。
+
+## Coupled slip substeps / 耦合滑移子步
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+for m in 1 4 16; do
+  python -m benchmarks.shoe_withdraw --steps 4 8 --returns "$m" --substeps 1 4 16 128
+done
+```
+
+For endpoint integration set `slip_substeps` to a positive integer (default
+1). Above one, start from the second state and interpolate relative motion
+from the previous converged state to each Newton trial. Repeat the radial
+return, differentiating every anchor update for the endpoint tangent.
+The final shear enters equilibrium and total substep slip work supplies
+the step-averaged heat. State is the last substep state. Keep material pairs
+fixed, without rail or restart. Bulk equilibrium, conductance and temperature
+remain at the outer step scale. Refine both resolutions.
+
+Here --returns applies throughout, including the four steps before withdrawal.
+The first stored energy changes slightly between counts. At eight withdrawal
+steps the synthetic loss rises from 2.468 to 3.278 to 3.481 µJ. Replaying
+the last path with 128 returns gives 3.543 µJ, while four outer steps with
+16 coupled returns give 3.235 µJ. Agreement of equal-count replay checks
+the discrete update only.
+
+端点法可选正整数 slip_substeps，默认 1。大于 1 时从第二个状态起，
+将前一收敛点至本次牛顿试值的相对运动线性细分。各子步径向返回，
+对锚点更新逐次求导构造端点切线。末次剪应力参与平衡，累计滑移功
+整步平均返热，状态取末子步。仅固定配对，无轨道或重启。实体平衡、
+热导与温度仍用外步，须分别细化。
+
+此例 --returns 也作用于撤离前四步，初始储能略有变化。合成撤离八步
+耗散从 2.468 增至 3.278、3.481 µJ。末条路径以 128 子步回放得
+3.543 µJ，而四外步、16 耦合子步为 3.235 µJ。同子步数回放一致
+仅核对离散更新。
