@@ -86,4 +86,6 @@ def solve(*, path, duration_s, area_m2, shoe_share, capacity_J_K, conductance_W_
                             full_span_over=report["full_span_over"],
                             deposited_J=deposited.tolist(), end_range_K=_linear(U, state).tolist(),
                             probes_K={k:_linear(v, state).tolist() for k,v in rows.items()}))
+        if "storage_changes" in report:
+            history[-1]["storage_changes"] = [p for p in report["storage_changes"] if p["leg"] == j]
     return dict(history=history)

@@ -9,7 +9,7 @@ from os_physics.pair_work import solve
 from .shoe_partner_common_heat import stripes
 
 
-def study(rows, bins=8, strip_order=6, limit=1e-5):
+def study(rows, bins=8, strip_order=6, limit=1e-5, *, disk_storage=False):
     yz = np.array(rows[0]["yz_m"])
     shoe, plate = [np.array([r["partner"][k] for r in rows])
                    for k in ("shoe_xyz_m", "platen_xyz_m")]
@@ -30,7 +30,9 @@ def study(rows, bins=8, strip_order=6, limit=1e-5):
                       platen_xyz_m=plate[:j+1].tolist(), point_xyz_m=(N @ shoe[:j+1, face]).tolist(),
                       point_reference_yz_m=(N @ yz[face]).tolist(), kn_Pa_m=state["kn_Pa_m"],
                       kt_Pa_m=state["kt_Pa_m"], mu=rows[-1]["mu"], pair_limit_m=limit,
-                      reentry=state["resident"]["reentry"], bins=4*bins//(len(rows)-1))
+                      reentry=state["resident"]["reentry"], disk_storage=disk_storage, bins=4*bins//(len(rows)-1))
+            if disk_storage:
+                total["storage_changes"] += sum(p["leg"] == j-1 for p in r["storage_changes"])
             total.update({key: r[key] for key in ("over_capacity", "missing", "full_span_over")})
             total["work_J"] += area*r["work_J_m2"]
             total["trace_J"] += area*r["trace_loss_J_m2"]
@@ -50,8 +52,9 @@ if __name__ == "__main__":
     parser.add_argument("path")
     parser.add_argument("--bins", type=int, default=8)
     parser.add_argument("--strip-order", type=int, default=6)
+    parser.add_argument("--disk-storage", action="store_true")
     args = parser.parse_args()
     with open(args.path) as file:
         data = json.load(file)
     rows = data if isinstance(data, list) else data["corrected"]
-    print(json.dumps(study(rows, args.bins, args.strip_order), allow_nan=False))
+    print(json.dumps(study(rows, args.bins, args.strip_order, disk_storage=args.disk_storage), allow_nan=False))

@@ -4249,3 +4249,33 @@ panels 大于一时逐步传播 z 区间，先用最小上限粗估段内投影�
 再由投影平方界积分导数；末端上限为零时投影上界取增量模。中间
 投影区间向外取整。斜滑例 128 格排除 0.6 J/m²。仅检查单条给定弦，
 未校正上游舍入或认证整条路径。
+
+### Storing a projected stress / 存储投影后的剪应力
+
+For the unit disk, hypot(0.6,0.8) returns 1. The squared norm of the
+stored binary numbers exceeds 1 by about 4.44×10⁻¹⁷. A subsequent
+slip_work audit must report that inadmissible start. Retain the default
+replay for comparison. To study a different storage rule set disk_storage
+to true on pair_work, the path of pair_heat, or contact_trace.trace.
+After the ordinary return, check the squared norm as a rational. Only
+when outside despite passing the floating norm test, round the largest
+magnitude component toward zero one representable step at a time.
+Fail if four steps do not suffice. The next stroke uses that stored
+vector. Inspect storage_changes for the original and stored vectors,
+cap, leg and fraction. removed_storage_J_m2 reports the decrease in
+spring energy per area, separately from sliding heat. These changes
+can affect later slip. Neither rule certifies the work integral or the
+physical transfer of history between material pairs.
+
+```sh
+python -m benchmarks.shoe_pair_work benchmarks/data/shoe_partner_reset.json --strip-order 2 --disk-storage
+```
+
+单位圆盘中 0.6、0.8 的浮点模为 1，储存数值的平方和却大约多
+4.44×10⁻¹⁷。默认重放保留这一失效。在 pair_work、pair_heat 的 path 或
+contact_trace.trace 中另设 disk_storage 为真，可研究不同存储方法。
+普通返回后按有理数核对平方和，仅在浮点模通过但精确越界时把绝对值最大
+分量向零逐个浮点数移动，四步仍不满足即报错。下一条弦用新储存值。
+storage_changes 保留原向量、新向量、上限、段和时刻，弹簧储能减少量
+removed_storage_J_m2 单列，不加入滑移热。此操作可能影响后续滑移，
+也不能证明功积分或跨材料对传递历史的物理有效性。
