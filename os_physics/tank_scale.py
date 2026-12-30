@@ -117,8 +117,10 @@ def _wall_residual(x,eta_end,electrical,weights,split,value,sigma):
 
 def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,holdout,
           drift_shape,bounds,inventory_kg=None,rtol=1e-8,anchor_scenarios=None,efficiency_fit=None,
-          return_power_response=False):
+          return_power_response=False, return_log_parameters=False):
     """Fit observable combinations with optional exact liquid inventory and heater."""
+    if type(return_log_parameters) is not bool:
+        raise ValueError("return_log_parameters must be boolean")
     table = Fluid(**fluid)
     t = np.asarray(times_s,float)
     if not isinstance(source,str) or not source.strip() or not 0<rtol<1:
@@ -355,6 +357,8 @@ def solve(*,source,fluid,times_s,initial_K,inlet_K,rates_kg_s,sigma_K,training,h
     if not sol.success or rank<len(names) or sol.active_mask.any():
         return dict(report,status="unresolved",candidate=candidate,termination=sol.message,
                     active_bounds=[n for n,a in zip(names,sol.active_mask) if a])
+    if return_log_parameters:
+        report["log_parameters"] = sol.x.tolist()
     factor = vh.T/s
     if efficiency_fit is not None and baselines:
         propagated = cache["offset_gradients"]@factor
