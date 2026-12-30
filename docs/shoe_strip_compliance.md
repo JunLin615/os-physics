@@ -5677,3 +5677,55 @@ for these starts. Counts concern fixed binary64 input chords.
 相交未证明物理可行。合成重放结合上节三盒与八段流率上下界，分别检查
 原方向时刻区间、其精确中心、片中点，未加后续脉冲算术。盘外初态单列，
 其自由流率见上节。只针对固定双精度输入弦。
+
+### Can one bounded rate explain a pulse triple? / 一个有界流率能解释脉冲三元组吗？
+
+Generate the four files in a fresh parent directory as above, then run
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for name in insulated shifted; do
+  opt=
+  if [ "$name" = shifted ]; then opt=--midpoint; fi
+  python -Werror -m benchmarks.shoe_partner_rebalance benchmarks/data/shoe_partner_reset.json \
+    --weighted --segment-pulses --depth 2 2 --plane 1 --plate-plane 1 --bins 2 \
+    --strip-order 2 --allocation 1 --passes 4 --insulated $opt --capacity-audit \
+    --save "../$name-motion.json" > "../$name.json"
+done
+python -Werror -m benchmarks.shoe_rate_moments ../insulated.json ../shifted.json ../insulated-motion.json ../shifted-motion.json
+```
+
+Replay both synthetic final motions, requiring equality of saved work,
+pulse history and capacity audit. Keep the original offset checks and
+pairing flags. Hold the chord inputs fixed. First check the initial disk
+and the three staged work cells against the eight-panel work interval.
+Intersect the conditioned centroid with the direction interval and step
+offset in local piece time s. Test both exact and final-rounding cells
+for the offset and both platen coordinates. In free_offset allow any
+continuous offset, keeping the two coordinate cells. Apply the earlier cubic
+moment conditions to the intersection.
+
+For probability measure μ proportional to dissipated work, also bound
+the density of dμ/D from below and above. Divide panel rates per unit s
+by total work and the positive chart denominator D, using extrema of
+the work intersection and Bernstein bounds on D. Integrate each affine
+envelope against 1,s,s²,s³. Both the candidate moments minus the lower
+moments and the upper moments minus the candidate must pass the same
+two positive semidefinite tests. For instance a unit atom can have
+valid moments yet fail a finite upper rate. Report the first exclusion.
+Rank deficiency and surviving rows remain unresolved. Exclusions concern
+the joint representation under these assumptions, without estimating
+thermal error or proving that a mechanical history exists.
+
+按上述命令在新目录重建四份合成记录。两组末态均须重现功、脉冲历程和
+容量审计，保留原时刻与配对告警。固定弦输入，先验初态盘和三盒功对
+八段积分界，再在片内时间 s 上求条件质心、方向区间和步内时刻交集。
+对时刻和压板两坐标分别用精确值及末次舍入闭盒作三次矩检查。另在
+free_offset 中保留坐标闭盒，允许任选连续时刻。
+
+以耗散功归一化为概率测度 μ。对 dμ/D 的密度，用每单位 s 的分段
+流率上下界除以总功和正的坐标分母 D，后两者分别用交集端点和 Bernstein
+界。把仿射包络对零至三次幂积分。候选矩减下包络矩、上包络矩减候选矩，
+都必须通过原来两项半正定检查。例如单点质量可能通过原矩检查却不满足
+有限流率。仅报首项排除，秩亏与余项均未决。针对指定联合表示，不估算
+温度误差，也不证明力学历程可行。

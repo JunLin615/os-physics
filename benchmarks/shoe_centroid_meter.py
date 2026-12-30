@@ -14,13 +14,18 @@ from .shoe_partner_common_heat import SHOE_SHARE, compare, stripes
 from .shoe_segment_capacity import summarize
 
 
-def check(row, area, times):
+def staged(row, area):
     w = row["work_J_m2"]
     f, g = (float(area)*x for x in (SHOE_SHARE, 1-SHOE_SHARE))
     if (f*w, g*w) != (row["shoe_J"], row["platen_J"]):
         raise ValueError("expected staged heat products")
     cells = [_rounding(w), [x/Q(f) for x in _rounding(row["shoe_J"])],
              [x/Q(g) for x in _rounding(row["platen_J"])]]
+    return max(x[0] for x in cells), min(x[1] for x in cells)
+
+
+def conditioned(row, area):
+    low, high = staged(row, area)
     chord = row["chord"]
     s, v, (a, b), (lo, hi) = [tuple(map(Q, chord[key])) for key in
                                 ("initial_Pa", "change_Pa", "cap_Pa", "interval")]
@@ -28,14 +33,22 @@ def check(row, area, times):
     profile = []
     result = _bounds(s, v, a, b, k, lo, hi, 8, profile)
     if result is None:
-        return dict(status="outside_initial_disk")
+        return "outside_initial_disk", None
     bounds = result[0]
-    left = max(bounds[0], *(x[0] for x in cells))
-    right = min(bounds[1], *(x[1] for x in cells))
+    left = max(bounds[0], low)
+    right = min(bounds[1], high)
     if left > right:
-        return dict(status="below" if right < bounds[0] else "above")
+        return ("below" if right < bounds[0] else "above"), None
     timing = _timing(profile, a, b, k, bounds, observation=(left, right))
     x, y = [(Q(t)-lo)/(hi-lo) for t in timing["observed_work_centroid"]]
+    return "overlap", ((x, y), (left, right), profile)
+
+
+def check(row, area, times):
+    status, data = conditioned(row, area)
+    if data is None:
+        return dict(status=status)
+    (x, y), _, _ = data
     start, end = map(Q, times)
     return dict(status="overlap", direction_excluded=x > end or y < start,
                 centre_excluded=not x <= (start+end)/2 <= y,
