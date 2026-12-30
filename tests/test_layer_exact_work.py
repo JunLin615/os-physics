@@ -33,3 +33,16 @@ class ExactWork(unittest.TestCase):
         self.assertGreaterEqual(min((center-lo)**2, (center-hi)**2), square)
         other = numerical(6, 2, True)["all_planes"]
         np.testing.assert_allclose(report["limits_N"], other["limits_N"], atol=1e-7, rtol=0.)
+
+    def test_smooth_corner(self):
+        report = study(True, corner=True)
+        self.assertEqual(Q(report["effective_area_m2"]), Q(1, 1440000))
+        lo, hi = map(Q, report["weighted_xx_Pa"])
+        self.assertTrue(lo < hi < 0)
+        center = Q(report["center_N"])
+        square = Q(report["radius_squared_N2"])
+        self.assertLess(lo/1440000, center)
+        self.assertGreater(hi/1440000, center)
+        self.assertGreaterEqual(min((limit/1440000-center)**2 for limit in (lo, hi)), square)
+        other = numerical(6, 4, True, corner=True)["all_planes"]
+        np.testing.assert_allclose(report["limits_N"], other["limits_N"], atol=1e-7, rtol=0.)

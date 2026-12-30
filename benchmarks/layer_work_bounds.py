@@ -10,7 +10,7 @@ from .layer_clamp import radial
 from .layer_sections import case
 
 
-def trials(a, t, hot):
+def trials(a, t, hot, *, corner=False):
     model = case(heated=hot)
     laws = model["mechanics"]["materials"]
     profile = model["rise_K"][:4]
@@ -21,7 +21,14 @@ def trials(a, t, hot):
     cross = len(axis)**2
     free = np.arange(len(f)).reshape(3, -1)[:, cross:].ravel()
     fields = np.zeros((len(f), 2))
-    fields[:cross, 1] = radial(np.repeat(axis, len(axis)), np.tile(axis, len(axis)))
+    if corner:
+        if t != 4:
+            raise ValueError("corner footprint needs four transverse cells")
+        # Grid indices give exact dyadic values at d = 2.5 mm.
+        edge = np.maximum(0., np.abs(np.arange(9)-4)/2-1)**2
+        fields[:cross, 1] = np.kron(edge, edge)/4
+    else:
+        fields[:cross, 1] = radial(np.repeat(axis, len(axis)), np.tile(axis, len(axis)))
     loads = np.column_stack((f, np.zeros_like(f)))
     fields[free] = splu(K[free][:, free].tocsc()).solve((loads-K @ fields)[free])
     weak = fields[:, 1] @ (f-K @ fields[:, 0])
@@ -92,10 +99,10 @@ def stresses(fields, law, rise, xbasis, functions):
     return E/(1+nu)*values
 
 
-def candidate(a, t, hot, *, extra=0):
+def candidate(a, t, hot, *, extra=0, corner=False):
     if (a, t) not in ((6, 2), (6, 4), (12, 4)):
         raise ValueError("expected a registered knot-aligned grid")
-    grids, laws, profile, fields, weak = trials(a, t, hot)
+    grids, laws, profile, fields, weak = trials(a, t, hot, corner=corner)
     if type(extra) is not int or extra < 0:
         raise ValueError("nonnegative additional quadrature order required")
     axis, weights, functions = quadrature(grids[1], 7+extra)
@@ -122,8 +129,8 @@ def candidate(a, t, hot, *, extra=0):
     return gram, weak, fields
 
 
-def study(a, t, hot, *, extra=0):
-    gram, weak, _ = candidate(a, t, hot, extra=extra)
+def study(a, t, hot, *, extra=0, corner=False):
+    gram, weak, _ = candidate(a, t, hot, extra=extra, corner=corner)
 
     def estimate(ids):
         terms = gram[-2:, -2:].copy()
