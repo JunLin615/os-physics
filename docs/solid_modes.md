@@ -1344,3 +1344,12 @@ See [fixed clocks and mixed spatial errors](registration_absolute.md)
 for a twist exposure where 48 and 96 modes both give the opposite sign
 to full coordinates. [固定时钟与空间交互](registration_absolute.md)给出
 48 和 96 阶扭转曝光示值均与全坐标异号的算例。
+
+### A single spring direction / 单向支承轴
+
+A foundation with stiffness_N_m3 and [direction](solid.md#a-one-axis-spring-with-a-backing-offset--有基准偏移的单轴弹簧)
+applies bilateral stiffness along that mesh-frame axis. The modal calculation
+supports zero datum only. Omit travel_m. Each triangle is used once.
+
+用 stiffness_N_m3 和 direction 指定沿网格坐标系某轴的双向弹簧刚度。
+模态计算只支持零偏移，请省略 travel_m。每个三角形仅用一次。
