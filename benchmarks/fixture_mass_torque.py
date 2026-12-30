@@ -36,12 +36,12 @@ def components(sol, moments, alpha, duration, gate, beta=0.):
         state = sol.sol(times)
         n = probes.shape[1]
         u, v = state[:n], state[n:2*n]/duration
-        kernel = weights*window_kernel(times, alpha, duration, gate)*((b-a)/2)
-        parts += (probes @ u) @ kernel
+        kernel = weights*window_kernel(times, alpha, duration, gate)
+        parts += ((probes @ u) @ kernel)*((b-a)/2)
         if "pin_force" in moments:
             reaction += np.array([moments["pin_force"]*times,
                                   moments["pin_bulk"] @ u,
-                                  beta*(moments["pin_bulk"] @ v)]) @ kernel
+                                  beta*(moments["pin_bulk"] @ v)]) @ (kernel*((b-a)/2))
     pitch, = readout(sol, moments["pitch"][None, :], (left, right))
     out = dict(pads_nrad=parts[0], stop_nrad=parts[1], pitch_nrad=pitch)
     if "pin_force" in moments:
