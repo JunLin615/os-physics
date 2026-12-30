@@ -2933,3 +2933,51 @@ At 10 ppm all leaves conditionally exclude a fit within 1 µK. The other
 two cases remain unresolved. Floating-point and LP error remain outside
 the budget. 10 ppm 条件下所有叶盒均排除 1 µK，另两组未决，仍未包浮点
 和线性规划误差。前节逐窗独立放宽的未决结果保留。
+
+### Check the assembled clock LP / 复核已组装的时钟线性规划
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror - <<'PY'
+from benchmarks.fin_clock_material import compare
+for e in (1e-5, 1e-4):
+    box = compare(e, coherent=True, check_lp=True)["generated"]
+    print(e, box["visited"], box["excluded"], box["pending"], box["smallest_excluded_lp_uK"])
+    print(max(a["upper_uK"]-a["lower_uK"] for a in box["audits"]))
+PY
+```
+
+For each visited box retain the numerical optimum and rationally
+reconstructed lower and upper bounds, reported outward in µK. Use the
+lower bound for exclusion. Clip the three timing increments and
+normalize nonnegative corner weights. The maximum signed violation
+of the represented constraints at that point bounds the optimum above.
+
+For a lower bound subtract the two signed marginal proposals per row.
+In each run project this vector exactly off the four free drive and
+offset columns using a rational Gram solve. If dependent, use zero
+for that run. Select the positive or negative constraint according
+to each corrected sign and weight by its magnitude. Verify the free
+coefficients vanish. Minimize the sum over the clock box by subtracting
+the absolute coefficients times the half widths. The minimum over
+material mixtures adds the smallest corner coefficient. Divide by the
+sum of weights, or use zero when all vanish. This needs no feasibility
+or optimality guarantee from the LP solver.
+
+逐盒保留数值最优值及有理重组后向外舍入的上下界，排除仅使用下界。
+试值限制在时钟盒内，角点权重非负归一化，再求最大约束违反量作为上界。
+下界从每行正负两项的对偶建议值作差，经有理 Gram 投影消除每次试验的
+四个自由驱动及零位系数，相关时该组改用零。按校正后的符号选择约束，
+取绝对值加权，并复核自由系数为零。时钟盒取最坏角点，混合项取最小
+系数，再除以总权重。总权重为零时下界取零。
+
+For 10 and 100 ppm the largest LP bracket widths in this run are below
+6.3e−13 and 5.8e−13 µK. Counts and conclusions in the previous table are
+unchanged. This covers the represented LP only. Floating-point formation
+of its coefficients, clock subdivision, thermal bounds and trial fits
+remain outside this check. The LP upper bound need not be achievable by
+a physical rod.
+
+10 和 100 ppm 两组本次最大区间宽分别低于 6.3e−13 和 5.8e−13 µK，
+上表计数和结论不变。仅覆盖已表示的线性规划，不包系数组装、时钟分盒、
+热学界与试值拟合的浮点误差。放松问题上界未必对应实际杆体。
