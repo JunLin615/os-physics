@@ -76,3 +76,27 @@ class Pulses(unittest.TestCase):
                 lo, hi = np.asarray(outer[key]).T
                 value = np.array(r[field])
                 self.assertTrue(np.all((lo-1e-14 <= value) & (value <= hi+1e-14)))
+
+    def test_bounded_power(self):
+        from scipy.integrate import quad
+        s = dict(duration_s=1., offsets_s=[.375], impulses_J=[[1.]],
+                 support_s=[[0., 1.]], max_rate_per_s=[2.])
+        case = dict(kind="thermal_pulses", initial_rise_K=[0.], capacity_J_K=[[1.]], segments=[s])
+        for rate in [0., 1e-10, .3, 1., 2000.]:
+            s["conductance_W_K"] = [[rate]]
+            row = os_physics.solve(case)["history"][0]
+            def state(t):
+                return 2*np.exp(-rate*(1-t))
+            def exposure(t):
+                return -2*np.expm1(-rate*(1-t))/rate if rate else 2*(1-t)
+            for label, function in (("end_range_K", state), ("integral_range_K_s", exposure)):
+                central = quad(function, .125, .625)[0]
+                ends = quad(function, 0., .375)[0]+quad(function, .875, 1.)[0]
+                np.testing.assert_allclose(row[label][0], sorted([central, ends]),
+                                           rtol=0., atol=2e-14)
+        s.update(max_rate_per_s=[1.])
+        with self.assertRaisesRegex(ValueError, "cannot be attained"):
+            os_physics.solve(case)
+        s.update(offsets_s=[.5])
+        lo, hi = os_physics.solve(case)["history"][0]["end_range_K"][0]
+        self.assertEqual(lo, hi)
