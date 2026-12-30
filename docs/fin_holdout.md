@@ -2517,3 +2517,44 @@ without proof of any actual missed update.
 沿用六路限速假设，读数半径 5 mK，允许全组漏更但不可连续漏两次。
 两条已评分记录在 82 毫秒下至少分别漏 1、12 次，98 毫秒下至少
 2、3 次。200 毫秒下均不相容。条件最少次数不能证明确有漏更。
+
+### Transfer on recovered schedules / 在恢复的时序上传热
+
+```sh
+python -Werror -m benchmarks.fin_held_slew ../50ss1.csv ../50ss2.csv --period-us 82000 98000 --max-missed 1 > schedules.jsonl
+for p in 82000 98000; do
+  python -Werror -m benchmarks.fin_held_transfer ../50ss1.csv ../50ss2.csv schedules.jsonl --period-us "$p" --loss .9 1 --cells 96 > "held-$p.json"
+  python -Werror -m benchmarks.fin_reference "held-$p.json" --rate .00001 --difference-K .004
+done
+```
+
+Repeat with loss 1 1.1. Use one selected schedule per run and period,
+treating the supplied phase and missing tick numbers as fixed. Read TC2
+and TC3 at 100 and 200 µs after each label. They must see the same retained
+tick on each row and distinct increasing ticks across rows. Set the time
+origin and initial profile allowance at the first such tick, **before**
+the first label in these examples. Evaluate the boundary convolution on
+the actual update grid, without rounding to centiseconds. The explicit
+grid allows up to ten million transfer steps. The example 82 and 98 ms
+grids use fewer than eleven thousand.
+
+Use the recent centred tent, local loss and missing knot assumptions
+above with k in [12,18] W/(m K), 2 s lag, 0.1 s mismatch, an additional
+10 ms far timing allowance, one bad near observation per run and two
+bad far observations overall. Allow a 1 µK/s independent far drift at
+the retained ticks and a 10 µK/s reference drift with 4 mK difference.
+The conditional numerical floors for the two loss ranges are about
+0.096646 and 0.096664 K at 82 ms, 0.091283 and 0.091141 K at 98 ms.
+The 16-cell first result was 0.076899 K. These estimates exceed the
+5 mK used in selecting the schedules but leave 0.1 K unresolved.
+They exclude neither alternative schedules nor physics outside this
+transfer model. LP coefficients and kernel values are floating point.
+
+选上节各组最少漏更的一套时序，按指定相位和漏更编号恢复近远端刷新，
+同一行两路须共用同次更新，跨行严格递增。以首次实际更新为初态时刻，
+本例在首个打印标签之前。按刷新周期直接卷积，不舍入到百分之一秒。
+另算损失档 1 至 1.1。沿用近期历程、居中三角界、局部损失、每次一处
+近路坏点、合计两处远路坏点等假设。允许额外 10 毫秒远端时偏，按
+刷新时刻计独立远路漂移。两档条件数值下限在 82 毫秒下约 0.096646
+和 0.096664 K，98 毫秒下约 0.091283 和 0.091141 K，超过选时所用
+的 5 毫开尔文，但 0.1 K 仍未决。未涵盖其他时序、模型偏差或浮点舍入。
