@@ -1479,3 +1479,31 @@ not validate a physical solution or identify a specific library change.
 固定 A 体刚度，A 与 C 缩放方程和置换相同，LU 因子不同。相比 80 位解
 分别相差约 5.06e−22、7.06e−22 m。换入舍入到双精度的 80 位首增量后
 两边残差均为 2.841e−8 Pa。不能由此判定物理支路或归因具体库版本。
+
+### Pressure stop sensitivity / 压力停止判据敏感性
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.shoe_first_update > ../first47.json
+python -m benchmarks.shoe_rounding --bulk ../first47.json
+/usr/bin/python3 -m benchmarks.shoe_rounding --bulk ../first47.json
+python -m benchmarks.shoe_rounding --bulk ../first47.json --tolerance .01
+```
+
+Freeze A bulk and verify the first constrained system. Move one local
+physical increment component by one binary64 neighbour either way.
+Repeat the remaining first pressure update. On A and C both sides of
+3e−8 Pa occur (2.841 and 3.050 times 10⁻⁸ Pa), including changes at
+global DOF 9. These 24 perturbations are a sensitivity sample only.
+The default 0.01 Pa accepts them all. Separately, native trials without
+perturbations or frozen bulk vary the initial pressure by ±0.01 Pa
+or halve the time step. At the artificial tolerance the two offsets
+end at 300 and 316.517 K and two steps give 300 K on both stacks.
+No change to solver tolerances or branch choice.
+
+固定 A 体刚度并核对首个约束方程，逐个把本地首增量的一个物理位移
+分量向上或向下移动一个相邻浮点数，复算首轮剩余过程。A、C 都能在
+全局自由度 9 等处跨过人为判据 3e−8 Pa（2.841 和 3.050 ×10⁻⁸ Pa）。
+24 次扰动只反映采样敏感性，默认 0.01 Pa 全部接受。另用原生求解，
+不冻结刚度、不移动浮点数，在人为判据下将初压偏移 −0.01、+0.01 Pa，
+两栈分别终至 300、316.517 K。原初压改两步则均至 300 K。求解器未改。
