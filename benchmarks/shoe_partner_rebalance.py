@@ -76,7 +76,14 @@ if __name__ == "__main__":
     parser.add_argument("--passes", type=int, default=1)
     parser.add_argument("--allocation", type=int, default=1)
     parser.add_argument("--lumped", dest="consistent", action="store_false")
+    parser.add_argument("--save", help="new path for the final mechanical history")
     args = vars(parser.parse_args())
+    path = args.pop("save")
     with open(args.pop("paths"), encoding="utf-8") as stream:
         rows = json.load(stream)[args.pop("path")]
-    print(json.dumps(study(rows, **args), allow_nan=False))
+    capture = [] if path else None
+    result = study(rows, capture=capture, **args)
+    if path:
+        with open(path, "x", encoding="utf-8") as stream:
+            json.dump(capture[-1], stream, allow_nan=False)
+    print(json.dumps(result, allow_nan=False))

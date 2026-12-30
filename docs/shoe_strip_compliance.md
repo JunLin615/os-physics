@@ -3245,3 +3245,48 @@ contact quadrature and material constants stay fixed. No directed
 rounding or propagation through re-equilibration.
 仅改变分配。固定位移、各段做功、热离散、接触求积和材料常数。
 未做定向舍入，未传播到重新平衡后的位移。
+
+### Force sensitivity after rebalance / 重平衡后的力敏感性
+
+```sh
+seed=benchmarks/data/shoe_partner_reset.json
+python -Werror -m benchmarks.shoe_partner_rebalance "$seed" --passes 4 --save /tmp/live53.json
+python -Werror -m benchmarks.shoe_partner_force_bound /tmp/live53.json --allocation 1
+python -Werror -m benchmarks.shoe_partner_force_bound /tmp/live53.json --allocation 4
+python -Werror -m benchmarks.shoe_partner_force_bound /tmp/live53.json --allocation 16
+```
+
+Use a new file for --save. It keeps the last mechanical path, including
+the cell means that drove it, even when the subsequent audit fails. Read
+converged separately. Hold this path fixed. Rebuild the terminal free
+thermal load from four axial shoe and eight independent platen components.
+The omitted shoe components vanish and the omitted platen components have
+opposite signs to retained ones. Compare each component to the saved
+load before taking a norm. Subtract or add the saved mechanical residual
+by the triangle inequality. centre_residual_N uses the assigned centres.
+possible_residual_N ranges each component over all retained moving work
+pieces. These terminal checks do not establish equilibrium after motion
+changes or bound the spatial and temporal discretization errors.
+
+--save 使用新文件。保存末轮力学路径及驱动它的单元均温，即使之后的
+复核失败也保存。另查 converged。固定该路径，重建末时刻四个靴体
+轴向分量和八个平板自由热载分量。靴体其余分量为零，平板其余分量
+为保留分量的相反数。先逐分量与已存热载求差，再取范数，按三角
+不等式扣除或加上原力学残差。centre_residual_N 用分配中心，
+possible_residual_N 对移动做功片段逐分量求范围。仅考察末时刻，
+不保证改变运动后仍平衡，也不界定时空离散误差。
+
+| Allocations per bin 每格分配数 | Centre 中心 nN | Envelope 包络 nN |
+|---|---:|---:|
+| 1 | 0–0.08503 | 0–1917 |
+| 4 | 6.4485–6.6161 | 0–486.25 |
+| 16 | 6.9190–7.0866 | 0–126.10 |
+
+On the twice-rebalanced path above, terminal force centres at 4 and 16
+fail the old 0.1 nN tolerance. None of these envelopes decides whether
+physically distributed work passes. Forward and reverse centres differ
+by less than 3.37e−16 N. This is sensitivity to allocating each chord's
+work over the moving face. The thermal time grid stays fixed.
+上述二轮重平衡路径上，4、16 次分配的末态中心均不满足原 0.1 nN
+容差。三个包络均不能判定实际分布功是否达标。正反算中心相差低于
+3.37e−16 N。只改变沿移动面分配弦段功的方式，热时间格保持不变。
