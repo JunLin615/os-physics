@@ -513,3 +513,42 @@ physical timing precision or remaining discretization error.
 引起的变化在 [−4.011, −4.010]。同一中心改为 ±20 ps 后，要求的
 10⁻¹⁰ nrad 余量未决。这是从二进制存值中选出的敏感性案例。余量与
 零点包围均未计求解或模型误差、实际时钟精度与剩余离散误差。
+
+### Front depth and crossing uncertainty / 前沿深度与穿越不确定性
+
+Repeat the front loop above with `for d in 2 3 4`. Run
+
+上文前沿循环改用 `for d in 2 3 4`，再运行
+
+```sh
+python -Werror -m benchmarks.fixture_pressure_front ../pressure-4.json ../pressure-8.json ../front-2.json ../front-3.json ../front-4.json
+```
+
+Require exact equality of the two central live traces at both time
+resolutions across the pressure replay and front sweeps. At eight
+mechanical steps and 1 µs duration, subtract the live depth-3 zero
+time from each alternative. Assume a uniform 10⁻¹⁰ nrad error on
+each layer contrast independently. Locate crossings after subtracting
+and adding that constant to each contrast. With a single descending
+crossing of each bounding curve, every possible zero is between their
+outer endpoints. A perturbed curve need not have a unique zero.
+
+要求压力回放与前沿扫描的中档完整轨迹在两种时间分辨率、两种热层数
+下逐项相等。八个力学步、窗长 1 µs，各方案零点时刻都扣除深度 3
+完整解零点时刻。假定每条热层差各自有 10⁻¹⁰ nrad 一致误差。分别
+减、加该常数求穿越。上下包络各自只有一个向下穿越时，所有可能零点
+都在两穿越区间外端之间。扰动后未必仍为唯一零点。
+
+| path / 路径 | stored shift / 存值位移 ps | with assumed error / 加假定误差 ps |
+| --- | ---: | ---: |
+| replay / 热插值 | [115.044,115.047] | [57.674,172.415] |
+| fixed thermal return / 固定换热 | [−0.0326,−0.0307] | [−57.411,57.348] |
+| depth 2 / 深度 2 | [−0.0271,−0.0251] | [−57.405,57.353] |
+| depth 4 / 深度 4 | [−0.0969,−0.0949] | [−57.476,57.282] |
+
+Only the replay shift keeps a definite sign under this allowance.
+Depth changes are nonmonotone. The allowance is a sensitivity input
+and has not been established as a bound on the solve.
+
+该余量下仅热插值位移保留确定符号。随深度变化不单调。余量用于敏感性
+分析，尚未验证其能包住实际求解误差。
