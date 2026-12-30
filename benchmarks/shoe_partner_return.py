@@ -112,6 +112,12 @@ def study(rows, depth=(8, 8), plane=2, plate_plane=2, bins=4, strip_order=2,
         result["reference_residual_N"] = errors(field)
     c = layout(rows)[2]
     n = bank["ns"]
+    if transfer == "overlap":
+        from .shoe_partner_moments import moments
+        overlap = [moments(d, p, j == 0) for j, (d, p) in enumerate(
+            zip(depth, [plane, plate_plane], strict=True))]
+        result["cell_means_K"] = np.column_stack(
+            (T[:, :n] @ overlap[0][0].T, T[:, n:] @ overlap[1][0].T)).tolist()
     for label, fit in (("average", False), ("fit", True)):
         blocks = []
         diagnostics = []
@@ -120,9 +126,14 @@ def study(rows, depth=(8, 8), plane=2, plate_plane=2, bins=4, strip_order=2,
             P = basis(np.asarray(grid["nodes_m"]), j == 0)
             M = metric[idx, idx]
             fine = T[:, idx]
-            weights = metric_for(grid, depth[j], [plane, plate_plane][j], j == 0, transfer, M)
-            field, error = project(weights, P, fine, coarse, fit)
-            shift = error/coarse.sum()
+            if transfer == "overlap":
+                _, B, G = overlap[j]
+                field = fine @ (solve(G, B, assume_a="pos") if fit else B/G.sum(axis=1)[:, None]).T
+                error = fine @ M.sum(axis=0)-field @ coarse
+            else:
+                weights = metric_for(grid, depth[j], [plane, plate_plane][j], j == 0, transfer, M)
+                field, error = project(weights, P, fine, coarse, fit)
+            shift = np.zeros_like(error) if transfer == "overlap" else error/coarse.sum()
             blocks.append(field)
             diagnostics.append(dict(raw_error_J=error.tolist(), shift_K=shift.tolist(),
                                     raw_min_K=float((field-shift[:, None]).min()),
@@ -145,7 +156,7 @@ if __name__ == "__main__":
     parser.add_argument("--strip-order", type=int, default=2)
     parser.add_argument("--cuts-m", type=float, nargs="+", default=[1e-5, 2e-5, 3e-5])
     parser.add_argument("--allocation", type=int, default=1)
-    parser.add_argument("--transfer", choices=("same", "consistent", "lumped"), default="same")
+    parser.add_argument("--transfer", choices=("same", "consistent", "lumped", "overlap"), default="same")
     parser.add_argument("--reference", action="store_true")
     parser.add_argument("--lumped", dest="consistent", action="store_false")
     args = vars(parser.parse_args())
