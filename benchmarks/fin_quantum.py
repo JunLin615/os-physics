@@ -1,0 +1,37 @@
+"""Conditional effect of 0.01 K display rounding on changes of a rod response."""
+
+import argparse
+import json
+from pathlib import Path
+
+from os_physics import solve
+from .fin_footprints import inputs
+from .fin_causal import records
+from .fin_logger import ideal_timer
+
+
+def case(run, start, stop):
+    data = inputs(run,32,.004)
+    for key in ("far_width_m","position_m","compare_point"):
+        del data[key]
+    n = len(run[0])
+    if not 0<=start<stop<n:
+        raise ValueError("choose two increasing indices within the recorded history")
+    first,second = [0]*n,[0]*n
+    first[start],second[stop] = 1,1
+    return dict(data,kind="fin_sensor",quantum_K=.01,subtract_initial=True,
+                far_bins=[[.0058,.0078,.55,.55],[.0078,.0098,.45,.45]],
+                contrasts=[first,second,[b-a for a,b in zip(first,second)]])
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("files",type=Path,nargs=2)
+    p.add_argument("--indices",type=int,nargs=2,default=[100,101])
+    p.add_argument("--emit",action="store_true")
+    args = p.parse_args()
+    for run in ideal_timer(records(*args.files)):
+        data = case(run,*args.indices)
+        print(json.dumps(data if args.emit else solve(data),allow_nan=False))
+        if args.emit:
+            break

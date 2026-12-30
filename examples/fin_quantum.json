@@ -1,0 +1,15 @@
+{
+  "kind":"fin_sensor",
+  "metadata":{"source":"Synthetic rounded knots, continuous straight segments"},
+  "times_s":[0,1,2,3,4,5,6,7,8],
+  "near_K":[300,304,305,305,302,300,300,300,300],
+  "ambient_K":300,
+  "length_m":0.02,
+  "near_width_m":0.002,
+  "far_bins":[[0.005,0.007,0.55,0.55],[0.007,0.009,0.45,0.45]],
+  "diffusivity_m2_s":0.000004,
+  "loss_per_s":0.04,
+  "quantum_K":0.1,
+  "clock_Hz":1,
+  "contrasts":[[0,0,0,0,0,0,0,1,0],[0,0,0,0,0,0,0,0,1],[0,0,0,0,0,0,0,-1,1]]
+}
