@@ -459,3 +459,38 @@ before interpreting the alarm.
 
 合成垫块同一面一半受热、一半冷却，解析均温恒为 300 K。粗网格却报出
 约 145 ms 超过 300.03 K。可复核[面载荷、热容及镜像剖分](docs/mesh.md#panel-alarms--面域超温)。
+
+## Does the load arrive when free expansion predicts? / 自由热胀能预测受力时刻吗？
+
+Install this checkout and run the synthetic comparisons from its root.
+A 0.5 N corner force acts on a bar heated at 1 K/s. The stop samples
+share the same elastic body. Inspect matched and unmatched events,
+then compare the impulse against the fixed-branch calculation.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.stop_coupled --emit | os-physics - --fields stop_crossings/readout/intervals/0/event_comparisons,stop_crossings/readout/coupled_gauss_N_s
+python -m benchmarks.stop_paths --layers 1 2
+python -m benchmarks.stop_footprint --axial 2 --shape 1 1 --corner 0 1 --emit 4.375 | os-physics - --fields stop_resultants/0/normal_force_N
+```
+
+In the first command sample 10 enters about 9.77 ms later than its
+detached prediction. Compare corner [1,1] and one layer in the second
+command. The third changes the load to a distributed traction and
+returns a force in N at one instant. Mesh and event coverage remain
+open. See [coupled contact events](docs/parts.md#coupled-contact-events--耦合接触事件).
+
+安装当前检出，从根目录运行。合成杆按 1 K/s 升温，角点受力 0.5 N。
+限位采样点通过同一弹性体相互影响。首条命令的第 10 点比自由热胀
+预测晚约 9.77 ms 进入。查看未配对事件，再与第二条命令的单层
+[1,1] 角点冲量比较。第三条改为分布面力，只求指定时刻的反力（牛）。
+网格和事件覆盖仍待检查。
+
+| Question / 问题 | Reproduction guide / 复算说明 |
+|---|---|
+| Do asynchronous gauges share clock errors? / 异步测量共用哪些误差？ | [Shared ticks · 共用时钟计数](docs/correlate.md#shared-clock-ticks--共用时钟计数) |
+| Does a withheld reading separate two heating patterns? / 留出观测能区分加热分布吗？ | [Pulse margins · 留出补测](docs/mesh.md#held-out-pulse-margins--留出补测的温度余量) |
+| Can trigger jitter reverse a comparison? / 触发抖动能使比较换号吗？ | [Joint refinement · 联合加密](docs/fixture_transfer.md#joint-front-and-grid-changes--活动前沿与两场联合加密) |
+| Does restarting restore force balance? / 重启能恢复力平衡吗？ | [Mechanical history · 力学历史](docs/surface_contact.md#restart-after-compression--往返后重平衡) |
+| What changes when the filter is refined? / 细化滤波会改变什么？ | [Lag discretization · 滞后离散](docs/base_drift.md#isolating-the-lag-step--分离滞后离散效应) |
+| Do asymmetric starts select the same state? / 非对称初场是否选中同一状态？ | [Photothermal feedback · 光热反馈](docs/feedback_solid.md#shared-asymmetric-thermal-starts--共用非对称温度初场) |
