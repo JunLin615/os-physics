@@ -908,3 +908,22 @@ The last iterate alone cannot certify the active set.
 弹簧权重求精确有理残差，保留四次无阻尼牛顿修正。逐步检查残差及活动点，
 再比较只舍入位移和额外舍入投影。诊断不改收敛判据，仍含装配和求积误差，
 仅凭末次迭代不能认证活动集。
+
+Add `--check` to test a **local root of the stored sampled equations**.
+For the final active tangent A form a dense approximate inverse R. Rebuild
+A exactly from the stored bulk matrix and active spring outer products.
+Evaluate d = ‖I−AR‖∞ exactly using integer products of scaled dyadic
+entries. If d < 1, the displacement correction for residual r is bounded
+by ‖R‖∞ ‖r‖∞ / (1−d). Multiply by each projection row's absolute sum.
+Only strict separation from zero at every sample sets `strict_signs`.
+The fixed-set linear root then also solves the unilateral equations.
+Comparisons precede JSON rounding. Dense storage limits this check to
+small cases. No guarantee of global uniqueness, unsampled sign, accuracy
+of input matrices or physical contact follows.
+
+加 `--check` 检查**已存采样方程的局部根**。对末步活动切线 A 求稠密近似逆 R。
+按已存刚度和活动弹簧外积精确重建 A，以二进制有理数缩放后整数乘加精确算
+d = ‖I−AR‖∞。当 d < 1 时，残差 r 引起的位移修正上界为 ‖R‖∞ ‖r‖∞ / (1−d)。
+分别乘投影行绝对和，全部采样点严格不跨零才确认该线性根也解单侧方程。
+判断先于 JSON 舍入。仅适合小算例，不保证全局唯一、未采样处符号、
+装配准确性或实际接触状态。
