@@ -20,8 +20,9 @@ def compare(model, initial_Pa=None, restart=None, halvings=None, watch_node=None
         raise ValueError("supply local pressure feedback")
     if spec.get("first_trial_K") is not None:
         raise ValueError("remove first_trial_K before comparing starts")
-    if type(iteration_traces) is not bool or (iteration_traces and (restart is not None or halvings is not None)):
-        raise ValueError("iteration_traces requires a boolean and fixed grids without restart or halvings")
+    if type(iteration_traces) is not bool or (iteration_traces and (restart is not None or
+            (halvings is not None and first_trials_K is None))):
+        raise ValueError("iteration_traces requires a boolean and no restart and field guesses for refinement")
     if tolerances_Pa is not None:
         if restart is not None or halvings is not None:
             raise ValueError("use tolerances_Pa on fixed time grids without restart or halvings")
@@ -52,7 +53,7 @@ def compare(model, initial_Pa=None, restart=None, halvings=None, watch_node=None
     if first_trials_K is not None and halvings is not None:
         if watch_node is not None or watch_point is not None or limits is not None:
             raise ValueError("watch and limits settings apply to pressure restart refinement")
-        return _field_grids(case, deepcopy(first_trials_K), halvings)
+        return _field_grids(case, deepcopy(first_trials_K), halvings, iteration_traces)
     watch = None
     if watch_node is not None or watch_point is not None:
         if not assembly or halvings is None:
@@ -122,13 +123,13 @@ def _bisect_fields(case):
             case[key] = [2*i for i in case[key]]
 
 
-def _field_grids(case, seeds, halvings):
+def _field_grids(case, seeds, halvings, traces):
     """Follow each fixed first guess across independent complete solves."""
     if type(halvings) is not int or halvings < 1:
         raise ValueError("positive integer halvings required")
     levels, changes = [], []
     for level in range(halvings+1):
-        result, histories = _compare(deepcopy(case), seeds, seed_key="first_trial_K")
+        result, histories = _compare(deepcopy(case), seeds, traces=traces, seed_key="first_trial_K")
         result.update(times_s=case["times_s"], complete=len(histories) == len(seeds))
         if level:
             differences = []
@@ -205,12 +206,20 @@ def _disagreement(surface, left, right):
     return float(total)
 
 
-def _history(interval, row):
+def _history(interval, row, spec):
     # Preserve diagnostic JSON even if the original iteration overflowed.
     out = dict(interval=interval)
     for key in ("trace_Pa", "heat_trace_W", "contact_trace_W"):
         if row.get(key):
             out[key] = [v if np.isfinite(v) else None for v in row[key]]
+    limits = {"trace_Pa": spec.get("tolerance_Pa", .01),
+              "heat_trace_W": spec.get("reversible_tolerance_W"),
+              "contact_trace_W": spec.get("contact_tolerance_W")}
+    out["limits"] = {key: value for key, value in limits.items() if key in out}
+    out["failed_checks"] = [
+        [key for key, limit in out["limits"].items()
+         if out[key][i] is None or out[key][i] > limit]
+        for i in range(len(out["trace_Pa"]))]
     if "trial_signed_pressure_Pa" in row:
         change = np.subtract(row["signed_pressure_Pa"], row["trial_signed_pressure_Pa"])
         if np.all(np.isfinite(change)):
@@ -236,9 +245,9 @@ def _compare(case, seeds, assembly=True, watch=None, capture=None, area=False, t
         except (RuntimeError, ValueError) as exc:
             trial["unresolved"] = str(exc)
             if traces and isinstance(exc, IterationLimit):
-                trial["failed_iteration"] = _history(exc.interval, exc.history)
+                trial["failed_iteration"] = _history(exc.interval, exc.history, spec)
                 if getattr(exc, "previous", None):
-                    trial["prior_iterations"] = [_history(j, row) for j, row in enumerate(exc.previous)]
+                    trial["prior_iterations"] = [_history(j, row, spec) for j, row in enumerate(exc.previous)]
             continue
         fields = result if assembly else result["fields"]
         if i == 0 and capture is not None:
@@ -247,7 +256,7 @@ def _compare(case, seeds, assembly=True, watch=None, capture=None, area=False, t
             trial["stop_windows"] = fields["stop_windows"]
         rows = [r["stop_feedback"] for r in fields["intervals"]]
         if traces:
-            trial["accepted_iterations"] = [_history(j, row) for j, row in enumerate(rows)]
+            trial["accepted_iterations"] = [_history(j, row, spec) for j, row in enumerate(rows)]
         if tolerance is not None:
             trial.update(first_mismatch_Pa=[r["trace_Pa"][0] for r in rows],
                          final_mismatch_Pa=[r["trace_Pa"][-1] for r in rows])

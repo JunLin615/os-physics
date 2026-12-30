@@ -1797,7 +1797,7 @@ the iteration cap.
 python -m benchmarks.shoe_failure_trace | python -m os_physics --analysis stop_starts - --fields complete,trials/0/accepted_iterations,trials/1/failed_iteration/trace_Pa/79
 ```
 
-On fixed grids without restart or halvings, set `iteration_traces` to
+Without restart, on fixed grids or field-guess refinement, set `iteration_traces` to
 true to keep pressure mismatches in Pa and any enabled reversible and
 contact power mismatches in W. Complete trials list accepted intervals.
 An exhausted local iteration reports the failed interval, indexed
@@ -1811,7 +1811,7 @@ At the synthetic no-warm-root step above, the first tolerance accepts
 0.000847764 Pa. The tighter trial remains unresolved at 0.000847770 Pa
 on update 80. The scalar escape count belongs to a separate calculation.
 
-固定网格、不重启也不逐次减半时，可设 iteration_traces 为 true，
+不重启、采用固定网格或首猜温场逐次减半时，可设 iteration_traces 为 true，
 保留压力差（Pa）和已启用的可逆功率、接触功率差（W）。成功试算列出
 各接受区间。局部迭代耗尽报告失败区间，从零编号。若此前已接受若干步，prior_iterations
 另存其迭代诊断，不提供重启场。非有限项用 null，
@@ -1938,3 +1938,24 @@ stress the numerical decision, without implying instrument precision.
 暖根，三栈暖初猜却都一步接受约 310 K，后者离最近根仍约 14.35 µK。
 低于 305 K 时无接触热源，连续历程恒为初温。步长二分恢复此结果。
 保留 C 栈零扰动、半松弛未决。此为数值压力测试，不代表仪器精度。
+
+### Which check rejected an update? / 哪项阻止接受？
+
+```sh
+python -m benchmarks.shoe_face_replay --emit 1 | python -c 'import json,sys; d=json.load(sys.stdin); d["model"]["stop_feedback"]["contact_tolerance_W"]=1e-10; print(json.dumps(dict(d,halvings=2,iteration_traces=True)))' | os-physics --analysis stop_starts - --fields levels/1/trials/2/accepted_iterations
+```
+
+Each interval reports enabled limits keyed by trace name. Entry i in
+`failed_checks` lists residuals exceeding their limit at update i
+(zero-based) or missing a finite value. An empty list means simultaneous
+acceptance. The synthetic warmest guess on the two-step grid needs eight
+updates on the first interval. The first four fail all three checks,
+then three still fail pressure and reversible power. The second interval
+accepts immediately. On the four-step grid the counts are 6,1,1,1.
+Every grid starts from the same initial field. Iteration acceptance
+alone gives no physical branch or time-error guarantee.
+
+每区间列出启用的容差。failed_checks 从零计，逐次列出超限或值非有限
+的残差，空列表表示同时通过。合成最高温首猜二分后首步八轮，前四轮
+三项均超限，接着三轮压力与可逆功率仍超限。次步一次通过。四分后为
+6、1、1、1 轮。各网格初场相同，接受不能保证物理分支或时间精度。
