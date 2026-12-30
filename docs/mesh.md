@@ -1630,3 +1630,71 @@ The additional times were selected using these synthetic models.
 和 49.965 毫秒、跳变 12.5 和 7.5 毫秒时，约 0.680% 即可重叠。
 用同批合成模型选出 3 和 65 毫秒两次补测，两个网格均排除这些抽样
 歧义，全格仍未决。
+
+### Continuous drift and a missed overlap / 连续漂移与漏检的重叠
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+for record in ../modes.json ../volume.json; do
+  python -m benchmarks.panel_hull "$record"
+  python -m benchmarks.panel_jitter "$record" --lag .00001 --jitter .00005 --interior .0499615 .0500385 --times .003 .005 .01 .02 .05 .052 .055 .06 .065 .1
+done
+```
+
+Ten readings still allow overlap. Move the cutoffs to 50.0385 and
+49.9615 ms with 3.01 and 3.09 ms lag and 12.5 and 7.5 ms jump.
+The first overlap for those settings is about 0.78631% (modes) or
+0.78621% (Q2). Check the rational witnesses in interior_checks.
+
+For models 32 and 35 only, vary the lag, jump and cutoff continuously
+and independently between the reported limits. Assume an unfiltered
+step U with slope in [0,M], M = 0.1 W / (0.00205 J/K). This is the
+driving-point response of a passive reciprocal heat model. With
+positive heat capacity and nonnegative symmetric conductance its
+unfiltered impulse response is a sum of nonnegative decaying modal
+terms. The initial slope cannot exceed the power divided by the bead
+capacity. Treat all sampled steps as exact for this comparison.
+
+For lag τ, R(t,τ) is the integral of exp(−u) U(t−τu) over u ≥ 0,
+with zero prehistory. The filter equation gives |R_tt| ≤ M/τ,
+including a Lipschitz first derivative across onset. For R_τ, change
+variables to v = τu and differentiate the kernel v exp(−v/τ)/τ²
+against −U′(t−v). Thus |R_ττ| ≤ M/τ times the integral of
+(2u+u²) exp(−u), giving 4M/τ. Linear interpolation in each coordinate
+costs at most its second derivative bound times spacing squared / 8.
+Add these errors using the smallest lag, weighting the full and stop
+steps by at most 1.05 and the jump step by 0.01.
+
+In each cutoff box, interpolated histories lie in the convex hull of
+the timing corners, gain polygon vertices and bias endpoints. HiGHS
+suggests reading weights. Normalize by their absolute sum and recompute
+the minimum difference of projections with rational arithmetic. Subtract
+both interpolation errors and both 0.25 mK allowances. A positive result
+separates the entire box under the assumptions. Otherwise retain the
+box, including missing data and solver failures. With four cells per
+timing axis for jumps and cutoffs, both methods separate 13 of 16
+cutoff pairs. The unresolved zero-based pairs [2,0], [3,0], [3,1]
+include the demonstrated overlap in [3,0]. No allowance covers thermal
+discretization, transform inversion, clock errors in sampling, physical
+model mismatch or calibration error beyond the stated observations.
+
+十次读数仍会重叠。滞后 3.01 和 3.09 毫秒、跳变 12.5 和 7.5 毫秒，
+停热移至 50.0385 和 49.9615 毫秒，模态和 Q2 的最早重叠分别约为
+0.78631% 和 0.78621%。见 interior_checks 中的有理数见证。
+
+仅对模型 32 和 35，滞后、跳变和停热时刻在所给区间内独立连续变化。
+假定未滤波阶跃斜率在 [0,M]，M 为 100 mW 除以 2.05 mJ/K。被动互易
+热模型在同一点加热和读出，正热容、对称半正定热导使脉冲响应为非负
+衰减模态之和，最大初始斜率受探头热容限制。此处把表中阶跃视为精确。
+由一阶滤波方程及上面的卷积核求导，时间和滞后二阶导数绝对值分别
+不超过 M/τ 和 4M/τ。各轴线性插值余项至多为对应导数界乘步长平方
+除以八。取最小滞后，对起始、停止、跳变阶跃分别按 1.05、1.05、
+0.01 加权求和。
+
+每个停热格内，插值历程落在时序角点、增益多边形顶点和零偏端点的
+凸包内。HiGHS 建议读数权重，按绝对值之和归一，用有理数复算两组
+投影的最小差，扣除双方插值误差及各 0.25 mK 允许误差。正值才判
+整格分离，其余保留，含缺表和求解失败。跳变及停热各分四格，两种
+方法均排除 16 格中的 13 格。按零起始编号，[2,0]、[3,0]、[3,1]
+未排除，其中 [3,0] 已有重叠见证。未计热离散、反演、采样钟差、
+模型失配或给定观测以外的标定误差。
