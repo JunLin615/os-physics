@@ -3254,3 +3254,48 @@ resolved_rise_K、resolved_stress_Pa 给出保留原分段线性温场时的
 未估计离散误差，也无温度反馈。全约束例中整单元 xx 平均应力为
 −14 MPa，子域为 −20.65 MPa，差 −6.65 MPa。每个温升改为 20 K
 减原值后差值反号，弹性能仍为 4.396 mJ。
+
+### Peaks between mechanical nodes / 力学节点之间的峰值
+
+```sh
+os-physics examples/thermal_solid.json --fields mechanics/stress_extrema/cells/0,mechanics/stress_extrema/mean_difference_Pa
+```
+
+Set stress_extrema to true with mechanics to keep the clipping pieces
+during the solve. This uses additional memory proportional to their
+count. Each target cell reports min_Pa and max_Pa in xx, yy, zz, xy,
+yz, zx order. principal_min, principal_max and von_mises_max each
+include an attaining stress tensor and reference point in metres.
+Ties can produce different locations. On an element boundary each
+cell uses its own strain and material.
+
+For constant material properties, P1 or P2 displacement gives at most
+affine strain on a mechanical tetrahedron. Source temperature is affine
+on a thermal tetrahedron. Thus each stress on their intersection is a
+convex combination of vertex stresses. The largest principal stress,
+negative smallest principal stress and von Mises stress are convex in
+stress, so their maxima are attained at vertices too. The mean stress
+reintegrated over pieces is checked against the cell result through
+mean_difference_Pa, the largest absolute component discrepancy.
+
+The clamped example has 10 K rise at all eight mechanical vertices yet
+reaches 16 K at x = 10 mm, with −22.4 MPa minimum principal stress.
+The stress is hydrostatic, so von Mises stress vanishes up to roundoff.
+These are extrema of the discrete fields. Actual peaks, singularities,
+clipping and mesh errors remain unbounded by this calculation.
+
+配合 mechanics 设置 stress_extrema 为真，求解时保留裁切片段，额外
+内存与片段数成正比。每个目标单元按 xx、yy、zz、xy、yz、zx 顺序
+报告分量极值。最小与最大主应力、最大 von Mises 应力另附一处达到
+极值的应力张量及参考点（米）。并列时坐标可变。单元交界两侧各用
+本单元应变和材料。
+
+常物性下，一次或二次位移的应变至多仿射，源温度在各热单元内仿射。
+每个交片内的应力因此是顶点应力的凸组合。最大主应力、负最小主应力
+及 von Mises 应力均为应力张量的凸函数，最大值也在顶点取得。
+mean_difference_Pa 比较裁切片段重新积分的平均应力和原单元结果，
+报告最大分量绝对差。
+
+全约束例八个力学顶点温升均为 10 K，在 x = 10 mm 处却达 16 K，
+最小主应力 −22.4 MPa。应力为静水型，von Mises 应力仅余舍入量。
+结果只针对离散场，未约束真实峰值、奇异性、裁切和网格误差。
