@@ -1,0 +1,10 @@
+{
+  "kind": "refresh_period",
+  "source": "Synthetic thermometers, shared converter period and independent phases",
+  "channels_K": {
+    "near": [300, 300, 301, 302, 302, 303],
+    "far": [300, 300, 300, 301, 302, 302]
+  },
+  "interval_s": 0.2,
+  "error_K": 0.005
+}
