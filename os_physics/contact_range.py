@@ -172,3 +172,53 @@ def contact_matrix(excess_m, *, depth):
         cells = np.concatenate([np.stack(tri, axis=1) for tri in (
             (x, xy, xz), (xy, y, yz), (xz, yz, z), (xy, yz, xz))])
     return mass
+
+
+def contact_weights(excess_m, *, depth):
+    """Bound six signed means of P2 shape times positive excess, in metres."""
+    from math import lcm
+
+    if type(depth) is not int or depth < 0:
+        raise ValueError("choose a nonnegative integer depth")
+    values = list(map(_ratio, excess_m))
+    if len(values) != 6:
+        raise ValueError("expected six triangle values")
+    controls = values[:3]+[2*m-(a+b)/2 for m, (a, b) in
+                           zip(values[3:], combinations(values[:3], 2))]
+    scale = lcm(*(v.denominator for v in controls))
+    # Twice the Bernstein controls of each original Lagrange basis function.
+    shapes = ((2, 0, 0, -1, -1, 0), (0, 2, 0, -1, 0, -1), (0, 0, 2, 0, -1, -1),
+              (0, 0, 0, 4, 0, 0), (0, 0, 0, 0, 4, 0), (0, 0, 0, 0, 0, 4))
+    # 180 times the averages of pairwise products of Bernstein functions.
+    gram = ((12, 2, 2, 6, 6, 2), (2, 12, 2, 6, 2, 6), (2, 2, 12, 2, 6, 6),
+            (6, 6, 2, 8, 4, 4), (6, 2, 6, 4, 8, 4), (2, 6, 6, 4, 4, 8))
+    pending = [(tuple(int(x*scale) for x in controls), *shapes)]
+    low, high = [0]*6, [0]*6
+    for level in range(depth+1):
+        # Area and both polynomial control scales each change by four.
+        low = [64*v for v in low]
+        high = [64*v for v in high]
+        children = []
+        for row, *basis in pending:
+            if max(row) <= 0:
+                continue
+            if min(row) >= 0:
+                dual = [sum(a*b for a, b in zip(line, row)) for line in gram]
+                for i, shape in enumerate(basis):
+                    value = sum(a*b for a, b in zip(shape, dual))
+                    low[i] += value
+                    high[i] += value
+            elif level < depth:
+                children.extend(zip(_children(row), *map(_children, basis)))
+            else:
+                # Signed shape bounds multiplied by nonnegative mean bounds.
+                lo = 30*max(0, sum(row))
+                hi = 30*sum(max(0, v) for v in row)
+                for i, shape in enumerate(basis):
+                    a, b = min(shape), max(shape)
+                    low[i] += a*(lo if a >= 0 else hi)
+                    high[i] += b*(hi if b >= 0 else lo)
+        if not children:
+            denominator = 360*scale*64**level
+            return [(Q(a, denominator), Q(b, denominator)) for a, b in zip(low, high)]
+        pending = children
