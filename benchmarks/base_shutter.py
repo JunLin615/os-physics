@@ -12,7 +12,7 @@ from .base_hex import _trace, assemble
 from .base_matrix import taylor
 from .base_rates import bound
 from .base_sync import _propagate
-from .base_time_bound import account_time
+from .base_time_bound import account_time, discrepancy
 
 
 def average(knots, integral, width_s):
@@ -101,6 +101,42 @@ def partition(histories, widths, guard_rad_s, bins, ppm):
     return result
 
 
+def endpoint_time(history, centers, width, ppm, times, modal, guard_rad):
+    """Compare both integrated traces divided by the least physical duration."""
+    knots, primitive = history
+    epsilon = ppm*1e-6
+    minimum = width*(1-epsilon)
+    if not 0 < minimum <= width < np.inf:
+        raise ValueError("need positive gate and monotone clock")
+    windows = []
+    for sign in (-1, 1):
+        # Each half-gate is stretched by a weighted average of admissible
+        # rates even when the opening or closing crosses a clock break.
+        start = min(centers)+width*(sign-epsilon)/2
+        stop = max(centers)+width*(sign+epsilon)/2
+        if not knots[0] <= start < stop <= knots[-1]:
+            raise ValueError("endpoint window exceeds history")
+        cuts = np.unique(np.r_[knots, times, start, stop])
+        cuts = cuts[(cuts >= start) & (cuts <= stop)]
+
+        def reference(t):
+            values, bounds = modal(t)
+            return values/minimum, bounds[np.searchsorted(times[1:], cuts[1:])]/minimum
+
+        windows.append(discrepancy(cuts, lambda t: primitive(t)/minimum, reference, guard_rad))
+    return dict(minimum_width_s=minimum, endpoints=windows,
+                bound_rad=sum(w["bound_rad"] for w in windows))
+
+
+def adjust_rate_time(report, channels):
+    allowance = sum(row["bound_rad"] for row in channels)
+    report.update(time_bound_rad=allowance, time_channels=channels)
+    for name in ("minimum", "maximum"):
+        for prefix in ("", "independent_"):
+            a, b = report[name][prefix+"range_rad"]
+            report[name][prefix+"time_adjusted_rad"] = [a-allowance, b+allowance]
+
+
 def study(divisions=2, transverse=None, widths_s=(.00025, .00025), time_guard_rad=None,
           rate_guard_rad_s=None, rate_bins=1):
     widths = np.asarray(widths_s, float)
@@ -143,6 +179,20 @@ def study(divisions=2, transverse=None, widths_s=(.00025, .00025), time_guard_ra
         windows, allowance = account_time(result, knots, times, first, reference(0),
                                          time_guard_rad, second=(second, reference(1)))
         result.update(windows=windows, time_bound_rad=allowance, time_guard_rad=time_guard_rad)
+        if rate_guard_rad_s is not None:
+            channels = []
+            for i, centers in enumerate(np.array(result["vertices_s"]).T):
+                projection = chords[i] @ modes
+
+                def modal(t):
+                    return _propagate(square, projection, force, times, t, damping,
+                                      tau, True, integrate=True)
+
+                channels.append(endpoint_time(histories[i], centers, widths[i], result["ppm"],
+                                              times, modal, time_guard_rad))
+            adjust_rate_time(result["rate_gates"], channels)
+            if rate_bins > 1:
+                adjust_rate_time(result["rate_partition"], channels)
     keys = ("minimum", "maximum")
     pairs = np.array([[.0065, .0145]] + [result[k][p+"samples_s"]
                      for k in keys for p in ("", "independent_")])

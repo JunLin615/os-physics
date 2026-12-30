@@ -1168,3 +1168,27 @@ times. No claim of mesh convergence or clock calibration is made.
 乘越界时长，除以本格最小中段窗宽并乘所涉积分曲线斜率极差，得到附加
 余量。只细分中段速率未必足够。`endpoints_s` 给出物理时刻。未核定网格
 收敛或真实时钟校准。
+
+### All admissible gate ends / 变宽窗端全时域核对
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.base_shutter --divisions 1 --widths-s .003 .009 --rate-guard-rad-s 1e-20 --rate-bins 4 --time-guard-rad 1e-14
+```
+
+When both guards are set, compare the primitive on each opening and
+closing interval with the all-mode integral. Enlarge each half-gate
+by the full rate tolerance in both directions, including clock breaks.
+Normalize both primitives by the least admissible duration before the
+Chebyshev comparison. The time guard now also applies to each normalized
+endpoint in radians. Summing all four bounds covers both clock models
+and every rate bin because the actual denominator cannot be smaller.
+See `time_channels` and `*_time_adjusted_rad` in the rate reports.
+Modal input, numerical guards and spatial errors still need independent
+checks.
+
+同时设置两种余量时，分别核对每个开窗、闭窗区间的积分曲线和全模态积分。
+每个半窗按全局速率容差向两侧扩展，即使经过时钟断点也适用。切比雪夫
+比较前，均除以最短容许时长。时间余量也逐一施加于归一化后的四个端点，
+单位 rad。真实分母不会更小，因此四项相加覆盖共钟和独立时钟的全部格。
+速率报告中的 `time_channels` 和 `*_time_adjusted_rad` 给出明细。模态
+输入、数值余量与空间误差仍需独立核实。
