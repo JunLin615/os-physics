@@ -965,3 +965,20 @@ covariance check.
 允许测量延迟不同。两路计数 [0,3] 和 [0,1,3] 下，第一路共同与局部
 相关分别为 ρ³ 和 ρ，乘积项相关为 ρ⁴。计数映射由使用者指定，
 不能靠时间戳接近程度判定。
+
+### Local linear baselines / 各通道线性基线
+
+Run `python -m benchmarks.window_local`. In the synthetic two-axis
+case, shorten both exposure and ADC clocks together, holding per-sample
+noise fixed. Fit a separate intercept and slope per channel. The check
+uses 80-digit matrix exponentials, a joint GLS fit including both
+nuisance columns and exact linear-hat moments on clipped intervals.
+Only the ADC contribution is compared. At nominal duration the mixed
+clock RMS is 16.294 nm √kg. At 1/100 duration it is 0.01004 m √kg.
+At 1/1000000 the original rank screen rejects the fit. A reference
+inverse at high precision does not make the measurement usable.
+
+合成双轴算例同步缩短曝光与采样时刻，单次采样噪声不变，各通道分别拟合
+零位和斜率。用 80 位矩阵指数、含两列基线的广义最小二乘与分段线性帽函数
+积分独立核对 ADC 贡献。异步均方根从 16.294 nm √kg 升到百分之一时长的
+0.01004 m √kg。百万分之一时长触发原有秩筛查，高精度求逆不能说明仪器可用。
