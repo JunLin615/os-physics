@@ -304,8 +304,12 @@ def _expansion(params):
 def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
           loads_N=None, gravity_m_s2=(0,0,0), delta_K=None, tractions=(), order=1, foundations=(), prescribed_m=(),
           traction_jump_count=0, force_sections=None, strain_gauges=None, rollers=(), stops=(), midpoint_axes=None, energy_audit=False,
-          midpoint_loads_N=(), cell_mean_K=None, cell_variance_K2=None, stop_bounds_depth=None):
+          midpoint_loads_N=(), cell_mean_K=None, cell_variance_K2=None, stop_bounds_depth=None,
+          stop_observations=None):
     """Stress at centroid or cell average with cell_mean_K. DOFs xyz per node."""
+    if stop_observations is not None and (stop_bounds_depth is None
+            or not isinstance(stop_observations, dict) or not stop_observations):
+        raise ValueError("stop_observations requires stop_bounds_depth and named displacement readings")
     if stop_bounds_depth is not None and (
             type(stop_bounds_depth) is not int or stop_bounds_depth < 0
             or not any("gap_m" in stop for stop in stops)):
@@ -412,9 +416,15 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
         if stop_bounds_depth is not None:
             from .stop_bounds import _audit
 
+            faces = [] if stop_observations is not None else None
             for stop, record in zip(stops, supports, strict=True):
                 if "gap_m" in stop:
-                    record["bounds"] = _audit(x, fields, stop, stop_bounds_depth)
+                    record["bounds"] = _audit(x, fields, stop, stop_bounds_depth, faces)
+            if faces is not None:
+                from ._stop_shift import estimate
+
+                fields["stop_shift"] = estimate(x, tetrahedra, edges, K, f, u, tangent,
+                                                stops, faces, stop_observations)
     if rollers:
         coords = x if edges is None else np.vstack((x,x[np.asarray(edges)].mean(axis=1)))
         fields["roller_resultants"],cartesian = guide_forces(rollers,recovery,coords,reaction)

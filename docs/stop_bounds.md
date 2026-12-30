@@ -140,3 +140,54 @@ the equilibrium would change under a different contact integration.
 时用源码树。原采样力为零，复算在舍入范围内恢复 −4 N 和
 [0, −0.02, 0.0394667] N m。不改变原求解、采样量和反力。有自由
 位移未知量时，这项诊断不界定更换接触积分后静平衡位置的变化。
+
+## Bound a change in equilibrium / 静平衡变化界
+
+```sh
+os-physics examples/stop_shift.json --fields stop_shift
+```
+
+For a fixed solid mesh add `stop_observations` alongside
+`stop_bounds_depth`. Each named displacement combines [dof, weight]
+pairs with dimensionless weights. Number xyz from zero, vertices first,
+then the order of `mid_edges` for P2. Subtract a reference using a
+negative weight. The interval in metres concerns the equilibrium with
+continuous stop integration for these same displacement unknowns.
+
+On admissible variations let H include elasticity, foundations and
+bilateral guides. It must be positive definite without unilateral
+stops. At the computed position form the residual with only the
+lower cut on each unilateral face. The dual H norm of the neglected
+load is at most the missed compression times the largest dual H norm
+of the face's normal Bernstein rows. Add these allowances to the
+residual norm. Monotonicity of the exact unilateral force then bounds
+the H norm of the equilibrium change by that sum (√J). Multiply by
+the dual H norm of the projected observation to get `radius_m`.
+Extra solves reuse one detached factorization. This does not bound
+mesh, constitutive, measurement or floating-point errors.
+
+In the [synthetic example](../examples/stop_shift.json) one free
+vertex has computed extension 10 µm with radius 1.584 µm rounded
+up. The continuous-cut value 9.607667 µm solves
+10⁴ u + 5×10⁶ u (1−a)³(1+a)/6 = 0.1 N with a = 9 µm/u.
+The independent [quadratic edge test](../tests/test_stop_shift.py)
+retains a 7.653 µm radius above its 6 µm check even at audit depth
+six. With one subdivision during equilibrium the radius falls to
+0.675 µm. Further sample refinement need not improve it monotonically.
+
+固定实体网格，同时给出 `stop_observations` 和 `stop_bounds_depth`。
+各位移读数由 [自由度, 无量纲权重] 项相加，负权重可扣除基准。xyz 从
+零编号，先顶点，二次元再按 `mid_edges` 顺序。区间单位为米，针对
+同一批位移未知量采用连续接触积分后的静平衡。
+
+允许变分上的 H 包含弹性、地基与双边支承，去除单边限位后仍须正定。
+在计算位形上用各单边面下裁切组装残差。遗漏载荷的 H 对偶范数至多
+为遗漏合力乘面上法向伯恩斯坦行的最大 H 对偶范数。将各面额度加到
+残差范数，由精确单边力的单调性可知该和界定静平衡变化的 H 范数
+（√J）。乘投影读数的 H 对偶范数得到 `radius_m`。额外求解复用
+一次脱开刚度分解。未计网格、本构、测量或浮点误差。
+
+合成示例仅一自由顶点，计算伸长 10 µm，半径向上取整 1.584 µm。
+连续裁切结果 9.607667 µm 满足上式。独立二次边检验中，复算深度六时
+半径仍为 7.653 µm，超过 6 µm 检验值。求平衡时细分一次则降至
+0.675 µm。再增加采样不保证单调改善。
