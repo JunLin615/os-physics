@@ -119,6 +119,7 @@ def trials(p, skew_m, load_N, times, gap_m, model, order=24, detach_last=True):
     rhs = weighted @ traction
     pressure = np.zeros((len(traction), len(times)))
     rising = model.peak-gap_m-model.fall*times**2+model.ny*skew_m*(z.reshape(-1, 1)-.5)
+    rising += model.free_gradient(y, z).reshape(-1, 1)
     # Only trial quality depends on convergence. Relax stiff cases
     # using the trace compliance upper bound in the discrete face norm.
     rho = model.nx**2*K*model.length/model.modulus
@@ -152,6 +153,7 @@ def snapshot(p, x, scale, remainder, pixels, skew, load, time, u, end, gap, mode
     phi = basis(x, p)[0]
     d = (model.peak-gap-model.fall*time**2+.5*model.ny*skew*x[None, :]
          +model.nx*phi @ end.reshape(p+1, p+1) @ phi.T)
+    d += model.free_gradient((1+x[:, None])/2, (1+x[None, :])/2)
     a = _cells(x, pixels)
     back = a.T/(pixels*w[:, None])
     mean = a @ d @ a.T

@@ -1,0 +1,46 @@
+{
+  "kind": "stop_guide",
+  "metadata": {
+    "source": "Synthetic guided coupon, static transverse gradient of axial free strain"
+  },
+  "length_m": 0.02,
+  "width_m": 0.01,
+  "E_Pa": 70000000000.0,
+  "stiffness_N_m3": 5000000000000.0,
+  "normal": [
+    3,
+    4,
+    0
+  ],
+  "peak_m": 1.5e-09,
+  "fall_m_s2": 2.4e-08,
+  "time_range_s": [
+    -4.375,
+    5.625
+  ],
+  "half_window_s": 0.5,
+  "vertices": [
+    {
+      "load_N": 0.5,
+      "skew_m": -2.5e-10,
+      "gap_change_m": 0.0,
+      "axial_strain_gradient_per_m": [
+        0.0,
+        -2.4e-05
+      ]
+    },
+    {
+      "load_N": 0.5,
+      "skew_m": -2.5e-10,
+      "gap_change_m": 0.0,
+      "axial_strain_gradient_per_m": [
+        0.0,
+        -2e-05
+      ]
+    }
+  ],
+  "degree": 6,
+  "pixels": 48,
+  "panels": 48,
+  "nu": 0.3
+}

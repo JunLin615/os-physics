@@ -82,7 +82,7 @@ def _pressure_ranges(d, moments, bulk, variance, W, K, stiffnesses):
 def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, peak_m, fall_m_s2,
           time_range_s, half_window_s, vertices, *, nu=0., elastic_range=None, stiffness_range_N_m3=None,
           degree=4, pixels=32, panels=32):
-    """Bound a quasistatic pulse centered at t=0. Vertex keys are load_N, skew_m, gap_change_m."""
+    """Bound a quasistatic pulse centered at t=0. Use constant loads and optional transverse gradients of axial free strain."""
     if not _number(nu) or not -1 < nu < .5:
         raise ValueError("Poisson ratio nu must lie strictly between -1 and 0.5")
     if (not _number(peak_m) or not all(_number(x) and x > 0 for x in
@@ -99,10 +99,16 @@ def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, peak_m, fall_m_s2,
     if not all(type(n) is int and n >= 1 for n in (degree, pixels, panels)) or degree < 3:
         raise ValueError("integer degree >= 3 and positive integer pixels and panels required")
     keys = ("load_N", "skew_m", "gap_change_m")
-    if (not isinstance(vertices, (list, tuple)) or not vertices
-            or any(not isinstance(v, dict) or set(v) != set(keys)
-                   or not all(map(_number, v.values())) for v in vertices)):
-        raise ValueError("give vertices with finite load_N, skew_m and gap_change_m")
+    gradient = "axial_strain_gradient_per_m"
+    if not isinstance(vertices, (list, tuple)) or not vertices:
+        raise ValueError("at least one guide vertex required")
+    for vertex in vertices:
+        if (not isinstance(vertex, dict) or set(vertex)-{gradient} != set(keys)
+                or not all(_number(vertex[k]) for k in keys)):
+            raise ValueError("give vertices with finite load_N, skew_m and gap_change_m")
+        pair = vertex.get(gradient, (0., 0.))
+        if not isinstance(pair, (tuple, list)) or len(pair) != 2 or not all(map(_number, pair)):
+            raise ValueError("axial_strain_gradient_per_m requires y and z components")
     springs = stiffness_range_N_m3
     if springs is not None and (not isinstance(springs, (list, tuple)) or len(springs) != 2
                                 or not all(map(_number, springs)) or not 0 < springs[0] <= springs[1]):
@@ -116,8 +122,10 @@ def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, peak_m, fall_m_s2,
     rows = []
     for vertex in vertices:
         load, skew, gap = (vertex[k] for k in keys)
-        u, end = trials(degree, skew, load, times, gap, model, detach_last=tail_duration > 0.)
-        rows.append([snapshot(degree, x, scale, remainder, pixels, skew, load, t, v, a, gap, model, materials)
+        gy, gz = vertex.get(gradient, (0., 0.))
+        state = replace(model, gy=gy, gz=gz)
+        u, end = trials(degree, skew, load, times, gap, state, detach_last=tail_duration > 0.)
+        rows.append([snapshot(degree, x, scale, remainder, pixels, skew, load, t, v, a, gap, state, materials)
                      for t, v, a in zip(times, u, end)])
     d, moments, bulk, variance, upper = [
         np.array([[sample[i] for sample in row] for row in rows]) for i in range(5)]
