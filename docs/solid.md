@@ -1448,3 +1448,23 @@ in `missing_indices` and total `impulse_N_s` null.
 与输入误差。合成 20 s 脉冲每区间 16 段得到 2216.98–2228.78 N s。
 只适用于该插值路径，逐时重平衡可能不同。快照遗漏时列出相邻缺失区间，
 总冲量留空。
+
+### Which field should be interpolated? / 插值对象与冲量
+
+`python -m benchmarks.stop_impulse` compares three paths on a 20 s
+triangular temperature pulse. All thermal nodes have prescribed
+temperature. At every instant divide the positive free excess by
+1/(5×10⁸) + 0.36/(3.5×10⁸) m/N for the rebalanced load. This gives
+2696.541 N s. Sampling just the two ends and peak gives 2220.681 N s
+from interpolated displacement and 4622.642 N s from interpolated
+force. Four integration panels bound the former by 2216.98–2264.16 N s,
+excluding the instantaneous equilibrium result. Twelve equal steps per
+half pulse include the exact engagement and release times, eliminating
+both interpolation biases in this decimal model. Smaller integration
+panels alone cannot restore a missed event.
+
+合成三角温度脉冲作用 20 s，各热节点温度给定。瞬时自由压入量正部
+除以串联柔度得到重平衡冲量 2696.541 N s。只采两端和峰值时，
+位移插值得 2220.681 N s，力插值得 4622.642 N s。位移路径四段求积界
+不包含重平衡结果。每半脉冲 12 等分时，十进制模型恰好采到接触与
+开离时刻，两种插值偏差消失。单独加密求积无法找回遗漏事件。
