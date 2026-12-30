@@ -144,7 +144,7 @@ def projection(capacity, initial, segments, spec):
         lower, upper = max(joint[0], independent[0]), min(joint[1], independent[1])
         if lower > upper:
             raise ArithmeticError("inconsistent projected ranges")
-        return dict(joint=[lower, upper], separate=list(_outward(independent)),
+        return dict(joint=list(_outward((lower, upper))), separate=list(_outward(independent)),
                     residual_upper=_outward((0, error))[1])
 
     window = {}

@@ -95,3 +95,34 @@ class Projection(unittest.TestCase):
         for gates in ([], [[0]], [[.5, .5]], [[0, 1.5]]):
             with self.assertRaises(ValueError):
                 mode_history([[2]], [1], [s], dict(spec, windows_s=gates))
+
+    def test_adjoint_against_matrix_history(self):
+        from benchmarks.pulse_projection import partial
+
+        ctx = mpmath.mp.clone()
+        ctx.dps = 70
+        for coupled in (False, True):
+            data = partial(coupled=coupled)
+            projection = data["mode_references"]["difference"]
+            rows = solve(data)["mode_references"]["difference"]
+            for spans in ([(0, 1, 1)], [(.25, .75, 2)], [(0, .25, 2), (.75, 1, 2)]):
+                states = [ctx.matrix([0, 0, 0, 1]) for _ in range(2)]
+                for i, row in enumerate(rows):
+                    a, b = projection["windows_s"][i]
+                    cuts = sorted({a, b, 0, 1} | {x for u,v,r in spans for x in (u,v)})
+                    actual = data["segments"][i]["conductance_W_K"]
+                    trial = [[1+i, 0], [0, 2-i]]
+                    for j, K in enumerate((actual, trial)):
+                        for x, y in zip(cuts, cuts[1:]):
+                            q = sum(r for u,v,r in spans if u <= x and y <= v)
+                            g = (-1)**i if a <= x and y <= b else 0
+                            M = ctx.matrix([[-K[0][0], -K[0][1], 0, q],
+                                            [-K[1][0], -K[1][1], 0, q],
+                                            [g, g if coupled else -g, 0, 0],
+                                            [0, 0, 0, 0]])
+                            states[j] = ctx.expm(M*(y-x))*states[j]
+                    box = row["window_J_s"]
+                    self.assertLessEqual(abs(states[0][2]-states[1][2]), box["adjoint_upper"])
+                    self.assertLess(box["adjoint_upper"], box["grouped_upper"])
+                    lo, hi = box["joint"]
+                    self.assertTrue(lo <= states[0][2] <= hi)
