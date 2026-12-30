@@ -1,0 +1,51 @@
+"""Small-grid rational control for whole-cell temperature transfer."""
+from fractions import Fraction as Q
+from math import prod
+
+import numpy as np
+
+from ._material_stress import _bary
+from ._thermal_regions import _det
+
+
+def volumes(cells):
+    # _grid has already verified that each simplex is one sixth of a box.
+    return [prod(Q(b)-Q(a) for a, b in zip(row.min(axis=0), row.max(axis=0)))/6
+            for row in cells]
+
+
+class Overlay:
+    def __init__(self, source, target):
+        self.source = volumes(source)
+        self.target = volumes(target)
+        self.left = self.source.copy()
+        self.right = self.target.copy()
+        self.count = 0
+        self.minimum = None
+
+    def cut(self, i, j, source, target):
+        from .thermal_overlap import _pieces
+
+        bary = np.array([_bary(target, tuple(map(Q, p))) for p in source])
+        for u, v in _pieces(np.eye(4, dtype=int)*Q(1), bary):
+            fraction = abs(_det(u))
+            if not fraction:
+                continue
+            volume = fraction*self.source[i]
+            if volume != abs(_det(v))*self.target[j]:
+                raise ArithmeticError("inconsistent rational intersection volumes")
+            self.left[i] -= volume
+            self.right[j] -= volume
+            self.count += 1
+            if self.minimum is None or volume < self.minimum:
+                self.minimum = volume
+            share = float(fraction)
+            if not float(volume) or not share or not float(volume/self.target[j]):
+                raise ArithmeticError("nonzero rational overlap underflows floating weights")
+            yield np.asarray(u, float), np.asarray(v, float), share
+
+    def check(self):
+        if any(self.left) or any(self.right) or self.minimum is None:
+            raise ArithmeticError("incomplete rational source or target coverage")
+        return dict(pieces=self.count, min_piece_m3=float(self.minimum),
+                    source_cells=len(self.left), target_cells=len(self.right))
