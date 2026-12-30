@@ -108,8 +108,10 @@ class Filter:
 
 
 def relax(filters, data, centre, half, limit, *, tangent_only=False, hulls=None, audit=None,
-          proposal=None, check_assembly=False):
+          proposal=None, check_assembly=False, project_drive=False):
     """Necessary joint linear fit for any solution within the requested limit."""
+    if project_drive and not check_assembly:
+        raise ValueError('drive projection requires checked assembly')
     count = 19 if hulls is not None else 11
     system = []
     slack = []
@@ -136,13 +138,16 @@ def relax(filters, data, centre, half, limit, *, tangent_only=False, hulls=None,
         rows[:, 8:11] = jac.real
         if hulls is not None:
             rows[:, 11:] = (z[:, None]*shifts).real
-        system.extend([rows, -rows])
         if check_assembly:
             if tangent_only:
                 raise ValueError("assembly checking requires full constraints")
             from benchmarks.fin_clock_assembly import assemble
-            slack.extend(assemble(rows, z, span, readings, limit, change, error, shifts, tail))
+            projection = (jac, half, audit) if project_drive else None
+            slack.extend(assemble(rows, z, span, readings, limit, change, error, shifts, tail,
+                                  projection=projection))
+            system.extend([rows, -rows])
             continue
+        system.extend([rows, -rows])
         # Eliminate offsets by orthogonal projection. Bound drive deviation
         # from 0.5 mW (scaled to 1) before discarding bilinear products.
         projected = design[:, :2].copy()

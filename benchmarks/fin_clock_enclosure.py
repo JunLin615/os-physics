@@ -86,8 +86,10 @@ class Enclosure:
                    for x, y, v in zip(z, readings, change, strict=True))
 
 
-def exclude(ppm="65", budget=128, *, normalize_drive=False):
+def exclude(ppm="65", budget=128, *, normalize_drive=False, project_drive=False):
     """Return checked leaves and every unfinished box. No trial search."""
+    if type(project_drive) is not bool:
+        raise ValueError('project_drive must be boolean')
     if type(normalize_drive) is not bool:
         raise ValueError("normalize_drive must be boolean")
     if type(budget) is not int or budget < 0:
@@ -124,14 +126,16 @@ def exclude(ppm="65", budget=128, *, normalize_drive=False):
     while stack and len(audits) < budget:
         c, r = stack.pop()
         row = dict(centre=c.tolist(), half_width=r.tolist())
-        lower, _ = relax(filters, data, c, r, limit, hulls=hulls, audit=row, check_assembly=True)
+        lower, _ = relax(filters, data, c, r, limit, hulls=hulls, audit=row, check_assembly=True,
+                         project_drive=project_drive)
         audits.append(row)
         if Q(lower) > Q(limit)+Q(1, 10**6):
             leaves.append(row)
         else:
             axis = np.argmax(r*np.array([1., .00035, .15]))
             stack.extend(children(c, r, axis))
-    return dict(relative=relative, normalize_drive=normalize_drive, limit_uK=limit,
+    return dict(relative=relative, normalize_drive=normalize_drive, project_drive=project_drive,
+                limit_uK=limit,
                 target_uK=_round(allowance, 1),
                 visited=len(audits), excluded=len(leaves), pending=len(stack), audits=audits,
                 smallest_excluded_lp_uK=min((x["lower_uK"] for x in leaves), default=None),
