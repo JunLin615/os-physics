@@ -50,6 +50,7 @@ def fixtures(generate):
         exchanger=(study("exchanger"), "exchanged_W", "W"),
         import_contact=(generate("import_pads"), "result/history/0/resultants/0/force_N/0", "N"),
         import_loads=(generate("import_loads"), "result/temperature_K/1", "K"),
+        panel_partition=(study("panel_partition"), "fractions/bead/0", "1"),
         sliding_refinement=(generate("pad_switching", "--emit", "1", "--study"),
                             "delta_dissipation_J", "J"),
         modal_design=(generate("array_layouts", "--emit"), "layouts/tip/leakage_gain", "1"),
