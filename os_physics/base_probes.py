@@ -110,7 +110,36 @@ def _lagged_transient(a, b, knots, tau, first, second, envelope, original):
     radius = envelope*np.where(prior, 2+2*peak-weight, 1+weight)/tau
     use = radius < original
     adjustment = np.where(use, slope*second-weight*first, 0.)
-    return float(adjustment.sum()), float(np.minimum(original, radius).sum())
+    return adjustment, np.minimum(original, radius)
+
+
+def _decaying_terms(square, decay, displacement, velocity, signed, tau):
+    """Signed oscillatory coefficients of the lagged free terms at each knot."""
+    half = decay/2
+    under = square > half**2
+    nu = np.sqrt(square[under]-half[under]**2)
+    rate = -half[under]+1j*nu
+    u = displacement[:, under]
+    v = velocity[:, under]
+    amplitude = (u-1j*((v+half[under]*u)/nu))*signed[under]/(1+tau*rate)
+    return under, amplitude
+
+
+def _decay_bound(a, knots, span, tau, terms, omega, half, extra, radius):
+    """Keep the known sensor exponential and bound the oscillatory integral."""
+    under, amplitude = terms
+    age = np.maximum(a-knots, 0.)[:, None]
+    width = span[:, None]
+    # For pole p, |integral exp(p*t) dt| <= min(width, (1+exp(-half*width))/|p|).
+    rate = half[under]
+    duration = np.minimum(width, (1+np.exp(-rate*width))/omega[under])
+    bound = abs(amplitude)*np.exp(-rate*age)*duration
+    memory = amplitude.real*tau*np.exp(-age/tau)*np.expm1(-width/tau)
+    correction, allowance = extra.copy(), radius.copy()
+    use = bound < radius[:, under]
+    correction[:, under] = np.where(use, memory, extra[:, under])
+    allowance[:, under] = np.minimum(bound, radius[:, under])
+    return float(correction.sum()), float(allowance.sum())
 
 
 def _tail_correction(windows, times, force, square, decay, signed, tau):
@@ -131,7 +160,8 @@ def _tail_correction(windows, times, force, square, decay, signed, tau):
         second = -(displacement+decay*first)/square
         ratio = decay/omega
         envelope = amplitude*np.hypot(1-ratio**2, ratio)/square
-        refined, remaining = [], []
+        terms = _decaying_terms(square, decay, displacement, -jumps, signed, tau)
+        refined, remaining, decayed, allowances = [], [], [], []
     values, slopes = start @ signed, rate @ signed
     # Filter the signed sum once. The common initial reading is already
     # in the retained response. The particular value can jump at a knot.
@@ -166,11 +196,16 @@ def _tail_correction(windows, times, force, square, decay, signed, tau):
         if tau is not None:
             extra, radius = _lagged_transient(a, b, times[:-1], tau, first*signed,
                                              second*signed, envelope, original)
-            refined.append(float((area+extra)/(b-a)))
-            remaining.append(float(radius/(b-a)))
+            refined.append(float((area+extra.sum())/(b-a)))
+            remaining.append(float(radius.sum()/(b-a)))
+            memory, allowance = _decay_bound(a, times[:-1], overlap, tau, terms,
+                                            omega, decay/2, extra, radius)
+            decayed.append(float((area+memory)/(b-a)))
+            allowances.append(float(allowance/(b-a)))
     result = dict(correction_m=corrections, remainder_m=bounds)
     if tau is not None:
-        result.update(lag_correction_m=refined, lag_remainder_m=remaining)
+        result.update(lag_correction_m=refined, lag_remainder_m=remaining,
+                      decay_correction_m=decayed, decay_remainder_m=allowances)
     if not np.isfinite(list(result.values())).all():
         raise ArithmeticError("nonfinite tail correction")
     return result
