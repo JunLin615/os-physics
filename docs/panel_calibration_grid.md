@@ -1136,3 +1136,31 @@ are outside these numerical bounds.
 0.47726649 K，截断半径约 0.222 µK。未排除格外包约 0.47726396 至
 0.47726903 K，此例仅取可行格外包也相同。开关项分别取极值可能放宽，
 不能断言端点可达。未包浮点舍入、其他标定假设或模型失配。
+
+### One lag over both edges / 开关共用一个时间常数
+
+```sh
+python -Werror -m benchmarks.probe_lag_transfer --axial 4096 --transverse 256
+```
+
+For x=log τ the exponential lag kernel has second derivative equal
+to itself times z²−3z+1, z=age/τ. Its integral is zero and its absolute
+integral is at most 6 by the first two moments of a unit exponential.
+Subtracting 1/2 from each normalized modal pulse in [0,1] therefore
+bounds the absolute curvature by 3, also after exposure averaging.
+For each path use the two complete pulse endpoint readings with
+linear interpolation error ≤3 Σ|amplitude| (Δx)²/8. Intersect with
+the separate-edge bounds, then add the series tail once.
+
+With the same calibration rectangles, the separate-edge width is
+4.798 µK and the shared-lag width is 1.102 µK including the 0.0851 µK
+tail radius. Keeping only feasible boxes gives 0.764 µK width, which
+would discard unresolved cases. There is no rounding guarantee.
+
+以时间常数对数为变量，指数核二阶导为该核乘 z²−3z+1，z 为时间除以
+时间常数。积分为零，绝对积分由单位指数分布前两阶矩限至 6。
+归一化模态脉冲减去 1/2 后幅值至多 1/2，故曝光曲率绝对值至多 3。
+每条路径用完整脉冲两端读数和上述线性插值余项，和分开计算开关的界
+取交，再加一次级数尾界。同一批标定格的宽度从 4.798 收至 1.102 µK，
+含 0.0851 µK 截断半径。仅保留可行格得 0.764 µK 会丢失未决情形。
+未保证浮点舍入。
