@@ -80,7 +80,7 @@ def footprints(field, rectangles):
     return weights/area[:, None]
 
 
-def direct(field, dofs, frequencies, alpha, beta, *, footprints_z=None):
+def direct(field, dofs, frequencies, alpha, beta, *, footprints_z=None, solutions=None):
     """Solve the complete constrained tangent and its two derivative systems."""
     mass, bulk = field["mass_free"], field["bulk_free"]
     stiffness = field["tangent_free"]
@@ -101,6 +101,8 @@ def direct(field, dofs, frequencies, alpha, beta, *, footprints_z=None):
         except RuntimeError as exc:
             return dict(unresolved=str(exc), frequency_Hz=w/(2*np.pi))
         q = factor.solve(obs[0])
+        if solutions is not None:
+            solutions.append(q)
         rhs = -1j*w*np.column_stack((alpha*(mass @ q), beta*(bulk @ q)))
         dq = factor.solve(rhs)
         del factor
