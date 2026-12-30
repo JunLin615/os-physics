@@ -29,3 +29,21 @@ class RefreshPeriod(unittest.TestCase):
         for opts in (dict(interval_s=0), dict(channels_K={"a":[0,1]}), dict(error_K=-.1)):
             with self.assertRaises(ValueError):
                 solve(dict(self.case, **opts))
+
+    def test_whole_hold(self):
+        c = dict(self.case, channels_K={"slow":[300,300.01,300.02,300.03,300.04]})
+        self.assertIsNone(solve(c)["exact_sup_s"])
+        full = solve(dict(c,whole_holds=True))
+        self.assertEqual(full["exact_sup_s"], "3/5")
+        skipped = full["schedules"]["slow"]["skipped_edges"]
+        self.assertTrue(all(b>a+1 for a,b in zip(skipped,skipped[1:])))
+        self.assertIsNone(solve(dict(c,whole_holds=True,correction_K_s=.05))["exact_sup_s"])
+
+    def test_three_row_feasibility(self):
+        from os_physics.refresh_period import _compatible
+        from itertools import product
+        for seq in product(range(4),repeat=4):
+            for width,step in ((0,1),(1,0),(1,1)):
+                feasible = all(abs(seq[i]-seq[j]) <= 2*width+(i-j)*step
+                               for i in range(4) for j in range(i))
+                self.assertEqual(_compatible((seq,width,step),0,3),feasible)
