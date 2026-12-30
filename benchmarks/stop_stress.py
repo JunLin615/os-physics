@@ -83,7 +83,7 @@ def elastic(x, p, u):
         .5*(grad_u[i][:, j]+grad_u[j][:, i]) for i, j in ((0, 1), (0, 2), (1, 2))])
 
 
-def trials(p, skew_nm, load_N, times, order=24):
+def trials(p, skew_nm, load_N, times, order=24, gap_nm=0.):
     coeff, ids = responses(p, skew_nm, volume=True)
     x, w = legendre.leggauss(order)
     phi = basis(x, p)[0]
@@ -93,7 +93,7 @@ def trials(p, skew_nm, load_N, times, order=24):
     weighted = trace.T*(tensor(w, w)*W**2/4)
     rhs = weighted @ traction
     pressure = np.zeros((len(traction), len(times)))
-    rising = 1.5e-9-24.e-9*times**2+.8*skew_nm*1.e-9*(z.reshape(-1, 1)-.5)
+    rising = (1.5-gap_nm)*1.e-9-24.e-9*times**2+.8*skew_nm*1.e-9*(z.reshape(-1, 1)-.5)
     for _ in range(40):
         actions = rhs[:, None]-.6*(weighted @ pressure)
         end = coeff[ids, :1]+coeff[ids, 1:] @ actions
@@ -112,13 +112,13 @@ def _cells(x, count):
     return np.diff(matrix, axis=0)*count/2
 
 
-def _snapshot(p, x, scale, remainder, pixels, skew, load, time, u, end):
+def _snapshot(p, x, scale, remainder, pixels, skew, load, time, u, end, gap_nm=0.):
     # d is a polynomial, but the trial pressure is constant in each
     # pixel. Retain the projection tail of this discontinuous load.
     w = legendre.leggauss(len(x))[1]/2
     area = np.outer(w, w)*W**2
     phi = basis(x, p)[0]
-    d = (1.5e-9-24.e-9*time**2+.4*skew*1.e-9*x[None, :]
+    d = ((1.5-gap_nm)*1.e-9-24.e-9*time**2+.4*skew*1.e-9*x[None, :]
          +.6*phi @ end.reshape(p+1, p+1) @ phi.T)
     a = _cells(x, pixels)
     back = a.T/(pixels*w[:, None])
@@ -142,14 +142,14 @@ def _snapshot(p, x, scale, remainder, pixels, skew, load, time, u, end):
     return mean, moments, compliance, variance, upper
 
 
-def study(degree=5, pixels=64, panels=64, skew_nm=-.25, load_N=.5):
+def study(degree=5, pixels=64, panels=64, skew_nm=-.25, load_N=.5, gap_nm=0.):
     """Continuum weak-form comparison. Excludes arithmetic error."""
     if degree < 3 or pixels < 1 or panels < 1:
         raise ValueError("need degree >= 3 and positive pixel and panel counts")
     x, scale, remainder = space(degree)
     times = np.linspace(0., .5, panels+1)
-    u, end = trials(degree, skew_nm, load_N, times)
-    rows = [_snapshot(degree, x, scale, remainder, pixels, skew_nm, load_N, t, v, a)
+    u, end = trials(degree, skew_nm, load_N, times, gap_nm=gap_nm)
+    rows = [_snapshot(degree, x, scale, remainder, pixels, skew_nm, load_N, t, v, a, gap_nm)
             for t, v, a in zip(times, u, end)]
     d, moments, bulk, variance, upper = map(np.array, zip(*rows))
     opening = -upper[-1]
@@ -175,7 +175,7 @@ def study(degree=5, pixels=64, panels=64, skew_nm=-.25, load_N=.5):
     if low[0] > 0.:
         ratios = np.stack([low[1:], high[1:]], axis=1)[:, :, None]/np.array([low[0], high[0]])
         offset = np.column_stack([ratios.min(axis=(1, 2)), ratios.max(axis=(1, 2))]).tolist()
-    return dict(degree=degree, pixels=pixels, panels=panels, skew_nm=skew_nm, load_N=load_N,
+    return dict(degree=degree, pixels=pixels, panels=panels, skew_nm=skew_nm, load_N=load_N, gap_nm=gap_nm,
                 impulse_N_s=[float(low[0]), float(high[0])], offset_m=offset,
                 centered_moment_N_m_s=np.column_stack([low[1:], high[1:]]).tolist(),
                 tail_clearance_m=float(opening), tail_impulse_upper_N_s=float(tails),
@@ -188,5 +188,6 @@ if __name__ == "__main__":
     parser.add_argument("--pixels", type=int, default=64)
     parser.add_argument("--panels", type=int, default=64)
     parser.add_argument("--skew-nm", type=float, default=-.25)
+    parser.add_argument("--gap-nm", type=float, default=0., help="change from nominal gap")
     parser.add_argument("--load-N", type=float, default=.5)
     print(json.dumps(study(**vars(parser.parse_args())), allow_nan=False))
