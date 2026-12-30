@@ -12,6 +12,7 @@ from .panel_common_calibration import rebuild
 from .panel_common_pulse import columns
 from .panel_fraction_readout import CHANNELS, constraints
 from .panel_followup import direct_rise
+from .panel_heater_spill import bead_compliance, spill_cost
 from .panel_many import dot, optimize
 
 
@@ -134,15 +135,6 @@ def clock_displacement(a, b, rate, drift):
     if min(rate, drift) < 0 or (drift and min(a, b) < 0) or rate+drift*max(a, b) >= 1:
         raise ValueError("clock must remain increasing throughout the experiment")
     return abs(a-b)*(rate+drift*(a+b)/2)
-
-
-def bead_compliance(contrast):
-    """Upper static K/W at the bead by relaxing lateral conduction."""
-    c = F(contrast)
-    if abs(c) > 1:
-        raise ValueError("depth contrast must lie in [-1, 1]")
-    axial = F(1, 20)
-    return 1/(F(1, 100)+sum(h*axial/(h+axial)/10 for h in (1-c, 1+c)))
 
 
 def attenuation(earliest, longest, compliance):
@@ -287,7 +279,7 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
           lag_position=(1., -1.), off_position=(1., -1.), neighborhood_radii=None,
           calibration_step_K=0., spread_s=0., spread_uncertainty=None, fraction_allowance=None,
           causal=False, clock_rate=0., shared_clock=False, log_time=False, clock_drift=0.,
-          direct_decay=False):
+          direct_decay=False, spill_fraction=0.):
     x, y = records
     if any("pulse" not in d for d in records):
         return dict(unresolved="missing follow-up")
@@ -335,6 +327,8 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
 
     if not 0 <= clock_drift < float("inf") or (clock_drift and not causal):
         raise ValueError("nonnegative finite clock drift requires causal costs")
+    if not 0 <= spill_fraction <= 1 or (spill_fraction and not causal):
+        raise ValueError("spill fraction in [0,1] requires causal costs")
     if direct_decay and not causal:
         raise ValueError("direct decay requires causal costs")
     if log_time and not shared_clock:
@@ -471,6 +465,14 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                     phase = optimize(fixed+widths, 128)
                 if clock_drift:
                     details.update(clock_rate=clock_rate, clock_drift_per_s=clock_drift)
+                spill = F(0)
+                if spill_fraction:
+                    cutoff = max(F(row["cutoff_s"]) for row in selected)
+                    duration = cutoff+clock_displacement(0, cutoff, clock_rate, clock_drift)
+                    duration += F(neighborhood_radii[1])
+                    spill = max(spill_cost(f["depth_contrast"], duration, 1+rel, spill_fraction)
+                                for f in x["fits"])
+                    details.update(spill_fraction=spill_fraction, spill_cost_K=_range([spill]))
                 if phase is None:
                     result["neighborhood"] = dict(calibration_step_K=calibration_step_K,
                                                   unresolved="no verified expanded basis", **details)
@@ -480,7 +482,7 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                     clock_cost = F(2000, 41)*(1+rel)*clock_displacement(0, last, clock_rate, clock_drift)
                     if clock_rate or clock_drift:
                         details.update(clock_rate=clock_rate, clock_cost_K=_range([clock_cost]))
-                    bound = neighborhood(gap-pulse_cost-clock_cost, rel, p["cap"], *neighborhood_radii)
+                    bound = neighborhood(gap-pulse_cost-clock_cost-spill, rel, p["cap"], *neighborhood_radii)
                     result["neighborhood"] = dict(bound, calibration_step_K=calibration_step_K,
                                                   expanded_deficit_K=_range([gap]), **details)
                 if causal:
@@ -493,6 +495,16 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                         costs.append(causal_costs(p["times_s"], timing, rel, p["cap"],
                                                   neighborhood_radii, shortest, clock_rate, clock_drift,
                                                   direct_contrast=contrast))
+                        if spill_fraction:
+                            cutoff = F(timing["cutoff_s"])
+                            duration = cutoff+clock_displacement(0, cutoff, clock_rate, clock_drift)
+                            duration += F(neighborhood_radii[1])
+                            for j, t in enumerate(p["times_s"]):
+                                latest = F(t)+clock_displacement(0, t, clock_rate, clock_drift)
+                                latest += F(neighborhood_radii[3])
+                                age = max(0, min(duration, latest))
+                                costs[-1][j] += spill_cost(x["fits"][i]["depth_contrast"], age,
+                                                          1+rel, spill_fraction)
                     # Match prediction order: two grids per hypothesis.
                     sums = [a+b for left, right in permutations([c for c in costs for _ in records], 2)
                             for a, b in zip(left, right, strict=True)]
@@ -534,6 +546,8 @@ if __name__ == "__main__":
                    help="also bound calibration changes by static energy and relative time")
     p.add_argument("--shared-clock", action="store_true",
                    help="also propagate the follow-up clock radius through calibration")
+    p.add_argument("--spill-fraction", type=float, default=0.,
+                   help="fraction of direct heater power possibly delivered to the contact patch")
     p.add_argument("--direct-decay", action="store_true",
                    help="use collocated heat step decay in the causal pulse budget")
     p.add_argument("--clock-drift", type=float, default=0.,
@@ -583,5 +597,6 @@ if __name__ == "__main__":
                                    spread_uncertainty=args.spread_uncertainty, fraction_allowance=args.fraction,
                                    causal=args.causal, clock_rate=args.clock_rate,
                                    shared_clock=args.shared_clock, log_time=args.log_time,
-                                   clock_drift=args.clock_drift, direct_decay=args.direct_decay),
+                                   clock_drift=args.clock_drift, direct_decay=args.direct_decay,
+                                   spill_fraction=args.spill_fraction),
                              allow_nan=False))
