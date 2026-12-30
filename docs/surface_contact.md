@@ -1858,8 +1858,7 @@ pressure, so the derivative with respect to p is M. A corner can carry
 load even when all three interior samples are open. In this mode
 `normal_weights_N` are signed coefficients for force transfer and
 `normal_elastic_J` is the integrated penalty energy. Use `pressure_Pa` for
-pointwise pressure. Tangential force, slip, friction heating and pair audit
-remain sampled. Check their sensitivity separately, especially for corners
+pointwise pressure. Tangential force, slip and friction heating remain sampled. Check their sensitivity separately, especially for corners
 and small closed regions. Combine with `clip_heat=True` for pressure-dependent
 thermal exchange.
 
@@ -1873,9 +1872,43 @@ identity leaves the slip and bulk errors open.
 分片积分。闭合区在采样坐标下的质量矩阵为 M，有符号样点压力 p 对应载荷
 系数 M p，边界压力为零，故对 p 导数为 M。三个内点全开时角区仍可能受压。
 normal_weights_N 是传力用有符号系数，normal_elastic_J 为法向罚弹簧积分
-储能，局部压力见 pressure_Pa。切向力、滑移、摩擦热和配对审计仍按样点，
+储能，局部压力见 pressure_Pa。切向力、滑移和摩擦热仍按样点，
 窄小闭合区尤其要另查敏感性。可叠加 clip_heat=True 计算压力相关换热。
 
 上例采用裁切换热和零级积分，撤离阶段相对多边形积分的最大法向力差
 从 0.801 N 降到 10⁻¹² N 以下。耗散由 0.5951 变成 0.5814 µJ。两种裁切
 同时启用时一级积分给出 0.6069 µJ。法向力一致仍不能确定滑移和实体误差。
+
+#### Front coverage and pairing / 前沿覆盖与配对
+
+With `clip_normal=True`, check per patch `shear_cap_N` (integral of μp)
+and `sampled_shear_cap_N` (same quantity by sample weights).
+`unsampled_closed_m2`, `unsampled_compression_N` and
+`unsampled_shear_cap_N` count only triangles with all three sample pressures
+zero. Partly sampled triangles can still misrepresent shear. With
+`pair_limit_m`, `pair_audit.exceeded` now also includes reconstructed
+triangle vertices. The norm of the P1 tangential displacement attains
+its maximum at a vertex. Inspect `corner_max_offset_m` and
+`pair_corner_first_exceeded` (one triple per trace triangle).
+`sample_exceeded`, area and work flags still describe samples only.
+This is a floating point check of discrete states, without a roundoff
+margin or inter-step search.
+
+Run `python -m unittest discover -s tests -p test_front_pair_audit.py`.
+In a synthetic 1 mm closed strip all six coarse samples are open.
+The 2.5 N compression supports a 0.5 N shear cap. The peak offset at
+samples is 2.911 µm but a corner reaches 3.162 µm, exceeding the
+illustrative 3.05 µm limit. Level two detects the excursion but its
+sampled cap is 0.556 N and even the resultant shear exceeds 0.5 N.
+Treat these loads as unresolved. No friction force is rescaled.
+
+启用法向裁切后，逐区对照 μp 积分与样点加权总摩擦上限。unsampled 三项
+仅计三点全开的三角形所漏闭合面积、压力合量和摩擦上限。部分采到仍可能失真。
+启用配对限值时，超限标志也检查各迹三角形的重建角点，因为一次切向位移的模
+在顶点取得最大值。记录当前角点最大值及逐角点首次超限步号。样点标志、面积
+及功仍按样点。仅浮点离散状态检查，无舍入余量或步内搜索。
+
+合成 1 mm 闭合条带，粗网格六点全开，压力合量 2.5 N，摩擦上限 0.5 N。
+样点最大偏移 2.911 µm，角点 3.162 µm 超出示例 3.05 µm 限值。二级细分
+检出偏移，样点上限却达 0.556 N，切向合力也超过 0.5 N，载荷仍未决，
+未缩放摩擦力。

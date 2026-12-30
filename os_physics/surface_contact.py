@@ -152,6 +152,7 @@ def _resultants(patches, index, positions, normals, area, nodal, signed, normal_
         stop = start + np.count_nonzero(index == i)
         region = slice(start, stop)
         closed, force, moment = 0., np.zeros(3), np.zeros(3)
+        hidden_area = hidden_force = compression = 0.
         for j in range(start, stop, 3):
             vertices, pressure = positions[j:j+3], signed[j:j+3]
             if patch.get("nonmatching") or patch.get("interior_level") is not None:
@@ -159,6 +160,10 @@ def _resultants(patches, index, positions, normals, area, nodal, signed, normal_
                 vertices = 2*vertices - vertices.mean(axis=0)
                 pressure = 2*pressure - pressure.mean()
             a, f, first = _clipped_integrals(vertices, pressure)
+            if normal_weights is not None and np.max(signed[j:j+3]) <= 0:
+                hidden_area += a
+                hidden_force += f
+            compression += f
             closed += a
             force += f*normals[j]
             moment += np.cross(first, normals[j])
@@ -172,6 +177,13 @@ def _resultants(patches, index, positions, normals, area, nodal, signed, normal_
             clipped_normal_N=force.tolist(), clipped_normal_moment_Nm=moment.tolist(),
             normal_error_N=(normal_load.sum(axis=0)-force).tolist(),
             normal_moment_error_Nm=(np.cross(positions[region], normal_load).sum(axis=0)-moment).tolist()))
+        if normal_weights is not None:
+            sampled = area[region] @ np.maximum(0., signed[region])
+            summaries[-1].update(shear_cap_N=float(patch["mu"]*compression),
+                                 sampled_shear_cap_N=float(patch["mu"]*sampled),
+                                 unsampled_closed_m2=float(hidden_area),
+                                 unsampled_compression_N=float(hidden_force),
+                                 unsampled_shear_cap_N=float(patch["mu"]*hidden_force))
         start = stop
     return summaries
 
@@ -636,6 +648,8 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
             raise ValueError("pair_limit_m needs one positive distance per patch")
         first = np.full(len(area), -1)
         at_risk = np.zeros(len(patches))
+        if clip_normal:
+            first_corner = np.full(len(area), -1)
     cumulative = np.zeros(len(patches))
     if checkpoint is not None:
         from .contact_history import _checkpoint
@@ -849,6 +863,23 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
                     exceeded=bool(seen.any()), flagged_m2=float(area[seen].sum()),
                     flagged_closed_m2=float(area[seen & (pressure > 0)].sum()),
                     cumulative_flagged_slip_work_J=float(at_risk[i]))
+                if clip_normal:
+                    # The norm of an affine vector attains a maximum at
+                    # a vertex. Reconstruct before taking any norms.
+                    offsets = tangent[group].reshape(-1, 3, 3)
+                    patch = patches[i]
+                    if patch.get("interior_level") is not None or patch.get("nonmatching"):
+                        offsets = 2*offsets-offsets.mean(axis=1, keepdims=True)
+                    norms = np.linalg.norm(offsets, axis=2).ravel()
+                    old = first_corner[group]
+                    old[(old < 0) & (norms > limits[i])] = step_id
+                    first_corner[group] = old
+                    audit = total["pair_audit"]
+                    audit.update(sample_exceeded=audit["exceeded"],
+                                 corner_max_offset_m=float(norms.max()),
+                                 exceeded=bool(audit["exceeded"] or (old >= 0).any()))
+            if clip_normal:
+                history[-1]["pair_corner_first_exceeded"] = first_corner.tolist()
         if clip_normal:
             history[-1].update(normal_weights_N=normal_weights.tolist(),
                                normal_elastic_J=float(-.5*(normal_weights @ opening)))
