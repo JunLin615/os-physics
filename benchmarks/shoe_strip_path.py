@@ -11,7 +11,7 @@ from .shoe_strip_transfer import replay
 def path(steps=2, bins=1, chords=1, *, level=0, force_level=1, n=4,
          platen_K=10., tolerance_K=1e-12, iterations=12, fronts=None, capture=None, share=.5,
          force_fronts=None, sample_normal=False, report_slip=False, platen=None,
-         relaxation=.5, mechanical_iterations=80):
+         relaxation=.5, mechanical_iterations=80, local=False):
     """Iterate the complete final 1 ms, replaying each prefix from cold anchors."""
     if (any(type(k) is not int or k < 1 for k in (iterations, steps, bins, chords))
             or not 0 < tolerance_K < math.inf or not math.isfinite(platen_K)):
@@ -45,7 +45,7 @@ def path(steps=2, bins=1, chords=1, *, level=0, force_level=1, n=4,
             # history on the quadrature points of the current segment.
             heat = replay(rows[:j+1], bins, level, n, slip=True, fields=True,
                           chords=chords, duration_s=.001/steps, fronts=fronts, share=share,
-                          shoe_K=target[j-1], platen_K=plate)
+                          shoe_K=target[j-1], platen_K=plate, local=local)
             target[j] = heat["shoe_rise_K"]
             plate = heat["platen_rise_K"]
             if sheets is not None:
