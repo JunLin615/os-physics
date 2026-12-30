@@ -2173,3 +2173,88 @@ the discrepancy comes from time or spatial truncation.
 非负延拓。用全 128 项时，保留系数修正下限约为 2.24e−11 与
 1.22e−10 K。只核对存储向量，未约束求解过程舍入和连续解，也未区分
 时间与空间截断的影响。
+
+### Bound the omitted exchange / 约束截断换热
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_partner_tail test_partner_positivity test_partner_cosine test_partner_normal
+for n in 32 64 128; do
+    python -Werror -m benchmarks.shoe_partner_tail --count "$n" --bins 512
+done
+```
+
+Hold the midpoint clock, half-space kernel, sheet and uniform z model fixed.
+Compare n modes (0 through n−1) with all y modes on **that clock**.
+Write H for the binned surface response to net flux, G for exchange,
+P for projection on retained modes, and F for deposited flux. For the
+computed surface vector Tₙ and its omitted response r,
+
+    Tₙ = P H (F − G Tₙ)
+    r  = (I − P) H (F − G Tₙ)
+    T − Tₙ = r − H G r + (H G)² r − …
+
+Use each body's maximum over time of spatial RMS on its whole surface,
+then add the two norms. Shift and restriction to overlap do not increase
+either spatial norm. With h = 10⁴ W/(m² K) and duration t = 0.001 s, the
+nonnegative impulse kernels give mode gains bounded by
+S₀ = 2√(t/(π k Cᵥ)), P₀ = t/1000, and for j > 0 by
+min(S₀,A/j), min(P₀,B/j²) with A = L/(π k), B = L²/(π² α 1000).
+Here k = 10, Cᵥ = 10⁶ and α = 10⁻⁵ in SI. These upper bounds also apply
+to entire mode bands starting at j since the kernels decrease pointwise
+with mode index. Hence η = h(S₀ + P₀) < 0.123 bounds HG.
+
+固定中点时钟、半空间核、薄板和 z 向均匀假设，在**同一时钟**上比较
+前 n 项和全部 y 模态。H 为分段热流响应，G 为换热，P 投影至保留项，
+F 为输入热流，r 是已有近似的遗漏响应。两物体分别取全表面均方根的
+时间最大值，再相加。平移和限制到重叠区不会增大空间范数。利用核非负
+且随模态序号逐点递减，上列增益也约束以 j 起始的整组模态。HG 的范数
+不超过 η。
+
+Let J be the peak midpoint RMS temperature jump extended by zero outside
+overlap. Let q be cap times speed times yield distance divided by L, and
+s the shoe fraction. Since the normalized cosine amplitude is at most √2,
+the two absolute omitted coefficients at k ≥ n sum to at most c/k, where
+
+    c = √2 [ A (s q + h J) + (B/n) ((1−s) q + h J) ].
+
+Set d = √(1/n + 1/n²). The sum of the two tail RMS norms is at most cd.
+For a retained j > 0 the normalized overlap product with omitted k has
+magnitude at most 2k/[π(k²−j²)]. For two modes on the same body both
+sines vanish at one end of the interval. For modes on different bodies
+one sine vanishes at each end. In either case the integrated numerator
+is bounded by k+j ≤ 2k. For j = 0 use √2/(πk). Thus the restricted jump
+of r has low coefficients bounded by
+
+    b₀ = c √2 d²/π
+    bⱼ = c/(πj) Σ 1/i,   i = n−j,…,n+j−1.
+
+Here the sum follows by telescoping 1/(k²−j²). Bound the high band by cd.
+Apply the mode gains to h times this vector (last slot for the entire
+high band) to bound z = HG r. The direct outflow bound is h L² t b₀.
+For z use overlap indicator coefficients bounded by 1 for the mean,
+√2/(πj) for low positive modes and √2 d/π for the high band in RMS.
+The remaining terms cost at most h L² t η ‖z‖/(1−η).
+
+J 为重叠区外补零的中点温差均方根峰值。q 为剪切限值乘速度、屈服距离
+再除以 L，s 为垫块份额。遗漏第 k 项的两路绝对值和不超过 c/k，尾部
+两范数和不超过 cd。同侧模态的重叠积分在一端两个正弦都为零，异侧则
+各有一个正弦在一端为零。因此 k>j>0 时积的积分绝对值不超过
+2k/[π(k²−j²)]。均值另用 √2/(πk)。对 1/(k²−j²) 裂项求和得到以上 b。
+低阶用 b、高阶整体用 cd，乘 h 和各阶增益约束 z。直接流出项用 b₀，
+第一次反馈按重叠指示函数系数约束，后续用几何级数。以上仅针对分段
+模型，假设有限模态解和 J 正确，浮点计算未作外向舍入。
+
+| Modes 模态 | Outgoing 流出 nJ | Direct 直接 | First exchange 首次反馈 | Rest 后续 | Radius 半径 nJ |
+|---:|---:|---:|---:|---:|---:|
+| 32 | 42.0005 | 61.084 | 34.486 | 15.458 | 111.028 |
+| 64 | 43.7769 | 29.937 | 16.047 | 6.639 | 52.623 |
+| 128 | 45.0008 | 14.885 | 7.748 | 3.017 | 25.651 |
+
+Only 128 modes exclude zero for omitted y modes alone among these runs.
+This assumes the finite solve and J are accurate. Values are rounded
+for display, without interval arithmetic. No time, geometry, floating
+point or mechanical feedback error is included. This integrated bound
+does not establish local positivity.
+三档中仅 128 项在只计 y 向截断时排除零。未计时间、几何、浮点及
+力学反馈误差。累计读数的界不能证明局部非负。

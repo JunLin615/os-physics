@@ -46,16 +46,18 @@ def study(count=32, bins=128, distance=.002, share=.8723134332533325):
     R = response(half, rates)
     memory = np.diff(R, axis=0)
     power = np.empty((bins, len(rates)))
-    out = work = defect = 0.
+    out = work = defect = peak = 0.
     fractions = np.repeat([share, 1-share], count)
 
     def solve(t, past, H, duration):
-        nonlocal out, work, defect
+        nonlocal out, work, defect, peak
         G, load = project(count, distance-speed*t, distance)
         Q = speed*load*fractions
         # T = past + H (Q - G T), diagonal H per mode.
         T = np.linalg.solve(np.eye(len(H))+H[:, None]*G, past+H*Q)
         exchange = G @ T
+        # RMS jump over the full area, extended by zero off the overlap.
+        peak = max(peak, float(np.sqrt((T @ exchange)/1e4)))
         out += exchange[0]*duration*L**2
         work += (Q[0]+Q[count])*duration*L**2
         defect += abs(exchange[0]+exchange[count])*duration*L**2
@@ -77,7 +79,8 @@ def study(count=32, bins=128, distance=.002, share=.8723134332533325):
     field = basis @ end.reshape(2, count).T
     return dict(modes_per_body=count, bins_after_ramp=bins, distance_m=distance, share=share,
                 reset_minus_carried=dict(work_J=float(work), shoe_out_J=float(out),
-                                         exchange_defect_J=float(defect), end_modal_K=end.tolist(),
+                                         peak_jump_rms_K=peak, exchange_defect_J=float(defect),
+                                         end_modal_K=end.tolist(),
                                          end_min_1001_K=field.min(axis=0).tolist(),
                                          sheet_balance_J=float(1e3*L**2*end[count]-(1-share)*work-out)))
 
