@@ -1056,3 +1056,53 @@ band_K 和 independent_nm。浴温增量限 0 至 0.1 开，间隙增量限
 7 秒右间隙至少 0.533 纳米。次例独立改变 ±40 皮米（不加额外
 2 皮米），1 毫开误差范围只覆盖到约 6.5117 秒，触碰未决。
 同样限前述正则支路及运算假设。
+
+### Separate static branches at a save / 保存点逐支路复核
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.axial_continuum_bound --match --hz 1024 --gap-nm 4 --band-K .0001 --independent-nm .04 --limit .002
+```
+
+Each snapshot adds static, retaining the original norm estimate.
+Enumerate all eight candidate active sets A. Set reference force f
+equal to trial force on A and zero elsewhere. At this reference let
+g denote slack evaluated with a trial mean. If δ is the true mean
+error and S=diag(400 exp(βf)), the actual active force change is
+
+```text
+−(H_AA − D)⁻¹ (g − Sδ)_A .
+```
+
+D contains the force secant slopes of expansion at the true U,
+each between zero and 400·321·β. The branch box applies on the
+whole secant. Add H times the change to (g−Sδ) on inactive rows.
+For fixed data each resulting component is a ratio of multi-affine
+functions of the diagonal entries by Cramer's rule. The denominator
+stays positive by the compliance bound. Thus extrema occur at corners,
+since a linear fractional function on each coordinate is monotone
+or constant. At each corner retain the paired gap and mean vertices
+and apply the Euclidean error ball to the combined row. Add 2e−10 K
+to E for the norm of detached series tails. Discard a set only if
+some required nonnegative quantity has negative upper bound. Retained
+sets need not all be attainable. The hull can include zero even if
+one candidate has positive load.
+
+For the preceding independent ±40 pm case, the 1 mK tube still ends
+before 7 s. A separate run using 2 mK as bootstrap radius reaches
+7.208 s with E about 1.4463 mK at 7 s. At that save the old slack
+lower bound is about −0.428 nm. Only the centre-loaded set survives
+and right clearance is in [1.3528,2.6474] nm. The radius controls the
+error propagation argument. It is independent of the 0.5 nm design
+comparison. All results retain the regularity and arithmetic assumptions.
+
+保存点保留原范数界，另枚举八种接触组合。仅在候选受力分量保留
+试算力，其余参考力置零。按真实变换均温对膨胀量作力的割线展开，
+斜率对角阵 D 的元素在零与 400·321·β 之间。受力变化如上式，
+其余余隙另加 H 乘力变化。按克拉默法则各输出是关于斜率逐变量
+仿射的两个量之比，分母为正，逐变量单调或恒定，故只查角点。
+保留间隙与温度的成对顶点，对组合后的行施加欧氏误差球，另加
+2e−10 开覆盖自由解均温级数尾项。仅在某项上界为负时排除组合，
+留下的组合未必全都可达。独立 ±40 皮米例，原 1 毫开范围仍未到
+7 秒。另用 2 毫开作传播假设半径，7 秒时 E 约 1.4463 毫开，
+原余隙下界 −0.428 纳米。逐支路仅剩中杆受力，右间隙范围
+[1.3528,2.6474] 纳米。设计比较仍取 0.5 纳米，正则与运算假设同前。

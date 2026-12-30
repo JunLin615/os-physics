@@ -5,6 +5,7 @@ import json
 import numpy as np
 
 from .axial_continuum import trial
+from .axial_snapshot import classify
 from .axial_defect import BETA, FMAX, GAIN, H, TEMP
 
 
@@ -148,7 +149,9 @@ def study(hz=128, bath_K=.01, limit=.001, match=False, *, gap_nm=0., band_K=0.,
                           for x in family])
             residual = np.linalg.norm(np.where(v == 0, np.maximum(0, -g), abs(g)), axis=1).max()+1e-7
             radius = gain*(residual+TEMP*error)
-            rows.append(dict(time_s=(i+1)/hz, error_K=error, trial_N=v.tolist(),
+            static = classify(v, [300+x["mean"][i+1] for x in family],
+                              [x["gap_nm"] for x in family], error+2e-10)
+            rows.append(dict(static=static, time_s=(i+1)/hz, error_K=error, trial_N=v.tolist(),
                              radius_N=radius, right_slack_lower_nm=g[:, 2].min()-margin[2]*radius
                              -TEMP*error-1e-7))
     return dict(gap_nm=gap_nm, band_K=band_K, slope_nm_K=slope_nm_K, independent_nm=independent_nm,
