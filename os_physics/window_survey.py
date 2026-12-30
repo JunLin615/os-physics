@@ -34,13 +34,20 @@ def solve(window, frame, wavelength_m, csv_text, source, kind, shared_m=None, re
     if len(ids) <= columns:
         raise ValueError("need residual degrees of freedom after datum removal")
     covariance = np.diag(sigma**2)
+    common_variance = 0.
     for label, term in (shared_m or {}).items():
         if not label.strip() or set(term) != set(ids):
             raise ValueError("each shared calibration mode needs one response per id")
         vector = np.asarray([term[i] for i in ids],float)
         if vector.shape != sigma.shape or not np.isfinite(vector).all():
             raise ValueError("use finite signed shared shifts in m")
-        covariance += np.outer(vector,vector)
+        # A uniform random piston lies exactly in the fitted design.
+        # Keep it out of C so sigma² survives even when it is below
+        # one ULP of the common variance. Never round near-uniform modes.
+        if np.all(vector == vector[0]):
+            common_variance += float(vector[0])**2
+        else:
+            covariance += np.outer(vector,vector)
     try:
         lower = np.linalg.cholesky(covariance)
     except np.linalg.LinAlgError as exc:
@@ -50,6 +57,17 @@ def solve(window, frame, wavelength_m, csv_text, source, kind, shared_m=None, re
     difference = values-predicted
     design = np.column_stack((np.ones(len(ids)),xy-center))[:,:columns]
     whitened = np.linalg.solve(lower,difference)
+    raw_chi_square = float(whitened @ whitened)
+    if common_variance:
+        # In whitened coordinates only the common direction changes
+        # variance. A subtractive Woodbury quadratic loses the small tail.
+        axis = np.linalg.solve(lower, np.ones_like(values))
+        length = np.linalg.norm(axis)
+        axis /= length
+        amplitude = axis @ whitened
+        remainder = whitened-amplitude*axis
+        adjusted = amplitude/np.hypot(1., np.sqrt(common_variance)*length)
+        raw_chi_square = float(remainder @ remainder + adjusted**2)
     correction = np.zeros_like(values)
     datum = {}
     variance = np.diag(covariance).copy()
@@ -63,13 +81,17 @@ def solve(window, frame, wavelength_m, csv_text, source, kind, shared_m=None, re
         correction = design @ fitted
         projected = design @ gain
         variance -= (projected**2).sum(axis=1)
+        fitted_covariance = gain @ gain.T
+        fitted_covariance[0,0] += common_variance
         datum = dict(center_m=center.tolist(), piston_m=float(fitted[0]),
-                     path_gradient=fitted[1:].tolist(), covariance=(gain @ gain.T).tolist())
+                     path_gradient=fitted[1:].tolist(), covariance=fitted_covariance.tolist())
+    else:
+        variance += common_variance
     residual = difference-correction
     scaled = np.linalg.solve(lower,residual)
     return dict(source=source, kind=kind, frame=frame, wavelength_m=wavelength_m,
                 ids=ids, xy_m=xy.tolist(), predicted_m=predicted.tolist(), raw_m=difference.tolist(),
-                raw_chi_square=float(whitened @ whitened), datum=datum, remove=remove,
+                raw_chi_square=raw_chi_square, datum=datum, remove=remove,
                 residual_m=residual.tolist(), residual_sigma_m=np.sqrt(np.maximum(variance,0)).tolist(),
-                chi_square=float(scaled @ scaled), dof=len(ids)-columns,
+                chi_square=float(scaled @ scaled) if columns else raw_chi_square, dof=len(ids)-columns,
                 rms_m=float(np.sqrt(np.mean(residual**2))))
