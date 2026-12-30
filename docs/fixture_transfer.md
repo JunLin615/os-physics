@@ -2797,3 +2797,39 @@ integration and spatial errors remain unresolved.
 +0.00007767 nrad，最小值 −0.00004305 nrad 在窗口内部。力学厚度层数
 加倍时同窗平均为 +0.00001375 nrad。极值限于合成变化量的插值路径，
 时间推进与空间误差仍未决。
+
+### Common trigger uncertainty / 共同触发时刻的不确定性
+
+```sh
+for axis in mechanical_layers thermal_plane; do
+  OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m benchmarks.fixture_pulse_exposure "$axis" > "../$axis.json"
+  python -m benchmarks.fixture_gate "../$axis.json" 0 4e-6 1.5e-6
+done
+```
+
+Allow the same trigger time in all four histories to vary from 0 to
+4 µs with a fixed 1.5 µs exposure. Use the stored angles, rates and
+times as exact binary inputs. Split at every knot and every knot minus
+the width. On each trigger interval the exposure mean is a cubic since
+each endpoint integrates a quadratic. Interpolate its four Bernstein
+coefficients in rational arithmetic and bound the signed mean by their
+range. Compare with actual endpoint values and bisect the interval with
+the larger remaining extreme-value gap until both gaps fit the requested
+tolerance. Return outward floating intervals even if the budget runs out.
+The sampled triggers witness inner estimates and need not be optimizers.
+
+For thermal in-plane refinement the minimum lies between −0.000038902
+and −0.000038901 nrad. The maximum is still negative. For mechanical
+layer refinement the minimum is positive. The enclosure applies only to
+the supplied interpolants. Errors in the trajectories, their subtraction,
+the clock model and the exposure width are outside the calculation.
+
+四条轨迹的共同触发时刻在 0–4 µs 内变化，曝光宽度固定 1.5 µs。
+把存储的角度、角速度及时间视为精确二进制输入。在每个节点及节点减
+曝光宽度处分段。两个端点分别积分二次多项式，故均值对触发时刻分段
+三次。用有理数插值得到四个 Bernstein 系数，用其范围包围有符号均值。
+与区间端点值比较，优先二分极值缺口较大的区间，直至两端均满足容差。
+耗尽预算也返回向外舍入区间，采样触发时刻只提供内估计。
+面内热网格加密时最小值介于 −0.000038902 与 −0.000038901 nrad，
+最大值仍为负。力学层数加倍时最小值为正。此包围只适用于给定插值，
+未计轨迹计算及相减、时钟模型和曝光宽度误差。
