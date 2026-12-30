@@ -22,9 +22,14 @@ def controls(poly, start, stop):
 
 
 def profiles(corner):
-    t, fields, coeff = exact_trials(True, corner, (1, 1), False)
-    nominal = np.full(3, Q())
-    changes = np.full((2, 8, 3), Q())
+    return trial_profiles(*exact_trials(True, corner, (1, 1), False))
+
+
+def trial_profiles(t, fields, coeff, local=None):
+    """Optionally track a separate single-corner lift energy."""
+    count = 3 if local is None else 4
+    nominal = np.full(count, Q())
+    changes = np.full((2, 8, count), Q())
     for cell, y, z in product(range(6), range(t), range(t)):
         patch = corrections(cell, y, z, coeff, t)
         movable = cell in (2, 3)
@@ -35,6 +40,10 @@ def profiles(corner):
             terms = integrated(raw-patch, E, nu, t, primitive=movable)
             center = terms[..., 0, 1]/2-direct[..., 0, 1]
             row = np.stack([center, terms[..., 0, 0], terms[..., 1, 1]], axis=-1)
+            if local is not None:
+                lift = base(cell, y, z, local, True, E, nu, t, material=material)
+                energy = integrated(lift, E, nu, t, primitive=movable)[..., 1, 1]
+                row = np.concatenate([row, energy[..., None]], axis=-1)
             if material == cell//3:
                 nominal += row.sum(axis=0) if movable else row
             if movable:
@@ -46,12 +55,15 @@ def profiles(corner):
     return changes
 
 
-def envelope(changes, tolerance_um, corner):
+def control_hull(changes, tolerance_um):
     span = Q(tolerance_um)*Q(3, 10000)
     if not 0 <= span <= 1:
         raise ValueError("interface must stay within adjacent axial cells")
-    hull = np.vstack([controls(changes[0], 1-span, Q(1)), controls(changes[1], Q(), span)])
-    c, a, b = hull.T
+    return np.vstack([controls(changes[0], 1-span, Q(1)), controls(changes[1], Q(), span)])
+
+
+def envelope(changes, tolerance_um, corner):
+    c, a, b = control_hull(changes, tolerance_um).T
     square = max(a)*max(b)/4
     scale = 1 << 100
     radius = Q(isqrt(int(square*scale**2))+1, scale)

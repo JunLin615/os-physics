@@ -4524,3 +4524,36 @@ subtraction would not determine the first sign. The result assumes
 one symmetric load and interface. It does not imply monotonicity at
 all intermediate sizes. 前两种单独区间重叠，独立相减不能判断首组
 符号。只对同一对称载荷和界面成立，未证中间所有尺寸单调。
+
+### One moving interface with asymmetric heating / 移动界面与非对称温差
+
+Run `OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.layer_joint`.
+For each flat interface the nominal problem remains symmetric across
+the transverse midplanes. Enclose the nominal reading with the four-corner
+average, then bound the response to an arbitrary pointwise temperature
+error with the low-y, low-z lift. For the difference use the signed,
+area-normalized combination in **both** calculations. The same error
+field and interface apply to both readings.
+
+Carry the squared norm of that single-corner lift as a fourth polynomial
+in the interface calculation. Multiply its Bernstein upper bound by the
+maximum of Σ V α² 3E/(1−2ν) at the two extreme cuts (affine volumes).
+The square root divided by the reference area bounds sensitivity in Pa/K.
+This is a synthetic continuum enclosure, conditional on the prescribed
+temperature band everywhere, perfect bonding and the stated material laws.
+
+每个平面界面位置的标称热场仍横向对称。标称值用四角平均，任意逐点
+温差的影响用低 y、低 z 单角提升。比较两测区时，两步均用按面积归一的
+带符号组合，界面和温差场共用。单角提升能量随界面位置的多项式取
+Bernstein 上界，乘以两端位置热本征应变能量系数较大者（体积线性变化），
+开方除参考面积得灵敏度上界。仅限合成连续体、指定逐点温差带、完美粘接
+和既定材料，并非点峰应力。
+
+| ±µm | ±mK | 2.5 mm square MPa / 方形 | square minus 2.5×5 mm MPa / 方减长 |
+|---|---|---|---|
+| 1 | 1 | [−17.565,−7.580] | [−6.717,−0.015] |
+| 10 | 1 | [−17.762,−7.384] | [−6.849,0.117] |
+| 100 | 10 | [−20.018,−5.132] | [−8.297,1.564] |
+| 1000 | 10 | [−29.007,3.770] | [−14.286,7.539] |
+
+An interval spanning zero leaves the sign open. 跨零未证明会换号。
