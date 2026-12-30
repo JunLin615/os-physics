@@ -20,7 +20,29 @@ def _cascade(x, y):
             gammainc(2, a)+a*old*_ramp(d))
 
 
-def _series(grid, geometry, limits, counts, result, extra_power_W, lag):
+def _cascade_mean(x, y):
+    """Average cascade weights over one interval, including coincident rates."""
+    a, b = np.minimum(x, y), np.maximum(x, y)
+    # Divided difference of exprel(-x) and exprel(-y), times b.
+    scaled = gammainc(2, a)/a + np.exp(-a)*_ramp(b-a)
+    target = _ramp(a)-(a/b)*scaled
+    small = b < .1
+    if np.any(small):
+        # Integral of xy exp(-xs-yt) over s,t>=0, s+t<=u<=1.
+        u, v = a[small], b[small]
+        weight = np.full_like(u, 1/6)
+        term = np.ones_like(u)
+        coefficient = 1/6
+        for n in range(1, 10):
+            term = term*u+v**n
+            coefficient /= -(n+3)
+            weight += term*coefficient
+        target = np.array(target)
+        target[small] = u*v*weight
+    return exprel(-y), (y/b)*scaled, target
+
+
+def _series(grid, geometry, limits, counts, result, extra_power_W, lag, initial):
     """Mixed-boundary box means for uniform k and constant generation per cell."""
     faces = grid.get("faces", {})
     if (not isinstance(counts, (list, tuple)) or len(counts) != 3
@@ -123,7 +145,9 @@ def _series(grid, geometry, limits, counts, result, extra_power_W, lag):
         if lag is not None:
             indicated = np.zeros_like(stiffness)
             lag_tail = 0.
-            row.update(indicated_rise_K=[0.], indicated_radius_K=[0.])
+            memory = (bath if initial is None else initial)-bath
+            row.update(indicated_rise_K=[memory], indicated_radius_K=[0.],
+                       interval_mean_rise_K=[], interval_mean_radius_K=[])
         if extra_power_W is None:
             target, radius = project(source)
         for i, dt in enumerate(np.diff(result["times_s"])):
@@ -134,13 +158,19 @@ def _series(grid, geometry, limits, counts, result, extra_power_W, lag):
             phase = -dt/cap.flat[0]
             if lag is not None:
                 y = dt/lag
+                a, b, c = _cascade_mean(-phase*stiffness, y)
+                mean = a*(indicated.sum()+memory)+(b*modes+c*target).sum()
+                row["interval_mean_rise_K"].append(float(mean))
+                a, b, c = _cascade_mean(-phase*cutoff, y)
+                row["interval_mean_radius_K"].append(float(a*lag_tail+b*tail+c*radius))
+                memory *= np.exp(-y)
                 a, b, c = _cascade(-phase*stiffness, y)
                 indicated = a*indicated+b*modes+c*target
                 # Convolution with the nonnegative probe kernel preserves
                 # monotonicity of the decay and source bounds in eigenvalue.
                 a, b, c = _cascade(-phase*cutoff, y)
                 lag_tail = max(a, np.exp(-500.))*lag_tail+max(b, np.exp(-500.))*tail+c*radius
-                row["indicated_rise_K"].append(float(indicated.sum()))
+                row["indicated_rise_K"].append(float(indicated.sum()+memory))
                 row["indicated_radius_K"].append(float(lag_tail))
             modes = np.exp(phase*stiffness)*modes-np.expm1(phase*stiffness)*target
             tail = float(np.exp(max(-500., phase*cutoff))*tail-np.expm1(phase*cutoff)*radius)
@@ -159,7 +189,7 @@ def observe(grid, result, probes, series_allowed, extra_power_W):
     output = {}
     for name, box in probes.items():
         if (not isinstance(name, str) or not name.strip() or not isinstance(box, dict)
-                or set(box)-{"modes_xyz", "lag_s"} != {"frame", "low_m", "high_m"}
+                or set(box)-{"modes_xyz", "lag_s", "initial_indicated_K"} != {"frame", "low_m", "high_m"}
                 or box["frame"] != geometry["frame"]):
             raise ValueError("specify named grid_probes with low_m, high_m and matching frame")
         ends = np.asarray([box["low_m"], box["high_m"]], float)
@@ -187,20 +217,32 @@ def observe(grid, result, probes, series_allowed, extra_power_W):
         if "history_K" in result:
             row["history_K"] = [float(w @ np.asarray(t)[ids]) for t in result["history_K"]]
         lag = box.get("lag_s")
+        initial = box.get("initial_indicated_K")
+        if "initial_indicated_K" in box and ("lag_s" not in box or
+                type(initial) not in (int, float) or not 0 <= initial < np.inf):
+            raise ValueError("initial_indicated_K requires lag_s and finite nonnegative kelvin")
         if "lag_s" in box:
             if ("history_K" not in row or type(lag) not in (float, int) or not 0 < lag < np.inf):
                 raise ValueError("lag_s requires a transient and positive finite time constant")
             history = row["history_K"]
-            signals = [history[0]]
+            if initial is None:
+                initial = history[0]
+            signals = [initial]
+            means = []
             for i, dt in enumerate(np.diff(result["times_s"])):
                 y = dt/lag
+                # Integral of the lagged response to a linear ramp.
+                slope = (.5-_ramp(y)/y if y >= .01 else
+                         y*(1/6-y*(1/24-y*(1/120-y*(1/720-y/5040)))))
+                means.append(float(signals[-1]+_ramp(y)*(history[i]-signals[-1])
+                                   +slope*(history[i+1]-history[i])))
                 signal = (signals[-1]-np.expm1(-y)*(history[i]-signals[-1])
                           +_ramp(y)*(history[i+1]-history[i]))
                 signals.append(float(signal))
-            row.update(lag_s=lag, indicated_K=signals)
+            row.update(lag_s=lag, indicated_K=signals, interval_mean_K=means)
         if "modes_xyz" in box:
             if not series_allowed:
                 raise ValueError("series requires only grid generation, interval powers and face data")
-            row["series"] = _series(grid, geometry, limits.T, box["modes_xyz"], result, extra_power_W, lag)
+            row["series"] = _series(grid, geometry, limits.T, box["modes_xyz"], result, extra_power_W, lag, box.get("initial_indicated_K"))
         output[name] = row
     return output

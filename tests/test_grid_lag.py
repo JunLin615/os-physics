@@ -41,3 +41,36 @@ class Lag(unittest.TestCase):
             probe["lag_s"] = invalid
             with self.assertRaisesRegex(ValueError, "lag_s"):
                 solve(data)
+
+    def test_mean_weights(self):
+        from os_physics._grid_probes import _cascade_mean
+        ctx = mp.clone()
+        ctx.dps = 70
+        for x, y in ((1., 1.), (.001, .0010000000001), (1e-12, 1e-12),
+                     (1.e-8, 10.), (1., 1.e-9), (10., 2.), (.099, .097)):
+            gen = ctx.matrix([[-x, 0, x, 0], [y, -y, 0, 0],
+                              [0, 0, 0, 0], [0, 1, 0, 0]])
+            exact = ctx.expm(gen)
+            weights = [float(exact[3, i]) for i in (1, 0, 2)]
+            np.testing.assert_allclose(_cascade_mean(x, y), weights, rtol=2e-12, atol=0.)
+
+    def test_memory_on_unequal_intervals(self):
+        data = case(2, "exponential", 1, .5e-9)
+        data["times_s"] = [0., .25e-9, 1e-9, 1.9e-9, 2e-9]
+        probe = data["grid_probes"]["sensor"]
+        baseline = solve(data)["grid_probes"]["sensor"]
+        probe["initial_indicated_K"] = 301.
+        warm = solve(data)["grid_probes"]["sensor"]
+        u = np.array(data["times_s"])/probe["lag_s"]
+        for a, b, key in ((baseline, warm, "interval_mean_K"),
+                          (baseline["series"], warm["series"], "interval_mean_rise_K")):
+            np.testing.assert_allclose(np.subtract(b[key], a[key]), -np.diff(np.exp(-u))/np.diff(u),
+                                       rtol=0., atol=2e-13)
+        coarse = solve(case(1, "exponential", 1, .5e-9))["grid_probes"]["sensor"]["series"]
+        for k in ("interval_mean_rise_K", "interval_mean_radius_K"):
+            joined = (np.diff(u)*baseline["series"][k]).reshape(2, 2).sum(axis=1)/2
+            np.testing.assert_allclose(joined, coarse[k], rtol=1.e-12)
+        for bad in (True, -1., np.inf, None):
+            probe["initial_indicated_K"] = bad
+            with self.assertRaises(ValueError):
+                solve(data)

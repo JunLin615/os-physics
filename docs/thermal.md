@@ -689,3 +689,34 @@ V 为绝对跳变之和，另计定温端绝对值。第 j 项系数绝对值至
 各自总范数的较小值，再乘积求和，并用原总范数乘积封顶。只替换分子，
 保留统一特征值下界。提高下界时须重算瞬态因子，直接按特征值比缩小
 旧瞬态半径可能低估误差。
+
+### Detector memory and variable windows / 探头记忆与变窗
+
+```sh
+python -m benchmarks.cube_pulse --lag-s 5e-10 --initial-indicated-k 300.001 --exact-grid --scale 2 | os-physics - --fields grid_probes/sensor/interval_mean_K,grid_probes/sensor/series/interval_mean_rise_K
+```
+
+With lag, set optional `initial_indicated_K` to a nonnegative reading
+at the first save. This leaves the thermal field unchanged. Each
+successive pair of saves gives one window, possibly of unequal length.
+Combine adjacent means and radii with duration weights. The grid
+interpolant gives `interval_mean_K` in absolute kelvin. The series
+gives `interval_mean_rise_K` relative to the bath, with truncation
+radius `interval_mean_radius_K`. The first synthetic 1 ns means above
+rise by 1.20642 and 1.55390 mK respectively.
+
+For F(u)=(1−exp(−u))/u, mean weights on old indication and incoming
+thermal mode are F(y) and y[F(x)−F(y)]/(y−x), using the derivative
+limit. The new target takes the remainder. At small rates integrate
+xy exp(−xs−yt) on 0≤s,t, s+t≤u≤1 by Taylor expansion through degree
+nine in the exponential. Positivity of averaging preserves the tail
+comparison. An initial offset contributes its value times F(y) on
+the first interval and decays by exp(−y) before the next one.
+
+滞后测区可用 initial_indicated_K 指定首个保存时刻的非负示值，热场不变。
+相邻保存点构成一窗，窗长可变，合并时按时长加权均值与半径。网格插值
+interval_mean_K 是绝对温度，级数 interval_mean_rise_K 相对热浴，
+interval_mean_radius_K 仅计截断。合成首窗 1 ns 分别升高 1.20642、
+1.55390 mK。旧示值和原热模态的平均权重如上式，相等速率取导数极限，
+余量分给新稳态目标。小速率用指数的九次展开积分。正权平均保持余项界。
+初始偏移首窗贡献乘 F(y)，进入下一窗前衰减至原来的 exp(−y)。
