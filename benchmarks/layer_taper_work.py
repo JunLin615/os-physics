@@ -34,7 +34,7 @@ def shape(b):
     return np.column_stack((b*(2*b-1), 4*b*np.roll(b, -1, axis=1)))
 
 
-def project(vertices, triangles, edges, dy, dz):
+def trace_system(vertices, triangles, edges, dy, dz, functions=shape):
     """L2 projection onto the continuous P2 trace using one shared mass matrix."""
     mid = {tuple(sorted(pair)): len(vertices)+i for i, pair in enumerate(edges)}
     nodes = np.vstack((vertices, vertices[edges].mean(axis=1)))
@@ -42,8 +42,9 @@ def project(vertices, triangles, edges, dy, dz):
     index = np.cumsum(keep)-1
     mass = np.zeros((keep.sum(), keep.sum()))
     load = np.zeros(len(mass))
+    support = np.zeros(len(mass))
     points, weights = quadrature()
-    basis = shape(points)
+    basis = functions(points)
     for ids in triangles:
         dofs = index[list(ids)+[mid[tuple(sorted(pair))] for pair in zip(ids, np.roll(ids, -1))]]
         face = vertices[ids, 1:]
@@ -64,7 +65,13 @@ def project(vertices, triangles, edges, dy, dz):
             triangle = np.array([poly[0], b, c])
             local = points @ triangle
             w = taper(*(local @ face).T, dy, dz)
-            load[dofs] += jac*abs(np.linalg.det(triangle))*(shape(local).T @ (w*weights))
+            load[dofs] += jac*abs(np.linalg.det(triangle))*(functions(local).T @ (w*weights))
+            support[dofs] += jac*abs(np.linalg.det(triangle))*(functions(local).T @ weights)
+    return mass, load, support
+
+
+def project(vertices, triangles, edges, dy, dz):
+    mass, load, _ = trace_system(vertices, triangles, edges, dy, dz)
     values = np.linalg.solve(mass, load)
     if not np.allclose(mass @ values, load, atol=1e-19, rtol=1e-12):
         raise ArithmeticError("unresolved trace projection")
