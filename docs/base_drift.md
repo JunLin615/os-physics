@@ -7474,3 +7474,38 @@ endpoint_change_m 直接使用终点减起点的权向量，同钟同初始示�
 分别为 [−30.91,−27.57] 与 [2.077,2.841] nm，反号仍在。粗网格
 保留八模态时为 [−35.71,−32.45] nm，计入遗漏项后估计完整响应为
 [−34.99,−23.05] nm。该界不能跨网格使用。
+
+### Rotate the response with the patch / 让响应随测区转向
+
+```sh
+python -Werror -m benchmarks.base_probe_sweep_ritz --degrees 2 3 4 5 6
+python -Werror -m benchmarks.base_probe_sweep_ritz --degrees 4 --uniform
+python -Werror -m benchmarks.base_probe_sweep_ritz --degrees 5 6 --cells 32
+```
+
+Recompute the endpoint contrast on global Legendre spaces of degree
+(2p,p,p). Rebuild the two triangular accelerations separately and
+check their sum against the original modal load. Use simple-pole
+ramp residues for the filtered integrals and a variation-based time
+chord allowance. A half turn around the beam centerline exchanges
+the two patches. With the response rotated too, the z observation
+negates under x excitation and stays unchanged under z excitation.
+The sample comparison in rotation_defect_m checks this symmetry.
+With uniform sensitivity the exact z-drive difference vanishes.
+At p=4 its calculated third gate is around 2.74e−18 m and the time
+bracket misses exact zero. The bracket excludes numerical errors.
+
+Keeping 4uv in fixed axes instead gives a nonzero z-drive term.
+At p=5 four delay cells cannot sign the first gate. With 32 the x
+and z terms compete and combined_m lies in [−23.22,−5.94] pm,
+while p=6 gives [78.07,90.80] pm. This independent discretization
+also reverses. No continuum sign claim follows.
+
+独立采用 (2p,p,p) 次整体 Legendre 空间。分开重建两路三角脉冲，
+合计与原模态载荷核对。按单极点留数积分，变差估计时间弦误差。
+绕梁中心轴旋转半圈交换两个端部测区，若响应同时旋转，x 激励下
+z 读数反号，z 激励下保持不变。均匀响应时 z 激励项端点差应为零，
+p=4 第三窗却约 2.74e−18 m，时间界不含零。此界没有计入数值误差。
+保持 4uv 在原方向则 z 项也有贡献。p=5 第一窗四个时偏格未决，
+32 格下两项相消，合计 [−23.22,−5.94] pm，p=6 则为 [78.07,90.80]
+pm。独立离散同样反号，不能据此判定连续体符号。
