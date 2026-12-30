@@ -81,7 +81,7 @@ def normal(reference_yz_m, shoe_faces, shoe_xyz_m, platen_faces, platen_xyz_m, k
                 shoe_N=force_a.tolist(), platen_N=force_b.tolist())
 
 
-def crossings(platen_xyz_m, faces, point_xyz_m, duration_s):
+def _partition(platen_xyz_m, faces, point_xyz_m, duration_s):
     """Partition one affine vertex step by projected partner and x contact.
 
     Two endpoint arrays include clearance. Requires a conforming, injective
@@ -136,4 +136,57 @@ def crossings(platen_xyz_m, faces, point_xyz_m, duration_s):
         else:
             intervals.append(dict(start_s=float(left*duration_s), end_s=float(right*duration_s),
                                   face=owner, active=active))
-    return intervals
+    return intervals, data
+
+
+def crossings(platen_xyz_m, faces, point_xyz_m, duration_s):
+    """Face and contact intervals for affine point and vertex motion in xyz.
+
+    The projected yz chart must stay injective. Supply clearance in the
+    coordinates. Floating root estimates can miss near-tangencies.
+    """
+    return _partition(platen_xyz_m, faces, point_xyz_m, duration_s)[0]
+
+
+def impulse(platen_xyz_m, faces, point_xyz_m, duration_s, kn_Pa_m, terms=4):
+    """Pressure-time integral with a reciprocal-series truncation radius.
+
+    Same assumptions as crossings. Excludes event-location and rounding
+    errors. Integrates only covered contact. See outside_s for chart exits.
+    """
+    if type(terms) is not int or terms < 1 or not 0. < kn_Pa_m < np.inf:
+        raise ValueError("positive term count and finite positive stiffness required")
+    intervals, data = _partition(platen_xyz_m, faces, point_xyz_m, duration_s)
+    # Cubic numerator times (terms-1) powers of a quadratic.
+    xi, w = np.polynomial.legendre.leggauss(terms+1)
+    value = radius = outside = active = 0.
+    for row in intervals:
+        length = row["end_s"]-row["start_s"]
+        if row["face"] is None:
+            outside += length
+        if not row["active"]:
+            continue
+        active += length
+        bary, depth = data[row["face"]]
+        den = bary.sum(axis=0)
+        a, b = row["start_s"]/duration_s, row["end_s"]/duration_s
+        ends = [a, b]
+        if den[2]:
+            ends.append(np.clip(-den[1]/(2*den[2]), a, b))
+        sizes = np.polynomial.polynomial.polyval(ends, den)
+        lo, hi = sizes.min(), sizes.max()
+        if lo <= 0.:
+            raise ArithmeticError("unresolved projected area")
+        centre = (lo+hi)/2
+        rho = (hi-lo)/(hi+lo)
+        t = (a+b)/2+xi*((b-a)/2)
+        num = np.polynomial.polynomial.polyval(t, depth)
+        if num.min() < 0.:
+            raise ArithmeticError("unresolved pressure sign in active interval")
+        err = 1.-np.polynomial.polynomial.polyval(t, den)/centre
+        poly = np.polynomial.polynomial.polyval(err, np.ones(terms))
+        scale = kn_Pa_m*length/2
+        value += scale*(w @ (num*poly))/centre
+        radius += scale*(w @ num)*rho**terms/lo
+    return dict(impulse_Pa_s=float(value), radius_Pa_s=float(radius),
+                outside_s=outside, active_s=active)

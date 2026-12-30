@@ -347,3 +347,36 @@ exit or opening. These timings do not correct the failed shear balance.
 约在 209.60、276.89 和 530.89 µs 换面。本例采样接触时长与线性
 压力一致。解析反例用归一化时间上的 0.2−t(0.75−0.6t)，两端为正、
 两根之间为负。测试分别构造成出界与开离。时刻核对未修复剪力失衡。
+
+## Pressure impulse · 压力冲量
+
+The same events command now compares impulse_N_s to affine_pressure_N_s.
+Call `os_physics.contact_partner.impulse` for one point with normal
+stiffness in Pa/m. Multiply the result in Pa·s by reference area in m².
+Inspect outside_s separately. The two 1 ms legs above give 0.0451158424
+and 0.0451018969 N·s. These are 1.0190 and 1.0215 µN·s below the endpoint
+pressure estimates despite equal sampled contact durations.
+
+同一事件命令对比 impulse_N_s 与 affine_pressure_N_s。单点调用 impulse，
+输入法向刚度 Pa/m。结果 Pa·s 乘以参考面积 m²，另查越界时间 outside_s。
+上述两程各 1 ms，冲量分别为 0.0451158424、0.0451018969 N·s，虽采样
+接触时长相同，仍比端点压力估计低 1.0190、1.0215 µN·s。
+
+On one active interval let depth equal P/D with cubic P ≥ 0 and
+quadratic D > 0. Find extrema l,h of D at the endpoints and any
+interior vertex. For c=(l+h)/2 and e=1−D/c, approximate 1/D by
+(1+e+…+eⁿ⁻¹)/c. The remainder eⁿ/D is bounded in magnitude by
+((h−l)/(h+l))ⁿ/l. Multiply by the integral of P and the stiffness to
+obtain the reported radius. The product polynomial has degree at most
+2n+1 so n+1 Gauss points suffice in exact arithmetic. Four terms here
+give radii below 2e−23 N·s, smaller than ordinary rounding error.
+These radii exclude rounding, event locations, space and motion
+interpolation errors. Tests include a variable area giving log(2).
+
+在承压区间将压入写为 P/D，P 为非负三次式，D 为正二次式。检查端点与
+区间内顶点得 D 的最小、最大值 l、h。令 c=(l+h)/2、e=1−D/c，取
+(1+e+…+eⁿ⁻¹)/c 近似倒数，余项 eⁿ/D 的绝对值不超过
+((h−l)/(h+l))ⁿ/l。乘 P 的积分及刚度即得所报半径。乘积多项式至多
+2n+1 次，精确算术下 n+1 点高斯求积足够。本例四项半径小于
+2e−23 N·s，比普通舍入误差还小。未计舍入、事件位置、空间及运动插值
+误差。测试含变面积对数积分 log(2)。

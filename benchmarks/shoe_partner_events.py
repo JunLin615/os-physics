@@ -3,7 +3,7 @@ import json
 
 import numpy as np
 
-from os_physics.contact_partner import crossings
+from os_physics.contact_partner import crossings, impulse
 from .shoe_partner_history import crossing
 
 
@@ -19,6 +19,8 @@ def compare(rows, duration_s=.001):
         q = shapes @ np.array([a["shoe_xyz_m"], b["shoe_xyz_m"]])
         events = [crossings(plate, start["local_faces"], path, duration_s)
                   for path in q.transpose(1, 0, 2)]
+        integrals = [impulse(plate, start["local_faces"], path, duration_s, a["kn_Pa_m"])
+                     for path in q.transpose(1, 0, 2)]
         active = 0.
         outside = 0.
         for w, intervals in zip(area, events):
@@ -33,7 +35,11 @@ def compare(rows, duration_s=.001):
         fraction[np.maximum(p, s) <= 0.] = 0.
         mixed = np.sign(p)*np.sign(s) < 0.
         fraction[mixed] = np.maximum(p, s)[mixed]/abs(p-s)[mixed]
-        output.append(dict(active_m2_s=float(active), outside_m2_s=float(outside),
+        affine = .5*fraction*(np.maximum(0., p)+np.maximum(0., s))
+        output.append(dict(impulse_N_s=float(area @ [r["impulse_Pa_s"] for r in integrals]),
+                           radius_N_s=float(area @ [r["radius_Pa_s"] for r in integrals]),
+                           affine_pressure_N_s=float(duration_s*(area @ affine)),
+                           active_m2_s=float(active), outside_m2_s=float(outside),
                            affine_pressure_m2_s=float(duration_s*(fraction @ area)), events=events))
     return output
 
