@@ -14,7 +14,7 @@ from mpmath.ctx_iv import MPIntervalContext
 
 from .panel_partition import _range
 
-__all__ = ["infer", "infer_window", "fit_paths", "cover_paths", "fit_windows", "cover_shift", "solve"]
+__all__ = ["infer", "infer_window", "fit_paths", "cover_paths", "fit_windows", "cover_shift", "cover_lags", "solve"]
 
 
 def _bounds(x):
@@ -470,6 +470,52 @@ def cover_shift(record, mean_s, spread_s, weight, shifts=(-.0002, .0002), levels
     return output
 
 
+def cover_lags(record, lag_scales, lag_levels=6, **options):
+    """Partition physical lag scales. Each accepted leaf has a shared clock."""
+    if type(lag_levels) is not int or lag_levels < 0:
+        raise ValueError("expected nonnegative lag depth")
+    pending = [(lag_scales, 0)]
+    leaves = []
+    counts = dict(excluded=0, feasible=0, unresolved=0)
+    while pending:
+        box, depth = pending.pop()
+        result = cover_shift(record, lag_scales=box, **options)
+        leaf = dict(lag_scales=box, depth=depth)
+        if result["excluded"]:
+            state = "excluded"
+        elif result["feasible_witness"]:
+            state = "feasible"
+            for cell in result["retained"]:
+                if "uniform" in cell:
+                    leaf["clock"] = cell
+                    break
+                if cell["points"]:
+                    leaf["clock"] = cell["points"][0]
+                    break
+        else:
+            state = "unresolved"
+            if depth < lag_levels:
+                # Share the exact same floating split endpoint. Adjacent
+                # binary64 values cannot be split further on this axis.
+                choices = []
+                for i, (a, b) in enumerate(box):
+                    m = a+(b-a)/2
+                    if a < m < b:
+                        choices.append(((b-a)/b, i, m))
+                if choices:
+                    _, i, mid = max(choices)
+                    a, b = box[i]
+                    for interval in ([mid, b], [a, mid]):
+                        child = list(box)
+                        child[i] = interval
+                        pending.append((child, depth+1))
+                    continue
+        counts[state] += 1
+        leaves.append(dict(leaf, state=state))
+    return dict(counts=counts, leaves=leaves, feasible_witness=bool(counts["feasible"]),
+                excluded=counts["excluded"] == len(leaves))
+
+
 _OPERATIONS = {
     "infer": lambda record: infer(**record),
     "infer_window": infer_window,
@@ -477,6 +523,7 @@ _OPERATIONS = {
     "cover_paths": cover_paths,
     "fit_windows": fit_windows,
     "cover_shift": cover_shift,
+    "cover_lags": cover_lags,
 }
 
 
@@ -498,7 +545,7 @@ def solve(request):
     if set(request)-{"operation", "record", "options"}:
         raise ValueError("expected operation, record and optional options")
     record, options = request["record"], request.get("options", {})
-    timing = "windows_s" if operation in {"fit_windows", "cover_shift"} else "period_s"
+    timing = "windows_s" if operation in {"fit_windows", "cover_shift", "cover_lags"} else "period_s"
     if set(record) != {"samples_K", "error_K", timing}:
         raise ValueError(f"expected samples_K, error_K and {timing} in record")
     if not isinstance(options, dict):
