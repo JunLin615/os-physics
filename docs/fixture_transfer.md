@@ -1030,3 +1030,43 @@ unresolved despite the small change in tilt with the cooling model.
 表用均温初值。末两行加 `--mechanical-plane 1`。力学加密使额外功率
 差反号。虽散热取温改变引起的倾角变化很小，较粗网格两方向仍分居
 20 nrad 两侧，判定未决。
+
+## Is conservative heat return dissipative? / 守恒回传是否耗散？
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+for side in '' --reverse-z; do
+    python -m benchmarks.fixture_cooling --mechanical-plane 1 --mechanical-cooling --adjoint $side
+done
+```
+
+At each pressure update the new switch sends shoe heat back with Gᵀ.
+This preserves total heat and first moments since G reproduces constants
+and linear coordinates. For thermal perturbations v the extra quadratic
+form is now Σ Cᵢ (Gv)ᵢ² ≥ 0. Background cooling and the heater still use H.
+At the final iterate, `frozen` compares both return rules at the **same**
+pressure and Q1 flux. Inspect minimum eigenvalues of the symmetric parts
+on the combined shoe support (extra terms) and all unconstrained nodes
+(total including conduction and background). Units are W/K in Euclidean
+nodal coordinates. The residual is for the total eigenpair. These tests
+exclude pressure derivatives and do not establish nonlinear stability.
+
+新增开关在每轮按 Gᵀ 回传鞋面散热。G 再现常数和线性坐标，因此保持
+总功率及一阶矩。扰动 v 的额外二次型为 Σ Cᵢ (Gv)ᵢ² ≥ 0。背景散热和
+加热仍用 H。末次迭代的 `frozen` 在相同压力和 Q1 热流下对比两种
+回传。分别取两法鞋面节点并集上的额外项、以及全部自由节点上含导热
+和背景散热的总算子，计算对称部分的最小特征值（节点欧氏坐标，
+W/K）。残差针对总算子特征对。未含压力导数，不能据此证明非线性稳定。
+
+In this synthetic case, standard / reflected, the mixed extra minima
+are −0.406822 / −0.406214 mW/K. Both total minima exceed 3.15 mW/K
+for either return. Adjoint feedback gives 26.643922 / 26.581602 nrad
+from both starts (maximum terminal difference <1.14 nK). The transfer
+samples just six mechanical corners on the shoe, so the transpose
+concentrates heat there on this nested grid. Conservation and dissipation
+alone cannot settle the 20 nrad decision.
+
+合成正反向混合额外项最小值 −0.406822 / −0.406214 mW/K，两种回传下
+总算子最小值均超过 3.15 mW/K。伴随回传双初态均得 26.643922 /
+26.581602 nrad，终温差小于 1.14 nK。该嵌套网格只在鞋面六个力学角点
+取温，转置使散热集中到这些点。守恒与耗散仍不足以判定 20 nrad。
