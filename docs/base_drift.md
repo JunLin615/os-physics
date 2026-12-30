@@ -981,3 +981,32 @@ and experimental errors are outside the intervals.
 仍在 −84.393 至 −83.680 nrad 之间。独立时钟可达 +8.179 nrad。仅对
 插值历程及 1e−14 rad 系数余量假设成立。张量泰勒只复核具体见证，
 区间未包含时间推进、空间与实测误差。
+
+### Can both channels turn together? / 两个测区能同时转折吗？
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.base_matched --target 3 2 2 --stationary
+```
+
+For a separable difference F(t₁)−G(t₂), an interior extremum requires
+both channels to admit local extrema. On each dense step mark a trace
+strictly increasing or decreasing only when every successive Bernstein
+coefficient difference has that sign with more than twice the assumed
+coefficient guard. Retain uncertain and flat steps, plus joins between
+opposite signs. Continuity is assumed. Discard candidate pairs only
+when their time differences miss the allowed skew. Combine the surviving
+value hulls with all six boundary edges. A surviving box need not contain
+an actual extremum. The reported witnesses are still boundary schedules.
+
+For x refinement alone the first channel has one candidate and the second
+has none. The shared minimum change narrows to approximately −83.680382
+to −83.680361 nrad. The interpolation and rounding assumptions above
+still apply.
+
+对于可分离差值 F(t₁)−G(t₂)，内点极值要求两个通道各自可能达到局部
+极值。假设曲线连续。仅在一段内全部相邻伯恩斯坦系数差同号且绝对值
+超过两倍假设余量时确认严格单调。保留未决段、平坦段和单调性相反的
+相邻段接点。只剔除时差不可能满足要求的候选对。其余候选组合值域与
+六边范围共同约束极值。保留的组合未必可行，见证仍取自边界。
+仅加密 x 时第一通道有一个候选，第二通道没有，共钟低点缩至约
+−83.680382 至 −83.680361 nrad。插值及舍入假设同上。
