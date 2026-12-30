@@ -20,9 +20,9 @@ def norm_upper(v):
     return Q(1+isqrt(square.numerator//square.denominator), scale) if square else Q(0)
 
 
-def faces(grid):
+def faces(grid, center=(103, 81)):
     nodes = grid["node_sets"]["x+"]
-    coords = [tuple(Q(x)*1000-a for x, a in zip(grid["nodes_m"][i][1:], (103, 81), strict=True))
+    coords = [tuple(Q(x)*1000-a for x, a in zip(grid["nodes_m"][i][1:], center, strict=True))
               for i in nodes]
     box = [(-24, -4), (24, -4), (24, 4), (-24, 4)]
     for face in grid["faces"]["x+"]:
@@ -36,12 +36,12 @@ def faces(grid):
             yield poly, (tri, ids, area, len(nodes))
 
 
-def overlay(grids):
+def overlay(grids, center=(103, 81)):
     """Intersect all face partitions in exact aperture coordinates."""
-    polygons = [(poly, [basis]) for poly, basis in faces(grids[0])]
+    polygons = [(poly, [basis]) for poly, basis in faces(grids[0], center)]
     for grid in grids[1:]:
         polygons = [(clip(poly, tri), bases+[basis])
-                    for tri, basis in faces(grid) for poly, bases in polygons if len(poly) >= 3]
+                    for tri, basis in faces(grid, center) for poly, bases in polygons if len(poly) >= 3]
     areas, positions = [], []
     interpolation = [[] for _ in grids]
     for poly, bases in polygons:
