@@ -9,7 +9,7 @@ from .panel_many import optimize
 CHANNELS = {"solid": (-1, -1), "bead": (1, 0), "rejected": (0, 1)}
 
 
-def constraints(record, offset, channels, reserve, bias, *, minimize_offset=False):
+def constraints(record, offset, channels, reserve, bias, *, minimize_offset=False, column_errors=None):
     """Minimize the single-observation radius needed to hide a fraction difference."""
     tables, observed = record["tables_K"], record["observations_K"]
     if len(tables) != 2 or not all(tables) or not observed:
@@ -35,7 +35,12 @@ def constraints(record, offset, channels, reserve, bias, *, minimize_offset=Fals
             for table in group:
                 for key, value in observed.items():
                     a, b, c = map(F, table[key])
-                    add([s*(b-a), s*(c-a), s], radius+s*(F(value)-a))
+                    # The possible reading shift is a convex combination of
+                    # three pure-channel errors, with the same unknown split.
+                    x, y, z = (0, 0, 0) if column_errors is None else map(F, column_errors[i][key])
+                    if min(x, y, z) < 0:
+                        raise ValueError("nonnegative column errors required")
+                    add([s*(b-a)+x-y, s*(c-a)+x-z, s], radius+x+s*(F(value)-a))
     for s in (-1, 1):
         if minimize_offset:
             rows.append(([0, 0, s, 0, 0, -s, -2], 0))

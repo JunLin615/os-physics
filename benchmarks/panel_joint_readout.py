@@ -171,11 +171,27 @@ def causal_costs(times, timing, relative, cap, radii, shortest, clock_rate=0.):
     return out
 
 
+def calibration_clock_errors(fits, rate):
+    """Column radii for one rate error acting on both calibration pulses."""
+    if not 0 <= rate < 1:
+        raise ValueError("relative clock radius must lie in [0,1)")
+    # Both the final and delayed ages scale on cooling. Step slopes
+    # can have either sign for the mixed-sign spatial heater.
+    durations = dict(switch=F(.1), final=F(.2)+F(.1),
+                     short=F(.02), cooling=F(.04)+F(.02))
+    errors = []
+    for fit in fits:
+        slopes = calibration_slopes(fit["depth_contrast"])
+        errors.append({k: [F(rate)*t*slopes[c] for c in ("solid", "bead", "rejected")]
+                       for k, t in durations.items()})
+    return errors
+
+
 def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
           channels=tuple(CHANNELS), jumps=None, step_K=0.,
           lag_position=(1., -1.), off_position=(1., -1.), neighborhood_radii=None,
           calibration_step_K=0., spread_s=0., spread_uncertainty=None, fraction_allowance=None,
-          causal=False, clock_rate=0.):
+          causal=False, clock_rate=0., shared_clock=False):
     x, y = records
     if any("pulse" not in d for d in records):
         return dict(unresolved="missing follow-up")
@@ -221,10 +237,13 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
     if fraction_allowance is not None and (offset is None or not 0 <= fraction_allowance < float("inf")):
         raise ValueError("a fixed fraction radius needs a given offset and nonnegative finite radius")
 
-    def calibration_rows(data):
+    if shared_clock and set(cal["observations_K"]) != {"switch", "final", "short", "cooling"}:
+        raise ValueError("shared clock requires the two standard calibration pulses")
+
+    def calibration_rows(data, errors=None):
         return [(v[:-1]+[0]*4+v[-1:], rhs)
                 for v, rhs in constraints(data, 0 if offset is None else offset, channels, reserve,
-                                          .0005, minimize_offset=offset is None)]
+                                          .0005, minimize_offset=offset is None, column_errors=errors)]
 
     nominal = cal["tables_K"]
     if spread_s:
@@ -334,9 +353,15 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                     details = dict(spread_radius_s=width, calibration_slope_K_s=slope,
                                    calibration_spread_K=_range([extra]),
                                    pulse_spread_K=_range([pulse_cost]))
-                if expansion:
+                errors = None
+                if shared_clock:
+                    errors = calibration_clock_errors(x["fits"], clock_rate)
+                    details["calibration_clock_K"] = [
+                        {k: [_range([v]) for v in values] for k, values in table.items()}
+                        for table in errors]
+                if expansion or shared_clock:
                     enlarged = dict(cal, allowance_K=F(cal["allowance_K"])+expansion)
-                    relaxed = calibration_rows(enlarged)+rows[calibration_count:fixed_count]
+                    relaxed = calibration_rows(enlarged, errors)+rows[calibration_count:fixed_count]
                     fixed = fixed_rows(relaxed)
                     phase = optimize(fixed+widths, 128)
                 if phase is None:
@@ -394,6 +419,8 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("files", nargs=3, help="common calibration and its two pulse files")
     p.add_argument("--offset", nargs="+", type=float, default=[.00005, .0001, .00015])
+    p.add_argument("--shared-clock", action="store_true",
+                   help="also propagate the follow-up clock radius through calibration")
     p.add_argument("--clock-rate", type=float, default=0.,
                    help="relative radius for one follow-up clock scaling all nominal ages")
     p.add_argument("--causal", action="store_true", help="also solve with sample-specific costs")
@@ -437,5 +464,6 @@ if __name__ == "__main__":
                                    neighborhood_radii=args.neighborhood,
                                    calibration_step_K=args.calibration_step_K, spread_s=args.spread_s,
                                    spread_uncertainty=args.spread_uncertainty, fraction_allowance=args.fraction,
-                                   causal=args.causal, clock_rate=args.clock_rate),
+                                   causal=args.causal, clock_rate=args.clock_rate,
+                                   shared_clock=args.shared_clock),
                              allow_nan=False))
