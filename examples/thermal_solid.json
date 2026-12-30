@@ -1,0 +1,26 @@
+{
+  "kind": "thermal_overlap",
+  "metadata": {"source": "Synthetic clamped P2 brick with a hidden thermal perturbation"},
+  "source": {"shape": [6, 1, 1], "size_m": [0.02, 0.01, 0.01], "frame": "plate"},
+  "target": {"shape": [1, 1, 1], "size_m": [0.02, 0.01, 0.01], "frame": "plate"},
+  "capacity_J_m3K": 1000000,
+  "rise_K": [
+    10, 11, 6, 16, 6, 11, 10, 10, 11, 6, 16, 6, 11, 10,
+    10, 11, 6, 16, 6, 11, 10, 10, 11, 6, 16, 6, 11, 10
+  ],
+  "thermal_regions": {
+    "inner": {"cell": 0, "barycentric": [
+      [0.5, 0, 0, 0.5], [0, 0.5, 0, 0.5], [0, 0, 0.5, 0.5],
+      [0.4166666666666667, 0, 0, 0.5833333333333334]
+    ]},
+    "whole": {"cell": 0, "barycentric": [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]}
+  },
+  "mechanics": {
+    "material_ids": [0, 0, 0, 0, 0, 0],
+    "materials": [{"E_Pa": 7e10, "nu": 0.25, "alpha_per_K": 0.00001}],
+    "fixed": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23],
+    "order": 2,
+    "energy_audit": true,
+    "thermal_region_weights": {"contrast": {"inner": 1, "whole": -1}}
+  }
+}

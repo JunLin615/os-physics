@@ -199,7 +199,35 @@ def _regions(source, target, T, regions):
     return readings
 
 
-def solve(source, target, rise_K, capacity_J_m3K, *, fit=False, thermal_regions=None):
+def _mechanics(target, data, regions, local, options):
+    """One-way constant-property elastic solve with matching thermal moments."""
+    from . import solid
+
+    args = {k: target[k] for k in ("frame", "nodes_m", "tetrahedra")}
+    if (not isinstance(options, dict) or not {"materials", "material_ids", "fixed"} <= options.keys()
+            or options.keys() & (args.keys() | {"cell_mean_K", "cell_variance_K2", "cell_covariance_K",
+                                                "delta_K", "thermal_regions"})):
+        raise ValueError("mechanics needs solid properties and supports without geometry or temperatures")
+    args.update(cell_mean_K=data["cell_mean_K"], cell_variance_K2=data["cell_variance_K2"],
+                thermal_regions=regions)
+    if options.get("order") == 2:
+        args["cell_covariance_K"] = data["cell_covariance_K"]
+    result = solid.solve(**args, **options)
+    for name, bound in result.get("thermal_regions", {}).items():
+        rise = local[name]["rise_K"]
+        slope = np.asarray(bound["stress_per_K_Pa"])
+        stress = np.asarray(bound["stress_Pa"])+(rise-bound["rise_K"])*slope
+        bound.update(resolved_rise_K=rise, resolved_stress_Pa=stress.tolist())
+    for name, bound in result.get("thermal_region_weights", {}).items():
+        weights = options["thermal_region_weights"][name]
+        w = np.asarray(list(weights.values()), float)
+        members = [result["thermal_regions"][k] for k in weights]
+        bound.update(resolved_rise_K=float(w @ [x["resolved_rise_K"] for x in members]),
+                     resolved_stress_Pa=(w @ [x["resolved_stress_Pa"] for x in members]).tolist())
+    return result
+
+
+def solve(source, target, rise_K, capacity_J_m3K, *, fit=False, thermal_regions=None, mechanics=None):
     """Transfer one nodal rise field and report integrated heat in joules."""
     if (type(fit) is not bool or not np.isscalar(capacity_J_m3K)
             or np.asarray(capacity_J_m3K).dtype.kind not in "iuf" or not 0 < capacity_J_m3K < np.inf):
@@ -217,10 +245,14 @@ def solve(source, target, rise_K, capacity_J_m3K, *, fit=False, thermal_regions=
     if not np.isfinite(result).all() or not np.isfinite([before, after]).all():
         raise ArithmeticError("unresolved transfer or stored heat")
     extra = {}
+    means = (data["cell_mean"] @ T).tolist()
     if thermal_regions is not None:
         extra["thermal_regions"] = _regions(source, target, T.astype(float), thermal_regions)
+    if mechanics is not None:
+        fields = dict(data, cell_mean_K=means)
+        extra["mechanics"] = _mechanics(target, fields, thermal_regions, extra.get("thermal_regions"), mechanics)
     return dict(**extra, frame=target["frame"], rise_K=result.tolist(), fit=fit,
-                cell_mean_K=(data["cell_mean"] @ T).tolist(),
+                cell_mean_K=means,
                 cell_variance_K2=data["cell_variance_K2"].tolist(),
                 cell_covariance_K=data["cell_covariance_K"].tolist(),
                 source_J=float(before), target_J=float(after), difference_J=float(after-before),
