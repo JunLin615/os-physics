@@ -5,13 +5,40 @@ import json
 import numpy as np
 
 from os_physics import solve
+from .feedback_solid import L
+from .feedback_solid_grade import grade
 from .feedback_solid_moving_search import moving_system
 from .feedback_solid_dual_clip import paired, search, symmetric_prism
 from .feedback_solid_motion_turn import moving, setup, turn
 
 
-def study(n=8, depth=4, order=3, rise=11., h=.001, offset=.001):
+def graded_prism(n, depth, horizontal, vertical):
     case = symmetric_prism(n, depth)
+    if horizontal == vertical == 1:
+        return case
+    axes = grade(n, depth, horizontal, vertical)
+    body = case["structure"]
+    x = np.asarray(body["nodes_m"])
+    indices = np.rint(x/L*[n, n, depth]).astype(int)
+    # Construct the outer half from the inner half to preserve x+y=L.
+    lateral = np.array(axes["x"])
+    lateral[n//2+1:] = 1-lateral[:n//2][::-1]
+    z = np.array(axes["z"])
+    if np.any(np.diff(lateral) <= 0) or np.any(np.diff(z) <= 0):
+        raise ValueError("grading collapsed an interval")
+    if horizontal != 1:
+        x[:, :2] = lateral[indices[:, :2]]*L
+    if vertical != 1:
+        x[:, 2] = z[indices[:, 2]]*L
+    cells = np.asarray(body["tetrahedra"])
+    if not (np.linalg.det(x[cells[:, 1:]]-x[cells[:, :1]]) > 0).all():
+        raise ValueError("nonpositive graded volume")
+    body["nodes_m"] = x.tolist()
+    return case
+
+
+def study(n=8, depth=4, order=3, rise=11., h=.001, offset=.001, horizontal=1., vertical=1.):
+    case = graded_prism(n, depth, horizontal, vertical)
     lighting = paired(case)
     system = setup(n, depth, order, case=case)
     _, _, _, _, _, active, _, _, _, free = system
@@ -19,6 +46,8 @@ def study(n=8, depth=4, order=3, rise=11., h=.001, offset=.001):
     fixed = turn(system, rise, h)
     fold = moving(system, fixed, order, h, lighting=lighting)
     result = dict(n=n, depth=depth, order=order, h_K=h, rise_K=rise, offset_W=offset,
+                  horizontal=horizontal, vertical=vertical,
+                  active_nodes=nodes.tolist(), nodes_m=case["structure"]["nodes_m"],
                   fixed=fixed, moving=fold)
     _, _, _, H, _, source, _ = moving_system(n, depth, order, fold["incident_W"],
                                              case=case, lighting=lighting)
@@ -60,6 +89,8 @@ if __name__ == "__main__":
     p.add_argument("--order", type=int, default=3)
     p.add_argument("--rise", type=float, nargs="+", default=[11., 15.])
     p.add_argument("--h", type=float, default=.001)
+    p.add_argument("--horizontal", type=float, default=1.)
+    p.add_argument("--vertical", type=float, default=1.)
     p.add_argument("--offset", type=float, default=.001)
     args = vars(p.parse_args())
     depths, rises = args.pop("depth"), args.pop("rise")
