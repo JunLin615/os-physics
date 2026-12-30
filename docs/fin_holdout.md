@@ -237,3 +237,34 @@ noise or future accuracy.
 任何两次共用的预测，合并均方差等于对两次均值的均方差加两次差值
 均方的四分之一。用两次观测均值才达 0.102432 K 下限。该事后下限
 只针对这两次记录，不能解释为独立噪声或未来精度。
+
+### Differences between sites / 测点温差
+
+```sh
+python -Werror -m benchmarks.fin_contrasts ../50ss1.csv ../50ss2.csv
+```
+
+Use the same common timestamps. Subtract the next more distant
+thermocouple from the nearer one. These are measured drops in K.
+Also subtract each row's six-site mean from every value in that row.
+Both transformations remove any additive time history shared by the
+six sites. For centered errors the mean square equals 5/12 of the
+mean square of all 15 pair differences, an independent algebra check.
+
+| RMS K | Near minus next 相邻温差 | Centered 逐时去均值 |
+|---|---:|---:|
+| Second minus first 第二次减第一次 | .07697 | .06230 |
+| 7.5 s, both 两次 | .66556 | .43974 |
+| Step, both 阶跃两次 | .72332 | .48202 |
+| Fast limit, both 极限两次 | .61361 | .40057 |
+
+For the 7–14 mm drop, mean prediction minus measurement over both
+runs is −1.0394, −1.0239, −1.0435 K respectively. Thus an arbitrary
+common baseline cannot explain these errors. A fixed channel effect,
+geometry and model mismatch are still confounded. Both records are used.
+
+同上时间戳，近点减相邻远点得温差，另逐时从六路各减六路均值。两种
+变换都消去任意六路共用的加性时间序列。去均值误差的均方还可用
+全部十五对差值均方乘 5/12 核对。7 至 14 mm 温差两次合并预测减实测
+均差依次 −1.0394、−1.0239、−1.0435 K，共同基线不能解释。固定通道
+偏差、几何与模型失配仍混淆。两次记录均已使用。
