@@ -42,24 +42,18 @@ def traces(n, k, offsets, stretch=False):
     return error, np.array(margins), np.linalg.norm(bound+tail, axis=-1).max()*1e9
 
 
-def study(n=12, k=2, delay_us=20., cells=8, y_mm=24., z_mm=4., limit=40, stretch=False):
+def regions(n, k, y_mm, z_mm, values):
     radius = np.array([y_mm, z_mm])*.001
     lo, hi = POINT[1:]-radius, POINT[1:]+radius
     distance = min(*lo, *np.subtract(SIZE[1:], hi))
     if (not np.all(radius > 0) or distance <= 0
             or hypot(SIZE[0], distance)/SPEED[0] <= EDGES[-1]):
         raise ValueError("target region must precede side arrival")
-    if (type(cells) is not int or cells <= 0 or not 0 < delay_us <= 250
-            or type(limit) is not int or limit <= 0):
-        raise ValueError("positive counts and delay up to 250 us required")
-    offsets = np.linspace(-delay_us*1e-6 if stretch else 0., delay_us*1e-6, cells+1)
-    values, margins, tail = traces(n, k, offsets, stretch)
     grid = mesh([n, k, k], list(SIZE), "bench")
     nodes = grid["node_sets"]["x+"]
     ids = np.full(len(grid["nodes_m"]), -1)
     ids[nodes] = np.arange(len(nodes))
     coords = np.asarray(grid["nodes_m"])[:, 1:]
-    lower, upper, worst = np.inf, np.inf, 0.
     for face in grid["faces"]["x+"]:
         triangle = coords[face]
         bary = clip(triangle, lo, hi)
@@ -67,6 +61,17 @@ def study(n=12, k=2, delay_us=20., cells=8, y_mm=24., z_mm=4., limit=40, stretch
             continue
         points = bary @ triangle
         field = np.einsum("ij,jtgd->tigd", bary, values[ids[face]])
+        yield points, field
+
+
+def study(n=12, k=2, delay_us=20., cells=8, y_mm=24., z_mm=4., limit=40, stretch=False):
+    if (type(cells) is not int or cells <= 0 or not 0 < delay_us <= 250
+            or type(limit) is not int or limit <= 0):
+        raise ValueError("positive counts and delay up to 250 us required")
+    offsets = np.linspace(-delay_us*1e-6 if stretch else 0., delay_us*1e-6, cells+1)
+    values, margins, tail = traces(n, k, offsets, stretch)
+    lower, upper, worst = np.inf, np.inf, 0.
+    for points, field in regions(n, k, y_mm, z_mm, values):
         worst = max(worst, np.linalg.norm(field, axis=-1).max())
         for j, v in enumerate(field):
             _, peak, weights, _ = minimum(v, .0001, limit)

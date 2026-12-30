@@ -6499,3 +6499,41 @@ Same exclusions and used synthetic target as above.
 乘各自速度平方控制，A′ 由闭窗速度乘扫过区域最大斜率控制，分母取
 最短窗宽。上列四档中 24 格已可低于 10 nm，例为末沿提前 15 µs、
 位置约 (92.8812,85) mm。钟速是假设，缺实测依据，不能改判原结果。
+
+### Minimum clock change / 最小钟速变化
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for n in 12 24 26 30; do python -Werror -m benchmarks.base_probe_wave_clockfloor --n "$n"; done
+python -Werror -m benchmarks.base_probe_wave_clockfloor --n 24 --focus-us 10.1 10.2 10.3
+python -Werror -m benchmarks.base_probe_wave_clockfloor --n 26 --focus-us 1.2 1.3
+python -Werror -m benchmarks.base_probe_wave_clockfloor --n 26 --y-mm 4 --z-mm 4
+```
+
+Find the smallest absolute final edge shift satisfying the 10 nm limit
+with a single freely placed point and a common time scale. Search both
+signs, in increasing cost intervals, without assuming monotone error.
+Discard a cell only if the joint convex relaxation exceeds the cap plus
+all allowances. Bisect the original chord, keeping its original error
+allowance throughout. Stop at the requested width or after eight splits
+per path. Accept a witness only if its interpolated peak plus allowances
+fits the cap. Retain any undecided lower-cost interval in the bracket.
+Extra knots trigger direct reintegration and new chord allowances.
+
+In the 48 by 8 mm box, 12 cells are excluded for ±20 µs, 30 need
+no change. At 24 and 26 cells the original brackets [10.166,10.215]
+and [1.240,1.270] µs miss the requested .01 µs width. With extra knots
+they narrow to [10.1875,10.19375] and [1.25625,1.2625] µs, about
+3135 and 387 ppm. The upper witnesses advance the last edge and move
+12.86 and 16.32 mm respectively. With the smaller 8 by 8 mm box even
+26 cells are excluded. These are conditional numerical thresholds on
+the used synthetic case, with the same omissions as above.
+
+允许单点在前述矩形内移动，求满足 10 nm 所需的最小末沿绝对偏移。
+两种符号均从小到大分段搜索，不假定单调。联合凸松弛超过门槛加余量
+才排除。每条路径二分原弦至指定宽度或八次，始终保留原余量。
+只有插值峰值加余量满足条件才作见证，未决低成本区间保留在下界。
+额外节点触发重新积分。12 格在 ±20 µs 内无解，30 格无需改钟。
+24、26 格初算均未达到 .01 µs 分辨率，补点后分别约需 3135、387 ppm，
+见证点移动约 12.86、16.32 mm。将范围缩至 8×8 mm 后 26 格也无解。
+仅作合成事后误差分析，数值限制同上。
