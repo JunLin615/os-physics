@@ -1217,3 +1217,37 @@ readouts straddle 20 nrad. This synthetic comparison remains unresolved.
 反向加密变化减去正向加密变化得 −0.002777 nrad、−52.96 Pa。
 应力张量在固定测点先作差再按离散权重取均方根，得 214.51 Pa。
 细取温网两方向分处 20 nrad 两侧，此合成判断仍未决。
+
+## Exact boundary error at fixed nodal temperatures / 固定节点温度的解析边界误差
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+for side in '' --reverse-z; do python -m benchmarks.fixture_trace_exact $side; done
+```
+
+Freeze the preceding 40×8×8 P1 field and recompute the 10×2×4
+mechanical pressure once. For a rectangular bottom cell let
+d = T₁₁ − T₁₀ − T₀₁ + T₀₀. Divide each side into m equal parts.
+Only the m subcells on the rising P1 diagonal have interpolation
+error. In local unit coordinates u,v on each of these, Q1 minus
+P1 is d (uv − min(u,v)) / m. Integration gives the whole shoe
+mean −mean(d)/(12m²), mean square mean(d²)/(90m³), and peak
+max(|d|)/(4m), with equal weights over parent rectangles.
+
+固定上述 40×8×8 P1 温场，回代一次 10×2×4 力学压力。底面矩形取
+d = T₁₁ − T₁₀ − T₀₁ + T₀₀，两边各等分 m 份。仅上升对角线上的 m
+个子格产生插值误差，局部单位坐标 u,v 下 Q1 减 P1 为
+d (uv − min(u,v)) / m。积分得鞋面均值 −mean(d)/(12m²)、均方
+mean(d²)/(90m³)、绝对峰值 max(|d|)/(4m)，母矩形等权。
+
+With m=1,2,4 the standard RMS is 85.898, 30.370, 10.737 µK.
+The pressure-weighted change is +119.56, +31.25, +7.89 nW despite
+negative area means. The reflected changes are +120.88, +31.59,
++7.97 nW. Each `bound_W` uses the exact peak times the summed
+nonnegative quadrature conductances for that ratio. It excludes
+pressure integration error, roundoff and recoupling.
+
+m=1、2、4 时正向均方根 85.898、30.370、10.737 µK。面均偏差均负，
+但压力加权功率变化为 +119.56、+31.25、+7.89 nW，反向 +120.88、
++31.59、+7.97 nW。`bound_W` 为解析峰值乘以本档非负求积热导之和，
+不含压力积分误差、舍入和恢复耦合后的变化。
