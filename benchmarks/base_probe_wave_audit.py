@@ -11,7 +11,7 @@ from os_physics.base_probe_patch import clip, cross
 from os_physics.base_probe_vector import _trial
 from os_physics.mesh import solve as mesh
 from .base_probe_wave_drag import SIZE
-from .base_probe_wave_offset import traces
+from .base_probe_wave_offset import affine, traces
 
 
 def norm_upper(v):
@@ -101,15 +101,27 @@ def study(n=26, cells=16, divisions=8, cap=12, radius_mm=10, mirror="", *, k=2):
     return dict(n=n, k=k, mirror=mirror, **result)
 
 
-def joint(meshes, cells=4, divisions=4, cap=12, radius_mm=10):
+def joint(meshes, cells=4, divisions=4, cap=12, radius_mm=10, rate_ppm=0.):
     if not meshes or any(type(x) is not int or x < 1 for x in (cells, divisions, cap, radius_mm)):
         raise ValueError("provide meshes and positive counts, cap and radius")
     grids = [mesh([n, k, k], list(SIZE), "bench", mirror_axes=m) for n, k, m in meshes]
     areas, points, maps = overlay(grids)
     shifts = np.linspace(0., 20.e-6, cells+1)
-    fields, margins, tail = [], np.zeros(cells), 0.
+    if not 0 <= rate_ppm <= 1.e4:
+        raise ValueError("rate radius must lie in 0 to 10000 ppm")
+    tiles = np.column_stack((np.arange(cells), np.arange(cells)+1))
+    rates = np.zeros_like(shifts)
+    if rate_ppm:
+        knots = np.linspace(-rate_ppm*1.e-6, rate_ppm*1.e-6, cells+1)
+        shifts, rates = np.repeat(shifts, cells+1), np.tile(knots, cells+1)
+        ids = np.arange(len(shifts)).reshape(cells+1, cells+1)
+        tiles = np.array([ids[i:i+2, j:j+2].ravel() for i in range(cells) for j in range(cells)])
+    fields, margins, tail = [], np.zeros(len(tiles)), 0.
     for (n, k, mirror), weights in zip(meshes, maps, strict=True):
-        values, chord, error = traces(n, k, shifts, mirror=mirror)
+        if rate_ppm:
+            values, chord, error = affine(n, k, shifts, rates, tiles, mirror)
+        else:
+            values, chord, error = traces(n, k, shifts, mirror=mirror)
         # Freeze nodal traces before interpolation on the common partition.
         nodes = rational(values.transpose(1, 0, 2, 3).reshape(len(shifts), len(weights.T), -1))
         fields.append(weights @ nodes)
@@ -124,15 +136,16 @@ def joint(meshes, cells=4, divisions=4, cap=12, radius_mm=10):
     trials = [_trial(row, masses, Q(cap), 20, centers.astype(float), radius_mm)
               for row in readings]
     floors = []
-    for j, margin in enumerate(margins):
+    for ids, margin in zip(tiles, margins, strict=True):
         floor = Q(0)
-        for *_, direction, tilt in trials[j:j+2]:
+        for index in ids:
+            direction, tilt = trials[index][-2:]
             d = rational(direction)
             d /= max(Q(1), sum(map(norm_upper, d)))
             t = rational(tilt)
             offset = points.reshape(-1, 2) @ t-radius_mm*norm_upper(t)
             for_end = [support(v @ d.ravel()+offset, areas, cap)
-                       for v in exact[j:j+2]]
+                       for v in exact[ids]]
             floor = max(floor, min(for_end)-Q(margin)-Q(tail))
         floors.append(floor)
     upper = None
@@ -156,6 +169,7 @@ def joint(meshes, cells=4, divisions=4, cap=12, radius_mm=10):
     return dict(meshes=meshes, witness_peaks_nm=peaks, witness=locations, cells=cells, divisions=divisions,
                 cap=cap, radius_mm=radius_mm,
                 triangles=len(areas), minimum_peak_nm=[float(lower), float(upper)],
+                rate_ppm=rate_ppm, witness_ppm=float(rates[witness]*1.e6),
                 witness_us=float(shifts[witness]*1.e6), chord_nm=float(max(margins)), tail_nm=float(tail),
                 above_10_nm=bool(lower > 10), below_10_nm=bool(upper < 10))
 

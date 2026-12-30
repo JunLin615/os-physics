@@ -45,3 +45,19 @@ class Offset(unittest.TestCase):
         for opts in (dict(cells=0), dict(delay_us=251), dict(y_mm=50.)):
             with self.assertRaises(ValueError):
                 study(**opts)
+
+    def test_affine_chord_and_native_replay(self):
+        from benchmarks.base_probe_wave_offset import affine
+        from benchmarks.base_probe_wave_audit import joint
+        from benchmarks.base_probe_crossmesh import replay
+
+        values, radii, tail = affine(
+            4, 2, np.array([0., 0., 20.e-6, 20.e-6, 10.e-6]),
+            np.array([-.005, .005, -.005, .005, 0.]), [np.arange(4)], "x")
+        gap = np.linalg.norm(values[:, :4].mean(1)-values[:, 4], axis=-1)
+        self.assertGreater(gap.max(), .0001)
+        self.assertLess(gap.max(), radii[0]+2*tail)
+        result = joint([(4, 2, "x")], cells=1, divisions=1, rate_ppm=1500.)
+        np.testing.assert_allclose(replay(result), result["witness_peaks_nm"], atol=1.e-6, rtol=0.)
+        with self.assertRaises(ValueError):
+            joint([(4, 2, "x")], rate_ppm=-1.)

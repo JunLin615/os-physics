@@ -16,16 +16,8 @@ def traces(n, k, offsets, stretch=False, *, mirror=""):
     # In stretch mode offsets are the displacements of the last clock tick.
     speed = EDGES/EDGES[-1] if stretch else np.ones_like(EDGES)
     times = EDGES[None]+offsets[:, None]*speed
-    edges, indices = np.unique(times.ravel(), return_inverse=True)
-    indices = indices.reshape(times.shape)
-    slopes = []
-    means, bound, _ = direct(n, k, edges=edges, slope_bounds=slopes, mirror=mirror)
-    area = np.cumsum(means*np.diff(edges)[None, :, None], axis=1)
-    area = np.pad(area, ((0, 0), (1, 0), (0, 0)))
-    readings = np.diff(area[:, indices], axis=2)/np.diff(times, axis=1)[None, :, :, None]
-    reference, tail = modes()
-    error = (readings-reference)*1e9
-    slopes = np.array(slopes)
+    error, tail, slopes, indices = _integrate(n, k, times, mirror)
+    edges = np.unique(times)
     margins = []
     for a, b, h in zip(indices[:-1], indices[1:], np.diff(offsets), strict=True):
         endpoint = np.array([speed[g]**2*slopes[i:j].max(axis=0) if j > i
@@ -39,7 +31,44 @@ def traces(n, k, offsets, stretch=False, *, mirror=""):
             numerator += 2*(np.diff(speed)*speed[1:])[:, None, None]*slope
         second = numerator/np.diff(edges[a])[:, None, None]
         margins.append(np.linalg.norm(second, axis=-1).max()*h*h*1e9/8)
-    return error, np.array(margins), np.linalg.norm(bound+tail, axis=-1).max()*1e9
+    return error, np.array(margins), tail
+
+
+def _integrate(n, k, times, mirror):
+    edges, indices = np.unique(times.ravel(), return_inverse=True)
+    indices = indices.reshape(times.shape)
+    slopes = []
+    means, bound, _ = direct(n, k, edges=edges, slope_bounds=slopes, mirror=mirror)
+    area = np.cumsum(means*np.diff(edges)[None, :, None], axis=1)
+    area = np.pad(area, ((0, 0), (1, 0), (0, 0)))
+    readings = np.diff(area[:, indices], axis=2)/np.diff(times, axis=1)[None, :, :, None]
+    reference, tail = modes()
+    error = (readings-reference)*1e9
+    slopes = np.array(slopes)
+    return error, np.linalg.norm(bound+tail, axis=-1).max()*1e9, slopes, indices
+
+
+def affine(n, k, offsets, rates, cells, mirror):
+    """Independent delay and fractional rate, both common to all gates."""
+    times = EDGES[None]*(1+rates[:, None])+offsets[:, None]
+    values, tail, slopes, indices = _integrate(n, k, times, mirror)
+    margins = []
+    for ids in cells:
+        low = indices[ids].min(0)
+        high = indices[ids].max(0)
+        width = np.diff(times[ids], axis=1).min(0)[:, None, None]
+        endpoint = np.array([slopes[i:j].max(0) for i, j in zip(low, high, strict=True)])
+        interior = np.array([slopes[i:j].max(0)
+                             for i, j in zip(low[:-1], high[1:], strict=True)])
+        bound = np.zeros_like(interior)
+        for speed, step in ((np.ones_like(EDGES), np.ptp(offsets[ids])), (EDGES, np.ptp(rates[ids]))):
+            # The derivative of the mean is an average of speed times slope.
+            # Width times mean has a second derivative at the two edges.
+            edges = speed[:, None, None]**2*endpoint
+            term = 2*(np.diff(speed)*speed[1:])[:, None, None]*interior
+            bound += (edges[:-1]+edges[1:]+term)/width*(step**2/8)
+        margins.append(np.linalg.norm(bound, axis=-1).max()*1.e9)
+    return values, np.asarray(margins), tail
 
 
 def regions(n, k, y_mm, z_mm, values):
