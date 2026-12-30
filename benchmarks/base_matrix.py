@@ -41,19 +41,19 @@ def _inverse(m):
     return block[:, len(m):]
 
 
-def tensor(n):
+def tensor(n, *, transverse=None):
     """Unwarped Q2 bricks, x=0 clamped. Keep all three rigid load columns."""
-    if type(n) is not int or n not in (1, 2):
-        raise ValueError("dense audit supports divisions 1 and 2")
-    h = real(1)/(10*n)
-    x, y = _line(2*n, h), _line(n, h)
-    grams = [[a[1:, 1:] for a in x], y, y]
+    counts = (n, n, n) if transverse is None else (n, *transverse)
+    if len(counts) != 3 or any(type(i) is not int or i not in (1, 2) for i in counts):
+        raise ValueError("dense audit supports divisions 1 and 2 per axis")
+    x, y, z = [_line(mult*i, real(1)/(10*i)) for mult, i in zip((2, 1, 1), counts)]
+    grams = [[a[1:, 1:] for a in x], y, z]
     factors = [g[0] for g in grams]
     mass = 1200*_tensor(*factors)
     inv = _tensor(*map(_inverse, factors))/1200
-    fx, fy = x[0].sum(axis=1)[1:], y[0].sum(axis=1)
-    load = 1200*_tensor(fx, fy, fy)
-    read = _tensor(np.eye(1, len(fx), len(fx)-1, dtype=real).ravel(), fy, fy)*500
+    fx, fy, fz = x[0].sum(axis=1)[1:], y[0].sum(axis=1), z[0].sum(axis=1)
+    load = 1200*_tensor(fx, fy, fz)
+    read = _tensor(np.eye(1, len(fx), len(fx)-1, dtype=real).ravel(), fy, fz)*500
     eye = np.eye(3, dtype=real)
 
     def gradient(i, j):
