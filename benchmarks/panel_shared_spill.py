@@ -75,6 +75,7 @@ def shared_margin(fixed, split_rows, times, ages, costs, peak, windows, energy_J
     if not targets or not targets <= set(times):
         raise ValueError("expected nonempty target times within the schedule")
     training_start = len(rows)
+    retained_times = []
     for r, (v, rhs) in enumerate(split_rows):
         q, j = divmod(r, len(times))
         if observed is not None and times[j] in targets:
@@ -85,12 +86,38 @@ def shared_margin(fixed, split_rows, times, ages, costs, peak, windows, energy_J
             vec[indices[i, j]] -= costs[i][j]
             rhs -= costs[i][j]
         rows.append((vec, rhs))
+        if not vec[-1]:
+            retained_times.append(times[j])
     result = dict(tangent_divisions=divisions, bins_per_model=list(map(len, bins)))
 
+    diagnostic = None
+
+    def retained_conflict():
+        # Drop all held rows. Add a common radius only to retained pair
+        # differences, leaving calibration and energy constraints intact.
+        retained = [(v[:-1]+[-2], b) for v, b in rows[training_start:] if not v[-1]]
+        phase = rows[:training_start]+retained
+        verified = optimize(phase, 128, with_dual=True)
+        if verified is None or verified[0][-1] <= 0:
+            return {}
+        x, weights = verified
+        # On deleting the new column the dual annihilates every variable.
+        # Its weighted RHS is negative even without any holdout constraints.
+        rhs_sum = sum(w*phase[i][1] for i, w in weights.items())
+        if rhs_sum != -x[-1]:
+            raise ArithmeticError("inconsistent retained dual margin")
+        support = sorted({retained_times[i-training_start] for i in weights if i >= training_start})
+        return dict(retained_conflict=dict(tangent_radius_K=_range([x[-1]]),
+                                            weighted_rhs_K=str(rhs_sum), times_s=support,
+                                            dual=[(i, str(w)) for i, w in sorted(weights.items())]))
+
     def solve(extra):
+        nonlocal diagnostic
         fit = optimize(rows+extra, 128)
         if fit is None:
-            return dict(unresolved="infeasible or no verified shared energy optimum")
+            if diagnostic is None:
+                diagnostic = retained_conflict() if retained_times else {}
+            return dict(unresolved="infeasible or no verified shared energy optimum", **diagnostic)
         answer = dict(extra_radius_K=_range([fit[-1]]), conditionally_separated=fit[-1] > 0)
         # Keep the verified calibration and allocated energies. Shrink
         # each radius to a feasible fraction of the square-root envelope.
