@@ -37,12 +37,24 @@ def _assemble(x, cells, materials, material_ids):
     return K, M, float(total)
 
 
-def _harmonic(w2, phi, participation, drive_Hz, base_m_s2, damping_ratio):
+def _harmonic_drive(drive_Hz, base_m_s2, base_imag_m_s2=None):
+    """A uniform xyz acceleration with exp(+iωt) convention."""
     frequencies = np.asarray(drive_Hz, float)
     if (frequencies.ndim != 1 or not frequencies.size or (frequencies < 0).any()
             or not np.isfinite(frequencies).all()):
         raise ValueError("drive_Hz needs nonnegative frequencies")
     base = _array(base_m_s2, (3,), "base_m_s2")
+    if base_imag_m_s2 is not None:
+        quadrature = _array(base_imag_m_s2, (3,), "base_imag_m_s2")
+        if quadrature.any():
+            if (frequencies == 0).any():
+                raise ValueError("nonzero base_imag_m_s2 requires positive drive_Hz")
+            base = base + 1j*quadrature
+    return frequencies, base
+
+
+def _harmonic(w2, phi, participation, drive_Hz, base_m_s2, damping_ratio, base_imag_m_s2=None):
+    frequencies, base = _harmonic_drive(drive_Hz, base_m_s2, base_imag_m_s2)
     zeta = _array(damping_ratio, (), "damping_ratio")
     if zeta < 0:
         raise ValueError("damping_ratio must be nonnegative")
@@ -125,7 +137,8 @@ def _inertia_system(nodes_m, tetrahedra, materials, material_ids, fixed, frame, 
 
 
 def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
-          modes=1, drive_Hz=None, base_m_s2=None, damping_ratio=0, order=1, foundations=()):
+          modes=1, drive_Hz=None, base_m_s2=None, damping_ratio=0, order=1, foundations=(),
+          *, base_imag_m_s2=None):
     """Lowest fixed-support modes, optionally driven by uniform base acceleration."""
     if type(order) is not int or order not in (1, 2):
         raise ValueError("order must be 1 or 2")
@@ -171,7 +184,8 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
     if edges is not None:
         result["mid_edges"] = np.asarray(edges).tolist()
     if drive_Hz is not None:
-        result.update(_harmonic(w2, phi, participation, drive_Hz, base_m_s2, damping_ratio))
-    elif base_m_s2 is not None or damping_ratio != 0:
+        result.update(_harmonic(w2, phi, participation, drive_Hz, base_m_s2, damping_ratio,
+                                base_imag_m_s2))
+    elif base_m_s2 is not None or base_imag_m_s2 is not None or damping_ratio != 0:
         raise ValueError("provide drive_Hz for harmonic response")
     return result

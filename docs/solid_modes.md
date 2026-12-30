@@ -1353,3 +1353,39 @@ supports zero datum only. Omit travel_m. Each triangle is used once.
 
 用 stiffness_N_m3 和 direction 指定沿网格坐标系某轴的双向弹簧刚度。
 模态计算只支持零偏移，请省略 travel_m。每个三角形仅用一次。
+
+## Independent phases of base translation / 基座各轴独立相位
+
+`solid_modes`, `base_sweep` and `sparse_sweep` accept an optional global
+xyz vector `base_imag_m_s2`. At every frequency the common translation
+is driven by the same peak acceleration phasor A + iB (m/s²), where A
+is `base_m_s2` and B is `base_imag_m_s2`. The physical acceleration is
+A cos(ωt) − B sin(ωt). Omit B for the original real drive. A nonzero B
+requires strictly positive frequencies. Run DC separately with A only.
+All nodes share the translation. There is no base rotation.
+
+三个入口均可给出全局 xyz 向量 `base_imag_m_s2`。各频率共用峰值加速度
+相量 A + iB (m/s²)，实部 A 为 `base_m_s2`，虚部 B 为新增向量，省略时为零。
+时域加速度为 A cos(ωt) − B sin(ωt)。B 非零时频率必须为正，零频单独
+仅用 A 计算。所有节点共用同一平动，不含基座转动。
+
+```python
+import json
+from pathlib import Path
+from os_physics.project import run
+
+case = json.loads(Path("studies/base_sweep.json").read_text())
+case.update(drive_Hz=[10.], base_m_s2=[1., 0., 0.], base_imag_m_s2=[0., -1., 0.])
+result = run(case, "base_sweep")
+print(result["direct"]["relative_imag_m"][0][3])
+```
+
+For this synthetic circular drive the two shear modes share the transfer
+function −2.5 / (4000 − ω² + 2.8iω) s². The y displacement phasor is
+−i times the x phasor. Retain the pair together. With `solid_modes`
+requesting just one of the two shear modes can discard an arbitrary
+direction. The direct Rayleigh sweep rejects this split in `counts`.
+
+此合成圆周激励下，两剪切模态共用上述传递函数，y 位移相量等于 x 位移
+相量乘 −i。需一起保留两阶。`solid_modes` 仅取一阶可能丢失任意方向，
+瑞利扫频的 `counts` 拒绝拆分该重根。
