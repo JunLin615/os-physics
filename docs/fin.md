@@ -300,3 +300,34 @@ modal resolution failure remains.
 导数符号包络，未排除峰值时取单位上界，计入镜像尾项。四格仍未决，
 512 格时两个单位末值及均值与末值之比如上。理想模型下同一足够小的
 正末值对应不同均值，未证明可测性，未审计区间库。保留模态未决。
+
+### Matching successive samples / 连续多窗采样
+
+```sh
+python -Werror -m benchmarks.fin_train --windows 8
+python -m benchmarks.fin_train --emit early | os-physics - --fields thermometer
+python -m benchmarks.fin_train --emit late | os-physics - --fields thermometer
+```
+
+In the 0.5 mm synthetic model above, let E and L be the sequences of
+indicated rises sampled at positive multiples of 200 ms after one unit
+early or late pulse. Start indexing at zero. Give early pulses heights
+0.05 times the cumulative sum of L, and late pulses 0.05 times the
+cumulative sum of E. Each sum is the sampled response to a repeated
+unit pulse. By comparison with a constant 1 K rise it lies in [0,1],
+so both boundary speeds are at most 1 K/s. The two sampled records agree
+for any prefix in the exact linear model by commutativity of causal
+convolution, E * L * ones = L * E * ones. No future pulse is needed to
+match the current sample. Both boundary readings are always 300 K at
+sample times. The first exposure difference is 0.05 times the late
+endpoint gain times the early mean gain minus 0.05 times the early
+endpoint gain times the late mean gain. The unit ranges above give
+a positive difference. Emitted heights and later exposures use nominal
+modal values. Stopping both trains breaks the identity at the next sample.
+
+在上述 0.5 mm 合成模型中，早脉冲高度取晚脉冲单位列车截至本窗的
+示值升温乘 0.05，晚脉冲同理交换。比较原理给出高度不超过 0.05 K，
+故斜率绝对值不超过 1 K/s。因果卷积可交换，精确模型中任意有限前缀的
+两路端点示值相同。八窗名义计算中均值差从 2.094 增至 2.774 mK，
+共同停激后下一采样差约 0.437 mK。此例没有限制折角加速度、热功率或
+实际采样带宽，也没有说明能隐藏 0.1 K 偏差。
