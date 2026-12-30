@@ -1045,3 +1045,32 @@ determine transient branch selection or bound spatial errors.
 313.65012 K，斜率 −266.17、+265.63 K/W，条件数约 5845、5928，
 主增长率 +6.19、−6.08 每秒。单一合成网格局部线性化不能确定瞬态
 选支或约束空间误差。
+
+### Moving quadrature remainder / 随动求积余项
+
+```sh
+for w in 3.47805 3.4777366; do
+  OPENBLAS_NUM_THREADS=1 python -m benchmarks.feedback_solid_moving_defect --watts $w
+done
+```
+
+Use active node rises d and the target rule throughout F(d)=d−Gq(d).
+At the transferred seed a, reclip for each centered difference forming J.
+For a recovered endpoint b and r=F(b)−F(a)−J(b−a), solve
+
+    b−a = −J⁻¹F(a) − J⁻¹r + J⁻¹F(b).
+
+At 3.47805 W, changing order three to seven shifts warm node 5 by
++30.126 and −31.074 mK. At a 0.1 mK step the second term contributes
++11.463 and −12.029 mK. The third is below 1 nK in maximum norm.
+The second term includes differencing errors. This decomposition uses
+the recovered endpoint and gives no bound or guarantee of branch identity.
+At 3.4777366 W both warm restarts fail and only local predictions remain.
+
+用受照节点温升 d，按目标阶次计算 F(d)=d−Gq(d)。从转移初值 a
+逐方向重裁切并中心差分得到 J。上式按恢复的终点 b 分解实际位移，
+其中 r=F(b)−F(a)−J(b−a)。3.47805 W 三阶换七阶，两暖态节点 5
+温度变化 +30.126、−31.074 mK。在 0.1 mK 差分步长下，第二项
+贡献 +11.463、−12.029 mK，包含差分误差。末项最大范数小于 1 nK。
+事后分解不提供误差上界或分支一致保证。3.4777366 W 两暖态
+重启失败，只保留局部预测。
