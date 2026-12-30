@@ -5,7 +5,7 @@ os-physics examples/fin.json --fields temperature_K,radius_K
 ```
 
 Take the near sensor location as x=0 and the insulated end as x=L.
-The input boundary_K is the **physical** boundary temperature at
+By default boundary_K is the **physical** boundary temperature at
 times_s, linearly interpolated between knots starting at t=0. The
 physical boundary is prescribed independently of any probe. Supply uniform diffusivity α=k/(ρc)
 and distributed loss γ=hP/(ρcA) in s⁻¹ with perimeter P and area A.
@@ -158,3 +158,41 @@ The radius uses the whole-interval modal bound and mean error weights.
 快门边界可在原边界温度折线上插点。解析平均级联指数及边界斜坡，
 小参数处用级数。算例最后 40 秒示值均温约 300.196246 K，若仅连
 两端示值则约 300.475134 K。半径采用全段模态界及误差权重均值。
+
+## A lagged boundary thermometer / 近端探头反算
+
+```sh
+python -c 'import json; print(json.dumps(dict(json.load(open("examples/fin.json")),clock_Hz=100,boundary_lag_s=.2)))' | os-physics - --fields temperature_K,thermometer/indicated_K
+```
+
+For positive boundary_lag_s=τ interpret boundary_K as offset-corrected
+indications A of a nonloading first-order probe. Assume its true signal
+is linear between samples. The implied physical boundary A+τA′ may
+jump at every change of slope. At the first knot the given reading
+initializes that sensor. The internal point remains continuous.
+The synthetic 5 s material temperature is now 301.135084 K with
+300.870966 K indicated by the internal sensor. The original example
+still defaults to a prescribed physical boundary.
+
+This inverse operation amplifies noise. boundary_error_K must bound
+the **reconstructed physical input** across whole segments. It is
+not a sample tolerance on A. For adjacent readings uncertain by e,
+linear true indications and exact lag, (1+2τ/min Δt)e suffices.
+No automatic offset, smoothing or calibration fit is applied.
+
+In the internal sensor calculation change the thermal residual at
+each slope jump by −τΔA′, including the initial jump from zero slope.
+In the modal tail bound replace V by (1+2τβ)V. Indeed the extra forcing
+is −τ times the derivative of the slope extended by zero before startup.
+Applying the sensor filter first gives magnitude ≤2τβV, since the
+filtered slope and slope each have magnitude ≤V. The remaining thermal
+kernel has mass ≤1/λ. With equal lags and all initial excesses zero,
+the internal indication recovers the physical transfer of A by
+commutation. This identity does not recover the true material history.
+
+正的 boundary_lag_s 将近端输入解释为去零点后的一阶探头示值，段内
+线性。物理边界按示值加时间常数乘斜率反算，斜率改变处可跳变。反算
+会放大噪声，边界误差须覆盖反算后的物理输入。若示值确为线性段且
+时间常数准确，可按上式放大样点误差。内部探头计算在斜率跳变时更新
+热模态残量，尾项中的斜率界按上式调整。零初始超温、两路滞后相同
+时，由线性滤波交换性恢复示值传递，不代表杆温与示值相同。

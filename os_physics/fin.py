@@ -39,7 +39,7 @@ def _images(L, d, pairs):
             yield x, (-1)**j
 
 
-def _sampled(t, a, L, d, alpha, gamma, pairs, clock):
+def _sampled(t, a, L, d, alpha, gamma, pairs, near_lag, clock):
     from scipy.signal import fftconvolve
     if type(clock) is not int or clock <= 0:
         raise ValueError("clock_Hz must be a positive integer")
@@ -54,25 +54,26 @@ def _sampled(t, a, L, d, alpha, gamma, pairs, clock):
         ramp += sign*(grid*m-p)
     jumps = np.zeros_like(grid)
     jumps[tick[:-1]] = np.diff(np.diff(a)*clock/np.diff(tick), prepend=0.)
-    result = a[0]*mass[tick]+fftconvolve(jumps, ramp)[tick]
+    result = a[0]*mass[tick]+fftconvolve(jumps, ramp+near_lag*mass)[tick]
     result[0] = 0.
     return result
 
 
-def _direct(t, a, L, d, alpha, gamma, pairs):
+def _direct(t, a, L, d, alpha, gamma, pairs, near_lag):
     slope = np.diff(a)/np.diff(t)
+    right = a[1:]+near_lag*slope
     result = np.zeros_like(t)
     for i, end in enumerate(t):
         ages = end-t[:i+1]
         for x, sign in _images(L, d, pairs):
             m, p = _moments(ages, x, alpha, gamma)
             dm = -np.diff(m)
-            result[i] += sign*(a[1:i+1]@dm-slope[:i]@(-np.diff(p)-ages[1:]*dm))
+            result[i] += sign*(right[:i]@dm-slope[:i]@(-np.diff(p)-ages[1:]*dm))
     return result
 
 
 def _thermometer(t, a, L, d, alpha, gamma, u, initial_modes, ambient, field_error, boundary_error,
-                 *, lag_s, initial_K, modes=256, initial_error_K=0.):
+                 near_lag, *, lag_s, initial_K, modes=256, initial_error_K=0.):
     """Filter a continuous modal solution, lifting the steady boundary response."""
     from scipy.special import exprel
     from ._grid_probes import _cascade, _cascade_mean, _ramp
@@ -101,16 +102,21 @@ def _thermometer(t, a, L, d, alpha, gamma, u, initial_modes, ambient, field_erro
     tail = np.zeros_like(t)
     first = (modes+.5)*math.pi/L
     jump = abs(u-a[0])+abs(u)*gamma/(alpha*first**2)
-    slew = 0.
+    previous = slew = 0.
     for i, dt in enumerate(widths):
         change = a[i+1]-a[i]
         slope = change/dt
+        # Inverse first-order response adds a constant to each open segment.
+        # Its jumps change the lifting, never the material or sensor state.
+        x -= near_lag*(slope-previous)
+        previous = slope
+        left = a[i]+near_lag*slope
         z = beta*dt
         # Average the driven cascade from its left states, before updating them.
         old, mixed, step = _cascade_mean(rate*dt, z)
         ramp_mean = (.5-_ramp(z)/z if z >= .001 else
                      z*(1/6-z*(1/24-z*(1/120-z/720))))
-        lifted = filtered*old+a[i]*_ramp(z)+change*ramp_mean
+        lifted = filtered*old+left*_ramp(z)+change*ramp_mean
         means[i] += steady*lifted+weights@(old*y+mixed*x-step*(slope/rate))
         if len(poles):
             free = np.exp(-poles*t[i])
@@ -122,10 +128,10 @@ def _thermometer(t, a, L, d, alpha, gamma, u, initial_modes, ambient, field_erro
         old, mixed, step = _cascade(rate*dt, z)
         y = old*y+mixed*x-step*(slope/rate)
         x = np.exp(-rate*dt)*x-change*exprel(-rate*dt)
-        filtered += (a[i]-filtered)*(-math.expm1(-beta*dt))+change*_ramp(beta*dt)
+        filtered += (left-filtered)*(-math.expm1(-beta*dt))+change*_ramp(beta*dt)
         signal[i+1] += steady*filtered+weights@y
         slew = max(slew, abs(slope))
-        tail[i+1] = (beta*jump+slew)*L**2/(math.pi**3*alpha*modes**2)
+        tail[i+1] = (beta*jump+(1+2*near_lag*beta)*slew)*L**2/(math.pi**3*alpha*modes**2)
     driven_mean = -np.expm1(-beta*t[:-1])+np.exp(-beta*t[:-1])*_ramp(beta*widths)
     mean_radius = (tail[1:]+initial_error_K*decay_mean
                    +(field_error+boundary_error)*driven_mean)
@@ -138,7 +144,8 @@ def _thermometer(t, a, L, d, alpha, gamma, u, initial_modes, ambient, field_erro
 
 def solve(times_s, boundary_K, length_m, position_m, diffusivity_m2_s, loss_per_s,
           ambient_K, initial_K, initial_modes_K=(), initial_error_K=0.,
-          boundary_error_K=0., image_pairs=4, clock_Hz=None, thermometer=None):
+          boundary_error_K=0., image_pairs=4, clock_Hz=None, thermometer=None,
+          boundary_lag_s=0.):
     """Read a fixed internal point at the knots of a linear boundary history."""
     t, a, modes = [np.asarray(x, float) for x in (times_s, boundary_K, initial_modes_K)]
     if (t.ndim != 1 or len(t) < 2 or t[0] != 0 or not np.all(np.diff(t) > 0)
@@ -147,14 +154,14 @@ def solve(times_s, boundary_K, length_m, position_m, diffusivity_m2_s, loss_per_
         raise ValueError("need finite vectors, increasing times from zero and matching temperatures")
     L, d, alpha, gamma = length_m, position_m, diffusivity_m2_s, loss_per_s
     if (not 0 < d < L < math.inf or not 0 < alpha < math.inf or not 0 <= gamma < math.inf
-            or not all(0 <= x < math.inf for x in (initial_error_K, boundary_error_K))
+            or not all(0 <= x < math.inf for x in (initial_error_K, boundary_error_K, boundary_lag_s))
             or not all(math.isfinite(x) for x in (ambient_K, initial_K))
             or type(image_pairs) is not int or image_pairs < 1):
         raise ValueError("check fin position, material, temperatures, error bounds and image count")
     q = (np.arange(len(modes))+.5)*math.pi/L
     u = initial_K-ambient_K
     a = a-ambient_K
-    args = t, a, L, d, alpha, gamma, image_pairs
+    args = t, a, L, d, alpha, gamma, image_pairs, boundary_lag_s
     boundary = _direct(*args) if clock_Hz is None else _sampled(*args, clock_Hz)
     uniform = np.ones_like(t)
     for x, sign in _images(L, d, image_pairs):
@@ -169,12 +176,15 @@ def solve(times_s, boundary_K, length_m, position_m, diffusivity_m2_s, loss_per_
     for frequency, amplitude in zip(q, modes):
         start += amplitude*np.sin(frequency*d)*np.exp(-alpha*frequency**2*t)
     start *= decay
-    radius = (tail*(np.maximum.accumulate(abs(a))+abs(u)*decay)
+    correction = boundary_lag_s*np.diff(a)/np.diff(t)
+    peak = np.maximum(abs(a[:-1]+correction), abs(a[1:]+correction))
+    radius = (tail*(np.r_[0., np.maximum.accumulate(peak)]+abs(u)*decay)
               + boundary_error_K + initial_error_K*decay)
     result = dict(temperature_K=(ambient_K+boundary+start).tolist(),
                   boundary_rise_K=boundary.tolist(), initial_rise_K=start.tolist(),
                   radius_K=radius.tolist())
     if thermometer is not None:
         result["thermometer"] = _thermometer(t, a, L, d, alpha, gamma, u, modes, ambient_K,
-                                             initial_error_K, boundary_error_K, **thermometer)
+                                             initial_error_K, boundary_error_K, boundary_lag_s,
+                                             **thermometer)
     return result

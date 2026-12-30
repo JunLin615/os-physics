@@ -72,3 +72,34 @@ class FinSensor(unittest.TestCase):
         result = solve([0., 1e-18], [0., 0.], 1., .5, 1., .1, 0., 0.,
                        boundary_error_K=1., thermometer=dict(lag_s=1., initial_K=0.))
         self.assertAlmostEqual(result["thermometer"]["interval_radius_K"][0]/1e-18, .5)
+
+    def test_equal_lags_cancel(self):
+        # Zero starts. The sensor and the linear thermal operator commute.
+        t = np.array([0., .1, .32, .95, 1.3, 3.])
+        a = np.array([300., 301., 299., 302., 300., 300.])
+        args = t, a, 1., .38, .25, .3, 300., 300.
+        ref = solve(*args, image_pairs=8)
+        for lag in (.1, .9):
+            probe = dict(lag_s=lag, initial_K=300., modes=2048)
+            opt = dict(boundary_lag_s=lag, thermometer=probe, image_pairs=8)
+            direct = solve(*args, **opt)
+            grid = solve(*args, **opt, clock_Hz=100)
+            np.testing.assert_allclose(direct["temperature_K"], grid["temperature_K"],
+                                       rtol=0., atol=1e-11)
+            predicted = direct["thermometer"]
+            diff = abs(np.subtract(predicted["indicated_K"], ref["temperature_K"]))
+            self.assertTrue(np.all(diff <= predicted["radius_K"]))
+            self.assertLess(max(diff), 1e-6)
+            self.assertGreater(max(abs(np.subtract(direct["temperature_K"], ref["temperature_K"]))), .1)
+
+    def test_inverse_constant_ramp(self):
+        t = np.array([0., .2, 1., 3.])
+        def run(a, lag):
+            return solve(t, a, 1., .2, .1, .2, 0., .2, [1.], boundary_lag_s=lag,
+                         thermometer=dict(lag_s=.3, initial_K=.4))
+        x, y = run(t*2, .5), run(t*2+1, 0.)
+        for key in ("indicated_K", "interval_mean_K"):
+            np.testing.assert_allclose(x["thermometer"][key], y["thermometer"][key],
+                                       rtol=0., atol=1e-12)
+        with self.assertRaises(ValueError):
+            run(t, -.01)
