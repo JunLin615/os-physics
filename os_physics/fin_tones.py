@@ -21,7 +21,7 @@ def _samples(f, rows):
     return phase, y, error, timing, gain
 
 
-def _project(f, rows):
+def _project(f, rows, extra=0.):
     phase, y, error, timing, gain = _samples(f,rows)
     A = np.column_stack([np.ones_like(y),phase.real,-phase.imag])
     u, values, vt = np.linalg.svd(A,full_matrices=False)
@@ -32,6 +32,7 @@ def _project(f, rows):
     z = complex(real,imag)
     coefficients = np.hypot(inv[1],inv[2])
     chord = 2*abs(gain)*np.sin(pi*np.minimum(.5,f*timing))
+    chord += extra
     factor = coefficients@chord
     if factor>=1:
         return dict(status="unresolved_timing", feedback=float(factor))
@@ -69,7 +70,7 @@ def _arc(z, angle):
             abs(z)*np.cos(np.maximum(0., a-angle)))
 
 
-def _raw(run, report, trial):
+def _raw(run, report, trial, extra=0.):
     from scipy.optimize import linprog
 
     f = report["frequency_Hz"]
@@ -86,6 +87,8 @@ def _raw(run, report, trial):
         low,high = _arc(z,angle)
         # Range of the shifted-minus-nominal signal, inflated for P uncertainty.
         d = error+2*abs(phase)*np.sin(angle/2)*r
+        if key=="bead":
+            d += extra*(abs(complex(x,v))+r)
         parts.append((phase*scale,y,error,angle,y-d-high+z.real,y+d-low+z.real))
     phase,y,error,angle,lower,upper = map(np.concatenate,zip(*parts))
     span = np.arange(len(y))<len(run["span"])
@@ -120,7 +123,71 @@ def _raw(run, report, trial):
                 bead_slack_K=slack[~span].tolist())
 
 
-def solve(*, runs, calibration=None, check_raw=False):
+def _clock_run(run, rate, width, offset):
+    """Scale both edges and timing errors. Bound the remaining clock cell."""
+    f = _positive(run["frequency_Hz"])
+    rows = np.stack([_array(row) for row in run["bead"]])
+    a,b,_,_,t = rows.T
+    # At any point u of the actual shifted exposure the miss is bounded
+    # by offset+width*|u|. Do not apply the central sinc gain to this term.
+    miss = offset+width*(np.maximum(abs(a),abs(b))+t)
+    extra = 2*np.sin(pi*np.minimum(.5,f*miss))
+    rows[:,[0,1,4]] *= rate
+    adjusted = dict(run,bead=rows.tolist())
+    report = dict(frequency_Hz=f,span=_project(f,run["span"]),
+                  bead=_project(f,adjusted["bead"],extra))
+    return adjusted,report,extra
+
+
+def _clock(runs, *, contact_W_K, lead_W_K, bead_capacity_J_K, lead_capacity_J_K,
+           delay_s, rate_ppm, resolution_s, resolution_ppm, lead_side_W_K=0.):
+    """Conditional AC cover for independently known material parameters."""
+    base = dict(contact_W_K=_positive(contact_W_K),lead_W_K=_positive(lead_W_K),
+                bead_capacity_J_K=_positive(bead_capacity_J_K),
+                lead_capacity_J_K=_positive(lead_capacity_J_K,zero=True),
+                lead_side_W_K=_positive(lead_side_W_K,zero=True))
+    a,b = _array(delay_s).tolist()
+    u,v = _array(rate_ppm).tolist()
+    if a>b or u>v or u<=-1e6:
+        raise ValueError("use ordered clock intervals with positive rate")
+    dt,dr = map(_positive,(resolution_s,resolution_ppm))
+    pending = [(a,b,u,v)]
+    cells = []
+    visited = 0
+    while pending:
+        a,b,u,v = pending.pop()
+        visited += 1
+        delay_mid,ppm = (a+b)/2,(u+v)/2
+        trial = dict(base,delay_s=delay_mid)
+        status = "witness"
+        for run in runs:
+            data,row,extra = _clock_run(run,1+ppm*1e-6,max(ppm-u,v-ppm)*1e-6,
+                                        max(delay_mid-a,b-delay_mid))
+            if any(row[k]["status"]!="outer_bound" for k in ("span","bead")):
+                status = "unresolved"
+                continue
+            result = _raw(data,row,trial,extra)
+            if result["status"]=="excluded":
+                status = "excluded"
+                break
+            if result["status"]!="witness":
+                status = "unresolved"
+        if status=="excluded":
+            continue
+        if b-a<=dt and v-u<=dr:
+            cells.append(dict(delay_s=[a,b],rate_ppm=[u,v],midpoint=status))
+        elif (b-a)/dt >= (v-u)/dr:
+            if not a<delay_mid<b:
+                raise ArithmeticError("delay resolution below machine spacing")
+            pending.extend([(delay_mid,b,u,v),(a,delay_mid,u,v)])
+        else:
+            if not u<ppm<v:
+                raise ArithmeticError("rate resolution below machine spacing")
+            pending.extend([(a,b,ppm,v),(a,b,u,ppm)])
+    return dict(cells=cells,visited=visited)
+
+
+def solve(*, runs, calibration=None, check_raw=False, clock_cover=None):
     """Use [start_s,end_s,mean_K,error_K,timing_s] per exposure."""
     if not isinstance(runs,list) or not runs:
         raise ValueError("supply at least one single-tone run")
@@ -128,6 +195,8 @@ def solve(*, runs, calibration=None, check_raw=False):
         raise ValueError("check_raw needs a trial calibration")
     reports = [_ratio(**run) for run in runs]
     result = dict(runs=reports)
+    if clock_cover is not None:
+        result["clock_cover"] = _clock(runs,**clock_cover)
     if calibration is not None:
         if not all("ac_ratio" in row for row in reports):
             result["calibration"] = dict(status="unresolved_inputs")

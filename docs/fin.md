@@ -1841,3 +1841,49 @@ If a ratio is unresolved the raw fit is omitted.
 试值，否则无见证时仍未决。浮点保护量如上，无严格舍入保证。
 若比值未决则不拟合。合成例三个频点均有见证。测区首窗人为增加
 60 µK 后，比值圆盘仍通过，1 Hz 原始窗超差下界约 2.23 µK。
+
+### Joint delay and clock rate / 共同时偏与钟速
+
+```sh
+os-physics examples/fin_clock.json --fields clock_cover
+```
+
+Optional `clock_cover` in `fin_tones` fixes bead, lead and contact
+properties as in a calibration trial. Every run uses one epoch and
+the same relation from logged bead time t to span time
+(1 + rate_ppm × 10⁻⁶)t − delay_s. Frequencies are in the span
+clock. The bead jitter radius is in logged seconds. Keep original
+timestamps across runs. The top-level run projections and optional
+`calibration` still assume nominal rates. Read `clock_cover` for
+the separate two-dimensional AC test.
+
+给定探头、引线和接触物性，共用同一计时原点。频率按测区时钟，
+探头记录的两端和时移按上式换算。各次采样不能自行重置时间。
+顶层投影与可选标定仍假定名义钟速，另看 clock_cover 的二维
+交流约束。
+
+Bisect until both requested widths are reached. For each cell,
+scale the entire bead gate at the midpoint rate. Carry midpoint
+delay in the transfer ratio. If h and k are the delay and fractional
+rate radii, every shifted sample differs in time by at most
+h + k(max(|start|,|end|) + jitter). Add the corresponding rotation
+chord to the projection feedback and its product with the amplitude
+bound to the raw strips. This bound follows by integrating pointwise
+error and survives even a central sinc null. Discard the whole cell
+if any run excludes it. A midpoint witness checks every gate at the
+same clock parameters. Unresolved cells can contain no solution.
+Widths are in s and ppm. Fine searches near rank loss can be costly.
+
+逐格按长边相对指定分辨率二分，中点按整窗缩放与传递比时偏计算。
+每窗内任一点的时差上界如上，其旋转弦长加入投影反馈，乘振幅上界
+后加入原始窗约束。即使中心窗整周期平均为零，也保留此项。任一次
+排除整格则丢弃，中点见证要通过所有频率各窗。未决格可能无解，
+秩不足时细分代价可高。分辨率分别为秒与 ppm。
+
+The synthetic case moves the second run forward by 5 s (ten cycles),
+then divides the bead timestamps by 1.00001. The installed example
+retains 16 cells within 8.75–11.25 ppm and 14.29625–14.30375 ms.
+No cell midpoint supplied a witness in this run. Setting both
+intervals to points [10,10] and [0.0143,0.0143] gives a witness.
+合成例第二次前移十周期至第 5 秒附近，探头时标除以 1.00001。
+保留范围如上，格中点均未决。将区间设为上述两个单点可核对生成值。
