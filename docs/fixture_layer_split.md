@@ -1381,3 +1381,62 @@ in all solves and sums remain unbounded.
 nrad/K。16、28、36 阶组合欧拉截断估计 2.75 × 10⁻³、4.57 × 10⁻¹²、
 6.43 × 10⁻¹⁸ nrad/K，另有重复像估计 9.44 × 10⁻¹⁴。范数按浮点
 估计，模型假设对称，未约束组装非对称性与求解、求和的舍入。
+
+### Switch damping on live contact / 活动接触下切换阻尼
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for n in 8 16; do
+  python -Werror -m benchmarks.fixture_ramp_damping --steps "$n"
+done
+for n in 8 16 32; do
+  python -Werror -m benchmarks.fixture_ramp_damping --steps "$n" --depth 9
+done
+```
+
+Share the initial static displacement, zero velocity and acceleration,
+prescribed temperature snapshots and assembled bulk matrices. At each
+endpoint solve the nonlinear one-way contact separately for zero
+damping, mass only, bulk stiffness only and both. Defaults are
+α = 635.18/s, β = 1.02558 µs. The 0.01 K ramp spans 6 µs. mass and
+bulk subtract the undamped reading from each single-term case.
+total subtracts it from the two-term case. interaction is total
+minus both single effects. Compare the 0.5–1.5 µs mean to the final
+tilt at 6 µs. Here the results are in nrad for actual changes of
+the synthetic motion, with no division by a temperature increment.
+
+For each history use a separate Bernstein subdivision of the stored
+quadratic penetration on the stop. force_N begins at the first step
+and refers to the integrated positive normal force at saved times.
+initial_force_N is shared. The signed intervals combine independent
+endpoint bounds and may overestimate. depth affects only this check.
+These intervals exclude trajectory, contact solve, time and roundoff
+errors. Prescribed temperatures omit any damping heat return.
+
+共用初始静力位移，初速度与加速度均为零。指定温度历程及组装的
+实体矩阵相同。无阻尼、仅质量项、仅实体刚度项和双项分别在每步末
+求解单边非线性接触。默认 α = 635.18/s、β = 1.02558 µs，6 µs 内
+温升幅值为 0.01 K。mass、bulk 和 total 是两种单项及双项分别减去
+无阻尼结果。interaction 为总变化减去两个单项变化。对照 0.5–1.5 µs
+均值及 6 µs 末值。倾角按合成运动变化量给出，单位 nrad，不除以温差。
+
+对每条已存二次穿透场独立作 Bernstein 细分，force_N 从第一步末
+开始给出正压力积分，共用初值见 initial_force_N。有符号变化按独立
+区间合并，可能偏宽。depth 只调整这一复核，不计轨迹、接触求解、
+时间及舍入误差。指定温度下没有反馈阻尼热。
+
+With the same stack at 8, 16 and 32 steps the mass-only changes of
+mean tilt are −79.54, +3.57 and +5.10 × 10⁻⁶ nrad respectively.
+At 32 steps total gives +1.46696 nrad in the exposure and −8.82749
+nrad at the end. At 16 steps the mass-only final force difference
+spans zero at depth 6 but lies within [2.233, 2.321] µN at depth 9.
+At 32 steps and depth 9 it lies within [2.241, 2.330] µN, while
+the interaction lies within [−0.654, −0.475] µN. The sign of the
+mass-only mean in the time limit remains unresolved.
+
+同一环境 8、16、32 步仅质量项的均值变化依次为 −79.54、+3.57、
++5.10 × 10⁻⁶ nrad。32 步总变化在曝光均值为 +1.46696 nrad，末值为
+−8.82749 nrad。16 步仅质量项末端力变化在深度 6 跨零，深度 9
+在 [2.233, 2.321] µN 内。32 步深度 9 对应 [2.241, 2.330] µN，
+交互项在 [−0.654, −0.475] µN 内。仅质量项的均值变化在时间极限下
+仍未定号。
