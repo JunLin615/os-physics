@@ -144,3 +144,28 @@ class CommonHeat(unittest.TestCase):
         self.assertGreater(pair["exchange_last_J"], pair["exchange_last_radius_J"])
         self.assertGreater(pair["source_first_radius_J"], abs(pair["source_first_J"]))
         self.assertNotEqual(pair["exchange_first_J"], pair["exchange_last_J"])
+
+    def test_reentry_does_not_change_motion(self):
+        fixtures.PressureHeating.setUpClass()
+        a, b = fixtures.PressureHeating.rows
+        paths = {"static": [a, a, a], "moving": [a, b, a]}
+        results = {}
+        for law in ("reset", "carried"):
+            for row in (a, b):
+                row["partner"]["resident"]["reentry"] = law
+            cases = compare(paths, bins=2, share=.5, order=2, contrast=True)["cases"]
+            self.assertEqual(cases["static"]["reset_minus_carried"]["returned_m2"], 0.)
+            results[law] = cases["moving"]
+        reset, carried = results.values()
+        for law, case in results.items():
+            d = case["reset_minus_carried"]
+            # Two of six points exit and return. Each carried spring must
+            # unload an extra cap/kt before sliding in reverse.
+            self.assertEqual(d["fixed_path_law"], law)
+            self.assertAlmostEqual(d["returned_m2"], 1e-4/3)
+            self.assertAlmostEqual(d["work_J"], (2e5)**2/1e12*1e-4/3, delta=1e-17)
+            self.assertAlmostEqual(d["work_J"], reset["work_J"]-carried["work_J"], delta=1e-16)
+            self.assertAlmostEqual(d["shoe_out_J"], reset["shoe_out_J"]-carried["shoe_out_J"],
+                                   delta=1e-18)
+            self.assertGreater(d["allocation_radius_J"], 0.)
+            self.assertLess(d["allocation_radius_J"], case["allocation_radius_J"])

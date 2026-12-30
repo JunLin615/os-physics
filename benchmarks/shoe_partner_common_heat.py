@@ -30,7 +30,18 @@ def material(rows, level, partition):
                 yield face, N, area/len(rule)
 
 
-def replay(rows, points, bins, share, order, allocation=1):
+def _first_return(edges):
+    """Earliest covered entry after a loaded exit, including possible resets."""
+    exited = False
+    for event in edges:
+        if event["kind"] == "exit":
+            exited = True
+        elif exited and event["kind"] == "entry":
+            return event
+    return None
+
+
+def replay(rows, points, bins, share, order, allocation=1, contrast=False):
     """Paired strokes of one ms each. Hold both displacement paths fixed."""
     if type(allocation) is not int or allocation < 1:
         raise ValueError("positive allocation count required")
@@ -47,22 +58,46 @@ def replay(rows, points, bins, share, order, allocation=1):
                    for key in ("shoe_xyz_m", "platen_xyz_m")]
     old = np.zeros(n)
     operators, history = [], []
+    if contrast:
+        difference = np.zeros((2*bins, n))
+        uncertainty = np.zeros_like(difference)
+        returned_area = 0.
     for j in range(1, len(rows)):
         Q = np.zeros((per_leg, n))
         R = np.zeros((per_leg, len(y)))
         for face, N, w in points:
-            data = trace(yz, faces, plate[:j+1], N @ shoe[:j+1, face], N @ yz[face],
-                         kn, kt, rows[-1]["mu"], reentry=reentry, projected=True,
-                         last_bins=per_leg*allocation)
-            # Integrate sliding work at finer cuts of the SAME chord.
-            # Coarsen back to the original heat clock before solving.
-            def deposits(key):
-                return np.reshape(data[key], (per_leg, allocation, len(y))).sum(axis=1)
+            def deposits(law):
+                data = trace(yz, faces, plate[:j+1], N @ shoe[:j+1, face], N @ yz[face],
+                             kn, kt, rows[-1]["mu"], reentry=law, projected=True,
+                             last_bins=per_leg*allocation)
+                # Subdivide cumulative work on the same shear chord.
+                loss, radius = (np.reshape(data[key], (per_leg, allocation, len(y)))
+                                for key in ("moving_platen_bins_J_m2", "moving_radius_J_m2"))
+                return data, loss.sum(axis=1), radius
 
-            loss = deposits("moving_platen_bins_J_m2")
+            data, loss, spread = deposits(reentry)
             Q[:, ids[face]] += w*share*loss.sum(axis=1)[:, None]*N
             Q[:, ids[-len(y):]] += w*(1-share)*loss
-            R += w*(1-share)*deposits("moving_radius_J_m2")
+            R += w*(1-share)*spread.sum(axis=1)
+            if not contrast:
+                continue
+            event = _first_return(data["edges"])
+            if event is None:
+                continue
+            if j == len(rows)-1:
+                returned_area += w
+            reset = reentry == "reset"
+            _, other, alt = deposits("carried" if reset else "reset")
+            change = loss-other if reset else other-loss
+            leg = slice((j-1)*per_leg, j*per_leg)
+            difference[leg, ids[face]] += w*share*change.sum(axis=1)[:, None]*N
+            difference[leg, ids[-len(y):]] += w*(1-share)*change
+            # Errors before the first return are shared exactly.
+            combined = spread+alt
+            if event["leg"] == j-1:
+                ends = np.arange(1, per_leg*allocation+1)/(per_leg*allocation)
+                combined.reshape(-1, len(y))[ends <= event["fraction"]] = 0.
+            uncertainty[leg, ids[-len(y):]] += w*(1-share)*combined.sum(axis=1)
         for k, q in enumerate(Q):
             G = np.zeros_like(K)
             G[np.ix_(ids, ids)] = .01*clipped(rows[:j+1], order,
@@ -95,9 +130,16 @@ def replay(rows, points, bins, share, order, allocation=1):
         future = response[:n]
     sources = np.array([r["source_J"] for r in history])
     flow = sum(sum(r["exchange_J"][:len(x)]) for r in history)
-    return dict(history=history, work_J=float(sources.sum()), shoe_out_J=flow,
-                allocation_radius_J=radius,
-                balance_J=float(sources[:, :len(x)].sum()-C[:len(x)] @ old[:len(x)]-flow))
+    result = dict(history=history, work_J=float(sources.sum()), shoe_out_J=flow,
+                  allocation_radius_J=radius,
+                  balance_J=float(sources[:, :len(x)].sum()-C[:len(x)] @ old[:len(x)]-flow))
+    if contrast:
+        D = np.asarray([row["shoe_out_per_input"] for row in history])
+        result["reset_minus_carried"] = dict(
+            fixed_path_law=reentry, returned_m2=returned_area,
+            work_J=float(difference.sum()), shoe_out_J=float((D*difference).sum()),
+            allocation_radius_J=sum(support(v, r) for v, r in zip(D, uncertainty, strict=True)))
+    return result
 
 
 def _exchange_change(ref, case):
@@ -114,8 +156,9 @@ def _exchange_change(ref, case):
     return delta, radius, source, source_radius
 
 
-def compare(paths, rule=None, level=0, bins=4, share=.8723134332533325, order=4, allocation=1):
-    if (not paths or (rule is not None and rule not in paths) or type(level) is not int
+def compare(paths, rule=None, level=0, bins=4, share=.8723134332533325, order=4, allocation=1,
+            contrast=False):
+    if (type(contrast) is not bool or not paths or (rule is not None and rule not in paths) or type(level) is not int
             or level < 0 or type(bins) is not int or bins < 1 or not 0. <= share <= 1.
             or type(order) is not int or order < 1
             or any(len(rows) < 3 or len(rows)%2 == 0 or 2*bins%(len(rows)-1)
@@ -132,7 +175,7 @@ def compare(paths, rule=None, level=0, bins=4, share=.8723134332533325, order=4,
     points = list(material(source, level, rule is not None))
     if not np.isclose(sum(p[2] for p in points), 1e-4, atol=0., rtol=1e-10):
         raise ArithmeticError("incomplete shoe rule")
-    cases = {k: replay(v, points, bins, share, order, allocation) for k, v in paths.items()}
+    cases = {k: replay(v, points, bins, share, order, allocation, contrast) for k, v in paths.items()}
     pairs = []
     for i, (name, case) in enumerate(cases.items()):
         for other, ref in list(cases.items())[:i]:
@@ -159,6 +202,8 @@ if __name__ == "__main__":
     parser.add_argument("--bins", type=int, default=4)
     parser.add_argument("--allocation", type=int, default=1,
                         help="platen allocation intervals per thermal bin")
+    parser.add_argument("--contrast", action="store_true",
+                        help="compare both edge laws at each fixed motion")
     parser.add_argument("--share", type=float, default=.8723134332533325)
     args = vars(parser.parse_args())
     with open(args.pop("paths"), encoding="utf-8") as stream:
