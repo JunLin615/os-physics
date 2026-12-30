@@ -2973,3 +2973,26 @@ observable. No error bound, thermal feedback or pairing clearance.
 八段、二级、256 个非常数模态，分时与均匀返热末态为 19.626 与
 14.444 µK，全曝光却为 7.275 与 9.643 µK。一级分时返热对应 18.481
 与 7.306 µK。排序随读数定义改变，无误差界、热反馈，配对仍超限。
+
+#### Finite slab and bath / 有限厚度与热浴
+
+`python -m benchmarks.shoe_strip_slab` reuses the bin energies and
+lateral modes. Grade depth quadratically from the heated face of
+a 20 mm slab with insulated rear. Solve the lumped conduction modes
+and integrate each exponential through the bins and exposure. Check
+the long-time insulated mean slope and the steady face resistance
+with a uniform bath.
+
+With eight bins, level 1 and 128 nonconstant modes, the 1 mm mean
+exposure without a bath is 6.745, 7.151 and 7.262 µK at 32, 64 and
+128 layers. The half-space gives 7.301 µK. A uniform 5000 W/(m² K)
+face bath gives 7.081 µK at 128 layers versus 9.163 µK for the
+uniform-in-time source. This bath applies even where the shoe opens.
+The source is synthetic and frozen with the offset limit exceeded.
+
+沿用分段热量和横向模态，从受热面二次分级至 20 mm 绝热背面，求集中
+热容导热模态，逐段积分指数响应和曝光。核对绝热长时均温斜率与均匀
+热浴下的稳态热阻。八段、一级、128 个非常数模态，无热浴时 1 mm
+曝光均温随 32、64、128 层依次为 6.745、7.151、7.262 µK，半空间
+为 7.301 µK。128 层面上均匀热浴 5000 W/(m² K) 得 7.081 µK，等
+能量均匀发热得 9.163 µK。该热浴也覆盖开离区，合成热源冻结且配对超限。

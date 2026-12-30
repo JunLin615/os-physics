@@ -21,7 +21,7 @@ def _kernel(q, lag):
     return h, primitive
 
 
-def _response(energy, width_m, duration_s):
+def _response(energy, width_m, duration_s, kernel=_kernel):
     count, bins = energy.shape
     q = math.pi*np.arange(count)/.01
     weights = np.sinc(q*width_m/math.pi)
@@ -29,13 +29,12 @@ def _response(energy, width_m, duration_s):
     times = np.linspace(0., duration_s, bins+1)
     power = energy*(bins/duration_s)
     flux = weights[:, None]*power/(.01**2)
-    h, integral = _kernel(q, times[::-1])
+    h, integral = kernel(q, times[::-1])
     return dict(end_K=float((flux*(h[:, :-1]-h[:, 1:])).sum()/10),
                 exposure_K=float((flux*(integral[:, :-1]-integral[:, 1:])).sum()/(10*duration_s)))
 
 
-def compare(bins=4, level=1, modes=128, divisions=1, width_m=.001):
-    """Frozen final stroke, insulated y and z edges, semi-infinite depth."""
+def _energy(bins, level, modes, divisions, width_m):
     if (type(modes) is not int or modes < 0 or not 0 < width_m <= .01
             or type(bins) is not int or bins < 1):
         raise ValueError("check bins, mode count and width")
@@ -48,11 +47,17 @@ def compare(bins=4, level=1, modes=128, divisions=1, width_m=.001):
         energy[:] += np.outer(np.cos(q*yz[0]), heat)
 
     deposit, _, reference = pulse(rows, bins, level, sample=sample)
-    return dict(bins=bins, level=level, modes=modes, divisions=divisions, width_m=width_m,
-                energy_J=float(energy[0].sum()), pair_exceeded=any(r["pair_exceeded"] for r in rows),
-                projection_defect_J=float(abs(energy[0]-deposit.sum(axis=1)).sum()),
-                split_defect_J=float(abs(deposit.sum(axis=0)-reference).sum()),
-                binned=_response(energy, width_m, .001),
+    return energy, dict(
+        bins=bins, level=level, modes=modes, divisions=divisions, width_m=width_m,
+        energy_J=float(energy[0].sum()), pair_exceeded=any(r["pair_exceeded"] for r in rows),
+        projection_defect_J=float(abs(energy[0]-deposit.sum(axis=1)).sum()),
+        split_defect_J=float(abs(deposit.sum(axis=0)-reference).sum()))
+
+
+def compare(bins=4, level=1, modes=128, divisions=1, width_m=.001):
+    """Frozen final stroke, insulated y and z edges, semi-infinite depth."""
+    energy, report = _energy(bins, level, modes, divisions, width_m)
+    return dict(report, binned=_response(energy, width_m, .001),
                 uniform=_response(energy.sum(axis=1, keepdims=True), width_m, .001))
 
 
