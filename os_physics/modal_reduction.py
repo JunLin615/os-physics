@@ -1,5 +1,6 @@
 """Compare truncations under a common physical loading and exposure model."""
 from fractions import Fraction as Q
+from math import isqrt
 
 import numpy as np
 
@@ -170,7 +171,8 @@ def _history(boundaries, square, patterns, inputs, windows, tau, offset_s, rate,
 
 def scan_waveforms(mass, stiffness, square, modes, counts, times, loads, readout,
                    force, projection, decay, tau=None, *, mass_per_s, stiffness_s,
-                   subdivisions, bits=160, local=False):
+                   subdivisions, bits=160, local=False, knots_s=(),
+                   interpolation_target_m=None, max_split=64):
     """Enclose full minus retained response throughout the physical drive.
 
     Use the stacked histories and modal inputs of scan_histories. Split
@@ -181,27 +183,69 @@ def scan_waveforms(mass, stiffness, square, modes, counts, times, loads, readout
     peak_abs_m encloses the supremum of the absolute error over all
     pieces. Its lower bound is witnessed at witness_s. Set local=True
     to also use piecewise velocity estimates for lagged readouts.
+
+    Insert knots_s into the initial grid. For interpolation_target_m
+    refine each initial piece once according to the worst curvature
+    across resolved traces, with at most max_split children. Inspect
+    interpolation_m for capped pieces still exceeding the target. The
+    target excludes mechanical and endpoint propagation errors.
     """
     if type(subdivisions) is not int or subdivisions <= 0:
         raise ValueError("positive integer subdivisions required")
     boundaries, square, patterns, histories = _setup(
         mass, stiffness, square, modes, counts, times, loads, readout, force,
         projection, decay, mass_per_s, stiffness_s)
+    knots = set(map(_exact, knots_s))
+    if type(max_split) is not int or max_split < 1:
+        raise ValueError("positive integer max_split required")
+    if interpolation_target_m is not None:
+        target = _exact(interpolation_target_m)
+        if target <= 0:
+            raise ValueError("positive interpolation target required")
     result = []
     for inputs, cache in histories:
         times, _, _, f, _, d, *_ = inputs
+        if any(not times[0] <= t <= times[-1] for t in knots):
+            raise ValueError("drive must cover inserted knots")
         reports, rows, cuts = _history_rows(boundaries, square, patterns, inputs, cache)
         if rows:
             pieces = [piece for pair in zip(times, times[1:])
                       for piece in _partition(pair, subdivisions)]
-            edges, values, curvature = _bounds(square, d, rows, times, f, pieces,
-                                                tau, bits, Q(), Q(), waveform=True, local=local)
+            if knots:
+                grid = sorted(knots.union(*pieces))
+                pieces = list(zip(grid, grid[1:]))
+
+            def propagate(grid):
+                return _bounds(square, d, rows, times, f, grid, tau, bits,
+                               Q(), Q(), waveform=True, local=local)
+
+            edges, values, curvature = propagate(pieces)
+            if interpolation_target_m is not None:
+                refined, parents = _refine(pieces, curvature, target, max_split)
+                if len(refined) > len(pieces):
+                    edges, values, child = propagate(refined)
+                    if curvature.ndim == 2:
+                        # Both passes bound the same exact frozen response.
+                        curvature = np.minimum(child, curvature[:, parents])
             traces = iter(zip(values, curvature, strict=True))
             for c, (gap, errors) in cuts.items():
                 waves = [_wave(edges, *next(traces), error) for error in errors]
                 reports[c] = dict(cut_gap_lower_s2=gap, readout_error_m=errors, waveforms=waves)
         result.append({c: reports[c] for c in patterns})
     return result
+
+
+def _refine(pieces, curvature, target, cap):
+    worst = np.max(curvature, axis=0)
+    refined, parents = [], []
+    for i, (a, b) in enumerate(pieces):
+        bound = worst[i] if curvature.ndim == 2 else worst
+        ratio = bound*(b-a)**2/(8*target)
+        # Smallest positive n with n² >= ratio, including exact squares.
+        n = min(cap, 1+isqrt((ratio.numerator-1)//ratio.denominator)) if ratio else 1
+        refined.extend(_partition((a, b), n))
+        parents.extend([i]*n)
+    return refined, parents
 
 
 def _wave(edges, values, curvature, mechanical):
