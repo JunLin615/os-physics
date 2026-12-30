@@ -1,0 +1,117 @@
+{
+  "kind": "monitor",
+  "metadata": {
+    "source": "Synthetic equal steady rises with unequal thermal rates"
+  },
+  "bench_frame": "bench",
+  "reference_K": 300,
+  "network": {
+    "power_W": [
+      1,
+      2,
+      0
+    ],
+    "links": [
+      [
+        0,
+        2,
+        1
+      ],
+      [
+        1,
+        2,
+        2
+      ]
+    ],
+    "fixed_K": {
+      "2": 300
+    },
+    "capacity_J_K": [
+      1.0,
+      1.0,
+      0
+    ],
+    "initial_K": [
+      300,
+      300,
+      300
+    ],
+    "times_s": [
+      0,
+      10
+    ],
+    "integrator": "exponential"
+  },
+  "structure": {
+    "nodes_m": [
+      [
+        0,
+        -0.1
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0.1,
+        0
+      ]
+    ],
+    "elements": [
+      {
+        "E_Pa": 70000000000.0,
+        "area_m2": 1e-05,
+        "I_m4": 3.333333333333333e-12,
+        "rho_kg_m3": 2700,
+        "alpha_per_K": 2e-05,
+        "nodes": [
+          0,
+          1
+        ]
+      },
+      {
+        "E_Pa": 70000000000.0,
+        "area_m2": 1e-05,
+        "I_m4": 3.333333333333333e-12,
+        "rho_kg_m3": 2700,
+        "alpha_per_K": 2e-05,
+        "nodes": [
+          1,
+          2
+        ]
+      }
+    ],
+    "fixed": [
+      0,
+      1,
+      2
+    ]
+  },
+  "sections": [
+    [
+      0,
+      1,
+      0.002
+    ],
+    [
+      2,
+      2,
+      0.002
+    ]
+  ],
+  "near_m": [
+    0,
+    0
+  ],
+  "far_m": [
+    0.1,
+    0
+  ],
+  "datum_m": [
+    0,
+    0
+  ],
+  "tolerance_m": 1e-09,
+  "settling_limit_rad": 0.0001,
+  "settling_resolution_s": 1e-06
+}
