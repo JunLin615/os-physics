@@ -976,3 +976,38 @@ assembly rounding uncertainty included. The axial reference gives
 仍能使局部开离。20 nm 半径时约 26.415–39.623 N，首次可能切换约
 33.477 nm，50 nm 未决。仅限已存采样方程，未计材料或装配舍入误差。
 全接触轴向参照的统一间隙导数为 −330.189 MN/m。
+
+### Across changes of contact / 跨越接触切换
+
+`OPENBLAS_NUM_THREADS=1 python -m benchmarks.replay_gap_switch --gap-m 2.3e-6 --radius-m 5e-8`
+
+In the same synthetic 50 nm box the force lies between about 16.509 and
+49.529 N for the stored 24-sample equations. The corners have 19, 20 or 24
+active points. Their minimum exceeds 17.39 N, missing the flat +50 nm
+case at 16.5094 N. This separate check does not extend the fixed-set
+derivative past a switch.
+
+Let B project displacement onto sample normals, S be diagonal spring
+stiffness including area, H = B K⁻¹ Bᵀ, and h the detached excess vector.
+Compression p in metres solves p = max(h−HSp,0). Require ‖HS‖∞ < 1.
+For T = HᵀS also require P+N < 1, where P and N are separate maximum
+row sums of the positive and negative parts. On any active subset the
+iteration v = 1−Tv restricted to that subset preserves [0,1/(1−N)] and
+contracts. Extend its fixed point by zero elsewhere. Then w = Sv ≥ 0
+and (I+HS)ᵀw ≤ S1, with equality on the subset. Consequently wᵀh is a
+lower bound on total force for every gap, tight on that active set.
+Force is the maximum of these affine functions, so its maximum over the
+box occurs at a corner. A rescaled feasible w bounds the minimum from
+below. The flat case provides a separate attainable comparison.
+The dense inverse defect and rational residuals enclose h and H. Each
+corner iteration uses an a posteriori residual divided by 1−‖HS‖∞.
+Failed screens stay unresolved. No continuum or fabrication guarantee.
+
+同一 50 nm 误差盒的 24 点离散压紧力约在 16.509 至 49.529 N 之间。角点
+有 19、20 或 24 点受压，最小仍超过 17.39 N，漏掉仅统一间隙增加 50 nm 的
+16.5094 N。这里单独求解接触互补条件。按上式消去实体自由度，要求原迭代
+收缩，且转置加权矩阵正负部分各自最大行和之和小于一。每个活动子集上
+对偶迭代保持非负区间，补零给出总力的仿射下界，在对应活动集上取等。
+总力为这些下界的最大值，故最大值可查角点，最小值另用可行对偶下界和
+可达平面工况核查。逆缺陷及有理残差控制凝聚误差，角点残差除以一减收缩
+系数控制迭代误差。筛查不通过保持未决。未覆盖连续域和制造误差认证。

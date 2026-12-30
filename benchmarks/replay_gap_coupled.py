@@ -171,7 +171,7 @@ def audit(offset, steps=4, *, check=False):
     return at_gap(2.4e-6+offset*ulp(2.4e-6), steps, check=check, offset=offset)
 
 
-def at_gap(gap, steps=4, *, check=True, offset=None):
+def at_gap(gap, steps=4, *, check=True, offset=None, diagnostic=refine):
     model = coupon()
     model["anchors"]["right"]["stop"]["gap_m"] = gap
     original = _stops.equilibrium
@@ -184,7 +184,7 @@ def at_gap(gap, steps=4, *, check=True, offset=None):
         (_, _, spring, _, _), = patches
         # Plane in scalar clearance only, no rotation of spring normals.
         profiles = [[2*(Q(float(v))/Q(.01))-1 for v in points[:, axis]] for axis in (1, 2)]
-        row.update(refine(t.T @ k @ t, t.T @ f, b @ t, area*spring, gap, steps,
+        row.update(diagnostic(t.T @ k @ t, t.T @ f, b @ t, area*spring, gap, steps,
                           check=check, profiles=profiles))
         result = original(groups, x, cells, edges, k, f, u, t, hint)
         row["native"] = dict(active=np.flatnonzero(b @ u > gap).tolist(),
