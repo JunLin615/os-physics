@@ -1756,3 +1756,37 @@ No general instability or physical branch choice follows.
 接受近 310 K。该步容差 0.0001 Pa 时解析暖带为空。解析界只针对标量
 映射，不含组装与求解误差，原生结果另列。不能据此认定普遍不稳定
 或判断物理分支。
+
+### Iterations before release / 开离之前的迭代轮数
+
+```sh
+python -Werror -m benchmarks.shoe_escape --native .0001
+```
+
+Start at p₀=5β below the fold in step duration, with relaxation one.
+Ignore early termination in the scalar control. Let c=(15β−q)/2,
+y²=5βq−c² and θ=atan((p−c)/y). Each engaged update subtracts
+atan(y/(q+c)) from θ by the tangent difference identity. Stop counting
+at the first n with pₙ≤q/3. The map is evaluated on p>q/3, so q+p>0
+and no tangent pole is crossed. Check the pressure inequalities on
+both sides with interval arithmetic. Small counts are also verified by
+direct rational iteration.
+
+| Step below 17/35 s 步长缩短量 s | Scalar updates 标量轮数 | Native A mismatch after 80 updates 原生末差 Pa |
+|---:|---:|---:|
+| 1e−4 | 153 | 1752.27 |
+| 1e−6 | 1546 | 8.53222 |
+| 1e−8 | 15480 | .0847806 |
+| 1e−10 | 154817 | .00084777 |
+
+All four native trials are unresolved at 0.0001 Pa within 80 iterations.
+The counts describe fixed-point updates at a single implicit step.
+They are neither physical release times nor a recommendation to increase
+the iteration cap.
+
+步长比折返点短上表数值，初压取折返点值，松弛系数一。标量对照不提前
+停止。用正切差公式将压力迭代转成固定角度递减，首次不超过 q/3 时
+停止计数。压紧段 q+p 为正，不跨正切极点。用区间算术核对相邻两次
+压力，另以精确分数直接迭代核实较小轮数。原生 A 在 0.0001 Pa、
+80 轮下四次均未决。表中轮数描述单个隐式时间步的迭代，不能解读为
+物理开离时间或增加迭代上限的建议。
