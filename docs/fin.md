@@ -2513,3 +2513,61 @@ rigorous discretization bound.
 通道偏置，各窗仍用原 1 µK 和 10 µs 半径。全部排除零漂移。4800/800
 格时，两次分别取 +0.75 和 −0.75 各自可行，联合排除。这些合成差值
 不能作为严格离散误差界。
+
+### Switching inside an exposure / 曝光中切换滤波设置
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.fin_switch
+PYTHONPATH=tests python -Werror -m unittest test_fin_switch test_fin_drift test_fin_filters
+```
+
+```py
+from os_physics.fin_switch import window_response
+response = window_response(.01, [(3.,15.),(31.,43.)], [9.,37.],
+                           [(1.02,1.2),(1.035,1.425),(1.005,.975)])
+```
+
+Multiply each complex average by the channel input phasor in K and
+take its real part. Windows and switch instants are physical seconds.
+For each (gain g, time constant τ in seconds), τ y′ + y = g exp(st),
+s = 2πif. Start in steady oscillation. At a switch retain the old
+output minus the new particular solution g exp(st)/(1+sτ) as the
+initial decaying correction. A direct path (τ = 0) follows the input
+times gain immediately. Split windows at switches and integrate both
+terms. Apply gain to AC only, with DC added after filtering.
+
+窗与切换时刻均用物理秒。复均值乘通道输入复温幅（K）后取实部。
+按上式先以首段参数达到稳态，切换时以上段末值减新段特解作为指数
+衰减项初值。时间常数为零时立即直通并乘增益。按切换时刻分窗，
+分别积分谐波和衰减项。增益仅作用于交流，直流在滤波后另加。
+
+Use the preceding synthetic rod and lead, 293.15 K reference and
+0.5 mW harmonic drive. Convert bead times to 1.00002 t − 0.12 s.
+Switch the preceding drift amount from 0 to +0.75 to −0.75 at the
+centres of span windows one and three in each run. Generate the
+24 target readings with independent real time integration (DOP853)
+from 50 initial time constants before the first reading. Compare
+the same continuous rod transfer and a separate 4800/800 cell network.
+Fit one free complex drive and two constant offsets per run by linear
+programming to minimise the maximum absolute residual. Times are fixed.
+
+沿用上述合成杆及引线、293.15 K 参考和 0.5 mW 谐波驱动。次路时刻换为
+1.00002 t − 0.12 秒。每次实验在首路第一、三窗中点将上述漂移系数
+从 0 切至 +0.75 再切至 −0.75。首读前 50 个初始时间常数起独立积分
+实数滤波和曝光方程，生成 24 窗目标值。比较共用连续杆热响应和独立
+4800/800 格热网。固定时刻，每次用线性规划调整一个复驱动与两路常量
+偏置，使最大绝对偏差最小。
+
+| Max residual µK / 最大偏差，固定 → 拟合 fixed → fitted | 0.01 Hz | 0.02 Hz |
+|---|---:|---:|
+| Preserve state / 连续 | <0.001 → <0.001 | <0.001 → <0.001 |
+| Network, preserve state / 热网连续 | 0.0134 → 0.0030 | 0.0152 → 0.0038 |
+| Reset to periodic / 重置至稳态 | 24.13 → 10.50 | 47.84 → 20.93 |
+| No drift / 无漂移 | 154.67 → 82.98 | 204.17 → 131.75 |
+
+These numerical differences use 1 µK for comparison only. They do
+not include timing intervals, material uncertainty, switching of
+thermal loads or a rigorous error bound. The steady cover is unchanged.
+此处仅以 1 µK 作数值对照，未考虑时刻区间、材料不确定性或热载荷
+切换，未给出严格误差界。原稳态区间检验不变。
