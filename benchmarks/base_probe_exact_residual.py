@@ -1,0 +1,165 @@
+"""Rational dynamic work for a C1 trial reconstructed from proposed velocities."""
+import argparse
+from collections import defaultdict
+from fractions import Fraction as Q
+from itertools import product
+import json
+from math import ceil, floor, prod
+
+from .base_probe_continuum_clock import pulse, sqrt_up
+from .base_probe_continuum_residual import trial
+from .base_probe_tiles import solve
+from .base_probe_ritz_integrals import patch_rational
+
+
+def shifted(key, axis, degree):
+    return key[:axis]+(degree,)+key[axis+1:]
+
+
+def primitive(coefficients, axis, end):
+    """Negative primitive zero at the chosen face in physical coordinates."""
+    result = defaultdict(int)
+    for key, value in coefficients.items():
+        degree = key[axis]
+        factor = -value*Q(1, (10 if axis == 0 else 20)*(2*degree+1))
+        result[shifted(key, axis, degree+1)] += factor
+        if degree:
+            result[shifted(key, axis, degree-1)] -= factor
+        else:
+            result[key] -= end*factor
+    return result
+
+
+def gradient(coefficients, axis):
+    for key, value in coefficients.items():
+        for degree in range(key[axis]-1, -1, -2):
+            yield shifted(key, axis, degree), value*(10 if axis == 0 else 20)*(2*degree+1)
+
+
+def work(body, elastic, h):
+    """Four-dimensional Legendre expansion with time as the last axis."""
+    stress = [[defaultdict(int) for _ in range(3)] for _ in range(3)]
+    axial = body[0].copy()
+    for i in (1, 2):
+        profile = {}
+        rest = body[i].copy()
+        for key, value in body[i].items():
+            if key[i] == 0:
+                k = shifted(key, i, 2)
+                profile[key], profile[k] = value, -value
+                rest.pop(key)
+                rest[k] = rest.get(k, 0)+value
+        stress[i][i] = primitive(rest, i, -1)
+        shear = primitive(profile, 0, 1)
+        stress[0][i], stress[i][0] = shear, shear.copy()
+        for key, value in gradient(shear, i):
+            axial[key] = axial.get(key, 0)+value
+    stress[0][0] = primitive(axial, 0, 1)
+    for i, j in product(range(3), repeat=2):
+        for key, value in gradient(elastic[i], j):
+            value *= 480000
+            stress[i][j][key] -= value
+            stress[j][i][key] -= value
+            if i == j:
+                for k in range(3):
+                    stress[k][k][key] -= value
+    trace = defaultdict(int)
+    square = defaultdict(int)
+    for i, j in product(range(3), repeat=2):
+        for key, value in stress[i][j].items():
+            square[key] += value*value
+            if i == j:
+                trace[key] += value
+    return h*sum((5*v-trace[k]**2)/Q(prod(2*d+1 for d in k))
+                 for k, v in square.items())/(500*5*960000)
+
+
+def build(p, h, step, displacement, left, right):
+    body = [defaultdict(int) for _ in range(3)]
+    elastic = [defaultdict(int) for _ in range(3)]
+    for i, a, b in zip((0, 2), pulse(step*h), pulse((step+1)*h)):
+        body[i][0, 0, 0, 0] = -600*(a+b)
+        body[i][0, 0, 0, 1] = -600*(b-a)
+    indices = product(range(3), range(2*p), range(p+1), range(p+1))
+    for k, (i, x, y, z) in enumerate(indices):
+        v, w = (left[k]+right[k])/2, (right[k]-left[k])/2
+        u = displacement[k]
+        displacement[k] += h*v
+        force = (-1200*(2*w/h+20*v), -24000*w)
+        strain = (u+h*(v-w/3)/2+v/10000, h*v/2+w/10000, h*w/6)
+        for j in (x, x+1):
+            for t, value in enumerate(force):
+                body[i][j, y, z, t] += value
+            for t, value in enumerate(strain):
+                elastic[i][j, y, z, t] += value
+    return body, elastic
+
+
+def readout(p):
+    y = patch_rational(p, Q(2, 5), Q(4, 5))
+    z = patch_rational(p, Q(0), Q(2, 5))
+    return [2*a*b for _, a, b in product(range(2*p), y, z)]
+
+
+def lag(h, bounds, u, v, acceleration):
+    tau = Q(1, 200)
+    x = h/tau
+    if not 0 < x <= 1:
+        raise ValueError("lag step must be in (0,tau]")
+    # Alternating series encloses the decay. Round the propagated lag outward.
+    term = total = Q(1)
+    for k in range(1, 19):
+        term *= -x/k
+        total += term
+    decay = (total-term, total)
+    initial = u-tau*v+tau**2*acceleration
+    final = initial+h*(v-tau*acceleration)+h*h*acceleration/2
+    values = [final+(b-initial)*d for b, d in product(bounds, decay)]
+    scale = 10**30
+    updated = Q(floor(min(values)*scale), scale), Q(ceil(max(values)*scale), scale)
+    integral = h*(u+h*v/2+h*h*acceleration/6)
+    return updated, tuple(integral-tau*(b-a) for a, b in zip(bounds, reversed(updated)))
+
+
+def study(p=2, steps=1, tiles=2, count=4, scale=10**14):
+    if type(scale) is not int or scale < 1:
+        raise ValueError("positive velocity scale required")
+    _, _, _, _, velocity = trial(p, steps)
+    upper = Q(solve(tiles, count)["upper_m_N"])
+    h = Q(1, 1000*steps)
+    u = [Q(0)]*len(velocity)
+    left = u.copy()
+    accumulated = Q(0)
+    patch = readout(p)
+
+    def project(values):
+        return sum(a*b for a, b in zip(patch, values[-len(patch):], strict=True))
+
+    state = area = (Q(0), Q(0))
+    rows = []
+    for i in range(30*steps):
+        right = [Q(round(float(x)*scale), scale) for x in velocity[:, i+1]]
+        v = project(left)
+        state, interval = lag(h, state, project(u), v, (project(right)-v)/h)
+        if i >= 2*steps:
+            area = tuple(a+b for a, b in zip(area, interval))
+        accumulated += work(*build(p, h, i, u, left, right), h)
+        left = right
+        if i+1 in (9*steps, 30*steps):
+            bound = sqrt_up(upper*accumulated*5000)
+            duration = Q(7 if not rows else 21, 1000)
+            exposure = [x/duration for x in area]
+            enclosure = [exposure[0]-bound, exposure[1]+bound]
+            rows.append(dict(trial_m=list(map(str, exposure)), enclosure_m=list(map(str, enclosure)),
+                             approximate_trial_m=float(exposure[0]), end_s=str((i+1)*h), work_J_s=str(accumulated),
+                             bound_m=str(bound), approximate_m=float(bound)))
+            area = (Q(0), Q(0))
+    return dict(p=p, steps=steps, tiles=tiles, count=count, scale=scale,
+                compliance_m_N=str(upper), rows=rows)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    for key, default in (("p", 2), ("steps", 1), ("tiles", 2), ("count", 4), ("scale", 10**14)):
+        parser.add_argument("--"+key, type=int, default=default)
+    print(json.dumps(study(**vars(parser.parse_args())), allow_nan=False))
