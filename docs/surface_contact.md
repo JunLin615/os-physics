@@ -3251,3 +3251,32 @@ These are synthetic comparisons sharing a contact law and clipping.
 12、48、192 点时 Duffy 减细分耗散为 −0.6844、−0.0066、+0.0036 nJ。
 192 点时 y 力仍差 −0.221 mN。相同点数不保证同耗时或精度。
 合成对照共用接触定律与裁切。
+
+#### Matched gate after transfer / 转移后同窗曝光
+
+`python -m benchmarks.shoe_strip_gate` freezes the n=2 final
+displacement and replaces the prior temperature (row) or pressure
+and trial history (column) from n=1 to n=2. Prolong the coarse fields.
+Replay both histories on the union of their zero-pressure cuts,
+including the terminal cut. Use common thermal bins for the last
+1 ms, pressure-dependent exchange, backward Euler conduction and
+trapezoidal time averaging of the same 1 mm face strip.
+
+Eight bins and 1080 points give 3.7812 and 11.8409 µK on the
+diagonal. The +8.05974 µK change includes +8.07030 µK from
+temperature, −10.594 nK from mechanical history and +0.033 nK
+interaction. With 270 points and four then eight bins the total
+changes are +8.06044 and +8.06075 µK. The y force under the two
+histories differs from the frozen equilibrium by +7.685 and
+−8.671 mN at 1080 points. These synthetic contrasts include prior
+mesh and load differences. They do not measure interpolation alone
+or establish an error bound. Off-diagonal cases are diagnostic.
+
+冻结 n=2 末态位移，按行将旧温升从 n=1 换为 n=2，按列替换压力和试
+剪力历史。先插值粗场，按两历史与末态零压线并集分片，末 1 ms 同一
+热分段、随压换热、体内后向欧拉，1 mm 固定测区梯形曝光平均。
+八段 1080 点对角为 3.7812 与 11.8409 µK。总变化 +8.05974 µK，温度
+贡献 +8.07030 µK，力学历史 −10.594 nK，交互 +0.033 nK。270 点四段、
+八段总变化 +8.06044、+8.06075 µK。1080 点两历史 y 力相对冻结平衡
+分别差 +7.685 和 −8.671 mN。非对角仅作诊断，合成差异含先前网格与
+载荷影响，未隔离纯插值误差，未给出误差上界。
