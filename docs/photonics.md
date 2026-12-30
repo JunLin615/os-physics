@@ -882,3 +882,30 @@ error, rule out other equilibria or predict constrained film stress.
 三阶时双层有效膨胀系数从零改为 30、10 ppm/K，x 轴顶点升温增加约
 2.3384 mK。用同组交点和 45 位膜矩阵独立核对单热单元的节点热平衡。
 仅合成稳态对照，不含膜内约束应力，不说明连续场精度或解的唯一性。
+
+### More than one optical equilibrium / 光热多稳态候选
+
+```sh
+PYTHONPATH=../ph34 PYTHONDONTWRITEBYTECODE=1 python -m benchmarks.feedback_roots
+PYTHONPATH=../ph34 PYTHONDONTWRITEBYTECODE=1 python -m benchmarks.feedback_roots --intervals 1 --iterations 1
+```
+
+Use the same Photonics checkout as above. In the feedback law JSON or
+`feedback.iterate`, supply `initial_temperature_K` as a scalar or one value per ray
+inside `range_K`. This seeds only the numerical iteration. Material laws still
+refer to the assembly reference temperature, also the default start.
+
+For a synthetic 1 W ray at the origin, a 5 µm layer with n = 3.5 + 0.002i
+and dn/dT = 0.005/K gives at least three steady balances. Bracket
+60 K/W × absorbed watts − (T − 300 K) from 300 to 360 K with 45-digit
+matrix optics, then test each root with the live solver. One large bracket
+misses two solutions. Even a fine sign scan may miss tangencies or close pairs.
+The reported iteration slope concerns half-relaxed fixed point iteration.
+Physical transient stability is untested.
+
+光热反馈定律可传标量或逐光线的迭代初温 initial_temperature_K，须在
+range_K 内。材料基准温度不变，默认仍从该基准开始。合成单光线算例在
+307.119145、310.858895、313.708183 K 附近均有平衡解，分别以独立矩阵
+求根后送入实时联算复核。半松弛时从 300 K 到低支，从 311 K 到高支，
+中支局部迭代斜率约 1.69。单区间求根漏掉两支，单轮预算对三个普通初值均
+报告未决。变号搜索可能遗漏相切或密集的根，迭代斜率不能判定物理动态稳定性。
