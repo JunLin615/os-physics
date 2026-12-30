@@ -1992,3 +1992,40 @@ on the chosen meshes, without physical stiffness calibration.
 面内加倍后水平点约束的贡献从 +0.35828 变为 +0.20424，其中质量
 交叉项由 +0.09711 降至 +0.02514，单位 10⁻⁶ nrad。此为选定网格上
 点支承敏感性，实际刚度未标定。
+
+### Replace the pins with distributed shear springs / 以分布剪切弹簧替换水平点约束
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.fixture_mass_torque --pad-ratio 1
+python -Werror -m benchmarks.fixture_mass_torque --pad-ratio 1 --plane-factor 2
+python -Werror -m benchmarks.fixture_mass_space --unpin --pad-ratio 1 --aperture --layers 2 --betas 1.8e-8 --tolerance 1e-6
+```
+
+After static registration remove the horizontal pins. Apply two
+independent tangential springs per unit area on the three bilateral
+pads only (24 mm² total), referenced to the initial displacement.
+pad-ratio multiplies their normal stiffness 10¹² N/m³ for each of
+the x and y directions. Reuse the same degree-four integration of
+P2 shape products. These elastic springs have no damping, opening or
+slip law. No horizontal spring acts at the unilateral stop. Compare
+horizontal_nrad to the vertical pad and stop contributions on this
+trajectory. The default ratio zero leaves horizontal motion free
+when pins are removed.
+
+静态定位后去除水平点约束。仅在三个双边支垫（总计 24 mm²）上施加
+两个独立的单位面积切向弹簧，以初始位移为零力基准。x 和 y 方向的
+刚度分别为法向刚度 10¹² N/m³ 乘 pad-ratio，沿用二次形函数乘积的
+四次精度积分。这些弹簧无阻尼、开离或滑移模型，单边限位没有水平
+弹簧。对照 horizontal_nrad 与同条轨迹上的竖向支垫及限位贡献。
+去除点约束时默认比值为零，水平方向自由。
+
+At ratio one the horizontal moment contributes +0.20306 and
++0.20276 × 10⁻⁶ nrad to pitch on the original two-layer splits
+at 10 × 2 and 20 × 4. The full pitch changes are +2.53380 and
++2.54331 in the same units. Neither the ratio nor the boundary
+model has been measured.
+
+比值为一、原向两层，10 × 2 与 20 × 4 两种网格上水平力矩对俯仰
+变化贡献 +0.20306 和 +0.20276 × 10⁻⁶ nrad，俯仰变化总计 +2.53380
+和 +2.54331，单位相同。比值及边界模型均无实测依据。
