@@ -732,3 +732,34 @@ agree with the separate root within 7e−10 K. At 70° the second vertex
 is cooler even though the incidence angle increased.
 70° 时温差反号至 −19.871 / −28.252 mK。三组仅约束顶点的结果与
 独立平衡根相差均小于 7e−10 K。
+
+### Fixed laboratory rays / 固定实验室光线
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=../os-photonics OPENBLAS_NUM_THREADS=1 python -m benchmarks.feedback_walk --angles 0 45 70
+```
+
+Use the two-layer free gauge and reference intercepts (100,150) and
+(700,200) µm on z=0. Project the current P2 face along each ray onto
+the reference plane and solve for the material coordinates. An affine
+projected displacement gradient with spectral norm below one at each
+corner is sufficient for injectivity on the triangle. Check the solved
+barycentric coordinates and keep a failed intercept unresolved. Return
+the heat to the reference coordinates and recompute until the intercept
+and angle stabilize. Each ray retains its incident watts and local s
+or p label. No finite spot clipping or polarization transport.
+
+Compared with following those material points, fixed rays change the
+x-axis vertex temperature by −11.476, −19.764 and −27.332 mK at 0°,
+45° and 70°. At 70° their material x coordinates move by −0.820 and
+−0.855 µm. All three original corner pairs encounter an outside
+intercept. Do not extrapolate or assign that ray to a nearby face.
+
+双层自由试件，参考交点在 z=0 面的 (100,150)、(700,200) µm。
+沿入射方向将变形二阶面投回参考面，反求材料坐标。投影位移梯度
+为仿射函数，各角点谱范数小于一足以保证三角形内单射。核对重心
+坐标，在参考位置重新加载热功率，迭代交点和角度。相对跟踪材料点，
+0°、45°、70° 时 x 轴顶点温差为 −11.476、−19.764、−27.332 mK。
+70° 时两条光线对应材料点 x 坐标变化 −0.820、−0.855 µm。原角点
+两光线在三种角度均有越界，保留未决。仍指定入射功率和局部偏振，
+未计有限光斑裁剪及偏振输运。
