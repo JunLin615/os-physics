@@ -128,7 +128,7 @@ def _validate(area_m2, p, stiffness_N_m3, depth):
 
 
 def solve(area_m2, penetration_m, stiffness_N_m3, depth=4, *, node_error_m=None, gap_error_m=0.,
-          end_m=None, segments=None):
+          end_m=None, segments=None, velocity_m_s=None, velocity_error_m_s=None):
     """Positive penetration closes the stop. Input order 0, 1, 2, 01, 12, 20."""
     p = np.asarray(penetration_m, float)
     scale = _validate(area_m2, p, stiffness_N_m3, depth)
@@ -141,11 +141,20 @@ def solve(area_m2, penetration_m, stiffness_N_m3, depth=4, *, node_error_m=None,
     if (not np.isscalar(gap_error_m) or isinstance(gap_error_m, bool)
             or not 0 <= gap_error_m < np.inf):
         raise ValueError("finite nonnegative common gap error required")
+    errors = np.zeros(6) if node_error_m is None else np.asarray(node_error_m, float)
     if node_error_m is not None or gap_error_m:
-        errors = np.zeros(6) if node_error_m is None else np.asarray(node_error_m, float)
         if errors.shape != (6,) or not np.isfinite(errors).all() or np.any(errors < 0.):
             raise ValueError("six finite nonnegative nodal error limits required")
         result["uncertainty"] = _uncertain(area_m2, p, stiffness_N_m3, depth, errors, gap_error_m)
+    if velocity_m_s is not None:
+        velocity = np.asarray(velocity_m_s, float)
+        dv = np.zeros(6) if velocity_error_m_s is None else np.asarray(velocity_error_m_s, float)
+        if (velocity.shape != (6,) or not np.isfinite(velocity).all() or dv.shape != (6,)
+                or not np.isfinite(dv).all() or np.any(dv < 0)):
+            raise ValueError("six finite signed penetration velocities and nonnegative velocity errors required")
+        result["rates"] = _rates(p, velocity, scale, depth, errors, gap_error_m, dv)
+    elif velocity_error_m_s is not None:
+        raise ValueError("velocity errors require velocity_m_s")
     if np.any(p):
         result["tangent_N_m"] = dict(lower=low.tolist(), upper=high.tolist())
     else:
@@ -236,3 +245,38 @@ def secant(area_m2, start_m, end_m, stiffness_N_m3, depth=4, segments=8):
     delta = end-start
     return dict(lower_N_m=low.tolist(), upper_N_m=high.tolist(),
                 force_change_dot_motion_J=[float(delta @ matrix @ delta) for matrix in (low, high)])
+
+
+def _rates(p, velocity, scale, depth, errors, gap, dv):
+    """Enclose right derivatives of compression and stored energy."""
+    rate, power = np.zeros(2), np.zeros(2)
+    basis = _basis().transpose(0, 3, 1, 2)
+    for child in _children():
+        mapped = child @ basis @ child.T
+        shapes = mapped.transpose(0, 2, 3, 1)
+        signs = np.sign(mapped.sum(axis=(2, 3))[0])
+        minus, plus = p-(gap+signs*errors), p+(gap+signs*errors)
+        speeds = (velocity-signs*dv, velocity+signs*dv)
+        if not np.any(p) and not gap and not errors.any():
+            # The whole triangle is exactly at the kink. For a forward
+            # step only positive velocity contributes to force rate.
+            for j, speed in enumerate(speeds):
+                matrix, _, strip = matrix_bounds(shapes, speed, .25*scale, depth)
+                rate[j] += (matrix @ speed).sum()+j*strip
+            continue
+        low = matrix_bounds(shapes, minus, .25*scale, depth)[0]
+        base_force = (low @ minus).sum()
+        upper_cut, high, missed = matrix_bounds(shapes, plus, .25*scale, depth)
+        # Possible activation at exactly zero must be included. Other
+        # nonzero quadratic fields vanish only on sets of zero area.
+        upper_area = .25*scale if not np.any(shapes @ plus) else high.sum()
+        extra_area = max(0., upper_area-low.sum())
+        extra_force = max(0., (upper_cut @ plus).sum()+missed-base_force)
+        for i, speed in enumerate(speeds):
+            controls = shapes @ speed
+            extreme = min(0., controls.min()) if i == 0 else max(0., controls.max())
+            # First integrate on the guaranteed cut, then allow the
+            # remaining nonnegative indicator and pressure separately.
+            rate[i] += (low @ speed).sum()+extreme*extra_area
+            power[i] += speed @ low @ minus+extreme*extra_force
+    return dict(compression_N_s=rate.tolist(), stored_power_W=power.tolist())
