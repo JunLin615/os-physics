@@ -304,8 +304,12 @@ def _expansion(params):
 def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
           loads_N=None, gravity_m_s2=(0,0,0), delta_K=None, tractions=(), order=1, foundations=(), prescribed_m=(),
           traction_jump_count=0, force_sections=None, strain_gauges=None, rollers=(), stops=(), midpoint_axes=None, energy_audit=False,
-          midpoint_loads_N=(), cell_mean_K=None, cell_variance_K2=None):
+          midpoint_loads_N=(), cell_mean_K=None, cell_variance_K2=None, stop_bounds_depth=None):
     """Stress at centroid or cell average with cell_mean_K. DOFs xyz per node."""
+    if stop_bounds_depth is not None and (
+            type(stop_bounds_depth) is not int or stop_bounds_depth < 0
+            or not any("gap_m" in stop for stop in stops)):
+        raise ValueError("stop_bounds_depth needs a nonnegative integer and a unilateral stop")
     if type(traction_jump_count) is not int or traction_jump_count < 0:
         raise ValueError("traction_jump_count requires a nonnegative integer")
     imposed = dict.fromkeys(fixed, 0.)
@@ -405,6 +409,12 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
             fields["cell_variance_K2"] = variance.tolist()
     if stops:
         fields.update(stop_resultants=supports,stop_iterations=iterations)
+        if stop_bounds_depth is not None:
+            from .stop_bounds import _audit
+
+            for stop, record in zip(stops, supports, strict=True):
+                if "gap_m" in stop:
+                    record["bounds"] = _audit(x, fields, stop, stop_bounds_depth)
     if rollers:
         coords = x if edges is None else np.vstack((x,x[np.asarray(edges)].mean(axis=1)))
         fields["roller_resultants"],cartesian = guide_forces(rollers,recovery,coords,reaction)

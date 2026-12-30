@@ -145,3 +145,40 @@ def solve(area_m2, penetration_m, stiffness_N_m3, depth=4, *, node_error_m=None,
     else:
         result["tangent_unresolved"] = "zero penetration over entire face, no unique tangent"
     return result
+
+
+def _audit(x, fields, stop, depth):
+    """Reintegrate the validated computed solid trace on its original faces."""
+    displacement = np.asarray(fields["displacement_m"])
+    mids = {tuple(sorted(edge)): u for edge, u in
+            zip(fields.get("mid_edges", ()), fields.get("mid_displacement_m", ()), strict=True)}
+    normal = np.array(stop["normal"], float)
+    normal /= np.linalg.norm(normal)
+    area = np.zeros(2)
+    force = np.zeros(2)
+    energy = np.zeros(2)
+    moment = np.zeros((2, 3))
+    for face in stop["faces"]:
+        xyz = x[face]
+        a, b, c = xyz
+        size = np.linalg.norm(np.cross(b-a, c-a))/2
+        values = displacement[face]
+        if mids:
+            edge_values = [mids[tuple(sorted((i, j)))] for i, j in zip(face, face[1:]+face[:1])]
+        else:
+            edge_values = .5*(values+np.roll(values, -1, axis=0))
+        p = np.vstack((values, edge_values)) @ normal-stop["gap_m"]
+        stiffness = stop["stiffness_N_m3"]
+        low, high, missed = matrix_bounds(_basis(), p, size*stiffness, depth)
+        area += np.array([low.sum(), high.sum()])/stiffness
+        energy += .5*np.array([p @ low @ p, p @ high @ p])
+        load = low @ p
+        force += [load.sum(), load.sum()+missed]
+        # Moment per unit pressure is affine on each reference triangle.
+        arms = np.cross(xyz, -normal)
+        moment += load @ np.vstack((arms, .5*(arms+np.roll(arms, -1, axis=0))))
+        moment[0] += missed*np.minimum(0., arms.min(axis=0))
+        moment[1] += missed*np.maximum(0., arms.max(axis=0))
+    return dict(depth=depth, active_area_m2=area.tolist(), energy_J=energy.tolist(),
+                normal_force_N=(-force[::-1]).tolist(), moment_Nm=moment.tolist(),
+                force_N=np.sort(-force[:, None]*normal, axis=0).tolist())
