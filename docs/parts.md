@@ -962,3 +962,21 @@ do not enclose roundoff, mesh or time integration error.
 算例中，--tol 从 0.001 降至 1e−6 秒，含未决段的冲量范围宽度由约
 1.32e−4 缩至 1.25e−10 N s。按离散模型精确算术推导，浮点计算未包入
 舍入、网格或时间推进误差。
+
+### Same ramp, independent temperatures / 同步升温的独立温场
+
+Run `python -m benchmarks.stop_ramp`. For the axial heat equation with
+diffusivity 10⁻⁵ m²/s and both ends rising 1 K/s, subtract the steady lag
+x(L−x)/(2α) from elapsed time in seconds and restore its decaying odd
+sine series to satisfy the initial condition. Use exponential decay or
+the product of backward Euler factors. Sample both at the same nodes and
+times as the thermal FEM. All three use the same P1 mechanics and linear
+interpolation in time. For 440 nm and four steps, thermal FEM gives
+0.29163 N s while neither series gives contact. Inspect mode_change_K
+for the effect of doubling 128 odd modes. Zero can mean rounding.
+
+运行上述命令。等速升温热方程减去抛物线滞后量后，用奇次正弦级数恢复初值，
+分别采用指数衰减与后向欧拉连乘。与热有限元取相同的节点和时刻，三者共用
+一阶力学与线性插温。440 nm 四步时，热有限元约 0.29163 N s，两种级数均
+未检出接触。mode_change_K 是奇模态数从 128 加倍的变化，可因舍入为零。
+未证明两节点间或连续时间无接触。
