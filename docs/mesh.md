@@ -1306,3 +1306,37 @@ Q2 实体参照连接 64 个一致热容一次线单元。C 为零时仅导热�
 0.1971 K，2 mJ/K 分布储热无滞后约 0.1808 K，再加 3 毫秒滞后约
 0.0986 K。后两次在当前离散下都只剩 +0.5 相容，配对为空，没有
 跳变门槛。推断接触前仍需复核空间和引线离散误差。均为合成输入。
+
+### Refit identical observations / 同一观测下更换测温模型
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.panel_mismatch --cells 16 64 256 --lags 0 .0029 .003 .0031
+```
+
+For each wire mesh, hold the four synthetic observations fixed. Use
+the 16×40×16 Q2 reference with 10% deposited directly in the bead,
+5% rejected, contrast +0.5, 2 mJ/K lead and 3 ms readout time constant.
+Vary the fitted wire (midpoint, static, distributed), lag and contact
+contrast. Keep the split and offset common across readings. The
+training result uses the long pulse, joint includes the short one.
+The minimax LP estimates the smallest necessary per-reading allowance
+in kelvin. Use joint for the rational feasibility test at 0.25 mK.
+
+At each wire resolution 33 of 36 models fit the long pulse, five
+fit both. With 256 cells a 2.9 ms lag and contrast −0.5 admits about
+9.386–9.683% bead heating, excluding the generating 10%. This fit
+needs only about 82.5 µK allowance. The matched assumptions need
+8.7 µK. Changing the reference wire from 16 to 64 then 256 elements
+changes the short switch reading by about +28.18 then +1.76 µK.
+These changes do not bound the remaining discretization error.
+
+每档引线网格固定四个合成示值。16×40×16 Q2 参照中 10% 直接入珠、
+5% 排出，对比度 +0.5，2 mJ/K 引线，读出时间常数 3 毫秒。拟合更换
+引线（中点、静态、分布）、读出常数和接触分布，全部读数共用分配
+和零偏。training 仅长脉冲，joint 加入短脉冲。minimax 线性规划估算
+必要示值余量，用 joint 在 0.25 mK 处作有理约束判定。
+
+每档 36 组中 33 组拟合长脉冲，5 组同时拟合。256 单元时 2.9 毫秒、
+对比度 −0.5 可给出约 9.386–9.683% 入珠，排除了生成的 10%。所需余量
+约 82.5 µK，匹配假设约 8.7 µK。引线 16 到 64 再到 256 单元，短脉冲
+关断读数变化约 +28.18 和 +1.76 µK。不能据此界定剩余误差。
