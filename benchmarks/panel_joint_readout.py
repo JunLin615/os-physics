@@ -136,7 +136,38 @@ def clock_displacement(a, b, rate, drift):
     return abs(a-b)*(rate+drift*(a+b)/2)
 
 
-def causal_costs(times, timing, relative, cap, radii, shortest, clock_rate=0., clock_drift=0.):
+def bead_compliance(contrast):
+    """Upper static K/W at the bead by relaxing lateral conduction."""
+    c = F(contrast)
+    if abs(c) > 1:
+        raise ValueError("depth contrast must lie in [-1, 1]")
+    axial = F(1, 20)
+    return 1/(F(1, 100)+sum(h*axial/(h+axial)/10 for h in (1-c, 1+c)))
+
+
+def attenuation(earliest, longest, compliance):
+    """Normalized time and lag slope ceilings of a collocated filtered step."""
+    # The modal time constants have weighted mean <= C_bead*compliance.
+    # Use exp(-a/tau) <= tau/(tau+a) and concavity in tau.
+    mean = F(41, 20000)*F(compliance)
+    if mean <= 0 or longest < 0:
+        raise ValueError("positive compliance and nonnegative lag required")
+    value = moment = F(1)
+    for x in range(1, 9):
+        age = F(earliest)-x*F(longest)
+        if age <= 0:
+            break
+        # For X <= x the unfiltered derivative loses at least this
+        # fraction of its initial ceiling. Bound the remaining tail by 1.
+        reduction = age/(mean+age)
+        tail = F(1000, 2718)**x
+        value = min(value, 1-reduction*(1-tail))
+        moment = min(moment, 1-reduction*(1-(1+x)*tail))
+    return value, moment
+
+
+def causal_costs(times, timing, relative, cap, radii, shortest, clock_rate=0., clock_drift=0.,
+                 direct_contrast=None):
     """Costs in K, using only the visible part of each delayed step."""
     lag, off, jump, sample, error = map(F, radii)
     gain, delta = 1+F(relative), min(F(cap), 2*F(relative))
@@ -169,8 +200,27 @@ def causal_costs(times, timing, relative, cap, radii, shortest, clock_rate=0., c
         visible, moment = moments(latest)
         switched = latest_age(timing["jump_s"])+jump
         ended = latest_age(timing["cutoff_s"])+off
-        motion = gain*(lag*moment+sample*visible+off*moments(ended)[0])
-        motion += delta*jump*moments(switched)[0]
+        jump_factor, off_factor = moments(switched)[0], moments(ended)[0]
+        shift_factor = visible
+        if direct_contrast is not None:
+            compliance = bead_compliance(direct_contrast)
+            longest = 2*F(timing["lag_s"])-F(shortest)
+
+            def slopes(onset, residual):
+                age = F(t)-F(onset)-clock_displacement(t, onset, rate, clock_drift)-sample-residual
+                return attenuation(age, longest, compliance)
+
+            factors = [slopes(0, 0), slopes(timing["jump_s"], jump),
+                       slopes(timing["cutoff_s"], off)]
+            # Apply the age bounds to each term before using the sign
+            # groups. Unseen delayed steps cannot dominate the maximum.
+            visibility = [moments(age) for age in (latest, switched, ended)]
+            time, delayed = zip(*[(min(a, v), min(b, w))
+                                  for (a, b), (v, w) in zip(factors, visibility, strict=True)])
+            shift_factor, moment = max(time), max(delayed)
+            jump_factor, off_factor = time[1:]
+        motion = gain*(lag*moment+sample*shift_factor+off*off_factor)
+        motion += delta*jump*jump_factor
         # A clock increment at u affects the prefix of events at or
         # before u. In any prefix each sign has total weight <= gain.
         motion += gain*clock_displacement(0, max(0, F(t)), rate, clock_drift)*visible
@@ -188,7 +238,7 @@ def static_products(contrast):
     # conductance, then eliminate the face independently at each point.
     g = (1-c, 1+c)
     axial = F(1, 20)
-    compliance = 1/(F(1, 100)+sum(h*axial/(h+axial)/10 for h in g))
+    compliance = bead_compliance(c)
     patch = F(91, 1500)
     outside = (F(1, 3)-patch)/F(3, 20)
     inside = sum(patch/2/(h+axial) for h in g)
@@ -236,7 +286,8 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
           channels=tuple(CHANNELS), jumps=None, step_K=0.,
           lag_position=(1., -1.), off_position=(1., -1.), neighborhood_radii=None,
           calibration_step_K=0., spread_s=0., spread_uncertainty=None, fraction_allowance=None,
-          causal=False, clock_rate=0., shared_clock=False, log_time=False, clock_drift=0.):
+          causal=False, clock_rate=0., shared_clock=False, log_time=False, clock_drift=0.,
+          direct_decay=False):
     x, y = records
     if any("pulse" not in d for d in records):
         return dict(unresolved="missing follow-up")
@@ -284,6 +335,8 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
 
     if not 0 <= clock_drift < float("inf") or (clock_drift and not causal):
         raise ValueError("nonnegative finite clock drift requires causal costs")
+    if direct_decay and not causal:
+        raise ValueError("direct decay requires causal costs")
     if log_time and not shared_clock:
         raise ValueError("log-time bound requires shared calibration clock")
     if shared_clock and set(cal["observations_K"]) != {"switch", "final", "short", "cooling"}:
@@ -432,18 +485,22 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                                                   expanded_deficit_K=_range([gap]), **details)
                 if causal:
                     costs = []
-                    for timing in selected:
+                    for i, timing in enumerate(selected):
                         shortest = F(timing["lag_s"])-F(neighborhood_radii[0])-F(spread_s)
                         if spread_uncertainty is not None:
                             shortest -= F(spread_uncertainty[0])
+                        contrast = x["fits"][i]["depth_contrast"] if direct_decay else None
                         costs.append(causal_costs(p["times_s"], timing, rel, p["cap"],
-                                                  neighborhood_radii, shortest, clock_rate, clock_drift))
+                                                  neighborhood_radii, shortest, clock_rate, clock_drift,
+                                                  direct_contrast=contrast))
                     # Match prediction order: two grids per hypothesis.
                     sums = [a+b for left, right in permutations([c for c in costs for _ in records], 2)
                             for a, b in zip(left, right, strict=True)]
                     adjusted = [(v, s) for (v, _), s in zip(widths, sums, strict=True)]
                     trial = optimize(fixed+adjusted, 128)
                     local = dict(costs_K=[[_range([c]) for c in row] for row in costs])
+                    if direct_decay:
+                        local["direct_decay"] = True
                     if trial is None:
                         local["unresolved"] = "no verified causal basis"
                     else:
@@ -477,6 +534,8 @@ if __name__ == "__main__":
                    help="also bound calibration changes by static energy and relative time")
     p.add_argument("--shared-clock", action="store_true",
                    help="also propagate the follow-up clock radius through calibration")
+    p.add_argument("--direct-decay", action="store_true",
+                   help="use collocated heat step decay in the causal pulse budget")
     p.add_argument("--clock-drift", type=float, default=0.,
                    help="growth of the fractional rate error envelope per second from each start")
     p.add_argument("--clock-rate", type=float, default=0.,
@@ -524,5 +583,5 @@ if __name__ == "__main__":
                                    spread_uncertainty=args.spread_uncertainty, fraction_allowance=args.fraction,
                                    causal=args.causal, clock_rate=args.clock_rate,
                                    shared_clock=args.shared_clock, log_time=args.log_time,
-                                   clock_drift=args.clock_drift),
+                                   clock_drift=args.clock_drift, direct_decay=args.direct_decay),
                              allow_nan=False))
