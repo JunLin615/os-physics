@@ -2718,3 +2718,24 @@ trial exposures stay fixed while their allowances decrease to about
 分量，夹面允许反力。在余功内积下用有理 LDLᵀ 分解，逐个局部时间系数
 消去此应力子空间。二阶用 24 个势函数，乘面因子前各方向次数为零和一。
 名义试曝光值不变，允许量减至约 113.22、581.18 µm，仍未确定符号。
+
+### Filtered work envelope / 滤波后的余功误差包络
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.base_probe_exact_residual --p 3 --steps 4 --airy 2
+```
+
+On each time step the cumulative work through its right edge bounds
+the work up to any earlier instant. Feed the resulting piecewise constant
+displacement error envelope through the same positive 5 ms lag and
+average over each nominal exposure. Preserve the lag before the first
+exposure and between windows. This is valid for the absolute filtered
+error even when the signed trial changes direction. The unfiltered
+averages give 58.90 and 379.22 µm. Including the lag gives about 25.21
+and 274.18 µm. Both fractional filtered intervals still contain zero.
+
+每步右端的累计余功覆盖此前任一时刻。将所得分段常值位移误差包络
+送入同一正核 5 ms 滞后，逐名义曝光取平均。保留首窗前及两窗间的
+滞后状态。即使试值改变方向，仍可约束滤波误差的绝对值。未滤波的
+平均允许量约为 58.90、379.22 µm，计入滞后后约为 25.21、274.18 µm。
+两个滤波分数区间仍包含零。
