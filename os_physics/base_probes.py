@@ -446,7 +446,7 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
         if set(spec)-{"point_m", "line_m", "normal", "patch_m", "response_uv", "fit_response",
                       "axis", "windows_s", "tolerance_m", "frame", "log", "readout",
                       "truncation_bound", "window_bounds", "tail_correction", "delay_knots_s", "slide_uv",
-                      "forecast"}:
+                      "forecast", "sweep_uv"}:
             raise ValueError(f"unknown probe fields for {name}")
         fit = spec.get("fit_response", False)
         if type(fit) is not bool or (fit and ("log" not in spec or
@@ -491,11 +491,15 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
             raise ValueError("response_uv requires patch_m and a response table")
         if "slide_uv" in spec and (not fit or spec["slide_uv"] is None):
             raise ValueError("slide_uv requires fit_response and a displacement in patch coordinates")
+        if "sweep_uv" in spec and ("patch_m" not in spec or spec["sweep_uv"] is None
+                                    or "slide_uv" in spec):
+            raise ValueError("sweep_uv requires a patch and is separate from slide_uv")
         if "patch_m" in spec:
             if {"line_m", "normal", "point_m"} & spec.keys():
                 raise ValueError("supply one point, line or patch per probe")
             row = patch_probe(spec["patch_m"], spec["tolerance_m"], structure["nodes_m"], faces,
-                              response_uv=spec.get("response_uv"), slide_uv=spec.get("slide_uv"))
+                              response_uv=spec.get("response_uv"), slide_uv=spec.get("slide_uv"),
+                              sweep_uv=spec.get("sweep_uv"))
             candidates = row["candidates"]
             row.update(frame=structure["frame"], axis=axis.tolist(), windows_s=windows.tolist())
         elif "line_m" in spec or "normal" in spec:
@@ -548,6 +552,9 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
                 if tau is not None:
                     candidate["unfiltered_m"] = (raw @ projection).tolist()
                 candidate["predicted_m"] = predicted.tolist()
+                if "sweep" in candidate:
+                    from .base_probe_sweep import readings
+                    readings(candidate["sweep"], phi, axis, means, initial)
                 if "response_basis" in candidate:
                     candidate["response_range_m"] = sensitivity_range(
                         row["response_uv"], candidate["response_basis"], phi, axis, means, initial)

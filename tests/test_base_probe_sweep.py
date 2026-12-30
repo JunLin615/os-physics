@@ -1,0 +1,56 @@
+from fractions import Fraction
+from math import comb
+import unittest
+
+import numpy as np
+
+from benchmarks.base_probe_sweep import request
+from os_physics.base_probe_patch import patch_probe
+from os_physics.project import run
+
+
+def evaluate(path, t):
+    knots = list(map(Fraction, path["cuts"]))
+    i = next(i for i, end in enumerate(knots[1:]) if end >= t)
+    x = float((t-knots[i])/(knots[i+1]-knots[i]))
+    n = path["degree"]
+    return np.array([comb(n, k)*x**k*(1-x)**(n-k) for k in range(n+1)]) @ path["weight_controls"][i]
+
+
+class Sweep(unittest.TestCase):
+    nodes = [[0., 0., 0.], [1., 0., 0.], [0., 1., 0.], [1., 1., 0.]]
+    faces = [[0, 1, 3], [0, 2, 3]]
+    patch = [[0., .75, 0.], [.25, .75, 0.], [0., 1., 0.]]
+
+    def test_folded_reading_interior(self):
+        # Field |x-y|. The diagonal bisects the aperture at t=.5.
+        graded = dict(u=[0., 1.], v=[0., 1.], values=[[0., 0.], [0., 4.]])
+        for profile, mean in [(None, 1/12), (graded, 1/15)]:
+            path = patch_probe(self.patch, 0., self.nodes, self.faces, response_uv=profile,
+                               sweep_uv=[3, -3])["candidates"][0]["sweep"]
+            self.assertEqual(path["cuts"], ["0", "1/3", "1/2", "2/3", "1"])
+            for t, value in [(0, .75), (1, .75), (Fraction(1, 2), mean)]:
+                self.assertAlmostEqual(evaluate(path, t) @ [0, 1, 1, 0], value)
+
+    def test_profile_breaks_and_arbitrary_position(self):
+        profile = dict(u=[0., .25, 1.], v=[0., .5, 1.], values=[[0, 1, 1], [3, 0, 1], [0, 0, 4]])
+        path = patch_probe(self.patch, 0., self.nodes, self.faces, response_uv=profile,
+                           sweep_uv=[3, -3])["candidates"][0]["sweep"]
+        self.assertGreater(len(path["cuts"]), 5)
+        for t in (Fraction(3, 8), Fraction(15, 32), Fraction(33, 64)):
+            shifted = np.asarray(self.patch)+[.75*float(t), -.75*float(t), 0.]
+            actual = patch_probe(shifted, 0., self.nodes, self.faces, response_uv=profile)["candidates"][0]
+            self.assertEqual(actual["vertices"], path["vertices"])
+            np.testing.assert_allclose(evaluate(path, t), actual["weights"], atol=2.e-16, rtol=0.)
+
+    def test_native_windows_and_sweep_coverage(self):
+        data = request(1, True)
+        row = run(data, "base_history")["relative_probes"]["side"]["candidates"][0]
+        path = row["sweep"]
+        np.testing.assert_allclose(path["controls_m"][0][0], row["predicted_m"], atol=1.e-18, rtol=0.)
+        probe = data["relative_probes"]["side"]
+        probe["sweep_uv"] = [4., -3.]
+        with self.assertRaises(ValueError):
+            run(data, "base_history")
+        with self.assertRaises(ValueError):
+            patch_probe(self.patch, 0., self.nodes, self.faces+[self.faces[0]], sweep_uv=[3, -3])
