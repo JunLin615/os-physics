@@ -9,7 +9,7 @@ from scipy.optimize import brentq
 from .panel_robin import STRIP
 
 
-def trace(n, sink=1000., wire=.002, shield=True):
+def trace(n, sink=1000., wire=.002, shield=True, *, distributed=False):
     """Return the transformed bead rise for a unit step of the prescribed flux."""
     if type(n) is not int or n < 2 or not 0 <= sink < np.inf or not 0 <= wire < np.inf:
         raise ValueError("use at least two modes and finite nonnegative sink and wire")
@@ -36,7 +36,11 @@ def trace(n, sink=1000., wire=.002, shield=True):
         a = block.copy()
         a[j, j] += norm*(.1+admittance)
         # Eliminate wire, retaining the frequency-dependent admittance.
-        a[-1, -1] = (hi-lo)+.00205*s+.02-.02**2/(.04+wire*s)
+        lead = .02-.02**2/(.04+wire*s)
+        if distributed and wire:
+            z = np.sqrt(wire*s/.01)
+            lead = .01*z/np.tanh(z)
+        a[-1, -1] = (hi-lo)+.00205*s+lead
         return np.linalg.solve(a, rhs)[-1]/s
 
     return response
@@ -54,14 +58,15 @@ def invert(transform, time, order=20, shift=12.):
     return float(np.exp(shift)/time*(partial @ weights))
 
 
-def compare(n, order=20, sink=1000., wire=.002, shield=True, crossings=False, threshold=.45):
+def compare(n, order=20, sink=1000., wire=.002, shield=True, crossings=False, threshold=.45,
+            *, distributed=False):
     if not 0 < threshold < np.inf:
         raise ValueError("give a positive finite threshold rise")
-    response = trace(n, sink, wire, shield)
+    response = trace(n, sink, wire, shield, distributed=distributed)
     def step(t):
         return invert(response, t, order)
     switch = step(.1)
-    row = dict(modes=n, order=order, sink_W_m2K=sink, wire_J_K=wire, shield=shield,
+    row = dict(modes=n, order=order, distributed=distributed, sink_W_m2K=sink, wire_J_K=wire, shield=shield,
                switch_K=switch, final_K=step(.2)-switch, late_K=step(5.)-step(4.9))
     if crossings:
         # Only roots bracketed by the observed phase endpoints. No uniqueness
@@ -85,11 +90,12 @@ if __name__ == "__main__":
     p.add_argument("--sink", type=float, default=1000.)
     p.add_argument("--wire", type=float, default=.002)
     p.add_argument("--unshielded", action="store_true")
+    p.add_argument("--distributed", action="store_true")
     p.add_argument("--crossings", action="store_true")
     p.add_argument("--threshold", type=float, default=.45)
     a = p.parse_args()
     for n in a.modes:
         for order in a.order:
             print(json.dumps(compare(n, order, a.sink, a.wire, not a.unshielded,
-                                     a.crossings, a.threshold),
+                                     a.crossings, a.threshold, distributed=a.distributed),
                              allow_nan=False), flush=True)

@@ -840,3 +840,30 @@ may occur in either phase.
 均小于 1e−10 K。300.45 K 的夹根时刻为 85.723 和 104.946 ms，
 间隔比 12×40 模态超温时长约多 4 µs。截断和反演误差未定界。
 空值表示端点未夹根，两段均可能另有交点。
+
+### Uniform wire / 均匀引线
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.panel_transform --distributed --crossings --modes 64 128 --order 20
+python -m benchmarks.panel_wire --nx 8 --ny 20 --cells 1 4 16 --steps 10 100 1000
+```
+
+Distribute the same 2 mJ/K over a laterally insulated wire with end
+conductance G=0.01 W/K and far end fixed at 300 K. Its admittance
+is G z coth(z) with z²=s C/G. The 128-mode brackets give 17.999 ms
+between roots at 300.45 K. Independently attach consistent linear
+elements to the Q2 bead and integrate both by backward Euler. The
+bath reaction includes the off-diagonal capacity term. Positive
+wire and film transfers leave the system. On 8×20, 16 wire cells,
+10/100/1000 steps per phase yield 14.069/17.609/17.953 ms by linear
+interpolation. At 1000 steps, one cell gives 19.011 ms. Balancing
+energy cannot bound threshold error or resolve substep excursions.
+
+将同样的 2 mJ/K 均匀分布在侧面绝热、远端定温 300 K 的引线上，
+稳态热导仍为 0.01 W/K。按上述解析导纳，128 项下 300.45 K
+两根相隔 17.999 ms。独立方法在二阶面板的探头上连接一致热容
+线性单元，整体后向欧拉。定温端反力含非对角热容贡献，导线
+和表面向外散热为正。8×20、导线 16 格，每段 10/100/1000 步
+线性插值给出 14.069/17.609/17.953 ms。每段 1000 步、导线一格
+给出 19.011 ms。能量平衡不能限制阈值误差或排除步内越界。
