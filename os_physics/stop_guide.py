@@ -32,8 +32,10 @@ def _number(value):
 
 
 def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, peak_m, fall_m_s2,
-          time_range_s, half_window_s, vertices, *, degree=4, pixels=32, panels=32):
+          time_range_s, half_window_s, vertices, *, nu=0., degree=4, pixels=32, panels=32):
     """Bound a quasistatic pulse centered at t=0. Vertex keys are load_N, skew_m, gap_change_m."""
+    if not _number(nu) or not -1 < nu < .5:
+        raise ValueError("Poisson ratio nu must lie strictly between -1 and 0.5")
     if (not _number(peak_m) or not all(_number(x) and x > 0 for x in
             (length_m, width_m, E_Pa, stiffness_N_m3, fall_m_s2, half_window_s))):
         raise ValueError("finite peak and positive dimensions, stiffnesses, quadratic fall and half window required")
@@ -54,7 +56,7 @@ def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, peak_m, fall_m_s2,
         raise ValueError("give vertices with finite load_N, skew_m and gap_change_m")
     W, K = width_m, stiffness_N_m3
     nx, ny = [float(x/hypot(*normal)) for x in normal[:2]]
-    model = Model(length_m, W, E_Pa, K, nx, ny, peak_m, fall_m_s2)
+    model = Model(length_m, W, E_Pa, K, nx, ny, peak_m, fall_m_s2, nu)
     x, scale, remainder = space(degree, model)
     times = np.linspace(0., half_window_s, panels+1)
     rows = []

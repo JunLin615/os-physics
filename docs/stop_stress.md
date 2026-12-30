@@ -218,7 +218,7 @@ os-physics examples/stop_guide.json --fields impulse_N_s,offset_m,tail_impulse_u
 
 The installed stop_guide model takes SI values. Use length_m along x and
 a square section of side width_m. Give Young's modulus E_Pa and spring
-density stiffness_N_m3. Poisson ratio is fixed at zero. Supply a normal
+density stiffness_N_m3. Poisson ratio nu defaults to zero. Supply a normal
 in the xy plane with positive x component. The solver normalizes it.
 Replace 0.6 in the axial reaction formulas above by its unit x component
 and 0.8 in the transverse projection by its unit y component.
@@ -251,7 +251,7 @@ This model assumes prescribed uniform free expansion. Temperature gradients,
 bulk inertia, friction, thermal feedback and rounding error are excluded.
 
 安装版 stop_guide 使用 SI 单位。length_m 为 x 向长度，width_m 为方形截面
-边长。E_Pa 为杨氏模量，stiffness_N_m3 为弹簧密度，泊松比固定零。
+边长。E_Pa 为杨氏模量，stiffness_N_m3 为弹簧密度，泊松比 nu 默认零。
 法向须位于 xy 平面且 x 分量为正，程序归一化。上文轴向反力公式的 0.6
 替换为单位法向 x 分量，横向投影的 0.8 替换为其 y 分量。
 
@@ -272,3 +272,50 @@ impulse_N_s 为标量压缩冲量范围，centered_moment_N_m_s 为相对方形�
 y、z 压力一阶矩，offset_m 按 y、z 顺序给偏移，冲量下界为零时为空。
 示例得 0.29076–0.37416 N s，z 偏移 +132.98 至 +469.26 µm。限给定均匀
 自由热胀，不计温度梯度、惯性、摩擦、热反馈及舍入。
+
+### Does lateral strain matter? / 横向应变重要吗？
+
+```python
+from pathlib import Path
+import json
+from os_physics import solve
+
+case = json.loads(Path("examples/stop_guide.json").read_text())
+for nu, degree in ((.3, 5), (.3, 6), (.49, 6), (.49, 7)):
+    out = solve(dict(case, nu=nu, degree=degree))
+    print(nu, degree, out["offset_m"][1])
+```
+
+Supply a single isotropic Poisson ratio −1 < nu < 1/2 for all vertices.
+The prescribed free strain remains axial only. Use Lamé coefficients for
+the trial displacement, with the same guide constraints. Elastic stress
+is 2 μ ε + λ tr(ε) I. For the difference A between this stress and the
+equilibrated stress use the integral of
+
+    [(1+nu) A:A − nu tr(A)²] / E
+
+in place of R above. Scale the deviatoric and spherical parts by
+√(1+nu) and √(1−2nu) before the weighted orthogonal projection. The
+unrepresented pressure component contributes pure axial stress with
+compliance 1/E. The free axial trace estimate still follows from
+Cauchy–Schwarz against unit axial stress in this compliance metric.
+Near incompressibility the displacement approximation can become
+poorly conditioned. Inspect the actual ranges.
+
+On the paired synthetic line, nu = 0.30 gives z offsets [4.572,602.909]
+and [101.699,484.969] µm at degrees five and six. For nu = 0.49, degree
+six leaves [−53.907,621.959] µm unresolved. Degree seven gives
+[42.026,513.217] µm. These comparisons do not cover intermediate nu
+continuously. They are conditional on the specified axial free strain.
+
+全体顶点共用一个各向同性泊松比 −1 < nu < 1/2。指定自由应变仍仅沿轴向。
+在相同导向约束下用拉梅系数求试位移，应力为 2 μ ε + λ tr(ε) I。
+该应力与平衡应力之差记为 A。上式积分替代 R，正交投影前将偏量和球量
+分别乘 √(1+nu)、√(1−2nu)。压力投影余项仍为纯轴向应力，柔度为 1/E。
+在此柔度度量下对单位轴向应力用柯西不等式，仍可得到自由轴向迹估计。
+接近不可压缩时位移近似可能病态，需检查实际误差范围。
+
+合成配对线段上，nu = 0.30 时五、六次的 z 偏移范围分别为
+[4.572,602.909]、[101.699,484.969] µm。nu = 0.49 时六次结果
+[−53.907,621.959] µm 未决，七次得 [42.026,513.217] µm。这些结果
+不连续覆盖中间泊松比，仅适用于给定轴向自由应变。
