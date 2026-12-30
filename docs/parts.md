@@ -746,3 +746,34 @@ probe provides no exclusion test for absent contact.
 substep 以增补后的时间网格为准。八步例在 4.375 s 补算，找回两次半高穿越，
 梯形冲量仍为 0.309552 N s。脱开峰值未必对应最大合力，也可能遗漏其他
 时间段和空间采样点之间的接触。不能据浮点探测排除接触。
+
+### Candidate pressure windows / 候选受压时窗
+
+```sh
+python -c 'import json; from benchmarks.stop_hidden import setup; c,_=setup(8); c["thermal"]["stop_crossings"]["readout"].update(free_peak=True,window_panels=1); print(json.dumps(c))' | python -m os_physics - --fields fields/stop_crossings/readout/gauss_N_s
+```
+
+With `free_peak`, request `window_panels` equal panels per candidate
+window. For a single sampled stop, a detached solution with no positive
+excess satisfies the unilateral equations. If a sample penetrates, zero
+pressure would require that same detached solution and is inconsistent.
+Union the positive portions of all fitted sample quadratics in each
+thermal interval. Apply two-point Gauss on each panel inside that union,
+solving coupled mechanics at each abscissa. Inspect `candidate_windows`
+for times and force samples. The extra quadrature leaves crossing
+brackets and the trapezoidal estimate unchanged.
+
+For the reversal, a candidate window of 4.125–4.625 s gives
+0.165094 N s on one panel. The pressure here is quadratic on that
+window. Switching among active samples can invalidate that property.
+The fitted quadratics use floating solves and binary64 times. Tiny
+windows, assembly errors and spatially missed contact remain unresolved.
+The result estimates impulse for interpolated temperatures only.
+
+在 free_peak 下加 window_panels，指定每个候选窗的等分数。单限位所有
+采样点均无正超程时，脱开解满足单边方程。若发生穿透，零压力将与同一
+脱开解矛盾。逐热区间取各点拟合二次式正值段并集，在各等分段内按
+两点高斯节点重算接触平衡。候选窗及取样不修改原穿越括区间和梯形值。
+反转例 4.125–4.625 s 一段即得 0.165094 N s，因为窗内合力恰为二次。
+活动集变化后未必成立。浮点拟合、极窄时窗、装配和空间漏检仍有限制，
+仅为插值温度下的冲量估计。
