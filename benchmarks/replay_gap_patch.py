@@ -2,6 +2,7 @@
 import argparse
 from fractions import Fraction as Q
 from itertools import combinations
+from math import inf, nextafter
 import json
 from unittest.mock import patch
 
@@ -13,14 +14,31 @@ from os_physics import _sparse, _stops
 from os_physics.contact_range import contact_moments
 
 
-def audit(subdivisions, depth=10, *, update=None):
+def area_band(traces, displacement_l2_m, depth):
+    """Bound positive area on equal P2 triangles for unit normal projection."""
+    if displacement_l2_m < 0:
+        raise ValueError("expected nonnegative displacement error")
+    # Sum of absolute quadratic shape functions is at most 5/3.
+    radius = Q(5, 3)*Q(displacement_l2_m)
+    def endpoint(direction, index):
+        share = sum(contact_moments(row, direction*radius, depth=depth)["fraction"][index]
+                    for row in traces)/len(traces)
+        return nextafter(float(share), -direction*inf)
+    return [max(0., endpoint(1, 0)), min(1., endpoint(-1, 1))]
+
+
+def audit(subdivisions, depth=10, *, update=None, signs=(1, 1, 1), shape=(4, 2, 1)):
+    if len(signs) != 3 or any(type(x) is not int or abs(x) > 1 for x in signs):
+        raise ValueError("expected three profile coefficients in {-1,0,1}")
     model = coupon()
+    model["parts"]["bar"]["shape"] = list(shape)
     model["anchors"]["right"]["stop"].update(gap_m=2.3e-6, subdivisions=subdivisions)
     original = _stops.equilibrium
     result = dict(subdivisions=subdivisions, depth=depth)
 
     def gap(point):
-        return Q(2.3e-6)+Q(5.e-8)*(2*(Q(point[1])+Q(point[2]))/Q(.01)-1)
+        return Q(2.3e-6)+Q(5.e-8)*(signs[0]+sum(
+            s*(2*Q(x)/Q(.01)-1) for s, x in zip(signs[1:], point[1:])))
 
     def compare(groups, x, cells, edges, k, f, u, t, hint):
         b, area, points, patches = _stops._samples(groups, x, cells, edges, len(u))
@@ -58,8 +76,11 @@ def audit(subdivisions, depth=10, *, update=None):
             field, details = update(k, f, t, field, faces, [gap(p) for p in coords], spring)
             result["rebalanced"] = details
             values = [(3*Q(a)+4*Q(b))/5 for a, b, _ in field.reshape(-1, 3).tolist()]
-        rows = [contact_moments([values[i]-gap(coords[i]) for i in nodes], 0, depth=depth)
-                for nodes in faces]
+        traces = [[values[i]-gap(coords[i]) for i in nodes] for nodes in faces]
+        rows = [contact_moments(trace, 0, depth=depth) for trace in traces]
+        error = result.get("rebalanced", {}).get("error", {}).get("displacement_l2_m")
+        if error is not None:
+            result["equilibrium_share"] = area_band(traces, error, depth)
         # Nominal equal-area triangles. Display endpoints rounded to nearest.
         def mean(key, factor):
             return [float(sum(column)*factor/len(rows)) for column in zip(*(r[key] for r in rows))]

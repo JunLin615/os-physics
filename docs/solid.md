@@ -1130,3 +1130,30 @@ this diagnostic to small problems.
 误差二范数 x、刚度加权压入误差 y 和全片残差二范数上界 r 得 λx²+y² ≤ rx。
 给出位移与总力误差上界。只计已存体刚度和载荷、标称面积、有理法向及间隙
 的面上积分和平衡误差，不含装配、体离散或实物误差。稠密核查仅适合小问题。
+
+### Eight wedge corners / 楔形间隙八角点
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for n in 1 2; do python -m benchmarks.replay_gap_corners --shape 4 2 $n; done
+```
+
+At 2.3 µm nominal gap, signs apply to the shared offset and the centered
+y and z profiles, each scaled by 50 nm. The ninth case holds the positive
+offset and zeros both gradients. At update level 6 and audit depth 10,
+its 16.50943 N falls below every corner on both synthetic meshes. For
+positive offset, the four corner intervals lie inside 17.42969–17.45443 N
+with one z layer and 17.41576–17.43604 N with two. All four negative-offset
+corners are near 49.52830 N. For positive offsets with both gradients
+positive, even the equilibrium contact fractions separate (0.82208–0.82307
+versus 0.82549–0.82614). To enclose the fraction, shift the trial trace
+both ways by 5/3 times the displacement norm bound, using the absolute
+P2 shape sum and unit normal. These are fixed discrete problems with the
+same exclusions as above. No bound over the whole input box follows.
+
+合成算例以 2.3 µm 为标称间隙，共同偏置、中心化 y 和 z 梯度各取 ±50 nm。
+第九种取正偏置、双零梯度，两网格均为约 16.50943 N，低于八个角点。
+正偏置四角随 z 向一层改为两层从 17.42969–17.45443 N 变到
+17.41576–17.43604 N 范围内。全正角点的平衡接触比例区间也不相交。
+按二次形函数绝对值之和上界及单位法向，以位移范数界的 5/3 倍双向
+平移压入场包络受压面积。上述存储方程的限制仍适用，不能界定整盒或体离散误差。
