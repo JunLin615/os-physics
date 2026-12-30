@@ -11,7 +11,7 @@ from .feedback_solid_branches import setup
 from .feedback_solid_modes import compliance
 
 
-def search(n, depth, order, watts, rises, separation=1e-6):
+def search(n, depth, order, watts, rises, separation=1e-6, *, nodal_seeds=()):
     if not 0 < watts < np.inf or not 0 < separation < np.inf:
         raise ValueError("positive finite incident power and separation required")
     case, _, weights, _, _, active, response, H, _, free = setup(n, depth, order)
@@ -44,13 +44,26 @@ def search(n, depth, order, watts, rises, separation=1e-6):
         return d-G[active] @ source(d)[0][free[active]]
 
     trials, candidates = [], []
-    for rise in rises:
-        row = dict(seed_peak_rise_K=rise)
+    starts = [dict(seed_peak_rise_K=rise) for rise in rises]
+    starts.extend(dict(nodal_seed=i) for i in range(len(nodal_seeds)))
+    for row in starts:
         trials.append(row)
         try:
-            if not 0 < rise < 60:
-                raise ValueError("peak rise must be between 0 and 60 K")
-            fit = root(residual, rise*profile/profile.max(), tol=1e-10)
+            if "nodal_seed" in row:
+                initial = np.asarray(nodal_seeds[row["nodal_seed"]], dtype=float)
+                if initial.shape != (size,) or not np.isfinite(initial).all():
+                    raise ValueError("finite full nodal temperatures required")
+                start = initial[free[active]]-300.
+                load, T, _, _, _, q = source(start)
+                row.update(extension_error_K=float(abs(initial-T).max()),
+                           frozen_residual_W=float(abs(H @ (T[free]-300.)-load[free]).max()),
+                           frozen_absorbed_W=float(q.sum()))
+            else:
+                rise = row["seed_peak_rise_K"]
+                if not 0 < rise < 60:
+                    raise ValueError("peak rise must be between 0 and 60 K")
+                start = rise*profile/profile.max()
+            fit = root(residual, start, tol=1e-10)
             row.update(calls=fit.nfev, residual_K=float(abs(fit.fun).max()))
             if not fit.success or row["residual_K"] > 1e-7:
                 raise RuntimeError(fit.message)
