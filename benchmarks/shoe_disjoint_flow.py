@@ -15,7 +15,7 @@ from .shoe_work_rates import minimum
 from .shoe_work_shared import _prepare
 
 
-def bounds(left, right, tolerance, depth, *, markings=None):
+def bounds(left, right, tolerance, depth, *, markings=None, y_window=None):
     groups, totals = _prepare(left, right, tolerance, depth)
     costs = {name: [Q(), Q()] for name in markings or {}}
     known = {i for rows in groups.values() for i in rows}
@@ -42,7 +42,7 @@ def bounds(left, right, tolerance, depth, *, markings=None):
                 if not j[0]:
                     continue
                 inside = possible = Q()
-                for a, b, flag in locate(p, q, tolerance, depth):
+                for a, b, flag in locate(p, q, tolerance, depth, y_window=y_window):
                     area = minimum(p["rate"], q["rate"], a, b)
                     possible += area
                     if flag == "inside":

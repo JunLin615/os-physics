@@ -40,15 +40,17 @@ def product(a, b):
     return out
 
 
-def constraints(left, right, start, stop, tolerance):
+def constraints(left, right, start, stop, tolerance, y_window=None):
     """Require all four polynomials to be nonnegative."""
     a, b, d = controls(left, start, stop)
     u, v, e = controls(right, start, stop)
-    bound = [tolerance*t for t in product(d, e)]
-    for x, y in ((a, u), (b, v)):
+    scale = product(d, e)
+    symmetric = (-tolerance, tolerance)
+    for x, y, interval in ((a, u, symmetric if y_window is None else y_window), (b, v, symmetric)):
+        lo, hi = interval
         delta = [i-j for i, j in zip(product(x, e), product(y, d))]
-        for sign in (-1, 1):
-            yield [t+sign*r for t, r in zip(bound, delta)]
+        yield [hi*t-r for t, r in zip(scale, delta)]
+        yield [r-lo*t for t, r in zip(scale, delta)]
 
 
 def halve(poly):
@@ -75,7 +77,7 @@ def spans(polys, lo, hi, depth):
         yield from spans(right, mid, hi, depth-1)
 
 
-def locate(left, right, tolerance, depth):
+def locate(left, right, tolerance, depth, *, y_window=None):
     tolerance = Q(tolerance)
     if tolerance < 0 or type(depth) is not int or depth < 0:
         raise ValueError("nonnegative tolerance and subdivision depth required")
@@ -83,9 +85,12 @@ def locate(left, right, tolerance, depth):
     hi = min(Q(row["fraction"][1]) for row in (left, right))
     if lo >= hi:
         return
-    polys = list(constraints(left, right, lo, hi, tolerance))
+    y_window = (-tolerance, tolerance) if y_window is None else tuple(map(Q, y_window))
+    if len(y_window) != 2 or y_window[0] > y_window[1]:
+        raise ValueError("ordered y difference window required")
+    polys = list(constraints(left, right, lo, hi, tolerance, y_window))
     # Isolated roots have zero mass at finite rate.
-    if not tolerance and any(any(p) for p in polys):
+    if (not tolerance and any(polys[2])) or (y_window[0] == y_window[1] and any(polys[0])):
         return
     yield from spans(polys, lo, hi, depth)
 

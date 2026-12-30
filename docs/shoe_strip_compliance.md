@@ -6013,3 +6013,37 @@ a prefix is marked cannot identify the faulty stroke or the heat error.
 matched_J 区间及各标记的 involved_J。1 fm 下匹配约 250.889068 µJ，
 涉及原标记约 145.716096 µJ，涉及任选时刻冲突前缀约 250.887426 µJ。
 两者有重叠，不能定位错误弦或估计热误差。
+
+### Can the two platen charts share one registration? / 压板坐标能否共用一次配准？
+
+```sh
+PYTHONPATH=.:tests python -Werror -m unittest test_shoe_registration_flow test_shoe_disjoint_flow
+python -Werror -m benchmarks.shoe_registration_flow ../insulated.json ../shifted.json ../insulated-motion.json ../shifted-motion.json --offset-fm -1 1 --tolerance-fm 1 --divisions 2 --depth 6
+```
+
+Translate all trial platen y coordinates by one offset x in metres.
+Retain the original z test and the fixed nominal rates. At tolerance e,
+the reference minus trial y difference before translation must lie in
+[x−e,x+e]. Over a closed offset box [l,r] the common interval [r−e,l+e]
+gives edges valid for every offset. An empty common interval gives a zero
+lower bound. The union [l−e,r+e] admits all possible edges. Use the
+corresponding inner and outer disjoint graphs and compare with individual
+offset samples at the box endpoints. Report bounds on both the minimum
+and maximum matched work. Points use exact rational strings for offsets.
+independent_J lets each material pair and instant select its own offset.
+
+Two synthetic 1 J records have y differences +d and −d, with d a quarter
+of the 10 mm width. At tolerance d/2 and offsets in [−d,d] independent
+choices match 2 J. With a single offset, only 1 J can match at best,
+and zero offset matches neither. The registration is a readout test,
+with no change to mechanical pairing or loads.
+
+将试验组压板 y 坐标整体平移 x 米，保留原 z 判据和标称流率。容差 e 下，
+平移前基准减试验的 y 差应位于 [x−e,x+e]。在偏移盒 [l,r] 上，用全部偏移
+的允许区间交集 [r−e,l+e] 求内图，用并集 [l−e,r+e] 求外图。交集为空时
+下界取零。结合各端点单值计算，分别包住最少和最多匹配功。采样偏移以
+有理数字符串表示。independent_J 允许每个配对和时刻各自选择偏移。
+
+两个合成记录各 1 J，y 差为 ±d，d 为 10 mm 宽度的四分之一。容差 d/2，
+偏移范围 [−d,d]。各自选可匹配 2 J，共用偏移最多 1 J，零偏移两者均不配。
+只核验读数配准，不改变力学配对和载荷。
