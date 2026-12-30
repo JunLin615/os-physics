@@ -38,6 +38,21 @@ class ShearRamp(unittest.TestCase):
             self.assertAlmostEqual(r["slip_m"], exact, delta=1e-13)
             self.assertAlmostEqual(r["loss_J_m2"], 5*exact, delta=1e-12)
 
+    def test_rounded_endpoint(self):
+        c = 1e-9
+        self.assertEqual(math.hypot(1., c), 1.)
+        r = advance([1., 0.], [0., c], 1., 1., 2.)
+        self.assertEqual(r["onset"], 0.)
+        self.assertAlmostEqual(r["loss_J_m2"], c*c/4, delta=1e-32)
+        radial = advance([1., 0.], [1e-18, 0.], 1., 1., 2.)
+        self.assertAlmostEqual(radial["slip_m"], 5e-19, delta=1e-32)
+        self.assertIsNone(advance([1., 0.], [-1e-18, 0.], 1., 1., 2.)["onset"])
+        # Exit partway along an exactly representable small radial step.
+        h = 2.**-53
+        half = advance([1.-h, 0.], [1.5*h, 0.], 1., 1., 1.)
+        self.assertAlmostEqual(half["onset"], 2/3)
+        self.assertAlmostEqual(half["slip_m"], .5*h, delta=1e-31)
+
     def test_release_limit(self):
         slip, work = _release(np.array([1., 0.]), np.array([0., 1.]), 1., 1.)
         r = advance([1., 0.], [0., 1.], 1., 1e-10, 1.)

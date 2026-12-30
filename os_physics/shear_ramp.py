@@ -18,6 +18,18 @@ def _on_disk(direction, cap):
     return force.tolist()
 
 
+def _edge_coefficients(s, b, start, stop, scale):
+    """Resolve the represented quadratic when rounding hides an exit."""
+    from fractions import Fraction
+
+    c, d, unit = (Fraction(float(x)) for x in (start, stop, scale))
+    u = [Fraction(float(x)) for x in s]
+    v = [x+Fraction(float(y)) for x, y in zip(u, b)]
+    return tuple(float(x/(unit*unit)) for x in
+                 (sum(y*y for y in v)-d*d, sum(x*y for x, y in zip(u, v))-c*d,
+                  c*c-sum(x*x for x in u)))
+
+
 def advance(initial_Pa, change_Pa, start_Pa, end_Pa, stiffness_Pa_m, *, work=True):
     """One fixed material pair, straight tangential stroke, two in-plane components.
 
@@ -34,19 +46,27 @@ def advance(initial_Pa, change_Pa, start_Pa, end_Pa, stiffness_Pa_m, *, work=Tru
     if math.hypot(*s) > start_Pa:
         raise ValueError("initial shear exceeds cap")
     end = s+b
-    if math.hypot(*end) <= end_Pa:
+    size = math.hypot(*end)
+    scale = max(start_Pa, end_Pa, size)
+    edge = None
+    if size == end_Pa and np.any(b):
+        values = _edge_coefficients(s, b, start_Pa, end_Pa, scale)
+        if values[0] > 0. and values[2] >= 0.:
+            edge = values
+    if size <= end_Pa and edge is None:
         result = dict(shear_Pa=end.tolist(), onset=None)
         if work:
             result.update(slip_m=0., loss_J_m2=0.)
         return result
     # Multiply both trial and cap by 1/(1-t). In w=t/(1-t)
     # the disk boundary becomes A*w²+2*B*w-C=0. Use the exit root.
-    scale = max(start_Pa, end_Pa, math.hypot(*end))
     u, v = s/scale, end/scale
     a, z = start_Pa/scale, end_Pa/scale
     A = (math.hypot(*v)-z)*(math.hypot(*v)+z)
     B = float(u @ v)-a*z
     C = max(0., (a-math.hypot(*u))*(a+math.hypot(*u)))
+    if edge is not None:
+        A, B, C = edge
     if A <= 0:
         raise RuntimeError("unresolved friction exit at roundoff scale")
     root = math.hypot(B, math.sqrt(A*C))

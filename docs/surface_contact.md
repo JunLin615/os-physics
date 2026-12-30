@@ -2771,13 +2771,21 @@ With constant cap C, initial sliding cosine c₀ ≥ 0 and sliding
 fraction f, put x=f|b|/C. Integrating tanh gives
 (C/k) log(cosh x + c₀ sinh x) metres of slip. For x≤1, compute
 cosh x − 1 as 2 sinh²(x/2) and use log1p. For larger x factor out
-exp x. Work per area is C times slip. This calculation follows the
-exit decision. A rounded end norm can still hide tiny tangential exits.
+exp x. Work per area is C times slip. If a nonzero increment gives
+an end norm rounded to the cap, recompute the exit quadratic from
+the exact rational values of the input floats before rounding the
+scaled coefficients. Apply this correction for an initially admissible
+represented stress. At C=1 Pa and k=2 Pa/m, starting at (1,0) Pa,
+a transverse 1e−9 Pa trial increment gives 2.5e−19 J/m² of work.
+The stored end stress still has finite precision. Other near-boundary
+cases and extreme exponent ranges remain subject to rounding.
 
 若摩擦限 C 恒定，滑移初始余弦 c₀ 非负，滑移占时比例 f，则令
 x=f|b|/C。积分双曲正切可得上式滑移量，乘 C 得单位面积耗散。
-小 x 使用半角及 log1p，大 x 提取指数因子。该公式用于判定滑移
-之后，末态模长舍入仍可能掩盖微小相切越界。
+小 x 使用半角及 log1p，大 x 提取指数因子。非零增量后若末模长舍入至
+上限，对输入浮点值以有理数重算越界方程，再将归一化系数转为浮点数。
+该修正用于初始精确表示值可行的情况。上例微小横向增量仍产生耗散。
+存储末态和其他近边界、极端尺度情况仍受舍入影响。
 
 #### Common refinement in time / 各时刻接触区的公共剖分
 
