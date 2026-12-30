@@ -27,6 +27,16 @@ def hull(coefficients):
     return [float(min(center-radius)), float(max(center+radius))]
 
 
+def split(rows, fraction):
+    """Bernstein coefficients to the left and right of an interior parameter."""
+    triangle = [rows]
+    while len(triangle[-1]) > 1:
+        old = triangle[-1]
+        triangle.append((1-fraction)*old[:-1]+fraction*old[1:])
+    return (np.array([r[0] for r in triangle]),
+            np.array([r[-1] for r in reversed(triangle)]))
+
+
 def localize(values, slopes, left=-12., right=12., depth=12):
     """Hull of all unresolved y values. A strict slope and endpoint signs prove uniqueness."""
     at_left, at_right = hull(values[:1]), hull(values[-1:])
@@ -40,20 +50,23 @@ def localize(values, slopes, left=-12., right=12., depth=12):
             return []
         if level == depth:
             return [[a, b]]
-        triangle = [rows]
-        while len(triangle[-1]) > 1:
-            old = triangle[-1]
-            triangle.append((old[1:]+old[:-1])/2)
         mid = (a+b)/2
-        first = np.array([r[0] for r in triangle])
-        second = np.array([r[-1] for r in reversed(triangle)])
+        first, second = split(rows, .5)
         return visit(first, a, mid, level+1)+visit(second, mid, b, level+1)
 
     boxes = visit(values, left, right, 0)
     root = None if not boxes else [boxes[0][0], boxes[-1][1]]
+    restricted = None
+    if root:
+        # The derivative can reverse away from every possible root.
+        # Restrict its independent controls to the entire surviving hull.
+        a, b = root
+        _, tail = split(slopes, (a-left)/(right-left))
+        inside, _ = split(tail, (b-a)/(right-a))
+        restricted = hull(inside)
+    unique = bool(opposite and restricted and (restricted[0] > 0 or restricted[1] < 0))
     return dict(left_pm=at_left, right_pm=at_right, slope_pm_mm=derivative,
-                unique=opposite and (derivative[0] > 0 or derivative[1] < 0),
-                possible_mm=root)
+                root_slope_pm_mm=restricted, unique=unique, possible_mm=root)
 
 
 def study(space, k, divisions=2):

@@ -10585,3 +10585,38 @@ comparison excludes rounding and spatial error, so the physical crossing
 remains unresolved. 两较大空间均提示各时钟下零点唯一，位置范围相隔
 超过 3.94 mm。较小空间均无零点。合成对照未计浮点与空间误差，
 实际过零位置仍未确定。
+
+### How many crossings occur at a cell interface? / 跨格时有几个零点？
+
+`OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.base_probe_aperture_vertical`
+fixes y translation at +12 mm and varies z from −12 to +12 mm.
+Use gate 5, the same offset halves, ±100 ppm rate and all modes.
+Check one-sided derivatives within each piece and keep the point
+and square on the same translation. On two pieces a bound on the slope
+across the entire piece includes zero. Restrict the derivative controls
+to the interval still containing every possible root of that piece.
+There the derivative stays strictly negative. Strictly opposite endpoint
+signs and a strict derivative over the surviving interval imply one
+crossing per clock in that piece.
+
+固定 y 平移 +12 mm，z 平移 −12 至 +12 mm。沿用第五窗、偏移两段、
+±100 ppm 速率与全部模态。逐段核单侧导数，点与方形共用平移。
+两段的整段斜率范围含零，将导数控制系数限制到仍可能含全部零点
+的子区间后，斜率严格为负。端点反号且所有可能零点所在区间导数
+严格同号时，该段对每个时钟仅有一个零点。
+
+| Space / 空间 | Possible z / 可能零点 (mm) | Local slope / 局部斜率 (pm/mm) |
+|---|---|---|
+| Q3 n=2 | [−8.355,−8.308] | [110.30,118.34] |
+| Q3 n=2 | [−7.588,−7.529] | [−87.21,−80.28] |
+| Q3 n=2 | [−4.660,−4.616] | [89.21,95.78] |
+| Q3 n=2 | [−3.158,−3.100] | [−64.36,−58.54] |
+| Q3 n=2 | [8.981,9.649] | [2.52,2.73] |
+| Ritz p=4 | [10.031,10.413] | [4.17,4.28] |
+
+The four extra Q3 crossings occur near the two point crossings of the
+z = 50 mm interface, at shifts −8 and −4 mm. Neither Q3 n=1 nor Ritz
+p=3 has a zero. The fixed modal estimates exclude rounding errors and
+give no continuum count. 合成 Q3 多出的四个零点靠近两点分别穿过
+z = 50 mm 格界的位置，即平移 −8 与 −4 mm 附近。Q3 n=1 和
+Ritz p=3 均无零点。固定模态估计未计舍入，连续体根数未定。

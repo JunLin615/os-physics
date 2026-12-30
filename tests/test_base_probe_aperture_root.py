@@ -39,3 +39,26 @@ class PositionRoot(unittest.TestCase):
         c = 77+24*.37-12
         self.assertAlmostEqual(bernstein(3, .37) @ rows[:4] @ field, c**3+4*c)
         self.assertAlmostEqual(bernstein(2, .37) @ rows[4:] @ field, 3*c**2+4)
+
+    def test_turn_before_zero(self):
+        # (t−.25)²−.25 changes sign only at t=.75 on the unit interval.
+        values = np.zeros((3, 4))
+        values[:, 0] = [-.1875, -.4375, .3125]
+        row = localize(values, 2*np.diff(values, axis=0), 0., 1.)
+        self.assertLess(row["slope_pm_mm"][0], 0.)
+        self.assertGreater(row["root_slope_pm_mm"][0], 0.)
+        self.assertTrue(row["unique"])
+
+    def test_one_sided_knot_slopes(self):
+        from benchmarks.base_probe_aperture_vertical import controls
+        from benchmarks.base_probe_aperture_position import boxes
+        measure = partial(tip, 2, 3, [0., 0., 1.])
+        segments = [z for _, z in boxes(12., 2)]
+        # Displacement |z−50|. The point at 54 mm meets the knot when
+        # the translation is −4 mm, reversing the one-sided derivative.
+        z = abs(np.linspace(0., 100., 7)-50)
+        field = np.kron([0., 0., 1.], np.kron(np.ones(12*7), z))
+        for width, expected in ((0, [-1., 1.]), (4, [0., 0.])):
+            data = (controls(measure, 4, segments, (77, 54), width) @ field).reshape(-1, 9)
+            self.assertAlmostEqual(data[3, 4], data[4, 0])
+            np.testing.assert_allclose([data[3, 8], data[4, 5]], expected, rtol=0, atol=1e-12)
