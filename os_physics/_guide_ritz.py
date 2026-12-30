@@ -17,6 +17,15 @@ class Model:
     ny: float
     peak: float
     fall: float
+    nu: float = 0.
+
+    @property
+    def shear(self):
+        return self.modulus/(2*(1+self.nu))
+
+    @property
+    def lame_first(self):
+        return self.modulus*self.nu/((1+self.nu)*(1-2*self.nu))
 
 
 def basis(x, p):
@@ -31,7 +40,7 @@ def basis(x, p):
 
 def responses(p, skew_m, model, *, volume=False):
     """Free axial trace under guide motion and unit axial trace test loads."""
-    L, W, E = model.length, model.width, model.modulus
+    L, W = model.length, model.width
     x, w = legendre.leggauss(p+1)
     shape, gradient = basis(x, p)
     lines = [(shape, 2/h*gradient, w*h/2) for h in (L, W, W)]
@@ -40,11 +49,12 @@ def responses(p, skew_m, model, *, volume=False):
         return reduce(np.kron, (line[int(axis == i)].T @ (line[2][:, None]*line[int(axis == j)])
                                 for axis, line in enumerate(lines)))
 
-    # At Poisson ratio zero the bilinear form is E times strain:strain.
+    # mu*(grad v:grad u + grad v:grad u.T) + lambda*div v*div u.
     g = [[gram(i, j) for j in range(3)] for i in range(3)]
     laplace = sum(g[i][i] for i in range(3))
-    bulk = .5*E*np.block([[g[j][i]+(laplace if i == j else 0.) for j in range(3)]
-                          for i in range(3)])
+    mu, lam = model.shear, model.lame_first
+    bulk = np.block([[mu*(g[j][i]+(laplace if i == j else 0.))+lam*g[i][j]
+                      for j in range(3)] for i in range(3)])
     ix, iy, iz = np.arange(len(bulk)).reshape((3, p+1, p+1, p+1))
     fixed = np.concatenate([ix[0].ravel(), iy[1].ravel(), iz[:, :, 0].ravel()])
     free = np.setdiff1d(np.arange(len(bulk)), fixed)

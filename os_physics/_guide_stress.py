@@ -57,13 +57,23 @@ def _shears(x, p, L, W):
                  2: -tensor(da[:, 1:], db[:, 2:3], ic[:, 2:])})
 
 
+def metric(stress, nu):
+    """Square root of E times isotropic compliance in the symmetric tensor norm."""
+    if nu == 0:
+        return stress
+    dev = np.sqrt(1+nu)
+    transformed = dev*stress
+    transformed[:3] += (np.sqrt(1-2*nu)-dev)*stress[:3].mean(axis=0)
+    return transformed
+
+
 def space(p, model):
     L, W, E = model.length, model.width, model.modulus
     x, w = legendre.leggauss(p+2)
     weights = tensor(w, w, w)*L*W**2/8
     scale = np.sqrt(np.outer([1, 1, 1, 2, 2, 2], weights)/E)
     modes = np.concatenate(list(_shears(x, p, L, W)), axis=2)
-    stress = (modes*scale[:, :, None]).reshape(scale.size, -1)
+    stress = (metric(modes, model.nu)*scale[:, :, None]).reshape(scale.size, -1)
     stress /= np.linalg.norm(stress, axis=0)
     q, r = np.linalg.qr(stress, mode="reduced")
 
@@ -75,12 +85,15 @@ def space(p, model):
 
 
 def elastic(x, p, u, model):
-    L, W, E = model.length, model.width, model.modulus
+    L, W = model.length, model.width
     phi, grad = basis(x, p)
     grad_u = [tensor(*(2/h*grad if i == j else phi for j, h in enumerate((L, W, W)))) @ u.T
               for i in range(3)]
-    return E*np.stack([grad_u[i][:, i] for i in range(3)]+[
+    strain = np.stack([grad_u[i][:, i] for i in range(3)]+[
         .5*(grad_u[i][:, j]+grad_u[j][:, i]) for i, j in ((0, 1), (0, 2), (1, 2))])
+    stress = (2*model.shear)*strain
+    stress[:3] += model.lame_first*strain[:3].sum(axis=0)
+    return stress
 
 
 def trials(p, skew_m, load_N, times, gap_m, model, order=24, detach_last=True):
@@ -138,8 +151,9 @@ def snapshot(p, x, scale, remainder, pixels, skew, load, time, u, end, gap, mode
     traction = load/W**2*np.outer(1+x, 1+x)
     stress = elastic(x, p, u, model)
     stress[0] -= np.tile((traction-model.nx*projection).ravel(), len(x))
-    residual = (scale*stress).ravel()
+    residual = (scale*metric(stress, model.nu)).ravel()
     defect = remainder(residual)
+    # The orthogonal remainder is pure xx, with compliance 1/E at any nu.
     compliance = defect @ defect+model.nx**2*L/E*max(0., tail)
     variance = max(0., np.sum(area*d**2)-W**2*np.mean(mean**2))
     corrected = projection+.5*K*(d-back @ mean @ back.T)
