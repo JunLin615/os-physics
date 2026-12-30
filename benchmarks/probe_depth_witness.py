@@ -11,7 +11,7 @@ from .panel_layer_strip import _project
 from .probe_lag_box import request
 
 
-def pulse_gain(rate, tau):
+def pulse_gain(rate, tau, start=.09, end=.11):
     """Integrate the two-stage step analytically, including a repeated pole."""
     if not 0 < tau < math.inf or not np.all(np.isfinite(rate) & (rate > 0)):
         raise ValueError("positive finite rates and lag required")
@@ -25,7 +25,9 @@ def pulse_gain(rate, tau):
                              where=delta != 0, out=np.full_like(delta, t))
         return t+moment*np.expm1(-slow*t)+(slow/fast)*np.exp(-slow*t)*quotient
 
-    return (primitive(.11)-primitive(.09)-primitive(.01))/.02
+    if not 0 <= start < .1 < end < math.inf:
+        raise ValueError("window must straddle switch-off")
+    return (primitive(end)-primitive(start)-primitive(end-.1))/(end-start)
 
 
 def value(depth, outer, tau, axial, transverse):

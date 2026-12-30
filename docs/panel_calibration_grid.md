@@ -1372,3 +1372,33 @@ are compared. Overlap without witnesses remains unresolved.
 为前提。第二条存在共同读数，每套参数都通过所属矩形的区间两端检查，
 覆盖整格。第三条间距约 2.015 µK。仅比较这两个邻域，无见证的重叠
 保持未决。
+
+### Same clock on the thin layer / 薄层沿用同一时钟
+
+```sh
+python -Werror -m benchmarks.probe_common_pulse
+python -Werror -m benchmarks.probe_common_pulse --shift-s 0 --rate-ppm .3
+```
+
+Take both whole lag boxes at ±.01 ppm per path and the common extra
+reading from the preceding construction. Apply each witness clock to
+both ends of the nominal 90–110 ms detector exposure. The heat pulse
+still ends at physical time 100 ms. Compare **physical filtered rises**
+with unit gain and zero baseline, without reusing fitted calibration
+amplitudes as thermal loads. Integrate the two-stage primitive at the
+shifted endpoints and enclose each continuous path using the log-lag
+curvature bound above. Retain the spatial tail, about 85.1 nK at
+4096×256. This uses the same spatial series as the unshifted test.
+
+The ±4 ns witnesses give [.477266674, .477266845] and
+[.477266146, .477266317] K rounded outward for display. The ±.3 ppm
+rate witnesses also give opposite signs relative to .4772665 K.
+No allowance here for rounding, clock changes after calibration or
+additional target sensor errors. Both are synthetic ambiguities.
+
+沿用整个双路径参数矩形和追加窗共读数见证，将同一时钟作用于薄层
+曝光的起止时刻，热脉冲仍在物理时刻 100 ms 截止。比较单位增益、
+零基线的物理滤波温升。按移动窗积分，对数时间常数曲率界覆盖整格，
+保留同一空间级数尾界。±4 ns 两套结果如上，±.3 ppm 速率两套结果
+也分别跨在 .4772665 K 两侧。均为合成歧义，未计舍入、标定后时钟
+变化与额外测量误差。
