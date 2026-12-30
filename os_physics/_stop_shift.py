@@ -20,7 +20,7 @@ def _row(terms, size):
     return row
 
 
-def estimate(x, cells, edges, stiffness, load, u, tangent, stops, faces, observations, depth, segments):
+def estimate(x, cells, edges, stiffness, load, u, tangent, stops, faces, observations, depth, segments, gap_errors):
     """Use the coercive elastic part and monotonicity of the exact contact force."""
     h = tangent.T @ stiffness @ tangent
     residual = tangent.T @ (stiffness @ u-load)
@@ -85,9 +85,22 @@ def estimate(x, cells, edges, stiffness, load, u, tangent, stops, faces, observa
         return .5*(detached+seated), np.sqrt(norm2)
 
     maps, lower, upper = [], [], []
+    if gap_errors is None:
+        gap_errors = [0.]*len(stops)
+    # Completing the square in the contact seminorm gives one half of
+    # the square root of the gap quadratic form as an elastic allowance.
+    full_gap = 0.
+    for spec, error in zip(stops, gap_errors):
+        if error:
+            for face in spec["faces"]:
+                a, b, c = x[face]
+                full_gap += .5*np.linalg.norm(np.cross(b-a, c-a))*spec["stiffness_N_m3"]*error**2
+    gap_bound = .5*np.sqrt(full_gap)
+    partial_gap = []
 
-    def report(compliance, collect=False):
+    def report(compliance, gap, collect=False):
         correction, spread = compliance(residual)
+        extra = allowance+gap
         readings = {}
         for name, terms in observations.items():
             if not isinstance(name, str) or not name:
@@ -96,9 +109,9 @@ def estimate(x, cells, edges, stiffness, load, u, tangent, stops, faces, observa
             value = row @ u
             g = tangent.T @ row
             gain = dual(g)
-            radius = gain*(size+allowance)
+            radius = gain*(size+extra)
             center = value-g @ correction
-            half = .5*spread*compliance(g)[1]+gain*allowance
+            half = .5*spread*compliance(g)[1]+gain*extra
             readings[name] = dict(computed_m=float(value), radius_m=float(radius),
                                   interval_m=[float(value-radius), float(value+radius)],
                                   secant_m=[float(center-half), float(center+half)])
@@ -114,12 +127,13 @@ def estimate(x, cells, edges, stiffness, load, u, tangent, stops, faces, observa
                 face, normal, _, _, p, area_m2 = next(source)
                 rows = trace(face, normal)
                 center = p-rows @ correction
-                limits = np.array([.5*spread*compliance(g)[1]+dual(g)*allowance
+                limits = np.array([.5*spread*compliance(g)[1]+dual(g)*extra+gap_errors[index]
                                    for g in _bernstein(rows)])
                 if collect:
                     # The true equilibrium lies inside the first pass controls.
                     scale = area_m2*stop["stiffness_N_m3"]
                     low, high = _path_matrices(p, center, limits, scale, depth, segments)
+                    partial_gap.append(gap_errors[index]**2*high.sum())
                     maps.append(csr_matrix(rows))
                     lower.append(csr_matrix(low))
                     upper.append(csr_matrix(high))
@@ -130,16 +144,16 @@ def estimate(x, cells, edges, stiffness, load, u, tangent, stops, faces, observa
                                    ("active_area_m2", "compression_N", "energy_J")]
             equilibrium.append(dict(stop=index, active_area_m2=sums[0].tolist(),
                                     normal_force_N=(-sums[1, ::-1]).tolist(), energy_J=sums[2].tolist()))
-        return dict(readings=readings, equilibrium=equilibrium)
+        return dict(readings=readings, equilibrium=equilibrium, gap_allowance_sqrtJ=float(gap))
 
-    result = report(compliance, collect=segments is not None)
+    result = report(compliance, gap_bound, collect=segments is not None)
     result.update(residual_sqrtJ=float(size), strip_allowance_sqrtJ=float(allowance),
-                  bound_sqrtJ=float(size+allowance))
+                  bound_sqrtJ=float(size+allowance+gap_bound))
     if segments is not None:
         result["segments"] = segments
         try:
             refined = _local_compliance(h, vstack(maps), lower, upper)
-            result["local"] = report(refined)
+            result["local"] = report(refined, .5*np.sqrt(sum(partial_gap)))
         except (ArithmeticError, ValueError) as exc:
             result["local"] = dict(unresolved=str(exc))
     return result

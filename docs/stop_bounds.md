@@ -342,3 +342,47 @@ continuous spring integral on that mesh only.
 单顶点示例一、二、四段时活动面积下界仍为零。八段时伸长为
 9.09129–9.70119 µm，面积为 0.00504–0.26121 mm²，尽管采样接触为零。
 原求解器使用的位移场不变，结论只针对该网格上的连续弹簧积分。
+
+### Gap calibration in equilibrium / 间隙校准与平衡
+
+```python
+import json
+from pathlib import Path
+from os_physics import solve
+
+case = json.loads(Path("examples/stop_shift.json").read_text())
+for e in (1e-8, 5e-8):
+    result = solve(dict(case, stop_gap_errors_m=[e], stop_secant_segments=8))
+    print(e, result["stop_shift"]["local"])
+```
+
+With `stop_observations`, pass one symmetric absolute limit in metres
+per stop in input order. Each uncertain stop has one offset shared over
+its faces. Separate stops may vary independently. Use zero for bilateral
+guides and limits no larger than the nominal unilateral gaps. The sampled
+solve and its fixed-position audit retain nominal gaps.
+
+For a realized secant J, a gap perturbation d contributes a displacement
+w satisfying (H + Tᵀ J T)w = Tᵀ J d. Completing the square gives
+‖w‖²_H + ‖Tw−d/2‖²_J = ‖d‖²_J / 4. Use the fully closed stiffness
+for the initial upper bound on the right and the upper path matrix in
+the second pass. Add the gap limit itself to the penetration uncertainty
+as well. This allows feedback on equilibrium without differentiating
+the active area.
+
+On the synthetic single-vertex example at eight segments, ±10 nm
+gives an equilibrium area lower bound above 0.000610 mm². At ±50 nm
+the lower bound vanishes. This does not establish detachment or
+identify a sensor tolerance. No measured calibration was used.
+
+设置 `stop_observations` 后可按限位输入顺序给出以米为单位的对称绝对
+误差限。每组限位各面共享一个偏移量，组间可独立变化。双边支承填零，
+单边误差限不超过名义间隙。采样求解和固定位形复算仍用名义间隙。
+
+给定实际割线 J，间隙扰动 d 的位移贡献 w 满足 (H + Tᵀ J T)w = Tᵀ J d。
+配方得 ‖w‖²_H + ‖Tw−d/2‖²_J = ‖d‖²_J / 4。右侧第一遍用全闭刚度
+界定，第二遍用路径上矩阵。穿透不确定性另加间隙误差限本身。无需对
+活动面积求导即可考虑平衡反馈。
+
+合成单顶点八段示例，±10 nm 时平衡面积下界超过 0.000610 mm²。
+±50 nm 时下界为零，不能据此断定脱开或识别传感器容差。未用实测校准。
