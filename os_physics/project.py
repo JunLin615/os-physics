@@ -5,6 +5,7 @@ import json
 import math
 from pathlib import Path
 import platform
+import re
 import os
 from importlib.metadata import version
 from . import solve
@@ -27,7 +28,31 @@ def loads(raw):
     return data
 
 
+def _linear_algebra_build(module):
+    """Extract only recognized package identifiers from optional build metadata."""
+    config = getattr(getattr(module, "__config__", None), "CONFIG", None)
+    deps = config.get("Build Dependencies") if isinstance(config, dict) else None
+    allowed = ("blas", "lapack", "openblas", "scipy-openblas", "mkl", "accelerate",
+               "blis", "flexiblas", "atlas")
+    result = {}
+    for key in ("blas", "lapack"):
+        dep = deps.get(key) if isinstance(deps, dict) else None
+        name = dep.get("name") if isinstance(dep, dict) else None
+        if not isinstance(name, str) or name.lower() not in allowed:
+            result[key] = None
+            continue
+        number = dep.get("version")
+        if not isinstance(number, str) or not re.fullmatch(
+                r"[0-9]{1,6}(?:[.][0-9]{1,6}){0,5}(?:[.]?dev[0-9]{0,6})?", number):
+            number = None
+        result[key] = dict(name=name.lower(), version=number)
+    return result
+
+
 def _environment():
+    import numpy
+    import scipy
+
     # Keep host names, installation paths and arbitrary environment values
     # out of records. A request is not proof of the active thread count.
     threads = {}
@@ -39,6 +64,8 @@ def _environment():
             threads[key] = int(value) if valid else None
     return dict(python=platform.python_version(), implementation=platform.python_implementation(),
                 system=platform.system(), machine=platform.machine(), thread_requests=threads,
+                linear_algebra_build=dict(numpy=_linear_algebra_build(numpy),
+                                          scipy=_linear_algebra_build(scipy)),
                 numpy=version("numpy"), scipy=version("scipy"), mpmath=version("mpmath"))
 
 
