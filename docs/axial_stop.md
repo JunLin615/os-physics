@@ -729,3 +729,83 @@ rigorous spatial or time error interval is implied.
 纳米，两项一起反向则为 +0.29543 纳米。完全均匀平衡时会相消的
 变化在瞬态仍有影响。仅改浴温时，8 到 64 格中仅最后一档与积分
 参照的接触判定相同，10 秒末力差异见上。未给出严格时空误差界。
+
+### Time error at a fixed cell count / 固定格数的时间误差
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for n in 8 16 32 64; do
+  python -Werror -m benchmarks.axial_defect --cells "$n" --bath-K .01 --rtol 1e-9 --limit .0001
+done
+```
+
+The trial uses cubic polynomials on Radau steps for transformed
+temperature U and a separate cubic force with nonnegative Bernstein
+coefficients. All claims below concern this trial and the exact
+cell ODE in real arithmetic. Computed residuals and bounds have no
+directed rounding. This calculation neither bounds the BDF trajectory
+nor removes spatial error.
+
+Measure E as the Euclidean norm over rods of the cell mean absolute
+temperature errors in U. For the trial force, pay the absolute static
+slack in nm wherever that force polynomial is nonzero. At identically
+zero force pay only negative slack. Write D for the norm of these
+defects. They perturb the trial overlaps into exact static balance.
+In the 321 K branch box the force error in N is bounded by
+
+```text
+G (D + A E),  A = 400 exp(β Fmax),  G = 1/(λ − 400 · 321 · β).
+```
+
+Here Fmax is the common force cap at zero gap change. Only nonnegative
+gap increments are used. The hottest bath is at most 320.1 K, and
+320.1 exp(β Fmax) < 321. Start with λ equal to local compliance
+1/K in nm/N. On each step assume E ≤ limit. From the resulting force
+radius R, charge each slack the additional error
+‖Hᵢ‖R + A limit + 400 · 321 · βR. Coordinates with identically zero
+trial force and remaining positive slack are inactive in both solutions.
+Repeat the force estimate with λ the smallest eigenvalue of the
+remaining principal compliance. This follows by subtracting the
+two static variational inequalities on those coordinates. If none
+remain the force error vanishes.
+
+Subtract the two heat equations using true conductance for the
+temperature difference. Diffusion and the diagonal heat sink cannot
+increase the absolute sum on a rod. The remaining tip flux difference
+at fixed trial temperature is bounded by its force derivative times
+the force radius. If M bounds the largest such derivative on possibly
+active rods, the upper derivative of E is at most
+
+```text
+S + L E,  S = norm(thermal defect) + M G D / 20000,  L = M G A / 20000.
+```
+
+The areal heat capacity is 20000 J/(m² K). Multiply the tip residual by
+its positive Robin denominator before taking Bernstein bounds. Bound
+exponentials by linear Taylor polynomials with second derivative
+remainders. Add jumps of the trial at step boundaries. Propagate
+(E + S Δt) exp(L Δt). This bounds every point of the step by continuity
+if it stays within limit. Otherwise report that step as unresolved,
+preserving earlier results. A negative slack lower bound alone cannot
+establish compression. Compare trial_N with radius_N as well.
+
+以 Radau 稠密解和独立非负力多项式构造试算历程。E 为各杆变换温度
+误差绝对值的格均值组成的向量二范数。静力余隙残差按受力与否分别
+计费。按假设半径先排除确定不接触的分量，再以剩余柔度子矩阵最小
+特征值收紧力差。导热和散热对每杆绝对误差和不增，另计力变化导致
+的热流差和热方程残差。用伯恩斯坦系数及指数泰勒余项覆盖步内，
+累加步界跳跃，按上式传播。超过 limit 即保留未决，余隙下界为负
+也不能单凭此判为接触。仅限固定格数的精确半离散方程，未计浮点
+运算误差，也不直接限制另一算法的时间轨迹。
+
+For the 10 mK bath change, the 7 s right slack lower bounds at
+8, 16 and 32 cells are 17.071, 3.951 and 0.685 nm rounded down.
+At 64 cells the right force lower bound is 4.10 mN. Under the stated
+arithmetic assumptions time error cannot explain this sign change.
+The 32 and 64 cell runs leave the requested tube around 8.82 and
+8.64 s respectively. Keep their later load bounds unresolved.
+
+共同升高浴温 10 毫开，7 秒时前三级的右侧余隙下界分别为 17.071、
+3.951、0.685 纳米。64 格右力下界为 4.10 毫牛。在上述计算假设下，
+仅靠时间误差不能解释换号。32 与 64 格分别在约 8.82、8.64 秒后
+超出指定误差范围，后续载荷界仍未决。
