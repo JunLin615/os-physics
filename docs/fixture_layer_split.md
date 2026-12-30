@@ -1464,3 +1464,53 @@ steps 仍指完整 6 µs 升温步数。两条非线性接触历程只推进至�
 v₀ 是该步末无质量阻尼时的速度。另计两活动矩阵产生的接触返回。
 对照阻尼正负项的相消。与直接节点差回放的偏差包含求解和运动学
 缺陷，各分项共用合成轨迹。
+
+### Independent time inversion for mass damping / 质量阻尼独立时间反演
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.fixture_mass_contour --orders 12 24 48 72
+python -Werror -m benchmarks.fixture_mass_contour --orders 48 --shift 15 --betas 0 5e-9 1e-8 1.8e-8 1.9e-8 2e-8 1.02558e-6
+for beta in 1e-8 2e-8; do
+    python -Werror -m benchmarks.fixture_mass_return --steps 32 64 128 --beta "$beta"
+done
+```
+
+Freeze the initial tangent and differentiate the prescribed ramp at zero
+amplitude. Keep all 1572 mass-normalized modes of the supported system.
+For Laplace frequency s the modal operator is diagonal with entries
+s(s+α)+(1+sβ)λ, minus sβ Tᵀ H T. Here H is the extra stiffness outside
+the bulk on 39 DOFs and T restricts modes to these DOFs. Solve for this
+trace first to exclude support damping. Contract the undamped-in-mass
+load response with the transposed damped probe response using −sα
+times their bilinear product. This resolvent identity avoids subtracting
+two nearly equal tilts. Divide by the ramp duration and s³ for the
+integrated ramp, invert at both gate edges and difference per unit time.
+linearized_nrad scales the derivative by 0.01 K.
+
+冻结初始切线，在零幅值处对指定升温求导。保留有支承系统全部
+1572 个质量归一化模态。在拉普拉斯频率 s，模态算子为对角项
+s(s+α)+(1+sβ)λ 减 sβ Tᵀ H T。H 是实体之外的附加刚度，T 将
+模态限制到这些刚度涉及的 39 个自由度。先在这些自由度求解，
+以排除支承阻尼。取无质量阻尼的载荷解及加入质量阻尼的转置
+探针解，双线性积乘 −sα 得响应差，避免相近倾角直接相减。
+除以升温时长与 s³，在曝光两端分别反演积分再取差除以窗宽。
+linearized_nrad 是导数乘 0.01 K。
+
+Mean changes in 10⁻⁶ nrad / 均值变化，单位 10⁻⁶ nrad
+
+| β (ns) | Frozen 48, shift 15 / 冻结 | Live 32 / 非线性 | Live 64 | Live 128 |
+|---|---:|---:|---:|---:|
+| 10 | +3.36006 | +2.28355 | +0.99902 | +2.56120 |
+| 20 | −0.60173 | −1.04642 | −1.94842 | −1.02885 |
+
+At β = 18 and 19 ns the frozen estimate changes from +0.17441 to
+−0.21463 in these units. This is a numerical sign change on one
+linearization. The eigensolve uses the lower triangle. Neither contour
+agreement nor the table bounds assembly asymmetry, rounding, inversion,
+space or evolving-contact errors. The nonlinear time limit remains open.
+
+同一单位下 β = 18、19 ns 的冻结估计分别为 +0.17441、−0.21463。
+此数值反号仅属固定线性化。特征求解用下三角。不同反演参数的
+一致性和表中数值均不能约束组装非对称、舍入、反演、空间离散及
+接触演化误差。非线性时间极限仍未决。
