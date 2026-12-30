@@ -1417,3 +1417,59 @@ is proportional to max(0,1−16t²). No experimental timing is assumed.
 test_guide_shutter 的独立整片均压例在 4.1 毫米分界，全窗同步差为正。
 低侧取 [−.12,.09] 秒、高侧取 [.26,.47] 秒则为负，因为压力正比于
 max(0,1−16t²)。未使用实验时序。
+
+### Local backing uncertainty / 局部背衬不确定性
+
+```python
+import json
+from pathlib import Path
+from os_physics import solve
+case = json.loads(Path("examples/guide_split.json").read_text())
+for spatial, rms in ((False,0), (True,0), (True,1e-12)):
+    err = dict(range_N_m3=[4.5e14,5.5e14], spatial=spatial, motion_rms_m=rms)
+    out = solve(dict(case, backing_error=err))["continuum"]
+    print(out["max_guide_J"], out["observations"]["weighted_impulse_N_s"]["narrow"])
+```
+
+For continuum=True, backing_error can give a positive guide stiffness
+interval [l,u] containing guide_N_m3. By default a single value applies
+across the strip. Use spatial=True for unknown local variation within
+the interval. motion_rms_m bounds the spatial RMS error in prescribed
+transverse backing motion over the actual supported area. Omitted
+uncertainties are zero. These fields and the support mask are fixed
+throughout the experiment. The top-level fixed-degree calculation
+continues to use nominal stiffness and nominal backing motion.
+
+Let s be nominal slip, r the static restoring traction, and integrate
+over the entire support cover of area A. For constant G, maximize the
+convex integral of Gs²+2sr+r²/G over the endpoints. For varying G, take
+the endpoint maximum pointwise. Its mean-of-endpoints part integrates
+directly. Bound its remaining term by
+
+    (u−l)/2 ∫ |s²−r²/(lu)| ≤ (u−l)/2 ‖s−r/√(lu)‖ ‖s+r/√(lu)‖.
+
+Also retain the separate upper coefficients u and 1/l if tighter.
+For motion RMS error d add d√(uA) to the resulting residual norm
+before squaring. The construction covers unresolved variations within
+pixels. No spatial statistics are needed.
+
+For the synthetic narrow split, ±10% guide stiffness changes the lower
+estimate from +0.000189 to about −0.000359 N s for constant stiffness,
+−0.000444 N s with local variation and −0.000841 N s after adding
+1 pm RMS motion error. All three are unresolved. These are sensitivity
+assumptions, without measured backing tolerances.
+
+连续体分支可在 backing_error 中给包含标称导向刚度的正区间 [l,u]。
+默认全片取同一值，spatial=True 允许各处在区间内变化。motion_rms_m
+为实际支承区内背衬横向位移的空间均方根误差上界。未指定的误差取零，
+这些场和支承位置全程固定。顶层有限次数仍用标称刚度和背衬位移。
+
+设 s 为标称滑移，r 为静力反力密度，在面积 A 的覆盖区上积分。
+常刚度 G 时最大化 Gs²+2sr+r²/G 的积分，按凸性取端点。局部变化时逐点
+取端点较大者，先积两端均值，再用上式估计绝对差的一半。另保留分别取
+上界系数 u 和 1/l 的估计并择紧。位移均方根误差 d 给残差范数增加
+d√(uA)，再平方。适用于像格内未分辨变化，无需空间统计假设。
+
+合成窄分界例，±10% 导向刚度使下界由 +0.000189 牛秒降至常刚度约
+−0.000359、局部变化 −0.000444、另加 1 皮米位移均方根误差 −0.000841
+牛秒，三者均未决。仅为灵敏度假设，未测定背衬公差。
