@@ -1264,3 +1264,32 @@ Sampled crossings can miss turns and the specified starts can miss roots.
 七阶峰温 308.938626、312.478323、316.355340 K，受照节点反对称
 范数均低于 1 µK。热支峰值三到七阶改变 6.53 mK。插值只作初值，
 采样可能漏转折，指定初值可能漏根。
+
+### Local growth by reflection sector / 镜像分量局部增长率
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for k in 3 7; do python -m benchmarks.feedback_solid_parity_growth --order $k; done
+```
+
+Use all free temperatures for the consistent capacity and moving
+heat Jacobian. Project both matrices into even and odd coordinates
+and retain the off-diagonal block norms. Reclip along each lifted
+leading eigenvector and evaluate its full residual. The projected
+rates describe independent sectors only when cross coupling vanishes.
+
+At 2.8 W with order three and 0.1 mK differences, the even rates in
+ascending peak order are −259.65, +6300.57 and −295.91 per second.
+The odd rates are −1321.97, −1314.36 and −1321.25 per second. The
+middle candidate is locally unstable to even perturbations. The
+calculation assumes instantaneous elastic response and does not select
+a transient solution.
+
+用所有自由温度建立一致热容和随动热雅可比。将两矩阵分别投影到
+对称和反对称坐标，保留非对角块范数。沿各主特征向量还原到全空间
+后重裁切并计算全残差。仅当交叉耦合消失时可独立解释各投影增长率。
+
+2.8 W、三阶、0.1 mK 差分下，按峰温递增，对称增长率为 −259.65、
++6300.57、−295.91 每秒，反对称为 −1321.97、−1314.36、−1321.25
+每秒。中间候选对对称扰动局部失稳。假定弹性瞬时响应，未确定瞬态
+选支。
