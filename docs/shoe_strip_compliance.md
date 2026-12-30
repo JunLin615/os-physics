@@ -1609,3 +1609,42 @@ equilibrium or heat-error bound follows.
 分量最大绝对变化，去程分别 82.77、68.98 nm，回程 88.42、50.41 nm。
 压紧力分别从 39.6294 变至 40.8200 N、从 39.6306 变至 38.9610 N。
 未向后续剪切与热历程传播，不能给出连续平衡或热量误差界。
+
+### Carry the correction through reversal / 校正后推进至回程
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_partner_trajectory test_partner_feedback test_partner_interior test_partner_recouple
+python -Werror -m benchmarks.shoe_partner_trajectory
+python -Werror -m benchmarks.shoe_partner_trajectory --reentry reset
+```
+
+The synthetic reference requires both checks above. Use the same shoe
+share 0.8723134332533325 throughout. Divide each 1 ms stroke into
+`--count` mechanical intervals (default two). The count must divide
+`--bins` (default four). The two strokes together still have eight
+0.25 ms heat steps at the defaults. Compare three calculations.
+
+* `refined.split` fixes both displacement fields on the original
+  straight chords. Rebuild the moving overlap and all tangential
+  histories with the extra saves. The new exterior cuts can change
+  the spatial quadrature as well as the shear time discretization.
+* `refined.history[0]` equilibrates the entire longer sequence at
+  temperatures from the **original** heat bins. The corrected
+  outward path now participates in the return. Recompute heat from
+  zero rise, including both bodies, along this new motion.
+* Subsequent passes use the previous pass's recomputed rises. Only
+  accept a pass when both the largest temperature update and the
+  force defect at updated temperatures meet the original limits.
+  Inspect `converged` before using the last pass.
+
+合成基准要求前述双判据，垫块份额全程固定为 0.8723134332533325。
+每程 1 ms 分成 count 个力学区间（默认二），须整除每程热段数 bins
+（默认四）。默认往返仍为八个 0.25 ms 热步。逐级比较如下。
+
+* split 保持两面位移沿原直线插值，插点后重建运动重叠区及全部剪切
+  历史。新增的边界裁切也会改变空间求积。
+* history 首轮使用原热段末温度，重平衡全部存点，回程使用修正去程的
+  历史。沿新运动从零温升重算两面热历程。
+* 其后采用上一轮更新的温升。最大温升改变量及更新后力残差须同时
+  满足原判据。使用末轮前先检查 converged。

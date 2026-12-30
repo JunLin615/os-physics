@@ -8,14 +8,16 @@ from .shoe_partner_steps import advance
 from .shoe_strip_balance import stroke
 
 
-def thermal_bins(rows, bins, order, share, projected, *, operators=None):
+def thermal_bins(rows, bins, order, share, projected, *, operators=None, duration_s=.001):
     """Time-resolved local balance on the prescribed material trajectory."""
     if (type(bins) is not int or bins < 1 or type(order) is not int or order < 1
             or type(projected) is not bool or len(rows) < 2):
         raise ValueError("positive bins and Gauss order, boolean projected and at least one leg required")
     x, y, C, K, ids = layout(rows)
     old = np.zeros(len(C))
-    dt = .001/bins
+    if not 0. < duration_s < np.inf:
+        raise ValueError("positive finite mechanical interval required")
+    dt = duration_s/bins
     legs = []
     for j in range(2, len(rows)+1):
         r = sources(rows[:j], share, bins=bins, projected=projected)
@@ -40,6 +42,7 @@ def thermal_bins(rows, bins, order, share, projected, *, operators=None):
         legs.append(dict(shoe_K=T[:len(x)].tolist(), platen_K=T[len(x):].tolist(),
                          shoe_xyz_m=x.tolist(), platen_yz_m=y.tolist(), bins=ledger,
                          work_J=r["work_J"], unresolved_cap_N=r["unresolved_cap_N"],
+                         edge_storage_J=r["edge_storage_J"], shear_difference_N=r["shear_difference_N"],
                          residual_J=[v for block in ledger for v in block["residual_J"]],
                          shoe_out_J=sum(sum(b["exchange_out_J"][:len(x)]) for b in ledger)))
     return legs
