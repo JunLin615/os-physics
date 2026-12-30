@@ -1659,3 +1659,40 @@ A、C 两栈在组装后精确求商再加基温就已舍入至较低邻点。�
 温升差同为 −17.966 fK，其中储热 −9.227 fK，体导热右端 −4.645 fK，
 接触右端 −5.864/−5.709 fK，其他项部分抵消。原生求解后相对 R 差
 −18.837 fK。此为人为测试的算术敏感性，远低于物理测温分辨率。
+
+### Storage and uniform diffusion together / 储热与均温导热共同作用
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.shoe_storage
+python -Werror -m benchmarks.shoe_storage --uniform
+/usr/bin/python3 -Werror -m benchmarks.shoe_storage --uniform
+python -Werror -m benchmarks.shoe_storage --steps 2
+```
+
+The same eight nodes are in a single isothermal group. Compare native
+determinant volumes, scalar triple products, and exact rational nodal
+capacity sums rounded once per node. Only storage changes in the first
+command. With `--uniform` also set the bulk diffusion matrix to zero,
+valid for this constant spatial temperature subspace. This diagnostic
+does not modify the ordinary solver.
+
+On A the signed total capacity errors against the stored geometry
+are +4.372, +0.375 and −0.014 fJ/K. At 1e−8 Pa, every storage choice
+alone ends at 300 K. Removing the bulk alone also ends at 300 K.
+Combining either alternative storage with bulk cancellation on A and C
+raises the first temperature by one neighbour, from 306.05433330754266
+to 306.0543333075427 K. The first mismatch becomes 2.026e−8 Pa and
+the endpoint goes to 316.517 K. The native A two-step thermal schedule
+with all three storage choices ends at 300 K. The default pressure
+tolerance accepts the original one-step trial. This interaction near a
+repelling solution cannot rank physical models.
+
+八节点仅一个等温组。储热体积依次用原行列式、标量三重积、逐节点
+精确分数累加后一次舍入。首条命令仅变储热。加 --uniform 还把体导热
+矩阵清零，仅在此空间均温子空间成立。普通求解器未改。A 总热容误差
+分别 +4.372、+0.375、−0.014 fJ/K。人为 1e−8 Pa 下单改储热或
+单消去均温导热仍至 300 K。A、C 组合两种改动，首温升高一个浮点邻点，
+首差变为 2.026e−8 Pa，终至 316.517 K。A 原导热两步三种储热均至
+300 K。默认压力容差接受原单步首轮。排斥解附近的交互不能评判物理
+模型优劣。
