@@ -223,3 +223,38 @@ order from 3 to 4 on the original mesh changes the midpoint by at most
 311.596、315.732 K。深度改为四层时，两种正面分辨率下的低、中两组
 初值均停滞，高温初值得 316.361 和 317.344 K。只在原网格把光学阶数
 从 3 提至 4，中点温度变化均不超过 0.502 mK。迭代失败无法证明无解。
+
+## Local prism turns / 棱柱局部转折
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.feedback_solid_fold
+python -m benchmarks.feedback_solid_fold --h .0001
+```
+
+With fixed projection, solve reduced equilibrium F=0, F′v=0 and vᵀv=1
+for active node rises, power and a right null direction. Start from the
+response to uniform absorption scaled to 10 or 14 K peak rise. Report
+singular values and project the power derivative and directional curvature
+onto the left null direction. Use their quadratic prediction to seed two
+nearby temperatures at the same power, 1 mW into the predicted two-root
+side. Recompute both assemblies and frozen growth rates.
+
+| Front intervals 正面 | Depth 深度 | Upper turn W 上转折 | Lower turn W 下转折 |
+| --- | --- | --- | --- |
+| 4 | 2 | 4.533175 | 3.479725 |
+| 6 | 2 | 4.314277 | 3.372748 |
+| 4 | 4 | 3.831366 | 2.998989 |
+| 6 | 4 | 3.498292 | 2.833455 |
+
+At each 1 mW check the two leading thermal rates have opposite signs.
+Depth refinement shifts the upper candidate through 4 W. This is consistent
+with stalled lower starts. Local numerical turns cannot rule out other
+branches and these grids do not establish convergence.
+
+固定投影，联立降维平衡 F=0、F′v=0 及 vᵀv=1，求受光节点温升、功率
+及右零方向。将均匀吸收对应响应缩放至峰值温升 10 或 14 K 作初值。
+报告奇异值，将功率导数和沿右零方向的曲率投影到左零方向。由二次近似
+预测双根一侧，在该侧距转折 1 mW 处给两个预测初值，重求实体及冻结
+几何增长率。各组两根的主增长率异号。深度加密使候选上转折跨过 4 W，
+与低、中温初值停滞相符。局部数值转折不能排除其他分支，未证明网格收敛。
