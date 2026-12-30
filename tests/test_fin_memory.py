@@ -136,3 +136,26 @@ class InitialProfile(unittest.TestCase):
         for weights, expected in (([0., -2.], .5), ([1., -1.], .5), ([-.1, -.5], .15)):
             out = dual_floor(A, rhs, weights, 2, [])
             self.assertAlmostEqual(out["lower_K"], expected)
+
+    def test_disjoint_far_support(self):
+        t = np.arange(9.)*100
+        a = np.zeros_like(t)
+        b = np.array([0., 1., -1., 1., -1., 1., -1., 1., -1.])
+        runs = [(t, a, b), (t, a, -b)]
+        out = cover(runs, cells=2, far_outliers=2)
+        self.assertGreater(out["min_robust_K"], .3)
+        for row in out["rows"]:
+            seen = set()
+            for check in [row["dual"], *row["additional_checks"]]:
+                keys = {(x["run"], x["time_s"]) for x in check["support"] if "run" in x}
+                self.assertTrue(keys and keys.isdisjoint(seen))
+                seen.update(keys)
+        with self.assertRaises(ValueError):
+            cover(runs, far_outliers=-1)
+
+    def test_one_spike(self):
+        t = np.array([0., 100., 200.])
+        a = np.zeros_like(t)
+        out = cover([(t, a, a), (t, a, np.array([0., 1., 0.]))], cells=2, far_outliers=1)
+        self.assertGreater(out["min_dual_K"], .2)
+        self.assertEqual(out["min_robust_K"], 0.)

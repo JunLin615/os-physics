@@ -856,3 +856,23 @@ support a joint inequality, without identifying a faulty sensor.
 下界，向下取整输出，不依赖求解器的最优性或可行容差。组装过程的
 数值误差仍未覆盖。非零行价按从零开始的行号列出，先标定行，再按
 试验分组，每组负号在前、正号在后。共同支持下界不说明哪支探头有错。
+
+## Are isolated far readings decisive? / 远路孤立点能否改变判断？
+
+Append `--far-outliers 2` to the two commands above. For each parameter
+cell, retain the first dual check. Remove both inequalities at each TC3
+timestamp it uses, keeping all calibration rows. Repeat twice. This
+constructs three inequalities with disjoint sets of far readings.
+Even if two arbitrary TC3 samples across both runs are unusable, at
+least one inequality survives intact. Take the smallest of their three
+lower bounds and then the smallest across cells. A missing check yields
+zero, without any inference of feasibility. This greedy construction
+need not maximize the bound. TC2, the physical assumptions and clock
+model are unchanged. A bad TC2 value could affect many later predictions.
+
+上节两条命令追加 `--far-outliers 2`。在每个参数格中保留首组对偶
+不等式，将它用到的 TC3 各样点正负两行同时移出下一轮，再做两轮。
+三组远端样点互不重复，故两次试验合计任意两个远端点失效时至少
+一组仍成立。先取三组下限最小值，再跨格取最小值。未凑足时返回零，
+不代表可行。贪心选择未必最优。此处近端及物理假设不变，近端单个
+坏点可能影响多个后续预测。
