@@ -4174,3 +4174,41 @@ stress or individual corner sign follows.
 节点残量求和下冷杆区间漏掉零。改用每格 4×7×7 点及直接积分应力差，
 本次冷态含零，加一阶核验 6×2×2 热态端点差小于 1e−7 N。未包浮点
 舍入，仅针对该虚功量，不能确认角区均值或点应力符号。
+
+### Exact check of the radial sign / 径向虚功符号的有理核验
+
+`OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.layer_exact_work`
+takes the binary coefficients of the 6×2×2 displacement, lift and Airy
+trials as exact rationals. The model uses the exact decimal dimensions
+20×10×10 mm, a perfect bond at 10 mm, full clamp at x = 0, axial body
+load −350 MN/m³ and end traction 7 MPa. The thermal rise is linear
+between 10,14,8,12 K at exact thirds of the length. Isotropic E = 70,
+35 GPa, ν = 0.23, 0.31 and α = 10, 20 ppm/K from left to right.
+The cold control uses zero rise and ν = 0 in both halves.
+
+Reconstruct each cell in local powers on [0,1]³. The nodal clamp lift
+is checked exactly. Airy derivatives use h = 1/300 m, with shared
+Hermite value and slope coefficients on adjacent slabs. Products
+integrate by the three moment matrices 1/(i+j+1), clearing denominators
+before integer contractions. Exact equilibrium of the constructed
+stresses suffices regardless of candidate optimality. The output stores
+the rational center and squared radius. Round the square root up to
+a multiple of 2⁻¹⁰⁰ N and the endpoints outward.
+
+For this ideal continuum the hot weighted reading is enclosed by
+**[−114.756,−86.161] N** and the cold case by ±3.19e−13 N. An initial
+cold replay mistakenly kept the hot Poisson ratios and returned
+[−42.304,52.019] N, a different model. The corrected control and the
+earlier floating miss are separate. These intervals do not cover corner
+pressure, hardware uncertainty or differences in input geometry.
+
+同一理想连续体按精确十进制参数重建。20×10×10 mm 杆在中点完美粘接，
+左端全固定，轴向体力 −350 MN/m³、右端面力 7 MPa。热升在轴向三等分
+端点为 10、14、8、12 K，分段线性。左、右 E 为 70、35 GPa，泊松比
+0.23、0.31，热膨胀系数 10、20 ppm/K。冷态温升与两侧泊松比均为零。
+将 6×2×2 浮点候选系数按二进制有理数读取，精确核位移边界，在每格重组
+局部幂基多项式，以三方向矩阵 1/(i+j+1) 清分母后做整数积分。试应力平衡
+与试位移相容即可，无需浮点候选最优。输出有理中心和半径平方，平方根
+向上取至 2⁻¹⁰⁰ N 的倍数，端点向外取整。热态径向虚功折算力严格为负，
+冷态含零。首次冷态误沿用热态泊松比，得到 [−42.304,52.019] N，已改回
+原控制。此处不外推到局部角压、实物误差或其他几何。

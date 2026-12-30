@@ -92,7 +92,7 @@ def stresses(fields, law, rise, xbasis, functions):
     return E/(1+nu)*values
 
 
-def study(a, t, hot, *, extra=0):
+def candidate(a, t, hot, *, extra=0):
     if (a, t) not in ((6, 2), (6, 4), (12, 4)):
         raise ValueError("expected a registered knot-aligned grid")
     grids, laws, profile, fields, weak = trials(a, t, hot)
@@ -118,6 +118,12 @@ def study(a, t, hot, *, extra=0):
         rows *= np.sqrt(wx*np.outer(weights, weights))[:, :, None, None]
         rows = rows.reshape(-1, len(ids))
         gram[np.ix_(ids, ids)] += rows.T @ rows
+
+    return gram, weak, fields
+
+
+def study(a, t, hot, *, extra=0):
+    gram, weak, _ = candidate(a, t, hot, extra=extra)
 
     def estimate(ids):
         terms = gram[-2:, -2:].copy()
