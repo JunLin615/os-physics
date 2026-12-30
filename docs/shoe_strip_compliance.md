@@ -3589,3 +3589,44 @@ centre_N 用原几何中心分配和正向矩阵指数温场重新组装力，�
 0.11968 nN，所有保存时刻能否满足 0.1 nN 仍未决。假定路径、离散
 分段功量和热算子固定，未计运动反馈、温度收敛、两保存时刻之间的
 行为、舍入和空间误差。
+
+### Does the temperature distribution also agree? / 温度分布也一致吗？
+
+```sh
+python -Werror -m benchmarks.shoe_partner_temperature_bound /tmp/cap54.json --reference 4 --allocation 4
+python -Werror -m benchmarks.shoe_partner_temperature_bound /tmp/cap54.json --reference 4 --allocation 16
+```
+
+At fixed motion, recompute the cap-chord representative at reference
+cuts per thermal bin. Compare every saved thermal node against this
+baseline, with the direction bounds evaluated at allocation cuts.
+Use a separate sensitivity row for each node and save, ranging each
+piece over the common candidate basis vectors before summing the
+pieces. The temperatures use the current path's recomputed sources.
+This compares assignments within one mechanical history. It does
+not measure the change across mechanical iterations.
+
+Read maximum_K for the range of the largest absolute difference over
+all saved nodes. Within each save, node identifies an upper extremum
+and lower_node identifies a strictly positive lower bound if available.
+Use zero-based slab_grid indices, shoe first, then plate with offset
+shoe_nodes. The associated intervals are signed in K. Compare the
+cap-chord centre at the two cut counts via reference_change_K.
+forward_difference_K compares modal propagation to a matrix exponential
+for the same representative. Fixed piece work and linear thermal
+operators are assumed. Moment agreement alone cannot verify local
+temperatures. The calculation omits rounding and mesh error.
+
+固定运动，每热格按 reference 次分配复算上限弦代表值。按 allocation
+次分配求方向界，逐保存时刻逐热节点同基准比较。每节点每时刻使用
+单独灵敏度行，逐片段对共同候选基函数向量求范围后累加。热源按
+当前运动路径重算，仅比较同一力学路径的分配，不能替代两轮力学
+迭代的温度变化。
+
+maximum_K 给所有保存节点最大绝对差范围。各时刻 node 标出上界
+对应节点，lower_node 在存在正下界时标出对应节点。按 slab_grid
+从零编号，先靴体后平板，平板编号偏移 shoe_nodes。对应区间为
+有符号温差，单位 K。reference_change_K 比较两种分配数的代表值。
+forward_difference_K 比较同一代表值下的模态传播与矩阵指数结果。
+假定既定分段功量与线性热算子，温度矩一致不足以验证局部温度。
+未计舍入与网格误差。
