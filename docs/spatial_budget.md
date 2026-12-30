@@ -1548,3 +1548,47 @@ sign with the mechanical space during the first exposure.
 单格四阶前后平衡读数与安装版静力四阶试解相差小于 5.1e−19 rad。
 前两行的切换前后静力区间仍含零，末行全宽的切换后区间向外取整为
 [−93.56, −53.68] µrad。区间只适用于静平衡。第二行首窗随力学空间反号。
+
+### Independent heat cells / 独立热网格
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.bow_heat_cells
+PYTHONPATH=.:tests python -Werror -m unittest test_bow_heat_cells
+```
+
+Hold the preceding d = 0.25 mm, 0.2 mm square three-patch measurement
+and instantaneous switch. Choose mechanical and thermal cell counts
+independently. The heat elements are continuous tensor polynomials.
+Integrate on a common subdivision containing all cell ends, using
+one more Gauss point per axis than the larger local degree. Use the
+same thermal expansion matrix in both directions. The lateral basis
+starts with unity and continues with zero-mean even nodal modes. The
+thickness basis starts with two linear ramps, then the interior nodal
+functions. Thus the first two coordinates remain face means. In this
+study `end_bubbles_K` gives the lateral means of interior nodal
+deviations from the line connecting the face means.
+
+固定上节 d = 0.25 mm、边长 0.2 mm 的三测区及瞬切条件。热网格与
+力学网格独立等分。连续张量多项式热元在包含全部格界的共同细分上积分，
+各轴高斯点数为两局部阶次的较大者加一。双向共用热胀耦合矩阵。面内取
+常数和零均值偶对称节点基，厚向取两条直线和内部节点基，前两个坐标
+仍是两面均温。本例 `end_bubbles_K` 为厚向内部节点相对两面均温连线的
+面均偏差。
+
+| Heat cells × degree / 热格数与阶次 | 3×Q2 mechanics / 力学 (µrad) | 2×Q3 mechanics / 力学 (µrad) |
+|---|---:|---:|
+| 1×Q4 | −0.02348 | +0.05961 |
+| 2×Q2 | −0.02013 | +0.10596 |
+| 3×Q2 | −0.01138 | +0.09412 |
+| 2×Q3 | −0.01711 | +0.10043 |
+
+The first-window feedback change still reverses with mechanical space
+on all four heat grids. The single-cell heat case agrees with global
+thermal orders 4/4 to within 9.2e−18 rad in all coupled windows and
+1.0e−13 K in the end face means. These synthetic differences provide
+no continuum bound.
+
+四种热网格下，首窗反馈改变量均随力学空间反号。单格热场与原全局
+热阶 4/4 对照，各反馈窗均值差小于 9.2e−18 rad，各窗末两面均温差
+小于 1.0e−13 K。合成差值不能界定连续体误差。
