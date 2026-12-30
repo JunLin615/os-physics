@@ -9,13 +9,19 @@ from .panel_many import optimize
 CHANNELS = {"solid": (-1, -1), "bead": (1, 0), "rejected": (0, 1)}
 
 
-def constraints(record, offset, channels, reserve, bias, *, minimize_offset=False, column_errors=None):
+def constraints(record, offset, channels, reserve, bias, *, minimize_offset=False, column_errors=None,
+                channel_scales=None):
     """Minimize the single-observation radius needed to hide a fraction difference."""
     tables, observed = record["tables_K"], record["observations_K"]
     if len(tables) != 2 or not all(tables) or not observed:
         raise ValueError("two nonempty hypothesis groups and readings required")
     if not channels or not set(channels) <= CHANNELS.keys():
         raise ValueError("specify fraction channels")
+    if channel_scales is None:
+        channel_scales = [1]*len(channels)
+    if (len(channels) != len(channel_scales) or len(set(channels)) != len(channels)
+            or not all(0 < v < float("inf") for v in channel_scales)):
+        raise ValueError("one positive finite radius scale per distinct fraction channel required")
     radius = F(record["allowance_K"])-F(reserve)
     if min(F(offset), F(bias), F(reserve), radius) < 0:
         raise ValueError("check allowances")
@@ -46,9 +52,9 @@ def constraints(record, offset, channels, reserve, bias, *, minimize_offset=Fals
             rows.append(([0, 0, s, 0, 0, -s, -2], 0))
             continue
         rows.append(([0, 0, s, 0, 0, -s, 0], 2*F(offset)))
-        for k in channels:
+        for k, scale in zip(channels, channel_scales, strict=True):
             x, y = CHANNELS[k]
-            rows.append(([s*x, s*y, 0, -s*x, -s*y, 0, -2], 0))
+            rows.append(([s*x, s*y, 0, -s*x, -s*y, 0, -2*F(scale)], 0))
     return rows
 
 
