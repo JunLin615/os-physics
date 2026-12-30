@@ -3465,3 +3465,30 @@ and need not produce the same energy.
 两曝光由 6.902、38.243 变为 7.450、37.218 µK。先平移的回程输入从
 15.551 变为 17.792 nJ。冻结力学迹相同，但取样材料点不同，积分总热量
 也会改变，不能据此认定后者已收敛。
+
+Keep friction `bins` per ms fixed and choose `heat_substeps` equal
+thermal steps within each bin. Spread that bin's nodal energy evenly,
+interpolate pressure and reintegrate the bath each substep. Set
+`theta` in [0,1] for the new endpoint weight of bulk conduction.
+The default 1 is backward Euler and 0.5 uses trapezoidal conduction.
+This weight does not change the interval exchange formula. Smaller
+weights may require shorter steps for stability. Check extrema at all
+step ends, including negative rises, separately from heat conservation.
+
+固定每毫秒摩擦分段数 `bins`，每段热步数取 `heat_substeps`，等分
+该段节点能量，插值压力，每小步重算区间换热。体导热新端点权重
+`theta` 可取 0 到 1，默认 1 为后向欧拉，0.5 为梯形法，区间换热
+公式不变。小权重可能需缩短时间步以保持稳定。除热账外，还应检查
+所有步末的极值，保留负温升。
+
+For translation first with the preceding thermal face rule, use
+`(bins, heat_substeps, theta)` = (4,1,1), (4,4,1), (4,4,0.5) and
+(16,1,0.5). Exposure is 7.450, 8.374, 8.713 and 8.666 µK. The last
+two have the same 16 thermal steps/ms and 17.792 nJ return heat but
+the peak rises from 59.19 to 64.65 µK. All cases show undershoots
+(−22 to −27 nK) despite heat defects below 10⁻²² J.
+
+上节热面求积先平移，按以上四种设置，曝光分别 7.450、8.374、
+8.713、8.666 µK。末两组每毫秒同为 16 热步，回程发热均为
+17.792 nJ，但峰值由 59.19 增至 64.65 µK。各组热账差虽低于
+10⁻²² J，仍均有负温升（约 −22 至 −27 nK）。
