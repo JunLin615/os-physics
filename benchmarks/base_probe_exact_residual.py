@@ -10,6 +10,7 @@ from .base_probe_airy import gradient, reduction, shifted
 from .base_probe_continuum_clock import pulse, sqrt_up
 from .base_probe_continuum_residual import trial
 from .base_probe_tiles import solve
+from .base_probe_rectangular import Average
 from .base_probe_ritz_integrals import patch_rational
 
 
@@ -116,13 +117,18 @@ def lag(h, bounds, u, v, acceleration):
     return updated, tuple(integral-tau*(b-a) for a, b in zip(bounds, reversed(updated)))
 
 
-def study(p=2, steps=1, tiles=2, count=4, scale=10**14, *, airy=0):
+def study(p=2, steps=1, tiles=2, count=4, scale=10**14, *, airy=0, average=False):
     if type(scale) is not int or scale < 1:
         raise ValueError("positive velocity scale required")
     _, _, _, _, velocity = trial(p, steps)
     if type(airy) is not int or airy < 0:
         raise ValueError("nonnegative Airy order required")
-    subtract = reduction(airy) if airy else None
+    subtract = reduction(airy, 4 if average else 3) if airy else None
+    windows = {}
+    if average:
+        for end, width in ((9, 7), (30, 21)):
+            windows[end*steps] = dict(filters=[Average(width*steps) for _ in range(6)],
+                                      energy=Q(0), state=(Q(0), Q(0)))
     upper = Q(solve(tiles, count)["upper_m_N"])
     h = Q(1, 1000*steps)
     u = [Q(0)]*len(velocity)
@@ -143,7 +149,15 @@ def study(p=2, steps=1, tiles=2, count=4, scale=10**14, *, airy=0):
         state, interval = lag(h, state, project(u), v, (project(right)-v)/h)
         if i >= 2*steps:
             area = tuple(a+b for a, b in zip(area, interval))
-        accumulated += work(*build(p, h, i, u, left, right), h, subtract)
+        body, elastic = build(p, h, i, u, left, right)
+        accumulated += work(body, elastic, h, subtract)
+        for end, record in windows.items():
+            if i >= end:
+                continue
+            averaged = [f.push(x) for f, x in zip(record["filters"], body+elastic, strict=True)]
+            record["energy"] += work(averaged[:3], averaged[3:], h, subtract)
+            limit = sqrt_up(upper*record["energy"]*5000)
+            record["state"], _ = lag(h, record["state"], limit, Q(0), Q(0))
         # The cumulative work envelope is nondecreasing. Each right value
         # dominates the exact displacement error through the whole step.
         bound = sqrt_up(upper*accumulated*5000)
@@ -166,6 +180,14 @@ def study(p=2, steps=1, tiles=2, count=4, scale=10**14, *, airy=0):
                              trial_m=list(map(str, exposure)), enclosure_m=list(map(str, enclosure)),
                              approximate_trial_m=float(exposure[0]), end_s=str((i+1)*h), work_J_s=str(accumulated),
                              bound_m=str(bound), approximate_m=float(bound)))
+            if average:
+                record = windows[i+1]
+                averaged_bound = record["state"][1]
+                best = min(filtered, averaged_bound)
+                rows[-1].update(averaged_work_J_s=str(record["energy"]),
+                                averaged_bound_m=str(averaged_bound),
+                                approximate_averaged_m=float(averaged_bound),
+                                best_enclosure_m=[str(exposure[0]-best), str(exposure[1]+best)])
             area = (Q(0), Q(0))
             error_area = raw_area = Q(0)
     return dict(p=p, steps=steps, airy=airy, tiles=tiles, count=count, scale=scale,
@@ -177,4 +199,5 @@ if __name__ == "__main__":
     for key, default in (("p", 2), ("steps", 1), ("tiles", 2), ("count", 4), ("scale", 10**14)):
         parser.add_argument("--"+key, type=int, default=default)
     parser.add_argument("--airy", type=int, default=0)
+    parser.add_argument("--average", action="store_true")
     print(json.dumps(study(**vars(parser.parse_args())), allow_nan=False))

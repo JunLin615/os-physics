@@ -2739,3 +2739,30 @@ and 274.18 µm. Both fractional filtered intervals still contain zero.
 滞后状态。即使试值改变方向，仍可约束滤波误差的绝对值。未滤波的
 平均允许量约为 58.90、379.22 µm，计入滞后后约为 25.21、274.18 µm。
 两个滤波分数区间仍包含零。
+
+### Averaging the residual / 残差先平均
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.base_probe_exact_residual --average --airy 2 --p 3 --steps 4
+```
+
+A causal rectangular average of the displacement error satisfies the
+same linear equation with the averaged residual. Both exact and trial
+states start at rest. For each width, carry the exact polynomial average
+of the body and elastic terms from time zero. The derivative of this
+average is the current term minus its delayed copy divided by the width.
+The two widths span integer step counts. Integrating the difference
+raises local degree from two to three. Project out equilibrated corrections
+on all four time coefficients. Apply the positive lag to the resulting
+energy envelope and take its value at exposure end. The rectangle has
+already been applied once. Intersect with the earlier bounds to retain
+the tighter allowance. Here the two new allowances are about 11.96 and
+245.45 µm. Signs and 10 nm remain unresolved.
+
+位移误差的因果矩形平均满足同一线性方程，右端换成平均残差。精确解
+和试值都从静止出发。两个窗宽均为时间步长整数倍，分别从零时刻起
+保存体力及弹性项的精确多项式平均。平均量导数是当前项与延迟项之差
+除窗宽。积分使局部次数从二升至三，四个时间系数分别投影消去平衡
+应力修正项。所得能量包络通过正核滞后后取曝光结束值，矩形平均只算
+一次。与此前区间相交，保留更紧允许量。两窗新允许量约 11.96、
+245.45 µm，符号和 10 nm 仍未决。

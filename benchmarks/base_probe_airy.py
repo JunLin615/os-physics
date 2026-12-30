@@ -51,7 +51,7 @@ def dual(field):
     return {k: v for k, v in result.items() if v}
 
 
-def reduction(order):
+def reduction(order, time_modes=3):
     if type(order) is not int or order < 1:
         raise ValueError("positive trial order required")
     vectors = [airy(i, j, index) for i, j in ((0, 1), (0, 2), (1, 2))
@@ -72,7 +72,7 @@ def reduction(order):
 
     def subtract(stress):
         energy = Q(0)
-        for t in range(3):
+        for t in range(time_modes):
             rhs = []
             for form, row in zip(functionals, gram, strict=True):
                 load = sum(v*stress[i][j].get(k+(t,), 0) for (i, j, k), v in form.items())
