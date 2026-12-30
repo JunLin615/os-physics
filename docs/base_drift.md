@@ -7656,3 +7656,54 @@ free_density 与 delay_knots_s 下可给 observed_change_m，各窗一项，
 逼近任意凸组合。逐时偏节点拟合该单纯形，按响应表方法在全段核对支撑。
 limiting_mixture.vertex_fractions 顺序同 density_controls.local_uv，
 不保证有限面密度能取到，未限制峰值和光滑性。
+
+### Limit detector sensitivity peaks / 限制面灵敏度峰值
+
+```sh
+python - <<'PY' | os-physics --analysis base_history - --fields relative_probes/side/candidates/0/sweep/bounded_density_fit
+import json
+with open("studies/base_density_fit.json") as f:
+    data = json.load(f)
+data["relative_probes"]["side"].update(density_cap=2, density_subdivisions=4)
+print(json.dumps(data))
+PY
+```
+
+With observed_change_m set density_cap to a finite factor C ≥ 1.
+The local response on the unit square must integrate to one, lie
+between zero and C, and remain fixed at both endpoints and all gates.
+For a projected residual field f the weighted average is at least
+λ − C ∫ max(λ−f,0) for every level λ. Locate an approximate 1/C
+quantile by area bisection, then integrate the affine positive part
+on the original overlap triangles by similar triangles, rationally
+at fixed binary vertex values. Apply to the delay chord supports.
+The unrestricted lower bound still applies.
+
+For an actual trial, split each triangle into n² equal areas,
+n = density_subdivisions (default one). Fit constant densities
+by LP, repair the masses exactly, and recheck the residuals on
+the selected model. The witness triangle_mass rational strings
+follow density_controls.triangles, then subtriangles in the
+reported order. Divide each subtriangle's barycentric coordinates
+by n, and its mass by the parent area divided by n² for density.
+The lower bound allows continuous spatial variation even at n=1.
+The calculation excludes floating-point and mesh error.
+
+In the same synthetic case uniform response (C=1) requires
+[36.32,36.55] nm peak mismatch. At C=2 the lower bound is 22.10 nm
+and the upper drops from 36.55 to 22.55 nm for n=1 to 8. At C=5,
+n=4 already yields [13.91,14.04] nm. These caps are assumptions.
+
+有 observed_change_m 时可加 density_cap，取有限峰均比 C≥1。
+单位正方形密度积分为一，非负且不超过 C，端点和各窗共用。对投影
+残差场 f，任意 λ 均给出加权平均下界 λ − C ∫ max(λ−f,0)。
+面积二分估计 1/C 分位数，按相似三角形对原交叠片仿射正部积分，
+固定浮点顶点值后用有理数核对。此下界及无限制情形下界都适用。
+
+density_subdivisions 为正整数 n，默认一。每个三角形等分 n² 片，
+按分片常密度线性规划拟合，精确修复质量后复核。见证 triangle_mass
+为有理数字符串，按 density_controls.triangles 再按 subtriangles
+排列，重心坐标除 n，质量除以原面积的 1/n² 即密度。下界即使 n=1
+仍允许连续变化。未计浮点和空间误差。同一合成例均匀响应峰差
+[36.32,36.55] nm。假定 C=2 时下界 22.10 nm，n 从 1 增至 8，上界
+从 36.55 降至 22.55 nm。C=5、n=4 时为 [13.91,14.04] nm。

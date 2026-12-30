@@ -454,7 +454,8 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
         if set(spec)-{"point_m", "line_m", "normal", "patch_m", "response_uv", "fit_response",
                       "axis", "windows_s", "tolerance_m", "frame", "log", "readout",
                       "truncation_bound", "window_bounds", "tail_correction", "delay_knots_s", "slide_uv",
-                      "forecast", "sweep_uv", "free_density", "observed_change_m"}:
+                      "forecast", "sweep_uv", "free_density", "observed_change_m",
+                      "density_cap", "density_subdivisions"}:
             raise ValueError(f"unknown probe fields for {name}")
         fit = spec.get("fit_response", False)
         if type(fit) is not bool or (fit and ("log" not in spec or
@@ -506,6 +507,14 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
             if not spec.get("free_density") or "delay_knots_s" not in spec:
                 raise ValueError("observed_change_m requires free_density and delay_knots_s")
             observed = _array(spec["observed_change_m"], (len(windows),), "observed_change_m")
+        divisions = spec.get("density_subdivisions", 1)
+        if "density_subdivisions" in spec and ("density_cap" not in spec
+                                               or type(divisions) is not int or divisions < 1):
+            raise ValueError("density_subdivisions requires density_cap and a positive integer")
+        if "density_cap" in spec:
+            cap = float(_array(spec["density_cap"], (), "density_cap"))
+            if cap < 1 or "observed_change_m" not in spec:
+                raise ValueError("density_cap requires observed_change_m and a peak factor >= 1")
         if "sweep_uv" in spec and ("patch_m" not in spec or spec["sweep_uv"] is None
                                     or "slide_uv" in spec):
             raise ValueError("sweep_uv requires a patch and is separate from slide_uv")
@@ -604,6 +613,12 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
                                 count = len(density["differences"])
                                 path["density_fit"] = fit_density(
                                     shifts, *(x[-count:] for x in samples), observed)
+                                if "density_cap" in spec:
+                                    from .base_probe_cap import bounded_fit
+                                    path["bounded_density_fit"] = bounded_fit(
+                                        shifts, *(x[-count:] for x in samples), observed,
+                                        density["triangles"], cap, divisions,
+                                        path["density_fit"])
                 if "response_basis" in candidate:
                     candidate["response_range_m"] = sensitivity_range(
                         row["response_uv"], candidate["response_basis"], phi, axis, means, initial)
