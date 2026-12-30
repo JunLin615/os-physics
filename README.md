@@ -489,6 +489,7 @@ open. See [coupled contact events](docs/parts.md#coupled-contact-events--耦合�
 
 | Question / 问题 | Reproduction guide / 复算说明 |
 |---|---|
+| Can one detector explain three changes? / 同一探头能解释三次变化吗？ | [Shared area response · 共用面响应](docs/base_drift.md#one-density-for-every-gate--供所有窗共用的面响应) · `os-physics --analysis base_history studies/base_density_fit.json --fields relative_probes/side/candidates/0/sweep/density_fit` |
 | Do asynchronous gauges share clock errors? / 异步测量共用哪些误差？ | [Shared ticks · 共用时钟计数](docs/correlate.md#shared-clock-ticks--共用时钟计数) |
 | Does a withheld reading separate two heating patterns? / 留出观测能区分加热分布吗？ | [Pulse margins · 留出补测](docs/mesh.md#held-out-pulse-margins--留出补测的温度余量) |
 | Can trigger jitter reverse a comparison? / 触发抖动能使比较换号吗？ | [Joint refinement · 联合加密](docs/fixture_transfer.md#joint-front-and-grid-changes--活动前沿与两场联合加密) |

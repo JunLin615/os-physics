@@ -454,7 +454,7 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
         if set(spec)-{"point_m", "line_m", "normal", "patch_m", "response_uv", "fit_response",
                       "axis", "windows_s", "tolerance_m", "frame", "log", "readout",
                       "truncation_bound", "window_bounds", "tail_correction", "delay_knots_s", "slide_uv",
-                      "forecast", "sweep_uv", "free_density"}:
+                      "forecast", "sweep_uv", "free_density", "observed_change_m"}:
             raise ValueError(f"unknown probe fields for {name}")
         fit = spec.get("fit_response", False)
         if type(fit) is not bool or (fit and ("log" not in spec or
@@ -502,6 +502,10 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
             raise ValueError("slide_uv requires fit_response and a displacement in patch coordinates")
         if "free_density" in spec and ("sweep_uv" not in spec or type(spec["free_density"]) is not bool):
             raise ValueError("free_density requires a boolean and sweep_uv")
+        if "observed_change_m" in spec:
+            if not spec.get("free_density") or "delay_knots_s" not in spec:
+                raise ValueError("observed_change_m requires free_density and delay_knots_s")
+            observed = _array(spec["observed_change_m"], (len(windows),), "observed_change_m")
         if "sweep_uv" in spec and ("patch_m" not in spec or spec["sweep_uv"] is None
                                     or "slide_uv" in spec):
             raise ValueError("sweep_uv requires a patch and is separate from slide_uv")
@@ -595,6 +599,11 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
                             path["density_envelope"] = envelope(
                                 shifts, *(x[profiled:] for x in samples),
                                 differences=len(density["differences"]))
+                            if "observed_change_m" in spec:
+                                from .base_probe_sweep import fit_density
+                                count = len(density["differences"])
+                                path["density_fit"] = fit_density(
+                                    shifts, *(x[-count:] for x in samples), observed)
                 if "response_basis" in candidate:
                     candidate["response_range_m"] = sensitivity_range(
                         row["response_uv"], candidate["response_basis"], phi, axis, means, initial)

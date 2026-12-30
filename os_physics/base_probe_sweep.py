@@ -232,3 +232,30 @@ def envelope(delays, samples, curvature, extra, profile=None, differences=1):
     if extra:
         result["all_modes"] = ranges([_mode_pair(p) for p in samples], np.add(curvature, extra))
     return result
+
+
+def fit_density(delays, samples, curvature, extra, observed):
+    """Fit the closure of shared endpoint differences of area averages."""
+    from .base_probe_calibration import delayed_modes, delayed_response
+
+    count = len(samples)
+    table = dict(lower=[[0.]*count], upper=[[1.]*count], values=[[1.]*count])
+    basis = [dict(point, fraction=1.) for point in samples]
+
+    def describe(result):
+        if "witness" in result:
+            # A convex combination of limiting vertices may require
+            # concentration on sets of vanishing area.
+            trial = result.pop("witness")
+            values = np.asarray(trial.pop("values"))[0]
+            trial["vertex_fractions"] = (values/values.sum()).tolist()
+            result["limiting_mixture"] = trial
+        return result
+
+    result = dict(observed_change_m=observed.tolist(),
+                  retained=describe(delayed_response(
+                      table, basis, observed, delays, np.asarray(curvature))))
+    if extra:
+        result["all_modes"] = describe(delayed_modes(
+            table, basis, observed, delays, np.add(curvature, extra)))
+    return result

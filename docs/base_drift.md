@@ -7617,3 +7617,42 @@ sweep_uv 下启用 free_density 可另算任意非负可积面响应，要求面
 中节点权的 swept_uv 相对初始测区，差权的 local_uv 相对各自移动的测区。
 极限未必可取。共用 ±50 µs 时第一窗端点差粗格 [−32.71,−25.85] nm，
 细格 [1.494,4.405] nm，仍反号。
+
+### One density for every gate / 供所有窗共用的面响应
+
+```sh
+os-physics --analysis base_history studies/base_density_fit.json --fields relative_probes/side/candidates/0/sweep/density_fit
+```
+
+With free_density and delay_knots_s supply observed_change_m, one
+final minus initial reading per gate in metres. Keep a single area
+density and delay. In the synthetic input each of −30, −650 and
+−1030 nm lies strictly inside its own range even at zero delay.
+Yet with ±50 µs, the infimum of the joint maximum absolute error
+is between 13.908 and 14.037 nm. Check retained and, when requested,
+all_modes. This discrepancy concerns the specified mesh and assumed
+data. It cannot distinguish a defective detector from model error.
+
+For fixed delay the closure of possible contrast vectors equals
+the convex hull of the local vertex limits. The same barycentric
+weights apply to all gates within each intersection polygon.
+Conversely, concentrate a fraction of the integrated sensitivity
+in a shrinking neighborhood inside the corresponding polygon at
+each vertex. Their weighted averages approach any convex mixture.
+Fit that simplex at delay knots and recheck signed supports throughout
+each cell as for a response table. limiting_mixture.vertex_fractions
+follows density_controls.local_uv ordering. A limiting mixture need
+not be realized by a finite area density. No upper density or
+smoothness condition is imposed.
+
+free_density 与 delay_knots_s 下可给 observed_change_m，各窗一项，
+单位米，终点减起点。合成例 −30、−650、−1030 nm 在零时偏时分别
+严格位于各自范围内，但共用面响应和 ±50 µs 时偏时联合峰差的下确界
+为 13.908 至 14.037 nm。按需查看 retained 和 all_modes。仅针对给定
+网格和假设数据，无法据此区分探头故障与模型误差。
+
+固定时偏时，可行差向量的闭包等于局部顶点极限的凸包。各交叠片内所有窗
+共用重心权，反向可在片内各顶点的缩小邻域分配指定份额的响应积分，
+逼近任意凸组合。逐时偏节点拟合该单纯形，按响应表方法在全段核对支撑。
+limiting_mixture.vertex_fractions 顺序同 density_controls.local_uv，
+不保证有限面密度能取到，未限制峰值和光滑性。

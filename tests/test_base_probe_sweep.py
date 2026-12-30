@@ -152,3 +152,44 @@ class Sweep(unittest.TestCase):
         del probe["sweep_uv"]
         with self.assertRaises(ValueError):
             run(data, "base_history")
+
+    def test_marginal_compatibility_but_joint_exclusion(self):
+        import json
+        from pathlib import Path
+
+        source = Path(__file__).resolve().parents[1]/"studies"/"base_density_fit.json"
+        data = json.loads(source.read_text())
+        probe = data["relative_probes"]["side"]
+
+        def read():
+            return run(data, "base_history")["relative_probes"]["side"]["candidates"][0]["sweep"]
+
+        result = read()
+        fit = result["density_fit"]["retained"]
+        self.assertGreater(fit["minimum_peak_m"][0], 13.9e-9)
+        self.assertLess(fit["minimum_peak_m"][1], 14.04e-9)
+        mixture = fit["limiting_mixture"]
+        self.assertAlmostEqual(sum(mixture["vertex_fractions"]), 1.)
+        observed = np.array(probe.pop("observed_change_m"))
+        delta = np.subtract(mixture["predicted_m"], observed)
+        self.assertAlmostEqual(max(abs(delta))/fit["minimum_peak_m"][1], 1.)
+        del probe["delay_knots_s"]
+        low, high = np.array(read()["density_envelope"]["retained"]["endpoint_change_m"]).T
+        self.assertTrue(np.all((low < observed) & (observed < high)))
+
+    def test_density_calibration_tail_and_inputs(self):
+        from benchmarks.base_probe_calibration import calibrated
+
+        data = calibrated()
+        probe = data["relative_probes"]["side"]
+        probe.update(sweep_uv=[.1, .1], truncation_bound=True,
+                     delay_knots_s=[-.001, .001], observed_change_m=[0., 0.])
+        with self.assertRaises(ValueError):
+            run(data, "base_history")
+        probe["free_density"] = True
+        path = run(dict(data, count=2), "base_history")["relative_probes"]["side"]["candidates"][0]["sweep"]
+        self.assertEqual(path["density_fit"]["retained"]["minimum_peak_m"], [0., 0.])
+        self.assertGreater(path["density_fit"]["all_modes"]["minimum_peak_m"][1], 0.)
+        probe["observed_change_m"] = [0.]
+        with self.assertRaises(ValueError):
+            run(data, "base_history")
