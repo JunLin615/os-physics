@@ -24,6 +24,7 @@ def study(rows, bins=8, strip_order=6, limit=1e-5):
         total = Counter()
         bounds = np.zeros(2)
         groups = Counter()
+        checks = Counter()
         for face, N, area in stripes(rows[0], strip_order, (1e-5, 2e-5, 3e-5)):
             r = solve(platen_reference_yz_m=yz.tolist(), faces=rows[0]["local_faces"],
                       platen_xyz_m=plate[:j+1].tolist(), point_xyz_m=(N @ shoe[:j+1, face]).tolist(),
@@ -37,9 +38,10 @@ def study(rows, bins=8, strip_order=6, limit=1e-5):
             for group in r["bins"]:
                 for p in group["pieces"]:
                     total["pieces"] += 1
+                    checks[p["stroke_check"]["status"]+("_over" if p["over_capacity"] else "_other")] += 1
                     key = p["loaded_offset"]+("_over" if p["full_span_over"] else "_within")
                     groups[key] += area*p["work_J_m2"]
-        legs.append(dict(total, above_J=bounds.tolist(), by_full_span_J=dict(groups)))
+        legs.append(dict(total, above_J=bounds.tolist(), by_full_span_J=dict(groups), checks=dict(checks)))
     return dict(limit_m=limit, legs=legs, pair_flags=[r.get("pair_exceeded") for r in rows])
 
 
