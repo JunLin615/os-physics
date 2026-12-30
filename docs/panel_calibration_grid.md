@@ -636,3 +636,46 @@ unresolved. No instrument record was used.
 合成 1 K 阶跃取 2.5 和 4.5 ms、w = 0.75、采样周期 3 ms。
 误差 1 µK 下快路权重落在 [0.717, 0.784]，半间距落在 [0.947, 1.052] ms。
 100 µK 时极点求解仍未决。未用实测。
+
+### Test candidate lags despite unresolved poles / 极点未决时检验候选时间常数
+
+```sh
+python -Werror -m benchmarks.panel_step_box
+for w in .25 .75; do
+  python -Werror -m benchmarks.panel_step_box --spread-s .001 .001 --fast-weight "$w" "$w"
+done
+```
+
+Use the independent step above at 100 µK error, or `--file` with the
+same input format. Each mean delay is tested separately. Enclose both
+exponentials over the specified half-spacing and fraction intervals.
+For fixed path times the fast fraction increases the normalized step.
+Let each step value lie in [lᵢ,uᵢ], with sample yᵢ, error e and one
+positive final amplitude A. A common baseline requires
+
+    yⱼ − e − A uⱼ ≤ yᵢ + e − A lᵢ  for every i,j.
+
+Intersect these constraints on A with rational arithmetic after expanding
+the interval endpoints to binary floats. An empty intersection excludes
+the box. Swapping l and u gives a sufficient test. A `witness` baseline
+and amplitude cover every shape in the box. Otherwise a nonempty outer
+range alone leaves the result unresolved. Compare the first five points
+and the separate joint refit to all samples.
+
+沿用独立阶跃，误差 100 µK，也可用同格式 `--file`。按平均延迟分别检验。
+对半间距和快路权重区间外包两路指数。固定时间常数时快路权重越大，
+归一化阶跃越高。上式 [lᵢ,uᵢ] 为该阶跃范围，yᵢ 为读数，e 为误差，
+A 为共同正幅值。存在共同基线要求所有成对约束同时成立。区间端点
+向外扩成二进制浮点数后用有理数求交，空集排除整个区间。交换 l、u
+给出充分条件，`witness` 中的基线、幅值覆盖全部响应。仅外包非空
+仍未决。分别查看前五点与全部样点的重新拟合。
+
+For both 3 and 3.1 ms means this synthetic step excludes d ≤ 9.8 µs
+for every w. At d = 1 ms, w = 0.25 fails for both means. For w = 0.75
+only 3 ms admits a witness. The step error therefore leaves pole recovery
+unresolved while still excluding specific hypotheses. This additional
+input was absent from the earlier panel experiments.
+
+合成阶跃对 3、3.1 ms 两个平均延迟都排除了所有权重下 d ≤ 9.8 µs 的
+组合。d = 1 ms 时，w = 0.25 在两种平均延迟下均冲突，w = 0.75 仅
+3 ms 有可行解。极点恢复未决仍可排除具体候选。此前板上实验没有这项额外输入。
