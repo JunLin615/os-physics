@@ -97,10 +97,19 @@ def estimate(x, cells, edges, stiffness, load, u, tangent, stops, faces, observa
                 full_gap += .5*np.linalg.norm(np.cross(b-a, c-a))*spec["stiffness_N_m3"]*error**2
     gap_bound = .5*np.sqrt(full_gap)
     partial_gap = []
+    indices = []
 
-    def report(compliance, gap, collect=False):
+    def report(compliance, gap, collect=False, response=None):
         correction, spread = compliance(residual)
         extra = allowance+gap
+        def half_width(g, index=None):
+            gain = dual(g)
+            deviation = compliance(g)[1]
+            shift = gain*gap+(gap_errors[index] if index is not None else 0.)
+            if response is not None:
+                shift = min(shift, response(g, deviation, index))
+            return .5*spread*deviation+gain*allowance+shift
+
         readings = {}
         for name, terms in observations.items():
             if not isinstance(name, str) or not name:
@@ -111,7 +120,7 @@ def estimate(x, cells, edges, stiffness, load, u, tangent, stops, faces, observa
             gain = dual(g)
             radius = gain*(size+extra)
             center = value-g @ correction
-            half = .5*spread*compliance(g)[1]+gain*extra
+            half = half_width(g)
             readings[name] = dict(computed_m=float(value), radius_m=float(radius),
                                   interval_m=[float(value-radius), float(value+radius)],
                                   secant_m=[float(center-half), float(center+half)])
@@ -127,13 +136,13 @@ def estimate(x, cells, edges, stiffness, load, u, tangent, stops, faces, observa
                 face, normal, _, _, p, area_m2 = next(source)
                 rows = trace(face, normal)
                 center = p-rows @ correction
-                limits = np.array([.5*spread*compliance(g)[1]+dual(g)*extra+gap_errors[index]
-                                   for g in _bernstein(rows)])
+                limits = np.array([half_width(g, index) for g in _bernstein(rows)])
                 if collect:
                     # The true equilibrium lies inside the first pass controls.
                     scale = area_m2*stop["stiffness_N_m3"]
                     low, high = _path_matrices(p, center, limits, scale, depth, segments)
                     partial_gap.append(gap_errors[index]**2*high.sum())
+                    indices.append(index)
                     maps.append(csr_matrix(rows))
                     lower.append(csr_matrix(low))
                     upper.append(csr_matrix(high))
@@ -152,17 +161,25 @@ def estimate(x, cells, edges, stiffness, load, u, tangent, stops, faces, observa
     if segments is not None:
         result["segments"] = segments
         try:
-            refined = _local_compliance(h, vstack(maps), lower, upper)
-            result["local"] = report(refined, .5*np.sqrt(sum(partial_gap)))
+            refined, transfer = _local_compliance(h, vstack(maps), lower, upper)
+            local_gap = .5*np.sqrt(sum(partial_gap))
+            result["local"] = report(refined, local_gap)
         except (ArithmeticError, ValueError) as exc:
             result["local"] = dict(unresolved=str(exc))
+        else:
+            if any(gap_errors):
+                try:
+                    response = _gap_response(indices, gap_errors, transfer)
+                    result["shared"] = report(refined, local_gap, response=response)
+                except ArithmeticError as exc:
+                    result["shared"] = dict(unresolved=str(exc))
     return result
 
 
 def _local_compliance(h, trace, lower, upper):
     """Bound compliance by two integrated intermediate active-set stiffnesses."""
     if not h.shape[0]:
-        return lambda v: (v.copy(), 0.)
+        return (lambda v: (v.copy(), 0.)), (lambda d: (np.empty(0), 0.))
     bottom, top = (block_diag(blocks, format="csr") for blocks in (lower, upper))
     low = h+trace.T @ bottom @ trace
     high = h+trace.T @ top @ trace
@@ -178,4 +195,32 @@ def _local_compliance(h, trace, lower, upper):
         if not 0 <= norm2 < np.inf:
             raise ArithmeticError("unresolved local compliance difference")
         return .5*(left+right), np.sqrt(norm2)
-    return compliance
+
+    def transfer(d):
+        left = solve(trace.T @ (bottom @ d))
+        right = invert(trace.T @ (top @ d))
+        difference = left-right
+        field = trace @ right-d
+        # Difference of minimized quadratic energies, before the factor 1/2.
+        norm2 = difference @ (low @ difference)+field @ (strip @ field)
+        if not 0 <= norm2 < np.inf:
+            raise ArithmeticError("unresolved gap energy difference")
+        return .5*(left+right), np.sqrt(norm2)
+    return compliance, transfer
+
+
+def _gap_response(indices, gap_errors, transfer):
+    """One uncertain offset shared across all faces in each stop."""
+    mapping = np.repeat(indices, 6)
+    terms = []
+    for i, limit in enumerate(gap_errors):
+        if limit:
+            motion, width = transfer(limit*(mapping == i))
+            terms.append((i, limit, motion, width))
+
+    def bound(g, deviation, index):
+        # Apply quadratic form ordering to the joint observation and gap
+        # variables, then sum absolute bounds for independent stop offsets.
+        return sum(abs(g @ motion-(limit if index == i else 0.))+.5*width*deviation
+                   for i, limit, motion, width in terms)
+    return bound

@@ -386,3 +386,41 @@ identify a sensor tolerance. No measured calibration was used.
 
 合成单顶点八段示例，±10 nm 时平衡面积下界超过 0.000610 mm²。
 ±50 nm 时下界为零，不能据此断定脱开或识别传感器容差。未用实测校准。
+
+### Shared offsets across faces / 多面片共同偏移
+
+With nonzero gap limits and `stop_secant_segments`, compare
+`stop_shift/shared` with `stop_shift/local`. The extra estimate keeps
+the sign of the response to each stop's shared offset until all its
+faces are combined. The original energy estimate remains available.
+
+For contact matrix J consider twice the minimum over displacements v
+of the potential with elastic term vᵀHv/2, contact term
+(Tv−d)ᵀJ(Tv−d)/2 and load term −gᵀv. It is a quadratic form in
+(g,d), increasing with J even after minimization. The cross block is
+minus the gap-to-displacement map. At the midpoint of the lower and
+upper forms, the cross response error is bounded by half the geometric
+mean of their differences on (g,0) and (0,d). For penetration subtract
+the direct gap contribution **before** taking absolute values. Sum the
+resulting bounds across independent stops. Each uncertain stop adds two
+solves with existing factorizations.
+
+Replay the gap example with `stop_gap_errors_m=[1e-7]` and eight segments.
+The local extension upper bound is 10.035 µm, the shared upper bound
+9.960 µm, below the computed 10 µm. Both area lower bounds are still
+zero. Neither estimate identifies the true gap.
+
+非零间隙限值与 `stop_secant_segments` 同用时，可比较
+`stop_shift/shared` 与 `stop_shift/local`。新增估计先将同组各面片对
+共同间隙的有符号响应相加。原能量估计保留。
+
+接触矩阵为 J，位移 v 的势能含弹性项 vᵀHv/2、接触项
+(Tv−d)ᵀJ(Tv−d)/2 和载荷项 −gᵀv。对 v 取最小值再乘二，得到随 J
+单调递增的 (g,d) 二次型，交叉块是间隙到位移映射的负值。以上下
+二次型的中点估算交叉响应，误差至多为两者分别作用于 (g,0) 和
+(0,d) 的差值几何平均的一半。计算穿透时先扣除间隙直接影响再取
+绝对值。不同组误差界相加。每组非零间隙限值复用已有分解再解两次。
+
+将上例改为 `stop_gap_errors_m=[1e-7]`，八段时局部伸长上界为
+10.035 µm，共同偏移上界 9.960 µm，低于计算值 10 µm。两种估计的
+面积下界仍为零，均未识别真实间隙。

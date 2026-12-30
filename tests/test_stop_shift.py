@@ -142,7 +142,7 @@ class StopShift(unittest.TestCase):
                 stop = dict(self.case["stops"][0], gap_m=float(9.e-6+offset), clip_P1=True)
                 ref = solve(dict(self.case, stops=[stop]))
                 value = ref["displacement_m"][1][0]
-                for limits in (report, local):
+                for limits in (report, local, report["shared"]):
                     lo, hi = limits["readings"]["extension"]["secant_m"]
                     self.assertLess(lo, value)
                     self.assertGreater(hi, value)
@@ -154,3 +154,35 @@ class StopShift(unittest.TestCase):
         for errors in ([], [1.e-5], [True], [-1.], [np.nan]):
             with self.assertRaises(ValueError):
                 solve(dict(self.case, stop_gap_errors_m=errors))
+
+    def test_shared_offset_cancellation(self):
+        from scipy.sparse import csr_matrix, eye
+        from os_physics._stop_shift import _gap_response, _local_compliance
+
+        # Two faces with opposing responses to a rigid coordinate.
+        t = csr_matrix(np.r_[np.ones(6), -np.ones(6)][:, None])
+        matrices = [eye(6, format="csr")]*2
+        compliance, transfer = _local_compliance(eye(1), t, matrices, matrices)
+        g = np.ones(1)
+        width = compliance(g)[1]
+        shared = _gap_response([0, 0], [1.], transfer)
+        separate = _gap_response([0, 1], [1., 1.], transfer)
+        self.assertEqual(shared(g, width, None), 0.)
+        self.assertAlmostEqual(separate(g, width, None), 12./13)
+        self.assertAlmostEqual(shared(g, width, 0), 1.)
+
+    def test_intermediate_stiffness(self):
+        from scipy.sparse import csr_matrix, eye
+        from os_physics._stop_shift import _gap_response, _local_compliance
+
+        t = np.array([[1., -1.], [.4, 0.], [0., 1.], [.6, -.5], [1., 1.], [1., -.3]])
+        g = np.array([.6, -.2])
+        h = np.array([[2., -.1], [-.1, .5]])
+        compliance, transfer = _local_compliance(csr_matrix(h), csr_matrix(t),
+                                                 [.3*eye(6)], [1.5*eye(6)])
+        response = _gap_response([0], [.1], transfer)
+        for scale in (np.linspace(.3, 1.5, 6), np.full(6, .3), np.full(6, 1.5)):
+            u = np.linalg.solve(h+t.T @ (scale[:, None]*t), t.T @ (.1*scale))
+            for index in (0, None):
+                exact = g @ u-(.1 if index == 0 else 0.)
+                self.assertLess(abs(exact), response(g, compliance(g)[1], index))
