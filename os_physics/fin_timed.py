@@ -14,6 +14,8 @@ def solve(*, timer, rod, times_us, power_W, terms, partitions=1, nodes=18):
     """Use [row, bead, start offset us, gate width us, weight] per contrast term."""
     if type(partitions) is not int or partitions < 1:
         raise ValueError("choose a positive number of time partitions")
+    if "bead_power_W" in rod:
+        raise ValueError("use fin_gate directly for bead excitation")
     history = schedule(**timer)
     if not history["feasible"]:
         return dict(feasible=False)

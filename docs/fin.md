@@ -1969,3 +1969,32 @@ lead_J 以从珠流入引线为正。分布引线每段扣除储热、端部和�
 合成例中杆均温方程闭合，32 格引线在 4–8 秒内向探头回送 3.953 mJ，
 同时端部散热 5.782 mJ。六段平均珠温相对连续体反演的最大绝对误差
 随引线加密如上。
+
+### Probe self-heating and reciprocal pulses / 探头自热与互易脉冲
+
+```sh
+os-physics examples/fin_drive.json --fields windows
+PYTHONPATH=tests python -m unittest test_fin_drive
+```
+
+For `fin_loaded` and `fin_gate`, optional `bead_power_W` has one
+row per bead with one net heat input per power interval. Retain
+`power_W` for the left boundary. Use zero for inactive channels.
+A positive entry heats that bead directly. `fin_loaded` adds
+`drive_J` per bead to its energy balance. `fin_gate` superposes
+the corresponding columns of the impedance matrix and adds
+inversion and optional parameter bounds in absolute value across
+sources. These are prescribed powers with linear thermal feedback.
+Temperature-dependent electrical dissipation needs a separate model.
+
+可选 bead_power_W 每珠一行，每时段一个净入热功率，正值加热。
+左端仍按 power_W 输入，无激励填零。离散模型珠热平衡加入 drive_J。
+连续体按阻抗矩阵对应列叠加，反演与可选参数界跨源按绝对值相加。
+功率预先给定，传热线性反馈；随温度变化的电耗需另建模型。
+
+A synthetic 1 mW, 2 s pulse at bead 1 gives bead 2 means of
+28.73 µK at 0–2 s and 1.678 mK at 10–12 s. Interchanging drive
+and measurement gives the same cross response by reciprocity
+even with different bead capacities and a distributed lead.
+合成例第一珠 1 mW 加热 2 秒，第二珠早、晚窗如上。即使两珠热容
+不同且有分布引线，交换输入输出后交叉响应仍互易。
