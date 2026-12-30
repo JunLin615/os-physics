@@ -1,4 +1,4 @@
-"""Cross-check the frozen unpinned pitch by integrating support moments."""
+"""Cross-check frozen pitch by integrating support moments."""
 import argparse
 import json
 import numpy as np
@@ -24,19 +24,32 @@ def window_kernel(x, alpha, duration, gate):
     return duration*(area(right)-area(left))/(right-left)
 
 
-def components(sol, moments, alpha, duration, gate):
+def components(sol, moments, alpha, duration, gate, beta=0.):
     left, right = np.array(gate)/duration
     probes = np.stack((moments["pads"], moments["stop"]))
     nodes, weights = np.polynomial.legendre.leggauss(8)
     parts = np.zeros(2)
+    reaction = np.zeros(3)
     cuts = np.unique(np.r_[sol.t, left, right])
     for a, b in zip(cuts[:-1], cuts[1:]):
         times = a+(b-a)/2*(nodes+1.)
-        u = sol.sol(times)[:probes.shape[1]]
-        parts += ((probes @ u) @ (weights*window_kernel(times, alpha, duration, gate)))*((b-a)/2)
+        state = sol.sol(times)
+        n = probes.shape[1]
+        u, v = state[:n], state[n:2*n]/duration
+        kernel = weights*window_kernel(times, alpha, duration, gate)
+        parts += ((probes @ u) @ kernel)*((b-a)/2)
+        if "pin_force" in moments:
+            reaction += np.array([moments["pin_force"]*times,
+                                  moments["pin_bulk"] @ u,
+                                  beta*(moments["pin_bulk"] @ v)]) @ (kernel*((b-a)/2))
     pitch, = readout(sol, moments["pitch"][None, :], (left, right))
-    return dict(pads_nrad=parts[0], stop_nrad=parts[1], pitch_nrad=pitch,
-                discrepancy_nrad=pitch-parts.sum())
+    out = dict(pads_nrad=parts[0], stop_nrad=parts[1], pitch_nrad=pitch)
+    if "pin_force" in moments:
+        inertia, = readout(sol, moments["pin_mass"][None, :], (left, right))
+        out.update(pin_force_nrad=reaction[0], pin_bulk_nrad=reaction[1],
+                   pin_drag_nrad=reaction[2], pin_mass_nrad=inertia,
+                   pin_nrad=inertia+reaction.sum())
+    return dict(out, discrepancy_nrad=pitch-parts.sum()-out.get("pin_nrad", 0.))
 
 
 def angular_weights(body, operators):
@@ -44,16 +57,25 @@ def angular_weights(body, operators):
     xyz, _, edges = geometry(body)
     nodes = np.vstack((xyz, xyz[np.asarray(edges)].mean(axis=1)))
     r = np.cross([0., 1., 0.], nodes-SIZE/2).ravel()
-    mass = operators["mass"]
+    mass = 2700.*operators["volume"]
     inertia = 2700.*np.prod(SIZE)*(SIZE[0]**2+SIZE[2]**2)/12
     if not np.isclose(r @ (mass @ r), inertia, atol=0., rtol=1.e-11):
         raise ValueError("unexpected mass inertia")
     w = 1.e9*r/inertia
-    return dict(pitch=mass @ w, pads=-(operators["pads"].T @ w),
-                stop=-(operators["stop"].T @ w))
+    free = operators["free"]
+    out = dict(pitch=(mass @ w)[free], pads=-(operators["pads"].T @ w[free]),
+               stop=-(operators["stop"].T @ w[free]))
+    if len(free) < len(w):
+        # Constrained x,y rows have no vertical spring reactions.
+        constrained = w.copy()
+        constrained[free] = 0.
+        out.update(pin_force=-constrained @ operators["linear_force"],
+                   pin_bulk=(operators["full_bulk"].T @ constrained)[free],
+                   pin_mass=(mass.T @ constrained)[free])
+    return out
 
 
-def check(layers=2, plane_factor=1, beta=1.8e-8, tolerance=1.e-8, reverse=False):
+def check(layers=2, plane_factor=1, beta=1.8e-8, tolerance=1.e-8, reverse=False, pinned=False):
     if not 0 <= beta < np.inf or not 1.e-13 <= tolerance < 1.:
         raise ValueError("nonnegative beta and tolerance in [1e-13, 1) required")
     run = prepare()
@@ -62,20 +84,20 @@ def check(layers=2, plane_factor=1, beta=1.8e-8, tolerance=1.e-8, reverse=False)
     case = remesh(in_plane(run, plane_factor), layers, reverse)
     operators, bodies = {}, []
     try:
-        dynamics, probe, residual = model(case, operators=operators, unpin=True,
+        dynamics, probe, residual = model(case, operators=operators, unpin=not pinned,
                                           geometry=lambda body, free, volume: bodies.append(body))
     except ArithmeticError as exc:
         return dict(unresolved=str(exc), stage="initial")
     moments = angular_weights(bodies[0], operators)
     gate, duration = (5.e-7, 1.5e-6), 6.e-6
     out = dict(mechanical=case["mechanical"], gate_s=gate, duration_s=duration,
-               initial_residual_N=residual, beta_s=beta, tolerance=tolerance, reverse_z=reverse)
+               initial_residual_N=residual, beta_s=beta, tolerance=tolerance, reverse_z=reverse, pinned=pinned)
     for name, alpha in (("baseline", 0.), ("damped", 635.18)):
         row = dict(alpha_per_s=alpha)
         out[name] = row
 
         def observe(sol):
-            row.update(components(sol, moments, alpha, duration, gate))
+            row.update(components(sol, moments, alpha, duration, gate, beta))
 
         try:
             row.update(integrate(dynamics(alpha, beta, True), probe, duration, gate, tolerance,
@@ -83,7 +105,7 @@ def check(layers=2, plane_factor=1, beta=1.8e-8, tolerance=1.e-8, reverse=False)
         except ArithmeticError as exc:
             return dict(out, unresolved=str(exc))
     out["change"] = {key: out["damped"][key]-out["baseline"][key]
-                     for key in ("pitch_nrad", "pads_nrad", "stop_nrad", "discrepancy_nrad")}
+                     for key in out["baseline"] if key.endswith("_nrad") and key != "mean_nrad"}
     return out
 
 
@@ -93,5 +115,6 @@ if __name__ == "__main__":
     p.add_argument("--plane-factor", type=int, default=1)
     p.add_argument("--beta", type=float, default=1.8e-8)
     p.add_argument("--tolerance", type=float, default=1.e-8)
+    p.add_argument("--pinned", action="store_true")
     p.add_argument("--reverse", action="store_true")
     print(json.dumps(check(**vars(p.parse_args())), allow_nan=False))

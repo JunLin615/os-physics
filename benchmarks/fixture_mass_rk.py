@@ -36,13 +36,15 @@ def integrate(acceleration, probe, duration, gate, tolerance, *, observe=None):
                 evaluations=sol.nfev)
 
 
-def coefficients(body, field, rise, counts, state):
+def coefficients(body, field, rise, counts, state, *, operators=None):
     """Bulk stiffness is affine and thermal force is cubic in ramp fraction."""
     free = state["free"]
     dk, linear, *_ = assemble(body, field, counts, direction=rise)
     plus, minus = (assemble(body, field+sign*rise, counts, reference=field)[1]
                    for sign in (1., -1.))
     first = linear-dk @ state["initial"]
+    if operators is not None:
+        operators.update(linear_force=first)
     return dk[free][:, free], first[free], (.5*(plus+minus))[free], (.5*(plus-minus)-linear)[free]
 
 
@@ -77,14 +79,16 @@ def model(run, *, operators=None, geometry=None, unpin=False):
     settings = dict(plane=solid[0]//10, layers=solid[2], gap_nm=GAP)
     body = tetra_model(settings, run["depth"], run["reverse_z"])["structure"]
     dk, first, second, third = coefficients(body, transfer @ (start-(300.-299.98)),
-                                            transfer @ (end-start), solid, state)
+                                            transfer @ (end-start), solid, state,
+                                            operators=operators)
     free = state["free"]
     if geometry is not None:
         geometry(body, free, state["volume"])
     mass = 2700.*state["volume"][free][:, free]
     solve = splu(mass.tocsc()).solve
     if operators is not None:
-        operators.update(mass=mass, stiffness=state["stiffness"][free][:, free],
+        operators.update(free=free, volume=state['volume'], full_bulk=state['bulk'],
+                         mass=mass, stiffness=state["stiffness"][free][:, free],
                          bulk=state["bulk"][free][:, free])
     bulk = state["bulk"][free][:, free]
     b = state["B"][:, free]
