@@ -8,7 +8,7 @@ from scipy.optimize import root, brentq
 from .feedback_solid import L, absorb
 
 
-def kernel(m, modes, width=.16, *, odd_x=False, odd_y=False):
+def kernel(m, modes, width=.16, *, odd_x=False, odd_y=False, paired=False):
     """One beam quadrant with selected reflection parity about each midline."""
     if type(m) is not int or m < 1 or type(modes) is not int or modes < 0 or not 0 < width <= 1:
         raise ValueError("positive grid, nonnegative mode limit and valid spot width required")
@@ -25,6 +25,19 @@ def kernel(m, modes, width=.16, *, odd_x=False, odd_y=False):
 
     p, X = axis(odd_x)
     q, Y = axis(odd_y)
+    if paired:
+        # Sum over q then p, pairing source/receiver indices along
+        # each axis. The original direct contraction remains available.
+        yy = (Y[:, None]*Y[None, :]).reshape(m*m, len(q))
+        rows = np.empty((len(p), m*m))
+        for j in range(0, len(p), 128):
+            wave = 2*np.pi*np.hypot(p[j:j+128, None], q)
+            D = np.divide(np.tanh(wave), wave, out=np.ones_like(wave), where=wave > 0)
+            rows[j:j+128] = D @ yy.T
+        xx = (X[:, None]*X[None, :]).reshape(m*m, len(p))
+        G = (xx @ rows).reshape(m, m, m, m).transpose(0, 2, 1, 3)
+        return G.reshape(m*m, m*m)/(100.*L*m*m)
+
     G = np.zeros((m*m, m*m))
     for j in range(0, len(p), 32):
         wave = 2*np.pi*np.hypot(p[j:j+32, None], q)
