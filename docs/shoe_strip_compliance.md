@@ -571,3 +571,47 @@ Reset and carry give 0.0158385 and 0.0159612 J/m². Both obey work =
 
 该合成算例两端均承压，中间却出界。取 steps=4 时清零和继承所得单位
 面积耗散见上，两者均满足恒定剪力限值乘滑移。重入规律未经实测。
+
+## Include returning shear in equilibrium · 重入剪力参与平衡
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m benchmarks.shoe_partner_full
+python -Werror -m unittest test_partner_full test_partner_resident test_shoe_partner_history test_contact_trace
+```
+
+Set resident_level and reentry="reset" or "carried" on the clipped
+moving-partner stroke. Every iteration splits the current positive
+contact triangles at previous platen boundary lines in the shoe chart.
+Trace through all affine legs at each new quadrature point, with
+2×trace_steps chords per active interval. entry_cap_N sums the current
+µp times area at samples that entered at least once, including those
+initially outside. Interior partner changes are resolved in time at
+samples. Spatial quadrature can miss narrow slip or reentry bands.
+The original diagnostic rule must still stay on the platen.
+
+在裁切配对平衡中设置 resident_level 和重入规律。每轮迭代在垫块参考域
+按历次平板边界直线切分现态正压三角形，重新采点，逐段回放。每个承压
+时段取 2×trace_steps 条弦。entry_cap_N 汇总至少进入过一次的采样点现态
+剪力额度，含初始在域外的点。换面时刻按点求解。空间求积仍可能漏掉
+滑移或重入窄带。保留原诊断点不可越界的要求。
+
+The translating unit square at kₜ=1 Pa/m and cap 0.2 Pa reaches
+first yield after 0.2 m. On return, resetting gives −y Pa on the
+0<y<0.2 m strip and zero elsewhere. Integrating yields −0.02 N,
+with first moment −0.00266667 N m. Carrying gives zero everywhere.
+
+平移单位正方形在平移 0.2 m 时刚好屈服。回程清零假设仅在重入条带上
+有 −y Pa 剪应力，合力 −0.02 N。继承假设各点回到零剪应力。
+
+On the synthetic rocking return both choices give 38.99045945 N
+compression and −7.79808400 N y force. Of 183 active samples, 117
+entered with a final combined cap of 0.06154343 N. The resultant
+margin falls to 0.177 µN. Nodal free residuals stay below 1e−10 N.
+This also changes path interpolation and quadrature from the
+common-footprint calculation. Similar end loads leave the work open.
+
+合成摇摆回程两种假设都得到压紧力 38.99045945 N、y 力 −7.79808400 N。
+183 个承压样点中 117 个曾进入，末态合计额度 0.06154343 N。合量余量降到
+0.177 µN，自由节点残差低于 1e−10 N。相较共同覆盖区，路径插值和积分
+规则也改变了。末态力相近仍不能判定耗散。
