@@ -80,7 +80,8 @@ def clipped(rows, order=12):
     return H
 
 
-def thermal(rows, share=.5, slope_W_KN=.01, duration_s=.001, order=3, *, clip_order=None):
+def thermal(rows, share=.5, slope_W_KN=.01, duration_s=.001, order=3, *, clip_order=None,
+            capture=None):
     """Use one implicit conduction step per leg with mean contact conductance."""
     if not 0. <= slope_W_KN < np.inf or not 0. < duration_s < np.inf or len(rows) < 2:
         raise ValueError("nonnegative slope, positive duration and at least one leg required")
@@ -109,6 +110,8 @@ def thermal(rows, share=.5, slope_W_KN=.01, duration_s=.001, order=3, *, clip_or
         G[np.ix_(ids, ids)] = slope_W_KN*mean
         Q = np.zeros(len(C))
         Q[ids] = np.r_[r["shoe_J"], r["platen_J"]]
+        if capture is not None:
+            capture.append((C, K, G, Q, duration_s))
         rise = np.linalg.solve(np.diag(C)+duration_s*(K+G), C*old+Q)
         storage = C*(rise-old)
         conduction = duration_s*(K @ rise)
