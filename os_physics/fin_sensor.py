@@ -63,8 +63,16 @@ def _support(bins, centroid, values):
 def solve(*, times_s, near_K, ambient_K, length_m, near_width_m, far_bins,
           diffusivity_m2_s, loss_per_s, contrasts, centroid_m=None,
           near_error_K=0., tip_pairs=4, width_pairs=32, clock_Hz=None, quantum_K=0.,
-          subtract_initial=False, near_lag_s=0., far_lag_s=0.):
+          subtract_initial=False, near_lag_s=0., far_lag_s=0., lag_cells=None):
     """Use [left_m,right_m,min_mass,max_mass] bins and rows of signed sample weights."""
+    if lag_cells is not None:
+        from ._fin_lag_cover import cover
+        return cover(near_lag_s,far_lag_s,lag_cells,times_s=times_s,near_K=near_K,
+                     ambient_K=ambient_K,length_m=length_m,near_width_m=near_width_m,
+                     far_bins=far_bins,diffusivity_m2_s=diffusivity_m2_s,loss_per_s=loss_per_s,
+                     contrasts=contrasts,centroid_m=centroid_m,near_error_K=near_error_K,
+                     tip_pairs=tip_pairs,width_pairs=width_pairs,clock_Hz=clock_Hz,
+                     quantum_K=quantum_K,subtract_initial=subtract_initial)
     if not isinstance(far_bins,list) or not far_bins or not isinstance(contrasts,list) or not contrasts:
         raise ValueError("need at least one far sensor bin and one contrast")
     bins = []

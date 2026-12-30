@@ -899,3 +899,72 @@ counterfactual responses, not evidence of measured time constants.
 [15.511,15.698] 及 [15.439,15.626] 毫开尔文，交换时间常数则为
 [15.759,15.997] 及 [15.479,15.717] 毫开尔文。仅计显示舍入时，只有
 首份的两种假设区间分离。两组时间常数均为假设。
+
+### Continuous lag ranges / 连续时间常数范围
+
+```sh
+os-physics examples/fin_lag_range.json --fields ranges_K,cells
+python -Werror -m benchmarks.fin_quantum ../50ss1.csv ../50ss2.csv --lags-s .8 1.2 --lag-radius-s .01 --lag-cells 2
+python -Werror -m benchmarks.fin_quantum ../50ss1.csv ../50ss2.csv --lags-s 1.2 .8 --lag-radius-s .01 --lag-cells 2
+```
+
+With lag_cells, fin_sensor takes a closed near and far range, each for
+one constant over the whole record and profile. Require a positive lower
+far limit, an ambient initial indication and initial subtraction for
+quantised knots. Output ranges_K in contrast order, including each
+cell's interpolation allowance. The synthetic 7 to 8 s difference with
+10 ms lag radii lies in [−0.12903,−0.11543] K rounded outward.
+
+At fixed profile and knot errors, response is affine in N. It suffices
+to bound its two endpoints. Split F into the requested cells [u,v].
+Write E_j=(1+Fs)^(−j) and E_0=1. Twice differentiating the transfer
+with respect to F gives, on the time derivative of the indicated input,
+
+    2 H/F [q(E_1−E_2)+(1−q)(E_2−E_3)].
+
+These are differences of normalised gamma densities. Their L¹ norms
+are 2/e and 4/e² by splitting at ages F and 2F. Use the greatest
+admissible polygon slope, including a full quantum on each difference.
+For additional continuous error of unknown slope, multiply the expression
+by s and use s E_j=(E_(j−1)−E_j)/F. This gives at most
+8(q+|1−q|)/F² times that error before the spatial kernel.
+
+Bound the spatial kernel mass by the steady point gain at the leftmost
+bin edge. The subspan width filters have mass at most one and all
+centres lie downstream. Similarly, the point-image peak sum P at that
+edge bounds half the total variation of H. For weights c_i the mass
+of the signed combination is bounded by the smaller of
+
+    gain Σ|c_i|,   gain |Σ c_i| + 2P Σ |Σ_(j≤i) c_j| Δt_i.
+
+The second follows by differencing adjacent kernel translates and
+leaving the net weight on the final sample. Multiply this bound by
+the temporal curvature bound and (v−u)²/8 for the chord error.
+Endpoint extrema may use different profiles and signs, which gives
+an outer interval. No interpolation across different records or
+time-varying lag is assumed.
+
+设置 lag_cells 后输入近、远时间常数区间，每个常数全历程、全测区
+共用。远端下限须为正，初态为环境温度，有量化时取首差。按温差组合
+次序返回已含插值余项的范围。各时间常数半径 10 毫秒时，合成例
+7 至 8 秒温差范围约 [−0.12903,−0.11543] K。
+
+近端常数仅需两端点。远端逐格按上式求二阶导数界，两个归一化伽马
+密度差的绝对积分分别为 2/e、4/e²。折线斜率计入相邻点最大量化差，
+其他无斜率限制的连续误差再按传递函数乘 s 后的绝对质量控制。
+空间核质量、总变差分别由最上游边缘的点增益、镜像峰值和的两倍控制。
+将相邻时刻的平移核相减，以前缀权重绝对值乘间隔，末点保留净权重。
+与逐点绝对值求和取小者，再乘时间曲率和格宽平方的八分之一。
+端点可分别取不同误差与测区分布，所得为外包。未涵盖时变时间常数。
+
+For the 20 to 20.2 s changes above, 10 ms radii and two far cells
+give [15.505,15.705] / [15.436,15.630] mK in the two runs. With the
+lag centres exchanged the ranges are [15.750,16.007] / [15.476,15.720]
+mK. Maximum interpolation charges are 0.496 and 1.560 µK, respectively.
+The first record still separates the two lag boxes under the stated
+rounding and ideal timing assumptions.
+
+同一时段取 10 毫秒半径、两格远端时间常数，得 [15.505,15.705] /
+[15.436,15.630] 毫开尔文。交换中心后为 [15.750,16.007] /
+[15.476,15.720] 毫开尔文。两档最大插值余项约 0.496 和 1.560 微开尔文。
+上述舍入与理想时序假设下第一份仍分离。
