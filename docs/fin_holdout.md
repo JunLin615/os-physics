@@ -2328,3 +2328,42 @@ of 0.100534 and 0.100657 K. No independent logger marks were measured.
 842 微秒。投到仿射网格时按最终近端读数变化率增加误差预算，远端
 加相应时偏，含物理采样时刻的漂移。仅限点采样，变化率界须覆盖投影
 延长段。两份已评分记录上得到的条件数值下界采用假设校时，未实测时标。
+
+### A thermal history at every refresh / 每次刷新遵循热历程
+
+Run `os-physics examples/refresh_history.json`. With optional history,
+refresh_scan samples each named piecewise linear indication at every
+scheduled tick and holds it through the next open endpoint. One clock
+covers history, reads and updates. Include knots covering one period
+before the first window through the last window end. Only the readout
+has independent closed ±error_K errors. There are no missed ticks, lag
+or post-hold drift in this model. Include any known sensor dynamics
+in the supplied indications. This tests a specified interpolant, with
+no allowance for thermal discretisation or clock calibration.
+
+For each scan and channel, invert the reading band to a union of closed
+update intervals. At fixed phase choose the earliest permitted read,
+advancing to the first acceptable tick if necessary. Earlier reads only
+leave more room for subsequent channels. Within one scan [a,b] with
+spacing d, each earliest read is either a+i d or a tick plus j d, with
+i,j between zero and the channel count minus one. The floor at a+i d,
+the comparisons against b and the accepted tick sets can only change
+at residues of a+i d, b−j d and the interval endpoints modulo the
+period. Check these points separately and one interior phase between
+cuts. Sum the changes in the number of feasible scans at each cut to
+intersect their phase sets. Output phase_intervals in (0,P] with
+individual endpoint flags and exact rational seconds. One witness
+lists reads and the corresponding updates in channel order.
+
+The synthetic ramps force phase 1/2 s. Raising the first hot reading
+by 0.25 K still fits arbitrary held values but rules out this history.
+A 0.125 K read error then permits exactly phase 5/8 s.
+
+可选 history 给出各通道指示温度的分段线性历程，需从首窗前一个
+周期覆盖到末窗终点。刷新和读取共用该时间轴，每次刷新按插值取值，
+无漏更、滞后或保持后漂移，只允许各次独立的绝对读数误差。每窗
+先反求各通道允许的刷新区间，再按序选最早可行读取。按区间端点
+及窗首后移、窗尾前移整数个最小间距的余数分割相位，单独核对端点
+并对所有窗求交。返回有理数秒及开闭标记。合成例唯一相位为半秒，
+第一路首次读数提高 0.25 K 后任意保持值仍能符合记录，给定历程却
+不再相容。误差设为 0.125 K 时只允许 5/8 秒。未计热史离散与校时误差。

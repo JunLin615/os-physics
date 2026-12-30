@@ -22,7 +22,7 @@ def _bounds(windows, columns, step, period, error):
     return trace
 
 
-def solve(*,source,period_s,windows_s,channels_K,order,min_spacing_s,error_K=0,loss_check=False):
+def solve(*,source,period_s,windows_s,channels_K,order,min_spacing_s,error_K=0,loss_check=False,history=None):
     """One window per scan. Constrain adjacent read separation within each scan."""
     if not isinstance(source,str) or not source.strip():
         raise ValueError("describe the scan and timing source")
@@ -54,6 +54,11 @@ def solve(*,source,period_s,windows_s,channels_K,order,min_spacing_s,error_K=0,l
         columns.append(list(map(_number,v)))
         if min(columns[-1])<=0:
             raise ValueError("need positive absolute temperatures")
+    if history is not None:
+        if loss_check:
+            raise ValueError("a specified thermal history requires every scheduled refresh")
+        from ._refresh_history import match
+        return match(source, windows, columns, order, period, step, error, history)
     trace = _bounds(windows,columns,step,period,error)
     arcs = _arcs(period,(pair for row in trace for pair in row))
     result = dict(source=source,phase_open_closed_s=arcs,feasible=bool(arcs))

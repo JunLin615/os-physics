@@ -1,0 +1,9 @@
+{
+  "kind":"refresh_scan",
+  "source":"Synthetic ramp and cooldown at common periodic updates",
+  "period_s":1, "min_spacing_s":0.05,
+  "order":["hot","cold"],
+  "windows_s":[[1,1.1],[2,2.1]],
+  "channels_K":{"hot":[300.5,301.5],"cold":[309.5,308.5]},
+  "history":{"times_s":[0,3],"channels_K":{"hot":[300,303],"cold":[310,307]}}
+}
