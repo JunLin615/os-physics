@@ -9,7 +9,7 @@ import scipy
 from os_physics._guide_ritz import Model, elasticity, responses, basis
 from os_physics._guide_stress import _cells, snapshot, space
 from os_physics.elastic_roundoff import decompose
-from os_physics.guide_face import face, probe as exact_probe
+from os_physics.guide_face import face, probe as exact_probe, probe_changes
 
 
 def _grams(h):
@@ -78,9 +78,11 @@ def check():
     for label,shift in (("tangent",Q(0)),("tilt",Q(1,2**80))):
         current = ideal.copy()
         rows = {}
+        stages = []
         def measure():
             end = current[ids].reshape(4,4)
             means,_,_ = face(W,K,n,end,nx=1,ny=0,free_m=-gap,axial_shift_m=[shift,0])
+            stages.append(np.array(means, dtype=object))
             return probe(W,K,means)
         rows["exact"] = measure()
         for term,values in error["displacement_terms_m"].items():
@@ -99,9 +101,28 @@ def check():
         updated = snapshot(3,points,scale,remainder,n,0.,float(F),0.,
                            displacement.reshape(3,-1),displacement[ids],float(gap),state)
         rows["face"] = probe(W,K,updated[0])
+        stages.append(np.array([[Q(float(x)) for x in row] for row in updated[0]]))
+        names = [*error["displacement_terms_m"], "integration"]
+        changes = dict(zip(names, np.diff(stages, axis=0), strict=True))
+        audit = probe_changes(W, K, stages[0], changes)
+        if not np.array_equal(stages[0] + sum(changes.values()), stages[-1]):
+            raise ArithmeticError("signed mean mismatch")
+        if audit["final"] != exact_probe(W, K, updated[0]):
+            raise ArithmeticError("failed to reconstruct integrated pixels")
+        parts = list(audit["contributions"].values())
+        start, finish = audit["initial"], audit["final"]
+        if sum(v["entered"]-v["left"] for v in parts) != len(finish["active"])-len(start["active"]):
+            raise ArithmeticError("active count mismatch")
+        for key in ("force_N", "moment_N_m", "center_m"):
+            if start[key] is None or finish[key] is None:
+                continue
+            if not np.array_equal(np.sum([v[key] for v in parts], axis=0),
+                                  np.subtract(finish[key], start[key])):
+                raise ArithmeticError(f"{key} mismatch")
+        rows["contributions"] = audit["contributions"]
         result[label] = rows
     return dict(numpy=np.__version__,scipy=scipy.__version__,**result)
 
 
 if __name__ == "__main__":
-    print(json.dumps(check(),allow_nan=False))
+    print(json.dumps(check(),allow_nan=False,default=float))

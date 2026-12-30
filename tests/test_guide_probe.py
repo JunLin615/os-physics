@@ -6,7 +6,7 @@ import numpy as np
 from os_physics._guide_ritz import Model
 from os_physics._guide_stress import snapshot,space
 
-from os_physics.guide_face import face, probe
+from os_physics.guide_face import face, probe, probe_changes
 from benchmarks.guide_ritz_errors import _grams
 
 
@@ -55,3 +55,38 @@ class GuideProbe(unittest.TestCase):
         for grid in ([],[[1,2]],[[float("nan")]]):
             with self.assertRaises(ValueError):
                 probe(1,1,grid)
+
+    def test_swap_and_zero_intermediate(self):
+        blank = [[0,0],[0,0]]
+        out = probe_changes(2,1,[[1,0],[0,0]],
+                            dict(remove=[[-1,0],[0,0]], add=[[0,0],[0,1]], noop=blank))
+        a,b,c = out["contributions"].values()
+        self.assertEqual((a["left"],b["entered"]),(1,1))
+        self.assertEqual((a["force_N"],b["force_N"]),(-1,1))
+        self.assertEqual(a["moment_N_m"],(Q(1,2),Q(1,2)))
+        self.assertEqual(a["center_m"],(0,0))
+        self.assertEqual(b["center_m"],(1,1))
+        self.assertEqual(c["center_m"],(0,0))
+
+    def test_clipping_permutations(self):
+        from itertools import permutations
+        errors = dict(up=2,down=-1,trim=Q(-1,2))
+        parts = probe_changes(1,1,[[0]],{k:[[v]] for k,v in errors.items()})["contributions"]
+        for source, part in parts.items():
+            force = entered = left = Q()
+            for order in permutations(errors):
+                x = sum(errors[k] for k in order[:order.index(source)])
+                y = x + errors[source]
+                force += max(y,0)-max(x,0)
+                entered += x <= 0 < y
+                left += y <= 0 < x
+            self.assertEqual(part["force_N"],force/6)
+            self.assertEqual(part["entered"],entered/6)
+            self.assertEqual(part["left"],left/6)
+            self.assertIsNone(part["center_m"])
+
+    def test_sources(self):
+        self.assertEqual(probe_changes(1,1,[[1]],{})["contributions"],{})
+        for bad in ([[1]], [[1,2],[3]], [[1,2],[3,float("inf")]]):
+            with self.assertRaises(ValueError):
+                probe_changes(1,1,[[0,0],[0,0]],dict(stage=bad))

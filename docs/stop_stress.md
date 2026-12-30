@@ -1755,3 +1755,31 @@ os_physics.guide_face.probe 按正格均穿透量施加格内常压，单向读�
 格均值。取正部后顺序有影响。末步对照原积分和新快照。新算法先合并
 间隙、驱动和整体轴向平移，再加空间变化。虚假微力也可能给出很大的
 压力中心偏移，面上处理不能消除上游位移误差。
+
+### Order dependence at grazing / 相切时的顺序依赖
+
+The same command also reports contributions. Call
+`os_physics.guide_face.probe_changes(W, K, baseline_m, increments_m)`
+with a square initial grid of signed mean penetrations and a mapping
+from source names to additive grids in metres. It evaluates 2^m subsets
+for m sources, so use small source sets. For each source, average entries
+and exits, force and first moment changes over every order. A particular
+preceding subset of size k has weight k!(m−k−1)!/m!. Subtract exits
+from entries for the net count. These averages can be fractional.
+If both endpoint forces are positive, the center contribution is
+(ΔM − c_initial ΔF)/F_final on each axis. This reconstructs the shift
+without dividing by a zero intermediate force. Otherwise it is null.
+
+Freeze the integration residual at the computed trace. Applying this
+tiny signed grid first to a perfectly tangent face can activate pixels
+even when applying it last changes none. These constructed subsets
+attribute a fixed discrepancy. They do not simulate repeated solves
+with different assembly or integration methods.
+
+同一命令增加 contributions。输入初始有符号格均穿透量与按来源命名的
+增量矩阵（米）。m 项需要枚举 2^m 个子集，适用于少量来源。按所有顺序
+平均每项引起的进入、退出、力和一阶矩变化。进入减退出是净格数贡献，
+可为分数。首末均有正力时用上式分解中心变化，中间零力也能处理，
+否则中心贡献为空。积分残差固定在最终求解位移上，单独加在恰切面上
+可能激活格点，即使最后加时未改变活动集。这是冻结误差归因，未将
+各子集重新组装求解。

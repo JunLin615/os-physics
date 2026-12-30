@@ -97,3 +97,56 @@ def probe(width_m, stiffness_N_m3, means_m):
                 z += arm[j]*f
     return dict(active=tuple(active),force_N=force,moment_N_m=(y,z),
                 center_m=(y/force,z/force) if force else None)
+
+
+def probe_changes(width_m, stiffness_N_m3, baseline_m, increments_m):
+    """Average passive pixel changes over all orders of fixed mean errors.
+
+    Supply a mapping from source to a signed square array in m. Returns
+    exact rational contributions. Cost grows exponentially in source count.
+    Center contributions use the endpoint quotient identity, even when
+    intermediate states have no center.
+    """
+    from math import comb
+
+    def grid(rows):
+        return np.array([list(map(_number, row)) for row in rows], dtype=object)
+
+    base = grid(baseline_m)
+    initial = probe(width_m, stiffness_N_m3, base)
+    changes = [grid(rows) for rows in increments_m.values()]
+    if any(a.shape != base.shape for a in changes):
+        raise ValueError("increments must match the baseline grid")
+    m = len(changes)
+    states = [initial]
+    for mask in range(1, 1 << m):
+        means = base.copy()
+        for i, delta in enumerate(changes):
+            if mask & (1 << i):
+                means += delta
+        states.append(probe(width_m, stiffness_N_m3, means))
+    final = states[-1]
+    terms = {}
+    for i, name in enumerate(increments_m):
+        entered = left = force = Q()
+        moments = [Q(), Q()]
+        bit = 1 << i
+        for mask, old in enumerate(states):
+            if mask & bit:
+                continue
+            new = states[mask | bit]
+            # Each subset precedes this term in k! (m-k-1)! permutations.
+            weight = Q(1, m * comb(m - 1, mask.bit_count()))
+            before, after = set(old["active"]), set(new["active"])
+            entered += weight * len(after - before)
+            left += weight * len(before - after)
+            force += weight * (new["force_N"] - old["force_N"])
+            for j in range(2):
+                moments[j] += weight * (new["moment_N_m"][j] - old["moment_N_m"][j])
+        center = None
+        if initial["force_N"] and final["force_N"]:
+            center = tuple((v - c * force) / final["force_N"]
+                           for v, c in zip(moments, initial["center_m"]))
+        terms[name] = dict(entered=entered, left=left, force_N=force,
+                           moment_N_m=tuple(moments), center_m=center)
+    return dict(initial=initial, final=final, contributions=terms)
