@@ -1649,3 +1649,61 @@ continuum error.
 正向一致热容 9 号点 1 ms 时，冻压矩阵指数相对新浴 +679.54 µK，
 同样冻压后向欧拉一步 −212.10 µK，恢复压力仅再改变 −0.0052 µK。
 单是时间推进就能改变温差符号，均值和反馈对照均不能限定连续体误差。
+
+### Short shutters / 短曝光
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+for shape in '4 8' '4 12' '6 8'; do
+    set -- $shape
+    for side in '' '--reverse-z'; do
+        python -m benchmarks.fixture_live --plane "$1" --layers "$2" --steps 4 \
+            --duration-s .000006 --exponential $side | python -m benchmarks.fixture_short
+    done
+done
+python -m benchmarks.fixture_live --steps 4 --duration-s .000006 --compare-frozen |
+    python -m benchmarks.fixture_short --limit-nrad 20
+```
+
+Open at the bath switch. For every positive closing time through 6 µs
+compare the signed mean of the linear tilt interpolant against the
+requested limit. The integral of excess over the limit is quadratic on
+each segment. Split at zero instantaneous excess, test endpoints exactly
+as binary64 rationals and bisect strict sign changes 64 times. Output
+brackets round outwards. Flat equality intervals exclude time zero.
+A tangency counts once. The alternate sample calculation drops odd
+indices without repeating the heat solve. A failed run gives no decision.
+
+换浴时开窗，对截至 6 µs 的每个正关窗时刻，核对线性插值倾角的
+有符号均值。逐段积分超出门槛的差值，在瞬时差值为零处划分二次式
+的单调区间。将双精度样本当作精确有理数，核对端点，异号时二分
+64 次并向外舍入，保留相切与整段相等的情形。零时长不在定义域。
+隔点仅去掉奇数号样本。求解失败则保留未决。
+
+Synthetic 6 µs trapezoidal means in nrad, four intervals with exponential
+heat propagation and initial cooling pressure. Each mesh starts from
+its own steady state. Keep the 45 physical stations and 10×2×4 mechanical
+grid fixed. The in-plane change also refines the heat return quadrature.
+Only the mechanical diagonals reverse.
+
+以下为合成 6 µs 四段梯形均值，单位 nrad，各网格从各自稳态起步，
+散热压力冻结在初值，热场按矩阵指数推进。固定 45 个物理坐标和
+10×2×4 力学网格，仅反转力学剖分。面内加密也改变换热积分分区。
+
+| Thermal / 热网格 | +z lumped / 集中 | +z consistent / 一致 | −z lumped / 集中 | −z consistent / 一致 |
+|---|---:|---:|---:|---:|
+| 40×8×8 | 20.001821 | 19.998260 | 19.967507 | 19.963985 |
+| 40×8×12 | 20.145032 | 20.140462 | 20.110685 | 20.106187 |
+| 60×12×8 | 20.074327 | 20.070646 | 20.040063 | 20.036415 |
+
+Only +z consistent on 40×8×8 hits 20 nrad during this window.
+The interpolated closing time is 4.43425 µs, or 4.43740 µs with
+alternate samples. With the same four intervals, backward Euler gives
+4.44366 µs at frozen and live pressure to the digits shown. Refinement
+changes the decision. These are interpolant brackets only, with
+quasi-static mechanics and no bounds on spatial or temporal errors.
+
+只有 40×8×8 正向一致热容在窗内达到 20 nrad，关窗时刻为
+4.43425 µs，隔点为 4.43740 µs。相同四段后向欧拉，冻结与恢复
+压力在所示精度下均为 4.44366 µs。加密改变判定，20 nrad 仍未决。
+区间只约束插值历程，采用准静态力学，未限定时空离散误差。
