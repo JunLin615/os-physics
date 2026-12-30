@@ -1058,3 +1058,53 @@ equality. No jitter level was measured.
 [15.4889,15.7212] 与 [15.7335,16.0236] 毫开尔文，间隙约 12.45
 微开尔文。500 微秒时再次重叠，第二份两档均重叠。外包重叠本身
 不证明存在相同温差，抖动值均为假设。
+
+### Does the overlap contain attainable responses? / 重叠中是否存在可达温差？
+
+```sh
+for j in 100 500; do
+  python -Werror -m benchmarks.fin_jitter_witness ../50ss1.csv ../50ss2.csv --jitter-us "$j" > "w$j.jsonl"
+done
+```
+
+Use the same 102 elapsed samples. Compare scenario A (0.8,1.2 s)
+and B (1.2,0.8 s), with lag radii 10 ms. Give A and B **independent**
+allowed jitter and rounding errors. For each lag corner choose clock
+shifts by signs of the time derivatives, increasing the A contrast
+and decreasing B. Recompute the knot sensitivities on the moved grid.
+Use 0.4999 of a display step times each preferred sign to avoid ties.
+Retain each chosen shift and rounding vector. Re-evaluate directly
+on the moved times, then maximise the inward margins over the corners.
+
+At fixed chosen lags, initial_margin_K is the lower bound on B−A with
+zero shifts and zero rounding errors. reversal_margin_K bounds A−B
+from below at the chosen perturbations. Positive margins at both ends
+bracket equality by continuously scaling those perturbations from zero.
+All intermediate inputs are allowed. This tests equality of a single
+change, not the whole record. Lack of a bracket is inconclusive.
+
+| Jitter / 抖动 | Run / 记录 | Initial / 初始 (µK) | Reversed / 扰动后反向 (µK) |
+|---|---|---:|---:|
+| 100 µs | 1 | 258.69 | −15.24 |
+| 100 µs | 2 | 61.43 | 183.22 |
+| 500 µs | 1 | 258.69 | 114.38 |
+| 500 µs | 2 | 61.43 | 310.76 |
+
+For an independent numerical check, each equal-width subspan needs
+only point propagation. Filter the input polygon first using the
+elementary exponential response to each straight segment. Integrate
+against both retained point-image densities by adaptive quadrature
+over the fractional position in every segment. This avoids complex
+erfc, transposes and cumulative kernel differences. Selected changes
+agree within 5e−14 K. Both calculations use the same image truncation.
+The quadrature estimator is diagnostic. Rounding error is not certified.
+
+仍取前 102 点，允许两种滞后假设各自选取抖动与舍入误差。对每个滞后
+角点按时移导数符号选时钟，再在实际移动后的网格求节点灵敏度，
+按符号取 0.4999 步避开舍入边界。各组保留时移与舍入向量，直接正算，
+在角点中选最有利的内侧界。固定所选时间常数，从无扰动到该扰动连续
+缩放。上表初始 B−A 与末端 A−B 的下限均正时，必存在该次温差相等
+的中间情形。未括住不等于不存在。此处不要求两个情形共用扰动，
+也不证明整条记录相等。另将折线先作一阶解析滤波，再按各段相对位置
+自适应积分两个保留的点镜像核。两算法相差小于 5e−14 K，均有相同
+镜像截断，未认证浮点误差。
