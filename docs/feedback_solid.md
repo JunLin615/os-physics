@@ -1133,3 +1133,32 @@ differences cannot be used as same-branch mesh error bounds.
 同时更改时中点温度分别变化 +0.4353、+1.2067、+2.7775 K。两项均改时
 两个暖态初值到达 310.05621、310.87973 K，漏掉已知的 316.61177 K 解。
 不同初值可到达同一解，差异不能当作同支网格误差上界。
+
+### Does reflection preserve the moving solution? / 镜像后是否仍平衡？
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.feedback_solid_mirror --n 6
+```
+
+Swap x and y at all reference nodes and in the displacement vectors.
+Keep the connectivity. For temperature rise d, permutation P, conduction H,
+motion response R and absorption vector q, decompose the reflected defect
+H P d − q(Pd,R P d) into the reflected original residual, (HP−PH)d,
+P q(d,u)−q(Pd,Pu), and q(Pd,Pu)−q(Pd,R P d). Compare signed terms at
+the worst node separately from their individual maximum norms.
+
+At n=6 depth=4 the three candidate fields differ from their reflections
+by 0.0981, 0.1055 and 0.1656 K. All three reflections fail balance by
+1.492, 1.605 and 2.504 mW at node 6 due to conduction. Rebuilding motion
+changes individual loads by up to 6.77 µW elsewhere. These asymmetries
+can arise from the discretization and do not establish spontaneous
+symmetry breaking in the continuum.
+
+交换参考节点及位移分量的 x、y，保持连接不变。温升 d、置换 P、导热 H、
+位移响应 R、吸收向量 q 下，将镜像缺陷 H P d − q(Pd,R P d) 分为
+原残差的镜像、(HP−PH)d、P q(d,u)−q(Pd,Pu)、q(Pd,Pu)−q(Pd,R P d)。
+分别报告最差节点各项的符号值和各自最大范数。
+
+n=6、四层三个候选与镜像温差为 0.0981、0.1055、0.1656 K。镜像后
+节点 6 由导热造成 1.492、1.605、2.504 mW 失衡。重算位移使其他节点
+载荷最多改变 6.77 µW。离散可造成不对称，不能推断连续体自发破缺。
