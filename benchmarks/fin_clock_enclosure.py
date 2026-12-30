@@ -86,8 +86,10 @@ class Enclosure:
                    for x, y, v in zip(z, readings, change, strict=True))
 
 
-def exclude(ppm="65", budget=128):
+def exclude(ppm="65", budget=128, *, normalize_drive=False):
     """Return checked leaves and every unfinished box. No trial search."""
+    if type(normalize_drive) is not bool:
+        raise ValueError("normalize_drive must be boolean")
     if type(budget) is not int or budget < 0:
         raise ValueError("nonnegative integer box budget required")
     relative = _round(Q(ppm)/10**6, 1)
@@ -101,6 +103,9 @@ def exclude(ppm="65", budget=128):
     allowance = Q()
     for i, (run, clock) in enumerate(zip(runs, ((.11, 0.), (.13, 40.)), strict=True)):
         z, nominal, _, _, vertices, residual = audited_hull(rod, frequencies[i], relative)
+        if normalize_drive:
+            from benchmarks.fin_clock_ratio import normalize
+            vertices, residual = normalize(vertices, residual)
         hulls.append((vertices[[1, 0]], residual[[1, 0]]))
         readings = target(run, i, reference[i], *clock)
         data.append(readings)
@@ -126,7 +131,8 @@ def exclude(ppm="65", budget=128):
         else:
             axis = np.argmax(r*np.array([1., .00035, .15]))
             stack.extend(children(c, r, axis))
-    return dict(relative=relative, limit_uK=limit, target_uK=_round(allowance, 1),
+    return dict(relative=relative, normalize_drive=normalize_drive, limit_uK=limit,
+                target_uK=_round(allowance, 1),
                 visited=len(audits), excluded=len(leaves), pending=len(stack), audits=audits,
                 smallest_excluded_lp_uK=min((x["lower_uK"] for x in leaves), default=None),
                 remaining=[(c.tolist(), r.tolist()) for c, r in stack])

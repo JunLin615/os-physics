@@ -3552,3 +3552,56 @@ open. A failed trial alone cannot exclude a different fit.
 余量相加。24 个读数的最大绝对误差在 0.9999694471 至 0.9999699677 µK
 之间。与 65 ppm 排除结果共同约束合成模型需要的材料变化。66 ppm
 仍未决，试值失败不足以排除其他拟合。
+
+### Normalize by the bead port / 以测珠端口归一
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror - <<'PY'
+from benchmarks.fin_clock_enclosure import exclude
+row = exclude("66", normalize_drive=True)
+print({k: v for k, v in row.items() if k not in ("audits", "remaining")})
+PY
+```
+
+For each frequency let a and b be the complex relative material changes
+at the bead and span ports. Since each run has a free complex drive D,
+use D′ = D(1+a). In the two channel equations this leaves changes zero
+and (b−a)/(1+a). This reparametrization requires a nonvanishing bead
+response and the same free drive across the two channels. Do not apply
+it directly to a known or restricted drive.
+
+Keep the same corner weights across frequencies. Denote the stored
+bead and span columns by Aᵢ and Bᵢ, with residual radii r and s. Store
+the rounded difference Cᵢ and bound |Bᵢ−Aᵢ−Cᵢ| by e. With
+η = max |Aᵢ| + r < 1, the new span tail is bounded by
+
+    (r + s + e + η max |Cᵢ|)/(1−η).
+
+This follows by subtracting (1+a) times the weighted columns from
+the numerator before division. Propagate the two new port ranges
+through the existing continuous timing test.
+
+逐频记测珠和长测区材料相对变化为 a、b。因两通道共用一个自由复驱动
+D，可改用 D′ = D(1+a)，相对变化变为零和 (b−a)/(1+a)。要求参考端口
+不为零，且同次试验共用自由驱动。驱动已知或受限时不可直接套用。
+
+两频共用原角点权重。原列 Aᵢ、Bᵢ 的余量半径为 r、s。保存相减后
+浮点列 Cᵢ，令 e 包围 |Bᵢ−Aᵢ−Cᵢ|。在分子内先减去加权列乘 (1+a)，
+再除以分母，η = max |Aᵢ| + r < 1 时得到上式。将新范围传入原连续
+时钟检验。
+
+At 66 ppm this normalized synthetic test excludes all 38 leaves in
+75 visits. The smallest LP lower bound was 1.0000460378 µK with the
+same 1.35596e−7 µK target allowance. The largest LP bracket width was
+below 2.26e−11 µK. The earlier unnormalized results with 17 and 19
+pending boxes remain recorded above. Together with the 67.2 ppm
+witness, this narrows the smallest admissible material radius to
+(66, 67.2] ppm for the stated model. A next test is
+`exclude("66.5", normalize_drive=True)`, not run here.
+
+66 ppm 归一化合成检验共访问 75 盒、排除全部 38 叶，最小线性规划下界
+1.0000460378 µK，目标余量仍为 1.35596e−7 µK，线性规划区间宽度均
+小于 2.26e−11 µK。保留前述未归一时 17 及 19 盒待判的记录。结合
+67.2 ppm 试值，给定模型的最小可行材料半径收紧到 (66, 67.2] ppm。
+下一项 66.5 ppm 尚未运行。
