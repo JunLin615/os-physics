@@ -782,3 +782,33 @@ the final ledger sum. It does not bound time integration or fit errors.
 水箱用归档输入。第 14 号区间返回的能量项即使精确相加，换环境后仍从
 −1.27 × 10⁻¹³ 变到 +4.41 × 10⁻¹³ J。差异在最后求和前已存在，不能由此
 推断时间积分或拟合误差上界。
+
+### Freeze the tank fit / 固定水箱拟合参数
+
+For a successful `tank_scale` fit, request `return_log_parameters=true`
+to obtain natural logs of the numerical SI parameters in `parameter_order`.
+Reuse them directly to avoid taking the log of rounded exponentials.
+In the checkout use the same synthetic archive in both environments.
+
+```sh
+# Environment A
+python -m benchmarks.tank_frozen ../records/tank_scale.json > ../A.json
+# Environment B
+python -m benchmarks.tank_frozen ../records/tank_scale.json --freeze ../A.json > ../B.json
+# Environment A
+python -m benchmarks.tank_frozen ../records/tank_scale.json --freeze ../B.json
+```
+
+The benchmark retains the case to check matching inputs. It assumes the
+two-inlet synthetic fixture and compares against its independent
+temperature-coordinate generator. In #814 the sign at interval 14 followed
+the seven fitted log parameters in both directions. Holding them fixed
+reproduced the same reported imbalance and total exported heat in the
+other environment. The exported heat differed from the generator by
+about −3.46 × 10⁻¹⁰ J even though the balance residual was much smaller.
+
+拟合成功时可选取 SI 数值的自然对数参数，顺序见 `parameter_order`。按上述
+顺序在两个环境间交换，避免对取指数后的舍入值再求对数。脚本保留输入供核对，
+限合成双入口算例。第 14 号区间热账残差的符号跟随七个拟合参数，双向固定后
+残差和总输出热量均复现。与独立温度坐标生成器相比，输出热量差约
+−3.46 × 10⁻¹⁰ J。局部热账闭合程度不能替代输出热量的误差估计。
