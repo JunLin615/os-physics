@@ -61,25 +61,42 @@ def _crossings(excess, slopes, errors, slope_errors, direction):
                 upper_m=None if last is None else float(np.nextafter(float(last), np.inf)))
 
 
-def _gap_range(rows, normal, springs, excess, inverse, bound, radius):
-    # With fixed signs, A du/dg = B_active.T @ stiffness_active.
+def _response(rows, normal, springs, excess, inverse, bound, profile):
+    # With fixed signs, A du/dg = B_active.T @ (stiffness_active * profile).
     rhs = [Q(0)]*len(rows)
-    for row, s, d in zip(normal, springs, excess):
+    for row, s, d, p in zip(normal, springs, excess, profile):
         if d > 0:
             for j, v in row:
-                rhs[j] += s*v
+                rhs[j] += s*v*p
     z = list(map(Q, (inverse @ np.array(rhs, float)).tolist()))
     residual = [r-sum(a*z[j] for j, a in row.items()) for r, row in zip(rhs, rows)]
     slope_radius = bound*max(map(abs, residual))
-    slopes = [v-1 for v in _apply(normal, z)]
+    slopes = [v-p for v, p in zip(_apply(normal, z), profile)]
+    return slopes, slope_radius
+
+
+def _gap_range(rows, normal, springs, excess, inverse, bound, radius, profiles):
+    args = rows, normal, springs, excess, inverse, bound
+    slopes, slope_radius = _response(*args, [Q(1)]*len(normal))
     norms = [sum(abs(v) for _, v in row) for row in normal]
     errors = [radius*w for w in norms]
     slope_errors = [slope_radius*w for w in norms]
-    return {key: _crossings(excess, slopes, errors, slope_errors, direction)
-            for key, direction in (("decrease", -1), ("increase", 1))}
+    result = {key: _crossings(excess, slopes, errors, slope_errors, direction)
+              for key, direction in (("decrease", -1), ("increase", 1))}
+    if profiles:
+        # Over a shared box the worst change at a given point is the
+        # one-norm of that point's vector of rebalanced derivatives.
+        speeds = list(map(abs, slopes))
+        for profile in profiles:
+            response, uncertainty = _response(*args, profile)
+            speeds = [s+abs(v) for s, v in zip(speeds, response)]
+            slope_errors = [e+uncertainty*w for e, w in zip(slope_errors, norms)]
+        toward_zero = [-s if d > 0 else s for s, d in zip(speeds, excess)]
+        result["box"] = _crossings(excess, toward_zero, errors, slope_errors, 1)
+    return result
 
 
-def _check(bulk, normal, springs, excess, residual, inverse):
+def _check(bulk, normal, springs, excess, residual, inverse, profiles=()):
     """Prove strict signs at a nearby root of the represented sampled system."""
     rows = [dict(row) for row in bulk]
     for row, spring, d in zip(normal, springs, excess):
@@ -98,14 +115,17 @@ def _check(bulk, normal, springs, excess, residual, inverse):
                       strict_signs=min(margins) > 0)
         if report["strict_signs"]:
             report["gap_change"] = _gap_range(rows, normal, springs, excess, inverse,
-                                              norm/(1-defect), radius)
+                                              norm/(1-defect), radius, profiles)
     return report
 
 
-def refine(k, f, b, stiffness, gap, steps, *, check=False):
+def refine(k, f, b, stiffness, gap, steps, *, check=False, profiles=()):
     """Undamped Newton corrections with exact residuals on stored operators."""
     if type(steps) is not int or steps < 0:
         raise ValueError("choose nonnegative correction count")
+    if any(len(p) != b.shape[0] for p in profiles):
+        raise ValueError("one profile value per contact sample required")
+    profiles = [list(map(Q, p)) for p in profiles]
     x = list(map(Q, _sparse.factor(k, "detached bar")(f).tolist()))
     bulk, normal, scatter = map(_rows, (k, b, b.T))
     rhs = list(map(Q, f.tolist()))
@@ -131,7 +151,7 @@ def refine(k, f, b, stiffness, gap, steps, *, check=False):
         tangent = k+b.T @ diags(stiffness*np.array([d > 0 for d in excess])) @ b
         direct = _sparse.factor(tangent, "final contact tangent")
         inverse = np.column_stack([direct(e) for e in np.eye(len(f))])
-        extra["check"] = _check(bulk, normal, springs, excess, residual, inverse)
+        extra["check"] = _check(bulk, normal, springs, excess, residual, inverse, profiles)
     return dict(history=history, **extra, rounded_active=[i for i, d in enumerate(stored) if d > 0],
                 projected_active=np.flatnonzero(b @ rounded > gap).tolist())
 
@@ -146,9 +166,12 @@ def audit(offset, steps=4, *, check=False):
     def observe(groups, x, cells, edges, k, f, u, t, hint):
         if u.any():
             raise ValueError("expected homogeneous supports")
-        b, area, _, patches = _stops._samples(groups, x, cells, edges, len(u))
+        b, area, points, patches = _stops._samples(groups, x, cells, edges, len(u))
         (_, _, spring, _, _), = patches
-        row.update(refine(t.T @ k @ t, t.T @ f, b @ t, area*spring, gap, steps, check=check))
+        # Plane in scalar clearance only, no rotation of spring normals.
+        profiles = [[2*(Q(float(v))/Q(.01))-1 for v in points[:, axis]] for axis in (1, 2)]
+        row.update(refine(t.T @ k @ t, t.T @ f, b @ t, area*spring, gap, steps,
+                          check=check, profiles=profiles))
         result = original(groups, x, cells, edges, k, f, u, t, hint)
         row["native"] = dict(active=np.flatnonzero(b @ u > gap).tolist(),
                              compression_N=-result[1][0]["normal_force_N"])

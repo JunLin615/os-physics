@@ -944,3 +944,16 @@ even when an interval contains no other binary64 gap.
 的采样点。两方向均输出正距离，单位米，端点向外舍入。空列表表示该方向
 无过零点，仅上端缺失则存在性未决。只追到首个零，减小量不得超过原间隙。
 参数连续，即使可保持同一活动集的区间内没有其他双精度间隙也照实记录。
+
+`check.gap_change.box` also allows a scalar wedge in the initial gap,
+a + b(2y/W−1) + c(2z/W−1), with W = 0.01 m and fixed spring axes. It
+brackets the smallest common radius on |a|, |b| and |c| that allows a
+sample to reach zero. For each sample add the absolute values of its three
+rebalanced derivatives before comparing samples. This is neither a rotated
+normal nor a stochastic tolerance. At +25 the synthetic sensitivity can
+be far below one binary64 spacing. Treat it as numerical sensitivity only.
+
+box 允许标量间隙增量 a + b(2y/W−1) + c(2z/W−1)，W 为 0.01 m，弹簧轴固定。
+逐点将重平衡后三个偏导的绝对值相加，再比较采样点，夹住能首次到零的
+最小共同半径，即 |a|、|b|、|c| 各自的上限。未旋转法向，不含概率假设。
++25 合成例远小于一个双精度间距，仅作数值灵敏度研究。
