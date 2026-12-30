@@ -250,7 +250,7 @@ def _readout(spec, history, tape, n, segments):
 
 def solve(*, capacity_J_K, initial_rise_K, segments, readouts=None, diagonal_reference=False,
           mode_references=None, window_observations=None, window_calibration=None,
-          window_holdouts=None):
+          window_holdouts=None, pair_reference=None):
     """Evolve signed rises above a fixed datum, with piecewise constant K."""
     if window_holdouts is not None and (
             not isinstance(window_holdouts, list) or not window_holdouts
@@ -287,6 +287,9 @@ def solve(*, capacity_J_K, initial_rise_K, segments, readouts=None, diagonal_ref
         for row, control in zip(history, controls, strict=True):
             row["diagonal_reference"] = control
     result = dict(history=history)
+    if pair_reference is not None:
+        from .pulse_pair import from_segment
+        result["pair_reference"] = from_segment(capacity_J_K, initial_rise_K, segments, pair_reference)
     if mode_references is not None:
         from .pulse_reference import mode_history
         if (not isinstance(mode_references,dict) or not mode_references

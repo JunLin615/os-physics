@@ -1728,3 +1728,29 @@ is 0.26953125 ± 9/8192 J s up to outward numerical padding.
 w·Y 范围。contrast_weights 给出收紧各端点的有理权重，未改善时保留
 先验界。此例均匀脉冲满足 H = ¾ Y₁ + ⅜ Y₂，解析预测为
 0.26953125 ± 9/8192 J s，数值界还含向外余量。
+
+### Cold two-node contrast / 冷态双节点温差
+
+```sh
+os-physics examples/pulse_pair.json --fields pair_reference,readouts/difference/waveform_range_K
+```
+
+For thermal_pulses with two initially cold nodes, one segment,
+diagonal capacity and exactly symmetric conductance, use
+`"pair_reference":{"shared":true}` for a common translated waveform
+or false for independent inputs. This flag applies only to the
+reference. Set waveform_ids separately on each floating readout.
+Use a nonpositive off-diagonal conductance, nonnegative row sums
+and nonnegative heat inputs with supports and rate ceilings. The
+row sums are evaluated on the stored matrix without prior rounding.
+See [unequal cooling rates](photonics.md#different-cooling-rates--两节点散热速率不同).
+Only end_difference_K and modal_difference_K enclose the complete
+first-minus-second end rise. The latter intersects both controls.
+This synthetic example gives [−43.412,−39.946] mK after intersection.
+
+thermal_pulses 两节点初温升零、单段、热容对角、热导严格对称。
+热导非对角元非正，两行之和各自非负，按存储值精确求和。
+各脉冲热量非负，需时窗和密度上限。pair_reference.shared 为真时
+共用平移波形，为假时各自独立，浮点读数另设 waveform_ids。
+完整的首减次末温差界见 end_difference_K 和 modal_difference_K，
+后者取两种界的交集，本合成例为 [−43.412,−39.946] mK。
