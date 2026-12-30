@@ -978,3 +978,33 @@ m=4、s=2、N=1024、3.995 W、x=0.5 时两低温均值区间相隔超过
 0.066 K，高温候选均值半径小于 0.71 mK。N=2048 三个温场均落在
 对应 N=1024 球内。x=0 仍未括住低温双解。数值估计未保证向外舍入，
 不覆盖格划分、重分配及几何的变化。
+
+### Reclip at a different quadrature order / 随动几何换阶重裁切
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.feedback_solid_moving_quadrature
+```
+
+For the moving n=4, two-layer prism at 3.4777366 W, use all three
+order-three candidates separately. Copy illuminated nodal temperatures,
+extend statically, and record the maximum field change before re-clipping
+the moving facets and computing absorbed power. Then solve again with
+the new rule at fixed incident power. Each nodal seed index refers to
+the source candidate list, including when the restart fails.
+
+Extension changes each field by less than 1e−10 K. With order seven,
+the 307.27868 K candidate shifts by −1.30 µK after rebalancing.
+For the two warmer seeds, frozen absorbed powers change by −33.20
+and −33.45 µW. Neither restart recovers a solution at orders four,
+five or seven. This local failure leaves the fold location and other
+branches unresolved. The synthetic material and fixed mesh are unchanged.
+
+随动棱柱 n=4、两层、3.4777366 W，分别采用三阶求积的三个候选。
+复制受照节点温度，静态延拓并记录温场最大变化，再重裁切随动面片、
+重算吸收功率。保持入射功率，用新阶次重新求解。即使失败，节点初值
+编号也指向原候选表。
+
+延拓使各温场变化小于 1e−10 K。七阶重平衡后，307.27868 K 候选峰值
+变化 −1.30 µK。两个较暖初值的冻结吸收功率分别变化 −33.20、
+−33.45 µW，四、五、七阶均未从两者恢复解。此局部失败仍未确定
+转折位置和其他分支，合成材料与固定网格不变。
