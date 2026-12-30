@@ -1016,3 +1016,13 @@ not measure spatial transfer error.
 用 optical_budget_W 指定总容差，省略时保留逐光线检查。异号的两个
 60 pW 偏差可在有符号总和中抵消，按绝对值相加则有 120 pW。该项不检验
 热源空间分布。
+
+### Interval comparisons / 区间比较
+
+For feedback_isolate and feedback_fold, a positive sign requires a strictly
+positive lower endpoint and a negative sign a strictly negative upper
+endpoint. Overlapping intervals can raise on direct comparison in mpmath
+1.4. Retain ambiguous cells for subdivision or report them as unresolved.
+
+区间严格正取下端点判别，严格负取上端点判别。mpmath 1.4 直接比较
+重叠区间可能报错。不能区分时继续细分，达到深度后保留未决项。
