@@ -178,14 +178,18 @@ def response(case, patches, spec):
     nodal = isinstance(spec, dict) and "grid" in spec
     spatial = {"grid"} if nodal else {"thermal_degree", "lateral_degree"}
     keys = positive | nonnegative | {"tangent_N_m3", "ends_us"} | spatial
-    if not isinstance(spec, dict) or set(spec)-{"duration_us", "rtol", "patch_temperature"} != keys:
-        raise ValueError(f"switch requires {sorted(keys)} with optional duration_us, rtol, patch_temperature")
+    optional = {"duration_us", "rtol", "patch_temperature", "split_feedback"}
+    if not isinstance(spec, dict) or set(spec)-optional != keys:
+        raise ValueError(f"switch requires {sorted(keys)} with optional {sorted(optional)}")
     read = spec.get("patch_temperature", False)
     if type(read) is not bool or (read and patches is None):
         raise ValueError("patch_temperature must be boolean and needs patches_m when enabled")
     duration = spec.get("duration_us", 0.)
     if not _number(duration) or duration < 0:
         raise ValueError("nonnegative finite duration_us required")
+    split = spec.get("split_feedback", False)
+    if type(split) is not bool or (split and not duration):
+        raise ValueError("split_feedback must be boolean and requires a positive duration_us when enabled")
     rtol = spec.get("rtol", 1e-9)
     if "rtol" in spec and (not duration or not _number(rtol) or not 100*np.finfo(float).eps <= rtol < 1):
         raise ValueError("rtol requires positive duration and 100 eps <= rtol < 1")
@@ -209,6 +213,14 @@ def response(case, patches, spec):
         forms = matrices(case, q, r, density=spec["density_kg_m3"], heat_capacity=spec["capacity_J_m3_K"],
                          conductivity=spec["conductivity_W_m_K"], film=spec["film_W_m2_K"],
                          after=after, patches=patches)
+    vertical = 0
+    if split:
+        if nodal:
+            from ._bow_elements import triple
+            grid = spec["grid"]
+            vertical = 1+triple(grid["heat_cells"])[2]*triple(grid["heat_order"], order=True)[2]
+        else:
+            vertical = q+1
     runs = dict(grid=dict(spec['grid'])) if nodal else {}
     observe = None
     if read:
@@ -220,7 +232,8 @@ def response(case, patches, spec):
                         damping=spec["mass_per_s"], ends_us=ends, observe=observe)
         if duration:
             from ._bow_ramp import integrate
-            runs[name] = integrate(case, duration, rtol=rtol, **settings)
+            runs[name] = integrate(case, duration, rtol=rtol,
+                                   vertical=vertical if name == "coupled" else 0, **settings)
         else:
             runs[name] = transient(case, **settings)
     runs["feedback_rad"] = [a["mean_change_rad"]-b["mean_change_rad"]

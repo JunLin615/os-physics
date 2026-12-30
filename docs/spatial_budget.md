@@ -1902,3 +1902,53 @@ on the central and outer upper rectangles over the first 0.25 µs.
 方程中积分同一组面信号，单位 mK µs。仅窗界清零，窗内切换结束时
 保留积分。额外坐标可能改变自适应时间步与浮点舍入。上述合成例
 首窗 0.25 µs 的中央和外侧上表面分别为 +22.56 与 +20.28 mK。
+
+### Which temperature variation drives feedback? / 哪部分温升改变倾角？
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.bow_feedback_terms
+python -m benchmarks.bow_feedback_terms --emit 2 2 | os-physics - --fields switch/coupled/windows/0/feedback_terms_rad,switch/feedback_rad
+```
+
+For a positive switch duration set `switch.split_feedback=true` on either
+thermal basis. Each coupled window reports three mean angular contributions
+in radians. At every instant split the coupled temperature change into
+the linear interpolant of the two whole-face means (`face_linear`),
+the residual cross-section mean profile (`interior`), and departures
+from each cross-section mean (`lateral`). For each part θ solve
+M q″ + D q′ + K(t) q = B θ from zero initial displacement and velocity
+with the same ramp and damping. Carry all three states through window
+boundaries, resetting only their exposure integrals. The three readings
+sum to coupled minus frozen up to integration and rounding error.
+They share one thermal history. Changing the thermal model requires
+solving it again. Extra states can change adaptive time steps.
+
+正历时切换时，两类温度基均可开启 `switch.split_feedback=true`。
+每个耦合窗给出三项窗均倾角，单位 rad。将每一时刻的耦合温度变化分成
+上下整面均值沿厚度的线性插值、截面均温与该插值之差、截面内相对均温的
+横向变化。每项分别驱动相同刚度历程及阻尼的力学方程，从零位移和零速度
+起算。跨窗保留三组响应状态，仅重置各自的曝光积分。除积分及舍入误差外，
+三项之和等于反馈减冻结。三项共用一次温度历程，改变热模型需重新求解。
+附加状态可影响自适应步长。
+
+For the same 0.5 µs synthetic ramp and first 0.25 µs exposure use
+Q3 displacement on n×n×2 cells and Q2 heat on m×m×3. Angles below
+are in µrad. ΔT is the upper center minus outer exposure mean in mK.
+固定上述合成切换与首窗，位移 Q3 用 n×n×2 格，温度 Q2 用 m×m×3 格。
+表中角度单位 µrad，ΔT 为顶面中央减外侧的窗均温差，单位 mK。
+
+| n | m | Face / 面均线性 | Interior / 厚度余项 | Lateral / 横向 | Sum / 合计 | ΔT |
+|---|---|---:|---:|---:|---:|---:|
+| 1 | 1 | −0.12325 | +0.11974 | +0.11753 | +0.11403 | +2.273 |
+| 1 | 2 | −0.12325 | +0.11974 | +0.11753 | +0.11403 | +2.275 |
+| 2 | 1 | −0.04680 | +0.06049 | +0.16659 | +0.18028 | +2.263 |
+| 2 | 2 | −0.04680 | +0.06051 | +0.10951 | +0.12322 | −1.242 |
+
+At n=2, refining heat reverses ΔT while the total angular feedback
+stays positive. The lateral term changes by −0.05708 µrad. The largest
+absolute discrepancy between the unrounded sum and `feedback_rad` is
+below 9e−18 rad. This checks superposition only. Spatial error remains
+open. n=2 时热网格加密让 ΔT 反号，反馈总角仍为正。横向项改变
+−0.05708 µrad。未取整三项之和与 `feedback_rad` 的最大绝对差小于
+9e−18 rad，仅核验线性叠加，空间误差未定。
