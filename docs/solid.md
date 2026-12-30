@@ -1011,3 +1011,16 @@ Failed screens stay unresolved. No continuum or fabrication guarantee.
 总力为这些下界的最大值，故最大值可查角点，最小值另用可行对偶下界和
 可达平面工况核查。逆缺陷及有理残差控制凝聚误差，角点残差除以一减收缩
 系数控制迭代误差。筛查不通过保持未决。未覆盖连续域和制造误差认证。
+
+For `benchmarks.replay_gap_switch`, repeat with `--subdivisions 0`, 1
+and 2. The 24, 96 and 384 point rules give almost identical force bounds
+over the entire box. Yet at the (+,+,+) corner the forces are 17.4502,
+17.4178 and 17.4297 N. The active shares by spring weight are 86.17%,
+82.65% and 82.11%. Equal stiffness per area makes these quadrature area
+shares. Counts alone ignore unequal weights. These differences do not
+bound the continuum error. This dense check limits depth to two.
+
+固定实体网格，仅把接触求积分成 24、96、384 点。整盒力范围几乎相同，
+但全正角点压紧力依次为 17.4502、17.4178、17.4297 N，按弹簧权重计受压
+占比 86.17%、82.65%、82.11%。本例单位面积刚度相同，占比对应求积面积，
+不能按点数直接估计。差值不界定连续域误差。稠密核查限两级细分。

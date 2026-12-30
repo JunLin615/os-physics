@@ -171,9 +171,9 @@ def audit(offset, steps=4, *, check=False):
     return at_gap(2.4e-6+offset*ulp(2.4e-6), steps, check=check, offset=offset)
 
 
-def at_gap(gap, steps=4, *, check=True, offset=None, diagnostic=refine):
+def at_gap(gap, steps=4, *, check=True, offset=None, diagnostic=refine, subdivisions=0):
     model = coupon()
-    model["anchors"]["right"]["stop"]["gap_m"] = gap
+    model["anchors"]["right"]["stop"].update(gap_m=gap, subdivisions=subdivisions)
     original = _stops.equilibrium
     row = dict(offset=offset, reference=reference(gap, True), gap_hex=gap.hex())
 

@@ -73,12 +73,15 @@ def _box(data, springs, gap, profiles, radius):
         residual = max(abs(v-max(x-dot(row, p), 0))+r+dot(err, p)
                        for x, v, r, row, err in zip(g, p, error, d, e))
         change = residual/(1-primal)
-        count = sum(v > change for v in p)
-        possible = sum(x-dot(row, p)+r+dot(err, p)+primal*change > 0
-                       for x, r, row, err in zip(g, error, d, e))
+        certain = [v > change for v in p]
+        possible = [x-dot(row, p)+r+dot(err, p)+primal*change > 0
+                    for x, r, row, err in zip(g, error, d, e)]
+        share = [dot(flags, springs)/sum(springs) for flags in (certain, possible)]
         force = dot(p, springs)
         delta = change*sum(springs)
-        return dict(signs=list(signs), at_least_active=count, at_most_active=possible,
+        return dict(signs=list(signs), at_least_active=sum(certain), at_most_active=sum(possible),
+                    weighted_active=[max(0., nextafter(float(share[0]), -inf)),
+                                     min(1., nextafter(float(share[1]), inf))],
                     compression_N=[max(0., nextafter(float(force-delta), -inf)),
                                    nextafter(float(force+delta), inf)])
 
@@ -96,7 +99,9 @@ def _box(data, springs, gap, profiles, radius):
                                max(row["compression_N"][1] for row in corners)], corners=corners)
 
 
-def study(gap_m, radius_m):
+def study(gap_m, radius_m, subdivisions=0):
+    if type(subdivisions) is not int or subdivisions not in (0, 1, 2):
+        raise ValueError("small dense study supports subdivision depths 0 to 2")
     if (not isfinite(gap_m) or not isfinite(radius_m) or radius_m < 0
             or Q(gap_m) < 3*Q(radius_m)):
         raise ValueError("use finite dimensions with gap >= 3 times nonnegative radius")
@@ -108,11 +113,13 @@ def study(gap_m, radius_m):
         return _box(data, _floats(stiffness), Q(gap), [[Q(1)]*len(stiffness), *profiles],
                     Q(radius_m))
 
-    return dict(at_gap(gap_m, diagnostic=diagnostic), gap_m=gap_m, radius_m=radius_m)
+    return dict(at_gap(gap_m, diagnostic=diagnostic, subdivisions=subdivisions),
+                gap_m=gap_m, radius_m=radius_m, samples=24*4**subdivisions)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--gap-m", type=float, default=2.3e-6)
     parser.add_argument("--radius-m", type=float, default=5.e-8)
+    parser.add_argument("--subdivisions", type=int, default=0)
     print(json.dumps(study(**vars(parser.parse_args())), allow_nan=False))
