@@ -48,3 +48,16 @@ class PressureStopping(unittest.TestCase):
         self.assertEqual(out["original_change"]["maximum_nrad"], [-2.]*2)
         for row in out["paths"].values():
             self.assertEqual(row["change"]["minimum_nrad"], [0.]*2)
+
+    def test_distinct_static_and_dynamic_controls(self):
+        cases = [ramp(i, .91e-6, 1.e-11) for i in (1, 2, 1, 2)]
+        cases[1]["initial_tolerance_N"] = 1.e-11
+        for r in cases[2:]:
+            r["dynamic_tolerance_N"] = 1.e-14
+        out = compare(*cases)
+        self.assertEqual(out["settings"][0], out["settings"][1])
+        self.assertEqual(out["settings"][2]["dynamic_tolerance_N"], 1.e-14)
+        for key in ("initial_tolerance_N", "dynamic_tolerance_N"):
+            bad = dict(cases[1], **{key: 1.e-13})
+            with self.assertRaisesRegex(ValueError, "stopping"):
+                compare(cases[0], bad, *cases[2:])

@@ -34,6 +34,16 @@ def sample_events(history):
     return events
 
 
+def start_motion(initial, run):
+    """Switch the cut law stopping criterion only after static equilibrium."""
+    if "dynamic_tolerance_N" in run:
+        value = run["dynamic_tolerance_N"]
+        if "cut_law" not in initial or not 0 < value < np.inf:
+            raise ValueError("positive dynamic force tolerance and cut law required")
+        initial["tolerance_N"] = value
+    return rest(initial)
+
+
 def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
               frozen=False, exponential=False, snapshots=None, max_iterations=12, tolerance_K=1.e-9,
               density=None, alpha_per_s=0., beta_s=0., max_updates=16, pressure_depth=None,
@@ -162,7 +172,9 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
     if pressure_depth is not None:
         result["pressure_depth"] = pressure_depth
     if density is not None:
-        previous = rest(initial)
+        previous = start_motion(initial, run)
+        if "cut_law" in initial:
+            result.update(dynamic_tolerance_N=initial["tolerance_N"])
         result.update(density_kg_m3=density, alpha_per_s=alpha_per_s, beta_s=beta_s,
                       max_updates=max_updates)
 
@@ -232,7 +244,12 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
                          outgoing_W=watts.clip(min=0).sum(), incoming_W=-watts.clip(max=0).sum(),
                          dissipation_WK=watts @ theta, **details))
 
-    record(0, law[1].sum())
+    static = {}
+    if initial is not None and "cut_law" in initial:
+        static["initial_contact"] = dict(residual_N=initial["initial_residual_N"],
+                                         updates=initial["initial_updates"],
+                                         force_N=initial["initial_stop_N"], tilt_nrad=tilt)
+    record(0, law[1].sum(), **static)
     if exponential:
         result["integrator"] = "matrix exponential"
         samples = exponential_samples(background+law[2], load, capacity, top, t, duration_s,
