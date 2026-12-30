@@ -3246,3 +3246,41 @@ modal bounds. The material and observable differ from the Ritz study.
 安装版独立对照使用各向同性 P1 网格 (6,3,3)，测点 (0.2,0.08,0.06) m。
 172 阶对全部 288 阶的误差为 0.0360、0.0122 nm，各分量均在给出的
 模态界内。材料和观测量均与 Ritz 对照不同。
+
+### Staggered transverse pulses / 横向双轴错时脉冲
+
+[Predeclared synthetic test · 合成留出预登记](https://github.com/JunLin615/os-physics/issues/94#issuecomment-8213405047)
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.base_probe_staggered
+```
+
+Keep the patch, damping, 480 Pa addition along z and 172-mode cut above.
+Interpolate the y and z base accelerations (0,1,0,−0.6,0,0) and
+(0,0,−0.8,0,0,0) m/s² at (0,2,5,8,13,40) ms. Start from mechanical
+rest with (+40,−25) nm on the sensor. Its contribution to the window
+mean on [a,b] is the initial vector times
+τ exp(−a/τ) [1−exp(−(b−a)/τ)]/(b−a), τ = 5 ms.
+It cancels only when both models carry the same initial reading through
+all windows. Matrix exponentials and 35-digit pole residues agree within
+10⁻¹⁷ m using the same binary64 modes and projections.
+
+固定上述测区、阻尼、沿 z 增强 480 Pa 和 172 阶。在 (0,2,5,8,13,40) ms
+线性插值 y、z 基座加速度 (0,1,0,−0.6,0,0)、(0,0,−0.8,0,0,0) m/s²。
+结构静止起步，传感器初值 (+40,−25) nm，τ = 5 ms。上式为初值对各窗
+均值的贡献，两模型都延续相同初值时该项抵消。共用双精度模态和投影，
+矩阵指数与 35 位留数法差异小于 10⁻¹⁷ m。
+
+| Window / 窗 ms | Initial / 初值贡献 y,z nm | 172 minus full (14,7,7) / 差 y,z nm | Norm / 范数 nm |
+|---|---|---|---:|
+| 0–4 | +27.534, −17.208 | −2.080, +0.084 | 2.082 |
+| 4–11 | +9.672, −6.045 | −0.655, +2.138 | 2.236 |
+| 11–33 | +0.995, −0.622 | +9.659, −8.598 | 12.931 |
+
+The third window fails 10 nm even though each component alone is below
+10 nm. The tail contributes (+0.729,+0.301) nm and the spatial change
+(+8.931,−8.899) nm. This holdout is consumed. The comparison provides
+no continuum error bound or measurement.
+
+第三窗两分量分别低于 10 nm，合成却越限。尾项 (+0.729,+0.301) nm，
+空间项 (+8.931,−8.899) nm。该留出已使用，未界定连续体误差，无实测。

@@ -18,7 +18,7 @@ COUNT = 172
 LIMIT = 1e-8
 
 
-def ritz(p, count=None):
+def patch_modes(p, count=None):
     m, k, load, read = analytic(p)
     k += 480.*directional(p, 90.)
     square, modes = eigh(np.asarray(k, float), np.asarray(m, float))
@@ -28,7 +28,12 @@ def ritz(p, count=None):
         _check_count(count, square)
     side = read.reshape(3, -1)[[0, 2, 1]].ravel()
     projection = np.asarray([side, read], float) @ modes
-    force = np.outer(-DRIVE, np.asarray(load[:, 1], float) @ modes)
+    return square, projection, np.array([np.asarray(load[:, j], float) @ modes for j in (1, 2)])
+
+
+def ritz(p, count=None):
+    square, projection, loads = patch_modes(p, count)
+    force = np.outer(-DRIVE, loads[0])
     means = np.empty((len(square), 2))
     for i, value in enumerate(square):
         means[i] = reference([value], [1.], force[:, i:i+1], TIMES, .005, WINDOWS.ravel(), 35)
