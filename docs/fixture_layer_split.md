@@ -2611,3 +2611,44 @@ does not identify the real mounting stiffness or bound mesh error.
 [0.152, 0.198] 变至 [−5.569, −5.523]。后者扣俯仰后为
 [−9.636, −6.524]，面读数扣俯仰后仍为正 [60.077, 93.076]。
 反号只针对假定支承，未识别真实安装刚度，也不界定网格误差。
+
+### Active and advancing area / 接触及继续压入面积
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.fixture_mass_tube --local --contact-history --width-nm .1 --levels 32 --cut-depth 10 --equilibrium
+```
+
+The contact object reports time means over 0.5–1.5 µs. Active means
+strictly positive penetration. Advancing requires positive normal velocity
+there at the same time. Velocity limits cover the **whole** shoe in the
+direction of penetration, including detached points. They describe material
+motion, not the lateral speed of the contact front.
+
+Use the dense velocity state in physical seconds. Its error in the mass norm
+is bounded by the energy comparison on each time piece. Apply the same local
+trace gains as for displacement. For the damped path add baseline and
+increment before taking time Bernstein extrema, and sum both error radii.
+Subdivide the two enclosed P2 fields together. At the finest level bound
+their positive intersection from above by the smaller positive area and
+from below by the sum minus the triangle area, clipped at zero. Weight by
+the gate overlap of each piece.
+
+contact 给出 0.5–1.5 µs 内的时间均值。接触要求穿透量严格为正，继续压入
+还要求该处同时具有正法向速度。速度范围覆盖整块鞋面，包括开离点，正向
+为压入方向。该速度描述材料运动，不代表接触前沿横向速度。
+
+直接使用以秒为时间单位的速度状态，以每段能量比较约束质量范数下的误差，
+沿用位移的局部迹增益。有阻尼轨迹先加基准与增量再取时间 Bernstein 极值，
+误差半径相加。两个 P2 场在同一位置同步细分，末级三角形内的共同正面积
+上界取两正面积较小值，下界取两者之和减三角形面积后与零取大。按每段
+与曝光窗的重叠时长加权。
+
+In the synthetic two-layer damped case at β=18 ns the mean active area
+is 7.7232–7.7349 mm², of which 4.4226–6.3449 mm² is advancing. The
+normal velocity error allowance reaches 36.91 µm/s. The baseline and
+damped intervals overlap. These conditional estimates exclude spatial
+discretization and roundoff.
+
+合成二层 β=18 ns 加质量阻尼时，平均接触面积 7.7232–7.7349 mm²，其中
+继续压入 4.4226–6.3449 mm²。法向速度误差额度达 36.91 µm/s。基准和
+加阻尼区间重叠，条件估计不含空间离散及舍入。
