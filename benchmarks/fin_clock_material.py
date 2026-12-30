@@ -15,8 +15,10 @@ from os_physics import solve
 FIELDS = ("axial_W_m_K", "capacity_J_m_K", "side_W_m_K")
 
 
-def material_box(rod, frequency, relative, degree=12, *, return_hull=False):
+def material_box(rod, frequency, relative, degree=12, *, return_hull=False, sharp=False):
     """Hold geometry and probes fixed, enclose independent rod coefficients."""
+    if type(sharp) is not bool:
+        raise ValueError("sharp must be boolean")
     if not np.isfinite(relative) or not 0 <= relative < 1:
         raise ValueError("relative radius must be in [0,1)")
     centre, nominal = ports(rod, frequency, degree)
@@ -39,6 +41,15 @@ def material_box(rod, frequency, relative, degree=12, *, return_hull=False):
     left = np.sqrt(1/(length*h)+length/k)
     traces = np.array([np.sqrt(1/p["contact_W_K"]+1/(h*np.diff(p["span_m"])[0]))
                        for p in rod["probes"]])
+    if sharp:
+        # The endpoint evaluator in the nominal rod energy has a cosh
+        # representer. Its squared norm also bounds every interior trace.
+        loss = h+2*np.pi*frequency*rod["capacity_J_m_K"]
+        trace_sq = 1/(np.sqrt(k*loss)*np.tanh(length*np.sqrt(loss/k)))
+        left = np.sqrt(trace_sq)
+        traces = np.array([np.sqrt(1/p["contact_W_K"]+
+                                   min(trace_sq, 1/(loss*np.diff(p["span_m"])[0])))
+                           for p in rod["probes"]])
     rest = left*traces*(np.sqrt(2)/(1-relative))**3*len(FIELDS)*relative**2
     if return_hull:
         if not np.all(centre):
@@ -49,7 +60,8 @@ def material_box(rod, frequency, relative, degree=12, *, return_hull=False):
     return centre, nominal, edge, rest
 
 
-def compare(relative=1e-7, budget=128, *, coherent=False, check_lp=False, trial=False):
+def compare(relative=1e-7, budget=128, *, coherent=False, check_lp=False, trial=False,
+            sharp=False):
     """Keep the generated targets nominal, vary material on the fitted side."""
     if type(trial) is not bool or (trial and not coherent):
         raise ValueError("trial requires coherent material corners")
@@ -69,7 +81,7 @@ def compare(relative=1e-7, budget=128, *, coherent=False, check_lp=False, trial=
         f = frequencies[i]
         readings = target(run, i, ref[i], *clock)
         data.append(readings)
-        box = material_box(rod, f, relative, return_hull=coherent)
+        box = material_box(rod, f, relative, return_hull=coherent, sharp=sharp)
         z, nominal, edge, rest = box[:4]
         if coherent:
             hulls.append((box[4][[1, 0]], box[5][[1, 0]]))
@@ -99,7 +111,7 @@ def compare(relative=1e-7, budget=128, *, coherent=False, check_lp=False, trial=
     if trial:
         from benchmarks.fin_clock_trial import recover
         extra["material_trial"] = recover(rod, runs, relative, filters, data, hulls, allowance, FIELDS)
-    return dict(**extra, coherent=coherent, relative=relative, fields=FIELDS, clocks=clocks, controls=controls,
+    return dict(**extra, sharp=sharp, coherent=coherent, relative=relative, fields=FIELDS, clocks=clocks, controls=controls,
                 target_allowance_uK=allowance, generated=result,
                 trial_upper_uK=result["best"]["residual_uK"]+allowance)
 

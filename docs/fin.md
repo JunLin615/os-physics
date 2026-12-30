@@ -3039,3 +3039,45 @@ exclude 1 µK conditionally, smallest checked LP 1.00005877 µK. At 60
 and 65 ppm, 17 and 19 boxes remain pending, trial upper values 1.006072
 and 1.001835 µK. 默认 128 盒预算，50 ppm 时 71 盒 36 叶均条件排除
 1 µK。60 和 65 ppm 分别剩 17 和 19 盒待判，两组试值也未过门槛。
+
+### Frequency-dependent trace factors / 随频率变化的迹因子
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror - <<'PY'
+from benchmarks.fin_clock_material import compare
+for e in (6e-5, 6.4e-5, 6.5e-5, 6.72e-5):
+    row = compare(e, coherent=True, check_lp=True, trial=True, sharp=True)
+    box = row["generated"]
+    print(e, box["visited"], box["pending"], box["smallest_excluded_lp_uK"],
+          row["material_trial"]["upper_uK"])
+PY
+```
+
+Only change the trace factors in the interior remainder of the
+material hull. In the nominal K+ωM norm the rod contributes axial
+conduction k and effective loss H = h+ωc. Write λ = √(H/k). Evaluation
+at the left endpoint has representer cosh(λ(L−x))/(kλ sinh(λL)) by
+integration by parts. Its squared norm T is coth(λL)/(kλ). The squared
+norm at x is cosh(λx) cosh(λ(L−x))/(kλ sinh(λL)) ≤ T. Thus the average
+over a contact of width b has squared norm at most min(T,1/(bH)).
+Use √T for the input and √(1/G+min(T,1/(bH))) for a bead, with the
+contact jump estimated separately in the same energy.
+
+仅改材料凸包内点余量的迹因子。标称能量 K+ωM 下，杆体等效散热项为
+H=h+ωc，令 λ=√(H/k)。分部积分可得上述左端取值的表示函数，其范数
+平方 T 为端点函数值，也是内部点范数平方上界。宽度 b 上均值的范数平方
+再与 1/(bH) 取小。输入端因子为 √T，测点另计接触温差并按上式合并。
+
+| ε (ppm) | Visited / pending · 已访 / 待判 | Smallest excluded LP µK / 最小排除值 | Trial upper µK / 试值上界 |
+|---|---|---|---|
+| 60 | 49 / 0 | 1.000631 | 1.006072 |
+| 64 | 67 / 0 | 1.000038 | 1.002683 |
+| 65 | 128 / 21 | 1.000001 | 1.001835 |
+| 67.2 | 128 / 19 | 1.000001 | 0.999970 |
+
+Under the preceding numerical assumptions the 64 ppm box excludes a
+fit within 1 µK while a specific 67.2 ppm rod fits. The 65 ppm case
+remains unresolved. Minimum LP values refer only to excluded leaves.
+沿用前述数值假设，64 ppm 盒条件排除 1 µK，67.2 ppm 已有具体合成见证。
+65 ppm 仍未决。最小排除值仅指被排除的叶盒。
