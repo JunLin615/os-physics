@@ -3044,3 +3044,30 @@ or energy repair. Keep the signed values.
 各轴二分，逐个细节点施加单位温升。原始加权平均在舍入范围内非负，
 两种权重的原始拟合均至少有一次低于 −0.01 K。即使无热演化和储热
 补偿，拟合本身也可能造成负温升。保留符号。
+
+### Integrating across nonmatching cells / 非匹配单元交叠积分
+
+```sh
+python -Werror -m unittest discover -s tests -p test_partner_moments.py
+python -Werror -m benchmarks.shoe_partner_return /tmp/paired52.json --strip-order 6 --transfer overlap
+python -Werror -m benchmarks.shoe_partner_return /tmp/paired52.json --strip-order 6 --transfer overlap --lumped
+```
+
+Scale each brick to the unit cube. Split each fine tetrahedron at the
+two coordinate ordering planes of each target simplex. For a piece of
+volume V the P1 product integral uses V (1 + δᵢⱼ) / 20. This gives the
+cross matrix B and coarse Gram matrix G, divided by the brick volume.
+Average uses B divided by row sums of G, fit uses G⁻¹B. Each conserves
+heat without a uniform repair because each basis sums to one. Only average
+has nonnegative weights by construction. Also save six exact-in-arithmetic
+P1 means per body in mechanical cell order, shoe first. Check an internal
+depth kink against one-dimensional integrals over ordered coordinates.
+These checks concern interpolation and integration, not PDE convergence.
+
+将两体分别归一化到单位立方体。按每个目标单元的两个坐标排序面分割
+细四面体。体积 V 的子块上，P1 基函数乘积积分为 V (1 + δᵢⱼ) / 20。
+将交叉矩阵 B 和粗网格格拉姆矩阵 G 除以整块体积。平均法将 B 各行除以
+G 对应行和，拟合法取 G⁻¹B。因各套基函数之和恒为一，两法无需均匀
+补偿即守热，仅平均法的构造保证权重非负。另按力学单元顺序保存靴体、
+平板各六个 P1 体平均值，除舍入外精确。用有内部折点的深度分布与
+排序坐标的一维积分核对。仅检验插值和积分，未证明热方程收敛。
