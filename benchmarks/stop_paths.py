@@ -98,6 +98,12 @@ def study(layers=1, load_N=.5, corner=(1, 1), exact=False):
     loads = np.zeros_like(x)
     node = s["nodes_m"].index([.02, .01*corner[0], .01*corner[1]])
     loads[node, 0] = load_N
+    return reequilibrate(s, loads, exact)
+
+
+def reequilibrate(s, loads, exact=False):
+    """Peak state and symmetric reversal on the synthetic P1 coupon."""
+    x = np.array(s["nodes_m"])
     material = dict(s["materials"][0])
     law = solid._expansion(material)
     fixed = s["fixed"]+list(dict(s["prescribed_m"]))
