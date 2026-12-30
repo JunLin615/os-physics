@@ -364,3 +364,43 @@ N=1024 时部分和 6.679654 K，余项小于 15 µK。正面八段深度四层�
 均匀和双向二次分级四面体结果分别为 4.002 和 5.119 K，给定热流下
 存在明显空间偏差。余项估计不含浮点舍入，仅适用本级数，不能限定
 非线性转折位置。
+
+## Symmetric film on the cosine kernel / 余弦热核上的对称膜层
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+for k in 64 128 256; do
+  python -m benchmarks.feedback_solid_film --modes "$k" --m 1 2 4 6 8
+done
+```
+
+Restrict the reflected square to profiles even about both center lines.
+Use m × m equal cells per quadrant and check diagonal reflection to
+1e−7 K. Average each normalized cosine over source and sensing cells.
+Use absorption at the cell mean and constant flux per cell. Half the
+incident watts reach the physical triangle. For thermal kernel G, local
+absorptance vector A and rises d, solve d = P G A(d) with prescribed
+arithmetic mean of d, eliminating incident power P. Differentiate the
+bordered system for dP/d(mean rise). Refine sign changes of that slope
+and of P−4 W only between adjacent resolved starts.
+
+Scan 301 to 320.5 K by 0.5 K. At 256 modes per index, m=6 gives a
+second local maximum at 4.003513 W with two 4 W mean temperatures
+317.480557 and 317.613132 K. At m=8 this maximum drops to 3.997292 W
+and no crossing is found in the scan. The cell model and the cosine
+truncation both matter. Mean temperature differs from nodal peak. No
+asymmetric branches, geometric feedback, global isolation or stability
+analysis here. Failed continuation or unsampled extrema can hide roots.
+
+反射方柱仅取关于两条中线均对称的温度分布，每象限 m × m 等格，
+对角线反射误差检查至 1e−7 K。源格、测格分别对归一化余弦求平均。
+用格均温计算吸收率，每格热流均匀。实际三角区截获总入射功率的一半。
+热核 G、局部吸收率 A、温升 d 满足 d = P G A(d)。给定 d 的算术平均，
+消去入射功率 P。对增广系统求导得 P 对平均温升的斜率。仅在相邻
+已求得的初值间细化斜率及 P−4 W 的变号。
+
+301 至 320.5 K 每隔 0.5 K 扫描，各指标截至 256。m=6 第二个局部峰值
+4.003513 W，4 W 下得到均温 317.480557、317.613132 K。m=8 峰值降至
+3.997292 W，扫描未检出交点。热格数和级数截断均会影响结果。均温和
+节点峰温不同。未覆盖非对称解、几何反馈、全域隔离或稳定性，接续失败
+或漏采极值均可能漏根。
