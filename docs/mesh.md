@@ -2396,3 +2396,35 @@ physical model errors remain open.
 和两端点。抛物线反演在变换值和算术精确时，标定及补测的求积误差
 至多 5.588、0.998 pK。保留双路径差异及原 1 µK，9.8/9.9 µs 余量
 分别为 +20.656/−97.350 nK。空间、线性求解、浮点与物理模型误差未决。
+
+### Coupled follow-up clock / 补测共用时钟
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for r in 0 1e-9 5e-9; do
+  python -m benchmarks.panel_joint_readout ../shared.json ../a-pulse.json ../b-pulse.json --jumps .009 .008 --offset .00015 --fraction 0 --neighborhood 5e-8 5e-8 1e-5 5e-8 1.00007503470284e-6 --spread-radius-s 9.8e-6 --calibration-step-K 9.029294081348021e-11 --causal --clock-rate "$r"
+done
+```
+
+Multiply nominal follow-up sample, jump and cutoff times by one
+factor in [1−r,1+r] per hypothesis. Keep the original independent
+residuals in physical seconds and the preceding inversion costs.
+Only ordered events are modeled. Scale the clock before perturbing
+the lag and residual times. A step of nominal age a can move to age
+a+r|a| before residuals. For the common rate derivative, each active
+age is at most the sample time. Each sign of the step coefficients
+sums in magnitude to at most the largest gain. With nonnegative
+step slopes this costs at most (2000/41) times gain times sample
+time times r in kelvin, reduced by the visible exponential mass in
+the causal fit. The clock cost also enters the uniform estimate.
+At 0, 1 and 5 parts per billion the conditional causal margins are
++20.656, +16.195 and −1.649 nK. The last is unresolved. Calibration
+clocks and rate changes during a pulse are outside this comparison.
+
+每个假设内补测采样、跳变和停热标称时刻同乘 [1−r,1+r] 内的系数，
+再按物理秒计独立余差及滞后变化，保留上节反演代价。仅考虑事件有序
+的情形。阶跃标称时长 a 最多变到 a+r|a|，另加余差。共用速率导数
+中，已触发项时长不超过采样时刻，同号阶跃系数的绝对值之和不超过
+最大增益。由非负斜率，统一代价为 2000/41 乘最大增益、采样时刻和
+r，因果拟合再按可见指数质量缩减。速率变化 0、1、5 ppb 时条件余量
+为 +20.656、+16.195、−1.649 nK，末项未决。未含标定钟差和脉冲内变速。
