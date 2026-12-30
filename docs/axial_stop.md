@@ -1,0 +1,65 @@
+# Uniform axial stop / 均匀轴向限位
+
+After installation, copy [the example](../examples/axial_stop.json),
+edit the dimensions and rerun. The Python entry is
+`os_physics.solve(case)`. Give a source description and SI inputs as
+in the example. Times start at zero and increase. They are output
+requests, independent of internal adaptive steps. Use BDF or Radau
+and set rtol (default 1e−8). Change cells separately.
+
+```sh
+os-physics examples/axial_stop.json --fields touch_s,history/1/gap_m,history/4/compression_N,history/4/residual_J
+```
+
+A uniform rod starts unstressed at initial_K. The fixed end x=0 and
+sides are insulated. The end x=L faces a warmer constant bath across a
+nonnegative gap. Assume axial motion only, uniform cross sections, small
+strain, constant properties and instantaneous mechanical equilibrium.
+Allow free lateral contraction. No lateral contact variations, inertia,
+friction, unloading or cooling. Zero gap means initial touch. A null
+touch_s means no touch detected through the last request. With zero
+background conductance, initial pressure and heat input both stay zero.
+
+For compression p and axial expansion coefficient α, strain is
+α(T−T₀)−p/E. Travel is the axial integral. Above the mean rise
+gap/(αL), pressure increases at S = αL/(1/stiffness + L/E) Pa/K.
+The bath conductance per area is background + slope × p. The inward
+flux uses the half-cell resistance in series. Integrate cell temperatures
+from time zero, restart at first touch, and include reversible heating
+αT dp/dt. See [the derivation and independent integral](reproduce.md#after-first-touch--首触之后).
+Nonpositive effective capacity during heating and flow reversal stop
+the calculation.
+
+Temperatures are cell-centred in K. Displacements at edges are in m,
+positive toward the stop. Face temperature is reconstructed. Report
+positive compression and inward heat. Energy since zero should satisfy
+sensible_J = inward_J + reversible_inward_J. The residual uses the
+analytical pressure integral. Closure alone cannot establish accuracy.
+
+| Cells / 格数 | First touch / 首触 s | Force / 6 秒末力 N |
+|---:|---:|---:|
+| 32 | 3.816904 | 186.64984 |
+| 64 | 3.813682 | 186.96843 |
+| 128 | 3.812877 | 187.04800 |
+| 256 | 3.812675 | 187.06788 |
+
+The [detached series](reproduce.md#is-the-contact-physical--连续体是否接触)
+gives 3.812608 s. At 2.5 s the 64-cell gap error is 0.417 nm, above
+the example 0.2 nm target. 128 cells meet it. The transformed flux
+calculation gives 187.07450 N at 2048 steps. The separate post-touch
+cell benchmark starts from analytical onset, whereas this solver carries
+its own spatial error across touch. No general error bound is implied.
+
+安装后修改示例，按上方命令运行。参数用国际单位，说明材料与接触律来源。
+输出时刻从零递增，求解器自行选步。取恒物性、等截面、小应变和准静态
+轴向运动，允许自由横向收缩。固定端和侧面绝热，另一端经非负间隙面对
+恒定较暖热浴。压力使换热系数线性增加，端面另计半格热阻。不含横向
+接触变化、摩擦、惯性、卸载和降温。间隙为零表示初始接触，首触时间
+为空表示末时刻前未检出。背景热导为零则始终无热流与压力。
+
+从零时刻起算，首触时切换方程，计入可逆热。温度在格心，位移在格边，
+朝限位为正，端面温度由热流重建。压缩与向内热量为正。热账核对显热
+等于入热加可逆项。解析首触约 3.812608 秒，64 格在 2.5 秒间隙偏差
+0.417 纳米，未达示例 0.2 纳米目标，128 格达到。独立热流积分 2048 步
+给出 6 秒末力约 187.07450 牛。只从首触起算的分格对照用解析首触，
+本模型从冷态保留离散误差。均为合成结果，无通用误差上界。
