@@ -3690,3 +3690,34 @@ can underflow. Region input conditioning checks are unchanged.
 及三、六格的 102、160 个浮点叶片。仅三格有两个零叶片。按所存节点有理
 裁切，两组各 12 个目标都完整覆盖。浮点裁切仍可能移动顶点，末次换算与
 物理权重仍可能下溢，输入子区域的病态检查保持原样。
+
+### One peak for the entire mesh / 整体峰带
+
+With `peak_band_Pa`, read `mechanics.stress_extrema.global_bands`.
+The three scores are maximum principal stress, **negative** minimum
+principal stress (no clipping at zero), and von Mises stress using the
+cell's primary method. Subtract the difference between mesh and cell
+peaks from the allowance. A negative remainder excludes that cell.
+Each candidate lists its zero-based cell and volume interval. Within
+each piece use the larger of the anchor and support lower estimates,
+including opposite tails for norms. Sum volumes across interiors,
+retaining both sides at material discontinuities. Storing the fields
+until the global peak is known costs memory linear in overlay size.
+
+Run `OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.layer_crossing`.
+For the cold rod a 350 kPa allowance below 7 MPa includes the last
+1 mm, or 100 mm³, for tension and von Mises. The local bands sum to
+200 mm³. In the heated rod the global von Mises interval is about
+0.01121–0.39784 mm³ at three slabs and 0.01121–0.36476 mm³ at six.
+Both contain only contributions from two candidate cells. These are
+geometric estimates for the discrete field, excluding roundoff,
+constitutive and spatial discretization errors.
+
+指定 peak_band_Pa 后，global_bands 分别按最大主应力、最小主应力的相反数
+（不截零）和逐格首选算法的等效应力计算。整体与本格峰值之差从带宽扣除，
+余量非负的候选格给出从零计的编号与体积区间。逐叶取锚点及支撑内界的较大者，
+范数计双尾。沿异材界面保留两侧，按内部体积相加。需要暂存场，内存随叶数
+线性增长。上式冷杆 350 kPa 带在末端 1 mm，拉应力和等效应力整体体积
+100 mm³，逐格局部带之和 200 mm³。热态等效应力三、六格均只有两个候选格，
+整体约 0.01121–0.39784、0.01121–0.36476 mm³。限离散场几何估计，
+未计舍入、本构及空间误差。

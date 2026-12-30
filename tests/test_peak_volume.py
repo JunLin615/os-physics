@@ -87,3 +87,17 @@ class PeakVolume(unittest.TestCase):
         self.assertAlmostEqual(volume, 5/32)
         zero = _support_volume(np.zeros(4), field*0, np.ones(1), 0., "tensor", paired=True)
         self.assertEqual(zero, 1.)
+
+    def test_global_signed_constant_and_ties(self):
+        from os_physics._thermal_extrema import _global_band
+        for sign, kind in ((1, "tension"), (-1, "compression")):
+            rows = []
+            for j, level in enumerate((-2., -3., -2.)):
+                data = np.zeros((4, 6))
+                data[:, :3] = sign*level
+                rows.append((j, np.full(4, level), data, np.array([1.]), kind))
+            band = _global_band(rows, 0.)
+            self.assertEqual(band["peak_score_Pa"], -2.)
+            self.assertEqual([c["cell"] for c in band["candidates"]], [0, 2])
+            self.assertEqual(band["volume_inner_outer_m3"], [2., 2.])
+            self.assertEqual(_global_band(rows, 1.)["volume_inner_outer_m3"], [3., 3.])

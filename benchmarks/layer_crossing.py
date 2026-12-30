@@ -52,7 +52,8 @@ def run(n, heated):
         supported[key] = [r[key]["near_peak"]["supported_inner_m3"] for r in records]
         if key != "principal_max":
             absolute[key] = [r[key]["near_peak"]["absolute_inner_m3"] for r in records]
-    return dict(absolute_m3=absolute, supported_m3=supported, points=points, recovered_Pa=independent, max_difference_Pa=error,
+    return dict(global_bands=fields["stress_extrema"]["global_bands"],
+                absolute_m3=absolute, supported_m3=supported, points=points, recovered_Pa=independent, max_difference_Pa=error,
                 bands_m3=bands, analytic_m3=None if heated else reference)
 
 

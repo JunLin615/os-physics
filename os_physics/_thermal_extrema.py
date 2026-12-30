@@ -47,7 +47,7 @@ def _fraction(values):
     return (b/(b-a)*_fraction(rest+[b]) + (-a)/(b-a)*_fraction(rest+[a]))
 
 
-def _band_volume(score, field, volumes, allowance, kind):
+def _band_volume(score, field, volumes, allowance, kind, *, combine=False):
     """Inner and outer volumes for a convex, positively homogeneous score."""
     gap = (score.max()-score).reshape(-1, 4)
     keep = gap.min(axis=1) <= allowance
@@ -67,9 +67,16 @@ def _band_volume(score, field, volumes, allowance, kind):
     # negative width from last-bit subadditivity defects.
     inner_gap = np.maximum(inner_gap, gap[:, None, :])
     lower = upper = 0.
-    for volume, outer, inner in zip(volumes[keep], gap, inner_gap, strict=True):
-        upper += volume*_fraction(list(allowance-outer))
-        lower += volume*max(_fraction(list(allowance-row)) for row in inner)
+    if combine:
+        _, projected = _projections(score, field, allowance, kind)
+        tails = _support_fractions(score, allowance, kind, projected, gap)
+    for i, (volume, outer, inner) in enumerate(zip(volumes[keep], gap, inner_gap, strict=True)):
+        high = _fraction(list(allowance-outer))
+        low = max(_fraction(list(allowance-row)) for row in inner)
+        if combine:
+            low = max(low, min(high, tails[i]))
+        upper += volume*high
+        lower += volume*low
     return [float(lower), float(upper)]
 
 
@@ -95,28 +102,50 @@ def _projections(score, field, allowance, kind):
     return active, projected
 
 
-def _support_volume(score, field, volumes, allowance, kind, *, paired=False):
-    """Select one direction per piece. Only opposite norm tails can be added."""
-    active, projected = _projections(score, field, allowance, kind)
+def _support_fractions(score, allowance, kind, projected, gap, paired=None):
     peak = score.max()
-    outer = score.reshape(-1, 4)[active, None, :]
+    norm = kind in ("strain", "tensor")
+    if paired is None:
+        paired = norm
+    if paired and not norm:
+        raise ValueError("absolute projections require a norm")
+    if paired and allowance >= peak:
+        return np.ones(len(projected))
 
     def residual(values):
-        return allowance-(peak-np.minimum(values, outer))
+        return allowance-np.maximum(peak-values, gap[:, None, :])
 
     positive = residual(projected)
     if not paired:
-        return float(sum(volume*max(_fraction(list(row)) for row in rows)
-                         for volume, rows in zip(volumes[active], positive, strict=True)))
-    if kind not in ("strain", "tensor"):
-        raise ValueError("absolute projections require a norm")
-    if allowance >= peak:
-        return float(volumes.sum())
+        return [max(_fraction(list(row)) for row in rows) for rows in positive]
     # Opposite signs are disjoint at a strictly positive threshold.
     negative = residual(-projected)
-    return float(sum(volume*max(_fraction(list(a))+_fraction(list(b))
-                                for a, b in zip(pos, neg, strict=True))
-                     for volume, pos, neg in zip(volumes[active], positive, negative, strict=True)))
+    return [max(_fraction(list(a))+_fraction(list(b))
+                for a, b in zip(pos, neg, strict=True))
+            for pos, neg in zip(positive, negative, strict=True)]
+
+
+def _support_volume(score, field, volumes, allowance, kind, *, paired=False):
+    """Select one direction per piece. Only opposite norm tails can be added."""
+    active, projected = _projections(score, field, allowance, kind)
+    gap = score.max()-score.reshape(-1, 4)[active]
+    fractions = _support_fractions(score, allowance, kind, projected, gap, paired)
+    return float(sum(volume*f for volume, f in zip(volumes[active], fractions, strict=True)))
+
+
+def _global_band(records, allowance):
+    """Use a shared peak, preserving each cell's own constitutive law."""
+    peak = max(score.max() for _, score, *_ in records)
+    cells = []
+    for j, score, field, volumes, kind in records:
+        local = allowance-(peak-score.max())
+        if local < 0:
+            continue
+        interval = _band_volume(score, field, volumes, local, kind, combine=True)
+        cells.append(dict(cell=j, volume_inner_outer_m3=interval))
+    total = np.sum([c["volume_inner_outer_m3"] for c in cells], axis=0)
+    return dict(peak_score_Pa=float(peak), allowance_Pa=allowance,
+                volume_inner_outer_m3=total.tolist(), candidates=cells)
 
 
 def _limits(specs):
@@ -185,6 +214,7 @@ def resolve(mesh, options, fields, pieces, limits=None, peak_band_Pa=None):
     mids = {tuple(edge): value for edge, value in
             zip(fields.get("mid_edges", []), fields.get("mid_displacement_m", []), strict=True)}
     results = []
+    global_bands = {}
     gap = 0.
     for j, ids in enumerate(cells):
         if not pieces[j]:
@@ -241,6 +271,10 @@ def resolve(mesh, options, fields, pieces, limits=None, peak_band_Pa=None):
             else:
                 bands.append((peak, vm, stress, "tensor"))
             for record, score, field, kind in bands:
+                name = {"tension": "principal_max", "compression": "negative_principal_min",
+                        "strain": "von_mises_max", "tensor": "von_mises_max"}[kind]
+                if not (isotropic and kind == "tensor"):
+                    global_bands.setdefault(name, []).append((j, score, field, volumes, kind))
                 box = _near_peak(where, stress, score, peak_band_Pa)
                 box["volume_inner_outer_m3"] = _band_volume(
                     score, field, volumes, peak_band_Pa, kind)
@@ -252,6 +286,9 @@ def resolve(mesh, options, fields, pieces, limits=None, peak_band_Pa=None):
                     box["absolute_inner_m3"] = max(box["supported_inner_m3"], min(outer, paired))
                 record["near_peak"] = box
     report = dict(cells=results, mean_difference_Pa=gap)
+    if global_bands:
+        report["global_bands"] = {key: _global_band(rows, peak_band_Pa)
+                                  for key, rows in global_bands.items()}
     if specs:
         report["covered_m3"] = float(covered)
         report["above"] = {}
