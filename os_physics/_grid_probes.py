@@ -39,9 +39,26 @@ def _series(grid, geometry, limits, counts, result, extra_power_W, lag):
     bath = faces[face]["temperature_K"]
     if not np.isscalar(bath):
         raise ValueError("series needs a constant face temperature")
+    # An insulated cosine direction contributes only its constant mode
+    # when either the source history or the box spans it uniformly.
+    def uniform(values, axis):
+        field = np.asarray(values, float).reshape(shape, order="F")
+        return np.all(field == np.take(field, [0], axis=axis))
+
+    reduced = {}
     matrices = []
     waves, omitted, fraction = [], [], 1.
     for axis, (n, d, m, (lo, hi)) in enumerate(zip(shape, geometry["spacing_m"], counts, limits)):
+        if axis != fixed:
+            if lo == 0 and hi == n:
+                reduced["xyz"[axis]] = "probe"
+            elif uniform(source, axis) and (extra_power_W is None or all(
+                    uniform(v, axis) for v in extra_power_W)):
+                reduced["xyz"[axis]] = "source"
+            if "xyz"[axis] in reduced:
+                matrices.append(np.full((1, n), 1/n))
+                waves.append(np.zeros(1))
+                continue
         # Probe endpoints are in cell units from the lower corner.
         if axis == fixed and face[1] == "+":
             lo, hi = n-hi, n-lo
@@ -71,7 +88,9 @@ def _series(grid, geometry, limits, counts, result, extra_power_W, lag):
         tail = np.linalg.norm(power)/np.sqrt(source.size*fraction)/cutoff
         return rhs/stiffness, float(tail)
 
-    row = dict(modes_xyz=list(counts), fixed_face=face)
+    row = dict(modes_xyz=list(counts), fixed_face=face,
+               effective_modes_xyz=[len(w) for w in waves], reduced_axes=reduced,
+               omitted_lower_per_m2=float(min(omitted)))
     if "times_s" not in result:
         modes, tail = project(source)
     else:

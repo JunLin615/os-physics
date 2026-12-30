@@ -626,3 +626,34 @@ indicated_radius_K，仅限级数截断。在 1 ns，10 nm 热网格每段一步
 2.41467 ± 0.00223 mK。
 
 [Strip depth benchmark / 条带深度核对](panel_layer_strip.md)
+
+### Constant cosine directions / 严格均匀方向
+
+The series reports requested and effective counts in `modes_xyz` and
+`effective_modes_xyz`. On an insulated pair of faces the basis along that
+axis is cos(jπx/L). Each j>0 integrates to zero over the full length.
+Hence a full-width box after endpoint snapping (`reduced_axes` value
+`probe`) or an exactly invariant generation field and invariant extra
+power in **every** interval (`source`) kills that factor of the input-output
+product. This holds for each interval response and its linear lag convolution.
+A partial probe is sufficient with invariant sources. The fixed-temperature
+axis always retains its half-integer sine family.
+
+With volume-normalized L² norms, project source and averaging kernel
+onto constants on removed axes. Orthogonal projection cannot increase
+the source RMS. The projected kernel has norm 1/√f where f multiplies
+only the retained fractions. Each surviving omitted product has at least
+one retained index ≥ its requested count. Its eigenvalue is at least the
+minimum squared first omitted wavenumber on retained axes
+(`omitted_lower_per_m2`). Cauchy–Schwarz therefore bounds the steady
+tail by source RMS divided by k, this minimum and √f. Apply the same
+decay and lag bounds above with this cutoff. See the
+[strip comparison](panel_layer_strip.md). No approximate symmetry is assumed.
+
+绝热轴上非零余弦模态全长积分为零。端点吸附后探头覆盖整轴，或基础热源和
+每段附加功率各自沿轴严格不变时，源和测区的模态投影乘积为零，卷积后仍为零。
+`reduced_axes` 记录依据，`effective_modes_xyz` 给出实际项数，定温轴始终保留。
+按体积归一化，沿删去轴投影到常数不增加源均方根，测区核范数为保留方向
+覆盖比例乘积的负二分之一次方。遗漏项至少有一个保留轴越界，故可用保留轴
+首个遗漏波数平方的最小值作特征值下界，代入上述柯西不等式及瞬态界。
+近似均匀不能据此降维。此界只计级数截断。
