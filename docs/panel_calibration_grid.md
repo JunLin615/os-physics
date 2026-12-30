@@ -1432,3 +1432,36 @@ at startup and actual precision remain untested.
 滞后越大，保留越多较早的高温，故可用时间常数端点控制。每开尔文
 模态幅度在曝光中保留约 0.97629 K。+250 nK 时第二格未决，±400 nK
 分别使两格同在上侧、同在下侧。仅限单个合成模态。
+
+### Independent thin-layer integration / 薄层独立空间积分
+
+```sh
+for n in 24 48 96; do python -Werror -m benchmarks.probe_pulse_images --order "$n"; done
+python -Werror -m benchmarks.probe_common_pulse
+```
+
+Keep the synthetic shared calibration and both clocks, take each lag
+box centre, and set initial rise to zero. Recompute the propagation
+without thermal modes. In units of the side length, the Gaussian
+standard deviation at age t is √(0.2t). Fold the lateral ramp about
+both insulated edges, integrating each slope change over the strip
+with a Gaussian second primitive. Along depth, reflect the uniform
+1/64 source through the heated face. Integrate over depths 1/64
+and 1/128 with equal weights. The factor 2 K/s from the flux gradient
+divided by side length and volumetric capacity cancels those halves.
+The distant fixed face is omitted (nearest missing image at least
+2−2/64 away). Use three slope changes per side by default.
+
+Integrate over square root of age by Gauss–Legendre quadrature,
+splitting at shutter and delayed pulse ends. The lagged step primitive
+at positive u is u + τ expm1(−u/τ). At order 96 the rises are
+0.477266760015 and 0.477266232064 K, both inside the modal intervals
+and on opposite sides of 0.4772665 K. The order 48 to 96 change is
+below 0.1 pK here. This checks centres only. The change does not bound
+quadrature, omitted images, input uncertainty or roundoff.
+
+保留共同标定与两组时钟，各取滞后盒中心，初始温升为零。面内按绝热边界
+反射线性坡面，每侧默认保留三个斜率跳点。深度方向把均匀薄层关于受热面
+镜像，忽略远端定温面，等权平均全层、外半层。沿扩散时长平方根分段高斯
+求积。96 阶两值均落入模态区间，分处门槛两侧。48 到 96 阶变化小于
+0.1 pK，仅独立数值核对中心，未认证积分、镜像、输入或舍入误差。
