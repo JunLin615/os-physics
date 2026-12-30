@@ -455,3 +455,46 @@ Edge storage is unassigned. The fraction converted to heat is unknown.
 进入 0.174172 mm²。去程移出法向储能与切向上限为 60.522、12.104 nJ。
 每程有符号扫面积与未覆盖面积变化相差小于 2e−20 m²，不能据此推断
 能量误差界。边缘储能未分配，转热比例未知。
+
+## Can reentry explain the excess? · 重入能解释剪力超限吗？
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m benchmarks.shoe_partner_reentry
+python -Werror -m unittest test_partner_reentry
+```
+
+Keep the failed 12-point geometry frozen. All twelve sampled paths stay
+on the platen on both legs. At return their positive pressures times
+area and µ sum to 8.263812800 N, while the clipped integral gives
+7.789139246 N. The norm of their reprojected resultant falls only
+0.000000148 N below the sampled cap. Thus the 0.474673406 N excess
+comes from integrating shear and normal force on different rules.
+On the missing-history part of the final footprint alone, the triangle
+inequality limits the difference between any two admissible shear
+histories to twice its cap, 0.122775529 N. This cannot span the excess
+with motion and the remaining contribution fixed.
+
+冻结失败的 12 点几何。十二条采样轨迹两程均未出界。回程末采样正压乘
+面积和摩擦系数求和为 8.263812800 N，裁切积分得 7.789139246 N。
+重投影剪力合量的模仅比采样上限小 0.000000148 N。故 0.474673406 N
+超限来自剪力与法向力采用不同积分规则。固定运动和其余贡献，按三角
+不等式，末态面域缺失历史部分任意两种可行剪力历史的合量差至多为
+该区上限两倍 0.122775529 N，无法覆盖上述差距。
+
+At shoe reference (y,z)=(10 µm,5 mm), outside the sample set, the point
+leaves at 624.313 µs outward and returns at 375.686 µs into the next leg.
+It leaves with shear (374308,745) Pa and 0.070054 J/m² tangential storage.
+Compare resetting the spring at entry with carrying the exit shear and
+projecting it onto the new Coulomb disk. With eight subdivisions on each
+covered portion, both end near (−353121,−535) Pa yet the work per area
+after reentry is 4.34182 versus 4.20208 J/m². The hypotheses exclude
+release and reattachment heat. Neither is a measured law. A translating
+unit square tests the extra unloading travel analytically.
+
+另取非采样垫块参考点 (y,z)=(10 µm,5 mm)。去程 624.313 µs 移出，
+回程 375.686 µs 重入。移出剪应力 (374308,745) Pa，切向储能
+0.070054 J/m²。重入时分别清零或继承原剪力并投影到当前库仑圆盘。
+覆盖段各八等分，末剪应力均近 (−353121,−535) Pa，重入后单位面积功
+却分别为 4.34182、4.20208 J/m²。两种假设均未计释放与重新贴合热，
+无实测依据。平移单位正方形提供额外卸载行程的解析对照。
