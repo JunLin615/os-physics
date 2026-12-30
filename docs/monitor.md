@@ -313,3 +313,44 @@ data and 64 panels the angle change lies between 0.12328 and 2.87672
 时移成本之和择小，原分项仍列在 bounds_rad。面积上确界只针对核，
 不保证极端加速度满足速度限制。原下端为负，同一输入用 64 格得
 [0.12328, 2.87672] 微弧度。单组三窗的原未决不变。
+
+### Joint speed and acceleration / 速度与加速度同时受限
+
+```sh
+python -c 'import json,sys;print(json.dumps(dict(json.load(sys.stdin),speed_panels=16,speed_m_s=2e-7)))' < examples/monitor_bracket.json |
+  os-physics - --fields joint_nominal_sup_rad,interval_rad
+```
+
+monitor_bracket and monitor_change accept speed_panels per interval
+between distinct shutter edges. joint_nominal_sup_rad encloses the
+largest absolute common-motion bias at nominal times. The original
+curvature term in bounds_rad remains available for comparison. The final
+interval uses the tighter nominal bound plus timing, local and bias costs.
+For two balanced clock groups, relative_panels can tighten it further.
+
+With signed exposure mass zero, integrate velocity times the signed tail
+mass F. On an edge interval of length h with endpoint tail values f,g,
+linear velocity interpolation gives nodal weights L=h(2f+g)/6 and
+R=h(f+2g)/6. A linear program proposes bounded velocities and difference
+multipliers. Clip successive speeds to both limits using rational numbers
+for a feasible lower witness. For any multiplier y, assign L+y and R−y
+to the two endpoint velocities. The remaining acceleration kernel has
+quadratic Bernstein controls L+y, hg/2−R+y and y−R. Sum nodal weights
+before applying the speed limit. Integrate absolute kernels as for the
+curvature test. This upper bound covers motion between nodes even when
+the proposed multipliers are inaccurate.
+
+The original synthetic three-window case remains unresolved. Assuming a
+separately supported 0.2 µm/s limit instead of 2 µm/s gives a nominal
+supremum between 0.3744 and 0.3808 µrad and a negative interval. The
+example supplies no measurement supporting that tighter speed limit.
+
+两种接口均可在相邻曝光边界间设 speed_panels 个小段。以有符号曝光
+尾质量乘速度积分。线性规划建议节点速度和差分乘子，以有理数依次
+约束速度及相邻增量构成可行下界。任意乘子 y 把端点权重改为 L+y 和
+R−y，余下加速度核的二次 Bernstein 控制量如上。先合并节点系数再
+用速度界，并对段内核取绝对积分，乘子不精确仍有上界。报告标称计时
+下共同运动偏差绝对值上确界，原曲率项保留供比较。最终区间另计时差、
+局部误差与偏置，也可结合相对时钟细分。原三窗例仍未决。另假设速度
+上限从 2 降到 0.2 µm/s，标称上确界在 0.3744 至 0.3808 µrad 间，最终
+区间为负。示例没有支持这一新假设的实测证据。

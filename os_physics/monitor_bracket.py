@@ -72,7 +72,7 @@ def _round(x, direction=1):
 
 
 def solve(baseline_m, shutters, readings_m, acceleration_m_s2, speed_m_s,
-          jitter_s, local_error_m, differential_bias_m, depth=12):
+          jitter_s, local_error_m, differential_bias_m, depth=12, speed_panels=None):
     """Near, far, near readings in +y. Infer (near minus far)/baseline."""
     length = _number(baseline_m)
     if not length or type(depth) is not int or not 0 <= depth <= 48:
@@ -99,7 +99,12 @@ def solve(baseline_m, shutters, readings_m, acceleration_m_s2, speed_m_s,
         bias=_number(differential_bias_m),
     )
     radius = sum(bounds.values())
-    return dict(centroids_s=list(map(float, times)), weights=list(map(float, weights)),
+    extra = {}
+    if speed_panels is not None:
+        from ._monitor_speed import tighten
+        extra, radius = tighten(pieces, speed_panels, _number(speed_m_s),
+                                _number(acceleration_m_s2), depth, bounds, length, radius)
+    return dict(**extra, centroids_s=list(map(float, times)), weights=list(map(float, weights)),
                 kernel_area_s2=[_round(lo, -1), _round(hi)],
                 latest_available_s=_round(latest), indicated_rad=float(reading/length),
                 bounds_rad={k: _round(v/length) for k, v in bounds.items()},

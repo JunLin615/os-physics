@@ -43,7 +43,8 @@ def _relative(groups, jitter, panels, depth):
 
 
 def solve(*, baseline_m, shutters, readings_m, local_error_m, acceleration_m_s2,
-          speed_m_s, bias_change_m, clock_ids, clock_jitter_s, depth=12, relative_panels=None):
+          speed_m_s, bias_change_m, clock_ids, clock_jitter_s, depth=12, relative_panels=None,
+          speed_panels=None):
     """Second minus first near/far/near estimate, both in the same frame."""
     length = _number(baseline_m)
     acc, speed = map(_number, (acceleration_m_s2, speed_m_s))
@@ -86,11 +87,15 @@ def solve(*, baseline_m, shutters, readings_m, local_error_m, acceleration_m_s2,
                   local=sum(abs(c)*_number(e) for c, e in zip(weights, local_error_m)))
     radius = sum(bounds.values())
     extra = {}
+    if speed_panels is not None:
+        from ._monitor_speed import tighten
+        extra, radius = tighten([p for g in groups.values() for p in g], speed_panels,
+                                speed, acc, depth, bounds, length, radius)
     if relative_panels is not None:
         if type(relative_panels) is not int or relative_panels < 1:
             raise ValueError("positive integer relative_panels required")
         a, b = _relative(groups, clock_jitter_s, relative_panels, depth)
-        motion = min(bounds["curvature"]+timing, acc*b)
+        motion = min(radius-bounds["bias_change"]-bounds["local"], acc*b)
         radius = motion+bounds["bias_change"]+bounds["local"]
         extra.update(relative_area_sup_s2=[_round(a, -1), _round(b)],
                      motion_bound_rad=_round(motion/length))
