@@ -639,3 +639,33 @@ N=128，m=4、6、8 时奇奇增益采样最大值的上界向上取整约为 0.
 m=6 转折随 N=64、128、256 从 4.00198 移到 4.00322、4.00351 W，
 m=8 则均低于 4 W。余项估计仅分别适用于各自冻结斜率，未计平衡态变化
 与未采样状态，静态增益不能确定动力稳定性。
+
+## Finer thermal cells / 加密受光热格
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.feedback_solid_fine --m 6 8 10 12 16 20 --modes 256 512 1024
+```
+
+For the same finite cosine sum, pair source and receiver indices on
+each axis. Contract the y products with modal impedance in blocks, then
+apply the x products and reorder. This avoids forming every two-axis
+basis vector. The original direct contraction remains the default in
+`feedback_solid_film`.
+
+Bracket a local turn in mean temperature from 317.4 to 317.7 K.
+At N=1024, m=6,8,10,12,16,20 give 4.003625, 3.997410, 3.994406,
+3.992737, 3.991051 and 3.990264 W. For m=20 raising N from 512 to
+1024 adds about 29 µW. At 3.995 W the m=8 fixed-power retests give
+317.48360 and 317.59226 K. From m=10 onward neither subinterval
+brackets a crossing at that power. This is local evidence only.
+An empty list cannot exclude other roots or resolve cell error.
+
+对相同有限余弦和，按轴配对源和接收格索引。先把 y 方向乘积与模态阻抗
+分块收缩，再作用 x 方向乘积并重排，不必构造每个双轴基向量。原
+`feedback_solid_film` 仍默认采用直接求和。
+
+在均温 317.4 至 317.7 K 搜索局部转折。N=1024、m=6、8、10、12、16、20
+依次得到 4.003625、3.997410、3.994406、3.992737、3.991051、3.990264 W。
+m=20 时 N 从 512 增至 1024 仅增加约 29 µW。3.995 W 下 m=8 固定功率
+重求得 317.48360、317.59226 K。所测 m≥10 时两个子区间均未夹住交点。
+空列表不能排除其他根，也无法确定热格误差。
