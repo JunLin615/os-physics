@@ -77,8 +77,8 @@ def duration(strip, threshold_K, modes):
     return [c-b, d-a]
 
 
-def compare(n, mirror, strip=(.55, .95), modes=64):
-    data = case(n, mirror)
+def compare(n, mirror, strip=(.55, .95), modes=64, **grid):
+    data = case(n, mirror, **grid)
     data["pulse"]["sensor"] = thermometer(strip)
     data["pulse"]["alarm"]["threshold_K"] = 300.5
     result = run(data, "import_loads")
@@ -94,7 +94,7 @@ def compare(n, mirror, strip=(.55, .95), modes=64):
                        axis=0).tolist() for key in ("lumped", "consistent")}
     if strip[0] >= .5:
         hot["continuum"] = duration(strip, .5, modes)
-    return dict(n=n, mirror=mirror, strip=strip, modes=modes, rise=rows, hot_s=hot)
+    return dict(n=n, mirror=mirror, strip=strip, modes=modes, rise=rows, hot_s=hot, **grid)
 
 
 if __name__ == "__main__":
