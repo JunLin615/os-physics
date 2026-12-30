@@ -2115,3 +2115,24 @@ storage with independent cosine modes. No lateral diffusion or feedback.
 低于 B 的 47.40%。绝热背面时 A 储存 50.39%。比较两种精度与反演法
 转浮点后的流入份额，另用余弦模态核对对称储热。极小背面项、相减
 和反演误差无界证，不含横向扩散与反馈。
+
+#### Lateral diffusion / 横向扩散
+
+Run `python -m benchmarks.release_lateral`. Apply a prescribed periodic
+heat pulse with integrated density 0.125(1+cos(qx)) J/m², triangular in
+time. For a cosine mode use γ² = sC/k + q² in both impedances and
+multiply the incident flux by the solid impedance alone to obtain the
+solid surface temperature rise. Each side has constant material properties.
+For the fixed-back 100 µm, 1 ms case, at the source trough (zero local
+generation) A and B rise by 55.32 and 45.19 µK at 1 mm wavelength, but
+442.61 and 990.29 µK at 0.1 mm. The local ordering changes despite
+unchanged means. test_release_lateral.py compares to a half-space impulse
+integral. No moving contact, finite footprint, pressure dependence or
+certified inversion accuracy.
+
+固定背温、100 µm、1 ms 工况给定周期热源 0.125(1+cos(qx)) J/m²，
+功率线性降至零。两侧各自为均匀材料，余弦模态取 γ² = sC/k + q²，
+流入热流仅乘实体阻抗得固体表面温升。波长从 1 mm 缩至 0.1 mm，
+零局部发热的波谷处 A、B 温升从 55.32、45.19 µK 变为 442.61、
+990.29 µK，均值不变但局部排序反转。另用半无限体脉冲积分核对。
+无移动接触、有限斑边缘、压力依赖或反演精度认证。

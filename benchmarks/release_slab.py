@@ -7,6 +7,17 @@ from mpmath import mp
 
 def split(a, b, duration_s, *, digits=25, method="dehoog", rear_loss=False):
     """Each layer supplies k, volumetric heat capacity, depth, R and rear condition in SI."""
+    return _response(a, b, duration_s, digits, method, rear_loss, None)
+
+
+def surface(a, b, duration_s, wave_rad_m, *, digits=25, method="dehoog"):
+    """A-side surface rise in K per J/m² of a single lateral cosine mode at cutoff."""
+    if not 0 <= wave_rad_m < math.inf:
+        raise ValueError("finite nonnegative wavenumber required")
+    return _response(a, b, duration_s, digits, method, False, wave_rad_m)
+
+
+def _response(a, b, duration_s, digits, method, rear_loss, wave_rad_m):
     if not 0 < duration_s < math.inf:
         raise ValueError("positive duration required")
     for k, capacity, depth, resistance, rear in (a, b):
@@ -16,9 +27,9 @@ def split(a, b, duration_s, *, digits=25, method="dehoog", rear_loss=False):
 
     def impedance(layer, s):
         k, capacity, depth, resistance, rear = layer
-        gamma = mp.sqrt(s*capacity/k)
+        gamma = mp.sqrt(s*capacity/k+mp.mpf(wave_rad_m or 0)**2)
         factor = mp.tanh(gamma*depth) if rear == "fixed" else mp.coth(gamma*depth)
-        return resistance+factor/(gamma*k)
+        return resistance, factor/(gamma*k)
 
     with mp.workdps(digits):
         t = mp.mpf(duration_s)
@@ -27,8 +38,12 @@ def split(a, b, duration_s, *, digits=25, method="dehoog", rear_loss=False):
             # Extend the linear ramp beyond cutoff for the transform.
             # Causality leaves its integral through t unchanged.
             source = 2*(1-1/(t*s))/(t*s*s)
-            za, zb = impedance(a, s), impedance(b, s)
+            ra, solid_a = impedance(a, s)
+            rb, solid_b = impedance(b, s)
+            za, zb = ra+solid_a, rb+solid_b
             into_a = source*zb/(za+zb)
+            if wave_rad_m is not None:
+                return s*into_a*solid_a
             if rear_loss:
                 k, capacity, depth, _, _ = a
                 return into_a/mp.cosh(depth*mp.sqrt(s*capacity/k))
