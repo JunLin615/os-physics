@@ -2652,3 +2652,45 @@ discretization and roundoff.
 合成二层 β=18 ns 加质量阻尼时，平均接触面积 7.7232–7.7349 mm²，其中
 继续压入 4.4226–6.3449 mm²。法向速度误差额度达 36.91 µm/s。基准和
 加阻尼区间重叠，条件估计不含空间离散及舍入。
+
+### Stored energy from velocity and from endpoints / 速度积分与端点储能
+
+Repeat the contact-history command above. For both paths compare
+`integrated_rate_N` with `force_change_N` and `integrated_power_J`
+with `stored_change_J`. The first estimates use the reconstructed
+velocity and motion envelopes over the full gate. The second evaluate
+the displacement reconstruction at the gate edges and subtract bounds
+in reverse order. Both calculations use the same error propagation.
+
+For fixed geometry and stiffness density k, integrate k times normal
+velocity on the active area for the compression rate. Multiply by
+penetration for stored power. On fully active triangles, integrate
+P2 products exactly. Bound pressure uncertainty times signed velocity
+using the largest absolute velocity control. On mixed triangles
+subdivide together. At the last level use affine cuts for the upper
+active area. Bound the means of positive penetration and its square by
+convexity at the spatial mean and at the Bernstein controls. Retain
+both signs of velocity on a possible cut.
+
+In the damped two-layer run, compression increases by 73.39–216.01 µN
+from endpoints and 46.33–239.08 µN by rate integration. Stored energy
+increases by 38.55–448.55 fJ from endpoints. Velocity integration
+alone gives −37.90 to 524.31 fJ, leaving the sign unresolved. These
+conditional results cover the given shoe springs only. They omit bulk
+energy, damping work, space discretization and roundoff.
+
+复跑上面的 contact-history 命令。两条轨迹分别比较 integrated_rate_N 与
+force_change_N、integrated_power_J 与 stored_change_J。前者用整个窗口
+重建的速度与运动包络积分，后者在窗端按位移重建求值并反序相减。两种计算
+共用误差传播。
+
+固定几何和刚度密度 k 时，在接触区积分 k 乘法向速度得合力变化率，再乘
+穿透量得储能功率。全闭三角形精确积分 P2 乘积，对压力误差项用速度控制值
+绝对值的最大值。混合区同步细分，末层用仿射裁切界定可能接触面积。由凸性
+用空间平均值及 Bernstein 控制值夹住穿透正部及其平方的均值。可能接触区
+保留速度正负两种情形。
+
+二层加质量阻尼时，端点压缩合力增加 73.39–216.01 µN，速率积分给出
+46.33–239.08 µN。端点储能增加 38.55–448.55 fJ，仅由速度积分得
+−37.90 至 524.31 fJ，符号未决。只计指定鞋面弹簧，未含体内储能、阻尼功、
+空间离散及舍入。
