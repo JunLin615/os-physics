@@ -128,22 +128,56 @@ def signed_bands(terms, *, keep, prefix, width, quantum, exchanges=None):
     Set exchanges to consider exactly that many band replacements in the
     contiguous first keep modes. The low prefix is never exchanged.
     """
+    terms = np.asarray(terms, object)
+    if terms.ndim != 2:
+        raise ValueError("require objective rows")
+    return _select(terms[:, None, :], keep, prefix, width, quantum, exchanges, None)
+
+
+def drive_bands(terms, *, keep, prefix, width, quantum, domain="ball", exchanges=None):
+    """Select common modal bands over independent load histories.
+
+    terms[objective, drive, mode] gives signed contributions on one
+    common mode index set. For each objective, take the largest absolute
+    omitted sum over the Euclidean unit ball or unit box of gains.
+    Enumerate as for signed_bands. Return squared quantized peaks and
+    the square of a uniform bound on the *unsquared* peak error.
+    """
+    if domain not in ("ball", "box"):
+        raise ValueError("require ball or box")
+    return _select(np.asarray(terms, object), keep, prefix, width, quantum, exchanges, domain)
+
+
+def _select(terms, keep, prefix, width, quantum, exchanges, domain):
     from itertools import combinations, islice
 
-    terms = np.asarray(terms, object)
     quantum = _exact(quantum)
-    if terms.ndim != 2 or not len(terms) or quantum <= 0:
-        raise ValueError("require objective rows and positive quantum")
-    n = terms.shape[1]
+    if terms.ndim != 3 or not terms.size or quantum <= 0:
+        raise ValueError("require nonempty objective by drive by mode array and positive quantum")
+    objectives, drives, n = terms.shape
+    terms = terms.reshape(-1, n)
     _layout(n, keep, prefix, width)
     starts = range(prefix, n, width)
     omitted = (n-keep)//width
     groups = np.vectorize(_exact, otypes=[object])(terms[:, prefix:]).reshape(
         len(terms), len(starts), width).sum(axis=2)
     rounded = np.vectorize(lambda x: round(x/quantum), otypes=[object])(groups)
-    if max(abs(rounded).sum(axis=1)) > np.iinfo(np.int64).max:
+    totals = abs(rounded).sum(axis=1).reshape(objectives, drives)
+    if domain == "ball":
+        limit = max((totals*totals).sum(axis=1))
+    else:
+        limit = max(totals.sum(axis=1))
+    if limit > np.iinfo(np.int64).max:
         raise ValueError("increase quantum to avoid integer overflow")
     scores = np.asarray(rounded.T, np.int64)
+
+    def evaluate(sums):
+        if domain is None:
+            return abs(sums).max(axis=1)
+        vectors = sums.reshape(len(sums), objectives, drives)
+        norms = vectors*vectors if domain == "ball" else abs(vectors)
+        return norms.sum(axis=2).max(axis=1)
+
     chosen = len(starts)-omitted
     if exchanges is not None and (type(exchanges) is not int or not 0 <= exchanges <= min(chosen, omitted)):
         raise ValueError("exchange count must fit the variable retained and omitted bands")
@@ -160,7 +194,7 @@ def signed_bands(terms, *, keep, prefix, width, quantum, exchanges=None):
         choices = combinations(range(len(starts)), omitted)
         batch = max(1, 500000//(omitted*len(terms)))
         while block := list(islice(choices, batch)):
-            peaks = abs(scores[np.asarray(block)].sum(axis=1)).max(axis=1)
+            peaks = evaluate(scores[np.asarray(block)].sum(axis=1))
             record(peaks, block.__getitem__)
     else:
         tail = range(chosen, len(starts))
@@ -172,13 +206,23 @@ def signed_bands(terms, *, keep, prefix, width, quantum, exchanges=None):
         while block := list(islice(choices, batch)):
             remaining = base-scores[np.asarray(block, dtype=int)].sum(axis=1)
             for lost in combinations(range(chosen), exchanges):
-                peaks = abs(remaining+scores[list(lost)].sum(axis=0)).max(axis=1)
+                peaks = evaluate(remaining+scores[list(lost)].sum(axis=0))
                 record(peaks, lambda j: lost+tuple(i for i in tail if i not in block[j]))
     best, winner = winners[0]
     retained = set(starts)-{starts[j] for j in winner}
-    return dict(boundaries=_boundaries(retained, starts), combinations=count,
-                rounded_peak=best*quantum, allowance=omitted*quantum/2,
-                second_peak=winners[1][0]*quantum if len(winners) == 2 else None)
+    result = dict(boundaries=_boundaries(retained, starts), combinations=count)
+    allowance = omitted*quantum/2
+    second = winners[1][0] if len(winners) == 2 else None
+    if domain is None:
+        return dict(result, rounded_peak=best*quantum, allowance=allowance,
+                    second_peak=second*quantum if second is not None else None)
+
+    def squared(score):
+        return (score if domain == "ball" else score**2)*quantum**2
+
+    return dict(result, rounded_peak_squared=squared(best),
+                allowance_squared=allowance**2*(drives if domain == "ball" else drives**2),
+                second_peak_squared=squared(second) if second is not None else None)
 
 
 def drive_envelope(intervals, *, domain="ball"):

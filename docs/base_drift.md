@@ -9548,3 +9548,82 @@ or measurement error, and do not establish optimality under new drives.
 已超过 33.32 pm，比原混合峰值的两倍还高。双替换在两个网格都有
 改善，量级不同。仅比较离散模型内的截断误差，未涵盖连续体或
 测量误差，未证明独立激励下最优。
+
+### Choose common indices under several drives / 多激励共同选阶
+
+Call `modal_reduction.drive_bands(terms, domain="ball", ...)` with
+the same budget, prefix, band width, quantum and optional exchange
+count as signed_bands. Supply signed contributions indexed by objective,
+drive and mode. Stack readouts and mesh variants as objectives when
+their mode counts and retention rule agree. At each objective, sum
+omitted terms over modes before finding the worst gain direction.
+The outer maximum ranges over scalar objectives. The same gain vector
+need only realize one such worst objective, so this order is exact
+for peak error. It need not be exact for a joint RMS loss.
+
+Each band sum is rounded once per component before enumeration. For
+b omitted bands and d drives the vector rounding error in each
+component is at most ε = b quantum/2. The error of the peak is at most
+√d ε for the ball or d ε for the box by the reverse triangle inequality.
+`allowance_squared` is the square of that allowance. Compare square
+roots of `rounded_peak_squared` and `second_peak_squared` before applying
+it. The integer search rejects possible overflow including the sum
+of squared drive components. It cannot detect integration or subspace
+error in the input terms.
+
+drive_bands 沿用 signed_bands 的保留数、固定前缀、频带宽度、量化单位
+和可选替换数。按目标、激励、模态输入带符号贡献。模态总数与选阶
+规则相同的网格可沿目标轴叠加。每项目标先求遗漏模态之和，再取最坏
+增益方向。绝对峰值只需有一个目标实现最坏值，多项联合均方根不适用。
+逐带逐分量求和后量化。遗漏 b 组、d 项激励时，每分量误差至多
+ε = b quantum/2。反三角不等式给出峰值误差上界，球内 √d ε，
+方盒 d ε。返回值是量化峰值、量化次优峰值和误差上界各自的平方，
+应开方后再加减。检测整数平方和等溢出风险，不含输入项本身的
+积分和子空间误差。
+
+Run `python -Werror -m benchmarks.base_probe_drive_design --exchanges 1 2`.
+On the two grids above use 60-digit pole residues at the nominal clock
+to propose bands. Each modal mean is converted to binary64 and projected
+before quantization at 10⁻¹⁷ m. For each gain domain pool both grids and
+all objectives above. Use the first 80 fixed, 120 retained and the same
+replacement counts as before. Quantized nominal peak and runner-up in pm,
+modes numbered from one.
+
+| Gains / 增益 | Remove / 移出 | Add / 加入 | Peak / 峰值 | Next / 次优 |
+|---|---|---|---|---|
+| Box / 盒 | 95 | 127 | 48.54531 | 53.06141 |
+| Ball / 球 | 95 | 127 | 38.54803 | 39.76910 |
+| Box / 盒 | 113,114 | 125,144 | 28.46199 | 28.51642 |
+| Ball / 球 | 117,119 | 127,130 | 21.80398 | 24.84720 |
+
+The quantization allowance is 0.00060 pm for the box and below
+0.00043 pm for the ball. Nominal screening does not prove full-clock
+optimality. Verify proposed boundaries with
+`benchmarks.base_probe_drives.study(mirror, counts=[...])` on each grid.
+
+以上命令在两网格上联合筛选，保留 120 阶、固定前 80 阶。名义时钟下
+以 60 位留数法算各模态响应，转为双精度并投影，以 10⁻¹⁷ m 量化。
+上表模态从 1 编号，峰值和次优单位 pm。量化余量方盒 0.00060 pm，
+单位球低于 0.00043 pm。两域双替换方案不同。名义筛选不证明全钟域
+最优，每个网格仍需以上一节方法验证。
+
+After both full-clock scans, the joint maximum across grids lies in
+the following intervals (pm). The double replacements separate on the
+ball. Their box intervals overlap, leaving the ranking unresolved.
+两网格分别做全钟域复算后，跨网格最大峰值区间如下，单位 pm。
+两种双替换在球内可排序，在方盒内区间交叠，优劣未决。
+
+| Remove / 移出 | Ball / 球 | Box / 盒 |
+|---|---|---|
+| 95 | [38.47,39.47] | [48.04,48.98] |
+| 113,114 | [26.61,27.50] | [28.39,29.33] |
+| 117,119 | [21.66,21.92] | [28.16,28.76] |
+
+```python
+from benchmarks.base_probe_drives import study
+cuts = [(94,95,120,126,127), (112,114,120,124,125,143,144),
+        (116,117,118,119,120,126,127,129,130)]
+for mirror in ("", "z"):
+    for row in study(mirror, counts=cuts):
+        print(row)
+```
