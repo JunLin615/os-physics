@@ -43,3 +43,28 @@ class SensorBounds(unittest.TestCase):
         result = solve(self.case)
         self.assertFalse(result["compatible"])
         self.assertEqual(result["conflict_index"], 0)
+
+    def test_weighted_response(self):
+        import math
+        from scipy.integrate import quad
+        from os_physics.axial_windows import _response
+        for z in (1e-10, .01, .249, .25, 1., 24., 100.):
+            for a, b in ((0., 1.), (1., 0.), (1., 3.)):
+                ref = quad(lambda u: -math.expm1(-z*u)*2*(a+(b-a)*u)/(a+b), 0., 1.)[0]
+                self.assertAlmostEqual(_response(0., z, 1., [a, b]), ref, delta=1e-13*ref)
+
+    def test_known_aperture(self):
+        self.case["lag_max_s"] = .04
+        before = solve(self.case)
+        for probe in self.case["probes"]:
+            probe["late_weights"] = [0., 1., 0.]
+        after = solve(self.case)
+        self.assertGreater(after["minimum_response"][0], before["minimum_response"][0])
+        self.assertEqual(after["clearance_comparison"], "unresolved")
+        self.assertLess(after["free_travel_m"][1], 2.007e-6)
+        for probe in self.case["probes"]:
+            probe["late_weights"] = [0., 1.]
+        self.assertEqual(solve(self.case)["clearance_comparison"], "below")
+        self.case["probes"][0]["late_weights"] = [0, 0]
+        with self.assertRaises(ValueError):
+            solve(self.case)

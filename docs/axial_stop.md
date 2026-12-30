@@ -218,3 +218,33 @@ unresolved. These are hypothetical limits.
 按电压反解后，上升幅上限再除以 f。按上节凸温场条件推断自由行程。
 有理计算从反解后的区间开始，反解自身未认证。合成 10 毫秒时偏、
 20 毫秒滞后上限得行程至多 1.95950 微米，滞后改为 40 毫秒则未决。
+
+### Known late aperture / 已知晚窗形状
+
+```sh
+python -c 'import json,pathlib; x=json.loads(pathlib.Path("examples/axial_windows.json").read_text()); x["lag_max_s"]=.04; x["probes"]=[dict(p,late_weights=[0,1]) for p in x["probes"]]; print(json.dumps(x))' | os-physics - --fields minimum_response,free_travel_m
+```
+
+For each probe, optional late_weights are nonnegative relative voltage
+weights at equally spaced knots including both ends of the late interval.
+Use linear interpolation and assume the entire aperture translates with
+the clock offset. Compute the average of the minimum step response
+over this aperture. On a segment of duration d, integrate exp(−du/τ)
+against the left and right hat functions on 0 ≤ u ≤ 1. The Type T
+reference curve is convex over the supported range. Jensen's inequality
+makes the EMF at the weighted mean junction temperature a lower bound on
+the weighted mean hot EMF. Thus the upper rise estimate can use this
+average response. A zero guard now works for a positive-width aperture.
+
+At lag ≤40 ms the same synthetic indications with unknown weights give
+an upper travel of 2.16603 µm. Rectangular [1,1] and symmetric triangular
+[0,1,0] give 2.01574 and 2.00664 µm. Both comparisons remain unresolved.
+A rising ramp [0,1] gives 1.98545 µm. This changes an assumption on
+the same readings. No actual aperture is inferred.
+
+可逐探头给晚窗等距结点非负相对电压权重 late_weights，含首尾，线性
+插值，时偏使窗整体平移。按帽函数积分最小阶跃响应。T 型曲线凸，平均
+热端温度对应的电势不超过平均热端电势，故升幅上限可用平均响应。
+40 毫秒滞后下，同一组合成示值按矩形、对称三角窗分别得上限 2.01574、
+2.00664 微米，都未决。线性递增权重得 1.98545 微米。只比较不同采样
+假设，未辨识实际仪器。
