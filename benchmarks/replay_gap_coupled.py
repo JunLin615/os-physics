@@ -86,9 +86,20 @@ def _gap_range(rows, normal, springs, excess, inverse, bound, radius, profiles):
     if profiles:
         # Over a shared box the worst change at a given point is the
         # one-norm of that point's vector of rebalanced derivatives.
+        active = [s if d > 0 else Q(0) for d, s in zip(excess, springs)]
+
+        def resultant(values, uncertainty):
+            center = sum(v*s for v, s in zip(values, active))
+            error = uncertainty*sum(w*s for w, s in zip(norms, active))
+            return [float(np.nextafter(float(center-error), -np.inf)),
+                    float(np.nextafter(float(center+error), np.inf))]
+
+        result["compression_N"] = resultant(excess, radius)
+        result["sensitivity_N_m"] = [resultant(slopes, slope_radius)]
         speeds = list(map(abs, slopes))
         for profile in profiles:
             response, uncertainty = _response(*args, profile)
+            result["sensitivity_N_m"].append(resultant(response, uncertainty))
             speeds = [s+abs(v) for s, v in zip(speeds, response)]
             slope_errors = [e+uncertainty*w for e, w in zip(slope_errors, norms)]
         toward_zero = [-s if d > 0 else s for s, d in zip(speeds, excess)]
@@ -157,8 +168,11 @@ def refine(k, f, b, stiffness, gap, steps, *, check=False, profiles=()):
 
 
 def audit(offset, steps=4, *, check=False):
+    return at_gap(2.4e-6+offset*ulp(2.4e-6), steps, check=check, offset=offset)
+
+
+def at_gap(gap, steps=4, *, check=True, offset=None):
     model = coupon()
-    gap = 2.4e-6+offset*ulp(2.4e-6)
     model["anchors"]["right"]["stop"]["gap_m"] = gap
     original = _stops.equilibrium
     row = dict(offset=offset, reference=reference(gap, True), gap_hex=gap.hex())
