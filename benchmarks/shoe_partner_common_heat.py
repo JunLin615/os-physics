@@ -229,7 +229,10 @@ def shared_support(reference, path):
                 shared_error_J=witness)
 
 
-def compare(paths, rule=None, level=0, bins=4, share=.8723134332533325, order=4, allocation=1,
+SHOE_SHARE = .8723134332533325
+
+
+def compare(paths, rule=None, level=0, bins=4, share=SHOE_SHARE, order=4, allocation=1,
             contrast=False, strip_order=None, cuts_m=(), axis=0, capture=None, plate_capture=None, work_moments=False, chord_inputs=False):
     if strip_order is None and (len(cuts_m) or axis != 0):
         raise ValueError("material cuts and axis require a strip order")

@@ -10,7 +10,7 @@ from os_physics._stroke_heat import _segments
 from os_physics.contact_trace import trace
 from os_physics.pair_heat import _extreme
 from os_physics.slip_work import _interval
-from .shoe_partner_common_heat import stripes
+from .shoe_partner_common_heat import SHOE_SHARE, stripes
 from .shoe_partner_depth import body
 from .shoe_partner_face import chart, hat, piece_basis, split_contact
 
@@ -48,7 +48,7 @@ def responses(rows, depth, plane=1, contact_steps=1):
     return bank
 
 
-def substeps(bank, shape, piece, resolution, plane):
+def substeps(bank, shape, piece, resolution, plane, share=.5):
     """A stroke can straddle switches. Enclose its mass once, over the union."""
     a, b = piece["fraction"]
     n = len(bank)
@@ -57,25 +57,25 @@ def substeps(bank, shape, piece, resolution, plane):
         lo, hi = max(0., n*a-j), min(1., n*b-j)
         if hi > lo:
             bounds.append(contribution(state, shape, dict(piece, fraction=[lo, hi]),
-                                       resolution, plane))
+                                       resolution, plane, share))
     if not bounds:
         raise ArithmeticError("stroke outside its leg or below time resolution")
     data = np.array(bounds)
     return np.column_stack((data[:, :, 0].min(axis=0), data[:, :, 1].max(axis=0)))
 
 
-def contribution(bank, shape, piece, resolution=4, plane=1):
+def contribution(bank, shape, piece, resolution=4, plane=1, share=.5):
     z, surface, modal = bank
     # The actual shoe point and each possible platen partner deposit
-    # simultaneously. Share equally. Minimize and maximize over the
+    # simultaneously. Minimize and maximize over the
     # admissible barycentric simplex at each time endpoint.
     if plane == 1:
-        pairs = .5*(shape @ surface[:4]+surface[4:][piece["nodes"]])
+        pairs = share*(shape @ surface[:4])+(1-share)*surface[4:][piece["nodes"]]
     else:
         ids, weights = piece_basis(piece, plane)
         m = len(shape)
         partner = np.einsum("ij,ijk->ik", weights, surface[m:][ids])
-        pairs = .5*(shape @ surface[:m]+partner)
+        pairs = share*(shape @ surface[:m])+(1-share)*partner
     a, b = piece["fraction"]
     # Use shorter panels for recent heat where fast modes have not
     # decayed. The panel placement changes no stroke mass.
@@ -102,7 +102,10 @@ def contribution(bank, shape, piece, resolution=4, plane=1):
     return np.column_stack((np.minimum(u*low, v*low), np.maximum(u*high, v*high)))
 
 
-def study(rows, *, depth=8, order=6, divisions=4, panels=1, resolution=4, plane=1, contact_steps=1):
+def study(rows, *, depth=8, order=6, divisions=4, panels=1, resolution=4, plane=1, contact_steps=1,
+          share=.5):
+    if type(share) not in (int, float) or not 0 <= share <= 1:
+        raise ValueError("shoe heat fraction must lie in [0,1]")
     if (len(rows) != 5 or any(type(x) is not int or x < 1 for x in (divisions, panels, resolution, plane, contact_steps))
             or any(any(row[k] != rows[0][k] for k in ("yz_m", "local_faces", "mu"))
                    or any(row["partner"][k] != rows[0]["partner"][k] for k in ("kn_Pa_m", "kt_Pa_m"))
@@ -133,7 +136,7 @@ def study(rows, *, depth=8, order=6, divisions=4, panels=1, resolution=4, plane=
             j = stroke["leg"]
             for bounds, piece in _segments(stroke, divisions, panels):
                 work[j] = [w+Q(float(area))*t for w,t in zip(work[j], bounds)]
-                values[5*j:] += area*substeps(bank[j], shape, piece, resolution, plane)
+                values[5*j:] += area*substeps(bank[j], shape, piece, resolution, plane, share)
     steps = []
     cumulative = [Q(), Q()]
     for span, r in zip(work, values.reshape(-1, 5, 2)):
@@ -141,8 +144,21 @@ def study(rows, *, depth=8, order=6, divisions=4, panels=1, resolution=4, plane=
         steps.append(dict(work_J=_interval(span), cumulative_J=_interval(cumulative),
                           storage_J=r[4].tolist(), shoe_mean_K=r[0].tolist(), shoe_change_y_K=r[1].tolist(),
                           platen_mean_K=r[2].tolist(), platen_change_y_K=r[3].tolist()))
-    return dict(strokes=count, disk_updates=changes, removed_storage_J=storage,
+    return dict(shoe_share=share, contact_steps_per_leg=contact_steps, plane=plane, strokes=count, disk_updates=changes, removed_storage_J=storage,
                 pair_flags=[row.get("pair_exceeded") for row in rows], history=steps)
+
+
+def matched(report):
+    """Match thermal and strip settings for a saved five-frame mechanical path."""
+    inp = report["inputs"]
+    a, b = inp["depth"]
+    if (not inp.get("segment_pulses") or not inp["consistent"] or a != b
+            or inp["plane"] != inp["plate_plane"] or inp["bins"] % 2
+            or len(report["history"][-1]["force_N"]) != 5
+            or list(inp["cuts_m"]) != [1e-5, 2e-5, 3e-5]):
+        raise ValueError("need five saves, matched grids, consistent capacity and default strip cuts")
+    return dict(depth=a, plane=inp["plane"], share=SHOE_SHARE, order=inp["strip_order"],
+                contact_steps=inp["bins"]//2*inp.get("contact_steps", 1))
 
 
 if __name__ == "__main__":
@@ -152,7 +168,13 @@ if __name__ == "__main__":
         parser.add_argument("--"+name, type=int, default=default)
     parser.add_argument("--plane", type=int, default=1)
     parser.add_argument("--contact-steps", type=int, default=1)
+    parser.add_argument("--share", type=float, default=.5)
+    parser.add_argument("--match-rebalance", help="JSON report of a five-save segment pulse solve")
     args = vars(parser.parse_args())
+    report = args.pop("match_rebalance")
+    if report:
+        with open(report) as f:
+            args.update(matched(json.load(f)))
     with open(args.pop("path")) as f:
         rows = json.load(f)
     print(json.dumps(study(rows if isinstance(rows, list) else rows["corrected"], **args), allow_nan=False))

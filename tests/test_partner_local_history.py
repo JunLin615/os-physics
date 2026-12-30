@@ -76,3 +76,23 @@ class LocalHistory(unittest.TestCase):
                 history.append(1.)
         z, U, modal = bank[0][0]
         np.testing.assert_allclose(modal @ (np.exp(z)*U[13]), history, atol=2e-10, rtol=1e-10)
+
+    def test_matched_source(self):
+        from benchmarks.shoe_partner_local_history import matched
+        box = dict(work_range_J_m2=[1.,1.], fraction=[0.,1.], nodes=[0,1,2],
+                   centre=np.ones(3)/3, radius=np.ones(3))
+        weights = np.stack([np.r_[np.ones(4), np.zeros(4)],
+                            np.r_[np.zeros(4), np.ones(4)]])
+        state = (np.zeros(8), np.eye(8), weights)
+        report = dict(inputs=dict(depth=[8,8], plane=3, plate_plane=3, bins=8,
+                                  segment_pulses=True, consistent=True, contact_steps=4,
+                                  cuts_m=[1e-5,2e-5,3e-5], strip_order=6),
+                      history=[dict(force_N=[0]*5)])
+        opts = matched(report)
+        self.assertEqual(opts["contact_steps"], 16)
+        for share in (0., .5, opts["share"], 1.):
+            values = contribution(state, np.ones(4)/4, box, share=share)
+            np.testing.assert_allclose(values, [[share]*2, [1-share]*2], atol=1e-15)
+        report["inputs"]["plate_plane"] = 2
+        with self.assertRaises(ValueError):
+            matched(report)
