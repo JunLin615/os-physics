@@ -987,3 +987,34 @@ ensemble checks second moments only. Its fourth moments are not Gaussian.
 不推断通道间关系或置信区间。上述八相位合成对照中，完整和固定周期
 缺测均得 0.146447 µrad²，按绝对值超过 0.9 µrad 剔除后得 0.25 µrad²。
 定幅相位组只核对二阶矩，不能检验高斯四阶矩。
+
+### Common motion and differential spectra / 共模与差分谱
+
+```sh
+os-physics --analysis angle_stability studies/angle_shared.json --fields averages/1/differential_gaussian
+```
+
+Use shared_sources in place of stationary for a joint Gaussian model.
+Each list entry is an independent driver with one rms_rad loading per
+channel. Without frequency_Hz, give signed real coefficients for one
+common unit-variance white sequence. With frequency_Hz, give [real, imag]
+RMS phasors for a stationary line with two independent unit-variance
+Gaussian quadratures. Thus each marginal line variance is the squared
+modulus, with **no** extra factor of 1/2. Several independent drivers may
+have the same frequency. All gains include shutter response.
+
+For each channel pair subtract the signed loadings before squaring.
+The subtraction uses exact stored numbers. The trigonometric gains and
+scatter use floating point. In the synthetic study common white motion
+cancels. The quadrature line contributes 2 µrad² to the differential
+Allan variance at m=2. Just one retained pair gives a standard deviation
+of √8 µrad² for its estimator. These predictions assume external gaps.
+They do not fit the sources to data or predict joint confidence regions.
+
+用 shared_sources 替换 stationary 表示联合高斯模型。各项为独立驱动，
+每通道一个 rms_rad 系数。无 frequency_Hz 时为同一单位方差白噪声的
+有符号实系数。有频率时为两路独立单位方差高斯正交分量的均方根相量
+[实部, 虚部]，模平方就是谱线方差，无须再除以二。允许独立同频项。
+系数已含曝光响应。按存储值精确相减再平方，三角函数与标准差用浮点。
+上例共模白噪声抵消，m=2 的差分 Allan 方差期望为 2 µrad²，只剩一对，
+估计量标准差为 √8 µrad²。假设外生缺测，未从记录拟合或推断联合置信域。

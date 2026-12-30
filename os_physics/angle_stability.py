@@ -10,7 +10,8 @@ def _value(x):
     return Q(x)
 
 
-def solve(*, source, sample_rate_Hz, angles_rad, average_counts, stationary=None):
+def solve(*, source, sample_rate_Hz, angles_rad, average_counts, stationary=None,
+          shared_sources=None):
     """Keep one common set of complete adjacent block pairs at each duration."""
     rate = _value(sample_rate_Hz)
     if rate <= 0 or not isinstance(source, str) or not source.strip():
@@ -33,6 +34,10 @@ def solve(*, source, sample_rate_Hz, angles_rad, average_counts, stationary=None
         if not isinstance(stationary, dict) or stationary.keys() != angles_rad.keys():
             raise ValueError("stationary spectra must match channel names")
         spectra = [_spectrum(stationary[k]) for k in names]
+    if shared_sources is not None:
+        if stationary is not None:
+            raise ValueError("choose marginal spectra or shared sources")
+        spectra, differences = _project(shared_sources, names)
     prefix = [[Q()] for _ in names]
     gaps = [0]
     for row in zip(*angles_rad.values()):
@@ -56,8 +61,13 @@ def solve(*, source, sample_rate_Hz, angles_rad, average_counts, stationary=None
         count = len(starts)
         row = dict(samples=m, duration_s=float(m/rate), pairs=count, rejected=possible-count)
         if count:
-            if stationary is not None:
-                row["fixed_mask_gaussian"] = [_prediction(s, rate, starts, m) for s in spectra]
+            if stationary is not None or shared_sources is not None:
+                pairs = Counter(j-i for i in starts for j in starts if j >= i)
+                def predict(s):
+                    return _prediction(s, rate, count, pairs, m)
+                row["fixed_mask_gaussian"] = [predict(s) for s in spectra]
+                if shared_sources is not None:
+                    row["differential_gaussian"] = [[predict(s) for s in line] for line in differences]
             scale = 2*count*m*m
             cov = [[gram[max(j, k)][min(j, k)]/scale for k in range(len(names))]
                    for j in range(len(names))]
@@ -92,7 +102,7 @@ def _spectrum(spec):
     return white, lines
 
 
-def _prediction(spectrum, rate, starts, m):
+def _prediction(spectrum, rate, n, pairs, m):
     """Scalar Gaussian quadratic-form moments conditional on a fixed mask."""
     white, lines = spectrum
     powers = []
@@ -104,7 +114,10 @@ def _prediction(spectrum, rate, starts, m):
         phase = m*q % 1
         s = sin(pi*float(min(phase, 1-phase)))
         gain = s/(m*sin(pi*float(q)))
-        powers.append((q, float(variance)*2*(gain*s)**2))
+        power = float(variance)*2*(gain*s)**2
+        if variance and not power:
+            raise ArithmeticError("filtered line below binary64 range")
+        powers.append((q, power))
 
     def covariance(h):
         # Covariance of mean differences divided by sqrt(2).
@@ -112,9 +125,41 @@ def _prediction(spectrum, rate, starts, m):
         return fsum([float(white*overlap/(2*m*m))] +
                     [p*cos(2*pi*float(h*q % 1)) for q, p in powers])
 
-    n = len(starts)
-    pairs = Counter(j-i for i in starts for j in starts if j >= i)
     mean = covariance(0)
+    if white and not float(white/m):
+        raise ArithmeticError("white variance below binary64 range")
     scatter = hypot(*(sqrt(2*count*(1 if h == 0 else 2))*covariance(h)/n
                       for h, count in pairs.items()))
     return dict(expected_variance_rad2=mean, variance_std_rad2=scatter)
+
+
+def _project(sources, names):
+    """Independent drivers, each coherent across channels. Project before squaring."""
+    if not isinstance(sources, list) or not sources:
+        raise ValueError("need a nonempty list of shared sources")
+    white, lines = [], []
+    for source in sources:
+        if not isinstance(source, dict) or not isinstance(source.get("rms_rad"), dict):
+            raise ValueError("expected named rms_rad")
+        values = source["rms_rad"]
+        if values.keys() != set(names):
+            raise ValueError("rms_rad must match channels")
+        if set(source) == {"rms_rad"}:
+            white.append([_value(values[k]) for k in names])
+        elif set(source) == {"rms_rad", "frequency_Hz"}:
+            f = _value(source["frequency_Hz"])
+            if f < 0 or any(not isinstance(v, list) or len(v) != 2 for v in values.values()):
+                raise ValueError("need nonnegative frequency and real/imaginary pairs")
+            lines.append((f, [tuple(map(_value, values[k])) for k in names]))
+        else:
+            raise ValueError("unknown shared source field")
+
+    def project(i, j=None):
+        def power(vector):
+            return (vector[i]-vector[j])**2 if j is not None else vector[i]**2
+        noise = sum(map(power, white), Q())
+        tones = [(f, sum(map(power, zip(*values)))) for f, values in lines]
+        return noise, tones
+
+    indices = range(len(names))
+    return [project(i) for i in indices], [[project(i, j) for j in indices] for i in indices]

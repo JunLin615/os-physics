@@ -1,0 +1,13 @@
+{
+  "source": "Synthetic synchronous pointing and two independent shared disturbances",
+  "sample_rate_Hz": 8,
+  "angles_rad": {
+    "monitor": [0, 1e-6, 2e-6, 1e-6, 0, -1e-6, -2e-6, -1e-6],
+    "reference": [0, 1e-6, 0, -1e-6, null, 1e-6, 0, -1e-6]
+  },
+  "average_counts": [1, 2],
+  "shared_sources": [
+    {"rms_rad": {"monitor": 1e-6, "reference": 1e-6}},
+    {"frequency_Hz": 2, "rms_rad": {"monitor": [1e-6, 0], "reference": [0, 1e-6]}}
+  ]
+}
