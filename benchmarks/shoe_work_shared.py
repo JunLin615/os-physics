@@ -100,13 +100,12 @@ def _group(rows, tolerance, depth, counts, budget):
     return tuple(_flow(graph)[0] for graph in (paired, shared, clean))
 
 
-def capacity(left, right, tolerance, depth):
+def _prepare(left, right, tolerance, depth):
     """Exact flow comparisons for rows prepared by shoe_work_locations.paths."""
     if Q(tolerance) < 0 or type(depth) is not int or depth < 0:
         raise ValueError("nonnegative tolerance and depth required")
     groups = defaultdict(dict)
     totals = [Q(), Q()]
-    budget = [Counter(), Counter()]
     seen = set()
     for side, records in enumerate((left, right)):
         for row in records:
@@ -126,6 +125,13 @@ def capacity(left, right, tolerance, depth):
             key = row["source_bin"], tuple(row["shoe_yz_m"])
             groups[key][i] = dict(row, fraction=(a, b), rate=rates, energy=x+y)
 
+    return groups, totals
+
+
+def capacity(left, right, tolerance, depth):
+    """Exact flow comparisons for rows prepared by shoe_work_locations.paths."""
+    groups, totals = _prepare(left, right, tolerance, depth)
+    budget = [Counter(), Counter()]
     counts = Counter()
     pair = common = clean = Q()
     for rows in groups.values():
