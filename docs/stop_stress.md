@@ -548,3 +548,64 @@ D 为总应变差，H 为附加自由应变，P 为压力差，括号为体弹�
 对面和时间用柯西不等式得冲量误差限，乘 W/√12 得任一中心矩误差限，
 分段相加。取最大 k，M 对 E 线性且对泊松比凸，取材料箱顶点最大值。
 泊松比零、纯轴向全接触、kL/E = 1 时均匀应变扰动恰能达到冲量界。
+
+### Does diffusion alone move the center across the midplane? / 单靠扩散能否越过中面？
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+os-physics examples/guide_slab.json --fields thermal,intervals,offset_m
+python - <<'PY'
+from pathlib import Path
+import json
+from os_physics import solve
+case = json.loads(Path("examples/guide_slab.json").read_text())
+for degree in (4, 5, 6):
+    out = solve(dict(case, degree=degree))
+    print(degree, out["impulse_N_s"], out["offset_m"][1])
+PY
+```
+
+guide_slab uses a homogeneous slab with insulated faces and no source.
+At times_s[0] specify the exact finite zero-mean temperature anomaly
+in K by cosine_K (first index corresponds to n = 1). Only axial
+expansion is active. For constant diffusivity D (m²/s) and axial CTE α
+(1/K), the through-thickness solution gives free xx strain
+
+    ∑ bₙ(t) cos(nπz/W),   bₙ(t) = α Aₙ exp(−D (nπ/W)² (t−t₀)).
+
+Take load_N, skew_m and free_m linear between entries. Include any
+separate uniform strain's normal motion in free_m together with the
+gap. No contact heating or pressure-dependent thermal feedback.
+
+At each time knot project onto z/W − 1/2. Its squared mean is 1/12,
+so the slope is −24 ∑odd bₙ/(nπ)². Divide by W for the physical gradient.
+For the chord of the exact fields, bound the squared projection error
+by averaging the two endpoint errors (∑ bₙ²/2 minus slope²/12).
+For a mode with rate λ on a step h, its RMS chord error in time is
+at most its starting magnitude times min(1,(λh)²/√120), by integrating
+the squared second-derivative remainder. Combine modes by orthogonality
+and add the two RMS bounds for the preceding strain estimate.
+The projection function in os_physics.guide_slab is independently callable.
+
+The synthetic run at degree five gives z offsets [−324.23,−56.71] µm
+at 0–0.1 s and [+101.51,+240.45] µm at 3–4 s. The full interval remains
+unresolved at degrees four and five. At six the conditional enclosure
+is [+13.34,+164.57] µm. This uses the inequality at six independently.
+No allowance for missing initial modes, roundoff or model discrepancy.
+
+guide_slab 采用均匀绝热无源板，首时刻的零均值温度偏差由 cosine_K
+给定，单位 K，从第一谐波起，有限展开即初值。常扩散率 D（m²/s）、
+常轴向膨胀系数 α（1/K），仅有 xx 自由应变，厚度方向热扩散解见上式。
+load_N、skew_m 和 free_m 分段线性，独立均匀应变产生的法向运动
+与间隙一同计入 free_m。未考虑接触发热及压力对传热的反馈。
+
+在各时刻投影至 z/W − 1/2，其均方为 1/12，斜率为奇次项 bₙ/(nπ)²
+之和乘 −24，再除 W 得实际梯度。精确场弦线的投影均方误差不超过
+两端均方误差的平均，端点用各模态平方和的一半扣斜率平方的 1/12。
+衰减率 λ、步长 h 的单模态时间弦线均方根误差，由二阶余项平方积分
+得起始幅度乘 min(1,(λh)²/√120)。按正交性合并模态，再将时空两项
+均方根上界相加，送入前述应变估计。projection 函数可独立调用。
+
+合成例五次时首段与末段 z 偏移分别落在 [−324.23,−56.71]、
+[+101.51,+240.45] µm。四次与五次全程均未决。六次独立代入不等式
+得到全程 [+13.34,+164.57] µm，未计初值缺项、舍入及模型偏差。
