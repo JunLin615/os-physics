@@ -226,3 +226,28 @@ stress test is not an instrument uncertainty specification.
 方向。不扣基准时各测点不确定度仍包含共模。非均匀模式保留有符号响应。
 四点算例把共模标准差放大到 0.1 m，扣平面后仍应得到 0.5 nm 的残差
 标准差和约 4 的 χ²。直接形成全协方差曾给出虚假零值。此为数值压力测试。
+
+### Signed reference modes / 有符号标定模式
+
+For a nonuniform shared component above ε⁻¹ᐟ⁴ times the smallest
+independent standard deviation, where ε is double precision machine
+epsilon, the solver switches arithmetic. Squaring that ratio can cost
+more than half the available digits. It retains every signed component
+and applies the covariance inverse in independent-noise units with an
+extended-precision Woodbury calculation. The dense solve scales cubically
+in the number of shared modes. Use this for sparse surveys. Rank checks
+still apply. The switch changes neither acceptance criteria nor physical
+inputs. It does not guarantee accuracy for every ill-conditioned design.
+
+In the synthetic square, ±0.1 m proportional to centered x belongs wholly
+to the plane. After removing that plane, χ² stays near 4 and each residual
+standard deviation is 0.5 nm. An additional independent ±2 nm saddle
+survives the fit. It changes χ² to 4/17 and the standard deviation to
+√4.25 nm.
+
+非均匀模式幅值超过最小独立标准差的 ε⁻¹ᐟ⁴ 倍时，平方后可能损失双精度
+一半以上有效位。此时保留各项符号，在独立噪声单位下用高精度 Woodbury
+公式计算。稠密求解成本随共享模式数的三次方增长，适合稀疏测点。仍检查秩，
+不变更物理输入和验收准则，不能保证任意病态布局准确。方形四点按中心化 x
+变化的 ±0.1 m 模式属于拟合平面，扣除后 χ² 约 4，残差标准差 0.5 nm。
+再加入独立的 ±2 nm 鞍形模式，χ² 变为 4/17，残差标准差为 √4.25 nm。
