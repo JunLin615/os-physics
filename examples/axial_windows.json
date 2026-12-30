@@ -1,0 +1,18 @@
+{
+  "kind": "axial_windows",
+  "source": "Rounded synthetic indications on a convex heating profile",
+  "time_s": 2.5, "initial_K": 300, "alpha_per_K": 2e-5, "gap_m": 2e-6,
+  "compensation_C": 25, "error_K": 0.005, "terminal_error_K": 0.05,
+  "clock_error_s": 0.01, "lag_max_s": 0.02,
+  "probes": [
+    {"position_m": 0, "windows": [
+      {"interval_s": [2.3,2.4], "terminal_C": [25,25], "indicated_C": 26.91},
+      {"interval_s": [2.6,2.7], "terminal_C": [25,25], "indicated_C": 26.96}]},
+    {"position_m": 0.01, "windows": [
+      {"interval_s": [2.3,2.4], "terminal_C": [25,25], "indicated_C": 28.48},
+      {"interval_s": [2.6,2.7], "terminal_C": [25,25], "indicated_C": 28.86}]},
+    {"position_m": 0.02, "windows": [
+      {"interval_s": [2.3,2.4], "terminal_C": [25,25], "indicated_C": 41.59},
+      {"interval_s": [2.6,2.7], "terminal_C": [25,25], "indicated_C": 41.88}]}
+  ]
+}

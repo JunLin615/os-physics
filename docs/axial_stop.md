@@ -178,3 +178,43 @@ is included.
 重建只用时序和区间，未知时延若让窗口跨过目标则不适用。每侧 100 ms
 时仅两端表的伸长上限 3.0373 微米，加中表后为 1.9125 微米。每侧
 1 秒时三表未决，四表上限为 1.9695 微米。未认证合成读数或反解误差。
+
+### Unknown lag and clock offset / 未知滞后与时偏
+
+```sh
+os-physics examples/axial_windows.json --fields minimum_response,free_travel_m,clearance_comparison
+```
+
+The installed [axial_windows example](../examples/axial_windows.json)
+assumes monotone heating from known initial_K, instantaneous spatial
+point probes and first-order junctions initialized at that same
+temperature. Bound each time constant by lag_max_s. Give a nonnegative
+aperture's complete time support, one interval before and one after
+time_s at each position. The support may move by clock_error_s.
+The terminal_C bounds including terminal_error_K must hold throughout
+all possible supports. Use a common known fixed compensation_C. The
+recorded indicated_C may have error_K additive error. All three error
+settings and lag_max_s default to zero. Voltages follow the ideal Type T
+model. See the convex profile assumptions above.
+
+A matched early junction cannot be hotter than the target. At every
+late sample it is at least initial_K + f × target rise, where
+f = 1−exp(−g/lag_max_s) and g is the shortest possible delay from the
+target to the late window. Use f=1 for zero lag. Positive lag needs
+positive g. Invert the extreme voltage combinations before dividing
+the upper rise by f. This outer estimate ignores correlations between
+distinct windows. Invalid supports raise an error. Inconsistent
+readings return compatible=false. Voltage inversion uses floating
+point. The rational profile step starts at the converted intervals.
+
+The synthetic 10 ms clock allowance and 20 ms lag limit give f≈0.98889
+and free travel at most 1.95950 µm. At 40 ms lag the comparison is
+unresolved. These are hypothetical limits.
+
+安装示例假设自已知初温单调加热，点探头一阶响应且初态匹配。每位置
+给出目标时刻前后各一段完整采样支撑，时偏有界，端子范围加误差后
+覆盖所有可能时刻。补偿温度固定。早窗结温不超过目标温度；晚窗内
+最短延迟 g 须在非零滞后下严格为正，结温升幅至少是目标升幅的 f 倍。
+按电压反解后，上升幅上限再除以 f。按上节凸温场条件推断自由行程。
+有理计算从反解后的区间开始，反解自身未认证。合成 10 毫秒时偏、
+20 毫秒滞后上限得行程至多 1.95950 微米，滞后改为 40 毫秒则未决。
