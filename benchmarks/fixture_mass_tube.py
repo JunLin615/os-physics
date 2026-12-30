@@ -62,8 +62,9 @@ def advance(position, energy, step, gain, slope, drive=0., tangent=0.):
     return position, energy
 
 
-def propagate(paths, gain, bands, alpha, gate, *, force=0., tangent=0.):
-    p = e = q = z = mean = width = 0.
+def propagate(paths, gain, bands, alpha, gate, *, force=0., tangent=0., initial=(0., 0.)):
+    p, e = initial
+    q = z = mean = width = 0.
     for base, delta in zip(*paths, strict=True):
         t, h = base[:2]
         if (t, h) != delta[:2]:
@@ -88,7 +89,9 @@ def propagate(paths, gain, bands, alpha, gate, *, force=0., tangent=0.):
 
 
 def check(width_nm=.15, depth=6, tolerance=1.e-8, beta=1.8e-8, levels=48, local=False,
-          cut_depth=None):
+          cut_depth=None, equilibrium=False):
+    if equilibrium and cut_depth is None:
+        raise ValueError("equilibrium shift requires a cut depth")
     if cut_depth is not None and (type(cut_depth) is not int or cut_depth < 0):
         raise ValueError("nonnegative cut depth required")
     if type(levels) is not int or levels < 1:
@@ -119,14 +122,24 @@ def check(width_nm=.15, depth=6, tolerance=1.e-8, beta=1.8e-8, levels=48, local=
     corrections = {}
     cut = None
     if cut_depth is not None:
-        from .fixture_mass_cut import audit
+        from .fixture_mass_cut import compare_cut, enclosure
 
-        cut = audit(grid, op["cut_jacobian"].toarray(), gram, np.max(gain), cut_depth)
+        bounds = enclosure(grid, cut_depth)
+        cut = compare_cut(grid, op["cut_jacobian"].toarray(), gram, np.max(gain), cut_depth, bounds)
         residual = op["residual_N"]
         cut["static_residual_sqrtkg_m_s2"] = np.sqrt(residual @ solve(residual))
         corrections.update(force=cut["static_residual_sqrtkg_m_s2"]+cut["force_error_sqrtkg_m_s2"],
                            tangent=max(map(abs, cut["eigen_interval_per_s2"])))
         root = np.linalg.cholesky(gram)
+        if equilibrium:
+            from .fixture_mass_static import shift
+
+            try:
+                prior = shift(op, basis, bounds)
+            except np.linalg.LinAlgError as exc:
+                return dict(unresolved=str(exc), stage="static coercivity")
+            cut["equilibrium"] = prior
+            corrections["initial"] = prior["mass_sqrtkg_m"], prior["energy_sqrtJ"]
 
     def record(path):
         def observe(t, h, nodes, u, drift, defect):
@@ -184,4 +197,5 @@ if __name__ == "__main__":
     p.add_argument("--levels", type=int, default=48)
     p.add_argument("--local", action="store_true")
     p.add_argument("--cut-depth", type=int)
+    p.add_argument("--equilibrium", action="store_true")
     print(json.dumps(check(**vars(p.parse_args())), allow_nan=False))

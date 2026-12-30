@@ -2410,3 +2410,42 @@ outside this synthetic estimate.
 半径分别为 14.977、1.534、67.404，单位 10⁻⁶ nrad，点差仍未决。
 此处计算从不完全平衡初态出发的运动。改用精确静平衡初态可能改变
 结果。其他组装、网格及舍入误差仍未计入。
+
+### Equilibrium shift / 静平衡位移变化
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.fixture_mass_tube --local --width-nm .1 --levels 32 --cut-depth 10 --equilibrium
+```
+
+Start both exact motions at the equilibrium of the continuous cut law on
+this fixed mesh, keeping coordinates relative to the computed position.
+Let H contain bulk and bilateral supports only, positive definite with
+the specified horizontal constraints. The change e satisfies
+(H + Tᵀ J T) e = r for exact initial imbalance r and a secant J between
+zero and the fully closed matrix F in quadratic form. Reuse the cut
+allowance with H⁻¹ in place of M⁻¹. If the dual H norm of r lies in
+[a,b], then a/(1+λ) ≤ ‖e‖_H ≤ b, where λ is the largest eigenvalue of
+H⁻¹ Tᵀ F T. Convert b to a mass norm with √tr(H⁻¹ M) and to the comparison
+energy norm with √(1+λ) using the candidate tangent instead of F.
+Initialize only the baseline errors. The common initial displacement
+cancels in the difference.
+
+Here ‖e‖_H is between 1.461×10⁻¹⁶ and 1.409×10⁻¹⁵ √J and the continuous
+normal shift is at most 1.547×10⁻¹⁸ m. Area, pitch and point radii still
+round upward to 14.977, 1.534, 67.404 in 10⁻⁶ nrad. This is conditional
+on the specified assembled elastic model, with no floating-point,
+continuum or support uncertainty included.
+
+两条精确轨迹均从固定网格上连续裁切律的静平衡位置出发，坐标仍相对
+计算位形。H 仅含实体及双边支承，在指定水平约束下正定。静平衡位移
+变化 e 满足 (H + Tᵀ J T) e = r，r 为精确初始不平衡力，割线 J 的
+二次型在零和全闭矩阵 F 之间。以 H⁻¹ 替换 M⁻¹ 复用裁切力估计。若 r
+的 H 对偶范数在 [a,b] 内，则 a/(1+λ) ≤ ‖e‖_H ≤ b，λ 为
+H⁻¹ Tᵀ F T 的最大特征值。以 √tr(H⁻¹ M) 乘 b 得质量范数上界，
+以候选切线替换 F 后用 √(1+λ) 乘 b 得比较能量范数上界。只初始化
+基准误差，共同初始位移在差中抵消。
+
+此例 ‖e‖_H 为 1.461×10⁻¹⁶ 至 1.409×10⁻¹⁵ √J，连续法向变化至多
+1.547×10⁻¹⁸ m。面、俯仰与点读数半径向上取整仍为 14.977、1.534、
+67.404，单位 10⁻⁶ nrad。仅针对给定组装弹性模型，未计浮点、连续体
+离散与支承不确定性。
