@@ -44,7 +44,9 @@ def coefficients(body, field, rise, counts, state, *, operators=None):
                    for sign in (1., -1.))
     first = linear-dk @ state["initial"]
     if operators is not None:
-        operators.update(linear_force=first)
+        operators.update(linear_force=first, stiffness_change=dk[free][:, free],
+                         quadratic_force=(.5*(plus+minus))[free],
+                         cubic_force=(.5*(plus-minus)-linear)[free])
     return dk[free][:, free], first[free], (.5*(plus+minus))[free], (.5*(plus-minus)-linear)[free]
 
 

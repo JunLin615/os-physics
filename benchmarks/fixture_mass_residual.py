@@ -19,10 +19,11 @@ def _norm2(x, y):
 
 
 def estimate(sol, mass, stiffness, damping, load, probes, duration, gate, *,
-             driver=None, transfer_rate=None):
+             driver=None, transfer_rate=None, affine=None):
     """Reconstruct degree-seven pieces and jumps against symmetric equations.
 
     An optional additional driver must have degree at most seven on each piece.
+    For affine=(dk,beta) require nonincreasing stiffness and passive damping.
     """
     if transfer_rate is not None and not 0 <= transfer_rate < np.inf:
         raise ValueError("finite nonnegative velocity transfer required")
@@ -34,9 +35,14 @@ def estimate(sol, mass, stiffness, damping, load, probes, duration, gate, *,
     solve = splu(mass.tocsc()).solve
     g = np.stack(list(probes.values()), axis=1)
     gain = np.sqrt(_norm2(g, solve(g)))
-    nodes, weights = legendre.leggauss(8)
+    nodes, weights = legendre.leggauss(8 if affine is None else 9)
     basis = legendre.legvander(nodes, 7)
-    transform = np.linalg.inv(basis)
+    if affine is None:
+        transform = np.linalg.inv(basis)
+    else:
+        dk, beta = affine
+        dk = .5*(dk+dk.T)
+        transform = (np.arange(8)+.5)[:, None]*basis.T*weights
     diff = basis[:, :7] @ legendre.legder(np.eye(8))
     edges = legendre.legvander([-1., 1.], 7)
     result = np.zeros(len(probes))
@@ -57,7 +63,10 @@ def estimate(sol, mass, stiffness, damping, load, probes, duration, gate, *,
         gap = left-last
         last = right
         jump_u, jump_v = gap[:n], gap[n:]/duration
-        jump_energy = np.sqrt(_norm2(jump_u, k @ jump_u)+_norm2(jump_v, mass @ jump_v))
+        elastic_jump = k @ jump_u
+        if affine is not None:
+            elastic_jump += a*(dk @ jump_u)
+        jump_energy = np.sqrt(_norm2(jump_u, elastic_jump)+_norm2(jump_v, mass @ jump_v))
         remaining = end-max(start, a*duration)
         H = remaining/(end-start)
         J = H*(.5*(end+max(start, a*duration))-a*duration)
@@ -66,7 +75,11 @@ def estimate(sol, mass, stiffness, damping, load, probes, duration, gate, *,
         r = load[:, None]*x-mass @ dv-c @ v-k @ u
         if driver is not None:
             r += driver(x)
-        energy2 = _norm2(d, k @ d)+_norm2(r, solve(r))
+        elastic = k @ d
+        if affine is not None:
+            r -= x*(dk @ (u+beta*v))
+            elastic += x*(dk @ d)
+        energy2 = _norm2(d, elastic)+_norm2(r, solve(r))
         balance += J*h*np.sqrt(.5*(weights @ energy2))
         if transfer_rate is not None:
             # Integral of J, evaluated at the left endpoint.

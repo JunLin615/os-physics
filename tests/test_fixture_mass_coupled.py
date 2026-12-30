@@ -47,6 +47,37 @@ class CoupledDifference(unittest.TestCase):
         self.assertLess(out["residual"]["combined_radius_nrad"],
                         out["point"]["combined_radius_nrad"]+out["rigid"]["combined_radius_nrad"])
 
+    def test_varying_against_scalar_radau(self):
+        from scipy.integrate import solve_ivp
+
+        def average(alpha):
+            def rhs(t, y):
+                u, v, _ = y
+                x = t/2.
+                k = 2.-.5*x
+                return [v, x*(1.+x*(3.+4.*x))-k*u-(alpha+.2*k)*v, u]
+            result = solve_ivp(rhs, (0., 1.7), np.zeros(3), method="Radau",
+                               rtol=1.e-10, atol=1.e-12, t_eval=(.3, 1.7))
+            self.assertTrue(result.success)
+            return np.diff(result.y[2])[0]/1.4
+
+        unit = csr_matrix([[1.]])
+        target = average(.3)-average(0.)
+        row = joint(unit, 2*unit, .4*unit, np.ones(1), {"g": np.ones(1)}, 2., (.3, 1.7),
+                    .3, 1.e-8, material=(-.5*unit, .2, np.array([3.]), np.array([4.])))
+        delta = row["changes"]["g"]
+        self.assertAlmostEqual(delta["mean_nrad"], target, places=9)
+        self.assertLess(abs(delta["mean_nrad"]-target), delta["combined_radius_nrad"])
+
+    def test_degree_eight_force_residual(self):
+        unit = csr_matrix([[1.]])
+        sol = SimpleNamespace(t=np.array([0., 1.]), sol=lambda t: np.array([t**7, 7*t**6]))
+        row = estimate(sol, unit, 2*unit, .2*unit, np.zeros(1), {"g": np.ones(1)},
+                       1., (0., 1.), affine=(-unit, .1))["g"]
+        # M v' + C(t)v + K(t)u = 42 t^5 + 1.4 t^6 + 1.3 t^7 − t^8.
+        poly = np.polynomial.Polynomial([0.]*5+[42., 1.4, 1.3, -1.])
+        self.assertAlmostEqual(row["energy_nrad"], .5*np.sqrt((poly*poly).integ()(1.)), places=12)
+
     def test_velocity_jump_transfer(self):
         # Free rigid motion. Unit velocity jump at t=1, gate [0,2].
         sol = SimpleNamespace(t=np.array([0., .5, 1.]), sol=lambda x:
