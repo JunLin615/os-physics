@@ -653,3 +653,59 @@ pickle 的数组档案。首行全由本栈计算，随后将 A 栈中间量逐�
 两端差（N s）。符号变化含零与非零差别，同时输出各组变号处最大幅值，
 系数可能单位不同。替换会掩盖后续差异，仅用于排查，不能作为物理解、
 正确性或舍入误差界。
+
+### Finite guide stiffness / 有限导向刚度
+
+```python
+from pathlib import Path
+import json
+from os_physics import solve
+case = json.loads(Path("examples/stop_guide.json").read_text())
+for floor in (5.e14, 5.e15, 5.e16):
+    result = solve(dict(case, guide_min_N_m3=floor))
+    print(floor, result["offset_m"][1], result["tail_impulse_upper_N_s"])
+```
+
+In stop_guide, stop_guide_path or guide_slab, supply a positive
+guide_min_N_m3 to replace the prescribed right-end y motion with a
+bilateral y spring to that same moving datum. Its local stiffness G per
+unit area must be at least this floor, everywhere on the end and at all
+times. The original normal unilateral stop acts independently. Omitting
+the floor retains the rigid guide. Missing patches are outside this model.
+
+Use the rigid trial as a displacement test field. Its guide slip vanishes,
+while the statically admissible guide reaction is S_xy + n_y q at x = L.
+The new equilibrium residual pairs this reaction with the y trace.
+The energy norm now includes the integral of G times the squared y trace
+of each variation. By weighted Cauchy–Schwarz, add
+
+    ∫face (S_xy + n_y q)² / min(G)
+
+to R, also on detached tails. Evaluate the shear polynomial at the end,
+integrate against the projected pressure and restore the orthogonal
+pressure remainder with factor n_y². This term is convex under trial
+interpolation. The pressure and impulse estimates then apply unchanged.
+
+At zero Poisson ratio under uniform positive penetration d with no
+traction or skew, uniform pressure p causes a transverse translation
+−n_y p/G. For constant G the exact pressure is
+d / (1/k + n_x² L/E + n_y²/G). For the separate synthetic paired guide
+example above, floor 5×10¹⁴ gives z offset [+44.22,+584.74] μm and
+5×10¹⁵ gives [+118.77,+486.80] μm. These are conditional enclosures,
+without a measured lower stiffness or a penalty-limit extrapolation.
+
+在 stop_guide、stop_guide_path、guide_slab 中，给定正的 guide_min_N_m3
+会把右端 y 指定位移改为连接同一移动基准的双向 y 弹簧。局部单位面积
+刚度 G 在全端面、所有时刻均须不小于该值。原单向法向限位独立作用。
+省略则保留刚性导向。此模型不含缺失支承区域。
+
+刚性试位移与基准之间滑移为零，静力许可的导向反力为 x=L 处的
+S_xy + n_y q。新平衡残差将它与 y 向迹配对，能量范数平方增加 G
+乘变分 y 向迹平方的面积分。加权柯西不等式因此要求给 R 加上式，
+脱离窗外也同样处理。将剪应力多项式求值到端面，与投影压力一同积分，
+再以 n_y² 恢复压力正交余项。此项对试场插值为凸，仍可沿用冲量估计。
+
+泊松比零、无牵引及偏斜、均匀正穿透 d、常数 G 时，均匀压力 p 引起
+横移 −n_y p/G，精确压力见上式。另在上述合成配对例中，刚度下限
+5×10¹⁴ 和 5×10¹⁵ N/m³ 分别给出 z 偏移 [+44.22,+584.74] 和
+[+118.77,+486.80] μm，均为条件范围，无实测刚度下限，未作罚刚度外推。

@@ -99,7 +99,8 @@ def _summary(values, radius, W, tails=0.):
                 offset_m=offset)
 
 
-def _model(length_m, width_m, E_Pa, stiffness_N_m3, normal, nu, elastic_range, stiffness_range_N_m3):
+def _model(length_m, width_m, E_Pa, stiffness_N_m3, normal, nu, elastic_range, stiffness_range_N_m3,
+           guide_min_N_m3=None):
     if not _number(nu) or not -1 < nu < .5:
         raise ValueError("Poisson ratio nu must lie strictly between -1 and 0.5")
     if not all(_number(x) and x > 0 for x in (length_m, width_m, E_Pa, stiffness_N_m3)):
@@ -113,17 +114,19 @@ def _model(length_m, width_m, E_Pa, stiffness_N_m3, normal, nu, elastic_range, s
         raise ValueError("stiffness_range_N_m3 requires an ordered positive interval")
     W, K = width_m, stiffness_N_m3
     nx, ny = [float(x/hypot(*normal)) for x in normal[:2]]
-    model = Model(length_m, W, E_Pa, K, nx, ny, 0., 0., nu)
+    if guide_min_N_m3 is not None and (not _number(guide_min_N_m3) or guide_min_N_m3 <= 0.):
+        raise ValueError("positive finite guide_min_N_m3 required")
+    model = Model(length_m, W, E_Pa, K, nx, ny, 0., 0., nu, guide_min=guide_min_N_m3)
     materials = _materials(model, elastic_range)
     return model, materials
 
 
 def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, peak_m, fall_m_s2,
           time_range_s, half_window_s, vertices, *, nu=0., elastic_range=None, stiffness_range_N_m3=None,
-          degree=4, pixels=32, panels=32):
+          degree=4, pixels=32, panels=32, guide_min_N_m3=None):
     """Bound a quasistatic pulse centered at t=0. Use constant loads and optional transverse gradients of axial free strain."""
     model, materials = _model(length_m, width_m, E_Pa, stiffness_N_m3, normal, nu,
-                              elastic_range, stiffness_range_N_m3)
+                              elastic_range, stiffness_range_N_m3, guide_min_N_m3)
     model = replace(model, peak=peak_m, fall=fall_m_s2)
     W, K, springs = width_m, stiffness_N_m3, stiffness_range_N_m3
     if not _number(peak_m) or not all(_number(x) and x > 0 for x in (fall_m_s2, half_window_s)):
