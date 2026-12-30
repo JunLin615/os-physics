@@ -48,18 +48,26 @@ def solve(frame, reference, rebuilt, panels, materials, conductivity_W_mK,
                               cell_tags=after["cell_tags"]))
     output = dict(case=case, controls=controls, coverage=mapped["coverage"])
     if pulse is not None:
-        _pulse(case, names, **pulse)
+        _pulse(case, names, after["faces"][observe], **pulse)
     output["result"] = model(case)
     if pulse is not None and pulse.get("compare_capacity", False):
         from ._panel_history import compare
         output["continuous"], output["sensor_weights"] = compare(
             case, after["faces"][observe], pulse.get("alarm"),
-            pulse.get("sensor"), **limits)
+            pulse.get("sensor"), pulse.get("probe_tau_s"), **limits)
     return output
 
 
-def _pulse(case, names, times_s, capacity_J_m3K, power_scale, compare_capacity=False,
-           alarm=None, sensor=None):
+def _pulse(case, names, faces, times_s, capacity_J_m3K, power_scale, compare_capacity=False,
+           alarm=None, sensor=None, surface_h_W_m2K=None, probe_tau_s=None):
+    if surface_h_W_m2K is not None:
+        if type(surface_h_W_m2K) not in (int, float) or not 0 < surface_h_W_m2K < float("inf"):
+            raise ValueError("give positive surface_h_W_m2K")
+        case["thermal_baths"] = [dict(faces=faces, h_W_m2K=surface_h_W_m2K,
+                                      bath_K=case["reference_K"])]
+    if probe_tau_s is not None and (not compare_capacity or type(probe_tau_s) not in (int, float)
+                                    or not 0 < probe_tau_s < float("inf")):
+        raise ValueError("positive probe_tau_s requires compare_capacity=true")
     if sensor is not None and (not isinstance(sensor, dict) or not compare_capacity):
         raise ValueError("sensor requires an object and compare_capacity=true")
     if alarm is not None and (not isinstance(alarm, dict) or not compare_capacity):

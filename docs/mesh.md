@@ -558,3 +558,28 @@ The Q2 error grows from 4 to 8 before falling. At 64 uniform elements
 it still gives 20.91790 ms. Agreement on the graded grid does not bound
 space or roundoff errors. 由 4 加到 8 时二次解偏差增大，均匀 64 单元仍为
 20.91790 ms。加密网格上的吻合不足以界定空间及舍入误差。
+
+### Convective face and finite probe / 面散热与探头响应
+
+For `import_loads`, set optional `pulse.surface_h_W_m2K` to a positive
+constant to cool the entire registered observation face to the reference
+bath. Both the stepped assembly and continuous calculation include the
+consistent surface matrix. With `compare_capacity=true`, positive
+`pulse.probe_tau_s` also reports a passive first-order readout under
+each continuous observation's `probe`. It starts at reference temperature
+and obeys τ dp/dt = T_sensor − p across all intervals. The mean follows
+by integrating this balance. The alarm encloses the filtered monotone
+modal increments separately, including the mismatch at each restart.
+It need not peak at switch-off. Bounds exclude floating point error.
+The probe draws no heat. It does not alter the stepped solution.
+
+在 import_loads 的 pulse 内给正数 surface_h_W_m2K，整个注册观测面
+向参考温度热浴散热，时间步进和连续模态两边都装配一致面矩阵。
+开启 compare_capacity 后还可给正数 probe_tau_s。连续观测下的 probe
+从参考温度起按一阶低通响应，分段延续，均值由响应方程积分得到。
+超温区间按各模态及起始示值差分别包围，关断后仍可能升温。
+不计浮点误差，探头无热负载。下例用合成输入复算。
+
+```sh
+python benchmarks/import_loads.py --steps 1 | python -c 'import json,sys; d=json.load(sys.stdin); d["pulse"].update(surface_h_W_m2K=1000,probe_tau_s=.005); print(json.dumps(d))' | os-physics --analysis import_loads - --fields continuous/consistent/observation
+```

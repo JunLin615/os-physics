@@ -3,7 +3,7 @@ from math import fsum
 
 import numpy as np
 from scipy.linalg import eigh
-from scipy.special import exprel
+from scipy.special import exprel, hyp1f1
 
 from . import assembly, _conductivity, _sparse
 
@@ -21,7 +21,7 @@ def _advance(rate, state, forcing, dt):
     return np.exp(-h)*state + first*(dt*forcing), first*state + second*(dt*forcing)
 
 
-def compare(case, triangles, alarm=None, sensor=None, **limits):
+def compare(case, triangles, alarm=None, sensor=None, probe_tau_s=None, **limits):
     """Called after assembly validation for uniform start and constant thermostat."""
     s = case["structure"]
     x = np.asarray(s["nodes_m"])
@@ -31,6 +31,11 @@ def compare(case, triangles, alarm=None, sensor=None, **limits):
     cv = case["capacity_J_m3K"]
     k = _conductivity.field(case["conductivity_W_mK"], len(cv))
     H, _, lumped = assembly._conduction(x, ids, materials, k, times, cv)
+    if case.get("thermal_baths"):
+        patch = assembly._patch_reader(x, ids)
+        for spec in case["thermal_baths"]:
+            # The registered bath is fixed at the uniform initial temperature.
+            H = H + assembly._bath(x, patch, len(times)-1, **spec)[0]
     free = np.ones(len(x), bool)
     free[list(map(int, case["fixed_K"]))] = False
     if not free.any():
@@ -55,6 +60,7 @@ def compare(case, triangles, alarm=None, sensor=None, **limits):
         means = []
         observation = weights[free] @ modes
         gauge = []
+        probe = float(base[0])
         for dt, load in zip(np.diff(times), loads):
             forcing = modes.T @ load[free]
             start = float(base[0]+observation @ state)
@@ -62,9 +68,15 @@ def compare(case, triangles, alarm=None, sensor=None, **limits):
             if alarm is not None:
                 row["alarm"] = _coverage(rate, observation*(forcing-rate*state),
                                          start, dt, **alarm)
+            state_before = state
             state, average = _advance(rate, state, forcing, dt)
             row.update(mean_K=float(base[0]+observation @ average),
                        end_K=float(base[0]+observation @ state))
+            if probe_tau_s is not None:
+                derivative = observation*(forcing-rate*state_before)
+                row["probe"] = _probe(rate, derivative, start, probe, dt, probe_tau_s,
+                                      row["mean_K"], alarm)
+                probe = row["probe"]["end_K"]
             gauge.append(row)
             for coeff, records in ((state, end), (average, means)):
                 row = base.copy()
@@ -81,10 +93,39 @@ def compare(case, triangles, alarm=None, sensor=None, **limits):
 def _coverage(rate, derivative, initial, width, threshold_K, resolution_s,
               allowance_K=0., max_panels=4096):
     """Enclose time above threshold by summing monotone modal increments."""
+    def terms(t):
+        return derivative*(t*exprel(-rate*t))
+    return _enclose(terms, initial, width, threshold_K, resolution_s, allowance_K, max_panels)
+
+
+def _probe(rate, derivative, start, probe, width, tau, mean, alarm):
+    # Filter each monotone increment separately. Divided differences of
+    # exponentials also work for zero rates and coincident thermal/probe poles.
+    b = 1./tau
+    def terms(t):
+        u = b*t
+        if u < 1.e-3:
+            # Expand 1-exp(-u*(1-x)) inside the convolution. This avoids
+            # losing the small response that is scaled by tau in the mean.
+            z = -rate*t
+            ramp = t*u*(hyp1f1(1, 3, z)/2-u*(hyp1f1(1, 4, z)/6
+                        -u*(hyp1f1(1, 5, z)/24-u*hyp1f1(1, 6, z)/120)))
+        else:
+            kernel = t*np.exp(-np.minimum(rate, b)*t)*exprel(-abs(rate-b)*t)
+            ramp = t*exprel(-rate*t)-kernel
+        return np.r_[(start-probe)*(-np.expm1(-u)), derivative*ramp]
+    delta = float(terms(width).sum())
+    row = dict(start_K=probe, end_K=probe+delta, mean_K=mean-tau*delta/width)
+    if alarm is not None:
+        row["alarm"] = _enclose(terms, probe, width, **alarm)
+    return row
+
+
+def _enclose(terms, initial, width, threshold_K, resolution_s, allowance_K=0., max_panels=4096):
+    """Each signed component of terms(t) must be monotone on this interval."""
     if (not 0 < threshold_K < np.inf or not 0 < resolution_s < np.inf
             or not 0 <= allowance_K < np.inf or type(max_panels) is not int or max_panels < 1):
         raise ValueError("need positive threshold, time resolution and budget, nonnegative allowance")
-    # derivative_i(t) = derivative_i(0) exp(-rate_i t) never changes sign.
     # Sum per-mode endpoint minima/maxima before deciding any subinterval.
     stack = [(0., width)]
     count = 0
@@ -92,8 +133,8 @@ def _coverage(rate, derivative, initial, width, threshold_K, resolution_s,
     while stack:
         a, b = stack.pop()
         count += 1
-        left = derivative*(a*exprel(-rate*a))
-        right = derivative*(b*exprel(-rate*b))
+        left = terms(a)
+        right = terms(b)
         lo = initial+np.minimum(left, right).sum()-allowance_K
         hi = initial+np.maximum(left, right).sum()+allowance_K
         m = (a+b)/2
