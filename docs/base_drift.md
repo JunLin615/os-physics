@@ -2958,3 +2958,26 @@ The isotropic cut remains unresolved.
 两误差为 +280.821 和 −3.567 nm。通过数值频差检查无法保证对材料
 不确定性的稳健性。此处仅合成本构扰动，几何和测区不变，各向同性
 截重根仍未决。
+
+### One-sided doublet limit / 二重根单侧极限
+
+```sh
+for a in 0 45 90; do
+  OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.base_probe_split_limit --p 4 --angle-deg "$a"
+done
+```
+
+Project the unit stiffness increment onto the mass-normalized isotropic
+pair from quadrature assembly. Its two eigenvalues give the squared
+frequency derivatives with respect to E. Rotate both force and readout
+into this basis, keeping the lower branch for E approaching zero from
+above. The second-window truncation limits are +280.823, +135.109 and
+−3.568 nm. Compare with independent analytic assembly at positive E.
+Near zero, roundoff in the small gap can dominate the orientation.
+The directional limits disagree, leaving the isotropic cut unresolved.
+
+把单位刚度增量投影到数值求积装配的质量归一化各向同性模态对。
+投影矩阵两特征值给出角频率平方对 E 的导数。载荷和观测同步旋转，
+E 从正侧趋零时保留较低分支。第二窗截断误差极限依次为 +280.823、
++135.109、−3.568 nm。以正 E 独立解析装配对照。近零时微小频差
+的舍入误差可能主导方向。单侧极限随方向变化，各向同性截断仍未决。

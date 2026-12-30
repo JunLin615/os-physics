@@ -56,7 +56,7 @@ def trace(p, a, b, lo, hi, slope):
     return w @ legvander(20*x-1, p)/w.sum(), float(coverage)
 
 
-def problem(p, bounds, slopes, *, defect=False):
+def problem(p, bounds, slopes, *, defect=False, return_modes=False):
     patch = footprint(bounds, allow_partial=True)
     a, b, c, d = patch["active_m"]
     sy, sz = slopes
@@ -87,7 +87,8 @@ def problem(p, bounds, slopes, *, defect=False):
         actual = -f @ np.asarray(drive["support_m_s2"]).T
         meta["defect"] = defects(m, k, r, actual, np.asarray(drive["times_s"]), square, modes,
                                  data["stiffness_s"], force, projection)
-    return meta, square, projection, force, np.array(drive["times_s"]), decay, probe["readout"]["tau_s"]
+    result = meta, square, projection, force, np.array(drive["times_s"]), decay, probe["readout"]["tau_s"]
+    return (*result, modes) if return_modes else result
 
 
 def study(p, counts=(1, 8, 9), bounds=(.07, .09, .05, .07), slopes=(0., 0.)):
