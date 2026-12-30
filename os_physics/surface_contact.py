@@ -303,6 +303,33 @@ def _linear_work(previous, law, anchors, area, params):
     return slip, work, duration
 
 
+def _rail_ramp(previous, law, anchors, area, params, normals, old, new):
+    """Clip a fixed-node axial stroke at opening or re-entry, per sample."""
+    p0, s0, g0 = previous
+    g1 = law[5]
+    leaving = (g0 < 0.) & (g1 > 0.)
+    arriving = (g0 > 0.) & (g1 < 0.)
+    crossing = leaving | arriving
+    zero = np.divide(g0, g0-g1, out=np.zeros_like(g0), where=crossing)
+    start = np.where(arriving, zero, 0.)
+    end = np.where(leaving, zero, 1.)
+    if crossing.any():
+        relative = old+zero[:, None]*(new-old)
+        tangent = relative-np.sum(relative*normals, axis=1)[:, None]*normals
+        # Free travel before re-entry cannot preload the tangential spring.
+        anchors = np.where(arriving[:, None], tangent, anchors)
+        law = _law(new, anchors, normals, params)
+        # Work stops at separation, while the committed anchor follows the
+        # open surface all the way to the actual endpoint.
+        updated = np.where(leaving[:, None], tangent, law[4])
+        clipped = (*law[:4], updated, np.where(leaving, 0., g1))
+    else:
+        clipped = law
+    initial = p0, s0, np.where(arriving, 0., g0)
+    slip, work, duration = _linear_work(initial, clipped, anchors, area, params)
+    return law, slip, work, (duration, p0, law[0], start, end)
+
+
 def _chord_slip(previous, law, anchors, params):
     """Update shear and anchors for a prescribed constant-pressure straight stroke."""
     p0, s0 = previous
@@ -567,9 +594,15 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
                 work = area*params[2]*law[0]*slip
                 nodal = area[:, None]*(law[0][:, None]*normals + law[1])
                 reaction = K @ u - force - B.T @ nodal.ravel()
+            elif step_id and slip_rule == "linear" and rail is not None:
+                # Rail contact nodes are constrained. Only reactions change.
+                law, slip, work, ramp = _rail_ramp(
+                    (pressure, shear, opening), law, anchors, area, params, normals,
+                    last_relative, (B @ u).reshape(-1, 3)-motion)
+                nodal = area[:, None]*(law[0][:, None]*normals + law[1])
+                reaction = K @ u - force - B.T @ nodal.ravel()
             elif step_id and slip_rule == "linear":
-                slip, work, duration = _linear_work((pressure, shear, opening), law, anchors, area, params)
-                ramp = duration, pressure, law[0]
+                slip, work, _ = _linear_work((pressure, shear, opening), law, anchors, area, params)
             elif slip is None:
                 slip = np.where(law[3] == "slip", np.linalg.norm(law[4]-anchors, axis=1), 0.)
                 work = area*params[2]*law[0]*slip
@@ -603,7 +636,7 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
             temperature += relaxation*(target-temperature)
         else:
             raise RuntimeError(f"thermal contact unresolved at step {step_id}, check relaxation or paths")
-        if slip_substeps > 1:
+        if slip_substeps > 1 or (rail is not None and slip_rule == "linear"):
             last_relative = (B @ u).reshape(-1, 3)-motion
         pressure, shear, _, state, anchors, opening = law
         final = records if thermal is None else [

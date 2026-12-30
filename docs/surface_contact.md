@@ -746,7 +746,12 @@ stroke. 短回退全部换段，无摩擦热，弹性储能由 4.5 降至 0.5 µ
 
 With `slip_rule="linear"` the second and later steps can also prescribe
 normal translation. Start at the reference preload with zero normal
-translation. Include a zero effective gap step when opening or closing.
+translation. On this fixed-node rail an affine stroke may now cross zero
+effective gap. Clip each sample at its crossing, release the shear spring
+on withdrawal and reset the anchor at re-entry. Travel while open deposits
+no heat. The rod diffuses the deposit during the remaining open time.
+The solid still receives step-average friction power and endpoint conductance.
+Without a rail the linear rule still needs explicit zero-gap steps.
 After yield, pressure varies linearly in time and slip rate is constant.
 Split the path at rail knots and integrate pressure times each hat function
 with two Gauss points. A falling pressure cap can cause slip even at fixed
@@ -760,11 +765,23 @@ The heat centroid travels 4/9 of that stroke relative to its starting
 coordinate. Final unloading at fixed axial position dissipates another
 1.125 µJ, of which 75% goes to the rail. Normal spring work is separate.
 
-线性规则允许从第二步起加入法向平移，首步保持初始预压，开闭需显式零有效
-间隙步。按屈服后的时间比例确定热源路径，在各段对压强与形函数之积做两点
+线性规则允许从第二步起加入法向平移，首步保持初始预压。
+固定节点导轨按仿射行程逐点求零间隙时刻，开离释放剪切储能，重入时重设
+锚点，开离后导轨继续扩散但空行程无返热。实体仍用整步平均摩擦功率和
+端点热导。无导轨时线性规则仍需显式零间隙步。按屈服后的时间比例确定热源路径，在各段对压强与形函数之积做两点
 高斯积分。按上列三步替换示例位移，9 mm 行程切向输入功 20.25 mJ，切向
 储能下降 3.375 µJ，热源质心相对起点移动行程的 4/9。原位卸压释放剩余
 1.125 µJ，其中 75% 给导轨。法向弹簧功另计。
+
+Synthetic holdout / 合成留出 (`python -m unittest discover -s tests -p test_rail_crossing.py`).
+From 3 µm axial preload travel, move 10 mm while lifting 2 µm, then
+reverse 8 mm while restoring normal load. Only half of each stroke is in
+contact. Dissipation is 7.5045 and 5.9955 mJ. Compare both directions
+to explicit splits at zero gap, including each nodal deposit and a 64-mode
+rod at 75% heat share. This keeps fixed material samples on the solid.
+从轴向预行程 3 µm 起，前进 10 mm 同时抬升 2 µm，后退 8 mm 同时恢复压力，
+两步各半程接触，耗散分别为 7.5045 和 5.9955 mJ。正反方向均与显式分步核对，
+包括逐节点返热和分热 75% 的 64 阶导轨。实体侧材料采样点仍固定。
 
 ### Sliding heat sources / 滑移热源
 
