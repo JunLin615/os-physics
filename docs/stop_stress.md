@@ -2079,3 +2079,29 @@ residuals do not establish continuous equilibrium or continuum accuracy.
 独立约束分布残差，不对牛顿候选使用格均极小性。intersection_N 按面合并
 原格均与两个候选给出的同一分布解反力范围。空交集报 null。小采样残差
 不能证明连续面平衡或连续体精度。
+
+### Enclose loaded regions / 约束受力区域
+
+```sh
+python -Werror -m benchmarks.guide_distributed --counts 64 128 > ../distributed.json
+python -Werror -m benchmarks.guide_regions ../distributed.json --divisions 16 64
+```
+
+Recompute the saved residual evidence before projecting the correction
+ellipsoid onto each bicubic Bernstein control of the axial trace.
+Use the signed residual box for the varying center and its dual norm
+bound for the radius. Subdivide both control nets at their midpoints.
+The positive and negative faces are reported in that order. loaded
+and open require strict signs throughout a closed subface.
+unloaded_boundary has no positive penetration but does not certify
+strict separation. unresolved_yz lists remaining zero-based subface
+indices. fraction brackets the loaded fraction of the face. Exact
+grazing may leave every subface unresolved from the sampled trial.
+The independent uniform solution still gives zero force.
+
+先重算保存的残差证据，再把误差椭球投影到三次端面各 Bernstein 控制值。
+用有符号残差盒约束中心，对偶范数界约束半径。对上下控制网同时二分，
+先报正面再报反面。loaded 和 open 要求整个闭子面严格同号。
+unloaded_boundary 可排除正压入，但不保证严格开离。unresolved_yz
+列出其余从零计数的子面索引，fraction 约束受力面积比例。相切时仅凭采样
+候选可能全部未决，独立均匀解析解仍为零力。
