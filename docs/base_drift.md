@@ -8055,3 +8055,43 @@ comparison is illustrative and the original score is unchanged.
 9.24 和 9.47 nm，共用后为 [10.230,10.271] nm，96 点复算两者均为
 10.27091121 nm。第二张改用 y、z 镜像 40×4×4，共用后为
 [9.468,9.521] nm。仅为挑选的离散模型相容性检查，不改变原评分。
+
+### Shared clock offset and rate / 共同时偏与速率
+
+```sh
+python -m benchmarks.base_probe_crossmesh --rate-ppm 1500 --repeat
+python - <<'PY'
+from benchmarks.base_probe_wave_audit import joint
+for c in (4, 8):
+    print(joint([(28, 2, ""), (40, 2, "x")], cells=c, rate_ppm=1000)["minimum_peak_nm"])
+PY
+```
+
+Shift every prediction edge t to d+(1+r)t. Delay d ranges from
+0 to 20 µs. The symmetric rate radius in ppm is a study input.
+Use one pair across all gates, axes and meshes. In each rectangular
+cell bound the bilinear interpolation error by the sum of the two
+one-dimensional chord bounds. For mean A, width w, indication y
+and edge derivatives u and v along either coordinate,
+
+    w A″ = v² y′(end) − u² y′(start) − 2(v−u) A′.
+
+Bound A′ by the largest edge speed times the largest absolute slope
+over the swept gate. Bound the edge terms over their swept intervals
+and divide by the smallest cell width. Test each projected direction
+at all four corners with these margins.
+
+At ±1000 ppm the 4×4 clock grid leaves [9.983,10.026] nm.
+An 8×8 grid gives [10.006,10.026] nm. At ±1500 ppm, 4×4 gives
+[9.880,9.926] nm with 0 µs and −1500 ppm. Both native replays
+give 9.92500632 nm to within 0.00000001 nm. These rates are
+synthetic stress tests, without a measured clock calibration.
+
+预测窗边缘变为 d+(1+r)t，时偏 0–20 µs，速率对称半径由输入指定。
+跨窗跨轴跨网格共用同一对参数。每格双线性余项用两个一维弦差界之和。
+上式中 A 为均值，w 为窗宽，y 为示值，u 和 v 为两端对该坐标的导数。
+均值一阶导数用最大端点速率乘扫过全窗的斜率上界。端点项按各自扫过
+区间取界，除以格内最小窗宽。每个投影方向检查四角。±1000 ppm 时
+4×4 得 [9.983,10.026] nm 未决，8×8 得 [10.006,10.026] nm。
+±1500 ppm 时 4×4 得 [9.880,9.926] nm，见证 0 µs 和 −1500 ppm，
+两网格原生复算均约 9.92500632 nm。速率为合成扰动，未实测校准。
