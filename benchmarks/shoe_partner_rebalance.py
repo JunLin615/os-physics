@@ -31,7 +31,25 @@ def assign(pieces, plane, bins, *, cap_chord=False):
     return result
 
 
-def weighted_snapshots(rows, settings, *, cap_chord=False):
+def pulse(bank, ratios):
+    """Hold each contact matrix, subdivide only the timing of its joules."""
+    r = np.asarray(ratios)
+    q = bank["source"]
+    if (r.ndim != 2 or len(r) != len(q) or not r.shape[1] or r.dtype.kind not in "iuf"
+            or not np.isfinite(r).all() or np.any(r < 0)
+            or not np.all(r.astype(float).sum(axis=1) == r.shape[1])):
+        raise ValueError("one nonnegative finite unit-mean power profile per bin required")
+    # Compress only exact repeats while preserving a common time step.
+    cuts = np.nonzero(r[:, 1:] != r[:, :-1])[1]+1
+    block = np.gcd.reduce(np.r_[cuts, r.shape[1]])
+    r = r[:, ::block]
+    n = r.shape[1]
+    source = (q[:, None, :]*(r[:, :, None]/n)).reshape(-1, q.shape[1])
+    return dict(bank, source=source, dt=bank["dt"]/n,
+                contact=np.repeat(bank["contact"], n, axis=0))
+
+
+def weighted_snapshots(rows, settings, *, cap_chord=False, power_ratios=None):
     thermal, pieces = {}, {}
     case = faces({"path": rows}, thermal_capture=thermal, piece_capture=pieces,
                  work_moments=True, **settings)["cases"]["path"]
@@ -48,6 +66,9 @@ def weighted_snapshots(rows, settings, *, cap_chord=False):
         summary.update(pieces=len(active), missing=active.count(None),
                        over_capacity=sum(a["over_capacity"] for a in active if a is not None))
     q[:, -m:] = plate
+    if power_ratios is not None:
+        bank = pulse(bank, power_ratios)
+        q = bank["source"]
     gain = spectral(bank["C"], bank["K"], bank["ids"], bank["contact"], bank["dt"], plate_size=m)
     summary["refined_J"] = float((gain*q).sum())
     T, metric, out, residual = forward(**bank)
@@ -58,9 +79,11 @@ def weighted_snapshots(rows, settings, *, cap_chord=False):
 def study(rows, *, depth=(8, 8), plane=2, plate_plane=2, consistent=True,
           bins=4, allocation=1, strip_order=6, cuts_m=(1e-5, 2e-5, 3e-5),
           passes=1, tolerance_N=1e-10, tolerance_K=1e-10, capture=None, weighted=False,
-          cap_chord=False):
+          cap_chord=False, power_ratios=None):
     if type(cap_chord) is not bool or (cap_chord and not weighted):
         raise ValueError("cap chord requires weighted assignment")
+    if power_ratios is not None and not weighted:
+        raise ValueError("power profiles require weighted replay")
     if type(weighted) is not bool:
         raise ValueError("weighted must be boolean")
     if (type(passes) is not int or passes < 1 or not 0 < tolerance_N < np.inf
@@ -78,7 +101,7 @@ def study(rows, *, depth=(8, 8), plane=2, plate_plane=2, consistent=True,
     plate = moments(depth[1], plate_plane, False)[0]
 
     def heat(path):
-        data = (weighted_snapshots(path, settings, cap_chord=cap_chord)
+        data = (weighted_snapshots(path, settings, cap_chord=cap_chord, power_ratios=power_ratios)
                 if weighted else snapshots(path, settings))
         T, metric, out, residual, n, _, case = data
         keys = ("reallocation_J", "bin_defect_J", "pieces", "missing", "over_capacity")
@@ -115,6 +138,8 @@ def study(rows, *, depth=(8, 8), plane=2, plate_plane=2, consistent=True,
         rows, T, means = live, new, updated
         if balanced:
             break
+    if power_ratios is not None:
+        settings["power_ratios"] = np.asarray(power_ratios).tolist()
     return dict(inputs=settings, weighted=weighted, cap_chord=cap_chord, reentry=rule,
                 tolerance_K=tolerance_K, tolerance_N=tolerance_N,
                 baseline=baseline, history=history, converged=balanced)
@@ -134,8 +159,17 @@ if __name__ == "__main__":
     parser.add_argument("--lumped", dest="consistent", action="store_false")
     parser.add_argument("--cap-chord", action="store_true")
     parser.add_argument("--weighted", action="store_true")
+    parser.add_argument("--power-witness", help="shoe_partner_power JSON, use final save")
     parser.add_argument("--save", help="new path for the final mechanical history")
     args = vars(parser.parse_args())
+    witness = args.pop("power_witness")
+    if witness:
+        with open(witness, encoding="utf-8") as stream:
+            profile = json.load(stream)
+        if (not args["cap_chord"] or profile["bins"] != args["bins"]
+                or profile["allocation"] != args["allocation"]):
+            parser.error("match witness bins and allocation and request --weighted --cap-chord")
+        args["power_ratios"] = profile["saves"][-1]["power_ratios"]
     path = args.pop("save")
     with open(args.pop("paths"), encoding="utf-8") as stream:
         data = json.load(stream)

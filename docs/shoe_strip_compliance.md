@@ -3735,3 +3735,30 @@ power_ratios 从首格到该点按正向时间给出一组下界见证，各保�
 可能不同。component 从零计，按自由度顺序，sign 为方向。forward_N
 用增广矩阵指数独立重放。未计运动、接触时序、空间分配与分格热量
 变化。原功量比与配对警告保留。
+
+### Keep a power witness through rebalancing / 重平衡时保留功率见证
+
+```sh
+python -Werror -m benchmarks.shoe_partner_power /tmp/cap855.json --cap 2 --panels 32 > /tmp/pulse55.json
+python -Werror -m benchmarks.shoe_partner_rebalance /tmp/cap855.json --weighted --cap-chord --bins 8 --allocation 2 --passes 4 --power-witness /tmp/pulse55.json --save /tmp/moved55.json
+```
+
+Use the final save's feasible profile, keeping normalized panel powers
+fixed through all iterations. Recompute work totals, placements and
+contact conductance with the updated motion. Within each thermal bin
+hold its new conductance fixed while subdividing the energy according
+to the profile. Merge equal consecutive panels only on a common
+divisor of all run lengths. Check stored heat and exchange again.
+Use the same path and settings when testing the original witness.
+The reader checks bins, allocation and nonnegative unit-mean profiles
+(exact floating sum equal to panel count). A fractional profile that
+fails this check is rejected. It does not authenticate the input motion.
+After the first update the witness need no longer maximize any change.
+Check both temperature and force criteria and retain pairing warnings.
+
+从末次保存点取可行剖面，各轮保持相对功率时序，按更新运动重算
+各格热量、分配与接触热导。每格固定新热导，仅按剖面分配时段能量。
+按所有等值段长度的公约数合并重复小段，再核对储热与换热。复算原
+见证时沿用相同路径和设置。入口核对格数、分配次数、非负和单位
+均值（浮点求和须恰等于段数，未满足的分数剖面拒收），不验证路径
+身份。运动更新后不再保证极值。保留温差和力双判据以及配对警告。

@@ -72,3 +72,25 @@ class Rebalance(unittest.TestCase):
         self.assertGreater(abs(old[0]-T).max(), 1e-10)
         self.assertAlmostEqual(old[-1]["work_J"], T[-1] @ metric.sum(axis=0), delta=1e-15)
         self.assertAlmostEqual(out, r["refined_J"], delta=1e-15)
+
+    def test_common_power(self):
+        from benchmarks.shoe_partner_rebalance import pulse, weighted_snapshots
+        settings = dict(depth=(2, 2), plane=1, plate_plane=2, bins=2, strip_order=2, cuts_m=())
+        rows = motion(.002, "reset")
+        a = weighted_snapshots(rows, settings, cap_chord=True)
+        for shape in ([1, 1], [0, 0, 2, 2], [2, 0]):
+            T, metric, out, residual, _, _, info = weighted_snapshots(
+                rows, settings, cap_chord=True, power_ratios=[shape]*4)
+            self.assertAlmostEqual(out, info["refined_J"], delta=1e-15)
+            self.assertAlmostEqual(T[-1] @ metric.sum(axis=0), a[-1]["work_J"], delta=1e-15)
+            if shape[0] == 1:
+                np.testing.assert_array_equal(T, a[0])
+            else:
+                self.assertGreater(abs(T-a[0]).max(), 1e-9)
+        bank = dict(source=np.eye(2), dt=1., contact=np.eye(2))
+        shaped = pulse(bank, [[2, 2, 0, 0], [0, 0, 2, 2]])
+        self.assertEqual(shaped["dt"], .5)
+        np.testing.assert_array_equal(shaped["source"], [[1, 0], [0, 0], [0, 0], [0, 1]])
+        for ratios in ([[1]], [[0], [1]], [[-1, 3]]*2, [[True]]*2, [[np.nan]]*2):
+            with self.assertRaises(ValueError):
+                pulse(bank, ratios)
