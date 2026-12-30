@@ -102,7 +102,8 @@ def solve(body, field, counts, *, linearization=None):
         mass = _sparse.matrix(indices, np.asarray(volumes)[:, None, None]*_quadratic_mass(), len(u))
         linearization.update(stiffness=stiffness+B.T @ diags(area*active) @ B,
                              volume=mass, free=free, B=B, gaps=gaps, active=active,
-                             bilateral=bilateral, initial=u)
+                             bilateral=bilateral, initial=u, bulk=stiffness,
+                             force=load, springs=area)
     motion = u.reshape(-1, 3)
     return dict(displacement_m=motion[:len(xyz)], mid_edges=np.asarray(edges),
                 mid_displacement_m=motion[len(xyz):])
