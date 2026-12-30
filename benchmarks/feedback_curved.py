@@ -12,7 +12,8 @@ from .feedback_walk import intersect, nodes, L
 
 
 def bundle(order, u, angle, azimuth):
-    if type(order) is not int or order < 2 or not np.isfinite(azimuth) or not 0 <= angle < 90:
+    """Use local s polarization when azimuth is None."""
+    if type(order) is not int or order < 2 or (azimuth is not None and not np.isfinite(azimuth)) or not 0 <= angle < 90:
         raise ValueError("need order >= 2, finite polarization and front incidence")
     # Check injectivity even if the entire beam misses the diagonal.
     from .feedback_pupil import tangents
@@ -30,7 +31,7 @@ def bundle(order, u, angle, azimuth):
                 rays.append(dict(point_m=hit["point_m"], angle_deg=hit["angle_deg"],
                                  power_W=float(wx*wt*y.deriv()(t)/.16**2),
                                  band="green", wavelength_nm=532))
-                shares.append(fraction(angle, azimuth, hit["inward"]))
+                shares.append(1. if azimuth is None else fraction(angle, azimuth, hit["inward"]))
                 errors.append(hit["projected_error_m"])
     polarized = split(rays, shares)
     total = sum(r["power_W"] for r in polarized)
