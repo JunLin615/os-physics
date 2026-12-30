@@ -20,6 +20,7 @@ _MODELS += ("thermal_pulses",)
 _MODELS += ("monitor_change",)
 _MODELS += ("pair_impulse",)
 _MODELS += ("pair_work",)
+_MODELS += ("pair_heat",)
 _MODELS += ("axial_touch",)
 
 
