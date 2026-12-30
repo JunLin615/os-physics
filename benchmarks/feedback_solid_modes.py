@@ -28,9 +28,7 @@ def compliance(body, free):
     return motion.reshape(len(x), 3, len(free))
 
 
-def growth(row, steps=(.001, .0001)):
-    if "unresolved" in row:
-        return dict(unresolved=row["unresolved"])
+def model(row):
     u = np.array(row["displacement_m"])
     case, _, _, _, _, _, _, H, C, free = setup(row["n"], row["depth"], row["order"], u)
     body = case["structure"]
@@ -55,7 +53,14 @@ def growth(row, steps=(.001, .0001)):
         samples.append(info["rays"])
         return load[free]
 
-    result = dict(displacement_error_m=float(abs(u-R @ d).max()), rates=[],
+    return d, H, C, heat, samples, float(abs(u-R @ d).max())
+
+
+def growth(row, steps=(.001, .0001)):
+    if "unresolved" in row:
+        return dict(unresolved=row["unresolved"])
+    d, H, C, heat, samples, error = model(row)
+    result = dict(displacement_error_m=error, rates=[],
                   residual_W=float(abs(heat(d)-H @ d).max()))
     for step in steps:
         if not 0 < step < np.inf:

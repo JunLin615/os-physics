@@ -165,3 +165,33 @@ inertia, delayed optics and long-term stability conclusions.
 均小于 0.001 每秒。各扰动均用 54 条光线，数量相同不能排除裁切拓扑
 变化。仅限离散局部导数、瞬时弹性平衡及参考热网格，未计惯性、光学
 延迟或长期稳定性。
+
+## Direct perturbation / 直接扰动
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.feedback_solid_evolve
+```
+
+Use the real leading right mode from a 0.1 mK derivative. Normalize its
+largest absolute component to +1. Perturb by ±1 mK and solve the nonlinear
+thermal system for 0.2 ms with 4 and 8 implicit midpoint steps. Re-evaluate
+static displacement, clipped rays, film and absorbed load at each midpoint
+iterate. Measure gain at the normalization node. The reported energy terms
+sum free rows only, with storage from the free-free consistent matrix and
+conduction from the free-free thermal operator on temperature rise.
+They exclude the reactions of fixed temperature rows.
+
+At 8 steps the two signs give gains near 0.94431, 1.40040–1.40098 and
+0.92634 on the three respective branches. The middle linear prediction
+is 1.40062. The 301 K start remains unresolved. These short paths test
+one perturbation direction per state, with the same mesh and loading law.
+
+取 0.1 mK 差分得到的主实右模态，绝对值最大分量定为 +1。沿该模态
+施加 ±1 mK 扰动，分别以 4 和 8 个隐式中点步推进 0.2 ms。每次中点
+迭代重算静位移、裁切光线、膜系和吸收载荷。在归一节点取增益。能量
+各项仅求和自由行，储能和传导使用自由行列的一致热容及导热矩阵和温升，
+不含恒温约束行的反力热流。
+
+8 步下正负扰动增益在三支分别约为 0.94431、1.40040 至 1.40098 和
+0.92634。中间支线性预测为 1.40062。301 K 初值仍未决。短时程仅检验
+每支一个扰动方向，沿用相同网格与载荷定律。
