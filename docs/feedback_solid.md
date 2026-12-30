@@ -82,3 +82,38 @@ Duffy 变换后单位方形每轴高斯点数。插值温升以精确保留 300 
 每轴 2、3、4 点时随动峰温分别为 300.668391977、300.668392070、
 300.668392070 K。上述版本六组节点温差均小于 6e−14 K，仅核对相同
 离散光线，不独立验证光线位置。
+
+## Fixed geometry at 4 W / 4 W 固定几何多支
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.feedback_solid_branches
+```
+
+On the 96-tetrahedron prism use three Gauss points per Duffy axis and
+keep all ray positions fixed. Interpolation B maps free nodal rises to
+ray rises. For conduction H, precompute H⁻¹ Bᵀ and solve the feedback
+equations only on illuminated nodes. Retain every start, including repeats
+and iterates leaving the optical law. Recompute full static assemblies
+for candidates. For instantaneous optical feedback, take the largest
+generalized eigenvalue of Bᵀ diag(dQ/dT) B − H against consistent
+capacity (1 MJ/(m³ K)). Use central differences of 1 and 0.1 mK.
+Dense matrices here target small meshes.
+
+The 301 K start exits the material range. Starting at 307, 311 and 313 K
+gives three candidates. At the material midpoint (0.5,0.5,0) mm their
+temperatures are 308.048, 311.758 and 315.149 K and z displacements
+−57.98, −84.24 and −109.43 nm. Both differences give leading rates near
+−287, +1687 and −382 per second. These are local discrete thermal
+perturbations with no moving geometry or inertia. The search can miss roots.
+
+96 个四面体，每轴三个高斯点，固定所有光线。以 B 表示自由节点到
+射线的温升插值，用导热矩阵 H 预求 H⁻¹ Bᵀ，仅在受光节点解反馈
+方程，逐个保留初值、重复根和越界迭代，候选再重算完整静态装配。
+光学瞬时响应，取 Bᵀ diag(dQ/dT) B − H 对一致热容矩阵的最大广义
+特征值，体热容 1 MJ/(m³ K)，中心差分 1 及 0.1 mK。稠密矩阵仅宜小网格。
+
+301 K 初值迭代越过材料范围。307、311、313 K 出发得到三个候选，
+材料中点 (0.5,0.5,0) mm 温度为 308.048、311.758、315.149 K，
+z 位移 −57.98、−84.24、−109.43 nm。两种差分下主增长率约
+−287、+1687、−382 每秒。仅离散热系统局部扰动，未含几何随动或惯性，
+不能排除漏根。
