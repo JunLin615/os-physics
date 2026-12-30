@@ -9813,3 +9813,43 @@ validation follows. 合成三阶例首阶偏差使原全谱间隔下界为负，
 ```sh
 OPENBLAS_NUM_THREADS=1 PYTHONPATH=.:tests python -Werror -m unittest test_modal_coupling test_modal_pencil test_modal_histories test_modal_reduction test_modal_shared_clock test_modal_drives
 ```
+
+### Recheck fixed common-clock witnesses / 复算两个共钟见证
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.base_probe_witness A
+python -Werror -m benchmarks.base_probe_witness B
+```
+
+These synthetic checks freeze the gain signs, vertex, mesh and retained
+bands from the earlier two-exchange search. Use the fourth shutter
+[0.004, nextafter(0.004,+∞)] s, shifted by 0–20 µs with a rate error
+within ±100 ppm. Combine the two drive coefficients before maximizing
+the affine response magnitude. The absolute affine maximum over the
+rectangle is |a|+|b|+|c|. Subtract and add the sum of both remainder
+radii to bound the peak, clipping the lower bound at zero. The signed
+witness uses one fixed corner. The script independently checks each
+frozen drive against 60-digit pole residues at all corners and the
+center without including mechanical error in that check.
+
+| Case / 方案 | Mesh, vertex (y,z) mm / 网格和顶点 | Gains (y,z) / 增益 | Corner offset, rate error / 时偏、钟率误差 | Frozen corner pm / 冻结角点 | Peak interval pm / 峰值区间 |
+|---|---|---|---|---|---|
+| A | z mirror (77,54) | −1,+1 | 20 µs, +100 ppm | 29.280604 | [29.2538,29.3061] |
+| B | original (77,58) | +1,−1 | 0 µs, −100 ppm | 28.518495 | [28.4920,28.5476] |
+
+Against 28318e2 the new gap lower bounds increase by about
+1.98–2.24 × 10⁻⁶ s⁻² over the sixteen cuts. The mechanical allowances
+decrease by less than 10⁻¹³ pm each, negligible next to the frozen
+clock radii of 0.02334 and 0.02438 pm (rounded up). These two fixed
+objectives do not bound other vertices or establish an optimal design.
+
+合成复核固定两次替换搜索中的增益、顶点、网格和保留频带。第四窗
+取 0.004 s 和下一浮点数，共同时偏 0–20 µs，钟率误差 ±100 ppm。
+先合并两路的仿射系数，矩形上绝对峰值即三个系数绝对值之和。用
+两路余量之和向两侧扩展，下界截到零。另取表中角点算有符号读数。
+四角和中心各以 60 位极点留数独立复算两路冻结响应，比较时未计入
+机械误差。相对 28318e2，16 处分界的间隔下界增加约
+1.98–2.24 × 10⁻⁶ s⁻²，累计机械误差界各缩小不到 10⁻¹³ pm，
+远小于冻结时钟余量 0.02334、0.02438 pm。固定目标不覆盖其他顶点，
+不能据此宣称最优。原有留出失败和 p=4 记录保留。
