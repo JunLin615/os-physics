@@ -3125,3 +3125,29 @@ stopping rule. It gives no evidence of rocking-path convergence.
 1e−10 N。保留 pair_exceeded 标记。只检验离散不动点，不包含材料分配、
 接触积分和网格误差。短测试用指定方板路径和模拟力检查单独验证终止
 逻辑，不能证明摇摆路径收敛。
+
+### Frozen corrected path / 固定修正轨迹
+
+```sh
+seed=benchmarks/data/shoe_partner_reset.json
+python -Werror -m benchmarks.shoe_partner_return "$seed" --strip-order 6 --transfer overlap
+python -Werror -m benchmarks.shoe_partner_rebalance "$seed" --passes 1
+# Optional regeneration from the original two-path input above
+python -Werror -m benchmarks.shoe_partner_seed /tmp/paired52.json | cmp - "$seed"
+```
+
+The first two commands use archived synthetic inputs, so a user need
+not solve the earlier reset path before testing a different thermal model.
+The small file keeps the corrected displacements, surface charts, force,
+last residual per save and contact parameters from the paired52 input
+identified by source_sha256. It omits the split path and iteration logs.
+Replaying all five saves at fixed displacement on the reference stack
+reproduces both charts and each total contact force exactly. The saved
+residuals refer to the previous heat model. Audit each new thermal load
+before making an equilibrium claim.
+
+前两条命令直接使用存档合成输入，检验其他热模型时无需先重求原重置
+路径。小文件从 source_sha256 对应的 paired52 输入保留修正位移、表面
+坐标、力、各时刻末次残差和接触参数，省去 split 路径和迭代记录。
+参考环境按固定五时刻位移重算，两面坐标和各时刻接触合力均完全相同。
+原残差仅对应旧热模型，新热载须重新核对平衡。
