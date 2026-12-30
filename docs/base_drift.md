@@ -9211,3 +9211,44 @@ pm，均覆盖整个原时钟矩形。8 × 4 mm 大区有六个裁剪顶点，�
 遗漏最低差值所在的对角交点 (72,58)。第四窗即便均匀响应，也由小区的
 [0.770,1.023] pm 变至 [−1.338,−1.073] pm。仅讨论合成观测的截断贡献，
 真实标定、网格误差与物理总信号符号仍须另查。
+
+### Peak sensitivity and a feasible reversal / 峰值灵敏度与可行反号
+
+Use `os_physics.modal_aperture.capped_minimum(areas, values, cap, steps=64)`.
+Give positive triangle area fractions summing to one and three scalar
+values per triangle defining an affine field g. Assume a nonnegative
+response density with mean one and peak ≤ C = cap. The minimum interval
+encloses the smallest weighted mean of g. Its upper end is attained
+by the returned trial. Apply this separately to lower and upper fields
+when the vertex data are intervals.
+
+For threshold t compute closed sublevel area F(t) and integrated positive
+part H(t) = ∫ max(t−g,0) on unit area. A lower bound is t−C H(t).
+The sublevel integral is t F(t)−H(t). Bisect exactly to bracket area
+1/C. For returned levels l,h and upper_weight w use density
+C[(1−w) 1(g≤l) + w 1(g≤h)]. Choose w to give unit mass, even on flat
+triangles. Fewer steps preserve feasibility but may widen the bracket.
+
+The preceding panel replay gives `cap` for the third minus second
+omitted contribution. Lower vertex endpoints supply a positive guarantee
+for every clock and density under the specified cap. Upper endpoints
+supply one density with negative contrast at every clock. Reconstruct it
+from `triangles` indexing `contrast_vertices` from zero, upper endpoints
+as stored binary64 values, `negative_trial_at`, `levels_m` and
+`upper_weight`. The small panel remains positive through 1.0457 and
+has a negative trial by 1.0746. The large panel gives 1.3165 and 1.3380.
+The gaps are unresolved. These are synthetic bounds, without evidence
+of actual sensor peak sensitivity.
+
+上列函数输入总和为一的正面积比例、每三角形三个仿射场值和峰均比上限
+C，响应非负且均值为一。minimum 包住最小加权均值，上端有可行响应。
+闭下水平集面积为 F，阈值减场值的正部积分为 H，故下界为 t−CH(t)，
+集合内场值积分为 tF(t)−H(t)。有理二分夹住目标面积 1/C，按返回的
+两个阈值及混合权重用上式重建响应，常值三角形也能精确归一。
+
+测区复算的 cap 针对第三窗减第二窗的遗漏贡献。用顶点下端保证所有
+时钟和允许密度下为正，用上端构造全时钟为负的单一密度。triangles
+从零编号索引 contrast_vertices，上端按存储双精度值取，结合
+negative_trial_at、levels_m 和 upper_weight 可重建。小区峰均比不超过
+1.0457 保正，上限 1.0746 已有负例，大区相应为 1.3165 和 1.3380。
+中间范围未决，未标定真实探头峰均比。

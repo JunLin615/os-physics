@@ -74,7 +74,8 @@ class Pencil(unittest.TestCase):
         case = request(True)["structure"]
         xyz = np.rint(np.asarray(case["nodes_m"])*300).astype(int)
         for dy, dz, count in [(1, Q(1, 5), 4), (4, 2, 6)]:
-            vertices, mean = panel(case, dy, dz)
+            vertices, mean, pieces = panel(case, dy, dz)
+            self.assertEqual(sum(w for w, _ in pieces), 1)
             self.assertEqual(len(vertices), count)
             self.assertEqual(sum(mean), 1)
             self.assertGreaterEqual(min(mean), 0)
