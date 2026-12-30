@@ -31,12 +31,14 @@ def _prolong(history, target):
 
 
 def _strip(row, width_m):
-    y = np.array(row["yz_m"])[:, 0]
+    yz = np.array(row["yz_m"])
+    y = yz[:, 0]
     values = np.asarray(row["rise_K"])[row["nodes"]]
     weights = np.zeros_like(y)
     for face in np.array(row["local_faces"]):
+        measure = abs(np.linalg.det(yz[face[1:]]-yz[face[0]]))
         for tri in _positive(width_m-y[face]):
-            weights[face] += abs(np.linalg.det(tri))*tri.mean(axis=0)
+            weights[face] += measure*abs(np.linalg.det(tri))*tri.mean(axis=0)
     return float(weights @ values/weights.sum())
 
 

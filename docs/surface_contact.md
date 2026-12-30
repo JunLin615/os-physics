@@ -3426,3 +3426,24 @@ sampling relative to the thermal grid and the bath representation.
 18.976、28.352、36.235 µK，热账残差均低于 4×10⁻²² J。面内八份时
 间距 1.25 mm 仍大于测区宽度。与半空间法之差还含热时间积分、热源
 采样相对热网格的分布和热浴表示差异，未给出收敛界。
+
+For local refinement pass `refinement=8` and
+`fractions=[0,.025,.05,.075,.1,.15,.25,.5,1]`. Repeat these splits
+in both directions of every mechanical contact cell. This preserves
+the original cell diagonals, hence the signed pressure trace. Integrate
+the clipped strip using physical triangle areas. With one mechanical
+brick the 1 mm gate now spans four intervals. Resolution outside the
+gate changes too, including the z direction.
+
+面内局部细分可用上述参数。每个力学接触格在两个方向重复相同分割，
+保留原格对角线及有符号压力迹。测区裁剪按物理三角形面积加权。
+单力学砖上 1 mm 测区内现有四格。测区外及 z 方向网格也有改变。
+
+At 32 layers and eight bins/ms, level 1 gives 9.384 and 42.409 µK
+(translation first and closure first). Level 2 gives 9.044 and
+42.396 µK. The two orders have different sensitivity to the source
+quadrature. Neither difference is a bound.
+
+32 层，每毫秒八段，先平移与先闭合在一级求积时为 9.384 与
+42.409 µK，二级时为 9.044 与 42.396 µK。两种次序对热源求积
+敏感性不同，差值均非误差界。
