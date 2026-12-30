@@ -5,6 +5,7 @@ import json
 import numpy as np
 
 from .base_probe_patch_bias import traces
+from .base_probe_ritz import problem
 
 
 def ranges(offsets, ritz, target, gain, tolerance, tail, margin, sign):
@@ -45,7 +46,38 @@ def ranges(offsets, ritz, target, gain, tolerance, tail, margin, sign):
     return intervals
 
 
-def study(n=4, p=5, count=128, per_ms=100, gain=(.99, 1.01), tolerance=1e-8, offset=.03707, shifts=()):
+def minimax(offsets, ritz, target, gain, tail, margin, iterations):
+    """Bracket the best possible largest absolute discrepancy in metres."""
+    if type(iterations) is not int or iterations < 1:
+        raise ValueError("positive integer iteration count required")
+    # The first clock sample at minimum gain supplies a finite upper start.
+    start = float(np.max(abs(gain[0]*ritz[0]-target)+tail+gain[0]*margin))
+    report = {}
+    for label, sign in (("necessary", 1), ("sufficient", -1)):
+        low, high = 0., start
+        for _ in range(iterations):
+            trial = (low+high)/2
+            if ranges(offsets, ritz, target, gain, trial, tail, margin, sign):
+                high = trial
+            else:
+                low = trial
+        report[label+"_m"] = [low, high]
+    return report
+
+
+def lag_sensitivity(p):
+    """Uniform change per second of Ritz lag error, with fixed initial rest."""
+    meta, square, projection, force, _, _, _ = problem(p, (.07, .09, .05, .07), (0., 0.))
+    variation = abs(force[0])+abs(np.diff(force, axis=0)).sum(axis=0)
+    width = np.diff(np.asarray(meta["windows_s"]))
+    # The unfiltered moving mean derivative can use the velocity bound
+    # or the displacement change divided by the exposure width.
+    factor = np.minimum(1/np.sqrt(square), 4/(width*square))
+    return factor @ (abs(projection)*variation)
+
+
+def study(n=4, p=5, count=128, per_ms=100, gain=(.99, 1.01), tolerance=1e-8, offset=.03707,
+          shifts=(), iterations=None):
     if not 0 < gain[0] <= gain[1] < np.inf or not 0 <= tolerance < np.inf:
         raise ValueError("positive gain and finite nonnegative tolerance required")
     q, offsets, ritz, margin = traces(n, p, count, per_ms)
@@ -76,6 +108,13 @@ def study(n=4, p=5, count=128, per_ms=100, gain=(.99, 1.01), tolerance=1e-8, off
     for label, limits in (("fixed", (1., 1.)), ("variable", gain)):
         result[label] = {key: ranges(offsets, ritz, target, limits, tolerance, tail, margin, sign)
                          for key, sign in (("inner_s", -1), ("outer_s", 1))}
+    if iterations is not None:
+        result["minimax"] = minimax(offsets, ritz, target, gain, tail, margin, iterations)
+        rate = float(max(lag_sensitivity(p))*gain[1])
+        excess = max(0., result["minimax"]["necessary_m"][0]-tolerance)
+        result["max_lag_sensitivity_m_s"] = rate
+        if rate > 0.:
+            result["required_lag_change_s"] = excess/rate
     witnesses = []
     result["witnesses"] = witnesses
     for a, b in result["variable"]["inner_s"]:
@@ -110,6 +149,7 @@ if __name__ == "__main__":
     parser.add_argument("--offset", type=float, default=.03707)
     parser.add_argument("--gain", nargs=2, type=float, default=[.99, 1.01])
     parser.add_argument("--shifts", nargs="+", type=float, default=[])
+    parser.add_argument("--iterations", type=int)
     args = vars(parser.parse_args())
     try:
         result = study(**args)
