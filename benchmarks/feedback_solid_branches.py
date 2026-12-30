@@ -11,8 +11,11 @@ from os_physics import assembly, solve, transfer
 from .feedback_solid import L, prism, illuminate, absorb
 
 
-def setup(n, depth, order, displacement=None, *, axis_fractions=None):
-    case = prism(n, depth, axis_fractions=axis_fractions)
+def setup(n, depth, order, displacement=None, *, axis_fractions=None, case=None):
+    if case is None:
+        case = prism(n, depth, axis_fractions=axis_fractions)
+    elif axis_fractions is not None:
+        raise ValueError("cannot grade a supplied prism")
     body = case["structure"]
     x = np.array(body["nodes_m"])
     cells = np.array(body["tetrahedra"])

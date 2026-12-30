@@ -11,10 +11,10 @@ from .feedback_solid_branches import setup
 from .feedback_solid_modes import compliance
 
 
-def moving_system(n, depth, order, watts):
+def moving_system(n, depth, order, watts, *, case=None):
     if not 0 < watts < np.inf:
         raise ValueError("positive finite incident power required")
-    case, _, weights, _, _, active, response, H, _, free = setup(n, depth, order)
+    case, _, weights, _, _, active, response, H, _, free = setup(n, depth, order, case=case)
     body = case["structure"]
     size = len(body["nodes_m"])
     # Exact static extension when all optical loads remain on active nodes.
@@ -46,10 +46,10 @@ def moving_system(n, depth, order, watts):
     return case, free, active, H, profile, source, residual
 
 
-def search(n, depth, order, watts, rises, separation=1e-6, *, nodal_seeds=(), bounded=False):
+def search(n, depth, order, watts, rises, separation=1e-6, *, nodal_seeds=(), bounded=False, case=None):
     if not 0 < separation < np.inf:
         raise ValueError("positive finite separation required")
-    case, free, active, H, profile, source, residual = moving_system(n, depth, order, watts)
+    case, free, active, H, profile, source, residual = moving_system(n, depth, order, watts, case=case)
     size = len(case["structure"]["nodes_m"])
     trials, candidates = [], []
     starts = [dict(seed_peak_rise_K=rise) for rise in rises]

@@ -12,9 +12,9 @@ from .feedback_solid_modes import compliance
 from .feedback_solid_moving_search import search
 
 
-def audit(result):
+def audit(result, *, case=None):
     n, depth, order = result["n"], result["depth"], result["order"]
-    case, _, _, _, _, _, _, H, _, free = setup(n, depth, order)
+    case, _, _, _, _, _, _, H, _, free = setup(n, depth, order, case=case)
     body = case["structure"]
     x = np.array(body["nodes_m"])
     R = compliance(body, free)

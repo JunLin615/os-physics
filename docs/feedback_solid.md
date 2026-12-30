@@ -1162,3 +1162,29 @@ symmetry breaking in the continuum.
 n=6、四层三个候选与镜像温差为 0.0981、0.1055、0.1656 K。镜像后
 节点 6 由导热造成 1.492、1.605、2.504 mW 失衡。重算位移使其他节点
 载荷最多改变 6.77 µW。离散可造成不对称，不能推断连续体自发破缺。
+
+### Reflection-compatible tetrahedra / 镜像相容四面体
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.feedback_solid_even
+for k in 5 7 9; do python -m benchmarks.feedback_solid_even --rises 17 --order $k; done
+```
+
+Use even n and flip the diagonals of squares crossed by x=y. Extrude
+each triangle and split it by vertex order using sorted coordinate
+pairs as keys. Adjacent prisms agree on the vertical faces and the
+reflected tetrahedra belong to the same mesh. Leave all temperatures free
+except on the rear boundary. At n=6 and depth=4 the order-three 7 and
+11 K starts fail. The 17 K start reaches 317.62321 K with reflected
+conduction defect below 1e−12 W. Clipping and quadrature still contribute
+62.83 µW. Orders 5, 7 and 9 reduce this to 155.1, 0.706 and 0.0129 nW.
+The hottest node reaches 317.62469 K at order nine. This connectivity
+change can move equilibria and does not imply uniqueness.
+
+取偶数 n，翻转 x=y 穿过的各方格对角线。拉伸各三角形，用排序后的
+坐标对给顶点定序并剖分，使相邻棱柱竖直面相容，镜像后仍为原网格
+四面体。除后面外不约束温度。n=6、四层三阶的 7、11 K 初值均失败，
+17 K 初值得到 317.62321 K，镜像导热缺陷小于 1e−12 W。裁切与求积
+仍贡献 62.83 µW，五、七、九阶降至 155.1、0.706、0.0129 nW。
+九阶峰值 317.62469 K。连接改变可移动平衡，未证明唯一。
