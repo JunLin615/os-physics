@@ -2898,3 +2898,25 @@ replacement. The pairing limit remains exceeded.
 17.835 变为 18.436 nJ，z 剪力变化 −808.09 µN。n=2 对照按旧前沿
 分片本身相对原平衡变化 −20.53 µN。含场及求积差异，未重平衡，
 未更换接触伙伴，合成配对仍超限。
+
+#### Simultaneous release and entry / 同步开离与重接触
+
+`python -m benchmarks.shoe_strip_mixed` rocks the shoe by −20, +20
+and −20 µrad around the face centre parallel to y. The y shifts
+are 0, −40 and +120 nm. Pass the entire mechanical ramp history as
+`restart` to `stroke` for the last step only. Recompute material replay
+inside each force iteration. On the rigid control, opening, persistent
+and entering regions each cover 5 mm². With elastic n=1 → 2 at level 0,
+they cover 4.894, 4.084 and 4.779 mm². Opening and closed losses are
+4.526 and 9.282 nJ, changing to 4.650 and 10.156 nJ at level 1.
+With n=2 throughout at level 0 they are 3.479 and 7.503 nJ.
+The synthetic pairing limit remains exceeded. No thermal restart,
+partner replacement or convergence claim.
+
+绕过接触面中心、平行于 y 的轴依次摇摆 −20、+20、−20 µrad，沿 y
+平移 0、−40、+120 nm。仅末步传入此前完整力学历程，在每次力平衡
+迭代中重放材料历史。刚性对照的开离、持续接触、进入面积各 5 mm²。
+弹性 n=1 → 2 零级求积时依次为 4.894、4.084、4.779 mm²。开离和
+末态闭合耗散 4.526、9.282 nJ，一级变为 4.650、10.156 nJ。全程
+n=2 零级为 3.479、7.503 nJ。合成配对仍超限，未重启热场，未换
+伙伴，不能判定收敛。
