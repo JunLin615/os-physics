@@ -10,7 +10,7 @@ from .fixture_transfer import SIZE, mesh
 
 
 def compare(cut_plane=8, trace_planes=(0, 4, 8), reverse_z=True, gradient=False,
-            max_steps=16, *, mechanical_plane=1, mechanical_layers=4, probes=None):
+            max_steps=16, *, mechanical_plane=1, mechanical_layers=4, probes=None, weighted=False):
     """Zero denotes direct thermal readout. All other traces use Q1 and its transpose."""
     if (type(cut_plane) is not int or cut_plane < 1 or cut_plane % 4
             or type(mechanical_plane) is not int or mechanical_plane < 1
@@ -28,7 +28,8 @@ def compare(cut_plane=8, trace_planes=(0, 4, 8), reverse_z=True, gradient=False,
                                max_steps=max_steps, probes=probes,
                                reverse_z=reverse_z, trilinear=True, path_m=PATH,
                                initial_delta_K=seed, heater_W=1.e-5, cut_plane=cut_plane,
-                               mechanical_cooling=bool(n), adjoint=bool(n), trace_plane=n or None)
+                               mechanical_cooling=bool(n), adjoint=bool(n), trace_plane=n or None,
+                               weighted=weighted and bool(n))
         except (ArithmeticError, ValueError, RuntimeError, np.linalg.LinAlgError) as exc:
             row["run"] = dict(unresolved=str(exc))
         yield row
@@ -41,6 +42,7 @@ if __name__ == "__main__":
     parser.add_argument("--cut-plane", type=int, default=8)
     parser.add_argument("--trace-planes", type=int, nargs="+", default=[0, 4, 8])
     parser.add_argument("--reverse-z", action=argparse.BooleanOptionalAction, default=True)
+    parser.add_argument("--weighted", action="store_true")
     parser.add_argument("--gradient", action="store_true")
     parser.add_argument("--max-steps", type=int, default=16)
     for row in compare(**vars(parser.parse_args())):
