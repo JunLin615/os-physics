@@ -1090,3 +1090,28 @@ placement error. No global branch or continuum claim follows.
 −302.18、−21.75、−9.58、−3.49、−0.74 µW。首末两档节点最大吸收功率
 绝对差为 31.77 和 0.060 µW，包含求积和交点误差。仅合成单实体对照，
 不能据此判断全域分支或连续体精度。
+
+### Nested differences at a thermal turn / 热折返点的嵌套差分
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_feedback_edge_turn test_feedback_spot_turn test_feedback_turn_retry
+python - <<'PY'
+from benchmarks.feedback_spot_turn import turn
+for h in (.002, .001, .0005):
+    row = turn(2, [306., 309., 309., 1.6], h=h, curved=True)
+    print(h, row["solver_attempts"], row["incident_W"], row["residual_W"])
+PY
+```
+
+The outer root solver differences a determinant built from optical load
+differences. If it stalls (status 4 or 5) at positive power with scaled
+residual at most 1e−6, repeat once from the original seed using MINPACK
+eps=1e−10 for the outer Jacobian. Keep the physical temperature step,
+solver tolerance and success and residual checks unchanged. Inspect both
+attempts, including failures. This is a local synthetic candidate.
+
+外层求根对光载荷差分构成的行列式再差分。若停滞且功率为正、缩放残差
+不超过 1e−6，从原初值仅重试一次，调整外层雅可比的差分参数。
+保持内层温度步长、收敛容差、成功与残差检查不变。查看 solver_attempts
+中的每次求解。上述合成算例在三档步长均约 1.60958676 W，未证明唯一性。
