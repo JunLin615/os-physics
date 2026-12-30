@@ -34,8 +34,9 @@ def crossings(rates, pairs):
             raise ArithmeticError("minimum rate cut mismatch")
         return result
 
-    todo = [(Q(), Q(1), active(Q()), active(Q(1)))]
-    cuts = set()
+    start, end = active(Q()), active(Q(1))
+    todo = [(Q(), Q(1), start, end)]
+    values = {Q(): start[0], Q(1): end[1]}
     while todo:
         lo, hi, a, b = todo.pop()
         # A common minimum cut at the two endpoints stays optimal throughout.
@@ -45,12 +46,16 @@ def crossings(rates, pairs):
         if not lo < x < hi:
             raise ArithmeticError("invalid cut crossing")
         mid = active(x)
-        if at(mid, x) == at(a, x):
-            cuts.add(x)
-        else:
+        values[x] = at(mid, x)
+        if values[x] < at(a, x):
             # A strictly cheaper line separates the two known ones.
             todo.extend(((lo, x, a, mid), (x, hi, mid, b)))
-    return cuts
+    # A line strictly cheaper at x can be optimal only at that point
+    # when several cuts tie there. Keep all queried values and remove
+    # only collinear samples of the resulting piecewise affine function.
+    samples = sorted(values)
+    return {x for l, x, r in zip(samples, samples[1:], samples[2:])
+            if (values[x]-values[l])*(r-x) != (values[r]-values[x])*(x-l)}
 
 
 def switches(rows, spans, left, right):
