@@ -2814,3 +2814,36 @@ test uses no independent measured data.
 给定条件下排除共同读数，非正值仍未决。负值表示代数松弛，未必对应
 物理可行的传感器半径。保留集不可行或未核实最优基均报未决。仅为
 合成设计比较，不含独立实测。
+
+Free-reading extra radius (nK) / 自由读数附加半径（nK）
+
+| Holdout ms / 留出毫秒 | 20 mW | 30 mW |
+|---|---:|---:|
+| 20 | +451.08 | −1217.10 |
+| 60 | +95.87 | −258.67 |
+| 100 | +29.91 | −80.69 |
+| 60, 100 | +22.80 | −61.51 |
+| 20, 60, 100 | +21.70 | −58.55 |
+
+### Specified pulse readings / 指定留出读数
+
+Replace `--holdout-s .02` with e.g.
+`--observed-change .02 .391 --observed-change .06 .453`. These are
+illustrative sensor readings in K above the nominal reference,
+including bias. Each time in seconds must occur exactly once in
+the schedule and can be supplied only once. In addition to the
+free-reading margin, `causal.observed_holdout` compares these fixed
+values to each hypothesis on both grids, then to both hypotheses
+together. Retained samples, calibration and split still impose the
+joint ambiguity constraints even in each separate comparison.
+A positive extra radius rules out that fit in this conditional set.
+The two individual optima may use different gains or offsets. An
+overlap cannot validate a physical model or establish the actual
+temperature history.
+
+把 `--holdout-s .02` 换为上述两个指定读数选项。数值仅作示例，单位 K，
+相对标称参考温度，含偏置。时刻单位秒，须在时间表中唯一且不得重复
+指定。除自由读数余量外，分别检验两假设各自的双网格以及两者同时
+拟合这些读数所需的附加半径。即使分开检验，保留样本、标定与分流
+仍要求联合不可区分。正值仅排除此条件集合下的拟合。两项分开最优
+可能使用不同增益或偏置，重叠不能验证物理模型或确定真实温度历程。

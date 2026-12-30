@@ -14,7 +14,7 @@ from .panel_fraction_readout import CHANNELS, constraints
 from .panel_followup import direct_rise
 from .panel_heater_spill import bead_compliance, patch_limits, spill_cost
 from .panel_many import dot, optimize
-from .panel_sample_design import holdout_margin, indispensable
+from .panel_sample_design import holdout_margin, indispensable, observed_holdout
 
 
 @lru_cache(maxsize=128)
@@ -281,7 +281,7 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
           calibration_step_K=0., spread_s=0., spread_uncertainty=None, fraction_allowance=None,
           causal=False, clock_rate=0., shared_clock=False, log_time=False, clock_drift=0.,
           direct_decay=False, spill_fraction=0., spill_peak_W_m2=None, sample_design=False,
-          spill_rms_W_m2=None, spill_imbalance_W=None, holdout_s=None):
+          spill_rms_W_m2=None, spill_imbalance_W=None, holdout_s=None, observations_K=None):
     x, y = records
     if any("pulse" not in d for d in records):
         return dict(unresolved="missing follow-up")
@@ -338,6 +338,10 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
         if spill_peak_W_m2 is None:
             raise ValueError("shape constraints require a peak flux")
         patch_limits(0., *shape)
+    if observations_K is not None:
+        if holdout_s is not None:
+            raise ValueError("observed times already specify the holdout")
+        holdout_s = tuple(observations_K)
     if (sample_design or holdout_s is not None) and (fraction_allowance is None or not causal):
         raise ValueError("sample design requires fixed split radius and causal costs")
     if direct_decay and not causal:
@@ -558,6 +562,11 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                         if holdout_s is not None:
                             local["holdout"] = holdout_margin(
                                 fixed, split_rows, p["times_s"], holdout_s)
+                        if observations_K is not None:
+                            radii = [[radius+pulse_cost+c for c in row] for row in costs]
+                            local["observed_holdout"] = observed_holdout(
+                                fixed, split_rows, p["times_s"], [predictions[:2], predictions[2:]],
+                                radii, observations_K)
                         if sample_design:
                             local["sample_design"] = indispensable(
                                 relaxed, split_rows, p["times_s"], fraction_allowance)
@@ -592,6 +601,8 @@ if __name__ == "__main__":
                    help="independently observed fraction channels")
     p.add_argument("--channel-scales", type=float, nargs="+",
                    help="positive multipliers of the common split radius in channel order")
+    p.add_argument("--observed-change", nargs=2, type=float, action="append",
+                   metavar=("TIME_S", "CHANGE_K"), help="held-out pulse change, repeat for each time")
     p.add_argument("--holdout-s", type=float, nargs="+",
                    help="vary only the common reading radius at these pulse times (s)")
     p.add_argument("--sample-design", action="store_true",
@@ -633,6 +644,11 @@ if __name__ == "__main__":
     p.add_argument("--calibration-step-K", type=float, default=0.,
                    help="possible absolute error of every pure calibration response")
     args = p.parse_args()
+    observations = None
+    if args.observed_change:
+        observations = dict(args.observed_change)
+        if len(observations) != len(args.observed_change):
+            p.error("duplicate observation time")
     if args.sample is None:
         args.sample = [0.] if args.neighborhood else [0., .0000001, .0000005]
     files = []
@@ -658,5 +674,5 @@ if __name__ == "__main__":
                                    spill_fraction=args.spill_fraction, spill_peak_W_m2=args.spill_peak_W_m2,
                                    spill_rms_W_m2=args.spill_rms_W_m2,
                                    spill_imbalance_W=args.spill_imbalance_W, sample_design=args.sample_design,
-                                   holdout_s=args.holdout_s),
+                                   holdout_s=args.holdout_s, observations_K=observations),
                              allow_nan=False))
