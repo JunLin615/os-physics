@@ -4270,3 +4270,36 @@ in their properties, the interface location or a changing constraint.
 | 2.5 × 2.5 | [−29.427,4.282] | [−17.477,−7.668] | [−18.127,−7.018] |
 | 2.5 × 5 | [−18.992,0.579] | [−11.591,−6.822] | [−11.975,−6.438] |
 | 5 × 5 | [−10.853,−0.779] | [−6.662,−4.970] | [−6.865,−4.767] |
+
+### Moving the bonded joint / 移动粘接面
+
+Run `OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.layer_interface`.
+Move only the planar joint, keeping the body force, prescribed spatial
+temperature and clamp fixed. E, ν and α change sides together. Both
+trials remain admissible since the displacement is continuous and
+the stress has continuous normal traction even at a new internal cut.
+
+In the two adjacent axial cells integrate the transverse coordinates
+exactly. Each axial product is degree at most six. For local interface
+coordinate r, add the integral of the left minus right law from 0 to r
+in the right cell, or subtract it from r to 1 in the left cell. Convert
+the resulting work center and two squared norms to degree-seven
+Bernstein form over each allowed interval. Take separate extrema of
+their control values before multiplying the norm bounds. This includes
+all intermediate positions, without proving the extremes attainable.
+
+只移动平面粘接界面，两侧弹性与膨胀参数随界面移动。体力、空间温升及
+夹持不变。原位移连续，原平衡试应力在新切面法向连续。相邻两格先精确
+积掉横向，再积轴向六次以内多项式。右格从 0 到 r 加左材料减右材料的
+积分，左格从 r 到 1 减同一差。对中心及两范数平方分别取七次 Bernstein
+控制值外界，覆盖区间内全部位置，不保证端点可达。
+
+| joint position mm / 界面位置 | radial N / 径向 | 2.5 mm taper MPa / 平滑角区 |
+|---|---|---|
+| 10 ± 0.01 | [−115.300,−85.622] | [−17.697,−7.449] |
+| 10 ± 0.1 | [−119.540,−81.430] | [−19.366,−5.784] |
+| 10 ± 1 | [−143.798,−58.111] | [−28.341,3.104] |
+
+At ±1 mm the corner sign remains unresolved. These synthetic intervals
+exclude the asymmetric heating perturbation above and imperfect bonding.
+±1 mm 时角区符号未决。本合成算例未叠加上节温差扰动，未计不完美粘接。
