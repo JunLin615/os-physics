@@ -114,15 +114,7 @@ def reverse_layers(counts):
     return np.arange((nx+1)*(ny+1)*(nz+1)).reshape(nz+1, -1)[::-1].ravel()
 
 
-def _mechanical(target, field, settings, depth, *, trace=None, reverse_z=False, trilinear=False,
-                linearization=None, step=None, cut_order=None, tolerance_N=1.e-11):
-    if (linearization is not None or step is not None or cut_order is not None) and (not trilinear or target != "P1"):
-        raise ValueError("dynamic steps require Q1 temperature with P2 tetrahedra")
-    if target == "Q2":
-        fixture = Fixture(settings["plane"], settings["layers"], 12,
-                          _frozen=(SLOPE, field), _prescribed=True)
-        result = fixture.solve(GAP, slope=0., start_nm=0., curve_order=12, _motion=trace)
-        return result["tilt_rad"]*1e9
+def tetra_model(settings, depth, reverse_z):
     model = case(**settings)
     body = model["structure"]
     if reverse_z:
@@ -135,6 +127,20 @@ def _mechanical(target, field, settings, depth, *, trace=None, reverse_z=False, 
     if material.pop("curve_reference_K") != 300.:
         raise ValueError("expected 300 K reference")
     material["stiffness_law"]["slope_per_K"] = SLOPE
+    return model
+
+
+def _mechanical(target, field, settings, depth, *, trace=None, reverse_z=False, trilinear=False,
+                linearization=None, step=None, cut_order=None, tolerance_N=1.e-11):
+    if (linearization is not None or step is not None or cut_order is not None) and (not trilinear or target != "P1"):
+        raise ValueError("dynamic steps require Q1 temperature with P2 tetrahedra")
+    if target == "Q2":
+        fixture = Fixture(settings["plane"], settings["layers"], 12,
+                          _frozen=(SLOPE, field), _prescribed=True)
+        result = fixture.solve(GAP, slope=0., start_nm=0., curve_order=12, _motion=trace)
+        return result["tilt_rad"]*1e9
+    model = tetra_model(settings, depth, reverse_z)
+    body = model["structure"]
     if trilinear:
         from .fixture_trilinear import solve
         counts = (10*settings["plane"], 2*settings["plane"], settings["layers"])

@@ -10,6 +10,8 @@ from .fixture_increment import audit, contact_return, propagate
 from .fixture_initial_ramp import prepare, temperatures
 from .fixture_pressure import tangent
 from .fixture_pressure_replay import delta, replay
+from .fixture_transfer import GAP, SIZE, basis, mesh, tetra_model
+from .fixture_trilinear import assemble
 
 
 def balance(mass, frame, motion, support, stop):
@@ -30,7 +32,21 @@ def sources(old, new, motion, contact):
     return dict(thermal=F-f, elastic=(k-K) @ u, damping=(d-D) @ v, contact=contact)
 
 
-def check(delta_K=1.e-12, steps=8, dynamic_N=1.e-14):
+def element_changes(run, paths, free, beta):
+    """Match replay's rounded mechanical nodal temperatures on both paths."""
+    solid = run["mechanical"]
+    coords = np.asarray(mesh(solid, SIZE, "bench")["nodes_m"])
+    transfer = basis(coords, run["thermal"], "P1")
+    settings = dict(plane=solid[0]//10, layers=solid[2], gap_nm=GAP)
+    body = tetra_model(settings, run["depth"], run["reverse_z"])["structure"]
+    for a, b in zip(paths[0][1:], paths[1][1:], strict=True):
+        left, right = [transfer @ (field-(300.-299.98)) for field in (a, b)]
+        k, f, *_ = assemble(body, right, solid, reference=left)
+        change = k[free][:, free]
+        yield change, beta*change, f[free]
+
+
+def check(delta_K=1.e-12, steps=8, dynamic_N=1.e-14, elements=False):
     if (type(steps) is not int or steps < 1 or not np.isfinite(delta_K)
             or not 0 < dynamic_N < np.inf):
         raise ValueError("finite ramp perturbation, positive steps and tolerance required")
@@ -76,11 +92,17 @@ def check(delta_K=1.e-12, steps=8, dynamic_N=1.e-14):
     probe[state["probe_dofs"]] = [1.e9/.008, -1.e9/.008]
     probe = probe[free]
     increments, records, loads = [], [], []
+    if elements:
+        changes = element_changes(run, fields, free, beta)
+        out["elements"] = True
     for i, ((ref, p, j), (alt, _, J)) in enumerate(zip(old, new, strict=True), 1):
         left, right = (motion[i] for motion in motions)
         a = balance(mass, ref, left, support, (trace, j, gap))
         b = balance(mass, alt, right, support, (trace, J, gap))
         terms = sources(ref, alt, left, contact_return(trace, p, j, J))
+        if elements:
+            dk, dd, df = next(changes)
+            terms.update(thermal=df, elastic=-(dk @ left[0]), damping=-(dd @ left[1]))
         loads.append(terms)
         k, d, _ = alt
         increments.append((k+bilateral+trace.T @ J @ trace, d, sum(terms.values())))
@@ -103,4 +125,5 @@ if __name__ == "__main__":
     parser.add_argument("--delta-K", type=float, default=1.e-12)
     parser.add_argument("--steps", type=int, default=8)
     parser.add_argument("--dynamic-N", type=float, default=1.e-14)
+    parser.add_argument("--elements", action="store_true")
     print(json.dumps(check(**vars(parser.parse_args())), allow_nan=False))
