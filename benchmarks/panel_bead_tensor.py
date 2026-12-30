@@ -26,13 +26,19 @@ def contact(n, strip=STRIP):
     return matrix
 
 
-def system(nx, ny, h, lead, shield=False):
+def system(nx, ny, h, lead, shield=False, *, sink=None):
+    """Optional x=0 film coefficient in W/(m² K), None for a thermostat."""
     if (any(type(n) is not int or n < 1 for n in (nx, ny))
             or not 0 < h < np.inf or not 0 <= lead < np.inf):
         raise ValueError("give positive grid counts and h, nonnegative lead")
     _, mx, kx, _ = axis(1-np.linspace(1., 0., nx+1)**2, 2)
     y, my, ky, _ = axis(np.linspace(0., 1., ny+1), 2)
-    mx, kx = mx[1:, 1:], kx[1:, 1:]
+    if sink is None:
+        mx, kx = mx[1:, 1:], kx[1:, 1:]
+    elif 0 <= sink < np.inf:
+        kx[0, 0] += sink/1000
+    else:
+        raise ValueError("give a nonnegative finite sink coefficient")
     # 10 mm cube: cv L^3 = 1 J/K, k L = .1 W/K, 1000 L^2 = .1 W/K.
     if not shield:
         kx[-1, -1] += 1

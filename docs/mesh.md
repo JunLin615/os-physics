@@ -786,3 +786,28 @@ do not bound discretization of either field.
 n=4/8/16，遮挡对流时停热段积分结果 −17.154/−16.505/−15.829 nrad。
 仅取顶点时偏差 +8.901/+3.285/+0.739 nrad。未遮挡 n=16 的相应结果
 为 −61.041 和 +0.250 nrad。只分离给定网格间的传递误差。
+
+### Rear film and wire storage / 背面散热与导线储热
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.panel_sink --nx 8 12 --ny 20 40
+```
+
+For the same synthetic cube replace the x=0 thermostat by a film to
+300 K. Keep the front heat flux, mask front convection on the strip
+(unless `--unshielded`), and keep bead contact at 10000 W/(m² K).
+Split the 0.01 W/K lead to 300 K into two 0.02 W/K links. Put the
+optional heat capacity between them, keeping the bead at 2.05 mJ/K.
+At 12×40 Q2, 1000 W/(m² K) rear film, adding 2 mJ/K shortens time
+above 300.45 K within 200 ms from 22.733 to 19.219 ms. An insulated
+rear gives the same rounded durations, yet the latter bead rise
+at 5 s changes from 2.097 to 2.400 mK. Modal intervals apply only
+to the chosen discrete space. The wire has a single thermal mass.
+
+同一合成立方体，背面改与 300 K 热浴有限换热。保持正面热流，
+覆盖区屏蔽对流（可用 `--unshielded` 取消），接触系数 10000 W/(m² K)。
+引线热导 0.01 W/K 分成两段各 0.02 W/K 串联，中点可加集中热容，
+探头仍为 2.05 mJ/K。12×40 二阶，背面 1000 W/(m² K)，增加 2 mJ/K
+使前 200 ms 内高于 300.45 K 的时长从 22.733 降至 19.219 ms。背面
+绝热在该精度下时长相同，但带导线热容时 5 s 探头温升从 2.097 变为
+2.400 mK。时间区间只适用于给定离散空间，导线无分布模型。
