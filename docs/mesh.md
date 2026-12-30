@@ -2355,3 +2355,44 @@ nominal schedules only and does not bound errors shared by both contours.
 启动阶跃。保留上项标定扰动，在已有 1 µK 阶跃误差上叠加这项差异，
 9.8 和 9.9 µs 因果余量变为 +20.663 和 −97.344 nK，后者仍未决。
 对照限于标称时序，未包围两条反演路径共同的误差。
+
+### Inversion quadrature budget / 反演求积误差预算
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m benchmarks.panel_contour_check ../shared.json ../a-pulse.json ../b-pulse.json --quadrature
+```
+
+For both spatial models the static energy dominates 0.05 times the
+squared face norm (axial conduction and sink in series) plus 0.01 times
+squared bead rise (grounded wire). Thus the product A of static dual
+norms for output and load is at most 10√(20/3+1) K for calibration
+(face flux squared integral ≤1/3, bead power ≤0.1 W), 10 K for direct
+heating. Double the calibration budget for cooling.
+
+Set z=a+iv, s=z²/t. In energy coordinates each thermal resolvent factor
+1/(1+sτ), τ≥0, is bounded by |z|/a by minimizing the denominator.
+The readout lag adds one such factor. Including the step and Jacobian,
+the inverse integrand is bounded by A exp(a²−v²)|z|/(πa²). For the
+infinite trapezoid with spacing h=8/24, shift the positive and negative
+Fourier modes to a=7 and 1/4. Integrate using |z|≤a+|v| and sum the
+geometric series, giving A exp(a²)(2a+1)/(πa²(exp(2π|a−2|/h)−1))
+per side. Bound both omitted tails including the full endpoints by
+geometric decay exp(−16h) per step at a=2. Use rational upper bounds
+with π>3.14, e<2.719 and lower Taylor sums for positive exponentials.
+
+The resulting 5.588 and 0.998 pK ceilings assume exact parabolic
+transform evaluations and arithmetic. Keep both contour differences
+and the original 1 µK allowance. Conditional margins at 9.8/9.9 µs
+become +20.656/−97.350 nK. Spatial, linear solve, floating-point and
+physical model errors remain open.
+
+两个空间模型的静态能量均不小于面温升平方积分的 0.05 倍（轴向和
+冷端串联）加珠温升平方的 0.01 倍（导线接恒温端）。标定时面通量
+平方积分不超过 1/3，珠功率不超过 0.1 W，故观测和载荷的静态对偶
+范数之积 A 不超过 10√(20/3+1) K，直接加热时为至多 10 K。冷却按
+两阶跃计。令 z=a+iv，s=z²/t，能量坐标下热响应及读出各带一个
+模长至多 |z|/a 的因子。含阶跃和变量替换的被积函数上界见上式。
+分别移至 a=7、1/4 估计正负频率混叠，a=2 时按几何级数计入截尾
+和两端点。抛物线反演在变换值和算术精确时，标定及补测的求积误差
+至多 5.588、0.998 pK。保留双路径差异及原 1 µK，9.8/9.9 µs 余量
+分别为 +20.656/−97.350 nK。空间、线性求解、浮点与物理模型误差未决。

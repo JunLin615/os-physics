@@ -5,6 +5,7 @@ import json
 
 from os_physics.panel_partition import _range
 from .panel_clock import kernel
+from .panel_contour_bound import panel_budget
 from .panel_joint_readout import calibration_slopes, joint, pulse_steps
 from .panel_patch import response
 from .panel_transform import invert
@@ -83,7 +84,9 @@ def pulse_audit(records, selected):
     return _report(rows)
 
 
-def study(calibration, records, widths, *, pulse=False):
+def study(calibration, records, widths, *, pulse=False, quadrature=False):
+    if quadrature and not pulse:
+        raise ValueError("quadrature budget requires both contour comparisons")
     widths = tuple(widths)
     if not widths:
         raise ValueError("specify at least one half separation radius")
@@ -118,12 +121,22 @@ def study(calibration, records, widths, *, pulse=False):
             result = refit(width, allowance, cost)
             out["fits"].append(dict(spread_radius_s=width, calibration_step_K=allowance,
                                     pulse_step_K=cost, result=result))
+        if quadrature:
+            budget = out["exact_transform_quadrature"] = panel_budget()
+            calibration_cost = _range([F(out["discrepancy_K"][1])
+                                       +F(budget["calibration"]["total_K"][1])])[1]
+            step_cost = _range([F(cost)+F(budget["pulse"]["total_K"][1])])[1]
+            for width in widths:
+                out["fits"].append(dict(spread_radius_s=width, calibration_step_K=calibration_cost,
+                                        pulse_step_K=step_cost, with_quadrature=True,
+                                        result=refit(width, calibration_cost, step_cost)))
     return out
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("files", nargs=3, help="shared calibration and the two pulse files")
+    p.add_argument("--quadrature", action="store_true")
     p.add_argument("--pulse", action="store_true")
     p.add_argument("--widths", type=float, nargs="+", default=[9.8e-6, 9.9e-6])
     args = p.parse_args()
@@ -131,4 +144,5 @@ if __name__ == "__main__":
     for path in args.files:
         with open(path, encoding="utf8") as stream:
             data.append(json.load(stream))
-    print(json.dumps(study(data[0], data[1:], args.widths, pulse=args.pulse), allow_nan=False))
+    print(json.dumps(study(data[0], data[1:], args.widths, pulse=args.pulse or args.quadrature,
+                           quadrature=args.quadrature), allow_nan=False))
