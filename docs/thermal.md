@@ -1102,3 +1102,37 @@ No timing uncertainty is propagated by this call.
 积分时分别乘以剩余时间。节点平衡残差仍用原矩阵。行和检查只能排除
 明显的对浴通路，微小漏热可能与组装舍入混淆。须由物理边界确认绝热。
 浮点重构仍有舍入误差，此调用不传播时序不确定性。
+
+### Which heat readings close exactly? / 哪些热量读数可以独立求解？
+
+```python
+from os_physics.pulse_reference import mode_reference
+chain = dict(capacity_J_K=[[2,1,0],[1,3,1],[0,1,2]],
+             conductance_W_K=[[1,-1,0],[-1,2,-1],[0,-1,1]],
+             initial_rise_K=[0,1,1], duration_s=1, offsets_s=[.5,.5],
+             impulses_J=[[1,0,0],[0,0,1]], support_s=[[0,1],[0,1]],
+             max_rate_per_s=[2,2])
+print(mode_reference(**chain, weights=[1,1,1])["end_J"]["outward"])
+print(mode_reference(**chain, weights=[1,0,-1], shared=True)["end_J"]["outward"])
+```
+
+For dimensionless column a=weights, check aᵀK=λ aᵀC exactly with λ≥0.
+The energy reading H=aᵀCT then satisfies H′+λH=aᵀP even with a
+nondiagonal capacity. In the example storage ends at 10 J, its integral
+is 9 J s. For the antisymmetric mode λ=0.5/s and the two identical
+waveforms cancel, giving −2 exp(−0.5) J. Independent densities need
+not cancel. Use shared=True only for a single shape translated to every
+centroid, with identical relative time supports and normalized ceilings.
+The [two-node proof](photonics.md#do-the-rays-share-a-waveform--两束光共用波形吗)
+applies to the resulting single rate. Read minimum and maximum for
+rational brackets and outward for directed binary64 limits. A tiny
+nonzero algebraic defect rejects the mode. This single-segment check
+assumes a valid thermal problem and does not check passivity or certify
+the rest of the field.
+
+无量纲权重列 a 满足上式时，热量 H 可按单一衰减率独立求解，允许非对角
+热容。示例总储能末值 10 J、积分 9 J s。反对称模态衰减率 0.5/s，两个
+相同波形相消，余 −2 exp(−0.5) J。独立波形未必相消。shared=True 要求
+相对支持和归一密度上限一致，所有脉冲只平移同一波形。minimum 和
+maximum 给出有理极值夹逼，outward 为向外舍入端点。即使微小非零代数
+残差也拒绝该模态。仅限单段，假设热网本身有效，不检验无源性或其余场。

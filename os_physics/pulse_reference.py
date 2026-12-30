@@ -173,14 +173,27 @@ def pair_reference(capacity_J_K, bath_W_K, link_W_K, duration_s, offsets_s,
     if not records:
         raise ValueError("at least one pulse required")
 
-    def extrema(storage,field):
+    diff = [(m,span,r,q) for m,span,r,q,_ in records]
+    total = [(m,span,r,q) for m,span,r,_,q in records]
+    end,area = _single_rate(c,b+2*h,t,diff,shared)
+    stored,_ = _single_rate(Q(1),b/c,t,total,shared)
+    return dict(end_difference_K=end,integral_difference_K_s=area,stored_J=stored)
+
+
+def _single_rate(c,k,t,records,shared,initial=Q()):
+    # Merge coincident signed pulses only when their density is identical.
+    grouped = {}
+    for j,(m,span,r,q) in enumerate(records):
+        key = (m,span,r,None if shared else j)
+        grouped[key] = grouped.get(key,Q())+q
+    pairs = []
+    for (m,span,r,_),q in grouped.items():
+        controls = scalar_pulse(c,k,abs(q),t,span,m,r)
+        pairs.append((1 if q >= 0 else -1,controls))
+
+    def extrema(field,base):
         groups = []
-        for m,span,r,difference,total in records:
-            q = total if storage else difference
-            # For S=C(T1+T2), S' + (b/C) S = P1+P2.
-            # For D=T1-T2, C D' + (b+2h) D = P1-P2.
-            controls = scalar_pulse(c,b if storage else b+2*h,abs(q),t,span,m,r)
-            weight = (c if storage else Q(1))*(1 if q >= 0 else -1)
+        for weight,controls in pairs:
             pair = [tuple(sorted(weight*v for v in controls[key][field]))
                     for key in ("center","edges")]
             if not shared or not groups:
@@ -188,13 +201,55 @@ def pair_reference(capacity_J_K, bath_W_K, link_W_K, duration_s, offsets_s,
             else:
                 for i,row in enumerate(pair):
                     groups[0][i] = tuple(a+b for a,b in zip(groups[0][i],row))
-        # Within a group all kernels have the same exponential rate.
+
         # Sum witnesses before ordering, even if their brackets overlap.
         def bound(op):
-            return tuple(sum(op(a[i],b[i]) for a,b in groups) for i in (0,1))
+            return tuple(base[i]+sum(op(a[i],b[i]) for a,b in groups) for i in (0,1))
         low,high = bound(min),bound(max)
         return dict(minimum=low,maximum=high,outward=_outward((low[0],high[1])))
 
-    return dict(end_difference_K=extrema(False,"end_K"),
-                integral_difference_K_s=extrema(False,"integral_K_s"),
-                stored_J=extrema(True,"end_K"))
+    end = sorted(initial*v for v in _decay(k*t/c))
+    area = sorted(c*(initial-v)/k for v in end) if k else (initial*t,)*2
+    return extrema("end_K",end),extrema("integral_K_s",area)
+
+
+def mode_reference(capacity_J_K, conductance_W_K, initial_rise_K, duration_s,
+                   offsets_s, impulses_J, support_s, max_rate_per_s, *,
+                   weights, shared=False):
+    """Exact single-rate control of aᵀ C T (J) with dimensionless a=weights.
+
+    Check the left equation on the supplied matrices in rational arithmetic.
+    This checks closure of the scalar observable only, not matrix passivity.
+    """
+    a = tuple(map(_number,weights))
+    t = _number(duration_s)
+    if not a or t <= 0 or type(shared) is not bool:
+        raise ValueError("nonempty mode, positive duration and boolean shared required")
+
+    def dot(x,y):
+        return sum(v*_number(w) for v,w in zip(x,y,strict=True))
+
+    def left(matrix):
+        rows = tuple(matrix)
+        if len(rows) != len(a) or any(len(row) != len(a) for row in rows):
+            raise ValueError("square matrices must match weights")
+        return tuple(dot(a,col) for col in zip(*rows))
+
+    mass,loss = left(capacity_J_K),left(conductance_W_K)
+    if not any(mass):
+        raise ValueError("mode must have nonzero capacity row")
+    rate = next(k/c for k,c in zip(loss,mass) if c)
+    if rate < 0 or any(k != rate*c for k,c in zip(loss,mass)):
+        raise ValueError("expected an exact nonnegative single decay rate")
+    records = []
+    shape = None
+    for m,q,span,r in zip(offsets_s,impulses_J,support_s,max_rate_per_s,strict=True):
+        m,r = map(_number,(m,r))
+        x,y = map(_number,span)
+        relative = x-m,y-m,r
+        if shared and shape is not None and relative != shape:
+            raise ValueError("shared pulses need identical relative supports and rate ceilings")
+        shape = relative
+        records.append((m,(x,y),r,dot(a,q)))
+    end,area = _single_rate(Q(1),rate,t,records,shared,dot(mass,initial_rise_K))
+    return dict(rate_per_s=rate,end_J=end,integral_J_s=area)

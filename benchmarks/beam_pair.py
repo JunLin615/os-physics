@@ -4,7 +4,7 @@ import json
 import sys
 
 from os_physics import solve
-from os_physics.pulse_reference import pair_reference
+from os_physics.pulse_reference import mode_reference, pair_reference
 
 
 def compare(events, bath, link, shared):
@@ -28,6 +28,16 @@ def compare(events, bath, link, shared):
         raise ValueError("rounded diagonal changes the comparison")
     case = dict(kind="thermal_pulses",capacity_J_K=[[c,0],[0,c]],initial_rise_K=[0,0],
                 segments=[segment],readouts=channels)
+    def mode(weights):
+        return mode_reference(case["capacity_J_K"], segment["conductance_W_K"],
+                              case["initial_rise_K"], **inputs, weights=weights, shared=shared)
+    if mode([1,1])["end_J"] != ref["stored_J"]:
+        raise ArithmeticError("storage projection mismatch")
+    difference = mode([1,-1])
+    for key,field in (("end_J","end_difference_K"),("integral_J_s","integral_difference_K_s")):
+        for op in ("minimum","maximum"):
+            if difference[key][op] != tuple(Q(c)*v for v in ref[field][op]):
+                raise ArithmeticError("difference projection mismatch")
     result = solve(case)["readouts"]
     for name,row in ref.items():
         lo,hi = result[name]["waveform_range_K"]
