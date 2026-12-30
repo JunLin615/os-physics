@@ -502,3 +502,57 @@ controls do not locate a boundary or measure the probe.
 64 × 32 模态前三组的三时刻与十时刻附加半径一致，依次约为
 +7.837、−2.057、−7.201 µK。第一、三组的时间常数方差均为
 0.75 ms²，其中仅第三组允许共同读数。没有据此定位边界或实测探头。
+
+### Every fast fraction at small spacings / 小间距下的全部权重
+
+```sh
+for n in 1 4; do
+  python -Werror -m benchmarks.panel_weight_box "$d/a.json" --max-spread-s 9.8e-6 --cells "$n"
+done
+```
+
+Use the preceding mean-preserving lags for **all** w in [0,1] and d in
+[0,D]. Start with the continuous clock calculation (4 lag and 16 jump
+cells, primary inversion). For the two offsets H from mean lag τ we have
+E H = 0, E|H| = 4w(1−w)d ≤ D and E H² = 4w(1−w)d² ≤ D². Apply the
+[lag derivative bound](mesh.md#uncertain-separation-of-the-two-paths--双路径间距不确定性)
+to the whole pulse or each calibration column. Taylor expansion cancels
+the first derivative. With slope ceiling L, the mixture changes a reading
+by at most L min(D, 9D²/(16(τ−2D))). Use the shortest mean over drift
+for the pulse. Require τ > 2D.
+
+对全部 w∈[0,1] 和 d∈[0,D]，采用前节保持平均延迟的两路模型。
+基线是连续时钟外包，滞后、跳变分别用 4、16 格，仅用主反演。两路相对
+平均时间常数 τ 的偏差 H 均值为零，绝对一阶矩至多 D，二阶矩至多 D²。
+对整段脉冲或单列标定用滞后二阶导数界，一阶项相消，读数变化至多
+L min(D, 9D²/(16(τ−2D)))，L 为斜率上界。脉冲取漂移后最短平均延迟。
+要求 τ > 2D。
+
+For calibration also interpolate each path on n equal cells on **each**
+side of τ, over τ ± 2D. With spacing h = 2D/n, allow chord error
+9Lh²/(64(τ−2D)) plus L times the largest knot rounding error in seconds.
+The assumed column error must hold at every evaluated knot. Interpolation
+preserves mean lag. For any two paths the occupied knots span at most
+2D + 2h. A distribution on these knots with fixed mass and mean is a
+convex combination of distributions supported on at most two knots
+(two equality constraints). Thus check the center and all pairs of
+offsets −ih, jh with i+j ≤ n+2, weighted j/(i+j), i/(i+j).
+Take the smaller of this bound and the Taylor bound before charging the
+original dual weights. Neither bound assumes monotone response in lag.
+
+标定另取 τ±2D，两侧各分 n 格，格宽 h = 2D/n。弦插值误差按
+9Lh²/(64(τ−2D)) 加 L 乘最大节点时间舍入误差。各节点都要满足原标定列
+数值误差假设。插值保留均值，非零权重节点跨度至多 2D+2h。分布有总量
+和均值两条等式，极点至多占两个节点。因此除中心外，只需检查偏移
+−ih、jh 且 i+j ≤ n+2 的节点对，权重分别为 j/(i+j)、i/(i+j)。
+与泰勒界取小后按原对偶权重扣除。无需假定响应随滞后单调。
+
+On the 64 × 32 grid n = 1 gives −1.017 µK, unresolved. At n = 4
+the weighted calibration and pulse costs are 0.242 and 0.519 µK,
+leaving +1.437 µK. This conditionally excludes a common record for the
+synthetic box on this grid. It gives no measured range for either time
+constant and no continuum error estimate.
+
+64 × 32 网格上 n = 1 给出 −1.017 µK，未决。n = 4 时标定与脉冲
+加权代价分别为 0.242 和 0.519 µK，余 +1.437 µK。在此网格和合成假设下
+整个参数区间可排除共同读数。没有测得时间常数范围，也没有连续体误差界。
