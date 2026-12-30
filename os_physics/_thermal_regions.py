@@ -3,25 +3,30 @@
 import numpy as np
 
 
-def readings(regions, cells, x, records, u, material_ids, laws, means, variance, covariance):
-    from .solid import _quadratic_B
-
+def geometry(regions, count):
     if not isinstance(regions, dict) or not regions:
         raise ValueError("supply named thermal_regions")
-    results = {}
     for name, region in regions.items():
         if (not isinstance(name, str) or not name or not isinstance(region, dict)
                 or set(region) != {"cell", "barycentric"}):
             raise ValueError("each named thermal region needs cell and barycentric")
         j = region["cell"]
         a = np.asarray(region["barycentric"])
-        if (type(j) is not int or not 0 <= j < len(records) or a.shape != (4, 4)
+        if (type(j) is not int or not 0 <= j < count or a.shape != (4, 4)
                 or a.dtype.kind not in "iuf" or not np.isfinite(a).all() or np.any(a < 0.)
                 or np.any(abs(a.astype(float).sum(axis=1)-1) > 32*np.finfo(float).eps)):
             raise ValueError("expected a cell index and four internal barycentric vertices")
         a = a/a.astype(float).sum(axis=1, keepdims=True)
         if np.linalg.matrix_rank(a) != 4:
             raise ValueError("unresolved thermal region volume")
+        yield name, j, a
+
+
+def readings(regions, cells, x, records, u, material_ids, laws, means, variance, covariance):
+    from .solid import _quadratic_B
+
+    results = {}
+    for name, j, a in geometry(regions, len(records)):
         fraction = abs(np.linalg.det(a))
         b = a.mean(axis=0)
         ids, B, D, _, volume = records[j]

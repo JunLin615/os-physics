@@ -58,3 +58,25 @@ class ThermalRegions(unittest.TestCase):
                 solve(dict(s, thermal_regions=dict(test=dict(cell=0, barycentric=a.tolist()))))
         with self.assertRaises(ValueError):
             solve(dict(s, energy_audit=False, cell_variance_K2=None))
+
+    def test_resolve_hidden_rise(self):
+        from benchmarks.thermal_regions import source
+        for sign in (1, -1):
+            r = solve(source(sign))["thermal_regions"]["inner"]
+            self.assertAlmostEqual(r["rise_K"], 10+sign*4.75)
+            self.assertAlmostEqual(r["variance_K2"], 3*5**2/80)
+            self.assertLess(abs(r["coverage_error"]), 1e-13)
+
+    def test_reverse_clipping_across_kinks_and_mirrored_faces(self):
+        from os_physics import mesh, thermal_overlap
+        box = dict(size_m=[.02, .01, .01], frame="plate")
+        a = mesh.solve([3, 2, 1], **box, mirror_axes="y")
+        b = mesh.solve([1, 1, 2], **box, mirror_axes="z")
+        rng = np.random.default_rng(8)
+        T = rng.normal(size=len(a["nodes_m"]))
+        regions = {str(i): dict(cell=i, barycentric=np.eye(4).tolist()) for i in range(12)}
+        r = thermal_overlap.solve(a, b, T, 1e6, thermal_regions=regions)
+        for i, item in enumerate(r["thermal_regions"].values()):
+            self.assertLess(abs(item["coverage_error"]), 1e-13)
+            self.assertAlmostEqual(item["rise_K"], r["cell_mean_K"][i], delta=1e-13)
+            self.assertAlmostEqual(item["variance_K2"], r["cell_variance_K2"][i], delta=1e-13)

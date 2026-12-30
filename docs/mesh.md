@@ -3187,3 +3187,30 @@ cell_covariance_K 按目标四面体的局部顶点顺序给出四个数。以 �
 20 Σcᵢ²，可小于 cell_variance_K2。局部矩不要求跨单元连续，可用来
 计算仿射应变下的热功。重复求解的稀疏算子 cell_covariance 第 4j+i 行
 对应单元 j 的顶点 i。单场接口先减局部参考再累计，以减小消减误差。
+
+### Check the original thermal field locally / 复核原热场局部读数
+
+```sh
+python -m benchmarks.thermal_regions --source --emit 1 | os-physics - --fields thermal_regions/inner
+python -m benchmarks.thermal_regions --source --emit -1 | os-physics - --fields thermal_regions/inner
+```
+
+Pass thermal_overlap the same thermal_regions dictionary used in
+[solid](solid.md#stress-over-a-smaller-volume--子体积平均应力). Each
+subtetrahedron is cut against the original P1 source mesh. Inspect
+coverage_error (sum of piece volumes divided by requested volume, minus
+one) before using rise_K and variance_K2. These normalize by the actual
+covered volume. The target nodal fit is unused. In the synthetic pair
+the means are 14.75 and 5.25 K, both with variance 0.9375 K². Given
+identical regions, source field and mechanical moments, add
+stress_per_K_Pa times (source regional rise minus solid regional centre)
+to the solid regional stress centre to recover the mean for this source
+and fixed displacement. This comparison omits mesh and clipping errors.
+
+在 thermal_overlap 传入与 solid 相同的 thermal_regions 字典。
+把各子四面体按原一次热网格裁切。先查 coverage_error（各片体积和
+除以请求体积再减一）。rise_K 和 variance_K2 按实际覆盖体积归一，
+不依赖目标节点拟合。上述合成例的均值为 14.75 和 5.25 K，方差均为
+0.9375 K²。确保区域相同且力学单元矩来自同一源场，用源区域温升
+减去 solid 区域温升中心，乘 stress_per_K_Pa 再加区域应力中心，
+可得该源场和固定位移下的平均应力。未计网格与裁切误差。
