@@ -220,8 +220,10 @@ def _readout(spec, history, tape, n, segments):
                 separate_range_K=separate.tolist())
 
 
-def solve(*, capacity_J_K, initial_rise_K, segments, readouts=None):
+def solve(*, capacity_J_K, initial_rise_K, segments, readouts=None, diagonal_reference=False):
     """Evolve signed rises above a fixed datum, with piecewise constant K."""
+    if type(diagonal_reference) is not bool:
+        raise ValueError("diagonal_reference must be boolean")
     if not segments:
         raise ValueError("at least one thermal segment required")
     state = initial_rise_K
@@ -240,6 +242,11 @@ def solve(*, capacity_J_K, initial_rise_K, segments, readouts=None):
             previous, exposure = ranges
             history[-1].update(end_range_K=(state[:, None]+previous).tolist(),
                                integral_range_K_s=(integral[:, None]+exposure).tolist())
+    if diagonal_reference:
+        from .pulse_reference import diagonal_history
+        controls = diagonal_history(capacity_J_K, initial_rise_K, segments)
+        for row, control in zip(history, controls, strict=True):
+            row["diagonal_reference"] = control
     result = dict(history=history)
     if readouts:
         result["readouts"] = {k: _readout(v, history, tape, len(state), segments) for k, v in readouts.items()}
