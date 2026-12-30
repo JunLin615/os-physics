@@ -266,3 +266,37 @@ error estimates are not certificates. Keep the unresolved output.
 不约束后续时刻。说明仅有端点读数不足以确定连续偏差带。
 7.8 mm 时保留 1024 模态未决，另按先滤波再卷积的次序积分，得到
 上述极小估计。求积误差未认证。全部为合成算例。
+
+### Bounding the 7.8 mm response / 约束 7.8 mm 响应
+
+```sh
+python -Werror -m benchmarks.fin_hidden_bounds --cells 4
+python -Werror -m benchmarks.fin_hidden_bounds --cells 512
+python -Werror -m benchmarks.fin_hidden_bounds --cells 2048
+```
+
+Use the decimal design constants directly with 45-digit mpmath intervals.
+Work in rises before adding ambient. Split heat-kernel age into equal
+cells. The kernel increases because d²/(4α)>γt²+3t/2 up to 200 ms.
+Filter the input triangle first. The response increases on the rising
+ramp. On the declining ramp the input minus response can only cross
+zero from positive to negative, and after switch-off the response
+decays. Bound the minimum by endpoints. Bound the maximum by endpoints
+when the derivative signs exclude a peak, otherwise by unity. The
+time-integrated response is increasing. Multiply the resulting ranges
+by the kernel range and cell width. Include all omitted images via the
+geometric tail above. The interval library itself has not been audited.
+
+At four cells a positive lower endpoint is unresolved. At 512 the
+early and late unit endpoint rises lie in [3.79,4.15]×10⁻¹¹ and
+[1.22,1.71]×10⁻²⁰ K respectively. The mean-to-end ratios lie within
+[.0372,.0448] and [.0081,.0160]. For the same positive endpoint rise
+below both bounds the two means therefore differ, in this exact model.
+This does not imply that the difference is measurable. The previous
+modal resolution failure remains.
+
+按十进制设计值直接计算超温区间，避免加回环境温度丢失小量。按热龄
+等分，核在此区间内递增，滤波三角响应单峰，累积响应递增。用端点和
+导数符号包络，未排除峰值时取单位上界，计入镜像尾项。四格仍未决，
+512 格时两个单位末值及均值与末值之比如上。理想模型下同一足够小的
+正末值对应不同均值，未证明可测性，未审计区间库。保留模态未决。
