@@ -57,24 +57,28 @@ def acceleration(cells, order):
     return x[1:], my, operator.tocsr(), upper
 
 
-def readout(cells, order):
+def readout(cells, order, coordinate=.073):
     y, *_ = line(.1, cells, order)
-    j = int(.073*cells/.1)
+    if not 0 <= coordinate <= .1:
+        raise ValueError("readout outside tip")
+    j = min(cells-1, int(coordinate*cells/.1))
     s = slice(j*order, (j+1)*order+1)
     local = y[s]
     weights = np.zeros_like(y)
     for a, node in enumerate(local):
         others = np.delete(local, a)
-        weights[j*order+a] = np.prod((.073-others)/(node-others))
+        weights[j*order+a] = np.prod((coordinate-others)/(node-others))
     return weights
 
 
-def loads(x, t, top_mass):
+def loads(x, t, top_mass, *, axial_only=False):
     """Minus top plane traction divided by rho and edge-normal quadrature weight."""
     slopes = np.diff(ACC, axis=1)*1000/np.diff(TICKS)
     jumps = np.diff(slopes, axis=1, prepend=0.)
     result = np.zeros((2, len(t), len(x)))
     for i, speed in enumerate((sqrt(1920.), sqrt(640.))):
+        if axial_only and i:
+            continue
         for start, jerk in zip(np.array(TICKS[:-1])/10000, jumps[i], strict=True):
             for sign, path in ((1, x), (-1, .4-x)):
                 age = np.maximum(0., (t-start)[:, None]-path/speed)
@@ -88,42 +92,45 @@ def base(t):
     return np.maximum(0., t[:, None]-np.array(TICKS[:-1])/10000)**3 @ jumps.T/6
 
 
-def normal():
-    age = np.maximum(GATES*1e-6-ARRIVAL, 0.)
+def normal(gates=GATES):
+    if not np.all((0 <= gates[:, 0]) & (gates[:, 0] < gates[:, 1])
+                  & (gates[:, 1]*1e-6 < ARRIVAL+.0004)):
+        raise ValueError("positive windows before the second normal ramp")
+    age = np.maximum(gates*1e-6-ARRIVAL, 0.)
     area = 2*JERK*(age**4/24-TAU*age**3/6+TAU**2*age**2/2
                    -TAU**3*age-TAU**4*np.expm1(-age/TAU))
-    return (np.diff(area)/np.diff(GATES)*1e6).ravel()
+    return (np.diff(area)/np.diff(gates)*1e6).ravel()
 
 
-def compare(absolute):
+def compare(absolute, gates=GATES):
     data = request(12)
     for probe in data["relative_probes"].values():
-        probe["windows_s"] = (GATES*1e-6).tolist()
+        probe["windows_s"] = (gates*1e-6).tolist()
     result = run(data, "base_history")["relative_probes"]
     delta = []
     for i, axis in enumerate("xy"):
         candidate, = result[axis]["candidates"]
         # The auxiliary 5 ms echo is outside every gate, so this returns
         # only the negative base translation and the initial sensor memory.
-        edges = np.unique(GATES)
-        pulse = Pulse(tuple(t/10 for t in TICKS), ACC[i], tuple(edges/1000),
-                      TAU, INITIAL_NM[i]*1e-9)
-        baseline = echoes(pulse)[np.searchsorted(edges, GATES[:, 0])]
+        baseline = [echoes(Pulse(tuple(t/10 for t in TICKS), ACC[i], tuple(pair/1000),
+                                 TAU, INITIAL_NM[i]*1e-9))[0] for pair in gates]
         delta.append(np.asarray(candidate["predicted_m"])-baseline-absolute[:, i])
     return np.array(delta).T.tolist()
 
 
-def study(cells=10, order=4, step_us=5, direct=False, check=False):
+def _solve(cells, order, step_us, direct, gates, end, *, z_plane=False):
+    if direct and z_plane:
+        raise ValueError("z-plane correction requires axial traction")
     if type(cells) is not int or cells < 1 or type(order) is not int or order < 1:
         raise ValueError("positive integral cell count and polynomial degree required")
-    if type(step_us) is not int or step_us < 1 or np.any(GATES % step_us):
+    if type(step_us) is not int or step_us < 1 or np.any(gates % step_us):
         raise ValueError("microsecond step must divide all gate endpoints")
     x, my, operator, upper = acceleration(cells, order)
     h = step_us*1e-6
     if h*h*upper >= 12:
         raise ValueError("time step exceeds fourth-order recurrence stability check")
-    times = h*np.arange(GATES.max()//step_us+1)
-    if times[-1] >= END:
+    times = h*np.arange(gates.max()//step_us+1)
+    if times[-1] >= end:
         raise ValueError("gate outside causal plane-strain interval")
     if direct:
         # Each translation is in the nullspace before removing the root.
@@ -131,7 +138,7 @@ def study(cells=10, order=4, step_us=5, direct=False, check=False):
         drive = base(times)
         root = -(operator @ lift)
     else:
-        traction = loads(x, times, my[-1])
+        traction = loads(x, times, my[-1], axial_only=z_plane)
 
     def add_force(vector, j, factor):
         if direct:
@@ -139,7 +146,7 @@ def study(cells=10, order=4, step_us=5, direct=False, check=False):
         else:
             vector.reshape(2, len(x), -1)[:, :, -1] += factor*traction[:, j]
 
-    weights = readout(cells, order)
+    weights = readout(cells, order, .056 if z_plane else .073)
     previous = np.zeros(operator.shape[0])
     current = previous.copy()
     tip = np.zeros((len(times), 2))
@@ -161,14 +168,19 @@ def study(cells=10, order=4, step_us=5, direct=False, check=False):
     for a, b in zip(tip, tip[1:]):
         state = transfer @ np.vstack((state, a, (b-a)/h))
         areas.append(state[0])
-    sampled = np.array(areas)[GATES//step_us]
-    means = (sampled[:, 1]-sampled[:, 0])/np.diff(GATES)*1e6
-    plane = normal()
+    sampled = np.array(areas)[gates//step_us]
+    means = (sampled[:, 1]-sampled[:, 0])/np.diff(gates)*1e6
     if direct:
-        means[:, 0] -= plane
+        means[:, 0] -= normal(gates)
+    return means, float(h*h*upper)
+
+
+def study(cells=10, order=4, step_us=5, direct=False, check=False):
+    means, number = _solve(cells, order, step_us, direct, GATES, END)
+    plane = normal()
     report = dict(direct=direct, normal_mean_m=plane.tolist(), cells=[2*cells, cells],
                   degree=order, step_us=step_us, first_side_s=SIDE, next_side_s=END,
-                  gates_us=GATES.tolist(), stability_number=float(h*h*upper),
+                  gates_us=GATES.tolist(), stability_number=number,
                   side_mean_m=means.tolist())
     if check:
         report["tetra12_minus_plane_m"] = compare(means+np.column_stack((plane, np.zeros_like(plane))))
