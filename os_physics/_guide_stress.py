@@ -1,4 +1,5 @@
 """Statically admissible shear corrections for the synthetic guide coupon."""
+from dataclasses import replace
 from functools import reduce
 
 import numpy as np
@@ -107,32 +108,48 @@ def elastic(x, p, u, model):
 
 
 def trials(p, skew_m, load_N, times, gap_m, model, order=24, detach_last=True):
-    W, K = model.width, model.stiffness
-    order = max(order, p+1)
     coeff, ids = responses(p, skew_m, model, volume=True)
-    x, w = legendre.leggauss(order)
+    free = model.peak-gap_m-model.fall*times**2
+    return _iterate(p, model, coeff[:, :1], coeff[:, 1:], ids, load_N, free, skew_m,
+                    model.gy, model.gz, order, detach_last)
+
+
+def path_trials(p, model, states):
+    """Use linearity to impose two variable supports at all saved states."""
+    load, free, skew, gy, gz = states.T
+    coeff, ids = responses(p, 1., model, volume=True)
+    imposed = coeff[:, :1]*skew
+    if np.any(gz):
+        bottom, _ = responses(p, 0., replace(model, gz=1.), volume=True)
+        imposed += bottom[:, :1]*gz
+    return _iterate(p, model, imposed, coeff[:, 1:], ids, load, free, skew, gy, gz, 24, False)
+
+
+def _iterate(p, model, imposed, response, ids, load, free, skew, gy, gz, order, detach_last):
+    W, K = model.width, model.stiffness
+    x, w = legendre.leggauss(max(order, p+1))
     phi = basis(x, p)[0]
     trace = tensor(phi, phi)
     y, z = np.meshgrid((x+1)/2, (x+1)/2, indexing='ij')
-    traction = 4*load_N/W**2*(y*z).ravel()
+    traction = 4/W**2*(y*z).ravel()
     weighted = trace.T*(tensor(w, w)*W**2/4)
-    rhs = weighted @ traction
-    pressure = np.zeros((len(traction), len(times)))
-    rising = model.peak-gap_m-model.fall*times**2+model.ny*skew_m*(z.reshape(-1, 1)-.5)
-    rising += model.free_gradient(y, z).reshape(-1, 1)
+    rhs = (weighted @ traction)[:, None]*load
+    pressure = np.zeros((len(traction), len(free)))
+    y, z = y.reshape(-1, 1)-.5, z.reshape(-1, 1)-.5
+    rising = free+model.ny*skew*z+model.nx*model.length*W*(gy*y+gz*z)
     # Only trial quality depends on convergence. Relax stiff cases
     # using the trace compliance upper bound in the discrete face norm.
     rho = model.nx**2*K*model.length/model.modulus
     step = min(1., 1.5/(1.+rho))
     for _ in range(40):
-        actions = rhs[:, None]-model.nx*(weighted @ pressure)
-        end = coeff[ids, :1]+coeff[ids, 1:] @ actions
+        actions = rhs-model.nx*(weighted @ pressure)
+        end = imposed[ids]+response[ids] @ actions
         target = K*(rising+model.nx*(trace @ end))
         pressure = np.maximum(0., pressure+step*(target-pressure))
     if detach_last:
-        actions[:, -1] = rhs  # detached trial on both tails
-    u = coeff[:, :1]+coeff[:, 1:] @ actions
-    return u.T.reshape(len(times), 3, -1), u[ids].T
+        actions[:, -1] = rhs[:, -1]  # detached trial on both tails
+    u = imposed+response @ actions
+    return u.T.reshape(len(free), 3, -1), u[ids].T
 
 
 def _cells(x, count):

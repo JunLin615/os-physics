@@ -48,17 +48,21 @@ def _materials(model, elastic_range):
                                      elastic_range.get("nu", [model.nu])))
 
 
-def _pressure_ranges(d, moments, bulk, variance, W, K, stiffnesses):
+def _pressure_ranges(d, moments, bulk, variance, W, K, stiffnesses, beta=None, weights=None):
     """Pressure ball for an interval of positive spring densities."""
     count, times, pixels, _ = d.shape
-    beta = 1/(2*np.arange(times-1)+1)
+    if beta is None:
+        beta = 1/(2*np.arange(times-1)+1)
     m = .5-beta/6
 
     def blend(values):
         return (1-m)*values[:, :-1]+m*values[:, 1:]
 
     product_bound = _switch(d.reshape(count, times, -1), beta, W)
-    nominal = np.stack([blend(moments[:, :, i]).mean(axis=1) for i in range(3)], axis=1)
+    def average(values):
+        return np.average(blend(values), axis=1, weights=weights)
+
+    nominal = np.stack([average(moments[:, :, i]) for i in range(3)], axis=1)
     if stiffnesses is None:
         square = blend(K*bulk+K**2*variance).max(axis=0)/4+K**2*product_bound
         return nominal, square
@@ -68,7 +72,7 @@ def _pressure_ranges(d, moments, bulk, variance, W, K, stiffnesses):
     positive = np.maximum(d, 0.)
     mean_square = W**2*np.mean(positive**2, axis=(2, 3))
     arm = W*((np.arange(pixels)+.5)/pixels-.5)
-    pixel = np.stack([K*W**2*blend(np.mean(positive*g, axis=(2, 3))).mean(axis=1)
+    pixel = np.stack([K*W**2*average(np.mean(positive*g, axis=(2, 3)))
                       for g in (1., arm[:, None], arm)], axis=1)
     centers, squares = [], []
     for k in stiffnesses:
@@ -79,18 +83,51 @@ def _pressure_ranges(d, moments, bulk, variance, W, K, stiffnesses):
     return np.vstack(centers), np.maximum(*squares)
 
 
+def _summary(values, radius, W, tails=0.):
+    low = values-radius-tails*np.array([0., W/2, W/2])
+    high = values+radius+tails*np.array([1., W/2, W/2])
+    offset = None
+    if low[:, 0].min() > 0.:
+        # For fixed choices of moment and impulse ends, each quotient
+        # is linear fractional, so it takes its extrema at vertices.
+        ends = np.stack((low, high), axis=2)
+        ratios = ends[:, 1:, :, None]/ends[:, :1, None, :]
+        axes = (0, 2, 3)
+        offset = np.column_stack((ratios.min(axis=axes), ratios.max(axis=axes))).tolist()
+    return dict(impulse_N_s=[max(0., float(low[:, 0].min())), float(high[:, 0].max())],
+                centered_moment_N_m_s=np.column_stack([low[:, 1:].min(axis=0), high[:, 1:].max(axis=0)]).tolist(),
+                offset_m=offset)
+
+
+def _model(length_m, width_m, E_Pa, stiffness_N_m3, normal, nu, elastic_range, stiffness_range_N_m3):
+    if not _number(nu) or not -1 < nu < .5:
+        raise ValueError("Poisson ratio nu must lie strictly between -1 and 0.5")
+    if not all(_number(x) and x > 0 for x in (length_m, width_m, E_Pa, stiffness_N_m3)):
+        raise ValueError("positive dimensions and stiffnesses required")
+    if (not isinstance(normal, (tuple, list)) or len(normal) != 3 or not all(map(_number, normal))
+            or normal[0] <= 0 or normal[2] != 0 or not isfinite(hypot(*normal))):
+        raise ValueError("use a finite stop normal in the xy plane with positive x component")
+    springs = stiffness_range_N_m3
+    if springs is not None and (not isinstance(springs, (list, tuple)) or len(springs) != 2
+                                or not all(map(_number, springs)) or not 0 < springs[0] <= springs[1]):
+        raise ValueError("stiffness_range_N_m3 requires an ordered positive interval")
+    W, K = width_m, stiffness_N_m3
+    nx, ny = [float(x/hypot(*normal)) for x in normal[:2]]
+    model = Model(length_m, W, E_Pa, K, nx, ny, 0., 0., nu)
+    materials = _materials(model, elastic_range)
+    return model, materials
+
+
 def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, peak_m, fall_m_s2,
           time_range_s, half_window_s, vertices, *, nu=0., elastic_range=None, stiffness_range_N_m3=None,
           degree=4, pixels=32, panels=32):
     """Bound a quasistatic pulse centered at t=0. Use constant loads and optional transverse gradients of axial free strain."""
-    if not _number(nu) or not -1 < nu < .5:
-        raise ValueError("Poisson ratio nu must lie strictly between -1 and 0.5")
-    if (not _number(peak_m) or not all(_number(x) and x > 0 for x in
-            (length_m, width_m, E_Pa, stiffness_N_m3, fall_m_s2, half_window_s))):
-        raise ValueError("finite peak and positive dimensions, stiffnesses, quadratic fall and half window required")
-    if (not isinstance(normal, (tuple, list)) or len(normal) != 3 or not all(map(_number, normal))
-            or normal[0] <= 0 or normal[2] != 0 or not isfinite(hypot(*normal))):
-        raise ValueError("use a finite stop normal in the xy plane with positive x component")
+    model, materials = _model(length_m, width_m, E_Pa, stiffness_N_m3, normal, nu,
+                              elastic_range, stiffness_range_N_m3)
+    model = replace(model, peak=peak_m, fall=fall_m_s2)
+    W, K, springs = width_m, stiffness_N_m3, stiffness_range_N_m3
+    if not _number(peak_m) or not all(_number(x) and x > 0 for x in (fall_m_s2, half_window_s)):
+        raise ValueError("finite peak and positive quadratic fall and half window required")
     if (not isinstance(time_range_s, (tuple, list)) or len(time_range_s) != 2
             or not all(map(_number, time_range_s)) or time_range_s[0] > -half_window_s
             or time_range_s[1] < half_window_s or not isfinite(time_range_s[1]-time_range_s[0])):
@@ -109,14 +146,6 @@ def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, peak_m, fall_m_s2,
         pair = vertex.get(gradient, (0., 0.))
         if not isinstance(pair, (tuple, list)) or len(pair) != 2 or not all(map(_number, pair)):
             raise ValueError("axial_strain_gradient_per_m requires y and z components")
-    springs = stiffness_range_N_m3
-    if springs is not None and (not isinstance(springs, (list, tuple)) or len(springs) != 2
-                                or not all(map(_number, springs)) or not 0 < springs[0] <= springs[1]):
-        raise ValueError("stiffness_range_N_m3 requires an ordered positive interval")
-    W, K = width_m, stiffness_N_m3
-    nx, ny = [float(x/hypot(*normal)) for x in normal[:2]]
-    model = Model(length_m, W, E_Pa, K, nx, ny, peak_m, fall_m_s2, nu)
-    materials = _materials(model, elastic_range)
     x, scale, remainder = space(degree, model)
     times = np.linspace(0., half_window_s, panels+1)
     rows = []
@@ -139,21 +168,9 @@ def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, peak_m, fall_m_s2,
     radius = np.sqrt(square).mean()*W*np.array([1., W/np.sqrt(12), W/np.sqrt(12)])
     radius *= 2*half_window_s
     values *= 2*half_window_s
-    low = values-radius-tails*np.array([0., W/2, W/2])
-    high = values+radius+tails*np.array([1., W/2, W/2])
-    offset = None
-    if low[:, 0].min() > 0.:
-        # For fixed choices of moment and impulse ends, each quotient
-        # is linear fractional, so it takes its extrema at vertices.
-        ends = np.stack((low, high), axis=2)
-        ratios = ends[:, 1:, :, None]/ends[:, :1, None, :]
-        axes = (0, 2, 3)
-        offset = np.column_stack((ratios.min(axis=axes), ratios.max(axis=axes))).tolist()
     extra = {"elastic_range": elastic_range} if materials else {}
     if springs is not None:
         extra["stiffness_range_N_m3"] = list(springs)
-    return dict(**extra, vertices=list(vertices), normal=[nx, ny, 0.], degree=degree, pixels=pixels, panels=panels,
-                impulse_N_s=[max(0., float(low[:, 0].min())), float(high[:, 0].max())],
-                centered_moment_N_m_s=np.column_stack([low[:, 1:].min(axis=0), high[:, 1:].max(axis=0)]).tolist(),
-                offset_m=offset, tail_impulse_upper_N_s=float(tails),
+    return dict(**extra, vertices=list(vertices), normal=[model.nx, model.ny, 0.], degree=degree, pixels=pixels, panels=panels,
+                **_summary(values, radius, W, tails), tail_impulse_upper_N_s=float(tails),
                 tail_clearance_m=float(-upper[:, -1].max()) if tail_duration else None)

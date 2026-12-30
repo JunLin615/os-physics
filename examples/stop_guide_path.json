@@ -1,0 +1,15 @@
+{
+  "kind": "stop_guide_path",
+  "metadata": {"source": "Synthetic asymmetric warming and guide reversal"},
+  "length_m": 0.02, "width_m": 0.01, "E_Pa": 7e10, "nu": 0.3,
+  "stiffness_N_m3": 5e12, "normal": [3,4,0],
+  "times_s": [0, 0.4, 0.6, 1.4],
+  "time_curvature": [-1, 0, 1],
+  "histories": [{
+    "free_m": [-4.5e-9, 1.5e-9, 1.2e-9, -4.5e-9],
+    "load_N": [0.5, 0.5, 0.4, 0.4],
+    "skew_m": [-2.5e-10, -2.5e-10, -1e-10, -1e-10],
+    "axial_strain_gradient_per_m": [[0,0], [0,0], [0,-2e-5], [0,-2e-5]]
+  }],
+  "degree": 5, "pixels": 32, "panels": 16
+}
