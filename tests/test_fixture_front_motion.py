@@ -1,0 +1,52 @@
+import unittest
+
+import numpy as np
+
+from benchmarks.fixture_front_motion import study, swept
+
+
+class FrontMotion(unittest.TestCase):
+    def test_linear_motion(self):
+        start = np.tile(np.linspace(-.25, .75, 3)[:, None], (1, 5))
+        path = dict(start_nm=start, end_nm=start-.5, rate_nm_s=np.full_like(start, -.25))
+        previous = [0., .002*.008+1e-19]
+        for d in (0, 2, 5):
+            r = swept(path, 2., d)
+            self.assertGreaterEqual(r["lower_m2"], previous[0])
+            self.assertLessEqual(r["upper_m2"], previous[1])
+            self.assertLessEqual(r["lower_m2"], .5*.002*.008)
+            self.assertGreaterEqual(r["upper_m2"], .5*.002*.008)
+            previous = [r["lower_m2"], r["upper_m2"]]
+        self.assertLess(previous[1]-previous[0], .1*.002*.008)
+
+    def test_midstep_return_and_control_only(self):
+        one = np.ones((3, 5))
+        path = dict(start_nm=-one, end_nm=-one, rate_nm_s=5*one)
+        self.assertAlmostEqual(swept(path, 1., 0)["lower_m2"], .002*.008)
+        short = dict(start_nm=-.04*one, end_nm=-.54*one, rate_nm_s=.5*one)
+        self.assertAlmostEqual(swept(short, 1., 0)["lower_m2"], .002*.008)
+        path["rate_nm_s"] = 3*one
+        self.assertEqual(swept(path, 1., 2)["lower_m2"], 0.)
+        self.assertEqual(swept(path, 1., 2)["upper_m2"], 0.)
+        path["rate_nm_s"] = one
+        self.assertEqual(swept(path, 1., 0)["upper_m2"], 0.)
+        with self.assertRaises(ValueError):
+            swept(path, 0., 2)
+        self.assertIn("unresolved", study(dict(unresolved="failed")))
+
+    def test_pair_registration(self):
+        one = np.ones((3, 5))
+        path = dict(start_nm=-one, end_nm=one, rate_nm_s=2*one)
+        second = dict(start_nm=one, end_nm=one, rate_nm_s=0*one)
+        history = [dict(step=1, front_paths=[path, path]), dict(step=2, front_paths=[second, second])]
+        row = dict(pulse_steps=1, duration_s=2., history=history)
+        run = dict(axis="thermal_layers", counts=[1, 1, 1, 1], depth=3, rows=dict(base=row))
+        a, b = study(run)["rows"]["base"]["intervals"]
+        self.assertGreater(a["baseline"]["lower_m2"], 0.)
+        self.assertEqual(b["perturbed"]["upper_m2"], 0.)
+        second["start_nm"] = one*2
+        with self.assertRaisesRegex(ValueError, "discontinuous"):
+            study(run)
+        del history[0]["front_paths"]
+        with self.assertRaisesRegex(ValueError, "rerun"):
+            study(run)

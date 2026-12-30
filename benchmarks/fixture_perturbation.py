@@ -41,6 +41,8 @@ def compare(run, pulse_J, steps, duration_s, *, pulse_steps=1, angle_trace=None,
         rows.append(dict(step=i, reaction_change_N=right["reaction_N"]-left["reaction_N"],
                          tilt_change_nrad=right["tilt_nrad"]-left["tilt_nrad"],
                          pressure_return_J=(dt*returned).tolist(),
+                         front_paths=[{key: item[key].tolist() for key in ("start_nm", "end_nm", "rate_nm_s")}
+                                      for item in (x, y)],
                          station_change_K=(observed @ computed_change).tolist(),
                          fixed_path_K=(observed @ frozen).tolist(),
                          pressure_feedback_K=(observed @ feedback).tolist(),

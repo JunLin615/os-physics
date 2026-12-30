@@ -231,3 +231,52 @@ or a physical sign change.
 变化绝对值均低于 5.6e−13 nrad。在给定 1e−10 nrad 余量下，前沿变化
 及交互项符号未决。时间细化换号在此次前沿二分中保留。未证明前沿
 收敛或物理换号。
+
+## Swept area during one step / 单步扫过面积
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.fixture_pulse_exposure thermal_layers --counts 2 1 1 2 --depth 3 --substeps 2 --window 5e-7 1.5e-6 --alpha-per-s 635.18 --beta-s 1.02558e-6 > ../front-paths.json
+python -Werror -m benchmarks.fixture_front_motion ../front-paths.json --depth 8
+```
+
+Regenerate old pulse files to include front_paths. Each accepted interval
+records P2 start and end penetrations in nm and the starting rate in nm/s
+for the baseline and perturbed solves. The same quadratic path in normalized
+time u as the moving Robin calculation is used here. Its Bernstein controls
+are start, start + dt × rate / 2, end. A point counts once per interval
+if the penetration attains both positive and nonpositive values. This
+includes a return within the interval. Areas from separate intervals can
+overlap.
+
+旧档案需重算以写入 front_paths。每个接受步同时保留基准、扰动两条
+路径的 P2 起终侵入量（nm）和起点速率（nm/s）。沿用移动换热计算在
+归一化时间上的二次路径，Bernstein 控制值为起点、起点加半步乘初速、
+终点。步内侵入量既出现正值又出现非正值的点各计一次，包含步内返回。
+不同时间段的扫过面积可以重叠。
+
+For each spatial triangle bound every spatial Bernstein coefficient
+over time by endpoints and any quadratic extremum. If their overall
+range cannot cross zero, exclude the triangle. Count the triangle in
+the lower bound if its six coefficients are all positive at one time
+and all nonpositive at another. Try endpoints, midpoint and the extremum
+at the centroid. Subdivide unresolved triangles into four, up to the
+chosen area depth. The upper bound includes all remaining triangles.
+These estimates in m² apply to stored interpolants in exact arithmetic.
+Changing area depth leaves the heat quadrature and dynamics untouched.
+
+对三角形各空间 Bernstein 系数用时间端点及二次极值包络。整体取值
+范围不能跨零则排除。若某时刻六个系数均为正、另一时刻均非正，则
+计入下界。检查端点、中点及重心处的极值时刻。未决三角形四分至
+指定面积深度，上界包含余下未决区域。仅按精确算术估计已存插值的
+面积（m²）。加密面积检查不改变换热积分和力学解。
+
+For this synthetic case the 48 baseline and perturbed intervals all
+have lower area zero at depth 8. Upper areas range from 0.07067 to
+0.07105 mm² on the 16 mm² patch. This leaves actual front motion
+unresolved. After removing front_paths the regenerated histories and
+all original fields matched the earlier depth-3 pulse file.
+
+合成算例基准与扰动共 48 个区间，面积深度 8 的下界均为零。16 mm²
+支承面上的上界在 0.07067–0.07105 mm² 之间。前沿是否移动仍未决。
+去除 front_paths 后，本次复算与此前前沿深度 3 的脉冲文件全字段一致。
