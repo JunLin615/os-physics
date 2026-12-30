@@ -1881,3 +1881,36 @@ the same units. Removing the pins does not settle spatial error.
 −5.48193，20 × 4 × 2 则从 +18.22088 变为 +15.89718，单位均为
 10⁻⁶ nrad。取消水平点约束的八个工况中，面读数差位于 +78.55 至
 +80.62 之间。解除点约束并未解决空间误差。
+
+### Separate rigid pitch / 分离刚体俯仰
+
+Use the --aperture loop without --unpin. In the same dense readout
+pitch_nrad gives the change in whole-body pitch, positive about +y.
+Fit the small rigid motion by least squares in volume at uniform
+density. For the rectangular body, rotation about the centroidal
+y axis is orthogonal to the other five rigid motions. Its nodal
+vector is r = (z − zc, 0, xc − x). Multiply the full consistent
+volume matrix by r **before** restricting weights to free DOFs.
+Check rᵀ V r against volume times (length² + depth²)/12. Divide
+rᵀ V u by this inertia, then convert radians to nrad. Subtract this
+pitch once to obtain point_residual_nrad and area_residual_nrad.
+These residuals depend on the chosen volume reference.
+
+沿用上文 --aperture 循环，不加 --unpin。pitch_nrad 为相同连续插值上整块
+材料绕 +y 的俯仰变化。均匀密度下按体积做小运动最小二乘拟合。
+长方体绕形心 y 轴的转动与其余五个刚体运动正交，节点向量为
+r = (z − zc, 0, xc − x)。先用完整一致体积矩阵 V 乘 r，再限制到
+自由度。以体积乘（长度平方 + 厚度平方）/12 核对 rᵀ V r。
+将 rᵀ V u 除以此惯量，弧度转换为 nrad。点和面读数各只减去一次
+俯仰角，得到 point_residual_nrad 和 area_residual_nrad。
+两者均依赖这里选定的体积参考。
+
+In the original 10 × 2 × 2 split the point change +0.17441 combines
++2.69465 pitch with −2.52024 residual, in 10⁻⁶ nrad. In the original
+20 × 4 × 2 split these become +18.22088, +2.55102 and +15.66986.
+The residual changes sign under refinement. The rigid term alone
+does not explain this sensitivity.
+
+原向 10 × 2 × 2 点差 +0.17441 包含刚体项 +2.69465 和残差 −2.52024，
+单位为 10⁻⁶ nrad。原向 20 × 4 × 2 时分别为 +18.22088、+2.55102、
++15.66986。加密时残差反号，仅靠刚体项无法解释变化。

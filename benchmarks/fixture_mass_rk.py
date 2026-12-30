@@ -80,7 +80,7 @@ def model(run, *, operators=None, geometry=None, unpin=False):
                                             transfer @ (end-start), solid, state)
     free = state["free"]
     if geometry is not None:
-        geometry(body, free)
+        geometry(body, free, state["volume"])
     mass = 2700.*state["volume"][free][:, free]
     solve = splu(mass.tocsc()).solve
     if operators is not None:
