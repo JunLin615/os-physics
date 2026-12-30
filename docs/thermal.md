@@ -1793,3 +1793,44 @@ interval subtraction. See [beam comparison](photonics.md#shutter-change-on-one-h
 exposure_minus_end_K 给出同一加热历程的曝光平均温差减段末温差。
 先从各模态窗因子减一，再对不确定的脉冲时序取界。对浴衰减率
 不同时还与两边分别取界再相减的结果求交。
+
+### Can two held-out readings occur together? / 两个留出读数能同时出现吗？
+
+```sh
+python - <<'PY' | os-physics - --fields window_fit/holdout_contrasts
+import json
+with open("examples/pulse_calibration.json") as f:
+    case = json.load(f)
+case["window_observations"] = {"early": {"value_J_s": 7/64, "error_J_s": 1/1024}}
+case["window_holdouts"] = ["extended", "whole"]
+case["window_holdout_contrasts"] = {"check": {"extended": 1, "whole": -3/8}}
+print(json.dumps(case))
+PY
+```
+
+For each named contrast supply finite dimensionless coefficients on
+held-out windows, at least two nonzero. Keep the same pulse density,
+gain and baseline when combining their response kernels and signed
+exposure durations. The fit uses only observed windows. Compare the
+combination of separate conditional intervals (`separate_J_s`) with
+the joint prediction (`conditional_J_s`), which also intersects the
+separate bounds. These are outer bounds in J s. A value inside cannot
+establish joint feasibility. Include future reading errors separately.
+
+In this synthetic uniform pulse, P(t) = g t²/2 + B t for numerical
+times in seconds. P(.75) − ⅜ P(1) equals ¾ P(.5), giving the interval
+[333/4096, 339/4096] J s up to outward rounding. P(.75) = 0.234375
+and P(1) = 0.5 each fit an early reading of 7/64, using respectively
+(g, B) = (¾, 1/32 J) and (9/8, −1/16 J). Together their contrast is
+3/64 J s, outside the predicted interval even allowing the early error.
+
+每个具名组合只引用留出窗，给出有限无量纲系数，至少两个非零。
+合并响应核和带符号的有效时长时，共用脉冲密度、增益和零位。仅用
+已观测窗拟合。separate_J_s 来自各留出窗条件区间分别加权，
+conditional_J_s 为联合预测与前者的交集。二者均为外界，落在界内
+不能证明联合可行。未来读数误差需另计。
+
+此合成均匀脉冲满足 P(.75) − ⅜ P(1) = ¾ P(.5)，时刻单位为秒，
+故联合预测为 [333/4096, 339/4096] J s，另有向外舍入。中窗读数
+0.234375 与末窗读数 0.5 J s 各自可按上述两套标定匹配首窗 7/64 J s。
+二者同时出现时组合为 3/64 J s，即便计入首窗误差也在界外。

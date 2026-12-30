@@ -126,21 +126,37 @@ def propose(kernels, intervals, shape, gain, baseline, exposure):
                 center_fraction=str(masses[8]), edge_fraction=str(masses[9])), None
 
 
-def predict(kernels, intervals, shape, gain, baseline, exposure, held, references):
+def parse_contrasts(spec, held):
+    if not held or not isinstance(spec, dict) or not spec:
+        raise ValueError("supply named contrasts for held-out exposures")
+    result = {}
+    for name, row in spec.items():
+        if (not isinstance(name, str) or not name.strip() or not isinstance(row, dict)
+                or not row.keys() <= set(held)):
+            raise ValueError("use named contrasts with held-out window keys only")
+        weights = {k: _number(w) for k, w in row.items()}
+        if sum(bool(w) for w in weights.values()) < 2:
+            raise ValueError("combine at least two held-out windows with nonzero weights")
+        result[name] = weights
+    return result
+
+
+def predict(kernels, intervals, shape, gain, baseline, exposure, held, references, contrasts):
     """LP duals suggest contrasts. Only continuous support bounds decide."""
     from ._pulse_fit import _combination
     from ._shared_pulse import _add, _mul, _point
 
     problem, responses, _, _ = _program(kernels | held, intervals, shape, gain, baseline, exposure)
     problem["bounds"][-1] = (0., 0.)
-    report = {}
-    for name, kernel in held.items():
-        raw = tuple(map(Q, references[name][-1]["window_J_s"]["joint"]))
-        prior = _add(_mul(gain, raw), _mul(baseline, _point(exposure[name])))
+
+    def condition(target, prior):
+        support = kernels | {k: held[k] for k in target}
+        duration = sum(w*exposure[k] for k, w in target.items())
+        columns = [sum(w*sum(responses[k][j])/2 for k, w in target.items()) for j in range(10)]
         limits = list(prior)
         directions = {}
         for i, sign in enumerate((1, -1)):
-            objective = [float(sign*sum(v)/2) for v in responses[name]]+[float(sign*exposure[name]), 0.]
+            objective = [float(sign*v) for v in columns]+[float(sign*duration), 0.]
             opt = linprog(objective, **problem)
             if not opt.success:
                 continue
@@ -149,8 +165,7 @@ def predict(kernels, intervals, shape, gain, baseline, exposure, held, reference
                        for k, m in zip(kernels, dual[::2]-dual[1::2], strict=True)}
             # Enclose H + w.Y with the same density and calibration, then
             # subtract w.Y using only the observation intervals.
-            bound = _combination(weights | {name: Q(1)}, kernels | {name: kernel},
-                                 shape, gain, baseline, exposure)
+            bound = _combination(weights | target, support, shape, gain, baseline, exposure)
             for key, w in weights.items():
                 bound = _add(bound, _mul(_point(-w), intervals[key]))
             if sign*(bound[i]-limits[i]) > 0:
@@ -158,6 +173,28 @@ def predict(kernels, intervals, shape, gain, baseline, exposure, held, reference
                 directions[("lower", "upper")[i]] = {k: str(w) for k, w in weights.items()}
         if limits[0] > limits[1]:
             raise ArithmeticError("inconsistent conditional window bounds")
-        report[name] = dict(prior_J_s=list(_outward(prior)), conditional_J_s=list(_outward(limits)),
-                            contrast_weights=directions)
-    return report
+        return dict(prior_J_s=list(_outward(prior)), conditional_J_s=list(_outward(limits)),
+                    contrast_weights=directions)
+
+    report = {}
+    for name in held:
+        raw = tuple(map(Q, references[name][-1]["window_J_s"]["joint"]))
+        prior = _add(_mul(gain, raw), _mul(baseline, _point(exposure[name])))
+        report[name] = condition({name: Q(1)}, prior)
+
+    combined = {}
+    for name, target in (contrasts or {}).items():
+        prior = _combination(target, {k: held[k] for k in target}, shape, gain, baseline, exposure)
+        result = condition(target, prior)
+        separate = _point(Q())
+        for k, w in target.items():
+            span = tuple(map(Q, report[k]["conditional_J_s"]))
+            separate = _add(separate, _mul(_point(w), span))
+        lo, hi = result["conditional_J_s"]
+        limits = max(Q(lo), separate[0]), min(Q(hi), separate[1])
+        if limits[0] > limits[1]:
+            raise ArithmeticError("inconsistent held-out contrast bounds")
+        result.update(separate_J_s=list(_outward(separate)), conditional_J_s=list(_outward(limits)),
+                      weights={k: str(w) for k, w in target.items()})
+        combined[name] = result
+    return report, combined
