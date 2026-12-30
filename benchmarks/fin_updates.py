@@ -81,11 +81,63 @@ def limit(edges, optional):
                 slip_sup=str(best), period_sup_s=float(period) if period else None)
 
 
-def scan(rows):
+def label_limit(ticks, optional):
+    """Shared rate, unknown phase, exact 20 or 21 centisecond label increments."""
+    jumps = set(optional)
+    if not ticks or ticks[0] != 0 or len(ticks) < 2 or any(type(t) is not int for t in ticks):
+        raise ValueError("integer tick labels from zero required")
+    for j in range(1, len(ticks)):
+        width = ticks[j]-ticks[j-1]
+        if width not in (20, 21):
+            raise ValueError("expected 20 or 21 centiseconds")
+        if width == 21:
+            jumps.add(j)
+    if any(type(j) is not int or not 1 <= j < len(ticks) for j in jumps):
+        raise ValueError("invalid optional edge")
+    # On an uninterrupted run of mandatory short edges the cumulative
+    # count advances by one each time. Its phase bounds are affine, so
+    # enforcing the endpoints suffices.
+    knots = sorted({0, len(ticks)-1, *jumps, *(j-1 for j in jumps)})
+    best = F(1, 20)
+    witness = []
+
+    def search(k, counts, low, high):
+        nonlocal best, witness
+        if k == len(knots):
+            if low < best:
+                best = low
+                witness = [[j, n] for j, n in zip(knots, counts)]
+            return
+        i, j = knots[k-1:k+1]
+        choices = [j-i]
+        if j in jumps:
+            choices = range(int(j not in optional), 2+int(ticks[j]-ticks[i] == 21))
+        for count in choices:
+            total = counts[-1]+count
+            lo, hi = low, high
+            for h, earlier in zip(knots, counts):
+                span = ticks[j]-ticks[h]
+                lo = max(lo, F(total-earlier-1, span))
+                hi = min(hi, F(total-earlier+1, span))
+                if lo >= min(hi, best):
+                    break
+            else:
+                search(k+1, [*counts, total], lo, hi)
+
+    search(1, [0], F(0), best)
+    return dict(rate_inf_per_centisecond=str(best), limiting_counts=witness,
+                period_sup_s=float(1/(100*best)) if best else None)
+
+
+def scan(rows, ticks=None):
     results = {}
     for name, grid in (("common", False), ("common_grid", True)):
         allowed = [i for i, (a, b) in enumerate(zip(rows, rows[1:]), 1) if held(a, b, grid)]
         results[name] = limit(len(rows)-1, allowed)
+        if ticks is not None:
+            if len(ticks) != len(rows):
+                raise ValueError("label count mismatch")
+            results[name]["printed"] = label_limit(ticks, allowed)
     return results
 
 
@@ -103,6 +155,8 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("first", type=Path)
     p.add_argument("second", type=Path)
+    p.add_argument("--printed", action="store_true")
     args = p.parse_args()
-    records(args.first, args.second)
-    print(json.dumps([scan(read(path)) for path in (args.first, args.second)]))
+    runs = records(args.first, args.second)
+    print(json.dumps([scan(read(path), [round(100*t) for t in times] if args.printed else None)
+                      for path, (times, _, _) in zip((args.first, args.second), runs)]))

@@ -1756,3 +1756,22 @@ They do not measure bandwidth, exposure or actual elapsed time.
 分别由 200.12804、200.11142 毫秒缩到 200.09547、200.08107 毫秒。
 异步转换、分路修正和不同打印过程可能破坏前提。不能据此推断实际
 带宽、曝光或物理时钟。
+
+Add `--printed` to instead test the labels as exact elapsed times.
+Let nᵢ be cumulative refreshes by centisecond tᵢ and x the number per
+centisecond. A common phase exists precisely when for each i < j,
+
+    nⱼ − nᵢ − 1 < (tⱼ − tᵢ)x < nⱼ − nᵢ + 1.
+
+For periods above 200 ms every mandatory 20-centisecond edge has
+one refresh. On such runs the phase inequalities interpolate, so
+only endpoints matter. Branch over optional edges and longer steps,
+allowing two refreshes in 21 centiseconds. The period suprema in ms
+become 200.12015 and 200.12522, or 200.10024 and 200.09323 with
+the grid. The first ungridded maximum decreases. Extra elapsed time
+at selected edges can make the previously limiting phase infeasible.
+
+加上述参数把打印时刻另当精确时间。按每对时刻的累计更新次数差
+消去共同相位。常规必更新段只需两端，21 个百分之一秒内允许两次。
+两次上确界分别为 200.12015、200.12522 毫秒；按格点则为 200.10024、
+200.09323 毫秒。局部多出的时间可能排除原相位，不能只按总时长缩放。

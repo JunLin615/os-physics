@@ -33,3 +33,19 @@ class Refresh(unittest.TestCase):
             bounds = [phase_range(10, missed) for i in range(len(optional)+1)
                       for missed in combinations(optional, i)]
             self.assertEqual(F(limit(10, optional)["slip_sup"]), max(b[1] for b in bounds if b))
+
+    def test_uniform_projection(self):
+        from benchmarks.fin_updates import label_limit
+        for k in range(6):
+            for missed in combinations(range(1, 6), k):
+                self.assertEqual(label_limit(list(range(0, 101, 20)), missed)["period_sup_s"],
+                                 limit(5, missed)["period_sup_s"])
+
+    def test_printed_projection(self):
+        from benchmarks.fin_updates import label_limit
+        ticks = [0, 20, 41, 61, 82, 102]
+        case = label_limit(ticks, [])
+        self.assertEqual(F(case["rate_inf_per_centisecond"]), F(4,102))
+        self.assertGreater(case["period_sup_s"], limit(5, [])["period_sup_s"])
+        with self.assertRaises(ValueError):
+            label_limit([0, 22], [])
