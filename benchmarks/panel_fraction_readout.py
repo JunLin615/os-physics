@@ -9,7 +9,7 @@ from .panel_many import optimize
 CHANNELS = {"solid": (-1, -1), "bead": (1, 0), "rejected": (0, 1)}
 
 
-def compare(record, offset, channels=tuple(CHANNELS), *, reserve=0., bias=.0005):
+def constraints(record, offset, channels, reserve, bias, *, minimize_offset=False):
     """Minimize the single-observation radius needed to hide a fraction difference."""
     tables, observed = record["tables_K"], record["observations_K"]
     if len(tables) != 2 or not all(tables) or not observed:
@@ -37,10 +37,18 @@ def compare(record, offset, channels=tuple(CHANNELS), *, reserve=0., bias=.0005)
                     a, b, c = map(F, table[key])
                     add([s*(b-a), s*(c-a), s], radius+s*(F(value)-a))
     for s in (-1, 1):
+        if minimize_offset:
+            rows.append(([0, 0, s, 0, 0, -s, -2], 0))
+            continue
         rows.append(([0, 0, s, 0, 0, -s, 0], 2*F(offset)))
         for k in channels:
             x, y = CHANNELS[k]
             rows.append(([s*x, s*y, 0, -s*x, -s*y, 0, -2], 0))
+    return rows
+
+
+def compare(record, offset, channels=tuple(CHANNELS), *, reserve=0., bias=.0005):
+    rows = constraints(record, offset, channels, reserve, bias)
     result = optimize(rows, 256)
     out = dict(offset_allowance_K=offset, channels=list(channels), reserve_K=reserve)
     if result is None:

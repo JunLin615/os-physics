@@ -1954,3 +1954,47 @@ or actual sensor performance is inferred from these four-readout tests.
 20 µK 时为 134.7929 ppm。此时要求同一比例对全部允许扰动均能拟合，
 不能据此排除某一特定热核下的拟合。仅核对原四示值，未判断后续脉冲或
 实际传感器性能。
+
+### Joint calibration and pulse / 标定与补测联合读数
+
+```sh
+python -m benchmarks.panel_joint_readout ../shared.json ../a-pulse.json ../b-pulse.json
+```
+
+Use the same file order as when producing shared.json. Recheck the pure
+response tables. The two hypotheses have separate splits, offsets, gains
+and timing as in the 10 ms jump example. Each hypothesis keeps all its
+parameters across both grids. At each pulse reading require the four
+prediction intervals to intersect by imposing all pairwise differences.
+First minimize the required offset allowance, without observing the split.
+Then minimize the three-channel fraction allowance at each specified offset
+allowance. Check the unresolved rows as well as the verified optima.
+
+Allow each temperature sampling time in the follow-up pulse to move by h.
+Each of the three step slopes is between 0 and M = 100 mW / (2.05 mJ/K).
+The positive and negative coefficients in a R + (b−a) Rdelayed − b Roff
+each have total magnitude max(a,b). Reserve 1.05 M h per prediction.
+This is a sufficient uniform timing budget. It does not describe the exact
+set of possible time errors. Calibration reading times stay fixed.
+
+At h = 0, 0.1 and 0.5 µs the minimum independent offset allowances in this
+budget model are 89.670, 101.012 and 146.380 µK. At 150 µK offset allowance
+the minimum fraction radii are 465.686, 581.097 and 1048.764 ppm of total
+power. These optima concern the specified lag and cutoff endpoints only.
+Different timings may allow overlap at smaller allowances.
+
+沿用生成 shared.json 时的文件顺序，复核标定纯响应表。按前述 10 ms
+跳变反例，两假设各有各的分流、零偏、增益和时序，分别在两种网格上固定。
+补测的每个时刻约束四组预测的所有两两差，要求四个区间有共同交点。
+先不观测分流，最小化所需零偏允许差，再给定零偏允许差，最小化三通道分流
+允许差。除已验证最优值外还要检查未决行。
+
+补测各温度采样时刻允许独立移动 h，三个阶跃斜率均在 0 和
+M = 100 mW / (2.05 mJ/K) 之间。脉冲三个系数 a、b−a、−b 中，正系数之和
+与负系数绝对值之和均为 max(a,b)，故每个预测预留 1.05 M h。该统一余量
+是充分条件，未给出实际时间误差的精确可达集合。原标定采样时刻固定。
+
+h 取 0、0.1、0.5 µs，该余量模型中的最小零偏观测允许差为 89.670、
+101.012、146.380 µK。给定 150 µK 零偏允许差，最小分流半径为总功率的
+465.686、581.097、1048.764 ppm。这些最优值仅限指定滞后及停热端点，
+其他时序仍可能在更小允许差下重叠。
