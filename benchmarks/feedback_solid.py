@@ -38,7 +38,19 @@ def prism(n, depth):
                 reference_K=300., observe=np.flatnonzero(x[:, 2] == 0).tolist())
 
 
-def illuminate(case, u, temperature, incident, center=(.5, .5), width=.16):
+def rule(order):
+    if order is None:
+        return TRIANGLE_RULE, np.full(3, 1/3)
+    if type(order) is not int or order < 2:
+        raise ValueError("use at least two Gauss points per axis")
+    grid, weights = np.polynomial.legendre.leggauss(order)
+    x, y = np.meshgrid((grid+1)/2, (grid+1)/2)
+    # Duffy map from the unit square. Weights sum to one on each triangle.
+    b = np.stack([1-x, x*(1-y), x*y], axis=2)
+    return b.reshape(-1, 3), (.5*x*np.outer(weights, weights)).ravel()
+
+
+def illuminate(case, u, temperature, incident, center=(.5, .5), width=.16, order=None):
     """Clip each displaced P1 face in lab xy, map to material barycentrics."""
     center = np.asarray(center)
     if (center.shape != (2,) or not np.isfinite(center).all() or not 0 < width < np.inf
@@ -48,6 +60,7 @@ def illuminate(case, u, temperature, incident, center=(.5, .5), width=.16):
     x = np.asarray(case["structure"]["nodes_m"])
     points, watts, angles, readings = [], [], [], []
     bound = 0.
+    bary, shares = rule(order)
     for ids in case["triangles"]:
         ref = x[ids, :2]/L
         xyz = (x[ids]+u[ids])/L
@@ -60,11 +73,11 @@ def illuminate(case, u, temperature, incident, center=(.5, .5), width=.16):
         normal = np.cross(xyz[2]-xyz[0], xyz[1]-xyz[0])
         angle = np.degrees(np.arctan2(np.linalg.norm(normal[:2]), normal[2]))
         for area, patch in _clip(square, tri):
-            b = _shape(tri, np.linalg.inv(edges), TRIANGLE_RULE @ patch)
+            b = _shape(tri, np.linalg.inv(edges), bary @ patch)
             points.extend((b @ x[ids]).tolist())
-            readings.extend(b @ temperature[ids])
-            watts.extend([incident*area/(3*width**2)]*3)
-            angles.extend([angle]*3)
+            readings.extend(300.+b @ (temperature[ids]-300.))
+            watts.extend(incident*area*shares/width**2)
+            angles.extend([angle]*len(bary))
     hit = sum(watts)
     if hit > incident*(1+1e-12):
         raise RuntimeError("excess coverage")
@@ -85,7 +98,8 @@ def absorb(watts, angles, temperatures):
     return watts*(1-abs((r+t*z*z)/den)**2-s/c*abs((1+r)*(1+t)*z/den)**2)
 
 
-def study(n, depth, incident=.2, moving=True, center=(.5, .5), iterations=40):
+def study(n, depth, incident=.2, moving=True, center=(.5, .5), iterations=40,
+          order=None, optical=None):
     if not 0 < incident < np.inf:
         raise ValueError("expected positive watts")
     if type(iterations) is not int or iterations < 1:
@@ -96,11 +110,11 @@ def study(n, depth, incident=.2, moving=True, center=(.5, .5), iterations=40):
     u = np.zeros_like(x)
     trace = []
     row = dict(n=n, depth=depth, incident_W=incident, center=list(center), moving=moving,
-               cells=len(case["structure"]["tetrahedra"]), trace=trace)
+               order=order, cells=len(case["structure"]["tetrahedra"]), trace=trace)
     try:
         for _ in range(iterations):
             frame = u if moving else np.zeros_like(u)
-            info, points, weights, angles, values = illuminate(case, frame, temperature, incident, center)
+            info, points, weights, angles, values = illuminate(case, frame, temperature, incident, center, order=order)
             trace.append(info)
             if not points:
                 raise ValueError("beam missed")
@@ -119,6 +133,20 @@ def study(n, depth, incident=.2, moving=True, center=(.5, .5), iterations=40):
                 ref = [power(dict(power_W=w, angle_deg=a, wavelength_nm=532, polarization="s"),
                              beam["stack"], v-300., law["dn_per_K"], law["dk_per_K"])[2]
                        for w, a, v in zip(weights, angles, values, strict=True)]
+                if optical is not None:
+                    from os_physics.feedback import iterate
+                    beam["rays"] = [dict(point_m=p, angle_deg=float(a), power_W=float(w),
+                                         band="green", wavelength_nm=532, polarization="s")
+                                    for p, a, w in zip(points, angles, weights, strict=True)]
+                    try:
+                        check = iterate(case, beam, optical, initial_temperature_K=values,
+                                        max_iterations=1, tolerance_K=1e-7, **law)
+                        result = check["assembly"]
+                        row.update(live_delta_K=float(abs(new-result["temperature_K"]).max()),
+                                   live_delta_m=float(abs(u-result["structure"]["displacement_m"]).max()),
+                                   live_delta_W=float(abs(q-check["absorption"]["power_W"]).sum()))
+                    except (RuntimeError, ValueError) as exc:
+                        row["live_unresolved"] = str(exc)
                 return dict(row, matrix_error_W=float(sum(abs(q-ref))), peak_K=float(new.max()),
                             temperature_K=new.tolist(), displacement_m=u.tolist(),
                             min_z_m=float(u[:, 2].min()), max_z_m=float(u[:, 2].max()))
@@ -132,8 +160,14 @@ if __name__ == "__main__":
     p.add_argument("--n", nargs="+", type=int, default=[2, 4])
     p.add_argument("--depth", nargs="+", type=int, default=[1, 2])
     p.add_argument("--incident", type=float, default=.2)
+    p.add_argument("--order", type=int)
+    p.add_argument("--live", action="store_true")
     args = p.parse_args()
+    optical = None
+    if args.live:
+        from os_photonics import solve as optical
     for n in args.n:
         for depth in args.depth:
             for moving in (False, True):
-                print(json.dumps(study(n, depth, args.incident, moving), allow_nan=False), flush=True)
+                row = study(n, depth, args.incident, moving, order=args.order, optical=optical)
+                print(json.dumps(row, allow_nan=False), flush=True)
