@@ -1,0 +1,21 @@
+"""Synthetic local log on a patch with unknown common response."""
+import json
+
+from .base_probes import request
+
+
+def calibrated():
+    data = request()
+    p = data["relative_probes"]["side"]
+    del p["point_m"]
+    p["patch_m"] = [[0., 0., .1], [.2, 0., .1], [0., 0., .5]]
+    p["response_uv"] = dict(u=[0., .25, 1.], v=[0., 1.], values=[[1., 1.]]*3,
+                            lower=[[0., 0.]]*3, upper=[[2., 3.]]*3)
+    p["readout"] = dict(tau_s=.0001, initial_m=.1e-6)
+    return data
+
+
+if __name__ == "__main__":
+    data = calibrated()
+    data["relative_probes"]["side"]["fit_response"] = True
+    print(json.dumps(data, allow_nan=False))

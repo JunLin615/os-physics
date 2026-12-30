@@ -4,9 +4,9 @@ from fractions import Fraction
 import numpy as np
 
 
-def extrema(readings, low, high):
+def _extrema(readings, low, high):
     """Min and max of a weighted average, ignoring all-zero choices."""
-    rows = sorted((Fraction(float(x)), Fraction(a), Fraction(b))
+    rows = sorted((Fraction(x), Fraction(a), Fraction(b))
                   for x, a, b in zip(readings, low, high, strict=True))
 
     def averages_for(direction):
@@ -20,7 +20,11 @@ def extrema(readings, low, high):
                 averages.append(value/total)
         return averages
 
-    return [float(min(averages_for(rows))), float(max(averages_for(reversed(rows))))]
+    return min(averages_for(rows)), max(averages_for(reversed(rows)))
+
+
+def extrema(readings, low, high):
+    return [float(x) for x in _extrema(readings, low, high)]
 
 
 def sensitivity_range(table, basis, phi, axis, means, initial):
@@ -40,3 +44,63 @@ def sensitivity_range(table, basis, phi, axis, means, initial):
         point["predicted_m"] = value.tolist()
         readings.append(value)
     return [extrema(row, lower, upper) for row in np.asarray(readings).T]
+
+
+def common_response(table, basis, readings_m):
+    """Fit one bounded response table to all log gates, with a support lower bound."""
+    from scipy.optimize import linprog
+    from scipy.sparse import bmat, csr_matrix, eye
+
+    shape = np.shape(table["values"])
+    low, high = [np.asarray(table[field], float).ravel() for field in ("lower", "upper")]
+    masses = [Fraction(item["fraction"]) for item in basis]
+    lower = [m*Fraction(x) for m, x in zip(masses, low, strict=True)]
+    upper = [m*Fraction(x) for m, x in zip(masses, high, strict=True)]
+    total = sum(upper)
+    ratios = np.array([float(m/total) for m in upper])
+    floor = np.divide(low, high, out=np.zeros_like(low), where=high > 0)
+    responses = np.array([item["predicted_m"] for item in basis]).T
+    errors = responses-np.asarray(readings_m)[:, None]
+    if not np.isfinite(errors).all():
+        raise ArithmeticError("nonfinite calibration error")
+    scale = abs(errors).max() or 1.
+    matrix = errors/scale*ratios
+    gates, knots = matrix.shape
+    # q is the knot sensitivity relative to its upper bound, scaled
+    # by t so ratios @ q = 1. The last variable bounds all residuals.
+    basis_id = eye(knots, format="csr")
+    slack = csr_matrix(-np.ones((gates, 1)))
+    A = bmat([[csr_matrix(matrix), None, slack],
+              [csr_matrix(-matrix), None, slack],
+              [basis_id, csr_matrix(-np.ones((knots, 1))), None],
+              [-basis_id, csr_matrix(floor[:, None]), None]], format="csr")
+    result = linprog(np.r_[np.zeros(knots+1), 1.], A, np.zeros(A.shape[0]),
+                     np.r_[ratios, 0., 0.][None], [1.], method="highs")
+    # Re-evaluate in physical coordinates. Even a poor optimizer result
+    # cannot establish feasibility without an admissible table.
+    values = np.asarray(table["values"], float).ravel()
+    dual = np.zeros(gates)
+    if result.success and result.x[-2] > 0:
+        proposed = np.clip(result.x[:-2]/result.x[-2], floor, 1.)*high
+        proposed = np.clip(proposed, low, high)
+        if np.any(proposed > 0):
+            values = proposed
+        first, second = np.split(result.ineqlin.marginals[:2*gates], 2)
+        dual = second-first
+        dual /= np.linalg.norm(dual, 1) or 1.
+    weights = [m*Fraction(x) for m, x in zip(masses, values, strict=True)]
+    denominator = sum(weights)
+    prediction = [sum(w*Fraction(x) for w, x in zip(weights, row, strict=True))/denominator
+                  for row in responses]
+    observed = list(map(Fraction, readings_m))
+    maximum = max(abs(x-y) for x, y in zip(prediction, observed, strict=True))
+    signed = list(map(Fraction, dual))
+    divisor = sum(map(abs, signed)) or 1
+    support = [sum(d*(Fraction(x)-y) for d, x, y in zip(signed, row, observed, strict=True))/divisor
+               for row in responses.T]
+    minimum = max(0, _extrema(support, lower, upper)[0])
+    if minimum > maximum:
+        raise ArithmeticError("inconsistent response bracket")
+    return dict(lp_success=bool(result.success), values=values.reshape(shape).tolist(),
+                predicted_m=list(map(float, prediction)), minimum_peak_m=[float(minimum), float(maximum)],
+                support=dual.tolist())

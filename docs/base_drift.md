@@ -7042,3 +7042,44 @@ response_range_m 为各窗单独的最小、最大预测。归一化权重为节
 故排序后枚举前缀即可，最大值反向处理。对舍入后的占比和读数以有理数
 计算比值。原预测和时间、尾项界仍按标称表。区间仅含保留模态，几何、
 滞后和时钟固定。各窗极值所需响应表可能不同，不能据此认定整段日志可拟合。
+
+### One calibration across a log / 全日志共用响应表
+
+```sh
+python -Werror -m benchmarks.base_probe_calibration |
+  os-physics --analysis base_history - --fields relative_probes/side/candidates/0/response_fit
+```
+
+For a patch with a log and response bounds, set fit_response to true
+to minimize the maximum absolute residual over all gates of that probe.
+Keep the original predictions and calibration. The driver, lag, geometry
+and retained modes stay fixed. The fit is separate for each named probe.
+
+Let mᵢ be the integrated knot fraction and lᵢ, uᵢ its calibration limits.
+Set pᵢ=mᵢuᵢ/Σ mⱼuⱼ. Solve for normalized weights pᵢqᵢ summing to one,
+with t lᵢ/uᵢ ≤ qᵢ ≤ t and t ≥ 0. A zero upper limit gives zero weight.
+Linear inequalities bound both signs of the residual at every gate.
+Recover a candidate table by clipping uᵢqᵢ/t to the original bounds.
+For the lower bound, take the signed combination of gate errors from
+the LP multipliers, normalizing their difference to unit L¹ norm when
+nonzero. Its minimum by the prefix rule bounds the optimum from below.
+Recalculate both bounds as rational numbers on the rounded basis data
+then convert to float. If the LP fails, retain the nominal witness
+and a zero lower bound. Inspect minimum_peak_m and lp_success together.
+
+The two synthetic readings fit their separate ranges. A single table
+still leaves at least .30852 µm peak error. For replay replace values
+by response_fit.values and disable fit_response. Differences from a
+new integration can include rounding. Many profiles may give the
+same observations. This fit on the supplied log has no independent
+validation status.
+
+带 log 和响应上下限的面探头可设 fit_response 为真，求该探头所有窗
+共用一张表时最大绝对残差的最小值。原表和原预测均保留。按上式
+将归一化权重变为线性约束。零上限节点权重为零。用原界裁剪回代，
+作为上界见证。取两组窗约束乘子之差，非零时按绝对值和归一化，
+再按前缀法最小化加权残差，得下界。用已舍入基数据的有理数复算，
+再转浮点。线性规划失败则回退到标称表和零下界。合成两窗分别可达，
+共用一表仍至少偏 .30852 µm。可换用返回表并关闭拟合复算。
+每个具名探头分别拟合，固定几何、时钟和保留模态。拟合不证明唯一性
+或独立验证。
