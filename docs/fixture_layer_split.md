@@ -2449,3 +2449,42 @@ H⁻¹ Tᵀ F T 的最大特征值。以 √tr(H⁻¹ M) 乘 b 得质量范数�
 1.547×10⁻¹⁸ m。面、俯仰与点读数半径向上取整仍为 14.977、1.534、
 67.404，单位 10⁻⁶ nrad。仅针对给定组装弹性模型，未计浮点、连续体
 离散与支承不确定性。
+
+### Backward force weights / 反向力权重
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.fixture_mass_adjoint
+```
+
+Use the affine-material frozen-contact linear equations as a reference
+for error transfer. In reverse physical time from the gate end, the
+displacement and velocity covectors are M A and M B. Write subscripts
+0 and 1 for baseline and difference. With c the bulk damping, integrate
+
+    M A₀′ = −K B₀                    M B₀′ = M A₀ − c B₀ − α M B₁
+    M A₁′ = −K B₁ + g χ / H          M B₁′ = M A₁ − (c + α M) B₁
+
+from zero. Here χ is the gate indicator and H its width. Split at
+the gate edge, center the degree-seven reconstructions before
+differentiation and integrate squared residual norms with nine nodes.
+The four jump and residual allowances multiply maximum mass norms of
+baseline displacement, baseline velocity, difference displacement and
+difference velocity respectively to give nrad. A separate two-coordinate
+forward Radau calculation tests this transpose including arbitrary
+initial data and simultaneous forcing.
+
+The synthetic point probe gives 0.003315 and 8.666 nrad/N as upper
+estimates of integrated absolute shoe weights for the **reconstructed**
+baseline and difference adjoints. These alone omit the adjoint defects,
+initial errors and the size and timing of shoe forces.
+
+用温变材料、冻结接触的线性方程作误差传递参考。自窗末沿物理时间倒推，
+位移与速度对偶向量分别为 M A、M B。下标 0、1 分别表示基准和差，c 为
+实体阻尼。上式从零出发，χ 为曝光窗指示函数，H 为窗宽。窗边分段，
+七次重建中心化后求导，以九点积分残差范数平方。四个跳跃和残差额度
+依次乘基准位移、基准速度、差位移、差速度的最大质量范数得 nrad。
+独立双自由度正向 Radau 检验含非零初值与同时施力。
+
+合成点读数的基准、差伴随重建在鞋面的绝对权重积分上界约为 0.003315、
+8.666 nrad/N。单看这两个量尚未计入伴随缺陷、初态误差及鞋面力大小
+和时序。
