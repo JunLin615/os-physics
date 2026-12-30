@@ -20,12 +20,15 @@ def compare(coarse, fine, other_coarse, other_fine, first=0., last=1.e-6, width=
     out = dict(settings=settings)
     if any("unresolved" in r for r in cases):
         return dict(out, unresolved=[r.get("unresolved") for r in cases])
-    _, _, replay, live = _pairs(coarse, fine)
-    _, _, other_replay, other_live = _pairs(other_coarse, other_fine)
+    _, original, replay, live = _pairs(coarse, fine)
+    _, other_original, other_replay, other_live = _pairs(other_coarse, other_fine)
+
+    def change(a, b):
+        traces = dict(base=a[0], space=a[1], time=b[0], both=b[1])
+        return slide(traces, first, last, width, tolerance_nrad=tolerance_nrad)
 
     def difference(a, b):
-        traces = dict(base=a[0], space=a[1], time=b[0], both=b[1])
-        shift = slide(traces, first, last, width, tolerance_nrad=tolerance_nrad)
+        shift = change(a, b)
         roots = [locate(dict(base=x, space=y), first, last, width,
                         contrast="space_at_coarse_time", tolerance_s=tolerance_s)
                  for x, y in (a, b)]
@@ -40,8 +43,8 @@ def compare(coarse, fine, other_coarse, other_fine, first=0., last=1.e-6, width=
         return row
 
     paths = dict(replay=difference(replay, other_replay), live=difference(live, other_live))
-    out.update(paths=paths)
-    if any("unresolved" in row for row in paths.values()):
+    out.update(paths=paths, original_change=change(original, other_original))
+    if "unresolved" in out["original_change"] or any("unresolved" in row for row in paths.values()):
         out.update(unresolved="incomplete stopping comparison")
     return out
 

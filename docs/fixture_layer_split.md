@@ -606,3 +606,17 @@ layers). At 10⁻¹⁷ N both initial solves failed.
 
 NumPy 2.3.5、SciPy 1.17.0 默认四步解两档热层的动态残差及末次温度
 更新最大值向上取整如上。力容差 10⁻¹⁷ N 时两层初始求解都失败。
+
+Inspect `original_change` as well as `paths.replay.change` and
+`paths.live.change`. The original four-step path needs no crossing.
+With only the force tolerance reduced from 10⁻¹¹ to 10⁻¹³ N the
+accepted four-step Newton update totals rise from 8 to 10 and 8 to
+11 for one and two layers. The original contrast change lies in
+[−5.892,−0.638] × 10⁻¹³ nrad throughout the trigger interval.
+Both eight-step paths have zero change on these records.
+
+同时查看 original_change、paths.replay.change 和 paths.live.change。
+四步原解无需穿越。仅将力容差从 10⁻¹¹ 收紧至 10⁻¹³ N 时，一、二层
+四步接受端点的牛顿更新总数分别从 8 升至 10 和 11。原解热层差变化
+在全部触发时刻都落在 [−5.892,−0.638] × 10⁻¹³ nrad，存值八步力学
+回放和完整八步解的热层差变化均为零。
