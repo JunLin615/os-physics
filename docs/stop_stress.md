@@ -2398,3 +2398,64 @@ for another. The p16 two-panel result above is still tighter.
 两根及三角载荷的根。接缝处位移修正必须为零，新增接缝可能排除有用修正。
 三组反号每面区间宽约 5.764、7.235、4.155 mN，三角正面约 318、309、
 380 µN。接缝位置对两种载荷的影响不同。上节 p16 二段结果仍更窄。
+
+### Shared displacements, tractions and contact area / 共用位移、面力与受力面积
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.guide_panels --orders 8 12 16 --shared --area-depth 7
+python -Werror -m benchmarks.guide_panels --orders 8 12 16 --shared --area-depth 7 --cuts 3/8 5/8
+```
+
+For m panels, retain the private bubbles and add one common field
+before restriction. Use all transverse degrees 0 through m for the
+displacements, and 2 through 2m−1 in the Airy construction above.
+Require m ≥ 2 and p ≥ 2m−1. The common coefficients enter the sum
+of width-weighted quadratic systems and are rationalized **once**.
+Both neighbouring panels inherit exactly the same displacement and
+traction (with common normal) from this field. The axial mean
+optimization still changes no traction on a transverse cut.
+The reported candidate flag refers to the initial Lobatto solve.
+The energy test applies even if the later eight updates do not settle.
+
+For each sign, subdivide the rational trial polynomials to area-depth.
+On a bin where z=su−1 is strictly positive, a point lost from that
+active set costs at least 2z²+b² in D, with b=max(sS−1,0)/2.
+The axial strain and spring remainder each pay z², the dual pressure
+pays b². On a strictly negative bin, gaining a point costs at least
+z² from axial strain alone. Take lower costs from Bernstein controls.
+Spend the energy budget on the cheapest fractions of bins first,
+separately for losses, gains and their union. Count all ambiguous bins
+in full against uncertainty. A zero gap gives exact agreement almost
+everywhere. Fractions are relative to one whole face. This argument
+requires no root count, front topology or pressure monotonicity.
+
+m 段保留局部泡函数，先加全局公共场再限制到各段。位移横向取 0 至 m 次，
+Airy 构造取 2 至 2m−1 次，要求 m≥2、p≥2m−1。按段宽组装共同系数，
+只转一次有理数，因此接缝两侧位移和同法向面力严格相同。轴向均值优化
+不改变接缝面力。收敛标志只指最初 Lobatto 试解，后续八次更新即使未稳
+仍可核对能量。
+
+两侧分别按 area-depth 等分。z 严格为正区域漏掉受力点至少耗费
+2z²+b²，轴向应变和弹簧余项各贡献 z²，对偶压力贡献 b²。z 严格为负
+区域新增受力点仅轴向应变就至少需 z²。以 Bernstein 控制值下估代价，
+依次购买代价最低的面积，分别限制漏失、新增和总错判。混号格全部计入
+不确定面积。间隙能为零时几乎处处一致。按单面总面积归一，无需假设
+根数、前沿形状或压力单调。
+
+At p16 the two-panel opposed interval is [0.859638,0.861324] N per
+face. With cuts at 3/8 and 5/8 it is [0.859908,0.861034] N, retaining
+both the pixel average and root-split Q2. Positive ramp gives
+[0.062415,0.062496] N in the latter run. Its active area fraction
+is in [0.42300,0.43075], with disagreement at most 0.00665.
+For positive slope 16 the positive side gives [0.44055,0.45133]
+and at most 0.00903 disagreement. At tangency the area estimate
+still permits [0,1] despite the analytic zero. The earlier unsettled
+12-update result remains. None of these estimates locates a unique root.
+
+p16 两段反号每面 [0.859638,0.861324] N，改 3/8 和 5/8 切分后为
+[0.859908,0.861034] N，仍含格均与根分片 Q2。后三段三角载荷正面
+[0.062415,0.062496] N，受力面积占比 [0.42300,0.43075]，错判至多
+0.00665。斜率 16 正面占比 [0.44055,0.45133]，错判至多 0.00903。
+相切虽有解析零，面积估计仍为 [0,1]。保留此前 12 轮未稳记录。
+以上未确定唯一根位置。

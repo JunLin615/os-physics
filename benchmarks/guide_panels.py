@@ -114,7 +114,7 @@ def propose(data, strain, end, dual, bias, slope, width):
     return kinematic(p, width, *uv), static(p, width, bubbles)
 
 
-def study(p, depth=10, cuts=(Q(1, 2),)):
+def study(p, depth=10, cuts=(Q(1, 2),), *, shared=False, area_depth=None):
     if type(p) is not int or p < 2 or type(depth) is not int or depth < 0:
         raise ValueError("order >=2 and nonnegative depth required")
     data = basis(p)
@@ -139,13 +139,21 @@ def study(p, depth=10, cuts=(Q(1, 2),)):
         old = certify(strain, end, dual, bias, slope, depth)["combined_N"]
         gap = Q()
         panels = []
+        rows = []
         for center, w, transform in patches:
             r = transform[:p+1, :p+1]
             e = [a @ r.T for a in strain]
             t = [a @ transform.T for a in dual]
             u = r @ end
             b, m = bias+slope*center, slope*w
-            (de, du), dt = propose(systems[w], e, u, t, b, m, w)
+            rows.append((systems[w], transform, w, e, u, t, b, m))
+        if shared:
+            from .guide_seams import coupled
+            updates = coupled(rows, p)
+        else:
+            updates = (propose(system, e, u, t, b, m, w)
+                       for system, _, w, e, u, t, b, m in rows)
+        for (_, _, w, e, u, t, b, m), ((de, du), dt) in zip(rows, updates, strict=True):
             _, _, _, energy, total, sides = contributions(
                 [a+d for a, d in zip(e, de)], u+du, [a+d for a, d in zip(t, dt)], b, m, depth)
             panels.append((w, u+du, total, sides))
@@ -156,7 +164,15 @@ def study(p, depth=10, cuts=(Q(1, 2),)):
             raise ArithmeticError("disjoint patch and global intervals")
         cases.append(dict(bias=bias, slope=slope, candidate_converged=result["within_target"],
                           old_N=old, patch_N=local, combined_N=combined, twice_gap=gap))
-    return dict(order=p, depth=depth, cuts=edges[1:-1], cases=cases)
+        if area_depth is not None:
+            from .guide_area import contact_area
+            cases[-1]["area"] = contact_area(panels, gap, area_depth)
+    report = dict(order=p, depth=depth, cuts=edges[1:-1], cases=cases)
+    if shared:
+        report["shared"] = True
+    if area_depth is not None:
+        report["area_depth"] = area_depth
+    return report
 
 
 if __name__ == "__main__":
@@ -165,5 +181,7 @@ if __name__ == "__main__":
     parser.add_argument("--depth", type=int, default=10)
     parser.add_argument("--cuts", type=Q, nargs="*", default=[Q(1, 2)],
                         help="ordered internal width fractions, e.g. 3/8 5/8")
+    parser.add_argument("--shared", action="store_true")
+    parser.add_argument("--area-depth", type=int)
     args = parser.parse_args()
-    print(json.dumps([study(p, args.depth, args.cuts) for p in args.orders], default=str, allow_nan=False))
+    print(json.dumps([study(p, args.depth, args.cuts, shared=args.shared, area_depth=args.area_depth) for p in args.orders], default=str, allow_nan=False))
