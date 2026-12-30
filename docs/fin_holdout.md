@@ -3131,3 +3131,52 @@ actual conversion or test physical temperature accuracy.
 零偏置相交数依次为 1、0、3。允许跨三段同一偏置后仍各需额外
 约 1.330、8.571、6.674 毫开尔文半径。这些事后比较不能识别实际
 换算方法或验证物理温度准确性。
+
+### A single pending read flag / 只保留一个待读标志
+
+[ATMC threephaseTC timer](https://github.com/lbtcn6/ATMC/blob/66e47f6c8956b9c40379f2b026a0403a9cb73a92/threephaseTC/threephaseTC.ino#L372-L379)
+sets a Boolean flag. The [read loop](https://github.com/lbtcn6/ATMC/blob/66e47f6c8956b9c40379f2b026a0403a9cb73a92/threephaseTC/threephaseTC.ino#L1534-L1594)
+reads six channels sequentially, clears the flag and increments the
+time label once per pass. Multiple timer events while set can collapse
+into one row. This is a separate candidate mechanism. Its
+[settings](https://github.com/lbtcn6/ATMC/blob/66e47f6c8956b9c40379f2b026a0403a9cb73a92/threephaseTC/threephaseTC.ino#L164-L167)
+start with 0x90 rather than the dissertation's 0x98. Its serial path
+prints three duty cycles and its [SD path](https://github.com/lbtcn6/ATMC/blob/66e47f6c8956b9c40379f2b026a0403a9cb73a92/threephaseTC/threephaseTC.ino#L669-L677)
+prints none. The scored files have a PWM column. Neither this source
+nor the label sequence establishes the firmware or actual timing.
+
+上述固定版本的定时器置位单个待读标志，循环依次读六路再清除，
+每次只递增一次时间字段。多次触发可能合并为一行。寄存器首字节
+0x90 与论文附录的 0x98 不同，串口附三项占空比、SD 无占空比，
+已评分文件有 PWM 列。这只能给出另一种待检验机制，不能确认
+实测固件或时序。
+
+```sh
+os-physics examples/fin_flag.json
+```
+
+Assume a periodic timer of period P, tick zero triggering the first
+record. Supply closed integer microsecond intervals from trigger to a
+chosen channel read (`latency_us`), from that read to flag clear
+(`clear_us`, omit the last), and optional independent timestamps
+(`readings_us`, null if missing). A tick at clear is lost. Only
+timer events can trigger rows. Exclude manual starts after tick zero,
+queued interrupts, converter timing and any censoring of output rows.
+
+Next triggers in [l,h] require a clear in [P(l−1),Ph−1]. Subtract
+the delay interval, intersect a timestamp check, subtract the latency
+and restrict to multiples of P. This single integer interval recursion
+backwards finds every trigger with a feasible suffix. In the forward
+pass choose the earliest or latest allowed endpoint at every step.
+Each choice is nondecreasing in the previous time, hence the two
+histories attain all coordinate extrema simultaneously. Intermediate
+times can have gaps. In the example, an independent final check forces
+one missed trigger but allows either [0,1,3,4] or [0,2,3,4].
+
+固定周期 P，首行由第零次定时触发。输入触发到指定通道读取、读取到
+清标志（末行省略）及可选外部读时检查，各用整数微秒闭区间。清除同刻
+触发也丢弃。此后只由定时器触发，未计手动启动、中断排队、转换时序或
+输出删行。按上式逆推可接续的清标志区间，减去延时、叠加校时、减去
+读取延迟并取定时整数格点。前向选最早或最晚可行端点，由单调性可同时
+达到逐行极值，中间可能有空隙。合成例独立末时刻迫使丢一次触发，但
+两种序列仍可行。
