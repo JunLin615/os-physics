@@ -17,7 +17,7 @@ is rigid. Use `gap_m` to represent a small initial clearance.
 
 Each step adds absolute nodal xyz `loads_N` to persistent structure loads
 and sets absolute xyz `support_m` translations per patch (zero for paired
-faces). Omitted arrays mean zero. All results follow patch, face and vertex
+faces). Omitted arrays mean zero. By default results follow patch, face and vertex
 order, three samples per triangle, each with `weight_m2` equal to area/3.
 A shared vertex contributes separately to each incident face, including
 different normals. Sum `force_N` to obtain force on the first surface.
@@ -87,7 +87,7 @@ balance nor load refinement establishes local pressure accuracy.
 
 每步 loads_N 为叠加在实体常驻载荷上的绝对节点力，support_m 为各支承的
 绝对平移，双体配对处须填零。两者按统一坐标系 xyz 给出，省略为零。
-按接触区、面、顶点顺序输出，每点面积权重为面面积的三分之一。相邻面的
+默认按接触区、面、顶点顺序输出，每点面积权重为面面积的三分之一。相邻面的
 公共顶点分别积分，可处理不同法向。force_N 是第一侧受力，对侧反向。
 法向压强 p 按上式计算，预紧压强和间隙默认零，刚度单位 Pa/m。切向试应力
 投影到半径 μp 的圆盘。滑移后更新锚点，分离时重置为当前相对切向位移，
@@ -1309,3 +1309,45 @@ and 30 K difference the first slab receives −18 N along x, moment
 求和核对平衡，平面偏差可能留下微小力偶。合成全固定例交集 60 mm²，形心
 (10,7,5) mm，300 kPa、温差 30 K 下首侧 x 向 −18 N，力矩 (0,−0.09,0.126)
 N m，向外传热 5.4 W。固定配对仍限小滑移。
+
+## Shear and local cooling / 剪切与局部冷却
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.shoe_solid --emit --n 4 | python -m os_physics - --fields history/4/resultants
+for n in 2 4 8; do python -m benchmarks.shoe_solid --n "$n"; done
+python -m benchmarks.shoe_solid --divisions 3 --n 4
+```
+
+For rigid patches set integer `interior_level` ≥ 0 for three interior
+degree-two points on each of 4^level subtriangles. Samples carry separate
+anchors. Shape functions interpolate motion and temperature, their
+transpose distributes force and heat. Use sample_m for coordinates.
+Omitting the level preserves vertex sampling. Principal expansion uses
+the solid conventions with constant coefficients.
+
+The synthetic 20 × 10 × 10 mm shoe starts uniformly at 306 K with axial
+expansion only. Clamp the rear instead of prescribing y on the contact.
+After 1.25 ms cooling against a 290 K bath, move 1 µm along y, withdraw,
+translate while open, re-engage and reverse. Each leg lasts 1.25 ms.
+Compare μ=.2 with μ=0, returning all endpoint friction work to the solid.
+At 2.5 ms on 27 nodes, level 1 with four steps per leg, pressure differences
+span −300 to +323 kPa and maximum absolute nodal temperature change between
+runs is 12.95 mK. With 64 nodes it reaches 29.88 mK. Point extrema depend
+on sample positions. Cumulative work on 27 nodes at 2/4/8 steps is
+18.17/19.83/20.67 µJ. Endpoint updates miss within-step events and can
+discard spring energy on release. These numbers exclude reversible
+thermoelastic heat and do not establish converged dissipation.
+
+刚性支承可设非负整数 interior_level，每面均分为 4 的该次方个小三角形，
+每片用三个二次精度内点。各点独立保存锚点，按形函数插值位移与温度，
+用转置分配力与热，坐标见 sample_m。省略时沿用顶点积分。主轴热膨胀
+沿用实体坐标约定，仅支持常系数。
+
+合成试块初温 306 K，仅轴向膨胀。改为背面夹紧，放开接触端 y 约束。
+290 K 浴冷却后依次沿 y 走 1 µm、撤离、开离平移、再闭合、反向，
+各段 1.25 ms。比较摩擦系数 0.2 与零，端点滑移功全部返热。
+27 节点、一级面细分、每段四步，2.5 ms 法压差范围约 −300 至 +323 kPa，
+节点温差绝对值最大 12.95 mK，64 节点达 29.88 mK。极值依赖采样坐标。
+27 节点每段 2/4/8 步累计滑移功约 18.17/19.83/20.67 µJ。端点法可能
+漏掉步内事件，开离可能丢失弹性储能。未计可逆热，耗散未收敛。
