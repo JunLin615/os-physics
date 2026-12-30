@@ -24,7 +24,7 @@ def check(mass, temperature_K, displacement_m, layer, reference_K, wavelength_nm
                 fixed_sample_error=float(abs(value-ctx.mpc(*mean_r))))
 
 
-def endpoints(mass, bary, face, fields, layer, reference_K, wavelength_nm, row):
+def endpoints(mass, bary, face, fields, layer, reference_K, wavelength_nm, row, *, signs=(-1, 1)):
     """Reconstruct both endpoint fields from nodal data at fixed rule and mass."""
     from mpmath import mp
     ctx = mp.clone()
@@ -39,7 +39,8 @@ def endpoints(mass, bary, face, fields, layer, reference_K, wavelength_nm, row):
     base = [f(fields["temperature_K"][i])-f(reference_K) for i in face]
     gain = list(map(f, row["gain_imag"]))
     result = []
-    for sign, index in ((-1, 0), (1, -1)):
+    for sign in signs:
+        index = 0 if sign == -1 else -1
         temp = [a+sign*f(b) for a, b in zip(base, row["temperature_K"], strict=True)]
         axial = [f(a)+sign*f(b) for a, b in zip(z, row["axial_m"], strict=True)]
         terms = []
