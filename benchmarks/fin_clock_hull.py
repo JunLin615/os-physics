@@ -41,7 +41,7 @@ def _relative(z, vertex):
     return u, defect, _sqrt(dx*dx+dy*dy)
 
 
-def audited_hull(rod, frequency, relative, degree=12):
+def audited_hull(rod, frequency, relative, degree=12, *, tails=None):
     """Return the sharp variance hull with audited space and column errors."""
     from benchmarks.fin_clock_material import FIELDS
 
@@ -55,6 +55,11 @@ def audited_hull(rod, frequency, relative, degree=12):
     columns = np.empty((len(centre), 8), complex)
     edge = np.zeros(len(centre))
     tail = np.zeros(len(centre))
+    if tails is not None:
+        from benchmarks.fin_clock_partition import variance
+        for low in tails:
+            variance(low)
+            tails[low] = np.zeros_like(tail)
     for j, signs in enumerate(product((-1, 1), repeat=len(FIELDS))):
         values = {k: Q(rod[k])*(1+s*e) for k, s in zip(FIELDS, signs, strict=True)}
         vertex, radii = audited_ports(dict(rod, **values), frequency, degree) if e else (centre, nominal)
@@ -63,5 +68,9 @@ def audited_hull(rod, frequency, relative, degree=12):
             inv = _sqrt(1/(Q(z.real)**2+Q(z.imag)**2))
             error = Q(radii[i])+defect+Q(rest[i])
             tail[i] = max(tail[i], _round(error*inv, 1))
+            if tails is not None:
+                for low, bound in tails.items():
+                    local = Q(radii[i])+defect+Q(rest[i])*variance(low)
+                    bound[i] = max(bound[i], _round(local*inv, 1))
             edge[i] = max(edge[i], _round(gap+Q(radii[i]), 1))
     return centre, nominal, edge, rest, columns, tail

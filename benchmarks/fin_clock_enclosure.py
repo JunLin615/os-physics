@@ -55,7 +55,12 @@ class Enclosure:
         if min(dd, dp, dh) < 0 or ppm < dp:
             raise ValueError("require nonnegative half widths and clock rate correction")
         z, jac = self.check.filt.evaluate(centre, half)[:2]
-        errors = self.check.errors(centre)
+        # All material bands at this box use the same certified timing errors.
+        key = tuple(centre)
+        if getattr(self, "_centre", None) != key:
+            self._errors = self.check.errors(centre)
+            self._centre = key
+        errors = self._errors
         change, remainder = [], []
         k0, k1, k2, k3 = self.knots
         for (a, b), row in zip(self.windows.T, errors, strict=True):
@@ -87,8 +92,14 @@ class Enclosure:
                    for x, y, v in zip(z, readings, change, strict=True))
 
 
-def exclude(ppm="65", budget=128, *, normalize_drive=False, project_drive=False, order="depth"):
+def exclude(ppm="65", budget=128, *, normalize_drive=False, project_drive=False, order="depth",
+            partition=False):
     """Return checked leaves and every unfinished box. No trial search."""
+    if type(partition) is not bool:
+        raise ValueError("partition must be boolean")
+    if partition:
+        from benchmarks.fin_clock_partition import bands, summarize
+        groups = {part["weight"][0]: [] for part in bands()}
     if order not in ("depth", "breadth"):
         raise ValueError("choose depth or breadth order")
     if type(project_drive) is not bool:
@@ -107,7 +118,16 @@ def exclude(ppm="65", budget=128, *, normalize_drive=False, project_drive=False,
     filters, data, hulls = [], [], []
     allowance = Q()
     for i, (run, clock) in enumerate(zip(runs, ((.11, 0.), (.13, 40.)), strict=True)):
-        z, nominal, _, _, vertices, residual = audited_hull(rod, frequencies[i], relative)
+        tails = dict.fromkeys(groups) if partition else None
+        z, nominal, _, _, vertices, residual = audited_hull(rod, frequencies[i], relative,
+                                                           tails=tails)
+        if partition:
+            for low, tail in tails.items():
+                columns = vertices
+                if normalize_drive:
+                    from benchmarks.fin_clock_ratio import normalize
+                    columns, tail = normalize(vertices, tail)
+                groups[low].append((columns[[1, 0]], tail[[1, 0]]))
         if normalize_drive:
             from benchmarks.fin_clock_ratio import normalize
             vertices, residual = normalize(vertices, residual)
@@ -128,9 +148,20 @@ def exclude(ppm="65", budget=128, *, normalize_drive=False, project_drive=False,
     def check(c, r, row):
         relax(filters, data, c, r, limit, hulls=hulls, audit=row, check_assembly=True,
               project_drive=project_drive)
+        # Only spend extra LPs on near-threshold boxes. The ordinary
+        # full simplex is still a valid relaxation on all other boxes.
+        if partition and 0 <= Q(limit)+Q(1, 10**6)-Q(row["lower_uK"]) <= Q(1, 1000):
+            parts = list(bands())
+            for part in parts:
+                a = part["weight"][0]
+                relax(filters, data, c, r, limit, hulls=groups[a], audit=part,
+                      check_assembly=True, project_drive=project_drive, band=part["weight"])
+            original = {k: row.pop(k) for k in list(row) if k not in ("centre", "half_width")}
+            row.update(full_simplex=original, parts=parts, **summarize(parts))
 
     return dict(relative=relative, normalize_drive=normalize_drive, project_drive=project_drive,
-                target_uK=_round(allowance, 1), **_search(check, limit, budget, order))
+                target_uK=_round(allowance, 1), **({"partition": True} if partition else {}),
+                **_search(check, limit, budget, order))
 
 
 def _search(check, limit, budget, order):

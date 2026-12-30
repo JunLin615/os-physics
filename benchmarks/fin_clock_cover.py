@@ -64,6 +64,11 @@ def audit_cover(result):
         required = expected.pop() if order == "depth" else expected.popleft()
         c, r = row["centre"], row["half_width"]
         box = verify(c, r, required)
+        if "parts" in row or "full_simplex" in row:
+            from benchmarks.fin_clock_partition import summarize
+            summary = summarize(row.get("parts", []))
+            if any(row[k] != v for k, v in summary.items()):
+                raise ValueError("incorrect corner partition summary")
         lower = Q(row["lower_uK"])
         if not 0 <= lower <= Q(row["upper_uK"]):
             raise ValueError("invalid timing LP bracket")
