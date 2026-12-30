@@ -1874,3 +1874,41 @@ does not establish spatial convergence.
 两步时热网格由一层增至两层，初始倾角增加 3.26116445 nrad，平均漂移
 只改变 +0.00000213 nrad。但一步与两步的交互差达 +0.00005700 nrad，
 不能凭单一时间网格上的微小漂移差判定空间收敛。
+
+### Which pressure integral? / 法压求积如何核查？
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for d in 2 3; do
+  python -m benchmarks.fixture_live --density 2700 --steps 2 --plane 1 --layers 1 \
+    --mechanical-layers 1 --duration-s 6e-6 --pressure-depth 10 --stop-depth "$d"
+done
+```
+
+`--stop-depth` changes mechanical quadrature throughout, including
+initial equilibrium. Independently, `--pressure-depth` subdivides mixed
+triangles of each recorded P2 penetration field. Its six Bernstein basis
+functions are nonnegative, sum to one and each average to 1/6. By
+convexity the mean positive penetration lies between the positive part
+of the mean coefficient and the mean of their positive parts. Multiply
+by area and 10¹² N/m³ for normal force. A disk with all nodal values
+negative checks hidden compression. The interval applies to this fixed
+discrete field only and assumes exact arithmetic. The implementation
+uses floating point without outward rounding.
+
+`--stop-depth` 改变包括初始平衡的力学求积。`--pressure-depth`
+独立控制对已记录二次压入场的混合三角形细分。六个 Bernstein 基函数
+非负、和为一，均值各为 1/6。由凸性，压入量正部的均值介于系数均值
+的正部和系数正部的均值之间。乘面积及 10¹² N/m³ 得法向合力。
+用节点全为负但内部受压的圆盘检验。区间只针对已固定离散场，推导
+假设精确算术，浮点实现未做外向舍入。
+
+At the final consistent-capacity sample, the cut integral lies inside
+both corresponding intervals. The mechanical spring sum exceeds their
+upper endpoints by 13.20 and 1.34 µN respectively. The exposure means
+move from 13.170250 to 13.227066 nrad. Changing the quadrature changes
+the solution too.
+
+一致热容末端样本的切分求积各自在相应区间内。离散弹簧合力分别超过
+上端约 13.20、1.34 µN，曝光均值从 13.170250 移至 13.227066 nrad。
+改变求积也会改变解本身。
