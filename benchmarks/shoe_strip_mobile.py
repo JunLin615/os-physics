@@ -53,7 +53,7 @@ def _advance(q, power, baths, width_m):
                 bath_J=float((power[:, 0]-net[:, 0]).sum()*.01**2*dt))
 
 
-def compare(bins=4, level=1, ny=16, nz=4, order=16, slope=.01, width_m=.001):
+def _setup(bins, level, ny, nz, order, slope, width_m):
     if (any(type(v) is not int or v < 0 for v in (level, ny, nz))
             or any(type(v) is not int or v < 1 for v in (bins, order))
             or not 0 <= slope < math.inf or not 0 < width_m <= .01):
@@ -69,11 +69,17 @@ def compare(bins=4, level=1, ny=16, nz=4, order=16, slope=.01, width_m=.001):
     pulse(rows, bins, level, sample=sample)
     p = np.linspace(rows[-2]["signed_Pa"], rows[-1]["signed_Pa"], bins+1)
     yz, faces = np.array(rows[0]["yz_m"]), np.array(rows[0]["local_faces"])
-    baths = [_bath(q, yz, faces, mid, order, slope) for mid in (p[1:]+p[:-1])/2]
     power = energy*(bins/.001/.01**2)
-    return dict(bins=bins, level=level, ny=ny, nz=nz, order=order, slope_W_KN=slope,
+    meta = dict(bins=bins, level=level, ny=ny, nz=nz, order=order, slope_W_KN=slope,
                 width_m=width_m, pair_exceeded=any(r["pair_exceeded"] for r in rows),
-                energy_J=float(energy[:, 0].sum()),
+                energy_J=float(energy[:, 0].sum()))
+    return meta, q, yz, faces, p, power
+
+
+def compare(bins=4, level=1, ny=16, nz=4, order=16, slope=.01, width_m=.001):
+    meta, q, yz, faces, p, power = _setup(bins, level, ny, nz, order, slope, width_m)
+    baths = [_bath(q, yz, faces, mid, order, slope) for mid in (p[1:]+p[:-1])/2]
+    return dict(meta,
                 conductance_W_K=[float(B[0, 0]*.01**2) for B in baths],
                 binned=_advance(q, power, baths, width_m),
                 uniform=_advance(q, np.broadcast_to(power.mean(axis=0), power.shape),
