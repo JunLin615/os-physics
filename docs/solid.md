@@ -1468,3 +1468,33 @@ panels alone cannot restore a missed event.
 位移插值得 2220.681 N s，力插值得 4622.642 N s。位移路径四段求积界
 不包含重平衡结果。每半脉冲 12 等分时，十进制模型恰好采到接触与
 开离时刻，两种插值偏差消失。单独加密求积无法找回遗漏事件。
+
+## Cell-average thermal loading · 单元平均热载
+
+For a P1 solid with temperature-independent stiffness and expansion, pass
+cell_mean_K in tetrahedron order as an alternative to nodal delta_K. Use
+changes from the stress-free temperature in K. Constant strain gradients
+make the thermal load depend only on the volume mean. Returned stress_Pa
+then represents **cell averages** (stress_location = cell_average).
+Intra-cell temperatures are unavailable for local gauges, section forces,
+traction jumps or elastic energy. Use a resolved field for those requests.
+
+```python
+from os_physics import mesh, solve, thermal_overlap
+box = dict(size_m=[.02, .01, .01], frame="shoe")
+a = mesh.solve([2, 1, 1], **box, axis_fractions={"x": [0., .2, 1.]})
+b = mesh.solve([1, 1, 1], **box)
+heat = thermal_overlap.solve(a, b, [max(x/.02-.2, 0.) for x,y,z in a["nodes_m"]], 1e6)
+case = {k: b[k] for k in ("nodes_m", "tetrahedra", "frame")}
+r = solve(dict(case, kind="solid", cell_mean_K=heat["cell_mean_K"],
+               materials=[dict(E_Pa=70e9, nu=.25, alpha_per_K=1e-5)],
+               material_ids=[0]*6, fixed=list(range(24))))
+print(sum(s[0] for s in r["stress_Pa"])/6)  # -448000 Pa
+```
+
+对刚度和膨胀系数不随温度变化的线性四面体，可按单元顺序提供
+cell_mean_K，与节点 delta_K 二选一。输入为相对无应力温度的温差，
+单位 K。应变梯度矩阵恒定，热载只取决于体平均温差。此时 stress_Pa
+表示**单元平均应力**。局部测点、截面力、面牵引跳跃和弹性能需要
+更多单元内部信息。上例输入分段线性温升，全约束时六个等体积单元的
+平均轴向应力为 −448000 Pa。

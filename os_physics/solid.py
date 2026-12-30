@@ -304,8 +304,8 @@ def _expansion(params):
 def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
           loads_N=None, gravity_m_s2=(0,0,0), delta_K=None, tractions=(), order=1, foundations=(), prescribed_m=(),
           traction_jump_count=0, force_sections=None, strain_gauges=None, rollers=(), stops=(), midpoint_axes=None, energy_audit=False,
-          midpoint_loads_N=()):
-    """Centroid stress in xx, yy, zz, xy, yz, zx order. DOFs xyz per node."""
+          midpoint_loads_N=(), cell_mean_K=None):
+    """Stress at centroid or cell average with cell_mean_K. DOFs xyz per node."""
     if type(traction_jump_count) is not int or traction_jump_count < 0:
         raise ValueError("traction_jump_count requires a nonnegative integer")
     imposed = dict.fromkeys(fixed, 0.)
@@ -328,6 +328,22 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
         nodes_m, tetrahedra, elastic, material_ids, list(imposed), frame,
         loads_N, gravity_m_s2, delta_K, tractions, order, laws, section_data, stiffness_laws,
         midpoint_loads_N)
+    if cell_mean_K is not None:
+        if (delta_K is not None or order != 1 or any(law is not None for _, law in laws)
+                or any(law is not None for law in stiffness_laws)):
+            raise ValueError("cell_mean_K requires P1, constant properties and no nodal delta_K")
+        if energy_audit or force_sections is not None or strain_gauges is not None or traction_jump_count:
+            raise ValueError("cell means alone cannot resolve local probes, face tractions or elastic energy")
+        means = np.asarray(cell_mean_K)
+        if (means.shape != (len(records),) or means.dtype.kind not in "iuf"
+                or not np.isfinite(means).all()):
+            raise ValueError("one finite cell_mean_K per tetrahedron required")
+        # P1 has constant strain gradients. Apply the exact thermal load
+        # and retain the mean thermal strain for the stress calculation.
+        for j, (ids, B, D, _, V) in enumerate(records):
+            strain = means[j]*laws[material_ids[j]][0]
+            f[ids] += V*(B.T @ D @ strain)
+            records[j] = (ids, B, D, strain, V)
     if midpoint_axes is not None:
         if edges is None or not isinstance(midpoint_axes,list):
             raise ValueError("midpoint_axes requires a list on quadratic solids")
@@ -375,6 +391,8 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
     if not stops:
         reaction = K @ u - f
     fields = _fields(frame, x, K, free, records, u, reaction, edges)
+    if cell_mean_K is not None:
+        fields.update(stress_location="cell_average", cell_mean_K=means.tolist())
     if stops:
         fields.update(stop_resultants=supports,stop_iterations=iterations)
     if rollers:
