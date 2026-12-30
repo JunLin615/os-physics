@@ -2571,3 +2571,26 @@ D(w)=∫‖a(t+w)−a(t)‖dt。按原节点与平移节点分段，以凸性取
 δ=0.5 µs 时两窗上界约 66.46 和 39.61 nm，分数结果包含向上取整平方根。
 仅约束理想线性连续体的端点扰动。10 nm 判定仍未决，未约束相对 Q2
 或 Ritz 的位移误差。
+
+### Tiled trial stresses / 分区试应力
+
+```sh
+python -m benchmarks.base_probe_tiles --tiles 2 --count 4
+python -m benchmarks.base_probe_tiles --tiles 2 --count 4 --spread
+python -m benchmarks.base_probe_tiles --tiles 2 --count 7
+```
+
+Partition the same patch into squares and enforce the uniform traction
+on each. Include work between tiles. Integrate quadratic overlaps exactly
+after splitting at edge crossings and center alignments. With 4×4 common
+directions per tile, 2×2 tiles reduce the static upper endpoint from
+0.00215542 to 0.00200281 m/N. Redistributing directions across the entire
+clamp separately for each tile loses the nested trial space and gives
+0.00304139 m/N. With 7×7 common directions the endpoint is 0.00187455 m/N.
+The static gap remains wide.
+
+固定测区划成方块，逐块满足均布牵引并计入跨块余功。按边缘相交和中心
+对齐位置分段，精确积分二次交叠面积。每块共用 4×4 方向，2×2 分区
+使静态上端从 0.00215542 降至 0.00200281 m/N。分别铺满整个夹面时
+试空间失去嵌套，反得 0.00304139 m/N。共用 7×7 方向得 0.00187455 m/N。
+静态间隙仍宽。
