@@ -1273,3 +1273,42 @@ b 为较小端点余隙乘 K/2。上式对两种权重方向及任意正 λ 成�
 上半片内缘误差 ±0.25 毫米，五次合成上下半区冲量差约 [0.00063,0.24268]
 牛秒，z 矩仍跨零。四次差值也未决。无边缘误差时四次二者均正。
 未含传感器标定、时序及反馈误差。
+
+### Where is the sensor split? / 探头分界在哪里？
+
+```sh
+os-physics examples/guide_split.json --fields continuum/observations/weighted_impulse_N_s
+```
+
+A readout may instead give axis (y or z), a split_m interval measured
+from coordinate zero and two signed gain intervals low_gain and high_gain.
+Use the former below the split and the latter above. All intervals include
+their endpoints. This stationary readout does not change the mechanics.
+
+Pressure is nonnegative. Take the two lower gains together for a lower
+bound and the two upper gains for an upper bound. At fixed gains, moving
+the split changes the signal by the gain difference times the impulse
+in the swept strip. Its sign fixes which endpoint to use. Use the exact
+pixel fractions at that endpoint. The gain variance within a pixel cut
+at fraction f is f(1−f) times the squared gain difference. Include it in
+the norm and integrate the smooth part of C against the split using
+Legendre primitives. Rounding to the nearest column would lose the
+position dependence inside the pixel.
+
+In the synthetic upper strip case with ±0.25 mm guide edge uncertainty,
+a split at 5 mm ±10 µm gives approximately [0.00019,0.24311] N s.
+At ±50 µm the lower estimate becomes −0.00132 N s. At a fixed 5 mm
+and independent ±0.5% gains it is −0.00055 N s. These unresolved
+cases do not establish reversal. No data from an actual sensor.
+
+每个通道也可给轴 axis（y 或 z）、从坐标零点量起的分界闭区间 split_m，
+以及较低和较高坐标侧的带符号增益闭区间 low_gain、high_gain。
+固定观测不影响力学。压力非负，取两增益下端求下界、上端求上界。
+固定增益时，移动分界的读数变化为增益差乘扫过区域的冲量，按符号取端点。
+按实际切割比例 f 算格均值，格内增益方差为 f(1−f) 乘增益差平方，计入
+范数。C 的平滑部分用勒让德原函数积分，避免按整列舍入丢失格内位置影响。
+
+合成上半片导向内缘误差 ±0.25 毫米时，分界在 5 毫米 ±10 微米给约
+[0.00019,0.24311] 牛秒。±50 微米时下界约 −0.00132 牛秒。固定分界
+5 毫米、两侧各 ±0.5% 增益时下界约 −0.00055 牛秒。未决不能说明
+确有反向，未用实际探头数据。

@@ -1,0 +1,14 @@
+{
+  "kind": "guide_strip",
+  "metadata": {"source": "Synthetic upper guide and uncertain split pressure sensor"},
+  "length_m": 0.02, "width_m": 0.01, "E_Pa": 7e10, "normal": [3,4,0],
+  "stiffness_N_m3": 5e12, "peak_m": 1.5e-9, "fall_m_s2": 2.4e-8,
+  "half_window_s": 0.5, "load_N": 0.5, "skew_m": -2.5e-10,
+  "guide_N_m3": 5e14, "guide_z_m": [0.005,0.01],
+  "guide_edge_error_m": [0.00025,0], "degree": 5, "continuum": true,
+  "readouts": {
+    "narrow": {"axis": "z", "split_m": [0.00499,0.00501], "low_gain": [-1,-1], "high_gain": [1,1]},
+    "wide": {"axis": "z", "split_m": [0.00495,0.00505], "low_gain": [-1,-1], "high_gain": [1,1]},
+    "gain": {"axis": "z", "split_m": [0.005,0.005], "low_gain": [-1.005,-0.995], "high_gain": [0.995,1.005]}
+  }
+}

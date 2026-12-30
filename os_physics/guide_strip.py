@@ -160,7 +160,7 @@ def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, peak_m, fall_m_s2,
         slip = slip.reshape(-1,p+1,p+1)
         slip[:, :2, :2] -= [-skew_m/2, skew_m/2]
         extra["continuum"] = _continuum(
-            p, model, guide_N_m3, core, outer, load_N, H, u, slip, d, moments, variance, readouts)
+            p, model, guide_N_m3, core, outer, load_N, H, u, slip, d, moments, variance, readouts, field)
     inv = np.linalg.inv(legvander(x,p))
     detached = inv @ (phi @ base.reshape(p+1,p+1) @ phi.T) @ inv.T
     detached[0,0] += pulse[-1]
@@ -178,7 +178,7 @@ def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, peak_m, fall_m_s2,
                 **_summary(2*H*values, radius, W))
 
 
-def _continuum(p, model, guide, core, outer, load, H, u, slip, d, moments, variance, readouts):
+def _continuum(p, model, guide, core, outer, load, H, u, slip, d, moments, variance, readouts, field):
     """Choose an equilibrated field with zero transverse end shear."""
     from ._guide_stress import elastic, metric, space
 
@@ -242,6 +242,7 @@ def _continuum(p, model, guide, core, outer, load, H, u, slip, d, moments, varia
     if readouts is not None:
         from ._guide_observation import observations
         report["observations"] = observations(readouts, W, 2*H, q+K*missing/2,
-                                               K*np.maximum(-active,0.), square, 2*H*values[0])
+                                               K*np.maximum(-active,0.), square, 2*H*values[0],
+                                               smooth=(K*field/2, K*d/2))
     return dict(covered_columns=int(inside.sum()), max_bulk_J=float(max(bulk)),
                 max_guide_J=float(mismatch.max()), **report)
