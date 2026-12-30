@@ -10789,3 +10789,30 @@ synthetic checks precede the eigensolve. They provide no bound on the
 root locations. 保持测点坐标与测轴不变时，末两项分别增至 1.008
 和 1.919。上例只改结点，未同时镜像整个问题。合成检查限于特征
 求解前的算子，不提供零点位置误差界。
+
+### Rational reflection check / 有理镜像核验
+
+`OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.base_probe_aperture_rational`
+uses rational Cox–de Boor recursion and cubic Simpson integration
+split at every internal knot. On each common z interval evaluate the
+signed row at five rational shifts. Apply the exact inverse Bernstein
+matrix before differencing for the slope. For knots (25,50,50) mm
+and the reflected (50,50,75) mm the transverse coefficients agree
+exactly after reversal. Their binary64 expansions with the mirrored
+axis also agree after the component and index transformation.
+
+在每个内部结点处分段，用有理 Cox–de Boor 递推和辛普森积分计算
+三次样条。每个共同 z 分段取五个有理位置，乘精确 Bernstein 逆矩阵后
+差分求导。(25,50,50) mm 与镜像 (50,50,75) mm 的横截面系数反序后
+完全一致。转为双精度并乘镜像测轴后，经分量和索引变换仍一致。
+
+| Compared to rounded rational rows / 与有理行舍入值相比 | Values / 值 | Slopes / 导数 |
+|---|---:|---:|
+| Original spline calculation / 原样条计算 | 9.35e−13 | 3.62e−12 |
+| Reflected spline calculation / 镜像样条计算 | 5.89e−13 | 7.56e−12 |
+
+These relative discrepancies use the same normalization as above.
+They arise before solving any modes. The rational check leaves previous
+floating-point results intact and does not enclose the propagated
+readings. 相对差按上文归一化，在模态求解前已经出现。有理对照
+保留原浮点结果，未界定后续读数误差。
