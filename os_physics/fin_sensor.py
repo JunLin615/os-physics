@@ -63,7 +63,7 @@ def _support(bins, centroid, values):
 def solve(*, times_s, near_K, ambient_K, length_m, near_width_m, far_bins,
           diffusivity_m2_s, loss_per_s, contrasts, centroid_m=None,
           near_error_K=0., tip_pairs=4, width_pairs=32, clock_Hz=None, quantum_K=0.,
-          subtract_initial=False):
+          subtract_initial=False, near_lag_s=0., far_lag_s=0.):
     """Use [left_m,right_m,min_mass,max_mass] bins and rows of signed sample weights."""
     if not isinstance(far_bins,list) or not far_bins or not isinstance(contrasts,list) or not contrasts:
         raise ValueError("need at least one far sensor bin and one contrast")
@@ -95,6 +95,8 @@ def solve(*, times_s, near_K, ambient_K, length_m, near_width_m, far_bins,
     if type(subtract_initial) is not bool or (subtract_initial and
             (not half or not len(near_K) or near_K[0]!=ambient_K)):
         raise ValueError("subtract_initial requires rounded changes starting at ambient")
+    if half and near_lag_s and not subtract_initial:
+        raise ValueError("near lag requires an exact initial value under rounding")
     half_interval = 2*half if subtract_initial else half
     if half<0 or (half and any(_number(v)<=half_interval for v in near_K)):
         raise ValueError("need nonnegative quantum and strictly positive knot intervals")
@@ -105,7 +107,8 @@ def solve(*, times_s, near_K, ambient_K, length_m, near_width_m, far_bins,
                        position_m=float(x),near_width_m=near_width_m,far_width_m=float(width),
                        diffusivity_m2_s=diffusivity_m2_s,loss_per_s=loss_per_s,
                        near_error_K=near_error_K,tip_pairs=tip_pairs,width_pairs=width_pairs,
-                       clock_Hz=clock_Hz,knot_weights=contrasts if half else None)
+                       clock_Hz=clock_Hz,knot_weights=contrasts if half else None,
+                       near_lag_s=near_lag_s,far_lag_s=far_lag_s)
         signal = list(map(F,data["far_K"]))
         radius = list(map(F,data["radius_K"]))
         for i,(cost,c) in enumerate(zip(costs,rows)):

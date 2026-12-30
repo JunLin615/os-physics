@@ -836,3 +836,66 @@ subtract_initial=true。初始系数减去灵敏度总和后再取绝对值，
 显示舍入。20 至 20.2 秒计算温差分别为 [15.629,15.837] 和
 [15.480,15.688] 毫开尔文，半径约 0.1033 毫开尔文，分别相加
 约 7.5212 毫开尔文。未取远端读数评分，原失败保留。
+
+### Two first-order receivers / 两个一阶测温探头
+
+```sh
+os-physics examples/fin_lag.json --fields contrasts/2
+python -Werror -m benchmarks.fin_quantum ../50ss1.csv ../50ss2.csv --lags-s .8 1.2
+python -Werror -m benchmarks.fin_quantum ../50ss1.csv ../50ss2.csv --lags-s 1.2 .8
+```
+
+In fin_pair and fin_sensor set near_lag_s and far_lag_s for unloaded
+first-order probes N and F, initially at ambient. The input polygon is
+the **near indication**. The output is the far indication. A positive N
+requires F>0 and an ambient first knot to avoid a differentiated input
+step. With rounding, use subtract_initial for that initial constraint.
+For this model a kink can require an instantaneous change in physical
+temperature at the near span. Existence of an upstream heating process
+that produces the input is an independent question.
+
+In the Laplace domain multiply each spatial transfer H by
+(1+Ns)/(1+Fs) = q+(1−q)/(1+Fs), q=N/F for F>0. Equal lags cancel.
+A slower near thermometer gives a signed kernel. Multiply the input
+and image error bounds by q+|1−q| since the extra first-order filter
+has unit mass. Keep the same steady gain. The point comparison in
+fin_pair requires equal lags.
+
+Let m,p be the cumulative mass and first age moment of an image
+kernel, and β=1/F. Define D as its convolution with exp(−βt).
+The filtered step is m−D. The filtered ramp is the unfiltered ramp
+minus F(m−D), giving the filtered first moment p−tD+F(m−D).
+For distributed loss γ≥β evaluate D by multiplying the cumulative
+mass at loss γ−β by exp(−βt). Otherwise the two shifted erfc terms are
+complex conjugates. At positive t, x=d/(2√(αt)), evaluate
+
+    D = exp(−x²−γt) Re erfcx(x + i√((β−γ)t)).
+
+The quadrature and independent Laplace inversion tests include both
+branches. Floating point error is excluded, especially cancellation
+for F far longer than the observation window. The 0.8 and 1.2 s
+synthetic case gives [−0.12831,−0.11608] K for the change over 7 to 8 s.
+
+近远端均为无热负载的一阶探头，初始处于环境温度。近端输入折线为探头
+示值。若近端时间常数 N 为正，要求远端时间常数 F 为正，首点严格为
+环境温度，有量化时用首差。拐点可对应物理温度跳变，不保证有上游热源
+能产生该输入。两端时间常数相等时抵消。否则按上式混合原空间核和再经
+一阶滤波的空间核。近端更慢时系数异号，输入和镜像误差界乘绝对系数
+之和，稳态增益不变。点探头对照仅适用于两端时间常数相等。
+
+按滤波后的阶跃和斜坡响应求质量与一阶矩。分布损失率不低于滤波速率时
+平移损失率计算 D；否则利用共轭对及上式的缩放余误差函数。独立积分和
+拉普拉斯反演覆盖两支。未计浮点误差，尤其注意时间常数远大于观测窗时
+的相消。合成例取 0.8 和 1.2 秒，7 至 8 秒温差约为
+[−0.12831,−0.11608] K。
+
+In the two rounded-record scenarios above, N=0.8 and F=1.2 s give
+[15.511,15.698] and [15.439,15.626] mK over 20 to 20.2 s. Exchanging
+the lags gives [15.759,15.997] and [15.479,15.717] mK. Only the first
+trace separates the choices under display rounding alone. These are
+counterfactual responses, not evidence of measured time constants.
+
+上节两份近端首差输入取 N=0.8 和 F=1.2 秒，20 至 20.2 秒的变化为
+[15.511,15.698] 及 [15.439,15.626] 毫开尔文，交换时间常数则为
+[15.759,15.997] 及 [15.479,15.717] 毫开尔文。仅计显示舍入时，只有
+首份的两种假设区间分离。两组时间常数均为假设。

@@ -28,10 +28,12 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("files",type=Path,nargs=2)
     p.add_argument("--indices",type=int,nargs=2,default=[100,101])
+    p.add_argument("--lags-s",type=float,nargs=2,default=[0.,0.])
     p.add_argument("--emit",action="store_true")
     args = p.parse_args()
     for run in ideal_timer(records(*args.files)):
         data = case(run,*args.indices)
+        data.update(near_lag_s=args.lags_s[0],far_lag_s=args.lags_s[1])
         print(json.dumps(data if args.emit else solve(data),allow_nan=False))
         if args.emit:
             break
