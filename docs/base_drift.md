@@ -1610,3 +1610,26 @@ Six meshes do not establish a spatial error bound.
 示值一致。镜像 y、z 后为 −66.642 µm，取八阶会拆开重复模态，在
 `truncation_error` 保留拒绝原因及全阶响应。取九阶后该网格第二窗
 与全阶之差约 +0.028 µm。六个网格未建立空间误差上界。
+
+### Quadratic displacement at the same point / 同点二次位移
+
+```sh
+python -m benchmarks.base_probe_tensor --divisions 1 2
+```
+
+Apply the same acceleration logs and Rayleigh coefficients to
+tensor-product quadratic bricks. Evaluate the tip plane at y=80 mm,
+z=60 mm with quadratic shape functions, then integrate all filtered
+modes over the original two windows. The 108 and 600 free-coordinate
+models give −72.418 and −72.199 µm in the second window. The linear
+tetrahedral model with 108 free coordinates gave −66.657 µm. Similar
+coordinate counts do not imply similar response. The 108-coordinate
+quadratic calculation also has a direct displacement-velocity ODE
+check. These finite comparisons leave the limiting value unresolved.
+
+对张量积二次六面体施加相同的基座加速度记录与瑞利阻尼系数。在端面
+y=80 mm、z=60 mm 处按二次形函数取值，沿原两窗积分全部滤波模态。
+108 和 600 个自由坐标时，第二窗分别为 −72.418、−72.199 µm。
+108 自由坐标的一阶四面体为 −66.657 µm。相同自由度不能保证响应
+相近。另在 108 自由坐标二次模型直接积分位移与速度方程核对。
+这些离散比较尚未确定极限值。
