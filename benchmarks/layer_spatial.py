@@ -34,11 +34,19 @@ def face_report(grid, stress):
                 jumps_Pa=samples)
 
 
-def model_for(axial, transverse, heated):
+def model_for(axial, transverse, heated, *, clamp_splits=None):
     if (axial, transverse) not in ((2, 1), (4, 1), (2, 2), (4, 2), (6, 2), (2, 4), (2, 8), (6, 8)):
         raise ValueError("use a registered rod grid")
     model, _ = crossing_case(3, heated)
     model["target"]["shape"] = [axial, transverse, transverse]
+    if clamp_splits is not None:
+        if type(clamp_splits) is not int or clamp_splits not in (0, 1, 2, 3):
+            raise ValueError("use up to three axial clamp splits")
+        points = np.linspace(0., 1., axial+1)
+        for _ in range(clamp_splits):
+            points = np.insert(points, 1, points[1]/2)
+        model["target"]["axis_fractions"] = {"x": points.tolist()}
+        model["target"]["shape"][0] += clamp_splits
     grid = mesh.solve(**model["target"])
     x = np.array(grid["nodes_m"])
     material_ids = (x[grid["tetrahedra"], 0].mean(axis=1) > .01).astype(int).tolist()
