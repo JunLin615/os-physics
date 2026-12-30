@@ -33,3 +33,18 @@ class Disjoint(unittest.TestCase):
         right = [dict(piece(0), bary=[[1, -1, 0], [0, 1, 0]])]
         self.assertEqual(bounds([piece(0)], right, .005, 0)["matched_J"], [0., 1.])
         self.assertEqual(bounds([piece(0)], right, .005, 1)["matched_J"], [.5, .5])
+
+    def test_marked_options(self):
+        marked = {"early": {(1, 0)}, "both": {(0, 0)}, "none": set()}
+        left = [piece(0, work=.75)]
+        right = [piece(0, b=.5), piece(1, a=.5)]
+        out = bounds(left, right, 0, 0, markings=marked)
+        self.assertEqual(out["involved_J"], dict(early=[.25, .5], both=[.75, .75], none=[0., 0.]))
+        with self.assertRaises(ValueError):
+            bounds(left, right, 0, 0, markings=dict(wrong={(0, 1)}))
+
+    def test_marked_uncertainty(self):
+        right = [dict(piece(0), bary=[[1, -1, 0], [0, 1, 0]])]
+        for depth, expected in enumerate(([0., 1.], [.5, .5])):
+            out = bounds([piece(0)], right, .005, depth, markings=dict(flagged={(1, 0)}))
+            self.assertEqual(out["involved_J"]["flagged"], expected)

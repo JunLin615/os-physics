@@ -8,14 +8,20 @@ from pathlib import Path
 from os_physics.monitor_bracket import _round
 from os_physics.project import loads
 from .shoe_partner_contrast import compare
+from .shoe_unmatched import minimum as minimum_cost
 from .shoe_work_locations import locate, paths
 from .shoe_work_overlap import _flow
 from .shoe_work_rates import minimum
 from .shoe_work_shared import _prepare
 
 
-def bounds(left, right, tolerance, depth):
+def bounds(left, right, tolerance, depth, *, markings=None):
     groups, totals = _prepare(left, right, tolerance, depth)
+    costs = {name: [Q(), Q()] for name in markings or {}}
+    known = {i for rows in groups.values() for i in rows}
+    for name in costs:
+        if not markings[name] <= known:
+            raise ValueError("unknown side and piece ID")
     low = high = Q()
     uncertain = 0
     for rows in groups.values():
@@ -47,11 +53,25 @@ def bounds(left, right, tolerance, depth):
                     outer[i, j] = possible
                 if inside:
                     inner[i, j] = inside
-        low += _flow(inner)[0]
-        high += _flow(outer)[0]
+        floor, ceiling = _flow(inner)[0], _flow(outer)[0]
+        low += floor
+        high += ceiling
+        pairs = outer.keys()-graph.keys()
+        for name, limits in costs.items():
+            marked = markings[name]
+            selected = {(i, j) for i, j in pairs if i in marked or j in marked}
+            if not selected:
+                continue
+            # Any optimum restricts to an outer subflow of size floor.
+            # Both marked and complementary amounts can only decrease.
+            limits[0] += minimum_cost(outer, selected, floor)
+            limits[1] += ceiling-minimum_cost(outer, pairs-selected, floor)
     if not 0 <= low <= high <= min(totals):
         raise ArithmeticError("invalid matched amount")
-    return dict(groups=len(groups), depth=depth, unresolved_spans=uncertain,
+    extra = {}
+    if costs:
+        extra["involved_J"] = {name: [_round(a, -1), _round(b)] for name, (a, b) in costs.items()}
+    return dict(**extra, groups=len(groups), depth=depth, unresolved_spans=uncertain,
                 matched_J=[_round(low, -1), _round(high)], gap_J=_round(high-low),
                 unmatched_lower_J=[_round(t-high, -1) for t in totals])
 
