@@ -44,7 +44,8 @@ def _response(guard, width, lag, weights):
 
 
 def solve(*, source, probes, time_s, initial_K, alpha_per_K, gap_m,
-          compensation_C, error_K=0., terminal_error_K=0., lag_max_s=0., clock_error_s=0.):
+          compensation_C, error_K=0., terminal_error_K=0., lag_max_s=0., clock_error_s=0.,
+          shared_terminal_panels=None, terminal_drift_K_s=0.):
     """Assume monotone heating, matched initial junctions and nonnegative apertures."""
     for value in (time_s, initial_K, error_K, terminal_error_K, lag_max_s, clock_error_s):
         _finite(value)
@@ -58,6 +59,35 @@ def solve(*, source, probes, time_s, initial_K, alpha_per_K, gap_m,
         _finite(number)
     if min(initial_K, alpha_per_K) <= 0 or gap_m < 0:
         raise ValueError("check initial temperature, expansion and gap")
+    _finite(terminal_drift_K_s)
+    if shared_terminal_panels is None:
+        if terminal_drift_K_s:
+            raise ValueError("terminal drift requires shared terminal panels")
+        return _panel(source, probes, time_s, initial_K, alpha_per_K, gap_m, compensation_C,
+                      error_K, terminal_error_K, lag_max_s, clock_error_s,
+                      [-terminal_error_K, terminal_error_K], 0.)
+    n = shared_terminal_panels
+    if type(n) is not int or n < 1 or terminal_drift_K_s < 0:
+        raise ValueError("positive integer panel count and nonnegative drift required")
+    edges = [terminal_error_K*((2*i-n)/n) for i in range(n+1)]
+    kept = []
+    for a, b in zip(edges, edges[1:]):
+        row = _panel(source, probes, time_s, initial_K, alpha_per_K, gap_m, compensation_C,
+                     error_K, terminal_error_K, lag_max_s, clock_error_s,
+                     [a, b], terminal_drift_K_s)
+        if row["compatible"]:
+            kept.append(dict(row, target_bias_K=[a, b]))
+    result = dict(source=source, time_s=time_s, compatible=bool(kept), panels=kept)
+    if kept:
+        for field in ("mean_K", "free_travel_m", "free_overlap_m"):
+            result[field] = [min(r[field][0] for r in kept), max(r[field][1] for r in kept)]
+        status = {r["clearance_comparison"] for r in kept}
+        result["clearance_comparison"] = status.pop() if len(status) == 1 else "unresolved"
+    return result
+
+
+def _panel(source, probes, time_s, initial_K, alpha_per_K, gap_m, compensation_C,
+           error_K, terminal_error_K, lag_max_s, clock_error_s, bias, drift):
     positions, temperatures, attenuation = [], [], []
     for i, probe in enumerate(probes):
         if (not isinstance(probe, dict) or "position_m" not in probe
@@ -85,7 +115,9 @@ def solve(*, source, probes, time_s, initial_K, alpha_per_K, gap_m,
             terminal = _bounds(window.get("terminal_C"), "terminal_C")
             code = window.get("indicated_C")
             _finite(code)
-            hot = junction(terminal[j]+sign*terminal_error_K, compensation_C,
+            distance = max(abs(start-time_s), abs(end-time_s))+clock_error_s
+            allowance = min(terminal_error_K, sign*bias[j]+drift*distance)
+            hot = junction(terminal[j]+sign*allowance, compensation_C,
                            indicated_C=code+sign*error_K)["hot_C"]+273.15
             if j:
                 retained = _response(guard, end-start, lag_max_s, probe.get("late_weights"))

@@ -248,3 +248,30 @@ the same readings. No actual aperture is inferred.
 40 毫秒滞后下，同一组合成示值按矩形、对称三角窗分别得上限 2.01574、
 2.00664 微米，都未决。线性递增权重得 1.98545 微米。只比较不同采样
 假设，未辨识实际仪器。
+
+### Shared terminal drift / 共用端子漂移
+
+```sh
+python -c 'import json,sys; x=json.load(sys.stdin); x["probes"][1]["windows"][0]["indicated_C"]=28.90; print(json.dumps(dict(x,lag_max_s=0,shared_terminal_panels=16)))' <examples/axial_windows.json | os-physics - --fields compatible
+```
+
+Optional shared_terminal_panels subdivides the common additive terminal
+error at time_s over ±terminal_error_K. Enlarge each interval by
+terminal_drift_K_s (default zero) times the farthest possible sample
+distance in seconds including clock uncertainty, clipping to the same
+absolute limit. Keep each panel that survives the temperature and shape
+checks. Travel spans their union. Survival is necessary only. Different
+windows may still take mutually inconsistent extremes within a panel.
+The nominal terminal_C ranges remain independent. Without panels the
+original separate bounds apply.
+
+In this synthetic zero-lag change the middle indication drops 0.04 K.
+Separate ±0.05 K terminal errors admit it. A shared constant offset
+fails on all 16 panels. With 0.1 K/s drift 14 survive. These numerical
+checks do not certify inversion roundoff or identify hardware drift.
+
+把目标时刻共用端子加性误差的正负范围等分，再按含时偏的最远采样
+时距乘限速向外放宽，仍受原绝对限值约束。各窗原端子区间可独立变化。
+保留未被排除的分格并汇总行程，格内仍未要求整条误差历程一致。
+合成中表示值下降 0.04 K，零滞后下独立端子误差未排除，共用恒偏时
+16 格全排除，允许每秒漂移 0.1 K 后余 14 格。未认证反解舍入或辨识硬件。
