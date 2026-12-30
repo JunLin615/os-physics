@@ -1824,3 +1824,21 @@ slip onset. Compare with 55-digit direct integration via
 定位转向，对二进制输入用平方差计算 1−r。δ = 10⁻⁸ 时滑移与耗散分别为
 1.57079632×10⁻⁸ m 和 9.30691396×10⁻¹⁶ J/m²，δ = 0 时两者为零。
 上述无量纲比例算例以 55 位直接积分核对，未涵盖起滑判断误差。
+
+#### Grazing slip onset / 近切起滑
+
+Take the preceding unit scales with initial shear (1−a,d), a = 2⁻⁵³
+and trial change (−1,0). At remaining time g the free shear (g−a,d)
+reaches radius g when g = (a²+d²)/(2a). For d = 1.4×10⁻⁸ the initial
+squared norm rounds to 1 although g ≈ 0.882706. Direct subtraction
+overstates the tiny release loss by about 0.67%. Near the rim the solver
+recomputes the squared radial margin on the binary inputs. For k = a/d
+the analytic slip and loss are 2gk atan(1/k) and (gk)² log(1+1/k²).
+Run `python -m unittest discover -s tests -p test_release_onset.py`.
+Input precision and the affine path remain assumptions.
+
+沿用前节单位尺度，初剪 (1−a,d)，a = 2⁻⁵³，试增量 (−1,0)。剩余时间 g 时，
+弹性试剪 (g−a,d) 与半径 g 相交，得上式。d = 1.4×10⁻⁸ 时初剪模平方
+舍入成 1，但起滑处 g 约为 0.882706，直接相减使极小耗散偏高约 0.67%。
+现在圆周附近按二进制输入重算平方余量。上例用解析滑移和耗散对照，未覆盖
+输入自身精度或路径偏离仿射假设的误差。

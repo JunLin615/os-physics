@@ -406,16 +406,21 @@ def _chord_slip(previous, law, anchors, params):
     return slip
 
 
+def _squared_margin(cap, vector):
+    """Retain small radial differences in the represented input values."""
+    from fractions import Fraction
+
+    c = Fraction(float(cap))
+    return float(c*c-sum(Fraction(float(v))**2 for v in vector))
+
+
 def _reverse_turn(direction, change, cap, r):
     """Dimensionless slip and work close to antiparallel motion and r=1."""
-    from fractions import Fraction
     from scipy.integrate import quad
     from scipy.special import expit
 
     # 1-r can round to zero while contributing appreciably to work.
-    c = Fraction(float(cap))
-    difference = c*c-sum(Fraction(float(v))**2 for v in change)
-    bias = float(difference/(c*c))/(1+r)
+    bias = _squared_margin(cap, change)/cap**2/(1+r)
     unit = change/(r*cap)
     ratio = np.linalg.norm(direction+unit)/np.linalg.norm(direction-unit)
     if not ratio:
@@ -459,7 +464,12 @@ def _release(shear, trial_change, cap, stiffness):
         return 0., 0.
     axis = ray/length
     proj = shear @ axis
-    margin = max(0., cap**2 - shear @ shear)
+    margin = cap**2 - shear @ shear
+    # For a nearly tangent ray an ulp of squared stress can move the
+    # intersection by a finite fraction of the unloading interval.
+    if abs(margin) <= np.sqrt(np.finfo(float).eps)*cap**2:
+        margin = _squared_margin(cap, shear)
+    margin = max(0., margin)
     root = np.sqrt(proj**2 + margin)
     travel = margin/(root+proj) if proj > 0 else root-proj
     remaining = length/(length+travel)
