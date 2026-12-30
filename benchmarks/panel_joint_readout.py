@@ -4,6 +4,7 @@ from fractions import Fraction as F
 from functools import lru_cache
 from itertools import permutations
 import json
+from math import isqrt
 
 from os_physics.panel_partition import _range
 from .panel_clock import kernel
@@ -46,6 +47,37 @@ def _mixed_steps(fit_json, lag, spread, times, jump, cutoff):
         return _mean(*([rise(path, t-delay) if t > delay else 0. for t in times]
                        for path in paths))
     return dict(step_K=step(0.), delayed_K=[step(jump), step(cutoff)])
+
+
+def calibration_slopes(contrast):
+    """Whole K/s ceilings for the ideal half-depth calibration histories."""
+    c = F(contrast)
+    if abs(c) > 1:
+        raise ValueError("depth contrast must lie in [-1, 1]")
+    # In unit coordinates the bottom film in series with the plate
+    # contributes at least 1/20 W/K per unit top area. Add the local
+    # film or bead conductance for the clamped solid problem.
+    axial = F(1, 20)
+    g = [1-c, 1+c]
+    contact = sum(F(1, 10)*h*h/(axial+h) for h in g)
+    # Squared signed flux integrates to 1/3 on the whole face and
+    # to 91/1500 on the half-depth patch. Each half gets equal weight.
+    patch = F(91, 1500)
+    uncovered = (F(1, 3)-patch)/(axial+F(1, 10))
+    covered = sum(patch/2/(axial+h) for h in g)
+    capacity = F(41, 20000)
+
+    def ceiling(load, direct):
+        # Bound the variation of the equivalent bead load by the
+        # geometric mean of the two clamped static quadratic forms.
+        square = contact*load
+        n = isqrt(square//(capacity**2))
+        while n*capacity < direct or (n*capacity-direct)**2 < square:
+            n += 1
+        return n
+
+    return dict(solid=ceiling(uncovered+covered, 0), bead=ceiling(uncovered, F(1, 10)),
+                rejected=ceiling(uncovered, 0))
 
 
 def spread_cost(lag_floor, spread, radius):
@@ -277,7 +309,10 @@ if __name__ == "__main__":
     p.add_argument("--neighborhood", type=float, nargs=5,
                    metavar=("LAG_S", "OFF_S", "JUMP_S", "SAMPLE_S", "STEP_K"),
                    help="allow possible disturbances around a failed nominal fit")
-    p.add_argument("--spread-uncertainty", type=float, nargs=2, metavar=("RADIUS_S", "SLOPE_K_S"),
+    spread = p.add_mutually_exclusive_group()
+    spread.add_argument("--spread-radius-s", type=float,
+                        help="half separation uncertainty using the panel energy slope estimate")
+    spread.add_argument("--spread-uncertainty", type=float, nargs=2, metavar=("RADIUS_S", "SLOPE_K_S"),
                    help="uncertainty in half separation and unfiltered calibration slope bound")
     p.add_argument("--calibration-step-K", type=float, default=0.,
                    help="possible absolute error of every pure calibration response")
@@ -288,6 +323,10 @@ if __name__ == "__main__":
     for path in args.files:
         with open(path, encoding="utf8") as stream:
             files.append(json.load(stream))
+    if args.spread_radius_s is not None:
+        slope = max(max(calibration_slopes(fit["depth_contrast"]).values())
+                    for record in files[1:] for fit in record["fits"])
+        args.spread_uncertainty = [args.spread_radius_s, slope]
     for e in [None, *args.offset]:
         for t in args.sample:
             print(json.dumps(joint(files[0], files[1:], e, reserve=args.reserve, sample_s=t,

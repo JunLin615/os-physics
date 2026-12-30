@@ -2186,3 +2186,52 @@ The latter remains unresolved. Neither value measures actual lag spread.
 绝对值不超过 100 K/s，仅外扩辅助标定拟合，补测按先前脉冲斜率另扣。
 d=0 时 e=18 µs 尚余 0.134 µK，e=19 µs 余 −0.223 µK，后者仍未决，
 均未测定实际路径间距。
+
+### Calibration slope from heat flow / 从热流估计标定斜率
+
+```sh
+for e in 1.8e-5 1.9e-5; do
+  python -m benchmarks.panel_joint_readout ../shared.json ../a-pulse.json ../b-pulse.json --offset .00005 --neighborhood 5e-8 5e-8 1e-5 5e-8 1e-6 --spread-radius-s "$e"
+done
+```
+
+For this ideal linear panel with a passive wire, estimate the unfiltered
+slope separately for each pure calibration pulse. Clamp the bead at bath
+temperature. Let K be the resulting solid conductance, f the signed
+surface load and w the bead contact weighting. Expanding the clamped
+thermal impulse response from f to w in capacity-normalized modes gives
+an absolute time integral bounded by
+
+    Σ |wᵢ fᵢ| / λᵢ ≤ √[(wᵀ K⁻¹ w)(fᵀ K⁻¹ f)].
+
+Here λᵢ are positive decay rates. By superposition this response filters
+the solid input into equivalent bead power, alongside direct power P.
+For a unit bead power step, the coupled bead slope is a sum of decaying
+exponentials with nonnegative weights by collocation. Its initial value
+is at most 1/C for bead capacity C = 0.00205 J/K. Subtracting a delayed
+copy for a rectangular pulse keeps the absolute slope within 1/C.
+Thus add P to the displayed bound and divide by C.
+
+On the unit cube, axial conduction and the bottom film in series cost
+at least 0.05 W/K per unit area times the squared top temperature rise.
+Add the local film or contact coefficient h. Completing the square on
+the top face bounds each quadratic form for load v by ∫ v²/(0.05+h).
+For contrasts +0.51 and +0.49 the largest rounded ceiling is 336 K/s.
+At 18 µs the auxiliary calibration expansion increases to 20.535 µK.
+The residual gaps at 18 and 19 µs still have opposite signs. These are
+model estimates. Separate errors in computed tables and inversion of
+the Laplace transform remain outside this slope argument.
+
+对本例被动导线和线性板，按三种纯脉冲分别估计未滤波斜率。令珠温固定
+于热浴，K 为此时固体热导矩阵，f 为有符号面载荷，w 为接触权重。
+按热容归一模态展开从 f 到 w 的脉冲响应，绝对值时间积分至多为上式，
+其中 λᵢ 为正衰减率。由叠加原理，此响应把固体输入转换为等效珠功率。
+在完整系统上直接向珠施加单位功率阶跃，同点温升斜率为非负权重的衰减
+指数和，初值至多为珠热容 C 的倒数。减去延迟副本后绝对值仍不超过
+1/C。故上式加直接功率 P 后除以 C 即得斜率界。
+
+单位立方体上，轴向导热及底面换热串联，单位面积至少贡献 0.05 W/K
+乘以顶面温升平方。加上局部对流或接触系数 h，顶面配方得到各载荷 v
+的二次型至多为 ∫ v²/(0.05+h)。两种对比度最大向上取整斜率为 336 K/s，
+18 µs 时辅助标定外扩增至 20.535 µK，18 与 19 µs 的余量仍异号。
+模型斜率推导未覆盖响应表计算及拉普拉斯反演误差。
