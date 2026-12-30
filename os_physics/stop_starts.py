@@ -8,8 +8,8 @@ from . import solve
 from ._stop_feedback import IterationLimit
 
 
-def compare(model, initial_Pa, restart=None, halvings=None, watch_node=None, limits=None, watch_point=None,
-            tolerances_Pa=None, iteration_traces=False):
+def compare(model, initial_Pa=None, restart=None, halvings=None, watch_node=None, limits=None, watch_point=None,
+            tolerances_Pa=None, iteration_traces=False, first_trials_K=None):
     """Change only the initial iteration guess, never the initial temperature."""
     case = deepcopy(model)
     if not isinstance(case, dict) or case.get("kind") not in ("parts", "assembly"):
@@ -19,7 +19,7 @@ def compare(model, initial_Pa, restart=None, halvings=None, watch_node=None, lim
     if not isinstance(spec, dict) or "slope_W_m2K_Pa" not in spec:
         raise ValueError("supply local pressure feedback")
     if spec.get("first_trial_K") is not None:
-        raise ValueError("remove first_trial_K before comparing scalar pressure starts")
+        raise ValueError("remove first_trial_K before comparing starts")
     if type(iteration_traces) is not bool or (iteration_traces and (restart is not None or halvings is not None)):
         raise ValueError("iteration_traces requires a boolean and fixed grids without restart or halvings")
     if tolerances_Pa is not None:
@@ -30,7 +30,20 @@ def compare(model, initial_Pa, restart=None, halvings=None, watch_node=None, lim
                 or len(set(tolerances_Pa)) != len(tolerances_Pa)):
             raise ValueError("supply at least two distinct positive finite tolerances_Pa")
     minimum = 2 if tolerances_Pa is None else 1
-    if (not isinstance(initial_Pa, list) or len(initial_Pa) < minimum
+    if first_trials_K is not None:
+        if (not assembly or initial_Pa is not None or restart is not None or halvings is not None
+                or spec.get("initial_Pa", 0.) != 0.):
+            raise ValueError("first_trials_K requires a fixed assembly grid and zero model pressure, "
+                             "without initial_Pa comparison")
+        _require_surface(case, spec)
+        n = len(case["structure"]["nodes_m"])
+        if (not isinstance(first_trials_K, list) or len(first_trials_K) < minimum
+                or any(not isinstance(field, list) or len(field) != n
+                       or any(type(x) not in (int, float) or not 0 < x < np.inf for x in field)
+                       for field in first_trials_K)
+                or len(set(map(tuple, first_trials_K))) != len(first_trials_K)):
+            raise ValueError("supply distinct positive nodal first_trials_K fields")
+    elif (not isinstance(initial_Pa, list) or len(initial_Pa) < minimum
             or any(type(p) not in (float, int) or not 0 <= p < np.inf for p in initial_Pa)
             or len(set(initial_Pa)) != len(initial_Pa)):
         if minimum == 1:
@@ -68,6 +81,9 @@ def compare(model, initial_Pa, restart=None, halvings=None, watch_node=None, lim
         return _restart(case, initial_Pa, **restart)
     if halvings is not None:
         raise ValueError("halvings requires restart settings")
+    if first_trials_K is not None:
+        return _compare(case, deepcopy(first_trials_K), tolerances=tolerances_Pa,
+                        traces=iteration_traces, seed_key="first_trial_K")[0]
     return _compare(case, initial_Pa, assembly, tolerances=tolerances_Pa, traces=iteration_traces)[0]
 
 
@@ -138,15 +154,16 @@ def _history(interval, row):
     return out
 
 
-def _compare(case, initial_Pa, assembly=True, watch=None, capture=None, area=False, tolerances=None, traces=False):
+def _compare(case, seeds, assembly=True, watch=None, capture=None, area=False, tolerances=None,
+             traces=False, seed_key="initial_Pa"):
     thermal = case if assembly else case["thermal"]
     spec = thermal["stop_feedback"]
     trials, histories, pairs = [], {}, []
     sensors = {}
-    inputs = ((p, t) for p in initial_Pa for t in (tolerances or [None]))
-    for i, (pressure, tolerance) in enumerate(inputs):
-        spec["initial_Pa"] = pressure
-        trial = dict(initial_Pa=pressure)
+    inputs = ((p, t) for p in seeds for t in (tolerances or [None]))
+    for i, (seed, tolerance) in enumerate(inputs):
+        spec[seed_key] = seed
+        trial = {seed_key: seed}
         if tolerance is not None:
             trial["tolerance_Pa"] = spec["tolerance_Pa"] = tolerance
         trials.append(trial)
@@ -217,7 +234,7 @@ def _compare(case, initial_Pa, assembly=True, watch=None, capture=None, area=Fal
                 differences[name] = [window["mean_K"] for window in comparison["windows"]]
             pairs[-1]["window_difference_K"] = differences
         if tolerances is not None:
-            pairs[-1].update(same_seed=trials[i]["initial_Pa"] == trials[j]["initial_Pa"],
+            pairs[-1].update(same_seed=trials[i][seed_key] == trials[j][seed_key],
                              same_tolerance=trials[i]["tolerance_Pa"] == trials[j]["tolerance_Pa"])
         if area:
             pairs[-1]["disagreement_m2"] = _disagreement(

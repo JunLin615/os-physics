@@ -494,3 +494,30 @@ branch selection on this mesh. It cannot exclude other discrete roots.
 逐节点余量小于 1e−12 J，但沿直线插值的半步余量达 2.164 和 3.489 J。
 独立细分则均无吸热，回到开隙、无温差、无应力变化的恒定冷解。
 仅检验该合成网格上的选根，无法排除其他离散根。
+
+### Compare nodal starts through the installed analysis / 安装版比较节点初猜
+
+```sh
+python -m benchmarks.shoe_face_replay --emit 1 | os-physics --analysis stop_starts - --fields solved,pairs
+python -m benchmarks.shoe_face_replay --emit 2 | os-physics --analysis stop_starts - --fields solved,pairs
+```
+
+On a fixed assembly grid supply `first_trials_K` in place of the
+pressure list. Each distinct field contains one positive absolute
+temperature per node in assembly order. Use a clipped P1 stop with
+zero initial pressure and omit the model's single first trial.
+Only the first iteration changes. All trials start from the same
+physical state. Supply two or more fields, or one or more with
+`tolerances_Pa`. Failed solves remain in trials. Pairs cover solved
+histories only. Neither adaptive restart nor its halving settings
+apply here. In the synthetic example all three trials solve on
+both grids. The largest pair difference changes from 20.822 K and
+341.740 N to below 3e−11 K and zero force difference. Agreement
+after one refinement does not establish uniqueness.
+
+在固定装配网格上用 first_trials_K 取代压力列表，按装配节点顺序给出
+不同的正绝对温度场。使用切分一阶接触面，初压为零，模型内省去
+单个首步初猜。只改迭代初猜，物理初态相同。至少两组场，联合压力
+容差扫描时允许一组。失败仍记录，仅配对已解历程。不与自适应重启
+及其折半参数合用。示例的一步最大差为 20.822 K 和 341.740 N，
+两步时小于 3e−11 K 且力差为零，不能由此证明唯一性。

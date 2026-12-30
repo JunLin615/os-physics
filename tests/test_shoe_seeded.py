@@ -34,3 +34,28 @@ class Seeded(unittest.TestCase):
         from os_physics.stop_starts import compare
         with self.assertRaisesRegex(ValueError, "first_trial_K"):
             compare(request(1., 300.), [0., 1.])
+
+    def test_fixed_grid_fields(self):
+        from os_physics.stop_starts import compare
+        from copy import deepcopy
+        data = request(1.5205458326405619, 314.1136748392244)
+        warm = data["stop_feedback"].pop("first_trial_K")
+        original = deepcopy(data)
+        result = compare(data, first_trials_K=[[300.]*8, warm], iteration_traces=True)
+        self.assertEqual(result["solved"], 2)
+        self.assertGreater(result["pairs"][0]["peak_difference_K"], 14.)
+        self.assertIn("accepted_iterations", result["trials"][1])
+        self.assertEqual(data, original)
+        out = compare(data, first_trials_K=[warm], tolerances_Pa=[.1, 1.])
+        self.assertTrue(out["complete"])
+        self.assertTrue(out["pairs"][0]["same_seed"])
+
+    def test_invalid_field_starts(self):
+        from os_physics.stop_starts import compare
+        data = request(1., 301.)
+        warm = data["stop_feedback"].pop("first_trial_K")
+        for fields in ([warm], [warm, warm], [warm, [1.]], [warm, [-1.]*8]):
+            with self.assertRaises(ValueError):
+                compare(data, first_trials_K=fields)
+        with self.assertRaises(ValueError):
+            compare(data, [0., 1.], first_trials_K=[warm, [300.]*8])
