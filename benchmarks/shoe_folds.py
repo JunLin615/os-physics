@@ -23,7 +23,7 @@ def geometry(divisions):
     return grid.solve([divisions]*3, [.02, .01, .01], "bench")
 
 
-def dense_coupon(*, nodal=False, divisions=1, tolerance_N=1e-10):
+def dense_coupon(*, nodal=False, divisions=1, tolerance_N=1e-10, detached=False):
     """Build independent dense mechanics and free-plane heat balance from geometry."""
     if not 0 < tolerance_N < np.inf:
         raise ValueError("need positive finite mechanical tolerance")
@@ -62,6 +62,15 @@ def dense_coupon(*, nodal=False, divisions=1, tolerance_N=1e-10):
             faces.append(face)
     projection = centroid if nodal else np.column_stack((1-fraction, fraction))
     load = E*alpha*(G.T @ (volume[:, None]*projection))
+
+    if detached:
+        if not nodal:
+            raise ValueError("use nodal=True for the detached operators")
+        # Map independent element means to unconstrained axial travel.
+        displacement = np.zeros((3*n, m))
+        displacement[free] = np.linalg.solve(K[np.ix_(free, free)], E*alpha*G.T[free]*volume)
+        stress = E*(G@displacement@centroid-alpha*centroid)
+        return displacement[:n][right == 1.], centroid, volume, conduction, stress
 
     face_area = 5e-5/divisions**2
 
