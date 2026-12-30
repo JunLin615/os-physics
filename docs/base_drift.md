@@ -8297,3 +8297,33 @@ given single-front model and leaves the original holdout score intact.
 本栈 48 点求积的窗矢量差上界 3.38×10⁻¹¹ nm。计入后 26 格仍为
 [10.002875,10.014614] nm。只平移预测窗，固定参照窗，仅与给定
 单波前模型比较。原留出评分不变。
+
+### Rate boxes with the checked Green reference / 速率区间与格林参照复核
+
+```sh
+python -m benchmarks.base_probe_clock_box --pair --cells 8 --divisions 4 --rate-ppm 1000 --green-bound
+python -m benchmarks.base_probe_clock_box --pair --cells 8 --divisions 4 --rate-ppm 1000 --green-bound --local
+python -m benchmarks.base_probe_clock_box --pair --cells 4 --divisions 4 --rate-ppm 1500 --green-bound
+```
+
+The rational comparison also accepts a symmetric integer ppm radius.
+Use four rate intervals by default. Combine the affine clock formula
+above with speed bounds from the trial and the rational state error.
+Over each delay and rate rectangle the local option takes separate
+speed bounds on the two swept endpoints. Retain a bound over the
+entire swept gate for the rate term involving the mean derivative.
+
+Across 28 and x-mirrored 40 cells with ±1000 ppm, global speed gives
+[9.999803,10.025476] nm. Local speed reduces the largest chord allowance
+from 0.014311 to 0.010061 nm and gives [10.004054,10.025476] nm.
+At ±1500 ppm even global speed gives [9.86443,9.92501] nm. This checks
+sensitivity to clock assumptions, using fixed reference gates and the
+same two discrete models throughout.
+
+有理复核可给对称整数 ppm 半径，默认速率分四段。仿射钟差公式配合
+有理状态误差估计速度。local 在每个时偏与速率矩形内分别求两端扫过
+区间的速度界，涉及均值导数的速率项仍取整个扫过窗。28 格和 x 镜像
+40 格、±1000 ppm，全局速度得 [9.999803,10.025476] nm 未决。局部速度
+使最大弦差由 0.014311 降至 0.010061 nm，得 [10.004054,10.025476] nm。
+±1500 ppm 时全局速度已得 [9.86443,9.92501] nm。固定参照窗与两模型，
+只检查对时钟假设的敏感性。

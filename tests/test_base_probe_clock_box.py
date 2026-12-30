@@ -31,3 +31,34 @@ class ApertureBox(unittest.TestCase):
         difference = np.diff(trace["areas"], axis=0).ravel()/width
         self.assertGreater(max(abs(difference)), 0)
         self.assertLess(max(abs(difference)), width*trace["speed_m_s"]+2*trace["error_m"])
+
+    def test_rational_clock_rectangle(self):
+        from benchmarks.base_probe_clock_box import clock
+        shifts, rates, tiles, factor = clock(4, 1000, 2)
+        self.assertEqual(len(tiles), 8)
+        self.assertEqual(set(rates), {Q(-1, 1000), Q(0), Q(1, 1000)})
+        self.assertEqual(max(shifts), Q(1, 50000))
+        self.assertGreater(factor, clock(4, 0, 2)[-1])
+        self.assertEqual(factor, 4*clock(8, 1000, 4)[-1])
+        with self.assertRaises(ValueError):
+            clock(4, -1, 2)
+
+    def test_affine_native_comparison(self):
+        result = study([(2, 1, "")], cells=1, divisions=1, rate_ppm=1000, rate_cells=1,
+                       green_bound=True)
+        self.assertLess(result["green_error_nm"], 1.e-9)
+        self.assertEqual(abs(result["witness_ppm"]), 1000.)
+        np.testing.assert_allclose(replay(result), result["witness_peaks_nm"], atol=1.e-6, rtol=0.)
+
+    def test_local_chords_use_interior_for_rate_only(self):
+        from benchmarks.base_probe_clock_box import clock, local_chords
+        from benchmarks.base_probe_wave_drag import EDGES
+
+        pieces = [(Q(0), Q(1, 2000), Q(0)), (Q(1, 2000), Q(1, 1000), Q(1)),
+                  (Q(1, 1000), Q(1, 200), Q(0))]
+        for ppm in (0, 1000):
+            shifts, rates, tiles, factor = clock(2, ppm, 2)
+            times = [[Q(t)*(1+r)+d for t in EDGES] for d, r in zip(shifts, rates, strict=True)]
+            margins = local_chords(pieces, tiles, shifts, rates, times)
+            self.assertLess(max(margins), factor*10**9)
+            self.assertEqual(min(margins) > 0, bool(ppm))

@@ -77,7 +77,7 @@ def study(n=26, k=2, mirror="", order=20, step_us=25., edges=EDGES, *, trace=Non
     last_sensor = np.array([Q(x)*SCALE for x in INITIAL]*(len(tip)//3), object)
     error = dict(displacement=Q(), velocity=Q(), mechanical_jumps=Q(), sensor=Q(), sensor_jumps=Q())
     areas = np.zeros((len(edges)-1, len(tip)), object)
-    separation = [0, 0, 0]
+    records = []
     powers = np.arange(1, order+2, dtype=object)
 
     def observe(left, right, count, index, gate, terms):
@@ -111,13 +111,16 @@ def study(n=26, k=2, mirror="", order=20, step_us=25., edges=EDGES, *, trace=Non
         residual[:, 1] += load @ (second-first)
         error["velocity"] += norm_bound(denom, residual)*im
         lag = Q()
+        separation = []
         for axis, time_constant in enumerate(tau):
             factor = h/time_constant
             r = derivative(y[axis::3])*factor.denominator
             difference = U[tip][axis::3]-y[axis::3]
-            separation[axis] = max(separation[axis], max(abs(difference).sum(1)))
+            separation.append(max(abs(difference).sum(1)))
             r -= difference*factor.numerator
             lag = max(lag, sum(Q(max(abs(row)), j+1) for j, row in enumerate(r.T))/factor.denominator)
+        if trace is not None:
+            records.append((start, start+h, separation))
         error["sensor"] += lag
         if gate >= 0:
             areas[gate] += h*(y @ np.array([Q(1, j) for j in powers], object))
@@ -126,9 +129,14 @@ def study(n=26, k=2, mirror="", order=20, step_us=25., edges=EDGES, *, trace=Non
     energy = (error["displacement"]+error["velocity"]+error["mechanical_jumps"])/SCALE
     component = ct*energy+(error["sensor"]+error["sensor_jumps"])/SCALE
     if trace is not None:
-        speed = root_upper(sum(((Q(x, SCALE)+ct*energy+component)/t)**2
-                               for x, t in zip(separation, tau, strict=True)))
-        trace.update(areas=areas/SCALE, error_m=root_upper(Q(3))*component, speed_m_s=speed)
+        def speed(separation):
+            return root_upper(sum(((Q(x, SCALE)+ct*energy+component)/t)**2
+                                  for x, t in zip(separation, tau, strict=True)))
+
+        pieces = [(a, b, speed(row)) for a, b, row in records]
+        peak = speed([max(axis) for axis in zip(*(r[-1] for r in records), strict=True)])
+        trace.update(areas=areas/SCALE, error_m=root_upper(Q(3))*component, speed_m_s=peak,
+                     piece_speeds=pieces)
     area_error = Q()
     for j, area in enumerate(areas):
         width = Q(edges[j+1])-Q(edges[j])
