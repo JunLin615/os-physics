@@ -71,6 +71,7 @@ def _uncertainty(C, U, rates, age, weights, phi, offsets, support, previous, cei
                 np.minimum(transition, 0.) @ previous[:, ::-1])
     final = transfer(np.exp(-age[0]*rates))
     integral = transfer(age[0]*phi[0])
+    delta = None
     if support is not None and len(offsets):
         lo, hi = support.T
         if np.any((lo < 0) | (lo > offsets) | (offsets > hi) | (hi > age[0, 0])):
@@ -95,17 +96,19 @@ def _uncertainty(C, U, rates, age, weights, phi, offsets, support, previous, cei
         if ceiling is not None:
             low, high = _limited_gap(lo, hi, offsets, rates, age, ceiling)
         first, last = weights[1:]*low, weights[1:]*high
+        delta = np.stack((np.minimum(first, last).sum(axis=0),
+                          np.maximum(first, last).sum(axis=0)))
         for result, a, b in ((final, first, last),
                              (integral, *(np.divide(-x, rates, out=np.zeros_like(x), where=rates != 0)
                                           for x in (first, last)))):
             bounds = np.column_stack((np.minimum(a, b).sum(axis=0),
                                       np.maximum(a, b).sum(axis=0)))
             result += np.maximum(U, 0.) @ bounds+np.minimum(U, 0.) @ bounds[:, ::-1]
-    return final, integral
+    return final, integral, delta
 
 
 def _evolve(capacity_J_K, conductance_W_K, initial_rise_K, duration_s,
-            offsets_s, impulses_J, support_s=None, previous=None, max_rate_per_s=None):
+            offsets_s, impulses_J, support_s=None, previous=None, max_rate_per_s=None, tape=None):
     n = len(initial_rise_K)
     if not n:
         raise ValueError("empty thermal system")
@@ -148,18 +151,62 @@ def _evolve(capacity_J_K, conductance_W_K, initial_rise_K, duration_s,
             previous = np.zeros((n, 2))
     bounds = None if previous is None else _uncertainty(
         C, U, rates, age, weights, phi, t, support_s, previous, max_rate_per_s)
-    return (end, integral, defect), bounds
+    if tape is not None:
+        tape.append((C, U, rates, np.exp(z[0]), dt*phi[0], None if bounds is None else bounds[2]))
+    return (end, integral, defect), None if bounds is None else bounds[:2]
 
 
-def solve(*, capacity_J_K, initial_rise_K, segments):
+def _readout(spec, history, tape, n):
+    """Reverse one signed channel before bounding pulse timing errors."""
+    if not isinstance(spec, dict) or not spec or set(spec)-{"end", "integral_per_s"}:
+        raise ValueError("supply end or integral_per_s weights per readout")
+    shape = (len(history), n)
+    def coefficients(key):
+        return _array(spec[key], shape, key) if key in spec else np.zeros(shape)
+    end = coefficients("end")
+    area = coefficients("integral_per_s")
+    value = 0.
+    separate = np.zeros(2)
+    for row, f, g in zip(history, end, area, strict=True):
+        for weights, name, interval in ((f, "end_rise_K", "end_range_K"),
+                                        (g, "integral_K_s", "integral_range_K_s")):
+            x = weights @ row[name]
+            value += x
+            if interval not in row:
+                separate += x
+                continue
+            pair = np.asarray(row[interval])
+            separate += np.maximum(weights, 0.) @ pair+np.minimum(weights, 0.) @ pair[:, ::-1]
+    future = np.zeros(n)
+    result = np.full(2, value)
+    for i in reversed(range(len(history))):
+        C, U, rates, terminal, integrated, delta = tape[i]
+        f, g = (future+end[i]) @ U, area[i] @ U
+        if delta is not None:
+            # For a fixed pulse mass and mean, integral and endpoint
+            # corrections have opposite signs and ratio -1/rate. Divide
+            # the small correction first to avoid amplifying a zero mode.
+            change = delta*f-np.divide(delta, rates, out=np.zeros_like(delta),
+                                        where=rates != 0)*g
+            result += np.sort(change, axis=0).sum(axis=1)
+        future = C @ (U @ (f*terminal+g*integrated))
+    return dict(instantaneous_K=float(value), range_K=result.tolist(),
+                separate_range_K=separate.tolist())
+
+
+def solve(*, capacity_J_K, initial_rise_K, segments, readouts=None):
     """Evolve signed rises above a fixed datum, with piecewise constant K."""
     if not segments:
         raise ValueError("at least one thermal segment required")
     state = initial_rise_K
     history = []
+    if readouts is not None and (not isinstance(readouts, dict) or not readouts
+                                 or any(not isinstance(k, str) or not k.strip() for k in readouts)):
+        raise ValueError("supply named readouts")
+    tape = [] if readouts else None
     previous = None
     for segment in segments:
-        values, ranges = _evolve(capacity_J_K, initial_rise_K=state, previous=previous, **segment)
+        values, ranges = _evolve(capacity_J_K, initial_rise_K=state, previous=previous, tape=tape, **segment)
         state, integral, defect = values
         history.append(dict(end_rise_K=state.tolist(), integral_K_s=integral.tolist(),
                             balance_error_J=defect.tolist()))
@@ -167,4 +214,7 @@ def solve(*, capacity_J_K, initial_rise_K, segments):
             previous, exposure = ranges
             history[-1].update(end_range_K=(state[:, None]+previous).tolist(),
                                integral_range_K_s=(integral[:, None]+exposure).tolist())
-    return dict(history=history)
+    result = dict(history=history)
+    if readouts:
+        result["readouts"] = {k: _readout(v, history, tape, len(state)) for k, v in readouts.items()}
+    return result

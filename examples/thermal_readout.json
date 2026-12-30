@@ -1,0 +1,15 @@
+{
+  "kind": "thermal_pulses",
+  "metadata": {"source":"synthetic heat balance and two temperature snapshots"},
+  "capacity_J_K": [[2]],
+  "initial_rise_K": [0],
+  "segments": [
+    {"duration_s":1, "conductance_W_K":[[2]], "offsets_s":[0.5],
+     "impulses_J":[[2]], "support_s":[[0,1]], "max_rate_per_s":[2]},
+    {"duration_s":1, "conductance_W_K":[[4]], "offsets_s":[], "impulses_J":[]}
+  ],
+  "readouts": {
+    "deposited_over_capacity":{"end":[[0],[1]],"integral_per_s":[[1],[2]]},
+    "cooling":{"end":[[1],[-1]]}
+  }
+}
