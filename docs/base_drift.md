@@ -5005,3 +5005,38 @@ continuous timing bound or new holdout.
 48 格标称八窗事后均在 10 nm 内。第七窗双边同迟 50 µs 时误差
 +9.678 nm，再将关窗提前 100 µs 则为 +10.466 nm。相邻窗共享移动
 后的边缘。仅作离散情景检查，未证明连续时钟界，也没有新留出。
+
+### Recheck the fourth pulse with larger stress spaces / 第四次脉冲的应力空间加密
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.base_probe_cross_holdout continuum --stress-order 4 |
+  python -Werror -m benchmarks.base_probe_cross_holdout clock
+```
+
+Keep the cubic trial, two steps/ms, lag, static fan and synthetic pulse
+fixed. For each local time polynomial, use Airy and mixed potentials
+with tensor indices 0 through 3. These give symmetric divergence-free
+stresses with zero free traction. Scale each vector to primitive integer
+coefficients. The numerical pseudoinverse only proposes coefficients.
+After rounding them to rationals, reconstruct the correction C exactly.
+For stress discrepancy S, subtract the positive part of
+2〈S,C〉−〈C,C〉 using the isotropic compliance majorant and Legendre
+weights, including 1/(2t+1) for time degree t. A poor proposal can lose
+sharpness. The uncorrected stress is always available.
+
+Without the flag the original second-order exact projection applies.
+The nominal final y interval changes from [8.45,149.73] to approximately
+[28.498,129.680] µm. With independent ±50 µs shifts it becomes
+[24.956,133.949] µm. The other five signs remain unresolved. This
+post hoc continuum check leaves the finite 10 nm comparison failed.
+
+保持三阶位移试探、每毫秒两步、滞后、静力扇形应力及合成输入不变。
+每个局部时间阶次使用各方向指标 0 至 3 的艾里及混合势，产生对称、
+无散度且自由面零牵引的应力。逐个向量约为互素整数系数。数值伪逆
+仅提议系数，转成有理数后精确重建修正 C。对原应力差 S 以上述
+各向同性柔度上界和勒让德权重计算余功减少量，只扣除正值，包含
+时间 t 阶的 1/(2t+1) 权重。默认仍用二阶精确投影。末窗 y 的标称
+区间收窄至约 [28.498,129.680] µm，开闭窗独立偏移 ±50 µs 时约为
+[24.956,133.949] µm。其余五项符号仍未决。此事后复核保留原有限
+模型 10 nm 比较失败。
