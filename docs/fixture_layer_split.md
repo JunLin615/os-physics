@@ -1313,3 +1313,71 @@ On the same stack, single-shift estimates at 10 and 12 are
 同一环境平移 10 和 12 单独估计为 8.68 × 10⁻⁴ 和 1.59 × 10⁻⁵ nrad/K，
 组合后重复像估计为 9.44 × 10⁻¹⁴ nrad/K，但 12、16 阶结果分别为
 −21.639972307 和 −21.639972445 nrad/K，两阶差仍超过重复像估计。
+
+### Finite Euler sums / 有限欧拉求和
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.fixture_ramp_euler --orders 12 16 20 28 36
+python -Werror -m benchmarks.fixture_ramp_laplace --orders 16 28 --lower-shift 10 --steps 64
+```
+
+Use the previous symmetric model with bulk stiffness H, support
+stiffness S ≤ Ω² M and damping αM + βH, α ≥ 0, β > 0.
+Estimate Ω² by the largest absolute row sum of S divided row by row
+by the mass diagonal and then by the smallest eigenvalue of the
+diagonally normalized local P2 mass. Assembly and restriction to free
+coordinates preserve the local lower inequality for M.
+
+For a complex vector of unit mass norm let b and w be its quadratic
+forms in H and S. Divide its dynamic stiffness by 1+βs. For y = Im s > 0,
+
+```
+Im [ b + (s²+αs+w)/(1+βs) ]
+  = (y/β) [1 + (αβ−1−β²w)/|1+βs|²].
+```
+
+Hence for y² > Ω² + β⁻² the original dynamic stiffness has modulus
+at least y² g(y), g(y)=1−(Ω²+β⁻²)/y². This bounds the inverse in mass
+coordinates because every normalized quadratic form obeys the same
+lower bound. The primitive transform is analytic there and bounded
+by C/(y⁵ g(y)), C the two mass-dual norms of p and F multiplied
+together and divided by T.
+
+Euler averaging of partial sums ending at n through 2n applies the
+binomial weights to their alternating remainders. Reindex the tails.
+The result is an alternating sum starting at j=n+1 of nth forward
+differences divided by 2ⁿ, up to sign. For index k ≥ j, integrate the
+nth derivative over n unit steps. On every such center use Cauchy's
+estimate with radius r k in **index** units, r=n/(n+5) by default.
+The minimum imaginary frequency there is yₖ=(1−r)kπ/t. Bound each
+term by n! C / [(2rk)ⁿ yₖ⁵ g(yⱼ)]. If g(yⱼ) ≤ 0 report unresolved.
+Sum by the first term times 1+j/(n+4) using an integral, then scale
+by exp(shift)/t. Combine edges and shifts with absolute weights.
+
+以上模型要求对称，实体刚度 H，支承刚度 S ≤ Ω² M，阻尼 αM + βH，
+α 非负且 β 为正。对支承绝对行和逐行除以质量对角，再除以对角归一化
+单元质量矩阵的最小特征值，取最大值估计 Ω²。单元质量下界在组装和
+截取自由度后仍成立。质量范数为一的复向量，其 H、S 二次型为 b、w。
+动态刚度除以 1+βs 后虚部如上。若 g(y) 为正，原动态刚度二次型的模
+至少为 y²g(y)，由此得质量坐标下的逆范数界，累积量变换模至多
+C/(y⁵ g(y))。C 为测量与载荷的质量对偶范数之积除以 T。
+
+对 n 至 2n 项末端的交错余项作二项权平均，重排为从 j=n+1 起的
+n 阶前向差分交错和，系数绝对值 2⁻ⁿ。差分化为导数在 n 个单位
+区间上的积分。第 k 项在各积分中心按索引半径 rk 作柯西估计，
+默认 r=n/(n+5)，圆盘内最低虚频 yₖ=(1−r)kπ/t。若 g(yⱼ) 非正则
+未决。否则按上式逐项取界，利用 k 的 −(n+5) 次方衰减，首项乘
+1+j/(n+4) 控制总和，再乘 exp(shift)/t。两端与两档按绝对权合并。
+
+On the same stack paired 16 and 28 give −21.639972444944 and
+−21.639972444976 nrad/K. Paired Euler estimates at 16, 28 and 36
+are 2.75 × 10⁻³, 4.57 × 10⁻¹² and 6.43 × 10⁻¹⁸ nrad/K, separate
+from the image estimate of 9.44 × 10⁻¹⁴. These estimates use floating
+norms and the symmetric idealization. Assembly asymmetry and rounding
+in all solves and sums remain unbounded.
+
+同一环境 16、28 阶双平移结果 −21.639972444944 和 −21.639972444976
+nrad/K。16、28、36 阶组合欧拉截断估计 2.75 × 10⁻³、4.57 × 10⁻¹²、
+6.43 × 10⁻¹⁸ nrad/K，另有重复像估计 9.44 × 10⁻¹⁴。范数按浮点
+估计，模型假设对称，未约束组装非对称性与求解、求和的舍入。
