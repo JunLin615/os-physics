@@ -34,3 +34,24 @@ class FailedIteration(unittest.TestCase):
         trial = compare(**request)["trials"][0]
         for key in ("trace_Pa", "heat_trace_W", "contact_trace_W"):
             self.assertEqual(len(trial["failed_iteration"][key]), 2)
+
+    def test_failed_later_step_keeps_only_prior_diagnostics(self):
+        request = case()
+        model = request["model"]
+        model["times_s"].append(2*model["times_s"][1])
+        model["stop_feedback"]["max_iterations"] = 1
+        result = compare(**request)
+        later, early = result["trials"]
+        self.assertEqual(later["failed_iteration"]["interval"], 1)
+        self.assertEqual(early["failed_iteration"]["interval"], 0)
+        self.assertNotIn("prior_iterations", early)
+        self.assertNotIn("accepted_iterations", later)
+        self.assertFalse(result["complete"])
+        self.assertLess(later["prior_iterations"][0]["trace_Pa"][0], .01)
+        self.assertGreater(later["failed_iteration"]["trace_Pa"][0], 1e6)
+        model["stop_feedback"]["max_iterations"] = 30
+        solved = compare(**request)["trials"][0]
+        self.assertEqual(later["prior_iterations"], solved["accepted_iterations"][:1])
+        model["stop_feedback"]["max_iterations"] = 1
+        request.pop("iteration_traces")
+        self.assertNotIn("prior_iterations", compare(**request)["trials"][0])

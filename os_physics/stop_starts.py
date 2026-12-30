@@ -156,6 +156,8 @@ def _compare(case, initial_Pa, assembly=True, watch=None, capture=None, area=Fal
             trial["unresolved"] = str(exc)
             if traces and isinstance(exc, IterationLimit):
                 trial["failed_iteration"] = _history(exc.interval, exc.history)
+                if getattr(exc, "previous", None):
+                    trial["prior_iterations"] = [_history(j, row) for j, row in enumerate(exc.previous)]
             continue
         fields = result if assembly else result["fields"]
         if i == 0 and capture is not None:

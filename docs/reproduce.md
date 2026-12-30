@@ -1800,8 +1800,10 @@ python -m benchmarks.shoe_failure_trace | python -m os_physics --analysis stop_s
 On fixed grids without restart or halvings, set `iteration_traces` to
 true to keep pressure mismatches in Pa and any enabled reversible and
 contact power mismatches in W. Complete trials list accepted intervals.
-An exhausted local iteration reports only the failed interval, indexed
-from zero. Nonfinite trace entries are null. Other errors may have no
+An exhausted local iteration reports the failed interval, indexed
+from zero. If earlier intervals were accepted, `prior_iterations`
+keeps their diagnostic traces separately. No comparison field or
+restart state is supplied for this incomplete trajectory. Nonfinite trace entries are null. Other errors may have no
 trace. Failed trials remain unresolved and supply no comparison field.
 The option is off by default.
 
@@ -1811,7 +1813,8 @@ on update 80. The scalar escape count belongs to a separate calculation.
 
 固定网格、不重启也不逐次减半时，可设 iteration_traces 为 true，
 保留压力差（Pa）和已启用的可逆功率、接触功率差（W）。成功试算列出
-各接受区间。局部迭代耗尽只报失败区间，从零编号。非有限项用 null，
+各接受区间。局部迭代耗尽报告失败区间，从零编号。若此前已接受若干步，prior_iterations
+另存其迭代诊断，不提供重启场。非有限项用 null，
 其他失败可能没有轨迹。失败仍为未决且不提供比较场，默认关闭。上文
 无暖根的合成步长，第一档接受 0.000847764 Pa，收紧后第 80 轮
 0.000847770 Pa 仍未决。标量退出轮数另算。
