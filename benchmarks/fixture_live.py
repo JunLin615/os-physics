@@ -39,7 +39,7 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
               density=None, alpha_per_s=0., beta_s=0., max_updates=16, pressure_depth=None,
               impulse_depth=None, defect_tolerance_N=None, heat_depth=None, heat_order=None,
               heat_space_order=None, front_depth=0, heat_moments=False, local_heat=False,
-              max_front_depth=None):
+              max_front_depth=None, first_pulse_J=None, thermal_trace=None):
     """Iterate pressure with implicit Euler or use frozen cooling and exponential samples."""
     if (mass not in ("lumped", "consistent") or type(frozen) is not bool
             or any(type(k) is not int or k < 1 for k in (steps, max_iterations))
@@ -91,6 +91,13 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
     C = consistent(cells, capacity) if mass == "consistent" else diags(capacity)
     top = np.flatnonzero(xyz[:, 2] == SIZE[2])
     free = np.setdiff1d(np.arange(len(xyz)), top)
+    if thermal_trace is not None and order is None:
+        raise ValueError("thermal trace requires moving heat integration")
+    if first_pulse_J is not None:
+        pulse = np.asarray(first_pulse_J, dtype=float)
+        if (exponential or pulse.shape != capacity.shape or not np.isfinite(pulse).all()
+                or pulse[top].any()):
+            raise ValueError("implicit pulse needs finite free-node energies")
     coords = np.asarray(mesh(solid, SIZE, "bench")["nodes_m"])
     transfer = basis(coords, counts, "P1")
     observe = basis(stations(), counts, "P1")
@@ -139,6 +146,8 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
                   bath_K=bath_K, mass=mass, frozen=frozen, steps=steps, duration_s=duration_s,
                   tolerance_K=tolerance_K, stations_m=stations().tolist(), history=rows)
 
+    if first_pulse_J is not None:
+        result["first_pulse_J"] = pulse.tolist()
     if heat_order is not None:
         result["heat_order"] = heat_order
     if heat_space_order is not None:
@@ -239,6 +248,8 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
             depth = front_depth
             operator = partial(temporal_robin, depth=depth)
         rhs = load+C @ t/dt
+        if step == 1 and first_pulse_J is not None:
+            rhs = rhs+pulse/dt
         guess = t
         # Seed each coupled step with the previously accepted endpoint pressure.
         robin, history_load = law[2], np.zeros_like(t)
@@ -297,6 +308,9 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
                         exchange["required_J"] = dt*(rhs-system @ new)
                     if heat_moments:
                         exchange["moving_moment_Jm"] = (energy @ (xyz[:, :2]-[.018, 0.])).tolist()
+                if thermal_trace is not None:
+                    thermal_trace.append(dict(start=t, end=new, free=free, observe=observe,
+                                              old=old, robin=robin, system=system, rate=C/dt))
                 t = new
                 record(step, updated[1].sum(), iterations=iteration, last_update_K=mismatch,
                        residual_W=np.max(abs(residual)), **exchange)
