@@ -102,3 +102,45 @@ class CommonHeat(unittest.TestCase):
             self.assertAlmostEqual(q.sum(), work.sum(), delta=1e-15)
             errors.append(abs(q @ sheet[:, 0]/q.sum()-mean))
         self.assertLess(errors[1], errors[0]/5)
+
+    def test_exchange_at_identical_uncertain_deposits(self):
+        from itertools import product
+        from unittest.mock import patch
+
+        fixtures.PressureHeating.setUpClass()
+        a, b = fixtures.PressureHeating.rows
+        paths = {"static": [a, a, a], "moving": [a, b, a]}
+
+        def evaluate(bias, radius):
+            def heat(yz, faces, plate, *args, **kw):
+                d = bias[len(plate)-2]
+                return dict(moving_platen_bins_J_m2=[[1.+d, 1.-d, 0., 0.]],
+                            moving_radius_J_m2=[[radius, radius, 0., 0.]])
+            with patch("benchmarks.shoe_partner_common_heat.trace", side_effect=heat):
+                return compare(paths, bins=1, share=.3, order=2)["pairs"][0]
+
+        # Perturb the same deposits on both histories. Forward replays at
+        # the four vertices give the support of this two-bin rectangle.
+        pair = evaluate([0., 0.], .5)
+        out = pair["shoe_out_change_J"]
+        extreme = max(abs(evaluate(p, 0.)["shoe_out_change_J"]-out)
+                      for p in product([-.5, .5], repeat=2))
+        self.assertGreater(extreme, 1e-12)
+        self.assertLess(extreme, pair["independent_radius_J"])
+        for when in ("first", "last"):
+            self.assertAlmostEqual(pair[f"exchange_{when}_J"], out, delta=1e-18)
+            self.assertAlmostEqual(pair[f"exchange_{when}_radius_J"], extreme, delta=1e-18)
+            self.assertAlmostEqual(pair[f"source_{when}_J"], 0., delta=1e-18)
+
+    def test_swap_order_closes(self):
+        fixtures.PressureHeating.setUpClass()
+        a, b = fixtures.PressureHeating.rows
+        c = copy.deepcopy(b)
+        c["partner"]["platen_xyz_m"][:, 1] += 1e-6
+        paths = {"base": [a, b, a], "offset": [a, c, a]}
+        pair, = compare(paths, bins=1, share=0., order=2)["pairs"]
+        self.assertLess(pair["closure_J"], 1e-17)
+        self.assertLess(pair["source_first_J"], 0.)
+        self.assertGreater(pair["exchange_last_J"], pair["exchange_last_radius_J"])
+        self.assertGreater(pair["source_first_radius_J"], abs(pair["source_first_J"]))
+        self.assertNotEqual(pair["exchange_first_J"], pair["exchange_last_J"])
