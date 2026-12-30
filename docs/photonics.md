@@ -1539,3 +1539,14 @@ The thermal schedule and time constants are downstream assumptions.
 (4,4) mW/K、共享波形时，末值与曝光温差范围相交，但曝光均值减末值
 在 [43.302,48.608] µK 内。换成 (4,12) mW/K 后为 [55.761,73.117] µK。
 光束等效能量见上，热输入时序与时间常数均由下游假设。
+
+With the same events run
+`python -Werror -m benchmarks.beam_asymmetric --exposure-s .001 .002 --reference-s 0 .001 < ../events.json`.
+For the shared waveform the second millisecond mean minus the first
+is enclosed by [86.454, 97.043] µK for (4,4) mW/K and
+[111.187, 145.801] µK for (4,12) mW/K. These synthetic results use the
+same two pulse energies. They compare post-heating shutters only.
+
+用相同事件执行上式。共享波形时，停热第二毫秒平均温差减去首毫秒
+平均温差，浴热导 (4,4) mW/K 得 [86.454, 97.043] µK，(4,12) mW/K
+得 [111.187, 145.801] µK。沿用两束合成输入能量，只比较停热后曝光。

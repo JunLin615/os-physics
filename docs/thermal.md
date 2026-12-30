@@ -1883,3 +1883,21 @@ Here the separate windows survive. The contrast still misses by
 11/8192 J s for readout and 55/16384 J s for space.
 本合成例两窗单独均未排除。组合扣除上述漂移、读出与空间预算后
 仍差约 103/16384 J s。
+
+### Compare two exposures / 同一历程的两次曝光
+
+In `examples/pulse_pair.json`, keep the shared flag in pair_reference,
+set exposure_s to [0.001, 0.002] and reference_s to [0, 0.001]. Inspect
+`pair_reference/exposure_minus_reference_K`. Both windows use seconds
+after heating stops. Subtract the reference mean of T1−T2 from the
+exposure mean on **one** admissible pulse history. The windows may overlap.
+For identical windows the result is exactly zero. For unequal rates,
+enclose each gate gain separately on a modal rate interval and subtract
+before integrating over uncertain source times. A difference of two
+gains need not be monotone. This does not include timing error.
+
+在上述算例 pair_reference 内保留 shared，设置 exposure_s 和 reference_s
+如上。两窗都以停热时刻为零点，单位秒。输出同一允许脉冲历程上两窗
+T1−T2 均值之差，前者减后者。允许交叠，相同窗差恒为零。对不等速率，
+先在模态速率区间内分别包住两窗增益，作差后再对热源时间不确定性
+积分。增益之差未必单调。未计时钟误差。

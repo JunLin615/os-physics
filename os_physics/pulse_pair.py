@@ -5,7 +5,8 @@ from .pulse_reference import _decay, _number, _outward, _single_rate
 
 
 def asymmetric_pair(capacity_J_K, bath_W_K, link_W_K, duration_s, offsets_s,
-                    impulses_J, support_s, max_rate_per_s, *, shared=False, exposure_s=None):
+                    impulses_J, support_s, max_rate_per_s, *, shared=False, exposure_s=None,
+                    reference_s=None):
     """Enclose the end temperature difference T1−T2 for bounded positive pulses."""
     c, d = map(_number, capacity_J_K)
     b, e = map(_number, bath_W_K)
@@ -46,6 +47,8 @@ def asymmetric_pair(capacity_J_K, bath_W_K, link_W_K, duration_s, offsets_s,
     combined = _modal_bounds(c, d, p, q, h, t, pulses, shared, storage) if gamma else storage
     result = dict(uncorrected_K=_outward(base), correction_K=_outward(correction),
                   end_difference_K=storage, modal_difference_K=combined)
+    if reference_s is not None and exposure_s is None:
+        raise ValueError("reference_s requires exposure_s")
     if exposure_s is not None:
         from ._shared_pulse import _mul
 
@@ -68,6 +71,24 @@ def asymmetric_pair(capacity_J_K, bath_W_K, link_W_K, duration_s, offsets_s,
                                    (start, stop), subtract_end=True)
         result["exposure_difference_K"] = mean
         result["exposure_minus_end_K"] = change
+        if reference_s is not None:
+            if not isinstance(reference_s, (list, tuple)) or len(reference_s) != 2:
+                raise ValueError("reference_s needs two times")
+            a, b = map(_number, reference_s)
+            if not 0 <= a < b:
+                raise ValueError("reference_s needs 0 <= start < stop")
+            if (a, b) == (start, stop):
+                contrast = (0., 0.)
+            elif not gamma:
+                lo, hi = _gate(k, a, b)
+                contrast = _outward(_mul(base, (factor[0]-hi, factor[1]-lo)))
+            else:
+                # Both averages are in the same energy interval.
+                width = Q(energy[1])-Q(energy[0])
+                contrast = _modal_bounds(c, d, p, q, h, t, pulses, shared,
+                                         _outward((-width, width)), (start, stop),
+                                         reference=(a, b))
+            result["exposure_minus_reference_K"] = contrast
     return result
 
 
@@ -88,7 +109,7 @@ def _kernel(k, loss, age):
 
 
 def _modal_bounds(c, d, p, q, h, t, pulses, shared, independent, exposure=None,
-                  *, subtract_end=False):
+                  *, subtract_end=False, reference=None):
     """Use pointwise exponential envelopes to preserve a common waveform."""
     from math import isqrt
     from ._shared_pulse import _bounds, _mul, _point, _put
@@ -124,9 +145,13 @@ def _modal_bounds(c, d, p, q, h, t, pulses, shared, independent, exposure=None,
             if exposure is not None:
                 # The mean decay decreases with rate for all s >= 0.
                 # Subtract before integrating over uncertain pulse times.
-                shift = int(subtract_end)
-                weight = _mul(weight, (_gate(upper, *exposure)[0]-shift,
-                                       _gate(rate, *exposure)[1]-shift))
+                # A difference of two means need not be monotone in rate.
+                low = high = int(subtract_end)
+                if reference is not None:
+                    low = _gate(upper, *reference)[0]
+                    high = _gate(rate, *reference)[1]
+                weight = _mul(weight, (_gate(upper, *exposure)[0]-high,
+                                       _gate(rate, *exposure)[1]-low))
             _put(field, rate, _mul(amplitude, weight))
 
     limits = list(independent)
@@ -144,8 +169,11 @@ def _modal_bounds(c, d, p, q, h, t, pulses, shared, independent, exposure=None,
 
 def from_segment(capacity, initial, segments, spec):
     """Use the actual stored matrices after thermal_pulses input validation."""
-    if not isinstance(spec, dict) or set(spec) not in ({"shared"}, {"shared", "exposure_s"}):
+    if not isinstance(spec, dict) or set(spec) not in (
+            {"shared"}, {"shared", "exposure_s"}, {"shared", "exposure_s", "reference_s"}):
         raise ValueError("pair_reference requires a shared flag")
+    if "reference_s" in spec and spec["reference_s"] is None:
+        raise ValueError("reference_s needs two times")
     if "exposure_s" in spec and spec["exposure_s"] is None:
         raise ValueError("exposure_s needs two times")
     if len(initial) != 2 or any(initial) or len(segments) != 1:
