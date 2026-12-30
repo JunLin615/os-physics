@@ -1,0 +1,48 @@
+import unittest
+
+import numpy as np
+from scipy.integrate import quad
+
+from os_physics.fin import solve
+
+
+class FinSensor(unittest.TestCase):
+    def test_exact_modal_resonance(self):
+        t = np.array([0., .05, .13, 1., 3.])
+        r = .1*(np.pi/2)**2+.2
+        for beta in (r, np.nextafter(r, 0.), np.nextafter(r, np.inf)):
+            probe = dict(lag_s=1/beta, initial_K=298., modes=8)
+            y = solve(t, np.full_like(t, 300.), 1., .5, .1, .2, 300., 300., [2.],
+                      thermometer=probe)["thermometer"]
+            expected = 300+np.exp(-r*t)*(-2+np.sqrt(2.)*r*t)
+            np.testing.assert_allclose(y["indicated_K"], expected, rtol=0., atol=1e-12)
+            self.assertEqual(max(y["truncation_K"]), 0.)
+
+    def test_quadrature_of_image_solution(self):
+        t = np.array([0., .1, .3, .8])
+        a = np.array([2., -1., .5, 3.])
+        lag = .18
+        def field(x):
+            # Insert x on its linear boundary segment, discard the future.
+            mask = t < x
+            times = np.r_[t[mask], x]
+            values = np.r_[a[mask], np.interp(x, t, a)]
+            return solve(times, values, 1., .24, .13, .7, 0., .4, [.2], image_pairs=2)["temperature_K"][-1]
+        expected = -.1*np.exp(-t[-1]/lag)+quad(
+            lambda x: field(x)*np.exp((x-t[-1])/lag)/lag, 0., t[-1],
+            points=t[1:-1], epsabs=1e-9)[0]
+        for modes in (4, 64, 2048):
+            probe = dict(lag_s=lag, initial_K=-.1, modes=modes)
+            y = solve(t, a, 1., .24, .13, .7, 0., .4, [.2], thermometer=probe)["thermometer"]
+            self.assertLess(abs(y["indicated_K"][-1]-expected), y["radius_K"][-1])
+        self.assertLess(abs(y["indicated_K"][-1]-expected), 1e-8)
+
+    def test_constant_and_errors(self):
+        t = np.array([0., .4, 1.])
+        probe = dict(lag_s=.2, initial_K=305., initial_error_K=.3)
+        y = solve(t, np.full_like(t, 305.), 1., .3, .1, 0., 300., 305.,
+                  boundary_error_K=.1, thermometer=probe)["thermometer"]
+        np.testing.assert_allclose(y["indicated_K"], 305.)
+        np.testing.assert_allclose(y["radius_K"], .1+.2*np.exp(-5*t))
+        with self.assertRaises(ValueError):
+            solve(t, t, 1., .3, .1, 0., 0., 0., thermometer=dict(probe, modes=0))

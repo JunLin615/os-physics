@@ -71,9 +71,54 @@ def _direct(t, a, L, d, alpha, gamma, pairs):
     return result
 
 
+def _thermometer(t, a, L, d, alpha, gamma, u, initial_modes, ambient, field_error, boundary_error,
+                 *, lag_s, initial_K, modes=256, initial_error_K=0.):
+    """Filter a continuous modal solution, lifting the steady boundary response."""
+    from scipy.special import exprel
+    from ._grid_probes import _cascade, _ramp
+
+    if (not 0 < lag_s < math.inf or not math.isfinite(initial_K)
+            or type(modes) is not int or modes < 1 or not 0 <= initial_error_K < math.inf):
+        raise ValueError("check thermometer lag, initial temperature, error and mode count")
+    beta = 1/lag_s
+    mu = math.sqrt(gamma/alpha)
+    steady = math.exp(-mu*d)*(1+math.exp(-2*mu*(L-d)))/(1+math.exp(-2*mu*L))
+    q = (np.arange(modes)+.5)*math.pi/L
+    rate = gamma+alpha*q*q
+    weights = 2*alpha*q*np.sin(q*d)/(L*rate)
+    # Each normalized thermal mode minus a, and its zero-start filtered value.
+    x = u*rate/(alpha*q*q)-a[0]
+    y = np.zeros_like(x)
+    filtered = 0.
+    signal = (initial_K-ambient)*np.exp(-beta*t)
+    tail = np.zeros_like(t)
+    first = (modes+.5)*math.pi/L
+    jump = abs(u-a[0])+abs(u)*gamma/(alpha*first**2)
+    slew = 0.
+    for i, dt in enumerate(np.diff(t)):
+        change = a[i+1]-a[i]
+        slope = change/dt
+        old, mixed, step = _cascade(rate*dt, beta*dt)
+        y = old*y+mixed*x-step*(slope/rate)
+        x = np.exp(-rate*dt)*x-change*exprel(-rate*dt)
+        filtered += (a[i]-filtered)*(-math.expm1(-beta*dt))+change*_ramp(beta*dt)
+        signal[i+1] += steady*filtered+weights@y
+        slew = max(slew, abs(slope))
+        tail[i+1] = (beta*jump+slew)*L**2/(math.pi**3*alpha*modes**2)
+    for n, value in enumerate(initial_modes):
+        frequency = (n+.5)*math.pi/L
+        pole = gamma+alpha*frequency**2
+        z = np.minimum(beta, pole)*t
+        signal += value*np.sin(frequency*d)*np.exp(-z)*(beta*t)*exprel(-abs(beta-pole)*t)
+    radius = (tail+initial_error_K*np.exp(-beta*t)
+              +(field_error+boundary_error)*(-np.expm1(-beta*t)))
+    return dict(indicated_K=(ambient+signal).tolist(), modes=modes,
+                truncation_K=tail.tolist(), radius_K=radius.tolist())
+
+
 def solve(times_s, boundary_K, length_m, position_m, diffusivity_m2_s, loss_per_s,
           ambient_K, initial_K, initial_modes_K=(), initial_error_K=0.,
-          boundary_error_K=0., image_pairs=4, clock_Hz=None):
+          boundary_error_K=0., image_pairs=4, clock_Hz=None, thermometer=None):
     """Read a fixed internal point at the knots of a linear boundary history."""
     t, a, modes = [np.asarray(x, float) for x in (times_s, boundary_K, initial_modes_K)]
     if (t.ndim != 1 or len(t) < 2 or t[0] != 0 or not np.all(np.diff(t) > 0)
@@ -106,6 +151,10 @@ def solve(times_s, boundary_K, length_m, position_m, diffusivity_m2_s, loss_per_
     start *= decay
     radius = (tail*(np.maximum.accumulate(abs(a))+abs(u)*decay)
               + boundary_error_K + initial_error_K*decay)
-    return dict(temperature_K=(ambient_K+boundary+start).tolist(),
-                boundary_rise_K=boundary.tolist(), initial_rise_K=start.tolist(),
-                radius_K=radius.tolist())
+    result = dict(temperature_K=(ambient_K+boundary+start).tolist(),
+                  boundary_rise_K=boundary.tolist(), initial_rise_K=start.tolist(),
+                  radius_K=radius.tolist())
+    if thermometer is not None:
+        result["thermometer"] = _thermometer(t, a, L, d, alpha, gamma, u, modes, ambient_K,
+                                             initial_error_K, boundary_error_K, **thermometer)
+    return result
