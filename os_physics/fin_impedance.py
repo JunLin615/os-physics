@@ -35,13 +35,14 @@ def _wire(s, b, mass, side):
     return b*z/np.tanh(z)
 
 
-def _impedance(s, k, c, h, dx, capacities, wires, links):
+def _impedance(s, k, c, h, dx, capacities, wires, links, *, report=False):
     """Condense each interval exactly, retaining both endpoints and all beads."""
     leads = np.array([_wire(s, *wire) for wire in wires])
     n = len(dx)+1
     ports = [0, n-1, *range(n, n+len(leads))]
     Y = np.zeros((n+len(leads),)*2, dtype=complex)
     Y[n:, n:] = np.diag(capacities*s + leads + links.sum(axis=0))
+    segments = []
     for j, (d, g) in enumerate(zip(dx, links)):
         total = (h+s*c)*d + g.sum()
         z = np.sqrt(total*d/k)
@@ -50,22 +51,91 @@ def _impedance(s, k, c, h, dx, capacities, wires, links):
         # k*z/(d*sinh(z)), avoiding overflow in long thermal spans.
         cross = (k/d)*2*z*np.exp(-z)/(-np.expm1(-2*z))
         both = slice(j, j+2)
-        Y[both, both] += cross*np.array([[1, -1], [-1, 1]]) + total*f*np.eye(2)
+        ends = cross*np.array([[1, -1], [-1, 1]]) + total*f*np.eye(2)
+        Y[both, both] += ends
         Y[both, n:] -= f*g
         Y[n:, both] -= f*g[:, None]
-        Y[n:, n:] -= ((1-2*f)/total)*np.outer(g, g)
+        feedback = ((1-2*f)/total)*np.outer(g, g)
+        Y[n:, n:] -= feedback
+        if report:
+            segments.append((ends, f*g, np.diag(g)-feedback))
     sources = np.eye(len(Y))[:, ports]
     try:
-        return np.linalg.solve(Y, sources)[ports]
+        fields = np.linalg.solve(Y, sources)
     except np.linalg.LinAlgError as error:
         raise ArithmeticError("unresolved port admittance") from error
+    if not report:
+        return fields[ports]
+    losses = []
+    beads = fields[n:]
+    for j, (ends, coupling, diagonal) in enumerate(segments):
+        temp = fields[j:j+2]
+        flux = ends@temp - coupling@beads
+        heat = diagonal@beads - np.outer(coupling,temp.sum(axis=0))
+        losses.append(((temp.conj()*flux).sum(axis=0)+(beads.conj()*heat).sum(axis=0)).real)
+    return fields[ports], losses
 
 
-def solve(*, length_m, axial_W_m_K, capacity_J_m_K, side_W_m_K, probes, frequency_Hz):
+def _uncertainty(probes, ranges):
+    if not isinstance(ranges, list) or len(ranges) != len(probes):
+        raise ValueError("supply one range dictionary per probe")
+    keys = {"contact_W_K", "capacity_J_K", "lead_W_K", "lead_capacity_J_K", "lead_side_W_K"}
+    result = []
+    for probe, bounds in zip(probes, ranges):
+        if not isinstance(bounds, dict) or set(bounds)-keys:
+            raise ValueError("unknown probe uncertainty")
+        rates = dict.fromkeys(keys, 0.)
+        for key, interval in bounds.items():
+            lo, hi = _array(interval)
+            nominal = probe.get(key,0.)
+            if not 0 < lo <= nominal <= hi:
+                raise ValueError("ranges must be positive and contain nominal parameters")
+            rates[key] = max(nominal-lo, hi-nominal)/nominal
+        result.append(rates)
+    return result
+
+
+def _radius(s, z, losses, geometry, rates, probes, ranges):
+    """Energy estimate for the first variation and exact resolvent remainder."""
+    omega = abs(s)
+    capacity, wires = geometry[4:6]
+    energy = np.zeros(len(z))
+    for link, loss in zip(geometry[-1],losses):
+        weight = max((rates[i]["contact_W_K"] for i in np.flatnonzero(link)), default=0.)
+        energy += weight*loss
+    eta = 0.
+    for i, (wire,r) in enumerate(zip(wires, rates)):
+        for key, (lo, hi) in ranges[i].items():
+            if omega or key not in {"capacity_J_K","lead_capacity_J_K"}:
+                eta = max(eta, r[key]*probes[i][key]/lo)
+        y = _wire(s, *wire)
+        axial = max(r["lead_W_K"],r["lead_side_W_K"])
+        factor = (axial*y.real + r["lead_capacity_J_K"]*y.imag
+                  + r["capacity_J_K"]*omega*capacity[i])
+        energy += factor*abs(z[2+i])**2
+    if np.any(energy < 0):
+        raise ArithmeticError("unresolved local energy estimate")
+    return np.sqrt(np.outer(energy, energy))*(1+np.sqrt(2)*eta)
+
+
+def solve(*, length_m, axial_W_m_K, capacity_J_m_K, side_W_m_K, probes, frequency_Hz, probe_ranges=None):
     """Return real and imaginary impedance matrices, ports left, tip, then beads."""
     geometry = _geometry(length_m, axial_W_m_K, capacity_J_m_K, side_W_m_K, probes)
     freq = _array(frequency_Hz)
     if not len(freq) or min(freq) < 0:
         raise ValueError("supply one or more nonnegative frequencies in Hz")
-    Z = np.array([_impedance(2j*np.pi*f, *geometry) for f in freq])
-    return dict(frequency_Hz=freq.tolist(), real_K_W=Z.real.tolist(), imag_K_W=Z.imag.tolist())
+    if probe_ranges is None:
+        Z = np.array([_impedance(2j*np.pi*f, *geometry) for f in freq])
+    else:
+        rates = _uncertainty(probes, probe_ranges)
+        values, radii = [], []
+        for f in freq:
+            s = 2j*np.pi*f
+            z, losses = _impedance(s, *geometry, report=True)
+            values.append(z)
+            radii.append(_radius(s,z,losses,geometry,rates,probes,probe_ranges).tolist())
+        Z = np.array(values)
+    result = dict(frequency_Hz=freq.tolist(), real_K_W=Z.real.tolist(), imag_K_W=Z.imag.tolist())
+    if probe_ranges is not None:
+        result["radius_K_W"] = radii
+    return result
