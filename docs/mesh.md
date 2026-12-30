@@ -811,3 +811,32 @@ to the chosen discrete space. The wire has a single thermal mass.
 使前 200 ms 内高于 300.45 K 的时长从 22.733 降至 19.219 ms。背面
 绝热在该精度下时长相同，但带导线热容时 5 s 探头温升从 2.097 变为
 2.400 mK。时间区间只适用于给定离散空间，导线无分布模型。
+
+### Independent boundary calculation / 独立边界求解
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.panel_transform --modes 64 128 256 --order 12 20 32
+python -m benchmarks.panel_transform --modes 64 128 256 --order 20 --crossings
+```
+
+Expand the same case in transverse cosines, including the mean. For
+Laplace variable s in 1/s use u²=(jπ)²+10s, B=h_rear/1000 and axial
+admittance 0.1u(u tanh u+B)/(u+B tanh u) W/K before cosine normalization.
+Integrate cosine products on the strip analytically, eliminate the
+midpoint wire by its complex admittance and invert steps separately
+with Euler-averaged trapezoids. At order 20 the 64/128/256 mode switch
+rises are 0.487776/0.487781/0.487783 K. At 256 modes, 20→32 changes
+the three reported rises by less than 1e−10 K. The 300.45 K bracketed
+roots are 85.723 and 104.946 ms, about 4 µs farther apart than the
+12×40 modal hot duration. Neither the Fourier tail nor inversion error
+is bounded. A null entry means no endpoint bracket. Extra crossings
+may occur in either phase.
+
+同一工况沿横向展开余弦，含常数项。按上述导纳解析消去轴向，
+条带余弦乘积精确积分，引线以复导纳消元。对两个阶跃分别梯形
+反演并作欧拉平均。20 阶，64/128/256 项关断温升分别为
+0.487776/0.487781/0.487783 K。256 项改为 32 阶，三处温升变化
+均小于 1e−10 K。300.45 K 的夹根时刻为 85.723 和 104.946 ms，
+间隔比 12×40 模态超温时长约多 4 µs。截断和反演误差未定界。
+空值表示端点未夹根，两段均可能另有交点。
