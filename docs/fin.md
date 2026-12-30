@@ -1634,3 +1634,54 @@ leaves the sign unresolved. This is synthetic and assumes identical
 parameters throughout, with no measurement rounding.
 32 对节点的单窗参数半径如上。合成双窗共用参数且读取时刻不确定，
 32 对时外界为正，18 对时仍跨零。未计示值舍入。
+
+### From bead heat to displayed codes / 从探头温度到显示码
+
+```sh
+os-physics examples/fin_codes.json
+```
+
+`fin_codes` uses the timed model with integer contrast weights
+summing to zero. Assume a constant ambient, an ideal Type T
+junction, a constant exactly compensated reference, rectangular
+**voltage** averaging and one nearest rounding of absolute Celsius
+(ties either way) to the given quantum. All gates are checked against
+the Type T domain using a conservative positive-system bound.
+Additional digital filtering, uncompensated drift or rounding
+temperature differences directly require separate models.
+
+沿用时序模型，对比权重为和为零的整数。假设环境恒温、理想 T 型接点、
+参考端恒温且补偿精确，先矩形平均电压，再对摄氏温度按指定量子做一次
+最近舍入，平局两侧均可。用正系统外界检查温度域。额外滤波、补偿漂移
+或直接舍入温差需另行建模。
+
+For a unit heat step at positive age a the change over width d is
+bounded by M times the maximum of exp(−λa)(1−exp(−λd)), namely
+d/(a+d) times (a/(a+d))^(a/d). Use 1 for a window crossing onset.
+Use the previous spectral DC scale M enlarged by 1/m, add absolute
+step contributions and cap by the full power span times this scale.
+This bounds each temperature span R throughout its gate. The Type T
+curve is convex, with curvature below 0.5 µV/K² and slope above
+15 µV/K (see test_type_t). By the variance bound R²/4 the excess
+of the voltage-based indication over the temperature mean lies in
+[0,min(R,R²/240)] in numerical kelvin. Include this signed effect
+and half a count per reading before restricting to the integer
+contrast lattice.
+
+阶跃经过 a 秒后，窗宽 d 内各模态变化系数最大值如上，跨越起点时取 1。
+用经参数区间放大的直流尺度，按阶跃绝对值相加并以全功率范围限制，
+得到窗内温差上界 R。T 型曲线凸，按曲率、斜率及方差上界 R²/4 得到
+电压平均后示值高出温度平均值的界。按权重符号计入，再考虑各半码
+舍入误差并限制在整数格点。
+
+Synthetic 25.004 °C ambient and 0.01 K quantum give an analog
+contrast in [7.713,7.994] mK but either zero or one displayed
+count. The two timing witnesses at nominal parameters yield
+[2606,2605] and [2604,2604]. The low/high labels describe the
+thermal witnesses, not an ordering of rounded readings. In general
+code intervals are outer limits. Here each replay gives singletons,
+so both outcomes occur in the model. No floating-point certification
+or identification of a specific instrument.
+合成例未舍入温差为正。按名义参数回放两条热时序，显示码各自唯一，
+可得到一码或零码之差。low/high 指热时序见证，显示码次序可不同。
+一般区间只给外界，未计浮点，也不代表实际仪器。
