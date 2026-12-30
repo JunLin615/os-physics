@@ -9320,3 +9320,47 @@ count 为零时另将完整位移 Vq 代回物理方程。保留旧归一化界�
 范数界投影到观测，加上模态读出系数差乘各位移界。此处无须截断投影。
 上例完整读出的最大力学余量由不超过 9.999 pm 缩至 16.77 fm 以下。
 时钟及测区不确定性仍在。
+
+### Compare multiple truncations / 比较多个截断阶数
+
+Use `os_physics.modal_reduction.scan` with the full arrays from
+tail_error and a list of distinct retained counts in place of count.
+Give windows and optional τ after decay. Other keywords follow tail_error
+and clock_averages. All channels share time parameters and the lag.
+Common initial indications cancel. The returned dictionary indexes
+each count. A cut through an unresolved cluster gets an unresolved
+entry. Other cuts use the same exact congruences and dyadic transitions.
+For each projected row `intervals_m` bounds the omitted gate means or
+contrasts, including the physical allowance times the sum of absolute
+contrast coefficients. No mesh convergence is implied.
+
+Run `python -Werror -m benchmarks.base_probe_cut_scan` or pass
+`--counts 120 140 150 160`. Compare peak absolute truncation across
+the five gates and third minus second. The unrestricted peak takes the
+supremum over fixed normalized nonnegative responses on a panel. A
+response can concentrate arbitrarily near any clipped vertex, and no
+mixture beats the largest absolute vertex value. The uniform peak
+uses one integrated projection.
+
+For the small uniform panel and original clock range the 120-mode peak
+is [5.671,5.686] pm, rising to [7.715,7.757] at 140 and [75.11,75.49]
+at 150. The nominal first gate by independent 60-digit residues is about
+−7.752, +75.121, −73.976 pm at 140,150,160 respectively. Adjacent bands
+cancel. For the large unrestricted panel, 170 gives [13.97,14.04] pm
+versus [16.16,16.40] at 120. Ranking therefore depends on the sensor.
+Counts 90,120,140,150,160,170 form a retrospective comparison, without
+a claim of global optimality.
+
+scan 的输入同 tail_error 的全模态数组，把 count 换成不同保留数的列表，
+在 decay 后给各窗及可选 τ。各行共用时间参数和滞后，初值相消。
+按阶数返回字典。切到未决簇内单独报未决，其他切分共用精确合同积和
+整数推进。intervals_m 逐观测行给遗漏窗均值或多窗差，已加力学余量乘
+差值系数绝对值之和。未涵盖网格收敛。
+
+上列命令比较五窗及第三减第二的截断绝对峰值。无限制时取固定归一非负
+响应的上确界，可任意集中于裁剪顶点，混合不能超过最大顶点绝对值。
+均匀响应则用积分投影。小区均匀响应 120 阶为 [5.671,5.686] pm，140 阶
+增至 [7.715,7.757]，150 阶增至 [75.11,75.49]。独立 60 位留数的名义
+首窗在 140、150、160 阶依次约 −7.752、+75.121、−73.976 pm，反映相邻
+频带相消。大区无限制时 170 阶为 [13.97,14.04] pm，低于 120 阶的
+[16.16,16.40]。回查六个阶数的排序取决于测区，未断言全局最优。
