@@ -30,13 +30,17 @@ def projection(period_us, max_missed, spacing_us, jitter_us, scale_high, rate):
     return spacing-half, allowance(1), allowance(2)
 
 
-def compare(runs, checks, period_us, max_missed, spacing_us, jitter_us, loss, cells):
+def compare(runs, checks, period_us, max_missed, spacing_us, jitter_us, loss, cells, apertures=None):
     if not isinstance(checks, dict) or checks.get("held") is not None:
         raise ValueError("provide independent timing checks without conditioned temperatures")
     settings = dict(cells=cells, k_range=(12,18), lag_s=2., mismatch_s=.1, skew_s=.01,
                     near_K=0., loss=loss, far_outliers=2, missing_near=True, averaged_slew=True,
                     slew=1., kernel_skew=True, recent=True, spike_area=True, centred=True,
                     local_loss=True, dual=True, layer_tents=True, lag_area=True)
+    if apertures is not None:
+        from .fin_apertures import allowance
+        spatial = allowance(apertures, settings["k_range"][0], loss[1])
+        settings["far_K"] = 1.05*spatial["near_units_K"]
     options, scale, audit = checked_clock(checks, runs, settings)
     origin, near, far = projection(period_us, max_missed, spacing_us, jitter_us,
                                    F(audit["scale"][1]), checks["rate"])
@@ -47,6 +51,8 @@ def compare(runs, checks, period_us, max_missed, spacing_us, jitter_us, loss, ce
     result.update(clock_checks=audit, nominal_origin_s=str(origin),
                   period_us=period_us, max_missed=max_missed, spacing_us=spacing_us,
                   jitter_us=jitter_us, far_drift_K_s=drift, far_drift_at_physical_sample=True)
+    if apertures is not None:
+        result.update(apertures=apertures, spatial_allowance=spatial)
     result["reference"] = study(result, rate=1e-5*scale[1], difference_K=.004)
     return result
 
@@ -62,7 +68,10 @@ if __name__ == "__main__":
     p.add_argument("--jitter-us", type=int, default=0)
     p.add_argument("--loss", type=float, nargs=2, default=[.9,1])
     p.add_argument("--cells", type=int, default=32)
+    p.add_argument("--apertures", type=Path)
     args = vars(p.parse_args())
+    if args["apertures"] is not None:
+        args["apertures"] = json.loads(args["apertures"].read_text())
     runs = records(args.pop("first"), args.pop("second"))
     marks = json.loads(args.pop("clock_checks").read_text())
     print(json.dumps(compare(runs, marks, **args), allow_nan=False))
