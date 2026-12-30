@@ -2074,3 +2074,56 @@ other bead's 20–20.2 s mean from 1.027436 to 1.046347 K and lowers
 its 120–480 s mean from 0.425738 to 0.418441 K.
 合成例两种顺序直流热导和总热容均相同。交换前后两段，另一珠早窗
 温升增加约 18.9 mK，晚窗减少约 7.3 mK。
+
+### Reciprocity without known gains / 未知通道增益的互易核对
+
+```sh
+os-physics examples/fin_reciprocity.json
+PYTHONPATH=tests python -m unittest test_fin_reciprocity
+```
+
+For one cycle of at least three matched ports, use `forward` rows
+(A reads B's heating, B reads C's heating, C reads A's heating)
+and `reverse` rows in corresponding pair order (B reads A, C
+reads B, A reads C). Give [rise K, hard error K] or
+[real K, imaginary K, disk radius K] per row. Remove backgrounds.
+Use a fixed linear system, identical drive shape and read gate
+across port exchanges, or a single common frequency and phase
+reference. Each heater must act on the same spatial weighting as
+its corresponding sensor. Include probe loading in all runs.
+
+至少三端口构成闭环。正向按 A 读 B 加热、B 读 C、C 读 A 顺序，
+反向按同一对换向，即 B 读 A、C 读 B、A 读 C。逐行填扣除背景的
+[温升,硬误差] 或 [实部,虚部,圆盘半径]，单位 K。固定线性系统和
+加载，交换时保持驱动波形和曝光窗一致，频域共用频率和相位基准。
+同一端口施热和测温空间权重应匹配。
+
+If Mᵢⱼ=gᵢ Hᵢⱼ aⱼ and Hᵢⱼ=Hⱼᵢ, each fixed source amplitude a and
+read gain g occurs once in each product. Their ratio must equal
+one, including phase. Sum log magnitudes and wrapped phases to
+avoid product overflow. A disk radius r around z adds at most
+asin(r/|z|) of phase uncertainty. Magnitude and phase ranges can
+overestimate joint feasibility. A zero-containing or numerically
+unresolved input gives `unresolved_zero` with zero-based row
+indices. If exponentiation exceeds range, read `log_magnitude`
+instead of null endpoints. The floating guard is heuristic.
+
+稳定且可按源和接收端分离的增益在两个乘积中各出现一次。
+互易时正反向乘积之比应为一，含相位。对数模避免乘积溢出。
+复圆盘相位误差如上，模和相位分开可能偏宽。含零或数值上接近
+含零则未决，行号从零起。模端点超出浮点范围时查自然对数模。
+浮点保护量为经验值。
+
+A synthetic three-node system has K=4I−J mW/K with all-ones J.
+Using heater powers (1,2,4) mW and gains (1,2,3) gives products
+0.5×2×0.75 and 0.5×1.5×1, both 0.75 K³. Increase only the first
+forward reading by 40%. With ±2% per reading, the ratio lies in
+[1.24166874,1.57852086]. This excludes the joint assumptions.
+It cannot identify the cause. Unknown windows, nonseparable timing
+or nonlinearity could invalidate the test. Passing cannot validate
+the material model.
+
+合成三节点每对及各节点到环境的热导均为 1 mW/K。原乘积均为
+0.75 K³，首个正向读数加 40% 后，逐项 ±2% 时上式区间排除一。
+只排除互易且校准稳定分离这组假设，不能定位原因。未知窗、不可
+分离时钟或非线性均可破坏前提。未排除也不能证明物性模型成立。
