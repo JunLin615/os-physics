@@ -56,19 +56,26 @@ def exposure(start, end, tau, order=48, images=3):
     return float(value/(end-start))
 
 
-def study(order=48, images=3):
+def settings():
     fit = calibration(shift_s=4e-9, fast_ppm=.01, slow_ppm=.01)
     if fit["status"] != "ambiguous":
-        return dict(unresolved="no shared-reading witness")
-    rows = []
+        return
     for box, witness in zip(fit["lag_boxes"], fit["witnesses"], strict=True):
         a, b = [float(Fraction(t)*Fraction(witness["rate"])+Fraction(witness["shift_s"]))
                 for t in (.09, .11)]
         lags = [tau*(lo+hi)/2 for tau, (lo, hi) in zip((.0025, .0045), box, strict=True)]
+        yield a, b, lags, box
+
+
+def study(order=48, images=3):
+    rows = []
+    for a, b, lags, _ in settings():
         fast, slow = [exposure(a, b, tau, order, images) for tau in lags]
         rise = .75*fast+.25*slow
         rows.append(dict(window_s=[a, b], lag_s=lags, rise_K=rise,
                          margin_K=rise-.4772665))
+    if not rows:
+        return dict(unresolved="no shared-reading witness")
     return dict(order=order, images=images, centres=rows)
 
 
