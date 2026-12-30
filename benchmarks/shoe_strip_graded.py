@@ -37,9 +37,13 @@ def _sample_history(rows, chart, divisions):
     return samples
 
 
+def _lump(operator):
+    return diags(np.asarray(operator.sum(axis=1)).ravel(), format="csr")
+
+
 def compare(slide_first, travel_m=.2e-6, bins=4, level=0, divisions=1,
             depths=(8, 16, 32, 64), power=2., width_m=.001, *, refinement=1, fractions=None,
-            thermal_quadrature=False, heat_substeps=1, theta=1.):
+            thermal_quadrature=False, heat_substeps=1, theta=1., lump_bath=False):
     if (type(bins) is not int or bins < 2 or bins % 2 or not 0 < width_m <= .01
             or not depths or any(type(d) is not int or d < 1 for d in depths)
             or not 0 < power < np.inf):
@@ -61,6 +65,8 @@ def compare(slide_first, travel_m=.2e-6, bins=4, level=0, divisions=1,
         raise ValueError("thermal_quadrature must be boolean")
     if type(heat_substeps) is not int or heat_substeps < 1 or not 0 <= theta <= 1:
         raise ValueError("positive thermal substeps and conduction weight in [0,1] required")
+    if type(lump_bath) is not bool:
+        raise ValueError("lump_bath must be boolean")
     rows = path(slide_first, travel_m, divisions)
     yz = rows[0]["yz_m"]
     n = divisions*refinement
@@ -113,6 +119,7 @@ def compare(slide_first, travel_m=.2e-6, bins=4, level=0, divisions=1,
         trace = []
         p = np.zeros((2, len(x)))
         minimum = np.inf
+        witness = None
         peak = -np.inf
         left = (1-theta)*H
         right = diags(cap)+dt*theta*H
@@ -121,24 +128,39 @@ def compare(slide_first, travel_m=.2e-6, bins=4, level=0, divisions=1,
             t = np.array([[k], [k+1]])/heat_substeps
             p[:, ids] = (1-t)*pressure[j]+t*pressure[j+1]
             a, b = interval(x, faces, p[0], p[1], .01)
+            if lump_bath:
+                a, b = _lump(a), _lump(b)
+            old = rise
             prior = a @ rise
             rhs = cap*rise-dt*(prior+left @ rise)
             rhs[ids] += loads[j]/heat_substeps
             rise = _sparse.factor(right+dt*b, "check thermal storage")(rhs)
-            minimum = min(minimum, float(rise.min()))
+            if rise.min() < minimum:
+                node = int(np.argmin(rise))
+                minimum = float(rise[node])
+                storage = cap[node]*(minimum-old[node])
+                conduction = dt*(H @ ((1-theta)*old+theta*rise))[node]
+                exchange = dt*(prior+b @ rise)[node]
+                source_J = loads[j, ids.index(node)]/heat_substeps if node in ids else 0.
+                witness = dict(node=node, position_m=x[node].tolist(), time_s=(i+1)*dt,
+                               previous_K=float(old[node]), source_J=float(source_J),
+                               stored_J=float(storage), conducted_out_J=float(conduction),
+                               bath_J=float(exchange),
+                               residual_J=float(storage+conduction+exchange-source_J))
             peak = max(peak, float(rise.max()))
             bath += float(dt*(prior+b @ rise).sum())
             if i >= 2*ticks-1:
                 trace.append(_strip(dict(chart, nodes=ids, rise_K=rise), width_m))
         exposure = (.5*(trace[0]+trace[-1])+sum(trace[1:-1]))/ticks
         return dict(depth=d, top_layer_m=.02/d**power, exposure_K=exposure, end_K=trace[-1],
-                    min_K=minimum, peak_K=peak, bath_J=bath, stored_J=float(cap @ rise),
+                    minimum_node=witness, min_K=minimum, peak_K=peak, bath_J=bath, stored_J=float(cap @ rise),
                     balance_defect_J=float(loads.sum()-bath-cap @ rise))
 
     return dict(slide_first=slide_first, travel_m=travel_m, bins=bins, level=level,
                 divisions=divisions, refinement=refinement, power=power, width_m=width_m,
                 fractions=None if fractions is None else f.tolist(),
                 thermal_quadrature=thermal_quadrature, heat_substeps=heat_substeps, theta=theta,
+                lump_bath=lump_bath,
                 pair_exceeded=any(r["pair_exceeded"] for r in rows),
                 stage_J=loads.reshape(3, -1).sum(axis=1).tolist(),
                 cases=[solve(d) for d in depths])

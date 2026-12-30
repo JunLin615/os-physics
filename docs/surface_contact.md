@@ -3492,3 +3492,26 @@ the peak rises from 59.19 to 64.65 µK. All cases show undershoots
 8.713、8.666 µK。末两组每毫秒同为 16 热步，回程发热均为
 17.792 nJ，但峰值由 59.19 增至 64.65 µK。各组热账差虽低于
 10⁻²² J，仍均有负温升（约 −22 至 −27 nK）。
+
+`minimum_node` records the local heat budget at the first sampled
+minimum. In the (4,1,1) case, node 186 at (20,0,1) mm falls from
+−13.73 to −22.47 nK at 2.25 ms. No heat is deposited there. Conduction
+supplies 0.216 pJ but the consistent boundary matrix removes 0.287 pJ
+through its coupling to other nodal temperatures. The storage change
+is −0.071 pJ. This is a discrete nodal budget, not pointwise cooling.
+
+`lump_bath=True` replaces each symmetric interval exchange matrix by
+its diagonal of row sums. This preserves total exchange for prescribed
+temperatures and the nodal response to a constant field. Solved fields
+change. Here the minimum becomes zero and exposure changes from
+7.4501 to 7.4472 µK. This comparison neither clips the solution nor
+establishes general positivity.
+
+`minimum_node` 记录首次达到最低采样值时的节点热账。上例 (4,1,1)
+在 2.25 ms，186 号节点 (20,0,1) mm 从 −13.73 降到 −22.47 nK。
+本地无热源，导热流入 0.216 pJ，一致换热矩阵因邻点耦合流出
+0.287 pJ，储热变化 −0.071 pJ。这是离散节点热账，不能视作点态冷却。
+
+`lump_bath=True` 将各对称区间换热矩阵按行和集中到对角线。给定温度
+的总换热及常温场的各节点响应保持，但求解温度会改变。本例最低为零，
+曝光从 7.4501 变为 7.4472 µK。未裁掉负值，未证明一般非负性。
