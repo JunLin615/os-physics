@@ -25,11 +25,18 @@ def _plate(n):
     return x, faces, cap, H
 
 
-def run(n, steps, gain_N_K=2., *, return_stroke=False, limit_N=30.):
+def run(n, steps, gain_N_K=2., *, return_stroke=False, limit_N=30., width_m=0., order=None):
     """Fixed speed .08 m/s. Track local load roots on [0, limit_N]."""
     if (any(type(v) is not int or v < 1 for v in (n, steps))
             or not np.isfinite(gain_N_K) or not 0 < limit_N < np.inf):
         raise ValueError("positive mesh, steps, load limit and finite gain required")
+    if order is None:
+        order = 3 if width_m else 1
+    if type(order) is not int or order < 1 or not 0. <= width_m <= .002:
+        raise ValueError("positive quadrature order and square width in [0, 2 mm] required")
+    xi, weights = np.polynomial.legendre.leggauss(order)
+    offsets = np.array(np.meshgrid(xi, xi)).reshape(2, -1).T*width_m/2
+    shares = np.outer(weights, weights).ravel()/4
     x, faces, cap, H = _plate(n)
     dt = .1/steps
     path = np.column_stack((np.linspace(.001, .009, steps+1), np.full(steps+1, .0037)))
@@ -39,14 +46,24 @@ def run(n, steps, gain_N_K=2., *, return_stroke=False, limit_N=30.):
     force = 10.
     work = missing = missed_G = 0.
     record = dict(n=n, steps=steps, gain_N_K=gain_N_K, limit_N=limit_N, return_stroke=return_stroke,
-                  history=[])
+                  width_m=width_m, order=order, history=[])
     for left, right in zip(path, path[1:]):
         # Full kinetic slip, mu=.2, equal heat split, G/F=.001 W/(K N).
         def unit(values):
-            q = trace(x, faces, [left, right], .008*values, dt)
-            a, b, gap = exchange(x, faces, [left, right], .001*values, dt)
-            source = np.r_[.008*dt*values.sum()/2, q["nodal_J"]]
-            return a.toarray(), b.toarray(), source, q["uncovered_J"], gap
+            A, B = np.zeros_like(H), np.zeros_like(H)
+            source = np.zeros_like(cap)
+            source[0] = .008*dt*values.sum()/2
+            lost = missed = 0.
+            for offset, share in zip(offsets, shares):
+                segment = np.array([left, right])+offset
+                q = trace(x, faces, segment, .008*values*share, dt)
+                a, b, gap = exchange(x, faces, segment, .001*values*share, dt)
+                A += a.toarray()
+                B += b.toarray()
+                source[1:] += q["nodal_J"]
+                lost += q["uncovered_J"]
+                missed += gap
+            return A, B, source, lost, missed
 
         a, b, q, m, g = unit(np.array([force, 0.]))
         da, db, dq, dm, dg = unit(np.array([0., 1.]))

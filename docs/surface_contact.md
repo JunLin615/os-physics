@@ -3764,3 +3764,14 @@ stick, wear and finite patch regularization are omitted.
 粘着、磨损及有限面积正则化。固定 16 步，面内 2、4、8 等分末载荷
 11.655、11.663、11.720 N，板峰升温 0.158、0.222、0.707 K。
 点源峰值对网格敏感，不能外推连续体。
+
+`python -m benchmarks.platen_patch` uses the same shoe temperature with
+a translating uniform 2 mm square footprint. Tensor Gauss weights divide
+both friction power and conductance. Order one is the point control.
+At 8 cells per side and 16 steps, orders 3, 5, 7 yield final plate
+maxima 0.503, 0.488, 0.484 K. Crossing element boundaries makes spatial
+quadrature approximate. No continuum error bound follows.
+
+保持垫块均温，2 mm 方形匀压面以张量高斯权重同时分配热功率和热导。
+一阶退化为点源。每边 8 格、16 步，3、5、7 阶板末峰升温约为
+0.503、0.488、0.484 K。面内积分跨单元边界仍有误差，无连续域误差界。
