@@ -4683,3 +4683,36 @@ seed identity. An unconverged last iterate is not a fixed point.
 与两次末迭代。rebalance 取末差减初差，先按所存数值作有理运算再输出。
 包含两条路径的变化及剩余迭代误差。先看收敛、配对和容量告警，
 设置一致不能证明初始文件相同，未收敛末次结果不代表不动点。
+
+### How much local heating comes from the capacity excess? / 容量超额会影响多少局部温升？
+
+Run `python -Werror -m benchmarks.shoe_partner_excess ../motion59.json` on
+the five-frame path above. Defaults use four bins per half cycle, two
+allocation cuts per bin, strip order six and the 8 2 2 conserved map.
+The hypothetical change removes only the positive excess over the
+**full** chord-piece capacity, scaling both bodies' deposits together
+at unchanged nodes and times. It neither fixes the reported work nor
+enforces slip onset or the actual traction direction.
+
+The capacity audit keeps original flags and compares stored work to the
+integrated cap times maximum flow divided by stiffness using exact
+squared comparisons. The full test includes any sticking portion.
+active_over instead starts at the later of the piece start and the
+stored onset. Their counts need not agree. For each bin add the upper
+ends from excess_box. For each future readout take the largest over
+source nodes of the sum of absolute modal coefficient products, times
+1/(1−max(0,max z)) for scaled exponents z below one. This bounds
+arbitrary nonnegative normalized deposits in that bin. Multiply by its
+removed energy once and sum over bins. local_upper_K follows the four
+columns above. The estimate covers represented response maps, excluding
+floating evaluation, other work errors, changed pairing and feedback.
+
+在上述五帧运动上运行命令。每半程四个时间格，每格两份分配，条带六阶，
+采用 8 2 2 守恒映射。假定只移除超过整片容量的热量，两体同比例缩减，
+沉积位置和时刻不变。保留原标志。用有理平方比较所存功与容量积分乘最大
+流率除以刚度。整片包含可能的黏着部分，active_over 从片起点和记录的
+滑移起点中较晚者开始。两者均未强制实际切应力方向。
+
+每格汇总移除热量上界，对每个后续读数按上述公式取源节点最坏增益，
+乘该格热量一次再跨格相加。四列顺序同上。限非负归一分配及存储映射，
+不改原功，不包括浮点评估、其他功误差、配对变化或反馈。
