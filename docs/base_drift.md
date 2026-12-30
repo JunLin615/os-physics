@@ -5475,3 +5475,47 @@ It does not determine an exact tolerance for a device.
 通过，否则未决。不含浮点和模态输入误差，另用稠密特征解与 50 位
 回波核对所选反例。各边均分 16 格时 13.31 µs 仍未决。表列对称区间
 扩大时首次超限的范围，未确定实物公差，保留原 12 格棱柱失败。
+
+### One schedule across all eight gates / 八窗共用同一时序
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.base_probe_wave_gates --cells 1024 --edge-us 13.31 13.32
+python -Werror -m benchmarks.base_probe_wave_gates --cells 4096 --common --edge-us 1274 1275
+python -Werror -m benchmarks.base_probe_wave_gates --survey --n 54 --cells 128 --edge-us 0 50 100 200
+python -Werror -m benchmarks.base_probe_wave_gates --n 53 --edge-us 200 --cells 1024
+```
+
+Keep the opening at zero fixed. Give the remaining eight edges
+independent errors below 250 µs, or one common shift up to 4 ms.
+Both choices keep all gates ordered and in the drive history, with
+the first gate changing width even for common shifts. Include the
+35 ms echo and use nine in place of seven for the velocity allowance.
+For a failed independent pair, leave the other edges fixed. For a
+common offset, shift all eight. Recompute all eight signed errors on
+this single schedule. The reported witness maximizes sampled signed
+area excess, which can differ from the largest mean error.
+
+On the 48-cell line the previous brackets still hold for **all** gates.
+At independent +13.32/−13.32 µs on gate seven, its neighbors give
+−0.00475 and −2.81912 nm. With +1275 µs on all moving edges they give
++1.21699 and +1.02285 nm. Searching each line count from one, the
+minimum meeting the eight 10 nm limits at independent radii 0, 50,
+100 and 200 µs is respectively 48, 50, 51 and 53 cells under the same
+numerical assumptions. At 200 µs, 128 time cells per edge leave
+53 unresolved, so the survey reports 54 as first known within and
+withholds a minimum. Checking 53 separately with 1024 time cells
+resolves it. No monotonicity, general mesh rule or new validation
+data is assumed. The original sixth pulse failure remains.
+
+固定零时刻，其余八边各自偏移小于 250 µs 或共同偏移至多 4 ms。
+各窗始终有序且不超出记录，共同时移也会改变首窗宽度。补入 35 ms
+回波，速度余量中的七改为九。失败时将各自偏移的相邻两边嵌入原时序，
+或将全部八边一同移动，按同一组时刻复算八个有符号误差。所选时序
+最大化采样面积超差，未必给出最大均值误差。
+
+48 格下一并检查八窗仍得到前节范围。各边独立偏移半径取 0、50、
+100、200 µs 时，逐格数检查所得最小格数为 48、50、51、53。最后
+一档各边时间均分 128 格时 53 未决，仅知 54 满足，程序保留最小值
+为空。单独对 53 格算例把时间分为 1024 格后满足。沿用前节数值假设，
+未假定误差单调，不能直接推广至其他网格。保留第六次原失败。
