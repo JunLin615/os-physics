@@ -794,3 +794,66 @@ The synthetic signed example shifts the center by +1.727 µrad with
 每格各轴两点高斯积分三线性场平方。须合用 increment_rad 和 error_rad，
 单个灵敏度未计余项。合成例中心增量 +1.727 微弧度，附加半径 1.764
 微弧度，上界约 −6.65 微弧度。仅给对应均方根时失去符号。
+
+### Curvature between nodes / 格内曲率
+
+```python
+import json
+from pathlib import Path
+import numpy as np
+from os_physics import solve
+
+case = json.loads(Path("examples/guide_bow.json").read_text())
+case.update(degree=4, patches_m=[.0004,.0002,.0002])
+for n in (1,2):
+    knots = np.linspace(0.,.001,n+1).tolist()
+    grid = dict(x_m=knots,y_m=knots,z_m=knots,
+                increment_K=np.zeros((n+1,)*3).tolist(),
+                curvature_K_m2=np.broadcast_to([-1e6,1e6],(n,n,n,3,2)).tolist())
+    data = solve(dict(case,uncertainty=dict(residual_grid=grid)))["uncertainty"]
+    print(data["residual_grid"]["curvature"], data["bow_rad"])
+```
+
+Optional curvature_K_m2 has shape (nx,ny,nz,3,2) using **cell counts**.
+For each cell give lower and upper bounds on the pure second derivatives
+of the true temperature increment along x,y,z respectively, in K/m².
+They must hold throughout the closed cell, including the lines used for
+interpolation. Require continuity and piecewise C² regularity. Node
+errors alone cannot establish these derivative limits. Avoid charging
+the same curvature again in residual_rms_K.
+
+Write I for linear interpolation along one axis. Expand the trilinear
+defect as (1−Ix) + Ix(1−Iy) + Ix Iy(1−Iz). Each term has the form
+−h² u(1−u) D/2 for cell length h and local coordinate u in [0,1].
+The effective second derivative D stays within the specified bounds
+because the preceding interpolations use nonnegative weights summing
+to one. Mixed derivative bounds are unnecessary.
+
+Integrate the midpoint terms against the reciprocal center polynomial.
+For the center uncertainty use its norm times the RMS of the summed
+half-width envelope. For the projection tail and reflection use the
+full envelope from maximum absolute endpoints. Compute both RMS values
+using mean 1/6 and variance 1/180 of u(1−u) with uniform volume weighting.
+The curvature breakdown is already included in the grid shift and
+error. The original grid rms_K still describes the trilinear input.
+In the synthetic narrow patches above, halving all pitches reduces the
+curvature allowance from 227.15 to 56.79 µrad. The full interval changes
+from [−433.54,+399.71] to [−263.18,+229.35] µrad. Both signs remain
+possible in these estimates. This exercise assumes zero increments at
+every sampled node on each grid and makes no claim of mesh convergence.
+
+可选 curvature_K_m2 的形状为 (nx,ny,nz,3,2)，前三项为各向**格数**。
+逐格按 x、y、z 给真实温升增量的纯二阶导数下限、上限，单位 K/m²。
+要求场连续且分格二阶连续可微，界在每格含边界的插值线上也成立。
+节点误差不能推出这些界。不要在 residual_rms_K 重复计入同一误差。
+
+按上式分解三线性插值误差，每项等于 −h² u(1−u) D/2，h 为格长，
+u 为格内归一化坐标。前序插值的权重非负且和为一，故有效二阶导数
+D 仍在相应区间内，无需混合导数界。用各区间中点与互易中心多项式
+积分，再以中心场范数乘半宽包络的体均方根估计误差。测区投影尾项
+和反射项改用端点绝对值最大值构成的完整包络。两种包络均先逐方向
+相加，再按 u(1−u) 的均值 1/6 与方差 1/180 求均方根。curvature 已计入
+网格总增量和误差，rms_K 仍仅描述三线性输入。合成三窄测区各向二分，
+曲率附加半径从 227.15 降至 56.79 微弧度，总区间从 [−433.54,+399.71]
+变为 [−263.18,+229.35] 微弧度，均未定号。两组分别假设全部节点增量为零，
+无法由此推出网格收敛。

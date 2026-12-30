@@ -1,4 +1,4 @@
-"""Transfer rectilinear trilinear temperature increments to an area sensor."""
+"""Transfer grid temperatures and optional curvature bounds to an area sensor."""
 import numpy as np
 from numpy.polynomial import legendre
 
@@ -24,7 +24,41 @@ def _axis(coords,length,n):
     result = np.zeros((n,len(knots)))
     result[:,:-1] += np.einsum("ijk,j->ki",weights,1-u)
     result[:,1:] += np.einsum("ijk,j->ki",weights,u)
-    return result,width
+    # Cell constants and quadratic interpolation-error shapes u(1-u).
+    return result,width,weights.sum(axis=1).T,np.einsum("ijk,j->ki",weights,u*(1-u))
+
+
+def _curvature(bounds,size,sphere,widths,flat,bubbles,tail,reflection,scale):
+    cells = tuple(map(len,widths))
+    limits = _table(bounds,(*cells,3,2),"curvature_K_m2")
+    if np.any(limits[...,0]>limits[...,1]):
+        raise ValueError("need ordered curvature_K_m2 intervals")
+    # Telescoping the three linear interpolation operators preserves
+    # each 1D curvature interval since all interpolation weights are positive.
+    signed = 0.
+    for i,(length,width) in enumerate(zip(size,widths)):
+        h = length*width
+        shape = [1]*4
+        shape[i] = len(h)
+        limits[...,i,:] *= .5*h.reshape(shape)**2
+        maps = list(flat)
+        maps[i] = bubbles[i]
+        weights = np.einsum("ijk,ia,jb,kc->abc",sphere,*maps,optimize=True)
+        signed -= np.sum(weights*limits[...,i,:].mean(axis=-1))
+
+    def rms(amplitudes):
+        # Independent uniform local coordinates, each bubble has mean
+        # 1/6 and variance 1/180. Keep cross terms in the integrated square.
+        square = (amplitudes.sum(axis=-1)/6)**2+(amplitudes**2).sum(axis=-1)/180
+        return np.sqrt(np.einsum("ijk,i,j,k->",square,*widths))
+
+    radius = rms(.5*(limits[...,1]-limits[...,0]))
+    envelope = rms(np.max(abs(limits),axis=-1))
+    error = abs(scale)*np.linalg.norm(sphere)*radius
+    omitted = abs(scale)*(tail+reflection)*envelope
+    return dict(increment_rad=float(scale*signed),uncertainty_rms_K=float(radius),
+                envelope_rms_K=float(envelope),center_error_rad=float(error),
+                remainder_rad=float(omitted),error_rad=float(error+omitted))
 
 
 def _rms(values,widths):
@@ -44,10 +78,12 @@ def _rms(values,widths):
 
 def transfer(spec,size,sphere,tail,reflection,scale):
     keys = {"x_m","y_m","z_m","increment_K"}
-    if not isinstance(spec,dict) or set(spec)-{"node_error_K","common_error_K"}!=keys:
-        raise ValueError("residual_grid needs x_m, y_m, z_m, increment_K and optional node_error_K, common_error_K")
-    maps,widths = zip(*(_axis(spec[key],length,len(sphere))
-                        for key,length in zip(("x_m","y_m","z_m"),size)))
+    optional = {"node_error_K","common_error_K","curvature_K_m2"}
+    if not isinstance(spec,dict) or set(spec)-optional!=keys:
+        raise ValueError("residual_grid needs x_m, y_m, z_m, increment_K and optional "
+                         "node_error_K, common_error_K, curvature_K_m2")
+    maps,widths,flat,bubbles = zip(*(_axis(spec[key],length,len(sphere))
+                                     for key,length in zip(("x_m","y_m","z_m"),size)))
     shape = tuple(len(v)+1 for v in widths)
     increment = _table(spec["increment_K"],shape,"increment_K")
     error = _table(spec.get("node_error_K",np.zeros(shape)),shape,"node_error_K",True)
@@ -68,7 +104,16 @@ def transfer(spec,size,sphere,tail,reflection,scale):
         # at an endpoint. No nodal sign freedom for the common offset.
         shifted = max(_rms(increment+bias,widths),_rms(increment-bias,widths))
     omitted = abs(scale)*(tail*(rms+noise)+reflection*(shifted+noise))
-    return dict(increment_rad=float(signed),node_error_rad=float(node),
+    extra = {}
+    error_rad = node+shared+omitted
+    if "curvature_K_m2" in spec:
+        curvature = _curvature(spec["curvature_K_m2"],size,sphere,widths,flat,bubbles,
+                               tail,reflection,scale)
+        extra["curvature"] = curvature
+        signed += curvature["increment_rad"]
+        omitted += curvature["remainder_rad"]
+        error_rad += curvature["error_rad"]
+    return dict(**extra,increment_rad=float(signed),node_error_rad=float(node),
                 common_error_rad=float(shared),remainder_rad=float(omitted),
-                error_rad=float(node+shared+omitted),
+                error_rad=float(error_rad),
                 rms_K=float(rms),node_rms_K=float(noise),sensitivity_rad_K=weights.tolist())
