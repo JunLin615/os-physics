@@ -31,3 +31,42 @@ class TypeT(unittest.TestCase):
                      {"indicated_C": 400.}, {"wire_uV": -9999.}):
             with self.assertRaises(ValueError):
                 solve(dict(kind="type_t", reference_C=25., compensation_C=0., **args))
+
+    def test_positive_slope_and_curvature(self):
+        from fractions import Fraction
+        from math import comb
+        from os_physics.type_t import _NEG, _POS
+        # Exact Bernstein coefficients of the two derivatives on 100 °C panels.
+        for coeff, start, stop in ((_NEG, -200, 0), (_POS, 0, 400)):
+            d = list(map(Fraction, coeff))
+            for _ in range(2):
+                d = [i*c for i, c in enumerate(d) if i]
+                n = len(d)-1
+                for a in range(start, stop, 100):
+                    power = [100**i*sum(comb(j, i)*d[j]*a**(j-i) for j in range(i, n+1))
+                             for i in range(n+1)]
+                    for k in range(n+1):
+                        self.assertGreater(sum(power[i]*comb(k, i)/comb(n, i)
+                                               for i in range(k+1)), 0)
+        self.assertEqual(_NEG[:2], _POS[:2])
+
+    def test_common_terminal(self):
+        args = dict(kind="type_t", compensation_C=0.)
+        for a, b in ((12., 12.2), (-20., -10.), (0., -1.), (5., 5.)):
+            pair = [[x-.005, x+.005] for x in (a, b)]
+            r = solve(dict(args, reference_C=[20., 30.], indication_pair_C=pair))
+            def values(c, bounds):
+                return [solve(dict(args, reference_C=c, indicated_C=x))["rise_K"] for x in bounds]
+            diff = [v-u for c in range(20, 31) for u in values(c, pair[0]) for v in values(c, pair[1])]
+            self.assertEqual(r["shared_difference_K"], [min(diff), max(diff)])
+            if a == 12.:
+                self.assertGreater(min(diff), 0.)
+                self.assertLess(r["separate_difference_K"][0], 0.)
+
+    def test_pair_errors(self):
+        data = dict(kind="type_t", reference_C=[10., 20.], compensation_C=0.,
+                    indication_pair_C=[[10., 11.], [12., 12.]])
+        for update in (dict(reference_C=5.), dict(indicated_C=4.), dict(reference_C=[1., -1.]),
+                       dict(indication_pair_C=[[1., 2.]]), dict(indication_pair_C=[[0., 1.], [2., 1.]])):
+            with self.assertRaises(ValueError):
+                solve(dict(data, **update))
