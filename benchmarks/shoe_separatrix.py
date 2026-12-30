@@ -67,8 +67,17 @@ def study():
     return dict(one_step=branches(), half_step=branches(.5), trials=rows)
 
 
+def screen():
+    pressure = branches()[1]["pressure_Pa"]
+    return dict(model=request(.01), initial_Pa=[pressure, pressure-.01, pressure+.01],
+                tolerances_Pa=[.01, 3e-8, 1e-8])
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--emit", type=float, metavar="TOLERANCE_PA")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--screen", action="store_true")
+    group.add_argument("--emit", type=float, metavar="TOLERANCE_PA")
     args = parser.parse_args()
-    print(json.dumps(study() if args.emit is None else request(args.emit), allow_nan=False))
+    data = screen() if args.screen else study() if args.emit is None else request(args.emit)
+    print(json.dumps(data, allow_nan=False))

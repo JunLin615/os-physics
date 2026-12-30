@@ -7,7 +7,8 @@ import numpy as np
 from . import solve
 
 
-def compare(model, initial_Pa, restart=None, halvings=None, watch_node=None, limits=None, watch_point=None):
+def compare(model, initial_Pa, restart=None, halvings=None, watch_node=None, limits=None, watch_point=None,
+            tolerances_Pa=None):
     """Change only the initial iteration guess, never the initial temperature."""
     case = deepcopy(model)
     if not isinstance(case, dict) or case.get("kind") not in ("parts", "assembly"):
@@ -18,9 +19,19 @@ def compare(model, initial_Pa, restart=None, halvings=None, watch_node=None, lim
         raise ValueError("supply local pressure feedback")
     if spec.get("first_trial_K") is not None:
         raise ValueError("remove first_trial_K before comparing scalar pressure starts")
-    if (not isinstance(initial_Pa, list) or len(initial_Pa) < 2
+    if tolerances_Pa is not None:
+        if restart is not None or halvings is not None:
+            raise ValueError("use tolerances_Pa on fixed time grids without restart or halvings")
+        if (not isinstance(tolerances_Pa, list) or len(tolerances_Pa) < 2
+                or any(type(t) not in (float, int) or not 0 < t < np.inf for t in tolerances_Pa)
+                or len(set(tolerances_Pa)) != len(tolerances_Pa)):
+            raise ValueError("supply at least two distinct positive finite tolerances_Pa")
+    minimum = 2 if tolerances_Pa is None else 1
+    if (not isinstance(initial_Pa, list) or len(initial_Pa) < minimum
             or any(type(p) not in (float, int) or not 0 <= p < np.inf for p in initial_Pa)
             or len(set(initial_Pa)) != len(initial_Pa)):
+        if minimum == 1:
+            raise ValueError("supply distinct nonnegative initial pressures")
         raise ValueError("supply at least two distinct nonnegative initial pressures")
     watch = None
     if watch_node is not None or watch_point is not None:
@@ -54,7 +65,7 @@ def compare(model, initial_Pa, restart=None, halvings=None, watch_node=None, lim
         return _restart(case, initial_Pa, **restart)
     if halvings is not None:
         raise ValueError("halvings requires restart settings")
-    return _compare(case, initial_Pa, assembly)[0]
+    return _compare(case, initial_Pa, assembly, tolerances=tolerances_Pa)[0]
 
 
 def _location(mesh, index, node, point):
@@ -111,12 +122,15 @@ def _disagreement(surface, left, right):
     return float(total)
 
 
-def _compare(case, initial_Pa, assembly=True, watch=None, capture=None, area=False):
+def _compare(case, initial_Pa, assembly=True, watch=None, capture=None, area=False, tolerances=None):
     spec = (case if assembly else case["thermal"])["stop_feedback"]
     trials, histories, pairs = [], {}, []
-    for i, pressure in enumerate(initial_Pa):
+    inputs = ((p, t) for p in initial_Pa for t in (tolerances or [None]))
+    for i, (pressure, tolerance) in enumerate(inputs):
         spec["initial_Pa"] = pressure
         trial = dict(initial_Pa=pressure)
+        if tolerance is not None:
+            trial["tolerance_Pa"] = spec["tolerance_Pa"] = tolerance
         trials.append(trial)
         try:
             result = solve(case)
@@ -129,6 +143,9 @@ def _compare(case, initial_Pa, assembly=True, watch=None, capture=None, area=Fal
         if "stop_windows" in fields:
             trial["stop_windows"] = fields["stop_windows"]
         rows = [r["stop_feedback"] for r in fields["intervals"]]
+        if tolerance is not None:
+            trial.update(first_mismatch_Pa=[r["trace_Pa"][0] for r in rows],
+                         final_mismatch_Pa=[r["trace_Pa"][-1] for r in rows])
         if area:
             surface = fields["stop_surface"]
             trial["signed_pressure_Pa"] = rows[0]["signed_pressure_Pa"]
@@ -156,10 +173,15 @@ def _compare(case, initial_Pa, assembly=True, watch=None, capture=None, area=Fal
                           sample=int(index), node=int(node),
                           peak_difference_N=float(np.max(abs(np.subtract(
                               trials[i]["compression_N"], trials[j]["compression_N"]))))))
+        if tolerances is not None:
+            pairs[-1].update(same_seed=trials[i]["initial_Pa"] == trials[j]["initial_Pa"],
+                             same_tolerance=trials[i]["tolerance_Pa"] == trials[j]["tolerance_Pa"])
         if area:
             pairs[-1]["disagreement_m2"] = _disagreement(
                 surface, trials[i]["signed_pressure_Pa"], trials[j]["signed_pressure_Pa"])
     result = dict(trials=trials, pairs=pairs, solved=len(histories))
+    if tolerances is not None:
+        result["complete"] = len(histories) == len(trials)
     if area and histories:
         result["stop_surface"] = surface
     return result, histories
