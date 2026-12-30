@@ -4,6 +4,8 @@ import json
 
 import numpy as np
 
+from scipy.optimize import brentq
+
 from os_physics import solid
 from .shoe_branches import model
 from .shoe_face_rates import integrate
@@ -12,7 +14,8 @@ from .shoe_tolerance import hot_time
 from .shoe_tree import FAILURES
 
 
-def history(signed_Pa, areas_m2, positions_m, times_s, *, mu=.2, kt_Pa_m=1e12, deposit=None):
+def history(signed_Pa, areas_m2, positions_m, times_s, *, mu=.2, kt_Pa_m=1e12, deposit=None,
+            drive_N_m=None):
     """Exact collinear return on each affine path, starting with zero shear."""
     p, area, x, t = [np.asarray(a, float) for a in
                      (signed_Pa, areas_m2, positions_m, times_s)]
@@ -22,6 +25,9 @@ def history(signed_Pa, areas_m2, positions_m, times_s, *, mu=.2, kt_Pa_m=1e12, d
             or min(area) <= 0 or min(np.diff(t)) <= 0
             or not 0 < mu < np.inf or not 0 < kt_Pa_m < np.inf):
         raise ValueError("need ordered times, strokes, pressures and positive areas and properties")
+    if drive_N_m is not None and not 0 < drive_N_m < np.inf:
+        raise ValueError("positive finite drive stiffness required")
+    position = x[0]
     shear = np.zeros_like(area)
     rows = []
     for i, (dx, dt) in enumerate(zip(np.diff(x), np.diff(t))):
@@ -32,6 +38,17 @@ def history(signed_Pa, areas_m2, positions_m, times_s, *, mu=.2, kt_Pa_m=1e12, d
         active = np.divide(p0+p1, abs(a)+abs(b), out=np.zeros_like(a),
                            where=(p0+p1) > 0)
         start, end = mu*p0, mu*p1
+        if drive_N_m is not None:
+            # Solve for spring force, bounded by the integrated Coulomb cap.
+            # The residual strictly increases even on a fully sliding face.
+            def balance(force):
+                step = (x[i+1]-position)-force/drive_N_m
+                return force-area@np.clip(shear+kt_Pa_m*step*active, -end, end)
+
+            cap = area@end
+            force = brentq(balance, -cap, cap, xtol=1e-30) if cap else 0.
+            dx = (x[i+1]-position)-force/drive_N_m
+            position = x[i+1]-force/drive_N_m
         trial = shear + kt_Pa_m*dx*active
         updated = np.clip(trial, -end, end)
         excess = trial-updated
@@ -49,6 +66,10 @@ def history(signed_Pa, areas_m2, positions_m, times_s, *, mu=.2, kt_Pa_m=1e12, d
                          stored_J=float(stored), residual_J=float(work-loss-change),
                          reaction_N=float(-area@updated),
                          sliding_m2_s=float(dt*area@(active*sliding))))
+        if drive_N_m is not None:
+            rows[-1].update(command_m=float(x[i+1]), position_m=float(position),
+                            spring_J=float(force**2/(2*drive_N_m)),
+                            force_residual_N=float(force-area@updated))
         if deposit is not None:
             rows[-1]["nodal_J"] = deposit(area*abs(excess)*(onset+end)/(2*kt_Pa_m)).tolist()
         shear = updated
