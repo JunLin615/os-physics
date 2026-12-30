@@ -25,6 +25,10 @@ class StopShift(unittest.TestCase):
             out = solve(self.case)
             row = out["stop_shift"]["readings"]["extension"]
             self.assertLess(abs(row["computed_m"]-target), row["radius_m"])
+            lo, hi = row["secant_m"]
+            self.assertLess(lo, target)
+            self.assertGreater(hi, target)
+            self.assertLess(hi-lo, row["radius_m"])
             self.assertAlmostEqual(abs(balance(row["computed_m"]))/1.e4, row["radius_m"], places=16)
         self.case["stops"][0].update(clip_P1=True, subdivisions=0)
         clipped = solve(self.case)["stop_shift"]["readings"]["extension"]
@@ -51,6 +55,8 @@ class StopShift(unittest.TestCase):
             row = solve(dict(self.case, stop_bounds_depth=depth))["stop_shift"]
             edge = row["readings"]["edge"]
             self.assertGreater(row["strip_allowance_sqrtJ"], 0.)
+            self.assertLess(edge["secant_m"][0], target)
+            self.assertGreater(edge["secant_m"][1], target)
             self.assertLess(abs(edge["computed_m"]-target), edge["radius_m"])
         # Refining only the diagnostic cannot cure a coarse equilibrium.
         self.assertGreater(edge["radius_m"], 6.e-6)
@@ -77,3 +83,16 @@ class StopShift(unittest.TestCase):
         updated = solve(self.case)["stop_shift"]["readings"]["extension"]
         self.assertAlmostEqual(original["computed_m"], updated["computed_m"], places=16)
         self.assertAlmostEqual(original["radius_m"]/2, updated["radius_m"], places=16)
+
+    def test_secant_with_two_coordinates(self):
+        self.case["fixed"].remove(6)
+        self.case["loads_N"][2][0] = .025
+        self.case["stops"][0]["gap_m"] = 6.e-6
+        self.case["stop_observations"].update(difference=[[3, 1], [6, -1]], side=[[6, 1]])
+        sampled = solve(self.case)["stop_shift"]["readings"]
+        self.case["stops"][0]["clip_P1"] = True
+        exact = solve(self.case)["stop_shift"]["readings"]
+        for name, row in sampled.items():
+            target = exact[name]["computed_m"]
+            self.assertLess(row["secant_m"][0], target)
+            self.assertGreater(row["secant_m"][1], target)
