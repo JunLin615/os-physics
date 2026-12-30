@@ -1199,3 +1199,16 @@ match. A failed solve keeps the history with no accepted decision.
 给 8328b29 加记录后，A 原温场 +16 终止时预计活动 17 点，实际 13 点；
 C +35 预计 24 点，实际 22 点。+25 即使末步集合一致仍会出现跨环境分歧。
 失败保留历程，未作接受判定。
+
+At #974 the diagnostic records the old termination rule. Subsequent
+sampled-stop solves reproject the rounded full step and continue Newton
+iteration if the active indices differ. On A the native +16 case now
+takes 39 steps and C +35 takes 14. A uniform +28 and +31 now reach
+the existing 64-step failure limit. This check concerns consistency of
+the final active set only. It does not resolve the +25 ambiguity, ensure
+a unique contact area or affect the separate clipped P1 integrator.
+
+#974 保留原终止逻辑的复现。其后采样限位在候选终止时重新投影舍入后的
+整步位移，活动点集改变则继续迭代。A 原温场 +16 需 39 步，C +35 需
+14 步。A 均匀 +28 和 +31 现在达到原有 64 步失败上限。只核对末步集合
+自洽性，不消除 +25 歧义，不保证面积唯一，未改另行裁切的一阶积分器。
