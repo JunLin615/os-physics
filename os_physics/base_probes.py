@@ -403,7 +403,11 @@ def _gate_motion(motion, projection, windows, tau, initial):
 
 
 def _delay_samples(delays, points, windows, times, force, q, velocity, square, decay,
-                   phi, axis, tau, initial, tail, correction, *, motion_bounds=False):
+                   phi, axis, tau, initial, tail, correction, *, motion_bounds=False, rate_ppm=0.):
+    if rate_ppm:
+        windows = windows*(1+rate_ppm*1.e-6)
+        if (windows.min()+delays[0] < times[0] or windows.max()+delays[-1] > times[-1]):
+            raise ValueError("scaled exposures must lie inside base history")
     shifted = (windows[None, :, :]+delays[:, None, None]).reshape(-1, 2)
     if not np.all(np.diff(shifted) > 0):
         raise ValueError("shifted exposure collapsed")

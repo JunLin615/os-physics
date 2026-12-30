@@ -100,7 +100,7 @@ def group_inputs(groups, probes):
     for group in groups.values():
         if (not isinstance(group, dict) or set(group)-{"probes", "centroid_radius_m", "zero_radius_m",
                                                     "standards", "sample_standards", "rotation_knots_rad",
-                                                    "channel_rotation_knots_rad"}
+                                                    "channel_rotation_knots_rad", "rate_knots_ppm"}
                 or not isinstance(group.get("probes"), list) or len(group["probes"]) not in (2, 3)):
             raise ValueError("each group needs two or three named probes")
         for name in group["probes"]:
@@ -219,8 +219,31 @@ def group_results(groups, data, specs):
             if channel:
                 # Keep the readout of each channel and rotate only its projection.
                 cross = [data[labels[0]][-2](axes[1]), data[labels[1]][-2](-axes[0])]
+        if "rate_knots_ppm" in group:
+            from .base_probe_rate_fit import rate_fit
+
+            rates = np.asarray(group["rate_knots_ppm"], float)
+            if (rates.ndim != 1 or len(rates) < 2 or not np.all(np.isfinite(rates))
+                    or np.any(np.diff(rates) <= 0) or rates[0] <= -1.e6):
+                raise ValueError("give increasing finite rate knots with positive clock scale")
+            models = []
+            for rate in rates:
+                if rate == 0:
+                    native = [data[p][1:-2] for p in labels]
+                    rotated = cross
+                else:
+                    native = [data[p][-2](axis, rate_ppm=rate)
+                              for p, axis in zip(labels, axes, strict=True)]
+                    rotated = None
+                    if cross is not None:
+                        rotated = [data[labels[0]][-2](axes[1], rate_ppm=rate),
+                                   data[labels[1]][-2](-axes[0], rate_ppm=rate)]
+                models.append((native, rotated))
+            clock = rate_fit, rates, models
+        else:
+            clock = None
         results[name] = _fit([data[p][:-2] for p in labels], first, radius, ends, zero, standards,
-                             angles, cross)
+                             angles, cross, clock)
         if "sample_standards" in group:
             results[name]["standard_weights"] = standards[0].tolist()
         if ends is not None:
@@ -229,7 +252,7 @@ def group_results(groups, data, specs):
     return results
 
 
-def _fit(rows, spec, radius, endpoints, zero, standards, angles, cross):
+def _fit(rows, spec, radius, endpoints, zero, standards, angles, cross, clock):
     paths, samples, curvature, extra = zip(*rows, strict=True)
     controls = paths[0]["density_controls"]
     fits = [path["bounded_density_fit"] for path in paths]
@@ -297,6 +320,18 @@ def _fit(rows, spec, radius, endpoints, zero, standards, angles, cross):
             bending = bending.reshape(indices.size, *observed.shape)
         return bounds, bending
 
+    def candidates(low, high, response):
+        trials = []
+        for a, b in zip(low, high, strict=True):
+            left, right = average(a), average(b)
+            _, weights, _, dual, tilt, bias = _calibrate(
+                .5*left+.5*right, masses, Fraction(cap), 20, centers, radius_mm, response)
+            interval = np.einsum("s,ksgi->gik", np.asarray(weights, float), [left, right])
+            interval += np.einsum("n,ngi->gi", bias, response)[:, :, None]
+            peak = np.linalg.norm(abs(interval).max(2), axis=1).max()
+            trials.append((peak, weights, interval, bias, dual, tilt))
+        return trials
+
     def fit(complete, orientation=None):
         key = "all_modes" if complete else "retained"
         nominal = traces(samples, curvature, extra, complete)
@@ -324,15 +359,7 @@ def _fit(rows, spec, radius, endpoints, zero, standards, angles, cross):
             low, high = (bounds-target)*1.e9
         if not np.isfinite((low, high)).all() or not np.isfinite(bending).all():
             raise ArithmeticError("nonfinite vector residual or curvature")
-        trials = []
-        for a, b in zip(low, high, strict=True):
-            left, right = average(a), average(b)
-            _, weights, _, dual, tilt, bias = _calibrate(
-                .5*left+.5*right, masses, Fraction(cap), 20, centers, radius_mm, response)
-            interval = np.einsum("s,ksgi->gik", np.asarray(weights, float), [left, right])
-            interval += np.einsum("n,ngi->gi", bias, response)[:, :, None]
-            peak = np.linalg.norm(abs(interval).max(2), axis=1).max()
-            trials.append((peak, weights, interval, bias, dual, tilt))
+        trials = candidates(low, high, response)
         index = int(np.argmin([trial[0] for trial in trials]))
         floors = []
         adjacent = ([None] if orientation is None else
@@ -388,7 +415,17 @@ def _fit(rows, spec, radius, endpoints, zero, standards, angles, cross):
         return trials[index], index, floors[:, 0]
 
     def combine(complete):
-        if angles is None:
+        calibration = {}
+        if clock is not None:
+            rate_fit, rates, models = clock
+            gates = np.asarray(spec["windows_s"], float)
+            times = np.tile(gates[:, 1], 2 if endpoints is not None else 1)
+            item = rate_fit(rates, models, complete, traces, candidates, angles, rotations,
+                            observed, effects, shifts, times, indices, vertices, areas, cap, radius_mm)
+            if isinstance(item, dict):
+                return item
+            trial, index, floors, calibration = item
+        elif angles is None:
             item = fit(complete)
             if isinstance(item, dict):
                 return item
@@ -405,8 +442,7 @@ def _fit(rows, spec, radius, endpoints, zero, standards, angles, cross):
         peak, weights, interval, bias, _, _ = trial
         if min(floors) > peak:
             raise ArithmeticError("inconsistent vector density bracket")
-        calibration = {}
-        if angles is not None:
+        if angles is not None and clock is None:
             if cross is not None:
                 calibration["residual_frame"] = "channels"
             calibration.update(rotation_rad=float(angles[best]),
