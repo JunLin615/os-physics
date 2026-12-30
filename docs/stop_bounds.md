@@ -218,3 +218,46 @@ This controls the correction for the specified discretization only.
 之间。对投影读数 g，中心取计算值减 gᵀ(A+B)r/2，半宽见上式。
 由 −D ≤ 2C−A−B ≤ D，在 D 的值域上归一化对称算子范数至多为一，
 实际计算无需对 D 求逆。此界仅针对给定离散。
+
+## Contact after rebalancing / 重新平衡后的接触
+
+```python
+import json
+from pathlib import Path
+from os_physics import solve
+
+case = json.loads(Path("examples/stop_shift.json").read_text())
+for i in range(4):
+    case["stops"][0]["subdivisions"] = i
+    out = solve(case)
+    r = out["stop_resultants"][0]
+    print(i, r["active_area_m2"], r["bounds"]["active_area_m2"],
+          out["stop_shift"]["equilibrium"][0])
+```
+
+With named observations, `stop_shift/equilibrium` bounds the continuous
+equilibrium's area, signed normal force and energy on each unilateral
+stop, identified by zero-based input index. Apply the secant estimate to
+all six Bernstein coefficients of normal motion and interpolate their
+limits with the nonnegative Bernstein basis. Reintegrate the two resulting
+quadratic fields by monotonicity. The bounds can be conservative because
+not all extremal coefficients need occur together.
+
+At zero subdivisions the sampled active area is zero. At the **same**
+computed position the integral is 0.5 mm². After allowing the equilibrium
+position to change, the area is unresolved between 0 and 0.48322 mm².
+Two subdivisions give 0.17779–0.24263 mm² and normal force −5.450
+to −3.382 mN. Three give a wider area interval, 0.15823–0.22242 mm².
+An additional solve or mesh refinement can change the estimates.
+
+使用具名读数时，`stop_shift/equilibrium` 给出各单边限位在连续积分
+平衡位形的面积、有符号法向力和储能界，stop 为从零起的输入序号。
+对法向运动的六个伯恩斯坦系数分别应用割线估计，用非负伯恩斯坦基
+插值各自上下界。由单调性重新积分所得两个二次场。各系数极值可能
+无法同时达到，区间可能保守。
+
+不细分时，采样活动面积为零，同一计算位形复算为 0.5 mm²，允许
+重平衡后面积为 0 至 0.48322 mm²，仍未决。细分两次后面积为
+0.17779–0.24263 mm²，法向力 −5.450 至 −3.382 mN。细分三次的
+面积区间更宽，为 0.15823–0.22242 mm²。重新求解或加密网格均可能
+改变估计。

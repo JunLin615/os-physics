@@ -24,6 +24,14 @@ class StopShift(unittest.TestCase):
             self.case["stops"][0]["subdivisions"] = subdivisions
             out = solve(self.case)
             row = out["stop_shift"]["readings"]["extension"]
+            patch, = out["stop_shift"]["equilibrium"]
+            ratio = 1.-9.e-6/target
+            for key, reference in (("active_area_m2", 5.e-5*ratio**2),
+                                   ("normal_force_N", -5.e6*target*ratio**3/3),
+                                   ("energy_J", 5.e6*target**2*ratio**4/12)):
+                lo, hi = patch[key]
+                self.assertLess(lo, reference)
+                self.assertGreater(hi, reference)
             self.assertLess(abs(row["computed_m"]-target), row["radius_m"])
             lo, hi = row["secant_m"]
             self.assertLess(lo, target)
@@ -61,7 +69,13 @@ class StopShift(unittest.TestCase):
         # Refining only the diagnostic cannot cure a coarse equilibrium.
         self.assertGreater(edge["radius_m"], 6.e-6)
         self.case["stops"][0]["subdivisions"] = 1
-        refined = solve(dict(self.case, stop_bounds_depth=6))["stop_shift"]["readings"]["edge"]
+        report = solve(dict(self.case, stop_bounds_depth=6))["stop_shift"]
+        refined = report["readings"]["edge"]
+        half = .5*np.sqrt(1.-9.e-6/target)
+        area = 1.e-4*quad(lambda t: 1.-t-9.e-6/(4*t*target), .5-half, .5+half)[0]
+        lo, hi = report["equilibrium"][0]["active_area_m2"]
+        self.assertLess(lo, area)
+        self.assertGreater(hi, area)
         self.assertLess(abs(refined["computed_m"]-target), refined["radius_m"])
         self.assertLess(refined["radius_m"], 6.e-6)
 

@@ -174,7 +174,7 @@ def _audit(x, fields, stop, depth, faces=None):
         energy += .5*np.array([p @ low @ p, p @ high @ p])
         load = low @ p
         if faces is not None:
-            faces.append((face, normal, load, missed))
+            faces.append((face, normal, load, missed, p, size))
         force += [load.sum(), load.sum()+missed]
         # Moment per unit pressure is affine on each reference triangle.
         arms = np.cross(xyz, -normal)
