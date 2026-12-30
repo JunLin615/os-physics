@@ -3357,3 +3357,29 @@ the direct reference nor the computed estimate includes a roundoff bound.
 估计界 3.40e−5 nm/N。保留失败：从十二模态扩至二十四维后，10 和
 20 kHz 受载区实算差约为精确算术估计值的 7.58 和 2.01 倍。
 direct_outside_radius 给出从零编号的越界测区。全阶参照和估计均未包入舍入误差。
+
+### Separate the direct residual / 分离全阶残差
+
+The same command reports `balance_m_N` for the difference between
+stored full solution u and reduced response q₀. Evaluate the stored
+mass, bulk and tangent actions separately in complex long double.
+For receiver j with approximate dual solution qⱼ the identity is
+
+    fⱼᵀ(u−q₀) = qⱼᵀ(f₀−Aq₀) − qⱼᵀ(f₀−Au) + (fⱼ−Aᵀqⱼ)ᵀ(u−q₀).
+
+The terms are reduced, direct and dual. Add complex values, not
+magnitudes. Closure reports the remaining signed difference. At
+dimension 24 with 64 significand bits the driven direct term has
+magnitude 1.049e−10 and 5.368e−9 nm/N at 10 and 20 kHz, versus total
+differences 1.010e−10 and 6.197e−9 nm/N. Closure magnitudes are below
+1.3e−12 nm/N. The full numerical reference contributes appreciably.
+These are diagnostics of stored solutions, without directed rounding
+or a guarantee that long double is wider on another host.
+
+同一命令输出 balance_m_N。对已存全阶解 u 和降阶解 q₀，分开用复长
+双精度施加质量、体刚度和切线矩阵。上式三项依次对应 reduced、direct、
+dual，复数相加，closure 保留有符号余差。有效位 64 位、维数 24 时，
+10 和 20 kHz 受载区全阶项幅值分别为 1.049e−10、5.368e−9 nm/N，
+总差幅值分别为 1.010e−10、6.197e−9 nm/N，闭合差幅值小于
+1.3e−12 nm/N。全阶数值参照的贡献不可忽略。只诊断已存解，未作定向
+舍入，其他平台的长双精度未必加宽。

@@ -8,7 +8,37 @@ from scipy.sparse.linalg import splu
 from benchmarks.fixture_sensors import direct, fit, footprints, study
 
 
-def estimate(field, loads, count, hz, alpha, beta, enrich=0):
+def discrepancy(field, loads, q, reference, w, alpha, beta):
+    """Separate a measured output difference using extended residual evaluation."""
+    # Reapply the stored real matrices separately. This also catches rounding
+    # during sparse pencil assembly and during projection into the reduced basis.
+    mass, bulk, tangent = (field[k+"_free"] for k in ("mass", "bulk", "tangent"))
+    w, alpha, beta = map(np.longdouble, (w, alpha, beta))
+    def apply(x, transpose=False):
+        m, b, k = (a.T if transpose else a for a in (mass, bulk, tangent))
+        mx = m@x
+        return k@x-w*w*mx+1j*w*(alpha*mx+beta*(b@x))
+
+    z, u = np.asarray(q, np.clongdouble), np.asarray(reference, np.clongdouble)
+    d = u-z[:, 0]
+    direct_residual = loads[:, 0]-apply(u)
+    reduced_residual = loads[:, 0]-apply(z[:, 0])
+    dual_residual = loads-apply(z, True)
+    reduced_part = z.T@reduced_residual
+    direct_part = -z.T@direct_residual
+    remainder = dual_residual.T@d
+    difference = loads.T@d
+    closure = difference-reduced_part-direct_part-remainder
+
+    def pack(value):
+        return dict(real=value.real.astype(float).tolist(), imag=value.imag.astype(float).tolist(),
+                    magnitude=np.abs(value).astype(float).tolist())
+    return dict(mantissa_bits=int(np.finfo(np.longdouble).nmant+1),
+                difference=pack(difference), reduced=pack(reduced_part),
+                direct=pack(direct_part), dual=pack(remainder), closure=pack(closure))
+
+
+def estimate(field, loads, count, hz, alpha, beta, enrich=0, *, reference=None):
     """Real load columns in free coordinates. Bound complex errors in exact arithmetic."""
     if not (0 < hz < np.inf and 0 < alpha < np.inf and 0 <= beta < np.inf
             and 1 <= count <= field["vectors"].shape[1]):
@@ -52,7 +82,9 @@ def estimate(field, loads, count, hz, alpha, beta, enrich=0):
     correction = q.T@residual[:, 0]
     response = loads.T@q[:, 0]
     radius = abs(correction)+np.hypot(1., gamma)*np.sqrt(squares[0])*np.sqrt(squares)
-    return dict(dimension=v.shape[1], real_m_N=response.real.tolist(), imag_m_N=response.imag.tolist(),
+    details = {} if reference is None else dict(
+        balance_m_N=discrepancy(field, loads, q, reference, w, alpha, beta))
+    return dict(**details, dimension=v.shape[1], real_m_N=response.real.tolist(), imag_m_N=response.imag.tolist(),
                 radius_m_N=radius.tolist(), orthogonality_m_N=abs(correction).tolist())
 
 
@@ -68,11 +100,13 @@ def check(factor=1, counts=(6, 12), frequencies=(10000., 20000.), alpha=635.18, 
     full = np.zeros((len(field["vectors"]), len(boxes)))
     full[2::3] = weights.T
     loads = full[field["free"]]
-    ref = direct(field, None, frequencies, alpha, beta, footprints_z=weights)
+    solutions = []
+    ref = direct(field, None, frequencies, alpha, beta, footprints_z=weights, solutions=solutions)
     rows = []
     for i, hz in enumerate(frequencies):
         for k in counts:
-            row = estimate(field, loads, k, hz, alpha, beta, enrich)
+            row = estimate(field, loads, k, hz, alpha, beta, enrich,
+                           reference=None if "unresolved" in ref else solutions[i])
             if "unresolved" not in row and "unresolved" not in ref:
                 row["direct_difference_m_N"] = np.hypot(*(
                     np.subtract(row[key], ref[key][i]) for key in ("real_m_N", "imag_m_N"))).tolist()

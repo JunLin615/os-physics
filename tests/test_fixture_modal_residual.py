@@ -40,3 +40,20 @@ class Residual(unittest.TestCase):
                      bulk_free=csc_matrix(np.eye(2)), free=np.arange(2), vectors=np.eye(2))
         row = estimate(field, np.array([[0.], [1.]]), 1, 1/(2*np.pi), 1e-6, 0.)
         self.assertAlmostEqual(row["radius_m_N"][0]/1e6, 1., places=11)
+
+    def test_signed_discrepancy(self):
+        from benchmarks.fixture_modal_residual import discrepancy
+        # Deliberately imperfect trial and reference, nonsymmetric K.
+        k = np.array([[4., 1.], [2., 3.]])
+        field = dict(tangent_free=csc_matrix(k), bulk_free=csc_matrix(k),
+                     mass_free=csc_matrix(np.eye(2)))
+        q = np.array([[.7j, .5], [.1, 2.j]])
+        ref = np.array([1., -.5j])
+        loads = np.eye(2)
+        out = discrepancy(field, loads, q, ref, 2., .25, .5)
+        self.assertLess(max(out["closure"]["magnitude"]), 1.e-13)
+        np.testing.assert_allclose(out["difference"]["magnitude"], abs(ref-q[:, 0]))
+        a = k-4*np.eye(2)+1j*(.5*np.eye(2)+k)
+        expected = -q.T@(loads[:, 0]-a@ref)
+        np.testing.assert_allclose(out["direct"]["real"], expected.real)
+        np.testing.assert_allclose(out["direct"]["imag"], expected.imag)
