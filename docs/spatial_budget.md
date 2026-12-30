@@ -1678,13 +1678,13 @@ locally. Check sensitivity to tighter values.
 For a ramp, the energy fields are cumulative at each window end.
 `work_J` integrates ½uᵀK′u, `dissipation_J` integrates damping and
 thermal losses. `balance_J` is `stored_change_J` plus loss minus work,
-all relative to initial equilibrium with constant preload. Only
-`mean_change_rad` resets per window. The final static reading always
+all relative to initial equilibrium with constant preload. The angular
+and optional thermal means reset per window. The final static reading always
 uses the target springs, even if the ramp outlasts all exposures.
 
 有限历时逐窗末输出自初始平衡起算的累计能量。功为 ½uᵀK′u 的积分，
 耗散含阻尼和热损耗。平衡残差为含恒定预载的储能变化加耗散再减功。
-仅窗均变化按窗重新积分。即使最后一窗结束时还在切换，末静平衡读数
+角度与可选温度均值按窗重新积分。即使最后一窗结束时还在切换，末静平衡读数
 也采用目标刚度。
 
 At 0.5 and 2 µs the example's first feedback changes are +0.07359
@@ -1887,3 +1887,18 @@ These temperature changes are end values on one discretization.
 上例顶面平均升高 19.85 mK，中央矩形升高 25.89 mK，外侧升高
 23.49 mK。反馈差 0.11403 µrad 为窗均值，合成温升为单一离散空间
 上的窗末值。
+
+The same command also returns `mean_patch_delta_K`, the area and time
+average relative to the initial temperature over each displacement
+exposure. For a step, add rows to the matrix exponential that integrate
+the face signals in mK µs. For a ramp use the same rows in the ODE,
+resetting integrals at window boundaries, even when the switch ends
+inside a window. These extra coordinates can affect adaptive time steps
+and floating-point rounding. The example gives +22.56 and +20.28 mK
+on the central and outer upper rectangles over the first 0.25 µs.
+
+同一命令还输出 `mean_patch_delta_K`，按位移曝光窗计算相对初温的
+面积及时间平均变化。瞬切在矩阵指数中增设积分行，线性切换在常微分
+方程中积分同一组面信号，单位 mK µs。仅窗界清零，窗内切换结束时
+保留积分。额外坐标可能改变自适应时间步与浮点舍入。上述合成例
+首窗 0.25 µs 的中央和外侧上表面分别为 +22.56 与 +20.28 mK。
