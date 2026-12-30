@@ -62,7 +62,13 @@ def _environment():
         if value is not None:
             valid = value.isascii() and value.isdecimal() and len(value) <= 9
             threads[key] = int(value) if valid else None
-    return dict(python=platform.python_version(), implementation=platform.python_implementation(),
+    # Never store arbitrary strings supplied by the caller's environment.
+    core = os.getenv("OPENBLAS_CORETYPE")
+    known = {"haswell", "skylakex", "zen", "sandybridge", "nehalem", "cooperlake",
+             "sapphirerapids", "armv8", "cortexa72", "neoversen1", "neoversev1"}
+    dispatch = {} if core is None else {
+        "OPENBLAS_CORETYPE": core.lower() if core.isascii() and core.lower() in known else None}
+    return dict(dispatch_requests=dispatch, python=platform.python_version(), implementation=platform.python_implementation(),
                 system=platform.system(), machine=platform.machine(), thread_requests=threads,
                 linear_algebra_build=dict(numpy=_linear_algebra_build(numpy),
                                           scipy=_linear_algebra_build(scipy)),

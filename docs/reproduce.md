@@ -1339,3 +1339,37 @@ and axial bath law only.
 极端集合均不适用时，利用柔度半正定和弹簧加权内积，把总压力上界
 取为总弹簧刚度乘以段内最大正自由超程，与试探区间作有理比较。
 核对 partial.unresolved 和各候选状态。仅限该离散采样与轴向热浴定律。
+
+### Compare CPU kernel requests / 比较计算内核请求
+
+New records and replay reports include `dispatch_requests`. A recognized
+`OPENBLAS_CORETYPE` request is lowercased, an unrecognized value becomes
+null and an unset variable is omitted. Older records may omit the object.
+This does not identify the actual kernel. For a local diagnostic, inspect
+OpenBLAS startup messages in a fresh process. Only request kernels supported
+by the host and build. The following example used an x86-64 host supporting
+both kernels, after generating the archive once with default dispatch.
+
+新记录和复算报告中的 dispatch_requests 仅保存已识别的小写内核请求，
+未识别记为 null，未设置则省略该键。旧记录可能无此对象。另起进程核对
+OpenBLAS 启动消息才能进一步确认。仅在处理器和库均支持时指定相应内核。
+以下 x86-64 合成例支持两者，先以默认分派生成一次档案。
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python benchmarks/replay_all.py --save ../records
+for core in SkylakeX Haswell; do
+  OPENBLAS_VERBOSE=2 OPENBLAS_CORETYPE=$core python -m os_physics.project ../records --check-analyses --field-changes > "../$core.json"
+  echo "$core $?"
+done
+```
+
+On one installation at bb47a7c (Python 3.12.14, NumPy 2.6.0, SciPy 1.18.1,
+mpmath 1.4.1), default and SkylakeX matched all 38 synthetic archives.
+With Haswell, 16 matched all fields and 30 passed the original readings.
+Retain exit 1. Compare the actual fields and discrete choices before
+interpreting the change. The counts are machine and archive dependent.
+
+在上述固定版本的一次安装中，默认和 SkylakeX 均与 38 份合成档案一致。
+Haswell 全字段一致 16 份、选取读数通过 30 份，保留退出码 1。先检查
+具体字段和离散选择。计数依赖机器和档案。
