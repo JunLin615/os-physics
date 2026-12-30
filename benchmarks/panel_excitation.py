@@ -27,13 +27,14 @@ def margin(a, b):
 
 
 def design(seconds, watts=.1, relative=.01, allowance=.00025, *, nz=16, ny=32, volume=(16, 40, 16),
-           require_pair=True):
+           require_pair=True, wire_J_K=None, lag_s=0.):
     if not (seconds and all(0 < t < float("inf") for t in seconds)
             and 0 < watts < float("inf") and 0 <= relative <= 1
             and 0 <= allowance < float("inf")):
         raise ValueError("check times, watts, relative tolerance and thermometer allowance")
     contrasts = [-.5, 0., .5]
-    data = case([nz], [10000.], ny, list(volume), contrasts, .5)
+    data = case([nz], [10000.], ny, list(volume), contrasts, .5,
+                wire_J_K=wire_J_K, lag_s=lag_s)
     data["observations_K"].update(data.pop("holdouts_K"))
     fits = solve(**data)["models"]
     rows = []
@@ -43,7 +44,8 @@ def design(seconds, watts=.1, relative=.01, allowance=.00025, *, nz=16, ny=32, v
             if not fit["feasible"]:
                 continue
             def build(a, b):
-                f = response(ny, nz, (0., .5), to_bead=a, rejected=b, depth_contrast=c)
+                f = response(ny, nz, (0., .5), to_bead=a, rejected=b, depth_contrast=c,
+                             wire_J_K=wire_J_K, lag_s=lag_s)
                 return lambda time: invert(f, time)
             rises[name] = direct(build, t, watts)
             intervals[name] = predicted(fit, rises[name], relative, allowance)
