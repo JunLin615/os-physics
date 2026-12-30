@@ -50,9 +50,12 @@ def _onset(t, dt, delta, left, right):
 def study(hz=64, images=3, onset=False, *, post=False, gap_nm=0., bath_K=0., capture=None, match=False):
     if type(hz) is not int or hz < 1:
         raise ValueError("positive integer steps per second required")
-    if (onset and post) or (not post and (gap_nm or bath_K)):
+    gap_nm = np.asarray(gap_nm, float)
+    if gap_nm.shape not in ((), (3,)) or not np.isfinite(gap_nm).all():
+        raise ValueError("one common gap change or three rod changes required")
+    if (onset and post) or (not post and (np.any(gap_nm) or bath_K)):
         raise ValueError("use post alone for changed inputs")
-    if not (abs(gap_nm) <= 100 and abs(bath_K) <= 1):
+    if not (np.max(abs(gap_nm)) <= 100 and abs(bath_K) <= 1):
         raise ValueError("compare small changes around the original inputs")
     signs, tangents, poses = branches()
     dt = 1/hz
@@ -74,7 +77,7 @@ def study(hz=64, images=3, onset=False, *, post=False, gap_nm=0., bath_K=0., cap
     maximum = 0.
     touch = None
     crossings = []
-    last = -2000-gap_nm
+    last = -2000-np.broadcast_to(gap_nm, (3,))[2]
     if capture is not None:
         capture.append(force.copy())
     for i in range(count):
@@ -123,7 +126,7 @@ def study(hz=64, images=3, onset=False, *, post=False, gap_nm=0., bath_K=0., cap
     result = dict(hz=hz, images=images, snapshots=snapshots, max_iterations=maximum,
                 max_right_flux_correction_W_m2=float(np.max(np.abs([left[:, 2], right[:, 2]]))))
     if post:
-        result.update(gap_change_nm=gap_nm, bath_change_K=bath_K, right_transitions=crossings)
+        result.update(gap_change_nm=gap_nm.tolist(), bath_change_K=bath_K, right_transitions=crossings)
     if onset:
         result["right_touch_s"] = touch
     return result

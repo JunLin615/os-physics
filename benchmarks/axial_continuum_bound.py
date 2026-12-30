@@ -103,15 +103,23 @@ def increment(force, radius):
 
 
 def study(hz=128, bath_K=.01, limit=.001, match=False, *, gap_nm=0., band_K=0.,
-          slope_nm_K=0., independent_nm=0., adaptive=False):
+          slope_nm_K=0., independent_nm=0., adaptive=False, shape_nm=None):
     """One common bath error, a correlated gap change and a separate gap offset."""
     if not (0 <= band_K and 0 <= bath_K-band_K and bath_K+band_K <= .1 and 0 < limit <= 1):
         raise ValueError("bath increments from 0 through 0.1 K and positive tube up to 1 K required")
     width = abs(slope_nm_K)*band_K+independent_nm
-    if not (0 <= independent_nm and width <= gap_nm <= 100-width):
-        raise ValueError("all common gap increments must stay between 0 and 100 nm")
-    r = trial(hz, bath_K, match, gap_nm)
-    family = vertices(r, hz, match, bath_K, gap_nm, band_K, slope_nm_K, independent_nm)
+    shapes = np.asarray([[0., 0., 0.]] if shape_nm is None else shape_nm, float)
+    if (shapes.ndim != 2 or shapes.shape[1] != 3 or not len(shapes)
+            or not np.isfinite(shapes).all()):
+        raise ValueError("provide one or more three-rod geometry offsets")
+    if not (0 <= independent_nm and width <= gap_nm+shapes.min()
+            and gap_nm+shapes.max() <= 100-width):
+        raise ValueError("all rod gap increments must stay between 0 and 100 nm")
+    anchor = shapes.mean(axis=0)
+    centre = gap_nm+anchor
+    r = trial(hz, bath_K, match, centre)
+    base = vertices(r, hz, match, bath_K, centre, band_K, slope_nm_K, independent_nm)
+    family = [dict(v, gap_nm=v["gap_nm"]+(offset-anchor)) for v in base for offset in shapes]
     checks = [defects(v) for v in family]
     defect = np.maximum.reduce([c[0] for c in checks])
     slack = np.minimum.reduce([c[1] for c in checks])
@@ -180,7 +188,7 @@ def study(hz=128, bath_K=.01, limit=.001, match=False, *, gap_nm=0., band_K=0.,
             rows.append(dict(static=static, impulse_N_s=impulse.tolist(), time_s=(i+1)/hz, error_K=error, trial_N=v.tolist(),
                              radius_N=radius, right_slack_lower_nm=g[:, 2].min()-margin[2]*radius
                              -TEMP*error-1e-7))
-    return dict(branch=check(), gap_nm=gap_nm, band_K=band_K, slope_nm_K=slope_nm_K, independent_nm=independent_nm,
+    return dict(branch=check(), shape_nm=shapes.tolist(), gap_nm=gap_nm, band_K=band_K, slope_nm_K=slope_nm_K, independent_nm=independent_nm,
                 match=match, hz=hz, bath_K=bath_K, limit_K=limit, snapshots=rows,
                 right_trace=trace, unique_entry=unique(trace), max_field_error_K=sup,
                 adaptive=adaptive, retries=retries, largest_tube_K=largest,
@@ -197,5 +205,6 @@ if __name__ == "__main__":
     p.add_argument("--gap-nm", type=float, default=0.)
     p.add_argument("--slope-nm-K", type=float, default=0.)
     p.add_argument("--independent-nm", type=float, default=0.)
+    p.add_argument("--shape-nm", nargs=3, type=float, action="append")
     p.add_argument("--limit", type=float, default=.001)
     print(json.dumps(study(**vars(p.parse_args())), allow_nan=False))

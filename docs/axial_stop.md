@@ -1251,3 +1251,27 @@ validation follows from the contraction.
 扩散与边界均抑制越界，因此截断不生效。端温、均温和力连续，
 严格温度余量排除首次离开正则支路。接触切换无需力的经典时间导数。
 不排除孤立高温代数根或跳变，未认证舍入或材料适用性。
+
+### Persistent three-point geometry / 持续三点几何偏差
+
+```sh
+python -m benchmarks.axial_continuum_bound --hz 256 --match --adaptive --limit .2 --gap-nm 4 --shape-nm -.01 0 .01 --shape-nm .01 0 -.01
+```
+
+Each repeated shape gives a vertex of rod gap corrections in nm (left,
+centre, right). Choose one convex combination for the entire history,
+independent of the common gap and bath parameters. Keep total increments
+in [0,100] nm at all corners. The trial uses the average shape. At fixed
+trial force and correction flux, shape enters the static defect affinely.
+Take all products of shape and bath/gap vertices, retaining each triple
+at a static snapshot. Propagation through norms can lose persistence and
+give a wide outer bound. The illustrated tilt leaves centre gap input
+unchanged, but at five seconds the loaded left rod also moves the centre
+datum. Do not infer a common measured clearance.
+
+每组 shape 给出左、中、右三杆间隙修正顶点（纳米），全程采用同一
+凸组合，与共同间隙和热浴参数独立，各角点总增量须在 0 至 100 纳米内。
+以平均形状生成试解。固定试力与修正热流后，静力残差对形状为仿射，
+取形状与热浴间隙顶点的笛卡尔积，静态快照保持三杆配对。范数传播
+会丢失部分跨时相关性，外界可能偏宽。例中倾斜不改变中杆初始间隙，
+但五秒时左杆已经受压，中间基准也会移动。
