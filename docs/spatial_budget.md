@@ -1645,3 +1645,52 @@ the interpolating polynomial. Neither operation supplies a floating-point
 error bound. 为减小短窗消减，直接积分初始静平衡后的位移变化，保留常量
 不平衡力。三矩形中心差以插值多项式有限偶阶泰勒展开求值。两者均未提供
 浮点误差界。
+
+### Linear switching time / 线性切换历时
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python - <<'PY' | os-physics - --fields switch/feedback_rad,switch/coupled/windows/2/balance_J
+import json
+from pathlib import Path
+case = json.loads(Path("examples/bow_switch.json").read_text())
+case["switch"]["duration_us"] = .5
+print(json.dumps(case))
+PY
+```
+
+Set optional `switch.duration_us` to a positive value to vary both
+tangential spring densities linearly from their original to their new
+values. Hold the latter after the ramp. Omit it or use zero for the
+instantaneous solution. For a finite duration DOP853 stops at each
+exposure end and at the end of the ramp if reached. Optional `rtol`
+defaults to 1e−9 and must lie in [100 binary64 eps, 1). Absolute
+tolerance is 0.001 times this value for states in units of 10 nm,
+0.01 m/s, mK, µrad µs and µJ. The tolerances control the integrator
+locally. Check sensitivity to tighter values.
+
+可选 `switch.duration_us` 为正时，两面切向弹簧密度从原值线性过渡到
+新值并保持。省略或取零时瞬切。有限历时采用 DOP853，在各窗末和经过
+切换终点时分段。可选 `rtol` 默认 1e−9，范围见上。绝对容差为其千分
+之一，状态单位分别为 10 nm、0.01 m/s、mK、µrad µs 和 µJ。容差只控制
+局部积分，应收紧后对照。
+
+For a ramp, the energy fields are cumulative at each window end.
+`work_J` integrates ½uᵀK′u, `dissipation_J` integrates damping and
+thermal losses. `balance_J` is `stored_change_J` plus loss minus work,
+all relative to initial equilibrium with constant preload. Only
+`mean_change_rad` resets per window. The final static reading always
+uses the target springs, even if the ramp outlasts all exposures.
+
+有限历时逐窗末输出自初始平衡起算的累计能量。功为 ½uᵀK′u 的积分，
+耗散含阻尼和热损耗。平衡残差为含恒定预载的储能变化加耗散再减功。
+仅窗均变化按窗重新积分。即使最后一窗结束时还在切换，末静平衡读数
+也采用目标刚度。
+
+At 0.5 and 2 µs the example's first feedback changes are +0.07359
+and +0.08279 µrad. Tightening `rtol` to 1e−10 changes all three feedback
+readings by less than 4.7e−17 rad in both cases. The largest absolute
+energy imbalance is below 4.23e−18 J. These are synthetic comparisons
+on one space. 合成例 0.5 和 2 µs 的首窗反馈差分别为 +0.07359 与
++0.08279 µrad。收紧至 1e−10 后三窗变化均小于 4.7e−17 rad，能量
+残差绝对值低于 4.23e−18 J。仅对同一离散空间成立。
