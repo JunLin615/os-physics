@@ -111,7 +111,7 @@ def neighborhood(deficit, relative, cap, lag_s, off_s, jump_s, sample_s, step_K)
 def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
           channels=tuple(CHANNELS), jumps=None, step_K=0.,
           lag_position=(1., -1.), off_position=(1., -1.), neighborhood_radii=None,
-          calibration_step_K=0., spread_s=0., spread_uncertainty=None):
+          calibration_step_K=0., spread_s=0., spread_uncertainty=None, fraction_allowance=None):
     x, y = records
     if any("pulse" not in d for d in records):
         return dict(unresolved="missing follow-up")
@@ -149,6 +149,9 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
         if (neighborhood_radii is None or len(spread_uncertainty) != 2
                 or not all(0 <= v < float("inf") for v in spread_uncertainty)):
             raise ValueError("spread uncertainty requires neighborhood, radius and calibration slope")
+
+    if fraction_allowance is not None and (offset is None or not 0 <= fraction_allowance < float("inf")):
+        raise ValueError("a fixed fraction radius needs a given offset and nonnegative finite radius")
 
     def calibration_rows(data):
         return [(v[:-1]+[0]*4+v[-1:], rhs)
@@ -234,18 +237,24 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
     for left, right in permutations(predictions, 2):
         for a, b in zip(left, right, strict=True):
             rows.append(([l-r for l, r in zip(a, b, strict=True)], 2*radius))
-    solution = optimize(rows, 128)
+    solution = optimize(rows, 128) if fraction_allowance is None else None
     result = dict(offset_K=offset, reserve_K=reserve, channels=list(channels), sample_s=sample_s,
                   sample_penalty_K=_range([penalty]), selected=selected,
                   step_K=step_K, kernel_penalty_K=_range([kernel]))
     if spread_s:
         result["spread_s"] = spread_s
     if solution is None:
-        # Drop only constraints involving the old objective: either the
-        # offset difference (both offsets still individually bounded), or
-        # measured fraction differences (the given offset limit remains).
-        # Minimize half the maximum spread at any pulse sample instead.
-        fixed = [(v, rhs) for v, rhs in rows[:fixed_count] if not v[-1]]
+        # The final variable now represents pulse radius. Substitute a
+        # specified split radius into the former objective rows, or drop
+        # those rows when no independent radius was specified.
+        def fixed_rows(data):
+            if fraction_allowance is None:
+                return [(v, rhs) for v, rhs in data if not v[-1]]
+            return [(v[:-1]+[0], rhs-v[-1]*F(fraction_allowance)) for v, rhs in data]
+
+        if fraction_allowance is not None:
+            result["fraction_allowance"] = fraction_allowance
+        fixed = fixed_rows(rows[:fixed_count])
         widths = [(v[:-1]+[-2], 0) for v, _ in rows[fixed_count:]]
         phase = optimize(fixed+widths, 128)
         if phase is not None:
@@ -253,6 +262,10 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
             result.update(minimum_pulse_radius_K=_range([cost]),
                           pulse_deficit_K=_range([cost-radius]),
                           budget_incompatible=cost > radius)
+            if fraction_allowance is not None:
+                # A witness at the minimum required pulse radius can
+                # still exceed the originally allowed pulse error.
+                result["at_minimum_radius"] = witness(phase, predictions)
             if neighborhood_radii is not None:
                 # Nonnegative split weights sum to one. Each pure column
                 # may move by e, so every possible calibration fit lies
@@ -273,7 +286,7 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                 if expansion:
                     enlarged = dict(cal, allowance_K=F(cal["allowance_K"])+expansion)
                     relaxed = calibration_rows(enlarged)+rows[calibration_count:fixed_count]
-                    phase = optimize([(v, rhs) for v, rhs in relaxed if not v[-1]]+widths, 128)
+                    phase = optimize(fixed_rows(relaxed)+widths, 128)
                 if phase is None:
                     result["neighborhood"] = dict(calibration_step_K=calibration_step_K,
                                                   unresolved="no verified expanded basis", **details)
@@ -282,12 +295,20 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                     bound = neighborhood(gap-pulse_cost, rel, p["cap"], *neighborhood_radii)
                     result["neighborhood"] = dict(bound, calibration_step_K=calibration_step_K,
                                                   expanded_deficit_K=_range([gap]), **details)
+        if fraction_allowance is not None:
+            if "minimum_pulse_radius_K" not in result:
+                result["unresolved"] = "no verified pulse optimum at specified split resolution"
+            return result
         return dict(result, unresolved="no verified joint optimum")
-    x, y, b, u, v, c, *gains, cost = solution
-    values = [[dot(r, solution) for r in m] for m in predictions]
     key = "minimum_offset_allowance_K" if offset is None else "minimum_fraction_allowance"
-    result[key] = _range([cost])
-    return dict(result, offsets_K=list(map(str, [b, c])), gains=list(map(str, gains)),
+    result[key] = _range([solution[-1]])
+    return dict(result, **witness(solution, predictions))
+
+
+def witness(solution, predictions):
+    x, y, b, u, v, c, *gains, _ = solution
+    values = [[dot(r, solution) for r in m] for m in predictions]
+    return dict(offsets_K=list(map(str, [b, c])), gains=list(map(str, gains)),
                 solid_bead_rejected=[list(map(str, r)) for r in ((1-x-y, x, y), (1-u-v, u, v))],
                 common_K=[str((min(r)+max(r))/2) for r in zip(*values, strict=True)])
 
@@ -296,6 +317,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("files", nargs=3, help="common calibration and its two pulse files")
     p.add_argument("--offset", nargs="+", type=float, default=[.00005, .0001, .00015])
+    p.add_argument("--fraction", type=float, help="fix split resolution and minimize pulse radius")
     p.add_argument("--sample", nargs="+", type=float)
     p.add_argument("--reserve", type=float, default=0.)
     p.add_argument("--jump", type=float, default=.01)
@@ -327,12 +349,12 @@ if __name__ == "__main__":
         slope = max(max(calibration_slopes(fit["depth_contrast"]).values())
                     for record in files[1:] for fit in record["fits"])
         args.spread_uncertainty = [args.spread_radius_s, slope]
-    for e in [None, *args.offset]:
+    for e in ([None, *args.offset] if args.fraction is None else args.offset):
         for t in args.sample:
             print(json.dumps(joint(files[0], files[1:], e, reserve=args.reserve, sample_s=t,
                                    jump=args.jump, jumps=args.jumps, step_K=args.step_K,
                                    lag_position=args.lag_position, off_position=args.off_position,
                                    neighborhood_radii=args.neighborhood,
                                    calibration_step_K=args.calibration_step_K, spread_s=args.spread_s,
-                                   spread_uncertainty=args.spread_uncertainty),
+                                   spread_uncertainty=args.spread_uncertainty, fraction_allowance=args.fraction),
                              allow_nan=False))
