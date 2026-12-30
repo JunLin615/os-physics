@@ -145,7 +145,7 @@ def _clipped_integrals(vertices, pressure):
     return area, integral, first
 
 
-def _resultants(patches, index, positions, normals, area, nodal, signed):
+def _resultants(patches, index, positions, normals, area, nodal, signed, normal_weights=None):
     summaries = []
     start = 0
     for i, patch in enumerate(patches):
@@ -163,6 +163,8 @@ def _resultants(patches, index, positions, normals, area, nodal, signed):
             force += f*normals[j]
             moment += np.cross(first, normals[j])
         normal_load = (area[region]*np.maximum(0., signed[region]))[:, None]*normals[region]
+        if normal_weights is not None:
+            normal_load = normal_weights[region, None]*normals[region]
         summaries.append(dict(
             area_m2=float(area[region].sum()), closed_m2=float(closed),
             force_N=nodal[region].sum(axis=0).tolist(),
@@ -215,6 +217,26 @@ def _law(relative, anchors, normals, params):
     state = np.where(p == 0, "open", np.where(sliding, "slip", "stick"))
     updated = np.where((sliding | (p == 0))[:, None], tangent+shear/kt[:, None], anchors)
     return p, shear, jac, state, updated, opening
+
+
+def _front_normal(patches, index, area, signed):
+    """Active surface mass for signed pressure and its displacement tangent."""
+    from .contact_heat import _positive
+
+    blocks = []
+    inverse = 2*np.eye(3)-1/3
+    mass = (np.eye(3)+1)/12
+    for j in range(0, len(index), 3):
+        patch = patches[index[j]]
+        R = inverse if patch.get("nonmatching") or patch.get("interior_level") is not None else np.eye(3)
+        pressure = R @ signed[j:j+3]
+        block = np.zeros((3, 3))
+        for tri in _positive(pressure):
+            N = tri @ R
+            block += abs(np.linalg.det(tri))*(N.T @ mass @ N)
+        blocks.append(3*area[j]*block)
+    ids = np.arange(len(index)).reshape(-1, 3)
+    return _sparse.matrix(ids, np.asarray(blocks), len(index))
 
 
 def _front_exchange(patches, index, area, signed, params):
@@ -540,8 +562,10 @@ def _substeps(previous, relative, anchors, normals, params, area, count):
 def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterations=50,
           tolerance_K=1e-7, max_coupling=80, relaxation=0.5, friction_heat_to_faces=None,
           report_fill=False, slip_rule="endpoint", pair_limit_m=None, rail=None, checkpoint=None,
-          slip_substeps=1, clip_heat=False):
+          slip_substeps=1, clip_heat=False, clip_normal=False):
     """Ordered quasi-static platen translations and loads, steady or transient heat feedback."""
+    if type(clip_normal) is not bool or (clip_normal and (rail is not None or slip_rule == "chord")):
+        raise ValueError("clip_normal requires fixed material pairs without chord or rail")
     if type(clip_heat) is not bool or (clip_heat and (thermal is None or rail is not None)):
         raise ValueError("clip_heat needs thermal contact without a rail")
     if not patches or not steps or structure.get("order", 1) != 1:
@@ -569,6 +593,9 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
         x, structure["tetrahedra"], patches, thermal is not None, structure["frame"])
     B = kron(G, eye(3), format="csr")
     ids = np.arange(B.shape[0]).reshape(-1, 3)
+    if clip_normal:
+        normal_trace = coo_matrix((normals.ravel(), (np.repeat(np.arange(len(area)), 3),
+                                                     ids.ravel())), shape=(len(area), B.shape[0])).tocsr()
     if slip_rule == "chord" and B[:, free].nnz:
         raise ValueError("chord slip_rule requires fixed contact nodes")
     affine_heat = False
@@ -666,18 +693,32 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
                 else:
                     law = _law(relative, anchors, normals, params)
                     distance = energy = None
-                nodal = area[:, None]*(law[0][:, None]*normals + law[1])
+                active = normal_weights = None
+                if clip_normal:
+                    signed = -params[0]*law[5]
+                    active = _front_normal(patches, index, area, signed)
+                    normal_weights = active @ signed
+                    nodal = normal_weights[:, None]*normals + area[:, None]*law[1]
+                else:
+                    nodal = area[:, None]*(law[0][:, None]*normals + law[1])
                 residual = K @ v - force - B.T @ nodal.ravel()
-                return float(np.max(abs(residual[free]), initial=0.)), residual, law, nodal, distance, energy
+                error = float(np.max(abs(residual[free]), initial=0.))
+                return error, residual, law, nodal, distance, energy, active, normal_weights
 
             failure = f"contact equilibrium unresolved at step {step_id}, refine steps and check stiffness"
             for iteration in range(max_iterations+1):
-                error, reaction, law, nodal, slip, work = evaluate(u)
+                error, reaction, law, nodal, slip, work, active, normal_weights = evaluate(u)
                 if error <= tolerance_N:
                     break
                 if iteration == max_iterations:
                     raise RuntimeError(failure)
-                J = K + B.T @ _sparse.matrix(ids, area[:, None, None]*law[2], B.shape[0]) @ B
+                tangent = _sparse.matrix(ids, area[:, None, None]*law[2], B.shape[0])
+                if clip_normal:
+                    # Moving boundary contributes zero because pressure vanishes
+                    # there. Replace only the sampled normal-normal derivative.
+                    correction = (active-diags(area*(law[0] > 0))) @ diags(params[0])
+                    tangent += normal_trace.T @ correction @ normal_trace
+                J = K + B.T @ tangent @ B
                 try:
                     tangent = J[free][:, free].tocsc()
                     factor = splu(tangent)
@@ -767,7 +808,7 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
         final = records if thermal is None else [
             (ids, B, D, e, V) for (ids, B, D, _, V), e in zip(records, strain)]
         fields = solid._fields(structure["frame"], x, K, free, final, u, reaction)
-        totals = _resultants(patches, index, positions, normals, area, nodal, -params[0]*opening)
+        totals = _resultants(patches, index, positions, normals, area, nodal, -params[0]*opening, normal_weights)
         elastic = area*np.sum(shear**2, axis=1)/(2*params[1])
         increments = np.bincount(index, weights=work)
         cumulative += increments
@@ -808,6 +849,9 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
                     exceeded=bool(seen.any()), flagged_m2=float(area[seen].sum()),
                     flagged_closed_m2=float(area[seen & (pressure > 0)].sum()),
                     cumulative_flagged_slip_work_J=float(at_risk[i]))
+        if clip_normal:
+            history[-1].update(normal_weights_N=normal_weights.tolist(),
+                               normal_elastic_J=float(-.5*(normal_weights @ opening)))
         if report_fill:
             history[-1]["newton_fill"] = fill
     if checkpoint is not None:
