@@ -803,3 +803,24 @@ time from its detached prediction.
 采样点进出时刻，与已采纳的前一切点及右端点至少间隔该秒数。
 即使孤立短窗小于该间隔也保留两端。本例取 10 ns，每片一段恢复参照。
 此参数仅用于选点，耦合后的局部换集时刻可能不同。
+
+### Coupled contact events / 耦合接触事件
+
+Run `python -m benchmarks.stop_coupled --emit | os-physics - --fields stop_crossings/readout`.
+With window_panels, set positive integer coupled_panels to sample that many
+equal subintervals per candidate piece. Re-equilibrate at each endpoint,
+bisect changed sample masks to tolerance_s and insert bracket midpoints
+for a second impulse estimate (coupled_gauss_N_s). Compare coupled_events
+(bracket and signed overtravel along the normal) with detached_sample_windows_s
+by zero-based sample. The original quadrature and load crossings stay separate.
+Equal masks may hide excursions. Events at the union boundary may lie just
+outside the search after rounding. Neither event completeness nor impulse
+accuracy is certified.
+
+合成杆右上角 (.02,.01,.01) m 沿 x 加 0.5 N。每段取 coupled_panels 个等分，
+端点重平衡，对活动集合变化二分至 tolerance_s，再按括区间中点重分积分。
+按从零起算的采样号对照脱开候选窗与耦合过零两端的有符号法向超程。
+默认单层第 10 点约 4.09270 s 进入，末个脱开候选进入约 4.08293 s。
+原积分与重分积分分别为 0.326248、0.326274 N s。改用 --layers 2
+得 0.326432、0.326453 N s。相同端点活动集可能漏掉中间往返，
+外端过零可能因舍入落在窗外。未认证事件完备、冲量精度或体网格收敛。

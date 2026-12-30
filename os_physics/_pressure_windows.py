@@ -5,7 +5,7 @@ from math import fsum, sqrt
 from mpmath import mp
 
 
-def windows(left, middle, right, *, min_fraction=None):
+def windows(left, middle, right, *, min_fraction=None, sample_runs=None):
     """Union positive portions of fitted quadratics, merging touching runs."""
     ctx = mp.clone()
     ctx.dps = 50
@@ -35,10 +35,14 @@ def windows(left, middle, right, *, min_fraction=None):
             elif disc == 0:
                 cuts.append(-v/(2*u))
         cuts = sorted(set(x for x in cuts if 0 <= x <= 1))
+        offset = len(runs)
         for start, end in zip(cuts, cuts[1:]):
             t = (start+end)/2
             if a+t*(v+t*u) > 0:
                 runs.append((start, end))
+
+        if sample_runs is not None:
+            sample_runs.append(runs[offset:])
 
     union = []
     for start, end in sorted(runs):
@@ -81,3 +85,41 @@ def integrate(runs, begin, end, evaluate, panels):
         rows.append(dict(window_s=[a, b], samples_s_N=[list(pair) for pair in forces],
                          gauss_N_s=dt/2*fsum(force for _, force in forces)))
     return rows
+
+
+def coupled_windows(runs, begin, end, state, subdivisions, tolerance):
+    """Bisect observed sign changes together. Equal endpoint masks can miss pairs."""
+    import numpy as np
+
+    pieces, events = [], []
+    for lo, hi in runs:
+        a = begin if lo == 0 else begin+float(lo)*(end-begin)
+        b = end if hi == 1 else begin+float(hi)*(end-begin)
+        grid = [a]+[a+(b-a)*(i/subdivisions) for i in range(1, subdivisions)]+[b]
+        if any(x >= y for x, y in zip(grid, grid[1:])):
+            raise ValueError("coupled grid below time resolution")
+        cuts = [lo]
+        left = state(a)
+        for x, y in zip(grid, grid[1:]):
+            right = state(y)
+            stack = [(x, y, left, right)]
+            left = right
+            while stack:
+                x0, x1, d0, d1 = stack.pop()
+                changed = np.flatnonzero((d0 > 0) != (d1 > 0))
+                if not changed.size:
+                    continue
+                mid = x0+(x1-x0)/2
+                if not x0 < mid < x1:
+                    raise ValueError("coupled crossing below time resolution")
+                if x1-x0 > tolerance:
+                    dm = state(mid)
+                    stack.extend([(mid, x1, dm, d1), (x0, mid, d0, dm)])
+                    continue
+                for i in changed:
+                    events.append(dict(sample=int(i), entering=bool(d1[i] > 0),
+                                       bracket_s=[x0, x1], excess_m=[float(d0[i]), float(d1[i])]))
+                cuts.append((Q(mid)-Q(begin))/(Q(end)-Q(begin)))
+        cuts.append(hi)
+        pieces.extend(zip(cuts, cuts[1:]))
+    return pieces, events

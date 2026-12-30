@@ -17,7 +17,7 @@ def _peak(left, middle, right):
     return dict(excess_m=best[0], fraction=best[1], sample=best[2])
 
 
-def _detached_projection(structure, stop, detached):
+def _stop_projection(structure, stop, detached):
     from ._stops import _samples
 
     if (len(structure["stops"]) != 1 or "gap_m" not in stop or "clip_P1" in stop
@@ -46,7 +46,7 @@ def locate(requests, structure, times, temperatures, snapshots, resolve, detache
     output = {}
     for label,spec in requests.items():
         if (not isinstance(label,str) or not label or not isinstance(spec,dict)
-                or set(spec)-{"substeps", "free_peak", "window_panels", "window_cut_s"}!={"stop","compression_N","tolerance_s"}):
+                or set(spec)-{"substeps", "free_peak", "window_panels", "window_cut_s", "coupled_panels"}!={"stop","compression_N","tolerance_s"}):
             raise ValueError("give stop, compression_N and tolerance_s per stop_crossings request")
         index,limit,tol = spec["stop"],spec["compression_N"],spec["tolerance_s"]
         if (type(index) is not int or not 0<=index<len(stops)
@@ -65,11 +65,14 @@ def locate(requests, structure, times, temperatures, snapshots, resolve, detache
         if "window_cut_s" in spec and (not panels or type(cut) not in (int, float)
                                         or not 0 < cut < np.inf):
             raise ValueError("positive window_cut_s requires window_panels")
+        coupled = spec.get("coupled_panels")
+        if "coupled_panels" in spec and (not panels or type(coupled) is not int or coupled < 1):
+            raise ValueError("positive integer coupled_panels requires window_panels")
         probe = None
         if spec.get("free_peak"):
             if detached is None:
                 raise ValueError("missing detached mechanics")
-            probe = _detached_projection(structure, stops[index], detached)
+            probe = _stop_projection(structure, stops[index], detached)
             left = probe(np.asarray(temperatures[0]))
 
         def compression(resultants):
@@ -83,10 +86,12 @@ def locate(requests, structure, times, temperatures, snapshots, resolve, detache
         for i, (first, last) in enumerate(zip(forces, forces[1:])):
             start, end = map(float, times[i:i+2])
 
-            def evaluate(time):
+            def interpolate(time):
                 fraction = (time-start)/(end-start)
-                temp = (1-fraction)*np.asarray(temperatures[i])+fraction*np.asarray(temperatures[i+1])
-                return compression(resolve(temp)["stop_resultants"])
+                return (1-fraction)*np.asarray(temperatures[i])+fraction*np.asarray(temperatures[i+1])
+
+            def evaluate(time):
+                return compression(resolve(interpolate(time))["stop_resultants"])
 
             grid = [start]+[start+(end-start)*(j/count) for j in range(1, count)]+[end]
             if any(a >= b for a, b in zip(grid, grid[1:])):
@@ -100,7 +105,14 @@ def locate(requests, structure, times, temperatures, snapshots, resolve, detache
                     from ._pressure_windows import integrate, windows
                     from fractions import Fraction
                     minimum = None if cut is None else Fraction(cut)/(Fraction(end)-Fraction(start))
-                    ranges = windows(left, mid, right, min_fraction=minimum)
+                    individual = [] if coupled else None
+                    ranges = windows(left, mid, right, min_fraction=minimum, sample_runs=individual)
+                    if coupled:
+                        from ._pressure_windows import coupled_windows
+                        projection = _stop_projection(structure, stops[index], resolve)
+                        pieces, events = coupled_windows(
+                            ranges, start, end, lambda t: projection(interpolate(t)), coupled, tol)
+                        refined = integrate(pieces, start, end, evaluate, panels)
                     runs = integrate(ranges, start, end, evaluate, panels)
                 left = right
                 time = end if peak["fraction"] == 1 else start+(end-start)*peak["fraction"]
@@ -120,6 +132,11 @@ def locate(requests, structure, times, temperatures, snapshots, resolve, detache
                     intervals[-1]["detached_peak"] = peak
                     if panels:
                         intervals[-1]["candidate_windows"] = runs
+                        if coupled:
+                            predicted = [[[start+float(t)*(end-start) for t in run]
+                                          for run in group] for group in individual]
+                            intervals[-1].update(coupled_events=events, coupled_windows=refined,
+                                                 detached_sample_windows_s=predicted)
             for j, (low, high) in enumerate(zip(loads, loads[1:])):
                 if (low >= limit) == (high >= limit):
                     continue
@@ -148,4 +165,7 @@ def locate(requests, structure, times, temperatures, snapshots, resolve, detache
             if panels:
                 output[label]["gauss_N_s"] = fsum(window["gauss_N_s"] for row in intervals
                                                   for window in row["candidate_windows"])
+                if coupled:
+                    output[label]["coupled_gauss_N_s"] = fsum(
+                        w["gauss_N_s"] for row in intervals for w in row["coupled_windows"])
     return output
