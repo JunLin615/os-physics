@@ -4835,3 +4835,38 @@ exclude nodal allocation rounding, thermal propagation and sensor errors.
 交集不含双精度数的片号。取与步求交前到区间的最大距离和热量加权距离和，
 另给代表时间矩减区间允许时间矩的有符号范围。保留容量超限片。仅以所存
 浮点数为条件，不证明方向模型、真实功、材料配对、节点分配或温度精度。
+
+### Heat timing at fixed motion / 固定运动的注热时刻
+
+```sh
+python -Werror -m benchmarks.shoe_timing_budget ../insulated.json ../shifted.json ../insulated-motion.json ../shifted-motion.json
+```
+
+Use the coarse four-leg comparison above. Rebuild each final path
+before forming its conserved modal response. Move only the pulse time
+within its step. nearest moves to the closest point of the stored
+direction interval, even when no binary64 offset is available. any
+allows the entire interval. For each step sum heat times displacement
+in step fractions. The derivative of exp(z a) with respect to relative
+age a in [0,1] is bounded in magnitude by |z|/(1−max(0,max z)) for
+max z below one. Multiply each absolute modal product by this bound,
+sum over modes and take the maximum over surface nodes. Apply to all
+future leg observations in the order shoe mean, shoe y difference,
+platen mean, platen y difference. The explicit uniform storage mode has
+zero derivative. Bounds use rational arithmetic on stored response maps
+and nonnegative normalized allocation. They exclude floating evaluation,
+pairing, work and feedback errors. All over-capacity records are retained.
+
+Separately changes compares midpoint and direction pulses on the
+direction motion, then switches to the rebalanced midpoint motion.
+fixed_K and feedback_K sum to final_K before conversion to floats.
+
+沿用上文粗格四段对照。分别重建末路径，用显式守恒响应，只在步内平移
+脉冲时刻。nearest 移至所存方向区间的最近实数点，即使没有可表示的双精度
+时刻。any 允许整个区间。按步累计热量乘相对时间差。用上式约束指数导数，
+对各模态乘积取绝对值加权求和，再取最坏表面节点。输出逐段依次为鞋均值、
+鞋沿 y 差、压板均值、压板沿 y 差。均温储能项导数为零。按所存响应和
+非负归一分配作有理计算，保留超限片，未计浮点评估、配对、功或反馈误差。
+
+另在原方向运动上只改中点注热，再切至中点重平衡运动。转浮点前两项有符号
+温差之和等于总温差。
