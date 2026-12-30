@@ -878,3 +878,40 @@ u+J/2；w−J < u ≤ w+J 时为 w+J/2−(w+J−u)²/(4J)。通过位移带要�
 速度呈三角形。解析冲量为 5×10⁷ d/12 ≈ 15.895 N s。分别估计给出
 2.4097–37.4303 N s，收紧后为 15.1339–16.9374 N s。若仅把中间位置
 改为 d/4，两段单独均可行，但要求中间速度同时为正和负，共用速度时会报错。
+
+### A common change in gauge zero on re-registration / 更换基准时的仪表零偏变化
+
+```sh
+python -m benchmarks.stop_datum --shifted --relative --zero-shift-nm 36
+python -m benchmarks.stop_datum --shifted --relative --neighborhood --depth 3 --zero-shift-nm 30
+```
+
+Supply `holdout_zero_shift_m` as a signed interval D in stop_gap_range.
+One shift applies to **all** held readings. A training zero b becomes
+b + d for d in D, with no change to training. Within each box, add D
+to the training interval B before comparing to the held readings.
+If their common effective zero interval is H, possible shifts lie in
+D ∩ (H − B). Repeat with inner intervals for guaranteed containment.
+Each `inside_zero_shift_m` value works with some training zero on at
+least one entire box. A possible shift alone does not guarantee a fit.
+The held `predicted_m` includes the original D before comparison.
+
+Under the [synthetic shift study](https://github.com/JunLin615/os-physics/issues/67#issuecomment-8223017842)
+the 40 nm translated center still fails at ±34 nm but fits at ±36 nm.
+The analytic boundary is +35 nm, with no allowance for numerical
+roundoff in classification. At subdivision depth three, ±20 nm excludes
+all four shifted boxes. At ±30 nm one is excluded and three are unresolved.
+At ±34, ±36 and ±40 nm all four are unresolved. The original common-zero
+result remains unchanged.
+
+在 stop_gap_range 中用带符号区间 holdout_zero_shift_m 指定 D，所有留出
+读数共用同一次变化 d。训练零偏 b 在留出时变为 b+d，训练结果不变。
+逐箱将 D 加到训练零偏区间 B。若留出共用的有效零偏区间为 H，可能变化
+在 D ∩ (H − B) 内。对内界重复计算得到 inside_zero_shift_m，其中每个值
+都可配某个训练零偏使至少一个整箱通过。仅有可能值不能保证通过。留出
+预测 predicted_m 使用比较前的完整 D。
+
+平移 40 nm 组中心在 ±34 nm 时仍失败，±36 nm 时通过。解析临界为
++35 nm，数值分类未计舍入。深度三时 ±20 nm 排除平移组全部四箱，
+±30 nm 排除一箱、三箱未决，±34、±36 和 ±40 nm 均四箱未决。
+原共零偏结论保留。

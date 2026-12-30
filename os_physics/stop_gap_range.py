@@ -124,7 +124,8 @@ def _jobs(experiments, moving=False):
     return jobs
 
 
-def solve(source, gap_m, experiments, depth, stiffness_N_m3=None, zero_m=None, holdouts=None, support_m=None):
+def solve(source, gap_m, experiments, depth, stiffness_N_m3=None, zero_m=None, holdouts=None, support_m=None,
+          holdout_zero_shift_m=None):
     """Bound shared clearance, optional stiffness and a common additive reading zero."""
     lo, hi = _limits(gap_m)
     if lo < 0. or type(depth) is not int or depth < 0:
@@ -132,6 +133,10 @@ def solve(source, gap_m, experiments, depth, stiffness_N_m3=None, zero_m=None, h
     if not isinstance(source, str) or not source.strip():
         raise ValueError("source and named experiments required")
     support = None if support_m is None else _limits(support_m)
+    if holdout_zero_shift_m is not None:
+        if holdouts is None:
+            raise ValueError("holdout_zero_shift_m requires holdouts")
+        _limits(holdout_zero_shift_m)
     jobs = _jobs(experiments, support is not None)
     if any(arg is not None for arg in (stiffness_N_m3, zero_m, holdouts, support)):
         stiffness = None if stiffness_N_m3 is None else _limits(stiffness_N_m3)
@@ -141,7 +146,7 @@ def solve(source, gap_m, experiments, depth, stiffness_N_m3=None, zero_m=None, h
         withheld = {} if holdouts is None else _jobs(holdouts, support is not None)
         if jobs.keys() & withheld.keys():
             raise ValueError("distinct training and holdout names required")
-        return _joint(source, jobs, withheld, depth, [lo, hi], stiffness, zero, support)
+        return _joint(source, jobs, withheld, depth, [lo, hi], stiffness, zero, support, holdout_zero_shift_m)
 
     stack = [(lo, hi, 0)]
     rows = []
@@ -217,7 +222,46 @@ def _children(gap, stiffness, support, level):
             return
 
 
-def _joint(source, jobs, withheld, depth, gap, stiffness, zero, support):
+def _score(row, held, withheld, shift):
+    """Compare all withheld readings with one common change in gauge zero."""
+    from fractions import Fraction
+
+    def add(pair):
+        if shift is None or pair is None:
+            return pair
+        # Preserve a fixed shift even if adding it to the training zero
+        # and subtracting the same zero would round in opposite directions.
+        return [Fraction(x)+Fraction(y) for x, y in zip(pair, shift)]
+
+    prior = add(row["possible_zero_m"])
+    joint = _window(held, withheld, prior)
+    inner = add(row["inside_zero_m"])
+    if joint["inside_zero_m"]:
+        a, b = joint["inside_zero_m"]
+        if inner and max(a, inner[0]) <= min(b, inner[1]):
+            joint["inside_zero_m"] = [max(a, inner[0]), min(b, inner[1])]
+        else:
+            joint.update(status="unresolved", inside_zero_m=None)
+    if shift is not None:
+        for label in ("possible", "inside"):
+            effective = joint[label+"_zero_m"]
+            original = row[label+"_zero_m"]
+            projection = None
+            if effective is not None:
+                lo = max(shift[0], Fraction(effective[0])-Fraction(original[1]))
+                hi = min(shift[1], Fraction(effective[1])-Fraction(original[0]))
+                if lo > hi:
+                    raise ArithmeticError("inconsistent shift projection, check precision")
+                projection = [float(lo), float(hi)]
+                joint[label+"_zero_m"] = list(map(float, effective))
+            joint[label+"_zero_shift_m"] = projection
+    for result in held.values():
+        for reading in result.get("readings", {}).values():
+            reading["predicted_m"] = [float(x+y) for x, y in zip(reading["interval_m"], prior)]
+    return joint
+
+
+def _joint(source, jobs, withheld, depth, gap, stiffness, zero, support, shift):
     stack = [(gap, stiffness, support, 0)]
     rows = []
     solves = 0
@@ -238,21 +282,12 @@ def _joint(source, jobs, withheld, depth, gap, stiffness, zero, support):
         if withheld and row["status"] != "excluded":
             held = {name: _trial(*job, *gap, stiffness, support) for name, job in withheld.items()}
             solves += len(held)
-            # An outer zero interval suffices for exclusion. For guaranteed
-            # agreement require the same zero to fit *all* training readings.
-            joint = _window(held, withheld, row["possible_zero_m"])
-            inner = row["inside_zero_m"]
-            if joint["inside_zero_m"]:
-                a, b = joint["inside_zero_m"]
-                if inner and max(a, inner[0]) <= min(b, inner[1]):
-                    joint["inside_zero_m"] = [max(a, inner[0]), min(b, inner[1])]
-                else:
-                    joint.update(status="unresolved", inside_zero_m=None)
-            for result in held.values():
-                for reading in result.get("readings", {}).values():
-                    reading["predicted_m"] = [x+y for x, y in zip(reading["interval_m"], row["possible_zero_m"])]
+            joint = _score(row, held, withheld, shift)
             checks.append(dict(joint, box=len(rows)-1, experiments=held))
     extra = {} if support is None else {"possible_support_m": _projection(rows, "support_m")}
+    if shift is not None:
+        extra.update(possible_zero_shift_m=_projection(checks, "possible_zero_shift_m"),
+                     inside_zero_shift_m=_projection(checks, "inside_zero_shift_m"))
     return dict(source=source, solves=solves, boxes=rows, holdouts=checks, **extra,
                 possible_m=_projection(rows, "gap_m"),
                 possible_stiffness_N_m3=_projection(rows, "stiffness_N_m3"),

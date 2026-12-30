@@ -6,7 +6,7 @@ from os_physics import solve
 from .stop_calibration import case as training, summary
 
 
-def case(depth=0, shifted=False, relative=False, neighborhood=False):
+def case(depth=0, shifted=False, relative=False, neighborhood=False, zero_shift_nm=None):
     data = training(depth)
     s = 40.e-9 if shifted else 0.
     half = 2.e-9 if neighborhood else 0.
@@ -19,6 +19,8 @@ def case(depth=0, shifted=False, relative=False, neighborhood=False):
             if key == "experiments" or not relative:
                 job["structure"]["stop_observations"] = {"absolute": [[3, 1]]}
                 job["observed_m"] = {"absolute": job["observed_m"]["extension"]}
+    if zero_shift_nm is not None:
+        data["holdout_zero_shift_m"] = [-zero_shift_nm*1.e-9, zero_shift_nm*1.e-9]
     return data
 
 
@@ -28,6 +30,7 @@ if __name__ == "__main__":
     parser.add_argument("--relative", action="store_true")
     parser.add_argument("--shifted", action="store_true")
     parser.add_argument("--neighborhood", action="store_true")
+    parser.add_argument("--zero-shift-nm", type=float)
     parser.add_argument("--emit", action="store_true")
     args = vars(parser.parse_args())
     emit = args.pop("emit")
