@@ -2094,3 +2094,46 @@ point. At 10⁻⁸ the area and pitch estimates are already positive,
 相对容差 10⁻⁸、10⁻¹⁰、10⁻¹¹、10⁻¹² 的半径估计为 93.67、1.622、
 0.21145、0.02791。此点仅最后一档条件区间不含零。面差和刚体差在
 10⁻⁸ 已为正，分别为 +80.14 ± 20.82 和 +2.695 ± 2.132。空间反号仍在。
+
+### Follow the change directly / 直接传播质量阻尼差
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.fixture_mass_coupled
+python -Werror -m benchmarks.fixture_mass_coupled --beta 1.9e-8 --tolerances 1e-8
+```
+
+Use the same symmetric frozen equations and assumptions as the
+previous estimate. Integrate the baseline and the finite change on
+one time grid. The change solves the damped equation with load
+−α M v₀, where v₀ is the baseline velocity. Scale its state by
+dividing by α times ramp duration during integration. Reconstruct
+the physical change for the residual calculation. The baseline
+polynomial used in the load has its own velocity error. Bound that
+error in the mass norm by the cumulative energy defects and jumps
+of the baseline. Each baseline defect at t affects the change with
+weight α times the integral of J from t to gate end. For [a,b] this
+weight is α [(b−t)³ − max(a−t,0)³] / [6(b−a)] for t ≤ b.
+Add base_velocity_nrad to the change's own radius_nrad. Read
+combined_radius_nrad before interpreting the sign.
+
+沿用上一节的对称冻结方程及假设。在相同时间网格积分基准和有限差值。
+差值满足含质量阻尼的方程，载荷为 −α M v₀，其中 v₀ 为基准速度。
+积分时将差值状态除以 α 与升温时长的乘积，计算残差时恢复原量纲。
+载荷所用基准多项式也有速度误差。以基准累计能量缺陷和跳变约束
+该误差的质量范数。基准在 t 时的缺陷对差值的权重等于 α 乘 J 从 t
+到窗末的积分。对 [a,b]、t ≤ b，权重为
+α [(b−t)³ − max(a−t,0)³] / [6(b−a)]。将 base_velocity_nrad 与
+差值自身的 radius_nrad 相加，以 combined_radius_nrad 核对符号。
+
+At 18 ns the point contrast is +0.174412 in 10⁻⁶ nrad. The radii
+at 10⁻⁶, 10⁻⁸ and 10⁻¹⁰ tolerance are about 1.24041, 0.02192 and
+0.00038. At 10⁻⁸ the baseline velocity contributes 0.01207 of the
+0.02192. At 19 ns the same tolerance gives −0.21463 ± 0.02180.
+Opposite signs hold under these conditional time estimates on the
+two-layer model only. They do not remove the spatial reversals.
+
+18 ns 点差 +0.174412，单位 10⁻⁶ nrad。容差 10⁻⁶、10⁻⁸、10⁻¹⁰ 的
+半径约 1.24041、0.02192、0.00038。10⁻⁸ 时基准速度贡献其中
+0.01207。19 ns 同容差得 −0.21463 ± 0.02180。仅在二层模型和这些
+时间估计假设下得到反号，空间反号仍在。

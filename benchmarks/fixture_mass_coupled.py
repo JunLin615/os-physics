@@ -1,0 +1,83 @@
+"""Propagate the frozen damping difference and the baseline velocity error together."""
+import argparse
+import json
+from types import SimpleNamespace
+
+import numpy as np
+from scipy.integrate import solve_ivp
+from scipy.sparse.linalg import splu
+
+from .fixture_initial_ramp import prepare
+from .fixture_mass_aperture import aperture, pitch
+from .fixture_mass_residual import estimate
+from .fixture_mass_rk import model
+
+
+def joint(mass, stiffness, damping, load, probes, duration, gate, alpha, tolerance):
+    """Scale the damped-minus-baseline increment by alpha times the ramp duration."""
+    k = .5*(stiffness+stiffness.T)
+    c = .5*(damping+damping.T)
+    solve = splu(mass.tocsc()).solve
+    n = len(load)
+    scale = alpha*duration
+
+    def rhs(x, y):
+        u, w, q, z = y.reshape(4, n)
+        a = solve(x*load-k @ u-c @ (w/duration))
+        b = solve(-k @ q-c @ (z/duration))
+        return np.r_[w, duration**2*a, z, duration**2*b-scale*z-w]
+
+    sol = solve_ivp(rhs, (0., gate[1]/duration), np.zeros(4*n), method="DOP853",
+                    dense_output=True, rtol=tolerance, atol=tolerance*1.e-12)
+    if not sol.success:
+        raise ArithmeticError(sol.message)
+    base = estimate(sol, mass, k, c, load, probes, duration, gate, transfer_rate=alpha)
+    change = SimpleNamespace(t=sol.t, sol=lambda x: scale*sol.sol(x)[2*n:])
+
+    def forcing(x):
+        return -alpha*(mass @ (sol.sol(x)[n:2*n]/duration))
+
+    delta = estimate(change, mass, k, c+alpha*mass, np.zeros(n), probes, duration, gate,
+                     driver=forcing)
+    for key, record in delta.items():
+        record["base_velocity_nrad"] = base[key]["transfer_nrad"]
+        record["combined_radius_nrad"] = record["radius_nrad"]+record["base_velocity_nrad"]
+    return dict(steps=len(sol.t)-1, evaluations=sol.nfev, baseline=base, changes=delta)
+
+
+def check(beta=1.8e-8, tolerances=(1.e-6, 1.e-8, 1.e-10), alpha=635.18, unpin=False):
+    if (not 0 <= beta < np.inf or not 0 < alpha < np.inf or not tolerances
+            or not all(1.e-13 <= t < 1. for t in tolerances)):
+        raise ValueError("positive alpha, nonnegative beta and tolerances in [1e-13, 1) required")
+    run = prepare()
+    if "unresolved" in run:
+        return run
+    probes, operators = {}, {}
+
+    def register(body, free, volume):
+        probes.update(area=aperture(body)[free], pitch=pitch(body, volume)[free])
+
+    try:
+        _, probes["point"], _ = model(run, geometry=register, operators=operators, unpin=unpin)
+    except ArithmeticError as exc:
+        return dict(unresolved=str(exc), stage="initial")
+    m, k, bulk = (operators[name] for name in ("mass", "stiffness", "bulk"))
+    load = operators["linear_force"][operators["free"]]
+    gate, duration = (5.e-7, 1.5e-6), 6.e-6
+    rows = []
+    for tolerance in tolerances:
+        try:
+            row = joint(m, k, beta*bulk, load, probes, duration, gate, alpha, tolerance)
+        except ArithmeticError as exc:
+            row = dict(unresolved=str(exc))
+        rows.append(dict(tolerance=tolerance, **row))
+    return dict(alpha_per_s=alpha, beta_s=beta, gate_s=gate, unpin=unpin, cases=rows)
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--alpha", type=float, default=635.18)
+    p.add_argument("--beta", type=float, default=1.8e-8)
+    p.add_argument("--tolerances", type=float, nargs="+", default=[1.e-6, 1.e-8, 1.e-10])
+    p.add_argument("--unpin", action="store_true")
+    print(json.dumps(check(**vars(p.parse_args())), allow_nan=False))

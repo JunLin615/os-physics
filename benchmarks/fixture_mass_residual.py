@@ -18,8 +18,14 @@ def _norm2(x, y):
     return product
 
 
-def estimate(sol, mass, stiffness, damping, load, probes, duration, gate):
-    """Reconstruct degree-seven pieces, with jumps, against the symmetric equations."""
+def estimate(sol, mass, stiffness, damping, load, probes, duration, gate, *,
+             driver=None, transfer_rate=None):
+    """Reconstruct degree-seven pieces and jumps against symmetric equations.
+
+    An optional additional driver must have degree at most seven on each piece.
+    """
+    if transfer_rate is not None and not 0 <= transfer_rate < np.inf:
+        raise ValueError("finite nonnegative velocity transfer required")
     start, end = gate
     if sol.t[0] != 0. or not 0 <= start < end <= sol.t[-1]*duration:
         raise ValueError("trajectory from rest must cover gate")
@@ -36,7 +42,7 @@ def estimate(sol, mass, stiffness, damping, load, probes, duration, gate):
     result = np.zeros(len(probes))
     n = len(load)
     last = np.zeros(2*n)
-    jumps = balance = kinematics = 0.
+    jumps = balance = kinematics = transfer = 0.
     cuts = np.unique(np.r_[sol.t[sol.t < end/duration], start/duration, end/duration])
     for a, b in zip(cuts[:-1], cuts[1:]):
         h = duration*(b-a)
@@ -58,15 +64,27 @@ def estimate(sol, mass, stiffness, damping, load, probes, duration, gate):
         jumps += H*np.sqrt(_norm2(jump_u, mass @ jump_u))+J*jump_energy
         d = v-du
         r = load[:, None]*x-mass @ dv-c @ v-k @ u
+        if driver is not None:
+            r += driver(x)
         energy2 = _norm2(d, k @ d)+_norm2(r, solve(r))
         balance += J*h*np.sqrt(.5*(weights @ energy2))
+        if transfer_rate is not None:
+            # Integral of J, evaluated at the left endpoint.
+            tail = max(start-a*duration, 0.)
+            span = end-a*duration
+            L = H*(span**2+span*tail+tail**2)/6
+            transfer += transfer_rate*L*(jump_energy+h*np.sqrt(.5*(weights @ energy2)))
         kinematics += H*h*np.sqrt(.5*(weights @ _norm2(d, mass @ d)))
         if a >= start/duration:
             result += (g.T @ (u @ weights))*(h/(2*(end-start)))
-    return {name: dict(mean_nrad=mean, radius_nrad=scale*(balance+kinematics+jumps),
-                       energy_nrad=scale*balance, kinematic_nrad=scale*kinematics,
-                       jumps_nrad=scale*jumps)
-            for name, scale, mean in zip(probes, gain, result, strict=True)}
+    values = {name: dict(mean_nrad=mean, radius_nrad=scale*(balance+kinematics+jumps),
+                         energy_nrad=scale*balance, kinematic_nrad=scale*kinematics,
+                         jumps_nrad=scale*jumps)
+              for name, scale, mean in zip(probes, gain, result, strict=True)}
+    if transfer_rate is not None:
+        for key, scale in zip(probes, gain, strict=True):
+            values[key]["transfer_nrad"] = scale*transfer
+    return values
 
 
 def check(beta=1.8e-8, tolerances=(1.e-8, 1.e-10), unpin=False):
