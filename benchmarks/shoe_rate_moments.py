@@ -37,7 +37,7 @@ def envelope(chord, work, profile, denominator):
     return lower, upper
 
 
-def classify(columns, times, positions, band):
+def classify(columns, times, positions, band, error=Q()):
     if times[0] > times[1]:
         return "time"
     targets = [(t, y, z, Q(1)) for t, y, z in product(times, *positions)]
@@ -46,6 +46,13 @@ def classify(columns, times, positions, band):
         return "rank_deficient"
     if excluded(candidates):
         return "moment"
+    if error:
+        # The perturbed moments must pass the preceding test themselves.
+        # Allow independent perturbations when testing the reference envelopes.
+        # Only single moments and adjacent differences enter excluded().
+        # Opposite alternating signs attain all their separate extremes.
+        candidates = [(a+e, b-e, c+e, d-e)
+                      for a, b, c, d in candidates for e in (-error, error)]
     low, high = band
     above = [tuple(x-y for x, y in zip(row, low)) for row in candidates]
     below = [tuple(x-y for x, y in zip(high, row)) for row in candidates]
@@ -54,30 +61,36 @@ def classify(columns, times, positions, band):
     return "unresolved"
 
 
-def check(row, area, pulse):
-    status, data = conditioned(row, area)
-    if data is None:
-        return dict(exact=status, rounded=status, free_offset=status)
-    (left, right), work, profile = data
+def check(row, area, pulse, *, rounded_shear=False):
     nodes = ((0., 0.), (.01, 0.), (0., .01), (.01, .01))
     a, b = map(Q, row["fraction"])
     columns = _controls(pulse["bary"], [nodes[i] for i in row["nodes"]], (a, b))
     weights = [c[3] for c in columns]
+    if rounded_shear:
+        from .shoe_stress_moments import conditioned as perturbed
+        status, data = perturbed(row, area, weights)
+        start, end = Q(), Q(1)
+    else:
+        status, data = conditioned(row, area)
+        start, end = map(Q, pulse["direction"]["time"])
+    if data is None:
+        return dict(exact=status, rounded=status, free_offset=status)
+    (left, right), work, profile = data[:3]
+    error = data[3] if rounded_shear else Q()
     band = envelope(row["chord"], work, profile, (min(weights), max(weights)))
-    start, end = map(Q, pulse["direction"]["time"])
     dt = Q(pulse["step_s"])
     result = {}
     for label, cell in (("exact", lambda x: (Q(x), Q(x))), ("rounded", _rounding)):
         lo, hi = [(x/dt-a)/(b-a) for x in cell(pulse["offset_s"])]
         times = max(lo, left, start), min(hi, right, end)
         positions = list(map(cell, pulse["platen_yz_m"]))
-        result[label] = classify(columns, times, positions, band)
+        result[label] = classify(columns, times, positions, band, error)
     result["free_offset"] = classify(columns, (max(left, start), min(right, end)),
-                                     list(map(_rounding, pulse["platen_yz_m"])), band)
+                                     list(map(_rounding, pulse["platen_yz_m"])), band, error)
     return result
 
 
-def audit(report, motion):
+def audit(report, motion, rounded_shear=False):
     settings = report["inputs"]
     if len(motion) != 5 or settings["bins"] != 2 or settings.get("contact_steps", 1) != 1:
         raise ValueError("one contact step per leg on four legs required")
@@ -92,19 +105,23 @@ def audit(report, motion):
         if pulse["steps"] != 4 or row["source_bin"] != pulse["step"]:
             raise ValueError("mismatched source step")
         area = areas[tuple(row["shoe_yz_m"])]
-        rows.append(dict(piece=row["piece"], **check(row, area, pulse)))
+        rows.append(dict(piece=row["piece"], **check(row, area, pulse, rounded_shear=rounded_shear)))
     return dict(original=original, records=rows, pair_exceeded=report["history"][-1]["pair_exceeded"],
                 **{name: Counter(r[name] for r in rows) for name in ("exact", "rounded", "free_offset")})
 
 
-def study(reference, trial, before, after):
+def study(reference, trial, before, after, *, rounded_shear=False):
     compare(reference, trial)
-    return dict(reference=audit(reference, before), trial=audit(trial, after))
+    return dict(reference=audit(reference, before, rounded_shear),
+                trial=audit(trial, after, rounded_shear))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("reference", "trial", "before", "after"):
         parser.add_argument(name, type=Path)
-    print(json.dumps(study(**{k: loads(p.read_text()) for k, p in vars(parser.parse_args()).items()}),
+    parser.add_argument("--rounded-shear", action="store_true")
+    args = vars(parser.parse_args())
+    rounded = args.pop("rounded_shear")
+    print(json.dumps(study(**{k: loads(p.read_text()) for k, p in args.items()}, rounded_shear=rounded),
                      allow_nan=False))
