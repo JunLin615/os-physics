@@ -30,8 +30,10 @@ def material(rows, level, partition):
                 yield face, N, area/len(rule)
 
 
-def replay(rows, points, bins, share, order):
+def replay(rows, points, bins, share, order, allocation=1):
     """Paired strokes of one ms each. Hold both displacement paths fixed."""
+    if type(allocation) is not int or allocation < 1:
+        raise ValueError("positive allocation count required")
     x, y, C, K, ids = layout(rows)
     n = len(C)
     dt = .001/bins
@@ -51,11 +53,17 @@ def replay(rows, points, bins, share, order):
         R = np.zeros((per_leg, len(y)))
         for face, N, w in points:
             data = trace(yz, faces, plate[:j+1], N @ shoe[:j+1, face], N @ yz[face],
-                         kn, kt, rows[-1]["mu"], reentry=reentry, projected=True, last_bins=per_leg)
-            loss = np.array(data["moving_platen_bins_J_m2"])
+                         kn, kt, rows[-1]["mu"], reentry=reentry, projected=True,
+                         last_bins=per_leg*allocation)
+            # Integrate sliding work at finer cuts of the SAME chord.
+            # Coarsen back to the original heat clock before solving.
+            def deposits(key):
+                return np.reshape(data[key], (per_leg, allocation, len(y))).sum(axis=1)
+
+            loss = deposits("moving_platen_bins_J_m2")
             Q[:, ids[face]] += w*share*loss.sum(axis=1)[:, None]*N
             Q[:, ids[-len(y):]] += w*(1-share)*loss
-            R += w*(1-share)*np.array(data["moving_radius_J_m2"])
+            R += w*(1-share)*deposits("moving_radius_J_m2")
         for k, q in enumerate(Q):
             G = np.zeros_like(K)
             G[np.ix_(ids, ids)] = .01*clipped(rows[:j+1], order,
@@ -86,7 +94,7 @@ def replay(rows, points, bins, share, order):
                 balance_J=float(sources[:, :len(x)].sum()-C[:len(x)] @ old[:len(x)]-flow))
 
 
-def compare(paths, rule=None, level=0, bins=4, share=.8723134332533325, order=4):
+def compare(paths, rule=None, level=0, bins=4, share=.8723134332533325, order=4, allocation=1):
     if (not paths or (rule is not None and rule not in paths) or type(level) is not int
             or level < 0 or type(bins) is not int or bins < 1 or not 0. <= share <= 1.
             or type(order) is not int or order < 1
@@ -104,8 +112,16 @@ def compare(paths, rule=None, level=0, bins=4, share=.8723134332533325, order=4)
     points = list(material(source, level, rule is not None))
     if not np.isclose(sum(p[2] for p in points), 1e-4, atol=0., rtol=1e-10):
         raise ArithmeticError("incomplete shoe rule")
+    cases = {k: replay(v, points, bins, share, order, allocation) for k, v in paths.items()}
+    pairs = []
+    for i, (name, case) in enumerate(cases.items()):
+        for other, ref in list(cases.items())[:i]:
+            delta = case["shoe_out_J"]-ref["shoe_out_J"]
+            radius = case["allocation_radius_J"]+ref["allocation_radius_J"]
+            pairs.append(dict(path=name, reference=other, shoe_out_change_J=delta,
+                              independent_radius_J=radius, excludes_zero=abs(delta)>radius))
     return dict(rule=rule, level=level, points=len(points), bins=bins, share=share, order=order,
-                cases={k: replay(v, points, bins, share, order) for k, v in paths.items()})
+                allocation=allocation, cases=cases, pairs=pairs)
 
 
 if __name__ == "__main__":
@@ -114,6 +130,8 @@ if __name__ == "__main__":
     parser.add_argument("--rule")
     parser.add_argument("--level", type=int, default=0)
     parser.add_argument("--bins", type=int, default=4)
+    parser.add_argument("--allocation", type=int, default=1,
+                        help="platen allocation intervals per thermal bin")
     parser.add_argument("--share", type=float, default=.8723134332533325)
     args = vars(parser.parse_args())
     with open(args.pop("paths"), encoding="utf-8") as stream:

@@ -63,3 +63,42 @@ class CommonHeat(unittest.TestCase):
                     for p in product([-.5, .5], repeat=2))
         self.assertGreater(delta, 1e-12)
         self.assertAlmostEqual(delta, centre["allocation_radius_J"], delta=1e-18)
+
+    def test_subdivide_deposit_only(self):
+        from benchmarks.shoe_partner_temperature import layout
+
+        fixtures.PressureHeating.setUpClass()
+        a, b = fixtures.PressureHeating.rows
+        paths = {"fixed": [a, a, a], "shift": [a, b, a]}
+        with self.assertRaises(ValueError):
+            compare(paths, allocation=False)
+        # On the outbound stroke each point slides after 0.2 um until
+        # either 2 mm or the moving edge. Constant 0.2 MPa traction
+        # gives an exact first moment on this six-point material rule.
+        y = np.array([2, 5, 5, 1, 4, 1])*.01/6
+        start = 2e-7
+        stop = np.minimum(.002, y)
+        work = 2e5*(stop-start)*1e-4/6
+        mean = work @ (y-.5*(start+stop))/work.sum()
+        sheet = layout(paths["shift"])[1]
+        errors = []
+        for count in (1, 16):
+            report = compare(paths, bins=1, share=0., order=2, allocation=count)
+            case = report["cases"]["shift"]
+            pair, = report["pairs"]
+            self.assertEqual(pair["reference"], "fixed")
+            self.assertEqual(pair["path"], "shift")
+            self.assertTrue(pair["excludes_zero"])
+            self.assertEqual(pair["shoe_out_change_J"], case["shoe_out_J"])
+            self.assertEqual(pair["independent_radius_J"], case["allocation_radius_J"])
+            energy = np.array([d["source_J"] for d in case["history"]])
+            if count == 1:
+                totals = energy.sum(axis=1)
+                radius = case["allocation_radius_J"]
+            else:
+                np.testing.assert_allclose(energy.sum(axis=1), totals, rtol=1e-13)
+                self.assertLess(case["allocation_radius_J"], radius/5)
+            q = energy[0, 8:]
+            self.assertAlmostEqual(q.sum(), work.sum(), delta=1e-15)
+            errors.append(abs(q @ sheet[:, 0]/q.sum()-mean))
+        self.assertLess(errors[1], errors[0]/5)
