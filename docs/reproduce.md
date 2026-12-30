@@ -1373,3 +1373,44 @@ interpreting the change. The counts are machine and archive dependent.
 在上述固定版本的一次安装中，默认和 SkylakeX 均与 38 份合成档案一致。
 Haswell 全字段一致 16 份、选取读数通过 30 份，保留退出码 1。先检查
 具体字段和离散选择。计数依赖机器和档案。
+
+### Repelling implicit iterate / 排斥型迭代不动点
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.shoe_separatrix
+python -m benchmarks.shoe_separatrix --emit 3e-8 > ../middle.json
+os-physics ../middle.json --fields temperature_K/0,intervals/0/stop_feedback/trace_Pa/0
+```
+
+Replay the **same** middle.json in each installation. This is a constructed
+stress case outside the 38 archives. A uniform 2 J/K coupon starts at
+300 K with gap 2 µm against a 320 K shoe, zero background transfer,
+no reversible source. For rise R, force F in N and time step d in s,
+R = 0.2 d F / (2 + 0.01 d F). Mechanics returns max(0, a(R−5)),
+where a = 0.4e−6/(1/5e8+1/3.5e8) N/K. At d=1, this equation has
+three roots with temperatures 300, 306.05433 and 316.51710 K. The
+pressure iteration derivative at the middle root is about 4.004.
+This concerns the numerical iteration. From the detached initial
+condition the continuous heat equation stays cold.
+
+Start at 868274.4885645754 Pa, the rounded middle pressure. With the
+default 0.01 Pa tolerance all three tested stacks return the middle
+temperature. Perturb the seed by −0.01 or +0.01 Pa to obtain cold or
+hot instead. Two half steps from the original seed give cold. At the
+original seed, deliberately put a tolerance between the observed first
+residuals. On this x86-64 host the two Python 3.12.14 stacks accept
+2.841e−8 Pa on pass one. System Python 3.13.5 rejects 3.050e−8 Pa
+and reaches cold on pass 26. At 1e−8 Pa all three give cold. Results
+depend on the numerical stack and host. No production tolerance changed.
+A small residual cannot choose among multiple solutions.
+
+在各环境回放同一文件。这是原 38 份档案之外的构造压力测试。均温试件
+热容 2 J/K，初温 300 K，热浴 320 K，间隙 2 微米，背景换热为零，
+不含可逆热。按上式复算一步方程，三根对应 300、306.05433 和
+316.51710 K。中根压力迭代导数约 4.004，连续方程从初始脱开状态
+始终保持冷态。以舍入中根为初压，默认 0.01 Pa 判据下三个环境均接受
+中根。初压减、加 0.01 Pa 则分别选中冷、热支。原初压改用两个半步
+得到冷态。特意在首轮残差之间取 3e−8 Pa，两套 3.12.14 一次接受，
+系统 3.13.5 迭代 26 次回冷支。改取 1e−8 Pa 均回冷支。结果依赖机器
+和数值栈，未改求解器默认容差，小残差不能判定唯一支路。
