@@ -1583,3 +1583,30 @@ only truncation.
 合成支座端点 (0.2, 0.08, 0.06) m 处，24 阶中保留 8 阶，第二窗示值
 相对全模态约 +0.028 µm，截断余量约 0.195 µm。全阶时余量为零仅指
 模态截断，未界定网格与特征系误差。
+
+### Keep the probe fixed / 保持测点不动
+
+```sh
+python -m benchmarks.base_probe_mesh --count 8
+python -m benchmarks.base_probe_mesh --count 9
+```
+
+Reuse the damped support, calibrated drive and probe from the previous
+example. Reproject the same physical point on each tetrahedral mesh.
+The second full-mode reading in µm changes from −56.268 to −58.241,
+−55.925 and −62.450 when refining x, y and z separately. With all
+three refined it reaches −66.657. This change exceeds the combined
+8-mode truncation allowances on those two meshes. Two faces meet at
+the probe on the y refinement. Both are retained and agree. Mirroring
+y and z gives −66.642. Count 8 splits a repeated mode there. Preserve
+the refusal under `truncation_error` alongside the full response.
+At count 9 the second indicated change on this mesh is +0.028 µm.
+Six meshes do not establish a spatial error bound.
+
+沿用上一例的阻尼支座、校准驱动和测点，固定物理位置并逐网格重投影。
+单独加密 x、y、z 时，第二窗全模态示值从 −56.268 µm 分别变为
+−58.241、−55.925、−62.450 µm。同时加密后为 −66.657 µm，变化超过
+粗细两网格八阶截断余量之和。加密 y 时测点位于两面交界，两候选均保留，
+示值一致。镜像 y、z 后为 −66.642 µm，取八阶会拆开重复模态，在
+`truncation_error` 保留拒绝原因及全阶响应。取九阶后该网格第二窗
+与全阶之差约 +0.028 µm。六个网格未建立空间误差上界。
