@@ -1073,3 +1073,10 @@ taken. A small sampled residual alone cannot settle area or force error.
 24 点全正角点解开始回传，2、4、6、8 级总力约为 17.429726、17.429673、
 17.429712、17.429712 N。核对完整残差历程、独立固定场积分及自选力容差。
 最多 64 次无阻尼修正，采样残差小不能单独判定面积或力的误差。
+
+For contact_range and contact_moments, NumPy binary scalars use their
+represented ratios and fixed-width integers are widened before arithmetic.
+This preserves extended precision where available. contact_matrix remains
+a binary64 estimate.
+两个有理接口按 NumPy 浮点标量的已存比值转换，定宽整数先转任意精度，
+避免中间乘积溢出。contact_matrix 仍按双精度估计。
