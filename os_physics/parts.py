@@ -458,14 +458,22 @@ def solve(parts, materials, bonds, anchors, frame, tolerance_m, source,
             elif exposures is not None:
                 raise ValueError("mirror exposures_s requires thermal snapshot_indices")
     if pressure_checks is not None:
-        from ._pressure import check
+        from ._pressure import check, impulse
         if not isinstance(pressure_checks, dict):
             raise ValueError("pressure_checks maps stop anchor names to settings")
         for name, settings in pressure_checks.items():
             if name not in resolved or "stop_index" not in resolved[name]:
                 raise ValueError(f"pressure check requires a stop on {name}")
             anchor = resolved[name]
-            anchor["pressure_check"] = check(stops[anchor["stop_index"]], coordinates, motion, settings)
+            stop = stops[anchor["stop_index"]]
+            if isinstance(settings, dict) and "time_panels" in settings:
+                settings = settings.copy()
+                panels = settings.pop("time_panels")
+                final = check(stop, coordinates, motion, settings)
+                final["history"] = impulse(stop, coordinates, fields, final, panels)
+                anchor["pressure_check"] = final
+            else:
+                anchor["pressure_check"] = check(stop, coordinates, motion, settings)
     from ._anchor_forces import groups, reactions
     layout = groups(anchors,resolved,coordinates,motion,named_midpoints)
     cartesian = reactions(layout,motion)
