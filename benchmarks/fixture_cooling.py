@@ -7,7 +7,8 @@ from .fixture_source import stations
 
 
 def study(thermal_plane=4, thermal_layers=8, mechanical_plane=2, mechanical_layers=4,
-          reverse_z=False, mechanical_cooling=False, max_steps=16, adjoint=False, project_shoe=False, trace_plane=None):
+          reverse_z=False, mechanical_cooling=False, max_steps=16, adjoint=False,
+          project_shoe=False, trace_plane=None):
     points, weights = stations()
     row = pair(mechanical_plane, mechanical_layers, reverse_z,
                thermal_plane=thermal_plane, thermal_layers=thermal_layers,
