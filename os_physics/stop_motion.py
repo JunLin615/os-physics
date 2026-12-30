@@ -55,7 +55,7 @@ def _table(data, shape, name, nonnegative=False):
 def solve(area_m2, stiffness_N_m3, times_s, penetration_m, velocity_m_s,
           *, depth=3, panels=16, node_error_m=None, velocity_error_m_s=None, gap_error_m=0.,
           fourth_derivative_m_s4=None, acceleration_m_s2=None, shared_velocity=False,
-          impulse_center=False, joint_knots=False, subdivisions=1):
+          impulse_center=False, joint_knots=False, subdivisions=1, parabolic_bounds=False):
     """Use six P2 nodes per time in order 0,1,2,01,12,20. Positive rates close the gap."""
     if type(impulse_center) is not bool:
         raise ValueError("impulse_center must be boolean")
@@ -82,6 +82,8 @@ def solve(area_m2, stiffness_N_m3, times_s, penetration_m, velocity_m_s,
         raise ValueError("choose a fourth derivative or acceleration envelope")
     if type(shared_velocity) is not bool or (shared_velocity and acceleration is None):
         raise ValueError("shared_velocity requires a boolean and acceleration limits when enabled")
+    if type(parabolic_bounds) is not bool or (parabolic_bounds and acceleration is None):
+        raise ValueError("parabolic_bounds requires a boolean and acceleration limits when enabled")
     windows = None
     if shared_velocity:
         from ._stop_acceleration import knot_velocity
@@ -159,12 +161,12 @@ def solve(area_m2, stiffness_N_m3, times_s, penetration_m, velocity_m_s,
             knots = slice(i, i+2)
             cone = envelopes(h, p[knots], v[knots], dp[knots], dv[knots], acceleration[i], shapes, gap_error_m,
                              None if windows is None else windows[knots],
-                             None if positions is None else positions[knots])
+                             None if positions is None else positions[knots], parabolic_bounds)
         if subdivisions > 1:
             bridges = []
             for k in range(i*subdivisions, (i+1)*subdivisions):
                 bridges.append(from_windows(h/subdivisions, acceleration[i], shapes, gap_error_m,
-                                            speeds[k:k+2], interior[k:k+2]))
+                                            speeds[k:k+2], interior[k:k+2], parabolic_bounds))
         contributions = []
         for j in range(panels):
             a, b = j/panels, (j+1)/panels
