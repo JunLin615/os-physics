@@ -7,44 +7,33 @@ from .fixture_gate_width import bounds
 from .fixture_patch_pulse import redistribute
 
 
-def split(coarse, fine, first_s, last_s, short_s, long_s, *, error_nrad=0.):
-    """Read thermal-layer sweeps at original and doubled mechanical layer counts."""
+def _sweeps(runs, error_nrad):
+    coarse = runs[0]
     if not isfinite(error_nrad) or error_nrad < 0:
         raise ValueError("finite nonnegative contrast error required")
     fields = ("depth", "transfer_J", "mass", "substeps", "stations_m")
-    if any(run["axis"] != "thermal_layers" for run in (coarse, fine)):
-        raise ValueError("expected two thermal_layers sweeps")
-    if any(coarse[k] != fine[k] for k in fields):
+    if any(run["axis"] != "thermal_layers" for run in runs):
+        raise ValueError("expected thermal_layers sweeps")
+    if any(coarse[k] != run[k] for run in runs for k in fields):
         raise ValueError("inconsistent front, pulse or monitoring settings")
-    p, t, q, m = coarse["counts"]
-    if list(fine["counts"]) != [p, t, q, 2*m]:
-        raise ValueError("double only the mechanical layer count")
     out = {k: coarse[k] for k in fields}
     out.update(counts=coarse["counts"], error_nrad=error_nrad, levels=[])
     for field in ("alpha_per_s", "beta_s"):
         value = coarse.get(field, 0.)
-        if not 0 <= value < float("inf") or value != fine.get(field, 0.):
+        if not 0 <= value < float("inf") or any(value != run.get(field, 0.) for run in runs):
             raise ValueError("different or invalid damping")
         out[field] = value
-    if any("unresolved" in run for run in (coarse, fine)):
-        return dict(out, unresolved=[run.get("unresolved") for run in (coarse, fine)])
+    if any("unresolved" in run for run in runs):
+        return dict(out, unresolved=[run.get("unresolved") for run in runs]), []
 
-    def effect(traces, contrast):
-        box = bounds(traces, first_s, last_s, short_s, long_s, contrast=contrast)
-        box.pop("contrast", None)
-        low, high = box["minimum_nrad"][0], box["maximum_nrad"][1]
-        sign = 1 if low > error_nrad else -1 if high < -error_nrad else None
-        return dict(envelope=box, sign=sign)
-
-    def difference(a, b):
-        return effect(dict(base=a, space=b), "space_at_coarse_time")
-
+    levels = []
     duration = coarse["rows"]["base"]["duration_s"]
     for index, keys in enumerate((("base", "space"), ("time", "both"))):
         steps = coarse["substeps"] << index
         traces = []
         times = [i*(duration/(2*steps)) for i in range(2*steps+1)]
-        for run in (coarse, fine):
+        for run in runs:
+            p, t, _, _ = run["counts"]
             for layers, key in zip((t, 2*t), keys):
                 row = run["rows"][key]
                 trace = run["angle_traces"][key]
@@ -55,15 +44,39 @@ def split(coarse, fine, first_s, last_s, short_s, long_s, *, error_nrad=0.):
                 if row["first_pulse_J"] != pulse.tolist():
                     raise ValueError("unregistered heat pulse")
                 traces.append(trace)
+        levels.append((2*steps, traces))
+    return dict(out, duration_s=duration), levels
+
+
+def _effect(traces, contrast, gate, error_nrad):
+    box = bounds(traces, *gate, contrast=contrast)
+    box.pop("contrast", None)
+    low, high = box["minimum_nrad"][0], box["maximum_nrad"][1]
+    sign = 1 if low > error_nrad else -1 if high < -error_nrad else None
+    return dict(envelope=box, sign=sign)
+
+
+def split(coarse, fine, first_s, last_s, short_s, long_s, *, error_nrad=0.):
+    """Read thermal-layer sweeps at original and doubled mechanical layer counts."""
+    p, t, q, m = coarse["counts"]
+    if list(fine["counts"]) != [p, t, q, 2*m]:
+        raise ValueError("double only the mechanical layer count")
+    out, levels = _sweeps((coarse, fine), error_nrad)
+    gate = (first_s, last_s, short_s, long_s)
+
+    def difference(a, b):
+        return _effect(dict(base=a, space=b), "space_at_coarse_time", gate, error_nrad)
+
+    for steps, traces in levels:
         a, b, c, d = traces
         # Reuse the four-term integral, with the mechanical axis in the time slot.
-        mixed = effect(dict(base=a, space=b, time=c, both=d), "interaction")
-        out["levels"].append(dict(total_steps=2*steps, thermal=difference(a, b),
+        mixed = _effect(dict(base=a, space=b, time=c, both=d), "interaction", gate, error_nrad)
+        out["levels"].append(dict(total_steps=steps, thermal=difference(a, b),
                                   mechanical=difference(a, c), interaction=mixed,
                                   thermal_after_mechanical=difference(c, d),
                                   mechanical_after_thermal=difference(b, d),
                                   joint=difference(a, d)))
-    return dict(out, duration_s=duration)
+    return out
 
 
 if __name__ == "__main__":

@@ -63,3 +63,74 @@ leave physical switching, absolute tilt at 20 nrad and continuum accuracy open.
 热层，再加密力学层，后者的变化为 [−11.86,−10.49]（同单位）。
 假设半径无独立误差保证。合成差值未解决真实换支、20 nrad 绝对倾角
 和连续体精度问题。
+
+## Does the layer sign depend on in-plane meshes? · 面内网格会改变热层差符号吗？
+
+Keep the mechanical layer count at one and the front depth at three.
+Run four thermal-layer sweeps for the original grids, doubled thermal
+in-plane counts, doubled mechanical in-plane counts and both changes.
+The pulse stays on the same two physical rectangles. Check the registered
+nodal energy vector on each heat mesh, since those vectors differ in length.
+An incomplete sweep leaves all comparisons unresolved. Mixed clocks,
+damping settings and misregistered pulses are rejected.
+
+力学厚度固定一层，前沿深度固定为三。按原网格、热网格面内加倍、
+力学网格面内加倍、两者面内加倍的顺序，各自计算一层和两层热网格。
+保持两个物理矩形不变，按各自网格核查节点能量向量，长度随热网格变化。
+任一轨迹未完成则保留整体未决。拒绝时钟、阻尼不匹配及脉冲错位。
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_fixture_layer_plane test_fixture_layer_split test_fixture_gate_width test_fixture_pulse_exposure test_fixture_front_split test_fixture_damping_scan
+d=$(mktemp -d)
+for a in 0 635.18; do
+  b=0
+  if [ "$a" = 635.18 ]; then b=1.02558e-6; fi
+  for s in 2 4; do
+    prefix="$d/$a-$s"
+    for p in 1 2; do
+      for q in 1 2; do
+        python -Werror -m benchmarks.fixture_pulse_exposure thermal_layers --counts "$p" 1 "$q" 1 --depth 3 --substeps "$s" --window 5e-7 1.5e-6 --alpha-per-s "$a" --beta-s "$b" > "$prefix-$p$q.json"
+      done
+    done
+    python -Werror -m benchmarks.fixture_layer_plane "$prefix-11.json" "$prefix-21.json" "$prefix-12.json" "$prefix-22.json" 4.9e-7 5.1e-7 9.9e-7 1.01e-6 --error-nrad 1e-10
+  done
+done
+```
+
+Let Lᵢⱼ be the two-layer minus one-layer response at thermal and mechanical
+in-plane factors i,j. Read these as `layer_contrast`. The in-plane effects
+at one and two layers are in `planes_original` and `planes_doubled`.
+In `planes_on_layer_contrast`, the interaction I=L₂₂−L₂₁−L₁₂+L₁₁ combines
+eight histories. Subtract represented tilt and velocity as rationals at
+common knots before computing the exposure envelope. Each bound uses
+the same timing box and units as above. The interval endpoints are
+rounded outward. Different extrema need not share a trigger.
+
+热网格和力学网格面内倍数为 i,j 时，两层减一层记为 Lᵢⱼ，对应
+`layer_contrast`。一层、两层各自的面内影响见 `planes_original` 和
+`planes_doubled`。`planes_on_layer_contrast` 中交互项
+I=L₂₂−L₂₁−L₁₂+L₁₁ 合用八条历程。在共同节点以有理数对已存倾角和
+速度取差，再求曝光包络。沿用上表时钟盒、单位及向外取整方式。
+各极值未必在同一触发时刻取得。
+
+| Damping / 阻尼 | Steps / 步 | L₁₁ | L₂₁ | L₁₂ | L₂₂ | I |
+|---|---:|---:|---:|---:|---:|---:|
+| Off / 无 | 4 | [9.09,9.64] | [8.61,9.14] | [11.46,12.17] | [20.75,22.01] | [9.76,10.36] |
+| On / 有 | 4 | [−8.70,−8.19] | [−8.00,−7.54] | [−6.84,−6.44] | [−2.78,−2.61] | [3.17,3.37] |
+| Off / 无 | 8 | [22.61,24.24] | [23.37,24.83] | [25.59,27.41] | [35.23,37.79] | [8.87,9.80] |
+| On / 有 | 8 | [2.15,2.27] | [1.77,1.91] | [3.71,3.76] | [8.73,9.05] | [5.36,5.71] |
+| Off / 无 | 16 | [33.48,36.83] | [34.80,37.50] | [37.15,40.68] | [45.21,49.62] | [6.73,8.27] |
+| On / 有 | 16 | [5.59,5.67] | [4.83,4.90] | [7.03,7.15] | [12.60,13.08] | [6.31,6.74] |
+
+Every grid pair reproduces the damping sign reversal at four steps.
+It disappears at eight and sixteen steps. For sixteen damped steps,
+the thermal plane change alone reduces L, but changing both planes
+increases L. The large interaction prevents additive extrapolation.
+This synthetic check retains one mechanical layer. Continuum error,
+physical switching and the absolute 20 nrad decision remain unresolved.
+
+四种面内组合都复现四步阻尼端点换号，八、十六步均未复现。
+十六步有阻尼时单加密热面内网格使 L 减小，联合面内加密使 L 增大，
+交互项不可忽略。该合成对照固定一个力学层，连续体误差、真实换支及
+绝对倾角 20 nrad 判定仍未决。
