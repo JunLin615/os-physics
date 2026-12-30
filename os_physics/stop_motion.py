@@ -54,7 +54,7 @@ def _table(data, shape, name, nonnegative=False):
 
 def solve(area_m2, stiffness_N_m3, times_s, penetration_m, velocity_m_s,
           *, depth=3, panels=16, node_error_m=None, velocity_error_m_s=None, gap_error_m=0.,
-          fourth_derivative_m_s4=None, acceleration_m_s2=None):
+          fourth_derivative_m_s4=None, acceleration_m_s2=None, shared_velocity=False):
     """Use six P2 nodes per time in order 0,1,2,01,12,20. Positive rates close the gap."""
     if type(panels) is not int or panels < 1:
         raise ValueError("positive integer panels required")
@@ -77,6 +77,13 @@ def solve(area_m2, stiffness_N_m3, times_s, penetration_m, velocity_m_s,
         acceleration_m_s2, (len(t)-1, 6), "acceleration_m_s2", True)
     if limit is not None and acceleration is not None:
         raise ValueError("choose a fourth derivative or acceleration envelope")
+    if type(shared_velocity) is not bool or (shared_velocity and acceleration is None):
+        raise ValueError("shared_velocity requires a boolean and acceleration limits when enabled")
+    windows = None
+    if shared_velocity:
+        from ._stop_acceleration import knot_velocity
+
+        windows = knot_velocity(t, p, v, dp, dv, acceleration)
     scale = _validate(area_m2, p[0], stiffness_N_m3, depth)
     children = _children()
     mapped = children[:, None] @ _basis().transpose(0, 3, 1, 2) @ children[:, None].transpose(0, 1, 3, 2)
@@ -108,7 +115,8 @@ def solve(area_m2, stiffness_N_m3, times_s, penetration_m, velocity_m_s,
             from ._stop_acceleration import envelopes
 
             knots = slice(i, i+2)
-            cone = envelopes(h, p[knots], v[knots], dp[knots], dv[knots], acceleration[i], shapes, gap_error_m)
+            cone = envelopes(h, p[knots], v[knots], dp[knots], dv[knots], acceleration[i], shapes, gap_error_m,
+                             None if windows is None else windows[knots])
         contributions = []
         for j in range(panels):
             a, b = j/panels, (j+1)/panels
@@ -138,5 +146,7 @@ def solve(area_m2, stiffness_N_m3, times_s, penetration_m, velocity_m_s,
     assumption = {} if limit is None else {"fourth_derivative_m_s4": limit.tolist()}
     if acceleration is not None:
         assumption["acceleration_m_s2"] = acceleration.tolist()
+    if windows is not None:
+        assumption["shared_velocity_m_s"] = windows.tolist()
     return dict(intervals=rows, depth=depth, panels=panels, force_change_N=change[0].tolist(), **assumption,
                 stored_change_J=change[1].tolist(), **report(accumulate(totals), t[-1]-t[0]))
