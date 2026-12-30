@@ -3666,3 +3666,46 @@ floating-point error.
 80 位下最大差均不超过 1.28×10⁻²⁰ m。表中单位 pm，末两窗截止于下一
 双精度时刻。两组均覆盖五窗，第二窗虽缩小余量，实际残差绝对值反而
 增大。均不能定符号。留出已使用，时域核查未界定空间或舍入误差。
+
+### Free decay versus sensor memory / 自由衰减和传感器记忆
+
+Run the same commands above on the already used holdout. For a lagged
+probe, decay_correction_m and decay_remainder_m form another alternative
+pair. The two previous pairs stay available. Compare radii and actual
+residuals separately.
+
+For each underdamped transient, δ=d/2, ν²=ω²−δ²>0 and p=−δ+iν.
+With initial displacement u and velocity v at its own knot, set
+C=[u−i(v+δu)/ν]/(1+τp). The lagged free response at age t is
+Re(C exp(pt))−Re(C) exp(−t/τ). Keep the second term with its sign
+and integrate with expm1. For age L at first overlap and duration h,
+the oscillatory area is bounded by
+|C| exp(−δL) min(h,(1+exp(−δh))/ω), using |p|=ω. Apply this
+only if the bound shrinks. Critical and overdamped terms keep the
+earlier bound, including when a lag pole coincides with a mechanical
+pole. All intervals are conditional on the discrete model and exact
+arithmetic.
+
+| Window / 窗 ms | Correction / 修正 pm | Radius / 半径 pm | Full minus corrected / 残差 pm |
+|---|---:|---:|---:|
+| 0–4 | +5.80546 | 13.04453 | −0.12958 |
+| 2–8 | +1.64277 | 10.55826 | +0.10918 |
+| 8–25 | +1.80682 | 0.61099 | −0.00479 |
+| 4–next | −2.74448 | 99.25719 | +3.73492 |
+| 20–next | +0.28769 | 0.04851 | −0.00421 |
+
+All five intervals cover the full-minus-retained reading. The 8–25 ms
+and 20 ms intervals resolve a positive difference on this mesh.
+The 4 ms correction has the wrong sign and its interval spans zero.
+These results reuse the data and do not constitute another holdout.
+
+复用上方命令及已用过的留出。滤波探头另有一对可选的 decay_correction_m
+和 decay_remainder_m，原两组保留，分别检查余量及实际残差。欠阻尼
+自由项以自身节点为零时刻，初位移 u、初速度 v，按上式分成复振荡和
+实指数记忆项。保留记忆项符号，用 expm1 积分；首个重叠时的年龄为 L，
+重叠时长 h，按 |p|=ω 约束振荡积分。仅当界变小时采用。临界和过阻尼
+保留原界，包括滞后极点重合的情况。
+
+五窗均覆盖全模态减保留读数。8–25 ms 和 20 ms 极窄窗在同网格、精确
+算术假设下可判断该差为正。4 ms 极窄窗修正方向相反，区间含零。
+表中数据已使用，未构成另一次独立留出。
