@@ -1080,3 +1080,25 @@ This preserves extended precision where available. contact_matrix remains
 a binary64 estimate.
 两个有理接口按 NumPy 浮点标量的已存比值转换，定宽整数先转任意精度，
 避免中间乘积溢出。contact_matrix 仍按双精度估计。
+
+### Check the force at each node / 核对各节点力
+
+`os_physics.contact_range.contact_weights(excess_m, depth=10)` gives
+rational lower and upper means of each signed basis function times
+positive excess. On a positive cell the Bernstein product integral is
+exact. Mixed leaves multiply bounds on each shape by bounds on mean
+compression. Multiply by area and stiffness per area for scalar forces.
+
+`OPENBLAS_NUM_THREADS=1 python -m benchmarks.replay_gap_residual --depth 10`
+compares the sampled equilibrium with the resulting full-face residual
+on free coordinates, retaining the stored bulk matrix, nominal equal
+triangle areas and exact 3:4:5 normal. At quadrature depths 0, 2 and 4
+the sampled residual is below 2 pN in one run, but the integrated one
+is about 24.87 mN, 0.786 mN and 14.6 µN. This tests a fixed displacement
+on one mesh. It does not bound displacement or stress errors by itself.
+
+上述接口对每个带符号形函数乘压入量正部求平均，返回有理上下界。全正片上
+精确积分 Bernstein 乘积，混号末片用形函数范围乘平均压入量界。再乘面积和
+单位面积刚度得到各标量力。上述命令以已存体刚度、标称等面积三角形和
+精确 3:4:5 法向复核自由坐标残差。求积深度 0、2、4 时采样残差均可低于
+2 pN，全片残差仍约 24.87 mN、0.786 mN、14.6 µN。只检查同一网格的固定位移。
