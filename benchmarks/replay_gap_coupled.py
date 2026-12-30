@@ -43,6 +43,42 @@ def _defect(rows, inverse):
     return defect, norm
 
 
+def _crossings(excess, slopes, errors, slope_errors, direction):
+    """Bracket the first zero along a fixed active branch, distance in metres."""
+    candidates = []
+    for i, (d, slope, e, se) in enumerate(zip(excess, slopes, errors, slope_errors)):
+        speed = (-direction if d > 0 else direction)*slope
+        if speed+se > 0:
+            low = (abs(d)-e)/(speed+se)
+            high = (abs(d)+e)/(speed-se) if speed > se else None
+            candidates.append((i, low, high))
+    if not candidates:
+        return dict(possible_points=[], lower_m=None, upper_m=None)
+    first = min(low for _, low, _ in candidates)
+    last = min((high for _, _, high in candidates if high is not None), default=None)
+    return dict(possible_points=[i for i, low, _ in candidates if last is None or low <= last],
+                lower_m=max(0., float(np.nextafter(float(first), -np.inf))),
+                upper_m=None if last is None else float(np.nextafter(float(last), np.inf)))
+
+
+def _gap_range(rows, normal, springs, excess, inverse, bound, radius):
+    # With fixed signs, A du/dg = B_active.T @ stiffness_active.
+    rhs = [Q(0)]*len(rows)
+    for row, s, d in zip(normal, springs, excess):
+        if d > 0:
+            for j, v in row:
+                rhs[j] += s*v
+    z = list(map(Q, (inverse @ np.array(rhs, float)).tolist()))
+    residual = [r-sum(a*z[j] for j, a in row.items()) for r, row in zip(rhs, rows)]
+    slope_radius = bound*max(map(abs, residual))
+    slopes = [v-1 for v in _apply(normal, z)]
+    norms = [sum(abs(v) for _, v in row) for row in normal]
+    errors = [radius*w for w in norms]
+    slope_errors = [slope_radius*w for w in norms]
+    return {key: _crossings(excess, slopes, errors, slope_errors, direction)
+            for key, direction in (("decrease", -1), ("increase", 1))}
+
+
 def _check(bulk, normal, springs, excess, residual, inverse):
     """Prove strict signs at a nearby root of the represented sampled system."""
     rows = [dict(row) for row in bulk]
@@ -60,6 +96,9 @@ def _check(bulk, normal, springs, excess, residual, inverse):
                    for d, row in zip(excess, normal)]
         report.update(displacement_radius_m=float(radius), margin_m=float(min(margins)),
                       strict_signs=min(margins) > 0)
+        if report["strict_signs"]:
+            report["gap_change"] = _gap_range(rows, normal, springs, excess, inverse,
+                                              norm/(1-defect), radius)
     return report
 
 
