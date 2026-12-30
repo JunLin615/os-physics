@@ -2941,3 +2941,27 @@ Ties need not identify a unique limiting sensor or experiment.
 解列出，左右预测从零开始编号，先按假设再按网格排列。两侧能量标记
 为真表示该侧对能量平方根有正斜率，假表示常数上限。平台检验的等式
 包含额外半径。并列等号不代表唯一决定性传感器或实验。
+
+### Reading allowance sensitivity / 读数误差半径敏感性
+
+In the energy boundary output, `support.by_time` groups nonzero
+dual weights by time. Let z be the minimum square root of energy
+(√J) or the plateau extra radius (K), as indicated by
+`support.objective`. Increase the reading allowance on every
+prediction at time i by dᵢ K. Holding the rest of the model
+fixed, the new objective obeys z′ ≥ z − Σ wᵢdᵢ. The weight wᵢ is
+twice the total multiplier of that time's pulse inequalities,
+because each difference involves two readings. Omitted times have
+zero weight for this particular verified dual. Use the lower
+endpoint of z and the upper endpoints of weights for nonnegative
+increases. For the energy objective, clip a negative bound to zero
+before squaring. Ties can admit other duals. A basis change can
+make the inequality strict.
+
+能量边界结果按时刻汇总非零对偶权重。设 z 是能量平方根（√J）或
+平台附加半径（K）的最小值。若时刻 i 各预测的读数半径同时增加
+dᵢ K，其余条件不变，则新目标满足上式。每对读数差涉及两次半径，
+故 wᵢ 是该时刻全部脉冲约束乘子之和的两倍。未列时刻仅在这组已
+核实对偶解下权重为零。非负增量时用 z 下端点及权重上端点。能量
+目标的负下界先截为零再平方。并列约束可能有多组对偶解，换基后
+不等式可能严格成立。

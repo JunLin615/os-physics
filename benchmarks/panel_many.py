@@ -29,7 +29,7 @@ def dot(a, b):
     return sum(i*j for i, j in zip(a, b, strict=True))
 
 
-def optimize(rows, budget):
+def optimize(rows, budget, *, with_dual=False):
     """Use HiGHS only to suggest a basis. Require primal and dual feasibility."""
     matrix, rhs = zip(*rows)
     n = len(matrix[0])
@@ -62,6 +62,8 @@ def optimize(rows, budget):
             continue
         x = linear(a, [rhs[i] for i in ids])
         if all(dot(r, x) <= v for r, v in rows):
+            if with_dual:
+                return x, {int(i): weight for i, weight in zip(ids, dual) if weight}
             return x
     return None
 

@@ -165,18 +165,35 @@ def energy_boundary(fixed, predictions, lines, times, omit=()):
         return [dict(time_s=t, left=i, right=j, left_energy=a, right_energy=b)
                 for (t, i, j, a, b), (v, rhs) in constraints if dot(v, solution) == rhs]
 
+    def support(dual, constraints, start, objective):
+        # Raising a single reading allowance by d raises every
+        # pairwise RHS at that time by 2d. Keep the same feasible
+        # dual to get a global lower support for the new optimum.
+        weights = {}
+        for i, weight in dual.items():
+            if i >= start:
+                t = constraints[i-start][0][0]
+                weights[t] = weights.get(t, F(0))+2*weight
+        return dict(objective=objective, by_time=[
+            dict(time_s=t, penalty_per_K=_range([w])) for t, w in sorted(weights.items())])
+
     constraints = list(zip(sources, rows[len(fixed)+1:], strict=True))
-    fit = optimize(rows, 128)
+    fit = optimize(rows, 128, with_dual=True)
     if fit is None:
         # At arbitrarily large energy only zero-slope rows remain.
         # Test those separately with one extra K radius per reading.
         plateau = [(source, (v[:-1]+[-2], rhs))
                    for source, (v, rhs) in constraints if not v[-1]]
-        trial = optimize(list(fixed)+[row for _, row in plateau], 128) if plateau else None
-        if trial is not None and trial[-1] > 0:
+        trial = optimize(list(fixed)+[row for _, row in plateau], 128, with_dual=True) if plateau else None
+        if trial is not None and trial[0][-1] > 0:
+            trial, dual = trial
             return dict(unresolved="no finite energy can restore outer overlap",
+                        support=support(dual, plateau, len(fixed), "extra_radius_K"),
                         plateau_separated=True, plateau_extra_radius_K=_range([trial[-1]]),
                         active=active(trial, plateau))
         return dict(unresolved="no verified energy optimum")
+    fit, dual = fit
     return dict(minimum_J=_range([fit[-1]**2]), exact_J=str(fit[-1]**2),
+                root_J_half=_range([fit[-1]]),
+                support=support(dual, constraints, len(fixed)+1, "sqrt_J"),
                 active=active(fit, constraints))
