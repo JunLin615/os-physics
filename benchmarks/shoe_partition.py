@@ -11,7 +11,7 @@ from .shoe_tolerance import hot_time
 from .shoe_tree import FAILURES
 
 
-def correct(start_K, baths, rule, share, n, settings):
+def correct(start_K, baths, rule, share, n, settings, observe=None):
     """Hold projected power constant within a pressure interval."""
     rows = []
     result = dict(share=share, steps=rows)
@@ -23,6 +23,8 @@ def correct(start_K, baths, rule, share, n, settings):
             source = share*np.array(step["nodal_J"])/dt
             row, = integrate(current, heater_W=source, baths_K=(baths[i//n],),
                              hold_s=dt, max_step_s=.00125/8, observe=dense.append, **settings)
+            if observe is not None:
+                observe(dense[0], source, row["bath_K"])
             current = row["end_K"]
             rows.append(row)
             row["deposited_J"] = float(source.sum()*dt)
@@ -41,7 +43,7 @@ def correct(start_K, baths, rule, share, n, settings):
 
 
 def compare(divisions=2, fraction=.5, level=4, samples=(1, 4), shares=(.5, 1.),
-            capacity=1e6, method="DOP853", rtol=1e-10):
+            capacity=1e6, method="DOP853", rtol=1e-10, audit=None):
     if not all(0 <= share <= 1 for share in shares):
         raise ValueError("deposition fractions must be in [0,1]")
     result = strokes(divisions, fraction, levels=[level], samples=samples,
@@ -58,8 +60,17 @@ def compare(divisions=2, fraction=.5, level=4, samples=(1, 4), shares=(.5, 1.),
         trial["projection_error_J"] = fsum(fsum(h["nodal_J"]) for h in rule["steps"])-rule["dissipated_J"]
         runs = trial["corrections"] = []
         for share in (0., *shares):
+            paths = []
+            def observe(path, source, bath):
+                paths.append((path, source, bath))
+
             run = correct(result["preparation"]["end_K"], baths, rule, share,
-                          trial["samples_per_hold"], settings)
+                          trial["samples_per_hold"], settings, observe if audit else None)
+            if audit and "end_K" in run:
+                try:
+                    run["audit"] = audit(paths)
+                except FAILURES as exc:
+                    run["audit_unresolved"] = str(exc)
             runs.append(run)
             base = runs[0]
             if "end_K" in base and "end_K" in run:

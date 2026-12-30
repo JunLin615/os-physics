@@ -796,3 +796,46 @@ nodal changes in this discrete calculation, including the lumped case.
 Check work and bath responses separately before attributing the effect.
 表中数值取近似。即使采用集中热容，此离散计算的正入热增量也未让每个
 节点都升温。归因前仍需分别核对可逆功和浴热响应。
+
+### Which term cools a node? / 哪一项带来节点降温？
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+for f in 0 .5 1; do python -m benchmarks.shoe_balance --fraction "$f"; done
+```
+
+Keep the 27-node case and compare full deposition with zero on the
+respective computed histories. Integrate the signed nodal energies from
+the source, bath, internal conduction and reversible work. On each
+accepted step use Gauss quadrature of orders two and four separately.
+Recalculate mechanical equilibrium at the quadrature nodes. For each
+element use ∫T dσ = T₁(σ₁−σ₀) − ∫(σ−σ₀) dT, differentiating the thermal
+interpolant and avoiding the mechanical tangent. Include the reversible
+term with the sign of energy **entering** sensible storage. Solve the
+same sensible capacity matrix against each energy change to decompose
+the end temperature difference. This is accounting on two trajectories,
+not an experiment with any feedback disabled.
+
+固定 27 节点，分别沿全量入热与零入热的实际计算历程，对热源、热浴、
+内部导热及可逆功的节点能量带符号积分。每个接受步独立作两点、四点
+高斯积分，在积分点重求力学平衡。单元功按上式分部积分，用温度插值
+导数避开力学切线，按进入显热为正计可逆项。以各项能量差分别求解
+同一显热热容矩阵，分解终温差。这是两条历程间的热账，不能解释为
+关掉某种反馈的独立实验。
+
+Minimum nodal change, four-point quadrature, µK / 最低节点温差，四点求积，µK：
+
+| f | Node 节点 | Source 热源 | Bath 热浴 | Conduction 导热 | Reversible 可逆项 | Total 合计 |
+|---:|---:|---:|---:|---:|---:|---:|
+| 0 | 2 | 0.00014 | −0.15714 | 0.00773 | 0.00040 | −0.14888 |
+| 0.5 | 2 | −0.74828 | −0.20252 | 0.02452 | −0.00179 | −0.92807 |
+| 1 | 4 | −5.24150 | 0.15527 | 0.11301 | −0.00522 | −4.97843 |
+
+The largest nodal balance mismatch was below 2.5×10⁻¹³ K for both rules.
+With diagonal capacity the bath term dominates the negative difference.
+With off-diagonal capacity even a nonnegative source can give a negative
+component after inversion. Neither result establishes continuum cooling.
+
+两种求积下最大节点热账温差均小于 2.5×10⁻¹³ K。集中热容时该负温差
+由浴热项主导；非对角热容下，即使输入热量非负，解出的热源温度分量
+也可为负。两者都不能证明连续体降温。
