@@ -34,10 +34,10 @@ def _panels(times, curvature, count):
 
 def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, times_s, histories, *,
           nu=0., time_curvature=None, elastic_range=None, stiffness_range_N_m3=None,
-          degree=4, pixels=32, panels=8, axial_strain_error_rms=None):
+          degree=4, pixels=32, panels=8, axial_strain_error_rms=None, guide_min_N_m3=None):
     """Use one common convex mixture of histories. free_m includes nominal gap."""
     model, materials = _model(length_m, width_m, E_Pa, stiffness_N_m3, normal, nu,
-                              elastic_range, stiffness_range_N_m3)
+                              elastic_range, stiffness_range_N_m3, guide_min_N_m3)
     if not all(type(n) is int and n >= 1 for n in (degree, pixels, panels)) or degree < 3:
         raise ValueError("integer degree >= 3 and positive integer pixels and panels required")
     if not isinstance(histories, (list, tuple)) or not histories:

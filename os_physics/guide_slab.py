@@ -39,7 +39,7 @@ def projection(width_m, times_s, diffusivity_m2_s, axial_cte_per_K, cosine_K):
 
 def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, times_s, load_N, skew_m, free_m,
           diffusivity_m2_s, axial_cte_per_K, cosine_K, *, nu=0., elastic_range=None,
-          stiffness_range_N_m3=None, degree=4, pixels=32, panels=8):
+          stiffness_range_N_m3=None, degree=4, pixels=32, panels=8, guide_min_N_m3=None):
     """One-way heat to quasistatic contact, with piecewise linear external driving."""
     data = projection(width_m, times_s, diffusivity_m2_s, axial_cte_per_K, cosine_K)
     history = dict(load_N=load_N, skew_m=skew_m, free_m=free_m,
@@ -47,5 +47,5 @@ def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, times_s, load_N, skew
     result = contact(length_m, width_m, E_Pa, stiffness_N_m3, normal, times_s, [history],
                      nu=nu, elastic_range=elastic_range, stiffness_range_N_m3=stiffness_range_N_m3,
                      degree=degree, pixels=pixels, panels=panels,
-                     axial_strain_error_rms=data["axial_strain_error_rms"])
+                     guide_min_N_m3=guide_min_N_m3, axial_strain_error_rms=data["axial_strain_error_rms"])
     return dict(**result, thermal=data)

@@ -186,11 +186,12 @@ def snapshot(p, x, scale, remainder, pixels, skew, load, time, u, end, gap, mode
     defect = remainder(residual)
     # The orthogonal remainder is pure xx, with compliance 1/E at any nu.
     compliance = defect @ defect+model.nx**2*L/E*max(0., tail)
+    if materials or model.guide_min is not None:
+        equilibrium = trial-metric(defect.reshape(scale.shape)/scale, model.nu, inverse=True)
     if materials:
         # Freeze both trial fields. For any new tensor C the same static
         # stress S remains admissible. Measure C:strain - S at each
         # material corner, including the omitted pure axial component.
-        equilibrium = trial-metric(defect.reshape(scale.shape)/scale, model.nu, inverse=True)
         compliance = 0.
         for candidate in materials:
             mismatch = _stress(strain, candidate)-equilibrium
@@ -202,6 +203,13 @@ def snapshot(p, x, scale, remainder, pixels, skew, load, time, u, end, gap, mode
     load_map = area*corrected
     moments = np.array([load_map.sum(), .5*W*np.sum(load_map*x[:, None]), .5*W*np.sum(load_map*x)])
     inv = np.linalg.inv(legendre.legvander(x, len(x)-1))
+    if model.guide_min is not None:
+        # Evaluate S_xy at x=L. P_j(1)=1, so the trace weights sum
+        # the Legendre coefficients. The rigid trial has zero guide slip.
+        shear = (inv.sum(axis=0) @ equilibrium[3].reshape(len(x), -1)).reshape(area.shape)
+        reaction = shear+model.ny*projection
+        square = np.sum(area*reaction**2)+model.ny**2*max(0., tail)
+        compliance += square/model.guide_min
     coeff = inv @ d @ inv.T
     upper = coeff[0, 0]+abs(coeff).sum()-abs(coeff[0, 0])
     return mean, moments, compliance, variance, upper

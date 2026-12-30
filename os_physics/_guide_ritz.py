@@ -20,6 +20,7 @@ class Model:
     nu: float = 0.
     gy: float = 0.
     gz: float = 0.
+    guide_min: float | None = None
 
     def free_gradient(self, y, z):
         """Normal projection of the compatible lift at normalized end coordinates."""
