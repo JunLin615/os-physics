@@ -750,3 +750,24 @@ floating point.
 允许重复的留出通道。两通道独立方差 10⁻¹⁸ m²、共模方差 (0.05 m)²，
 存储后对角减非对角仅约 0.86736 × 10⁻¹⁸ m²。分解无法恢复输入时的
 损失，后续求解与秩判断仍受浮点影响。
+
+### Ringdown residuals / 振铃残差
+
+With two independent shear directions and two nondegenerate windows, four
+state components interpolate four training readings. A parallel holdout
+shares all but one spacing of the 0.05² m² noise variance with x. Its
+prediction-minus-reading SD is √(2 spacing(0.05²)) m, about 0.931 nm,
+even at window correlation 0.8. Subtracting rounded variances gave
+1.317 nm on NumPy 2.6.0. For cancellation-prone rows the fit now
+subtracts responses to the same channel and time innovations before
+squaring. The switch at √machine epsilon times the sum of variances
+changes the evaluation method only. Each such row revisits all windows.
+SVD and whitening errors remain. Synthetic check from checkout
+`PYTHONPATH=.:tests python -m unittest test_ring_contrast`.
+
+两剪切方向、两非退化窗口下四个状态量恰好插值四个训练读数。
+平行留出测点与 x 的协方差比 0.05² m² 方差小一个浮点间距。
+即使窗间相关系数为 0.8，差值标准差也应约为 0.931 nm，原算法在
+NumPy 2.6.0 下得到 1.317 nm。差方差不超过方差和乘机器精度平方根时，
+逐行回看全部窗口，把相同通道和时间噪声的响应先相减再平方。
+仅切换算法，未改判据。仍有白化与奇异值分解误差。上述为合成对照。
