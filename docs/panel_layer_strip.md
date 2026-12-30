@@ -171,3 +171,53 @@ at fixed probe sensitivity. This check compares only two save counts.
 参照的差按 256×20、256×40、512×20、512×40 顺序为 +60.13、+155.94、
 −25.07、+70.71 µK，光滑截断半径低于 0.082 µK。固定探头响应仍会
 换号。仅比较两档保存点数。
+
+## Bound the sampling term directly / 直接限制采样项
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.panel_layer_bound --steps 4 16 64 128 256 --outer .52275 .52405 --parts 32
+python -Werror -m benchmarks.panel_layer_bound --steps 4 --outer .52275 .52405 --parts 256
+python -Werror -m benchmarks.panel_layer_bound --steps 256 --outer .52275 .52405 --parts 32 --denominator 64
+```
+
+For each discrete mode of rate a, the thermal trace on a save
+interval of length h is a constant plus a signed multiple of
+exp(−at), with t measured from the left save. The exponential is
+convex. Its chord minus its value has mean
+1+(½+1/z)expm1(−z), z=ah. On a subdivision add the mean of the
+linear difference between original and local chords to the scaled
+local gap. Thus parts refines the bound with no additional saves.
+
+每个分格热模态在长度 h 的保存段上为常数加有符号系数乘 exp(−at)，
+t 从段首计。指数函数凸，弦减原函数的均值如上式，z=ah。分段后，
+局部弦差按段首指数缩放，再加原弦与局部弦之差的均值，后者为线性
+函数。parts 只收紧界，不增加保存点。
+
+The lagged mean weights an input at s by the integral of the causal
+exponential kernel over the window divided by its width. This weight
+increases until opening, then decreases to zero at closing. Multiply
+the nonnegative gap area by its minimum and maximum on each subdivision,
+restore the sign and scale of the mode, and sum. The same two endpoint
+weights cover the sensitivity interval by linearity. These are
+exact-arithmetic estimates on the synthetic grid with ideal saves.
+Spatial, solver and floating-point errors are excluded.
+
+滞后均值对时刻 s 输入的权重为因果指数核在窗口上的积分除以窗宽，
+随 s 增至开窗时刻再下降，关窗后为零。用各子段权重最小、最大值乘
+非负弦差面积，再恢复模态符号与幅值并求和。由线性，用两个端点覆盖
+整个灵敏度区间。只针对合成网格精确保存值，按精确算术推导，不含
+空间、求解和舍入误差。
+
+On the 256×20 grid over w in [0.52275,0.52405], four steps and
+32 parts give [−30.79,192.91] µK. With 256 parts the same four
+steps give [65.04,93.17] µK. With 32 parts and 16, 64, 128, 256
+steps the respective intervals in µK are [75.73,80.59], [6.33,6.42],
+[1.68,1.71], [0.44,0.45]. At 156.25 µm even 256 steps give
+[7.38,7.40] µK. These bounds concern interpolation minus the exact
+grid indication. No assumption about successive step ratios is needed.
+
+256×20 格，w 在 [0.52275,0.52405]。每段四步、细分 32 份时界跨零，
+细分 256 份后为正。625 µm 时每段 256 步的插值减连续时间分格示值
+在 [0.44,0.45] µK 内。156.25 µm 时仍达 [7.38,7.40] µK。各档区间
+见上段，无需假设相邻时步变化比例。
