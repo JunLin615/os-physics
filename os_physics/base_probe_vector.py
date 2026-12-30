@@ -99,7 +99,7 @@ def group_inputs(groups, probes):
     data = {}
     for group in groups.values():
         if (not isinstance(group, dict) or set(group)-{"probes", "centroid_radius_m", "zero_radius_m",
-                                                    "standards"}
+                                                    "standards", "sample_standards"}
                 or not isinstance(group.get("probes"), list) or len(group["probes"]) not in (2, 3)):
             raise ValueError("each group needs two or three named probes")
         for name in group["probes"]:
@@ -108,6 +108,66 @@ def group_inputs(groups, probes):
                 raise ValueError("each group member needs a capped response fit")
             data[name] = None
     return data
+
+
+def _sample_weights(probe, knots):
+    """Integrate the response of each standard at recorded sample times."""
+    from .sensor_log import _samples
+
+    if "end_logs" not in probe:
+        raise ValueError("sample_standards requires end_logs on every axis")
+    rows = []
+    for endpoint in ("start", "end"):
+        spec = probe["end_logs"][endpoint].copy()
+        spec.pop("uncertainty", None)
+        spec.setdefault("max_gap_s", None)
+        _, t, values = _samples(scale=spec.pop("m_per_unit"), **spec)
+        # The nominal log reduction already checked coverage and gaps.
+        for a, b in np.asarray(probe["windows_s"], float):
+            i, j = np.searchsorted(t, a, side="right")-1, np.searchsorted(t, b)
+            x = values[i:j+1]
+            if x.min() < knots[0] or x.max() > knots[-1]:
+                raise ValueError("standards must span every contributing sample")
+            split = np.r_[a, t[i+1:j], b]
+            mid = ((split[:-1]-t[i:j])+(split[1:]-t[i:j]))/(2*np.diff(t[i:j+1]))
+            h = np.diff(split)/(b-a)
+            weight = np.r_[h*(1-mid), 0]+np.r_[0, h*mid]
+            left = np.minimum(np.searchsorted(knots, x, side="right")-1, len(knots)-2)
+            fraction = (x-knots[left])/(knots[left+1]-knots[left])
+            basis = np.zeros(len(knots))
+            np.add.at(basis, left, weight*(1-fraction))
+            np.add.at(basis, left+1, weight*fraction)
+            rows.append(basis)
+    return np.asarray(rows).T
+
+
+def _standards(group, labels, specs, ends, zero):
+    from .frame import _array
+
+    keys = set(group) & {"standards", "sample_standards"}
+    if not keys:
+        return None
+    if len(keys) != 1 or ends is None or len(zero):
+        raise ValueError("choose one calibration for absolute readings")
+    key, = keys
+    item = group[key]
+    if not isinstance(item, dict) or set(item) != {"indicated_m", "reference_m", "radius_m"}:
+        raise ValueError("give indications, reference values and radii")
+    count = np.shape(item["indicated_m"])
+    if len(count) != 2 or count[0] < 2 or (key == "standards" and count[0] != 2):
+        raise ValueError("need two standards or two or more sample standards")
+    x, y, r = (_array(item[field], (count[0], len(labels)), field)
+               for field in ("indicated_m", "reference_m", "radius_m"))
+    if np.any(x[:-1] >= x[1:]) or np.any(r < 0) or np.any((y+r)[:-1] >= (y-r)[1:]):
+        raise ValueError("need disjoint increasing standards")
+    if key == "sample_standards":
+        coefficients = np.stack([_sample_weights(specs[p], x[:, i]) for i, p in enumerate(labels)], -1)
+    else:
+        if np.any(ends < x[0]) or np.any(ends > x[1]):
+            raise ValueError("standards must span every reading")
+        t = (ends.reshape(-1, len(labels))-x[0])/(x[1]-x[0])
+        coefficients = np.stack([1-t, t])
+    return coefficients, y, r
 
 
 def group_results(groups, data, specs):
@@ -139,19 +199,10 @@ def group_results(groups, data, specs):
             zero = _array(group["zero_radius_m"], (len(labels),), "zero_radius_m")*1.e9
             if ends is None or np.any(zero < 0) or not np.isfinite(zero).all():
                 raise ValueError("nonnegative zero radii require absolute readings")
-        standards = None
-        if "standards" in group:
-            item = group["standards"]
-            if (ends is None or len(zero) or not isinstance(item, dict)
-                    or set(item) != {"indicated_m", "reference_m", "radius_m"}):
-                raise ValueError("two standards replace zero radii for absolute readings")
-            x, y, r = (_array(item[field], (2, len(labels)), field)
-                       for field in ("indicated_m", "reference_m", "radius_m"))
-            if (np.any(x[0] >= x[1]) or np.any(r < 0) or np.any(y[0]+r[0] >= y[1]-r[1])
-                    or np.any(ends < x[0]) or np.any(ends > x[1])):
-                raise ValueError("need disjoint increasing standards spanning every reading")
-            standards = x, y, r
+        standards = _standards(group, labels, specs, ends, zero)
         results[name] = _fit([data[p][:-1] for p in labels], first, radius, ends, zero, standards)
+        if "sample_standards" in group:
+            results[name]["standard_weights"] = standards[0].tolist()
         if ends is not None:
             results[name]["observed_ends_m"] = ends.tolist()
         results[name]["probes"] = labels
@@ -188,9 +239,7 @@ def _fit(rows, spec, radius, endpoints, zero, standards):
     if len(zero):
         effects = np.broadcast_to(np.diag(zero)[:, None, :], (len(zero), *observed.shape))
     if standards is not None:
-        x, y, r = standards
-        t = (observed-x[0])/(x[1]-x[0])
-        coefficients = np.stack([1-t, t])
+        coefficients, y, r = standards
         observed = np.einsum("sgi,si->gi", coefficients, y)
         # Subtract the calibrated indication. Keep each end value common
         # to all gates and both aperture positions.

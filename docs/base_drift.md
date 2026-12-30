@@ -8327,3 +8327,36 @@ same two discrete models throughout.
 使最大弦差由 0.014311 降至 0.010061 nm，得 [10.004054,10.025476] nm。
 ±1500 ppm 时全局速度已得 [9.86443,9.92501] nm。固定参照窗与两模型，
 只检查对时钟假设的敏感性。
+
+### Calibrate before averaging / 先标定再积分
+
+```sh
+python -m benchmarks.base_probe_sample_curve |
+  os-physics --analysis base_history - --fields density_groups/pair/retained,density_groups/pair/standard_weights
+```
+
+For paired displacement logs on every axis use sample_standards
+instead of standards or zero_radius_m. Use the same three arrays as
+for affine calibration, now with two or more rows. First apply the
+log scale and zero. Interpolate between the bracketing standards
+at each contributing sample. Then integrate a piecewise linear
+history of the calibrated samples in time. Reject extrapolation
+even when the mean is in range. The same uncertain reference values
+apply throughout both logs per axis. standard_weights is indexed
+by standard, stacked gate, probe. Use it with fitted_reference_m
+to replay calibrated_m. The log covariance still concerns nominal
+indications only. This model assumes sampling after the sensor lag.
+
+For the synthetic three standards, ±1 nm at each, the joint peak lies
+in [23.06,44.04] nm. Applying the fitted curve to the nominal z
+window means instead shifts one reading by about 76 nm. The data
+are constructed to test processing order.
+
+每轴都有两端日志时可用 sample_standards 替换 standards 或 zero_radius_m。
+沿用三组数组，行数可为二及以上。先用日志增益与零位，再对每个参与样本
+在相邻基准间插值，最后将已标定样本按时间线性插值求窗均。即便均值在
+范围内，样本外推仍拒绝。每轴两份日志共用同一组有界参考值。
+standard_weights 按基准、合并窗、探头排列，可配 fitted_reference_m
+复算 calibrated_m。日志协方差仍只涉及标称示值。假定滞后后采样。
+合成三点各 ±1 nm，联合峰差 [23.06,44.04] nm。若对 z 标称窗均直接
+应用拟合曲线，其中一窗相差约 76 nm。该数据为检验处理顺序构造。
