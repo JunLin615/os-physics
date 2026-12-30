@@ -2172,3 +2172,37 @@ schedule places no bound on physical bandwidth.
 记录仅用于评分后分析。按时间标签、允许 210000 微秒上限时，两次
 允许的最大整微秒下限为 200201、200093。将上限压低至 200245 微秒，
 第一次降至 200175。未识别实际时钟或热带宽。
+
+### Faster conversion than reading / 转换快于读取
+
+```sh
+python -Werror -m benchmarks.fin_fast_clock ../50ss1.csv ../50ss2.csv --labels
+```
+
+The [MAX31856 data sheet, p. 4](https://www.analog.com/media/en/technical-documentation/data-sheets/MAX31856.pdf#page=4)
+lists 82 and 98 ms as typical subsequent automatic conversion times
+including the cold junction at 60 and 50 Hz rejection respectively.
+Use these as alternative fixed periods. The single-channel listing
+discussed above disables the internal junction sensor. Neither value
+establishes the configuration of the recorded channels.
+
+Read TC1 at the label, then TC2 through TC6 every 100 µs. Keep all
+channels on one refresh phase with closed half-bin errors. For every
+required update between two reads project their times to slot indices.
+The indices change only at endpoint residues modulo the period. Sweep
+these phases and minimise retained updates within each interval. First
+discard redundant constraints that contain another required interval.
+
+All phases fit both runs for both periods. No individual tick after
+the initial slot is compulsory. Nevertheless at 82 ms the first run
+needs 4000–4002 retained updates depending on phase. At most 5773–5776
+can be omitted. For 98 ms it needs 4001–4002 and can lose 4177–4179.
+There may be several opportunities between scans but losing all of
+them can contradict the data.
+
+数据手册第 4 页含冷端的连续转换自第二次起典型值为 82、98 毫秒。
+仅将其作为两种假设，不能确认原试验模式。按时间标签读第一路，
+后续逐路相隔 100 微秒，共用刷新相位。按读取时刻对周期的余数
+划分相位区间，逐区间最小化保留次数。两次记录两种周期的全部
+相位都可行，无单个更新必不可少，但不能同时全部漏掉。第一组
+82 毫秒时至少保留 4000 至 4002 次，具体取决于相位。
