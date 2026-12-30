@@ -1,5 +1,6 @@
 """Ideal Type T junction pair and converter reference on ITS-90."""
 import math
+from fractions import Fraction
 
 from scipy.optimize import brentq
 
@@ -72,13 +73,62 @@ def _contrast(reference, compensation, pair):
                 separate_difference_K=[b[0]-a[1], b[1]-a[0]])
 
 
+def _coupled(reference, compensation, pair, difference, panels, separate):
+    """Enclose monotone rise differences on a rectangle clipped to a diagonal band."""
+    _finite(difference)
+    if difference < 0 or type(panels) is not int or panels < 1:
+        raise ValueError("nonnegative terminal difference and positive panel count required")
+    lo, hi = reference
+    width = Fraction(hi)-Fraction(lo)
+    drift = min(width, Fraction(difference))
+    candidates = []
+    # Axis-aligned edges require vertices only. Keep both sloped edges,
+    # which are not necessarily monotone. Include the two shared corners.
+    points = [(lo, lo), (hi, hi)]
+    if 0 < drift < width:
+        for j in range(panels+1):
+            a = float(Fraction(lo)+(width-drift)*j/panels)
+            b = min(hi, float(Fraction(a)+drift))
+            if Fraction(b)-Fraction(a) > Fraction(difference):
+                b = math.nextafter(b, a)
+            points.extend(((a, b), (b, a)))
+    elif drift:
+        points.extend(((lo, hi), (hi, lo)))
+    for first, second in points:
+        for i in (0, 1):
+            a, b = pair[0][1-i], pair[1][i]
+            delta = (solve(second, compensation, indicated_C=b)["rise_K"]
+                     -solve(first, compensation, indicated_C=a)["rise_K"])
+            candidates.append(dict(terminals_C=[first, second], indications_C=[a, b],
+                                   difference_K=delta))
+    low = min(candidates, key=lambda c: c["difference_K"])
+    high = max(candidates, key=lambda c: c["difference_K"])
+    # E' lies in [15,63] and 0 < E'' < .5 on both polynomial pieces.
+    # The two terms of H'' have opposite signs. H' is continuous at zero.
+    curvature = .5/15*(63/15)**2
+    error = 2*curvature*((width-drift)/panels)**2/8 if drift else 0.
+    return dict(max_difference_K=difference, panels=panels, lower_witness=low,
+                upper_witness=high, interpolation_K=error,
+                difference_K=[max(separate[0], low["difference_K"]-error),
+                              min(separate[1], high["difference_K"]+error)])
+
+
 def solve(reference_C, compensation_C, *, hot_C=None, wire_uV=None, indicated_C=None,
-          indication_pair_C=None):
+          indication_pair_C=None, terminal_difference_K=None, panels=None):
     """Specify one hot junction, raw differential EMF or compensated indication."""
     if indication_pair_C is not None:
         if any(x is not None for x in (hot_C, wire_uV, indicated_C)):
             raise ValueError("give indication_pair_C separately from single readings")
-        return _contrast(reference_C, compensation_C, indication_pair_C)
+        result = _contrast(reference_C, compensation_C, indication_pair_C)
+        if terminal_difference_K is not None:
+            result["coupled"] = _coupled(reference_C, compensation_C, indication_pair_C,
+                                         terminal_difference_K, 64 if panels is None else panels,
+                                         result["separate_difference_K"])
+        elif panels is not None:
+            raise ValueError("panels requires terminal_difference_K")
+        return result
+    if terminal_difference_K is not None or panels is not None:
+        raise ValueError("terminal difference requires indication_pair_C")
     if sum(x is not None for x in (hot_C, wire_uV, indicated_C)) != 1:
         raise ValueError("supply exactly one of hot_C, wire_uV or indicated_C")
     cold, offset = emf(reference_C), emf(compensation_C)

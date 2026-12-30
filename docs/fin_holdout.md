@@ -1546,3 +1546,34 @@ The numerical inversion has no directed rounding certificate.
 测试用有理数 Bernstein 系数检查斜率与曲率为正，由上式得固定示值的
 温升和固定示值对的差都随参考温度单调。只需两端点与相反示值角点。
 未计器件误差，求逆未作定向舍入认证。
+
+### Bounded terminal separation / 冷端温差限幅
+
+```sh
+python -c 'from pathlib import Path;import json; d=json.loads(Path("examples/type_t_pair.json").read_text());print(json.dumps(dict(d,terminal_difference_K=7.7)))' | os-physics - --fields coupled
+```
+
+Limit the absolute difference between the two terminal temperatures.
+At fixed opposite indication corners the rise difference varies
+monotonically with each terminal alone. In the rectangle clipped by
+the limit, check all vertices and both diagonal edges. An extremum
+can occur inside an edge. Use panels (default 64) equal segments
+per edge and report actual sampled witnesses separately from the
+outer interval. The derivative tests above give 15 < E′ < 63 and
+0 < E″ < 0.5 in µV and °C units on each smooth piece. In
+H″ = (E″(R) − E″(H) H′²)/E′(H) both numerator terms are nonnegative
+before subtraction. Hence |H″| ≤ (0.5/15)(63/15)². The first derivative
+is continuous at zero. Charge twice this bound times segment length
+squared divided by eight, using the first terminal as parameter.
+Floating errors remain outside this estimate.
+
+At 7.6 K the synthetic lower bound stays above +1.45 mK. At 7.7 K,
+terminals near 20.071875 and 27.771875 °C with indications 12.005
+and 12.195 °C give −0.693 mK. This concerns rises above separate
+terminals. A common ambient has not been established.
+
+限制两路端子温度之差的绝对值。固定相反示值角点后，差值对单个
+端子温度单调，需查裁切矩形的顶点和两条斜边。沿斜边可能有内部
+极值。默认各分 64 段，按上式二阶导数界限插值误差，另报可行样点。
+合成例限 7.6 K 时下界仍大于 +1.45 mK，限 7.7 K 时可得 −0.693 mK。
+仅指各自相对端子的温升差，未确认共同环境，未计浮点误差。
