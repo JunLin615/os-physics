@@ -87,3 +87,23 @@ class Reduction(unittest.TestCase):
         self.assertEqual(unique["rounded_peak"], 2)
         one = signed_bands([[0, 1]], keep=1, prefix=1, width=1, quantum=1)
         self.assertIsNone(one["second_peak"])
+
+    def test_exchange_neighbourhood(self):
+        from itertools import combinations
+        rng = np.random.default_rng(751)
+        terms = rng.integers(-17, 20, (6, 11))
+        for swaps in range(5):
+            scores = []
+            for lost in combinations(range(1, 5), swaps):
+                for gained in combinations(range(5, 11), swaps):
+                    omitted = lost+tuple(i for i in range(5, 11) if i not in gained)
+                    scores.append((max(abs(terms[:, omitted].sum(axis=1))), omitted))
+            scores.sort()
+            result = signed_bands(terms, keep=5, prefix=1, width=1, quantum=1, exchanges=swaps)
+            self.assertEqual(len(scores), result["combinations"])
+            self.assertEqual(scores[0][0], result["rounded_peak"])
+            self.assertEqual(scores[1][0] if swaps else None, result["second_peak"])
+            omitted = tuple(i for i in range(11) if sum(i >= b for b in result["boundaries"]) % 2)
+            self.assertEqual(omitted, scores[0][1])
+        with self.assertRaises(ValueError):
+            signed_bands(terms, keep=5, prefix=1, width=1, quantum=1, exchanges=5)

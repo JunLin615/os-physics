@@ -11,10 +11,10 @@ from .base_probe_gap import upward
 from .base_probe_panel import problem
 
 
-def study(counts, bits=128, signed=False):
+def study(counts, bits=128, signed=False, exchange=False):
     (probe, sizes, _, regions, m, k, square, modes, times,
      loads, read, force, projection, decay) = problem(0)
-    if signed:
+    if signed or exchange:
         terms = np.zeros((len(projection), 6, len(square)), object)
         propagation = Q()
         for j in range(80, len(square)):
@@ -23,25 +23,31 @@ def study(counts, bits=128, signed=False):
             means = [(a+b)/2 for a, b in box]
             propagation += max(map(Q, abs(projection[:, j])))*max(b-a for a, b in box)
             terms[:, :, j] = np.outer(list(map(Q, projection[:, j])), means+[means[2]-means[1]])
-        trial = signed_bands(terms.reshape(-1, len(square)), keep=120, prefix=80,
-                             width=5, quantum=Q(1, 10**18))
         from os_physics.modal_pencil import _certificate, _cut, _estimate, _prepare
         exact = list(map(Q, square))
         bounds, _, _ = _certificate(m, k, exact, modes, 0)
         t, load, reads, f, p, d, alpha, beta, _ = _prepare(
             modes, times, loads, read, force, projection, decay, len(square), len(square),
             20, Q(1, 10000))
-        physical = Q()
-        for c in range(80, len(square), 5):
+        width = 1 if exchange else 5
+        allowances = []
+        for c in range(80, len(square), width):
             cut = _cut(bounds, exact, c)
             estimates = _estimate(cut, exact, c, t, load, reads, f[:, c:],
                                   p[:, c:], d[c:], alpha, beta)
-            physical += 2*max(x["readout_error_m"] for x in estimates)
-        lower = trial["second_peak"]-trial["allowance"]-physical-propagation
-        trial.update(physical_m=upward(physical), integration_m=upward(propagation),
-                     alternative_floor_m=-upward(-lower))
-        print(json.dumps(trial, default=str), flush=True)
-        counts = [120, trial["boundaries"]]
+            allowances.append(2*max(x["readout_error_m"] for x in estimates))
+        counts = [120]
+        for swaps in ((1, 2) if exchange else (None,)):
+            trial = signed_bands(terms.reshape(-1, len(square)), keep=120, prefix=80,
+                                 width=width, quantum=Q(1, 10**18), exchanges=swaps)
+            # Each swap changes up to four boundaries plus the initial cut.
+            limit = len(allowances) if swaps is None else 1+4*swaps
+            physical = sum(sorted(allowances, reverse=True)[:limit])
+            lower = trial["second_peak"]-trial["allowance"]-physical-propagation
+            trial.update(physical_m=upward(physical), integration_m=upward(propagation),
+                         alternative_floor_m=-upward(-lower), swaps=swaps)
+            print(json.dumps(trial, default=str), flush=True)
+            counts.append(trial["boundaries"])
     elif counts is None:
         choices = {w: rank_bands(square, force, projection, keep=120, prefix=80, width=w)
                    for w in (1, 5, 10, 20)}
@@ -77,6 +83,7 @@ if __name__ == "__main__":
     parser.add_argument("--counts", nargs="+", type=int, default=[90, 120, 140, 150, 160, 170])
     parser.add_argument("--rank", action="store_true")
     parser.add_argument("--signed", action="store_true")
+    parser.add_argument("--exchange", action="store_true")
     args = parser.parse_args()
-    for row in study(None if args.rank else args.counts, signed=args.signed):
+    for row in study(None if args.rank else args.counts, signed=args.signed, exchange=args.exchange):
         print(json.dumps(row, allow_nan=False))

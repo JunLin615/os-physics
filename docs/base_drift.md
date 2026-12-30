@@ -9437,3 +9437,42 @@ signed_bands 的每行是一项名义目标，每列一个模态。各组精确�
 名义时钟在矩形内，故其他方案最坏峰值均超过 26.07 pm，连续前 120 阶
 在全矩形低于 16.40 pm。只在该离散族及这些合成目标内证明最优，
 未推广至其他组宽、实测、网格或独立激励。
+
+### Exchange individual modes / 单阶替换
+
+Set `exchanges` in signed_bands for an exact number of replacements
+relative to retaining the first keep modes. The low prefix is fixed.
+For each possible group entering the retained set subtract its terms
+from the original omitted sum before adding contributions of the
+displaced modes. Every intermediate remains a subset sum. With m
+exchanges at most 1+4m boundaries are needed. Thus the sum of that
+many largest boundary allowances bounds every candidate in the family.
+
+`python -Werror -m benchmarks.base_probe_cut_scan --exchange` fixes the
+first 80 and retains 120 of 180, now with width one. The same two
+panels, clock rectangle and objective give the following one-based
+mode indices and bounds in pm. Each alternative floor uses its family's
+second nominal peak minus the rounding, integration and physical
+allowances. The selected bounds include the whole clock rectangle.
+
+| Exchanges / 替换数 | Choices / 组合数 | Remove / 移出 | Add / 加入 | Selected peak / 入选峰值 | Other choices / 其余下界 |
+|---|---|---|---|---|---|
+| 1 | 2400 | 92 | 169 | [13.083,13.117] | >13.414 |
+| 2 | 1380600 | 116,117 | 128,168 | [7.216,7.351] | >7.728 |
+
+For both families the rounding allowance is 0.000030 pm and the integral
+allowance below 1.71e−10 pm. Physical allowances are below 0.08706 pm
+and 0.12461 pm respectively. Both selections improve on the contiguous
+prefix with no exchanges. These results apply only to the stated
+replacement counts on this synthetic instrument and drive.
+
+给 signed_bands 的 exchanges 指定相对连续前 keep 阶恰好替换多少组，
+低阶前缀固定。先从原遗漏和减去新保留各项，再加被移出项，确保中间
+结果仍是子集和。替换 m 组至多有 1+4m 个边界，取这么多个最大边界
+余量之和即可覆盖全族。
+
+上列命令固定前 80 阶，在 180 阶中保留 120 阶，每组仅一阶。沿用两测区、
+时钟范围及目标。表中从 1 编号，峰值单位 pm。其余方案下界由名义次优
+峰值减去量化、积分和力学余量得到，入选方案覆盖时钟全域。量化余量
+0.000030 pm，积分余量低于 1.71e−10 pm，力学余量分别低于 0.08706 和
+0.12461 pm。两者均优于不替换，但仅限该合成仪器、激励和指定替换数。
