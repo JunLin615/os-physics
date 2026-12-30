@@ -98,3 +98,41 @@ class WorkMoments(unittest.TestCase):
         self.assertGreater(abs(q-assign(parts, 2, 1)).max(), .01)
         p["mean"] = None
         np.testing.assert_array_equal(q, assign(parts, 2, 1, cap_chord=True))
+
+    def test_latest_two_rate_split_by_independent_quadrature(self):
+        from os_physics.contact_trace import _latest
+
+        q, w = np.polynomial.legendre.leggauss(2)
+        for u, v in ((0., 1.), (1., 0.), (.4, 1.), (1., 1.)):
+            t = _latest(u, v, 1., 9.)
+            x = np.r_[t*(1+q)/2, t+(1-t)*(1+q)/2]
+            work = np.r_[t*w, 9*(1-t)*w]*(u*(1-x)+v*x)
+            self.assertAlmostEqual(work @ x/work.sum(), t)
+            if u == v:
+                self.assertAlmostEqual(t, .75)
+        self.assertEqual(_latest(1., 1., 0., 9.), 1.)
+
+    def test_rotating_traction_centroid(self):
+        yz = np.array([[0., 0.], [1., 0.], [0., 1.]])
+        x = np.column_stack([np.zeros(3), yz])
+        r = trace(yz, [[0, 1, 2]], [x, x+[0., .2, 0.]], [[1., .5, .25]]*2,
+                  [.5, .35], 1., 10., 1., reentry="reset", last_bins=1,
+                  projected=True, allocation_pieces=True, work_moments=True)
+        # Unit cap. Initial normal to the slipping disk points along
+        # z. On the second chord the y component is tanh(1+t).
+        q, w = np.polynomial.legendre.leggauss(16)
+        t = (q+1)/2
+        work = w*np.tanh(1+t)
+        exact = work @ t/work.sum()
+        old = r["allocation_pieces"][1]["mean"]
+        lo, hi = old["flow_bound"]["time"]
+        self.assertLess(lo, exact)
+        self.assertLess(exact, hi)
+        self.assertLess(hi, old["time"][1])
+
+    def test_flow_bound_survives_excess_when_direction_is_fixed(self):
+        bary = np.array([[1., -1., 0.], [0., 1., 0.], [0., 0., 0.]])
+        r = _weighted_envelope(bary, 0., 1., 1., 1., 1., 1., 1., np.nextafter(1., 2.), (1., 1.))
+        self.assertTrue(r["over_capacity"])
+        self.assertEqual(r["time"], [.5, 1.])
+        self.assertEqual(r["flow_bound"]["time"], [.5, .5])

@@ -3416,3 +3416,35 @@ computed work, force tolerance and temperature tolerance unchanged.
 只求一次细网格基函数。由凸性该点属于原包络，按构造也在均值包络内。
 缺均值时用原中心。单个细三角形内仿射路径且滑动流率恒定时精确。
 曲线路径、变化流率和跨折线仍须另查包络。保留已算功量和力温容差。
+
+### Endpoint flow restrictions / 起止流率限制
+
+Run shoe_partner_force_bound with --work-moments as above. Compare
+flow_residual_N with weighted_residual_N at the same allocation count.
+On a positive-cap chord, evaluate g at yield and at the end from the
+two shear directions. These enclose all sliding flow on every retained
+piece. For 0 < l ≤ g ≤ h and normalized cap C from u to v, a centroid
+above t would require a positive integral of (x−t)C(x)g(x). Maximize
+that integral by choosing l to the left and h to the right. Its zero
+satisfies
+
+    h(1−t)²(2v+C(t)) = l t²(2u+C(t)).
+
+Bisect for the upper time bound. Intersect it with the previous one
+before mapping to mean barycentrics (mean.flow_bound). This additional
+inequality uses no computed work fraction. A stroke starting at zero
+cap with positive work has constant g. Unloading to zero or lacking
+an ordered positive pair of flows retains the old upper bound. The
+calculation still assumes computed onset and end directions, slip
+onset, individual work masses and affine strokes. It omits numerical
+rounding errors.
+
+按上例加 --work-moments，在同一分配次数下比较 flow_residual_N
+和 weighted_residual_N。正上限弦段用起滑和末态剪切方向计算 g，
+可包住保留片段上所有滑动流率。若 0 < l ≤ g ≤ h，归一上限 C 从
+u 变到 v，重心晚于 t 要求 (x−t)C(x)g(x) 的积分为正。取左侧 l、
+右侧 h 令该积分最大，按上式二分其零点得到最晚时刻界。与原界
+取交后映射到平均重心坐标 mean.flow_bound。新增约束不使用已算
+功量比。零上限起步且做正功时 g 恒定。卸载到零或缺少有序正流率时
+保留原上界。仍以已算起止方向、起滑时刻、分段功量与仿射弦段为条件，
+不计舍入误差。
