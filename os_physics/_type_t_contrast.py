@@ -46,6 +46,11 @@ def _project(loci, signals, max_shift):
 
 def compare(loci, signals, max_shift, panels):
     polygon, bounds = _project(loci, signals, max_shift)
+    return evaluate(polygon,bounds,panels)
+
+
+def evaluate(polygon,bounds,panels):
+    """Bound inverse-EMF temperature changes over a single convex polygon."""
     out = dict(polygon_uV=[[float(x),float(y)] for x,y in polygon], difference_K=None)
     if any(lo<emf(-200.) or hi>emf(400.) for lo,hi in bounds):
         return out

@@ -1,0 +1,72 @@
+{
+  "kind": "type_t_calibration",
+  "source": "Synthetic voltage changes with a shared trigger offset",
+  "reference_C": [
+    20,
+    30
+  ],
+  "gain": [
+    1,
+    1
+  ],
+  "offset_uV": [
+    0,
+    0
+  ],
+  "standards": {
+    "bath": {
+      "hot_C": [
+        25,
+        25
+      ],
+      "reading_uV": [
+        0,
+        0
+      ]
+    }
+  },
+  "queries_uV": {
+    "sample": [
+      500,
+      500
+    ],
+    "next": [
+      500,
+      500
+    ]
+  },
+  "terminal_history": {
+    "times_s": {
+      "bath": 0,
+      "sample": 1,
+      "next": 1.25
+    },
+    "shift_s": [
+      -5,
+      5
+    ],
+    "checks_s_C": [
+      [
+        -4.1,
+        24.8,
+        24.8
+      ],
+      [
+        0,
+        25.2,
+        25.2
+      ],
+      [
+        4.1,
+        24.8,
+        24.8
+      ]
+    ],
+    "slew_uV_s": 4,
+    "contrast": {
+      "first": "sample",
+      "second": "next",
+      "panels": 8
+    }
+  }
+}

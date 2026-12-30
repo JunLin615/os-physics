@@ -2934,7 +2934,7 @@ and calibration assumptions. No clock rate error is included. Shift intervals
 are closed with rational string endpoints. A holdout reports the subset of
 shifts that also admits that observation. The joint run requires one common
 alignment, gain, offset and terminal path. No holdout is used for the query.
-Use the original fixed-time mode for a two-query contrast.
+See below for changes on the same shifted clock.
 
 Split the shift range where a read coincides with a check. The absolute
 time differences are affine on every piece. With h=1/g and z=−b/g,
@@ -2962,5 +2962,42 @@ These are hypothetical calibrations independent of the scored rods.
 零偏变量，按偏移与增益倒数裁剪多边形。查询时加入端子电势等式，
 再消去偏移，求顶点极值并回代。端点以有理数字符串输出，未认证热电势
 换算的浮点误差。约束数可能迅速增长，适用于短标定序列。双次变化量
-仍用固定对齐。示例排除绝对值小于约 2.03454 秒的偏移，两个留出各自
+见下节。示例排除绝对值小于约 2.03454 秒的偏移，两个留出各自
 只容许相反支路，联合无解。查询未使用留出。合成例与已评分杆件无关。
+
+### Opposite temperature changes on two clock branches / 两个时钟支路的反向温差
+
+`os-physics examples/type_t_trigger.json --fields shift_s,contrast`
+
+Combine shift_s with the two named queries in contrast. For each
+possible ordering keep separate coordinates X,Y for their hot EMFs.
+At the first query with reading interval [a,b], the terminal interval
+is [X−bh−z,X−ah−z]. Use Y similarly. Add the gain bounds and compare
+all terminal intervals as above. Eliminate z, shift and h in sequence,
+keeping the strongest constraint for each parallel direction. Bound
+the temperature difference on each resulting polygon by the existing
+edge interpolation rule. contrast.difference_K is the outer hull.
+Use pieces to see gaps. A piece lists shifts possible for its ordering,
+not all shifts that attain each vertex. The projection can be expensive
+for many calibration points.
+
+The example uses equal measured voltages 250 ms apart. Terminal checks
+at −4.1, 0 and 4.1 s imply nearly saturated rise and fall at 4 µV/s.
+In a 4.1 s arm the EMF change falls short of the slew limit by only
+about 0.1271 µV. The two queries fall on one arm. Their signed EMF
+change in that direction is between about 0.8729 and 1 µV. Temperature
+change lies in [20.919,23.966] or [−23.976,−20.928] mK rounded outward.
+The direction remains unknown. Zero lies inside the hull but neither
+branch admits zero. These synthetic checks do not align the rod logger.
+
+对第二次减第一次的温差，在各时序内保留两个热端电势坐标，按电压
+读数区间反推端子电势区间，联合增益界与限速条件依次消去零偏变量、
+时移和增益倒数。按上述边界插值逐多边形求界。总区间仅为外包，
+各支路见 pieces。所列为该时序下可行的偏移，未必每个偏移都能达到
+所有顶点。标定点多时消元代价可能很高。
+
+合成例两次等电压相隔 250 毫秒，独立端子检查显示 4.1 秒的上升或
+下降段比限速允许的电势变化仅少约 0.1271 微伏。两次读数都落在同一
+段，沿该方向电势变化约为 0.8729 至 1 微伏。两支路温差分别约为
+[20.919,23.966] 或 [−23.976,−20.928] 毫开尔文，方向未决，两个
+支路都不允许零。不能据此推断实测杆件时钟。
