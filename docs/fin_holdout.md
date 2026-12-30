@@ -876,3 +876,33 @@ model are unchanged. A bad TC2 value could affect many later predictions.
 一组仍成立。先取三组下限最小值，再跨格取最小值。未凑足时返回零，
 不代表可行。贪心选择未必最优。此处近端及物理假设不变，近端单个
 坏点可能影响多个后续预测。
+
+## One unreliable near sample per run / 每次近路允许一个坏点
+
+Append `--missing-near` to each 48-cell dual command. Keep every
+recorded TC2 value in the nominal convolution. For a potentially bad
+index i, and each sign σ, the extra height required beyond the normal
+sample error is at most the positive part of
+
+    min over adjacent j of [slew |tⱼ−tᵢ| + σ(aⱼ−aᵢ)].
+
+Only the other neighbor is needed at an endpoint. This uses the
+physical slew limit, not a bound on corrupted readings. The extra
+interpolated deviation lies under a triangular hat of this height,
+with area equal to height times half the sum of adjacent durations.
+Take the worst height H and area A separately. For the half-line
+kernel add A times its peak bound, plus image mass times H. For
+the differential-lag variation bound increase the uniform error by
+H. This allowance covers one arbitrary bad TC2 reading **in each run**.
+
+With the two loss bands the 48-cell estimates are .102877 and .101386 K.
+Adding `--far-outliers 2` gives .098621 and .098144 K, unresolved at
+.1 K. No observations were replaced and no individual sample is
+classified as faulty.
+
+上节命令追加 `--missing-near`。保留近路原读数做名义卷积。每次仅一个
+点可失效，邻点仍有效。按示值斜率上界及相邻读数差逐符号放宽，额外
+插值误差由三角帽覆盖。面积上界乘半无限核峰值，高度上界乘镜像质量，
+另在滞后变差项计入高度。两档散热率下，仅近路放宽的下限估计仍高于
+.1 K；再允许合计两个远端点失效时，48 格下未决。未替换数据，也不
+据此判定具体坏点。
