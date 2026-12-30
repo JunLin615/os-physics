@@ -285,9 +285,8 @@ def adjustable(data, error, inside, outer):
                                               baseline_K=str(baseline), targets=targets))
 
 
-def fit_windows(record, mean_s, spread_s, weight, rise_s=0., initial_fractions=(0., 0.),
-                pulse_s=None, lag_scales=None):
-    """Check nominal paths with optional separate lag multipliers and a known linear input rise in physical seconds."""
+def _window_shapes(windows, mean_s, spread_s, weight, rise_s, initial_fractions, pulse_s, lag_scales):
+    """Enclose window responses before applying any data or fitting constraints."""
     if pulse_s is not None and not (0 < pulse_s < math.inf and pulse_s >= rise_s):
         raise ValueError("pulse must be positive and at least as long as rise")
     if len(initial_fractions) != 2 or not all(0 <= c <= 1 for c in initial_fractions):
@@ -317,9 +316,6 @@ def fit_windows(record, mean_s, spread_s, weight, rise_s=0., initial_fractions=(
         return ctx.mpf([_ramp(ctx, tau.b, t, h, ramp).a,
                         _ramp(ctx, tau.a, t, h, ramp).b])
 
-    windows = record["windows_s"]
-    if len(windows) < 5 or len(windows) != len(record["samples_K"]):
-        raise ValueError("match at least five windows and readings")
     shapes, inside = [], []
     for (a, b), (u, v) in windows:
         if not -math.inf < a <= b < math.inf or not 0 <= u <= v < math.inf:
@@ -358,6 +354,17 @@ def fit_windows(record, mean_s, spread_s, weight, rise_s=0., initial_fractions=(
         shapes.append((max(0., low[0]), min(1., high[1])))
         inside.append((F(low[1]), F(high[0])) if b > -v else (F(0), F(0)))
 
+    return shapes, inside
+
+
+def fit_windows(record, mean_s, spread_s, weight, rise_s=0., initial_fractions=(0., 0.),
+                pulse_s=None, lag_scales=None):
+    """Check nominal paths with optional separate lag multipliers and a known linear input rise in physical seconds."""
+    windows = record["windows_s"]
+    if len(windows) < 5 or len(windows) != len(record["samples_K"]):
+        raise ValueError("match at least five windows and readings")
+    shapes, inside = _window_shapes(windows, mean_s, spread_s, weight, rise_s,
+                                    initial_fractions, pulse_s, lag_scales)
     exact = [(F(a), F(b)) for a, b in shapes]
     data = record["samples_K"]
 

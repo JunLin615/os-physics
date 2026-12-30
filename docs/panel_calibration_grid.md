@@ -1220,3 +1220,37 @@ model discrepancy. No transfer of measured rod parameters.
 用指数原函数独立积分模态脉冲，共用空间模型和尾界。4096×256
 计数下各截断半径不超过 0.08510 µK，两侧符号保留。64×16 时
 均未决。为条件性合成歧义，未包浮点或模型误差，未迁移实测杆参数。
+
+### A further calibration window / 追加一个标定窗口
+
+```sh
+python -Werror -m benchmarks.probe_supplement --run 0
+python -Werror -m benchmarks.probe_supplement --run 1
+python -Werror -m benchmarks.probe_supplement --run 1 --error .00008
+```
+
+Compare the same two slow lags. Preserve each candidate's unknown
+positive amplitude A and baseline B across the original seven readings
+and a further exposure on the same calibration record. For each normalized
+response interval [a,b] and observation y ± e impose Aa+B ≤ y+e and
+Ab+B ≥ y−e. Enumerate intersections of the rational half planes. Project
+all feasible vertices through the further window. The reported gap
+subtracts twice the new measurement allowance from the distance between
+the two outer bands. Only a positive gap certifies separation.
+
+Use a 250 µs window at 63 starts from −1 to 30 ms every .5 ms. In the
+synthetic rise (run 0) even the best sampled bands overlap before new
+measurement error. In the pulse (run 1), the best sampled start is
+18 ms. The predicted bands are about 296.144177–296.144211 K and
+296.144373–296.144407 K. The original ±100 µK leaves a negative gap
+of −37.125 µK. A further reading at ±80 µK gives +2.875 µK, conditional
+on the same gain, baseline and exact timing. This separates only the
+specified pair. No continuous optimum or real sensor performance claim.
+
+对同一对慢路参数，追加窗沿用该次标定七个读数的未知正幅值 A 和
+基线 B。按上式建立有理半平面，枚举可行顶点投影至新窗。带间距再减
+两倍新增误差，只有正值能确认可分。窗宽 250 µs，起点从 −1 至 30 ms
+每 .5 ms 一档，共 63 档。合成升温即使不计新误差，最佳采样档仍重叠。
+脉冲最佳档为 18 ms，原 ±100 µK 余量 −37.125 µK，新窗若达 ±80 µK
+则为 +2.875 µK。只分离指定两点，假设同增益、同基线、精确计时，
+未证连续最优或实际测量能力。
