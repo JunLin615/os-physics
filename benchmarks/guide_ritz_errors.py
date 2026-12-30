@@ -48,7 +48,45 @@ def probe(W,K,means):
                 center_m=list(map(float,out["center_m"])) if out["force_N"] else None)
 
 
-def check():
+def refinement(factor, matrix, rhs, initial, observe, *, accumulate=False, steps=3):
+    """Rational residual and binary correction with a fixed Cholesky preconditioner."""
+    state = np.array([Q(v) for v in initial], dtype=object)
+    history = []
+    for i in range(steps+1):
+        residual = rhs - matrix @ state
+        history.append(dict(residual_N=float(max(map(abs,residual))), **observe(state)))
+        if i == steps:
+            break
+        correction = cho_solve(factor, np.asarray(residual,dtype=float))
+        state += np.array([Q(v) for v in correction],dtype=object)
+        if not accumulate:
+            state = np.array([Q(float(v)) for v in state],dtype=object)
+    return history
+
+
+def compare_solves(factor, stored, f, exact, b, bank, end, width, stiffness, gap, n):
+    """Keep geometry and factor fixed. Change the RHS layout and residual target."""
+    h = np.triu(stored)+np.triu(stored,1).T
+    h = np.vectorize(Q,otypes=[object])(h)
+    force = np.array([Q(v) for v in f],dtype=object)
+
+    def read(state):
+        trace = state[end].reshape(4,4)
+        result = {}
+        for name, shift in (("tangent",0),("tilt",Q(1,2**80))):
+            means = face(width,stiffness,n,trace,nx=1,ny=0,free_m=-gap,
+                         axial_shift_m=[shift,0])[0]
+            result[name] = probe(width,stiffness,means)
+        return result
+
+    direct = cho_solve(factor, f)
+    return dict(bank=refinement(factor,h,force,bank,read,steps=0)[0],
+                binary=refinement(factor,h,force,direct,read),
+                accumulated=refinement(factor,h,force,direct,read,accumulate=True),
+                reference=refinement(factor,exact,b,direct,read,accumulate=True))
+
+
+def check(*, refine=False):
     # Choose exactly representable geometry, uniform extension and gap.
     L,W,E,F,K = Q(1,64),Q(1,128),Q(2**36),Q(1,2),Q(2**42)
     gap = F*L/(E*W**2)
@@ -87,6 +125,10 @@ def check():
             raise ArithmeticError("upper factor terms do not reconstruct solve error")
     points,scale,remainder = space(3,model)
     result = {}
+    if refine:
+        result["refinement"] = compare_solves(factor,matrix[reduced],applied[free],
+                                              exact[reduced],b[free],displacement[free],
+                                              np.searchsorted(free,ids),W,K,gap,n)
     for label,shift in (("tangent",Q(0)),("tilt",Q(1,2**80))):
         current = ideal.copy()
         rows = {}
@@ -149,4 +191,7 @@ def check():
 
 
 if __name__ == "__main__":
-    print(json.dumps(check(),allow_nan=False,default=float))
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--refine", action="store_true")
+    print(json.dumps(check(**vars(parser.parse_args())),allow_nan=False,default=float))
