@@ -1259,3 +1259,18 @@ error. The dense local enumeration is intended for small controls.
 限存储几何与弹性矩阵，不含边界项和后续求解。合成 A/C 两栈仅一方
 存储的 108 项积分均为零。两边最大行误差均约 2.161e−5 N/m，主要
 来自数值相同的项。两栈一致也可能存在装配误差。适用于小规模对照。
+
+Add `--state result/fields/structure` for stop_bath to apply both bulk
+defects to the same archived displacement u. Check vertex positions and
+quadratic edge indexing first. For E = assembled minus exact bulk matrix,
+force_error_upper_N rounds max |E u| upward after rational summation.
+signed_quadratic_error_J is the rounded signed value of uᵀE u/2. For A
+and C the force bounds are about 1.050 and 1.043 pN. This does not bound
+the change of stop reaction after re-equilibration or include thermal
+load errors. Use a matching state from the same mesh and frame.
+
+追加上述 --state 选项，在同一归档位移下检查体刚度误差作用。先核对顶点
+及二次边编号。对装配减精确积分的矩阵 E，逐行有理累加后向上舍入最大
+力分量绝对值，再另报有符号的二次型差 uᵀE u/2。A、C 力界约为
+1.050、1.043 pN。须选同网格同坐标系的状态，未计热载荷误差，也不能
+据此约束重平衡后的限位反力变化。
