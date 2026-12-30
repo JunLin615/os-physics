@@ -102,12 +102,14 @@ def averages(square, decay, projection, times, force, windows, tau=None, *, bits
 
 
 def clock_averages(square, decay, projection, times, force, windows, tau=None, *,
-                   offset_s, rate, bits=160):
+                   offset_s, rate, bits=160, contrasts=None):
     """Enclose gate means for every affine clock t -> rate*t + offset_s.
 
     Supply ordered (minimum, maximum) pairs for offset in seconds and
     positive dimensionless rate. Only gate times change. All other inputs
-    and the return format follow averages().
+    and the return format follow averages(). Supply contrasts as rows of
+    signed gate weights to return one pair per row instead, for a shared
+    clock. Unweighted gate bounds remain available via identity rows.
     """
     u, v = map(_exact, offset_s)
     r, s = map(_exact, rate)
@@ -121,11 +123,11 @@ def clock_averages(square, decay, projection, times, force, windows, tau=None, *
     factor, shift = (r+s)/2, (u+v)/2
     center = [(factor*a+shift, factor*b+shift) for a, b in windows]
     return _bounds(square, decay, projection, times, force, center, tau, bits,
-                   (v-u)/2, (s-r)/2, windows)
+                   (v-u)/2, (s-r)/2, windows, contrasts)
 
 
 def _bounds(square, decay, projection, times, force, windows, tau, bits,
-            offset_radius, rate_radius, labels=None):
+            offset_radius, rate_radius, labels=None, contrasts=None):
     if type(bits) is not int or bits < 32:
         raise ValueError("use at least 32 integer precision bits")
     times = list(map(_exact, times))
@@ -207,4 +209,46 @@ def _bounds(square, decay, projection, times, force, windows, tau, bits,
                 remainder = min(remainder, quadratic+cubic)
             radius += remainder
         result.append((mid-radius, mid+radius))
-    return result
+    if contrasts is None:
+        return result
+    weights = np.asarray(contrasts, object)
+    if weights.ndim != 2 or weights.shape[1] != len(windows) or not len(weights):
+        raise ValueError("give a nonempty matrix with one column per gate")
+    return [_contrast(list(map(_exact, row)), windows, labels, index, prefix, values,
+                      velocities, curvature, result, offset_radius, rate_radius)
+            for row in weights]
+
+
+def _contrast(row, windows, labels, index, prefix, values, velocities, curvature,
+              separate, offset_radius, rate_radius):
+    # Work with one area primitive. Collect signed coefficients before
+    # bounding errors so adjacent and overlapping windows can cancel.
+    edges = {}
+    relative = (labels[0][1]-labels[0][0])/(windows[0][1]-windows[0][0])
+    low = high = Q()
+    for weight, (a, b), (left, right), (lo, hi) in zip(row, windows, labels, separate, strict=True):
+        span = b-a
+        for time, label, sign in ((a, left, -1), (b, right, 1)):
+            edges[index[time], label] = edges.get((index[time], label), Q())+sign*weight/span
+        low += min(weight*lo, weight*hi)
+        high += max(weight*lo, weight*hi)
+    # A common relative duration change divides the whole numerator.
+    # Center primitive increments have independent dyadic radii.
+    center = error = du = dr = Q()
+    coefficients = [Q()]*len(prefix)
+    for (i, label), c in edges.items():
+        coefficients[i] += c
+        center += c*prefix[i, 0]
+        y, e = values[i]
+        v, u = velocities[i]
+        du += c*y
+        dr += c*label*y
+        delta = offset_radius+rate_radius*abs(label)
+        error += abs(c)*delta*(e+delta*((abs(v)+u)/2+delta*curvature/6))
+    suffix = Q()
+    for i in range(len(prefix)-1, 0, -1):
+        suffix += coefficients[i]
+        error += abs(suffix)*(prefix[i, 1]-prefix[i-1, 1])
+    error += abs(du)*offset_radius+abs(dr-relative*center)*rate_radius
+    radius = error/(1-rate_radius*relative)
+    return max(low, center-radius), min(high, center+radius)

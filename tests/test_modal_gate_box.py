@@ -65,3 +65,22 @@ class GateBox(unittest.TestCase):
         for offset, rate in [((0, 1), (1, 2)), ((1, 0), (1, 1)), ((0, 0), (0, 1))]:
             with self.assertRaises(ValueError):
                 clock_averages(*args, offset_s=offset, rate=rate)
+
+    def test_clock_contrasts(self):
+        # Two adjacent half-gates recover the full gate identically.
+        windows = [[0., .5], [.5, 1.], [0., 1.]]
+        args = ([4.], [0.], [1.], [0., 2.], np.ones((2, 1)), windows)
+        opts = dict(offset_s=(0, .125), rate=(.875, 1.125))
+        box = clock_averages(*args, **opts, contrasts=[[1, 1, -2], [-1, 1, 0]])
+        self.assertEqual(box[0], (0, 0))
+        # q=(1-cos(2t))/4, exact mean from the primitive.
+        def mean(a, b):
+            return .25-(np.sin(2*b)-np.sin(2*a))/(8*(b-a))
+        for offset in (0, .04, .125):
+            for rate in (.875, 1., 1.125):
+                a, b, c = offset, offset+.5*rate, offset+rate
+                delta = mean(b, c)-mean(a, b)
+                self.assertLess(box[1][0], delta)
+                self.assertGreater(box[1][1], delta)
+        with self.assertRaises(ValueError):
+            clock_averages(*args, **opts, contrasts=[[1, 2]])

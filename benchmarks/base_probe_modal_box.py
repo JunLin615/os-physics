@@ -27,10 +27,13 @@ def study(bits=160, clock=False, ideal_grid=False):
     weights[point["vertices"]] = np.outer(point["weights"], probe["axis"])
     signed = weights.ravel()[free] @ vectors
     if clock or ideal_grid:
+        contrasts = np.vstack((np.eye(5), [0, -1, 1, 0, 0]))
         box = clock_averages(square, decay, signed, data["times_s"], force, probe["windows_s"],
                              probe["readout"]["tau_s"], bits=bits, offset_s=(0, Q(1, 50000)),
-                             rate=(Q(9999, 10000), Q(10001, 10000)))
+                             rate=(Q(9999, 10000), Q(10001, 10000)), contrasts=contrasts)
+        low, high = box.pop()
         report = dict(bits=bits, omitted=len(square), offset_us=[0, 20], rate_ppm=[-100, 100],
+                      third_minus_second_m=[-upward(-low), upward(high)],
                       signed_tail_m=[[-upward(-a), upward(b)] for a, b in box])
         if ideal_grid:
             from os_physics.modal_pencil import tail_error
@@ -50,6 +53,7 @@ def study(bits=160, clock=False, ideal_grid=False):
                                decay, mass_per_s=20, stiffness_s=Q(1, 10000))
             error = bound["readout_error_m"]
             report.update(readout_error_m=upward(error),
+                          ideal_third_minus_second_m=[-upward(2*error-low), upward(high+2*error)],
                           ideal_tail_m=[[-upward(error-a), upward(b+error)] for a, b in box])
         return report
     bounds = averages(square, decay, signed, data["times_s"], force, probe["windows_s"],

@@ -9127,3 +9127,39 @@ q 为低阶补零的冻结响应。x−Pq 满足真实高阶方程，右端如�
 耦合含支承节点，观测权及方向见上。本次附加界小于 1.23 fm，理想离散
 P1 下五个时钟区间仍均排除零。未覆盖空间离散、真实传感器响应或两次
 独立历程作差时的舍入。
+
+### Shared clock contrasts / 共用时钟的多窗差
+
+Pass `contrasts=[[0,-1,1,0,0]]` to clock_averages for the third mean
+minus the second in the five-gate example. Each supplied row returns
+one interval. Include identity rows to get each individual gate with
+the same refinement. All gates in a row share both clock parameters.
+Do not use the contrast refinement for independently timed channels.
+
+For each row, form a signed sum of primitive values at center endpoints,
+with weights divided by center durations. Collect equal endpoints and
+apply the resulting suffix sums to the individual area errors. A clock
+change moves an edge by h and scales all durations by the same 1+ρ.
+An edge primitive changes by hy + h²y′/2 with remainder at most |h|³
+times the curvature bound divided by six. Combine all linear terms
+including subtraction of ρ times the center contrast before taking
+absolute values. Divide the resulting error by the minimum duration
+ratio. Intersect with the independent intervals, which remain useful
+for very short gates.
+
+`python -m benchmarks.base_probe_modal_box --ideal-grid` now also
+checks this contrast. Previously direct subtraction of the two ideal
+intervals gave roughly [−27,136] fm. Refined individual gates give
+[34.87,74.34] fm by subtraction. The shared contrast gives
+[43.39,65.81] fm including twice the readout allowance. The quantity
+here is the change in truncation contribution, not total probe motion.
+
+上例给 clock_averages 传入上述 contrasts 得第三窗均值减第二窗均值。
+每行返回一个区间，可加单位行同时细化单窗界。同一行共用钟率和时偏，
+独立时钟不能这样合并。按中心窗宽除各窗权重，合并重复积分端点，
+用端点系数后缀和界定各段面积误差。时钟变化使端点移动 h，窗宽都乘
+1+ρ。原函数变化为 hy + h²y′/2，余项由 |h|³ 乘曲率界除以六控制。
+先合并线性项并减去 ρ 乘中心差值，再取绝对值，以最小窗宽倍率为分母。
+和各窗单独的界求交，保留窄窗优势。理想离散模型两窗遗漏贡献之差原先
+约 [−27,136] fm，逐窗细化后作差为 [34.87,74.34] fm，共同时钟联合界为
+[43.39,65.81] fm，已含两倍读出余量。该量仅为截断贡献之变。
