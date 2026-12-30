@@ -23,6 +23,27 @@ def scan(mass, stiffness, square, modes, counts, times, loads, readout,
     With affine=True return affine_m rows in the normalized coordinates
     of clock_averages in place of intervals_m.
     """
+    return scan_histories(mass, stiffness, square, modes, counts, times, [loads], readout,
+                          [force], projection, decay, windows, tau, mass_per_s=mass_per_s,
+                          stiffness_s=stiffness_s, offset_s=offset_s, rate=rate,
+                          contrasts=contrasts, bits=bits, affine=affine)[0]
+
+
+def scan_histories(mass, stiffness, square, modes, counts, times, loads, readout,
+                   force, projection, decay, windows, tau=None, *, mass_per_s, stiffness_s,
+                   offset_s=(0, 0), rate=(1, 1), contrasts=None, bits=160, affine=False):
+    """Return one scan per history, sharing the complete pencil certificate.
+
+    Stack physical loads and frozen modal forces along a new leading
+    history axis. The same sensors, times, clock and modal basis apply
+    to all histories. Each retains its own forcing and readout errors.
+    """
+    loads, force = list(loads), list(force)
+    if not loads or len(loads) != len(force):
+        raise ValueError("provide matched nonempty load and force histories")
+    times = list(times)
+    windows = [tuple(pair) for pair in windows]
+    offset_s, rate = tuple(offset_s), tuple(rate)
     square = list(map(_exact, square))
     n = len(square)
     counts = list(counts)
@@ -36,8 +57,17 @@ def scan(mass, stiffness, square, modes, counts, times, loads, readout,
     if not counts or len(patterns) != len(counts):
         raise ValueError("supply distinct nonempty truncation choices")
     bounds, _, _ = _certificate(mass, stiffness, square, modes, 0)
-    inputs = _prepare(modes, times, loads, readout, force, projection, decay,
-                      n, n, mass_per_s, stiffness_s)
+    reports = []
+    for load, frozen in zip(loads, force, strict=True):
+        inputs = _prepare(modes, times, load, readout, frozen, projection, decay,
+                          n, n, mass_per_s, stiffness_s)
+        reports.append(_history(bounds, square, patterns, inputs, windows, tau,
+                                offset_s, rate, contrasts, bits, affine))
+    return reports
+
+
+def _history(bounds, square, patterns, inputs, windows, tau, offset_s, rate, contrasts, bits, affine):
+    n = len(square)
     times, load, reads, f, projections, d, alpha, beta, _ = inputs
     reports, rows, cuts, cache = {}, [], {}, {}
     for key, edges in patterns.items():
@@ -79,7 +109,7 @@ def scan(mass, stiffness, square, modes, counts, times, loads, readout,
                 intervals.append([(a-r, b+r) for (a, b), r in zip(box, radii, strict=True)])
         reports[c] = dict(cut_gap_lower_s2=gap, readout_error_m=errors)
         reports[c]["affine_m" if affine else "intervals_m"] = intervals
-    return {c: reports[c] for c in counts}
+    return {c: reports[c] for c in patterns}
 
 
 def _layout(n, keep, prefix, width):

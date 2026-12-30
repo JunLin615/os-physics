@@ -9679,3 +9679,55 @@ using both exact primitives gives 2.40605 m, a sampled comparison.
 如上。2.3–2.5 s 窗、时偏 ±0.1 s 和钟率 ±1% 下，独立方盒增益
 峰值界由 [2.218,2.534] m 缩至 [2.385,2.448] m。用解析原函数在
 101×101 时钟网格上采样得 2.40605 m。
+
+### Scan a set of drive histories / 批量核对激励时程
+
+Use `modal_reduction.scan_histories` like scan with loads and force
+stacked along a new leading history axis. For example, for two histories
+and one contrast use the following after supplying the same model,
+times, readout and clock options as in scan.
+
+```python
+from os_physics.modal_reduction import scan_histories, clock_drive_envelope
+reports = scan_histories(m, k, square, modes, cuts, times, loads, read,
+                         force, projection, decay, windows, tau,
+                         affine=True, **options)
+for cut in cuts:
+    if not any("unresolved" in report[cut] for report in reports):
+        rows = [report[cut]["affine_m"][0] for report in reports]
+        print(cut, clock_drive_envelope(rows))
+```
+
+This computes the full pencil certificate once. It does not share a
+load-error allowance between drives. To project any exact row onto
+the candidate basis, clear row denominators, multiply integers and
+divide by the product of the two scales. This avoids reducing a
+fraction at every summand. The original grid's six load rows and
+twelve readout rows give the same 3240 rational entries as direct
+fraction products.
+
+scan_histories 的 loads 与 force 各增加一个最前面的时程轴，其他
+参数同 scan。上例取每路第一个读出，使用同一模型、时间、传感器和
+钟域。完整矩阵束只核对一次，逐激励保留各自载荷误差。向候选基投影
+时先逐行通分，整数相乘后除以行分母和基分母的乘积，避免每个求和项
+单独约分。原网格 6 行载荷和 12 行读出共 3240 个有理数，与逐项
+分数乘积相同。
+
+Repeat the two double replacements above with
+`study(mirror, counts=cuts[1:], affine=True)` on each grid. For removing
+113,114, the maximum across grids is [27.457,27.498] pm on the ball and
+[29.243,29.317] pm on the box. Removing 117,119 gives [21.780,21.896]
+and [28.478,28.561] pm respectively. The nominal box winner therefore
+loses to the ball winner by at least 0.682 pm on the full clock box.
+The first box witness occurs on the reflected grid at (77,54) mm, gate
+four, gains (−1,+1), offset 20 µs and +100 ppm. The second occurs
+on the original at (77,58) mm, gate four, gains (+1,−1), offset 0
+and −100 ppm. Other choices remain unranked on the full clock domain.
+
+两网格各按上面命令复算双替换。去 113,114 时跨网格最大峰值球内
+[27.457,27.498] pm，方盒 [29.243,29.317] pm。去 117,119 时分别为
+[21.780,21.896] 和 [28.478,28.561] pm。名义方盒首选在全钟域方盒中
+反而比名义球首选高至少 0.682 pm。两个方盒见证都在第四窗，前者为
+镜像网格 (77,54) mm、增益 (−1,+1)、时偏 20 µs 且 +100 ppm，后者为
+原网格 (77,58) mm、增益 (+1,−1)、时偏 0 且 −100 ppm。未在全钟域
+排除其他方案。

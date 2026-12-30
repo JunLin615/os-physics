@@ -111,6 +111,17 @@ def tail_error(mass, stiffness, square, modes, count, times, loads, readout,
     return reports[0] if single else reports
 
 
+def _project(rows, basis, divisor):
+    """Exact row projection using the same scaled basis as the pencil."""
+    projected = []
+    for row in rows:
+        scale = lcm(*(x.denominator for x in row))
+        numerators = np.array([x.numerator*(scale//x.denominator) for x in row], object)
+        denominator = scale*divisor
+        projected.append([Q(x, denominator) for x in numerators @ basis])
+    return np.array(projected, object)
+
+
 def _prepare(modes, times, loads, readout, force, projection, decay, n, h, mass_per_s, stiffness_s):
     times = list(map(_exact, times))
     if len(times) < 2 or any(b <= a for a, b in zip(times, times[1:])):
@@ -122,14 +133,14 @@ def _prepare(modes, times, loads, readout, force, projection, decay, n, h, mass_
             raise ValueError("check free DOFs, omitted mode count and knot count")
         return np.vectorize(_exact, otypes=[object])(a)
 
-    basis = array(modes, (n, n))
-    load = array(loads, (len(times), n)) @ basis
+    basis, divisor = _integers(modes, n)
+    load = _project(array(loads, (len(times), n)), basis, divisor)
     single = np.ndim(readout) == 1
     if single:
         readout, projection = [readout], [projection]
     if np.ndim(readout) != 2 or not len(readout):
         raise ValueError("give a vector or rows of readout coefficients")
-    reads = array(readout, (len(readout), n)) @ basis
+    reads = _project(array(readout, (len(readout), n)), basis, divisor)
     f = array(force, (len(times), h))
     projections = array(projection, (len(readout), h))
     d = array(decay, (h,))
