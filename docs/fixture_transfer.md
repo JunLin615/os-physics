@@ -2026,3 +2026,36 @@ without bounding tilt error or establishing convergence.
 36.99–48.83、12.77–24.60 nN，对应超出、未决、范围内。两步时净冲量
 残差区间已包含零。此检查仅针对指定离散重建，无法限定倾角误差或
 证明收敛。
+
+### Revisit the 20 nrad comparison / 回查 20 nrad 对照
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.fixture_dynamic_cross orientation \
+  --counts 4 8 1 4 --steps 2 --cut-order 12 --impulse-depth 10 \
+  --defect-tolerance-N 4e-8 --limit-nrad 20
+```
+
+For `orientation` keep the mesh counts and reverse the mechanical
+tetrahedra along z for the `space` and `both` rows. Double the number
+of steps for `time` and `both`. Equilibrate each orientation from the
+same thermal seed, with the chosen force integration. A failed initial
+solve retains its history. Compare signed exposure margins across all
+four completed rows, reporting equality or disagreement as unresolved.
+`sample_comparison` concerns only the computed values. Inspect the
+separate `defect` intervals before interpreting them.
+
+选择 `orientation` 时网格数不变，`space` 和 `both` 把力学四面体
+沿 z 反向，`time` 和 `both` 则将步数加倍。各方向从相同温度起猜
+按指定力学求积重求平衡。初始失败保留历程。仅当四组完成时比较
+有符号曝光余量，等于阈值或不同侧报未决。`sample_comparison`
+仅对计算值分类，须另查 `defect` 区间。
+
+At two and four steps, consistent capacity gives 20.073088 and
+20.073255 nrad forward and 20.038628 and 20.038792 nrad reversed.
+All four exceed 20 nrad, including the reversed orientation that was
+below 20 with sampled springs. Each also exceeds the illustrative
+40 nN step imbalance tolerance. The 20 nrad decision remains open.
+
+一致热容二步与四步，正向 20.073088、20.073255 nrad，反向 20.038628、
+20.038792 nrad。原离散弹簧低于 20 nrad 的反向剖分也已超过 20。
+四组均超出示例 40 nN 步平均不平衡力容差，20 nrad 判定仍未决。
