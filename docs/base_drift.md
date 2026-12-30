@@ -2893,3 +2893,18 @@ physical mode splitting and continuum error.
 窗差先减响应再取极值，确保两窗共用一个投影。各观测量的极值方向
 可能不同。第二窗相对原全模态偏差为 −3.611 至 +280.867 nm。
 合成范围未含物理分裂和连续体误差。
+
+For a doublet, repeat with counts 1 and 8. Each row of
+`joint_windows.coefficients_m` multiplies (1, cos 2θ, sin 2θ), where θ
+is relative to the computed basis. Minimize the maximum absolute error
+by testing minima and pairwise intersections of the four signed curves.
+Each window separately admits zero in both examples. With a common
+direction the best worst errors are 518.756 and 2.075 nm, respectively.
+The fitted direction uses both windows and has no independent validation.
+Floating point intersections near tangency can be sensitive.
+
+对二重根分别取 1、8 阶复算。联合系数每行乘以 (1, cos 2θ, sin 2θ)，
+θ 相对于计算基底。枚举两窗正负四条曲线的极小点与两两交点，最小化
+最大绝对误差。两例各窗单独都能取零，但共用方向后，最优最坏误差分别
+为 518.756、2.075 nm。方向用两窗拟合，尚无独立验证，近切交点易受
+浮点影响。
