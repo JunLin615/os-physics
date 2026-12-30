@@ -1147,3 +1147,33 @@ n=2 时双初态正反向均为 22.092660 / 22.047631 nrad。n=4 得
 20.031305 / 20.000645 nrad。两档均无负节点回传。即便取温网与
 热网节点重合，单元内部 Q1、P1 仍有差异。上文反向 P1 对照低于
 20 nrad，此合成门槛仍未决。
+
+## Hold integration cuts fixed / 固定积分分区
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.fixture_trace_holdout --trace-planes 8 4 0
+python -m benchmarks.fixture_trace_holdout --trace-planes 8 4 0 --gradient
+```
+
+Use the reflected mesh above and the same 80×16 integration partition
+for every readout. Trace 0 uses direct P1 temperatures and P1 return.
+Positive counts use the independent Q1 grid and its transpose. Each
+line retains the run or an unresolved result. The cuts must partition
+all three grids. Add `--no-reverse-z` to inspect the standard direction.
+
+On the uniform start, Q1 with 40×8 cells gives 20.000645213 nrad,
+changing by less than 1e−8 nrad when only the integration partition is
+doubled from 40×8. Doubling the readout grid as well gives 19.978065336
+nrad, across the limit. P1 gives 19.970596593 nrad. This isolates a
+readout sensitivity at fixed volume resolution. The remaining gap to
+P1 does not bound continuum error.
+
+沿用上节反向网格，所有取温规则共用 80×16 积分分区。0 表示直接
+P1 取温和回传，正整数表示独立 Q1 网格及转置回传。逐行保留
+计算或未决。分区须兼容三种网格。加 `--no-reverse-z` 复算正向。
+
+均温初值下只把积分分区从 40×8 加倍，40×8 Q1 得 20.000645213 nrad，
+变化小于 1e−8 nrad。取温网也加倍后降至 19.978065336 nrad，跨过
+门槛。P1 为 19.970596593 nrad。这里只分离了固定体网格下的取温
+敏感性，剩余 P1 差异无法约束连续体误差。
