@@ -511,3 +511,40 @@ load_N、skew_m 和 free_m（已扣间隙的均匀法向自由运动），可选
 只积给定历程，按实际时长加权，沿用弹性、弹簧和坐标假设，逐时准静力
 平衡。合成例首段 z 偏移为正，末段为负，全程冲量 0.44698–0.48876 N s
 的 z 偏移方向未决。
+
+### Unresolved thermal strain / 未分辨热应变
+
+Optionally give stop_guide_path one nonnegative axial_strain_error_rms
+per input interval. Bound the RMS of the additional **xx** free strain
+over the whole volume and interval, dimensionless, for every history.
+This can cover space and time interpolation together. Keep the physical
+supports, gap, material, traction and spring fixed between each nominal
+case and its perturbation. Do not change free_m for this additional strain.
+The result gives the added absolute impulse allowances
+strain_impulse_error_N_s before clipping to nonnegative pressure.
+
+Let D be the difference in total strains, H the extra free strain, and
+P the pressure difference. Test the weak equation difference by the
+displacement difference. The positive part law is monotone with slope
+at most k, so its work is at least the pressure square divided by k.
+In the volume elasticity inner product this gives
+
+    ∫face P²/k ≤ (D,H) − (D,D) ≤ (H,H)/4.
+
+For duration T, axial modulus M = λ + 2μ and RMS r,
+Cauchy–Schwarz gives impulse error T W² r √(k M L)/2.
+Multiply by W/√12 for either centered moment. Sum across intervals.
+Use maximum k and maximum M over material corners (M is linear in E
+and convex in ν). At ν = 0 with axial normal, uniform full contact
+and kL/E = 1, a uniform strain perturbation attains the impulse bound.
+
+stop_guide_path 可选 axial_strain_error_rms，逐输入段给出额外 xx
+自由应变在整个体积和该时间段上的均方根上界，无量纲且非负，
+须对每条历程成立。可同时覆盖时空插值误差。每对扰动前后工况保持
+实际支承、间隙、材料、牵引和弹簧不变，不把这部分误差重复加到
+free_m。输出 strain_impulse_error_N_s 为按非负压力截断前各段新增
+冲量误差限。将弱式差作用于位移差，弹簧单调且斜率至多 k，得上式，
+D 为总应变差，H 为附加自由应变，P 为压力差，括号为体弹性能内积。
+对面和时间用柯西不等式得冲量误差限，乘 W/√12 得任一中心矩误差限，
+分段相加。取最大 k，M 对 E 线性且对泊松比凸，取材料箱顶点最大值。
+泊松比零、纯轴向全接触、kL/E = 1 时均匀应变扰动恰能达到冲量界。

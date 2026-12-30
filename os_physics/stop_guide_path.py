@@ -34,7 +34,7 @@ def _panels(times, curvature, count):
 
 def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, times_s, histories, *,
           nu=0., time_curvature=None, elastic_range=None, stiffness_range_N_m3=None,
-          degree=4, pixels=32, panels=8):
+          degree=4, pixels=32, panels=8, axial_strain_error_rms=None):
     """Use one common convex mixture of histories. free_m includes nominal gap."""
     model, materials = _model(length_m, width_m, E_Pa, stiffness_N_m3, normal, nu,
                               elastic_range, stiffness_range_N_m3)
@@ -55,6 +55,18 @@ def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, times_s, histories, *
     fractions, beta, dt = _panels(t, curvature, panels)
     if np.any(dt == 0):
         raise ValueError("unrepresentable panel duration")
+    extra = {}
+    impulse_error = np.zeros(len(t)-1)
+    if axial_strain_error_rms is not None:
+        rms = _table(axial_strain_error_rms, (len(t)-1,), "axial_strain_error_rms", nonnegative=True)
+        # Difference of two exact solutions at fixed loads and supports:
+        # ||dp||²/k <= (de, du)_C - ||du||²_C <= ||de||²_C / 4.
+        longitudinal = max(m.lame_first+2*m.shear for m in materials or (model,))
+        spring = stiffness_N_m3 if stiffness_range_N_m3 is None else stiffness_range_N_m3[1]
+        impulse_error = .5*width_m**2*np.diff(t)*rms*np.sqrt(spring*longitudinal*length_m)
+        if not np.isfinite(impulse_error).all():
+            raise ValueError("unrepresentable impulse error")
+        extra["strain_impulse_error_N_s"] = impulse_error.tolist()
     paths = [_path(h, len(t), fractions) for h in histories]
     x, scale, remainder = space(degree, model)
     rows = []
@@ -76,8 +88,9 @@ def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, times_s, histories, *
                                           stiffness_range_N_m3, beta[section], weights)
         arm = width_m/np.sqrt(12)
         radius = (weights @ np.sqrt(square))*width_m*np.array([1., arm, arm])
+        radius += impulse_error[section.start//panels:section.stop//panels].sum()*np.array([1., arm, arm])
         return _summary(values*weights.sum(), radius, width_m)
 
     intervals = [report(slice(i*panels, (i+1)*panels)) for i in range(len(t)-1)]
     return dict(times_s=t.tolist(), intervals=intervals, degree=degree, pixels=pixels, panels=panels,
-                **report(slice(0, len(dt))))
+                **extra, **report(slice(0, len(dt))))
