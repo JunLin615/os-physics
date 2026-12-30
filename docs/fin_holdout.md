@@ -433,3 +433,42 @@ one and each offset within ±.5 K. No solver roundoff certification.
 乘误差，以线性规划求逐点误差下限估计。表中相对增益允许 ±5%，零点各
 ±.5 K。标称位置时三种候选均不满足假设的 .1 K 预算。放宽位置后下限
 下降，零值也不代表有共同可行解。未认证舍入，实测物性仍未决。
+
+### One error per sample / 同一点只计一次误差
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.fin_support ../50ss1.csv ../50ss2.csv
+```
+
+Reuse the previous ±5% gain, ±.5 K zeros and 50 K future assumptions.
+Weight the four families of moment inequalities by nonnegative
+multipliers. At zero sample error the minimum combined violation M
+occurs at a calibration corner in (g,gu,v). For combined near and
+far sample coefficients c,d, the largest compensating change is at
+most e(1.05∑|c|+∑|d|). Sum across rates **before** taking absolute
+values. Keep separate sample vectors for each run and channel.
+A positive M divided by this support per K gives a necessary lower
+estimate. The search adds maximizing sign patterns as linear cuts.
+It caps the multiplier sum at 10000 after requiring M≥1. Each returned
+combination is evaluated directly. A search failure or zero result
+does not demonstrate feasibility. Locations and future tails still
+vary by row in this relaxation.
+
+| k W/(m K) | s=0 | .25 mm | .5 mm | 1 mm |
+|---|---:|---:|---:|---:|
+| 3.74382 | .33534 | .15324 | .11256 | .07139 |
+| 15 | .18237 | .09568 | .06110 | no combination |
+| Fast 快速 | .22178 | .17388 | .10964 | .02998 |
+
+At 32 iterations all nominal-site searches and the first .25 mm case
+hit the cap. The 15 W/(m K), 1 mm search had no normalized combination.
+The remaining runs stopped on the support tolerance. Numbers are
+floating calculations, with no certificate of optimality or roundoff.
+
+沿用上节增益、零点和尾项假设。四类必要不等式取非负组合，逐点先跨
+参数合并系数再求绝对值。两次、两路各自独立。标定角点中最小违约量
+除以每 K 最大补偿量，给出必要逐点误差下限估计。以逐轮最大化的符号
+向量补充约束，要求 M≥1，乘子和不超过一万。表中标称位置三档及
+首行 .25 mm 均到 32 轮上限，第二行 1 mm 未找到归一化组合，其余达到
+支持函数容差。每套乘子另行回代。未找到组合不能证明可行，位置与尾项
+仍逐行放宽，未证明舍入或全局最优。
