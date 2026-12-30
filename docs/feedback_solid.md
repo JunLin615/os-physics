@@ -706,3 +706,37 @@ the restricted beam support leave other equilibria and stability open.
 四层 n=8、10、12 各只找到一个候选（316.95512、316.96680、
 316.77468 K），n=8 五阶求积改为 316.96158 K。仍有网格、求积影响。
 初值失败及受照节点集限制使其余解未决，未判定稳定性。
+
+### Growth through illuminated nodes / 经受照节点计算增长率
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.feedback_solid_trace_growth --n 4 6 8 10 12
+```
+
+For fixed illuminated support the optical source depends on nodal
+temperatures and three components of instantaneous motion there.
+Use a thin QR basis spanning the rows of this linear map from free
+temperatures. Perturb along those directions at 1 and 0.1 mK and map
+the derivative back to all columns. Solve the full nonsymmetric
+generalized thermal eigenproblem. Independently reclip along the leading
+unit mode and report the Euclidean residual per kelvin. The calculation
+assumes differentiability and rejects detected support changes.
+
+At n=6 and four layers the above three candidates in ascending peak order
+give leading real rates −128.07, +294.91 and −325.52 per second. The hot
+candidates at n=8,10,12 give −323.58, −333.26 and −339.59 per second. For
+n=12, 24 directions cover 364 free temperatures, with a direct residual
+below 3×10⁻¹¹ W/K at both increments. These local synthetic rates do
+not bound transient amplification or exclude missed branches.
+
+受照节点集固定时，光源仅依赖这些节点的温度和瞬时位移三分量。
+用薄 QR 分解取得覆盖此线性映射行空间的正交基。沿基方向作 1 和
+0.1 mK 扰动，映射回全列后求完整非对称广义热特征问题。另沿主单位
+模态重新裁切，报告每开尔文的欧氏残差。假定可微，拒绝检出的受照
+节点集变化。
+
+四层 n=6，上述三个候选按峰温升序的主增长率实部分别为 −128.07、
++294.91、−325.52 每秒。n=8、10、12 热支候选分别为 −323.58、
+−333.26、−339.59 每秒。n=12 用 24 个方向覆盖 364 个自由温度，
+两档直接残差均低于 3×10⁻¹¹ W/K。这些合成局部增长率未约束瞬态
+放大，未排除漏支。
