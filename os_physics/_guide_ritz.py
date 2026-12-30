@@ -18,6 +18,12 @@ class Model:
     peak: float
     fall: float
     nu: float = 0.
+    gy: float = 0.
+    gz: float = 0.
+
+    def free_gradient(self, y, z):
+        """Normal projection of the compatible lift at normalized end coordinates."""
+        return self.nx*self.length*self.width*(self.gy*(y-.5)+self.gz*(z-.5))
 
     @property
     def shear(self):
@@ -60,6 +66,13 @@ def responses(p, skew_m, model, *, volume=False):
     free = np.setdiff1d(np.arange(len(bulk)), fixed)
     u = np.zeros(len(bulk))
     u[iy[1, :2, :2]] = np.array([-.5, .5])*skew_m
+    if model.gz:
+        # Removing the compatible thermal lift leaves +gz*x²/2 at z=0.
+        # On [-1,1], (x/L)² = (1+s)/2 + (P2(s)-1)/6.
+        if p < 2:
+            raise ValueError("quadratic displacement required for the bottom correction")
+        u[iz[1, :2, 0]] = .5*model.gz*L**2
+        u[iz[2, :2, 0]] = model.gz*L**2/12
     right = ix[1].ravel()
     rhs = np.zeros((len(bulk), len(right)+1))
     rhs[:, 0] = -bulk @ u

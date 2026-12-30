@@ -423,3 +423,63 @@ unresolved. A range straddling zero alone does not exhibit a reversal.
 
 上述配对线段与材料箱下，±5% 得 z 偏移 [10.755,601.327] µm。
 ±10% 得 [−86.795,721.561] µm 未决，仅凭范围跨零不能确认反号。
+
+### Can a transverse free-strain gradient reverse the offset? / 自由应变横向梯度会让偏移反号吗？
+
+```sh
+os-physics examples/stop_guide_gradient.json --fields impulse_N_s,offset_m
+```
+
+```python
+from pathlib import Path
+import json
+from os_physics import solve
+
+case = json.loads(Path("examples/stop_guide_gradient.json").read_text())
+for ends in ((-24, -20), (-12, -12), (-4, 4)):
+    for v, g in zip(case["vertices"], ends):
+        v["axial_strain_gradient_per_m"] = [0., g*1.e-6]
+    print(ends, solve(case)["offset_m"][1])
+```
+
+An optional vertex pair axial_strain_gradient_per_m gives g and h in
+1/m. Add **axial** free strain g(y−W/2) + h(z−W/2), constant in time
+and along x, to the uniform pulse. It has zero section mean. For example
+an independent constant axial expansion coefficient α and a static
+temperature field with gradients g/α and h/α can supply this term.
+A temperature-dependent coefficient on the same ramp generally does
+not produce a constant gradient. Do not add this strain to peak_m.
+
+A compatible free displacement removing this strain has components
+
+    x[g(y−W/2) + h(z−W/2)],  g(L²−x²)/2,  −h x²/2 .
+
+Its shear strains vanish. Add the axial component times the unit x
+normal component to the detached end penetration. The transverse guide
+condition at x = L is unchanged. To preserve zero total bottom z motion,
+the elastic correction must take value h x²/2 there. The global basis
+contains this quadratic exactly. The correction produces real stress
+for a thickness gradient. Treating it only as a gap change would miss
+this restraint.
+
+For the synthetic 0.5 N load, −0.25 nm skew and nu = 0.3, the ±4×10⁻⁶/m
+thickness-gradient interval gives z offset [+50.46,+546.01] µm.
+At −12×10⁻⁶/m it stays unresolved. From −24 to −20 in the same units the
+range is [−532.95,−158.24] µm. These opposite results involve different
+physical inputs. They are conditional on the model and exclude roundoff.
+
+顶点可选 axial_strain_gradient_per_m，依次给出 g、h，单位 1/m。
+在均匀脉冲上叠加轴向自由应变 g(y−W/2) + h(z−W/2)，随时间及 x 恒定，
+截面均值为零。例如另有常值轴向膨胀系数 α、静态温度梯度 g/α 和 h/α
+时可产生此项。同一升温过程若膨胀系数随温度变化，通常无法形成恒定的
+应变梯度。不要重复计入 peak_m。
+
+上式给出相容自由位移，剪切应变均为零。将轴向分量乘单位法向的 x 分量
+加到脱开端面穿透量。x = L 的横向导向条件不变。为保持底面总 z 位移
+为零，弹性修正须在那里取 h x²/2，全域基可精确表示该二次项。厚度梯度
+因此受到约束并产生应力，仅改变间隙将遗漏此效应。
+
+合成载荷 0.5 N、偏斜 −0.25 nm、nu = 0.3 时，厚度梯度 ±4×10⁻⁶/m 得
+z 偏移 [+50.46,+546.01] µm，−12×10⁻⁶/m 时仍未决。同单位下 −24 至
+−20 得 [−532.95,−158.24] µm。这一反号来自物理输入变化，限给定模型，
+未计舍入。
