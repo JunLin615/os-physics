@@ -59,14 +59,14 @@ def dual_norm(mass, stride, rhs):
     return root_upper(Q(total, 2**260))
 
 
-def third_floor(k, m):
+def third_floor(k, m, floor=6000):
     """Verify positivity on a codimension-two subspace under binary64 dot arithmetic."""
     n = len(k)
-    if (n < 3 or n > 4096 or n % 3 or not np.max(abs(k)) <= 1e8
+    if (type(floor) is not int or not 0 < floor <= 20000 or n < 3 or n > 4096 or n % 3 or not np.max(abs(k)) <= 1e8
             or not np.max(abs(m)) <= 10):
         raise ValueError("outside checked patch scales")
     keep = np.delete(np.arange(n), [n//3, 2*n//3])
-    a = k[np.ix_(keep, keep)]-6000*m[np.ix_(keep, keep)]
+    a = k[np.ix_(keep, keep)]-floor*m[np.ix_(keep, keep)]
     a.flat[::n-1] -= 1.
     lower = cholesky(a, lower=True)
     gram = lower @ lower.T
@@ -76,14 +76,14 @@ def third_floor(k, m):
     return error
 
 
-def bounds(system, pair, stride):
+def bounds(system, pair, stride, *, floor=6000):
     m, k = system["mass"], system["stiffness"]
     n = len(m)
     if (any(a.dtype != np.float64 or a.shape != (n, n) or not np.array_equal(a, a.T)
             for a in (m, k)) or pair.shape != (n, 2) or pair.dtype != np.float64
             or not np.isfinite(pair).all()):
         raise ValueError("expected symmetric binary64 matrices and two finite vectors")
-    error = third_floor(k, m)
+    error = third_floor(k, m, floor)
     modes = []
     for x in pair.T:
         mx, kx = multiply(m, x), multiply(k, x)
@@ -97,14 +97,14 @@ def bounds(system, pair, stride):
         modes.append((q, r, norm2, v, mx))
     (a, u, aa, x, _), (b, v, bb, _, my) = modes
     gap = b-a-u-v
-    if gap <= 0 or b+v >= 6000 or a <= u:
+    if gap <= 0 or b+v >= floor or a <= u:
         raise ArithmeticError("first pair not isolated below third floor")
     correlation = root_upper(dot(x, my)**2/(aa*bb))
     if correlation >= 1:
         raise ArithmeticError("dependent columns")
-    outside = sum((r/(6000-q))**2 for q, r, *_ in modes)
+    outside = sum((r/(floor-q))**2 for q, r, *_ in modes)
     cluster = min(Q(1), root_upper(outside/(1-correlation)))
-    individual = [min(Q(1), r/min(gap, 6000-q)) for q, r, *_ in modes]
+    individual = [min(Q(1), r/min(gap, floor-q)) for q, r, *_ in modes]
     # Orthogonality makes the Rayleigh error second order in the residual.
     intervals = []
     for (q, r, *_), sine in zip(modes, individual, strict=True):
@@ -117,7 +117,7 @@ def bounds(system, pair, stride):
         return dict(projector_norm_upper=upward(sine),
                     read_load_abs_error=[[upward(sine*l*f) for f in norms[1]] for l in norms[0]])
 
-    return dict(third_floor_per_s2=6000, factor_check_max_N_m=error,
+    return dict(third_floor_per_s2=floor, factor_check_max_N_m=error,
                 gap_lower_per_s2=-upward(-gap), pair=report(cluster),
                 modes=[dict(rayleigh_per_s2=float(q), residual_upper_per_s2=upward(r),
                             eigenvalue_interval_per_s2=interval,
