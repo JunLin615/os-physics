@@ -270,3 +270,37 @@ a piecewise constant flux, with no reconstruction of subcell variations.
 积分，允许相邻格密度跳变。共面且源格不可重叠。检查逐格覆盖、漏覆面积、
 未照面积、遗漏瓦数和共面误差。任一半格三角形遗漏面积比例超过容差即标记
 该格。assembly 根据边向量自动选择此法，拒绝漏覆格，允许接收面部分未照。
+
+## Adjacent cell stresses at surface probes / 表面测点的相邻单元应力
+
+```sh
+os-physics --workflow studies/assembly_workflow.json --fields steps/surface/fields/cell_samples/0
+```
+
+In a surface transfer supply tetrahedra and cell_stress_Pa together,
+using the same undeformed mesh and frame. Use solid.stress_Pa or
+assembly's structure/stress_Pa in cell order, [xx,yy,zz,xy,yz,zx] Pa
+with physical shear. The workflow also transfers temperature and
+displacement. The cell data may be sampled alone.
+
+Read cell_samples by point_index and triangle_index. Every eligible
+triangle is listed, even at a shared edge. An internal triangle has
+both adjacent cell IDs and both stress tensors. Each record includes
+the cell's outward normal and its mean stress times that normal.
+Reversing triangle winding does not reverse a cell's outward normal.
+The target-normal filter still uses input winding. Uncovered points
+are listed separately. Keep individual sides when stress jumps.
+These cell means cannot resolve boundary traction or point peaks.
+For a fully clamped isotropic linear tetrahedron the three normal
+components are −E α ΔT_mean/(1−2ν).
+
+在 surface 操作中同时传入 tetrahedra 和 cell_stress_Pa，保持未变形网格
+及坐标系一致。按单元顺序给出 solid 的 stress_Pa 或 assembly 的
+structure/stress_Pa，顺序为 [xx,yy,zz,xy,yz,zx]，单位 Pa，采用物理
+剪应力。可单独取应力或与温度和位移一同传递。
+
+按 point_index 与 triangle_index 查 cell_samples。边缘处保留全部候选三角形，
+内部面分别列出两侧单元编号、体平均应力、各自外法向及平均应力乘外法向。
+反转输入三角形绕序不改变单元外法向，目标法向筛选仍按输入绕序进行。
+未覆盖点另列。保留应力跳变，不将体平均值当作边界牵引或点峰。
+完全夹持的各向同性线性四面体三向正应力可用上式核对。

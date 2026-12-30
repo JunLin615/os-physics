@@ -73,3 +73,6 @@ bind 左侧为已有目标路径，可预留 null，右侧为共享输入或早�
 和结果。某步失败时停止该流程，继续其他文件，最终退出码 2。
 流程保留各步完整场，需预留内存。绑定不换算单位或坐标系。例中为线性
 单元，二次位移采样还需提供中边数据。
+
+[Read the adjacent volume stresses · 读取测点相邻单元的体平均应力](transfer.md#adjacent-cell-stresses-at-surface-probes--表面测点的相邻单元应力)
+with `--fields steps/surface/fields/cell_samples`.
