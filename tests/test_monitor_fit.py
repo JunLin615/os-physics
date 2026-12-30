@@ -48,3 +48,24 @@ class Fit(unittest.TestCase):
         self.assertEqual(fit["witnesses"][0]["angle_rad"], [-1., -1.])
         with self.assertRaises(ValueError):
             solve(dict(data, fit_motion=1))
+
+    def test_conditioned_velocity(self):
+        for v in (2e-6, 1.6e-6):
+            r = solve(dict(self.case, speed_panels=8, speed_m_s=v))
+            a, b = r["conditioned"]["interval_rad"]
+            self.assertGreater(r["interval_rad"][1], 0)
+            self.assertEqual(b > 0, v == 2e-6)
+            self.assertTrue(r["motion_fit"]["witnesses"])
+            for w in r["motion_fit"]["witnesses"]:
+                self.assertLessEqual(a, w["angle_rad"][0])
+                self.assertGreaterEqual(b, w["angle_rad"][1])
+        r = solve(dict(self.case, speed_panels=4, speed_m_s=2e-7))
+        self.assertIsNone(r["conditioned"]["interval_rad"])
+
+    def test_affine_speed(self):
+        # Constant velocity 1, all three readings from a single translation.
+        r = solve(dict(self.case, shutters=[[[t,t,1]] for t in range(3)],
+                       readings_m=[0,1,2], speed_m_s=1, acceleration_m_s2=0,
+                       local_error_m=[0]*3, jitter_s=[0]*3, differential_bias_m=0,
+                       speed_panels=2))
+        self.assertEqual(r["conditioned"]["interval_rad"], [0.,0.])

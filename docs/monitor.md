@@ -404,3 +404,39 @@ the other. An empty quadratic family alone gives unresolved.
 向外舍入。原 2 微米每秒下，两见证约为 −1.47295 和 +0.09813 微弧度，
 正负均可解释全部三次读数。只找到单一符号不能排除另一符号，二次轨迹
 族为空也不能单独判定不相容。原外界保留。
+
+### Use both near readings in the angular bounds / 双近端约束角度界
+
+```sh
+python -c 'import json,sys;print(json.dumps(dict(json.load(sys.stdin),fit_motion=True,speed_panels=8,speed_m_s=1.6e-6)))' < examples/monitor_bracket.json | os-physics - --fields motion_fit,conditioned,interval_rad
+```
+
+With both fit_motion and speed_panels the stable near offset must satisfy
+both readings. For any real w, use weights (1−w, −1, w). The parameter of
+interest stays the same. Cancellation of constant velocity is no longer
+required since the joint velocity and acceleration bound includes affine
+drift. Charge timing and local uncertainties with absolute weights.
+Intersect the resulting intervals with the original one. Empty intersection
+means incompatibility. A nonempty intersection is an outer bound only.
+
+For trial weights solve two nodal linear programs with bounded speed,
+velocity increments and reading errors, imposing the measured near
+difference as an equality. Its multipliers suggest w. Independently
+recompute each bound using rational velocity and acceleration kernels,
+including between nodes. The endpoints w=0 and 1 also contribute.
+When acceleration vanishes use the exact speed cost of the first moment.
+
+At a **hypothetical** 1.6 µm/s ceiling the old interval spans both signs.
+At eight panels the conditioned interval is within [−1.193, −0.074] µrad
+and there is a compatible quadratic trajectory. No supplied calibration
+supports that ceiling. At the original 2 µm/s the sign stays unresolved.
+
+同时启用两项时要求两个近端读数共享恒定偏移。任取实数 w 用权重
+(1−w,−1,w)，目标量不变。联合速度和加速度界已计入匀速漂移，
+时间与局部误差乘权重绝对值。所有结果与原区间取交，空交表示不相容，
+非空仅为外界。用两个节点线性规划约束速度、增量和读数误差，
+实测近端差等式的乘子仅用于建议 w。每个权重独立以有理核复核，
+覆盖节点之间，并计入 w 等于零或一的结果。加速度为零时按一阶矩
+直接计匀速代价。假设上限 1.6 微米每秒，原区间跨零，八格联合界
+位于 [−1.193,−0.074] 微弧度内，存在相容二次轨迹。没有该上限的
+校准依据，原 2 微米每秒仍不能定向。

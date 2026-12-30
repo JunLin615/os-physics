@@ -56,3 +56,60 @@ def fit(gates, readings, errors, shifts, length, speed, acceleration, bias, late
             near_bias_m=float(offset), local_m=list(map(float, local))))
     return dict(result, status="both_signs" if min(candidates)[0] < 0 < max(candidates)[0]
                 else "witnessed")
+
+
+def _proposals(gates, errors, values, panels, speed, acc):
+    """Use a discrete velocity problem only to suggest two interpolation weights."""
+    import numpy as np
+    from scipy.optimize import linprog
+    from scipy.sparse import diags, vstack
+    from ._monitor_speed import _grid
+
+    def row(weights):
+        pieces = [(a, b, c*w) for c, gate in zip(weights, gates) for a, b, w in gate]
+        grid = list(_grid(pieces, panels))
+        v = [Q(0)]*(len(grid)+1)
+        for i, (h, f, g) in enumerate(grid):
+            v[i] += speed*h*(2*f+g)/6
+            v[i+1] += speed*h*(f+2*g)/6
+        return v+[c*e for c, e in zip(weights, errors)], grid
+
+    objective, grid = row([1,-1,0])
+    constraint, _ = row([-1,0,1])
+    delta = values[2]-values[0]
+    scale = max(map(abs, objective+constraint+[delta])) or Q(1)
+    n = len(grid)
+    D = diags([-1., 1.], [0, 1], shape=(n, len(objective)))
+    limits = [float(min(2, acc*h/speed)) for h, f, g in grid]
+    for sign in (-1, 1):
+        lp = linprog(np.array([float(sign*x/scale) for x in objective]),
+                     A_eq=[[float(x/scale) for x in constraint]], b_eq=[float(delta/scale)],
+                     A_ub=vstack((D, -D)), b_ub=limits*2, bounds=(-1.,1.), method="highs")
+        if lp.success and np.isfinite(lp.eqlin.marginals[0]):
+            yield -sign*Q(float(lp.eqlin.marginals[0]))
+
+
+def condition(gates, readings, errors, shifts, length, speed, acc, bias, panels, depth,
+              reading, radius):
+    """Outer angular limits for a stable near offset, covering all allowed motion."""
+    from ._monitor_speed import joint
+
+    values = [_number(x, True) for x in readings]
+    allowances = [_number(e)+speed*s for e, s in zip(errors, shifts)]
+    candidates = {Q(0), Q(1)}
+    if speed and acc:
+        candidates.update(_proposals(gates, allowances, values, panels, speed, acc))
+    low, high = reading-radius, reading+radius
+    for weight in candidates:
+        weights = (1-weight, -1, weight)
+        pieces = [(a, b, c*w) for c, gate in zip(weights, gates) for a, b, w in gate]
+        if acc:
+            motion = joint(pieces, panels, speed, acc, depth)[1]
+        else:
+            motion = speed*abs(sum(w*(a+b)/2 for a,b,w in pieces))
+        direct = sum(c*y for c,y in zip(weights, values))
+        cost = bias+motion+sum(abs(c)*e for c,e in zip(weights, allowances))
+        low, high = max(low, direct-cost), min(high, direct+cost)
+    if low > high:
+        return dict(status="incompatible", interval_rad=None)
+    return dict(status="outer_bound", interval_rad=[_round(low/length, -1), _round(high/length)])

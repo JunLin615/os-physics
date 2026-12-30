@@ -111,6 +111,12 @@ def solve(baseline_m, shutters, readings_m, acceleration_m_s2, speed_m_s,
         extra["motion_fit"] = fit(gates, readings_m, local_error_m, shifts, length,
                                   _number(speed_m_s), _number(acceleration_m_s2),
                                   _number(differential_bias_m), latest)
+        if speed_panels is not None:
+            from ._monitor_fit import condition
+            extra["conditioned"] = condition(
+                gates, readings_m, local_error_m, shifts, length, _number(speed_m_s),
+                _number(acceleration_m_s2), _number(differential_bias_m), speed_panels,
+                depth, reading, radius)
     return dict(**extra, centroids_s=list(map(float, times)), weights=list(map(float, weights)),
                 kernel_area_s2=[_round(lo, -1), _round(hi)],
                 latest_available_s=_round(latest), indicated_rad=float(reading/length),
