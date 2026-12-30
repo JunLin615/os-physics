@@ -1301,3 +1301,21 @@ the original archive verdict even when the contributions cancel.
 C 约 −0.123、+1.491、−1.458 pN。先求差后舍入。限小规模齐次
 约束，载荷复核限单材料、轴向常膨胀系数且无外力。沿用存储采样、
 几何与弹性矩阵，未计热反馈或空间离散误差。相消不改变原归档判定。
+
+### Return to the bath feedback / 恢复热浴反馈
+
+Run `python -m benchmarks.bath_root_check` and repeat with `--hot`.
+These use the axial linear temperature field on the synthetic P2 coupon.
+With fixed active samples, excess is affine in end temperature. Two rational
+mechanical solves give its coefficients. Substitute the uniform bath law,
+clear the positive denominator and bracket the quadratic on each monotone
+piece, retaining tangencies. Check each sign across the rational bracket
+before rounding its endpoints outward. From 0 to 1000 N, the cold fully
+loaded branch gives about 81.6922 N. Hot candidates include detachment,
+4.91720 and 671.49790 N. Partial masks remain unchecked. This does not select a dynamic branch.
+
+对合成二次杆采用轴向线性温度场。固定活动集的超程随端温仿射变化，
+用两次有理力学求解确定系数。代入均匀热浴定律并消去正分母，按单调段
+夹住二次根，保留切根。先在有理括区间复核各点符号，再向外舍入。
+0 至 1000 N 内冷浴全压支约 81.6922 N，热浴含脱开、4.91720 和
+671.49790 N。只检查全开、全压候选，不作动态选支。

@@ -39,7 +39,7 @@ def solve_rows(rows):
     return solution
 
 
-def balance(matrix, rhs, samples, active):
+def branch(matrix, rhs, samples, active):
     rows = [list(row)+[force] for row, force in zip(matrix, rhs)]
     for index in active:
         normal, spring, gap = samples[index]
@@ -49,6 +49,11 @@ def balance(matrix, rhs, samples, active):
                 rows[i][j] += spring*v*w
     u = solve_rows(rows)
     d = [sum(v*u[i] for i, v in normal.items())-gap for normal, _, gap in samples]
+    return d
+
+
+def balance(matrix, rhs, samples, active):
+    d = branch(matrix, rhs, samples, active)
     if [i for i, value in enumerate(d) if value > 0] != active:
         return None
     return sum((samples[i][1]*d[i] for i in active), Q(0))
@@ -74,7 +79,7 @@ def thermal_load(model, temperatures, alpha):
     return force
 
 
-def audit(result, integrate_load=False):
+def system(result):
     structure = result["case"]["structure"]
     fields = result["fields"]
     stop, = structure["stops"]
@@ -110,6 +115,12 @@ def audit(result, integrate_load=False):
     for row, spring in zip(b[:, free].toarray(), areas*stop["stiffness_N_m3"]):
         samples.append(({i: Q(float(v)) for i, v in enumerate(row) if v},
                         Q(float(spring)), Q(stop["gap_m"])))
+    return model, ids, bulk, stored, rhs, samples, active, state
+
+
+def audit(result, integrate_load=False):
+    structure, fields = result["case"]["structure"], result["fields"]
+    model, ids, bulk, stored, rhs, samples, active, state = system(result)
     local = balance(stored, rhs, samples, active)
     ideal = balance(bulk, rhs, samples, active)
     if local is None or ideal is None:
