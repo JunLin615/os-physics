@@ -59,9 +59,30 @@ def _named_node(name, resolved):
     return resolved[name]["node"]
 
 
+def _support_step(motion, resolved, free, size):
+    if isinstance(motion, dict):
+        values = np.zeros(size)
+        seen = set()
+        for name, value in motion.items():
+            node = _named_node(name, resolved)
+            if node in seen:
+                raise ValueError("specify support motion only once per node")
+            seen.add(node)
+            values[3*node:3*node+3] = _array(value, (3,), "support motion")
+    else:
+        values = _array(motion, (size // 3, 3), "support motion").ravel()
+    if np.any(values[free] != 0):
+        raise ValueError("support motion must be zero on free axes")
+    return values
+
+
 def solve(nodes_m, elements, fixed=(), contacts=(), load_steps=(), gravity_m_s2=(0, 0),
-          max_iterations=50, tolerance=1e-8, anchors=None):
-    """Solve ordered absolute load states by piecewise-linear Newton iterations."""
+          max_iterations=50, tolerance=1e-8, anchors=None, support_steps_m_rad=None):
+    """Solve absolute load steps with optional absolute motion on fixed axes.
+
+    Each support step maps anchor names to [x, y, rz] or lists these values
+    for all nodes. Relative contact motion uses the resulting total field.
+    """
     if not contacts or not load_steps:
         raise ValueError("provide at least one contact and one load step")
     if (type(max_iterations) is not int or max_iterations < 1
@@ -69,6 +90,12 @@ def solve(nodes_m, elements, fixed=(), contacts=(), load_steps=(), gravity_m_s2=
         raise ValueError("positive integer max_iterations and positive tolerance required")
     K, _, base, free, _, resolved, springs = _assemble(
         nodes_m, elements, fixed, None, gravity_m_s2, anchors)
+    if support_steps_m_rad is not None:
+        if (not isinstance(support_steps_m_rad, (list, tuple, np.ndarray))
+                or (isinstance(support_steps_m_rad, np.ndarray) and support_steps_m_rad.ndim == 0)
+                or len(support_steps_m_rad) != len(load_steps)):
+            raise ValueError("provide one support motion per load step")
+        fixed_ids = np.setdiff1d(np.arange(base.size), free)
     pairs = []
     for contact in contacts:
         pair = dict(contact)
@@ -80,6 +107,9 @@ def solve(nodes_m, elements, fixed=(), contacts=(), load_steps=(), gravity_m_s2=
     slip_origins = np.zeros(len(pairs))
     history = []
     for step, loads in enumerate(load_steps):
+        if support_steps_m_rad is not None:
+            motion = _support_step(support_steps_m_rad[step], resolved, free, base.size)
+            u[fixed_ids] = motion[fixed_ids]
         if isinstance(loads, dict):
             force = base.copy()
             for name, value in loads.items():
