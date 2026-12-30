@@ -1694,3 +1694,32 @@ energy imbalance is below 4.23e−18 J. These are synthetic comparisons
 on one space. 合成例 0.5 和 2 µs 的首窗反馈差分别为 +0.07359 与
 +0.08279 µrad。收紧至 1e−10 后三窗变化均小于 4.7e−17 rad，能量
 残差绝对值低于 4.23e−18 J。仅对同一离散空间成立。
+
+### Does the sign persist during a ramp? / 切换过程中符号一致吗？
+
+Run `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.bow_grid_ramp`.
+The synthetic benchmark reverses the tangential spring pair linearly.
+It keeps the 0.25/0.2/0.2 mm patch geometry, initial linear temperature
+and material constants of the previous example. Each column gives
+coupled minus frozen in µrad over 0–0.25 µs, entirely within the ramp.
+Cell counts are per axis, with continuous tensor polynomials in each cell.
+
+合成对照保持上例的三测区、线性初温和材料常数，两面切向刚度线性交换。
+格数为每轴格数，格内张量多项式跨格连续。下表为切换中首窗
+0 至 0.25 µs 的反馈减冻结，单位 µrad。
+
+| Mechanics / 力学 | Heat / 温度 | 0.5 µs ramp / 历时 | 2 µs ramp / 历时 |
+|---|---|---:|---:|
+| 3 Q2 | 3 Q2 | +0.11223 | +0.10042 |
+| 3 Q2 | 2 Q3 | +0.11256 | +0.10107 |
+| 2 Q3 | 3 Q2 | +0.12202 | +0.10229 |
+| 2 Q3 | 2 Q3 | +0.12222 | +0.10235 |
+
+All eight shifts are positive. The 3 Q2 mechanical step gave a negative
+shift. The largest absolute energy imbalance here is below 2.75e−19 J.
+The single-space results above are smaller. Agreement in sign here
+leaves the continuum sign and the interval of shorter ramps open.
+
+八组均为正，三格 Q2 力学瞬切时为负。能量残差绝对值均小于
+2.75e−19 J。上文单格全局空间读数较小。连续体符号和更短历时
+范围仍待核验。
