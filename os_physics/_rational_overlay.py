@@ -49,3 +49,43 @@ class Overlay:
             raise ArithmeticError("incomplete rational source or target coverage")
         return dict(pieces=self.count, min_piece_m3=float(self.minimum),
                     source_cells=len(self.left), target_cells=len(self.right))
+
+
+def region(vertices, target, candidates, source, cells, temperatures):
+    """Reverse clip a normalized target subtetrahedron, integrating P1 and P1²."""
+    from .thermal_overlap import _pieces
+
+    a = np.array([[Q(float(x)) for x in row] for row in vertices])
+    a /= a.sum(axis=1, keepdims=True)
+    xyz = a @ np.vectorize(Q, otypes=[object])(target)
+    parent = volumes([target])[0]
+    expected = abs(_det(a))*parent
+    if not float(expected):
+        raise ArithmeticError("thermal region volume underflows")
+    total = first = second = Q()
+    count = 0
+    for i in candidates:
+        bary = np.array([_bary(source[i], p) for p in xyz])
+        values = np.array([Q(temperatures[k]) for k in cells[i]])
+        cell_volume = volumes([source[i]])[0]
+        for u, v in _pieces(a, bary):
+            volume = abs(_det(v))*cell_volume
+            if volume != abs(_det(u))*parent:
+                raise ArithmeticError("inconsistent thermal region volumes")
+            if not volume:
+                continue
+            count += 1
+            f = v @ values
+            s = sum(f)
+            total += volume
+            first += volume*s/4
+            second += volume*(s*s+f @ f)/20
+    if total != expected:
+        raise ArithmeticError("incomplete rational thermal region")
+    mean = first/total
+    variance = second/total-mean**2
+    if variance < 0 or (variance and not float(variance)):
+        raise ArithmeticError("unrepresentable thermal region variance")
+    return dict(volume_m3=float(total), centroid_m=[float(v/4) for v in xyz.sum(axis=0)],
+                rise_K=float(mean), variance_K2=float(variance), coverage_error=0.,
+                rational_pieces=count)

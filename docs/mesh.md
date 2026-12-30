@@ -4005,9 +4005,8 @@ every source and target cell. rational_coverage reports the counts and
 smallest piece in m³, rounded to float. Nonzero piece volumes or positive
 cross-moment terms rounding to zero raise ArithmeticError. Subdivision
 depends on direction. Even the smallest piece is not a physical feature
-size. Fractions can be expensive. The reported coverage errors, moments,
-mechanical solve, stress scores and separate thermal_regions path remain
-floating point. Geometric coverage gives no bound on these errors.
+size. Fractions can be expensive. Whole-cell transfer moments, coverage diagnostics,
+the mechanical solve and stress scores remain floating point. Geometric coverage gives no bound on these errors.
 
 `OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.layer_rational`
 checks two slab grids, a change from 2×2×1 to 3×1×2, a graded mirrored
@@ -4023,8 +4022,7 @@ cross integrals and up to 6.78e−15 J imbalance for the synthetic affine rise.
 数量与转为浮点的最小片体积。非零片体积或正交叉矩项下溢到零时报错。
 上列命令复算两种分层、变网格、非均匀镜像和双轴相邻浮点断点。正反方向
 划分不同，末组反向保留 6.83e−134 m³ 子片，不能解释成物理特征尺度。
-有理运算较慢。覆盖误差读数、矩、力学解、应力分数及独立 thermal_regions
-路径仍用浮点，交叉矩转置差和热账差最高约 3.98e−23 m³ 与 6.78e−15 J。
+有理运算较慢。整格覆盖误差读数、传热矩、力学解与应力分数仍用浮点，交叉矩转置差和热账差最高约 3.98e−23 m³ 与 6.78e−15 J。
 
 ### Can one meter explain both sections? / 两个测区能共用一套标定吗？
 
@@ -4335,3 +4333,28 @@ a specified pattern. It does not identify its physical cause.
 顶点取得。若冲突，报告最小附加误差及放宽后的见证。冷杆合成例依次
 假定 +4、−4、0 N 后，两读数可相容，s 在 [0.76918,1]，全面留出
 [343.75539,350.85773] N。该假设的物理来源仍待独立检验。
+
+### Reverse clipping of thermal regions / 热测区反向裁切
+
+With rational_clip enabled, thermal_overlap.solve also clips each
+requested thermal_regions subtetrahedron against the source mesh.
+The usual floating input and rank checks still apply. Normalize
+each stored binary barycentric row exactly, check each piece volume
+in both frames and require their sum to equal the region volume.
+rational_pieces counts positive leaves. The P1 mean and variance
+are now rational until final float conversion. Use only representable
+outputs. A positive region volume or variance rounding to zero raises
+ArithmeticError. This does not bound the solid discretization error.
+
+开启 rational_clip 后，thermal_overlap.solve 对 thermal_regions
+各子四面体反向裁切。保留浮点输入与秩检查，按二进制输入逐行有理
+归一，两侧逐片核体积，覆盖总量必须精确相等。rational_pieces 报告
+正体积片数。一次温场均值及方差最后才转为浮点，正测区体积或正方差
+下溢到零时报错。未估计固体离散误差。
+
+```py
+from benchmarks.thermal_regions import source
+from os_physics import solve
+row = solve(dict(source(1), rational_clip=True))["thermal_regions"]["inner"]
+print(row["rise_K"], row["variance_K2"])  # 14.75 K, about 0.9375 K²
+```

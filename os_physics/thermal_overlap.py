@@ -201,7 +201,7 @@ def _resolve(grid):
     return grid
 
 
-def _regions(source, target, T, regions):
+def _regions(source, target, T, regions, rational_clip=False):
     """Clip each requested subtetrahedron against source elements."""
     from ._thermal_regions import geometry
 
@@ -212,6 +212,12 @@ def _regions(source, target, T, regions):
     for name, j, a in geometry(regions, len(tx)):
         # Use the parent cell for candidate selection. Keep the region
         # in local coordinates and split it, even for very small volumes.
+        if rational_clip:
+            from ._rational_overlay import region
+            candidates = _candidates(tx[j], axes, source["shape"])
+            readings[name] = dict(cell=j, **region(regions[name]["barycentric"], tx[j],
+                                                    candidates, sx, sc, T))
+            continue
         total = mean = spread = 0.
         for i in _candidates(tx[j], axes, source["shape"]):
             unit = (sx[i]-lo[i])/size[i]
@@ -312,7 +318,7 @@ def solve(source, target, rise_K, capacity_J_m3K, *, fit=False, thermal_regions=
         extra["rational_coverage"] = data["rational_coverage"]
     means = (data["cell_mean"] @ T).tolist()
     if thermal_regions is not None:
-        extra["thermal_regions"] = _regions(source, target, T.astype(float), thermal_regions)
+        extra["thermal_regions"] = _regions(source, target, T.astype(float), thermal_regions, rational_clip)
     if mechanics is not None:
         fields = dict(data, cell_mean_K=means)
         extra["mechanics"] = _mechanics(target, fields, thermal_regions, extra.get("thermal_regions"), mechanics)
