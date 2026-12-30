@@ -2127,3 +2127,53 @@ the material model.
 0.75 K³，首个正向读数加 40% 后，逐项 ±2% 时上式区间排除一。
 只排除互易且校准稳定分离这组假设，不能定位原因。未知窗、不可
 分离时钟或非线性均可破坏前提。未排除也不能证明物性模型成立。
+
+### 304 reference and timing / 304 参考物性与时延
+
+```sh
+python -m benchmarks.fin_304 --save ../reference304.json
+os-physics ../reference304.json
+PYTHONPATH=tests python -Werror -m unittest test_fin_304
+```
+
+Use a new output path. The [NIST S30400 reference fits](https://trc.nist.gov/cryogenics/materials/304Stainless/304Stainless_rev.htm)
+give k=15.1273 W/(m K) and c=470.527 J/(kg K) at 293.15 K.
+Use the common 4–300 K data domain only. NIST lists fit errors
+relative to data of 2% and 5% respectively. They do not bound
+an unknown specimen. The study freezes properties for small
+perturbations near 293.15 K. Density 8030 kg/m³, 150 mm length,
+3.175 mm diameter and side convection 40 W/(m² K) are assumed.
+Compare with k=3.74382 and c=502 from the [earlier effective
+calculation](fin_holdout.md#model-and-results--模型与结果) under
+the same synthetic conditions. No held-out records are read.
+
+使用新输出路径。NIST 参考拟合在 293.15 K 给出上述导热率和比热，
+只取两列共同数据域 4–300 K。2% 和 5% 是相对原数据的拟合误差，
+不能当作未知样件硬界。固定参考点物性作小扰动计算，密度、尺寸和
+侧换热均为假设。另一组采用旧计算的有效导热率和比热，同样放入
+合成工况。不读留出数据，不外推到 50 °C。
+
+For left-end harmonic input and insulated tip, compare 14 mm to
+7 mm. Ideal point thermometry gives cosh(q(L−.014))/cosh(q(L−.007))
+with q²=(hP+iωρcA)/(kA), perimeter P and area A. The loaded ratio
+uses two 2 mm spans with bead dynamics and the first probe's lead.
+At 0.01 Hz the ideal and loaded principal delays are 8.882 and
+7.905 s for the reference. Treating the difference as clock delay
+would introduce a spurious −0.976 s shift.
+
+For loaded ratio R, arg[R(2f)/R(f)²] cancels a common relative
+delay and is insensitive to constant positive gain. It is
+0.27627 rad for the reference versus 0.59309 rad for the effective
+comparison at f=0.01 Hz. A 1200-cell rod with 200 lead cells checks
+the first value within 0.0001 rad even with an added 1.7 s delay.
+Clock drift, frequency-dependent phase and contact uncertainties
+can change this comparison. It neither identifies the specimen
+nor justifies a new holdout protocol.
+
+左端谐波输入、末端绝热，比较 14 与 7 mm 处响应。理想点温度比
+如上；加载时各取 2 mm 接触带并计珠和首珠引线动态。参考组在
+0.01 Hz 的主值时延由 8.882 s 变为 7.905 s，这一差异不能直接归于
+时钟。二次频率相位扣除两倍基频相位可消去共同相对延时，不受
+固定正增益影响。两组相差约 0.317 rad。1200 格杆与 200 格引线
+独立校核，另加 1.7 s 延迟。钟漂、频变相位、接触不确定性仍有
+影响。不能据此确定样件物性或改变留出方案。
