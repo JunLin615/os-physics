@@ -10,7 +10,7 @@ from .axial_bank import Crosshead, _positive, _vector
 def solve(*, source, offset_m, gap_m, area_m2, support_N_m, torsion_Nm_rad, length_m,
           E_Pa, alpha_per_K, conductivity_W_mK, capacity_J_m3K, stiffness_N_m3,
           background_W_m2K, slope_W_m2K_Pa, initial_K, bath_steps, times_s, cells,
-          rtol=1e-8, max_step_s=None):
+          rtol=1e-8, max_step_s=None, event_resolution_s=None):
     """One column per contact. Bath steps are [start_s, [temperatures_K]]."""
     gap = _vector(gap_m, "gap_m")
     area = _vector(area_m2, "area_m2")
@@ -70,6 +70,9 @@ def solve(*, source, offset_m, gap_m, area_m2, support_N_m, torsion_Nm_rad, leng
         return temp, factor, flux, free, force
 
     y = np.zeros(n*(cells+1))
+    if event_resolution_s is not None and not _positive(event_resolution_s):
+        raise ValueError("positive event resolution in seconds required")
+    traces = [[] for _ in gap]
     history = []
     index = 0
     for start, end, bath in zip(starts, [*starts[1:], times[-1]], baths):
@@ -83,6 +86,10 @@ def solve(*, source, offset_m, gap_m, area_m2, support_N_m, torsion_Nm_rad, leng
                            dense_output=True, max_step=max_step_s or np.inf)
         if not result.success:
             raise RuntimeError(result.message)
+        if event_resolution_s is not None:
+            from ._axial_intervals import classify
+            classify(result, lambda state: recover(state, bath)[-1], traces,
+                     event_resolution_s, head, gap, initial_K, stretch, gamma/area, cells)
         y = result.y[:, -1]
         while index < len(times) and (times[index] < end or end == times[-1]):
             t = times[index]
@@ -94,4 +101,7 @@ def solve(*, source, offset_m, gap_m, area_m2, support_N_m, torsion_Nm_rad, leng
                                 inward_J=state[-n:].tolist(), inward_W=(area*flux).tolist(),
                                 pressure_Pa=(force/area).tolist(), **head.report(free, force)))
             index += 1
-    return dict(source=source, centres_m=((np.arange(cells)+.5)*dx).tolist(), history=history)
+    output = dict(source=source, centres_m=((np.arange(cells)+.5)*dx).tolist(), history=history)
+    if event_resolution_s is not None:
+        output["contact_intervals"] = traces
+    return output
