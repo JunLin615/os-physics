@@ -1,0 +1,8 @@
+{
+  "kind":"refresh_scan",
+  "source":"Synthetic two-channel serial scan",
+  "period_s":0.24, "min_spacing_s":0.01,
+  "order":["a","b"],
+  "windows_s":[[-0.01,0.01],[0.09,0.11],[0.19,0.21]],
+  "channels_K":{"a":[300,300,301],"b":[300,301,301]}
+}

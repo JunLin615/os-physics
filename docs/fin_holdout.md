@@ -2049,3 +2049,49 @@ instrument calibration.
 周期下，两次最小半窗宽从 2301 和 23351 微秒变为 151 和 8351 微秒，
 再降至各 1 微秒。极小错位就允许各路分处同一次刷新前后。未规定
 总线次序、最短延迟及跨行相关性。仅作已评分记录的条件分析。
+
+### Serial thermometers / 顺序扫描
+
+`os-physics examples/refresh_scan.json` uses one window per scan, with
+the listed channel order and a minimum time d between successive reads
+within that scan. Each channel updates at the same φ+kP. The minimum
+span (n−1)d must be less than P and fit each window. At zero spacing
+ties are allowed. The two-channel example permits (90,110] ms. Reversing
+the order leaves no phase. Output reads are exact fractions in order.
+
+For zero-based column c in [a,b], start from a+cd. Enforce the same
+channel's incompatible suffix by advancing a slot from the last excluded
+row as above. Also take the maximum with the preceding column's x in
+this scan. These x values encode earliest slots, not actual read times.
+In fact each earlier slot start can delay the current read by at most
+(n−1)d from that start, so cannot itself force a higher slot. For every
+column require that its slot start fits by b−(n−1−c)d. Reconstruct
+the earliest reads by respecting both slot starts and spacing.
+
+每行各路依次读取，行内相邻读取最少相隔 d，取零时允许同时。
+最短扫描时长必须小于刷新周期且不超过每行时间窗。从第 c 路最早
+允许时间 a+cd 出发，按本路保持段要求及前一路的槽号下限递推。
+每个槽的起点都要为后续各路留足间隔。总间隔小于周期，因此从同一
+槽起点累加这些间隔不会进入下一槽。回放输出按读取顺序排列，单位
+为秒。两路示例允许 (90,110] 毫秒，反序则无解。
+
+```sh
+for rev in '' '--reverse'; do
+  for d in 0 100; do
+    python -Werror -m benchmarks.fin_jitter ../50ss1.csv ../50ss2.csv --period-us 200100 200245 --labels --spacing-us "$d" $rev
+  done
+done
+```
+
+With a common 200100 µs period and printed labels, minimum integer
+read radii in µs are (51,51) in channel order and (101,151) in
+reverse at zero minimum spacing. Requiring 100 µs between adjacent
+reads raises them to (251,251) and (251,301). The 1 µs independent
+read witnesses therefore rely on relaxing order. At 200245 µs and
+100 µs spacing the pairs are (1183,1226) and (1153,1348). No actual
+channel order or minimum spacing was measured.
+
+按标签取窗中心，读取顺序固定时，前述各路自由选时的 1 微秒结果
+失效。假设周期 200100 微秒、相邻最小间隔为零，顺序和逆序所需
+半窗宽分别为 (51,51)、(101,151) 微秒。间隔改为 100 微秒时增至
+(251,251)、(251,301) 微秒。均为条件分析，未测得采集顺序或间隔。
