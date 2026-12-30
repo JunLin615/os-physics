@@ -690,3 +690,42 @@ exclude roots with lost local capacity, or count event times.
 指数导数不超过两端较大值，也会导出收缩矛盾。321 K 通过，320 K
 未决。未排除失去正热容的根。普通浮点检查，不含时空误差、舍入
 保证或事件计数。
+
+### After engagement with uncertain baths / 浴温不确定时的触后载荷
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.axial_three_flux --hz 512 --post
+python -Werror -m benchmarks.axial_common --hz 256 --cells 8 16 32 64 --bath-K .01
+python -Werror -m benchmarks.axial_common --hz 256 --cells 8 16 32 64 --gap-nm 4 --bath-K .01
+python -Werror -m benchmarks.axial_common --hz 256 --cells 8 16 32 64 --gap-nm -4 --bath-K -.01
+```
+
+Continue the coupled face integrals to 10 s with all eight contact sets
+available. Shift all three gaps by the same increment and all six bath
+settings by the same temperature increment. Keep the initial temperature
+fixed and rerun pressure heating and contact conductance from time zero.
+The reported right overlap equals free travel minus head motion including
+rotation. A positive value includes local elastic compression. Transitions
+only compare signs at adjacent knots and can miss intervening events.
+
+At 512 steps/s the nominal right force at 10 s is 52.12372 N.
+Increasing every bath by 10 mK puts the right rod in compression
+at 7 s (+0.10751 nm). Increasing every gap by 4 nm as well gives
+−2.00037 nm. Reversing both changes gives +0.29543 nm. These two
+changes would cancel under uniform complete thermal equilibration
+if initial temperature stayed fixed. They do not cancel during heating.
+
+With the bath change alone, 8, 16, 32 and 64 cells give −17.088,
+−3.976, −0.719 and +0.028 nm at 7 s. Only the last agrees in sign
+with the integral calculation. At 10 s the force differences against
+256 steps/s are −1.25334, −0.31209, −0.07793 and −0.01946 N. No
+rigorous spatial or time error interval is implied.
+
+三根杆共用间隙变化，换浴前后各端子共用浴温变化，初温固定。从零时
+重算压热效应与接触热导，积分至 10 秒。正重叠表示局部弹性压缩。
+仅记录相邻节点变号，仍会漏掉步内事件。全体浴温升高 10 毫开，
+7 秒右点重叠约 +0.10751 纳米。若同时加大间隙 4 纳米则为 −2.00037
+纳米，两项一起反向则为 +0.29543 纳米。完全均匀平衡时会相消的
+变化在瞬态仍有影响。仅改浴温时，8 到 64 格中仅最后一档与积分
+参照的接触判定相同，10 秒末力差异见上。未给出严格时空误差界。
