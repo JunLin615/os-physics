@@ -2867,3 +2867,29 @@ order. All modes are included. Continuum accuracy remains unresolved.
 第二窗依次变化 −0.084、+1.213、+0.282 nm，而 3→4 阶空间增量相比
 模态值 +6.330 nm 合计只变 −0.006 nm。分解依赖替换顺序。保留全部
 模态，连续体精度未决。
+
+### Rotating a split cluster / 截重根的方向敏感性
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.base_probe_cut --p 4 --count 8
+```
+
+Keep the cut unresolved. For sensitivity only, replace squared frequencies
+and damping within the flagged cluster by their respective means. In this
+common oscillator model a partial basis contributes aᵀPb, with patch
+weights a, integrated modal response b and a rank-r orthogonal projector P.
+In the eigenbasis of sym(abᵀ) its diagonal weights lie in [0,1] and sum to r.
+Selecting the r lowest or highest eigenvectors therefore attains each
+extreme. Use the response difference for the window contrast so both
+windows share one projector. Different observables may attain extrema at
+different orientations. The second-window deviation from the original
+full model spans −3.611 to +280.867 nm. This synthetic range excludes
+physical mode splitting and continuum error.
+
+保留截重根未决状态。只为考察敏感性，将该簇的频率平方和阻尼分别
+取均值。此时部分基底的贡献为 aᵀPb，其中 a 为测区权重，b 为模态
+曝光响应，P 为秩 r 的正交投影。在对称化外积的特征基下，P 的对角元
+位于 [0,1] 且和为 r，选取最低或最高 r 个特征向量即可达到两端。
+窗差先减响应再取极值，确保两窗共用一个投影。各观测量的极值方向
+可能不同。第二窗相对原全模态偏差为 −3.611 至 +280.867 nm。
+合成范围未含物理分裂和连续体误差。
