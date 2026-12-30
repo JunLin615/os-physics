@@ -194,10 +194,9 @@ def study(method="Q2", plane=1, layers=1, mechanical_plane=1, mechanical_layers=
             result.update(heater_W=heater.sum(), heater_moment_Wm=(heater @ xyz).tolist())
         readout = H
         if mechanical_cooling:
-            result["extra_temperature"] = "Q1"
+            result["extra_temperature"] = "projected Q1" if project_shoe else "Q1"
             if project_shoe and step == 0:
                 trace_map = shoe_projection(base, area, H[:len(base)], solid, sites)
-                result["extra_temperature"] = "projected Q1"
             readout = vstack([H[:len(base)], _shoe_readout(shoe, solid, trace_map)], format="csr")
         distribution = readout if adjoint else H
         updated = _cool(K, top, distribution, conductance, heater, readout)
