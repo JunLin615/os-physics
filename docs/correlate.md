@@ -906,3 +906,28 @@ screen. Run `PYTHONPATH=.:tests python -m unittest test_window_screen`.
 原有 √ε 筛查。首筛通过后，再看对角占优，必要时用全部逆列和逆缺陷
 复核。可疑时沿用精确主元路径。新增稠密检查需立方工作量和平方存储，
 仍是浮点筛查。
+
+### Different acquisition grids / 异步采集
+
+In modal_design parameter_cases, sample_times_s also accepts a map with
+one increasing array per channel, including holdouts. Each covers all
+exposures. Apply skew, rate and independent sign jitter to physical
+sample times while retaining nominal interpolation weights. Correlation
+counts steps on that channel's original grid, including skipped samples.
+Use the common array form for nonzero shared_jitter_s. A shared trigger_s
+can still shift all records together. The estimator retains its nominal
+window model and baseline. This evaluates sensitivity, without fitting
+clock offsets to readings.
+
+Run `python -m benchmarks.window_async`. On the synthetic two-mode shear
+fit, coarsening y from 1 to 4 ms raises ADC RMS from 8.969 to 13.341
+nm √kg but lowers jitter gain from 0.01815 to 0.01524. The test independently
+differences out the constant baselines and integrates linear hats.
+
+sample_times_s 可按通道（含留出）给出各自覆盖全部曝光的递增时刻。
+偏移、漂移与独立抖动作用于实际采样，插值沿用标称时刻。相关步数按各自
+原序列计算，计入跳过的样点。非零 shared_jitter_s 仍需共用数组，
+trigger_s 可整体平移不同序列。标称拟合不反演时钟。上述合成双剪切模态
+算例将 y 采样周期从 1 改到 4 ms 后，ADC 均方根由 8.969 增至
+13.341 nm √kg，抖动增益由 0.01815 降至 0.01524。用差分消去常数
+基线与独立帽函数积分复核，未验证任意病态拟合。

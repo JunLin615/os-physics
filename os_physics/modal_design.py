@@ -402,36 +402,50 @@ def _conditional_change(params, ringdown, hz, time, temporal, baseline, channels
     changed = _history(hz*scale, windows, params["damping_ratio"])
     if len(changed) != len(time):
         raise ValueError("exposure_windows_s must retain the nominal window count")
-    if "sample_times_s" in params:
-        grid = _sampling_grid(windows, params["sample_times_s"])
+    samples = params.get("sample_times_s")
+    records = {}
+    keys = [None]*len(channels)
+    if isinstance(samples, dict):
+        if samples.keys() != channels.keys():
+            raise ValueError("sample_times_s needs a record for every channel")
+        if shared:
+            raise ValueError("shared_jitter_s needs a common sample_times_s array")
+        keys = list(channels)
+        records = samples
+    elif "sample_times_s" in params:
+        records = {None: samples}
+    grids = {key: _sampling_grid(windows, record) for key, record in records.items()}
     # Preserve physical initial velocities, using nominal v/omega coordinates.
     changed[:, :, 1] /= scale
     delta = changed-time
     by_offset, residuals = {}, {}
-    clocks = list(zip(offsets, drift, local))
-    for skew, ppm, independent in set(clocks):
+    clocks = list(zip(offsets, drift, local, keys))
+    for skew, ppm, independent, key in set(clocks):
         weighted = delta
-        if "sample_times_s" in params:
+        if grids:
+            grid = grids[key]
             if shared or independent:
-                t = np.asarray(params["sample_times_s"], float)
+                t = np.asarray(records[key], float)
                 span = shared+independent
                 if (t[0]*(1+ppm*1.e-6)+skew < span or
                         np.min(np.diff(t))*(1+ppm*1.e-6) <= 2*span):
                     raise ValueError("jitter needs time after release and separated samples")
             measured, terms = _sample_moments(hz, scale, params["damping_ratio"], grid,
                                               cutoff, skew, ppm, shared, independent)
-            residuals[skew, ppm, independent] = terms
+            residuals[skew, ppm, independent, key] = terms
             weighted = measured-time
         if temporal is not None:
             raw = solve_triangular(temporal, weighted.reshape(len(time), -1), lower=True)
             weighted = raw.reshape(delta.shape)
         if baseline is not None:
             weighted = _remove_baseline(weighted, baseline[0])
-        by_offset[skew, ppm, independent] = weighted
+        by_offset[skew, ppm, independent, key] = weighted
     adc = None
     if "sample_std_m" in params or shared or any(local):
-        transitions = np.power(float(rho), np.diff(grid[2])) if rho else None
-        adc = sigma, grid[1], [residuals[key] for key in clocks], transitions
+        transitions = {k: np.power(float(rho), np.diff(g[2])) if rho else None
+                       for k, g in grids.items()}
+        adc = (sigma, [grids[k][1] for k in keys], [residuals[c] for c in clocks],
+               [transitions[k] for k in keys])
     return delta, [by_offset[key] for key in clocks], adc
 
 
@@ -451,12 +465,12 @@ def _jitter_gram(ids, sensitivity, weights, residuals, projection, target, other
     """Sum squared response matrices after combining the shared sign across sensors."""
     count = 2*len(projection)
     gram = np.zeros((count, count))
-    common = np.zeros((weights.shape[1], sensitivity.shape[-1], count))
+    common = None
     order = np.r_[target, other]
     for j, i in enumerate(ids):
         if residuals[i] is None:
             continue
-        jac = weights.T @ sensitivity[:, j]
+        jac = weights[i].T @ sensitivity[:, j]
         for k, term in enumerate(residuals[i]):
             if term is None:
                 continue
@@ -464,12 +478,16 @@ def _jitter_gram(ids, sensitivity, weights, residuals, projection, target, other
             response[:, len(target):] *= ratio
             effect = jac[:, :, None]*response.reshape(len(jac), 1, count)
             if k == 0:
+                if common is None:
+                    common = np.zeros_like(effect)
                 common += effect
             else:
                 # Product of independent sign chains has squared correlation.
-                coeff = transitions**2 if k == 2 and transitions is not None else transitions
+                coeff = transitions[i]
+                if k == 2 and coeff is not None:
+                    coeff = coeff**2
                 gram += _clock_gram(effect, coeff)
-    return gram + _clock_gram(common, transitions)
+    return gram if common is None else gram + _clock_gram(common, transitions[0])
 
 
 def _bias(changes, channels, time, projection, ids, lower, estimator, target, other, leakage,
@@ -514,7 +532,7 @@ def _bias(changes, channels, time, projection, ids, lower, estimator, target, ot
             for sigma, weights, residuals, transitions in measurements:
                 for j, i in enumerate(ids):
                     if sigma[i]:
-                        variance += np.sum((sigma[i]*(weights.T @ sensitivity[:, j]))**2)/len(trials)
+                        variance += np.sum((sigma[i]*(weights[i].T @ sensitivity[:, j]))**2)/len(trials)
                 if any(r is not None for r in residuals):
                     part = _jitter_gram(ids, sensitivity, weights, residuals, projection, target, other,
                                         ratio, transitions)/len(trials)
