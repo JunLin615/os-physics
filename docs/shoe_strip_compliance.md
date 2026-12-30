@@ -1337,3 +1337,54 @@ no convergence order or error bound.
 
 此处名义变化主要来自分辨段内放热。平衡份额分别增加约 7.62e−8 和
 3.39e−7，均远小于分配界。合成路径上的差值不给出收敛阶或误差界。
+
+### Unknown heat release times / 放热时刻未知
+
+The same command now reports `totals`, using each fine pair's summed
+nodal energies uniformly in its coarse bin, with coarse contact held
+fixed. Compare first to `coarse` and then to `heat`. This separates
+the change in total energy **at each node in each bin** from changing
+its release time. Recompute the balance share after each replacement.
+
+上面的命令新增 totals。把每对细段各节点热量相加，在对应粗段均匀
+释放，沿用粗段接触热导。coarse 到 totals 只变各段各节点总热量，
+totals 到 heat 只变释放时序。每次替换都重算平衡份额。
+
+For `release` allow arbitrary nonnegative release histories at those
+same nodal totals, independently within each coarse bin. Write
+z = √C T, A = Δt C⁻¹ᐟ²(K+G)C⁻¹ᐟ², H = Δt W G_shoe C⁻¹ᐟ², where G_shoe
+selects the shoe rows of G. Let R map end z to subsequent weighted
+exchange. For a unit impulse at node i with fraction u of the bin
+remaining, use column i of
+
+    [R exp(−uA) + H ∫₀ᵘ exp(−sA) ds] C⁻¹ᐟ².
+
+Update R backwards with the bracket at u=1. Since A is symmetric
+positive semidefinite, its decaying exponential is a contraction.
+Enlarge each endpoint range by the row norm of (RA−H)A divided by
+8√Cᵢ, using the linear interpolation remainder. Sum with the given
+nodal heats separately on the two bodies. Use the net row to bracket
+the share as above. Evaluate the projected local intervals at both
+share limits and take their hull. Null bounds mean unresolved signs
+at the share endpoints.
+
+release 允许各节点在每个粗段内独立按任意非负历程放出同一总热量。
+用上式求剩余时间比例 u 处单位脉冲的响应，R 为段末归一化温升对后续
+加权换热的映射，按 u=1 的方括号逆序递推。A 对称半正定，衰减矩阵
+指数范数不超过一。线性插值余项用 (RA−H)A 行范数除以 8√Cᵢ 包住，
+在端点范围两侧加此余量。按两面各自节点热量累加，先以总换热约束
+平衡份额，再在份额两端取投影局部区间的包络。空界表示端点符号未决。
+
+| bins 分段 | node 1 totals 总量差 pJ | node 1 release 时序差 pJ | share 份额 | node 7 exchange 换热 nJ |
+|---|---:|---:|---|---|
+| 4 → 8 | +0.0213 | −25.665 | [0.84110, 0.89814] | [−0.906, +0.008] |
+| 8 → 16 | +0.0237 | −12.796 | [0.85746, 0.88583] | [−0.665, −0.231] |
+
+Node 7 is unresolved with four coarse bins and negative with eight.
+Nodes 1, 3 and 5 retain +,+,− in both. These bounds apply only to
+the fixed synthetic path and given contact and energy inputs. They
+exclude allocation, mechanical feedback, spatial error and roundoff.
+
+粗分四段时节点 7 未决，八段时为负。节点 1、3、5 均保持正、正、负。
+界只适用于固定合成运动及指定热导和热量，不含分配、力学反馈、
+空间误差及舍入。
