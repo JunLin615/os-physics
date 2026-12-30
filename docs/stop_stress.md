@@ -1473,3 +1473,9 @@ d√(uA)，再平方。适用于像格内未分辨变化，无需空间统计假
 合成窄分界例，±10% 导向刚度使下界由 +0.000189 牛秒降至常刚度约
 −0.000359、局部变化 −0.000444、另加 1 皮米位移均方根误差 −0.000841
 牛秒，三者均未决。仅为灵敏度假设，未测定背衬公差。
+
+### Heat along both transverse axes / 双横向热扩散
+
+[guide_section](guide_section.md) transfers a bilinear initial temperature
+grid with two diffusivities to the continuum guide model. 双线性初温网格、
+两个方向的扩散率与混合模态误差可传给连续体导向模型。
