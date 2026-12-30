@@ -4872,3 +4872,41 @@ diagnose the chosen approximation. They do not imply an assembly bug.
 
 载荷差范数为 0.0102062 kg。只替换载荷时第三窗仍有 +27.756 nm
 误差。此为离散近似诊断，不能据此认定组装有误。
+
+### Keep the triangles and change the volume basis / 保留三角形更换体基
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m benchmarks.base_probe_wave_prism
+python -Werror -m unittest test_base_probe_wave_prism test_base_probe_wave_space
+```
+
+Reuse the fifth pulse with six-node prisms on the same nodes and trace
+triangles. Multiply line shapes by transverse barycentric coordinates.
+Two Gauss points along x and the three permutations of (⅔,⅙,⅙) with
+equal weights on each triangle integrate both mass and elastic forms
+exactly before roundoff. For ν=0 contract symmetric gradients with
+factor E. Tensor integration now gives MP=DM₁ and f=Df₁ as well as
+KP=DK₁. With rest initial conditions uniqueness gives u=Pq. Check
+these three equalities by relative norms below 1e−12. Full 3D
+readings differ from the line by less than 2e−18 m on these six grids.
+
+沿用第五次脉冲、原节点和端面三角形，六节点棱柱取一维形函数乘三角形
+重心坐标。x 向二点高斯，三角形取上述三点等权求积，忽略舍入可精确
+积分质量和弹性项。零泊松比取对称梯度缩并乘 E。张量积分同时满足
+上述三式，静止初值下由唯一性得 u=Pq。三项相对范数差均检查至 1e−12，
+六组网格全阶三维与一维读数相差小于 2e−18 m。
+
+| n×2×2, standard 标准 | Max absolute error, full 全阶 nm | 48 modes 截断 nm |
+|---|---:|---:|
+| 6 | 29.748 | 29.617 |
+| 12 | 7.204 | 7.398 |
+| 24 | 1.845 | 8.684 |
+
+Mirroring yz at n=6 puts the cut inside a repeated cluster. Keep that
+48-mode result unresolved. At n=12 the prism comparison meets 10 nm
+post hoc. This is a benchmark alternative, with no change to installed
+tetrahedra. The registered failure stands.
+
+n=6 镜像 yz 后截断点拆开重根，保留 48 阶未决。n=12 棱柱事后对照
+满足 10 nm。仅用于基准，未改变安装版四面体，原预登记失败保留。
