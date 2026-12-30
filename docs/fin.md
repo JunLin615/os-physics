@@ -1585,3 +1585,52 @@ E，η 为最大变化与对应下限之比的最大值。由上式和柯西不�
 由两端与探头处的热流和共轭温度内积实部求得。引线耗散与储热项
 用输入热导实虚部和探头温度幅值平方求得。未计浮点、几何、杆材、
 时序和热源误差。
+
+### Shared calibration across delayed gates / 延迟测量窗共用标定
+
+```sh
+os-physics examples/fin_gate_range.json examples/fin_timed_range.json
+python -c 'import json; print(json.dumps(dict(json.load(open("examples/fin_timed_range.json")), nodes=18)))' | os-physics - --fields outer_K
+```
+
+Use the same `probe_ranges` in `fin_gate` or inside `fin_timed.rod`.
+For a gate add `parameter_bound_K` to the nominal inversion budget.
+For a timed contrast the parameter bound is included in the outer
+limits and witness intervals. Each timing extremum is chosen by
+monotonicity, valid for every parameter choice. At those times keep
+all signed ramp terms for a given bead on the same thermal system.
+
+在 fin_gate 或 fin_timed 的 rod 中给出同一组参数区间。单窗将参数项
+与名义反演项相加；时序温差外界和见证区间已含两项。先按所有参数均
+成立的单调性选取时序端点，再将同一探头各带符号项按同一系统处理。
+
+Group ramp ages t within a factor of two of the largest remaining
+age T. Use s=(1+ix)²/T and h=(8/N²)^(1/3). For each port use
+the sum of signed coefficients times exp(st) **before** taking
+the magnitude and multiplying by the resolvent difference bound.
+In the preceding energy proof rotate by −arg(s)/2. In K+|s|C
+energy the inverse bound becomes √(1+x²). The real part of
+(1−ix) times complex thermal work now gives the full energy.
+Weight the wire energy by its largest fractional parameter change.
+
+Apply the previous ramp tail and alias bounds separately to both
+systems, with μ=t/T and time prefactor t, hence t/μ=T.
+If every conductance is at least a fraction m of nominal (m≤1),
+the new DC port scale is at most M/m by energy ordering. Nominal
+gate integration still uses its original contour. Bounds cover
+parameter effects and quadrature in exact arithmetic only.
+
+以最大剩余时龄 T 为准，合并 [T/2,T] 内各时龄。同一端口先求带符号
+系数乘 exp(st) 的和，再取模乘复热阻变化界。能量推导旋转负半相角，
+改用 K+|s|C，逆算子界如上。引线按最大相对参数变化计。两系统分别
+使用原反演尾项和混叠界，μ=t/T。各热导至少为名义值的 m 倍时，新
+直流尺度不超过 M/m。仍未计浮点和模型误差。
+
+With 32 pairs the far 20–20.2 s single gate has a parameter radius
+of 5.586 mK rounded up. The two 100 ms gates with the same
+calibration and uncertain trigger give a contrast in
+[7.716,7.990] mK. At 18 pairs the bound [−52.482,68.173] mK
+leaves the sign unresolved. This is synthetic and assumes identical
+parameters throughout, with no measurement rounding.
+32 对节点的单窗参数半径如上。合成双窗共用参数且读取时刻不确定，
+32 对时外界为正，18 对时仍跨零。未计示值舍入。

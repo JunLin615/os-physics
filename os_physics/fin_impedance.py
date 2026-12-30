@@ -35,7 +35,7 @@ def _wire(s, b, mass, side):
     return b*z/np.tanh(z)
 
 
-def _impedance(s, k, c, h, dx, capacities, wires, links, *, report=False):
+def _impedance(s, k, c, h, dx, capacities, wires, links, *, report=False, tilt=0.):
     """Condense each interval exactly, retaining both endpoints and all beads."""
     leads = np.array([_wire(s, *wire) for wire in wires])
     n = len(dx)+1
@@ -72,7 +72,8 @@ def _impedance(s, k, c, h, dx, capacities, wires, links, *, report=False):
         temp = fields[j:j+2]
         flux = ends@temp - coupling@beads
         heat = diagonal@beads - np.outer(coupling,temp.sum(axis=0))
-        losses.append(((temp.conj()*flux).sum(axis=0)+(beads.conj()*heat).sum(axis=0)).real)
+        work = (temp.conj()*flux).sum(axis=0)+(beads.conj()*heat).sum(axis=0)
+        losses.append(work.real + tilt*work.imag)
     return fields[ports], losses
 
 
@@ -95,7 +96,7 @@ def _uncertainty(probes, ranges):
     return result
 
 
-def _radius(s, z, losses, geometry, rates, probes, ranges):
+def _radius(s, z, losses, geometry, rates, probes, ranges, *, tilt=None):
     """Energy estimate for the first variation and exact resolvent remainder."""
     omega = abs(s)
     capacity, wires = geometry[4:6]
@@ -110,12 +111,16 @@ def _radius(s, z, losses, geometry, rates, probes, ranges):
                 eta = max(eta, r[key]*probes[i][key]/lo)
         y = _wire(s, *wire)
         axial = max(r["lead_W_K"],r["lead_side_W_K"])
-        factor = (axial*y.real + r["lead_capacity_J_K"]*y.imag
-                  + r["capacity_J_K"]*omega*capacity[i])
+        if tilt is None:
+            line = axial*y.real + r["lead_capacity_J_K"]*y.imag
+        else:
+            line = max(axial,r["lead_capacity_J_K"])*(y.real+tilt*y.imag)
+        factor = line + r["capacity_J_K"]*omega*capacity[i]
         energy += factor*abs(z[2+i])**2
     if np.any(energy < 0):
         raise ArithmeticError("unresolved local energy estimate")
-    return np.sqrt(np.outer(energy, energy))*(1+np.sqrt(2)*eta)
+    inverse = np.sqrt(2) if tilt is None else np.hypot(1., tilt)
+    return np.sqrt(np.outer(energy, energy))*(1+inverse*eta)
 
 
 def solve(*, length_m, axial_W_m_K, capacity_J_m_K, side_W_m_K, probes, frequency_Hz, probe_ranges=None):

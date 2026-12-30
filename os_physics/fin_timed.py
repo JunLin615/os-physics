@@ -2,8 +2,11 @@
 from functools import lru_cache
 from math import isfinite
 
+import numpy as np
+
 from .fin_flag import solve as schedule
-from .fin_gate import solve as gates
+from .fin_gate import _calibration, _change, solve as gates
+from .fin_impedance import _geometry, _impedance
 from .fin_loaded import _array
 
 
@@ -29,6 +32,12 @@ def solve(*, timer, rod, times_us, power_W, terms, partitions=1, nodes=18):
                 not 0 <= i < rows or not 0 <= j < beads or width <= 0
                 or type(w) not in (int,float) or not isfinite(w)):
             raise ValueError("check row and bead indices, offset, positive width and weight")
+    rod = dict(rod)
+    ranges = rod.pop("probe_ranges",None)
+    if ranges is not None:
+        geometry = _geometry(**rod)
+        dc = _impedance(0., *geometry).real.diagonal()
+        calibration = _calibration(geometry, rod["probes"], ranges, dc)
     # A unit step remains on through every requested gate.
     @lru_cache(None)
     def step(age, width):
@@ -41,6 +50,7 @@ def solve(*, timer, rod, times_us, power_W, terms, partitions=1, nodes=18):
 
     def bounds(early, late):
         lo = hi = 0.
+        lower, upper = {}, {}
         for i,j,offset,width,w in terms:
             for t,change in jumps:
                 a = step(early[i]+offset-t,width)
@@ -52,7 +62,18 @@ def solve(*, timer, rod, times_us, power_W, terms, partitions=1, nodes=18):
                 factor = w*change
                 lo += factor*(left if factor>=0 else right)
                 hi += factor*(right if factor>=0 else left)
-        return [lo,hi]
+                if ranges is not None:
+                    x,y = (early,late) if factor>=0 else (late,early)
+                    for edges,path in ((lower,x),(upper,y)):
+                        start = path[i]+offset-t
+                        for age,sign in ((start,-1),(start+width,1)):
+                            if age>0:
+                                value = edges.setdefault(age/1e6,np.zeros(beads))
+                                value[j] += sign*factor*1e6/width
+        if ranges is not None:
+            lo -= _change(lower,nodes,*calibration).sum()
+            hi += _change(upper,nodes,*calibration).sum()
+        return [float(lo),float(hi)]
 
     initial = timer.get("readings_us") or [None]*rows
     leaves = [(initial,history)]

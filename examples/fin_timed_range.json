@@ -1,0 +1,123 @@
+{
+  "kind": "fin_timed",
+  "metadata": {
+    "source": "synthetic"
+  },
+  "timer": {
+    "period_us": 200000,
+    "latency_us": [
+      [
+        0,
+        1000
+      ],
+      [
+        0,
+        1000
+      ],
+      [
+        0,
+        1000
+      ],
+      [
+        0,
+        1000
+      ]
+    ],
+    "clear_us": [
+      [
+        199500,
+        200500
+      ],
+      [
+        199500,
+        200500
+      ],
+      [
+        0,
+        1000
+      ]
+    ],
+    "readings_us": [
+      null,
+      null,
+      null,
+      [
+        800200,
+        800400
+      ]
+    ]
+  },
+  "rod": {
+    "length_m": 0.15,
+    "axial_W_m_K": 0.00012,
+    "capacity_J_m_K": 32,
+    "side_W_m_K": 0.4,
+    "probes": [
+      {
+        "span_m": [
+          0.006,
+          0.008
+        ],
+        "capacity_J_K": 0.004,
+        "contact_W_K": 0.01,
+        "lead_W_K": 0.001,
+        "lead_capacity_J_K": 0.03
+      },
+      {
+        "span_m": [
+          0.013,
+          0.015
+        ],
+        "capacity_J_K": 0.002,
+        "contact_W_K": 0.01,
+        "lead_W_K": 0.0
+      }
+    ],
+    "probe_ranges": [
+      {
+        "capacity_J_K": [
+          0.003873,
+          0.004129
+        ],
+        "lead_capacity_J_K": [
+          0.029492,
+          0.030513
+        ],
+        "contact_W_K": [
+          0.00989,
+          0.010111
+        ],
+        "lead_W_K": [
+          0.00099,
+          0.00101
+        ]
+      },
+      {}
+    ]
+  },
+  "times_us": [
+    -20000000,
+    60000000
+  ],
+  "power_W": [
+    0.1
+  ],
+  "terms": [
+    [
+      1,
+      1,
+      -100000,
+      100000,
+      1
+    ],
+    [
+      1,
+      1,
+      -200000,
+      100000,
+      -1
+    ]
+  ],
+  "partitions": 2,
+  "nodes": 32
+}
