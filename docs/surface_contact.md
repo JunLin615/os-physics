@@ -2165,3 +2165,31 @@ does not check frequency sampling. No peak-position accuracy guarantee.
 25 周期、相同 10 mm 层、导热率 1 W/(m K)、体热容 1 MJ/(m³ K)、
 零热阻时，25 与 50 位反演余弦系数均约 +3.20e−7 K/(J/m²)，
 独立半无限卷积却为 −5.36e−6。精度一致未排除频域漏采，多周期未决。
+
+#### Image check for many cycles / 多周期镜像对照
+
+`python -m benchmarks.release_images` checks identical layers with equal
+heat split. At lag fraction x multiply the half-space kernel by
+1 + 2 Σ σᵐ exp(−m²β/x) for m = 1…N, β = L²/(αT), diffusivity α,
+rear sign σ = −1 fixed or +1 insulated. Integrate against sine and
+cosine at the source frequency, then rotate from lag to source time.
+The omitted absolute series starts at N+1 with ratio at most
+exp(−(2N+3)β). Using ∫√x dx = 2/3 on [0,1] gives the reported geometric
+tail in K per J/m². Keep its natural logarithm if the value underflows
+(null). This excludes arithmetic and quadrature errors. The latter has
+a separate estimate. Cancellation can be severe for thin fixed layers.
+
+At 25 cycles and 10 mm, the cosine remains −5.36e−6. At 10 µm with
+24 images, the sine is −5.26e−6 fixed and +6.06e−4 insulated.
+test_release_images.py checks the thin cases by analytically integrating
+1000 depth modes. The original inversion failure and asymmetric layers
+remain unresolved.
+
+相同层等分热量，在归一化滞后 x 处将半无限体核乘镜像和，
+β = L²/(αT)，定温背面镜像交替变号，绝热同号。按源频率加权求积，
+再从滞后转回源时刻。截断后相邻绝对项比至多 exp(−(2N+3)β)，
+用几何级数和 √x 在单位区间积分给尾项估计。下溢时保留自然对数，
+数值记 null。不含浮点和求积误差，薄定温层相消可严重。
+25 周期、10 mm 时余弦仍为 −5.36e−6 K/(J/m²)。厚 10 µm、24 项时
+正弦为定温 −5.26e−6、绝热 +6.06e−4，另用 1000 个厚度模态积分核对。
+原反演失败和非对称层多周期仍未决。
