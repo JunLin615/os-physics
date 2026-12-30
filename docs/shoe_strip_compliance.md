@@ -2491,3 +2491,68 @@ for every clock. No interval rounding, rocking or measured data.
 此计算连续值在 46.74260 至 46.79951 nJ 之间。上节保留原 512 段
 未决结果。末两档仍未定号，起滑斜坡始终只用一个中点。未作外向
 舍入，未覆盖摇摆或实测。
+
+### Resolve the depth of both bodies / 两体厚度分别求解
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_partner_slab test_partner_kernel test_partner_clock test_partner_continuous test_partner_cosine test_partner_tail test_partner_normal
+python -Werror -m benchmarks.shoe_partner_slab
+python -Werror -m benchmarks.shoe_partner_kernel --share .5
+python -Werror -m benchmarks.shoe_partner_slab --share .5
+for b in insulated fixed; do
+    python -Werror -m benchmarks.shoe_partner_slab --plate-m .0001 --share .5 --plate-back "$b"
+done
+```
+
+Keep the uniform synthetic return, diffusion and imposed heat split.
+The 20 mm shoe has an insulated rear. Model the plate in depth too,
+with insulated or fixed rear temperature (zero increment). A slab
+of thickness H multiplies the half-space surface impulse at lag r by
+
+    1 + 2 Σ εʲ q^(j²),    j ≥ 1,    q = exp(−H²/(D r)).
+
+The images at ±2jH have ε = +1 for insulation or −1 for a fixed rear.
+Enclose each signed term by the endpoint values on the lag panel.
+After N = 24 the absolute remainder is at most
+2q^((N+1)²)/(1−q^(2N+3)) at the right endpoint. The kernel is nonnegative
+by its normal eigenmode expansion. The tests integrate these modes
+independently, allowing for the omitted inverse-square tail.
+
+Use equal remaining-time bins to bound the continuous adjoint. Starting
+from [0,1], intersect with ten updates of 1−KW. Remaining bin i minus
+lag bin j reaches bins i−j−1 and i−j. Use their extreme bounds, including
+the partial final lag bin only for the upper integral. At lag r the two
+unfolded endpoint distances at the old moving edge are at least vr and
+2(L−d)+vr. The resulting Gaussian mass bounds apply to either surface.
+Reject a summed gain upper bound ≥1. Use separate square-root lag panels
+for deposition with the same strip loss and fold bounds as above.
+If A and B are the positive heat magnitudes with all deposition in
+the shoe and plate respectively, share s gives sA−(1−s)B. The zero is
+B/(A+B), increasing with B and decreasing with A.
+
+保持合成匀速回程、扩散率及指定分热。20 mm 垫块背面绝热，平板沿法向
+独立求解，背面可绝热或固定温度增量为零。厚 H 的板在 ±2jH 处有镜像，
+绝热同号，定温交错。上式按滞后格端点分别约束各项，24 项后用几何级数
+控制余项。独立校验按法向特征模态积分并计平方反比尾项。
+
+连续伴随按余时等分，从 [0,1] 起与十轮更新区间取交。余时第 i 格减去
+滞后第 j 格可达 i−j−1 和 i−j 两格，末格部分积分只计入上界。原移动边
+展开后两端距离至少 vr 和 2(L−d)+vr。两面总增益上界达到 1 时报告未决。
+沉积另按滞后平方根分格。两体各自全分热所得的正幅值为 A、B，垫块
+份额 s 时为 sA−(1−s)B，零点 B/(A+B) 按单调性包围。
+
+| Plate 平板 | Rear 背面 | Equal share heat 均分流出 nJ | Zero share 零点份额 |
+|---|---|---:|---:|
+| 1 mm | insulated 绝热 | −1.203 to −0.700 | 0.50670–0.51152 |
+| 0.1 mm | insulated 绝热 | −3.366 to −2.834 | 0.52613–0.53105 |
+| 0.1 mm | fixed 定温 | +0.914 to +1.401 | 0.48609–0.49091 |
+
+At equal shares the earlier half-space and 1 mm averaged sheet give
++25.175 to +25.224 nJ. Resolving both depths reverses the sign.
+At the original share 0.8723134332533325 the insulated 1 mm result
+remains positive at 37.686–38.212 nJ. The split is an input hypothesis.
+No measured interface, rocking feedback or floating-point enclosure.
+均分时原半空间与 1 mm 厚度平均模型为 +25.175 至 +25.224 nJ，两体
+厚度求解后反号。原份额 0.8723134332533325 下 1 mm 绝热平板仍为
++37.686 至 +38.212 nJ。分热为输入假设，无界面实测、摇摆反馈或浮点包络。
