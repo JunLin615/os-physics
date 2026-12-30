@@ -2022,3 +2022,23 @@ kernel accuracy or resolve untested timings. Retain unresolved rows.
 三个系数绝对值之和是较大增益的两倍，本例阶跃误差至多占用每个脉冲
 示值 2.1 µK 余量。上述假设检验同一组解能否承受全部指定扰动，
 未测得热核精度，未覆盖其余时序，未决行仍需保留。
+
+### Timing inside the calibration ranges / 标定范围内部时序
+
+```sh
+python -m benchmarks.panel_joint_readout ../shared.json ../a-pulse.json ../b-pulse.json --jumps .009 .008 --lag-position .95 -.95 --off-position .95 -.95 --sample 0 --offset .00015
+```
+
+Supply two signed fractions of the lag drift half-width and two of the
+cutoff jitter half-width. Zero denotes each calibrated lag or the shared
+timestamp, respectively. Defaults (+1, −1) reproduce the previous endpoint
+selection. For an unrecorded timing pair, recompute all three steps on
+each grid, including the initial rise. Check the resulting represented
+cutoff against the independent timestamp allowance. Each row concerns
+one timing pair only. Failure to recover an optimum leaves it unresolved.
+
+按两假设顺序分别输入滞后漂移、停热抖动的有符号半宽比例，零各自对应
+标定滞后及共同时间戳。默认 (+1, −1) 沿用原端点。若记录不含指定的
+滞后与停热组合，在每个网格上重算全部三个阶跃，包括起始升温，并用
+实际浮点停热时刻核对独立时间戳允许差。结果仅限指定组合，未能恢复
+最优基的行保留未决。
