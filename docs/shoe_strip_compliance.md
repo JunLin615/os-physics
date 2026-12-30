@@ -2943,3 +2943,34 @@ conductance. These signs concern supplied motions, mesh, quadrature and
 a fixed source rule with only the moving allocation allowed to vary.
 仅加密功率与仅加密热导方向相反。限给定运动、网格、求积和固定材料
 采样规则，误差仅计移动分配。
+
+### Reintegrate the long contact bin / 独立重算长格接触积分
+
+Repeat the preceding two commands for shoe_partner_face with
+`--order 4`. For each long interval reuse its total nodal deposits
+and clip the moving interfaces at four new Gauss times. Propagate with
+one long exponential. Compare this with averaging the two short contact
+integrals and keeping the same constant power. Inspect contact_gap_W_K
+per path for the largest contact matrix entry difference over all bins.
+In pairs → 0 → effects read time_grouped_minus_direct (averaged minus
+fresh long) and time_direct_total (fine minus fresh long). Both use
+shared work pieces within each path. The test compares with a separate
+run on long bins using matching allocation cuts and deliberately low
+quadrature order.
+
+在上一节两次 shoe_partner_face 命令中加 `--order 4`。每个长格保持节点
+总热量，在四个新高斯时刻裁切重叠区并用一个长步指数推进。对照短格
+积分取均值且功率相同的结果。逐路径 contact_gap_W_K 为各格接触矩阵
+逐项差值绝对值最大值。路径对中 time_grouped_minus_direct 为合并减
+长格独算，time_direct_total 为细格减长格独算，两者在路径内共用做功
+片段。测试还用刻意低阶的求积和相同分配切点在长格独立复算。
+
+| Heat bins 每程热格 | Max gap 最大差 W/K | Grouped minus direct 合并减独算 pJ | Fine minus direct 细格减独算 pJ |
+|---|---:|---:|---:|
+| 4 → 8 | 1.339e−6 | −1.57430 to −1.56581 | +141.22 to +224.57 |
+| 8 → 16 | 1.039e−7 | −0.29626 to −0.29599 | +20.24 to +63.33 |
+
+Only the moving allocation has an uncertainty interval. The quadrature
+differences are observed contrasts, with no bound on either rule.
+仅移动分配带有不确定区间。求积差异为观察到的对照值，不构成任一
+规则的误差上界。
