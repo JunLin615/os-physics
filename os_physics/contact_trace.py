@@ -44,7 +44,40 @@ def _envelope(bary, left, right):
     return centre, np.maximum(abs(centre-lo), abs(hi-centre))
 
 
-def _weighted_envelope(bary, left, right, a, b, chord_width, max_flow, stiffness, work):
+def _latest(u, v, lower, upper):
+    """Latest work time under two constant flow bounds and cap u to v."""
+    if not 0. < lower <= upper:
+        return 1.
+    if lower == upper:
+        return (u+2*v)/(3*(u+v))
+    ratio = float(lower/upper)
+    lo, hi = 0., 1.
+    for _ in range(54):
+        t = (lo+hi)*.5
+        cap = (1-t)*u+t*v
+        if (1-t)**2*(2*v+cap) > ratio*t*t*(2*u+cap):
+            lo = t
+        else:
+            hi = t
+    return hi
+
+
+def _flows(a, b, start, end, change, onset):
+    """Enclose sliding flow on the active part of an affine chord."""
+    slope = b-a
+    peak = math.hypot(*change)-slope
+    if not a:
+        return peak, peak
+    if not b:
+        return 0., peak
+    initial = (start+onset*change)/((1-onset)*a+onset*b)
+    lower = float(change @ initial)-slope
+    upper = float(change @ (end/b))-slope
+    return lower, upper
+
+
+def _weighted_envelope(bary, left, right, a, b, chord_width, max_flow, stiffness, work,
+                       flow_range=None):
     """Mean projected barycentrics under a Coulomb chord's slip-work measure."""
     # In normalized piece time v in [0,1] work density is proportional
     # to C(v) g(v), with affine cap C and nonnegative nondecreasing
@@ -77,13 +110,20 @@ def _weighted_envelope(bary, left, right, a, b, chord_width, max_flow, stiffness
     E1 = N0+2*N1-R*d0-2*L*d1
     E2 = 2*N1+N2-2*R*d1-L*d2
     error = np.maximum(abs(E1), abs(E2))/(3*min(d0, d1, d2))
-    centre = L+(R-L)*(.5*(lo+hi))
-    width = abs(R-L)*(.5*(hi-lo))+error
+
+    def box(stop):
+        centre = L+(R-L)*(.5*(lo+stop))
+        width = abs(R-L)*(.5*(stop-lo))+error
+        return dict(time=[float(lo), float(stop)], centre=centre.tolist(), radius=width.tolist())
+
     # Cap weighting alone gives a feasible chord representative even
     # if a computed mass above saturation forces the loose time bound.
     chord = L+(R-L)*lo
-    return dict(time=[float(lo), float(hi)], centre=centre.tolist(), radius=width.tolist(),
-                cap_chord=chord.tolist(), over_capacity=bool(ratio > 1))
+    result = dict(box(hi), cap_chord=chord.tolist(), over_capacity=bool(ratio > 1))
+    if flow_range is not None:
+        stop = _latest(float(u), float(v), *flow_range)
+        result["flow_bound"] = box(max(lo, min(hi, stop)))
+    return result
 
 
 def _split_loss(t0, t1, total, bins, shear, a, b, change, k):
@@ -234,12 +274,14 @@ def trace(reference_yz_m, faces, platen_xyz_m, point_xyz_m, original_yz_m,
                                         mean = _weighted_envelope(
                                             bary, t[l]+active*dt, t[l]+hi*dt,
                                             a*(1-active)+b*active, a*(1-hi)+b*hi, hi-active,
-                                            math.hypot(*change)-(b-a), kt_Pa_m, part)
+                                            math.hypot(*change)-(b-a), kt_Pa_m, part,
+                                            _flows(a, b, start, shear, change, onset))
                                     if mean is not None:
                                         # Coordinates use the active subinterval, but
                                         # report time on the original allocation piece.
                                         f = (active-lo)/(hi-lo)
-                                        mean["time"] = [float(f+(1-f)*z) for z in mean["time"]]
+                                        for box in (mean, mean["flow_bound"]):
+                                            box["time"] = [float(f+(1-f)*z) for z in box["time"]]
                                     records[-1]["mean"] = mean
                         else:
                             mid = (lo+hi)/2

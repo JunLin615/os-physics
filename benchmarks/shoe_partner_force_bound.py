@@ -60,6 +60,11 @@ def study(rows, *, depth=(8, 8), plane=2, plate_plane=2, consistent=True,
         weighted = fixed[:, None]+piece_range(pieces["path"], plate_plane, gain[:, :, -m:], weighted=True)
         result.update(weighted_change_N=(weighted-saved[:, None]).tolist(),
                       weighted_residual_N=bounds(weighted, saved, residual))
+        records = [(i, w, dict(p, mean=p["mean"]["flow_bound"] if p["mean"] else None))
+                   for i, w, p in pieces["path"]]
+        flow = fixed[:, None]+piece_range(records, plate_plane, gain[:, :, -m:], weighted=True)
+        result.update(flow_change_N=(flow-saved[:, None]).tolist(),
+                      flow_residual_N=bounds(flow, saved, residual))
     return result
 
 
