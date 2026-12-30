@@ -8753,3 +8753,42 @@ No new measurements or holdouts were used.
 即使不用重心约束且允许有利放置，下界仍达 10.2281 nm。
 --tolerance-pct 取 40 和 75 时下界降至 9.3211 和 8.3054 nm，
 均未决。扫描约束为假设，未引入新测量或留出。
+
+### Fit a density under the strip limits / 按条带质量范围拟合密度
+
+```sh
+python -m benchmarks.base_probe_bins --tolerance-pct 40 --divisions 4
+python -m benchmarks.base_probe_bins --tolerance-pct 75 --divisions 4
+```
+
+Positive divisions requests a piecewise constant trial at the
+(−1,+0.2) mm, 0 µs, −100 ppm corner. Subdivide each clipped triangle
+and enforce strip limits in the linear program. Repair the proposed bin
+totals with exact arithmetic and redistribute each bin total inside
+the cell capacities. The symmetric limits admit the uniform density, so
+mixing toward it to meet the centroid bound preserves all strip
+constraints. Replay the density on the original aperture faces and clip
+it again to verify strip fractions. Use the trial projection and
+centroid multiplier for a separate lower bound over the full placement
+and clock domain. The lower bound still permits arbitrary nonnegative
+densities within the cap and strip limits.
+
+正 divisions 在 (−1,+0.2) mm、0 µs、−100 ppm 角点试探分片常密度。
+裁后逐片细分，在线性规划中限制条带质量。精确修复每条带总质量，再在
+条带内按格容量修复。对称约束容许均匀密度，故向均匀混合以满足重心
+要求仍保留条带约束。回到原探头面片复核密度，再裁切核验条带质量。
+用试探得到的投影和重心乘子另算全放置和钟差区的下界。下界仍允许
+在峰均比和条带约束内任取非负密度。
+
+With four subdivisions and 10%, 40%, 75% relative allowances the
+favorable brackets are [10.7903,10.9216], [10.4365,10.5177] and
+[10.1491,10.2264] nm respectively. The new projections resolve the
+last two under the assumed scan limits. The 40% trial has exact
+strip masses 0.35, 0.35, 0.15, 0.15. The original unconstrained
+scan case remains separate.
+
+四等分下相对误差 10%、40%、75% 的有利放置范围依次为
+[10.7903,10.9216]、[10.4365,10.5177]、[10.1491,10.2264] nm。
+在这些假设的扫描约束下，新投影判明后两种情况均超过 10 nm。
+40% 试探的条带质量恰为 0.35、0.35、0.15、0.15。原无条带约束
+结果继续单列。

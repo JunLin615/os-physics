@@ -12,16 +12,21 @@ def _center(mass, coordinates):
     return [sum(w*Fraction(x) for w, x in zip(mass, axis, strict=True)) for axis in coordinates.T]
 
 
-def _trial(values, areas, cap, iterations, coordinates, radius):
-    return _calibrate(values, areas, cap, iterations, coordinates, radius, np.empty((0, *values.shape[1:])))[:5]
+def _trial(values, areas, cap, iterations, coordinates, radius, *, bins=None):
+    return _calibrate(values, areas, cap, iterations, coordinates, radius,
+                      np.empty((0, *values.shape[1:])), bins=bins)[:5]
 
 
-def _calibrate(values, areas, cap, iterations, coordinates, radius, effects):
+def _calibrate(values, areas, cap, iterations, coordinates, radius, effects, *, bins=None):
     """Minimize maximum Euclidean gate norm with an optional centroid disk."""
     count = len(areas)
     size_lp = count+len(effects)
     controls = np.zeros(len(effects))
     limits = [min(Fraction(1), cap*a) for a in areas]
+    if bins is not None:
+        from .base_probe_bins import _bin_constraints
+        rows_bin, rhs_bin, repair = _bin_constraints(bins, areas, limits)
+        rows_bin = np.pad(rows_bin, ((0, 0), (0, len(effects)+1)))
     bounds = [(0., float(x)) for x in limits]
     bounds += [(-1., 1.)]*len(effects)+[(None, None)]
     mass = areas
@@ -73,6 +78,9 @@ def _calibrate(values, areas, cap, iterations, coordinates, radius, effects):
             zeros = np.zeros((len(planes), len(effects)+1))
             matrix = np.vstack((matrix, np.column_stack((planes @ coordinates.T, zeros))))
             rhs = np.r_[rhs, np.full(len(planes), radius)]
+        if bins is not None:
+            matrix = np.vstack((matrix, rows_bin))
+            rhs = np.r_[rhs, rhs_bin]
         fit = linprog(np.r_[np.zeros(size_lp), 1.], matrix, rhs,
                       np.r_[np.ones(count), np.zeros(len(effects)+1)][None], [1.],
                       bounds=bounds, method="highs")
@@ -83,8 +91,8 @@ def _calibrate(values, areas, cap, iterations, coordinates, radius, effects):
         factor = max(1., np.linalg.norm(proposal, axis=-1).sum())
         dual = proposal/factor
         if planes:
-            position = multipliers[len(cuts):] @ planes/factor
-        mass = _repair(fit.x[:count], limits)
+            position = multipliers[len(cuts):len(cuts)+len(planes)] @ planes/factor
+        mass = _repair(fit.x[:count], limits) if bins is None else repair(fit.x[:count])
         if len(effects):
             controls = np.clip(fit.x[count:-1], -1., 1.)
         if best-fit.fun < 1.e-5:
