@@ -649,3 +649,35 @@ first_overlap 包围首次能给出相同读数向量的绝对增益跳变上限
 Q2 参照和 32×16 模态，跳变可在 4、5、20 毫秒。5、100 毫秒两次读数
 间补测 20 毫秒使首次重叠从 1.011% 升至 1.058%。1% 判定仍需复核离散。
 旧归档可逐项复算，按新目录检查可能缺少 panel_jump。
+
+### Between switch times / 跳变时刻之间
+
+```sh
+python -c 'import json; print(json.dumps(dict(json.load(open("studies/panel_jump.json")), monotone_bins=True)))' | os-physics --analysis panel_jump - --fields timing
+```
+
+Enable monotone_bins only when each delayed response stays between
+its tabulated endpoints. For example, a collocated heater and sensor
+in a linear symmetric thermal model with positive mass and stiffness
+give a sum of rising modal steps with nonnegative weights. A stable
+first-order readout with nonnegative impulse response preserves this.
+Ordered samples alone do not establish that assumption.
+
+For a cap d, moving the jump within one bin changes each prediction
+from its midpoint-response model by at most d times half the endpoint
+difference in magnitude. Allow each reading to vary independently
+inside that box. The relaxed threshold gives a lower bound, and
+a sampled overlap gives an upper bound. In timing, separate means
+all relaxed sets are disjoint. A null upper alone leaves the interior
+unresolved. first_overlap still refers only to the listed times.
+The example gives about 1.011–1.058% conditional on exact input
+samples over 4–20 ms. It excludes physical and inversion errors.
+
+仅在每项延迟响应都落在相邻端点值之间时启用 monotone_bins。例如正定
+对称线性热系统同点加热测温时，模态阶跃是非负权重的递增项之和。
+非负脉冲响应的一阶读出保持单调。仅凭采样有序不能证明该假设。
+跳变上限 d 乘端点响应差绝对值的一半，给出偏离端点平均响应模型的
+逐读数余量。允许各读数独立变化，放松求下限，用采样相容求上限。
+timing 中 separate 表示全部放松集合仍分离，仅 upper 为空时内部可能
+未决。first_overlap 仍只针对列出的时刻。示例 4–20 毫秒约为
+1.011–1.058%，假定输入准确，未计物理和反演误差。
