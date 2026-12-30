@@ -2029,3 +2029,68 @@ model has been measured.
 比值为一、原向两层，10 × 2 与 20 × 4 两种网格上水平力矩对俯仰
 变化贡献 +0.20306 和 +0.20276 × 10⁻⁶ nrad，俯仰变化总计 +2.53380
 和 +2.54331，单位相同。比值及边界模型均无实测依据。
+
+### Conditional time error from the equations / 由方程残差估计条件时间误差
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.fixture_mass_residual
+python -Werror -m benchmarks.fixture_mass_residual --tolerances 1e-11 1e-12
+```
+
+Use a fixed initial tangent and a ramp from rest. Target the symmetric
+parts of the assembled stiffness K and damping C. Assume nonnegative
+energies and positive mass M. On each clipped DOP853 step reconstruct
+degree-seven displacement u and physical velocity v independently
+from eight Gauss samples. Include any jump at each left endpoint
+against the preceding polynomial or zero initial data. Re-evaluate
+the prescribed force F and form
+
+```text
+d = v − u′
+r = F − M v′ − C v − K u
+s² = dᵀ K d + rᵀ M⁻¹ r
+```
+
+The energy norm of the state error is the square root of displacement
+error squared in K plus velocity error squared in M. Its derivative is
+at most s by passivity and Cauchy–Schwarz. To bound a displacement
+mean, integrate velocity error once more. At physical time t let H be
+the fraction of the gate remaining, and J the integral of H from t to
+the gate end. The resulting estimate for readout g is
+
+```text
+||g||_(M⁻¹) [ ∫ (J s + H ||d||_M) dt
+           + Σ (J ||jump||_energy + H ||jump_u||_M) ].
+```
+
+Use H and J at the left of each segment and bound each integral
+of a norm by the segment length times its RMS. Eight Gauss points
+integrate the squared polynomial norms. Add the two radii for a
+mass-damping contrast. This conditional estimate omits floating-point
+and assembly error, spatial error, model uncertainty and nonlinear
+evolution. It assumes the stated matrix properties.
+
+固定初始切线，从静止施加斜坡。目标为组装后的刚度和阻尼对称部分，
+假定刚度与阻尼半正定、质量矩阵正定。每个裁剪后的 DOP853 步用八点
+高斯节点分别重建七次位移 u 和物理速度 v。左端与上一段右端或零初值
+的跳变单计。按上式重新计算运动学缺陷 d、力残差 r 与合成量 s。
+状态误差能量范数为位移误差的 K 范数平方与速度误差的 M 范数平方
+之和开根。由被动性与柯西不等式，其导数不超过 s。再积分速度误差
+来估计位移均值。H 是当前时刻 t 后尚未曝光的比例，J 为从 t 到曝光
+结束对 H 的积分，g 为读数向量。按上式逐段取左端的 H、J，以段长乘
+均方根约束范数积分，八点高斯可积各多项式平方。两次质量阻尼工况
+的半径相加。条件估计依赖所列矩阵假定，未计浮点与组装误差、空间
+误差、模型不确定性和非线性演化。
+
+For β=18 ns, 10 × 2 × 2, the point change is approximately +0.17441
+in 10⁻⁶ nrad. At tolerances 10⁻⁸, 10⁻¹⁰, 10⁻¹¹ and 10⁻¹² the estimated
+radii are 93.67, 1.622, 0.21145 and 0.02791 in the same units.
+Only the last of these conditional intervals excludes zero for this
+point. At 10⁻⁸ the area and pitch estimates are already positive,
++80.14 ± 20.82 and +2.695 ± 2.132. The spatial reversals remain.
+
+β=18 ns、10 × 2 × 2，点差约 +0.17441，单位 10⁻⁶ nrad。同一单位下，
+相对容差 10⁻⁸、10⁻¹⁰、10⁻¹¹、10⁻¹² 的半径估计为 93.67、1.622、
+0.21145、0.02791。此点仅最后一档条件区间不含零。面差和刚体差在
+10⁻⁸ 已为正，分别为 +80.14 ± 20.82 和 +2.695 ± 2.132。空间反号仍在。
