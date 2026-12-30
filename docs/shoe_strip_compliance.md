@@ -995,3 +995,53 @@ below 6 pK at both 8 and 64 bins. The same four indices separate at
 伸展三角形对照按两段常功率积分 0.3/(1+t)。冷态继承路径八段和
 64 段相对于仿射权重的中心及半径改变量均低于 6 pK。64 段仍有相同
 四个编号的旧值在区间外。尚未检验弯曲路径对滑移规律的影响。
+
+With 256 bins and affine weights, the change at the hottest sheet
+node remains unresolved at −25.086 ± 29.322 nK. Repeating with
+512 bins and projected weights gives −25.084 ± 14.662 nK. Each
+interval compares to the older allocations at that same bin count.
+This separation excludes changes in the work itself.
+
+256 段仿射权重下，最热平板节点的变化 −25.086 ± 29.322 nK 仍未决。
+512 段投影权重下得到 −25.084 ± 14.662 nK。各自与同段数下的旧分配
+比较，未计耗散量自身变化。
+
+```sh
+python -Werror -m benchmarks.shoe_partner_adjoint --bins 256
+python -Werror -m benchmarks.shoe_partner_adjoint --bins 512 --projected
+```
+
+## A curved sliding path · 弯曲滑移路径
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_partner_curve test_contact_trace
+python -Werror -m benchmarks.shoe_partner_curve
+```
+
+Keep the stretching triangle. Increase pressure from 1 to 2 Pa
+in one second and preload the spring to its positive limit. The
+limit is 0.2(1+t) Pa, stiffness 10 Pa/m and reference y=0.3/(1+t) m
+on the platen. The sliding rate is 0.3/(1+t)²−0.02 m/s. Exact travel
+is 0.13 m and exact work per area is 0.06 log(2)−0.006 J/m².
+For each chord the cap increment is exact. Integrating the mean cap
+times the change in y gives the trapezoidal rule for 0.06/(1+t).
+The maximum second derivative is 0.12, so the work error lies between
+zero and 0.01h² J/m² at uniform normalized chord length h.
+
+保持伸展三角形，一秒内压强从 1 增到 2 Pa，预载到正向摩擦限。平板材料
+坐标 y 和滑移率见上。解析滑移距离 0.13 m。弦上平均摩擦限乘 y 改变量
+等价于对 0.06/(1+t) 作梯形积分，其二阶导数介于 0 与 0.12 之间。
+等时弦长 h 下单位面积耗散误差界为 0 到 0.01h² J/m²。
+
+For 2, 4 and 8 chords per active span the analytic example gives
+0.036500, 0.035821 and 0.035647 J/m² versus 0.035589 J/m².
+Freezing the rocking return instead gives 149.912742, 149.911779
+and 149.911539 µJ. Mean slip stays at 8.221309 µm. The z shear
+difference from the original balance reaches −1.337 µN. This replay
+does not rebalance and the analytic bound applies only to the triangle.
+
+承压段取 2、4、8 条弦，解析例的耗散逐次接近 0.035589 J/m²。
+另固定摇摆回程，耗散分别为 149.912742、149.911779 和 149.911539 µJ，
+平均滑移仍为 8.221309 µm。与原平衡相比 z 剪力改变达 −1.337 µN。
+仅回放，未重平衡。上述解析界仅适用于伸展三角形。
