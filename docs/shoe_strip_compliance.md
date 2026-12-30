@@ -5175,3 +5175,32 @@ state. Equal face nodes do not imply equal positions or valid pairing.
 超过参考总功。按残余网络可达割的容量有理复核。输出一组分配与
 两侧各自的剩余焦耳数，先算差再转浮点。分配可以不唯一。放松了
 流率、方向及继承状态，面节点相同也不能推出位置相同或配对有效。
+
+### Can common work occur at the same time? / 共同功可以同时发生吗？
+
+```sh
+python -Werror -m benchmarks.shoe_work_cuts ../insulated.json ../shifted.json ../insulated-motion.json ../shifted-motion.json
+```
+
+Use the final four-leg histories with their saved direction time bounds.
+For a piece on [a,b] with mean in [l,h], the fraction after an interior
+cut c is at least max(0,(l−c)/(b−c)) and at most min(1,(h−a)/(c−a)).
+These follow by placing the two portions as late or as early as possible.
+Check both open and closed tails and handle endpoint atoms separately.
+
+Try every support and mean endpoint within each shoe point and source
+bin. The excess of one side's lower tail mass over the other side's
+upper tail mass cannot be shared. Subtract that excess from the first
+side's total to bound common work. Use only the strongest bound per
+group, including the closed-intersection flow limit. A tightening
+witness gives the exact leg fraction as a rational string. The output
+is conditional on the saved intervals. It neither optimizes over all
+cuts nor constructs a compatible history.
+
+只用最终四段历程。片支撑 [a,b]，均值范围 [l,h]。在内部切点 c，
+分别把切点两侧的功尽量往后或往前放，得上式尾部比例界。切点本身
+计入和不计入各算一次，另处理端点集中的功。按鞋材点和源格，把所有
+支撑及平均时刻的端点逐一作为切点。一方尾部功下界超出另一方尾部功
+上界的部分不能共有。从前者总功扣除超出量，给出共有功上界。与闭交
+最大流一起每组只取最紧界。收紧时用有理数字符串报告腿内切点。假设
+所存时间区间有效，未遍历所有切点，也未构造可行轨迹。
