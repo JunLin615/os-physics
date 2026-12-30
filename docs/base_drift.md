@@ -8095,3 +8095,80 @@ synthetic stress tests, without a measured clock calibration.
 4×4 得 [9.983,10.026] nm 未决，8×8 得 [10.006,10.026] nm。
 ±1500 ppm 时 4×4 得 [9.880,9.926] nm，见证 0 µs 和 −1500 ppm，
 两网格原生复算均约 9.92500632 nm。速率为合成扰动，未实测校准。
+
+### Assembly sensitivity on the eighth pulse / 第八例组装误差
+
+```sh
+python -Werror -m benchmarks.base_probe_wave_assembly
+python -Werror -m benchmarks.base_probe_wave_assembly --n 28
+python -Werror -m benchmarks.base_probe_wave_assembly --n 40 --mirror x
+python -Werror -m benchmarks.base_probe_wave_assembly --n 40 --k 4 --mirror yz
+```
+
+Compare two exact continuous-time P1 solutions. One uses rational
+uniform geometry (12,24,18 cm), λ=μ=768000 Pa and ρ=1200 kg/m³.
+The other uses the actual binary entries assembled for direct time
+integration, including the full mass matrix in the load. Both use
+the same binary input history, rest state and mass damping d. Compare
+the same physical yz aperture on their respective tips. The following
+bound covers this perturbation alone. It excludes factorization,
+stepping, quadrature and floating point evaluation of a solution.
+
+Use ideal free matrices K,M. Let D be half the diagonal of M. Since
+each mass block is ρV(I+11ᵀ)/20, M ≥ D. With absolute row sums kᵢ,mᵢ
+of the free stiffness and full mass differences and maximum mass
+difference column sum c, set
+
+    δ = √(c max mᵢ) / min Dᵢ
+    ω = √(‖K‖∞ / min Dᵢ)
+    Cx = L / √(2μ n V),   Ct = Cx (√2 + 2L/hz)
+    κ = Ct √Σ kᵢ²/Dᵢ,   F = √Σ mᵢ²/Dᵢ.
+
+Here L is the axial length, V the tetrahedron volume, n the axial
+count and hz the smaller transverse step. The sums use free rows.
+Cauchy along n successive x edges bounds axial displacement by Cx
+times the K norm. For transverse displacement integrate
+∂x uᵧ = 2εxy − ∂y uₓ along the same path. The shear costs √2 Cx.
+Each tetrahedron has a y edge, giving the remaining derivative bound
+2 Cx/hz, likewise for z. Thus the stiffness perturbation maps K norm
+to inverse mass norm with factor at most κ.
+
+For ideal motion u and perturbed minus ideal error e, write
+g = M(e″+de′)+Ke. With differences Δ taken perturbed minus ideal,
+
+    (I+ΔM M⁻¹)g = Δf − ΔM(u″+du′) − ΔK u + (ΔM M⁻¹ K−ΔK)e.
+
+Energy contraction in the ideal system gives supremum error norm
+E ≤ T G, where G is the supremum inverse mass norm of g and T the
+history length. For peak base acceleration A and total variation B,
+ideal energy norm is at most H=T√mass A. Its time derivative state
+has energy norm at most √mass B by differentiating the equation
+(starting acceleration zero). Consequently
+
+    G ≤ [F A + δ(√mass B + d H) + κ H] / [1 − δ − T(κ + δ ω)].
+
+Require a positive denominator. Multiply T G by √(Cx²+2Ct²).
+Add the ideal field shift from matching tip coordinates, bounded
+using twice the ideal displacement bound per transverse grid step.
+Positive unit-gain lag and averaging preserve the component bounds.
+The implementation uses rational arithmetic and upward square roots.
+
+On one binary64 stack, the four commands bound the effect by 0.000124,
+0.000163, 0.000383 and 0.004488 nm respectively. The 28-cell stored
+mass differs from its transpose by up to 4.34×10⁻¹⁹ kg. The argument
+allows nonsymmetric perturbations. A contraction argument for the
+ideal system alone cannot certify the stored time recurrence.
+
+比较理想有理均匀网格与实际二进制稀疏组装的两个连续时间精确解。
+同一基座输入、初始静止、质量阻尼，载荷用完整质量矩阵。只界定组装
+和端面 yz 坐标偏移，不含分解、时间推进、积分和解的浮点求值。
+D 为理想质量矩阵对角线的一半。各单元质量给 M ≥ D。kᵢ、mᵢ 为
+自由刚度及完整质量扰动的绝对行和，c 为后者最大绝对列和。沿 n 条
+轴向边对正应变用柯西不等式得 Cx；横向用剪应变和轴向位移沿横边
+的差分得 Ct。故刚度扰动从刚度范数到逆质量范数至多放大 κ 倍。
+按上式将误差写成理想系统受迫响应。基座加速度峰值 A、总变差 B，
+初值为零，能量范数分别用 H 和质量平方根乘 B 约束状态与导数状态。
+分母须为正。乘位移界后再加端面坐标误差，滞后与曝光保留分量界。
+有理运算和向上开方。四例上界依次为 0.000124、0.000163、0.000383、
+0.004488 nm。28 格存储质量与转置最大差约 4.34×10⁻¹⁹ kg，推导允许
+非对称扰动。理想系统收缩性本身不能证明浮点递推的误差界。
