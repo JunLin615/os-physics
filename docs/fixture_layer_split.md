@@ -1440,3 +1440,27 @@ mass-only mean in the time limit remains unresolved.
 在 [2.233, 2.321] µN 内。32 步深度 9 对应 [2.241, 2.330] µN，
 交互项在 [−0.654, −0.475] µN 内。仅质量项的均值变化在时间极限下
 仍未定号。
+
+### Mass damping by endpoint / 逐步核对质量阻尼
+
+```sh
+python -Werror -m benchmarks.fixture_mass_return
+```
+
+Replay both nonlinear contact paths through the first endpoint at
+or after the exposure closes. steps counts the entire 6 µs ramp.
+Hold β fixed (default zero), change α from zero to 635.18/s.
+Use the damped endpoint matrices on the left. On the right pair
+−αM v₀ with each endpoint load adjoint, where v₀ is the motion
+without mass damping at that endpoint. Pair the contact return
+from the two active matrices separately. Inspect positive and
+negative damping sums for cancellation. The residual against
+the direct nodal replay includes solver and kinematic defects.
+All terms share the computed trajectories.
+
+steps 仍指完整 6 µs 升温步数。两条非线性接触历程只推进至覆盖
+曝光结束的首个端点。固定 β（默认零），α 从零改为 635.18/s。
+左端取改变后的矩阵。右端逐步将 −αM v₀ 与载荷伴随配对，
+v₀ 是该步末无质量阻尼时的速度。另计两活动矩阵产生的接触返回。
+对照阻尼正负项的相消。与直接节点差回放的偏差包含求解和运动学
+缺陷，各分项共用合成轨迹。

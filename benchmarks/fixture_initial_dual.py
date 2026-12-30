@@ -3,7 +3,7 @@ import numpy as np
 from scipy.sparse.linalg import splu
 
 
-def pulls(mass, stiffness, damping, probe, dt, steps, gate, *, endpoints=None):
+def pulls(mass, stiffness, damping, probe, dt, steps, gate, *, endpoints=None, load_weights=None):
     """Two gradient vectors, with independent or equilibrium initial acceleration."""
     left, right = gate
     if (type(steps) is not int or steps < 1 or not 0 < dt < np.inf
@@ -28,6 +28,8 @@ def pulls(mass, stiffness, damping, probe, dt, steps, gate, *, endpoints=None):
         if solve is None or endpoints is not None:
             solve = splu((mass+b*d+c*k).tocsc()).solve
         dual = solve(a+c*u+b*v, trans="T")
+        if load_weights is not None:
+            load_weights[i+1] = dual
         trial = u-k.T @ dual
         speed = v-d.T @ dual
         u, v, a = trial+z*probe, dt*trial+speed+y*probe, c*trial+b*speed
