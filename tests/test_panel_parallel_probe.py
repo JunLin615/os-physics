@@ -2,7 +2,7 @@ from fractions import Fraction as F
 import unittest
 from unittest.mock import patch
 
-from benchmarks.panel_parallel_probe import average, envelope, parallel, study
+from benchmarks.panel_parallel_probe import average, envelope, parallel, shared, study
 from test_panel_axis_response import pulses
 
 
@@ -67,3 +67,35 @@ class ParallelProbe(unittest.TestCase):
         self.assertIn("unresolved", envelope(record))
         with self.assertRaises(ValueError):
             envelope(record, .003)
+
+    @patch("benchmarks.panel_parallel_probe.parallel")
+    def test_shared_offsets_conflict_despite_separate_witnesses(self, parallel):
+        records = pulses()[:2]
+        for r in records:
+            r["observations_K"] = {"switch": 0.}
+        def block(r, spacing, both, weight):
+            ny = r["fits"][0]["ny"]
+            y = F(1 if ny == 64 else -1, 2048)
+            return dict(ny=ny), [dict(hypothesis=i, table={"switch": [y]*3},
+                                      terms=[(y, 0)]*3) for i in range(2)]
+        parallel.side_effect = block
+        out = shared(records)
+        self.assertTrue(all(f["common"] for f in out["individual"]))
+        self.assertFalse(out["joint"]["common"])
+        self.assertEqual(out["joint"]["extra_K"], [1/2048-.00025]*2)
+        self.assertEqual([r["grid_index"] for r in out["models"]], [0, 0, 1, 1])
+        with self.assertRaises(ValueError):
+            shared([records[0]]*2)
+        parallel.side_effect = [block(records[0], 0, False, .5), ArithmeticError("bad grid")]
+        failed = shared(records)
+        self.assertEqual(failed["failed_index"], 1)
+        self.assertNotIn("joint", failed)
+        self.assertEqual(len(failed["individual"]), 1)
+
+    def test_shared_rejects_confounded_comparisons(self):
+        for select, key in ((lambda r: r, "clock_s"), (lambda r: r["pulse"], "lag_drift_s"),
+                            (lambda r: r["fits"][1], "lag_s")):
+            records = pulses()[:2]
+            select(records[1])[key] *= 2
+            with self.assertRaises(ValueError):
+                shared(records)
