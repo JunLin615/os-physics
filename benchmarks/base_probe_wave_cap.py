@@ -4,9 +4,9 @@ from fractions import Fraction
 import json
 
 import numpy as np
-from scipy.optimize import linprog
 
-from os_physics.base_probe_cap import _partition, _repair, _support
+from os_physics.base_probe_cap import _partition, _support
+from os_physics.base_probe_vector import _center, _trial
 from .base_probe_wave_offset import regions, traces
 
 
@@ -31,76 +31,6 @@ def triangulate(pieces):
 
 def trial(values, areas, cap, iterations):
     return _trial(values, areas, cap, iterations, None, None)[:4]
-
-
-def _center(mass, coordinates):
-    return [sum(w*Fraction(x) for w, x in zip(mass, axis, strict=True)) for axis in coordinates.T]
-
-
-def _trial(values, areas, cap, iterations, coordinates, radius):
-    """Minimize maximum Euclidean gate norm with an optional centroid disk."""
-    count = len(areas)
-    limits = [min(Fraction(1), cap*a) for a in areas]
-    mass = areas
-    best = np.inf
-    cuts, planes = [], []
-    dual = np.zeros(values.shape[1:])
-    position = np.zeros(2)
-    if radius is not None:
-        nominal = np.linalg.norm(np.asarray(areas, float) @ coordinates)
-        if nominal >= radius or sum(x*x for x in _center(areas, coordinates)) >= Fraction(radius)**2:
-            raise ArithmeticError("uniform centroid unresolved")
-    for _ in range(iterations):
-        weights = np.asarray(mass, float)
-        errors = np.einsum("i,ijk->jk", weights, values)
-        norms = np.linalg.norm(errors, axis=-1)
-        j = norms.argmax()
-        candidate = mass
-        if radius is not None:
-            center = weights @ coordinates
-            size = np.linalg.norm(center)
-            if size:
-                planes.append(center/size)
-            # Leave a small interior margin on the primal witness only.
-            target = radius*(1-1.e-12)
-            if size > target:
-                # Convexity preserves the cap when mixing toward uniform.
-                alpha = Fraction(max(0., (target-nominal)/(size-nominal))) if size > nominal else 0
-                candidate = [a+alpha*(w-a) for a, w in zip(areas, mass, strict=True)]
-                if np.linalg.norm(np.asarray(candidate, float) @ coordinates) > radius:
-                    candidate = areas
-        actual = np.einsum("i,ijk->jk", np.asarray(candidate, float), values)
-        peak = np.linalg.norm(actual, axis=-1).max()
-        if peak < best and (radius is None or
-                            sum(x*x for x in _center(candidate, coordinates)) <= Fraction(radius)**2):
-            best, witness, vector = peak, candidate, actual
-        if best == 0:
-            break
-        direction = np.zeros_like(errors)
-        if norms[j]:
-            direction[j] = errors[j]/norms[j]
-        cuts.append(direction)
-        rows = np.einsum("dgi,sgi->ds", cuts, values)
-        matrix = np.column_stack((rows, -np.ones(len(rows))))
-        rhs = np.zeros(len(rows))
-        if planes:
-            matrix = np.vstack((matrix, np.column_stack((planes @ coordinates.T, np.zeros(len(planes))))))
-            rhs = np.r_[rhs, np.full(len(planes), radius)]
-        fit = linprog(np.r_[np.zeros(count), 1.], matrix, rhs,
-                      np.r_[np.ones(count), 0.][None], [1.],
-                      bounds=[(0., float(x)) for x in limits]+[(None, None)], method="highs")
-        if not fit.success:
-            break
-        multipliers = -fit.ineqlin.marginals
-        proposal = np.einsum("d,dgi->gi", multipliers[:len(cuts)], cuts)
-        factor = max(1., np.linalg.norm(proposal, axis=-1).sum())
-        dual = proposal/factor
-        if planes:
-            position = multipliers[len(cuts):] @ planes/factor
-        mass = _repair(fit.x[:-1], limits)
-        if best-fit.fun < 1.e-5:
-            break
-    return best, witness, vector, dual, position
 
 
 def study(n=26, cells=8, subdivisions=4, caps=(1., 2., 5., 10.), iterations=20, centroid_mm=None):

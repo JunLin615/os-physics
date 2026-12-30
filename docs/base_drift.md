@@ -7799,3 +7799,49 @@ geometric and numerical roundoff allowances. Original scores stand.
 上限 12，初算 [9.995,10.048] nm 未决，16 时段和八等分后为
 [10.00173,10.01462] nm。原生复算峰值 10.01461450 nm。余量很小，
 未计几何和浮点误差，保留原评分。
+
+### Calibrate simultaneous detector axes / 多轴同步标定
+
+```sh
+python -Werror -m benchmarks.base_probe_vector --radius-mm 1 |
+  os-physics --analysis base_history - --fields density_groups/pair/retained
+```
+
+In base_history add density_groups, a map of group names to records
+with probes (two or three names in output order) and optionally
+centroid_radius_m. Use orthonormal axes on the same patch, displacement,
+projection tolerance, windows and delay knots. Give each member
+observed_change_m and the same density_cap, density_subdivisions and
+choice of including or excluding the omitted modes. Lags and initial
+indications can differ. The optional radius concerns the physical
+distance from the geometric center of the aperture. It constrains
+the response centroid independently of the translation.
+
+The group shares one peak-limited density and one clock. As in the
+eighth-pulse check, project gate residual vectors onto directions whose
+lengths sum to at most one. Include centroid supports when requested.
+For omitted modes use signed interval endpoints for each component.
+At the witness, bound each gate norm by its component box. The method
+uses 20 trial iterations per knot and retains a uniform fallback.
+A wide result can remain unresolved. triangle_mass uses each scalar
+fit's partition order. residuals_m is indexed by gate, probe and
+interval end. Other outputs on the individual probes still allow
+separate densities and clocks and omit the group centroid constraint.
+
+The example adds a second synthetic axis to the preceding cantilever
+with cap five and a 1 mm centroid radius. The separate fits each
+admit less than 15 nm absolute peak mismatch. The shared fit requires
+between 28.54 and 37.52 nm peak Euclidean discrepancy. These are
+conditional bounds on the original coarse mesh.
+
+base_history 可加 density_groups，每组 probes 按输出顺序给出两个或
+三个探头名，可选 centroid_radius_m 为相对测区几何中心的物理重心半径。
+测轴正交归一，测区、平移、投影容差、窗、时偏节点、峰均比上限、
+等分数及是否计入尾模态相同。分别提供 observed_change_m，允许不同
+滞后和初始示值。组内共用密度和时钟。用方向长度之和不超过一的投影
+及可选重心支撑估计下界，尾项按分量符号取端点，见证按分量盒估计
+各窗范数上界。每时偏节点最多试算 20 轮，保留均匀备选，可能未决。
+triangle_mass 顺序同各标量拟合，residuals_m 按窗、探头、区间端点
+排列。各轴单独输出仍允许各自密度和时钟，不加组重心限制。合成粗网格
+悬臂用峰均比上限五及 1 mm 重心半径。各轴单独峰差均可低于 15 nm，
+共用拟合欧氏峰差 [28.54,37.52] nm。
