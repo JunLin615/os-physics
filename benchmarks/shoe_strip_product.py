@@ -18,9 +18,12 @@ def _times(a, b, order):
             yield r*r, weight*r*(end-start)
 
 
-def _product(q, powers, pressure, bath, width_m, time_order):
+def _product(q, powers, pressure, bath, width_m, time_order, *, duration_s=.001, start=0):
     bins = len(powers)
-    dt = .001/bins
+    if (type(start) is not int or not 0 <= start < bins or not 0 < duration_s < math.inf
+            or len(pressure) != bins+1):
+        raise ValueError("check exposure start bin, duration and pressure history")
+    dt = duration_s/bins
     wave = np.linalg.norm(q, axis=1)
     net = np.zeros_like(powers)
     means = []
@@ -46,8 +49,13 @@ def _product(q, powers, pressure, bath, width_m, time_order):
     def read(kernel):
         return np.einsum("m,mj,jmc->c", window, np.diff(kernel, axis=1), net[::-1])/10
 
-    end, avg = read(h), read(integral)/.001
-    outgoing = (powers[:, 0]-net[:, 0]).sum(axis=0)*dt*.01**2
+    # Subtract the cumulative response at the exposure start, retaining
+    # prior net flux in the full history convolution.
+    elapsed = bins-start
+    if start:
+        integral[:, elapsed:] -= integral[:, :start+1].copy()
+    end, avg = read(h), read(integral)/(elapsed*dt)
+    outgoing = (powers[start:, 0]-net[start:, 0]).sum(axis=0)*dt*.01**2
     return means, [dict(end_K=float(e), exposure_K=float(v), bath_J=float(w))
                    for e, v, w in zip(end, avg, outgoing)]
 
