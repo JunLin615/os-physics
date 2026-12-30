@@ -69,8 +69,8 @@ def footprint(n, displacement, angle, center=(.5, .5), width=.16):
                          polarization="s") for p, w, a in zip(points, powers, angles, strict=True)]
 
 
-def curved_edge(displacement, angle):
-    """Exact projected fraction for this square when only the diagonal cuts it."""
+def spans(displacement, angle):
+    """Projected horizontal integration strips for this square when only the diagonal cuts it."""
     from numpy.polynomial import Polynomial
     lo, hi = .42, .58
     u = np.asarray(displacement)/L
@@ -90,14 +90,19 @@ def curved_edge(displacement, angle):
         for edge in (lo, hi):
             cuts.extend(float(r.real) for r in (P-edge).roots() if r.imag == 0 and 0 < r.real < 1)
     cuts.sort()
-    area = 0.
     for l, r in zip(cuts, cuts[1:]):
         mid = (l+r)/2
         if lo < y(mid) < hi and x(mid) > lo:
-            right = hi if x(mid) > hi else x
-            primitive = ((right-lo)*y.deriv()).integ()
-            area += primitive(r)-primitive(l)
-    return float(area/(hi-lo)**2)
+            right = Polynomial([hi]) if x(mid) > hi else x
+            yield l, r, y, right-lo
+
+
+def curved_edge(displacement, angle):
+    area = 0.
+    for l, r, y, width in spans(displacement, angle):
+        primitive = (width*y.deriv()).integ()
+        area += primitive(r)-primitive(l)
+    return float(area/.16**2)
 
 
 def compare(n, angle, optical, *, steps=8):

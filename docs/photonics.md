@@ -855,3 +855,30 @@ less than 6e−16 W per ray and 9e−9 K. The angles are fixed here.
 x 轴顶点相对固定膜厚升温 2.214、21.144、26.300 mK。固定角度的
 六组单、双层算例和独立矩阵及热平衡根差小于 6e−16 W/光线和
 9e−9 K，均为计算对照。
+
+### A polarized square across a curved edge / 偏振方斑跨越曲边
+
+```sh
+export PYTHONPATH=../ph34 OPENBLAS_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
+python -m benchmarks.feedback_curved
+python -m benchmarks.feedback_curved --angle 70 --azimuth -45
+```
+
+Use the read-only os-photonics checkout 57a042101ab1d1e3f1d601c58cef1622ff36a5df
+at ../ph34 with Node 24.22.3. The 1 W square spans 0.42–0.58 mm in x and y
+on the reference plane. Split the projected quadratic diagonal at square
+crossings, integrate horizontal strips with Gauss points in edge parameter and x,
+then intersect each ray with the moving face. The projected area integrand is
+at most cubic. Its polynomial primitive checks intercepted power. Recompute
+local s and p powers for lab linear polarization and compare fixed thickness
+with 30 and 10 ppm/K effective expansion. The independent residual uses
+45-digit layer matrices on the same hits and a single P1 thermal tetrahedron.
+It checks heat balance at the reported temperatures. It cannot bound continuum
+error, rule out other equilibria or predict constrained film stress.
+
+只读相邻 Photonics 检出，版本与命令见上。1 W 方斑在参考平面两轴均跨
+0.42–0.58 mm。按投影二次边与方斑的交点分段，在边参数与横坐标上作高斯积分。
+每轮更新曲面交点和局部偏振功率，未命中功率单列。45° 入射、实验室方位 45°，
+三阶时双层有效膨胀系数从零改为 30、10 ppm/K，x 轴顶点升温增加约
+2.3384 mK。用同组交点和 45 位膜矩阵独立核对单热单元的节点热平衡。
+仅合成稳态对照，不含膜内约束应力，不说明连续场精度或解的唯一性。
