@@ -3993,3 +3993,35 @@ data establish neither a spatial error bound nor a local stress sign.
 外力与重力抵消，常权弱反力为零。镜像恢复了对称性，恢复面力总误差
 反而增大。较平滑的虚功读数也随加密移动。仅合成对照，空间误差界与
 局部应力符号仍未确定。
+
+### Rational clipping on small grids / 小网格有理裁切
+
+Pass `rational_clip=True` to thermal_overlap.operators or solve (JSON
+`"rational_clip": true`). The default keeps the original floating cuts.
+For whole-cell transfer the option forms barycentric coordinates from
+the stored binary positions, splits edges and compares the two exact
+volumes of every positive piece. It requires zero unallocated volume in
+every source and target cell. rational_coverage reports the counts and
+smallest piece in m³, rounded to float. Nonzero piece volumes or positive
+cross-moment terms rounding to zero raise ArithmeticError. Subdivision
+depends on direction. Even the smallest piece is not a physical feature
+size. Fractions can be expensive. The reported coverage errors, moments,
+mechanical solve, stress scores and separate thermal_regions path remain
+floating point. Geometric coverage gives no bound on these errors.
+
+`OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.layer_rational`
+checks two slab grids, a change from 2×2×1 to 3×1×2, a graded mirrored
+pair and adjacent binary breakpoints along x and y. Forward / reverse
+piece counts are 100/97, 160/214, 1816/1558, 1649/1230 and 403/397.
+The last reverse direction retains a 6.83e−134 m³ piece. On this run,
+rational cuts still leave up to 3.98e−23 m³ difference between transposed
+cross integrals and up to 6.78e−15 J imbalance for the synthetic affine rise.
+
+在 thermal_overlap 的 operators 或 solve 中开启 rational_clip，可按已存储
+二进制坐标有理裁切整格传热交叠体，默认仍用原浮点路径。每片分别按两侧
+重心坐标核体积，逐格核源与目标剩余体积严格为零。rational_coverage 报告
+数量与转为浮点的最小片体积。非零片体积或正交叉矩项下溢到零时报错。
+上列命令复算两种分层、变网格、非均匀镜像和双轴相邻浮点断点。正反方向
+划分不同，末组反向保留 6.83e−134 m³ 子片，不能解释成物理特征尺度。
+有理运算较慢。覆盖误差读数、矩、力学解、应力分数及独立 thermal_regions
+路径仍用浮点，交叉矩转置差和热账差最高约 3.98e−23 m³ 与 6.78e−15 J。

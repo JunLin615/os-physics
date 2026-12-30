@@ -80,18 +80,20 @@ def _candidates(points, axes, shape):
         yield from range(offset, offset+6)
 
 
-def operators(source, target):
+def operators(source, target, *, rational_clip=False):
     """Return sparse volume integrals and coverage errors on two mesh.solve grids.
 
     cross_m3 has target rows and source columns. cell_mean maps source
     nodal values to target tetrahedral volume averages. cell_covariance
     gives four centred barycentric moments per target cell. Both grids must
     use the same box and frame. Capacities are assumed spatially uniform.
+    rational_clip checks both meshes with exact stored-coordinate geometry
+    before reporting floating moments and the rational_coverage audit.
     """
-    return _integrals(source, target, None)
+    return _integrals(source, target, None, rational_clip=rational_clip)
 
 
-def _integrals(source, target, T, pieces=None):
+def _integrals(source, target, T, pieces=None, rational_clip=False):
     sx, sc, sv, _, _ = _grid(source)
     tx, tc, tv, lo, size = _grid(target)
     if any(not np.array_equal(source[k], target[k]) for k in ("frame", "origin_m", "size_m")):
@@ -103,25 +105,39 @@ def _integrals(source, target, T, pieces=None):
         T = T.astype(float)
         total, offset, mean, variance = np.zeros((4, len(tc)))
     axes = [np.unique(tx[:, :, i]) for i in range(3)]
-    unit = (tx-lo[:, None, :])/size[:, None, :]
-    inverse = np.linalg.inv(np.concatenate((unit, np.ones((*unit.shape[:2], 1))), axis=2))
+    if type(rational_clip) is not bool:
+        raise ValueError("rational_clip must be boolean")
+    if rational_clip:
+        from ._rational_overlay import Overlay
+        overlay = Overlay(sx, tx)
+    else:
+        unit = (tx-lo[:, None, :])/size[:, None, :]
+        inverse = np.linalg.inv(np.concatenate((unit, np.ones((*unit.shape[:2], 1))), axis=2))
     shape = (len(target["nodes_m"]), len(source["nodes_m"]))
     rule = (np.eye(4)+1.)/20
     a, b, blocks, means = [], [], [], []
     coverage = np.zeros_like(sv)
     for i, xyz in enumerate(sx):
         for j in _candidates(xyz, axes, target["shape"]):
-            bary = np.column_stack(((xyz-lo[j])/size[j], np.ones(4))) @ inverse[j]
+            if rational_clip:
+                leaves = overlay.cut(i, j, xyz, tx[j])
+            else:
+                bary = np.column_stack(((xyz-lo[j])/size[j], np.ones(4))) @ inverse[j]
+                leaves = ((u, v, _fraction(u)) for u, v in _pieces(np.eye(4), bary))
             block = np.zeros((4, 4))
-            for u, v in _pieces(np.eye(4), bary):
-                fraction = _fraction(u)
-                block += fraction*(v.T @ rule @ u)
+            for u, v, fraction in leaves:
+                term = fraction*(v.T @ rule @ u)
+                if rational_clip and (np.any(term == 0) or np.any(sv[i]*term == 0)):
+                    raise ArithmeticError("nonzero rational cross moment underflows")
+                block += term
                 if T is not None and fraction:
                     # Combine centred moments, avoiding <T²> - <T>².
                     # Relative to a target-local reference each linear
                     # subfield has variance sum((vertex-mean)²)/20.
                     weight = fraction*(sv[i]/tv[j])
                     if weight == 0.:
+                        if rational_clip:
+                            raise ArithmeticError("nonzero rational temperature weight underflows")
                         continue
                     if pieces is not None:
                         pieces[j].append((weight, v, u @ T[sc[i]]))
@@ -141,6 +157,8 @@ def _integrals(source, target, T, pieces=None):
                 b.append(i)
                 blocks.append(sv[i]*block)
                 means.append(sv[i]/tv[j]*block.sum(axis=0))
+    if rational_clip:
+        audit = overlay.check()
     left, right = tc[a], sc[b]
     local = np.asarray(blocks)/tv[a, None, None]
     local -= local.mean(axis=1, keepdims=True)
@@ -160,6 +178,8 @@ def _integrals(source, target, T, pieces=None):
                   cell_covariance=covariance,
                   source_coverage_error=coverage-1,
                   target_coverage_error=np.asarray(average.sum(axis=1)).ravel()-1)
+    if rational_clip:
+        result["rational_coverage"] = audit
     if T is not None:
         if np.any(total <= 0.) or not np.isfinite(variance).all():
             raise ArithmeticError("unresolved cell variance")
@@ -250,7 +270,8 @@ def _mechanics(target, data, regions, local, options):
 
 def solve(source, target, rise_K, capacity_J_m3K, *, fit=False, thermal_regions=None, mechanics=None,
           stress_extrema=False, stress_limits=None, peak_band_Pa=None, stress_points=None,
-          peak_bisections=0, stress_traces=None, stress_thresholds=None, stress_sections=None):
+          peak_bisections=0, stress_traces=None, stress_thresholds=None, stress_sections=None,
+          rational_clip=False):
     """Transfer one nodal rise field and report integrated heat in joules."""
     if (type(fit) is not bool or not np.isscalar(capacity_J_m3K)
             or np.asarray(capacity_J_m3K).dtype.kind not in "iuf" or not 0 < capacity_J_m3K < np.inf):
@@ -274,7 +295,7 @@ def solve(source, target, rise_K, capacity_J_m3K, *, fit=False, thermal_regions=
         raise ValueError("stress_extrema requires mechanics and a boolean flag")
     from collections import defaultdict
     pieces = defaultdict(list) if peaks else None
-    data = _integrals(source, target, T, pieces)
+    data = _integrals(source, target, T, pieces, rational_clip)
     gram = data["gram_m3"]
     rhs = data["cross_m3"] @ T
     volume = np.asarray(gram.sum(axis=1)).ravel()
@@ -285,6 +306,8 @@ def solve(source, target, rise_K, capacity_J_m3K, *, fit=False, thermal_regions=
     if not np.isfinite(result).all() or not np.isfinite([before, after]).all():
         raise ArithmeticError("unresolved transfer or stored heat")
     extra = {}
+    if rational_clip:
+        extra["rational_coverage"] = data["rational_coverage"]
     means = (data["cell_mean"] @ T).tolist()
     if thermal_regions is not None:
         extra["thermal_regions"] = _regions(source, target, T.astype(float), thermal_regions)
