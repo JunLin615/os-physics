@@ -8437,3 +8437,48 @@ nominal sample alone has a wider bracket than the earlier 32-cell run.
 [9.699,9.963] 与 [10.117,10.575] nm。z ±0.2 mm 为 [9.914,10.044]
 与 [10.002,10.202] nm，第一项在 10 nm 未决。时偏分八段，标称位置
 单点范围比上文 32 段宽。
+
+### Use edge jumps when the detector moves / 用边界斜率跳跃约束平移
+
+```sh
+python -m benchmarks.base_probe_placement_joint
+python -m benchmarks.base_probe_placement_joint --axis z --radius-um 200
+python -m benchmarks.base_probe_placement_joint --axis z --radius-um 200 --cells 16 --divisions 10
+```
+
+Pull the sampled positions back to the same detector coordinates and
+intersect their face partitions. Stack all positions in one fit to
+keep one density and clock. For a favorable placement instead bound
+each delay and translation rectangle with the same projected direction
+at all four corners.
+
+A fixed density bounded by cap divided by area gives a Lipschitz bound
+on the slope of the translated mean. For each internal edge clip it to
+the swept box. The set crossing the edge in a translation h has area at
+most |h| times the clipped length projected perpendicular to the motion.
+Multiply that projection by the norm bound on the jump of directional
+derivative, sum over edges, then multiply by cap divided by area.
+The resulting C applies even to discontinuous densities. Add C h²/8
+to the worst sampled trial for the fixed fit and subtract it in the
+favorable lower bound. The test with a uniform aperture crossing
+|y−120| in mm recovers curvature 2/48 per mm.
+
+With the preceding inputs the y placement allowance drops to 0.04059 nm.
+The joint fixed-fit bracket is [10.115,10.230] nm and the favorable
+bracket is [9.888,9.958] nm. The separate slope-based lower bound
+10.117 nm remains valid. For z, fixed and favorable results are
+[10.002,10.056] and [9.987,10.041] nm on the initial partition.
+With 16 delay intervals and ten area subdivisions, z gives
+[10.009,10.022] and [9.994,10.006] nm. The favorable result remains
+unresolved.
+
+把各位置拉回同一探头坐标，求面片公共剖分。固定拟合同时堆叠所有位置；
+有利位置则在时偏与平移矩形的四角检查同一投影方向。每条内边裁到扫过区，
+平移 h 时穿过此边的面积至多为 |h| 乘裁后边在垂直平移方向上的投影长度。
+投影长度乘方向导数跳跃范数界后求和，再乘峰均比上限除以面积，得到均值
+斜率的变化率界 C，密度不连续也适用。固定拟合上界加 C h²/8，有利位置
+下界扣除同一项。均匀密度跨过 |y−120| 的解析例复现每毫米 2/48。
+沿 y 余项降至 0.04059 nm，固定与有利位置分别 [10.115,10.230] 和
+[9.888,9.958] nm，上文 10.117 nm 下界仍有效。沿 z 初算分别为
+[10.002,10.056] 和 [9.987,10.041] nm，16 时段十等分后为
+[10.009,10.022] 和 [9.994,10.006] nm。有利位置仍未决。
