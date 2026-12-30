@@ -127,6 +127,14 @@ def joint(meshes, cells=4, divisions=4, cap=12, radius_mm=10, rate_ppm=0.):
         fields.append(weights @ nodes)
         margins = np.maximum(margins, chord)
         tail = max(tail, error)
+    return fit(meshes, cells, divisions, cap, radius_mm, rate_ppm, areas, points, shifts, rates,
+               tiles, fields, margins, tail)
+
+
+def fit(meshes, cells, divisions, cap, radius_mm, rate_ppm, areas, points, shifts, rates,
+        tiles, fields, margins, tail):
+    from .base_probe_gap import upward
+
     exact = np.concatenate(fields, axis=-1)
     template = rational(_partition(divisions).sum(axis=1))/(3*divisions)
     centers = (template @ points).reshape(-1, 2)
@@ -168,9 +176,9 @@ def joint(meshes, cells=4, divisions=4, cap=12, radius_mm=10, rate_ppm=0.):
         raise ArithmeticError("no consistent exact witness")
     return dict(meshes=meshes, witness_peaks_nm=peaks, witness=locations, cells=cells, divisions=divisions,
                 cap=cap, radius_mm=radius_mm,
-                triangles=len(areas), minimum_peak_nm=[float(lower), float(upper)],
+                triangles=len(areas), minimum_peak_nm=[-upward(-lower), upward(upper)],
                 rate_ppm=rate_ppm, witness_ppm=float(rates[witness]*1.e6),
-                witness_us=float(shifts[witness]*1.e6), chord_nm=float(max(margins)), tail_nm=float(tail),
+                witness_us=float(shifts[witness]*1.e6), chord_nm=upward(Q(max(margins))), tail_nm=upward(Q(tail)),
                 above_10_nm=bool(lower > 10), below_10_nm=bool(upper < 10))
 
 

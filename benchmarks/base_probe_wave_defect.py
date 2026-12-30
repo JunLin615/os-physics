@@ -56,7 +56,7 @@ def norm_bound(denom, coefficients):
                for j, row in enumerate(coefficients.T))/denom
 
 
-def study(n=26, k=2, mirror="", order=20, step_us=25., edges=EDGES):
+def study(n=26, k=2, mirror="", order=20, step_us=25., edges=EDGES, *, trace=None):
     grid = mesh([n, k, k], list(SIZE), "bench", mirror_axes=mirror)
     K, M, volume = ideal(grid)
     size = len(grid["nodes_m"])*3
@@ -77,6 +77,7 @@ def study(n=26, k=2, mirror="", order=20, step_us=25., edges=EDGES):
     last_sensor = np.array([Q(x)*SCALE for x in INITIAL]*(len(tip)//3), object)
     error = dict(displacement=Q(), velocity=Q(), mechanical_jumps=Q(), sensor=Q(), sensor_jumps=Q())
     areas = np.zeros((len(edges)-1, len(tip)), object)
+    separation = [0, 0, 0]
     powers = np.arange(1, order+2, dtype=object)
 
     def observe(left, right, count, index, gate, terms):
@@ -113,7 +114,9 @@ def study(n=26, k=2, mirror="", order=20, step_us=25., edges=EDGES):
         for axis, time_constant in enumerate(tau):
             factor = h/time_constant
             r = derivative(y[axis::3])*factor.denominator
-            r -= (U[tip][axis::3]-y[axis::3])*factor.numerator
+            difference = U[tip][axis::3]-y[axis::3]
+            separation[axis] = max(separation[axis], max(abs(difference).sum(1)))
+            r -= difference*factor.numerator
             lag = max(lag, sum(Q(max(abs(row)), j+1) for j, row in enumerate(r.T))/factor.denominator)
         error["sensor"] += lag
         if gate >= 0:
@@ -122,6 +125,10 @@ def study(n=26, k=2, mirror="", order=20, step_us=25., edges=EDGES):
     readings, _, steps = direct(n, k, order, step_us, edges=edges, mirror=mirror, observe=observe)
     energy = (error["displacement"]+error["velocity"]+error["mechanical_jumps"])/SCALE
     component = ct*energy+(error["sensor"]+error["sensor_jumps"])/SCALE
+    if trace is not None:
+        speed = root_upper(sum(((Q(x, SCALE)+ct*energy+component)/t)**2
+                               for x, t in zip(separation, tau, strict=True)))
+        trace.update(areas=areas/SCALE, error_m=root_upper(Q(3))*component, speed_m_s=speed)
     area_error = Q()
     for j, area in enumerate(areas):
         width = Q(edges[j+1])-Q(edges[j])
