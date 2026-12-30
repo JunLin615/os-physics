@@ -956,3 +956,64 @@ pressures alone would suggest 1/3 m.
 1 ± 3 x t(1−t) µm 都满足误差条件，时间积分为 1 ± x/2 µm s。
 中心横坐标分别为 5/14、3/10 m，均在计算范围 0.21867–0.45664 m 内。
 只看端点均匀压力会得到 1/3 m。
+
+### Can one trajectory fit all positions and speeds? / 一条轨迹能符合所有位置与速度吗？
+
+```sh
+os-physics examples/stop_reach.json --fields status,nodes/0
+```
+
+Use stop_reach before interpreting a stop_motion acceleration study.
+Pass the same times, six nodal penetration and velocity histories, error
+radii and acceleration limits. A constant gap offset cancels. Independent
+node boxes are assumed. A feasible result gives one set of common knots
+at each node. Infeasible means at least one node has a contradiction.
+Otherwise the result is unresolved. The example has resting knots and
+a 4 µm/s² acceleration bound. In each second the largest travel is
+1 µm, obtained with a triangular velocity. Both intervals individually
+fit the middle position band 0.5–2.5 µm, yet together they cannot
+account for 3 µm of total travel.
+
+For time step h, J = A h, knot velocities u,w and mean velocity m from
+the position difference, exact conditions are |w−u| ≤ J and
+
+    |m − (u+w)/2| ≤ J/4 − (w−u)²/(4J).
+
+For J = 0 require m = u = w. Integrate the upper and lower velocity
+roofs from the two endpoints. Any intermediate mean follows by a convex
+mixture of these profiles. Join at the common knots to construct the
+history. These conditions allow acceleration jumps and exclude speed
+jumps. They impose no force balance or additional spatial correlation.
+
+The search minimizes the maximum residual of linear relaxations.
+Use a sign of ±1 for the jump or mean difference. For mean rows replace
+the right side by J(1+r²)/4 − r(w−u)/2, with r from slope. Start at zero
+and add tight tangents at candidate velocities. Substitute each variable
+as nominal + radius × z, |z| ≤ 1. Divide each residual by the largest
+absolute coefficient including the constant. Skip identically zero rows.
+For an infeasible node, combine these rows using the returned nonnegative
+weights. The constant minus the sum of absolute linear coefficients is
+normalized_margin, strictly positive. Fractions encode exact results
+for binary64 input values. Numerical optimizer proposals are checked
+with rational arithmetic. Failure to certify either result, including at
+the rounds limit, leaves the node unresolved.
+
+在解释 stop_motion 加速度算例前，可用 stop_reach 核对同一组时刻、
+六个节点的穿透量与速度、误差半宽及加速度限值。常值间隙偏差抵消，
+各节点误差箱独立。可行时返回每个节点的共同位置、速度。任一节点矛盾
+即不可行，证据不足则未决。合成例各时刻静止，加速度限 4 µm/s²，
+每秒走三角速度曲线最多前进 1 µm。两段各自能符合中间位置
+0.5–2.5 µm，却不能共同前进 3 µm。
+
+段长 h，J = A h，两端速度 u,w，位置差除段长为 m。速度差绝对值
+不得超过 J，平均速度须满足上式。J 为零时要求三速度相同。
+两端速度折线上下限积分后按比例混合即可得到任意允许均速，再按共同
+节点拼接。允许加速度跳变，不含速度跳变，未加力平衡或额外空间关联。
+
+线性松弛搜索最大残差最小的候选。速度差及均速差分别乘 sign，均速行
+右端取 J(1+r²)/4 − r(w−u)/2，其中 r 为 slope，从零开始逐次补切线。
+每个未知数代入标称值加误差半宽乘 z，|z| ≤ 1。各行残差除以含常数项
+在内的最大绝对系数，略去恒零行。不可行时以输出的非负权重合并这些行，
+常数项减去各线性系数绝对值之和即严格正的 normalized_margin。
+对双精度输入用有理数核验，分数字符串保存证据。达到 rounds 上限仍无
+证据则未决。
