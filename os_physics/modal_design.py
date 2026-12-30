@@ -31,6 +31,41 @@ def _history(hz, windows_s, damping_ratio):
     return np.stack((integral.real+damping_ratio*velocity, velocity), axis=-1)
 
 
+def _lag_root(lags):
+    """Fraction-free Schur recursion for a symmetric Toeplitz covariance."""
+    from mpmath import mp
+
+    ctx = mp.clone()
+    ctx.dps = 40
+    ratios = [float(x).as_integer_ratio() for x in lags]
+    unit = max(d for _, d in ratios)  # binary denominators divide the largest
+    forward = backward = [p*(unit//d) for p, d in ratios]
+    root = np.zeros((len(lags), len(lags)))
+    determinant = 1
+    for k in range(len(lags)):
+        # For integer-scaled samples, multiply conditional covariances by
+        # the leading k-by-k determinant. Forward uses X_k vs X_(k+j)
+        # given X_0..X_(k-1). Backward uses X_0 vs X_(k+j) given X_1..X_k.
+        pivot = forward[0]  # next leading determinant
+        if pivot <= 0:
+            raise ValueError("nonpositive window pivot")
+        scale = ctx.sqrt(unit*determinant*pivot)
+        root[k:, k] = [float(ctx.mpf(x)/scale) for x in forward]
+        if not root[k, k]:
+            raise ValueError("unresolved window scale")
+        if len(forward) == 1:
+            break
+        # Condition both endpoints on the opposite endpoint after
+        # removing X_1..X_k. Bordered determinants ensure exact division.
+        cross = backward[1]
+        f, b = [], []
+        for x, y in zip(forward, backward[1:]):
+            f.append((pivot*x-cross*y)//determinant)
+            b.append((pivot*y-cross*x)//determinant)
+        forward, backward, determinant = f, b, pivot
+    return root
+
+
 def _window_root(corr):
     """Screen Cholesky with a reciprocal 1-norm condition estimate."""
     from scipy.linalg.lapack import dpocon
@@ -45,6 +80,10 @@ def _window_root(corr):
         if not info and reciprocal > np.sqrt(np.finfo(float).eps):
             return lower
     try:
+        if (len(corr) > 2 and not np.all(corr[0, 1:] == corr[0, 1])
+                and np.array_equal(corr, corr.T)
+                and np.array_equal(corr[1:, 1:], corr[:-1, :-1])):
+            return _lag_root(corr[0])
         return _contrast_root(corr, range(len(corr)))[0]
     except ValueError as exc:
         raise ValueError("window_correlation must be positive definite") from exc

@@ -821,3 +821,21 @@ Run `PYTHONPATH=.:tests python -m unittest test_exchangeable_noise`.
 仅当对角元全部相同、非对角元也全部相同时，有理消元按上式递推。
 有理更新次数线性增长，仍输出稠密平方阵。单项差一格也退回通用算法。
 一般特征值筛查和稠密求解仍有立方成本。
+
+### Long stationary records / 长平稳记录
+
+For ill-conditioned ringdown windows whose represented correlation is
+exactly symmetric and constant on each diagonal, the nonuniform lag
+case uses integer Schur recursion. Forward and backward conditional
+covariances scaled by leading determinants take quadratic arithmetic
+operations. Integer lengths can grow with record length. Only the final
+root entries are converted through 40-digit arithmetic to binary64.
+This leaves the condition screen and strict positive pivot requirement
+unchanged. A one-spacing mismatch can require the general factorization.
+It cannot recover noise lost before input, or guarantee accurate fits.
+
+病态振铃窗若存储相关矩阵严格对称、每条对角线各自恒定且非对角项不全相同，
+用顺序主子式缩放前后向条件协方差，以整数递推，算术操作次数为二次量级，
+整数位数仍可能随记录变长。仅最后根因子经 40 位十进制精度转双精度。原条件
+筛查与严格正主元要求不变。相差一个浮点间距也可能改走通用分解。不能恢复
+输入前丢失的噪声，也不保证拟合精度。
