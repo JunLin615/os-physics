@@ -20,7 +20,7 @@ def _subtract(left, right):
     return rows
 
 
-def _jitter(pairs, box, jitter_s, margin, budget, corners=False):
+def _jitter(pairs, box, jitter_s, margin, budget, corners=False, target=None):
     """Locate candidate gates inside the eroded box, then check their whole neighborhoods."""
     first, last, short, long = map(F, box)
     shift, width = map(F, jitter_s)
@@ -29,7 +29,7 @@ def _jitter(pairs, box, jitter_s, margin, budget, corners=False):
     offsets = [(0, 0)]
     if corners:
         offsets.extend((x, x+w) for x in (-shift, shift) for w in (-width, width))
-    table = _patterns(pairs, first+shift, last-shift, short+width, long-width, budget, margin, offsets)
+    table = _patterns(pairs, first+shift, last-shift, short+width, long-width, budget, margin, offsets, target)
     if corners:
         table["screen_endpoints_s"] = [[str(x), str(y)] for x, y in offsets]
     for k in ("trigger_s", "width_s"):

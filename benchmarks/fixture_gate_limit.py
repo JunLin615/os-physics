@@ -8,12 +8,14 @@ from .fixture_gate_loss import _jitter, compare
 
 
 def bracket(original, changed, first_s, last_s, short_s, long_s, small_s, large_s, *,
-            signs=(-1, 1, -1, -1), margin_nrad=0., iterations=12, budget=128):
+            signs=(-1, 1, -1, -1), margin_nrad=0., iterations=12, budget=128, width_scale=1.):
     """Verify a lower witness and an upper exclusion on the stored interpolants."""
     if (len(signs) != 4 or any(s not in (-1, 1) for s in signs)
             or type(iterations) is not int or iterations < 0
             or not 0 < small_s < large_s or not 0 <= margin_nrad < float("inf")):
         raise ValueError("need four signs, increasing radii and nonnegative margin and iteration count")
+    if not 0 < width_scale < float("inf"):
+        raise ValueError("width scale must be positive and finite")
     # Check damping, geometry, pulse and time compatibility once.
     shared = compare(original, changed, first_s, last_s, short_s, short_s, long_s)
     if "unresolved" in shared:
@@ -24,10 +26,14 @@ def bracket(original, changed, first_s, last_s, short_s, long_s, small_s, large_
                margin_nrad=margin_nrad, trigger_s=[first_s, last_s], width_s=[short_s, long_s],
                total_steps=[2*shared["substeps"], 4*shared["substeps"]], budget=budget, trials=[])
 
+    out["width_scale"] = width_scale
+
     def check(r):
-        table = _jitter(pairs, (first_s, last_s, short_s, long_s), (r, r), margin_nrad, budget, True)
+        w = r*F(width_scale)
+        table = _jitter(pairs, (first_s, last_s, short_s, long_s), (r, w),
+                        margin_nrad, budget, True, target=signs)
         row = next(x for x in table["patterns"] if x["signs"] == tuple(signs))
-        out["trials"].append(dict(radius_s=str(r), **row))
+        out["trials"].append(dict(radius_s=str(r), width_radius_s=str(w), **row))
         return row["status"]
 
     lo, hi = map(F, (small_s, large_s))
@@ -46,7 +52,8 @@ def bracket(original, changed, first_s, last_s, short_s, long_s, small_s, large_
         else:
             out["unresolved"] = "intermediate radius undecided"
             break
-    return dict(out, radius_s=_range([lo, hi]))
+    return dict(out, radius_s=_range([lo, hi]),
+                width_radius_s=_range([lo*F(width_scale), hi*F(width_scale)]))
 
 
 if __name__ == "__main__":
@@ -57,6 +64,8 @@ if __name__ == "__main__":
     p.add_argument("--signs", nargs=4, type=int, default=(-1, 1, -1, -1))
     p.add_argument("--margin-nrad", type=float, default=0.)
     p.add_argument("--iterations", type=int, default=12)
+    p.add_argument("--width-scale", type=float, default=1.,
+                   help="ratio of width error radius to trigger error radius")
     p.add_argument("--budget", type=int, default=128)
     args = vars(p.parse_args())
     runs = []
