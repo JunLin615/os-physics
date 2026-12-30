@@ -88,3 +88,23 @@ class Continuum(unittest.TestCase):
             append_run(trace, "uncertain", speed, 2, 1)
             append_run(trace, "uncertain", 300., 3, 1)
             self.assertFalse(unique(trace+[after]))
+
+    def test_correlated_geometry(self):
+        from benchmarks.axial_continuum_bound import defects, vertices, study as bound
+        centre = trial(32, .01, True, 4.)
+        corners = vertices(centre, 32, True, .01, 4., .0001, 400., .002)
+        self.assertEqual(len(corners), 4)
+        np.testing.assert_allclose([v["gap_nm"] for v in corners], [3.958, 3.962, 4.038, 4.042])
+        np.testing.assert_allclose(np.mean([v["mean"] for v in corners], axis=0),
+                                   centre["mean"], atol=1e-13)
+        ds = [defects(v) for v in corners]
+        ref = defects(centre)
+        for j in (0, 3):
+            self.assertTrue(np.all(ref[j] <= np.maximum.reduce([d[j] for d in ds])+1e-8))
+        for setting in (dict(gap_nm=-1), dict(independent_nm=-.1),
+                        dict(band_K=.001, slope_nm_K=400.), dict(band_K=.02)):
+            with self.assertRaises(ValueError):
+                bound(32, **setting)
+        related = bound(64, gap_nm=4, band_K=.0001, slope_nm_K=400., match=True)
+        box = bound(64, gap_nm=4, band_K=.0001, independent_nm=.04, match=True)
+        self.assertLess(related["snapshots"][0]["radius_N"], box["snapshots"][0]["radius_N"])

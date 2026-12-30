@@ -41,13 +41,19 @@ def surface(left, right, dt):
     return np.vstack((np.zeros(3), values)), bound
 
 
-def trial(hz, bath_K, match=False):
+def trial(hz, bath_K, match=False, gap_nm=0.):
     rows = []
-    study(hz, post=True, bath_K=bath_K, capture=rows, match=match)
+    study(hz, post=True, bath_K=bath_K, capture=rows, match=match, gap_nm=gap_nm)
     left, right, forces = np.array(rows[1:]).transpose(1, 0, 2)
     force = np.vstack((rows[0], forces))
     dt = 1/hz
     tip, tip_error = surface(left, right, dt)
+    return rebuild(hz, bath_K, gap_nm, match, force, left, right, tip, tip_error)
+
+
+def rebuild(hz, bath_K, gap_nm, match, force, left, right, tip, tip_error):
+    """Use the same trial force and correction flux for a changed detached bath."""
+    dt = 1/hz
     mean = np.vstack((np.zeros(3), np.cumsum((left+right)*dt/40000, axis=0)))
     mean_error = abs(right-left)*dt/160000
     base = np.array([20., 15., 12.])+bath_K
@@ -60,14 +66,14 @@ def trial(hz, bath_K, match=False):
     def chord(v):
         return abs(np.diff(v, n=2, axis=0)[::2])+5e-12
 
-    mean_error += chord(initial[0])[:, None]*base+chord(change[0])*abs(jump)
+    mean_error = mean_error+chord(initial[0])[:, None]*base+chord(change[0])*abs(jump)
     start_error = chord(initial[1])[:, None]*base
     jump_error = chord(change[1])*abs(jump)
     face_error = start_error+jump_error
     background, face = [u[::2, None]*base+v[::2]*jump for u, v in zip(initial, change)]
     switched = (t[::2][:-1, None] >= 6)*jump
     bath = 300+base+switched
-    return dict(force=force, left=left, right=right, bath=bath,
+    return dict(gap_nm=gap_nm, force=force, left=left, right=right, bath=bath,
                 extra=extra, switched=switched, jump_face=change[1][::2]*jump,
                 start_error=start_error, jump_error=jump_error, mean=mean+background, mean_error=mean_error,
                 face=face, face_error=face_error, tip=tip, tip_error=tip_error)

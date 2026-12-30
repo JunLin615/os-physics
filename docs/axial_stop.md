@@ -1011,3 +1011,48 @@ and arithmetic assumptions. They do not extend uniqueness to 10 s.
 均严格进入，则该前缀恰进入一次。1024 Hz 标称与 +10 毫开例分别
 在 7 秒后、前的 2.930 毫秒内进入，下界均超过 300 纳米每秒。
 限前述正则性与舍入假设，未覆盖至 10 秒。
+
+### Can clearance and temperature share one error? / 间隙和温度能共用误差吗？
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.axial_continuum_bound --match --hz 1024 --gap-nm 4 --band-K .0001 --slope-nm-K 400 --independent-nm .002
+python -m benchmarks.axial_continuum_bound --match --hz 1024 --gap-nm 4 --band-K .0001 --independent-nm .04
+```
+
+Use bath increment bath_K + u on every rod and both baths, keeping the
+initial 300 K. Increase all gaps by gap_nm + slope_nm_K u + v in nm.
+Here |u| ≤ band_K and |v| ≤ independent_nm. Keep every bath increment
+in [0,0.1] K and every gap increment in [0,100] nm so the same branch
+bounds apply. The slope is an assumed calibration relation.
+
+Keep the midpoint trial force and flux correction. Rebuild the detached
+field at the bath extremes. At a fixed time, the trial temperature,
+Robin residual and static slack are affine in (u,v). Active absolute
+defects and inactive negative parts have convex norms, so the largest
+vertex enclosure covers the rectangle. Use the smallest vertex slack
+and the largest defect bounds at each step. For the force derivative
+and entry speed use the full temperature and bath ranges, taking the
+low right bath and high centre bath for the latter. This covers a
+family of solutions even if their actual active sets differ.
+
+The first synthetic family, centred at +10 mK with 400 nm/K slope
+and 2 pm extra gap error, has at least 0.533 nm right clearance at
+7 s. Entry lies between 7.000976 and 7.010743 s. Replacing the shared
+40 pm variation by independent ±40 pm (second command, omitting the
+extra 2 pm) leaves the 1 mK tube after 6.5117 s. This is inconclusive
+about contact. Both checks retain the continuum assumptions above.
+
+三杆两段浴温共同增加 bath_K + u，初温仍为 300 K。全部间隙共同
+增加 gap_nm + slope_nm_K u + v 纳米，u 和 v 的绝对值分别不超过
+band_K 和 independent_nm。浴温增量限 0 至 0.1 开，间隙增量限
+0 至 100 纳米。斜率为假设标定关系。保留中心试算力与热流修正，
+按浴温端值重建自由温场。固定时刻的试算温度、对流残差和静力余隙
+对两参数仿射。受力处取绝对值、无力处取负部后范数为凸函数，
+逐步用顶点最大界和最小余隙覆盖整族。力导数与进入速度另取整个
+温度与浴温范围。真实接触集合可随参数变化。
+
+首例以 +10 毫开为中心，400 纳米每开，附加 2 皮米间隙误差，
+7 秒右间隙至少 0.533 纳米。次例独立改变 ±40 皮米（不加额外
+2 皮米），1 毫开误差范围只覆盖到约 6.5117 秒，触碰未决。
+同样限前述正则支路及运算假设。
