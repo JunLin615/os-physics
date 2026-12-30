@@ -793,3 +793,38 @@ At φ=−45° the 70° shift reverses to +604.291 µK.
 但保持初始局部功率份额。实验室方位 +45° 时，0°、45°、70° 入射
 的 x 轴顶点温差为 +0.112、−83.210、−604.274 µK。方位改为 −45°
 后，70° 温差反向为 +604.291 µK。均为合成数值对照。
+
+### Beam at an edge / 跨边缘光斑
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=../os-photonics OPENBLAS_NUM_THREADS=1 python -m benchmarks.feedback_spot --angle 45 --divisions 1 2 4 8 16
+```
+
+A synthetic uniform square on the lab z=0 plane covers x,y=420–580 µm.
+Only half of 1 W is intercepted by the undeformed triangle. Subdivide
+each edge into n equal parts and project each displaced facet along
+the incident direction. Clip the projected area to the square, keeping
+missed power separate. Return each clipped triangle's three samples
+to the material plane. Use P2 normals there, local s polarization,
+the two-layer stack and vertex restraints. Iterate the footprint.
+In parallel compute the intercepted fraction on that same displacement
+using the curved boundary from the x corner to the y corner. Split at
+all square crossings and integrate the cubic width times y derivative.
+This independent check concerns incident watts only. The largest
+projection defect is sampled. No angular, field or optical quadrature
+bound follows from the intercepted power check.
+
+实验室 z=0 平面内 x、y 均在 420–580 µm 的均匀方斑共 1 W，
+未变形时一半被截获。将每边等分，沿入射方向投影变形后各小面，
+裁剪到方斑，单列未截获功率。每个裁剪三角形三点映回材料坐标，
+采用二阶面法向、局部 s 偏振、双层膜及顶点约束，迭代光斑。
+在同一变形下，另以二次曲边与方斑交点分段，直接积分宽度与
+纵坐标导数之积。该独立对照仅核验截获瓦数。投影偏差只取样，
+不能用此估计膜层吸收、角度、温场或光学求积误差上界。
+
+At n=16 the facets intercept 0.502728 W, of which 0.245896 W is
+absorbed. The curved boundary gives another 2.167 µW of incident
+power. At n=1 the difference is 886.163 µW. The 16-division
+sampled projection defect reaches 0.340 nm.
+16 等分截获 0.502728 W，吸收 0.245896 W，曲边积分多截获
+2.167 µW，单面时差 886.163 µW。16 等分采样投影偏差达 0.340 nm。
