@@ -4193,3 +4193,58 @@ by less than 1e−18 m in this run.
 保留原窗。49 个采样中 22 个满足门槛，此比例仅描述该网格。仅把闭窗
 提前一微秒就能改变有限离散比较结果。保留原预登记失败，未推断实际
 连续体位移翻转。本次标称范数与留数法相差小于 1e−18 m。
+
+### Continuous edge margin / 连续边界余量
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.base_probe_cross_margin
+```
+
+Keep the last finite comparison. Let N be the two-axis area difference
+and w the duration. Project onto the unit vector n along the nominal
+difference. Positive n·N−Lw proves the norm exceeds L=10 nm. Moving
+one edge by h changes this margin by ±[n·(F(t+h)−F(t))−Lh], where F
+is a primitive of the filtered displacement difference. The minus sign
+is for opening. Simultaneous changes add exactly.
+
+Interpolate each scalar increment at shifts −1, −0.5, 0, +1 µs by
+a cubic. On |h|≤r bound each monomial by its absolute coefficient
+times the corresponding power of r, in the scaled time variable.
+For the interpolation error use J times the product of r+|h_i| at
+the four nodes divided by 24, with units converted consistently.
+For a modal drive starting at zero the displacement acceleration
+solves the same oscillator with impulses at changes of drive slope,
+including the initial slope. Its velocity is bounded by the sum of
+absolute slope jumps by mechanical energy decay. A zero-state lag
+preserves this bound because the initial displacement acceleration
+is zero. Sum the two spaces with absolute output and direction
+weights to obtain J bounding the fourth derivative of n·F.
+The identical initial sensor response cancels.
+
+沿用末窗有限空间比较。两轴面积差 N，窗宽 w，标称差的单位方向 n。
+若 n·N−Lw 为正，范数就超过 L=10 nm。开窗、闭窗各自偏移 h 对余量的
+贡献为 ∓[n·(F(t+h)−F(t))−Lh]，F 为滤后位移差的原函数。两项直接相加。
+
+在 −1、−0.5、0、+1 µs 四点对每项作三次插值。在 |h|≤r 上按单项式
+绝对值求和，并计入四阶导数界 J 乘各 r+|h_i| 之积再除 24 的余量。
+激励初值为零时，位移加速度满足同一振子方程，激励斜率跳变及初始
+斜率给出脉冲。由能量衰减，其速度受斜率跳变绝对值之和控制。初始
+加速度为零，零状态滞后保持该界。两空间按读出和方向绝对权重求和
+得到 n·F 四阶导数界。相同初始示值响应抵消。
+
+For Python 3.12.14, NumPy 2.6.0, SciPy 1.18.1 and mpmath 1.4.1, the
+nominal margin is approximately 1.947e−14 m s. At r=398 ns its lower
+bound is 1.178e−17 m s after including 6.468e−22 m s of interpolation
+allowance. Thus the 10 nm test still fails throughout that square of
+independent shifts in the fixed modal calculation, assuming exact
+arithmetic. Advancing both edges by 399 ns gives a direct value of
+9.999997618 nm. These numbers exclude errors in assembling the Ritz
+spaces, evaluating exponentials and computing eigenvectors. Smaller
+brackets can be sensitive to the dependency stack.
+
+上述依赖组合下标称余量约 1.947e−14 m s。r=398 ns 时计入
+6.468e−22 m s 插值余量后下界为 1.178e−17 m s。在固定模态计算与精确
+运算假设下，整个独立偏移方框内仍超过 10 nm。同时提前 399 ns 的
+直接计算结果为 9.999997618 nm。未计 Ritz 组装、矩阵指数及特征向量
+误差。继续缩小范围时需检查依赖变化。
