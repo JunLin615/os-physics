@@ -4070,3 +4070,42 @@ P 为三次式，距离平方清分母后为四次式。按解析输入用有理
 定向未决报错。端点向外舍入，不检验全局单射或坐标来源。首例 1 秒、
 500 帕秒。第二条命令按保存轨迹的舍入重心复算，第一点为零，
 第二点约 1.44030 至 1.44056 毫秒、510.54 至 510.66 帕秒。
+
+### How much impulse lies outside the offset limit? / 超限区冲量有多大？
+
+```sh
+for n in 4 16 64; do
+  python -m benchmarks.shoe_loaded_history /tmp/cap55.json --panels "$n"
+done
+```
+
+Use the entire shoe area and all motion legs. Assume conforming
+injective P1 charts throughout each affine motion span. Fix a shoe
+and platen triangle. The raw projected barycentrics, the penetration
+numerator P and the reference offset numerator are affine in shoe
+barycentric coordinates. They have time degrees 2, 3 and 2 respectively.
+For each time panel, at every shoe vertex take minimum and maximum
+Bernstein coefficients. Interpolating those bounds across the triangle
+gives linear half-space tests. For offset use the norm of each numerator
+control minus the limit times its area control for the upper test,
+and replace the norm with projection along one common unit vector
+for the lower test. Convexity makes the upper test necessary.
+
+Clip against all coverage, penetration and distance tests. On the
+inner polygon integrate the mean P exactly and divide by the largest
+area denominator. On the outer polygon integrate the upper P envelope
+and divide by the smallest denominator. Outer polygons may double
+count across partner changes. Multiply by normal stiffness, duration
+and shoe reference area. The synthetic 2 ms cap55 result at 64 panels
+per leg gives 0.058248–0.059211 N s beyond 3.05 µm. This floating
+calculation excludes rounding and trajectory errors. It integrates
+normal load, without inferring dissipated energy.
+
+遍历全部参考靴面和运动段，假定仿射运动期间两面 P1 投影共形且单射。
+固定一对三角形，未归一重心、压入分子和材料偏移分子关于靴体坐标
+仿射，关于时间次数依次为二、三、二。各顶点取时间 Bernstein 系数
+上下界，再在面内线性插值。偏移上界用向量系数的范数减门限乘面积
+系数，下界用同一方向投影代替范数。按覆盖、正压及超限条件裁剪。
+内域积分时间平均压入分子除以最大分母，外域积分分子上包络除以
+最小分母。跨面时外域可重复计入。每段 64 格，合成全程超限区法向
+冲量约 0.058248 至 0.059211 牛秒。未包舍入和轨迹误差，不能推断耗散。
