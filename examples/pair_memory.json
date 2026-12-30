@@ -1,0 +1,9 @@
+{
+  "kind": "pair_memory",
+  "metadata": {"source": "synthetic departures with one stress relaxation rate"},
+  "maximum_rate_per_s": 3,
+  "events": [
+    {"gap_s": 1, "exit_norm_Pa": 8, "entry_cap_Pa": 5, "entry_norm_Pa": [3.9, 4.1], "area_m2": 1, "stiffness_Pa_m": 8},
+    {"gap_s": 2, "exit_norm_Pa": 8, "entry_cap_Pa": 1.5, "entry_norm_Pa": [1.5, 1.5], "area_m2": 1, "stiffness_Pa_m": 8}
+  ]
+}
