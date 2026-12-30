@@ -1333,3 +1333,18 @@ budgets on just two lag hypotheses.
 中插值得两套有理参数与共同读数。仅 ±2 ns 偏移时整格未决，八等分后
 正余量约 48.8 nK。单独 ±3 ns 或 ±.2 ppm 速率均有歧义。精确计时
 仅 ±1 ppm 幅值变化可分，再加 ±.5 µK 零点变化则有歧义。仅合成两点。
+
+### Equal thermal and sensor rates / 热模态与探头重合
+
+The independent pulse primitive in `benchmarks.probe_depth_witness`
+now also covers equal rates. For slow and fast rates s,f set d=f−s.
+The integrated unit step is
+t+(1/s+1/f)expm1(−st)+(s/f)exp(−st)(1−exp(−dt))/d.
+Use t for the last quotient when d=0. A separate 50-digit augmented
+matrix exponential checks the 90–110 ms mean on both sides and at
+equality. The two 4096×256 margins above are unchanged at shown precision.
+The spatial tail allowance still excludes arithmetic roundoff.
+
+独立脉冲积分把两个暂态提出共同慢指数，重合时末项比值取 t。
+以 50 位增广矩阵指数核对两侧及重合点的 90–110 ms 均值。
+上文两档余量在给出位数内不变，空间截断界仍不含舍入。
