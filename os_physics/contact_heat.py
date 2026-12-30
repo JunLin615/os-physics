@@ -207,3 +207,30 @@ def lumped_substeps(capacity_J_K, conduction_diagonal_W_K, bath_peak_W_K, durati
     count = max(1, math.ceil(duration_s*rate))
     return dict(substeps=count, limiting_node=node if rate else None,
                 max_rate_s_inv=rate, step_s=float(duration_s/count))
+
+
+def relocation_profile(loads_J, weights_K_J, *, maximize):
+    """Exposure extrema at every global heat relocation budget breakpoint.
+
+    Supply nonnegative (bin, node) energies and (bin, substep, node)
+    adjoint coefficients. Time placement in the bin is free. Relocation
+    within that bin to any other node costs the amount of energy moved.
+    """
+    q, z = np.asarray(loads_J, float), np.asarray(weights_K_J, float)
+    if (q.ndim != 2 or z.ndim != 3 or z.shape[::2] != q.shape or not z.size
+            or not np.isfinite(q).all() or not np.isfinite(z).all()
+            or np.any(q < 0.) or type(maximize) is not bool):
+        raise ValueError("matching bin energies, substep sensitivities and boolean direction required")
+    direction = 1. if maximize else -1.
+    best = np.max(direction*z, axis=1)
+    initial = float(np.sum(q*best))
+    gain = best.max(axis=1, keepdims=True)-best
+    useful = (q > 0) & (gain > 0)
+    order = np.argsort(-gain[useful])
+    mass = q[useful][order]
+    slope = gain[useful][order]
+    total = float(q.sum())
+    fraction = np.cumsum(mass)/total if len(mass) else np.array([])
+    value = initial+np.cumsum(mass*slope)
+    return dict(total_J=total, fraction=np.r_[0., np.minimum(fraction, 1.), 1.].tolist(),
+                exposure_K=(direction*np.r_[initial, value, value[-1] if len(mass) else initial]).tolist())

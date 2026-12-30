@@ -5,6 +5,7 @@ import numpy as np
 from scipy.sparse import diags
 
 from os_physics import _sparse, assembly, mesh
+from os_physics.contact_heat import relocation_profile
 from os_physics.contact_heat import interval, positivity, axial_conduction, operator, lumped_substeps
 from .shoe_strip_factor import _strip, _strip_weights
 from .shoe_strip_pulse import pulse
@@ -58,7 +59,9 @@ def _timing(loads, steps, ids, measure, size, matrices):
         carry = rhs.T @ z
     terms = weights*loads[:, None, :]
     together = terms.sum(axis=2)
-    return dict(uniform_K=float(together.mean(axis=1).sum()),
+    return dict(lower=relocation_profile(loads, weights, maximize=False),
+                upper=relocation_profile(loads, weights, maximize=True),
+                uniform_K=float(together.mean(axis=1).sum()),
                 common_K=[float(op(together, axis=1).sum()) for op in (np.min, np.max)],
                 independent_K=[float(op(terms, axis=1).sum()) for op in (np.min, np.max)])
 

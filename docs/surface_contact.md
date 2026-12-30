@@ -3613,3 +3613,37 @@ continuous time.
 独立极值 2.967–8.913 µK，先闭合为 29.475 µK 和 25.020–33.816 µK。
 仅在两条冻结轨迹、网格、采样摩擦热量和该离散时序不确定集下分开，
 未覆盖其他热源变化、力学误差或连续时间。
+
+#### Spatial redistribution / 热源重新分配
+
+`contact_heat.relocation_profile` keeps heat in each time bin but allows
+a fraction of **total** input heat over the trajectory to move anywhere
+on the discrete face. For the upper curve choose each node's greatest
+substep sensitivity within that bin. Moving a joule gains the difference
+between the bin's greatest sensitivity and this local value. There is
+no destination capacity constraint. Move origins in descending order
+of gain, splitting the last one as needed. The lower curve applies this
+argument to the negative objective. Returned profiles interpolate
+linearly in the budget fraction. Spatial freedom includes deposition
+outside the current contact. It is an uncertainty model with no change
+of conductance, pressure or friction work.
+
+`contact_heat.relocation_profile` 保持每段总热量和压力、换热及摩擦功。
+允许全程总热量中的一部分在本段内重新分配到面上任意节点。上曲线先取
+各节点在本段最大的热步灵敏度。该段全局最大灵敏度减本地值，给出每焦耳
+移动收益。目的节点无容量上限，故按收益递减移动，最后一项可部分移动。
+下曲线对负目标同理。返回折点间按预算比例线性插值。此不确定集允许
+移动到瞬时接触区外，不代表真实传热路径。
+
+`python -m benchmarks.shoe_strip_motion` uses the preceding two-bin
+case. Apply the same budget fraction independently to 16.941 and
+101.846 nJ for the two preparations. At two, four and eight thermal
+steps per bin the minimum closure-first minus translation-first gap
+with timing alone is 17.854, 16.107 and 15.017 µK. Exposure ranges
+first touch at relocation budgets of 28.94%, 25.91% and 23.96%.
+The threshold varies with resolution and is not an acceptance limit.
+
+上例每毫秒两段，两条路径总热量分别为 16.941、101.846 nJ，各自独立
+分配相同比例预算。每段两、四、八热步时，仅时序变化下的先闭合减先
+平移最小差为 17.854、16.107、15.017 µK。曝光区间初次相接的移动预算
+分别为 28.94%、25.91%、23.96%。阈值仍随离散改变，不能作验收线。
