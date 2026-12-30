@@ -315,3 +315,88 @@ fixed schedules and assumptions. No continuum error bound follows.
 | Q2 16 × 40 × 24 | 256 | −0.843 | +9.239 |
 | Q2 16 × 40 × 16 | 512 | −0.929 | +9.172 |
 | Q2 16 × 40 × 24 | 512 | −0.859 | +9.223 |
+
+### Moving the pulse edges / 放开脉冲时序
+
+```sh
+python -Werror -m benchmarks.panel_clock_envelope "$d"/{a,ma,b,z256,wb,z512}.json > "$d/clocks.jsonl"
+```
+
+Start with the single-grid full fit on the primary contour. Let λ be the
+verified nonnegative dual weights. In the weighted sum of the original
+inequalities all variables cancel except the radius, with coefficient −1.
+For a new timing, the same sum gives a lower bound on the required
+radius. Add the weighted change of the left sides evaluated at the **new**
+gains, and subtract weighted additive error allowances. Minimize that
+change over allowed gains and timings independently per hypothesis.
+Keep the signs across all times. Here the only pulse rows with positive
+weight are hypothesis 1 minus 0 at 20 and 60 ms, and 0 minus 1 at 100 ms.
+The calibration inequalities retain their weights.
+
+先对单网格主反演方法取全十时刻拟合。以核实的非负对偶权重 λ 加权原约束，
+变量抵消，只剩系数 −1 的附加半径。改变时序后，沿用相同权重，在原下界
+上加上按**新**增益计算的左端加权变化，减去加权误差允许量，仍得半径下界。
+分别对两假设的允许增益和时序最小化该变化。跨时刻保留符号。
+本例有正权重的脉冲行仅为 20、60 ms 的假设 1 减 0 和 100 ms 的假设 0 减 1。
+标定约束仍参与。
+
+The pulse lag ranges over each calibrated value ±10 µs. The jump spans
+7.5–10 ms, the cutoff spans 50 ms ±9 µs. Use the reported floating-point
+endpoints. One set of three times and one gain pair applies throughout
+each hypothesis. Check the gain polygon vertices at timing knots. Between
+knots use multilinear interpolation. For the collocated unfiltered step
+the slope lies in [0,M], M = 2000/41 K/s. A single exponential filter
+with minimum time constant τ gives second derivative bounds M/τ in
+time and 4M/τ in lag, as in `panel_hull.error`. With maximum gain g and
+gain change d, subtract at most
+
+```text
+M/(8τ) × (8g Δlag² + d Δjump² + g Δcutoff²)
+```
+
+per unit absolute signed weight, using the largest cell widths. Each
+linear interpolation remainder is bounded by its second derivative
+ceiling times width squared over eight. The other interpolations use
+convex weights. The three step coefficients have absolute sum at most
+2g. Only the middle coefficient multiplies the jump term.
+
+各自脉冲滞后为标定值 ±10 µs，增益跳变为 7.5–10 ms，关断为 50 ms ±9 µs，
+按输出浮点端点计。每个假设在全部读数中共用一套时序和一对增益。
+检查时间节点与增益多边形顶点，格内采用多线性插值。同位直接加热的未滤波
+阶跃斜率在 [0,M]，M = 2000/41 K/s。单指数最短时间常数 τ 下，时间与滞后
+的二阶导数绝对值界分别为 M/τ、4M/τ。各轴线性插值余项按二阶导数界乘最大
+格宽平方再除八，其余轴为凸组合。增益上限 g、增益变化上限 d，三阶跃系数
+绝对值和不超过 2g，仅中项涉及跳变时刻。每单位绝对权重扣除上式。
+
+Default conditional budgets include ±50 ns per pulse sample, about
+1.000075 µK per computed step and 0.090293 nK per calibration column.
+Calibration clocks stay fixed. Relocation uses the earlier 3 ppm peak,
+10 nJ, 9000 and 5510 W/m², 30 mW imbalance and two physical windows.
+Use the longest duration bound from `panel_heater_spill` for every
+reading. A sample shift costs at most g M times its magnitude, since
+positive and negative groups each have total magnitude at most g.
+All numerical error allowances are assumptions, including rounding.
+`remaining_K` encloses the computed lower bound. A nonpositive lower
+bound leaves separation unresolved.
+
+默认脉冲采样偏差 ±50 ns，计算阶跃误差约 1.000075 µK，标定纯响应列误差
+约 0.090293 nK。标定时钟固定。沿用前述 3 ppm 峰值、10 nJ、9000 和
+5510 W/m²、30 mW 半区限额及双物理窗口的功率转移模型。各读数均采用
+最长时段的能量外包。阶跃系数正负两组各自绝对值和不超过 g，采样偏差
+最多按 g M 乘偏差绝对值扣除。数值误差预算均为假设，包含舍入。
+`remaining_K` 包围算得的下界，下界非正时分离仍未决。
+
+In file order the lower bounds are about +0.675, +0.234, +0.666,
++0.717, +0.650 and +0.701 µK. With `--lag-cells 1 --jump-cells 2`
+instead of 2 and 8, the 80 × 40 result is −18.964 µK and unresolved.
+The positive bounds apply separately on each grid, with the stated
+single-lag and patch assumptions. They exclude shared readings at
+20, 60 and 100 ms together with calibration. They cannot establish
+continuum separation or distinguish the hypotheses on the earlier
+10, 55 and 100 ms triple.
+
+按文件顺序，下界约为 +0.675、+0.234、+0.666、+0.717、+0.650、
++0.701 µK。把默认的 2、8 格改为 `--lag-cells 1 --jump-cells 2`，
+80 × 40 下界为 −18.964 µK，未决。正下界仅在各自网格、单滞后及上述斑块
+假设下成立，标定与 20、60、100 ms 已可排除共同观测。无法由此证明连续体
+分离，也无法区分前文 10、55、100 ms 的两个假设。

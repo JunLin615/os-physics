@@ -83,8 +83,11 @@ def fit_samples(record, rows, times):
                 v[2+i] = 1
                 v[4+2*i:6+2*i] = pair
                 samples[t].append(v)
-    for vectors in samples.values():
-        for left, right in permutations(vectors, 2):
+    pulse_rows = {}
+    for t, vectors in samples.items():
+        for l, r in permutations(range(len(vectors)), 2):
+            left, right = vectors[l], vectors[r]
+            pulse_rows[len(constraints)] = (t, l, r)
             constraints.append(([a-b for a, b in zip(left, right)]+[-2], 2*pulse))
     # Express temperature rows and temperature variables in microkelvin.
     # HiGHS only proposes a basis. Keep exact represented coefficients.
@@ -108,7 +111,9 @@ def fit_samples(record, rows, times):
                    for j in range(9))):
         raise ArithmeticError("invalid unscaled dual")
     result = dict(extra_K=_range([x[-1]]), common=x[-1] <= 0,
-                  dual=[(k, str(w)) for k, w in sorted(weights.items())])
+                  dual=[(k, str(w)) for k, w in sorted(weights.items())],
+                  pulse_support=[(*pulse_rows[k], str(w)) for k, w in sorted(weights.items())
+                                 if k in pulse_rows])
     if x[-1] > 0:
         return result
     split = [1-x[0]-x[1], x[0], x[1]]
