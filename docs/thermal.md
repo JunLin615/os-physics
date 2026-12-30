@@ -931,3 +931,28 @@ separately.
 直线，积分只差由质量和均值固定的量，余项内负外正，故相应饱和
 分配达到极值。满窗时解唯一。瞬时控制例此时可以落在可行范围外。
 功率上限需独立物理依据。
+
+### Signed readouts across switches / 跨切换的有符号读数
+
+`os-physics examples/thermal_readout.json --fields readouts`
+
+Each named readout sums endpoint rises times dimensionless `end`
+weights and integrated rises times `integral_per_s` weights (s⁻¹).
+Supply one or both matrices, with segments as rows and nodes as columns.
+The output in K compares impulses at their means (`instantaneous_K`),
+separately bounded measurements (`separate_range_K`) and a common
+history (`range_K`). For a mode with decay rate λ>0, conservation of
+pulse mass makes the integral correction −1/λ times the endpoint
+correction. Both vanish for λ=0 because the mean is fixed too. Propagate
+later weights backwards through each segment before bounding that
+segment's joint correction. Different modes can still overestimate the
+range. This does not enclose floating point error.
+
+本合成例中，热容为 2 J/K，热导从 2 切换至 4 W/K。每个命名通道
+按段（行）和节点（列）给出段末温升权重（无量纲）或温升积分
+权重（每秒），可同时给出。两者相加得到 K。固定脉冲总量时，
+衰减率 λ>0 的积分修正等于段末修正的 −1/λ 倍。零模态因均值
+也固定而两项修正均为零。将后段权重反传后再取界，保留同一脉冲
+在各段的相关性。末温升加散热量除以热容恒为 1 K，分开取界却给出
+约 0.9615 至 1.0385 K。两段末温差约 0.52993 至 0.56322 K。
+跨模态仍可能保守，未包络浮点误差。
