@@ -45,3 +45,27 @@ class ProbeRange(unittest.TestCase):
         for radius in (-1,True,float("nan")):
             with self.assertRaises(ValueError):
                 probe_range(1,1,[[1]],radius)
+
+
+class PixelBudget(unittest.TestCase):
+    def test_unequal_radii(self):
+        from os_physics.guide_face import probe_budget
+        terms = {"k":[[1,-2],[4,1]], "f":[[-1,0],[0,1]]}
+        result = probe_budget(3,5,[[0,1],[3,4]],terms)
+        self.assertEqual(result["corrected"],probe(3,5,[[0,3],[-1,2]]))
+        self.assertEqual(result["radius_m"],[[2,2],[4,2]])
+        bounds = result["magnitude_only"]
+        values = [probe(3,5,[x[:2],x[2:]]) for x in
+                  product((-2,2),(-1,3),(-1,7),(2,6))]
+        self.assertEqual(bounds["active"],(1,4))
+        for key in ("moment_N_m","center_m"):
+            self.assertEqual(bounds["positive_center_m" if key=="center_m" else key],
+                             [(min(v),max(v)) for v in zip(*(r[key] for r in values))])
+        with self.assertRaises(ValueError):
+            probe_budget(1,1,[[0]],terms)
+
+    def test_grazing(self):
+        from os_physics.guide_face import probe_budget
+        result = probe_budget(1,1,[[1]],{"assembly":[[1]]})
+        self.assertIsNone(result["corrected"]["center_m"])
+        self.assertEqual(result["magnitude_only"]["active"],(0,1))

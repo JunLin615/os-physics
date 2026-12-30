@@ -1885,3 +1885,30 @@ error estimate for any solver.
 两模型活动格极值同为 64 和 192，共偏时整行变化，y 中心范围却不同。相切例两者都可能
 零力，有力时共偏中心保持为零，独立误差可达边缘格中心。输入半径
 未由求解误差认证。
+
+### Per-pixel assembly errors / 逐格组装误差
+
+Run `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.guide_ritz_errors --budget`.
+For this exactly assembled axial control, project the stiffness, load,
+triangle, factor, column and product displacement terms through the
+rational pixel integrals. Include the observed integration error of the
+current face calculation. The signed sum must reconstruct every computed
+minus ideal mean. The older original integration is a separate control.
+
+`os_physics.guide_face.probe_budget(width_m, stiffness_N_m3, computed_m, errors_m)`
+takes named signed error grids. It subtracts the sum to recover the
+corrected passive reading. It also sums absolute values **per pixel**
+to bound the reading after discarding signs and correlations. The
+resulting independent box includes all sign choices, and may admit zero
+force even when the exact signed control engages. Centers condition on
+positive force. This is a posterior analysis of the discrete data, not
+a bound on mesh error, contact feedback or uncertain material data.
+The JSON report rounds rational values for display.
+
+对上述轴向对照，用有理格积分投影刚度、载荷、三角存储、因子、响应列及
+乘积的位移误差，再加当前面计算的积分误差。逐格核对有符号总和等于
+计算值减理想值。旧积分另列。函数输入各项有符号误差网格，扣除总和恢复
+理想读数，另在每格求绝对值之和，丢弃符号和相关性后按独立区间计算。
+即使精确有符号结果受力，区间仍可能含零力。中心仅在正力条件下给出。
+只针对本离散数据的后验误差，不含网格、接触反馈和材料不确定性。
+JSON 展示数值已舍入。

@@ -171,6 +171,40 @@ def probe_range(width_m, stiffness_N_m3, means_m, radius_m, *, shared=False):
     cells = [(d,arm[i],arm[j]) for i,row in enumerate(means) for j,d in enumerate(row)]
     lo = [max(Q(),d-radius) for d,_,_ in cells]
     hi = [max(Q(),d+radius) for d,_,_ in cells]
+    return _ranges(cells,lo,hi,scale,shared,radius)
+
+
+def probe_budget(width_m, stiffness_N_m3, computed_m, errors_m):
+    """Bound an ideal passive readout from signed computed-minus-ideal terms.
+
+    Each named term is a full pixel grid. Return the exact correction
+    and the box obtained by retaining magnitudes only, per pixel.
+    """
+    w,k = map(_number,(width_m,stiffness_N_m3))
+    values = np.array([list(map(_number,row)) for row in computed_m],dtype=object)
+    n = len(values)
+    if not n or values.shape != (n,n) or min(w,k) <= 0 or not errors_m:
+        raise ValueError("positive width and stiffness, square grid and error terms required")
+    signed = np.full_like(values,Q())
+    radius = signed.copy()
+    for rows in errors_m.values():
+        delta = np.array([list(map(_number,row)) for row in rows],dtype=object)
+        if delta.shape != values.shape:
+            raise ValueError("each error term must match the pixel grid")
+        signed += delta
+        radius += abs(delta)
+    arm = [w*Q(2*i+1-n,2*n) for i in range(n)]
+    cells = [(d,arm[i],arm[j]) for (i,j),d in np.ndenumerate(values)]
+    lower = values-radius
+    upper = values+radius
+    lo = [max(Q(),v) for v in lower.flat]
+    hi = [max(Q(),v) for v in upper.flat]
+    return dict(error_m=signed.tolist(),radius_m=radius.tolist(),
+                corrected=probe(w,k,values-signed),
+                magnitude_only=_ranges(cells,lo,hi,k*(w/n)**2,False,None))
+
+
+def _ranges(cells,lo,hi,scale,shared,radius):
     total = (sum(lo),sum(hi))
     result = dict(active=tuple(sum(x>0 for x in v) for v in (lo,hi)),
                   force_N=tuple(scale*x for x in total), zero_possible=not total[0],
