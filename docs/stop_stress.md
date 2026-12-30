@@ -1602,3 +1602,60 @@ SciPy 1.18.1 下三次得 2.465×10⁻³¹ m⁴，四次得零，两者解析值
 修正后 C 减 W 的半径差分项按柔度、方差、换号依次约 −1.169×10⁻¹⁷、
 +4.572×10⁻¹⁸、+5.159×10⁻¹⁸ 牛秒。中心值差仍约 +1.114×10⁻¹⁵ 牛秒。
 保留原有输出，按各自源码版本保存快照复算。
+
+### End shear beyond the guide / 支承外端面剪力
+
+```python
+from pathlib import Path
+import json
+from os_physics import solve
+case = json.loads(Path("examples/guide_strip.json").read_text())
+for band in ([0,.005],[.005,.01],[0,.01]):
+    out = solve(dict(case, guide_z_m=band, degree=5, continuum=True,
+                     shear_transfer=True))["continuum"]
+    print(out["impulse_N_s"],out["shear_transfer"])
+```
+
+The optional second continuum estimate needs a whole pixel column
+inside the common guide core. Keep the old trial pressure and add
+Q = b(y) A(z) on the excluded columns, with b = 4 y(W−y)/W².
+Fit nonnegative piecewise constant A to the excluded pixel pressures
+in the face L² norm. Spread the z integral of A evenly across whole
+core columns as B. The extra guide reaction n_y b B and transverse
+contact traction −n_y Q give end shear b t, t = n_y(B−A).
+
+Let F be the integral of t from 0 to z, J the integral of F from z
+to W, a = (x/L)^p and I its integral from x to L. The added symmetric
+stress has nonzero entries
+
+    xx = I b' t − n_x Q,   xy = a b t,   yz = −a' b F,   zz = −a' b' J.
+
+Its divergence vanishes, F vanishes at both ends and the z-normal
+traction is continuous across column interfaces. Project in z with
+piecewise Gauss integration, retain the projection remainder and the
+original pressure's orthogonal remainder in y. Scale Q, added guide
+reaction and added stress together by a fraction in [0,1] minimizing
+the nominal squared pressure radius at each time knot. Keep the slack
+unchanged. Include Q times slack at knots and all cross products over
+each chord. The fractions follow half-window time order from zero.
+The additional result covers the same edge and backing errors. Readouts
+on the parent object still use the original zero-shear trial.
+
+For the synthetic degree-five example the lower strip impulse lower
+estimate rises from 0.0790 to 0.1598 N s. Its z sign remains unresolved.
+With a full strip the added pressure is zero. These are continuum
+estimates under the stated laws, excluding roundoff.
+
+开启 shear_transfer 及 continuum 可同时保留原估计和新增估计。公共支承
+核心至少要容纳一整列像格。在原先舍弃的列上按面积平方误差拟合非负
+附加压力 Q，沿 y 取两端为零的抛物线，沿 z 分列常值。沿 z 积分后
+均分给核心整列，以附加导向反力平衡横向分量。上式 F、J、I 分别从
+0 到 z、从 z 到 W 和从 x 到 L 对 t、F、a 积分。应力对称且散度为零，
+各列间 z 向牵引连续。对 z 分段高斯投影，计入投影余项与原像格压力在
+y 上的正交余项。各时刻同时缩放附加压力、应力和反力，按标称压力球
+半径平方最小选择零到一的比例，按半窗从零起的顺序返回。松弛量不变，
+计入与新增压力的端点乘积和弦内交叉项。边缘和背衬误差同原估计。
+外层传感器读数仍采用原零剪力试场。
+
+合成五次下半片的冲量下界从 0.0790 提至 0.1598 牛秒，z 方向仍未决。
+整片时无额外压力。仅针对指定本构及边界，未计舍入。

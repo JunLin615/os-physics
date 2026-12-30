@@ -63,7 +63,7 @@ def _edge_residual(p, model, guide, span, skew, inner, outer, residual, slip):
 def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, peak_m, fall_m_s2,
           half_window_s, load_N, skew_m, guide_N_m3, guide_z_m, *,
           nu=0., degree=4, pixels=32, panels=32, iterations=40, guide_edge_error_m=None, continuum=False,
-          readouts=None, backing_error=None):
+          readouts=None, backing_error=None, shear_transfer=False):
     """Parabolic normal drive centered at zero. Covers only the stated window."""
     W, K, H, p = width_m, stiffness_N_m3, half_window_s, degree
     model, _ = _model(length_m, W, E_Pa, K, normal, nu, None, None)
@@ -93,6 +93,8 @@ def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, peak_m, fall_m_s2,
             raise ValueError("guide edge errors must leave a positive common strip")
         extra.update(guide_core_m=core, guide_cover_m=cover)
         uncertain = any(errors)
+    if type(shear_transfer) is not bool or (shear_transfer and not continuum):
+        raise ValueError("shear_transfer requires continuum=True and a boolean")
     if readouts is not None and not continuum:
         raise ValueError("readouts requires continuum=True")
     if type(continuum) is not bool or (continuum and p < 3):
@@ -166,7 +168,7 @@ def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, peak_m, fall_m_s2,
         slip = slip.reshape(-1,p+1,p+1)
         slip[:, :2, :2] -= [-skew_m/2, skew_m/2]
         extra["continuum"] = _continuum(
-            p, model, guide_N_m3, core, outer, load_N, H, u, slip, d, moments, variance, readouts, field, backing_error)
+            p, model, guide_N_m3, core, outer, load_N, H, u, slip, d, moments, variance, readouts, field, backing_error, shear_transfer)
     inv = np.linalg.inv(legvander(x,p))
     detached = inv @ (phi @ base.reshape(p+1,p+1) @ phi.T) @ inv.T
     detached[0,0] += pulse[-1]
@@ -184,7 +186,7 @@ def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, peak_m, fall_m_s2,
                 **_summary(2*H*values, radius, W))
 
 
-def _continuum(p, model, guide, core, outer, load, H, u, slip, d, moments, variance, readouts, field, backing_error):
+def _continuum(p, model, guide, core, outer, load, H, u, slip, d, moments, variance, readouts, field, backing_error, shear_transfer):
     """Choose an equilibrated field with zero transverse end shear."""
     from ._guide_stress import elastic, metric, space
 
@@ -240,19 +242,16 @@ def _continuum(p, model, guide, core, outer, load, H, u, slip, d, moments, varia
                                      (bulk+mismatch)[None], variance[None], W, K, None)
     radius = 2*H*np.sqrt(square).mean()*W*np.array([1., W/np.sqrt(12), W/np.sqrt(12)])
     report = _summary(2*H*values, radius, W)
+    if shear_transfer:
+        from ._guide_transfer import transfer
+        if not inside.any():
+            raise ValueError("shear transfer needs a whole column in the common strip")
+        report["shear_transfer"] = transfer(
+            p, model, guide, outer, load, H, u, slip, active, missing, centered, variance,
+            inside, field, x, scale, remainder, backing_error)
     if backing_error is not None:
         report["backing_error"] = dict(backing_error)
-    if report["offset_m"] is not None:
-        # The same pressure error drives force and moment. Test against
-        # arm - c, whose squared mean is W²/12 + c², and solve for c.
-        force, *first = 2*H*values[0]
-        delta = (force-radius[0])*(force+radius[0])
-        offsets = []
-        for moment in first:
-            center = force*moment/delta
-            spread = radius[0]*np.sqrt(moment**2+delta*W**2/12)/delta
-            offsets.append([max(-W/2, float(center-spread)), min(W/2, float(center+spread))])
-        report["offset_m"] = offsets
+    _offsets(report, 2*H*values, radius, W)
     if readouts is not None:
         from ._guide_observation import observations
         report["observations"] = observations(readouts, W, 2*H, q+K*missing/2,
@@ -292,3 +291,17 @@ def _backing(ss,rr,sr,covered,guide,spec):
         upper = np.maximum(lo*ss+rr/lo,hi*ss+rr/hi)+2*sr
     radius = np.sqrt(hi*covered)*spec.get("motion_rms_m",0.)
     return (np.sqrt(np.maximum(0.,upper))+radius)**2
+
+
+def _offsets(report, values, radius, W):
+    if report["offset_m"] is not None:
+        # The same pressure error drives force and moment. Test against
+        # arm - c, whose squared mean is W²/12 + c², and solve for c.
+        force, *first = values[0]
+        delta = (force-radius[0])*(force+radius[0])
+        offsets = []
+        for moment in first:
+            center = force*moment/delta
+            spread = radius[0]*np.sqrt(moment**2+delta*W**2/12)/delta
+            offsets.append([max(-W/2, float(center-spread)), min(W/2, float(center+spread))])
+        report["offset_m"] = offsets
