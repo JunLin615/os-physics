@@ -2565,3 +2565,33 @@ collocation. It does not establish either assumption experimentally.
 保留 20 ppb/s 包络，9.8、9.9、12.3、13 µs 条件余量分别为
 +3.335、+3.217、+0.023、−1.040 µK。末项未决。依赖理想无源热模型
 及加热和测温严格同位，均无实测确认。
+
+### Partial relocation of direct heating / 珠体加热部分转移
+
+Run the last command at e=9.8e-6 with `--spill-fraction 3e-6`
+or `--spill-fraction 4e-6`. Allow this fraction of follow-up power
+to move from the bead onto the shielded face with the calibration
+patch profile. The full difference load f removes 0.1 W from the bead
+and adds 0.05 W on each half. Superpose this error on the collocated
+calculation at the actual gains, clocks and lags. Keep the calibration
+model unchanged.
+
+For a cold difference field T, capacity C, conductance K and load f u,
+completing the square gives d(TᵀCT)/dt ≤ u² fᵀK⁻¹f/2. Bound the
+load form by the relaxed static network above, retaining the signed
+residual bead load. Divide by the bead capacity, integrate to the
+earlier of latest sample and latest cutoff, then take the square root.
+This peak bound also holds after the positive normalized readout
+filter. At 0, 3 and 4 ppm of relocated power the conditional margins
+are +3.335, +0.342 and −0.655 µK. The last case is unresolved. Other
+heat profiles require their own load forms.
+
+上条命令取 e=9.8e-6，增加 `--spill-fraction 3e-6` 或
+`--spill-fraction 4e-6`。允许补测加热的一部分按标定斑块分布
+转移至遮蔽面。完整差载荷 f 在珠体扣除 0.1 W，在两半区各加
+0.05 W。按实际增益、时钟及滞后把该误差叠加于同位计算，标定不变。
+初始差温为零，按上式配方并以松弛静态网络包围载荷二次型，保留
+珠体等效载荷的符号抵消。除以珠热容，积分至最晚采样和最晚停热
+中较早者再开方，正归一化滤波后仍适用。转移比例为 0、3、4 ppm
+时条件余量为 +3.335、+0.342、−0.655 µK。末项未决，其他热源
+分布须另算载荷二次型。
