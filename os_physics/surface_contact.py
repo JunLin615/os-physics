@@ -441,12 +441,24 @@ def _release(shear, trial_change, cap, stiffness):
     offset = np.arctanh(cosine)
 
     def integral(order):
+        if r >= 2:
+            # Isolate the rapid rotation near x=0. Direct quadrature of
+            # 1+r*tanh(offset+r*x) can miss the O(1/r) layer altogether.
+            # Subtract the saturated rate analytically and use t=r*x.
+            # At slip onset 1+r*cosine >= 0, so cosine >= -1/2 here.
+            from scipy.special import expit
+
+            def integrand(t):
+                return 2*np.exp(-order*t/r)*expit(-2*(offset+t))
+        else:
+            def integrand(x):
+                return np.exp(-order*x)*max(0., 1+r*np.tanh(offset+r*x))
+
         value, _, info, *failure = quad(
-            lambda x: np.exp(-order*x)*max(0., 1+r*np.tanh(offset+r*x)),
-            0., np.inf, full_output=True, epsabs=1e-12, epsrel=1e-11)
+            integrand, 0., np.inf, full_output=True, epsabs=1e-12, epsrel=1e-11)
         if failure:
             raise RuntimeError("opening quadrature unresolved, refine contact steps")
-        return value
+        return (1+r)/order-value if r >= 2 else value
 
     return scale*integral(1), scale*remaining*cap*integral(2)
 
