@@ -3869,3 +3869,58 @@ At 14 MPa on 4×1×1, the initial interval is about 0.670–63.464 mm³.
 绝对门槛或相对峰带均可用 peak_bisections 细分。表为同一热杆细分六层
 的等效应力体积（mm³）。4×1×1 的 14 MPa 原区间约 0.670–63.464 mm³。
 固定门槛后网格影响依然明显，不能直接选型。
+
+### One-sided section forces / 固定截面两侧面力
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.layer_sections --emit | os-physics - --fields mechanics/stress_sections
+python -Werror -m benchmarks.layer_sections
+```
+
+In a thermal_overlap solve with mechanics, give each named stress_sections
+entry the target frame, lower_m and upper_m (opposite undeformed corners,
+one equal coordinate and two increasing coordinates), and side. Minus
+takes the limit from smaller coordinates, plus from larger. Both return
+the integral of stress times the **positive** axis unit vector in N in
+xyz order, so subtract the two vectors to check traction continuity.
+mean_stress_Pa uses xx, yy, zz, xy, yz, zx. For the outward force on the
+upper body negate the vector. These are stresses recovered from the
+displacement and source temperature, separate from nodal reactions.
+
+The rectangle is clipped against both tetrahedral grids with rational
+arithmetic on the supplied coordinates. Each polygon contributes its
+area times the affine stress at its centroid (P1 temperature, P1 or P2
+displacement, constant material per element). Incomplete coverage fails.
+Elasticity, temperature transfer in the solve and final sums still use
+floating point. Cost can grow as the product of candidate cell counts.
+No uncertainty bound on the continuum solution follows from coverage.
+
+在 thermal_overlap 的 mechanics 求解中，stress_sections 每个命名测区给出
+目标 frame、未变形矩形的两对角 lower_m 与 upper_m（一坐标相等，另两坐标
+递增）和 side。负号取坐标较小一侧，正号取较大一侧。两侧均按正坐标
+法向给出 xyz 三分量积分力（N），上侧物体外法向力需反号。平均应力
+顺序为 xx、yy、zz、xy、yz、zx，单位 Pa。按输入坐标用有理数对两网格
+裁切，在各多边形重心积分分片仿射应力，覆盖不足报错。仅限逐单元
+常材料、一次热场、一或二次位移。求解与最终数值仍为浮点，代价可达
+两侧候选单元数量之积。结果是恢复应力积分，与节点反力分别报告。
+
+Synthetic rod, interface at x = 10 mm. Full section force along x in N,
+mean xx stress in MPa for the center [2.5,7.5]² and corner [0,2.5]² mm².
+The last column uses the same corner at the clamp x = 0.
+合成热杆界面全截面轴力、中心与角区轴向均应力。每对数值按负侧、正侧排列，
+最后一列为夹持端同角区。冷杆五网格轴向均应力与解析解相差小于 3e−8 Pa。
+
+| grid | full N | center MPa | corner MPa | clamp MPa |
+|---|---|---|---|---|
+| 2×1×1 | 556.34 / 120.71 | 5.135 / 1.357 | 5.923 / 0.620 | 3.108 |
+| 4×1×1 | 340.09 / 333.91 | 3.389 / 3.290 | 3.741 / 2.932 | 5.678 |
+| 2×2×2 | 536.07 / 44.41 | 4.632 / 0.416 | 7.121 / −0.263 | 0.966 |
+| 4×2×2 | 366.83 / 297.27 | 3.500 / 2.786 | 3.659 / 2.459 | 1.411 |
+| 6×2×2 | 345.98 / 343.27 | 3.462 / 3.188 | 3.414 / 3.313 | 2.174 |
+
+Weak balance gives 350 N. Even with temperature knots aligned at six
+axial cells, both integrated traces fall short and the center still
+differs by 0.274 MPa. Keep the local sign unresolved under refinement.
+弱平衡为 350 N。轴向六格对齐热折点后两侧恢复力仍偏低，中心差约
+0.274 MPa。粗网格角区出现反号，不能据此判定局部拉压或空间收敛。
