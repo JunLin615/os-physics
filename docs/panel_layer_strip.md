@@ -221,3 +221,37 @@ grid indication. No assumption about successive step ratios is needed.
 细分 256 份后为正。625 µm 时每段 256 步的插值减连续时间分格示值
 在 [0.44,0.45] µK 内。156.25 µm 时仍达 [7.38,7.40] µK。各档区间
 见上段，无需假设相邻时步变化比例。
+
+## Redistribute saves at fixed count / 固定点数重排保存时刻
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.panel_layer_bound --steps 128 144 --outer .52275 .52405 --parts 8 --denominator 64
+python -Werror -m benchmarks.panel_layer_bound --steps 128 144 --outer .52275 .52405 --parts 8 --denominator 64 --graded
+python -m benchmarks.panel_layer_bound --nx 12 --ny 7 --steps 8 --denominator 4 --graded --emit | os-physics - --fields grid_probes/half/grid_modal/windows,grid_probes/half/windows
+```
+
+For n intervals per phase place heating saves at 100 sin²(πi/2n) ms
+for i=0,…,n. During cooling save at 100+10(i/(n−1))² ms for
+i=1,…,n−1 and at 200 ms. This uses the known 110 ms closing time.
+The last 90 ms has no intermediate saves. To check cancellation,
+phase_absolute_upper_uK adds the heating and cooling absolute bias
+bounds before taking the worst endpoint sensitivity.
+
+每段 n 个区间，加热按上式在两端加密。降温前 n−1 个区间只覆盖
+100–110 ms，最后 90 ms 无中间保存点。该分配依赖已知关窗时刻。
+phase_absolute_upper_uK 先将加热、冷却的误差绝对值上界相加，
+再对灵敏度两端取最大，检查抵消的影响。
+
+Synthetic 156.25 µm layer on 256×20 cells. At 128 steps per phase
+the uniform grid gives [+28.28,+28.60] µK, the graded grid
+[−0.727,−0.715] µK. The graded absolute sum bound still exceeds
+1 µK at 1.106 µK rounded up. At 144 steps it drops below 0.873 µK,
+while the uniform signed interval stays above +22.53 µK. No claim
+for other windows, optimality, spatial error or integration errors
+in the saved temperatures.
+
+合成 156.25 µm 层、256×20 格。每段 128 步，等距 [+28.28,+28.60] µK，
+重排后 [−0.727,−0.715] µK，但分段绝对和上界仍超过 1 µK，向上取整
+为 1.106 µK。144 步后降至 0.873 µK 以下，等距有符号区间仍高于
++22.53 µK。未判断其他窗口、最优性、空间误差或保存温度的推进误差。
