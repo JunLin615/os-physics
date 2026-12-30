@@ -2922,3 +2922,45 @@ and floating-point limitations as above.
 绝对值之和乘段宽的三分之一控制 |P| 的积分。直达路径按每段左端计
 最短距离，反射按最大半径。仅平移时余差为零。两测区均须完全位于
 近端下游。保持上述初场限制，未认证舍入，未测得该分布。
+
+### One shift between calibration clocks / 标定时钟共同偏移
+
+`os-physics examples/type_t_shift.json --fields shift_s,holdouts,joint_shift_s,queries`
+
+Optional terminal_history.shift_s adds one unknown constant in seconds to
+**all** voltage times (including queries and holdouts). Independent terminal
+checks stay on the reference clock. Retain the same terminal EMF speed limit
+and calibration assumptions. No clock rate error is included. Shift intervals
+are closed with rational string endpoints. A holdout reports the subset of
+shifts that also admits that observation. The joint run requires one common
+alignment, gain, offset and terminal path. No holdout is used for the query.
+Use the original fixed-time mode for a two-query contrast.
+
+Split the shift range where a read coincides with a check. The absolute
+time differences are affine on every piece. With h=1/g and z=−b/g,
+each reading still supplies lower and upper affine limits on the terminal
+EMF. Compare every lower limit to every upper limit plus slew times their
+separation. This is sufficient by the same cone-envelope construction.
+Eliminate z by comparing each lower bound to each upper bound, then clip
+a polygon in shift and h. For a query time t add a terminal equality
+R(t)=w−z. Eliminate z and shift to obtain a polygon in h,w and optimise
+the hot EMF y h+w at vertices. Back substitution supplies one alignment
+and terminal trace per extremum. Use short calibration sequences because
+elimination can generate many planes. Rational clipping starts after
+the floating point Type T reference conversion.
+
+The synthetic 25 °C standard at nominal zero, 25.2 °C terminal check at
+zero and 4 µV/s limit exclude all shifts closer to zero than about
+2.03454 s. The two checks on voltage separately admit opposite branches.
+No shift fits both. The query remains about 37.017 to 37.256 °C.
+These are hypothetical calibrations independent of the scored rods.
+
+可选 shift_s 以秒给出共同偏移范围，所有电压时刻加同一偏移，端子
+独立检查时刻不动。保持原电势限速、增益与零偏假设，不含时钟倍率误差。
+每当读取与端子检查相遇就分段，段内绝对时差为仿射函数。各下界不得
+高于任一上界加上限速乘时差，锥包络给出满足这些条件的路径。消去
+零偏变量，按偏移与增益倒数裁剪多边形。查询时加入端子电势等式，
+再消去偏移，求顶点极值并回代。端点以有理数字符串输出，未认证热电势
+换算的浮点误差。约束数可能迅速增长，适用于短标定序列。双次变化量
+仍用固定对齐。示例排除绝对值小于约 2.03454 秒的偏移，两个留出各自
+只容许相反支路，联合无解。查询未使用留出。合成例与已评分杆件无关。

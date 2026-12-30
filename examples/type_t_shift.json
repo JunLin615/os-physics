@@ -1,0 +1,19 @@
+{
+  "kind":"type_t_calibration",
+  "source":"Synthetic voltage logger and independent terminal clock",
+  "reference_C":[20,30],
+  "gain":[1,1],
+  "offset_uV":[0,0],
+  "standards":{"bath":{"hot_C":[25,25],"reading_uV":[0,0]}},
+  "holdouts":{
+    "early":{"hot_C":[25,25],"reading_uV":[8,8]},
+    "late":{"hot_C":[25,25],"reading_uV":[8,8]}
+  },
+  "queries_uV":{"sample":[499,501]},
+  "terminal_history":{
+    "times_s":{"bath":0,"early":2,"late":-2,"sample":1},
+    "shift_s":[-5,5],
+    "checks_s_C":[[0,25.2,25.2]],
+    "slew_uV_s":4
+  }
+}
