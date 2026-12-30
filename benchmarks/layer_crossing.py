@@ -45,12 +45,14 @@ def run(n, heated):
     error = max(abs(a-b) for k, row in points.items()
                 for a, b in zip(row["stress_Pa"], independent[k], strict=True))
     cells = fields["stress_extrema"]["cells"]
-    bands, supported = {}, {}
+    bands, supported, absolute = {}, {}, {}
     for key in ("principal_max", "von_mises_max", "tensor_peak"):
         records = [c["von_mises_max"] if key == "tensor_peak" else c for c in cells]
         bands[key] = [r[key]["near_peak"]["volume_inner_outer_m3"] for r in records]
         supported[key] = [r[key]["near_peak"]["supported_inner_m3"] for r in records]
-    return dict(supported_m3=supported, points=points, recovered_Pa=independent, max_difference_Pa=error,
+        if key != "principal_max":
+            absolute[key] = [r[key]["near_peak"]["absolute_inner_m3"] for r in records]
+    return dict(absolute_m3=absolute, supported_m3=supported, points=points, recovered_Pa=independent, max_difference_Pa=error,
                 bands_m3=bands, analytic_m3=None if heated else reference)
 
 

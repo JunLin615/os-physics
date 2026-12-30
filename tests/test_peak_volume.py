@@ -66,3 +66,24 @@ class PeakVolume(unittest.TestCase):
         for sign, kind in ((1, "tension"), (-1, "compression")):
             inner = _support_volume(np.ones(4), sign*data, np.ones(1), .25, kind)
             self.assertAlmostEqual(inner, 5/32)
+
+    def test_disjoint_opposite_tails(self):
+        from os_physics._thermal_extrema import _support_volume
+        field = np.zeros((4, 6))
+        field[:, 0] = [1., 1., -1., -1.]
+        for kind in ("strain", "tensor"):
+            for allowance, expected in ((0., 0.), (.5, 10/32), (1., 1.), (2., 1.)):
+                volume = _support_volume(np.ones(4), field, np.ones(1), allowance, kind,
+                                         paired=True)
+                self.assertAlmostEqual(volume, expected)
+        with self.assertRaises(ValueError):
+            _support_volume(np.ones(4), field, np.ones(1), .5, "tension", paired=True)
+
+    def test_no_overlap_across_directions(self):
+        from os_physics._thermal_extrema import _support_volume
+        field = np.zeros((4, 6))
+        field[:2, 3] = field[2:, 4] = 1.
+        volume = _support_volume(np.ones(4), field, np.ones(1), .25, "strain", paired=True)
+        self.assertAlmostEqual(volume, 5/32)
+        zero = _support_volume(np.zeros(4), field*0, np.ones(1), 0., "tensor", paired=True)
+        self.assertEqual(zero, 1.)
