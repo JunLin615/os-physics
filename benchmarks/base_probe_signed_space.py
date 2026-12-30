@@ -19,8 +19,10 @@ def point(p, vertex, axis):
     return np.kron(axis, product(np.full(2*p, 2.), y, z))
 
 
-def spectra(p, data, probe):
+def spectra(p, data, probe, *, read=point):
     if p is None:
+        if read is not point:
+            raise ValueError("P1 requires its own point rows")
         for name, sign in (("A", 1), ("B", -1)):
             mirror, vertex, _, gains, _ = CASES[name]
             (_, _, _, regions, _, _, square, _, _, _, _, force,
@@ -38,14 +40,14 @@ def spectra(p, data, probe):
     _, b, _, opposite, _ = CASES["B"]
     if not np.array_equal(gains, np.negative(opposite)):
         raise ValueError("opposite transverse drives required")
-    row = point(p, a, probe["axis"])+point(p, b, probe["axis"])
+    row = read(p, a, probe["axis"])+read(p, b, probe["axis"])
     drive = np.asarray(data["base_m_s2"])*[0., *gains]
     force = -drive @ load.T @ modes
     decay = data["mass_per_s"]+data["stiffness_s"]*square
     yield square, row @ modes, force, decay
 
 
-def study(p):
+def gate_means(p, assembly):
     data = request(False)
     probe = data["relative_probes"]["side"]
     times = data["times_s"]
@@ -57,17 +59,21 @@ def study(p):
     means = np.full(5, Q(), object)
     check = np.zeros(3)
     counts = []
-    for square, row, force, decay in spectra(p, data, probe):
+    for square, row, force, decay in assembly(p, data, probe):
         counts.append(len(square))
         values = reference(square, row, force, times, tau,
                            list(map(str, samples)), 60, decay=decay)
         means += [Q(str(x)) for x in values]
         area = _propagate(square, row, force, times, long, decay, tau, False, integrate=True)
         check += (area[1::2]-area[::2])/(long[1::2]-long[::2])
-    return dict(space="P1" if p is None else "Ritz", p=p, counts=counts,
+    return dict(counts=counts,
                 means_pm=list(map(float, means*10**12)),
                 contrasts_pm=[float((means[i]-means[i-1])*10**12) for i in (2, 4)],
                 long_expm_minus_residues_pm=((check-means[:3].astype(float))*1e12).tolist())
+
+
+def study(p):
+    return dict(space="P1" if p is None else "Ritz", p=p, **gate_means(p, spectra))
 
 
 if __name__ == "__main__":
