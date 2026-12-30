@@ -1,0 +1,58 @@
+{
+  "kind": "fin_delay",
+  "metadata": {
+    "source": "synthetic"
+  },
+  "lead_W_K": [
+    0.00099,
+    0.00101
+  ],
+  "dc_ratio": [
+    1.1161163069730216,
+    1.1161563069730214
+  ],
+  "delay_s": [
+    0.013,
+    0.016
+  ],
+  "resolution_s": 5e-05,
+  "tones": [
+    {
+      "frequency_Hz": 1.0,
+      "ac_ratio": [
+        1.651639,
+        3.645706,
+        1e-06
+      ]
+    },
+    {
+      "frequency_Hz": 2.0,
+      "ac_ratio": [
+        1.191983,
+        6.719828,
+        1e-06
+      ]
+    },
+    {
+      "frequency_Hz": 0.1,
+      "ac_ratio": [
+        1.306988,
+        0.567498,
+        1e-06
+      ]
+    }
+  ],
+  "trial": {
+    "delay_s": 0.0143,
+    "lead_W_K": 0.001,
+    "contact_W_K": 0.01,
+    "lead_capacity_J_K": 0.03,
+    "bead_capacity_J_K": 0.004,
+    "lead_side_W_K": 0.0005
+  },
+  "side_ratio": [
+    0.4,
+    0.6
+  ],
+  "side_cells": 16
+}

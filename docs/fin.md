@@ -1721,3 +1721,38 @@ The original trial still fits. These are separate calibration
 observations and provide no clock estimate for the rod logs.
 合成例 1 和 2 Hz 留下四支，14.3 ms 及其三种整秒平移均可行。
 加入 0.1 Hz 后只余一支，包含原见证。不能据此推断实测杆件时钟。
+
+### Calibration with lateral heat loss / 引线侧散热标定
+
+```sh
+os-physics examples/fin_side.json
+python -c 'import json; a=json.load(open("examples/fin_side.json")); a.update(side_ratio=None,side_cells=1,trial=None); print(json.dumps(a))' | os-physics -
+```
+
+For both `fin_contact` and `fin_delay`, optionally specify
+`side_ratio` as limits on h=H/b for the uniform lead above.
+For the delay search subdivide this interval with `side_cells`.
+Each retained delay cell must have some common lateral-loss cell
+whose outer bounds overlap across frequencies. A trial supplies
+`lead_side_W_K` in W/K, default zero.
+
+For F(z)=√z coth(√z), replace b/g in the DC equation by bF(h)/g
+and the AC line factor by F(h+ix). In the partial fractions
+1+Σ 2z/(π²n²+z) the real part increases with x≥0 at fixed h≥0
+and the complex derivative is bounded by 1/3 for Re z≥0.
+Enclose the DC factor by its endpoint values and enlarge the AC
+disk by one third the cell half-width before inverting at the
+central h. Independent ladder checks use 512 sections.
+
+两个标定入口都可指定均匀引线侧热导与轴向热导比 h 的上下限。
+时偏搜索可再将此区间分格，同一格必须使跨频外界有交。直接代回时
+给出实际侧热导 W/K。直流和交流引线项按上式修正。级数实部关于
+非负 x 严格递增，右半平面导数模不超过 1/3。按端点包络直流因子，
+交流圆盘增加格半宽的三分之一后按中心 h 求逆。另用 512 段链路核对。
+
+This separate synthetic case uses H=0.5 mW/K. With h in [0.4,0.6]
+and 16 cells the retained delay range is inside [14.031,14.594] ms,
+including the 14.3 ms trial. Forcing insulation leaves no branch in
+the prescribed 13–16 ms search. No measured wire loss was supplied.
+独立合成例 H=0.5 mW/K。上述区间 16 格保留 14.3 ms 见证；若强制
+绝热则指定的 13–16 ms 内无解。尚无实测引线热漏。
