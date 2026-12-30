@@ -3785,3 +3785,28 @@ peak, especially near corners.
 均复现 100 mm³，两组装界面应力分量差始终小于 5.4e−7 Pa。只细分横截面
 反而增大两档轴向网格的均方根。末档中心法向跳跃仍约 0.297–0.882 MPa，
 首末热态体积区间不相交。同网格组装相符无法确定峰值，尤其是角点附近。
+
+### Refine the global band on fixed fields / 固定场下细分整体峰带
+
+Supply a nonnegative integer `peak_bisections` with `peak_band_Pa`
+(default depth zero). Only global estimates change. Split each unresolved
+piece at the midpoint of its longest edge in the six-component field
+used by its score, recompute the midpoint score, average child volume
+fractions and intersect with the parent interval. Disjoint estimates
+raise an arithmetic error. Read initial_m3 and evaluated_pieces per
+candidate for positive depth. The latter counts active visits during
+refinement including roots. Work and memory can double per level.
+
+Run `OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.layer_bands`.
+After nine levels, the hot von Mises intervals above shrink to
+0.01121–0.01297 and 0.01126–0.01283 mm³ (36 and 32 visits).
+Each interval refers to one fixed discrete field. The discrepancies
+between mechanical meshes in the preceding table remain.
+
+有 peak_band_Pa 时可给非负整数 peak_bisections，默认零。只细化整体带。
+对区间未闭合的片，在对应六分量场最长边中点二分，重算中点分数，取子片
+体积分数均值与父区间求交。不相交报算术错误。正深度时每个候选格记录
+初始区间和细分访问的活动片数（含根片），时间与内存每层可能翻倍。
+上式九层后，原三、六格热态等效应力带缩至 0.01121–0.01297、
+0.01126–0.01283 mm³，访问 36、32 片。固定离散场的细分无法消除上表
+力学网格变化造成的差异。
