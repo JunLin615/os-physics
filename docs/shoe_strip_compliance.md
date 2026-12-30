@@ -3847,3 +3847,58 @@ control. The calculation does not enforce when slip can produce heat.
 重算分段接触算子。只按整格限制功率均值，接触子段可不受热或接受
 整格热量。指定 --contact-steps 而省去 --power-witness 可作匀功率
 对照。仍未按滑移发热条件限制功率时序。
+
+### Respect work segment times / 按滑移功片段限制发热时刻
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for n in 2 8 16; do
+  python -Werror -m benchmarks.shoe_partner_chronology /tmp/cap855.json --allocation "$n" --panels 8
+done
+```
+
+Return to a fixed saved motion with one contact operator per energy
+bin. Keep each computed positive work segment's own leg interval,
+energy, shoe material point and moving platen region. Normalize the
+segment time to [0,1]. Both fractions of its heat are applied together.
+Allow any nonnegative time measure with unit mass on that interval,
+optionally imposing the mean time from direction_bound (use [0,1] if
+missing). No common power profile or assumed factor of two is used.
+The reference for each allocation count is *its own* uniform bin
+replay using cap-chord placement.
+
+Read a signed load component at a save by backward propagation. For
+each segment use all vertices from overlaying its platen box with the
+refined grid. For fixed position the response to a paired impulse is
+a sum of exponentials g(t). Bound its absolute second derivative by
+summing the largest absolute modal contributions, then use
+|g(t)−chord(t)| ≤ M t(1−t)/2. Bound the chord using the endpoint
+vertex extrema and allowed mean time μ. By concavity, the mean of
+t(1−t) cannot exceed μ(1−μ). For panels > 1, subtract a linear
+function with slope equal to the average endpoint change over
+vertices. Bound the remainder separately on each panel by chord
+bounds, then restore the slope times μ. Also use a zero-slope control
+and intersect. The moving point may switch vertices at any instant.
+without_moment_N omits only the first moment requirement.
+
+changes_N is a signed load difference interval per free component.
+norm_N encloses the maximum absolute component at each save. Bounds
+are conditional on computed masses, geometry, slip and direction
+model. Report over_capacity even where the direction bound is
+available. Neither feasibility of every friction history nor floating
+error, continuous contact, motion feedback or mesh error is certified.
+
+回到固定保存运动和每热格一个接触算子。每个正功片保留本段时域、
+热量、靴体材料点和对面移动区域，两体按同一时刻受热。段内归一化为
+[0,1]，允许任意非负单位质量测度，均值受方向界限制，缺失时取整段。
+不假定各点共用功率曲线，也不用二倍峰值限制。每档对照为同档分配的
+上限弦、格内匀功率结果。
+
+按保存点有符号热载反传，取对面区域与细网格叠加顶点，计入两体同一
+脉冲。逐模态限制响应二阶导数，用上式弦差和均值约束夹住积分。
+细分时另减去顶点平均弦斜率乘时刻，逐段包围余项后加回斜率乘均值，
+再与零斜率界取交。允许任意时刻切换顶点。without_moment_N 仅撤去
+时间一阶矩约束。changes_N 为各自由分量有符号变化，norm_N 为每个
+保存点最大绝对分量范围。仍报告功量比超限数。结果依赖所算热量、
+几何、滑移与方向模型，不保证摩擦历程可实现性，也未包舍入、连续
+接触变化、运动反馈与网格误差。
