@@ -4888,3 +4888,39 @@ any acceptance rule.
 一级与二级取相反残差，最优 [5910.66775,5910.66776] Pa。
 加入第三级后由第三级下界主导，最优 [387877.04469,387877.04470] Pa。
 仅诊断不一致程度，原判据不变。
+
+### Fixed aperture under transverse refinement / 横向局部加密与固定测区
+
+Run `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.layer_transverse`.
+Keep one normal split and the original fitted high-z aperture, including
+its area, two centroid coordinates, radial second moment and zero leakage.
+Bisect the two low-y and two high-z grid intervals, extending those cuts
+through the rod. Refine only the mechanical target. Move the material
+interface and its mesh plane together in the last two solves.
+
+Binary midpoints need not lie on the original triangle diagonals.
+Intersect both face grids in rational barycentric coordinates and integrate
+the original quadratic weight times each affine normal stress on the
+intersection triangles. For reaction work sample that same continuous
+weight at fine P2 nodes. The absolute row sum for replacing the direct
+weight by this nodal interpolant bounds the direct reading change by
+6.05e−9 Pa here. It gives no bound on reaction recovery or continuum error.
+
+| Successive synthetic cases / 依次加入合成算例 | Joint minimum maximum absolute difference / 共权最小最大绝对差 (Pa) |
+|---|---|
+| Original / 原网格 | 0 |
+| Refined / 加密 | 280028.462319 |
+| Refined −10 µm / 加密界面负移 | 280032.952019 |
+| Refined +10 µm / 加密界面正移 | 280032.952019 |
+
+Each case alone permits zero. Values rounded for display, for stored
+fields only. These three interface positions do not bound intermediate
+positions or point peaks.
+
+固定一次法向二分、高 z 端点适配测区、面积、两重心坐标、径向二阶矩和零外泄。
+只改力学网格，低 y 和高 z 各二分两格，切面延伸贯通全杆。后两次同时移动
+材料界面与相应网格平面。浮点中点可能偏离旧对角线，按有理重心坐标裁切两套
+三角形，在交集上积分原二次权与仿射法向应力的乘积。反力虚功按同一权在细网格
+二次节点的值计算。直接应力若改用该节点插值，系数差绝对值和给出改变量上界
+6.05e−9 Pa，未包围反力恢复或连续体误差。各例单独可取零，上表为冻结场共用
+同一权的结果，显示值已舍入。三个界面位置不能包围中间位置，也不代表点峰。
