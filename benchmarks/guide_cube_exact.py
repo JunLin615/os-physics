@@ -11,6 +11,7 @@ import scipy
 
 from os_physics import solve, solid
 from os_physics.elastic_roundoff import decompose
+from os_physics.stop_exact import project, readout
 
 
 def _face():
@@ -87,7 +88,29 @@ def integer_matrix(case):
     return integer_system(case)[0]
 
 
-def _attribution(system, matrix, free, load, displacement):
+def _probe(case, free, terms, faces, direction, arm):
+    """Virtual one-way spring at exact tangency relative to the analytic field."""
+    edges = sorted({tuple(sorted(e)) for cell in case["tetrahedra"] for e in combinations(cell,2)})
+    index = {e:i+len(case["nodes_m"]) for i,e in enumerate(edges)}
+    current = {int(i): Q() for i in free}
+    report = {}
+    for name, values in terms.items():
+        for i, v in zip(free, values, strict=True):
+            current[int(i)] += v
+        total = {}
+        for face in faces:
+            ids = face+[index[tuple(sorted(pair))] for pair in zip(face, face[1:]+face[:1])]
+            xyz = [[current.get(3*i+j, Q()) for j in range(3)] for i in ids]
+            p = project(xyz, direction, [0]*6)
+            arms = [Q(str(case["nodes_m"][i][arm]))-Q(1,200) for i in face]
+            row = readout(Q(1,20000), p, 10**11, arms, depth=5)
+            for key, pair in row.items():
+                total[key] = list(map(sum, zip(total.get(key, (0,0)), pair)))
+        report[name] = {key: list(map(float,pair)) for key,pair in total.items()}
+    return report
+
+
+def _attribution(case, system, matrix, free, load, displacement):
     exact, rhs, u = system
     reference = [[Q(int(k)*10_000_000,720) for k in row] for row in exact[np.ix_(free,free)]]
     labels = [Q(int(k),144) for k in rhs[free]]
@@ -99,7 +122,11 @@ def _attribution(system, matrix, free, load, displacement):
     def maxima(terms):
         return {name: float(max(map(abs,values))) for name, values in terms.items()}
 
-    return dict(max_abs_N=maxima(data["force_terms_N"]), max_abs_m=maxima(data["displacement_terms_m"]),
+    terms = data["displacement_terms_m"]
+    top = [face for face, _ in case["tractions"]]
+    return dict(top_probe=_probe(case, free, terms, top, (0,0,1), 0),
+                side_probe=_probe(case, free, terms, [[1,3,7],[1,7,5]], (1,0,0), 2),
+                max_abs_N=maxima(data["force_terms_N"]), max_abs_m=maxima(data["displacement_terms_m"]),
                 max_error_m=float(max(map(abs,expected))))
 
 
@@ -127,7 +154,7 @@ def check():
         out = solve(case)
     matrix, free = capture["matrix"], capture["free"]
     displacement = np.asarray(out["displacement_m"]+out["mid_displacement_m"]).ravel()[free]
-    split = _attribution(system, matrix, free, capture["load"], displacement)
+    split = _attribution(case, system, matrix, free, capture["load"], displacement)
     delta = matrix-exact*(1.e7/720.)
     zero = exact == 0
     false = (matrix != 0.) & zero
