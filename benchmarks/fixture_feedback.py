@@ -148,7 +148,7 @@ def study(method="Q2", plane=1, layers=1, mechanical_plane=1, mechanical_layers=
           path_m=(.018,.00271,.00041,.020,.00271,.00041), *, depth=2, reverse_z=False,
           trilinear=False, include_temperature=False, initial_delta_K=None,
           heater_W=0., probes=None, mechanical_cooling=False, adjoint=False,
-          project_shoe=False, trace_plane=None, cut_plane=1):
+          project_shoe=False, trace_plane=None, cut_plane=1, weighted=False):
     sizes = plane, layers, mechanical_plane, mechanical_layers, max_steps, cut_plane
     if any(type(n) is not int or n < 1 for n in sizes) or not 0 < tolerance_K < np.inf:
         raise ValueError("expected positive counts and finite positive tolerance")
@@ -170,7 +170,9 @@ def study(method="Q2", plane=1, layers=1, mechanical_plane=1, mechanical_layers=
         raise ValueError("projected shoe requires adjoint return")
     if trace_plane is not None and (type(trace_plane) is not int or trace_plane < 1
                                     or not adjoint or project_shoe):
-        raise ValueError("independent trace requires a positive count and point-sampled adjoint")
+        raise ValueError("independent trace requires a positive count and unprojected adjoint")
+    if type(weighted) is not bool or (weighted and trace_plane is None):
+        raise ValueError("weighted contact requires an independent adjoint trace")
     if probes is not None and not trilinear:
         raise ValueError("probes require Q1 temperature and P2 displacement")
     mesh = _brick if method == "Q2" else _tetra
@@ -200,7 +202,10 @@ def study(method="Q2", plane=1, layers=1, mechanical_plane=1, mechanical_layers=
     trace_shape, trace_map = solid, transfer
     target_plane = lcm(plane, cut_plane)
     if trace_plane is not None:
-        trace_shape, trace_map = trace_basis(counts, trace_plane)
+        if not weighted:
+            trace_shape, trace_map = trace_basis(counts, trace_plane)
+        else:
+            trace_shape = (10*trace_plane, 2*trace_plane, 0)
         result["trace_cells"] = trace_shape[:2]
         target_plane = lcm(target_plane, trace_plane)
     if cut_plane != 1:
@@ -226,7 +231,14 @@ def study(method="Q2", plane=1, layers=1, mechanical_plane=1, mechanical_layers=
                 result["extra_temperature"] = "independent Q1"
             if project_shoe and step == 0:
                 trace_map = shoe_projection(base, area, H[:len(base)], solid, sites)
-            readout = vstack([H[:len(base)], _shoe_readout(shoe, trace_shape, trace_map)], format="csr")
+            if weighted:
+                from .fixture_weighted import average, diagnostics
+                result["extra_temperature"] = "force-weighted Q1"
+                Q, d, pressure, G = average(shoe, force, H[len(base):], trace_plane)
+                conductance = np.r_[2500*area, .4*d]
+            else:
+                G = _shoe_readout(shoe, trace_shape, trace_map)
+            readout = vstack([H[:len(base)], G], format="csr")
         distribution = readout if adjoint else H
         updated = _cool(K, top, distribution, conductance, heater, readout)
         mismatch = float(np.max(abs(updated-temp)))
@@ -234,13 +246,17 @@ def study(method="Q2", plane=1, layers=1, mechanical_plane=1, mechanical_layers=
         result["history"].append(dict(tilt_nrad=tilt, mismatch_K=mismatch,
                                       total_W=power.sum(), extra_W=power[len(base):].sum(),
                                       balance_W=(K[top] @ temp).sum()+np.sum(heater)-power.sum()))
-        if mechanical_cooling:
+        if mechanical_cooling and not weighted:
             result["history"][-1]["fixed_pressure_change_W"] = float(
                 .4*force @ ((readout[len(base):]-H[len(base):]) @ temp))
         if adjoint and (mismatch <= tolerance_K or len(result["history"]) == max_steps):
             result["heat_return"] = "adjoint"
-            result["frozen"] = frozen_forms(K, top, H, readout, conductance,
-                                             len(base), xyz, shoe, power[len(base):])
+            if weighted:
+                result["weighted"] = diagnostics(Q, d, pressure, G, force, H[len(base):],
+                                                  temp+(300.-BATH), shoe)
+            else:
+                result["frozen"] = frozen_forms(K, top, H, readout, conductance,
+                                                 len(base), xyz, shoe, power[len(base):])
         if mismatch <= tolerance_K:
             if include_temperature:
                 result["thermal_delta_K"] = temp.tolist()
@@ -260,6 +276,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cut-plane", type=int, default=1)
     parser.add_argument("--trace-plane", type=int)
+    parser.add_argument("--weighted", action="store_true")
     parser.add_argument("--project-shoe", action="store_true")
     parser.add_argument("--adjoint", action="store_true")
     parser.add_argument("--mechanical-cooling", action="store_true")

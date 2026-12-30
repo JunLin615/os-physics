@@ -1289,3 +1289,60 @@ These synthetic results depend on the stated order of decomposition.
 却为 548.61 µW，对温差贡献最大 2.215 mK，取温项最大 1.830 µK。
 二次型 3.8874e−7 W K，上估 3.8987e−7 W K。m=2、4 合计温差最大
 555.33、138.90 µK。此合成分项结果依赖上述拆分顺序。
+
+## Force-weighted averaging / 接触力加权平均
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.fixture_trace_holdout --weighted --trace-planes 0 1 4 8
+```
+
+Use the common partition above. Zero selects direct P1. For trace factor
+n > 0 let Q be the Q1 shape matrix at the loaded points, f their nonnegative
+forces in N and H the direct P1 readout. The lumped pressure is d = Qᵀ f
+divided by the integrated shape areas on the shoe. At loaded nodes use
+B = diag(d)⁻¹ Qᵀ diag(f) H. Zero-force nodes have no estimate and contribute
+nothing. B averages without negative weights. Return through Bᵀ so the
+extra Robin matrix is 0.4 Bᵀ diag(d) B. Its quadratic form is nonnegative.
+Pressure is recomputed at every iteration. The mechanical solve still
+uses its original stops.
+
+沿用上述公共分区。零档直接取 P1。独立面网格因子 n > 0 时，Q 为
+受力点的 Q1 形函数矩阵，f 是各点非负力（N），H 直接读取 P1。
+集中压力为 d = Qᵀ f 除以鞋面各形函数面积。受力节点用
+B = diag(d)⁻¹ Qᵀ diag(f) H，零力节点无估值、无贡献。B 权重非负。
+通过 Bᵀ 回传，附加散热矩阵 0.4 Bᵀ diag(d) B 半正定。每步重算压力，
+力学限位不变。
+
+For a given temperature excess T over the bath and the same pressure,
+compare 0.4 f (Q B T) with 0.4 f (H T), pointwise in W. Their sums agree
+and unloaded points receive no extra flux. The decrease in the quadratic
+form is 0.4 Σᵢⱼ fᵢ Qᵢⱼ ((H T)ᵢ − (B T)ⱼ)² in W K. This smoothing changes
+moments and can even reverse local flow when the excess changes sign.
+The two-point test at ¼ and ¾ across one cell with 1 N each and excesses
++2 and −1 K gives +0.05 W at the second point instead of −0.4 W.
+
+对同一压力和相对浴温 T，逐点比较 0.4 f (Q B T) 和 0.4 f (H T)
+（W）。总和相同，未受力处无额外热流。二次型减少
+0.4 Σᵢⱼ fᵢ Qᵢⱼ ((H T)ᵢ − (B T)ⱼ)²（W K）。平滑会改变热流
+一阶矩，温差变号时局部热流甚至可反向。单元 ¼ 和 ¾ 处各施 1 N，
+温差 +2 与 −1 K 时，后点由 −0.4 W 变为 +0.05 W。
+
+For uniform pressure (1 N total) and excess x − ½ K in normalized
+shoe coordinates, the endpoint averages shift inward by h/3, h=1/n.
+Interior nodes are exact. For n ≥ 2, integrating both end ramps gives
+absolute redistribution 0.4 h²/3 W and lost form 0.4 h²(1/6 − h/9) W K.
+The synthetic reflected fixture above gives 19.970597 nrad direct,
+19.976320 / 19.972866 / 19.971338 nrad for n=1/4/8. At each final
+iterate the local redistribution is 23.066 / 5.851 / 2.036 µW although
+the net difference at fixed pressure and temperature is below 1e−16 W.
+Neither result bounds the coupled continuum error. The 20 nrad decision
+remains unresolved.
+
+均压（总力 1 N）、鞋面归一化温差 x − ½ K 时，端点平均向内移动
+h/3，h=1/n，内点精确。n ≥ 2 时积分两端线性差，绝对重分配量为
+0.4 h²/3 W，二次型减少 0.4 h²(1/6 − h/9) W K。上述合成反向算例
+直接取温为 19.970597 nrad，n=1/4/8 为 19.976320 / 19.972866 /
+19.971338 nrad。各自末步固定压力与温度，净差不足 1e−16 W，
+局部重分配绝对值之和却达 23.066 / 5.851 / 2.036 µW。未约束连续体
+耦合误差，20 nrad 判断仍未决。
