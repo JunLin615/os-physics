@@ -777,3 +777,29 @@ The result estimates impulse for interpolated temperatures only.
 反转例 4.125–4.625 s 一段即得 0.165094 N s，因为窗内合力恰为二次。
 活动集变化后未必成立。浮点拟合、极窄时窗、装配和空间漏检仍有限制，
 仅为插值温度下的冲量估计。
+
+### Overlapping windows / 重叠时窗
+
+`python -m benchmarks.stop_overlap` places two independent bars under a
+common sampled stop. The detached parabolas peak at 4.375 and 4.625 s,
+both with 0.25 s half width. The combined loaded interval is 4.125–4.875 s.
+The reference impulse is 0.312772 N s. One and two panels over the union
+give 0.304727 and 0.322405 N s. Three panels align with both internal
+events. Four lose that alignment.
+
+With `window_panels`, specify positive `window_cut_s` to use interior
+entries and exits of individual detached samples as extra cuts. Within
+each union interval, take cuts in increasing order at least that far
+from the previous accepted cut and the right end. Retain both outer
+ends even for a shorter isolated interval. At 10 ns spacing the two
+interior cuts recover the reference with one panel per piece. This
+spacing is a sampling choice. A coupled sample can switch at a different
+time from its detached prediction.
+
+两根独立杆共用一个限位组，峰值在 4.375 和 4.625 s，半宽均为
+0.25 s。并集内一段和两段冲量分别约 0.304727 和 0.322405 N s，
+参照为 0.312772 N s。三段恰好对齐内部事件，四段又错开。
+使用 window_panels 时可给正的 window_cut_s，按时间顺序加入各脱开
+采样点进出时刻，与已采纳的前一切点及右端点至少间隔该秒数。
+即使孤立短窗小于该间隔也保留两端。本例取 10 ns，每片一段恢复参照。
+此参数仅用于选点，耦合后的局部换集时刻可能不同。
