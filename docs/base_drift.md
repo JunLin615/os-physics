@@ -5567,3 +5567,68 @@ diagnostics on used synthetic inputs, without a new validation trial.
 线性三角面，任意离散历程都会给零，不能用该零值证明传播准确。即使
 取全模态，忽略舍入时末窗两组中至少一组的误差范数不低于差值范数
 的一半。保留原失败，未增留出或实测。
+
+### Independent volume calculation / 独立三维计算
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for k in 2 4 6 8; do
+  python -Werror -m benchmarks.base_probe_arrival_volume --cells "$k"
+done
+python -Werror -m benchmarks.base_probe_arrival_volume --cells 8 --extra 64
+python -Werror -m benchmarks.base_probe_arrival_volume --cells 4 --order 8
+python -Werror -m benchmarks.base_probe_arrival_volume --cells 6 --order 6
+```
+
+Check the same two mixed contrasts independently of the tetrahedral
+modes. Use 2k × k × k degree-p Lobatto cells with diagonal mass M and
+the same line forms as the plane calculation. In relative coordinates
+apply the negative base acceleration on all free nodes. Common initial
+memory cancels. For G the line quadrature times derivative, put B=G+Gᵀ
+(endpoint signs), S=G−Gᵀ. Each mixed stiffness block before scaling is
+GᵢᵀGⱼ+GᵢGⱼᵀ=(BᵢBⱼ−SᵢSⱼ)/2 with products along distinct axes. A test
+assembles two quadratic cubes directly from strains and propagates the
+lagged forced system by matrix exponentials.
+
+Take Ω² as 5 × 640 times the sum of the three largest 1D squared
+wavenumbers. This bounds the spectrum of A=M⁻¹K since squared divergence
+and twice squared symmetric gradient together cost at most five times
+squared gradient. Interpolate the analytic forced, filtered gate means
+at N Chebyshev nodes in 1−2ω²/Ω² and apply the polynomial to I−2A/Ω²
+by recurrence. For θ with ω=Ω sin(θ/2), the cosine propagator has
+cos(kθ) coefficient 2J₂ₖ(Ωt) for k>0. Shift the periodic Bessel integral
+by imaginary magnitude a=acosh(2N/(ΩT)), T=4.735 ms. The coefficient
+is bounded by 2 exp(ΩT sinh a−2ka). Sum from N and double for
+interpolation aliasing. Integrating once to obtain the sine propagator
+and once against each acceleration contributes at most T²/2 times its
+peak magnitude. Positive lag and gate averaging do not increase this
+bound. Multiply by the mass norm of the drive and inverse mass norm of
+each contrast. The reported polynomial error per component excludes
+floating-point evaluation, assembly, spectrum estimation and spatial
+error. Increasing N from 367 to 431 for k=8 changed the means by at
+most 1.9×10⁻²¹ m, which already exceeds the polynomial term.
+
+| k | p | 4.69–4.71 ms, b=53, x,y fm | 4.715–4.735 ms, b=64, x,y fm | Same 同窗 b=53, x,y fm |
+|---|---|---|---|---|
+| 6 | 4 | −542.3,+114.7 | −48.9,+18.1 | −351.1,+164.0 |
+| 8 | 4 | −353.4,+86.5 | −124.9,+28.1 | −323.4,+103.8 |
+| 4 | 8 | −56.7,−176.3 | −128.0,−121.2 | −184.0,−105.6 |
+| 6 | 6 | −108.9,−46.9 | −111.7,+4.6 | −189.8,−38.0 |
+
+Rows two and three keep the same node counts. The early control
+errors are comparable to the later readings. Neither the true mixed
+amplitude nor its sign is resolved. Preserve the seventh failure.
+
+用 2k × k × k 个 p 阶洛巴托元独立核对前节四点差分。沿用平面算例
+的一维形式、对角质量，在自由节点施加基座加速度的相反数，初始示值
+抵消。按上式拆分混合块，另用两个二次立方体直接从应变组装并以
+矩阵指数推进含滞后的受迫系统核查。散度平方加两倍对称梯度平方
+不超过梯度平方的五倍，可取上式频率上限。
+
+在 1−2ω²/Ω² 上对解析模态曝光均值作切比雪夫插值。贝塞尔周期积分
+平移后按上式从 N 项求和，再乘二覆盖插值混叠。积分得到正弦传播核，
+再与加速度卷积，因子为 T²/2 乘峰值。正滞后与曝光平均不放大该界。
+最后乘激励质量范数和差分的逆质量范数。仅计多项式项，不含舍入、
+组装、谱估计及空间误差。k=8 增加 64 个插值点，最大变化约
+1.9×10⁻²¹ m，已大于多项式项。表中第二、三行节点数相同。早窗应为
+零却出现与末窗相近的量级。混合项幅值及符号仍未决，保留第七次失败。
