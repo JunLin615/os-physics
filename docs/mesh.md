@@ -4704,3 +4704,29 @@ rectangle. They apply only to this coefficient constraint.
 横向各两格，2.5 mm 方区在局部对角线上的角至少外泄 5/16，另两角
 至少 1/8。2.5×5 mm 至少 1/16，5 mm 方区可零外泄。各四格时三种
 均可零外泄。未约束区内形状，不能外推到所有非负二次迹。
+
+### Can the centroid also be preserved? / 能否同时保持重心？
+
+Run `OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.layer_centers`.
+Keep bounded Bernstein coefficients and require zero leakage. Remove
+every basis function with positive outside mass. The remaining masses
+can each vary from zero to their full integral. With fixed total mass,
+the possible centroids form a convex polygon, possibly a point or line.
+The ordering of the basis centroids projected onto a direction controls
+both greedy extrema. That ordering can change only at a normal to a
+pairwise difference. Check both support values on every such normal
+and on both axes, which also cover degenerate polygons.
+
+For the 2.5 mm square at four cells per axis the desired centroid
+is (1/4,1/4) in footprint widths from the corner. At the two diagonal
+corners the projected coordinate y+z/3 cannot be below 2/5. The target
+1/3 misses by 1/15. At eight cells all four corners permit both moments.
+This does not settle the stress error.
+
+系数仍限零到一。零外泄要求排除区外积分为正的基函数。其余基函数按
+各自积分限定可分配质量。固定总质量，可行重心形成凸多边形。按方向
+投影排序求两端极值，只有方向垂直于某对重心差时排序才可能改变。
+逐一核对这些法向和两坐标轴，覆盖退化线段与点。横向各四格时，
+2.5 mm 方区在局部对角线两角无法同时保持面积、零外泄及重心。
+以测区宽度为单位，从角向内量得 y+z/3 至少 2/5，目标仅 1/3。
+各八格时四角均可行，仍未确定应力误差。
