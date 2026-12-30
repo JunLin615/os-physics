@@ -536,3 +536,26 @@ Older individual records remain replayable without this directory check.
 is included as `import_loads` in replay_all. Older archives can still be
 checked individually. Their coverage report lists the absent analysis.
 旧归档仍可逐项复算，完整覆盖报告会标明缺少该项。
+
+### Heating under a probe / 探头下的热量分配
+
+```sh
+os-physics --analysis panel_partition studies/panel_partition.json --fields fractions,predictions_K/mid
+python -m benchmarks.panel_record | os-physics --analysis panel_partition - --fields feasible,fractions
+```
+
+The installed analysis takes pure temperature responses in K in the order
+solid, bead, rejected. Use a single unknown split across all named readings.
+The second command regenerates the synthetic inputs from the checkout.
+An edge probe covers half the depth. The 32×8 response model uses 64×16
+synthetic switch and cooling readings with ±0.25 mK allowances. Direct
+heating of the bead can account for 9.638–10.074%. The withheld 50 ms
+rise spans 0.312714–0.313578 K (rounded). These limits assume fixed
+linear responses and exclude model error. Empty feasible sets have no
+fraction or prediction fields. Check feasible before selecting fields.
+
+按固体、探头、未吸收的顺序给出三组纯响应，各时刻共用同一分配比例。
+用关断和冷却两个合成读数限制分配，50 ms 留出预测不参与拟合。温升单位 K，
+输入需使用相同基准。先查 feasible，无解时不给分配或预测。此范围仅适用
+给定线性响应。第二条命令可在检出中重新生成输入。旧的 36 项分析归档
+仍能逐项复算，按当前目录检查时将报告缺少 panel_partition。
