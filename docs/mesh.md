@@ -2595,3 +2595,35 @@ heat profiles require their own load forms.
 中较早者再开方，正归一化滤波后仍适用。转移比例为 0、3、4 ppm
 时条件余量为 +3.335、+0.342、−0.655 µK。末项未决，其他热源
 分布须另算载荷二次型。
+
+### Joint split resolution / 联合拟合所需的分流分辨率
+
+With `--fraction` and `--causal` the preceding runs also report
+`neighborhood.causal.split_boundary`. Restore the common fraction
+radius as the objective. Use the enlarged calibration constraints
+with their split-dependent allowances. Each pair of pulse predictions
+may differ by twice the original reading radius plus both individual
+causal budgets, including spread and relocated power. Require feasible
+primal and dual solutions in rational arithmetic. Below the reported
+minimum the outer set excludes a common reading. At or above it the
+engineering decision remains unresolved because the enlarged set can
+contain unattainable perturbations. A missing verified optimum also
+stays unresolved.
+
+For 0, 1, 2, 3 and 4 ppm of relocated power the three-channel
+boundaries are 45.187, 30.203, 17.312, 4.422 and 0 ppm, rounded.
+Use the exact comparison for decisions close to the boundary.
+
+前述命令同时指定 `--fraction` 和 `--causal` 时，增加输出
+`neighborhood.causal.split_boundary`。恢复以共同分流观测半径
+为目标，保留按分流权重扩大的标定约束。每对补测预测的允许差为
+两倍原读数半径加两项各自因果预算，含滞后间距及功率转移。以有理
+算术核对原问题和对偶问题的可行性。低于最小值时外包可排除共同
+读数，达到或超过时仍未决，因外包可能包含无法实现的扰动。未核实
+最优值时也保留未决。转移 0、1、2、3、4 ppm 功率时，三通道边界
+约为 45.187、30.203、17.312、4.422、0 ppm。临界时按精确比较判断。
+
+At 3 ppm relocation, substituting `--fraction 4e-6` and
+`--fraction 5e-6` into the earlier fixed-radius calculation gives
++32.648 and −44.736 nK, respectively. 转移 3 ppm 时，分别以 4、5 ppm
+固定分流半径回代，条件余量为 +32.648、−44.736 nK。
