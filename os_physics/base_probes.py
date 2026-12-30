@@ -10,22 +10,35 @@ from .sensor_log import reduce_logs
 from .transfer import _project
 
 
-def _means(windows, times, force, q, velocity, square, decay):
+def _means(windows, times, force, q, velocity, square, decay, tau):
     """Integrate each modal displacement locally, restarting the area at a gate edge."""
     means = np.zeros((len(windows), len(square)))
+    filtered = np.zeros_like(means)
     for j, (w2, damping) in enumerate(zip(square, decay)):
         operator = np.array([[0, 1, 0, 0, 0], [-w2, -damping, 1, 0, 0],
                              [0, 0, 0, 1, 0], [0, 0, 0, 0, 0], [1, 0, 0, 0, 0]])
+        slopes = np.diff(force[:, j])/np.diff(times)
+        states = np.zeros((len(times)-1, 5 if tau is None else 7))
+        states[:, :4] = np.column_stack((q[:-1, j], velocity[:-1, j], force[:-1, j], slopes))
+        if tau is not None:
+            operator = np.pad(operator, ((0, 2), (0, 2)))
+            operator[5, 0], operator[5, 5], operator[6, 5] = 1/tau, -1/tau, 1.
+            # The lag runs continuously, including between exposures.
+            for i in range(len(states)-1):
+                states[i+1, 5] = expm(operator*(times[i+1]-times[i]))[5] @ states[i]
         for row, (a, b) in enumerate(windows):
             for i in range(np.searchsorted(times, a, side="right")-1, np.searchsorted(times, b)):
                 left, right = max(a, times[i]), min(b, times[i+1])
-                slope = (force[i+1, j]-force[i, j])/(times[i+1]-times[i])
-                state = np.array([q[i, j], velocity[i, j], force[i, j], slope, 0.])
+                state = states[i]
                 if left > times[i]:
                     state = expm(operator*(left-times[i])) @ state
-                    state[-1] = 0.
-                means[row, j] += expm(operator*(right-left))[-1] @ state
-    return means/np.diff(windows)
+                    state[4::2] = 0.
+                end = expm(operator*(right-left)) @ state
+                means[row, j] += end[4]
+                filtered[row, j] += end[-1]
+    if not np.isfinite([means, filtered]).all():
+        raise ArithmeticError("nonfinite probe response")
+    return means/np.diff(windows), filtered/np.diff(windows)
 
 
 def evaluate(probes, structure, times, force, q, velocity, square, decay, phi):
@@ -39,7 +52,7 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi):
     for name, spec in probes.items():
         if not isinstance(spec, dict) or spec.get("frame") != structure["frame"]:
             raise ValueError(f"probe {name} must use the structure frame")
-        if set(spec)-{"point_m", "axis", "windows_s", "tolerance_m", "frame", "log"}:
+        if set(spec)-{"point_m", "axis", "windows_s", "tolerance_m", "frame", "log", "readout"}:
             raise ValueError(f"unknown probe fields for {name}")
         axis = _array(spec["axis"], (3,), "axis")
         if not np.isclose(np.linalg.norm(axis), 1., rtol=0., atol=1e-12):
@@ -57,12 +70,29 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi):
                    windows_s=windows.tolist(), coverage=coverage, candidates=candidates)
         if "log" in spec:
             row["log"] = reduce_logs(windows, {name: spec["log"]})[name]
+        tau, initial = None, 0.
+        if "readout" in spec:
+            options = spec["readout"]
+            if not isinstance(options, dict) or set(options) != {"tau_s", "initial_m"}:
+                raise ValueError("supply probe readout tau_s and initial_m")
+            tau, y0 = options["tau_s"], options["initial_m"]
+            if (any(np.ndim(x) or np.asarray(x).dtype.kind not in "iuf" for x in (tau, y0))
+                    or not 0 < tau < np.inf or not np.isfinite(y0)):
+                raise ValueError("need a positive finite lag and finite initial reading")
+            tau, y0 = float(tau), float(y0)
+            width = np.diff(windows)[:, 0]/tau
+            initial = y0*np.exp(-windows[:, 0]/tau)*(-np.expm1(-width)/width)
+            row["readout"] = dict(tau_s=tau, initial_m=y0)
         if candidates:
-            means = _means(windows, times, force, q, velocity, square, decay)
+            raw, means = _means(windows, times, force, q, velocity, square, decay, tau)
             for candidate in candidates:
                 shape = phi.reshape(-1, 3, len(square))[candidate["vertices"]]
                 projection = np.einsum("i,j,ijk->k", candidate["weights"], axis, shape)
-                predicted = means @ projection
+                predicted = means @ projection + initial
+                if not np.isfinite(predicted).all():
+                    raise ArithmeticError("nonfinite probe reading")
+                if tau is not None:
+                    candidate["unfiltered_m"] = (raw @ projection).tolist()
                 candidate["predicted_m"] = predicted.tolist()
                 if "log" in row:
                     candidate["predicted_minus_log_m"] = (predicted-row["log"]["readings_m"]).tolist()
