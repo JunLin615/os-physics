@@ -950,3 +950,27 @@ Flipping the diagonal on a synthetic 10 mm square preserves 8.111 µJ
 storage and 3.333 µJ prior loss. Reversal adds 3.667 µJ, matching the
 uninterrupted 7 µJ total. / 合成 10 mm 方片更换对角线，保留 8.111 µJ
 储能和 3.333 µJ 既有耗散。反向新增 3.667 µJ，与连续计算合计 7 µJ 一致。
+
+### Slip times under a spring drive / 柔性驱动滑移起点
+
+```sh
+python -m benchmarks.shoe_drive_events
+```
+
+For constant positive pressures and one linear command ramp, rank the
+patches by contact travel to yield in the ramp direction. Between events,
+multiply contact travel by one plus the sticking stiffness divided by
+drive stiffness to find command travel. Integrate drive force against
+command travel for an independent work check. The synthetic two-patch
+example starts sliding at 428.571 and 1114.286 µs during a 1250 µs ramp.
+One interval reproduces the 11.52 µJ loss but overestimates the sliding
+area integrated over time by 43.7%. With 32 intervals the excess is
+1.7%. Constant-pressure agreement in energy cannot resolve when the heat
+appears. Changes in pressure or opening require separate checks.
+
+恒定正压力、单段匀速驱动时，按沿运动方向到达滑移所需接触行程排序。
+事件间接触行程乘以一加粘着刚度与驱动刚度之比，得到驱动行程。
+按驱动行程积分驱动力，独立检查功。合成双区在 1250 µs 内分别于
+428.571 和 1114.286 µs 开始滑移。单步复现 11.52 µJ 耗散，但滑移
+面积的时间积分偏高 43.7%，32 步仍偏高 1.7%。恒压下能量一致无从
+确定热量出现时间，压力变化或开离还需独立检查。
