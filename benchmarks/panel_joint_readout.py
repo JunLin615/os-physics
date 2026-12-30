@@ -6,6 +6,7 @@ from itertools import permutations
 import json
 
 from os_physics.panel_partition import _range
+from .panel_clock import kernel
 from .panel_common_calibration import rebuild
 from .panel_common_pulse import columns
 from .panel_fraction_readout import CHANNELS, constraints
@@ -18,6 +19,33 @@ def _delayed(fit_json, times, jump):
     """Cache full model inputs across offset and sampling budget sweeps."""
     fit = json.loads(fit_json)
     return [direct_rise(fit, t-jump) if t > jump else 0. for t in times]
+
+
+def _mean(left, right):
+    return [(F(a)+F(b))/2 for a, b in zip(left, right, strict=True)]
+
+
+def _paths(fit, lag, spread):
+    if not 0 <= spread <= lag < float("inf") or not lag+spread < float("inf"):
+        raise ValueError("both lag paths must be finite and nonnegative")
+    return [dict(fit, lag_s=t) for t in (lag-spread, lag+spread)]
+
+
+def _mixed_table(fit, spread):
+    fast, slow = map(rebuild, _paths(fit, fit["lag_s"], spread))
+    return {k: _mean(fast[k], slow[k]) for k in fast}
+
+
+@lru_cache(maxsize=16)
+def _mixed_steps(fit_json, lag, spread, times, jump, cutoff):
+    fit = json.loads(fit_json)
+    paths = _paths(fit, lag, spread)
+    rise = kernel(fit)
+
+    def step(delay):
+        return _mean(*([rise(path, t-delay) if t > delay else 0. for t in times]
+                       for path in paths))
+    return dict(step_K=step(0.), delayed_K=[step(jump), step(cutoff)])
 
 
 def neighborhood(deficit, relative, cap, lag_s, off_s, jump_s, sample_s, step_K):
@@ -40,7 +68,7 @@ def neighborhood(deficit, relative, cap, lag_s, off_s, jump_s, sample_s, step_K)
 def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
           channels=tuple(CHANNELS), jumps=None, step_K=0.,
           lag_position=(1., -1.), off_position=(1., -1.), neighborhood_radii=None,
-          calibration_step_K=0.):
+          calibration_step_K=0., spread_s=0.):
     x, y = records
     if any("pulse" not in d for d in records):
         return dict(unresolved="missing follow-up")
@@ -79,6 +107,15 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                 for v, rhs in constraints(data, 0 if offset is None else offset, channels, reserve,
                                           .0005, minimize_offset=offset is None)]
 
+    nominal = cal["tables_K"]
+    if spread_s:
+        # One symmetric pair of readout paths for both experiments. Keep
+        # the nominal observations but recompute every source column.
+        try:
+            cal = dict(cal, tables_K=[[_mixed_table(d["fits"][i], spread_s)
+                                      for d in records] for i in range(2)])
+        except ArithmeticError as exc:
+            return dict(unresolved=str(exc), spread_s=spread_s)
     rows = calibration_rows(cal)
     calibration_count = len(rows)
     rel = F(p["relative"])
@@ -108,7 +145,7 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
             f = record["fits"][i]
             if any(f[key] != x["fits"][i][key] for key in ("lag_s", "wire_J_K", "depth_contrast")):
                 raise ValueError("different hypotheses")
-            if rebuild(f) != cal["tables_K"][i][j]:
+            if rebuild(f) != nominal[i][j]:
                 raise ValueError("regenerate calibration tables on the same grids")
             r = next((t for t in record["pulse"]["endpoints"][i]
                       if t["lag_s"] == lag and t["off_s"] == cutoff), None)
@@ -116,7 +153,10 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
             fit = json.dumps(dict(f, lag_s=lag))
             times = tuple(p["times_s"])
             try:
-                if r is None:
+                if spread_s:
+                    r = _mixed_steps(fit, lag, spread_s, times, jump, cutoff)
+                    index = 0
+                elif r is None:
                     r = dict(step_K=_delayed(fit, times, 0.),
                              delayed_K=[_delayed(fit, times, jump), _delayed(fit, times, cutoff)])
                     index = 0
@@ -150,6 +190,8 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
     result = dict(offset_K=offset, reserve_K=reserve, channels=list(channels), sample_s=sample_s,
                   sample_penalty_K=_range([penalty]), selected=selected,
                   step_K=step_K, kernel_penalty_K=_range([kernel]))
+    if spread_s:
+        result["spread_s"] = spread_s
     if solution is None:
         # Drop only constraints involving the old objective: either the
         # offset difference (both offsets still individually bounded), or
@@ -197,6 +239,8 @@ if __name__ == "__main__":
     p.add_argument("--reserve", type=float, default=0.)
     p.add_argument("--jump", type=float, default=.01)
     p.add_argument("--jumps", type=float, nargs=2, help="independent jump times (s), overrides --jump")
+    p.add_argument("--spread-s", type=float, default=0.,
+                   help="half separation of two equally weighted readout lags (s)")
     p.add_argument("--step-K", type=float, default=0., help="reserve per follow-up step")
     for name in ("lag", "off"):
         p.add_argument("--"+name+"-position", type=float, nargs=2, default=[1., -1.],
@@ -219,5 +263,5 @@ if __name__ == "__main__":
                                    jump=args.jump, jumps=args.jumps, step_K=args.step_K,
                                    lag_position=args.lag_position, off_position=args.off_position,
                                    neighborhood_radii=args.neighborhood,
-                                   calibration_step_K=args.calibration_step_K),
+                                   calibration_step_K=args.calibration_step_K, spread_s=args.spread_s),
                              allow_nan=False))
