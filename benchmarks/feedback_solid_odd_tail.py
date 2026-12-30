@@ -8,8 +8,8 @@ from .feedback_solid import L, absorb
 from .feedback_solid_film import _scan, kernel
 
 
-def remainder(m, modes, width=.16):
-    """PSD upper matrix for the missing odd-x even-y thermal impedance."""
+def remainder(m, modes, width=.16, *, odd_x=True, odd_y=False):
+    """PSD upper matrix for the missing parity-selected thermal impedance."""
     if (type(m) is not int or m < 1 or type(modes) is not int or modes < m
             or not 0 < width <= 1):
         raise ValueError("positive grid, modes >= m, width in (0,1] required")
@@ -22,7 +22,8 @@ def remainder(m, modes, width=.16):
     y[:, 0] = 1.
     # Each normalized parity-extended cell indicator has squared norm
     # m/width along one axis. Distinct cells have disjoint supports.
-    retained = np.kron(x @ x.T, y @ y.T)
+    odd_gram, even_gram = x @ x.T, y @ y.T
+    retained = np.kron(odd_gram if odd_x else even_gram, odd_gram if odd_y else even_gram)
     missing = (m/width)**2*np.eye(m*m)-retained
     return missing/(100.*L*m*m*np.pi*(2*modes+1))
 
