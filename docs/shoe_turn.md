@@ -1005,3 +1005,32 @@ closing each local work balance. Four happens to align with both yield
 and opening. / 合成算例保持驱动位置并降压，两处各 12.5 µJ 储能
 全部耗散，重新接触后保持弹性。端点平衡法每段 1、2、4 步耗散分别
 为 22.5、33.333 和 25 µJ，局部功均平衡。四步恰好对齐屈服和开离。
+
+### Changing pressure on several patches / 多区变压
+
+```sh
+python -m benchmarks.shoe_drive_rates
+```
+
+For a common linear command and individually affine signed pressures,
+split at every opening or entry. On each closed patch touching a Coulomb
+bound, restrict the elastic shear rate to stay inside the moving cap.
+Balance the sum of force rates with the drive spring, then advance to
+the first new bound. Rates use normalized time, so the force-rate
+residual has units N. The event budget and indistinguishable event times
+can leave an unresolved prefix. Inspect drive work and both spring
+energies via the balance residual. This synthetic calculation takes
+prescribed pressures and a common fixed tangential direction. The
+thermal iteration above still uses endpoint equilibrium.
+
+驱动端线性运动，各区有符号压力分别线性变化。在开离或接触处切段，
+触及库仑边界的闭合区限制弹性剪应力变化率，保持在移动上限以内。
+按力变化率与驱动端平衡，再推进到首次触边。时间已归一化，故变化率
+残差单位为 N。事件预算耗尽或事件时间无法区分时保留未决前缀。
+用平衡残差检查驱动功和两类储能。此合成计算给定压力，共用固定
+切向轴。前述温度迭代仍采用端点平衡。
+
+With the driver held fixed, patch one starts unloading at 250 µs,
+induces sliding on patch two at 357.143 µs and opens at 500 µs.
+Total dissipation is 10 µJ. / 固定驱动端，一区在 250 µs 开始卸载，
+在 357.143 µs 引起二区滑移，500 µs 开离。合计耗散 10 µJ。
