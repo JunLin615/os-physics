@@ -2416,3 +2416,27 @@ near the third mode. These solves test modal truncation at fixed contact,
 without proving spatial convergence or a measured loss model.
 合成面积响应在第三阶附近仍有明显网格差异。这里只检验固定接触切线的
 模态截断，空间收敛与阻尼实测辨识仍未决。
+
+### Mesh and loss together / 空间与阻尼交互
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m benchmarks.fixture_loss_grid
+```
+
+Hold the three top rectangles and 635.18 s⁻¹ mass coefficient fixed.
+Halve the bulk coefficient from 1.02558 µs. For each mesh subtract
+the original full complex response from the changed one, then subtract
+the coarse increment from the fine increment. All components, magnitudes
+and linearization remainders use m/N. At the driven patch at 20 kHz
+the imaginary increment changes sign (+47.46 to −637.92 nm/N).
+The mixed difference has magnitude 713.08 nm/N, versus 0.173 at 10 kHz.
+On the fine mesh, linearizing in loss misses 287.26 nm/N at 20 kHz.
+Inspect both direct solves and modal errors. These are synthetic
+fixed-tangent samples, with no guarantee between frequencies or meshes.
+
+固定三块顶面测区及 635.18 s⁻¹ 质量系数，把体刚度系数从 1.02558 µs
+减半。各格分别用修改后的全阶复响应减去原值，再取细格增量减粗格增量。
+分量、模和线性化余项均以 m/N 报告。20 kHz 施力区虚部增量从
++47.46 变到 −637.92 nm/N，交互差模 713.08 nm/N，10 kHz 仅 0.173。
+细格 20 kHz 损耗线性化遗漏 287.26 nm/N。可复核两次直接求解和模态误差。
+限合成固定切线样点，不外推至频带或连续域。
