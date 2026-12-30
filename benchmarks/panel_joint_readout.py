@@ -1,0 +1,102 @@
+"""Intersect calibration, independent fraction and offset observations and timed pulses."""
+import argparse
+from fractions import Fraction as F
+from itertools import permutations
+import json
+
+from os_physics.panel_partition import _range
+from .panel_common_calibration import rebuild
+from .panel_common_pulse import columns
+from .panel_fraction_readout import CHANNELS, constraints
+from .panel_many import dot, optimize
+
+
+def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
+          channels=tuple(CHANNELS)):
+    x, y = records
+    if any("pulse" not in d for d in records):
+        return dict(unresolved="missing follow-up")
+    p = x["pulse"]
+    for key in ("timestamp_s", "clock_s", "jitter_s"):
+        if x[key] != y[key]:
+            raise ValueError("different clocks")
+    for key in ("cap", "relative", "times_s", "allowance_K", "lag_drift_s", "jump_s"):
+        if p[key] != y["pulse"][key]:
+            raise ValueError("different pulse settings")
+    if any(cal[key] != d[key] for d in records for key in ("allowance_K", "observations_K")):
+        raise ValueError("different calibration observations")
+    if sample_s < 0 or not 0 <= p["relative"] < 1 or min(p["cap"], p["allowance_K"]) < 0:
+        raise ValueError("check pulse allowances")
+    rows = [(v[:-1]+[0]*4+v[-1:], rhs)
+            for v, rhs in constraints(cal, 0 if offset is None else offset, channels, reserve,
+                                      .0005, minimize_offset=offset is None)]
+    rel = F(p["relative"])
+    predictions, selected = [], []
+    for i, sign in enumerate((1, -1)):
+        lag = x["fits"][i]["lag_s"]+sign*p["lag_drift_s"]
+        cutoff = x["timestamp_s"]+sign*x["jitter_s"]
+        if abs(F(cutoff)-F(x["timestamp_s"])) > F(x["clock_s"]):
+            return dict(unresolved="clock incompatible")
+        selected.append(dict(lag_s=lag, cutoff_s=cutoff, jump_s=jump))
+        k = 6+2*i
+        for s in (-1, 1):
+            for index in (k, k+1):
+                v = [0]*11
+                v[index] = s
+                rows.append((v, s+rel))
+            v = [0]*11
+            v[k:k+2] = [s, -s]
+            rows.append((v, F(p["cap"])))
+        for j, record in enumerate(records):
+            f = record["fits"][i]
+            if any(f[key] != x["fits"][i][key] for key in ("lag_s", "wire_J_K", "depth_contrast")):
+                raise ValueError("different hypotheses")
+            if rebuild(f) != cal["tables_K"][i][j]:
+                raise ValueError("regenerate calibration tables on the same grids")
+            r = next(t for t in record["pulse"]["endpoints"][i]
+                     if t["lag_s"] == lag and t["off_s"] == cutoff)
+            matrix = []
+            for (a, b), _ in zip(columns(r, p["jump_s"][i].index(jump)), p["times_s"], strict=True):
+                v = [0]*11
+                v[k:k+2] = [a, b]
+                v[3*i+2] = 1
+                matrix.append(v)
+            predictions.append(matrix)
+    # Each step slope lies in [0,M]. Positive and negative coefficients
+    # both sum in magnitude to max(a,b). A common time shift of the three
+    # terms in a pulse therefore costs at most M max(a,b) per second.
+    penalty = F(sample_s)*F(2000, 41)*(1+rel)
+    radius = F(p["allowance_K"])-penalty
+    for left, right in permutations(predictions, 2):
+        for a, b in zip(left, right, strict=True):
+            rows.append(([l-r for l, r in zip(a, b, strict=True)], 2*radius))
+    solution = optimize(rows, 128)
+    result = dict(offset_K=offset, reserve_K=reserve, channels=list(channels), sample_s=sample_s,
+                  sample_penalty_K=_range([penalty]), selected=selected)
+    if solution is None:
+        return dict(result, unresolved="no verified joint optimum")
+    x, y, b, u, v, c, *gains, cost = solution
+    values = [[dot(r, solution) for r in m] for m in predictions]
+    key = "minimum_offset_allowance_K" if offset is None else "minimum_fraction_allowance"
+    result[key] = _range([cost])
+    return dict(result, offsets_K=list(map(str, [b, c])), gains=list(map(str, gains)),
+                solid_bead_rejected=[list(map(str, r)) for r in ((1-x-y, x, y), (1-u-v, u, v))],
+                common_K=[str((min(r)+max(r))/2) for r in zip(*values, strict=True)])
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("files", nargs=3, help="common calibration and its two pulse files")
+    p.add_argument("--offset", nargs="+", type=float, default=[.00005, .0001, .00015])
+    p.add_argument("--sample", nargs="+", type=float, default=[0., .0000001, .0000005])
+    p.add_argument("--reserve", type=float, default=0.)
+    p.add_argument("--jump", type=float, default=.01)
+    args = p.parse_args()
+    files = []
+    for path in args.files:
+        with open(path, encoding="utf8") as stream:
+            files.append(json.load(stream))
+    for e in [None, *args.offset]:
+        for t in args.sample:
+            print(json.dumps(joint(files[0], files[1:], e, reserve=args.reserve, sample_s=t,
+                                   jump=args.jump), allow_nan=False))
