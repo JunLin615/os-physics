@@ -8,6 +8,7 @@ from scipy.sparse.linalg import splu
 
 from .fixture_cuts import quadrature
 from .fixture_events import consistent, exponential_samples
+from .fixture_dynamic import advance, rest
 from .fixture_feedback import study
 from .fixture_flux import _tetra
 from .fixture_transfer import BATH, GAP, SIZE, _mechanical, _shoe, basis, mesh
@@ -31,7 +32,8 @@ def sample_events(history):
 
 
 def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
-              frozen=False, exponential=False, snapshots=None, max_iterations=12, tolerance_K=1.e-9):
+              frozen=False, exponential=False, snapshots=None, max_iterations=12, tolerance_K=1.e-9,
+              density=None, alpha_per_s=0., beta_s=0., max_updates=16):
     """Iterate pressure with implicit Euler or use frozen cooling and exponential samples."""
     if (mass not in ("lumped", "consistent") or type(frozen) is not bool
             or any(type(k) is not int or k < 1 for k in (steps, max_iterations))
@@ -39,6 +41,11 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
         raise ValueError("expected positive time, counts, tolerance and bath, and known mass")
     if type(exponential) is not bool or (exponential and not frozen):
         raise ValueError("matrix exponential requires frozen cooling pressure")
+    if density is None and (alpha_per_s or beta_s):
+        raise ValueError("damping requires dynamic mechanics")
+    if density is not None and (not 0 < density < np.inf or not 0 <= alpha_per_s < np.inf
+                                or not 0 <= beta_s < np.inf):
+        raise ValueError("positive density and nonnegative damping required")
     if "unresolved" in run:
         return dict(unresolved=run["unresolved"])
     if (run["method"] != "P1" or run["mechanical_temperature"] != "Q1"
@@ -59,10 +66,23 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
     offset = 300.-bath_K
     t = np.asarray(run["thermal_delta_K"])+offset
 
+    initial = {} if density is not None else None
+    previous = candidate = None
+    diagnostics = {}
+
+    def trial(frame):
+        nonlocal candidate, diagnostics
+        candidate, u, diagnostics = advance(initial, previous, frame, density, dt,
+                                            alpha_per_s=alpha_per_s, beta_s=beta_s,
+                                            max_updates=max_updates)
+        return u
+
     def contact(state):
         motion = {}
         tilt = _mechanical("P1", transfer @ (state-offset), settings, run["depth"],
-                           trace=motion, reverse_z=run["reverse_z"], trilinear=True)
+                           trace=motion, reverse_z=run["reverse_z"], trilinear=True,
+                           linearization=initial if previous is None else None,
+                           step=trial if previous is not None else None)
         grid = _shoe(coords, motion, settings["plane"])
         base, area, points, force = quadrature(grid, "P1", counts[0]//10, 12)
         H = basis(points, counts, "P1")
@@ -79,7 +99,16 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
                   bath_K=bath_K, mass=mass, frozen=frozen, steps=steps, duration_s=duration_s,
                   tolerance_K=tolerance_K, stations_m=stations().tolist(), history=rows)
 
+    if density is not None:
+        previous = rest(initial)
+        result.update(density_kg_m3=density, alpha_per_s=alpha_per_s, beta_s=beta_s,
+                      max_updates=max_updates)
+
     def record(step, reaction, **details):
+        nonlocal previous
+        if candidate is not None:
+            previous = candidate
+            details["dynamic"] = diagnostics
         if snapshots is not None:
             snapshots.append(transfer @ (t-offset))
         H, force, _ = law
@@ -98,7 +127,11 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
     for step in range(1, steps+1):
         if exponential:
             t = samples[step-1]
-            tilt, _, _, updated = contact(t)
+            try:
+                tilt, _, _, updated = contact(t)
+            except ArithmeticError as exc:
+                result.update(unresolved=str(exc), failed_step=step)
+                break
             record(step, updated[1].sum())
             continue
         rhs = load+C @ t/dt
@@ -108,7 +141,11 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
             new = t.copy()
             new[free] = splu(A[free][:, free].tocsc()).solve(rhs[free]-A[free][:, top] @ t[top])
             mismatch = np.max(abs(new-guess))
-            tilt, _, _, updated = contact(new)
+            try:
+                tilt, _, _, updated = contact(new)
+            except ArithmeticError as exc:
+                result.update(unresolved=str(exc), failed_step=step, failed_iteration=iteration)
+                break
             if not frozen:
                 law = updated
             residual = ((system+law[2]) @ new-rhs)[free]
@@ -121,6 +158,8 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
         else:
             result.update(unresolved="pressure iteration limit", failed_step=step,
                           last_update_K=mismatch, residual_W=np.max(abs(residual)))
+            break
+        if "unresolved" in result:
             break
     result["sample_events"] = sample_events(rows)
     if "unresolved" not in result:
@@ -140,6 +179,9 @@ if __name__ == "__main__":
     parser.add_argument("--layers", type=int, default=8)
     parser.add_argument("--mechanical-layers", type=int, default=4)
     parser.add_argument("--duration-s", type=float, default=.004)
+    parser.add_argument("--density", type=float, help="dynamic mass density in kg/m³")
+    parser.add_argument("--alpha-per-s", type=float, default=0.)
+    parser.add_argument("--beta-s", type=float, default=0.)
     parser.add_argument("--reverse-z", action="store_true")
     control = parser.add_mutually_exclusive_group()
     control.add_argument("--compare-frozen", action="store_true")
@@ -153,5 +195,6 @@ if __name__ == "__main__":
         for name in ("lumped", "consistent"):
             for fixed in ([False, True] if args.compare_frozen else [args.exponential]):
                 row = transient(source, n, args.duration_s, mass=name, frozen=fixed,
-                                exponential=args.exponential)
+                                exponential=args.exponential, density=args.density,
+                                alpha_per_s=args.alpha_per_s, beta_s=args.beta_s)
                 print(json.dumps(row, allow_nan=False), flush=True)
