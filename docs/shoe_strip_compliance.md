@@ -5000,3 +5000,38 @@ xW 再除以 W，得到同一功下的时间重心界。矩界对 x 的导数是
 第二个合成例的功近似 tanh(2t) 在 0.25 到 0.75 上的积分。独立求积重心约
 0.52460874，128 片条件范围落在 [0.5226639, 0.5265693] 内。输入功按所存值
 精确处理，未计舍入，不证明存在满足此功的物理轨迹。
+
+### Does the saved coordinate fit? / 存储坐标能否落入区间？
+
+From the four-leg reports and motions used by shoe_joint_moment run
+each pair separately.
+
+```sh
+python -Werror -m benchmarks.shoe_position ../insulated.json ../insulated-motion.json
+python -Werror -m benchmarks.shoe_position ../shifted.json ../shifted-motion.json
+```
+
+For the zero-speed y projection, keep one common bound per piece.
+Evaluate the rational path at the midpoint of the admissible time
+means. This diagnostic point need not equal the actual mean.
+Replace it by the stored barycentric box center projected in the
+platen frame, clip negative weights, normalize, then compare with
+the actual floating deposit. The last step includes rounding in
+normalization and dot product. Each change is relative to the preceding
+stage, weighted by the combined work for the moment in J m. The raw
+center and clipped weights need not sum to one.
+
+Counts outside in that order were 0/19/19/17/24 and 0/19/19/22/29.
+Each interval contained some binary64 y. nearest_change_m gives the
+signed shortest change to enter the interval, at most 4.34e−19 m in
+magnitude here. It is a diagnostic only. It does not guarantee a
+simultaneous y, z and time realization or change any stored pulse.
+The 35 pieces without a representable offset in each run remain.
+
+沿用四段报告和对应运动，固定零速 y 投影的逐片联合界。依次检查允许
+平均时刻区间中值处的有理轨迹点、平板坐标系中方向盒中心的直接投影、
+裁去负权、归一化和实际浮点存储。第一点未必等于实际均值。末步包含
+归一和点积的浮点误差。各步相对上一步给出变化，功矩按两体合计功加权。
+方向与中点两组越界片数依次如上。每片都有可表示的 y，最短有符号改变量
+绝对值最大约 4.34e−19 m。不修改原脉冲，也不保证 y、z 与时间能联合
+实现。每组仍有 35 片没有可表示的步内时刻。
