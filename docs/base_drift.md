@@ -3077,3 +3077,48 @@ unresolved and continuum error is outside this comparison.
 另将 z、y 各两窗共同重拟合（不含窗差），最大误差降为 5.486 nm，
 此时已用掉留出数据。各偏差均相对完整有限 Ritz 模型，各向同性截重根
 仍未决，未包含连续体误差。
+
+### Independent base pulse / 独立基座脉冲
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for p in 3 4; do
+  python -Werror -m benchmarks.base_probe_cross_drive --p "$p" --angle-deg 90 --modulus-Pa 480 --limit-m 1e-8
+done
+```
+
+Fix the 480 Pa directional addition along z before either synthetic drive.
+Keep the same tip patch, 5 ms lag and 2–9 and 9–30 ms windows. Each
+error matrix is reduced minus full finite Ritz displacement in metres.
+Rows are y and z. The first column uses the original x,z pulse. The
+independent second column uses only y, rising linearly from zero to
+1 m/s² at 4 ms and falling to zero at 13 ms, then staying zero.
+No direction is fitted. Analytic spatial integrals and floating point
+eigenpairs feed 35-digit ramp residues. Modal terms are summed in double
+precision over omitted modes. Cuts through unresolved clusters are excluded.
+
+For p=4 with eight modes, every first-column entry is within 6 nm,
+yet the first y reading under the new pulse errs by +302.916 nm.
+Including mode nine changes that error to −21.752 nm. For drive
+coefficients of unit Euclidean norm, the largest singular value gives
+the worst Euclidean displacement error in each window. The reported
+witness uses one such pair of coefficients at the worse window.
+This normalization places no common energy constraint on the pulses.
+At 10 nm the first passing count is 71, but 146 fails at 10.386 nm.
+All admissible counts from 147 through 600 pass. At p=3 the analogous
+first and persistent passes are 25 and 131. Both references depend on
+p. These results exclude continuum error and measurement uncertainty.
+
+两组激励之前先固定沿 z 方向的 480 Pa 附加刚度，不拟合方向。沿用同一
+端面测区、5 ms 滞后及 2–9、9–30 ms 两窗。每窗误差矩阵为截断减完整
+有限 Ritz 位移（米），行按 y、z 排列。第一列沿用原 x、z 脉冲，独立
+第二列只沿 y，0 至 4 ms 线性升至 1 m/s²，至 13 ms 线性降为零并保持。
+解析空间积分与浮点特征对送入 35 位斜坡留数计算，用双精度累加遗漏
+模态项，排除未分辨的截簇情况。
+
+p=4 取八阶时第一列各项均在 6 nm 内，但第二列 y 首窗偏差 +302.916 nm，
+纳入第九阶后为 −21.752 nm。两激励系数的欧氏范数取一，每窗最大奇异值
+给出最坏位移欧氏范数，输出最坏窗对应的系数。此归一化未规定等能量。
+10 nm 下首次通过为 71 阶，146 阶又达 10.386 nm，147 至 600 阶中所有
+允许截断均通过。p=3 首次及持续通过分别为 25 和 131 阶。各自参照都依赖
+阶次 p，未含连续体误差和测量不确定度。
