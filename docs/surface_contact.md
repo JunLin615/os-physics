@@ -1997,3 +1997,42 @@ translation_contacts 逐对记录片号及步内起止比例的有理数字符�
 `python -m unittest discover -s tests -p test_contact_motion_path.py`
 includes a synthetic crossing only at 1/3 of a step with clear endpoints.
 合成反例仅在步内三分之一处相交，两端均无交点。
+
+#### Heat deposited before replacement / 换对前两体受热
+
+```python
+from os_physics.contact_history import release_heat
+# row from replace_after_release, two old triangles sharing one diagonal
+heat = release_heat(row, [[0, 1, 2], [0, 2, 3]], [[6, 5, 4], [6, 4, 3]],
+                    [1000., 3000.], [3000., 1000.], conversion=.8)
+```
+
+Model each old contact as two semi-infinite solids initially at the same
+uniform temperature with perfect thermal contact and local 1D conduction.
+Temperature continuity equates both half-space heat-flux convolutions
+with the same inverse-square-root time kernel divided by each material's
+effusivity e = √(k ρ c) in J/(m² K √s). Thus side A receives eA/(eA+eB)
+of the heat even for a variable release rate. Supply e per old triangle,
+and the fraction of fresh dissipation converted to heat. Use only for
+negligible motion relative to the thermal footprint, small diffusion depth
+and negligible lateral spreading. No finite contact resistance or feedback.
+
+Both old node tables must match the original chart vertex for vertex,
+regardless of outward orientation. This correspondence is caller supplied.
+Each side gives sparse `nodes` and `nodal_J` integrated over release.
+Keep the unconverted loss separate. The projection residual compares
+converted energy with the two assembled loads and excludes model and
+quadrature error. No historical loss or new partner receives this pulse.
+
+假定原两体等初温、理想热接触、半无限局部一维导热。两侧表温相同，
+热流与时间差负二分之一次幂卷积后各除以热惯量 e = √(kρc) 相等，
+所以即使释放功率变化，A 侧仍占 eA/(eA+eB)。逐旧片输入热惯量，
+conversion 指新增耗散的转热比例。仅适用相对运动对热斑可忽略、
+扩散层薄且横向扩散可忽略的情形。无有限热阻和反馈。
+调用方保证两侧旧片节点逐列对应原材料图顶点，无须同向外法线。
+各侧按节点编号给出积分热量，另列未转化部分与投影残差，残差不含
+求积及模型误差。旧累计耗散不再计热，新伴体不分此热。
+
+`python -m unittest discover -s tests -p test_release_heat.py` checks
+a 6.25 µJ synthetic release with 2.5 µJ per body and 1.25 µJ unconverted.
+合成对照释放 6.25 µJ，两体各得 2.5 µJ，余 1.25 µJ 未转热。

@@ -321,3 +321,42 @@ def transport(old_m, new_m, old_xyz_m, new_xyz_m, old_axes, new_axes, old_pairs,
                 axes_xyz=old_basis[i].tolist(), shear_xyz_Pa=stress[i].tolist(),
                 slip_m=float(state["slip_m"][i]), dissipated_J_m2=float(state["dissipated_J_m2"][i])))
     return row
+
+
+def release_heat(replacement, faces_a, faces_b, effusivity_a, effusivity_b, *, conversion):
+    """Project release heat into two old bodies with matched P1 footprints.
+
+    Face rows follow old material triangle order on both sides. Columns
+    correspond to the same material chart vertices even if outward normals
+    differ. Supply thermal effusivities in J/(m² K sqrt(s)) per old face.
+    conversion is the common fraction of fresh loss deposited as heat.
+    """
+    if "restart" not in replacement or "unresolved" in replacement:
+        raise ValueError("complete replacement required")
+    if type(conversion) not in (int, float) or not 0 <= conversion <= 1:
+        raise ValueError("conversion fraction must be in [0, 1]")
+    n = len(replacement["partition"]["area_residual_m2"])
+    faces = [np.asarray(ids) for ids in (faces_a, faces_b)]
+    for ids in faces:
+        if (ids.shape != (n, 3) or ids.dtype.kind not in "iu" or ids.min() < 0
+                or np.any(np.diff(np.sort(ids, axis=1), axis=1) == 0)):
+            raise ValueError("three distinct old node indices per face required")
+    e = np.asarray([effusivity_a, effusivity_b], float)
+    if e.shape != (2, n) or not np.isfinite(e).all() or np.any(e <= 0):
+        raise ValueError("positive finite effusivity per old face on both sides required")
+    # Compute each fraction directly, retaining a weak side even if the
+    # other side rounds to unity. Avoid overflowing the sum of effusivities.
+    e = e/e.max(axis=0)
+    share = e/e.sum(axis=0)
+    source = np.zeros((n, 3))
+    for entry in replacement["archive"]:
+        source[entry["source"]] += entry["source_nodal_J"]
+    sides = []
+    for ids, fraction in zip(faces, share):
+        nodes, indices = np.unique(ids.ravel(), return_inverse=True)
+        loads = np.bincount(indices, weights=(source*(conversion*fraction[:, None])).ravel())
+        sides.append(dict(nodes=nodes.tolist(), nodal_J=loads.tolist(),
+                          fraction=fraction.tolist(), total_J=float(loads.sum())))
+    loss = replacement["release_J"]
+    return dict(a=sides[0], b=sides[1], release_J=loss, unconverted_J=(1-conversion)*loss,
+                projection_residual_J=conversion*loss-sides[0]["total_J"]-sides[1]["total_J"])
