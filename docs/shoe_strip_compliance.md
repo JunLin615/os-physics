@@ -3453,7 +3453,7 @@ u 变到 v，重心晚于 t 要求 (x−t)C(x)g(x) 的积分为正。取左侧 l
 
 ```sh
 python -Werror -m unittest test_partner_shared_support
-python -Werror -m unittest test_partner_common_heat.CommonHeat.test_exchange_at_identical_uncertain_deposits
+PYTHONPATH=.:tests python -Werror -m unittest test_partner_common_heat
 ```
 
 For pairs with identical per-bin error radii inspect shared_support.
@@ -3464,23 +3464,37 @@ difference. The returned shared_error_J gives one rounded maximizing
 perturbation per bin. strict_reduction compares supports before rounding.
 This check assumes the supplied thermal response rows.
 
-The second command retains a known failure. At the two perturbed nodes
+The original static versus moving test cannot show strict reduction. At the two perturbed nodes
 the static gain differences are positive in both bins, the moving
 ones negative. Thus the same admissible perturbation maximizes moving
 exchange and minimizes static exchange. The two supports coincide at
 about 1.686574e−7 J. The original strict less-than comparison against a
-forward replay can pass or fail from rounding alone. No tolerance or
-historical criterion was changed.
+forward replay can pass or fail from rounding alone. [Historical failure](https://github.com/JunLin615/os-physics/issues/78#issuecomment-8222487579)
+at 1d0e4bd and 1655c4e on stack A, 1.6865737853915844e−7 J was
+not less than 1.6865737853915756e−7 J. At 5b04d80 rerun the old test
+with the same name to inspect the platform-dependent result.
+
+The corrected test enumerates all four vertices with exact rational
+arithmetic on the stored gains and requires equality. For a separate
+1 mm versus 2 mm stroke both differences are negative per bin.
+A joint choice must sacrifice one extremum, so strict reduction holds
+(7.47615e−8 versus 2.62322e−7 J). Check strict inequality both exactly
+and in forward replay. All previous replay tolerances remain in force.
 
 逐格误差半径相同的轨迹对可查 shared_support，否则为空。从各误差
 下限起按增益降序填至总和为零。对已算二进制数值及其差使用精确分数，
 shared_error_J 给出各格舍入后的一个极值扰动，strict_reduction 在舍入前
 比较支持值。结论以给定热响应行为条件。
 
-第二条保留已知失败。两个受扰节点的增益之差在静止轨迹两格全正，
+原静止与移动对照的严格缩减不成立。两个受扰节点的增益之差在静止轨迹两格全正，
 移动轨迹两格全负，同一扰动能让移动换热最大、静止换热最小。
 两种半径相等，约 1.686574e−7 J。原正向复算的严格小于判断可仅因
-舍入而通过或失败，原判据及容差均保留。
+舍入而通过或失败。历史失败 1d0e4bd、1655c4e 的 A 栈正向极差
+1.6865737853915844e−7 J 不小于独立半径 1.6865737853915756e−7 J。
+5b04d80 可按原名复算。现用已存增益的精确分数枚举四顶点，要求相等。
+另取行程 1 和 2 mm，两轨迹每格列差均负，共享扰动不能同时取相反
+极值，精确枚举及正向复算均须严格缩减（约 7.47615e−8 对
+2.62322e−7 J）。原复算容差不变。
 
 ### Does excess work explain the force width? / 超额功能解释力范围吗？
 
