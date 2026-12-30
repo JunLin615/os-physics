@@ -14,7 +14,8 @@ from .fixture_mass_rk import model
 from .fixture_mass_space import in_plane, remesh
 
 
-def joint(mass, stiffness, damping, load, probes, duration, gate, alpha, tolerance, *, material=None):
+def joint(mass, stiffness, damping, load, probes, duration, gate, alpha, tolerance, *,
+          material=None, observers=(None, None)):
     """Scale the damped-minus-baseline increment by alpha times the ramp duration."""
     k = .5*(stiffness+stiffness.T)
     c = .5*(damping+damping.T)
@@ -45,14 +46,14 @@ def joint(mass, stiffness, damping, load, probes, duration, gate, alpha, toleran
     if not sol.success:
         raise ArithmeticError(sol.message)
     base = estimate(sol, mass, k, c, load, probes, duration, gate, transfer_rate=alpha,
-                    driver=extra, affine=affine)
+                    driver=extra, affine=affine, observe=observers[0])
     delta_path = SimpleNamespace(t=sol.t, sol=lambda x: scale*sol.sol(x)[2*n:])
 
     def forcing(x):
         return -alpha*(mass @ (sol.sol(x)[n:2*n]/duration))
 
     delta = estimate(delta_path, mass, k, c+alpha*mass, np.zeros(n), probes, duration, gate,
-                     driver=forcing, affine=affine)
+                     driver=forcing, affine=affine, observe=observers[1])
     for key, record in delta.items():
         record["base_velocity_nrad"] = base[key]["transfer_nrad"]
         record["combined_radius_nrad"] = record["radius_nrad"]+record["base_velocity_nrad"]

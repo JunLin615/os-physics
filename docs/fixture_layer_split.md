@@ -2251,3 +2251,58 @@ needs verification on the evolving solution.
 0.31442–0.31460 mm²，乘以 10¹² N/m³ 后包络积分 15.225–16.226 µN。
 下限只针对包络。实际运动可能不改变活动面积，余项也可能为零。
 此合成计算不含舍入、初始平衡和网格误差。位移假设仍需对演化解核验。
+
+### Propagation through moving contact / 演化接触的误差传播
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.fixture_mass_tube --width-nm .1 --levels 1
+python -Werror -m benchmarks.fixture_mass_tube --width-nm .15 --levels 48
+```
+
+Keep the preceding affine material and assume an exact static reference
+and exact initial tangent. Compare the *moving* unilateral stop solutions
+with the reconstructed frozen-contact baseline and damped-minus-baseline
+motions. Within a trial width d the scalar remainder above is 1-Lipschitz
+in u and vanishes outside the switchable band. With its area bounded by
+A, let S = 10¹² A in N/m. Bound every normal evaluation in the inverse
+mass norm by g, the largest dual norm of the subdivided P2 Bernstein rows.
+Bound the reconstructed normal motion by U on each time piece using
+degree-seven Bernstein coefficients in time and those same spatial rows.
+
+For mass-norm displacement error P and energy norm E (including velocity),
+front-load all local residual and jump allowances at the left endpoint.
+Then propagate the positive comparison system P′ = E,
+E′ = g S (U + g P) by the constant-coefficient hyperbolic solution.
+For the difference path, use its own U, P and E and add α times the
+baseline end-of-piece energy bound to E′ to cover the velocity forcing.
+Accept a piece only when the sum of U + g P for both paths is strictly
+below d. This rules out a first exit by continuity, including within the
+piece. Use the final P on each clipped piece to bound its mean error.
+Only moving_radius_nrad includes these terms. Other radii still describe
+the frozen-contact time comparison.
+
+The single 0.1 nm trial fails. With 48 widths up to 0.15 nm the required
+width is at most 0.12347 nm. In 10⁻⁶ nrad the area change is
+80.138 ± 40.328, pitch 2.695 ± 4.131 and point 0.175 ± 181.492
+(rounded). Only the area separates from zero here. The conditional
+estimate excludes spatial discretization, cut assembly including the
+initial tangent, equilibrium and rounding errors. All inputs are synthetic.
+
+沿用温变材料，假设静力参考和初始切线精确。将演化单边接触解与冻结
+接触的基准和阻尼差重建轨迹比较。试探宽度 d 内，标量余项对 u 的
+利普希茨常数为 1，可切换带外为零。面积上界为 A，令 S = 10¹² A，
+单位 N/m。取细分 P2 伯恩斯坦行向量的最大逆质量范数 g，包围处处
+法向取值增益。结合各时间段七次伯恩斯坦系数得重建法向位移上界 U。
+
+以 P 表示位移误差的质量范数，E 表示含速度的能量范数。把各段局部
+残差和跳跃额度提前至段首，再由双曲函数精确传播比较方程 P′ = E，
+E′ = g S (U + g P)。差轨迹使用自身的 U、P、E，另给 E′ 加上 α 乘
+基准段末能量界，计入速度驱动。两条轨迹的 U + g P 之和严格小于 d
+才接受该段，从连续性排除段内首次越界。用截窗各段末 P 界定均值误差。
+仅 moving_radius_nrad 含上述各项，其他半径仍针对冻结接触的时间误差。
+
+单档 0.1 nm 未决。48 档至 0.15 nm 时所需宽度至多 0.12347 nm。
+单位 10⁻⁶ nrad，面读数差约 80.138 ± 40.328，俯仰 2.695 ± 4.131，
+点差 0.175 ± 181.492，只有面读数可定号。条件估计不含空间离散、
+含初始切线的裁切组装、静力平衡及舍入误差。全部为合成输入。
