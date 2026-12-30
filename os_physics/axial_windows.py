@@ -5,6 +5,44 @@ from .axial_profile import solve as profile
 from .type_t import solve as junction, _finite, _bounds
 
 
+def _response(guard, width, lag, weights):
+    """Minimum average of a delayed first-order step on uniform aperture knots."""
+    if weights is None:
+        return -math.expm1(-guard/lag) if lag else 1.
+    if not isinstance(weights, list) or len(weights) < 2:
+        raise ValueError("give at least two late aperture weights")
+    for x in weights:
+        _finite(x)
+    if min(weights) < 0 or max(weights) == 0:
+        raise ValueError("nonnegative late weights with positive integral required")
+    if not lag:
+        return 1.
+    step = width/(len(weights)-1)
+    z = step/lag
+    # Mean of 1-exp(-z*u) under densities 2(1-u) and 2u.
+    if z < .25:
+        def response(right):
+            total = 0.
+            term = 1.
+            for k in range(1, 15):
+                term *= -z/k
+                total -= 2*term/(k+2)/(1 if right else k+1)
+            return total
+        left, right = response(False), response(True)
+    else:
+        inv = 1/z
+        mass = -math.expm1(-z)*inv
+        moment = (mass-math.exp(-z))*inv
+        left, right = 1-2*(mass-moment), 1-2*moment
+    peak = max(weights)
+    scale = [w/peak for w in weights]
+    pieces = []
+    for i, (a, b) in enumerate(zip(scale, scale[1:])):
+        age = (guard+i*step)/lag
+        pieces.append(-(a+b)*math.expm1(-age)+math.exp(-age)*(a*left+b*right))
+    return math.fsum(pieces)/math.fsum(a+b for a, b in zip(scale, scale[1:]))
+
+
 def solve(*, source, probes, time_s, initial_K, alpha_per_K, gap_m,
           compensation_C, error_K=0., terminal_error_K=0., lag_max_s=0., clock_error_s=0.):
     """Assume monotone heating, matched initial junctions and nonnegative apertures."""
@@ -50,9 +88,9 @@ def solve(*, source, probes, time_s, initial_K, alpha_per_K, gap_m,
             hot = junction(terminal[j]+sign*terminal_error_K, compensation_C,
                            indicated_C=code+sign*error_K)["hot_C"]+273.15
             if j:
-                retained = -math.expm1(-guard/lag_max_s) if lag_max_s else 1.
+                retained = _response(guard, end-start, lag_max_s, probe.get("late_weights"))
                 if retained == 0:
-                    raise ValueError("positive late guard required with uncertain nonzero lag")
+                    raise ValueError("need positive late guard or known aperture for nonzero lag")
                 attenuation.append(retained)
                 hot = initial_K+(hot-initial_K)/retained
             corners.append(hot)
