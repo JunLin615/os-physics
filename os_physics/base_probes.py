@@ -69,7 +69,26 @@ def _forcing(times, force, b):
     return impulse, values.max(axis=0)
 
 
-def _truncation(windows, times, candidate, axis, nodes, tail):
+def _tail_motion(windows, times, force, square, decay, projection):
+    """Control motion lost to discarded modes, before or after a common lag."""
+    # Differentiating the modal ODE gives the same oscillator driven by
+    # F', with initial velocity F(0). Bound the energy of that oscillator.
+    omega = np.sqrt(square)
+    impulse, peak = _forcing(times, force, times[-1])
+    variation = abs(force[0])+abs(np.diff(force, axis=0)).sum(axis=0)
+    speed = np.minimum(impulse, variation/omega)
+    acceleration = np.minimum(variation, peak+(decay+omega)*impulse)
+    displacement = np.minimum(impulse/omega, (peak+acceleration+decay*speed)/square)
+    # Either integrate the velocity against a linear gate weight or
+    # divide the difference of a gate mean and endpoint by the width.
+    edge = np.minimum(speed/2, 2*displacement/np.diff(windows)) @ projection
+    v, a = float(speed @ projection), float(acceleration @ projection)
+    if not np.isfinite(edge).all() or not np.isfinite([v, a]).all():
+        raise ArithmeticError("nonfinite omitted motion bound")
+    return dict(each_endpoint_m_s=edge.tolist(), speed_m_s=v, acceleration_m_s2=a)
+
+
+def _truncation(windows, times, candidate, axis, nodes, tail, window_bounds):
     square, decay, force, free, vectors = tail()
     weights = np.zeros((nodes, 3))
     weights[candidate["vertices"]] = np.outer(candidate["weights"], axis)
@@ -84,7 +103,10 @@ def _truncation(windows, times, candidate, axis, nodes, tail):
         bounds.append(float(projection @ np.minimum(impulse/omega, integral/(b-a))))
     if not np.isfinite(bounds).all():
         raise ArithmeticError("nonfinite modal truncation bound")
-    return dict(omitted_count=len(square), bound_m=bounds)
+    result = dict(omitted_count=len(square), bound_m=bounds)
+    if window_bounds:
+        result["window_bounds"] = _tail_motion(windows, times, force, square, decay, projection)
+    return result
 
 
 def _memory_bounds(a, b, initial):
@@ -221,7 +243,7 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
                                                           decay, projection, y0)
                 if truncation:
                     candidate["truncation"] = _truncation(windows, times, candidate, axis,
-                                                          len(phi)//3, tail)
+                                                          len(phi)//3, tail, window_bounds)
                 if "log" in row:
                     candidate["predicted_minus_log_m"] = (predicted-row["log"]["readings_m"]).tolist()
         results[name] = row

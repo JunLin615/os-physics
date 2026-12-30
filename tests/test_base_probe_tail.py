@@ -47,3 +47,45 @@ class OmittedModes(unittest.TestCase):
             self.assertEqual(point["count"]+point["truncation"]["omitted_count"], 24)
             for changes in point["relative_to_full"].values():
                 self.assertTrue(np.all(np.abs(changes) <= point["truncation"]["bound_m"]))
+
+    def test_missing_derivatives_and_window_changes(self):
+        data = request()
+        probe = data["relative_probes"]["side"]
+        del probe["log"]
+        windows = np.array([[.004, .011], [.011, .033], [0., .1]])
+        shifts = np.array([[.0001, -.0001], [.0001, .0001], [.0001, -.0001]])
+        probe.update(truncation_bound=True, window_bounds=True)
+
+        def point(n, w):
+            probe["windows_s"] = w.tolist()
+            result = run(dict(data, count=n), "base_history")
+            return result["relative_probes"]["side"]["candidates"][0]
+
+        for filtered in (False, True):
+            if filtered:
+                probe["readout"] = dict(tau_s=.005, initial_m=40e-9)
+            reduced, full = point(2, windows), point(3, windows)
+            tail = reduced["truncation"]["window_bounds"]
+            self.assertAlmostEqual(tail["speed_m_s"], .01)
+            self.assertAlmostEqual(tail["acceleration_m_s2"], 2.)
+            self.assertEqual(full["truncation"]["window_bounds"]["each_endpoint_m_s"], [0.]*3)
+            gradients = [np.array(x["window_bounds"]["endpoint_derivatives_m_s"])
+                         for x in (full, reduced)]
+            edge = np.array(tail["each_endpoint_m_s"])
+            self.assertTrue(np.all(abs(gradients[0]-gradients[1]) <= edge[:, None]))
+            change = np.subtract(point(3, windows+shifts)["predicted_m"], full["predicted_m"])
+            u, v = shifts.T
+            acceleration = tail["acceleration_m_s2"]+reduced["window_bounds"]["acceleration_m_s2"]
+            allowance = edge*(abs(u)+abs(v))+acceleration*(u*u+u*v+v*v)/6
+            self.assertTrue(np.all(abs(change-(gradients[1]*shifts).sum(axis=1)) <= allowance))
+
+    def test_missing_initial_acceleration(self):
+        data = request()
+        del data["acceleration_logs"]
+        data["base_m_s2"] = [[0., 0., 1.], [0., 0., 1.]]
+        probe = data["relative_probes"]["side"]
+        probe.update(truncation_bound=True, window_bounds=True)
+        result = run(dict(data, count=2), "base_history")
+        tail = result["relative_probes"]["side"]["candidates"][0]["truncation"]["window_bounds"]
+        self.assertAlmostEqual(tail["acceleration_m_s2"], 1.)
+        self.assertAlmostEqual(tail["speed_m_s"], 1/np.sqrt(12000.))
