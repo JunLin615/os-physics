@@ -200,3 +200,40 @@ This run is now used. The same apparatus can share systematic errors.
 上列主模型均差为预测减实测，全部均差和末差见 JSON，逐时残差见 CSV。
 极限模型迁移误差较低仍不能辨识材料真值。第二次试验已使用，
 相同装置可能共享系统偏差。
+
+## Repeatability on matched clocks / 同时刻重复性
+
+```sh
+python -Werror -m benchmarks.fin_repeat ../50ss1.csv ../50ss2.csv
+```
+
+This is a post-score analysis of both used records above. The first
+4009 timestamps match exactly. Exclude the extra 202 rows of run 2
+only here. The six-channel second-minus-first RMS is 0.204865 K.
+Decompose each difference into the grand mean (+0.026734 K), centered
+time means (RMS 0.193321 K), centered channel means (0.011753 K), and
+the remaining interaction (0.061186 K). These components are orthogonal
+under equal weighting. A common temporal change dominates, but its cause
+cannot be identified from this comparison.
+
+For **any identical prediction** on the two runs, pooled MSE is the
+MSE against their midpoint plus one quarter of the mean squared
+run difference. Thus the minimum pooled RMS here is 0.102432 K,
+attained by using both observations. This retrospective lower bound
+is conditional on these two records. It does not estimate independent
+noise or future accuracy.
+
+| Model 模型 | Run 2 common times 第二次共同时间 K | Both 两次 K | Against midpoint 对两次均值 K |
+|---|---:|---:|---:|
+| 7.5 s | .52000 | .50139 | .49081 |
+| Step 阶跃 | .58896 | .56434 | .55497 |
+| Fast limit 快速极限 | .44467 | .46739 | .45603 |
+
+两次记录都已评分。仅此复查按完全相同的 4009 个时间戳比较，第二次
+额外 202 行不参与。第二次减第一次的六路均方根为 0.204865 K。
+等权正交分解为总体均值 +0.026734 K、各时刻去总体均值的共同变化
+0.193321 K、各通道去总体均值的固定变化 0.011753 K 和交互项
+0.061186 K（后三项为均方根）。共同时间变化占主导，成因未明。
+任何两次共用的预测，合并均方差等于对两次均值的均方差加两次差值
+均方的四分之一。用两次观测均值才达 0.102432 K 下限。该事后下限
+只针对这两次记录，不能解释为独立噪声或未来精度。
