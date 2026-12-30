@@ -816,3 +816,33 @@ interpolation_error_K。先消去共同的初始示值影响。加上 save_error
 总差，给出 closure_K。未包络算术与空间误差。合成脉冲的隐式保存项
 为 −0.42062 mK，插值项为 −0.40817 mK。加入 --exact-grid 后前者
 绝对值降至 1e−11 K 以下，后者保留。
+
+### Bound interpolation without a second time grid / 单档网格的插值界
+
+The same sampling audit reports interpolation_bounds_K. Each modal
+temperature is a constant plus an amplitude times exp(−zu), with z
+the decay rate times the save interval and u in [0,1]. The exponential
+lies below its chord. Their maximum gap equals 1−q+q log(q) with
+q=(1−exp(−z))/z, from setting the slope equal to the chord slope.
+At small r=1−q sum rⁿ/(n(n−1)) from n=2 to 5 and bound the remaining
+series by r⁶/(30(1−r)). Multiply the peak by the signed amplitude
+and sum negative and positive terms separately. Filter both constant
+bounds through every step with zero initial error, including steps
+before each window opens. The positive kernel preserves order.
+
+同一采样诊断另给 interpolation_bounds_K。以 u 表示段内归一化时间，
+z 为衰减率乘保存间隔。模态温度等于常数加有符号幅值乘 exp(−zu)。
+指数低于弦线，令导数等于弦斜率得最大差 1−q+q log(q)，其中
+q=(1−exp(−z))/z。当 r=1−q 很小时，对 rⁿ/(n(n−1)) 从 n=2 求和
+到 5，剩余项由 r⁶/(30(1−r)) 控制。最大差乘有符号幅值后分别累加
+正负项。两条分段常数界均从零误差起滤波，保留开窗前各步的记忆，
+由核的非负性保持次序。
+
+The pulse above gives [−0.780,+0.167] mK rounded outward for the
+−0.408 mK interpolation term. Its sign is unresolved from the bound
+alone. Mode peaks need not coincide. This estimate assumes exact
+arithmetic on the grid and does not enclose save deviations.
+
+上例插值项 −0.408 mK 的界向外取整为 [−0.780,+0.167] mK。
+仅用界无法判定符号，各模态峰值未必同时出现。只按分格精确算术估计，
+不含保存温度偏差。

@@ -1,6 +1,6 @@
 """Rectangular volume probes on cell-centred Cartesian thermal grids."""
 import numpy as np
-from scipy.special import exprel, gammainc
+from scipy.special import exprel, gammainc, xlogy
 
 
 def _ramp(x):
@@ -67,6 +67,25 @@ def _window_weights(rate, lag, offset, width):
     return a*u, a*v+b*np.exp(-x), a*w-b*np.expm1(-x)+c
 
 
+def _chord_peak(z):
+    """Maximum of 1 + u expm1(-z) - exp(-uz), 0 <= u <= 1."""
+    q = exprel(-z)
+    r = _ramp(z)
+    # 1-q + q log(q) = sum r^n / (n(n-1)), n >= 2.
+    # For small r majorize n >= 6 by a geometric tail.
+    v = np.minimum(r, .001)
+    series = v*v*(.5+v*(1/6+v*(1/12+v*(1/20+v/(30*(1-v))))))
+    return np.where(r < .001, np.minimum(series, 1.), r+xlogy(q, q))
+
+
+def _hold(previous, level, duration, lag, *, mean=False):
+    """Filter a signed pair of constant bounds, including earlier history."""
+    z = float(duration)/lag
+    if mean:
+        return exprel(-z)*previous+_ramp(z)*level
+    return np.exp(-z)*previous-np.expm1(-z)*level
+
+
 def _discrete(shape, spacing, fixed, reverse, weights, conductivity):
     """Full cell-centred finite-volume spectrum, x fastest."""
     from scipy.fft import dct, dst
@@ -95,7 +114,7 @@ def _discrete(shape, spacing, fixed, reverse, weights, conductivity):
 
 
 def _series(grid, geometry, limits, counts, result, extra_power_W, lag, initial, windows,
-            grid_weights=None, forced_means=None):
+            grid_weights=None, audit_sums=None):
     """Mixed-boundary box means for uniform k and constant generation per cell."""
     faces = grid.get("faces", {})
     if (not isinstance(counts, (list, tuple)) or len(counts) != 3
@@ -121,7 +140,7 @@ def _series(grid, geometry, limits, counts, result, extra_power_W, lag, initial,
         # All modes are retained, so the omitted contribution is identically
         # zero. Use the lowest decay rate for the shared zero-tail recurrence.
         return _evaluate(grid, geometry, result, extra_power_W, lag, initial, windows,
-                         bath, source, row, stiffness, project, stiffness.min(), forced_means)
+                         bath, source, row, stiffness, project, stiffness.min(), audit_sums)
 
     # An insulated cosine direction contributes only its constant mode
     # when either the source history or the box spans it uniformly.
@@ -198,7 +217,7 @@ def _series(grid, geometry, limits, counts, result, extra_power_W, lag, initial,
 
 
 def _evaluate(grid, geometry, result, extra_power_W, lag, initial, windows,
-              bath, source, row, stiffness, project, cutoff, forced_means=None):
+              bath, source, row, stiffness, project, cutoff, audit_sums=None):
     if "times_s" not in result:
         modes, tail = project(source)
     else:
@@ -210,6 +229,8 @@ def _evaluate(grid, geometry, result, extra_power_W, lag, initial, windows,
         modes = np.zeros_like(stiffness)
         tail = 0.
         rises, radii = [0.], [0.]
+        if audit_sums is not None:
+            memory_bounds = np.zeros(2)
         if lag is not None:
             indicated = np.zeros_like(stiffness)
             lag_tail = 0.
@@ -234,6 +255,11 @@ def _evaluate(grid, geometry, result, extra_power_W, lag, initial, windows,
                 row["interval_mean_rise_K"].append(float(mean))
                 a, b, c = _cascade_mean(-phase*cutoff, y)
                 row["interval_mean_radius_K"].append(_positive_mean(a, b, c, lag_tail, tail, radius))
+                if audit_sums is not None:
+                    # True modal chord minus trajectory = signed transient
+                    # amplitude times a nonnegative unit exponential gap.
+                    signed = (modes-target)*_chord_peak(-phase*stiffness)
+                    bounds = np.array([signed.clip(max=0).sum(), signed.clip(min=0).sum()])
                 for j, window in enumerate(row.get("windows", [])):
                     start, end = window["start_s"], window["end_s"]
                     left, right = result["times_s"][i:i+2]
@@ -244,11 +270,15 @@ def _evaluate(grid, geometry, result, extra_power_W, lag, initial, windows,
                     a, b, c = _window_weights(stiffness/cap.flat[0], lag, lo-left, hi-lo)
                     driven = (b*modes+c*target).sum()
                     value = a*(indicated.sum()+memory)+driven
-                    if forced_means is not None:
-                        forced_means[j] += weight*(a*indicated.sum()+driven)
+                    if audit_sums is not None:
+                        audit_sums[j, 0] += weight*(a*indicated.sum()+driven)
+                        entry = _hold(memory_bounds, bounds, lo-left, lag)
+                        audit_sums[j, 1:] += weight*_hold(entry, bounds, hi-lo, lag, mean=True)
                     window["mean_rise_K"] += float(weight*value)
                     a, b, c = _window_weights(cutoff/cap.flat[0], lag, lo-left, hi-lo)
                     window["radius_K"] += float(weight*_positive_mean(a, b, c, lag_tail, tail, radius))
+                if audit_sums is not None:
+                    memory_bounds = _hold(memory_bounds, bounds, dt, lag)
                 memory *= np.exp(-y)
                 a, b, c = _cascade(-phase*stiffness, y)
                 indicated = a*indicated+b*modes+c*target
@@ -268,7 +298,7 @@ def _evaluate(grid, geometry, result, extra_power_W, lag, initial, windows,
     return dict(row, rise_K=rise, temperature_K=float(bath+rise), truncation_radius_K=tail)
 
 
-def _sampling_audit(row, times, lag, windows, forced_means, bath):
+def _sampling_audit(row, times, lag, windows, audit_sums, bath):
     """Separate error of the saved temperatures from interpolating exact grid saves."""
     from .thermometer import _integrate
 
@@ -282,7 +312,7 @@ def _sampling_audit(row, times, lag, windows, forced_means, bath):
 
     # Both readouts start at the same indication. Cancel its entire
     # exponential contribution before any subtraction of window means.
-    interpolation = filter_zero(exact)-forced_means
+    interpolation = filter_zero(exact)-audit_sums[:, 0]
     saves = filter_zero(deviations)
     absolute = filter_zero(abs(deviations))
     rows = []
@@ -292,6 +322,7 @@ def _sampling_audit(row, times, lag, windows, forced_means, bath):
         rows.append(dict(start_s=start, end_s=end, save_error_K=float(saves[i]),
                          save_absolute_bound_K=float(absolute[i]),
                          interpolation_error_K=float(interpolation[i]),
+                         interpolation_bounds_K=audit_sums[i, 1:].tolist(),
                          total_error_K=float(total), closure_K=float(displayed-total)))
     return dict(save_deviations_K=deviations.tolist(), windows=rows)
 
@@ -370,13 +401,13 @@ def observe(grid, result, probes, series_allowed, extra_power_W):
         if (modal or "modes_xyz" in box) and not series_allowed:
             raise ValueError("series requires only grid generation, interval powers and face data")
         if modal:
-            forced_means = np.zeros(len(windows)) if audit else None
+            audit_sums = np.zeros((len(windows), 3)) if audit else None
             row["grid_modal"] = _series(grid, geometry, limits.T, shape, result, extra_power_W,
-                                        lag, box.get("initial_indicated_K"), windows, weights, forced_means)
+                                        lag, box.get("initial_indicated_K"), windows, weights, audit_sums)
             if audit:
                 bath = next(iter(grid["faces"].values()))["temperature_K"]
                 row["grid_modal"]["sampling_audit"] = _sampling_audit(
-                    row, result["times_s"], lag, windows, forced_means, bath)
+                    row, result["times_s"], lag, windows, audit_sums, bath)
         if "modes_xyz" in box:
             row["series"] = _series(grid, geometry, limits.T, box["modes_xyz"], result,
                                     extra_power_W, lag, box.get("initial_indicated_K"), windows)

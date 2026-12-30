@@ -80,3 +80,32 @@ class GridModal(unittest.TestCase):
         box.update(grid_modal=True, sampling_audit=1)
         with self.assertRaisesRegex(ValueError, "sampling_audit"):
             solve(data)
+
+    def test_chord_peak(self):
+        from os_physics._grid_probes import _chord_peak
+        z = np.logspace(-5, 6, 40)
+        u = np.linspace(0., 1., 10001)[:, None]
+        sampled = (u*np.expm1(-z)-np.expm1(-u*z)).max(axis=0)
+        peak = _chord_peak(z)
+        self.assertTrue(np.all(peak >= sampled-1e-14))
+        self.assertTrue(np.all(peak <= sampled+.0001))
+        self.assertAlmostEqual(float(_chord_peak(1e-10))/1e-20, .125, places=10)
+
+    def test_bounds_include_pre_window_memory(self):
+        # A single cell with rate 2/s, exact exponential rise. Choose
+        # second input so the temperature stays constant after t=1.
+        data = dict(kind="thermal", grid=dict(shape=[1, 1, 1], spacing_m=[1.]*3, k_W_mK=1.,
+                    capacity_J_m3K=1., faces={"x-": dict(temperature_K=300.)}),
+                    times_s=[0., 1., 1.1], initial_K=[300.], integrator="exponential",
+                    extra_power_W=[[2.], [float(-2*np.expm1(-2.))]],
+                    grid_probes=dict(p=dict(frame="local", low_m=[0.]*3, high_m=[1.]*3,
+                    lag_s=.5, grid_modal=True, sampling_audit=True, windows_s=[[1.02, 1.09]])))
+        for sign in (1, -1):
+            if sign < 0:
+                data["extra_power_W"] = np.negative(data["extra_power_W"]).tolist()
+            row = solve(data)["grid_probes"]["p"]["grid_modal"]["sampling_audit"]["windows"][0]
+            lo, hi = row["interpolation_bounds_K"]
+            self.assertLess(lo, row["interpolation_error_K"])
+            self.assertGreater(hi, row["interpolation_error_K"])
+            self.assertLess(sign*row["interpolation_error_K"], -.01)
+            self.assertLess(abs(hi if sign > 0 else lo), 1e-14)
