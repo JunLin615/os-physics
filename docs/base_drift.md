@@ -4157,3 +4157,39 @@ accuracy at 10 nm nor physical performance.
 [5.044,154.129] µm。另五个区间在两次计算中均含零。clock 入口信任
 配套的 continuum 输出。此新输入已经使用，合成结果未证明连续体
 10 nm 精度或设备实测性能。
+
+### One microsecond on the last gate / 末窗偏移一微秒
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.base_probe_cross_clock
+```
+
+Reuse the fourth pulse and the same two Ritz spaces. The command shifts
+the opening and closing of the **last gate only**, each by one of
+(−50,−10,−1,0,1,10,50) µs. Use --offsets-us for other samples. Include
+the nominal gate. Project the integrated sensor state by matrix
+propagation and recompute each duration. The homogeneous sensor
+memory cancels because both spatial predictions use the same gate.
+
+| Shift opening / 开窗 µs | Shift closing / 闭窗 µs | Norm / 范数 nm | ≤10 nm |
+|---:|---:|---:|---|
+| −1 | −1 | 9.998039 | yes / 是 |
+| −1 | 0 | 10.000207 | no / 否 |
+| 0 | −1 | 9.999130 | yes / 是 |
+| 0 | 0 | 10.001298 | no / 否 |
+| +1 | +1 | 10.004557 | no / 否 |
+
+Of the 49 sampled comparisons 22 meet the threshold. This count
+describes the grid alone. A one-microsecond advance of the closing
+edge changes the finite comparison. This has no effect on the
+registered failure, and does not imply a sign change of the actual
+continuum displacement. The nominal matrix and residue norms differ
+by less than 1e−18 m in this run.
+
+复用第四轮脉冲和两套 Ritz 空间，仅改变末窗开闭时刻，各自取上列
+七个偏移值。矩阵推进求示值积分并按每次实际窗宽重算。两空间预测
+使用同一窗口，初始示值的齐次项抵消。用 --offsets-us 可另取偏移，
+保留原窗。49 个采样中 22 个满足门槛，此比例仅描述该网格。仅把闭窗
+提前一微秒就能改变有限离散比较结果。保留原预登记失败，未推断实际
+连续体位移翻转。本次标称范数与留数法相差小于 1e−18 m。
