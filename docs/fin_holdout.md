@@ -617,3 +617,67 @@ input reconstruction. Other fits and tails remain possible.
 .06610 K，八档残差均低于 1e−9 K。追加六档后，两次最大残差分别约
 .01121、.00602 K。此解不满足追加等式，不能排除其他解和尾项。
 未重建实际热源，未使用新留出。
+
+### Does the entire near history explain the far readings? / 近点历程能解释远点吗？
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.fin_causal ../50ss1.csv ../50ss2.csv
+for n in 8 16 32; do
+  python -Werror -m benchmarks.fin_causal ../50ss1.csv ../50ss2.csv --cells "$n"
+done
+python -Werror -m benchmarks.fin_causal ../50ss1.csv ../50ss2.csv --cells 16 --k 3.74382
+```
+
+Use the same two records, **instantaneous** synchronized sensors,
+relative gain .95–1.05, common offsets and run-specific uniform starts
+each within ±.5 K. Keep h/k fixed. Assume the true TC2 reading is the
+linear interpolant of its corrected samples on the recorded centisecond
+clock. No continuation beyond the data is needed. On the part of the rod
+downstream of TC2, use TC2 itself as the boundary. For spacing d,
+diffusivity α=k/(ρc), m²=4h/(kD) and γ=αm², the half-line kernel is
+
+    K(d,t) = d exp(−d²/(4αt)−γt) / sqrt(4παt³).
+
+Its transform is exp(−qd). Integrate linear segments with the cumulative
+mass and first moment in `integrals`, checked against direct quadrature.
+For near signal a, offsets u,v, relative gain g and initial near excess U,
+the predicted far reading is
+
+    v + g K*(a−u) + g U exp(−γt) erf(d/sqrt(4αt)).
+
+Here * is causal convolution. The last term restores the uniform mode
+after removing its near contribution. At zero use v+gU. For distance H
+from TC2 to the insulated tip, expand the cosh ratio as
+(exp(−qd)+exp(−q(2H−d)))/(1+exp(−2qH)). Sum absolute masses of omitted
+images by setting q=m in their unsigned geometric series, with H≥142 mm.
+
+Cover every spacing between 5 and 9 mm. Over a cell [a,b] in distance
+the L¹ kernel interpolation error is at most ¾((b−a)/a)². Indeed with
+x=d²/(4αt), d² ∂²K/∂d²=(4x²−6x)K. Dropping the loss term makes x
+gamma distributed with shape ½, so the integrated absolute factor
+is at most 4·¾+6·½=6. Multiply the mass error by the largest absolute
+observed near reading plus 1 K for offset and initial excess, then
+by 1.05. Allow near sample error e separately using the maximum exact
+kernel mass including images. Use the same endpoint mixture across
+both runs, relaxing each endpoint's scaled offsets and starts independently.
+The LP minimizes e including far errors and both initial constraints.
+Every time may use a different favorable near error inside this bound.
+No feasible heater history is implied.
+
+At 7.8 mm, k=15 requires about .14190 K even with these relaxations.
+For the continuous spacing range the minimum numerical lower estimates
+are .10707, .13194, .13816 K at 8, 16, 32 cells. Three dependency stacks
+agree at the shown 8-cell precision. At k=3.74382 the 16-cell value
+is .47737 K. The .1 K hypothesis fails here even though eight moment
+pairs can be fitted at k=15. No roundoff certificate or allowance for
+nonuniform starts, channel-specific dynamics or unobserved intersample motion.
+
+沿用两次记录、同步瞬时探头、.95–1.05 相对增益、共用零点和分次均匀
+初始信号各 ±.5 K。以修正后 TC2 样点的线性插值作下游边界，无须延拓
+末段。上式半无限核按段积分，另用直接求积核对。误差函数项补回均匀
+初态。绝热端按镜像展开，对遗漏项取绝对质量和。间距 5–9 mm 全域
+按格线性插核，利用二阶导数积分界放宽；两个端点分别放宽标定量，
+两次共用混合权。近路误差按最大核质量传播，各时刻可独立取有利值。
+上述三种格数下 15 档的下限估计都超过 .1 K，即使八档变换可以拟合。
+结果依赖插值、初场和探头假设，未认证舍入，不判断真实导热率。
