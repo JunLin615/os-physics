@@ -400,3 +400,72 @@ continuum separation or distinguish the hypotheses on the earlier
 80 × 40 下界为 −18.964 µK，未决。正下界仅在各自网格、单滞后及上述斑块
 假设下成立，标定与 20、60、100 ms 已可排除共同观测。无法由此证明连续体
 分离，也无法区分前文 10、55、100 ms 的两个假设。
+
+### Does a second lag admit a common record? / 双滞后可以容纳共同读数吗？
+
+```sh
+python -Werror -m benchmarks.panel_parallel_probe "$d"/{a,b,ma,z256}.json --both --spread-s .001 > "$d/parallel.jsonl"
+python -Werror -m benchmarks.panel_parallel_probe "$d/a.json" --both --spread-s 9.8e-6 .002
+python -Werror -m benchmarks.panel_parallel_probe "$d"/{a,b,ma,z256}.json --envelope-s 9.8e-6 > "$d/bound.jsonl"
+```
+
+Use two parallel exponential paths with equal weights and lags τ−d and
+τ+d, preserving mean delay and DC gain. Each fit uses the same d for
+both hypotheses, calibration and pulse. Both lags shift together in the
+pulse. The first two commands rerun the fixed-clock fits, with zero
+spill and simultaneous Euler and parabolic inversions. Average each
+pure calibration column and each pulse coefficient before the fit.
+The three selected times here are **20, 60 and 100 ms**. For a common
+record inspect the exact rational readings and parameters in `full`.
+
+两路等权并联，时间常数为 τ−d 和 τ+d，保持平均延迟和静态增益不变。
+每次拟合的两假设、标定与脉冲均用同一半间距 d。脉冲时两路一起漂移。
+前两条命令按固定时钟、零功率转移、双反演共用观测复算。先平均各纯标定列
+和脉冲系数，再做拟合。此处三时刻取 **20、60、100 ms**。共同十时刻读数
+和参数以有理数见 `full`。
+
+With d = 1 ms all four grids separately admit a common ten-reading record.
+For example the 64 × 32 model gives 0.389953462, 0.452239875 and
+0.167801100 K at those three times, rounded. Calibration lags are 2 and
+4 ms for hypothesis 0, 2.1 and 4.1 ms for hypothesis 1. At d = 2 ms
+on this grid the triple still admits overlap (−34.338 µK) while the
+full fit excludes it (+16.229 µK) at fixed schedules. At 9.8 µs the
+fixed-clock optimum for both selections is +9.196 µK. These examples
+do not locate a unique transition.
+
+d = 1 ms 时，四张网格分别允许共同的十时刻读数。64 × 32 模态在三个
+时刻约为 0.389953462、0.452239875、0.167801100 K，假设 0 的标定
+时间常数为 2、4 ms，假设 1 为 2.1、4.1 ms。同一网格 d = 2 ms 时，
+固定时钟的三时刻仍允许重叠（−34.338 µK），而十时刻排除重叠
+（+16.229 µK）。9.8 µs 时两者的固定时钟最优值均为 +9.196 µK。
+这些结果无法确定唯一转折点。
+
+The last command keeps the previous continuous clock, error and spill
+budgets, using 4 lag and 16 jump cells. It covers all d from zero to D.
+For each pure calibration history with unfiltered slope bound L the
+second derivative in d is bounded by 9L/(8(τ−D)), by averaging the
+two lag derivatives. Debit the largest endpoint change and the chord
+remainder 9LD²/(64(τ−D)). For the entire unfiltered pulse use the slope
+ceiling g M and [the symmetric spread bound](mesh.md#uncertain-separation-of-the-two-paths--双路径间距不确定性).
+Apply each debit with the original dual weights. Assumed column errors
+must cover both endpoints. This calculation uses only the primary
+inverse on each grid.
+
+末条命令沿用前节连续时钟、误差和功率转移预算，滞后与跳变分别划分
+4 和 16 格，覆盖零至 D 的全部半间距。对未滤波斜率界为 L 的纯标定历程，
+两路径的二阶导数取平均，关于 d 的二阶导数界为 9L/(8(τ−D))。
+扣除最大端点变化及弦插值余项 9LD²/(64(τ−D))。整段未滤波脉冲斜率界
+取 g M，使用[对称半间距界](mesh.md#uncertain-separation-of-the-two-paths--双路径间距不确定性)。
+两种代价均按原对偶权重扣除。标定列的假设误差须覆盖两端点。
+此计算仅用各网格的主反演。
+
+| grid / 网格 | d = 1 ms, full optimum / 十时刻最优值 (µK) | D = 9.8 µs, lower bound / 条件下界 (µK) |
+| --- | ---: | ---: |
+| modal 64 × 32 | −2.057 | +0.976 |
+| Q2 16 × 40 × 16, wire 256 | −2.065 | +0.968 |
+| modal 80 × 40 | −2.495 | +0.536 |
+| Q2 16 × 40 × 24, wire 256 | −2.014 | +1.019 |
+
+These synthetic controls do not identify an actual probe's path spacing,
+cover arbitrary response kernels or bound continuum error.
+合成对照未确定实物探头的半间距，未覆盖任意响应核，也未约束连续体误差。
