@@ -76,17 +76,28 @@ def enclosure(grid_m, depth):
 
 
 def audit(grid, jac, trace_gram, gain, depth):
-    lower, upper, missed = enclosure(grid, depth)
+    return compare_cut(grid, jac, trace_gram, gain, depth, enclosure(grid, depth))
+
+
+def force_interval(grid, jac, root, gain, bounds):
+    """Force discrepancy in the dual norm specified by root and gain."""
+    lower, _, missed = bounds
+    pressure = np.linalg.norm(root.T @ ((lower-jac) @ grid.ravel()))
+    return max(0., pressure-gain*missed), pressure+gain*missed
+
+
+def compare_cut(grid, jac, trace_gram, gain, depth, bounds):
+    lower, upper, missed = bounds
     root = np.linalg.cholesky(trace_gram)
     errors = [root.T @ (matrix-jac) @ root for matrix in (lower, upper)]
     low, high = map(np.linalg.eigvalsh, errors)
     lo, hi = low[0], high[-1]
-    pressure = np.linalg.norm(root.T @ ((lower-jac) @ grid.ravel()))
+    minimum, maximum = force_interval(grid, jac, root, gain, bounds)
     return dict(depth=depth, eigen_interval_per_s2=[lo, hi],
                 norm_min_per_s2=max(0., low[-1], -high[0]),
-                force_min_sqrtkg_m_s2=max(0., pressure-gain*missed),
+                force_min_sqrtkg_m_s2=minimum,
                 active_m2=[lower.sum()*1.e-12, upper.sum()*1.e-12],
-                missed_N=missed, force_error_sqrtkg_m_s2=pressure+gain*missed)
+                missed_N=missed, force_error_sqrtkg_m_s2=maximum)
 
 
 def check(depths=(4, 6, 8), orders=(12,)):
