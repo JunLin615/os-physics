@@ -6116,3 +6116,52 @@ F′ 去掉末项。配方得两态均有 F′ ≤ |v|² − 3(r′)²/4。从�
 0 J。平移 −7.5 mm 后允许后半弦，可匹配 2 J。初始盘外保留自由方向
 上界并标记。容量不足另列，标记可重叠。区间只包住放松匹配最优值，
 下端不能证明物理可行。尚未传播跨弦历史或时钟不确定性，不能推断热误差。
+
+### Can timing and position agree separately? / 时间与位置能分别吻合吗？
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+PYTHONPATH=.:tests python -Werror -m unittest test_shoe_clock_flow test_shoe_inherited test_shoe_power_flow
+python -Werror -m benchmarks.shoe_clock_flow ../insulated.json ../shifted.json ../insulated-motion.json ../shifted-motion.json --offset-fm 603/1024 --tolerance-fm 1 --depth 6 --lag 1/1024
+```
+
+Use the inherited shear boxes from the four-leg replay, including
+stick and release. This comparison fixes the friction radii, as
+required by the inherited boxes. It retains one rounding on each
+trial and incoming shear component. At a failed link, flag that
+stroke's pieces and revert to local shear boxes for their rates.
+Keep the full chain history, including resets, in histories. Disk
+and capacity flags can overlap chain failures. Compare the separate
+rounded-radius experiment above.
+
+A positive lag delays every trial leg by the given fraction of one
+leg duration. For lag d, common time is (leg + local fraction +
+side × d − min(0,d))/(4 + |d|), with trial side 1 and reference 0.
+Transform the full quadratic chart and scale rates by 4 + |d| to
+preserve joules. Pieces may match across leg boundaries. The time-only
+graph ignores the platen chart. The position-only upper bound drops
+simultaneity, rejecting pairs whose rational Bernstein coordinate boxes
+are too far apart. It keeps integrated rate and energy limits. All
+three graphs require the same shoe point. A fixed lag and translation
+test one hypothesis. They do not bound a range of clock drift.
+
+Two synthetic paths each carry 1 J at constant rate over the same leg.
+They traverse the 10 mm width in opposite directions. Both single tests
+allow 1 J. At zero tolerance the joint test allows only the midpoint,
+hence 0 J. At 5 mm it allows half the leg and 0.5 J. This concerns
+relaxed work matching only.
+
+沿用四段历程含粘着和释放的继承剪应力盒，固定摩擦半径，试算与传入剪应力
+各分量允许一次舍入。继承冲突时标记该弦各片，改用局部剪应力盒计算流率，
+保留历程及重启。盘外与容量标记可能和链冲突重叠。半径舍入另见上一节。
+
+正 d 表示试验历程整体延后 d 个等长段。公共时间为
+(段号 + 局部分数 + 侧号 × d − min(0,d))/(4 + |d|)，试验侧为 1，
+基准侧为 0。变换完整二次坐标多项式，流率乘以 4 + |d| 保持能量，
+允许跨段匹配。仅时间图忽略压板坐标。仅位置上界取消同时要求，
+用有理 Bernstein 坐标盒排除过远配对，保留片内流率积分和能量上限。
+三图始终要求同一鞋侧材料点。一次平移和时延只检验指定假设，未包住时钟漂移。
+
+两条合成轨迹同段匀速反向横跨 10 mm，各携带 1 J，单项均允许 1 J。
+零容差下联合判据只允许中点，匹配为 0 J。容差 5 mm 时允许半段，
+可匹配 0.5 J。仅适用于放松匹配模型。
