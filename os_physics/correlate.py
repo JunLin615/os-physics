@@ -60,6 +60,41 @@ def _project(model, channels, modes, tolerance, edges=None):
     return np.einsum("mnd,cnd->mc", modes[:, :, :dim], projection), offsets
 
 
+def _contrast_root(cov, fit):
+    """Training-first exact LDL for small near-singular sensor covariances."""
+    from fractions import Fraction
+    from mpmath import mp
+
+    n = len(cov)
+    order = list(fit)+[i for i in range(n) if i not in fit]
+    q = [[Fraction(float(cov[i,j])) for j in order] for i in order]
+    for i in range(n):
+        for j in range(i):
+            q[i][j] = q[j][i] = (q[i][j]+q[j][i])/2
+    root = np.zeros_like(cov)
+    ctx = mp.clone()
+    ctx.dps = 40
+    for k in range(n):
+        pivot = q[k][k]
+        if pivot < 0 or (pivot == 0 and any(q[i][k] for i in range(k+1, n))):
+            raise ValueError("represented channel_noise must be positive semidefinite")
+        if not pivot:
+            if k < len(fit):
+                raise ValueError("training covariance must be positive definite")
+            continue
+        scale = ctx.sqrt(ctx.mpf(pivot.numerator)/pivot.denominator)
+        for i in range(k, n):
+            ratio = q[i][k]/pivot
+            root[order[i], k] = float(scale*ratio.numerator/ratio.denominator)
+            if i > k:
+                for j in range(k+1, i+1):
+                    q[i][j] -= ratio*q[j][k]
+    lower = root[order[:len(fit)], :len(fit)]
+    if np.any(lower.diagonal() <= 0):
+        raise ValueError("unresolved training scale")
+    return lower, root
+
+
 def _channel_noise(noise, channels, fit):
     """Reorder a raw amplitude covariance and whiten only the training block."""
     if not isinstance(noise, dict) or set(noise) != {"channels", "covariance"}:
@@ -81,6 +116,8 @@ def _channel_noise(noise, channels, fit):
     vals, vecs = np.linalg.eigh(.5*(normalized+normalized.T))
     if vals[0] < -1.e-12:
         raise ValueError("channel_noise must be positive semidefinite")
+    if vals[0] <= np.sqrt(np.finfo(float).eps)*vals[-1]:
+        return _contrast_root(cov, fit)
     try:
         lower = np.linalg.cholesky(normalized[np.ix_(fit, fit)])
     except np.linalg.LinAlgError as exc:
