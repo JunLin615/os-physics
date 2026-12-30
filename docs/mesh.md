@@ -4999,3 +4999,34 @@ responsible for a residual.
 调用以观察原位更新后的热载荷，导出前核对全部反力，再沿用同一分账。
 系统包 C 相对 A 轮子变化 +1.528e−12 N，其中自由残差项 +1.421e−12 N。
 恒等式无法定位产生残差的具体求解步骤。
+
+### Freeze both matrix and load / 同时冻结矩阵和载荷
+
+For the small sparse snapshot above, run the first line on environment
+A and the second in each comparison environment using the same files.
+
+```sh
+python -Werror -m benchmarks.layer_factor ../a.json > ../a_stages.json
+python -Werror -m benchmarks.layer_factor ../a.json --reference ../a_stages.json
+```
+
+Rebuild CSR from the dense snapshot. Verify the replay displacement
+against the installed scaled solver in each process. Compare numerical
+entries of scaled operators, permutations, factors and solutions to A.
+The signed ledger compares with the **snapshot**, which may come from
+another environment. This is a small serial diagnostic with dense exports.
+
+Freezing A inputs, B and W matched all stages. C matched scaling,
+scaled matrix, scaled load and permutations but differed in 1325 lower
+and 1244 upper factor entries. Replaying A on C changed the weighted
+reaction by −2.345e−13 N. In the reverse direction, freezing C inputs
+and replaying on A changed it by −1.990e−13 N. The different inputs
+preclude treating these as additive corrections. This comparison
+does not identify a particular library instruction or internal ordering.
+
+从小型稀疏快照的稠密矩阵重建 CSR，各进程核对重放位移与安装版求解
+一致。逐项差异相对 A 的中间量，有符号分账相对快照自身。冻结 A 输入，
+B/W 各阶段相同。C 的缩放、缩放矩阵和载荷、置换相同，但下、上三角
+因子各有 1325、1244 项不同。A 输入在 C 上重放加权反力改变
+−2.345e−13 N，C 输入在 A 上重放改变 −1.990e−13 N。输入不同不能
+相加，不据此定位具体库指令或内部顺序。仅小例串行诊断。
