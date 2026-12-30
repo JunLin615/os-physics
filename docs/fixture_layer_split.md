@@ -2214,3 +2214,40 @@ include moving contact, assembly or rounding errors.
 材料影响 +0.34614，在容差 10⁻¹⁰ 下小于合计时间半径 0.75819，
 10⁻¹¹ 时半径降至 0.09942。刚体俯仰影响 +0.000428 仍小于其半径
 0.00227。未计接触演化、组装与舍入误差。
+
+### Contact switching under bounded motion / 有界位移下的接触切换
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.fixture_mass_front --width-nm .1 --depth 8 --partitions 32
+```
+
+On the initial two-layer P2 shoe, let p be penetration and let d
+bound absolute normal displacement everywhere. Exactly the points
+with −d < p ≤ d can switch under some such displacement. Bracket
+both positive areas for p ± d by subdividing the initial triangles,
+then clipping the vertex interpolant shifted by a bound on its
+quadratic defect. For any particular increment u the scalar departure
+from the initial tangent is
+(p+u)₊ − p₊ − 1[p>0]u. It lies between zero and (d−|p|)₊.
+Integrating the switchable area from 0 to d gives the integral
+of that envelope. Left and right sums enclose it by monotonicity.
+
+At an assumed 0.1 nm the initial active area is 7.65517–7.65527 mm²,
+the switchable area 0.31442–0.31460 mm² and the integrated envelope
+15.225–16.226 µN after multiplying by 10¹² N/m³. The lower endpoint
+describes the envelope only. Actual motion may leave the area unchanged
+and the remainder zero. This synthetic calculation excludes rounding,
+initial equilibrium and mesh errors. The assumed displacement still
+needs verification on the evolving solution.
+
+原向二层 P2 鞋面，设初始穿透为 p，处处法向位移绝对值不超过 d。
+在允许位移中可切换的点恰为 −d < p ≤ d。细分三角形，以顶点插值
+加减二次偏差界后裁切，分别包围 p ± d 的正区面积。对实际增量 u，
+偏离初始切线的标量余项 (p+u)₊ − p₊ − 1[p>0]u 在零与
+(d−|p|)₊ 之间。把可切换面积从零积分至 d 得到包络积分，利用单调性
+以左右和夹逼。
+
+假设 d 为 0.1 nm，初始活动面积 7.65517–7.65527 mm²，可切换面积
+0.31442–0.31460 mm²，乘以 10¹² N/m³ 后包络积分 15.225–16.226 µN。
+下限只针对包络。实际运动可能不改变活动面积，余项也可能为零。
+此合成计算不含舍入、初始平衡和网格误差。位移假设仍需对演化解核验。
