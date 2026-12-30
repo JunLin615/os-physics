@@ -3573,3 +3573,25 @@ volume_inner_outer_m3。逐交片用四个顶点的主方向分别投影应力�
 逐片相加后与原内界取大。复算上一节，三格、六格的热态等效应力内界之和
 约 78.818、78.886 mm³，拉伸主应力约 55.440、55.428 mm³。原外界不变。
 仍受浮点舍入和位移离散误差影响。
+
+### Two tails of one stress projection / 同一应力投影的两端
+
+For von Mises near_peak.absolute_inner_m3 also considers the opposite
+direction. If the cell threshold is positive, the two cuts
+d·v ≥ threshold and −d·v ≥ threshold are disjoint. Add their volumes
+for a fixed unit direction d. Maximize over directions within each
+piece to avoid counting overlaps. At a nonpositive threshold the
+whole volume qualifies. The principal stresses do not use this rule.
+
+Run `PYTHONPATH=.:tests python -Werror -m unittest test_peak_volume`.
+With two vertices at +1 Pa axial stress and two at −1 Pa, the fraction
+at or above 0.5 Pa equivalent stress increases from the single-tail
+5/32 to the exact 10/32. In the preceding layer_crossing study none
+of the cold or hot volumes improved further. Floating point limits
+still apply.
+
+等效应力另报 near_peak.absolute_inner_m3。正门槛下同一方向的正负两端
+不相交，可以相加。不同方向仍逐片取大，非正门槛取全体积。主应力不适用。
+按上式复算，四面体两顶点轴应力 +1 Pa、另两点 −1 Pa，等效应力不小于
+0.5 Pa 的体积分数从单侧内界 5/32 提高到解析值 10/32。上节双材料冷热
+各组均未进一步收紧，仍有浮点限制。

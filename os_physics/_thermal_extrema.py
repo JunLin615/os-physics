@@ -73,8 +73,8 @@ def _band_volume(score, field, volumes, allowance, kind):
     return [float(lower), float(upper)]
 
 
-def _support_volume(score, field, volumes, allowance, kind):
-    """Largest single supporting half-space per piece, never their sum."""
+def _projections(score, field, allowance, kind):
+    """Four linear minorants per active piece."""
     peak = score.max()
     active = peak-score.reshape(-1, 4).max(axis=1) <= allowance
     data = field.reshape(-1, 4, 6)[active]
@@ -92,10 +92,31 @@ def _support_volume(score, field, volumes, allowance, kind):
         norm = np.hypot.reduce(data, axis=-1, keepdims=True)
         direction = np.divide(data, norm, out=np.zeros_like(data), where=norm > 0)
         projected = direction @ data.swapaxes(1, 2)
-    # Intersect with the vertex interpolant, as for the anchor estimate.
-    projected = np.minimum(projected, score.reshape(-1, 4)[active, None, :])
-    return float(sum(volume*max(_fraction(list(row)) for row in rows)
-                     for volume, rows in zip(volumes[active], allowance-(peak-projected), strict=True)))
+    return active, projected
+
+
+def _support_volume(score, field, volumes, allowance, kind, *, paired=False):
+    """Select one direction per piece. Only opposite norm tails can be added."""
+    active, projected = _projections(score, field, allowance, kind)
+    peak = score.max()
+    outer = score.reshape(-1, 4)[active, None, :]
+
+    def residual(values):
+        return allowance-(peak-np.minimum(values, outer))
+
+    positive = residual(projected)
+    if not paired:
+        return float(sum(volume*max(_fraction(list(row)) for row in rows)
+                         for volume, rows in zip(volumes[active], positive, strict=True)))
+    if kind not in ("strain", "tensor"):
+        raise ValueError("absolute projections require a norm")
+    if allowance >= peak:
+        return float(volumes.sum())
+    # Opposite signs are disjoint at a strictly positive threshold.
+    negative = residual(-projected)
+    return float(sum(volume*max(_fraction(list(a))+_fraction(list(b))
+                                for a, b in zip(pos, neg, strict=True))
+                     for volume, pos, neg in zip(volumes[active], positive, negative, strict=True)))
 
 
 def _limits(specs):
@@ -226,6 +247,9 @@ def resolve(mesh, options, fields, pieces, limits=None, peak_band_Pa=None):
                 inner, outer = box["volume_inner_outer_m3"]
                 support = _support_volume(score, field, volumes, peak_band_Pa, kind)
                 box["supported_inner_m3"] = max(inner, min(outer, support))
+                if kind in ("strain", "tensor"):
+                    paired = _support_volume(score, field, volumes, peak_band_Pa, kind, paired=True)
+                    box["absolute_inner_m3"] = max(box["supported_inner_m3"], min(outer, paired))
                 record["near_peak"] = box
     report = dict(cells=results, mean_difference_Pa=gap)
     if specs:
