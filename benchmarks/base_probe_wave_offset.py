@@ -7,32 +7,42 @@ import numpy as np
 
 from os_physics.mesh import solve as mesh
 from .base_probe_wave_direct import direct
-from .base_probe_wave_drag import EDGES, POINT, SIZE, SPEED, modes
+from .base_probe_wave_drag import EDGES, POINT, SIZE, SPEED, modes, request
 from .base_probe_wave_locus import clip, minimum
 
 
-def traces(n, k, offsets):
+def traces(n, k, offsets, stretch=False):
     """Shift prediction gates, keeping the original synthetic target and lag history."""
-    times = EDGES[None]+offsets[:, None]
+    # In stretch mode offsets are the displacements of the last clock tick.
+    speed = EDGES/EDGES[-1] if stretch else np.ones_like(EDGES)
+    times = EDGES[None]+offsets[:, None]*speed
     edges, indices = np.unique(times.ravel(), return_inverse=True)
     indices = indices.reshape(times.shape)
     slopes = []
     means, bound, _ = direct(n, k, edges=edges, slope_bounds=slopes)
     area = np.cumsum(means*np.diff(edges)[None, :, None], axis=1)
     area = np.pad(area, ((0, 0), (1, 0), (0, 0)))
-    readings = np.diff(area[:, indices], axis=2)/np.diff(EDGES)[None, None, :, None]
+    readings = np.diff(area[:, indices], axis=2)/np.diff(times, axis=1)[None, :, :, None]
     reference, tail = modes()
     error = (readings-reference)*1e9
     slopes = np.array(slopes)
     margins = []
     for a, b, h in zip(indices[:-1], indices[1:], np.diff(offsets), strict=True):
-        endpoint = np.array([slopes[i:j].max(axis=0) for i, j in zip(a, b, strict=True)])
-        second = (endpoint[:-1]+endpoint[1:])/np.diff(EDGES)[:, None, None]
+        endpoint = np.array([speed[g]**2*slopes[i:j].max(axis=0) if j > i
+                             else np.zeros_like(slopes[0])
+                             for g, (i, j) in enumerate(zip(a, b, strict=True))])
+        numerator = endpoint[:-1]+endpoint[1:]
+        if stretch:
+            # Differentiating width times average twice adds 2 w' A'.
+            slope = np.array([slopes[i:j].max(axis=0)
+                              for i, j in zip(a[:-1], b[1:], strict=True)])
+            numerator += 2*(np.diff(speed)*speed[1:])[:, None, None]*slope
+        second = numerator/np.diff(edges[a])[:, None, None]
         margins.append(np.linalg.norm(second, axis=-1).max()*h*h*1e9/8)
     return error, np.array(margins), np.linalg.norm(bound+tail, axis=-1).max()*1e9
 
 
-def study(n=12, k=2, delay_us=20., cells=8, y_mm=24., z_mm=4., limit=40):
+def study(n=12, k=2, delay_us=20., cells=8, y_mm=24., z_mm=4., limit=40, stretch=False):
     radius = np.array([y_mm, z_mm])*.001
     lo, hi = POINT[1:]-radius, POINT[1:]+radius
     distance = min(*lo, *np.subtract(SIZE[1:], hi))
@@ -42,8 +52,8 @@ def study(n=12, k=2, delay_us=20., cells=8, y_mm=24., z_mm=4., limit=40):
     if (type(cells) is not int or cells <= 0 or not 0 < delay_us <= 250
             or type(limit) is not int or limit <= 0):
         raise ValueError("positive counts and delay up to 250 us required")
-    offsets = np.linspace(0., delay_us*1e-6, cells+1)
-    values, margins, tail = traces(n, k, offsets)
+    offsets = np.linspace(-delay_us*1e-6 if stretch else 0., delay_us*1e-6, cells+1)
+    values, margins, tail = traces(n, k, offsets, stretch)
     grid = mesh([n, k, k], list(SIZE), "bench")
     nodes = grid["node_sets"]["x+"]
     ids = np.full(len(grid["nodes_m"]), -1)
@@ -70,7 +80,7 @@ def study(n=12, k=2, delay_us=20., cells=8, y_mm=24., z_mm=4., limit=40):
                 lower = min(lower, floor-margins[j-1])
     if not np.isfinite(upper):
         raise ArithmeticError("no tip coverage")
-    return dict(cells=[n, k, k], delay_us=delay_us, intervals=cells,
+    return dict(cells=[n, k, k], delay_us=delay_us, intervals=cells, stretch=stretch,
                 half_width_mm=[y_mm, z_mm], modal_and_time_nm=float(tail),
                 chord_max_nm=float(max(margins)),
                 minimum_peak_nm=[float(max(0., lower-tail)), float(upper+tail)],
@@ -79,13 +89,31 @@ def study(n=12, k=2, delay_us=20., cells=8, y_mm=24., z_mm=4., limit=40):
                 witness_errors_nm=witness.tolist())
 
 
+def replay(result):
+    n, k, _ = result["cells"]
+    data = request(n, k)
+    speed = EDGES/EDGES[-1] if result["stretch"] else np.ones_like(EDGES)
+    edges = EDGES+speed*result["witness_delay_us"]*1.e-6
+    for probe in data["relative_probes"].values():
+        probe["windows_s"] = np.column_stack((edges[:-1], edges[1:])).tolist()
+        probe["point_m"] = [POINT[0], *result["witness_yz_m"]]
+    data["source"] = "Post hoc eighth pulse with fitted point and clock"
+    return data
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--n", type=int, default=12)
     parser.add_argument("--k", type=int, default=2)
     parser.add_argument("--delay-us", type=float, default=20.)
+    parser.add_argument("--stretch", action="store_true",
+                        help="apply ± delay at last edge by scaling every edge from zero")
     parser.add_argument("--cells", type=int, default=8)
     parser.add_argument("--y-mm", type=float, default=24.)
     parser.add_argument("--z-mm", type=float, default=4.)
     parser.add_argument("--limit", type=int, default=40)
-    print(json.dumps(study(**vars(parser.parse_args())), allow_nan=False))
+    parser.add_argument("--emit", action="store_true")
+    options = vars(parser.parse_args())
+    emit = options.pop("emit")
+    result = study(**options)
+    print(json.dumps(replay(result) if emit else result, allow_nan=False))

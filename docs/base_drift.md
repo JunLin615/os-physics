@@ -6465,3 +6465,37 @@ outside these estimates. No new data or rescore.
 每个裁剪三角形将时段两端顶点任意混合求最优峰值下界，上界用同一
 位置和时钟见证。含模态尾项与时间截断，未计浮点、装配和投影误差。
 本例是事后分析，不改变留出结论。
+
+### Common clock scale / 共同钟速
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for n in 12 24 26 30; do
+  python -Werror -m benchmarks.base_probe_wave_offset --n "$n" --stretch --cells 16
+done
+python -Werror -m benchmarks.base_probe_wave_offset --stretch --n 24 --cells 16 --emit |
+  os-physics --analysis base_history - --fields relative_probes
+```
+
+Move the last prediction edge T by δ ∈ [−20,20] µs, scaling every
+edge t by 1+δ/T. Drive and sensor constants keep their physical values.
+For gate mean A and affine width w, (wA)″ = wA″ + 2w′A′. Bound the
+left side by endpoint slope bounds times squared endpoint speeds
+(t/T)². Bound |A′| by closing speed times the maximum absolute sensor
+slope across the swept gate, by differentiating the average on a
+unit interval. Use the shortest width for the denominator.
+
+The same point and clock fit gives minimum peak brackets in nm of
+[20.929,20.936], [9.846,9.870], [9.092,9.102] and [7.870,7.879]
+in axial count order. At 24 cells, δ = −15 µs and yz ≈ (92.8812,85)
+mm replay at 1.732, 7.026, 9.261, 9.869, 9.730, 9.869 nm. Thus a
+change of clock model and location can mask the discrepancy here.
+The scale change is hypothetical, with no measured calibration basis.
+Same exclusions and used synthetic target as above.
+
+以原点固定的共同钟速替代整体延后。末沿 T 的偏移 δ 可取 ±20 µs 内
+任意值，所有沿 t 按 1+δ/T 缩放，驱动与滞后时间常数不动。窗宽 w
+随偏移线性变化，窗均 A 满足 (wA)″ = wA″ + 2w′A′。左边由两端斜率界
+乘各自速度平方控制，A′ 由闭窗速度乘扫过区域最大斜率控制，分母取
+最短窗宽。上列四档中 24 格已可低于 10 nm，例为末沿提前 15 µs、
+位置约 (92.8812,85) mm。钟速是假设，缺实测依据，不能改判原结果。
