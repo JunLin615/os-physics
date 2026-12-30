@@ -11,6 +11,11 @@ def _tone(*, frequency_Hz, ac_ratio):
     return _positive(frequency_Hz), complex(real,imag), _positive(radius, zero=True)
 
 
+def _transfer(omega, b, g, bead, wire, side, t):
+    ratio = 1+(b*_line(omega*wire/b,side)+1j*omega*bead)/g
+    return exp(1j*omega*t)*ratio
+
+
 def _trial(tones, leads, dc, times, sides, *, delay_s, contact_W_K, lead_W_K,
            lead_capacity_J_K, bead_capacity_J_K, lead_side_W_K=0.):
     b, g, bead = map(_positive, (lead_W_K, contact_W_K, bead_capacity_J_K))
@@ -24,8 +29,7 @@ def _trial(tones, leads, dc, times, sides, *, delay_s, contact_W_K, lead_W_K,
     offsets = []
     for f, reading, radius in tones:
         omega = 2*pi*f
-        ratio = 1+(b*_line(omega*wire/b,side)+1j*omega*bead)/g
-        offsets.append(radius-abs(exp(1j*omega*t)*ratio-reading))
+        offsets.append(radius-abs(_transfer(omega,b,g,bead,wire,side,t)-reading))
     static = 1+b*_line(0.,side).real/g
     ok = dc[0]<=static<=dc[1] and min(offsets)>=0
     return dict(matches=ok, dc_ratio=static, disk_slack=offsets)

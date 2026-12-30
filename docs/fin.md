@@ -1796,3 +1796,48 @@ The synthetic example uses 20% and 8% cycle windows, independent
 1 µs shifts and 2 µK input errors. The retained delay lies within
 14.160–14.454 ms. 合成例两窗各占周期 20% 和 8%，时移和误差如上，
 不可视作实测时序。
+
+### Joint check of raw gates / 原始窗联合核对
+
+```py
+import json
+from os_physics import solve
+with open("examples/fin_tones.json") as stream:
+    case = json.load(stream)
+case["check_raw"] = True
+print(solve(case)["raw_trial"])
+case["runs"][0]["span"][0][2] += 60e-6
+print(solve(case)["raw_trial"][0])
+```
+
+For each tone with resolved disks, constrain both phasors by the
+trial transfer. Allow two independent DC offsets (AC test only,
+check the independent DC calibration separately). Each jitter arc
+has exact cosine extrema including internal turning points. For the
+projected phasor, bound the shifted minus nominal gate by these
+extrema minus its nominal signal. Inflate this interval by the gate
+gain magnitude times the rotation chord times the phasor disk radius.
+This gives linear strips in the two offsets and complex bead phasor.
+
+给定试值传递比，每频率共用一个复振幅，两路各有独立常数项。
+这里只检验交流，另查独立直流标定。按投影相量求时移弧上的
+余弦极值（含内部转折），扣除名义值，再按窗增益模、旋转弦长
+与相量半径的乘积扩大，即得两偏置与复振幅的线性约束。
+
+Minimize the maximum strip excess. The fitted candidate is a
+`witness` only if its own arcs meet every reading interval with
+positive numerical margin, assuming independent gate shifts.
+A nonnegative normalized combination of inequalities from the LP
+dual bounds excess from below using projected DC and bead bounds
+for residual coefficients. A positive floor beyond a roundoff
+guard excludes this trial. Otherwise leave the result unresolved.
+This is floating-point evidence, with guard len(rhs) times machine
+epsilon times max absolute right-hand side, without verified rounding.
+If a ratio is unresolved the raw fit is omitted.
+
+最小化最大超差后，按候选相量重新计算每窗可达区间。假设各窗
+时移独立，逐窗都有正裕量才作见证。对偶非负归一权合并不等式，
+剩余系数按直流和探头投影界扣除；下界大于舍入保护量时可排除此
+试值，否则无见证时仍未决。浮点保护量如上，无严格舍入保证。
+若比值未决则不拟合。合成例三个频点均有见证。测区首窗人为增加
+60 µK 后，比值圆盘仍通过，1 Hz 原始窗超差下界约 2.23 µK。
