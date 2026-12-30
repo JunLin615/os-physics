@@ -1186,3 +1186,36 @@ environment and calibration remain unknown. No new holdout was used.
 每次一个近路坏点下，仅改坏点项时两档仍未决。再计入分段面积后，
 96 格下限分别为 .101002 和 .101269 K。排除 .1 K 依赖假定的近端限速
 及上述模型，并沿用浮点组装的限制。没有新留出验证。
+
+## Uniform time-varying ambient / 空间均匀的时变环境
+
+Add `--ambient-K-s .0001` to the preceding two commands. Assume the
+reported excess subtracts the instantaneous true ambient from each
+absolute thermometer indication. Bound the magnitude of ambient
+derivative q in TC2 units. Keep the same initial excess bounds, speed
+limit on near excess and independent far drift. This model excludes
+a separate lagged ambient reference, spatial gradients and variable
+loss coefficients.
+
+The rod excess has distributed forcing −q. The near boundary gains
+a q and the far sensor input loses b q, with lag times a and b.
+For the direct plus reflected boundary kernel G and homogeneous unit
+initial response R, the additional far term is
+
+    E * (a G − R − b δ) * q = [(a−b) E * G − R − b γ E * R] * q.
+
+Indeed R starts at one downstream and R′=−γR−G for positive times
+by superposing the boundary needed to sustain uniform exponential
+decay. Both G and R are nonnegative. Their masses are g and (1−g)/γ.
+For a reflecting tip, g is at least exp(−d√(γ/α)). Bound the distributed
+mass using the largest distance and smallest loss rate (the integrated
+half-line survival decreases with loss). Bound the remaining terms by
+lag_max (1−g) + mismatch_max g using the largest loss rate for the
+lower bound on g. The allowance applies at all admissible sample times.
+
+两档命令各加上述选项。假设各绝对温度示值减去同时刻真实环境温度，
+环境变化率 q 按近端单位限幅。杆内超温受均匀源 −q，近端边界增加 a q，
+远端滤波输入减少 b q。利用单位初温响应与边界核的关系合并同一环境
+带来的变化，再对非负核按质量估计。分布源项取最小损失率，其余项用
+最大损失率给出边界增益下界。保留近端超温限速及远端独立零漂。
+未覆盖环境测温自身滞后、空间梯度或时变换热系数。

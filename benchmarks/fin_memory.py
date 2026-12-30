@@ -89,6 +89,19 @@ def kernel_slope(alpha, lo, decay):
     return scale/np.sqrt(np.pi)*(scale*max(x**2.5*abs(x-1.5)*np.exp(-x))+decay*peak)
 
 
+def ambient_time(hi, alpha, decay, lag, mismatch, upper_decay=None):
+    """Seconds of sensitivity to uniform ambient slew in near-channel units."""
+    upper = decay if upper_decay is None else upper_decay
+    if not (0 < hi < np.inf and 0 < alpha < np.inf and 0 < decay <= upper < np.inf
+            and 0 <= mismatch <= lag < np.inf):
+        raise ValueError("check distance, diffusivity, loss and lag bounds")
+    # Exact finite gain g >= half-line gain. The mass of the temperature
+    # response to unit distributed forcing is (1-g)/decay.
+    lost = -np.expm1(-hi*np.sqrt(decay/alpha))
+    worst = -np.expm1(-hi*np.sqrt(upper/alpha))
+    return lost/decay + lag*worst + mismatch*(1-worst)
+
+
 def old_mass(age, hi, alpha, decay, lag, gain):
     """Half-line diffusion and exponential delay, probability mass older than age."""
     if not (hi > 0 and alpha > 0 and decay > 0 and lag >= 0 and gain >= 0):
@@ -275,11 +288,11 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
           lag_s=0., mismatch_s=0., slew=1., skew_s=0., curvature=0., slew_only=False,
           loss=(1., 1.), k_range=None, dual=False, far_outliers=0, missing_near=False,
           continuous_near=False, kernel_skew=False, spatial_modes=None, averaged_slew=False,
-          recent=False, spike_area=False, centred=False):
+          recent=False, spike_area=False, centred=False, ambient_K_s=0.):
     """Slew in K/s (TC3 only under continuous_near), curvature in K/s² for TC2."""
     if (len(runs) != 2 or type(cells) is not int or cells < 1 or not 0 < k < np.inf
             or not all(0 <= x < np.inf for x in
-                       (initial_K, near_K, far_K, lag_s, mismatch_s, slew, skew_s, curvature))
+                       (initial_K, near_K, far_K, lag_s, mismatch_s, slew, skew_s, curvature, ambient_K_s))
             or mismatch_s > lag_s):
         raise ValueError("check runs, cells, conductivity and error allowances")
     if type(far_outliers) is not int or far_outliers < 0:
@@ -357,6 +370,8 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
         tail = image_tail(hi*np.sqrt(low), (L-.008)*scale*np.sqrt(low))
         remainder = .75*((hi-lo)/lo)**2 + loss_remainder(low, high)
         gain = np.exp(-M*lo*np.sqrt(low))+tail
+        ambient = ambient_K_s*ambient_time(hi, alpha, alpha*M*M*low, lag_s, mismatch_s,
+                                            alpha*M*M*high)
         # One (g, gu) pair per corner, followed by v and e.
         size = 2*len(corners)+2
         total = np.zeros(size)
@@ -425,7 +440,7 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
                                + mismatch_s*coeff*boundary)
             # A finite spectral corner also differs from its half-line counterpart.
             geometry = (2*tail if space else tail)+remainder
-            extra = readout + 1.05*(timing + spike + transmitted + mismatch_s*intercept
+            extra = readout + 1.05*(timing + ambient + spike + transmitted + mismatch_s*intercept
                                      + initial + omitted[j] + geometry*(max(abs(a))+.5))
             for sign in (-1, 1):
                 mask = masks[j]
@@ -444,6 +459,8 @@ def cover(runs, cells=32, k=15., initial_K=.5, near_K=0., far_K=0.,
                 min_floor_K=min(r["floor_K"] for r in rows), rows=rows)
     if space:
         result.update(spatial_modes=spatial_modes, series_tail_K=omitted.tolist())
+    if ambient_K_s:
+        result["ambient_K_s"] = ambient_K_s
     if centred:
         result["centred"] = True
     if spike_area:
@@ -494,6 +511,7 @@ if __name__ == "__main__":
     p.add_argument("--missing-near", action="store_true")
     p.add_argument("--far-drift-K-s", type=float)
     p.add_argument("--continuous-near", action="store_true")
+    p.add_argument("--ambient-K-s", type=float, default=0.)
     p.add_argument("--centred", action="store_true")
     p.add_argument("--spike-area", action="store_true")
     p.add_argument("--recent", action="store_true")
