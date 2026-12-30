@@ -5674,3 +5674,80 @@ includes cancellation. Preserve both terms and the unresolved sign.
 支撑点上的已到响应。两项都不是误差上界。表列四阶 53 mm 矩形 x 项，
 单位飞米。轴向 24 格时前窗合计相近而余项异号。32×4×4 末窗合计
 仅 −8.96 fm，仍含抵消，保留符号未决。
+
+### An independent mixed aperture bound / 混合测区独立界
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for k in 2 4 5 6; do
+  python -Werror -m benchmarks.base_probe_arrival_aperture --transverse "$k"
+done
+python -Werror -m benchmarks.base_probe_arrival_aperture --radius-um 50
+```
+
+Keep the seventh synthetic pulse and b=53 mm rectangle. Measure the
+**axial** displacement on four disjoint, uniformly weighted square
+patches, half-width r below 1 mm along y and z. All have identical lag,
+initial indication and gate. Averaging over common local offsets preserves
+the plane cancellations. With r in metres the contrast is causal with
+delay at least d=hypot(.2,.027−r,.044−r)/√1920. The signed density has
+L² norm 1/r. Point evaluation has no such finite norm.
+
+At any time t through 5 ms write h=max(t−d,0). For this instant alone
+replace the base acceleration by its restriction to [0,h], zero later.
+The omitted excitation changes no mixed velocity reading at t by
+linearity, time translation and the delay. This argument may first
+cut just after h and take a limit. All cuts fall inside the first
+400 µs ramp, of jerk magnitude J=hypot(3250,2000) m/s³.
+
+Use the relative elastic equation with homogeneous root and uniform
+body acceleration opposite to this truncated drive. Write v for relative
+velocity, V=.002 m³. Energy per density bounds the volume L² norms by
+
+* ‖v‖ ≤ √V J h²/2, from the integrated acceleration magnitude.
+* ‖∂ₓvₓ‖ ≤ √V 2J h/40. Differentiate the equation once and apply the
+  same energy estimate to the jerk, including the jump back to zero
+  at the cut. Its total variation in acceleration is 2Jh. Minimizing
+  the elastic quadratic form at fixed axial strain gives E/ρ=40² m²/s²
+  as coefficient, since both transverse strains can relax.
+
+Integrate ∂ₓ(vₓ²) from the fixed root, then use Cauchy–Schwarz to bound
+the squared tip L² trace by 2‖v‖ ‖∂ₓvₓ‖. Pair with the density. Thus
+the true signed mean velocity has magnitude at most C h^(3/2), where
+C=√V J √(2/40)/r. Integrate in time for displacement and again using
+lag kernel ≤1/τ for indication. Averaging over [a,b] gives
+
+    C [max(b−d,0)^(9/2) − max(a−d,0)^(9/2)] / (2.5 × 3.5 × 4.5 × τ × (b−a)).
+
+Every tetrahedral patch here stays inside its own tip triangle,
+checked by each barycentric weight divided by the 1-norm of its
+in-plane gradient. Affine patch averages equal the centre readings
+in base_history. With r=10 µm and 4713.9–4714.1 µs the bound is
+3.293 fm rounded up. The full 12×k×k readings for k=2,4,5,6 are
++1.669485, +.670918, +1.214846 and −.139502 nm. Each violates this
+independent continuum check. For 4715–4735 µs the bound grows to
+24.65 nm and gives zero error floor, leaving the comparison unresolved.
+Tests use 45-digit quadrature and a small full-coordinate exponential.
+Reported floors exclude floating-point and eigensolver errors. Keep
+the original point failure and distinguish this post hoc calculation
+from a fresh holdout or measurement.
+
+沿用第七次合成脉冲及 53 mm 矩形，将四点换为互不重叠的均匀方斑，
+沿 y、z 半宽均为 r，测轴向。各斑初态、滞后和曝光一致。对共同局部
+偏移平均仍抵消平面响应，最短传播时间下界 d 如上。四斑带符号权重
+密度的二范数为 1/r，不能外推到点测。
+
+对每个时刻 t 单独保留前 h=max(t−d,0) 秒的基座加速度。其后激励由
+因果性不影响当前混合速度，可稍晚截断后取极限。5 ms 内只需第一段
+斜率 J。相对坐标下根部固定，反向均匀体加速度的模积分给出速度
+二范数界。再对时间求导，含截断时跳回零的加速度总变差为 2Jh。
+固定轴向应变时横向自由松弛给出最低系数 E/ρ=40²，由速度场的弹性
+能控制轴向速度梯度。由根部沿 x 积分速度平方的导数，端面迹平方至多
+为上述两范数乘积的两倍。配方斑权重得到速度界，再积分到位移、按
+滞后核上限 1/τ 积分到示值、按窗平均即得上式。
+
+按重心权重及面内梯度核查各方斑完整落入单个三角面，线性元面均值
+恰为中心值。半宽 10 µm、4713.9–4714.1 µs 上界约 3.293 fm，上列
+四档全模态均超出。4715–4735 µs 放宽至约 24.65 nm，误差下界为零，
+仍未决。用 45 位求积和小规模全坐标矩阵指数复核，未计浮点与特征解
+误差。仅事后诊断，保留原点测失败，未增预登记留出或实测。
