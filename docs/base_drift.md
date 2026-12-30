@@ -4957,3 +4957,51 @@ nonzero Poisson ratio and actual measurements.
 与一维相差小于 9e−18 m，满足 1e−14 m 自检。12 格全阶棱柱主检验
 **失败**，六窗超过 10 nm。24 格全阶仍有两窗超差，截至 48 阶另使
 第二窗改变判定。此输入已用，未覆盖横向激励、非零泊松比或实测。
+
+### Axial dispersion and a shorter gate / 轴向色散与缩短曝光
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m benchmarks.base_probe_wave_dispersion
+python -Werror -m benchmarks.base_probe_wave_dispersion --n 48 --shift-us 50 --close-us -100
+python -Werror -m unittest test_base_probe_wave_dispersion test_base_probe_wave_transfer
+```
+
+Reuse the sixth pulse. In the uniform consistent line system with n
+cells, shape sin(iθ) at node i has θ=(j+½)π/n for j=0,…,n−1.
+Let d=(2+cos θ)/3. The tridiagonal recurrence gives angular frequency
+2n sin(θ/2)/(T√d). In units of one cell mass, the modal mass is nd/2
+and the signed base load is −cot(θ/2)/2 by summing sines with half
+weight at the tip. Multiply their ratio by (−1)ʲ for the signed
+coefficient. Check against dense line eigenanalysis at 1,12,24,48
+cells. Both calculations use the same time integration formula.
+
+For gate seven, take the first n continuous modes, then substitute
+discrete frequencies, then discrete coefficients. Each column below
+gives the signed increment in that order, in nm. The first column
+subtracts the exact echo. Here n counts line cells with **all** line
+modes, distinct from a 48-mode cut of a 3D model.
+
+沿用第六次输入。一致质量线性元有上述离散正弦模态。三对角递推给出
+角频率。按单元质量归一，模态质量为 nd/2，基座载荷由端点半权求和
+得 −cot(θ/2)/2，载荷除质量再乘端点振型给出系数。用 1、12、24、48
+格稠密特征解核对，共用时间积分公式。第七窗先截取连续体前 n 阶减
+回波，再依次替换角频率和系数，各列为有符号增量。n 表示一维格数，
+保留一维全部模态，区别于三维截断到 48 阶。
+
+| n | Cut 截断 | Frequency 频率 | Coefficient 系数 | Total 合计 |
+|---|---:|---:|---:|---:|
+| 12 | −.0055 | +115.3824 | +7.1501 | +122.5270 |
+| 24 | <.0001 abs | +38.8546 | +1.1716 | +40.0261 |
+| 48 | <.0001 abs | +9.6323 | +.1985 | +9.8308 |
+| 96 | <.0001 abs | +2.4572 | +.0444 | +2.5016 |
+
+At n=48 all nominal errors fall within 10 nm post hoc. Delay both
+edges of gate seven by 50 µs and its error is +9.678 nm. Advance the
+closing edge by an additional 100 µs and the error becomes +10.466 nm.
+Adjacent gates share those edges. These sampled scenarios give no
+continuous timing bound or new holdout.
+
+48 格标称八窗事后均在 10 nm 内。第七窗双边同迟 50 µs 时误差
++9.678 nm，再将关窗提前 100 µs 则为 +10.466 nm。相邻窗共享移动
+后的边缘。仅作离散情景检查，未证明连续时钟界，也没有新留出。
