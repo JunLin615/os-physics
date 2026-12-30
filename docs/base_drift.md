@@ -674,3 +674,59 @@ floating error assumptions open.
 6e−23 rad。模态与 DOP853 插值相对较细泰勒解分别相差不到 7e−19 和
 1.5e−18 rad。沿用双精度激励和见证时刻。仅核验样本，尚未验证时钟搜索、
 更细网格与全域浮点余量假设。
+
+### Shared clocks on finer Q2 meshes / 细网格上的共用时钟
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+for n in 3 4; do python -m benchmarks.base_factor --divisions "$n"; done
+```
+
+With the same dependencies and synthetic ramps, apply the long-double
+mass-normalized stiffness by line products. For derivative directions i
+and j on distinct axes, use both products of M⁻¹B and M⁻¹Bᵀ, with
+B = ∫N′Nᵀ. The third axis contributes identity. The diagonal blocks use
+three times the axial second derivative form plus the two transverse
+forms, all scaled by μ/ρ since λ = μ. This avoids a dense 3D inverse.
+Integrate each clipped sensor over its active area by two-point Gauss
+quadrature per intersected cell and axis. Normalize by active area.
+All six filtered readings share the same displacements and clock.
+
+沿用上述依赖和合成激励。按各轴一维因子在扩展精度下施加质量归一化刚度，
+避免求三维稠密逆。交叉项使用上式两种导数方向，另一轴取恒等。因两拉梅
+常数相等，对角块轴向项系数为横向项的三倍。各测区逐轴分格，在实际覆盖
+部分用两点高斯积分，按有效面积归一。六个滤波读数共用位移和时钟。
+
+Use `nominal` (6.5 and 14.5 ms) to compare meshes at identical times.
+`minimum` and `maximum` evaluate each patch at the **full-face** clock
+witnesses for that mesh. They need not be extrema for the patch.
+The edge sensor spans y = 80–100 mm. Moving it 10 mm farther leaves
+half covered and moves the active centroid by 5 mm. This measures a
+combined change in location and averaging width, excluding any response
+outside the face.
+
+用标称时刻 6.5、14.5 ms 固定时钟比较网格。minimum 和 maximum 采用各自
+网格的**整端面**极值见证时刻，不能当作局部测区极值。边缘测区覆盖
+y = 80–100 mm，再外移 10 mm 后仅半覆盖，有效形心移动 5 mm。
+这同时改变位置与平均宽度，未模拟面外响应。
+
+| Nominal µrad / 标称微弧度 | n=3 | n=4 |
+|---|---:|---:|
+| Full / 整面 | 44.99036 | 44.95981 |
+| Center / 中央 | 45.00646 | 44.98771 |
+| +35 mm y | 45.27969 | 45.25629 |
+| +35 mm z | 44.72304 | 44.69026 |
+| Edge / 边缘 | 45.32807 | 45.30637 |
+| Half / 半覆盖 | 45.37427 | 45.35124 |
+
+At n=4 the shift from edge to half coverage adds 0.04487 µrad.
+Refining n=3 to 4 at half coverage subtracts 0.02304 µrad.
+With 64 significand bits the four full-face witness differences from
+DOP853 stayed below 1e−18 rad. The two Taylor settings above differed
+by less than 8e−23 rad on these samples. These are checks at fixed
+binary64 inputs and times, leaving the spatial error unresolved.
+
+n=4 时从边缘移至半覆盖增加 0.04487 微弧度。固定半覆盖，n 从 3 加密到 4
+减小 0.02304 微弧度。64 比特有效位，四个整面见证与 DOP853 之差均小于
+1e−18 rad，各样本两组泰勒设置差小于 8e−23 rad。固定双精度输入和时刻，
+空间误差未定界。

@@ -89,9 +89,9 @@ def taylor(elastic, base, weights, times, drive, damping, tau, samples, step_s, 
     if (not 0 < step_s < np.inf or type(degree) is not int or degree < 2
             or not np.all((samples >= times[0]) & (samples <= times[-1]))):
         raise ValueError("need in-range samples, positive step and degree >= 2")
-    u, v = np.zeros((2, len(weights)), dtype=real)
-    y = real(0)
-    values = {times[0]: y}
+    u, v = np.zeros((2, weights.shape[-1]), dtype=real)
+    y = np.zeros(weights.shape[:-1], dtype=real)
+    values = {times[0]: y.copy()}
     grid = np.unique(np.r_[times[times <= max(samples)], samples])
     for a, b in zip(grid, grid[1:]):
         i = np.searchsorted(times, a, side="right")-1
@@ -110,7 +110,7 @@ def taylor(elastic, base, weights, times, drive, damping, tau, samples, step_s, 
                 u += du
                 v += dv
                 y += dy
-        values[b] = y
+        values[b] = y.copy()
     return np.array([values[t] for t in samples])
 
 
