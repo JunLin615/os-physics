@@ -191,3 +191,68 @@ class HoldoutContrasts(unittest.TestCase):
         del data["window_holdouts"]
         with self.assertRaises(ValueError):
             solve(data)
+
+
+class HoldoutCheck(unittest.TestCase):
+    def case(self):
+        data = HoldoutContrasts().case()
+        data["window_holdout_check"] = dict(baseline_drift_J=1/16, readings={
+            k: dict(value_J_s=v, error_J_s=1/1024, space_error_J_s=1/512)
+            for k, v in (("extended", .234375), ("whole", .5))})
+        return data
+
+    def test_separate_uncertainties_and_shared_contrast(self):
+        data = self.case()
+        result = solve(data)
+        check = result["holdout_check"]
+        self.assertFalse(any(r["excluded"] for r in check["windows"].values()))
+        row = check["contrasts"]["check"]
+        self.assertEqual(row["read_radius_J_s"], "11/8192")
+        self.assertEqual(row["scaled_space_radius_J_s"], "55/16384")
+        gap = 333/4096-3/64-3/8/16-11/8192-55/16384
+        self.assertAlmostEqual(row["gap_lower_J_s"], gap, places=13)
+        self.assertEqual(check["status"], "excluded")
+        del data["window_holdout_check"]
+        self.assertEqual(result["window_fit"], solve(data)["window_fit"])
+
+    def test_drift_must_be_common(self):
+        data = self.case()
+        del data["window_holdout_contrasts"], data["window_calibration"]
+        data["window_observations"]["early"]["value_J_s"] = .125
+        rows = data["window_holdout_check"]["readings"]
+        data["mode_references"]["extended"]["window_gains"] = [-1]
+        rows["extended"]["value_J_s"] = -9/32-3/64
+        rows["whole"]["value_J_s"] = .5-1/16
+        check = solve(data)["holdout_check"]
+        self.assertFalse(any(r["excluded"] for r in check["windows"].values()))
+        self.assertEqual(check["status"], "excluded")
+        self.assertGreater(check["drift_gap_lower_J"], .11)
+        rows["whole"]["value_J_s"] = .5+1/16
+        check = solve(data)["holdout_check"]
+        self.assertEqual(check["status"], "unresolved")
+        self.assertEqual(check["possible_drift_J"][1], 1/16)
+
+    def test_zero_duration_contrast(self):
+        data = self.case()
+        data["window_holdout_contrasts"]["check"]["whole"] = -.75
+        data["window_holdout_check"]["baseline_drift_J"] = 100
+        data["window_holdout_check"]["readings"]["whole"]["value_J_s"] = 2
+        row = solve(data)["holdout_check"]["contrasts"]["check"]
+        self.assertEqual(row["exposure_s"], "0")
+        self.assertNotIn("required_drift_J", row)
+        self.assertTrue(row["excluded"])
+
+    def test_bad_input_and_no_prediction(self):
+        data = self.case()
+        data["window_observations"]["early"]["value_J_s"] = 10
+        self.assertEqual(solve(data)["holdout_check"]["status"], "unavailable")
+        spec = data["window_holdout_check"]
+        for bad in ({}, dict(spec, baseline_drift_J=-1), dict(spec, readings={}),
+                    dict(spec, readings=dict(spec["readings"], whole={})), True):
+            with self.assertRaises(ValueError):
+                solve(dict(data, window_holdout_check=bad))
+        spec["readings"]["whole"]["space_error_J_s"] = -1
+        with self.assertRaises(ValueError):
+            solve(data)
+        with self.assertRaises(ValueError):
+            solve(dict(fixture(), window_holdout_check=spec))
