@@ -1505,3 +1505,36 @@ cell_mean_K，与节点 delta_K 二选一。输入为相对无应力温度的温
 cell_variance_K2。各单元在均温场能量上增加 V αᵀDα Var(ΔT)/2，
 该项在虚功中抵消。方差填零等同假设单元内温升恒定。上例输入分段线性温升，全约束时六个等体积单元的
 平均轴向应力为 −448000 Pa。
+
+### Same moments, opposite surface stress · 相同矩与反号表面应力
+
+Consider a free slender rectangular beam away from the ends, thickness
+H = 2 mm, u = 2z/H. Let φ be odd and piecewise linear through (0,0),
+(½,−5/6), (1,1) on the positive half. For ΔT = 10 ± 5φ K the mean
+rise is 10 K and variance is 25·7/27 K². Integrals of φ against 1, u
+and u² all vanish. Each tetrahedron of a single default target brick
+has a quadratic slice area in u. Consequently even the six cell means
+and six variances coincide between signs, as checked by transferring
+four thermal layers in test_solid_cell_heat.py.
+
+For a uniaxial plane-section reference, tensile positive, let angle brackets
+denote thickness averages. With E = 70 GPa and α = 10⁻⁵/K, use
+κ = α⟨zΔT⟩/⟨z²⟩ and σ = E[α⟨ΔT⟩ + κz − αΔT]. Both signs give zero
+mean stress and curvature and 22.685185 J/m³ mean strain energy density.
+At +z the stresses are −3.5 and +3.5 MPa, respectively, on opposite
+sides of a synthetic +2 MPa tensile limit. The equal-variance affine
+profile 10 + (5√7/3)u K is stress-free with κ = 0.04409586 m⁻¹.
+Neither cell moments nor total energy can certify a particular surface.
+This analytical example omits 3D end effects, warping and contact.
+
+取自由矩形细梁远离端部的截面，厚 H = 2 mm，u = 2z/H。奇函数 φ 在
+正半轴用折线连接 (0,0)、(½,−5/6)、(1,1)。两温升场 ΔT = 10 ± 5φ K
+均值均为 10 K，方差均为 25·7/27 K²。φ 对 1、u、u² 的积分均为零，
+单砖默认六个四面体的切片面积均为 u 的二次函数，因此两场逐单元均值、
+方差也相同。测试从四个热层回传核对。
+
+按单轴平截面参考，拉为正，尖括号为厚度平均。代入上式两场平均应力与
+曲率均为零，平均应变能密度均为 22.685185 J/m³，+z 表面却分别为
+−3.5 和 +3.5 MPa，对合成 +2 MPa 拉应力上限判断相反。等方差仿射对照
+10 + (5√7/3)u K 无应力，曲率为 0.04409586 m⁻¹。单元矩乃至总能量都
+不能认证指定表面应力。此解析例不含三维端部、翘曲或接触。
