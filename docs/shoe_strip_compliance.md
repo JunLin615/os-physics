@@ -1933,3 +1933,38 @@ y − u 处的两面线性形函数分配热量。沿 z 积分后形函数是二
 −75 pJ）。每程 1、4、8、16、32 热步时分别 −83.78、−60.91、
 −59.76、−59.47、−59.40 pJ。热网格及时间平均仍待核对。条带公式
 只适用于均压、纯平移和切向初始无载的合成对照。
+
+### Continuous return on the same thermal mesh / 同热网格连续回程
+
+```sh
+python -Werror -m unittest test_partner_square_time test_partner_square
+python -Werror -m benchmarks.shoe_partner_square_time
+python -Werror -m benchmarks.shoe_partner_square_time --method Radau
+```
+
+Solve only the difference between the edge laws. The outgoing stroke
+produces identical states. During return only the strip
+u + a < y < min(D, u + 2a) slides under reset alone. Apply its heat at
+the current position, splitting time integration at the two onset changes.
+Integrate the instantaneous exchange matrix in three z intervals divided
+by y − u and y. On each, the shape jump is affine. Its integrated square
+can be quartic in offset. In the 2 mm test, two Gauss points over the
+stroke miss a matrix entry by 1.48e−6 W/K. Three agree with independently
+clipped polygons at four points within 1e−15 W/K.
+
+DOP853 and Radau at relative tolerance 1e−9 both give −59.37041 pJ for
+reset minus carried, with the absolute shoe balance defect below 2e−21 J.
+At two bins the difference from this time reference exceeds 6 pJ. Both
+integrators use the same source, exchange and thermal mesh. Agreement
+does not bound continuum error.
+
+去程两种再入规则的热场相同。回程只求差值，额外滑动条带为
+u + a < y < min(D, u + 2a)，在两个起滑边界切换时分段积分。换热矩阵
+按当前几何独立组装，在 z = y − u 和 z = y 处分成三段。各段形函数
+跳量为仿射函数，其平方积分后对偏移可达四次。2 mm 算例沿行程两点
+高斯求积的矩阵项误差达 1.48e−6 W/K，三点与四点裁切积分相差在
+1e−15 W/K 内。
+
+相对容差 1e−9 时 DOP853 与 Radau 均得清零减继承 −59.37041 pJ，
+垫块热账缺口绝对值小于 2e−21 J。每程两热步与此参照相差超过 6 pJ。
+两积分器共用热源、换热和热网格，结果接近不能限制连续体误差。

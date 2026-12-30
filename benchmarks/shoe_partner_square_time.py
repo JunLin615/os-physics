@@ -1,0 +1,75 @@
+"""Resolve reset-minus-carried directly in time on a translating square."""
+import argparse
+import json
+
+import numpy as np
+from scipy.integrate import solve_ivp
+
+from .shoe_partner_square import CAP, GAUSS, L, YIELD, _weights, motion
+from .shoe_partner_temperature import layout
+
+
+def _shape(y, z):
+    return np.array([L-max(y, z), max(y-z, 0.), max(z-y, 0.), min(y, z)])/L
+
+
+def conductance(u):
+    """P1 jump form, split at both diagonals in the common footprint."""
+    G = np.zeros((8, 8))
+    for y in u+(L-u)*GAUSS:
+        for a, b in [(0., y-u), (y-u, y), (y, L)]:
+            for z in a+(b-a)*GAUSS:
+                jump = np.r_[_shape(y, z), -_shape(y-u, z)]
+                G += (1e4*(L-u)*(b-a)/4)*np.outer(jump, jump)
+    return G
+
+
+def extra(distance, u):
+    """J/m in the returning sliver that slides only under the reset law."""
+    a = u+YIELD
+    width = max(0., min(distance-a, YIELD))
+    return CAP*L*width/2*sum(np.r_[_weights(y), _weights(y-u)] for y in a+width*GAUSS)
+
+
+def study(distance=.002, share=.8723134332533325, method="DOP853", rtol=1e-9):
+    if (not 0. < distance <= L or not 0. <= share <= 1. or not 1e-12 <= rtol < 1.
+            or method not in ("DOP853", "Radau")):
+        raise ValueError("invalid distance, heat share, tolerance or method")
+    x, _, C, K, ids = layout(motion(distance, "reset"))
+    n = len(x)
+    # Normalized return time, split at both changes of the extra strip.
+    def rhs(t, state):
+        u = (1-t)*distance
+        G = conductance(u)
+        T = state[:-2]
+        flow = .001*(G @ T[ids])
+        Q = distance*extra(distance, u)*np.repeat([share, 1-share], 4)
+        power = -.001*(K @ T)
+        power[ids] += Q-flow
+        return np.r_[power/C, flow[:4].sum(), Q.sum()]
+
+    state = np.zeros(len(C)+2)
+    cuts = sorted({0., min(1., YIELD/distance), min(1., 2*YIELD/distance), 1.})
+    evaluations = 0
+    for a, b in zip(cuts, cuts[1:]):
+        sol = solve_ivp(rhs, (a, b), state, method=method, rtol=rtol,
+                        atol=rtol*np.r_[np.full(len(C), 1e-8), 1e-12, 1e-9])
+        if not sol.success:
+            raise ArithmeticError(sol.message)
+        state = sol.y[:, -1]
+        evaluations += sol.nfev
+    T, out, work = state[:-2], state[-2], state[-1]
+    return dict(distance_m=distance, share=share, method=method, rtol=rtol,
+                evaluations=evaluations, reset_minus_carried=dict(
+                    end_K=T.tolist(), work_J=float(work), shoe_out_J=float(out),
+                    shoe_defect_J=float(C[:n] @ T[:n]+out-share*work),
+                    total_defect_J=float(C @ T-work)))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--distance", type=float, default=.002)
+    parser.add_argument("--share", type=float, default=.8723134332533325)
+    parser.add_argument("--method", choices=["DOP853", "Radau"], default="DOP853")
+    parser.add_argument("--rtol", type=float, default=1e-9)
+    print(json.dumps(study(**vars(parser.parse_args())), allow_nan=False))
