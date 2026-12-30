@@ -709,3 +709,69 @@ S_xy + n_y q。新平衡残差将它与 y 向迹配对，能量范数平方增�
 横移 −n_y p/G，精确压力见上式。另在上述合成配对例中，刚度下限
 5×10¹⁴ 和 5×10¹⁵ N/m³ 分别给出 z 偏移 [+44.22,+584.74] 和
 [+118.77,+486.80] μm，均为条件范围，无实测刚度下限，未作罚刚度外推。
+
+### A strip of finite support at fixed degree / 固定阶次的局部支承带
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+os-physics examples/guide_strip.json --fields impulse_N_s,offset_m,detached_end_upper_m
+python - <<'PY'
+from pathlib import Path
+import json
+from os_physics import solve
+case = json.loads(Path("examples/guide_strip.json").read_text())
+for p in (2, 4, 6):
+    for z in ([0,.01], [.005,.01], [0,.005]):
+        out = solve(dict(case, degree=p, guide_z_m=z))
+        print(p, z, out["detached_end_upper_m"], out["offset_m"][1])
+PY
+```
+
+guide_strip covers the continuous face pressure and time integral **at
+a fixed tensor polynomial displacement degree**. Keep the same bar,
+bilinear traction, unilateral end stop and signed peak as stop_guide.
+Place y springs of constant guide_N_m3 on the right end across all y
+and the interval guide_z_m in [0,W], attached to skew_m × (z/W − 1/2).
+Leave the remaining y motion free. The signed drive is peak_m minus
+fall_m_s2 times time squared. Report only ±half_window_s. If
+detached_end_upper_m is negative, the Legendre coefficient bound on
+detached penetration at the endpoints also excludes later contact on
+either tail for that parabolic continuation.
+
+Use the [strip stiffness](stop_bounds.md#an-independent-end-guide-discretization--独立端部导向离散)
+and condense both end components into the normal compliance C. At each
+knot, obtain a trial displacement equilibrating the last iterated pixel
+pressures. Form new pressures k times the positive part of the exact
+pixel means of penetration. If r is the integrated nodal load difference
+between these two pressures in the normal trace basis, rᵀCr gives R.
+This accounts for incomplete iteration. Integrate the squared polynomial
+penetration and its first moments exactly by Gauss quadrature and retain
+the within-pixel variance. Use the same pressure ball and quadratic time
+interpolation as above. The sampled Gauss pressure study shares the
+elastic response but uses different pressure and time approximations.
+
+| z offset (μm) / 偏移 | Degree 2 | Degree 4 | Degree 6 |
+|---|---:|---:|---:|
+| Full / 全 | [158.20,231.65] | [260.27,337.94] | [262.26,340.10] |
+| Upper / 上 | [428.15,516.10] | [714.55,820.53] | [766.25,876.85] |
+| Lower / 下 | [−144.88,−68.51] | [−264.95,−177.24] | [−330.49,−237.56] |
+
+At 32 pixels per side and 32 half panels these conditional ranges
+separate degrees two and six for each support. Changing the displacement
+space matters beyond pressure and time integration error. Half-strip
+continuum signs remain unresolved. Roundoff is excluded.
+
+guide_strip 在**固定位移张量多项式阶次**下覆盖连续端面压力与时间积分。
+杆、双线性牵引、单向限位和有符号峰值同 stop_guide。右端 y 弹簧密度为
+常数 guide_N_m3，沿 y 全宽，沿 z 取 [0,W] 内的 guide_z_m 区间，
+连接 skew_m × (z/W − 1/2) 基准，其余 y 自由。法向驱动为 peak_m 减
+fall_m_s2 乘时间平方。只报告 ±half_window_s；若端点脱开穿透的勒让德
+系数上界 detached_end_upper_m 为负，沿同一抛物线继续则两侧均无接触。
+
+将端面两方向响应合成为法向柔度 C。每个时刻的试位移与末次迭代方格压力
+平衡。按穿透的精确格均值取正部再乘 k 得新压力，两压力差按法向迹基
+积分得载荷差 r，以 rᵀCr 作为 R，计入迭代不充分。穿透多项式平方及
+一阶矩用高斯求积精确积分，保留格内方差，沿用上述压力球与二次时间
+插值。与高斯采样算例共用弹性响应，压力和时间离散不同。每边 32 格、
+半窗 32 段时，各支承二次与六次范围不交，位移空间变化的影响超出压力
+和时间积分误差。半片连续体方向仍未决，未计舍入。
