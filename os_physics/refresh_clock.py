@@ -54,7 +54,8 @@ def _arcs(period, rows):
     return free
 
 
-def solve(*, source, period_s, groups, error_K=0, slew_K_s=None):
+def solve(*, source, period_s, groups, error_K=0, slew_K_s=None,
+          max_missed=None, work_limit=2000000):
     """Synchronous columns within a group, shared refresh clock between groups."""
     period, error = map(_number, (period_s, error_K))
     if period <= 0 or error < 0 or not isinstance(source,str) or not source.strip():
@@ -97,6 +98,9 @@ def solve(*, source, period_s, groups, error_K=0, slew_K_s=None):
             rows.append((max(x,rows[-1][0]) if rows else x,b))
         traces[name] = rows
         signals.update({(name, k): (times, v) for k, v in zip(channels, columns)})
+    if max_missed is not None:
+        from ._refresh_gaps import search
+        return search(source, signals, period, error, _number(slew_K_s), max_missed, work_limit)
     if slew_K_s is not None:
         from ._refresh_slew import fit
         return fit(source, signals, period, error, _number(slew_K_s))
