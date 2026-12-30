@@ -811,3 +811,40 @@ above. It does not count roots globally or settle spatial resolution.
 0.10729、0.10845 K，可在两球使用同一半正定尾项。m=10 夹区未找到
 两候选。仅为静止热格模型的数值核查，运算限制同上，未核实全域根数
 及空间分辨率。
+
+## Full temperature box on four cells / 四热格全温区分盒
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.feedback_solid_boxes
+python -m benchmarks.feedback_solid_boxes --modes 256 --bins 2400
+```
+
+Reflect one of four square cells across the prism hypotenuse, leaving
+three free temperatures. Do not impose central inversion. Start with
+[300,360]³ K. Tabulate absorptance ranges from midpoint values and
+slopes plus interval curvature remainders. Intersect each box with the
+thermal image using the positive kernel. Bound the local Newton map
+with a fixed inverse at the midpoint and columnwise derivative variation.
+Discard disjoint images, contract or bisect remaining boxes, and check
+strictly internal contractions by solving and evaluating all four heat
+equations. Retain failed checks, tiny boxes and the unprocessed queue
+when the budget runs out.
+
+At 3.995 W the two runs visit 1841 and 1200 boxes. Both find nine
+candidates and leave no boxes flagged unresolved. At N=128 the three
+uniform candidates are near 316.85048, 320.84352 and 325.32208 K. The
+other six form three inversion pairs. This is a floating-point search,
+without directed rounding throughout. It does not certify a root count,
+stability or persistence on finer cells.
+
+四个方格中一格由棱柱斜边反射确定，剩余三个温度独立，不强加中心反演。
+初始范围为 [300,360]³ K。用分段中点值、斜率及区间曲率余项制吸收率表。
+利用正热核取热映像交集，再用中点处固定逆和逐列导数变化限制局部牛顿
+映像。排除不相交情形，其余收缩或二分。对严格向内的收缩盒求解并核对
+四个热平衡方程。保留失败、过小盒及预算耗尽时的剩余队列。
+
+3.995 W 下两次分别访问 1841、1200 个盒，各找到九候选，未标出未决盒。
+N=128 时三个均温候选约为 316.85048、320.84352、325.32208 K，
+其余六个组成三对中心反演解。浮点搜索未全程定向舍入，不认证总根数、
+稳定性或细格延续。
