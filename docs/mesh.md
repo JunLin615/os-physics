@@ -4237,3 +4237,36 @@ stated reflection symmetries.
 单角有效面积 d²/9，热态正 x 法向加权轴向应力在 [−17.477,−7.668] MPa，
 冷态 ±1.35e−7 Pa 内含零。均匀矩形平均、点峰值、改变支承刚度的传感器
 及非对称工况均不在该结论内。
+
+### Asymmetric thermal perturbations / 非对称温差扰动
+
+Run `OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.layer_scales`.
+The two taper lengths can independently span one or two 2.5 mm
+cells. Their product divided by nine is the effective area A.
+Use symmetry **only** for the unperturbed reading. For the change,
+take a single low-y, low-z corner lift v. Its exactly integrated
+squared elastic norm B bounds that of the minimum-energy extension.
+That extension is orthogonal to any displacement change vanishing
+on the clamp. Thus at fixed loads and stiffness the stress reading
+changes by at most
+
+    max|δT| sqrt(B Σ volume × α² × 3E/(1−2ν)) / A.
+
+This follows by pairing the eigenstrain increment with the extension
+and using Cauchy–Schwarz. No thermal symmetry, spatial smoothness or
+particular heat solver is needed. The ±10 mK is a synthetic input
+bound everywhere in both materials. This does not include uncertainty
+in their properties, the interface location or a changing constraint.
+
+两轴衰减长度各取 1 或 2 个 2.5 mm 格，面积 A 取长度积的九分之一。
+仅标称读数用镜像对称性。扰动采用左下单角提升，精确积分其弹性
+范数平方 B，作为同边值最小能量提升的上界。该最小提升与夹持端
+位移为零的变化正交，只剩热本征应变增量配对，柯西不等式给出上式。
+假设两材料各处温差扰动不超过 10 mK，可非对称。固定力载荷、
+材料参数、界面和约束。未给出实际温场误差保证。
+
+| y × z mm | direct single corner / 直接单角 MPa | symmetric nominal / 标称 MPa | ±10 mK MPa |
+|---|---|---|---|
+| 2.5 × 2.5 | [−29.427,4.282] | [−17.477,−7.668] | [−18.127,−7.018] |
+| 2.5 × 5 | [−18.992,0.579] | [−11.591,−6.822] | [−11.975,−6.438] |
+| 5 × 5 | [−10.853,−0.779] | [−6.662,−4.970] | [−6.865,−4.767] |
