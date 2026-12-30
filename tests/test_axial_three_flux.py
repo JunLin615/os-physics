@@ -19,3 +19,10 @@ class ThreeFlux(unittest.TestCase):
             self.assertLess(last["right_overlap_nm"], 0.)
             self.assertLess(last["compression_N"][0], 1e-10)
         self.assertAlmostEqual(b["snapshots"][-1]["right_overlap_nm"], -.5, delta=.02)
+
+    def test_incipient_right_touch(self):
+        a, b = [study(hz, onset=True) for hz in (32, 128)]
+        self.assertEqual(a["snapshots"], study(32)["snapshots"])
+        self.assertLess(b["right_touch_s"], a["right_touch_s"])
+        self.assertAlmostEqual(b["right_touch_s"], 7.001641, delta=.00001)
+        self.assertEqual(b["max_right_flux_correction_W_m2"], 0.)
