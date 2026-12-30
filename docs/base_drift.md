@@ -3052,3 +3052,28 @@ stresses. The averaged allowances fall to 19.854 and 377.492 µm from
 β|div T|²/(ρα)。上述参数下，缩放后的 Gram 权重为 1/50 m²。对多项式
 应力联合优化两项，同阶 Airy 修正下两窗平均允许量从 22.574、397.674
 降至 19.854、377.492 µm。区间仍跨零。
+
+### Transverse doublet holdout / 二重根横向留出
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.base_probe_cut --p 4 --count 8 --transverse --limit 1e-8
+```
+
+Fit the retained direction to the two z windows, then freeze it and
+predict y on the same tip patch with the same synthetic drive and modal
+basis. The worst z error is 2.075 nm. The frozen y errors are +24.859 and
++39.009 nm, exceeding 10 nm in both windows. Across directions satisfying
+both z limits the second y error ranges from −76.749 to +63.498 nm.
+The third reported observable is the second window minus the first.
+A separate refit to z then y (two windows each, excluding differences)
+achieves 5.486 nm worst error and consumes the holdout. All deviations
+use the full finite Ritz model as reference. The isotropic cut remains
+unresolved and continuum error is outside this comparison.
+
+只用 z 向两窗拟合保留方向，固定后以同一合成激励和模态基底预测同一
+端面区域的 y 向响应。最大 z 向误差为 2.075 nm，留出 y 向两窗误差为
++24.859、+39.009 nm，均超过 10 nm。遍历满足 z 向两窗限值的方向，
+第二窗 y 向误差范围为 −76.749 至 +63.498 nm。第三项为第二窗减第一窗。
+另将 z、y 各两窗共同重拟合（不含窗差），最大误差降为 5.486 nm，
+此时已用掉留出数据。各偏差均相对完整有限 Ritz 模型，各向同性截重根
+仍未决，未包含连续体误差。
