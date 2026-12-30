@@ -9,18 +9,21 @@ from .shoe_strip_transfer import replay
 
 
 def path(steps=2, bins=1, chords=1, *, level=0, force_level=1, n=4,
-         platen_K=10., tolerance_K=1e-12, iterations=12, fronts=None, capture=None, share=.5):
+         platen_K=10., tolerance_K=1e-12, iterations=12, fronts=None, capture=None, share=.5,
+         force_fronts=None, sample_normal=False, report_slip=False):
     """Iterate the complete final 1 ms, replaying each prefix from cold anchors."""
     if (any(type(k) is not int or k < 1 for k in (iterations, steps, bins, chords))
             or not 0 < tolerance_K < math.inf or not math.isfinite(platen_K)):
         raise ValueError("positive budget, counts, tolerance and finite platen rise required")
+    if report_slip and fronts is None:
+        raise ValueError("slip contrasts require common thermal points")
     shifts = np.r_[0., np.linspace(-.04e-6, .12e-6, steps+1)]
     rocks = np.r_[-2e-5, np.linspace(2e-5, -2e-5, steps+1)]
     rises = np.zeros((steps+2, 8))
     trace = []
     for _ in range(iterations):
         rows = stroke(shifts, level=force_level, entry=True, ramp=True, rock_rad=rocks,
-                      path_rise_K=rises)
+                      path_rise_K=rises, force_fronts=force_fronts, sample_normal=sample_normal)
         if capture is not None:
             if not trace:
                 capture["cold"] = rows
@@ -43,6 +46,9 @@ def path(steps=2, bins=1, chords=1, *, level=0, force_level=1, n=4,
                           pair_exceeded=any(r["pair_exceeded"] for r in rows),
                           work_J=math.fsum(s["heat"]["work_J"] for s in segments),
                           shoe_out_J=math.fsum(s["heat"]["shoe_out_J"] for s in segments)))
+        if report_slip:
+            trace[-1]["face_mean_slip_chord_m"] = math.fsum(
+                s["heat"]["slip_chord_integral_m3"] for s in segments)/1e-4
         if error <= tolerance_K:
             break
         rises = target

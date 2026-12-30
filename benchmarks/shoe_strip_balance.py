@@ -24,7 +24,8 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
            relaxation=.5, pair_limit_m=3.05e-6, mu=.2, *, durations_s=None,
            fraction=1., slope_W_KN=.01, tolerance_K=1e-14,
            shape=None, axis_fractions=None, lifts_m=None, entry=False, ramp=False, exchange_order=None,
-           rock_rad=None, restart=None, final_rise_K=None, path_rise_K=None):
+           rock_rad=None, restart=None, final_rise_K=None, path_rise_K=None,
+           force_fronts=None, sample_normal=False):
     """Extra y-shift of the platen at each endpoint, starting from zero anchors."""
     if not len(shifts_m) or not np.isfinite(shifts_m).all() or np.ndim(shifts_m) != 1:
         raise ValueError("supply one finite scalar shift per endpoint")
@@ -82,6 +83,13 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
     solve = _sparse.factor(K[free][:, free], "fix the base") if len(free) else None
     u = np.zeros_like(base)
     history, rows = [], []
+    if sample_normal and force_fronts is None:
+        raise ValueError("normal sampling requires fixed material points")
+    if force_fronts is not None:
+        from .shoe_strip_traction import Traction
+        if not ramp or not entry or durations_s is not None or restart is not None:
+            raise ValueError("fixed force points require a mechanical entry ramp")
+        traction = Traction(yz, local, force_fronts, level, mu, patch["kt_Pa_m"])
     if final_rise_K is not None or path_rise_K is not None:
         if (durations_s is not None or restart is not None
                 or (final_rise_K is not None and path_rise_K is not None)):
@@ -133,7 +141,9 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
             pressure = patch["kn_Pa_m"]*(relative[:, 0]-patch["gap_m"])
             tangent = relative[:, 1:]
             trial = -patch["kt_Pa_m"]*tangent
-            if restart is not None:
+            if force_fronts is not None:
+                sampled, shear = traction.evaluate(pressure, trial)
+            elif restart is not None:
                 shear = remesh(source["yz_m"], source["local_faces"],
                                ["shoe"]*len(source["local_faces"]), prior, yz, local,
                                ["shoe"]*len(local), pressure, trial, mu, patch["kt_Pa_m"], level)
@@ -145,6 +155,8 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
                                   work=not ramp or durations_s is not None,
                                   release=ramp and durations_s is not None and bool(history))
             normal = operator(x[nodes], local, pressure, 1.) @ np.ones(len(nodes))
+            if sample_normal:
+                normal = sampled
             forces = np.zeros_like(x)
             forces[nodes, 0] = -normal
             forces[nodes, 1:] = shear["nodal_N"]
@@ -182,7 +194,9 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
                 u[free] -= relaxation*solve(residual[free])
             if durations_s is not None:
                 rise += relaxation*(target-rise)
-        if restart is None and ramp and durations_s is None:
+        if force_fronts is not None:
+            traction.evaluate(pressure, trial, commit=True)
+        elif restart is None and ramp and durations_s is None:
             shear = integrate(yz, local, pressure, trial, mu, patch["kt_Pa_m"], level,
                               history=history, entry=entry, ramp=True, release=bool(history))
         if durations_s is not None:
@@ -198,6 +212,11 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
                     offset_m=tangent.tolist(), yz_m=yz.tolist(), local_faces=local.tolist(),
                     signed_Pa=pressure.tolist(), trial_Pa=trial.tolist(),
                     structure=solid._fields(body["frame"], x, K, free, field_records, u, residual))
+        if force_fronts is not None:
+            exact = operator(x[nodes], local, pressure, 1.) @ np.ones(len(nodes))
+            row.update(sample_normal=sample_normal, samples=len(traction.weight),
+                       normal_error_N=float(sampled.sum()-exact.sum()),
+                       normal_nodal_L1_N=float(abs(sampled-exact).sum()))
         if restart is not None:
             row["pair_exceeded"] |= any(r["pair_exceeded"] for r in restart)
         if durations_s is not None:
