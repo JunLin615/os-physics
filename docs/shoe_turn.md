@@ -678,3 +678,57 @@ for each supplied pressure field. It cannot bound mesh or trajectory error.
 半一致热容时，标称五段插值历程超过 320 K 共 [3.92182216, 3.92182261] ms。
 保留各段未决区间与失败。裁剪只核对给定压力场的空间积分，无法界定
 网格和轨迹误差。
+
+### Pressure history and reversal / 压力历程与换向
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+for n in 2 3; do
+  python -m benchmarks.shoe_stroke_history --divisions "$n" --levels 0 2 4 6 --samples 1 2 4 8
+done
+for f in 0 1; do
+  python -m benchmarks.shoe_stroke_history --fraction "$f" --levels 4 6 --samples 4 8
+done
+```
+
+Start relaxed after the same 5 s preheat. Prescribe successive tangential
+end positions 0.3, 0, 0.3, 0, 0.3 µm from zero, one straight stroke per
+1.25 ms nominal hold (290/325/290/325/290 K). At each pressure sample
+solve normal equilibrium from the dense thermal trajectory. Interpolate
+**signed** pressure linearly in time at fixed material centroids. Carry
+shear between strokes. Clip the interval to positive pressure, dropping
+open travel. During contact the trial shear and both Coulomb limits are
+affine. If the trial ends outside, let e be the absolute excess and m the
+initial distance to that same side of the cone. The sliding fraction of
+the contact interval is e/(e+m). Integrate the traction on the two linear
+pieces for input work, multiply sliding distance e/k by mean sliding
+traction magnitude for dissipation, and check the difference against
+the change in shear spring energy. Release includes unloading to zero.
+
+相同正热源预热 5 秒后，从零剪力、零位置出发，五个标称 1.25 ms 浴段
+（290/325/290/325/290 K）分别匀速走到 0.3、0、0.3、0、0.3 µm。
+从热历程插值重求法向平衡，在固定材料重心点间逐时段对带符号压力作
+时间线性插值，跨段保留剪力。只计正压段，开离时卸载到零。接触内试算
+剪力和两侧摩擦上限均呈线性，若末端超限 e，起点离同侧上限 m，则
+接触时段的滑移比例是 e/(e+m)。分两段积分剪力算输入功，以滑移距离
+e/k 乘滑动期间平均剪力绝对值算耗散，二者之差与切向弹簧储能变化核对。
+
+Eight intervals per hold and level six / 每浴段八等分，面细分六级：
+
+| Nodes 节点 | f | Dissipated 耗散 µJ | Sliding area integral 滑移面积时间积分 mm² ms |
+|---:|---:|---:|---:|
+| 27 | 0 | 1.481400 | 68.987 |
+| 27 | 0.5 | 1.712404 | 87.037 |
+| 27 | 1 | 1.858539 | 100.453 |
+| 64 | 0.5 | 1.943679 | 66.612 |
+
+On 27 nodes at f=0.5, changing eight intervals to one gives 1.712433 µJ.
+Keeping eight but using level zero gives 2.136589 µJ. These synthetic
+comparisons retain interpolant hot-time intervals for each hold. Fixed
+pairing, imposed relative motion and one-way pressure exclude feedback
+from friction forces or heat. No continuum or measurement bounds follow.
+
+27 节点半一致热容时，八等分改为每段一步得 1.712433 µJ；保持八等分
+改用未细分的重心得 2.136589 µJ。合成对照保留各段插值超温时长区间。
+固定配对、给定相对运动、压力单向传递，未计摩擦力和热的反馈。
+这些差异不能给出连续体或测量误差界。
