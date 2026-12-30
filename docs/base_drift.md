@@ -9067,3 +9067,63 @@ bounds still require propagation into the driven readout.
 由等秩子空间主角关系，这也是投影差的界，无须配对簇内各列。
 本机理想格点 ε 小于 1.24e−6 s⁻²，间隔超过 113312 s⁻²，投影差
 小于 1.094e−11。仍须传播到受迫响应读数。
+
+### Propagate the cut through a driven observation / 模态切分到受迫观测
+
+Run `python -Werror -m benchmarks.base_probe_modal_box --ideal-grid`.
+Use `os_physics.modal_pencil.tail_error` with the same five pencil
+arguments as certify, then knot times in seconds, physical forces
+(knots × free DOFs, N), dimensionless observation row, and frozen
+force, projection and decay arrays for *omitted modes only* as in
+averages. Supply nonnegative Rayleigh coefficients `mass_per_s` and
+`stiffness_s`. The rational `readout_error_m` bounds the difference
+of the two omitted contributions throughout this piecewise linear
+drive from rest. A shared passive lag and normalized gate preserve it.
+
+In the preceding normalized coordinates let A = RHR, P its exact high
+projector and J the nominal high projector. Let x be the true high motion
+and q the frozen high motion padded with zeros. Write a,b for the
+Rayleigh coefficients, f for the reference force in normalized coordinates,
+f₀ for the padded frozen force and C₀ for the frozen diagonal decay.
+The error x−Pq obeys the exact damped high equation with forcing
+
+    P(f−f₀) + P(D−A)(q+b q′) + P(C₀−aI−bD)q′.
+
+For each physical force F use w = VᵀF and f = Rw. Bound the first term
+by ‖R−I‖‖w‖ + ‖P−J‖‖(I−J)w‖ + ‖Jw−f₀‖. Maximize at knots by convexity.
+For frozen total force variation B including the initial jump and first
+omitted squared frequency k, ‖q‖ ≤ 2B/k and ‖q′‖ ≤ B/√k. Indeed each
+unit step oscillates around static equilibrium with nonincreasing energy.
+Integrate over steps. Multiply the forcing bound by drive duration and
+divide by √(k−ε) for a displacement bound by the energy inequality.
+Add ‖P−J‖‖q‖ for the component outside P. Multiply by the reference
+observation norm and add the observation mismatch acting on q. All
+square roots used as bounds round upward.
+
+The replay keeps stored knot times and lag, takes the decimal drive
+and Rayleigh coefficients exactly and uses the ideal mass coupling
+to *all* nodes including supports. At the target point the exact
+weights are 81/100, 7/100 and 12/100 on nodes 41,47,71, with axis
+(0,4/5,3/5). The additional bound is below 1.23 fm on this run.
+All five clock intervals still exclude zero on the ideal discrete P1
+model. This does not bound spatial discretization, true sensor response,
+or subtraction roundoff between two independently computed time traces.
+
+上列命令把理想离散网格与冻结遗漏模态对比。tail_error 前五参同 certify，
+再给秒数节点、节点数乘自由度数的物理力数组（N）、无量纲观测行、仅含
+遗漏模态的冻结力、投影及衰减数组，以及非负瑞利系数。分段线性激励、
+初始静止，返回有理数 readout_error_m 界定两种遗漏贡献在整个驱动内的差。
+共用被动滞后和归一化曝光不放大该界。
+
+记 A 为归一算子，P 和 J 分别为真实与名义高阶投影，x 为真实高阶响应，
+q 为低阶补零的冻结响应。x−Pq 满足真实高阶方程，右端如上式。
+第一项由归一变换、名义低阶泄漏和高阶载荷差三项控制，凸性允许只检查
+载荷节点。设冻结力总变差含初始跳跃为 B，首个遗漏角频率平方为 k。
+阶跃响应绕静平衡的能量不增，叠加得位移范数不超过 2B/k，速度范数
+不超过 B/√k。将右端上界乘驱动时长除以 √(k−ε) 得高阶位移误差界，
+补上 P 外的分量，乘观测范数再加观测差对 q 的影响。平方根上界向上取整。
+
+复算保留存储时刻及滞后，激励和瑞利系数按十进制精确取值。理想质量
+耦合含支承节点，观测权及方向见上。本次附加界小于 1.23 fm，理想离散
+P1 下五个时钟区间仍均排除零。未覆盖空间离散、真实传感器响应或两次
+独立历程作差时的舍入。
