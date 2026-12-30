@@ -3730,3 +3730,19 @@ The original pairing limit is exceeded. No two-body equilibrium is claimed.
 的末累计节点热量差一范数约 2.78、4.83、4.99 pJ。仅计发热且跨面的
 点与时格组合，若发热前已跨边则不计。保留浮点窄缝的未覆盖热量。
 垫块保留单侧历史，原配对超限仍在，未求双体平衡。
+
+`os_physics.contact_track.exchange(nodes_m, faces, path_m, conductance_W_K, duration_s)`
+uses the same track and a pair of nonnegative conductances. For nodal
+temperatures changing linearly during the step, ordered as one shoe point
+then all platen nodes, it returns sparse matrices A, B (J/K) and uncovered
+conductance-time (J/K). Outward heat is A T₀ + B T₁. Each covered piece
+integrates the jump outer product with three Gauss points, exact through
+the quartic time integrand. A prescribed track allows heat flow both ways.
+No thermal expansion update is included. The time scheme does not ensure
+positive temperatures for arbitrary steps.
+
+同一轨迹给两端非负热导，温度按垫块一点、承接面各节点排列。步内节点温度
+线性，返回起末两稀疏矩阵与未覆盖热导时间积分，单位均为 J/K。两矩阵分别
+乘起末温度相加得到流出热量。分片三点高斯积分覆盖时间四次项。允许双向
+换热，轨迹给定，未更新热膨胀，任意步长不保证保正。
+`PYTHONPATH=.:tests python -m unittest test_track_exchange`
