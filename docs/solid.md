@@ -1049,3 +1049,27 @@ are rounded to nearest. Reintegration does not rebalance the field.
 上述合成全正角点逐级重平衡后固定每一位移场，按 3:4:5 法向和标称等面积
 三角片重新积分。24 点总力由 17.450155 变为约 17.427536 N，384 点由
 17.429726 变为约 17.429605 N。JSON 端点就近舍入。重新积分后未再平衡。
+
+### Return the compression load / 压入载荷回传
+
+`os_physics.contact_range.contact_matrix(excess_m, depth=8)` estimates
+the six-by-six consistent P2 mass per unit triangle area on positive
+excess. Multiply by the six nodal excesses, area and spring stiffness
+per area to obtain the nodal compression load. Individual nodal entries
+can be negative. Floating Bernstein controls identify mixed cells for
+subdivision. The degree-four rule samples terminal cells, so a narrow
+active strip can still be missed.
+
+`OPENBLAS_NUM_THREADS=1 python -m benchmarks.replay_gap_rebalance` starts
+at the 24-point (+,+,+) field and updates displacement with this tangent.
+Depths 2, 4, 6 and 8 give 17.429726, 17.429673, 17.429712 and 17.429712 N.
+Check the full residual history, the independent fixed-field integration
+and the supplied `--tolerance-N`. At most 64 undamped corrections are
+taken. A small sampled residual alone cannot settle area or force error.
+
+按上述六节点顺序输入压入量，返回正区每单位三角形面积的一致质量矩阵估计。
+乘节点压入量、面积和单位面积刚度得到节点压紧载荷，个别节点值可为负。
+按浮点 Bernstein 控制值细分混号区，末级四次求积仍会漏掉窄带。上述命令从
+24 点全正角点解开始回传，2、4、6、8 级总力约为 17.429726、17.429673、
+17.429712、17.429712 N。核对完整残差历程、独立固定场积分及自选力容差。
+最多 64 次无阻尼修正，采样残差小不能单独判定面积或力的误差。

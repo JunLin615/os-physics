@@ -119,3 +119,44 @@ def contact_moments(approach_m, gap_m, *, depth):
             return dict(fraction=(area, area+Q(mixed, count)),
                         mean_m=(mean+Q(lower, denominator), mean+Q(upper, denominator)))
         pending = children
+
+
+def contact_matrix(excess_m, *, depth):
+    """Estimate the P2 consistent mass over positive excess, per unit area.
+
+    Uses floating sign tests. The resulting matrix times nodal excess gives
+    integrated compression weights. Multiply by area and stiffness per area
+    for force. No interval guarantee is implied for this matrix.
+    """
+    import numpy as np
+    from ._stops import _rule
+
+    d = np.asarray(excess_m, float)
+    if d.shape != (6,) or not np.isfinite(d).all() or type(depth) is not int or depth < 0:
+        raise ValueError("need six finite excesses and nonnegative integer depth")
+    a, b, c, ab, ac, bc = d
+    form = np.array([[a, 2*ab-(a+b)/2, 2*ac-(a+c)/2],
+                     [2*ab-(a+b)/2, b, 2*bc-(b+c)/2],
+                     [2*ac-(a+c)/2, 2*bc-(b+c)/2, c]])
+    rule, weights = map(np.array, zip(*_rule()))
+    cells = np.eye(3)[None, :, :]
+    mass = np.zeros((6, 6))
+    for level in range(depth+1):
+        controls = cells @ form @ cells.transpose(0, 2, 1)
+        positive = controls.max(axis=(1, 2)) > 0
+        split = positive & (controls.min(axis=(1, 2)) < 0) & (level < depth)
+        leaves = cells[positive & ~split]
+        if len(leaves):
+            l = (rule @ leaves).reshape(-1, 3)
+            shape = np.column_stack((l*(2*l-1), 4*l[:, [0, 0, 1]]*l[:, [1, 2, 2]]))
+            # Degree four on wholly positive cells. At terminal mixed
+            # cells use the actual sign at each quadrature point.
+            w = np.tile(weights, len(leaves))*(shape @ d > 0)
+            mass += shape.T @ (shape*w[:, None])/4**level
+        if not split.any():
+            break
+        x, y, z = cells[split].transpose(1, 0, 2)
+        xy, xz, yz = (x+y)/2, (x+z)/2, (y+z)/2
+        cells = np.concatenate([np.stack(tri, axis=1) for tri in (
+            (x, xy, xz), (xy, y, yz), (xz, yz, z), (xy, yz, xz))])
+    return mass
