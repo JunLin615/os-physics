@@ -1026,3 +1026,41 @@ endpoint. Overlapping intervals can raise on direct comparison in mpmath
 
 区间严格正取下端点判别，严格负取上端点判别。mpmath 1.4 直接比较
 重叠区间可能报错。不能区分时继续细分，达到深度后保留未决项。
+
+### Finite spot turns / 有限光斑转折
+
+See the [two-node turn study](pair_turn.md) for a sign scan that misses
+two roots. With the same synthetic 5 µm layer, use a 0.16 mm square centered
+on the diagonal of the 1 mm triangle at normal incidence. Vary incident
+watts before clipping. Recompute intercepted area, material coordinates,
+local s angles and P1 thermal loads from the quasistatic P2 surface at
+every stage. The frozen control sets displacements to zero. Each ray
+uses the local s convention, without transporting a common polarization.
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.feedback_spot_turn --n 4 --h .001
+python -m benchmarks.feedback_spot_turn --perturb
+# Optional sibling checkout / 可选相邻检出
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=../ph35 python -m benchmarks.feedback_spot_turn --live --perturb
+```
+
+Solve the three heat balances and a zero Jacobian determinant near two
+seeds. Inspect singular values and projections of the power derivative
+and directional curvature onto the left null vector. Its sign is arbitrary.
+At four subdivisions per edge, the frozen candidates at 1.612587 and
+1.203805 W shift to 1.609609 and 1.200694 W. Report missed watts
+separately. The curved fraction checks area only. The live check repeats
+one optical and assembly solve at each candidate. The ±1 mK, 1 ms
+DOP853 paths use instantaneous optics and consistent capacity. The free
+row residual checks integration of the free equations only. This local
+calculation cannot certify all branches, spatial accuracy or stability.
+
+沿用合成 5 µm 膜，1 mm 三角形斜边中点处正入射 0.16 mm 方斑。
+以裁剪前瓦数为参数，每一步由准静态二次位移重算截获面积、材料坐标、
+局部 s 入射角和一次热载荷。未传输共用偏振方向。联立三节点热平衡与
+雅可比行列式为零，查看奇异值和左零向量上的功率导数与曲率投影，
+零向量正负任意。每边四分时，冻结的 1.612587、1.203805 W 两候选
+随动后为 1.609609、1.200694 W。未截获功率分列，曲边只核对面积。
+实时联算各做一次光热复核。全自由节点 ±1 mK 扰动积分 1 ms，采用
+一致热容，仅核对自由行积分。未证明全部分支、空间精度或稳定性。
