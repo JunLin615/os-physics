@@ -1316,3 +1316,60 @@ and local probe signs remain open.
 瞬切与矩阵指数比较，有限切换将相对容差由 1e−9 收紧至 1e−10，缩放后
 绝对容差取其千分之一。各窗均值差均小于 3e−16 rad。以上共用离散矩阵，
 面内温度变化、空间收敛和原探头符号仍未解决。
+
+### In-plane temperature modes / 面内温度模态
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.bow_plane
+PYTHONPATH=.:tests python -Werror -m unittest test_bow_plane test_bow_ramp test_bow_transient test_guide_bow
+```
+
+Keep the same maintained thermal profile and q=6. Multiply each
+through-thickness shape by Pᵢ(x)Pⱼ(y) on the mapped square, with i and j
+independently even through `lateral_degree` = 0, 2 or 4. Reflection symmetry
+excludes odd temperature modes. Keep the sides insulated and include the
+lateral conduction gradients. The two temperatures in `end_delta_K` are
+changes in face means from the initial state. At positive lateral order
+`end_center_delta_K` evaluates the same changes at the two face centers.
+The frozen control has no temperature change.
+
+An independent tensor assembly of the B, C and G blocks uses
+∫PᵢPⱼ dx/2 = δᵢⱼ/(2i+1) and Pⱼ′ = Σ(2i+1)Pᵢ for i < j with j−i odd.
+Compare each maximum absolute discrepancy with the largest absolute
+entry of the reference block. Mechanical modes and physical model
+remain shared.
+
+保持原热驱动、厚向六次。面内两轴独立取不超过 0、2、4 阶的偶次
+勒让德多项式，与各厚向温度基相乘。由反射对称性排除奇次温度项。
+侧壁绝热，计入面内温度梯度导热。end_delta_K 是两面均温相对初始
+的变化，面内阶次非零时另报两面中心变化 end_center_delta_K。冻结
+对照温度变化为零。按上述正交和导数公式另算 B、C、G 各块，逐块
+取最大绝对差除以参考块最大绝对元。共用力学基与物理模型。
+
+Coupled minus frozen in µrad, in window order / 各窗反馈减冻结，微弧度
+
+| p | Lateral / 面内 | Instant / 瞬切 | 0.5 µs | 2 µs |
+|---|---:|---|---|---|
+| 3 | 0 | −0.03308, +0.03579, +0.04491 | +0.04396, +0.07961, +0.00772 | +0.09092, +0.06783, +0.01323 |
+| 3 | 2 | +0.17104, +0.34053, +0.31014 | +0.22758, +0.32920, +0.27395 | +0.24476, +0.27474, +0.26090 |
+| 3 | 4 | +0.17104, +0.34053, +0.31016 | +0.22758, +0.32921, +0.27397 | +0.24476, +0.27474, +0.26091 |
+| 4 | 0 | −0.10734, +0.07755, −0.02610 | −0.01821, +0.02127, −0.02185 | +0.03752, +0.01972, −0.02206 |
+| 4 | 2 | +0.00933, +0.35324, +0.19702 | +0.20040, +0.22646, +0.20517 | +0.19494, +0.26694, +0.20518 |
+| 4 | 4 | −0.00361, +0.35346, +0.18664 | +0.19852, +0.21288, +0.19984 | +0.19255, +0.25902, +0.19758 |
+
+With lateral heat modes the third window is positive at both p. Yet at
+p=4 the instantaneous swap's first window changes sign **twice**.
+For the 0.5 µs swap at p=4 and lateral order 4, top center and top
+mean change by +26.91 and +20.76 mK at 4 µs. Across this table relative
+matrix discrepancies stay below 2.0e−15, instantaneous DOP853 and
+exponential means differ by less than 3.1e−16 rad, and coupled balance
+residuals are below 9.5e−16 J in magnitude. These synthetic checks
+leave the spatial error, the original P1 reversal and probe signs open.
+
+加入面内温度模态后，两档位移阶次的第三窗均为正。但位移四次瞬切
+首窗随面内热阶次提高**两次反号**。位移和面内热均四次，切换历时
+0.5 µs 时，4 µs 上表面中心和面均温变化分别为 +26.91 和 +20.76 mK。
+各组矩阵相对差低于 2.0e−15，瞬切 DOP853 与矩阵指数均值差低于
+3.1e−16 rad，反馈能量平衡残差绝对值低于 9.5e−16 J。仅合成计算，
+空间误差、原 P1 反例及原探头符号仍未解决。

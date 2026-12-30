@@ -10,14 +10,16 @@ from os_physics import solve as static
 from os_physics.guide_bow import _kinematic, tensor
 
 
-def matrices(case, thermal_degree=1):
-    """SI Galerkin matrices for the square and through-thickness temperature."""
+def matrices(case, thermal_degree=1, lateral_degree=0):
+    """SI Galerkin matrices with even lateral and full thickness thermal modes."""
     if type(thermal_degree) is not int or thermal_degree < 1:
         raise ValueError("positive integer thermal degree required")
+    if type(lateral_degree) is not int or lateral_degree < 0 or lateral_degree % 2:
+        raise ValueError("nonnegative even lateral degree required")
     p = case["degree"]
     L, H = case["width_m"], case["thickness_m"]
     E, nu = case["E_Pa"], case["nu"]
-    x, w = np.polynomial.legendre.leggauss(max(p, thermal_degree)+1)
+    x, w = np.polynomial.legendre.leggauss(max(p, thermal_degree, lateral_degree)+1)
     w /= 2
     volume = L**2*H*tensor(w, w, w)
     e, u = (np.concatenate(group, axis=2) for group in zip(*_kinematic(x, p, H/L)))
@@ -46,21 +48,32 @@ def matrices(case, thermal_degree=1):
     # Pj-P(j-2) vanishes on both faces, with derivative (2j-1) P(j-1).
     hats = np.column_stack((1-x, 1+x))/2
     values = V(x, thermal_degree)
-    shapes = np.tile(np.column_stack((hats, values[:, 2:]-values[:, :-2])), (n*n, 1))
+    vertical = np.column_stack((hats, values[:, 2:]-values[:, :-2]))
+    lateral = V(x, lateral_degree)[:, ::2]
+    plane = tensor(lateral, lateral)
+    shapes = tensor(plane, vertical)
     coupling = E*case["alpha_per_K"]/(1-2*nu)*(div.T @ (volume[:, None]*shapes))
     capacity = 2.4e6*(shapes.T @ (volume[:, None]*shapes))
-    conductance = np.zeros_like(capacity)
-    conductance[:2, :2] = L**2*(150./H*np.array([[1., -1.], [-1., 1.]])+1e4*np.eye(2))
+    # Robin loss acts only on the z faces. The lateral walls are insulated.
+    through = np.zeros((thermal_degree+1, thermal_degree+1))
+    through[:2, :2] = 150./H*np.array([[1., -1.], [-1., 1.]])+1e4*np.eye(2)
     j = np.arange(2, thermal_degree+1)
-    conductance[j, j] = L**2*150./H*4*(2*j-1)
+    through[j, j] = 150./H*4*(2*j-1)
+    conductance = tensor(plane.T @ (area[:, None]*plane), through)
+    if lateral_degree:
+        deriv = np.polynomial.legendre.legder(np.eye(lateral_degree+1))[:, ::2]
+        slope = 2/L*(V(x, lateral_degree-1) @ deriv)
+        gradients = (tensor(slope, lateral), tensor(lateral, slope))
+        planar = sum(g.T @ (area[:, None]*g) for g in gradients)
+        conductance += 150.*H*tensor(planar, vertical.T @ (w[:, None]*vertical))
     shear = case["tangent_N_m3"]
     return mass, stiffness(shear), stiffness(shear[::-1]), coupling, capacity, conductance, sensor
 
 
-def transient(case, feedback=True, swap=True, check=False, thermal_degree=1):
+def transient(case, feedback=True, swap=True, check=False, thermal_degree=1, lateral_degree=0):
     """Propagate deviations from the final equilibrium in microseconds."""
-    M, old, new, B, C, G, sensor = matrices(case, thermal_degree)
-    initial_K = np.r_[case["delta_K"], np.zeros(thermal_degree-1)]
+    M, old, new, B, C, G, sensor = matrices(case, thermal_degree, lateral_degree)
+    initial_K = np.r_[case["delta_K"], np.zeros(len(C)-2)]
     if not swap:
         new = old
     force = B @ initial_K
@@ -101,7 +114,7 @@ def transient(case, feedback=True, swap=True, check=False, thermal_degree=1):
         row = dict(window_us=[left, right], mean_change_rad=change+float(propagated[-1])*1e-6/h,
                    end_delta_K=(propagated[t][:2]*.001).tolist(), end_deviation_J=energy(propagated))
         if thermal_degree > 1:
-            row["end_bubbles_K"] = (propagated[t][2:]*.001).tolist()
+            row["end_bubbles_K"] = (propagated[t][2:thermal_degree+1]*.001).tolist()
         if check and not left:
             # Absolute SI coordinates and applied loads, no equilibrium shift.
             mass, capacity = cho_factor(M), cho_factor(C)
