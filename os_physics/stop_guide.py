@@ -1,4 +1,6 @@
 """Continuum impulse ranges for a square-section elastic guide with a unilateral stop."""
+from dataclasses import replace
+from itertools import product
 from math import hypot, isfinite
 
 import numpy as np
@@ -31,8 +33,23 @@ def _number(value):
     return type(value) in (float, int) and isfinite(value)
 
 
+def _materials(model, elastic_range):
+    if elastic_range is None:
+        return ()
+    if (not isinstance(elastic_range, dict) or not elastic_range or set(elastic_range)-{"E_Pa", "nu"}):
+        raise ValueError("elastic_range needs E_Pa or nu intervals")
+    for key, pair in elastic_range.items():
+        if (not isinstance(pair, (tuple, list)) or len(pair) != 2 or not all(map(_number, pair))
+                or pair[0] > pair[1] or (key == "nu" and not -1 < pair[0] <= pair[1] < .5)
+                or (key == "E_Pa" and pair[0] <= 0)):
+            raise ValueError(f"invalid elastic_range interval for {key}")
+    return tuple(replace(model, modulus=e, nu=v)
+                 for e, v in product(elastic_range.get("E_Pa", [model.modulus]),
+                                     elastic_range.get("nu", [model.nu])))
+
+
 def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, peak_m, fall_m_s2,
-          time_range_s, half_window_s, vertices, *, nu=0., degree=4, pixels=32, panels=32):
+          time_range_s, half_window_s, vertices, *, nu=0., elastic_range=None, degree=4, pixels=32, panels=32):
     """Bound a quasistatic pulse centered at t=0. Vertex keys are load_N, skew_m, gap_change_m."""
     if not _number(nu) or not -1 < nu < .5:
         raise ValueError("Poisson ratio nu must lie strictly between -1 and 0.5")
@@ -57,13 +74,14 @@ def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, peak_m, fall_m_s2,
     W, K = width_m, stiffness_N_m3
     nx, ny = [float(x/hypot(*normal)) for x in normal[:2]]
     model = Model(length_m, W, E_Pa, K, nx, ny, peak_m, fall_m_s2, nu)
+    materials = _materials(model, elastic_range)
     x, scale, remainder = space(degree, model)
     times = np.linspace(0., half_window_s, panels+1)
     rows = []
     for vertex in vertices:
         load, skew, gap = (vertex[k] for k in keys)
         u, end = trials(degree, skew, load, times, gap, model, detach_last=tail_duration > 0.)
-        rows.append([snapshot(degree, x, scale, remainder, pixels, skew, load, t, v, a, gap, model)
+        rows.append([snapshot(degree, x, scale, remainder, pixels, skew, load, t, v, a, gap, model, materials)
                      for t, v, a in zip(times, u, end)])
     d, moments, bulk, variance, upper = [
         np.array([[sample[i] for sample in row] for row in rows]) for i in range(5)]
@@ -93,7 +111,8 @@ def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, peak_m, fall_m_s2,
         ratios = ends[:, 1:, :, None]/ends[:, :1, None, :]
         axes = (0, 2, 3)
         offset = np.column_stack((ratios.min(axis=axes), ratios.max(axis=axes))).tolist()
-    return dict(vertices=list(vertices), normal=[nx, ny, 0.], degree=degree, pixels=pixels, panels=panels,
+    extra = {"elastic_range": elastic_range} if materials else {}
+    return dict(**extra, vertices=list(vertices), normal=[nx, ny, 0.], degree=degree, pixels=pixels, panels=panels,
                 impulse_N_s=[max(0., float(low[:, 0].min())), float(high[:, 0].max())],
                 centered_moment_N_m_s=np.column_stack([low[:, 1:].min(axis=0), high[:, 1:].max(axis=0)]).tolist(),
                 offset_m=offset, tail_impulse_upper_N_s=float(tails),
