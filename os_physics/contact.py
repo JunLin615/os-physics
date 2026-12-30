@@ -83,6 +83,8 @@ def solve(nodes_m, elements, fixed=(), contacts=(), load_steps=(), gravity_m_s2=
 
     Each support step maps anchor names to [x, y, rz] or lists these values
     for all nodes. Relative contact motion uses the resulting total field.
+    A contact can supply preload_steps_N instead of preload_N to change
+    its absolute normal spring bias without resetting friction history.
     Request member_forces or specify fibre_y_m on members to recover
     member actions and stresses after each converged load step.
     """
@@ -104,16 +106,30 @@ def solve(nodes_m, elements, fixed=(), contacts=(), load_steps=(), gravity_m_s2=
             raise ValueError("provide one support motion per load step")
         fixed_ids = np.setdiff1d(np.arange(base.size), free)
     pairs = []
-    for contact in contacts:
+    schedules = {}
+    for index, contact in enumerate(contacts):
         pair = dict(contact)
+        if "preload_steps_N" in pair:
+            if "preload_N" in pair:
+                raise ValueError("choose preload_steps_N or preload_N for each contact")
+            values = _array(pair.pop("preload_steps_N"), (len(load_steps),), "preload_steps_N")
+            if np.any(values < 0):
+                raise ValueError("preload_steps_N requires nonnegative spring biases")
+            schedules[index] = values
         for key in ("node", "other"):
             if isinstance(pair.get(key), str):
                 pair[key] = _named_node(pair[key], resolved)
         pairs.append(_pair(base.size, **pair))
+    # Scheduled pairs were assembled with zero bias. Keep the original
+    # clearance independent of previously applied preload and relaxation.
+    unloaded = pairs.copy()
     u = np.zeros_like(base)
     slip_origins = np.zeros(len(pairs))
     history = []
     for step, loads in enumerate(load_steps):
+        for i, values in schedules.items():
+            basis, kn, kt, mu, gap = unloaded[i]
+            pairs[i] = basis, kn, kt, mu, gap - values[step]/kn
         if support_steps_m_rad is not None:
             motion = _support_step(support_steps_m_rad[step], resolved, free, base.size)
             u[fixed_ids] = motion[fixed_ids]
@@ -147,6 +163,8 @@ def solve(nodes_m, elements, fixed=(), contacts=(), load_steps=(), gravity_m_s2=
             else:
                 raise RuntimeError(failure)
         # Commit history only at equilibrium. Trial iterates are not loading events.
+        for i, values in schedules.items():
+            states[i]["preload_N"] = float(values[step])
         slip_origins = [s["anchor_m"] for s in states]
         history.append(dict(displacement_m_rad=u.reshape(-1, 3).tolist(),
                             spring_N_Nm=(-springs*u).reshape(-1, 3).tolist(),
