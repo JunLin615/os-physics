@@ -50,7 +50,8 @@ def _axis_mean(nodes, start, stop):
     return result
 
 
-def assemble(divisions, *, bounds_m=None, allow_partial=False, return_permutation=False):
+def assemble(divisions, *, bounds_m=None, allow_partial=False, return_permutation=False,
+             transverse=None):
     """Consistent mass including moving clamp columns and integrated end chord."""
     import skfem as fem
     from skfem.helpers import dot
@@ -58,8 +59,14 @@ def assemble(divisions, *, bounds_m=None, allow_partial=False, return_permutatio
 
     if type(divisions) is not int or divisions < 1:
         raise ValueError("need a positive integer subdivision count")
-    y = np.linspace(0., .1, divisions+1)
-    mesh = fem.MeshHex.init_tensor(np.linspace(0., .2, 2*divisions+1), y, y)
+    if transverse is None:
+        transverse = (divisions, divisions)
+    if len(transverse) != 2 or any(type(i) is not int or i < 1 for i in transverse):
+        raise ValueError("need positive integer y and z counts")
+    ny, nz = transverse
+    y, z = (np.linspace(0., .1, i+1) for i in transverse)
+    mesh = fem.MeshHex.init_tensor(np.linspace(0., .2, 2*divisions+1), y, z)
+    scale = 20*np.array([divisions, ny, nz])[:, None]
     element = fem.ElementVector(fem.ElementHex2())
     volume = fem.Basis(mesh, element, intorder=5)
     facets = mesh.facets_satisfying(lambda p: p[0] == .2)
@@ -74,11 +81,11 @@ def assemble(divisions, *, bounds_m=None, allow_partial=False, return_permutatio
         weights = fem.asm(fem.LinearForm(lambda v, w: v[2]), end)/(.1**2*.2)
     else:
         y0, y1, z0, z1 = footprint(bounds_m, allow_partial)["active_m"]
-        wy, wz = _axis_mean(y, y0, y1), _axis_mean(y, z0, z1)
+        wy, wz = _axis_mean(y, y0, y1), _axis_mean(z, z0, z1)
         z_dofs = volume.split_indices()[2]
         tip = z_dofs[np.isclose(volume.doflocs[0, z_dofs], .2)]
         # Adjacent Q2 nodes on this uniform mesh are half a cell apart.
-        iy, iz = np.rint(volume.doflocs[1:, tip]/(.1/(2*divisions))).astype(int)
+        iy, iz = np.rint(volume.doflocs[1:, tip]*scale[1:]).astype(int)
         weights = np.zeros(volume.N)
         weights[tip] = wy[iy]*wz[iz]/.2
     result = (mass[free][:, free], stiffness[free][:, free], mass[free] @ rigid,
@@ -88,7 +95,7 @@ def assemble(divisions, *, bounds_m=None, allow_partial=False, return_permutatio
         component = np.empty(volume.N, int)
         for i, indices in enumerate(volume.split_indices()):
             component[indices] = i
-        x, y, z = np.rint(volume.doflocs[:, free]*(20*divisions)).astype(int)
+        x, y, z = np.rint(volume.doflocs[:, free]*scale).astype(int)
         return (*result, np.lexsort((z, y, x, component[free])))
     return result
 
