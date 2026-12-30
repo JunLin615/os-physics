@@ -1,4 +1,5 @@
 """Independent integer stiffness for the 10 mm guide_foundation example only."""
+from fractions import Fraction as Q
 from itertools import combinations
 import json
 from math import factorial, prod
@@ -9,6 +10,7 @@ import numpy as np
 import scipy
 
 from os_physics import solve, solid
+from os_physics.elastic_roundoff import decompose
 
 
 def _face():
@@ -21,7 +23,7 @@ def _face():
     return np.array([[entry(a,b) for b in polynomials] for a in polynomials])
 
 
-def integer_matrix(case):
+def integer_system(case):
     """Stiffness in units E*h/720; here h=.01 m, nu=0, and G*h/E=1."""
     patch_spec, = case["foundations"]
     if (case["order"] != 2 or case["materials"] != [dict(E_Pa=1e9, nu=0.)]
@@ -78,27 +80,59 @@ def integer_matrix(case):
         rhs[3*local(face)[3:]+2] -= 240  # 5/3 N per edge
     if not np.array_equal(matrix @ u, rhs):
         raise ArithmeticError("reference displacement does not solve the assembled system")
-    return matrix
+    return matrix, rhs, u
+
+
+def integer_matrix(case):
+    return integer_system(case)[0]
+
+
+def _attribution(system, matrix, free, load, displacement):
+    exact, rhs, u = system
+    reference = [[Q(int(k)*10_000_000,720) for k in row] for row in exact[np.ix_(free,free)]]
+    labels = [Q(int(k),144) for k in rhs[free]]
+    data = decompose(reference, labels, matrix[np.ix_(free,free)], load, displacement)
+    expected = tuple(Q(value)-Q(int(t),2_000_000) for value,t in zip(displacement, u[free]))
+    if data["error_m"] != expected:
+        raise ArithmeticError("force attribution does not reproduce the displacement difference")
+
+    def maxima(terms):
+        return {name: float(max(map(abs,values))) for name, values in terms.items()}
+
+    return dict(max_abs_N=maxima(data["force_terms_N"]), max_abs_m=maxima(data["displacement_terms_m"]),
+                max_error_m=float(max(map(abs,expected))))
 
 
 def check():
     case = json.loads((Path(__file__).parents[1]/"examples/guide_foundation.json").read_text())
-    exact = integer_matrix(case)
+    system = integer_system(case)
+    exact = system[0]
     capture = {}
     fields = solid._fields
+    factor = solid._sparse.factor
+
+    def record_system(*args):
+        direct = factor(*args)
+
+        def record_load(load):
+            capture["load"] = load.copy()
+            return direct(load)
+        return record_load
 
     def record(frame, x, k, free, *args):
         capture.update(matrix=k.toarray(), free=free)
         return fields(frame, x, k, free, *args)
 
-    with patch.object(solid, "_fields", record):
+    with patch.object(solid, "_fields", record), patch.object(solid._sparse, "factor", record_system):
         out = solve(case)
     matrix, free = capture["matrix"], capture["free"]
+    displacement = np.asarray(out["displacement_m"]+out["mid_displacement_m"]).ravel()[free]
+    split = _attribution(system, matrix, free, capture["load"], displacement)
     delta = matrix-exact*(1.e7/720.)
     zero = exact == 0
     false = (matrix != 0.) & zero
     eig = np.linalg.eigvalsh(exact[np.ix_(free,free)]*(1.e7/720.))
-    return dict(numpy=np.__version__, scipy=scipy.__version__, nnz=out["stiffness_nnz"],
+    return dict(attribution=split, numpy=np.__version__, scipy=scipy.__version__, nnz=out["stiffness_nnz"],
                 exact_nnz=int(np.count_nonzero(exact)), missing=int(np.count_nonzero((matrix == 0.) & ~zero)),
                 spurious=int(false.sum()), max_spurious_N_m=float(abs(matrix[zero]).max()),
                 max_entry_delta_N_m=float(abs(delta).max()), min_true_N_m=float(abs(exact[~zero]).min()*1e7/720),

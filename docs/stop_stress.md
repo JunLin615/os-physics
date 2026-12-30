@@ -877,3 +877,49 @@ h = 10 mm，E = 1 GPa、泊松比零、Gh/E = 1，以 Eh/720 为单位整数装�
 面积分用重心坐标阶乘公式。用竖向 (2−z/h) μm、横向零位移和二次单元
 边节点承担均匀牵引核对整体平衡。报告实际存储和精确非零数、遗漏、
 额外项及浮点矩阵相对整数参考的差异，保留所有项。
+
+### Which rounding term moves the solid? / 哪一项舍入移动了实体？
+
+```python
+from fractions import Fraction as Q
+from os_physics.elastic_roundoff import decompose
+out = decompose([[3]], [Q(3,10)], [[3.]], [.3], [.1])
+print(out["displacement_terms_m"], out["error_m"])
+```
+
+For a small **linear** reduced system supply an independent symmetric
+positive definite reference A,b, the stored K,f and computed displacement u,
+all on identical free coordinates after imposing all constraints. Use N/m,
+N and m. Pass dense rows. Numeric values are taken exactly as supplied,
+so use Fraction for ideal decimal values. The signed identity is
+
+    A (u − A⁻¹b) = (A − K) u + (f − b) + (K u − f).
+
+The returned force_terms_N label these three vectors stiffness, load,
+solve. Apply the same rational elimination to all three for
+displacement_terms_m. Their signed sum error_m is computed minus
+reference. The split uses the computed displacement for the stiffness
+term, includes any input rounding in the supplied differences and can
+show cancellation. It cannot identify modeling errors or certify that
+the stored system itself is well posed. Dense rational cost limits size.
+
+Run python -m benchmarks.guide_cube_exact for the example. The reference
+uses exact decimal units, with reference stiffness in units Eh/720,
+force in 1/144 N and displacement in 0.5 μm. Check every signed sum
+against the exact difference from the affine reference before formatting
+maxima as floats. On two numerical stacks the largest displacement error
+was 2.80 and 4.62 × 10⁻²¹ m respectively. The largest absolute solve
+contribution on the first stack, 3.29 × 10⁻²¹ m, exceeds the total.
+
+对小型线性系统提供独立的对称正定参考 A,b、存储值 K,f 和算得位移 u。
+均用施加全部约束后的相同自由坐标，单位分别为 N/m、N、m。按稠密行
+传入，精确采用输入值，理想十进制量请用 Fraction。上式三项分别对应
+force_terms_N 中的刚度、载荷和求解贡献。以相同有理消元求各自位移
+displacement_terms_m，带符号和 error_m 为计算减参考。刚度项按计算
+位移评估，输入舍入含在各项差异内，贡献可抵消。不能据此认定存储系统
+适定或排除模型误差。稠密有理运算仅宜小规模。
+
+上述立方体命令按精确十进制单位，以 Eh/720、1/144 N 和 0.5 μm 分别
+表示参考刚度、力与位移。逐项核对带符号和与仿射解析位移误差完全相等，
+最后将各最大值转为浮点。两套环境最大位移误差约为 2.80 和 4.62
+× 10⁻²¹ m。第一套的求解贡献最大幅值 3.29 × 10⁻²¹ m，大于总误差。
