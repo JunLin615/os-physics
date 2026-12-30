@@ -5,7 +5,7 @@ import json
 import numpy as np
 
 from os_physics.base_response import _check_count
-from .base_probe_ritz import problem
+from .base_probe_ritz import problem, product, trace
 from .base_sync import _propagate
 
 
@@ -28,6 +28,10 @@ def coefficients(read, response, offset):
 def joint_doublet(read, response, offset):
     """Minimize the largest absolute error with one common doublet orientation."""
     coeff = coefficients(read, response, offset)
+    return minimax(coeff)
+
+
+def minimax(coeff):
     signed = np.vstack((coeff, -coeff))
     angles = [0.]
     for i, row in enumerate(signed):
@@ -71,10 +75,11 @@ def held_range(train, held, limit):
                 ranges_m=spans.tolist() if spans is not None else None)
 
 
-def study(p=3, count=8, delay=None, limit=1e-8):
+def study(p=3, count=8, delay=None, limit=1e-8, transverse=False):
     if type(p) is not int or p < 1:
         raise ValueError("positive degree required")
-    meta, square, read, force, times, decay, tau = problem(p, (.07, .09, .05, .07), (0., 0.))
+    meta, square, read, force, times, decay, tau, modes = problem(
+        p, (.07, .09, .05, .07), (0., 0.), return_modes=True)
     if type(count) is not int or not 1 <= count < len(square):
         raise ValueError("use an interior mode count")
 
@@ -101,7 +106,7 @@ def study(p=3, count=8, delay=None, limit=1e-8):
 
     cluster = square[left:right]
 
-    def evaluate(spans):
+    def evaluate(spans, read=read):
         full = means(square, read, force, decay, spans)
         prior = (means(square[:left], read[:left], force[:, :left], decay[:left], spans)
                  if left else np.zeros(3))
@@ -123,6 +128,23 @@ def study(p=3, count=8, delay=None, limit=1e-8):
         coef = coefficients(read[left:right], samples, base-target)
         result = held_range(np.array(joint["coefficients_m"]), coef, limit)
         joint["holdout"] = dict(result, windows_s=shifted.tolist(), coefficients_m=coef.tolist())
+    if transverse:
+        if joint is None:
+            raise ValueError("transverse holdout requires a doublet")
+        # Share the eigenspace basis even if the computed doublet is rotated.
+        y, _ = trace(p, .07, .09, .07, .09, 0.)
+        z, _ = trace(p, .05, .07, .05, .07, 0.)
+        side = np.kron([0., 1., 0.], product(np.full(2*p, 2.), y, z)) @ modes
+        target, base, samples = evaluate(windows, side)
+        coef = coefficients(side[left:right], samples, base-target)
+        train = np.array(joint["coefficients_m"])
+        result = held_range(train, coef, limit)
+        theta = 2*joint["basis_angle_rad"]
+        frozen = coef @ [1., np.cos(theta), np.sin(theta)]
+        # A separate refit tests whether *any* common direction can work.
+        refit = minimax(np.vstack((train, coef[:2])))
+        joint["transverse"] = dict(result, coefficients_m=coef.tolist(),
+                                   full_m=target.tolist(), frozen_errors_m=frozen.tolist(), refit=refit)
     return dict(p=p, count=count, joint_windows=joint, unresolved="split cluster", before=left, through=right,
                 square_per_s2=cluster.tolist(), observables=["first", "second", "second_minus_first"],
                 before_minus_full_m=(prior-full).tolist(),
@@ -134,6 +156,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--p", type=int, default=3)
     parser.add_argument("--count", type=int, default=8)
+    parser.add_argument("--transverse", action="store_true")
     parser.add_argument("--delay", type=float)
     parser.add_argument("--limit", type=float, default=1e-8)
     print(json.dumps(study(**vars(parser.parse_args())), allow_nan=False))
