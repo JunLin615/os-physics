@@ -54,7 +54,7 @@ def _query(poly, constraints, rows, ref, rate, t):
     w1 = max(z for _,z in poly)+hi
     rectangle = [(h0,w0),(h1,w0),(h1,w1),(h0,w1)]
     shifted = [(a-c*(lo if c>0 else hi), b, c) for a,b,c in constraints]
-    return _cut(rectangle, shifted+signal)
+    return _cut(rectangle, shifted+signal), shifted+signal, (lo, hi)
 
 
 def _witness(point, t, constraints, rows, ref, rate):
@@ -73,7 +73,7 @@ def _witness(point, t, constraints, rows, ref, rate):
 
 def fit(source, ref, gain, offsets, train, checks, queries, history):
     if (not isinstance(history, dict)
-            or history.keys() != {"times_s","checks_s_C","slew_uV_s"}
+            or history.keys()-{"contrast"} != {"times_s","checks_s_C","slew_uV_s"}
             or not isinstance(history["times_s"], dict)
             or not isinstance(history["checks_s_C"], list)):
         raise ValueError("terminal_history requires times_s, checks_s_C and slew_uV_s")
@@ -82,6 +82,13 @@ def fit(source, ref, gain, offsets, train, checks, queries, history):
     rate = _number(history["slew_uV_s"])
     if rate < 0 or names & queries.keys() or times.keys() != names | queries.keys():
         raise ValueError("give nonnegative slew and times for distinct standards, checks and queries")
+    contrast = history.get("contrast")
+    if contrast is not None:
+        if (not isinstance(contrast, dict) or contrast.keys() != {"first","second","panels"}
+                or any(not isinstance(contrast[k], str) or contrast[k] not in queries
+                       for k in ("first","second")) or contrast["first"] == contrast["second"]
+                or type(contrast["panels"]) is not int or contrast["panels"] < 1):
+            raise ValueError("contrast requires two distinct named queries and positive panels")
     rows = [_standard(times[k], hot, y) for k,hot,y in train]
     for check in history["checks_s_C"]:
         if not isinstance(check, list) or len(check)!=3:
@@ -100,7 +107,7 @@ def fit(source, ref, gain, offsets, train, checks, queries, history):
 
     results = {}
     for k,signal in queries.items():
-        points = locus(k)
+        points = locus(k)[0]
         extremes = [fn((y*h+w,(h,w)) for h,w in points)
                     for y,fn in zip(signal,(min,max))]
         bounds = [v for v,_ in extremes]
@@ -111,12 +118,19 @@ def fit(source, ref, gain, offsets, train, checks, queries, history):
     held = {}
     extra = []
     for k,hot,signal in checks:
-        points = locus(k)
+        points = locus(k)[0]
         low = min((hot[0]-w)/h for h,w in points)
         high = max((hot[1]-w)/h for h,w in points)
         held[k] = dict(compatible=low<=signal[1] and high>=signal[0],
                        predicted_uV=[float(low),float(high)])
         extra.append(_standard(times[k],hot,signal))
     joint = bool(_cut(polygon,_constraints(rows+extra,ref,rate,offsets))) if checks else None
-    return dict(source=source, feasible=True, queries=results, holdouts=held, joint_compatible=joint,
-                gain=[float(1/max(polygon)[0]),float(1/min(polygon)[0])])
+    result = dict(source=source, feasible=True, queries=results, holdouts=held, joint_compatible=joint,
+                  gain=[float(1/max(polygon)[0]),float(1/min(polygon)[0])])
+    if contrast is not None:
+        from ._type_t_contrast import compare
+        keys = [contrast["first"],contrast["second"]]
+        result["contrast"] = compare(
+            [locus(k) for k in keys], [queries[k] for k in keys],
+            rate*abs(times[keys[1]]-times[keys[0]]), contrast["panels"])
+    return result
