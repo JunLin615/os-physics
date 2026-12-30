@@ -889,3 +889,20 @@ condition screen and fitted motion still require independent checks.
 和相同存储读数，用 60 位十进制精度联立求解。53 位算例白化残差
 平方和由 5.218016 变为 5.382178，参照约 5.382173。仍需核对输入
 舍入、条件数筛查和运动估计，不能据此认证其他工况。
+
+### Interleaved correlations / 交错相关
+
+Set two independent pairs (0,2) and (1,3) to correlations 1−10⁻⁸ and
+1−2×10⁻⁷. The exact reciprocal 1-norm condition number is about 5×10⁻⁹
+from the first pair. One LAPACK estimate was 4.29×10⁻⁸, above the
+√ε screen. After this first screen, check diagonal dominance or compute
+all inverse columns X and use the defect ‖I−CX‖₁ to assess the inverse
+norm. Ambiguous cases use the existing exact-pivot fallback. The added
+dense check costs cubic work and quadratic storage. It remains a numerical
+screen. Run `PYTHONPATH=.:tests python -m unittest test_window_screen`.
+
+交错两对相关窗 (0,2)、(1,3) 的相关系数分别为 1−10⁻⁸、1−2×10⁻⁷，
+一范数条件数倒数约 5×10⁻⁹。某次 LAPACK 估计为 4.29×10⁻⁸，漏过
+原有 √ε 筛查。首筛通过后，再看对角占优，必要时用全部逆列和逆缺陷
+复核。可疑时沿用精确主元路径。新增稠密检查需立方工作量和平方存储，
+仍是浮点筛查。
