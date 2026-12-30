@@ -67,7 +67,35 @@ def _window_weights(rate, lag, offset, width):
     return a*u, a*v+b*np.exp(-x), a*w-b*np.expm1(-x)+c
 
 
-def _series(grid, geometry, limits, counts, result, extra_power_W, lag, initial, windows):
+def _discrete(shape, spacing, fixed, reverse, weights, conductivity):
+    """Full cell-centred finite-volume spectrum, x fastest."""
+    from scipy.fft import dct, dst
+
+    def transform(values):
+        field = values.reshape(shape, order="F")
+        if reverse:
+            field = np.flip(field, axis=fixed)
+        for axis in range(3):
+            if axis == fixed:
+                field = dst(field, type=4, axis=axis, norm="ortho")
+            else:
+                field = dct(field, type=2, axis=axis, norm="ortho")
+        return field
+
+    observer = transform(weights)
+    stiffness = np.zeros(shape)
+    for axis, (n, d) in enumerate(zip(shape, spacing)):
+        wave = np.pi*(np.arange(n)+(.5 if axis == fixed else 0.))/n
+        np.moveaxis(stiffness, axis, -1)[:] += conductivity*(2*np.sin(wave/2)/d)**2
+
+    def project(power):
+        return observer*transform(power)/stiffness, 0.
+
+    return stiffness, project
+
+
+def _series(grid, geometry, limits, counts, result, extra_power_W, lag, initial, windows,
+            grid_weights=None):
     """Mixed-boundary box means for uniform k and constant generation per cell."""
     faces = grid.get("faces", {})
     if (not isinstance(counts, (list, tuple)) or len(counts) != 3
@@ -86,6 +114,15 @@ def _series(grid, geometry, limits, counts, result, extra_power_W, lag, initial,
     bath = faces[face]["temperature_K"]
     if not np.isscalar(bath):
         raise ValueError("series needs a constant face temperature")
+    if grid_weights is not None:
+        stiffness, project = _discrete(shape, geometry["spacing_m"], fixed, face[1] == "+",
+                                       grid_weights, k[0])
+        row = dict(modes_xyz=list(shape), fixed_face=face)
+        # All modes are retained, so the omitted contribution is identically
+        # zero. Use the lowest decay rate for the shared zero-tail recurrence.
+        return _evaluate(grid, geometry, result, extra_power_W, lag, initial, windows,
+                         bath, source, row, stiffness, project, stiffness.min())
+
     # An insulated cosine direction contributes only its constant mode
     # when either the source history or the box spans it uniformly.
     def uniform(values, axis):
@@ -156,6 +193,12 @@ def _series(grid, geometry, limits, counts, result, extra_power_W, lag, initial,
     row = dict(modes_xyz=list(counts), fixed_face=face,
                effective_modes_xyz=[len(w) for w in waves], reduced_axes=reduced,
                omitted_lower_per_m2=float(min(omitted)))
+    return _evaluate(grid, geometry, result, extra_power_W, lag, initial, windows,
+                     bath, source, row, stiffness, project, cutoff)
+
+
+def _evaluate(grid, geometry, result, extra_power_W, lag, initial, windows,
+              bath, source, row, stiffness, project, cutoff):
     if "times_s" not in result:
         modes, tail = project(source)
     else:
@@ -230,7 +273,7 @@ def observe(grid, result, probes, series_allowed, extra_power_W):
     output = {}
     for name, box in probes.items():
         if (not isinstance(name, str) or not name.strip() or not isinstance(box, dict)
-                or set(box)-{"modes_xyz", "lag_s", "initial_indicated_K", "windows_s"} != {"frame", "low_m", "high_m"}
+                or set(box)-{"modes_xyz", "lag_s", "initial_indicated_K", "windows_s", "grid_modal"} != {"frame", "low_m", "high_m"}
                 or box["frame"] != geometry["frame"]):
             raise ValueError("specify named grid_probes with low_m, high_m and matching frame")
         ends = np.asarray([box["low_m"], box["high_m"]], float)
@@ -286,9 +329,15 @@ def observe(grid, result, probes, series_allowed, extra_power_W):
                     raise ValueError("windows_s must lie within the history and have positive width")
                 row["windows"] = _integrate(times, np.asarray(history), lag, windows,
                                             initial, "grid")["windows"]
+        modal = box.get("grid_modal", False)
+        if type(modal) is not bool:
+            raise ValueError("grid_modal must be boolean")
+        if (modal or "modes_xyz" in box) and not series_allowed:
+            raise ValueError("series requires only grid generation, interval powers and face data")
+        if modal:
+            row["grid_modal"] = _series(grid, geometry, limits.T, shape, result, extra_power_W,
+                                        lag, box.get("initial_indicated_K"), windows, weights)
         if "modes_xyz" in box:
-            if not series_allowed:
-                raise ValueError("series requires only grid generation, interval powers and face data")
             row["series"] = _series(grid, geometry, limits.T, box["modes_xyz"], result,
                                     extra_power_W, lag, box.get("initial_indicated_K"), windows)
         output[name] = row

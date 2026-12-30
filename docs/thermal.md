@@ -755,3 +755,26 @@ It does not account for general floating-point or subnormal errors.
 正滞后极小时，若时长除以滞后溢出，该正时段使用零滞后极限，首点仍保留
 指定初值。模态示值半径更新若整体舍入为零，利用凸组合退回到旧示值、
 热状态和目标三项半径的最大值，可能很宽。未覆盖一般浮点及次正规数误差。
+
+### Continuous time on the cell grid / 分格网格的连续时间解
+
+```sh
+python -m benchmarks.cube_pulse --exact-grid --grid-modal --lag-s 5e-10 --initial-indicated-k 300.001 --scale 2 --window-s 7.5e-10 1.25e-9 | os-physics - --fields grid_probes/sensor/grid_modal/windows
+```
+
+Request `grid_modal: true` on a grid probe independently of modes_xyz.
+The same restrictions on faces, initial temperature and homogeneous
+properties apply. Use a full orthonormal DST-IV along the fixed axis
+(from that face), DCT-II on insulated pairs. The cell operator
+eigenvalues are 4 sin²(θ/2)/d² for cell spacing d and θ equal to
+π(j+½)/n or πj/n respectively. Transform source and cell weights and
+propagate their products using the same continuous filter. The zero
+radius counts only omitted modes on this finite grid. For the example
+the gate rise is 2.53112 mK versus 2.12296 from saved grid interpolation
+and 2.46209 from the continuum series. No sensor calibration is implied.
+
+测区设 grid_modal 为 true 可独立请求全部分格模态，沿用级数的面边界、
+初温及材料限制。自定温面起用正交 DST-IV，绝热方向用 DCT-II，特征值
+见上式。变换热源和格点权重后作连续滤波。半径为零仅表示该网格没有
+遗漏模态。上例温升 2.53112 mK，网格插值 2.12296、连续体级数
+2.46209 mK，不能据此声称空间收敛或仪器已标定。

@@ -33,9 +33,12 @@ if __name__ == "__main__":
     p.add_argument("--lag-s", type=float)
     p.add_argument("--initial-indicated-k", type=float)
     p.add_argument("--window-s", type=float, nargs=2, action="append")
+    p.add_argument("--grid-modal", action="store_true")
     args = p.parse_args()
     data = case(args.steps, "exponential" if args.exact_grid else "backward_euler",
                 args.scale, args.lag_s)
+    if args.grid_modal:
+        data["grid_probes"]["sensor"]["grid_modal"] = True
     if args.initial_indicated_k is not None:
         if args.lag_s is None:
             p.error("--initial-indicated-k requires --lag-s")
