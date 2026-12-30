@@ -435,3 +435,47 @@ m=6、N=256 时原扫描漏掉 [317.5,318] K 内的 317.524130 与 317.574828 K�
 局部峰值 4.003513 W。N=128 两根为 317.533055、317.566237 K。N=64
 未检出这对根。m=8 亦未检出交点。两种求根共用热核与膜系。仍可能漏掉
 转折、切换分支，热格极限未决，不能主张完整性。
+
+## Reflection-breaking candidates / 破坏中线对称的候选
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.feedback_solid_parity
+```
+
+A solution on the prism must reflect across its insulated diagonal in
+the extended square. It need not be even about the two midlines. In the
+sector odd about x=0.5 mm and even about y=0.5 mm, keep odd x cosine
+indices and even y indices through 2N. For kernel G=L Lᵀ and local flux
+slope D including power, compute the largest eigenvalue of Lᵀ D L.
+Crossing one flags a possible static singularity. This gain is dimensionless
+and does not measure a temporal growth rate.
+
+For each sampled sign change about one, take the later sample's mode.
+Subtract its transpose on the full square to preserve the prism diagonal.
+Normalize by the largest absolute component. With all cosine indices
+included through 2N on the full square, solve the nonlinear equations at
+unknown power with projection coefficient ±0.25 K on this direction.
+Check diagonal reflection and report the maximum temperature difference
+under center inversion. The projected mode seeds a local search only.
+
+At N=128 and m=2, scanning 301 to 323.75 K by 0.25 K gives two pairs near
+3.950461 and 3.482109 W. Inversion differences are 0.501 and 0.503 K.
+For m=4 and 6 the largest sampled gains are only 0.829 and 0.738.
+The coarse pairs may be discretization artifacts. Finer-grid continuation
+and other symmetry sectors remain unresolved.
+
+棱柱解在延拓方柱上须关于绝热斜边对称，但不一定关于两条中线分别
+对称。取 x=0.5 mm 中线奇、y=0.5 mm 中线偶的扰动，保留至 2N 的
+x 奇指标与 y 偶指标。核矩阵 G=L Lᵀ，含入射功率的热流导数 D，
+求 Lᵀ D L 最大特征值。跨过一提示可能出现静态奇异点，无量纲增益
+不表示时间增长率。
+
+每个跨一的采样区间用后一端模态，在全方形减去其转置以保留斜边
+对称，按绝对值最大分量归一。全方形采用至 2N 的全部余弦指标，
+给定该方向投影系数 ±0.25 K，联立求非线性平衡和未知功率。检查
+斜边对称，报告中心反演最大温差。投影模态仅用于局部搜索。
+
+N=128、m=2，301 至 323.75 K 每隔 0.25 K 扫描，分别在 3.950461
+和 3.482109 W 附近找到两组候选，中心反演温差约 0.501 和 0.503 K。
+m=4、6 采样最大增益仅 0.829、0.738。粗格候选可能源于离散误差，
+细格接续及其他对称子空间未决。

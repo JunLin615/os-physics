@@ -8,21 +8,28 @@ from scipy.optimize import root, brentq
 from .feedback_solid import L, absorb
 
 
-def kernel(m, modes, width=.16):
-    """One beam quadrant, m cells per axis, even reflection about both midlines."""
+def kernel(m, modes, width=.16, *, odd_x=False, odd_y=False):
+    """One beam quadrant with selected reflection parity about each midline."""
     if type(m) is not int or m < 1 or type(modes) is not int or modes < 0 or not 0 < width <= 1:
         raise ValueError("positive grid, nonnegative mode limit and valid spot width required")
     # Average normalized cosines over each radial interval. The common
     # sign from centering cancels between source and observation.
-    p = np.arange(modes+1, dtype=float)
-    a = width/(2*m)
-    B = np.cos(2*np.pi*a*(np.arange(m)[:, None]+.5)*p)*np.sinc(a*p)
-    B[:, 1:] *= np.sqrt(2.)
+    def axis(odd):
+        # Keep indices 0..2*modes of the full-column cosine expansion.
+        p = np.arange(modes if odd else modes+1, dtype=float)+(.5 if odd else 0.)
+        a = width/(2*m)
+        trig = np.sin if odd else np.cos
+        B = trig(2*np.pi*a*(np.arange(m)[:, None]+.5)*p)*np.sinc(a*p)
+        B[:, 0 if odd else 1:] *= np.sqrt(2.)
+        return p, B
+
+    p, X = axis(odd_x)
+    q, Y = axis(odd_y)
     G = np.zeros((m*m, m*m))
     for j in range(0, len(p), 32):
-        wave = 2*np.pi*np.hypot(p[j:j+32, None], p)
+        wave = 2*np.pi*np.hypot(p[j:j+32, None], q)
         D = np.divide(np.tanh(wave), wave, out=np.ones_like(wave), where=wave > 0)
-        A = np.kron(B[:, j:j+32], B)
+        A = np.kron(X[:, j:j+32], Y)
         G += (A*D.ravel()) @ A.T
     # Incident power on the full laboratory square. The triangular prism
     # intercepts half and reflection gives the other half.
