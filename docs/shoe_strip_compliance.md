@@ -3481,3 +3481,39 @@ shared_error_J 给出各格舍入后的一个极值扰动，strict_reduction 在
 移动轨迹两格全负，同一扰动能让移动换热最大、静止换热最小。
 两种半径相等，约 1.686574e−7 J。原正向复算的严格小于判断可仅因
 舍入而通过或失败，原判据及容差均保留。
+
+### Does excess work explain the force width? / 超额功能解释力范围吗？
+
+Inspect allocation_audit in the same --work-moments command.
+For each computed ratio r above one, count the excess fraction
+1 − 1/r of that piece's work. Recover the two-body excess_J in each
+thermal bin from its platen share. For each free load component,
+multiply each body's excess by the largest absolute sensitivity on
+that body in that bin and sum. Nonnegative unit-sum shapes give this
+excess_effect_N bound for removing that much energy at fixed motion,
+contact, placement rule and thermal solve. No work is actually removed.
+This diagnostic does not bound other work errors or the effect of
+switching the placement rule.
+
+width_N sums the full force interval widths by how the allocation was
+bounded. Mean boxes (mean) and boxes straddling refined creases (crease)
+are separated from unavailable moments (missing) and inconsistent
+intersections (empty). On the synthetic rebalanced cap-chord path in
+[#78](https://github.com/JunLin615/os-physics/issues/78#issuecomment-8222524259)
+at four allocations, 1309 excesses sum to 3.845e−20 J with largest
+load effect 2.421e−18 N. The largest width contributions are 0.55947 nN
+from 6766 mean boxes and 0.02342 nN from 216 crease boxes. These are
+componentwise widths before adding saved equilibrium error.
+
+同一 --work-moments 命令查看 allocation_audit。功量比 r 超过 1 时，
+将该段功量的 1 − 1/r 计为超额。根据平板份额还原每热格两体超额
+excess_J。对各自由载荷分量，分格分体乘以各自绝对灵敏度最大值后
+相加。因形函数非负且和为一，excess_effect_N 界定固定运动、接触、
+分配规则和热算子时移除这部分热量的影响。实际不扣除，不界定其他功量
+误差或切换分配规则的影响。
+
+width_N 按分配约束分组累加力区间全宽。区分均值包络 mean、跨细网格
+折线 crease、缺少均值 missing、交集不相容 empty。上述合成重平衡
+路径四次分配时，1309 段超额共 3.845e−20 J，最大载荷影响
+2.421e−18 N。6766 个均值包络和 216 个折线包络贡献的最大分量全宽
+分别为 0.55947 和 0.02342 nN，尚未加入已存平衡误差。

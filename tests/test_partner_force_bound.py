@@ -45,3 +45,24 @@ class ForceBounds(unittest.TestCase):
         self.assertLess(r["forward_difference_N"], 1e-14)
         for c, (lo, hi) in zip(r["centre_change_N"], r["load_change_N"]):
             self.assertTrue(lo-1e-14 <= c <= hi+1e-14)
+
+    def test_capacity_excess_sensitivity(self):
+        from benchmarks.shoe_partner_force_bound import allocation_audit
+        from benchmarks.shoe_partner_face import piece_range
+
+        p = dict(nodes=[0, 1, 3], centre=[.5, .3, .2], radius=[.1, .1, 0.])
+        flow = dict(centre=p["centre"], radius=[0.]*3)
+        q = dict(p, mean=dict(over_capacity=True, excess_fraction=.25, flow_bound=flow))
+        r = dict(p, mean=None, centre=[.75, .125, .125], radius=[.01]*3)
+        gain = np.zeros((2, 1, 13))
+        gain[:, 0, 0] = [2., -1.]
+        gain[:, 0, 5] = [-1., 3.]
+        result, audit = allocation_audit([(0, 2., q), (0, 1., r)], 2, gain, .5)
+        old = piece_range([(0, 2., dict(p, mean=flow)), (0, 1., r)], 2, gain[:, :, -9:], weighted=True)
+        np.testing.assert_allclose(old, result)
+        self.assertEqual(audit["counts"], {"crease": 1, "missing": 1})
+        self.assertEqual(audit["over_capacity"], 1)
+        self.assertEqual(audit["excess_J"], [1.])
+        self.assertEqual(audit["excess_effect_N"], [1.5, 2.])
+        np.testing.assert_allclose(np.sum(list(audit["width_N"].values()), axis=0),
+                                   result[:, 1]-result[:, 0])

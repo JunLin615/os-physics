@@ -5,7 +5,7 @@ import json
 import numpy as np
 from scipy.linalg import block_diag
 
-from .shoe_partner_face import study as faces, piece_range
+from .shoe_partner_face import study as faces, piece_range, piece_basis_details
 from .shoe_partner_moments import moments
 from .shoe_partner_return import forward
 from .shoe_partner_sheet_bounds import sensitivity
@@ -28,6 +28,38 @@ def bounds(intervals, saved, residual):
     return [float(lower), float(upper)]
 
 
+def allocation_audit(pieces, plane, gain, share):
+    """Fixed-path force widths and sensitivity to the capacity excess."""
+    if not 0 <= share < 1:
+        raise ValueError("a positive plate share is required for the excess audit")
+    m = (plane+1)**2
+    counts = {}
+    widths = {}
+    excess = np.zeros(gain.shape[1])
+    total = np.zeros((len(gain), 2))
+    over = missing = 0
+    for i, work, piece in pieces:
+        data = piece["mean"]
+        if data is None:
+            missing += 1
+        else:
+            over += data["over_capacity"]
+            excess[i] += work*data["excess_fraction"]/(1-share)
+        record = dict(piece, mean=data["flow_bound"] if data else None)
+        ids, weights, key = piece_basis_details(record, plane, weighted=True)
+        values = (gain[:, i, -m:][:, ids]*weights).sum(axis=-1)
+        interval = work*np.column_stack((values.min(axis=1), values.max(axis=1)))
+        total += interval
+        counts[key] = counts.get(key, 0)+1
+        width = widths.setdefault(key, np.zeros(len(gain)))
+        width += interval[:, 1]-interval[:, 0]
+    # Nonnegative source shapes on either body each sum to one.
+    scale = share*abs(gain[:, :, :-m]).max(axis=2)+(1-share)*abs(gain[:, :, -m:]).max(axis=2)
+    return total, dict(counts=counts, width_N={key: w.tolist() for key, w in widths.items()},
+                       over_capacity=over, missing=missing, excess_J=excess.tolist(),
+                       excess_effect_N=(scale @ excess).tolist())
+
+
 def study(rows, *, depth=(8, 8), plane=2, plate_plane=2, consistent=True,
           bins=4, strip_order=6, cuts_m=(1e-5, 2e-5, 3e-5), allocation=1, work_moments=False):
     if not rows or any(r["platen"]["layers"] != 1 or r["platen"]["E_Pa"] != 7e9
@@ -39,7 +71,7 @@ def study(rows, *, depth=(8, 8), plane=2, plate_plane=2, consistent=True,
     thermal, pieces = {}, {}
     settings = dict(depth=depth, plane=plane, plate_plane=plate_plane, consistent=consistent,
                     bins=bins, strip_order=strip_order, cuts_m=cuts_m, allocation=allocation, work_moments=work_moments)
-    faces({"path": rows}, thermal_capture=thermal, piece_capture=pieces, **settings)
+    capture = faces({"path": rows}, thermal_capture=thermal, piece_capture=pieces, **settings)
     bank = thermal["path"]
     bank.pop("history")
     T, _, _, error = forward(**bank)
@@ -60,9 +92,8 @@ def study(rows, *, depth=(8, 8), plane=2, plate_plane=2, consistent=True,
         weighted = fixed[:, None]+piece_range(pieces["path"], plate_plane, gain[:, :, -m:], weighted=True)
         result.update(weighted_change_N=(weighted-saved[:, None]).tolist(),
                       weighted_residual_N=bounds(weighted, saved, residual))
-        records = [(i, w, dict(p, mean=p["mean"]["flow_bound"] if p["mean"] else None))
-                   for i, w, p in pieces["path"]]
-        flow = fixed[:, None]+piece_range(records, plate_plane, gain[:, :, -m:], weighted=True)
+        area, result["allocation_audit"] = allocation_audit(pieces["path"], plate_plane, gain, capture["share"])
+        flow = fixed[:, None]+area
         result.update(flow_change_N=(flow-saved[:, None]).tolist(),
                       flow_residual_N=bounds(flow, saved, residual))
     return result

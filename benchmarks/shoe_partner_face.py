@@ -89,31 +89,36 @@ def _mean_points(points, piece, plane):
     i, j = np.minimum(points.min(axis=0).astype(int), plane-1)
     d = points[:, 0]-points[:, 1]-(i-j)
     if (np.any(points.max(axis=0) > [i+1, j+1]) or d.min() < 0 < d.max()):
-        return points
+        return points, "crease"
     mean = piece["mean"]
     if mean is None:
-        return points
+        return points, "missing"
     c, r = np.array(piece["centre"]), np.array(piece["radius"])
     m, w = np.array(mean["centre"]), np.array(mean["radius"])
     lo, hi = np.maximum(c-r, m-w), np.minimum(c+r, m+w)
     if np.any(lo > hi):
-        return points
+        return points, "empty"
     box = dict(nodes=piece["nodes"], centre=(lo+hi)/2, radius=(hi-lo)/2)
-    return np.clip(vertices(box, plane), 0., plane)
+    return np.clip(vertices(box, plane), 0., plane), "mean"
 
 
 def piece_basis(piece, plane, weighted=False):
     """Refined element indices and shape values at allocation vertices."""
+    return piece_basis_details(piece, plane, weighted)[:2]
+
+
+def piece_basis_details(piece, plane, weighted):
     points = np.clip(vertices(piece, plane), 0., plane)
+    reason = "raw"
     if weighted:
-        points = _mean_points(points, piece, plane)
+        points, reason = _mean_points(points, piece, plane)
     ij = np.minimum(points.astype(int), plane-1)
     y, z = (points-ij).T
     a = ij[:, 0]+(plane+1)*ij[:, 1]
     ids = a[:, None]+np.array([0, 1, plane+1, plane+2])
     weights = np.column_stack((1-np.maximum(y,z), np.maximum(y-z,0.),
                                np.maximum(z-y,0.), np.minimum(y,z)))
-    return ids, weights
+    return ids, weights, reason
 
 
 def piece_range(pieces, plane, sensitivity, *, weighted=False):
