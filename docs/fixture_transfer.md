@@ -2349,3 +2349,37 @@ At 20 kHz the synthetic driving-point real compliance changes from 453 to
 mode is near 20.046 kHz. Large sensitivities coexist with truncation error.
 20 kHz 下细网格从六阶增至十二阶，驱动点柔度实部从 453 变为 584 nm/N。
 第三阶约 20.046 kHz，高灵敏度并未消除截断误差。
+
+### Signed heat at each P1 node · 逐节点有符号换热
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for d in 3 5 6; do
+  python -m benchmarks.fixture_live --density 2700 --steps 2 --plane 1 --layers 1 --mechanical-layers 1 --duration-s 6e-6 --heat-depth 7 --cut-order 12 --heat-space-order 4 --front-depth "$d" --local-heat
+done
+python -m unittest discover -s tests -p test_fixture_local_heat.py
+```
+
+Carry the three nonnegative parent triangle hats through subdivision.
+Apply the same signed heat bounds with each hat as a weight, then
+assemble using nonnegative thermal interpolation. Each step's `shoe_heat`
+reports zero-based `node_ids`, paired lower and upper `nodal_J` and the
+endpoint and moving estimates with all out-of-range indices. These
+are loads against basis functions, not point fluxes. Keep raw reversed
+limits in `inverted_ids` as unresolved. Floating point is not directed
+rounding. Bounds concern the interpolated trajectory only.
+
+细分时传递父三角形三个非负形函数，用其加权计算有符号换热区间，
+通过热网格非负插值装配。每步 shoe_heat 按从零开始的节点编号列出
+节点载荷上下限、端点及移动积分估计和越界编号，单位 J，并非点热流。
+浮点未采用定向舍入，倒置区间保留原值并列入 inverted_ids，视为未决。
+仅对插值轨迹作比较。
+
+For a hidden pulse 1−16(s−½)² nm and excess y/W−½ K over 1 s,
+two time sites miss all six loads. Both net heats vanish, yet nodal
+loads are (−5,−3,2,−2,3,5)/45000 J. In the live synthetic run above
+both steps at depth 3 miss nodes 9,10,21,31,32 for both capacity
+models. No moving load is outside at depths 5 and 6.
+1 s 内上述合成脉冲配以横向反对称温差，两点时间求积与参考总量均为零，
+六个节点却全部漏算。上述动态算例两种热容在前沿深度 3 时两步都在
+9、10、21、31、32 号节点越界，深度 5、6 时移动积分均未越界。

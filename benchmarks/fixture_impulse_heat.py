@@ -68,7 +68,7 @@ def _limits(blocks, temperature, distance=None):
     return np.array([lower-inward_high, upper-inward_low])
 
 
-def heat(start_nm, end_nm, rate_nm_s, start_K, end_K, counts, dt, depth, *, moments=False):
+def heat(start_nm, end_nm, rate_nm_s, start_K, end_K, counts, dt, depth, *, moments=False, local=False):
     """Shoe heat in J over one step. Temperature inputs are excess above shoe bath."""
     data = np.asarray([start_nm, end_nm, rate_nm_s], float)
     p = (data.shape[1]-1)//2 if data.ndim == 3 else 0
@@ -84,7 +84,8 @@ def heat(start_nm, end_nm, rate_nm_s, start_K, end_K, counts, dt, depth, *, mome
     x, y = np.meshgrid(np.linspace(.018, SIZE[0], n+1), np.linspace(0., SIZE[1], 2*n+1),
                        indexing="ij")
     points = np.column_stack([x.ravel(), y.ravel(), np.zeros(x.size)])
-    nodes = (basis(points, counts, "P1") @ temps.T).T.reshape(2, n+1, 2*n+1)
+    interpolation = basis(points, counts, "P1")
+    nodes = (interpolation @ temps.T).T.reshape(2, n+1, 2*n+1)
     if moments:
         nodes = np.concatenate([nodes, [x-.018, y]], axis=0)
     fields = len(nodes)
@@ -93,28 +94,49 @@ def heat(start_nm, end_nm, rate_nm_s, start_K, end_K, counts, dt, depth, *, mome
                             for w in (nodes[:, 1:, :-1], nodes[:, :-1, 1:])], axis=1)
     children = _children()
 
+    if local:
+        # Transport three original triangle hats through the subdivision.
+        # Assemble onto thermal nodes only once, even on nonmatching grids.
+        hats = np.broadcast_to(np.eye(3)[:, None], (3, pressure.shape[1], 3))
+        theta = np.concatenate([theta, hats])
+        fields += 3
+
     def bounds(blocks, temperatures, level):
         lohi = np.vstack([_limits(blocks, temperatures[:2]),
                           *(_limits(blocks, temperatures[:2], d) for d in temperatures[2:])])
         if level == depth:
-            return lohi.sum(axis=1)
+            return lohi if local else lohi.sum(axis=1)
         a, b, c = blocks
         controls = np.stack([a, a+.5*b, a+b+c])
         mixed = (controls.min(axis=(0, 2, 3)) < 0) & (controls.max(axis=(0, 2, 3)) > 0)
-        result = lohi[:, ~mixed].sum(axis=1)
+        result = lohi.copy() if local else lohi[:, ~mixed].sum(axis=1)
         selected = np.flatnonzero(mixed)
         for k in range(0, len(selected), 128):
             ids = selected[k:k+128]
             sub = children @ blocks[:, ids, None] @ children.transpose(0, 2, 1)
             temp = children @ temperatures[:, ids, None, :, None]
-            result += .25*bounds(sub.reshape(3, -1, 3, 3), temp.reshape(fields, -1, 3), level+1)
+            refined = bounds(sub.reshape(3, -1, 3, 3), temp.reshape(fields, -1, 3), level+1)
+            if local:
+                result[:, ids] = .25*refined.reshape(len(lohi), len(ids), 4).sum(axis=2)
+            else:
+                result += .25*refined
         return result
 
     scale = .4*1.e3*dt*SIZE[0]*SIZE[1]/(10*pressure.shape[1])
-    result = scale*bounds(pressure, theta, 0)
+    rows = scale*bounds(pressure, theta, 0)
+    result = rows.sum(axis=1) if local else rows
     out = dict(lower_J=result[0], upper_J=result[1], depth=depth)
     if moments:
-        out["moment_Jm"] = result[2:].reshape(2, 2).tolist()
+        out["moment_Jm"] = result[2:6].reshape(2, 2).tolist()
+    if local:
+        site = np.arange(len(points)).reshape(n+1, 2*n+1)
+        ids = np.concatenate([np.stack([site[:-1, :-1], site[1:, 1:], w], axis=-1).reshape(-1, 3)
+                              for w in (site[1:, :-1], site[:-1, 1:])])
+        corners = rows[-6:].reshape(3, 2, -1).transpose(2, 0, 1).reshape(-1, 2)
+        loads = interpolation[ids.ravel()].T @ corners
+        active = np.unique(interpolation.indices[interpolation.data > 0.])
+        out.update(node_ids=active.tolist(), nodal_J=loads[active].tolist(),
+                   inverted_ids=active[loads[active, 0] > loads[active, 1]].tolist())
     return out
 
 
