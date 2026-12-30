@@ -7,6 +7,7 @@ from scipy.sparse import diags
 
 from .fixture_dynamic import exposure
 from .fixture_initial_dual import pulls
+from .fixture_increment import contact_return, propagate
 from .fixture_patch_pulse import study
 from .fixture_pressure import tangent
 from .fixture_pressure_replay import delta, replay
@@ -28,19 +29,29 @@ def check(rise_K=.01, steps=8, dynamic_N=1.e-14):
     alpha, beta, dt = 635.18, 1.02558e-6, 6.e-6/steps
     gate = 5.e-7, 1.5e-6
     initial, endpoints = [], []
+    contacts, increments, alternate = [], [], []
 
     def record(state, frame, u):
         if frame is None:
             initial.append(state)
-        elif len(initial) == 1:
+        else:
             free = state["free"]
             trace, shape, gap, order = state["cut_law"]
-            _, jac = tangent((trace @ u-gap).reshape(shape), order)
+            penetration = trace @ u-gap
+            _, jac = tangent(penetration.reshape(shape), order)
             B = state["B"][:, free]
             bulk = frame["bulk"][free][:, free]
             support = B.T @ diags(state["springs"]*state["bilateral"]) @ B
-            endpoints.append((bulk+support+trace.T @ jac @ trace,
-                              alpha*2700.*state["volume"][free][:, free]+beta*bulk))
+            k = bulk+support+trace.T @ jac @ trace
+            d = alpha*2700.*state["volume"][free][:, free]+beta*bulk
+            if len(initial) == 1:
+                contacts.append((penetration, jac))
+                endpoints.append((k, d))
+            else:
+                old, previous = contacts[len(increments)]
+                increments.append((k, d, contact_return(trace, old, previous, jac)))
+                force = contact_return(trace, penetration, previous, jac)
+                alternate.append((*endpoints[len(alternate)], force))
 
     out = dict(rise_K=rise_K, steps=steps, dynamic_N=dynamic_N, gate_s=gate)
     try:
@@ -62,7 +73,13 @@ def check(rise_K=.01, steps=8, dynamic_N=1.e-14):
         out[name] = dict(zero_nrad=float(g["zero"] @ change),
                          consistent_nrad=float(g["consistent"] @ change),
                          replay_minus_zero_nrad=float(observed-g["zero"] @ change))
-    return dict(out, replay_nrad=observed)
+    increment = propagate(mass, increments, change, probe[free], dt, gate)
+    mean = increment["windows"]["combined"]["mean_nrad"]
+    increment.update(replay_minus_combined_nrad=observed-mean)
+    other = propagate(mass, alternate, change, probe[free], dt, gate)
+    # Same signed difference with reference operators on the left.
+    return dict(out, replay_nrad=observed, increment=increment, reference_matrix=other,
+                matrix_choice_nrad=mean-other["windows"]["combined"]["mean_nrad"])
 
 
 if __name__ == "__main__":
