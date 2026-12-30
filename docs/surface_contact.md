@@ -2661,3 +2661,30 @@ contact acceptance or measurements are implied.
 3.162 µm，当前受压区仅 3.001 µm，限值 3.05 µm。若撤离时夹具沿 y
 多移 −0.2 µm，256 方向估计当前 1.89719 N 中有 0.28186–0.28230 N
 曾超偏移限。未按假设路径重算力学、换对、判定验收或实测。
+
+#### Withdrawal and elastic reclosure / 撤离与弹性重闭合
+
+Run `python -m benchmarks.shoe_strip_withdraw`. Lift the platen
++0.2 µm along x, verify full separation at the sampled excursion,
+shift −0.2 µm along y and return y either before or during closure.
+Rebalance each endpoint on the 2×2 face. Open anchors reset but
+past offset excursions still count. With four steps per normal
+leg and 128 directions the two final compressions are 1.98743 and
+2.05544 N. Of these 0.29696–0.29878 and 0.30812–0.31001 N lie on
+points with prior excessive offset. These are rounded geometric
+estimates conditional on the solved samples.
+
+For simultaneous return, one, two and four steps give 58.71, 17.60
+and 7.20 nJ on closure. Endpoint withdrawal loss is zero at one and
+two steps, then 5.78 nJ at four. A zero endpoint result can miss
+released energy. No step-interior search, heat transfer or partner
+change. Both synthetic paths remain outside the pairing limit.
+
+夹具沿 x 抬升 0.2 µm，核对采样点全开，沿 y 移动 −0.2 µm，在闭合
+前或闭合时返回。2×2 面逐端点重平衡，开离重置锚点，保留超偏移历史。
+法向每程四步、128 方向，末态压力合量 1.98743 和 2.05544 N，其中
+曾超限点承受 0.29696–0.29878 和 0.30812–0.31001 N。几何估计已取整，
+以所求样本为条件。同时返回时，一、二、四步闭合耗散分别为 58.71、
+17.60 和 7.20 nJ。撤离端点耗散前两档为零，四步为 5.78 nJ。
+零端点值可能漏掉释放能量。未做步内搜索、返热或换对，两条合成路径
+均保留配对超限。

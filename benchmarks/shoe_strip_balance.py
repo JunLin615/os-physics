@@ -23,13 +23,17 @@ def compare(divisions=1, level=1, fixed=False, tolerance_N=1e-10, iterations=80,
 def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, iterations=80,
            relaxation=.5, pair_limit_m=3.05e-6, mu=.2, *, durations_s=None,
            fraction=1., slope_W_KN=.01, tolerance_K=1e-14,
-           shape=None, axis_fractions=None):
+           shape=None, axis_fractions=None, lifts_m=None):
     """Extra y-shift of the platen at each endpoint, starting from zero anchors."""
     if not len(shifts_m) or not np.isfinite(shifts_m).all() or np.ndim(shifts_m) != 1:
         raise ValueError("supply one finite scalar shift per endpoint")
     if (type(iterations) is not int or iterations < 1 or not 0 < relaxation <= 1
             or not 0 < tolerance_N < math.inf or not 0 < pair_limit_m < math.inf):
         raise ValueError("positive iteration budget, tolerance, limit and relaxation <=1 required")
+    if lifts_m is None:
+        lifts_m = np.zeros(len(shifts_m))
+    if np.shape(lifts_m) != np.shape(shifts_m) or not np.isfinite(lifts_m).all():
+        raise ValueError("supply one finite x lift per endpoint")
     if shape is None:
         shape = [divisions]*3
     elif divisions != 1:
@@ -76,7 +80,7 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
         heat_error = 0.
         errors = []
         for step in range(iterations+1):
-            relative = u.reshape(-1, 3)[nodes]-support-[0., shift, 0.]
+            relative = u.reshape(-1, 3)[nodes]-support-[lifts_m[index], shift, 0.]
             pressure = patch["kn_Pa_m"]*(relative[:, 0]-patch["gap_m"])
             tangent = relative[:, 1:]
             trial = -patch["kt_Pa_m"]*tangent
@@ -118,7 +122,7 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
                     pair_exceeded=offset > pair_limit_m, force_N=forces.sum(axis=0).tolist(),
                     cap_margin_N=float(mu*normal.sum()-np.linalg.norm(shear["force_N"])),
                     nodes=nodes.tolist(), shear=shear,
-                    yz_m=yz.tolist(), local_faces=local.tolist(),
+                    offset_m=tangent.tolist(), yz_m=yz.tolist(), local_faces=local.tolist(),
                     signed_Pa=pressure.tolist(), trial_Pa=trial.tolist(),
                     structure=solid._fields(body["frame"], x, K, free, field_records, u, residual))
         if durations_s is not None:
