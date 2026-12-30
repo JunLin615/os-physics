@@ -1,0 +1,18 @@
+{
+  "kind":"type_t_calibration",
+  "source":"Synthetic consecutive readings from one drifting chain",
+  "reference_C":[20,30],
+  "gain":[0.99,1.01],
+  "offset_uV":[-50,50],
+  "standards":{
+    "bath":{"hot_C":[25,25],"reading_uV":[-1,1]},
+    "warm":{"hot_C":[50,50],"reading_uV":[1042,1046]}
+  },
+  "queries_uV":{"before":[499,501],"after":[503,505]},
+  "terminal_history":{
+    "times_s":{"bath":0,"warm":20,"before":10,"after":11},
+    "checks_s_C":[[0,24.9,25.1],[40,24.95,25.05]],
+    "slew_uV_s":0.2,
+    "contrast":{"first":"before","second":"after","panels":8}
+  }
+}

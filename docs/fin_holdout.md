@@ -2714,3 +2714,52 @@ standard was measured or used on the scored datasets.
 按电势线性插值。端子速率由零放到 0.2 微伏每秒时，两组合成留出由
 联合不相容变为相容。留出不回填查询。仅为灵敏度对照，没有为已评分
 记录取得独立实验标定。
+
+### A change on the same voltage chain / 同一电压链上的变化
+
+```sh
+os-physics examples/type_t_change.json --fields contrast
+```
+
+In terminal_history, request a contrast between two distinct queries,
+second minus first. Keep one gain, offset and rate-limited terminal
+throughout. The reading errors are independent. At fixed h the two
+individually feasible w intervals above also obey
+
+    w₂−w₁ ≤ min(rate |t₂−t₁|, U₂−L₁)
+
+and its reverse. Here [Lᵢ,Uᵢ] is the terminal EMF range from the
+independent checks and prior alone. The second bound ensures that
+the intervals [wᵢ−Uᵢ,wᵢ−Lᵢ] for z overlap. Each meets the calibrated z
+interval already, so all three intersect. The first bound completes
+the pair test on terminal rate.
+
+Write Xᵢ=wᵢ+h yᵢ for each hot EMF. Add the independent read intervals
+times h to the individual ranges and their difference to the diagonal
+band above. This suffices because each w interval is an exact
+projection, so any member can be paired with some value in the other
+interval. Intersecting with the new intervals Xᵢ−h yᵢ therefore only
+requires the individual overlap tests and the diagonal test between
+the two new intervals. Eliminate h by pairing each affine lower bound
+with each upper bound. The resulting polygon_uV bounds both hot EMFs
+together. Sample each edge with panels equal segments. The temperature
+difference is monotone in either coordinate separately, so extrema
+occur on the boundary. Use the same inverse interpolation remainder
+as for two chains. Outside the supported temperature range the voltage
+polygon remains available, with null difference_K.
+
+At 1 s separation the synthetic independent bounds span approximately
+−0.11911 to 0.31076 K. The shared calculation puts the second query
+0.04282 to 0.14949 K higher (rounded outward). This is a calibration
+example. It assumes no change in gain or offset and excludes arithmetic
+and polynomial error.
+
+在 terminal_history 中指定不同的两次查询，求后一次减前一次，保留
+共同增益、零偏及端子电势轨迹。固定增益倒数 h 时，两次合并变量 w
+各在单独查询给出的范围内。两者之差同时受端子变化率与独立端子
+检查限制。后者保证两次允许的零偏区间相交，连同标定区间即可三者
+共交。加上读取区间乘 h 及其差后，逐对比较 h 的上下限消去 h，得到
+两个热端电势的联合多边形。沿边分格计算温差，按双链例计反解插值
+余项。超出温标范围仅保留电势多边形。合成例间隔一秒，独立温差约
+为 −0.11911 至 0.31076 K，联合计算则后一次高出 0.04282 至
+0.14949 K。假设增益与零偏不变，未认证多项式和浮点误差。
