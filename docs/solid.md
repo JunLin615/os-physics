@@ -1230,3 +1230,38 @@ convergence or continuum solution is included.
 虚位移，按上式界定位移变化，再将存储方程残差传至总力。整盒一层和两层
 算例的力差分别不超过 0.59、3.17 nN。只比较相同连接下的两组离散方程，
 未涵盖物理输入误差、网格收敛或连续体解。
+
+### Geometry tolerances / 几何公差
+
+```sh
+python -m benchmarks.replay_gap_geometry --size-um 1 --normal-ppm 10
+```
+
+In a separate synthetic control use exact decimal dimensions, the same
+gap box and uniform axial strain 0.0002. Vary bar length L and square
+side independently by ±1 µm and the x component n of the unit normal
+by ±10⁻⁵ in the xy plane. The y displacement on the contact face remains
+fixed. For an exactly integrated conforming elastic model containing
+the axial linear field, ν=0, use x as an axial virtual displacement.
+The mean normal approach falls by n²L times mean pressure P divided
+by E. Thus cP ≥ d with c = 1/k + n²L/E and d = nL strain − mean gap.
+Zero gradients attain the lower limit max(d,0)/c. It is nondecreasing
+in length, and any positive interior extremum in n is a maximum.
+
+Testing with the change from free expansion gives elastic work at least
+n²LP²/E per area by projection onto the axial field. The pressure law
+then yields cP² ≤ dP + σp σg − σp²/k ≤ dP + k σg²/4, using spatial
+standard deviations. Each centered linear gap slope contributes its
+squared amplitude divided by three to σg². Use the smallest c and
+largest d for the upper root. The resulting 16.45377–50.94335 N includes
+a flat witness near 49.58965 N, above the fixed-geometry maximum.
+These illustrative tolerances exclude material changes, physical
+surface errors outside the profiles and proof of solver convergence.
+
+独立合成对照采用精确十进制尺寸和均匀轴向应变 0.0002，保留间隙盒。
+长度和方形边长各独立变化 ±1 µm，xy 面单位法向 x 分量改变 ±10⁻⁵。
+接触面 y 向固定，泊松比为零。对精确积分且含线性轴向位移的协调离散，
+用轴向线性虚位移求平均压力下界，零梯度可达。按轴向投影限制弹性功，
+再用压力和间隙的空间标准差得上述二次上界。范围为 16.45377–50.94335 N，
+平间隙可达约 49.58965 N，超出固定几何最大值。仅为假设公差，
+未包括材料变化、任意表面误差或求解器收敛证明。
