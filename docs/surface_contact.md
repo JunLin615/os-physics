@@ -3392,3 +3392,37 @@ is 0.43187, 0.37305, 0.17894 and 0.10671 J/m². Bulk loss drops to
 双垫块分离 0.25 ms 后回程 6 ms。交换延迟 0、1、3、6 ms（不交换）
 时，平均回程摩擦耗散分别为 0.43187、0.37305、0.17894、0.10671 J/m²。
 体内损耗在 3 ms 降到 0.28779 J/m²，不交换时回升到 0.32052 J/m²。
+
+#### Independent thermal grid / 独立热网格
+
+`benchmarks.shoe_strip_graded.compare` repeats the two preparation
+orders above with fixed mechanical paths. Pass `slide_first=True` for
+translation before closure. The thermal mesh uses `divisions*refinement`
+bricks per lateral axis and d bricks through 20 mm, with distances
+20(j/d)ᵖ mm from the contact face (`power` p, default 2). Keep material
+quadrature points fixed while moving the thermal nodes. Deposit their
+heat with P1 weights, interpolate signed pressure on the refined face
+and check total heat each bin. Use backward Euler conduction, interval
+exchange, insulated remaining faces and a trapezoidal mean on the last
+1 ms over the first 1 mm in y. Bath and storage cover all 3 ms.
+
+按上述两种准备次序冻结力学路径，先平移取 `slide_first=True`。
+热网格面内各轴 `divisions*refinement` 份，厚度 d 层，距接触面
+20(j/d)ᵖ mm，默认 p=2。材料求积点固定，热量按一次形函数分配，
+有符号压力插值到加密面，每格核对输入热量。后向欧拉导热、区间
+换热，其余面绝热。y 起始 1 mm 测区末 1 ms 用梯形曝光，热浴与
+储热按全部 3 ms 计。
+
+For one mechanical brick, `bins=8, level=1, depths=(32,)` and
+`refinement` 1, 2, 4 and 8, translation first gives 1.989, 3.510,
+5.745 and 7.675 µK. Closure first gives 11.238, 18.976, 28.352 and
+36.235 µK. All energy residuals are below 4×10⁻²² J. The 8×8 lateral
+spacing (1.25 mm) still exceeds the gate width. Differences with the
+half-space results above also include thermal time integration, source
+sampling relative to the thermal grid and the bath representation.
+
+单力学砖，一级求积，每毫秒八段，厚度 32 层。面内各轴 1、2、4、
+8 份时，先平移得 1.989、3.510、5.745、7.675 µK，先闭合得 11.238、
+18.976、28.352、36.235 µK，热账残差均低于 4×10⁻²² J。面内八份时
+间距 1.25 mm 仍大于测区宽度。与半空间法之差还含热时间积分、热源
+采样相对热网格的分布和热浴表示差异，未给出收敛界。
