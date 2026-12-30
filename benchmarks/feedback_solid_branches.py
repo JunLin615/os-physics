@@ -11,7 +11,7 @@ from os_physics import assembly, solve, transfer
 from .feedback_solid import L, prism, illuminate, absorb
 
 
-def setup(n, depth, order):
+def setup(n, depth, order, displacement=None):
     case = prism(n, depth)
     body = case["structure"]
     x = np.array(body["nodes_m"])
@@ -19,8 +19,12 @@ def setup(n, depth, order):
     free = np.flatnonzero(x[:, 2] < L)
     k = np.array(case["conductivity_W_mK"])
     h = assembly._conduction(x, cells, body["material_ids"], k)[0][free][:, free]
+    if displacement is None:
+        displacement = np.zeros_like(x)
     info, points, weights, angles, _ = illuminate(
-        case, np.zeros_like(x), np.full(len(x), 300.), 1., order=order)
+        case, displacement, np.full(len(x), 300.), 1., order=order)
+    if not points:
+        raise ValueError("beam missed")
     ids, b, coverage = transfer._project(points, x, case["triangles"], 1e-9)
     if coverage["uncovered_indices"]:
         raise ValueError("uncovered prism rays")
@@ -37,7 +41,7 @@ def setup(n, depth, order):
     return case, points, weights, angles, B, active, response, h.toarray(), C[np.ix_(free, free)], free
 
 
-def attempts(system, watts, seeds, verify=True):
+def attempts(system, watts, seeds, verify=True, *, fields=False):
     case, points, weights, angles, B, active, response, H, C, free = system
     if not 0 < watts < np.inf:
         raise ValueError("use positive incident power")
@@ -49,7 +53,12 @@ def attempts(system, watts, seeds, verify=True):
     for seed in seeds:
         row = dict(seed_K=seed, incident_W=watts, missed_W=float(watts*(1-weights.sum())))
         try:
-            fit = root(residual, np.full(len(active), seed-300.), tol=1e-10)
+            initial = np.asarray(seed, float)
+            if (initial.shape not in ((), (len(case["structure"]["nodes_m"]),))
+                    or not np.isfinite(initial).all()):
+                raise ValueError("need finite scalar or full nodal seed")
+            start = (initial[free[active]] if initial.ndim else np.full(len(active), seed))-300.
+            fit = root(residual, start, tol=1e-10)
             error = float(abs(fit.fun).max())
             row.update(error_K=error, calls=fit.nfev)
             if not fit.success or error > 1e-7:
@@ -72,6 +81,8 @@ def attempts(system, watts, seeds, verify=True):
                 row.update(midpoint_m=(b[0] @ u[ids[0]]).tolist(),
                            midpoint_K=float(b[0] @ np.array(state["temperature_K"])[ids[0]]),
                            assembly_error_K=float(abs(temp-np.array(state["temperature_K"])[free]).max()))
+                if fields:
+                    row.update(temperature_K=state["temperature_K"], displacement_m=u.tolist())
                 row["growth_per_s"] = []
                 for step in (.001, .0001):
                     slope = (absorb(watts*weights, angles, t+step)

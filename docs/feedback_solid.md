@@ -117,3 +117,25 @@ perturbations with no moving geometry or inertia. The search can miss roots.
 z 位移 −57.98、−84.24、−109.43 nm。两种差分下主增长率约
 −287、+1687、−382 每秒。仅离散热系统局部扰动，未含几何随动或惯性，
 不能排除漏根。
+
+## Moving candidates / 随动候选
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.feedback_solid_follow
+```
+
+After each thermal root solve, reproject the prism with the returned
+displacements. Seed the next solve with all nodal temperatures to allow
+changes in the active face set. Preserve the trace on failure. With the
+same 4 W input all three 307, 311 and 313 K starts intercept **more**
+than 2 W. The midpoint changes by +2.38, −4.63 and +3.76 mK relative
+to the initial stationary roots. The 301 K attempt still exits the law.
+The reported rates freeze each projected geometry. Convergence of this
+outer iteration does not imply dynamical stability. Root switching,
+mesh sensitivity and missing states remain possible.
+
+每次求得热平衡候选，以返回位移重投影棱柱，再以全体节点温度为初值，
+允许受光面集合变化。失败时保留过程。相同 4 W 入射，307、311、313 K
+三种初值的截获均高于 2 W，而中点相对于首次固定几何根分别变化
++2.38、−4.63、+3.76 mK。301 K 初值仍越界。所列增长率冻结该轮投影
+几何。外迭代收敛无法证明动态稳定，仍可能跳支、受网格影响或漏解。
