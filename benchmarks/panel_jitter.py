@@ -13,13 +13,18 @@ from .panel_switch_bins import relaxation
 
 
 def study(fits, names, times, spans, off, *, jitter=0., lag=0., cap=.01,
-          relative=.05, allowance=.00025):
+          relative=.05, allowance=.00025, interior_s=()):
     """Hold calibration constant. Vary the next run's first-order lag and cutoff."""
     if (len(names) != 2 or names[0] == names[1] or len(spans) != 2
             or not times or not all(0 < t < math.inf for t in times)
             or not 0 <= jitter < off < math.inf or not 0 <= lag < math.inf
             or not all(0 <= a <= b <= off-jitter for a, b in spans)):
         raise ValueError("check models, times, jump spans and drift limits")
+    interior_s = tuple(interior_s)
+    cuts = {off-jitter, off+jitter}
+    if not all(off-jitter < t < off+jitter for t in interior_s):
+        raise ValueError("interior cutoffs must be strictly inside the jitter range")
+    samples = sorted(cuts.union(interior_s))
     lookup = {f"model_{i}": row for i, row in enumerate(fits)}
     cases = []
     for name, span in zip(names, spans):
@@ -32,7 +37,7 @@ def study(fits, names, times, spans, off, *, jitter=0., lag=0., cap=.01,
             def step(t):
                 return direct_rise(dict(fit, lag_s=tau), t) if t > 0. else 0.
 
-            for c in sorted({off-jitter, off+jitter}):
+            for c in samples:
                 endpoints[tau, c] = dict(bias_K=fit["joint"]["bias_K"],
                                          step_K=[step(t) for t in times],
                                          delayed_K=[[step(t-j) for t in times] for j in (*span, c)])
@@ -59,7 +64,7 @@ def study(fits, names, times, spans, off, *, jitter=0., lag=0., cap=.01,
                          delayed_K=[list(map(Fraction, row)) for row in table["delayed_K"]])
         return pulse(converted, 2, 2)
 
-    checks = []
+    checks, interior = [], []
     if not result.get("separated"):
         for (a, x), (b, y) in product(*(c.items() for c in cases)):
             left, right = exact_pulse(x), exact_pulse(y)
@@ -72,13 +77,22 @@ def study(fits, names, times, spans, off, *, jitter=0., lag=0., cap=.01,
                     gains = list(map(Fraction, test["rational"]["gains"]))
                     test["overlap_at_cap"] = max(abs(gains[0]-gains[1]),
                                                  abs(gains[2]-gains[3])) <= Fraction(cap)
-                checks.append(dict(lag_s=[a[0], b[0]], off_s=[a[1], b[1]],
+                output = checks if a[1] in cuts and b[1] in cuts else interior
+                output.append(dict(lag_s=[a[0], b[0]], off_s=[a[1], b[1]],
                                    jump_s=[spans[0][i], spans[1][j]], **test))
-    return dict(models=names, times_s=times, jump_s=spans, off_s=off,
-                jitter_s=jitter, lag_drift_s=lag, cap=cap, relative=relative,
-                allowance_K=allowance, endpoints=[
-                    [dict(lag_s=tau, off_s=c, **table) for (tau, c), table in case.items()]
-                    for case in cases], relaxation=result, endpoint_checks=checks)
+
+    def tables(selected):
+        return [[dict(lag_s=tau, off_s=c, **table)
+                 for (tau, c), table in case.items() if c in selected] for case in cases]
+
+    report = dict(models=names, times_s=times, jump_s=spans, off_s=off,
+                  jitter_s=jitter, lag_drift_s=lag, cap=cap, relative=relative,
+                  allowance_K=allowance, endpoints=tables(cuts),
+                  relaxation=result, endpoint_checks=checks)
+    if interior_s:
+        report.update(interior_s=sorted(set(interior_s)), interior_checks=interior,
+                      interior_tables=tables(set(interior_s)))
+    return report
 
 
 if __name__ == "__main__":
@@ -90,10 +104,12 @@ if __name__ == "__main__":
     p.add_argument("--off", type=float, default=.05)
     p.add_argument("--jitter", type=float, default=0.)
     p.add_argument("--lag", type=float, default=0.)
+    p.add_argument("--interior", type=float, nargs="+", default=[],
+                   help="additional absolute heater cutoff times in seconds, per hypothesis")
     p.add_argument("--cap", type=float, default=.01)
     args = p.parse_args()
     with open(args.file, encoding="utf8") as stream:
         cal = json.load(stream)
     report = study(cal["fits"], args.models, args.times, [args.spans[:2], args.spans[2:]],
-                   args.off, jitter=args.jitter, lag=args.lag, cap=args.cap)
+                   args.off, jitter=args.jitter, lag=args.lag, cap=args.cap, interior_s=args.interior)
     print(json.dumps(report, allow_nan=False))

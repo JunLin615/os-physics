@@ -1598,3 +1598,35 @@ remaining 中预算、深度或数值限制。50 毫秒既可能早于也可能�
 末格均分离，最小余量分别约 0.190 和 0.182 µK。仅滞后漂移 ±10 µs
 时余量约 255 µK。条件为阶跃单调，未计数值误差。联合漂移和其他格
 仍须独立核对。
+
+### Joint drift between endpoints / 联合漂移的内部反例
+
+```sh
+for record in ../modes.json ../volume.json; do
+  python -m benchmarks.panel_jitter "$record" --lag .00001 --jitter .00005 --interior .049965 .050035 --times .005 .01 .02 .05 .052 .055 .06 .1
+  python -m benchmarks.panel_jitter "$record" --lag .00001 --jitter .00005 --interior .049965 .050035 --times .003 .005 .01 .02 .05 .052 .055 .06 .065 .1
+done
+```
+
+Use absolute seconds for additional cutoff times inside the specified
+range. If the relaxation is inconclusive, interior_checks tests every
+combination with at least one interior cutoff. It retains one cutoff,
+lag and jump per hypothesis across readings. Check endpoint_checks and
+interior_checks together, including unresolved cases.
+
+For eight readings neither grid gives overlap at the 1% cap in the
+64 endpoint cases. Both give two overlaps in the 192 additional cases.
+At 3.01 and 3.09 ms lag, 50.035 and 49.965 ms cutoff, and 12.5 and
+7.5 ms jump, overlap starts near 0.680%. Adding 3 and 65 ms removes
+these sampled ambiguities on both grids. The full box remains unresolved.
+The additional times were selected using these synthetic models.
+
+额外停热时刻用区间内的绝对秒数。放松未决时，interior_checks 枚举
+至少一个停热时刻在内部的组合，每种假设跨读数共用同一停热、滞后
+和跳变时刻。连同 endpoint_checks 一起查看，保留未求解项。
+
+八读数下，两个网格各 64 个端点组合均未在 1% 限制内重叠，但另
+192 个组合中各有两个重叠。滞后 3.01 和 3.09 毫秒、停热 50.035
+和 49.965 毫秒、跳变 12.5 和 7.5 毫秒时，约 0.680% 即可重叠。
+用同批合成模型选出 3 和 65 毫秒两次补测，两个网格均排除这些抽样
+歧义，全格仍未决。
