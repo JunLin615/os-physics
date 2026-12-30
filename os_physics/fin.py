@@ -75,7 +75,7 @@ def _thermometer(t, a, L, d, alpha, gamma, u, initial_modes, ambient, field_erro
                  *, lag_s, initial_K, modes=256, initial_error_K=0.):
     """Filter a continuous modal solution, lifting the steady boundary response."""
     from scipy.special import exprel
-    from ._grid_probes import _cascade, _ramp
+    from ._grid_probes import _cascade, _cascade_mean, _ramp
 
     if (not 0 < lag_s < math.inf or not math.isfinite(initial_K)
             or type(modes) is not int or modes < 1 or not 0 <= initial_error_K < math.inf):
@@ -91,28 +91,48 @@ def _thermometer(t, a, L, d, alpha, gamma, u, initial_modes, ambient, field_erro
     y = np.zeros_like(x)
     filtered = 0.
     signal = (initial_K-ambient)*np.exp(-beta*t)
+    widths = np.diff(t)
+    decay_mean = np.exp(-beta*t[:-1])*exprel(-beta*widths)
+    means = (initial_K-ambient)*decay_mean
+    initial_q = (np.arange(len(initial_modes))+.5)*math.pi/L
+    poles = gamma+alpha*initial_q**2
+    amplitudes = initial_modes*np.sin(initial_q*d)
+    memory = np.zeros_like(initial_q)
     tail = np.zeros_like(t)
     first = (modes+.5)*math.pi/L
     jump = abs(u-a[0])+abs(u)*gamma/(alpha*first**2)
     slew = 0.
-    for i, dt in enumerate(np.diff(t)):
+    for i, dt in enumerate(widths):
         change = a[i+1]-a[i]
         slope = change/dt
-        old, mixed, step = _cascade(rate*dt, beta*dt)
+        z = beta*dt
+        # Average the driven cascade from its left states, before updating them.
+        old, mixed, step = _cascade_mean(rate*dt, z)
+        ramp_mean = (.5-_ramp(z)/z if z >= .001 else
+                     z*(1/6-z*(1/24-z*(1/120-z/720))))
+        lifted = filtered*old+a[i]*_ramp(z)+change*ramp_mean
+        means[i] += steady*lifted+weights@(old*y+mixed*x-step*(slope/rate))
+        if len(poles):
+            free = np.exp(-poles*t[i])
+            keep, feed, _ = _cascade_mean(poles*dt, z)
+            means[i] += amplitudes@(keep*memory+feed*free)
+            keep, feed, _ = _cascade(poles*dt, z)
+            memory = keep*memory+feed*free
+            signal[i+1] += amplitudes@memory
+        old, mixed, step = _cascade(rate*dt, z)
         y = old*y+mixed*x-step*(slope/rate)
         x = np.exp(-rate*dt)*x-change*exprel(-rate*dt)
         filtered += (a[i]-filtered)*(-math.expm1(-beta*dt))+change*_ramp(beta*dt)
         signal[i+1] += steady*filtered+weights@y
         slew = max(slew, abs(slope))
         tail[i+1] = (beta*jump+slew)*L**2/(math.pi**3*alpha*modes**2)
-    for n, value in enumerate(initial_modes):
-        frequency = (n+.5)*math.pi/L
-        pole = gamma+alpha*frequency**2
-        z = np.minimum(beta, pole)*t
-        signal += value*np.sin(frequency*d)*np.exp(-z)*(beta*t)*exprel(-abs(beta-pole)*t)
+    driven_mean = -np.expm1(-beta*t[:-1])+np.exp(-beta*t[:-1])*_ramp(beta*widths)
+    mean_radius = (tail[1:]+initial_error_K*decay_mean
+                   +(field_error+boundary_error)*driven_mean)
     radius = (tail+initial_error_K*np.exp(-beta*t)
               +(field_error+boundary_error)*(-np.expm1(-beta*t)))
     return dict(indicated_K=(ambient+signal).tolist(), modes=modes,
+                interval_mean_K=(ambient+means).tolist(), interval_radius_K=mean_radius.tolist(),
                 truncation_K=tail.tolist(), radius_K=radius.tolist())
 
 
