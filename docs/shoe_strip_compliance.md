@@ -4000,3 +4000,33 @@ an inconsistency of the recorded numbers only. No energy is removed.
 两项均假设各自仅经一次最近舍入，不含求积误差。整片超限比例
 乘两体所获热量，用整数平方根将试应力模夹在相邻的 2⁻¹⁶⁰ 帕格点，
 逐片按 2⁻¹⁸⁰ 焦耳向外取整后累加。结果量化记录内部偏差，未扣除热量。
+
+### Do the warnings affect the loaded surface? / 配对警告涉及承压区吗？
+
+`python -m benchmarks.shoe_loaded_offset /tmp/cap55.json --depth 12`
+retains the original same-index warning at each save. In addition,
+`os_physics.contact_partner.normal` accepts platen_reference_yz_m in
+the same undeformed datum as the shoe and pair_limit_m. It intersects
+current projected triangles, clips positive penetration, then maps
+each current point back to **both** reference charts. The norm of the
+reference position difference is convex per clipped triangle, so its
+supremum occurs at vertices of the closure. With no active surface the
+supremum is null.
+
+For the area and compression above the limit, discard a triangle
+inside the disk. Accept it if all vertices lie beyond a common tangent
+line. Otherwise bisect along the edge of largest offset variation
+until pair_depth (default 12). Charge unresolved triangles only to
+the upper bound, integrating affine pressure on the shoe reference
+area. In the synthetic cap55 replay the three middle states carry
+40.82, 41.53 and 38.96 N, all above the 3.05 µm pairing limit.
+Neither endpoint carries load above that offset. These are saved
+states only. No error bound for friction transfer or roundoff follows.
+
+保留原同编号节点警告，另在当前投影重叠区裁剪正压，映回同一基准的
+两个参考材料坐标。逐三角形材料偏移范数凸，上确界在闭包顶点，
+无受压区时返回空值。圆盘内整片排除，位于同一切线外则整片计入；
+其余沿偏移变化最大的边二分，到指定深度后只计入上界。按靴体参考
+面积积分仿射压力。合成例中间三帧法向载荷约 40.82、41.53、38.96 N，
+全部在 3.05 微米限值外，首末两帧超限载荷为零。仅限保存时刻，
+不保证摩擦传递误差或舍入。
