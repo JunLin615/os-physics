@@ -1843,3 +1843,45 @@ bank 是原响应列加权结果。三列历程均从同一因子直接求解已
 residual_N 是相应残差分量的绝对峰值，格均值用有理数复算。上述合成
 相切例中参考残差与力均下降时，活动格数反从 43 增至 133。零力时
 压力中心无定义，不应从小残差推断位置可靠。
+
+### One shared zero or independent offsets? / 共用零位还是各格独立？
+
+```sh
+python -Werror -m benchmarks.guide_probe_range
+```
+
+Call `os_physics.guide_face.probe_range(W, K, means_m, radius_m, shared=False)`.
+Each signed pixel mean varies by at most the supplied nonnegative radius
+in m. Set shared=True for a single additive shift over the face. Endpoints
+are exact fractions. active counts positive means. zero_possible marks
+whether the force can vanish. positive_center_m gives separate y and z
+ranges **only for positive force**, or None if no pixel can engage.
+Extrema of different fields need not be simultaneous.
+
+With independent errors, after clipping, minimize the center by loading
+the smallest arms first. At a trial center c each pixel contributes its
+weight times (arm − c) to the moment about c. Thus an optimum uses upper
+weights below c and lower weights above it. Check each sorted prefix
+and reverse the order for the maximum. With a common shift the force
+and moments are affine between openings. Their quotient is monotone
+or constant wherever force is positive. Check all breakpoints and both
+endpoints. On the first positive segment after zero the ratio is constant.
+
+The synthetic 16×16 control assumes ±2⁻⁸² m. With 2⁻⁸⁰ m tilt across y,
+both models have extremes of 64 and 192 active pixels. A shared shift
+changes whole rows at once. Independent offsets give y
+center 0.986–3.448 mm and shared offsets give 1.946–3.235 mm (rounded).
+At tangency either model admits zero force. Conditional on positive
+force, independent offsets allow either axis to reach ±3.6621 mm, while
+a common shift keeps the center at zero. The assumed radius is not an
+error estimate for any solver.
+
+按假设的格均穿透误差半径（米）计算被动接触读数的有理数范围。默认
+各格独立，shared=True 表示整面共用一个偏移。独立时相对候选中心的
+力臂越小，增载越利于减小中心坐标，故按力臂排序依次增载并反序复核。
+共偏时检查全部开闭切点与端点，段内力和矩为仿射函数，正力时商单调
+或恒定。zero_possible 明示是否可能零力，positive_center_m 仅在正力
+条件下分轴给界，始终无力则为空，各极值未必同时可达。合成倾斜例
+两模型活动格极值同为 64 和 192，共偏时整行变化，y 中心范围却不同。相切例两者都可能
+零力，有力时共偏中心保持为零，独立误差可达边缘格中心。输入半径
+未由求解误差认证。
