@@ -195,3 +195,39 @@ without assuming contraction continues or estimating continuum error.
 沿用上文时钟盒。双力学层、有阻尼时，四种面内网格均有 |B|<½|A|。
 原面内组合的 A、B 分别在 [9.373,9.833]、[3.177,3.398] 内，
 单位 10⁻⁶ nrad。只比较三档插值，不假设继续收缩或给出连续体误差。
+
+## Hold the bulk fixed and bisect the front / 固定体网格加密前沿
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for d in 2 3; do
+  python -Werror -m benchmarks.fixture_pulse_exposure thermal_layers --counts 2 1 1 2 --depth "$d" --substeps 2 --window 5e-7 1.5e-6 --alpha-per-s 635.18 --beta-s 1.02558e-6 > "../front-$d.json"
+done
+python -Werror -m benchmarks.fixture_layer_split --front ../front-2.json ../front-3.json 4.9e-7 5.1e-7 9.9e-7 1.01e-6 --error-nrad 1e-10
+```
+
+Give two thermal-layer sweeps at adjacent front bisection depths.
+Keep both in-plane counts and both initial layer counts fixed. At
+each time resolution integrate the four traces over the same clock
+box. Interaction is the thermal-layer difference at the deeper front
+minus the corresponding shallower result. The illustrative sign margin
+applies separately to each reported contrast.
+
+输入两组相邻前沿二分深度下的热层扫描。固定两种面内格数和两种
+起始层数。每档时间分辨率用同一时钟盒积分四条轨迹。交互项为
+较深前沿的热层差减较浅前沿的热层差。示例符号余量分别用于每项对照。
+
+For this synthetic damped pulse the thermal-layer difference at
+both depths lies within [−8.058,−7.599] at four steps and
+[+0.095,+0.203] at eight steps in units of 10⁻⁶ nrad. Absolute
+front changes at either layer count are below 5.6e−13 nrad.
+Their signs and the interaction signs remain unresolved at the
+specified 1e−10 nrad margin. The observed time reversal survives
+this bisection. This does not establish convergence of the front
+or a physical sign change.
+
+合成有阻尼脉冲，两档前沿深度的热层差四步时均落入 [−8.058,−7.599]，
+八步时均落入 [+0.095,+0.203]，单位 10⁻⁶ nrad。任一热层数下前沿
+变化绝对值均低于 5.6e−13 nrad。在给定 1e−10 nrad 余量下，前沿变化
+及交互项符号未决。时间细化换号在此次前沿二分中保留。未证明前沿
+收敛或物理换号。

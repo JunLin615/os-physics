@@ -53,3 +53,20 @@ class LayerSplit(unittest.TestCase):
             self.check()
         self.fine["unresolved"] = "path"
         self.assertEqual(self.check()["unresolved"], [None, "path"])
+
+    def test_front_at_fixed_mesh(self):
+        self.fine["depth"] = self.coarse["depth"]+1
+        args = self.coarse, self.fine, 0., 1., .5, 1.
+        with self.assertRaisesRegex(ValueError, "front"):
+            split(*args, front=True)
+        self.fine["counts"][-1] = 1
+        out = split(*args, front=True)
+        self.assertEqual(out["front_depths"], [2, 3])
+        for level in out["levels"]:
+            self.assertEqual(level["front"]["sign"], -1)
+            self.assertEqual(level["front_after_thermal"]["sign"], 1)
+            self.assertEqual(level["interaction"]["envelope"]["maximum_nrad"], [4.]*2)
+            self.assertEqual(level["thermal_after_front"]["sign"], 1)
+        self.fine["depth"] += 1
+        with self.assertRaisesRegex(ValueError, "front"):
+            split(*args, front=True)

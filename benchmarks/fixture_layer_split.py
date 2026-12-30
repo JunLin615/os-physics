@@ -7,17 +7,21 @@ from .fixture_gate_width import bounds
 from .fixture_patch_pulse import redistribute
 
 
-def _sweeps(runs, error_nrad):
+def _sweeps(runs, error_nrad, *, front=False):
     coarse = runs[0]
     if not isfinite(error_nrad) or error_nrad < 0:
         raise ValueError("finite nonnegative contrast error required")
-    fields = ("depth", "transfer_J", "mass", "substeps", "stations_m")
+    fields = ("transfer_J", "mass", "substeps", "stations_m")
+    if not front:
+        fields += ("depth",)
     if any(run["axis"] != "thermal_layers" for run in runs):
         raise ValueError("expected thermal_layers sweeps")
     if any(coarse[k] != run[k] for run in runs for k in fields):
         raise ValueError("inconsistent front, pulse or monitoring settings")
     out = {k: coarse[k] for k in fields}
     out.update(counts=coarse["counts"], error_nrad=error_nrad, levels=[])
+    if front:
+        out.update(front_depths=[run["depth"] for run in runs])
     for field in ("alpha_per_s", "beta_s"):
         value = coarse.get(field, 0.)
         if not 0 <= value < float("inf") or any(value != run.get(field, 0.) for run in runs):
@@ -56,12 +60,17 @@ def _effect(traces, contrast, gate, error_nrad):
     return dict(envelope=box, sign=sign)
 
 
-def split(coarse, fine, first_s, last_s, short_s, long_s, *, error_nrad=0.):
-    """Read thermal-layer sweeps at original and doubled mechanical layer counts."""
+def split(coarse, fine, first_s, last_s, short_s, long_s, *, error_nrad=0., front=False):
+    """Read thermal-layer sweeps crossed with either mechanical thickness or contact depth."""
     p, t, q, m = coarse["counts"]
-    if list(fine["counts"]) != [p, t, q, 2*m]:
+    if front:
+        if (list(fine["counts"]) != [p, t, q, m]
+                or any(type(run["depth"]) is not int or run["depth"] < 0 for run in (coarse, fine))
+                or fine["depth"] != coarse["depth"]+1):
+            raise ValueError("increase only front depth by one")
+    elif list(fine["counts"]) != [p, t, q, 2*m]:
         raise ValueError("double only the mechanical layer count")
-    out, levels = _sweeps((coarse, fine), error_nrad)
+    out, levels = _sweeps((coarse, fine), error_nrad, front=front)
     gate = (first_s, last_s, short_s, long_s)
 
     def difference(a, b):
@@ -69,13 +78,15 @@ def split(coarse, fine, first_s, last_s, short_s, long_s, *, error_nrad=0.):
 
     for steps, traces in levels:
         a, b, c, d = traces
-        # Reuse the four-term integral, with the mechanical axis in the time slot.
+        # Use the time slot for the second spatial axis.
         mixed = _effect(dict(base=a, space=b, time=c, both=d), "interaction", gate, error_nrad)
-        out["levels"].append(dict(total_steps=steps, thermal=difference(a, b),
-                                  mechanical=difference(a, c), interaction=mixed,
-                                  thermal_after_mechanical=difference(c, d),
-                                  mechanical_after_thermal=difference(b, d),
-                                  joint=difference(a, d)))
+        axis = "front" if front else "mechanical"
+        level = dict(total_steps=steps, thermal=difference(a, b), interaction=mixed,
+                     joint=difference(a, d))
+        level[axis] = difference(a, c)
+        level["thermal_after_"+axis] = difference(c, d)
+        level[axis+"_after_thermal"] = difference(b, d)
+        out["levels"].append(level)
     return out
 
 
@@ -84,6 +95,7 @@ if __name__ == "__main__":
     parser.add_argument("files", nargs=2)
     for name in ("first_s", "last_s", "short_s", "long_s"):
         parser.add_argument(name, type=float)
+    parser.add_argument("--front", action="store_true")
     parser.add_argument("--error-nrad", type=float, default=0.)
     args = vars(parser.parse_args())
     runs = []
