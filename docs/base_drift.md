@@ -10620,3 +10620,34 @@ p=3 has a zero. The fixed modal estimates exclude rounding errors and
 give no continuum count. 合成 Q3 多出的四个零点靠近两点分别穿过
 z = 50 mm 格界的位置，即平移 −8 与 −4 mm 附近。Q3 n=1 和
 Ritz p=3 均无零点。固定模态估计未计舍入，连续体根数未定。
+
+### Check the crossings directly / 直接复算过零位置
+
+`OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.base_probe_aperture_residues`
+fixes the central clock (+10 µs, zero rate error). Keep the same
+binary64 eigenpairs and modal forcing. Use 60-digit lag residues
+between the rationally shifted adjacent labels for gate 5. Reconstruct
+the full tip displacement along the readout axis before measuring A
+and B. Compute Q3 interval means with Simpson integration split at
+50 mm and global means by Legendre primitives. At fixed y shift +12 mm
+bisect each sign-changing segment in z for 45 iterations.
+
+固定中央时钟（+10 µs，速率无误差），沿用双精度特征对与模态驱动。
+对第五窗相邻标签施加有理时间平移后，用 60 位留数计算滞后响应。
+先重建读数方向的整个端面位移，再测 A 和 B。Q3 的区间均值用
+50 mm 处分段的辛普森积分，全局均值用勒让德原函数。固定 y 平移
++12 mm，每个 z 端点反号的分段二分 45 次。
+
+| Space / 空间 | z translations at crossings / 过零平移 (mm) |
+|---|---|
+| Q3 n=2 | −8.332109, −7.558034, −4.638058, −3.128206, 9.305448 |
+| Ritz p=4 | 10.215560 |
+
+All six lie inside the respective clock estimates above. Bisection
+alone can miss touches and multiple roots. The extra digits check
+the time and observation algorithms on fixed synthetic modal data.
+They do not resolve spatial or eigensolver error.
+
+六个值均落在上文对应时钟估计范围内。二分法本身可能漏相切和多根。
+额外精度用于固定合成模态数据下的时间和测区算法核验，未解决空间
+或特征求解误差。
