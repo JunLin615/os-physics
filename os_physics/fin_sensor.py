@@ -64,17 +64,31 @@ def solve(*, times_s, near_K, ambient_K, length_m, near_width_m, far_bins,
           diffusivity_m2_s, loss_per_s, contrasts, centroid_m=None,
           near_error_K=0., tip_pairs=4, width_pairs=32, clock_Hz=None, quantum_K=0.,
           subtract_initial=False, near_lag_s=0., far_lag_s=0., lag_cells=None,
-          clock_uncertainty=None):
+          clock_uncertainty=None, baseline_lags_s=None):
     """Use [left_m,right_m,min_mass,max_mass] bins and rows of signed sample weights."""
+    options = dict(times_s=times_s,near_K=near_K,ambient_K=ambient_K,length_m=length_m,
+                   near_width_m=near_width_m,far_bins=far_bins,diffusivity_m2_s=diffusivity_m2_s,
+                   loss_per_s=loss_per_s,contrasts=contrasts,centroid_m=centroid_m,
+                   near_error_K=near_error_K,tip_pairs=tip_pairs,width_pairs=width_pairs,
+                   clock_Hz=clock_Hz,quantum_K=quantum_K,subtract_initial=subtract_initial,
+                   clock_uncertainty=clock_uncertainty)
+    if baseline_lags_s is not None and (not isinstance(baseline_lags_s,list)
+                                        or len(baseline_lags_s)!=2):
+        raise ValueError("baseline_lags_s requires one near and one far lag")
     if lag_cells is not None:
-        from ._fin_lag_cover import cover
-        return cover(near_lag_s,far_lag_s,lag_cells,times_s=times_s,near_K=near_K,
-                     ambient_K=ambient_K,length_m=length_m,near_width_m=near_width_m,
-                     far_bins=far_bins,diffusivity_m2_s=diffusivity_m2_s,loss_per_s=loss_per_s,
-                     contrasts=contrasts,centroid_m=centroid_m,near_error_K=near_error_K,
-                     tip_pairs=tip_pairs,width_pairs=width_pairs,clock_Hz=clock_Hz,
-                     quantum_K=quantum_K,subtract_initial=subtract_initial,
-                     clock_uncertainty=clock_uncertainty)
+        from ._fin_lag_cover import cover, paired
+        if baseline_lags_s is not None:
+            return paired(near_lag_s,far_lag_s,baseline_lags_s,lag_cells,options)
+        return cover(near_lag_s,far_lag_s,lag_cells,**options)
+    response = _response(near_lag_s,far_lag_s,**options)
+    if baseline_lags_s is not None:
+        response = _difference(response,_response(*baseline_lags_s,**options))
+    return _bounds(**response)
+
+
+def _response(near_lag_s,far_lag_s,*,times_s,near_K,ambient_K,length_m,near_width_m,far_bins,
+              diffusivity_m2_s,loss_per_s,contrasts,centroid_m,near_error_K,tip_pairs,
+              width_pairs,clock_Hz,quantum_K,subtract_initial,clock_uncertainty):
     if not isinstance(far_bins,list) or not far_bins or not isinstance(contrasts,list) or not contrasts:
         raise ValueError("need at least one far sensor bin and one contrast")
     bins = []
@@ -142,6 +156,21 @@ def solve(*, times_s, near_K, ambient_K, length_m, near_width_m, far_bins,
                 bound += F(error[i])
                 coefficients.extend(map(F,grad[i]))
             cost.append((_dot(c,signal),bound,coefficients))
+    return dict(costs=costs,residuals=residuals,bins=bins,centroid=centroid,
+                split=len(times_s) if half else 0,timed=timed)
+
+
+def _difference(a,b):
+    """Difference on identical grids and profiles, before maximising any error."""
+    costs = [[(x-y,r+s,[u-v for u,v in zip(g,h)])
+              for (x,r,g),(y,s,h) in zip(left,right)]
+             for left,right in zip(a["costs"],b["costs"])]
+    residuals = [[x+y for x,y in zip(left,right)]
+                 for left,right in zip(a["residuals"],b["residuals"])]
+    return dict(a,costs=costs,residuals=residuals)
+
+
+def _bounds(*,costs,residuals,bins,centroid,split,timed):
     result = []
     for cost,residual in zip(costs,residuals):
         record = {}
@@ -160,9 +189,8 @@ def solve(*, times_s, near_K, ambient_K, length_m, near_width_m, far_bins,
             price,mass = _support(bins,centroid,[sign*v+e for (v,_,_),e in zip(cost,radii)])
             record[key] = dict(value_K=float(sign*price),mass=list(map(str,mass)),
                                radius_K=float(_dot(mass,radii)))
-            if half or timed:
+            if split or timed:
                 contributions = [abs(_dot(col,mass)) for col in columns]
-                split = len(times_s) if half else 0
                 record[key].update(knot_radius_K=float(sum(contributions[:split])),
                                    profile_relaxation_K=float(_dot(mass,charges)-sum(contributions)))
                 if timed:
