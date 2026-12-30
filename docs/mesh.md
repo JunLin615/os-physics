@@ -742,3 +742,24 @@ spatial accuracy.
 强接触无引线、16×16×1 一致热容下，探头使通热和停热两段的平均
 斜率分别变化 −32.905、−62.462 nrad。若阻断覆盖区散热，变化为
 −19.686、−17.102 nrad。仅热负载，x=0 固支，厚度一层未能定界空间误差。
+
+### Hold the section fixed / 固定热截面加密结构
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.panel_depth --depth 1 2 4 8
+```
+
+Transfer the two interval means of loaded minus bare Q2 temperature
+to coincident P1 vertices of the elastic mesh. The same x,y values are
+used at every depth. Solve the complete 3D quadratic adjoint before
+summing weights through z. With 16×32 thermal elements and an 8×8
+mechanical section, the unshielded cooling shift in nrad is −59.562,
+−59.291, −59.305 and −59.311 at 1, 2, 4 and 8 layers. At eight layers
+the coarser 8×16 thermal mesh gives −59.356. This separates thermal
+resolution from elastic depth but retains vertex interpolation error.
+
+将独立二阶温场带负载与无负载之差的两段时间均值传至力学网格
+重合顶点，各深度重复同一截面，三维二阶虚功求解后才沿 z 合并
+权重。热 16×32、力 8×8、未屏蔽时，1/2/4/8 层的停热段变化为
+−59.562/−59.291/−59.305/−59.311 nrad。8 层改热 8×16 为
+−59.356 nrad。仍含温场顶点插值误差，非单调。
