@@ -4312,3 +4312,44 @@ bin failures remain in history.
 有理累加、向外取整，配对投影和热响应仍用浮点，未包事件及储存应力
 累积误差。往返例总功仍为 0.625 和 0.5 J。四等分去程末温差方向未决，
 64 等分右减左约 [16.22,20.16]、[−74.21,−69.38] mK，原超限标记保留。
+
+### Local readings on a rocking pair / 摇摆接触对的局部读数
+
+```sh
+python -m benchmarks.shoe_partner_local_history benchmarks/data/shoe_partner_reset.json --resolution 8
+```
+
+Supply the corrected synthetic path or a five-frame motion replay.
+Hold the geometry history fixed. Apply the same strip quadrature to
+four half-millisecond legs and retain every active chord, with the
+audited disk storage rule. --divisions splits each chord, --panels
+controls its slip-work integration. Work bounds sum rationally with
+the stored reference areas. Report removed spring storage separately.
+
+Here each slab uses one square face split on the mechanical diagonal,
+eight graded layers by default, consistent heat capacity, and one
+four-point time average of the contact matrix per leg. Reverse every
+end observation to each earlier deposition. Combine the shoe and platen
+modal responses at the same time with equal shares. Optimize with the
+moving barycentric bounds. Geometric time panels resolve fast modes
+near each observation. --resolution controls this subdivision independently
+of work. For a panel of width h use h²/8 times an absolute modal second
+derivative bound as the interpolation allowance. Compare the total
+stored joules with cumulative_J. Both bodies report corner means and
+change_y_K, the mean on the high-y edge minus the mean on the low-y edge.
+These are corner readings, not face integrals. This control excludes
+rounding in thermal and geometric calculations, grid and quadrature
+error, and mechanical feedback. It does not replace finer contact models
+or resolve the original material pairing and rate warnings.
+
+输入合成修正运动或五帧重放。固定运动，四段各半毫秒，共用条带求积，
+以圆盘储存审计规则保留全部承压弦。divisions 分弦，panels 控制滑移功
+积分。有理累加储存参考面积加权的功，另报弹簧储能减少量。
+
+两体表面各一方格，按力学对角线剖分，默认厚度八层加密、一致热容，
+每段以四点求积平均接触矩阵。由各段末观测反传至先前热源，同一时刻
+合并两体等分热响应，再按移动重心界优化。观测前用几何时间格分辨快
+模态，resolution 独立控制格数。以格长平方乘模态二阶导绝对界除八估计
+插值误差。总储热对照累计功。均值与 y 向差值分别为四角均值、高 y 边
+两角均值减低 y 边两角均值。未包热学与几何舍入、网格及求积误差、运动
+反馈。保留原配对及热源上限警告。
