@@ -938,3 +938,80 @@ shutter 各行为递增的 [秒数,非负增益]，段间线性，窗外为零�
 微弧度。各自偏移时下表面差为 [−0.15,+0.65] K，上表面反号，同一
 力学映射作用于两端得 [−28.99,+11.34] 微弧度。分别求界再相减约
 [−46.83,+40.04] 微弧度。三者都未定号。
+
+### A shared three-dimensional pattern / 共用三维温场
+
+Alongside the affine history add one separable temperature increment
+`amplitude(t) × residual_grid(x,y,z)`. Give both keys inside history.
+Use the static grid format, including optional curvature and nodal error.
+One unknown spatial field, including its errors, persists through all saves.
+Give a signed dimensionless amplitude at each time and optionally bound
+its absolute second derivative per interval with amplitude_acceleration_s2
+(in s⁻², default zero). Its interpolation and shutter follow the face
+temperatures. The returned history.amplitude bounds its signed mean or
+difference. The history.residual_grid budget is per unit amplitude.
+
+Optional history.supports accepts normal_N_m3, tangent_N_m3 and spatial
+as in uncertainty. The springs may vary across a face when spatial is
+true but stay fixed through both windows. The static top-level calculation
+still uses nominal springs. No evolving contact, thermal feedback or
+independent spatial errors at different times are covered.
+
+For every admissible fixed spring field and thermal pattern the reading
+is linear in the two face changes and the amplitude. Apply the support
+bounds at each joint Bernstein box vertex. Add the grid center multiplied
+by that vertex's signed amplitude and its radius multiplied by the absolute
+amplitude. Taking the hull covers the common delay without separating the
+three channels in time. With two normalized shutters a constant pattern
+amplitude cancels exactly, even with unknown cell curvature.
+
+在 history 内同时给 residual_grid 与 amplitude，可在厚向仿射历程上
+叠加一个可分离温场。网格、格内曲率和节点误差沿用静态格式，实际
+空间分布含误差全程相同。amplitude 逐时刻给有符号无量纲系数，
+可选 amplitude_acceleration_s2 逐段给二阶导数绝对界（s⁻²，默认零）。
+插值和曝光与两面温度同步。输出 history.amplitude 为均值或均值差范围，
+history.residual_grid 给单位幅值下的预算。
+
+可在 history.supports 中按 uncertainty 的格式给 normal_N_m3、
+tangent_N_m3 和 spatial。允许面内变化的弹簧在两窗内仍须保持不变。
+顶层静态核查用名义弹簧。不覆盖时变接触、热反馈或每帧独立空间误差。
+
+固定任一可行支承和空间场，读数对两面温升与幅值线性。逐个联合
+伯恩斯坦区间顶点求支承界，叠加网格中心乘有符号幅值，半径乘幅值
+绝对值，再取包络。三路共用同一偏移，两归一化窗相减时，恒幅项
+即使有未知曲率也严格抵消。
+
+```python
+import json
+from pathlib import Path
+import numpy as np
+from os_physics import solve
+
+case = json.loads(Path("examples/guide_bow.json").read_text())
+case.update(degree=4,patches_m=[.0004,.0002,.0002])
+t = [0.,.1,.35,.65,1.]
+axis = [0.,.0005,.001]
+grid = dict(x_m=axis,y_m=axis,z_m=axis,increment_K=np.zeros((3,3,3)).tolist(),
+            curvature_K_m2=np.broadcast_to([-1e6,1e6],(2,2,2,3,2)).tolist())
+springs = {key:[[.9*k,1.1*k] for k in case[key]] for key in ("normal_N_m3","tangent_N_m3")}
+for options in ({},dict(supports=dict(spatial=True,**springs))):
+    for amp in ([1.]*5,t):
+        h = dict(times_s=t,delta_K=[[u,-u] for u in t],delay_s=[-.2,.2],
+                 shutter=[[.5,1.],[.75,1.]],reference=[[.25,1.],[.5,1.]],
+                 residual_grid=grid,amplitude=amp,**options)
+        out = solve(dict(case,history=h))["history"]
+        print(bool(options),out["amplitude"],np.array(out["bow_rad"])*1e6,
+              out["residual_grid"]["curvature"]["error_rad"]*1e6)
+```
+
+| Synthetic supports / 合成支承 | Constant / 恒幅 (µrad) | Linear ramp / 线性幅值 (µrad) |
+|---|---|---|
+| Nominal / 名义 | [−11.15,+4.36] | [−25.35,+18.56] |
+| Spatial ±10% / 面内 ±10% | [−11.36,+4.58] | [−25.56,+18.78] |
+
+The ramp mean difference is 0.25. The added radii are one quarter of
+56.79 and 56.80 µrad respectively. Neither sign is resolved. The assumed
+curvature bounds are synthetic and floating-point errors are excluded.
+
+线性幅值均值差为 0.25，附加半径分别为 56.79 与 56.80 微弧度的
+四分之一。均未定号。曲率范围为合成假设，未计浮点误差。

@@ -148,13 +148,34 @@ def solve(width_m,thickness_m,E_Pa,nu,alpha_per_K,delta_K,normal_N_m3,tangent_N_
     extra = {}
     if history is not None:
         if uncertainty is not None:
-            raise ValueError("history needs fixed supports without uncertainty")
-        thermal = np.vstack([thermal,alpha_per_K*np.eye(2)])
+            raise ValueError("use history.supports instead of uncertainty")
+        if not isinstance(history,dict):
+            raise ValueError("invalid history")
+        if "supports" not in history:
+            thermal = np.vstack([thermal,alpha_per_K*np.eye(2)])
     rhs,u,r = _fields(degree,thickness_m/width_m,nu,normal*scale,shear*scale,thermal,patches=patches)
     if history is not None:
         from ._bow_history import expose
-        extra["history"] = expose(history,rhs[:,1:],u[:,1:],r[:,1:])
-        rhs,u,r = (v[:,[0,-1]] for v in (rhs,u,r))
+        if "supports" in history:
+            spec = history["supports"]
+            if not isinstance(spec,dict) or set(spec)-{"normal_N_m3","tangent_N_m3","spatial"}:
+                raise ValueError("invalid history supports")
+            spatial = spec.get("spatial",False)
+            if type(spatial) is not bool:
+                raise ValueError("spatial must be boolean")
+            tangent,free,intervals = _supports(spec,normal,shear)
+            fields = _fields(degree,thickness_m/width_m,nu,normal*scale,tangent*scale,
+                             alpha_per_K*np.eye(2),free=free,patches=patches)
+        else:
+            intervals,spatial = [],False
+            fields = tuple(v[:,1:] for v in (rhs,u,r))
+            rhs,u,r = (v[:,[0,-1]] for v in (rhs,u,r))
+        grid = None
+        if "residual_grid" in history:
+            from ._bow_grid import transfer
+            sensor = _sensor(degree,thickness_m/width_m,nu,alpha_per_K,fields,intervals,spatial)
+            grid = transfer(history["residual_grid"],(width_m,width_m,thickness_m),*sensor)
+        extra["history"] = expose(history,*fields,grid,intervals,spatial,degree+2)
     direct = rhs[:,1] @ u[:,0]
     center = direct+(rhs[:,0]-u[:,0]) @ u[:,1]+.5*(r[:,0] @ r[:,1])
     gaps = np.linalg.norm(r,axis=0)
@@ -215,6 +236,28 @@ def _envelope(rhs,u,r,n,intervals,spatial):
     return result
 
 
+def _box(spec,key,nominal):
+    rows = _table(spec.get(key,np.column_stack([nominal,nominal])),(2,2),key)
+    if np.any(rows[:,0]>nominal) or np.any(rows[:,1]<nominal):
+        raise ValueError(f"{key} intervals must contain nominal values")
+    return rows
+
+
+def _supports(spec,normal,shear):
+    normal_box = _box(spec,"normal_N_m3",normal)
+    tangent_box = _box(spec,"tangent_N_m3",shear)
+    if np.any(normal_box<=0) or np.any(tangent_box<0):
+        raise ValueError("need positive normal and nonnegative tangent stiffnesses")
+    # A positive reference retains the slip trial even for a zero lower end.
+    tangent = np.where(shear>0,shear,tangent_box[:,1]/2)
+    intervals = []
+    for sl,ref,values in ((slice(0,2),tangent,tangent_box),(slice(2,3),normal,normal_box)):
+        for side,(value,(lo,hi)) in enumerate(zip(ref,values)):
+            if lo<hi:
+                intervals.append((sl,side,lo/value,hi/value))
+    return tangent,tangent_box[:,0]==0.,intervals
+
+
 def _range(spec,p,h,nu,scale,alpha,delta,normal,shear,patches,size):
     keys = {"normal_N_m3","tangent_N_m3","delta_K","spatial","residual_rms_K","residual_mean_K","residual_grid"}
     if not isinstance(spec,dict) or not spec or set(spec)-keys:
@@ -229,25 +272,10 @@ def _range(spec,p,h,nu,scale,alpha,delta,normal,shear,patches,size):
             or not all(_number(v) and v>=0 for v in (mean,rms))):
         raise ValueError("need nonnegative residual_rms_K and optional residual_mean_K")
 
-    def box(key,nominal):
-        rows = _table(spec.get(key,np.column_stack([nominal,nominal])),(2,2),key)
-        if np.any(rows[:,0]>nominal) or np.any(rows[:,1]<nominal):
-            raise ValueError(f"{key} intervals must contain nominal values")
-        return rows
-    temperatures = box("delta_K",delta)
-    normal_box = box("normal_N_m3",normal)
-    tangent_box = box("tangent_N_m3",shear)
-    if np.any(normal_box<=0) or np.any(tangent_box<0):
-        raise ValueError("need positive normal and nonnegative tangent stiffnesses")
-    # A positive reference retains the slip trial even for a zero lower end.
-    tangent = np.where(shear>0,shear,tangent_box[:,1]/2)
-    intervals = []
-    for sl,ref,values in ((slice(0,2),tangent,tangent_box),(slice(2,3),normal,normal_box)):
-        for side,(value,(lo,hi)) in enumerate(zip(ref,values)):
-            if lo<hi:
-                intervals.append((sl,side,lo/value,hi/value))
+    temperatures = _box(spec,"delta_K",delta)
+    tangent,free,intervals = _supports(spec,normal,shear)
     corners = np.unique(list(product(*temperatures)),axis=0)
-    fields = _fields(p,h,nu,normal*scale,tangent*scale,alpha*corners,free=tangent_box[:,0]==0.,patches=patches)
+    fields = _fields(p,h,nu,normal*scale,tangent*scale,alpha*corners,free=free,patches=patches)
     results = [_envelope(*(a[:,[i,-1]] for a in fields),p+2,intervals,spatial)
                for i in range(len(corners))]
     extra = {}
