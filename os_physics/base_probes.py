@@ -98,6 +98,21 @@ def _tail_motion(windows, times, force, square, decay, projection):
     return dict(each_endpoint_m_s=edge.tolist(), speed_m_s=v, acceleration_m_s2=a)
 
 
+def _lagged_transient(a, b, knots, tau, first, second, envelope, original):
+    """Twice integrate each free term against the causal filtered window."""
+    prior = (knots < a)[:, None]
+    span = np.clip(b-knots, 0., b-a)[:, None]
+    peak = -np.expm1(-(b-a)/tau)
+    weight = -np.expm1(-span/tau)*np.exp(-np.maximum(a-knots, 0.)[:, None]/tau)
+    slope = np.where(prior, weight, -np.exp(-span/tau))/tau
+    # One closing endpoint, optionally the slope jump at opening, plus
+    # the integral of the absolute piecewise second derivative.
+    radius = envelope*np.where(prior, 2+2*peak-weight, 1+weight)/tau
+    use = radius < original
+    adjustment = np.where(use, slope*second-weight*first, 0.)
+    return float(adjustment.sum()), float(np.minimum(original, radius).sum())
+
+
 def _tail_correction(windows, times, force, square, decay, signed, tau):
     """Project the affine particular solution and bound each free transient."""
     omega = np.sqrt(square)
@@ -109,6 +124,14 @@ def _tail_correction(windows, times, force, square, decay, signed, tau):
     displacement[0] -= force[0]/square
     amplitude = np.hypot(displacement, jumps/omega)*abs(signed)
     duration = 2*np.hypot(omega, decay)/square
+    if tau is not None:
+        # Primitives r'=q and s'=r on each free segment, with
+        # r=-(q'+d*q)/omega² and s=-(q+d*r)/omega².
+        first = (jumps-decay*displacement)/square
+        second = -(displacement+decay*first)/square
+        ratio = decay/omega
+        envelope = amplitude*np.hypot(1-ratio**2, ratio)/square
+        refined, remaining = [], []
     values, slopes = start @ signed, rate @ signed
     # Filter the signed sum once. The common initial reading is already
     # in the retained response. The particular value can jump at a knot.
@@ -138,10 +161,19 @@ def _tail_correction(windows, times, force, square, decay, signed, tau):
         # For a free term integrate omega² q = -(q'+d q)' and use the
         # energy norm at both ends. Earlier gates cannot overlap more.
         overlap = np.clip(b-times[:-1], 0., b-a)
-        bounds.append(float(np.sum(np.minimum(overlap[:, None], duration)*amplitude)/(b-a)))
-    if not np.isfinite([corrections, bounds]).all():
+        original = np.minimum(overlap[:, None], duration)*amplitude
+        bounds.append(float(original.sum()/(b-a)))
+        if tau is not None:
+            extra, radius = _lagged_transient(a, b, times[:-1], tau, first*signed,
+                                             second*signed, envelope, original)
+            refined.append(float((area+extra)/(b-a)))
+            remaining.append(float(radius/(b-a)))
+    result = dict(correction_m=corrections, remainder_m=bounds)
+    if tau is not None:
+        result.update(lag_correction_m=refined, lag_remainder_m=remaining)
+    if not np.isfinite(list(result.values())).all():
         raise ArithmeticError("nonfinite tail correction")
-    return dict(correction_m=corrections, remainder_m=bounds)
+    return result
 
 
 def _truncation(windows, times, candidate, axis, nodes, tail, window_bounds, lag_bounds,
