@@ -13,9 +13,13 @@ from os_physics.elastic_roundoff import decompose, split_upper_solve
 from os_physics.guide_face import face, probe as exact_probe, probe_changes, probe_budget
 
 
-def _grams(h):
-    # Cubic endpoint and bubble shapes in the physical fraction x/h.
+def _grams(h, order=3):
+    # Hierarchical endpoint and bubble shapes in the physical fraction x/h.
     shapes = [[1,-1],[0,1],[0,-6,6],[0,10,-30,20]]
+    if order == 4:
+        shapes.append([0,-14,84,-140,70])
+    elif order != 3:
+        raise ValueError("cubic or quartic reference required")
     gradient = [[j*v for j,v in enumerate(a) if j] for a in shapes]
 
     def entry(a,b):
@@ -27,9 +31,9 @@ def _grams(h):
     return [[gram(i,j) for j in (0,1)] for i in (0,1)]
 
 
-def reference(L,W,E):
-    """Cubic Ritz matrix for zero Poisson ratio and its uniform end load per N."""
-    gram = [_grams(h) for h in (L,W,W)]
+def reference(L,W,E,order=3):
+    """Cubic or quartic Ritz matrix for zero Poisson ratio and its uniform end load per N."""
+    gram = [_grams(h,order) for h in (L,W,W)]
     def integral(i,j):
         a,b,c = [g[int(k==i)][int(k==j)] for k,g in enumerate(gram)]
         return np.kron(a,np.kron(b,c))
@@ -37,7 +41,7 @@ def reference(L,W,E):
     laplacian = sum(products[k][k] for k in range(3))
     matrix = np.block([[products[j][i]+(laplacian if i==j else 0) for j in range(3)]
                        for i in range(3)])*(E/2)
-    mean = np.array([Q(1,2),Q(1,2),Q(-1),Q(0)])
+    mean = np.array([Q(1,2),Q(1,2),Q(-1),Q(0)]+[Q()]*(order-3))
     return matrix,np.outer(mean,mean).ravel()
 
 
