@@ -1130,3 +1130,19 @@ certify the displacement solution or isolate a single backend routine.
 A 的独立自由解四片均未决，耦合 55 次迭代后四片均非正。C 两解均为
 四片严格正，耦合迭代 6 次。C 即使移除限位，自由解也已偏离轴向参照。
 自由解不保证重现某一步牛顿迭代，结果不认证位移精度，也未锁定某个库函数。
+
+Run `python -m benchmarks.replay_gap_refine --offset 25 --steps 2` in a
+separate serial process. Only the detached structural solve is instrumented.
+Form rational residuals of stored stiffness and loads. Round each residual
+for the original scaled factor solve, accumulate corrections exactly and
+round the output once. On C the residual infinity norm before final rounding
+fell from 1.51e−12 to 3.00e−40 N. After rounding all four triangles
+still projected positive. On A one was nonpositive and three unresolved.
+This leaves assembly and input effects open. The residual does not apply
+to the rounded output and cannot bound continuum error.
+
+另开串行进程按上述命令仅检查脱开结构解。对存储的刚度和载荷精确计算
+残差，舍入残差后用原缩放分解求修正，精确累加后才舍入输出。C 的最终
+舍入前残差无穷范数从 1.51e−12 降至 3.00e−40 N。输出舍入后四片仍均为正。
+A 一片非正、三片未决。装配和输入影响仍待检查。该残差不适用于舍入后的
+输出，也不能给出连续体误差界。
