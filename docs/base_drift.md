@@ -7207,3 +7207,32 @@ The third observation comes from the same synthetic log.
 区间库。仅用首行或末行灵敏度都能实现同一 g，支撑除零边外分离。
 两表原生回放前两窗绝对残差低于 1e−9 µm，第三窗均偏 +6.764527 µm。
 此处固定前两窗精确相容条件，区别于三窗联合最小化。仍为同一合成日志。
+
+### Unknown lag and clock / 未知滞后与钟差
+
+```sh
+python -Werror -m benchmarks.base_probe_calibration_lag --bands 1
+python -Werror -m benchmarks.base_probe_calibration_lag --bands 8
+```
+
+Now allow the lag to vary continuously from 50 to 200 µs. Collect
+powers of lag in the filtered ramp formula before interval evaluation.
+For each closed lag band check the determinant signs at both clock
+limits and the derivative sign in all 32 clock cells. Bisect twice
+to locate shifts guaranteed to precede or follow every compatible
+root. Evaluate the response at the interval midpoint and bound its
+variation by the delay derivative over the whole interval.
+
+One band leaves shape feasibility unresolved. With eight bands each
+lag admits a unique delay matching both gates with an admissible
+response. At 50 and 200 µs the delays are approximately −281.97 and
+−138.53 µs. Thus unknown lag removes timing identifiability here.
+Across all compatible pairs the third residual is in [4.6208,8.7696]
+µm. Same synthetic input and interval assumptions as above.
+
+放宽滞后至 50–200 µs 连续区间。按滞后幂次合并各项后，逐带验证
+时偏两端异号与 32 个时段的导数符号。两次二分求包住全带根的区间，
+再以中点和全区间导数界估计残差。单带形函数可行性未决，八带下
+每个滞后均有唯一时偏和可行响应匹配前两窗。两端时偏约 −281.97、
+−138.53 µs，未知滞后时不能唯一识别时偏。第三窗残差始终在
+[4.6208,8.7696] µm 内。沿用上述合成数据和区间运算假设。
