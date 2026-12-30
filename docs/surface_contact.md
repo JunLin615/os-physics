@@ -750,7 +750,7 @@ translation. On this fixed-node rail an affine stroke may now cross zero
 effective gap. Clip each sample at its crossing, release the shear spring
 on withdrawal and reset the anchor at re-entry. Travel while open deposits
 no heat. The rod diffuses the deposit during the remaining open time.
-The solid still receives step-average friction power and endpoint conductance.
+The solid receives step-average friction power and defaults to endpoint conductance.
 Without a rail the linear rule still needs explicit zero-gap steps.
 After yield, pressure varies linearly in time and slip rate is constant.
 Split the path at rail knots and integrate pressure times each hat function
@@ -767,8 +767,8 @@ coordinate. Final unloading at fixed axial position dissipates another
 
 线性规则允许从第二步起加入法向平移，首步保持初始预压。
 固定节点导轨按仿射行程逐点求零间隙时刻，开离释放剪切储能，重入时重设
-锚点，开离后导轨继续扩散但空行程无返热。实体仍用整步平均摩擦功率和
-端点热导。无导轨时线性规则仍需显式零间隙步。按屈服后的时间比例确定热源路径，在各段对压强与形函数之积做两点
+锚点，开离后导轨继续扩散但空行程无返热。实体用整步平均摩擦功率和
+默认端点热导。无导轨时线性规则仍需显式零间隙步。按屈服后的时间比例确定热源路径，在各段对压强与形函数之积做两点
 高斯积分。按上列三步替换示例位移，9 mm 行程切向输入功 20.25 mJ，切向
 储能下降 3.375 µJ，热源质心相对起点移动行程的 4/9。原位卸压释放剩余
 1.125 µJ，其中 75% 给导轨。法向弹簧功另计。
@@ -782,6 +782,33 @@ rod at 75% heat share. This keeps fixed material samples on the solid.
 从轴向预行程 3 µm 起，前进 10 mm 同时抬升 2 µm，后退 8 mm 同时恢复压力，
 两步各半程接触，耗散分别为 7.5045 和 5.9955 mJ。正反方向均与显式分步核对，
 包括逐节点返热和分热 75% 的 64 阶导轨。实体侧材料采样点仍固定。
+
+**Pressure-dependent heat to a prescribed bath / 给定热浴的变压换热**
+
+```sh
+python -m benchmarks.rail_exchange --steps 1 2 4 8 16
+```
+
+With transient heat and linear slip, `rail.heat_rule="affine"` integrates
+pressure-dependent conductance against the two linear temperature hats
+during contact. The first stroke retains the reference preload. Background
+conduction spans the whole step. The returned `earlier_W_K` and `later_W_K`
+multiply the respective excess temperatures. Their sum is the mean
+`conductance_W_K`, alongside `endpoint_conductance_W_K`. The resulting
+`heat_out_W` is step-average flow to a prescribed bath, independent of
+frictional heating of the rod. Bulk conduction still uses backward Euler.
+The default `endpoint` keeps the original outputs.
+
+瞬态线性滑移可选上述仿射规则，首段维持初预压。按接触区间对压强热导乘
+前后温差形函数积分，背景热导覆盖整步。前后系数之和为平均热导，另报端点
+值。heat_out_W 为流向给定热浴的整步平均功率，与摩擦返热到导轨分别计算。
+实体内部仍用后向欧拉，默认端点规则保持原输出。
+
+At 300 K fixed against 298 K the three one-second strokes give 0.22,
+0.07 and 0.07 J by exact ramp integration. With free temperatures,
+16 steps per stroke give 0.306099 J (endpoint) and 0.307121 J (affine)
+in total. 固温时三段解析换热量如上。放开温度后每段 16 步，两法累计
+换热仍差约 1.02 mJ。合成对照不提供时间误差上界。
 
 ### Sliding heat sources / 滑移热源
 

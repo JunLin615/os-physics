@@ -235,17 +235,18 @@ def _thermal(structure, x, conductivity_W_mK, fixed_K, nodal_power_W, reference_
         if np.any(initial <= 0) or np.any(initial[~free] != T[~free]) or np.any(cap <= 0):
             raise ValueError("check positive capacities, initial_K and fixed_K agreement")
 
-    def balance(G, baths, conductance, extra, previous, dt):
+    def balance(G, baths, conductance, extra, previous, dt, earlier=None):
         q = baseline + extra
+        prior_flow = 0. if earlier is None else earlier*(G @ previous-baths)
         A = H + G.T @ diags(conductance) @ G
         storage = cap if dt is None else cap/dt
         temp = T.copy() if dt is None else previous.copy()
         if free.any():
             direct = _sparse.factor(A[free][:, free] + diags(storage[free]), "check thermal paths to baths or fixed_K")
-            temp[free] += direct((q + G.T @ (conductance*baths) - A @ temp)[free])
+            temp[free] += direct((q + G.T @ (conductance*baths-prior_flow) - A @ temp)[free])
         if not np.isfinite(temp).all() or np.any(temp <= 0):
             raise ValueError("check mesh, heat sources and temperature range")
-        flow = conductance*(G @ temp - baths)
+        flow = conductance*(G @ temp - baths) + prior_flow
         rate = storage*(temp-previous)
         sink = q - H @ temp - G.T @ flow - rate
         rejection = flow[baths > 0].sum() + sink[~free].sum()
@@ -301,6 +302,22 @@ def _linear_work(previous, law, anchors, area, params):
     duration = np.zeros_like(slip)
     duration[active] = fraction
     return slip, work, duration
+
+
+def _rail_weights(area, params, pressure, ramp):
+    """Integrals of conductance times earlier and later affine temperature hats."""
+    if ramp is None:
+        half = .5*area*(params[5]+params[6]*pressure)
+        return half, half
+    _, p0, p1, start, end = ramp
+    # On the closed interval integrate a linear pressure times each
+    # linear time hat exactly. Background conduction survives opening.
+    duration = end-start
+    scale = area*params[6]*duration/6
+    half = .5*area*params[5]
+    def weight(a, b):
+        return half+scale*((2*a+b)*p0+(a+2*b)*p1)
+    return weight(1-start, 1-end), weight(start, end)
 
 
 def _rail_ramp(previous, law, anchors, area, params, normals, old, new):
@@ -465,7 +482,13 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
     ids = np.arange(B.shape[0]).reshape(-1, 3)
     if slip_rule == "chord" and B[:, free].nnz:
         raise ValueError("chord slip_rule requires fixed contact nodes")
+    affine_heat = False
     if rail is not None:
+        if rail.get("heat_rule", "endpoint") not in ("endpoint", "affine"):
+            raise ValueError("rail heat_rule must be endpoint or affine")
+        affine_heat = rail.get("heat_rule") == "affine"
+        if affine_heat and (slip_rule != "linear" or thermal is None or thermal.get("times_s") is None):
+            raise ValueError("affine rail heat_rule needs linear slip and transient heat")
         if slip_rule == "release":
             raise ValueError("release requires fixed material pairs without rail")
         from ._rail import Rail
@@ -622,7 +645,14 @@ def solve(structure, patches, steps, thermal=None, tolerance_N=1e-8, max_iterati
                 friction = deposit @ (work/dt)
                 source = extra + friction
             conductance = area*(params[5]+params[6]*law[0])
-            target, heat = balance(G, baths, conductance, source, previous, dt)
+            if affine_heat:
+                earlier, later = _rail_weights(area, params, law[0], ramp)
+                target, heat = balance(G, baths, later, source, previous, dt, earlier)
+                heat.update(endpoint_conductance_W_K=conductance.tolist(),
+                            earlier_W_K=earlier.tolist(), later_W_K=later.tolist())
+                conductance = earlier+later
+            else:
+                target, heat = balance(G, baths, conductance, source, previous, dt)
             if friction_heat_to_faces is not None:
                 heat.update(friction_nodal_W=friction.tolist(), friction_external_W=float(external @ work/dt))
             mismatch = float(np.max(abs(target-temperature)))
