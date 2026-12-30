@@ -867,3 +867,36 @@ energy cannot bound threshold error or resolve substep excursions.
 和表面向外散热为正。8×20、导线 16 格，每段 10/100/1000 步
 线性插值给出 14.069/17.609/17.953 ms。每段 1000 步、导线一格
 给出 19.011 ms。能量平衡不能限制阈值误差或排除步内越界。
+
+### Register a rear sink and wire / 登记散热面和引线
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.panel_bead --divisions 4 8 --shield --lead .01 --wire .002 --sink 1000 --h 10000
+python -m benchmarks.panel_bead --divisions 4 --shield --lead .01 --wire .002 --sink 1000 --h 10000 --emit | os-physics --analysis import_loads - --fields loaded/consistent/observation
+```
+
+For `import_loads`, set `pulse.sink` to
+`{"group":"mount","h_W_m2K":1000}` and remove that thermostat
+from `fixed_K`. The registered sink must use distinct triangles
+from the observation and fixed temperature faces. This film to
+`reference_K` applies to every solution, including the unloaded
+assembly. The optional positive `pulse.loaded_probe.wire_J_K` adds
+a midpoint mass only in the loaded calculation and requires positive
+`lead_W_K`. Zero keeps the massless lead. The bead remains last in
+the temperature vectors. Read `wire_history_K` and `wire_mean_K`
+separately. Per interval `lead_J` flows from bead to wire and
+`wire_bath_J` from wire to bath. Their difference balances
+`wire_stored_J` up to `wire_residual_J`. At n=4/8 the consistent
+300.45 K alarm lasts 1.830/15.539 ms, still far below the 12×40
+Q2 midpoint model. Small energy residuals coexist with missed alarms.
+
+对 import_loads，按上例设置 pulse.sink 并移除对应 fixed_K。
+散热面随网格重建核验，不可与观测面、定温面共用三角形。它在
+全部计算中向参考温度散热。pulse.loaded_probe.wire_J_K 为正时
+在带负载解中加入引线中点热容，要求 lead_W_K 为正。零值保留
+无质量引线。探头仍在温度向量末尾，引线另列 wire_history_K 和
+wire_mean_K。逐段 lead_J 从探头进入引线，wire_bath_J 从引线至浴，
+两者之差减 wire_stored_J 为 wire_residual_J。n=4/8 一致热容的
+300.45 K 超温为 1.830/15.539 ms，仍明显低于 12×40 二阶中点模型。
+能量余差很小仍可漏报。

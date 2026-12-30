@@ -15,7 +15,16 @@ def solve(frame, reference, rebuilt, panels, materials, conductivity_W_mK,
         raise ValueError("specify materials and conductivity_W_mK for each rebuilt region")
     limits = dict(tolerance_m=tolerance_m, coverage_tolerance=coverage_tolerance)
     controls = {}
-    for group in sorted(set(fixed_axes) | set(fixed_K) | {observe}):
+    groups = set(fixed_axes) | set(fixed_K) | {observe}
+    sink = pulse.get("sink") if pulse is not None else None
+    if sink is not None:
+        if (not isinstance(sink, dict) or set(sink) != {"group", "h_W_m2K"}
+                or not isinstance(sink["group"], str) or sink["group"] not in after["faces"]
+                or type(sink["h_W_m2K"]) not in (int, float)
+                or not 0 < sink["h_W_m2K"] < float("inf")):
+            raise ValueError("sink needs a registered face group and positive h_W_m2K")
+        groups.add(sink["group"])
+    for group in sorted(groups):
         row = gmsh.compare_patch(before, after, group, **limits)
         if not row["within"]:
             raise ValueError(f"changed constraint or observation footprint on {group}")
@@ -48,7 +57,15 @@ def solve(frame, reference, rebuilt, panels, materials, conductivity_W_mK,
                               cell_tags=after["cell_tags"]))
     output = dict(case=case, controls=controls, coverage=mapped["coverage"])
     if pulse is not None:
-        _pulse(case, names, after["faces"][observe], **pulse)
+        _pulse(case, names, after["faces"][observe], **{k: v for k, v in pulse.items() if k != "sink"})
+        if sink is not None:
+            faces = after["faces"][sink["group"]]
+            reserved = {tuple(sorted(t)) for key in set(fixed_K) | {observe}
+                        for t in after["faces"][key]}
+            if any(tuple(sorted(t)) in reserved for t in faces):
+                raise ValueError("sink must be separate from observed and fixed temperature faces")
+            case.setdefault("thermal_baths", []).append(dict(
+                faces=faces, h_W_m2K=sink["h_W_m2K"], bath_K=reference_K))
     output["result"] = model(case)
     if pulse is not None and pulse.get("compare_capacity", False):
         from ._panel_history import compare
