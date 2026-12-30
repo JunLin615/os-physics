@@ -1745,3 +1745,36 @@ times remain fixed. No actual hardware or continuous contact profile is tested.
 64×32 模态标定后 36 个模型保留 5 个。490 对跳变格全部分离，最小余量
 161.05 µK，模型 32 和 35 同在 5–7.5 ms 跳变。若时标允许误差为 ±50 µs，
 84 对未决。仍假定阶跃采样值精确且测温时刻固定，未检验实物或连续接触分布。
+
+### Step discrepancy budget / 阶跃差异余量
+
+```sh
+python -m benchmarks.panel_kernel_budget ../modes-clock.json ../volume-clock.json
+python -m benchmarks.panel_kernel_budget ../volume-clock.json ../modes-clock.json
+```
+
+Use the first record's weights and step samples. At every timing vertex
+allow each sample to vary independently in either direction by the largest
+absolute step difference for that model across both records. Take the hull
+of the two fitted bias intervals. For gain pair a,b the sum of absolute
+step coefficients is a + |b−a| + b = 2 max(a,b). Deduct twice the largest
+gain times the sum of the two models' radii, recomputing the projection
+with rational arithmetic. Keep the interpolation assumptions above.
+Require matching hypotheses and calibration survivors. This stress test
+does not bound the physical kernel error or redo calibration over uncertain
+kernels. New admissible models or larger bias ranges could change the outcome.
+
+以第一份记录的投影和阶跃为中心。各时序顶点的每项阶跃可独立向两侧偏移，
+半径取该模型两表的最大阶跃绝对差，零偏取两次拟合区间的包络。增益为
+a、b 时，阶跃系数绝对值之和为 a + |b−a| + b = 2 max(a,b)。用有理数
+重算投影差，扣除两模型半径和乘两倍最大增益。沿用上述插值条件，要求
+模型及标定保留集相同。实际热核误差未必受两表差约束，也未在不确定热核下
+重新标定，新增候选或零偏范围扩大都可能改变结果。
+
+For models 27, 28, 29, 32 and 35 the radii are 110.94, 32.73, 24.23,
+24.23 and 24.22 µK. Both directions separate 490/490 bin pairs with
+minimum margins 59.29 and 59.27 µK for 32/35 in bins [1,1].
+
+模型 27、28、29、32 和 35 的半径依次为 110.94、32.73、24.23、
+24.23、24.22 µK。两个方向均分离 490 对，最小余量分别为 59.29 和
+59.27 µK，均在 32/35、格 [1,1]。
