@@ -127,7 +127,7 @@ def _fields(p,h,nu,normal,shear,thermal,free=None,patches=None):
     return rhs,trial,defect
 
 
-def solve(width_m,thickness_m,E_Pa,nu,alpha_per_K,delta_K,normal_N_m3,tangent_N_m3,*,degree=4,uncertainty=None,patches_m=None):
+def solve(width_m,thickness_m,E_Pa,nu,alpha_per_K,delta_K,normal_N_m3,tangent_N_m3,*,degree=4,uncertainty=None,patches_m=None,history=None):
     """Bound quadratic area bow or a three-patch upper-face difference."""
     if not all(_number(v) and v>0 for v in (width_m,thickness_m,E_Pa)):
         raise ValueError("positive width, thickness and Young modulus required")
@@ -145,12 +145,20 @@ def solve(width_m,thickness_m,E_Pa,nu,alpha_per_K,delta_K,normal_N_m3,tangent_N_
     if patches_m is not None:
         from ._bow_patches import geometry
         patches = geometry(patches_m,width_m)
+    extra = {}
+    if history is not None:
+        if uncertainty is not None:
+            raise ValueError("history needs fixed supports without uncertainty")
+        thermal = np.vstack([thermal,alpha_per_K*np.eye(2)])
     rhs,u,r = _fields(degree,thickness_m/width_m,nu,normal*scale,shear*scale,thermal,patches=patches)
+    if history is not None:
+        from ._bow_history import expose
+        extra["history"] = expose(history,rhs[:,1:],u[:,1:],r[:,1:])
+        rhs,u,r = (v[:,[0,-1]] for v in (rhs,u,r))
     direct = rhs[:,1] @ u[:,0]
     center = direct+(rhs[:,0]-u[:,0]) @ u[:,1]+.5*(r[:,0] @ r[:,1])
     gaps = np.linalg.norm(r,axis=0)
     radius = .5*gaps[0]*gaps[1]
-    extra = {}
     if patches is not None:
         extra["patches_m"] = list(patches_m)
     if uncertainty is not None:

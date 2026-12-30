@@ -857,3 +857,84 @@ D 仍在相应区间内，无需混合导数界。用各区间中点与互易中
 曲率附加半径从 227.15 降至 56.79 微弧度，总区间从 [−433.54,+399.71]
 变为 [−263.18,+229.35] 微弧度，均未定号。两组分别假设全部节点增量为零，
 无法由此推出网格收敛。
+
+### One delay for two bow exposures / 热弯双窗共用延迟
+
+```python
+import json
+from pathlib import Path
+from os_physics import solve
+
+case = json.loads(Path("examples/guide_bow.json").read_text())
+case.update(degree=4,patches_m=[.0004,.0002,.0002])
+t = [0.,.1,.35,.65,1.]
+a,b = [[.5,1.],[.75,1.]],[[.25,1.],[.5,1.]]
+def read(shutter,**kw):
+    h = dict(times_s=t,delta_K=[[u,-u] for u in t],delay_s=[-.2,.2],
+             shutter=shutter,**kw)
+    return solve(dict(case,history=h))["history"]
+print(read(a,reference=b))
+x,y = read(a)["bow_rad"],read(b)["bow_rad"]
+print([x[0]-y[1],x[1]-y[0]])
+for v in (-.15,.65):
+    print(v,solve(dict(case,delta_K=[v,-v]))["bow_rad"])
+```
+
+Pass history to guide_bow for a quasistatic reading on fixed springs.
+The original top-level delta_K still gives the separate static check.
+Each history.delta_K row specifies the total bottom and top temperature
+changes in K at one strictly increasing time in seconds. Interpolate
+linearly in depth and between saves. Optional acceleration_K_s2 rows
+bound the absolute second time derivatives at the two faces on each
+successive interval. This assumes continuous traces, twice differentiable
+inside each interval. It does not cover spatial curvature, inertia,
+changing supports or dynamic thermal feedback. Omit uncertainty.
+
+Give shutter as increasing [time_s,gain] pairs with linear interpolation,
+nonnegative gain and zero outside. Optionally subtract reference in the
+same format. Both have unit area after normalization. Both move by the
+same delay within delay_s (default [0,0]), entirely inside the history.
+Use history.bow_rad for the mean or difference. The two history.delta_K
+output rows enclose bottom and top means or differences separately.
+
+Subtract the gains first. Split at every jump and zero crossing. For
+each face add the integral of the absolute gain difference times
+A(t−a)(b−t)/2 for acceleration bound A over thermal interval [a,b].
+Two Gauss points per overlap integrate this cubic. Between alignments
+of gain and temperature knots the resulting centers and allowances
+are at most quartic in delay. Use their joint Bernstein controls and
+all four temperature box corners. Optional positive integer subdivisions
+adds a uniform delay partition before the alignment cuts. The elastic
+center is linear in the two temperatures and the radius is a norm of
+their combined residual, so the convex hull suffices. Floating-point
+roundoff is not enclosed.
+
+In this synthetic example the face differences stay at ±0.25 K under
+common delay. The three-patch result spans [−11.15,+4.36] µrad. With
+independent delays the bottom difference spans [−0.15,+0.65] K and the
+top has opposite sign. Applying the same mechanics to these endpoints
+gives [−28.99,+11.34] µrad. Simply subtracting separately bounded
+readings gives [−46.83,+40.04] µrad. All three remain unresolved.
+
+固定支承、准静态条件下给 guide_bow 增加 history。顶层 delta_K
+仍用于单独的静态核查。history.delta_K 各行是 times_s 递增秒数对应的
+下、上表面总温升（开），厚向仿射，时间分段线性。若轨迹连续且格内
+二阶可微，可用 acceleration_K_s2 逐段给两面时间二阶导数绝对上界。
+不计空间曲率、惯性、支承变化或动态热反馈，不与 uncertainty 同用。
+
+shutter 各行为递增的 [秒数,非负增益]，段间线性，窗外为零。可另减
+同格式的 reference，两窗各自归一化到单位面积。两窗共用 delay_s
+区间内的偏移（默认 [0,0]），平移后须完全落在历程内。平均或均值差
+见 history.bow_rad，两面对应的温升区间分别见 history.delta_K 两行。
+
+先减增益，按跳点和零点切段。每个热时间段 [a,b] 对两面分别累加
+增益差绝对值乘 A(t−a)(b−t)/2 的积分，A 为该面该段的二阶导数界。
+每个重叠段两点高斯可积到三次。曝光与热节点对齐事件之间，中心和
+误差项对偏移至多四次。用联合伯恩斯坦控制点及温度区间四角求界。
+可设正整数 subdivisions 在对齐切分之前加均匀偏移分段。力学中心对
+温度线性，半径为合并残差的范数，故可用凸包。未包围浮点舍入误差。
+
+合成例共偏时两面温差固定为 ±0.25 K，三窄测区约 [−11.15,+4.36]
+微弧度。各自偏移时下表面差为 [−0.15,+0.65] K，上表面反号，同一
+力学映射作用于两端得 [−28.99,+11.34] 微弧度。分别求界再相减约
+[−46.83,+40.04] 微弧度。三者都未定号。
