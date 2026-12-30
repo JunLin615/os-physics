@@ -29,6 +29,13 @@ def _shoe_readout(points, solid, transfer):
 def trace_basis(counts, trace_plane):
     """P1 samples at an independent z=0 Q1 grid in x-fast order."""
     shape = (10*trace_plane, 2*trace_plane, 0)
+    nx, ny, nz = counts
+    if nx % shape[0] == ny % shape[1] == 0:
+        # Exact coincident indices prevent tiny roundoff loads on nearby nodes.
+        ids = np.arange((nx+1)*(ny+1)).reshape(ny+1, nx+1)
+        ids = ids[::ny//shape[1], ::nx//shape[0]].ravel()
+        return shape, csr_matrix((np.ones(len(ids)), (np.arange(len(ids)), ids)),
+                                 shape=(len(ids), (nx+1)*(ny+1)*(nz+1)))
     x, y = np.meshgrid(np.linspace(0, L, shape[0]+1), np.linspace(0, W, shape[1]+1))
     sites = np.column_stack((x.ravel(), y.ravel(), np.zeros(x.size)))
     return shape, basis(sites, counts, "P1")

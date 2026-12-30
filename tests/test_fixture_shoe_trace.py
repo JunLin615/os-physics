@@ -20,6 +20,12 @@ class IndependentTrace(unittest.TestCase):
         self.assertAlmostEqual(loads.sum(), 6.)
         self.assertGreaterEqual(loads.min(), 0.)
 
+    def test_exact_nested_support(self):
+        for n in (1, 2, 4):
+            shape, transfer = trace_basis((40, 8, 8), n)
+            self.assertEqual(transfer.nnz, (shape[0]+1)*(shape[1]+1))
+            np.testing.assert_array_equal(transfer.data, 1.)
+
     def test_corner_equivalence(self):
         thermal, solid = (20, 4, 2), (10, 2, 1)
         points = np.array([[.01828, .00049, 0], [.0192, .00401, 0]])
