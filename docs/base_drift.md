@@ -2114,3 +2114,46 @@ synthetic readings. Other sensor models and numerical errors remain open.
 改用原双窗与 −20、+20 ms 平移，外集为空。在模态与插值假设下，
 0.99 至 1.01 范围内无共同增益与共同覆盖延迟能同时拟合这六个
 合成读数。其他传感器模型和数值误差仍未决。
+
+### Best shared mismatch and lag sensitivity / 最小共用偏差与滞后敏感性
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.base_probe_patch_gain --shifts -.02 .02 --iterations 24
+```
+
+Bisect the largest absolute discrepancy over all readings for outer and
+inner feasibility separately. The first delay at minimum gain with all
+allowances supplies a feasible upper start. Use the lower endpoint of
+the necessary bracket and upper endpoint of the sufficient bracket.
+The 10 nm test itself remains fixed.
+
+V denotes initial absolute modal forcing plus total variation. From rest,
+the velocity magnitude is at most V/√λ and displacement at most 2V/λ by
+superposition of steps. For a window of width w the unfiltered mean has
+derivative bounded by min(V/√λ, 4V/(wλ)). Extend by zero before start.
+A first-order lag averages the same mean at delays τX with X unit-rate
+exponential. Since E[X]=1 the bound also applies per second of lag change.
+Sum with absolute projection weights and apply maximum gain. Only the
+Ritz lag changes, keeping the synthetic Q2 target and clock domain fixed.
+
+For the six readings at shifts 0 and ±20 ms, the best maximum discrepancy
+lies between 128.51 and 142.48 nm under these assumptions. The lag
+sensitivity estimate is at most 0.04859 m/s. A 10 nm fit requires at least
+2.43 µs change from 5 ms even after reselecting gain and delay. Larger
+changes need a new test. Arithmetic and continuum errors remain open.
+
+对所有读数的最大绝对偏差，分别二分内外集合的非空门槛。首个延迟、
+最小增益加全部余量给出可行初始上端。取必要区间下端和充分区间上端，
+原 10 nm 检验保持不变。
+
+V 表示模态载荷初始绝对值加总变差。静止出发，阶跃叠加得速度不超过
+V/√λ、位移不超过 2V/λ。窗宽 w 时未滤波均值的导数绝对值不超过
+min(V/√λ, 4V/(wλ))，起始前补零。一阶滞后等于对延迟 τX 的均值取期望，
+X 服从单位速率指数分布。因 E[X]=1，同一界适用于每秒滞后变化。
+按投影绝对值加权求和，再乘最大增益。仅改变 Ritz 滞后，固定合成
+Q2 参照与延迟范围。
+
+上述假设下，原双窗和 ±20 ms 共六个读数，最小最大偏差在 128.51
+至 142.48 nm 之间，滞后敏感性估计低于 0.04859 m/s。即使重选增益
+与延迟，要满足 10 nm 也至少需偏离 5 ms 达 2.43 µs。更大变化需另查，
+运算与连续体误差仍未决。
