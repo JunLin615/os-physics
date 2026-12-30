@@ -91,32 +91,33 @@ def controls(observe, cells, order):
     return weights
 
 
-def propagate(system, observe, duration, modal_means, extra):
+def propagate(system, observe, duration, modal_means, extra, drives=ACC):
     """Apply gate-mean modal responses to given tip functionals on one system."""
     apply, mass, upper = system
     phase = upper*duration
+    contraction = "ijk,ljk->li" if mass.ndim == 3 else "ij,lj->li"
     if type(extra) is not int or extra < 0:
         raise ValueError("extra polynomial nodes must be nonnegative")
     count = ceil(.65*phase)+40+extra
     omega = upper*np.sin((np.arange(count)+.5)*pi/(2*count))
     pieces = []
-    for axis, drive in enumerate(ACC):
+    for axis, drive in enumerate(drives):
         coef = dct(modal_means(omega, drive), type=2)/count
         coef[:, 0] *= .5
-        old = np.zeros((3, *mass.shape))
+        old = np.zeros((mass.ndim, *mass.shape))
         current = old.copy()
         current[axis] = -1.
         moments = []
         for i in range(count):
-            moments.append(np.einsum("ijk,ljk->li", current[:2, -1], observe))
+            moments.append(np.einsum(contraction, current[:2, -1], observe))
             if i+1 < count:
                 new = current-(2/upper**2)*apply(current)
                 old, current = current, new if not i else 2*new-old
         pieces.append(np.einsum("gi,ijk->jgk", coef, moments))
     alpha = acosh(2*count/phase)
     tail = 4*exp(phase*sinh(alpha)-2*count*alpha)/(1-exp(-2*alpha))
-    norm = np.sqrt((observe**2/mass[-1]).sum(axis=(1, 2))*mass.sum())
-    error = norm*tail*(duration**2/2)*sum(max(map(abs, d))/10 for d in ACC)
+    norm = np.sqrt((observe**2/mass[-1]).sum(axis=tuple(range(1, mass.ndim)))*mass.sum())
+    error = norm*tail*(duration**2/2)*sum(max(map(abs, d))/10 for d in drives)
     error = np.maximum(error, np.finfo(float).tiny)
     return np.array(pieces), error, count
 

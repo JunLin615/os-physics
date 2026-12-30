@@ -5889,3 +5889,53 @@ tighter analytic bound need not give a better discrete reading.
 首窗轴向、切向界降至 1.656、2.438 fm。原未决的 32×4×4 切向
 −2.760 fm 超过新界。换成长参考条带后离散读数为 −20.589 fm，
 解析界收紧并不保证数值读数更准。保留原失败和数值限制。
+
+### Earlier side strip / 更早的侧面测带
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for pair in '10 4' '20 4' '30 4' '15 8' '20 8'; do
+  set -- $pair
+  python -Werror -m benchmarks.base_probe_arrival_line --cells "$1" --order "$2"
+done
+```
+
+Return to the xz side before mixed influence. At the original y=73 mm
+subtract the x reading of a central z strip at 50 mm from a strip at
+56 mm. Half-widths are r=10 µm at 56 mm and R=2 mm or 10 µm at
+50 mm. The slab and xy response cancel. In the remaining plane
+problem only the axial drive contributes. The first z side may reach
+the active strip from 4.673458 ms, while neither reference can respond
+to that side before 4.693967 ms. Use the exact plane reduction and
+keep the numerical solution on its own two-dimensional mesh.
+
+Apply the axial trace argument per unit y length. Replace the volume
+by .02 m², J by 3250 m/s³ and 1/r by √(.5/r+.5/R). Minimize
+3eₓ²+2eₓe_z+3e_z² over e_z to replace 40 by √(640 × 8/3) m/s.
+Using the broad reference thus bounds **both** readings. The
+polynomial calculation starts from relative motion forced throughout
+the plane. A test checks a direct generalized eigenproblem.
+
+| xz cells 网格 | p | 4673–4673.4 µs | 4673.5–4673.7 µs | 4680–4690 µs |
+|---|---|---|---|---|
+| 20×10 | 4 | +668.792 | +669.198 | +617.689 |
+| 40×20 | 4 | +88.329 | +89.751 | +109.879 |
+| 60×30 | 4 | +14.965 | +15.683 | +29.185 |
+| 30×15 | 8 | −2.073 | −1.723 | +6.978 |
+| 40×20 | 8 | −1.315 | −1.230 | +.261 |
+
+Broad-reference entries in fm. The first gate must vanish. In the
+second the absolute ceiling is about .02705 fm. All rows violate
+both checks. In the third the bound grows to 95.92 pm, leaving the
+small response unresolved. This does not settle the earlier xz
+point study. The original synthetic holdout failures stand.
+
+回到混合影响到达前的 xz 平面。在 y=73 mm，取 z=56 mm 处半宽
+10 µm 的条带 x 均值减 z=50 mm 处半宽 2 mm 或 10 µm 的均值。
+平板与 xy 项抵消，xz 仅受轴向驱动。主带侧面影响最早约
+4.673458 ms，参考带在 4.693967 ms 前均不受该影响。沿用因果
+截断和轴向迹证明，按单位 y 长度代入上列平面应变系数，以宽参考
+所得界同时检验两种读数。相对坐标下由全平面体激励推进，用广义
+特征解另验。表列宽参考结果，单位飞米。首窗真值为零，次窗模
+至多约 .02705 fm，五档均违反两项检查。第三窗上界增至
+95.92 pm，未决。保留原点测不确定性及留出失败。
