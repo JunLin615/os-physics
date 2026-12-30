@@ -3022,3 +3022,24 @@ feedback or error bound.
 求积，分时发热传给热浴 122.94 pJ，曝光均温 7.278 µK。均匀发热
 对应为 200.15 pJ 和 9.390 µK。z 截至 4 时分时传热 122.40 pJ。
 中点可能漏过短时接触。合成冻结路径配对超限，无力学反馈和误差界。
+
+#### Intra-bin exchange / 段内换热
+
+`python -m benchmarks.shoe_strip_product` integrates the product of
+instantaneous bath matrix and temperature. Keep piecewise constant
+net flux. Split time at vertex pressure crossings and integrate in
+square-root time from each bin start to resolve the thermal kernel.
+Verify a 1% contact interval and compare constant bath matrices with
+the analytic bin mean.
+
+For eight bins, level 1, indices 0–16 and 0–4 and spatial order 16,
+the midpoint bath transfers 125.741 pJ for the binned source. Time
+orders 2, 4 and 8 give 125.665, 125.598 and 125.598 pJ. Four bins at
+order 4 give 129.415 pJ. Agreement across orders leaves bin size,
+modal truncation, frozen mechanics and excess offset unresolved.
+
+保持净热流分段常值，对瞬时换热矩阵乘瞬时温差积分。按顶点过零分段，
+从每段起点作时间平方根代换，核对只持续 1% 的接触及恒矩阵解析段均值。
+八段一级、指标 0–16 与 0–4、空间 16 阶，分时返热中点法传热 125.741 pJ。
+时间 2、4、8 阶得 125.665、125.598、125.598 pJ。四段四阶为 129.415 pJ。
+求积阶次接近仍未解决分段、模态截断、冻结力学和配对超限。
