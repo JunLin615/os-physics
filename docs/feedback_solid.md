@@ -139,3 +139,29 @@ mesh sensitivity and missing states remain possible.
 三种初值的截获均高于 2 W，而中点相对于首次固定几何根分别变化
 +2.38、−4.63、+3.76 mK。301 K 初值仍越界。所列增长率冻结该轮投影
 几何。外迭代收敛无法证明动态稳定，仍可能跳支、受网格影响或漏解。
+
+## Motion in the thermal tangent / 热切线中的位移
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.feedback_solid_modes
+```
+
+For the clamped P1 prism, assemble all nodal expansion loads using the four
+equal cell weights. Factor elasticity once per candidate. At each ±1 and
+±0.1 mK nodal perturbation, update static motion, interception, incidence,
+film temperature and nodal deposition. Solve the generally nonsymmetric
+thermal eigenproblem with consistent capacity. For the moving candidates
+above, leading real parts at 0.1 mK are −286.52, +1684.57 and −382.57 per
+second. The other difference step changes each by less than 0.001 per
+second. All probes used 54 rays. The count alone cannot rule out a change
+of clipping topology. This local discrete derivative assumes immediate
+elastic equilibration and a fixed reference thermal mesh. It excludes
+inertia, delayed optics and long-term stability conclusions.
+
+夹紧的一阶棱柱按单元四节点等权组装温升载荷，每个候选只分解一次弹性
+矩阵。逐节点扰动 ±1、±0.1 mK，重算静位移、截获、入射角、膜温与节点
+吸收功率。用一致热容求一般非对称热系统特征值。上述三支 0.1 mK
+差分最大实部分别为 −286.52、+1684.57、−382.57 每秒。另一档差分变化
+均小于 0.001 每秒。各扰动均用 54 条光线，数量相同不能排除裁切拓扑
+变化。仅限离散局部导数、瞬时弹性平衡及参考热网格，未计惯性、光学
+延迟或长期稳定性。
