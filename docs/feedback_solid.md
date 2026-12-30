@@ -606,3 +606,36 @@ N=128 时每格 92 次采样，m=2、4、6、8 的截零后最大增益分别约
 [1.3029,1.3059]、[0.8286,0.8331]、[0.7378,0.7401]、[0.7447,0.7463]。
 在上述假设下，仅补齐奇模态不能让后三组采样最大值达到一。未计舍入、
 平衡态或膜斜率变化、中间温度、其他对称子空间及热格离散误差。
+
+## All reflected sectors / 全部反射子空间
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.feedback_solid_sectors --m 2 4 6 8 --modes 64 128 256
+```
+
+Re-solve the mean-temperature scan for each cutoff. At each sample,
+average the quadrant with its transpose before differencing film power.
+For even-even and odd-odd parity, retain exchange-symmetric quadrant
+matrices to impose diagonal reflection. Odd-even paired with minus
+its transpose provides the remaining sector. Together these give
+m(m+1)+m² degrees of freedom. The signed spectrum was checked against
+a full-square kernel restricted only by diagonal reflection.
+
+At N=128, m=4,6,8 the maximum sampled odd-odd upper estimates are
+0.5984, 0.5497 and 0.5494, rounded up. The even-even lower estimates
+exceed 1.6 on all three grids. Near 317.55 K the m=6 turn moves from
+4.00198 to 4.00322 to 4.00351 W for N=64,128,256. At m=8 it remains
+below 4 W. The tail estimate applies separately at each frozen slope,
+excluding shifts of the equilibrium and unsampled states. Static gain
+does not establish dynamical stability.
+
+每个截断阶次独立重求均温扫描，各采样点先取象限温场与转置的平均，再差分
+膜功率。偶偶、奇奇子空间保留交换对称矩阵以满足斜边反射。奇偶项与其
+负转置配对形成剩余子空间，共 m(m+1)+m² 个自由度。用仅施加斜边对称的
+全方形核核对含负值的完整谱。
+
+N=128，m=4、6、8 时奇奇增益采样最大值的上界向上取整约为 0.5984、
+0.5497、0.5494，偶偶增益采样最大值下界均超过 1.6。317.55 K 附近
+m=6 转折随 N=64、128、256 从 4.00198 移到 4.00322、4.00351 W，
+m=8 则均低于 4 W。余项估计仅分别适用于各自冻结斜率，未计平衡态变化
+与未采样状态，静态增益不能确定动力稳定性。
