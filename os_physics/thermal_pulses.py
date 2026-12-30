@@ -249,7 +249,7 @@ def _readout(spec, history, tape, n, segments):
 
 
 def solve(*, capacity_J_K, initial_rise_K, segments, readouts=None, diagonal_reference=False,
-          mode_references=None):
+          mode_references=None, window_observations=None):
     """Evolve signed rises above a fixed datum, with piecewise constant K."""
     if type(diagonal_reference) is not bool:
         raise ValueError("diagonal_reference must be boolean")
@@ -282,9 +282,26 @@ def solve(*, capacity_J_K, initial_rise_K, segments, readouts=None, diagonal_ref
         if (not isinstance(mode_references,dict) or not mode_references
                 or any(not isinstance(k,str) or not k.strip() for k in mode_references)):
             raise ValueError("supply named mode references")
-        result["mode_references"] = {
-            name: mode_history(capacity_J_K,initial_rise_K,segments,spec)
-            for name,spec in mode_references.items()}
+        refs = result["mode_references"] = {}
+        if window_observations is not None and (
+                not isinstance(window_observations, dict) or not window_observations
+                or not window_observations.keys() <= mode_references.keys()):
+            raise ValueError("supply observations keyed by mode reference name")
+        kernels = {}
+        for name, spec in mode_references.items():
+            if window_observations is None or name not in window_observations:
+                refs[name] = mode_history(capacity_J_K, initial_rise_K, segments, spec)
+                continue
+            from ._shared_pulse import projection
+            if not isinstance(spec, dict) or not {"terms", "windows_s"} <= spec.keys():
+                raise ValueError("observed mode references need terms and windows_s")
+            refs[name], kernels[name] = projection(
+                capacity_J_K, initial_rise_K, segments, spec, return_kernel=True)
+        if kernels:
+            from ._pulse_fit import fit
+            result["window_fit"] = fit(window_observations, kernels, refs)
+    elif window_observations is not None:
+        raise ValueError("window observations require mode references")
     if readouts:
         result["readouts"] = {k: _readout(v, history, tape, len(state), segments) for k, v in readouts.items()}
     return result

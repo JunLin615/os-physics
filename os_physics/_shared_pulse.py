@@ -115,7 +115,7 @@ def history(capacity, initial, segments, weights, independent):
     return output
 
 
-def projection(capacity, initial, segments, spec):
+def projection(capacity, initial, segments, spec, *, return_kernel=False):
     """Add signed modes and segment integrals before enclosing one common pulse."""
     from .pulse_reference import mode_history
 
@@ -171,5 +171,7 @@ def projection(capacity, initial, segments, spec):
                            window_J_s=enclose(window, inherited, separate, shape)))
     if "windows_s" in spec:
         from ._pulse_windows import exposures
-        exposures(capacity, initial, segments, spec, controls, output)
+        kernel = exposures(capacity, initial, segments, spec, controls, output)
+        if return_kernel:
+            return output, kernel
     return output

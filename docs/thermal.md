@@ -1525,3 +1525,76 @@ work remains quadratic and this adds a matrix check per distinct pair.
 早于 a 取零，仅 r<m 用重心项，零衰减省略最后一项，瞬时脉冲到达后只计
 衰减。段末单独复算再向后传递，范数按 2⁻¹²⁰ 向上取整。缓存取出后
 按格相乘。不同矩阵对增加检查成本，全部前缀最坏仍为平方量级。
+
+### Can one heat pulse explain several windows? / 多个窗能由同一脉冲解释吗？
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m os_physics examples/pulse_windows.json --fields window_fit
+PYTHONPATH=.:tests python -Werror -m unittest test_pulse_fit
+```
+
+Use this synthetic calorimeter as an input template. Supply one
+`mode_references` projection per instrument channel, each with `terms`
+and one local `windows_s` pair per segment. A zero `window_gains`
+entry omits the corresponding segment from that reading while retaining
+its heat history. In `window_observations`, key each measurement by
+the matching reference name. Supply its final accumulated `value_J_s`
+and a nonnegative absolute `error_J_s` in J s. The intervals are closed
+and may vary independently. For a single calorimeter of capacity C J/K,
+multiply the observed mean rise in K and its error by C times the
+exposure duration in seconds. Include baseline and calibration error in
+the supplied budget as appropriate. One common normalized density is
+translated to each timed pulse centroid, with identical relative support
+and rate ceiling across segments. At least one timed pulse is required.
+
+以合成量热仪输入为模板。在 mode_references 中为各通道设置 terms 和逐段
+段内起止时间 windows_s，段增益 window_gains 取零能跳过该段读数并保留
+热历史。window_observations 以通道名为键，填写最后累计值 value_J_s 和
+非负绝对误差 error_J_s，单位 J s。各闭区间可独立取值。单节点量热仪的
+窗均温升与误差以 K 计，分别乘热容和窗长，按需计入基线和标定误差。
+至少需要一个有限时宽脉冲，所有此类脉冲将同一归一化密度平移到各自
+重心，沿用同样的相对支撑和限速。
+
+| window_fit.status | Interpretation / 含义 |
+|---|---|
+| compatible | A single density produces values inside every interval, including the trial-mode allowances. 共用密度见证含试算误差仍落在各观测区间内。 |
+| excluded | A window misses its range or a signed combination separates all admissible densities from the data. 单窗不相交或有符号组合排除全部允许密度。 |
+| unresolved | Neither check decides. Marginal overlap alone cannot establish a common fit. 未找到见证或分离方向，单窗均相交仍不足以下判断。 |
+
+In the example, an insulated 1 J/K node receives 1 J over [0,1] s with
+centroid 0.5 s and density at most 2/s. The integral up to t is the mean
+of max(0,t−X) for pulse time X. At 0.5 s the central half achieves 1/16
+J s. At 0.75 s the two outer quarters achieve 5/16 J s. With ±1/256 J s
+errors both readings overlap individually. For the reported weights
+(about −0.42943, +0.57057), the observed combination starts above 0.14755
+J s and the model ends below 0.12381 J s. The gap exceeds 0.02374 J s.
+Changing only the two error inputs to 1/16 J s admits the central pulse.
+
+示例中绝热单节点热容 1 J/K，在 [0,1] 秒内输入 1 J，重心 0.5 秒，限速
+2/s。至 t 的累计量是脉冲时刻 X 对 max(0,t−X) 的期望。中央半段可使
+0.5 秒读数为 1/16 J s，两端各四分之一可使 0.75 秒读数为 5/16 J s。
+各允许 ±1/256 J s 时单窗均相交，但按本次权重约 −0.42943 和 +0.57057
+组合，观测下端高于 0.14755 J s，模型上端低于 0.12381 J s。仅将两项
+误差输入改为 1/16 J s 后，中央半段可同时满足。
+
+The witness search intersects constraints on a single rational mixing
+weight `center_fraction` multiplying the central saturated density. Its
+complement multiplies the edge density from scalar_pulse above. Integrate
+each kernel analytically over both choices with rational decay brackets.
+For exclusion a 32-bin midpoint linear program proposes weights. Recheck
+their represented values against the continuous density with the panel
+and centroid bounds and the sum of absolute weighted residual radii.
+Only a strictly positive separation decides. The proposal may vary by
+numerical stack. At a ceiling of 4/s the uniform density still gives
+exact readings 1/8, 9/32 and 1/128 J s up to 0.5, 0.75 and 0.125 s,
+but that mixture search returns unresolved. A witness does not establish
+uniqueness. No material, sensor or spatial error is inferred automatically.
+
+见证用有理数 center_fraction 混合中央饱和密度和两端饱和密度，其余
+权重给两端，按上文 scalar_pulse 构造。逐窗解析积分并计入有理衰减界。
+排除用 32 格中点线性规划建议权重，再按实际表示的权重用连续密度分格界、
+重心对偶和绝对加权残差和复核。仅严格正间隔可排除。数值栈可改变建议
+方向。限速 4/s 时均匀密度在上述两时刻及 0.125 秒可给出精确值 1/8、
+9/32 和 1/128 J s，混合族仍会返回未决。见证不保证唯一，不自动估计材料、
+测量和空间误差。
