@@ -275,3 +275,46 @@ checks do not certify inversion roundoff or identify hardware drift.
 保留未被排除的分格并汇总行程，格内仍未要求整条误差历程一致。
 合成中表示值下降 0.04 K，零滞后下独立端子误差未排除，共用恒偏时
 16 格全排除，允许每秒漂移 0.1 K 后余 14 格。未认证反解舍入或辨识硬件。
+
+## Heating and unloading / 加热与卸载
+
+```sh
+os-physics examples/axial_cycle.json --fields crossings,history/1/inward_W,history/4/compression_N
+```
+
+For piecewise constant baths use axial_cycle with [start_s, K] pairs
+from zero. A switch preserves cell temperatures, pressure and heat.
+Read flux and reconstructed face temperature on the new bath side.
+Keep the axial law above, including reversible pressure heating during
+loading and cooling on release. Use one uniform pressure. This does
+not resolve lateral instability or independent contacts.
+
+Write C for volumetric heat capacity, θ for mean rise and b for the
+threshold rise. Integrate cumulative heat divided by CV,
+
+    q = θ − αp(T₀ + b + p/(2S))/C.
+
+For q>b invert the quadratic on its positive-capacity branch, otherwise
+p=0. Integrate deviations from the mean multiplied by exp(−αp/C).
+Their rates are the same factor times each cell's conductive heating
+rate minus its mean, divided by C. This removes the pressure derivative
+even on unloading. Energy closure follows by construction. The tests
+also compare the original temperature ODE before the bath switch and
+a detached matrix exponential through both switches.
+
+Radau restarts at each switch. Inspect simple roots of its cubic heat
+interpolants, including pairs within one step. The initial state is
+reported in history. Tangencies, roots at step boundaries and near
+coincident events are numerically unresolved. Refine max_step_s and
+rtol separately from cells. At 16 cells the synthetic example enters
+at 3.82981 s, leaves at 6.51990 s and enters again at 12.04028 s,
+reaching 281.41 N at 15 s. These are discrete predictions.
+
+分段恒浴用 axial_cycle，自零时起给出每段开始秒数及浴温 K。切换
+保留格温、压力和累积热量，热流与重建端温取新浴侧。积分总入热除以
+总热容，受压时用有效热容为正的二次方程分支反解温升。各格偏离均温
+的量乘上述指数后积分，消去压力导数。热账由构造闭合。另与换浴前
+原温度方程、全程脱开时矩阵指数比较。各段重启 Radau，检查步内三次
+插值的简单根。切触、步边和极近根无保证。合成 16 格时约 3.830 秒
+接触、6.520 秒脱开、12.040 秒再接触。需分开细化时间和空间，仍为
+均压轴向模型，未含横向失稳与独立多点。

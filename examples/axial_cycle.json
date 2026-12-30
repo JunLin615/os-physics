@@ -1,0 +1,37 @@
+{
+  "kind": "axial_cycle",
+  "source": "Synthetic heating, unloading and reheating",
+  "length_m": 0.02,
+  "area_m2": 0.0001,
+  "E_Pa": 70000000000.0,
+  "alpha_per_K": 2e-05,
+  "conductivity_W_mK": 10,
+  "capacity_J_m3K": 1000000.0,
+  "gap_m": 2e-06,
+  "stiffness_N_m3": 5000000000000.0,
+  "background_W_m2K": 4000,
+  "slope_W_m2K_Pa": 0.01,
+  "initial_K": 300,
+  "times_s": [
+    0,
+    6,
+    7,
+    10,
+    15
+  ],
+  "cells": 16,
+  "bath_steps": [
+    [
+      0,
+      320
+    ],
+    [
+      6,
+      290
+    ],
+    [
+      10,
+      320
+    ]
+  ]
+}
