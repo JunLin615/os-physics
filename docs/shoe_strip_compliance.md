@@ -4902,3 +4902,67 @@ only to the stored modal maps, without those effects or rebalancing.
 用 224 位小数向外舍入并平方 96 次，逐片按中值定理累加。中点报告另在
 同一运动上换回方向时刻，outside 列出超界的段与列。重放含浮点评估和可能
 略出方向区间的时刻。界只针对所存模态映射，不计这些影响及重平衡。
+
+### Work in a moving material frame / 运动材料坐标下的功矩
+
+Use the two coarse insulated reports and their last paths saved above.
+
+```sh
+python -Werror -m benchmarks.shoe_joint_moment ../insulated.json ../shifted.json ../insulated-motion.json ../shifted-motion.json
+```
+
+For speeds −0.01, 0 and +0.01 m/s, integrate the signed length
+platen y minus shoe y minus speed times time since startup against
+both heat shares together. Use the same work distribution for position
+and time within each piece. With chord_inputs, each allocation piece
+now retains bary, the three unnormalized barycentric polynomials
+in ascending powers of leg fraction. Form the material offset N/D
+on the recorded face, including the shoe offset. For its endpoint
+line L, divide each cubic Bernstein coefficient of N−LD by the
+corresponding degree-elevated coefficient of D. Positive denominator
+controls make the ratio a convex combination of these values.
+
+Add this defect range to the extrema of L−vt at the two limits of
+the direction mean time. separate_J_m instead takes the extrema of
+L and −vt independently. Arithmetic uses rationals on stored inputs,
+rounding bounds outwards and representative values to nearest.
+outside lists representative deposits beyond their own joint bounds.
+Keep all time and capacity flags. These conditional bounds assume
+the recorded mass, mean interval, face and support even when the
+capacity check fails. They do not establish that such slip exists.
+
+timing freezes the direction motion and switches to midpoint time.
+feedback then switches to the rebalanced midpoint motion. total
+compares the original and final representatives directly. For each
+common source bin and shoe point split the change in W times mean
+length into mean length across runs times ΔW, and mean W across runs
+times change in mean length. Assign one-sided groups to unmatched.
+sum_abs_group_J_m follows this same order. The centroid term includes
+changes in the distribution within a group. The decomposition cannot
+isolate errors in inherited traction, true work or face selection.
+These are synthetic coarse runs without a spatial error bound.
+
+使用上文两份粗格绝热报告和末路径。输出两体热量之和加权的有符号长度矩
+（焦耳米），长度为压板 y 减鞋 y 再减速度乘自起动时的时间。每片位置与
+时间共用功分布。chord_inputs 另存按段内时间升幂排列的三组未归一重心
+系数 bary。把面上相对材料位置写成 N/D，取端点连线 L。三次 Bernstein
+形式下 N−LD 与 D 对应系数之比的范围包围位置余项，要求分母系数为正。
+在方向均时区间两端取 L−vt 极值再加余项范围，另与分开取极值比较。
+按所存数值有理计算，界向外舍入。outside 列出各自越界片，保留时刻和
+容量告警。即使容量超限也按所存功、面、时段和均时条件计算，不保证滑移可行。
+
+先在方向运动上切换到中点时刻，再换成中点重平衡运动。另直接比较首末。
+同一源格和鞋点的变化拆为两次平均长度乘功差、两次平均功乘长度差，
+单侧组另列，分组绝对值和依此顺序。重心项含组内分布变化。未分离继承
+切应力、真实功或配对误差，也不能据此判断高分辨率精度。
+
+In the analytic return check (`PYTHONPATH=.:tests python -Werror -m unittest test_shoe_joint_moment`),
+the partner reenters halfway through a one-second return. The 0.25 Pa
+cap and 8 Pa/m spring require sticking for 1/32 m after reset and
+2/32 m with carried stress. Over the remaining slip of 3/32 or 2/32 m,
+the moving offset at 0.25 m/s is exactly −0.25 m. Thus the two work
+moments per area are −3/512 and −2/512 J/m.
+
+解析例在一秒回程中途恢复配对。限值 0.25 Pa，刚度 8 Pa/m，重置和继承
+应力分别先黏着 1/32 和 2/32 米，再滑移 3/32 和 2/32 米。以 0.25 m/s
+跟随，偏移恒为 −0.25 米，单位面积功矩分别为 −3/512 和 −2/512 J/m。
