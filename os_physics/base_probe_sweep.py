@@ -50,7 +50,7 @@ def _inverse(n):
     return inverse
 
 
-def _density(vertices, touched, pieces, square, step):
+def _density(vertices, touched, pieces, square, step, endpoints):
     """P1 extrema for arbitrary integrable sensitivity shared by both positions."""
     def weights(face, point):
         nodes, triangle, twice = face
@@ -63,6 +63,7 @@ def _density(vertices, touched, pieces, square, step):
     contrasts = {}
     triangles = []
     ends = []
+    pairs = []
     for face, polygon in zip(touched, pieces, strict=True):
         for point in polygon:
             readings[tuple(weights(face, point))] = point
@@ -79,13 +80,19 @@ def _density(vertices, touched, pieces, square, step):
             if not any(_pieces(common)):
                 continue
             vertices_here = []
+            weights_here = []
             for point in common:
-                delta = tuple(weights(other, point+step)-weights(face, point))
+                a, b = weights(face, point), weights(other, point+step)
+                if endpoints:
+                    weights_here.append((a, b))
+                delta = tuple(b-a)
                 index, _ = contrasts.setdefault(delta, (len(contrasts), point))
                 vertices_here.append(index)
             for j in range(2, len(common)):
                 area = cross(common[0], common[j-1], common[j])/2
                 if area > 0:
+                    if endpoints:
+                        pairs.extend([weights_here[0], *weights_here[j-1:j+1]])
                     triangles.append(dict(area=str(area),
                                           indices=[vertices_here[0], *vertices_here[j-1:j+1]],
                                           uv=[[str(x) for x in p] for p in
@@ -98,10 +105,11 @@ def _density(vertices, touched, pieces, square, step):
                 swept_uv=np.asarray(list(readings.values()), float).tolist(),
                 differences=np.asarray(list(contrasts), float).tolist(),
                 local_uv=np.asarray([v[1] for v in contrasts.values()], float).tolist(),
-                triangles=triangles)
+                triangles=triangles,
+                **(dict(endpoint_weights=np.asarray(pairs, float).tolist()) if endpoints else {}))
 
 
-def sweep(projected, faces, square, profile, sweep_uv, bounded, free_density):
+def sweep(projected, faces, square, profile, sweep_uv, bounded, free_density, endpoints=False):
     """Clip the entire path first, retaining jumps across nonmatching faces."""
     step = _exact(_array(sweep_uv, (2,), "sweep_uv"))
     square = [tuple(map(Fraction, p)) for p in square]
@@ -169,7 +177,7 @@ def sweep(projected, faces, square, profile, sweep_uv, bounded, free_density):
     result = dict(vertices=vertices, weight_controls=weights[:, :, :len(vertices)].tolist(),
                   sweep_uv=step.astype(float).tolist(), degree=n, cuts=[str(x) for x in cuts])
     if free_density:
-        result["density_controls"] = _density(vertices, touched, pieces, square, step)
+        result["density_controls"] = _density(vertices, touched, pieces, square, step, endpoints)
     if bounded:
         result["response_weight_controls"] = weights[:, :, len(vertices):].reshape(
             len(controls), n+1, profile[2].size, len(vertices)).tolist()

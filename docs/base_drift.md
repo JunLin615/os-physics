@@ -7845,3 +7845,37 @@ triangle_mass 顺序同各标量拟合，residuals_m 按窗、探头、区间端
 排列。各轴单独输出仍允许各自密度和时钟，不加组重心限制。合成粗网格
 悬臂用峰均比上限五及 1 mm 重心半径。各轴单独峰差均可低于 15 nm，
 共用拟合欧氏峰差 [28.54,37.52] nm。
+
+### Absolute readings at both positions / 两端绝对示值
+
+```sh
+python -m benchmarks.base_probe_ends --bias-nm 200 |
+  os-physics --analysis base_history - --fields density_groups/pair/retained/minimum_peak_m
+```
+
+For each axis of a density group replace observed_change_m with
+observed_ends_m, two lists of exposure means in m, first at the
+initial aperture then at the translated aperture. These are repeated
+histories with the same base motion, lag initialization and clock.
+They measure motion relative to the base. No free zero is fitted.
+The group stacks the initial gates before the translated gates in
+residuals_m. At each common triangle corner, endpoint_weights stores
+the two P1 weight vectors in that order, including corners that have
+identical differences but distinct indications. The scalar fits still
+use derived differences. Half their lower bounds also bound the joint
+absolute peak from below by the triangle inequality.
+
+With the synthetic rounded inputs, zero bias admits a peak below
+1 nm. Adding 200 nm to both z readings in every gate still admits
+less than 1 nm error in each scalar change fit. The joint peak for
+the original readings now lies between 196.75 and 199.14 nm.
+This checks consistency on one mesh and does not identify the cause.
+
+各轴以 observed_ends_m 替换 observed_change_m，按平移前后顺序给出两组
+相对基座的曝光均值（米）。两次重复相同基座运动、滞后初值与时钟，不拟合
+零位。组 residuals_m 先列初位全部窗，再列末位。公共小三角形每个顶点的
+endpoint_weights 按同序保留两套线性形函数权重，差值相等时仍区分绝对值。
+各标量拟合仍用相减结果，由三角不等式，其下界减半也是组峰差下界。
+合成取整数据无偏时可低于 1 nm。各窗两端 z 均加 200 nm 后，各标量
+差值误差仍可小于 1 nm，原始示值联合峰差为 196.75 至 199.14 nm。
+只核对固定网格相容性，不能判定偏移来源。
