@@ -10279,3 +10279,15 @@ sampled magnitude. These samples give no bound between times.
 选 Ritz 阶次。返回滤波后 A−B 的米制时序，在驱动各折点和 20 ms
 对照五状态矩阵指数与转为双精度的独立 60 位留数。命令均匀取 161 点，
 按绝对值选峰并保留符号，未界定采样之间的峰。
+
+On this grid the full P1 signal peaks at +25.00747 µm at 22.75 ms.
+Ritz 3 and 4 peak at +30.21733 and +30.25461 µm at 26.25 ms.
+Both largest sampled discrepancies occur at the final time of 40 ms.
+Ritz 4 exceeds P1 by 12.66749 µm and Ritz 3 by 123.69 nm there.
+The spot checks on identical modal inputs differ by less than 5.5e−8 pm.
+The common time model does not resolve the large spatial discrepancy.
+
+全模态 P1 在 22.75 ms 采得峰值 +25.00747 µm，Ritz 3 和 4 在
+26.25 ms 为 +30.21733 和 +30.25461 µm。两项最大采样差均在末时
+40 ms，Ritz 4 高于 P1 达 12.66749 µm，高于 Ritz 3 达 123.69 nm。
+同模态抽查的时间解相差小于 5.5e−8 pm，空间差异仍大。
