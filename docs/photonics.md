@@ -1115,3 +1115,51 @@ attempts, including failures. This is a local synthetic candidate.
 不超过 1e−6，从原初值仅重试一次，调整外层雅可比的差分参数。
 保持内层温度步长、收敛容差、成功与残差检查不变。查看 solver_attempts
 中的每次求解。上述合成算例在三档步长均约 1.60958676 W，未证明唯一性。
+
+### Fixed detector and a lower bound on the peak / 固定探头与峰值下界
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.cube_probe
+python -m benchmarks.cube_probe --counts 128 128 64
+# Optional trusted checkout at 0541ccf08b6f969717395d1b1e863b5c5532d0ff and Node
+python -m benchmarks.cube_probe --photonics ../os-photonics
+```
+
+[Photonics input](https://github.com/JunLin615/os-photonics/blob/0541ccf08b6f969717395d1b1e863b5c5532d0ff/examples/cube_conversion.json)
+and [detector](https://github.com/JunLin615/os-photonics/blob/0541ccf08b6f969717395d1b1e863b5c5532d0ff/examples/cube_depth.py).
+The offline synthetic templates in studies/cube_sources.json use unit
+conversion in one region and zero in the other. Allocate 64% of 1 nW to
+the first. The resulting conversion fractions are 0.049286 and 0.330949.
+The optional command runs the other checkout's Node CLI, comparing both
+mapped sources to the same piecewise constant input. Relative infinity
+differences were below 2e−15 with Node 24.22.3.
+
+The bench block spans [−20,60] × [−60,20] × [−20,20] nm. Conductivity
+is 1 W/(m K), the lower z face is at 300 K and all others insulated.
+Compare the mean rise in [−20,20] × [−20,20] × [0,20] nm against
+3.958850306 ± 0.2 mK. Cell-centred finite volumes at 20 and 10 nm give
+4.65754 and 4.26666 mK. Both exclude this split. An independent series
+with 64×64×32 modes gives 4.12936 ± 0.00258 mK, inside the interval.
+In [−20,−10] × [10,20] × [10,20] nm it gives 5.24679 ± 0.01459 mK.
+The peak must be at least the latter box mean. This feasible example
+therefore prevents certifying a 5 mK ceiling.
+
+Use volume-normalized cosine modes laterally and half-integer sine
+modes vertically. Integrate each mode over each source and probe box,
+then divide by the sum of squared wave numbers. For omitted modes that
+sum is at least the smallest first omitted squared wave number L.
+Cauchy–Schwarz and Parseval bound the discarded contribution by
+RMS(source)/(k L sqrt(probe volume fraction)). The radii cover series
+truncation only. They exclude roundoff, optical discretization, material
+uncertainty and any failure of continuum conduction at this scale.
+
+按上游固定版本分别令两区之一完全转热、另一区不转热，保存离线合成
+体热源。1 nW 中第一区占 64%，对应两转换比例约 0.049286、0.330949。
+可选命令用可信检出直接复算两档输入。台架坐标、材料和探头如上，底部
+300 K，其余绝热。20 和 10 nm 有限体积均将此分流排除。独立余弦与半整数
+正弦级数给出探头均温升 4.12936 ± 0.00258 mK，符合观测。另一个固定
+10 nm 立方体均温升 5.24679 ± 0.01459 mK，故有符合观测且超过 5 mK 的
+情形。归一化体积内积下，用首个遗漏波数平方的最小值、热源均方根和
+探头体积分数按上式限制余项。只计级数截断，不含浮点、光学空间离散、
+材料或纳米尺度连续传热假设误差，不是实测。
