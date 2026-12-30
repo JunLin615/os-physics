@@ -10511,7 +10511,44 @@ Ritz 至 p 次。插值得到张量 Bernstein 系数，共同推进其有符号�
 | Ritz p=4 | [−8.773,−6.869] | [68.687,92.806] | [77.429,99.749] |
 
 The two finer spaces still disagree in sign at gate 4 and have
-disjoint estimates at gate 5. For the fixed meshes use `radius_mm`
+disjoint estimates at gate 5. For the single-cell formula use `radius_mm`
 from 0 to 2. At 2 mm the lower square just touches z = 50 mm.
-两较细空间第四窗仍反号，第五窗范围仍分离。固定网格下可设
+两较细空间第四窗仍反号，第五窗范围仍分离。单格公式可设
 `radius_mm` 为 0 至 2，取 2 时下方测区恰触 z = 50 mm。
+
+### Crossing a knot during registration / 定位变化跨过格界
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror - <<'PY'
+from benchmarks.base_probe_aperture_position import study
+print(study("Q3", 2, radius_mm=12., divisions=2))
+PY
+```
+
+The synthetic position study accepts a radius up to 21 mm in each
+direction. Split the shared translation box at each shift where either
+point or an aperture edge meets an interior cell boundary. Within
+each piece a translated integral can have a moving endpoint, so its
+degree can reach four on a cubic mesh. Use degree-four Bernstein
+controls for both sensors on these pieces.
+
+合成位置对照允许两轴各最多 21 mm 的偏移半径。任一点或方形边缘
+触及内格界时切分共同平移区间。分片内平移积分的端点可能移动，
+三次网格的积分结果可达四次，两测区在这些分片上均用四次
+Bernstein 控制系数。
+
+For ±12 mm the Q3 n=2 cuts along z are −10, −8, −6, −4 and −2 mm.
+With two common offset intervals and the same rate error, gate 5
+changes sign between two actual placements. Its estimate is
+[100.46,102.70] pm at (−12,−12) mm and [−105.15,−103.84] pm at
+(+12,−12) mm in (y,z). These are square-minus-point shifts of A−B.
+Gate 4 remains indeterminate on these boxes. The whole-box interval
+[−105.15,424.91] pm on gate 5 need not be attained at either endpoint.
+The prior spatial and rounding limitations still apply.
+
+半径 12 mm 时 Q3 n=2 在 z 平移 −10、−8、−6、−4、−2 mm 处切分。
+共钟偏移分两段，速率误差同上。第五窗 A−B 面减点在实际偏移
+(y,z) = (−12,−12) mm 处估为 [100.46,102.70] pm，在 (+12,−12) mm
+处为 [−105.15,−103.84] pm，两者反号。第四窗未定。第五窗全域估计
+[−105.15,424.91] pm 的端点未必可达，空间和浮点限制同上。
