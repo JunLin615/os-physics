@@ -75,7 +75,7 @@ def _paths(edges, allowed, bits, p, charge=lambda amount: None, bands=None):
                 stack.append(([*history, j], lower, upper))
 
 
-def shared(channels, interval=F(1, 5), work_limit=None, bands=None):
+def shared(channels, interval=F(1, 5), work_limit=None, bands=None, accept=None):
     """One common period. Retain a feasible open interval and missed edges for each phase."""
     data = [_data(n, opts) for n, opts in channels]
     if not data:
@@ -93,6 +93,10 @@ def shared(channels, interval=F(1, 5), work_limit=None, bands=None):
         choices = []
         for index, row in enumerate(data):
             paths = list(_paths(*row, p, charge, None if bands is None else bands[index]))
+            if accept is not None:
+                if len(row[1]) == row[0]:
+                    raise ValueError("path filtering needs at least one required refresh per channel")
+                paths = [path for path in paths if accept(index, path[2] or [])]
             choices.append(paths)
             intervals = sorted(set((lo, hi) for lo, hi, _ in paths))
             common = []
