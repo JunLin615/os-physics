@@ -38,7 +38,10 @@ class Orientation(unittest.TestCase):
         self.assertEqual(result["rows"][-1]["run"]["unresolved"], "lost")
         self.assertEqual(result["effects"]["trace"]["tilt_nrad"], 1)
         self.assertIn("unresolved", result["effects"]["interaction"])
-        for flags in (dict(trace_plane=1), dict(mechanical_plane=3),
+        with patch("benchmarks.fixture_trace_holdout.study", return_value=run(1)) as solve:
+            study(trace_plane=1, mechanical_plane=3)
+            self.assertEqual(solve.call_args.kwargs["cut_plane"], 12)
+        for flags in (dict(trace_plane=0), dict(mechanical_plane=True),
                       dict(mechanical_layers=0), dict(gradient=1)):
             with self.assertRaises(ValueError):
                 study(**flags)

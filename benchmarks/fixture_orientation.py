@@ -1,6 +1,7 @@
 """Cross shoe readout refinement with tetrahedral orientation at fixed stations."""
 import argparse
 import json
+from math import lcm
 
 from .fixture_paired import contrasts
 from .fixture_source import stations
@@ -14,8 +15,9 @@ def study(trace_plane=4, mechanical_plane=1, mechanical_layers=4, gradient=False
         raise ValueError("positive integer counts required")
     points, weights = stations()
     rows = []
+    cut_plane = lcm(4, mechanical_plane, 2*trace_plane)
     for reverse_z in (False, True):
-        rows.extend(compare(cut_plane=2*trace_plane, trace_planes=(trace_plane, 2*trace_plane),
+        rows.extend(compare(cut_plane=cut_plane, trace_planes=(trace_plane, 2*trace_plane),
                             reverse_z=reverse_z, gradient=gradient, max_steps=max_steps,
                             mechanical_plane=mechanical_plane, mechanical_layers=mechanical_layers,
                             probes=points))
