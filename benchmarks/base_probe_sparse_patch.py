@@ -1,0 +1,113 @@
+"""Compare fine Q2 patch windows using sparse modes and residual static compliances."""
+import argparse
+import json
+
+import numpy as np
+from scipy import sparse
+from scipy.sparse.linalg import eigsh, splu
+
+from os_physics.base_response import _check_count
+from os_physics.sensor_log import acceleration_drive
+from .base_factor import _mean
+from .base_matrix import _line
+from .base_probe_mesh import case
+from .base_sync import _propagate
+
+
+def product(x, y, z):
+    return sparse.kron(x, sparse.kron(y, z, format="csr"), format="csr")
+
+
+def assemble(n):
+    if type(n) is not int or n < 1:
+        raise ValueError("positive mesh count required")
+    lines = [_line(k, .1/n) for k in (2*n, n, n)]
+    load = np.array([1.])
+    for d, line in enumerate(lines):
+        skip = int(d == 0)
+        load = np.kron(load, line[0].sum(axis=1)[skip:])
+        lines[d] = [sparse.csr_matrix(a[skip:, skip:], dtype=float) for a in line]
+
+    def grad(i, j):
+        return product(*(g[1] if i == j == d else g[2] if i == d else
+                         g[2].T if j == d else g[0] for d, g in enumerate(lines)))
+
+    laplace = sum(grad(i, i) for i in range(3))
+    k = sparse.bmat([[grad(i, j)+grad(j, i)+(laplace if i == j else 0.)
+                      for j in range(3)] for i in range(3)], format="csc")
+    mass = sparse.kron(sparse.eye(3), grad(None, None), format="csc")
+    read = np.zeros((3, 4*n, 2*n+1, 2*n+1))
+    read[2, -1] = np.outer(_mean(n, .07, .09), _mean(n, .05, .07))
+    return 1200*mass, 480000*k, 1200*np.kron(np.eye(3), load.astype(float)[:, None]), read.ravel()
+
+
+def study(n, count=9, offsets=(0., .01531, .06162)):
+    data = case([2, 1, 1], "")
+    probe = data["relative_probes"]["side"]
+    drive = acceleration_drive(data["times_s"], data["acceleration_logs"], 3)
+    times = np.array(drive["times_s"])
+    tau = probe["readout"]["tau_s"]
+    windows = np.asarray(probe["windows_s"])[None]+np.asarray(offsets)[:, None, None]
+    if not np.all((windows >= times[0]) & (windows <= times[-1])):
+        raise ValueError("delay exceeds drive record")
+    M, K, load, read = assemble(n)
+    if type(count) is not int or not 0 < count < len(read)-1:
+        raise ValueError("need at least two omitted modes")
+    lu = splu(K)
+    inverse = sparse.linalg.LinearOperator(K.shape, matvec=lu.solve, dtype=float)
+    square, modes = eigsh(K, k=count+1, M=M, sigma=0., OPinv=inverse,
+                          v0=np.random.default_rng(42).normal(size=len(read)))
+    _check_count(count, square)
+    modes, square = modes[:, :count], square[:count]
+    if square[0] <= 0:
+        raise ValueError("nonpositive eigenvalue")
+    forcing = -load @ np.asarray(drive["support_m_s2"]).T
+    force = forcing.T @ modes
+    decay = data["mass_per_s"]+data["stiffness_s"]*square
+    area = _propagate(square, read @ modes, force, times, windows.ravel(), decay,
+                      tau, False, integrate=True)
+    means = (np.diff(area.reshape(windows.shape))/np.diff(windows))[:, :, 0]
+    # Remove retained components before the static solve to avoid
+    # subtracting nearly equal scalar compliances.
+    if np.any(forcing[:, 0]):
+        raise ValueError("zero initial drive required")
+    jumps = np.diff(np.diff(forcing)/np.diff(times), prepend=np.zeros_like(forcing[:, :1]))
+    loads = np.column_stack([read, jumps])
+    tail = loads-M @ modes @ (modes.T @ loads)
+    static = lu.solve(tail)
+    inertial = lu.solve(M @ static)
+    lagged = data["mass_per_s"]*inertial+data["stiffness_s"]*static
+    # For each slope jump J the modal particular response is
+    # J*(t-c/lambda)/lambda. Bound the homogeneous initial-data
+    # correction with the undriven oscillator energy.
+    t = np.maximum(windows[..., None]-times[:-1], 0.)
+    step = t+tau*np.expm1(-t/tau)
+    ramp = t*t/2-tau*step
+    extra = ramp @ (read @ static[:, 1:])-step @ (read @ lagged[:, 1:])
+    correction = (np.diff(extra)/np.diff(windows))[:, :, 0]
+    # Split the energy weight using an extra inverse stiffness
+    # on the readout, so the tail norm discounts high frequencies.
+    read_norm = np.sqrt(static[:, 0] @ (M @ static[:, 0]))
+    energy2 = np.sum(tail[:, 1:]*static[:, 1:], axis=0)
+    # lambda^2 times the squared modal amplitude =
+    # J^2*(1/lambda + (c/lambda)^2).
+    acceleration = data["mass_per_s"]*static[:, 1:]+data["stiffness_s"]*splu(M).solve(tail[:, 1:])
+    energy2 += np.sum(acceleration*(M @ acceleration), axis=0)
+    limit = read_norm*np.sqrt(energy2).sum()
+    return dict(n=n, dofs=len(read), count=count, first_Hz=float(np.sqrt(square[0])/(2*np.pi)),
+                offsets_s=list(offsets), predicted_m=means.tolist(), correction_m=correction.tolist(),
+                corrected_m=(means+correction).tolist(), remainder_m=float(limit))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--n", nargs="+", type=int, default=[1, 2, 3, 4])
+    parser.add_argument("--counts", nargs="+", type=int, default=[9, 48])
+    args = parser.parse_args()
+    for n in args.n:
+        for count in args.counts:
+            try:
+                row = study(n, count)
+            except (ValueError, RuntimeError, np.linalg.LinAlgError) as exc:
+                row = dict(n=n, count=count, unresolved=str(exc))
+            print(json.dumps(row, allow_nan=False), flush=True)

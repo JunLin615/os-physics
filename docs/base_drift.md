@@ -1754,3 +1754,40 @@ p=2 through 6. This agreement cannot bound spatial error.
 共用空间特征系。p=6 第二窗最小值 −140.476 µm，比 p=5 低约 53 nm。
 p=2 至 6 的第二窗两极值点两种时间方法差均小于 1e−15 m，仍无法
 约束空间误差。
+
+### Sparse brick check at fixed delays / 固定延迟的稀疏砖单元核对
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.base_probe_sparse_patch --n 3 4 --counts 48 96 128
+```
+
+Use shift-invert Q2 modes on the same 20 mm patch at nominal delay and
+the two p=5 second-window witnesses. For each modal slope jump J in the
+initially zero force, the omitted oscillator has a particular response
+J(t−c/λ)/λ from that knot, with λ the squared angular frequency and c the
+Rayleigh decay coefficient. Apply the filter and integrate this correction
+using static solves after removing the retained loads. The homogeneous
+part cancels the initial particular displacement and velocity. Its energy
+bounds its magnitude by |J|√(1/λ+(c/λ)²)/λ. Cauchy-Schwarz pairs the
+omitted readout coefficients divided by λ with the remaining factors.
+Evaluate both norms by mass and stiffness solves. Sum over jumps. Positive
+lag and window averages preserve this allowance.
+
+At +15.31 ms the corrected 128-mode second windows are −140.07430 and
+−140.26253 µm for 1764 and 3888 coordinates. The 188 nm shift exceeds
+the combined 36 and 48 nm omitted-mode allowances, while the nominal
+shift of 8.5 nm does not. This comparison assumes exact retained
+eigenspaces and solves. It excludes spatial and arithmetic errors.
+
+同一 20 mm 测区取标称延迟及 p=5 第二窗两个极值点，采用稀疏移位求逆
+二次砖模态。初始模态力为零，每次斜率跳变 J 后，舍弃振子的特解为
+J(t−c/λ)/λ，时间从该折点起算，λ 为角频率平方，c 为瑞利阻尼系数。
+移除保留载荷后用静态求解计算特解的滤波及积分修正。齐次部分抵消初始
+特解位移和速度，能量给出幅值界 |J|√(1/λ+(c/λ)²)/λ。测区模态系数除以
+λ 后与剩余因子用柯西不等式配对，利用质量和刚度求解得到两项范数，
+对跳变求和。正滤波和窗均值保持余量。
+
++15.31 ms 时，1764、3888 个自由度保留 128 阶修正后第二窗分别约
+−140.07430、−140.26253 µm。约 188 nm 变化超过 36、48 nm 两项
+余量之和，标称时约 8.5 nm 的变化未超过。假设保留特征子空间与求解
+精确，未计空间与算术误差。
