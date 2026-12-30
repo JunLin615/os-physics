@@ -305,7 +305,7 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
           loads_N=None, gravity_m_s2=(0,0,0), delta_K=None, tractions=(), order=1, foundations=(), prescribed_m=(),
           traction_jump_count=0, force_sections=None, strain_gauges=None, rollers=(), stops=(), midpoint_axes=None, energy_audit=False,
           midpoint_loads_N=(), cell_mean_K=None, cell_variance_K2=None, stop_bounds_depth=None,
-          stop_observations=None, stop_secant_segments=None, stop_gap_errors_m=None):
+          stop_observations=None, stop_secant_segments=None, stop_gap_errors_m=None, cell_covariance_K=None):
     """Stress at centroid or cell average with cell_mean_K. DOFs xyz per node."""
     if stop_gap_errors_m is not None and (
             stop_observations is None or not isinstance(stop_gap_errors_m, list)
@@ -345,13 +345,15 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
         nodes_m, tetrahedra, elastic, material_ids, list(imposed), frame,
         loads_N, gravity_m_s2, delta_K, tractions, order, laws, section_data, stiffness_laws,
         midpoint_loads_N)
-    variance = None
+    variance = covariance = None
+    if cell_covariance_K is not None and (cell_mean_K is None or order != 2):
+        raise ValueError("cell_covariance_K requires quadratic displacement and cell_mean_K")
     if cell_variance_K2 is not None and cell_mean_K is None:
         raise ValueError("cell_variance_K2 requires cell_mean_K")
     if cell_mean_K is not None:
-        if (delta_K is not None or order != 1 or any(law is not None for _, law in laws)
+        if (delta_K is not None or any(law is not None for _, law in laws)
                 or any(law is not None for law in stiffness_laws)):
-            raise ValueError("cell_mean_K requires P1, constant properties and no nodal delta_K")
+            raise ValueError("cell_mean_K requires constant properties and no nodal delta_K")
         if force_sections is not None or strain_gauges is not None or traction_jump_count:
             raise ValueError("cell means alone cannot resolve face tractions or gauges")
         means = np.asarray(cell_mean_K)
@@ -363,11 +365,29 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
             if (variance.shape != means.shape or variance.dtype.kind not in "iuf"
                     or not np.isfinite(variance).all() or np.any(variance < 0)):
                 raise ValueError("provide nonnegative cell_variance_K2 per cell for energy")
-        # P1 has constant strain gradients. Apply the exact thermal load
-        # and retain the mean thermal strain for the stress calculation.
+        if order == 2:
+            covariance = np.asarray(cell_covariance_K)
+            if (covariance.shape != (len(records), 4) or covariance.dtype.kind not in "iuf"
+                    or not np.isfinite(covariance).all()):
+                raise ValueError("P2 needs four finite cell_covariance_K entries per tetrahedron")
+            covariance = covariance.astype(float)
+            limit = 512*np.finfo(float).eps
+            if np.any(abs(covariance.sum(axis=1)) > limit*abs(covariance).sum(axis=1)):
+                raise ValueError("cell_covariance_K must sum to zero on each tetrahedron")
+            explained = 20*(covariance**2).sum(axis=1)
+            if variance is not None and np.any(variance < explained*(1-limit)):
+                raise ValueError("cell_variance_K2 cannot be smaller than the projected variance")
+        # The centroid B is the mean B. For P2 add the covariance
+        # with its affine variation, leaving the recorded strain a mean.
         for j, (ids, B, D, _, V) in enumerate(records):
             strain = means[j]*laws[material_ids[j]][0]
             f[ids] += V*(B.T @ D @ strain)
+            if order == 2:
+                vertices = x[np.asarray(tetrahedra[j])]
+                inv = np.linalg.inv(vertices[1:]-vertices[0]).T
+                grad = np.vstack((-inv.sum(axis=0), inv))
+                correction = np.einsum("i,ijk->jk", covariance[j], _quadratic_B(grad, np.eye(4)))
+                f[ids] += V*(correction.T @ D @ laws[material_ids[j]][0])
             records[j] = (ids, B, D, strain, V)
     if midpoint_axes is not None:
         if edges is None or not isinstance(midpoint_axes,list):
@@ -418,6 +438,10 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
     fields = _fields(frame, x, K, free, records, u, reaction, edges)
     if cell_mean_K is not None:
         fields.update(stress_location="cell_average", cell_mean_K=means.tolist())
+        if covariance is not None:
+            fields["cell_covariance_K"] = covariance.tolist()
+            if variance is not None:
+                fields["unresolved_variance_K2"] = (variance-explained).tolist()
         if variance is not None:
             fields["cell_variance_K2"] = variance.tolist()
     if stops:
@@ -487,7 +511,7 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
         fields["elastic_energy"] = report(
             x,np.asarray(tetrahedra),records,u,material_ids,laws,delta_K,stiffness_laws,
             section_data["external"],reaction,fields.get("foundation_energy_J",0.),
-            stops,fields.get("stop_resultants",[]),cell_variance_K2=variance)
+            stops,fields.get("stop_resultants",[]),cell_variance_K2=variance,cell_covariance_K=covariance)
     return fields
 
 
