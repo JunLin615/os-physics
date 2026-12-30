@@ -1444,3 +1444,49 @@ b+sC/3 suggests adding 10 mJ/K directly to the first bead instead.
 That approximation gives 1.033624 K in the first gate.
 H=0 时直流结果与 C 无关。合成例首支引线增加 30 mJ/K 使远端早窗降温、
 晚窗升温。若按低频展开仅给首珠附加 C/3，远端首窗仍低估约 2.28 mK。
+
+### Separate contact, bead and wire / 区分接触、探头和引线
+
+```sh
+os-physics examples/fin_contact.json
+```
+
+Supply a separate nonloading reading S of the **actual loaded** span
+mean and a simultaneous bead reading B, as their excess ratio S/B.
+Use a DC interval and a harmonic disk [real, imaginary, radius].
+Include calibration and division errors in these inputs. Both B
+denominators must exclude zero. The optional relative timing radius
+in seconds expands only the harmonic disk by its rotation chord.
+Independently bound the axial lead conductance b in W/K. Use one
+uniform lead, no lead side loss, fixed ambient tip and no bead
+heater. Common time shifts of a pair cancel.
+
+独立无扰测量**已加载**区间的平均超温 S，同步读取探头超温 B。
+给出直流比值 S/B 区间和交流比值圆盘 [实部, 虚部, 半径]，已涵盖标定
+和相除误差，两分母均应排除零。可另给相对时间误差秒数，按弦长扩大
+交流圆盘，共同时偏抵消。引线轴向热导 b 需独立给界。仅适用单根均匀
+引线、无侧面漏热、远端恒为环境温度、探头本身无源。
+
+Let D be the DC ratio minus one. Then g=b/D and
+(S/B−1)/D = F(x)+iy, with x=ω C_wire/b, y=ω C_bead/b and
+F(x)=√(ix)coth(√(ix)). Its expansion
+1+Σₙ 2ix/(π²n²+ix), n≥1, has strictly increasing real part
+for x≥0 and imaginary derivative bounded in magnitude by
+Σₙ 2/(π²n²)=1/3. Bisect the real interval, then apply this
+Lipschitz bound from its midpoint in x to constrain y.
+If D straddles zero the scale remains unresolved. Without b,
+scaling all three thermal parameters and b equally preserves the
+ratios. Outer bounds discard correlations and do not prove
+feasibility. Floating-point errors are excluded. Near F=1,
+roundoff in the real part can dominate the inferred wire capacity.
+
+直流比值减一为 D，接触热导 g=b/D。上式级数实部严格递增，按实部
+二分反求 x；在 x 区间中点用虚部导数界 1/3 包络 y。D 跨零时未决。
+缺少 b 时所有热参数同比缩放保持不变。外界忽略相关性，不能证明
+可行，未计浮点误差，F 接近 1 时尤其难反求引线热容。
+
+The synthetic case with b=1±0.01 mW/K, 0.1 Hz and ±0.5 ms
+bounds g to 9.890–10.111 mW/K, bead capacity to 3.873–4.129 mJ/K
+and lead capacity to 29.492–30.513 mJ/K. Generate the nominal
+ratio with g=0.01 W/K, C_bead=0.004 J/K and C_wire=0.03 J/K.
+合成例用上述名义值生成比值。结果未用于实测杆件标定。
