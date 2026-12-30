@@ -83,11 +83,32 @@ def vertices(piece, plane):
     return points[ok, :2]
 
 
-def piece_range(pieces, plane, sensitivity):
+def _mean_points(points, piece, plane):
+    # Taking the mean before evaluating test functions is legitimate
+    # only on a single affine triangle of the refined chart.
+    i, j = np.minimum(points.min(axis=0).astype(int), plane-1)
+    d = points[:, 0]-points[:, 1]-(i-j)
+    if (np.any(points.max(axis=0) > [i+1, j+1]) or d.min() < 0 < d.max()):
+        return points
+    mean = piece["mean"]
+    if mean is None:
+        return points
+    c, r = np.array(piece["centre"]), np.array(piece["radius"])
+    m, w = np.array(mean["centre"]), np.array(mean["radius"])
+    lo, hi = np.maximum(c-r, m-w), np.minimum(c+r, m+w)
+    if np.any(lo > hi):
+        return points
+    box = dict(nodes=piece["nodes"], centre=(lo+hi)/2, radius=(hi-lo)/2)
+    return np.clip(vertices(box, plane), 0., plane)
+
+
+def piece_range(pieces, plane, sensitivity, *, weighted=False):
     """Lower/upper plate contribution to each functional in joules."""
     total = np.zeros((len(sensitivity), 2))
     for index, work, piece in pieces:
         points = np.clip(vertices(piece, plane), 0., plane)
+        if weighted:
+            points = _mean_points(points, piece, plane)
         ij = np.minimum(points.astype(int), plane-1)
         y, z = (points-ij).T
         a = ij[:, 0]+(plane+1)*ij[:, 1]

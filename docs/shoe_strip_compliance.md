@@ -3290,3 +3290,48 @@ work over the moving face. The thermal time grid stays fixed.
 上述二轮重平衡路径上，4、16 次分配的末态中心均不满足原 0.1 nN
 容差。三个包络均不能判定实际分布功是否达标。正反算中心相差低于
 3.37e−16 N。只改变沿移动面分配弦段功的方式，热时间格保持不变。
+
+### Work-weighted time inside a chord / 弦段内做功加权时刻
+
+```sh
+python -Werror -m benchmarks.shoe_partner_force_bound /tmp/live53.json --allocation 4 --work-moments
+```
+
+With allocation_pieces=True one may also request work_moments=True in
+contact_trace.trace. Each positive work record keeps its original box.
+An extra mean field bounds the normalized time within that piece and
+the three work-weighted material coordinates. A missing bound (null)
+keeps the old envelope. Use mean coordinates in test functions only on
+one affine triangle. If the original box crosses a refined crease, the
+benchmark ranges the whole original box.
+
+Let C be the affine friction cap. With trial change b and cap slope s
+over a unit chord, work density is Cg/k, where g vanishes before slip
+and then equals b·n − s for unit traction direction n. The direction
+rotates toward b, so g is nondecreasing and bounded by |b| − s during
+slip. The centroid is at least the cap-weighted centroid. Among measures
+of fixed work with this density limit, saturating the latest possible
+interval maximizes the centroid. To transfer that time bound to a
+rational barycentric coordinate N/D, interpolate the two endpoint ratios
+with L and bound N−LD by its cubic Bernstein coefficients. Use the
+smallest positive lower control bound on D. This assumes the computed
+work amounts and chord law, without certifying quadrature or roundoff.
+
+在 contact_trace.trace 中使用 allocation_pieces=True 时可另设
+work_moments=True。每个正功片段保留原包络，另用 mean 给出片段内
+归一化时刻及三个材料重心坐标的做功加权均值范围。若无法给出则为
+null，沿用原范围。只有在同一仿射三角形内才能用均值坐标求测试函数，
+原包络跨细网格折线时仍按原包络求范围。
+
+设 C 为仿射摩擦上限，单位弦段试应力增量为 b，上限斜率为 s。功密度
+为 Cg/k，滑动前 g 为零，之后为 b·n − s，其中 n 为单位牵引方向。
+n 转向 b，因此 g 非减且滑动时不超过 |b| − s。功重心不早于仅按上限
+加权的重心。固定做功时，从最末时刻反向填满允许密度令重心最晚。
+对有理重心坐标 N/D，以 L 连接两端比值，用三次 Bernstein 系数约束
+N−LD 并以 D 的正控制下界作分母。条件为给定弦段定律和已算功量，
+不认证求积与舍入。
+
+At four allocations per thermal bin this reduces the terminal force
+envelope from 0–486.25 nN to 0–70.49 nN. The 0.1 nN question remains open.
+每热格四次分配时，末态力包络由 0–486.25 nN 收紧至 0–70.49 nN，
+仍不能判定是否满足 0.1 nN。

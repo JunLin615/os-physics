@@ -29,7 +29,7 @@ def bounds(intervals, saved, residual):
 
 
 def study(rows, *, depth=(8, 8), plane=2, plate_plane=2, consistent=True,
-          bins=4, strip_order=6, cuts_m=(1e-5, 2e-5, 3e-5), allocation=1):
+          bins=4, strip_order=6, cuts_m=(1e-5, 2e-5, 3e-5), allocation=1, work_moments=False):
     if not rows or any(r["platen"]["layers"] != 1 or r["platen"]["E_Pa"] != 7e9
             or r["platen"]["nu"] != .25 or r["shape"] != [1, 1, 1]
             or np.shape(r.get("cell_means_K")) != (12,) for r in rows):
@@ -38,7 +38,7 @@ def study(rows, *, depth=(8, 8), plane=2, plate_plane=2, consistent=True,
     residual = rows[-1]["residual_N"][-1]
     thermal, pieces = {}, {}
     settings = dict(depth=depth, plane=plane, plate_plane=plate_plane, consistent=consistent,
-                    bins=bins, strip_order=strip_order, cuts_m=cuts_m, allocation=allocation)
+                    bins=bins, strip_order=strip_order, cuts_m=cuts_m, allocation=allocation, work_moments=work_moments)
     faces({"path": rows}, thermal_capture=thermal, piece_capture=pieces, **settings)
     bank = thermal["path"]
     bank.pop("history")
@@ -51,11 +51,16 @@ def study(rows, *, depth=(8, 8), plane=2, plate_plane=2, consistent=True,
     centre = (gain*q).sum(axis=(1, 2))
     fixed = (gain[:, :, :-m]*q[:, :-m]).sum(axis=(1, 2))
     ranges = fixed[:, None]+piece_range(pieces["path"], plate_plane, gain[:, :, -m:])
-    return dict(inputs=settings, heat_residual_J=error, saved_residual_N=residual,
+    result = dict(inputs=settings, heat_residual_J=error, saved_residual_N=residual,
                 forward_difference_N=float(abs(weights @ T[-1]-centre).max()),
                 centre_change_N=(centre-saved).tolist(), load_change_N=(ranges-saved[:, None]).tolist(),
                 centre_residual_N=bounds(np.column_stack((centre, centre)), saved, residual),
                 possible_residual_N=bounds(ranges, saved, residual))
+    if work_moments:
+        weighted = fixed[:, None]+piece_range(pieces["path"], plate_plane, gain[:, :, -m:], weighted=True)
+        result.update(weighted_change_N=(weighted-saved[:, None]).tolist(),
+                      weighted_residual_N=bounds(weighted, saved, residual))
+    return result
 
 
 if __name__ == "__main__":
@@ -63,6 +68,7 @@ if __name__ == "__main__":
     parser.add_argument("history")
     parser.add_argument("--allocation", type=int, default=1)
     parser.add_argument("--bins", type=int, default=4)
+    parser.add_argument("--work-moments", action="store_true")
     parser.add_argument("--lumped", dest="consistent", action="store_false")
     args = vars(parser.parse_args())
     with open(args.pop("history"), encoding="utf-8") as stream:
