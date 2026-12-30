@@ -1812,3 +1812,34 @@ in the order above. These are not separate equilibrium solutions.
 核对所有响应列。各项分别通过精确参考刚度求位移，力与位移均核对原求解
 项之和。solve_peak_N 给各项自由坐标残差绝对峰值。solve_stages 从 load
 起依次累加，给出单向探头读数，各中间状态未重新平衡。
+
+### Refinement at fixed stiffness / 固定刚度下迭代改进
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.guide_ritz_errors --refine
+```
+
+Under refinement, bank is the original weighted response. Each list
+starts with a single direct solve of the assembled load using the same
+factor. Then take three corrections. Form f − Hu exactly for binary and
+accumulated, convert the residual to binary64 and solve with the fixed
+factor. Round the updated displacement to binary64 for binary. For
+accumulated keep the sum of the represented corrections as a rational.
+For reference keep that sum but use the analytic reference stiffness and
+load for the residual. residual_N reports the maximum absolute component
+of the respective residual. Face means use rational integration.
+
+In this synthetic tangent control even tiny nonzero positive errors
+activate cells. In the NumPy 2.6.0 / SciPy 1.18.1 run the reference
+residual dropped from about 2.1e−30 to 2.4e−44 N between corrections
+one and two while the active count rose from 43 to 133. The force fell
+from about 1.6e−31 to 6.7e−45 N. A vanishing residual does not settle
+the pressure center at zero load, where the center is undefined.
+
+bank 是原响应列加权结果。三列历程均从同一因子直接求解已组装的载荷
+开始，随后改进三次。binary 及 accumulated 用有理数计算 f − Hu，转双
+精度后以固定因子求修正量。前者每步将位移舍入到双精度，后者精确
+累加修正量。reference 同样精确累加，但残差用解析刚度及载荷计算。
+residual_N 是相应残差分量的绝对峰值，格均值用有理数复算。上述合成
+相切例中参考残差与力均下降时，活动格数反从 43 增至 133。零力时
+压力中心无定义，不应从小残差推断位置可靠。

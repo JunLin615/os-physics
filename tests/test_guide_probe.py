@@ -90,3 +90,28 @@ class GuideProbe(unittest.TestCase):
         for bad in ([[1]], [[1,2],[3]], [[1,2],[3,float("inf")]]):
             with self.assertRaises(ValueError):
                 probe_changes(1,1,[[0,0],[0,0]],dict(stage=bad))
+
+    def test_refinement_rounding(self):
+        from benchmarks.guide_ritz_errors import refinement
+        # Unit preconditioner, exact load half an ulp above unity.
+        factor = (np.eye(1), False)
+        matrix = np.array([[Q(1)]], dtype=object)
+        rhs = np.array([Q(1)+Q(1,2**53)], dtype=object)
+        def observe(u):
+            return dict(x=u[0])
+        args = (factor,matrix,rhs,[1.],observe)
+        rounded = refinement(*args)
+        exact = refinement(*args,accumulate=True)
+        self.assertEqual([v["x"] for v in rounded],[1]*4)
+        self.assertEqual([v["residual_N"] for v in rounded],[2.**-53]*4)
+        self.assertEqual(exact[1]["x"],rhs[0])
+        self.assertEqual(exact[-1]["residual_N"],0.)
+
+    def test_refinement_coupling(self):
+        from benchmarks.guide_ritz_errors import refinement
+        # The upper factor [[1,1],[0,1]] gives the exact integer solve.
+        matrix = np.array([[Q(1),Q(1)],[Q(1),Q(2)]],dtype=object)
+        result = refinement((np.array([[1.,1.],[0.,1.]]),False),matrix,
+                            np.array([Q(3),Q(4)]),[-1.,1.],lambda u:dict(x=tuple(u)))
+        self.assertEqual(result[1]["x"],(2,1))
+        self.assertEqual(result[1]["residual_N"],0.)
