@@ -33,7 +33,7 @@ def _ramp(z):
     return result
 
 
-def _system(a, b, duration_s, wave_rad_m, speed_m_s, divisions):
+def _system(a, b, duration_s, wave_rad_m, speed_m_s, divisions, *, separated=False):
     if (type(divisions) is not int or divisions < 1 or not 0 < duration_s < math.inf
             or not 0 <= wave_rad_m < math.inf or not math.isfinite(speed_m_s)):
         raise ValueError("positive divisions and duration, finite wave and speed required")
@@ -46,7 +46,8 @@ def _system(a, b, duration_s, wave_rad_m, speed_m_s, divisions):
     front = [0, len(ka)]
     jump = np.zeros(len(K))
     jump[front] = [1., -1.]
-    K += np.outer(jump, jump)/total
+    if not separated:
+        K += np.outer(jump, jump)/total
     return K, M, front, np.array([b[3]/total, a[3]/total])
 
 
