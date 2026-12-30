@@ -31,3 +31,16 @@ class UnknownTrigger(unittest.TestCase):
         self.assertIn("witnesses", study(0., .0001))
         with self.assertRaises(ValueError):
             study(-1.)
+
+    def test_after_fall(self):
+        self.assertTrue(study(3.6e-9)["separated"])
+        self.assertIn("witnesses", study(3.7e-9))
+        run, = request()["options"]["companions"]
+        record = run["record"]
+        record["windows_s"][-1] = [[.018, .020], [0., .0005]]
+        def read():
+            return fit_windows(**run, mean_s=.003, spread_s=.001, weight=.75)["responses"][-1]
+        low, high = read()
+        for t, h, endpoint in ((.018, 0., 1), (.020, .0005, 0)):
+            record["windows_s"][-1] = [[t, t], [h, h]]
+            self.assertEqual(read()[endpoint], (low, high)[endpoint])

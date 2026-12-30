@@ -343,8 +343,13 @@ def _window_shapes(windows, mean_s, spread_s, weight, rise_s, initial_fractions,
 
             left, right = read(a, u), read(b, v)
             early, late = tail(a, u), tail(b, v)
-            shapes.append((max(0., _bounds(left+late)[0]), min(1., _bounds(right+early)[1])))
             x, y = _bounds(left+early), _bounds(right+late)
+            if pulse_s is not None and F(a) >= F(pulse_s)+F(rise_s):
+                # Once the input vanishes each nonnegative state decays.
+                # Both later starts and longer windows lower the mean.
+                shapes.append((max(0., y[0]), min(1., x[1])))
+            else:
+                shapes.append((max(0., _bounds(left+late)[0]), min(1., _bounds(right+early)[1])))
             inside.append((F(min(x[1], y[1])), F(max(x[0], y[0]))))
             continue
 
