@@ -2,6 +2,7 @@
 import numpy as np
 
 from .fixture_mass_front import pieces
+from .fixture_mass_power import endpoint, integrate
 from .fixture_pressure import _children
 from .fixture_transfer import SIZE
 
@@ -51,7 +52,8 @@ def exposure(history, gate, traces, velocities, basis, blocks, gain, depth):
     output = {}
     for name in ("baseline", "damped"):
         output[name] = dict(mean_active_m2=np.zeros(2), mean_advancing_m2=np.zeros(2),
-                            velocity_m_s=np.array([np.inf, -np.inf]), speed_error_m_s=0.)
+                            velocity_m_s=np.array([np.inf, -np.inf]), speed_error_m_s=0.,
+                            integrated=np.zeros((2, 2)))
     count = 0
     for record, u, du, v, dv in zip(history, *traces, *velocities, strict=True):
         start, end, _, _, (p, e, q, z) = record
@@ -65,6 +67,11 @@ def exposure(history, gate, traces, velocities, basis, blocks, gain, depth):
             position = blocks+ranges(basis, motion, gain*displacement_error)
             velocity = ranges(basis, speed, gain*velocity_error)
             active, advancing = areas(position, velocity, depth)
+            row["integrated"] += overlap*integrate(position, velocity, depth)[2:]
+            if count == 1:
+                row["first"] = endpoint(basis, blocks, motion, gain*displacement_error,
+                                        (gate[0]-start)/(end-start), depth)
+            row["edge"] = (motion, gain*displacement_error, (gate[1]-start)/(end-start))
             weight = overlap/(gate[1]-gate[0])
             row["mean_active_m2"] += weight*active
             row["mean_advancing_m2"] += weight*advancing
@@ -74,6 +81,10 @@ def exposure(history, gate, traces, velocities, basis, blocks, gain, depth):
     if count == 0:
         raise ValueError("empty exposure")
     for row in output.values():
+        difference = endpoint(basis, blocks, *row.pop("edge"), depth)-row.pop("first")[:, ::-1]
+        integrated = row.pop("integrated")
+        row["force_change_N"], row["stored_change_J"] = difference
+        row["integrated_rate_N"], row["integrated_power_J"] = integrated
         for key, value in row.items():
             if isinstance(value, np.ndarray):
                 row[key] = value.tolist()
