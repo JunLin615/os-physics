@@ -69,3 +69,68 @@ E=M−P 分别对应保留与遗漏部分。对初温表 T 计算 tr(Tᵀ A T B)
 合成例五次时，首段混合应变均方根约 1.55×10⁻⁹。z 偏移首段约 −314 至
 −55 微米，末段约 +106 至 +234 微米，全程约 +4 至 +175 微米。
 限此精确初温与扩散率。早前不确定初温案例的未决结果保留。
+
+## Between measurements / 测点之间
+
+```python
+from pathlib import Path
+import json
+from os_physics import solve
+case = json.loads(Path("examples/guide_section.json").read_text())
+box = [[1.8e-5,2.2e-5],[.95e-5,1.05e-5]]
+errors = dict(node_K=[[2e-5]*3]*2, yy_K_m2=[[.5,.5]], zz_K_m2=[[2.,20.]])
+for n,e in ((1,None),(4,None),(8,None),(16,None),(4,errors)):
+    result = solve(dict(case, diffusivity_range_m2_s=box,
+                        diffusivity_panels=n, section_error=e))
+    print(n, result["offset_m"][1], result["intervals"][0]["offset_m"][1])
+```
+
+Supply positive diffusivity intervals for y and z containing the nominal
+values. Use the minimum rates for mixed modes and omitted blocks. Keep
+the nominal gradient history fixed. For pure modes subdivide each
+diffusivity interval into diffusivity_panels equal parts (default four).
+On each [a,b] integrate the residual at both ends using the nominal
+surrogate. Its chord has RMS no larger than the greater endpoint RMS.
+For a mode of starting amplitude B, put x=(nπ/W)²(t−t₀). The second
+derivative in diffusivity D is B x² exp(−Dx). Bound the interpolation
+error by (b−a)²/8 times its maximum magnitude, attained at a with x
+clipped from 2/a to the time step. Combine mode corrections by
+orthogonality. This covers the full interval between evaluations.
+
+section_error takes absolute temperature errors node_K at each grid
+point and bounds yy_K_m2, zz_K_m2 on the two pure second derivatives
+within each cell. These must also hold along cell edges. On fractional
+cell coordinates u,v bound the absolute field error by bilinear
+interpolation of the four node bounds plus
+
+    [M_y Δy² u(1−u) + M_z Δz² v(1−v)]/2 .
+
+Apply the two one-dimensional interpolation inequalities in succession.
+Integrate this envelope and its square by three-point tensor Gauss.
+Optionally cap the mean error with an independent mean_K. The mean
+persists while the zero-mean remainder decays at least as quickly as the
+slowest nonconstant mode. Add this strain allowance as section_error_rms.
+
+For the synthetic case without initial error the full z lower estimate
+in nm is about −625, −16, +9 and +15 at 1,4,8 and 16 panels respectively.
+The small positive estimates exclude rounding and other input uncertainty.
+The stated 20 µK node bounds with curvature give [−13.58,+193.87] µm at
+four panels, while the first step remains negative. No physical direction
+is established by the positive estimates alone.
+
+按 y,z 给包含标称值的正扩散率区间。混合项和尾项用下限，保持标称
+梯度历程不变。纯轴项各等分 diffusivity_panels 段，默认四段。
+每段 [a,b] 两端按同一替代场积分残差，弦线均方根不超过两端较大值。
+模态初始幅值 B，令 x=(nπ/W)²(t−t₀)，对扩散率 D 的二阶导为
+B x² exp(−Dx)。最大绝对值取 D=a，x 取 2/a 截至该时间段。
+乘 (b−a)²/8 得插值余项，按正交性合并各模态，覆盖整个子区间。
+
+section_error 中 node_K 为各节点绝对温差误差，yy_K_m2、zz_K_m2 是各格
+两个方向二阶偏导绝对上界，边上也应适用。按格内相对坐标 u,v 逐轴应用
+一维插值不等式，得四节点界双线性插值加上式。用三点张量高斯积分包络和
+平方，另有独立平均误差界时可给 mean_K。均温误差保持，其余按最慢非常数
+模态限制衰减，增加应变项 section_error_rms。
+
+无初温误差时，合成全程 z 下界在 1、4、8、16 段时约 −625、−16、+9、
++15 纳米。微小正值未含浮点及其他输入误差。按上述节点 20 微开与曲率界，
+四段为 [−13.58,+193.87] 微米，首段仍负。不据微小正值确定物理方向。
