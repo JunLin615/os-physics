@@ -22,9 +22,9 @@ def trace_basis(active, R):
     return np.linalg.qr(scaled.T, mode="reduced")[0]
 
 
-def rates(result, steps=(.001, .0001)):
+def rates(result, steps=(.001, .0001), *, case=None, lighting=illuminate, sectors=None):
     order = result["order"]
-    case, _, _, _, _, active, _, H, C, free = setup(result["n"], result["depth"], order)
+    case, _, _, _, _, active, _, H, C, free = setup(result["n"], result["depth"], order, case=case)
     body = case["structure"]
     nodes = free[active]
     if not np.array_equal(nodes, result["active_nodes"]):
@@ -37,7 +37,7 @@ def rates(result, steps=(.001, .0001)):
     def heat(d):
         T = np.full(len(R), 300.)
         T[free] += d
-        _, points, w, a, samples = illuminate(case, R @ d, T, result["incident_W"], order=order)
+        _, points, w, a, samples = lighting(case, R @ d, T, result["incident_W"], order=order)
         if not points:
             raise ValueError("beam missed")
         ids, b, report = transfer._project(points, body["nodes_m"], case["triangles"], 1e-9)
@@ -80,6 +80,8 @@ def rates(result, steps=(.001, .0001)):
                 # At fixed geometry and temperature the optical load scales
                 # with incident power. Geometry feedback is already in A.
                 entry = row["rates"][-1]
+                if sectors is not None:
+                    entry["sectors"] = sectors(A-H, C, H, action)
                 try:
                     rhs = load/result["incident_W"]
                     tangent = np.linalg.solve(H-A, rhs)
