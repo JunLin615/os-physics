@@ -1415,3 +1415,39 @@ initial_K，时间从零重新计。锚点经旧基和新基变换，包含开�
 换网格插值。上述合成 27 节点例在滑动、开离平移、再接触后分别换基
 重启并重排面序，与连续求解的法压和剪应力差均小于 1e−7 Pa，仅核对
 离散解接续。
+
+## Heat during separation / 开离段返热
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_release --steps 1 2 4 8 16
+```
+
+Use `slip_rule="release"` for fixed material pairs without rail or restart.
+Only a positive pressure followed by zero changes the endpoint rule.
+Interpolate effective gap and relative tangent linearly, stopping at zero
+gap. With u going from 0 to 1 over this closed part, the Coulomb cap
+is C(1−u) and the elastic trial is s + ub, b = −kt Δtangent. The first
+outward intersection gives slip onset. For the returning shear direction
+n, c = n·b/|b| satisfies dc/dx = (|b|/C)(1−c²), x = −log(1−u).
+Integrate (C + |b|c)/kt for slip and weight it by C(1−u) for loss per
+area. Only loss enters the step-averaged friction source. The final
+anchor follows free travel. Endpoints can miss intermediate events.
+Keep the same partners, inspect pair_limit_m and refine the actual steps.
+
+For synthetic 27-node withdrawal at four steps per leg the last closed
+samples together store 0.182 µJ. The opening portions dissipate 0.288 µJ
+because relative tangential motion also does work. Withdrawal loss including
+still-closed steps at 2, 4 and 8 steps is 2.708, 1.933 and 2.471 µJ.
+The assumed 2 µm pair limit is illustrative. Time accuracy remains unresolved.
+
+固定材料配对可用 `slip_rule="release"`，不含轨道或重启。仅对法压从正到零
+的步修改端点法。有效间隙和相对切向位移按直线变化，积分至零间隙。
+闭合段归一时间 u 从零到一，摩擦上限 C(1−u)，弹性试算剪应力 s + ub，
+b 为切向位移增量乘以负切向刚度。取首次向外穿越作为起滑点。返回剪应力
+方向与 b 的夹角余弦 c 按上式演化。积分 (C + |b|c)/kt 得滑移长度，
+再按摩擦上限加权得单位面积耗散。仅耗散按整步均摊返热，开离后自由
+运动重置锚点。端点可能漏掉中间事件，须确认配对、检查 pair_limit_m 并细化。
+
+合成 27 节点每段四步，各点末次闭合储能合计 0.182 µJ，开离步耗散
+0.288 µJ，相对切向运动也做功。每段 2、4、8 步含仍闭合步的撤离总耗散
+为 2.708、1.933、2.471 µJ。配对限值 2 µm 仅作示例，时间精度未决。
