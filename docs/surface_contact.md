@@ -1620,3 +1620,37 @@ diagonal swap checks frame consistency.
 10 mm 方块固定切向位移卸载，原耗散 25 µJ 加释放 12.5 µJ。半方块接收且
 部分换对时依次为 3.125、15.625、18.75 µJ。另以全覆盖换对角线前后
 分别斜向卸载检查坐标一致性。
+
+### Bending and spin in a material chart · 材料坐标中的弯折和自转
+
+```sh
+python -m unittest discover -s tests -p test_contact_transport.py
+```
+
+`os_physics.contact_history.transport(old_m, new_m, old_xyz_m, new_xyz_m,
+old_axes, new_axes, old_pairs, new_pairs, state, kt_Pa_m)` uses the same
+planar metric chart, local two-axis rows and state as `remap`. Supply the
+three corresponding bench vertices per triangle at each end (m). For
+each facet solve ΔUV B = ΔXYZ and require BBᵀ = I. A local traction row
+maps through its chart axes and B. Material directions specify spin even
+when the normal is unchanged or reversed. This is prescribed co-rotation
+without slip, unloading, stretch or inferred partner changes. Callers
+must supply physically compatible embeddings and pair identities.
+The routine checks each facet, not global continuity or self-intersection.
+
+The returned `triangles_xyz_m`, `axes_xyz` and `shear_xyz_Pa` follow
+the retained intersections. Original planar totals stay in chart coordinates.
+The two retained xyz resultants can differ under bending. Inspect `excluded`
+for each unmatched old state and its changed/outside area weights. Its
+source geometry is provenance only. Never add the whole parent area again.
+Synthetic checks include a diagonal swap, a right-angle fold and return,
+an in-plane spin and a normal reversal. A 1% stretch is rejected.
+
+沿用 remap 的等距平面材料坐标、局部二维基和历史，另给两端逐片对应的三个
+实验台顶点（m）。解上式并检查逐片等距，局部牵引经材料基再乘 B 变到三维。
+材料方向决定自转，法向不变或反向也可用。仅按给定运动共转，不推断滑移、
+卸载、拉伸或新配对。调用方须保证嵌入相容和材料身份，未检验整体连续或自交。
+输出交片的实验台顶点、基和剪应力。原平面合量仍在材料坐标，弯折前后保留区
+的三维合力可以不同。excluded 保存未匹配旧状态和换对、范围外面积，来源三角形
+只供追溯，不能再累加完整母片。合成核对包括换对角线、直角折叠还原、面内自转
+和法向反向，拉伸 1% 被拒绝。

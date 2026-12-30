@@ -148,3 +148,51 @@ def _checkpoint(pair, axes, frame, positions, normals, area, params, nodes, temp
     restored = np.empty_like(normals)
     restored[order] = (anchor @ (old @ basis.T)) @ basis
     return record, restored, u.ravel().copy(), loss.copy()
+
+
+def _embedding(chart, coordinates):
+    """Lift row vectors in a metric material chart into the bench frame."""
+    xyz = np.asarray(coordinates, float)
+    if xyz.shape != (len(chart), 3, 3) or not np.isfinite(xyz).all():
+        raise ValueError("expected three finite xyz vertices per material triangle")
+    rows = np.linalg.solve(chart[:, 1:]-chart[:, :1], xyz[:, 1:]-xyz[:, :1])
+    if not np.allclose(rows @ rows.transpose(0, 2, 1), np.eye(2), atol=1e-12, rtol=0.):
+        raise ValueError("material transport requires isometric triangles without stretch")
+    return xyz, rows
+
+
+def transport(old_m, new_m, old_xyz_m, new_xyz_m, old_axes, new_axes, old_pairs,
+              new_pairs, state, kt_Pa_m, tolerance=1e-10):
+    """Co-rotate history through isometric bending and spin with a shared material chart.
+
+    old_axes and new_axes are local row bases in the chart as in remap.
+    Corresponding xyz vertices prescribe each material triangle's orientation.
+    """
+    row = remap(old_m, new_m, old_axes, new_axes, old_pairs, new_pairs, state, kt_Pa_m, tolerance)
+    old, new = np.asarray(old_m, float), np.asarray(new_m, float)
+    origin, u = _embedding(old, old_xyz_m)
+    destination, v = _embedding(new, new_xyz_m)
+    src, dst = row["source"], row["target"]
+    cells = np.asarray(row["triangles_m"]).reshape(-1, 3, 2)
+    lifted = destination[dst, :1]+(cells-new[dst, :1]) @ v[dst]
+    old_basis = np.asarray(old_axes, float) @ u
+    new_basis = np.asarray(new_axes, float) @ v
+    stress = np.einsum("ni,nij->nj", np.asarray(state["shear_Pa"], float), old_basis)
+    rotated = np.einsum("ni,nij->nj", np.asarray(row["state"]["shear_Pa"]).reshape(-1, 2),
+                        new_basis[dst])
+    weights = np.asarray(row["areas_m2"])
+    row.update(triangles_xyz_m=lifted.tolist(), axes_xyz=new_basis[dst].tolist(),
+               shear_xyz_Pa=rotated.tolist(), retained_old_force_xyz_N=(weights @ stress[src]).tolist(),
+               retained_new_force_xyz_N=(weights @ rotated).tolist())
+    # Archive excluded source states with their separate weights. Source
+    # triangles are provenance, not a second mesh to advance in parallel.
+    row["excluded"] = []
+    for i, (changed, outside) in enumerate(zip(row["changed_pair"]["source_area_m2"],
+                                                row["outside"]["source_area_m2"])):
+        if changed or outside:
+            row["excluded"].append(dict(
+                source=i, pair=old_pairs[i], changed_area_m2=changed, outside_area_m2=outside,
+                source_triangle_m=old[i].tolist(), source_xyz_m=origin[i].tolist(),
+                axes_xyz=old_basis[i].tolist(), shear_xyz_Pa=stress[i].tolist(),
+                slip_m=float(state["slip_m"][i]), dissipated_J_m2=float(state["dissipated_J_m2"][i])))
+    return row
