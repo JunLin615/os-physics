@@ -3671,3 +3671,26 @@ initial orderings and reports null if the intervals never meet.
 未设目的点容量或逐点位移限值。每段两、四、八步时，曝光首次相接的
 平均距离为 332.09、293.73、267.93 µm。该距离描述热量重新分配，
 不能解释为垫块实际行程。检查两种初始顺序，始终分开时返回空值。
+
+`relocation_profile(..., support=mask)` restricts both timing and
+destinations by a Boolean array shaped like the sensitivities. Each
+positive source must have an admissible substep. In the strip study
+`supported` admits a nodal basis function when any adjacent triangle
+has positive pressure at any vertex at either end of that thermal step.
+This checks for contact over some area and time under the prescribed
+affine ramps, even for nodes on the open side. It permits heating an
+entire node without the other nodal shares of the same contact point.
+
+At four steps per bin 142 and 166 of 216 node-step pairs remain.
+First overlap moves from 25.90565% to 25.90593%. The distance result
+stays at 293.73 µm. Keep both relaxations separate from actual friction
+heat distributions and from the material pairing check.
+
+布尔掩码与灵敏度数组同形，限制时间及目的节点。正输入至少有一个可用
+热步，否则未决。若相邻三角形在热步任一端点有任一顶点压力为正，
+则该节点的基函数在本步有接触支撑，即使节点本身开离。此条件仍可把
+热量集中到单一节点，未强制同一接触点的其余形函数分配。
+
+每段四步时，两路径分别保留 216 个节点与热步组合中的 142、166 个。
+首次重叠由 25.90565% 变为 25.90593%，平均距离仍为 293.73 µm。
+两种松弛都未验证实际摩擦发热或材料配对。
