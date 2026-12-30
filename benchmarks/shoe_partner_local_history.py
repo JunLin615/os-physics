@@ -12,42 +12,70 @@ from os_physics.pair_heat import _extreme
 from os_physics.slip_work import _interval
 from .shoe_partner_common_heat import stripes
 from .shoe_partner_depth import body
-from .shoe_partner_temperature import clipped
+from .shoe_partner_face import chart, hat, piece_basis, split_contact
 
 
-def responses(rows, depth):
-    """Endpoint corner mean and right-minus-left response on each body."""
-    yz = np.asarray(rows[0]["yz_m"])
-    C1, K1, left = body(yz, depth, True, True)
-    C2, K2, right = body(yz, depth, False, True)
+def responses(rows, depth, plane=1, contact_steps=1):
+    """Map each substep source to every remaining end-of-leg observation."""
+    ref, _ = chart(rows, plane)
+    yz = ref[0]["yz_m"]
+    C1, K1, left = body(yz, depth, True, True, plane)
+    C2, K2, right = body(yz, depth, False, True, plane)
     C = block_diag(C1, C2)
     ids = np.r_[left, right+len(C1)]
-    # One averaged conductance per leg. All legs together last 2 ms.
-    dt = .002/(len(rows)-1)
+    n = len(rows)-1
+    dt = .002/n
+    contact = split_contact(rows, dict(dt=dt, source=np.zeros(n)),
+                            plane, plane, contact_steps)["contact"]
     probe = np.zeros((5, len(C)))
-    for i, side in enumerate((ids[:4], ids[4:])):
-        probe[2*i, side] = .25
-        probe[2*i+1, side] = [-.5, .5, -.5, .5]
+    for i, side in enumerate((left, right+len(C1))):
+        corners = side[[0, plane, -plane-1, -1]]
+        probe[2*i, corners] = .25
+        probe[2*i+1, corners] = [-.5, .5, -.5, .5]
     probe[-1] = C.sum(axis=0)
-    bank = []
+    bank = [[] for _ in range(n)]
     future = np.zeros((0, len(C)))
-    for j in reversed(range(1, len(rows))):
+    for j in reversed(range(len(contact))):
         K = block_diag(K1, K2)
-        K[np.ix_(ids, ids)] += .01*clipped(rows[:j+1], 4)
+        K[np.ix_(ids, ids)] += contact[j]
         rates, U = eigh(K, C)
-        z = -dt*rates
-        modal = np.vstack((probe, future)) @ U
-        bank.append((z, U[ids], modal))
+        z = -(dt/contact_steps)*rates
+        if (j+1) % contact_steps == 0:
+            future = np.vstack((probe, future))
+        modal = future @ U
+        bank[j//contact_steps].insert(0, (z, U[ids], modal))
         future = (modal*np.exp(z)) @ U.T @ C
-    return bank[::-1]
+    return bank
 
 
-def contribution(bank, shape, piece, resolution=4):
+def substeps(bank, shape, piece, resolution, plane):
+    """A stroke can straddle switches. Enclose its mass once, over the union."""
+    a, b = piece["fraction"]
+    n = len(bank)
+    bounds = []
+    for j, state in enumerate(bank):
+        lo, hi = max(0., n*a-j), min(1., n*b-j)
+        if hi > lo:
+            bounds.append(contribution(state, shape, dict(piece, fraction=[lo, hi]),
+                                       resolution, plane))
+    if not bounds:
+        raise ArithmeticError("stroke outside its leg or below time resolution")
+    data = np.array(bounds)
+    return np.column_stack((data[:, :, 0].min(axis=0), data[:, :, 1].max(axis=0)))
+
+
+def contribution(bank, shape, piece, resolution=4, plane=1):
     z, surface, modal = bank
     # The actual shoe point and each possible platen partner deposit
     # simultaneously. Share equally. Minimize and maximize over the
     # admissible barycentric simplex at each time endpoint.
-    pairs = .5*(shape @ surface[:4]+surface[4:][piece["nodes"]])
+    if plane == 1:
+        pairs = .5*(shape @ surface[:4]+surface[4:][piece["nodes"]])
+    else:
+        ids, weights = piece_basis(piece, plane)
+        m = len(shape)
+        partner = np.einsum("ij,ijk->ik", weights, surface[m:][ids])
+        pairs = .5*(shape @ surface[:m]+partner)
     a, b = piece["fraction"]
     # Use shorter panels for recent heat where fast modes have not
     # decayed. The panel placement changes no stroke mass.
@@ -59,25 +87,28 @@ def contribution(bank, shape, piece, resolution=4):
     decay = np.exp((1-knots[:, None])*z)
     curvature = (np.maximum(decay[1:], decay[:-1])*(z*z*abs(pairs).max(axis=0))) @ abs(modal.T)
     error = np.diff(knots)[:, None]**2/8*curvature
-    centre, radius = piece["centre"], piece["radius"]
-    lo, hi = np.maximum(0., centre-radius), np.minimum(1., centre+radius)
     grid = (pairs[:, None, :]*decay) @ modal.T
-    values = grid.reshape(3, -1)
-    ll = -_extreme(-values, lo, hi).reshape(len(knots), -1)
-    hh = _extreme(values, lo, hi).reshape(len(knots), -1)
+    if plane == 1:
+        centre, radius = piece["centre"], piece["radius"]
+        lo, hi = np.maximum(0., centre-radius), np.minimum(1., centre+radius)
+        values = grid.reshape(3, -1)
+        ll = -_extreme(-values, lo, hi).reshape(len(knots), -1)
+        hh = _extreme(values, lo, hi).reshape(len(knots), -1)
+    else:
+        ll, hh = grid.min(axis=0), grid.max(axis=0)
     low = (np.minimum(ll[1:], ll[:-1])-error).min(axis=0)
     high = (np.maximum(hh[1:], hh[:-1])+error).max(axis=0)
     u, v = piece["work_range_J_m2"]
     return np.column_stack((np.minimum(u*low, v*low), np.maximum(u*high, v*high)))
 
 
-def study(rows, *, depth=8, order=6, divisions=4, panels=1, resolution=4):
-    if (len(rows) != 5 or any(type(x) is not int or x < 1 for x in (divisions, panels, resolution))
+def study(rows, *, depth=8, order=6, divisions=4, panels=1, resolution=4, plane=1, contact_steps=1):
+    if (len(rows) != 5 or any(type(x) is not int or x < 1 for x in (divisions, panels, resolution, plane, contact_steps))
             or any(any(row[k] != rows[0][k] for k in ("yz_m", "local_faces", "mu"))
                    or any(row["partner"][k] != rows[0]["partner"][k] for k in ("kn_Pa_m", "kt_Pa_m"))
                    for row in rows)):
         raise ValueError("use five frames on one chart with a fixed law and positive resolution")
-    bank = responses(rows, depth)
+    bank = responses(rows, depth, plane, contact_steps)
     values = np.zeros((len(bank)*5, 2))
     yz = np.array(rows[0]["yz_m"])
     states = [row["partner"] for row in rows]
@@ -90,6 +121,8 @@ def study(rows, *, depth=8, order=6, divisions=4, panels=1, resolution=4):
     for face, N, area in stripes(rows[0], order, (1e-5, 2e-5, 3e-5)):
         shape = np.zeros(4)
         shape[face] = N
+        if plane > 1:
+            shape = hat(N @ yz[face], plane)
         replay = trace(yz, rows[0]["local_faces"], platen, N @ shoe[:, face], N @ yz[face],
                        kn, kt, rows[0]["mu"], reentry=states[-1]["resident"]["reentry"],
                        work=False, disk_storage=True, record_strokes=True)
@@ -100,7 +133,7 @@ def study(rows, *, depth=8, order=6, divisions=4, panels=1, resolution=4):
             j = stroke["leg"]
             for bounds, piece in _segments(stroke, divisions, panels):
                 work[j] = [w+Q(float(area))*t for w,t in zip(work[j], bounds)]
-                values[5*j:] += area*contribution(bank[j], shape, piece, resolution)
+                values[5*j:] += area*substeps(bank[j], shape, piece, resolution, plane)
     steps = []
     cumulative = [Q(), Q()]
     for span, r in zip(work, values.reshape(-1, 5, 2)):
@@ -117,6 +150,8 @@ if __name__ == "__main__":
     parser.add_argument("path")
     for name, default in (("order", 6), ("depth", 8), ("divisions", 4), ("panels", 1), ("resolution", 4)):
         parser.add_argument("--"+name, type=int, default=default)
+    parser.add_argument("--plane", type=int, default=1)
+    parser.add_argument("--contact-steps", type=int, default=1)
     args = vars(parser.parse_args())
     with open(args.pop("path")) as f:
         rows = json.load(f)

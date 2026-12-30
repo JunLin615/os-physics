@@ -4353,3 +4353,41 @@ or resolve the original material pairing and rate warnings.
 插值误差。总储热对照累计功。均值与 y 向差值分别为四角均值、高 y 边
 两角均值减低 y 边两角均值。未包热学与几何舍入、网格及求积误差、运动
 反馈。保留原配对及热源上限警告。
+
+### Refine the face and contact clock / 加密热面与接触时钟
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.shoe_partner_local_history benchmarks/data/shoe_partner_reset.json --plane 2 --contact-steps 2 --depth 2 --order 1 --divisions 2
+```
+
+Each side has plane by plane thermal squares. Keep the original mechanical
+triangles and evaluate the same four corners on each body. Split each
+leg into contact-steps equal intervals, recomputing the clipped pressure
+matrix with four time nodes in each. Propagate the observation backward
+through the successive matrices. For each sliding piece, intersect the
+partner's barycentric box with the refined mesh and evaluate the response
+at overlay vertices. On each triangle the spatial response is affine.
+If a deposition interval straddles a contact change, take the range over
+the union of eligible substeps before summation. Its mass is counted once.
+
+For an independent motion update, run the following with a new output
+path. Check update_K, updated_N, pair_exceeded and over_capacity separately.
+The local audit freezes the saved motion. It rebuilds work and allows
+distributed heating, while the motion update uses representative pulses.
+Even a balanced iteration cannot certify that all heat sources are feasible.
+
+```sh
+python -m benchmarks.shoe_partner_rebalance benchmarks/data/shoe_partner_reset.json --weighted --segment-pulses --bins 8 --allocation 4 --contact-steps 4 --plane 3 --plate-plane 3 --passes 4 --save ../plane58.json
+python -m benchmarks.shoe_partner_local_history ../plane58.json --plane 3 --contact-steps 4 --resolution 8
+```
+
+两体热面各按 plane × plane 方格加密，保留原力学三角形与四角读数。
+每段均分 contact-steps 次，各用四个时间节点重算裁剪压力矩阵。观测按
+相反顺序传过各段。每片滑移的配对重心盒与细网格叠加，片内响应为空间
+仿射函数，可在交叠顶点取值。跨接触子步时，先对所有可能子步取范围，
+每片功只累加一次。
+
+后两条命令先用代表脉冲更新运动，另在保存运动上重算功并允许分布发热。
+输出文件须为新路径。分别检查温升更新、力残差、配对及热源超限。即使
+迭代平衡也不证明所有热源物理可行。
