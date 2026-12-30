@@ -1477,7 +1477,10 @@ changes from the stress-free temperature in K. Constant strain gradients
 make the thermal load depend only on the volume mean. Returned stress_Pa
 then represents **cell averages** (stress_location = cell_average).
 Intra-cell temperatures are unavailable for local gauges, section forces,
-traction jumps or elastic energy. Use a resolved field for those requests.
+or traction jumps. Use a resolved field for those requests. For energy_audit
+also supply cell_variance_K2 from the same transfer. Each cell adds
+V αᵀDα Var(ΔT)/2 to the energy of its mean field. This term cancels in
+virtual work. Setting variance to zero assumes a constant rise per cell.
 
 ```python
 from os_physics import mesh, solve, thermal_overlap
@@ -1487,14 +1490,18 @@ b = mesh.solve([1, 1, 1], **box)
 heat = thermal_overlap.solve(a, b, [max(x/.02-.2, 0.) for x,y,z in a["nodes_m"]], 1e6)
 case = {k: b[k] for k in ("nodes_m", "tetrahedra", "frame")}
 r = solve(dict(case, kind="solid", cell_mean_K=heat["cell_mean_K"],
+               cell_variance_K2=heat["cell_variance_K2"], energy_audit=True,
                materials=[dict(E_Pa=70e9, nu=.25, alpha_per_K=1e-5)],
                material_ids=[0]*6, fixed=list(range(24))))
 print(sum(s[0] for s in r["stress_Pa"])/6)  # -448000 Pa
+print(r["elastic_energy"]["solid_J"])  # 7.168e-6 J
 ```
 
 对刚度和膨胀系数不随温度变化的线性四面体，可按单元顺序提供
 cell_mean_K，与节点 delta_K 二选一。输入为相对无应力温度的温差，
 单位 K。应变梯度矩阵恒定，热载只取决于体平均温差。此时 stress_Pa
-表示**单元平均应力**。局部测点、截面力、面牵引跳跃和弹性能需要
-更多单元内部信息。上例输入分段线性温升，全约束时六个等体积单元的
+表示**单元平均应力**。局部测点、截面力和面牵引跳跃需要
+更多单元内部信息。若请求 energy_audit，须同时提供同一传递的
+cell_variance_K2。各单元在均温场能量上增加 V αᵀDα Var(ΔT)/2，
+该项在虚功中抵消。方差填零等同假设单元内温升恒定。上例输入分段线性温升，全约束时六个等体积单元的
 平均轴向应力为 −448000 Pa。

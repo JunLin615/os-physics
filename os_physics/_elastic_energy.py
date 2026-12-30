@@ -6,16 +6,30 @@ from ._stiffness_law import volume_rule
 
 
 def report(x,cells,records,u,material_ids,laws,delta_K,stiffness_laws,external,
-           reaction,foundation_J,stops,resultants):
+           reaction,foundation_J,stops,resultants,*,cell_variance_K2=None):
     # Quadratic displacement gives affine strain, thermal strain is at most
     # quadratic and stiffness affine. The energy density reaches degree five.
     bary,weights = map(np.array,zip(*volume_rule()))
     strains = _vertex_strains(x,cells,records,u)
     delta = np.zeros(len(x)) if delta_K is None else np.asarray(delta_K)
     elastic = np.empty(len(cells))
-    eigen = np.empty(len(cells))
-    for i,(_,_,D,_,volume) in enumerate(records):
+    if cell_variance_K2 is not None:
+        work = np.empty(len(cells))
+    else:
+        eigen = np.empty(len(cells))
+    for i,(ids,B,D,thermal,volume) in enumerate(records):
         mid = material_ids[i]
+        if cell_variance_K2 is not None:
+            # Linear displacement, constant material. The fluctuation
+            # energy is quadratic in rise and cancels in virtual work.
+            alpha = laws[mid][0]
+            total_strain = B @ u[ids]
+            strain = total_strain-thermal
+            stress = D @ strain
+            correction = (alpha @ D @ alpha)*cell_variance_K2[i]
+            elastic[i] = .5*volume*(strain @ stress+correction)
+            work[i] = volume*(total_strain @ stress)
+            continue
         change = delta[cells[i]]
         d = (bary @ change)[:,None]
         alpha,law = laws[mid]
@@ -34,7 +48,7 @@ def report(x,cells,records,u,material_ids,laws,delta_K,stiffness_laws,external,
     # F.u includes the gap or bilateral rest offset times normal force.
     spring_work = -2*(foundation_J+springs)+sum(
         spec.get("gap_m",spec.get("rest_m",0.))*r["normal_force_N"] for spec,r in zip(stops,resultants))
-    internal = 2*solid+float(eigen.sum())
+    internal = float(work.sum()) if cell_variance_K2 is not None else 2*solid+float(eigen.sum())
     applied = float(external.ravel() @ u)
     constraints = float(reaction @ u)
     return dict(cell_J=elastic.tolist(),solid_J=solid,foundation_J=foundation_J,
