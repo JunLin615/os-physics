@@ -4658,3 +4658,28 @@ including failed cases. The coarse run supplies no mesh certificate.
 保持一阶矩。两个选项均须用分片脉冲。每次重新求解运动、功及热源，
 对比收敛、更新后力残差、各段局部读数与容量告警，保留失败。
 粗网格对照不能确定离散误差。
+
+### Separate seed and final differences / 区分初始与重平衡差
+
+Save stdout from the three preceding runs as raw.json (neither flag),
+insulated.json (--insulated) and shifted.json (both). Use the **same**
+starting motion. Run from the checkout:
+
+```sh
+python -Werror -m benchmarks.shoe_partner_contrast ../raw.json ../insulated.json
+python -Werror -m benchmarks.shoe_partner_contrast ../insulated.json ../shifted.json
+```
+
+All changes are second minus first. For work, shoe outflow and each
+leg reading, seed compares the common starting path and final compares
+the two last iterates. rebalance is final minus seed, using rational
+differences of stored numbers before display rounding. This includes
+both paths' changes and any residual iteration errors. Check convergence,
+pairing and capacity flags first. Matching settings cannot establish
+seed identity. An unconverged last iterate is not a fixed point.
+
+上述三次标准输出依次按无开关、仅分离守恒模态、再改时刻保存，须来自
+同一初始运动。均取后减前。总功、鞋流出热和各段读数分别比较初始路径
+与两次末迭代。rebalance 取末差减初差，先按所存数值作有理运算再输出。
+包含两条路径的变化及剩余迭代误差。先看收敛、配对和容量告警，
+设置一致不能证明初始文件相同，未收敛末次结果不代表不动点。
