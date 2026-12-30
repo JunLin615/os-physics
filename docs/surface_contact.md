@@ -1636,7 +1636,15 @@ maps through its chart axes and B. Material directions specify spin even
 when the normal is unchanged or reversed. This is prescribed co-rotation
 without slip, unloading, stretch or inferred partner changes. Callers
 must supply physically compatible embeddings and pair identities.
-The routine checks each facet, not global continuity or self-intersection.
+Both meshes are checked for continuity at material vertices lying on
+another facet's edge, including hanging nodes. For affine maps agreement
+at both ends implies agreement along their shared segment. The keyword
+`seam_tolerance_m` (default 1e−12 m) sets both the chart proximity for
+this test and the maximum permitted xyz gap. Choose it below distinct
+material separations. Inspect `seams` for counts and maximum gaps. This
+does not check self-intersection or paths between snapshots. Run
+`python -m unittest discover -s tests -p test_contact_seams.py` for a
+fold with no matching endpoints and a rejected 1 µm tear.
 
 The returned `triangles_xyz_m`, `axes_xyz` and `shear_xyz_Pa` follow
 the retained intersections. Original planar totals stay in chart coordinates.
@@ -1649,7 +1657,11 @@ an in-plane spin and a normal reversal. A 1% stretch is rejected.
 沿用 remap 的等距平面材料坐标、局部二维基和历史，另给两端逐片对应的三个
 实验台顶点（m）。解上式并检查逐片等距，局部牵引经材料基再乘 B 变到三维。
 材料方向决定自转，法向不变或反向也可用。仅按给定运动共转，不推断滑移、
-卸载、拉伸或新配对。调用方须保证嵌入相容和材料身份，未检验整体连续或自交。
+卸载、拉伸或新配对。调用方须保证嵌入相容和材料身份，不检验自交和快照间的路径。
+新旧材料网格均检查顶点与其他片边的连续性，包括悬挂节点。仿射映射在共享段
+两端一致即可保证段内一致。seam_tolerance_m 默认 1e−12 m，兼作材料坐标
+邻近判据及三维间隙上限，应小于不同材料点的实际分隔。seams 返回检查次数与
+最大间隙。上例测试无共同端点的折叠，拒绝 1 µm 撕裂。
 输出交片的实验台顶点、基和剪应力。原平面合量仍在材料坐标，弯折前后保留区
 的三维合力可以不同。excluded 保存未匹配旧状态和换对、范围外面积，来源三角形
 只供追溯，不能再累加完整母片。合成核对包括换对角线、直角折叠还原、面内自转

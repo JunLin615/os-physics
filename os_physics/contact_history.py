@@ -161,17 +161,52 @@ def _embedding(chart, coordinates):
     return xyz, rows
 
 
+def _seams(chart, xyz, tolerance_m, side):
+    """Test both endpoints of every shared interval, including hanging nodes."""
+    from scipy.spatial import cKDTree
+
+    points = chart.reshape(-1, 2)
+    lifted = xyz.reshape(-1, 3)
+    tree = cKDTree(points)
+    count, worst = 0, 0.
+    for i, face in enumerate(chart):
+        for j in range(3):
+            a, b = face[j-1], face[j]
+            edge = b-a
+            length = np.linalg.norm(edge)
+            # Center on a stored vertex to avoid midpoint rounding at large offsets.
+            for k in tree.query_ball_point(a, length+2*tolerance_m):
+                if k//3 == i:
+                    continue
+                t = np.clip((points[k]-a) @ edge/(edge @ edge), 0., 1.)
+                if np.linalg.norm((points[k]-a)-t*edge) > tolerance_m:
+                    continue
+                u, v = xyz[i, j-1], xyz[i, j]
+                gap = float(np.linalg.norm((lifted[k]-u)-t*(v-u)))
+                if not gap <= tolerance_m:
+                    raise ValueError(f"{side} embedding discontinuity between triangles "
+                                     f"{i} and {k//3}: {gap} m")
+                count += 1
+                worst = max(worst, gap)
+    return dict(vertex_edge_checks=count, max_gap_m=worst)
+
+
 def transport(old_m, new_m, old_xyz_m, new_xyz_m, old_axes, new_axes, old_pairs,
-              new_pairs, state, kt_Pa_m, tolerance=1e-10):
+              new_pairs, state, kt_Pa_m, tolerance=1e-10, *, seam_tolerance_m=1e-12):
     """Co-rotate history through isometric bending and spin with a shared material chart.
 
     old_axes and new_axes are local row bases in the chart as in remap.
     Corresponding xyz vertices prescribe each material triangle's orientation.
     """
+    if not 0 <= seam_tolerance_m < np.inf:
+        raise ValueError("expected finite nonnegative seam_tolerance_m")
     row = remap(old_m, new_m, old_axes, new_axes, old_pairs, new_pairs, state, kt_Pa_m, tolerance)
     old, new = np.asarray(old_m, float), np.asarray(new_m, float)
     origin, u = _embedding(old, old_xyz_m)
     destination, v = _embedding(new, new_xyz_m)
+    row["seams"] = dict(tolerance_m=seam_tolerance_m,
+                        old=_seams(old, origin, seam_tolerance_m, "old"),
+                        new=_seams(new, destination, seam_tolerance_m, "new"))
     src, dst = row["source"], row["target"]
     cells = np.asarray(row["triangles_m"]).reshape(-1, 3, 2)
     lifted = destination[dst, :1]+(cells-new[dst, :1]) @ v[dst]
