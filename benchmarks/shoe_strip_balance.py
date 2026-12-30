@@ -26,7 +26,7 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
            shape=None, axis_fractions=None, lifts_m=None, entry=False, ramp=False, exchange_order=None,
            rock_rad=None, restart=None, final_rise_K=None, path_rise_K=None,
            force_fronts=None, sample_normal=False, platen=None, sheet_path_K=None, repartner=False, clip_partner=False,
-           resident_level=None, reentry=None, trace_steps=1):
+           resident_level=None, reentry=None, trace_steps=1, initial_motion=None):
     """Extra y-shift of the platen at each endpoint, starting from zero anchors."""
     if not len(shifts_m) or not np.isfinite(shifts_m).all() or np.ndim(shifts_m) != 1:
         raise ValueError("supply one finite scalar shift per endpoint")
@@ -153,7 +153,23 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
             old_p = np.zeros(P.shape[1])
             old_p[saved["nodes"]] = saved["signed_Pa"]
             mapped_p = P @ old_p
+    if initial_motion is not None:
+        if (platen is None or plate.layers != 1 or len(initial_motion) != len(shifts_m)
+                or any(r["shape"] != list(shape) or r["yz_m"] != yz.tolist()
+                       or r["platen"]["layers"] != 1 for r in initial_motion)):
+            raise ValueError("displacement seeds require the same layout and a one-layer platen")
     for index, shift in enumerate(shifts_m):
+        if initial_motion is not None:
+            # Seed free displacements only. Rebuild all friction states
+            # from the current iteration's separately equilibrated saves.
+            seed = initial_motion[index]
+            shoe_guess = np.asarray(seed["structure"]["displacement_m"])
+            plate_guess = np.asarray(seed["platen"]["face_m"])
+            if (shoe_guess.shape != x.shape or plate_guess.shape != (len(yz), 3)
+                    or not np.isfinite(shoe_guess).all() or not np.isfinite(plate_guess).all()):
+                raise ValueError("one finite displacement per node on each side required")
+            u[free] = shoe_guess.ravel()[free]
+            plate.u[plate.nodes] = plate_guess
         if durations_s is not None:
             dt = durations_s[index]
             previous = rise.copy()
