@@ -55,3 +55,22 @@ class FailedIteration(unittest.TestCase):
         model["stop_feedback"]["max_iterations"] = 1
         request.pop("iteration_traces")
         self.assertNotIn("prior_iterations", compare(**request)["trials"][0])
+
+    def test_all_limits_per_iteration(self):
+        request = case()
+        request["model"]["stop_feedback"].update(max_iterations=2,
+            reversible_tolerance_W=1e-18, contact_tolerance_W=1e-18)
+        for trial in compare(**request)["trials"]:
+            history = trial["failed_iteration"]
+            self.assertEqual(history["limits"]["trace_Pa"], trial["tolerance_Pa"])
+            self.assertEqual(len(history["limits"]), 3)
+            for i, failures in enumerate(history["failed_checks"]):
+                self.assertTrue(failures)
+                for key, limit in history["limits"].items():
+                    self.assertEqual(key in failures, history[key][i] > limit)
+
+    def test_equality_and_nonfinite(self):
+        from os_physics.stop_starts import _history
+        row = _history(0, dict(trace_Pa=[float("nan"), .01]), {})
+        self.assertEqual(row["failed_checks"], [["trace_Pa"], []])
+        self.assertIsNone(row["trace_Pa"][0])

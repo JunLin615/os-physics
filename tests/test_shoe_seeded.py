@@ -96,3 +96,16 @@ class Seeded(unittest.TestCase):
             self.assertIn("unresolved", level["trials"][1])
         self.assertFalse(out["changes"][0]["complete"])
         self.assertNotIn(1, [r["trial"] for r in out["changes"][0]["differences"]])
+
+    def test_field_grid_checks(self):
+        from os_physics.stop_starts import compare
+        data = request(1., 301.)
+        warm = data["stop_feedback"].pop("first_trial_K")
+        out = compare(data, first_trials_K=[[300.]*8, warm], halvings=1, iteration_traces=True)
+        self.assertTrue(out["complete"])
+        for level in out["levels"]:
+            for trial in level["trials"]:
+                self.assertEqual(len(trial["accepted_iterations"]), len(level["times_s"])-1)
+                for history in trial["accepted_iterations"]:
+                    self.assertEqual(history["failed_checks"][-1], [])
+                    self.assertTrue(all(history["failed_checks"][:-1]))
