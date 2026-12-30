@@ -35,8 +35,8 @@ def face_report(grid, stress):
 
 
 def model_for(axial, transverse, heated):
-    if (axial, transverse) not in ((2, 1), (4, 1), (2, 2), (4, 2), (6, 2)):
-        raise ValueError("use one of the five registered rod grids")
+    if (axial, transverse) not in ((2, 1), (4, 1), (2, 2), (4, 2), (6, 2), (2, 4), (2, 8), (6, 8)):
+        raise ValueError("use a registered rod grid")
     model, _ = crossing_case(3, heated)
     model["target"]["shape"] = [axial, transverse, transverse]
     grid = mesh.solve(**model["target"])

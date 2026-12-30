@@ -4791,3 +4791,36 @@ are not fixed by this condition.
 有理重建三项并要求原对偶同值。输出顶点对和非零系数。各四格时非对角
 可达 [1/5,5/24]，对角重心仍失败。各八格两方向区间如上，凸组合可取
 目标值，不保证两轴分量、相关性或反力功相同。
+
+### Can one trace reconcile work and direct stress? / 同一权函数能否调和虚功与直接应力？
+
+Run `OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.layer_paired_work`.
+Fix the square taper's area, both normalized centroid coordinates
+and normalized radial second moment, with zero leakage and Bernstein
+coefficients in [0,1]. At the clamp the source temperature is constant,
+so the P2 displacement gives affine stress per incident triangle.
+Integrate it against each Bernstein term using the first moments
+above. Pair that same term with the vertex and midpoint reactions
+and optimize the difference directly. Rational certificates apply
+to the stored floating stresses, reactions and coordinates only.
+
+For the high-z corner, stored 0.01 minus stored 0.0075 exceeds stored
+0.0025 by about 4.337e−19 m. Strictly imposing the latter width excludes
+whole basis functions with tiny outside support. With four transverse
+cells the required area fails, and with eight the centroid fails.
+The separate fitted case uses the two stored endpoints and renormalizes
+the z coordinate accordingly. No snapping tolerance is used.
+
+| Shape / 网格 | Low y,z direct minus work MPa / 低角 | Low y, high z fitted MPa / 端点适配 |
+|---|---|---|
+| 2×4×4 | centroid infeasible / 重心不可行 | [13.310,13.311] |
+| 2×8×8 | [9.487,15.739] | [6.191,17.799] |
+| 6×8×8 | [5.077,8.857] | [0.983,8.667] |
+
+固定有效面积、双轴归一重心、归一径向二阶矩和零外泄，Bernstein 系数
+限于 [0,1]。夹持面温度恒定，P2 位移给出分片仿射应力，按同一基函数
+分别积应力、配对节点反力并直接优化两者之差。有理证据仅针对已存储
+的浮点场和坐标。高 z 角两端点之差比单独给定宽度多约 4.337e−19 m，
+严格零外泄会排除整项基函数，四格面积不可行、八格重心不可行。
+表中另列按两端点定义并重新归一的结果。两种读数仍不能调和，
+不据此断言连续体误差或点峰。
