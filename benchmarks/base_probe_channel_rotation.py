@@ -9,11 +9,14 @@ from os_physics.project import run
 from .base_probe_ends import request as ends
 
 
-def request(rate_ppm=None):
+def request(rate_ppm=None, *, memory=False):
     data = ends()
     data["source"] = "Synthetic uniform aperture, 2 mrad before channel filtering"
     data["density_groups"]["pair"]["channel_rotation_knots_rad"] = [-.004, .002, .004]
     data["relative_probes"]["x"]["readout"] = dict(tau_s=.001, initial_m=0.)
+    if memory:
+        data["relative_probes"]["z"]["readout"]["initial_m"] = 20.e-6
+        data["relative_probes"]["x"]["readout"]["initial_m"] = -8.e-6
     for probe in data["relative_probes"].values():
         probe.update(density_cap=1., density_subdivisions=1, delay_knots_s=[0., 25.e-6])
     if rate_ppm is not None:
@@ -41,4 +44,6 @@ def request(rate_ppm=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rate-ppm", type=float)
-    print(json.dumps(request(parser.parse_args().rate_ppm), allow_nan=False))
+    parser.add_argument("--memory", action="store_true")
+    args = parser.parse_args()
+    print(json.dumps(request(args.rate_ppm, memory=args.memory), allow_nan=False))

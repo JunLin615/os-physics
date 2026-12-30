@@ -10,7 +10,7 @@ def rate_fit(rates, models, complete, traces, candidates, angles, rotations,
     theta = np.array([0.]) if angles is None else angles
     channels = models[0][1] is not None
     rows = {}
-    for i, (native, rotated) in enumerate(models):
+    for i, (native, rotated, memory) in enumerate(models):
         main = traces(*zip(*native, strict=True), complete)
         if main is None:
             return dict(status="inconsistent tail bounds")
@@ -20,7 +20,7 @@ def rate_fit(rates, models, complete, traces, candidates, angles, rotations,
             if other is None:
                 return dict(status="inconsistent tail bounds")
             side, transverse = other
-            bending = np.hypot(bending, transverse)
+            bending = np.hypot(bending, transverse)+memory[1]
             angle_curve = np.hypot(abs(bounds).max(0), abs(side).max(0))*1.e9
         else:
             angle_curve = np.linalg.norm(observed, axis=1)*1.e9+np.linalg.norm(effects, axis=2).sum(0)
@@ -29,7 +29,7 @@ def rate_fit(rates, models, complete, traces, candidates, angles, rotations,
             prediction = bounds
             if channels:
                 c, s = np.cos(angle), np.sin(angle)
-                prediction = c*(bounds if c >= 0 else bounds[::-1])+s*(side if s >= 0 else side[::-1])
+                prediction = c*(bounds if c >= 0 else bounds[::-1])+s*(side if s >= 0 else side[::-1])+memory[0]
             low, high = (prediction-target)*1.e9
             if not np.isfinite((low, high)).all() or not np.isfinite(bending).all():
                 raise ArithmeticError("nonfinite rate residual or curvature")
