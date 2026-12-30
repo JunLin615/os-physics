@@ -1,0 +1,9 @@
+{
+  "kind": "axial_touch",
+  "metadata": {"source": "synthetic grazing reference"},
+  "duration_s": 1,
+  "penetration_m": [-0.00000095367431640625,-0.00000095367431640625],
+  "velocity_m_s": [0.000003814697265625,-0.000003814697265625],
+  "stiffness_N_m": 1048576,
+  "error_m": 0.000000059604644775390625
+}

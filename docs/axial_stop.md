@@ -1313,3 +1313,43 @@ several distinct windows for the same rod.
 严格端态间若每个可能零点速度严格同号，至多穿越一次。端态相异时
 须与穿越方向相符，同态时可排除零点。擦触、多根、方向矛盾和缺少
 端态的窗口保留未决，同杆可有多个独立窗口。
+
+### Can a fitted closure just touch? / 拟合闭合量是否恰好擦触？
+
+```sh
+os-physics examples/axial_touch.json
+```
+
+Use axial_touch for **one prescribed scalar Hermite segment**. Supply
+two endpoint penetrations (positive closes), their velocities, duration
+and positive linear stiffness. For normalized time, form the cubic over
+the exact input numbers. One-sided Sturm variations count distinct roots
+on open intervals. Repeating on the last common divisor counts additional
+multiplicity. Record endpoint and bisection zeros once. At depth exhaustion
+a bracket can contain several roots. before and after give the signs on
+either side of the enclosed roots, null outside the segment. A zero
+polynomial sets coincident. Adjacent segment endpoints refer to the same
+instant and must be counted once when joining segments.
+
+Integrate positive parts by the polynomial primitive on root-free spans.
+Inside remaining brackets of width w, use w times the sum of absolute
+derivative coefficients to bound height. A uniform absolute penetration
+error error_m gives two translated curves. Their positive durations and
+spring impulses bound any history inside the band by monotonicity.
+Root counts apply only to the three reported curves. The synthetic
+nominal double root at 0.5 s carries no impulse. At the upper edge,
+contact lasts 0.25 s with impulse 1/96 N s. No continuum error estimate
+or coupled trajectory follows from a fit. In particular this test leaves
+the three-rod continuum grazing windows open.
+
+axial_touch 只取一段给定标量 Hermite 历程，输入两端压入量（正为闭合）、
+速度、时长和正线性刚度。以输入数值为精确值，归一时间后用单侧 Sturm
+变号数计算开区间内不同零点数，再对公因式递归计重数。端点和二分点的根
+只记一次。深度耗尽时一个区间可含多根，before、after 表示根组两侧符号，
+段外为空，恒零标为 coincident。拼接时共用端点去重。
+
+无根区间用原函数积分，剩余含根区间以宽度乘导数系数绝对值和限制高度。
+给定全段压入量绝对误差 error_m，平移上下两条曲线按单调性包住任一带内
+历程的受力时长与冲量。根数仅适用于报告的三条曲线。合成标称 0.5 秒处
+二重根不贡献冲量，上边界承压 0.25 秒，冲量 1/96 N s。未估计拟合对
+连续体的误差，三杆耦合擦触窗口仍未决。
