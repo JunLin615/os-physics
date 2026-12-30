@@ -94,3 +94,31 @@ class GateBox(unittest.TestCase):
                          [clock_averages(k, d, row, *args, **clock) for row in p])
         with self.assertRaises(ValueError):
             averages(k, d, [[1]], *args)
+
+    def test_indication_at_drive_origin(self):
+        # First gate starts at a nonzero drive origin. Use exact alternating
+        # bounds for the initial indication's integrated exponential.
+        args = ([4], [0], [[1], [-3]], [2, 4], [[0], [0]], [[2, 3]], 1)
+        first, second = averages(*args, initial=[2, -1])
+        for n in (48, 49):
+            target = 1-sum(Q((-1)**k, factorial(k)) for k in range(n))
+            for (lo, hi), value in [(first[0], 2*target), (second[0], -target)]:
+                self.assertLess(lo, value)
+                self.assertGreater(hi, value)
+        with self.assertRaises(ValueError):
+            averages(*args[:-1], initial=1)
+        with self.assertRaises(ValueError):
+            averages(*args, initial=[1])
+
+    def test_indication_on_continuous_clocks(self):
+        args = ([1], [2], [1], [0, 2], [[1], [1]], [[0, 1]], 1)
+        box, = clock_averages(*args, initial=.5, offset_s=(0, .01), rate=(.995, 1.005),
+                              contrasts=[[1]])
+        # The unit step with a triple pole, plus 0.5 exp(-t).
+        def area(t):
+            return t+(2.5+2*t+.5*t*t)*np.exp(-t)
+        for offset in (0, .01):
+            for rate in (.995, 1.005):
+                value = (area(rate+offset)-area(offset))/rate
+                self.assertLess(box[0], value)
+                self.assertGreater(box[1], value)

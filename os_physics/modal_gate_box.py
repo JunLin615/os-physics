@@ -89,8 +89,8 @@ def _mode(square, decay, tau, times, force, edges, scale):
         yield Q(mid[5], scale)/r, Q(radius[5], scale)/r, value, error, velocity, uncertainty
 
 
-def averages(square, decay, projection, times, force, windows, tau=None, *, bits=160):
-    """Bound the projected mean in each gate, at rest with zero sensor memory.
+def averages(square, decay, projection, times, force, windows, tau=None, *, bits=160, initial=0):
+    """Bound the projected mean in each gate, from mechanical rest.
 
     Use squared angular frequencies in s^-2, modal damping coefficients
     in s^-1, time in s and force per unit modal mass at the drive knots.
@@ -98,12 +98,15 @@ def averages(square, decay, projection, times, force, windows, tau=None, *, bits
     its piecewise affine drive are enclosed. Supply omitted modes alone
     to bound their contribution to a truncated result. A matrix of
     projection rows returns one such list per row, sharing transitions.
+    For a lagged readout give its initial indication at the first drive
+    time, either one value for all rows or a vector of initial values.
+    Use zero for a difference with identical sensor memory.
     """
-    return _bounds(square, decay, projection, times, force, windows, tau, bits, Q(), Q())
+    return _bounds(square, decay, projection, times, force, windows, tau, bits, Q(), Q(), initial=initial)
 
 
 def clock_averages(square, decay, projection, times, force, windows, tau=None, *,
-                   offset_s, rate, bits=160, contrasts=None):
+                   offset_s, rate, bits=160, contrasts=None, initial=0):
     """Enclose gate means for every affine clock t -> rate*t + offset_s.
 
     Supply ordered (minimum, maximum) pairs for offset in seconds and
@@ -124,11 +127,11 @@ def clock_averages(square, decay, projection, times, force, windows, tau=None, *
     factor, shift = (r+s)/2, (u+v)/2
     center = [(factor*a+shift, factor*b+shift) for a, b in windows]
     return _bounds(square, decay, projection, times, force, center, tau, bits,
-                   (v-u)/2, (s-r)/2, windows, contrasts)
+                   (v-u)/2, (s-r)/2, windows, contrasts, initial)
 
 
 def _bounds(square, decay, projection, times, force, windows, tau, bits,
-            offset_radius, rate_radius, labels=None, contrasts=None):
+            offset_radius, rate_radius, labels=None, contrasts=None, initial=0):
     if type(bits) is not int or bits < 32:
         raise ValueError("use at least 32 integer precision bits")
     times = list(map(_exact, times))
@@ -155,6 +158,31 @@ def _bounds(square, decay, projection, times, force, windows, tau, bits,
     velocities = np.zeros_like(prefix)
     curvature = np.full(len(rows), Q(0), object)
     jerk = np.full(len(rows), Q(0), object)
+    memory = np.asarray(initial, object)
+    if memory.ndim == 0:
+        memory = np.full(len(rows), memory.item(), object)
+    if memory.shape != (len(rows),):
+        raise ValueError("give one initial indication or one per projection")
+    memory = np.vectorize(_exact, otypes=[object])(memory)
+    if any(memory):
+        if tau is None:
+            raise ValueError("initial indication requires a sensor lag")
+        # E = exp(-elapsed/tau) and local integral divided by tau.
+        op = np.array([[-1/tau, 0], [1/tau, 0]], object)
+        scale = 2**bits
+        mid, radius = np.array([scale, 0], object), np.zeros(2, object)
+        values[:, 0, 0] = memory
+        velocities[:, 0, 0] = -memory/tau
+        curvature += abs(memory)/tau**2
+        jerk += abs(memory)/tau**3
+        for i, (a, b) in enumerate(zip(edges, edges[1:]), start=1):
+            mid[1] = radius[1] = 0
+            mid, radius = _product(_transition(op, b-a, scale), (mid, radius), scale)
+            values[:, i, 0] = memory*Q(mid[0], scale)
+            values[:, i, 1] = abs(memory)*Q(radius[0], scale)
+            velocities[:, i] = values[:, i]*[-1/tau, 1/tau]
+            prefix[:, i, 0] = memory*(tau*Q(mid[1], scale))
+            prefix[:, i, 1] = abs(memory)*(tau*Q(radius[1], scale))
     for k, d, p, f in zip(square, decay, rows.T, np.asarray(force, object).T, strict=True):
         k, d = _exact(k), _exact(d)
         if k <= 0 or d < 0:

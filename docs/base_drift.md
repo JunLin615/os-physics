@@ -9252,3 +9252,42 @@ C，响应非负且均值为一。minimum 包住最小加权均值，上端有�
 negative_trial_at、levels_m 和 upper_weight 可重建。小区峰均比不超过
 1.0457 保正，上限 1.0746 已有负例，大区相应为 1.3165 和 1.3380。
 中间范围未决，未标定真实探头峰均比。
+
+### Full readout and initial indication / 总读出和示值初态
+
+For a full prediction use `count=0` in certify and tail_error and pass
+all columns. Both projectors are the identity so no spectral gap is
+required, even with repeated frequencies. The positive spectrum check
+still applies. For a first-order lag, averages and clock_averages accept
+`initial` in readout units at the first drive time, as a scalar or one
+entry per projection. A separate two-state exponential propagates the
+decaying indication and its reset local integral divided by τ. Add that
+contribution once per row including the first edge and its derivative.
+For initial value I add |I|/τ² and |I|/τ³ to the curvature and third
+derivative bounds. For a truncation difference with identical initial
+state leave initial at zero.
+
+Run `python -Werror -m benchmarks.base_probe_panel --total` to include
+all 180 modes and the original −65 nm indication. With both synthetic
+areas and arbitrary static nonnegative normalized response, every
+gate and the third minus second contrast remain negative across the
+clock rectangle. The larger area gives [−3.591,−3.570] µm for this
+contrast. The mechanical readout error allowance before clock variation
+is at most 10 pm on this run. At nominal clock the center probe returned
+approximately −0.243, −1.538, −5.125, −0.812 and −4.936 µm by both the
+ordinary solver and independent 60-digit residues. These lie inside
+the small uniform panel intervals. The reversals above concern only
+the omitted contribution. No continuum or instrument validation follows.
+
+总量用 count=0 和全部模态列，两投影都是单位阵，重频也无需间隔，
+仍查正性。一阶滞后可给 initial，单位同读出，在首个驱动节点取值，
+可共用标量或逐投影给定。两状态指数推进衰减初值和每段重置的积分
+除以 τ，逐行只加一次，含首端点和导数。曲率和三阶导数界分别加
+|I|/τ² 和 |I|/τ³。同初值的截断差仍给零。
+
+上列命令含全部 180 模态与原 −65 nm 示值。两合成测区允许任意固定
+非负归一响应，整个时钟范围五窗及第三窗减第二窗均负。大区该差为
+[−3.591,−3.570] µm，本机不计时钟变化的力学读出误差界不超过 10 pm。
+名义时钟中心点原求解和独立 60 位留数均约为 −0.243、−1.538、−5.125、
+−0.812、−4.936 µm，落在小区均匀响应区间内。前述反号仅涉及遗漏项，
+未验证连续体或真实仪器。
