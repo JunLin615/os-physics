@@ -1,0 +1,12 @@
+{
+  "kind": "axial_bank_cycle", "source": "Synthetic three-rod guided head with independent baths",
+  "offset_m": [-0.01, 0, 0.01], "area_m2": [0.0001, 0.0001, 0.0001],
+  "gap_m": [2e-6, 2e-6, 2e-6],
+  "support_N_m": 4e8, "torsion_Nm_rad": 10000,
+  "length_m": 0.02, "E_Pa": 7e10, "alpha_per_K": 2e-5,
+  "conductivity_W_mK": 10, "capacity_J_m3K": 1e6,
+  "stiffness_N_m3": 5e12, "background_W_m2K": 4000, "slope_W_m2K_Pa": 0.01,
+  "initial_K": 300, "cells": 8,
+  "bath_steps": [[0,[320,315,312]],[6,[290,315,320]]],
+  "times_s": [0,5,6,7,10]
+}
