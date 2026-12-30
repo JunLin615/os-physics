@@ -107,7 +107,8 @@ class Filter:
         return factor*z, factor*jac, abs(factor)*change, abs(factor)*error
 
 
-def relax(filters, data, centre, half, limit, *, tangent_only=False, hulls=None, audit=None):
+def relax(filters, data, centre, half, limit, *, tangent_only=False, hulls=None, audit=None,
+          proposal=None):
     """Necessary joint linear fit for any solution within the requested limit."""
     count = 19 if hulls is not None else 11
     system = []
@@ -162,6 +163,8 @@ def relax(filters, data, centre, half, limit, *, tangent_only=False, hulls=None,
                   + [(0., 1.)]*(count-11)+[(0, None)], **equality)
     if not opt.success:
         raise ArithmeticError(opt.message)
+    if proposal is not None:
+        proposal["weights"] = opt.x[11:-1].tolist()
     if audit is not None:
         from benchmarks.fin_clock_lp import bracket
         lower, upper = bracket(system, slack, half, opt)
