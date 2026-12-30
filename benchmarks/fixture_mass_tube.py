@@ -11,6 +11,7 @@ from .fixture_mass_aperture import aperture, pitch
 from .fixture_mass_coupled import joint
 from .fixture_mass_front import band, pieces
 from .fixture_mass_rk import model
+from .fixture_mass_space import remesh
 from .fixture_pressure import _children, _controls
 
 
@@ -95,8 +96,24 @@ def propagate(paths, gain, bands, alpha, gate, *, force=0., tangent=0., initial=
                 change_speed_error_sqrtkg_m_s=z, mean_error_sqrtkg_m=mean)
 
 
+def signed_intervals(changes):
+    """Bound raw and pitch-subtracted readings, retaining both direct and dual radii."""
+    intervals = {}
+    for key, row in changes.items():
+        radius = row["moving_radius_nrad"]
+        if "radius_nrad" in row.get("adjoint", {}):
+            radius = min(radius, row["adjoint"]["radius_nrad"])
+        intervals[key] = row["mean_nrad"]+np.array([-radius, radius])
+    for key in ("point", "area"):
+        intervals[key+"_residual"] = intervals[key]-intervals["pitch"][::-1]
+    return {key: dict(interval_nrad=v.tolist(), sign=1 if v[0] > 0 else -1 if v[1] < 0 else None)
+            for key, v in intervals.items()}
+
+
 def check(width_nm=.15, depth=6, tolerance=1.e-8, beta=1.8e-8, levels=48, local=False,
-          cut_depth=None, equilibrium=False, adjoint=None):
+          cut_depth=None, equilibrium=False, adjoint=None, layers=2, reverse=False):
+    if type(layers) is not int or layers < 1 or type(reverse) is not bool:
+        raise ValueError("positive layer count and boolean reversal required")
     if adjoint is not None and (not local or not 1.e-13 <= adjoint < 1.):
         raise ValueError("adjoint needs local areas and tolerance in [1e-13,1)")
     if equilibrium and cut_depth is None:
@@ -112,6 +129,7 @@ def check(width_nm=.15, depth=6, tolerance=1.e-8, beta=1.8e-8, levels=48, local=
     run = prepare()
     if "unresolved" in run:
         return run
+    run = remesh(run, layers, reverse)
     op, probes = {}, {}
 
     def register(body, free, volume):
@@ -187,7 +205,7 @@ def check(width_nm=.15, depth=6, tolerance=1.e-8, beta=1.8e-8, levels=48, local=
     out = dict(beta_s=beta, tolerance=tolerance, depth=depth, gate_s=gate,
                trace_gain_per_sqrtkg=np.max(gain), switchable_m2=total, local=local,
                assumed_m=width, comparison=test)
-    out["levels"] = levels
+    out.update(levels=levels, mechanical=run["mechanical"], reverse_z=reverse)
     if cut is not None:
         out["initial_cut"] = cut
     if "unresolved" in test:
@@ -204,7 +222,7 @@ def check(width_nm=.15, depth=6, tolerance=1.e-8, beta=1.8e-8, levels=48, local=
                                      adjoint, history, cut, point["combined_radius_nrad"])
         except ArithmeticError as exc:
             point["adjoint"] = dict(unresolved=str(exc))
-    return dict(out, changes=row["changes"])
+    return dict(out, changes=row["changes"], readings=signed_intervals(row["changes"]))
 
 
 if __name__ == "__main__":
@@ -218,4 +236,6 @@ if __name__ == "__main__":
     p.add_argument("--cut-depth", type=int)
     p.add_argument("--equilibrium", action="store_true")
     p.add_argument("--adjoint", type=float)
+    p.add_argument("--layers", type=int, default=2)
+    p.add_argument("--reverse", action="store_true")
     print(json.dumps(check(**vars(p.parse_args())), allow_nan=False))

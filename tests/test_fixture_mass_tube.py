@@ -95,3 +95,20 @@ class MovingContact(unittest.TestCase):
         extension = np.linalg.solve(m, trace.T) @ np.linalg.solve(gram, field)
         np.testing.assert_allclose(trace @ extension, field)
         self.assertLess(np.sqrt((extension*(m @ extension)).sum(axis=0)).max(), peak)
+
+    def test_signed_intervals(self):
+        from benchmarks.fixture_mass_tube import signed_intervals
+
+        def record(value, radius, **other):
+            return dict(mean_nrad=value, moving_radius_nrad=radius, **other)
+        data = dict(point=record(.2, 20., adjoint=dict(radius_nrad=.1)),
+                    area=record(3., 1., adjoint=dict(unresolved="test")),
+                    pitch=record(1.5, .5))
+        result = signed_intervals(data)
+        self.assertEqual(result["point"]["sign"], 1)
+        self.assertEqual(result["point_residual"]["sign"], -1)
+        np.testing.assert_allclose(result["point_residual"]["interval_nrad"], [-1.9, -.7])
+        self.assertIsNone(result["area_residual"]["sign"])
+        self.assertEqual(data["point"]["moving_radius_nrad"], 20.)
+        with self.assertRaises(ValueError):
+            check(layers=0)

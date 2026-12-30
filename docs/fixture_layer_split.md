@@ -2543,3 +2543,42 @@ rounding, other assembly errors and discretization in space.
 冻结时间项 21.924，两个非线性项合计 0.560，伴随缺陷 0.017，分别
 向上取整。原直接半径 67404 仍未决。正号只针对该网格和上述合成
 本构与被动算子，未计舍入、其余组装误差和空间离散。
+
+### Signed readouts under moving contact / 演化接触下的读数方向
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for beta in 1.844e-8 1.846e-8; do
+    python -Werror -m benchmarks.fixture_mass_tube --local --width-nm .1 --levels 32 --cut-depth 10 --equilibrium --adjoint 1e-8 --beta "$beta" --tolerance 1e-10
+done
+python -Werror -m benchmarks.fixture_mass_tube --local --width-nm .15 --levels 48 --cut-depth 10 --equilibrium --adjoint 1e-8 --layers 1
+```
+
+The readings object takes the tighter available radius around the same
+estimate and subtracts the volume pitch interval with endpoints reversed.
+Both radii remain in changes. The two-layer point changes at β=18.44
+and 18.46 ns lie in [2.447, 4.228] and [−5.335, −3.556] in 10⁻⁹ nrad.
+Under the same conditional assumptions there is at least one zero
+between them. The finite-dimensional stop force is globally Lipschitz
+and the other coefficients vary continuously with β. No uniqueness or
+monotonicity follows. The point minus pitch is negative at both ends.
+
+At β=18 ns, in 10⁻⁶ nrad, changing one to two layers takes the raw
+point from [−6.642, −6.613] to [0.152, 0.198]. With pitch removed
+the intervals are [−10.699, −8.314] and [−4.077, −0.963]. The finite
+area minus pitch stays positive. All use the same input temperature
+and fixed locations. Use --reverse for the reflected z split.
+The point reversal survives evolving contact. Neither mesh determines
+the continuum sign.
+
+readings 对相同中心值取可用的较小半径，扣除体积俯仰时交换区间端点。
+changes 保留两个半径。二层点差在 β=18.44 与 18.46 ns 分别落在
+[2.447, 4.228] 与 [−5.335, −3.556]，单位 10⁻⁹ nrad。沿用上述条件，
+两者之间至少有一个零点。有限维接触力全局利普希茨，其余系数对 β
+连续。不能推出唯一性或单调性。扣除俯仰的点差在两端均为负。
+
+β=18 ns，单位 10⁻⁶ nrad，一层改二层，原始点差由 [−6.642, −6.613]
+变为 [0.152, 0.198]。扣除俯仰后分别为 [−10.699, −8.314] 和
+[−4.077, −0.963]。面读数扣除俯仰后仍为正。温场输入和位置固定。
+可用 --reverse 反射 z 剖分。演化接触下仍有点差反号，两档网格均不能
+确定连续体方向。
