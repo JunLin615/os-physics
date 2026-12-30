@@ -2290,3 +2290,37 @@ to 13.233030 nrad. These values depend on the assumed loss model.
 β 约 1.02558 µs。两者实体刚度占比分别为 0.1454、0.1980。
 第六模态投影约 13.0%，最大归一化耦合为 0.0181。四步曝光均值
 由 13.233049 变为 13.233030 nrad，结果依赖损耗假设。
+
+### Comparing mode shapes / 振型对照
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.fixture_mac --modes 1 4 --ratios .01 .02
+```
+
+Keep the 20×4×2 thermal grid and compare 10×2×1 and 20×4×2 mechanical
+meshes with independent coupled equilibria. Interpolate coarse P2
+modes at all fine P2 nodes, using unchanged bench vector components.
+Uniform subdivision with the same tetrahedral orientation preserves
+each coarse polynomial. Check the resulting Gram matrix with fine
+consistent mass. Report the entire modal assurance criterion matrix,
+retained squared projection and principal cosines, without assigning
+one-to-one matches. Compare the coarse damping parameters projected
+on the finer basis against a separate fit by index. Add `--reverse-z`
+to repeat with both mechanical grids reversed.
+
+固定 20×4×2 热网格，力学网格 10×2×1 和 20×4×2 分别重求耦合平衡。
+同方向等比细分保留粗网格 P2 多项式，在所有细网格节点插值，向量
+分量仍在实验台坐标系。用细网格一致质量检查 Gram 矩阵，保留完整
+模态置信准则矩阵、保留子空间投影平方和及主角余弦，不强制逐一配对。
+对照粗网格参数在细网格的损耗投影与按序号重拟合的结果。
+`--reverse-z` 同时反转两种力学网格的剖分。
+
+For six retained modes, forward coarse mode 1 has squared overlaps
+0.361 and 0.629 with fine modes 1 and 2. Coarse mode 4 overlaps
+fine mode 5 by 0.875. Yet the smallest principal cosine is 0.9918.
+Reversed mode 1 overlaps fine mode 2 by 0.9714. Ordinal matching
+alone is unreliable in this synthetic calculation.
+
+保留六阶时正向粗网格第一阶与细网格前两阶的平方重叠分别为 0.361、
+0.629，粗第四阶与细第五阶为 0.875，而最小主角余弦为 0.9918。
+反向粗第一阶与细第二阶为 0.9714。合成算例仅按序号配对不可靠。
