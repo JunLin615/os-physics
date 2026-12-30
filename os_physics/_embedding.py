@@ -78,3 +78,47 @@ def intersections(chart, xyz, tolerance_m):
         if witness is not None:
             hits.append(witness)
     return hits
+
+
+def _interval(a, b, velocity):
+    """Times in [0,1] with a intersecting b+t*velocity, in exact arithmetic."""
+    ea = np.roll(a, -1, axis=0)-a
+    eb = np.roll(b, -1, axis=0)-b
+    na, nb = np.cross(*ea[:2]), np.cross(*eb[:2])
+    if not any(na) or not any(nb):
+        raise ValueError("degenerate spatial triangle")
+    # Facets of a-b come from face/vertex and edge/edge pairs. When
+    # a-b is planar also test its edge normals within the common plane.
+    axes = [na, nb, *np.cross(ea, na), *np.cross(eb, nb)]
+    axes.extend(np.cross(x, y) for x in ea for y in eb)
+    lo, hi = Fraction(0), Fraction(1)
+    for axis in axes:
+        p, q, speed = a @ axis, b @ axis, velocity @ axis
+        left, right = min(p)-max(q), max(p)-min(q)
+        if not speed:
+            if left > 0 or right < 0:
+                return None
+            continue
+        bounds = left/speed, right/speed
+        lo, hi = max(lo, min(bounds)), min(hi, max(bounds))
+        if lo > hi:
+            return None
+    return lo, hi
+
+
+def translation_contacts(origin, destination):
+    """Report closed contact intervals for faces translating relative to each other."""
+    rational = np.vectorize(Fraction, otypes=[object])
+    start = rational(origin)
+    motion = rational(destination)-start
+    if np.any(motion != motion[:, :1]):
+        raise ValueError("path requires exact translation per triangle")
+    hits = []
+    for i, j in _candidates(np.concatenate([origin, destination], axis=1)):
+        velocity = motion[j, 0]-motion[i, 0]
+        if not any(velocity):
+            continue  # only the static test can reveal additional material preimages
+        interval = _interval(start[i], start[j], velocity)
+        if interval is not None:
+            hits.append(dict(faces=[i, j], fractions=list(map(str, interval))))
+    return hits

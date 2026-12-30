@@ -1971,3 +1971,29 @@ cos(π/n) 得内多边形。三个顶点都粘着时由凸性可知整片粘着�
 样点载荷。上例 1 m 直角三角形中试剪为 (x−0.3,y−0.3) Pa，坐标以 m 计，
 上限 0.1 Pa。三点均滑动，内部仍有粘着圆盘。64 方向滑动面积区间约为
 [0.468559,0.468635] m²，解析值为 0.5−0.01π m²。
+
+#### Translating triangles / 三角形平移路径
+
+For the same ordered material triangles, set `check_translation=True`
+in `transport` to prescribe straight uniform translations per face.
+Endpoint displacements must agree exactly across each face after conversion
+of the coordinates to binary floats. A swept box search and separating
+axes give closed times of contact for relatively moving pairs. Each
+`translation_contacts` entry lists face indices and two rational strings
+in fractions of the step. Any such touch flags the history as unresolved,
+even at a seam. Co-moving faces rely on the snapshot checks. Matched
+seam-point differences interpolate linearly, so their lengths cannot
+exceed the larger endpoint value. Physical clearance, rotation, remeshing,
+changing partner kinematics and collision response remain outside this test.
+
+在相同且同序的材料三角形上给 transport 传入 check_translation=True，
+各片作匀速直线平移。坐标转为浮点数后按有理数计算，每片三个顶点位移
+须严格一致。扫掠包围盒筛选后用分离轴求相对运动片的接触闭区间。
+translation_contacts 逐对记录片号及步内起止比例的有理数字符串。
+即使仅在接缝触碰也标未决，同移片仍由快照检查。接缝对应点差向量
+线性插值，长度不超过两端最大值。不含厚度间隙、转动、换网格、
+配对运动重建或碰撞响应。
+
+`python -m unittest discover -s tests -p test_contact_motion_path.py`
+includes a synthetic crossing only at 1/3 of a step with clear endpoints.
+合成反例仅在步内三分之一处相交，两端均无交点。

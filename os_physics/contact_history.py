@@ -265,11 +265,14 @@ def _seams(chart, xyz, tolerance_m, side):
 
 
 def transport(old_m, new_m, old_xyz_m, new_xyz_m, old_axes, new_axes, old_pairs,
-              new_pairs, state, kt_Pa_m, tolerance=1e-10, *, seam_tolerance_m=1e-12):
+              new_pairs, state, kt_Pa_m, tolerance=1e-10, *, seam_tolerance_m=1e-12,
+              check_translation=False):
     """Co-rotate history through isometric bending and spin with a shared material chart.
 
     old_axes and new_axes are local row bases in the chart as in remap.
     Corresponding xyz vertices prescribe each material triangle's orientation.
+    Set check_translation for a fixed triangulation translating linearly
+    per face. Any touch between relatively moving faces flags the result.
     """
     if not 0 <= seam_tolerance_m < np.inf:
         raise ValueError("expected finite nonnegative seam_tolerance_m")
@@ -286,6 +289,14 @@ def transport(old_m, new_m, old_xyz_m, new_xyz_m, old_axes, new_axes, old_pairs,
     if any(row["self_intersections"].values()):
         prior = row.get("unresolved")
         row["unresolved"] = (prior + ", " if prior else "") + "embedding self-intersection"
+    if check_translation:
+        from ._embedding import translation_contacts
+        if not np.array_equal(old, new):
+            raise ValueError("translation path requires identical ordered material triangles")
+        row["translation_contacts"] = translation_contacts(origin, destination)
+        if row["translation_contacts"]:
+            prior = row.get("unresolved")
+            row["unresolved"] = (prior + ", " if prior else "") + "relative translation contact"
     src, dst = row["source"], row["target"]
     cells = np.asarray(row["triangles_m"]).reshape(-1, 3, 2)
     lifted = destination[dst, :1]+(cells-new[dst, :1]) @ v[dst]
