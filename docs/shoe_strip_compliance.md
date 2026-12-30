@@ -4966,3 +4966,37 @@ moments per area are −3/512 and −2/512 J/m.
 解析例在一秒回程中途恢复配对。限值 0.25 Pa，刚度 8 Pa/m，重置和继承
 应力分别先黏着 1/32 和 2/32 米，再滑移 3/32 和 2/32 米。以 0.25 m/s
 跟随，偏移恒为 −0.25 米，单位面积功矩分别为 −3/512 和 −2/512 J/m。
+
+### Time at a specified work / 指定功下的重心
+
+```sh
+os-physics examples/slip_timing.json
+python -c 'import json,sys; print(json.dumps(dict(json.load(sys.stdin),work_J_m2=0.36766283202775957)))' < examples/slip_timing.json | os-physics -
+```
+
+The first input's 0.6 J/m² still exceeds the range. With timing
+enabled, a positive work W inside the unrounded range also returns
+fixed_work_centroid. It conditions on that exact input W. For each
+trial x, add xW to the extreme integral of (t−x) dW described above.
+Divide by W to bound the centroid. The derivative of this moment
+bound is W minus the mass selected by the two flow limits. Bisect
+that difference up to 54 times, retaining the strongest bound.
+At either total capacity endpoint integrate the corresponding
+density directly. The original centroid remains unconditional on W.
+
+In the second synthetic input W approximates the integral of tanh(2t)
+from 0.25 to 0.75. Independent quadrature gives centroid 0.52460874.
+With 128 panels the conditional range is inside [0.5226639, 0.5265693].
+The calculation treats W as given without a rounding allowance. It
+cannot certify that an admissible physical trajectory produces W.
+See `PYTHONPATH=.:tests python -Werror -m unittest test_slip_work`.
+
+首例的 0.6 J/m² 仍超限。启用 timing 且正功 W 在未舍入范围内时，另报
+fixed_work_centroid。对候选时刻 x，把上述 (t−x) dW 极值积分加上
+xW 再除以 W，得到同一功下的时间重心界。矩界对 x 的导数是 W 减去
+两侧流率端点给出的功。对此差二分至多 54 次，取最紧界。若功正好等于
+某端容量，则直接积分该端密度。原有 centroid 不变。
+
+第二个合成例的功近似 tanh(2t) 在 0.25 到 0.75 上的积分。独立求积重心约
+0.52460874，128 片条件范围落在 [0.5226639, 0.5265693] 内。输入功按所存值
+精确处理，未计舍入，不证明存在满足此功的物理轨迹。
