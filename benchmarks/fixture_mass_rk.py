@@ -65,7 +65,21 @@ def release_horizontal(state):
     return dict(state, free=full, cut_law=(trace @ restrict, *settings))
 
 
-def model(run, *, operators=None, geometry=None, unpin=False):
+def horizontal_pads(pads, ratio):
+    """Return incremental x and y stiffness over the same bilateral pad faces."""
+    from scipy.sparse import diags, kron
+
+    if not 0 <= ratio < np.inf or pads.shape[0] % 3 or pads.shape[0] != pads.shape[1]:
+        raise ValueError("nonnegative stiffness ratio and full three-component matrix required")
+    rows, cols = pads.nonzero()
+    if np.any(rows % 3 != 2) or np.any(cols % 3 != 2):
+        raise ValueError("expected only vertical bilateral pad springs")
+    return kron(pads[2::3, 2::3], diags([ratio, ratio, 0.]), format="csr")
+
+
+def model(run, *, operators=None, geometry=None, unpin=False, pad_ratio=0.):
+    if pad_ratio and not unpin:
+        raise ValueError("horizontal pad compliance replaces the point constraints")
     start, end = temperatures(run, .01, 1)
     records = []
     replay(dict(run, tolerance_N=1.e-11), [start], 6.e-6, 2700., 0., 0.,
@@ -99,8 +113,15 @@ def model(run, *, operators=None, geometry=None, unpin=False):
     stop, jac = tangent(penetration.reshape(shape), order)
     if operators is not None:
         operators.update(pads=support, stop=trace.T @ jac @ trace)
+        operators.pop("horizontal", None)
     residual = (state["force"][free]-bulk @ initial-trace.T @ stop
                 -b.T @ ((state["springs"]*state["bilateral"])*(b @ initial-state["gaps"])))
+    if pad_ratio:
+        horizontal = horizontal_pads(support, pad_ratio)
+        support = support+horizontal
+        if operators is not None:
+            operators["horizontal"] = horizontal
+            operators["stiffness"] = operators["stiffness"]+horizontal
     probe = np.zeros_like(state["initial"])
     probe[state["probe_dofs"]] = [1.e9/.008, -1.e9/.008]
 

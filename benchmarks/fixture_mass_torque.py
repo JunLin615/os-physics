@@ -28,7 +28,9 @@ def components(sol, moments, alpha, duration, gate, beta=0.):
     left, right = np.array(gate)/duration
     probes = np.stack((moments["pads"], moments["stop"]))
     nodes, weights = np.polynomial.legendre.leggauss(8)
-    parts = np.zeros(2)
+    if "horizontal" in moments:
+        probes = np.vstack((probes, moments["horizontal"]))
+    parts = np.zeros(len(probes))
     reaction = np.zeros(3)
     cuts = np.unique(np.r_[sol.t, left, right])
     for a, b in zip(cuts[:-1], cuts[1:]):
@@ -44,6 +46,8 @@ def components(sol, moments, alpha, duration, gate, beta=0.):
                                   beta*(moments["pin_bulk"] @ v)]) @ (kernel*((b-a)/2))
     pitch, = readout(sol, moments["pitch"][None, :], (left, right))
     out = dict(pads_nrad=parts[0], stop_nrad=parts[1], pitch_nrad=pitch)
+    if "horizontal" in moments:
+        out.update(horizontal_nrad=parts[2])
     if "pin_force" in moments:
         inertia, = readout(sol, moments["pin_mass"][None, :], (left, right))
         out.update(pin_force_nrad=reaction[0], pin_bulk_nrad=reaction[1],
@@ -65,6 +69,8 @@ def angular_weights(body, operators):
     free = operators["free"]
     out = dict(pitch=(mass @ w)[free], pads=-(operators["pads"].T @ w[free]),
                stop=-(operators["stop"].T @ w[free]))
+    if "horizontal" in operators:
+        out["horizontal"] = -(operators["horizontal"].T @ w[free])
     if len(free) < len(w):
         # Constrained x,y rows have no vertical spring reactions.
         constrained = w.copy()
@@ -75,7 +81,7 @@ def angular_weights(body, operators):
     return out
 
 
-def check(layers=2, plane_factor=1, beta=1.8e-8, tolerance=1.e-8, reverse=False, pinned=False):
+def check(layers=2, plane_factor=1, beta=1.8e-8, tolerance=1.e-8, reverse=False, pinned=False, pad_ratio=0.):
     if not 0 <= beta < np.inf or not 1.e-13 <= tolerance < 1.:
         raise ValueError("nonnegative beta and tolerance in [1e-13, 1) required")
     run = prepare()
@@ -84,14 +90,14 @@ def check(layers=2, plane_factor=1, beta=1.8e-8, tolerance=1.e-8, reverse=False,
     case = remesh(in_plane(run, plane_factor), layers, reverse)
     operators, bodies = {}, []
     try:
-        dynamics, probe, residual = model(case, operators=operators, unpin=not pinned,
+        dynamics, probe, residual = model(case, operators=operators, unpin=not pinned, pad_ratio=pad_ratio,
                                           geometry=lambda body, free, volume: bodies.append(body))
     except ArithmeticError as exc:
         return dict(unresolved=str(exc), stage="initial")
     moments = angular_weights(bodies[0], operators)
     gate, duration = (5.e-7, 1.5e-6), 6.e-6
     out = dict(mechanical=case["mechanical"], gate_s=gate, duration_s=duration,
-               initial_residual_N=residual, beta_s=beta, tolerance=tolerance, reverse_z=reverse, pinned=pinned)
+               initial_residual_N=residual, beta_s=beta, tolerance=tolerance, reverse_z=reverse, pinned=pinned, pad_ratio=pad_ratio)
     for name, alpha in (("baseline", 0.), ("damped", 635.18)):
         row = dict(alpha_per_s=alpha)
         out[name] = row
@@ -115,6 +121,7 @@ if __name__ == "__main__":
     p.add_argument("--plane-factor", type=int, default=1)
     p.add_argument("--beta", type=float, default=1.8e-8)
     p.add_argument("--tolerance", type=float, default=1.e-8)
+    p.add_argument("--pad-ratio", type=float, default=0.)
     p.add_argument("--pinned", action="store_true")
     p.add_argument("--reverse", action="store_true")
     print(json.dumps(check(**vars(p.parse_args())), allow_nan=False))

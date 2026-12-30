@@ -46,7 +46,7 @@ def in_plane(run, factor, resample=False):
 
 
 def check(layers=(1, 2, 4), betas=(0., 1.8e-8), tolerance=1.e-8, live=False,
-          plane_factor=1, resample=False, aperture=False, unpin=False):
+          plane_factor=1, resample=False, aperture=False, unpin=False, pad_ratio=0.):
     if (not layers or any(type(n) is not int or n < 1 for n in layers)
             or not betas or not all(0 <= beta < np.inf for beta in betas)
             or not 1.e-13 <= tolerance < 1.):
@@ -70,7 +70,7 @@ def check(layers=(1, 2, 4), betas=(0., 1.8e-8), tolerance=1.e-8, live=False,
 
             try:
                 dynamics, probe, residual = model(
-                    case, geometry=register if aperture else None, unpin=unpin)
+                    case, geometry=register if aperture else None, unpin=unpin, pad_ratio=pad_ratio)
             except ArithmeticError as exc:
                 row.update(unresolved=str(exc))
                 continue
@@ -102,7 +102,7 @@ def check(layers=(1, 2, 4), betas=(0., 1.8e-8), tolerance=1.e-8, live=False,
                     pair.update(unresolved=str(exc))
     return dict(thermal_source=source, thermal=run["thermal"], resample=resample,
                 plane_factor=plane_factor, unpin=unpin, gate_s=gate, duration_s=duration, frozen=not live,
-                tolerance=tolerance, rows=rows)
+                tolerance=tolerance, pad_ratio=pad_ratio, rows=rows)
 
 
 if __name__ == "__main__":
@@ -112,6 +112,7 @@ if __name__ == "__main__":
     p.add_argument("--tolerance", type=float, default=1.e-8)
     p.add_argument("--plane-factor", type=int, default=1)
     p.add_argument("--resample", action="store_true")
+    p.add_argument("--pad-ratio", type=float, default=0.)
     p.add_argument("--unpin", action="store_true")
     p.add_argument("--aperture", action="store_true")
     p.add_argument("--live", action="store_true")

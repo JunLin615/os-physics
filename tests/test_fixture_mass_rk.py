@@ -47,6 +47,30 @@ class AdaptiveMass(unittest.TestCase):
         with self.assertRaises(ValueError):
             release_horizontal(dict(state, cut_law=(csr_matrix(np.ones((1, 6))),)))
 
+    def test_unpinned_pad_work(self):
+        from scipy.sparse import diags
+        from benchmarks.fixture_mass_rk import horizontal_pads, model
+
+        counts = (10, 2, 1)
+        body = tetra_model(dict(plane=1, layers=1, gap_nm=GAP), 2, False)["structure"]
+        from benchmarks.fixture_trilinear import solve
+
+        state = {}
+        solve(body, np.zeros(66), counts, linearization=state)
+        b = state["B"]
+        support = b.T @ diags(state["springs"]*state["bilateral"]) @ b
+        matrix = horizontal_pads(support, .7)
+        uniform = np.tile([1., 2., 3.], matrix.shape[0]//3)
+        force = (matrix @ uniform).reshape(-1, 3)
+        expected = .7*1.e12*24.e-6*np.array([1., 2., 0.])
+        np.testing.assert_allclose(force.sum(axis=0), expected, rtol=1.e-13, atol=0.)
+        with self.assertRaises(ValueError):
+            model({}, pad_ratio=.1)
+        with self.assertRaises(ValueError):
+            horizontal_pads(matrix, 1.)
+        with self.assertRaises(ValueError):
+            horizontal_pads(support, -.1)
+
     def test_invalid(self):
         for kw in (dict(betas=[]), dict(betas=[np.nan]), dict(tolerances=[0.]),
                    dict(tolerances=[])):
