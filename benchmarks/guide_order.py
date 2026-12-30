@@ -84,7 +84,8 @@ def response(data, h, bias, slope):
         if error <= 1e-13 or step == 12:
             break
         u = u-np.linalg.solve(h+tangent, defect)
-    return dict(bias=bias, slope=slope, history=history, within_target=error <= 1e-13)
+    return dict(bias=bias, slope=slope, trace_m=u.tolist(), history=history,
+                within_target=error <= 1e-13)
 
 
 def study(p):

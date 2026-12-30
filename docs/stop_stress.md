@@ -2228,3 +2228,74 @@ sensitive to rounding. Residual convergence alone cannot resolve them.
 分别落在同阶有理分布区间内。四次区间同时排除 16 格均值和细分 Q2 估计。
 相对横向 32 格分片结果，p=16 比 p=12 偏差更大。近相切时根对舍入敏感，
 残差达标不能确定活动区域。
+
+### A continuum energy check / 连续实体能量核对
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.guide_airy --orders 2 4 8 12 16 --depth 10
+```
+
+Use only the specified synthetic coupon, zero Poisson ratio, L=2W
+and KL=E. Normalize x,y by L,W, stress by F/W² and displacement by
+FL/(EW²), so the gap and spring coefficient are both one. Take
+the uniform extension through z. Use the Lobatto solution to propose
+two displacement polynomials. After conversion to exact fractions,
+reset the constant-in-X terms so ux(0,Y)=uy(1,Y)=0 identically.
+The dimensionless strain components are ux,X, 2uy,Y and
+(2ux,Y+uy,X)/2.
+
+For shifted Legendre polynomials P and their primitive I anchored
+at zero, add to an arbitrary X-independent axial stress terms
+
+    (τxx,τyy,τxy) = (I²Pi Pj, Pi I²Pj/4, −IPi IPj/2),  j ≥ 2
+
+where i acts on X and j on Y. Both divergences vanish. The Y
+edges are traction free because IPj and I²Pj vanish at both ends.
+Shear vanishes at X=0 and the prescribed displacement at X=1 allows
+a shear reaction. All out-of-plane stresses vanish. Take the signed
+pressure q = applied traction − τxx(1,Y). The trial stress plus q
+balances the applied load exactly. Least squares and the nodal force
+transform only choose coefficients. No accuracy of that solve is assumed.
+
+For end displacement u and ψ(u) = max(|u|−1,0)²/2, its conjugate is
+q²/2+|q|. Twice the normalized primal-dual gap is
+
+    D = ∫∫ |ε−τ|² dX dY + ∫ (2ψ(u)+q²+2|q|−2qu) dY.
+
+Use the tensor norm counting shear twice. Complementary energy is
+strongly convex in q with modulus one. Weak duality and optimality
+therefore bound the squared L² error of q by D. Taking a positive
+part is nonexpansive, so each compressive resultant is within F√D
+of the corresponding trial integral times F by Cauchy–Schwarz.
+
+For optimized, leave the X-varying stress fixed. The sum S of q and
+the X-mean axial stress is unchanged. Since mean axial strain equals
+u, minimizing the gap pointwise gives q = sign(S) max(|S|−1,0)/2.
+Replace the axial mean square discrepancy and contact term together
+by (S−u)² + 2ψ(u) − ψ(S). Such corrections remain equilibrated even
+where the formula switches. Intersect both reaction intervals.
+
+Integrate polynomial products by orthogonality or Bernstein Gram
+matrices in rational arithmetic. Bisect mixed-sign pieces. On the
+remaining leaves bound positive parts and their squares from above
+using the controls, and from below using the mean before clipping.
+Round the square root up. Output fractions are exact strings. At
+p=16 the opposed force per face lies in [0.84228,0.87841] N and the
+triangular positive force in [0.06151,0.06342] N. These bounds cannot
+distinguish the fine Q2 result from the quartic pixel law. They cover
+the ideal elastic model only, excluding material and geometry errors.
+
+仅适用上述零泊松比、L=2W、KL=E 的合成实体。按长宽、F/W² 应力和
+FL/(EW²) 位移归一化。位移候选转有理数后重置 X 常数项以严格满足支承。
+上式 Airy 应力逐项散度为零，j≥2 保证侧面无力，左端无剪力，右端允许
+切向支反力。端部外力扣除轴向应力得到有符号接触压力。位移和应力均沿
+厚度恒定延拓，厚向位移和面力为零。拟合精度只影响界宽。
+
+D 为两倍无量纲原对偶能量差，张量范数剪切项计两次。互补能对压力强凸，
+压力平方误差积分不超过 D。取正部不扩大误差，逐面反力半径为 F√D。
+固定随 X 变化的应力，平均轴向应变等于端位移，平均轴向应力与压力之和
+S 固定，逐点极小化得上式 optimized，再与原界求交。按正交性和 Bernstein
+乘积有理积分，混号叶片分别用控制值和均值给出凸函数上下界，平方根向上
+取整。16 次反号每面约束在 [0.84228,0.87841] N，三角正面在
+[0.06151,0.06342] N，仍无法区分细分 Q2 与四次格均。仅覆盖该理想连续
+弹性模型，未计材料及几何误差。
