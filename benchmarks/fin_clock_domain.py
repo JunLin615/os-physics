@@ -107,7 +107,7 @@ class Filter:
         return factor*z, factor*jac, abs(factor)*change, abs(factor)*error
 
 
-def relax(filters, data, centre, half, limit, *, tangent_only=False, hulls=None):
+def relax(filters, data, centre, half, limit, *, tangent_only=False, hulls=None, audit=None):
     """Necessary joint linear fit for any solution within the requested limit."""
     count = 19 if hulls is not None else 11
     system = []
@@ -162,6 +162,11 @@ def relax(filters, data, centre, half, limit, *, tangent_only=False, hulls=None)
                   + [(0., 1.)]*(count-11)+[(0, None)], **equality)
     if not opt.success:
         raise ArithmeticError(opt.message)
+    if audit is not None:
+        from benchmarks.fin_clock_lp import bracket
+        lower, upper = bracket(system, slack, half, opt)
+        audit.update(raw_uK=opt.fun, lower_uK=lower, upper_uK=upper)
+        return lower, centre+opt.x[8:11]
     return opt.fun, centre+opt.x[8:11]
 
 
@@ -197,7 +202,7 @@ def compare(n=4800, m=800, clocks=((.11, 0), (.13, 40)), limit=1., budget=512):
     return dict(rod_cells=n, lead_cells=m, clocks=clocks, **search(filters, data, limit, budget))
 
 
-def search(filters, data, limit, budget, *, hulls=None):
+def search(filters, data, limit, budget, *, hulls=None, check_lp=False):
     """Check the prescribed two-run clock domain for supplied channel responses."""
     centre = np.array([.12, 20., 0.])
     half = np.array([.02, 20., .5])
@@ -208,10 +213,14 @@ def search(filters, data, limit, budget, *, hulls=None):
     stack = [(centre, half)]
     excluded = []
     visited = 0
+    audits = []
     while stack and visited < budget and best["residual_uK"] > limit:
         c, r = stack.pop()
         visited += 1
-        lower, point = relax(filters, data, c, r, limit, hulls=hulls)
+        audit = {} if check_lp else None
+        lower, point = relax(filters, data, c, r, limit, hulls=hulls, audit=audit)
+        if check_lp:
+            audits.append(dict(centre=c.tolist(), half_width=r.tolist(), **audit))
         if lower > limit+1e-6:
             excluded.append(dict(centre=c.tolist(), half_width=r.tolist(), lp_uK=lower))
             continue
@@ -222,7 +231,7 @@ def search(filters, data, limit, budget, *, hulls=None):
         step = np.zeros(3)
         step[axis] = r[axis]/2
         stack.extend([(c-step, r-step), (c+step, r-step)])
-    return dict(limit_uK=limit,
+    return dict(**(dict(audits=audits) if check_lp else {}), limit_uK=limit,
                 centre=centre.tolist(), half_width=half.tolist(), best=best,
                 visited=visited, excluded=len(excluded), pending=len(stack),
                 leaves=excluded, remaining=[(c.tolist(), r.tolist()) for c, r in stack],

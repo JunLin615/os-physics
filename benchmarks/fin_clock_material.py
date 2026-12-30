@@ -49,7 +49,7 @@ def material_box(rod, frequency, relative, degree=12, *, return_hull=False):
     return centre, nominal, edge, rest
 
 
-def compare(relative=1e-7, budget=128, *, coherent=False):
+def compare(relative=1e-7, budget=128, *, coherent=False, check_lp=False):
     """Keep the generated targets nominal, vary material on the fitted side."""
     if type(coherent) is not bool:
         raise ValueError("coherent must be boolean")
@@ -92,7 +92,7 @@ def compare(relative=1e-7, budget=128, *, coherent=False):
     allowance = max(max(row["target_uK"]) for row in controls)
     # With exact targets any 1 uK fit must fit generated data within
     # 1+allowance. For a trial in the other direction add the same budget.
-    result = search(filters, data, 1.+allowance, budget, hulls=hulls or None)
+    result = search(filters, data, 1.+allowance, budget, hulls=hulls or None, check_lp=check_lp)
     return dict(coherent=coherent, relative=relative, fields=FIELDS, clocks=clocks, controls=controls,
                 target_allowance_uK=allowance, generated=result,
                 trial_upper_uK=result["best"]["residual_uK"]+allowance)
