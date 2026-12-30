@@ -68,3 +68,23 @@ class Continuum(unittest.TestCase):
             expected = (4000+100*force)*np.exp(-2e-7*force)*row["switched"][i]
             np.testing.assert_allclose(total, expected, atol=1e-5, rtol=0)
         self.assertLess(defects(b)[3][i], defects(a)[3][i]/5)
+
+    def test_continuum_crossings(self):
+        from benchmarks.axial_continuum_bound import append_run, study as bound, unique
+        coarse = bound(64)
+        self.assertFalse(coarse["unique_entry"])
+        case = bound(128, limit=.05, match=True)
+        self.assertTrue(case["unique_entry"])
+        before, near, after = case["right_trace"]
+        self.assertEqual([r["state"] for r in (before, near, after)],
+                         ["open", "uncertain", "loaded"])
+        self.assertLess(near["start_s"], 7.)
+        self.assertGreater(near["end_s"], 7.)
+        self.assertGreater(near["entry_lower_nm_s"], 200.)
+        # A single unresolved or grazing step defeats the claim.
+        for speed in (None, 0., -1.):
+            trace = [before]
+            append_run(trace, "uncertain", 300., 1, 1)
+            append_run(trace, "uncertain", speed, 2, 1)
+            append_run(trace, "uncertain", 300., 3, 1)
+            self.assertFalse(unique(trace+[after]))

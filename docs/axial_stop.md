@@ -973,3 +973,41 @@ the unresolved result. The 1 mK tube ends before 8.58 s in both
 共同升浴温 10 毫开后，右力至少 11.34 毫牛，与 32 格分离预测相反。
 512 Hz 仍未决，两种输入 1024 Hz 的 1 毫开误差范围均未覆盖到
 8.58 秒，尚不能判定中间过零次数与后续力。
+
+### Does the continuum path graze? / 连续体支路会擦触吗？
+
+The same matched commands also return right_trace and unique_entry.
+On each accepted step, let R bound force error using the updated E
+(which covers the whole step). Let D bound the norm of the Robin
+residual in W/m² and M the maximum active flux derivative. The running
+maximum of (D+MR)/4000 bounds the **pointwise** transformed temperature
+error everywhere. Indeed constant barriers ±this maximum enclose the
+initial data and the boundary error forcing divided by true conductance
+(≥4000), with zero derivative at the insulated back. Apply parabolic
+comparison on each span. This independent bound can greatly exceed E.
+
+Inflate the face chords by this maximum and their interpolation errors.
+At every possible right zero use the same centre-only derivative test
+as for cells, now with the true face and no half-cell resistance.
+Retain the lowest entry speed over every contiguous uncertain interval.
+If any test is missing or nonpositive leave uniqueness unresolved.
+Strict opening initially, strict loading at the checked end and positive
+entry speed at every possible zero imply exactly one entry on this
+prefix. The step intervals include their endpoints.
+
+At 1024 Hz the nominal entry is between 7 and 7.002930 s, and the
++10 mK entry between 6.997070 and 7 s. The lower speed exceeds
+300 nm/s in each uncertain run. The bounds apply only through
+checked_s (8.57324 and 8.54785 s respectively), with the same regularity
+and arithmetic assumptions. They do not extend uniqueness to 10 s.
+
+上述匹配命令另报右侧状态区间及进入唯一性。每步以更新后的 E 求
+整步力误差 R，端面热流残差范数上界为 D，活动热流对力的导数上界
+为 M。取 (D+MR)/4000 的历史最大值，常数正负屏障可包住初值、
+绝热背面和真实对流边界的误差驱动，故由比较原理得到全场逐点
+变换温差界。与端面弦差叠加后，沿用前述仅中杆受压的进入速度检验，
+无需半格热阻。每个未决段取全部可能零点的速度下界，任一步缺失或
+非正均不能断定唯一性。初始严格分离、末端严格受力且所有可能零点
+均严格进入，则该前缀恰进入一次。1024 Hz 标称与 +10 毫开例分别
+在 7 秒后、前的 2.930 毫秒内进入，下界均超过 300 纳米每秒。
+限前述正则性与舍入假设，未覆盖至 10 秒。

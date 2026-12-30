@@ -41,6 +41,41 @@ def defects(r):
     return np.linalg.norm(static, axis=1), minimum, off, np.linalg.norm(thermal, axis=1)
 
 
+def crossing(lower, force, radius, bath, low_tip, high_tip):
+    """Minimum right entry speed at possible zeros, centre-only continuation."""
+    if lower[2] > 0:
+        return "open", None
+    if force[:, 2].min() > radius:
+        return "loaded", None
+    if lower[0] <= 0 or force[:, 1].min() <= radius:
+        return "uncertain", None
+    bottom = force[:, 1].min()-radius
+    top = force[:, 1].max()+radius
+    right = 4000*(bath[2]-high_tip[2])
+    centre = (4000+100*top)*max(0., bath[1]*np.exp(-BETA*bottom)-low_tip[1])
+    coupling = H[2, 1]*np.exp(BETA*top)/(H[1, 1]-400*321*BETA)
+    return "uncertain", 400/20000*(right-coupling*centre)
+
+
+def append_run(trace, state, speed, index, hz):
+    if trace and state == trace[-1]["state"]:
+        row = trace[-1]
+        row["end_s"] = (index+1)/hz
+        previous = row["entry_lower_nm_s"]
+        row["entry_lower_nm_s"] = (min(speed, previous)
+                                   if previous is not None and speed is not None else None)
+    else:
+        trace.append(dict(start_s=index/hz, end_s=(index+1)/hz, state=state,
+                          entry_lower_nm_s=speed))
+
+
+def unique(trace):
+    """Strict opening and loading at the ends plus positive speed at every zero."""
+    return bool(trace and trace[0]["state"] == "open" and trace[-1]["state"] == "loaded"
+                and all((r["entry_lower_nm_s"] or 0) > 0 for r in trace
+                        if r["state"] == "uncertain"))
+
+
 def study(hz=128, bath_K=.01, limit=.001, match=False):
     if not (0 <= bath_K <= .1 and 0 < limit <= 1):
         raise ValueError("expected bath increment 0 to 0.1 K and positive tube up to 1 K")
@@ -50,7 +85,8 @@ def study(hz=128, bath_K=.01, limit=.001, match=False):
     tip = r["face"]+r["tip"]+300
     tip_error = r["face_error"]+r["tip_error"]
     error = 0.
-    rows = []
+    rows, trace = [], []
+    sup = 0.
     for i, d in enumerate(defect):
         f = r["force"][i:i+2]
         inactive = off[i] & (slack[i] > margin*GAIN*(d+TEMP*limit)+TEMP*limit)
@@ -69,6 +105,14 @@ def study(hz=128, bath_K=.01, limit=.001, match=False):
         if not next_error <= limit:
             break
         error = next_error
+        # Maximum principle with true Robin coefficient >= 4000.
+        radius = gain*(d+TEMP*error)
+        sup = max(sup, (thermal[i]+np.where(inactive, 0., derivative).max()*radius)/4000)
+        low = tip[i:i+2].min(axis=0)-tip_error[i]-sup
+        high = tip[i:i+2].max(axis=0)+tip_error[i]+sup
+        lower = slack[i]-margin*radius-TEMP*error
+        state, speed = crossing(lower, f, radius, bath, low, high)
+        append_run(trace, state, speed, i, hz)
         if i+1 in (5*hz, 6*hz, 7*hz, 8*hz, 9*hz, 10*hz):
             # At a knot no chord errors are needed. Charge the Robin series tail.
             v = f[1]
@@ -79,6 +123,7 @@ def study(hz=128, bath_K=.01, limit=.001, match=False):
                              radius_N=radius, right_slack_lower_nm=g[2]-margin[2]*radius
                              -TEMP*error-1e-7))
     return dict(match=match, hz=hz, bath_K=bath_K, limit_K=limit, snapshots=rows,
+                right_trace=trace, unique_entry=unique(trace), max_field_error_K=sup,
                 checked_s=(i+int(next_error <= limit))/hz)
 
 
