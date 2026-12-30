@@ -88,7 +88,7 @@ def _tail_motion(windows, times, force, square, decay, projection):
     return dict(each_endpoint_m_s=edge.tolist(), speed_m_s=v, acceleration_m_s2=a)
 
 
-def _truncation(windows, times, candidate, axis, nodes, tail, window_bounds):
+def _truncation(windows, times, candidate, axis, nodes, tail, window_bounds, lag_bounds):
     square, decay, force, free, vectors = tail()
     weights = np.zeros((nodes, 3))
     weights[candidate["vertices"]] = np.outer(candidate["weights"], axis)
@@ -104,6 +104,9 @@ def _truncation(windows, times, candidate, axis, nodes, tail, window_bounds):
     if not np.isfinite(bounds).all():
         raise ArithmeticError("nonfinite modal truncation bound")
     result = dict(omitted_count=len(square), bound_m=bounds)
+    if lag_bounds:
+        # The initial indication is a shared additive term in both models.
+        result["lag_bounds"] = _lag_bounds(windows, times, force, square, decay, projection, 0.)
     if window_bounds:
         result["window_bounds"] = _tail_motion(windows, times, force, square, decay, projection)
     return result
@@ -155,7 +158,8 @@ def _window_bounds(windows, times, force, square, decay, projection, gradients, 
     impulse, peak = _forcing(times, force, times[-1])
     weights = np.abs(projection)
     speed = weights @ impulse
-    acceleration = weights @ (peak+(decay+np.sqrt(square))*impulse)
+    raw_acceleration = weights @ (peak+(decay+np.sqrt(square))*impulse)
+    acceleration = raw_acceleration
     if tau is not None:
         if initial:
             operator = np.array([[-1/tau]])
@@ -164,10 +168,10 @@ def _window_bounds(windows, times, force, square, decay, projection, gradients, 
                 derivatives[j] += _edge_terms(operator, 0, state, a, b, a, b)
         acceleration = min(acceleration, 2*speed/tau)+abs(initial)/tau/tau
         speed += abs(initial)/tau
-    if not np.isfinite([speed, acceleration]).all() or not np.isfinite(derivatives).all():
+    if not np.isfinite([speed, acceleration, raw_acceleration]).all() or not np.isfinite(derivatives).all():
         raise ArithmeticError("nonfinite window sensitivity")
     return dict(endpoint_derivatives_m_s=derivatives.tolist(), speed_m_s=float(speed),
-                acceleration_m_s2=float(acceleration))
+                acceleration_m_s2=float(acceleration), raw_acceleration_m_s2=float(raw_acceleration))
 
 
 def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, tail):
@@ -243,7 +247,7 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
                                                           decay, projection, y0)
                 if truncation:
                     candidate["truncation"] = _truncation(windows, times, candidate, axis,
-                                                          len(phi)//3, tail, window_bounds)
+                                                          len(phi)//3, tail, window_bounds, lag_bounds)
                 if "log" in row:
                     candidate["predicted_minus_log_m"] = (predicted-row["log"]["readings_m"]).tolist()
         results[name] = row
