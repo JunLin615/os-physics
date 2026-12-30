@@ -423,3 +423,31 @@ with an independent state variable and integrator.
 合成八格例 7 秒右杆自由重叠约 55 纳米但不受力，中杆约 29.2 牛；
 10 秒中、右均受力。全对称时可按上式串联柔度，用单杆变量和另一种
 积分器核对。仍需时空细化。
+
+### Three direct temperature equations / 三杆温度方程
+
+```sh
+python -Werror -m benchmarks.axial_three --cells 8 --rtol 1e-9 --compare
+python -Werror -m benchmarks.axial_three --cells 32
+```
+
+On the same synthetic three rods, enumerate all eight contact sets.
+Balance the crosshead in translation and rotation on each set, then
+check signed overlaps. If B maps free overlaps in nm to forces in N,
+F′ = 400 B mean(T′). Insert this into the cell equations with reversible
+heating 2e−7 T F′ in K/s for these areas and solve three coupled rates.
+Radau integrates temperatures directly. At eight cells the maximum
+force discrepancy from BDF over four snapshots drops from 5.32 µN
+to 0.157 µN or less as both tolerances change from 1e−8 to 1e−9.
+Agreement does not test spatial error.
+
+At 7 s, for 4/8/16/32 cells, the right free overlap is
+−14.22/55.04/73.31/77.88 nm. After crosshead motion the right gap is
+68.12/17.96/4.84/1.58 nm. The positive gap at the finest grid
+is small. Its continuum sign needs a separate check.
+
+逐一枚举八个接触集合，按横梁力与力矩平衡及重叠量符号选择。代入
+可逆热后联解三杆力变化率，直接积分温度。八格四个快照与原入口的
+最大力差随容差收紧从约 5.32 微牛降至 0.157 微牛以内。7 秒右杆
+四格自由重叠为负，更细三档为正。计入横梁后四档均留隙，但从
+68.12 缩到 1.58 纳米。连续体符号仍需独立核对。
