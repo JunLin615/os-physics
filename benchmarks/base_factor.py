@@ -18,16 +18,25 @@ class Elastic:
             raise ValueError("need positive integer divisions")
         self.shape = (3, 4*n, 2*n+1, 2*n+1)
         self.factors = []
+        self.grams = []
         for d, cells in enumerate((2*n, n, n)):
             start = int(d == 0)
             m, k, b = _line(cells, real(1)/(10*n))
-            inv = _inverse(m[start:, start:])
+            self.grams.append(m[start:, start:])
+            inv = _inverse(self.grams[-1])
             # Rigid inertial loads include the moving clamp columns.
             if d == 0:
                 x = inv @ m[1:].sum(axis=1)
                 self.base = np.kron(np.eye(3, dtype=real),
                                     np.repeat(x, (2*n+1)**2)[:, None])
             self.factors.append(tuple(inv @ a[start:, start:] for a in (k, b, b.T)))
+
+    def mass(self, u):
+        """Consistent mass action in the same free component ordering."""
+        a = u.reshape(self.shape)
+        for d, m in enumerate(self.grams, start=1):
+            a = np.moveaxis(np.moveaxis(a, d, -1) @ m.T, -1, d)
+        return 1200*a.ravel()
 
     def __matmul__(self, u):
         def apply(a, d, kind):
