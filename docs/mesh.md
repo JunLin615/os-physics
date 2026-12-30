@@ -3957,3 +3957,39 @@ on the sign at the clamped corner. Neither discretization establishes
 the continuum sign or bounds the spatial error.
 冷杆轴向均值误差小于 4e−8 Pa。热杆弱反力仍为 ±350 N，但五组共同网格
 夹持角区均与四面体反号。两种离散都未给出连续体符号或空间误差界。
+
+### Clamp virtual work / 夹持端虚功
+
+`OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.layer_clamp`
+rebuilds the loaded faces and clamps after changing the body diagonal.
+For the whole clamp use a prescribed virtual axial displacement of unit
+amplitude with shape w = 2[(y/L−½)²+(z/L−½)²], L = 10 mm. This quadratic
+belongs to both trace spaces. radial_weak_N is minus the weighted sum
+of clamp reactions, including edge nodes, expressed per unit displacement
+along each Cartesian axis. radial_recovered_N integrates w times stress
+on the positive x normal using degree-three triangle or tensor Gauss
+integration. The unweighted versions use w = 1. The radial test covers
+the entire end and has a different meaning from a corner average.
+
+改变体对角线后重新绑定面载和约束。夹持端全域虚位移形状取上述二次权，
+两种离散都能精确表示。radial_weak_N 取含中点的夹持节点反力加权和的
+相反数，按三个方向单位虚位移折算为 N。radial_recovered_N 按正 x 法向
+用三次精度三角公式或张量高斯积分加权面力。另报常权总力和四个独立角区，
+全端面二次权与局部角区的物理含义不同。
+
+| Hot grid / 热杆 | corner xx min…max MPa | total recovered x N | radial weak x N | radial recovered x N |
+|---|---|---|---|---|
+| 6×2×2 original P2 | −3.541…+2.174 | 86.83 | −116.50 | −10.84 |
+| 6×2×2 yz P2 | +2.249…+2.249 | 270.84 | −113.59 | +78.58 |
+| 6×2×2 xyz P2 | +2.246…+2.246 | 270.76 | −113.61 | +78.52 |
+| 6×2×2 Q2 | −5.430…−5.430 | −75.11 | −109.45 | −115.56 |
+| 6×4×4 Q2 | −4.534…−4.534 | −77.64 | −103.18 | −111.15 |
+| 12×4×4 Q2 | −4.220…−4.220 | −39.81 | −101.21 | −112.78 |
+
+The applied force cancels gravity so total weak force is zero.
+Mirroring restores symmetry while the integrated force error grows.
+Even the smoother weak quantity moves with refinement. The synthetic
+data establish neither a spatial error bound nor a local stress sign.
+外力与重力抵消，常权弱反力为零。镜像恢复了对称性，恢复面力总误差
+反而增大。较平滑的虚功读数也随加密移动。仅合成对照，空间误差界与
+局部应力符号仍未确定。

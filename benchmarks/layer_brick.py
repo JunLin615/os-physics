@@ -92,7 +92,7 @@ def section(grids, U, spec, laws, profile):
                 positive_normal_force_N=((Y-y)*(Z-z)*stress[:, 0]).tolist())
 
 
-def study(a, t, heated):
+def solution(a, t, heated):
     if (a, t) not in GRIDS:
         raise ValueError("unregistered brick grid")
     data = case(heated=heated)
@@ -108,9 +108,15 @@ def study(a, t, heated):
     at_joint = slice(a*cross, (a+1)*cross)
     weak = [(block @ u-load).reshape(3, -1)[:, at_joint].sum(axis=1).tolist()
             for block, load in (left, right)]
-    return dict(shape=[a, t, t], heated=heated, dofs=len(f), weak_N=weak,
-                free_residual_N=float(abs((K @ u-f)[free]).max()),
-                sections={key: section(grids, u.reshape(3, -1), spec, laws, profile)
+    residual = K @ u-f
+    return grids, u.reshape(3, -1), residual.reshape(3, -1), laws, profile, data, weak, free
+
+
+def study(a, t, heated):
+    grids, U, residual, laws, profile, data, weak, free = solution(a, t, heated)
+    return dict(shape=[a, t, t], heated=heated, dofs=U.size, weak_N=weak,
+                free_residual_N=float(abs(residual.ravel()[free]).max()),
+                sections={key: section(grids, U, spec, laws, profile)
                           for key, spec in data["stress_sections"].items()})
 
 
