@@ -732,3 +732,67 @@ from friction forces or heat. No continuum or measurement bounds follow.
 改用未细分的重心得 2.136589 µJ。合成对照保留各段插值超温时长区间。
 固定配对、给定相对运动、压力单向传递，未计摩擦力和热的反馈。
 这些差异不能给出连续体或测量误差界。
+
+### Sliding heat partition / 滑移产生的热如何分配
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.shoe_partition --samples 1 2 4 8
+python -m benchmarks.shoe_partition --divisions 3 --samples 1 4
+```
+
+Apply one thermal correction to the preceding synthetic strokes. Transfer
+each sample's dissipated joules with the transpose of P1 interpolation.
+This preserves the total and the two in-plane first moments. Exclude
+stored spring energy. Deposit a specified share on the coupon as constant
+power in each pressure interval. Leave the remainder outside the coupon.
+The base path uses relative tolerance 10⁻⁹. Start all corrections after
+the same preheat, including a zero-share control on identical restart
+intervals. The corrected solve uses relative tolerance 10⁻¹⁰ by default.
+It updates normal contact, reversible work and bath heat but retains the
+original friction source. The reported hot-time differences subtract
+opposite interval endpoints on the dense interpolants, excluding ODE and
+spatial error. This single correction does not establish convergence of
+the coupled problem or determine a physical partition coefficient.
+
+给前述合成行程作一次热修正。用一次插值矩阵的转置分配积分点耗散，
+保留能量与面内一阶矩，排除弹簧储能。每段按给定份额以恒定功率
+注入试块，其余留在试块外。原历程相对容差 10⁻⁹。修正与零份额对照
+共享预热终态和分段重启时刻，默认相对容差 10⁻¹⁰。更新法向接触、
+可逆功与浴热，沿用首次算得的摩擦热源。超温时差按插值区间相反端点
+相减，不含积分和空间误差。单次修正不能证明耦合收敛或确定真实热分配。
+
+For 27 nodes, half-consistent capacity and face level four, full deposition
+extends the interpolated hot duration by approximately 121.68, 122.10,
+121.19 and 120.82 ns for 1, 2, 4 and 8 equal substeps per hold. At eight
+substeps, depositing half instead gives [60.359, 60.443] ns. Differences
+need not decrease monotonically. The explicit zero-share contrast also
+retains its two-sided interval subtraction allowance.
+
+27 节点、半一致热容、面细分四级，每段 1、2、4、8 等分时，全量入热
+使插值超温时长约增加 121.68、122.10、121.19、120.82 ns，变化不单调。
+八等分改为一半入热时增加 [60.359, 60.443] ns。零份额自身对照同样保留
+区间相减的双侧余量。
+
+```sh
+for f in 0 1; do
+  python -m benchmarks.shoe_partition --fraction "$f" --samples 4 --shares 1
+done
+```
+
+Four substeps per hold, full deposition relative to zero. Each row
+regenerates the entire preparation and dissipation history.
+每段四等分，全量相对零入热，各行独立重算预热及耗散历程。
+
+| Nodes 节点 | f | Deposited 入热 µJ | Final nodal change 末温变化 µK | Hot time change 超温时差 ns |
+|---:|---:|---:|---:|---:|
+| 27 | 0 | 1.481484 | −0.149 to 5.014 | 1.36 to 1.38 |
+| 27 | 0.5 | 1.712717 | −0.928 to 7.316 | 121.15 to 121.23 |
+| 27 | 1 | 1.859643 | −4.978 to 15.095 | 13.69 to 13.71 |
+| 64 | 0.5 | 1.943680 | −1.349 to 13.967 | 112.54 to 112.62 |
+
+Rounded values. Positive source increments do not guarantee positive
+nodal changes in this discrete calculation, including the lumped case.
+Check work and bath responses separately before attributing the effect.
+表中数值取近似。即使采用集中热容，此离散计算的正入热增量也未让每个
+节点都升温。归因前仍需分别核对可逆功和浴热响应。
