@@ -1388,3 +1388,69 @@ exclude allocation, mechanical feedback, spatial error and roundoff.
 粗分四段时节点 7 未决，八段时为负。节点 1、3、5 均保持正、正、负。
 界只适用于固定合成运动及指定热导和热量，不含分配、力学反馈、
 空间误差及舍入。
+
+### Recheck forces after the heat update / 热更新后的力平衡
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m unittest test_partner_recouple test_partner_feedback test_partner_steps test_partner_share test_partner_release
+python -Werror -m benchmarks.shoe_partner_recouple --reentry carried
+python -Werror -m benchmarks.shoe_partner_recouple --reentry reset
+python -Werror -m benchmarks.shoe_partner_recouple --reentry carried --tolerance-K 1e-13
+```
+
+Use the carried cold four-bin balance share 0.8723134332533325 for
+**every** pass and both reentry laws. Each pass updates the shoe
+and sheet temperatures together. Its `residual_N` tests equilibrium
+with the input temperatures. Rebuild the traction history on exactly
+the same displacements with the output temperatures. Read the initial
+force residual at each save without taking a correction. Compare
+`updated_residuals_N` to the original force tolerance. The cycle stops
+by temperature update as before. The additional `balanced` flag
+requires both tests on the last pass. This checks the saved states
+only.
+
+每轮、两种再入假设均固定使用冷态继承四段的平衡份额。每轮同时更新垫块
+和平板温升。原力残差针对输入温度。改用输出温度，在完全相同的位移上
+重建切向历史，逐存点读出校正前力残差，以原力容差核对。循环仍按温升
+改变量停止，另列 balanced 要求末轮同时满足温度和更新后力残差判据。
+只检查存点。
+
+In `passes`, replay from zero rise with both histories from the cold
+pass. Replace either the projected frictional heat (`heat`), the
+clipped pressure conductance (`contact`), or both by those of the
+current pass. The mixed cases are diagnostic substitutions, with
+no further mechanical solve. `exchange_change_J` gives signed nodal
+changes on both bodies in material order. `shoe_change_J` sums the
+shoe entries. Interaction is the joint change minus both individual
+changes. Each case retains the integrated nodal ledger, positive
+outgoing conduction and interface exchange, and maximum absolute
+energy residual over all nodes and bins.
+
+passes 每轮从零温升复算。以第一轮冷态为基准，单独或同时换入该轮
+投影摩擦热、裁切压力热导。混用时不再求力学平衡。按材料节点顺序给出
+两面换热变化和垫块小计。交互项取联合变化减两个单项变化。保留各情形
+积分节点热账及逐段逐节点最大绝对热残差，导热与界面换热流出为正。
+
+Change from the respective cold motion, pJ / 相对各自冷态的换热变化（皮焦）
+
+| Reentry 再入 | Pass 轮 | Heat 热源 | Contact 热导 | Interaction 交互 | Both 联合 | Updated force defect 更新后力残差 N |
+|---|---:|---:|---:|---:|---:|---:|
+| carried 继承 | 2 | +0.508293 | +1.079333 | +0.000127 | +1.587753 | 1.247e−6 |
+| carried 继承 | 3 | +0.508330 | +1.079425 | +0.000127 | +1.587883 | 1.438e−10 |
+| reset 清零 | 3 | +0.508360 | +1.079517 | +0.000127 | +1.588003 | 1.438e−10 |
+| carried 继承, 1e−13 K | 4 | +0.508330 | +1.079425 | +0.000127 | +1.587883 | 7.639e−11 |
+
+Both third passes meet 1e−10 K, yet fail 1e−10 N after updating.
+The reset cold net is −0.409829 pJ, giving +1.178175 pJ after
+three passes. With carry, tightening the temperature tolerance
+adds a fourth pass meeting both checks. Nodes 1 and 5 change by
++2.932600 and −1.717482 pJ there. Across these cases maximum
+nodal energy defects stay below 3e−20 J. These synthetic changes
+do not bound allocation, motion between saves, or mesh error.
+
+第三轮均满足温升改变量 1e−10 K，更新后力残差却均超过 1e−10 N。
+清零冷态净值为 −0.409829 pJ，第三轮净值为 +1.178175 pJ。继承时
+收紧温度容差后多算一轮，两项均通过，此时节点 1、5 分别变化
++2.932600、−1.717482 pJ。以上各情形节点热残差均小于 3e−20 J。
+合成差值不界定热量分配、存点间运动或网格误差。

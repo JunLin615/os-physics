@@ -8,7 +8,7 @@ from .shoe_partner_steps import advance
 from .shoe_strip_balance import stroke
 
 
-def thermal_bins(rows, bins, order, share, projected):
+def thermal_bins(rows, bins, order, share, projected, *, operators=None):
     """Time-resolved local balance on the prescribed material trajectory."""
     if (type(bins) is not int or bins < 1 or type(order) is not int or order < 1
             or type(projected) is not bool or len(rows) < 2):
@@ -26,6 +26,8 @@ def thermal_bins(rows, bins, order, share, projected):
             q[ids] = np.r_[r["shoe_bins_J"][k], platen[k]]
             G = np.zeros_like(K)
             G[np.ix_(ids, ids)] = .01*clipped(rows[:j], order, interval=(k/bins, (k+1)/bins))
+            if operators is not None:
+                operators.append((q, G))
             T, mean = advance(C, K, G, q, dt, old)
             storage = C*(T-old)
             conduction = dt*(K @ mean)
@@ -43,31 +45,52 @@ def thermal_bins(rows, bins, order, share, projected):
     return legs
 
 
+def _fixed_residuals(rows, check):
+    """Read uncorrected force defects only on exactly replayed displacements."""
+    errors = []
+    for old, new in zip(rows, check, strict=True):
+        if (new["iterations"] != 0 or not np.isfinite(new["residual_N"][0])
+                or not np.array_equal(old["structure"]["displacement_m"],
+                                      new["structure"]["displacement_m"])
+                or not np.array_equal(old["platen"]["face_m"], new["platen"]["face_m"])):
+            raise ArithmeticError("fixed-motion force replay failed")
+        errors.append(new["residual_N"][0])
+    return errors
+
+
 def cycle(reentry="carried", *, share=.5, iterations=5, tolerance_K=1e-10,
-          alpha_per_K=1e-5, clip_order=12, capture=None, bins=None, projected=False):
-    if (type(iterations) is not int or iterations < 1 or not 0 < tolerance_K < np.inf
+          alpha_per_K=1e-5, clip_order=12, capture=None, bins=None, projected=False,
+          passes=None, audit=False, tolerance_N=1e-10):
+    if (type(audit) is not bool or type(iterations) is not int or iterations < 1 or not 0 < tolerance_K < np.inf
             or not np.isfinite(alpha_per_K) or not 0. <= share <= 1.):
         raise ValueError("positive iteration budget, tolerance, finite expansion and valid share required")
-    if (type(projected) is not bool or (projected and bins is None)
+    if (type(projected) is not bool or ((projected or passes is not None) and bins is None)
             or (bins is not None and (type(bins) is not int or bins < 1
                                       or type(clip_order) is not int or clip_order < 1))):
-        raise ValueError("binned heating requires positive counts, projected weights require bins")
+        raise ValueError("binned heating requires positive counts, projected weights and saved operators require bins")
     shoe = np.zeros((3, 8))
     sheet = np.zeros((3, 4))
     rows = None
     history = []
-    for _ in range(iterations):
-        rows = stroke([0., 20e-6, 0.], entry=True, ramp=True, level=0,
+
+    def motion(shoe, sheet, seed, tolerance):
+        return stroke([0., 20e-6, 0.], entry=True, ramp=True, level=0,
                       force_fronts=[[-.001, .999, -1.001, -.001]], sample_normal=True,
                       platen=dict(E_Pa=7e9, sheet_n=1, alpha_per_K=alpha_per_K),
                       rock_rad=[-2e-5, 2e-5, -2e-5], lifts_m=[-.5e-6]*3,
                       repartner=True, clip_partner=True, resident_level=0,
-                      reentry=reentry, path_rise_K=shoe, initial_motion=rows,
+                      reentry=reentry, path_rise_K=shoe, initial_motion=seed, tolerance_N=tolerance,
                       sheet_path_K=sheet if alpha_per_K else None)
+
+    for _ in range(iterations):
+        rows = motion(shoe, sheet, rows, tolerance_N)
         if bins is None:
             legs = thermal(rows, share=share, clip_order=clip_order)
         else:
-            legs = thermal_bins(rows, bins, clip_order, share, projected)
+            bank = None if passes is None else []
+            legs = thermal_bins(rows, bins, clip_order, share, projected, operators=bank)
+            if passes is not None:
+                passes.append(bank)
         target = np.vstack([shoe[0], *[r["shoe_K"] for r in legs]])
         updated = np.vstack([sheet[0], *[r["platen_K"] for r in legs]])
         a, b = float(abs(shoe-target).max()), float(abs(sheet-updated).max())
@@ -80,13 +103,19 @@ def cycle(reentry="carried", *, share=.5, iterations=5, tolerance_K=1e-10,
         history[-1]["shoe_out_J"] = sum(r["shoe_out_J"] if bins is not None
                                          else sum(r["exchange_out_J"][:8]) for r in legs)
         history[-1]["peak_end_sheet_K"] = max(legs[-1]["platen_K"])
+        if audit:
+            # Rebuild the entire traction history on the same displacements
+            # with the new temperatures. Read the initial residual only.
+            check = motion(target, updated, rows, np.finfo(float).max)
+            history[-1]["updated_residuals_N"] = _fixed_residuals(rows, check)
+            history[-1]["updated_balanced"] = max(history[-1]["updated_residuals_N"]) <= tolerance_N
         if capture is not None:
             capture.update(rows=rows, legs=legs)
         shoe, sheet = target, updated
         if max(a, b) <= tolerance_K:
             break
     return dict(reentry=reentry, share=share, bins=bins, projected=projected, alpha_per_K=alpha_per_K, clip_order=clip_order,
-                tolerance_K=tolerance_K, history=history, converged=max(a, b) <= tolerance_K,
+                tolerance_K=tolerance_K, tolerance_N=tolerance_N, history=history, converged=max(a, b) <= tolerance_K,
                 delta_work_J=np.subtract(history[-1]["work_J"], history[0]["work_J"]).tolist(),
                 delta_force_N=np.subtract(history[-1]["force_N"], history[0]["force_N"]).tolist())
 
