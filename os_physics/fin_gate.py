@@ -3,7 +3,7 @@ from math import exp, expm1, pi, sqrt
 
 import numpy as np
 
-from .fin_impedance import _geometry, _impedance
+from .fin_impedance import _geometry, _impedance, _radius, _uncertainty
 from .fin_loaded import _array
 
 
@@ -31,8 +31,51 @@ def _ramp(age, n, geometry):
     return total*(age*mu*h/pi)
 
 
+def _calibration(geometry, probes, ranges, dc):
+    rates = _uncertainty(probes, ranges)
+    # Lower relative conductivity bounds perturbed DC self impedances.
+    floor = min([1.] + [lo/p[key] for p,r in zip(probes,ranges)
+                        for key,(lo,_) in r.items() if key.endswith("_W_K")])
+    scale = np.sqrt(dc[0]*dc[2:])*(1+1/floor)
+    return geometry, scale, (rates, probes, ranges)
+
+
+def _change(edges, n, geometry, scale, calibration):
+    """Enclose a signed sum of ramps on the same uncertain system."""
+    total = np.zeros(len(geometry[4]))
+    if not any(any(r.values()) for r in calibration[0]):
+        return total
+    # Share contour nodes within each factor of two in age.
+    h = (8/n**2)**(1/3)
+    def tail(t):
+        def alias(y):
+            a = 1-y
+            return exp(t*a*a)*sqrt(pi/t)/(a**3*expm1(2*pi*abs(y)/h))
+        return alias(.8)+alias(-1.5)+exp(t*(1-(n*h)**2))/(t*n*h)
+
+    pending = sorted((t,v) for t,v in edges.items() if t>0)
+    while pending:
+        age = pending[-1][0]
+        group = []
+        while pending and pending[-1][0] >= age/2:
+            t, value = pending.pop()
+            group.append((t/age,value))
+        error = sum(tail(t)*abs(value) for t,value in group)
+        total += age*scale*error/pi
+        for j in range(n+1):
+            x = j*h
+            w = 1+1j*x
+            q = w*w
+            s = q/age
+            z, loss = _impedance(s, *geometry, report=True, tilt=x)
+            bound = _radius(s,z,loss,geometry,*calibration,tilt=x)[2:,0]
+            weight = sum(np.exp(t*q)*value for t,value in group)
+            total += age*h/pi*(1 if j==0 else 2)*abs(weight/w**3)*bound
+    return total
+
+
 def solve(*, length_m, axial_W_m_K, capacity_J_m_K, side_W_m_K, probes,
-          times_s, power_W, windows_s, nodes=18):
+          times_s, power_W, windows_s, nodes=18, probe_ranges=None):
     """Rectangular powers, ambient before and zero drive outside the history."""
     if type(nodes) is not int or not 1 <= nodes <= 64:
         raise ValueError("choose 1 to 64 contour pairs for binary64")
@@ -47,6 +90,8 @@ def solve(*, length_m, axial_W_m_K, capacity_J_m_K, side_W_m_K, probes,
     if min(dc) <= 0:
         raise ArithmeticError("could not resolve the DC thermal scale")
     scale = np.sqrt(dc[0]*dc[2:])*_budget(nodes)
+    if probe_ranges is not None:
+        calibration = _calibration(geometry, probes, probe_ranges, dc)
     cache = {}
     windows = []
     for gate in windows_s:
@@ -54,6 +99,7 @@ def solve(*, length_m, axial_W_m_K, capacity_J_m_K, side_W_m_K, probes,
         if left >= right:
             raise ValueError("use positive window lengths")
         response = np.zeros(len(probes))
+        edges = {}
         cost = 0.
         for t, jump in zip(times, jumps):
             if jump == 0 or t >= right:
@@ -61,10 +107,14 @@ def solve(*, length_m, axial_W_m_K, capacity_J_m_K, side_W_m_K, probes,
             for edge, factor in ((left, -jump), (right, jump)):
                 if edge > t:
                     age = edge-t
+                    edges[age] = edges.get(age,0.)+factor
                     if age not in cache:
                         cache[age] = _ramp(age, nodes, geometry)
                     response += factor*cache[age]
                     cost += abs(factor)*age
         windows.append(dict(mean_K=(response/(right-left)).tolist(),
                             inversion_bound_K=(cost*scale/(right-left)).tolist()))
+        if probe_ranges is not None:
+            change = _change(edges,nodes,*calibration)
+            windows[-1]["parameter_bound_K"] = (change/(right-left)).tolist()
     return dict(windows=windows, nodes=nodes)
