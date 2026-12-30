@@ -19,7 +19,33 @@ def remesh(run, layers, reverse):
     return dict(run, mechanical=(nx, ny, layers), reverse_z=reverse)
 
 
-def check(layers=(1, 2, 4), betas=(0., 1.8e-8), tolerance=1.e-8, live=False):
+def in_plane(run, factor, resample=False):
+    """Compare nested Q1 prolongation and resampling on registered thermal vertices."""
+    if type(factor) is not int or factor < 1 or type(resample) is not bool:
+        raise ValueError("positive plane factor and boolean resampling required")
+    nx, ny, nz = run["mechanical"]
+    tx, ty, tz = run["thermal"]
+    if tx % nx or ty % ny or tz != 1:
+        raise ValueError("require nested in-plane nodes and one thermal layer")
+    mechanical = nx*factor, ny*factor, nz
+    if resample:
+        if tx % mechanical[0] or ty % mechanical[1]:
+            raise ValueError("resampling requires nested thermal vertices")
+        return dict(run, mechanical=mechanical)
+    if factor == 1:
+        return run
+    from .fixture_sampling import prolong
+
+    coarse = nx, ny, 1
+    thermal = nx*factor, ny*factor, 1
+    grid = np.asarray(run["thermal_delta_K"]).reshape(2, ty+1, tx+1)
+    selected = grid[:, ::ty//ny, ::tx//nx].ravel()
+    field = prolong(coarse, selected, thermal)
+    return dict(run, mechanical=mechanical, thermal=thermal, thermal_delta_K=field.tolist())
+
+
+def check(layers=(1, 2, 4), betas=(0., 1.8e-8), tolerance=1.e-8, live=False,
+          plane_factor=1, resample=False):
     if (not layers or any(type(n) is not int or n < 1 for n in layers)
             or not betas or not all(0 <= beta < np.inf for beta in betas)
             or not 1.e-13 <= tolerance < 1.):
@@ -27,6 +53,8 @@ def check(layers=(1, 2, 4), betas=(0., 1.8e-8), tolerance=1.e-8, live=False):
     run = prepare()
     if "unresolved" in run:
         return run
+    source = run["thermal"]
+    run = in_plane(run, plane_factor, resample)
     gate, duration = (5.e-7, 1.5e-6), 6.e-6
     rows = []
     for n in layers:
@@ -50,7 +78,8 @@ def check(layers=(1, 2, 4), betas=(0., 1.8e-8), tolerance=1.e-8, live=False):
                     pair["change_nrad"] = pair["damped"]["mean_nrad"]-pair["baseline"]["mean_nrad"]
                 except ArithmeticError as exc:
                     pair.update(unresolved=str(exc))
-    return dict(thermal=run["thermal"], gate_s=gate, duration_s=duration, frozen=not live,
+    return dict(thermal_source=source, thermal=run["thermal"], resample=resample,
+                plane_factor=plane_factor, gate_s=gate, duration_s=duration, frozen=not live,
                 tolerance=tolerance, rows=rows)
 
 
@@ -59,5 +88,7 @@ if __name__ == "__main__":
     p.add_argument("--layers", type=int, nargs="+", default=[1, 2, 4])
     p.add_argument("--betas", type=float, nargs="+", default=[0., 1.8e-8])
     p.add_argument("--tolerance", type=float, default=1.e-8)
+    p.add_argument("--plane-factor", type=int, default=1)
+    p.add_argument("--resample", action="store_true")
     p.add_argument("--live", action="store_true")
     print(json.dumps(check(**vars(p.parse_args())), allow_nan=False))

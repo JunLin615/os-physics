@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from benchmarks.fixture_mass_space import check, remesh
+from benchmarks.fixture_mass_space import check, in_plane, remesh
 from benchmarks.fixture_transfer import SIZE, basis, mesh
 
 
@@ -21,6 +21,25 @@ class MechanicalLayers(unittest.TestCase):
             np.testing.assert_allclose(mapped.reshape(n+1, 3, 11), expected, atol=1.e-14)
             self.assertEqual(out["reverse_z"], reverse)
         self.assertEqual(run["mechanical"], (10, 2, 2))
+
+    def test_same_field_or_new_vertices(self):
+        counts = (20, 4, 1)
+        values = np.zeros((2, 5, 21))
+        values[:, 1, 1] = 17.
+        values[:, 0, 0] = [1., 3.]
+        run = dict(thermal=counts, mechanical=(10, 2, 2), thermal_delta_K=values.ravel().tolist())
+        fixed = in_plane(run, 2)
+        sampled = in_plane(run, 2, True)
+        self.assertEqual(fixed["mechanical"], (20, 4, 2))
+        self.assertEqual(fixed["mechanical"], sampled["mechanical"])
+        self.assertEqual(fixed["thermal"], sampled["thermal"])
+        a, b = [np.asarray(r["thermal_delta_K"]).reshape(values.shape) for r in (fixed, sampled)]
+        np.testing.assert_allclose(a[:, 1, 1], [.25, .75])
+        np.testing.assert_allclose(b[:, 1, 1], [17., 17.])
+        np.testing.assert_allclose(a[:, ::2, ::2], b[:, ::2, ::2])
+        for factor in (0, 3):
+            with self.assertRaises(ValueError):
+                in_plane(run, factor, True)
 
     def test_invalid(self):
         for counts in ((20, 4, 2), (21, 4, 1), (20, 5, 1)):

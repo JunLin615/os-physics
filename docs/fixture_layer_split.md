@@ -1770,3 +1770,41 @@ discretization are still shared.
 
 两档阻尼下，两种剖分从二层变四层均反号。二层数值符号尚无空间
 可靠性依据。各档仍共用点约束及面内离散。
+
+### In-plane motion and thermal resampling / 面内位移与温场重采样
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.fixture_mass_space --plane-factor 2 --layers 2 --betas 1.8e-8 --tolerance 1e-6
+python -Werror -m benchmarks.fixture_mass_space --plane-factor 2 --layers 2 --betas 1.8e-8 --tolerance 1e-6 --resample
+```
+
+Double both in-plane counts. In the first command select the two
+faces' values at the original 10 × 2 mechanical corners and prolong
+that Q1 field. In the second command sample the same source record
+at the 20 × 4 corners, retaining additional spatial information.
+Both evaluate the same prescribed ramp. Compare the first to the
+coarse result for mechanical refinement including the support mesh,
+and the two fine runs to each other for the effect of additional
+temperature samples. The thermal record stays prescribed throughout.
+
+两个面内方向同时加倍。首条命令取上下两面原 10 × 2 力学网格角点的
+温度并延拓该 Q1 温场。第二条在 20 × 4 网格角点重采样同一原始记录，
+保留额外的空间信息。两者使用相同的指定升温斜坡。将首条与粗网格
+比较可查包括支承网格在内的力学加密影响。两种细网格互相比可查
+新增温度样点的影响。热记录始终给定。
+
+Omit --plane-factor 2 for the matching coarse control. At two
+layers and β=18 ns the original and reversed contrasts in 10⁻⁶
+nrad are +0.174412 / +0.372515 on the coarse grid, +18.220884 /
++18.001360 after prolongation and +18.220894 / +18.001366 after
+resampling. The fine-grid static residual reaches 2.79 × 10⁻¹² N.
+The small resampling effect has no separate error bound. Mechanical
+refinement also changes the representation of point constraints
+and local readings.
+
+省去 --plane-factor 2 得匹配的粗网格对照。两层、β=18 ns 时，
+以 10⁻⁶ nrad 计，原向 / 反向的粗网格结果 +0.174412 / +0.372515，
+延拓后 +18.220884 / +18.001360，重采样后 +18.220894 / +18.001366。
+细网格静力残差可达 2.79 × 10⁻¹² N。微小的重采样影响没有单独误差界。
+力学加密也改变了点约束和局部读数的离散表达。
