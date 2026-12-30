@@ -4654,3 +4654,28 @@ order under refinement. Their last discrepancy exceeds the variation
 over these three joint samples. This does not resolve the true joint
 sensitivity. 界面合力不平衡小于 2e−12 N，两种读数次序随加密翻转，
 末级差距大于三个界面样点间的变化，尚未分辨真实界面灵敏度。
+
+### How much weight escapes the footprint? / 有多少权重落在测区外？
+
+Run `OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.layer_positive`.
+On the P2 clamp triangulation use continuous quadratic Bernstein functions
+Bᵢ and coefficients ∫Bᵢw / ∫Bᵢ for the tapered weight w. These functions
+are nonnegative and sum to one. The resulting trace stays in [0,1] and
+preserves ∫w. At each edge midpoint take half its coefficient and one
+quarter from each endpoint before pairing with nodal reactions. Integrate
+the represented weight inside the original rectangle separately.
+
+在 P2 夹持三角面用连续二次 Bernstein 基。以各基函数为权对原始衰减
+函数求均值作为系数。非负基之和为一，故新权值在 [0,1] 且总积分不变。
+边中点取边系数的一半加两端系数各四分之一，再与节点反力配对。
+另对原矩形内的新权积分，检查外泄。合成 6×2×2 热杆四角范围如下。
+
+| mm | outside / 测区外占比 | work MPa / 虚功 |
+|---|---|---|
+| 2.5×2.5 | 27.04–44.29% | −6.975…−2.679 |
+| 2.5×5 | 18.40–28.97% | −5.713…−2.243 |
+| 5×5 | 6.87–10.06% | −4.324…−1.647 |
+
+Even the largest-magnitude 2.5 mm square reading misses the nominal
+continuum interval. The represented footprint differs from the requested
+one. 最小方区的虚功读数全在标称连续体界外，实际测区已改变。
