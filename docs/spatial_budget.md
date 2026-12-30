@@ -1260,3 +1260,59 @@ settle a local probe response or the effect of a finite switch time.
 仍为两面温升变化，end_bubbles_K 为附加系数。位移三次时只改温度阶次
 就能使第二窗反号。温度六次时第三窗在位移三次与四次下仍异号。面内
 温度仍均匀，不能确定局部探头响应或有限切换时长的影响。
+
+### Finite spring swaps / 有限时长的支承互换
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.bow_ramp
+PYTHONPATH=.:tests python -Werror -m unittest test_bow_ramp test_bow_transient test_guide_bow
+```
+
+Use the preceding synthetic plate at q=6. From zero time increase the
+fraction f of the spring swap linearly from 0 to 1 over the specified
+duration. Use K(t) = Kold + f ΔK, ΔK = Knew − Kold. Keep the heater,
+sensor and exposure times fixed. With displacement u = u₀ + x and
+temperature change y from the initial state, compute the energy change
+
+    ΔE = (xᵀKold x + f uᵀΔK u + u′ᵀM u′ + yᵀC y/T₀)/2.
+
+This includes the potential of the constant thermal preload. Integrate
+the actuator power f′ uᵀΔK u/2 and losses given above. At zero duration
+charge the entire jump at u₀. Each window reports cumulative joules from
+the start, with balance_J = ΔE + loss − work. DOP853 splits at the ramp
+end and each window boundary. Time, displacement change, velocity and
+temperature change units are µs, 10 nm, 0.01 m/s and mK internally.
+
+沿用上节合成板，温度阶次六。两面切向刚度从零时刻同时线性交换，
+保持热驱动、测区和曝光时刻。上式中 x 和 y 相对初态，储能变化计入
+恒定热预载势能。按上式积分执行器功率与前述耗散，瞬切用初始位移
+计算全部跳变功。各窗末列出从零时刻累计的焦耳数，平衡残差为储能
+变化加耗散减做功。DOP853 在坡端及窗边界分段，内部尺度如上。
+
+| p | Duration µs / 时长 | Coupled − frozen, three windows µrad / 三窗反馈减冻结 | Coupled work µJ / 反馈总功 |
+|---|---:|---|---:|
+| 3 | 0 | −0.03308, +0.03579, +0.04491 | +0.56231 |
+| 3 | 0.125 | +0.03754, +0.08778, +0.02658 | +0.04594 |
+| 3 | 0.5 | +0.04396, +0.07961, +0.00772 | −0.05398 |
+| 3 | 2 | +0.09092, +0.06783, +0.01323 | −0.09129 |
+| 4 | 0 | −0.10734, +0.07755, −0.02610 | +0.56453 |
+| 4 | 0.125 | −0.06101, +0.16823, −0.08311 | +0.07571 |
+| 4 | 0.5 | −0.01821, +0.02127, −0.02185 | −0.03681 |
+| 4 | 2 | +0.03752, +0.01972, −0.02206 | −0.07714 |
+
+At both orders the actuator absorbs net energy at 0.5 and 2 µs. The
+first window changes sign at different sampled durations. The last still
+disagrees across orders. Maximum absolute balance residual was below
+1.1e−15 J. All window means differed by less than 3e−16 rad from the
+instantaneous matrix exponential at zero duration or from tightening
+relative tolerance 1e−9 to 1e−10 at finite duration (absolute tolerance
+0.001 times relative in scaled variables). These are numerical checks
+on shared matrices. In-plane temperature variation, spatial convergence
+and local probe signs remain open.
+
+两种位移阶次下，0.5 和 2 微秒时执行器均净吸收能量。首窗在不同的
+采样时长下转正，末窗仍随阶次反号。最大绝对平衡残差低于 1.1e−15 J。
+瞬切与矩阵指数比较，有限切换将相对容差由 1e−9 收紧至 1e−10，缩放后
+绝对容差取其千分之一。各窗均值差均小于 3e−16 rad。以上共用离散矩阵，
+面内温度变化、空间收敛和原探头符号仍未解决。
