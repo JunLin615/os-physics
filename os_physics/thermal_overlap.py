@@ -52,6 +52,13 @@ def _pieces(local, target):
         yield from _pieces(u, v)
 
 
+def _fraction(local):
+    """A repeated vertex has zero volume even if LU leaves a spurious pivot."""
+    if len(set(map(tuple, local))) < 4:
+        return 0.
+    return abs(np.linalg.det(local))
+
+
 def _candidates(points, axes, shape):
     ranges = [range(int(np.searchsorted(axis, a, side="right"))-1,
                     int(np.searchsorted(axis, b, side="left")))
@@ -95,7 +102,7 @@ def _integrals(source, target, T, pieces=None):
             bary = np.column_stack(((xyz-lo[j])/size[j], np.ones(4))) @ inverse[j]
             block = np.zeros((4, 4))
             for u, v in _pieces(np.eye(4), bary):
-                fraction = abs(np.linalg.det(u))
+                fraction = _fraction(u)
                 block += fraction*(v.T @ rule @ u)
                 if T is not None and fraction:
                     # Combine centred moments, avoiding <T²> - <T>².
@@ -180,7 +187,7 @@ def _regions(source, target, T, regions):
             points = a @ ((tx[j]-lo[i])/size[i])
             bary = np.column_stack((points, np.ones(4))) @ inverse
             for u, v in _pieces(np.eye(4), bary):
-                weight = abs(np.linalg.det(u))
+                weight = _fraction(u)
                 if weight == 0.:
                     continue
                 if total == 0.:
