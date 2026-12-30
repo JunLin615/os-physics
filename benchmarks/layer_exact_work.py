@@ -70,7 +70,7 @@ def apply(matrix, data, axis):
     return np.moveaxis(np.tensordot(matrix, data, axes=(1, axis)), 0, axis)
 
 
-def base(cell, y, z, fields, hot, E, nu, t):
+def base(cell, y, z, fields, hot, E, nu, t, *, material=None):
     values = fields[:, 2*cell:2*cell+3, 2*y:2*y+3, 2*z:2*z+3, :]
     for axis in (1, 2, 3):
         values = apply(N, values, axis)
@@ -84,7 +84,7 @@ def base(cell, y, z, fields, hot, E, nu, t):
         strain[j] = Q(1, 2)*(grad[a][b]+grad[b][a]).transpose(3, 0, 1, 2)
     if hot:
         profile = [10, 12, 14, 11, 8, 10, 12]
-        alpha = Q(1+cell//3, 100000)
+        alpha = Q(1+(cell//3 if material is None else material), 100000)
         strain[:3, 0, 0, 0, 0] -= alpha*profile[cell]
         strain[:3, 0, 1, 0, 0] -= alpha*(profile[cell+1]-profile[cell])
     strain[:3] += nu/(1-2*nu)*strain[:3].sum(axis=0)
@@ -94,17 +94,29 @@ def base(cell, y, z, fields, hot, E, nu, t):
     return stress
 
 
-def integrated(stress, E, nu, t=2):
+def integrated(stress, E, nu, t=2, *, primitive=False):
     """Integer Hilbert matrices integrate each monomial pair exactly."""
     scale = lcm(*(v.denominator for v in stress.flat))
     values = np.array([int(v*scale) for v in stress.flat], object).reshape(stress.shape)
     dual = values
     divisor = scale**2*300*(100*t)**2*E
     for axis, size in enumerate(SHAPE, 2):
+        if primitive and axis == 2:
+            continue
         den = lcm(*range(1, 2*size))
         matrix = np.array([[den//(i+j+1) for i in range(size)] for j in range(size)], object)
         dual = apply(matrix, dual, axis)
         divisor *= den
+    if primitive:
+        # Keep x powers separate, then integrate the product from 0 to r.
+        a, b = [v.transpose(2, 1, 0, 3, 4).reshape(8, 6, -1) for v in (values, dual)]
+        tr, wt = [v[:, :3].sum(axis=1) for v in (a, b)]
+        b[:, 3:] *= 2
+        mixed = ((1+nu)*(a.reshape(8, -1) @ b.reshape(8, -1).T)-nu*(tr @ wt.T))
+        out = np.full((8, 2, 2), Q())
+        for i, j in product(range(4), repeat=2):
+            out[i+j+1] += mixed[2*i:2*i+2, 2*j:2*j+2]/(divisor*(i+j+1))
+        return out
     trace = values[:3].sum(axis=0).reshape(2, -1)
     weighted = dual[:3].sum(axis=0).reshape(2, -1)
     dual[3:] *= 2
@@ -113,7 +125,7 @@ def integrated(stress, E, nu, t=2):
     return ((1+nu)*(a @ b.T)-nu*(trace @ weighted.T))/divisor
 
 
-def study(hot, *, corner=False, spans=(1, 1), single=False):
+def exact_trials(hot, corner, spans, single):
     t = 4 if corner else 2
     gram, _, fields = candidate(6, t, hot, corner=corner, spans=spans, single=single)
     floating = np.linalg.solve(gram[:120, :120], gram[:120, 120:])
@@ -131,6 +143,11 @@ def study(hot, *, corner=False, spans=(1, 1), single=False):
             target = Q((y-2)**2+(z-2)**2, 8)
         if fields[0, 0, y, z, 1] != target:
             raise ArithmeticError("incorrect lift")
+    return t, fields, coeff
+
+
+def study(hot, *, corner=False, spans=(1, 1), single=False):
+    t, fields, coeff = exact_trials(hot, corner, spans, single)
     J = lift = Q()
     terms = np.zeros((2, 2), object)
     for cell, y, z in product(range(6), range(t), range(t)):
