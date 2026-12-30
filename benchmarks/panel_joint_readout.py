@@ -1,6 +1,7 @@
 """Intersect calibration, independent fraction and offset observations and timed pulses."""
 import argparse
 from fractions import Fraction as F
+from functools import lru_cache
 from itertools import permutations
 import json
 
@@ -8,11 +9,19 @@ from os_physics.panel_partition import _range
 from .panel_common_calibration import rebuild
 from .panel_common_pulse import columns
 from .panel_fraction_readout import CHANNELS, constraints
+from .panel_followup import direct_rise
 from .panel_many import dot, optimize
 
 
+@lru_cache(maxsize=128)
+def _delayed(fit_json, times, jump):
+    """Cache full model inputs across offset and sampling budget sweeps."""
+    fit = json.loads(fit_json)
+    return [direct_rise(fit, t-jump) if t > jump else 0. for t in times]
+
+
 def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
-          channels=tuple(CHANNELS)):
+          channels=tuple(CHANNELS), jumps=None, step_K=0.):
     x, y = records
     if any("pulse" not in d for d in records):
         return dict(unresolved="missing follow-up")
@@ -27,6 +36,12 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
         raise ValueError("different calibration observations")
     if sample_s < 0 or not 0 <= p["relative"] < 1 or min(p["cap"], p["allowance_K"]) < 0:
         raise ValueError("check pulse allowances")
+    if not 0 <= step_K < float("inf"):
+        raise ValueError("nonnegative finite step allowance required")
+    if jumps is None:
+        jumps = (jump, jump)
+    if len(jumps) != 2:
+        raise ValueError("specify one jump per hypothesis")
     rows = [(v[:-1]+[0]*4+v[-1:], rhs)
             for v, rhs in constraints(cal, 0 if offset is None else offset, channels, reserve,
                                       .0005, minimize_offset=offset is None)]
@@ -37,6 +52,10 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
         cutoff = x["timestamp_s"]+sign*x["jitter_s"]
         if abs(F(cutoff)-F(x["timestamp_s"])) > F(x["clock_s"]):
             return dict(unresolved="clock incompatible")
+        jump = jumps[i]
+        span = p["jump_s"][i]
+        if not 0 <= min(span) <= jump <= max(span) <= cutoff:
+            raise ValueError("jump outside the recorded time cell")
         selected.append(dict(lag_s=lag, cutoff_s=cutoff, jump_s=jump))
         k = 6+2*i
         for s in (-1, 1):
@@ -55,8 +74,20 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                 raise ValueError("regenerate calibration tables on the same grids")
             r = next(t for t in record["pulse"]["endpoints"][i]
                      if t["lag_s"] == lag and t["off_s"] == cutoff)
+            if jump in span:
+                index = span.index(jump)
+            else:
+                # The interior delayed step must come from the same physical
+                # model at its perturbed lag. Endpoint interpolation is unsafe.
+                fit = dict(f, lag_s=lag)
+                try:
+                    delayed = _delayed(json.dumps(fit), tuple(p["times_s"]), jump)
+                except ArithmeticError as exc:
+                    return dict(unresolved=str(exc), selected=selected)
+                r = dict(r, delayed_K=[delayed, r["delayed_K"][-1]])
+                index = 0
             matrix = []
-            for (a, b), _ in zip(columns(r, p["jump_s"][i].index(jump)), p["times_s"], strict=True):
+            for (a, b), _ in zip(columns(r, index), p["times_s"], strict=True):
                 v = [0]*11
                 v[k:k+2] = [a, b]
                 v[3*i+2] = 1
@@ -66,13 +97,16 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
     # both sum in magnitude to max(a,b). A common time shift of the three
     # terms in a pulse therefore costs at most M max(a,b) per second.
     penalty = F(sample_s)*F(2000, 41)*(1+rel)
-    radius = F(p["allowance_K"])-penalty
+    # |a|+|b-a|+|b| = 2 max(a,b) for nonnegative gains.
+    kernel = 2*(1+rel)*F(step_K)
+    radius = F(p["allowance_K"])-penalty-kernel
     for left, right in permutations(predictions, 2):
         for a, b in zip(left, right, strict=True):
             rows.append(([l-r for l, r in zip(a, b, strict=True)], 2*radius))
     solution = optimize(rows, 128)
     result = dict(offset_K=offset, reserve_K=reserve, channels=list(channels), sample_s=sample_s,
-                  sample_penalty_K=_range([penalty]), selected=selected)
+                  sample_penalty_K=_range([penalty]), selected=selected,
+                  step_K=step_K, kernel_penalty_K=_range([kernel]))
     if solution is None:
         return dict(result, unresolved="no verified joint optimum")
     x, y, b, u, v, c, *gains, cost = solution
@@ -91,6 +125,8 @@ if __name__ == "__main__":
     p.add_argument("--sample", nargs="+", type=float, default=[0., .0000001, .0000005])
     p.add_argument("--reserve", type=float, default=0.)
     p.add_argument("--jump", type=float, default=.01)
+    p.add_argument("--jumps", type=float, nargs=2, help="independent jump times (s), overrides --jump")
+    p.add_argument("--step-K", type=float, default=0., help="reserve per follow-up step")
     args = p.parse_args()
     files = []
     for path in args.files:
@@ -99,4 +135,5 @@ if __name__ == "__main__":
     for e in [None, *args.offset]:
         for t in args.sample:
             print(json.dumps(joint(files[0], files[1:], e, reserve=args.reserve, sample_s=t,
-                                   jump=args.jump), allow_nan=False))
+                                   jump=args.jump, jumps=args.jumps, step_K=args.step_K),
+                             allow_nan=False))
