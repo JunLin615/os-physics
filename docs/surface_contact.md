@@ -3712,3 +3712,21 @@ point. No friction law, feedback or unique partner history is inferred.
 共边仅计一次。检查分段面号、节点焦耳与未覆盖焦耳，越界面号为空。
 三角形应良态，近边判定受浮点影响。未推断摩擦本构、热反馈或唯一配对历史。
 复算 / Reproduce with `PYTHONPATH=.:tests python -m unittest test_contact_track`.
+
+`python -m benchmarks.shoe_strip_track` replays the last 1 ms of the
+synthetic rocking stroke. In the linearized platen chart the position is
+the shoe material coordinate minus trial shear divided by tangential
+stiffness. Assign all loss to the platen, uniformly within each bin's
+positive-pressure interval. Compare against freezing each point at the
+start of the millisecond. A deliberate seam at 151.3 µm probes crossing.
+`crossing_bins` counts point-bins with heat spanning multiple triangles,
+so it can drop if the point crosses before dissipation begins. Inspect
+uncovered joules including roundoff gaps. The shoe retains its own history.
+The original pairing limit is exceeded. No two-body equilibrium is claimed.
+
+合成摇摆路径末 1 ms，在小转动承接面坐标下由垫块材料坐标减试切应力除以
+切向刚度，得到对侧位置。全部耗散分给承接面，每格正压段内均匀分配，
+与冻结在该毫秒起点对照。刻意在 151.3 µm 设边探查跨面。1、4、16 格
+的末累计节点热量差一范数约 2.78、4.83、4.99 pJ。仅计发热且跨面的
+点与时格组合，若发热前已跨边则不计。保留浮点窄缝的未覆盖热量。
+垫块保留单侧历史，原配对超限仍在，未求双体平衡。
