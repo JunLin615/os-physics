@@ -10816,3 +10816,52 @@ They arise before solving any modes. The rational check leaves previous
 floating-point results intact and does not enclose the propagated
 readings. 相对差按上文归一化，在模态求解前已经出现。有理对照
 保留原浮点结果，未界定后续读数误差。
+
+### Does truncation move the same zero? / 模态截断使同一个零点移动多少？
+
+`OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.base_probe_aperture_modal`
+solves both reflected problems independently. Use the rounded rational
+rows, gate 5, y shift +12 mm, z shifts from −12 to +12 mm and a
+common clock (two cells over 0–20 µs, ±100 ppm). Retain all frequencies
+up to and including the stated cutoff. Propagate the omitted modes
+separately and also propagate the original floating observation minus
+the rounded rational observation on all modes.
+
+分别求解镜像前后两个模型。采用舍入后的有理观测行，第五窗 y 平移
++12 mm，z 平移 −12 至 +12 mm，共钟偏移 0–20 µs 分两格，速率
+±100 ppm。保留不超过截止频率的模态，另算其余模态的贡献。
+用全部模态传播原浮点观测行减去有理行舍入值的差。
+
+For a fixed clock, let F be the full reading, G the truncated reading,
+u and v their respective roots. Then u−v = −(F−G)(v)/F′(ξ)
+for some ξ between u and v. Restrict the Bernstein tail to the
+possible v interval and the slope to the hull of both root intervals.
+Return null unless there is one unique root per model in a single
+common segment with full slope separated from zero throughout that hull.
+
+固定时钟下，完整读数 F 与截断读数 G 的根分别为 u 和 v。按中值定理，
+u−v = −(F−G)(v)/F′(ξ)，ξ 在两根之间。将尾项 Bernstein 系数限制到
+v 所在区间，导数限制到两根区间的凸包。仅当每个模型各有唯一根、
+两根区间位于同一分段且凸包内完整斜率严格同号时给出位移，否则返回 null。
+
+The first 20 kHz cutoff retained all 1764 modes and was rejected.
+The two full solutions each have one root per clock in [7.686,8.429] mm.
+The previous independent Ritz p=4 result [10.031,10.413] mm remains
+at least 1.602 mm away. Across both mirrored cases the floating
+observation correction stays within ±0.000000581 pm. These synthetic
+estimates omit rounding and continuum error and leave gate 4 open.
+
+初试 20 kHz 截止保留全部 1764 模态，程序拒绝该输入。两组完整解
+每个时钟各有唯一根，均落在 [7.686,8.429] mm。与前述独立 Ritz p=4
+结果 [10.031,10.413] mm 至少差 1.602 mm。两模型的浮点观测行修正
+均在 ±0.000000581 pm 内。合成估计不含舍入和连续体误差，第四窗仍未决。
+
+| Cut / 截止 Hz | Kept / 保留 | Tail over path / 全路径尾项 pm | Full minus truncated root / 完整根减截断根 mm |
+|---:|---:|---|---|
+| 300 | 113 | [−2.126,0.160] | [0.062,0.386] |
+| 1000 | 1032 | [−0.043,0.051] | [−0.00462,0.01526] |
+
+The ranges cover both mirror runs. At 300 Hz the separate root
+intervals overlap but the common-clock shift is positive. At 1000 Hz
+its sign remains unresolved. 范围覆盖镜像前后两组结果。300 Hz 时两根各自
+的范围虽有重叠，共钟位移仍为正。1000 Hz 时方向未定。
