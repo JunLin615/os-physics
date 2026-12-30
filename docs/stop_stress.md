@@ -1943,3 +1943,26 @@ excluding continuum, matrix assembly, friction and evolving geometry.
 投影后按距离平方精确判号。另解一次试活动集线性方程，若有符号判定变化
 则只给冲突编号，不交付该分支解。算例迭代十次仍可能未决。仅核对给定
 离散方程，不覆盖连续体、组装、摩擦或几何更新误差。
+
+### Paired pixel feedback / 双面像素反馈
+
+```sh
+python -Werror -m benchmarks.guide_pixel_feedback --pixels 16
+```
+
+Restrict the preceding cubic coupon to axial displacement x/L times
+four bilinear end hats. Hold both transverse components at zero.
+Use L=1/64 m, square width W=1/128 m, E=2^36 Pa, zero Poisson ratio,
+F=1/2 N and traction F/W² times bias+slope(2y/W−1) for 0≤y≤W.
+At each pixel use both axial directions, gap FL/(EW²) and spring
+2^42 W²/n² N/m on positive mean penetration. Include these forces
+in equilibrium. The exact branch test can fail. Keep the iteration
+history and inspect verified. A zero resultant can coexist with loaded
+stops on both faces. The restriction suppresses higher modes and
+transverse relaxation. Pixel refinement alone cannot recover them.
+
+将三次杆限制为轴向 x/L 乘端面四个双线性基函数，横向位移固定为零。
+沿用上述尺寸和参数，按给定线性面力加载。各像素两侧限位分别对平均正向
+压入和反向压入产生弹力，反馈到平衡方程。保留迭代及失败，检查 verified。
+合力为零时两侧仍可同时受力。该子空间压制高阶及横向松弛，细化像素无法
+恢复这些自由度。
