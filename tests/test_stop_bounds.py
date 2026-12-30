@@ -42,3 +42,33 @@ class StopBounds(unittest.TestCase):
             with self.assertRaises(ValueError):
                 stop_bounds.solve(**dict(dict(area_m2=.5, penetration_m=[1.]*6,
                                               stiffness_N_m3=2.), **arg))
+
+    def test_common_gap_and_independent_limits(self):
+        p = np.full(6, 2.)
+        out = stop_bounds.solve(.5, p, 2., gap_error_m=.1, node_error_m=[.2]*6)
+        # Mean absolute vertex shape is 1/8. Edge shapes are nonnegative
+        # with means 1/3. In contrast each signed vertex shape has zero mean.
+        spread = .1+.2*(1.+3/8)
+        np.testing.assert_allclose(out["uncertainty"]["compression_N"], [2.-spread, 2.+spread])
+        self.assertGreater(out["uncertainty"]["energy_J"][0], 0.)
+        for kw in (dict(node_error_m=[1.]*5), dict(node_error_m=[-1.]*6),
+                   dict(gap_error_m=-1.), dict(gap_error_m=np.nan)):
+            with self.assertRaises(ValueError):
+                stop_bounds.solve(.5, p, 2., **kw)
+
+    def test_uncertain_disk(self):
+        case = json.loads((Path(__file__).parents[1]/"examples/stop_bounds.json").read_text())
+        d = 7.e-9
+        shared = solve(dict(case, gap_error_m=d))["uncertainty"]
+        nodal = solve(dict(case, node_error_m=[d]*6))["uncertainty"]
+        for j, r2 in enumerate((.003, .017)):
+            for key, exact in (("active_area_m2", 1.e-4*np.pi*r2),
+                               ("compression_N", 50*np.pi*r2**2),
+                               ("energy_J", 5.e-5*np.pi*r2**3/3)):
+                self.assertGreater(shared[key][j], 0.)
+                self.assertGreater((2*j-1)*(shared[key][j]-exact), 0.)
+                self.assertGreater((2*j-1)*(nodal[key][j]-shared[key][j]), 0.)
+        witness = np.array(case["penetration_m"])+d*np.array([1, 1, 1, -1, -1, -1])
+        out = solve(dict(case, penetration_m=witness.tolist()))
+        self.assertEqual(out["active_area_m2"], [0., 0.])
+        self.assertEqual(nodal["compression_N"][0], 0.)
