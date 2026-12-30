@@ -134,3 +134,73 @@ section_error 中 node_K 为各节点绝对温差误差，yy_K_m2、zz_K_m2 是�
 无初温误差时，合成全程 z 下界在 1、4、8、16 段时约 −625、−16、+9、
 +15 纳米。微小正值未含浮点及其他输入误差。按上述节点 20 微开与曲率界，
 四段为 [−13.58,+193.87] 微米，首段仍负。不据微小正值确定物理方向。
+
+## Finite pressure exposures / 有限曝光压力读数
+
+```python
+import json
+from pathlib import Path
+from os_physics import solve
+case = json.loads(Path("examples/guide_section.json").read_text())
+case.update(diffusivity_range_m2_s=[[1.8e-5,2.2e-5],[.95e-5,1.05e-5]],
+            section_error=dict(node_K=[[2.e-5]*3]*2, yy_K_m2=[[.5,.5]], zz_K_m2=[[2.,20.]]))
+exposures = {}
+for tag,rows in [("early",[[.01,1.],[.09,1.]]),("late",[[3.1,0.],[3.5,2.],[3.9,0.]])]:
+    exposures[tag] = dict(shutter=rows)
+    exposures[tag+"Uncertain"] = dict(shutter=rows,delay_s=[-.01,.01],subdivisions=4,
+                                      force_error_N=.001,moment_error_N_m=[1.e-5,1.e-5])
+out = solve(dict(case,exposures=exposures))
+for key,values in out["exposures"].items():
+    print(key,values)
+```
+
+Both guide_section and stop_guide_path accept named exposures. Give
+increasing [time in s, nonnegative dimensionless gain] rows with
+linear interpolation, zero elsewhere. Add one unknown delay in delay_s
+(default [0,0]) to all times of that observation. Every translated
+shutter must fit the path. The same exposure weights force and both
+centered first moments. Optional absolute errors on instantaneous force
+and y,z moments (N and N m) contribute their bounds times the integral
+of gain, weight_s. Results describe indicated impulse, moments and
+their ratios. Additive errors can move those ratios outside the face.
+An uncertain denominator reaching zero gives no ratio.
+
+Integrate gain, gain times local quadratic path fraction and gain squared
+on each contact panel, splitting at shutter knots. Two Gauss points
+suffice per piece. As functions of delay these integrals have degree
+at most four between alignments of shutter knots and panel edges.
+Split at all alignments and optionally at subdivisions equal parts of
+the delay range. Use degree-four Bernstein control values to cover
+the continuous delay, keeping the same weights for all three center
+quantities. For each panel multiply its unweighted pressure radius
+contribution by the RMS gain there. For the axial strain allowance use
+the RMS gain over the **entire thermal step**, since its error need
+not be uniform within that step. Both follow by Cauchy-Schwarz. The
+gain-square integrals use their largest control value in each delay
+interval. Bounds exclude rounding and unknown sensor dynamics.
+
+guide_section 及 stop_guide_path 可按名称给 exposures。快门按递增时间
+（秒）及非负无量纲增益逐行给出，线性插值，表外为零。每次观测所有
+时刻加同一个延迟，区间 delay_s 默认 [0,0]，平移后须完全落在路径内。
+合力及沿 y、z 的两个一阶矩共用该快门。可给瞬时力及矩绝对误差上界
+（牛和牛米），乘快门积分 weight_s 后加入。返回仪表所示冲量、两轴矩
+及其比值。加性误差可能使所示中心超出端面。分母可能为零时不报比值。
+
+每个接触时段按快门折点再分段，两点高斯积分增益、增益乘局部二次路径
+参数及增益平方。快门折点与时段边界每次对齐之间，三者对延迟至多四次。
+按全部对齐点分割延迟域，可追加 subdivisions 等分。用四次 Bernstein
+控制值覆盖连续延迟，三个中心量保留共同权重。每时段压力半径项乘该段
+增益均方根。热应变误差只给整步均方根，故乘整个热时间步的增益均方根。
+两者均由柯西不等式得到，增益平方积分用对应延迟区间最大控制值。
+未计舍入与未知探头动态。
+
+The synthetic uncertain readings above give indicated z ranges about
+[−373,−5] µm early and [+53,+293] µm late under a rigid guide.
+Run `os-physics examples/guide_exposure.json` to also allow guide
+density down to 5×10¹⁴ N/m³. Both then straddle zero, [−488,+96] and
+[−46,+409] µm. The uniform four-second exposure also straddles zero.
+
+合成刚性导向加上述观测误差时，早、晚所示 z 范围约为 [−373,−5] 和
+[+53,+293] 微米。运行 `os-physics examples/guide_exposure.json`，
+再允许导向刚度密度低至 5×10¹⁴ 牛每立方米，则两者均跨零，约为
+[−488,+96] 和 [−46,+409] 微米。四秒全窗均匀积分仍未定向。

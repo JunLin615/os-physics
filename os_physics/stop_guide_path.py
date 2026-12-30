@@ -34,7 +34,7 @@ def _panels(times, curvature, count):
 
 def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, times_s, histories, *,
           nu=0., time_curvature=None, elastic_range=None, stiffness_range_N_m3=None,
-          degree=4, pixels=32, panels=8, axial_strain_error_rms=None, guide_min_N_m3=None):
+          degree=4, pixels=32, panels=8, axial_strain_error_rms=None, guide_min_N_m3=None, exposures=None):
     """Use one common convex mixture of histories. free_m includes nominal gap."""
     model, materials = _model(length_m, width_m, E_Pa, stiffness_N_m3, normal, nu,
                               elastic_range, stiffness_range_N_m3, guide_min_N_m3)
@@ -86,11 +86,16 @@ def solve(length_m, width_m, E_Pa, stiffness_N_m3, normal, times_s, histories, *
         values, square = _pressure_ranges(d[:, knots], moments[:, knots], bulk[:, knots],
                                           variance[:, knots], width_m, stiffness_N_m3,
                                           stiffness_range_N_m3, beta[section], weights)
+        if exposures is not None and section.start==0 and section.stop==len(dt):
+            from ._guide_exposure import exposures as evaluate
+            extra["exposures"] = evaluate(exposures,t,panels,beta,width_m,stiffness_N_m3,
+                                           stiffness_range_N_m3,d,moments,square,impulse_error)
         arm = width_m/np.sqrt(12)
         radius = (weights @ np.sqrt(square))*width_m*np.array([1., arm, arm])
         radius += impulse_error[section.start//panels:section.stop//panels].sum()*np.array([1., arm, arm])
         return _summary(values*weights.sum(), radius, width_m)
 
     intervals = [report(slice(i*panels, (i+1)*panels)) for i in range(len(t)-1)]
+    total = report(slice(0,len(dt)))
     return dict(times_s=t.tolist(), intervals=intervals, degree=degree, pixels=pixels, panels=panels,
-                **extra, **report(slice(0, len(dt))))
+                **extra, **total)
