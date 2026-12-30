@@ -306,7 +306,7 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
           traction_jump_count=0, force_sections=None, strain_gauges=None, rollers=(), stops=(), midpoint_axes=None, energy_audit=False,
           midpoint_loads_N=(), cell_mean_K=None, cell_variance_K2=None, stop_bounds_depth=None,
           stop_observations=None, stop_secant_segments=None, stop_gap_errors_m=None, cell_covariance_K=None,
-          stop_stiffness_relative_errors=None, thermal_regions=None):
+          stop_stiffness_relative_errors=None, thermal_regions=None, stop_support_error_m=None):
     """Stress at centroid or cell average with cell_mean_K. DOFs xyz per node."""
     if stop_stiffness_relative_errors is not None and (
             stop_observations is None or not isinstance(stop_stiffness_relative_errors, list)
@@ -422,7 +422,16 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
         springs = _foundation(x, np.asarray(tetrahedra), edges, foundations, f.size, patches)
         K = K + springs
     u = np.zeros(f.size)
-    if prescribed_m:
+    support = None
+    if stop_support_error_m is not None:
+        from ._stop_shift import _row
+
+        if rollers or stop_observations is None:
+            raise ValueError("stop_support_error_m requires observations and no rollers")
+        support = _row(stop_support_error_m, len(u))
+        if any(dof not in imposed for dof, _ in stop_support_error_m):
+            raise ValueError("support errors apply to fixed or prescribed vertex DOFs")
+    if prescribed_m or support is not None:
         for dof, value in imposed.items():
             u[dof] = value
         for m, (a,b) in enumerate(edges or (), len(x)):
@@ -430,6 +439,8 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
                 if (3*a+axis in imposed and 3*b+axis in imposed
                         and (midpoint_axes is None or (a,b,axis) in allowed)):
                     u[3*m+axis] = (u[3*a+axis]+u[3*b+axis])/2
+                    if support is not None:
+                        support[3*m+axis] = (support[3*a+axis]+support[3*b+axis])/2
     hint = "check rigid modes, disconnected nodes and element conditioning"
     if stops or rollers:
         from ._rollers import project, resultants as guide_forces
@@ -473,7 +484,7 @@ def solve(nodes_m, tetrahedra, materials, material_ids, fixed, frame,
                 fields["stop_shift"] = estimate(x, tetrahedra, edges, K, f, u, tangent,
                                                 stops, faces, stop_observations, stop_bounds_depth,
                                                 stop_secant_segments, stop_gap_errors_m,
-                                                stop_stiffness_relative_errors)
+                                                stop_stiffness_relative_errors, support)
     if rollers:
         coords = x if edges is None else np.vstack((x,x[np.asarray(edges)].mean(axis=1)))
         fields["roller_resultants"],cartesian = guide_forces(rollers,recovery,coords,reaction)

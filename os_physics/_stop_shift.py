@@ -21,7 +21,7 @@ def _row(terms, size):
 
 
 def estimate(x, cells, edges, stiffness, load, u, tangent, stops, faces, observations, depth, segments, gap_errors,
-             stiffness_errors=None):
+             stiffness_errors=None, support=None):
     """Use the coercive elastic part and monotonicity of the exact contact force."""
     h = tangent.T @ stiffness @ tangent
     residual = tangent.T @ (stiffness @ u-load)
@@ -38,6 +38,13 @@ def estimate(x, cells, edges, stiffness, load, u, tangent, stops, faces, observa
     if h.shape[0]:
         solve = factor(.5*(h+h.T), "positive definite detached stiffness required for stop shift")
 
+    if support is not None and h.shape[0]:
+        # Extend the prescribed mode by detached elastic equilibrium.
+        rhs = tangent.T @ (stiffness @ support)
+        if bilateral:
+            rhs += projection.T @ (area*(b @ support))
+        support = support-tangent @ solve(rhs)
+
     def dual(v):
         value = v @ solve(v) if len(v) else 0.
         if not 0 <= value < np.inf:
@@ -45,11 +52,11 @@ def estimate(x, cells, edges, stiffness, load, u, tangent, stops, faces, observa
         return np.sqrt(value)
 
     mids = {tuple(pair): i for i, pair in enumerate(edges or (), len(x))}
-    def trace(face, normal):
+    def trace(face, normal, mapping=tangent):
         ids = list(face)
         if mids:
             ids.extend(mids[tuple(sorted((a, b)))] for a, b in zip(face, face[1:]+face[:1]))
-        rows = np.array([normal @ tangent[3*i:3*i+3] for i in ids])
+        rows = np.array([normal @ mapping[3*i:3*i+3] for i in ids])
         if not mids:
             rows = np.vstack((rows, .5*(rows+np.roll(rows, -1, axis=0))))
         return rows
@@ -109,25 +116,31 @@ def estimate(x, cells, edges, stiffness, load, u, tangent, stops, faces, observa
     for spec, error, relative in zip(stops, gap_errors, errors):
         if error:
             for face in spec["faces"]:
-                a, b, c = x[face]
-                full_gap += .5*np.linalg.norm(np.cross(b-a, c-a))*spec["stiffness_N_m3"]*error**2*(1+relative)
+                x0, x1, x2 = x[face]
+                full_gap += .5*np.linalg.norm(np.cross(x1-x0, x2-x0))*spec["stiffness_N_m3"]*error**2*(1+relative)
     gap_bound = .5*np.sqrt(full_gap)
+    support_bound = .5*np.sqrt(area @ ((b @ support)**2)) if support is not None else 0.
+    support_traces = []
     partial_gap = []
     indices = []
 
-    def report(compliance, gap, collect=False, response=None):
+    def report(compliance, gap, lift, collect=False, response=None, coupled=None):
         correction, spread = compliance(residual)
-        extra = allowance+gap+stiffness_bound
+        extra = allowance+gap+stiffness_bound+lift
         # Scale each stop's nominal contact load before changing penetration.
         responses = [compliance(v) for v in variations]
-        def half_width(g, index=None):
+        def half_width(g, index=None, direct=0.):
             gain = dual(g)
             deviation = compliance(g)[1]
             shift = gain*gap+(gap_errors[index] if index is not None else 0.)
             if response is not None:
                 shift = min(shift, response(g, deviation, index))
+            effect = gain*lift+abs(direct)
+            if coupled is not None:
+                motion, width = coupled
+                effect = min(effect, abs(direct+g @ motion)+.5*width*deviation)
             stiffness_shift = sum(abs(g @ midpoint)+.5*width*deviation for midpoint, width in responses)
-            return .5*spread*deviation+gain*allowance+shift+min(gain*stiffness_bound, stiffness_shift)
+            return .5*spread*deviation+gain*allowance+shift+effect+min(gain*stiffness_bound, stiffness_shift)
 
         readings = {}
         for name, terms in observations.items():
@@ -137,9 +150,10 @@ def estimate(x, cells, edges, stiffness, load, u, tangent, stops, faces, observa
             value = row @ u
             g = tangent.T @ row
             gain = dual(g)
-            radius = gain*(size+extra)
+            direct = row @ support if support is not None else 0.
+            radius = gain*(size+extra)+abs(direct)
             center = value-g @ correction
-            half = half_width(g)
+            half = half_width(g, direct=direct)
             readings[name] = dict(computed_m=float(value), radius_m=float(radius),
                                   interval_m=[float(value-radius), float(value+radius)],
                                   secant_m=[float(center-half), float(center+half)])
@@ -155,7 +169,9 @@ def estimate(x, cells, edges, stiffness, load, u, tangent, stops, faces, observa
                 face, normal, _, _, p, area_m2 = next(source)
                 rows = trace(face, normal)
                 center = p-rows @ correction
-                limits = np.array([half_width(g, index) for g in _bernstein(rows)])
+                direct = np.zeros(6) if support is None else trace(face, normal, support[:, None]).ravel()
+                limits = np.array([half_width(g, index, value)
+                                   for g, value in zip(_bernstein(rows), _bernstein(direct))])
                 if collect:
                     # The true equilibrium lies inside the first pass controls.
                     scale = area_m2*stop["stiffness_N_m3"]
@@ -163,6 +179,8 @@ def estimate(x, cells, edges, stiffness, load, u, tangent, stops, faces, observa
                     low *= 1-errors[index]
                     high *= 1+errors[index]
                     partial_gap.append(gap_errors[index]**2*high.sum())
+                    if support is not None:
+                        support_traces.append(direct)
                     indices.append(index)
                     maps.append(csr_matrix(rows))
                     lower.append(csr_matrix(low))
@@ -175,11 +193,14 @@ def estimate(x, cells, edges, stiffness, load, u, tangent, stops, faces, observa
                                    ("active_area_m2", "compression_N", "energy_J")]
             equilibrium.append(dict(stop=index, active_area_m2=sums[0].tolist(),
                                     normal_force_N=(-sums[1, ::-1]).tolist(), energy_J=sums[2].tolist()))
-        return dict(readings=readings, equilibrium=equilibrium, gap_allowance_sqrtJ=float(gap))
+        data = dict(readings=readings, equilibrium=equilibrium, gap_allowance_sqrtJ=float(gap))
+        if support is not None:
+            data["support_allowance_sqrtJ"] = float(lift)
+        return data
 
-    result = report(compliance, gap_bound, collect=segments is not None)
+    result = report(compliance, gap_bound, support_bound, collect=segments is not None)
     result.update(residual_sqrtJ=float(size), strip_allowance_sqrtJ=float(allowance),
-                  bound_sqrtJ=float(size+allowance+gap_bound+stiffness_bound))
+                  bound_sqrtJ=float(size+allowance+gap_bound+stiffness_bound+support_bound))
     if stiffness_errors is not None:
         result["stiffness_allowance_sqrtJ"] = float(stiffness_bound)
     if segments is not None:
@@ -187,14 +208,20 @@ def estimate(x, cells, edges, stiffness, load, u, tangent, stops, faces, observa
         try:
             refined, transfer = _local_compliance(h, vstack(maps), lower, upper)
             local_gap = .5*np.sqrt(sum(partial_gap))
-            result["local"] = report(refined, local_gap)
+            lift_energy = sum(v @ (a @ v) for v, a in zip(support_traces, upper))
+            if not 0 <= lift_energy < np.inf:
+                raise ArithmeticError("unresolved support displacement energy")
+            local_lift = .5*np.sqrt(lift_energy)
+            result["local"] = report(refined, local_gap, local_lift)
         except (ArithmeticError, ValueError) as exc:
             result["local"] = dict(unresolved=str(exc))
         else:
-            if any(gap_errors):
+            if any(gap_errors) or support is not None:
                 try:
                     response = _gap_response(indices, gap_errors, transfer)
-                    result["shared"] = report(refined, local_gap, response=response)
+                    # The lift adds to penetration, opposite to gap opening.
+                    coupled = transfer(-np.concatenate(support_traces)) if support is not None else None
+                    result["shared"] = report(refined, local_gap, local_lift, response=response, coupled=coupled)
                 except ArithmeticError as exc:
                     result["shared"] = dict(unresolved=str(exc))
     return result
