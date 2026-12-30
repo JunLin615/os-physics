@@ -5482,3 +5482,52 @@ exit types are flagged and excluded from the sum.
 4 组半径仍排除，44 组未决。核对后弦初态前，按上式对所有前弦滑动出口
 累加可能的径向储能下降，约 [1.2867,4.5349] × 10⁻²² J，含矛盾接点。
 未证明历程可行或储能转为热。其他出口单列，不计入该和。
+
+### Is one relaxation rate consistent with all reentries? / 再入能共用松弛率吗？
+
+```sh
+os-physics examples/pair_memory.json
+python -Werror -m benchmarks.shoe_memory benchmarks/data/shoe_partner_reset.json | os-physics - --fields status,outer_per_s,witness
+python -Werror -m benchmarks.shoe_memory benchmarks/data/shoe_partner_reset.json --recorded | os-physics - --fields status,reset_possible,reset,carried
+```
+
+Use pair_memory with independent departures at known shear magnitudes
+exit_norm_Pa E, absence durations gap_s t, reentry bounds entry_norm_Pa
+[L,U] and contact limits entry_cap_Pa C. Assume stress decays isotropically
+at a shared rate r from 0 to maximum_rate_per_s during absence.
+Check L ≤ min(C,E exp(−rt)) ≤ U. A positive L gives an upper rate
+log(E/L)/t when L ≤ min(C,E). Only U below min(C,E) constrains the
+lower rate, and exact zero then excludes every finite rate.
+
+Use 192-bit mpmath intervals on fixed binary64 inputs. outer_per_s
+encloses remaining possibilities. A witness includes a rate inside
+inner_per_s, where every rate satisfies all readings. A nearly exact
+tie may remain unresolved. An excluded finite range still permits a
+separate full reset when every interval includes zero. For reset,
+carried (r=0) and the witness, use area_m2 A and stiffness_Pa_m k.
+Split A E²/(2k) into storage lost during absence, further loss under
+radial projection, and retained storage. The first two are energy
+differences with unspecified destination. No friction heat is added.
+Later exits are fixed inputs, with no mechanical feedback.
+
+The generator uses four synthetic 0.5 ms legs and 14 exit/entry pairs.
+It assumes ±1 Pa around a fabricated 500/s response or the stored
+reset magnitudes with --recorded. The former admits approximately
+499.99631–500.00369/s. The latter excludes 0–10000/s but allows
+reset. Total departing storage is about 10.652 nJ. A purely carried
+state would lose 0.815 nJ on projection. No field measurements enter.
+
+安装版 pair_memory 把各次离面剪应力模 E、离面时长 t、再入限值 C 和
+再入模长区间 [L,U] 作为独立输入，单位 Pa、s。假定离面后各方向以
+同一速率 r 衰减，再入做径向投影，按上式求交。速率限制在零到
+maximum_rate_per_s。outer_per_s 包含所有剩余可能，inner_per_s
+内各值都符合读数，witness 给出一例。固定双精度输入采用 192 位区间
+计算，极窄情形可能未决。完全重置单独判断，需要所有区间含零。
+
+按面积 A 和刚度 k 计算离面弹簧储能 A E²/(2k)，分为离面期间下降量、
+再入投影下降量和保留量，单位 J。分别列出完全重置、无衰减和可行例。
+去向未定，未作滑移热，未反馈到后续离面。合成位移四段各 0.5 ms，
+14 对记录。对假设 500/s 的再入示值取 ±1 Pa，得到约
+499.99631–500.00369/s。换成原重置模长同容差，排除 0–10000/s，
+允许完全重置。离面总储能约 10.652 nJ，若无衰减，投影下降约
+0.815 nJ。无实测。
