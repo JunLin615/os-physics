@@ -55,3 +55,46 @@ class Apertures(unittest.TestCase):
                 distance(rows,[[1,1]])
         with self.assertRaises(ValueError):
             allowance(dict(near=[[1,1]],far=[[2,1]]),12,1)
+
+
+class MeanBound(unittest.TestCase):
+    def test_tail_constant(self):
+        from scipy.integrate import quad
+        def g(x):
+            return abs(2*x-3)*np.sqrt(x)*np.exp(-x)
+        first,second = (3-np.sqrt(6))/2,(3+np.sqrt(6))/2
+        self.assertLess(g(first),1)
+        self.assertLess(max(g(1),g(second)),.4)
+        area = 1+.8+quad(g,3,np.inf)[0]
+        self.assertLess(area*2/np.sqrt(np.pi),2.63)
+
+    def test_frequency_response(self):
+        from benchmarks.fin_apertures import spatial_price
+        spatial = dict(distance_mm2="1/40",near_radius_mm=1.,combined_radius_mm=1.)
+        # Uniform near and candidate far density. Compare the exact
+        # harmonic solution, allowing each near location its own phase.
+        x,w = np.polynomial.legendre.leggauss(32)
+        for d in [5.,7.,9.]:
+            for omega in [.01,1,20,100]:
+                q = np.sqrt((.1+1j*omega)/4)
+                def field(z):
+                    return np.exp(-q*z)+np.exp(-q*(284-z))
+                def average(radius):
+                    return w @ field(d+x*radius)/2
+                near = w @ abs(field(x))/2
+                difference = abs(.2*(average(.5)-average(1.)))
+                self.assertLess(difference,near*spatial_price(spatial,d/1000))
+
+    def test_projection(self):
+        run = (np.arange(5)/5,np.arange(5)*.1,np.zeros(5))
+        mark = dict(end_s=.8, checks_s=[])
+        checks = dict(kind="clock_checks",source="synthetic",scale=[1,1],rate=0,
+                      runs=dict(first=mark,second=mark))
+        spec = dict(near=[[1,1]],far=[[.5,1.1],[1,.9]],minimum_near_K=-.5)
+        row = compare([run,run],checks,98000,1,100,5000,(1.,1.),2,spec)
+        self.assertEqual(row["spatial_allowance"]["distance_mm2"],"1/40")
+        expected = .4+.5+.103+.8e-5+2.2*1.00001+1
+        self.assertAlmostEqual(row["spatial_allowance"]["amplitude_K"][0],expected)
+        for changes in [dict(near=[[2.5,1]]),dict(minimum_near_K=1)]:
+            with self.assertRaises(ValueError):
+                compare([run,run],checks,98000,1,100,5000,(1.,1.),2,dict(spec,**changes))
