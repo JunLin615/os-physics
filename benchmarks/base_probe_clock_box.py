@@ -20,7 +20,7 @@ def ideal_grid(n, k, mirror):
     return grid
 
 
-def study(meshes, cells=32, divisions=8, cap=12, radius_mm=10):
+def study(meshes, cells=32, divisions=8, cap=12, radius_mm=10, *, green_bound=False):
     if not meshes or any(type(x) is not int or x < 1 for x in (cells, divisions, cap, radius_mm)):
         raise ValueError("provide meshes and positive counts, cap and radius")
     areas, points, maps = overlay([ideal_grid(*row) for row in meshes])
@@ -33,7 +33,12 @@ def study(meshes, cells=32, divisions=8, cap=12, radius_mm=10):
     drift = max(Q(y)-x for a, b in zip(times, rounded, strict=True)
                 for x, y in zip(a, b, strict=True))
     narrow = min(b-a for a, b in zip(times[0][:-1], times[0][1:], strict=True))
-    target = green(48)
+    if green_bound:
+        from .base_probe_green_box import study as reference
+        check = reference()
+        target = np.asarray(check["reference_m"])
+    else:
+        target = green(48)
     readings = rational(target).ravel()
     fields, margin, tail = [], Q(0), Q(0)
     for (n, k, mirror), weights in zip(meshes, maps, strict=True):
@@ -48,10 +53,14 @@ def study(meshes, cells=32, divisions=8, cap=12, radius_mm=10):
         means = (integrals/widths[:, :, None]).reshape(len(shifts), -1, len(weights.T), 3)
         nodes = means.transpose(0, 2, 1, 3).reshape(len(shifts), len(weights.T), -1)
         fields.append(weights @ ((nodes-readings)*10**9))
+    if green_bound:
+        tail += Q(check["difference_nm"])
     tiles = np.column_stack((np.arange(cells), np.arange(cells)+1))
     result = fit(meshes, cells, divisions, cap, radius_mm, 0., areas, points,
                  shifts, np.zeros(len(shifts)), tiles, fields, [margin]*cells, tail)
     result.update(fixed_reference_m=target.tolist(), shift_step_s=str(step))
+    if green_bound:
+        result["green_error_nm"] = check["difference_nm"]
     return result
 
 
@@ -59,7 +68,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cells", type=int, default=32)
     parser.add_argument("--divisions", type=int, default=8)
+    parser.add_argument("--green-bound", action="store_true")
     parser.add_argument("--pair", action="store_true")
     args = parser.parse_args()
     jobs = [(28, 2, ""), (40, 2, "x")] if args.pair else [(26, 2, "")]
-    print(json.dumps(study(jobs, args.cells, args.divisions), allow_nan=False))
+    print(json.dumps(study(jobs, args.cells, args.divisions, green_bound=args.green_bound), allow_nan=False))

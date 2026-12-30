@@ -8254,3 +8254,46 @@ exclude rate error, continuum error and uncertainty of the target.
 0–20 µs，26 格分 32 时段为 [10.002875,10.014614] nm，28 与镜像
 40 格共用分四时段为 [10.21879,10.27092] nm。仅对固定目标的理想
 P1 拟合，不含速率、连续体及目标自身误差。
+
+### Enclose the Green comparison / 格林参照积分界
+
+```sh
+python -Werror -m benchmarks.base_probe_green_box
+python -Werror -m benchmarks.base_probe_clock_box --green-bound
+```
+
+Keep the binary samples, times, lags and initial values and use
+L=3/25 m and c²=1920 or 640 exactly. For the single-front kernel
+above, round L/c down on a 2⁻¹⁵⁰ grid. Since I₀ ≤ 2 here, the extra
+kernel width costs at most four grid units. Use degree 20 for the
+bulk exponential and degree 16 for the reflected exponential with
+the first neglected term as absolute remainder. Keep terms j=0…8
+of I₀. With z=β²T²/4 ≤ 1/16 the positive tail is at most
+2 z⁹/(9!)². Integrate each (t²−q²)ʲ exactly in q. Multiply the
+resulting kernel error by h³/6 for elapsed time h, since the lagged
+ramp primitive is bounded by the unfiltered s²/2.
+
+Integrate the polynomial times s²/2−τs+τ²(1−exp(−s/τ)), s=h−t,
+using integration by parts on exponential moments. Bound exp(−x)
+at the lower endpoint by expanding at x/64 through degree 30 and
+squaring six times with outward dyadic rounding. The calculation
+includes the initial lag memory and the errors at both gate edges.
+An independent 50-digit nested quadrature checks the last x gate.
+
+The largest component enclosure radius is below 5.07×10⁻²³ m.
+The maximum gate vector difference from the 48-point calculation
+is bounded by 3.38×10⁻¹¹ nm on this stack. Including that difference
+still gives [10.002875,10.014614] nm at 26×2×2. The reference gates
+stay fixed while prediction gates shift. This is a comparison to the
+given single-front model and leaves the original holdout score intact.
+
+固定二进制采样、时刻、滞后和初值，取精确长度 3/25 m、波速平方
+1920 或 640。波前到时向下取至 2⁻¹⁵⁰ 格，I₀ ≤ 2，核误差至多四格。
+主体与反射指数分别取 20 和 16 次，误差用首个舍项。I₀ 取 0 至 8
+项，正尾界见上式。沿传播坐标精确积分各幂次，核误差乘经历时间的
+三次方除以六。滞后斜坡原函数用指数矩分部积分，指数自变量除以
+64 后展开至 30 次，六次平方向外取整。计入初始记忆和两窗边误差。
+另用 50 位嵌套求积核对 x 末窗。最大分量半径低于 5.07×10⁻²³ m，
+本栈 48 点求积的窗矢量差上界 3.38×10⁻¹¹ nm。计入后 26 格仍为
+[10.002875,10.014614] nm。只平移预测窗，固定参照窗，仅与给定
+单波前模型比较。原留出评分不变。
