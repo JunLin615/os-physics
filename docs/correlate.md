@@ -771,3 +771,22 @@ SVD and whitening errors remain. Synthetic check from checkout
 NumPy 2.6.0 下得到 1.317 nm。差方差不超过方差和乘机器精度平方根时，
 逐行回看全部窗口，把相同通道和时间噪声的响应先相减再平方。
 仅切换算法，未改判据。仍有白化与奇异值分解误差。上述为合成对照。
+
+### Conditioning of window noise / 时间窗噪声条件数
+
+For a three-window Toeplitz correlation with first row
+(1, 0.9999999800000002, 0.9999999200000032) = (1,a,b), the last conditional
+variance is (1−b)(1+b−2a²)/(1−a²). Using exact binary inputs gives SD
+5.33000e−8, versus 4.94216e−8 with ordinary Cholesky on NumPy 2.6.0.
+After Cholesky, a LAPACK reciprocal 1-norm condition estimate at or below
+√machine epsilon triggers the same rational elimination as for channel
+noise. Failed Cholesky also gets this check. All window pivots must be
+positive. The estimate can miss cases. Rational arithmetic can be slow
+for long dense records and cannot restore input precision. Synthetic test
+`PYTHONPATH=.:tests python -m unittest test_window_condition`.
+
+上述三窗托普利茨相关矩阵，按已存二进制数精确计算的第三窗条件标准差为
+5.33000e−8，NumPy 2.6.0 普通分解得 4.94216e−8。分解失败或 LAPACK
+估计的 1 范数条件数倒数不超过机器精度平方根时，改用通道噪声的有理消元。
+各窗主元必须为正。估计可能漏检，长稠密记录的有理计算可能很慢，
+无法恢复输入前损失的精度。以上为合成对照。
