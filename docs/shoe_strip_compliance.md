@@ -4109,3 +4109,54 @@ normal load, without inferring dissipated energy.
 内域积分时间平均压入分子除以最大分母，外域积分分子上包络除以
 最小分母。跨面时外域可重复计入。每段 64 格，合成全程超限区法向
 冲量约 0.058248 至 0.059211 牛秒。未包舍入和轨迹误差，不能推断耗散。
+
+### Where did sliding work occur? / 滑移功发生在哪里？
+
+```sh
+os-physics examples/pair_work.json --fields above_J_m2,work_J_m2,bins
+python -m benchmarks.shoe_pair_work benchmarks/data/shoe_partner_reset.json
+```
+
+pair_work replays a shoe material point through affine xyz legs against
+an injective P1 platen chart with positive yz winding. Include clearance
+in x. Inputs are SI, normal and tangential stiffnesses in Pa/m.
+Choose reset or carried reentry as for contact_trace. Each covered active
+span uses 2 × steps shear chords. Equal bins subdivide the last leg
+only. Loss excludes edge storage. The example slides at 1 Pa after
+1/8 m of spring loading, giving 5/8 J/m² total. The final 3/8 J/m²
+occurs beyond the 3/8 m material offset.
+
+For each recorded positive work segment, test actual projected coverage,
+positive penetration and strictly greater reference yz distance on the
+whole stored interval using the rational Bernstein controls of pair_impulse.
+Above contributes to both endpoints, other to neither and unresolved only
+to the upper endpoint of above_J_m2. This treats work as an absolutely
+continuous nonnegative measure of the recorded mass. Isolated equalities
+carry no mass. More bins can separate crossings. Depth subdivides geometry
+alone and cannot split mass. The bounds condition on floating event times,
+chord losses and geometry inputs. They cannot certify the friction model.
+
+Keep the original over_capacity count and missing moments separate.
+full_span_over independently checks the necessary bound on the **whole**
+segment, even before slip. For normalized chord time, integrate the affine
+Coulomb cap, multiply by the trial change norm minus the cap increment,
+and divide by tangential stiffness (use zero for negative flow). Compare
+squared quantities as rationals when the sign permits. A failure precludes
+a source satisfying that bound for the stored inputs. Passing does not
+establish feasibility. The rocking benchmark uses fixed quadrature, two
+allocation intervals per thermal bin, and floating sums across shoe points.
+
+pair_work 在保持正向、无重叠的 P1 压板 yz 投影上，沿逐段仿射 xyz 运动跟踪
+滑块材料点。间隙含在 x 中，两刚度单位 Pa/m。再进入选 reset 或 carried。
+每个承压段分 2 × steps 条剪切弦，仅末段运动分等时窗，边缘储能另计。
+例中弹簧加载 1/8 m 后按 1 Pa 滑移，总功 5/8 J/m²，材料错位严格超过
+3/8 m 时耗散 3/8 J/m²。
+
+逐片用 pair_impulse 的有理 Bernstein 控制量核对覆盖、正压及两材料参考
+坐标间距。整片满足计入上下界，不满足不计，未决仅计入上界。假设片内
+功非负、绝对连续且总量取已记录值，孤立等号无质量。加密时间窗可分离
+跨界片，单纯几何细分不能拆分功。浮点事件、弦功与几何输入均固定。
+保留原超限及缺项，另用 full_span_over 将整片线性摩擦上限积分乘以试应力
+增量模减上限增量的非负部分再除切向刚度，按符号和有理平方独立比较。
+超出则储存输入不相容，通过仍不足以证明可行。摇摆例按固定空间求积，
+每热窗分两段，跨点采用浮点合计。
