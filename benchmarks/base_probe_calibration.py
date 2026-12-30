@@ -22,10 +22,17 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--count", type=int)
     parser.add_argument("--delay-cells", type=int)
+    parser.add_argument("--slide-uv", type=float, nargs=2)
+    parser.add_argument("--fixed-profile", action="store_true")
     parser.add_argument("--third", action="store_true")
     args = parser.parse_args()
     data = calibrated()
     probe = data["relative_probes"]["side"]
+    if args.slide_uv is not None:
+        probe["slide_uv"] = args.slide_uv
+    if args.fixed_profile:
+        table = probe["response_uv"]
+        table["lower"] = table["upper"] = table["values"]
     if args.third:
         probe["windows_s"].append([.03, .04])
     if args.delay_cells is not None:

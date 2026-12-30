@@ -99,7 +99,48 @@ def _functional(weights):
     return dict(vertices=ids, weights=[float(weights[i]/total) for i in ids])
 
 
-def patch_probe(patch_m, tolerance_m, nodes_m, faces, *, response_uv=None):
+def _hull(points):
+    """Counterclockwise convex hull of the original and final squares."""
+    def chain(points):
+        out = []
+        for p in points:
+            while len(out) >= 2 and cross(out[-2], out[-1], p) <= 0:
+                out.pop()
+            out.append(p)
+        return out[:-1]
+
+    points = sorted(set(points))
+    return chain(points)+chain(reversed(points))
+
+
+def _slide(projected, faces, square, slide_uv):
+    step = _exact(_array(slide_uv, (2,), "slide_uv"))
+    sweep = _hull(square+[tuple(p+step) for p in square])
+    touched = []
+    for face in faces:
+        if not all(i in projected for i in face):
+            continue
+        triangle = [projected[i] for i in face]
+        twice = cross(*triangle)
+        if twice < 0:
+            triangle = triangle[::-1]
+            face = face[::-1]
+            twice = -twice
+        if twice and any(_pieces(clip(triangle, sweep))):
+            touched.append((face, triangle, twice))
+    if len(touched) != 1:
+        raise ValueError("slide requires one exterior triangle throughout the sweep")
+    face, triangle, twice = touched[0]
+    slopes = []
+    for i in range(3):
+        a, b = triangle[i-2], triangle[i-1]
+        if any(cross(a, b, p) < 0 for p in sweep):
+            raise ValueError("slide leaves the projected exterior triangle")
+        slopes.append(float((cross(a, b, step)-cross(a, b, (0, 0)))/twice))
+    return dict(vertices=list(face), weight_change=slopes, slide_uv=step.astype(float).tolist())
+
+
+def patch_probe(patch_m, tolerance_m, nodes_m, faces, *, response_uv=None, slide_uv=None):
     """The origin and its two adjacent corners define a parallelogram."""
     profile = _profile(response_uv) if response_uv is not None else None
     patch = _array(patch_m, (3, 3), "patch_m")
@@ -121,6 +162,7 @@ def patch_probe(patch_m, tolerance_m, nodes_m, faces, *, response_uv=None):
             du, dv = d @ u, d @ v
             projected[node] = ((vv*du-uv*dv)/det, (uu*dv-uv*du)/det)
     square = [(0, 0), (1, 0), (1, 1), (0, 1)]
+    slide = _slide(projected, faces, square, slide_uv) if slide_uv is not None else None
     weights = defaultdict(Fraction)
     basis = defaultdict(lambda: defaultdict(Fraction))
     covered = Fraction()
@@ -156,6 +198,8 @@ def patch_probe(patch_m, tolerance_m, nodes_m, faces, *, response_uv=None):
             candidate["response_basis"] = [
                 dict(_functional(basis[key]), uv_index=list(key),
                      fraction=float(sum(basis[key].values()))) for key in sorted(basis)]
+        if slide is not None:
+            candidate["slide"] = slide
         candidates.append(candidate)
     coverage = dict(area_m2=area_m2, summed_fraction=float(covered), overlapping_faces=overlaps,
                     complete=bool(candidates),

@@ -46,7 +46,7 @@ def sensitivity_range(table, basis, phi, axis, means, initial):
     return [extrema(row, lower, upper) for row in np.asarray(readings).T]
 
 
-def common_response(table, basis, readings_m):
+def common_response(table, basis, readings_m, slide_m=None):
     """Fit one bounded response table to all log gates, with a support lower bound."""
     from scipy.optimize import linprog
     from scipy.sparse import bmat, csr_matrix, eye
@@ -64,6 +64,10 @@ def common_response(table, basis, readings_m):
     if not np.isfinite(errors).all():
         raise ArithmeticError("nonfinite calibration error")
     scale = abs(errors).max() or 1.
+    if slide_m is not None:
+        if not np.isfinite(slide_m).all():
+            raise ArithmeticError("nonfinite translation reading")
+        scale = max(abs(errors).max(), np.max(np.abs(slide_m))) or 1.
     matrix = errors/scale*ratios
     gates, knots = matrix.shape
     # q is the knot sensitivity relative to its upper bound, scaled
@@ -74,14 +78,31 @@ def common_response(table, basis, readings_m):
               [csr_matrix(-matrix), None, slack],
               [basis_id, csr_matrix(-np.ones((knots, 1))), None],
               [-basis_id, csr_matrix(floor[:, None]), None]], format="csr")
-    result = linprog(np.r_[np.zeros(knots+1), 1.], A, np.zeros(A.shape[0]),
-                     np.r_[ratios, 0., 0.][None], [1.], method="highs")
+    objective = np.r_[np.zeros(knots+1), 1.]
+    equality = np.r_[ratios, 0., 0.]
+    bounds = [(0., None)]*len(objective)
+    if slide_m is not None:
+        from scipy.sparse import hstack
+
+        # A translation within a single linear face adds the same
+        # displacement increment to every normalized sensitivity basis.
+        change = np.asarray(slide_m)/scale
+        column = np.r_[change, -change, np.zeros(2*knots)]
+        A = hstack([A, csr_matrix(column[:, None])])
+        bounds.append((0., 1.))
+        objective = np.r_[objective, 0.]
+        equality = np.r_[equality, 0.]
+    result = linprog(objective, A, np.zeros(A.shape[0]),
+                     equality[None], [1.], bounds=bounds, method="highs")
     # Re-evaluate in physical coordinates. Even a poor optimizer result
     # cannot establish feasibility without an admissible table.
     values = np.asarray(table["values"], float).ravel()
     dual = np.zeros(gates)
-    if result.success and result.x[-2] > 0:
-        proposed = np.clip(result.x[:-2]/result.x[-2], floor, 1.)*high
+    fraction = 0.
+    if result.success and result.x[knots] > 0:
+        if slide_m is not None:
+            fraction = float(np.clip(result.x[-1], 0., 1.))
+        proposed = np.clip(result.x[:knots]/result.x[knots], floor, 1.)*high
         proposed = np.clip(proposed, low, high)
         if np.any(proposed > 0):
             values = proposed
@@ -92,18 +113,24 @@ def common_response(table, basis, readings_m):
     denominator = sum(weights)
     prediction = [sum(w*Fraction(x) for w, x in zip(weights, row, strict=True))/denominator
                   for row in responses]
+    if slide_m is not None:
+        prediction = [x+Fraction(fraction)*Fraction(d)
+                      for x, d in zip(prediction, slide_m, strict=True)]
     observed = list(map(Fraction, readings_m))
     maximum = max(abs(x-y) for x, y in zip(prediction, observed, strict=True))
     signed = list(map(Fraction, dual))
     divisor = sum(map(abs, signed)) or 1
     support = [sum(d*(Fraction(x)-y) for d, x, y in zip(signed, row, observed, strict=True))/divisor
                for row in responses.T]
-    minimum = max(0, _extrema(support, lower, upper)[0])
+    shift = 0
+    if slide_m is not None:
+        shift = min(0, sum(d*Fraction(x) for d, x in zip(signed, slide_m, strict=True))/divisor)
+    minimum = max(0, _extrema(support, lower, upper)[0]+shift)
     if minimum > maximum:
         raise ArithmeticError("inconsistent response bracket")
     return dict(lp_success=bool(result.success), values=values.reshape(shape).tolist(),
                 predicted_m=list(map(float, prediction)), minimum_peak_m=[float(minimum), float(maximum)],
-                support=dual.tolist())
+                support=dual.tolist(), **({} if slide_m is None else dict(slide_fraction=fraction)))
 
 
 def _mode_pair(point):

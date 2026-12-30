@@ -7271,3 +7271,35 @@ all_modes_delay_fit。逐时偏节点相交各响应基的尾模态估计，按�
 峰差上界。两剪切模态漏掉整个轴向响应，三窗峰差超过 40 µm。
 联合估计完整模态得 [0,97.818] µm，仍未决，与上文直接全模态解相容。
 合成同网格，测区几何与滞后固定，未计舍入。
+
+### In-plane translation / 面内平移
+
+```sh
+python -Werror -m benchmarks.base_probe_calibration --fixed-profile --slide-uv 0 -.2 |
+  os-physics --analysis base_history - --fields relative_probes/side/candidates/0/slide
+```
+
+For fit_response set slide_uv to two dimensionless increments.
+The detector moves by a common fraction from zero to one of the
+specified linear combination of its two patch edges. Use the same
+response in local coordinates at every location. The projected swept
+area must be covered by one exterior triangle with no positive-area
+overlap from another. Check the convex hull of both endpoint patches
+using rational coordinates. Inside that linear face every normalized
+response basis receives the same additive displacement change. Include
+the fraction in the common response LP and account for its two extremes
+in the signed lower bound. Inspect slide.fit for retained modes at the
+original timing. Results outside slide use the original location.
+
+With uniform response the synthetic patch may move up to 80 mm toward
+lower z. The best fraction is .159302, giving .308523 µm peak mismatch
+versus 1.6550 µm at the origin. This fits two observations on a single
+tetrahedron and does not establish the actual detector position.
+
+fit_response 下的 slide_uv 为两个无量纲系数，沿测区两边的线性组合
+平移，全部窗共用同一比例（0 到 1），局部响应不变。用有理数检查两端
+平行四边形的凸包，投影须由一个外三角形覆盖且无正面积重叠。一次面内
+任意归一化响应基的读数增量一致，可将比例加入共用响应线性规划，并在
+支撑下界计入两端。slide.fit 用原时刻和保留模态，slide 外结果均在
+原位置。合成均匀测区沿负 z 最多移动 80 mm，最优比例 .159302，峰差
+从 1.6550 降至 .308523 µm。仅同一四面体两窗拟合，不能据此认定真实位置。
