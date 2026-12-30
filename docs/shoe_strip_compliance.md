@@ -1851,3 +1851,42 @@ Even the coarse conductance swap has a positive effect, while the
 source effect remains unresolved at one cut.
 仅列舍入后的分配半径。两种顺序闭合差均小于 1e−18 J。粗档已能看出
 换热项为正，单段的热源项仍未决。
+
+### Swap the edge rule at fixed motion / 冻结轨迹换再入规则
+
+Using square51.json above, run from the checkout with the same environment.
+
+```sh
+for m in 8 384; do
+    python -Werror -m benchmarks.shoe_partner_common_heat ../square51.json --bins 2 --allocation "$m" --contrast
+done
+```
+
+Inspect cases → base → reset_minus_carried. Keep both strokes, material
+points, heat split (shoe fraction 0.8723134332533325) and conductance
+fixed. The alternative shear history uses the same initial preload.
+Until a loaded exit followed by loaded entry the two laws coincide.
+Cancel those common deposits and their allocation errors. Allow independent
+errors in the subinterval containing that return and thereafter. The
+reported returned area counts each such point once, including returns
+where the earlier stress may already have cleared. Lost or restored edge
+storage is separate from sliding heat.
+
+Two of six points leave and return. The carried spring unloads an extra
+0.2 µm before reverse slip. At a cap of 0.2 MPa the reset rule adds
+1.333333 µJ over the sampled area of 1/3 cm². Yet the net outgoing shoe
+exchange changes by −0.252 ± 8.093 nJ at eight cuts and −0.252 ± 0.177 nJ
+at 384. These radii cover allocation alone. They omit timing within heat
+bins, spatial error and any mechanical change caused by the other law.
+
+在同一环境用上节文件运行上面命令。查看 cases → base → reset_minus_carried。
+固定运动、材料点、热分配（垫块份额 0.8723134332533325）、热导和初始预载。
+首次受压离开再受压进入之前两路完全相同，共用的热源和分配误差均抵消。
+含再入的子段及以后允许独立分配误差。再入面积对每个这样的点仅计一次，
+即使此前应力可能已消失。边缘遗失或恢复的储能不计为滑移热。
+
+六点中两点离开又返回，继承的弹簧在反向滑移前多卸载 0.2 µm。按
+0.2 MPa 限值和求积面积 1/3 cm²，清零使耗散增加 1.333333 µJ。
+垫块净流出变化在八段时为 −0.252 ± 8.093 nJ，384 段时为
+−0.252 ± 0.177 nJ。只计分配误差，未计热步内时序、空间误差及改变
+再入规则造成的力学响应。
