@@ -150,3 +150,68 @@ def probe_changes(width_m, stiffness_N_m3, baseline_m, increments_m):
         terms[name] = dict(entered=entered, left=left, force_N=force,
                            moment_N_m=tuple(moments), center_m=center)
     return dict(initial=initial, final=final, contributions=terms)
+
+
+def probe_range(width_m, stiffness_N_m3, means_m, radius_m, *, shared=False):
+    """Exact marginal ranges for passive pixels with prescribed mean errors.
+
+    A single nonnegative radius applies either independently to each
+    penetration or as one common additive shift. Center ranges condition
+    on positive force. Axis extrema need not occur at the same load.
+    """
+    w, k, radius = map(_number, (width_m, stiffness_N_m3, radius_m))
+    means = tuple(tuple(map(_number, row)) for row in means_m)
+    n = len(means)
+    if w <= 0 or k <= 0 or not n or any(len(row) != n for row in means):
+        raise ValueError("positive width, stiffness and a square pixel grid required")
+    if type(shared) is not bool or radius < 0:
+        raise ValueError("expected a boolean shared flag and nonnegative radius")
+    arm = [w*Q(2*i+1-n, 2*n) for i in range(n)]
+    scale = k*(w/n)**2
+    cells = [(d,arm[i],arm[j]) for i,row in enumerate(means) for j,d in enumerate(row)]
+    lo = [max(Q(),d-radius) for d,_,_ in cells]
+    hi = [max(Q(),d+radius) for d,_,_ in cells]
+    total = (sum(lo),sum(hi))
+    result = dict(active=tuple(sum(x>0 for x in v) for v in (lo,hi)),
+                  force_N=tuple(scale*x for x in total), zero_possible=not total[0],
+                  moment_N_m=[], positive_center_m=[] if total[1] else None)
+
+    for axis in (1,2):
+        base = sum(v*cell[axis] for cell,v in zip(cells,lo))
+        moments = [base]
+        centers = [base/total[0]] if total[0] else []
+        if shared:
+            # Between two openings the load and moment are affine in shift.
+            # Sweep from high to low, removing cells as their force hits zero.
+            active = sorted((row[0],row[axis]) for row in cells if row[0]+radius>0)
+            weight = total[1]
+            moment = sum(v*row[axis] for row,v in zip(cells,hi))
+            slope = sum(a for _,a in active)
+            shift = radius
+            for i,(d,a) in enumerate(active):
+                moments.append(moment)
+                if weight:
+                    centers.append(moment/weight)
+                if -d <= -radius:
+                    break
+                delta = -d-shift
+                moment += delta*slope
+                weight += delta*(len(active)-i)
+                slope -= a
+                shift = -d
+        else:
+            increments = sorted((row[axis],v-u) for row,u,v in zip(cells,lo,hi))
+            # For a minimum ratio, arms below the optimum take high weights,
+            # those above take low weights. Reverse this for a maximum.
+            for ordered in (increments,reversed(increments)):
+                moment, weight = base, total[0]
+                for a,extra in ordered:
+                    weight += extra
+                    moment += a*extra
+                    moments.append(moment)
+                    if weight:
+                        centers.append(moment/weight)
+        result["moment_N_m"].append((scale*min(moments),scale*max(moments)))
+        if centers:
+            result["positive_center_m"].append((min(centers),max(centers)))
+    return result
