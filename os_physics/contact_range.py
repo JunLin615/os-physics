@@ -1,6 +1,17 @@
 """Exact contact sign tests on a straight six-node triangular face."""
 from fractions import Fraction as Q
 from itertools import combinations
+from numbers import Integral, Number
+
+
+def _ratio(value):
+    # Fraction(np.int64(...)) may retain fixed-width arithmetic internally.
+    if isinstance(value, Integral):
+        return Q(int(value))
+    if hasattr(value, "as_integer_ratio"):
+        numerator, denominator = value.as_integer_ratio()
+        return Q(int(numerator), int(denominator))
+    return Q(value)
 
 
 def _range(values):
@@ -33,11 +44,11 @@ def contact_range(approach_m, gap_m, *, node_error_m=0, gap_error_m=0):
     vertex A,B,C then midpoint AB,AC,BC order. The gap is spatially constant.
     Positive excess denotes compression. No equilibrium is solved here.
     """
-    values = tuple(map(Q, approach_m))
-    if isinstance(node_error_m, (int, float, Q)):
+    values = tuple(map(_ratio, approach_m))
+    if isinstance(node_error_m, Number):
         node_error_m = [node_error_m]*6
-    errors = tuple(map(Q, node_error_m))
-    gap, tolerance = Q(gap_m), Q(gap_error_m)
+    errors = tuple(map(_ratio, node_error_m))
+    gap, tolerance = _ratio(gap_m), _ratio(gap_error_m)
     if len(values) != 6 or len(errors) != 6 or min(*errors, tolerance) < 0:
         raise ValueError("need six values and nonnegative error radii")
     if not any(errors):
@@ -87,7 +98,8 @@ def contact_moments(approach_m, gap_m, *, depth):
 
     if type(depth) is not int or depth < 0:
         raise ValueError("choose a nonnegative integer depth")
-    values = [Q(v)-Q(gap_m) for v in approach_m]
+    gap = _ratio(gap_m)
+    values = [_ratio(v)-gap for v in approach_m]
     if len(values) != 6:
         raise ValueError("expected six triangle values")
     controls = values[:3]+[2*m-(a+b)/2 for m, (a, b) in
