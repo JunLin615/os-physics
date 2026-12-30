@@ -483,19 +483,15 @@ def _reverse_turn(direction, change, cap, r):
     return moment(1), moment(2)
 
 
-def _release(shear, trial_change, cap, stiffness):
-    """Slip (m) and loss (J/m²) through affine unloading to zero cap."""
-    from scipy.integrate import quad
-
-    if cap == 0:
-        return float(np.linalg.norm(trial_change)/stiffness), 0.
+def _release_exit(shear, trial_change, cap):
+    """Remaining chord fraction and yield direction for a positive starting cap."""
     # With time u scaled to reach separation at one, the elastic trial
     # divided by (1-u) follows a ray s + v*(s+b), v=u/(1-u).
     # Intersect with the initial disk, taking the *exit* on reversal.
     ray = shear + trial_change
     length = np.linalg.norm(ray)
     if not length:
-        return 0., 0.
+        return 0., None
     axis = ray/length
     proj = shear @ axis
     margin = cap**2 - shear @ shear
@@ -509,6 +505,18 @@ def _release(shear, trial_change, cap, stiffness):
     remaining = length/(length+travel)
     direction = (shear+travel*axis)/cap
 
+    return remaining, direction
+
+
+def _release(shear, trial_change, cap, stiffness):
+    """Slip (m) and loss (J/m²) through affine unloading to zero cap."""
+    from scipy.integrate import quad
+
+    if cap == 0:
+        return float(np.linalg.norm(trial_change)/stiffness), 0.
+    remaining, direction = _release_exit(shear, trial_change, cap)
+    if direction is None:
+        return 0., 0.
     # On the shrinking disk n=s/|s| turns towards b. In logarithmic
     # time x=-log((1-u)/remaining), c=n.b/|b| obeys c'=r*(1-c²).
     # The magnitude of plastic motion per unit u is (cap+|b|*c)/kt.

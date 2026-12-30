@@ -136,3 +136,40 @@ class WorkMoments(unittest.TestCase):
         self.assertTrue(r["over_capacity"])
         self.assertEqual(r["time"], [.5, 1.])
         self.assertEqual(r["flow_bound"]["time"], [.5, .5])
+
+    def test_delayed_release_with_constant_flow(self):
+        from os_physics.contact_trace import _direction_floor
+
+        # The trial 2t first meets the shrinking cap 2(1-t) at .5.
+        # Work is proportional to 1-t on the remaining interval.
+        t, r = _direction_floor(2., 0., np.zeros(2), np.array([2., 0.]), 0.)
+        self.assertEqual((t, r), (.5, 1.))
+        bary = np.array([[1., -1., 0.], [0., 1., 0.], [0., 0., 0.]])
+        mean = _weighted_envelope(bary, 0., 1., 2., 0., 1., 4., 1., 1., (0., 4.), (t, r))
+        np.testing.assert_allclose(mean["direction_bound"]["time"], [2/3, 2/3])
+        self.assertAlmostEqual(mean["direction_bound"]["centre"][1], 2/3)
+
+    def test_angle_floor_and_reversal(self):
+        from os_physics.contact_trace import _direction_floor
+
+        # Initial cosine .6 and constant cap. Reversing the initial
+        # shear on release reaches yield on the opposite side at t=2/3.
+        onset, floor = _direction_floor(1., 1., np.array([.6, .8]), np.array([1., 0.]), 0.)
+        self.assertEqual(onset, 0.)
+        self.assertAlmostEqual(floor, .6)
+        t, floor = _direction_floor(1., 0., np.array([-1., 0.]), np.array([2., 0.]), 0.)
+        self.assertAlmostEqual(t, 2/3)
+        self.assertAlmostEqual(floor, 1.)
+
+    def test_release_centroid_within_original_piece(self):
+        yz = np.array([[0., 0.], [1., 0.], [0., 1.]])
+        x = np.column_stack([np.zeros(3), yz])
+        r = trace(yz, [[0, 1, 2]], [x, x+[0., .1, 0.]], [[2., .5, .25], [0., .5, .25]],
+                  [.5, .25], 1., 10., 1., reentry="reset", last_bins=1,
+                  projected=True, allocation_pieces=True, work_moments=True)
+        p, = r["allocation_pieces"]
+        # t=2/3 onset, then work proportional to 1-t up to t=1.
+        # Global centroid 7/9 gives 5/9 within the final half.
+        mean = p["mean"]["direction_bound"]
+        np.testing.assert_allclose(mean["time"], [5/9, 5/9])
+        self.assertAlmostEqual(mean["centre"][1], .5-.1*7/9)

@@ -3517,3 +3517,32 @@ width_N 按分配约束分组累加力区间全宽。区分均值包络 mean、�
 路径四次分配时，1309 段超额共 3.845e−20 J，最大载荷影响
 2.421e−18 N。6766 个均值包络和 216 个折线包络贡献的最大分量全宽
 分别为 0.55947 和 0.02342 nN，尚未加入已存平衡误差。
+
+### Nearly aligned slip / 近同向滑动
+
+In --work-moments compare direction_residual_N to flow_residual_N.
+Even a tiny reversal of two computed endpoint rates causes the
+ordered-rate test to drop its bound. A separate calculation uses the
+theoretical peak p = |b| − s and the initial direction n at slip.
+For e = b/|b|, the ratio of initial rate to peak is
+
+    1 − |b| ||e−n||² / (2p).
+
+Use this as a lower bound during sliding and one as the upper bound.
+For zero trial change and positive slip the rate is constant. Recover
+the active interval on release to zero cap by the same ray exit as
+the release work calculation. Apply the two-rate centroid inequality
+to the active suffix, then express time on the original piece. The
+direction_bound calculation uses neither the final direction nor
+the computed work fraction. Absolute loads still use the computed
+work. For trial t and shrinking cap 2(1−t) in Pa, slip starts at
+t = 2/3 and the work centroid is 7/9. The last half of that step
+reports 5/9 locally.
+
+若计算起止流率末位反序，原有序流率检查会放弃该限制。另用理论
+峰值 p = |b| − s 和起滑方向 n，令 e = b/|b|，按上式计算初始
+流率与峰值之比。滑动时以该比值为下界，以一为上界。试应力增量
+为零而有正滑移时流率恒定。卸载到零上限时沿用卸载功求解的射线
+出口，剔除粘着前段后用双流率重心界，再换回片段坐标。该约束不需
+末态方向和已算功量比，绝对热载仍依赖已算功。试应力 t、上限
+2(1−t) Pa 时，从 2/3 起滑，功重心 7/9，对末半步为 5/9。
