@@ -778,3 +778,41 @@ and 2.46209 from the continuum series. No sensor calibration is implied.
 见上式。变换热源和格点权重后作连续滤波。半径为零仅表示该网格没有
 遗漏模态。上例温升 2.53112 mK，网格插值 2.12296、连续体级数
 2.46209 mK，不能据此声称空间收敛或仪器已标定。
+
+### Separate saved temperatures and interpolation / 分离保存温度与插值
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.cube_pulse --sampling-audit --lag-s 5e-10 --initial-indicated-k 300.001 --scale 2 --window-s 7.5e-10 1.25e-9 | os-physics - --fields grid_probes/sensor/grid_modal/sampling_audit
+```
+
+Set sampling_audit and grid_modal to true on a probe with lag_s and
+windows_s. The generator above sets both flags. In K, save_deviations_K
+is the solver trace minus the full grid modal trace at the same saves.
+Filter its linear interpolant with zero initial indication to get
+save_error_K per window. Filtering the absolute knot deviations gives
+save_absolute_bound_K by positivity. This bounds only the contribution
+of these save differences in exact arithmetic.
+
+在有 lag_s 和 windows_s 的探头上同时开启 sampling_audit 和 grid_modal，
+上述生成器会同时设置两项。save_deviations_K 是同一保存时刻求解值减
+分格全模态值。以零初始示值滤波其线性插值，得到逐窗 save_error_K。
+根据正性，对保存点差值的绝对值作相同处理可得 save_absolute_bound_K，
+只在精确算术下限制该项。
+
+The filtered linear interpolant through modal saves minus the
+continuous grid indication gives interpolation_error_K. Their common
+initial indication cancels before differencing. Add this term to
+save_error_K for total_error_K. Separately subtract the bath and modal
+rise from the reported window mean in kelvin, then subtract the total
+to obtain closure_K. Arithmetic and spatial errors are outside this
+decomposition. The synthetic pulse gives −0.42062 mK from the implicit
+saves and −0.40817 mK from interpolation. Add --exact-grid and the
+former falls below 1e−11 K in magnitude, the latter persists.
+
+对模态保存值作线性插值滤波，减去连续时间分格示值，得到
+interpolation_error_K。先消去共同的初始示值影响。加上 save_error_K
+得 total_error_K。另用输出窗口绝对温度均值减浴温、模态温升及上述
+总差，给出 closure_K。未包络算术与空间误差。合成脉冲的隐式保存项
+为 −0.42062 mK，插值项为 −0.40817 mK。加入 --exact-grid 后前者
+绝对值降至 1e−11 K 以下，后者保留。

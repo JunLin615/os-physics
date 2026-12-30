@@ -41,3 +41,42 @@ class GridModal(unittest.TestCase):
         self.assertAlmostEqual(mean(a), mean(b), places=14)
         self.assertGreater(abs(mean(a)-(a["windows"][0]["mean_K"]-300)), 1.e-5)
         self.assertGreater(abs(mean(b)-b["series"]["windows"][0]["mean_rise_K"]), 1.e-5)
+
+    def test_sampling_bias_and_memory(self):
+        data = case(2, "backward_euler", 1, .5e-9)
+        data["times_s"] = [0., .1e-9, 1.e-9, 1.25e-9, 2.e-9]
+        box = data["grid_probes"]["sensor"]
+        box.pop("modes_xyz")
+        box.update(grid_modal=True, windows_s=[[.02e-9, .07e-9], [.75e-9, 1.31e-9]],
+                   initial_indicated_K=301.)
+        original = solve(data)["grid_probes"]["sensor"]
+        box["sampling_audit"] = True
+        result = solve(data)["grid_probes"]["sensor"]
+        audit = result["grid_modal"].pop("sampling_audit")
+        self.assertEqual(result, original)
+        self.assertGreater(max(map(abs, audit["save_deviations_K"])), 1e-5)
+        for row in audit["windows"]:
+            self.assertLessEqual(abs(row["save_error_K"]), row["save_absolute_bound_K"]+1e-14)
+            self.assertLess(abs(row["closure_K"]), 2e-13)
+        box["initial_indicated_K"] = 1.e18
+        large = solve(data)["grid_probes"]["sensor"]["grid_modal"]["sampling_audit"]
+        for a, b in zip(audit["windows"], large["windows"]):
+            self.assertEqual(a["total_error_K"], b["total_error_K"])
+        data["integrator"] = "exponential"
+        exact = solve(data)["grid_probes"]["sensor"]["grid_modal"]["sampling_audit"]
+        for a, b in zip(audit["windows"], exact["windows"]):
+            self.assertLess(b["save_absolute_bound_K"], 1.e-11)
+            self.assertEqual(a["interpolation_error_K"], b["interpolation_error_K"])
+
+    def test_require_audit_inputs(self):
+        data = case(1, "exponential", 1, .5e-9)
+        box = data["grid_probes"]["sensor"]
+        box.update(sampling_audit=True, grid_modal=True)
+        with self.assertRaisesRegex(ValueError, "sampling_audit"):
+            solve(data)
+        box.update(windows_s=[[0., 1e-9]], grid_modal=False)
+        with self.assertRaisesRegex(ValueError, "sampling_audit"):
+            solve(data)
+        box.update(grid_modal=True, sampling_audit=1)
+        with self.assertRaisesRegex(ValueError, "sampling_audit"):
+            solve(data)
