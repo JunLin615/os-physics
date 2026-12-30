@@ -1536,3 +1536,36 @@ Neither scheme resolves a physical crossing time or a warm oscillation.
 11.250–11.3125 ms。BDF2 每段 256 步时为 11.28125–11.3125 ms。较热
 路径在 256 步时 BDF2 末端交替约 318.44 和 315.68 K，外推均非负仍
 出现振荡。保留此数值失败。两法均未确定物理越过时刻或热支振荡。
+
+### Implicit thermal feedback / 隐式光热反馈
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for s in '32 64' 128; do
+  python -Werror -m benchmarks.feedback_solid_turn_delay --duration .008 --counts $s --method coupled
+done
+```
+
+Recompute the moving optical load on the new temperature in both
+the trapezoidal start and BDF2. Use the extrapolated load only to
+initialize BDF2. Mix up to five previous load residual differences by
+least squares and re-evaluate the actual load. Require a nodal heat
+change at most 10⁻¹¹ W and a temperature update at most 10⁻¹⁰ K within
+20 calls. Store per-step diagnostics on completed legs. If iteration
+fails, keep the preceding midpoint samples and report the failed step.
+A small residual does not prove uniqueness of the implicit solution.
+
+梯形起步和 BDF2 均在新温度重算随动光热载荷。外推载荷仅用于 BDF2
+初始化。用至多五个历史载荷残差差分作最小二乘混合，再重算实际载荷。
+20 次内须同时满足节点热量变化率差不超过 10⁻¹¹ W、温度更新不超过
+10⁻¹⁰ K。完成的每段保存逐步诊断，迭代失败保留此前中点采样与失败
+步号。小残差不能证明隐式解唯一。
+
+The warmer path fails at ramp steps 13 and 27 for 32 and 64 steps per
+leg. At 128 steps it finishes at 317.194 K, with at most nine calls per
+implicit solve. The cooler path crosses between 11.250 and 11.3125 ms.
+One completed refinement does not settle the warm trajectory.
+
+较热路径在每段 32、64 步时分别于升功率第 13、27 步失败。128 步时
+完成并终至 317.194 K，每次隐式求解至多调用九次。较冷路径在
+11.250 至 11.3125 ms 间越过。一次加密完成尚未确定热路径。
