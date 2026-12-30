@@ -13,11 +13,15 @@ def _contrast_fit(design, difference, sigma, modes):
 
     # Carry guard digits for covariance and residual variance subtraction.
     ctx = mp.clone()
-    spread = np.log10(max(np.max(np.abs(modes)), max(sigma)))-np.log10(min(sigma))
+    largest = max([max(sigma)] + [max(abs(v)) for v in modes])
+    spread = np.log10(largest)-np.log10(min(sigma))
     ctx.dps = 50+int(4*spread)
     a = ctx.matrix(design.tolist()) if design.shape[1] else None
     y = ctx.matrix(difference.tolist())
-    u = ctx.matrix(np.array(modes).T.tolist())
+    # Uniform piston cannot reduce the rank of the relative geometry.
+    common = sum(ctx.mpf(float(v[0]))**2 for v in modes if np.all(v == v[0]))
+    signed = [v for v in modes if np.any(v != v[0])]
+    u = ctx.matrix(np.array(signed).T.tolist()) if signed else ctx.zeros(len(y), 1)
     scale = [ctx.mpf(float(v)) for v in sigma]
     for i, s in enumerate(scale):
         u[i,:] = u[i,:]/s
@@ -31,6 +35,10 @@ def _contrast_fit(design, difference, sigma, modes):
         return x-u*(inverse*(u.T*x))
 
     raw = (y.T*weight(y))[0]
+    if common:
+        axis = ctx.matrix([1/s for s in scale])
+        w = weight(axis)
+        raw -= (y.T*w)[0]**2/(1/common+(axis.T*w)[0])
     residual = y
     datum = {}
     var = [s*s*(1+(u[i,:]*u[i,:].T)[0]) for i, s in enumerate(scale)]
@@ -44,9 +52,13 @@ def _contrast_fit(design, difference, sigma, modes):
         residual = y-a*fitted
         for i, s in enumerate(scale):
             var[i] -= s*s*(a[i,:]*cov*a[i,:].T)[0]
+        cov[0,0] += common
         datum = dict(piston_m=float(fitted[0]), path_gradient=list(map(float, fitted))[1:],
                      covariance=[[float(v) for v in row] for row in cov.tolist()])
-    return dict(raw_chi_square=float(raw), chi_square=float((residual.T*weight(residual))[0]),
+    else:
+        var = [v+common for v in var]
+    chi = raw if a is None else (residual.T*weight(residual))[0]
+    return dict(raw_chi_square=float(raw), chi_square=float(chi),
                 datum=datum, residual_m=[float(r*s) for r,s in zip(residual, scale)],
                 residual_sigma_m=[float(ctx.sqrt(max(0,v))) for v in var])
 
@@ -93,13 +105,18 @@ def solve(window, frame, wavelength_m, csv_text, source, kind, shared_m=None, re
     metadata = dict(source=source, kind=kind, frame=frame, wavelength_m=wavelength_m,
                     ids=ids, xy_m=xy.tolist(), predicted_m=predicted.tolist(),
                     raw_m=difference.tolist(), remove=remove, dof=len(ids)-columns)
-    # More than half of double precision at risk in covariance formation.
-    if any(np.any(v != v[0]) and np.max(abs(v)) > min(sigma)*np.finfo(float).eps**(-.25)
-           for v in modes):
+    def extended():
         result = _contrast_fit(design, difference, sigma, modes)
         if columns:
             result["datum"]["center_m"] = center.tolist()
         return dict(metadata, **result, rms_m=float(np.sqrt(np.mean(np.square(result["residual_m"])))))
+
+    # Protect both covariance formation and fitted residual subtraction.
+    switch = np.finfo(float).eps**(-.25)
+    if ((columns and max(sigma) > min(sigma)*switch)
+            or any(np.any(v != v[0]) and np.max(abs(v)) > min(sigma)*switch
+                   for v in modes)):
+        return extended()
     covariance = np.diag(sigma**2)
     for vector in modes:
         # A uniform random piston lies exactly in the fitted design.
@@ -138,6 +155,8 @@ def solve(window, frame, wavelength_m, csv_text, source, kind, shared_m=None, re
         correction = design @ fitted
         projected = design @ gain
         variance -= (projected**2).sum(axis=1)
+        if np.any(variance < np.diag(covariance)*np.sqrt(np.finfo(float).eps)):
+            return extended()
         fitted_covariance = gain @ gain.T
         fitted_covariance[0,0] += common_variance
         datum = dict(center_m=center.tolist(), piston_m=float(fitted[0]),

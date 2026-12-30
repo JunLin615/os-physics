@@ -251,3 +251,21 @@ survives the fit. It changes χ² to 4/17 and the standard deviation to
 不变更物理输入和验收准则，不能保证任意病态布局准确。方形四点按中心化 x
 变化的 ±0.1 m 模式属于拟合平面，扣除后 χ² 约 4，残差标准差 0.5 nm。
 再加入独立的 ±2 nm 鞍形模式，χ² 变为 4/17，残差标准差为 √4.25 nm。
+
+### Unequal independent errors / 不等精度测点
+
+For a fitted datum, the same extended precision applies when independent
+standard deviations span more than ε⁻¹ᐟ⁴ or a computed residual variance
+falls below √ε times its pre-fit variance excluding common piston.
+In the square, write D for the diagonal of independent variances.
+With only common calibration, the alternating corner contrast cancels
+the plane and the common term. Each residual standard deviation equals
+Dᵢ / √ΣD. At 10⁻¹⁷ m on NW and 1 nm elsewhere the NW result is
+5.7735 × 10⁻²⁶ m. This synthetic stress test concerns arithmetic after
+prediction. Subtracting the prediction can itself lose precision.
+
+拟合基准时，若独立标准差之比超过 ε⁻¹ᐟ⁴，或计算的残差方差低于
+扣除共模后拟合前方差的 √ε 倍，也改用高精度。方形四点只有共模标定时，
+交错符号的角点组合抵消平面及共模，残差标准差为各自独立方差除以
+独立方差和的平方根。NW 为 10⁻¹⁷ m、其余为 1 nm 时，NW 结果
+5.7735 × 10⁻²⁶ m。仅为预测后的合成算术对照，减去预测值时仍可能损失精度。
