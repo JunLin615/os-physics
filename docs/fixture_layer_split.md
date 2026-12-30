@@ -1953,3 +1953,42 @@ J(h)=(αh + exp(−αh) − 1)/α²，α=0 时 J(h)=h²/2。
 以 10⁻⁶ nrad 计，冻结俯仰差 +2.33241（支垫 +0.35717、限位 +1.97524），
 面内加密后 +2.34219（+0.35917、+1.98302）。力矩与位移所得差值的
 偏差均小于 2 × 10⁻¹⁵ nrad。仅复核离散平衡和读数，不能验证支承模型。
+
+### Restore horizontal reactions / 恢复水平约束反力
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.fixture_mass_torque --pinned
+python -Werror -m benchmarks.fixture_mass_torque --pinned --plane-factor 2
+```
+
+For the same frozen linearization use c for constrained horizontal
+coordinates and f for free ones. The additional external force on c
+is M_cf (ü + αu̇) + K_cf (u + βu̇) − F_c(t), using the free increment
+u, bulk stiffness and effective ramp F. Project this force onto the
+centroidal rigid rotation. The first term contains the same time
+operator as the scalar pitch equation. With zero initial increment
+and velocity, its integrated contribution pin_mass_nrad uses M_cf u
+directly. It includes mass damping and needs no finite differencing.
+The remaining terms use the exposure kernel. pin_nrad is their
+combined contribution including pin_mass_nrad. Releasing the pins
+also changes the other reactions, so this decomposition applies
+to the pinned trajectory only.
+
+沿用冻结线性化，c 指水平约束坐标，f 指自由坐标。自由位移增量为 u，
+K 为实体刚度，F 为有效升温载荷。约束处新增外力为
+M_cf (ü + αu̇) + K_cf (u + βu̇) − F_c(t)，按形心刚体转动投影。
+首项含与俯仰方程相同的时间算子。初始增量和初速度为零，因此
+pin_mass_nrad 可直接由 M_cf u 的曝光均值计算，已含质量阻尼，
+无需差分。其余各项按曝光核积分。pin_nrad 包含 pin_mass_nrad
+及其余约束贡献。释放约束还会改变其他反力，此分解只适用于保留
+水平约束的轨迹。
+
+The pin contribution changes from +0.35828 to +0.20424 in 10⁻⁶ nrad
+when doubling the in-plane resolution. Its cross-mass part falls
+from +0.09711 to +0.02514. This is a sensitivity of a point support
+on the chosen meshes, without physical stiffness calibration.
+
+面内加倍后水平点约束的贡献从 +0.35828 变为 +0.20424，其中质量
+交叉项由 +0.09711 降至 +0.02514，单位 10⁻⁶ nrad。此为选定网格上
+点支承敏感性，实际刚度未标定。
