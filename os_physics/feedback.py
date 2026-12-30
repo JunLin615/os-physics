@@ -8,7 +8,7 @@ from .photonics import with_beam
 def iterate(case, beam, optical_solve, *, dn_per_K, dk_per_K, range_K, source,
             tolerance_K=1e-7, relaxation=.8, max_iterations=40,
             target_normals=None, incident_directions=None, max_angle_deg=None,
-            thickness_expansion_per_K=None):
+            thickness_expansion_per_K=None, initial_temperature_K=None):
     """Optical callback accepts a list of beam cases and returns ordered calculations."""
     if (case["kind"]!="assembly" or case.get("times_s") is not None or beam["task"]!="beam"
             or not source or not 0 < relaxation <= 1 or tolerance_K <= 0
@@ -40,6 +40,12 @@ def iterate(case, beam, optical_solve, *, dn_per_K, dk_per_K, range_K, source,
     points = [ray["point_m"] for ray in rays]
     frame = case["structure"]["frame"]
     temperature = np.full(len(points), float(case["reference_K"]))
+    if initial_temperature_K is not None:
+        initial = np.asarray(initial_temperature_K, float)
+        if (initial.shape not in ((), temperature.shape) or not np.isfinite(initial).all()
+                or np.any(initial < range_K[0]) or np.any(initial > range_K[1])):
+            raise ValueError("provide a finite initial temperature in range, scalar or per ray")
+        temperature[:] = initial
     trace = []
     for _ in range(max_iterations):
         requests = []
