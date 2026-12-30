@@ -29,6 +29,17 @@ def advance(capacity_J_K, conductance_W_K, initial_rise_K, duration_s,
                    offsets_s, impulses_J)[0]
 
 
+def advance_insulated(capacity_J_K, conductance_W_K, initial_rise_K, duration_s,
+                      offsets_s, impulses_J):
+    """Advance a known insulated network with a separate uniform temperature.
+
+    This projects the conduction form onto the capacity-mean-free subspace.
+    Residuals use the supplied matrices. Never use to remove a bath leak.
+    """
+    return _evolve(capacity_J_K, conductance_W_K, initial_rise_K, duration_s,
+                   offsets_s, impulses_J, insulated=True)[0]
+
+
 def _rate_mix(lo, hi, offsets, ceiling):
     """Check the stored binary inputs before rounding reciprocal widths."""
     from fractions import Fraction
@@ -119,7 +130,7 @@ def _uncertainty(C, U, rates, age, weights, phi, offsets, support, previous, cei
 
 
 def _evolve(capacity_J_K, conductance_W_K, initial_rise_K, duration_s,
-            offsets_s, impulses_J, support_s=None, previous=None, max_rate_per_s=None, tape=None):
+            offsets_s, impulses_J, support_s=None, previous=None, max_rate_per_s=None, tape=None, *, insulated=False):
     n = len(initial_rise_K)
     if not n:
         raise ValueError("empty thermal system")
@@ -134,10 +145,22 @@ def _evolve(capacity_J_K, conductance_W_K, initial_rise_K, duration_s,
         impulses_J = np.empty((0, n))
     q = _array(impulses_J, (len(t), n), "impulses")
     try:
-        rates, U = eigh(K, C)
+        if insulated:
+            from scipy.linalg import null_space
+            if np.any(abs(K.sum(axis=1)) > 64*n*np.finfo(float).eps*abs(K).sum(axis=1)):
+                raise ValueError("insulated network requires zero conductance row sums")
+            mass = C.sum(axis=0)
+            total = mass.sum()
+            if total <= 0:
+                raise ValueError("positive total capacity required")
+            basis = null_space(mass[None,:])
+            rates, modes = eigh(basis.T @ K @ basis, basis.T @ C @ basis)
+            U = basis @ modes
+        else:
+            rates, U = eigh(K, C)
     except np.linalg.LinAlgError as exc:
         raise ValueError("check positive definite capacity and matrix conditioning") from exc
-    if rates[0] < -64*n*np.finfo(float).eps*np.max(abs(rates)):
+    if len(rates) and rates[0] < -64*n*np.finfo(float).eps*np.max(abs(rates)):
         raise ValueError("negative decay rate: check passive conductance")
     # Propagate the initial state as an equivalent impulse C T(0).
     # Each modal amplitude decays for exactly the remaining time.
@@ -147,6 +170,11 @@ def _evolve(capacity_J_K, conductance_W_K, initial_rise_K, duration_s,
     phi = np.divide(np.expm1(z), z, out=np.ones_like(z), where=z != 0)
     end = U @ (weights*np.exp(z)).sum(axis=0)
     integral = U @ (weights*age*phi).sum(axis=0)
+    if insulated:
+        from math import fsum
+        energy = np.r_[mass*start, q.ravel()]
+        end += fsum(energy)/total
+        integral += fsum(np.r_[mass*start*dt, (q*age[1:]).ravel()])/total
     defect = C @ (end-start)+K @ integral-q.sum(axis=0)
     if not np.isfinite([end, integral, defect]).all():
         raise ArithmeticError("nonfinite pulse evolution")

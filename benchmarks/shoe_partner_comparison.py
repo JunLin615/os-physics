@@ -33,10 +33,13 @@ def audit(rows, report, *, resolution=8, divisions=4, panels=1):
         raise ValueError("expected the matching saved segment-pulse motion")
     settings = dict(report["inputs"])
     settings.pop("segment_pulses")
+    insulated = settings.pop("insulated",False)
+    midpoint = settings.pop("midpoint",False)
     steps = settings.pop("contact_steps", 1)
     # Rebuild from the supplied path even for reports that already include
     # pulse observations. Stored forces alone cannot identify the path.
-    pulse = weighted_snapshots(rows, settings, contact_steps=steps, segment_pulses=True)[-1]
+    pulse = weighted_snapshots(rows, settings, contact_steps=steps, segment_pulses=True,
+                               insulated=insulated, midpoint=midpoint)[-1]
     local = study(rows, **options, resolution=resolution, divisions=divisions, panels=panels)
     observations = [compare(sample, bounds, local["shoe_share"])
                     for sample, bounds in zip(pulse["pulse_history"], local["history"], strict=True)]

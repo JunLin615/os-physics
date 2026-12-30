@@ -53,9 +53,10 @@ def pulse(bank, ratios, group=1):
                 contact=np.repeat(bank["contact"], n, axis=0))
 
 
-def segment_snapshots(bank, pieces, settings, saves, steps, summary):
+def segment_snapshots(bank, pieces, settings, saves, steps, summary, *, insulated=False, midpoint=False):
     """One representative pulse per positive work segment, on both bodies."""
-    from os_physics.thermal_pulses import advance
+    from os_physics.thermal_pulses import advance, advance_insulated
+    propagate = advance_insulated if insulated else advance
 
     n = bank["ns"]
     ids = bank["ids"]
@@ -77,7 +78,7 @@ def segment_snapshots(bank, pieces, settings, saves, steps, summary):
         box = (piece["mean"] or {}).get("direction_bound")
         if box is None:
             raise ValueError("direction moments required for every pulse")
-        t = left+(right-left)*sum(box["time"])/2
+        t = left+(right-left)*(.5 if midpoint else sum(box["time"])/2)
         fraction = t*stride-i%stride
         if not -1e-12 <= fraction <= 1+1e-12:
             raise ArithmeticError("work time outside contact interval")
@@ -96,7 +97,7 @@ def segment_snapshots(bank, pieces, settings, saves, steps, summary):
     for G, offsets, energies in zip(bank["contact"], times, sources, strict=True):
         K = bank["K"].copy()
         K[np.ix_(ids, ids)] += G
-        state, integral, error = advance(C, K, states[-1], dt, offsets, energies)
+        state, integral, error = propagate(C, K, states[-1], dt, offsets, energies)
         states.append(state)
         residual = max(residual, float(abs(error).max()))
         out += float((G @ integral[ids])[ids < n].sum())
@@ -119,7 +120,9 @@ def segment_snapshots(bank, pieces, settings, saves, steps, summary):
     return np.array(states[::stride]), C, out, residual, n, None, summary
 
 
-def weighted_snapshots(rows, settings, *, cap_chord=False, power_ratios=None, contact_steps=1, segment_pulses=False):
+def weighted_snapshots(rows, settings, *, cap_chord=False, power_ratios=None, contact_steps=1, segment_pulses=False, insulated=False, midpoint=False):
+    if (insulated or midpoint) and not segment_pulses:
+        raise ValueError("insulation and midpoint options require segment pulses")
     thermal, pieces = {}, {}
     case = faces({"path": rows}, thermal_capture=thermal, piece_capture=pieces,
                  work_moments=True, **settings)["cases"]["path"]
@@ -134,7 +137,8 @@ def weighted_snapshots(rows, settings, *, cap_chord=False, power_ratios=None, co
         active = [p["mean"] for _, _, p in pieces["path"]]
         summary = dict(work_J=case["work_J"], pieces=len(active), missing=active.count(None),
                        over_capacity=sum(a["over_capacity"] for a in active if a is not None))
-        return segment_snapshots(bank, pieces["path"], settings, len(rows), contact_steps, summary)
+        return segment_snapshots(bank, pieces["path"], settings, len(rows), contact_steps, summary,
+                                 insulated=insulated, midpoint=midpoint)
     plate = assign(pieces["path"], settings["plate_plane"], len(q), cap_chord=cap_chord)
     m = plate.shape[1]
     delta = plate-q[:, -m:]
@@ -162,9 +166,11 @@ def weighted_snapshots(rows, settings, *, cap_chord=False, power_ratios=None, co
 def study(rows, *, depth=(8, 8), plane=2, plate_plane=2, consistent=True,
           bins=4, allocation=1, strip_order=6, cuts_m=(1e-5, 2e-5, 3e-5),
           passes=1, tolerance_N=1e-10, tolerance_K=1e-10, capture=None, weighted=False,
-          cap_chord=False, power_ratios=None, contact_steps=1, segment_pulses=False):
+          cap_chord=False, power_ratios=None, contact_steps=1, segment_pulses=False, insulated=False, midpoint=False):
     if type(contact_steps) is not int or contact_steps < 1:
         raise ValueError("positive integer contact steps required")
+    if (insulated or midpoint) and not segment_pulses:
+        raise ValueError("insulation and midpoint options require segment pulses")
     if segment_pulses and (not weighted or allocation % contact_steps):
         raise ValueError("weighted replay and contact steps dividing allocation required")
     if type(cap_chord) is not bool or (cap_chord and not weighted):
@@ -190,7 +196,7 @@ def study(rows, *, depth=(8, 8), plane=2, plate_plane=2, consistent=True,
     def heat(path):
         data = (weighted_snapshots(path, settings, cap_chord=cap_chord,
                                    power_ratios=power_ratios, contact_steps=contact_steps,
-                                   segment_pulses=segment_pulses)
+                                   segment_pulses=segment_pulses, insulated=insulated, midpoint=midpoint)
                 if weighted else snapshots(path, settings))
         T, metric, out, residual, n, _, case = data
         keys = ("reallocation_J", "bin_defect_J", "pieces", "missing", "over_capacity",
@@ -231,6 +237,10 @@ def study(rows, *, depth=(8, 8), plane=2, plate_plane=2, consistent=True,
             break
     if segment_pulses:
         settings["segment_pulses"] = True
+        if insulated:
+            settings["insulated"] = True
+        if midpoint:
+            settings["midpoint"] = True
     if contact_steps != 1:
         settings["contact_steps"] = contact_steps
     if power_ratios is not None:
@@ -254,6 +264,8 @@ if __name__ == "__main__":
     parser.add_argument("--lumped", dest="consistent", action="store_false")
     parser.add_argument("--cap-chord", action="store_true")
     parser.add_argument("--segment-pulses", action="store_true")
+    parser.add_argument("--insulated", action="store_true")
+    parser.add_argument("--midpoint", action="store_true")
     parser.add_argument("--weighted", action="store_true")
     parser.add_argument("--contact-steps", type=int)
     parser.add_argument("--power-witness", help="shoe_partner_power JSON, use final save")

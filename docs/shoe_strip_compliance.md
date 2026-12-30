@@ -4635,3 +4635,26 @@ deposits, excluding floating evaluation, feedback and spatial error.
 分母用整数运算，每源段取最大后乘该段功上限，最后向外舍入。四列依次
 为鞋均值、鞋 y 温差、底板均值、底板 y 温差。只比较给定非负归一分配
 下的存储映射，不包括浮点评估、反馈和空间误差。
+
+### Recompute after changing heat timing / 更改注热时刻后重算
+
+```sh
+python -Werror -m benchmarks.shoe_partner_rebalance benchmarks/data/shoe_partner_reset.json \
+  --weighted --segment-pulses --depth 2 2 --plane 1 --plate-plane 1 --bins 2 \
+  --strip-order 2 --allocation 1 --passes 4 --insulated --midpoint
+```
+
+Repeat without --midpoint and again without either final flag.
+--insulated uses [separate uniform evolution](thermal.md#insulated-pulse-evolution--绝热脉冲演化).
+--midpoint moves each deposit to the midpoint of its segment support
+instead of the center of the estimated mean-time interval. This timing
+perturbation need not match the first moment. Both options require
+segment pulses. The motion, work and sources are solved again for each
+run. Compare convergence, updated_N, pulse_history and over_capacity,
+including failed cases. The coarse run supplies no mesh certificate.
+
+去掉 --midpoint 和再去掉 --insulated 各复算一次。后者分离均温模态。
+前者把各片注热从估计重心区间中心移至该片时间支持中点，这种扰动未必
+保持一阶矩。两个选项均须用分片脉冲。每次重新求解运动、功及热源，
+对比收敛、更新后力残差、各段局部读数与容量告警，保留失败。
+粗网格对照不能确定离散误差。
