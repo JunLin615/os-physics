@@ -8,7 +8,7 @@ from scipy.sparse.linalg import splu
 from .fixture_live import study, transient
 
 
-def compare(run, pulse_J, steps, duration_s, *, pulse_steps=1, **settings):
+def compare(run, pulse_J, steps, duration_s, *, pulse_steps=1, angle_trace=None, **settings):
     """Repeat with a signed initial rectangular pulse, keeping the original contact path as control."""
     baseline, perturbed = [], []
     a = transient(run, steps, duration_s, thermal_trace=baseline, **settings)
@@ -16,6 +16,11 @@ def compare(run, pulse_J, steps, duration_s, *, pulse_steps=1, **settings):
                   first_pulse_J=pulse_J, pulse_steps=pulse_steps, **settings)
     if "unresolved" in a or "unresolved" in b:
         return dict(unresolved="incomplete coupled paths", baseline=a, perturbed=b)
+    if angle_trace is not None:
+        for left, right in zip(a["history"], b["history"], strict=True):
+            angle_trace.append(dict(time_s=left["time_s"],
+                                    tilt_nrad=right["tilt_nrad"]-left["tilt_nrad"],
+                                    tilt_rate_nrad_s=right["tilt_rate_nrad_s"]-left["tilt_rate_nrad_s"]))
     dt = duration_s/steps
     frozen = np.zeros_like(baseline[0]["start"])
     feedback = frozen.copy()

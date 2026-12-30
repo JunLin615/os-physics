@@ -43,7 +43,8 @@ def interaction(rows):
     return out
 
 
-def cross(axis, *, counts=(1, 1, 1, 1), substeps=1, energy=1.e-7, mass="consistent", depth=2):
+def cross(axis, *, counts=(1, 1, 1, 1), substeps=1, energy=1.e-7, mass="consistent", depth=2,
+          angle_traces=None):
     if (axis not in AXES or len(counts) != 4
             or any(type(n) is not int or n < 1 for n in (*counts, substeps))):
         raise ValueError("check mesh axis, counts and steps per pulse")
@@ -62,6 +63,7 @@ def cross(axis, *, counts=(1, 1, 1, 1), substeps=1, energy=1.e-7, mass="consiste
                 rows[name] = dict(unresolved=run["unresolved"], source=run)
                 continue
             rows[name] = compare(run, pulse, 2*steps, 6.e-6, pulse_steps=steps,
+                                 angle_trace=None if angle_traces is None else angle_traces.setdefault(name, []),
                                  mass=mass, density=2700., heat_space_order=4, front_depth=depth)
     if any("unresolved" in v for v in rows.values()):
         return dict(out, unresolved="incomplete coupled histories")
