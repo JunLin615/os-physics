@@ -281,7 +281,8 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
           calibration_step_K=0., spread_s=0., spread_uncertainty=None, fraction_allowance=None,
           causal=False, clock_rate=0., shared_clock=False, log_time=False, clock_drift=0.,
           direct_decay=False, spill_fraction=0., spill_peak_W_m2=None, sample_design=False,
-          spill_rms_W_m2=None, spill_imbalance_W=None, holdout_s=None, observations_K=None):
+          spill_rms_W_m2=None, spill_imbalance_W=None, holdout_s=None, observations_K=None,
+          spill_energy_J=None):
     x, y = records
     if any("pulse" not in d for d in records):
         return dict(unresolved="missing follow-up")
@@ -333,6 +334,8 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
         raise ValueError("spill fraction in [0,1] requires causal costs")
     if spill_peak_W_m2 is not None and (not spill_fraction or not 5000 <= spill_peak_W_m2 < float("inf")):
         raise ValueError("peak flux requires positive spill and at least 5000 W/m² at full relocation")
+    if spill_energy_J is not None and (not spill_fraction or not 0 <= spill_energy_J < float("inf")):
+        raise ValueError("relocated energy requires a positive spill limit and finite nonnegative joules")
     shape = (spill_peak_W_m2, spill_rms_W_m2, spill_imbalance_W)
     if any(v is not None for v in shape[1:]):
         if spill_peak_W_m2 is None:
@@ -489,9 +492,12 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                     cutoff = max(F(row["cutoff_s"]) for row in selected)
                     duration = cutoff+clock_displacement(0, cutoff, clock_rate, clock_drift)
                     duration += F(neighborhood_radii[1])
-                    spill = max(spill_cost(f["depth_contrast"], duration, 1+rel, spill_fraction, *shape)
+                    spill = max(spill_cost(f["depth_contrast"], duration, 1+rel, spill_fraction,
+                                           *shape, energy_J=spill_energy_J)
                                 for f in x["fits"])
                     details.update(spill_fraction=spill_fraction, spill_cost_K=_range([spill]))
+                    if spill_energy_J is not None:
+                        details.update(spill_energy_J=spill_energy_J)
                     if spill_peak_W_m2 is not None:
                         details.update(spill_peak_W_m2=spill_peak_W_m2, spill_rms_W_m2=spill_rms_W_m2,
                                        spill_imbalance_W=spill_imbalance_W)
@@ -530,7 +536,8 @@ def joint(cal, records, offset, *, reserve=0., sample_s=0., jump=.01,
                                 latest += F(neighborhood_radii[3])
                                 age = max(0, min(duration, latest))
                                 costs[-1][j] += spill_cost(x["fits"][i]["depth_contrast"], age,
-                                                          1+rel, spill_fraction, *shape)
+                                                          1+rel, spill_fraction, *shape,
+                                                          energy_J=spill_energy_J)
                     # Match prediction order: two grids per hypothesis.
                     sums = [a+b for left, right in permutations([c for c in costs for _ in records], 2)
                             for a, b in zip(left, right, strict=True)]
@@ -613,6 +620,8 @@ if __name__ == "__main__":
                    help="maximum absolute power difference between halves at 100 mW relocation")
     p.add_argument("--spill-peak-W-m2", type=float,
                    help="alternative nonnegative patch shapes, peak flux at 100 mW relocation")
+    p.add_argument("--spill-energy-J", type=float,
+                   help="upper bound on integrated relocated energy after heater gain (J)")
     p.add_argument("--spill-fraction", type=float, default=0.,
                    help="fraction of direct heater power possibly delivered to the contact patch")
     p.add_argument("--direct-decay", action="store_true",
@@ -671,6 +680,7 @@ if __name__ == "__main__":
                                    causal=args.causal, clock_rate=args.clock_rate,
                                    shared_clock=args.shared_clock, log_time=args.log_time,
                                    clock_drift=args.clock_drift, direct_decay=args.direct_decay,
+                                   spill_energy_J=args.spill_energy_J,
                                    spill_fraction=args.spill_fraction, spill_peak_W_m2=args.spill_peak_W_m2,
                                    spill_rms_W_m2=args.spill_rms_W_m2,
                                    spill_imbalance_W=args.spill_imbalance_W, sample_design=args.sample_design,

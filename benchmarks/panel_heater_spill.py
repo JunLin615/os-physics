@@ -70,11 +70,20 @@ def spill_energy(contrast, peak_W_m2=None, rms_W_m2=None, imbalance_W=None):
     return face+compliance*residual**2
 
 
-def spill_cost(contrast, seconds, gain, fraction, peak_W_m2=None, rms_W_m2=None, imbalance_W=None):
+def spill_cost(contrast, seconds, gain, fraction, peak_W_m2=None, rms_W_m2=None, imbalance_W=None,
+               *, energy_J=None):
     """Peak bead error in K, including a passive unit-gain readout filter."""
     if not (0 <= fraction <= 1 and 0 <= seconds < float("inf") and 0 <= gain < float("inf")):
         raise ValueError("check spill fraction, heater duration and gain")
     # d(T' C T)/dt <= load' inv(K) load / 2 by completing the square.
     # C >= 0.00205 e_bead e_bead'. Round the root upward in K.
     energy = spill_energy(contrast, peak_W_m2, rms_W_m2, imbalance_W)
-    return _root_upper(energy*F(seconds)*(F(gain)*F(fraction))**2/F(41, 10000))
+    peak = F(gain)*F(fraction)
+    integral = F(seconds)*peak**2
+    if energy_J is not None:
+        if not 0 <= energy_J < float("inf"):
+            raise ValueError("nonnegative finite relocated energy required")
+        # u = actual relocated power / 0.1 W. Since 0 <= u <= peak,
+        # integral u² dt <= peak * integral u dt <= peak * E / 0.1 W.
+        integral = min(integral, 10*peak*F(energy_J))
+    return _root_upper(energy*integral/F(41, 10000))
