@@ -5,7 +5,7 @@ import json
 import numpy as np
 from scipy.linalg import expm, solve
 
-from .shoe_partner_depth import slab_grid
+from .shoe_partner_depth import body, slab_grid
 from .shoe_partner_face import hat, study as faces
 from .shoe_partner_feedback import _fixed_residuals, _motion, thermal_bins
 from .shoe_partner_temperature import layout
@@ -63,8 +63,21 @@ def project(M, P, T, capacity, fit):
     return corrected, error
 
 
+def metric_for(grid, depth, plane, shoe, choice, original):
+    """Choose transfer weights independently of the thermal evolution."""
+    if choice == "same":
+        return original
+    if choice == "lumped":
+        return np.diag(original.sum(axis=0))
+    if choice != "consistent":
+        raise ValueError("unknown transfer metric")
+    ids = np.unique(grid["faces"]["x+" if shoe else "x-"])
+    yz = np.array(grid["nodes_m"])[ids, 1:]
+    return body(yz, depth, shoe, True, plane=plane)[0]
+
+
 def study(rows, depth=(8, 8), plane=2, plate_plane=2, bins=4, strip_order=2,
-          cuts_m=(1e-5, 2e-5, 3e-5), allocation=1, consistent=True, reference=False):
+          cuts_m=(1e-5, 2e-5, 3e-5), allocation=1, consistent=True, reference=False, transfer="same"):
     phase = 1-abs(np.linspace(-1., 1., len(rows)))
     if (len(rows) not in (3, 5) or any(
             row["rock_rad"] != (2*f-1)*2e-5 or row["platen"]["E_Pa"] != 7e9
@@ -87,7 +100,7 @@ def study(rows, depth=(8, 8), plane=2, plate_plane=2, bins=4, strip_order=2,
         return _fixed_residuals(rows, check)
 
     old = np.array([[0.]*12]+[r["end_K"] for r in history])[::stride]
-    result = dict(inputs=settings, out_J=out, adjoint_difference_J=out-case["refined_J"],
+    result = dict(inputs=dict(settings, transfer=transfer), out_J=out, adjoint_difference_J=out-case["refined_J"],
                   residual_J=residual, common_coarse_residual_N=errors(old),
                   saved_residual_N=[row["residual_N"][-1] for row in rows])
     if reference:
@@ -107,9 +120,12 @@ def study(rows, depth=(8, 8), plane=2, plate_plane=2, bins=4, strip_order=2,
             P = basis(np.asarray(grid["nodes_m"]), j == 0)
             M = metric[idx, idx]
             fine = T[:, idx]
-            field, error = project(M, P, fine, coarse, fit)
+            weights = metric_for(grid, depth[j], [plane, plate_plane][j], j == 0, transfer, M)
+            field, error = project(weights, P, fine, coarse, fit)
+            shift = error/coarse.sum()
             blocks.append(field)
-            diagnostics.append(dict(raw_error_J=error.tolist(),
+            diagnostics.append(dict(raw_error_J=error.tolist(), shift_K=shift.tolist(),
+                                    raw_min_K=float((field-shift[:, None]).min()),
                                     final_error_J=(fine @ M.sum(axis=0)-field @ coarse).tolist(),
                                     fine_min_K=float(fine.min()), fine_max_K=float(fine.max()),
                                     min_K=float(field.min()), max_K=float(field.max())))
@@ -129,6 +145,7 @@ if __name__ == "__main__":
     parser.add_argument("--strip-order", type=int, default=2)
     parser.add_argument("--cuts-m", type=float, nargs="+", default=[1e-5, 2e-5, 3e-5])
     parser.add_argument("--allocation", type=int, default=1)
+    parser.add_argument("--transfer", choices=("same", "consistent", "lumped"), default="same")
     parser.add_argument("--reference", action="store_true")
     parser.add_argument("--lumped", dest="consistent", action="store_false")
     args = vars(parser.parse_args())
