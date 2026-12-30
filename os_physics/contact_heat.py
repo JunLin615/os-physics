@@ -19,8 +19,7 @@ def _positive(values):
         yield np.array([polygon[0], polygon[i-1], polygon[i]])
 
 
-def operator(nodes_m, faces, signed_Pa, slope_W_m2K_Pa, background_W_m2K=0.):
-    """Return CSR B in W/K. Nodal outward power is B @ (T - bath_K)."""
+def _inputs(nodes_m, faces, signed_Pa, slope_W_m2K_Pa, background_W_m2K):
     x = np.asarray(nodes_m, float)
     p = np.asarray(signed_Pa, float)
     ids = np.asarray(faces)
@@ -38,6 +37,17 @@ def operator(nodes_m, faces, signed_Pa, slope_W_m2K_Pa, background_W_m2K=0.):
     area = np.linalg.norm(np.cross(b-a, c-a), axis=1)/2
     if np.any(area <= 0):
         raise ValueError("degenerate contact triangle")
+    return ids, p, area
+
+
+def _assemble(blocks, ids, size):
+    return coo_matrix((blocks.ravel(), (np.repeat(ids, 3), np.tile(ids, (1, 3)).ravel())),
+                      shape=(size, size)).tocsr()
+
+
+def operator(nodes_m, faces, signed_Pa, slope_W_m2K_Pa, background_W_m2K=0.):
+    """Return CSR B in W/K. Nodal outward power is B @ (T - bath_K)."""
+    ids, p, area = _inputs(nodes_m, faces, signed_Pa, slope_W_m2K_Pa, background_W_m2K)
     blocks = background_W_m2K*area[:, None, None]*(np.eye(3)+1)/12
     for block, values, scale in zip(blocks, p[ids], area):
         for triangle in _positive(values):
@@ -46,8 +56,41 @@ def operator(nodes_m, faces, signed_Pa, slope_W_m2K_Pa, background_W_m2K=0.):
             for local, w in _rule():
                 N = local @ triangle
                 block += weight*w*max(0., N @ values)*np.outer(N, N)
-    return coo_matrix((blocks.ravel(), (np.repeat(ids, 3), np.tile(ids, (1, 3)).ravel())),
-                      shape=(len(x), len(x))).tocsr()
+    return _assemble(blocks, ids, len(p))
+
+
+def interval(nodes_m, faces, start_Pa, end_Pa, slope_W_m2K_Pa, background_W_m2K=0., *, order=4):
+    """Mean nodal power = B0 @ gap0_K + B1 @ gap1_K, gaps relative to bath.
+
+    Return two CSR matrices (W/K) for affine-in-time signed pressure and
+    temperature difference on fixed P1 triangles. Split at changes of
+    vertex sign, then apply Gauss integration on each time segment.
+    """
+    ids, p, area = _inputs(nodes_m, faces, start_Pa, slope_W_m2K_Pa, background_W_m2K)
+    q = np.asarray(end_Pa, float)
+    if q.shape != p.shape or not np.isfinite(q).all():
+        raise ValueError("use one finite final signed pressure per node")
+    if type(order) is not int or order < 1:
+        raise ValueError("positive integer time quadrature order required")
+    points, weights = np.polynomial.legendre.leggauss(order)
+    rule, spatial = map(np.array, zip(*_rule()))
+    first = background_W_m2K*area[:, None, None]*(np.eye(3)+1)/24
+    last = first.copy()
+    for i, face in enumerate(ids):
+        a, b = p[face], q[face]
+        crossing = ((a < 0) & (b > 0)) | ((a > 0) & (b < 0))
+        times = np.unique(np.r_[0., a[crossing]/(a[crossing]-b[crossing]), 1.])
+        for left, right in zip(times, times[1:]):
+            half = (right-left)/2
+            for t, w in zip(left+half*(1+points), weights):
+                values = (1-t)*a+t*b
+                for tri in _positive(values):
+                    N = rule @ tri
+                    scale = half*w*area[i]*slope_W_m2K_Pa*abs(np.linalg.det(tri))
+                    mass = scale*(N.T*(spatial*np.maximum(0., N @ values))) @ N
+                    first[i] += (1-t)*mass
+                    last[i] += t*mass
+    return _assemble(first, ids, len(p)), _assemble(last, ids, len(p))
 
 
 def front(nodes_m, stop, displacement_m, temperature_K, bath_K, slope_W_m2K_Pa,

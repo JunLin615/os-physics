@@ -9,7 +9,7 @@ from scipy.sparse import diags
 from os_physics import _sparse, assembly, mesh, solid
 from os_physics.surface_contact import _expansion
 from os_physics.contact_front import integrate
-from os_physics.contact_heat import operator
+from os_physics.contact_heat import operator, interval
 from .shoe_solid import case
 
 
@@ -23,13 +23,16 @@ def compare(divisions=1, level=1, fixed=False, tolerance_N=1e-10, iterations=80,
 def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, iterations=80,
            relaxation=.5, pair_limit_m=3.05e-6, mu=.2, *, durations_s=None,
            fraction=1., slope_W_KN=.01, tolerance_K=1e-14,
-           shape=None, axis_fractions=None, lifts_m=None, entry=False, ramp=False):
+           shape=None, axis_fractions=None, lifts_m=None, entry=False, ramp=False, exchange_order=None):
     """Extra y-shift of the platen at each endpoint, starting from zero anchors."""
     if not len(shifts_m) or not np.isfinite(shifts_m).all() or np.ndim(shifts_m) != 1:
         raise ValueError("supply one finite scalar shift per endpoint")
     if (type(iterations) is not int or iterations < 1 or not 0 < relaxation <= 1
             or not 0 < tolerance_N < math.inf or not 0 < pair_limit_m < math.inf):
         raise ValueError("positive iteration budget, tolerance, limit and relaxation <=1 required")
+    if exchange_order is not None and (durations_s is None or type(exchange_order) is not int
+                                       or exchange_order < 1):
+        raise ValueError("interval exchange requires durations and positive integer order")
     if lifts_m is None:
         lifts_m = np.zeros(len(shifts_m))
     if np.shape(lifts_m) != np.shape(shifts_m) or not np.isfinite(lifts_m).all():
@@ -100,13 +103,21 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
                 residual -= thermal
                 signed = np.zeros(len(x))
                 signed[nodes] = pressure
-                exchange = operator(x, faces, signed, slope_W_KN)
+                prior_W = np.zeros(len(x))
+                if history and exchange_order is not None:
+                    start = np.zeros(len(x))
+                    start[nodes] = history[-1][0]
+                    earlier, exchange = interval(x, faces, start, signed, slope_W_KN,
+                                                 order=exchange_order)
+                    prior_W = earlier @ previous
+                else:
+                    exchange = operator(x, faces, signed, slope_W_KN)
                 deposited = np.zeros(len(x))
                 deposited[nodes] = fraction*np.array(shear["nodal_loss_J"])
                 if ramp and history:
                     deposited[nodes] += fraction*np.array(shear["nodal_opening_loss_J"])
                 A = diags(cap)+dt*(H+exchange)
-                target = _sparse.factor(A, "check thermal storage")(cap*previous+deposited)
+                target = _sparse.factor(A, "check thermal storage")(cap*previous+deposited-dt*prior_W)
                 heat_error = float(np.max(abs(target-rise)))
             error = float(np.max(abs(residual[free]), initial=0.))
             errors.append(error)
@@ -135,7 +146,7 @@ def stroke(shifts_m, divisions=1, level=1, fixed=False, tolerance_N=1e-10, itera
                     structure=solid._fields(body["frame"], x, K, free, field_records, u, residual))
         if durations_s is not None:
             stored = float(cap @ (rise-previous))
-            outgoing = float(dt*(exchange @ rise).sum())
+            outgoing = float(dt*(prior_W+exchange @ rise).sum())
             row.update(rise_K=rise.tolist(), heat_error_K=heat_error,
                        input_J=float(deposited.sum()), storage_J=stored, bath_J=outgoing,
                        heat_defect_J=float(deposited.sum()-stored-outgoing))

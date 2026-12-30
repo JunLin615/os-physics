@@ -2838,3 +2838,31 @@ Mesh, timing and partner validity remain unresolved.
 未分辨发热时刻和开离前换热。单砖零级全返热，法向每程 1、2、4 步
 撤离返热 13.258、13.890、14.342 nJ。四步重闭合返热 1.384 nJ。
 单步热账差小于 4×10⁻¹⁷ J。网格、时序及配对有效性仍未决。
+
+#### Moving exchange / 开离前换热
+
+`contact_heat.interval(x, faces, p0, p1, slope, background, order=4)`
+returns two CSR matrices in W/K. Multiply each by the corresponding
+endpoint nodal temperature minus bath temperature, sum, then multiply
+by duration for outward joules. Pressure (Pa, signed) and temperature
+gap (K) vary linearly in time on fixed P1 triangles. Use slope in
+W/(K N), background in W/(m² K). Split time at each vertex crossing,
+then clip in space at each Gauss point. General moving fronts require
+order checks. Compare a translating line p=x−t on the unit right
+triangle, whose positive time integral is x²/2.
+
+`python -m benchmarks.shoe_strip_exchange` keeps preparation and
+bulk conduction at endpoint treatment. On one synthetic brick,
+1, 2 and 4 steps per normal leg at order 4 transfer 9.559, 10.037
+and 10.393 pJ to the bath on withdrawal. Endpoint exchange alone
+gives 0, below 0.001 and 4.159 pJ. Heat generation timing remains
+unresolved. Large steps can overshoot with affine temperature.
+The 3.05 µm pairing limit is exceeded.
+
+固定一次三角面上，有符号压力和相对热浴温差随时间线性变化。各顶点
+过零处分段，在高斯时刻裁切正压区域。两矩阵分别乘首末温差，相加
+后乘时长即得流出热量。移动直线 p=x−t 的正部在单位时间内积分为
+x²/2。一般前沿仍需检查求积阶次。单砖合成算例准备步及体导热沿用
+端点处理。法向每程 1、2、4 步，四阶撤离换热 9.559、10.037、
+10.393 pJ，端点对应为零、低于 0.001、4.159 pJ。未解析发热时刻，
+线性温差大步可能过冲，3.05 µm 配对超限。
