@@ -40,12 +40,12 @@ def separate(C, K, n, dt, cold, updated):
 
 
 def study(reentry="carried", share=.8723134332533325, bins=4, order=4,
-          iterations=5, tolerance_K=1e-10, tolerance_N=1e-10):
+          iterations=5, tolerance_K=1e-10, tolerance_N=1e-10, require_balance=False):
     captured = {}
     banks = []
     result = cycle(reentry, share=share, bins=bins, clip_order=order, projected=True,
                    capture=captured, passes=banks, iterations=iterations, tolerance_K=tolerance_K,
-                   audit=True, tolerance_N=tolerance_N)
+                   audit=True, tolerance_N=tolerance_N, require_balance=require_balance)
     x, _, C, K, _ = layout(captured["rows"])
     passes = []
     for bank, history in zip(banks, result["history"], strict=True):
@@ -65,4 +65,5 @@ if __name__ == "__main__":
     parser.add_argument("--iterations", type=int, default=5)
     parser.add_argument("--tolerance-K", type=float, default=1e-10)
     parser.add_argument("--tolerance-N", type=float, default=1e-10)
+    parser.add_argument("--require-balance", action="store_true")
     print(json.dumps(study(**vars(parser.parse_args())), allow_nan=False))

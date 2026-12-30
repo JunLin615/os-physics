@@ -60,7 +60,10 @@ def _fixed_residuals(rows, check):
 
 def cycle(reentry="carried", *, share=.5, iterations=5, tolerance_K=1e-10,
           alpha_per_K=1e-5, clip_order=12, capture=None, bins=None, projected=False,
-          passes=None, audit=False, tolerance_N=1e-10):
+          passes=None, audit=False, tolerance_N=1e-10, require_balance=False):
+    """Rebalance saved states. Optionally require equilibrium after updating both fields."""
+    if type(require_balance) is not bool:
+        raise ValueError("require_balance must be boolean")
     if (type(audit) is not bool or type(iterations) is not int or iterations < 1 or not 0 < tolerance_K < np.inf
             or not np.isfinite(alpha_per_K) or not 0. <= share <= 1.):
         raise ValueError("positive iteration budget, tolerance, finite expansion and valid share required")
@@ -103,7 +106,7 @@ def cycle(reentry="carried", *, share=.5, iterations=5, tolerance_K=1e-10,
         history[-1]["shoe_out_J"] = sum(r["shoe_out_J"] if bins is not None
                                          else sum(r["exchange_out_J"][:8]) for r in legs)
         history[-1]["peak_end_sheet_K"] = max(legs[-1]["platen_K"])
-        if audit:
+        if audit or require_balance:
             # Rebuild the entire traction history on the same displacements
             # with the new temperatures. Read the initial residual only.
             check = motion(target, updated, rows, np.finfo(float).max)
@@ -112,10 +115,12 @@ def cycle(reentry="carried", *, share=.5, iterations=5, tolerance_K=1e-10,
         if capture is not None:
             capture.update(rows=rows, legs=legs)
         shoe, sheet = target, updated
-        if max(a, b) <= tolerance_K:
+        done = max(a, b) <= tolerance_K and (not require_balance or history[-1]["updated_balanced"])
+        if done:
             break
     return dict(reentry=reentry, share=share, bins=bins, projected=projected, alpha_per_K=alpha_per_K, clip_order=clip_order,
-                tolerance_K=tolerance_K, tolerance_N=tolerance_N, history=history, converged=max(a, b) <= tolerance_K,
+                tolerance_K=tolerance_K, tolerance_N=tolerance_N, history=history, converged=done,
+                temperature_converged=max(a, b) <= tolerance_K, require_balance=require_balance,
                 delta_work_J=np.subtract(history[-1]["work_J"], history[0]["work_J"]).tolist(),
                 delta_force_N=np.subtract(history[-1]["force_N"], history[0]["force_N"]).tolist())
 

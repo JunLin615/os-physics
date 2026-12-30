@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
@@ -9,6 +10,35 @@ from benchmarks.shoe_partner_temperature import layout
 
 
 class FrozenFeedback(unittest.TestCase):
+    def test_require_balance_and_budget(self):
+        # Inject only the residual sequence. A constant output field
+        # isolates stopping logic from the expensive mechanical solve.
+        def motion(error):
+            return [dict(iterations=0, residual_N=[error], force_N=[0., 0., 0.],
+                         cap_margin_N=0., structure=dict(displacement_m=[[0.]*3]*8),
+                         platen=dict(face_m=[[0.]*3]*4)) for _ in range(3)]
+
+        legs = [dict(shoe_K=[0.]*8, platen_K=[0.]*4, work_J=0., residual_J=[0.],
+                     unresolved_cap_N=0., exchange_out_J=[0.]*12)]*2
+
+        def run(require, budget):
+            calls = [motion(0.), motion(2e-10), motion(0.), motion(1e-10)]
+            with patch("benchmarks.shoe_partner_feedback.stroke", side_effect=calls), \
+                    patch("benchmarks.shoe_partner_feedback.thermal", return_value=legs):
+                return cycle(iterations=budget, audit=True, require_balance=require)
+
+        legacy = run(False, 2)
+        self.assertTrue(legacy["converged"])
+        self.assertFalse(legacy["history"][-1]["updated_balanced"])
+        short = run(True, 1)
+        self.assertFalse(short["converged"])
+        self.assertTrue(short["temperature_converged"])
+        full = run(True, 2)
+        self.assertTrue(full["converged"])
+        self.assertEqual([r["updated_balanced"] for r in full["history"]], [False, True])
+        with self.assertRaises(ValueError):
+            cycle(require_balance=1)
+
     def test_new_temperature_reopens_force_residual(self):
         def run(rise, seed=None, tol=1e-10):
             return stroke([0.], platen=dict(E_Pa=7e9, sheet_n=1, alpha_per_K=1e-5),
