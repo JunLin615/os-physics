@@ -3302,3 +3302,14 @@ experiment, with no rebalancing or continuous accuracy guarantee.
 粗化热账差小于 10⁻²⁰ J。温度贡献 −8.45968 µK，力学 −0.182 nK，
 交互 −0.007 nK。两组 y 力相对冻结末态差 −8.720 与 −8.422 mN。
 合成压缩试验未重平衡，无连续精度保证。
+
+In `benchmarks.shoe_strip_roundtrip`, use
+`compare(bins=8, level=1, projection=True)` to replace averaging with
+[capacity projection](mesh.md). Exposure becomes 5.7615 µK. The minimum
+returned rise is −1.2458 µK despite the coarse energy defect of only
+−6.35×10⁻²² J. Keep the undershoot visible. Preserving linear fields
+does not recover the localized heating or guarantee positivity.
+
+改用上述热容加权投影后，曝光为 5.7615 µK，粗化热量差仅
+−6.35×10⁻²² J，但返回温升最低达 −1.2458 µK。保留此下冲。
+再现线性场不能恢复局部热斑，也不保证非负。

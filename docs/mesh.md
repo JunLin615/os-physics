@@ -2768,6 +2768,21 @@ gradients, including affine ones. See the [round trip](surface_contact.md#round-
 限制矩阵按细网格热容加权平均，使用返回的粗网格热容，保存常量和
 总热量，但会平滑梯度，包括线性温度梯度。
 
+`project, c = temperature_projection(shape, factor, fine_capacity_J_K)`
+uses the same nested grids and coarse capacities. For a fine vector t
+in K, `project(t)` solves (PᵀMP)u = PᵀMt with M the diagonal matrix of
+fine capacities. The factorization is reused. Positive capacities and
+shared vertices give full column rank to M½P. Thus every coarse P1
+field is reproduced, including linear gradients. Testing the residual
+against constants gives cᵀu = c_fineᵀt. This discrete least squares
+fit can overshoot. Check extrema before using the returned field.
+
+同一嵌套网格与热容约定下，调用 `project(t)`，传入细网格温度向量
+（K）。以细节点热容为对角阵 M，用可复用分解求上述加权最小二乘解。
+热容为正且顶点共有，M½P 列满秩。能再现粗网格上全部分片线性场，
+包括线性梯度。残差与常数正交，故热量守恒。离散投影可能过冲，
+使用前应核对极值。
+
 ### Held-out pulse margins / 留出补测的温度余量
 
 Use the unequal split command above with all three channels at unit

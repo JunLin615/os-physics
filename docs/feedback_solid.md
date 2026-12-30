@@ -1607,3 +1607,26 @@ tolerance triggers a split, leaving a coarse 11–11.5 ms crossing bracket.
 132 步、保持接受 16 步，末态 317.193677 K。两次完成的热路径均保留
 四次隐式块求解失败。冷路径两组均未触发二分，越过区间仍粗至
 11–11.5 ms。
+
+### Sampled event refinement / 采样事件细分
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.feedback_solid_turn_delay --duration .008 --counts 4 --method coupled --tolerance .0025 --levels 8 --event-step-s .00001
+```
+
+Pass a signed scalar function of the free temperature rise to
+`refine(event=..., event_step_s=...)`. The command uses the centre
+temperature minus its value at the moving fold. If either trial spans
+zero (including its starting state and exact hits), bisect until the
+four-step spacing is small enough. Both trials must still pass the
+existing temperature comparison. Inspect `coarse_hit`, `fine_hit`
+and `event_split` in the attempts. Only accepted samples determine
+`passages_s`. A crossing can disappear on restart or fall between samples
+of both trials. Spacing does not bound the error in the crossing time.
+
+给 `refine` 传入自由温升的有符号标量函数和时步上限（秒）。命令用
+中心温度减去移动转折处的中心温度。两步、四步任一路径的采样范围
+含零（含起点和恰好命中）时二分，直到四步路径的步长满足上限。
+仍须通过原温差检查。尝试记录给出粗、细路径命中与事件细分标记。
+只用接受的采样报告越过区间。越过可在重启后消失，两路采样也可能
+同时漏过事件。步长不能界定越过时刻误差。
