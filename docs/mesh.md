@@ -583,3 +583,41 @@ The probe draws no heat. It does not alter the stepped solution.
 ```sh
 python benchmarks/import_loads.py --steps 1 | python -c 'import json,sys; d=json.load(sys.stdin); d["pulse"].update(surface_h_W_m2K=1000,probe_tau_s=.005); print(json.dumps(d))' | os-physics --analysis import_loads - --fields continuous/consistent/observation
 ```
+
+### Can a probe peak after shutdown? / 停热后还会报警吗？
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.panel_robin --spectrum 128 256 --quadratic 8 16 32 64 --registered 4 8 16
+python -m benchmarks.panel_robin --threshold .49915 --spectrum 256 512 --quadratic 32 64 --registered
+```
+
+Keep the signed pulse and strip above. Add h = 1000 W/(m² K) at x=L
+and a 5 ms passive probe. In dimensionless x, the sine roots satisfy
+u cos u + Bi sin u = 0 with Bi=hL/k. For each transverse cosine with
+frequency y, the exact static surface impedance is L/k divided by
+Bi+y coth y. Replace omitted positive axial step responses by this
+static remainder and filter it. Each missing exponential contributes
+at most its amplitude times min(1,1/(τ r_min)), by bounding the probe
+kernel by 1/τ. Use the previous transverse bound (convection only
+reduces each static impedance). Sum both errors after shutdown. Split
+the signed on/off steps into monotone terms to bracket time, including
+unresolved intervals. All tail estimates exclude roundoff.
+
+The synthetic 0.45 K rise gives 24.942–24.967 ms at 256 modes per
+axis (odd transverse indices only), about 24.955 ms with 64 quadratic
+elements per axis, and 23.477 / 24.493 ms with lumped / consistent
+capacity on 16×16×1 mirrored tetrahedral subdivisions. At 0.49915 K
+the 64-element probe is below threshold at shutdown yet exceeds it for
+88–89 µs later. The 256-mode bracket still includes zero.
+
+沿用条带及正负热流，在受热面增加对流，探头时间常数 5 ms。
+按正弦根和横向余弦分别展开，轴向余项以稳态阻抗补偿，漏掉的指数衰减
+按最慢遗漏速率和探头核上界计入。停热后两项误差相加，不含舍入。
+合成升温门槛 0.45 K 时，256 项给 24.942–24.967 ms，独立二阶 64 格
+约 24.955 ms，镜像四面体 16×16×1 集中和一致热容为 23.477 和
+24.493 ms。门槛改为 0.49915 K，二阶 64 格关断时尚未报警，随后却超温
+88–89 微秒，256 项对照仍不能排除零时长。未实测或给出空间误差界。
+
+At 512 modes the delayed event is resolved to 67–104 µs.
+提高到 512 项后，延迟事件时长落在 67–104 微秒。
