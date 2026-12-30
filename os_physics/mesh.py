@@ -127,6 +127,11 @@ def restriction(shape, factor, fine_capacity_J_K):
     """
     from scipy.sparse import diags
 
+    P, mass, coarse = _capacities(shape, factor, fine_capacity_J_K)
+    return (diags(1/coarse) @ P.T @ diags(mass)).tocsr(), coarse
+
+
+def _capacities(shape, factor, fine_capacity_J_K):
     P = refinement(shape, factor)
     mass = np.asarray(fine_capacity_J_K, float)
     if mass.shape != (P.shape[0],) or not np.isfinite(mass).all() or np.any(mass <= 0):
@@ -134,4 +139,26 @@ def restriction(shape, factor, fine_capacity_J_K):
     coarse = P.T @ mass
     if not np.isfinite(coarse).all() or np.any(coarse <= 0):
         raise ValueError("invalid aggregated capacities")
-    return (diags(1/coarse) @ P.T @ diags(mass)).tocsr(), coarse
+    return P, mass, coarse
+
+
+def temperature_projection(shape, factor, fine_capacity_J_K):
+    """Return a reusable fine-to-coarse P1 projector and coarse capacities.
+
+    Same grid and capacity conventions as restriction. Preserves coarse
+    fields and total heat, but may introduce new extrema.
+    """
+    from scipy.sparse import diags
+    from . import _sparse
+
+    P, mass, coarse = _capacities(shape, factor, fine_capacity_J_K)
+    weighted = P.T @ diags(mass)
+    solve = _sparse.factor(weighted @ P, "ill-conditioned capacity projection")
+
+    def project(temperature_K):
+        fine = np.asarray(temperature_K, float)
+        if fine.shape != mass.shape or not np.isfinite(fine).all():
+            raise ValueError("one finite temperature per fine node required")
+        return solve(weighted @ fine)
+
+    return project, coarse
