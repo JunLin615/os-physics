@@ -2118,3 +2118,39 @@ They do not establish lateral stability, uniqueness or a spatial bound.
 187.06481、187.07208 牛。64 格去掉可逆项或压力传热反馈分别为
 186.15274、138.51552 牛。仅对称分支数值对照，未证横向稳定、唯一性
 或空间误差界。
+
+### Boundary flux integral / 边界热流积分
+
+```sh
+for n in 64 128 256 512 1024 2048; do python -Werror -m benchmarks.shoe_axial_flux --steps "$n"; done
+python -Werror -m benchmarks.shoe_axial_flux --no-work --no-feedback
+```
+
+Check the same symmetric branch without spatial cells. Write
+Y = T exp(−αp/C) to cancel the spatially uniform stress-rate term in
+the equation for absolute temperature. Subtract the detached cosine
+solution T₀ continued beyond first touch. The remaining input w is
+inward flux times exp(−αp/C) minus the detached flux. It starts at zero.
+The mean of Y−T₀ equals the integral of w divided by CL. Its face
+value is the convolution of w with the insulated slab kernel at age u
+
+    [1 + 2 Σ exp(−j²L²/(κu))] / √(π k C u),    j = 1,2,…
+
+Here k is conductivity and κ diffusivity. Integrate linear segments of
+w by the zeroth and first kernel moments, keeping two image pairs by
+default. The mean relation eliminates the newest w for each trial
+pressure. Match the transformed surface flux using a scalar root on
+the nondecreasing pressure branch up to 15S. No unloading is included.
+
+At 6 s, 64, 256 and 2048 steps give 187.071385, 187.074313 and
+187.074505 N. Dropping both thermal couplings reproduces the continued
+Robin solution. The comparison with the cell method shares the
+constitutive law and onset, with separate evolution and boundary
+discretization. Neither refinement difference bounds the exact error.
+
+绝对温度乘 exp(−αp/C) 消去均匀应力率的作用，减去延续的自由加热解。
+变换热流差由零起，积分除以 CL 给出均温差，表温差按绝热层核卷积。
+分段线性热流按核矩积分，默认保留两对镜像。均温关系消去末热流，
+求解表面条件，仅跟随压力非减分支。6 秒时 64、256、2048 步分别得
+187.071385、187.074313、187.074505 牛。与分格法共用本构与接触时刻，
+演化和边界离散独立，未证误差上界。
