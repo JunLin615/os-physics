@@ -127,8 +127,11 @@ def _fields(p,h,nu,normal,shear,thermal,free=None,patches=None):
     return rhs,trial,defect
 
 
-def solve(width_m,thickness_m,E_Pa,nu,alpha_per_K,delta_K,normal_N_m3,tangent_N_m3,*,degree=4,uncertainty=None,patches_m=None,history=None):
-    """Bound quadratic area bow or a three-patch upper-face difference."""
+def solve(width_m,thickness_m,E_Pa,nu,alpha_per_K,delta_K,normal_N_m3,tangent_N_m3,*,
+          degree=4,uncertainty=None,patches_m=None,history=None,switch=None):
+    """Bound static bow and optionally simulate a tangential spring switch."""
+    if switch is not None and (history is not None or uncertainty is not None):
+        raise ValueError("switch requires a nominal case without history or uncertainty")
     if not all(_number(v) and v>0 for v in (width_m,thickness_m,E_Pa)):
         raise ValueError("positive width, thickness and Young modulus required")
     if not _number(nu) or not -1<nu<.5 or not _number(alpha_per_K):
@@ -198,6 +201,12 @@ def solve(width_m,thickness_m,E_Pa,nu,alpha_per_K,delta_K,normal_N_m3,tangent_N_
     center = direct+(rhs[:,0]-u[:,0]) @ u[:,1]+.5*(r[:,0] @ r[:,1])
     gaps = np.linalg.norm(r,axis=0)
     radius = .5*gaps[0]*gaps[1]
+    if switch is not None:
+        from ._bow_switch import response
+        case = dict(width_m=width_m, thickness_m=thickness_m, E_Pa=E_Pa, nu=nu,
+                    alpha_per_K=alpha_per_K, delta_K=delta_K, normal_N_m3=normal,
+                    tangent_N_m3=shear, degree=degree)
+        extra["switch"] = response(case, patches, switch)
     if patches is not None:
         extra["patches_m"] = list(patches_m)
     if uncertainty is not None:

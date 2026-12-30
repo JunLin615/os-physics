@@ -1192,9 +1192,9 @@ T₀ = 293.15 K. In SI units with consistent mass and capacity,
 B integrates Eα/(1−2ν) times displacement divergence against the two
 linear thermal functions. A constant applied load G θinitial maintains
 the original profile at rest. The frozen control omits the reciprocal
-heat term. The matrix exponential integrates each exposure relative to
-final equilibrium. For deviations x and y of displacement and temperature
-from that equilibrium, the reported energy is
+heat term. The matrix exponential now integrates each exposure relative to
+initial equilibrium. For deviations x and y of displacement and temperature
+from the final static equilibrium, the reported energy is
 ½(xᵀKnew x + u′ᵀM u′ + yᵀC y/T₀). Its rate after the switch is
 −10⁶u′ᵀM u′ − yᵀG y/T₀. Damping heat is discarded.
 
@@ -1202,8 +1202,8 @@ from that equilibrium, the reported energy is
 观测。零时互换切向刚度，位移、速度和两面温升连续。驱动器按上式
 做功，四次空间约 0.565 µJ。材料及边界参数如上，使用一致质量及热容。
 B 由体应变与两温度基函数积分得到，恒定热源维持静止时的初始温升。
-冻结对照去掉可逆反馈项。矩阵指数在末平衡点的偏差坐标中积分曝光。
-输出的偏差能量及变化率见上式。未将阻尼耗散转为热源。
+冻结对照去掉可逆反馈项。矩阵指数现以初平衡点为基准积分曝光。
+偏差能量仍以末静平衡点为基准，变化率见上式。未将阻尼耗散转为热源。
 
 Mean change from initial bow in µrad, frozen → coupled / 相对初始弓形的
 均值变化，微弧度，冻结 → 反馈
@@ -1592,3 +1592,56 @@ no continuum bound.
 四种热网格下，首窗反馈改变量均随力学空间反号。单格热场与原全局
 热阶 4/4 对照，各反馈窗均值差小于 9.2e−18 rad，各窗末两面均温差
 小于 1.0e−13 K。合成差值不能界定连续体误差。
+
+### Installed tangential switch / 安装版切向刚度瞬切
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 os-physics examples/bow_switch.json --fields switch/feedback_rad,switch/coupled/windows
+```
+
+Add `switch` to a nominal `guide_bow` case without `history` or
+`uncertainty`. The installed solver uses the global displacement
+degree, the original top-face bow sensor or `patches_m`, and the
+instantaneous model above. Every key in the example's switch is
+required. Keep the applied heat source fixed at G θinitial, so the
+linear profile is maintained at rest. All material constants are fixed.
+
+给无 `history`、`uncertainty` 的标称 `guide_bow` 算例添加 `switch`。
+安装版采用全局位移阶次、原顶面弓形测量或 `patches_m` 三矩形测量及
+上文瞬切方程。示例中 switch 内各项均必填。热源固定为 G θinitial，
+以便静止时维持初始线性剖面。材料常数固定。
+
+| Input / 输入 | Meaning / 含义 |
+|---|---|
+| tangent_N_m3 | New bottom and top shear spring densities at time zero, ≥0 / 零时刻新下、上切向弹簧密度，非负 |
+| density_kg_m3, capacity_J_m3_K | Positive density and volumetric heat capacity / 正密度、正体积热容 |
+| conductivity_W_m_K, film_W_m2_K | Positive conductivity and nonnegative common conductance per face area, insulated sides / 正热导率、两面相同非负换热系数，侧壁绝热 |
+| reference_K, mass_per_s | Positive absolute reference temperature for reciprocal coupling and nonnegative mass damping rate / 反馈用正绝对参考温度、非负质量比例阻尼率 |
+| thermal_degree, lateral_degree | Positive thickness order and even lateral order ≥0 / 正厚向阶次、非负偶数面内阶次 |
+| ends_us | Increasing positive endpoints of contiguous exposures starting at zero, µs / 自零开始的连续曝光窗递增正端点，微秒 |
+
+`switch.coupled` and `switch.frozen` report relative mean changes from
+the initial trial in rad, end face mean temperature changes in K
+(bottom then top), work and deviation energies in J. `final_static_rad`
+uses the new springs at the initial temperature profile. With zero
+damping or insulated faces this need not be a long-time limit.
+`feedback_rad` subtracts frozen from coupled. The synthetic example gives
++0.009105, +0.249475 and +0.164892 µrad. Top-level `bow_rad` bounds
+the original static quantity only. For spatial sensitivity compare
+the independent meshes above. Dense state exponentials become expensive
+at high orders.
+
+反馈和冻结两路分别给出相对初始试解的窗均变化（rad）、窗末下上表面
+均温变化（K）、切换功与偏差能量（J）。`final_static_rad` 是新支承在
+初始温度剖面下的静平衡。零阻尼或绝热时未必是长期极限。
+`feedback_rad` 为反馈减冻结，合成例为 +0.009105、+0.249475、
++0.164892 µrad。顶层 `bow_rad` 只界定原静力读数。空间敏感性见上文
+独立网格对照。高阶稠密状态矩阵指数开销大。
+
+To avoid cancellation in short exposures, integrate the displacement
+change from rest with constant imbalance (Kold−Knew)uinitial. Evaluate the
+three-box centered difference by the finite even Taylor expansion of
+the interpolating polynomial. Neither operation supplies a floating-point
+error bound. 为减小短窗消减，直接积分初始静平衡后的位移变化，保留常量
+不平衡力。三矩形中心差以插值多项式有限偶阶泰勒展开求值。两者均未提供
+浮点误差界。
