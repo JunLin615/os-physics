@@ -1681,3 +1681,35 @@ thermal_region_weights 按名称指定若干区域均值线性组合，每组按
 采用有理数运算。材料、温度矩、中心和最终半径仍为浮点计算。计算量
 随每单元区域数平方增长。跨单元允许余量独立变化，半径相加。应力
 各分量分别给界，未假定其极值同时出现。
+
+### Where does the normal impulse act? / 法向冲量作用在哪里？
+
+```sh
+python -c 'import json; from benchmarks.stop_crossing import model; c=model(); c["thermal"]["snapshot_indices"]=[0,1,2]; c["pressure_checks"]={"right":{"depth":1,"time_panels":4,"impulse_center":True}}; print(json.dumps(c))' | os-physics - --fields anchors/right/pressure_check/history
+```
+
+For a named stop with `time_panels`, add `impulse_center: true` to request
+Cartesian bounds in the original frame for the center of normal impulse.
+Integrate pressure times each nonnegative barycentric coordinate using
+the same temporal convexity bounds as for force. Sum by vertex. For each
+coordinate and fixed total impulse, allocate the remaining allowable
+weight to vertices in ascending or descending order. Check both total
+limits and each change of marginal vertex. A zero lower impulse leaves
+the center null. Missing snapshots leave the total and center null.
+
+For pressure changing linearly from 1 to x on a unit right triangle,
+the x coordinate of the impulse center is 3/8. Averaging the endpoint
+centers gives 5/12. The synthetic bar above has uniform pressure and
+the bounds enclose [20, 5, 5] mm. The estimate covers the same linearly
+interpolated displacement path as the impulse. It excludes unsaved
+dynamics, displaced geometry and force directions changing in time.
+
+有 time_panels 时可在同一限位下指定 impulse_center 为真，求原坐标系下
+法向冲量作用中心的逐坐标范围。用与合力相同的时间凸性界积分压力乘各个
+非负重心坐标，按顶点累加。固定总冲量时，按坐标升序或降序分配剩余可用
+权重，检查总量上下限和分配切换处。冲量下界为零时中心为空。缺失快照时
+总冲量与总中心均为空。
+
+单位直角三角形上压力从 1 线性变至 x，冲量中心的 x 坐标为 3/8，
+直接平均两端中心则为 5/12。上述合成杆压力均匀，区间覆盖 [20, 5, 5] mm。
+沿用冲量求解的位移线性插值路径，未计未保存的动态变化、变形几何及力方向变化。
