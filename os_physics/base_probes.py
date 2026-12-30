@@ -139,7 +139,43 @@ def _decay_bound(a, knots, span, tau, terms, omega, half, extra, radius):
     use = bound < radius[:, under]
     correction[:, under] = np.where(use, memory, extra[:, under])
     allowance[:, under] = np.minimum(bound, radius[:, under])
-    return float(correction.sum()), float(allowance.sum())
+    return correction, allowance
+
+
+def _free_envelope(a, knots, span, tau, square, half, u, v, signed):
+    """Bound the lagged free area even at repeated mechanical or lag poles."""
+    # q(t)=exp(-half*t)[u cosh(g*t)+(v+half*u) sinh(g*t)/g].
+    # Bound cosh and sinh/g by exp(Re(g)*t) and t times that,
+    # then bound the lag and oscillator exponentials by their slower rate.
+    gap = np.sqrt(np.maximum(half**2-square, 0.))
+    slow = half.copy()
+    np.divide(square, half+gap, out=slow, where=gap > 0)
+    rate = np.minimum(1/tau, slow)
+    age = np.maximum(a-knots, 0.)[:, None]
+    width = span[:, None]
+
+    def limits(power):
+        # Avoid dividing by zero in the undamped limit.
+        peak = np.full_like(rate, np.inf)
+        np.divide(power, rate, out=peak, where=rate > 0)
+        t = np.clip(peak, age, age+width)
+        upper = t**power*np.exp(-rate*t)
+        fast = np.maximum(1/tau, half)
+        end = age+width
+        lower = np.minimum(age**power*np.exp(-fast*age), end**power*np.exp(-fast*end))
+        # At a triple pole on a one-ulp gate both endpoints may round
+        # together. Keep just the sign if their difference is ill-conditioned.
+        lower = np.where(upper-lower <= np.sqrt(np.finfo(float).eps)*upper, 0., lower)
+        # At real poles cosh >= 1 and sinh(g*t)/g >= t.
+        return np.where(half**2 >= square, lower, -upper), upper
+
+    center = np.zeros_like(u)
+    radius = np.zeros_like(u)
+    for power, factor in ((1, u), (2, .5*(v+half*u))):
+        low, high = limits(power)
+        center += factor*((high+low)/2)
+        radius += abs(factor)*((high-low)/2)
+    return center*width*signed/tau, radius*width*abs(signed)/tau
 
 
 def _tail_correction(windows, times, force, square, decay, signed, tau):
@@ -162,6 +198,7 @@ def _tail_correction(windows, times, force, square, decay, signed, tau):
         envelope = amplitude*np.hypot(1-ratio**2, ratio)/square
         terms = _decaying_terms(square, decay, displacement, -jumps, signed, tau)
         refined, remaining, decayed, allowances = [], [], [], []
+        bounded, radii = [], []
     values, slopes = start @ signed, rate @ signed
     # Filter the signed sum once. The common initial reading is already
     # in the retained response. The particular value can jump at a knot.
@@ -200,12 +237,18 @@ def _tail_correction(windows, times, force, square, decay, signed, tau):
             remaining.append(float(radius.sum()/(b-a)))
             memory, allowance = _decay_bound(a, times[:-1], overlap, tau, terms,
                                             omega, decay/2, extra, radius)
-            decayed.append(float((area+memory)/(b-a)))
-            allowances.append(float(allowance/(b-a)))
+            decayed.append(float((area+memory.sum())/(b-a)))
+            allowances.append(float(allowance.sum()/(b-a)))
+            center, envelope_area = _free_envelope(
+                a, times[:-1], overlap, tau, square, decay/2, displacement, -jumps, signed)
+            selected = np.where(envelope_area < allowance, center, memory)
+            bounded.append(float((area+selected.sum())/(b-a)))
+            radii.append(float(np.minimum(allowance, envelope_area).sum()/(b-a)))
     result = dict(correction_m=corrections, remainder_m=bounds)
     if tau is not None:
         result.update(lag_correction_m=refined, lag_remainder_m=remaining,
-                      decay_correction_m=decayed, decay_remainder_m=allowances)
+                      decay_correction_m=decayed, decay_remainder_m=allowances,
+                      envelope_correction_m=bounded, envelope_remainder_m=radii)
     if not np.isfinite(list(result.values())).all():
         raise ArithmeticError("nonfinite tail correction")
     return result

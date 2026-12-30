@@ -3754,3 +3754,47 @@ holdout is consumed. It supplies no continuum or experimental bound.
 双精度时刻。三组各覆盖五窗，均无法定符号。第二窗衰减修正虽缩小
 半径，实际绝对残差却由 0.25037 增至 0.52208 nm。本留出已用，
 未界定连续体或实测误差。
+
+### Envelopes at repeated poles / 重极点附近的包络
+
+Repeat the two consumed holdouts above. The lagged tail now offers
+envelope_correction_m and envelope_remainder_m as an alternative pair.
+Add only one correction to the retained mean. This comparison bounds
+omitted modes on the same grid in exact arithmetic.
+
+Write δ=d/2, g²=δ²−ω², λ=1/τ. For age t after each knot the free term is
+exp(−δt)[u cosh(gt)+(v+δu)sinh(gt)/g], with the quotient equal to t
+at g=0. Convolving with λ exp(−λt) gives two coefficients multiplying
+λu and λ(v+δu)/2. Their magnitudes are bounded by t^j exp(−rt),
+j=1,2 respectively, with r=min(λ,δ−Re g). This follows by bounding
+cosh and sinh/g at time s by exp(Re(g)s) and s exp(Re(g)s). For real
+g they are at least 1 and s. Thus the convolved coefficients are at
+least t^j exp(−max(λ,δ)t) in that case. Over the overlapping age range,
+use the upper peak at j/r clipped to the range (right endpoint when
+r=0), and the smaller endpoint for the lower bound. Multiply by overlap
+duration, respecting signs. Keep the pair only where its radius improves
+the decay estimate, separately per knot and mode.
+
+At an exact triple pole (ω=2, d=4, τ=0.5) for 5 s to the next binary64
+time, subtracting almost equal envelopes initially yielded a radius
+1.82e−17 m below the observed 2.78e−17 m absolute discrepancy.
+If their difference is within √ε times the upper envelope, we now
+keep just the zero lower bound for real poles. This safeguard does
+not certify floating-point accuracy.
+
+In the mixed case the five radii are 6.58241, 9.82730, 0.64447,
+4.19665 and 0.31025 nm. All cover the differences and all signs
+remain unresolved. The 1.9 ms absolute residual grows from 0.11471
+to 0.17190 nm. On the previous 120/180 case, the 4 ms radius drops
+from 99.26 to 17.71 pm, still spanning zero.
+
+复用上面两轮留出，滤后尾项新增一对可选修正与余量，不能叠加多组。
+各节点自由响应见上式，g 为零时商取 t。卷积后 λu 和 λ(v+δu)/2 的
+系数绝对值分别受 t 和 t² 乘较慢指数的约束。实根时双曲余弦与双曲
+正弦商分别至少为 1 和时间，故用较快指数给出下界。在实际重叠段取
+上界峰值和下界两端最小值，按符号求面积，仅逐节点逐模态选用更小
+半径。三重极点 5 秒极窄窗初算半径 1.82e−17 m，小于实际差值
+2.78e−17 m。两包络相对间距不超过机器精度平方根时，实根下界改取
+零。未认证舍入误差。混合谱五窗均覆盖但不能定号，1.9 ms 绝对残差
+由 0.11471 增至 0.17190 nm。前轮 4 ms 半径由 99.26 降到 17.71 pm，
+仍含零。只约束同网格精确运算的遗漏模态。

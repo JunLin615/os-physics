@@ -79,7 +79,8 @@ def compare(request, retained, full, digits):
         discrepancies.append((prediction-residues(data, point, count, digits)).tolist())
     delta = predictions[1]-predictions[0]
     reports = {}
-    for name, prefix in (("affine", ""), ("lag", "lag_"), ("decay", "decay_")):
+    for name, prefix in (("affine", ""), ("lag", "lag_"), ("decay", "decay_"),
+                         ("envelope", "envelope_")):
         center = np.array(tail[prefix+"correction_m"])
         bound = np.array(tail[prefix+"remainder_m"])
         reports[name] = dict(correction_m=center.tolist(), remainder_m=bound.tolist(),
