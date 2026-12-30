@@ -123,3 +123,17 @@ class OmittedModes(unittest.TestCase):
         acceleration = (reduced["window_bounds"]["raw_acceleration_m_s2"]
                         +tail["window_bounds"]["acceleration_m_s2"]+40e-9/(tau-step)**2)
         self.assertTrue(np.all(mixed <= acceleration*step*abs(shift).mean(axis=1)))
+
+    def test_acceleration_energy_after_slope_reversal(self):
+        from os_physics.base_probes import _tail_motion
+        # Acceleration starts as sin(omega*t)/omega. Reverse the slope
+        # at pi/omega. The jerk jumps from -1 to -3, so the following
+        # quarter-cycle attains the acceleration bound exactly.
+        omega = 1000.
+        h = np.pi/omega
+        times = np.array([0., h, 2*h])
+        values = np.array([[0.], [h], [0.]])
+        result = _tail_motion(np.array([[0., 2*h]]), times, values,
+                              np.array([omega**2]), np.zeros(1), np.ones(1))
+        self.assertAlmostEqual(result["acceleration_m_s2"], 3/omega)
+        self.assertAlmostEqual(result["speed_m_s"], 4/omega**2)

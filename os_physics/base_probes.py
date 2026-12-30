@@ -78,6 +78,16 @@ def _tail_motion(windows, times, force, square, decay, projection):
     variation = abs(force[0])+abs(np.diff(force, axis=0)).sum(axis=0)
     speed = np.minimum(impulse, variation/omega)
     acceleration = np.minimum(variation, peak+(decay+omega)*impulse)
+    # Between drive knots q'' is a free oscillator. Its derivative jumps
+    # by exactly the force slope jump, while q'' stays continuous.
+    slopes = np.diff(force, axis=0)/np.diff(times)[:, None]
+    jerk = np.hypot(omega*force[0], slopes[0]-decay*force[0])
+    jerk += abs(np.diff(slopes, axis=0)).sum(axis=0)
+    acceleration = np.minimum(acceleration, jerk/omega)
+    # Bound q' through F'=q'''+d q''+omega² q'. Keep the joint energy
+    # constraint on (q''', omega q'') as well as separate estimates.
+    pair = np.minimum(jerk+decay*acceleration, jerk*np.hypot(1., decay/omega))
+    speed = np.minimum(speed, (abs(slopes).max(axis=0)+pair)/square)
     displacement = np.minimum(impulse/omega, (peak+acceleration+decay*speed)/square)
     # Either integrate the velocity against a linear gate weight or
     # divide the difference of a gate mean and endpoint by the width.
