@@ -3280,3 +3280,25 @@ or establish an error bound. Off-diagonal cases are diagnostic.
 八段总变化 +8.06044、+8.06075 µK。1080 点两历史 y 力相对冻结平衡
 分别差 +7.685 和 −8.671 mN。非对角仅作诊断，合成差异含先前网格与
 载荷影响，未隔离纯插值误差，未给出误差上界。
+
+#### Round trip / 同源往返
+
+`python -m benchmarks.shoe_strip_roundtrip` uses only one n=2
+trajectory. Coarsen prior temperatures to n=1 by capacity averaging
+and sample pressure and trial shear at shared vertices. Prolong back
+to n=2. Compare original and transferred histories by row (thermal)
+and column (mechanical) in the same final 1 ms and 1 mm gate.
+
+With eight bins and 1008 common points, the exposure falls from
+11.8410 to 3.3811 µK despite a coarse heat defect below 10⁻²⁰ J.
+The thermal contribution is −8.45968 µK, the mechanical contribution
+−0.182 nK and the interaction −0.007 nK. The y force differs from the
+frozen endpoint by −8.720 and −8.422 mN. This isolates a compression
+experiment, with no rebalancing or continuous accuracy guarantee.
+
+只用一条 n=2 轨迹。旧温升按热容加权平均至 n=1，压力和试剪力取共有
+顶点值，再插值回 n=2。行按温度、列按力学，比较原场与往返场，末
+1 ms、1 mm 同窗。八段 1008 点曝光从 11.8410 降至 3.3811 µK，尽管
+粗化热账差小于 10⁻²⁰ J。温度贡献 −8.45968 µK，力学 −0.182 nK，
+交互 −0.007 nK。两组 y 力相对冻结末态差 −8.720 与 −8.422 mN。
+合成压缩试验未重平衡，无连续精度保证。

@@ -2759,3 +2759,11 @@ the outer set. The profile constraints are synthetic assumptions.
 并保留峰值限制。该上限与残余珠载荷绝对值均随 p 非减，故用弱侧
 功率最大值求上界。只加均方根时余量 −165 nK，再限功率差为
 20、30 mW 时分别 +22、−59 nK。仅 20 mW 情形可分离，条件均为合成。
+
+`R, c = restriction(shape, factor, fine_capacity_J_K)` averages
+temperature using the transpose of P weighted by the positive fine
+capacities. Use the returned coarse capacities c = Pᵀc_fine.
+Thus R preserves constants and cᵀR = c_fineᵀ. Averaging smooths
+gradients, including affine ones. See the [round trip](surface_contact.md#round-trip--同源往返).
+限制矩阵按细网格热容加权平均，使用返回的粗网格热容，保存常量和
+总热量，但会平滑梯度，包括线性温度梯度。
