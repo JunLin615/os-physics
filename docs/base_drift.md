@@ -4561,3 +4561,92 @@ leave a failure. That bound on the rest is **not established**. At
 固定 p5 第 3–172 根、p7 第 3–2688 根的浮点回放值，加上校正双根。
 标称 A 行若其余合成向量误差小于 1.027 pm 则仍超限。尚未证得其余
 误差满足此限。提前 398.3 ns 时仅双根误差范围就已覆盖门槛。
+
+### Full modal defect at the cut / 截断点全谱残差
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+"$A" -Werror -m benchmarks.base_probe_rest ../basis-a.npz
+"$A" -Werror -m benchmarks.base_probe_rest ../basis-c.npz
+"$A" -Werror -m unittest test_base_probe_rest test_base_probe_pair_time test_base_probe_gap
+```
+
+Use both archives as trial solutions on A's stored-precision matrices.
+Target the **exact first 172 modes at p5 versus all p7 modes** at the
+same fourth-pulse inputs as above. Recompute from scratch here, without
+adding the previous pair allowance. Use the original squared frequencies
+λ and computed modal load knots g. Integrate each trial oscillator under
+linear ramps, lag and mean via distinct pole residues with 35-decimal
+mpmath intervals. Use the exact damping law 20+λ/10000. No step
+discretization. Assume outward interval operations (including elementary
+functions), normal round-to-nearest dot arithmetic without overflow, gradual
+underflow and at least 64 significant bits for extended operations. This
+is a numerical enclosure conditional on these assumptions.
+
+1. Let X=M^(1/2)V and A=M^(−1/2)KM^(−1/2). For each column form
+   zᵢ ≥ ‖AXᵢ−λᵢXᵢ‖ by applying the dual mass norm to KVᵢ−λᵢMVᵢ.
+   Verify M≥10⁻⁶I with shifted rational pivots. Check a bidiagonal
+   factor L along the chains to 10⁻¹⁴ per entry in LLᵀ, so
+   LLᵀ≤(1+10⁻⁷)M. Bound the dual norm by 1.000001 times the norm
+   of the forward solve plus its absolute input error envelope, and
+   1001 times the norm of the checked back residual. For sparse dots
+   of length d≤4096 use (d+1)1.2×10⁻¹⁹ times the absolute product
+   plus 10⁻³⁰⁰, covering γ₂d. The forward error envelope uses positive
+   sums and divisions by the diagonal. The 1.000001 factor also covers
+   rounding along the chains and norm reductions.
+2. Check max entry of XᵀX−I below 10⁻⁶ numerically. For n≤2688 the
+   two binary64 products add <10⁻⁴ in Frobenius norm by
+   (2γ₂ₙ+γ₂ₙ²)‖V‖²_F ‖|M|‖₂ with measured factors below 3×10⁶ and 10.
+   Thus σmin(X)>0.5. Require ‖z‖₂<0.1. For any cut j the projection
+   of the first j columns onto eigenvalues above λⱼ+1 has norm <0.1
+   by residual expansion. The complementary projection must have rank j.
+   Applying the reversed argument gives every ordered eigenvalue within
+   1 s⁻², in particular A≥4000I. At the selected cut, divide each zᵢ
+   by the distance to the nearest opposite-side interval. The resulting
+   wrong-side column bounds times |gᵢ| sum to the leakage allowance.
+   Add the dual norm of the full load defect F−MVg. Both terms use the
+   largest knot value by convexity.
+3. A residual column multiplies qᵢ+qᵢ′/10000. Decompose each ramp into
+   steps of total variation |Δgᵢ|. At age t a unit step gives displacement
+   ≤min(t²/2,2/λᵢ) and speed ≤min(t,1/√λᵢ) from passive impulse and static
+   step energies. Integrate these bounds from each ramp start to 28 ms
+   and sum with zᵢ. Zero initial error and passive energy then bound
+   displacement in stiffness norm by this impulse plus 28 ms times the
+   load allowances. Lag and averaging do not increase the bound. Check
+   read compliance ‖l‖_{K⁻¹}<0.02 via Kh≈l, using ‖h‖_K plus the dual
+   mass residual divided by 63. Use 0.02001 per axis for slack in
+   nonnegative sums. Combine the two axis boxes with rational arithmetic.
+
+仍用第四次已读输入，目标为 A 双精度矩阵精确的 p5 前 172 根相对 p7
+全谱。两份档案仅作试探解，原角频率平方及计算载荷结点重新独立推进，
+不叠加上节双根余量。按不同极点留数和 35 位 mpmath 区间计算线性斜坡、
+滞后、曝光。阻尼律同上。条件为区间初等运算向外覆盖，点积普通最近
+舍入、无溢出、渐进下溢，扩展运算至少 64 位有效二进制数字。
+
+1. 沿质量链有理消元验证 M≥10⁻⁶I。验双对角因子逐项残差后，以前代解、
+   输入误差绝对包络及回代残差控制质量逆范数。稀疏点积和三项安全余量
+   如上。逐模态得质量坐标下残差上界 zᵢ。
+2. 质量 Gram 误差保证全基最小奇异值大于一半，残差合范数小于 0.1。
+   将前 j 列投至高于第 j 个原值加一的谱空间，其范数不足 0.1，故补投影
+   秩为 j。反向同理，每根与原值相差不超过 1 s⁻²。按到截断点对侧区间
+   的距离约束各列泄漏，乘载荷绝对值求和，再加全谱载荷缺失，取最大结点。
+3. 逐段按总变差叠加单位阶跃，积分上列位移与速度界至 28 ms。模态残差、
+   泄漏和缺失载荷的总冲量控制刚度范数误差。滞后和求均值不放大。按
+   静力解与残差检查测区柔度，每轴采用 0.02001 留舍入余量。最终以有理数
+   合并两轴范围。
+
+| Trial 试探 | Per axis p5 / p7 每轴上界 pm | Nominal norm 标称范数 nm | 398.3 ns early 提前 nm |
+|---|---:|---:|---:|
+| A | .02611 / .10278 | [10.001118, 10.001478] | [9.999820, 10.000180] |
+| C | .05198 / .21107 | [10.000932, 10.001665] | [9.999634, 10.000367] |
+
+Both nominal intervals lie above 10 nm. In the A row, modes after the
+first pair contribute at most .00580 and .02604 pm per axis respectively
+to the modal equation allowances. Cut leakage costs under .00019 pm.
+The shifted case remains unresolved. Neither replay covers assembly
+roundoff relative to ideal material integrals, continuum error, or an
+independent experiment.
+
+两档均支持固定矩阵标称超限。A 档后续根的方程残差每轴分别至多
+.00580、.02604 pm，截断泄漏不足 .00019 pm。提前后仍未决。未覆盖
+矩阵相对理想积分的组装舍入、连续体误差或独立实验。
