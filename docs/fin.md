@@ -766,3 +766,73 @@ would give [−0.38243,−0.29612] K. This uses a hypothetical calibration.
 最优分配使重心恰好落在边界，达到线性项给出的界。此步用有理数，
 镜像温度仍未计浮点和小散热近似误差。合成标定例 5 至 10 秒温差约
 [−0.37555,−0.30304] K，分开取界则为 [−0.38243,−0.29612] K。
+
+### Quantised thermal histories / 量化温度历程
+
+`os-physics examples/fin_quantum.json --fields contrasts/2`
+
+In fin_sensor, quantum_K specifies a full nearest-rounding step at
+each near sample. Actual values may vary by half a step in either
+direction. Interpolate **those same** uncertain knots linearly. This
+assumes a calibrated conversion to kelvins with no clipping. It does
+not model stale updates, independent interpolation error or thermal
+lag. A separate near_error_K adds a continuous uniform error budget.
+
+For a signed far contrast, fin_pair now accepts knot_weights (one row
+of sample weights per contrast). Each knot_sensitivities row is the
+derivative of that contrast with respect to the near knots for the
+truncated kernel. The direct path transposes each segment integral.
+On clock_Hz grids convolve the reversed contrast with the ramp
+response, difference at consecutive knot ticks to price slope changes,
+then transpose the slopes. Include the initial step separately.
+
+For fixed masses sum the bin derivatives before taking the one-norm
+and multiplying by half the quantum. This is knot_radius_K. If the
+masses can vary, use a sum of the individual one-norms weighted by
+the common profile. At the returned optimum the excess over using the
+same knot errors everywhere is profile_relaxation_K. This upper bounds
+how much the relaxed choice of signs costs for that objective. Include
+a separate image allowance for the unknown perturbation via the
+per-sample image_fraction times half the quantum. All contributions
+are included in radius_K. The synthetic 0.1 K step gives a radius of
+5.824 mK for the 7 to 8 s change versus 32.711 mK adding the two
+radii. Roundoff is excluded.
+
+quantum_K 为近端最近舍入的完整步长，逐点允许半步误差，真实折线
+通过同一组扰动后的节点。假设换算到开尔文且不饱和，不含漏更、滞后
+或另加的插值误差。near_error_K 可另加全程误差。fin_pair 给定
+knot_weights 后返回截断核的节点灵敏度。直接算法逐段转置，等距网格
+将逆序系数与斜坡响应卷积，在节点处差分后转置斜率，另计初始阶跃。
+
+各段份额固定时先按份额合并灵敏度，再取一范数乘半步长。份额未知时
+对各段分别取范数后加权。返回的极值分布上两者之差是放松误差符号
+的代价上限。扰动的镜像截断误差按 image_fraction 另计，均已包含
+在 radius_K 内。合成例 0.1 K 量化下，7 至 8 秒温差半径约 5.824 毫
+开尔文，分别相加则为 32.711 毫开尔文。未计舍入计算误差。
+
+For histories already expressed as ambient plus changes from the first
+printed value, set subtract_initial=true. The same unknown initial rounding
+is subtracted at every knot. Subtract the sum of the sensitivities from
+the initial coefficient before taking absolute values. The initial change
+is then exactly zero. Use a full quantum in the image allowance.
+
+```sh
+python -Werror -m benchmarks.fin_quantum ../50ss1.csv ../50ss2.csv
+python -Werror -m benchmarks.fin_quantum ../50ss1.csv ../50ss2.csv --emit | os-physics - --fields contrasts/2
+```
+
+Repeat the long-history assumptions above for the two scored near traces
+with a 4 mm far span, giving the upstream and downstream halves 55% and
+45% of the response. Assume only 0.01 K display rounding. From 20 to
+20.2 s the calculated changes including rounding are [15.629,15.837]
+and [15.480,15.688] mK rounded outward. The radius is about 0.1033 mK
+versus 7.5212 mK adding the separate radii. These conditional predictions
+use no far observations. They leave the original failures unchanged.
+
+若近端输入已是环境温度加上相对首个显示值的变化，则置
+subtract_initial=true。初始系数减去灵敏度总和后再取绝对值，
+镜像误差用完整量化步长。沿用前述两条已评分记录近端历程与理想
+5 Hz 时钟，远端 4 毫米分两半，分别占 55% 和 45%。只假定 0.01 K
+显示舍入。20 至 20.2 秒计算温差分别为 [15.629,15.837] 和
+[15.480,15.688] 毫开尔文，半径约 0.1033 毫开尔文，分别相加
+约 7.5212 毫开尔文。未取远端读数评分，原失败保留。

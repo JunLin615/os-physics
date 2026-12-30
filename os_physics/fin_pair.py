@@ -32,7 +32,7 @@ def _steady(length, centres, a, r, mu):
 
 def solve(*, times_s, near_K, ambient_K, length_m, position_m, near_width_m,
           far_width_m, diffusivity_m2_s, loss_per_s, near_error_K=0.,
-          tip_pairs=4, width_pairs=32, clock_Hz=None, compare_point=False):
+          tip_pairs=4, width_pairs=32, clock_Hz=None, compare_point=False, knot_weights=None):
     """Linear near mean history, rod initially at ambient, no downstream forcing."""
     if type(compare_point) is not bool:
         raise ValueError("compare_point must be boolean")
@@ -66,6 +66,12 @@ def solve(*, times_s, near_K, ambient_K, length_m, position_m, near_width_m,
             moment += scale*p
         return mass/count, moment/count
 
+    if knot_weights is not None:
+        queries = np.asarray(knot_weights,float)
+        if (queries.ndim!=2 or not len(queries) or queries.shape[1]!=len(t)
+                or not np.isfinite(queries).all()):
+            raise ValueError("give finite contrast rows matching the near sample count")
+        gradients = np.zeros_like(queries)
     if clock_Hz is None:
         output = np.zeros_like(t)
         for i, end in enumerate(t[1:],1):
@@ -73,6 +79,12 @@ def solve(*, times_s, near_K, ambient_K, length_m, position_m, near_width_m,
             mass, moment = kernel(age)
             dm = -np.diff(mass)
             output[i] = source[1:i+1]@dm + slope[:i]@(age[1:]*dm+np.diff(moment))
+            if knot_weights is not None:
+                # Right-end value plus the slope correction on each segment.
+                right = (age[1:]*dm+np.diff(moment))/np.diff(t[:i+1])
+                column = queries[:,i,None]
+                gradients[:,:i] -= column*right
+                gradients[:,1:i+1] += column*(dm+right)
     else:
         from scipy.signal import fftconvolve
 
@@ -87,6 +99,25 @@ def solve(*, times_s, near_K, ambient_K, length_m, position_m, near_width_m,
         jumps[ticks[:-1]] = np.diff(np.diff(source)*clock_Hz/np.diff(ticks),prepend=0.)
         output = source[0]*mass[ticks]+fftconvolve(jumps,grid*mass-moment)[ticks]
         output[0] = 0.
+        if knot_weights is not None:
+            # Reverse the convolution, then transpose the slope jumps
+            # and finally the conversion from knot values to slopes.
+            for q,grad in zip(queries,gradients):
+                used = np.flatnonzero(q)
+                if not len(used) or used[-1]==0:
+                    continue
+                last = used[-1]
+                knots = ticks[:last+1]
+                n = knots[-1]+1
+                samples = np.zeros(n)
+                samples[knots] = q[:last+1]
+                response = grid[:n]*mass[:n]-moment[:n]
+                adj = fftconvolve(samples[::-1],response)[:n][::-1]
+                adj[-1] = 0.
+                ramp = -np.diff(adj[knots])*clock_Hz/np.diff(knots)
+                grad[0] = q[:last+1]@mass[knots]
+                grad[:last] -= ramp
+                grad[1:last+1] += ramp
     mu = math.sqrt(gamma/alpha)
     gain = _steady(L,centres,a,r,mu)
     # Omitted factors are delayed by loss kernels of distance 2*shift.
@@ -105,6 +136,9 @@ def solve(*, times_s, near_K, ambient_K, length_m, position_m, near_width_m,
     radius[1:] += gain*near_error_K
     result = dict(far_K=(ambient_K+output).tolist(), rise_K=output.tolist(), steady_gain=gain,
                   far_subspans=count, image_radius_K=tail.tolist(), radius_K=radius.tolist())
+    if knot_weights is not None:
+        result.update(knot_sensitivities=gradients.tolist(),
+                      image_fraction=np.r_[0.,gain*factor].tolist())
     if compare_point:
         result["point_comparison"] = _comparison(
             t,source,output,tail,gain,L,d,a,b,centres,alpha,gamma,tip_pairs,clock_Hz,near_error_K)

@@ -62,7 +62,8 @@ def _support(bins, centroid, values):
 
 def solve(*, times_s, near_K, ambient_K, length_m, near_width_m, far_bins,
           diffusivity_m2_s, loss_per_s, contrasts, centroid_m=None,
-          near_error_K=0., tip_pairs=4, width_pairs=32, clock_Hz=None):
+          near_error_K=0., tip_pairs=4, width_pairs=32, clock_Hz=None, quantum_K=0.,
+          subtract_initial=False):
     """Use [left_m,right_m,min_mass,max_mass] bins and rows of signed sample weights."""
     if not isinstance(far_bins,list) or not far_bins or not isinstance(contrasts,list) or not contrasts:
         raise ValueError("need at least one far sensor bin and one contrast")
@@ -90,6 +91,13 @@ def solve(*, times_s, near_K, ambient_K, length_m, near_width_m, far_bins,
         if not isinstance(c,list) or len(c)!=len(times_s):
             raise ValueError("give one weight per time for each contrast")
         rows.append(list(map(_number,c)))
+    half = _number(quantum_K)/2
+    if type(subtract_initial) is not bool or (subtract_initial and
+            (not half or not len(near_K) or near_K[0]!=ambient_K)):
+        raise ValueError("subtract_initial requires rounded changes starting at ambient")
+    half_interval = 2*half if subtract_initial else half
+    if half<0 or (half and any(_number(v)<=half_interval for v in near_K)):
+        raise ValueError("need nonnegative quantum and strictly positive knot intervals")
     costs = [[] for c in rows]
     for (x,_,_),bin_ in zip(bins,far_bins):
         width = _number(bin_[1])-_number(bin_[0])
@@ -97,17 +105,39 @@ def solve(*, times_s, near_K, ambient_K, length_m, near_width_m, far_bins,
                        position_m=float(x),near_width_m=near_width_m,far_width_m=float(width),
                        diffusivity_m2_s=diffusivity_m2_s,loss_per_s=loss_per_s,
                        near_error_K=near_error_K,tip_pairs=tip_pairs,width_pairs=width_pairs,
-                       clock_Hz=clock_Hz)
+                       clock_Hz=clock_Hz,knot_weights=contrasts if half else None)
         signal = list(map(F,data["far_K"]))
         radius = list(map(F,data["radius_K"]))
-        for cost,c in zip(costs,rows):
-            cost.append((_dot(c,signal),_dot(map(abs,c),radius)))
+        for i,(cost,c) in enumerate(zip(costs,rows)):
+            bound = _dot(map(abs,c),radius)
+            coefficients = []
+            if half:
+                bound += half_interval*_dot(map(abs,c),map(F,data["image_fraction"]))
+                coefficients = [half*F(v) for v in data["knot_sensitivities"][i]]
+                if subtract_initial:
+                    coefficients[0] -= sum(coefficients)
+            cost.append((_dot(c,signal),bound,coefficients))
     result = []
     for cost in costs:
         record = {}
+        columns = list(zip(*(a for _,_,a in cost)))
+        fixed = all(a==b for _,a,b in bins)
+        # With an exactly known profile, combine the contributions
+        # BEFORE taking absolute values. Otherwise use a convex upper
+        # bound with one set of mass variables for the whole contrast.
+        if fixed:
+            shared = sum(abs(_dot(col,[a for _,a,b in bins])) for col in columns)
+            charges = [shared]*len(bins)
+        else:
+            charges = [sum(map(abs,a)) for _,_,a in cost]
+        radii = [e+debit for (_,e,_),debit in zip(cost,charges)]
         for sign,key in [(-1,"lower"),(1,"upper")]:
-            price,mass = _support(bins,centroid,[sign*v+e for v,e in cost])
+            price,mass = _support(bins,centroid,[sign*v+e for (v,_,_),e in zip(cost,radii)])
             record[key] = dict(value_K=float(sign*price),mass=list(map(str,mass)),
-                               radius_K=float(_dot(mass,[e for _,e in cost])))
+                               radius_K=float(_dot(mass,radii)))
+            if half:
+                common = sum(abs(_dot(col,mass)) for col in columns)
+                record[key].update(knot_radius_K=float(common),
+                                   profile_relaxation_K=float(_dot(mass,charges)-common))
         result.append(record)
     return dict(contrasts=result)
