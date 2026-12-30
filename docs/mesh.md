@@ -2063,3 +2063,40 @@ A nonpositive deficit does not recover the original optimum.
 减去剩余脉冲允许半径。正值仅证明指定时序和余量模型下不相容。
 缺少 `budget_incompatible` 表示第二次亦未获可验证基。非正缺口不能
 代替原目标最优值。
+
+### Local timing sensitivity of a pulse deficit / 脉冲缺口的局部时序敏感性
+
+```sh
+python -m benchmarks.panel_joint_readout ../shared.json ../a-pulse.json ../b-pulse.json --sample 0 --offset .00005 --neighborhood 5e-8 5e-8 1e-5 5e-8 1e-6
+```
+
+Start with nominal calibration tables and no reserves. After a failed
+fit and verified second LP, allow perturbations to **reduce** its deficit.
+The five radii are lag, cutoff, jump and sample shifts (s), then absolute
+step error (K). Assume a causal unfiltered step of slope in [0,M] and a
+first-order filter of lag τ. For unit exponential X, its pulse output
+is the mean of the unfiltered pulse at t−τX. The unfiltered pulse has
+slope magnitude at most M times the larger gain, so a lag shift costs
+at most this slope times |Δτ| since E[X]=1. The same factor applies to
+cutoff and sampling. The jump shift costs at most M times the gain change
+cap times |Δjump|. Add the three-coefficient step cost. Every prediction
+moves by at most this total, hence half the largest spread can fall by
+at most the same amount even when all nuisance parameters are refitted.
+
+The 17.915 µK example retains 3.254 µK after these allowances. Conditional
+on the assumed step errors and slopes, this excludes common readings only
+within the specified neighborhood intersected with admissible timings.
+Calibration kernel errors remain outside this comparison. A nonpositive
+remainder leaves overlap unresolved. No continuum accuracy is certified.
+
+从未扣除余量的标称标定表起算。联合拟合失败且第二个线性规划复核成功后，
+允许扰动**减小**缺口。五项半径依次为滞后、停热、跳变、采样移动量（秒）
+及阶跃绝对误差（K）。假设因果未滤波阶跃斜率在 [0,M] 内，令 X 服从
+单位指数分布，一阶滞后 τ 的输出等于未滤波脉冲在 t−τX 的期望。脉冲
+斜率绝对值至多为 M 乘较大增益，因 E[X]=1，滞后变化、停热及采样均可
+按该斜率计费。跳变移动量乘 M 和增益变化上限，再加三项阶跃误差代价。
+每个预测最多移动上述总量，即使重新拟合，最大极差的一半也至多减少该量。
+
+本例 17.915 µK 缺口扣除扰动后仍余 3.254 µK。仅在给定阶跃误差及斜率
+假设下，排除指定邻域与允许时序交集内的共同读数。标定热核误差未计入，
+非正余量仍未决，未认证连续体精度。
