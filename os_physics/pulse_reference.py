@@ -258,9 +258,16 @@ def mode_reference(capacity_J_K, conductance_W_K, initial_rise_K, duration_s,
 def mode_history(capacity, initial, segments, spec):
     """Propagate one energy mode after thermal_pulses validation.
 
-    Each segment has its own pulse densities independent of prior segments.
+    By default each segment has its own densities independent of prior segments.
     Positive scalar decay propagators preserve the ordering of initial energy.
     """
+    if isinstance(spec, dict) and "shared_history" in spec:
+        from ._shared_pulse import history as shared_history
+        if set(spec) != {"weights", "shared_history"} or spec["shared_history"] is not True:
+            raise ValueError("use shared_history=true with weights alone")
+        weights = tuple(map(_number, spec["weights"]))
+        independent = mode_history(capacity, initial, segments, dict(weights=weights, shared=True))
+        return shared_history(capacity, initial, segments, weights, independent)
     if not isinstance(spec,dict) or "weights" not in spec or set(spec)-{"weights","shared"}:
         raise ValueError("supply mode weights and optional shared flag")
     a = tuple(map(_number,spec["weights"]))

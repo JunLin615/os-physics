@@ -1168,3 +1168,38 @@ shared（默认假）。每段都须满足左侧等式，速率可变。共用�
 10、10、13 J。末段最后 2 J 在右端注入，故该段积分为 11 J s。
 共用波形时末段有符号热量为 1−2 exp(−1.5) J，独立时约为
 0.54925–0.55823 J。仅给边际范围，不含组装误差。
+
+### One repeated pulse shape across switches / 切换前后共用脉冲形状
+
+```sh
+python -Werror -m os_physics examples/shared_history.json --fields mode_references
+```
+
+For one exact left mode use shared_history=true alongside weights.
+All finite pulses then use one normalized density in time relative to
+their own centroid. Relative supports and ceilings must match exactly.
+Instantaneous loads remain fixed. The older shared=true ties only
+pulses in the same segment. The two flags are mutually exclusive.
+
+On relative support [a,b] keep coefficients of exp(k(x−b)) for each
+decay rate k. Propagate previous coefficients through each switch and
+sum signed contributions at the same rate. Zero-rate affine terms use
+the fixed mean. For a combined kernel f enclose its curvature on 16
+equal panels and take global limits L and U. Apply the centered and
+edge-loaded density comparisons to both convex functions
+f−Lx²/2 and Ux²/2−f. Intersect with the independent-segment enclosure.
+This brackets each reading separately even across an inflection.
+Sharpness is not guaranteed. The synthetic example narrows final energy
+from about [0.05286,0.06420] to [0.05687,0.06018] J. The second
+segment integral does not tighten. Only the projected observable is
+checked. Matrix and model errors are excluded.
+
+在精确左模态 weights 旁设置 shared_history=true，要求所有有限时宽脉冲
+相对各自重心的支持与速率上限完全一致，共用归一化密度。瞬时源固定。
+原 shared=true 仅段内共用，两选项互斥。
+
+逐衰减率保存上式指数核系数，切换时传播并合并同速率有符号项。零速率
+仿射项直接用固定均值。将相对支持等分十六份包住组合核曲率，取全局上下界。
+对上述两个凸函数用居中与两端加热界，再与各段独立范围求交。即使曲率
+换号也逐读数包围，未保证最紧。合成例末能量范围收窄，第二段积分不变。
+只检查指定投影，未计矩阵与模型误差。
