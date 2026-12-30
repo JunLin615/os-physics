@@ -955,3 +955,26 @@ This local test omits transport delay, motion and nonlinear excursions.
 25% 时三支最大线性增长率约 −74.57、+73.44、−275.97 s⁻¹。给定合成热容
 和瞬时光学响应，仅表示该离散模型的小扰动行为。超出材料范围的采样点单列。
 粗扫描可漏根，未核定根数、光学时延或大扰动稳定性。
+
+### Perturb a steady branch / 热平衡扰动
+
+```sh
+python -m benchmarks.feedback_transient
+python -m benchmarks.feedback_transient --share .75
+python -m benchmarks.feedback_transient --max-step-s .25
+```
+
+Keep the two-ray power split fixed for 250 ms. Start each free temperature
+1 mK above or below its equilibrium value. The same single-film Fresnel
+formula updates absorbed watts throughout. Integrate the three free thermal
+coordinates and absorbed and bath energies with Radau and DOP853. For
+consistent capacity the heat removed at the fixed node equals the incoming
+conduction minus the fixed row of C times the temperature rate. Compare
+both methods at five samples. A trial stage outside the temperature range
+leaves the calculation unresolved even if a smaller step could succeed.
+
+合成双光线算例保持功率分配 250 ms。三个自由节点均从平衡温度加或减
+1 mK 出发。对 25% 和 75% 分配的中支，负扰动向低温支演化，正扰动向
+高温支演化。热浴移热扣除固定节点对应的一致热容行贡献。最大步长
+1 ms 时两法五个时刻最大差约 0.135 µK，放宽到 250 ms 后显式试探越界，
+保留未决。只检查给定离散热容与瞬时光学模型，离散采样不约束全程误差。
