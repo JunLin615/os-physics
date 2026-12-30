@@ -346,3 +346,44 @@ admissible responses only. No floating-point or calibration-error bound.
 表中为温升减 0.4772665 K，单位 µK。光滑级数截断半径低于 0.086 µK。
 十二种网格各自均把两标定点判在同侧，掩盖了光滑参照的异号。两个网格
 方向均可改变判定。这里只检验两组可行响应，未包络浮点或标定误差。
+
+### Cover the retained lag rectangles / 覆盖保留的滞后矩形
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.panel_lag_cover --nx 128 256 512 1024 --ny 20 40 80
+```
+
+Keep all four feasible and four unresolved rectangles from the
+six-level synthetic calibration cover. Use the same scaled lag
+at both edges of the pulse and in both spectra. At each lag endpoint
+form the grid-minus-smooth difference before bounding variation.
+For each unit modal pulse in [0,1], the normalized exponential
+filter has a second log-lag derivative with zero integral and L¹ norm
+at most six. The filtered pulse therefore has curvature at most
+three in log lag. For a log interval width h add 3h²/8 times the
+sum of absolute modal amplitudes of both spectra, then account for
+the smooth tail once. See shared_K. For independent_K subtract
+separate bands within each rectangle before taking the hull.
+
+保留六级合成标定中的四个可行、四个未决矩形。在脉冲两边沿和两种谱
+中使用同一个缩放后的滞后。先在滞后端点取分格减光滑，再限制变化。
+归一化指数核对数滞后二阶导数积分为零，绝对积分不超过六，故对
+[0,1] 内的单位模态脉冲，滤波后对数滞后曲率绝对值不超过三。
+对数区间宽 h 时，加入 3h²/8 乘两谱的模态幅值绝对和，光滑截断
+再加一次。结果见 shared_K。independent_K 在每个矩形内对独立带
+作差再取包络。
+
+The smooth margin relative to the same limit lies in [−0.558,+0.545]
+µK. Grid margins on 512×20 and 512×40 lie in [−20.481,−19.560]
+and [+103.421,+104.342] µK. All twelve grids have definite signs
+over the retained set, three below and nine above. On 1024×40 the
+signed grid error narrows from [−7.123,−6.254] µK to [−6.899,−6.479]
+µK by sharing the lags. The cover includes unverified combinations.
+These bounds exclude rounding and model error.
+
+沿用同一门槛，光滑余量在 [−0.558,+0.545] µK 内。512×20 和
+512×40 的分格余量分别在 [−20.481,−19.560]、[+103.421,+104.342]
+µK 内。十二个网格在保留集合上均定号，三负九正。1024×40 时共用
+滞后使分格差包络从 [−7.123,−6.254] 收紧至 [−6.899,−6.479] µK。
+保留集合含未核实组合。未计舍入与模型误差。
