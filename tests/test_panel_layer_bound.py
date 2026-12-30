@@ -31,3 +31,23 @@ class LayerBound(unittest.TestCase):
                     self.assertGreater(high, actual)
         with self.assertRaises(ValueError):
             bracket(16, 7, 8, 0)
+
+    def test_graded_against_solver(self):
+        from benchmarks.panel_layer_bound import schedule
+        from benchmarks.panel_layer_pulse import pulse, solve
+        n = 8
+        request = pulse(12, 7, 4, n)
+        hot, cold = schedule(n, True)
+        request["times_s"] = np.r_[hot, .1+cold[1:]].tolist()
+        rows = solve(request)["grid_probes"]
+        for name, weight in (("half", 1.), ("strip", .5)):
+            row = rows[name]
+            actual = 1e6*(row["windows"][0]["mean_K"]-300.
+                          -row["grid_modal"]["windows"][0]["mean_rise_K"])
+            result = bracket(12, 7, 4, n, (weight, weight), 16, graded=True)
+            lo, hi = result["sampling_uK"]
+            self.assertLess(lo, actual)
+            self.assertGreater(hi, actual)
+            self.assertGreater(result["phase_absolute_upper_uK"], abs(actual))
+        with self.assertRaises(ValueError):
+            schedule(1, True)
