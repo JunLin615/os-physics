@@ -3,11 +3,59 @@ import math
 
 import numpy as np
 from scipy.integrate import solve_ivp
+from scipy.optimize import brentq
+
+
+def _detached_check(biot, time_scale, fraction, modes, onset):
+    """Bracket the first crossing using the positive detached mean deficit."""
+    if type(modes) is not int or modes < 1:
+        raise ValueError("reference_modes must be a positive integer")
+    result = dict(modes=modes, biot=biot)
+    if fraction == 0:
+        return dict(result, status="initial_touch", interval_s=[0., 0.])
+    if biot == 0 or fraction >= 1:
+        return dict(result, status="no_finite_touch")
+    terms = []
+    for n in range(modes):
+        a = n*math.pi
+        z = brentq(lambda u: u-math.atan2(biot, a+u), 0., math.pi/2,
+                   xtol=1e-100, maxiter=500)
+        mu = a+z
+        weight = 2*(math.sin(z)/mu)**2/(1+math.sin(z)*math.cos(z)/mu)
+        terms.append((weight, mu**2))
+    missing = max(0., 1-math.fsum(w for w, _ in terms))
+    next_rate = (modes*math.pi)**2
+    # Solve in units of the slowest time constant. The entire deficit
+    # decays at least as fast as that mode.
+    first = terms[0][1]
+    stop = -math.log1p(-fraction)
+    if not first or not math.isfinite(time_scale/first):
+        raise ArithmeticError("detached time scale outside numerical range")
+
+    def crossing(early):
+        def residual(u):
+            age = u/first
+            rise = math.fsum(-w*math.expm1(-rate*age) for w, rate in terms)
+            tail = missing if early else -missing*math.expm1(-next_rate*age)
+            return rise+tail-fraction
+        if residual(0.) >= 0:
+            return 0.
+        if residual(stop) <= 0:
+            return stop*time_scale/first
+        return brentq(residual, 0., stop, xtol=1e-100, maxiter=500)*time_scale/first
+
+    lo, hi = sorted([crossing(True), crossing(False)])
+    # The maximum inward flux is the initial bath flux.
+    lo = max(lo, min(hi, fraction*time_scale/biot))
+    result.update(status="finite_touch", interval_s=[lo, hi], omitted_weight=missing)
+    if onset is not None:
+        result["computed_minus_reference_s"] = [onset-hi, onset-lo]
+    return result
 
 
 def solve(*, source, length_m, area_m2, E_Pa, alpha_per_K, conductivity_W_mK,
           capacity_J_m3K, gap_m, stiffness_N_m3, background_W_m2K, slope_W_m2K_Pa,
-          initial_K, bath_K, times_s, cells, rtol=1e-8, method="BDF"):
+          initial_K, bath_K, times_s, cells, rtol=1e-8, method="BDF", reference_modes=None):
     """Insulated sides and base, free lateral motion, compression positive."""
     if not isinstance(source, str) or not source.strip():
         raise ValueError("describe the material and contact law source")
@@ -103,7 +151,12 @@ def solve(*, source, length_m, area_m2, E_Pa, alpha_per_K, conductivity_W_mK,
                          compression_N=p*area_m2, gap_m=max(0., gap_m-travel[-1]),
                          inward_W=flux*area_m2, inward_J=y[-1], sensible_J=stored,
                          reversible_inward_J=work, residual_J=stored-y[-1]-work))
-    return dict(source=source, method=method, rtol=rtol, touch_s=onset, history=rows,
+    result = dict(source=source, method=method, rtol=rtol, touch_s=onset, history=rows,
                 centres_m=((np.arange(cells)+.5)*dx).tolist(),
                 edges_m=np.linspace(0., length_m, cells+1).tolist(),
                 evaluations=sum(r.nfev for r in (free, contact) if r is not None))
+    if reference_modes is not None:
+        result["detached"] = _detached_check(
+            background_W_m2K*length_m/conductivity_W_mK,
+            length_m**2*capacity_J_m3K/conductivity_W_mK, threshold/delta, reference_modes, onset)
+    return result

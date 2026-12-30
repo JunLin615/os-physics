@@ -63,3 +63,36 @@ its own spatial error across touch. No general error bound is implied.
 0.417 纳米，未达示例 0.2 纳米目标，128 格达到。独立热流积分 2048 步
 给出 6 秒末力约 187.07450 牛。只从首触起算的分格对照用解析首触，
 本模型从冷态保留离散误差。均为合成结果，无通用误差上界。
+
+## Does the grid shift first touch? / 网格会推迟首触吗？
+
+```sh
+os-physics examples/axial_stop.json --fields touch_s,detached
+```
+
+Set optional reference_modes to a positive integer for the detached
+continuum check. Use the same initial and bath temperatures, clearance,
+axial expansion and thermal data as the cell calculation. The result
+continues the constant bath beyond the last output if necessary.
+For zero gap the result reports initial touch. For positive clearance,
+zero background or insufficient free expansion at equilibrium gives
+no finite touch. The cell history remains unchanged.
+
+Let Bi = hL/k, Fo = kt/(CL²), f = gap/(αL(Tbath−Tinitial)). Use the
+[cosine deficit series](reproduce.md#is-the-contact-physical--连续体是否接触)
+with roots of μ tan μ = Bi. The omitted positive weight equals one
+minus the retained sum. For N terms multiply that weight by zero and
+by exp(−N²π² Fo) to bracket the missing deficit. Invert each monotone
+curve. The initial flux bound Fo ≥ f/Bi also applies at touch.
+The interval covers series truncation only. Roots, weights and
+subtraction use floating arithmetic. Numerically coincident endpoints
+do not imply exact time. Three terms here give 3.812598–3.812666 s.
+With eight, the 64-cell prediction is about 1.074 ms late.
+computed_minus_reference_s appears only for a detected finite crossing.
+
+可选 reference_modes 为正整数，用同一几何、热学及间隙参数检查连续体
+首触，不修改分格结果。参考解假定恒浴可延续到末输出之后。零间隙为
+初始接触；正间隙下若背景热导为零或平衡自由伸长不足，则无有限首触。
+余弦级数余权等于一减已保留权重和。按上式限制遗漏温差，分别反解单调
+曲线，另按初始最大入热限制最早时刻。三项为 3.812598–3.812666 秒，
+八项显示 64 格约晚 1.074 毫秒。只计截断，不含浮点或求根误差。
