@@ -7,7 +7,7 @@ from scipy.linalg import eigh
 
 from .base_critical import support
 from .base_factor import Elastic, _weights, real
-from .base_gate_rate import follow_rate
+from .base_gate_rate import follow_rate, gate_ends
 from .base_hex import _trace, assemble
 from .base_matrix import taylor
 from .base_rates import bound
@@ -61,21 +61,23 @@ def partition(histories, widths, guard_rad_s, bins, ppm):
         knots = np.r_[a[a < .0105], .0105, b[b > .0105]]
         fixed = bound(knots, first, second=second, ppm=ppm, middle_ppm=(low, high),
                       include_axes=True)
-        row = follow_rate(fixed, histories, widths, guard_rad_s, rate_interval=(low, high))
+        row = follow_rate(fixed, histories, widths, guard_rad_s, rate_interval=(low, high), cross=True)
         row["middle_ppm"] = [low, high]
         for name in ("minimum", "maximum"):
             for key in ("offset_s", "rates_ppm", "samples_s"):
                 row[name][key] = fixed[name][key]
         row["axes"] = fixed["axes"]
-        for axis, channel, (_, integral), width in zip(
-                row["axes"], row["channels"], histories, widths, strict=True):
+        for index, (axis, channel, (_, integral), width) in enumerate(zip(
+                row["axes"], row["channels"], histories, widths, strict=True)):
             axis["fixed_three_offsets_rad"] = axis.pop("three_offsets_rad")
             dw = channel["allowance_rad"]
             for key in ("minimum", "maximum"):
                 point = axis[key]
                 t = point["sample_s"]
-                w = width*(1+point["rates_ppm"][1]*1e-6)
-                a, b = integral(np.array([t-w/2, t+w/2]))
+                pair = gate_ends(index, t, width, point["rates_ppm"])
+                point["endpoints_s"] = pair.tolist()
+                w = pair[1]-pair[0]
+                a, b = integral(pair)
                 lo, hi = point["range_rad"]
                 point.update(range_rad=[lo-dw, hi+dw], witness_rad=float((b-a)/w), width_s=w)
         rows.append(row)
@@ -124,7 +126,7 @@ def study(divisions=2, transverse=None, widths_s=(.00025, .00025), time_guard_ra
     knots = np.r_[a[a < .0105], .0105, b[b > .0105]]
     result = bound(knots, first, second=second)
     if rate_guard_rad_s is not None:
-        result["rate_gates"] = follow_rate(result, histories, widths, rate_guard_rad_s)
+        result["rate_gates"] = follow_rate(result, histories, widths, rate_guard_rad_s, cross=True)
         if rate_bins > 1:
             result["rate_partition"] = partition(histories, widths, rate_guard_rad_s,
                                                   rate_bins, result["ppm"])

@@ -4,11 +4,12 @@ import numpy as np
 from os_physics.polynomial_exposure import _basis
 
 
-def perturbation(knots, primitive, centers, width, epsilon, guard_rad_s):
+def perturbation(knots, primitive, centers, width, epsilon, guard_rad_s, *, extra_end_s=0.):
     """Bound a fractional width change on a continuous piecewise primitive."""
-    if not (0 < width < np.inf and 0 <= epsilon < 1 and 0 <= guard_rad_s < np.inf):
+    if not (0 < width < np.inf and 0 <= epsilon < 1 and 0 <= guard_rad_s < np.inf
+            and 0 <= extra_end_s < np.inf):
         raise ValueError("check gate width, rate and primitive coefficient guard")
-    a, b = np.asarray(centers)+np.array([-1, 1])*width*(1+epsilon)/2
+    a, b = np.asarray(centers)+np.array([-1, 1])*(width*(1+epsilon)/2+extra_end_s)
     if not knots[0] <= a < b <= knots[-1]:
         raise ValueError("gate exceeds history")
     # Include complete dense steps. Short clipped steps could inflate
@@ -30,15 +31,35 @@ def perturbation(knots, primitive, centers, width, epsilon, guard_rad_s):
     # Integrating u*J''(t+wu) over [-1/2,1/2] cancels any constant
     # curvature. Moving joins of J' add at most |jump|/(2w) each.
     allowance = epsilon*width*span/8-np.log1p(-epsilon)*jumps/2
+    # Extending or removing one end mixes the previous mean and a
+    # strip mean. Their difference is bounded by the range of J'.
+    slope_span = (slope+error[:, None]).max()-(slope-error[:, None]).min()
+    end_allowance = extra_end_s*slope_span/(width*(1-epsilon))
+    allowance += end_allowance
     if not np.isfinite(allowance):
         raise ArithmeticError("nonfinite duration allowance")
     return dict(panels=len(h), slope_jump_rad=float(jumps), curvature_span_rad_s=float(span),
-                allowance_rad=float(allowance))
+                allowance_rad=float(allowance), extra_end_s=float(extra_end_s),
+                end_allowance_rad=float(end_allowance))
 
 
-def follow_rate(report, histories, widths, guard_rad_s, *, rate_interval=None):
+def gate_ends(index, center, width, rates_ppm):
+    """Map a nominal gate relative to its already mapped trigger."""
+    if index not in (0, 1) or not 0 < width < .010:
+        raise ValueError("need channel 0 or 1 and nominal width under 10 ms")
+    x, y, z = rates_ppm
+    half = width*(1+y*1e-6)/2
+    start, stop = center-half, center+half
+    if index == 0:
+        start -= max(0., width/2-.0005)*(x-y)*1e-6
+    else:
+        stop += max(0., width/2-.0035)*(z-y)*1e-6
+    return np.array([start, stop])
+
+
+def follow_rate(report, histories, widths, guard_rad_s, *, rate_interval=None, cross=False):
     """Reuse feasible clock witnesses, bound missed extrema by width sensitivity."""
-    if np.any(widths > [.001, .007]):
+    if not cross and np.any(widths > [.001, .007]):
         raise ValueError("both nominal gates must lie inside the 6-18 ms rate segment")
     vertices = np.array(report["vertices_s"])
     epsilon = report["ppm"]*1e-6
@@ -48,20 +69,24 @@ def follow_rate(report, histories, widths, guard_rad_s, *, rate_interval=None):
         factor = 1+(low+high)*.5e-6
         reference = widths*factor
         epsilon = (high-low)*.5e-6/factor
-    rows = [perturbation(*history, [t.min(), t.max()], w, epsilon, guard_rad_s)
-            for history, w, t in zip(histories, reference, vertices.T, strict=True)]
+    # Adjacent rate errors differ by at most twice the global limit.
+    extra = np.maximum(0., widths/2-[.0005, .0035])*2e-6*report["ppm"]
+    rows = [perturbation(*history, [t.min(), t.max()], w, epsilon, guard_rad_s,
+                         extra_end_s=extension)
+            for history, w, t, extension in zip(histories, reference, vertices.T, extra, strict=True)]
     total = sum(r["allowance_rad"] for r in rows)
     result = dict(channels=rows, allowance_rad=total, guard_rad_s=guard_rad_s)
     for name in ("minimum", "maximum"):
         row = report[name]
-        # Both widths follow the middle clock segment at this witness.
-        factor = 1+row["rates_ppm"][1]*1e-6
-        gates = widths*factor
+        ends = [gate_ends(i, t, widths[i], row["rates_ppm"])
+                for i, t in enumerate(row["samples_s"])]
+        gates = [b-a for a, b in ends]
         values = []
-        for (_, integral), w, t in zip(histories, gates, row["samples_s"], strict=True):
-            left, right = integral(np.array([t-w/2, t+w/2]))
+        for (_, integral), w, pair in zip(histories, gates, ends, strict=True):
+            left, right = integral(pair)
             values.append((right-left)/w)
-        result[name] = dict(witness_rad=float(values[0]-values[1]), widths_s=gates.tolist())
+        result[name] = dict(witness_rad=float(values[0]-values[1]), widths_s=gates,
+                            endpoints_s=np.asarray(ends).tolist())
         # Two independent clocks need not use the same rate interval.
         prefixes = ("", "independent_") if rate_interval is None else ("",)
         for prefix in prefixes:
