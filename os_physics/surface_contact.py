@@ -406,6 +406,44 @@ def _chord_slip(previous, law, anchors, params):
     return slip
 
 
+def _reverse_turn(direction, change, cap, r):
+    """Dimensionless slip and work close to antiparallel motion and r=1."""
+    from fractions import Fraction
+    from scipy.integrate import quad
+    from scipy.special import expit
+
+    # 1-r can round to zero while contributing appreciably to work.
+    c = Fraction(float(cap))
+    difference = c*c-sum(Fraction(float(v))**2 for v in change)
+    bias = float(difference/(c*c))/(1+r)
+    unit = change/(r*cap)
+    ratio = np.linalg.norm(direction+unit)/np.linalg.norm(direction-unit)
+    if not ratio:
+        return max(0., bias), .5*max(0., bias)
+
+    # tanh passes through zero at x=turn. Split there and remove the
+    # largest exponential factor on each interval before quadrature.
+    turn = -np.log(ratio)/r
+
+    def integrate(f, end):
+        value, _, _, *failure = quad(f, 0., end, full_output=True, epsabs=1e-12, epsrel=1e-11)
+        if failure:
+            raise RuntimeError("reversal quadrature unresolved, refine contact steps")
+        return value
+
+    def moment(q):
+        peak = min(q, 2*r)
+        before = integrate(lambda x: np.exp((2*r-q)*x+(peak-2*r)*turn)
+                           *expit(2*r*(turn-x)), turn)
+        after = integrate(lambda x: np.exp(-q*x)*expit(2*r*x), np.inf)
+        value = bias/q+2*r*(np.exp(-peak*turn)*before+np.exp(-q*turn)*after)
+        if not value >= 0:
+            raise RuntimeError("negative reversal moment, check contact precision")
+        return value
+
+    return moment(1), moment(2)
+
+
 def _release(shear, trial_change, cap, stiffness):
     """Slip (m) and loss (J/m²) through affine unloading to zero cap."""
     from scipy.integrate import quad
@@ -435,6 +473,9 @@ def _release(shear, trial_change, cap, stiffness):
     if not r:
         return scale, .5*scale*remaining*cap
     cosine = (direction @ trial_change)/(r*cap)
+    if cosine < -.9 and .5 <= r < 2:
+        slip, work = _reverse_turn(direction, trial_change, cap, r)
+        return scale*slip, scale*remaining*cap*work
     if cosine >= 1 or cosine <= -1:
         slip = scale*max(0., 1+r*np.sign(cosine))
         return slip, .5*slip*remaining*cap

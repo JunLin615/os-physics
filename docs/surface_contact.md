@@ -1806,3 +1806,21 @@ The prescribed motion still needs a valid contact pair.
 滑移与耗散的无量纲修正分别取上式 q = 1、2。r = 10⁴ 时原直接自适应积分
 给出两个零，缩放后分别为 0.69310606 和 0.69306494。上述测试另用双伽马
 函数求和对照。给定运动仍需满足配对假设。
+
+#### Nearly reversed opening / 近反向开离
+
+With initial shear (1,0) Pa, cap 1 Pa, kt = 1 Pa/m and trial change
+(−1,δ) Pa, a cosine rounded to −1 can discard an entire late turn.
+Near reversal use the norm ratio of the sum and difference of unit
+directions to locate the turn. Compute 1−r via the difference of
+squared lengths on the binary inputs. For δ = 10⁻⁸, slip and loss
+are 1.57079632×10⁻⁸ m and 9.30691396×10⁻¹⁶ J/m². At δ = 0 both
+vanish. These scaled component checks exclude errors in identifying
+slip onset. Compare with 55-digit direct integration via
+`python -m unittest discover -s tests -p test_near_reversal.py`.
+
+初剪应力 (1,0) Pa、上限 1 Pa、kt = 1 Pa/m、试增量 (−1,δ) Pa 时，
+余弦舍入到 −1 可漏掉整个末期转向。近反向时按两单位方向和、差的模之比
+定位转向，对二进制输入用平方差计算 1−r。δ = 10⁻⁸ 时滑移与耗散分别为
+1.57079632×10⁻⁸ m 和 9.30691396×10⁻¹⁶ J/m²，δ = 0 时两者为零。
+上述无量纲比例算例以 55 位直接积分核对，未涵盖起滑判断误差。
