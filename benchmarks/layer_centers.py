@@ -10,10 +10,11 @@ from os_physics import mesh
 from .layer_leakage import masses
 
 
-def moment_rows(triangles, vertices, spans):
+def moment_rows(triangles, vertices, spans, *, radial=False):
     full, local = masses(triangles, vertices, spans)
     available = {k: w for k, w in full.items() if w == local[k]}
     first = defaultdict(lambda: np.full(2, Q()))
+    second = defaultdict(Q)
     for ids in triangles:
         face = vertices[ids]
         u, v = face[1:]-face[0]
@@ -23,7 +24,13 @@ def moment_rows(triangles, vertices, spans):
             if key in available:
                 # Normalized lambda_i lambda_j has barycentric means
                 # (1 + multiplicity of each vertex) / 5.
-                first[key] += weight*(face.sum(axis=0)+vertices[i]+vertices[j])/5
+                points = np.vstack((face, vertices[i], vertices[j]))
+                sums = points.sum(axis=0)
+                first[key] += weight*sums/5
+                if radial:
+                    second[key] += weight*(sums @ sums+(points*points).sum())/30
+    if radial:
+        return {key: (w, *first[key], second[key]) for key, w in available.items()}
     return [(w, tuple(first[k]/w)) for k, w in available.items()]
 
 
