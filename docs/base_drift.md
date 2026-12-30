@@ -5040,3 +5040,52 @@ post hoc continuum check leaves the finite 10 nm comparison failed.
 区间收窄至约 [28.498,129.680] µm，开闭窗独立偏移 ±50 µs 时约为
 [24.956,133.949] µm。其余五项符号仍未决。此事后复核保留原有限
 模型 10 nm 比较失败。
+
+### Seventh pulse before the wavefront / 第七次脉冲的波前到达前观测
+
+[Registered before solving · 求解前登记](https://github.com/JunLin615/os-physics/issues/94#issuecomment-8218308117)
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.base_probe_arrival
+python -Werror -m benchmarks.base_probe_arrival --emit | os-physics --analysis base_history - --fields relative_probes/x/candidates/0/predicted_m,relative_probes/y/candidates/0/predicted_m
+```
+
+The 0.2 × 0.1 × 0.1 m isotropic solid starts at rest. The x=0 face
+translates with the base. All other faces are free. Use E=1.92 MPa,
+ν=0.25, density 1200 kg/m³ and zero damping. The fastest wave speed
+is √((λ+2μ)/ρ), giving at least 4.56435 ms travel to (.2,.073,.056) m.
+Up to 4.5 ms the tip stays at rest in inertial coordinates, so the
+relative displacement is exactly minus the base translation. This
+causality check works even with lateral contraction. It does not provide
+a trajectory after arrival or with stiffness damping.
+
+At (0,.4,1.1,2.2,3.7,5) ms interpolate x accelerations
+(0,1.3,−.9,.7,0,0) and y (0,−.8,.6,1.2,0,0) in m/s². Lag each axis
+by .18 ms with initial indications (−42,55) nm. Integrate the response
+to each acceleration slope jump at 50 digits. Separately propagate the
+integral, indication, base position, velocity, acceleration and jerk by
+matrix exponentials. Maximum component difference was below 2e−21 m.
+
+| Gate 窗 ms | 6 full 全阶 nm | 12 full 全阶 nm | 24 full 全阶 nm | 12 reduced 48 阶 nm |
+|---|---:|---:|---:|---:|
+| 0–1.2 | .00245 | .000015 | <.000001 | 5.192 |
+| 1.2–2.9 | .521 | .489 | .194 | 11.473 |
+| 2.9–3.8 | 16.883 | 3.686 | 2.089 | 25.691 |
+| 3.8–4.2 | 106.409 | 33.449 | 18.608 | 44.552 |
+| 4.2–4.5 | 151.335 | 70.068 | 32.137 | 43.391 |
+
+These are Euclidean errors in the two indicated means. The primary
+12 × 2 × 2 full tetrahedral model **fails** the 10 nm criterion twice.
+In the last gate the signed errors are (−68.917,+12.647) nm. Doubling
+the axial count still fails. Truncation reduces the final discrepancy
+but increases four earlier ones. This synthetic observation is consumed.
+
+合成长方体初始静止，仅 x=0 面随基座平移，其余自由。材料及尺寸如上。
+无阻尼下纵波最快，到端面至少需 4.56435 ms。即使泊松比非零，4.5 ms
+前端面在惯性系中仍静止，相对位移等于基座位移的相反数。该参照不适用
+于刚度阻尼或到达后。按上列激励线性插值，两路各用 .18 ms 滞后，
+初始示值 (−42,55) nm。50 位斜率跳变叠加积分与独立增广矩阵指数
+逐分量差小于 2e−21 m。表列双轴示值均值误差二范数。主检验 12×2×2
+格全阶四面体末两窗超过 10 nm，末窗有符号误差 (−68.917,+12.647) nm。
+轴向加倍仍失败。截断虽减小末窗偏差，却增大前四窗偏差。此留出已用。
