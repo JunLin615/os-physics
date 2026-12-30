@@ -21,7 +21,13 @@ def _fronts(fields):
     return pieces
 
 
-def _mesh(nodes, faces, pairs):
+def _rotate(triangles):
+    """Cyclic order from the lexicographically first material point."""
+    first = np.lexsort((triangles[:, :, 1], triangles[:, :, 0]), axis=1)[:, 0]
+    return (first[:, None]+np.arange(3)) % 3
+
+
+def _mesh(nodes, faces, pairs, canonical):
     x = np.asarray(nodes, float)
     f = np.asarray(faces)
     if (x.ndim != 2 or x.shape[1] != 2 or not np.isfinite(x).all()
@@ -30,22 +36,28 @@ def _mesh(nodes, faces, pairs):
             or isinstance(pairs, str) or len(pairs) != len(f)
             or any(not isinstance(k, str) or not k.strip() for k in pairs)):
         raise ValueError("finite chart, valid faces and material pair ID per face required")
+    if canonical:
+        f = np.take_along_axis(f, _rotate(x[f]), axis=1)
     return x, f, *overlap._surface(x, f, 1)
 
 
 def remesh(old_m, old_faces, old_pairs, history, new_m, new_faces, new_pairs,
-           signed_Pa, trial_Pa, mu, kt_Pa_m, level=0, *, tolerance=1e-10):
+           signed_Pa, trial_Pa, mu, kt_Pa_m, level=0, *, tolerance=1e-10, canonical=False):
     """One ramp step on a new triangulation of the same material chart.
 
     Supply chronological (signed_Pa, zero-anchor trial_Pa) nodal pairs
     on the old mesh. Axes, material partners and law must be unchanged.
+    Set canonical=True to start every face and intersection triangle
+    at its lexicographically first vertex before pressure clipping.
     Return new nodal tangential force and current interval loss only.
     """
+    if type(canonical) is not bool:
+        raise ValueError("canonical must be boolean")
     if (not 0 <= tolerance < 1 or not 0 <= mu < np.inf or not 0 < kt_Pa_m < np.inf
             or type(level) is not int or level < 0):
         raise ValueError("check relative coverage tolerance, friction, stiffness and level")
-    x, a, left, inva, sa = _mesh(old_m, old_faces, old_pairs)
-    y, b, right, invb, sb = _mesh(new_m, new_faces, new_pairs)
+    x, a, left, inva, sa = _mesh(old_m, old_faces, old_pairs, canonical)
+    y, b, right, invb, sb = _mesh(new_m, new_faces, new_pairs, canonical)
     states = [(overlap._array(p, (len(x),), "pressure"), overlap._array(t, x.shape, "trial"))
               for p, t in history]
     if not states:
@@ -73,6 +85,8 @@ def remesh(old_m, old_faces, old_pairs, history, new_m, new_faces, new_pairs,
     stored = opened = closed = 0.
     count = 0
     for i, j, area, tri in cells:
+        if canonical:
+            tri = tri[_rotate(tri[None])[0]]
         A = overlap._shape(left[i], inva[i], tri)
         B = overlap._shape(right[j], invb[j], tri)
         previous = [(A @ p[a[i]], A @ t[a[i]]) for p, t in states]

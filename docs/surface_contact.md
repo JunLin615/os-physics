@@ -3208,3 +3208,26 @@ Synthetic results remain sensitive to quadrature and prior loading.
 +8.062 µK，单换力学历史 −0.029 µK。返热变化 −2.890 nJ 则主要来自
 力学历史。先把粗场表示在细网格上会改变积分分片，粗历史返热为
 13.923 nJ，直接求交重放为 13.853 nJ。合成结果仍受求积和此前加载影响。
+
+#### Cyclic vertex ordering / 顶点循环排列
+
+Set `canonical=True` in `contact_replay.remesh` to rotate each input
+face and overlap triangle to the lexicographically first vertex in
+the shared chart. This fixes the fan triangulation for cyclic changes
+of face indices. Keep the original ordering by default for replay.
+The rule depends on the chart and cannot establish quadrature accuracy.
+
+`python -m benchmarks.shoe_strip_chart` freezes the n=2 endpoint
+and supplies n=1 history directly or interpolated to the n=2 trace.
+With three opposite cyclic shifts of old and new faces, the combined
+range at level 0 is 13.943–14.126 nJ. Canonical ordering gives
+14.038 nJ in all six cases, changing to 14.971 nJ at level 1.
+Synthetic fixed-pair control only. No rebalancing after changing
+the history or ordering.
+
+启用 canonical 后，将两网格输入面和交叠三角形循环排列至公共坐标中
+字典序最小的顶点开头，固定扇形剖分。默认仍保留原顺序。冻结 n=2 末态，
+n=1 历史直接求交或先插值到细面，旧、新面反向循环三种排列。零级六组
+耗散范围 13.943–14.126 nJ，统一顺序后均为 14.038 nJ，一级则为
+14.971 nJ。规则依赖坐标选择，不能证明积分精度。合成固定配对，未
+按新历史或顶点顺序重平衡。
