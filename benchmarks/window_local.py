@@ -7,7 +7,7 @@ from mpmath import mp
 from benchmarks.window_async import case, solve
 
 
-def reference(data, ctx):
+def reference(data, ctx, *, bias=False):
     # Equal shear frequencies and complete two-axis observation decouple GLS.
     # Fit intercept and drift simultaneously with displacement and scaled velocity.
     w = ctx.sqrt(4000)
@@ -23,6 +23,7 @@ def reference(data, ctx):
     results = {}
     for label, params in data["parameter_cases"].items():
         variance = 0
+        gains = []
         for axis, sigma in params["sample_std_m"].items():
             clock = params["sample_times_s"]
             t = list(map(ctx.mpf, clock[axis] if isinstance(clock, dict) else clock))
@@ -35,12 +36,22 @@ def reference(data, ctx):
                         right = mass*((lo+hi)/2-l)/(r-l)
                         average[i, j] += mass-right
                         average[i, j+1] += right
-            variance += ctx.norm(sigma*estimator*average)**2
-        results[label] = float(ctx.sqrt(variance))
+            if bias:
+                # Mean over symmetric two-point local jitter. Correlation
+                # affects covariance, not the first moment of this linear fit.
+                shift = ctx.mpf(params["sample_skew_s"][axis])
+                jitter = ctx.mpf(params["channel_jitter_s"][axis])
+                start = (ctx.expm(gen*(shift-jitter))+ctx.expm(gen*(shift+jitter)))/2
+                values = ctx.matrix([(start*ctx.expm(gen*v))[0, :].tolist()[0] for v in t])
+                fitted = estimator*(average*values-x[:, :2])/ctx.sqrt(20)
+                gains.append(float(ctx.svd(fitted, compute_uv=False)[0]))
+            else:
+                variance += ctx.norm(sigma*estimator*average)**2
+        results[label] = max(gains) if bias else float(ctx.sqrt(variance))
     return results
 
 
-def study(scale=1., bits=53):
+def inputs(scale, bits):
     if not 0 < scale <= 1 or not 6 <= bits <= 53:
         raise ValueError("use 0 < scale <= 1 and 6 to 53 bits")
     data = case(bits)
@@ -56,6 +67,11 @@ def study(scale=1., bits=53):
             params["sample_times_s"] = [scale*t for t in clock]
         for key in ("sample_skew_s", "channel_jitter_s"):
             params[key] = {name: scale*t for name, t in params[key].items()}
+    return data
+
+
+def study(scale=1., bits=53):
+    data = inputs(scale, bits)
     ctx = mp.clone()
     ctx.dps = 80
     ref = reference(data, ctx)
