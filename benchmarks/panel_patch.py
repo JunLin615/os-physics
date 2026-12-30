@@ -34,10 +34,13 @@ def covered_flux(ny, nz, span):
     return np.outer(y, z)
 
 
-def response(ny, nz, span, limit=128, *, to_bead=0., rejected=0., projector=None):
+def response(ny, nz, span, limit=128, *, to_bead=0., rejected=0., projector=None, contact_W_m2K=10000.):
     """Laplace step, eliminating the bead and retaining tensor factors."""
     if ny < 2:
         raise ValueError("retain at least two y modes")
+    if not 0 <= contact_W_m2K < np.inf:
+        raise ValueError("give finite nonnegative contact coefficient")
+    g = contact_W_m2K*1.e-4  # full 10 mm square, before patch restriction
     Y, Z = cut(ny, STRIP), cut(nz, span)
     w = np.outer(Y[:, 0], Z[:, 0])
     j = np.arange(ny)
@@ -56,11 +59,11 @@ def response(ny, nz, span, limit=128, *, to_bead=0., rejected=0., projector=None
         u = np.sqrt(square+10*s)
         t = np.tanh(u)
         plate = .1+.1*u*(u*t+1)/(u+t)
-        bead = w[0, 0]+.00205*s+.02-.02**2/(.04+.002*s)
+        bead = g*w[0, 0]+.00205*s+.02-.02**2/(.04+.002*s)
         field = flux/plate
         for _ in range(limit):
-            p = (direct+np.sum(w*field))/bead
-            residual = flux-plate*field-.9*(Y @ field @ Z)+p*w
+            p = (direct+g*np.sum(w*field))/bead
+            residual = flux-plate*field-(g-.1)*(Y @ field @ Z)+g*p*w
             if np.linalg.norm(residual) < 1e-13:
                 if projector is not None:
                     return projector(u, field-bare_flux/plate)/s

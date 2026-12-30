@@ -45,8 +45,8 @@ def _vertices(limits, bias):
     return vertices
 
 
-def solve(*, source, responses_K, observations_K, response_errors_K=None, require_all=False,
-          shared_bias_K=None):
+def solve(*, source, responses_K=None, observations_K, response_errors_K=None, require_all=False,
+          shared_bias_K=None, models_K=None, holdouts_K=None):
     """Pure responses [solid, bead, rejected] and [low, high] by reading name.
 
     All readings must share the same unknown split and the same linear
@@ -56,7 +56,33 @@ def solve(*, source, responses_K, observations_K, response_errors_K=None, requir
     Independent nonnegative absolute error radii apply per response entry.
     shared_bias_K bounds one additive reading offset across all rows.
     require_all holds both split and offset fixed for every response realization.
+    Alternatively, models_K supplies named complete response tables. Keep
+    each model fixed across both training and any joint holdout check.
     """
+    if models_K is not None:
+        if responses_K is not None or response_errors_K is not None or require_all is not False:
+            raise ValueError("supply only complete alternative tables in models_K")
+        if not isinstance(models_K, dict) or not models_K or any(
+                not isinstance(k, str) or not k.strip() or not isinstance(v, dict)
+                for k, v in models_K.items()):
+            raise ValueError("give named model tables")
+        keys = next(iter(models_K.values())).keys()
+        if any(table.keys() != keys for table in models_K.values()):
+            raise ValueError("match reading names across models")
+        if holdouts_K is not None and (not isinstance(holdouts_K, dict) or not holdouts_K
+                or not isinstance(observations_K, dict) or holdouts_K.keys() & observations_K.keys()):
+            raise ValueError("give distinct held-out reading names")
+        results = {}
+        for name, table in models_K.items():
+            params = dict(source=source, responses_K=table, shared_bias_K=shared_bias_K)
+            fit = solve(**params, observations_K=observations_K)
+            results[name] = fit
+            if holdouts_K is not None:
+                fit["joint_check"] = solve(**params, observations_K={**observations_K, **holdouts_K})
+        return dict(source=source, models=results,
+                    feasible=any(row["feasible"] for row in results.values()))
+    if holdouts_K is not None:
+        raise ValueError("holdouts_K requires models_K")
     if (not isinstance(source, str) or not source.strip()
             or not isinstance(responses_K, dict) or not isinstance(observations_K, dict)
             or not observations_K or observations_K.keys()-responses_K.keys()
