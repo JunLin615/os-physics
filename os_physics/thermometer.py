@@ -37,7 +37,12 @@ def readout(times_s, history_K, *, source, tau_s, windows_s, initial_K=None):
             not isinstance(w, list) or len(w) != 2 or not all(map(number, w))
             or not t[0] <= w[0] < w[1] <= t[-1] for w in windows_s)):
         raise ValueError("windows_s requires increasing pairs inside the trace")
-    t, temp = t.astype(float), temp.astype(float)
+    return _integrate(t.astype(float), temp.astype(float), tau_s, windows_s, initial_K, source)
+
+
+def _integrate(t, temp, tau_s, windows_s, initial_K, source):
+    """Known valid trace or signed difference on the same clock."""
+
     state = [float(temp[0]) if initial_K is None else initial_K]
     for i, dt in enumerate(np.diff(t)):
         end, _ = _segment(state[-1], temp[i], temp[i+1], dt, tau_s)

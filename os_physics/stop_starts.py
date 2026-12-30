@@ -123,8 +123,10 @@ def _disagreement(surface, left, right):
 
 
 def _compare(case, initial_Pa, assembly=True, watch=None, capture=None, area=False, tolerances=None):
-    spec = (case if assembly else case["thermal"])["stop_feedback"]
+    thermal = case if assembly else case["thermal"]
+    spec = thermal["stop_feedback"]
     trials, histories, pairs = [], {}, []
+    sensors = {}
     inputs = ((p, t) for p in initial_Pa for t in (tolerances or [None]))
     for i, (pressure, tolerance) in enumerate(inputs):
         spec["initial_Pa"] = pressure
@@ -162,6 +164,10 @@ def _compare(case, initial_Pa, assembly=True, watch=None, capture=None, area=Fal
                 trial["start_Pa"] = float(stop["stiffness_N_m3"] *
                                           (u @ (n/np.linalg.norm(n))-stop["gap_m"]))
         histories[i] = np.asarray(fields["history_K"])
+        sensors = {name: sensor for name, sensor in fields.get("thermometers", {}).items()
+                   if "readout" in sensor}
+        if sensors:
+            trial["readouts"] = {name: sensor["readout"] for name, sensor in sensors.items()}
         trial.update(mean_temperature_K=[r["mean_temperature_K"] for r in rows],
                      compression_N=[r["compression_N"] for r in rows],
                      heat_J=[r["heat_J"] for r in rows],
@@ -173,6 +179,21 @@ def _compare(case, initial_Pa, assembly=True, watch=None, capture=None, area=Fal
                           sample=int(index), node=int(node),
                           peak_difference_N=float(np.max(abs(np.subtract(
                               trials[i]["compression_N"], trials[j]["compression_N"]))))))
+        if sensors:
+            from .thermometer import _integrate
+            differences = {}
+            for name, sensor in sensors.items():
+                # Apply common weights after nodal subtraction. A prescribed
+                # filter state cancels; a surface-derived initial state need not.
+                ids = sensor["indices"]
+                delta = (histories[j][:, ids]-histories[i][:, ids]) @ sensor["weights"]
+                readout = thermal["thermometers"][name]["readout"]
+                initial = None if readout.get("initial_K") is None else 0.
+                times = np.asarray(thermal["times_s"], float)
+                comparison = _integrate(times, delta, readout["tau_s"], readout["windows_s"],
+                                        initial, readout["source"])
+                differences[name] = [window["mean_K"] for window in comparison["windows"]]
+            pairs[-1]["window_difference_K"] = differences
         if tolerances is not None:
             pairs[-1].update(same_seed=trials[i]["initial_Pa"] == trials[j]["initial_Pa"],
                              same_tolerance=trials[i]["tolerance_Pa"] == trials[j]["tolerance_Pa"])

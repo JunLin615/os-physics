@@ -1623,3 +1623,30 @@ from this sensitivity check. Other roots can still be missed.
 不表示各解一致。查看每段首末压强失配与配对标记 same_seed、
 same_tolerance。编号从零开始，重启和步长减半另行比较。合成排斥根
 示例中同一初压仍可能相差 6.054 K。此检查不推荐具体容差，也不能排除漏根。
+
+### Filter pressure-start differences / 初压试算的滤波差
+
+```sh
+python -m benchmarks.shoe_readout | os-physics --analysis stop_starts - --fields trials/0/readouts,pairs/0/window_difference_K,pairs/1/window_difference_K
+```
+
+For fixed-clock trials with thermometer readouts inspect each successful
+trial's `readouts` and each solved pair's `window_difference_K` by
+sensor and supplied window order. Subtract nodal histories (second
+minus first) before applying the same patch response and lag. A
+common prescribed initial indication cancels. In this synthetic
+one-step stress test the thermometer starts at 302 K with τ=0.2 s.
+For 1e−8 versus 0.01 Pa, the first 10 ns means both round to
+301.99999995 K, yet the filtered difference is −5.0453e−16 K.
+For [0,0.2] and [0.6,1] s the differences reach −0.160 and −3.659 K.
+The artificial 3e−8 Pa comparison depends on the numerical stack.
+This uses linear interpolation of the saved histories. It does not
+establish physical switching or measurement resolution.
+
+固定时钟下设置温度计读出，成功试算返回 readouts。各对成功试算
+按第二次减第一次先求节点历程差，再加权滤波，指定的共同初始示值相消。
+window_difference_K 按测区名与输入窗序给出。合成单步试验初始示值
+302 K，τ=0.2 s。1e−8 与 0.01 Pa 对照，前 10 ns 的两个均值都舍入为
+301.99999995 K，直接滤差得 −5.0453e−16 K。后两窗差为 −0.160、
+−3.659 K。人为 3e−8 Pa 的结果依赖数值环境。仅限保存历程的线性
+插值，不能据此说明物理换支或仪器分辨率。
