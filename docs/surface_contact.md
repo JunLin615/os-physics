@@ -1379,3 +1379,39 @@ agree to 1e−9 Pa. Replacing one partner leaves 50 mm² unresolved.
 历史自动重启或开离本构。合成方块合力相消仍储能 12.5 µJ。换对角线后
 施加斜向增量，径向返回与直接计算相差小于 1e−9 Pa。换一侧配对则有
 50 mm² 未决。
+
+## Restart a sliding solid / 滑移实体重启
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.shoe_checkpoint --divisions 2 --n 4
+```
+
+For a single planar rigid patch with interior quadrature, pass
+`checkpoint={"pair":"shoe-pad","axes":[[0,1,0],[0,0,-1]]}` to
+surface_contact.solve. Choose orthonormal row axes whose cross product
+is the inward normal. To continue, set checkpoint.previous to the returned
+checkpoint and give the next absolute positions. Use the saved temperature_K
+as transient initial_K and restart times_s at zero. Each local anchor
+is transformed through the old and new bases, including relaxed anchors
+while open. Displacement seeds Newton and cumulative slip work carries over.
+Only endpoint steps without rail or pair audit are supported. Keep the same
+solid, properties and material partners. The caller identifies the pair.
+Exact node and sample coordinates, weights, frame and mechanical contact
+parameters are checked. Mismatches stop the restart. Sample reordering
+is supported, interpolation to a new mesh is outside this operation.
+
+The synthetic 27-node run above changes basis and reverses face ordering
+at segment boundaries. After sliding, open travel and recontact, maximum
+sample pressure and shear differences from the uninterrupted run are below
+1e−7 Pa. This checks continuation of the discrete solution only.
+
+单个平面刚性支承采用内点积分，在 checkpoint 中指定材料配对标识 pair
+和两行正交单位切向基 axes，叉积朝内。将返回的 checkpoint 放入下次
+checkpoint.previous，给后续绝对位置。瞬态用所存 temperature_K 作为
+initial_K，时间从零重新计。锚点经旧基和新基变换，包含开离时松弛的
+锚点。位移作为牛顿初值，滑移功接续累计。仅支持无轨道和配对审计的
+端点法。调用者须保持实体、物性和材料配对一致。核对节点、测点坐标、
+权重、坐标系和接触力学参数，不一致则拒绝重启。允许面序变化，未做
+换网格插值。上述合成 27 节点例在滑动、开离平移、再接触后分别换基
+重启并重排面序，与连续求解的法压和剪应力差均小于 1e−7 Pa，仅核对
+离散解接续。
