@@ -1182,3 +1182,45 @@ s = x + β x(x−1) 插值，x 从零线性增至一。time_curvature 逐段提�
 冲量下界为零则中心未定。合成例穿透量 (t²−1/4) µm，按秒计时，在
 0.5 s 切段得 1/6 N s，时间半径为零。仅用两端并取 β = 1 时弦线估计
 为 1/4 N s，范围仍包含 1/6。
+
+### Opposite offsets after time error / 计入时间误差后仍反号
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m benchmarks.stop_line_time --shape 2 1 1 --panels 128
+python -m benchmarks.stop_line_time --shape 2 1 2 --panels 128
+python -m benchmarks.stop_line_time --shape 2 1 2 --emit | os-physics - --fields impulse_center_m
+```
+
+Repeat the −0.25 nm skew comparison above. From the 4.375 s crest take
+0.5 s and check all detached vertex penetrations at its end. Outside the
+symmetric window they only decrease. The emitted case covers the positive
+half alone. The study doubles the impulse by symmetry. Time offset squared
+sets the thermal load, giving β = 1/(2i+1) on equal panel i starting at
+zero. Use the maximum absolute free residual squared times the sum of
+absolute entries of the inverse free stiffness for R. This small-mesh
+diagnostic uses a dense inverse. It excludes numerical roundoff.
+
+| Half panels / 半窗等分 | 2 × 1 × 1 offset (µm) | 2 × 1 × 2 offset (µm) |
+|---|---:|---:|
+| 16 | [−74.505, −25.753] | [−16.941, +31.905] |
+| 32 | [−57.141, −43.194] | [+0.618, +13.954] |
+| 64 | [−52.510, −47.770] | [+4.996, +9.601] |
+| 128 | [−50.926, −49.324] | [+6.517, +8.078] |
+
+The conditional time ranges separate the two signs. The continuum
+direction is still unknown. At zero traction and zero skew, two panels
+place a knot at the analytic release. A floating penetration as small
+as −5.83×10⁻²² m there produced a full impulse radius 6.27×10⁻⁸ N s,
+despite the chord estimate differing by less than 2×10⁻¹⁴ N s from the
+analytic value. Keep this numerical sensitivity when comparing widths.
+
+对上述 −0.25 nm 偏差，从 4.375 s 峰值起取半秒，检查末端脱开解的
+顶点穿透量，对称窗外继续减小。导出例只有后半窗，研究脚本按对称性
+将冲量加倍。热载荷随时间偏移平方变化，等分段从零编号，第 i 段取
+β = 1/(2i+1)。用自由残差最大绝对值的平方乘自由刚度逆矩阵各元素
+绝对值之和作为 R。稠密求逆仅用于小网格，未计舍入。表中偏移为中心
+z 减 5 mm，时间误差范围分居零点两侧，连续体方向仍未决。
+零牵引、零偏差时两等分恰落在解析开离时刻，浮点穿透量仅约
+−5.83×10⁻²² m 就给出全程冲量半径 6.27×10⁻⁸ N s，此时弦线值与
+解析值之差不足 2×10⁻¹⁴ N s。比较宽度时应保留此数值敏感性。

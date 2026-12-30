@@ -1,0 +1,69 @@
+"""Bound the rebalanced pressure error for the symmetric reversing coupon."""
+import argparse
+import json
+
+import numpy as np
+
+from benchmarks.stop_line import peak_case
+from os_physics import solve, solid
+
+
+def history(axial=2, width=1, layers=1, skew_nm=-.25, panels=32, load_N=.5):
+    if type(panels) is not int or panels < 1:
+        raise ValueError("positive integer panels required")
+    s = peak_case(axial, width, layers, skew_nm, load_N, (1, 1), None)
+    stop, = s["stops"]
+    normal = np.array(stop["normal"])/np.linalg.norm(stop["normal"])
+    xyz = np.asarray(s["nodes_m"])
+    ids, faces = np.unique(stop["faces"], return_inverse=True)
+    faces = faces.reshape(-1, 3)
+    # Outside ±0.5 s the detached penetration decays further at all
+    # vertices. Only use this window if its boundary is already open.
+    free_case = dict(s, delta_K=[4.875]*len(xyz))
+    del free_case["stops"]
+    u = np.array(solve(free_case)["displacement_m"])
+    if (u[ids] @ normal).max() > stop["gap_m"]:
+        raise ValueError("pulse extends outside the half-second window")
+
+    material = dict(s["materials"][0])
+    solid._expansion(material)
+    constrained = s["fixed"]+list(dict(s["prescribed_m"]))
+    _, k, _, free, _, _ = solid._assemble(
+        xyz, s["tetrahedra"], [material], s["material_ids"], constrained, s["frame"])
+    compliance = abs(np.linalg.inv(k[free][:, free].toarray())).sum()
+    times = np.linspace(0., .5, panels+1)
+    history, residuals = [], []
+    for time in times:
+        s["delta_K"] = [float(4.375+time)]*len(xyz)
+        result = solve(s)
+        u = np.array(result["displacement_m"])
+        history.append((u[ids] @ normal-stop["gap_m"]).tolist())
+        residuals.append(float(compliance*result["residual_N"]**2))
+    return dict(kind="stop_chord", nodes_m=xyz[ids].tolist(), faces=faces.tolist(),
+                stiffness_N_m3=stop["stiffness_N_m3"], times_s=times.tolist(),
+                penetration_m=history, residual_compliance_J=residuals,
+                time_curvature=[1/(2*i+1) for i in range(panels)],
+                metadata=dict(source="Synthetic positive half pulse, times relative to crest",
+                              shape=[axial, width, layers], skew_nm=skew_nm, load_N=load_N))
+
+
+def study(*args, **kwargs):
+    data = history(*args, **kwargs)
+    out = solve(data)
+    center = out["impulse_center_m"]
+    return dict(**data["metadata"], panels=len(data["times_s"])-1,
+                full_impulse_N_s=[2*v for v in out["impulse_N_s"]],
+                offset_m=None if center is None else [v-.005 for v in center[2]],
+                full_error_N_s=2*out["impulse_error_N_s"],
+                max_residual_compliance_J=max(data["residual_compliance_J"]))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--shape", nargs=3, type=int, default=[2, 1, 1])
+    parser.add_argument("--skew-nm", type=float, default=-.25)
+    parser.add_argument("--panels", type=int, default=32)
+    parser.add_argument("--emit", action="store_true")
+    args = parser.parse_args()
+    run = history if args.emit else study
+    print(json.dumps(run(*args.shape, args.skew_nm, args.panels), allow_nan=False))
