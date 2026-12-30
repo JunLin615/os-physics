@@ -23,15 +23,18 @@ def _branch(head, forces):
     return k, response
 
 
-def margin(head, free, forces, modes):
+def _validate_modes(modes, n):
     if not isinstance(modes, dict) or not modes:
         raise ValueError("name at least one free overlap perturbation")
-    n = len(free)
     for name, values in modes.items():
         if (not isinstance(name, str) or not name.strip()
                 or not isinstance(values, list) or len(values) != n
                 or not all(type(t) in (float,int) and math.isfinite(t) for t in values)):
             raise ValueError("give one signed overlap increment per stop and mode")
+
+
+def margin(head, free, forces, modes):
+    _validate_modes(modes, len(free))
     k, response = _branch(head, forces)
     def signed(values):
         return response(values)[2]
@@ -104,3 +107,65 @@ def sweep(head, free, direction):
     if not unresolved:
         result["peaks"] = [dict(force_N=float(f), exact_N=str(f), parameter=str(t)) for f,t in peaks]
     return result
+
+
+def _clip(polygon, a, b, c):
+    """Intersect a CCW polygon with a+b*x+c*y >= 0."""
+    out = []
+    x, y = polygon[-1]
+    previous = a+b*x+c*y
+    for u,v in polygon:
+        value = a+b*u+c*v
+        if previous*value < 0:
+            t = previous/(previous-value)
+            out.append((x+t*(u-x), y+t*(v-y)))
+        if value >= 0:
+            out.append((u,v))
+        x, y, previous = u, v, value
+    return out
+
+
+def plane(head, free, modes, limit):
+    """Two arbitrary loads. Check every contact set and exact coverage of the square."""
+    from itertools import product
+    if not isinstance(modes, dict) or len(modes) != 2:
+        raise ValueError("give exactly two named overlap directions")
+    if type(limit) is not int or limit < 1 or (1 << len(free)) > limit:
+        raise ValueError("need branch_limit of at least 2 to the power of the number of stops")
+    directions = [list(map(F, map(float, free)))]
+    _validate_modes(modes, len(free))
+    directions.extend(list(map(F, values)) for values in modes.values())
+    square = [(F(x),F(y)) for x,y in ((-1,-1),(1,-1),(1,1),(-1,1))]
+    peaks = [(F(-1), None) for _ in free]
+    regions = []
+    coverage = F(0)
+    for mask in product((False,True), repeat=len(free)):
+        k, response = _branch(head, mask)
+        lines = list(zip(*(response(d)[2] for d in directions)))
+        polygon = square
+        for active, line in zip(mask, lines):
+            # A permanent touch has zero load throughout. Count it as inactive.
+            if active and not any(line):
+                polygon = []
+                break
+            polygon = _clip(polygon,*line)
+            if len(polygon) < 3:
+                break
+        if len(polygon) < 3:
+            continue
+        portion = sum(x*v-u*y for (x,y),(u,v) in zip(polygon,polygon[1:]+polygon[:1]))/8
+        if not portion:
+            continue
+        coverage += portion
+        regions.append(dict(loaded=list(mask), area_fraction=str(portion),
+                            vertices=[[str(x),str(y)] for x,y in polygon]))
+        for i,(a,b,c) in enumerate(lines):
+            for x,y in polygon:
+                force = k[i]*(a+b*x+c*y)
+                if force > peaks[i][0]:
+                    peaks[i] = force, (x,y)
+    if coverage != 1:
+        raise ArithmeticError("inconsistent branch coverage")
+    return dict(axes=list(modes), regions=regions,
+                peaks=[dict(force_N=float(f), exact_N=str(f), parameters=list(map(str,point)))
+                       for f,point in peaks])
