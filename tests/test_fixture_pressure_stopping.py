@@ -37,3 +37,14 @@ class PressureStopping(unittest.TestCase):
         self.assertIn("unresolved", compare(*cases))
         cases[-1]["unresolved"] = "failed"
         self.assertEqual(compare(*cases)["unresolved"][-1], "failed")
+
+    def test_original_change_without_a_crossing(self):
+        cases = [ramp(i, .91e-6, 1.e-11) for i in (1, 2, 1, 2)]
+        for case, level in zip(cases[::2], (-1., -3.)):
+            for point in case["rows"][1]["traces"]["full"]:
+                point.update(tilt_nrad=level, tilt_rate_nrad_s=0.)
+        out = compare(*cases)
+        self.assertNotIn("unresolved", out)
+        self.assertEqual(out["original_change"]["maximum_nrad"], [-2.]*2)
+        for row in out["paths"].values():
+            self.assertEqual(row["change"]["minimum_nrad"], [0.]*2)
