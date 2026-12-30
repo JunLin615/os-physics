@@ -4586,3 +4586,26 @@ yet the returned field carries about 9.418e−16 J extra on this stack.
 或测量误差。残差和乘负体积热容给出实际热量变化，另分列两端浮点
 热账各自的误差上界。合成例 6 开拟合，本环境两账相减为零，返回场
 实际多约 9.418e−16 J。
+
+### Exact nodal projection for small controls / 小规模精确节点投影
+
+Run `OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.layer_projection`.
+In thermal_overlap.solve add exact_projection=true to rational_clip=true
+and exact_moments=true. With fit=false divide the rational mixed load
+by the exact row mass. With fit=true use symmetric elimination with
+positive rational pivots. Fill and integer growth can be expensive.
+Check heat conservation **before** rounding each node to binary64.
+Integrate source and rounded target temperatures exactly, then round
+each ledger once. A nonzero node or heat rounding to zero is rejected.
+difference_J still subtracts the two reported values. Inspect
+projection_audit.returned_heat_change_J for the actual change. Synthetic
+grid 3 with fit gives zero by subtraction here but about +3.13e−16 J
+by integration. Mechanics still uses floating point.
+
+thermal_overlap.solve 同时开 rational_clip、exact_moments 和
+exact_projection。集中质量直接有理相除，fit=true 采用正主元对称
+有理消元。消元填充及整数增长可能昂贵，仅供小网格核查。先核对
+未舍入守恒，再按节点各舍入一次。分别精确积分源场和已舍入目标场，
+各自舍入一次，非零节点值或热量舍入为零则报错。difference_J 仍是
+两账之差，实际热差见 projection_audit.returned_heat_change_J。
+合成例 3 开拟合，两账相减为零，实际约 +3.13e−16 J。力学仍用浮点。

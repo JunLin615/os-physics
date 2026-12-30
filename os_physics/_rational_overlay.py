@@ -204,3 +204,53 @@ def projection_audit(system, result, capacity, fit, before, after):
                 returned_heat_change_J=[_round(delta, -1), _round(delta)],
                 source_account_error_upper_J=_round(abs(Q(before)-initial)),
                 target_account_error_upper_J=_round(abs(Q(after)-initial-delta)))
+
+
+def _checked(value, name):
+    try:
+        result = float(value)
+    except OverflowError as error:
+        raise ArithmeticError(f"{name} overflows") from error
+    if value and not result:
+        raise ArithmeticError(f"{name} underflows")
+    return result
+
+
+def _eliminate(gram, rhs):
+    """Exact symmetric elimination of a small positive definite P1 mass."""
+    rows = [{} for _ in rhs]
+    for (i, j), value in gram.items():
+        if i <= j and value:
+            rows[i][j] = value
+    x = rhs.copy()
+    for i, row in enumerate(rows):
+        pivot = row.pop(i, Q())
+        if pivot <= 0:
+            raise ArithmeticError("expected positive projection pivot")
+        x[i] /= pivot
+        for j, entry in row.items():
+            x[j] -= entry*x[i]
+            factor = entry/pivot
+            for k, other in row.items():
+                if k >= j:
+                    rows[j][k] = rows[j].get(k, Q())-factor*other
+        rows[i] = {j: entry/pivot for j, entry in row.items()}
+    for i in reversed(range(len(rows))):
+        x[i] -= sum(entry*x[j] for j, entry in rows[i].items())
+    return x
+
+
+def project(system, capacity, fit):
+    """Round the exact projected field once, then integrate that binary vector."""
+    gram, rhs, stored = system
+    volume = [Q() for _ in rhs]
+    for (i, _), mass in gram.items():
+        volume[i] += mass
+    x = _eliminate(gram, rhs) if fit else [r/d for r, d in zip(rhs, volume)]
+    if sum(d*v for d, v in zip(volume, x)) != stored:
+        raise ArithmeticError("inconsistent rational heat integral")
+    result = np.array([_checked(v, "projected temperature") for v in x])
+    capacity = Q(capacity.item() if isinstance(capacity, np.generic) else capacity)
+    before = _checked(capacity*stored, "source heat")
+    after = _checked(capacity*sum(d*Q(v) for d, v in zip(volume, result)), "target heat")
+    return result, before, after
