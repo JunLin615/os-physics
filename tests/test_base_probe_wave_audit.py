@@ -35,3 +35,18 @@ class ExactArea(unittest.TestCase):
         np.testing.assert_allclose(readings, modes, atol=1.e-16, rtol=0.)
         result = study(n=4, mirror="xyz", cells=2, divisions=2)
         self.assertTrue(result["above_10_nm"])
+
+    def test_two_face_meshes_share_one_aperture(self):
+        from benchmarks.base_probe_wave_audit import joint, overlay
+        from benchmarks.base_probe_crossmesh import replay
+
+        meshes = [(3, 2, ""), (2, 4, "yz")]
+        grids = [mesh([n, k, k], list(SIZE), "bench", mirror_axes=m) for n, k, m in meshes]
+        areas, points, maps = overlay(grids)
+        self.assertEqual(sum(areas), 1)
+        for grid, w in zip(grids, maps, strict=True):
+            coords = [[Q(y)*1000-103, Q(z)*1000-81] for i in grid["node_sets"]["x+"]
+                      for _, y, z in [grid["nodes_m"][i]]]
+            np.testing.assert_array_equal(w @ np.array(coords, object), points.reshape(-1, 2))
+        result = joint(meshes, cells=1, divisions=1)
+        np.testing.assert_allclose(replay(result), result["witness_peaks_nm"], atol=1.e-5, rtol=0.)
