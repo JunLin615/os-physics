@@ -12,5 +12,6 @@
   "position_m": 0.007,
   "diffusivity_m2_s": 0.000004,
   "loss_per_s": 0.04,
+  "thermometer": {"lag_s": 1.5, "initial_K": 300, "modes": 512},
   "image_pairs": 4
 }

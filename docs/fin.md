@@ -7,7 +7,7 @@ os-physics examples/fin.json --fields temperature_K,radius_K
 Take the near sensor location as x=0 and the insulated end as x=L.
 The input boundary_K is the **physical** boundary temperature at
 times_s, linearly interpolated between knots starting at t=0. The
-model ignores sensor inertia. Supply uniform diffusivity α=k/(ρc)
+physical boundary is prescribed independently of any probe. Supply uniform diffusivity α=k/(ρc)
 and distributed loss γ=hP/(ρcA) in s⁻¹ with perimeter P and area A.
 For excess over constant ambient solve u_t=αu_xx−γu, without downstream
 heating. Read at position_m strictly inside length_m. The initial
@@ -97,3 +97,42 @@ exponential ratio as a geometric majorant. This tail excludes roundoff.
 散热率的导数消去线性边界，再逐个正弦模态推进。斜率变化引入的
 系数在下一读数前至少衰减一个最短步长，以斜率总变差及首项指数比
 控制尾和。这里只比较两种预测计算，不对远路评分，也未认证浮点误差。
+
+## A lagged internal reading / 杆内滞后示值
+
+```sh
+os-physics examples/fin.json --fields temperature_K,thermometer
+```
+
+The optional thermometer has a positive lag_s and an independent
+initial_K. A first-order sensor with rate β=1/lag_s reads the continuous
+local temperature without loading the rod. At 5 s the example's probe
+reads 300.832802 K while the material reaches 301.120817 K. At 10 s
+the probe is warmer. Supply initial_error_K inside thermometer for
+uncertainty in its starting reading. The outer initial_error_K still
+applies to the rod. modes defaults to 256.
+
+This calculation is independent of the image approximation. For each
+spatial frequency q above, normalize by the steady sine coefficient
+2αq/(Lλ). The normalized thermal state minus boundary excess a obeys
+x′=−λx−a′, x(0)=Uλ/(αq²)−a(0), U=initial_K−ambient_K. Filter x
+from zero together with this equation on each linear segment, including
+coincident rates. Restore the separately filtered boundary times S.
+Add the specified initial sine modes analytically and the free detector
+decay. This avoids interpolating sparse output temperatures.
+
+With N retained terms, Q=(N+½)π/L, J=|U−a(0)|+|U|γ/(αQ²) and
+maximum preceding slope magnitude V, each omitted filtered x is bounded
+by (βJ+V)/λ. Multiply by ≤2/(Lq) and compare the midpoint sum of
+1/q³ to its integral. This gives truncation_K=(βJ+V)L²/(π³αN²) at
+positive times. The sensor radius adds its own decaying initial error
+and the two rod error allowances times 1−exp(−βt). It excludes lag
+uncertainty, parameter errors and roundoff.
+
+可选 thermometer 为无热负载一阶探头，时间常数为正，初始示值与
+杆初温分别给定。例中 5 秒示值约 300.832802 K，低于杆温，10 秒
+反而高于杆温。按连续温场在各线性段内同时推进模态与探头，可处理
+重合极点。单独滤波边界项，再加指定初始模态与探头自由衰减。
+默认保留 256 项。用上式逐项控制余项，再按凸函数中点和与积分比较。
+示值半径另加探头初值误差衰减项及两种杆温误差经滤波后的上界，
+不含时间常数、物性及舍入误差。杆温镜像截断不进入独立示值计算。
