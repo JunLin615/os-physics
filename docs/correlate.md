@@ -727,3 +727,26 @@ open、close。整段记录共用一个等概率正负号，独立于逐拍抖�
 不加触发偏差有一种可行，采样偏移 ±100 µs 时，边界固定或两边界同向
 等幅移动均无解。两边界相对采样反向等幅移动则恢复一种，最坏均方根
 0.3693 nm √kg。抵消只适用于当前假设，未覆盖逐窗更新触发的情形。
+
+### Very small channel contrasts / 极小通道差分
+
+For nearly singular correlation matrices (smallest eigenvalue at most
+√ε times the largest), training and propagation use one training-first
+LDL factorization. Compute pivots on the exact symmetric average of
+represented entries, then round square roots and factors. This can be
+expensive for large arrays. An indefinite represented covariance is
+rejected even if its negative pivot is small. Duplicate held channels
+are allowed when the training block is positive definite.
+
+For two channels with independent variance 10⁻¹⁸ m² and common variance
+(0.05 m)², subtract the stored off-diagonal from the diagonal. The result
+is about 0.86736 × 10⁻¹⁸ m². Factorization cannot recover variance lost
+when forming the input. Subsequent solves and rank checks still use
+floating point.
+
+相关阵最小特征值不超过最大值的 √ε 倍时，训练与传播共用按训练通道
+优先排序的 LDL 分解。按已表示条目的对称平均值精确计算主元，再舍入
+平方根与因子，大阵列成本较高。拒绝负主元，即使其很小。训练块正定时
+允许重复的留出通道。两通道独立方差 10⁻¹⁸ m²、共模方差 (0.05 m)²，
+存储后对角减非对角仅约 0.86736 × 10⁻¹⁸ m²。分解无法恢复输入时的
+损失，后续求解与秩判断仍受浮点影响。
