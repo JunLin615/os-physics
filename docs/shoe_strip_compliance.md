@@ -3448,3 +3448,36 @@ u 变到 v，重心晚于 t 要求 (x−t)C(x)g(x) 的积分为正。取左侧 l
 功量比。零上限起步且做正功时 g 恒定。卸载到零或缺少有序正流率时
 保留原上界。仍以已算起止方向、起滑时刻、分段功量与仿射弦段为条件，
 不计舍入误差。
+
+### Can shared deposition reach both extremes? / 共享热源能同时取到两端吗？
+
+```sh
+python -Werror -m unittest test_partner_shared_support
+python -Werror -m unittest test_partner_common_heat.CommonHeat.test_exchange_at_identical_uncertain_deposits
+```
+
+For pairs with identical per-bin error radii inspect shared_support.
+Otherwise this field is null. Starting at each lower error limit,
+fill the highest gain first until the sum is zero. Use exact fractions
+of the recorded binary values for independent gains and for their
+difference. The returned shared_error_J gives one rounded maximizing
+perturbation per bin. strict_reduction compares supports before rounding.
+This check assumes the supplied thermal response rows.
+
+The second command retains a known failure. At the two perturbed nodes
+the static gain differences are positive in both bins, the moving
+ones negative. Thus the same admissible perturbation maximizes moving
+exchange and minimizes static exchange. The two supports coincide at
+about 1.686574e−7 J. The original strict less-than comparison against a
+forward replay can pass or fail from rounding alone. No tolerance or
+historical criterion was changed.
+
+逐格误差半径相同的轨迹对可查 shared_support，否则为空。从各误差
+下限起按增益降序填至总和为零。对已算二进制数值及其差使用精确分数，
+shared_error_J 给出各格舍入后的一个极值扰动，strict_reduction 在舍入前
+比较支持值。结论以给定热响应行为条件。
+
+第二条保留已知失败。两个受扰节点的增益之差在静止轨迹两格全正，
+移动轨迹两格全负，同一扰动能让移动换热最大、静止换热最小。
+两种半径相等，约 1.686574e−7 J。原正向复算的严格小于判断可仅因
+舍入而通过或失败，原判据及容差均保留。

@@ -1,6 +1,7 @@
 """Replay two-body heat with a single shoe material rule across all bins."""
 import argparse
 import json
+from fractions import Fraction
 
 import numpy as np
 from scipy.linalg import expm
@@ -191,6 +192,39 @@ def _exchange_change(ref, case):
     return delta, radius, source, source_radius
 
 
+def shared_support(reference, path):
+    """Compare equal-radius error boxes exactly for the represented rows.
+
+    Start all errors at their lower limits. Fill the highest response
+    entries first until their sum is zero. This primal construction is
+    independent of the weighted-median dual used by support().
+    """
+    def maximize(row, radii):
+        remaining = sum(radii)
+        x = [-r for r in radii]
+        for i in sorted(range(len(row)), key=row.__getitem__, reverse=True):
+            step = min(remaining, 2*radii[i])
+            x[i] += step
+            remaining -= step
+        return sum(v*y for v, y in zip(row, x)), x
+
+    independent = shared = Fraction(0)
+    witness = []
+    for a, b in zip(reference["history"], path["history"], strict=True):
+        r = a["source_radius_J"]
+        if not np.array_equal(r, b["source_radius_J"]):
+            return None
+        radii = [Fraction(float(v)) for v in r]
+        u, v = [[Fraction(float(w)) for w in data["shoe_out_per_input"]] for data in (a, b)]
+        value, x = maximize([y-z for y, z in zip(v, u)], radii)
+        independent += maximize(v, radii)[0]+maximize(u, radii)[0]
+        shared += value
+        witness.append([float(y) for y in x])
+    return dict(strict_reduction=shared < independent, shared_J=float(shared),
+                independent_J=float(independent), reduction_J=float(independent-shared),
+                shared_error_J=witness)
+
+
 def compare(paths, rule=None, level=0, bins=4, share=.8723134332533325, order=4, allocation=1,
             contrast=False, strip_order=None, cuts_m=(), axis=0, capture=None, plate_capture=None, work_moments=False):
     if strip_order is None and (len(cuts_m) or axis != 0):
@@ -237,7 +271,8 @@ def compare(paths, rule=None, level=0, bins=4, share=.8723134332533325, order=4,
                               source_last_J=source_last, source_last_radius_J=source_last_r,
                               source_first_J=-back, source_first_radius_J=source_first_r,
                               closure_J=max(abs(delta-first-source_last), abs(delta+reverse+back)),
-                              independent_radius_J=radius, excludes_zero=abs(delta)>radius))
+                              independent_radius_J=radius, excludes_zero=abs(delta)>radius,
+                              shared_support=shared_support(ref, case)))
     options = ({} if strip_order is None else
                dict(strip_order=strip_order, cuts_m=list(cuts_m), axis=axis))
     return dict(**options, rule=rule, level=level, points=len(points), bins=bins, share=share, order=order,
