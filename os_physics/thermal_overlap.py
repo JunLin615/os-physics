@@ -160,7 +160,46 @@ def _resolve(grid):
     return grid
 
 
-def solve(source, target, rise_K, capacity_J_m3K, *, fit=False):
+def _regions(source, target, T, regions):
+    """Clip each requested subtetrahedron against source elements."""
+    from ._thermal_regions import geometry
+
+    sx, sc, _, lo, size = _grid(source)
+    tx, _, tv, _, _ = _grid(target)
+    axes = [np.unique(sx[:, :, i]) for i in range(3)]
+    readings = {}
+    for name, j, a in geometry(regions, len(tx)):
+        # Use the parent cell for candidate selection. Keep the region
+        # in local coordinates and split it, even for very small volumes.
+        total = mean = spread = 0.
+        for i in _candidates(tx[j], axes, source["shape"]):
+            unit = (sx[i]-lo[i])/size[i]
+            inverse = np.linalg.inv(np.column_stack((unit, np.ones(4))))
+            points = a @ ((tx[j]-lo[i])/size[i])
+            bary = np.column_stack((points, np.ones(4))) @ inverse
+            for u, v in _pieces(np.eye(4), bary):
+                weight = abs(np.linalg.det(u))
+                if weight == 0.:
+                    continue
+                if total == 0.:
+                    offset = T[sc[i, 0]]
+                values = v @ (T[sc[i]]-offset)-mean
+                change = values.mean()
+                delta = values-change
+                combined = total+weight
+                spread += weight*((delta @ delta)/20+change**2*(total/combined))
+                mean += change*(weight/combined)
+                total = combined
+        if total <= 0. or not np.isfinite([mean, total, spread]).all():
+            raise ArithmeticError("unresolved thermal region")
+        readings[name] = dict(cell=j, volume_m3=float(tv[j]*abs(np.linalg.det(a))),
+                              centroid_m=(a.mean(axis=0) @ tx[j]).tolist(),
+                              rise_K=float(offset+mean), variance_K2=float(spread/total),
+                              coverage_error=float(total-1))
+    return readings
+
+
+def solve(source, target, rise_K, capacity_J_m3K, *, fit=False, thermal_regions=None):
     """Transfer one nodal rise field and report integrated heat in joules."""
     if (type(fit) is not bool or not np.isscalar(capacity_J_m3K)
             or np.asarray(capacity_J_m3K).dtype.kind not in "iuf" or not 0 < capacity_J_m3K < np.inf):
@@ -177,7 +216,10 @@ def solve(source, target, rise_K, capacity_J_m3K, *, fit=False):
     after = capacity_J_m3K*(volume @ result)
     if not np.isfinite(result).all() or not np.isfinite([before, after]).all():
         raise ArithmeticError("unresolved transfer or stored heat")
-    return dict(frame=target["frame"], rise_K=result.tolist(), fit=fit,
+    extra = {}
+    if thermal_regions is not None:
+        extra["thermal_regions"] = _regions(source, target, T.astype(float), thermal_regions)
+    return dict(**extra, frame=target["frame"], rise_K=result.tolist(), fit=fit,
                 cell_mean_K=(data["cell_mean"] @ T).tolist(),
                 cell_variance_K2=data["cell_variance_K2"].tolist(),
                 cell_covariance_K=data["cell_covariance_K"].tolist(),
