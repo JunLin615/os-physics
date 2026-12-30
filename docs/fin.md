@@ -2823,3 +2823,64 @@ p12 加计误差后，同钟中心试值 1.35e−7 µK，异钟试值 1.05696 µ
 23 盒中 12 叶全排除 1 µK，最小条件放松值 1.01189 µK。单计滤波截断
 至多 4.80e−13 µK，中心与相对两角对 DOP853 的最大复数差为 1.41e−10 µK。
 截断估计不含浮点、线性规划、目标生成和材料误差。未证最优，未作实测判断。
+
+### How much material uncertainty fits the clock budget? / 材料变化能占多少时钟余量？
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.fin_clock_material
+PYTHONPATH=.:tests python -Werror -m unittest test_fin_clock_material
+```
+
+Keep the same two synthetic split clocks and nominal target material.
+Allow independent relative changes up to ε in rod axial conduction,
+heat capacity per length and side loss in the fitted instrument. Hold
+geometry, probes and leads fixed. Compute the nominal harmonic response
+and all eight corners by p12. For each bead take the largest absolute
+change from the computed nominal response plus the corresponding corner
+residual allowance. Add the following allowance to cover the interior.
+
+Use the nominal energy with squared norm K + ωM (conductance and heat
+capacity forms). For a relative parameter vector x, the inverse R(x)
+of the harmonic operator has norm at most D = √2/(1−ε) from dual to
+energy space by rotation through −π/4. An operator increment B for v−x
+has norm at most ‖v−x‖∞ by Cauchy–Schwarz on the three energy terms.
+Average the identity
+
+    R(v) = R(x) − R(x) B R(x) + R(x) B R(v) B R(x)
+
+over independent corner coordinates v with mean x. Linear terms cancel.
+The expected squared maximum difference is at most the sum of the three
+variances, at most 3ε². Multiply 3ε²D³ by the nominal left-point and
+bead trace factors above to get the K/W allowance. Pass the combined
+radius through the same filter and clock calculation. This discards
+correlations in the port errors between windows and frequencies.
+
+At the generating clocks compare each original target against the real
+part of the independent p12 and polynomial-filter prediction, adding its
+nominal residual. The largest discrepancy allowance A is 1.350e−7 µK.
+A fit within 1 µK for ideal nominal targets requires ≤1+A µK against the
+generated data. For a trial add A to its residual including model error.
+
+保持异钟合成目标为标称材料。拟合侧仅允许杆的轴向导热、单位长度热容和
+侧面散热分别相对变化 ±ε，几何、探头、引线固定。八角点分别以 p12 求解，
+按测点取相对标称计算值的最大复数差模（各自先加残差）。内部点按上式
+使用均值等于该点的独立角点分布，逆算子一次项抵消，二次项以三坐标
+方差和及旋转能量界控制，再乘输入端与测点的迹因子。滤波与时钟搜索
+沿用前节，各窗各频率未保留材料误差相关性。按生成时钟用独立标称计算
+复核原目标，计入残差后取最大值 A。对理想目标的 1 µK 门槛，原数据上
+必要条件为不超过 1+A µK，实际试值则另加 A。
+
+| ε (ppm) | Max filter allowance / 最大滤波读数预算 µK | Boxes visited / excluded / pending · 已访 / 排除 / 待判 | Smallest excluded LP / 最小排除值 µK | Trial upper / 试值上界 µK |
+|---|---|---|---|---|
+| 0.1 | 0.001522 | 23 / 12 / 0 | 1.010639 | 1.058480 |
+| 1 | 0.015223 | 25 / 13 / 0 | 1.000245 | 1.072181 |
+| 10 | 0.152745 | 128 / 51 / 27 | 1.000001 | 1.187692 |
+
+The last row is unresolved at this budget. Its minimum refers only to
+excluded leaves. All results remain conditional on floating arithmetic
+and the numerical LP. These illustrative variations are independent of
+the 293.15 K fixture's applicability to other temperatures or materials.
+
+末行在给定预算下未决，最小值仅对应已排除叶盒。以上仍未包浮点与
+线性规划误差。示例扰动幅度不能用于把 293.15 K 算例外推到其他温度或材料。
