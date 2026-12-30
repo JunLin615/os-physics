@@ -3122,3 +3122,45 @@ p=4 取八阶时第一列各项均在 6 nm 内，但第二列 y 首窗偏差 +30
 10 nm 下首次通过为 71 阶，146 阶又达 10.386 nm，147 至 600 阶中所有
 允许截断均通过。p=3 首次及持续通过分别为 25 和 131 阶。各自参照都依赖
 阶次 p，未含连续体误差和测量不确定度。
+
+### Truncation against a different spatial degree / 改变空间阶次后核对截断
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for p in 3 4 5; do
+  python -Werror -m benchmarks.base_probe_cross_space --p "$p" --enriched "$((p+1))"
+done
+python -Werror -m benchmarks.base_probe_cross_space --p 5 --enriched 7 --counts 53 172
+```
+
+Use the two pulses and fixed z stiffness above. For each admissible
+count add two matrices before choosing the worst window and unit
+drive coefficients. The first is reduced minus full at p, the second
+is full at p minus full at the enriched degree. The vectors in metres
+in each trial use the same drive and window. The separate tail maximum
+can occur elsewhere. Values below are worst norms in nm. The best
+count uses the enriched response for selection and consumes that check.
+
+沿用以上两个脉冲及固定 z 向刚度。对每个允许的截断数，将 p 阶截断
+减完整、p 阶完整减加密完整两个矩阵先相加，再选最坏窗与单位激励
+系数。同一行的向量（米）共用此激励与窗口，独立尾项最大值可在别处。
+下表为最坏范数（nm）。最小偏差阶数使用了加密结果，不可再作留出。
+
+| Degrees / 阶次 | Full change / 完整变化 | First tail pass at 10 nm / 尾项首过阶数 | Combined there / 该处合计 | Minimum (count) / 最小值（阶数） |
+|---|---:|---:|---:|---:|
+| 3 → 4 | 49.096 | 25 | 50.596 | 41.361 (69) |
+| 4 → 5 | 18.138 | 71 | 20.173 | 12.993 (57) |
+| 5 → 6 | 7.471 | 53 | 9.805 | 5.319 (172) |
+| 5 → 7 | 13.059 | 53 | 10.572 | 9.632 (56) |
+
+Freeze the 172 modes chosen against degree six. Against degree seven
+their error is 10.885 nm. Even the full degree-five comparison exceeds
+10 nm. The smaller value at 56 modes involves cancellation in window two
+between +3.195 nm of omitted-mode error and −12.468 nm of spatial change
+along y for the reported drive (both signs reverse with the drive).
+These finite-space differences leave continuum accuracy unresolved.
+
+固定对六阶选出的 172 个模态，换七阶参照后偏差为 10.885 nm。
+五阶完整模型对七阶也超过 10 nm。保留 56 个模态时较小的偏差含
+相消，所报激励第二窗沿 y 尾项 +3.195 nm，空间项 −12.468 nm
+（激励反向则同时反号）。有限空间差异不能确定连续体准确度。
