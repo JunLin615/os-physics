@@ -129,3 +129,45 @@ totals exceed 375 µK there. No asymptotic rate follows.
 合成 128×20 格，w 在 [0,1]。625 µm 时从四步到十六步，内半层增加
 71.264 µK，外半层减少 73.701 µK。约 0.492 的权重能掩盖该变化，
 此处两项总差仍均超过 375 µK。不能据此推断渐近阶。
+
+## Common sensitivity on four grids / 四网格共用响应
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.panel_layer_null --nx 256 512 --ny 20 40 --tolerance-uK 1
+```
+
+For the same synthetic window and 625 µm depth, independently
+diagonalize the two cell-centred tridiagonal operators. The
+dimensionless x diagonal starts at 3 at the half-cell bath and
+ends at 1. The insulated y diagonal starts and ends at 1. Interior
+diagonals are 2, neighbours −1. Sum the tensor rates, project the
+two half probes by overlap length, and use the indicated window
+formula above. For saves reuse the engine's linear-trace thermometer.
+Arrays of two readings list inner then outer. Smooth arrays list
+whole then outer, as used for truncation. A common weight must
+satisfy |(1−w)Δinner+wΔouter|≤1 µK on every grid, with Δ the change
+from 4 to 16 steps per phase. Intersect the intervals in [0,1].
+An empty intersection gives null. This numerical check has no
+outward rounding or solver error allowance.
+
+同一合成窗口，厚度 625 µm。独立对角化两个格心三对角算子。
+无量纲 x 对角在恒温半格端为 3、另一端为 1，绝热 y 两端为 1。
+内部对角为 2，相邻项 −1。两向衰减率相加，按重叠长度投影两个半层，
+用上文示值公式。保存点间沿用本仓线性历程测温。两项读数顺序为内、
+外；光滑参照与截断半径按整层、外层排列。Δ 取每段十六步减四步，
+在 [0,1] 内对所有网格求上式交集，空集输出 null。未包入求解和舍入误差。
+
+The common interval is approximately [0.522753,0.524045].
+At its midpoint 0.523399 the four changes have magnitude below
+0.90 µK. Yet four-step interpolation exceeds the continuous grid
+reading by 76–80 µK. Errors relative to smooth are +60.13, +155.94,
+−25.07 and +70.71 µK in 256×20, 256×40, 512×20 and 512×40 order.
+Smooth truncation radii are below 0.082 µK. The sign changes even
+at fixed probe sensitivity. This check compares only two save counts.
+
+交集约 [0.522753,0.524045]。中点 0.523399 处，四网格变化绝对值均
+低于 0.90 µK。四步插值仍超过分格连续时间读数 76–80 µK。相对光滑
+参照的差按 256×20、256×40、512×20、512×40 顺序为 +60.13、+155.94、
+−25.07、+70.71 µK，光滑截断半径低于 0.082 µK。固定探头响应仍会
+换号。仅比较两档保存点数。
