@@ -123,3 +123,38 @@ def coupled_windows(runs, begin, end, state, subdivisions, tolerance):
         cuts.append(hi)
         pieces.extend(zip(cuts, cuts[1:]))
     return pieces, events
+
+
+def compare_events(predicted, events, begin, end):
+    """Compare one interior boundary with one observed change of the same sample and direction."""
+    from math import inf, nextafter
+
+    def difference(time, candidate, sign):
+        exact = Q(time)-Q(candidate)
+        value = float(exact)
+        return nextafter(value, sign*inf) if sign*(Q(value)-exact) < 0 else value
+
+    by_sample = {}
+    for index, event in enumerate(events):
+        by_sample.setdefault((event["sample"], event["entering"]), []).append(index)
+    rows = []
+    for sample, windows_s in enumerate(predicted):
+        # A shared endpoint between positive runs may be a tangency.
+        edges = [t for pair in windows_s for t in pair]
+        for entering in (True, False):
+            observed = by_sample.get((sample, entering), [])
+            boundaries = [pair[0 if entering else 1] for pair in windows_s]
+            interior = [t for t in boundaries if begin < t < end]
+            if not observed and not interior:
+                continue
+            row = dict(sample=sample, entering=entering, detached_s=interior,
+                       coupled_event_indices=observed)
+            if len(observed) == len(interior) == 1 and edges.count(interior[0]) == 1:
+                lo, hi = events[observed[0]]["bracket_s"]
+                t = interior[0]
+                row.update(shift_s=[difference(lo, t, -1), difference(hi, t, 1)],
+                           timing="later" if lo > t else "earlier" if hi < t else "unresolved")
+            else:
+                row["timing"] = "unmatched"
+            rows.append(row)
+    return rows

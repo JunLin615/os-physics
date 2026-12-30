@@ -108,7 +108,7 @@ def locate(requests, structure, times, temperatures, snapshots, resolve, detache
                     individual = [] if coupled else None
                     ranges = windows(left, mid, right, min_fraction=minimum, sample_runs=individual)
                     if coupled:
-                        from ._pressure_windows import coupled_windows
+                        from ._pressure_windows import compare_events, coupled_windows
                         projection = _stop_projection(structure, stops[index], resolve)
                         pieces, events = coupled_windows(
                             ranges, start, end, lambda t: projection(interpolate(t)), coupled, tol)
@@ -133,10 +133,12 @@ def locate(requests, structure, times, temperatures, snapshots, resolve, detache
                     if panels:
                         intervals[-1]["candidate_windows"] = runs
                         if coupled:
-                            predicted = [[[start+float(t)*(end-start) for t in run]
+                            predicted = [[[end if t == 1 else start+float(t)*(end-start) for t in run]
                                           for run in group] for group in individual]
                             intervals[-1].update(coupled_events=events, coupled_windows=refined,
-                                                 detached_sample_windows_s=predicted)
+                                                 detached_sample_windows_s=predicted,
+                                                 event_comparisons=compare_events(
+                                                     predicted, events, start, end))
             for j, (low, high) in enumerate(zip(loads, loads[1:])):
                 if (low >= limit) == (high >= limit):
                     continue
