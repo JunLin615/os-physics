@@ -112,11 +112,12 @@ def _bin_constraints(bins, areas, limits):
     matrix = np.zeros((len(bins), len(areas)))
     maxima = []
     for i, (ids, a, b) in enumerate(bins):
-        if not ids or not 0 <= a <= sum(areas[j] for j in ids) <= b <= 1:
-            raise ValueError("trial bins must admit uniform response")
+        if not ids or not 0 <= a <= b <= 1:
+            raise ValueError("need ordered response fractions in nonempty bins")
         matrix[i, list(ids)] = 1.
         maxima.append(min(Q(b), sum(limits[j] for j in ids)))
     minima = list(map(Q, low))
+    _linear_minimum([0]*len(low), minima, maxima)
 
     def repair(proposal):
         totals = _balance(matrix @ proposal, minima, maxima, Q(1))
@@ -152,15 +153,19 @@ def _partition_grid(triangles, grid, subdivisions):
             raise ValueError("cell coordinates must increase from 0 to 1")
     if np.shape(grid["mass_bounds"]) != (len(u)-1, len(v)-1, 2):
         raise ValueError("give response mass bounds for each u,v cell")
+    bounds = [[tuple(map(rational, pair)) for pair in row] for row in grid["mass_bounds"]]
+    if (sum(a for row in bounds for a, b in row) > 1 or
+            sum(b for row in bounds for a, b in row) < 1):
+        raise ValueError("cell mass limits must allow unit total")
     polygons = [[tuple(map(Q, p)) for p in row["uv"]] for row in triangles]
     sources, weights, pieces, bins, groups = [], [], [], [], []
     for i, right in enumerate(u[1:]):
         for j, top in enumerate(v[1:]):
             left, bottom = u[i], v[j]
-            low, high = map(rational, grid["mass_bounds"][i][j])
+            low, high = bounds[i][j]
             area = (right-left)*(top-bottom)
-            if not 0 <= low <= area <= high <= 1:
-                raise ValueError("cell mass bounds must include the uniform response")
+            if not 0 <= low <= high <= 1:
+                raise ValueError("need ordered cell mass bounds in [0,1]")
             start = len(pieces)
             cell = [(left, bottom), (right, bottom), (right, top), (left, top)]
             for k, tri in enumerate(polygons):
@@ -181,3 +186,62 @@ def _partition_grid(triangles, grid, subdivisions):
             groups.append((range(start, len(pieces)), low, high))
             bins.append((range(start*subdivisions**2, len(pieces)*subdivisions**2), low, high))
     return pieces, bins, groups, np.array(sources), np.array(weights)
+
+
+def _bin_seed(bins, areas, limits, coordinates, radius, rows, rhs, repair):
+    """Find an exact trial strictly inside the requested centroid disk."""
+    import numpy as np
+    from scipy.optimize import linprog
+
+    totals = [sum(areas[i] for i in ids) for ids, _, _ in bins]
+    low = [Q(a) for _, a, _ in bins]
+    high = [min(Q(b), sum(limits[i] for i in ids)) for ids, _, b in bins]
+    masses = _balance(totals, low, high, Q(1))
+    seed = [Q(0)]*len(areas)
+    for (ids, _, _), a, b in zip(bins, totals, masses, strict=True):
+        for i in ids:
+            seed[i] = areas[i]*b/a
+    if radius is None:
+        return seed
+    # Find an interior point by minimizing an outer approximation to
+    # the centroid norm. Every proposal is repaired before use.
+    directions = []
+    for _ in range(32):
+        center = np.array([sum(w*Q(x) for w, x in zip(seed, axis, strict=True))
+                           for axis in coordinates.T])
+        if center @ center < Q(radius)**2:
+            return seed
+        c = center.astype(float)
+        directions.append(c/np.linalg.norm(c))
+        planes = np.column_stack((directions @ coordinates.T, -np.ones(len(directions))))
+        matrix = np.vstack((np.pad(rows, ((0, 0), (0, 1))), planes))
+        fit = linprog(np.r_[np.zeros(len(areas)), 1.], matrix, np.r_[rhs, np.zeros(len(planes))],
+                      np.r_[np.ones(len(areas)), 0.][None], [1.],
+                      bounds=[(0., float(x)) for x in limits]+[(0., None)], method="highs")
+        if not fit.success:
+            break
+        proposal = repair(fit.x[:-1])
+        if proposal == seed:
+            break
+        seed = proposal
+    raise _CentroidUnresolved(center)
+
+
+class _CentroidUnresolved(ArithmeticError):
+    def __init__(self, direction):
+        super().__init__("centroid unresolved on trial triangles, refine density subdivisions")
+        self.direction = direction
+
+
+def _excludes_centroid(direction, patch, triangles, groups, cap, radius):
+    """Try a separating plane on the continuous density, in meters."""
+    projection = [sum((Q(y)-Q(x))*d for x, y, d in zip(patch[0], edge, direction, strict=True))
+                  for edge in patch[1:]]
+
+    def value(point):
+        return sum((Q(x)-Q(1, 2))*p for x, p in zip(point, projection, strict=True))
+
+    bins = [[(Q(triangles[i]["area"]), list(map(value, triangles[i]["uv"]))) for i in ids]
+            for ids, _, _ in groups]
+    lower = projected_lower(bins, [(a, b) for _, a, b in groups], cap)
+    return lower > 0 and lower**2 > Q(radius)**2*sum(x*x for x in direction)

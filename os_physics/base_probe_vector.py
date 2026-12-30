@@ -6,6 +6,7 @@ from scipy.optimize import linprog
 
 from .base_probe_cap import _partition, _repair, _support
 from .base_probe_calibration import _mode_pair
+from .base_probe_bins import _CentroidUnresolved, _excludes_centroid
 
 
 def _center(mass, coordinates):
@@ -23,21 +24,23 @@ def _calibrate(values, areas, cap, iterations, coordinates, radius, effects, *, 
     size_lp = count+len(effects)
     controls = np.zeros(len(effects))
     limits = [min(Fraction(1), cap*a) for a in areas]
+    seed = areas
     if bins is not None:
-        from .base_probe_bins import _bin_constraints
+        from .base_probe_bins import _bin_constraints, _bin_seed
         rows_bin, rhs_bin, repair = _bin_constraints(bins, areas, limits)
+        seed = _bin_seed(bins, areas, limits, coordinates, radius, rows_bin, rhs_bin, repair)
         rows_bin = np.pad(rows_bin, ((0, 0), (0, len(effects)+1)))
     bounds = [(0., float(x)) for x in limits]
     bounds += [(-1., 1.)]*len(effects)+[(None, None)]
-    mass = areas
+    mass = seed
     best = np.inf
     cuts, planes = [], []
     dual = np.zeros(values.shape[1:])
     position = np.zeros(2 if coordinates is None else coordinates.shape[1])
     if radius is not None:
-        nominal = np.linalg.norm(np.asarray(areas, float) @ coordinates)
-        if nominal >= radius or sum(x*x for x in _center(areas, coordinates)) >= Fraction(radius)**2:
-            raise ArithmeticError("uniform centroid unresolved")
+        nominal = np.linalg.norm(np.asarray(seed, float) @ coordinates)
+        if nominal >= radius or sum(x*x for x in _center(seed, coordinates)) >= Fraction(radius)**2:
+            raise ArithmeticError("initial centroid unresolved")
     for _ in range(iterations):
         weights = np.asarray(mass, float)
         shift = np.einsum("n,ngi->gi", controls, effects)
@@ -53,11 +56,11 @@ def _calibrate(values, areas, cap, iterations, coordinates, radius, effects, *, 
             # Leave a small interior margin on the primal witness only.
             target = radius*(1-1.e-12)
             if size > target:
-                # Convexity preserves the cap when mixing toward uniform.
+                # Mix toward a feasible seed to preserve cap and cell limits.
                 alpha = Fraction(max(0., (target-nominal)/(size-nominal))) if size > nominal else 0
-                candidate = [a+alpha*(w-a) for a, w in zip(areas, mass, strict=True)]
+                candidate = [a+alpha*(w-a) for a, w in zip(seed, mass, strict=True)]
                 if np.linalg.norm(np.asarray(candidate, float) @ coordinates) > radius:
-                    candidate = areas
+                    candidate = seed
         actual = np.einsum("i,ijk->jk", np.asarray(candidate, float), values)+shift
         peak = np.linalg.norm(actual, axis=-1).max()
         if peak < best and (radius is None or
@@ -356,8 +359,13 @@ def _fit(rows, spec, radius, endpoints, zero, standards, angles, cross, clock, c
         trials = []
         for a, b in zip(low, high, strict=True):
             left, right = average(a), average(b)
-            _, weights, _, dual, tilt, bias = _calibrate(
-                .5*left+.5*right, masses, Fraction(cap), 20, centers, radius_mm, response, bins=bins)
+            try:
+                _, weights, _, dual, tilt, bias = _calibrate(
+                    .5*left+.5*right, masses, Fraction(cap), 20, centers, radius_mm, response, bins=bins)
+            except _CentroidUnresolved as exc:
+                if _excludes_centroid(exc.direction, patch, triangles, groups, cap, radius):
+                    raise ValueError("response masses and cap exclude the specified centroid disk") from exc
+                raise
             interval = np.einsum("s,ksgi->gik", np.asarray(weights, float), [left, right])
             interval += np.einsum("n,ngi->gi", bias, response)[:, :, None]
             peak = np.linalg.norm(abs(interval).max(2), axis=1).max()

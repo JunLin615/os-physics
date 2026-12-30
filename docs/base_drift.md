@@ -8804,8 +8804,8 @@ Optional response_cells uses increasing detector coordinate arrays
 u and v from 0 to 1. Each mass_bounds[i][j] gives lower and upper
 fractions of the total response over u interval i and v interval j.
 Use exact fractions as strings for nonbinary rationals. The grid moves
-with the aperture. This trial constructor needs each interval to include
-its cell area fraction, so it can repair centroids toward uniform.
+with the aperture. The fractions must allow a unit total under the
+density cap. A nonuniform starting trial is supported.
 Each triangle in response_partition gives the source triangle index,
 cell indices and exact vertices in aperture coordinates. triangle_mass
 lists its subdivisions² trial masses in the order used for the original
@@ -8823,7 +8823,7 @@ not outward rounded.
 密度组可选 response_cells。u、v 为从 0 到 1 的递增探头坐标，
 mass_bounds[i][j] 是第 i 个 u 区间、第 j 个 v 区间内响应占总量
 的上下限。非二进制有理数可用精确分数字符串。网格随探头移动。
-此试探算法要求各区间包含本格面积分数，以便向均匀密度修复重心。
+各区间在限峰条件下应容许总质量为一，可用非均匀初始试探。
 response_partition 逐三角形给出源片编号、网格索引与精确局部顶点。
 triangle_mass 逐片列出 subdivisions² 个试探质量，次序同原限峰拟合。
 cell_mass 为各格精确合计，v 变化最快。
@@ -8832,3 +8832,39 @@ cell_mass 为各格精确合计，v 变化最快。
 同时考虑峰均比和连续面密度的各格积分。各窗仍共用标定、时钟与转角。
 单轴结果保留原剖分，不施加组标定网格。试探密度在细分三角形上分片
 为常数。浮点模态历程与插值权重未做向外舍入。
+
+### Asymmetric calibration and centroid feasibility / 非对称标定和重心可行性
+
+```sh
+python -m benchmarks.base_probe_cell_mass --asymmetric |
+  os-physics --analysis base_history - --fields density_groups/pair/retained
+```
+
+Start with a constant density in each cell after enforcing the mass
+intervals and total. If the centroid misses the open disk, minimize
+a sequence of linear lower models of the centroid norm. Repair each
+proposed set of masses exactly. Use a feasible trial as the anchor
+for convex combinations in later fits. If no interior trial is found,
+test the last centroid direction against the continuous capped support,
+using rational aperture coordinates in meters. A strict separating
+plane shows inconsistent inputs. Otherwise the trial remains unresolved
+and increasing the subdivision count may help. A boundary-only solution
+need not be recovered.
+
+For the synthetic 20 mm patch at peak factor 5, a 70/30 split along u
+admits a centroid within 1 mm even though the initial cell means give
+a 2 mm offset. With 90/10 and peak factor 2, the largest possible u
+offset is −3.1 mm. Put the left mass in the 9 mm nearest the center and
+the right in the last 1 mm to attain this extremum.
+
+先按各格质量范围及总量构造格内常密度。重心若不在开圆盘内，
+逐次最小化重心范数的线性下估计，精确修复各次质量。以后拟合
+向可行试探做凸组合。未找到内点时，沿末次重心方向在连续限峰
+密度上复核，使用以米计的有理探头坐标。严格分离平面能证明输入
+不相容，否则仅记试探未决，可增加细分数。仅在边界可行时可能
+找不到解。
+
+20 mm 合成测区沿 u 按 70/30 分配，格内常密度使重心偏移 2 mm，
+峰均比上限 5 时仍可找到重心在 1 mm 内的分布。90/10 且峰均比
+上限 2 时，最大 u 偏移仅 −3.1 mm。左半质量放在最靠近中心的
+9 mm，右半质量放在最外缘 1 mm 即达该极值。
