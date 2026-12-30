@@ -157,3 +157,46 @@ would help constrain the interpretation.
 仅余离散稳态剖面乘一阶响应。直接用稳态差分递推解拟合两个比值和滞后，
 误差甚至小于表中各项。此极限只用于检验辨识歧义，不能推出全局最优
 或材料真值。需要独立的加热端或探头信息来约束解释。
+
+## A second measured run / 第二次实测整次留出
+
+[Registration](https://github.com/JunLin615/os-physics/issues/685#issuecomment-8214505179) ·
+[Frozen predictions](https://github.com/JunLin615/os-physics/issues/685#issuecomment-8214526251)
+
+Use the same Tomanek and Stutts v1 archive, attribution and license above.
+50ss2.csv is the second nominally matching run per the data paper. SHA-256
+`00ed8755ff68178f5a401907fdfc8a8d2ac4b1a6c13f1fa86a58e0af70ffb185`.
+Predict all 4211 timestamps (0–842.03 s) and six excess temperatures from
+50ss1 TC1–3 alone. Same PWM setting 40, no wattage conversion or adjustment.
+The first command after extraction uses only the new clock and PWM plus a
+file integrity check. Use new output paths.
+
+沿用上文作者、许可、下载与环境。按论文文件命名选择同批第二次试验。
+只用第一次的前三路标定。第二次 4211 个时间点六路均留出，PWM 同为
+40，不换算瓦数，不调整起点或增益。解压后先验完整性和时钟、PWM，
+再读温度评分。输出用新路径。
+
+```sh
+unzip -p ../fin-v1.zip sbcf36976g-1/Raw_Data/50ss2.csv > ../50ss2.csv
+python -Werror -m benchmarks.fin_transfer ../50ss1.csv ../50ss2.csv --save ../pred48.csv
+python -Werror -m benchmarks.fin_transfer ../50ss1.csv ../50ss2.csv --score --save ../scored48.csv
+cut -d, -f1-19 ../scored48.csv | cmp - ../pred48.csv
+```
+
+| RMSE K | TC1 | TC2 | TC3 | TC4 | TC5 | TC6 | Pooled 合并 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Primary 7.5 s | .34278 | .71359 | .73214 | .43312 | .37500 | .36150 | .51988 |
+| Step 阶跃 | .61790 | .73561 | .78989 | .47847 | .39436 | .36798 | .58690 |
+| Fast limit 快速极限 | .42638 | .54924 | .58928 | .34531 | .33845 | .34730 | .44443 |
+
+The registered comparison **failed**. The primary beat the step throughout,
+but beat the fast limit only on TC1. Primary mean errors (prediction minus
+measurement) were +.05215, −.55664, +.49933, +.26592, +.29079, +.31376 K.
+See JSON for all means and final errors, CSV for residuals. A limiting
+control can transfer well without identifying physical material values.
+This run is now used. The same apparatus can share systematic errors.
+
+预登记判据**失败**。主模型逐路和合并均胜阶跃，但仅 TC1 胜快速极限。
+上列主模型均差为预测减实测，全部均差和末差见 JSON，逐时残差见 CSV。
+极限模型迁移误差较低仍不能辨识材料真值。第二次试验已使用，
+相同装置可能共享系统偏差。
