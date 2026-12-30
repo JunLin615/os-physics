@@ -44,7 +44,7 @@ def _flow(capacities):
     return total, residual
 
 
-def overlap(left, right, *, positive=False, same_nodes=False):
+def overlap(left, right, *, positive=False, same_nodes=False, edge_limit=None):
     groups = defaultdict(list)
     edges = {}
     totals = [Q(), Q()]
@@ -66,7 +66,10 @@ def overlap(left, right, *, positive=False, same_nodes=False):
                 length = min(b, hi)-max(a, lo)
                 if length < 0 or (positive and not length) or (same_nodes and nodes != r["nodes"]):
                     continue
-                edges[i, vertex] = totals[0]+1
+                cap = totals[0]+1 if edge_limit is None else Q(edge_limit(i[1], vertex[1]))
+                if cap < 0:
+                    raise ValueError("nonnegative pair capacity required")
+                edges[i, vertex] = cap
 
     amount, residual = _flow(edges)
     pairs = [dict(reference=i[1], trial=j[1], work_J=residual[j][i])
