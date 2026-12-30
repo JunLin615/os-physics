@@ -1146,3 +1146,29 @@ to the rounded output and cannot bound continuum error.
 舍入前残差无穷范数从 1.51e−12 降至 3.00e−40 N。输出舍入后四片仍均为正。
 A 一片非正、三片未决。装配和输入影响仍待检查。该残差不适用于舍入后的
 输出，也不能给出连续体误差界。
+
+### A manufactured free displacement / 自由膨胀对照
+
+Run `python -m benchmarks.replay_gap_split` serially. For the same
+detached coupon, use affine uₓ = 10αx. Its exact thermal load b on free
+coordinates comes from uniform stress 10Eα. The only loaded free degrees
+are x at the nine edge midpoints on the right. Each incident triangle
+contributes one third of its resultant at each midpoint. For stored K and
+load f, reassemble f₁₀ with exactly 10 K rise. Split f−Ku into f−f₁₀,
+f₁₀−b and b−Ku in rational arithmetic. Solve with the same floating
+operator for each rounded term and the total separately. Inspect all 15
+projected nodal shifts in metres. This excludes final solution rounding.
+At +25, nominal opening with represented dimensions is 10.23×10⁻²¹ m.
+On A temperature contributes −5.88 to −2.19 in those units and stiffness
++8.18 to +16.68. On C both reinforce, +6.97 to +17.44 and +5.34 to
++9.84. Total C shifts are +16.46 to +24.51. Do not sum extrema across
+nodes or interpret the samples as a continuous bound.
+
+同一脱开模型取仿射解 uₓ = 10αx。均匀热应力对应自由载荷 b 仅在右端九个
+边中点沿 x 非零，每个相邻三角形贡献其合力的三分之一。另用精确温升
+10 K 重装载荷 f₁₀。有理分解 f−Ku 后，对温度、载荷装配、刚度装配三项及
+总量分别舍入并用相同浮点算子求解。保留 15 个节点法向偏移，未计最终
+解舍入。以 10⁻²¹ m 为单位，+25 时按已表示尺寸开离 10.23。A 温度项
+−5.88 至 −2.19，刚度项 +8.18 至 +16.68。C 两项同向，温度 +6.97 至
++17.44、刚度 +5.34 至 +9.84，总偏移 +16.46 至 +24.51。不能跨节点
+累加极值，也不能把节点值当作连续界。
