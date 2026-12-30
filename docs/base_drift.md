@@ -5519,3 +5519,51 @@ data is assumed. The original sixth pulse failure remains.
 一档各边时间均分 128 格时 53 未决，仅知 54 满足，程序保留最小值
 为空。单独对 53 格算例把时间分为 1024 格后满足。沿用前节数值假设，
 未假定误差单调，不能直接推广至其他网格。保留第六次原失败。
+
+### Isolate mixed scattering / 分离混合散射
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for k in 2 4 5 6; do
+  python -Werror -m benchmarks.base_probe_arrival_mixed --transverse "$k"
+done
+python -Werror -m benchmarks.base_probe_arrival_mixed --emit | os-physics --analysis base_history - --fields relative_probes/x_73_56/candidates/0/predicted_m
+```
+
+Use the seventh synthetic pulse again with the same lag, initial memory
+and windows at all six tip points for each axis. At y=b (64 or 53 mm)
+compute R(73,56)−R(73,51)−R(b,56)+R(b,51) in mm coordinates.
+Any sum of a y-only and a z-only response cancels, including the common
+slab and rigid translation. A mixed influence at a point requires at
+least the distance from the nearest root corner divided by the
+longitudinal speed, by the two-side cone argument above. The first two
+gates end before 4.713953 ms. Both contrasts must vanish there. Only
+(73,56) can have a mixed contribution in 4.715–4.735 ms, since
+(73,51) follows no earlier than 4.739572 ms. Both contrasts must
+therefore agree even though the common signal remains unknown.
+
+| 12 × k × k, k | Spatial weight 1-norm 空间权重一范数 (64,53) | 4.69–4.71 ms, b=53, x,y nm | 4.715–4.735 ms, 64 minus 53 差, x,y nm |
+|---|---|---|---|
+| 2 | 0, .24 | +1.779, −3.160 | −1.574, +3.195 |
+| 4 | 0, .48 | +.591, −.583 | −.735, +.711 |
+| 5 | .40, .60 | +1.251, −.106 | −1.199, −.266 |
+| 6 | 1.20, 1.20 | −.232, +1.164 | −.473, −.568 |
+
+Sum the signed spatial interpolation weights by vertex before taking
+absolute values. For k=2,4 the 64 mm rectangle lies on a single affine
+triangle and annihilates **every** discrete history. A zero in these
+controls gives no evidence of resolved propagation. Even using all modes,
+at least one last-gate contrast has error at least half the discrepancy
+in norm, ignoring roundoff. Keep the original failure. These are new
+diagnostics on used synthetic inputs, without a new validation trial.
+
+复用第七次合成脉冲，按轴共用滞后、示值初态和曝光时序。六个端点按
+上式作两组四点差分，任意独立 y 项与 z 项、平板及共同平移均抵消。
+依前述两侧传播锥，各点混合效应最早在最近根部角点距离除以纵波速后
+到达。前两窗均早于 4.713953 ms，两组真值均为零。末窗只有 (73,56)
+可能产生混合项，次早点不早于 4.739572 ms，两组真值相等但数值未知。
+
+按顶点合并有符号权重后取绝对值求和。k=2、4 时 64 mm 矩形落在同一
+线性三角面，任意离散历程都会给零，不能用该零值证明传播准确。即使
+取全模态，忽略舍入时末窗两组中至少一组的误差范数不低于差值范数
+的一半。保留原失败，未增留出或实测。
