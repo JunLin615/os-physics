@@ -2211,3 +2211,42 @@ time rule on cut triangles gives 515.08497 pJ.
 固定四阶，一致热容的换热量依次为 503.32631、515.03820、
 515.08515 pJ。零层与三层时两步均落在独立区间之外，六层时
 两步均重叠。按受压区切分后用时间两点高斯得到 515.08497 pJ。
+
+### Where heat leaves the shoe / 鞋面换热的位置
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for d in 3 5 6; do
+  python -m benchmarks.fixture_live --density 2700 --steps 2 --plane 1 --layers 1 \
+    --mechanical-layers 1 --duration-s 6e-6 --heat-depth 7 --cut-order 12 \
+    --heat-space-order 4 --front-depth "$d" --heat-moments
+done
+```
+
+For signed heat dQ on the shoe, report integrals of (x−0.018 m) dQ
+and y dQ in bench coordinates. The two rows of `shoe_heat.moment_Jm`
+contain lower and upper estimates in J·m for x and y respectively.
+For each P1 temperature shape multiply the Bernstein weights by
+the additional linear coordinate. A third-degree barycentric monomial
+with exponent n on vertex l gains a factor (n+1)/6 when averaged
+after multiplication by λₗ. Use the resulting positive weights for
+the same convexity bounds. Check endpoint and moving moments from
+the nodal heat loads. No division by signed heat is needed, even
+when the total cancels.
+
+对鞋面有符号热量 dQ，按实验台坐标计算 (x−0.018 m) dQ 与 y dQ
+的积分。`shoe_heat.moment_Jm` 两行依次为 x、y 一阶矩的上下端，
+单位 J·m。对温度形函数加权时再乘一次坐标，三次重心单项式乘以
+第 l 个形函数后，均值多出 (n+1)/6 因子，n 为原单项式在顶点 l
+的指数。用所得非负权重求凸性界，另从节点热载荷求端点和移动
+一阶矩。即使总换热量抵消也无需除以零。
+
+At depth 6 with consistent thermal capacity, moving moments are
+0.831487 and 1.783018 pJ·m, within the corresponding estimates.
+The endpoint moments exceed both upper estimates. The sign-changing
+control with uniform pressure and excess y/W−½ K has zero total
+heat and a nonzero y moment.
+
+六层一致热容的移动换热矩为 0.831487、1.783018 pJ·m，均落在对应区间。
+端点换热矩均高于各自上端。均匀压力、温差 (y/W−½) K 的变号对照中，
+总热量为零，y 向一阶矩非零。

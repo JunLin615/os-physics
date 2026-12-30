@@ -43,16 +43,24 @@ def _refine(grid, n):
     return np.einsum("...i,...ij,...j->...", w, matrices[(v > u).astype(int), i, j], w)
 
 
-def _limits(blocks, temperature):
+def _limits(blocks, temperature, distance=None):
     # Average of triangle Bernstein degree-2 basis ij times P1 shape k
     # is (1 + [i=k] + [j=k])/30. Each column sums to 1/3.
     i, j = np.triu_indices(3)
     weights = (1+np.eye(3)[i]+np.eye(3)[j])/30
     values = blocks[:, :, i, j]
-    mean = values @ (3*weights)
+    if distance is None:
+        mean, mass = values @ (3*weights), 1/3
+    else:
+        # Multiply by each barycentric coordinate l before applying Jensen.
+        # The degree-three contribution gains a factor (1+n_l)/6.
+        gain = (30*weights[:, None, :]+np.eye(3)[None])/6
+        weights = np.einsum("ikl,nl->nik", weights[..., None]*gain, distance)
+        mass = weights.sum(axis=1)
+        mean = np.einsum("qni,nik->qnk", values, weights)/mass
     def flow(sign):
         start, end = sign*temperature
-        low = _weighted(*mean, start, end).sum(axis=1)/3
+        low = (_weighted(*mean, start, end)*mass).sum(axis=1)
         high = (_weighted(*values[..., None], start[:, None], end[:, None])*weights).sum(axis=(1, 2))
         return low, high
     lower, upper = flow(1)
@@ -60,7 +68,7 @@ def _limits(blocks, temperature):
     return np.array([lower-inward_high, upper-inward_low])
 
 
-def heat(start_nm, end_nm, rate_nm_s, start_K, end_K, counts, dt, depth):
+def heat(start_nm, end_nm, rate_nm_s, start_K, end_K, counts, dt, depth, *, moments=False):
     """Shoe heat in J over one step. Temperature inputs are excess above shoe bath."""
     data = np.asarray([start_nm, end_nm, rate_nm_s], float)
     p = (data.shape[1]-1)//2 if data.ndim == 3 else 0
@@ -77,13 +85,17 @@ def heat(start_nm, end_nm, rate_nm_s, start_K, end_K, counts, dt, depth):
                        indexing="ij")
     points = np.column_stack([x.ravel(), y.ravel(), np.zeros(x.size)])
     nodes = (basis(points, counts, "P1") @ temps.T).T.reshape(2, n+1, 2*n+1)
+    if moments:
+        nodes = np.concatenate([nodes, [x-.018, y]], axis=0)
+    fields = len(nodes)
     u, v = nodes[:, :-1, :-1], nodes[:, 1:, 1:]
-    theta = np.concatenate([np.stack([u, v, w], axis=-1).reshape(2, -1, 3)
+    theta = np.concatenate([np.stack([u, v, w], axis=-1).reshape(fields, -1, 3)
                             for w in (nodes[:, 1:, :-1], nodes[:, :-1, 1:])], axis=1)
     children = _children()
 
     def bounds(blocks, temperatures, level):
-        lohi = _limits(blocks, temperatures)
+        lohi = np.vstack([_limits(blocks, temperatures[:2]),
+                          *(_limits(blocks, temperatures[:2], d) for d in temperatures[2:])])
         if level == depth:
             return lohi.sum(axis=1)
         a, b, c = blocks
@@ -95,12 +107,15 @@ def heat(start_nm, end_nm, rate_nm_s, start_K, end_K, counts, dt, depth):
             ids = selected[k:k+128]
             sub = children @ blocks[:, ids, None] @ children.transpose(0, 2, 1)
             temp = children @ temperatures[:, ids, None, :, None]
-            result += .25*bounds(sub.reshape(3, -1, 3, 3), temp.reshape(2, -1, 3), level+1)
+            result += .25*bounds(sub.reshape(3, -1, 3, 3), temp.reshape(fields, -1, 3), level+1)
         return result
 
     scale = .4*1.e3*dt*SIZE[0]*SIZE[1]/(10*pressure.shape[1])
-    lo, hi = scale*bounds(pressure, theta, 0)
-    return dict(lower_J=lo, upper_J=hi, depth=depth)
+    result = scale*bounds(pressure, theta, 0)
+    out = dict(lower_J=result[0], upper_J=result[1], depth=depth)
+    if moments:
+        out["moment_Jm"] = result[2:].reshape(2, 2).tolist()
+    return out
 
 
 def moving_robin(start_nm, end_nm, rate_nm_s, dt, counts, order):
