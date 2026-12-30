@@ -8,7 +8,7 @@ from scipy.sparse.linalg import splu
 
 from .fixture_cuts import quadrature
 from .fixture_events import consistent, exponential_samples
-from .fixture_dynamic import advance, rest
+from .fixture_dynamic import advance, exposure, rest
 from .fixture_feedback import study
 from .fixture_flux import _tetra
 from .fixture_transfer import BATH, GAP, SIZE, _mechanical, _shoe, basis, mesh
@@ -109,6 +109,11 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
         if candidate is not None:
             previous = candidate
             details["dynamic"] = diagnostics
+        if previous is not None:
+            speed = np.zeros_like(initial["initial"])
+            speed[initial["free"]] = previous[1]
+            a, b = speed[initial["probe_dofs"]]
+            details["tilt_rate_nrad_s"] = (a-b)*1e9/.008
         if snapshots is not None:
             snapshots.append(transfer @ (t-offset))
         H, force, _ = law
@@ -165,6 +170,8 @@ def transient(run, steps, duration_s=.004, *, bath_K=299.98, mass="lumped",
     if "unresolved" not in result:
         result["mean_nrad"] = sum(a["tilt_nrad"]+b["tilt_nrad"]
                                   for a, b in zip(rows, rows[1:]))/(2*steps)
+        if density is not None:
+            result["dynamic_exposure"] = exposure(rows, 0., rows[-1]["time_s"])
         if steps % 2 == 0:
             result["coarse_mean_nrad"] = sum(a["tilt_nrad"]+b["tilt_nrad"]
                                              for a, b in zip(rows[::2], rows[2::2]))/steps
