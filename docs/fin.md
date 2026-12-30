@@ -2884,3 +2884,52 @@ the 293.15 K fixture's applicability to other temperatures or materials.
 
 末行在给定预算下未决，最小值仅对应已排除叶盒。以上仍未包浮点与
 线性规划误差。示例扰动幅度不能用于把 293.15 K 算例外推到其他温度或材料。
+
+### One rod for both runs / 两次试验共用一根杆
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror - <<'PY'
+from benchmarks.fin_clock_material import compare
+for e in (1e-5, 1e-4, 1e-3):
+    row = compare(e, coherent=True)
+    box = row["generated"]
+    print(e, row["trial_upper_uK"], box["visited"], box["excluded"],
+          box["pending"], box["smallest_excluded_lp_uK"])
+PY
+```
+
+Use a single set of eight nonnegative weights summing to one in the LP.
+The independent corner distribution above uses the same weights for both
+frequencies and both beads. The LP allows arbitrary weights, which still
+covers every rod in the box. It does not assert each mixture is physical.
+
+For each nonzero computed nominal port, represent its relative change u
+by the weighted corner shifts plus a disk of radius t (maximum vertex
+residual plus the interior allowance, divided by nominal modulus).
+Let η be the largest corner shift modulus plus t. For the nominal port,
+write the exact window as z+d, with z the computed box centre and |d|≤C
+including filter error. Use C+η(|z|+C) in the drive bound |D−1|≤r.
+The port contribution is D u (z+d). Put the weighted shifts times z in
+the LP. The remaining terms cost at most (t+rη)|z|+(1+r)ηC. Retain
+the nominal filter and clock remainder and rC. Trial upper values still
+use separate error radii. The new condition affects exclusion only.
+
+把八个角点的非负权重之和限定为一，两频率、两测点、全部测窗共用。
+上节独立角点分布满足这些条件，允许任意权重放宽了必要条件。混合可行
+未必对应实际材料。以标称复响应为基准，各测点相对变化由加权角点变化
+及半径 t 的误差盘表示。用最大角点变化模加 t 得 η。标称中心读数 z 的
+变化界 C 计入滤波误差，驱动偏差界 r 采用放大后的 C+η(|z|+C) 求出。
+仅把角点变化乘 z 纳入线性规划，另加上述交叉项和余量。试值继续逐窗
+计入独立误差。
+
+| ε (ppm) | Visited / excluded / pending · 已访 / 排除 / 待判 | Smallest excluded LP µK / 最小排除值 | Trial upper µK / 试值上界 |
+|---|---|---|---|
+| 10 | 23 / 12 / 0 | 1.002498 | 1.193997 |
+| 100 | 128 / 56 / 17 | 1.000001 | 2.534421 |
+| 1000 | 128 / 0 / 129 | — | 22.049374 |
+
+At 10 ppm all leaves conditionally exclude a fit within 1 µK. The other
+two cases remain unresolved. Floating-point and LP error remain outside
+the budget. 10 ppm 条件下所有叶盒均排除 1 µK，另两组未决，仍未包浮点
+和线性规划误差。前节逐窗独立放宽的未决结果保留。
