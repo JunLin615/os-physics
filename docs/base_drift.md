@@ -6379,3 +6379,45 @@ the same synthetic input, without a monotone grid or device claim.
 落在 1.0155–1.0165 µm 内，上界候选按所有投影重算得 9.999999975 nm，
 余量很小。31 格时固定中心已可低于门槛。未认证舍入、投影和特征
 求解误差，未假设网格单调，保留原失败。
+
+### Direct time integration of the eighth pulse / 第八次脉冲直接时间积分
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for order in 14 20 24; do
+  python -Werror -m benchmarks.base_probe_wave_direct --n 30 --order "$order"
+done
+```
+
+Use the same mass, stiffness and base loads, with no eigenvectors or
+modal time solution in the reference. Break at drive and gate knots,
+then step by at most 25 µs. Expand displacement, velocity and each
+tip sensor as Taylor polynomials in local time divided by step length.
+Integrate each sensor polynomial exactly over the step.
+
+For degree p ≥ 2, the residual in scaled time has only the term
+−(p+1) times the discarded coefficient times the scaled time to p.
+The drive is affine. The homogeneous mechanical flow contracts the
+norm sqrt(uᵀKu + vᵀMv) because damping dissipates energy. Sum the
+discarded mechanical coefficient norms over steps and multiply by
+sqrt((K⁻¹)ᵢᵢ) for each displacement component. Each stable lag filter
+has unit gain or less in the uniform norm. Add the sum of its own
+absolute discarded coefficients. This component bound also covers
+gate means and convex spatial averages.
+
+At 30×2×2 the maximum vector truncation estimates are 1.02e−19,
+2.57e−27 and 9.59e−33 m or less. Differences from the modal calculation
+at all tip nodes level off around 2.09e−18 m. The estimates assume
+exact arithmetic and exclude spatial, assembly and projection errors.
+This check on the used synthetic pulse does not change either holdout.
+
+沿用质量、刚度及基座载荷，在物理坐标中独立求时间解。按载荷折点和
+窗边分段，步长至多 25 µs。以步长归一化局部时间，递推位移、速度和
+端面各传感器的泰勒多项式，对示值多项式精确积分。载荷分段仿射，
+p ≥ 2 阶时归一化方程残差只余 p 次项，其系数为下一阶系数乘 −(p+1)。
+阻尼使齐次力学能量范数不增，各步弃项能量范数之和乘对应静柔度
+对角元平方根即分量位移界。各滞后滤波器一致范数增益至多为一，
+再加本身各步弃项绝对值之和。窗均及凸组合仍适用。
+
+30×2×2 下三档时间截断估计见上，端点与模态法之差停在约 2.09e−18 m。
+未覆盖舍入、装配、投影和空间误差。仅为已用合成输入复核，保留原失败。
