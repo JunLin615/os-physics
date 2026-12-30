@@ -7,15 +7,15 @@ from .shoe_strip_cross import partition
 from .shoe_strip_path import path
 
 
-def compare(repartner=True, alpha_per_K=1e-6, bins=1):
+def compare(repartner=True, alpha_per_K=1e-6, bins=1, clip_partner=False):
     cuts = partition((1, 2), 1)
     run = path(2, bins, level=0, force_level=0, fronts=cuts, force_fronts=cuts,
                sample_normal=True, platen=dict(E_Pa=7e9, alpha_per_K=alpha_per_K),
-               local=True, repartner=repartner, report_slip=True)
+               local=True, repartner=repartner, clip_partner=clip_partner, report_slip=True)
     heat = [s["heat"] for s in run["segments"]]
     residual = max(abs(v) for r in heat for b in r["local"]["bins"]
                    for side in ("shoe", "platen") for v in b[side]["residual_J"])
-    return dict(repartner=repartner, alpha_per_K=alpha_per_K, bins=bins,
+    return dict(repartner=repartner, clip_partner=clip_partner, alpha_per_K=alpha_per_K, bins=bins,
                 converged=run["converged"], trace=run["trace"],
                 coldest_rise_K=float(np.min(heat[-1]["platen_rise_K"])),
                 max_abs_residual_J=residual,

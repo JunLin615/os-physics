@@ -11,7 +11,7 @@ from .shoe_strip_transfer import replay
 def path(steps=2, bins=1, chords=1, *, level=0, force_level=1, n=4,
          platen_K=10., tolerance_K=1e-12, iterations=12, fronts=None, capture=None, share=.5,
          force_fronts=None, sample_normal=False, report_slip=False, platen=None,
-         relaxation=.5, mechanical_iterations=80, local=False, repartner=False):
+         relaxation=.5, mechanical_iterations=80, local=False, repartner=False, clip_partner=False):
     """Iterate the complete final 1 ms, replaying each prefix from cold anchors."""
     if (any(type(k) is not int or k < 1 for k in (iterations, steps, bins, chords))
             or not 0 < tolerance_K < math.inf or not math.isfinite(platen_K)):
@@ -33,7 +33,8 @@ def path(steps=2, bins=1, chords=1, *, level=0, force_level=1, n=4,
         rows = stroke(shifts, level=force_level, entry=True, ramp=True, rock_rad=rocks,
                       path_rise_K=rises, platen=platen, sheet_path_K=sheets, relaxation=relaxation,
                       iterations=mechanical_iterations,
-                      force_fronts=force_fronts, sample_normal=sample_normal, repartner=repartner)
+                      force_fronts=force_fronts, sample_normal=sample_normal, repartner=repartner,
+                      clip_partner=clip_partner)
         if capture is not None:
             if not trace:
                 capture["cold"] = rows
@@ -60,6 +61,10 @@ def path(steps=2, bins=1, chords=1, *, level=0, force_level=1, n=4,
                           pair_exceeded=any(r["pair_exceeded"] for r in rows),
                           work_J=math.fsum(s["heat"]["work_J"] for s in segments),
                           shoe_out_J=math.fsum(s["heat"]["shoe_out_J"] for s in segments)))
+        if repartner:
+            trace[-1]["min_cap_margin_N"] = min(r["cap_margin_N"] for r in rows)
+            trace[-1]["resultant_cap_exceeded"] = trace[-1]["min_cap_margin_N"] < 0.
+            trace[-1]["max_uncovered_m2"] = max(r["partner"]["clipped"]["uncovered_m2"] for r in rows)
         if sheets is not None:
             change = float(abs(updated-sheets).max())
             error = max(error, change)
@@ -74,7 +79,7 @@ def path(steps=2, bins=1, chords=1, *, level=0, force_level=1, n=4,
         rises = target
     return dict(steps=steps, bins=bins, chords=chords, level=level, force_level=force_level,
                 n=n, platen_K=platen_K, tolerance_K=tolerance_K, converged=error <= tolerance_K,
-                trace=trace, segments=segments, platen=platen, repartner=repartner,
+                trace=trace, segments=segments, platen=platen, repartner=repartner, clip_partner=clip_partner,
                 delta_force_N=np.subtract(trace[-1]["force_N"], trace[0]["force_N"]).tolist(),
                 delta_work_J=trace[-1]["work_J"]-trace[0]["work_J"])
 

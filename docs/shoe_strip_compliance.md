@@ -235,3 +235,40 @@ results leave shear, heating and the response to rebalancing unresolved.
 末态 168 点均能配对，100 mm² 垫块仍有 0.028770 mm² 越界。采样压紧力减
 积分值为 −5.333 mN。672 点在自身末态为 −5.359 mN。12 点跨面对照回程
 误差达 +2.394 N。合成对照仍待核对剪力、热量与重新平衡的影响。
+
+## Rebalance the overlap · 相交区重新平衡
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=.:tests
+python -Werror -m benchmarks.shoe_partner_clipped
+python -Werror -m unittest test_shoe_strip_partner
+```
+
+For the updated-partner runs, add clip_partner=True to stroke or path.
+At every iterate replace **both** normal load vectors with the projected
+integrals. Keep sampled pressure for shear history and heat. Compare
+the norm of total shear against µ times the integrated compression.
+A negative cap_margin_N sets resultant_cap_exceeded even if the algebraic
+equilibrium and thermal iteration converge. A positive margin checks
+only this necessary condition. No force rescaling is applied.
+
+在更新配对的 stroke 或 path 中增设 clip_partner=True，每次迭代将两边
+法向载荷同时换为投影积分，剪力历史和传热仍用采样压力。以摩擦系数乘
+积分压紧力减去剪力合量的模得 cap_margin_N。即使代数平衡与温升迭代
+收敛，负值仍标记 resultant_cap_exceeded。正值只通过该必要条件。
+不对力进行缩放。
+
+For the 168-point synthetic run without thermal loads, final compression
+is 2.49254 N by sampling, 2.49788 N by integrating that saved state and
+2.49666 N after rebalancing. With thermal expansion it changes from
+3.06574 to 3.07556 N after rebalancing and the coldest platen node gains
+24.70 µK. The sparse 12-point crossing control violates the
+resultant bound by **1.442 N** at maximum shift despite action and reaction
+balancing. Reject this mixed rule for that control. Resolving the shear
+and history over the changing active area remains open.
+
+168 点无热合成末态压紧力采样为 2.49254 N，固定该状态积分得 2.49788 N，
+重新平衡后为 2.49666 N。含热胀时重平衡使压紧力从 3.06574 变为
+3.07556 N，平板最低温节点升高 24.70 µK。12 点稀疏跨面对照虽满足
+作用反作用，最大横移处剪力合量却超限 **1.442 N**。该例拒用此混合
+积分规则，变化承压区的剪力与历史积分仍待解。
