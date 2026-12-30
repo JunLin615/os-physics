@@ -1361,3 +1361,59 @@ depth 次空间细分和 time_depth 次时间二分。加权积分正部和正�
 2×10⁻²¹(2t/0.1−1)² 米，仅作数值灵敏度检查。解析位移给零冲量。
 NumPy 2.2.4、SciPy 1.15.3 的 wheel 与系统库分别得约 [3.286,4.009]
 和 [5.947,6.303] ×10⁻¹⁷ 牛秒，互不重叠。不能推出真实接触变化或仪器精度。
+
+### Different exposure kernels / 两侧曝光核不同
+
+```python
+from pathlib import Path
+import json
+from os_physics import solve
+case = json.loads(Path("examples/guide_split.json").read_text())
+def shutter(t):
+    return [[t-.15,1],[t+.15,1]]
+channels = {str(t):dict(case["readouts"]["narrow"],
+                        low_shutter=shutter(0), high_shutter=shutter(t))
+            for t in (0,.025,.05)}
+out = solve(dict(case, readouts=channels, guide_edge_error_m=None))
+print(out["continuum"]["observations"]["weighted_impulse_N_s"])
+```
+
+For low_gain ≤ 0 ≤ high_gain, supply both low_shutter and high_shutter.
+Each table has increasing [time_s, nonnegative dimensionless response]
+rows inside the window. Interpolate linearly, with zero response outside
+its first and last times. Gains multiply the responses directly. Equal
+duration alone does not guarantee equal integrated weight.
+
+The quasistatic pressure is even in time. On each positive half-panel
+fold a response g into (g(t)+g(−t))/2. Split at every absolute knot time.
+Two Gauss points on each piece integrate the folded weight, its product
+with the interpolation fraction in t² and its square. Use the first in
+the pixel-panel means, the first two for the trial center and the third
+for the squared norm. The two detector regions have disjoint interiors.
+The split extremum argument still holds because the two responses carry
+opposite signs throughout. The bound does not apply to history-dependent
+contact or dynamic loading.
+
+The nominal upper guide with ±10 µm split error gives lower estimates
++0.004015, +0.002460 and −0.000125 N s at 0, 25 and 50 ms high-side
+delay. The last sign is unresolved. An independent uniform check in
+test_guide_shutter uses full backing and a split at 4.1 mm. Synchronous
+full-window difference is positive. Expose the low half at [−.12,.09] s
+and the high half at [.26,.47] s and it becomes negative, since pressure
+is proportional to max(0,1−16t²). No experimental timing is assumed.
+
+当 low_gain ≤ 0 ≤ high_gain，可同时给 low_shutter 与 high_shutter。
+各表按时间递增给出 [秒,非负无量纲响应]，位于观测窗内。表内线性插值，
+表外响应为零。增益直接乘响应，时长相同不保证权重积分相同。
+
+准静态压力为时间偶函数，取正半窗折叠响应 (g(t)+g(−t))/2。按时刻绝对值
+切分，逐段两点高斯积分折叠响应、它乘时间平方插值比例及其平方。
+第一项用于格段均值，前两项求试场中心，第三项求权重平方范数。两侧
+测区内部不重叠，且响应始终异号或为零，分界极值仍取端点。不能用于
+有历史效应的接触或动力载荷。
+
+标称上半片、分界误差 ±10 微米，高侧延迟 0、25、50 毫秒时冲量差下界
+约 +0.004015、+0.002460、−0.000125 牛秒。末项方向未决。
+test_guide_shutter 的独立整片均压例在 4.1 毫米分界，全窗同步差为正。
+低侧取 [−.12,.09] 秒、高侧取 [.26,.47] 秒则为负，因为压力正比于
+max(0,1−16t²)。未使用实验时序。
