@@ -710,3 +710,35 @@ values are 16.189 and 30.129 ms. Neither boundary assumption is measured.
 及无负载对照不变。四面体减去覆盖面的散热矩阵，二阶模型独立积分
 剩余两段。16×40 二阶算例从 16.762 增至 30.934 ms，16×16×1 一致
 热容四面体从 16.189 增至 30.129 ms。两种假设均无实测支持。
+
+### Does the bead bend the pad? / 探头会改变面倾角吗？
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.panel_bending --divisions 2 4 --check
+python -m benchmarks.panel_bending --divisions 8 16
+```
+
+On the full x=L face report the signed regression slope of u_x against y
+(negative z rotation for rigid motion). A virtual x traction 12(y−L/2)/L⁴
+has zero resultant and unit negative z moment. One quadratic elastic solve
+gives the thermal sensitivity by integrating Eα/(1−2ν) times the virtual
+divergence against each P1 nodal shape. This linear map applies directly
+to interval means. Static tractions cancel in the loaded minus bare
+difference. Check with separate displacement solves and cubic-exact
+face integration on the two coarser meshes.
+
+For the synthetic strong contact without lead loss, 16×16×1 consistent
+capacity, the bead changes the heating and cooling mean slopes by
+−32.905 and −62.462 nrad with convection throughout. With shielding,
+changes are −19.686 and −17.102 nrad. Only thermal loading is included.
+The pad is clamped on x=0. One element through depth cannot establish
+spatial accuracy.
+
+取 x=L 全面上 u_x 对 y 的有符号回归斜率，刚体情况下等于绕 z 转角
+的负值。零合力、负单位 z 力矩的虚拟面力求得二阶位移，按体积应变
+与一次温度基积分得到温度影响系数。线性映射直接作用于区间均温，
+相减消去静态面力。两档粗网格另用位移直接求解和面上三次精确积分。
+强接触无引线、16×16×1 一致热容下，探头使通热和停热两段的平均
+斜率分别变化 −32.905、−62.462 nrad。若阻断覆盖区散热，变化为
+−19.686、−17.102 nrad。仅热负载，x=0 固支，厚度一层未能定界空间误差。
