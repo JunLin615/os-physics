@@ -104,3 +104,56 @@ def common_response(table, basis, readings_m):
     return dict(lp_success=bool(result.success), values=values.reshape(shape).tolist(),
                 predicted_m=list(map(float, prediction)), minimum_peak_m=[float(minimum), float(maximum)],
                 support=dual.tolist())
+
+
+def mode_intervals(table, basis, readings_m=None):
+    """Enclose complete-basis extrema and a shared calibration from knot tail bounds."""
+    masses = [Fraction(point["fraction"]) for point in basis]
+    lower, upper = [[m*Fraction(x) for m, x in zip(
+        masses, np.asarray(table[field], float).ravel(), strict=True)] for field in ("lower", "upper")]
+    centers = []
+    for point in basis:
+        tail = point["truncation"]
+        high = np.asarray(tail["bound_m"])
+        low = -high
+        for key in ("", "lag_", "decay_", "envelope_"):
+            if key+"correction_m" in tail:
+                offset = np.asarray(tail[key+"correction_m"])
+                radius = np.asarray(tail[key+"remainder_m"])
+                low = np.maximum(low, offset-radius)
+                high = np.minimum(high, offset+radius)
+        if np.any(low > high):
+            return dict(status="inconsistent tail bounds")
+        values = np.array(point["predicted_m"])
+        point["all_modes_m"] = np.stack([values+low, values+high], axis=-1).tolist()
+        centers.append(dict(point, predicted_m=values+.5*low+.5*high))
+    intervals = np.array([point["all_modes_m"] for point in basis]).transpose(1, 0, 2)
+    ranges = [[extrema(lo, lower, upper)[0], extrema(hi, lower, upper)[1]]
+              for lo, hi in intervals.transpose(0, 2, 1)]
+    result = dict(status="bounded", range_m=ranges)
+    if readings_m is None:
+        return result
+    # Fit interval centers for a trial table and a signed support only.
+    # Recheck both against the full knot intervals, including endpoint signs.
+    seed = common_response(table, centers, readings_m)
+    weights = [m*Fraction(x) for m, x in zip(
+        masses, np.ravel(seed["values"]), strict=True)]
+    total = sum(weights)
+    predictions = [[sum(w*Fraction(x) for w, x in zip(weights, side, strict=True))/total
+                    for side in pair] for pair in intervals.transpose(0, 2, 1)]
+    observations = list(map(Fraction, readings_m))
+    maximum = max(abs(value-y) for pair, y in zip(predictions, observations, strict=True)
+                  for value in pair)
+    signed = list(map(Fraction, seed["support"]))
+    divisor = sum(map(abs, signed)) or 1
+    support = [sum(d*(Fraction(x[int(d < 0)])-y)
+                   for d, x, y in zip(signed, row, observations, strict=True))/divisor
+               for row in intervals.transpose(1, 0, 2)]
+    minimum = max(0, _extrema(support, lower, upper)[0])
+    if minimum > maximum:
+        raise ArithmeticError("inconsistent response interval bracket")
+    result["fit"] = dict(values=seed["values"], support=seed["support"],
+                         center_lp_success=seed["lp_success"],
+                         predicted_intervals_m=np.asarray(predictions, float).tolist(),
+                         minimum_peak_m=[float(minimum), float(maximum)])
+    return result
