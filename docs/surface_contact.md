@@ -3138,3 +3138,28 @@ The original unshifted pairing failure remains.
 计末 1 ms。每段八格一级积分，1 mm 测区准备、去程和返回分别贡献
 452.715、16.608、7.286 µK，总计 476.609 µK。叠加依赖冻结力学和线性
 传热，主项依赖准备假设。原无偏置配对失败保留。
+
+#### Order of preparation / 准备次序
+
+`python -m benchmarks.shoe_strip_sequence` starts open with 300 nm
+lift and compares a 200 nm move along −y before or after closing.
+Each action takes 0.5 ms. Both reach +160 nm at 1 ms, followed by
+identical 1 ms outward and return commands. Pressure and relative
+motion vary linearly within each mechanical step. The earlier
+zero-anchor initialization remains a separate case.
+
+At level 1 and eight bins per ms on one brick, moving before closing
+gives zero sampled preparation loss. Moving after closing gives
+55.266 nJ. Return-only heat contributes 9.661 versus 7.287 µK to
+the exposure. Including previous heat gives 10.702 versus 43.153 µK.
+Both paths stay below the synthetic 3.05 µm offset limit. Preparation
+changes subsequent shear and heating. No mechanical feedback, actual
+pair tracking or convergence claim.
+
+从抬升 300 nm 的全开状态开始，沿 −y 移动 200 nm 和闭合各用 0.5 ms，
+互换顺序。1 ms 时两者都到 +160 nm，随后去程、返回各 1 ms 的命令
+相同。力学步内压力、相对运动线性插值，保留原零锚点初始化对照。
+单砖一级每毫秒八段，先移动后闭合，采样准备耗散为零；先闭合再移动
+为 55.266 nJ。仅返回热源贡献 9.661 与 7.287 µK，含余热则为 10.702
+与 43.153 µK。两者都在合成 3.05 µm 限值内，但后续剪力和发热改变。
+未反馈力学，未追踪真实配对，未证明收敛。
