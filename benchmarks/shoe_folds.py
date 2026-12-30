@@ -65,7 +65,7 @@ def dense_coupon(*, nodal=False, divisions=1, tolerance_N=1e-10):
 
     face_area = 5e-5/divisions**2
 
-    def mechanics(t, *, nodal_tangent=False):
+    def mechanics(t, *, nodal_tangent=False, flux_weight=None):
         # Two tied planes or separate nodal rises.
         u = np.zeros(3*n)
         for _ in range(20):
@@ -95,6 +95,14 @@ def dense_coupon(*, nodal=False, divisions=1, tolerance_N=1e-10):
             for face in faces:
                 B[np.ix_(face, face)] += .01*face_area*spring*moments(d[face])[1]
             values = stress, B, float(C.sum()/spring)
+            if flux_weight is not None and nodal_tangent:
+                # dB times a fixed driving temperature. The moving edge
+                # contributes zero because its pressure is zero.
+                tangent_flux = np.zeros_like(B)
+                for face in faces:
+                    cubic = moments(d[face], flux_weight[face])[1]
+                    tangent_flux[face] += .01*face_area*spring*(cubic @ du[face])
+                return (*values, ds, tangent_flux)
             return (*values, ds) if nodal_tangent else values
         force = float((C[:n, :n]@d).sum())
         df = (C@du).sum(axis=0)
