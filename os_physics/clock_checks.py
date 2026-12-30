@@ -26,7 +26,46 @@ def _maxima(marks, end, scale, rate, sign):
     return best
 
 
-def _audit(scale, rate, runs):
+def _slope(marks, sign):
+    """Largest required average speed after optionally negating physical times."""
+    hull = []
+    best = None
+    for t, lo, hi in marks:
+        if sign < 0:
+            lo, hi = -hi, -lo
+        if hull:
+            # Slopes to the new lower endpoint peak at a tangent to
+            # the lower hull of the previous upper endpoints.
+            left, right = 0, len(hull) - 1
+            while left < right:
+                i = (left + right) // 2
+                x, y = hull[i]
+                u, v = hull[i+1]
+                if (lo-y)*(u-x) > (v-y)*(t-x):
+                    left = i+1
+                else:
+                    right = i
+            x, y = hull[left]
+            slope = (lo-y)/(t-x)
+            if best is None or slope > best:
+                best = slope
+        while len(hull) >= 2:
+            (x, y), (u, v) = hull[-2:]
+            if (hi-y)*(u-x) > (v-y)*(t-x):
+                break
+            hull.pop()
+        hull.append((t, hi))
+    return best
+
+
+def _clip(low, high, rate, marks):
+    if len(marks) > 1:
+        low = max(low, _slope(marks, 1) - rate)
+        high = min(high, -_slope(marks, -1) + rate)
+    return low, high
+
+
+def _parse(scale, rate, runs):
     if (
         not isinstance(scale, list)
         or len(scale) != 2
@@ -58,11 +97,14 @@ def _audit(scale, rate, runs):
             t, a, b = map(_number, check)
             if not marks[-1][0] < t <= end or a > b:
                 raise ValueError("ordered clock checks after zero required")
-            for earlier, l, h in marks:
-                low = max(low, (a - h) / (t - earlier) - rate)
-                high = min(high, (b - l) / (t - earlier) + rate)
             marks.append((t, a, b))
+        low, high = _clip(low, high, rate, marks)
         data[name] = marks, end
+    return low, high, rate, data
+
+
+def _audit(scale, rate, runs):
+    low, high, rate, data = _parse(scale, rate, runs)
     if low > high:
         return None
     limits = {}
@@ -73,10 +115,13 @@ def _audit(scale, rate, runs):
     return low, high, limits
 
 
-def solve(*, source, scale, rate, runs):
+def solve(*, source, scale, rate, runs, held=None, branch_limit=10000):
     """Each run starts at true time zero and has its own bounded residual rate."""
     if not isinstance(source, str) or not source.strip():
         raise ValueError("describe the independent timing evidence")
+    if held is not None:
+        from ._held_clock import match
+        return match(source, held, branch_limit, *_parse(scale, rate, runs))
     audit = _audit(scale, rate, runs)
     if audit is None:
         return dict(source=source, feasible=False)

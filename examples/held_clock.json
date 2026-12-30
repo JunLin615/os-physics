@@ -1,0 +1,11 @@
+{
+  "kind":"clock_checks",
+  "source":"Synthetic triangular indication and independent clock mark",
+  "scale":[0.8,1.2], "rate":0.01,
+  "runs":{"rise":{"end_s":3,"checks_s":[[3,2.7,3.3]]}},
+  "held":{"rise":{
+    "period_s":1,"phase_s":0,"error_K":0.01,
+    "readings":{"a":[[1.7,300.9],[1.99,300.9]],"b":[[2,301.8]]},
+    "history":{"times_s":[0,1,2,3],"channels_K":{"a":[300,301,300,300],"b":[300,301,302,301]}}
+  }}
+}
