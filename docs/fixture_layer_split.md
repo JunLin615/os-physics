@@ -859,3 +859,60 @@ on this ramp does not bound the error on coupled paths.
 同一环境八步回放差为 6.615063 × 10⁻⁶ nrad。分别减冻结和逐步更新
 预测得 +1.952 × 10⁻¹² 和 −8.929 × 10⁻¹⁴ nrad。该指定温升下的
 偏差缩小不能限定耦合历程误差。
+
+### Propagate the small difference / 直接推进微小位移差
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for t in 1e-14 1e-11; do
+  python -Werror -m benchmarks.fixture_initial_ramp --dynamic-N "$t"
+done
+```
+
+For the same prescribed nodal temperatures, the two solves share
+mass, damping, bulk stiffness and thermal load. Write B for the shoe
+trace, p = Bu − gap for the signed penetration vector and J for
+the matrix integrated over the active part of the face. The discrete
+shoe force is BᵀJp. With 0 and 1 denoting reference and changed runs,
+
+```
+Bᵀ(J₁p₁ − J₀p₀) = BᵀJ₁B(u₁ − u₀) + Bᵀ(J₁ − J₀)p₀.
+```
+
+Use J₁ on the left of the incremental equation and the negative of
+the last term as a load. Advance two columns with a common factorization
+per step. One carries the initial displacement difference, the other
+the load. This avoids subtracting large final tilts. It still requires
+both nonlinear contact histories. The two contributions depend on
+which run supplies the matrix. Solver residual differences and
+roundoff are excluded from the equation and can affect the comparison.
+
+同一指定节点温度下，两解共用质量、阻尼、实体刚度和热载荷。B 是接触
+迹映射，p = Bu − 间隙，J 是活动面上的积分矩阵。上式 0、1 分别指
+基准和改变后的解。将 J₁ 对应刚度放在增量方程左侧，末项取负作载荷。
+每步共用矩阵分解，两列分别推进初始位移差和载荷项，避免直接相减
+大倾角。仍需两条非线性接触历程，分项依赖选哪条路径作矩阵。方程
+没有计入求解残差之差及舍入，二者会影响对照。
+
+For reference_matrix, put J₀ on the left and replace p₀ by p₁ in
+the load. Both forms give the same combined history in exact arithmetic
+on two exact endpoint solutions. Their isolated contact terms need
+not agree. matrix_choice_nrad subtracts the second combined mean from
+the first. Inspect replay_minus_combined_nrad separately. Small
+disagreement between these reconstructions does not establish that
+the original nodal states were accurate.
+
+reference_matrix 改用 J₀ 作左端，载荷中的 p₀ 换成 p₁。若两档端点
+解和运算均精确，合成历程相同，但单独的接触分项可以不同。
+matrix_choice_nrad 是前一种总均值减后一种。另看直接回放减增量的
+replay_minus_combined_nrad。两种重建差异很小也不能证明原节点解精确。
+
+At 10⁻¹⁴ N on the same stack the combined means differ by
+2.54 × 10⁻²¹ nrad, while direct replay minus the first reconstruction
+is −8.99 × 10⁻¹⁴ nrad. Both isolated contact contributions
+(+5.84 and +6.20 × 10⁻¹⁶ nrad) are smaller than that discrepancy.
+The contact contribution remains numerically unresolved.
+
+同一环境下取 10⁻¹⁴ N，合成均值相差 2.54 × 10⁻²¹ nrad，但直接回放
+减第一种重建为 −8.99 × 10⁻¹⁴ nrad。两个单独接触分项 +5.84 和
++6.20 × 10⁻¹⁶ nrad 均小于该偏差，接触贡献仍属数值未决。
