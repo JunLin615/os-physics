@@ -258,3 +258,36 @@ branches and these grids do not establish convergence.
 预测双根一侧，在该侧距转折 1 mW 处给两个预测初值，重求实体及冻结
 几何增长率。各组两根的主增长率异号。深度加密使候选上转折跨过 4 W，
 与低、中温初值停滞相符。局部数值转折不能排除其他分支，未证明网格收敛。
+
+## Geometry inside the turn equations / 转折方程内的几何反馈
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.feedback_solid_motion_turn --n 4 6
+python -m benchmarks.feedback_solid_motion_turn --h .0001
+```
+
+Use the inverse conduction columns G for unit loads on the active material
+nodes A. From trial rises d on A, reconstruct all free temperatures as
+rises G (G[A,:])⁻¹ d and solve the static expansion. Reproject the fixed
+beam at each trial, including both directional derivative evaluations in
+the augmented equations. Reject new illuminated nodes outside A. Report
+singular values from separate coordinate differences at half the step and
+check curvature with two offsets. A local search can still switch roots,
+miss turns or straddle changes in the clipping topology.
+
+Across the same four meshes the eight moving candidates shift down by
+1.25–2.00 mW relative to frozen projection. With four intervals on each
+front leg, the two-layer upper and lower shifts are −1.887 and −1.999 mW.
+At four layers they are −1.451 and −1.549 mW. These changes are small
+compared with the shift on depth refinement.
+
+取受光材料节点 A 的单位热载荷对应导热逆矩阵列 G。由 A 上试温升 d
+重建全体自由节点温升 G (G[A,:])⁻¹ d 并求静力热膨胀。每次试值都重投影
+固定光斑，包含增广方程中方向差分两侧。出现 A 以外受光节点即拒绝，
+另以半步逐坐标差分复核奇异值，两档偏移检查曲率。局部搜索仍可能跳根、
+漏转折或跨过裁切拓扑变化。
+
+上述四套网格的八个随动候选比冻结几何降低 1.25 至 2.00 mW。正面四段
+深度两层时上下转折变化 −1.887、−1.999 mW，深度四层时 −1.451、
+−1.549 mW，均小于深度加密带来的变化。
