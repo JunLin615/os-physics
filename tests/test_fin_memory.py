@@ -377,3 +377,29 @@ class InitialProfile(unittest.TestCase):
                            cover(runs, **opts)["min_floor_K"])
         with self.assertRaises(ValueError):
             cover(runs, centred=True)
+
+    def test_ambient_transfer_against_finite_rod(self):
+        from benchmarks.fin_memory import ambient_time
+        alpha, length, distance = 4e-6, .142, .007
+        bound = ambient_time(distance, alpha, .045, 2., .1, .055)
+        for gamma in (.045, .05, .055):
+            s = 1j*np.r_[0., np.geomspace(1e-5, 10., 50)]
+            q = np.sqrt((s+gamma)/alpha)
+            g = np.cosh((length-distance)*q)/np.cosh(length*q)
+            for a, b in ((0., 0.), (1.9, 2.), (2., 1.9), (.1, 0.)):
+                # Solve transformed distributed forcing + imposed boundary
+                # with zero near indicated excess and unit ambient derivative.
+                direct = (a*g+(g-1)/(s+gamma)-b)/(1+b*s)
+                self.assertLessEqual(max(abs(direct)), bound)
+        with self.assertRaises(ValueError):
+            ambient_time(distance, alpha, .045, 1., 2.)
+
+    def test_ambient_relaxation(self):
+        t = np.arange(501.)/5
+        runs = [(t, np.zeros_like(t), y) for y in (np.sin(t), -np.sin(t))]
+        cold = cover(runs, cells=2)
+        varied = cover(runs, cells=2, ambient_K_s=.01)
+        self.assertLess(varied["min_floor_K"], cold["min_floor_K"])
+        self.assertEqual(varied["ambient_K_s"], .01)
+        with self.assertRaises(ValueError):
+            cover(runs, ambient_K_s=-.01)
