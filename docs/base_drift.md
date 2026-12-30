@@ -7546,3 +7546,38 @@ p=9 从 5400 个自由度改为每个输入 1350 个。阶次 (14,6,6) 时，
 −50 与 +50 µs 下分别为 +3.233 和 −12.441 pm，(12,7,7) 也反号。
 固定这些空间时仅时偏即可反转符号。未计组装和浮点误差，不保证
 空间极限。
+
+### Uncertain response across the entire sweep / 扫掠全程的响应误差
+
+```sh
+for n in 1 2; do
+  python -Werror -m benchmarks.base_probe_sweep --n "$n" --graded --uncertainty 1 --delay-cells 4 |
+    os-physics --analysis base_history - --fields relative_probes/side/candidates/0/sweep/response_envelope
+done
+```
+
+When response_uv includes lower and upper, the sweep also returns
+response_weight_controls indexed by segment, control, flattened
+response knot (v fastest) and vertex. Each knot functional is
+normalized by its own basis integral. Use response_envelope for
+bounds over the whole response box. For endpoint_change_m subtract
+nodal functionals separately at each knot before evaluating modes.
+Keep both ends of each time chord separate until after optimizing
+the normalized table average, so all knots see the same clock.
+The nominal envelope remains available. With a requested modal
+estimate, all_modes propagates that extra interval per functional.
+
+For fraction r the example uses bounds (1−r) times the nominal
+sensitivity and nominal plus 4r. At r=1 this covers every nonzero
+nonnegative bilinear profile up to scaling. The first gate change
+is in [−31.51,−27.00] and [1.994,3.422] nm on the same two meshes.
+Profile uncertainty in this family cannot explain their reversal.
+
+response_uv 含上下界时，另输出 response_weight_controls，顺序为段、
+控制点、响应节点（v 优先展开）和顶点。各响应基按自己的积分归一。
+response_envelope 计入响应表误差，endpoint_change_m 逐响应基先减
+节点泛函再投影。时间弦的两端分别优化表的加权平均，保持各响应节点
+同钟。请求尾模态估计时在 all_modes 逐泛函传播。例中 r 对应下界
+(1−r) 倍标称、上界标称加 4r，r=1 经缩放含全部非负非零双线性响应。
+两档网格第一窗端点差 [−31.51,−27.00] 与 [1.994,3.422] nm，该族
+响应误差无法解释反号。

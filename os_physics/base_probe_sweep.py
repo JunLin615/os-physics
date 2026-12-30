@@ -50,7 +50,7 @@ def _inverse(n):
     return inverse
 
 
-def sweep(projected, faces, square, profile, sweep_uv):
+def sweep(projected, faces, square, profile, sweep_uv, bounded):
     """Clip the entire path first, retaining jumps across nonmatching faces."""
     step = _exact(_array(sweep_uv, (2,), "sweep_uv"))
     square = [tuple(map(Fraction, p)) for p in square]
@@ -81,17 +81,28 @@ def sweep(projected, faces, square, profile, sweep_uv):
 
     def row(t):
         weights = defaultdict(Fraction)
+        basis = defaultdict(lambda: defaultdict(Fraction))
         for face, tri, twice in touched:
             local = [tuple(p-t*step) for p in tri]
             for area, center, density in _weighted(clip(local, square), profile):
                 response = 1 if profile is None else sum(
                     profile[2][key]*value for key, value in density.items())
                 for i, node in enumerate(face):
-                    weights[node] += area*response*cross(local[i-2], local[i-1], center)/twice
+                    shape = area*cross(local[i-2], local[i-1], center)/twice
+                    weights[node] += response*shape
+                    if bounded:
+                        for key, factor in density.items():
+                            basis[key][node] += factor*shape
         mass = sum(weights.values())
         if mass <= 0 or min(weights.values()) < 0:
             raise ArithmeticError("invalid swept weights")
-        return [weights[node]/mass for node in vertices]
+        values = [weights[node]/mass for node in vertices]
+        for key in sorted(basis):
+            total = sum(basis[key].values())
+            if total <= 0 or min(basis[key].values()) < 0:
+                raise ArithmeticError("invalid swept profile weights")
+            values.extend(basis[key][node]/total for node in vertices)
+        return values
 
     n = 3 if profile is None else 5
     cuts = sorted(knots)
@@ -104,8 +115,12 @@ def sweep(projected, faces, square, profile, sweep_uv):
     weights = np.array(controls, float)
     if not np.isfinite(weights).all():
         raise ArithmeticError("nonfinite sweep controls")
-    return dict(vertices=vertices, weight_controls=weights.tolist(),
-                sweep_uv=step.astype(float).tolist(), degree=n, cuts=[str(x) for x in cuts])
+    result = dict(vertices=vertices, weight_controls=weights[:, :, :len(vertices)].tolist(),
+                  sweep_uv=step.astype(float).tolist(), degree=n, cuts=[str(x) for x in cuts])
+    if bounded:
+        result["response_weight_controls"] = weights[:, :, len(vertices):].reshape(
+            len(controls), n+1, profile[2].size, len(vertices)).tolist()
+    return result
 
 
 def readings(path, phi, axis, means, initial):
@@ -118,8 +133,15 @@ def readings(path, phi, axis, means, initial):
     path["range_m"] = np.stack((controls.min((0, 1)), controls.max((0, 1))), axis=-1).tolist()
 
 
-def functionals(path):
+def functionals(path, profile=False):
     """Enclose both readings and a direct endpoint contrast."""
+    if profile:
+        controls = np.asarray(path["response_weight_controls"])
+        rows = controls.reshape(-1, *controls.shape[-2:])
+        points = [dict(vertices=path["vertices"], weights=w) for row in rows for w in row]
+        points.extend(dict(vertices=path["vertices"], weights=w, difference=True)
+                      for w in rows[-1]-rows[0])
+        return points
     starts = path["weight_controls"][0][0]
     ends = path["weight_controls"][-1][-1]
     unique = dict.fromkeys(tuple(w) for piece in path["weight_controls"] for w in piece)
@@ -128,8 +150,21 @@ def functionals(path):
     return points
 
 
-def envelope(delays, samples, curvature, extra):
-    from .base_probe_calibration import _mode_pair
+def envelope(delays, samples, curvature, extra, profile=None):
+    from .base_probe_calibration import _mode_pair, extrema
+
+    if profile is not None:
+        table, basis = profile
+        masses = [Fraction(p["fraction"]) for p in basis]
+        lower, upper = [[m*Fraction(x) for m, x in zip(
+            masses, np.asarray(table[key], float).ravel(), strict=True)] for key in ("lower", "upper")]
+
+    def optimize(values, index):
+        # Each row carries a single Bernstein control, clock cell and
+        # gate. Optimize one table on the *difference* at the endpoints.
+        rows = values.reshape(-1, len(masses), *values.shape[-2:]).transpose(0, 2, 3, 1)
+        return np.array([extrema(row, lower, upper)[index]
+                         for row in rows.reshape(-1, len(masses))]).reshape(rows.shape[:-1])
 
     def ranges(pairs, bounds):
         if any(p is None for p in pairs):
@@ -137,10 +172,14 @@ def envelope(delays, samples, curvature, extra):
         low, high = np.asarray(pairs).transpose(1, 0, 2, 3)
         if len(delays) > 1:
             margin = np.diff(delays)[None, :, None]**2*bounds[:, None, :]/8
-            low = np.minimum(low[:, :-1], low[:, 1:])-margin
-            high = np.maximum(high[:, :-1], high[:, 1:])+margin
+            # Keep both ends of each delay chord until after the profile
+            # optimization so all response knots see the same delay.
+            low = np.concatenate((low[:, :-1]-margin, low[:, 1:]-margin), axis=1)
+            high = np.concatenate((high[:, :-1]+margin, high[:, 1:]+margin), axis=1)
         if not np.isfinite((low, high)).all():
             raise ArithmeticError("nonfinite sweep envelope")
+        if profile is not None:
+            low, high = optimize(low, 0), optimize(high, 1)
         intervals = np.stack((low.min(1), high.max(1)), axis=-1)
         return dict(status="bounded", endpoint_change_m=intervals[-1].tolist(),
                     range_m=np.stack((intervals[:-1, :, 0].min(0),

@@ -22,11 +22,18 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--n", type=int, default=1)
     parser.add_argument("--graded", action="store_true")
+    parser.add_argument("--uncertainty", type=float)
     parser.add_argument("--count", type=int)
     parser.add_argument("--delay-cells", type=int)
     args = parser.parse_args()
     data = request(args.n, args.graded)
     probe = data["relative_probes"]["side"]
+    if args.uncertainty is not None:
+        if not args.graded or not 0 <= args.uncertainty <= 1:
+            parser.error("--uncertainty needs --graded and a fraction in [0,1]")
+        table = probe["response_uv"]
+        table["lower"] = ((1-args.uncertainty)*np.array(table["values"])).tolist()
+        table["upper"] = (np.array(table["values"])+4*args.uncertainty).tolist()
     if args.count is not None:
         data["count"] = args.count
         probe["tail_correction"] = True
