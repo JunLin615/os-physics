@@ -17,7 +17,19 @@ def surface(a, b, duration_s, wave_rad_m, *, digits=25, method="dehoog"):
     return _response(a, b, duration_s, digits, method, False, wave_rad_m)
 
 
-def _response(a, b, duration_s, digits, method, rear_loss, wave_rad_m):
+def moving_surface(a, b, duration_s, wave_rad_m, speed_m_s, *, digits=25, method="dehoog"):
+    """Cosine and sine rise coefficients for a translating cosine on stationary solids."""
+    if not 0 < wave_rad_m < math.inf or not math.isfinite(wave_rad_m*speed_m_s):
+        raise ValueError("finite positive wavenumber and finite angular frequency required")
+    if abs(wave_rad_m*speed_m_s)*duration_s > math.tau:
+        raise ValueError("multi-cycle inversion unresolved, use at most one wavelength")
+    if not speed_m_s:
+        return surface(a, b, duration_s, wave_rad_m, digits=digits, method=method), 0.
+    return tuple(_response(a, b, duration_s, digits, method, False, wave_rad_m,
+                           wave_rad_m*speed_m_s, sine) for sine in (False, True))
+
+
+def _response(a, b, duration_s, digits, method, rear_loss, wave_rad_m, omega=0., sine=False):
     if not 0 < duration_s < math.inf:
         raise ValueError("positive duration required")
     for k, capacity, depth, resistance, rear in (a, b):
@@ -43,6 +55,16 @@ def _response(a, b, duration_s, digits, method, rear_loss, wave_rad_m):
             za, zb = ra+solid_a, rb+solid_b
             into_a = source*zb/(za+zb)
             if wave_rad_m is not None:
+                if omega:
+                    # Shift the ramp transform by both imaginary frequencies
+                    # so each spatial coefficient has a real time history.
+                    def ramp(z):
+                        return 2*(1-1/(t*z))/(t*z)
+
+                    shift = mp.j*omega
+                    plus, minus = ramp(s-shift), ramp(s+shift)
+                    power = (plus-minus)/(2*mp.j) if sine else (plus+minus)/2
+                    return power*zb/(za+zb)*solid_a
                 return s*into_a*solid_a
             if rear_loss:
                 k, capacity, depth, _, _ = a
