@@ -228,8 +228,30 @@ def _material_cell(rod, intervals=None):
     return model,tuple(collected)
 
 
+def _filter_axes(*, span_s, bead_s, resolution_s):
+    """Independent electronics time constants, each common to all tones."""
+    step = _positive(resolution_s)
+    axes = []
+    for key,pair in (("span_s",span_s),("bead_s",bead_s)):
+        lo,hi = _array(pair).tolist()
+        if not 0<=lo<=hi:
+            raise ValueError("use ordered nonnegative filter time constants")
+        axes.append((key,(lo,hi),step))
+    return axes
+
+
+def _filter_disk(f, mid, radii, span_min):
+    omega = 2*pi*f
+    span,bead = mid
+    ds,db = radii
+    ratio = (1+1j*omega*bead)/(1+1j*omega*span)
+    # Subtract R0 times the new denominator from the new numerator.
+    spread = omega*(db+abs(ratio)*ds)/np.hypot(1.,omega*span_min)
+    return ratio,spread
+
+
 def _loaded(runs, *, rod, channels, gain_ratio, resolution_gain, delay_s, rate_ppm,
-            resolution_s, resolution_ppm, material_resolution=None):
+            resolution_s, resolution_ppm, material_resolution=None, filters=None):
     """Left-driven fin with matched steady tones, independent channel DCs."""
     from .fin_impedance import solve as impedance
 
@@ -239,6 +261,7 @@ def _loaded(runs, *, rod, channels, gain_ratio, resolution_gain, delay_s, rate_p
     lo,hi = _array(gain_ratio).tolist()
     if not 0<lo<=hi:
         raise ValueError("need a positive ordered gain ratio")
+    axes = [] if filters is None else _filter_axes(**filters)
     ratio_ports = [channels[0]+2,channels[1]+2,0]
     frequencies = [run["frequency_Hz"] for run in runs]
 
@@ -251,10 +274,15 @@ def _loaded(runs, *, rod, channels, gain_ratio, resolution_gain, delay_s, rate_p
             if disks[index] is None:
                 return None
             x,y,r = disks[index]
-            return complex(x,y)*mid[2]*np.exp(2j*pi*f*mid[0]),r*box[2][1],radii[2]/mid[2]
+            ratio = complex(x,y)
+            if axes:
+                scale,width = _filter_disk(f,mid[3:],radii[3:],box[3][0])
+                r = abs(scale)*r+width*(abs(ratio)+r)
+                ratio *= scale
+            return ratio*mid[2]*np.exp(2j*pi*f*mid[0]),r*box[2][1],radii[2]/mid[2]
 
         return _cover(runs,disk,delay_s,rate_ppm,resolution_s,resolution_ppm,
-                      "gain_ratio",(lo,hi),_positive(resolution_gain),coarse=coarse)
+                      "gain_ratio",(lo,hi),_positive(resolution_gain),coarse=coarse,axes=axes)
 
     nominal = transfer(rod)
     if material_resolution is None:
@@ -290,13 +318,14 @@ def _loaded(runs, *, rod, channels, gain_ratio, resolution_gain, delay_s, rate_p
     return dict(cells=cells,visited=visited,transfer_ratio=nominal)
 
 
-def _cover(runs,disk,delay_s,rate_ppm,resolution_s,resolution_ppm,key,domain,ds,*,coarse=False):
+def _cover(runs,disk,delay_s,rate_ppm,resolution_s,resolution_ppm,key,domain,ds,*,coarse=False,axes=()):
     a,b = _array(delay_s).tolist()
     u,v = _array(rate_ppm).tolist()
     if a>b or u>v or u<=-1e6:
         raise ValueError("use ordered clock intervals with positive rate")
     dt,dr = map(_positive,(resolution_s,resolution_ppm))
-    pending = [((a,b),(u,v),domain)]
+    pending = [((a,b),(u,v),domain,*(axis[1] for axis in axes))]
+    steps = (dt,dr,ds,*(axis[2] for axis in axes))
     cells = []
     visited = 0
     while pending:
@@ -322,11 +351,13 @@ def _cover(runs,disk,delay_s,rate_ppm,resolution_s,resolution_ppm,key,domain,ds,
                 status = "unresolved"
         if status=="excluded":
             continue
-        sizes = [(y-x)/step for (x,y),step in zip(box,(dt,dr,ds))]
+        sizes = [(y-x)/step for (x,y),step in zip(box,steps)]
         if coarse or max(sizes)<=1:
             cell = dict(delay_s=list(box[0]),rate_ppm=list(box[1]),midpoint=status)
             if key is not None:
                 cell[key] = list(box[2])
+            if axes:
+                cell["filters"] = {axis[0]:list(pair) for axis,pair in zip(axes,box[3:])}
             cells.append(cell)
             continue
         i = sizes.index(max(sizes))

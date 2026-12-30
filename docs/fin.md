@@ -2355,3 +2355,58 @@ shared subdivision excludes it. An independent 1200-cell rod and
 两频分别用 0.9 和 1.1 倍热容重新生成数据，逐频保留各自生成点。
 未细分时联合未决，共用参数细分后排除。另用独立 1200 格杆与
 200 格引线核对两频复比值均落入包含生成参数的格所给圆盘。
+
+### Gain and phase of two readout filters / 双路读出滤波的增益与相位
+
+An optional `loaded_cover.filters` places a unity-DC first-order
+low-pass after each loaded bead and before exposure averaging.
+For example, add the following to the preceding cover before
+calling solve. Use physical seconds for both time constants,
+including zero for bypass. The two intervals are independent,
+but all tones use the same pair of time constants.
+
+可在 loaded_cover.filters 中设两路直流增益为一的一阶低通，
+位于各加载珠温之后、曝光平均之前。以下设置可在上例调用
+solve 前加入。均用物理秒，零代表直通。两路时间常数各有
+区间，所有频率共用同一对时间常数。
+
+```py
+cover["filters"] = dict(span_s=[0.,2.], bead_s=[.3,.3], resolution_s=.05)
+```
+
+For span and bead time constants a and b the multiplier on the
+thermal ratio is R = (1 + iωb)/(1 + iωa). Subtract the midpoint
+ratio R₀ times the perturbed denominator from the perturbed
+numerator. The disk radius is at most
+ω(Δb + |R₀|Δa)/√(1 + ω²a_min²) with half-widths Δ.
+Multiplying two disks includes the product of their radii.
+The common static gain and clock corrections still apply.
+Each retained cell includes both filter intervals, subdivided
+to at most `resolution_s`. The reported `transfer_ratio` always
+describes the thermal system alone.
+
+设首、次通道的时间常数为 a、b。热响应比再乘上 R，记其中点值
+为 R₀。从扰动后分子中扣除 R₀ 倍扰动后分母，以两区间半宽
+按上式求半径。两圆盘相乘时保留半径乘积。共同静态增益和时钟
+修正仍适用。每个保留格列出两路滤波区间，宽度至多为
+resolution_s。transfer_ratio 仍只给出热系统响应。
+
+```sh
+PYTHONPATH=tests python -Werror -m unittest test_fin_filters
+```
+
+The synthetic control integrates both filter ODEs and their outputs
+starting 50 time constants before the first window. With the 293.15 K
+reference and a = 1.2 s, b = 0.3 s, the original 120 ms, 20 ppm and
+1.02 gain give a witness. Bypassing both filters or setting the rate
+error to zero excludes the fixed combination. With a = 0.4 and 1.6 s
+at the two frequencies, each tone fits alone. The full [0,2] s box
+is unresolved. Both halves are excluded. This comparison assumes
+steady tones and stable single poles, without measured calibration.
+
+合成对照从首窗前 50 个时间常数开始，独立积分两路滤波微分方程
+及输出。293.15 K 参考下，a = 1.2 秒、b = 0.3 秒，120 毫秒、
+20 ppm、增益比 1.02 有见证。两路直通或钟速误差改成零均排除
+该固定组合。两频分别取 a = 0.4 和 1.6 秒，各自可行，共用
+[0,2] 秒未决，对半分后两格均排除。仅限稳态谐波与稳定单极点，
+未实测校准。
