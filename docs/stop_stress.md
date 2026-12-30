@@ -1048,3 +1048,54 @@ initial_tail_rms_K 外的均方根均为应变量。
 合成例扩散率 ±5% 时，节点误差 20 μK 得首段 z 偏移 [−365.56,−12.23] μm，
 100 μK 时为 [−399.99,+16.69] μm。后者再加独立 10 μK 平均偏差界，
 全程收窄至 [−29.80,+211.10] μm，仍未决。
+
+### Can roundoff change the loaded side? / 舍入能改变承压侧吗？
+
+```python
+from fractions import Fraction as Q
+from os_physics.stop_exact import project, readout
+p = project([[0,0,z] for z in (-3,-35,-3,-3,-3,-3)], [0,0,1], [0]*6)
+print(readout(Q(1,2), p, Q(1,64), [-Q(1,4),Q(3,4),-Q(1,4)], depth=3))
+```
+
+For small diagnostic traces supply displacements and gaps in metres at vertices
+0,1,2 then edge midpoints 01,12,20. The normal must have exactly unit length.
+Projection subtracts the supplied gap. A positive result closes the stop.
+Supply area in m², stiffness density in N/m³ and three signed vertex arms in
+metres. The result encloses area with strictly positive penetration, integrated
+compression and its moment with a linearly varying arm. All operations retain
+rational values including the exact bits of float inputs. In the unit right
+triangle example, pressure is the positive part of 1/64−(x−1/4)². Six open
+nodes hide 3/16 m² of contact, 1/512 N and −1/122880 N m.
+
+Subdivide mixed Bernstein triangles into four up to depth. A nonzero
+nonnegative polynomial is positive almost everywhere. On mixed leaves,
+bound mean positive penetration below by the positive part of the coefficient
+mean and above by the mean of positive parts. Integrate the signed quadratic
+times the arm exactly, then bound the missing negative-part correction by
+the arm extrema times the allowed mass. These are prescribed traces without
+mechanical feedback.
+
+Run `python -Werror -m benchmarks.guide_cube_exact`. On the original cube
+place virtual 10¹¹ N/m³ probes at analytic tangency on z=10 mm and x=10 mm,
+closing toward +z and +x respectively. Arms are x−5 mm and z−5 mm.
+Accumulate displacement errors in order stiffness, load, solve before
+applying the nonlinear readout. Only the last row gives the computed field.
+Intermediate splits depend on order. Display floats are rounded.
+
+对小规模诊断，按顶点 0,1,2 及边中点 01,12,20 给定位移和间隙（米）。
+法向须严格为单位向量，法向位移减间隙为正则承压。另给面积（平方米）、
+刚度密度（牛每立方米）及三个顶点带符号力臂（米）。有理数保留浮点实值，
+输出严格正压面积、压力合力及线性力臂下的矩界。单位直角三角形上例
+压力为 1/64−(x−1/4)² 的正部，六节点均开，实际承压面积 3/16 平方米，
+合力 1/512 牛，矩 −1/122880 牛米。
+
+对 Bernstein 系数异号的三角形逐层四分至 depth。非零非负多项式几乎
+处处正。异号末片按系数均值的正部与各正部的均值夹住平均压入量。
+精确积分带符号场乘力臂，用力臂极值及负部积分范围限制修正项。
+探头仅单向读取，未反馈至力学解。
+
+上述立方体命令在 z=10 mm 和 x=10 mm 面各放 10¹¹ N/m³ 的虚拟探头，
+以解析解为恰好擦触，沿 +z 和 +x 闭合，力臂分别为 x−5 mm 和 z−5 mm。
+按刚度、载荷、求解顺序累加位移差，再求非线性读数。中间结果依赖顺序，
+仅末行对应计算场，浮点显示有舍入。
