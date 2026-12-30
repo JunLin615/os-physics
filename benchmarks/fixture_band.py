@@ -83,21 +83,28 @@ def scan(field, drive, frequencies, alpha, beta):
     return dict(result, largest_candidate=max(samples+extrema, key=lambda r: r["magnitude_m_N"]))
 
 
-def fixture(factor, frequencies):
+def fixture_patch(factor):
     run = study("P1", 2, 2, factor, factor, trilinear=True, heater_W=1.e-5,
                 include_temperature=True, cut_order=12)
     field = {}
     modes = fit(run, [1, 2], [0., 0.], 6, shapes=field)
     if not field:
-        return modes
+        return modes, None, None
     patch = [.018, .020, 0., .004]
     row = np.zeros(len(field["vectors"]))
     row[2::3] = footprints(field, [patch])[0]
     drive = row[field["free"]]
     if not np.isclose(drive.sum(), 1., rtol=0., atol=1.e-14):
         raise ValueError("incomplete free patch")
-    return dict(mechanical=run["mechanical"], top_rectangle_m=patch, modal_Hz=modes["frequency_Hz"],
-                scans=[scan(field, drive, frequencies, 635.18, b) for b in (1.02558e-6, .51279e-6)])
+    data = dict(mechanical=run["mechanical"], top_rectangle_m=patch, modal_Hz=modes["frequency_Hz"])
+    return data, field, drive
+
+
+def fixture(factor, frequencies):
+    data, field, drive = fixture_patch(factor)
+    if field is None:
+        return data
+    return dict(data, scans=[scan(field, drive, frequencies, 635.18, b) for b in (1.02558e-6, .51279e-6)])
 
 
 if __name__ == "__main__":
