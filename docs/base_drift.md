@@ -6870,3 +6870,40 @@ The pre-arrival false signal remains.
 不同支撑重叠均不报预测，见 coverage.missing 和 coverage.ambiguous。
 不含横向宽度及几何舍入认证。命令分别给出主带、窄参考、宽参考。
 主带减宽参考复现前述提前信号。
+
+### Native planar patch means / 原生平面测区均值
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -Werror -m benchmarks.base_probe_arrival_aperture --emit |
+  os-physics --analysis base_history - --fields relative_probes
+```
+
+Use patch_m in place of point_m in a relative probe. Supply the
+origin corner and both adjacent corners of a parallelogram as
+three xyz triples in metres. For example the first patch above has
+`"patch_m": [[0.2,0.07299,0.05599],[0.2,0.07301,0.05599],[0.2,0.07299,0.05601]]`.
+Axis, lag, frame, tolerance and windows
+keep their previous meanings. The plane follows from the two edges.
+
+Orthogonally project exterior faces whose vertices all lie in the
+plane tolerance, clip in unit patch coordinates, and integrate linear
+traces at fan triangle centroids. The program uses rational arithmetic
+for this geometry after conversion to binary64. A positive area gap
+or overlap leaves candidates empty. The summed_fraction counts
+multiplicities and is rounded for output, so inspect complete and
+overlapping_faces as well. Pairwise overlap checks can be expensive
+on large patches. Final weights and the dynamics use floating point.
+
+Subtract x_73_51 and x_53_56 from x_73_56 plus x_53_51 in the emitted
+example. The 12×2×2 mixed readings are 1.669485, 1.669476, 1.574328 nm.
+The first two exceed the preceding continuum bounds. This reproduces
+the old small-square result without requiring a single covering face.
+
+用 patch_m 替代 point_m，依次给出平行四边形原点和两个相邻角点，
+均为结构系 xyz 米。由边确定平面，选取顶点均在容差内的外表面，
+正交投影至单位测区坐标后裁剪，以三角扇形心积分线性场。几何在
+输入转为双精度后用有理数计算，正面积缺口或重叠均不报预测。
+summed_fraction 含重复面积并经过舍入，还须看 complete 与
+overlapping_faces。大测区逐对检验可能较慢。最终权重及动力学
+用浮点。上述四斑示例复现原混合读数，首两窗仍超界。

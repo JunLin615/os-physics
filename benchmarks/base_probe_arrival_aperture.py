@@ -61,6 +61,19 @@ def patch_request(n, transverse, gates_s, axis):
     return data
 
 
+def area_request(n=12, transverse=2, radius_um=10.):
+    """Actual square means, also where a patch crosses mesh edges."""
+    r = radius_um*1.e-6
+    gates = np.array(GATES_US)*1.e-6
+    envelope(r, gates)
+    data = patch_request(n, transverse, gates, "x")
+    for row in data["relative_probes"].values():
+        x, y, z = row.pop("point_m")
+        row["patch_m"] = [[x, y-r, z-r], [x, y+r, z-r], [x, y-r, z+r]]
+    data["source"] = "Seventh synthetic pulse, post hoc uniform square contrast"
+    return data
+
+
 def clearance(nodes, candidate):
     """Largest axis-aligned square half-width about the projected point on this triangle."""
     triangle = np.array(nodes)[candidate["vertices"]]
@@ -98,6 +111,10 @@ if __name__ == "__main__":
     parser.add_argument("--n", type=int, default=12)
     parser.add_argument("--transverse", type=int, default=2)
     parser.add_argument("--radius-um", type=float, default=10.)
-    parser.add_argument("--tangent", action="store_true")
+    profile = parser.add_mutually_exclusive_group()
+    profile.add_argument("--tangent", action="store_true")
+    profile.add_argument("--emit", action="store_true")
     args = parser.parse_args()
-    print(json.dumps(study(**vars(args)), allow_nan=False))
+    output = (area_request(args.n, args.transverse, args.radius_um) if args.emit
+              else study(args.n, args.transverse, args.radius_um, args.tangent))
+    print(json.dumps(output, allow_nan=False))
