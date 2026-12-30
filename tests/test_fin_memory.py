@@ -183,3 +183,31 @@ class InitialProfile(unittest.TestCase):
         relaxed = cover(runs, cells=24, initial_K=0., missing_near=True, lag_s=1., mismatch_s=.02)
         self.assertEqual(relaxed["min_floor_K"], 0.)
         self.assertGreater(relaxed["near_excess"][0]["area_K_s"], 16.)
+
+    def test_drift_against_all_slope_corners(self):
+        from itertools import product
+        from benchmarks.fin_memory import drift_cost
+        terms = [(1, 1, 4), (1, 2, -2), (2, 1, -3), (2, 3, 2)]
+        support = [dict(run=r, time_s=t, price=str(-abs(c)), sign=-np.sign(c).item())
+                   for r, t, c in terms]
+        result = drift_cost(support)
+        for separate, linear in product((False, True), repeat=2):
+            count = (1+separate)*(1 if linear else 3)
+            def reading(z, r, t):
+                start = (r-1)*(1 if linear else 3) if separate else 0
+                return t*z[start] if linear else sum(z[start:start+t])
+            key = ("separate" if separate else "shared")+("_affine" if linear else "_lipschitz")
+            self.assertEqual(result[key], max(sum(c*reading(z, r, t) for r, t, c in terms)
+                                              for z in product((-1, 1), repeat=count)))
+
+    def test_drift_disjoint_checks(self):
+        from benchmarks.fin_memory import drift_floors
+        t = np.arange(9.)*100
+        a = np.zeros_like(t)
+        b = np.array([0., 1., -1., 1., -1., 1., -1., 1., -1.])
+        out = cover([(t, a, b), (t, a, -b)], cells=2, far_outliers=2)
+        self.assertEqual(set(drift_floors(out["rows"], 0.).values()), {out["min_robust_K"]})
+        lower = drift_floors(out["rows"], .001)
+        self.assertLessEqual(lower["separate_lipschitz"], lower["shared_affine"])
+        with self.assertRaises(ValueError):
+            drift_floors(out["rows"], -1.)
