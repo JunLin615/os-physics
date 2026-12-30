@@ -119,7 +119,8 @@ def _weighted_envelope(bary, left, right, a, b, chord_width, max_flow, stiffness
     # Cap weighting alone gives a feasible chord representative even
     # if a computed mass above saturation forces the loose time bound.
     chord = L+(R-L)*lo
-    result = dict(box(hi), cap_chord=chord.tolist(), over_capacity=bool(ratio > 1))
+    result = dict(box(hi), cap_chord=chord.tolist(), over_capacity=bool(ratio > 1),
+                  excess_fraction=float(1-1/ratio) if ratio > 1 else 0.)
     if flow_range is not None:
         stop = _latest(float(u), float(v), *flow_range)
         result["flow_bound"] = box(max(lo, min(hi, stop)))
