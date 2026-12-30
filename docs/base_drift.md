@@ -6327,3 +6327,55 @@ afterwards and does not revise any holdout.
 .293 加权后峰值仅 9.88653 nm。已核对各斑的仿射覆盖。此时联合
 中心移位。若中心固定在原测点，任意共同非负权重仍超 10 nm。
 本例为已用输入上的事后分析，保留原失败。
+
+### Minimum footprint displacement / 最小权重中心偏移
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for n in 12 25 26 27 28 29 30 31 32; do
+  python -Werror -m benchmarks.base_probe_wave_centroid --n "$n"
+done
+python -Werror -m benchmarks.base_probe_wave_centroid --n 30 --tolerance-mm .000001 --check
+for n in 29 30 31; do
+  python -Werror -m benchmarks.base_probe_wave_weights --n "$n" --tolerance-nm .000001
+done
+```
+
+For the preceding common footprint, minimize Euclidean displacement
+from the nominal centroid subject to all six norms ≤10 nm. First
+search for a feasible seed with the modal tail deducted from the
+limit. If none is found, exclude only if the minimum peak lower bound
+exceeds the limit plus tail. Otherwise keep unresolved.
+
+Generate linear supports for both the displacement and the largest
+current gate norm. For each gate support subtract 10 nm plus the tail.
+At a feasible distribution the resulting function is nonpositive.
+Use nonnegative dual weights whose displacement subset sums to one.
+The minimum weighted support sum over vertices is then a lower bound
+on displacement. For the upper bound mix the trial distribution back
+toward the seed until the convex peak allowance fits the limit minus
+the tail. The bracket includes the modal tail, excluding arithmetic,
+projection and eigenanalysis errors.
+
+With two cells across each transverse dimension, axial counts 12 and
+25 remain excluded. For 26, 27, 28, 29 cells the minimum shifts in mm
+fall in [5.1707,5.1708], [1.4718,1.4719], [.5287,.5294],
+[.2505,.2509]. At 30 cells the nominal centroid gives a best peak of
+10.0006412 nm. A shift of **1.0155–1.0165 µm** suffices at the lower
+threshold of feasibility. Replaying the upper witness with base_history
+and all candidate projections gives a peak allowance of 9.999999975 nm.
+This margin is numerically small. At 31 cells the fixed-centroid
+minimum is 9.86004 nm or less. These are post hoc distributions on
+the same synthetic input, without a monotone grid or device claim.
+
+沿用共同正权分布，求满足六窗误差范数均不超 10 nm 所需的最小中心
+欧氏偏移。先寻找扣去模态尾项后仍可行的分布。若未找到，仅当峰值
+下界超过门槛加尾项才排除。对偏移范数及当前最坏窗分别取线性支撑。
+窗口支撑扣除门槛与尾项后在可行分布下非正。用非负乘子组合，使
+偏移项乘子之和为一，再取顶点最小值得下界。试探分布与已知可行
+分布混合，按凸性满足扣尾后的限制，得到上界。
+
+横向 2×2，轴向 30 格时固定中心最优峰值约 10.0006412 nm。最小偏移
+落在 1.0155–1.0165 µm 内，上界候选按所有投影重算得 9.999999975 nm，
+余量很小。31 格时固定中心已可低于门槛。未认证舍入、投影和特征
+求解误差，未假设网格单调，保留原失败。
