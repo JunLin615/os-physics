@@ -1633,3 +1633,21 @@ y=80 mm、z=60 mm 处按二次形函数取值，沿原两窗积分全部滤波�
 108 自由坐标的一阶四面体为 −66.657 µm。相同自由度不能保证响应
 相近。另在 108 自由坐标二次模型直接积分位移与速度方程核对。
 这些离散比较尚未确定极限值。
+
+### Face area and mesh axes / 端面面积与网格方向
+
+```sh
+python -m benchmarks.base_probe_tensor --axes --patch-m .02 .02
+```
+
+Center a rectangular footprint of the specified y and z widths on
+the probe. Average the active part only and report its coverage.
+Separate x, y and z refinement gives second-window point means of
+−72.198, −72.414 and −72.460 µm. For the five meshes, the 20 mm
+square mean minus the point in that window ranges from about 0.00037
+to 2.825 nm. These changes do not bound finite-area effects elsewhere.
+
+在测点周围沿 y、z 给定矩形宽度，仅对覆盖部分取均值并报告覆盖率。
+单独加密 x、y、z 时第二窗点值约 −72.198、−72.414、−72.460 µm。
+五个网格中，20 mm 方形测区第二窗均值减点值约为 0.00037 至
+2.825 nm。不能据此约束其他位置的面积效应。
