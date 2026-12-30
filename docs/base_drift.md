@@ -2908,3 +2908,26 @@ Floating point intersections near tangency can be sensitive.
 最大绝对误差。两例各窗单独都能取零，但共用方向后，最优最坏误差分别
 为 518.756、2.075 nm。方向用两窗拟合，尚无独立验证，近切交点易受
 浮点影响。
+
+### Delayed doublet holdout / 二重根延时留出
+
+```sh
+for t in .03707 .07; do
+  OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -Werror -m benchmarks.base_probe_cut --p 4 --count 8 --delay "$t" --limit 1e-8
+done
+```
+
+Constrain both nominal window deviations by the supplied limit. Evaluate
+each later deviation at feasible boundary angles and stationary points,
+keeping both arcs when present. Output marginal extrema, a floating
+comparison guard and null ranges if no feasible candidate is found.
+At 37.07 ms delay, the second deviation spans −0.084 to +0.049 nm.
+At 70 ms it spans +0.075 to +0.107 nm. These disjoint exposures share
+the same synthetic drive and model. Neither the conditional ranges nor
+the 10 nm training choice justify accepting split modes.
+
+用给定限值约束两个名义窗口的偏差。在可行边界和驻点计算各延时偏差，
+保留可能同时存在的弧段。输出各量极值和浮点比较余量，无可行候选时
+范围为空。延时 37.07 ms 时第二窗为 −0.084 至 +0.049 nm，70 ms 时为
++0.075 至 +0.107 nm。留出窗口与训练窗口分离，仍共用合成激励与模型。
+条件范围和 10 nm 训练限值均不足以认可截重根。
