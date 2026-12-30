@@ -31,7 +31,7 @@ def difference(first, second):
     return float(np.diff(grid)@total.sum(axis=1)/2)
 
 
-def follow(start, baths, evaluate, settings, n, tolerance_J, limit, average):
+def follow(start, baths, evaluate, settings, n, tolerance_J, limit, average, samples=None):
     rows = []
     result = dict(average=average, status="unresolved", iterations=rows)
     zero = np.zeros_like(start).tolist()
@@ -42,15 +42,25 @@ def follow(start, baths, evaluate, settings, n, tolerance_J, limit, average):
             states = [start]
             row = dict(states_K=states, deposited_J=0.)
             rows.append(row)
+            if samples is not None:
+                row["samples_K"] = []
             current = start
             for i, parts in enumerate(source):
                 t = 0.
+                if samples is not None:
+                    grid = np.linspace(0., parts[-1]["end_s"], samples+1)[1:]
                 for part in parts:
                     dt = part["end_s"]-t
                     a, b = part["start_W"], part["end_W"]
-                    step, = integrate(current, heater_W=a, heater_end_W=b,
+                    dense = []
+                    step, = integrate(current, observe=dense.append if samples is not None else None,
+                                      heater_W=a, heater_end_W=b,
                                       baths_K=(baths[i//n],), hold_s=dt,
                                       max_step_s=.00125/8, **settings)
+                    if samples is not None:
+                        points = grid[(grid > t) & (grid <= part["end_s"])]
+                        if len(points):
+                            row["samples_K"].extend((300+dense[0](points-t)[:-1].T).tolist())
                     current = step["end_K"]
                     row["deposited_J"] += (sum(a)+sum(b))*dt/2
                     t = part["end_s"]

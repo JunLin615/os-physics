@@ -1125,3 +1125,34 @@ of the changes leaves their accuracy unresolved.
 0.521497 nJ。分时返热相对平均返热的压力端点最大绝对温差分别为
 1.12×10⁻¹¹ K（DOP853）和 1.13×10⁻¹¹ K（Radau）。含预热的绝对温度
 在两种积分器之间差至 1.23×10⁻⁷ K。虽温差接近，其准确度仍未决。
+
+### Compare temperatures between events / 分段内温度对照
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.shoe_ramp_holdout
+python -m benchmarks.shoe_ramp_holdout --n 2 --samples 16
+```
+
+Reuse one DOP853 preheat state across the two heat treatments and both
+integrators. Hold out a 295, 330, 300 K bath sequence. Compare all eight
+nodes at the same 32 sample times per 1.25 ms hold, even when mechanical
+events shift. Sample numbers start at one and node indices at zero.
+The first command takes one pressure step per hold. Both integrators
+found the largest sampled absolute change at sample 27 on node 7, with
+timed minus averaged power giving about −0.621 nK. The largest absolute
+endpoint change was only 0.00574 nK. The two solvers differed by less
+than 0.0013 nK on these samples.
+
+两种热源处理、两种积分器共用一个 DOP853 预热终态。另取 295、330、
+300 K 热浴留出序列。即使力学事件时刻改变，每段 1.25 ms 仍按相同
+32 个时刻比较全部八节点。采样从 1 计，节点从 0 计。首条命令每段
+一个压力步，两种积分器都在第 27 次采样的 7 号节点取得最大绝对
+温差，分时减平均约 −0.621 nK。端点最大绝对温差仅 0.00574 nK。
+这些采样上两种积分器相差小于 0.0013 nK。
+
+With two pressure steps the same sample and node gave −0.506 nK.
+Pressure interpolation and power averaging both change with subdivision.
+These sampled differences leave spatial and continuous-time accuracy
+unresolved. / 每段两个压力步，同一采样和节点变为 −0.506 nK。细分
+同时改变压力插值和功率平均，采样差异无法定界空间或连续时间误差。
