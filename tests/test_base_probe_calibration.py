@@ -3,20 +3,9 @@ import unittest
 
 import numpy as np
 
-from benchmarks.base_probes import request
+from benchmarks.base_probe_calibration import calibrated
 from os_physics.base_probe_calibration import extrema
 from os_physics.project import run
-
-
-def calibrated():
-    data = request()
-    p = data["relative_probes"]["side"]
-    del p["point_m"]
-    p["patch_m"] = [[0., 0., .1], [.2, 0., .1], [0., 0., .5]]
-    p["response_uv"] = dict(u=[0., .25, 1.], v=[0., 1.], values=[[1., 1.]]*3,
-                            lower=[[0., 0.]]*3, upper=[[2., 3.]]*3)
-    p["readout"] = dict(tau_s=.0001, initial_m=.1e-6)
-    return data
 
 
 class Calibration(unittest.TestCase):
@@ -53,3 +42,36 @@ class Calibration(unittest.TestCase):
             data["relative_probes"]["side"]["response_uv"][key] = value
             with self.assertRaises(ValueError):
                 run(data, "base_history")
+
+    def test_individually_attainable_but_not_together(self):
+        from os_physics.base_probe_calibration import common_response
+
+        basis = [dict(predicted_m=[x, x], fraction=.5) for x in [0., 2.e-9]]
+        table = dict(lower=[[0., 0.]], upper=[[1., 1.]], values=[[.25, .75]])
+        outcome = common_response(table, basis, [0., 2.e-9])
+        self.assertTrue(outcome["lp_success"])
+        np.testing.assert_allclose(outcome["minimum_peak_m"], [1.e-9]*2, rtol=1.e-12)
+        table["lower"] = [[1., 0.]]
+        table["values"] = [[1., .5]]
+        bounded = common_response(table, basis, [2.e-9]*2)
+        np.testing.assert_allclose(bounded["minimum_peak_m"], [1.e-9]*2, rtol=1.e-12)
+
+    def test_native_replay_and_invalid(self):
+        data = calibrated()
+        spec = data["relative_probes"]["side"]
+        spec["fit_response"] = True
+        def read():
+            return run(data, "base_history")["relative_probes"]["side"]["candidates"][0]
+        initial = read()
+        fit = initial["response_fit"]
+        lo, hi = fit["minimum_peak_m"]
+        self.assertGreater(lo, 0.)
+        self.assertLess(hi-lo, 1.e-15)
+        self.assertLessEqual(hi, max(map(abs, initial["predicted_minus_log_m"])))
+        spec["response_uv"]["values"] = fit["values"]
+        spec["fit_response"] = False
+        np.testing.assert_allclose(read()["predicted_m"], fit["predicted_m"], atol=1.e-18, rtol=0.)
+        del spec["log"]
+        spec["fit_response"] = True
+        with self.assertRaises(ValueError):
+            read()

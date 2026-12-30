@@ -5,7 +5,7 @@ from itertools import combinations
 import numpy as np
 from scipy.linalg import expm
 
-from .base_probe_calibration import sensitivity_range
+from .base_probe_calibration import common_response, sensitivity_range
 from .base_probe_line import line_probe
 from .base_probe_patch import patch_probe
 from .frame import _array
@@ -359,9 +359,14 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
     for name, spec in probes.items():
         if not isinstance(spec, dict) or spec.get("frame") != structure["frame"]:
             raise ValueError(f"probe {name} must use the structure frame")
-        if set(spec)-{"point_m", "line_m", "normal", "patch_m", "response_uv", "axis", "windows_s", "tolerance_m", "frame", "log", "readout",
+        if set(spec)-{"point_m", "line_m", "normal", "patch_m", "response_uv", "fit_response",
+                      "axis", "windows_s", "tolerance_m", "frame", "log", "readout",
                       "truncation_bound", "window_bounds", "tail_correction"}:
             raise ValueError(f"unknown probe fields for {name}")
+        fit = spec.get("fit_response", False)
+        if type(fit) is not bool or (fit and ("log" not in spec or
+                not isinstance(spec.get("response_uv"), dict) or "lower" not in spec["response_uv"])):
+            raise ValueError("fit_response needs a log and response bounds")
         window_bounds = spec.get("window_bounds", False)
         if type(window_bounds) is not bool:
             raise ValueError("window_bounds must be boolean")
@@ -441,6 +446,9 @@ def evaluate(probes, structure, times, force, q, velocity, square, decay, phi, t
                 if "response_basis" in candidate:
                     candidate["response_range_m"] = sensitivity_range(
                         row["response_uv"], candidate["response_basis"], phi, axis, means, initial)
+                    if fit:
+                        candidate["response_fit"] = common_response(
+                            row["response_uv"], candidate["response_basis"], row["log"]["readings_m"])
                 if window_bounds:
                     candidate["window_bounds"] = _window_bounds(
                         windows, times, force, square, decay, projection, gradients, tau, y0)
