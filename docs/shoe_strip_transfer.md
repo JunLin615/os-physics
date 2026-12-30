@@ -104,3 +104,5 @@ continuous-time convergence nor a unique physical branch follows.
 converged=false，保留试算场。六组热采样都覆盖，但原配对均超限。
 塑性弦段近似弯曲滑移，平板力学刚性，只在末端重平衡。此处热积分
 影响大于坐标修正，时间连续收敛与物理解唯一性均未确定。
+
+[Rebalance along the stroke · 分段重平衡](shoe_strip_path.md)
