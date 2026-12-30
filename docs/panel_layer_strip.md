@@ -27,13 +27,13 @@ Radii cover series truncation only.
 
 At 100 ms the surface rise is 0.556193 K. Averaging the sensor over
 625 µm gives 0.418576 K. Spreading the source too gives 0.384473 K.
-With 20 lateral steps the box series gives 0.384056 ± 0.003609 K.
+With 20 lateral steps the box series gives 0.384056 ± 0.000303 K.
 Grid rises of 0.414151, 0.391955 and 0.386249 K approach this interval.
-The last difference is unresolved. Holding cells=1 instead changes both
+All three exceed the series enclosure. Holding cells=1 instead changes both
 physical layers as the mesh changes. No sensor inertia or calibration data.
 
 100 ms 表面温升为 0.556193 K。仅探头铺至 625 µm 得 0.418576 K，
 热源也铺开后为 0.384473 K。横向改为 20 级阶梯，盒级数为
-0.384056 ± 0.003609 K。网格值 0.414151、0.391955、0.386249 K
-逐渐接近该区间，末次差异尚无法分辨。若始终只占一格，两层实际厚度
+0.384056 ± 0.000303 K。网格值 0.414151、0.391955、0.386249 K
+逐渐接近该区间，三次均高于级数区间。若始终只占一格，两层实际厚度
 均随网格改变。未计探头惯性，无实测标定。

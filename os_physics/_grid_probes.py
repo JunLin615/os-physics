@@ -46,6 +46,7 @@ def _series(grid, geometry, limits, counts, result, extra_power_W, lag):
         return np.all(field == np.take(field, [0], axis=axis))
 
     reduced = {}
+    jumps = []
     matrices = []
     waves, omitted, fraction = [], [], 1.
     for axis, (n, d, m, (lo, hi)) in enumerate(zip(shape, geometry["spacing_m"], counts, limits)):
@@ -62,6 +63,12 @@ def _series(grid, geometry, limits, counts, result, extra_power_W, lag):
         # Probe endpoints are in cell units from the lower corner.
         if axis == fixed and face[1] == "+":
             lo, hi = n-hi, n-lo
+        # Tail of squared Fourier coefficients from integration by parts.
+        # A boundary term survives only at the fixed-temperature end.
+        delta = .5 if axis == fixed else 0.
+        factor = 2/(np.pi**2*(m+delta-.5))
+        edges = int(lo > 0 or axis == fixed)+int(hi < n)
+        jumps.append((axis, factor, edges/np.sqrt((hi-lo)/n)))
         wave = np.pi*(np.arange(m+1)+(.5 if axis == fixed else 0.))/n
         omitted.append((wave[-1]/d)**2)
         wave = wave[:-1]
@@ -83,9 +90,20 @@ def _series(grid, geometry, limits, counts, result, extra_power_W, lag):
         rhs = power.reshape(shape, order="F")
         if face[1] == "+":
             rhs = np.flip(rhs, axis=fixed)
+        # Partition omitted products by the first axis outside the box.
+        # Bound both high-pass norms on each piece; also keep the original
+        # global Cauchy bound. Use a common cutoff for transient propagation.
+        rms = np.linalg.norm(power)/np.sqrt(source.size)
+        bound = 0.
+        for axis, factor, sensor in jumps:
+            variation = np.abs(np.diff(rhs, axis=axis)).sum(axis=axis)
+            if axis == fixed:
+                variation += np.abs(np.take(rhs, 0, axis=axis))
+            tv = np.linalg.norm(variation)/np.sqrt(variation.size)
+            bound += min(rms, np.sqrt(factor)*tv)*min(1., np.sqrt(factor)*sensor)
         for axis, mat in enumerate(matrices):
             rhs = np.moveaxis(np.tensordot(mat, rhs, axes=(1, axis)), 0, axis)
-        tail = np.linalg.norm(power)/np.sqrt(source.size*fraction)/cutoff
+        tail = min(rms, bound)/np.sqrt(fraction)/cutoff
         return rhs/stiffness, float(tail)
 
     row = dict(modes_xyz=list(counts), fixed_face=face,
