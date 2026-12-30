@@ -68,11 +68,11 @@ def local_chords(pieces, tiles, shifts, rates, times):
     return margins
 
 
-def study(meshes, cells=32, divisions=8, cap=12, radius_mm=10, *, green_bound=False,
-          rate_ppm=0, rate_cells=4, local=False):
-    if not meshes or any(type(x) is not int or x < 1 for x in (cells, divisions, cap, radius_mm)):
-        raise ValueError("provide meshes and positive counts, cap and radius")
-    areas, points, maps = overlay([ideal_grid(*row) for row in meshes])
+def prepare(meshes, cells, green_bound, rate_ppm, rate_cells, local):
+    """Reusable time traces before choosing an aperture registration."""
+    if not meshes or type(cells) is not int or cells <= 0:
+        raise ValueError("provide meshes and positive delay count")
+    grids = [ideal_grid(*row) for row in meshes]
     shifts, rates, tiles, factor = clock(cells, rate_ppm, rate_cells)
     times = [[Q(t)*(1+r)+d for t in EDGES] for d, r in zip(shifts, rates, strict=True)]
     rounded = np.array([[upward(x) for x in group] for group in times])
@@ -88,7 +88,7 @@ def study(meshes, cells=32, divisions=8, cap=12, radius_mm=10, *, green_bound=Fa
         target = green(48)
     readings = rational(target).ravel()
     fields, margins, tail = [], [Q(0)]*len(tiles), Q(0)
-    for (n, k, mirror), weights in zip(meshes, maps, strict=True):
+    for n, k, mirror in meshes:
         trial = {}
         defect(n, k, mirror, edges=edges, trace=trial)
         speed = trial["speed_m_s"]
@@ -100,18 +100,34 @@ def study(meshes, cells=32, divisions=8, cap=12, radius_mm=10, *, green_bound=Fa
         prefix = np.pad(np.cumsum(trial["areas"], axis=0), ((1, 0), (0, 0)))
         integrals = np.diff(prefix[index], axis=1)
         widths = np.diff(rational(rounded), axis=1)
-        means = (integrals/widths[:, :, None]).reshape(len(shifts), -1, len(weights.T), 3)
-        nodes = means.transpose(0, 2, 1, 3).reshape(len(shifts), len(weights.T), -1)
-        fields.append(weights @ ((nodes-readings)*10**9))
+        means = (integrals/widths[:, :, None]).reshape(len(shifts), -1, (k+1)**2, 3)
+        nodes = means.transpose(0, 2, 1, 3).reshape(len(shifts), (k+1)**2, -1)
+        fields.append((nodes-readings)*10**9)
     if green_bound:
         tail += Q(check["difference_nm"])
-    result = fit(meshes, cells, divisions, cap, radius_mm, rate_ppm, areas, points,
-                 shifts, rates, tiles, fields, margins, tail)
-    result.update(fixed_reference_m=target.tolist(), shift_step_s=str(Q(1, 50000*cells)),
-                  rate_cells=rate_cells if rate_ppm else 0, local=local)
+    metadata = dict(fixed_reference_m=target.tolist(), shift_step_s=str(Q(1, 50000*cells)),
+                    rate_cells=rate_cells if rate_ppm else 0, local=local)
     if green_bound:
-        result["green_error_nm"] = check["difference_nm"]
+        metadata["green_error_nm"] = check["difference_nm"]
+    return dict(grids=grids, traces=fields, metadata=metadata, meshes=meshes, cells=cells,
+                rate_ppm=rate_ppm, shifts=shifts, rates=rates, tiles=tiles, margins=margins, tail=tail)
+
+
+def positioned(divisions, cap, radius_mm, center, *, grids, traces, metadata, **options):
+    if any(type(x) is not int or x < 1 for x in (divisions, cap, radius_mm)):
+        raise ValueError("provide positive subdivisions, cap and radius")
+    areas, points, maps = overlay(grids, center)
+    fields = [w @ values for w, values in zip(maps, traces, strict=True)]
+    result = fit(divisions=divisions, cap=cap, radius_mm=radius_mm, areas=areas, points=points,
+                 fields=fields, **options)
+    result.update(metadata)
     return result
+
+
+def study(meshes, cells=32, divisions=8, cap=12, radius_mm=10, *, green_bound=False,
+          rate_ppm=0, rate_cells=4, local=False):
+    time = prepare(meshes, cells, green_bound, rate_ppm, rate_cells, local)
+    return positioned(divisions, cap, radius_mm, (103, 81), **time)
 
 
 if __name__ == "__main__":

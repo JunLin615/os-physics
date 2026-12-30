@@ -8397,3 +8397,43 @@ the detector footprint or include tilt out of the measurement plane.
 时偏区间排列，rotation_rad 给见证角。零位及标定值仍用通道坐标。
 合成测轴旋转 2 mrad，忽略时峰差超过 12 nm。允许 ±1 mrad 可得
 [3.20,10.15] nm，±2 mrad 时可低于 1 nm。未考虑测区移动或面外倾斜。
+
+### One fit over a placement interval / 放置区间上的同一拟合
+
+```sh
+python -m benchmarks.base_probe_placement_box
+python -m benchmarks.base_probe_placement_box --axis z --radius-um 200
+```
+
+Translate the whole 48×8 mm detector in one tip coordinate. Its density
+and centroid constraint move with it. Keep delay in [0,20] µs and rate
+fixed. Require the swept target to precede the first lateral arrival.
+On every touched triangle the directional derivative is the vector
+difference on the parallel edge divided by edge length. Include the
+two nodal error bounds and take the largest slope S. Continuity gives
+the same Lipschitz bound across faces, under normalized integration,
+and after minimizing over density and delay.
+
+minimum_peak_nm allows a favorable placement. For neighboring sampled
+lower bounds a,b at spacing h, use the maximum of a−Sh, b−Sh and
+(a+b−Sh)/2 between them. fixed_fit_worst_nm minimizes the worst
+discrepancy over placements using one common fit. Bound it below by
+the largest sampled lower bound and above by transporting one sampled
+trial to all placements at cost S times the farthest distance.
+
+In the 26-cell synthetic example ±1 mm along y gives [9.699,9.963]
+and [10.117,10.575] nm respectively. With ±0.2 mm along z the results
+are [9.914,10.044] and [10.002,10.202] nm. The first z result remains
+unresolved at 10 nm. The chosen grid uses eight delay cells, so the
+nominal sample alone has a wider bracket than the earlier 32-cell run.
+
+端面 48×8 mm 探头沿一轴整体平移，密度及重心约束一同移动。时偏
+0–20 µs，速率固定，整个扫过区须早于侧向波到达。在各三角形用平行边
+两端矢量差加两节点误差界后除以边长，最大值 S 由连续性跨面成立，
+归一积分及对密度和时偏取最优后仍成立。允许有利位置时，相距 h 的
+相邻位置下界 a、b 在段内给出 a−Sh、b−Sh 和 (a+b−Sh)/2 三者最大值。
+若只选一份拟合应对全部位置，以各点下界最大值作下界，以某个试探的
+上界加 S 乘最远距离作上界。26 格合成例 y ±1 mm 两结果依次为
+[9.699,9.963] 与 [10.117,10.575] nm。z ±0.2 mm 为 [9.914,10.044]
+与 [10.002,10.202] nm，第一项在 10 nm 未决。时偏分八段，标称位置
+单点范围比上文 32 段宽。
