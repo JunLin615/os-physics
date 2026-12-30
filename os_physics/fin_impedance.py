@@ -9,20 +9,35 @@ def _geometry(length_m, axial_W_m_K, capacity_J_m_K, side_W_m_K, probes):
     if not isinstance(probes, list):
         raise ValueError("supply a list of probe descriptions")
     ends = np.array([0., length])
-    # Check all contact spans before forming the union.
-    for probe in probes:
-        _probe(length, ends, **probe)
+    contacts, wires = [], []
+    for p in probes:
+        contact = dict(p)
+        mass = _positive(contact.pop("lead_capacity_J_K", 0.), zero=True)
+        side = _positive(contact.pop("lead_side_W_K", 0.), zero=True)
+        b = _probe(length, ends, **contact)[-1]
+        if b == 0 and (mass or side):
+            raise ValueError("distributed lead needs positive axial conductance")
+        contacts.append(contact)
+        wires.append((b, mass, side))
     edges = np.unique([0., length, *(x for p in probes for x in p["span_m"])])
     dx = np.diff(edges)
     capacities = np.array([p["capacity_J_K"] for p in probes])
-    leads = np.array([p["lead_W_K"] for p in probes])
     conductance = np.array([_probe(length, edges, **p)[0]*p["contact_W_K"]
-                            for p in probes]).reshape(len(probes), len(dx))
-    return k, c, h, dx, capacities, leads, conductance.T
+                            for p in contacts]).reshape(len(probes), len(dx))
+    return k, c, h, dx, capacities, wires, conductance.T
 
 
-def _impedance(s, k, c, h, dx, capacities, leads, links):
+def _wire(s, b, mass, side):
+    """Uniform distributed line, far end fixed at ambient."""
+    if b == 0 or (mass*s + side) == 0:
+        return b
+    z = np.sqrt((side+mass*s)/b)
+    return b*z/np.tanh(z)
+
+
+def _impedance(s, k, c, h, dx, capacities, wires, links):
     """Condense each interval exactly, retaining both endpoints and all beads."""
+    leads = np.array([_wire(s, *wire) for wire in wires])
     n = len(dx)+1
     ports = [0, n-1, *range(n, n+len(leads))]
     Y = np.zeros((n+len(leads),)*2, dtype=complex)

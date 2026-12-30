@@ -1412,3 +1412,35 @@ increase cancellation. Narrow late windows can also lose digits.
 积分包络。误差按各项 tM、功率跳变绝对值加权后除以窗长。只界定解析
 反演误差，未计浮点、输入和模型误差。24 和 32 对节点的远端首窗读数
 相差约 0.1 pK，已超过各自截断项。过多节点和晚期窄窗均可加剧消减。
+
+### Wire storage at fixed DC loss / 直流热导相同时的引线储热
+
+```sh
+os-physics examples/fin_gate.json examples/fin_wire_mass.json --fields windows/0,windows/2
+```
+
+In `fin_gate` and `fin_impedance`, a bead may specify total
+`lead_capacity_J_K` C and total `lead_side_W_K` H (both default
+zero). For a uniform wire, axial conductance b=`lead_W_K` is kA/L,
+positive when C or H is present. Fix its far end at ambient.
+The heat equation on normalized length gives input admittance
+b z coth(z), z²=(H+sC)/b. Use b at z=0. This passive line adds
+another positive energy and capacity form to the inversion argument.
+Only wires with matching H/b and C/b can be combined
+by simply summing all three parameters in general. Do not use the
+real-shunt calibration with varying unmodelled wire dynamics.
+
+两种连续体入口可给各探头添加均匀引线总热容 C 和总侧热导 H，默认零。
+轴向热导 b=kA/L，有储热或侧散热时须为正，远端恒为环境温度。按归一化
+长度的一维热方程求输入热导如上，零点取极限 b。反演推导中增加引线的
+非负热能和容量项。一般只在 H/b、C/b 均相同时可直接相加三项参数合并
+引线。引线动态改变时不能直接套用实热导两档标定。
+
+At H=0, the DC response is independent of C. In this synthetic
+comparison 30 mJ/K of wire on the first bead lowers the far mean
+from 1.053486 to 1.035901 K at 20–20.2 s but raises it from
+0.416002 to 0.422087 K at 120–480 s. The low-frequency expansion
+b+sC/3 suggests adding 10 mJ/K directly to the first bead instead.
+That approximation gives 1.033624 K in the first gate.
+H=0 时直流结果与 C 无关。合成例首支引线增加 30 mJ/K 使远端早窗降温、
+晚窗升温。若按低频展开仅给首珠附加 C/3，远端首窗仍低估约 2.28 mK。
