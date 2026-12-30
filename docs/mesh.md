@@ -3420,3 +3420,42 @@ peak_band_Pa 后，各向同性单元额外给出由已舍入应力张量计算�
 outside_band 分别列出对方点落在本地零带宽和 1 µPa 外盒之外的格。
 不附加坐标容差，交换比较方向结果可不同。落在盒内不能证明该点在
 本地也是峰值。档案相等判据保持不变。
+
+### Near-peak volumes / 近峰体积
+
+With peak_band_Pa, each near_peak also reports volume_inner_outer_m3.
+This is the volume of a closed superlevel set relative to each mechanical
+cell's own peak. A tied plane has zero volume, a constant field fills
+the cell. The box alone cannot distinguish these cases.
+
+For each overlay tetrahedron interpolate the four scores for an upper
+field. For a lower field use f(r) − f(r−x) ≤ f(x), interpolating the
+difference score at the vertices for each anchor r. Here f is maximum
+eigenvalue, maximum eigenvalue of the negative stress, or a von Mises
+norm, and x is the affine field used by that method. Intersect the
+linear surrogates with the requested band by splitting edges at zero.
+Keep the largest single inner region per piece to avoid double counting.
+The other anchor regions may add volume. Floating arithmetic, mesh and
+constitutive errors are outside the estimate.
+
+设置 peak_band_Pa 后，每个 near_peak 给出相对本力学单元峰值的闭超水平集
+内外体积，单位立方米。并列峰值面体积为零，常场占满单元。逐交叠四面体
+插值顶点分数作上估，以每个顶点为锚，利用上式和差场分数插值作下估。
+对最大主应力、负最小主应力和两种等效应力各自使用对应仿射场。按零点
+切边取体积，每片只计最大单锚内域以免重计，可能漏掉其他锚的贡献。
+未计浮点舍入、网格或本构误差。
+
+```sh
+python - <<'PY'
+import json
+from pathlib import Path
+import numpy as np
+from os_physics import solve
+case = json.loads(Path("examples/thermal_solid.json").read_text())
+for band in (0, 1e-6, 1e4):
+    cells = solve(dict(case, peak_band_Pa=band))["mechanics"]["stress_extrema"]["cells"]
+    for key in ("principal_min", "principal_max", "von_mises_max", "tensor_peak"):
+        rows = [c["von_mises_max"] if key == "tensor_peak" else c for c in cells]
+        print(band, key, np.sum([r[key]["near_peak"]["volume_inner_outer_m3"] for r in rows], axis=0))
+PY
+```

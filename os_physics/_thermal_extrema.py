@@ -15,7 +15,7 @@ def _invariants(stress):
     return principal[:, 0], principal[:, 2], vm
 
 
-def _isotropic_vm(coords, strain, rise, alpha, mu):
+def _isotropic_components(coords, strain, rise, alpha, mu):
     """Subtract before interpolation and before adding hydrostatic stress."""
     def differences(a):
         normal = a[..., :3]
@@ -24,8 +24,53 @@ def _isotropic_vm(coords, strain, rise, alpha, mu):
     delta = coords @ differences(strain)-rise[:, None]*differences(alpha)
     shear = coords @ strain[:, 3:]-rise[:, None]*alpha[3:]
     # Engineering shear, so off-diagonal stresses are mu * gamma.
-    return np.hypot.reduce(np.column_stack((np.sqrt(2.)*mu*delta,
-                                            np.sqrt(3.)*mu*shear)), axis=1)
+    return np.column_stack((np.sqrt(2.)*mu*delta, np.sqrt(3.)*mu*shear))
+
+
+def _isotropic_vm(coords, strain, rise, alpha, mu):
+    return np.hypot.reduce(_isotropic_components(coords, strain, rise, alpha, mu), axis=1)
+
+
+def _fraction(values):
+    """Closed nonnegative half-space volume fraction on a simplex."""
+    # Split the most negative to most positive edge at zero. Each
+    # child is scaled by the fraction of that edge that it retains.
+    a, b = min(values), max(values)
+    if a >= 0:
+        return 1.
+    if b <= 0:
+        return 0.
+    rest = list(values)
+    rest.remove(a)
+    rest.remove(b)
+    rest.append(0.)
+    return (b/(b-a)*_fraction(rest+[b]) + (-a)/(b-a)*_fraction(rest+[a]))
+
+
+def _band_volume(score, field, volumes, allowance, kind):
+    """Inner and outer volumes for a convex, positively homogeneous score."""
+    gap = (score.max()-score).reshape(-1, 4)
+    keep = gap.min(axis=1) <= allowance
+    gap = gap[keep]
+    data = field.reshape(-1, 4, field.shape[1])[keep]
+    # For any anchor r, f(x) >= f(r) - f(r-x). Bound the last
+    # term by interpolation. Choose the largest inner volume per
+    # tetrahedron, never sum overlapping anchor regions.
+    delta = (data[:, :, None]-data[:, None, :]).reshape(-1, field.shape[1])
+    if kind == "strain":
+        cost = np.hypot.reduce(delta, axis=1)
+    else:
+        lo, hi, vm = _invariants(delta)
+        cost = {"compression": -lo, "tension": hi, "tensor": vm}[kind]
+    inner_gap = gap[:, :, None]+cost.reshape(-1, 4, 4)
+    # Intersect with the outer half-space at vertices to avoid a
+    # negative width from last-bit subadditivity defects.
+    inner_gap = np.maximum(inner_gap, gap[:, None, :])
+    lower = upper = 0.
+    for volume, outer, inner in zip(volumes[keep], gap, inner_gap, strict=True):
+        upper += volume*_fraction(list(allowance-outer))
+        lower += volume*max(_fraction(list(allowance-row)) for row in inner)
+    return [float(lower), float(upper)]
 
 
 def _limits(specs):
@@ -119,7 +164,8 @@ def resolve(mesh, options, fields, pieces, limits=None, peak_band_Pa=None):
         tensor_vm = vm
         isotropic = material.get("elasticity") is None
         if isotropic:
-            vm = _isotropic_vm(coords, strain, np.concatenate(rise), alpha, D[3, 3])
+            components = _isotropic_components(coords, strain, np.concatenate(rise), alpha, D[3, 3])
+            vm = np.hypot.reduce(components, axis=1)
         where = coords @ nodes
 
         volumes = fields["volume_m3"][j]*np.asarray(weights)
@@ -141,10 +187,18 @@ def resolve(mesh, options, fields, pieces, limits=None, peak_band_Pa=None):
             peak["tensor_peak"] = witness(tensor_vm, tensor_vm.argmax())
             peak["max_method_difference_Pa"] = float(abs(vm-tensor_vm).max())
         if peak_band_Pa is not None:
+            bands = [(results[-1]["principal_min"], -lo, stress, "compression"),
+                     (results[-1]["principal_max"], hi, stress, "tension")]
             if isotropic:
-                peak["tensor_peak"]["near_peak"] = _near_peak(where,stress,tensor_vm,peak_band_Pa)
-            for name, score in (("principal_min", -lo), ("principal_max", hi), ("von_mises_max", vm)):
-                results[-1][name]["near_peak"] = _near_peak(where, stress, score, peak_band_Pa)
+                bands.extend([(peak, vm, components, "strain"),
+                              (peak["tensor_peak"], tensor_vm, stress, "tensor")])
+            else:
+                bands.append((peak, vm, stress, "tensor"))
+            for record, score, field, kind in bands:
+                box = _near_peak(where, stress, score, peak_band_Pa)
+                box["volume_inner_outer_m3"] = _band_volume(
+                    score, field, volumes, peak_band_Pa, kind)
+                record["near_peak"] = box
     report = dict(cells=results, mean_difference_Pa=gap)
     if specs:
         report["covered_m3"] = float(covered)
