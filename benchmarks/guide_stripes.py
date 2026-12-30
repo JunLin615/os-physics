@@ -102,7 +102,41 @@ def contrast(rows, gap, rates):
     return [center-affordable(decrease, gap), center+affordable(increase, gap)]
 
 
-def stripes(panels, gap, cuts, weights, depth, *, include_work=False, ratios=None):
+def front_intervals(rows, gap):
+    """Pack disjoint open strips each requiring a change of contact state."""
+    from collections import deque
+
+    # The two costs exclude a wholly open or wholly engaged strip,
+    # respectively. One budget per exclusion, not per bin.
+    window = deque()
+    left = right = Q()
+    costs = [Q(), Q()]
+    found = []
+    for _, width, active, price in rows:
+        right += width
+        index = int(not active)
+        # At zero gap a nonpositive trial is inactive almost everywhere.
+        cost = Q(1) if price is None and gap == 0 else width*(price or Q())
+        costs[index] += cost
+        window.append((width, index, cost))
+        if min(costs) <= gap:
+            continue
+        while window:
+            w, j, amount = window[0]
+            if costs[j]-amount <= gap:
+                break
+            costs[j] -= amount
+            left += w
+            window.popleft()
+        found.append([left, right])
+        left = right
+        costs = [Q(), Q()]
+        window.clear()
+    return found
+
+
+def stripes(panels, gap, cuts, weights, depth, *, include_work=False, ratios=None,
+            include_fronts=False):
     edges = [Q(), *map(Q, cuts), Q(1)]
     widths = [b-a for a, b in zip(edges, edges[1:])]
     weights = list(map(Q, weights))
@@ -129,6 +163,8 @@ def stripes(panels, gap, cuts, weights, depth, *, include_work=False, ratios=Non
             for j, value in enumerate(sorted(weight*x for x in interval)):
                 separate[j] += value
         output.append(dict(fractions=bounds, independent=separate, joint=joint))
+        if include_fronts:
+            output[-1]["mixed_intervals"] = front_intervals(rows, gap)
         if include_work:
             output[-1]["work"] = work(panels, edges, sign, gap, weights, depth, ratios)
     return output

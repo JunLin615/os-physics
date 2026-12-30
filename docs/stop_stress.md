@@ -2574,3 +2574,33 @@ order-eight synthetic calculation. The script prints nearest floats.
 正面窄带力差从 [0.978,5.591] 移到 [12.951,18.044] mN，面积差范围仍重叠。
 斜率 +1 时力差区间相同，相切面积差仍为 [−1,1]。脚本显示就近浮点值，
 此处向外取整。未证明前沿数目。
+
+### Local evidence of contact fronts / 局部接触前沿证据
+
+Run `OPENBLAS_NUM_THREADS=1 python -Werror -m benchmarks.guide_transitions`.
+Use include_fronts=True in the strips configuration. In each bin,
+multiply its width by the lower cost per area of losing or gaining
+contact. Accumulate costs against the two constant hypotheses separately.
+If both sums strictly exceed the full gap budget, that open interval
+must contain positive measures of both engagement and inactivity.
+At zero gap a nonpositive trial excludes engagement almost everywhere.
+Record the earliest qualifying right endpoint and trim redundant bins
+from the left. Restart after that interval. This greedy packing maximizes
+the count of disjoint qualifying intervals on those bins. It gives a
+lower bound on transitions, without assuming monotonicity or a continuous
+trace. A pointwise root interpretation requires continuity. No upper
+bound on root count follows, and an empty list leaves tangency unresolved.
+
+条带配置开 include_fronts=True。各小格分别累计失去或新增接触所需
+代价下界，若全开和全接触两假设都严格超过总预算，则该开区间内
+活动与非活动部分各占正测度。零间隙预算时非正试解几乎处处不活动。
+按最早合格右端截取，左端剔除冗余小格，再从右端重启。这种贪心法
+在当前格界上取得最多互不重叠的合格区间。无需单调，只有连续迹才可
+进一步解释为逐点求根。没有根数上界，空表不排除相切。
+
+At slope +16 in the preceding two designs the positive side has
+mixed intervals (71/128,75/128) and (131/256,35/64) in width fractions.
+The negative side gives (59/128,63/128) and (25/64,109/256).
+These disjoint witnesses do not exclude additional transitions.
+上述两方案斜率 +16 时，按宽度比例正面见前两区间，负面见后两区间。
+各面两方案的见证区间互不重叠，仍可能存在其他前沿。
