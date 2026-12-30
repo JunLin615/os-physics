@@ -4593,3 +4593,45 @@ It leaves the original zero-inclusion failures unchanged.
 子步最坏值，再乘该段功上限一次。仅适用于非负且归一的节点分配和存储
 模态映射的精确运算，不认证后续浮点运算、功区间、温度和反馈，也不
 修改原储能差漏零记录。
+
+### Isolate the insulated mode / 分离绝热守恒模态
+
+Use the same motion and local history as in the storage test above.
+
+```sh
+python -Werror -m benchmarks.shoe_partner_conserved ../motion59.json ../local59.json --grid 8 2 2
+```
+
+Repeat on the other three grids. In responses(..., conserved=True)
+restrict the evolving modes to a basis of the kernel of 1ᵀC, with C
+the consistent capacity. At every switch only this part needs spectral
+propagation. A unit deposit also adds the uniform temperature 1/(1ᵀC1)
+to either mean, zero to either contrast and exactly one to storage,
+independently of age and later switches. This uses the insulated model
+even if assembled row sums differ slightly from zero. Local temperatures
+retain floating projection and solve errors.
+
+For every source node and target, subtract the original response from
+the projected response. Sort the combined exponents z in increasing
+order and form partial sums P of the signed products of input and output
+coefficients. For remaining age fraction t in [0,1], summation by parts
+gives a last term Pₙ exp(t zₙ) and differences of consecutive exponentials
+multiplied by the earlier partial sums. Bound their magnitudes by
+|Pᵢ| min(1,zᵢ₊₁−zᵢ) / (1−max(0,zₙ)), using just |Pₙ| in the final
+numerator. This retains cancellation at repeated rates. Integer arithmetic
+on common binary denominators precedes outward conversion. Maximize per
+source leg before multiplying by its supplied work upper bound. Output
+columns are shoe mean, shoe y contrast, platen mean and platen y contrast.
+As above the bounds compare represented maps for normalized nonnegative
+deposits, excluding floating evaluation, feedback and spatial error.
+
+沿用上文路径、功上限和四种网格。将演化部分投影到容量加权零均值
+子空间，在每次接触切换单独传递。每焦耳另给两体均值增加 1/(1ᵀC1)，
+温差增加零，储能增加一焦耳。采用绝热模型，即使原组装行和稍偏离零。
+局部温度仍有浮点投影和求解误差。
+
+两套响应相减，把指数升序排列，对有符号系数乘积求部分和，用上述分部
+求和公式包住任意源步剩余时间的变化。同率项保留相消。按共同二进制
+分母用整数运算，每源段取最大后乘该段功上限，最后向外舍入。四列依次
+为鞋均值、鞋 y 温差、底板均值、底板 y 温差。只比较给定非负归一分配
+下的存储映射，不包括浮点评估、反馈和空间误差。

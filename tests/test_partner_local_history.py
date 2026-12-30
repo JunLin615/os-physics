@@ -74,8 +74,9 @@ class LocalHistory(unittest.TestCase):
                     corners = T[side[[0, 2, 6, 8]]]
                     history.extend([corners.mean(), corners @ [-.5, .5, -.5, .5]])
                 history.append(1.)
-        z, U, modal = bank[0][0]
-        np.testing.assert_allclose(modal @ (np.exp(z)*U[13]), history, atol=2e-10, rtol=1e-10)
+        for run in (bank,responses(rows,1,2,2,conserved=True)):
+            z, U, modal = run[0][0]
+            np.testing.assert_allclose(modal @ (np.exp(z)*U[13]), history, atol=2e-10, rtol=1e-10)
 
     def test_matched_source(self):
         from benchmarks.shoe_partner_local_history import matched
