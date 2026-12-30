@@ -385,3 +385,41 @@ contact pressure distribution or friction is inferred.
 自由重叠误判两处。横梁转动使右点从自由间隙 100 纳米变为受力
 23 牛，平移使中点留隙 125 纳米，左点受力 67 牛。限小转角无摩擦
 点接触，不代表点内压力分布。
+
+### Multiple rods and stepped baths / 多杆换浴
+
+```sh
+os-physics examples/axial_bank_cycle.json --fields history/3/free_overlap_m,history/3/compression_N,history/4/rotation_rad
+```
+
+Use axial_bank_cycle for separate insulated axial rods driving those
+contacts. Arrays of areas, gaps and offsets use the same order as
+each bath list. Length, material and heat law are common. Supply
+[start_s, [bath K per rod]] for each step. Take the new flux at
+switches. The guides exchange no heat with the rods. Contact with
+the head changes conductance to each independent prescribed bath.
+
+For each rod integrate T exp(−αp/C) minus the initial temperature by
+BDF and accumulate actual inward heat. Recover the free expansion
+from the unscaled mean, solve the crosshead problem with local stiffness
+A/(1/stiffness + L/E), update pressure and repeat until all force
+updates divided by local stiffness are at most 1e−16 m. Reject loss of
+positive local effective capacity or iteration failure. Inspect the
+reported residual after recovery. Only output times are checked for
+contact states. No crossing count or global branch guarantee is given.
+
+At 7 s, the synthetic right rod has about 55 nm free overlap but
+carries no load. The middle rod carries about 29.2 N. At 10 s the
+middle and right rods both carry load. The eight-cell example needs
+separate space and time refinement. For n identical symmetrically
+placed rods in identical baths, compare one axial_cycle rod with
+1/stiffness increased by nA/K. This checks pressure heating and unloading
+with an independent state variable and integrator.
+
+各杆独立绝热侧面，共用长度、材料和热律。面积、间隙、力臂及每段浴温
+按同一顺序给出。横梁只联动力学，接触改变各杆与自身指定浴的传热。
+积分指数变换温度，逐次恢复真实温度及互补力。力更新量除以局部刚度
+须不超过 1e−16 米，另查回代残差。只报请求时刻，不保证事件覆盖。
+合成八格例 7 秒右杆自由重叠约 55 纳米但不受力，中杆约 29.2 牛；
+10 秒中、右均受力。全对称时可按上式串联柔度，用单杆变量和另一种
+积分器核对。仍需时空细化。
