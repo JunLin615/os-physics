@@ -1319,3 +1319,31 @@ threshold 58.71790, leaving bulk assembly differences in place.
 31.57276、32.12606，存储投影则为 31.23197、33.45644。+32 可漏检，
 +33 可误报。另一环境整面为 58.71790。这里只分离采样覆盖与投影，
 未消除体装配差异或原生迭代失败。
+
+### Uncertain P2 pressure / 二次面压力公差
+
+```python
+from os_physics.contact_range import contact_envelope
+result = contact_envelope([0]*6, 0, node_error_m=[1e-9, 0, 0, 0, 0, 0], depth=4)
+print([float(x) for x in result["mean_m"]])
+```
+
+Supply normal approach in metres at A,B,C,AB,AC,BC and a uniform gap.
+Use independent absolute nodal radii and a common gap radius
+(`gap_error_m`). Rational bounds cover positive area fraction and mean
+compression over the entire triangle. Multiply by area and constant
+spring density for force. Integrate sign-dependent envelopes on four
+equal triangles, with up to `depth` further splits on mixed cells.
+For the upper mean, positive part is convex in the three vertex values
+and monotone in all midpoint values. Check up to eight vertex corners
+with the largest midpoint values and smallest gap. The lower mean also
+uses the signed integral. A single uncertain vertex here gives 0 to
+0.0625 nm, half the upper value from freely changing its sign across
+the face. This bounds supplied traces without mechanical feedback.
+
+按 A、B、C、AB、AC、BC 输入法向接近量及统一间隙，单位米。节点误差
+半径可独立指定，另可给公共间隙误差半径。返回严格受压面积比例和全片
+平均压入量的有理界。后者乘以面积和恒定单位面积弹簧刚度得到总力界。
+先在四片上积分逐点包络。正部对顶点值凸、对边中点单调，平均上界另取
+最小间隙和最大边中点值，至多枚举八个顶点组合。下界再用有符号均值。
+单顶点示例为 0 至 0.0625 nm，逐点任意变号则上界加倍。未重算力学平衡。
