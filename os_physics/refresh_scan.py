@@ -22,7 +22,7 @@ def _bounds(windows, columns, step, period, error):
     return trace
 
 
-def solve(*,source,period_s,windows_s,channels_K,order,min_spacing_s,error_K=0):
+def solve(*,source,period_s,windows_s,channels_K,order,min_spacing_s,error_K=0,loss_check=False):
     """One window per scan. Constrain adjacent read separation within each scan."""
     if not isinstance(source,str) or not source.strip():
         raise ValueError("describe the scan and timing source")
@@ -30,6 +30,8 @@ def solve(*,source,period_s,windows_s,channels_K,order,min_spacing_s,error_K=0):
             or any(not isinstance(k,str) or not k.strip() for k in order)
             or len(order)!=len(channels_K) or set(order)!=set(channels_K)):
         raise ValueError("order must list each named channel once")
+    if type(loss_check) is not bool:
+        raise ValueError("loss_check must be boolean")
     period,step,error = map(_number,(period_s,min_spacing_s,error_K))
     span = step*(len(order)-1)
     if step<0 or period<=span or error<0:
@@ -70,4 +72,8 @@ def solve(*,source,period_s,windows_s,channels_K,order,min_spacing_s,error_K=0):
                 at += step
             reads.append(times)
         result.update(phase_s=str(phase),order=order,reads_s=reads)
+        if loss_check:
+            from ._refresh_loss import losses
+            slots = [[(F(t)-phase)//period for t in v] for v in zip(*reads)]
+            result["witness_losses"] = losses(columns, slots, error)
     return result

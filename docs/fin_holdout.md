@@ -2095,3 +2095,37 @@ channel order or minimum spacing was measured.
 失效。假设周期 200100 微秒、相邻最小间隔为零，顺序和逆序所需
 半窗宽分别为 (51,51)、(101,151) 微秒。间隔改为 100 微秒时增至
 (251,251)、(251,301) 微秒。均为条件分析，未测得采集顺序或间隔。
+
+### How many updates can be lost? / 可漏掉多少次刷新？
+
+Set loss_check=true in refresh_scan. Hold the returned phase and
+all read times fixed. A lost tick now means the complete channel bank
+keeps its preceding state at a scheduled refresh. Exclude the initial
+slot, whose state is free, and count through the final read slot.
+For each channel and row, let s be the first row of its longest
+compatible suffix. If s>0, require at least one retained tick strictly
+after the slot of row s−1 and no later than the current slot. This
+suffices because the last retained tick then begins a compatible hold.
+
+The singleton intervals identify all individually indispensable ticks
+(forced_ticks). Visit intervals in increasing order of their last tick.
+If none of the retained ticks hits the current interval, keep its
+last tick. Intervals triggering a choice are disjoint, proving minimal
+cardinality of minimum_kept_ticks. Other sets with the same size can
+exist. Count individual and joint losses separately.
+
+```sh
+python -Werror -m benchmarks.fin_jitter ../50ss1.csv ../50ss2.csv --labels --spacing-us 100 --period-us 200000 200100 200245
+```
+
+For the returned 200100 µs serial schedules (251 µs radius) the two
+runs can lose up to 6 of 4007 and 1 of 4209 scheduled updates. These
+are possible omissions at those witnesses, not evidence of actual loss
+or extrema over all phases and read times.
+
+设置 loss_check=true，固定回放相位与逐路读取时刻。每次漏刷新时
+整组保持旧值。首槽状态任意，从下一槽计至最后读取槽。最长相容后缀
+之前一行与当前行之间至少保留一次更新。单点区间给出不可省的更新。
+按右端点排序，每次遇到尚未覆盖的区间就选其末点，触发选择的区间
+两两不交，故总保留数最少。示例 200100 微秒时两次最多漏掉 4007
+次中的 6 次、4209 次中的 1 次。仅限返回的时序，不能确认实际漏读。
