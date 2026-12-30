@@ -13,14 +13,18 @@ from .base_probe_arrival_mixed import GATES, YS, ZS
 from .base_probe_arrival_plane import line, readout
 
 
-def operator(cells, order):
+def operator(cells, order, axial=None):
     """Physical coordinates, clamped root, natural free faces, diagonal quadrature."""
     if type(order) is not int or order < 1 or type(cells) is not int or cells < 1:
         raise ValueError("positive cell count and degree required")
+    if axial is None:
+        axial = 2*cells
+    if type(axial) is not int or axial < 1:
+        raise ValueError("positive axial count required")
     mass, stiffness, skew, edges = [], [], [], []
     bound = 0.
-    for i, count in enumerate((2*cells, cells, cells)):
-        _, m, g, k = line(.1*count/cells, count, order)
+    for i, count in enumerate((axial, cells, cells)):
+        _, m, g, k = line(.1*(2 if i == 0 else 1), count, order)
         if i == 0:
             m, g, k = m[1:], g[1:, 1:], k[1:, 1:]
         bound += eigvalsh(k, np.diag(m))[-1]
@@ -71,9 +75,30 @@ def sensors(cells, order):
     return np.array([np.outer(d, a-b) for d in (u-v, u-w)])
 
 
-def study(cells=4, order=4, extra=0):
-    apply, mass, upper = operator(cells, order)
+def controls(observe, cells, order):
+    """Extract fully pre-arrival nodal rectangles, anchored at the section centre."""
+    if cells*order % 2:
+        raise ValueError("nodal controls require a centre node")
+    points = line(.1, cells, order)[0]
+    centre = len(points)//2
+    distance = np.minimum(points, .1-points)
+    first = np.sqrt(.2**2+distance[:, None]**2+distance[None, :]**2)/sqrt(1920)
+    masks = first > np.array(GATES)[:, 1, None, None]*1e-6
+    weights = masks[None]*observe[:, None]
+    # Apply a second difference against the centre at each selected node.
+    weights[:, :, centre, :] -= weights.sum(axis=2)
+    weights[:, :, :, centre] -= weights.sum(axis=3)
+    return weights
+
+
+def study(cells=4, order=4, extra=0, axial=None, split=False):
+    if axial is None:
+        axial = 2*cells
+    apply, mass, upper = operator(cells, order, axial)
     observe = sensors(cells, order)
+    if split:
+        rows = controls(observe, cells, order)
+        observe = np.concatenate((observe, rows.reshape(-1, *observe.shape[1:])))
     duration = GATES[-1][1]*1e-6
     phase = upper*duration
     if type(extra) is not int or extra < 0:
@@ -100,15 +125,25 @@ def study(cells=4, order=4, extra=0):
     error = norm*tail*(duration**2/2)*sum(max(map(abs, d))/10 for d in ACC)
     error = np.maximum(error, np.finfo(float).tiny)
     values = np.sum(pieces, axis=0)
-    return dict(cells=[2*cells, cells, cells], order=order, nodes=count, upper_rad_s=upper,
+    diagnostics = {}
+    if split:
+        # Extra sensors are ordered by rectangle, then by matching gate.
+        early = values[2:].reshape(2, len(GATES), len(GATES), 2)
+        early = np.einsum("ijjk->ijk", early)
+        values = values[:2]
+        diagnostics = dict(prearrival_m=early.tolist(), remainder_m=(values-early).tolist(),
+                           prearrival_polynomial_error_m=error[2:].reshape(2, -1).tolist())
+    return dict(cells=[axial, cells, cells], order=order, nodes=count, upper_rad_s=upper,
                 gates_us=GATES, y_mm=YS[1:], contrast_m=values.tolist(),
-                by_drive_m=np.array(pieces).tolist(), polynomial_error_m=error.tolist(),
-                first_minus_second_m=(values[0]-values[1]).tolist())
+                by_drive_m=np.array(pieces)[:, :2].tolist(), polynomial_error_m=error[:2].tolist(),
+                first_minus_second_m=(values[0]-values[1]).tolist(), **diagnostics)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cells", type=int, default=4)
+    parser.add_argument("--axial", type=int)
+    parser.add_argument("--split", action="store_true")
     parser.add_argument("--order", type=int, default=4)
     parser.add_argument("--extra", type=int, default=0)
     print(json.dumps(study(**vars(parser.parse_args())), allow_nan=False))
