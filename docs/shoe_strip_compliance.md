@@ -3098,3 +3098,30 @@ direct_components_N 按自由方程顺序先列靴体再列平板。相同位移
 为投影热载减直接热载，load_error_N 为其无穷范数。只比较相同位移空间
 上的热载，不能据此界定力学网格误差。上述测试用仿射温场与原节点和
 薄片算法独立核对。
+
+### Rechecking after motion changes / 更新位移后复核
+
+```sh
+python -Werror -m unittest discover -s tests -p test_partner_rebalance.py
+python -Werror -m benchmarks.shoe_partner_rebalance /tmp/paired52.json --passes 1
+```
+
+Start with full-depth thermal loads. Each pass rebalances the mechanical
+history, rebuilds the common sliding source and pressure-dependent exchange,
+advances heat from the initial state and audits the new loads on the same
+displacements. Read fixed_temperature_N before the heat update and updated_N
+afterward. A pass closes only if both the largest change in fine endpoint
+temperatures and the largest updated residual meet their tolerances.
+The default 1e−10 K and 1e−10 N match the trajectory study. Keep
+pair_exceeded flags visible. This tests a discrete fixed point, without
+bounding material allocation, contact integration or mesh errors. The short
+test substitutes a prescribed square and mock force checks to isolate the
+stopping rule. It gives no evidence of rocking-path convergence.
+
+先按全深度热载重求整段力学平衡，再用新位移重建共同滑移热源与压敏
+换热，重新从初态求热并在相同位移上复核热载。fixed_temperature_N 是
+更新前的力残差，updated_N 为更新后残差。只有细网格在各力学时刻的
+最大温差和更新后最大力残差均满足容差才判收敛。默认沿用 1e−10 K、
+1e−10 N。保留 pair_exceeded 标记。只检验离散不动点，不包含材料分配、
+接触积分和网格误差。短测试用指定方板路径和模拟力检查单独验证终止
+逻辑，不能证明摇摆路径收敛。
