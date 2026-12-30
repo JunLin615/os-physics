@@ -9291,3 +9291,32 @@ the omitted contribution. No continuum or instrument validation follows.
 名义时钟中心点原求解和独立 60 位留数均约为 −0.243、−1.538、−5.125、
 −0.812、−4.936 µm，落在小区均匀响应区间内。前述反号仅涉及遗漏项，
 未验证连续体或真实仪器。
+
+### Direct dynamic residual / 直接动力残差
+
+With count zero tail_error also checks the full displacement Vq in the
+reference physical equation. Keep `normalized_error_m` for the preceding
+bound and `direct_error_m` for the new one. `readout_error_m` takes the
+smaller of the two. For candidate modal force f and diagonal decay C₀,
+the residual premultiplied by Vᵀ is
+
+    VᵀF − Gf − (H−GD)q − (αG+βH−GC₀)q′.
+
+Form each difference exactly before taking absolute values. Bound the
+first difference by its largest knot norm. For each mode separately use
+the displacement and velocity step bounds above. The resulting residual
+norm bound times drive duration divided by √(1−g) bounds the error in
+energy norm, since G ≥ (1−g)I. Multiply by the observation dual norm,
+bounded by ‖(D−hI)^(−1/2)Vᵀr‖ for physical observation r, since H ≥ D−hI.
+Add the discrepancy in the actual modal projection times the component
+displacement bounds. This does not require a cut projector. In the
+`--total` replay the previous maximum mechanical allowance of 9.999 pm
+or less falls below 16.77 fm. Timing and aperture uncertainties remain.
+
+count 为零时另将完整位移 Vq 代回物理方程。保留旧归一化界和新直接界，
+读出误差取小者。按上式在取绝对值前先精确计算各差项。载荷差取各节点
+范数最大值，位移和速度用各模态自己的阶跃界。由 G ≥ (1−g)I，残差界
+乘驱动时长再除以 √(1−g) 界定能量范数误差。再由 H ≥ D−hI 以上列对偶
+范数界投影到观测，加上模态读出系数差乘各位移界。此处无须截断投影。
+上例完整读出的最大力学余量由不超过 9.999 pm 缩至 16.77 fm 以下。
+时钟及测区不确定性仍在。
