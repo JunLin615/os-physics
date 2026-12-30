@@ -141,3 +141,40 @@ and free travel at most 1.92 µm. Removing the midpoint leaves the
 下限未必可达。以输入浮点值为有理数计算，输出区间向外舍入。
 自由伸长比较不计接触反馈，恰好相等时未决。示例上限为 1.92 微米，
 去掉中点后无法确定是否小于 2 微米。
+
+### From voltage windows to travel / 从电压窗口到伸长
+
+```sh
+python -Werror -m benchmarks.axial_windows --emit | os-physics - --fields free_travel_m,clearance_comparison
+python -Werror -m benchmarks.axial_windows --width 1 --divisions 3
+```
+
+Generate synthetic [Type T windows](fin_holdout.md#voltage-averaging--电压平均)
+on either side of 2.5 s. Each contains eight linear temperature segments
+from the 12-mode detached rod, a triangular aperture, moving terminals
+and fixed 25 °C compensation. The assumed indication interval is ±5 mK
+and the terminal range in each window is padded by 50 mK at both ends.
+
+For nondecreasing heating and nonnegative normalized voltage weights,
+the earlier mean wire voltage cannot exceed the target hot EMF minus
+the smallest earlier terminal EMF. The later mean cannot fall below
+the target hot EMF minus the largest later terminal EMF. Invert the
+two extreme combinations. The reconstruction uses only window order
+and intervals, without the synthetic weighting shape. It requires
+actual acquisition support wholly before or after the target.
+Unknown lag and timing could violate this condition.
+
+At 100 ms per side, end probes alone give an upper travel of
+3.0373 µm. Adding the midpoint reduces it to 1.9125 µm. At 1 s,
+three uniformly spaced probes give 2.1517 µm and leave the comparison
+open. Four give 1.9695 µm. The synthetic reference is 1.5122 µm.
+No general error bound on the generated samples or voltage inversion
+is included.
+
+在 2.5 秒前后各取三角窗，合成温度由 12 模态开离杆按每窗八段线性
+重建。端子随时间变化，补偿固定 25 °C。示值假设 ±5 毫开尔文，
+端子范围两端另加 50 毫开尔文。若温度随时间非减，电压加权非负且
+归一，则早窗电压下限加最小端子电势给出目标热端电势下限；晚窗相反。
+重建只用时序和区间，未知时延若让窗口跨过目标则不适用。每侧 100 ms
+时仅两端表的伸长上限 3.0373 微米，加中表后为 1.9125 微米。每侧
+1 秒时三表未决，四表上限为 1.9695 微米。未认证合成读数或反解误差。
